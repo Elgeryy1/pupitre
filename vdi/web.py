@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 from . import partes, permisos
 from .almacen import Almacen, Problema, clave_temporal, coincide
+from .hardware import SIN
 from .motor import Motor
 from .servicio import CPUS, RAMS, Servicio
 
@@ -196,14 +197,17 @@ class Portal:
         dueno = d.get("dueno", p["id"])
         if type(dueno) is not int or not permisos.alcanza(self.a, p, dueno):
             raise Problema("Elige a quién pertenece.")
-        self.usable(p, d.get("plantilla"))
+        if d.get("medio") is not None:
+            d["plantilla"] = SIN            # disco vacío que se instala desde un medio: lo revisa «equipos» en al_crear
+        else:
+            self.usable(p, d.get("plantilla"))
         e = self.s.crear(d.get("nombre"), dueno, d.get("plantilla"), d.get("ram"), d.get("cpu"), d.get("red"), d.get("encender") is True, p, d)
         self.anotar(r, f"Crea «{e['nombre']}» para {self.dueno(e)}")
         return web.json_response({"id": e["id"]}, status=201)
 
     async def accion(self, r):
         e, que = self.suyo(r), r.match_info["accion"]
-        verbos = {"encender": "Inicia", "apagar": "Para", "forzar": "Fuerza la parada de", "reiniciar": "Reinicia", "restaurar": "Restaura"}
+        verbos = {"encender": "Inicia", "apagar": "Para", "forzar": "Fuerza la parada de", "reiniciar": "Reinicia", "reset": "Fuerza el reinicio de", "restaurar": "Restaura"}
         if que not in verbos:
             raise Problema("Acción desconocida.", 404)
         if que == "apagar" and e["estado"] == "listo":

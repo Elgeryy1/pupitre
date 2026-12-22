@@ -120,6 +120,12 @@ class Motor:
         p.createXML(f"<volume><name>{escape(nuevo)}</name><capacity unit='bytes'>{b.info()[1]}</capacity><target><format type='qcow2'/>"
                     f"<permissions><mode>0600</mode></permissions></target><backingStore><path>{escape(b.path())}</path><format type='qcow2'/></backingStore></volume>")
 
+    def disco_vacio(self, nuevo, gib):
+        p = self.pozo()
+        if nuevo not in p.listVolumes():
+            p.createXML(f"<volume><name>{escape(nuevo)}</name><capacity unit='GiB'>{int(gib)}</capacity><allocation>0</allocation>"
+                        "<target><format type='qcow2'/><permissions><mode>0600</mode></permissions></target></volume>")
+
     def copiar_disco(self, origen, nuevo):
         p = self.pozo()
         o = p.storageVolLookupByName(origen)
@@ -156,24 +162,44 @@ class Motor:
     def en_marcha(self):
         return {d.UUIDString() for d in self.c.listAllDomains(libvirt.VIR_CONNECT_LIST_DOMAINS_ACTIVE)}
 
+    def definicion(self, e):
+        v = self.pozo().storageVolLookupByName(e["volumen"])
+        base = ElementTree.fromstring(v.XMLDesc()).findtext("backingStore/path")
+        raiz = ElementTree.fromstring(xml_dominio(e, f"{self.prefijo}-{e['id']}-g{e['generacion']}", v.path(), base))
+        for f in self.adornos:
+            f(e, raiz)
+        return raiz
+
+    def xml(self, e):
+        """Lo que usa la máquina en marcha o lo que usaría al encenderse. «solo_ver» pide a las partes que no creen nada."""
+        d = self.dominio(e["uuid"])
+        if d:
+            return d.XMLDesc(0)
+        raiz = self.definicion({**e, "solo_ver": True})
+        ElementTree.indent(raiz)
+        return ElementTree.tostring(raiz, encoding="unicode")
+
     def encender(self, e):
         d = self.dominio(e["uuid"])
         if d is None:
-            v = self.pozo().storageVolLookupByName(e["volumen"])
-            base = ElementTree.fromstring(v.XMLDesc()).findtext("backingStore/path")
             try:
-                raiz = ElementTree.fromstring(xml_dominio(e, f"{self.prefijo}-{e['id']}-g{e['generacion']}", v.path(), base))
-                for f in self.adornos:
-                    f(e, raiz)
-                self.c.createXML(ElementTree.tostring(raiz, encoding="unicode"), 0)
+                self.c.createXML(ElementTree.tostring(self.definicion(e), encoding="unicode"), 0)
             except libvirt.libvirtError:
                 if self.dominio(e["uuid"]) is None:   # sin efecto observado: el fallo es real
                     raise
 
     def apagar(self, identidad):
         d = self.dominio(identidad)
+        for modo in (0, libvirt.VIR_DOMAIN_SHUTDOWN_ACPI_POWER_BTN) if d else ():
+            try:
+                return d.shutdownFlags(modo)
+            except libvirt.libvirtError:
+                pass        # agente que no contesta o sistema que no atiende: a los 45 s se fuerza
+
+    def reset(self, identidad):
+        d = self.dominio(identidad)
         if d:
-            d.shutdownFlags(0)
+            d.reset(0)
 
     def forzar(self, identidad):
         d = self.dominio(identidad)

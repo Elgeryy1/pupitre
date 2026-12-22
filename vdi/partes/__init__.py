@@ -18,9 +18,12 @@ class Parte:
     def estado(self, persona, res): pass                # añade datos a GET /api/estado (se pide cada 1-3 s: que sea barato)
     def antes_de_crear(self, persona, tipo, datos): pass    # tipo: escritorio, plantilla, medio, despliegue, persona
     def al_crear(self, persona, e, datos): pass         # escritorio recién apuntado, antes de crear su disco. datos = petición completa
+    def antes_de_editar(self, persona, e, cambios): pass    # escritorio con ram, cpu, red… distintos: cuotas
     def antes_de_encender(self, e): pass                # cuotas, reservas, mantenimiento
     def al_cambiar(self, e, antes): pass                # e["estado"] acaba de cambiar desde «antes»
     def al_borrar(self, e): pass                        # la fila todavía existe
+    async def plantilla_guardada(self, e, t): pass      # disco ya copiado y máquina parada; t es la plantilla, aún sin publicar
+    def plantilla_quitada(self, t): pass                # la fila todavía existe
     def dominio(self, e, raiz): pass                    # retoca el XML de libvirt (ElementTree) antes de encender. Corre en otro hilo
     async def abrir(self): pass                         # al arrancar el portal
     async def cerrar(self): pass
