@@ -11,7 +11,7 @@ Opinar, ordenar, mejorar, ampliar o construir ideas. Si no te dicen cuál de las
 Pupitre da a cada alumno un ordenador completo dentro del navegador. Es para institutos, sobre todo donde nadie tiene tiempo de formarse. Lo mantiene una persona.
 
 - **Usuarios:** alumnado (parte, menor de edad), docentes que quizá saben poco de informática y quien administra el centro.
-- **Tecnología:** Python 3.14, aiohttp, SQLite y libvirt/KVM en **un solo servidor** Ubuntu. Web sin framework. noVNC en el navegador; SPICE y Escritorio remoto con programa aparte.
+- **Tecnología hoy:** Python 3.14, aiohttp, SQLite y libvirt/KVM en **un solo servidor** Ubuntu. Web sin framework. noVNC en el navegador; SPICE y Escritorio remoto con programa aparte.
 - **Roles:** alumno, docente, gestor y admin.
 - **Extensiones:** cada función es una parte en `vdi/partes/` y `web/partes/`.
 - **Límites de hoy:** escritorios de 1.024 a 8.192 MB; 16.384 MB repartidos por defecto, es decir, 16 máquinas de 1.024 MB como máximo teórico; 6 máquinas por persona y 200 por despliegue. Prueba de carga real: 8 escritorios a la vez, una sola vez.
@@ -27,7 +27,8 @@ No las reabras salvo que te lo pidan.
 5. Moodle se amplía con plugin y tema. No se modifica su código.
 6. Nada de servicios de más: ni microservicios, ni PostgreSQL, ni colas aparte.
 7. No entra código AGPL o GPL mientras la licencia de Pupitre esté sin decidir.
-8. No se graban teclas. La grabación de pantalla es solo para exámenes y con aviso.
+8. **El servidor se reescribe en Rust cuanto antes**, por piezas y sin dejar de funcionar. La web se queda en JavaScript. Lee el [plan](paso-a-rust.md). No propongas funciones nuevas en Python.
+9. No se graban teclas. La grabación de pantalla es solo para exámenes y con aviso.
 
 ## Cómo está el código
 
@@ -168,10 +169,11 @@ El resto de la base está en [ideas.md](ideas.md), apartado 3.
 ## Orden propuesto
 
 1. Unir y probar las ocho ramas, de una en una.
-2. Base e interfaz: F4, F1, F7, F5, B1 y B2.
-3. C1 y C2: sirven cada semana y basta una máquina por persona.
-4. E1, y después C4 con C6.
-5. A4 y A2, que hacen fiables las prácticas antes de generarlas con A1.
+2. Pasar el servidor a Rust, según el [plan](paso-a-rust.md). Lo que solo toque la web puede avanzar a la vez.
+3. Base e interfaz: F4, F1, F7, F5, B1 y B2.
+4. C1 y C2: sirven cada semana y basta una máquina por persona.
+5. E1, y después C4 con C6.
+6. A4 y A2, que hacen fiables las prácticas antes de generarlas con A1.
 
 Es una propuesta. **El autor decide el orden.**
 

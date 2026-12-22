@@ -2,7 +2,7 @@
 
 Lee [LEEME.md](LEEME.md) y la prueba de la parte afectada. Código compacto, nombres en español y textos breves en español de España. Usa «Abrir» o «Parar». Antes de borrar o restaurar, explica qué se perderá.
 
-Para ideas y decisiones tomadas, lee [docs/ideas-para-ia.md](docs/ideas-para-ia.md).
+Para ideas y decisiones tomadas, lee [docs/ideas-para-ia.md](docs/ideas-para-ia.md). El servidor va a pasar a Rust: antes de añadir una función en Python, mira el [plan](docs/paso-a-rust.md).
 
 ## Mapa del código
 

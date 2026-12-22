@@ -16,7 +16,8 @@ Nada de lo hecho hoy está todavía en el portal en uso.
 2. Unir las ocho ramas, de una en una y con sus pruebas: `redes`, `cuentas`, `servidor`, `manual`, `entradas`, `windows`, `examen` y `moodle`.
 3. Repetir las pruebas con máquinas reales de todo junto.
 4. Decidir qué se instala en el portal en uso.
-5. Seguir con la base que falta (apartado 3) antes que con las ideas nuevas.
+5. **Pasar el servidor a Rust, cuanto antes y por piezas.** [Plan](paso-a-rust.md). Mientras tanto, ninguna función nueva en Python.
+6. Seguir con la base que falta (apartado 3) antes que con las ideas nuevas.
 
 ## 2. Lo que ya está escrito
 
