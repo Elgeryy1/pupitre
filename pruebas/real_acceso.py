@@ -108,7 +108,7 @@ try:
         entra(r, "ana.gil", C3); dentro(r); e.reload(); expect(e.get_by_role("button", name="Entrar", exact=True)).to_be_visible(); ok("contraseña recuperada y sesión anterior cerrada", True)
 
         # API de verdad: crear y encender un escritorio con la clave, sin navegador
-        ver(a, "api"); foto(a, "24-api"); a.get_by_role("button", name="Nueva clave").click(); d = dialogo(a); d.get_by_label("Para qué es").fill("Encender el aula a las 8"); d.get_by_label("Tu contraseña").fill(C1); foto(a, "25-api-nueva"); d.get_by_role("button", name="Crear clave").click()
+        ver(a, "api"); foto(a, "24-api"); a.get_by_role("button", name="Nueva clave").click(); d = dialogo(a); d.get_by_label("Para qué es").fill("Encender el aula a las 8"); d.get_by_label("Qué puede hacer").select_option(label="Todo"); d.get_by_label("Tu contraseña").fill(C1); foto(a, "25-api-nueva"); d.get_by_role("button", name="Crear clave").click()
         kapi = a.locator("dialog code.largo"); expect(kapi).to_be_visible(); kapi = kapi.inner_text(); a.get_by_role("button", name="Ya la he guardado").click(); expect(a.locator("tbody tr").first).to_contain_text("Encender el aula"); foto(a, "26-api", full_page=True)
         est, d = pide("GET", "estado", kapi); pl = d["plantillas"][0]["id"]; ana = uno("SELECT id FROM personas WHERE usuario='ana.gil'")["id"]
         est, d = pide("POST", "escritorios", kapi, {"nombre": "Redes", "plantilla": pl, "ram": 1024, "cpu": 1, "red": "internet", "encender": True, "dueno": ana}); ok("escritorio creado por la API", est == 201, str(d)[:200]); eid = d.get("id")

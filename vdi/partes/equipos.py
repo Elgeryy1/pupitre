@@ -85,6 +85,7 @@ class Modulo(Parte):
         self.t, self.inicio = Taller(self.m), time.time()
         self.escribiendo, self.bajadas, self.progreso = set(), {}, {}
         self.mirado, self.avisados, self.pendientes = {}, {}, set()
+        self.caidos = {}                    # {servidor que se ha parado sin que nadie lo pida: cuándo volver a iniciarlo}
         self.pincel = asyncio.Semaphore(1)
         self.portadas = portal.datos / "portadas"
         self.portadas.mkdir(mode=0o700, exist_ok=True)
@@ -137,9 +138,24 @@ class Modulo(Parte):
                         self.s.encender(i)
                     except Problema as err:
                         self.a.marcar(i, e["estado"], f"No ha podido arrancar solo. {err}")
+        self.caidos.update(dict.fromkeys(faltan, 0))
+
+    def _levantar(self):
+        for i, cuando in list(self.caidos.items()):
+            e = self.a.escritorio(i)
+            if not e or not e["servidor"] or e["estado"] not in QUIETO:
+                if not e or e["estado"] != "arrancando":
+                    del self.caidos[i]
+            elif time.monotonic() > cuando and i not in self.s.ocupados:
+                self.caidos[i] = time.monotonic() + 60
+                try:
+                    self.s.encender(i)
+                except Problema as err:
+                    self.a.marcar(i, e["estado"], f"No ha podido arrancar solo. {err}")
 
     async def tarea(self):
         self._apagados()
+        self._levantar()
         for e in self.a.todos("SELECT id FROM escritorios WHERE temporal=1 AND estado='apagado' AND encendido IS NOT NULL"):
             self._quitar_temporal(e["id"])
         for m in self.a.todos("SELECT * FROM medios WHERE estado='subiendo' AND tocado<?", time.time() - 48 * 3600):
@@ -248,6 +264,10 @@ class Modulo(Parte):
         if e["estado"] != "listo":
             self.avisados.pop(i, None)
             self.mirado.pop(i, None)
+        if e["servidor"] and e["estado"] in QUIETO and antes in ("listo", "arrancando"):
+            self.caidos.setdefault(i, time.monotonic() + 60)    # no al momento: puede estar apagándose el equipo entero
+        elif e["estado"] in ("apagando", "listo"):
+            self.caidos.pop(i, None)
         if e["estado"] == "apagado" and antes in VIVO and e["temporal"]:
             asyncio.get_running_loop().call_soon(self._quitar_temporal, i, self.s.tras_caida)
 
@@ -272,16 +292,21 @@ class Modulo(Parte):
     def al_borrar_categoria(self, categoria):
         self.a.hacer("DELETE FROM apagados WHERE categoria=?", categoria)
 
-    def _quitar_temporal(self, i, caida=False):
+    def _quitar_temporal(self, i, caida=False, espera=True):
         e = self.a.escritorio(i)
         if e and e["temporal"] and e["estado"] == "apagado":
+            final = self.s.m.final(e["uuid"])
+            if final is None and not caida and espera:      # el aviso de libvirt puede llegar un momento después
+                asyncio.get_running_loop().call_later(2, self._quitar_temporal, i, False, False)
+                return
+            caida = caida or not final                      # solo se elimina si consta que lo apagaron
             try:
                 self.s.libre(i)
-                if caida:                       # un corte de luz no es «ya he terminado»: que se pueda recuperar
+                if caida:                       # un corte de luz o una caída no es «ya he terminado»: que se pueda recuperar
                     self.s.borrar(i)
                 else:
                     self.s.borrar_del_todo(i)   # sin pasar por la papelera: para eso es temporal
-                self.a.anotar("portal", f"Elimina el escritorio temporal «{e['nombre']}»")
+                self.a.anotar("portal", f"Lleva a la papelera el escritorio temporal «{e['nombre']}», que no se apagó bien" if caida else f"Elimina el escritorio temporal «{e['nombre']}»")
             except Problema:
                 pass                        # ocupado: lo recoge la siguiente vuelta
 

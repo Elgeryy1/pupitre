@@ -65,6 +65,8 @@ class Falso:
         assert e["volumen"] in self.discos
         self.vivos.add(e["uuid"]); self.uso[e["volumen"]] = e["uuid"]; self.sellos[e["volumen"]] = self.sellos.get(e["volumen"], 0) + 1
     def apagar(self, u): self.vivos.discard(u)
+    def final(self, u): return self.finales.get(u, True)
+    finales = {}
     forzar = apagar
     def reiniciar(self, u): pass
     def listo(self, u): return self.prestos and u in self.vivos

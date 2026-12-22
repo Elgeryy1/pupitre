@@ -461,6 +461,8 @@ class Portal:
         e = self.a.escritorio(str(d.get("escritorio", "")))
         if not e or not permisos.alcanza(self.a, p, e["dueno"]):
             raise Problema("Ese escritorio no existe.", 404)
+        async with self.s.hueco(e["volumen"], True):        # que no quepa se dice ahora; al llegarle el turno se vuelve a mirar
+            pass
         self.s.guardar_plantilla(e["id"], d.get("nombre"), d.get("detalle"), p)
         self.anotar(r, f"Guarda la plantilla «{d['nombre']}»")
         return web.json_response({"ok": True}, status=202)
