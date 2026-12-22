@@ -5,6 +5,7 @@ from .csvs import llano
 from .hardware import SIN
 from .motor import EnUso, memoria_libre
 from .permisos import alcance
+from .windows import es
 
 log = logging.getLogger("vdi")
 RAMS, CPUS = (1024, 1536, 2048, 3072, 4096, 6144, 8192), (1, 2, 3, 4)
@@ -29,6 +30,7 @@ class Servicio:
         # Los dos los pone la parte de almacenaje. Sin ella, se borra directamente.
         self.desechar = lambda e, persona: False        # True: va a la papelera
         self.conservar = lambda e, motivo: None         # orden SQL que guarda el disco que se deja de usar
+        self.windows = None                 # lo pone la parte de Windows: listo(e), avisa(e), sin_identidad(e) y vaciar_huecos(e)
 
     # Utilidades
     def pedir(self, i):
@@ -107,7 +109,19 @@ class Servicio:
 
     async def listo(self, e):
         """Nuestra imagen avisa desde dentro. Un sistema instalado a mano no tiene por qué llevar agente: si está en marcha, ya hay pantalla que abrir."""
+        if self.windows and es(e):
+            return await self.windows.listo(e)
         return bool(e.get("so")) or await asyncio.to_thread(self.m.listo, e["uuid"])
+
+    async def sin_identidad(self, e):
+        """Antes de copiar su disco a una plantilla."""
+        if self.windows and es(e):
+            await self.windows.sin_identidad(e)
+        elif not e.get("so"):
+            await asyncio.to_thread(self.m.limpiar_identidad, e["uuid"])
+
+    async def vaciar_huecos(self, e):
+        return await (self.windows.vaciar_huecos(e) if self.windows and es(e) else asyncio.to_thread(self.m.vaciar_huecos, e["uuid"]))
 
     # Acciones
     def crear(self, nombre, dueno, plantilla, ram, cpu, red, encender=False, persona=None, datos=None):
@@ -202,11 +216,12 @@ class Servicio:
 
         async def reinicio():
             await asyncio.to_thread(self.m.reset if forzar else self.m.reiniciar, e["uuid"])
-            if e.get("so"):
+            avisa = bool(self.windows and es(e) and self.windows.avisa(e))
+            if e.get("so") and not avisa:
                 return                      # sin agente no hay forma de saber si ha hecho caso: queda «Forzar reinicio»
-            for _ in range(60):     # el «listo» de antes del reinicio no cuenta
+            for _ in range(360 if avisa else 60):       # el «listo» de antes del reinicio no cuenta
                 await asyncio.sleep(0.5)
-                if not await asyncio.to_thread(self.m.listo, e["uuid"]):
+                if not await self.listo(e):
                     return
             raise Problema("El escritorio no ha respondido a la orden de reinicio.")
         self.lanzar(i, reinicio())
@@ -292,8 +307,7 @@ class Servicio:
     async def _guardar(self, i, t):
         e, p = self.pedir(i), self.a.uno("SELECT * FROM plantillas WHERE id=?", t)
         try:
-            if not e.get("so"):
-                await asyncio.to_thread(self.m.limpiar_identidad, e["uuid"])
+            await self.sin_identidad(e)
             if not await self.parar(e, self.paciencia(e)):
                 raise Problema("El escritorio no se ha apagado a tiempo. La plantilla no se ha guardado.")
             await asyncio.to_thread(self.m.copiar_disco, e["volumen"], p["volumen"])
@@ -459,7 +473,7 @@ class Servicio:
                     nuevo = ("error", "El escritorio se apagó mientras arrancaba.")
                 elif await self.listo(e):
                     nuevo = ("listo", "")
-                elif lleva > 180 and not e["aviso"]:
+                elif lleva > (480 if es(e) else 180) and not e["aviso"]:
                     aviso = "Tarda más de lo normal. Puedes abrirlo para ver qué ocurre."
             elif e["estado"] == "listo" and not vivo:
                 nuevo = ("apagado", "")

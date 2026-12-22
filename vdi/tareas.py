@@ -3,7 +3,7 @@ persona, con «Entregar» dentro si se recoge. Lo que toca a un escritorio parad
 import asyncio, contextlib, csv, io, json, logging, os, shutil, time, uuid
 from urllib.parse import quote
 from aiohttp import web
-from . import archivos, permisos
+from . import archivos, permisos, windows
 from .almacen import Problema, texto
 from .archivos import MAX_ARCHIVO, MAX_REPARTIR, Mudo, limpio, mb, plural
 
@@ -72,7 +72,7 @@ class Tareas:
                         shutil.rmtree(x, ignore_errors=True)
 
     def invitado(self, uuid_):
-        return archivos.Invitado(self.m, uuid_, lambda: not self.cerrando)
+        return windows.invitado(self.a, self.m, uuid_, lambda: not self.cerrando)
 
     def rutas_tareas(self, g, d):
         return [web.post("/api/tareas", d(self.tarea_nueva)), web.get("/api/tareas/{id}", d(self.tarea_ver)), web.delete("/api/tareas/{id}", d(self.tarea_borrar)),
