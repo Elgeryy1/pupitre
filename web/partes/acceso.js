@@ -103,7 +103,7 @@ ganchos.puerta.push(async (r) => {
   const [que, ficha] = location.hash.slice(1).split("/");
   if (que === "recuperar") { pagRecuperar(ficha); return true; }
   if (que === "registro" && !yo) { pagRegistro(); return true; }
-  if (que === "correo") { limpiarRuta(); await api("acceso/correo/confirmar", "POST", { ficha }).then(() => avisar("Correo confirmado."), (e) => avisar(e.message, true)); }
+  if (que === "correo") { limpiarRuta(); const bien = await api("acceso/correo/confirmar", "POST", { ficha }).then(() => { avisar("Correo confirmado."); return true; }, (e) => avisar(e.message, true)); if (bien && r.pendiente === "correo") { await reiniciar(); return true; } }
   if (que === "vinculada") { limpiarRuta(); avisar("Cuenta vinculada. Ya puedes entrar con ella."); }
   if (que === "entrada" && yo) { limpiarRuta(); avisar(FALLOS[ficha] || "No se ha completado la entrada.", true); }
   if (yo && !yo.cambiar && r.pendiente === "condiciones") {
@@ -113,10 +113,17 @@ ganchos.puerta.push(async (r) => {
     h("div", { class: "entrada-mas" }, enlace("No las acepto: salir", salir)));
     return true;
   }
+  if (yo && !yo.cambiar && r.pendiente === "mudanza") { pagAntes(); return true; }
   if (yo && !yo.cambiar && r.pendiente === "correo") { await pagCorreo(); return true; }
   return false;
 });
 
+function pagAntes() {
+  const contesta = (d, bien) => async () => { if (await intentar(() => api("acceso/mudanza/anterior", "POST", d), bien)) await reiniciar(); };
+  puerta("¿Ya tenías cuenta aquí?", `Hola, ${yo.nombre}. Ahora se entra de otra manera. Escribe el usuario y la contraseña que usabas antes en este portal y traeremos tus escritorios. Aquella cuenta dejará de usarse.`, formulario([["usuario", "Usuario de antes", { autocomplete: "off", autocapitalize: "none", maxlength: 64 }], ["clave", "Contraseña de antes", { type: "password", autocomplete: "off" }]], "Traer lo mío", async (d) => {
+    const r = await api("acceso/mudanza/anterior", "POST", d); avisar(r.escritorios ? `Hecho: ${r.escritorios === 1 ? "tu escritorio ya está" : `tus ${r.escritorios} escritorios ya están`} aquí.` : "Hecho. Ya está todo en esta cuenta."); await reiniciar();
+  }), h("div", { class: "entrada-mas" }, enlace("No tenía cuenta", contesta({ no: true })), enlace("Otro día", contesta({ luego: true })), enlace("Salir", salir)));
+}
 async function pagCorreo(otra = false) {
   const d = await api("acceso/cuenta"), hay = d.luego * 1000 > Date.now(), sal = h("div", { class: "entrada-mas" }, hay && enlace("Ahora no", async () => { if (await intentar(() => api("acceso/cuenta/correo/luego", "POST"))) await reiniciar(); }), enlace("Salir", salir));
   if (hay) sal.append(h("p", { class: "tenue" }, `Puedes dejarlo para luego hasta el ${cuando(d.luego)}.`));
@@ -215,7 +222,7 @@ function verApi() {
     junta("api"),
     h("section", { class: "grupo c0" }, h("div", { class: "titular" }, h("h2", {}, "Cómo se usa")), h("div", { class: "caja" }, h("p", {}, "Envía la clave en la cabecera ", h("code", {}, "Authorization"), ". Los datos van y vuelven en JSON. Si algo falla, la respuesta trae ", h("code", {}, "error"), " con el motivo."),
       h("pre", { tabindex: "0" }, `curl -H "Authorization: Bearer $CLAVE" ${location.origin}/api/estado\n\ncurl -H "Authorization: Bearer $CLAVE" -H "Content-Type: application/json" \\\n  -d '{"grupo": "SMX 1A", "accion": "encender"}' ${location.origin}/api/grupo`))),
-    h("section", { class: "grupo c3" }, h("div", { class: "titular" }, h("h2", {}, "Todo lo que puedes pedir")), rutas ? cuadro(["", "Ruta", "Qué hace"], rutas.map((r) => [h("span", { class: "metodo " + r.metodo.toLowerCase() }, r.metodo), h("code", {}, r.ruta), h("div", { class: "explica" }, r.que)])) : cargando())];
+    h("section", { class: "grupo c3" }, h("div", { class: "titular" }, h("h2", {}, "Todo lo que puedes pedir"), h("span", { class: "hueco" }), h("a", { class: "boton suave", href: "/api/acceso/openapi.json", download: "pupitre-openapi.json" }, "Descargar en OpenAPI")), rutas ? cuadro(["", "Ruta", "Qué hace"], rutas.map((r) => [h("span", { class: "metodo " + r.metodo.toLowerCase() }, r.metodo), h("code", {}, r.ruta), h("div", { class: "explica" }, r.que)])) : cargando())];
 }
 
 // Mi cuenta ----------------------------------------------------------------------------------------------------------
@@ -271,9 +278,9 @@ function editarProveedor(tipo, p) {
       [["base_grupos", "Buscar también grupos en", { placeholder: "ou=grupos,dc=micentro,dc=cat" }], ["filtro_grupos", "Filtro de grupos", { placeholder: "(member={dn})" }]], CA, ["comprobar", "Comprobar el certificado del servidor", { type: "checkbox", checked: true }]],
     google: [["cliente", "ID de cliente", { ayuda: "Se crea en la consola de Google Cloud, en «Credenciales»." }], secreto(p?.hay_secreto, "Secreto de cliente")],
     oidc: [["emisor", "Dirección del emisor", { type: "url", placeholder: "https://acceso.micentro.cat/realms/centro" }], ["cliente", "ID de cliente", {}], secreto(p?.hay_secreto, "Secreto de cliente"), [["ambitos", "Permisos que se piden", { placeholder: "openid email profile" }], ["campo_grupos", "Campo con los grupos", { placeholder: "groups" }]], CA, ["correo_fiable", "Dar por bueno el correo aunque el proveedor no diga que está comprobado", { type: "checkbox" }]],
-    saml: [["metadatos_url", "Dirección de los metadatos del proveedor", { type: "url", placeholder: "https://" }], ["metadatos_xml", a.idp ? `O pega otros metadatos (ahora: ${a.idp.entityId})` : "O pega aquí los metadatos", { filas: 4 }], [["atributo_id", "Identificador fijo", { placeholder: "El nombre que da el proveedor" }], ["atributo_usuario", "Usuario", { placeholder: "uid" }]], [["atributo_nombre", "Nombre", { placeholder: "displayName" }], ["atributo_correo", "Correo", { placeholder: "mail" }]], ["atributo_grupos", "Grupos", {}], CA, ["firmar", "Firmar las peticiones del portal", { type: "checkbox" }]],
+    saml: [["metadatos_url", "Dirección de los metadatos del proveedor", { type: "url", placeholder: "https://" }], ["metadatos_xml", a.idp ? `O pega otros metadatos (ahora: ${a.idp.entityId})` : "O pega aquí los metadatos", { filas: 4 }], [["atributo_id", "Identificador fijo", { placeholder: "El nombre que da el proveedor" }], ["atributo_usuario", "Usuario", { placeholder: "uid" }]], [["atributo_nombre", "Nombre", { placeholder: "displayName" }], ["atributo_correo", "Correo", { placeholder: "mail" }]], ["atributo_grupos", "Grupos", {}], CA, ["firmar", "Firmar las peticiones del portal", { type: "checkbox" }], ["salir", "Al salir del portal, cerrar también la sesión de esa web", { type: "checkbox", checked: true, ayuda: "Conviene en ordenadores compartidos: si no, la siguiente persona podría entrar sin contraseña. Solo si esa web lo admite." }]],
   }[tipo];
-  const comunes = [["alta", "Crear la cuenta la primera vez que alguien entra", { type: "checkbox", checked: true }], ["recalcular", "Poner al día su tipo de cuenta y su grupo cada vez que entra", { type: "checkbox" }],
+  const comunes = [["alta", "Crear la cuenta la primera vez que alguien entra", { type: "checkbox", checked: true }], ["mudanza", "Preguntar a las cuentas nuevas si ya tenían otra aquí", { type: "checkbox", ayuda: "Al cambiar de forma de entrar: con el usuario y la contraseña de antes se traen sus escritorios." }], ["recalcular", "Poner al día su tipo de cuenta y su grupo cada vez que entra", { type: "checkbox" }],
     [["rol", "Tipo de cuenta por defecto", { opciones: [...(tipo === "google" ? [] : [["", "Ninguno: solo quien cumple una regla"]]), ...POR_ROL.slice(0, 3)] }], ["grupo", "Grupo por defecto", { maxlength: 30 }]],
     ["rol_maximo", "Tipo de cuenta máximo", { opciones: POR_ROL, ayuda: "Aunque una regla se equivoque, nadie recibe más que esto al entrar así. Las cuentas de más nivel se dan a mano, en Personas." }], ...(varias() ? [["categoria", "Categoría", { opciones: datos.categorias.map((c) => [c.id, c.nombre]) }]] : []),
     ["dominios", "Solo correos de estos dominios", { placeholder: "micentro.cat" }], [["grupo_atributo", "Sacar el grupo del atributo", {}], ["grupo_patron", "Quedarse con (expresión regular)", { placeholder: "^(\\S+)" }]], [["categoria_atributo", "Sacar la categoría del atributo", {}], ["categoria_patron", "Quedarse con (expresión regular)", {}]]];
@@ -285,8 +292,8 @@ function editarProveedor(tipo, p) {
     antes: p && directo && h("dl", { class: "copiar" }, h("dt", {}, tipo === "saml" ? "Dirección de respuesta (ACS)" : "Dirección de vuelta autorizada"), h("dd", {}, largo(p.vuelta || "Falta la dirección del portal")), p.entidad && [h("dt", {}, "Metadatos del portal"), h("dd", {}, largo(p.entidad))]),
     despues: (f) => {
       plegar(f, directo ? "Atributos y grupos" : "Atributos y grupos del directorio", ["filtro", "atributo_id", "atributo_usuario", "atributo_nombre", "atributo_grupos", "base_grupos", "ambitos"]);
-      plegar(f, "Certificado y opciones", ["ca", "comprobar", "firmar", "correo_fiable"], a.comprobar === false);
-      const q = plegar(f, "Quién entra y con qué cuenta", ["alta", "recalcular", "rol", "rol_maximo", "categoria", "dominios"], true); if (tipo !== "google") q.append(r.nodo);
+      plegar(f, "Certificado y opciones", ["ca", "comprobar", "firmar", "salir", "correo_fiable"], a.comprobar === false);
+      const q = plegar(f, "Quién entra y con qué cuenta", ["alta", "mudanza", "recalcular", "rol", "rol_maximo", "categoria", "dominios"], true); if (tipo !== "google") q.append(r.nodo);
       q.after(plegar(f, "Sacar el grupo o la categoría de un atributo", ["grupo_atributo", "categoria_atributo"], a.grupo_atributo || a.categoria_atributo));
     } });
 }
@@ -300,6 +307,15 @@ function probar(p) {
     sale.replaceChildren(r.mal ? h("p", { class: "nota" }, r.mal) : h("dl", {}, fila("Nombre", r.identidad.nombre), fila("Correo", r.identidad.correo), fila("Identificador", r.identidad.externo), fila("Grupos", r.identidad.grupos.join(" · ")), fila("Le tocaría", r.toca ? `${ROL[r.toca.rol]} · ${r.toca.grupo || "sin grupo"}${varias() ? " · " + categoria(r.toca.categoria) : ""}` : "No podría entrar: no cumple ninguna regla")));
     return false;
   }, { despues: (f) => f.querySelector(".pie").before(sale) });
+}
+const ESTADO_M = { pedida: ["Sin usar", "paso"], hecha: ["Hecho", "listo"], anulada: ["Anulado", ""], caducada: ["Caducado", ""] };
+async function verMudanzas() {
+  const r = await api("acceso/mudanzas").catch((e) => avisar(e.message, true)); if (!r) return;
+  const d = dialogo("Paso de una cuenta a otra", r.esperan.length > 0 && h("p", { class: "nota" }, `${r.esperan.length === 1 ? "Falta por decir si tenía otra cuenta" : "Faltan por decir si tenían otra cuenta"}: ${r.esperan.slice(0, 20).map((p) => p.nombre).join(", ")}${r.esperan.length > 20 ? ` y ${r.esperan.length - 20} más` : ""}.`),
+    r.mudanzas.length ? cuadro(["De", "A", "Cuándo", "Estado", ""], r.mudanzas.map((m) => [h("strong", {}, m.de), m.a || "–", h("span", { class: "tenue" }, cuando(m.hecha || m.creado)), h("span", { class: "chapa " + ESTADO_M[m.estado][1], title: m.cuantos ? `${m.cuantos.escritorios} escritorios y ${m.cuantos.plantillas} plantillas` : null }, ESTADO_M[m.estado][0]),
+      m.estado === "pedida" && h("button", { class: "peligro", onclick: async () => { if (await intentar(() => api("acceso/mudanzas/" + m.id, "DELETE"), "Código anulado.")) { d.close(); verMudanzas(); } } }, "Anular")])) : h("p", { class: "tenue" }, "Nadie ha pasado nada todavía."),
+    h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cerrar")));
+  d.classList.add("ancho");
 }
 const conf = () => listas.ajustes || {};
 const minutos = (n) => n % 60 ? `${n} minutos` : plazo(n / 60), conEste = (l, x) => l.includes(x) ? l : [...l, x].sort((a, b) => a - b);
@@ -327,6 +343,7 @@ function verAcceso() {
         h("button", { class: "suave", onclick: () => ventana("Condiciones de uso", null, [["texto", "Texto", { filas: 12 }], ["activas", "Pedir que las acepten", { type: "checkbox", checked: true }], ...(c.condiciones.version ? [["repetir", "Volver a pedírselo a quien ya las aceptó, si cambia el texto", { type: "checkbox", checked: true }]] : [])], "Guardar", (v) => guardarAjuste("condiciones", v), { valores: { texto: c.condiciones.texto, ...(c.condiciones.version ? { activas: c.condiciones.activas } : {}) }, libres: ["texto"] }) }, c.condiciones.texto ? "Cambiar" : "Escribir")),
       caja("Sesiones", h("span", { class: "chapa" + (c.sesion.inactiva ? " listo" : "") }, c.sesion.inactiva ? "Se cierran solas" : "No se cierran solas"), `Hay que volver a entrar cada ${plazo(c.sesion.horas)}. ` + (c.sesion.inactiva ? `Si nadie toca nada durante ${minutos(c.sesion.inactiva)}, la sesión se cierra: así no queda abierta en un ordenador del aula. Antes avisa.` : "Una sesión olvidada en un ordenador del aula queda abierta hasta entonces."),
         h("button", { class: "suave", onclick: () => ventana("Sesiones", "Los escritorios en marcha no se paran al cerrarse la sesión.", [["horas", "Volver a entrar cada", { opciones: conEste([1, 2, 4, 8, 12, 24, 72, 168], c.sesion.horas).map((x) => [String(x), plazo(x)]) }], ["inactiva", "Cerrar si nadie toca nada durante", { opciones: conEste([0, 15, 30, 60, 120, 240, 480], c.sesion.inactiva).map((x) => [String(x), x ? minutos(x) : "No cerrar"]) }]], "Guardar", (v) => guardarAjuste("sesion", { horas: +v.horas, inactiva: +v.inactiva }), { valores: { horas: String(c.sesion.horas), inactiva: String(c.sesion.inactiva) } }) }, "Cambiar")),
+      caja("Paso de una cuenta a otra", null, "Cualquiera puede llevar sus escritorios a otra cuenta suya con un código, en «Mi cuenta». Aquí se ven y se anulan.", h("button", { class: "suave", onclick: verMudanzas }, "Ver")),
       caja("Mantenimiento", m.global || m.categorias.length ? h("span", { class: "chapa paso" }, m.global ? "Todo parado" : "Parcial") : h("span", { class: "chapa" }, "Desactivado"), m.global ? "Solo entra administración y no se inician escritorios." : m.categorias.length ? `Solo entra administración en: ${m.categorias.map(categoria).join(", ")}.` : "Para trabajar en el servidor sin nadie dentro. Los escritorios en marcha no se apagan.",
         h("button", { class: "suave", onclick: () => ventana("Modo mantenimiento", "Quien esté dentro sale al momento. Administración sigue entrando.", [["global", "Todo el portal, y sin iniciar escritorios", { type: "checkbox" }], ...(varias() ? datos.categorias.map((x) => ["cat " + x.id, `Solo la categoría ${x.nombre}`, { type: "checkbox", checked: m.categorias.includes(x.id) }]) : []), ["texto", "Mensaje (opcional)", { filas: 2, placeholder: "Volvemos a las 10" }]], "Guardar",
           (v) => guardarAjuste("mantenimiento", { global: v.global, texto: v.texto, categorias: datos.categorias.filter((x) => v["cat " + x.id]).map((x) => x.id) }), { valores: { global: m.global, texto: m.texto }, libres: ["texto"] }) }, "Cambiar")))];

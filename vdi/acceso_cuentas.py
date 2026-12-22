@@ -1,4 +1,4 @@
-"""Claves de registro, claves de API, contraseña olvidada, correo y paso de una cuenta a otra. Es un trozo de la parte «acceso»."""
+"""Claves de registro, claves de API, contraseña olvidada y correo. Es un trozo de la parte «acceso»."""
 import asyncio, hashlib, json, logging, re, secrets, time
 from aiohttp import web
 from . import almacen, correo, permisos
@@ -24,7 +24,7 @@ def entero(v, campo, menor, mayor):
 # nueva queda fuera de las limitadas mientras no lo diga ella (web.con_clave) o esté aquí.
 PERMISOS = ("lectura", "asistente", "todo")
 E, D = "/api/escritorios", "/api/discos/{id}"
-CON_LECTURA = {("GET", x) for x in ("/api/yo", "/api/estado", E + "/{id}/miniatura", D, "/api/tareas/{id}", "/api/asistencia", "/api/plantillas/{id}/detalle", "/api/acceso/rutas")}
+CON_LECTURA = {("GET", x) for x in ("/api/yo", "/api/estado", E + "/{id}/miniatura", D, "/api/tareas/{id}", "/api/asistencia", "/api/plantillas/{id}/detalle", "/api/acceso/rutas", "/api/acceso/openapi.json")}
 CON_ASISTENTE = {("POST", E), ("POST", E + "/{id}/{accion}"), ("POST", D + "/puntos"), ("POST", "/api/plantillas"), ("POST", "/api/tareas"), ("PUT", "/api/tareas/{id}/archivos")}
 
 
@@ -410,60 +410,3 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         self.a.hacer("UPDATE personas SET correo=? WHERE id=?", f["datos"]["correo"], f["persona"])
         self.a.anotar(self.a.uno("SELECT usuario FROM personas WHERE id=?", f["persona"])["usuario"], "Confirma su correo")
         return web.json_response({"ok": True})
-
-    # Mudanza: lo de una cuenta pasa a otra de la misma categoría
-    async def mudanza_salida(self, r):
-        """Código de una hora para pasar lo tuyo a otra cuenta: clave (tu contraseña)"""
-        await self.demostrar(r, await cuerpo(r))
-        f = self.ficha_nueva("mudanza", {}, 3600, r[PERSONA]["id"], unica=True)
-        self.p.anotar(r, "Pide un código para pasar sus cosas a otra cuenta")
-        return web.json_response({"codigo": f}, status=201)
-
-    def _origen(self, r, d, usar=False):
-        a, marca = r[PERSONA], f"mudanza:{r[PERSONA]['id']}"
-        self.frenar(marca)
-        codigo = d.get("codigo").strip() if isinstance(d.get("codigo"), str) else None
-        f = (self.ficha_usar if usar else self.ficha_ver)("mudanza", codigo)
-        de = f and self.a.uno("SELECT * FROM personas WHERE id=? AND activa=1", f["persona"])
-        if not de:
-            self.p.freno.fallo(marca)
-            raise Problema("Ese código no existe o ha caducado. Pide otro desde la otra cuenta.", 404)
-        if de["id"] == a["id"]:
-            raise Problema("El código es de esta misma cuenta. Entra con la otra y escríbelo allí.", 409)
-        if de["categoria"] != a["categoria"]:
-            raise Problema("Las dos cuentas deben ser de la misma categoría.", 409)
-        if de["rol"] == "admin" and a["rol"] != "admin":
-            raise Problema("Lo de una cuenta de administración solo puede pasar a otra de administración.", 409)
-        es, ps = self.a.todos("SELECT * FROM escritorios WHERE dueno=? ORDER BY creado", de["id"]), self.a.todos("SELECT * FROM plantillas WHERE dueno=? ORDER BY creado", de["id"])
-        if ps and not permisos.al_menos(a, "docente"):
-            raise Problema("La otra cuenta tiene plantillas y esta no puede tenerlas.", 409)
-        ocupados = [e["nombre"] for e in es if e["estado"] not in ("apagado", "error", "papelera") or e["id"] in self.s.ocupados]
-        if ocupados:
-            raise Problema(f"Para antes los escritorios de la otra cuenta: {', '.join(ocupados[:5])}.", 409)
-        return de, es, ps
-
-    async def mudanza_mirar(self, r):
-        """Qué pasaría a tu cuenta con un código: codigo"""
-        de, es, ps = self._origen(r, await cuerpo(r))
-        return web.json_response({"nombre": de["nombre"], "usuario": de["usuario"], "escritorios": [e["nombre"] + (" (en la papelera)" if e["estado"] == "papelera" else "") for e in es], "plantillas": [p["nombre"] for p in ps]})
-
-    async def mudanza_entrada(self, r):
-        """Trae a tu cuenta lo de otra: codigo"""
-        d, a = await cuerpo(r), r[PERSONA]
-        with self.transaccion():                # si algo lo impide, el código se conserva y no se mueve nada
-            de, es, ps = self._origen(r, d, usar=True)
-            for x in self.p.partes:
-                x.antes_de_recibir(a, es, [e for e in es if e["creador"] == de["id"]])
-            for e in es:
-                self.a.hacer("UPDATE escritorios SET dueno=?, creador=CASE WHEN creador=? THEN ? ELSE creador END WHERE id=?", a["id"], de["id"], a["id"], e["id"])
-                self.p.por_nombre["visores"].quitar_enlace(e["id"])
-            for p in ps:
-                for x in self.p.partes:
-                    x.antes_de_crear(a, "plantilla", {"escritorio": "", "mudanza": True})
-                self.a.hacer("UPDATE plantillas SET dueno=? WHERE id=?", a["id"], p["id"])
-            self.a.hacer("INSERT OR IGNORE INTO compartido SELECT tipo, objeto, con, ? FROM compartido WHERE con='persona' AND valor=?", str(a["id"]), str(de["id"]))
-            self.a.hacer("DELETE FROM compartido WHERE con='persona' AND valor=?", str(de["id"]))
-            for x in self.p.partes:
-                x.al_mudar(de, a)
-        self.p.anotar(r, f"Trae lo de la cuenta {de['usuario']}: {len(es)} escritorios y {len(ps)} plantillas")
-        return web.json_response({"escritorios": len(es), "plantillas": len(ps)})

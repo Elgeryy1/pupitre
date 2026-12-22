@@ -1,6 +1,6 @@
 """Comprobar quién es alguien con un servicio de fuera: LDAP, OpenID Connect y SAML. Aquí no se toca la base de datos.
 Todo acaba en una identidad: {externo, usuario, nombre, correo, correo_fiable, grupos, atributos}. «externo» no cambia aunque cambien el correo o el nombre."""
-import base64, hashlib, hmac, ipaddress, json, logging, re, ssl, time, urllib.parse, uuid
+import base64, hashlib, hmac, ipaddress, json, logging, re, ssl, time, urllib.parse, uuid, zlib
 import aiohttp
 from .almacen import Problema
 from .csvs import llano
@@ -356,10 +356,14 @@ def leer_metadatos(xml):
     try:
         idp = lector.parse(xml.encode())["idp"]
         certs = (idp.get("x509certMulti") or {}).get("signing") or [idp["x509cert"]]
-        res = {"entityId": idp["entityId"], "url": idp["singleSignOnService"]["url"], "certs": certs}
+        res = {"entityId": idp["entityId"], "url": idp["singleSignOnService"]["url"], "certs": certs, "salida": (idp.get("singleLogoutService") or {}).get("url") or ""}
     except Exception:
         raise Problema("En los metadatos falta el nombre del proveedor, su dirección de entrada o su certificado.")
     direccion_segura(res["url"], "La dirección de entrada del proveedor")
+    try:                        # salir allí es una comodidad: si esa dirección no vale, se entra igual
+        res["salida"] = res["salida"] and direccion_segura(res["salida"])
+    except Problema:
+        res["salida"] = ""
     from cryptography import x509
     for c in certs:
         try:
@@ -376,10 +380,11 @@ class Saml:
         self.ajustes = {
             "strict": True, "debug": False,
             "sp": {"entityId": entidad, "assertionConsumerService": {"url": vuelta, "binding": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"},
+                   "singleLogoutService": {"url": vuelta + "/salida", "binding": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"},
                    "NameIDFormat": "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified", "x509cert": cert, "privateKey": clave},
             "idp": {"entityId": idp["entityId"], "singleSignOnService": {"url": idp["url"], "binding": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"},
-                    "x509certMulti": {"signing": idp["certs"]}, "x509cert": idp["certs"][0]},
-            "security": {"authnRequestsSigned": bool(cfg.get("firmar")), "wantAssertionsSigned": True, "wantNameId": True, "requestedAuthnContext": False, "wantAttributeStatement": False,
+                    "x509certMulti": {"signing": idp["certs"]}, "x509cert": idp["certs"][0], **({"singleLogoutService": {"url": idp["salida"], "binding": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"}} if idp.get("salida") else {})},
+            "security": {"authnRequestsSigned": bool(cfg.get("firmar")), "logoutRequestSigned": True, "logoutResponseSigned": True, "wantAssertionsSigned": True, "wantNameId": True, "requestedAuthnContext": False, "wantAttributeStatement": False,
                          "signatureAlgorithm": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", "digestAlgorithm": "http://www.w3.org/2001/04/xmlenc#sha256",
                          "rejectDeprecatedAlgorithm": True, "allowRepeatAttributeName": True}}
 
@@ -391,6 +396,28 @@ class Saml:
     def ida(self, state):
         a = _saml()[0](self._peticion(), self.ajustes)
         return a.login(return_to=state), a.get_last_request_id()
+
+    def salir(self, s):
+        """La dirección del proveedor que cierra allí esa misma sesión. s: lo que guardó «comprobar» al entrar."""
+        return _saml()[0](self._peticion(), self.ajustes).logout(return_to="salir", name_id=s["n"], session_index=s["i"], nq=s["q"], name_id_format=s["f"], spnq=s["s"])
+
+    def pide_salir(self, consulta, datos):
+        """El proveedor cierra la sesión de alguien: ((identificador, sesiones o []), dirección a la que contestar). Solo si viene firmado por él."""
+        from onelogin.saml2.logout_request import OneLogin_Saml2_Logout_Request as Peticion
+        x, p = self.ajustes, self._peticion()
+        x = {**x, "security": {**x["security"], "wantMessagesSigned": True}}
+        a = _saml()[0]({**p, "script_name": p["script_name"] + "/salida", "get_data": datos, "query_string": consulta, "validate_signature_from_qs": True}, x)
+        try:
+            crudo = zlib.decompressobj(-15).decompress(base64.b64decode(datos["SAMLRequest"]), 100000)
+            if b"<!DOCTYPE" in crudo or b"<!ENTITY" in crudo:
+                raise ValueError("DTD")
+            vuelve = a.process_slo(keep_local_session=True)
+            if a.get_errors():
+                raise ValueError(a.get_last_error_reason() or ", ".join(a.get_errors()))
+            return (Peticion.get_nameid(crudo), Peticion.get_session_indexes(crudo)), vuelve
+        except Exception as err:
+            log.warning("salida SAML de %s: %s", self.c["idp"]["entityId"], str(err)[:200])
+            raise Problema("La petición del proveedor de acceso no es válida.", 403) from err
 
     def metadatos(self):
         return _saml()[2](self.ajustes).get_sp_metadata()
@@ -409,6 +436,7 @@ class Saml:
             datos = r._query_assertion("/saml:Subject/saml:SubjectConfirmation/saml:SubjectConfirmationData")
             if not datos or any(x.get("InResponseTo") != peticion or x.get("Recipient") != self.vuelta or not x.get("NotOnOrAfter") for x in datos):
                 raise ValueError("responde a otra petición o a otro sitio")
+            salida = {"n": r.get_nameid(), "f": r.get_nameid_format(), "q": r.get_nameid_nq(), "s": r.get_nameid_spnq(), "i": r.get_session_index()}
             attrs, nombre, formato = {**r.get_friendlyname_attributes(), **r.get_attributes()}, r.get_nameid(), r.get_nameid_format()
         except Exception as err:
             log.warning("SAML de %s: %s", self.c["idp"]["entityId"], str(err)[:200])
@@ -417,7 +445,7 @@ class Saml:
         externo = primero(attrs, self.c["atributo_id"]) if self.c["atributo_id"] else nombre
         if not externo or not self.c["atributo_id"] and (formato or "").endswith(":transient"):
             raise Problema("El proveedor no da un identificador fijo de la persona. Hay que elegir otro atributo en la configuración.", 502)
-        return {"externo": f"{self.c['idp']['entityId']}|{externo}", "usuario": uno("usuario"), "nombre": uno("nombre"), "correo": uno("correo"), "correo_fiable": True,
+        return {"externo": f"{self.c['idp']['entityId']}|{externo}", "usuario": uno("usuario"), "nombre": uno("nombre"), "correo": uno("correo"), "correo_fiable": True, "salida": salida,
                 "grupos": lista(attrs.get(self.c["atributo_grupos"])) if self.c["atributo_grupos"] else [],
                 "atributos": {n: lista(attrs.get(n)) for n in (self.c["categoria_atributo"], self.c["grupo_atributo"]) if n}}
 

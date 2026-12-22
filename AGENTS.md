@@ -62,6 +62,7 @@ Para cada prueba siguiente repite el bloque con su archivo, nombre, puerto y var
 |---|---|---|
 | `real_menu.py` | `rmenu 8140` | Ninguna |
 | `real_personas.py` | `personas 8091` | `PAPELERA=no` |
+| `real_cuentas.py` | `cuentas 8155` | `RAM=1024 PAPELERA=no` |
 | `real_acceso.py` | `acceso 8092` | `RAM=3072 PAPELERA=no` |
 | [real_https.py](pruebas/real_https.py) | `acceso 8092` | `RAM=2048 VDI_TLS=propio VDI_PUERTO_HTTP=18092` y `VDI_NOMBRES` de la cabecera |
 | `real_equipos.py`, `real_equipos_web.py` | `equipos 8093` | `PAPELERA=no` |
@@ -70,7 +71,7 @@ Para cada prueba siguiente repite el bloque con su archivo, nombre, puerto y var
 | `real_clase.py` | `clase 8096` | `RAM=3072 PAPELERA=no` |
 | `real_recursos.py` | `recursos 8097` | `RAM=3072` |
 
-- Para Acceso y HTTPS antepón `SERVICIOS=~/vdi/venv/bin/python` a la orden de Python.
+- Para Cuentas, Acceso y HTTPS antepón `SERVICIOS=~/vdi/venv/bin/python` a la orden de Python.
 - Para Equipos, genera la ISO en una carpeta nueva con `python3 pruebas/iso_minima.py ~/vdi/iso-prueba` y antepón `ISO=~/vdi/iso-prueba/prueba.iso` a ambas pruebas. El [generador](pruebas/iso_minima.py) usa la descarga original de Debian.
 - `real_clase.py` y `real_equipos_web.py` buscan Chromium en `~/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome`.
 

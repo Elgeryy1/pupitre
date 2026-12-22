@@ -1,11 +1,12 @@
 """Cuánto dura una sesión y cuándo se cierra sola. Que la página pregunte cómo van los escritorios no es estar delante:
 el navegador avisa aparte cuando alguien toca el teclado, el ratón o la pantalla."""
-import time
+import asyncio, json, logging, time
 from aiohttp import web
 from .almacen import EXTERNA, Problema
 from .historial import huella
 from .web import ENTRA, GALLETA, PERSONA, cuerpo, segura
 
+log = logging.getLogger("vdi")
 SESION = {"horas": 12, "inactiva": 120}         # inactiva: minutos sin tocar nada, 0 para no cerrar
 NUNCA = 1e12
 
@@ -30,10 +31,36 @@ class Sesiones:
     def al_entrar(self, r, persona, ficha):
         h, por = huella(ficha), r.get(ENTRA) or {}
         self.estrenar(h, time.time() + self.duracion())
-        self.a.hacer("UPDATE plazos SET proveedor=? WHERE huella=?", por.get("proveedor"), h)
+        self.a.hacer("UPDATE plazos SET proveedor=?, salida=? WHERE huella=?", por.get("proveedor"), por.get("salida"), h)
         p = self.a.uno("SELECT * FROM personas WHERE id=?", persona)
         if not p["correo_pedido"] and self.debe_correo(p):          # desde la próxima vez que entra, no a media clase
             self.a.hacer("UPDATE personas SET correo_pedido=? WHERE id=?", time.time(), persona)
+
+    # Salir también de la web por la que se entró (SAML)
+    async def salida_de(self, p):
+        """Adónde llevar el navegador al salir, o None. La sesión de aquí se cierra igual, conteste o no el proveedor."""
+        x = p and not p.get("suplente") and self.a.uno("SELECT proveedor, salida FROM plazos WHERE huella=? AND salida IS NOT NULL", p.get("sesion"))
+        v = x and self.proveedor(x["proveedor"], activo=True)
+        if not v or not v["ajustes"].get("salir", True) or not v["ajustes"]["idp"].get("salida"):
+            return None
+        try:
+            return await asyncio.to_thread(self.cliente(v).salir, json.loads(x["salida"]))
+        except Exception:
+            log.exception("salida de «%s»", v["nombre"])
+            return None
+
+    async def salida(self, r):
+        """Vuelta de cerrar la sesión en un proveedor SAML, o petición suya de cerrarla aquí (navegador)"""
+        v = self.proveedor(r.match_info["prov"], activo=True)
+        if not v or v["tipo"] != "saml" or "SAMLRequest" not in r.query:
+            return web.Response(status=303, headers={"Location": "/"})      # la de aquí ya estaba cerrada
+        (nombre, indices), vuelve = await asyncio.to_thread(self.cliente(v).pide_salir, r.rel_url.raw_query_string, dict(r.query))
+        for s in self.a.todos("SELECT z.huella, z.salida, p.usuario FROM plazos z JOIN sesiones s ON s.huella=z.huella JOIN personas p ON p.id=s.persona WHERE z.proveedor=? AND z.salida IS NOT NULL", v["id"]):
+            x = json.loads(s["salida"])
+            if x["n"] == nombre and (not indices or x["i"] in indices):
+                self.a.hacer("DELETE FROM sesiones WHERE huella=?", s["huella"])
+                self.a.anotar(s["usuario"], f"Sale desde {v['nombre']}")
+        return web.Response(status=303, headers={"Location": vuelve})
 
     def retomar_sesiones(self):
         """Las que ya había al arrancar, también las de antes de que existieran los plazos."""

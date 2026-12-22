@@ -1,9 +1,10 @@
 """Quién entra y cómo: proveedores externos, claves de registro y de API, avisos, condiciones, mantenimiento y HTTPS."""
 import asyncio, contextlib, hashlib, hmac, json, logging, os, pathlib, re, secrets, sqlite3, time, unicodedata, urllib.parse
 from aiohttp import web
-from .. import externos, permisos, tls
+from .. import externos, openapi, permisos, tls
 from ..acceso_avisos import Avisos
 from ..acceso_cuentas import PERMISOS, Cuentas, entero
+from ..acceso_mudanzas import Mudanzas
 from ..acceso_sesiones import Sesiones
 from ..almacen import EXTERNA, Problema, texto
 from ..correo import direccion as correo_valido
@@ -76,15 +77,15 @@ def salta(donde):
     return web.Response(status=303, headers={"Location": donde})
 
 
-class Modulo(Sesiones, Cuentas, Avisos, Parte):
-    esquema = Avisos.esquema_avisos + Cuentas.esquema_cuentas + """
+class Modulo(Sesiones, Mudanzas, Cuentas, Avisos, Parte):
+    esquema = Avisos.esquema_avisos + Cuentas.esquema_cuentas + Mudanzas.esquema_mudanzas + """
 CREATE TABLE IF NOT EXISTS proveedores(id TEXT PRIMARY KEY, tipo TEXT NOT NULL, nombre TEXT NOT NULL, activo INTEGER NOT NULL DEFAULT 0, ajustes TEXT NOT NULL, creado REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS identidades(
   proveedor TEXT NOT NULL REFERENCES proveedores(id) ON DELETE CASCADE, externo TEXT NOT NULL, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,
   cuando REAL NOT NULL, visto REAL, PRIMARY KEY(proveedor,externo), UNIQUE(proveedor,persona));
 CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, grupo TEXT NOT NULL, PRIMARY KEY(persona,grupo));
 """
-    columnas = {"personas": {"correo": "TEXT NOT NULL DEFAULT ''", "condiciones": "INTEGER NOT NULL DEFAULT 0", "condiciones_cuando": "REAL", "correo_pedido": "REAL", "correo_luego": "REAL NOT NULL DEFAULT 0"},
+    columnas = {"personas": {"correo": "TEXT NOT NULL DEFAULT ''", "condiciones": "INTEGER NOT NULL DEFAULT 0", "condiciones_cuando": "REAL", "correo_pedido": "REAL", "correo_luego": "REAL NOT NULL DEFAULT 0", "mudar": "REAL NOT NULL DEFAULT 0"},
                 "claves_api": {"permiso": "TEXT NOT NULL DEFAULT 'todo'"}}
     cada = 3600
 
@@ -99,13 +100,14 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
         nid = r"/{%s:\d{1,12}}"
         return [
             g("/raiz.crt", self.raiz), g(x + "entrada", self.entrada), g(x + "ir/{prov}", self.ir), g(x + "vuelta/{prov}", self.vuelta), g(x + "fin", self.fin),
-            p(x + "saml/{prov}", self.acs), g(x + "saml/{prov}/metadatos", self.metadatos),
+            p(x + "saml/{prov}", self.acs), g(x + "saml/{prov}/metadatos", self.metadatos), g(x + "saml/{prov}/salida", self.salida),
             p(x + "registro/mirar", self.registro_mirar), p(x + "registro", self.registro), p(x + "recuperar", self.recuperar), p(x + "recuperar/poner", self.recuperar_poner), p(x + "correo/confirmar", self.correo_confirmar),
             g(x + "condiciones", n(self.condiciones_ver)), p(x + "condiciones", n(self.condiciones_aceptar)),
             g(x + "sesion", n(self.sesion_ver)), p(x + "sesion", n(self.sesion_aqui)), p(x + "sesion/seguir", n(en_persona(self.sesion_seguir))),
             g(x + "cuenta", n(self.cuenta)), p(x + "cuenta/correo", n(en_persona(self.correo_cambiar))), p(x + "cuenta/correo/luego", n(en_persona(self.correo_luego))), p(x + "vincular/{prov}", n(en_persona(self.vincular))), b(x + "vincular/{prov}", n(en_persona(self.desvincular))),
-            p(x + "mudanza/salida", n(en_persona(self.mudanza_salida))), p(x + "mudanza/mirar", n(en_persona(self.mudanza_mirar))), p(x + "mudanza/entrada", n(en_persona(self.mudanza_entrada))),
-            g(x + "claves", d(self.claves_api)), p(x + "claves", d(en_persona(self.clave_api_nueva))), b(x + "claves" + nid % "kid", d(en_persona(self.clave_api_borrar))), g(x + "rutas", d(self.referencia)),
+            p(x + "mudanza/salida", n(en_persona(self.mudanza_salida))), p(x + "mudanza/mirar", n(en_persona(self.mudanza_mirar))), p(x + "mudanza/entrada", n(en_persona(self.mudanza_entrada))), p(x + "mudanza/anterior", n(en_persona(self.mudanza_anterior))),
+            g(x + "mudanzas", a(self.mudanzas)), b(x + "mudanzas" + nid % "mid", a(en_persona(self.mudanza_anular))),
+            g(x + "claves", d(self.claves_api)), p(x + "claves", d(en_persona(self.clave_api_nueva))), b(x + "claves" + nid % "kid", d(en_persona(self.clave_api_borrar))), g(x + "rutas", d(self.referencia)), g(x + "openapi.json", d(self.descripcion)),
             g(x + "inscripciones", d(self.inscripciones)), p(x + "inscripciones", d(self.inscripcion_nueva)), b(x + "inscripciones" + nid % "iid", d(self.inscripcion_borrar)),
             g(x + "avisos", d(self.avisos_lista)), p(x + "avisos", d(self.aviso_guardar)), p(x + "avisos" + nid % "aid", d(self.aviso_guardar)), b(x + "avisos" + nid % "aid", d(self.aviso_borrar)), p(x + "avisos" + nid % "aid" + "/visto", n(self.aviso_visto)),
             g(x + "personas" + nid % "pid", d(self.persona_ver)), p(x + "personas" + nid % "pid", d(en_persona(self.persona_cambiar))), b(x + "personas" + nid % "pid" + "/{prov}", d(en_persona(self.persona_soltar))),
@@ -243,7 +245,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
         correo = ""
         with contextlib.suppress(Problema):
             correo = correo_valido(ident["correo"]) if ident["correo_fiable"] else ""
-        self.a.hacer("UPDATE personas SET clave=?, cambiar=0, correo=? WHERE id=?", EXTERNA, correo, pid)
+        self.a.hacer("UPDATE personas SET clave=?, cambiar=0, correo=?, mudar=? WHERE id=?", EXTERNA, correo, int(bool((self.proveedor(prov) or {"ajustes": {}})["ajustes"].get("mudanza"))), pid)
         self.a.hacer("INSERT INTO identidades(proveedor,externo,persona,cuando) VALUES(?,?,?,?)", prov, ident["externo"], pid, time.time())
         return pid
 
@@ -427,7 +429,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
         if not p["activa"] or self.p.bloqueo(p):
             return salta("/#entrada/" + ("inactiva" if not p["activa"] else "mantenimiento"))
         self.a.anotar(p["usuario"], f"Entra con {v['nombre']}")
-        r[ENTRA] = {"proveedor": v["id"]}
+        r[ENTRA] = {"proveedor": v["id"], "salida": json.dumps(ident["salida"]) if ident.get("salida") else None}
         res = self.p.con_sesion(r, p["id"], salta("/"))
         res.del_cookie(IDA, path="/api/acceso")
         return res
@@ -601,7 +603,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
         for x, de in ((rol, "el tipo de cuenta por defecto"), *((x.get("rol", ""), f"la regla «{str(x.get('valor'))[:60]}»") for x in reglas)):
             if x and permisos.nivel(x) > permisos.nivel(tope):
                 raise Problema(f"No cuadra: {de} da más de lo que permites como máximo. Sube el máximo o cambia ese tipo de cuenta.")
-        res = {"alta": d.get("alta") is True, "recalcular": d.get("recalcular") is True, "categoria": cat, "categoria_atributo": corto(d, "categoria_atributo", "el atributo de la categoría"), "rol": rol, "rol_maximo": tope,
+        res = {"alta": d.get("alta") is True, "mudanza": d.get("mudanza") is True, "recalcular": d.get("recalcular") is True, "categoria": cat, "categoria_atributo": corto(d, "categoria_atributo", "el atributo de la categoría"), "rol": rol, "rol_maximo": tope,
                "grupo": texto(d.get("grupo") or "", "el grupo", 30, vacio=True), "grupo_atributo": corto(d, "grupo_atributo", "el atributo del grupo"),
                "reglas": [{"valor": corto(x, "valor", "las reglas", 500, vacio=False), "rol": x.get("rol", ""), "grupo": texto(x.get("grupo") or "", "el grupo", 30, vacio=True)} for x in reglas], "ca": autoridad(d)}
         for k in ("categoria_patron", "grupo_patron"):
@@ -641,7 +643,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
                 raise Problema("Entre los permisos que se piden debe estar «openid».")
         else:
             c |= {"atributo_" + k: corto(d, "atributo_" + k, "los atributos") for k in ("id", "usuario", "nombre", "correo", "grupos")}
-            c |= {"firmar": d.get("firmar") is True, "metadatos_url": corto(d, "metadatos_url", "la dirección de los metadatos", 1000), "cert": antes.get("cert"), "idp": antes.get("idp"), "idp_cuando": time.time()}
+            c |= {"firmar": d.get("firmar") is True, "salir": d.get("salir") is not False, "metadatos_url": corto(d, "metadatos_url", "la dirección de los metadatos", 1000), "cert": antes.get("cert"), "idp": antes.get("idp"), "idp_cuando": time.time()}
             if c["metadatos_url"]:
                 direccion_segura(c["metadatos_url"], "La dirección de los metadatos")
             xml = await externos.bajar("GET", c["metadatos_url"], c["ca"]) if c["metadatos_url"] else d.get("metadatos_xml")
@@ -727,6 +729,13 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
 
     async def referencia(self, r):
         """Esta lista: todo lo que puedes pedir con una clave"""
+        return web.json_response(self.lo_que_puede(r))
+
+    async def descripcion(self, r):
+        """La misma lista en formato OpenAPI, para generar programas o probarla con otras herramientas"""
+        return web.json_response(openapi.describir(self.lo_que_puede(r), self.a.ajuste("direccion") or ""), dumps=lambda x: json.dumps(x, ensure_ascii=False, indent=1))
+
+    def lo_que_puede(self, r):
         res, llave = [], r[PERSONA].get("llave")
         for x in r.app.router.routes():
             camino, rol = x.resource.canonical if x.resource else "", getattr(x.handler, "rol", None)
@@ -738,4 +747,4 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
             doc = NUCLEO.get((x.method, camino)) or (x.handler.__doc__ or "").strip().partition("\n")[0].rstrip(".")
             if (rol or camino == "/api/yo") and "(navegador)" not in doc and camino != "/api/clave" and not getattr(x.handler, "en_persona", False):
                 res.append({"metodo": x.method, "ruta": camino, "rol": rol, "que": doc, "permiso": permiso})
-        return web.json_response(sorted(res, key=lambda x: (x["ruta"], x["metodo"])))
+        return sorted(res, key=lambda x: (x["ruta"], x["metodo"]))

@@ -82,9 +82,19 @@ Con autoridad propia, cada equipo tiene que confiar en ella: se descarga en `/ra
 
 **Entrar con otra cuenta.** LDAP o Active Directory, Google, OpenID Connect y SAML 2.0. Pon antes la dirección del portal. Las contraseñas y secretos se guardan en `~/vdi/datos/secretos.json`, legible solo por la cuenta del servicio; no están en la base de datos ni salen por la API. Administración puede entrar siempre con su contraseña del portal.
 
+- **Tipo de cuenta máximo.** Lo más que puede dar cada forma de entrar, aunque una regla se equivoque. De fábrica, docente. Las que ya tenías siguen como estaban: revísalas.
+- **Salir también de allí.** Con SAML, si esa web lo admite, salir del portal cierra también su sesión. Conviene en ordenadores compartidos.
+- **Cambiar de forma de entrar.** Marca «Preguntar a las cuentas nuevas si ya tenían otra aquí»: con el usuario y la contraseña de antes, cada persona se trae sus escritorios y su cuenta de antes queda desactivada. En Acceso, «Paso de una cuenta a otra» dice quién falta y anula códigos.
+
+**Sesiones.** Hay que volver a entrar cada 12 horas, y la sesión se cierra tras 2 horas sin tocar nada. Antes avisa, los escritorios no se paran y al entrar se vuelve a la misma pantalla. Se cambia en Acceso.
+
+**Contraseñas.** Las normas se ponen por categoría y, si hace falta, por tipo de cuenta, en Personas > Categorías y cuotas. De fábrica, diez caracteres, sin caducidad. Para que alguien, un grupo o todo el mundo elija otra, usa «Pedir que cambien la contraseña»: entran con la que tienen y la cambian, sin repartir temporales.
+
+**Correo obligatorio.** Desactivado de fábrica. Se pide por tipo de cuenta, nunca a administración, con siete días para ponerlo. Si el correo del centro falla, nadie se queda fuera.
+
 **Si nadie de administración puede entrar:** `cd ~/vdi/portal && VDI_DATOS=~/vdi/datos ~/vdi/venv/bin/python -m vdi.rescate <usuario>` da una contraseña temporal.
 
-**API.** Cada docente crea sus claves en «API», donde está también la lista de peticiones. Cada clave lleva un permiso, que comprueba el servidor: «Solo mirar», «Asistente» (lo propio, sin borrar; lo del alumnado, mirar y encender) o «Todo» (lo mismo que su cuenta; así son las creadas antes de que hubiera permisos). En Actividad se ve qué se hizo con una clave y con cuál.
+**API.** Cada docente crea sus claves en «API», donde está también la lista de peticiones. Cada clave lleva un permiso, que comprueba el servidor: «Solo mirar», «Asistente» (lo propio, sin borrar; lo del alumnado, mirar y encender) o «Todo» (lo mismo que su cuenta; así son las creadas antes de que hubiera permisos). En Actividad se ve qué se hizo con una clave y con cuál. «Descargar en OpenAPI» da la misma lista para otras herramientas; dice los nombres de los datos, no sus tipos.
 
 ## Conectar un asistente de IA
 
@@ -171,6 +181,7 @@ bash pruebas/instancia.sh quitar prueba
 |---|---|
 | `real_menu` | Las 24 secciones en ordenador y móvil, claro y oscuro |
 | `real_navegador`, `real_personas` | Uso diario, cuentas, grupos y cuotas |
+| `real_cuentas` | Sesiones, normas de contraseña, cuotas, correo obligatorio, mudanzas y salida SAML, con proveedores y correo simulados |
 | `real_acceso`, `real_https` | Directorios, claves, avisos y cifrado |
 | `real_almacenaje_web` | Papelera, puntos y copias desde el navegador |
 | `real_equipos`, `real_equipos_web` | Medios, equipos y apagado automático. Necesitan `ISO=`, que se crea con `python3 pruebas/iso_minima.py <carpeta>` |
@@ -180,7 +191,7 @@ bash pruebas/instancia.sh quitar prueba
 | `real_visores` | Sonido, SPICE, RDP y enlaces |
 | `real_asistente` | El servidor MCP con un cliente sin modelo: clase, órdenes, pantalla, puntos, tarea y lo que no se permite. Su entorno, en la cabecera |
 
-`pruebas/real_acceso.py` y `pruebas/real_https.py` llevan al principio cómo crear su instancia.
+`pruebas/real_cuentas.py`, `pruebas/real_acceso.py` y `pruebas/real_https.py` llevan al principio cómo crear su instancia.
 
 Las de navegador necesitan Playwright en `~/vdi/venv-pruebas`; ese entorno se borra al acabar.
 

@@ -1,5 +1,6 @@
 """Cuentas: sesiones que se cierran solas, normas de contraseña, cuotas, topes de los proveedores, correo obligatorio, salida SAML, descripción de la API y mudanzas."""
-import re, time
+import asyncio, re, time
+from yarl import URL
 from pruebas import test_acceso, test_personas
 from pruebas.test_acceso import CLAVE
 from vdi.almacen import EXTERNA
@@ -286,6 +287,159 @@ class PorFuera(Caso):
         self.x._ajustes_de(self.i, {k: v for k, v in {**aj, "reglas": [dict(valor="profes", rol="gestor", grupo="ASIX")]}.items() if k != "rol_maximo"})
         _, c = await self.entra()
         self.assertEqual((await self.quien(c))["rol"], "gestor")
+
+    # SAML: salir también allí
+    saml, entra_saml = test_acceso.Web.saml, test_acceso.Web.entra_saml
+
+    async def salir(self, c):
+        return (await self.bien(c, "POST", "salir")).get("ir")
+
+    async def test_salir_tambien_del_proveedor(self):
+        await self.saml()
+        self.s.sp = f"{self.base}/api/acceso/saml/{self.i}/metadatos"
+        _, c = await self.entra_saml()
+        ir = await self.salir(c)
+        self.assertIsNone(await self.quien(c))                                 # la de aquí, cerrada ya
+        self.assertTrue(ir.startswith(self.s.url + "/slo?"), ir)
+        _, donde = await self.sigue(c, URL(ir, encoded=True))                                     # el simulado comprueba la firma
+        self.assertEqual(self.s.salidas, [("id-gil", "_s-gil", self.s.sp)])
+        self.assertTrue(donde.startswith(self.base), donde)
+        self.assertEqual((await self.sigue(c, donde))[1], "/")
+        # Quien entra con su contraseña, administración viendo como otra persona o con la opción quitada: solo aquí
+        self.assertIsNone(await self.salir((await self.alguien("ana"))[0]))
+        _, c = await self.entra_saml()
+        await self.bien(self.admin, "POST", f"personas/{self.persona('gil')['id']}/ver-como")
+        self.assertIsNone(await self.salir(self.admin))
+        await self.entrar("jefa", CLAVE)
+        aj = self.x.proveedor(self.i)["ajustes"]
+        self.x._ajustes_de(self.i, {**aj, "salir": False})
+        self.assertIsNone(await self.salir(c))
+        # Un proveedor que no sabe cerrar, y los guardados por la versión anterior, que no lo dicen
+        for idp in ({**aj["idp"], "salida": ""}, {k: v for k, v in aj["idp"].items() if k != "salida"}):
+            self.x._ajustes_de(self.i, {**{k: v for k, v in aj.items() if k != "salir"}, "idp": idp})
+            _, c = await self.entra_saml()
+            self.assertIsNone(await self.salir(c))
+
+    async def test_el_proveedor_cierra_la_sesion(self):
+        await self.saml()
+        vuelta = f"{self.base}/api/acceso/saml/{self.i}/salida"
+        _, c = await self.entra_saml()
+        ana, _ = await self.alguien("ana")
+        otro = await self.cliente()
+        for mal in (self.s.pide_salir(vuelta, "id-gil", sin_firma=True), self.s.pide_salir(vuelta, "id-gil", clave=self.s.falso[0]), self.s.pide_salir(vuelta, "id-gil", caduca=-600),
+                    self.s.pide_salir(vuelta, "id-gil").replace("RelayState=r", "RelayState=x"), vuelta + "?SAMLRequest=x&Signature=x", vuelta + "?SAMLRequest=" + "A" * 3000):
+            r = await otro.session.get(URL(mal, encoded=True), allow_redirects=False)
+            self.assertEqual(r.status, 403, mal)
+        for nada in (self.s.pide_salir(vuelta, "id-otro"), self.s.pide_salir(vuelta, "id-gil", "_s-otra")):
+            self.assertTrue((await self.sigue(otro, URL(nada, encoded=True)))[1].startswith(self.s.url + "/slo?SAMLResponse="))
+        self.assertEqual((await self.quien(c))["usuario"], "gil")
+        _, donde = await self.sigue(otro, URL(self.s.pide_salir(vuelta, "id-gil", "_s-gil"), encoded=True))
+        self.assertIn("Signature=", donde)
+        self.assertIsNone(await self.quien(c))
+        self.assertEqual((await self.quien(ana))["usuario"], "ana")
+
+
+class Mudanzas(Caso):
+    montar, sigue, ida, entra = (getattr(test_acceso.Web, x) for x in ("montar", "sigue", "ida", "entra"))
+
+    async def estado_de(self):
+        return [(x["de"], x["a"], x["estado"]) for x in (await self.ver(self.admin, "acceso/mudanzas"))["mudanzas"]]
+
+    async def test_verlas_y_anularlas(self):
+        a, _ = await self.alguien("ana")
+        b, _ = await self.alguien("bea")
+        d, _ = await self.docente()
+        k = (await self.bien(a, "POST", "acceso/mudanza/salida", dict(clave=CLAVE)))["codigo"]
+        l = await self.ver(self.admin, "acceso/mudanzas")
+        self.assertNotIn(k, str(l))
+        self.assertEqual((l["mudanzas"][0]["de"], l["mudanzas"][0]["estado"]), ("ana", "pedida"))
+        i = l["mudanzas"][0]["id"]
+        await self.mal(403, d, "GET", "acceso/mudanzas")
+        await self.mal(403, d, "DELETE", f"acceso/mudanzas/{i}")
+        await self.bien(self.admin, "DELETE", f"acceso/mudanzas/{i}")
+        await self.mal(404, b, "POST", "acceso/mudanza/mirar", dict(codigo=k))
+        await self.mal(409, self.admin, "DELETE", f"acceso/mudanzas/{i}")
+        k = (await self.bien(a, "POST", "acceso/mudanza/salida", dict(clave=CLAVE)))["codigo"]
+        k = (await self.bien(a, "POST", "acceso/mudanza/salida", dict(clave=CLAVE)))["codigo"]          # pedir otro anula el anterior
+        await self.bien(b, "POST", "acceso/mudanza/entrada", dict(codigo=k))
+        self.assertEqual(await self.estado_de(), [("ana", "bea", "hecha"), ("ana", "", "anulada"), ("ana", "", "anulada")])
+        await self.bien(b, "POST", "acceso/mudanza/salida", dict(clave=CLAVE))
+        self.p.a.hacer("UPDATE fichas SET caduca=0")
+        self.p.a.hacer("UPDATE mudanzas SET caduca=0 WHERE estado='pedida'")
+        self.assertEqual((await self.estado_de())[0], ("bea", "", "caducada"))
+
+    async def test_al_cambiar_de_proveedor(self):
+        vieja, pid = await self.alguien("evita", "docente", "")
+        self.p.a.hacer("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado,creador) SELECT 'abc123abc123','Redes',?,id,'u','v',1024,1,'internet','apagado',1,? FROM plantillas LIMIT 1", pid, pid)
+        await self.montar(mudanza=True)
+        _, c = await self.entra()
+        self.assertEqual((await self.ver(c, "yo"))["pendiente"], "mudanza")
+        await self.mal(403, c, "GET", "estado")
+        self.assertEqual([x["usuario"] for x in (await self.ver(self.admin, "acceso/mudanzas"))["esperan"]], ["eva"])
+        await self.bien(c, "POST", "acceso/mudanza/anterior", dict(luego=True))
+        await self.ver(c, "estado")
+        self.p.a.hacer("UPDATE personas SET mudar=1 WHERE usuario='eva'")
+        for mal in (dict(usuario="evita", clave="no es esta"), dict(usuario="nadie", clave=CLAVE), dict(usuario=["evita"], clave=CLAVE), dict(usuario="evita"), {}):
+            await self.mal(403, c, "POST", "acceso/mudanza/anterior", mal)
+            self.p.freno.f.clear()
+        # Lo de una cuenta de administración no pasa a otra que no lo es
+        await self.mal(409, c, "POST", "acceso/mudanza/anterior", dict(usuario="jefa", clave=CLAVE))
+        r = await self.bien(c, "POST", "acceso/mudanza/anterior", dict(usuario="evita", clave=CLAVE))
+        self.assertEqual(r["escritorios"], 1)
+        nueva = self.persona("eva")
+        self.assertEqual(self.p.a.uno("SELECT dueno, creador FROM escritorios WHERE id='abc123abc123'"), {"dueno": nueva["id"], "creador": nueva["id"]})
+        self.assertEqual((nueva["mudar"], self.persona("evita")["activa"]), (0, 0))
+        self.assertIsNone(await self.quien(vieja))
+        await self.ver(c, "estado")
+        self.assertEqual(await self.estado_de(), [("evita", "eva", "hecha")])
+        await self.mal(409, c, "POST", "acceso/mudanza/anterior", dict(usuario="jefa", clave=CLAVE))     # contestada, ya no es una puerta para probar contraseñas
+
+    async def test_no_tenia_cuenta_y_frenos(self):
+        await self.montar(mudanza=True)
+        _, c = await self.entra()
+        l = await asyncio.gather(*(self.ped(c, "POST", "acceso/mudanza/anterior", dict(usuario="jefa", clave=f"clave {i}")) for i in range(20)))
+        self.assertLessEqual(sum(s == 403 for s, _ in l), 5)
+        for _ in range(12):
+            s, _d = await self.ped(c, "POST", "acceso/mudanza/anterior", dict(usuario="jefa", clave="a ver si es"))
+            if s == 429:
+                break
+        self.assertEqual(s, 429)
+        await self.bien(c, "POST", "acceso/mudanza/anterior", dict(no=True))
+        await self.ver(c, "estado")
+        _, c = await self.entra()                                               # y no se lo vuelve a preguntar
+        await self.ver(c, "estado")
+
+
+class Descripcion(Caso):
+    async def test_openapi(self):
+        d, _ = await self.docente()
+        x, rutas = await self.ver(d, "acceso/openapi.json"), await self.ver(d, "acceso/rutas")
+        self.assertEqual((x["openapi"], x["servers"][0]["url"]), ("3.1.0", self.base))
+        ops = [(m.upper(), r, o) for r, c in x["paths"].items() for m, o in c.items() if m != "parameters"]
+        self.assertEqual({(m, r) for m, r, _ in ops}, {(y["metodo"], y["ruta"]) for y in rutas})
+        self.assertEqual(len({o["operationId"] for _, _, o in ops}), len(ops))
+        for m, r, o in ops:
+            self.assertEqual({p["name"] for p in x["paths"][r].get("parameters", [])}, set(re.findall(r"{(\w+)}", r)))
+            for ref in re.findall(r"#/components/(\w+)/(\w+)", str(o)):
+                self.assertIn(ref[1], x["components"][ref[0]])
+        crear = x["paths"]["/api/escritorios"]["post"]
+        self.assertLessEqual({"nombre", "plantilla", "ram", "cpu", "red"}, set(crear["requestBody"]["content"]["application/json"]["schema"]["properties"]))
+        self.assertNotIn("/api/acceso/ajustes", x["paths"])                    # lo de administración, solo a administración
+        self.assertIn("/api/acceso/ajustes", (await self.ver(self.admin, "acceso/openapi.json"))["paths"])
+        a, _ = await self.alguien("ana")
+        await self.mal(403, a, "GET", "acceso/openapi.json")
+        # Con una clave de solo lectura también se puede pedir, y dice solo lo suyo
+        k = (await self.bien(d, "POST", "acceso/claves", dict(nombre="k", dias=1, permiso="lectura", clave=CLAVE)))["clave"]
+        r = await (await self.cliente()).session.get(f"{self.base}/api/acceso/openapi.json", headers={"Authorization": "Bearer " + k})
+        self.assertEqual(r.status, 200)
+        self.assertEqual({y["x-permiso"] for c in (await r.json())["paths"].values() for m, y in c.items() if m != "parameters"}, {"lectura"})
+
+    def test_campos(self):
+        from vdi.openapi import campos
+        self.assertEqual(campos("Crea una clave: nombre, dias, permiso (lectura, asistente o todo), clave (tu contraseña)"), {"nombre": "", "dias": "", "permiso": "lectura, asistente o todo", "clave": "tu contraseña"})
+        self.assertEqual(campos("Reparte: nombre, para [{con, valor}], encender"), {"nombre": "", "para": "[{con, valor}]", "encender": ""})
+        for nada in ("Quién eres", "Esta lista: todo lo que puedes pedir con una clave", "Ajuste: local, o lo que sea."):
+            self.assertEqual(campos(nada), {})
 
 
 class Correo(Caso):

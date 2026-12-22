@@ -1,7 +1,7 @@
 """Prueba real de las cuentas: sesiones, normas de contraseña, cuotas, proveedores, correo y mudanzas, en un navegador y contra una instancia recién creada
 (RAM=1024 PAPELERA=no pruebas/instancia.sh nueva cuentas 8155). SOLO=sesion,normas… hace solo esos apartados. Las contraseñas se generan aquí y no se muestran.
-Los proveedores y el correo son los simulados de servicios.py."""
-import json, os, pathlib, secrets, sqlite3, sys, time
+Los proveedores y el correo son los simulados de servicios.py; SERVICIOS es el python que tiene las dependencias del portal."""
+import atexit, json, os, pathlib, re, secrets, sqlite3, subprocess, sys, tempfile, time, urllib.request
 from playwright.sync_api import sync_playwright, expect
 INST, PUERTO = os.environ.get("INSTANCIA", "cuentas"), os.environ.get("PUERTO", "8155")
 URL, DATOS, FOTOS = f"http://127.0.0.1:{PUERTO}", pathlib.Path.home() / "vdi/instancias" / INST, pathlib.Path.home() / "vdi/fotos" / INST
@@ -26,6 +26,17 @@ def hasta(f, segundos=60):
         if v := f(): return v
         time.sleep(0.3)
     return None
+
+def servicios():
+    """Los simulados, en marcha solo si hacen falta."""
+    if not SRV:
+        tmp = pathlib.Path(tempfile.mkdtemp()); SRV["_proc"] = subprocess.Popen([os.environ.get("SERVICIOS", sys.executable), "-m", "pruebas.servicios", str(tmp)], cwd=pathlib.Path(__file__).parents[1], stderr=subprocess.DEVNULL); atexit.register(SRV["_proc"].terminate)
+        j = tmp / "servicios.json"; assert hasta(lambda: j.exists() and j.stat().st_size); time.sleep(.3); SRV.update(json.loads(j.read_text()))
+    return SRV
+SRV = {}
+def cartas():
+    with urllib.request.urlopen(SRV["cartas"]) as x: return json.load(x)
+def enlace(texto): return re.search(r"https?://\S+", texto)[0]
 
 with sync_playwright() as pw:
     nav = pw.chromium.launch(executable_path=os.environ.get("NAVEGADOR") or str(pathlib.Path.home() / ".cache/ms-playwright/chromium-1248/chrome-linux64/chrome"), args=["--no-sandbox"] if os.environ.get("SIN_CAJA") else [])
@@ -115,9 +126,69 @@ with sync_playwright() as pw:
         pide(a, "personas/claves", dict(a="todos", no=True))
         for x in (d, l): x.context.close(); todas.remove(x)
 
-    for f in (sesion, normas):
+    def cuotas():
+        bd("INSERT OR IGNORE INTO compartido VALUES('plantilla','debian13xfce','categoria','general')")
+        ir(a, "personas"); menu(a, "Pep Mas", "Cuota"); d = a.get_by_role("dialog"); d.get_by_label("De usar y tirar, contados aparte", exact=True).fill("2"); d.get_by_label("Escritorios que puede crear", exact=True).fill("5")
+        d.get_by_label("Personas en cada despliegue", exact=True).fill("1"); d.get_by_label("Escritorios en cada despliegue", exact=True).fill("3"); foto(a, "c01-cuota"); d.get_by_role("button", name="Guardar", exact=True).click(); expect(a.locator("dialog")).to_have_count(0)
+        q = pide(a, f"cuotas?ambito=persona&clave={pep}", metodo="GET")["d"]["cuota"]; ok("la cuota queda guardada", (q["escritorios"], q["temporales"], q["en_despliegue"], q["gente_despliegue"]) == (5, 2, 3, 1), q)
+        p = persona(390, 800, oscuro=True, movil=True); entra(p, "pep"); r = pide(p, "escritorios", dict(nombre="Prueba rápida", plantilla="debian13xfce", ram=1024, cpu=1, red="internet", encender=False, temporal=True)); ok("un escritorio de usar y tirar", r["s"] == 201, r["d"]); t = r["d"]["id"]
+        p.locator(".yo").click(); expect(p.locator(".mi-cuota")).to_contain_text("De usar y tirar"); expect(p.locator(".mi-cuota")).to_contain_text("1 de 2"); p.locator(".mi-cuota").scroll_into_view_if_needed(); foto(p, "c02-lo-que-usas-movil")
+        hasta(lambda: bd("SELECT 1 FROM escritorios WHERE id=? AND estado='apagado'", t)); r = pide(p, "despliegues", dict(nombre="Redes", para=[dict(con="grupo", valor="general/SMX 1A")], piezas=[dict(nombre="PC", plantilla="debian13xfce", ram=1024, cpu=1, red="internet")], visible=True)); ok("un despliegue para más gente de la permitida no se crea, y dice el tope", r["s"] in (400, 403, 409) and "máximo en cada despliegue es de 1" in str(r["d"]), r)
+        ok("y no deja nada a medias", not bd("SELECT 1 FROM despliegues")); pide(p, f"escritorios/{t}", metodo="DELETE"); pide(a, "cuotas", dict(ambito="persona", clave=str(pep), cuota={})); p.context.close(); todas.remove(p)
+
+    def proveedores():
+        s = servicios(); ir(a, "acceso"); a.get_by_role("button", name="Cambiar dirección").click(); a.get_by_role("dialog").get_by_role("button", name="Guardar").click(); expect(a.locator("dialog")).to_have_count(0)
+        a.get_by_role("button", name="Añadir", exact=True).click(); a.get_by_role("dialog").get_by_role("button", name=re.compile("^SAML")).click(); d = a.get_by_role("dialog")
+        ok("de fábrica, como mucho docente", d.locator("[name=rol_maximo]").input_value() == "docente"); ok("y al salir se cierra también la otra web", d.locator("[name=salir]").count() == 1 and d.locator("[name=salir]").is_checked())
+        d.evaluate("d => d.querySelectorAll('details').forEach((x) => { x.open = true; })"); d.locator("[name=atributo_grupos]").fill("grupos"); d.locator("[name=nombre]").fill("el portal educativo"); d.locator("[name=metadatos_url]").fill(s["saml"] + "/metadatos"); d.locator("[name=rol]").select_option("alumno"); d.locator("[name=rol_maximo]").select_option("alumno")
+        d.get_by_role("button", name="Añadir regla").click(); d.get_by_label("Grupo o valor en el directorio").fill("profes"); d.get_by_label("Tipo de cuenta", exact=True).select_option("docente"); d.get_by_role("button", name="Guardar", exact=True).click(); expect(d.get_by_role("alert")).to_contain_text("máximo"); foto(a, "p01-tope")
+        ok("una regla por encima del máximo no se guarda", True); d.locator("[name=rol_maximo]").select_option("docente"); d.locator("[name=mudanza]").check(); d.evaluate("x => x.scrollTo(0, 400)"); foto(a, "p02-proveedor"); d.get_by_role("button", name="Guardar", exact=True).click(); expect(a.locator("dialog")).to_have_count(0); foto(a, "p03-acceso", full_page=True)
+        # Entra por primera vez: ya tenía cuenta, con un escritorio
+        bd("INSERT OR IGNORE INTO compartido VALUES('plantilla','debian13xfce','categoria','general')"); p = persona(); entra(p, "luis"); r = pide(p, "escritorios", dict(nombre="De antes", plantilla="debian13xfce", ram=1024, cpu=1, red="internet", encender=False)); i = r["d"]["id"]; hasta(lambda: bd("SELECT 1 FROM escritorios WHERE id=? AND estado='apagado'", i))
+        p.get_by_role("button", name="Salir", exact=True).click(); p.get_by_role("link", name="Entrar con el portal educativo").click(); p.get_by_role("button", name="Seguir").click(); expect(p.get_by_label("Usuario de antes")).to_be_visible(); foto(p, "p04-antes")
+        ok("administración ve quién falta por contestar", [x["usuario"] for x in pide(a, "acceso/mudanzas", metodo="GET")["d"]["esperan"]] == ["gil"])
+        def trae(c): p.get_by_label("Usuario de antes").fill("luis"); p.get_by_label("Contraseña de antes").fill(c); p.get_by_role("button", name="Traer lo mío").click()
+        trae("no es esta"); expect(p.get_by_role("alert")).to_contain_text("no son de ninguna cuenta"); trae(CLAVES["luis"]); expect(p.locator(".marco")).to_be_visible(); expect(p.locator("main")).to_contain_text("De antes"); foto(p, "p05-traido")
+        ok("la de antes queda desactivada", bd("SELECT activa FROM personas WHERE id=?", luis) == [{"activa": 0}])
+        # Salir de aquí es salir también de allí
+        visto = []; p.on("request", lambda q: visto.append(q.url) if q.is_navigation_request() else None); p.get_by_role("button", name="Salir", exact=True).click(); expect(p.get_by_label("Usuario")).to_be_visible(); p.wait_for_timeout(500)
+        ok("pasa por la salida del proveedor (firmada) y vuelve a la entrada", any("/slo?SAMLRequest=" in x and "Signature=" in x for x in visto) and p.url.rstrip("/").split("#")[0].rstrip("/") == URL, p.url)
+        # Códigos: se ven y se anulan
+        e = persona(390, 800, oscuro=True, movil=True); entra(e, "eva"); r = pide(e, "acceso/mudanza/salida", dict(clave=CLAVES["eva"])); assert r["s"] == 201, r
+        ir(a, "acceso"); a.locator("article", has_text="Paso de una cuenta a otra").get_by_role("button", name="Ver").click(); d = a.get_by_role("dialog"); expect(d).to_contain_text("eva"); foto(a, "p06-mudanzas"); d.get_by_role("button", name="Anular").click(); expect(a.get_by_role("dialog")).to_contain_text("Anulado"); a.get_by_role("dialog").get_by_role("button", name="Cerrar").click()
+        ok("un código anulado ya no vale", pide(p, "salir")["s"] in (200, 401) and not bd("SELECT 1 FROM fichas WHERE tipo='mudanza'"))
+        # La pregunta, en el móvil y en oscuro
+        bd("UPDATE personas SET mudar=1, activa=1 WHERE usuario='eva'"); e.reload(); expect(e.get_by_label("Usuario de antes")).to_be_visible(); foto(e, "p07-antes-movil"); e.get_by_role("button", name="No tenía cuenta").click(); expect(e.locator(".marco")).to_be_visible(); ok("«No tenía cuenta» y dentro", bd("SELECT mudar FROM personas WHERE usuario='eva'") == [{"mudar": 0}])
+        bd("UPDATE personas SET activa=1 WHERE id=?", luis); pide(a, f"escritorios/{i}", metodo="DELETE")
+        for x in (p, e): x.context.close(); todas.remove(x)
+
+    def correo():
+        s = servicios(); ir(a, "acceso")
+        if a.get_by_role("button", name="Cambiar dirección").count(): a.get_by_role("button", name="Cambiar dirección").click(); a.get_by_role("dialog").get_by_role("button", name="Guardar").click(); expect(a.locator("dialog")).to_have_count(0)
+        r = pide(a, "acceso/ajustes/correo", dict(servidor="127.0.0.1", puerto=s["smtp"], cifrado="no", remitente="pupitre@centro.test")); assert r["s"] == 200, r
+        bd("UPDATE personas SET correo='marta@centro.test' WHERE usuario='marta'"); a.reload(); expect(a.locator(".cinta")).to_be_visible(); a.get_by_role("button", name="Correo obligatorio").click(); d = a.get_by_role("dialog"); ok("administración no está en la lista: nunca se queda fuera", d.locator("input[type=checkbox]").count() == 3 and "Administración" not in d.inner_text())
+        d.get_by_label("Alumnado").check(); d.get_by_label("Docente").check(); foto(a, "m01-obligatorio"); d.get_by_role("button", name="Guardar", exact=True).click(); expect(a.locator("dialog")).to_have_count(0); ok("antes de exigirlo, comprueba que el correo sale", any("marta@centro.test" in x["para"] for x in cartas()))
+        ir(a, "acceso"); foto(a, "m02-acceso", full_page=True)
+        p = persona(390, 800, oscuro=True, movil=True); p.goto(URL); escribe(p, "eva"); expect(p.get_by_role("heading", name="Tu correo")).to_be_visible(); foto(p, "m03-tu-correo-movil"); p.get_by_role("button", name="Ahora no").click(); expect(p.locator(".marco")).to_be_visible(); ok("puede dejarlo para luego", True)
+        d = persona(); d.goto(URL); escribe(d, "pep"); d.get_by_label("Correo", exact=True).fill("pep@centro.test"); c = d.get_by_label("Tu contraseña"); c.fill(CLAVES["pep"]) if c.count() else None; d.get_by_role("button", name="Enviarme el enlace").click(); expect(d.get_by_role("heading", name="Mira tu correo")).to_be_visible(); foto(d, "m04-mira")
+        carta = hasta(lambda: next((x for x in cartas() if "pep@centro.test" in x["para"]), None)); o = d.context.new_page(); o.goto(enlace(carta["texto"])); o.wait_for_timeout(800)
+        b = o.get_by_role("button", name=re.compile("onfirmar")); b.first.click() if b.count() else None; hasta(lambda: bd("SELECT 1 FROM personas WHERE id=? AND correo='pep@centro.test'", pep), 15); expect(o.locator(".marco")).to_be_visible(); foto(o, "m05-confirmado"); o.close()
+        ya = d.get_by_role("button", name="Ya lo he abierto"); ya.click() if ya.count() else None; expect(d.locator(".marco")).to_be_visible(); ok("confirma y sigue", bd("SELECT correo FROM personas WHERE id=?", pep) == [{"correo": "pep@centro.test"}])
+        g = persona(); entra(g, "gina"); ok("a gestión, que no se ha marcado, no se le pide", True)
+        pide(a, "acceso/ajustes/correo_obligatorio", dict(roles=[])); [(x.context.close(), todas.remove(x)) for x in (p, d, g)]
+
+    def api():
+        ir(a, "api"); a.get_by_role("heading", name="Todo lo que puedes pedir").scroll_into_view_if_needed(); foto(a, "a01-api")
+        with a.expect_download() as b: a.get_by_role("link", name="Descargar en OpenAPI").click()
+        x = json.loads(pathlib.Path(b.value.path()).read_text()); ok("se descarga la descripción", x["openapi"] == "3.1.0" and "/api/escritorios" in x["paths"] and b.value.suggested_filename == "pupitre-openapi.json", len(x["paths"]))
+
+    for f in (sesion, normas, cuotas, proveedores, correo, api):
         if not SOLO or f.__name__ in SOLO:
-            print("==", f.__name__, flush=True); f()
+            print("==", f.__name__, flush=True)
+            try: f()
+            except Exception:
+                for n, p in enumerate(todas): p.screenshot(path=FOTOS / f"zz-fallo-{n}.png")
+                raise
     for p in todas: ok("sin errores en la página", not p.errores, p.errores[:3])
     nav.close()
 print("FALLOS:", malos); sys.exit(bool(malos))
