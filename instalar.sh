@@ -11,6 +11,11 @@ if [ ! -f web/novnc/core/rfb.js ]; then
   echo "32689f18d6abe96bc6530828a6bd0b9ae33bda07c083a6575ed255b5a8f2e903  $T" | sha256sum -c --quiet || { rm -f "$T"; echo "noVNC no es el esperado"; exit 1; }
   mkdir -p web/novnc; tar -xzf "$T" -C web/novnc --strip-components=1; rm -f "$T"; echo "noVNC instalado"
 fi
+if [ ! -f web/ironrdp/iron-remote-desktop-rdp.js ]; then
+  T=$(mktemp -p "$D"); curl -sfL -o "$T" https://registry.npmjs.org/@devolutions/iron-remote-desktop-rdp/-/iron-remote-desktop-rdp-0.9.0.tgz
+  echo "22b544dcc88aa956f9f1ec6689787c087d4adfb5b1d9b72ef0b5dd7d6bd41be6  $T" | sha256sum -c --quiet || { rm -f "$T"; echo "IronRDP no es el esperado"; exit 1; }
+  mkdir -p web/ironrdp; tar -xzf "$T" -C web/ironrdp --strip-components=1; rm -f "$T"; echo "IronRDP instalado"
+fi
 V=base-debian13-xfce-2.qcow2; I=$D/construir/debian13-xfce.qcow2
 if ! virsh vol-info --pool vdi $V >/dev/null 2>&1; then
   T=$(stat -c %s "$I"); "$D/venv/bin/python" -c "from vdi.motor import Motor; Motor().importar_plantilla('$V', 20)"

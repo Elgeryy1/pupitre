@@ -473,6 +473,88 @@ def probar_ataques(a, ana, ben, i, j):
         nav.close()
 
 
+# ---------------------------------------------------------------- Escritorio remoto en el navegador
+def dentro_rdp(i, orden, s=20):
+    """Como «alumno», en la sesión que ha abierto xrdp y no en la pantalla del escritorio."""
+    return vm(i, "P=$(pgrep -u alumno -f 'Xorg :1[0-9]' | head -1); D=$(tr '\\0' ' ' </proc/$P/cmdline | grep -o ':1[0-9]' | head -1); "
+                 f"runuser -u alumno -- env DISPLAY=$D HOME=/home/alumno XDG_RUNTIME_DIR=/run/user/1000 bash -c {json.dumps(orden)}", s)
+
+
+def entrar_rdp(p, i, clave):
+    """xrdp no tiene autenticación de red: pregunta el usuario y la contraseña en su propia pantalla, y se teclea a través del protocolo."""
+    p.goto(f"{URL}/rdp?id={i}")
+    p.wait_for_selector("#pantalla", state="visible", timeout=20000)
+    p.wait_for_timeout(4000)
+    p.screenshot(path=str(FOTOS / "rdp-entrada.png"))
+    for x in ("alumno", clave):
+        p.keyboard.type(x, delay=40)
+        p.keyboard.press("Tab" if x == "alumno" else "Enter")
+
+
+def colores(p):
+    return p.evaluate("() => { const c = document.getElementById('pantalla'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, s = new Set(); for (let k = 0; k < d.length; k += 4 * 97) s.add(d[k] << 16 | d[k + 1] << 8 | d[k + 2]); return s.size; }")
+
+
+def probar_rdp(a, ana, ben, i):
+    from playwright.sync_api import sync_playwright
+    clave = "prueba" + secrets.token_hex(6)
+    vm(i, f"echo 'alumno:{clave}' | chpasswd")
+    if not vm(i, "which xrdp"):
+        print("     ", vm(i, "apt-get update >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xrdp xorgxrdp xauth 2>&1 | tail -1", 300))
+    vm(i, "echo exec dbus-run-session startxfce4 > /home/alumno/.xsession; chown alumno: /home/alumno/.xsession")
+    a("ajustes/visores", {"rdp": True})
+    a(f"visores/{i}", {"navegador": True, "programa": False, "rdp": True, "rdp_usuario": "alumno"})
+    ok("un compañero no puede", ben(f"entradas/{i}/rdp", {})[0] == 404 and ana(f"entradas/{i}/rdp", {})[0] == 200)
+    with sync_playwright() as pw:
+        nav = navegador(pw)
+        ctx = nav.new_context(locale="es-ES", viewport={"width": 1280, "height": 800})
+        p, dicho = ctx.new_page(), []
+        p.on("console", lambda m: dicho.append(m.text))
+        p.on("pageerror", lambda e: dicho.append("ERROR " + str(e)))
+        entrar_en(p, "ana")
+        vm(i, "sed -i 's/^security_layer=.*/security_layer=rdp/' /etc/xrdp/xrdp.ini; systemctl restart xrdp; sleep 1")
+        p.goto(f"{URL}/rdp?id={i}")
+        p.get_by_role("heading", name="No se puede abrir").wait_for(timeout=15000)
+        ok("sin cifrar no se abre, y dice qué hacer", "security_layer=tls" in p.inner_text("#app"))
+        vm(i, "sed -i 's/^security_layer=.*/security_layer=negotiate/' /etc/xrdp/xrdp.ini; systemctl restart xrdp; sleep 1")
+        t = time.time()
+        entrar_rdp(p, i, clave)
+        fin = time.time() + 40
+        while time.time() < fin and not (p.is_visible("#pantalla") and colores(p) > 40):
+            p.wait_for_timeout(500)
+        ok("se ve el escritorio remoto", p.is_visible("#pantalla") and colores(p) > 40, (f"{time.time() - t:.1f} s", dicho[-5:]))
+        p.wait_for_timeout(5000)
+        p.screenshot(path=str(FOTOS / "rdp-escritorio.png"))
+        dentro_rdp(i, "rm -f ~/r.txt; touch ~/r.txt; setsid mousepad ~/r.txt >/dev/null 2>&1 &")
+        p.wait_for_timeout(5000)
+        p.focus("#pantalla")
+        for k in ("KeyH", "KeyO", "KeyL", "KeyA", "Space", "Semicolon", "KeyA", "Space"):       # «Semicolon» es la ñ en un teclado español
+            p.keyboard.press(k)
+        p.keyboard.down("AltRight"), p.keyboard.press("Digit2"), p.keyboard.up("AltRight")
+        p.keyboard.press("Control+KeyS")
+        p.wait_for_timeout(2000)
+        p.screenshot(path=str(FOTOS / "rdp-escribiendo.png"))
+        r = dentro_rdp(i, "cat ~/r.txt")
+        ok("se teclea con la distribución española", (r or "").strip() == "hola ña @", r)
+        p.set_viewport_size({"width": 1000, "height": 700})
+        p.wait_for_timeout(5000)
+        medida = dentro_rdp(i, "xrandr | grep '*'")
+        ok("cambia de tamaño con la ventana", "1000x" in (medida or ""), medida)
+        ok("cuenta como alguien dentro", next(e for e in ana("estado")[1]["escritorios"] if e["id"] == i).get("mirando") in (1, None))
+        a(f"visores/{i}", {"navegador": True, "programa": False, "rdp": False, "rdp_usuario": "alumno"})
+        t = time.time()
+        with contextlib.suppress(Exception):
+            p.get_by_role("button", name="Volver a entrar").wait_for(timeout=12000)
+        ok("retirar el permiso corta", p.get_by_role("button", name="Volver a entrar").is_visible(), f"{time.time() - t:.1f} s")
+        a(f"visores/{i}", {"navegador": True, "programa": False, "rdp": True, "rdp_usuario": "alumno"})
+        print("     ", dicho[-8:])
+        ok("sin avisos de la CSP", not any("Content Security Policy" in x for x in dicho), dicho)
+        ok("y la del resto del portal no se ha relajado", "wasm" not in urllib.request.urlopen(URL + "/").headers["Content-Security-Policy"])
+        nav.close()
+    d = subprocess.run(["journalctl", "--user", "-u", "vdi-" + INST, "-o", "cat", "--no-pager"], capture_output=True, text=True).stdout
+    ok("la contraseña no está ni en el registro ni en la base de datos", clave not in d and all(clave.encode() not in f.read_bytes() for f in DATOS.glob("portal.db*")))
+
+
 if __name__ == "__main__":
     que = set(sys.argv[1:]) or {"ssh", "web", "ataques", "fotos", "rdp"}
     a = admin()
@@ -482,7 +564,7 @@ if __name__ == "__main__":
     i = de(a, ana, "Mi Debian")
     if "ssh" in que:
         probar_ssh(a, ana, i)
-    if que & {"web", "ataques", "fotos"}:
+    if que & {"web", "ataques", "fotos", "rdp"}:
         ben = cuenta(a, "ben", "Ben Roca")
         j = de(a, ben, "Servidor")
         poner_web(i, "ana"), poner_web(j, "ben")
@@ -490,5 +572,7 @@ if __name__ == "__main__":
         probar_web(a, ana, ben, i, j)
     if "ataques" in que:
         probar_ataques(a, ana, ben, i, j)
+    if "rdp" in que:
+        probar_rdp(a, ana, ben, i)
     print("\nTodo bien" if not C.malos else f"\n{C.malos} fallos")
     sys.exit(bool(C.malos))

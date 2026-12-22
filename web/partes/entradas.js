@@ -44,6 +44,7 @@ ganchos.cuenta.push(() => {
 
 // Un escritorio
 ganchos.opciones.push((e) => linux(e) ? [hay("ssh") && ["Entrar por SSH", () => porSsh(e)], hay("web") && [e.dueno === yo.id ? "Ver mi web" : "Ver su web", () => porWeb(e)]].filter(Boolean) : []);
+ganchos.abrir.push((e) => (e.visores || []).includes("rdp") ? [["Escritorio remoto, aquí en el navegador", () => { location.href = "/rdp?id=" + encodeURIComponent(e.id); }]] : []);
 ganchos.chapas.push((e) => e.web_compartida ? [h("span", { class: "chapa con-enlace", title: `Su clase puede ver la web del puerto ${e.web_compartida}`, role: "img", "aria-label": "Web a la vista de su clase" }, icono("red"))] : []);
 
 async function porSsh(e) {

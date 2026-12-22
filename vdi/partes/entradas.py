@@ -7,6 +7,7 @@ from aiohttp import web
 from .. import permisos
 from ..almacen import Problema
 from ..entrada_ssh import Puerta, leer_clave, sencillo
+from ..rdp_web import RdpWeb
 from ..tunel import Tuneles
 from ..web import PERSONA, WEB, Conexion, con_clave, cuerpo, en_persona, log, segura, solo
 from ..webs import Webs
@@ -57,7 +58,7 @@ class Modulo(Parte):
         e = os.environ.get
         self.donde, self.puerto_ssh, self.rango, self.nombre = e("VDI_ESCUCHA", "127.0.0.1"), int(e("VDI_PUERTO_SSH") or 0), rango(e("VDI_PUERTOS_WEB")), (e("VDI_WEB_NOMBRE") or "").strip()
         self.tuneles = Tuneles(self.m, lambda x, p: self.p.por_nombre["visores"].paso_local(x, p))
-        self.puerta, self.webs, self.cambio = None, None, asyncio.Lock()
+        self.puerta, self.webs, self.cambio, self.rdp = None, None, asyncio.Lock(), RdpWeb(self, Corte)
 
     def rutas(self):
         g, d, a = lambda f: solo("alumno", f), lambda f: solo("docente", f), lambda f: solo("admin", f)
@@ -65,7 +66,7 @@ class Modulo(Parte):
                 web.get("/api/entradas/clase", d(self.clase)), web.get("/api/entradas/clase/{puerto:\\d{1,5}}", d(self.clase_escucha)), web.post("/api/entradas/compartir", d(self.compartir)),
                 web.get("/api/entradas/companeros", g(self.companeros)), web.get("/api/ajustes/entradas", a(self.ver_ajustes)), web.post("/api/ajustes/entradas", a(self.ajustes)),
                 web.get("/api/entradas/{id}", g(self.ver)), web.get("/api/entradas/{id}/puertos", g(self.puertos)), web.post("/api/entradas/{id}/web", g(en_persona(self.abrir_web))),
-                web.get("/ver", self.pagina)]
+                web.get("/ver", self.pagina), web.get("/rdp", self.rdp.pagina), web.post("/api/entradas/{id}/rdp", g(en_persona(self.rdp.comprobar))), web.get("/api/entradas/{id}/rdp", g(en_persona(self.rdp.canal)))]
 
     # Qué está activado y para quién
     def general(self):
@@ -434,6 +435,9 @@ class Modulo(Parte):
 
     def al_cambiar_dueno(self, e, nuevo):
         self.soltar(e["id"])
+        for h in self.webs.huecos.values() if self.webs else ():
+            if h.escritorio == e["id"]:
+                h.sena = secrets.token_hex(8)       # lo que dejó en los navegadores la web de quien lo tenía no es para quien lo recibe
         self.a.hacer("DELETE FROM web_compartida WHERE escritorio=?", e["id"])
         self.a.hacer("DELETE FROM web_puertos WHERE escritorio=?", e["id"])
 

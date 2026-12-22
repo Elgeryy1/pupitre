@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Escritorio remoto · Pupitre</title>
+<link rel="icon" href="/web/icono.svg"><link rel="stylesheet" href="/web/estilo.css"><link rel="stylesheet" href="/web/rdp.css">
+<script type="module" src="/web/rdp.js"></script>
+</head>
+<body><div id="app"><p class="cargando">Un momento…</p></div>
+<div id="remoto" hidden><div id="mandos"><strong id="nombre"></strong><span class="hueco"></span>
+<button id="cad" class="suave">Ctrl+Alt+Supr</button><button id="entera" class="suave">Pantalla completa</button><button id="salir" class="suave">Salir</button></div>
+<div id="lienzo"><canvas id="pantalla" tabindex="0" role="img" aria-label="Pantalla del escritorio remoto"></canvas></div></div>
+<div id="avisos" role="status" aria-live="polite"></div>
+<noscript>Este portal necesita JavaScript.</noscript></body>
+</html>
