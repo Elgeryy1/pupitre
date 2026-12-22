@@ -173,7 +173,7 @@ function verInscripciones() {
 // API ----------------------------------------------------------------------------------------------------------------
 const PERMISO = { lectura: ["Solo mirar", "Ve escritorios, pantallas y tareas. No cambia nada."], asistente: ["Asistente", "Crea, enciende y para lo tuyo. Lo de tu alumnado lo mira y lo enciende. No borra."], todo: ["Todo", "Lo mismo que tu cuenta, también borrar."] };
 const nuevaApi = () => ventana("Nueva clave de API", "Deja que un programa tuyo use el portal en tu nombre. No se la pases a nadie.", [["nombre", "Para qué es", { maxlength: 40, placeholder: "Por ejemplo, encender el aula a las 8" }],
-  ["permiso", "Qué puede hacer", { opciones: Object.entries(PERMISO).map(([v, [t, que]]) => [v, `${t}: ${que[0].toLowerCase()}${que.slice(1)}`]), value: "asistente" }], ["dias", "Caduca en", { opciones: [["7", "7 días"], ["30", "30 días"], ["90", "90 días"], ["365", "Un año"]], value: "30" }], claveMia], "Crear clave", async (d) => {
+  ["permiso", "Qué puede hacer", { opciones: Object.entries(PERMISO).map(([v, [t]]) => [v, t]), value: "asistente", ayuda: Object.values(PERMISO).map(([t, que]) => `${t}: ${que[0].toLowerCase()}${que.slice(1)}`).join(" ") }], ["dias", "Caduca en", { opciones: [["7", "7 días"], ["30", "30 días"], ["90", "90 días"], ["365", "Un año"]], value: "30" }], claveMia], "Crear clave", async (d) => {
   const r = await api("acceso/claves", "POST", { ...d, dias: +d.dias }); olvida("claves");
   setTimeout(() => { const x = dialogo("Clave de API", h("p", {}, "Guárdala ahora: no se vuelve a mostrar."), h("p", {}, largo(r.clave)), h("div", { class: "fila pie" }, h("button", { onclick: () => x.close() }, "Ya la he guardado"))); }, 50);
 }, { libres: ["clave"] });

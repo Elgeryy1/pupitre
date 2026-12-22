@@ -23,9 +23,9 @@ function revisar(x) {
     h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => responder("rechazar") }, "No permitir"), h("button", { class: "fuerte", onclick: () => responder("aprobar") }, "Permitir")));
 }
 ganchos.encima.push(() => [
-  ...(datos.peticiones_ia || []).map((x) => h("div", { class: "caja franjas pide-ia", role: "status" }, icono("ia"), h("div", { class: "hueco" }, h("strong", {}, x.titulo), h("div", { class: "tenue" }, x.estado === "haciendo" ? "Se está haciendo…" : `Lo pide tu asistente de IA. Espera hasta las ${hora(x.caduca)}.`)),
+  ...(datos.peticiones_ia || []).map((x) => h("div", { class: "caja franjas pide-ia", role: "status" }, icono("asistente"), h("div", { class: "hueco" }, h("strong", {}, x.titulo), h("div", { class: "tenue" }, x.estado === "haciendo" ? "Se está haciendo…" : `Lo pide tu asistente de IA. Espera hasta las ${hora(x.caduca)}.`)),
     x.estado === "pendiente" && h("button", { "data-k": "ia" + x.id, onclick: () => revisar(x) }, "Revisar"))),
-  ...(datos.permisos_ia || []).map((x) => h("div", { class: "caja franjas pide-ia", role: "status" }, icono("ia"), h("div", { class: "hueco" }, h("strong", {}, `Tu asistente de IA puede trabajar en «${x.nombre}» de ${x.de}`), h("div", { class: "tenue" }, `Hasta las ${hora(x.hasta)}, con la clave «${x.clave}».`)),
+  ...(datos.permisos_ia || []).map((x) => h("div", { class: "caja franjas pide-ia", role: "status" }, icono("asistente"), h("div", { class: "hueco" }, h("strong", {}, `Tu asistente de IA puede trabajar en «${x.nombre}» de ${x.de}`), h("div", { class: "tenue" }, `Hasta las ${hora(x.hasta)}, con la clave «${x.clave}».`)),
     h("button", { class: "suave", "data-k": "pi" + x.escritorio, onclick: () => intentar(() => api("asistente/permisos/" + x.escritorio, "DELETE"), "Permiso retirado.") }, "Retirar"))),
 ]);
 
@@ -42,6 +42,6 @@ ganchos.api.push(() => {
       h("li", {}, "Crea arriba una clave de tipo «Asistente»."),
       h("li", {}, "Descarga el programa. Necesita ", h("a", { href: "https://docs.astral.sh/uv/getting-started/installation/", target: "_blank", rel: "noreferrer" }, "uv"), " (", h("code", {}, "winget install --id=astral-sh.uv -e"), ").", h("div", { class: "fila" }, boton("descarga", "Descargar pupitre_mcp.py", "suave", () => { location.href = "/api/asistente/pupitre_mcp.py"; }))),
       h("li", {}, "En PowerShell, guarda la clave en tu cuenta de Windows. Te la pide sin mostrarla.", copiable(`New-Item -ItemType Directory -Force "${casa}" | Out-Null\nMove-Item -Force "$HOME\\Downloads\\pupitre_mcp.py" "${casa}"\n$c = Read-Host "Clave de Pupitre" -AsSecureString\n$env:PUPITRE_CLAVE = [Net.NetworkCredential]::new("", $c).Password\n[Environment]::SetEnvironmentVariable("PUPITRE_CLAVE", $env:PUPITRE_CLAVE, "User")\n$env:PUPITRE_URL = "${location.origin}"\nuv run --script "${casa}\\pupitre_mcp.py" --comprobar`)),
-      h("li", {}, "Si dice «Conectado», añádelo a Claude Code y ábrelo de nuevo.", copiable(`claude mcp add --scope user pupitre --env PUPITRE_URL=${location.origin} --env 'PUPITRE_CLAVE=\${PUPITRE_CLAVE}' '--' uv run --script "${casa}\\pupitre_mcp.py"`))),
+      h("li", {}, "Si dice «Conectado», añádelo a Claude Code y ábrelo de nuevo.", copiable(`claude mcp add --scope user pupitre --env PUPITRE_URL=${location.origin} '--' uv run --script "${casa}\\pupitre_mcp.py"`))),
     h("p", { class: "nota" }, "Lo que lea tu asistente (nombres, órdenes, pantallas) sale hacia el servicio de IA que uses. Pregunta en tu centro si puedes hacerlo con datos del alumnado, y no le des una clave de tipo «Todo».")));
 });

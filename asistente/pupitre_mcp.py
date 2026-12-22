@@ -46,9 +46,22 @@ def cercana(nodo):
     return all(d.is_loopback or d.is_private or d.version == 4 and d in ipaddress.ip_network("100.64.0.0/10") for d in dirs)
 
 
+def variable(nombre):
+    """Una variable de entorno. En Windows, si el programa que nos abre no la pasa, la de la cuenta: así la clave no hace falta escribirla en ninguna configuración."""
+    v = os.environ.get(nombre, "").strip()
+    if (not v or v.startswith("${")) and sys.platform == "win32":
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+                v = str(winreg.QueryValueEx(k, nombre)[0]).strip()
+        except OSError:
+            v = ""
+    return v
+
+
 class Portal:
     def __init__(self):
-        self.url, self._clave = os.environ.get("PUPITRE_URL", "").strip().rstrip("/"), os.environ.get("PUPITRE_CLAVE", "").strip()
+        self.url, self._clave = variable("PUPITRE_URL").rstrip("/"), variable("PUPITRE_CLAVE")
         self.abre, self.visto = None, (float("-inf"), None)
 
     def _abrir(self):
@@ -66,7 +79,7 @@ class Portal:
         if x.scheme == "http" and not cercana(x.hostname):
             raise ToolError("Esa dirección es pública y va sin cifrar: cualquiera por el camino vería la clave. Usa https.")
         try:
-            tls = ssl.create_default_context(cafile=os.environ.get("PUPITRE_CA", "").strip() or None)
+            tls = ssl.create_default_context(cafile=variable("PUPITRE_CA") or None)
         except (OSError, ssl.SSLError):
             raise ToolError("No se puede leer el certificado de PUPITRE_CA.")
         self.abre = urllib.request.build_opener(SinSaltos, urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=tls))
@@ -300,7 +313,7 @@ def ejecutar_orden(escritorio: Escritorio, orden: Annotated[str, Field(max_lengt
     """Ejecuta una orden dentro de un escritorio Linux en marcha y devuelve su código y su salida, recortada. Para averiguar por qué algo falla, empieza mirando («systemctl status», «journalctl -u», «cat») y no cambies nada sin decirlo antes. En el de otra persona hace falta su permiso: «pedir_accion» con «trabajar_en_escritorio». Quien lo usa lo ve."""
     x = portal.pide("POST", "ordenes/" + uno(escritorio), dict(orden=orden, root=como_root, segundos=segundos), espera=segundos + 25)
     nota = f"Código de salida {x['codigo']}." + (f" Se ha cortado a los {segundos} segundos." if x["a_medias"] else "") + (" La salida es larga: solo están el principio y el final." if x["recortada"] else "")
-    return nota + ("\n" + ajeno(x["salida"], 16500) if x["salida"].strip() else " No ha escrito nada.")
+    return nota + ("\n" + ajeno(x["salida"].rstrip(), 16500) if x["salida"].strip() else " No ha escrito nada.")
 
 
 @herramienta("Ver los puntos guardados", MIRA)

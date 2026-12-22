@@ -23,11 +23,11 @@ PASA = {"encender": "", "apagar": "Quien lo esté usando deja de verlo. Se puede
 # $1 segundos, $2 orden, $3 «root» o nada. Salida y errores juntos. Del principio y del final se guarda una parte: si la salida
 # se cortara sin leerla entera, el programa moriría a mitad (una instalación, por ejemplo).
 GUION = f"""export LC_ALL=C.UTF-8 TERM=dumb PAGER=cat SYSTEMD_PAGER=cat DEBIAN_FRONTEND=noninteractive PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-if [ "$3" = root ]; then cd /root; export HOME=/root; set -- "$1" "$2"
+if [ "$3" = root ]; then cd /root; export HOME=/root; set -- "$1" "$2"          # el límite va dentro de runuser: por fuera, avisa en la salida de que lo cierran
 else u=$(getent passwd 1000) || exit 125; n=${{u%%:*}}; export HOME=$(echo "$u" | cut -d: -f6); cd "$HOME"; export USER="$n" LOGNAME="$n" XDG_RUNTIME_DIR=/run/user/1000; set -- "$1" "$2" runuser -u "$n" --; fi
 s=$1 o=$2; shift 2
 exec 4>&1
-r=$({{ {{ timeout -k 2 "$s" "$@" sh -c "$o" </dev/null 2>&1 3>&- 4>&-; echo $? >&3; }} | {{ head -c {MAX_SALIDA}; tail -c {MAX_SALIDA}; }} >&4; }} 3>&1)
+r=$({{ {{ "$@" timeout -k 2 "$s" sh -c "$o" </dev/null 2>&1 3>&- 4>&-; echo $? >&3; }} | {{ head -c {MAX_SALIDA}; tail -c {MAX_SALIDA}; }} >&4; }} 3>&1)
 exit "$r"
 """
 
@@ -241,7 +241,7 @@ class Modulo(Parte):
         pasa = PASA.get(que)
         if que == "eliminar":
             horas = [self.p.por_nombre["almacenaje"].horas(self.a.uno("SELECT categoria FROM personas WHERE id=?", e["dueno"])["categoria"]) for e in l]
-            pasa = "Se borran para siempre, con todo lo que hay dentro. No se puede deshacer." if not all(horas) else f"Van a la papelera con todo lo que hay dentro. Se pueden recuperar durante {min(horas)} horas."
+            pasa = "Borra para siempre todo lo que hay dentro. No se puede deshacer." if not all(horas) else f"Pasa a la papelera con todo lo que hay dentro. Se puede recuperar durante {min(horas)} horas."
         elif que == "restaurar" and all(self.p.por_nombre["almacenaje"].conservar(e, "") for e in l):
             pasa += " El disco de ahora se guarda un tiempo como punto de recuperación."
         return dict(titulo=f"{VERBO[que]} {plural(len(l)) if len(l) > 1 else f'«{l[0]['nombre']}» de {self.quien(l[0])}'}", consecuencia=pasa, afecta=[f"{self.quien(e)}: {e['nombre']}" for e in l],
@@ -310,17 +310,23 @@ class Modulo(Parte):
         t = clase.la_tarea(p, str(d.get("tarea", "")))
         if t["estado"] != "borrador":
             raise Problema("Esa tarea ya está repartida.", 409)
-        gente = self.a.todos("SELECT nombre FROM tarea_para WHERE tarea=? ORDER BY nombre", t["id"])
-        fs = [f["ruta"] for f in self.a.todos("SELECT ruta FROM tarea_archivos WHERE tarea=? ORDER BY ruta", t["id"])]
-        return dict(titulo=f"Repartir la tarea «{t['titulo']}» a {plural(len(gente))}", afecta=[g["nombre"] for g in gente], tarea=t["id"], hacer=self._haz_repartir,
+        x = self.contenido(t["id"])
+        gente = x["para"]
+        fs = [f["ruta"] for f in x["archivos"]]
+        return dict(titulo=f"Repartir la tarea «{t['titulo']}» a {plural(len(gente))}", afecta=[g["nombre"] for g in gente], tarea=t["id"], contenido=x, hacer=self._haz_repartir,
                     consecuencia=f"Les llega un aviso y la carpeta «{t['carpeta']}»" + (f" con {', '.join(fs[:8])}{f' y {len(fs) - 8} más' if len(fs) > 8 else ''}" if fs else "") + "."
                     + (" Se recogen sus entregas" + (f" hasta el {time.strftime('%d/%m a las %H:%M', time.localtime(t['limite']))}." if t["limite"] else ".") if t["recoge"] else "") + (f" Instrucciones: {t['detalle']}" if t["detalle"] else ""))
+
+    def contenido(self, tarea):
+        """Todo lo que se va a repartir. Si cambia algo entre pedirlo y aprobarlo, no es lo que se ha aprobado."""
+        return {"tarea": self.a.uno("SELECT * FROM tareas WHERE id=?", tarea), "archivos": self.a.todos("SELECT * FROM tarea_archivos WHERE tarea=? ORDER BY ruta, archivo", tarea),
+                "para": self.a.todos("SELECT * FROM tarea_para WHERE tarea=? ORDER BY nombre, escritorio", tarea)}
 
     async def _haz_repartir(self, p, x, apunta):
         clase = self.p.por_nombre["clase"]
         t = clase.la_tarea(p, x["tarea"])
-        if t["estado"] != "borrador":
-            raise Problema("Esa tarea ya está repartida.", 409)
+        if self.contenido(t["id"]) != x["contenido"]:
+            raise Problema("La tarea ha cambiado desde que se pidió. No se ha repartido.", 409)
         apunta(clase.poner_en_reparto(t))
         clase.despachar()
         clase.cambio()

@@ -6,6 +6,7 @@ function s(etiqueta, props = {}, ...hijos) {
   e.append(...hijos); return e;
 }
 const TRAZOS = {
+  asistente: "M10 4l1.800 5.200L17 11l-5.200 1.800L10 18l-1.800-5.200L3 11l5.200-1.800zM18 3v4M16 5h4M18.500 16v4M16.500 18h4",
   escritorios: "M3 5h18v11H3zM8 20h8M12 16v4", aula: "M3 4h7v6H3zM14 4h7v6h-7zM3 14h7v6H3zM14 14h7v6h-7z", plantillas: "M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5",
   personas: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-7 7-7s7 3 7 7M16 3.5a4 4 0 0 1 0 7M18 14.5c2.500 1 4 3.300 4 6.500", actividad: "M3 12h4l3-8 4 16 3-8h4",
   buscar: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l5 5", tarjetas: "M4 4h16v7H4zM4 15h16v5H4z", tabla: "M4 6h16M4 12h16M4 18h16", mas: "M12 5v14M5 12h14", info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 7.500v.5",

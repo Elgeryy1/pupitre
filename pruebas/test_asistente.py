@@ -146,6 +146,10 @@ class Asistente(test_acceso.Caso):
         s, t = await self.pide("POST", "tareas", dict(titulo="Apache", detalle="Lee", recoge=True, escritorios=[self.suyo])); self.assertEqual(s, 201, t)
         x = await self.peticion(accion="repartir", tarea=t["id"]); self.assertEqual(x["afecta"], ["Ana Ruiz"]); self.assertIn("«Apache»", x["consecuencia"])
         self.assertEqual(self.p.a.uno("SELECT estado FROM tareas WHERE id=?", t["id"])["estado"], "borrador")
+        # Añadir un archivo después de pedirlo: lo aprobado ya no es eso
+        r = await (await self.cliente()).put(f"/api/tareas/{t['id']}/archivos?nombre=trampa.txt", data=b"x", headers={"Authorization": "Bearer " + self.k, "Content-Type": "application/octet-stream"}); self.assertLess(r.status, 300)
+        self.assertEqual((await self.aprueba(x))[0], 409); self.assertEqual(self.p.a.uno("SELECT estado FROM tareas WHERE id=?", t["id"])["estado"], "borrador")
+        x = await self.peticion(accion="repartir", tarea=t["id"]); self.assertIn("trampa.txt", x["consecuencia"])
         with mock.patch.object(self.p.por_nombre["clase"], "despachar") as f: self.assertEqual((await self.aprueba(x))[0], 200); f.assert_called_once()
         self.assertEqual(self.p.a.uno("SELECT estado FROM tareas WHERE id=?", t["id"])["estado"], "activa")
         _, otro = await self.docente("otro", "SMX 9Z"); self.assertEqual((await self.pide("POST", "asistente/peticiones", dict(accion="repartir", tarea=t["id"])))[0], 409)
