@@ -1,4 +1,5 @@
 import RFB from "./novnc/core/rfb.js";
+import "./partes/equipos-consola.js";
 const $ = (i) => document.getElementById(i), id = new URLSearchParams(location.search).get("id") || "";
 let rfb, intento = 0, info = null, espera;
 

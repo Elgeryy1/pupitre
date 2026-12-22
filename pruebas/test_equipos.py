@@ -400,6 +400,14 @@ class Equipos(base.Caso):
         salto[0] += 301; self.assertEqual(ve(), "tiempo"); self.assertEqual((await self.ped(ana, "POST", f"equipos/{e}/seguir", {}))[0], 403)
         self.assertEqual((await self.ped(self.admin, "POST", f"equipos/{e}/seguir", {}))[0], 200); salto[0] += 600; self.assertIsNone(ve())
 
+    async def test_clase_con_limite(self):
+        await self.configurar()
+        d = dict(grupo="SMX", nombres=["Ana"], plantilla="debian13xfce", ram=1024, cpu=1, red="internet", encender=False)
+        for malo in ("5", "x", "²", None, 60): self.assertEqual((await self.ped(self.admin, "POST", "clase", {**d, "parar_solo": malo}))[0], 400, malo)
+        self.assertEqual(self.p.a.todos("SELECT 1 FROM escritorios"), [])
+        self.assertEqual((await self.ped(self.admin, "POST", "clase", {**d, "parar_solo": "60"}))[0], 200)
+        self.assertEqual(self.p.a.uno("SELECT apagar_inactivo n FROM escritorios")["n"], 60)
+
     async def test_servidor_arranca_con_el_portal(self):
         await self.configurar(); e = await self.nuevo(plantilla="debian13xfce"); f = await self.nuevo(plantilla="debian13xfce")
         self.assertEqual((await self.ped(self.admin, "POST", f"equipos/{e}", dict(servidor=True)))[0], 200)

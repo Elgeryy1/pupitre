@@ -201,6 +201,9 @@ class Modulo(Parte):
         for k in ("apagar_tras", "apagar_inactivo"):
             if k in datos:
                 c[k] = minutos(datos, k)
+        if "parar_solo" in datos:           # viene del diálogo de «Preparar una clase», como texto
+            v = datos["parar_solo"]
+            c["apagar_inactivo"] = minutos({"m": int(v) if isinstance(v, str) and v.isascii() and v.isdigit() and len(v) < 6 else None}, "m")
         c["detalle"] = texto(datos.get("detalle") or "", "la descripción", 255, vacio=True)
         self._guardar(e["id"], c, medios)
 

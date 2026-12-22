@@ -103,6 +103,11 @@ export function credenciales(personas) {
     h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => window.print() }, "Imprimir"), h("button", { onclick: () => d.close() }, "Ya las he guardado")));
 }
 
+// Memoria, procesadores y red: lo mismo al crear uno, al preparar una clase y al editar.
+export const equipo = (v = {}) => [[["ram", "Memoria", { opciones: datos.rams.map((r) => [String(r), gb(r)]), value: String(v.ram || 2048) }], ["cpu", "Procesadores", { opciones: datos.cpus.map((c) => [String(c), String(c)]), value: String(v.cpu || 2) }]],
+  ["red", "Red", { opciones: [["internet", "Con internet, sin acceso a tu red local"], ["aislada", "Sin red"]], value: v.red || "internet" }]];
+export const numeros = (d) => ({ ...d, ram: +d.ram, cpu: +d.cpu });
+
 // Piezas visuales
 export const cinta = (t, sub) => h("header", { class: "cinta" }, h("h1", {}, t), adorno(), h("p", {}, sub));
 export const boton = (ico, texto, clase, onclick, mas = {}) => h("button", { class: clase, onclick, ...mas }, icono(ico), texto);
