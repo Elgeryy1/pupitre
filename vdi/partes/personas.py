@@ -3,12 +3,13 @@ import asyncio, contextlib, logging, re, time, unicodedata
 from aiohttp import web
 from . import Parte
 from .. import csvs, cuotas, historial, permisos
-from ..almacen import EXTERNA, Problema, clave_temporal, texto
+from ..almacen import EXTERNA, Problema, clave_temporal, coincide, texto
 
 log = logging.getLogger("vdi")
-POLITICA = {"largo": 10, "minuscula": False, "mayuscula": False, "numero": False, "simbolo": False, "sin_usuario": True, "dias": 0}
-CLASES = (("minuscula", "una minúscula", str.islower), ("mayuscula", "una mayúscula", str.isupper), ("numero", "un número", str.isdigit),
-          ("simbolo", "un símbolo", lambda c: not c.isalnum() and not c.isspace()))
+POLITICA = {"largo": 10, "minuscula": 0, "mayuscula": 0, "numero": 0, "simbolo": 0, "sin_usuario": True, "dias": 0, "ultimas": 0}
+CLASES = (("minuscula", "una minúscula", "minúsculas", str.islower), ("mayuscula", "una mayúscula", "mayúsculas", str.isupper), ("numero", "un número", "números", str.isdigit),
+          ("simbolo", "un símbolo", "símbolos", lambda c: not c.isalnum() and not c.isspace()))
+ULTIMAS = 10            # cuántas se recuerdan como mucho, y solo si alguna categoría lo pide
 PID, CID = r"/api/personas/{pid:\d{1,12}}", r"/api/categorias/{cid:[a-z0-9-]{1,40}}"
 VER_COMO = 3600         # segundos
 ENTRE = "SELECT id FROM personas WHERE categoria=?"
@@ -22,10 +23,16 @@ def lista(x, maximo=500):
 
 class Modulo(Parte):
     cada = 2
-    columnas = {"personas": {"clave_desde": "REAL"}, "registro": {"persona": "INTEGER", "rol": "TEXT", "categoria": "TEXT", "llave": "TEXT"}}
+    columnas = {"personas": {"clave_desde": "REAL", "motivo_clave": "TEXT NOT NULL DEFAULT ''"}, "registro": {"persona": "INTEGER", "rol": "TEXT", "categoria": "TEXT", "llave": "TEXT"}}
     esquema = historial.ESQUEMA + cuotas.ESQUEMA + """
 CREATE TABLE IF NOT EXISTS grupos(categoria TEXT NOT NULL REFERENCES categorias(id) ON DELETE CASCADE, nombre TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', PRIMARY KEY(categoria,nombre));
 CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien INTEGER, aviso TEXT NOT NULL DEFAULT '', PRIMARY KEY(tipo,clave));
+CREATE TABLE IF NOT EXISTS claves_antes(n INTEGER PRIMARY KEY, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, clave TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS claves_antes_persona ON claves_antes(persona);
+CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN OLD.clave<>NEW.clave BEGIN
+  UPDATE personas SET motivo_clave='' WHERE id=NEW.id;
+  INSERT INTO claves_antes(persona,clave) SELECT NEW.id, OLD.clave WHERE OLD.clave<>'externa$$' AND EXISTS(SELECT 1 FROM ajustes WHERE clave LIKE 'politica:%' AND json_extract(valor,'$.ultimas')>0);
+  DELETE FROM claves_antes WHERE persona=NEW.id AND n NOT IN(SELECT n FROM claves_antes WHERE persona=NEW.id ORDER BY n DESC LIMIT 10); END;
 """
 
     def __init__(self, portal):
@@ -93,14 +100,20 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
     def al_presentar(self, persona, res):
         if persona:
             res["persona"]["suplente"] = persona["suplente"]
-            res["politica"] = self.explicar(self.politica(persona["categoria"]))
+            x = self.politica(persona["categoria"], persona["rol"])
+            res["politica"] = self.explicar(x)
+            res["persona"]["motivo"] = {"pedida": "Te han pedido que elijas una contraseña nueva.", "caducada": f"En tu centro la contraseña se cambia cada {x['dias']} días."}.get(persona["motivo_clave"], "") if persona["cambiar"] else ""
 
     def antes_de_crear(self, persona, tipo, datos):
         if tipo == "escritorio":
             dueno = self.a.uno("SELECT * FROM personas WHERE id=?", datos["dueno"])
             if self.de_baja("persona", dueno["id"]):
                 raise Problema(f"La cuenta de {dueno['nombre']} se está eliminando. Espera un momento.", 409)
-            self.cuotas.crear("escritorios", persona or dueno, dueno)
+            self.cuotas.crear("escritorios", persona or dueno, dueno, datos.get("temporal") is True)
+            if persona and persona["id"] != dueno["id"] and isinstance(datos.get("nombres"), list) and dueno["grupo"]:       # «Preparar una clase» va a parar a un despliegue del grupo
+                f = self.a.uno("SELECT COUNT(*) n, COUNT(DISTINCT e.dueno) g, COALESCE(SUM(e.dueno=?),0) ya FROM escritorios e JOIN despliegues d ON d.id=e.despliegue WHERE d.clase=? AND d.dueno=? AND d.borrando=0 AND e.estado NOT IN('papelera','desechando')",
+                               dueno["id"], f"{dueno['categoria']}/{dueno['grupo']}/{datos.get('plantilla')}", persona["id"])
+                self.cuotas.reparto(persona, f["n"] + 1, f["g"] + (not f["ya"]))
             gigas = datos.get("disco_gb") if datos.get("so") else 0
             self.cuotas.disco(dueno, gigas if type(gigas) is int else 0, (persona or dueno)["id"] == dueno["id"])
         elif tipo == "persona":
@@ -121,7 +134,10 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
 
     def antes_de_editar(self, persona, e, cambios):
         mas = cambios["disco"] - max(e["disco"], e["disco_gb"]) if "disco" in cambios else cambios.get("disco2_gb", 0)
-        self.cuotas.disco(self.a.uno("SELECT * FROM personas WHERE id=?", e["dueno"]), mas, e["creador"] == e["dueno"])
+        dueno = self.fila(e["dueno"])
+        self.cuotas.disco(dueno, mas, e["creador"] == e["dueno"])
+        if cambios.get("temporal", e["temporal"]) != e["temporal"] and e["creador"] == e["dueno"]:
+            self.cuotas.pasar(dueno, bool(cambios["temporal"]))
 
     def antes_de_encender(self, e):
         if not (p := self.a.uno("SELECT nombre, activa FROM personas WHERE id=?", e["dueno"]))["activa"]:      # tampoco con una orden al grupo, un despliegue o un horario
@@ -134,9 +150,13 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
     def al_entrar(self, r, persona, ficha):
         self.a.hacer("UPDATE accesos SET direccion=? WHERE huella=?", self.p.direccion(r)[:64], historial.huella(ficha))
         p = self.a.uno("SELECT * FROM personas WHERE id=?", persona)
-        dias = self.politica(p["categoria"])["dias"]
-        if dias and p["clave"] != EXTERNA and (p["clave_desde"] or p["creado"]) < time.time() - dias * 86400:
+        if p["clave"] == EXTERNA or r.get(self.w.ENTRA) or p["cambiar"]:        # a quien entra por otra web no se le pide una contraseña que quizá ni recuerda
+            return
+        dias = self.politica(p["categoria"], p["rol"])["dias"]
+        if p["motivo_clave"] == "pedida":
             self.a.hacer("UPDATE personas SET cambiar=1 WHERE id=?", persona)
+        elif dias and (p["clave_desde"] or p["creado"]) < time.time() - dias * 86400:
+            self.a.hacer("UPDATE personas SET cambiar=1, motivo_clave='caducada' WHERE id=?", persona)
 
     def al_borrar_persona(self, p, heredero):
         self.a.hacer("DELETE FROM cuotas WHERE ambito='persona' AND clave=?", str(p["id"]))
@@ -160,10 +180,13 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
     # Bajas: se apuntan y se cumplen poco a poco. Si el portal cae a medias, al volver siguen.
     def dar_de_baja(self, ids, quien):
         with self.junto():
-            for i in ids:
-                self.a.hacer("INSERT OR IGNORE INTO bajas(tipo,clave,quien) VALUES('persona',?,?)", str(i), quien)
-                self.a.hacer("UPDATE personas SET activa=0 WHERE id=?", i)
-                self.a.hacer("DELETE FROM sesiones WHERE persona=?", i)
+            self._de_baja(ids, quien)
+
+    def _de_baja(self, ids, quien):
+        for i in ids:
+            self.a.hacer("INSERT OR IGNORE INTO bajas(tipo,clave,quien) VALUES('persona',?,?)", str(i), quien)
+            self.a.hacer("UPDATE personas SET activa=0 WHERE id=?", i)
+            self.a.hacer("DELETE FROM sesiones WHERE persona=?", i)
 
     def toca(self, clave, cada=30):
         """Lo que falla se reintenta, pero no a cada vuelta."""
@@ -209,7 +232,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
                     x.al_borrar_categoria(c)
                 self.a.hacer("DELETE FROM compartido WHERE con='categoria' AND valor=? OR con='grupo' AND substr(valor,1,?)=?", c, len(c) + 1, c + "/")
                 self.a.hacer("DELETE FROM cuotas WHERE ambito IN('categoria','limite-categoria') AND clave=? OR ambito IN('grupo','limite-grupo') AND substr(clave,1,?)=?", c, len(c) + 1, c + "/")
-                self.a.hacer("DELETE FROM ajustes WHERE clave=?", "politica:" + c)
+                self.a.hacer("DELETE FROM ajustes WHERE clave=? OR substr(clave,1,?)=?", "politica:" + c, len(c) + 10, f"politica:{c}:")
                 self.a.hacer("DELETE FROM categorias WHERE id=?", c)
                 self.a.hacer("DELETE FROM bajas WHERE tipo='categoria' AND clave=?", c)
 
@@ -221,6 +244,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
                            "EXISTS(SELECT 1 FROM bajas WHERE tipo='categoria' AND clave=c.id) baja FROM categorias c WHERE ? OR c.id=? ORDER BY c.nombre", int(yo["rol"] == "admin"), yo["categoria"])
         for c in res:
             c["grupos"], c["politica"] = len(self.nombres_de_grupo(c["id"])), self.explicar(self.politica(c["id"]))
+            c["politica_propia"] = [x for x in permisos.ROLES if self.a.ajuste(f"politica:{c['id']}:{x}")]
         return web.json_response(res)
 
     def _nombre_categoria(self, nombre, menos=""):
@@ -283,33 +307,60 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return web.json_response(van, status=202)
 
     # Contraseñas
-    def politica(self, categoria):
-        return {**POLITICA, **self.a.ajuste("politica:" + categoria, {})}
+    def politica(self, categoria, rol=None):
+        """La de ese tipo de cuenta, si tiene la suya, o la de la categoría."""
+        x = {**POLITICA, **(rol and self.a.ajuste(f"politica:{categoria}:{rol}") or self.a.ajuste("politica:" + categoria, {}))}
+        return {k: type(v)(x[k]) for k, v in POLITICA.items()}      # las clases de caracteres eran antes un sí o un no
 
     def explicar(self, x):
-        piden = [t for k, t, _ in CLASES if x[k]]
+        piden = [uno if x[k] == 1 else f"{x[k]} {varios}" for k, uno, varios, _ in CLASES if x[k]]
         return (f"Al menos {x['largo']} caracteres" + (", con " + (", ".join(piden[:-1]) + " y " if piden[1:] else "") + piden[-1] if piden else "") + "."
-                + (" No puede contener tu usuario." if x["sin_usuario"] else "") + (f" Se cambia cada {x['dias']} días." if x["dias"] else ""))
+                + (" No puede contener tu usuario." if x["sin_usuario"] else "")
+                + (" No puede ser la que ya tienes." if x["ultimas"] == 1 else f" No puede ser ninguna de las {x['ultimas']} últimas." if x["ultimas"] else "") + (f" Se cambia cada {x['dias']} días." if x["dias"] else ""))
 
     def exigir(self, persona, clave):
         p = self.a.uno("SELECT * FROM personas WHERE id=?", persona)
-        x = self.politica(p["categoria"])
-        if (len(clave) < x["largo"] or any(x[k] and not any(f(c) for c in clave) for k, _, f in CLASES)
-                or x["sin_usuario"] and p["usuario"].lower() in clave.lower()):
+        self.exigir_a(p["categoria"], p["rol"], p["usuario"], clave)
+        if n := self.politica(p["categoria"], p["rol"])["ultimas"]:
+            antes = self.a.todos("SELECT clave FROM claves_antes WHERE persona=? ORDER BY n DESC LIMIT ?", persona, n - 1)
+            if any(coincide(clave, x) for x in (p["clave"], *(y["clave"] for y in antes))):
+                raise Problema("Esa contraseña ya la has usado. Elige una distinta.")
+
+    def exigir_a(self, categoria, rol, usuario, clave):
+        """Las normas que se pueden mirar antes de que exista la cuenta."""
+        x = self.politica(categoria, rol)
+        if (len(clave) < x["largo"] or any(sum(map(f, clave)) < x[k] for k, _, _, f in CLASES) or x["sin_usuario"] and usuario.lower() in clave.lower()):
             raise Problema("Esa contraseña no vale. " + self.explicar(x))
 
+    def de_que_rol(self, r):
+        rol = r.match_info.get("rol")
+        if rol and rol not in permisos.ROLES:
+            raise Problema("Ese tipo de cuenta no existe.", 404)
+        return rol
+
     async def politica_ver(self, r):
-        """Política de contraseñas de una categoría."""
-        return web.json_response(self.politica(self.categoria(self.yo(r), r.match_info["cid"])["id"]))
+        """Normas de contraseña de una categoría o, si se dice, de un tipo de cuenta en ella."""
+        c, rol = self.categoria(self.yo(r), r.match_info["cid"])["id"], self.de_que_rol(r)
+        return web.json_response({**self.politica(c, rol), **({"propia": bool(self.a.ajuste(f"politica:{c}:{rol}"))} if rol else {})})
 
     async def politica_poner(self, r):
-        """Cambia la política: largo, minuscula, mayuscula, numero, simbolo, sin_usuario, dias."""
-        d, c = await self.w.cuerpo(r), self.categoria(self.yo(r), r.match_info["cid"])
-        if (set(d) != set(POLITICA) or any(type(d[k]) is not type(v) for k, v in POLITICA.items()) or not 10 <= d["largo"] <= 64
-                or d["dias"] and not 30 <= d["dias"] <= 1000):
-            raise Problema("Revisa los datos: entre 10 y 64 caracteres, y una caducidad de 30 a 1000 días o ninguna.")
-        self.a.ajustar("politica:" + c["id"], d)
-        self.p.anotar(r, f"Cambia las normas de contraseña de «{c['nombre']}»")
+        """Cambia las normas: largo, minuscula, mayuscula, numero, simbolo (cuántos de cada), sin_usuario, dias, ultimas. Para un tipo de cuenta, propia=false la deja con las de la categoría."""
+        d, yo, rol = await self.w.cuerpo(r), self.yo(r), self.de_que_rol(r)
+        c, clases = self.categoria(yo, r.match_info["cid"]), [k for k, *_ in CLASES]
+        if rol and permisos.nivel(rol) > permisos.nivel(yo["rol"]):
+            raise Problema("Esas normas las pone administración.", 403)
+        clave = "politica:" + c["id"] + (":" + rol if rol else "")
+        if rol and d.pop("propia", True) is False:
+            self.a.hacer("DELETE FROM ajustes WHERE clave=?", clave)
+        else:
+            d = {"ultimas": 0, **{k: int(v) if k in clases and type(v) is bool else v for k, v in d.items()}}
+            if (set(d) != set(POLITICA) or any(type(d[k]) is not type(v) for k, v in POLITICA.items()) or not 10 <= d["largo"] <= 64 or d["dias"] and not 30 <= d["dias"] <= 1000
+                    or not all(0 <= d[k] <= 10 for k in clases) or sum(d[k] for k in clases) > d["largo"] or not 0 <= d["ultimas"] <= ULTIMAS):
+                raise Problema("Revisa los datos: entre 10 y 64 caracteres, hasta 10 de cada clase sin pasar de la longitud, y una caducidad de 30 a 1000 días o ninguna.")
+            self.a.ajustar(clave, d)
+        if not self.a.uno("SELECT 1 FROM ajustes WHERE clave LIKE 'politica:%' AND json_extract(valor,'$.ultimas')>0"):
+            self.a.hacer("DELETE FROM claves_antes")        # si ya no hace falta, no se guardan
+        self.p.anotar(r, f"Cambia las normas de contraseña de «{c['nombre']}»" + (f" para {rol}" if rol else ""))
         return web.json_response({"ok": True})
 
     # Grupos
@@ -442,7 +493,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         for t, m in mas.items():
             for x in self.a.todos(f"SELECT * FROM {t} ORDER BY grupo"):
                 m.setdefault(x["persona"], []).append(x["grupo"])
-        return [{**self.w.publica(p), **{k: p[k] for k in ("escritorios", "papelera", "sesiones", "entrada", "creado", "baja", "baja_aviso")},
+        return [{**self.w.publica(p), **{k: p[k] for k in ("escritorios", "papelera", "sesiones", "entrada", "creado", "baja", "baja_aviso", "motivo_clave")},
                  **{t: m.get(p["id"], []) for t, m in mas.items()}, "mando": permisos.manda_sobre(self.a, yo, p)} for p in filas]
 
     def poner_grupos(self, tabla, pid, categoria, nombres, modo="poner", menos=""):
@@ -508,6 +559,14 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         self.p.anotar(r, f"Edita la cuenta {p['usuario']}" + (f": {', '.join(que)}" if que else ""))
         return web.json_response({"ok": True})
 
+    async def persona_suyo(self, r):
+        """Lo que tiene una cuenta, para verlo antes de eliminarla: escritorios, papelera, y lo que pasará a ser tuyo (plantillas, despliegues, medios, redes y prácticas)."""
+        p = self.p.otra(r)
+        nombres = lambda t, mas="": [x["nombre"] for x in self.a.todos(f"SELECT nombre FROM {t} WHERE {mas or 'dueno=?'} ORDER BY nombre COLLATE NOCASE", p["id"])]
+        n = self.a.uno("SELECT COUNT(*) n, COALESCE(SUM(estado IN('papelera','desechando')),0) t FROM escritorios WHERE dueno=?", p["id"])
+        return web.json_response({"escritorios": n["n"] - n["t"], "papelera": n["t"], "pasan": {"plantillas": nombres("plantillas"), "despliegues": nombres("despliegues", "dueno=? AND borrando=0"), "medios": nombres("medios"),
+                                         "redes": nombres("redes", "dueno=? AND clase='grupo'"), "prácticas": [x["titulo"] for x in self.a.todos("SELECT titulo FROM practicas WHERE autor=? ORDER BY titulo COLLATE NOCASE", p["id"])]}})
+
     async def persona_borrar(self, r):
         """Elimina una cuenta: destino (quién se queda sus escritorios) o escritorios."""
         d, p, yo = await self.w.cuerpo(r), self.p.otra(r), self.yo(r)
@@ -517,12 +576,13 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
                 raise Problema("Elige a quién pasan sus escritorios.")
             for x in self.p.partes:         # antes de mover ninguno: o caben todos o no se toca nada
                 x.antes_de_recibir(self.fila(t), es, es if t == yo["id"] else [])
-            for e in es:
-                self.p.cambiar_dueno(e, t, yo["id"])
-                self.historial.otro_dueno({**e, "dueno": t})
         elif any(e["estado"] not in ("papelera", "desechando") for e in es) and d.get("escritorios") is not True:
             raise Problema("Tiene escritorios. Elige qué hacer con ellos.", 409)
-        self.dar_de_baja([p["id"]], yo["id"])
+        with self.junto():                  # todo o nada: un corte a mitad no deja unos escritorios movidos y otros no
+            for e in es if t is not None else ():
+                self.p.cambiar_dueno(e, t, yo["id"])
+                self.historial.otro_dueno({**e, "dueno": t})
+            self._de_baja([p["id"]], yo["id"])
         self.p.anotar(r, f"Elimina la cuenta {p['usuario']}" + (f" y {'borra' if t is None else 'conserva'} {cuotas.plural(len(es), 'escritorio', 'escritorios')}" if es else ""))
         await self.despedir()
         return web.json_response({"ok": True}, status=202)
@@ -533,6 +593,34 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         n = self.a.hacer("DELETE FROM sesiones WHERE persona=?", p["id"]).rowcount
         self.p.anotar(r, f"Cierra las sesiones de {p['usuario']}")
         return web.json_response({"hechos": n})
+
+    async def claves_pedir(self, r):
+        """Pide elegir contraseña la próxima vez que entren, sin repartir temporales: a (todos, categoria, grupo o personas), categoria, nombre, ids; ya=true cierra además sus sesiones, no=true lo deja sin efecto."""
+        d, yo = await self.w.cuerpo(r), self.yo(r)
+        a, (donde, args) = d.get("a"), permisos.alcance(yo)
+        if a == "personas":
+            ids, quien = {i for i in lista(d.get("ids")) if type(i) is int}, "a {}"
+        elif a == "grupo":
+            c, g = self.grupo_mio(yo, d)
+            donde, args, ids, quien = donde + " AND p.categoria=? AND p.grupo=?", args + [c, g], None, f"al grupo «{g}», {{}}"
+        elif a == "categoria":
+            c = self.categoria(yo, d.get("categoria"))
+            donde, args, ids, quien = donde + " AND p.categoria=?", args + [c["id"]], None, f"a la categoría «{c['nombre']}», {{}}"
+        elif a == "todos":
+            ids, quien = None, "a todo el mundo, {}"
+        else:
+            raise Problema("Elige a quién se lo pides.")
+        # Nunca a quien lo pide: siempre queda dentro alguien que manda sobre los demás.
+        van = [p for p in self.a.todos(f"SELECT p.* FROM personas p WHERE {donde}", *args) if (ids is None or p["id"] in ids) and permisos.manda_sobre(self.a, yo, p)]
+        suyas, no = [p for p in van if p["clave"] != EXTERNA], d.get("no") is True
+        with self.junto():
+            for p in suyas:
+                self.a.hacer("UPDATE personas SET motivo_clave=? WHERE id=? AND cambiar=0", "" if no else "pedida", p["id"])
+                if d.get("ya") is True and not no:
+                    self.a.hacer("DELETE FROM sesiones WHERE persona=?", p["id"])
+        if suyas:
+            self.p.anotar(r, ("Deja de pedir" if no else "Pide") + " una contraseña nueva " + quien.format(cuotas.plural(len(suyas), "cuenta", "cuentas")))
+        return web.json_response({"hechos": len(suyas), "externas": len(van) - len(suyas)})
 
     async def bloque(self, r):
         """Lo mismo a varias cuentas: ids, accion (activar, desactivar, grupo, anadir, quitar, sesiones, claves o borrar), valor."""
@@ -775,7 +863,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
     async def cuota_mia(self, r):
         """Tu cuota y lo que llevas usado."""
         p = self.yo(r)
-        return web.json_response({"cuota": {k: v for k, (v, _) in self.cuotas.de(p).items()}, "uso": self.cuotas.uso(p), "conservar": self.historial.conservar(),
+        return web.json_response({"cuota": {k: v for k, (v, _) in self.cuotas.de(p).items()}, "uso": self.cuotas.uso(p), "aparte": self.cuotas.aparte(self.cuotas.de(p)), "conservar": self.historial.conservar(),
                                   "secundarios": [x["grupo"] for x in self.a.todos("SELECT grupo FROM secundarios WHERE persona=? ORDER BY grupo", p["id"])]})
 
     # Actividad
@@ -837,7 +925,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
 
     async def volver(self, r):
         """Deja de ver el portal como otra persona (navegador)."""
-        x = self.a.uno("SELECT x.*, s.caduca, a.rol, a.activa, a.usuario FROM suplencias x JOIN personas a ON a.id=x.admin LEFT JOIN sesiones s ON s.huella=x.volver AND s.persona=x.admin AND s.caduca>? "
+        x = self.a.uno("SELECT x.*, s.caduca, z.fin, a.rol, a.activa, a.usuario FROM suplencias x JOIN personas a ON a.id=x.admin LEFT JOIN sesiones s ON s.huella=x.volver AND s.persona=x.admin AND s.caduca>? LEFT JOIN plazos z ON z.huella=s.huella "
                        "WHERE x.huella=?", time.time(), historial.huella(r.cookies.get(self.w.GALLETA)))
         if not x:
             raise Problema("No estás viendo el portal como otra persona.", 409)
@@ -847,7 +935,10 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
             res = web.json_response({"ok": True})
             res.del_cookie(self.w.GALLETA, path="/")
             return res
-        return self.galleta(r, self.a.abrir_sesion(x["admin"]), x["caduca"] - time.time())
+        ficha, fin = self.a.abrir_sesion(x["admin"]), x["fin"] or x["caduca"]
+        res = self.galleta(r, ficha, fin - time.time())
+        self.p.por_nombre["acceso"].estrenar(historial.huella(ficha), fin)
+        return res
 
     def rutas(self):
         s, g, p = self.w.solo, web.get, web.post
@@ -855,12 +946,13 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
             g("/api/categorias", s("gestor", self.categorias)), p("/api/categorias", s("admin", self.categoria_nueva)), p(CID, s("admin", self.categoria_editar)),
             g(CID + "/arrastre", s("admin", self.categoria_arrastre)), p(CID + "/borrar", s("admin", self.categoria_borrar)),
             g(CID + "/politica", s("gestor", self.politica_ver)), p(CID + "/politica", s("gestor", self.politica_poner)),
+            g(CID + "/politica/{rol}", s("gestor", self.politica_ver)), p(CID + "/politica/{rol}", s("gestor", self.politica_poner)),
             g("/api/grupos", s("gestor", self.grupos)), p("/api/grupos", s("gestor", self.grupo_nuevo)), p("/api/grupos/editar", s("gestor", self.grupo_editar)),
             p("/api/grupos/docentes", s("gestor", self.grupo_docentes)), p("/api/grupos/mover", s("gestor", self.grupo_mover)),
             p("/api/grupos/vaciar", s("gestor", self.grupo_vaciar)), p("/api/grupos/borrar", s("gestor", self.grupo_vaciar)),
-            g("/api/personas", s("docente", self.cuentas)), p("/api/personas/bloque", s("docente", self.bloque)), g("/api/personas/csv", s("gestor", self.csv_bajar)),
+            g("/api/personas", s("docente", self.cuentas)), p("/api/personas/bloque", s("docente", self.bloque)), p("/api/personas/claves", s("docente", self.w.en_persona(self.claves_pedir))), g("/api/personas/csv", s("gestor", self.csv_bajar)),
             p("/api/personas/csv", s("gestor", self.csv_altas)), p("/api/personas/csv/cambios", s("gestor", self.csv_cambios)),
-            p(PID, s("gestor", self.persona_editar)), p(PID + "/borrar", s("gestor", self.persona_borrar)), p(PID + "/sesiones", s("docente", self.persona_sesiones)),
+            p(PID, s("gestor", self.persona_editar)), p(PID + "/borrar", s("gestor", self.persona_borrar)), g(PID + "/borrar", s("gestor", self.persona_suyo)), p(PID + "/sesiones", s("docente", self.persona_sesiones)),
             p(PID + "/ver-como", s("admin", self.ver_como)), p("/api/volver", s("alumno", self.volver)),
             g("/api/cuotas", s("gestor", self.cuota_ver)), p("/api/cuotas", s("gestor", self.cuota_poner)), g("/api/cuota", s("alumno", self.cuota_mia)),
             g("/api/registro", s("gestor", self.registro)), g("/api/entradas", s("gestor", self.entradas)), g("/api/uso", s("docente", self.uso)),

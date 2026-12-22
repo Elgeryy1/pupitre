@@ -140,6 +140,9 @@ class Despliegues:
         hay = self.a.uno("SELECT COUNT(*) n FROM escritorios WHERE despliegue=? AND estado NOT IN('papelera','desechando')", i)["n"]
         if hay + len(lista) > MAX_ESCRITORIOS:
             raise Problema(f"Serían {hay + len(lista)} escritorios y el máximo por despliegue es {MAX_ESCRITORIOS}.")
+        if lista:
+            ya = {e["dueno"] for e in self.a.todos("SELECT dueno FROM escritorios WHERE despliegue=? AND estado NOT IN('papelera','desechando')", i)}
+            self.p.por_nombre["personas"].cuotas.reparto(p, hay + len(lista), len(ya | {q["id"] for q, _ in lista}))
         for q, x in lista:
             self._encargo = (i, x["id"])
             try:
@@ -379,12 +382,20 @@ class Despliegues:
     def _ac_anadir(self, p, x, d, que):
         para, estaban = self._para(p, d.get("para")), {q["id"] for q in self.gente(x["id"])}
         estaban -= {int(valor) for con, valor in para if con == "persona"}      # nombrar a alguien sí es pedirlo para esa persona
+        antes = self.a.todos("SELECT con, valor FROM despliegue_para WHERE despliegue=?", x["id"])
         for con, valor in para:
             self.a.hacer("INSERT OR IGNORE INTO despliegue_para VALUES(?,?,?)", x["id"], con, valor)
             if con == "persona":
                 self.a.hacer("DELETE FROM despliegue_para WHERE despliegue=? AND con='sin' AND valor=?", x["id"], valor)
         # Lo que se borró a los demás se borró a propósito: para eso está «crear los que faltan».
-        res = self.crear_faltan(p, x["id"], d.get("encender") is True, [(q, z) for q, z in self.faltan(x["id"]) if q["id"] not in estaban])
+        try:
+            res = self.crear_faltan(p, x["id"], d.get("encender") is True, [(q, z) for q, z in self.faltan(x["id"]) if q["id"] not in estaban])
+        except Problema:            # no caben: se queda como estaba
+            with self.a.cerrojo:
+                self.a.hacer("DELETE FROM despliegue_para WHERE despliegue=?", x["id"])
+                for y in antes:
+                    self.a.hacer("INSERT INTO despliegue_para VALUES(?,?,?)", x["id"], y["con"], y["valor"])
+            raise
         return f"añade personas, {plural(res['hechos'])}", res
 
     def _ac_quitar(self, p, x, d, que):
@@ -429,7 +440,11 @@ class Despliegues:
                 raise Problema(f"El máximo es {MAX_PIEZAS} escritorios por persona.")
             z = self._pieza(p, d)
             self._apuntar_pieza(x["id"], z)
-            res = self.crear_faltan(p, x["id"], d.get("encender") is True, [(q, y) for q, y in self.faltan(x["id"]) if y["id"] == z["id"]])
+            try:
+                res = self.crear_faltan(p, x["id"], d.get("encender") is True, [(q, y) for q, y in self.faltan(x["id"]) if y["id"] == z["id"]])
+            except Problema:
+                self.a.hacer("DELETE FROM despliegue_piezas WHERE id=?", z["id"])
+                raise
             return f"añade «{z['nombre']}» a cada persona", res
         z = self.a.uno("SELECT * FROM despliegue_piezas WHERE despliegue=? AND id=?", x["id"], str(d["id"]))
         if not z:

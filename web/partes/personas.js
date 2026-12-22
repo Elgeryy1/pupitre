@@ -46,7 +46,8 @@ const claves = (p) => confirmar("Contraseña nueva", `La contraseña actual de $
 function menuPersona(p) {
   if (!p.mando || p.baja) return p.id === yo.id && h("span", { class: "tenue" }, "Eres tú");
   const gestor = alMenos("gestor");
-  return menuDe("p" + p.id, [gestor && ["Editar", () => editar(p)], ["Contraseña nueva", () => claves(p)], gestor && p.rol !== "admin" && ["Cuota", () => cuota("persona", String(p.id), `Cuota de ${p.nombre}`)],
+  return menuDe("p" + p.id, [gestor && ["Editar", () => editar(p)], ["Contraseña nueva", () => claves(p)],
+    p.motivo_clave === "pedida" && !p.cambiar ? ["No pedirle otra contraseña", () => tras(() => api("personas/claves", "POST", { a: "personas", ids: [p.id], no: true }), "Hecho.")] : !p.cambiar && ["Pedir que la cambie", () => pedirClaves(`Pedir a ${p.nombre} que cambie la contraseña`, p.nombre, { a: "personas", ids: [p.id] })], gestor && p.rol !== "admin" && ["Cuota", () => cuota("persona", String(p.id), `Cuota de ${p.nombre}`)],
     yo.rol === "admin" && p.rol !== "admin" && p.activa && ["Ver como esta persona", () => verComo(p)], p.sesiones > 0 && ["Cerrar sus sesiones", () => tras(() => api(`personas/${p.id}/sesiones`, "POST"), "Sesiones cerradas.")],
     ...junta("persona", p), gestor && [p.activa ? "Desactivar" : "Activar", () => activar(p)], gestor && ["Eliminar", () => eliminar(p), 1]]);
 }
@@ -60,10 +61,11 @@ function verComo(p) {
   });
 }
 async function eliminar(p) {
-  let n, tirados; try { const x = (await api("personas")).find((x) => x.id === p.id); n = x?.escritorios || 0; tirados = x?.papelera || 0; } catch (e) { return avisar(e.message, true); }     // los de ahora, no los de la última consulta
-  if (!n) return confirmar(`Eliminar a ${p.nombre}`, "Se elimina su cuenta para siempre" + (tirados ? ", con lo que tiene en la papelera" : "") + ". Si tiene plantillas, pasan a ser tuyas.", "Eliminar", () => tras(() => api(`personas/${p.id}/borrar`, "POST"), "Cuenta eliminada."));
+  let n, tirados, pasan; try { const x = await api(`personas/${p.id}/borrar`); n = x.escritorios; tirados = x.papelera; pasan = Object.entries(x.pasan).filter(([, l]) => l.length); } catch (e) { return avisar(e.message, true); }     // los de ahora, no los de la última consulta
+  const herencia = pasan.length ? ` Pasa a ser tuyo: ${pasan.map(([k, l]) => `${k} (${l.slice(0, 5).join(", ")}${l.length > 5 ? ` y ${l.length - 5} más` : ""})`).join(", ")}.` : "";
+  if (!n) return confirmar(`Eliminar a ${p.nombre}`, "Se elimina su cuenta para siempre" + (tirados ? ", con lo que tiene en la papelera" : "") + "." + herencia, "Eliminar", () => tras(() => api(`personas/${p.id}/borrar`, "POST"), "Cuenta eliminada."));
   const otras = datos.personas.filter((x) => x.id !== p.id && x.activa).sort((a, b) => (b.id === yo.id) - (a.id === yo.id));
-  pedir(`Eliminar a ${p.nombre}`, `Tiene ${cuantos(n, "escritorio", "escritorios")}. Elige qué hacer. Si tiene plantillas, pasan a ser tuyas.`,
+  pedir(`Eliminar a ${p.nombre}`, `Tiene ${cuantos(n, "escritorio", "escritorios")}. Elige qué hacer.${herencia}`,
     [["que", "Sus escritorios", { opciones: [["", "Borrarlos para siempre, con sus archivos"], ...otras.map((x) => [String(x.id), `Pasarlos a ${x.nombre}${x.id === yo.id ? " (tú)" : ""}`])] }]],
     "Eliminar", async (d) => { await api(`personas/${p.id}/borrar`, "POST", d.que ? { destino: +d.que } : { escritorios: true }); avisar("Cuenta eliminada."); renovar(); });
 }
@@ -118,10 +120,10 @@ function barraBloque() {
   return h("div", { class: "bloque", role: "region", "aria-label": "Acciones en bloque" }, h("strong", {}, cuantos(n, "cuenta elegida", "cuentas elegidas")), h("span", { class: "hueco" }),
     suave("Contraseñas nuevas", () => confirmar("Contraseñas nuevas", `Se cambian las de ${cuantos(n, "cuenta", "cuentas")} y se cierran sus sesiones. Podrás descargarlas o imprimirlas.`, "Generar", () => enBloque("claves", null, "Contraseñas renovadas"))),
     gestor && suave("Cambiar de grupo", () => grupo("Cambiar de grupo", "Vacío para dejarlas sin grupo.", "grupo", "Grupo cambiado")),
-    menuDe("bloque", [["Cerrar sus sesiones", () => enBloque("sesiones", null, "Sesiones cerradas")], ...(gestor ? [["Activar", () => enBloque("activar", null, "Activadas")],
+    menuDe("bloque", [["Pedir que cambien la contraseña", () => pedirClaves("Pedir que cambien la contraseña", "Cada persona", { a: "personas", ids: [...elegidas] })], ["Cerrar sus sesiones", () => enBloque("sesiones", null, "Sesiones cerradas")], ...(gestor ? [["Activar", () => enBloque("activar", null, "Activadas")],
       ["Desactivar", () => confirmar("Desactivar cuentas", `${cuantos(n, "persona no podrá", "personas no podrán")} entrar y se cortan sus sesiones. Sus escritorios se paran y se conservan.`, "Desactivar", () => enBloque("desactivar", null, "Desactivadas"))],
       ["Añadir otro grupo", () => grupo("Añadir otro grupo", "Además del suyo: verán lo que se comparta con él.", "anadir", "Grupo añadido")], ["Quitar otro grupo", () => grupo("Quitar otro grupo", "Solo se quita como grupo adicional.", "quitar", "Grupo quitado")],
-      ["Eliminar", () => escribir("Eliminar cuentas", `Se borran para siempre ${cuantos(n, "cuenta", "cuentas")} con todos sus escritorios y archivos.`, String(n), "Escribe el número de cuentas para confirmar", "Eliminar", () => enBloque("borrar", null, "Eliminándose")), 1]] : [])]),
+      ["Eliminar", () => escribir("Eliminar cuentas", `Se borran para siempre ${cuantos(n, "cuenta", "cuentas")} con todos sus escritorios y archivos. Sus plantillas, despliegues, medios, redes de grupo y prácticas pasan a ser tuyos.`, String(n), "Escribe el número de cuentas para confirmar", "Eliminar", () => enBloque("borrar", null, "Eliminándose")), 1]] : [])]),
     h("button", { class: "limpio", onclick: () => { elegidas.clear(); pintar(true); } }, "Quitar selección"));
 }
 // Confirmación escribiendo un texto: para lo que no tiene vuelta atrás.
@@ -156,7 +158,7 @@ function verCuentas() {
       h("td", { class: "marca-fila" }, p.mando && !p.baja && h("input", { type: "checkbox", "aria-label": `Elegir a ${p.nombre}`, "data-k": "e" + p.id, checked: elegidas.has(p.id), onchange: (ev) => { ev.target.checked ? elegidas.add(p.id) : elegidas.delete(p.id); pintar(true); } })),
       h("td", {}, h("div", { class: "fila" }, h("span", { class: "avatar" + (p.sesiones ? " dentro" : ""), title: p.sesiones ? "Tiene la sesión abierta" : null }, iniciales(p.nombre)), h("div", {}, h("strong", {}, p.nombre), h("div", { class: "tenue" }, p.usuario)))),
       h("td", {}, p.grupo || (p.rol === "docente" && p.docencia.length ? h("span", { class: "tenue" }, "Lleva " + p.docencia.join(", ")) : "–"), p.secundarios.length > 0 && h("div", { class: "tenue" }, "y " + p.secundarios.join(", ")), varias() && h("div", { class: "tenue" }, nombreCategoria(p.categoria))),
-      h("td", {}, ROL[p.rol], p.baja ? h("div", {}, h("span", { class: "chapa " + (p.baja_aviso ? "error" : "paso") }, p.baja_aviso ? "No se puede eliminar" : "Eliminando"), p.baja_aviso && h("div", { class: "tenue" }, p.baja_aviso)) : !p.activa && h("div", {}, h("span", { class: "chapa" }, "Desactivada")), !p.baja && !!p.cambiar && h("div", { class: "tenue" }, "Clave temporal")),
+      h("td", {}, ROL[p.rol], p.baja ? h("div", {}, h("span", { class: "chapa " + (p.baja_aviso ? "error" : "paso") }, p.baja_aviso ? "No se puede eliminar" : "Eliminando"), p.baja_aviso && h("div", { class: "tenue" }, p.baja_aviso)) : !p.activa && h("div", {}, h("span", { class: "chapa" }, "Desactivada")), !p.baja && (!!p.cambiar || p.motivo_clave) && h("div", { class: "tenue" }, p.motivo_clave ? "Elegirá contraseña al entrar" : "Clave temporal")),
       h("td", {}, escritorios.get(p.id) || h("span", { class: "tenue" }, "0")), h("td", { class: "tenue" }, cuando(p.entrada)), h("td", { class: "fin" }, menuPersona(p)))))),
   h("div", { class: "tenue cuenta entre" }, l.length === todas.length ? cuantos(l.length, "cuenta", "cuentas") : `${l.length} de ${cuantos(todas.length, "cuenta", "cuentas")}`, l.length > ver && suave("Ver más", () => { ver += LOTE; pintar(true); })))
     : h("div", { class: "caja vacio" }, h("h2", {}, "Nada coincide"), h("p", { class: "tenue" }, "Prueba con otro nombre o quita los filtros."), suave("Quitar filtros", () => { limpiarFiltro(); pintar(true); }))];
@@ -209,18 +211,19 @@ function cambioCsv() {
 }
 
 // Cuotas
-const CUOTAS = [["escritorios", "Escritorios que puede crear", "Escritorios"], ["marcha", "En marcha a la vez", "En marcha a la vez"], ["cpu", "Procesadores en marcha", "Procesadores en marcha"], ["ram", "Memoria en marcha (GB)", "Memoria en marcha (GB)"], ["plantillas", "Plantillas", "Plantillas"], ["medios", "Medios", "Medios"], ["despliegues", "Despliegues", "Despliegues"], ["disco", "Disco ampliado o añadido (GB)", "Disco ampliado o añadido (GB)"], ["personas", null, "Cuentas"]];
+const CUOTAS = [["escritorios", "Escritorios que puede crear", "Escritorios"], ["temporales", "De usar y tirar, contados aparte", "De usar y tirar"], ["marcha", "En marcha a la vez", "En marcha a la vez"], ["cpu", "Procesadores en marcha", "Procesadores en marcha"], ["ram", "Memoria en marcha (GB)", "Memoria en marcha (GB)"], ["plantillas", "Plantillas", "Plantillas"], ["medios", "Medios", "Medios"], ["despliegues", "Despliegues", "Despliegues"], ["en_despliegue", "Escritorios en cada despliegue"], ["gente_despliegue", "Personas en cada despliegue"], ["disco", "Disco ampliado o añadido (GB)", "Disco ampliado o añadido (GB)"], ["personas", null, "Cuentas"]];
 const aPantalla = (k, v) => v == null ? "" : String(k === "ram" ? v / 1024 : v), enTexto = (k, v) => v == null ? "sin límite" : k === "ram" ? gb(v) : v.toLocaleString("es-ES") + (k === "disco" ? " GB" : "");
 const DE = { persona: "propia", grupo: "del grupo", categoria: "de la categoría", rol: "del tipo" };
 async function cuota(ambito, clave, titulo) {
   let r; try { r = await api(`cuotas?ambito=${ambito}&clave=${encodeURIComponent(clave)}`); } catch (e) { return avisar(e.message, true); }
   const hereda = ambito !== "rol", conjunto = "limite" in r;
-  const parte = (cual, datosDe, libre) => CUOTAS.filter(([, a]) => cual === "limite" || a).map(([k, a, b]) => {
+  const parte = (cual, datosDe, libre) => CUOTAS.filter(([, a, b]) => cual === "limite" ? b : a).map(([k, a, b]) => {
     const [hv, ho] = r.heredada[k] || [null, ""], limpio = datosDe[k] === null && libre;
     const i = h("input", { type: "number", min: 0, step: k === "ram" ? 0.5 : 1, value: aPantalla(k, datosDe[k]), disabled: limpio, "aria-label": cual === "limite" ? b : a, placeholder: libre ? (ho ? `${enTexto(k, hv)} (${DE[ho]})` : "La de categoría o tipo") : "Sin límite" });
-    if (libre && ambito === "categoria") i.placeholder = "La del tipo de cuenta";
+    if (k === "temporales" && !ho) i.placeholder = "Con los demás";
+    if (libre && ambito === "categoria" && k !== "temporales") i.placeholder = "La del tipo de cuenta";
     const c = libre && h("input", { type: "checkbox", checked: limpio, "aria-label": `${a}: sin límite`, onchange: () => { i.disabled = c.checked; if (c.checked) i.value = ""; } });
-    return { k, nodo: h("tr", {}, h("td", {}, cual === "limite" ? b : a), h("td", {}, i), libre && h("td", {}, h("label", { class: "casilla" }, c, "Sin límite")), "uso" in r && (cual === "limite" || !conjunto) && h("td", { class: "tenue" }, enTexto(k, r.uso[k]))),
+    return { k, nodo: h("tr", {}, h("td", {}, cual === "limite" ? b : a), h("td", {}, i), libre && h("td", {}, h("label", { class: "casilla" }, c, "Sin límite")), "uso" in r && (cual === "limite" || !conjunto) && h("td", { class: "tenue" }, r.uso[k] == null ? "" : enTexto(k, r.uso[k]))),
       lee: () => { if (c && c.checked) return null; if (i.value === "") return undefined; const n = Math.round(+i.value * (k === "ram" ? 1024 : 1)); if (!(n >= 0)) throw new Error("Revisa los números."); return n; } };
   });
   const tabla = (filas, cabeza) => h("div", { class: "tabla cuotas" }, h("table", {}, h("thead", {}, h("tr", {}, cabeza.map((t) => h("th", {}, t)))), h("tbody", {}, filas.map((f) => f.nodo))));
@@ -234,7 +237,7 @@ async function cuota(ambito, clave, titulo) {
 ganchos.cuenta.push(() => {
   const zona = h("section", { class: "mi-cuota" }, h("p", { class: "tenue" }, "Cargando…"));
   api("cuota").then((r) => {
-    const l = CUOTAS.filter(([k, a]) => a && (r.cuota[k] == null ? r.uso[k] > 0 && ["escritorios", "marcha", "ram"].includes(k) : r.cuota[k] > 0 || r.uso[k] > 0));
+    const l = CUOTAS.filter(([k, a, b]) => a && b && (k !== "temporales" || r.aparte) && (r.cuota[k] == null ? r.uso[k] > 0 && ["escritorios", "marcha", "ram"].includes(k) : r.cuota[k] > 0 || r.uso[k] > 0));
     zona.replaceChildren(h("h3", {}, "Lo que usas"), ...l.map(([k, , t]) => h("div", { class: "medida-propia" }, h("div", { class: "entre" }, h("span", {}, t.replace(" (GB)", "")), h("strong", {}, r.cuota[k] == null ? enTexto(k, r.uso[k]) : `${enTexto(k, r.uso[k])} de ${enTexto(k, r.cuota[k])}`)), r.cuota[k] != null && h("progress", { max: Math.max(1, r.cuota[k]), value: Math.min(r.uso[k], Math.max(1, r.cuota[k])), class: r.uso[k] >= r.cuota[k] ? "lleno" : null, "aria-label": t }))),
       ...(l.length ? [] : [h("p", { class: "tenue" }, "Nada por ahora.")]), ...(r.secundarios.length ? [h("p", { class: "tenue" }, "También estás en: " + r.secundarios.join(", "))] : []),
       h("p", { class: "tenue" }, `El centro guarda tus entradas ${r.conservar.entradas} días, y las horas de uso de tus escritorios, ${r.conservar.uso}.`));
@@ -255,7 +258,7 @@ function menuGrupo(g, todos) {
   const van = `${cuantos(g.alumnado, "cuenta de alumnado", "cuentas de alumnado")} con ${g.alumnado === 1 ? "sus" : "todos sus"} escritorios y archivos`;
   return menuDe("g" + g.categoria + g.nombre, [["Ver sus cuentas", () => { limpiarFiltro({ grupo: g.nombre, categoria: varias() ? g.categoria : "" }); location.hash = "personas"; }],
     ["Editar", () => pedir("Editar grupo", null, [["nuevo", "Nombre", { value: g.nombre, maxlength: 30 }], ["detalle", "Descripción", { value: g.detalle, maxlength: 255, required: false }]], "Guardar", async (d) => { await api("grupos/editar", "POST", cuerpoGrupo(g, d)); renovar(); })],
-    ["Docentes", () => docentesDe(g)], ["Cuota y límites", () => cuota("grupo", `${g.categoria}/${g.nombre}`, `Cuota de ${g.nombre}`)],
+    ["Docentes", () => docentesDe(g)], ["Pedir que cambien la contraseña", () => pedirClaves(`Contraseñas de ${g.nombre}`, "Cada persona del grupo", cuerpoGrupo(g, { a: "grupo" }))], ["Cuota y límites", () => cuota("grupo", `${g.categoria}/${g.nombre}`, `Cuota de ${g.nombre}`)],
     g.alumnado > 0 && otros.length > 0 && ["Mover al alumnado", () => pedir(`Mover al alumnado de ${g.nombre}`, `${cuantos(g.alumnado, "persona cambia", "personas cambian")} de grupo con sus escritorios.`, [["destino", "Al grupo", { opciones: otros.map((x) => [x.nombre, x.nombre]) }]], "Mover", async (d) => { await api("grupos/mover", "POST", cuerpoGrupo(g, d)); renovar(); })],
     g.alumnado > 0 && ["Vaciar", () => escribir(`Vaciar ${g.nombre}`, `Se borran para siempre ${van}. El grupo y sus docentes se quedan.`, g.nombre, `Escribe «${g.nombre}» para confirmar`, "Vaciar", async () => { await api("grupos/vaciar", "POST", cuerpoGrupo(g, { confirma: g.nombre })); renovar(); }), 1],
     ["Eliminar", () => g.alumnado ? escribir(`Eliminar ${g.nombre}`, "El grupo desaparece y sus docentes dejan de llevarlo.", g.nombre, `Escribe «${g.nombre}» para confirmar`, "Eliminar", async () => { await api("grupos/borrar", "POST", cuerpoGrupo(g, { confirma: g.nombre, cuentas: casilla.checked })); renovar(); }, h("label", { class: "casilla" }, casilla, `Borrar también ${van}`))
@@ -272,11 +275,27 @@ function verGrupos() {
 }
 
 // Categorías
-async function normas(c) {
-  let x; try { x = await api(`categorias/${c.id}/politica`); } catch (e) { return avisar(e.message, true); }
-  pedir(`Contraseñas de ${c.nombre}`, "Se piden al elegir una contraseña nueva. Las que ya existen siguen valiendo.", [[["largo", "Longitud mínima", { type: "number", min: 10, max: 64, value: x.largo }], ["dias", "Caduca a los (días)", { type: "number", min: 30, max: 1000, value: x.dias || "", required: false, placeholder: "Nunca" }]],
-    ["minuscula", "Con alguna minúscula", { type: "checkbox", checked: x.minuscula }], ["mayuscula", "Con alguna mayúscula", { type: "checkbox", checked: x.mayuscula }], ["numero", "Con algún número", { type: "checkbox", checked: x.numero }], ["simbolo", "Con algún símbolo", { type: "checkbox", checked: x.simbolo }], ["sin_usuario", "Que no contenga el usuario", { type: "checkbox", checked: x.sin_usuario }]],
-  "Guardar", async (d) => { await api(`categorias/${c.id}/politica`, "POST", { ...d, largo: +d.largo, dias: +d.dias || 0 }); renovar(); });
+const CLASES = [["minuscula", "Minúsculas"], ["mayuscula", "Mayúsculas"], ["numero", "Números"], ["simbolo", "Símbolos"]];
+async function normas(c, rol = "") {
+  const ruta = `categorias/${c.id}/politica${rol && "/" + rol}`;
+  let x; try { x = await api(ruta); } catch (e) { return avisar(e.message, true); }
+  const n = (k, t, mas) => [k, t, { type: "number", min: 0, max: 10, value: x[k], ...mas }];
+  pedir(`Contraseñas de ${c.nombre}`, "Se piden al elegir una contraseña nueva. Las que ya existen siguen valiendo.", [["para", "Para", { opciones: [["", "Todas las cuentas de la categoría"], ...ROLES.filter((r) => ROLES.indexOf(r) <= ROLES.indexOf(yo.rol)).map((r) => [r, `Solo ${ROL[r].toLowerCase()}`])], value: rol }],
+    ...(rol ? [["propia", "Con normas distintas de las de la categoría", { type: "checkbox", checked: x.propia }]] : []),
+    ["largo", "Longitud mínima", { type: "number", min: 10, max: 64, value: x.largo, ayuda: "Una contraseña larga protege más que una corta con símbolos." }], CLASES.slice(0, 2).map(([k, t]) => n(k, t + ", como mínimo")), CLASES.slice(2).map(([k, t]) => n(k, t + ", como mínimo")),
+    ["sin_usuario", "Que no contenga el usuario", { type: "checkbox", checked: x.sin_usuario }],
+    [n("ultimas", "Sin repetir las últimas", { ayuda: "0: se puede repetir." }), ["dias", "Caduca a los (días)", { type: "number", min: 30, max: 1000, value: x.dias || "", required: false, placeholder: "Nunca", ayuda: "Mejor en blanco: si caduca, acaba en un papel." }]]],
+  "Guardar", async ({ para, ...d }) => { await api(ruta, "POST", rol && !d.propia ? { propia: false } : { ...d, ...Object.fromEntries(["largo", "dias", "ultimas", ...CLASES.map(([k]) => k)].map((k) => [k, +d[k] || 0])) }); renovar(); });
+  const f = [...document.querySelectorAll("dialog form")].at(-1), propia = f.elements.propia, ver = () => { for (const e of f.elements) if (e.name && !["para", "propia"].includes(e.name)) e.disabled = !!propia && !propia.checked; };
+  f.elements.para.addEventListener("change", (ev) => { const r = ev.target.value; f.closest("dialog").close(); normas(c, r); });
+  propia?.addEventListener("change", ver); ver();
+}
+// Pedir otra contraseña sin tener que repartirla: cada cual sigue entrando con la suya y elige la nueva.
+function pedirClaves(titulo, quien, cuerpo) {
+  pedir(titulo, `${quien} seguirá entrando con la contraseña que tiene, y al entrar tendrá que elegir otra. No hay que repartir nada.`, [["ya", "Cerrar ahora sus sesiones, para que sea ya mismo", { type: "checkbox" }]], "Pedirla", async (d) => {
+    const r = await api("personas/claves", "POST", { ...cuerpo, ya: d.ya }); if (cuerpo.a === "personas") elegidas.clear(); renovar();
+    avisar(!r.hechos ? (r.externas ? "Todas esas cuentas entran por otra web: su contraseña se cambia allí." : "No hay a quién pedírsela.") : `Pedida a ${cuantos(r.hechos, "cuenta", "cuentas")}.` + (r.externas ? ` ${cuantos(r.externas, "entra", "entran")} por otra web y no tienen contraseña aquí.` : ""));
+  });
 }
 async function quitarCategoria(c) {
   let v; try { v = await api(`categorias/${c.id}/arrastre`); } catch (e) { return avisar(e.message, true); }
@@ -288,11 +307,11 @@ function verCategorias() {
   const l = traer("categorias"), admin = yo.rol === "admin";
   if (!l) return espera("categorias");
   const campos = (c = {}) => [["nombre", "Nombre", { value: c.nombre || "", maxlength: 50 }], ["detalle", "Descripción", { value: c.detalle || "", maxlength: 255, required: false }]];
-  const tipo = (r) => { const x = traer("cuotas?ambito=rol&clave=" + r)?.cuota; return x ? CUOTAS.filter(([k]) => x[k] != null).map(([k, , t]) => `${t.replace(" (GB)", "").toLowerCase()}: ${enTexto(k, x[k])}`).join(" · ") || "Sin límite" : "…"; };
+  const tipo = (r) => { const x = traer("cuotas?ambito=rol&clave=" + r)?.cuota; return x ? CUOTAS.filter(([k]) => x[k] != null).map(([k, a, t = a]) => `${t.replace(" (GB)", "").toLowerCase()}: ${enTexto(k, x[k])}`).join(" · ") || "Sin límite" : "…"; };
   return [h("div", { class: "util" }, h("p", { class: "tenue" }, admin ? "Cada categoría es un centro o departamento aparte: sus personas, escritorios y plantillas no se ven desde otra." : "Tu categoría."), h("span", { class: "hueco" }),
-    admin && boton("mas", "Nueva categoría", null, () => pedir("Nueva categoría", null, campos(), "Crear categoría", async (d) => { await api("categorias", "POST", d); renovar(); }))),
-  cuadro(["Categoría", "Cuentas", "Grupos", "Escritorios", "Contraseñas", ""], l.map((c) => [[h("strong", {}, c.nombre), c.baja ? h("div", {}, h("span", { class: "chapa paso" }, "Eliminando")) : c.detalle && h("div", { class: "tenue" }, c.detalle)], String(c.personas), String(c.grupos), String(c.escritorios), h("td", { class: "tenue" }, c.politica), h("td", { class: "fin" }, !c.baja && menuDe("c" + c.id, [
-    admin && ["Editar", () => pedir("Editar categoría", null, campos(c), "Guardar", async (d) => { await api("categorias/" + c.id, "POST", d); renovar(); })], ["Normas de contraseña", () => normas(c)], admin && ["Cuota y límites", () => cuota("categoria", c.id, `Cuota de ${c.nombre}`)], admin && c.id !== "general" && ["Eliminar", () => quitarCategoria(c), 1]]))])),
+    admin && varias() && suave("Pedir a todos otra contraseña", () => pedirClaves("Contraseñas de todo el portal", "Cada persona, menos tú,", { a: "todos" })), admin && boton("mas", "Nueva categoría", null, () => pedir("Nueva categoría", null, campos(), "Crear categoría", async (d) => { await api("categorias", "POST", d); renovar(); }))),
+  cuadro(["Categoría", "Cuentas", "Grupos", "Escritorios", "Contraseñas", ""], l.map((c) => [[h("strong", {}, c.nombre), c.baja ? h("div", {}, h("span", { class: "chapa paso" }, "Eliminando")) : c.detalle && h("div", { class: "tenue" }, c.detalle)], String(c.personas), String(c.grupos), String(c.escritorios), h("td", { class: "tenue" }, c.politica, c.politica_propia.length > 0 && h("div", {}, `Normas propias: ${c.politica_propia.map((r) => ROL[r].toLowerCase()).join(", ")}.`)), h("td", { class: "fin" }, !c.baja && menuDe("c" + c.id, [
+    admin && ["Editar", () => pedir("Editar categoría", null, campos(c), "Guardar", async (d) => { await api("categorias/" + c.id, "POST", d); renovar(); })], ["Normas de contraseña", () => normas(c)], ["Pedir que cambien la contraseña", () => pedirClaves(`Contraseñas de ${c.nombre}`, "Cada persona de la categoría", { a: "categoria", categoria: c.id })], admin && ["Cuota y límites", () => cuota("categoria", c.id, `Cuota de ${c.nombre}`)], admin && c.id !== "general" && ["Eliminar", () => quitarCategoria(c), 1]]))])),
   admin && h("section", { class: "grupo aparte" }, h("div", { class: "titular" }, h("div", {}, h("h2", {}, "Cuotas por tipo de cuenta"), h("span", { class: "tenue" }, "Para quien no tenga otra propia, de su grupo o de su categoría"))),
     cuadro(["Tipo", "Máximos", ""], ["alumno", "docente", "gestor"].map((r) => [ROL[r], h("td", { class: "tenue" }, tipo(r)), h("td", { class: "fin" }, suave("Cambiar", () => cuota("rol", r, `Cuota de ${ROL[r].toLowerCase()}`)))])))];
 }

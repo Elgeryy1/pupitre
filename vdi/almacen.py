@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS sesiones(
   huella TEXT PRIMARY KEY, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, caduca REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS suplencias(
   huella TEXT PRIMARY KEY REFERENCES sesiones(huella) ON DELETE CASCADE, admin INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, volver TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS plazos(
+  huella TEXT PRIMARY KEY REFERENCES sesiones(huella) ON DELETE CASCADE, fin REAL NOT NULL, proveedor TEXT, salida TEXT);
 CREATE TABLE IF NOT EXISTS plantillas(
   id TEXT PRIMARY KEY, nombre TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', volumen TEXT NOT NULL,
   estado TEXT NOT NULL, creado REAL NOT NULL, dueno INTEGER, activa INTEGER NOT NULL DEFAULT 1);
@@ -229,9 +231,9 @@ class Almacen:
     def de_sesion(self, ficha):
         if not ficha:
             return None
-        p = self.uno("SELECT p.*, a.usuario suplente FROM sesiones s JOIN personas p ON p.id=s.persona LEFT JOIN suplencias x ON x.huella=s.huella "
+        p = self.uno("SELECT p.*, s.huella sesion, z.proveedor entra_con, a.usuario suplente FROM sesiones s JOIN personas p ON p.id=s.persona LEFT JOIN plazos z ON z.huella=s.huella LEFT JOIN suplencias x ON x.huella=s.huella "
                      "LEFT JOIN personas a ON a.id=x.admin WHERE s.huella=? AND s.caduca>? AND p.activa=1 AND (x.huella IS NULL OR a.activa=1 AND a.rol='admin')", hashlib.sha256(ficha.encode()).hexdigest(), time.time())
-        if p and p["suplente"]:                 # administración viendo como otra persona: la contraseña no es cosa suya
+        if p and (p["suplente"] or p["entra_con"]):     # administración viendo como otra persona, o quien entra por su proveedor: esa contraseña no la usan
             p["cambiar"] = 0
         return p
 

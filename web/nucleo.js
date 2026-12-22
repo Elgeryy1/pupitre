@@ -23,6 +23,7 @@ export const ganchos = {
   cuenta: [],     // () => nodos                         apartados de «Mi cuenta»
   puerta: [],     // async (respuesta de /api/yo) => true si ha pintado otra página en lugar de la entrada o del portal
   entrada: [],    // async () => nodos                   debajo del formulario de entrada
+  salir: [],      // () => void                          al pulsar «Salir», cuando la sesión ya está cerrada
   acceso: [],     // () => nodos                         apartados de «Acceso»
   datos: [],      // () => void                          tras cada actualización del estado
 };
@@ -31,6 +32,7 @@ let alRefrescar = async () => {}, alPintar = () => {}, alCaducar = () => {};
 export const conectar = (x) => { alRefrescar = x.refrescar; alPintar = x.pintar; alCaducar = x.caducar; };
 export const refrescar = () => alRefrescar();
 export const reiniciar = () => alCaducar();     // vuelve a preguntar quién eres y pinta lo que toque
+export async function salir() { const d = await api("salir", "POST").catch(() => ({})); yo = null; junta("salir"); if (d.ir) location.href = d.ir; else await alCaducar(); }
 export const pintar = (forzar = true) => alPintar(forzar);
 // Todo el texto entra como nodo de texto: nada de lo que escriba un usuario se interpreta como HTML.
 export function h(etiqueta, props = {}, ...hijos) {
@@ -93,7 +95,10 @@ export function repetida(d, a, b) { if (d[a] !== d[b]) throw new Error("Las dos 
 
 // Formularios: campo = [nombre, etiqueta, props o lista de opciones]
 export function campo([nombre, etiqueta, p = {}]) {
-  if (p.type === "checkbox") return h("label", { class: "casilla" }, h("input", { name: nombre, type: "checkbox", checked: p.checked }), etiqueta);
+  if (p.type === "checkbox") {
+    const c = h("input", { name: nombre, type: "checkbox", checked: p.checked, "aria-describedby": p.ayuda ? `c-${nombre}-a` : null }), l = h("label", { class: "casilla" }, c, etiqueta);
+    return p.ayuda ? h("div", {}, l, h("div", { class: "tenue", id: `c-${nombre}-a` }, p.ayuda)) : l;
+  }
   const id = "c-" + nombre;
   const control = p.opciones ? h("select", { id, name: nombre }, p.opciones.map(([v, t]) => h("option", { value: v, selected: v === p.value }, t)))
     : p.filas ? h("textarea", { id, name: nombre, rows: p.filas, placeholder: p.placeholder, required: true })

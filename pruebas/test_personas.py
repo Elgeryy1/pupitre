@@ -199,6 +199,36 @@ class Personas(Base):
         await self.sin_bajas()
         self.assertEqual((self.fila(b), self.p.a.escritorio(j)), (None, None))
 
+    async def test_antes_de_borrar_dice_lo_que_pasa_a_otro(self):
+        d, g = self.cuenta("doc", "docente"), self.cuenta("ana")
+        i = await self.crear(d, ram=1024)
+        await self.hasta(i, "listo")
+        self.p.a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado,dueno) VALUES('mia','Redes 1','v','lista',1,?)", d)
+        self.p.a.hacer("INSERT INTO despliegues(id,nombre,dueno,categoria,creado) VALUES('d1','Práctica 3',?,'general',1)", d)
+        self.p.a.hacer("INSERT INTO redes(nombre,clase,dueno,categoria,rango,creado) VALUES('Aula 12','grupo',?,'general','10.9.0.0/24',1),('Suya','personal',?,'general','10.9.1.0/24',1)", d, d)
+        r = await self.bien(self.admin, f"personas/{d}/borrar", metodo="GET")
+        self.assertEqual(r, {"escritorios": 1, "papelera": 0, "pasan": {"plantillas": ["Redes 1"], "despliegues": ["Práctica 3"], "medios": [], "redes": ["Aula 12"], "prácticas": []}})
+        r = await self.bien(self.admin, f"personas/{g}/borrar", metodo="GET")
+        self.assertFalse(any(r["pasan"].values()))
+
+    async def test_borrar_pasando_los_escritorios_es_todo_o_nada(self):
+        a, b = self.cuenta("ana"), self.cuenta("eva")
+        es = [await self.crear(a, ram=1024) for _ in range(2)]
+        for i in es: await self.hasta(i, "listo")
+        antes = lambda: (self.fila(a)["activa"], sorted(x["dueno"] for x in self.p.a.todos("SELECT dueno FROM escritorios")), self.p.a.todos("SELECT * FROM bajas"))
+        real, vez = self.p.cambiar_dueno, []
+        def corta(*x):
+            vez.append(1)
+            if len(vez) == 2: raise RuntimeError("se va la luz")
+            return real(*x)
+        self.p.cambiar_dueno = corta
+        self.assertEqual((await self.ped(self.admin, "POST", f"personas/{a}/borrar", dict(destino=b)))[0], 500)
+        self.assertEqual(antes(), (1, [a, a], []))
+        self.p.cambiar_dueno = real
+        await self.bien(self.admin, f"personas/{a}/borrar", dict(destino=b))
+        await self.sin_bajas()
+        self.assertEqual((self.fila(a), {x["dueno"] for x in self.p.a.todos("SELECT dueno FROM escritorios")}), (None, {b}))
+
     async def test_en_bloque(self):
         doc, d = await self.entra("doc", "docente")
         self.p.a.hacer("INSERT INTO docencia VALUES(?,'G1')", d)
@@ -424,7 +454,7 @@ class Personas(Base):
         ges, _ = await self.entra("ges", "gestor")
         ana, a = await self.entra("ana", "alumno", "G1")
         n = dict(largo=12, minuscula=True, mayuscula=True, numero=True, simbolo=False, sin_usuario=True, dias=90)
-        for m in (dict(largo=6), dict(largo=True), dict(dias=5), dict(dias=-5), dict(numero=1), dict(x=1)):
+        for m in (dict(largo=6), dict(largo=True), dict(dias=5), dict(dias=-5), dict(numero=11), dict(x=1)):
             await self.mal(ges, "categorias/general/politica", 400, {**n, **m})
         await self.bien(ges, "categorias/general/politica", n)
         self.assertIn("mayúscula y un número", (await self.ve(ana, "yo"))["politica"])
@@ -476,7 +506,7 @@ class Personas(Base):
         ana, _ = await self.entra("ana", "alumno", "G1")
         nadie, suyas = await self.cliente(), {"/api/cuota", "/api/volver"}
         for ruta in self.x.rutas():
-            camino = ruta.path.replace(r"{pid:\d{1,12}}", "1").replace("{cid:[a-z0-9-]{1,40}}", "general")
+            camino = ruta.path.replace(r"{pid:\d{1,12}}", "1").replace("{cid:[a-z0-9-]{1,40}}", "general").replace("{rol}", "alumno")
             self.assertEqual((await self.ped(nadie, ruta.method, camino[5:], {}))[0], 401, camino)
             if camino not in suyas:
                 self.assertEqual((await self.ped(ana, ruta.method, camino[5:], {}))[0], 403, camino)

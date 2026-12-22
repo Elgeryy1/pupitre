@@ -7,7 +7,7 @@ from . import lti, permisos
 from .acceso_cuentas import huella
 from .almacen import Problema
 from .hardware import SIN
-from .web import PERSONA, cuerpo
+from .web import ENTRA, PERSONA, cuerpo
 
 PROTOCOLO, MARGEN, PASE = "PUPITRE-MOODLE-1", 60, 120
 OPERACIONES = ("estado", "plantillas", "escritorios", "preparar", "entrada", "entregar", "entrega", "soltar")
@@ -226,4 +226,5 @@ class Plugin:
         if self.p.bloqueo(q):
             raise Problema(self.p.bloqueo(q), 503)
         self.a.anotar(q["usuario"], f"Entra desde una tarea de «{v['nombre']}»")
+        r[ENTRA] = {"proveedor": "moodle:" + str(v["id"])}
         return self.p.con_sesion(r, q["id"], web.json_response({"ir": "/consola?id=" + f["datos"]["id"]}))

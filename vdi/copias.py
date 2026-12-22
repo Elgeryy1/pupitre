@@ -390,6 +390,7 @@ class Copias:
         with contextlib.closing(sqlite3.connect(self.datos / "portal.db")) as origen, contextlib.closing(sqlite3.connect(destino)) as copia:
             origen.backup(copia)
             copia.execute("PRAGMA journal_mode=DELETE")
+            copia.execute("PRAGMA foreign_keys=ON")         # con ellas se van sus plazos y los «ver como»: si quedaran sueltos, la copia no se dejaría restaurar
             copia.execute("DELETE FROM sesiones")
             copia.commit()
 

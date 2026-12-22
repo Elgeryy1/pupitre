@@ -7,6 +7,7 @@ import { icono } from "./dibujos.js";
 import { descargar, dialogo, h } from "./nucleo.js";
 import { preparar } from "./partes/consola.js";
 import { Sonido } from "./partes/sonido.js";
+import { apuntar } from "./partes/sesion.js";
 import { escribir, pulsar, tactil } from "./partes/teclado.js";
 import { COMO, ayudaDe, recordar } from "./partes/visores-ayuda.js";
 const $ = (i) => document.getElementById(i);
@@ -19,7 +20,7 @@ const guardado = (k, d) => { try { return localStorage.getItem("consola-" + k) ?
 const oyentes = {}, avisa = (suceso) => (oyentes[suceso] || []).forEach((f) => { try { f(); } catch (e) { console.error(e); } });
 async function pedir(ruta, opciones) {
   const r = await fetch(ruta, opciones);
-  if (r.status === 401) { location.href = "/"; throw new Error("sesión"); }
+  if (r.status === 401) { apuntar(yo?.id); location.href = "/"; throw new Error("sesión"); }
   const d = await r.json();
   if (!r.ok) throw Object.assign(new Error(d.error || "No se ha podido completar."), { codigo: r.status });
   return d;

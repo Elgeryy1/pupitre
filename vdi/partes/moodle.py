@@ -11,7 +11,7 @@ from ..externos import en_casa
 from ..hardware import SIN
 from ..moodle_plugin import Plugin
 from ..servicio import CPUS, RAMS
-from ..web import CABECERAS, CAMBIA, PERSONA, cuerpo, en_persona, segura, solo
+from ..web import CABECERAS, CAMBIA, ENTRA, PERSONA, cuerpo, en_persona, segura, solo
 from . import Parte
 from .acceso import autoridad, corto, salta
 
@@ -317,6 +317,7 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
         except Fallo as err:
             donde = "/#moodle-fallo/" + str(err)
         self.a.anotar(q["usuario"], f"Entra desde «{v['nombre']}»")
+        r[ENTRA] = {"proveedor": "moodle:" + str(v["id"])}
         return self.p.con_sesion(r, q["id"], responde(donde))
 
     # Cuentas

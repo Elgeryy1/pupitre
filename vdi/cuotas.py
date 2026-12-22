@@ -1,10 +1,12 @@
 """Cuotas de cada persona y límites conjuntos de grupos y categorías.
-Cada dato se busca por orden: persona, grupo, categoría, tipo de cuenta. Falta = se hereda; None = sin límite."""
+Cada dato se busca por orden: persona, grupo, categoría, tipo de cuenta. Falta = se hereda; None = sin límite.
+«temporales» son los escritorios de usar y tirar: con su propio máximo se cuentan aparte; si nadie lo ha puesto, van con los demás."""
 import json
 from .almacen import Problema
 
-CAMPOS = {"escritorios": 1000, "marcha": 1000, "cpu": 4000, "ram": 4 * 2**20, "plantillas": 1000, "medios": 1000, "despliegues": 1000, "disco": 200000}
-LIMITES = {**CAMPOS, "personas": 10000}
+CAMPOS = {"escritorios": 1000, "marcha": 1000, "cpu": 4000, "ram": 4 * 2**20, "plantillas": 1000, "medios": 1000, "despliegues": 1000, "disco": 200000,
+          "temporales": 1000, "en_despliegue": 1000, "gente_despliegue": 1000}
+LIMITES = {**{k: v for k, v in CAMPOS.items() if not k.endswith("_despliegue")}, "personas": 10000}
 AMBITOS = ("persona", "grupo", "categoria", "rol")
 # Alumnado: cualquier escritorio suelto cabe siempre (4 procesadores y 8 GB es el mayor); lo que se frena es acumular.
 DEFECTO = {"alumno": {"escritorios": 3, "marcha": 2, "cpu": 4, "ram": 8192, "plantillas": 0, "medios": 0, "despliegues": 0, "disco": 200}}
@@ -74,19 +76,25 @@ class Cuotas:
         """Lo que hay en la papelera sigue ocupando disco y se puede recuperar: gasta cuota hasta que se borra del todo."""
         return self.a.uno(f"SELECT COUNT(*) n FROM {tabla} WHERE dueno=? AND estado IN('papelera','desechando'){' AND creador IS dueno' if tabla == 'escritorios' else ''}", persona)["n"]
 
-    def _uso(self, donde, args, propios="1", menos=""):
-        f = self.a.uno(f"SELECT COALESCE(SUM({propios}),0) escritorios, COALESCE(SUM(v),0) marcha, COALESCE(SUM(v*cpu),0) cpu, COALESCE(SUM(v*ram),0) ram, "
+    @staticmethod
+    def aparte(tope):
+        """¿Los temporales tienen su propio máximo? tope: lo de leer() o lo de heredada()."""
+        x = tope.get("temporales", ("", ""))
+        return x[1] != "" if isinstance(x, tuple) else True
+
+    def _uso(self, donde, args, propios="1", menos="", aparte=False):
+        f = self.a.uno(f"SELECT COALESCE(SUM(({propios}){' AND NOT temporal' if aparte else ''}),0) escritorios, COALESCE(SUM(({propios}) AND temporal),0) temporales, COALESCE(SUM(v),0) marcha, COALESCE(SUM(v*cpu),0) cpu, COALESCE(SUM(v*ram),0) ram, "
                        f"COALESCE(SUM(({propios})*({GIGAS})),0) disco FROM "
                        f"(SELECT e.*, e.estado IN {VIVOS} AND e.id<>? v FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE {donde})", menos, *args)
         return {**f, **{t: self.contar(t, donde, args) for t in TABLAS.values()}}
 
     def uso(self, p, menos=""):
         """Los escritorios que le ha dado su docente no gastan su cuota; en marcha cuentan todos."""
-        return self._uso("p.id=?", [p["id"]], "creador IS dueno", menos)
+        return self._uso("p.id=?", [p["id"]], "creador IS dueno", menos, self.aparte(self.de(p)))
 
     def uso_conjunto(self, ambito, categoria, grupo="", menos=""):
         donde, args = ("p.categoria=? AND p.grupo=?", [categoria, grupo]) if ambito == "grupo" else ("p.categoria=?", [categoria])
-        return {**self._uso(donde, args, "1", menos), "personas": self.a.uno(f"SELECT COUNT(*) n FROM personas p WHERE {donde}", *args)["n"]}
+        return {**self._uso(donde, args, "1", menos, self.aparte(self.leer("limite-" + ambito, f"{categoria}/{grupo}" if ambito == "grupo" else categoria))), "personas": self.a.uno(f"SELECT COUNT(*) n FROM personas p WHERE {donde}", *args)["n"]}
 
     def conjuntos(self, categoria, grupo, menos="", de=None):
         """(a quién nombra, límites, uso) de su grupo y su categoría, solo si tienen límites. de: sin los que ya son también de esa persona."""
@@ -97,23 +105,47 @@ class Cuotas:
                 yield nombre, lim, self.uso_conjunto(ambito, categoria, grupo, menos)
 
     # Comprobaciones
-    def crear(self, tabla, persona, dueno=None):
+    def crear(self, tabla, persona, dueno=None, temporal=False):
         """tabla: escritorios, plantillas, medios o despliegues."""
+        def campo(tope):
+            return "temporales" if temporal and self.aparte(tope) else tabla
         p = dueno or persona
         if p["rol"] == "admin":
             return
-        que = {"escritorios": ("escritorio", "escritorios"), "plantillas": ("plantilla", "plantillas"), "medios": ("medio", "medios"), "despliegues": ("despliegue", "despliegues")}[tabla]
+        nombres = {"escritorios": ("escritorio", "escritorios"), "plantillas": ("plantilla", "plantillas"), "medios": ("medio", "medios"), "despliegues": ("despliegue", "despliegues"),
+               "temporales": ("escritorio de usar y tirar", "escritorios de usar y tirar")}
         if persona["id"] == p["id"]:
-            tope = self.de(p)[tabla][0]
-            tirados = self.tirados(tabla, p["id"]) if tabla in ("escritorios", "plantillas") else 0
+            suya = self.de(p)
+            k = campo(suya)
+            tope, que = suya[k][0], nombres[k]
+            tirados = self.tirados(tabla, p["id"]) if k in ("escritorios", "plantillas") else 0
             if tope == 0:
                 raise Problema(f"Tu cuenta no puede crear {que[1]}. Si lo necesitas, pídelo a quien gestiona las cuentas.", 409)
-            if tope is not None and self.uso(p)[tabla] >= tope:
+            if tope is not None and self.uso(p)[k] >= tope:
                 raise Problema(f"Has llegado a tu máximo de {plural(tope, *que)}. " + (
                     f"{'Uno está' if tirados == 1 else f'{tirados} están'} en la papelera, que también cuenta: vacíala." if tirados else "Elimina alguno o pide más a quien gestiona las cuentas."), 409)
         for nombre, lim, uso in self.conjuntos(p["categoria"], p["grupo"]):
-            if lim.get(tabla) is not None and uso[tabla] >= lim[tabla]:
-                raise Problema(f"No caben más {que[1]}: {nombre} ha llegado a su máximo de {lim[tabla]}.", 409)
+            k = campo(lim)
+            if lim.get(k) is not None and uso[k] >= lim[k]:
+                raise Problema(f"No caben más {nombres[k][1]}: {nombre} ha llegado a su máximo de {lim[k]}.", 409)
+
+    def pasar(self, dueno, temporal):
+        """Un escritorio suyo deja de ser temporal, o pasa a serlo: cambia de cuenta, si se llevan aparte."""
+        if dueno["rol"] == "admin":
+            return
+        k = "temporales" if temporal else "escritorios"
+        for nombre, tope, uso in ((dueno["nombre"], self.de(dueno), self.uso(dueno)), *self.conjuntos(dueno["categoria"], dueno["grupo"])):
+            maximo = tope.get(k)
+            maximo = maximo[0] if isinstance(maximo, tuple) else maximo
+            if self.aparte(tope) and maximo is not None and uso[k] >= maximo:
+                raise Problema(f"No se puede cambiar: el máximo para {nombre} es de {plural(maximo, 'escritorio', 'escritorios')} {'de usar y tirar' if temporal else 'para guardar'}.", 409)
+
+    def reparto(self, persona, escritorios, personas):
+        """Hasta dónde puede llegar un solo despliegue de quien lo hace."""
+        suya = self.de(persona)
+        for k, n, uno, varios in (("en_despliegue", escritorios, "escritorio", "escritorios"), ("gente_despliegue", personas, "persona", "personas")):
+            if (tope := suya[k][0]) is not None and n > tope:
+                raise Problema(f"Serían {plural(n, uno, varios)} y tu máximo en cada despliegue es de {tope}. Reparte menos o pide más a quien gestiona las cuentas.", 409)
 
     def disco(self, dueno, mas, suyo=True):
         """mas: gigas que se añaden a un escritorio, nuevo o no."""
@@ -132,9 +164,11 @@ class Cuotas:
             return
         suya = {k: v for k, (v, _) in self.de(dueno).items()}
         for nombre, lim, uso, l in ((dueno["nombre"], suya, self.uso(dueno), propios), *((*x, es) for x in self.conjuntos(dueno["categoria"], dueno["grupo"], de=de))):
+            aparte = self.aparte(self.de(dueno) if lim is suya else lim)
+            for k, n in (("escritorios", sum(not (aparte and e["temporal"]) for e in l)), ("temporales", sum(bool(e["temporal"]) for e in l) if aparte else 0)):
+                if n and lim.get(k) is not None and uso[k] + n > lim[k]:
+                    raise Problema(f"No {'cabe' if n == 1 else 'caben'}: el máximo para {nombre} es de {plural(lim[k], 'escritorio', 'escritorios')}{' de usar y tirar' if k == 'temporales' else ''} y ya tiene {uso[k]}.", 409)
             gigas = sum(max(e["disco"], e["disco_gb"]) + e["disco2_gb"] for e in l)       # como GIGAS
-            if l and lim.get("escritorios") is not None and uso["escritorios"] + len(l) > lim["escritorios"]:
-                raise Problema(f"No {'cabe' if len(l) == 1 else 'caben'}: el máximo para {nombre} es de {plural(lim['escritorios'], 'escritorio', 'escritorios')} y ya tiene {uso['escritorios']}.", 409)
             if gigas and lim.get("disco") is not None and uso["disco"] + gigas > lim["disco"]:
                 raise Problema(f"No cabe tanto disco: el máximo para {nombre} es de {lim['disco']} GB, ya usa {uso['disco']} y se añadirían {gigas}.", 409)
 

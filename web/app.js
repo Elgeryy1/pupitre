@@ -1,5 +1,5 @@
 import { icono, portada } from "./dibujos.js";
-import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, errores, fijar, formulario, ganchos, gb, guarda, h, iniciales, intentar, junta, llano, logo, menuDe, nombreGrupo, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, verErrores, yo } from "./nucleo.js";
+import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, errores, fijar, formulario, ganchos, gb, guarda, h, iniciales, intentar, junta, llano, logo, menuDe, nombreGrupo, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, salir, verErrores, yo } from "./nucleo.js";
 import "./partes/indice.js";
 import { avisoApagado, nuevoEscritorio, puedeCrear } from "./partes/equipos.js";
 let huella = "", reloj = 0, enMenu = "";
@@ -34,7 +34,7 @@ async function iniciar() {
       "Entrar", async (d) => { await api("entrar", "POST", d); await iniciar(); }), mas);
   }
   if (yo.cambiar) {
-    return puerta("Elige tu contraseña", `Hola, ${yo.nombre}. La que te han dado es temporal.`, formulario(camposClave("Contraseña temporal"), "Guardar y continuar", cambiarClave));
+    return puerta("Elige tu contraseña", `Hola, ${yo.nombre}. ${yo.motivo || "La que te han dado es temporal."}`, formulario(camposClave(yo.motivo ? "Contraseña actual" : "Contraseña temporal"), "Guardar y continuar", cambiarClave));
   }
   await refrescar();
 }
@@ -170,7 +170,7 @@ function repintar(forzar) {
     h("div", { class: "pie-lado" }, r && h("div", { class: "medida" }, h("div", {}, h("span", {}, "Memoria"), h("span", {}, `${gb(r.ram_uso)} de ${gb(r.ram_max)}`)), h("progress", { max: r.ram_max, value: r.ram_uso, "aria-label": "Memoria en uso" })),
       h("div", { class: "yo" }, h("button", { class: "limpio cuenta-yo", title: "Mi cuenta", onclick: miCuenta }, h("span", { class: "avatar" }, iniciales(yo.nombre)), h("span", {}, h("strong", {}, yo.nombre), h("small", {}, yo.rol === "alumno" && yo.grupo || ROL[yo.rol]))),
         h("button", { class: "limpio", "aria-label": "Cambiar entre claro y oscuro", title: "Claro u oscuro", "data-k": "tema", onclick: () => ponerTema(document.documentElement.dataset.tema === "oscuro" ? "claro" : "oscuro") }, icono("luna")),
-        h("button", { class: "limpio", "aria-label": "Salir", title: "Salir", onclick: async () => { await api("salir", "POST").catch(() => {}); fijar({ yo: null }); iniciar(); } }, icono("salir")))));
+        h("button", { class: "limpio", "aria-label": "Salir", title: "Salir", onclick: salir }, icono("salir")))));
   const cuerpo = h("main", { class: "pag" }, junta("encima"), v.ver());
   // El marco se conserva: si se cambiara, se saldría de la pantalla completa.
   const marco = app.querySelector(".marco"), menu = () => [...app.querySelectorAll(".lado, .lado nav")], donde = menu().map((x) => [x.scrollLeft, x.scrollTop]);

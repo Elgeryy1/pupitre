@@ -1,7 +1,7 @@
 """Servidores de prueba, solo en 127.0.0.1: LDAP, OpenID Connect, SAML y SMTP. Escritos aparte de las librerías que usa el portal, para no probarlas consigo mismas.
 Cada uno tiene «mal»: lo que se cambia para imitar un ataque. Aparte: python -m pruebas.servicios <carpeta> los deja en marcha y escribe servicios.json."""
 import asyncio, base64, datetime, hashlib, html, json, pathlib, secrets, sys, time, urllib.parse, uuid, zlib
-import jwt
+import aiohttp, jwt
 from aiohttp import web
 from cryptography.hazmat.primitives.asymmetric import rsa
 from vdi import tls
@@ -209,11 +209,12 @@ class Saml:
             c = x509.CertificateBuilder().subject_name(n).issuer_name(n).public_key(k.public_key()).serial_number(1).not_valid_before(t).not_valid_after(t + dt.timedelta(30)).sign(k, hashes.SHA256())
             return k.private_bytes(s.Encoding.PEM, s.PrivateFormat.PKCS8, s.NoEncryption()).decode(), c.public_bytes(s.Encoding.PEM).decode()
         (self.k, self.cert), self.falso = par(), par()
+        self.salidas, self.sin_salida, self.sp = [], False, None     # sp: metadatos del portal, para comprobar su firma
         self.mal, self.quien = {}, {"uid": "gil", "mail": "gil@centro.test", "displayName": "Gil Roca", "grupos": ["profes"]}
 
     async def abrir(self, puerto=0):
         app = web.Application()
-        app.add_routes([web.get("/sso", self.sso), web.get("/metadatos", self.metadatos)])
+        app.add_routes([web.get("/sso", self.sso), web.get("/slo", self.slo), web.get("/metadatos", self.metadatos)])
         self.r = web.AppRunner(app)
         await self.r.setup()
         s = web.TCPSite(self.r, "127.0.0.1", puerto)
@@ -229,10 +230,47 @@ class Saml:
         c = "".join(self.cert.split("\n")[1:-2])
         return (f'<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="{self.url}/idp"><md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">'
                 f'<md:KeyDescriptor use="signing"><ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:X509Data><ds:X509Certificate>{c}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor>'
-                f'<md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="{self.url}/sso"/></md:IDPSSODescriptor></md:EntityDescriptor>')
+                f'{self.fuera()}<md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="{self.url}/sso"/></md:IDPSSODescriptor></md:EntityDescriptor>')
+
+    def fuera(self):
+        return "" if self.sin_salida else f'<md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="{self.url}/slo"/>'
 
     async def metadatos(self, r):
         return web.Response(text=self.xml(), content_type="application/samlmetadata+xml")
+
+    async def slo(self, r):
+        """Cierre pedido por el portal: comprueba su firma con el certificado de sus metadatos y devuelve el navegador."""
+        import re
+        import xml.etree.ElementTree as ET
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import padding
+        x, a = ET.fromstring(zlib.decompress(base64.b64decode(r.query["SAMLRequest"]), -15)), "{urn:oasis:names:tc:SAML:2.0:assertion}"
+        async with aiohttp.ClientSession() as s, s.get(self.sp or x.find(a + "Issuer").text) as m:
+            sp = await m.text()
+        cert = x509.load_der_x509_certificate(base64.b64decode(re.search(r"<ds:X509Certificate>([^<]+)<", sp)[1]))
+        crudo = dict(x.split("=", 1) for x in r.rel_url.raw_query_string.split("&"))            # se firma en este orden, lleguen como lleguen
+        firmado = "&".join(f"{k}={crudo[k]}" for k in ("SAMLRequest", "RelayState", "SigAlg") if k in crudo)
+        cert.public_key().verify(base64.b64decode(r.query["Signature"]), firmado.encode(), padding.PKCS1v15(), hashes.SHA256())
+        i = x.find("{urn:oasis:names:tc:SAML:2.0:protocol}SessionIndex")
+        self.salidas.append((x.find(a + "NameID").text, i is not None and i.text, x.find(a + "Issuer").text))
+        vuelta = re.search(r'SingleLogoutService[^>]*Location="([^"]+)"', sp)[1]
+        return web.Response(status=302, headers={"Location": vuelta + "?SAMLResponse=x"})
+
+    def pide_salir(self, vuelta, nombre, indice=None, clave=None, sin_firma=False, caduca=300):
+        """Dirección con la que el proveedor pide al portal que cierre la sesión de alguien."""
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import padding
+        t = datetime.datetime.now(datetime.UTC)
+        z = lambda s: (t + datetime.timedelta(seconds=s)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        x = (f'<samlp:LogoutRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_q{secrets.token_hex(12)}" Version="2.0" IssueInstant="{z(0)}" NotOnOrAfter="{z(caduca)}" Destination="{vuelta}">'
+             f'<saml:Issuer>{self.url}/idp</saml:Issuer><saml:NameID>{nombre}</saml:NameID>' + (f"<samlp:SessionIndex>{indice}</samlp:SessionIndex>" if indice else "") + "</samlp:LogoutRequest>")
+        c = zlib.compressobj(9, zlib.DEFLATED, -15)
+        q = urllib.parse.urlencode({"SAMLRequest": base64.b64encode(c.compress(x.encode()) + c.flush()).decode(), "RelayState": "r", "SigAlg": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"})
+        if not sin_firma:
+            k = serialization.load_pem_private_key((clave or self.k).encode(), None)
+            q += "&" + urllib.parse.urlencode({"Signature": base64.b64encode(k.sign(q.encode(), padding.PKCS1v15(), hashes.SHA256())).decode()})
+        return f"{vuelta}?{q}"
 
     def respuesta(self, peticion):
         """(SAMLResponse, dirección a la que enviarla) para un AuthnRequest."""
@@ -248,7 +286,7 @@ class Saml:
         a = (f'<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_a{secrets.token_hex(12)}" Version="2.0" IssueInstant="{z(0)}"><saml:Issuer>{m.get("emisor", self.url + "/idp")}</saml:Issuer>'
              f'<saml:Subject><saml:NameID Format="{m.get("formato", "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent")}">{m.get("nombre", "id-" + self.quien["uid"])}</saml:NameID><saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">'
              f'<saml:SubjectConfirmationData NotOnOrAfter="{z(300)}" Recipient="{acs}"{f""" InResponseTo="{irt}" """ if irt else ""}/></saml:SubjectConfirmation></saml:Subject>'
-             f'<saml:Conditions NotBefore="{z(-60)}" NotOnOrAfter="{z(300)}">{dest}</saml:Conditions><saml:AuthnStatement AuthnInstant="{z(0)}"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:Password</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>'
+             f'<saml:Conditions NotBefore="{z(-60)}" NotOnOrAfter="{z(300)}">{dest}</saml:Conditions><saml:AuthnStatement AuthnInstant="{z(0)}" SessionIndex="_s-{self.quien["uid"]}"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:Password</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>'
              f'<saml:AttributeStatement>{attrs}</saml:AttributeStatement></saml:Assertion>')
         if not m.get("sin_firma"):
             k, c = self.falso if m.get("otra_clave") else (self.k, self.cert)
