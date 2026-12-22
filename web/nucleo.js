@@ -127,7 +127,7 @@ export function cuidar(d, alCerrar) {
     if (ev.key !== "Escape" || ev.isComposing || !(escrito || "fijo" in d.dataset) || [...document.querySelectorAll("dialog[open]")].at(-1) !== d) return;
     ev.preventDefault(); pregunta();
   };
-  d.addEventListener("input", () => { escrito = true; d.setAttribute("closedby", "none"); });
+  d.addEventListener("input", (ev) => { if (ev.target.type !== "radio") { escrito = true; d.setAttribute("closedby", "none"); } });      // cambiar de pestaña no es escribir
   d.addEventListener("cancel", (ev) => { if (ev.target === d && (escrito || "fijo" in d.dataset)) { ev.preventDefault(); pregunta(); } });
   d.addEventListener("close", (ev) => {
     if (ev.target !== d) return;

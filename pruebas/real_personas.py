@@ -96,12 +96,13 @@ with sync_playwright() as pw:
     expect(a.locator(".suplente")).to_contain_text("Luis Gil"); expect(a.locator(".tarjeta")).to_have_count(2); a.wait_for_timeout(4500); foto(a, "15-suplente"); ok("no puede cambiar su contraseña", pide(a, "clave", dict(actual="x", nueva="una clave muy larga"))["s"] == 403)
     a.goto(f"{URL}/consola?id={uno}"); expect(a.locator(".suplente")).to_contain_text("Luis Gil"); expect(a.locator("#estado")).to_have_text("Conectado"); a.wait_for_timeout(2500); foto(a, "16-suplente-consola"); a.get_by_role("button", name="Volver a mi cuenta").click(); expect(a.locator(".cuenta-yo")).to_contain_text("Marta Jefa"); ok("vuelve a su cuenta", a.locator(".suplente").count() == 0)
 
-    # Desactivar corta la consola abierta
+    # Desactivar corta la consola abierta, para el escritorio y no lo borra
+    time.sleep(max(0, 45 - (time.time() - bd("SELECT desde FROM usos WHERE escritorio=?", uno)[0]["desde"])))
     lu.goto(f"{URL}/consola?id={uno}"); expect(lu.locator("#estado")).to_have_text("Conectado"); ir(a, "personas"); a.get_by_label("Buscar personas").fill("luis"); menu(a, "Luis Gil", "Desactivar"); a.locator("dialog").get_by_role("button", name="Desactivar").click(); t = time.time()
-    lu.wait_for_url(URL + "/", timeout=20000); expect(lu.get_by_role("heading", name="Entrar")).to_be_visible(); ok("desactivar corta la pantalla abierta", True, f"{time.time()-t:.1f} s"); expect(a.locator("tr", has_text="Luis Gil")).to_contain_text("Desactivada"); ok("su escritorio sigue ahí", e["uuid"] in m.en_marcha())
+    lu.wait_for_url(URL + "/", timeout=20000); expect(lu.get_by_role("heading", name="Entrar")).to_be_visible(); ok("desactivar corta la pantalla abierta", True, f"{time.time()-t:.1f} s"); expect(a.locator("tr", has_text="Luis Gil")).to_contain_text("Desactivada"); hasta(lambda: e["uuid"] not in m.en_marcha()); fin = time.time(); ok("su escritorio se para y sigue ahí", e["uuid"] not in m.en_marcha() and bd("SELECT estado FROM escritorios WHERE id=?", uno)[0]["estado"] not in ("papelera", "desechando"))
 
     # Horas de uso contra el reloj
-    time.sleep(max(0, 45 - (time.time() - bd("SELECT desde FROM usos WHERE escritorio=?", uno)[0]["desde"]))); pide(a, f"escritorios/{uno}/apagar"); hasta(lambda: e["uuid"] not in m.en_marcha()); fin = time.time(); u = hasta(lambda: next((x for x in bd("SELECT * FROM usos WHERE escritorio=? AND abierto=0", uno)), None))
+    u = hasta(lambda: next((x for x in bd("SELECT * FROM usos WHERE escritorio=? AND abierto=0", uno)), None))
     ok("el tiempo de uso cuadra con la máquina", u and abs(u["hasta"] - fin) < 3 and u["hasta"] - u["desde"] > 40, f"{u['hasta']-u['desde']:.0f} s")
     # Historia inventada para las gráficas
     db = sqlite3.connect(DATOS / "portal.db"); hoy = time.time()
