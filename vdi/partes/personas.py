@@ -782,7 +782,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
     def galleta(self, r, ficha, dura):
         self.a.hacer("UPDATE sesiones SET caduca=? WHERE huella=?", time.time() + dura, historial.huella(ficha))
         self.a.hacer("UPDATE accesos SET direccion=? WHERE huella=?", str(r.remote or "")[:64], historial.huella(ficha))
-        res = web.json_response({"ok": True})
+        res = web.json_response({"ok": True, "marca": self.w.marca(ficha)})
         res.set_cookie(self.w.GALLETA, ficha, max_age=int(dura), httponly=True, samesite="Strict", path="/", secure=self.w.segura(r))
         return res
 
@@ -796,7 +796,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         if not p["activa"]:
             raise Problema("Esa cuenta está desactivada.", 409)
         ficha = self.a.abrir_sesion(p["id"])
-        self.a.hacer("INSERT INTO suplencias VALUES(?,?,?)", historial.huella(ficha), yo["id"], historial.huella(r.cookies.get(self.w.GALLETA)))
+        self.a.hacer("INSERT INTO suplencias VALUES(?,?,?)", historial.huella(ficha), yo["id"], historial.huella(self.w.ficha_de(r)))
         self.a.hacer("UPDATE accesos SET suplente=? WHERE huella=?", yo["usuario"], historial.huella(ficha))
         self.p.anotar(r, f"Ve el portal como {p['usuario']}")
         return self.galleta(r, ficha, VER_COMO)
@@ -804,7 +804,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
     async def volver(self, r):
         """Deja de ver el portal como otra persona (navegador)."""
         x = self.a.uno("SELECT x.*, s.caduca, a.rol, a.activa, a.usuario FROM suplencias x JOIN personas a ON a.id=x.admin LEFT JOIN sesiones s ON s.huella=x.volver AND s.persona=x.admin AND s.caduca>? "
-                       "WHERE x.huella=?", time.time(), historial.huella(r.cookies.get(self.w.GALLETA)))
+                       "WHERE x.huella=?", time.time(), historial.huella(self.w.ficha_de(r)))
         if not x:
             raise Problema("No estás viendo el portal como otra persona.", 409)
         self.a.anotar(x["usuario"], f"Deja de ver el portal como {self.yo(r)['usuario']}")

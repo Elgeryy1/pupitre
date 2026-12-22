@@ -47,16 +47,19 @@ export function avisar(texto, mal = false) {
   const e = h("div", { class: mal ? "mal" : null }, texto);
   avisos.append(e); setTimeout(() => e.remove(), mal ? 8000 : 4500);
 }
+// Señal de la sesión que abrió esta página. Otra web servida desde la misma máquina puede plantar una galleta, pero no llega aquí: ver ficha_de en web.py.
+export const marca = { get ver() { try { return localStorage.getItem("marca") || ""; } catch { return ""; } }, poner(x) { try { localStorage.setItem("marca", x); } catch { /* sin almacenamiento, no se comprueba */ } } };
 export async function api(ruta, metodo = "GET", cuerpo) {
   let r;
   try {
-    r = await fetch("/api/" + ruta, { method: metodo, headers: metodo === "GET" ? {} : { "Content-Type": "application/json" }, body: metodo === "POST" ? JSON.stringify(cuerpo || {}) : undefined });
+    r = await fetch("/api/" + ruta, { method: metodo, headers: { ...(marca.ver && { "X-Pupitre-Sesion": marca.ver }), ...(metodo === "GET" ? {} : { "Content-Type": "application/json" }) }, body: metodo === "POST" ? JSON.stringify(cuerpo || {}) : undefined });
   } catch { throw new Error("No hay conexión con el portal."); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
     if ((r.status === 401 || d.pendiente) && yo) { yo = null; alCaducar(); }
     throw new Error(d.error || "No se ha podido completar.");
   }
+  if (d.marca) marca.poner(d.marca);
   return d;
 }
 export async function intentar(f, bien) {

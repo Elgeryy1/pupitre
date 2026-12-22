@@ -54,7 +54,7 @@ ganchos.entrada.push(async () => {
   return [
     d.recuperar && d.local && enlace("He olvidado mi contraseña", () => ira("recuperar")),
     d.proveedores.length > 0 && d.formulario && h("div", { class: "separa" }, "o"),
-    d.proveedores.map((p) => h("a", { class: "boton suave", href: "/api/acceso/ir/" + encodeURIComponent(p.id) }, icono("llave"), "Entrar con " + p.nombre)),
+    d.proveedores.map((p) => h("a", { class: "boton suave", href: "/api/acceso/ir/" + encodeURIComponent(p.id), onclick: () => sessionStorage.setItem("proveedor", "1") }, icono("llave"), "Entrar con " + p.nombre)),
     d.registro && enlace("Tengo una clave de registro", () => ira("registro")),
     !d.formulario && enlace("Entrar como administración", (ev) => { f.hidden = false; ev.target.remove(); f.querySelector("input").focus(); }),
     d.raiz && h("a", { class: "tenue centrado", href: "/raiz.crt" }, "Certificado de este portal para tu equipo"),
