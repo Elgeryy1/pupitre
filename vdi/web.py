@@ -12,7 +12,7 @@ from .servicio import CPUS, FABRICA, RAMS, Servicio
 log = logging.getLogger("vdi")
 WEB = pathlib.Path(__file__).resolve().parents[1] / "web"
 GALLETA = "vdi_sesion"
-BASE = "base-debian13-xfce-1.qcow2"
+BASE, BASES_DE_ANTES = "base-debian13-xfce-2.qcow2", ("base-debian13-xfce-1.qcow2",)      # la 2 trae sonido
 VEDADO = {"clave", "ver_como", "condiciones_aceptar", "aviso_visto", "entregar", "pedir_ayuda", "leidos", "programa", "rdp", "enlace"}          # nombres de funciones que administración no puede usar mientras ve el portal como otra persona
 PORTAL = web.AppKey("portal", object)
 PERSONA = web.RequestKey("persona", object)
@@ -649,7 +649,11 @@ def montar(datos, motor=None, tls=None, **opciones):
 
     async def vida(_):
         await asyncio.to_thread(s.m.preparar)
-        if not s.a.uno("SELECT 1 FROM plantillas WHERE id=?", FABRICA) and await asyncio.to_thread(s.m.existe_disco, BASE):
+        antes = s.a.uno("SELECT volumen FROM plantillas WHERE id=?", FABRICA)
+        if antes and antes["volumen"] in BASES_DE_ANTES and await asyncio.to_thread(s.m.existe_disco, BASE):
+            # Como cualquier versión nueva: cada escritorio sigue con la suya hasta que se restaure, y la vieja se borra cuando no la use nadie.
+            s.a.a_la_vez(("UPDATE plantillas SET volumen=?, version=version+1 WHERE id=?", BASE, FABRICA), ("INSERT OR IGNORE INTO sobrantes VALUES(?)", antes["volumen"]))
+        if not antes and await asyncio.to_thread(s.m.existe_disco, BASE):
             s.a.hacer("INSERT INTO plantillas(id,nombre,detalle,volumen,estado,creado) VALUES(?,?,?,?,'lista',?)", FABRICA, "Debian 13 de clase",
                       "Escritorio en español con Firefox, LibreOffice, Geany y Python.", BASE, time.time())
         # La plantilla de fábrica es de todo el profesorado mientras nadie decida otra cosa.

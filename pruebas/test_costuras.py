@@ -2,7 +2,7 @@
 Uso: python -m unittest pruebas.test_costuras"""
 import asyncio, pathlib, sqlite3, struct, tempfile, threading, time, unittest
 from unittest import mock
-from vdi import conmutador, spice
+from vdi import conmutador, spice, web
 from vdi.almacen import Almacen, Problema
 from vdi.partes import equipos, visores
 from pruebas.test_clase import SALUDO, Clase as BaseClase, qemu
@@ -36,7 +36,7 @@ class Datos(Base):
         for v in ("vdi-uno", "vdi-dos"): a.hacer("INSERT INTO sobrantes VALUES(?)", v)
         s.en_obra.add("vdi-dos"); borra = self.m.borrar_disco
 
-        def lento(v):
+        def lento(v, ajeno=False):
             if v == "vdi-uno":                  # mientras se borra el primero termina la obra del segundo
                 a.hacer("DELETE FROM sobrantes WHERE volumen='vdi-dos'"); s.en_obra.discard("vdi-dos")
             borra(v)
@@ -70,6 +70,15 @@ class Datos(Base):
         x = self.p.por_nombre["almacenaje"]; self.p.s.en_obra.add("vdi-plantilla-rec.qcow2"); await x.barrer()
         self.assertTrue(self.p.a.uno("SELECT 1 FROM plantillas WHERE id='rec'"))
         self.p.s.en_obra.clear(); await x.barrer(); self.assertFalse(self.p.a.uno("SELECT 1 FROM plantillas WHERE id='rec'"))
+
+    async def test_la_plantilla_de_fabrica_se_renueva_sola(self):
+        a = self.cuenta("ana"); vieja = web.BASES_DE_ANTES[0]; i = await self.listo(a)
+        self.m.nuevo(vieja); self.p.a.hacer("UPDATE plantillas SET volumen=? WHERE id='debian13xfce'", vieja); self.m.base[self.p.a.escritorio(i)["volumen"]] = vieja
+        await self.cerrar(); await self.abrir()
+        t = self.p.a.uno("SELECT volumen, version FROM plantillas WHERE id='debian13xfce'")
+        self.assertEqual((t["volumen"], t["version"], self.p.a.escritorio(i)["version"]), (web.BASE, 2, 1))
+        await self.p.s.recoger(); self.assertIn(vieja, self.m.discos)               # alguien la usa todavía
+        self.m.base.clear(); await self.p.s.recoger(); self.assertNotIn(vieja, self.m.discos)
 
     async def test_sin_sitio_no_se_enciende_ni_se_crea(self):
         a = self.cuenta("ana"); i = await self.listo(a); x = self.p.por_nombre["almacenaje"]

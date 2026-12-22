@@ -6,7 +6,7 @@ D=$HOME/vdi; export LIBVIRT_DEFAULT_URI=qemu:///system; cd "$D/portal"
 [ -x "$D/venv/bin/python" ] || uv venv -q --system-site-packages --python /usr/bin/python3 "$D/venv"
 uv pip install -q --python "$D/venv/bin/python" -r requisitos.txt
 "$D/venv/bin/python" -c "from vdi.motor import Motor; print('creado:', Motor().preparar() or 'nada, ya estaba')"
-V=base-debian13-xfce-1.qcow2; I=$D/construir/debian13-xfce.qcow2
+V=base-debian13-xfce-2.qcow2; I=$D/construir/debian13-xfce.qcow2
 if ! virsh vol-info --pool vdi $V >/dev/null 2>&1; then
   T=$(stat -c %s "$I"); "$D/venv/bin/python" -c "from vdi.motor import Motor; Motor().importar_plantilla('$V', 20)"
   virsh vol-upload --pool vdi $V "$I" || { virsh vol-delete --pool vdi $V; exit 1; }

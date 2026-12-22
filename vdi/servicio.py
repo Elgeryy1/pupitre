@@ -246,7 +246,7 @@ class Servicio:
                 if f["volumen"] in self.en_obra or not self.a.uno(sobra + " AND volumen=?", f["volumen"]):
                     continue
                 try:
-                    await asyncio.to_thread(self.m.borrar_disco, f["volumen"])
+                    await asyncio.to_thread(self.m.borrar_disco, f["volumen"], f["volumen"].startswith("base-"))      # o una de fábrica que ya se ha renovado
                     self.a.hacer("DELETE FROM sobrantes WHERE volumen=?", f["volumen"])
                 except EnUso:           # versión anterior de una plantilla que alguien usa todavía: ya le tocará
                     pass

@@ -2,7 +2,8 @@
 import sys, time, uuid
 sys.path.insert(0, __file__.rsplit("/", 2)[0])
 from vdi.motor import Motor
-m, BASE = Motor("vdiprueba"), "base-debian13-xfce-1.qcow2"
+from vdi.web import BASE
+m = Motor("vdiprueba")
 m.preparar()
 def nuevo(n, red="internet"):
     i = uuid.uuid4().hex[:8]
