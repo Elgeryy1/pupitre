@@ -321,7 +321,7 @@ class Reservas:
             if mia:
                 self.a.hacer("UPDATE usa SET hasta=? WHERE escritorio=? AND recurso=?", max(mia["fin"], self.hasta(yo, r["id"], t)), e["id"], r["id"])
                 continue
-            if r["obligatoria"]:
+            if r["obligatoria"] and "paradas" not in self.s.sin(e["id"]):      # en pleno examen se puede volver a encender sin reserva, si hay sitio
                 sig = [x["inicio"] for x in self.ocupacion(r["id"], t, t + 366 * 86400) if x["inicio"] > t and cubre(x, yo)]
                 raise Problema(f"Este escritorio necesita una reserva de «{r['nombre']}». " + (f"La tuya empieza el {dia_hora(min(sig))}." if sig else "Hazla en «Reservas»."), 409)
             apartado = sum(x["queda"] for x in activas)
@@ -361,7 +361,7 @@ class Reservas:
         yendose = sum(e["gasto"] for e in self.marcha("memoria") if e["estado"] not in ("listo", "arrancando"))      # apagándose, o guardando con la máquina aún encendida
         falta, cuando = total - yendose + sum(x["queda"] for x in activas) - self.s.ram_max, max(t, min(x["inicio"] for x in activas if x["sitio"]))
         for e in self.con_grupos(self.a.todos("SELECT id, ram, dueno FROM escritorios WHERE estado IN('listo','arrancando') ORDER BY COALESCE(visto,0)")):
-            if falta > 0 and not self.s.mirando.get(e["id"]) and not any(cubre(x, e) for x in activas):
+            if falta > 0 and not self.s.mirando.get(e["id"]) and "paradas" not in self.s.sin(e["id"]) and not any(cubre(x, e) for x in activas):
                 res.append({"id": e["id"], "cuando": cuando})
                 falta -= e["ram"]
         return res

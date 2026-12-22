@@ -26,7 +26,7 @@ jobs:
         run: npx eslint --config pruebas/eslint.config.mjs web
 
       - name: Que exista todo lo que se importa
-        run: npx esbuild web/app.js web/consola.js --bundle --format=esm --outdir=/tmp/web "--external:./novnc/*"
+        run: npx esbuild web/app.js web/consola.js --bundle --format=esm --outdir=/tmp/web "--external:./novnc/*" "--external:/web/*"
 
   unitarias:
     runs-on: ubuntu-24.04

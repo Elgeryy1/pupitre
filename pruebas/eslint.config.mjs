@@ -2,7 +2,7 @@
 import globals from "globals";
 
 export default [
-  { ignores: ["web/novnc/**"] },
+  { ignores: ["web/novnc/**", "web/ironrdp/**"] },
   {
     files: ["web/**/*.js"],
     languageOptions: { ecmaVersion: 2024, sourceType: "module", globals: globals.browser },

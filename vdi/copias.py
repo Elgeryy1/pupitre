@@ -20,7 +20,7 @@ log = logging.getLogger("vdi")
 GIB, NOMBRE = 2**30, re.compile(r"copia-\d{8}-\d{6}")
 VOLUMEN = re.compile(r"[a-z0-9][A-Za-z0-9._-]{1,120}")
 MARCA = ".copias-de-pupitre"
-FUERA = ("portal.db", "portal.db-wal", "portal.db-shm", "codigo-instalacion", "capturas", ".en-uso", ".estado.json")
+FUERA = ("portal.db", "portal.db-wal", "portal.db-shm", "codigo-instalacion", "capturas", ".en-uso", ".estado.json", "videos")          # videos: las pantallas grabadas en los exámenes
 OCUPADO = ("creando", "restaurando", "borrando", "guardando", "copiando", "desechando")
 MARGEN = 5 * GIB
 

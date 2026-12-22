@@ -47,12 +47,26 @@ class Servicio:
         """Nombre para su siguiente disco."""
         return f"{self.m.prefijo}-{e['id']}-g{e['generacion'] + 1}.qcow2"
 
-    def libre(self, i):
+    def sin(self, i):
+        """Lo que un escritorio no tiene ahora mismo, y por qué: {qué: texto}."""
+        res = {}
+        for x in self.partes:
+            res |= x.quita(i)
+        return res
+
+    def exige(self, i, que):
+        if por := self.sin(i).get(que):
+            raise Problema(por, 409)
+
+    def libre(self, i, cambia=True):
+        """cambia: se va a tocar su disco, su equipo o su dueño, no solo a encender o parar."""
         e = self.pedir(i)
         if e["estado"] == "papelera":
             raise Problema("Ese escritorio está en la papelera.", 404)
         if i in self.ocupados or e["estado"] in DE_PASO:
             raise Problema("El escritorio está ocupado. Espera a que termine.", 409)
+        if cambia:
+            self.exige(i, "cambios")
         return e
 
     def marcar(self, i, estado, aviso=""):
@@ -183,7 +197,7 @@ class Servicio:
             self.a.hacer("UPDATE escritorios SET version=? WHERE id=?", p["version"], e["id"])
 
     def encender(self, i):
-        e = self.libre(i)
+        e = self.libre(i, False)
         if e["estado"] in ("arrancando", "listo"):
             return
         if e["estado"] == "apagando":       # la máquina de antes todavía existe: se daría por arrancada y se apagaría enseguida
@@ -210,7 +224,7 @@ class Servicio:
         await asyncio.to_thread(self.m.encender, e)
 
     def apagar(self, i, forzar=False):
-        e = self.libre(i)
+        e = self.libre(i, False)
         if e["estado"] == "apagado":
             return
         self.marcar(i, "apagando")
@@ -224,7 +238,7 @@ class Servicio:
         self.reiniciar(i, True)
 
     def reiniciar(self, i, forzar=False):
-        e = self.libre(i)
+        e = self.libre(i, False)
         if e["estado"] != "listo":
             raise Problema("Solo se puede reiniciar un escritorio encendido.", 409)
         self.marcar(i, "arrancando")

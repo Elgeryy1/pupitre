@@ -59,10 +59,12 @@ function corte(titulo, texto, boton, hacer) {
 async function conectar() {
   clearTimeout(espera); clearInterval(cuenta);
   if (rfb) return;
-  try { await consultar(); } catch (e) { return reintentar(e.codigo ? e.message.replace(/\.$/, "") : "El portal no responde"); }
+  const cerrado = (texto) => { decir(""); espera = setTimeout(conectar, 5000); corte("Ahora no se puede abrir", texto); };
+  try { await consultar(); } catch (e) { return e.codigo === 409 ? cerrado(e.message) : reintentar(e.codigo ? e.message.replace(/\.$/, "") : "El portal no responde"); }
   if (rfb) return;                                    // mientras se preguntaba, otra pulsación ya la ha abierto
   if (!info) $("reinicio").hidden = true;
   if (!info) return libre ? corte("Este enlace ya no sirve", "Ha caducado o lo han desactivado. Pide otro a quien te lo dio.") : corte("Este escritorio no está disponible", "Puede que se haya eliminado o que no sea tuyo.");
+  if (info.no_abre) return cerrado(info.no_abre);
   if (info.estado === "apagado" || info.estado === "error") {
     decir("Parado");
     espera = setTimeout(conectar, 5000);
