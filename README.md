@@ -8,7 +8,7 @@
 
 Escritorios virtuales para institutos, pensados para quien menos sabe de informática.
 
-[Qué hace](#qué-hace) · [La IA](#la-ia-ayuda-el-docente-decide) · [Estado](#en-qué-punto-está) · [Instalar](#instalar) · [Participar](#participar)
+[Qué hace](#qué-hace) · [La IA](#la-ia-ayuda-el-docente-decide) · [Ideas](docs/ideas-visual.md) · [Estado](#en-qué-punto-está) · [Instalar](#instalar) · [Participar](#participar)
 
 </div>
 
@@ -98,6 +98,12 @@ Pupitre está en desarrollo y su nombre es provisional. Ya se puede usar, pero *
 - Cada alumno administra su escritorio, así que puede falsear una comprobación. No la uses como única nota de un examen.
 - La entrada con Google, SAML o LDAP se ha probado con servicios simulados, no con los de un centro real. En el móvil, solo con uno simulado.
 - Cuántos escritorios caben depende sobre todo de la memoria del servidor: cada uno en marcha ocupa la que le asignes, normalmente 2 GB.
+
+## Lo que viene
+
+Más de setenta ideas dibujadas, todavía sin terminar. [Verlas todas](docs/ideas-visual.md).
+
+[![Doce ideas con IA, cada una con su dibujo](docs/laminas/ia.png)](docs/ideas-visual.md)
 
 ## Instalar
 
