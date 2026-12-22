@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS codocentes(despliegue TEXT NOT NULL REFERENCES despli
 CREATE TABLE IF NOT EXISTS despliegue_ocultos(pieza TEXT NOT NULL REFERENCES despliegue_piezas(id) ON DELETE CASCADE,
   persona INTEGER NOT NULL, PRIMARY KEY(pieza,persona));
 """
-COLUMNAS = {"escritorios": {"despliegue": "TEXT", "pieza": "TEXT"}}
+COLUMNAS = {"escritorios": {"despliegue": "TEXT", "pieza": "TEXT"}, "despliegues": {"borra": "INTEGER"}}      # borra: quién ha pedido eliminarlo
 GENTE = """SELECT DISTINCT x.despliegue, p.id, p.nombre, p.usuario, p.grupo FROM despliegue_para x JOIN personas p ON p.activa=1 AND
  (x.con='persona' AND CAST(p.id AS TEXT)=x.valor OR x.con='grupo' AND p.rol='alumno' AND p.categoria||'/'||p.grupo=x.valor)
  WHERE NOT EXISTS(SELECT 1 FROM despliegue_para s WHERE s.despliegue=x.despliegue AND s.con='sin' AND s.valor=CAST(p.id AS TEXT)) AND """
@@ -111,6 +111,12 @@ class Despliegues:
                 self._apuntar_pieza(i, x)
         return i
 
+    def con_plantilla(self, p, t):
+        """Despliegues que la necesitan: los nombres de los que lleva quien pregunta y cuántos más hay."""
+        l = self.a.todos("SELECT * FROM despliegues d WHERE borrando=0 AND EXISTS(SELECT 1 FROM despliegue_piezas WHERE despliegue=d.id AND plantilla=?) ORDER BY nombre", t)
+        suyos = [d["nombre"] for d in l if self.gobierna(p, d)]
+        return suyos, len(l) - len(suyos)
+
     def _apuntar_pieza(self, i, x):
         self.a.hacer("INSERT INTO despliegue_piezas(id,despliegue,nombre,plantilla,ram,cpu,red,datos,creado) VALUES(?,?,?,?,?,?,?,?,?)",
                      x["id"], i, x["nombre"], x["plantilla"], x["ram"], x["cpu"], x["red"], x["datos"], time.time())
@@ -129,7 +135,8 @@ class Despliegues:
         for q, x in lista:
             self._encargo = (i, x["id"])
             try:
-                self.p.usable(p, x["plantilla"])
+                if not self.a.uno("SELECT 1 FROM plantillas WHERE id=? AND estado='lista' AND activa=1", x["plantilla"]):      # quién podía elegirla ya se miró al ponerla en el despliegue
+                    raise Problema(f"la plantilla de «{x['nombre']}» está oculta o eliminada.")
                 self.s.crear(x["nombre"], q["id"], x["plantilla"], x["ram"], x["cpu"], x["red"], encender, p, json.loads(x["datos"]))
                 hechos += 1
             except Problema as err:
@@ -199,20 +206,22 @@ class Despliegues:
 
     async def despliegue_borrar(self, r):
         """Elimina un despliegue con sus escritorios."""
-        d = self.el_despliegue(self.quien(r), r.match_info["id"], True)
-        self.a.hacer("UPDATE despliegues SET borrando=1 WHERE id=?", d["id"])
+        p = self.quien(r)
+        d = self.el_despliegue(p, r.match_info["id"], True)
+        self.a.hacer("UPDATE despliegues SET borrando=1, borra=? WHERE id=?", p["id"], d["id"])
         self.anotar(r, f"Elimina el despliegue «{d['nombre']}» con sus escritorios")
         self.seguir_borrando()
         return web.json_response({"ok": True}, status=202)
 
     def seguir_borrando(self):
         """Lo ocupado se reintenta en la siguiente vuelta: también tras una caída del portal."""
-        for d in self.a.todos("SELECT id FROM despliegues WHERE borrando=1"):
+        for d in self.a.todos("SELECT id, borra FROM despliegues WHERE borrando=1"):
+            quien = self.a.uno("SELECT * FROM personas WHERE id=?", d["borra"])
             es = self.a.todos("SELECT id, estado FROM escritorios WHERE despliegue=? AND estado<>'papelera'", d["id"])
             for e in es:
                 if e["estado"] not in ("borrando", "desechando"):
                     try:
-                        self.s.borrar(e["id"])
+                        self.s.borrar(e["id"], quien)
                     except Problema:
                         pass
             if not es:
@@ -367,7 +376,7 @@ class Despliegues:
         self.a.hacer("DELETE FROM despliegue_para WHERE despliegue=? AND con='persona' AND valor=?", x["id"], str(q["id"]))
         self.a.hacer("INSERT OR IGNORE INTO despliegue_para VALUES(?,'sin',?)", x["id"], str(q["id"]))
         for e in es:
-            self.s.borrar(e["id"])
+            self.s.borrar(e["id"], p)
         return f"quita a {q['usuario']} con {plural(len(es))}", None
 
     def _ac_codocentes(self, p, x, d, que):
@@ -423,7 +432,7 @@ class Despliegues:
         for e in es:
             self.s.libre(e["id"])
         for e in es:
-            self.s.borrar(e["id"])
+            self.s.borrar(e["id"], p)
         self.a.hacer("DELETE FROM despliegue_piezas WHERE id=?", z["id"])
         return f"quita «{z['nombre']}» a cada persona", None
 
@@ -465,7 +474,7 @@ class Despliegues:
         por = {d["id"]: d for d in l}
         for d in l:
             d.update(piezas=[], para=[], gente=[], codocentes=[], mio=self.gobierna(p, d, True))
-            del d["clase"]
+            del d["clase"], d["borra"]
         cuales = f"IN (SELECT d.id FROM despliegues d WHERE {donde})"
         for x in self.a.todos(f"SELECT z.id, z.despliegue, z.nombre, z.plantilla, z.ram, z.cpu, z.red, t.nombre plantilla_nombre FROM despliegue_piezas z LEFT JOIN plantillas t ON t.id=z.plantilla WHERE z.despliegue {cuales} ORDER BY z.creado", *args):
             por[x.pop("despliegue")]["piezas"].append(x)

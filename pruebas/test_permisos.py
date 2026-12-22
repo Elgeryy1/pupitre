@@ -74,6 +74,49 @@ class Permisos(test_portal.Caso):
         await self.mal(doc, "clase", 400, pide)
         self.assertEqual((self.p.a.todos("SELECT * FROM personas WHERE grupo='1A'"), self.p.a.todos("SELECT * FROM docencia")), ([], []))
 
+    # Plantillas de un despliegue
+    async def test_plantilla_de_un_despliegue_no_se_va_sin_avisar(self):
+        doc, d = await self.docente("doc", "G"); otra, o = await self.docente("otra", "G"); t = self.plantilla("tt", d)
+        pieza = [dict(nombre="PC", plantilla=t, ram=1024, cpu=1, red="internet")]
+        i = await self.desplegar(doc, False, piezas=pieza)              # aún no hay alumnado: ningún escritorio la usa
+        self.assertEqual((await self.ve(doc, f"plantillas/{t}/detalle"))["despliegues"], ["Redes"])
+        self.assertIn("«Redes»", await self.mal(doc, f"plantillas/{t}/borrar", 409, dict(arrastrar=0)))
+        self.assertIn("«Redes»", await self.mal(doc, f"plantillas/{t}/convertir", 409, dict(ram=1024, cpu=1)))
+        self.comparte(t, ("grupo", "general/"), ("persona", o))
+        await self.desplegar(otra, False, nombre="Secreto", piezas=pieza)
+        x = await self.mal(doc, f"plantillas/{t}/borrar", 409, dict(arrastrar=0, despliegues=1))
+        self.assertIn("1 despliegue de otra persona", x); self.assertNotIn("Secreto", x)
+        self.p.a.hacer("UPDATE despliegues SET borrando=1 WHERE nombre='Secreto'")        # lo que se está borrando no cuenta
+        await self.bien(doc, f"plantillas/{t}/borrar", dict(arrastrar=0, despliegues=1))
+        self.assertTrue(self.p.a.uno("SELECT 1 FROM despliegues WHERE id=?", i))
+
+    async def test_quien_ayuda_completa_el_despliegue_con_su_plantilla(self):
+        doc, d = await self.docente("doc", "G"); co, c = await self.docente("co", "G"); t = self.plantilla("tt", d)
+        i = await self.desplegar(doc, False, piezas=[dict(nombre="PC", plantilla=t, ram=1024, cpu=1, red="internet")])
+        await self.ok(doc, "POST", f"despliegues/{i}/codocentes", dict(personas=[c])); self.cuenta("ana", grupo="G")
+        self.assertEqual(await self.ok(co, "POST", f"despliegues/{i}/faltan"), dict(hechos=1, fallos=[]))
+        await self.mal(co, "despliegues", 400, dict(nombre="Mío", para=[dict(con="grupo", valor="general/G")], piezas=[dict(nombre="PC", plantilla=t, ram=1024, cpu=1, red="internet")]))     # para otra cosa sigue sin ser suya
+        self.p.a.hacer("UPDATE plantillas SET activa=0 WHERE id=?", t); self.cuenta("eva", grupo="G")
+        self.assertIn("plantilla", (await self.ok(co, "POST", f"despliegues/{i}/faltan"))["fallos"][0])
+
+    # Papelera
+    async def test_la_papelera_dice_quien_borro_el_despliegue_y_se_lo_ensena(self):
+        doc, d = await self.docente("doc", "G"); fuera, _ = await self.docente("fuera", "H"); a, b = self.cuenta("ana", grupo="G"), self.cuenta("eva", grupo="G")
+        dos = [dict(nombre=n, plantilla="debian13xfce", ram=1024, cpu=1, red="internet") for n in ("Uno", "Dos")]
+        i = await self.desplegar(doc, False, piezas=dos)
+        self.lleva(d)                                                    # deja el grupo, pero el despliegue sigue siendo suyo
+        z = self.p.a.uno("SELECT id FROM despliegue_piezas WHERE nombre='Dos'")["id"]
+        tirado = lambda: sorted(x["quien_nombre"] for x in self.p.a.todos("SELECT quien_nombre FROM papelera"))
+        await self.ok(doc, "POST", f"despliegues/{i}/quitar-pieza", dict(pieza=z)); self.assertEqual(tirado(), ["doc"] * 2)
+        await self.ok(doc, "POST", f"despliegues/{i}/quitar", dict(persona=a)); self.assertEqual(tirado(), ["doc"] * 3)
+        self.p.a.hacer("UPDATE escritorios SET estado='borrando' WHERE dueno=? AND despliegue=? AND estado='apagado'", b, i)       # ocupado: le toca en otra vuelta, sin nadie delante
+        await self.ok(doc, "DELETE", f"despliegues/{i}")
+        self.p.a.hacer("UPDATE escritorios SET estado='apagado' WHERE estado='borrando'"); self.c.seguir_borrando()
+        self.assertEqual(tirado(), ["doc"] * 4)
+        for e in self.p.a.todos("SELECT id FROM escritorios"): await self.hasta(e["id"], "papelera")
+        l = await self.ve(doc, "papelera"); self.assertEqual((len(l), await self.ve(fuera, "papelera")), (4, []))
+        await self.bien(doc, f"papelera/{l[0]['id']}/restaurar")
+
 
 for _n in dir(test_portal.Caso):            # las suyas ya se pasan en su archivo
     if _n.startswith("test_"):
