@@ -30,7 +30,7 @@ export class Sonido {
     ws.onclose = () => { if (this.ws !== ws) return; this.ws = null; this.alCambiar(); if (this.quiere) this.reloj = setTimeout(() => this.conectar(), 3000); };
   }
   trozo(d) {
-    if (this.ctx.state !== "running" || d.length < 8) return;
+    if (this.ctx.state !== "running" || d.length < 2) return;       // los hay de una o dos muestras, y también cuentan
     const ahora = this.ctx.currentTime, seguido = performance.now() - this.ultimo < 200;
     this.ultimo = performance.now();
     let margen = this.sigue / FREC - ahora;
@@ -41,7 +41,7 @@ export class Sonido {
     // Los relojes del servidor y de la tarjeta de sonido no van iguales. Se corrige estirando o encogiendo menos del 1 %, que no se oye.
     this.bajo.push(margen); if (this.bajo.length > 100) this.bajo.shift();
     const peor = this.bajo.length === 100 ? Math.min(...this.bajo) : this.colchon * 0.6, n = d.length >> 1;
-    const m = peor > this.colchon + 0.01 ? n - Math.ceil(n / 128) : peor < this.colchon * 0.25 ? n + Math.ceil(n / 128) : n;
+    const m = n < 128 ? n : peor > this.colchon + 0.01 ? n - Math.ceil(n / 128) : peor < this.colchon * 0.25 ? n + Math.ceil(n / 128) : n;
     const b = this.ctx.createBuffer(2, m, FREC);
     for (let c = 0; c < 2; c++) {
       const s = b.getChannelData(c);

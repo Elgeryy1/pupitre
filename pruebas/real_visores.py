@@ -1,8 +1,8 @@
 """Prueba real de los visores: escritorio Debian de verdad, Chromium y un cliente SPICE mínimo (el saludo y los mensajes del protocolo real).
-Para y arranca esa instancia de pruebas. Antes: VDI_PUERTO_SPICE=8195 VDI_PUERTO_RDP=8196 RAM=3072 bash pruebas/instancia.sh nueva visores 8095
+Para y arranca esa instancia de pruebas. Antes: VDI_PUERTO_SPICE=8195 VDI_PUERTO_RDP=8196 RAM=4096 bash pruebas/instancia.sh nueva visores 8095
 Uso, con un Python que tenga Playwright: python pruebas/real_visores.py [consola] [sonido] [firefox] [spice] [pantallas] [rdp] [enlace] [permiso]
-Instala dentro del escritorio de pruebas, con apt, lo que a la plantilla le falte (alsa-utils, xclip, xrdp)."""
-import ssl
+Instala dentro del escritorio de pruebas, con apt, lo que a la plantilla le falte (sonido, xclip, xrdp)."""
+import array, base64, ssl
 from comun_visores import *
 from playwright.sync_api import sync_playwright, expect
 CHROME = str(next((pathlib.Path.home() / ".cache/ms-playwright").glob("chromium-*/chrome-linux64/chrome")))
@@ -11,16 +11,18 @@ errores = []
 unidad = lambda que: subprocess.run(["systemctl", "--user", "show", "-P", que, "vdi-" + INST], capture_output=True, text=True).stdout.strip()
 ENTORNO = ["-p", "WorkingDirectory=" + unidad("WorkingDirectory"), "-p", "NoNewPrivileges=yes", *(x for v in unidad("Environment").split() for x in ("-E", v))]
 
-# Recoge cada muestra que sale del navegador hacia el altavoz.
-MEDIR = """window.medida=[]; const AC=window.AudioContext; window.AudioContext=class extends AC{ constructor(o){ super(o);
-  const g=this.createGain(), sp=this.createScriptProcessor(4096,2,2); g.connect(sp); g.connect(super.destination); sp.connect(super.destination); let ya=false;
-  sp.onaudioprocess=(e)=>{ const d=e.inputBuffer.getChannelData(0).slice(); if(ya||=d.some(x=>Math.abs(x)>0.01)) medida.push(d); };
-  Object.defineProperty(this,'destination',{value:g}); } };"""
+# Recoge cada muestra que sale del navegador hacia el altavoz, desde el hilo de audio: medir desde la página perdería bloques cuando está ocupada.
+MEDIDOR = """registerProcessor('medidor',class extends AudioWorkletProcessor{ constructor(){super();this.b=new Float32Array(4096);this.n=0}
+  process([e],[s]){ for(let c=0;c<s.length;c++) if(e[c]) s[c].set(e[c]); if(e[0]) this.b.set(e[0],this.n); else this.b.fill(0,this.n,this.n+128); this.n+=128; if(this.n===4096){this.port.postMessage(this.b);this.n=0} return true } });"""
+MEDIR = """window.medida=[]; window.tardes=[]; const AC=window.AudioContext; window.AudioContext=class extends AC{ constructor(o){ super(o); window.ctx=this;
+  const g=this.createGain(); let ya=false; Object.defineProperty(this,'destination',{value:g});
+  this.audioWorklet.addModule('data:text/javascript;base64,MEDIDOR').then(()=>{ const m=new AudioWorkletNode(this,'medidor',{outputChannelCount:[2]}); g.connect(m); m.connect(super.destination); m.port.onmessage=(e)=>{ if(ya||=e.data.some(x=>Math.abs(x)>0.01)) medida.push(e.data); }; }); } };
+  const st=AudioBufferSourceNode.prototype.start; let fin=0; AudioBufferSourceNode.prototype.start=function(t){ if(Math.abs(t-fin)>1e-4||t<ctx.currentTime) tardes.push([+ctx.currentTime.toFixed(3),+(t-fin).toFixed(4),+(t-ctx.currentTime).toFixed(4)]); fin=t+this.buffer.duration; return st.call(this,t); };""".replace("MEDIDOR", base64.b64encode(MEDIDOR.encode()).decode())
 # En un seno de 1 kHz la segunda diferencia está acotada: donde se pasa, hay un salto.
 CONTAR = """()=>{ const a=new Float32Array(medida.reduce((n,x)=>n+x.length,0)); let o=0; for(const x of medida){a.set(x,o);o+=x.length}
   let ini=a.findIndex(x=>Math.abs(x)>0.01), fin=a.length-1; while(fin>0&&Math.abs(a[fin])<0.01) fin--;
   const donde=[]; let silencios=0,racha=0; for(let i=ini+2;i<fin;i++){ if(Math.abs(a[i]-2*a[i-1]+a[i-2])>0.03){donde.push(+((i-ini)/48000).toFixed(2));i+=100;} racha=Math.abs(a[i])<0.0005?racha+1:0; if(racha===48)silencios++; }
-  return {segundos:+((fin-ini)/48000).toFixed(2), saltos:donde.length, donde:donde.slice(0,8), silencios}; }"""
+  return {segundos:+((fin-ini)/48000).toFixed(2), saltos:donde.length, donde:donde.slice(0,8), silencios, tardes:tardes.slice(0,12)}; }"""
 
 
 def instalar(i, orden, paquetes):
@@ -37,7 +39,7 @@ F""")
 
 
 def pagina(nav, api=None, guion=None, permisos=None, **mas):
-    c = nav.new_context(**{"locale": "es-ES", "viewport": {"width": 1280, "height": 800}, **mas})
+    c = nav.new_context(**{"locale": "es-ES", "viewport": {"width": 1280, "height": 800}, "bypass_csp": bool(guion), **mas})      # el medidor de sonido va en una dirección data:
     if permisos:
         c.grant_permissions(permisos)
     if api:
@@ -134,22 +136,36 @@ def prueba_consola(nav, a, i):
 
 
 def oir(nav, a, i, empezar):
-    p = pagina(nav, a, MEDIR); consola(p, i)
-    p.mouse.click(700, 300); p.wait_for_timeout(1000); empezar(); p.wait_for_timeout(SEGUNDOS * 1000 + 8000)
+    """Lo que sale hacia el altavoz, y cuántos saltos («de_origen») traía ya lo que mandó la máquina."""
+    p, crudo = pagina(nav, a, MEDIR), []
+    p.on("websocket", lambda w: w.on("framereceived", lambda d: crudo.append(d if isinstance(d, bytes) else d.body)) if w.url.endswith("/sonido") else None)
+    consola(p, i); p.mouse.click(700, 300); p.wait_for_timeout(1000); empezar(); p.wait_for_timeout(SEGUNDOS * 1000 + 8000)
     r = p.evaluate(CONTAR); p.context.close()
-    return r
+    v = array.array("h", b"".join(crudo))[::2]
+    while v and abs(v[-1]) < 300:
+        v.pop()
+    k, n = next((k for k, x in enumerate(v) if abs(x) > 300), 0) + 2, 0
+    while k < len(v):
+        if abs(v[k] - 2 * v[k - 1] + v[k - 2]) > 1000:
+            n, k = n + 1, k + 100
+        k += 1
+    return {**r, "de_origen": n}
 
 
 def prueba_sonido(nav, a, i):
     instalar(i, "aplay", "alsa-utils"); tono(i, SEGUNDOS)
     r = oir(nav, a, i, lambda: alumno(i, "setsid aplay -q /tmp/t.wav >/dev/null 2>&1 &"))
-    ok(f"{SEGUNDOS} s de sonido sin cortes", abs(r["segundos"] - SEGUNDOS) < .3 and r["silencios"] == 0 and r["saltos"] <= 1, r)
+    ok(f"{SEGUNDOS} s de sonido sin cortes", abs(r["segundos"] - SEGUNDOS) < .3 and r["silencios"] == 0 and r["saltos"] <= r["de_origen"] <= 1, r)
 
 
 def prueba_firefox(nav, a, i):
-    tono(i, SEGUNDOS); alumno(i, "mkdir -p /tmp/ff; echo 'user_pref(\"media.autoplay.default\", 0);' > /tmp/ff/user.js")
-    r = oir(nav, a, i, lambda: alumno(i, "setsid firefox-esr --no-remote --profile /tmp/ff file:///tmp/t.wav >/dev/null 2>&1 &"))
-    alumno(i, "pkill firefox"); ok("Firefox suena sin cortes", r["segundos"] > SEGUNDOS * .7 and r["silencios"] == 0, r)
+    if not vm(i, "which wpctl"):            # lo que ya lleva plantilla/user-data, para una plantilla anterior
+        instalar(i, "wpctl", "pipewire pipewire-alsa pipewire-pulse wireplumber dbus-user-session rtkit alsa-utils")
+        a(f"escritorios/{i}/apagar", {}); esperar(a, i, "apagado"); escritorio(a); time.sleep(4)
+    alumno(i, "wpctl set-volume @DEFAULT_AUDIO_SINK@ 1.0")
+    tono(i, SEGUNDOS); alumno(i, "mkdir -p /tmp/ff; echo 'user_pref(\"media.autoplay.default\", 0);' > /tmp/ff/user.js; echo '<audio src=t.wav autoplay controls>' > /tmp/t.html")
+    r = oir(nav, a, i, lambda: alumno(i, "setsid firefox-esr --no-remote --profile /tmp/ff file:///tmp/t.html >/dev/null 2>&1 &"))
+    alumno(i, "pkill firefox"); ok("Firefox suena sin cortes", r["segundos"] > SEGUNDOS * .7 and r["silencios"] == 0 and r["saltos"] <= r["de_origen"] + 1, r)
 
 
 def prueba_spice(nav, a, i):
@@ -208,6 +224,27 @@ def prueba_rdp(nav, a, i):
     z = ctx.wrap_socket(s); ok("xrdp contesta y negocia TLS a través del portal", r[11] == 2, z.version())
     ok("ficha inventada", entrar(b"Cookie: msts=pupitre-" + b"0" * 48)[1] == b"")
     ok("no queda ningún paso abierto", subprocess.run("ss -Htlnp | grep -c qemu", shell=True, capture_output=True, text=True).stdout.strip() == "0")
+
+
+def prueba_aislamiento(nav, a, i):
+    """Con la tarjeta de RDP puesta, dos escritorios siguen sin verse y sin ver al servidor."""
+    a(f"visores/{i}", {"rdp": True}); a(f"escritorios/{i}/apagar", {}); esperar(a, i, "apagado"); escritorio(a)
+    j = escritorio(a, "Vecino", visores={"rdp": True})
+    for x in (i, j):
+        vm(x, "cd /tmp; setsid python3 -m http.server 8000 >/dev/null 2>&1 &")
+    time.sleep(2)
+    ips = lambda x: vm(x, "ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1").split()
+    ok("cada uno se oye a sí mismo", all(vm(x, "curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/") == "200" for x in (i, j)))
+    for x, y in ((i, j), (j, i)):
+        suya = next(z for z in ips(y) if z.startswith("10.77."))
+        ok("por la tarjeta normal sale a internet", vm(x, "n=$(ip -o -4 addr | awk '/10.77/{print $2}'); curl -s -m 9 --interface $n -o /dev/null -w '%{http_code}' https://deb.debian.org/") == "200")
+        r = vm(x, f"for d in 'eth {suya}' 'rdp 10.0.2.2' 'rdp 10.0.2.3' 'rdp {suya}' 'rdp 192.168.1.220' 'rdp 1.1.1.1'; do set -- $d; n=$(ip -o -4 addr | awk -v r=$1 '($4 ~ /^10.0.2/)==(r==\"rdp\"){{if($2!=\"lo\")print $2}}' | head -1); for p in 22 80 3389 8000 8088; do curl -s -m 2 --interface $n -o /dev/null http://$2:$p/ && echo LLEGA $d $p; done; done; echo fin", 90)
+        ok("no llega a ningún sitio", r == "fin", r)
+    a(f"escritorios/{j}", metodo="DELETE")
+    for _ in range(100):
+        if not any(e["id"] == j for e in a("estado")[1]["escritorios"]):
+            break
+        time.sleep(.3)
 
 
 def prueba_enlace(nav, a, i):

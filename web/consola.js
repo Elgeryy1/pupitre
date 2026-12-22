@@ -54,6 +54,7 @@ async function conectar() {
   clearTimeout(espera); clearInterval(cuenta);
   if (rfb) return;
   try { await consultar(); } catch { return reintentar("El portal no responde"); }
+  if (!info) $("reinicio").hidden = true;
   if (!info) return libre ? corte("Este enlace ya no sirve", "Ha caducado o lo han desactivado. Pide otro a quien te lo dio.") : corte("Este escritorio no está disponible", "Puede que se haya eliminado o que no sea tuyo.");
   if (info.estado === "apagado" || info.estado === "error") {
     decir("Parado");
