@@ -96,21 +96,21 @@ En Windows, con [uv](https://docs.astral.sh/uv/getting-started/installation/) in
    $c = Read-Host "Clave de Pupitre" -AsSecureString
    $env:PUPITRE_CLAVE = [Net.NetworkCredential]::new("", $c).Password
    [Environment]::SetEnvironmentVariable("PUPITRE_CLAVE", $env:PUPITRE_CLAVE, "User")
-   $env:PUPITRE_URL = "http://192.168.1.220:8088"
+   $env:PUPITRE_URL = "http://pupitre.local:8088"
    uv run --script "$HOME\pupitre\pupitre_mcp.py" --comprobar
    ```
 
 3. Cuando diga «Conectado», añádelo a Claude Code, ábrelo de nuevo y mira `/mcp`:
 
    ```powershell
-   claude mcp add --scope user pupitre --env PUPITRE_URL=http://192.168.1.220:8088 '--' uv run --script "$HOME\pupitre\pupitre_mcp.py"
+   claude mcp add --scope user pupitre --env PUPITRE_URL=http://pupitre.local:8088 '--' uv run --script "$HOME\pupitre\pupitre_mcp.py"
    ```
 
    La clave no se copia en la configuración: el programa la lee de tus variables de Windows. En Claude de escritorio, lo mismo en `%APPDATA%\Claude\claude_desktop_config.json`:
 
    ```json
    { "mcpServers": { "pupitre": { "command": "uv", "args": ["run", "--script", "C:\\Users\\TU_USUARIO\\pupitre\\pupitre_mcp.py"],
-                                  "env": { "PUPITRE_URL": "http://192.168.1.220:8088" } } } }
+                                  "env": { "PUPITRE_URL": "http://pupitre.local:8088" } } } }
    ```
 
 Si el portal usa su propia autoridad, descarga `/raiz.crt` y pon su ruta en `PUPITRE_CA`. Por una dirección pública solo funciona con https.

@@ -6,7 +6,7 @@
 
 Corre en tu equipo y habla con la API del portal con tu clave. No decide permisos: los decide el portal, y lo delicado espera a que
 lo apruebes allí. Variables de entorno:
-  PUPITRE_URL    dirección del portal, por ejemplo http://192.168.1.220:8088
+  PUPITRE_URL    dirección del portal, por ejemplo http://pupitre.local:8088
   PUPITRE_CLAVE  clave de API creada en el portal, sección «API», con el permiso «Asistente»
   PUPITRE_CA     (opcional) certificado raíz del portal, si usa su propia autoridad: el archivo de /raiz.crt
 Para probar la conexión: uv run --script pupitre_mcp.py --comprobar"""
@@ -73,7 +73,7 @@ class Portal:
         except ValueError:
             bien = False
         if not bien:
-            raise ToolError("Falta la dirección del portal, o no es válida: revisa la variable PUPITRE_URL. Tiene esta forma: http://192.168.1.220:8088")
+            raise ToolError("Falta la dirección del portal, o no es válida: revisa la variable PUPITRE_URL. Tiene esta forma: http://pupitre.local:8088")
         if not re.fullmatch(r"pup_[\w-]{20,90}", self._clave, re.A):
             raise ToolError("Falta la clave de API, o no es una clave de Pupitre: revisa la variable PUPITRE_CLAVE. Se crea en el portal, en «API». No la escribas en la conversación.")
         if x.scheme == "http" and not cercana(x.hostname):
