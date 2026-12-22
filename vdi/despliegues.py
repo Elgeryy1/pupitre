@@ -318,8 +318,9 @@ class Despliegues:
         return f"crea {plural(res['hechos'])} de los que faltaban", res
 
     def _ac_bloque(self, p, x, d, que):
-        hechos, fallos = 0, []
-        for e in self.a.todos("SELECT e.id, e.estado, p.nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.despliegue=? AND e.estado NOT IN('papelera','desechando') ORDER BY p.nombre", x["id"]):
+        """A todo el despliegue o a los escritorios de una persona (persona)."""
+        hechos, fallos, q = 0, [], self._persona_de(x, d["persona"]) if "persona" in d else None
+        for e in self.a.todos("SELECT e.id, e.estado, p.nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.despliegue=? AND (? IS NULL OR e.dueno=?) AND e.estado NOT IN('papelera','desechando') ORDER BY p.nombre", x["id"], *[q and q["id"]] * 2):
             if que == "encender" and e["estado"] in ("listo", "arrancando") or que in ("apagar", "forzar") and e["estado"] in ("apagado", "error") \
                     or que == "apagar" and e["estado"] == "apagando":
                 continue
@@ -331,7 +332,7 @@ class Despliegues:
                 hechos += 1
             except Problema as err:
                 fallos.append(f"{e['nombre']}: {err}")
-        return f"orden de {que} a {plural(hechos)}", {"hechos": hechos, "fallos": fallos}
+        return f"orden de {que} a {plural(hechos)}" + (f" de {q['usuario']}" if q else ""), {"hechos": hechos, "fallos": fallos}
 
     def _ac_ver(self, p, x, d, que):
         """Todo el despliegue, o de una persona (persona) en todos sus escritorios o en uno (pieza)."""
@@ -462,11 +463,13 @@ class Despliegues:
         return v.enlace_directo if v and v.general()["enlaces"] else None
 
     def _ac_enlaces(self, p, x, d, que):
+        """Un enlace nuevo por escritorio. Con «nuevos», solo a los que no tienen uno en vigor: los ya repartidos siguen valiendo."""
         f = self._enlazador()
         if not f:
             raise Problema("Este portal no tiene enlaces directos.", 501)
         filas = [{"nombre": e["duena"], "usuario": e["usuario"], "escritorio": e["nombre"], "enlace": f(p, e, d.get("dias"))}
-                 for e in self.a.todos("SELECT e.*, p.nombre duena, p.usuario FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.despliegue=? AND e.estado NOT IN('papelera','desechando') ORDER BY p.nombre", x["id"])]
+                 for e in self.a.todos("SELECT e.*, p.nombre duena, p.usuario FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.despliegue=? AND e.estado NOT IN('papelera','desechando') "
+                                          "AND NOT(? AND EXISTS(SELECT 1 FROM enlaces l WHERE l.escritorio=e.id AND (l.caduca IS NULL OR l.caduca>unixepoch()))) ORDER BY p.nombre", x["id"], int(d.get("nuevos") is True))]
         return "crea enlaces directos nuevos", {"filas": filas}
 
     # Estado

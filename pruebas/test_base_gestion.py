@@ -209,6 +209,35 @@ class Gestion(test_permisos.Permisos):
         self.assertEqual((await self.ok(doc, "POST", f"despliegues/{i}/faltan"))["hechos"], 1)
         self.assertEqual((len(self.de(i)), antes <= {e["id"] for e in self.de(i)}, len({e["dueno"] for e in self.de(i)})), (3, True, 3))
 
+    async def test_iniciar_y_parar_solo_a_una_persona(self):
+        """Con varios escritorios por persona, la orden para una no toca a las demás, y quien no está en el despliegue no vale."""
+        doc, _ = await self.docente("doc", "G")
+        ana, eva, leo = (self.cuenta(u, grupo=g) for u, g in (("ana", "G"), ("eva", "G"), ("leo", "Z")))
+        i, _ = self.c.desplegar(dict(self.p.a.uno("SELECT * FROM personas WHERE usuario='doc'")), dict(nombre="X", para=[dict(con="grupo", valor="general/G")], piezas=[PC, {**PC, "nombre": "Otro"}]))
+        for e in self.de(i): await self.hasta(e["id"], "apagado")
+        self.assertEqual((await self.ok(doc, "POST", f"despliegues/{i}/encender", {"persona": ana}))["hechos"], 2)
+        self.assertEqual({e["dueno"] for e in self.de(i) if e["estado"] != "apagado"}, {ana})
+        for e in self.de(i):
+            if e["dueno"] == ana: await self.hasta(e["id"], "listo")
+        self.assertEqual((await self.ok(doc, "POST", f"despliegues/{i}/apagar", {"persona": eva}))["hechos"], 0)
+        self.assertEqual((await self.ok(doc, "POST", f"despliegues/{i}/forzar", {"persona": ana}))["hechos"], 2)
+        for malo in (leo, str(ana), True, 0):
+            await self.mal(doc, f"despliegues/{i}/encender", 404, {"persona": malo})
+
+    async def test_enlaces_solo_para_quien_no_tiene(self):
+        """Quien llega tarde recibe el suyo sin que dejen de valer los que ya se han repartido."""
+        doc, _ = await self.docente("doc", "G")
+        self.cuenta("ana", grupo="G")
+        i, _ = self.c.desplegar(dict(self.p.a.uno("SELECT * FROM personas WHERE usuario='doc'")), dict(nombre="X", para=[dict(con="grupo", valor="general/G")], piezas=[PC]))
+        self.p.a.ajustar("visores", {**self.p.por_nombre["visores"].general(), "enlaces": True})
+        self.assertEqual([f["usuario"] for f in (await self.ok(doc, "POST", f"despliegues/{i}/enlaces", {"dias": 7}))["filas"]], ["ana"])
+        antes = self.p.a.todos("SELECT * FROM enlaces")
+        self.cuenta("eva", grupo="G"); await self.ok(doc, "POST", f"despliegues/{i}/faltan")
+        self.assertEqual([f["usuario"] for f in (await self.ok(doc, "POST", f"despliegues/{i}/enlaces", {"dias": 7, "nuevos": True}))["filas"]], ["eva"])
+        self.assertEqual([x for x in self.p.a.todos("SELECT * FROM enlaces") if x["escritorio"] == antes[0]["escritorio"]], antes)
+        self.p.a.hacer("UPDATE enlaces SET caduca=1 WHERE escritorio=?", antes[0]["escritorio"])      # caducado es como no tenerlo
+        self.assertEqual([f["usuario"] for f in (await self.ok(doc, "POST", f"despliegues/{i}/enlaces", {"dias": 7, "nuevos": True}))["filas"]], ["ana"])
+
     # Reservas y horarios
     def el_dia(self, n=9):
         return f"{datetime.date.today() + datetime.timedelta(days=n)}"
