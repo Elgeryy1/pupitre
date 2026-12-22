@@ -117,6 +117,41 @@ class Permisos(test_portal.Caso):
         l = await self.ve(doc, "papelera"); self.assertEqual((len(l), await self.ve(fuera, "papelera")), (4, []))
         await self.bien(doc, f"papelera/{l[0]['id']}/restaurar")
 
+    # Cuentas desactivadas, categorías y mantenimiento
+    async def test_desactivar_una_cuenta_para_lo_suyo_y_no_vuelve(self):
+        doc, _ = await self.docente("doc", "G"); a, b = self.cuenta("ana", grupo="G"), self.cuenta("eva", grupo="G")
+        i = await self.desplegar(doc); ea, eb = (self.de(i, x)[0]["id"] for x in (a, b))
+        await self.bien(self.admin, f"personas/{a}", dict(activa=False)); await self.x.tarea()
+        await self.hasta(ea, "apagado"); self.assertEqual(self.estado_de(eb), "listo")
+        self.assertIn("desactivada", await self.mal(self.admin, f"escritorios/{ea}/encender", 409))
+        for r in (await self.bien(doc, "grupo", dict(grupo="G", accion="encender")), await self.ok(doc, "POST", f"despliegues/{i}/encender")):
+            self.assertEqual((r["hechos"], len(r["fallos"])), (0, 1))
+        h = self.rec.horarios; h.poner(dict(self.fila(1)), dict(nombre="H", ambito="grupo", objeto="general/G", dias=list(range(7)), encender="08:00"))
+        h.orden(self.p.a.uno("SELECT * FROM horarios"), "encender", datetime.datetime.now()); self.assertEqual(self.estado_de(ea), "apagado")
+        await self.bien(self.admin, f"personas/{a}", dict(activa=True)); await self.x.tarea()
+        await self.bien(self.admin, f"escritorios/{ea}/encender"); await self.hasta(ea, "listo")
+
+    async def test_plantillas_y_medios_no_siguen_abiertos_a_la_categoria_de_antes(self):
+        c = (await self.bien(self.admin, "categorias", dict(nombre="Otra")))["id"]
+        ana, a = await self.entra("ana", "alumno", "G"); _, d = await self.docente("doc", "G"); t, ajena = self.plantilla("tt", d), self.plantilla("aa", 1)
+        self.p.a.hacer("INSERT INTO medios(id,nombre,tipo,volumen,estado,creado,tocado,dueno) VALUES('mm','M','iso','vdi-medio-mm.iso','listo',1,1,?)", d)
+        for tipo, o in (("plantilla", t), ("plantilla", ajena), ("medio", "mm")):
+            permisos.compartir(self.p.a, dict(rol="admin"), tipo, o, [dict(con=x, valor=v) for x, v in (("categoria", "general"), ("grupo", "general/G"), ("persona", str(a)))])
+        ve = lambda tipo, o: permisos.accesible(self.p.a, self.fila(a), tipo, o)
+        self.assertTrue(ve("plantilla", t) and ve("medio", "mm"))
+        await self.bien(self.admin, f"personas/{d}", dict(categoria=c))
+        self.assertEqual((ve("plantilla", t), ve("medio", "mm"), ve("plantilla", ajena)), (False, False, True))
+        self.assertNotIn(t, [x["id"] for x in (await self.est(ana))["plantillas"]])
+
+    async def test_mantenimiento_de_una_categoria_no_deja_encender(self):
+        c = (await self.bien(self.admin, "categorias", dict(nombre="Otra")))["id"]
+        i, j, k = [await self.crear(x, encender=False, ram=1024) for x in (self.cuenta("cai", categoria=c), self.cuenta("ana"), self.cuenta("jefe2", "admin", "", c))]
+        for x in (i, j, k): await self.hasta(x, "apagado")
+        await self.bien(self.admin, "acceso/ajustes/mantenimiento", {"categorias": [c]})
+        self.assertIn("mantenimiento", await self.mal(self.admin, f"escritorios/{i}/encender", 503))
+        for x in (j, k): await self.bien(self.admin, f"escritorios/{x}/encender")
+        await self.bien(self.admin, "acceso/ajustes/mantenimiento", {"categorias": []}); await self.bien(self.admin, f"escritorios/{i}/encender")
+
 
 for _n in dir(test_portal.Caso):            # las suyas ya se pasan en su archivo
     if _n.startswith("test_"):

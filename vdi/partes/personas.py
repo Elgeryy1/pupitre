@@ -112,6 +112,8 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         self.cuotas.disco(self.a.uno("SELECT * FROM personas WHERE id=?", e["dueno"]), mas, e["creador"] == e["dueno"])
 
     def antes_de_encender(self, e):
+        if not (p := self.a.uno("SELECT nombre, activa FROM personas WHERE id=?", e["dueno"]))["activa"]:      # tampoco con una orden al grupo, un despliegue o un horario
+            raise Problema(f"La cuenta de {p['nombre']} está desactivada. Actívala para iniciar sus escritorios.", 409)
         self.cuotas.encender(e)
 
     def al_cambiar(self, e, antes):
@@ -135,6 +137,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
 
     async def tarea(self):
         await self.despedir()
+        self.parar_inactivas()
         if time.monotonic() - self.minuto > 60 or not self.minuto:
             self.minuto = time.monotonic()
             self.historial.latido()
@@ -156,6 +159,13 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
             return False
         self.reintento[clave] = time.monotonic() + cada
         return True
+
+    def parar_inactivas(self):
+        """Lo que tenga en marcha una cuenta desactivada. Lo que ahora esté ocupado, en la siguiente vuelta; las bajas las lleva «despedir»."""
+        for e in self.a.todos("SELECT e.id FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE p.activa=0 AND e.estado IN('listo','arrancando') "
+                              "AND NOT EXISTS(SELECT 1 FROM bajas WHERE tipo='persona' AND clave=CAST(p.id AS TEXT))"):
+            with contextlib.suppress(Problema):
+                self.s.apagar(e["id"])
 
     async def despedir(self):
         for b in self.a.todos("SELECT * FROM bajas WHERE tipo='persona'"):

@@ -52,7 +52,7 @@ function menuPersona(p) {
 }
 function activar(p) {
   const f = () => tras(() => api("personas/" + p.id, "POST", { activa: !p.activa }), p.activa ? "Cuenta desactivada." : "Cuenta activada.");
-  if (p.activa) confirmar(`Desactivar a ${p.nombre}`, "No podrá entrar y se cortan ahora mismo sus sesiones y pantallas. Sus escritorios y archivos se conservan.", "Desactivar", f); else f();
+  if (p.activa) confirmar(`Desactivar a ${p.nombre}`, "No podrá entrar y se cortan ahora mismo sus sesiones y pantallas. Sus escritorios se paran y se conservan con sus archivos.", "Desactivar", f); else f();
 }
 function verComo(p) {
   confirmar(`Ver como ${p.nombre}`, "Verás sus escritorios y sus archivos. Hazlo solo si te ha pedido ayuda. Queda anotado en la actividad y dura una hora como máximo.", "Ver como esta persona", async () => {
@@ -119,7 +119,7 @@ function barraBloque() {
     suave("Contraseñas nuevas", () => confirmar("Contraseñas nuevas", `Se cambian las de ${cuantos(n, "cuenta", "cuentas")} y se cierran sus sesiones. Podrás descargarlas o imprimirlas.`, "Generar", () => enBloque("claves", null, "Contraseñas renovadas"))),
     gestor && suave("Cambiar de grupo", () => grupo("Cambiar de grupo", "Vacío para dejarlas sin grupo.", "grupo", "Grupo cambiado")),
     menuDe("bloque", [["Cerrar sus sesiones", () => enBloque("sesiones", null, "Sesiones cerradas")], ...(gestor ? [["Activar", () => enBloque("activar", null, "Activadas")],
-      ["Desactivar", () => confirmar("Desactivar cuentas", `${cuantos(n, "persona no podrá", "personas no podrán")} entrar y se cortan sus sesiones. Sus escritorios se conservan.`, "Desactivar", () => enBloque("desactivar", null, "Desactivadas"))],
+      ["Desactivar", () => confirmar("Desactivar cuentas", `${cuantos(n, "persona no podrá", "personas no podrán")} entrar y se cortan sus sesiones. Sus escritorios se paran y se conservan.`, "Desactivar", () => enBloque("desactivar", null, "Desactivadas"))],
       ["Añadir otro grupo", () => grupo("Añadir otro grupo", "Además del suyo: verán lo que se comparta con él.", "anadir", "Grupo añadido")], ["Quitar otro grupo", () => grupo("Quitar otro grupo", "Solo se quita como grupo adicional.", "quitar", "Grupo quitado")],
       ["Eliminar", () => escribir("Eliminar cuentas", `Se borran para siempre ${cuantos(n, "cuenta", "cuentas")} con todos sus escritorios y archivos.`, String(n), "Escribe el número de cuentas para confirmar", "Eliminar", () => enBloque("borrar", null, "Eliminándose")), 1]] : [])]),
     h("button", { class: "limpio", onclick: () => { elegidas.clear(); pintar(true); } }, "Quitar selección"));
