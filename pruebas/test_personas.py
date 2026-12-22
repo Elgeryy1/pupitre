@@ -424,7 +424,7 @@ class Personas(Base):
         ges, _ = await self.entra("ges", "gestor")
         ana, a = await self.entra("ana", "alumno", "G1")
         n = dict(largo=12, minuscula=True, mayuscula=True, numero=True, simbolo=False, sin_usuario=True, dias=90)
-        for m in (dict(largo=6), dict(largo=True), dict(dias=5), dict(dias=-5), dict(numero=1), dict(x=1)):
+        for m in (dict(largo=6), dict(largo=True), dict(dias=5), dict(dias=-5), dict(numero=11), dict(x=1)):
             await self.mal(ges, "categorias/general/politica", 400, {**n, **m})
         await self.bien(ges, "categorias/general/politica", n)
         self.assertIn("mayúscula y un número", (await self.ve(ana, "yo"))["politica"])
@@ -476,7 +476,7 @@ class Personas(Base):
         ana, _ = await self.entra("ana", "alumno", "G1")
         nadie, suyas = await self.cliente(), {"/api/cuota", "/api/volver"}
         for ruta in self.x.rutas():
-            camino = ruta.path.replace(r"{pid:\d{1,12}}", "1").replace("{cid:[a-z0-9-]{1,40}}", "general")
+            camino = ruta.path.replace(r"{pid:\d{1,12}}", "1").replace("{cid:[a-z0-9-]{1,40}}", "general").replace("{rol}", "alumno")
             self.assertEqual((await self.ped(nadie, ruta.method, camino[5:], {}))[0], 401, camino)
             if camino not in suyas:
                 self.assertEqual((await self.ped(ana, ruta.method, camino[5:], {}))[0], 403, camino)

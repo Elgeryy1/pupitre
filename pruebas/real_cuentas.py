@@ -1,0 +1,123 @@
+"""Prueba real de las cuentas: sesiones, normas de contraseña, cuotas, proveedores, correo y mudanzas, en un navegador y contra una instancia recién creada
+(RAM=1024 PAPELERA=no pruebas/instancia.sh nueva cuentas 8155). SOLO=sesion,normas… hace solo esos apartados. Las contraseñas se generan aquí y no se muestran.
+Los proveedores y el correo son los simulados de servicios.py."""
+import json, os, pathlib, secrets, sqlite3, sys, time
+from playwright.sync_api import sync_playwright, expect
+INST, PUERTO = os.environ.get("INSTANCIA", "cuentas"), os.environ.get("PUERTO", "8155")
+URL, DATOS, FOTOS = f"http://127.0.0.1:{PUERTO}", pathlib.Path.home() / "vdi/instancias" / INST, pathlib.Path.home() / "vdi/fotos" / INST
+FOTOS.mkdir(parents=True, exist_ok=True)
+sys.path.insert(0, str(pathlib.Path(__file__).parents[1]))
+SOLO, malos, CLAVE = [x for x in os.environ.get("SOLO", "").split(",") if x], 0, secrets.token_urlsafe(14)
+CLAVES = {}
+def ok(que, v, dato=""):
+    global malos
+    malos += not v
+    print("OK   " if v else "FALLO", que, dato, flush=True)
+def bd(sql, *a):
+    db = sqlite3.connect(DATOS / "portal.db", timeout=20); db.row_factory = sqlite3.Row
+    try:
+        f = [dict(x) for x in db.execute(sql, a)]
+        db.commit(); return f
+    finally: db.close()
+def ajuste(clave, valor): bd("INSERT INTO ajustes VALUES(?,?) ON CONFLICT(clave) DO UPDATE SET valor=excluded.valor", clave, json.dumps(valor))
+def hasta(f, segundos=60):
+    fin = time.time() + segundos
+    while time.time() < fin:
+        if v := f(): return v
+        time.sleep(0.3)
+    return None
+
+with sync_playwright() as pw:
+    nav = pw.chromium.launch(executable_path=os.environ.get("NAVEGADOR") or str(pathlib.Path.home() / ".cache/ms-playwright/chromium-1248/chrome-linux64/chrome"), args=["--no-sandbox"] if os.environ.get("SIN_CAJA") else [])
+    todas = []
+    def persona(ancho=1360, alto=850, oscuro=False, movil=False):
+        c = nav.new_context(viewport={"width": ancho, "height": alto}, locale="es-ES", timezone_id="Europe/Madrid", color_scheme="dark" if oscuro else "light", has_touch=movil, is_mobile=movil); p = c.new_page(); p.set_default_timeout(15000); p.errores = []; todas.append(p)
+        p.on("pageerror", lambda e: p.errores.append(str(e))); p.on("console", lambda x: p.errores.append(x.text) if x.type == "error" and "Failed to load resource" not in x.text else None)
+        return p
+    def foto(p, n, **k):
+        p.wait_for_timeout(350); p.screenshot(path=FOTOS / f"{n}.png", **k)
+        ancho = p.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        if ancho > 0: ok(f"{n}: nada se sale por la derecha", False, f"{ancho} px")
+    def pide(p, ruta, d=None, metodo="POST"):
+        return p.evaluate("""([r, m, d]) => fetch('/api/' + r, { method: m, headers: m === 'GET' ? {} : { 'Content-Type': 'application/json' }, body: m === 'POST' ? JSON.stringify(d || {}) : undefined })
+          .then(async (x) => ({ s: x.status, d: await x.json().catch(() => null) }))""", [ruta, metodo, d])
+    def escribe(p, usuario, clave=None):
+        p.get_by_label("Usuario").fill(usuario); p.get_by_label("Contraseña").fill(clave or CLAVES[usuario]); p.get_by_role("button", name="Entrar", exact=True).click()
+    def entra(p, usuario, clave=None): p.goto(URL); escribe(p, usuario, clave); expect(p.locator(".marco")).to_be_visible()
+    def ir(p, h): p.goto(URL + "/#" + h); expect(p.locator(".cinta")).to_be_visible(); p.wait_for_timeout(300)
+    def menu(p, fila, op): p.locator("tr", has_text=fila).locator("details.menu summary").click(); p.locator("details[open]").get_by_role("button", name=op, exact=True).click()
+    def crea(usuario, nombre, rol="alumno", grupo=""):
+        """Cuenta con su contraseña ya elegida."""
+        r = pide(a, "personas", dict(usuario=usuario, nombre=nombre, rol=rol, grupo=grupo)); assert r["s"] == 201, r
+        p = persona(); p.goto(URL); assert pide(p, "entrar", dict(usuario=usuario, clave=r["d"]["clave"]))["s"] == 200
+        CLAVES[usuario] = secrets.token_urlsafe(12) + "aB1!"; assert pide(p, "clave", dict(actual=r["d"]["clave"], nueva=CLAVES[usuario]))["s"] == 200
+        pide(p, "salir"); p.context.close(); todas.remove(p); return r["d"]["id"]
+
+    a = persona(); a.goto(URL)
+    a.get_by_label("Código de instalación").fill((DATOS / "codigo-instalacion").read_text().strip()); a.get_by_label("Tu nombre").fill("Marta Jefa"); a.get_by_label("Usuario").fill("marta")
+    a.get_by_label("Contraseña", exact=True).fill(CLAVE); a.get_by_label("Repite la contraseña").fill(CLAVE); a.get_by_role("button", name="Crear cuenta y entrar").click(); expect(a.locator(".marco")).to_be_visible(); CLAVES["marta"] = CLAVE
+    luis, eva, pep, gina = crea("luis", "Luis Gil", grupo="SMX 1A"), crea("eva", "Eva Paz", grupo="SMX 1A"), crea("pep", "Pep Mas", "docente"), crea("gina", "Gina Rius", "gestor")
+    r = pide(a, "grupos/docentes", dict(categoria="general", nombre="SMX 1A", personas=[pep])); assert r["s"] == 200, r
+
+    def sesion():
+        ir(a, "acceso"); foto(a, "s01-acceso"); c = a.locator("article", has_text="Sesiones"); ok("de fábrica: 12 horas y dos horas sin tocar nada", "12 horas" in c.inner_text() and "2 horas" in c.inner_text())
+        c.get_by_role("button", name="Cambiar").click(); foto(a, "s02-ajuste"); a.get_by_label("Volver a entrar cada").select_option("8"); a.get_by_label("Cerrar si nadie toca nada durante").select_option("60"); a.get_by_role("button", name="Guardar").click()
+        expect(c).to_contain_text("8 horas"); ok("se cambia desde el portal", json.loads(bd("SELECT valor FROM ajustes WHERE clave='sesion'")[0]["valor"]) == dict(horas=8, inactiva=60))
+        ajuste("sesion", dict(horas=8, inactiva=1))             # un minuto, para no esperar una hora
+        bd("INSERT OR IGNORE INTO compartido VALUES('plantilla','debian13xfce','categoria','general')")
+        p = persona(); entra(p, "luis"); r = pide(p, "escritorios", dict(nombre="Prácticas", plantilla="debian13xfce", ram=1024, cpu=1, red="internet", encender=True)); ok("un escritorio de verdad", r["s"] == 201, r["d"]); i = r["d"]["id"]
+        ok("arranca", hasta(lambda: bd("SELECT 1 FROM escritorios WHERE id=? AND estado='listo'", i), 120))
+        p.goto(f"{URL}/consola?id={i}"); expect(p.locator("#estado")).to_have_text("Conectado", timeout=60000)
+        caja = p.locator("#pantalla canvas").bounding_box(); t = time.time()
+        while time.time() - t < 75: p.mouse.move(caja["x"] + 100 + (time.time() - t) * 3, caja["y"] + 150); p.wait_for_timeout(3000)
+        ok("usando el escritorio no se cierra ni avisa", p.locator("#estado").inner_text() == "Conectado" and p.locator("dialog").count() == 0)
+        aviso = p.get_by_role("dialog", name="¿Sigues ahí?"); expect(aviso).to_be_visible(timeout=60000); foto(p, "s03-aviso-consola"); aviso.get_by_role("button", name="Seguir aquí").click(); expect(aviso).to_have_count(0)
+        ok("con «Seguir aquí» no se corta la pantalla", p.locator("#estado").inner_text() == "Conectado")
+        otra = p.context.new_page(); otra.set_default_timeout(15000); otra.goto(URL + "/#api"); expect(otra.locator(".cinta")).to_be_visible()
+        t = time.time()
+        while time.time() - t < 65: otra.mouse.move(200 + (time.time() - t), 300); otra.wait_for_timeout(3000)
+        ok("en otra pestaña hay alguien: la consola no molesta", p.locator("dialog").count() == 0 and p.locator("#estado").inner_text() == "Conectado"); otra.close()
+        p.get_by_label("Usuario").wait_for(timeout=120000); expect(p.locator(".nota.guia")).to_contain_text("hacía rato que no tocabas nada"); foto(p, "s04-entrada-tras-cierre")
+        ok("nadie delante: se cierra", not bd("SELECT 1 FROM sesiones WHERE persona=? AND caduca>unixepoch()", luis)); ok("el escritorio sigue en marcha", bool(bd("SELECT 1 FROM escritorios WHERE id=? AND estado='listo'", i)))
+        escribe(p, "luis"); expect(p.locator("#estado")).to_have_text("Conectado", timeout=30000); ok("vuelve a su escritorio", p.url.endswith("/consola?id=" + i), p.url); foto(p, "s05-de-vuelta")
+        # Otra persona en el mismo ordenador no acaba en la página de la anterior
+        p.get_by_label("Usuario").wait_for(timeout=120000); escribe(p, "eva"); expect(p.locator(".marco")).to_be_visible(); p.wait_for_timeout(1500); ok("si entra otra persona, va a su portal", "/consola" not in p.url and "Eva Paz" in p.locator(".yo").inner_text(), p.url)
+        # Salir a propósito no deja rastro
+        p.get_by_role("button", name="Salir", exact=True).click(); expect(p.get_by_label("Usuario")).to_be_visible(); ok("al salir a propósito no dice que se ha cerrado", p.locator(".nota.guia").count() == 0)
+        p.context.close(); todas.remove(p)
+        # La duración tiene un final: antes, con la contraseña se sigue sin perder lo que haya a medias
+        ajuste("sesion", dict(horas=8, inactiva=0)); d = persona(390, 800, oscuro=True, movil=True); entra(d, "pep"); ir(d, "avisos"); bd("UPDATE plazos SET fin=unixepoch()+75 WHERE huella IN(SELECT huella FROM sesiones WHERE persona=?)", pep); bd("UPDATE sesiones SET caduca=unixepoch()+75 WHERE persona=?", pep); d.reload(); expect(d.locator(".cinta")).to_be_visible()
+        d.get_by_role("button", name="Nuevo aviso").click(); d.get_by_label("Título").fill("Traed el portátil"); fin = d.get_by_role("dialog", name="Tu sesión está a punto de acabar"); expect(fin).to_be_visible(timeout=60000); foto(d, "s06-fin-movil-oscuro")
+        fin.get_by_label("Tu contraseña").fill("no es esta"); fin.get_by_role("button", name="Seguir").click(); expect(fin.get_by_role("alert")).to_contain_text("no es correcta"); fin.get_by_label("Tu contraseña").fill(CLAVES["pep"]); fin.get_by_role("button", name="Seguir").click(); expect(fin).to_have_count(0)
+        ok("sigue con lo que tenía a medias", d.get_by_label("Título").input_value() == "Traed el portátil"); q = pide(d, "acceso/sesion", metodo="GET")["d"]; ok("y vuelve a contar desde cero", q["fin"] > 28000, q)
+        # Si se acaba, vuelve al mismo apartado
+        d.keyboard.press("Escape"); d.get_by_role("button", name="Descartar").click(); bd("DELETE FROM sesiones WHERE persona=?", pep); d.get_by_label("Usuario").wait_for(timeout=20000); foto(d, "s07-entrada-movil"); escribe(d, "pep"); expect(d.locator(".cinta")).to_contain_text("Avisos"); ok("vuelve al mismo apartado", d.url.endswith("#avisos"), d.url)
+        ajuste("sesion", dict(horas=12, inactiva=120)); a.goto(URL); escribe(a, "marta"); expect(a.locator(".marco")).to_be_visible(); x = pide(a, f"escritorios/{i}", metodo="DELETE"); ok("limpia", x["s"] in (200, 202), x["d"])
+
+    def normas():
+        ir(a, "personas/categorias"); menu(a, "General", "Normas de contraseña"); foto(a, "n01-normas")
+        a.get_by_label("Números, como mínimo").fill("2"); a.get_by_label("Sin repetir las últimas").fill("3"); a.get_by_role("button", name="Guardar").click(); expect(a.locator("tr", has_text="General")).to_contain_text("2 números")
+        menu(a, "General", "Normas de contraseña"); a.get_by_label("Para", exact=True).select_option("docente"); expect(a.get_by_label("Longitud mínima")).to_be_disabled(); a.get_by_label("Con normas distintas de las de la categoría").check(); a.get_by_label("Longitud mínima").fill("16"); foto(a, "n02-normas-docente"); a.get_by_role("button", name="Guardar").click()
+        expect(a.locator("tr", has_text="General")).to_contain_text("Normas propias: docente"); foto(a, "n03-categorias")
+        # Pedir contraseñas nuevas a un grupo, desde el móvil de su docente
+        d = persona(390, 800, oscuro=True, movil=True); entra(d, "pep"); ir(d, "personas"); foto(d, "n04-docente-movil", full_page=True)
+        l = persona(); entra(l, "luis")
+        ir(a, "personas/grupos"); menu(a, "SMX 1A", "Pedir que cambien la contraseña"); foto(a, "n05-pedir"); a.get_by_role("button", name="Pedirla").click(); expect(a.locator("#avisos")).to_contain_text("Pedida a 2 cuentas")
+        l.reload(); expect(l.locator(".marco")).to_be_visible(); ok("a media clase no se corta", True)
+        ir(a, "personas"); expect(a.locator("tr", has_text="Luis Gil")).to_contain_text("Elegirá contraseña al entrar"); foto(a, "n06-lista")
+        l.get_by_role("button", name="Salir", exact=True).click(); escribe(l, "luis"); expect(l.get_by_label("Contraseña actual")).to_be_visible(); ok("dice por qué y qué normas hay", "Te han pedido" in l.locator("body").inner_text() and "2 números" in l.locator("body").inner_text()); foto(l, "n07-elegir")
+        def pone(c): l.get_by_label("Contraseña actual").fill(CLAVES["luis"]); l.get_by_label("Contraseña nueva", exact=True).fill(c); l.get_by_label("Repite la contraseña nueva").fill(c); l.get_by_role("button", name="Guardar y continuar").click()
+        pone("sin numeros aqui"); expect(l.get_by_role("alert")).to_contain_text("2 números"); nueva = secrets.token_urlsafe(9) + " 1 y 2"; pone(nueva); expect(l.locator(".marco")).to_be_visible(); CLAVES["luis"] = nueva; ok("elige la suya y entra", True)
+        r = pide(l, "clave", dict(actual=nueva, nueva=nueva)); ok("no puede repetirla", r["s"] == 400, r)
+        # Cerrar las sesiones de otra persona
+        ir(d, "personas"); d.locator("tr, .ficha, li", has_text="Luis Gil").locator("details.menu summary").first.click(); foto(d, "n09-menu-movil"); d.locator("details[open]").get_by_role("button", name="Cerrar sus sesiones").click(); l.get_by_label("Usuario").wait_for(timeout=30000); ok("cerradas desde el móvil del docente: Luis sale solo", True); foto(l, "n08-sesion-cerrada")
+        for x in ("", "/docente"): pide(a, "categorias/general/politica" + x, dict(largo=10, minuscula=0, mayuscula=0, numero=0, simbolo=0, sin_usuario=True, dias=0, ultimas=0, **({"propia": False} if x else {})))
+        pide(a, "personas/claves", dict(a="todos", no=True))
+        for x in (d, l): x.context.close(); todas.remove(x)
+
+    for f in (sesion, normas):
+        if not SOLO or f.__name__ in SOLO:
+            print("==", f.__name__, flush=True); f()
+    for p in todas: ok("sin errores en la página", not p.errores, p.errores[:3])
+    nav.close()
+print("FALLOS:", malos); sys.exit(bool(malos))

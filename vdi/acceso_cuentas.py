@@ -141,8 +141,8 @@ CREATE TABLE IF NOT EXISTS inscripciones(
     async def registro_mirar(self, r):
         """Qué cuenta crea una clave de registro: clave"""
         x = await self._pedir_inscripcion(r, await cuerpo(r))
-        alta = self.ficha_ver("alta", r.cookies.get("vdi_alta"))
-        return web.json_response({"grupo": x["grupo"], "rol": x["rol"], "categoria": self.a.uno("SELECT nombre FROM categorias WHERE id=?", x["categoria"])["nombre"],
+        alta, normas = self.ficha_ver("alta", r.cookies.get("vdi_alta")), self.p.por_nombre["personas"]
+        return web.json_response({"grupo": x["grupo"], "rol": x["rol"], "politica": normas.explicar(normas.politica(x["categoria"], x["rol"])), "categoria": self.a.uno("SELECT nombre FROM categorias WHERE id=?", x["categoria"])["nombre"],
                                   "externo": alta and {"nombre": alta["datos"]["ident"]["nombre"], "correo": alta["datos"]["ident"]["correo"]}})
 
     async def registro(self, r):
@@ -164,6 +164,7 @@ CREATE TABLE IF NOT EXISTS inscripciones(
             raise Problema("Aquí se entra con una cuenta externa. Pulsa su botón en la página de entrada y luego escribe la clave de registro.", 409)
         else:
             almacen.validar_clave(d.get("nueva"))
+            self.p.por_nombre["personas"].exigir_a(x["categoria"], x["rol"], str(d.get("usuario") or "").strip(), d["nueva"])
 
         def alta_nueva():
             with self.transaccion():
@@ -258,7 +259,51 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         return bool((self.a.ajuste("correo") or {}).get("servidor") and self.a.ajuste("direccion"))
 
     async def enviar(self, para, asunto, *lineas):
-        await asyncio.to_thread(correo.enviar, self.a.ajuste("correo"), self.secretos.leer("correo"), para, asunto, "\n\n".join(lineas) + "\n")
+        try:
+            await asyncio.to_thread(correo.enviar, self.a.ajuste("correo"), self.secretos.leer("correo"), para, asunto, "\n\n".join(lineas) + "\n")
+        except Problema:
+            self.correo_mal = time.time()
+            raise
+        self.correo_mal = 0
+
+    # Correo obligatorio. Se pide al entrar, nunca a administración, se puede dejar para luego unos días y no se pide si el correo no sale: nadie se queda fuera por él.
+    correo_mal, GRACIA = 0, 7 * DIA
+
+    def debe_correo(self, p):
+        return not p["correo"] and p["rol"] != "admin" and p["rol"] in (self.a.ajuste("correo_obligatorio") or ()) and self.hay_correo()
+
+    def falta_correo(self, p):
+        return bool(self.debe_correo(p) and p["correo_pedido"] and p["correo_luego"] < time.time() and time.time() - self.correo_mal > 3600 and not p.get("llave"))
+
+    async def correo_luego(self, r):
+        """Deja para luego poner tu correo, si aún hay días"""
+        p = r[PERSONA]
+        if time.time() > (p["correo_pedido"] or time.time()) + self.GRACIA:
+            raise Problema("Ya no se puede dejar para luego. Si no te llega el enlace, pide a tu docente que ponga tu correo.", 409)
+        self.a.hacer("UPDATE personas SET correo_luego=? WHERE id=?", time.time() + DIA / 2, p["id"])
+        return web.json_response({"ok": True})
+    correo_luego.previa = True
+
+    async def correo_funciona(self, p):
+        """Antes de pedírselo a los demás, uno de prueba a quien lo activa."""
+        if not self.hay_correo():
+            raise Problema("Configura antes el servidor de correo y la dirección del portal.", 409)
+        if not p["correo"]:
+            raise Problema("Pon antes tu correo en «Mi cuenta»: así compruebas que los enlaces llegan.", 409)
+        await self.enviar(p["correo"], "Correo obligatorio en Pupitre", "Has activado el correo obligatorio. Si lees esto, los enlaces de confirmación llegan.")
+
+    @staticmethod
+    def a_quienes(d):
+        l = d.get("roles")
+        if not isinstance(l, list) or any(x not in permisos.ROLES[:3] for x in l):
+            raise Problema("Elige a qué tipos de cuenta se pide. A administración nunca se le exige.")
+        return [x for x in permisos.ROLES if x in l]
+
+    def _ajuste_obligatorio(self, d):
+        l = self.a_quienes(d)
+        self.a.ajustar("correo_obligatorio", l)
+        self.a.hacer("UPDATE personas SET correo_pedido=NULL, correo_luego=0 WHERE rol NOT IN(SELECT value FROM json_each(?))", json.dumps(l))      # si se vuelve a activar, con sus días enteros
+        return "a quién se pide el correo"
 
     def _segundo_plano(self, corutina):
         async def f():
@@ -303,10 +348,12 @@ CREATE TABLE IF NOT EXISTS inscripciones(
     async def recuperar_poner(self, r):
         """Pone la contraseña nueva: ficha (la del enlace), nueva"""
         d = await cuerpo(r)
-        if not self.ficha_ver("clave", d.get("ficha")):
+        if not (f := self.ficha_ver("clave", d.get("ficha"))):
             self._ficha_mala(r)
             raise Problema("El enlace ya no vale. Pide otro.", 410)
         almacen.validar_clave(d.get("nueva"))
+        if self.a.uno("SELECT 1 FROM personas WHERE id=?", f["persona"]):
+            await self.p.con_cifrado(self.a.exigir, f["persona"], d["nueva"])     # antes de gastar el enlace: si no cumple las normas, se puede escribir otra
         f = self.ficha_usar("clave", d["ficha"])
         p = f and self.a.uno("SELECT * FROM personas WHERE id=? AND activa=1 AND clave<>?", f["persona"], EXTERNA)
         if not p:
@@ -318,11 +365,15 @@ CREATE TABLE IF NOT EXISTS inscripciones(
 
     async def cuenta(self, r):
         """Tu correo, tus cuentas externas vinculadas y las que puedes vincular"""
+        espera = self.a.uno("SELECT datos FROM fichas WHERE tipo='correo' AND persona=? AND caduca>?", r[PERSONA]["id"], time.time())
         p = r[PERSONA]
         l = self.a.todos("SELECT i.proveedor, i.cuando, v.nombre, v.tipo, v.activo FROM identidades i JOIN proveedores v ON v.id=i.proveedor WHERE i.persona=? ORDER BY v.nombre", p["id"])
         ya = {x["proveedor"] for x in l}
-        return web.json_response({"correo": p["correo"], "con_clave": p["clave"] != EXTERNA, "puede_correo": self.hay_correo(), "vinculadas": l,
+        return web.json_response({"correo": p["correo"], "con_clave": p["clave"] != EXTERNA, "puede_correo": self.hay_correo(), "esperando": json.loads(espera["datos"])["correo"] if espera else "",
+                                  "luego": (p["correo_pedido"] or 0) + self.GRACIA if self.debe_correo(p) else None, "vinculadas": l,
                                   "vinculables": [{"id": v["id"], "nombre": v["nombre"], "tipo": v["tipo"]} for v in self.proveedores(activos=True) if v["id"] not in ya]})
+
+    cuenta.previa = True
 
     async def correo_cambiar(self, r):
         """Cambia tu correo: correo, clave (tu contraseña). Vale cuando abres el enlace que se envía"""
@@ -339,9 +390,16 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         self.frenar(marca)
         self.p.freno.fallo(marca)
         f = self.ficha_nueva("correo", {"correo": nuevo}, 86400, p["id"], unica=True)
-        await self.enviar(nuevo, "Confirma tu correo en Pupitre", f"Hola, {p['nombre']}:", f"Abre este enlace para usar esta dirección en la cuenta «{p['usuario']}». Vale 24 horas.",
-                          f"{self.a.ajuste('direccion')}/#correo/{f}", "Si no lo has pedido tú, no hagas nada.")
+        try:
+            await self.enviar(nuevo, "Confirma tu correo en Pupitre", f"Hola, {p['nombre']}:", f"Abre este enlace para usar esta dirección en la cuenta «{p['usuario']}». Vale 24 horas.",
+                              f"{self.a.ajuste('direccion')}/#correo/{f}", "Si no lo has pedido tú, no hagas nada.")
+        except Problema:
+            self.a.hacer("DELETE FROM fichas WHERE persona=? AND tipo='correo'", p["id"])
+            if not self.debe_correo(p):
+                raise
+            return web.json_response({"ok": True, "enviado": False, "fallo": True})     # se le estaba exigiendo: pasa sin él
         return web.json_response({"ok": True, "enviado": True})
+    correo_cambiar.previa = True
 
     async def correo_confirmar(self, r):
         """Confirma un correo: ficha (la del enlace)"""

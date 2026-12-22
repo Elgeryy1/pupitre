@@ -1,5 +1,6 @@
 import { icono } from "../dibujos.js";
-import { ROL, alMenos, api, avisar, boton, cinta, confirmar, cuadro, cuando, datos, dialogo, dialogoFijo, formulario, ganchos, h, intentar, junta, menuDe, nuevaClave, pintar, puerta, refrescar, reiniciar, repetida, vacio, yo } from "../nucleo.js";
+import { ROL, alMenos, api, avisar, boton, cinta, confirmar, cuadro, cuando, datos, dialogo, dialogoFijo, formulario, ganchos, h, intentar, junta, menuDe, nuevaClave, pintar, plazo, ponerPolitica, puerta, refrescar, reiniciar, repetida, salir, vacio, yo } from "../nucleo.js";
+import * as sesion from "./sesion.js";
 
 // Piezas de esta parte
 const POR_ROL = [["alumno", "Alumnado"], ["docente", "Docente"], ["gestor", "Gestión"], ["admin", "Administración"]];
@@ -47,9 +48,9 @@ const enlace = (texto, hacer) => h("button", { type: "button", class: "enlace", 
 const volver = () => enlace("Volver a la entrada", () => { limpiarRuta(); reiniciar(); });
 
 ganchos.entrada.push(async () => {
-  const [que, cual] = location.hash.slice(1).split("/"), d = await api("acceso/entrada"), f = document.querySelector(".puerta form");
+  const [que, cual] = location.hash.slice(1).split("/"), d = await api("acceso/entrada"), f = document.querySelector(".puerta form"), v = sesion.apuntado();
   if (que) limpiarRuta();
-  f?.before(...[d.mantenimiento && nota({ titulo: "En mantenimiento", texto: d.mantenimiento, tono: "ojo" }), que === "entrada" && FALLOS[cual] && h("p", { class: "nota mal", role: "alert" }, FALLOS[cual]), ...d.mensajes.map((a) => nota(a))].filter(Boolean));
+  f?.before(...[d.mantenimiento && nota({ titulo: "En mantenimiento", texto: d.mantenimiento, tono: "ojo" }), v && h("p", { class: "nota guia", role: "status" }, `${CERRADA[v.por] || CERRADA[""]} Entra otra vez y volverás a donde estabas.`), que === "entrada" && FALLOS[cual] && h("p", { class: "nota mal", role: "alert" }, FALLOS[cual]), ...d.mensajes.map((a) => nota(a))].filter(Boolean));
   if (f && !d.formulario) f.hidden = true;
   return [
     d.recuperar && d.local && enlace("He olvidado mi contraseña", () => ira("recuperar")),
@@ -75,7 +76,7 @@ function pagRecuperar(ficha) {
 }
 function pagRegistro() {
   puerta("Crear tu cuenta", "Escribe la clave de registro que te han dado.", formulario([["clave", "Clave de registro", { autocomplete: "off", autocapitalize: "characters", maxlength: 12, placeholder: "ABCD-2345" }]], "Seguir", async ({ clave }) => {
-    const r = await api("acceso/registro/mirar", "POST", { clave }), externo = r.externo && location.hash === "#registro/externo";
+    const r = await api("acceso/registro/mirar", "POST", { clave }); ponerPolitica(r.politica); const externo = r.externo && location.hash === "#registro/externo";
     const campos = externo ? [["nombre", "Tu nombre", { value: r.externo.nombre, maxlength: 60, autocomplete: "name" }]]
       : [["nombre", "Tu nombre", { maxlength: 60, autocomplete: "name" }], ["usuario", "Usuario", { maxlength: 32, autocapitalize: "none", autocomplete: "username", ayuda: "Letras sin tilde, números, punto o guion." }], ["nueva", "Contraseña", nuevaClave()], ["otra", "Repite la contraseña", { type: "password", autocomplete: "new-password" }]];
     puerta("Crear tu cuenta", `Grupo ${r.grupo} · ${ROL[r.rol]} · ${r.categoria}` + (externo ? `. Entrarás con ${r.externo.correo || "tu cuenta externa"}.` : ""), formulario(campos, "Crear cuenta y entrar", async (d) => {
@@ -84,6 +85,20 @@ function pagRegistro() {
     }), h("div", { class: "entrada-mas" }, volver()));
   }), h("div", { class: "entrada-mas" }, volver()));
 }
+// La sesión que se cierra sola: quién estaba dentro, para volver a su sitio si entra otra vez.
+let dentro = null;
+ganchos.salir.push(() => { dentro = null; sesion.olvidar(); sesion.parar(); });
+ganchos.puerta.push((r) => {
+  if (!yo) { if (dentro) sesion.apuntar(dentro); dentro = null; sesion.parar(); return false; }
+  if (yo.cambiar || r.pendiente) return false;
+  dentro = yo.id; sesion.vigilar(yo.id, reiniciar);
+  const a = sesion.destino(yo.id);
+  if (a?.startsWith("/consola")) { location.replace(a); return true; }
+  if (a) history.replaceState(null, "", a);
+  return false;
+});
+const CERRADA = { inactiva: "Tu sesión se ha cerrado porque hacía rato que no tocabas nada.", fin: "Tu sesión ha llegado a su límite de tiempo.", "": "Tu sesión se ha cerrado." };
+
 ganchos.puerta.push(async (r) => {
   const [que, ficha] = location.hash.slice(1).split("/");
   if (que === "recuperar") { pagRecuperar(ficha); return true; }
@@ -95,12 +110,27 @@ ganchos.puerta.push(async (r) => {
     const c = await api("acceso/condiciones");
     puerta("Condiciones de uso", "Léelas y acéptalas para seguir.", h("div", {}, h("div", { class: "condiciones", tabindex: "0", role: "region", "aria-label": "Condiciones de uso" }, lineas(c.texto)),
       formulario([["leidas", "He leído las condiciones y las acepto", { type: "checkbox" }]], "Aceptar y continuar", async (d) => { if (!d.leidas) throw new Error("Marca la casilla para aceptarlas."); await api("acceso/condiciones", "POST", { version: c.version }); await reiniciar(); })),
-    h("div", { class: "entrada-mas" }, enlace("No las acepto: salir", async () => { await api("salir", "POST").catch(() => {}); reiniciar(); })));
+    h("div", { class: "entrada-mas" }, enlace("No las acepto: salir", salir)));
     return true;
   }
+  if (yo && !yo.cambiar && r.pendiente === "correo") { await pagCorreo(); return true; }
   return false;
 });
 
+async function pagCorreo(otra = false) {
+  const d = await api("acceso/cuenta"), hay = d.luego * 1000 > Date.now(), sal = h("div", { class: "entrada-mas" }, hay && enlace("Ahora no", async () => { if (await intentar(() => api("acceso/cuenta/correo/luego", "POST"))) await reiniciar(); }), enlace("Salir", salir));
+  if (hay) sal.append(h("p", { class: "tenue" }, `Puedes dejarlo para luego hasta el ${cuando(d.luego)}.`));
+  if (d.esperando && !otra) {
+    const mirar = async () => { if (!document.hidden && caja.isConnected) { const r = await api("yo").catch(() => ({})); if (r.persona && r.pendiente !== "correo") { document.removeEventListener("visibilitychange", mirar); await reiniciar(); return true; } } };
+    const caja = h("div", {}, h("button", { class: "principal", onclick: async () => { if (!await mirar()) avisar("Aún no está confirmado. Abre el enlace del mensaje.", true); } }, "Ya lo he abierto"), h("p", { class: "tenue" }, "¿No llega? Mira en el correo no deseado. Si la dirección no es esa, cámbiala. Si aun así no llega, tu docente puede poner tu correo."));
+    document.addEventListener("visibilitychange", mirar); sal.prepend(enlace("Cambiar la dirección o enviarlo otra vez", () => pagCorreo(true)));
+    return puerta("Mira tu correo", `Hemos enviado un enlace a ${d.esperando}. Ábrelo y podrás seguir.`, caja, sal);
+  }
+  puerta("Tu correo", `Hola, ${yo.nombre}. En tu centro hace falta para poder recuperar la contraseña sin esperar a nadie.`, formulario([["correo", "Correo", { type: "email", maxlength: 254, autocomplete: "email" }], ...(d.con_clave ? [claveMia] : [])], "Enviarme el enlace", async (v) => {
+    const r = await api("acceso/cuenta/correo", "POST", v); if (!r.fallo) return pagCorreo();
+    avisar("Ahora no se puede enviar correo. Entras igual y te lo pediremos otro día."); await reiniciar();
+  }), sal);
+}
 // Avisos -------------------------------------------------------------------------------------------------------------
 ganchos.encima.push(() => {
   const m = datos.mantenimiento, cerrar = (a) => () => intentar(() => api(`acceso/avisos/${a.id}/visto`, "POST"));
@@ -244,18 +274,19 @@ function editarProveedor(tipo, p) {
     saml: [["metadatos_url", "Dirección de los metadatos del proveedor", { type: "url", placeholder: "https://" }], ["metadatos_xml", a.idp ? `O pega otros metadatos (ahora: ${a.idp.entityId})` : "O pega aquí los metadatos", { filas: 4 }], [["atributo_id", "Identificador fijo", { placeholder: "El nombre que da el proveedor" }], ["atributo_usuario", "Usuario", { placeholder: "uid" }]], [["atributo_nombre", "Nombre", { placeholder: "displayName" }], ["atributo_correo", "Correo", { placeholder: "mail" }]], ["atributo_grupos", "Grupos", {}], CA, ["firmar", "Firmar las peticiones del portal", { type: "checkbox" }]],
   }[tipo];
   const comunes = [["alta", "Crear la cuenta la primera vez que alguien entra", { type: "checkbox", checked: true }], ["recalcular", "Poner al día su tipo de cuenta y su grupo cada vez que entra", { type: "checkbox" }],
-    [["rol", "Tipo de cuenta por defecto", { opciones: [...(tipo === "google" ? [] : [["", "Ninguno: solo quien cumple una regla"]]), ...POR_ROL.slice(0, 3)] }], ["grupo", "Grupo por defecto", { maxlength: 30 }]], ...(varias() ? [["categoria", "Categoría", { opciones: datos.categorias.map((c) => [c.id, c.nombre]) }]] : []),
+    [["rol", "Tipo de cuenta por defecto", { opciones: [...(tipo === "google" ? [] : [["", "Ninguno: solo quien cumple una regla"]]), ...POR_ROL.slice(0, 3)] }], ["grupo", "Grupo por defecto", { maxlength: 30 }]],
+    ["rol_maximo", "Tipo de cuenta máximo", { opciones: POR_ROL, ayuda: "Aunque una regla se equivoque, nadie recibe más que esto al entrar así. Las cuentas de más nivel se dan a mano, en Personas." }], ...(varias() ? [["categoria", "Categoría", { opciones: datos.categorias.map((c) => [c.id, c.nombre]) }]] : []),
     ["dominios", "Solo correos de estos dominios", { placeholder: "micentro.cat" }], [["grupo_atributo", "Sacar el grupo del atributo", {}], ["grupo_patron", "Quedarse con (expresión regular)", { placeholder: "^(\\S+)" }]], [["categoria_atributo", "Sacar la categoría del atributo", {}], ["categoria_patron", "Quedarse con (expresión regular)", {}]]];
   const base = { ldap: { cifrado: "ldaps", filtro: "(&(objectClass=person)(uid={usuario}))", atributo_id: "entryUUID", atributo_usuario: "uid", atributo_nombre: "cn", atributo_correo: "mail", atributo_grupos: "memberOf", comprobar: true }, google: {}, oidc: { ambitos: "openid email profile", campo_grupos: "groups" }, saml: {} }[tipo];
   ventana(p ? p.nombre : TIPO[tipo], directo && !conf().direccion ? "Pon antes la dirección del portal en «Dirección y cifrado»: el proveedor la necesita." : null, [["nombre", directo ? "Nombre: se verá «Entrar con…»" : "Nombre", { maxlength: 40 }], ...propios, ...comunes, ["activo", "Activa", { type: "checkbox", checked: true }]], "Guardar", async (v) => {
     const { nombre, activo, secreto: s, ...aj } = v; if (aj.puerto) aj.puerto = +aj.puerto; else delete aj.puerto;
     await api("acceso/proveedores" + (p ? "/" + p.id : ""), "POST", { tipo, nombre, activo, secreto: s || null, ajustes: { ...aj, reglas: r.leer() } }); avisar(p ? "Cambios guardados." : "Forma de entrar añadida."); olvida("ajustes");
-  }, { valores: { nombre: quien, ...base, ...a, dominios: a.dominios?.join(", "), ...(p ? { nombre: p.nombre, activo: p.activo } : {}) }, libres: ["puerto", "cuenta", "base_grupos", "filtro_grupos", "ca", "metadatos_url", "metadatos_xml", "ambitos", "campo_grupos", "atributo_grupos", "grupo", "dominios", "grupo_atributo", "grupo_patron", "categoria_atributo", "categoria_patron", ...(tipo === "saml" ? ["atributo_id", "atributo_usuario", "atributo_nombre", "atributo_correo"] : [])],
+  }, { valores: { nombre: quien, rol_maximo: p ? "admin" : "docente", ...base, ...a, dominios: a.dominios?.join(", "), ...(p ? { nombre: p.nombre, activo: p.activo } : {}) }, libres: ["puerto", "cuenta", "base_grupos", "filtro_grupos", "ca", "metadatos_url", "metadatos_xml", "ambitos", "campo_grupos", "atributo_grupos", "grupo", "dominios", "grupo_atributo", "grupo_patron", "categoria_atributo", "categoria_patron", ...(tipo === "saml" ? ["atributo_id", "atributo_usuario", "atributo_nombre", "atributo_correo"] : [])],
     antes: p && directo && h("dl", { class: "copiar" }, h("dt", {}, tipo === "saml" ? "Dirección de respuesta (ACS)" : "Dirección de vuelta autorizada"), h("dd", {}, largo(p.vuelta || "Falta la dirección del portal")), p.entidad && [h("dt", {}, "Metadatos del portal"), h("dd", {}, largo(p.entidad))]),
     despues: (f) => {
       plegar(f, directo ? "Atributos y grupos" : "Atributos y grupos del directorio", ["filtro", "atributo_id", "atributo_usuario", "atributo_nombre", "atributo_grupos", "base_grupos", "ambitos"]);
       plegar(f, "Certificado y opciones", ["ca", "comprobar", "firmar", "correo_fiable"], a.comprobar === false);
-      const q = plegar(f, "Quién entra y con qué cuenta", ["alta", "recalcular", "rol", "categoria", "dominios"], true); if (tipo !== "google") q.append(r.nodo);
+      const q = plegar(f, "Quién entra y con qué cuenta", ["alta", "recalcular", "rol", "rol_maximo", "categoria", "dominios"], true); if (tipo !== "google") q.append(r.nodo);
       q.after(plegar(f, "Sacar el grupo o la categoría de un atributo", ["grupo_atributo", "categoria_atributo"], a.grupo_atributo || a.categoria_atributo));
     } });
 }
@@ -271,6 +302,7 @@ function probar(p) {
   }, { despues: (f) => f.querySelector(".pie").before(sale) });
 }
 const conf = () => listas.ajustes || {};
+const minutos = (n) => n % 60 ? `${n} minutos` : plazo(n / 60), conEste = (l, x) => l.includes(x) ? l : [...l, x].sort((a, b) => a - b);
 function verAcceso() {
   const c = pide("ajustes", "acceso/ajustes"), titulo = [cinta("Acceso", "Quién entra en el portal y cómo")];
   if (!c) return [...titulo, cargando()];
@@ -286,12 +318,15 @@ function verAcceso() {
         t ? h("p", {}, `Certificado ${t.propia ? "de una autoridad propia" : "instalado en el servidor"}, válido hasta el ${cuando(t.caduca)}.`) : h("p", {}, c.cifrada ? "El cifrado lo pone un intermediario delante del portal." : "Las contraseñas viajan a la vista por la red. El cifrado se activa en el servidor; el LEEME explica cómo."),
         t?.raiz && h("details", { class: "plegable" }, h("summary", {}, icono("baja"), "Huella de la autoridad"), largo(t.raiz))],
       h("button", { class: "suave", onclick: () => ventana("Dirección del portal", "Tal como la escriben en el navegador.", [["direccion", "Dirección", { type: "url", placeholder: "https://pupitre.micentro.cat" }]], "Guardar", (v) => guardarAjuste("direccion", v), { valores: { direccion: c.direccion || location.origin }, libres: true }) }, "Cambiar dirección"), t?.raiz && h("a", { class: "boton suave", href: "/raiz.crt" }, "Descargar certificado")),
-      caja("Correo", chapa(c.correo.servidor, "Activo", "Sin configurar"), c.correo.servidor ? `Envía como ${c.correo.remitente} por ${c.correo.servidor}. ${c.direccion ? "Las personas con correo pueden recuperar su contraseña." : "Falta la dirección del portal para poder recuperar contraseñas."}` : "Con un servidor de correo, cada persona puede recuperar su contraseña sin pedírtela.",
+      caja("Correo", chapa(c.correo.servidor, "Activo", "Sin configurar"), c.correo.servidor ? `Envía como ${c.correo.remitente} por ${c.correo.servidor}. ${c.direccion ? `Las personas con correo pueden recuperar su contraseña.${c.correo_obligatorio.length ? ` Es obligatorio para ${c.correo_obligatorio.map((x) => POR_ROL.find(([k]) => k === x)[1].toLowerCase()).join(", ")}.` : ""}` : "Falta la dirección del portal para poder recuperar contraseñas."}` : "Con un servidor de correo, cada persona puede recuperar su contraseña sin pedírtela.",
         h("button", { class: "suave", onclick: () => ventana("Servidor de correo", "Déjalo en blanco para no enviar correos.", [[["servidor", "Servidor", { placeholder: "smtp.micentro.cat" }], ["puerto", "Puerto", { type: "number", min: 1, max: 65535, placeholder: "465" }]], ["cifrado", "Conexión", CIFRADO([["tls", "Cifrada (TLS)"], ["starttls", "Cifrada (STARTTLS)"], ["no", "Sin cifrar y sin contraseña"]])],
           ["usuario", "Usuario", { autocomplete: "off" }], ["clave", "Contraseña", { type: "password", autocomplete: "new-password", placeholder: c.correo.hay_clave ? "Guardada. Escribe para cambiarla" : "" }], ["remitente", "Remitente", { type: "email", placeholder: "pupitre@micentro.cat" }], CA], "Guardar", (v) => guardarAjuste("correo", { ...v, puerto: v.puerto ? +v.puerto : null, clave: v.clave || null }), { valores: c.correo, libres: true, despues: (f) => plegar(f, "Certificado", ["ca"]) }) }, "Configurar"),
-        c.correo.servidor && h("button", { class: "suave", onclick: () => ventana("Probar el correo", null, [["para", "Enviar una prueba a", { type: "email" }]], "Enviar", async (v) => { await api("acceso/correo/probar", "POST", v); avisar("Enviado. Mira si ha llegado."); }) }, "Probar")),
+        c.correo.servidor && h("button", { class: "suave", onclick: () => ventana("Probar el correo", null, [["para", "Enviar una prueba a", { type: "email" }]], "Enviar", async (v) => { await api("acceso/correo/probar", "POST", v); avisar("Enviado. Mira si ha llegado."); }) }, "Probar"),
+        c.correo.servidor && h("button", { class: "suave", onclick: () => ventana("Correo obligatorio", "Al entrar, quien no tenga correo tendrá que ponerlo y confirmarlo. Puede dejarlo para luego durante siete días. Si el correo falla, no se le pide a nadie. Al guardar te enviamos uno de prueba.", POR_ROL.slice(0, 3).map(([k, t]) => [k, t, { type: "checkbox", checked: c.correo_obligatorio.includes(k) }]), "Guardar", (v) => guardarAjuste("correo_obligatorio", { roles: POR_ROL.slice(0, 3).map(([k]) => k).filter((k) => v[k]) })) }, "Correo obligatorio")),
       caja("Condiciones de uso", chapa(c.condiciones.activas, "Activas", "Desactivadas"), c.condiciones.activas ? `Hay que aceptarlas para usar el portal. ${c.aceptadas === 1 ? "1 persona las ha aceptado" : `${c.aceptadas} personas las han aceptado`}.` : "Un texto que cada persona acepta antes de usar el portal.",
         h("button", { class: "suave", onclick: () => ventana("Condiciones de uso", null, [["texto", "Texto", { filas: 12 }], ["activas", "Pedir que las acepten", { type: "checkbox", checked: true }], ...(c.condiciones.version ? [["repetir", "Volver a pedírselo a quien ya las aceptó, si cambia el texto", { type: "checkbox", checked: true }]] : [])], "Guardar", (v) => guardarAjuste("condiciones", v), { valores: { texto: c.condiciones.texto, ...(c.condiciones.version ? { activas: c.condiciones.activas } : {}) }, libres: ["texto"] }) }, c.condiciones.texto ? "Cambiar" : "Escribir")),
+      caja("Sesiones", h("span", { class: "chapa" + (c.sesion.inactiva ? " listo" : "") }, c.sesion.inactiva ? "Se cierran solas" : "No se cierran solas"), `Hay que volver a entrar cada ${plazo(c.sesion.horas)}. ` + (c.sesion.inactiva ? `Si nadie toca nada durante ${minutos(c.sesion.inactiva)}, la sesión se cierra: así no queda abierta en un ordenador del aula. Antes avisa.` : "Una sesión olvidada en un ordenador del aula queda abierta hasta entonces."),
+        h("button", { class: "suave", onclick: () => ventana("Sesiones", "Los escritorios en marcha no se paran al cerrarse la sesión.", [["horas", "Volver a entrar cada", { opciones: conEste([1, 2, 4, 8, 12, 24, 72, 168], c.sesion.horas).map((x) => [String(x), plazo(x)]) }], ["inactiva", "Cerrar si nadie toca nada durante", { opciones: conEste([0, 15, 30, 60, 120, 240, 480], c.sesion.inactiva).map((x) => [String(x), x ? minutos(x) : "No cerrar"]) }]], "Guardar", (v) => guardarAjuste("sesion", { horas: +v.horas, inactiva: +v.inactiva }), { valores: { horas: String(c.sesion.horas), inactiva: String(c.sesion.inactiva) } }) }, "Cambiar")),
       caja("Mantenimiento", m.global || m.categorias.length ? h("span", { class: "chapa paso" }, m.global ? "Todo parado" : "Parcial") : h("span", { class: "chapa" }, "Desactivado"), m.global ? "Solo entra administración y no se inician escritorios." : m.categorias.length ? `Solo entra administración en: ${m.categorias.map(categoria).join(", ")}.` : "Para trabajar en el servidor sin nadie dentro. Los escritorios en marcha no se apagan.",
         h("button", { class: "suave", onclick: () => ventana("Modo mantenimiento", "Quien esté dentro sale al momento. Administración sigue entrando.", [["global", "Todo el portal, y sin iniciar escritorios", { type: "checkbox" }], ...(varias() ? datos.categorias.map((x) => ["cat " + x.id, `Solo la categoría ${x.nombre}`, { type: "checkbox", checked: m.categorias.includes(x.id) }]) : []), ["texto", "Mensaje (opcional)", { filas: 2, placeholder: "Volvemos a las 10" }]], "Guardar",
           (v) => guardarAjuste("mantenimiento", { global: v.global, texto: v.texto, categorias: datos.categorias.filter((x) => v["cat " + x.id]).map((x) => x.id) }), { valores: { global: m.global, texto: m.texto }, libres: ["texto"] }) }, "Cambiar")))];

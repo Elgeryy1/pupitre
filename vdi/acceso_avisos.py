@@ -130,7 +130,7 @@ CREATE TABLE IF NOT EXISTS avisos_vistos(aviso INTEGER NOT NULL REFERENCES aviso
     def pendiente(self, p):
         if p["rol"] != "admin" and (c := self.a.ajuste("condiciones")) and c["activas"] and p["condiciones"] < c["version"]:
             return "condiciones"
-        return None
+        return "correo" if self.falta_correo(p) else None
 
     async def condiciones_ver(self, r):
         """Condiciones de uso vigentes y si las has aceptado"""

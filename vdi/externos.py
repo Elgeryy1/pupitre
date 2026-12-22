@@ -457,6 +457,7 @@ def repartir(cfg, ident, categorias):
     rol = max((x["rol"] for x in reglas if x["rol"]), key=NIVELES.index, default=cfg["rol"])
     if not rol:
         raise fuera
+    rol = min(rol, cfg.get("rol_maximo") or "admin", key=NIVELES.index)
     grupos = [g for v in ident["atributos"].get(cfg["grupo_atributo"], []) if (g := extraer(cfg["grupo_patron"], v))] if cfg["grupo_atributo"] else []
     grupos += [x["grupo"] for x in reglas if x["grupo"]]
     limpios = [" ".join("".join(c if c.isprintable() else " " for c in g).split())[:30].strip() for g in grupos]

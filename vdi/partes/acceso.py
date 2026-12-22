@@ -4,10 +4,11 @@ from aiohttp import web
 from .. import externos, permisos, tls
 from ..acceso_avisos import Avisos
 from ..acceso_cuentas import PERMISOS, Cuentas, entero
+from ..acceso_sesiones import Sesiones
 from ..almacen import EXTERNA, Problema, texto
 from ..correo import direccion as correo_valido
 from ..externos import GOOGLE, Oidc, Saml, direccion_segura
-from ..web import PERSONA, cuerpo, en_persona, segura, solo
+from ..web import ENTRA, PERSONA, cuerpo, en_persona, segura, solo
 from . import Parte
 
 log = logging.getLogger("vdi")
@@ -75,7 +76,7 @@ def salta(donde):
     return web.Response(status=303, headers={"Location": donde})
 
 
-class Modulo(Cuentas, Avisos, Parte):
+class Modulo(Sesiones, Cuentas, Avisos, Parte):
     esquema = Avisos.esquema_avisos + Cuentas.esquema_cuentas + """
 CREATE TABLE IF NOT EXISTS proveedores(id TEXT PRIMARY KEY, tipo TEXT NOT NULL, nombre TEXT NOT NULL, activo INTEGER NOT NULL DEFAULT 0, ajustes TEXT NOT NULL, creado REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS identidades(
@@ -83,7 +84,7 @@ CREATE TABLE IF NOT EXISTS identidades(
   cuando REAL NOT NULL, visto REAL, PRIMARY KEY(proveedor,externo), UNIQUE(proveedor,persona));
 CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, grupo TEXT NOT NULL, PRIMARY KEY(persona,grupo));
 """
-    columnas = {"personas": {"correo": "TEXT NOT NULL DEFAULT ''", "condiciones": "INTEGER NOT NULL DEFAULT 0", "condiciones_cuando": "REAL"},
+    columnas = {"personas": {"correo": "TEXT NOT NULL DEFAULT ''", "condiciones": "INTEGER NOT NULL DEFAULT 0", "condiciones_cuando": "REAL", "correo_pedido": "REAL", "correo_luego": "REAL NOT NULL DEFAULT 0"},
                 "claves_api": {"permiso": "TEXT NOT NULL DEFAULT 'todo'"}}
     cada = 3600
 
@@ -101,7 +102,8 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
             p(x + "saml/{prov}", self.acs), g(x + "saml/{prov}/metadatos", self.metadatos),
             p(x + "registro/mirar", self.registro_mirar), p(x + "registro", self.registro), p(x + "recuperar", self.recuperar), p(x + "recuperar/poner", self.recuperar_poner), p(x + "correo/confirmar", self.correo_confirmar),
             g(x + "condiciones", n(self.condiciones_ver)), p(x + "condiciones", n(self.condiciones_aceptar)),
-            g(x + "cuenta", n(self.cuenta)), p(x + "cuenta/correo", n(en_persona(self.correo_cambiar))), p(x + "vincular/{prov}", n(en_persona(self.vincular))), b(x + "vincular/{prov}", n(en_persona(self.desvincular))),
+            g(x + "sesion", n(self.sesion_ver)), p(x + "sesion", n(self.sesion_aqui)), p(x + "sesion/seguir", n(en_persona(self.sesion_seguir))),
+            g(x + "cuenta", n(self.cuenta)), p(x + "cuenta/correo", n(en_persona(self.correo_cambiar))), p(x + "cuenta/correo/luego", n(en_persona(self.correo_luego))), p(x + "vincular/{prov}", n(en_persona(self.vincular))), b(x + "vincular/{prov}", n(en_persona(self.desvincular))),
             p(x + "mudanza/salida", n(en_persona(self.mudanza_salida))), p(x + "mudanza/mirar", n(en_persona(self.mudanza_mirar))), p(x + "mudanza/entrada", n(en_persona(self.mudanza_entrada))),
             g(x + "claves", d(self.claves_api)), p(x + "claves", d(en_persona(self.clave_api_nueva))), b(x + "claves" + nid % "kid", d(en_persona(self.clave_api_borrar))), g(x + "rutas", d(self.referencia)),
             g(x + "inscripciones", d(self.inscripciones)), p(x + "inscripciones", d(self.inscripcion_nueva)), b(x + "inscripciones" + nid % "iid", d(self.inscripcion_borrar)),
@@ -113,6 +115,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
 
     # Vida
     async def abrir(self):
+        self.retomar_sesiones()
         puerto = os.environ.get("VDI_PUERTO_HTTP")
         if puerto and self.p.tls:
             app = web.Application()
@@ -291,6 +294,8 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
                         raise
                     grupo = p["grupo"]              # otro grupo de los suyos: sigue donde estaba hasta que haya sitio
             with self.transaccion():
+                if permisos.nivel(p["rol"]) > permisos.nivel(cfg.get("rol_maximo") or "admin"):
+                    rol = p["rol"]          # por encima de lo que puede dar este proveedor, lo ha puesto alguien a mano: tampoco lo quita
                 if p["rol"] == "admin" and rol != "admin" and not self.a.uno("SELECT 1 FROM personas WHERE rol='admin' AND activa=1 AND id<>?", p["id"]):
                     rol = "admin"           # quitar el último admin dejaría el portal sin nadie que lo gestione
                 if (rol, cat, grupo) != (p["rol"], p["categoria"], p["grupo"]):
@@ -303,8 +308,11 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
                     self.a.anotar(p["usuario"], f"{v['nombre']} cambia su cuenta: {rol}, {cat}, {grupo or 'sin grupo'}")
                 self._docencia(p["id"], rol, docencia)
             p = self.a.uno("SELECT * FROM personas WHERE id=?", p["id"])
+        if ident["correo_fiable"] and not p["correo"]:
+            with contextlib.suppress(Problema):
+                self.a.hacer("UPDATE personas SET correo=? WHERE id=?", correo_valido(ident["correo"]), p["id"])
         self.a.hacer("UPDATE identidades SET visto=? WHERE proveedor=? AND externo=?", time.time(), v["id"], ident["externo"])
-        return p
+        return {**p, "proveedor": v["id"]}
 
     async def _ldap(self, v, usuario, clave, **x):
         async with self.turno:
@@ -419,6 +427,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
         if not p["activa"] or self.p.bloqueo(p):
             return salta("/#entrada/" + ("inactiva" if not p["activa"] else "mantenimiento"))
         self.a.anotar(p["usuario"], f"Entra con {v['nombre']}")
+        r[ENTRA] = {"proveedor": v["id"]}
         res = self.p.con_sesion(r, p["id"], salta("/"))
         res.del_cookie(IDA, path="/api/acceso")
         return res
@@ -502,17 +511,20 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
                       "personas": self.a.uno("SELECT COUNT(*) n FROM identidades WHERE proveedor=?", v["id"])["n"],
                       "vuelta": base and f"{base}/api/acceso/{'saml' if v['tipo'] == 'saml' else 'vuelta'}/{v['id']}", "entidad": base and v["tipo"] == "saml" and f"{base}/api/acceso/saml/{v['id']}/metadatos"})
         c = self.a.ajuste("correo") or {}
-        return web.json_response({"local": not self.a.ajuste("solo_externos"), "direccion": self.a.ajuste("direccion") or "", "correo": {**c, "hay_clave": bool(self.secretos.leer("correo"))}, "proveedores": l,
-                                  "condiciones": self.a.ajuste("condiciones") or {"activas": False, "texto": "", "version": 0}, "mantenimiento": self.mantenimiento(),
+        return web.json_response({"local": not self.a.ajuste("solo_externos"), "direccion": self.a.ajuste("direccion") or "", "correo_obligatorio": self.a.ajuste("correo_obligatorio") or [], "correo": {**c, "hay_clave": bool(self.secretos.leer("correo"))}, "proveedores": l,
+                                  "condiciones": self.a.ajuste("condiciones") or {"activas": False, "texto": "", "version": 0}, "mantenimiento": self.mantenimiento(), "sesion": self.sesion(),
                                   "aceptadas": self.a.uno("SELECT COUNT(*) n FROM personas WHERE rol<>'admin' AND condiciones>=?", (self.a.ajuste("condiciones") or {"version": 1})["version"])["n"],
                                   "https": await asyncio.to_thread(self.p.tls.ficha) if self.p.tls else None, "cifrada": segura(r)})
 
     async def ajuste_guardar(self, r):
-        """Cambia un ajuste: local, direccion, correo, condiciones o mantenimiento"""
-        f = {"local": self._ajuste_local, "direccion": self._ajuste_direccion, "correo": self._ajuste_correo, "condiciones": self._ajuste_condiciones, "mantenimiento": self._ajuste_mantenimiento}.get(r.match_info["que"])
+        """Cambia un ajuste: local, direccion, correo, condiciones, mantenimiento, sesion o correo_obligatorio"""
+        f = {"local": self._ajuste_local, "direccion": self._ajuste_direccion, "correo": self._ajuste_correo, "condiciones": self._ajuste_condiciones, "mantenimiento": self._ajuste_mantenimiento, "sesion": self._ajuste_sesion, "correo_obligatorio": self._ajuste_obligatorio}.get(r.match_info["que"])
         if not f:
             raise Problema("Ese ajuste no existe.", 404)
-        self.p.anotar(r, "Cambia " + f(await cuerpo(r)))
+        d = await cuerpo(r)
+        if f == self._ajuste_obligatorio and self.a_quienes(d):
+            await self.correo_funciona(r[PERSONA])
+        self.p.anotar(r, "Cambia " + f(d))
         return web.json_response({"ok": True})
 
     def _ajuste_local(self, d):
@@ -573,7 +585,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
         await self.enviar(para, "Prueba de Pupitre", "Si lees esto, el portal ya puede enviar correos.")
         return web.json_response({"ok": True})
 
-    def _reparto(self, d):
+    def _reparto(self, d, antes=None):
         """Lo común a todos: quién se da de alta solo y qué cuenta le toca."""
         cat, rol = d.get("categoria") or "general", d.get("rol") or ""
         if not isinstance(cat, str) or not self.a.uno("SELECT 1 FROM categorias WHERE id=?", cat):
@@ -583,7 +595,13 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
         reglas = d.get("reglas") or []
         if not isinstance(reglas, list) or len(reglas) > 200 or not all(isinstance(x, dict) and x.get("rol", "") in ("",) + permisos.ROLES for x in reglas):
             raise Problema("Revisa las reglas.")
-        res = {"alta": d.get("alta") is True, "recalcular": d.get("recalcular") is True, "categoria": cat, "categoria_atributo": corto(d, "categoria_atributo", "el atributo de la categoría"), "rol": rol,
+        tope = d.get("rol_maximo") or (antes or {}).get("rol_maximo") or "admin"
+        if tope not in permisos.ROLES:
+            raise Problema("Revisa el tipo de cuenta máximo.")
+        for x, de in ((rol, "el tipo de cuenta por defecto"), *((x.get("rol", ""), f"la regla «{str(x.get('valor'))[:60]}»") for x in reglas)):
+            if x and permisos.nivel(x) > permisos.nivel(tope):
+                raise Problema(f"No cuadra: {de} da más de lo que permites como máximo. Sube el máximo o cambia ese tipo de cuenta.")
+        res = {"alta": d.get("alta") is True, "recalcular": d.get("recalcular") is True, "categoria": cat, "categoria_atributo": corto(d, "categoria_atributo", "el atributo de la categoría"), "rol": rol, "rol_maximo": tope,
                "grupo": texto(d.get("grupo") or "", "el grupo", 30, vacio=True), "grupo_atributo": corto(d, "grupo_atributo", "el atributo del grupo"),
                "reglas": [{"valor": corto(x, "valor", "las reglas", 500, vacio=False), "rol": x.get("rol", ""), "grupo": texto(x.get("grupo") or "", "el grupo", 30, vacio=True)} for x in reglas], "ca": autoridad(d)}
         for k in ("categoria_patron", "grupo_patron"):
@@ -600,7 +618,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
         return res
 
     async def _config(self, tipo, d, antes):
-        c = self._reparto(d)
+        c = self._reparto(d, antes)
         if tipo == "ldap":
             cifrado = d.get("cifrado")
             if cifrado not in ("ldaps", "starttls", "no"):
