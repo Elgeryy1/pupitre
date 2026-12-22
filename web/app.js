@@ -1,5 +1,5 @@
 import { icono, portada } from "./dibujos.js";
-import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, errores, fijar, formulario, ganchos, gb, guarda, h, iniciales, intentar, junta, llano, logo, menuDe, nombreGrupo, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, salir, verErrores, yo } from "./nucleo.js";
+import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, errores, fijar, formulario, ganchos, gb, guarda, h, iniciales, intentar, junta, llano, logo, menuDe, nombreGrupo, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, salir, sesion, verErrores, yo } from "./nucleo.js";
 import "./partes/indice.js";
 import { avisoApagado, nuevoEscritorio, puedeCrear } from "./partes/equipos.js";
 let huella = "", reloj = 0, enMenu = "";
@@ -18,7 +18,7 @@ async function iniciar() {
   quitarDialogos();
   let r;
   try { r = await api("yo"); } catch (e) { app.replaceChildren(h("p", { class: "cargando" }, e.message + " Reintentando…")); reloj = setTimeout(iniciar, 3000); return; }
-  fijar({ yo: r.persona }); ponerPolitica(r.politica);
+  fijar({ yo: r.persona }); ponerPolitica(r.politica); if (yo && !yo.suplente) sesion.recordar(yo.usuario);
   if (!r.configurado) {
     return puerta("Primer acceso", "Crea la cuenta de administración. El código de instalación está guardado en el servidor.", formulario([
       ["codigo", "Código de instalación", { autocomplete: "off", inputmode: "numeric", placeholder: "0000-0000-0000-0000" }],
@@ -27,6 +27,13 @@ async function iniciar() {
     ], "Crear cuenta y entrar", async (d) => { repetida(d, "clave", "otra"); await api("configurar", "POST", d); await iniciar(); }));
   }
   for (const f of ganchos.puerta) if (await f(r)) return;
+  if (r.otra) {
+    const seguir = async () => { sesion.poner(r.otra.marca); await iniciar(); };
+    if (sesion.quien === r.otra.usuario) return seguir();         // la misma persona de siempre, que llega desde Moodle o ha entrado en otra pestaña
+    if (sessionStorage.getItem("proveedor")) { sessionStorage.removeItem("proveedor"); return seguir(); }       // vuelve de entrar con Google o similar
+    return puerta("¿Eres tú?", `En este navegador hay abierta una sesión de ${r.otra.nombre} (${r.otra.usuario}) que no se abrió desde esta página. Si no eres tú, no sigas con ella.`,
+      formulario([], `Seguir como ${r.otra.nombre}`, seguir), h("div", { class: "entrada-mas" }, h("button", { type: "button", class: "enlace", onclick: async () => { sesion.poner(r.otra.marca); await api("salir", "POST").catch(() => {}); sesion.poner("-"); iniciar(); } }, "Entrar con mi cuenta")));
+  }
   if (!yo) {
     const mas = h("div", { class: "entrada-mas" });
     Promise.all(ganchos.entrada.map((f) => f().catch(() => null))).then((l) => mas.append(...l.flat(3).filter(Boolean)));
@@ -36,6 +43,7 @@ async function iniciar() {
   if (yo.cambiar) {
     return puerta("Elige tu contraseña", `Hola, ${yo.nombre}. ${yo.motivo || "La que te han dado es temporal."}`, formulario(camposClave(yo.motivo ? "Contraseña actual" : "Contraseña temporal"), "Guardar y continuar", cambiarClave));
   }
+  const ir = /^#ir\/consola\/([\w-]{1,40})$/.exec(location.hash); if (ir) return location.replace("/consola?id=" + ir[1]);
   await refrescar();
 }
 const camposClave = (t) => [["actual", t, { type: "password", autocomplete: "current-password" }], ["nueva", "Contraseña nueva", nuevaClave()], ["otra", "Repite la contraseña nueva", { type: "password", autocomplete: "new-password" }]];
@@ -150,7 +158,7 @@ const vigia = new IntersectionObserver((l) => { if (l.some((x) => x.isIntersecti
 // Página y refresco
 ganchos.vistas.push({ id: "", titulo: "Escritorios", ver: verEscritorios, icono: "escritorios", rol: "alumno", seccion: "", orden: 0 });
 const SECCIONES = ["", "Docencia", "Gestión", "Cuenta"];
-const vistas = () => ganchos.vistas.filter((v) => alMenos(v.rol)).sort((a, b) => SECCIONES.indexOf(a.seccion) - SECCIONES.indexOf(b.seccion) || a.orden - b.orden);
+const vistas = () => ganchos.vistas.filter((v) => alMenos(v.rol) && (!v.si || v.si())).sort((a, b) => SECCIONES.indexOf(a.seccion) - SECCIONES.indexOf(b.seccion) || a.orden - b.orden);
 const vistaActual = () => { const l = vistas(); return l.find((v) => v.id === location.hash.slice(1).split("/")[0]) || l[0]; };
 const rutaActual = () => vistaActual().id;
 function miCuenta() {

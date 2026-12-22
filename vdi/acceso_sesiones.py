@@ -4,7 +4,7 @@ import asyncio, json, logging, time
 from aiohttp import web
 from .almacen import EXTERNA, Problema
 from .historial import huella
-from .web import ENTRA, GALLETA, PERSONA, cuerpo, segura
+from .web import ENTRA, GALLETA, PERSONA, cuerpo, ficha_de, segura
 
 log = logging.getLogger("vdi")
 SESION = {"horas": 12, "inactiva": 120}         # inactiva: minutos sin tocar nada, 0 para no cerrar
@@ -106,6 +106,6 @@ class Sesiones:
         await self.demostrar(r, d)
         self.estrenar(p["sesion"], time.time() + self.duracion())
         res = web.json_response(self.plazo(p))
-        if huella(r.cookies.get(GALLETA)) == p["sesion"]:
-            res.set_cookie(GALLETA, r.cookies[GALLETA], max_age=self.duracion(), httponly=True, samesite="Strict", path="/", secure=segura(r))
+        if huella(f := ficha_de(r)) == p["sesion"]:
+            res.set_cookie(GALLETA, f, max_age=self.duracion(), httponly=True, samesite="Strict", path="/", secure=segura(r))
         return res

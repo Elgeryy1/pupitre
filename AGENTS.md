@@ -8,8 +8,9 @@ Para ideas y decisiones tomadas, lee [docs/ideas-para-ia.md](docs/ideas-para-ia.
 
 - `vdi/__main__.py` arranca aiohttp. `vdi/web.py` controla sesiones, API y WebSocket. `vdi/permisos.py` define roles, alcance y acceso a recursos compartidos.
 - `vdi/almacen.py` gestiona SQLite. `vdi/servicio.py` coordina acciones y tareas. `vdi/motor.py` maneja libvirt por UUID. Usa `asyncio.to_thread` para llamadas bloqueantes.
-- `vdi/partes/` conecta personas, acceso, equipos, almacenaje, visores, clase y recursos. Sigue el ejemplo de [clase](vdi/partes/clase.py) para repartir la lógica entre módulos.
+- `vdi/partes/` conecta personas, acceso, equipos, almacenaje, visores, clase, recursos y entradas. Sigue el ejemplo de [clase](vdi/partes/clase.py) para repartir la lógica entre módulos.
 - `vdi/partes/cuidado.py` cuida del servidor: `vigia.py` (avisos), `autocomprobacion.py` (escritorio de prueba, de fábrica o sacado de una copia) y el archivo `.estado.json` que lee `actualizar.py`. `vdi/plazos.py` pone límite a lo que puede no volver. `vdi/actualizar.py` corre con el Python del sistema y solo usa la biblioteca estándar.
+- Entradas: permisos en `vdi/partes/entradas.py`, servidor SSH en `vdi/entrada_ssh.py`, webs en `vdi/webs.py`, RDP en `vdi/rdp_web.py` y el camino hasta la máquina en `vdi/tunel.py`. Lo que sirve una web de un escritorio es hostil: nada suyo pasa al navegador ni al portal sin filtrar.
 - `web/app.js` gestiona entrada, navegación y refresco. `web/nucleo.js` ofrece `h`, `api`, formularios y `ganchos`. `web/consola.js` usa noVNC.
 
 ## Añadir una parte
@@ -51,7 +52,7 @@ Las unitarias simulan el motor, pero importan libvirt. Usa Linux, Python 3.14 co
 ~/vdi/venv/bin/python pruebas/real_carga.py
 ```
 
-Para navegador, ejecuta antes el instalador, que deja noVNC en `web/novnc/`, y prepara `~/vdi/venv-pruebas` con las dependencias del portal, Playwright y Chromium. **Incluso `nueva` borra la instancia del mismo nombre.** Comprueba nombre, prefijo y puerto libres. Quita solo tu instancia, también si falla. El ejemplo necesita cuatro escritorios de 2048 MiB.
+Para navegador, ejecuta antes el instalador, que deja noVNC en `web/novnc/` e IronRDP en `web/ironrdp/`, y prepara `~/vdi/venv-pruebas` con las dependencias del portal, Playwright y Chromium. **Incluso `nueva` borra la instancia del mismo nombre.** Comprueba nombre, prefijo y puerto libres. Quita solo tu instancia, también si falla. El ejemplo necesita cuatro escritorios de 2048 MiB.
 
 ```bash
 RAM=8192 bash pruebas/instancia.sh nueva prueba 8089
@@ -74,6 +75,7 @@ Para cada prueba siguiente repite el bloque con su archivo, nombre, puerto y var
 | `real_clase.py` | `clase 8096` | `RAM=3072 PAPELERA=no` |
 | `real_recursos.py` | `recursos 8097` | `RAM=3072` |
 | `real_servidor.py`, `real_caida.py` | `servidor 8151` | `RAM=2048 PAPELERA=no` |
+| `real_entradas.py` | `entradas 8153` | `VDI_PUERTO_SSH=8155 VDI_PUERTOS_WEB=8160-8189 VDI_PUERTO_RDP=8156 RAM=3072 PAPELERA=no` |
 | `real_lti.py` | `lti 8148` | `RAM=3072 PAPELERA=no VDI_TLS=propio VDI_NOMBRES=127.0.0.1,localhost`. Necesita un Moodle de pruebas en 127.0.0.1:8150, nunca uno real |
 
 - Para Cuentas, Acceso y HTTPS antepón `SERVICIOS=~/vdi/venv/bin/python` a la orden de Python.

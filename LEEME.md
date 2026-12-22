@@ -21,6 +21,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Cuatro tipos de cuenta (alumnado, docente, gestión y administración), categorías, grupos, cuotas, altas por CSV y registro de actividad.
 - Redes de prácticas entre escritorios, reservas, horarios y límites de red y disco («Recursos»).
 - Abre el escritorio de cuatro formas: en el navegador con sonido, con un programa (SPICE: virt-viewer), por Escritorio remoto (RDP) o con un enlace directo sin cuenta.
+- Entra en un escritorio Linux por SSH con la clave de cada persona, enseña la web que sirve y abre el Escritorio remoto dentro del navegador («Entradas»).
 - Crea escritorios desde cero: en «Medios» se sube una ISO, o se descarga de una dirección https, y el asistente prepara el equipo para Linux, Windows 10, Windows 11 (arranque seguro y TPM 2.0) o Windows Server.
 - Cambia el equipo de un escritorio parado, lo pasa a otra persona, lo hace de usar y tirar o lo deja como servidor, y para solos los que nadie usa.
 
@@ -31,7 +32,8 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - SPICE y RDP se han probado hasta donde llega un cliente de pruebas, no con virt-viewer ni con el Escritorio remoto de Windows. Tampoco con un aparato USB físico.
 - La aceleración 3D (virgl) viene desactivada y reparte la gráfica del servidor. No hay gráfica dedicada por escritorio.
 - LDAP, OpenID Connect, SAML y el correo se han probado con servidores simulados. Prueba el de tu centro con una cuenta antes de quitar otra forma de entrar.
-- Un solo servidor. No hay VPN para entrar desde fuera.
+- El Escritorio remoto dentro del navegador se ha probado con xrdp y con el servidor de FreeRDP (con NLA), no con Windows. No lleva sonido ni archivos.
+- Un solo servidor. No hay VPN para entrar desde fuera, y las webs de los escritorios no se publican en internet.
 - Una entrega guarda los dos discos y las variables UEFI, pero no el TPM: un Windows con BitLocker no se abre en la copia si no se le quita antes el cifrado.
 - La huella del recibo demuestra que lo guardado es lo que se entregó. No demuestra quién hizo el trabajo, ni protege frente a quien administra el servidor.
 - Un punto de recuperación guarda el disco principal, no el segundo. Una copia de seguridad no guarda el TPM: en un Windows con BitLocker, ten a mano su clave.
@@ -50,6 +52,34 @@ Los escritorios salen a internet, pero no llegan a la red local, al servidor ni 
 En la tarjeta de internet cada escritorio solo puede usar la dirección que le da el servidor: una puesta a mano ahí no funciona (en las redes de prácticas, sí). El filtro que lo impide lleva en el nombre la huella de sus reglas y nunca se cambia: al actualizar, los escritorios en marcha siguen con el suyo hasta que se paran, y el viejo se quita al iniciar el portal cuando no lo usa nadie. Para volver atrás, añade `Environment=VDI_ATAR_IP=0` a `vdi-portal.service` y reinicia el portal; vale para lo que se inicie desde entonces.
 
 Dos cosas viajan sin cifrar aunque actives HTTPS: la pantalla por SPICE (puerto 8098; su entrada sí es de un solo uso) y las redes de prácticas dentro del servidor. RDP (8099) cifra por su cuenta. Los dos puertos están en `~/vdi/portal.conf`: ponlos a 0 para cerrarlos.
+
+## Entradas
+
+Tres formas de llegar a un escritorio sin abrir su pantalla. SSH y webs vienen apagadas: se activan en «SSH y webs», donde también se elige qué grupos las usan además del profesorado. Sus puertos escuchan en la misma dirección que el portal.
+
+| Variable en `~/vdi/portal.conf` | Para qué |
+|---|---|
+| `VDI_PUERTO_SSH=8100` | Entrada por SSH |
+| `VDI_PUERTOS_WEB=8200-8279` | Una web de un escritorio en cada puerto |
+| `VDI_WEB_NOMBRE=*.webs-micentro.cat` | Opcional: otro nombre para esas webs. Con `*.`, uno distinto para cada una |
+
+En una instalación anterior hay que añadirlas a mano. Son para la red del centro: no las abras a internet.
+
+**SSH.** Cada persona pone su clave pública en «Mi cuenta». En el menú del escritorio, «Entrar por SSH» da las órdenes listas para copiar: terminal, scp, sftp y túneles, que solo llegan a ese escritorio. El portal no guarda ninguna contraseña de la máquina: con el agente QEMU arranca dentro un servidor SSH aparte, que solo escucha en una tarjeta interna y solo admite una clave que vive en la memoria del portal. Hace falta `openssh-server` y `qemu-guest-agent` en la máquina, que ya van en la plantilla de fábrica. Se comprueba el permiso en cada entrada y cada pocos segundos, y se corta al parar la clase, quitar la clave, cerrar la cuenta o parar el escritorio. En «Actividad» queda quién entra y dónde, no lo que escribe.
+
+**Webs.** «Ver mi web» enseña los puertos que escuchan. En «Entrar en la clase», el profesorado tiene la web y la orden de SSH de cada persona, el CSV para repartir y el permiso para que la clase vea las webs de sus compañeros. Esa dirección se puede guardar: pide la sesión y comprueba el permiso cada vez.
+
+Esas webs las escribe el alumnado, así que se tratan como hostiles. Cada una va en su puerto, se entra con un billete de un solo uso y nunca recibe la sesión del portal. Aun así, **con el mismo nombre de servidor el navegador las considera del mismo sitio.** Queda esto:
+
+- Una web puede borrar la galleta de sesión del portal o cambiarla por otra. El portal lo nota y pregunta «¿Eres tú?» en vez de seguir con la cuenta de otra persona, pero obliga a entrar de nuevo.
+- Las galletas que una web deja leer a su JavaScript las ven también las webs de otras personas. Las `HttpOnly` no: se quedan en el portal.
+- Puede imitar la pantalla de entrada. Por eso se avisa antes de abrir una web ajena.
+
+Un nombre con `*.` evita lo segundo. Lo primero solo lo evita un nombre de **otro dominio**: desde `webs.micentro.cat` se pueden poner galletas para todo `micentro.cat`, también para el portal. El nombre tiene que llevar a este servidor y, con HTTPS, estar en el certificado.
+
+**Escritorio remoto en el navegador.** Donde esté permitido el Escritorio remoto (RDP), aparece en las formas de abrirlo. Con Windows pide la cuenta de la máquina antes de entrar (NLA); con xrdp la pide la propia máquina en su pantalla. La contraseña pasa por el portal sin guardarse. Entre el navegador y el portal va tan protegida como el resto: activa HTTPS. En Linux, instala `xrdp`, `xorgxrdp` y `xauth`, y si esa persona ya tiene la sesión abierta en la pantalla, pon `exec dbus-run-session startxfce4` en su `~/.xsession`.
+
+Los escritorios que estuvieran en marcha antes de activarlo hay que pararlos y volver a iniciarlos. La tarjeta interna usa 10.0.2.0/24: no uses ese rango en una red de prácticas de esos escritorios.
 
 ## En el servidor
 
@@ -244,6 +274,7 @@ bash pruebas/instancia.sh quitar prueba
 | `real_servidor` | Avisos por correo, comprobación diaria con una máquina y con un fallo provocado, y copias en una carpeta que se desconecta. Con `RAM=2048 PAPELERA=no` |
 | `real_caida` | Un escritorio marcado como servidor vuelve solo tras caerse |
 | `real_libvirt` | El portal no se queda mudo si libvirt deja de contestar |
+| `real_entradas` | SSH, scp, túneles y cortes; la web de un escritorio y los ataques de una web hostil en un navegador; Escritorio remoto en el navegador. Su instancia, en la cabecera |
 | `real_asistente` | El servidor MCP con un cliente sin modelo: clase, órdenes, pantalla, puntos, tarea y lo que no se permite. Su entorno, en la cabecera |
 
 `pruebas/real_cuentas.py`, `pruebas/real_acceso.py` y `pruebas/real_https.py` llevan al principio cómo crear su instancia.
@@ -252,4 +283,4 @@ Las de navegador necesitan Playwright en `~/vdi/venv-pruebas`; ese entorno se bo
 
 ## De terceros
 
-noVNC 1.7.0 (MPL-2.0; lo baja `instalar.sh` a `web/novnc` y no se guarda en este repositorio), Montserrat (OFL 1.1). Sus licencias están junto a los archivos. El arranque UEFI usa el OVMF de Ubuntu (edk2, BSD-2-Clause-Patent; licencia en `/usr/share/doc/ovmf-generic/copyright`), al que `vdi/firmware.py` cambia solo el logotipo en el propio servidor. El código de la interfaz está escrito desde cero.
+noVNC 1.7.0 (MPL-2.0) e IronRDP para la web 0.9.0 (MIT o Apache-2.0, de Devolutions): los baja `instalar.sh` a `web/novnc` y `web/ironrdp`, comprueba su suma y no se guardan en este repositorio. asyncssh 2.25.0 (EPL-2.0 o GPL-2.0-or-later), desde PyPI. El portapapeles y los pases de un solo uso del escritorio remoto en el navegador (`web/rdp.js`, `vdi/rdp_web.py`) adaptan código del autor, de su proyecto VortexVDI. Montserrat (OFL 1.1). Sus licencias están junto a los archivos. El arranque UEFI usa el OVMF de Ubuntu (edk2, BSD-2-Clause-Patent; licencia en `/usr/share/doc/ovmf-generic/copyright`), al que `vdi/firmware.py` cambia solo el logotipo en el propio servidor. El código de la interfaz está escrito desde cero.

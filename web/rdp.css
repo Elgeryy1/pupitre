@@ -1,0 +1,4 @@
+#remoto{position:fixed;inset:0;display:grid;grid-template-rows:auto 1fr;background:#111}#remoto[hidden]{display:none}
+#mandos{display:flex;gap:.5rem;align-items:center;padding:.4rem .7rem;background:var(--papel);border-bottom:1px solid var(--linea)}#mandos strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#mandos .hueco{flex:1}
+#lienzo{min-width:0;min-height:0;overflow:hidden;display:grid;place-items:center}#pantalla{max-width:100%;max-height:100%;outline:none;touch-action:none}
+@media(max-width:640px){#mandos button{padding:.3rem .5rem;font-size:.85rem}}

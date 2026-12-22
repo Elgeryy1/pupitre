@@ -8,4 +8,15 @@ Mientras falte el contacto, pide por privado a quien coordina el proyecto un can
 
 En el aviso, indica qué versión usabas, con qué tipo de cuenta, qué esperabas que se impidiera y qué ocurrió. Incluye los pasos mínimos que ya conoces y el posible impacto. Distingue lo que has observado de lo que sospechas.
 
+## Lo que ya se sabe de las entradas
+
+«Entradas» en [LEEME.md](LEEME.md) explica qué queda abierto al enseñar webs del alumnado con el mismo nombre de servidor que el portal. No hace falta avisar de eso. Sí de esto:
+
+- Una web de un escritorio, o cualquier otra, que lea o cambie algo del portal, reciba su galleta de sesión o use la sesión de otra persona sin que se pregunte.
+- Una web que se vea sin sesión, con un billete ya usado o después de retirar el permiso.
+- Una entrada por SSH, un túnel o una dirección que llegue a algo que no sea ese escritorio.
+- Una contraseña o una clave privada en un registro, en una respuesta de la API o en la base de datos.
+
+## Qué evitar en el aviso
+
 Usa ejemplos ficticios. Omite datos del alumnado, direcciones internas, claves, cookies, códigos de instalación y enlaces de acceso. Evita adjuntar registros completos, discos o copias de seguridad. No intentes reproducir el fallo en una clase en uso.

@@ -8,7 +8,7 @@ export const alMenos = (rol) => !!yo && ROLES.indexOf(yo.rol) >= ROLES.indexOf(r
 
 // Puntos de enganche. Cada parte añade lo suyo con push; el núcleo los recorre al pintar.
 export const ganchos = {
-  vistas: [],     // { id, titulo, icono, rol, seccion: "" | "Docencia" | "Gestión" | "Cuenta", orden, ver: () => nodos, al_entrar? }
+  vistas: [],     // { id, titulo, icono, rol, seccion: "" | "Docencia" | "Gestión" | "Cuenta", orden, ver: () => nodos, al_entrar?, si?: () => ¿se enseña? }
   opciones: [],   // (e) => [[texto, hacer, peligro?]]   menú «Más opciones» de un escritorio
   abrir: [],      // (e) => [[texto, hacer]]             otras formas de abrirlo, junto a «Abrir»
   principal: [],  // (e) => [hacer]                      qué hace «Abrir» si no es ir a la consola; vacío = la consola
@@ -33,7 +33,7 @@ let alRefrescar = async () => {}, alPintar = () => {}, alCaducar = () => {};
 export const conectar = (x) => { alRefrescar = x.refrescar; alPintar = x.pintar; alCaducar = x.caducar; };
 export const refrescar = () => alRefrescar();
 export const reiniciar = () => alCaducar();     // vuelve a preguntar quién eres y pinta lo que toque
-export async function salir() { const d = await api("salir", "POST").catch(() => ({})); yo = null; junta("salir"); if (d.ir) location.href = d.ir; else await alCaducar(); }
+export async function salir() { const d = await api("salir", "POST").catch(() => ({})); sesion.poner("-"); yo = null; junta("salir"); if (d.ir) location.href = d.ir; else await alCaducar(); }
 export const pintar = (forzar = true) => alPintar(forzar);
 // Todo el texto entra como nodo de texto: nada de lo que escriba un usuario se interpreta como HTML.
 export function h(etiqueta, props = {}, ...hijos) {
@@ -68,6 +68,13 @@ export function avisar(texto, mal = false) {
   alFrente(); avisos.append(e); alFrente();
 }
 export const verErrores = () => { avisos.querySelectorAll(".mal").forEach((x) => x.remove()); const d = dialogo("Últimos errores", h("div", { class: "previa" }, errores.map(([t, x]) => h("p", { class: "nota mal" }, h("strong", {}, t.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })), " ", x))), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar"))); };
+// Señal de la sesión que abrió esta página. Otra web servida desde la misma máquina puede plantar una galleta, pero no llega aquí: ver ficha_de en web.py.
+export const sesion = { get ver() { try { return localStorage.getItem("marca") || ""; } catch { return ""; } }, poner(x) { try { localStorage.setItem("marca", x); } catch { /* sin almacenamiento, no se comprueba */ } },
+  get quien() { try { return localStorage.getItem("quien"); } catch { return null; } }, recordar(x) { try { localStorage.setItem("quien", x); } catch { /* se preguntará */ } } };
+// Se pone aquí, y no en cada petición, para que también la lleven las subidas y descargas que cada parte hace por su cuenta.
+const pedirWeb = window.fetch.bind(window), enviarWeb = XMLHttpRequest.prototype.send;
+window.fetch = (ruta, o = {}) => pedirWeb(ruta, sesion.ver && typeof ruta === "string" && ruta.startsWith("/api/") ? { ...o, headers: { ...o.headers, "X-Pupitre-Sesion": sesion.ver } } : o);
+XMLHttpRequest.prototype.send = function (cuerpo) { if (sesion.ver) this.setRequestHeader("X-Pupitre-Sesion", sesion.ver); return enviarWeb.call(this, cuerpo); };
 export async function api(ruta, metodo = "GET", cuerpo) {
   let r;
   try {
@@ -78,6 +85,7 @@ export async function api(ruta, metodo = "GET", cuerpo) {
     if ((r.status === 401 || d.pendiente) && yo) { yo = null; alCaducar(); }
     throw new Error(d.error || "No se ha podido completar.");
   }
+  if (d.marca) sesion.poner(d.marca);
   return d;
 }
 export async function intentar(f, bien) {

@@ -11,7 +11,7 @@ cd "$(dirname "$(readlink -f "$0")")"
 preparar() {
   [ -x "$VENV/bin/python" ] || uv venv -q --system-site-packages --python /usr/bin/python3 "$VENV"
   uv pip install -q --python "$VENV/bin/python" -r requisitos.txt
-  novnc
+  novnc; ironrdp
 }
 novnc() {
   [ ! -f web/novnc/core/rfb.js ] || return 0
@@ -19,12 +19,18 @@ novnc() {
   echo "32689f18d6abe96bc6530828a6bd0b9ae33bda07c083a6575ed255b5a8f2e903  $T" | sha256sum -c --quiet || { rm -f "$T"; echo "noVNC no es el esperado"; exit 1; }
   mkdir -p web/novnc; tar -xzf "$T" -C web/novnc --strip-components=1; rm -f "$T"; echo "noVNC instalado"
 }
+ironrdp() {
+  [ ! -f web/ironrdp/iron-remote-desktop-rdp.js ] || return 0
+  T=$(mktemp -p "$D"); curl -sfL -o "$T" https://registry.npmjs.org/@devolutions/iron-remote-desktop-rdp/-/iron-remote-desktop-rdp-0.9.0.tgz || { rm -f "$T"; echo "No se ha podido descargar IronRDP"; exit 1; }
+  echo "22b544dcc88aa956f9f1ec6689787c087d4adfb5b1d9b72ef0b5dd7d6bd41be6  $T" | sha256sum -c --quiet || { rm -f "$T"; echo "IronRDP no es el esperado"; exit 1; }
+  mkdir -p web/ironrdp; tar -xzf "$T" -C web/ironrdp --strip-components=1; rm -f "$T"; echo "IronRDP instalado"
+}
 # La configuración vive aparte: actualizar no la cambia. La primera vez se respeta la que hubiera en el servicio.
 configurar() {
   if [ ! -f "$C" ]; then
-    { grep -hs '^Environment=' "$U" | sed 's/^Environment=//' | tr ' ' '\n' | grep -E '^VDI_(ESCUCHA|PUERTO|PUERTO_SPICE|PUERTO_RDP|RAM_MAX)=' || true; } >"$C.nuevo"
+    { grep -hs '^Environment=' "$U" | sed 's/^Environment=//' | tr ' ' '\n' | grep -E '^VDI_(ESCUCHA|PUERTO|PUERTO_SPICE|PUERTO_RDP|PUERTO_SSH|PUERTOS_WEB|WEB_NOMBRE|RAM_MAX)=' || true; } >"$C.nuevo"
     pon() { grep -q "^$1=" "$C.nuevo" || echo "$1=$2" >>"$C.nuevo"; }
-    pon VDI_ESCUCHA "$(ip -4 route get 192.0.2.1 2>/dev/null | grep -oP 'src \K\S+' || echo 127.0.0.1)"; pon VDI_PUERTO 8088; pon VDI_PUERTO_SPICE 8098; pon VDI_PUERTO_RDP 8099
+    pon VDI_ESCUCHA "$(ip -4 route get 192.0.2.1 2>/dev/null | grep -oP 'src \K\S+' || echo 127.0.0.1)"; pon VDI_PUERTO 8088; pon VDI_PUERTO_SPICE 8098; pon VDI_PUERTO_RDP 8099; pon VDI_PUERTO_SSH 8100; pon VDI_PUERTOS_WEB 8200-8279
     pon VDI_RAM_MAX $(($(awk '/^MemTotal/{print $2}' /proc/meminfo) / 1024 * 55 / 100 / 1024 * 1024))
     # Solo en una instalación nueva: en una que ya funciona, cifrar cambia la dirección que usa todo el mundo.
     if [ ! -f "$U" ]; then
@@ -44,7 +50,7 @@ configurar() {
 }
 case "${1:-}" in
   --preparar) preparar; exit 0;;
-  --solo-novnc) novnc; exit 0;;
+  --solo-novnc) novnc; ironrdp; exit 0;;
   --configurar) configurar; exit 0;;
 esac
 

@@ -11,7 +11,7 @@ from .servicio import CPUS, FABRICA, RAMS, Servicio
 
 log = logging.getLogger("vdi")
 WEB = pathlib.Path(__file__).resolve().parents[1] / "web"
-GALLETA = "vdi_sesion"
+GALLETA, MARCA = "vdi_sesion", "X-Pupitre-Sesion"
 EQUIPO = "vdi_equipo"       # firma de que en este navegador ya entró alguien: no abre nada, solo evita que le frenen los fallos de otros
 BASE, BASES_DE_ANTES = "base-debian13-xfce-2.qcow2", ("base-debian13-xfce-1.qcow2",)      # la 2 trae sonido
 VEDADO = {"clave", "ver_como", "condiciones_aceptar", "aviso_visto", "entregar", "pedir_ayuda", "leidos", "programa", "rdp", "enlace"}          # nombres de funciones que administración no puede usar mientras ve el portal como otra persona
@@ -26,7 +26,7 @@ CABECERAS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
                                "connect-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
-    "Cross-Origin-Opener-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"}
+    "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Resource-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"}
 
 
 class Freno:
@@ -65,6 +65,26 @@ def proxys(t):
     return [ipaddress.ip_network(x.strip(), strict=False) for x in t.split(",") if x.strip()]
 
 
+# Las galletas no distinguen puertos: una web servida desde esta misma máquina, como la de un escritorio, no puede leer la nuestra (HttpOnly) pero sí
+# plantar otra con el mismo nombre para que alguien use sin saberlo la cuenta de otro. Por eso la página guarda aparte, donde solo llega su origen,
+# una señal de cuál es su sesión, y la manda en una cabecera.
+def marca(ficha):
+    """Señal de una sesión. No sirve para entrar ni para averiguar la ficha."""
+    return hashlib.sha256(b"marca:" + ficha.encode()).hexdigest()[:24]
+
+
+def fichas(r):
+    """Todas las que trae el navegador. Las de camino más largo van primero: la nuestra, que vale para todo «/», es la última."""
+    trozos = (x.strip().partition("=") for c in r.headers.getall("Cookie", ()) for x in c.split(";"))
+    return [v.strip('"') for k, _, v in trozos if k == GALLETA]
+
+
+def ficha_de(r):
+    """La sesión de este navegador; si la página dice cuál es la suya, esa o ninguna."""
+    todas, quiere = fichas(r), r.headers.get(MARCA)
+    return next((f for f in todas if marca(f) == quiere), None) if quiere else todas[-1] if todas else None
+
+
 def segura(r):
     return r.secure or r.headers.get("X-Forwarded-Proto") == "https"
 
@@ -87,6 +107,7 @@ class Conexion:
     """Una pantalla abierta. Lo que envía el navegador se lee mensaje a mensaje: quien no manda, no teclea."""
     def __init__(self, persona, e, escribe=None, filtro=None, enlace=False):
         self.persona, self.e, self.escribe, self.enlace = persona, e, escribe, enlace     # enlace: llega sin cuenta, con un enlace directo
+        self.anuncio = "Abre la pantalla de"        # cómo queda en la Actividad cuando no es la propia; None si ya lo apunta quien la abre
         self.propia, self.fin = persona["id"] == e["dueno"] and not persona.get("suplente"), asyncio.Event()      # viendo como otra persona, se mira pero no se toca
         self.filtro = filtro or Filtro(self.propia)     # el de los programas de escritorio está en spice.py
 
@@ -125,8 +146,9 @@ class Portal:
 
     def con_sesion(self, r, persona, res=None):
         """Siempre una sesión nueva: la que trajera el navegador se cierra."""
-        self.a.cerrar_sesion(r.cookies.get(GALLETA))
-        res, ficha = res or web.json_response({"ok": True}), self.a.abrir_sesion(persona)
+        self.a.cerrar_sesion(ficha_de(r))
+        ficha = self.a.abrir_sesion(persona)
+        res = res or web.json_response({"ok": True, "marca": marca(ficha)})
         for x in self.partes:
             x.al_entrar(r, persona, ficha)
         res.set_cookie(GALLETA, ficha, max_age=self.por_nombre["acceso"].duracion(), httponly=True, samesite="Strict", path="/", secure=segura(r))
@@ -139,7 +161,7 @@ class Portal:
         if r[API]:
             p = next(({"suplente": None, **y} for x in self.partes if (y := x.portador(ficha[7:].strip()))), None)
         else:
-            p = self.a.de_sesion(r.cookies.get(GALLETA))
+            p = self.a.de_sesion(ficha_de(r))
         r[MOTIVO] = self.bloqueo(p) if p else None
         return None if r[MOTIVO] else p
 
@@ -209,6 +231,11 @@ class Portal:
     async def yo(self, r):
         p = r[PERSONA]
         res = {"configurado": self.a.hay_admin(), "persona": publica(p) if p else None, "pendiente": self.pendiente(p) if p else None}
+        if not r[API] and (f := ficha_de(r) if p else next((f for f in reversed(fichas(r)) if self.a.de_sesion(f)), None)):
+            if p:
+                res["marca"] = marca(f)
+            elif r.headers.get(MARCA):          # hay una sesión, pero no es la que abrió esta página: que lo decida la persona
+                res["otra"] = {**{k: v for k, v in self.a.de_sesion(f).items() if k in ("nombre", "usuario")}, "marca": marca(f)}
         for x in self.partes:
             x.al_presentar(p, res)
         return web.json_response(res)
@@ -275,7 +302,7 @@ class Portal:
 
     async def salir(self, r):
         ir = await self.por_nombre["acceso"].salida_de(r[PERSONA])
-        self.a.cerrar_sesion(r.cookies.get(GALLETA))
+        self.a.cerrar_sesion(ficha_de(r))
         res = web.json_response({"ok": True, **({"ir": ir} if ir else {})})
         res.del_cookie(GALLETA, path="/")
         return res
@@ -547,8 +574,8 @@ class Portal:
         try:
             if c.propia:
                 self.a.hacer("UPDATE escritorios SET visto=? WHERE id=?", time.time(), i)
-            if c.enlace or not c.propia:
-                self.a.anotar("enlace directo" if c.enlace else c.persona.get("suplente") or c.persona["usuario"], f"Abre la pantalla de {self.dueno(c.e)}", self.llave(c.persona))
+            if c.anuncio and (c.enlace or not c.propia):
+                self.a.anotar("enlace directo" if c.enlace else c.persona.get("suplente") or c.persona["usuario"], f"{c.anuncio} {self.dueno(c.e)}", self.llave(c.persona))
             self.repasar(c)
             for x in self.partes:
                 x.al_abrir_pantalla(c)
@@ -673,7 +700,11 @@ async def guardia(request, handler):
                 for x in r.app[PORTAL].partes:
                     x.al_pedir(r, r[PERSONA])
         # Una clave de API no la manda el navegador por su cuenta: no hay petición cruzada que temer.
-        if api and not r[API] and not getattr(r.match_info.handler, "de_fuera", False) and (r.method not in ("GET", "HEAD") or r.path.endswith("/pantalla")):
+        de_fuera = getattr(r.match_info.handler, "de_fuera", False)
+        # Donde el navegador lo dice (HTTPS), nada de la API se pide desde otro origen, aunque sea otro puerto de esta máquina.
+        if api and not r[API] and not de_fuera and r.headers.get("Sec-Fetch-Site") in ("same-site", "cross-site") and r.headers.get("Sec-Fetch-Mode") != "navigate":
+            raise Problema("Origen no permitido.", 403)
+        if api and not r[API] and not de_fuera and (r.method not in ("GET", "HEAD") or r.path.endswith("/pantalla") or r.headers.get("Upgrade", "").lower() == "websocket"):
             origen = r.headers.get("Origin")
             if not origen or urlsplit(origen).netloc != r.host:
                 raise Problema("Origen no permitido.", 403)

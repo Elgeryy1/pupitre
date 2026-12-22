@@ -10,5 +10,6 @@ import "./moodle.js";
 import "./practicas.js";
 import "./asistente.js";
 import "./entregas.js";
+import "./entradas.js";
 import "./windows.js";
 import "./cuidado.js";

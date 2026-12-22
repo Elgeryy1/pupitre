@@ -117,7 +117,7 @@ class Modulo(Parte):
 
     def antes_de_ver(self, persona, e, visor):
         # Quien da la clase puede mirar siempre; el límite es para quien usa el escritorio.
-        if persona["id"] == e["dueno"] and visor not in self.permitidos(e):
+        if visor in VISORES and persona["id"] == e["dueno"] and visor not in self.permitidos(e):
             raise Problema("Este escritorio no se abre en el navegador. Usa otro visor.", 403)
 
     def estado(self, persona, res):
@@ -203,11 +203,7 @@ class Modulo(Parte):
             if video is not None:
                 video.set("heads", str(x["pantallas"]))
         if "rdp" in vis:
-            # Segunda tarjeta, en modo usuario y cerrada (restrict): no lleva a ningún sitio. Solo sirve para que el portal
-            # entre al 3389 cuando hace falta, así que ni la red de escritorios ni su filtro cambian.
-            o = nuevo(raiz, f"{{{QEMU}}}commandline")
-            for v in ("-netdev", "user,id=rdp,restrict=on,ipv6=off", "-device", f"e1000e,netdev=rdp,id=rdp0,mac={mac_rdp(e['uuid'])},bus=pcie.0,addr=0x10"):
-                nuevo(o, f"{{{QEMU}}}arg", value=v)
+            tarjeta_cerrada(e, raiz)
 
     async def abrir_grafico(self, e, tipo):
         """Descriptor conectado a la pantalla de ese tipo, o Problema."""
@@ -463,8 +459,9 @@ class Modulo(Parte):
             x.escritores.discard(me)
             me.close()
 
-    async def entrar_rdp(self, e, pide):
-        """Abre un paso local al 3389 del escritorio, saluda y lo vuelve a cerrar. Devuelve la conexión y la primera respuesta."""
+    @contextlib.asynccontextmanager
+    async def paso_local(self, e, dentro):
+        """Mientras dure, un puerto de 127.0.0.1 lleva a ese puerto del escritorio. Hay que esperar a que conteste antes de cerrarlo."""
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             puerto = s.getsockname()[1]
@@ -474,8 +471,19 @@ class Modulo(Parte):
             if d is None:
                 raise Problema("El escritorio está apagado.", 409)
             return libvirt_qemu.qemuMonitorCommand(d, que, libvirt_qemu.VIR_DOMAIN_QEMU_MONITOR_COMMAND_HMP).strip()
-        if await asyncio.to_thread(orden, f"hostfwd_add rdp tcp:127.0.0.1:{puerto}-:3389"):
+        if await asyncio.to_thread(orden, f"hostfwd_add rdp tcp:127.0.0.1:{puerto}-:{dentro}"):
             raise Problema("Para el escritorio y vuelve a iniciarlo para poder abrirlo así.", 409)
+        try:
+            yield puerto
+        finally:
+            await asyncio.to_thread(orden, f"hostfwd_remove rdp tcp:127.0.0.1:{puerto}")
+
+    async def entrar_rdp(self, e, pide):
+        """Saluda al 3389 del escritorio. Devuelve la conexión y la primera respuesta."""
+        async with self.paso_local(e, 3389) as puerto:
+            return await self.saludar_rdp(puerto, pide)
+
+    async def saludar_rdp(self, puerto, pide):
         escribe = None
         try:
             lee, escribe = await asyncio.open_connection("127.0.0.1", puerto)
@@ -489,8 +497,6 @@ class Modulo(Parte):
             if escribe:
                 escribe.close()
             raise Problema("El escritorio remoto no responde. Actívalo dentro del escritorio: en Windows, «Escritorio remoto»; en Linux, el paquete xrdp.", 409)
-        finally:
-            await asyncio.to_thread(orden, f"hostfwd_remove rdp tcp:127.0.0.1:{puerto}")
 
     async def abrir(self):
         donde = os.environ.get("VDI_ESCUCHA", "127.0.0.1")
@@ -626,6 +632,18 @@ class Modulo(Parte):
     async def libre_pantalla(self, r):
         e, p, vale = self.ficha_ws(r)
         return await self.p.puente(r, e, p, vale, ("binary",), enlace=True)
+
+
+def tarjeta_cerrada(e, raiz):
+    """Segunda tarjeta, en modo usuario y cerrada (restrict): no lleva a ningún sitio. Solo sirve para que el portal entre a un puerto
+    del escritorio cuando hace falta, así que ni la red de escritorios ni su filtro cambian. La usan RDP y la parte «entradas»."""
+    o = raiz.find(f"{{{QEMU}}}commandline")
+    if o is None:
+        o = ElementTree.SubElement(raiz, f"{{{QEMU}}}commandline")
+    if any("id=rdp," in x.get("value", "") for x in o):
+        return
+    for v in ("-netdev", "user,id=rdp,restrict=on,ipv6=off", "-device", f"e1000e,netdev=rdp,id=rdp0,mac={mac_rdp(e['uuid'])},bus=pcie.0,addr=0x10"):
+        ElementTree.SubElement(o, f"{{{QEMU}}}arg", value=v)
 
 
 def huella(ficha):

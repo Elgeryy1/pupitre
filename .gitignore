@@ -1,4 +1,5 @@
 web/novnc/
+web/ironrdp/
 node_modules/
 __pycache__/
 *.qcow2
