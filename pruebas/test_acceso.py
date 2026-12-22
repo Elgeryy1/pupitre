@@ -537,6 +537,20 @@ class Cuentas(Caso):
         self.assertEqual((await self.api("GET", "estado", k))[0], 401)
         self.assertEqual(self.p.a.todos("SELECT * FROM claves_api"), [])
 
+    async def test_actividad_dice_con_que_clave(self):
+        c, _ = await self.docente()
+        k = (await self.bien(c, "POST", "acceso/claves", dict(nombre="Mi guion", dias=30, clave=CLAVE)))["clave"]
+        aviso = dict(tono="info", destinos=[dict(con="grupo", valor="general/SMX 1A")])
+        await self.api("POST", "acceso/avisos", k, dict(aviso, titulo="Con clave"))
+        await self.bien(c, "POST", "acceso/avisos", dict(aviso, titulo="A mano (con la clave de API Mi guion)"))
+        r = await self.bien(self.admin, "GET", "registro")
+        con, sin = [next(f for f in r["filas"] if t in f["que"]) for t in ("«Con clave»", "«A mano")]
+        self.assertEqual((con["quien"], con["llave"], sin["quien"], sin["llave"]), (con["quien"], f"Mi guion (…{k[-4:]})", con["quien"], None))      # quien escribe el texto no puede fingirla
+        self.assertNotIn(k, json.dumps(r))
+        self.assertEqual([f["n"] for f in (await self.bien(self.admin, "GET", "registro?texto=mi guion (")) ["filas"] if f["llave"]], [con["n"]])
+        x = await self.admin.get("/api/registro?csv=1"); t = (await x.read()).decode("utf-8-sig")
+        self.assertIn("clave_de_api", t.splitlines()[0]); self.assertIn("Mi guion (", t); self.assertNotIn(k, t)
+
     async def test_alumnado_sin_api(self):
         c, _ = await self.alumno_listo("ana")
         await self.mal(403, c, "POST", "acceso/claves", dict(nombre="x", dias=1, clave="mi clave propia"))

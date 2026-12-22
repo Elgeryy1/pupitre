@@ -123,14 +123,14 @@ class Historial:
     # Acciones y entradas
     def acciones(self, persona, d, limite=200):
         donde, args = alcance(persona, "u")
-        sql = ("SELECT u.n, u.cuando, u.quien, u.que FROM (SELECT id n, cuando, quien, que, COALESCE(persona,0) id, COALESCE(rol,'admin') rol, COALESCE(categoria,'') categoria, '' grupo "
+        sql = ("SELECT u.n, u.cuando, u.quien, u.que, u.llave FROM (SELECT id n, cuando, quien, que, llave, COALESCE(persona,0) id, COALESCE(rol,'admin') rol, COALESCE(categoria,'') categoria, '' grupo "
                f"FROM registro) u WHERE {donde}")
         if d.get("quien"):
             sql += " AND instr(lower(u.quien),lower(?))>0"; args.append(d["quien"].strip())
         if d.get("accion"):
             sql += " AND substr(u.que||' ',1,instr(u.que||' ',' ')-1)=?"; args.append(d["accion"])
         if d.get("texto"):
-            sql += " AND instr(lower(u.que),lower(?))>0"; args.append(d["texto"].strip())
+            sql += " AND instr(lower(u.que||' '||COALESCE(u.llave,'')),lower(?))>0"; args.append(d["texto"].strip())
         return self._pagina(sql, args, d, "u.cuando", "u.n", limite)
 
     def verbos(self, persona):

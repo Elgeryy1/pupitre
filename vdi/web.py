@@ -156,7 +156,13 @@ class Portal:
 
     def anotar(self, r, que):
         p = r[PERSONA]
-        self.a.anotar(p["suplente"] or p["usuario"], que + (f" (viendo como {p['usuario']})" if p["suplente"] else ""))
+        self.a.anotar(p["suplente"] or p["usuario"], que + (f" (viendo como {p['usuario']})" if p["suplente"] else ""), self.llave(p))
+
+    @staticmethod
+    def llave(p):
+        """Con qué clave de API llega, para la Actividad: su nombre y cómo acaba. Nunca la clave."""
+        k = p.get("llave")
+        return k and f"{k['nombre']} (…{k['final']})"
 
     # Acceso
     async def yo(self, r):
@@ -479,7 +485,7 @@ class Portal:
             if c.propia:
                 self.a.hacer("UPDATE escritorios SET visto=? WHERE id=?", time.time(), i)
             if c.enlace or not c.propia:
-                self.a.anotar("enlace directo" if c.enlace else c.persona.get("suplente") or c.persona["usuario"], f"Abre la pantalla de {self.dueno(c.e)}")
+                self.a.anotar("enlace directo" if c.enlace else c.persona.get("suplente") or c.persona["usuario"], f"Abre la pantalla de {self.dueno(c.e)}", self.llave(c.persona))
             self.repasar(c)
             for x in self.partes:
                 x.al_abrir_pantalla(c)

@@ -177,13 +177,13 @@ CREATE TABLE IF NOT EXISTS inscripciones(
     def portador(self, ficha):
         if not ficha.startswith("pup_") or len(ficha) > 100:
             return None
-        k = self.a.uno("SELECT id, persona, usada FROM claves_api WHERE huella=? AND caduca>?", huella("api", ficha), time.time())
+        k = self.a.uno("SELECT id, persona, usada, nombre, final FROM claves_api WHERE huella=? AND caduca>?", huella("api", ficha), time.time())
         p = k and self.a.uno("SELECT * FROM personas WHERE id=? AND activa=1", k["persona"])
         if not p or not permisos.al_menos(p, "docente"):
             return None
         if time.time() - (k["usada"] or 0) > 60:
             self.a.hacer("UPDATE claves_api SET usada=? WHERE id=?", time.time(), k["id"])
-        return p
+        return {**p, "llave": {x: k[x] for x in ("id", "nombre", "final")}}
 
     async def claves_api(self, r):
         """Tus claves de API, sin su valor"""

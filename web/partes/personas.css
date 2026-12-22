@@ -22,3 +22,4 @@ dialog.ancho{width:min(860px,calc(100vw - 2rem))}dialog .previa{max-height:46vh;
 @media(max-width:640px){select.elige{flex:1 1 40%;max-width:none}.apartados{gap:.6rem}.cuotas td:nth-child(2){width:auto}}
 td.fin>.menu{display:inline-block}td.fin{white-space:nowrap}
 .util>p{flex:1 1 240px;margin:0}
+.con-llave{display:flex;gap:.35rem;align-items:center;font-size:.88rem}.con-llave .ico{width:15px;height:15px}

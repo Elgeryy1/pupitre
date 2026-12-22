@@ -320,7 +320,7 @@ function pagina(ruta, r, cabeceras, fila, dias) {
 function verAcciones() {
   const q = consulta(act), ruta = "registro" + (q && "?" + q), r = traer(ruta), verbos = r?.verbos || [];
   return [h("div", { class: "util" }, escribe(act, "quien", "Quién", "aq"), escribe(act, "texto", "Qué", "at"), elige("ver", "Acción", act.accion, [["", "Cualquier acción"], ...verbos.concat(act.accion && !verbos.includes(act.accion) ? act.accion : []).map((v) => [v, v])], (v) => { act.accion = v; }), periodo(act, "ap"), h("span", { class: "hueco" }), boton("descarga", "Exportar", "suave", () => bajar(`registro?csv=1&${q}`))),
-    r ? pagina(ruta, r, ["Cuándo", "Quién", "Qué"], (x) => [h("td", { class: "tenue" }, new Date(x.cuando * 1000).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "medium" })), h("code", {}, x.quien), x.que], r.conservar.acciones) : espera(ruta)];
+    r ? pagina(ruta, r, ["Cuándo", "Quién", "Qué"], (x) => [h("td", { class: "tenue" }, new Date(x.cuando * 1000).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "medium" })), h("code", {}, x.quien), [x.que, x.llave && h("div", { class: "tenue con-llave" }, icono("llave"), "Con la clave de API " + x.llave)]], r.conservar.acciones) : espera(ruta)];
 }
 const dura = (seg) => seg < 60 ? "menos de 1 min" : seg < 3600 ? `${Math.round(seg / 60)} min` : `${Math.floor(seg / 3600)} h ${String(Math.floor(seg % 3600 / 60)).padStart(2, "0")} min`;
 function verEntradas() {

@@ -22,7 +22,7 @@ def lista(x, maximo=500):
 
 class Modulo(Parte):
     cada = 2
-    columnas = {"personas": {"clave_desde": "REAL"}, "registro": {"persona": "INTEGER", "rol": "TEXT", "categoria": "TEXT"}}
+    columnas = {"personas": {"clave_desde": "REAL"}, "registro": {"persona": "INTEGER", "rol": "TEXT", "categoria": "TEXT", "llave": "TEXT"}}
     esquema = historial.ESQUEMA + cuotas.ESQUEMA + """
 CREATE TABLE IF NOT EXISTS grupos(categoria TEXT NOT NULL REFERENCES categorias(id) ON DELETE CASCADE, nombre TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', PRIMARY KEY(categoria,nombre));
 CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien INTEGER, aviso TEXT NOT NULL DEFAULT '', PRIMARY KEY(tipo,clave));
@@ -749,7 +749,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         """Quién ha hecho qué. Con csv=1, en CSV."""
         yo = self.yo(r)
         if r.query.get("csv"):
-            return self.csv("actividad", ("cuando", "quien", "que"), ((historial.fecha(x["cuando"]), x["quien"], x["que"]) for x in self.historial.acciones(yo, r.query, 20000)))
+            return self.csv("actividad", ("cuando", "quien", "que", "clave_de_api"), ((historial.fecha(x["cuando"]), x["quien"], x["que"], x["llave"] or "") for x in self.historial.acciones(yo, r.query, 20000)))
         return web.json_response({"filas": self.historial.acciones(yo, r.query), "verbos": self.historial.verbos(yo), "conservar": self.historial.conservar()})
 
     async def entradas(self, r):
