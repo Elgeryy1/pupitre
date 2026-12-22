@@ -166,6 +166,7 @@ function verCuentas() {
 const leerArchivo = async (a) => {
   if (a.size > 200000) throw new Error("El archivo es demasiado grande.");
   const b = await a.arrayBuffer();
+  const [x, y] = new Uint8Array(b); if (x === 255 && y === 254 || x === 254 && y === 255) return new TextDecoder(x === 255 ? "utf-16le" : "utf-16be").decode(b);     // «Texto Unicode» de Excel
   try { return new TextDecoder("utf-8", { fatal: true }).decode(b); } catch { return new TextDecoder("windows-1252").decode(b); }     // Excel guarda así muchos CSV
 };
 function dialogoCsv({ titulo, texto, ejemplo, nombre, extra = [], ruta, tabla, boton: t, hacer }) {
@@ -176,10 +177,10 @@ function dialogoCsv({ titulo, texto, ejemplo, nombre, extra = [], ruta, tabla, b
   const primero = () => cuerpo.replaceChildren(h("p", { class: "tenue" }, texto), h("p", {}, h("button", { class: "enlace", type: "button", onclick: () => descargar(nombre, csv(ejemplo)) }, "Descargar un ejemplo")), archivo, h("p", { class: "tenue" }, "O pega aquí las filas, con la primera línea de títulos:"), zona, ...extra,
     h("div", { class: "fila pie" }, suave("Cancelar", () => d.close()), h("button", { onclick: async (ev) => { mal(); ev.target.disabled = true; try { segundo(await api(ruta, "POST", pide())); } catch (e) { mal(e); } ev.target.disabled = false; } }, "Revisar")));
   const pide = () => ({ texto: zona.value, ...Object.fromEntries(extra.flatMap((x) => [...x.querySelectorAll("select")].map((y) => [y.name, y.value]))) });
-  const segundo = ({ filas }) => {
+  const segundo = ({ filas, ignoradas }) => {
     const [resumen, buenas, nodo] = tabla(filas);
     const b = h("button", { disabled: !buenas, onclick: async () => { mal(); b.disabled = true; b.textContent = "Un momento…"; try { await hacer(pide(), (l) => l.filter((f) => !filas.some((x) => x.error && x.linea === f.linea))); d.close(); renovar(); } catch (e) { mal(e); b.disabled = false; b.textContent = t(buenas); } } }, t(buenas));
-    cuerpo.replaceChildren(h("p", {}, resumen), h("div", { class: "previa" }, nodo), h("div", { class: "fila pie" }, suave("Volver", () => { mal(); primero(); }), b));
+    cuerpo.replaceChildren(h("p", {}, resumen), ...(ignoradas.length ? [h("p", { class: "nota" }, `No se usa ${ignoradas.length > 1 ? "lo de las columnas" : "lo de la columna"} ${ignoradas.map((x) => `«${x}»`).join(", ")}: revisa cómo se llama.`)] : []), h("div", { class: "previa" }, nodo), h("div", { class: "fila pie" }, suave("Volver", () => { mal(); primero(); }), b));
   };
   primero();
 }
@@ -192,7 +193,7 @@ function altaCsv() {
     tabla: (l) => {
       const n = l.filter((f) => !f.error && !f.ya).length, ya = l.filter((f) => !f.error && f.ya).length, e = l.filter((f) => f.error).length;
       return [[h("strong", {}, `${cuantos(n, "cuenta nueva", "cuentas nuevas")}. `), ya > 0 && `${cuantos(ya, "ya existe y se deja", "ya existen y se dejan")} como está. `, e > 0 && `${cuantos(e, "fila con errores no se creará", "filas con errores no se crearán")}.`], n,
-        cuadro(["Línea", "Nombre", "Usuario", "Grupo", "Tipo", "Resultado"], l.map((f) => [f.linea, f.nombre || "–", f.usuario ? h("code", {}, f.usuario) : "–", [f.grupo || "–", f.secundarios.length > 0 && h("div", { class: "tenue" }, "y " + f.secundarios.join(", "))], ROL[f.rol] || "–", estadoFila(f, f.ya ? h("span", { class: "chapa" }, "Ya existe") : h("span", { class: "chapa listo" }, "Se creará"))]))];
+        cuadro(["Línea", "Nombre", "Usuario", "Grupo", "Tipo", "Resultado"], l.map((f) => [f.linea, f.nombre || "–", f.usuario ? h("code", {}, f.usuario) : "–", [f.grupo || "–", f.secundarios.length > 0 && h("div", { class: "tenue" }, "y " + f.secundarios.join(", "))], ROL[f.rol] || "–", estadoFila(f, f.ya ? [h("span", { class: "chapa" }, "Ya existe"), f.de && h("div", { class: "tenue" }, `Es de ${f.de}. Si es otra persona, cambia el usuario.`)] : h("span", { class: "chapa listo" }, "Se creará"))]))];
     }, boton: (n) => `Crear ${cuantos(n, "cuenta", "cuentas")}`, hacer: async (d, nuevos) => { const r = await api("personas/csv", "POST", { ...d, crear: true }); fallos(nuevos(r.fallos)); if (r.creadas.length) credenciales(r.creadas); } });
 }
 const CAMPO = { nombre: "Nombre", grupo: "Grupo", rol: "Tipo", activa: "Activa", secundarios: "Otros grupos" };
