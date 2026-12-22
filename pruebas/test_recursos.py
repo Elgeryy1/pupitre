@@ -61,6 +61,32 @@ class Conmuta(unittest.TestCase):
         self.poner(falsear=False)
         self.manda("b", falsa); self.assertIsNone(self.oye("a"))
 
+    def test_inventar_direcciones_no_estorba_a_otras_redes(self):
+        self.poner(falsear=True)
+        t = self.c.tarjetas[self.p["a"].getsockname()[1]]
+        for k in range(21000):
+            t.cupo = 10                                     # el tope de tramas por segundo es otra prueba
+            self.c.aprender(t, b"\2\0" + struct.pack("!I", k), time.monotonic())
+        self.assertEqual((len(t.aprendidas), len(self.c.aprendidas)), (conmutador.APRENDE, conmutador.APRENDE))
+        falsa = bytes.fromhex("020000000099")
+        x = self.manda("d", DIFUSION, origen=falsa); self.assertEqual((self.oye("a"), self.oye("b")), (x, x))
+        x = self.manda("a", falsa); self.assertEqual((self.oye("d"), self.oye("b")), (x, None))       # se sigue aprendiendo
+
+    def test_lo_aprendido_caduca_y_vuelve_a_su_duena(self):
+        self.poner(falsear=True)
+        falsa = bytes.fromhex("020000000099")
+        self.manda("a", DIFUSION, origen=falsa); self.oye("b"), self.oye("d")
+        self.c.tarjetas[self.p["a"].getsockname()[1]].aprendidas[falsa] -= conmutador.CADUCA + 1
+        x = self.manda("b", falsa); self.assertEqual((self.oye("a"), self.oye("d")), (x, x))          # no se sabe dónde está: a todas
+        self.assertEqual(self.c.aprendidas, {})
+        self.manda("a", DIFUSION, origen=self.mac("b")); self.oye("b"), self.oye("d")                 # «a» se pone la MAC de «b»
+        x = self.manda("d", self.mac("b")); self.assertEqual((self.oye("a"), self.oye("b")), (x, None))
+        self.manda("b", DIFUSION); self.oye("a"), self.oye("d")                                       # y «b» la recupera al hablar
+        x = self.manda("d", self.mac("b")); self.assertEqual((self.oye("a"), self.oye("b")), (None, x))
+        self.manda("a", DIFUSION, origen=falsa); self.poner(falsear=True)
+        self.assertEqual(list(self.c.aprendidas), [(1, falsa)])                                       # un cambio de redes no la olvida
+        self.poner(falsear=False); self.assertEqual(self.c.aprendidas, {})
+
     def test_topes(self):
         t = lambda n: self.c.tarjetas[self.p[n].getsockname()[1]]
         self.poner(quitar="a"); self.poner(mbps=1)          # 1 Mbit/s: la ráfaga es de un cuarto de segundo, 31 kB

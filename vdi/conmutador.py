@@ -10,6 +10,7 @@ TODOS = b"\xff" * 6
 MAC_SERVICIO = bytes.fromhex("525401000001")        # contesta al DHCP; no hay ninguna máquina detrás
 MAXIMO = 9018
 TRAMAS = 40000               # por segundo y tarjeta
+APRENDE, CADUCA = 256, 300   # direcciones ajenas que se recuerdan de cada tarjeta, y segundos sin oírlas hasta olvidarlas
 
 
 def suma(b):
@@ -77,12 +78,13 @@ def arp(trama, servidor):
 
 
 class Tarjeta:
-    __slots__ = ("puerto", "red", "mac", "falsear", "ip", "ritmo", "saldo", "hora", "difusion", "tramas", "octetos", "tiradas", "cupo", "cuando")
+    __slots__ = ("puerto", "red", "mac", "falsear", "ip", "ritmo", "saldo", "hora", "difusion", "tramas", "octetos", "tiradas", "cupo", "cuando", "aprendidas")
 
     def __init__(self, puerto):
         self.puerto, self.saldo, self.hora, self.difusion = puerto, 0.0, time.monotonic(), 0.0
         self.tramas = self.octetos = self.tiradas = 0
         self.cupo, self.cuando = TRAMAS / 4, self.hora
+        self.aprendidas = {}            # MAC que no es la suya → última vez; la más reciente, al final
 
 
 class Conmutador:
@@ -92,24 +94,25 @@ class Conmutador:
         self.s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4 << 20)
         self.s.bind(("127.0.0.1", puerto))
         self.tarjetas, self.redes, self.sitio = {}, {}, {}    # puerto → Tarjeta; red → opciones; (red, mac) → puerto
+        self.aprendidas = {}                                  # (red, mac) → Tarjeta que la usa sin ser la suya
 
     def poner(self, d):
         """Cambia todo de una vez. Las tarjetas que siguen conservan su cuenta."""
-        nuevas, sitio, redes = {}, {}, {}
+        nuevas, sitio, redes, aprendidas = {}, {}, {}, {}
         for r in d["redes"]:
             redes[r["id"]] = {**r, "tarjetas": []}
         for x in d["tarjetas"]:
             t = self.tarjetas.get(x["puerto"]) or Tarjeta(x["puerto"])
+            if t.aprendidas and (t.red != x["red"] or not redes[x["red"]]["falsear"]):      # lo aprendido vale mientras siga en su red
+                t.aprendidas = {}
             t.red, t.mac, t.falsear, t.ip, t.ritmo = x["red"], bytes.fromhex(x["mac"].replace(":", "")), redes[x["red"]]["falsear"], x.get("ip"), x["mbps"] * 125000.0
             if t.puerto not in self.tarjetas:
                 t.saldo, t.difusion = t.ritmo * 0.25, 400.0
             nuevas[t.puerto] = t
             sitio[t.red, t.mac] = t.puerto
             redes[t.red]["tarjetas"].append(t)
-        for (red, mac), p in self.sitio.items():        # lo aprendido vale mientras la tarjeta siga en su red
-            if p in nuevas and nuevas[p].red == red and nuevas[p].falsear:
-                sitio.setdefault((red, mac), p)
-        self.tarjetas, self.redes, self.sitio = nuevas, redes, sitio
+            aprendidas |= {(t.red, mac): t for mac in list(t.aprendidas)}
+        self.tarjetas, self.redes, self.sitio, self.aprendidas = nuevas, redes, sitio, aprendidas
 
     def enviar(self, trama, puerto):
         try:
@@ -133,6 +136,27 @@ class Conmutador:
         t.octetos += n
         return True
 
+    def aprender(self, t, mac, ahora):
+        """Si se llena, olvida la más antigua de la misma tarjeta: quien inventa direcciones solo se estorba a sí mismo."""
+        antes = self.aprendidas.get((t.red, mac))
+        if antes:
+            antes.aprendidas.pop(mac, None)
+        t.aprendidas[mac], self.aprendidas[t.red, mac] = ahora, t
+        if len(t.aprendidas) > APRENDE:
+            self.olvidar(t, next(iter(t.aprendidas)))
+
+    def olvidar(self, t, mac):
+        t.aprendidas.pop(mac, None)
+        self.aprendidas.pop((t.red, mac), None)
+
+    def donde(self, red, mac, ahora):
+        t = self.aprendidas.get((red, mac))
+        if t:
+            if ahora - t.aprendidas.get(mac, 0) < CADUCA:
+                return t.puerto
+            self.olvidar(t, mac)
+        return self.sitio.get((red, mac))
+
     def tratar(self, trama, puerto):
         t = self.tarjetas.get(puerto)
         if t is None or not 14 <= len(trama) <= MAXIMO:
@@ -148,8 +172,9 @@ class Conmutador:
             if not t.falsear or origen[0] & 1:
                 t.tiradas += 1
                 return
-            if len(self.sitio) < 20000:
-                self.sitio[t.red, origen] = puerto
+            self.aprender(t, origen, ahora)
+        elif t.falsear and (otra := self.aprendidas.get((t.red, origen))):
+            self.olvidar(otra, origen)          # vuelve a hablar su dueña
         if not self.pasa(t, len(trama), difusion):
             return
         red = self.redes[t.red]
@@ -158,7 +183,7 @@ class Conmutador:
             if r:
                 return self.enviar(r, puerto)
         if not difusion:
-            p = self.sitio.get((t.red, destino))
+            p = self.donde(t.red, destino, ahora)
             if p is not None:
                 if p != puerto:
                     self.enviar(trama, p)
