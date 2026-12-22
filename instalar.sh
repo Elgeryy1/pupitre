@@ -33,9 +33,9 @@ virsh vol-info --pool vdi $V
 # La configuración vive aparte: actualizar no la cambia. La primera vez se respeta la que hubiera en el servicio.
 U=$HOME/.config/systemd/user/vdi-portal.service; C=$D/portal.conf
 if [ ! -f "$C" ]; then
-  { grep -hs '^Environment=' "$U" | sed 's/^Environment=//' | tr ' ' '\n' | grep -E '^VDI_(ESCUCHA|PUERTO|PUERTO_SPICE|PUERTO_RDP|RAM_MAX)=' || true; } >"$C.nuevo"
+  { grep -hs '^Environment=' "$U" | sed 's/^Environment=//' | tr ' ' '\n' | grep -E '^VDI_(ESCUCHA|PUERTO|PUERTO_SPICE|PUERTO_RDP|PUERTO_SSH|PUERTOS_WEB|WEB_NOMBRE|RAM_MAX)=' || true; } >"$C.nuevo"
   pon() { grep -q "^$1=" "$C.nuevo" || echo "$1=$2" >>"$C.nuevo"; }
-  pon VDI_ESCUCHA "$(ip -4 route get 192.0.2.1 2>/dev/null | grep -oP 'src \K\S+' || echo 127.0.0.1)"; pon VDI_PUERTO 8088; pon VDI_PUERTO_SPICE 8098; pon VDI_PUERTO_RDP 8099
+  pon VDI_ESCUCHA "$(ip -4 route get 192.0.2.1 2>/dev/null | grep -oP 'src \K\S+' || echo 127.0.0.1)"; pon VDI_PUERTO 8088; pon VDI_PUERTO_SPICE 8098; pon VDI_PUERTO_RDP 8099; pon VDI_PUERTO_SSH 8100; pon VDI_PUERTOS_WEB 8200-8279
   pon VDI_RAM_MAX $(($(awk '/^MemTotal/{print $2}' /proc/meminfo) / 1024 * 55 / 100 / 1024 * 1024))
   mv "$C.nuevo" "$C"; echo "configuración en $C:"; cat "$C"
 fi

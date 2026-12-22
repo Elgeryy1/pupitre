@@ -442,4 +442,4 @@ class Modulo(Parte):
         self.a.hacer("DELETE FROM web_puertos WHERE escritorio=?", e["id"])
 
     def al_mudar(self, de, a):
-        self.a.hacer("UPDATE claves_ssh SET persona=? WHERE persona=?", a, de)
+        self.a.hacer("UPDATE claves_ssh SET persona=? WHERE persona=?", a["id"], de["id"])

@@ -555,6 +555,80 @@ def probar_rdp(a, ana, ben, i):
     ok("la contraseña no está ni en el registro ni en la base de datos", clave not in d and all(clave.encode() not in f.read_bytes() for f in DATOS.glob("portal.db*")))
 
 
+def probar_nla(ana, i):
+    """Autenticación de red (NLA), que xrdp no tiene: el servidor de FreeRDP, que solo admite NLA, dentro del escritorio. No es Windows, pero el protocolo es el mismo."""
+    from playwright.sync_api import sync_playwright
+    clave = "nla" + secrets.token_hex(6)
+    vm(i, "which winpr-hash3 || DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends freerdp3-shadow-x11 winpr3-utils >/dev/null 2>&1", 300)
+    vm(i, f"systemctl stop xrdp xrdp-sesman nla; pkill -u alumno -f 'Xorg :1'; winpr-hash3 -u alumno -p {clave} -f sam > /tmp/SAM; chown alumno /tmp/SAM; chmod 600 /tmp/SAM; "
+          "systemd-run --quiet --collect --unit=nla --uid=alumno -E DISPLAY=:0 -E XAUTHORITY=/home/alumno/.Xauthority -E HOME=/home/alumno freerdp-shadow-cli3 /port:3389 /sec:nla /sam-file:/tmp/SAM; sleep 4")
+    with sync_playwright() as pw:
+        nav = navegador(pw)
+        p = nav.new_context(locale="es-ES", viewport={"width": 1280, "height": 800}).new_page()
+        entrar_en(p, "ana")
+        p.goto(f"{URL}/rdp?id={i}")
+        for c, texto in (("mala", "contraseña mala: no entra y lo dice"), (clave, "con la buena, NLA y pantalla")):
+            p.wait_for_selector("[name=clave]")
+            p.fill("[name=usuario]", "alumno"), p.fill("[name=clave]", c)
+            p.click("button[type=submit]")
+            p.wait_for_timeout(6000)
+            ok(texto, "No se ha podido entrar" in p.inner_text("#app") if c == "mala" else p.is_visible("#pantalla") and colores(p) > 40)
+        nav.close()
+    vm(i, "systemctl stop nla; rm -f /tmp/SAM; systemctl start xrdp-sesman xrdp")
+    d = subprocess.run(["journalctl", "--user", "-u", "vdi-" + INST, "-o", "cat", "--no-pager"], capture_output=True, text=True).stdout
+    ok("tampoco queda esa contraseña en ningún sitio", clave not in d and all(clave.encode() not in f.read_bytes() for f in DATOS.glob("portal.db*")))
+
+
+# ---------------------------------------------------------------- Cómo se ve
+def fotos(a, ana, ben, i, j):
+    from playwright.sync_api import sync_playwright
+    FOTOS.mkdir(parents=True, exist_ok=True)
+    a("entradas/compartir", {"escritorios": [j], "puerto": 8000})
+    a(f"visores/{i}", {"navegador": True, "programa": False, "rdp": True, "rdp_usuario": "alumno"})
+    with sync_playwright() as pw:
+        nav = navegador(pw)
+        for tema, ancho in (("claro", 1280), ("oscuro", 1280), ("claro", 390)):
+            fin = f"{tema}{'-movil' if ancho < 600 else ''}"
+            for quien in ("ana", "docente"):
+                ctx = nav.new_context(locale="es-ES", viewport={"width": ancho, "height": 844 if ancho < 600 else 800}, color_scheme="dark" if tema == "oscuro" else "light")
+                ctx.add_init_script(f"if (location.port === '{PUERTO}') localStorage.setItem('tema', '{tema}')")
+                p, mal = ctx.new_page(), []
+                p.on("pageerror", lambda e: mal.append(str(e)))
+                p.on("console", lambda m: mal.append(m.text) if m.type == "error" else None)
+                entrar_en(p, quien)
+                p.wait_for_timeout(1200)
+
+                def foto(n):
+                    p.wait_for_timeout(700)
+                    p.screenshot(path=str(FOTOS / f"{n}-{fin}.png"))
+                    ancha = p.evaluate("document.documentElement.scrollWidth > innerWidth + 1")
+                    ok(f"{n} {fin}: cabe", not ancha)
+
+                def opcion(nombre, texto):
+                    p.locator("article, .tarjeta, tr").filter(has_text=nombre).last.locator("details.menu > summary").first.click()
+                    p.get_by_role("button", name=texto, exact=True).first.click()
+                if quien == "ana":
+                    opcion("Mi Debian", "Entrar por SSH"); foto("ssh")
+                    for s in p.locator("dialog summary").all():
+                        s.click()
+                    foto("ssh-abierto"); p.keyboard.press("Escape")
+                    opcion("Mi Debian", "Ver mi web"); p.wait_for_selector("dialog .webs, dialog code"); foto("mi-web"); p.keyboard.press("Escape")
+                    p.goto(f"{URL}/#webs"); p.wait_for_timeout(1500); foto("webs-clase")
+                    p.goto(f"{URL}/ver?id={j}&puerto=8000"); p.wait_for_timeout(1500); foto("aviso-web")
+                    p.goto(URL); p.wait_for_selector("nav"); p.wait_for_timeout(1200)
+                    if ancho < 600 and not p.locator(".cuenta-yo").is_visible():
+                        p.get_by_role("button", name=re.compile("Menú|menú")).first.click()
+                    p.locator(".cuenta-yo").click(); p.wait_for_timeout(600); p.locator(".cuenta-ssh").scroll_into_view_if_needed(); foto("cuenta")
+                    p.get_by_role("button", name="Poner una clave").click(); foto("poner-clave"); p.keyboard.press("Escape")
+                else:
+                    p.goto(f"{URL}/#entradas-clase"); p.wait_for_timeout(1500)
+                    p.get_by_role("button", name="Ver quién la tiene").click(); p.wait_for_timeout(3000); foto("clase")
+                    p.goto(f"{URL}/#entradas"); p.wait_for_timeout(1500); foto("administracion")
+                ok(f"{quien} {fin}: sin errores", not mal, mal)
+                ctx.close()
+        nav.close()
+
+
 if __name__ == "__main__":
     que = set(sys.argv[1:]) or {"ssh", "web", "ataques", "fotos", "rdp"}
     a = admin()
@@ -574,5 +648,8 @@ if __name__ == "__main__":
         probar_ataques(a, ana, ben, i, j)
     if "rdp" in que:
         probar_rdp(a, ana, ben, i)
+        probar_nla(ana, i)
+    if "fotos" in que:
+        fotos(a, ana, ben, i, j)
     print("\nTodo bien" if not C.malos else f"\n{C.malos} fallos")
     sys.exit(bool(C.malos))

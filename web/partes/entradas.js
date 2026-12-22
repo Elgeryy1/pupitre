@@ -20,7 +20,7 @@ const cerrar = (d) => h("div", { class: "fila pie" }, h("button", { onclick: () 
 
 // Claves en «Mi cuenta»
 const WINDOWS = navigator.userAgent.includes("Windows");
-const comoCrear = () => h("div", { class: "pasos" },
+const comoCrear = () => h("div", { class: "crear-clave" },
   h("p", {}, "Una clave son dos archivos: uno privado, que se queda en tu equipo, y otro público, el que acaba en ", h("code", {}, ".pub"), ", que pones aquí. Así entras sin escribir contraseñas."),
   h("ol", {}, h("li", {}, WINDOWS ? "Abre «Terminal» o «PowerShell» en tu equipo y escribe esto. Pulsa Intro a todo lo que pregunte:" : "Abre un terminal en tu equipo y escribe esto. Pulsa Intro a todo lo que pregunte:", orden("ssh-keygen -t ed25519", "crear la clave")),
     h("li", {}, "Enseña la clave pública con esta orden y copia la línea entera que sale:", orden(WINDOWS ? "type $env:USERPROFILE\\.ssh\\id_ed25519.pub" : "cat ~/.ssh/id_ed25519.pub", "ver la clave pública")),
@@ -73,6 +73,7 @@ async function porWeb(e) {
       : h("p", {}, mia ? "Todavía no hay ninguna web en marcha. Arranca tu servidor dentro del escritorio y vuelve a mirar. Para probar, escribe allí: " : "No hay ninguna web en marcha.", mia && h("code", {}, "python3 -m http.server 8000")),
     mas > 0 && h("p", { class: "tenue" }, `Hay ${mas} más que no ${mas > 1 ? "son webs" : "es una web"}.`), h("button", { type: "button", class: "suave", onclick: mirar }, "Volver a mirar"));
   };
+  otro.classList.add("otro-puerto");
   const comparte = yo.rol !== "alumno" && h("details", {}, h("summary", {}, "Dejar que la vea su clase"), h("p", { class: "tenue" }, e.web_compartida ? `Ahora su clase puede ver el puerto ${e.web_compartida}.` : "Las personas de su mismo grupo podrán ver esta web, y nada más del escritorio."),
     formulario([["puerto", "Puerto", { type: "number", min: 1, max: 65535, value: String(e.web_compartida || 8000) }]], "Permitir", async (v) => { await api("entradas/compartir", "POST", { escritorios: [e.id], puerto: +v.puerto }); d.close(); avisar("Su clase ya puede verla."); refrescar(); },
       e.web_compartida && h("button", { type: "button", class: "suave", onclick: () => { d.close(); intentar(() => api("entradas/compartir", "POST", { escritorios: [e.id], puerto: null }), "Su clase ya no la ve."); } }, "Dejar de permitirlo")));
@@ -113,7 +114,7 @@ function verClase() {
   const web = (e) => e.estado !== "listo" ? h("span", { class: "tenue" }, PARADO[e.estado] || "No disponible") : escuchan && escuchan[e.id] === false ? h("span", { class: "tenue" }, "Nada en ese puerto")
     : h("a", { class: "boton suave", href: verUrl(e.id, puerto), target: "_blank", rel: "noopener", "aria-label": "Ver la web de " + e.persona }, icono("red"), "Ver");
   return [cabeza, barra, !filas ? h("p", { class: "tenue" }, "Cargando…") : !es.length ? vacio("Aquí no hay escritorios", "Este grupo no tiene escritorios con Linux.")
-    : cuadro(["Persona", "Escritorio", filas.web && "Web", filas.ssh && "Terminal"].filter(Boolean), es.map((e) => [h("span", {}, e.persona, e.compartida && h("small", { class: "tenue bloque" }, `Su clase ve el puerto ${e.compartida}`)), e.nombre, filas.web && web(e),
+    : cuadro(["Persona", "Escritorio", filas.web && "Web", filas.ssh && "Terminal"].filter(Boolean), es.map((e) => [h("span", {}, e.persona, e.compartida && h("small", { class: "tenue debajo" }, `Su clase ve el puerto ${e.compartida}`)), e.nombre, filas.web && web(e),
       filas.ssh && h("div", { class: "orden" }, h("code", {}, `ssh -p ${filas.ssh} ${e.ssh}@${location.hostname}`), h("button", { class: "suave", "aria-label": "Copiar la orden para entrar en el de " + e.persona, onclick: (ev) => copiar(`ssh -p ${filas.ssh} ${e.ssh}@${location.hostname}`, ev.target) }, "Copiar"))].filter((x) => x !== false && x !== 0 && x != null)))];
 }
 ganchos.vistas.push({ id: "entradas-clase", titulo: "Entrar en la clase", icono: "red", rol: "docente", seccion: "Docencia", orden: 25, si: () => hay("web") || hay("ssh"), al_entrar: () => { escuchan = null; cargar(); }, ver: verClase });
@@ -141,6 +142,6 @@ ganchos.vistas.push({ id: "entradas", titulo: "SSH y webs", icono: "enlace", rol
       x.puede && x.activa && h("p", {}, "Además del profesorado: ", h("strong", {}, quien || "nadie"), ". ", h("button", { class: "suave", onclick: () => compartir("Quién puede usarlo", x.quien, (l) => pon({ quien: { [q]: l } })) }, "Elegir"))); };
   return [cabeza, h("div", { class: "caja ajustes-v" }, uno("ssh", "Entrar por SSH", "Terminal, copia de archivos y túneles hacia el propio escritorio, con la clave de cada persona. Sin contraseñas.", `Usa el puerto ${a.puerto_ssh}.`),
     uno("web", "Ver las webs de los escritorios", "Cada persona ve la suya; el profesorado, la de su alumnado. Hace falta haber entrado en Pupitre.", a.puertos_web && `Usa los puertos del ${a.puertos_web[0]} al ${a.puertos_web[1]}.`)),
-  a.web.activa && !a.nombre && h("p", { class: "nota guia" }, "Las webs del alumnado se ven con el mismo nombre de servidor que Pupitre. Están aisladas, pero es mejor darles un nombre aparte: en LEEME.md, «Entradas»."),
+  a.web.activa && !a.nombre && h("p", { class: "nota guia aparte" }, "Las webs del alumnado se ven con el mismo nombre de servidor que Pupitre. Están aisladas, pero es mejor darles un nombre aparte: en LEEME.md, «Entradas»."),
   h("p", { class: "tenue" }, "Los escritorios que ya están en marcha lo admiten la próxima vez que se inicien. Esos puertos tienen que ser accesibles desde el aula y nunca desde internet.")];
 } });
