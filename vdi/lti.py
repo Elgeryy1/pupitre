@@ -270,7 +270,8 @@ class Plataforma(Oidc):
         """Una nota ya publicada. Repetirla no la duplica: el sello es siempre el de la publicación y la plataforma rechaza uno que no sea posterior."""
         cuando = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(int(sello))) + ".000+00:00"
         estado, _, _ = await self.servicio("POST", en_ruta(columna, "scores"), PONER_NOTAS, "application/vnd.ims.lis.v1.score+json", {
-            "userId": sub, "scoreGiven": nota, "scoreMaximum": maximo, "comment": comentario, "timestamp": cuando, "activityProgress": "Completed", "gradingProgress": "FullyGraded"})
+            "userId": sub, "timestamp": cuando, "activityProgress": "Completed", **({"gradingProgress": "PendingManual"} if nota is None else      # sin nota, la que hubiera se quita
+                                                                                {"scoreGiven": nota, "scoreMaximum": maximo, "comment": comentario, "gradingProgress": "FullyGraded"})})
         if estado in (200, 201, 202, 204):
             return
         if estado == 409:                       # ¿es la nuestra, que llegó aunque se cortara la respuesta, o hay otra más nueva?
@@ -282,7 +283,10 @@ class Plataforma(Oidc):
     async def _ya_esta(self, columna, sub, nota, maximo, comentario):
         estado, _, texto = await self.servicio("GET", en_ruta(columna, "results", user_id=sub), VER_NOTAS, "application/vnd.ims.lis.v2.resultcontainer+json")
         try:
-            for x in json.loads(texto) if estado == 200 else []:
+            l = json.loads(texto) if estado == 200 else []
+            if nota is None:
+                return estado == 200 and all(x.get("resultScore") is None for x in l)
+            for x in l:
                 if str(x["userId"]) == sub and abs(x["resultScore"] / (x.get("resultMaximum") or 1) - nota / maximo) < 0.0005 and linea(x.get("comment"), 5000) == linea(comentario, 5000):
                     return True
         except (ValueError, TypeError, KeyError, AttributeError):

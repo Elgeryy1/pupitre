@@ -69,6 +69,7 @@ Para cada prueba siguiente repite el bloque con su archivo, nombre, puerto y var
 | `real_visores.py` | `visores 8095` | `VDI_PUERTO_SPICE=8195 VDI_PUERTO_RDP=8196 RAM=4096` |
 | `real_clase.py` | `clase 8096` | `RAM=3072 PAPELERA=no` |
 | `real_recursos.py` | `recursos 8097` | `RAM=3072` |
+| `real_lti.py` | `lti 8148` | `RAM=3072 PAPELERA=no VDI_TLS=propio VDI_NOMBRES=127.0.0.1,localhost`. Necesita un Moodle de pruebas en 127.0.0.1:8150, nunca uno real |
 
 - Para Acceso y HTTPS antepón `SERVICIOS=~/vdi/venv/bin/python` a la orden de Python.
 - Para Equipos, genera la ISO en una carpeta nueva con `python3 pruebas/iso_minima.py ~/vdi/iso-prueba` y antepón `ISO=~/vdi/iso-prueba/prueba.iso` a ambas pruebas. El [generador](pruebas/iso_minima.py) usa la descarga original de Debian.

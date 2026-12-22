@@ -1,7 +1,7 @@
 """Lo que pide el plugin «Pupitre» de Moodle, de servidor a servidor. El trato entre los dos está en moodle/PUPITRE.md.
 Cada petición va firmada con un secreto compartido, vale un minuto y una sola vez, y nunca sale de la categoría de su conexión. Las personas son las mismas
-que entran por LTI: el número de Moodle es el «sub» de las entradas. Lo que toca a otras partes se les ofrece antes con Parte.desde_moodle."""
-import asyncio, contextlib, hashlib, hmac, json, re, secrets, time
+que entran por LTI: el número de Moodle es el «sub» de las entradas."""
+import hashlib, hmac, json, re, secrets, time
 from aiohttp import web
 from . import lti, permisos
 from .acceso_cuentas import huella
@@ -11,7 +11,6 @@ from .web import PERSONA, cuerpo
 
 PROTOCOLO, MARGEN, PASE = "PUPITRE-MOODLE-1", 60, 120
 OPERACIONES = ("estado", "plantillas", "escritorios", "preparar", "entrada", "entregar", "entrega", "soltar")
-SIN_ENTREGAS = "Este Pupitre todavía no guarda máquinas entregadas."
 
 
 def firma(secreto, *lineas):
@@ -90,18 +89,7 @@ class Plugin:
 
     async def _atender(self, que, v, d):
         rol = {"escritorios": "alumno", "preparar": "alumno", "entregar": "alumno", "entrada": "docente" if "peticion" in d else "alumno"}.get(que)
-        q = await self._gente(v, d, rol, que == "preparar" or rol == "docente") if rol else None
-        for y in self.p.partes:
-            if (res := await y.desde_moodle(que, q, v, d)) is not None:
-                break
-        else:
-            res = await getattr(self, "_p_" + que, self._p_nada)(q, v, d)
-        if que == "entrada":                    # las otras partes también dicen solo a qué escritorio se va
-            res = {"pase": self.acceso.ficha_nueva("moodle_pase", {"plat": v["id"], "id": res["escritorio"]}, PASE, persona=q["id"])}
-        return res
-
-    async def _p_nada(self, q, v, d): raise Problema(SIN_ENTREGAS, 409)
-    async def _p_soltar(self, q, v, d): return {}
+        return await getattr(self, "_p_" + que)(await self._gente(v, d, rol, que == "preparar" or rol == "docente") if rol else None, v, d)
 
     async def _p_estado(self, q, v, d):
         return {"nombre": "Pupitre", "categoria": self.a.uno("SELECT nombre FROM categorias WHERE id=?", v["categoria"])["nombre"], "version": "1"}
@@ -110,15 +98,12 @@ class Plugin:
         return {"plantillas": [{"id": t["id"], "nombre": t["nombre"]} for t in self._plantillas(v)][:200]}
 
     def _suyos(self, q, plantilla=""):
-        return [e for e in self.a.todos("SELECT * FROM escritorios WHERE dueno=? AND estado NOT IN('papelera','desechando','borrando') ORDER BY creado", q["id"]) if plantilla in ("", e["plantilla"]) and not self.clase.oculto(e)] if q else []
+        return [e for e in self.a.todos("SELECT * FROM escritorios WHERE dueno=? AND entrega='' AND estado NOT IN('papelera','desechando','borrando') ORDER BY creado", q["id"]) if plantilla in ("", e["plantilla"]) and not self.clase.oculto(e)] if q else []
 
     async def _p_escritorios(self, q, v, d):
-        l, res = self._suyos(q, d.get("plantilla") or ""), []
-        for e in l[:200]:
-            ocupa = 0
-            with contextlib.suppress(Exception):    # sin medir también vale
-                ocupa = (await asyncio.to_thread(self.m.volumen, e["volumen"]))["ocupado"]
-            res.append({"id": e["id"], "nombre": e["nombre"], "encendido": e["estado"] in ("listo", "arrancando"), "bytes": ocupa, "pega": SIN_ENTREGAS, "aviso": ""})
+        l, discos = self._suyos(q, d.get("plantilla") or ""), await self.entregas.al.discos()
+        res = [{"id": e["id"], "nombre": e["nombre"], "encendido": e["estado"] in ("listo", "arrancando"), "bytes": sum(discos.get(x, {}).get("ocupado", 0) for x in (e["volumen"], e["disco2"])),
+                "pega": "Todavía se está preparando." if e["estado"] == "creando" else "Ya se está guardando." if self.entregas.guardando(e["id"]) else "", "aviso": "Se apagará un momento para copiarla." if e["estado"] == "listo" else ""} for e in l[:200]]
         return {"escritorios": res}
 
     async def _p_preparar(self, q, v, d):
@@ -131,11 +116,79 @@ class Plugin:
         return {}
 
     async def _p_entrada(self, q, v, d):
-        if "peticion" in d:
-            raise Problema(SIN_ENTREGAS, 409)
-        if d.get("escritorio") not in [e["id"] for e in self._suyos(q)]:
-            raise Problema("Ese escritorio no existe.", 404)
-        return {"escritorio": d["escritorio"]}
+        if "peticion" in d:                     # quién puede ver esa entrega lo ha decidido Moodle: aquí, que sea de esta conexión
+            x = self._entrega(v, d["peticion"])
+            x = x and self.entregas.de({"id": x["pedida"]}, x["persona"])
+            if not x or x["borrada"]:
+                raise Problema("Esa entrega no existe.", 404)
+            i = (await self.entregas.abrir_copia(x["id"], q))["id"]
+            # Moodle dice cómo se llama: si corrige sin ver nombres, aquí tampoco pueden salir.
+            self.a.hacer("UPDATE escritorios SET nombre=? WHERE id=?", ("Entrega de " + (lti.linea(d.get("rotulo"), 60) or "una persona"))[:40], i)
+        else:
+            i = d.get("escritorio")
+            if i not in [e["id"] for e in self._suyos(q)]:
+                raise Problema("Ese escritorio no existe.", 404)
+        return {"pase": self.acceso.ficha_nueva("moodle_pase", {"plat": v["id"], "id": i}, PASE, persona=q["id"])}
+
+    # Entregas: cada petición del plugin es una entrega suya en «entregas», para que un intento no pise a otro
+    def _entrega(self, v, i):
+        return self.a.uno("SELECT * FROM lti_entregas WHERE peticion=? AND plataforma=?", i, v["id"]) if isinstance(i, str) else None
+
+    def _recibo(self, x):
+        y = self.entregas.de({"id": x["pedida"]}, x["persona"])
+        if y:
+            return {"estado": "borrada" if y["borrada"] else "guardada", "congelada": int(y["congelada"]), "bytes": y["bytes"], "huella": y["huella"]}
+        t = self.a.uno("SELECT aviso FROM maquinas_turno WHERE pedida=? AND persona=?", x["pedida"], x["persona"])
+        return {"estado": "guardando"} if t and not t["aviso"] else {"estado": "fallo", "motivo": t["aviso"] if t else "No se ha podido guardar la máquina. Vuelve a entregar."}
+
+    async def _p_entregar(self, q, v, d):
+        i, hora, ent = d.get("peticion"), d.get("solicitada"), self.entregas
+        if not isinstance(i, str) or not re.fullmatch(r"[0-9a-f-]{36}", i):
+            raise Problema("Petición no válida.")
+        x = self._entrega(v, i)
+        if not x:
+            e = next((e for e in self._suyos(q) if e["id"] == d.get("escritorio")), None)
+            if not e:
+                raise Problema("Ese escritorio no existe.", 404)
+            await ent._cabe(e)
+            # Desde aquí, sin esperas
+            ent.vencer()
+            x = self._entrega(v, i)             # la misma petición dos veces a la vez
+        if not x:
+            if ent.guardando(e["id"]):
+                raise Problema("Ya se está guardando esa máquina.", 409)
+            self.s.libre(e["id"])
+            ahora = time.time()
+            p = {"id": secrets.token_hex(6), "titulo": lti.linea(d.get("titulo"), 60) or "Tarea de Moodle", "tipo": "moodle", "valor": i, "para": v["nombre"], "categoria": v["categoria"], "creado": ahora, "repetir": 0}
+            with self.acceso.transaccion():
+                self.a.hacer(f"INSERT INTO maquinas_pedidas({','.join(p)}) VALUES({','.join('?' * len(p))})", *p.values())
+                self.a.hacer("INSERT INTO lti_entregas VALUES(?,?,?,?)", i, v["id"], p["id"], q["id"])
+                t = ent._apuntar(p, q["id"], e, "alumno", hora if type(hora) is int and 0 < hora < ahora else ahora)
+            self.a.anotar(q["usuario"], f"Entrega su máquina «{e['nombre']}» en «{p['titulo']}», desde «{v['nombre']}»")
+            ent._lanzar(t)
+            x = self._entrega(v, i)
+        if not q or x["persona"] != q["id"]:
+            raise Problema("Esa entrega no existe.", 404)
+        return self._recibo(x)
+
+    async def _p_entrega(self, q, v, d):
+        x = self._entrega(v, d.get("peticion"))
+        if not x:
+            raise Problema("Esa entrega no existe.", 404)
+        return self._recibo(x)
+
+    async def _p_soltar(self, q, v, d):
+        """Moodle ya no las necesita. Si alguna se está guardando no se toca ninguna: el plugin lo repite más tarde."""
+        l = d.get("peticiones")
+        l = [x for i in (l if isinstance(l, list) else [])[:200] if (x := self._entrega(v, i))]
+        if any(self._recibo(x)["estado"] == "guardando" for x in l):
+            raise Problema("Se está guardando alguna máquina. Repítelo en un momento.", 409)
+        self.a.a_la_vez(*(o for x in l if (y := self.entregas.de({"id": x["pedida"]}, x["persona"])) for o in self.entregas._soltar(y)),
+                        *(o for x in l for o in (("DELETE FROM maquinas_entregadas WHERE pedida=?", x["pedida"]), ("DELETE FROM maquinas_pedidas WHERE id=?", x["pedida"]))))
+        if l:
+            self.a.anotar("portal", f"«{v['nombre']}» suelta {len(l)} máquinas entregadas")
+            await self.entregas._limpiar()
+        return {}
 
     # El navegador llega con un pase de un solo uso
     async def pase_llega(self, r):

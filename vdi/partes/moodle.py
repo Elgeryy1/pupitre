@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS lti_notas(actividad INTEGER NOT NULL REFERENCES lti_a
   nota REAL, comentario TEXT NOT NULL DEFAULT '', pub_nota REAL, pub_maximo REAL, pub_comentario TEXT, sello INTEGER NOT NULL DEFAULT 0, estado TEXT NOT NULL DEFAULT '',
   intentos INTEGER NOT NULL DEFAULT 0, proxima REAL NOT NULL DEFAULT 0, enviada REAL, error TEXT NOT NULL DEFAULT '', autor INTEGER REFERENCES personas(id) ON DELETE SET NULL, PRIMARY KEY(actividad,persona));
 CREATE INDEX IF NOT EXISTS lti_cola ON lti_notas(estado, proxima);
+CREATE TABLE IF NOT EXISTS lti_entregas(peticion TEXT NOT NULL, plataforma TEXT NOT NULL, pedida TEXT NOT NULL REFERENCES maquinas_pedidas(id) ON DELETE CASCADE, persona INTEGER NOT NULL, PRIMARY KEY(plataforma,peticion));
 CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NULL);
 """
     cada = 10
@@ -54,6 +55,8 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
 
     acceso = property(lambda self: self.p.por_nombre["acceso"])
     clase = property(lambda self: self.p.por_nombre["clase"])
+    practicas = property(lambda self: self.p.por_nombre["practicas"])
+    entregas = property(lambda self: self.p.por_nombre["entregas"])
 
     def rutas(self):
         n, d, a = (lambda f: solo("alumno", f)), (lambda f: solo("docente", f)), (lambda f: solo("admin", f))
@@ -544,9 +547,9 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
         if not e:
             raise Problema("Elige algo de la lista.")
         titulo, datos = texto(d.get("titulo") or e["titulo"], "el título", 100), {}
-        if e["tipo"] == "plantilla":            # el despliegue se crea con la primera entrada: si se cancela en Moodle, no queda nada
+        if e["tipo"] in ("plantilla", "practica"):          # el despliegue se crea con la primera entrada: si se cancela en Moodle, no queda nada
             datos = {k: d.get(k) for k in ("ram", "cpu", "red")}
-            self.clase._pieza(q, {**datos, "plantilla": e["id"]})
+            self.clase._pieza(q, {**datos, "plantilla": self.practicas.para_enlazar(q, e["id"])["plantilla"] if e["tipo"] == "practica" else e["id"]})
         i = secrets.token_hex(12)
         nuevo = {"type": "ltiResourceLink", "title": titulo, "custom": {"pupitre": i}, "window": {"targetName": "_blank"}}
         if x["con_nota"] and d.get("con_nota") is True:
@@ -580,7 +583,7 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
         c = self.a.uno("SELECT v.categoria||'/'||c.grupo g FROM lti_cursos c JOIN lti_plataformas v ON v.id=c.plataforma WHERE c.id=?", act["curso"])
         grupo = c and c["g"]
         try:
-            donde = self._escritorio(q, rec, rol, grupo) if rec["tipo"] in ("plantilla", "despliegue") else next(
+            donde = self._escritorio(q, rec, rol, grupo) if rec["tipo"] in ("plantilla", "practica", "despliegue") else next(
                 (u for y in self.p.partes if (u := y.abrir_enlace(q, rec["tipo"], rec["objeto"], rec["autor"]))), None)
         except Problema as err:
             log.warning("abrir «%s» desde el aula virtual: %s", rec["titulo"], err)
@@ -590,15 +593,19 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
         return suya or donde
 
     def _escritorio(self, q, rec, rol, grupo):
-        i = rec["objeto"]
-        if rec["tipo"] == "plantilla":
+        i, practica = rec["objeto"], None
+        if rec["tipo"] in ("plantilla", "practica"):
             autor = self.a.uno("SELECT * FROM personas WHERE id=? AND activa=1", rec["autor"])
             if not autor:
                 raise Fallo("sin")
-            pieza = self.clase._pieza(autor, {**json.loads(rec["datos"]), "plantilla": i})
+            if rec["tipo"] == "practica":
+                practica = self.practicas.para_enlazar(autor, i)
+            pieza = self.clase._pieza(autor, {**json.loads(rec["datos"]), "plantilla": practica["plantilla"] if practica else i})
             for y in self.p.partes:
                 y.antes_de_crear(autor, "despliegue", {"nombre": rec["titulo"], "piezas": [pieza]})
             i = self.clase._apuntar(autor, rec["titulo"][:50], "Enlazado desde el aula virtual", True, True, set(), [pieza])
+            if practica:
+                self.practicas.enlazar(autor, practica, i, pieza["id"])
             self.a.hacer("UPDATE lti_recursos SET tipo='despliegue', objeto=? WHERE id=?", i, rec["id"])
         x = self.a.uno("SELECT * FROM despliegues WHERE id=? AND borrando=0", i)
         autor = x and self.a.uno("SELECT * FROM personas WHERE id=? AND activa=1", x["dueno"])
@@ -647,7 +654,7 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
         act, c = self._actividad(r)
         rec = self.a.uno("SELECT * FROM lti_recursos WHERE id=?", act["recurso"])
         return web.json_response({
-            "id": act["id"], "titulo": act["titulo"], "curso": c["nombre"], "curso_id": c["id"], "grupo": c["grupo"], "lista": bool(c["lista"]), "mirado": c["mirado"], "fallo": c["fallo"], "maximo": MAXIMO, "con_nota": bool(act["columna"]), "recurso": rec and rec["titulo"],
+            "id": act["id"], "titulo": act["titulo"], "curso": c["nombre"], "curso_id": c["id"], "grupo": c["grupo"], "lista": bool(c["lista"]), "mirado": c["mirado"], "fallo": c["fallo"], "maximo": MAXIMO, "con_nota": bool(act["columna"]), "recurso": rec and rec["titulo"], "practica": self._reparto(rec),
             "alumnos": self.a.todos("SELECT p.id, p.nombre, n.nota, COALESCE(n.comentario,'') comentario, n.pub_nota*?/n.pub_maximo pub_nota, n.pub_comentario, COALESCE(n.estado,'') estado, COALESCE(n.error,'') error, n.sello publicada, n.enviada, "
                                     "(SELECT id FROM escritorios WHERE dueno=p.id AND despliegue=? AND estado NOT IN('papelera','desechando') ORDER BY creado LIMIT 1) escritorio "
                                     "FROM lti_miembros m JOIN personas p ON p.id=m.persona LEFT JOIN lti_notas n ON n.persona=p.id AND n.actividad=? WHERE m.curso=? AND m.rol='alumno' ORDER BY p.nombre", MAXIMO, rec["objeto"] if rec and rec["tipo"] == "despliegue" else "", act["id"], c["id"])})
@@ -695,15 +702,22 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
             return
         self.a.hacer("UPDATE lti_notas SET pub_nota=?, pub_maximo=?, pub_comentario=?, sello=?, estado='espera', intentos=0, proxima=0, error='', autor=? WHERE actividad=? AND persona=?", nota, maximo, com, max(int(time.time()), n["sello"] + 1), autor, act, q)
 
-    def publicar_nota(self, tipo, objeto, persona, nota, maximo, comentario, autor):
-        """Para otras partes, cuando un docente publica ahí. Devuelve en cuántas actividades se ha puesto en cola: 0 si no hay ninguna enlazada."""
-        l = self.a.todos("SELECT a.id FROM lti_actividades a JOIN lti_recursos r ON r.id=a.recurso JOIN lti_miembros m ON m.curso=a.curso WHERE r.tipo=? AND r.objeto=? AND m.persona=? AND m.rol='alumno' AND a.columna IS NOT NULL", tipo, str(objeto), persona)
-        for x in l:
-            self._borrador(x["id"], persona, round(nota * MAXIMO / maximo, 2), comentario)
-            self._a_la_cola(x["id"], persona, nota, maximo, comentario, autor)
+    def _reparto(self, rec):
+        """La práctica de lo enlazado. Con varias en el mismo despliegue no se sabe de cuál es la columna."""
+        l = self.a.todos("SELECT id FROM practica_repartos WHERE despliegue=?", rec["objeto"]) if rec and rec["tipo"] == "despliegue" else []
+        return l[0]["id"] if len(l) == 1 else None
+
+    def al_publicar(self, reparto, persona, nota, comentario, autor):
+        """Solo llega aquí lo que un docente ha aprobado y publicado en «Prácticas»; None es que la retira."""
+        l = [a for a in self.a.todos("SELECT a.id, r.tipo, r.objeto FROM lti_actividades a JOIN lti_recursos r ON r.id=a.recurso JOIN lti_miembros m ON m.curso=a.curso AND m.persona=? AND m.rol='alumno' "
+                                     "WHERE r.tipo='despliegue' AND r.objeto=? AND a.columna IS NOT NULL", persona, reparto["despliegue"]) if self._reparto(a) == reparto["id"]]
+        for a in l:
+            if nota is None and not self.a.uno("SELECT 1 FROM lti_notas WHERE actividad=? AND persona=? AND pub_nota IS NOT NULL", a["id"], persona):
+                continue
+            self._borrador(a["id"], persona, nota, comentario)
+            self._a_la_cola(a["id"], persona, nota, MAXIMO, comentario, autor["id"])
         if l:
             self._empujar()
-        return len(l)
 
     async def reintentar(self, r):
         """Vuelve a enviar las notas que fallaron"""
@@ -774,6 +788,6 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
         self.a.hacer("UPDATE lti_plataformas SET activa=0, categoria='' WHERE categoria=?", categoria)      # otra podría llamarse igual después
 
     def al_mudar(self, de, a):
-        for t in ("lti_identidades", "lti_miembros", "lti_puestos", "lti_notas"):
+        for t in ("lti_identidades", "lti_miembros", "lti_puestos", "lti_notas", "lti_entregas"):
             self.a.hacer(f"UPDATE OR IGNORE {t} SET persona=? WHERE persona=?", a["id"], de["id"])
         self.a.hacer("UPDATE lti_recursos SET autor=? WHERE autor=?", a["id"], de["id"])

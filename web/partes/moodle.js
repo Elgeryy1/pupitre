@@ -69,8 +69,8 @@ ganchos.puerta.push(async (r) => {
 
 // Notas --------------------------------------------------------------------------------------------------------------
 const chapa = (clase, texto) => h("span", { class: "chapa " + clase }, texto);
-const estadoNota = (x) => x.estado === "espera" ? chapa("paso", x.error ? "Reintentando" : "Enviando") : x.estado === "fallo" ? chapa("error", "No ha llegado") : x.estado === "enviada" ? chapa("listo", "En Moodle") : x.nota != null && chapa("", "Sin publicar");
-const cambiada = (x) => x.nota != null && (!x.estado || Math.abs(x.nota - x.pub_nota) > .001 || x.comentario !== x.pub_comentario);
+const estadoNota = (x) => x.estado === "espera" ? chapa("paso", x.error ? "Reintentando" : "Enviando") : x.estado === "fallo" ? chapa("error", "No ha llegado") : x.estado === "enviada" ? x.pub_nota == null ? chapa("", "Retirada") : chapa("listo", "En Moodle") : x.nota != null && chapa("", "Sin publicar");
+const cambiada = (x) => x.nota != null && (!x.estado || x.pub_nota == null || Math.abs(x.nota - x.pub_nota) > .001 || x.comentario !== x.pub_comentario);
 
 function ponerNota(a, x) {
   const guarda = async (publicar) => {
@@ -97,10 +97,11 @@ function verActividad(id) {
       a.con_nota && listas.length > 0 && h("button", { onclick: () => confirmar("Publicar las notas", `Se envían a Moodle ${cuantas} y el alumnado podrá verlas.`, "Publicar", () => hacer(publicar)) }, "Publicar " + cuantas)),
     a.fallo && h("p", { class: "nota" }, a.fallo),
     !a.con_nota && h("p", { class: "nota guia" }, "Moodle no ha dado una columna de notas a esta actividad. Si la quieres, edítala en Moodle, permite que la herramienta añada calificaciones y vuelve a abrirla."),
+    a.practica && h("p", { class: "nota guia" }, "Es una práctica: corrige en ", h("a", { href: "#practicas/" + a.practica }, "Prácticas"), ". Las notas que publiques allí llegan solas a Moodle."),
     !a.recurso && h("p", { class: "nota guia" }, "Esta actividad abre Pupitre, pero no un escritorio concreto. Para elegirlo, edítala en Moodle y pulsa «Seleccionar contenido»."),
     !a.alumnos.length ? vacio("Todavía no ha entrado nadie", "El alumnado aparece aquí cuando abre la actividad en Moodle.")
       : cuadro(["Alumnado", "Nota", "Comentario", "Envío", ""], a.alumnos.map((x) => [h("strong", {}, x.nombre), h("span", { class: "nota-puesta" }, x.nota != null ? num(x.nota) : "–"), h("div", { class: "coment" }, x.comentario),
-        h("div", {}, estadoNota(x), x.error && h("div", { class: "tenue" }, x.error), x.estado === "enviada" && h("div", { class: "tenue" }, cuando(x.enviada)), x.estado && cambiada(x) && h("div", { class: "tenue" }, `Publicada con un ${num(x.pub_nota)}. Hay cambios sin publicar.`)),
+        h("div", {}, estadoNota(x), x.error && h("div", { class: "tenue" }, x.error), x.estado === "enviada" && h("div", { class: "tenue" }, cuando(x.enviada)), x.estado && x.pub_nota != null && cambiada(x) && h("div", { class: "tenue" }, `Publicada con un ${num(x.pub_nota)}. Hay cambios sin publicar.`)),
         h("div", { class: "fila" }, x.escritorio && h("a", { class: "boton suave", href: "/consola?id=" + encodeURIComponent(x.escritorio) }, "Ver escritorio"), h("button", { class: "suave", onclick: () => ponerNota(a, x) }, x.nota != null ? "Cambiar nota" : "Poner nota"))]))];
 }
 function verMoodle() {

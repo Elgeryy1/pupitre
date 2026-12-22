@@ -17,6 +17,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Reparte varios escritorios a un grupo de una vez («Despliegues»), manda archivos y recoge entregas («Tareas»).
 - Comprueba prácticas dentro de cada escritorio y propone una nota («Prácticas»).
 - Recoge la máquina entera («Entregas»): el alumnado pulsa «Entregar mi máquina», el escritorio se apaga un momento, se copia y vuelve. Su docente abre una copia de usar y tirar, sin red, y lo entregado no cambia. Se guardan 90 días desde el plazo, con aviso una semana antes.
+- Se conecta a Moodle (LTI 1.3): el alumnado abre su escritorio desde el curso y las notas publicadas vuelven a Moodle.
 - Cuatro tipos de cuenta (alumnado, docente, gestión y administración), categorías, grupos, cuotas, altas por CSV y registro de actividad.
 - Redes de prácticas entre escritorios, reservas, horarios y límites de red y disco («Recursos»).
 - Abre el escritorio de cuatro formas: en el navegador con sonido, con un programa (SPICE: virt-viewer), por Escritorio remoto (RDP) o con un enlace directo sin cuenta.
@@ -148,6 +149,19 @@ Las prácticas se exportan a un archivo JSON con las órdenes dentro: no lo comp
 
 Un programa externo, con una clave de API de docente, puede leer los tipos (`GET /api/practicas/tipos`) y proponer criterios (`POST /api/practicas/{id}/propuestas`) o un comentario y una nota (`POST /api/repartos/{id}/propuestas`). Aceptar, aprobar y publicar solo se hace desde el portal.
 
+## Moodle
+
+Hace falta que el portal vaya cifrado (arriba, en «Acceso»): los navegadores no abren bien Pupitre desde Moodle sin HTTPS, y por ahí pasan sesiones y notas. Con autoridad propia, los equipos tienen que confiar en ella. Sin cifrar solo se admite `localhost`, para probar.
+
+1. En «Acceso», «Moodle», pulsa «Conectar». La pantalla da cada dato con su botón de copiar y dice en qué casilla de Moodle va. Lo hace una vez quien administra los dos sitios.
+2. En su curso, cada docente añade una actividad «Pupitre» y pulsa «Seleccionar contenido»: una plantilla, un despliegue, una práctica o una entrega de máquina.
+3. Al abrirla, cada persona entra con su cuenta y recibe su escritorio. La primera vez se crea la cuenta o se une la que ya tenía, con su contraseña. Nunca se une por el correo.
+4. En «Moodle» o en «Prácticas», el docente pone la nota. Solo sale hacia Moodle al publicarla.
+
+Las cuentas que llegan de Moodle son de alumnado o docentes de la categoría elegida, nunca de gestión ni de administración. Si Pupitre no llega a Moodle, se puede pegar su clave pública y entrar igual, pero no enviar notas. Quien deja el curso pierde el grupo cuando se revisa la lista.
+
+El plugin de Moodle para entregar la máquina en una tarea se conecta aparte: menú de la conexión, «Plugin de entregas».
+
 ## Pruebas
 
 ```sh
@@ -177,6 +191,7 @@ bash pruebas/instancia.sh quitar prueba
 | `real_clase`, `real_recursos` | Aula, despliegues, tareas, redes, reservas y límites |
 | `real_practicas` | Una práctica entera: probarla, repartirla, corregir a dos personas y publicar. Con `RAM=3072 PAPELERA=no` |
 | `real_entregas_web` | Pedir, entregar, abrir y devolver una máquina |
+| `real_lti` | Moodle de pruebas en el mismo equipo: conectar, enlazar, entrar, notas y entregas del plugin. Su instancia, en la cabecera |
 | `real_visores` | Sonido, SPICE, RDP y enlaces |
 | `real_asistente` | El servidor MCP con un cliente sin modelo: clase, órdenes, pantalla, puntos, tarea y lo que no se permite. Su entorno, en la cabecera |
 

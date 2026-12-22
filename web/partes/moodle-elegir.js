@@ -30,7 +30,7 @@ function lista(d) {
     elige("red", "Red", [["internet", "Con internet, sin acceso a la red del centro"], ["aislada", "Sin red"]], "internet"));
   const titulo = h("input", { id: "titulo", maxlength: 100 }), nota = h("input", { type: "checkbox", checked: d.con_nota });
   const detalle = h("div", { hidden: true }, h("label", { for: "titulo" }, "Título en el curso"), titulo, equipo, d.con_nota && h("label", { class: "casilla" }, nota, "Con nota: crear su columna en el libro de calificaciones"));
-  const fila = (x) => h("label", {}, h("input", { type: "radio", name: "que", checked: x === elegido, onchange: () => { elegido = x; detalle.hidden = false; equipo.hidden = x.tipo !== "plantilla"; titulo.value = x.titulo; } }), h("span", {}, x.titulo, x.detalle && h("small", {}, x.detalle)));
+  const fila = (x) => h("label", {}, h("input", { type: "radio", name: "que", checked: x === elegido, onchange: () => { elegido = x; detalle.hidden = false; equipo.hidden = !["plantilla", "practica"].includes(x.tipo); titulo.value = x.titulo; } }), h("span", {}, x.titulo, x.detalle && h("small", {}, x.detalle)));
   function filas() {
     const t = llano(busca.value.trim()), l = d.lista.filter((x) => llano(x.titulo + " " + (x.detalle || "")).includes(t));
     que.replaceChildren(...[...new Set(l.map((x) => x.clase))].map((c) => h("section", {}, h("h2", {}, c), h("div", { class: "filas" }, l.filter((x) => x.clase === c).map(fila)))), ...(l.length ? [] : [h("p", { class: "tenue" }, "Nada coincide.")]));

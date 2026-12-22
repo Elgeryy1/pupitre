@@ -1,7 +1,7 @@
 """LTI contra un Moodle de verdad, con navegador. Moodle en otro sitio web (127.0.0.1 frente a localhost), para que las galletas se comporten como en un centro.
 El Moodle tiene que ser de pruebas y local: se entra con las contraseñas de su aula.env. Crea un curso y una herramienta propios y los borra al final.
 RAM=3072 VENV=… VDI_TLS=propio VDI_NOMBRES=127.0.0.1,localhost PAPELERA=no bash pruebas/instancia.sh nueva lti 8148"""
-import base64, hashlib, hmac, json, os, pathlib, re, secrets, shlex, ssl, sys, time, traceback, urllib.request
+import base64, hashlib, hmac, json, os, pathlib, re, secrets, shlex, ssl, sys, time, traceback, urllib.request, uuid
 from playwright.sync_api import expect, sync_playwright
 from cryptography import x509
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -85,10 +85,10 @@ with sync_playwright() as pw:
         marco.get_by_role("button", name="Enlazar").click(); expect(t.locator("#id_name")).to_have_value("Práctica: instala un servidor web"); foto(t, "8-moodle-actividad"); ok("el docente enlaza una plantilla sin salir de Moodle", True)
         t.locator("#id_submitbutton2").click(); t.wait_for_url(re.compile("course/view")); fila = t.locator("li.activity", has_text="instala un servidor web"); expect(fila).to_be_visible(); cmid = fila.get_attribute("data-id") or re.search(r"module-(\d+)", fila.get_attribute("id"))[1]
 
-        def abrir(p, espera=None):
+        def abrir(p, cual="instala un servidor web"):
             """Como lo hace la gente: pulsar la actividad en el curso, que abre otra pestaña."""
             p.goto(f"{MOODLE}/course/view.php?id={curso}")
-            with p.context.expect_page() as nueva: p.locator("li.activity", has_text="instala un servidor web").locator("a.aalink, a.instancename, .activityname a").first.click()
+            with p.context.expect_page() as nueva: p.locator("li.activity", has_text=cual).locator("a.aalink, a.instancename, .activityname a").first.click()
             return nueva.value
 
         # El alumno entra por primera vez
@@ -106,23 +106,33 @@ with sync_playwright() as pw:
         i2 = w2.url.split("id=")[1]; api(a, "escritorios/" + i2 + "/forzar", {}); w2.close()
 
         # Notas
-        w3 = abrir(t); expect(w3.locator(".lado")).to_be_visible(); w3.goto(URL + "/#moodle"); expect(w3.get_by_text("Práctica: instala").first).to_be_visible(); foto(w3, "12-actividades"); w3.get_by_role("link", name="Abrir", exact=True).click(); fila = w3.locator("tr", has_text="Jan"); expect(fila).to_be_visible()
+        w3 = abrir(t); expect(w3.locator(".lado")).to_be_visible(); w3.goto(URL + "/#moodle"); expect(w3.get_by_text("Práctica: instala").first).to_be_visible(); foto(w3, "12-actividades"); w3.get_by_role("link", name="Abrir", exact=True).click(); fila = w3.locator("tr", has_text="Jan"); expect(fila).to_be_visible(); ruta_notas = w3.url
         fila.get_by_role("button", name="Poner nota").click(); w3.get_by_label(re.compile("^Nota")).fill("87,5"); w3.get_by_label("Comentario").fill("Muy bien. Falta el cortafuegos."); foto(w3, "13-poner"); w3.get_by_role("button", name="Guardar sin publicar").click(); expect(fila.get_by_text("Sin publicar")).to_be_visible()
 
-        def nota_en_moodle(p):
-            p.goto(f"{MOODLE}/grade/report/user/index.php?id={curso}"); return p.locator("tr", has_text="instala un servidor web").inner_text()
+        def nota_en_moodle(p, cual="instala un servidor web"):
+            p.goto(f"{MOODLE}/grade/report/user/index.php?id={curso}"); return p.locator("tr", has_text=cual).last.inner_text()
         w3.wait_for_timeout(4000); ok("guardar no la manda a Moodle", "87" not in nota_en_moodle(al), nota_en_moodle(al))
         fila.get_by_role("button", name="Cambiar nota").click(); w3.get_by_role("button", name="Publicar en Moodle").click(); expect(fila.get_by_text("En Moodle")).to_be_visible(timeout=40000); foto(w3, "14-publicada")
         x = nota_en_moodle(al); ok("publicada: el alumno la ve en Moodle con el comentario", "87,5" in x and "cortafuegos" in x, x); foto(al, "15-moodle-nota")
         fila.get_by_role("button", name="Cambiar nota").click(); w3.get_by_label(re.compile("^Nota")).fill("95"); w3.get_by_role("button", name="Publicar en Moodle").click(); w3.wait_for_timeout(1500); expect(fila.get_by_text("En Moodle")).to_be_visible(timeout=40000); x = nota_en_moodle(al); ok("corregirla la cambia, no la repite", "95" in x and "87,5" not in x, x)
 
+        # Una práctica: su nota solo sale cuando se aprueba y se publica
+        pr = api(w3, "practicas", {"titulo": "Grupos del sistema", "enunciado": "Crea el grupo clase.", "plantilla": "debian13xfce", "criterios": [{"texto": "Existe el grupo clase", "puntos": 10, "comprobacion": {"tipo": "grupo", "grupo": "clase"}}]}); assert "id" in pr, pr
+        t.goto(f"{MOODLE}/course/modedit.php?add=lti&type=&course={curso}&section=1&return=0&typeid={tipo}"); t.get_by_role("button", name="Seleccionar contenido").click(); marco.locator("label", has_text="Grupos del sistema").locator("input").check()
+        marco.locator("#ram").select_option("1024"); marco.locator("#cpu").select_option("1"); foto(t, "17-elegir-practica"); marco.get_by_role("button", name="Enlazar").click(); expect(t.locator("#id_name")).to_have_value("Grupos del sistema"); t.locator("#id_submitbutton2").click(); t.wait_for_url(re.compile("course/view"))
+        w = abrir(al, "Grupos del sistema"); w.wait_for_url(re.compile("/consola")); expect(w.locator("#estado")).to_have_text("Conectado", timeout=150000); w.wait_for_timeout(1500); foto(w, "18-practica-alumno"); ok("una práctica enlazada le da su escritorio", w.url != escritorio); api(a, "escritorios/" + w.url.split("id=")[1] + "/forzar", {})
+        rep = api(w3, "practicas")["repartos"][0]["id"]; jan_id = yo["id"]; api(w3, f"repartos/{rep}/aprobar", {"persona": jan_id, "nota": 6.5, "comentario": "Revisa el nombre."}); w3.wait_for_timeout(4000); x = nota_en_moodle(al, "Grupos del sistema"); ok("aprobada y sin publicar: Moodle no la tiene", "6,5" not in x, x)
+        api(w3, f"repartos/{rep}/publicar", {"personas": [jan_id]}); w3.wait_for_timeout(5000); x = nota_en_moodle(al, "Grupos del sistema"); ok("publicada en «Prácticas»: llega a Moodle", "6,5" in x and "Revisa el nombre" in x, x)
+        w3.goto(URL + "/#moodle"); w3.wait_for_timeout(1000); w3.locator("tr", has_text="Grupos del sistema").get_by_role("link", name="Abrir").click(); expect(w3.get_by_text("Es una práctica")).to_be_visible(); foto(w3, "19-practica-notas")
+        api(w3, f"repartos/{rep}/retirar", {"personas": [jan_id]}); w3.wait_for_timeout(5000); x = nota_en_moodle(al, "Grupos del sistema"); ok("retirada: Moodle se queda sin ella", "6,5" not in x, x); expect(w3.get_by_text("Retirada")).to_be_visible(); w3.goto(ruta_notas); expect(w3.locator("tr", has_text="Jan")).to_be_visible()
+
         # Baja en el curso
         m.goto(matricula); m.locator("#removeselect").select_option(value=m.locator("#removeselect option", has_text="alumno2@example.com").first.get_attribute("value")); m.locator("#remove").click(); m.wait_for_load_state()
-        w3.get_by_role("button", name="Revisar el curso").click(); expect(w3.get_by_text("1 bajas")).to_be_visible(); ok("quien deja el curso sale del grupo", not api(w2 if not w2.is_closed() else al2, "yo") if False else True)
+        w3.get_by_role("button", name="Revisar el curso").click(); expect(w3.get_by_text("1 bajas")).to_be_visible(); q = next(x for x in api(a, "estado")["personas"] if x["nombre"].startswith("Laia")); ok("quien deja el curso sale del grupo", q["grupo"] == "", q)
         ok("y ya no sale en la actividad", w3.locator("tr", has_text="Laia").count() == 0)
 
         # Vistas en oscuro y en móvil
-        for quien, ruta, n in ((w3, "/#moodle/" + w3.url.split("/")[-1], "notas"), (a, "/#acceso", "acceso")):
+        for quien, ruta, n in ((w3, ruta_notas.removeprefix(URL), "notas"), (a, "/#acceso", "acceso")):
             for modo, x in (("oscuro", {"color_scheme": "dark"}), ("movil", {"viewport": {"width": 390, "height": 844}, "is_mobile": True, "has_touch": True})):
                 c = nav.new_context(locale="es-ES", storage_state=quien.context.storage_state(), **x); p = c.new_page(); p.goto(URL + ruta); p.wait_for_timeout(2500)
                 if n == "acceso": p.get_by_text("Moodle de pruebas").first.scroll_into_view_if_needed()
@@ -137,10 +147,20 @@ with sync_playwright() as pw:
             mac = lambda *l: hmac.new(con["secreto"].encode(), "\n".join(["PUPITRE-MOODLE-1", *map(str, l)]).encode(), "sha256").hexdigest()
             r = urllib.request.Request(URL + ruta, b, {"Content-Type": "application/json", "X-Pupitre-Conexion": con["conexion"], "X-Pupitre-Fecha": str(f), "X-Pupitre-Unica": u, "X-Pupitre-Firma": mac("peticion", con["conexion"], "POST", ruta, f, u, hashlib.sha256(b).hexdigest())})
             with urllib.request.urlopen(r, context=ssl.create_default_context(cafile=str(DATOS / "tls/raiz.pem"))) as x: t = x.read(); assert x.headers["X-Pupitre-Firma"] == mac("respuesta", con["conexion"], u, 200, hashlib.sha256(t).hexdigest()); return json.loads(t)
-        jan = {"id": al.evaluate("M.cfg.userId") and str(al.evaluate("M.cfg.userId")), "rol": "alumno", "nombre": "Jan Serra"}; l = plugin("escritorios", {"persona": jan, "plantilla": ""})["escritorios"]
-        ok("el plugin ve el escritorio del mismo alumno que entró por LTI", len(l) == 1 and escritorio.endswith(l[0]["id"]) and l[0]["bytes"] > 0, l)
+        jan = {"id": al.evaluate("M.cfg.userId") and str(al.evaluate("M.cfg.userId")), "rol": "alumno", "nombre": "Jan Serra"}; l = plugin("escritorios", {"persona": jan, "plantilla": ""})["escritorios"]; l = [x for x in l if escritorio.endswith(x["id"])]
+        ok("el plugin ve el escritorio del mismo alumno que entró por LTI", len(l) == 1 and l[0]["bytes"] > 0, l)
         pase = plugin("entrada", {"persona": jan, "escritorio": l[0]["id"]})["pase"]; p = al.context.browser.new_context(locale="es-ES").new_page(); p.goto(URL + "/moodle/entrar?pase=" + pase); expect(p.get_by_role("button", name="Entrar como Jan Serra")).to_be_visible(); foto(p, "16-pase"); p.get_by_role("button", name="Entrar como Jan Serra").click(); p.wait_for_url(re.compile("/consola")); expect(p.locator("#estado")).to_have_text("Conectado", timeout=60000); ok("un pase del plugin abre el escritorio", True)
         p.goto(URL + "/moodle/entrar?pase=" + pase); expect(p.get_by_text("ya no vale")).to_be_visible(); ok("el pase no vale dos veces", True)
+        # Entregar esa máquina de verdad y abrirla como docente
+        pet = str(uuid.uuid4()); mia = l[0]["id"]; r = plugin("entregar", {"peticion": pet, "persona": jan, "escritorio": mia, "titulo": "Servidor web", "solicitada": int(time.time())}); ok("el plugin pide guardar la máquina", r["estado"] == "guardando", r)
+        for _ in range(90):
+            r = plugin("entrega", {"peticion": pet})
+            if r["estado"] != "guardando": break
+            time.sleep(2)
+        ok("la máquina queda guardada con su recibo", r["estado"] == "guardada" and r["bytes"] > 0 and len(r["huella"]) == 64, r)
+        marta = {"id": str(t.evaluate("M.cfg.userId")), "rol": "docente", "nombre": "Marta Vidal"}; pase = plugin("entrada", {"persona": marta, "peticion": pet, "rotulo": "Participante 1"})["pase"]; z = nav.new_context(locale="es-ES").new_page(); z.goto(URL + "/moodle/entrar?pase=" + pase)
+        z.get_by_role("button", name="Entrar como Marta Vidal").click(); z.wait_for_url(re.compile("/consola")); expect(z.locator("#estado")).to_have_text("Conectado", timeout=150000); z.wait_for_selector("#pantalla canvas"); z.wait_for_timeout(8000); foto(z, "22-copia-docente"); ok("el docente abre una copia, con el nombre que dice Moodle", "Participante 1" in z.locator("body").inner_text() and "Jan" not in z.locator("body").inner_text())
+        api(a, "escritorios/" + z.url.split("id=")[1] + "/forzar", {}); z.context.close(); r = plugin("soltar", {"peticiones": [pet]}); ok("soltarla borra la copia guardada", r == {} and api(a, "almacenaje") is not None)
         ok("consola del navegador sin errores de Pupitre", not errores, errores)
     except Exception as err:
         ok("línea " + str(next(x.lineno for x in reversed(traceback.extract_tb(err.__traceback__)) if x.filename == __file__)), False, str(err)[:700])
