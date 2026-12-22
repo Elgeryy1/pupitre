@@ -57,7 +57,8 @@ function corte(titulo, texto, boton, hacer) {
 async function conectar() {
   clearTimeout(espera); clearInterval(cuenta);
   if (rfb) return;
-  try { await consultar(); } catch { return reintentar("El portal no responde"); }
+  try { await consultar(); } catch (e) { return reintentar(e.codigo ? e.message.replace(/\.$/, "") : "El portal no responde"); }
+  if (rfb) return;                                    // mientras se preguntaba, otra pulsación ya la ha abierto
   if (!info) $("reinicio").hidden = true;
   if (!info) return libre ? corte("Este enlace ya no sirve", "Ha caducado o lo han desactivado. Pide otro a quien te lo dio.") : corte("Este escritorio no está disponible", "Puede que se haya eliminado o que no sea tuyo.");
   if (info.estado === "apagado" || info.estado === "error") {
@@ -69,8 +70,8 @@ async function conectar() {
       $("corte-boton").disabled = false;
     });
   }
-  if (!["listo", "arrancando"].includes(info.estado)) {
-    const que = { creando: "Preparando el escritorio…", restaurando: "Restaurando…", apagando: "Apagando…", guardando: "Guardando la plantilla…", borrando: "Eliminando…" }[info.estado];
+  if (!["listo", "arrancando", "apagando"].includes(info.estado)) {      // al apagarse puede preguntar si se guarda lo que hay a medias
+    const que = { creando: "Preparando el escritorio…", restaurando: "Restaurando…", guardando: "Guardando la plantilla…", borrando: "Eliminando…" }[info.estado];
     corte(que || "Un momento…", "Se abrirá solo."); espera = setTimeout(conectar, 1000); return;
   }
   if (propio() && info.visores && !info.visores.includes("navegador")) {
@@ -78,12 +79,12 @@ async function conectar() {
     return corte("Este escritorio no se abre en el navegador", v ? "Ábrelo con el programa que permite." : "Pregunta a quien te lo dio cómo se abre.", v && COMO[v], () => abrirCon(v));
   }
   $("corte").hidden = true; decir(info.estado === "arrancando" ? "Arrancando…" : "Conectando…"); $("pantalla").replaceChildren();
-  const esta = rfb = new RFB($("pantalla"), base + "/pantalla", { wsProtocols: protocolos });
+  let entro = false; const esta = rfb = new RFB($("pantalla"), base + "/pantalla", { wsProtocols: protocolos });
   rfb.scaleViewport = true; rfb.background = "#10272d"; aplicar();
-  rfb.addEventListener("connect", () => { intento = 0; $("red").hidden = true; decir("Conectado"); if (!panelAbierto()) rfb.focus(); if (sonido.quiere) sonido.conectar(); avisa("conectado"); });
+  rfb.addEventListener("connect", () => { entro = true; intento = 0; $("red").hidden = true; decir(info.estado === "apagando" ? "Apagando…" : "Conectado"); if (!panelAbierto()) rfb.focus(); if (sonido.quiere) sonido.conectar(); avisa("conectado"); });
   rfb.addEventListener("clipboard", (e) => { $("texto").value = e.detail.text; if (auto()) navigator.clipboard.writeText(ultimo = e.detail.text).catch(() => {}); });
   rfb.addEventListener("desktopsize", medir); rfb.addEventListener("capabilities", medir);
-  rfb.addEventListener("disconnect", () => { if (rfb !== esta) return; rfb = null; avisa("cortado"); reintentar("Se ha cortado la conexión"); });
+  rfb.addEventListener("disconnect", () => { if (rfb !== esta) return; rfb = null; avisa("cortado"); reintentar(entro ? "Se ha cortado la conexión" : info?.mirando >= 6 ? "Hay demasiadas conexiones a este escritorio" : "El portal responde, pero no deja abrir la pantalla"); });
 }
 // La espera crece hasta 10 s y siempre se ve, con un botón para no esperar.
 function reintentar(que) {
@@ -114,15 +115,17 @@ RFB.messages.extendedClipboardProvide = (sock, _, [texto]) => {
   const z = new Deflator().deflate(d), m = new Uint8Array(4 + z.length); m[0] = 0x10; m[3] = 1; m.set(z, 4);
   RFB.messages.clientCutText(sock, m, true);
 };
+const TOPE = 500000, largo = "Es demasiado largo para el portapapeles. Pásalo en un archivo.";      // con más de 1 MB, el servidor corta la pantalla
+let lee = false; navigator.permissions?.query({ name: "clipboard-read" }).then(() => { lee = true; }).catch(() => {});      // Firefox y Safari no dejan leerlo sin preguntar cada vez: allí se pega a mano
 const auto = () => isSecureContext && !!navigator.clipboard && $("auto").checked && propio() && !$("mirar").checked;
 $("auto").checked = guardado("auto", "1") === "1"; $("auto").onchange = () => guardar("auto", $("auto").checked ? "1" : "");
 $("auto-caja").hidden = !isSecureContext; $("auto-no").hidden = isSecureContext;
 async function traer() {       // al volver a la página, lo copiado fuera entra en el escritorio
-  if (!rfb || !auto() || !document.hasFocus()) return;
-  const t = await navigator.clipboard.readText().catch(() => ""); if (t && t !== ultimo) { ultimo = t; rfb?.clipboardPasteFrom(t); $("texto").value = t; }
+  if (!rfb || !lee || !auto() || !document.hasFocus()) return;
+  const t = await navigator.clipboard.readText().catch(() => ""); if (t && t !== ultimo) { ultimo = t; if (t.length > TOPE) return decir(largo); rfb?.clipboardPasteFrom(t); $("texto").value = t; }
 }
 addEventListener("focus", traer); $("pantalla").addEventListener("pointerenter", traer);
-$("enviar").onclick = () => { rfb?.clipboardPasteFrom($("texto").value); panel("portapapeles", false); decir("Texto enviado. Pégalo con Ctrl+V."); setTimeout(() => { if (rfb) decir("Conectado"); }, 4000); };
+$("enviar").onclick = () => { if ($("texto").value.length > TOPE) return decir(largo); rfb?.clipboardPasteFrom($("texto").value); panel("portapapeles", false); decir("Texto enviado. Pégalo con Ctrl+V."); setTimeout(() => { if (rfb) decir("Conectado"); }, 4000); };
 
 // Imagen y tamaño
 const CALIDAD = { nitida: [9, 2], normal: [7, 1], fluida: [2, 6] };
@@ -183,6 +186,7 @@ $("reinicio").onclick = () => {
     h("button", { class: "fuerte", onclick: async () => { d.close(); try { await accion("reiniciar"); decir("Arrancando…"); } catch (e) { decir(e.message); } } }, "Reiniciar")));
 };
 
+$("completa").hidden = !document.fullscreenEnabled;       // en un iPhone no existe
 $("completa").onclick = async () => {
   if (document.fullscreenElement) return document.exitFullscreen();
   await document.documentElement.requestFullscreen(); navigator.keyboard?.lock?.().catch(() => {}); rfb?.focus();
@@ -195,7 +199,7 @@ document.documentElement.dataset.tema = localStorage.getItem("tema") || (matchMe
 if (libre) { $("volver").hidden = $("corte-volver").hidden = true; addEventListener("hashchange", () => location.reload()); }
 // Si el portal no contesta tres veces seguidas, la imagen está parada aunque el navegador no se haya enterado del corte.
 let fallos = 0;
-setInterval(() => { if (rfb) consultar().then((e) => { fallos = 0; if (e?.estado === "listo" && $("estado").textContent === "Arrancando…") decir("Conectado"); })
+setInterval(() => { if (rfb) consultar().then((e) => { fallos = 0; if (e?.estado === "apagando") decir("Apagando…"); if (e?.estado === "listo" && $("estado").textContent === "Arrancando…") decir("Conectado"); })
   .catch((e) => { if (e.codigo || !rfb || ++fallos < 3) return; fallos = 0; const v = rfb; rfb = null; avisa("cortado"); v.disconnect(); reintentar("Se ha cortado la conexión"); }); }, 5000);
 if (!libre) try { preparar(paraPartes); } catch (e) { console.error(e); }
 conectar();
