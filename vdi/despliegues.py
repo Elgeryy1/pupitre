@@ -172,6 +172,7 @@ class Despliegues:
 
     # Peticiones
     async def despliegue_nuevo(self, r):
+        """Reparte escritorios: nombre, detalle, para [{con, valor}], piezas [{nombre, plantilla, ram, cpu, red}], visible, restaurable, encender."""
         d, p = await self.cuerpo(r), self.quien(r)
         nombre, detalle = texto(d.get("nombre"), "el nombre", 50), texto(d.get("detalle") or "", "la descripción", 200, vacio=True)
         para = self._para(p, d.get("para"))
@@ -191,6 +192,7 @@ class Despliegues:
         return web.json_response({"id": i, **res}, status=201)
 
     async def despliegue_borrar(self, r):
+        """Elimina un despliegue con sus escritorios."""
         d = self.el_despliegue(self.quien(r), r.match_info["id"], True)
         self.a.hacer("UPDATE despliegues SET borrando=1 WHERE id=?", d["id"])
         self.anotar(r, f"Elimina el despliegue «{d['nombre']}» con sus escritorios")
@@ -249,11 +251,13 @@ class Despliegues:
                 self.a.hacer(f"UPDATE {t} SET {c}=? WHERE {c}=?", a["id"], de["id"])
 
     async def docentes(self, r):
+        """Docentes con quienes compartir un despliegue."""
         p = self.quien(r)
         return web.json_response(self.a.todos("SELECT id, nombre, grupo FROM personas WHERE rol<>'alumno' AND activa=1 AND id<>? AND (? OR categoria=?) ORDER BY nombre",
                                               p["id"], int(p["rol"] == "admin"), p["categoria"]))
 
     async def despliegue_accion(self, r):
+        """encender, apagar, forzar, restaurar, faltan, ver, editar, anadir, quitar, codocentes, dueno, pieza, quitar-pieza o enlaces."""
         que, p, d = r.match_info["accion"], self.quien(r), await self.cuerpo(r)
         f = {"faltan": self._ac_faltan, "encender": self._ac_bloque, "apagar": self._ac_bloque, "forzar": self._ac_bloque, "restaurar": self._ac_bloque,
              "ver": self._ac_ver, "editar": self._ac_editar, "anadir": self._ac_anadir, "quitar": self._ac_quitar, "codocentes": self._ac_codocentes,

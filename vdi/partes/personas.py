@@ -186,6 +186,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
 
     # Categorías
     async def categorias(self, r):
+        """Categorías con sus grupos y su política de contraseñas."""
         yo = self.yo(r)
         res = self.a.todos("SELECT c.*, (SELECT COUNT(*) FROM personas WHERE categoria=c.id) personas, (SELECT COUNT(*) FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE p.categoria=c.id AND e.estado NOT IN('papelera','desechando')) escritorios, "
                            "EXISTS(SELECT 1 FROM bajas WHERE tipo='categoria' AND clave=c.id) baja FROM categorias c WHERE ? OR c.id=? ORDER BY c.nombre", int(yo["rol"] == "admin"), yo["categoria"])
@@ -200,6 +201,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return nombre
 
     async def categoria_nueva(self, r):
+        """Crea una categoría: nombre, detalle."""
         d = await self.w.cuerpo(r)
         nombre, detalle = self._nombre_categoria(d.get("nombre")), texto(d.get("detalle") or "", "la descripción", 255, vacio=True)
         base = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", nombre).encode("ascii", "ignore").decode().lower())[:30].strip("-") or "categoria"
@@ -212,6 +214,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return web.json_response({"id": cid}, status=201)
 
     async def categoria_editar(self, r):
+        """Cambia una categoría: nombre, detalle."""
         d, c = await self.w.cuerpo(r), self.categoria(self.yo(r), r.match_info["cid"])
         nombre, detalle = self._nombre_categoria(d.get("nombre"), c["id"]), texto(d.get("detalle") or "", "la descripción", 255, vacio=True)
         self.a.hacer("UPDATE categorias SET nombre=?, detalle=? WHERE id=?", nombre, detalle, c["id"])
@@ -227,9 +230,11 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
                 "escritorios": n("escritorios e JOIN personas p ON p.id=e.dueno WHERE " + de), **{t: self.cuotas.contar(t, de, [c]) for t in cuotas.TABLAS.values()}}
 
     async def categoria_arrastre(self, r):
+        """Lo que se borraría con una categoría."""
         return web.json_response(self.arrastre(self.categoria(self.yo(r), r.match_info["cid"])["id"]))
 
     async def categoria_borrar(self, r):
+        """Elimina una categoría con todo lo suyo: confirma (su nombre)."""
         d, yo = await self.w.cuerpo(r), self.yo(r)
         c = self.categoria(yo, r.match_info["cid"])
         if c["id"] == "general":
@@ -262,9 +267,11 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
             raise Problema("Esa contraseña no vale. " + self.explicar(x))
 
     async def politica_ver(self, r):
+        """Política de contraseñas de una categoría."""
         return web.json_response(self.politica(self.categoria(self.yo(r), r.match_info["cid"])["id"]))
 
     async def politica_poner(self, r):
+        """Cambia la política: largo, minuscula, mayuscula, numero, simbolo, sin_usuario, dias."""
         d, c = await self.w.cuerpo(r), self.categoria(self.yo(r), r.match_info["cid"])
         if (set(d) != set(POLITICA) or any(type(d[k]) is not type(v) for k, v in POLITICA.items()) or not 10 <= d["largo"] <= 64
                 or d["dias"] and not 30 <= d["dias"] <= 1000):
@@ -275,6 +282,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
 
     # Grupos
     async def grupos(self, r):
+        """Grupos, con sus docentes y cuántas personas tienen."""
         yo, res = self.yo(r), []
         for c in self.a.todos("SELECT * FROM categorias WHERE ? OR id=? ORDER BY nombre", int(yo["rol"] == "admin"), yo["categoria"]):
             cuentas = {x["grupo"]: x for x in self.a.todos(
@@ -291,6 +299,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return web.json_response(res)
 
     async def grupo_nuevo(self, r):
+        """Crea un grupo: categoria, nombre, detalle."""
         d, yo = await self.w.cuerpo(r), self.yo(r)
         c = self.categoria(yo, d.get("categoria") or yo["categoria"])["id"]
         nombre, detalle = self.grupo(c, d.get("nombre"), vacio=False), texto(d.get("detalle") or "", "la descripción", 255, vacio=True)
@@ -324,6 +333,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
                 x.al_cambiar_grupo(c, viejo, nuevo)
 
     async def grupo_editar(self, r):
+        """Cambia un grupo: categoria, nombre, nuevo (el nombre que tendrá), detalle."""
         d = await self.w.cuerpo(r)
         c, viejo = self.grupo_mio(self.yo(r), d)
         nuevo, detalle = texto(d.get("nuevo"), "el nombre del grupo", 30), texto(d.get("detalle") or "", "la descripción", 255, vacio=True)
@@ -336,6 +346,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return web.json_response({"nombre": nuevo})
 
     async def grupo_docentes(self, r):
+        """Quién da clase a un grupo: categoria, nombre, personas."""
         d = await self.w.cuerpo(r)
         c, g = self.grupo_mio(self.yo(r), d)
         ids = lista(d.get("personas"))
@@ -351,6 +362,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return web.json_response({"ok": True})
 
     async def grupo_mover(self, r):
+        """Mueve a todo un grupo: categoria, nombre, destino."""
         d = await self.w.cuerpo(r)
         c, g = self.grupo_mio(self.yo(r), d)
         destino = self.grupo(c, d.get("destino"), vacio=False)
@@ -384,6 +396,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
 
     # Cuentas
     async def cuentas(self, r):
+        """Cuentas que alcanzas."""
         return web.json_response(self.listar(self.yo(r)))
 
     def listar(self, yo):
@@ -455,6 +468,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
             f"{que} {', '.join(l) or 'ninguno'}" for t, que in (("secundarios", "otros grupos"), ("docencia", "grupos que lleva")) if (l := suyos(t)) != antes[t]]
 
     async def persona_editar(self, r):
+        """Cambia una cuenta: nombre, grupo, categoria, rol, activa, secundarios, docencia."""
         d, p = await self.w.cuerpo(r), self.p.otra(r)
         if set(d) - {"nombre", "grupo", "categoria", "rol", "activa", "secundarios", "docencia"}:
             raise Problema("Petición no válida.")
@@ -463,6 +477,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return web.json_response({"ok": True})
 
     async def persona_borrar(self, r):
+        """Elimina una cuenta: destino (quién se queda sus escritorios) o escritorios."""
         d, p, yo = await self.w.cuerpo(r), self.p.otra(r), self.yo(r)
         es, t = self.a.todos("SELECT * FROM escritorios WHERE dueno=?", p["id"]), d.get("destino")
         if t is not None:                   # sus escritorios pasan a otra cuenta
@@ -479,12 +494,14 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return web.json_response({"ok": True}, status=202)
 
     async def persona_sesiones(self, r):
+        """Cierra las sesiones de una cuenta."""
         p = self.p.otra(r)
         n = self.a.hacer("DELETE FROM sesiones WHERE persona=?", p["id"]).rowcount
         self.p.anotar(r, f"Cierra las sesiones de {p['usuario']}")
         return web.json_response({"hechos": n})
 
     async def bloque(self, r):
+        """Lo mismo a varias cuentas: ids, accion (activar, desactivar, grupo, anadir, quitar, sesiones, claves o borrar), valor."""
         d, yo = await self.w.cuerpo(r), self.yo(r)
         ids, que, valor = lista(d.get("ids")), d.get("accion"), d.get("valor")
         textos = {"activar": "Activa", "desactivar": "Desactiva", "grupo": f"Pasa al grupo «{valor}» a", "anadir": f"Añade el grupo secundario «{valor}» a", "quitar": f"Quita el grupo secundario «{valor}» a",
@@ -528,6 +545,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
                             headers={"Content-Disposition": f'attachment; filename="{nombre}-{time.strftime("%Y-%m-%d")}.csv"'})
 
     async def csv_bajar(self, r):
+        """Cuentas en CSV. En la dirección: categoria, grupo y rol."""
         q, cats = r.query, {c["id"]: c["nombre"] for c in self.a.todos("SELECT * FROM categorias")}
         filas = [p for p in self.listar(self.yo(r)) if all(q.get(k, p[k]) == p[k] for k in ("categoria", "grupo", "rol"))]
         self.p.anotar(r, f"Exporta {cuotas.plural(len(filas), 'cuenta', 'cuentas')}")
@@ -582,6 +600,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return res
 
     async def csv_altas(self, r):
+        """Altas desde un CSV: texto, categoria, crear (sin él, solo revisa)."""
         d, yo = await self.w.cuerpo(r), self.yo(r)
         filas = self.revisar_altas(yo, d.get("texto"), d.get("categoria") or None)
         if d.get("crear") is not True:
@@ -646,6 +665,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return res
 
     async def csv_cambios(self, r):
+        """Cambios desde un CSV: texto, aplicar (sin él, solo revisa)."""
         d, yo = await self.w.cuerpo(r), self.yo(r)
         filas = self.revisar_cambios(yo, d.get("texto"))
         if d.get("aplicar") is not True:
@@ -686,6 +706,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         raise Problema("Revisa la cuota.")
 
     async def cuota_ver(self, r):
+        """Cuota de alguien o de un grupo. En la dirección: ambito y clave."""
         ambito = r.query.get("ambito")
         clave, cadena, x = self.ambito(self.yo(r), ambito, r.query.get("clave", ""))
         res = {"cuota": self.cuotas.leer(ambito, clave), "heredada": self.cuotas.heredada(cadena)}
@@ -696,6 +717,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return web.json_response(res)
 
     async def cuota_poner(self, r):
+        """Cambia una cuota: ambito (persona, grupo, categoria o rol), clave, cuota, limite."""
         d = await self.w.cuerpo(r)
         ambito = d.get("ambito")
         clave, _, x = self.ambito(self.yo(r), ambito, d.get("clave", ""))
@@ -710,18 +732,21 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return web.json_response({"ok": True})
 
     async def cuota_mia(self, r):
+        """Tu cuota y lo que llevas usado."""
         p = self.yo(r)
         return web.json_response({"cuota": {k: v for k, (v, _) in self.cuotas.de(p).items()}, "uso": self.cuotas.uso(p), "conservar": self.historial.conservar(),
                                   "secundarios": [x["grupo"] for x in self.a.todos("SELECT grupo FROM secundarios WHERE persona=? ORDER BY grupo", p["id"])]})
 
     # Actividad
     async def registro(self, r):
+        """Quién ha hecho qué. Con csv=1, en CSV."""
         yo = self.yo(r)
         if r.query.get("csv"):
             return self.csv("actividad", ("cuando", "quien", "que"), ((historial.fecha(x["cuando"]), x["quien"], x["que"]) for x in self.historial.acciones(yo, r.query, 20000)))
         return web.json_response({"filas": self.historial.acciones(yo, r.query), "verbos": self.historial.verbos(yo), "conservar": self.historial.conservar()})
 
     async def entradas(self, r):
+        """Entradas y salidas. Con csv=1, en CSV."""
         yo = self.yo(r)
         if r.query.get("csv"):
             return self.csv("entradas", ("usuario", "nombre", "grupo", "categoria", "entra", "sale", "direccion", "administracion_viendo_como"),
@@ -730,6 +755,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return web.json_response({"filas": self.historial.entradas(yo, r.query), "conservar": self.historial.conservar()})
 
     async def uso(self, r):
+        """Horas de uso. En la dirección: desde, hasta, por, grupo y csv."""
         q, por = r.query, r.query.get("por", "persona")
         desde, hasta = historial.fechas(q, maximo=370)
         res = await asyncio.to_thread(self.historial.uso, self.yo(r), desde, hasta, por, q.get("grupo") or None)
@@ -739,6 +765,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return web.json_response({**res, "conservar": self.historial.conservar()})
 
     async def conservar(self, r):
+        """Días que se guarda cada historial: acciones, entradas, uso."""
         d = await self.w.cuerpo(r)
         self.historial.poner_conservar(d)
         self.p.anotar(r, f"Conserva las acciones {d['acciones']} días, las entradas {d['entradas']} y el uso {d['uso']}")
@@ -753,6 +780,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return res
 
     async def ver_como(self, r):
+        """Ve el portal como otra persona (navegador)."""
         p, yo = self.p.otra(r), self.yo(r)
         if r[self.w.API]:
             raise Problema("Esto solo se puede hacer desde el portal, no con una clave de API.", 403)
@@ -767,6 +795,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return self.galleta(r, ficha, VER_COMO)
 
     async def volver(self, r):
+        """Deja de ver el portal como otra persona (navegador)."""
         x = self.a.uno("SELECT x.*, s.caduca, a.rol, a.activa, a.usuario FROM suplencias x JOIN personas a ON a.id=x.admin LEFT JOIN sesiones s ON s.huella=x.volver AND s.persona=x.admin AND s.caduca>? "
                        "WHERE x.huella=?", time.time(), historial.huella(r.cookies.get(self.w.GALLETA)))
         if not x:

@@ -111,6 +111,7 @@ class Tareas:
         return web.json_response({"id": i}, status=201)
 
     async def subir(self, r):
+        """Añade un archivo a una tarea sin repartir: el archivo. En la dirección, nombre."""
         t = self.la_tarea(self.quien(r), r.match_info["id"])
         if t["estado"] != "borrador":
             raise Problema("Esta tarea ya se ha repartido. Crea otra para enviar más archivos.", 409)
@@ -154,6 +155,7 @@ class Tareas:
             raise Problema("Queda poco disco en el servidor. Elimina tareas antiguas e inténtalo de nuevo.", 507)
 
     async def tarea_ver(self, r):
+        """Una tarea, sus archivos y quién la ha entregado."""
         t = self.la_tarea(self.quien(r), r.match_info["id"])
         return web.json_response({**{k: t[k] for k in ("id", "titulo", "detalle", "carpeta", "creado", "limite", "recoge", "estado", "cerrada", "despliegue")},
                                   "archivos": self.a.todos("SELECT ruta, tamano FROM tarea_archivos WHERE tarea=? ORDER BY ruta", t["id"]),
@@ -161,6 +163,7 @@ class Tareas:
                                                            "x.entrega_cuando, x.entrega_por, x.n, x.bytes, e.estado FROM tarea_para x LEFT JOIN escritorios e ON e.id=x.escritorio WHERE x.tarea=? ORDER BY x.grupo, x.nombre", t["id"])})
 
     async def tarea_borrar(self, r):
+        """Elimina una tarea y sus entregas."""
         t = self.la_tarea(self.quien(r), r.match_info["id"])
         if any(x[0] == t["id"] for x in self.copias.values()):
             raise Problema("Se están copiando archivos de esta tarea. Espera un momento.", 409)
@@ -172,6 +175,7 @@ class Tareas:
         return web.json_response({"ok": True})
 
     async def tarea_accion(self, r):
+        """repartir, editar, anadir, reintentar o recoger."""
         que, p, d = r.match_info["accion"], self.quien(r), await self.cuerpo(r)
         t, res = self.la_tarea(p, r.match_info["id"]), {"ok": True}
         if que == "repartir":
@@ -341,6 +345,7 @@ class Tareas:
 
     # Descarga: un zip al vuelo, con una carpeta por persona
     async def descargar(self, r):
+        """Las entregas en ZIP. En la dirección, escritorio para una sola."""
         t = self.la_tarea(self.quien(r), r.match_info["id"])
         solo, dia = r.query.get("escritorio"), time.strftime("%Y-%m-%d")
         raiz, usados, entradas = f"{t['carpeta']} {dia}", set(), []

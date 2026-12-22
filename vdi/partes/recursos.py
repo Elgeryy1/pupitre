@@ -197,6 +197,7 @@ class Modulo(Parte):
         return x
 
     async def redes_lista(self, r):
+        """Redes de prácticas que puedes usar."""
         p = r[PERSONA]
         self.redes.mandar('{"cuenta": 1}')
         await asyncio.sleep(0.05)
@@ -208,24 +209,28 @@ class Modulo(Parte):
         return web.json_response([x for x in res if x["clase"] == "grupo" or x["total"]])
 
     async def red_nueva(self, r):
+        """Crea una red de prácticas: nombre, grupo, rango, dhcp, falsear."""
         d = await cuerpo(r)
         x = self.redes.crear(r[PERSONA], d)
         self.p.anotar(r, f"Crea la red de prácticas «{x['nombre']}» para {x['grupo']}")
         return bien(id=x["id"])
 
     async def red_cambia(self, r):
+        """Cambia una red de prácticas: nombre, rango, dhcp, falsear."""
         x = self.redes.suya(r[PERSONA], int(r.match_info["id"]))
         await asyncio.to_thread(self.redes.cambiar, x, await cuerpo(r))
         self.p.anotar(r, f"Cambia la red «{x['nombre']}»")
         return bien()
 
     async def red_borra(self, r):
+        """Elimina una red de prácticas."""
         x = self.redes.suya(r[PERSONA], int(r.match_info["id"]))
         self.redes.borrar(x)
         self.p.anotar(r, f"Elimina la red «{x['nombre']}»")
         return bien()
 
     async def red_comparte(self, r):
+        """Con quién se comparte una red: con [{con, valor}]."""
         x, d = self.redes.suya(r[PERSONA], int(r.match_info["id"])), await cuerpo(r)
         if x["clase"] == "personal":
             raise Problema("Una red personal no se comparte.")
@@ -266,6 +271,7 @@ class Modulo(Parte):
         return bien(hechos=n, marcha=sum(e["estado"] in ("listo", "arrancando") for e in es))
 
     async def red_personales(self, r):
+        """Da a cada persona de un grupo su red personal: grupo."""
         d = await cuerpo(r)
         n, es = 0, self.del_grupo(r[PERSONA], d.get("grupo"))
         with self.a.cerrojo:
@@ -276,6 +282,7 @@ class Modulo(Parte):
 
     # Un escritorio
     async def uno(self, r):
+        """Redes, recursos y límites de un escritorio."""
         e, p = self.p.suyo(r), r[PERSONA]
         redes = [{"id": x["id"], "nombre": x["nombre"], "clase": x["clase"]} for x in self.a.todos("SELECT * FROM redes WHERE clase='grupo' OR dueno=? ORDER BY clase DESC, nombre", e["dueno"])
                  if self.redes.puede_usar(p, x)]
@@ -286,6 +293,7 @@ class Modulo(Parte):
             "usos": [x["recurso"] for x in self.a.todos("SELECT recurso FROM usa WHERE escritorio=?", e["id"])], "limites": self.limites.de(e), "heredados": self.limites.de(e, False)})
 
     async def uno_cambia(self, r):
+        """redes (redes: lista de ids, 0 es internet), usos (usos: lista de recursos) o limites."""
         e, p, d, que = self.p.suyo(r), r[PERSONA], await cuerpo(r), r.match_info["que"]
         if que == "redes":
             ids = d.get("redes")
@@ -313,9 +321,11 @@ class Modulo(Parte):
         await asyncio.to_thread(self.redes.sincronizar)
 
     async def limites_lee(self, r):
+        """Límites de velocidad y sus topes."""
         return web.json_response({"fabrica": FABRICA, "topes": CAMPOS, **self.limites.guardados()})
 
     async def limites_pone(self, r):
+        """Cambia los límites de velocidad: general, categorias."""
         self.limites.poner(await cuerpo(r))
         self.p.anotar(r, "Cambia los límites de velocidad")
         await self.en_caliente(self.a.todos("SELECT * FROM escritorios"))
@@ -323,6 +333,7 @@ class Modulo(Parte):
 
     # Recursos y reglas
     async def recursos_lista(self, r):
+        """Recursos que se reservan y cuánto queda."""
         p, res = r[PERSONA], []
         for x in self.a.todos("SELECT * FROM recursos ORDER BY creado"):
             if p["rol"] == "admin" or x["activo"] and permisos.accesible(self.a, p, "recurso", x["id"]):
@@ -333,6 +344,7 @@ class Modulo(Parte):
         return web.json_response({"recursos": res, "regla": self.reservas.regla(p)})
 
     async def recurso_pone(self, r):
+        """Guarda un recurso: nombre, detalle, unidades, obligatoria, activo, con [{con, valor}]."""
         d, i = await cuerpo(r), r.match_info.get("id")
         if i:
             self.reservas.recurso(i)
@@ -345,15 +357,18 @@ class Modulo(Parte):
         return bien(id=i)
 
     async def recurso_borra(self, r):
+        """Elimina un recurso."""
         x = self.reservas.recurso(r.match_info["id"])
         self.reservas.borrar_recurso(x["id"])
         self.p.anotar(r, f"Elimina el recurso «{x['nombre']}»")
         return bien()
 
     async def reglas_lista(self, r):
+        """Reglas de reserva."""
         return web.json_response([{**x, "compartida": permisos.compartido_con(self.a, "regla", x["id"])} for x in self.a.todos("SELECT * FROM reglas ORDER BY prioridad, id")])
 
     async def regla_pone(self, r):
+        """Guarda una regla de reserva: nombre, prioridad, antelacion, duracion (minutos), maximo, con [{con, valor}]."""
         d, i = await cuerpo(r), r.match_info.get("id")
         i = self.reservas.poner_regla(d, int(i) if i else None)
         if "con" in d:
@@ -362,12 +377,14 @@ class Modulo(Parte):
         return bien(id=i)
 
     async def regla_borra(self, r):
+        """Elimina una regla de reserva."""
         self.reservas.borrar_regla(int(r.match_info["id"]))
         self.p.anotar(r, "Elimina una regla de reservas")
         return bien()
 
     # Reservas
     async def reservas_lista(self, r):
+        """Reservas de un recurso. En la dirección: recurso, desde, hasta (hora Unix)."""
         p, q = r[PERSONA], r.query
         x = self.reservas.recurso(q.get("recurso"), p)
         try:
@@ -379,26 +396,31 @@ class Modulo(Parte):
         return web.json_response({"capacidad": self.reservas.capacidad(x), "reservas": self.reservas.calendario(p, x, desde, hasta)})
 
     async def reserva_nueva(self, r):
+        """Reserva: recurso, titulo, ambito, objeto, unidades, fecha, desde, hasta, semanas, sustituir."""
         x = self.reservas.reservar(r[PERSONA], await cuerpo(r))
         if "hechas" in x:
             self.p.anotar(r, f"Reserva «{x['titulo']}» el {x['cuando']}" + (f" y {x['hechas'] - 1} semanas más" if x["hechas"] > 1 else ""))
         return web.json_response(x)
 
     async def reserva_borra(self, r):
+        """Anula una reserva. Con serie=1, todas las semanas."""
         x = self.reservas.anular(r[PERSONA], int(r.match_info["id"]), r.query.get("serie") == "1")
         self.p.anotar(r, f"Anula la reserva «{x['titulo']}»")
         return bien()
 
     async def recado_borra(self, r):
+        """Descarta un aviso de reservas."""
         self.a.hacer("DELETE FROM recados WHERE id=? AND persona=?", int(r.match_info["id"]), r[PERSONA]["id"])
         return bien()
 
     # Horarios
     async def horarios_lista(self, r):
+        """Horarios de encendido y apagado, y festivos."""
         return web.json_response({"horarios": [{**{k: x[k] for k in ("id", "nombre", "ambito", "objeto", "dias", "encender", "apagar", "activo", "saltar", "resultado")},
                                                 "cuantos": len(self.horarios.escritorios(x))} for x in self.horarios.lista(r[PERSONA])], "festivos": self.horarios.festivos()})
 
     async def horario_pone(self, r):
+        """Guarda un horario: nombre, ambito, objeto, dias (0 es lunes), encender, apagar, activo."""
         d, i = await cuerpo(r), r.match_info.get("id")
         if i:
             self.horarios.ver(r[PERSONA], int(i))
@@ -407,12 +429,14 @@ class Modulo(Parte):
         return bien()
 
     async def horario_borra(self, r):
+        """Elimina un horario."""
         x = self.horarios.ver(r[PERSONA], int(r.match_info["id"]))
         self.a.hacer("DELETE FROM horarios WHERE id=?", x["id"])
         self.p.anotar(r, f"Elimina el horario «{x['nombre']}»")
         return bien()
 
     async def horario_salta(self, r):
+        """No aplica hoy un horario, o vuelve a aplicarlo: saltar."""
         d, x = await cuerpo(r), self.horarios.ver(r[PERSONA], int(r.match_info["id"]))
         self.a.hacer("UPDATE horarios SET saltar=? WHERE id=?", "" if d.get("saltar") is False else f"{self.horarios.ahora():%Y-%m-%d}", x["id"])
         self.finales = {i: f for i, f in self.finales.items() if f[2] != x["id"]}
@@ -420,9 +444,11 @@ class Modulo(Parte):
         return bien()
 
     async def festivos(self, r):
+        """Días sin horarios: fechas."""
         self.horarios.poner_festivos((await cuerpo(r)).get("fechas"))
         self.p.anotar(r, "Cambia los días sin horarios")
         return bien()
 
     async def ver_servidor(self, r):
+        """Procesador, memoria, discos y máquinas del servidor."""
         return web.json_response(await asyncio.to_thread(self.servidor.todo))

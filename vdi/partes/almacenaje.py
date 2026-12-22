@@ -175,6 +175,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return x[0]
 
     async def ver_papelera(self, r):
+        """Lo que hay en la papelera y cuándo se borra."""
         discos, res = await self.discos(), []
         for x in self.en_papelera(r[PERSONA]):
             if x["tipo"] == "escritorio":
@@ -188,6 +189,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return web.json_response(res)
 
     async def rescatar(self, r):
+        """Recupera algo de la papelera."""
         x = self.pieza(r)
         if x["caduca"] <= time.time():
             raise Problema("Ya se está borrando.", 409)
@@ -222,6 +224,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         self.a.hacer("UPDATE papelera SET caduca=0 WHERE id=?", x["id"])
 
     async def eliminar(self, r):
+        """Borra algo de la papelera para siempre."""
         x = self.pieza(r)
         self.condenar(r[PERSONA], x)
         self.p.anotar(r, f"Borra del todo «{x['nombre']}»")
@@ -229,6 +232,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return web.json_response({"ok": True})
 
     async def vaciar(self, r):
+        """Borra para siempre varias cosas de la papelera: ids."""
         ids = (await cuerpo(r)).get("ids")
         if not isinstance(ids, list) or not all(type(i) is int for i in ids):
             raise Problema("Petición no válida.")
@@ -322,6 +326,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
             raise Problema("No queda sitio en el servidor. Borra puntos o vacía la papelera.", 409)
 
     async def ver_disco(self, r):
+        """Disco de un escritorio y sus puntos de recuperación."""
         e = self.p.suyo(r)
         discos = await self.discos()
         v = discos.get(e["volumen"], {})
@@ -335,6 +340,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return persona["rol"] != "alumno" or p["quien"] in (None, persona["id"])
 
     async def punto_nuevo(self, r):
+        """Guarda un punto de recuperación: nombre, parar (si está en marcha)."""
         d, e = await cuerpo(r), self.p.suyo(r)
         nombre = texto(d.get("nombre"), "el nombre del punto")
         await self.guardar_punto(e["id"], nombre, r[PERSONA], "mano", d.get("parar") is True)
@@ -388,6 +394,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return p
 
     async def punto_volver(self, r):
+        """Vuelve a un punto de recuperación."""
         e = self.p.suyo(r)
         self.p.puede(r[PERSONA], e, "restaurar")        # si su docente no deja restaurar, tampoco volver atrás
         p = self.punto(r, e)
@@ -413,6 +420,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return self.con_disco(e, cambiar, queja)
 
     async def punto_borrar(self, r):
+        """Borra un punto de recuperación."""
         e = self.p.suyo(r)
         p = self.punto(r, e)
         if not self.manda_en_punto(r[PERSONA], p):
@@ -426,6 +434,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return web.json_response({"ok": True})
 
     async def automaticos(self, r):
+        """Cada cuánto se guarda un punto solo: cada (dia, semana o vacío)."""
         e, cada = self.p.suyo(r), (await cuerpo(r)).get("cada")
         if cada not in (None, "", *PLAZOS):
             raise Problema("Elige cada cuánto se guardan.")
@@ -434,6 +443,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
 
     # Tamaño
     async def ampliar(self, r):
+        """Amplía el disco: gib."""
         e, gib = self.p.suyo(r), (await cuerpo(r)).get("gib")
         tope = self.a.ajuste("disco_maximo", 200)
         entero(gib, 1, tope, f"El disco puede llegar hasta {tope} GB.")
@@ -456,6 +466,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return web.json_response({"ok": True})
 
     async def liberar(self, r):
+        """Devuelve al servidor el espacio que el escritorio ya no usa."""
         e = self.p.suyo(r)
         if e["estado"] != "listo":
             raise Problema("Inicia el escritorio: es él quien dice qué espacio ya no usa.", 409)
@@ -490,6 +501,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return ve, len(vivos) - len(ve), len(todos) - len(vivos)
 
     async def plantilla_detalle(self, r):
+        """Quién usa una plantilla, con quién se comparte y sus versiones."""
         t, p = self.mandada(r, False), r[PERSONA]
         ve, mas, tirados = self.usos(p, t)
         v = (await self.discos()).get(t["volumen"], {})
@@ -500,12 +512,14 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
                                   "dueno_nombre": dueno and dueno["nombre"], "horas": self.horas((dueno or p)["categoria"])})
 
     async def plantilla_compartir(self, r):
+        """Con quién se comparte una plantilla: lista [{con, valor}]."""
         t, d = self.mandada(r), await cuerpo(r)
         permisos.compartir(self.a, r[PERSONA], "plantilla", t["id"], d.get("lista"))
         self.p.anotar(r, f"Cambia con quién se comparte la plantilla «{t['nombre']}»")
         return web.json_response({"ok": True})
 
     async def plantilla_editar(self, r):
+        """Cambia una plantilla: nombre, detalle, activa."""
         t, d = self.mandada(r), await cuerpo(r)
         nombre = texto(d.get("nombre", t["nombre"]), "el nombre de la plantilla", 40)
         detalle = texto(d.get("detalle", t["detalle"]), "la descripción", 140, vacio=True)
@@ -517,6 +531,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return web.json_response({"ok": True})
 
     async def plantilla_duplicar(self, r):
+        """Copia una plantilla: nombre."""
         d, p = await cuerpo(r), r[PERSONA]
         t = self.p.usable(p, r.match_info["id"])
         nombre = texto(d.get("nombre"), "el nombre de la plantilla", 40)
@@ -537,6 +552,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return ram, cpu
 
     async def plantilla_convertir(self, r):
+        """Convierte una plantilla en escritorio: ram (MB), cpu."""
         d, t, p = await cuerpo(r), self.mandada(r), r[PERSONA]
         ram, cpu = self.equipo(d)
         if t["id"] == FABRICA:
@@ -550,6 +566,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return web.json_response({"id": e["id"]}, status=201)
 
     async def plantilla_abrir(self, r):
+        """Crea un escritorio para preparar otra versión de la plantilla: ram (MB), cpu."""
         d, t, p = await cuerpo(r), self.mandada(r), r[PERSONA]
         ram, cpu = self.equipo(d)
         if self.a.uno("SELECT id FROM escritorios WHERE edita=? AND dueno=? AND estado NOT IN(?,?)", t["id"], p["id"], *FUERA):
@@ -560,6 +577,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return web.json_response({"id": e["id"]}, status=201)
 
     async def publicar(self, r):
+        """Publica los cambios como versión nueva de la plantilla."""
         e, p = self.p.suyo(r), r[PERSONA]
         t = self.a.uno("SELECT * FROM plantillas WHERE id=? AND estado='lista'", e["edita"])
         if not t or not self.p.gobierna_plantilla(p, t):
@@ -597,6 +615,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         await self.s.recoger()
 
     async def plantilla_dueno(self, r):
+        """Pasa una plantilla a otra persona: dueno."""
         t, d, p = self.mandada(r), await cuerpo(r), r[PERSONA]
         q = self.a.uno("SELECT * FROM personas WHERE id=?", d.get("dueno")) if type(d.get("dueno")) is int else None
         if not q or not permisos.alcanza(self.a, p, q["id"]) or not permisos.al_menos(q, "docente"):
@@ -633,12 +652,14 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return self.portadas / (t["id"] + ".jpg")
 
     async def portada_ver(self, r):
+        """Imagen de una plantilla, en JPEG."""
         t = self.a.uno("SELECT * FROM plantillas WHERE id=?", r.match_info["id"])
         if not t or not t["portada"] or not permisos.accesible(self.a, r[PERSONA], "plantilla", t["id"], t["dueno"]) or not self.ruta_portada(t).exists():
             raise Problema("No tiene portada.", 404)
         return web.Response(body=self.ruta_portada(t).read_bytes(), content_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
     async def portada_poner(self, r):
+        """Cambia la imagen de una plantilla: el archivo, hasta 5 MB."""
         t, buf = self.mandada(r), bytearray()
         async for trozo in r.content.iter_chunked(65536):
             buf += trozo
@@ -664,6 +685,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return web.json_response({"ok": True})
 
     async def portada_quitar(self, r):
+        """Quita la imagen de una plantilla."""
         t = self.mandada(r)
         self.a.hacer("UPDATE plantillas SET portada=NULL WHERE id=?", t["id"])
         self.ruta_portada(t).unlink(missing_ok=True)
@@ -678,6 +700,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return res
 
     async def espacio(self, r):
+        """Espacio que ocupa cada cosa."""
         p, discos = r[PERSONA], await self.discos()
         mide = lambda v: discos.get(v, {}).get("ocupado", 0)
         donde, args = permisos.alcance(p)
@@ -707,9 +730,11 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return {n: v for n, v in discos.items() if n.startswith(self.m.prefijo + "-") and n not in usados and n not in en_marcha}
 
     async def ver_huerfanos(self, r):
+        """Discos que no usa nada."""
         return web.json_response([{"volumen": n, "ocupado": v["ocupado"], "base": v["base"] and os.path.basename(v["base"])} for n, v in sorted((await self.huerfanos()).items())])
 
     async def borrar_huerfanos(self, r):
+        """Borra discos que no usa nada: volumenes."""
         pedidos = (await cuerpo(r)).get("volumenes")
         if not isinstance(pedidos, list) or not all(isinstance(v, str) for v in pedidos):
             raise Problema("Petición no válida.")
@@ -727,6 +752,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
 
     # Ajustes
     async def ver_ajustes(self, r):
+        """Ajustes de papelera, puntos y discos."""
         p, aj = r[PERSONA], self.a.ajuste("papelera", {})
         res = {"horas": aj.get("horas", 168), "categorias": {k: v for k, v in aj.get("categorias", {}).items() if p["rol"] == "admin" or k == p["categoria"]}}
         if p["rol"] == "admin":
@@ -734,6 +760,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return web.json_response(res)
 
     async def poner_ajustes(self, r):
+        """Cambia los ajustes: horas, categorias, puntos {maximo, auto}, disco_maximo."""
         d, p = await cuerpo(r), r[PERSONA]
         aj, queja = self.a.ajuste("papelera", {}), "La papelera puede guardar las cosas entre nada y un año."
         horas, cats, nuevas = aj.get("horas", 168), dict(aj.get("categorias", {})), d.get("categorias", {})

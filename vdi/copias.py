@@ -196,6 +196,7 @@ class Copias:
         return {"aviso": aviso, "trabajando": bool(self.trabajo)}
 
     async def ajustar(self, r):
+        """Cuándo y dónde se hacen las copias: activa, cada (dia o semana), dia (0 es lunes), hora, conservar, carpeta."""
         from .web import cuerpo
         d, aj = await cuerpo(r), self.ajustes()
         if type(d.get("activa")) is not bool or d.get("cada") not in ("dia", "semana") or type(d.get("dia")) is not int or not 0 <= d["dia"] <= 6:
@@ -299,6 +300,7 @@ class Copias:
 
     # Hacer una copia
     async def pedir(self, r):
+        """Empieza una copia de seguridad ahora."""
         from .web import PERSONA
         self.empezar(r[PERSONA]["usuario"])
         self.parte.p.anotar(r, "Pide una copia de seguridad")
@@ -310,6 +312,7 @@ class Copias:
         return t
 
     async def parar(self, r):
+        """Detiene la copia en marcha."""
         self.corte.set()
         return web.json_response({"ok": True})
 
@@ -539,6 +542,7 @@ class Copias:
 
     # Ver, comprobar y borrar
     async def ver(self, r):
+        """Copias guardadas, ajustes y tarea en marcha."""
         def mirar():
             res, c, mal = [], None, ""
             try:
@@ -574,6 +578,7 @@ class Copias:
         return c / n
 
     async def pedir_comprobar(self, r):
+        """Relee una copia entera y comprueba que está bien."""
         d = await self.copia(r)
 
         async def mirar():
@@ -587,6 +592,7 @@ class Copias:
         return web.json_response({"ok": True}, status=202)
 
     async def borrar(self, r):
+        """Borra una copia de seguridad."""
         d = await self.copia(r)
         if self.trabajo:
             raise Problema("Hay una tarea de copias en marcha. Espera a que termine.", 409)
@@ -596,6 +602,7 @@ class Copias:
 
     # Recuperar un solo escritorio, exista todavía o no
     async def recuperar(self, r):
+        """Recupera un escritorio de una copia: escritorio."""
         from .web import PERSONA, cuerpo
         d, i = await self.copia(r), (await cuerpo(r)).get("escritorio")
         m = await asyncio.to_thread(manifiesto, d)

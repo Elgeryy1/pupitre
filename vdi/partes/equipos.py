@@ -380,6 +380,7 @@ class Modulo(Parte):
             raise Problema("No queda sitio en el servidor para ese archivo. Borra algún medio, plantilla o escritorio.", 507)
 
     async def medio_nuevo(self, r):
+        """Apunta un CD o un disquete: nombre, detalle, tipo (iso o disquete) y tam (bytes) para subirlo, o url para descargarlo."""
         from ..web import PERSONA, cuerpo
         d, p = await cuerpo(r), r[PERSONA]
         nombre, detalle = texto(d.get("nombre"), "el nombre del medio", 60), texto(d.get("detalle") or "", "la descripción", 255, vacio=True)
@@ -414,6 +415,7 @@ class Modulo(Parte):
         return web.json_response({"id": i, "trozo": TROZO}, status=201)
 
     async def medio_ver(self, r):
+        """Un medio y quién lo usa."""
         m, p = self.propio(r)
         donde, args = permisos.alcance(p)
         usan = self.a.todos(f"SELECT e.nombre, p.nombre de, e.estado, ({donde}) visible FROM {USAN} WHERE x.medio=?", *args, m["id"])
@@ -423,6 +425,7 @@ class Modulo(Parte):
                                   "usan": [{k: u[k] for k in ("nombre", "de", "estado")} for u in usan if u["visible"]]})
 
     async def medio_datos(self, r):
+        """Sube un trozo del archivo. En la dirección, desde: el byte en el que empieza."""
         m, _ = self.propio(r)
         i, desde, largo = m["id"], r.query.get("desde", ""), r.content_length
         if m["estado"] != "subiendo" or i in self.escribiendo:
@@ -539,6 +542,7 @@ class Modulo(Parte):
         await self._comprobar(self.a.uno("SELECT * FROM medios WHERE id=?", i))
 
     async def medio_accion(self, r):
+        """editar (nombre, detalle), compartir (lista), dueno (dueno), detener o reintentar."""
         from ..web import cuerpo
         d, (m, p), que = await cuerpo(r), self.propio(r), r.match_info["accion"]
         i, nota = m["id"], None
@@ -572,6 +576,7 @@ class Modulo(Parte):
         return web.json_response({"ok": True})
 
     async def medio_borrar(self, r):
+        """Elimina un medio."""
         m, p = self.propio(r)
         if m["id"] in self.escribiendo:
             raise Problema("Se está subiendo ahora mismo. Detén la subida antes.", 409)
@@ -598,6 +603,7 @@ class Modulo(Parte):
         return p, e
 
     async def editar(self, r):
+        """Cambia un escritorio parado: nombre, detalle, ram (MB), cpu, red, medios, disco2_gb, temporal, servidor, apagar_tras y otros."""
         from ..web import cuerpo
         d = await cuerpo(r)
         p, e = self._editable(r)
@@ -651,6 +657,7 @@ class Modulo(Parte):
         return web.json_response({"ok": True})
 
     async def cambiar_dueno(self, r):
+        """Pasa un escritorio a otra persona: dueno."""
         from ..web import cuerpo
         d = await cuerpo(r)
         p, e = self._editable(r)
@@ -672,6 +679,7 @@ class Modulo(Parte):
         return web.json_response({"ok": True})
 
     async def ver_xml(self, r):
+        """Definición de la máquina, en XML de libvirt."""
         e = self.p.suyo(r)
         try:
             xml = await asyncio.to_thread(self.m.xml, e)
@@ -682,6 +690,7 @@ class Modulo(Parte):
 
     # Portada
     async def portada_poner(self, r):
+        """Cambia la imagen de un escritorio: el archivo."""
         _, e = self._editable(r)
         dato = bytearray()
         while (r.content_length or 0) <= MAX_PORTADA and len(dato) <= MAX_PORTADA:
@@ -699,12 +708,14 @@ class Modulo(Parte):
         return web.json_response({"ok": True})
 
     async def portada_quitar(self, r):
+        """Quita la imagen de un escritorio."""
         _, e = self._editable(r)
         self._guardar(e["id"], {"portada": 0})
         (self.portadas / (e["id"] + ".jpg")).unlink(missing_ok=True)
         return web.json_response({"ok": True})
 
     async def portada_ver(self, r):
+        """Imagen de un escritorio, en JPEG."""
         ruta = self.portadas / (self.p.suyo(r)["id"] + ".jpg")
         if not ruta.exists():
             raise Problema("Este escritorio no tiene imagen propia.", 404)
@@ -712,6 +723,7 @@ class Modulo(Parte):
 
     # Apagado automático
     async def politica(self, r):
+        """Apagado automático de una categoría: categoria, tras e inactivo (minutos; 0, nunca)."""
         from ..web import PERSONA, cuerpo
         d, p = await cuerpo(r), r[PERSONA]
         c = self.a.uno("SELECT * FROM categorias WHERE id=?", d.get("categoria") if isinstance(d.get("categoria"), str) else "")
@@ -747,11 +759,13 @@ class Modulo(Parte):
                     self.motivos.pop(i, None)
 
     async def aviso(self, r):
+        """Si el escritorio va a apagarse solo, y cuándo."""
         from ..web import PERSONA
         fin, por = self.avisados.get(self.p.suyo(r)["id"], (None, None))
         return web.json_response({"apaga": fin, "por": por, "puede": bool(fin) and (por == "inactividad" or permisos.al_menos(r[PERSONA], "docente"))})
 
     async def seguir(self, r):
+        """Aplaza el apagado automático."""
         from ..web import PERSONA
         e, p = self.p.suyo(r), r[PERSONA]
         fin, por = self.avisados.get(e["id"], (0, ""))

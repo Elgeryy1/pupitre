@@ -74,6 +74,7 @@ class Aula:
         return False
 
     async def modo(self, r):
+        """Mira o controla un escritorio de tu clase: escritorio, modo (mirar o controlar)."""
         d, p = await self.cuerpo(r), self.quien(r)
         e = self.a.escritorio(str(d.get("escritorio", "")))
         self.p.puede(p, e)
@@ -88,6 +89,7 @@ class Aula:
         return web.json_response({"ok": True})
 
     async def bloquear(self, r):
+        """Bloquea las pantallas de una clase: ambito {tipo, valor}."""
         d, p = await self.cuerpo(r), self.quien(r)
         amb = self.ambito(p, d.get("ambito"))
         if not any(b["persona"] == p["id"] and b["ambito"]["valor"] == amb["valor"] for b in self.bloqueos):
@@ -105,6 +107,7 @@ class Aula:
         return x
 
     async def soltar(self, r):
+        """Quita un bloqueo: id."""
         d, p = await self.cuerpo(r), self.quien(r)
         if b := self._mio(p, self.bloqueos, d.get("id")):
             self.bloqueos.remove(b)
@@ -113,6 +116,7 @@ class Aula:
         return web.json_response({"ok": True})
 
     async def mostrar(self, r):
+        """Enseña un escritorio a una clase: ambito {tipo, valor}, escritorio."""
         d, p = await self.cuerpo(r), self.quien(r)
         amb, e = self.ambito(p, d.get("ambito")), self.a.escritorio(str(d.get("escritorio", "")))
         self.p.puede(p, e)
@@ -128,6 +132,7 @@ class Aula:
         return web.json_response({"ok": True})
 
     async def no_mostrar(self, r):
+        """Deja de enseñar un escritorio: id."""
         d, p = await self.cuerpo(r), self.quien(r)
         if m := self._mio(p, self.muestras, d.get("id")):
             self.muestras.remove(m)
@@ -147,6 +152,7 @@ class Aula:
 
     # Emisión en directo, solo de ida: fijadas del docente y pantalla mostrada a la clase
     async def emision(self, r):
+        """Pantalla que está mostrando el docente, por WebSocket (navegador)."""
         p, i, ficha = self.quien(r), r.match_info["id"], r.cookies.get(self.galleta)
         e = self.a.escritorio(i)
 
@@ -202,6 +208,7 @@ class Aula:
 
     # Consolas abiertas: un canal por el que el servidor cuenta lo que pasa
     async def canal(self, r):
+        """Avisos del aula para la pantalla abierta, por WebSocket (navegador)."""
         if urlsplit(r.headers.get("Origin") or "").netloc != r.host:
             raise Problema("Origen no permitido.", 403)
         e, ficha = self.p.suyo(r), r.cookies.get(self.galleta)
@@ -269,6 +276,7 @@ class Aula:
 
     # Ayuda
     async def pedir_ayuda(self, r):
+        """Pide ayuda desde un escritorio o la retira: escritorio, pedir."""
         d, p = await self.cuerpo(r), self.quien(r)
         e = self.a.escritorio(str(d.get("escritorio", "")))
         if not e or e["dueno"] != p["id"]:
@@ -286,6 +294,7 @@ class Aula:
         return web.json_response({"ok": True})
 
     async def atendida(self, r):
+        """Da por atendida una petición de ayuda."""
         p = self.quien(r)
         x = self.a.uno("SELECT * FROM ayudas WHERE id=?", int(r.match_info["n"]))
         if not x:
@@ -302,6 +311,7 @@ class Aula:
         self.a.hacer("INSERT INTO mensajes(persona,de,texto,cuando) VALUES(?,?,?,?)", persona, de, que, time.time())
 
     async def mensaje(self, r):
+        """Envía un mensaje a un escritorio o a una clase: texto y escritorio, o ambito {tipo, valor}."""
         d, p = await self.cuerpo(r), self.quien(r)
         que = texto(d.get("texto"), "el mensaje", 300)
         if d.get("escritorio"):
@@ -324,6 +334,7 @@ class Aula:
         return self.a.todos("SELECT id, de, texto, cuando FROM mensajes WHERE persona=? AND leido IS NULL ORDER BY id DESC LIMIT 10", p["id"])
 
     async def leidos(self, r):
+        """Marca tus mensajes como leídos: ids."""
         d, p = await self.cuerpo(r), self.quien(r)
         l = d.get("ids")
         if not isinstance(l, list) or len(l) > 100 or not all(type(i) is int and 0 < i < 2**53 for i in l):
@@ -346,6 +357,7 @@ class Aula:
         self.cambio()
 
     async def asistencia(self, r):
+        """Quién usó su escritorio y cuánto rato. En la dirección: desde y hasta (hora Unix), tipo y valor del ámbito."""
         p = self.quien(r)
         try:
             desde, hasta = float(r.query.get("desde", "")), float(r.query.get("hasta", ""))
