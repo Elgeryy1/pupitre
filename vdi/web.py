@@ -16,6 +16,7 @@ EQUIPO = "vdi_equipo"       # firma de que en este navegador ya entró alguien: 
 BASE, BASES_DE_ANTES = "base-debian13-xfce-2.qcow2", ("base-debian13-xfce-1.qcow2",)      # la 2 trae sonido
 VEDADO = {"clave", "ver_como", "condiciones_aceptar", "aviso_visto", "entregar", "pedir_ayuda", "leidos", "programa", "rdp", "enlace"}          # nombres de funciones que administración no puede usar mientras ve el portal como otra persona
 PORTAL = web.AppKey("portal", object)
+CAMBIA = web.ResponseKey("cambia", dict)        # cabeceras de seguridad distintas solo en esa respuesta; None quita la cabecera
 PERSONA = web.RequestKey("persona", object)
 MOTIVO = web.RequestKey("motivo", object)       # por qué no se le deja, si se sabe
 API = web.RequestKey("api", bool)               # llega con una clave de API, no con la sesión del navegador
@@ -674,7 +675,7 @@ async def guardia(request, handler):
 
 
 async def cabeceras(r, res):
-    res.headers.update(CABECERAS)
+    res.headers.update({k: v for k, v in {**CABECERAS, **res.get(CAMBIA, {})}.items() if v})
     tls = r.app[PORTAL].tls
     if tls and tls.hsts and r.secure:
         res.headers["Strict-Transport-Security"] = "max-age=2592000"

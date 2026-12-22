@@ -2,7 +2,7 @@
 import importlib, logging
 
 log = logging.getLogger("vdi")
-NOMBRES = ("personas", "acceso", "equipos", "almacenaje", "visores", "clase", "recursos", "practicas", "asistente", "entregas")
+NOMBRES = ("personas", "acceso", "equipos", "almacenaje", "visores", "clase", "recursos", "moodle", "practicas", "asistente", "entregas")
 
 
 class Parte:
@@ -49,6 +49,9 @@ class Parte:
     def manda(self, c): return True                     # ¿llegan a la máquina el teclado y el ratón de esa pantalla abierta? (web.Conexion)
     def al_abrir_pantalla(self, c): pass
     def al_cerrar_pantalla(self, c): pass
+    def enlazables(self, persona): return []            # [{tipo, clase, id, titulo, detalle}]: lo que esa persona docente puede enlazar desde Moodle
+    def abrir_enlace(self, persona, tipo, id, autor): return None   # dirección que se abre al entrar por ese enlace; autor: número de quien lo eligió
+    def al_publicar(self, reparto, persona, nota, comentario, autor): pass    # nota de una práctica (0 a 10) que un docente acaba de publicar; None si la retira
     def tambien_dentro(self, escritorio): return ()     # [(persona, nombre, modo)] de quien está en un escritorio sin tener abierta su pantalla
     def al_medir(self, persona, res, mide): pass        # añade a GET /api/almacenaje lo que ocupa esta parte; mide(volumen) = bytes
     def al_entregar(self, entrega): pass                # máquina entregada y ya guardada (entregas.Modulo.ficha): para avisar a Moodle o corregir

@@ -124,17 +124,17 @@ class Despliegues:
         piezas = self.a.todos("SELECT * FROM despliegue_piezas WHERE despliegue=? ORDER BY creado", i)
         return [(q, x) for q in self.gente(i) for x in piezas if (q["id"], x["id"]) not in hay]
 
-    def puede_dar(self, p, i, q):
-        """¿Puede darle hoy un escritorio a esa persona? Quien hizo el despliegue puede haber dejado de llevar el grupo. Un codocente actúa con lo que lleva él o quien le invitó."""
+    def puede_dar(self, p, i, q, grupo=None):
+        """grupo: el de un curso enlazado, que cuenta aunque el despliegue no sea para todo él. ¿Puede darle hoy un escritorio a esa persona? Quien hizo el despliegue puede haber dejado de llevar el grupo. Un codocente actúa con lo que lleva él o quien le invitó."""
         dueno = self.a.uno("SELECT p.* FROM personas p JOIN despliegues d ON d.dueno=p.id WHERE d.id=?", i)
         suyos = permisos.grupos_de(self.a, q["id"])
-        grupos = [x["valor"] for x in self.a.todos("SELECT valor FROM despliegue_para WHERE despliegue=? AND con='grupo'", i) if x["valor"] in suyos]
+        grupos = [x["valor"] for x in self.a.todos("SELECT valor FROM despliegue_para WHERE despliegue=? AND con='grupo'", i) if x["valor"] in suyos] + [g for g in (grupo,) if g in suyos]
         return any(permisos.alcanza(self.a, y, q["id"]) or any(permisos.lleva_grupo(self.a, y, g) for g in grupos) for y in ([p, dueno] if dueno else [p]))
 
-    def crear_faltan(self, p, i, encender=False, lista=None):
+    def crear_faltan(self, p, i, encender=False, lista=None, grupo=None):
         """Los que faltan, o de ellos solo los de la lista."""
         lista, hechos, fallos = self.faltan(i) if lista is None else lista, 0, []
-        ajenas = {q["id"]: q["nombre"] for q, _ in lista if not self.puede_dar(p, i, q)}
+        ajenas = {q["id"]: q["nombre"] for q, _ in lista if not self.puede_dar(p, i, q, grupo)}
         fallos += [f"{n}: ya no llevas su grupo. Pide a gestión que te lo asigne o que pase el despliegue a otro docente." for n in ajenas.values()]
         lista = [(q, x) for q, x in lista if q["id"] not in ajenas]
         hay = self.a.uno("SELECT COUNT(*) n FROM escritorios WHERE despliegue=? AND estado NOT IN('papelera','desechando')", i)["n"]

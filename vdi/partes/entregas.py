@@ -124,6 +124,14 @@ CREATE INDEX IF NOT EXISTS maquinas_turno_de ON maquinas_turno(escritorio);
     def de(self, q, persona):
         return self.a.uno("SELECT * FROM maquinas_entregadas WHERE pedida=? AND persona=?", q["id"], persona)
 
+    def enlazables(self, p):
+        return [{"tipo": "entrega", "clase": "Una entrega de máquina que ya has pedido", "id": q["id"], "titulo": q["titulo"], "detalle": "Para " + q["para"]}
+                for q in self.a.todos("SELECT * FROM maquinas_pedidas WHERE tipo<>'moodle' ORDER BY creado DESC LIMIT 200") if self.ve(p, q)]
+
+    def abrir_enlace(self, persona, tipo, i, autor):
+        q = tipo == "entrega" and self.a.uno("SELECT * FROM maquinas_pedidas WHERE id=?", i)
+        return "/#entregas" if q and (self.de(q, persona["id"]) or self.ve(persona, q) or persona["id"] in {x["id"] for x in self.gente(q)}) else None
+
     # Peticiones
     def _limite(self, x):
         if x is None:
@@ -264,6 +272,9 @@ CREATE INDEX IF NOT EXISTS maquinas_turno_de ON maquinas_turno(escritorio);
         t = self.a.uno("SELECT q.titulo FROM maquinas_turno t JOIN maquinas_pedidas q ON q.id=t.pedida WHERE t.escritorio=? AND t.aviso=''", e["id"])
         if t:
             raise Problema(f"Se está guardando para la entrega «{t['titulo']}». Podrás iniciarlo en un momento.", 409)
+
+    def guardando(self, escritorio):
+        return bool(self.a.uno("SELECT 1 FROM maquinas_turno WHERE escritorio=? AND aviso=''", escritorio))
 
     def _fallo(self, t, aviso):
         self.a.hacer("UPDATE maquinas_turno SET aviso=? WHERE pedida=? AND persona=?", aviso, t["pedida"], t["persona"])
@@ -528,7 +539,7 @@ CREATE INDEX IF NOT EXISTS maquinas_turno_de ON maquinas_turno(escritorio);
 
     def resumen(self, p):
         res = []
-        for q in self.a.todos("SELECT q.*, p.nombre autor_nombre FROM maquinas_pedidas q LEFT JOIN personas p ON p.id=q.autor ORDER BY q.creado DESC LIMIT 200"):
+        for q in self.a.todos("SELECT q.*, p.nombre autor_nombre FROM maquinas_pedidas q LEFT JOIN personas p ON p.id=q.autor WHERE q.tipo<>'moodle' ORDER BY q.creado DESC LIMIT 200"):
             if not self.ve(p, q):
                 continue
             l = self.a.todos("SELECT * FROM maquinas_entregadas WHERE pedida=?", q["id"])
