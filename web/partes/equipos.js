@@ -134,10 +134,11 @@ ganchos.opciones.push((e) => {
     [["dueno", "Nuevo dueño", { opciones: datos.personas.map((p) => [String(p.id), quien(p)]), value: String(e.dueno) }]], "Cambiar", (v) => api(`equipos/${e.id}/dueno`, "POST", { dueno: +v.dueno }))],
   yo.rol === "admin" && !["creando", "borrando"].includes(e.estado) && ["Ver el XML", () => verXml(e)]].filter(Boolean);
 });
-ganchos.chapas.push((e) => [e.temporal ? h("span", { class: "chapa", title: "Se elimina al pararlo" }, "Temporal") : null, e.servidor ? h("span", { class: "chapa", title: "Arranca solo con el portal" }, "Servidor") : null].filter(Boolean));
+const senal = (ico, texto) => h("span", { class: "chapa sola", role: "img", "aria-label": texto, title: texto }, icono(ico));
+ganchos.chapas.push((e) => [e.temporal ? senal("reloj", "De usar y tirar: se elimina al pararlo") : null, e.servidor ? senal("servidor", "Servidor: arranca solo con el portal") : null].filter(Boolean));
 ganchos.informacion.push((e) => {
   const so = datos.sistemas.find((s) => s.id === e.so), dato = (k, v) => h("div", { class: "dato" }, h("dt", {}, k), h("dd", {}, v));
-  const l = [e.detalle && dato("Descripción", e.detalle), so && dato("Equipo", [so.nombre, FIRMWARES.find(([k]) => k === e.firmware)[1], e.tpm && "TPM 2.0"].filter(Boolean).join(" · ")), e.disco_gb > 0 && dato("Disco", `${e.disco_gb} GB`), e.disco2_gb > 0 && dato("Segundo disco", `${e.disco2_gb} GB`),
+  const l = [e.detalle && dato("Descripción", e.detalle), e.temporal && dato("Duración", "De usar y tirar: se elimina al pararlo"), e.servidor && dato("Servidor", "Arranca solo con el portal"), so && dato("Equipo", [so.nombre, FIRMWARES.find(([k]) => k === e.firmware)[1], e.tpm && "TPM 2.0"].filter(Boolean).join(" · ")), e.disco_gb > 0 && dato("Disco", `${e.disco_gb} GB`), e.disco2_gb > 0 && dato("Segundo disco", `${e.disco2_gb} GB`),
     e.medios.length > 0 && dato("Medios", e.medios.map((i) => datos.medios.find((m) => m.id === i)?.nombre || "De otra persona").join(", ")), e.apagar_inactivo > 0 && dato("Sin uso", `Se para a los ${duracion(e.apagar_inactivo)}`.replace("a los 1 hora", "a la hora").replace("a los 1 día", "al día")), e.apagar_tras > 0 && dato("Tiempo máximo", duracion(e.apagar_tras))].filter(Boolean);
   return l.length ? [h("dl", { class: "mas-datos" }, l)] : [];
 });

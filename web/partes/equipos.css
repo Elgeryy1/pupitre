@@ -1,5 +1,5 @@
 /* Asistente y edición */
-dialog.ancho{width:min(760px,calc(100vw - 2rem))}
+dialog:has(.pie-fijo){scroll-padding-bottom:110px}dialog.ancho{width:min(760px,calc(100vw - 2rem))}
 .segmento{display:flex;gap:.25rem;background:var(--gris);border-radius:10px;padding:.25rem;margin:1rem 0 .4rem}.segmento label{flex:1;margin:0;cursor:pointer}.segmento input,.ficha-elige input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}.segmento span{display:flex;gap:.55rem;align-items:center;justify-content:center;min-height:40px;padding:.3rem .8rem;border-radius:8px;color:var(--tenue);text-align:center}.segmento input:checked+span{background:var(--papel);color:var(--tinta);box-shadow:0 1px 4px #0002}.segmento input:focus-visible+span{outline:3px solid var(--foco)}
 .etiqueta{font-weight:600;font-size:.93rem;margin:.9rem 0 .25rem}
 .fichas{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:.6rem;margin:.7rem 0;max-height:282px;overflow:auto;padding:3px}.fichas.cuatro{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:.2rem}
@@ -7,13 +7,15 @@ dialog.ancho{width:min(760px,calc(100vw - 2rem))}
 .muestra{position:relative;height:66px;overflow:hidden;background:#10272d}.muestra .portada,.muestra img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.muestra.grande{height:auto;aspect-ratio:16/9;border-radius:10px;margin-bottom:.6rem}
 .muestra-ico{display:grid;place-items:center;padding-top:.8rem;color:var(--marca)}.muestra-ico .ico{width:28px;height:28px}.cuatro .ficha-elige>span{text-align:center}
 .opcion-si{margin:.8rem 0}.opcion-si label.casilla{margin:0}.opcion-si .tenue{padding-left:1.85rem}
-.avanzado{border:1px solid var(--linea);border-radius:10px;background:var(--papel);margin:1rem 0 0;padding:0 1rem}.avanzado summary{display:flex;gap:.6rem;align-items:center;min-height:48px;flex-wrap:wrap}.avanzado summary .ico{transform:rotate(-90deg);transition:transform .15s}.avanzado[open] summary .ico{transform:none}.avanzado summary .tenue{margin-left:auto}.avanzado[open]{padding-bottom:1rem}
+.avanzado{border:1px solid var(--linea);border-radius:10px;background:var(--papel);margin:1rem 0 0;padding:0 1rem}.avanzado summary{padding:.4rem 0;display:flex;gap:.6rem;align-items:center;min-height:48px;flex-wrap:wrap}.avanzado summary .ico{transform:rotate(-90deg);transition:transform .15s}.avanzado[open] summary .ico{transform:none}.avanzado summary .tenue{margin-left:auto}.avanzado[open]{padding-bottom:1rem}
 .pie-fijo{position:sticky;bottom:-1.6rem;background:var(--fondo);margin:1rem -1.6rem -1.6rem;padding:.9rem 1.6rem 1.2rem;border-top:1px solid var(--linea);z-index:2}.pie-fijo .nota{margin:0 0 .8rem}dialog .pie-fijo .fila.pie{margin:0}
 fieldset{border:0;border-top:1px solid var(--linea);margin:1.3rem 0 0;padding:.5rem 0 0;min-width:0}legend{font-weight:700;padding-right:.7rem;color:var(--marca)}fieldset:disabled{opacity:.6}
 .con-imagen{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:0 1.3rem;margin-top:.4rem}.con-imagen .imagen{padding-top:1rem}.con-imagen button{min-height:38px;font-size:.9rem;padding:.25rem .7rem}
 .conectados{display:grid;gap:.45rem}.conectados .ficha{min-width:0;overflow-wrap:anywhere}.conectados .limpio{font-size:.9rem;padding:.2rem .6rem}
 .xml{background:var(--papel);border:1px solid var(--linea);border-radius:10px;padding:1rem;margin:.8rem 0 0;max-height:58vh;overflow:auto;font:500 .82rem/1.5 ui-monospace,Consolas,monospace;white-space:pre}
-.mas-datos{margin:0;border-top:0}
+.chapa.sola{padding:.25rem .4rem}.chapa.sola .ico{width:18px;height:18px}
+.mas-datos{margin:0;border:0;padding-bottom:0}
+.esquina{left:50px;justify-content:flex-end;flex-wrap:wrap}
 /* Avisos de apagado */
 .nota.apaga{display:flex;gap:.5rem .8rem;align-items:center;justify-content:space-between;flex-wrap:wrap}.nota.apaga span{flex:1 1 180px}.nota.apaga button{min-height:36px;padding:.2rem .75rem;font-size:.9rem}td .nota{margin:.4rem 0 0}
 .banda-apaga{background:#fff0d2;color:#6b3c00;display:flex;gap:.8rem;align-items:center;justify-content:center;flex-wrap:wrap;padding:.45rem 1rem;font-weight:600}.banda-apaga button{min-height:34px;padding:.15rem .8rem;font-size:.9rem;background:#6b3c00;border-color:#6b3c00;color:#fff}body.completa .banda-apaga{position:absolute;inset:0 0 auto;z-index:5}
