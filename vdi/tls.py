@@ -126,6 +126,8 @@ class Tls:
         self._cargar()
 
     def _cargar(self):
+        # Primero en uno de usar y tirar: si la pareja no casa, cargarla dejaría al portal sin el certificado que tenía.
+        ssl.create_default_context(ssl.Purpose.CLIENT_AUTH).load_cert_chain(self.cert, self.clave)
         self.ctx.load_cert_chain(self.cert, self.clave)
         self.visto = self.cert.stat().st_mtime_ns
 

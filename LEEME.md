@@ -33,7 +33,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Una entrega guarda los dos discos y las variables UEFI, pero no el TPM: un Windows con BitLocker no se abre en la copia si no se le quita antes el cifrado.
 - La huella del recibo demuestra que lo guardado es lo que se entregó. No demuestra quién hizo el trabajo, ni protege frente a quien administra el servidor.
 - Un punto de recuperación guarda el disco principal, no el segundo. Una copia de seguridad no guarda el TPM: en un Windows con BitLocker, ten a mano su clave.
-- Hasta 16 GB de memoria repartidos entre los escritorios en marcha, unos 8 de 2 GB. Se cambia en `vdi-portal.service`.
+- Hasta 16 GB de memoria repartidos entre los escritorios en marcha, unos 8 de 2 GB. Se cambia en `~/vdi/portal.conf`.
 - En móvil o tableta funciona con teclado táctil y teclas especiales, probado solo en un móvil simulado.
 - El alumnado empieza con 3 escritorios propios, 2 en marcha, 4 procesadores, 8 GB y 200 GB de disco ampliado o añadido. Se cambia en «Personas». Ningún disco pasa de 200 GB («Almacenaje»).
 - Con menos de 5 GB libres en el servidor no se enciende ni se crea nada.
@@ -44,7 +44,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 
 Los escritorios salen a internet, pero no llegan a la red local, al servidor ni entre ellos. Lo comprueba `pruebas/real_motor.py`.
 
-Dos cosas viajan sin cifrar aunque actives HTTPS: la pantalla por SPICE (puerto 8098; su entrada sí es de un solo uso) y las redes de prácticas dentro del servidor. RDP (8099) cifra por su cuenta. Los dos puertos están en `vdi-portal.service`: quita las variables para cerrarlos.
+Dos cosas viajan sin cifrar aunque actives HTTPS: la pantalla por SPICE (puerto 8098; su entrada sí es de un solo uso) y las redes de prácticas dentro del servidor. RDP (8099) cifra por su cuenta. Los dos puertos están en `~/vdi/portal.conf`: ponlos a 0 para cerrarlos.
 
 ## En el servidor
 

@@ -1,15 +1,15 @@
 import { icono } from "../dibujos.js";
 import { api, avisar, cinta, confirmar, cuando, datos, descargar, dialogo, dialogoFijo, formulario, ganchos, h, intentar, pintar, refrescar, yo } from "../nucleo.js";
-import { COMO, ayudaDe } from "./visores-ayuda.js";
+import { COMO, ayudaDe, recordar, ultimo } from "./visores-ayuda.js";
 
-const navegador = (e) => { localStorage.setItem("visor-" + yo.id, "navegador"); location.href = "/consola?id=" + encodeURIComponent(e.id); };
+const navegador = (e) => { recordar(yo.id, e.id, "navegador"); location.href = "/consola?id=" + encodeURIComponent(e.id); };
 async function programa(e, v) {
   const d = await intentar(() => api(`visores/${e.id}/${v}`, "POST")); if (!d) return;
-  localStorage.setItem("visor-" + yo.id, v); descargar(d.nombre, d.contenido, d.tipo); ayudaDe(v, d.nombre); pintar();
+  recordar(yo.id, e.id, v); descargar(d.nombre, d.contenido, d.tipo); ayudaDe(v, d.nombre); pintar();
 }
 const con = (e, v) => v === "navegador" ? navegador(e) : programa(e, v);
-// «Abrir» usa el último visor que eligió esta persona en este equipo. En escritorios de otra persona, siempre el navegador.
-const preferido = (e) => { const u = localStorage.getItem("visor-" + yo.id) || "navegador", l = e.visores || ["navegador"]; return e.dueno !== yo.id ? "navegador" : l.includes(u) ? u : l[0] || "navegador"; };
+// «Abrir» usa el último visor que eligió esta persona para ese escritorio, en este equipo. En escritorios de otra persona, siempre el navegador.
+const preferido = (e) => { const u = ultimo(yo.id, e.id), l = e.visores || ["navegador"]; return e.dueno !== yo.id ? "navegador" : l.includes(u) ? u : l[0] || "navegador"; };
 ganchos.principal.push((e) => { const v = preferido(e); return v === "navegador" ? [] : [() => programa(e, v)]; });
 ganchos.abrir.push((e) => { const l = ["navegador", "programa", "rdp"].filter((v) => (e.visores || []).includes(v) || v === "navegador" && e.dueno !== yo.id); return l.length > 1 ? l.map((v) => [COMO[v] + (v === preferido(e) ? " (al pulsar Abrir)" : ""), () => con(e, v)]) : []; });
 ganchos.chapas.push((e) => e.enlace ? [h("span", { class: "chapa con-enlace", title: "Se puede abrir con un enlace directo", role: "img", "aria-label": "Con enlace directo" }, icono("enlace"))] : []);
