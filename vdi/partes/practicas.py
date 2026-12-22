@@ -166,7 +166,7 @@ class Modulo(Parte):
             raise Problema("Esta práctica ha cambiado mientras la editabas. Ciérrala y vuelve a abrirla.", 409)
         # Con una clave de API nadie ha leído las órdenes: queda pendiente si trae alguna que no estaba.
         ya = {huella(x) for x in antes["criterios"]}
-        dudoso = r[API] and (antes["revisar"] or any(huella(x) not in ya for x in criterios if x["comprobacion"]["tipo"] == "orden"))
+        dudoso = antes["revisar"] or r[API] and any(huella(x) not in ya for x in criterios if x["comprobacion"]["tipo"] == "orden")
         self.a.hacer("UPDATE practicas SET titulo=?, enunciado=?, plantilla=?, criterios=?, cambiado=?, revisar=? WHERE id=?",
                      titulo, enunciado, t, json.dumps(criterios), time.time(), int(bool(dudoso) and lleva_ordenes(criterios)), antes["id"])
         self.p.anotar(r, f"Cambia la práctica «{titulo}»")
