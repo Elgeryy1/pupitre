@@ -357,14 +357,19 @@ class Servicio:
             raise Problema("Ese grupo ya existe y no es tuyo. Pide a quien gestiona las cuentas que te lo asigne.", 403)
         if not isinstance(nombres, list) or not 1 <= len(nombres) <= 40:
             raise Problema("Escribe entre 1 y 40 nombres, uno por línea.")
-        nombres = list(dict.fromkeys(texto(n, "cada nombre") for n in nombres))
+        unicos, repetidos = {}, []
+        for n in (texto(n, "cada nombre") for n in nombres):
+            if llano(n) in unicos:
+                repetidos.append(n)
+            unicos.setdefault(llano(n), n)
         self.validar_equipo(ram, cpu, red)
-        p, res, fallos, primero, bien = self.plantilla(plantilla), [], [], None, 0
+        p, res, primero, bien = self.plantilla(plantilla), [], None, 0
+        fallos = [f"{n}: está dos veces en la lista y se ha hecho una. Si son dos personas, añade algo que las distinga." for n in repetidos]
         if nuevo:
             self.a.hacer("INSERT INTO docencia VALUES(?,?)", persona["id"], grupo)
-        for nombre in nombres:      # las contraseñas ya creadas solo se ven en la respuesta: lo que falle con una persona no la tira
+        for nombre in unicos.values():      # las contraseñas ya creadas solo se ven en la respuesta: lo que falle con una persona no la tira
             try:
-                ya, clave = self.a.uno("SELECT * FROM personas WHERE nombre=? AND grupo=? AND categoria=? AND rol='alumno'", nombre, grupo, categoria), None
+                ya, clave = self.en_el_grupo(nombre, grupo, categoria, "alumno"), None
                 if ya:
                     pid, usuario = ya["id"], ya["usuario"]
                 else:
@@ -388,6 +393,11 @@ class Servicio:
             raise primero
         return res, fallos
 
+    def en_el_grupo(self, nombre, grupo, categoria, rol=None):
+        """Quien ya está en ese grupo con ese nombre. «JOSE GIL» y «José Gil» son la misma persona; si hay de las dos formas, la escrita igual."""
+        l = [p for p in self.a.todos("SELECT * FROM personas WHERE grupo=? AND categoria=? AND (? IS NULL OR rol=?) ORDER BY id", grupo, categoria, rol, rol) if llano(p["nombre"]) == llano(nombre)]
+        return next((p for p in l if p["nombre"] == nombre), l[0] if l else None)
+
     def usuario_para(self, nombre):
         plano = unicodedata.normalize("NFKD", nombre).encode("ascii", "ignore").decode().lower()
         trozos = re.findall(r"[a-z0-9]+", plano)
@@ -400,13 +410,16 @@ class Servicio:
             u = f"{base}{n}"
         return u
 
-    def sobre_grupo(self, grupo, accion, persona=None):
+    def sobre_grupo(self, grupo, accion, persona=None, categoria=None):
         donde, args = alcance(persona) if persona else ("1", [])
         if accion not in ("encender", "apagar", "restaurar"):
             raise Problema("Acción desconocida.")
-        hechos, fallos = 0, []
-        for e in self.a.todos("SELECT e.id, e.estado, p.nombre FROM escritorios e JOIN personas p ON p.id=e.dueno "
-                              f"WHERE p.grupo=? AND p.rol='alumno' AND e.estado NOT IN('papelera','desechando') AND {donde} ORDER BY p.nombre", grupo, *args):
+        hechos, fallos, categoria = 0, [], categoria if isinstance(categoria, str) else None
+        es = self.a.todos("SELECT e.id, e.estado, p.nombre, p.categoria FROM escritorios e JOIN personas p ON p.id=e.dueno "
+                          f"WHERE p.grupo=? AND (? IS NULL OR p.categoria=?) AND p.rol='alumno' AND e.estado NOT IN('papelera','desechando') AND {donde} ORDER BY p.nombre", grupo, categoria, categoria, *args)
+        if len({e["categoria"] for e in es}) > 1:
+            raise Problema(f"Hay un grupo «{grupo}» en más de una categoría. Di en cuál: recarga la página e inténtalo de nuevo.", 409)
+        for e in es:
             if (accion == "encender" and e["estado"] in ("listo", "arrancando")
                     or accion == "apagar" and e["estado"] in ("apagado", "apagando")):
                 continue
