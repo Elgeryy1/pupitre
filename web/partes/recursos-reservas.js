@@ -169,7 +169,7 @@ async function verReglas() {
 let horarios = null;
 const leerHorarios = async () => { try { horarios = await api("horarios"); pintar(true); } catch (e) { avisar(e.message, true); } };
 function editarHorario(x) {
-  const gs = grupos(), para = [...gs.map(([k, t]) => ["grupo:" + k, "Grupo " + t]), ...datos.escritorios.map((e) => ["escritorio:" + e.id, e.dueno === yo.id ? e.nombre : `${e.nombre}, de ${e.dueno_nombre}`])];
+  const gs = grupos(), para = [...gs.map(([k, t]) => ["grupo:" + k, "Grupo " + t]), ...(datos.despliegues || []).map((d) => ["despliegue:" + d.id, "Despliegue " + d.nombre]), ...datos.escritorios.map((e) => ["escritorio:" + e.id, e.dueno === yo.id ? e.nombre : `${e.nombre}, de ${e.dueno_nombre}`])];
   if (!para.length) return avisar("Primero hace falta un grupo o un escritorio.", true);
   const semana = h("fieldset", { class: "semana" }, h("legend", {}, "Días"), DIAS.map((t, n) => h("label", {}, h("input", { type: "checkbox", checked: (x ? x.dias : "01234").includes(n), "data-dia": n }), h("span", { title: t }, t.slice(0, 1) === "M" && n === 2 ? "X" : t.slice(0, 1)))));
   const f = formulario([["nombre", "Nombre", { maxlength: 40, value: x?.nombre || "", placeholder: "Por ejemplo, Clase de la mañana" }], ["para", "Para", { opciones: para, value: x ? x.ambito + ":" + x.objeto : para[0][0] }],
@@ -182,7 +182,7 @@ function editarHorario(x) {
   const d = dialogo(x ? "Editar el horario" : "Nuevo horario", h("p", { class: "tenue" }, "Diez minutos antes de parar se avisa a quien esté trabajando."), f);
 }
 export const saltar = (id, si = true) => intentar(() => api(`horarios/${id}/saltar`, "POST", { saltar: si }), si ? "Hoy no se hará." : "Hoy vuelve a contar.").then(() => horarios && leerHorarios());
-const deQuien = (x) => x.ambito === "grupo" ? x.objeto.split("/").slice(1).join("/") : datos.escritorios.find((e) => e.id === x.objeto)?.nombre || "Escritorio";
+const deQuien = (x) => x.ambito === "despliegue" ? (datos.despliegues || []).find((d) => d.id === x.objeto)?.nombre || "Despliegue" : x.ambito === "grupo" ? x.objeto.split("/").slice(1).join("/") : datos.escritorios.find((e) => e.id === x.objeto)?.nombre || "Escritorio";
 function verHorarios() {
   if (!horarios) { leerHorarios(); return [h("p", { class: "cargando" }, "Cargando…")]; }
   const l = horarios.horarios, f = horarios.festivos.filter((x) => x >= fecha(hoy()));

@@ -1,4 +1,4 @@
-"""Encendido y apagado por días y horas. Un horario es de un grupo o de un escritorio."""
+"""Encendido y apagado por días y horas. Un horario es de un grupo, de un escritorio o de un despliegue (los pone la parte «clase», si está)."""
 import datetime, logging, re, time
 from . import permisos
 from .almacen import Problema, texto
@@ -20,7 +20,16 @@ class Horarios:
         self.ahora = datetime.datetime.now
 
     def gobierna(self, persona, x):
-        return permisos.alcanza(self.a, persona, x["persona"]) or x["ambito"] == "grupo" and self.r.lleva(persona, x["objeto"])
+        return (permisos.alcanza(self.a, persona, x["persona"]) or x["ambito"] == "grupo" and self.r.lleva(persona, x["objeto"])
+                or x["ambito"] == "despliegue" and self.lleva_despliegue(persona, x["objeto"]))
+
+    def hay_despliegues(self):
+        return bool(self.a.uno("SELECT 1 FROM sqlite_master WHERE type='table' AND name='despliegues'"))
+
+    def lleva_despliegue(self, persona, i):
+        d = self.a.uno("SELECT * FROM despliegues WHERE id=?", i) if isinstance(i, str) and self.hay_despliegues() else None
+        return bool(d) and permisos.al_menos(persona, "docente") and (persona["rol"] == "admin" or persona["rol"] == "gestor" and d["categoria"] == persona["categoria"] or d["dueno"] == persona["id"]
+                or bool(self.a.uno("SELECT 1 FROM codocentes WHERE despliegue=? AND persona=?", i, persona["id"])))
 
     def ver(self, persona, i):
         x = self.a.uno("SELECT * FROM horarios WHERE id=?", i)
@@ -36,6 +45,9 @@ class Horarios:
         if ambito == "grupo":
             if not self.r.lleva(persona, objeto):
                 raise Problema("Elige uno de tus grupos.")
+        elif ambito == "despliegue":
+            if not self.lleva_despliegue(persona, objeto):
+                raise Problema("Ese despliegue no existe.", 404)
         elif ambito == "escritorio":
             e = self.a.escritorio(objeto if isinstance(objeto, str) else "")
             if not e or not permisos.alcanza(self.a, persona, e["dueno"]):
@@ -62,6 +74,8 @@ class Horarios:
     def escritorios(self, x):
         if x["ambito"] == "escritorio":
             return self.a.todos("SELECT e.*, p.nombre dueno_nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=?", x["objeto"])
+        if x["ambito"] == "despliegue":
+            return self.a.todos("SELECT e.*, p.nombre dueno_nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.despliegue=? ORDER BY p.nombre", x["objeto"]) if self.hay_despliegues() else []
         return self.a.todos("SELECT e.*, p.nombre dueno_nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE p.rol='alumno' AND p.categoria=? AND p.grupo=? "
                             "ORDER BY p.nombre", *x["objeto"].split("/", 1))
 
@@ -119,3 +133,5 @@ class Horarios:
     def limpiar(self):
         self.a.hacer("DELETE FROM horarios WHERE NOT EXISTS(SELECT 1 FROM personas p WHERE p.id=horarios.persona AND p.creado<=horarios.creado) "
                      "OR ambito='escritorio' AND objeto NOT IN(SELECT id FROM escritorios)")
+        if self.hay_despliegues():
+            self.a.hacer("DELETE FROM horarios WHERE ambito='despliegue' AND objeto NOT IN(SELECT id FROM despliegues)")
