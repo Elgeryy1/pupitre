@@ -3,6 +3,7 @@ import base64, grp, io, json, os, pwd, threading, time, uuid
 from xml.etree import ElementTree
 from xml.sax.saxutils import escape
 import libvirt, libvirt_qemu
+from .foto_vnc import fotografiar
 
 libvirt.registerErrorHandler(lambda *_: None, None)
 # Red y filtro propios en las instancias de prueba, para no tocar los del portal en uso.
@@ -236,11 +237,15 @@ class Motor:
         if d is None:
             return None
         st, buf = self.c.newStream(0), io.BytesIO()
-        d.screenshot(st, 0, 0)
-        st.recvAll(lambda _s, dato, b: b.write(dato), buf)
-        st.finish()
-        buf.seek(0)
-        img = Image.open(buf).convert("RGB")
+        try:
+            d.screenshot(st, 0, 0)
+            st.recvAll(lambda _s, dato, b: b.write(dato), buf)
+            st.finish()
+            buf.seek(0)
+            img = Image.open(buf).convert("RGB")
+        except libvirt.libvirtError:        # con aceleración 3D no hay «screendump»
+            an, al, dato = fotografiar(self.pantalla(identidad))
+            img = Image.frombytes("RGB", (an, al), dato, "raw", "BGRX")
         img.thumbnail((ancho, ancho))
         out = io.BytesIO()
         img.save(out, "JPEG", quality=78)
