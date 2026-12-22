@@ -3,14 +3,14 @@
 A ffmpeg solo le llegan las imágenes que cambian, con la hora a la que llegan: una pantalla quieta no gasta procesador ni disco. Corre con la
 prioridad más baja que hay (solo usa lo que sobra) y, si no da abasto, se baja el ritmo. Cada trozo es un archivo completo: si uno se
 estropea, los demás se ven igual."""
-import asyncio, collections, contextlib, fcntl, json, logging, os, pathlib, re, shutil, socket, subprocess, time
+import asyncio, collections, contextlib, fcntl, functools, json, logging, os, pathlib, re, shutil, socket, subprocess, time
 from .emision import Emision
 
 log = logging.getLogger("vdi")
 TROZO, ANCHO, ALTO = 120, 1920, 1200                # segundos por archivo; por encima de este tamaño se reduce
 MINIMO, ASENTAR, LATIDO = 0.2, 10, 5                # imágenes por segundo a las que se puede llegar a bajar; s que debe durar un trozo antes de cambiar de tamaño; s quietos tras los que se repite la imagen
 # VP8: medido con las mismas imágenes, se lee igual que VP9 y gasta el mismo procesador, con 50 MB menos de memoria por escritorio y algo más de disco.
-CODEC = ("-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-crf", "30", "-b:v", "2M", "-lag-in-frames", "0", "-screen-content-mode", "1", "-g", "9999", "-pix_fmt", "yuv420p")
+CODEC = ("-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-crf", "30", "-b:v", "2M", "-lag-in-frames", "0", "-g", "9999", "-pix_fmt", "yuv420p")
 ENTORNO = {"PATH": "/usr/bin:/bin", "LANG": "C", "MALLOC_ARENA_MAX": "1", "MALLOC_MMAP_THRESHOLD_": "65536", "MALLOC_TRIM_THRESHOLD_": "100000"}
 
 
@@ -19,17 +19,24 @@ def despacio(*orden):
     return [*(("chrt", "-i", "0") if shutil.which("chrt") else ("nice", "-n", "19")), *(("ionice", "-c", "3") if shutil.which("ionice") else ()), *orden]
 
 
+@functools.cache
+def de_fabrica():
+    """El ffmpeg de Ubuntu 24.04 no conoce «screen-content-mode» y con ella no arranca. Es una mejora: sin ella también se graba."""
+    ayuda = subprocess.run(["ffmpeg", "-v", "error", "-h", "encoder=libvpx"], capture_output=True, text=True, timeout=20, env=ENTORNO, stdin=subprocess.DEVNULL).stdout
+    return (*CODEC, "-screen-content-mode", "1") if "-screen-content-mode" in ayuda else CODEC
+
+
 def disponible():
     """¿Está ffmpeg, con el códec que hace falta?"""
     try:
-        return " libvpx " in subprocess.run(["ffmpeg", "-v", "error", "-encoders"], capture_output=True, text=True, timeout=20, env=ENTORNO, stdin=subprocess.DEVNULL).stdout
+        return " libvpx " in subprocess.run(["ffmpeg", "-v", "error", "-encoders"], capture_output=True, text=True, timeout=20, env=ENTORNO, stdin=subprocess.DEVNULL).stdout and bool(de_fabrica())        # y queda ya mirado, sin esperar en mitad de un examen
     except (OSError, subprocess.SubprocessError):
         return False
 
 
-def orden(ancho, alto, ruta, codec=CODEC):
+def orden(ancho, alto, ruta, codec=None):
     return despacio("ffmpeg", "-v", "error", "-nostats", "-f", "rawvideo", "-pix_fmt", "rgb24", "-video_size", f"{ancho}x{alto}", "-framerate", "10", "-probesize", "32", "-analyzeduration", "0",
-                    "-use_wallclock_as_timestamps", "1", "-thread_queue_size", "1", "-i", "pipe:0", "-an", "-fps_mode", "passthrough", *codec, "-threads", "1", "-map_metadata", "-1",
+                    "-use_wallclock_as_timestamps", "1", "-thread_queue_size", "1", "-i", "pipe:0", "-an", "-fps_mode", "passthrough", *(codec or de_fabrica()), "-threads", "1", "-map_metadata", "-1",
                     "-cluster_time_limit", "1000", "-flush_packets", "1", "-f", "webm", "-y", str(ruta))
 
 
@@ -44,7 +51,7 @@ class Trozo:
 
 class Grabadora(Emision):
     """abrir: da la pantalla. guarda: empieza(trozo) le pone id y ruta; acaba(trozo) lo da por cerrado. limite: hora Unix a la que hay que parar."""
-    def __init__(self, abrir, guarda, fps, limite, codec=CODEC):
+    def __init__(self, abrir, guarda, fps, limite, codec=None):
         super().__init__(abrir)
         self.guarda, self.quiere, self.fps, self.limite, self.codec = guarda, fps, fps, limite, codec
         self.trozo_, self.cerrando, self.fuera, self.fallo = None, set(), asyncio.Event(), ""
