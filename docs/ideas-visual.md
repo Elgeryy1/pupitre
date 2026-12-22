@@ -8,6 +8,8 @@
 
 Son ideas, no funciones: **nada de esto está terminado**. Lo que ya funciona está en la [portada](../README.md).
 
+> **Lo primero:** [pasar el servidor a Rust](paso-a-rust.md), más limpio y ligero. Después llegan las ideas nuevas.
+
 ## Para dar clase
 
 ![24 ideas para clase, cada una con su dibujo: taller de averías, cuaderno que se escribe solo, grabar una guía, red viva y otras veinte](laminas/clase.png)
