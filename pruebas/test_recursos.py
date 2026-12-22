@@ -1,5 +1,5 @@
 """Redes de prácticas, límites, reservas, horarios y servidor con el motor simulado. El conmutador sí es el de verdad, con zócalos locales."""
-import asyncio, datetime, socket, struct, time, unittest
+import asyncio, datetime, socket, struct, time, unittest, uuid
 from unittest import mock
 from xml.etree import ElementTree
 from pruebas.test_portal import Caso as Base
@@ -250,6 +250,25 @@ class RedesDePracticas(Caso):
         self.p.a.hacer("UPDATE redes SET rango='10.0.2.0/24' WHERE id=?", n3)
         self.assertIn("Pupitre", (await self.bien(leo, "POST", f"redes/{n3}", dict(nombre="Vieja", rango="10.0.2.0/24")))["aviso"])
         self.assertEqual(self.r.redes.ver(self.p.a.uno("SELECT * FROM personas WHERE usuario='leo'"), n3)["nombre"], "Vieja")
+
+    async def test_direcciones_mac_sin_repetir(self):
+        leo, _ = await self.docente("leo", "G")
+        repetido, otro = "abcdef00-0000-4000-8000-000000000001", "123456ff-0000-4000-8000-000000000002"
+        # Los pares son el nombre corto y el identificador de cada uno; el segundo escritorio saca primero uno con la misma MAC
+        salen = [uuid.UUID(x) for x in ("a1" * 16, repetido, "b2" * 16, repetido.replace("0001", "0009"), otro)]
+        with mock.patch("vdi.almacen.uuid.uuid4", side_effect=salen):
+            ids = [self.p.a.nuevo_escritorio(n, self.ana_id, "debian13xfce", 1024, 1, "internet", "vdi")["id"] for n in "AB"]
+        self.assertEqual([self.p.a.escritorio(i)["uuid"] for i in ids], [repetido, otro])
+        a, b = (self.p.a.escritorio(i) for i in ids)
+        n, k = [(await self.bien(leo, "POST", "redes", dict(nombre=x, grupo="G")))["id"] for x in ("Uno", "Dos")]
+        igual, de = "52:54:01:aa:aa:aa", redes.mac
+        with mock.patch.object(redes, "mac", lambda u, r: de(u, r) if "/" in str(r) else igual):       # la misma para todos y en todas las redes
+            for e in (a, b): self.r.redes.conectar(e, self.r.redes.ver(self.p.a.uno("SELECT * FROM personas WHERE usuario='leo'"), n))
+            self.r.redes.conectar(a, self.r.redes.ver(self.p.a.uno("SELECT * FROM personas WHERE usuario='leo'"), k))
+            macs = [x["mac"] for e in (a, b) for x in self.r.redes.lista(e) if x["red"]]
+        self.assertEqual((macs[0], len(set(macs))), (igual, 3), macs)
+        self.assertTrue(all(x.startswith("52:54:01:") for x in macs))
+        self.assertEqual([x["mac"] for x in self.p.a.todos("SELECT mac FROM tarjetas ORDER BY rowid")][0], "")        # las de siempre no se apuntan
 
     async def test_red_personal(self):
         a, b = await self.crear(self.ana_id, encender=False), await self.crear(self.eva_id, encender=False)

@@ -5,6 +5,7 @@ import hashlib, ipaddress, itertools, json, logging, pathlib, socket, subprocess
 from xml.etree import ElementTree
 from . import permisos
 from .almacen import Problema, texto
+from .conmutador import MAC_SERVICIO
 
 log = logging.getLogger("vdi")
 ESQUEMA = """
@@ -15,7 +16,8 @@ CREATE TABLE IF NOT EXISTS tarjetas(escritorio TEXT NOT NULL, red INTEGER NOT NU
 CREATE TABLE IF NOT EXISTS enchufes(puerto INTEGER PRIMARY KEY, escritorio TEXT NOT NULL, red INTEGER NOT NULL, mac TEXT NOT NULL);
 """
 # Las redes que ya existían siguen sin proteger: puede haber prácticas a medias que cuenten con ello.
-COLUMNAS = {"redes": {"proteger": "INTEGER NOT NULL DEFAULT 0"}}
+# mac: solo si la que le tocaba ya estaba cogida.
+COLUMNAS = {"redes": {"proteger": "INTEGER NOT NULL DEFAULT 0"}, "tarjetas": {"mac": "TEXT NOT NULL DEFAULT ''"}}
 PUERTOS = range(20000, 28000)           # por debajo de los que el sistema reparte solo
 MAX_TARJETAS = 5
 OCUPADAS = [ipaddress.ip_network(x) for x in ("10.77.0.0/24", "10.78.0.0/16", "10.0.2.0/24")]    # internet de los escritorios, acceso desde fuera y tarjeta de RDP
@@ -127,7 +129,7 @@ class Redes:
 
     # Tarjetas de un escritorio
     def lista(self, e):
-        l = [{"red": x["red"], "nombre": x["nombre"], "clase": x["clase"], "orden": x["orden"], "ip": self.ip(x), "mac": mac(e["uuid"], x["red"])}
+        l = [{"red": x["red"], "nombre": x["nombre"], "clase": x["clase"], "orden": x["orden"], "ip": self.ip(x), "mac": x["mac"] or mac(e["uuid"], x["red"])}
              for x in self.a.todos("SELECT t.*, r.nombre, r.clase, r.rango, r.dhcp FROM tarjetas t JOIN redes r ON r.id=t.red WHERE t.escritorio=?", e["id"])]
         if e["red"] == "internet":
             l.append({"red": 0, "nombre": "Internet", "clase": "internet", "orden": e["red_sitio"], "ip": "", "mac": ""})
@@ -166,8 +168,16 @@ class Redes:
         orden = max([x["orden"] for x in self.lista(e)] + [0]) + 1
         if len(self.lista(e)) >= MAX_TARJETAS:
             raise Problema(f"Un escritorio admite {MAX_TARJETAS} conexiones como mucho.")
-        self.a.hacer("INSERT INTO tarjetas VALUES(?,?,?,?)", e["id"], red["id"], orden, numero)
+        self.a.hacer("INSERT INTO tarjetas(escritorio,red,orden,numero,mac) VALUES(?,?,?,?,?)", e["id"], red["id"], orden, numero, self.mac_libre(e, red["id"]))
         return True
+
+    def mac_libre(self, e, red):
+        """Vacío si le vale la de siempre, que sale de su identificador; otra si ya la usa alguien en esa red o el propio escritorio."""
+        usadas = {MAC_SERVICIO.hex(":")} | {x["mac"] or mac(x["uuid"], x["red"]) for x in self.a.todos(
+            "SELECT t.red, t.mac, e.uuid FROM tarjetas t JOIN escritorios e ON e.id=t.escritorio WHERE t.red=? OR t.escritorio=?", red, e["id"])}
+        if mac(e["uuid"], red) not in usadas:
+            return ""
+        return next(m for k in itertools.count(1) if (m := mac(e["uuid"], f"{red}/{k}")) not in usadas)
 
     def desconectar(self, e, red):
         """Quita la red. Si está en marcha, el cable se corta ya."""
