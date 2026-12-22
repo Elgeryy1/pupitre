@@ -1,5 +1,5 @@
 """Servidor web: sesiones, permisos, API y pantalla por WebSocket."""
-import asyncio, collections, contextlib, functools, hashlib, hmac, ipaddress, json, logging, math, os, pathlib, secrets, socket, time
+import asyncio, collections, concurrent.futures, contextlib, functools, hashlib, hmac, ipaddress, json, logging, math, os, pathlib, secrets, socket, time
 from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 from . import partes, permisos
@@ -15,6 +15,7 @@ GALLETA = "vdi_sesion"
 EQUIPO = "vdi_equipo"       # firma de que en este navegador ya entró alguien: no abre nada, solo evita que le frenen los fallos de otros
 BASE, BASES_DE_ANTES = "base-debian13-xfce-2.qcow2", ("base-debian13-xfce-1.qcow2",)      # la 2 trae sonido
 VEDADO = {"clave", "ver_como", "condiciones_aceptar", "aviso_visto", "entregar", "pedir_ayuda", "leidos", "programa", "rdp", "enlace"}          # nombres de funciones que administración no puede usar mientras ve el portal como otra persona
+HILOS = 64                  # para lo que bloquea. Casi todo es esperar a libvirt o al disco, no calcular
 PORTAL = web.AppKey("portal", object)
 CAMBIA = web.ResponseKey("cambia", dict)        # cabeceras de seguridad distintas solo en esa respuesta; None quita la cabecera
 PERSONA = web.RequestKey("persona", object)
@@ -694,6 +695,11 @@ def pagina(nombre):
     async def f(_):
         return web.FileResponse(WEB / nombre)
     return f
+
+
+def con_hilos():
+    """Los de fábrica son el número de procesadores más 4: con órdenes, tareas y copias a la vez se acaban, y entonces no entra nadie."""
+    asyncio.get_running_loop().set_default_executor(concurrent.futures.ThreadPoolExecutor(HILOS, "portal"))
 
 
 def montar(datos, motor=None, tls=None, proxys=(), **opciones):

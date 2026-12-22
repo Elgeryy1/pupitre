@@ -275,6 +275,13 @@ class Sueltas(unittest.IsolatedAsyncioTestCase):
             for _ in range(conmutador.TRAMAS): c.tratar(b"\xff" * 6 + t.mac + b"\x08\0", 5)
         self.assertLess(p.call_count, conmutador.TRAMAS * 0.75); self.assertGreater(t.tiradas, 1000)
 
+    async def test_lo_lento_no_deja_sin_hilos_al_portal(self):
+        """Seis órdenes, cuatro tareas, tres copias y seis encendidos esperando a la vez: entrar no puede ponerse a la cola."""
+        suelta = threading.Event(); self.addCleanup(suelta.set); web.con_hilos()
+        lentas = [asyncio.create_task(asyncio.to_thread(suelta.wait, 20)) for _ in range(40)]; await asyncio.sleep(0.1)
+        await asyncio.wait_for(asyncio.to_thread(lambda: None), 5); self.assertFalse(any(t.done() for t in lentas))
+        suelta.set(); await asyncio.gather(*lentas)
+
     def test_base_de_datos_instalada(self):
         """La migración real: el esquema que está en marcha, con un escritorio."""
         with tempfile.TemporaryDirectory() as d:
