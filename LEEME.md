@@ -16,6 +16,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Muestra todas las pantallas de la clase en «Aula en vivo». El alumnado ve un aviso de que su docente puede ver su pantalla, y otro si hay una segunda conexión. Desde ahí se bloquea el teclado, se enseña una pantalla a todo el grupo y se manda un mensaje.
 - Reparte varios escritorios a un grupo de una vez («Despliegues»), manda archivos y recoge entregas («Tareas»).
 - Comprueba prácticas dentro de cada escritorio y propone una nota («Prácticas»).
+- Recoge la máquina entera («Entregas»): el alumnado pulsa «Entregar mi máquina», el escritorio se apaga un momento, se copia y vuelve. Su docente abre una copia de usar y tirar, sin red, y lo entregado no cambia. Se guardan 90 días desde el plazo, con aviso una semana antes.
 - Cuatro tipos de cuenta (alumnado, docente, gestión y administración), categorías, grupos, cuotas, altas por CSV y registro de actividad.
 - Redes de prácticas entre escritorios, reservas, horarios y límites de red y disco («Recursos»).
 - Abre el escritorio de cuatro formas: en el navegador con sonido, con un programa (SPICE: virt-viewer), por Escritorio remoto (RDP) o con un enlace directo sin cuenta.
@@ -29,6 +30,8 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - SPICE y RDP se han probado hasta donde llega un cliente de pruebas, no con virt-viewer ni con el Escritorio remoto de Windows. Tampoco con un aparato USB físico.
 - La aceleración 3D (virgl) viene desactivada y reparte la gráfica del servidor. No hay gráfica dedicada por escritorio.
 - Un solo servidor. No hay VPN para entrar desde fuera.
+- Una entrega guarda los dos discos y las variables UEFI, pero no el TPM: un Windows con BitLocker no se abre en la copia si no se le quita antes el cifrado.
+- La huella del recibo demuestra que lo guardado es lo que se entregó. No demuestra quién hizo el trabajo, ni protege frente a quien administra el servidor.
 - Un punto de recuperación guarda el disco principal, no el segundo. Una copia de seguridad no guarda el TPM: en un Windows con BitLocker, ten a mano su clave.
 - Hasta 16 GB de memoria repartidos entre los escritorios en marcha, unos 8 de 2 GB. Se cambia en `vdi-portal.service`.
 - En móvil o tableta funciona con teclado táctil y teclas especiales, probado solo en un móvil simulado.
@@ -152,6 +155,7 @@ cd ~/vdi/portal
 ~/vdi/venv/bin/python -m unittest pruebas/test_*.py            # motor simulado, unos 3 minutos
 ~/vdi/venv/bin/python pruebas/real_motor.py             # tres máquinas reales y aislamiento
 ~/vdi/venv/bin/python pruebas/real_almacenaje.py        # papelera, puntos, copias y caídas a mitad
+PUERTO=8142 ~/vdi/venv/bin/python pruebas/real_entregas.py   # máquinas entregadas, plazos y caídas a mitad
 ~/vdi/venv/bin/python pruebas/real_reinicio.py          # reiniciar el portal no corta los escritorios
 ```
 
@@ -165,13 +169,14 @@ bash pruebas/instancia.sh quitar prueba
 
 | Prueba | Qué comprueba |
 |---|---|
-| `real_menu` | Las 23 secciones en ordenador y móvil, claro y oscuro |
+| `real_menu` | Las 24 secciones en ordenador y móvil, claro y oscuro |
 | `real_navegador`, `real_personas` | Uso diario, cuentas, grupos y cuotas |
 | `real_acceso`, `real_https` | Directorios, claves, avisos y cifrado |
 | `real_almacenaje_web` | Papelera, puntos y copias desde el navegador |
 | `real_equipos`, `real_equipos_web` | Medios, equipos y apagado automático. Necesitan `ISO=`, que se crea con `python3 pruebas/iso_minima.py <carpeta>` |
 | `real_clase`, `real_recursos` | Aula, despliegues, tareas, redes, reservas y límites |
 | `real_practicas` | Una práctica entera: probarla, repartirla, corregir a dos personas y publicar. Con `RAM=3072 PAPELERA=no` |
+| `real_entregas_web` | Pedir, entregar, abrir y devolver una máquina |
 | `real_visores` | Sonido, SPICE, RDP y enlaces |
 | `real_asistente` | El servidor MCP con un cliente sin modelo: clase, órdenes, pantalla, puntos, tarea y lo que no se permite. Su entorno, en la cabecera |
 
