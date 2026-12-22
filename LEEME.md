@@ -13,9 +13,12 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Guarda un escritorio como plantilla para otros.
 - Muestra todas las pantallas de la clase en «Aula en vivo». El alumnado ve un aviso de que su docente puede ver su pantalla, y otro si hay una segunda conexión.
 
+- Crea escritorios desde cero: en «Medios» se sube una ISO, o se descarga de una dirección https, y el asistente prepara el equipo para Linux, Windows 10, Windows 11 (arranque seguro y TPM 2.0) o Windows Server.
+- Cambia el equipo de un escritorio parado, lo pasa a otra persona, lo hace de usar y tirar o lo deja como servidor, y para solos los que nadie usa.
+
 ## Límites
 
-- Sin sonido, USB, impresión, GPU ni Windows. La imagen va por VNC: sirve para ofimática, web y programación, no para vídeo fluido.
+- Sin sonido, USB, impresión ni GPU. El perfil de Windows está preparado, pero **no se ha probado con un Windows de verdad**: hace falta su ISO. La imagen va por VNC: sirve para ofimática, web y programación, no para vídeo fluido.
 - Hasta 16 GB de memoria repartidos entre los escritorios en marcha, unos 8 de 2 GB. Se cambia en `vdi-portal.service`.
 - En móvil o tableta se puede mirar, pero el teclado táctil no escribe bien tildes ni símbolos.
 - No hay copias de seguridad. Restaurar o eliminar borra los archivos para siempre.
@@ -48,6 +51,10 @@ cd ~/vdi/portal
 bash pruebas/instancia.sh nueva                         # instancia aparte en 127.0.0.1:8089
 NAVEGADOR=<chromium> ~/vdi/venv-pruebas/bin/python pruebas/real_navegador.py
 bash pruebas/instancia.sh quitar
+# Medios, equipos y apagado automático, cada una en una instancia nueva (unos 20 y 2 minutos)
+python3 pruebas/iso_minima.py ~/vdi/iso
+ISO=~/vdi/iso/prueba.iso INSTANCIA=prueba PUERTO=8089 ~/vdi/venv/bin/python pruebas/real_equipos.py
+ISO=~/vdi/iso/prueba.iso INSTANCIA=prueba PUERTO=8089 ~/vdi/venv-pruebas/bin/python pruebas/real_equipos_web.py
 ```
 
 La prueba de navegador necesita Playwright en `~/vdi/venv-pruebas`; ese entorno se borra al acabar.

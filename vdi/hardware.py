@@ -1,5 +1,5 @@
 """Hardware de cada escritorio: perfiles de sistema, retoque del XML y lo que hace falta en el almacén (discos, NVRAM, TPM, medios)."""
-import libvirt
+import libvirt, os, sqlite3, sys
 from xml.etree import ElementTree as ET
 from .almacen import Problema
 from .motor import permisos_plantilla
@@ -182,3 +182,19 @@ class Taller:
         d = self.m.c.defineXML(f"<domain type='kvm'><name>{self.m.prefijo}-olvidar-{identidad}</name><uuid>{identidad}</uuid><memory unit='MiB'>64</memory>"
                                "<os><type arch='x86_64' machine='q35'>hvm</type></os><devices><tpm model='tpm-crb'><backend type='emulator' version='2.0'/></tpm></devices></domain>")
         d.undefineFlags(libvirt.VIR_DOMAIN_UNDEFINE_TPM)
+
+
+def olvidar_todos(prefijo, base):
+    """Para los guiones que quitan una instancia: olvida los TPM que apuntó su base de datos, y solo esos."""
+    from .motor import Motor
+    if not os.path.exists(base):
+        return
+    db = sqlite3.connect(base)
+    if db.execute("SELECT 1 FROM pragma_table_info('escritorios') WHERE name='tpm'").fetchone():
+        t = Taller(Motor(prefijo))
+        for (u,) in db.execute("SELECT uuid FROM escritorios WHERE tpm=1 UNION SELECT uuid FROM tpm_sobrantes").fetchall():
+            t.olvidar_tpm(u)
+
+
+if __name__ == "__main__":
+    olvidar_todos(sys.argv[1], sys.argv[2])

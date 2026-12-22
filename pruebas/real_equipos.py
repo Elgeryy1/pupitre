@@ -135,6 +135,8 @@ accion(b, "forzar"); hasta(b, "apagado"); accion(c, "forzar"); hasta(c, "apagado
 bien("POST", f"equipos/{b}", dict(ram=1536, cpu=2, disco2=7, medios=[iso], disco_bus="virtio", video="qxl")); accion(b, "encender"); hasta(b, "listo")
 print(dentro(b, "lsblk -ndo NAME,SIZE,TYPE; nproc; free -m | sed -n 2p; lspci | grep VGA"))
 ok("memoria, procesadores, segundo disco y CD", dentro(b, "nproc; lsblk -bndo SIZE /dev/vdb; blkid -o value -s LABEL /dev/sr0").split() == ["2", str(7 * 2**30), "PUPITRE"])
+otro = crear(nombre="Otro con el mismo CD", medio=iso, so="linux", disco_gb=5); hasta(otro, "listo"); time.sleep(8); accion(otro, "forzar"); hasta(otro, "apagado")
+ok("dos equipos comparten un CD y al parar uno el otro lo sigue leyendo", (dentro(b, "echo 3 > /proc/sys/vm/drop_caches; sha256sum < /dev/sr0") or "").split(" ")[0] == hashlib.sha256(dato).hexdigest()); bien("DELETE", f"escritorios/{otro}"); hasta(otro, None)
 ok("con el escritorio en marcha no se toca el hardware", ped("POST", f"equipos/{b}", dict(ram=1024))[0] == 409)
 
 # Tiempo máximo, con sus cinco minutos de aviso
