@@ -36,6 +36,8 @@ class Parte:
     def al_borrar_categoria(self, categoria): pass      # ya no queda nadie en ella; otra podría llamarse igual después
     async def identificar(self, usuario, clave): return None  # otra forma de comprobar usuario y contraseña: devuelve la persona
     def portador(self, ficha): return None              # persona de una clave de API, o None
+    def al_pedir(self, r, persona): pass                # petición con una clave de API, antes de atenderla
+    def concede(self, persona, e): return False         # ¿puede la clave limitada de esa persona tocar ahora el escritorio de otra?
     def bloqueo(self, persona): return None             # texto si ahora no puede usar el portal. Se mira en cada petición: barato
     def pendiente(self, persona): return None           # nombre de algo que debe hacer antes de seguir («condiciones»). Igual de barato
     def al_mudar(self, de, a): pass                     # todo lo de la persona «de» pasa a «a», dentro de una transacción

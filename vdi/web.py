@@ -569,6 +569,14 @@ def en_persona(f):
     return g
 
 
+def con_clave(permiso):
+    """Desde qué permiso de clave de API se puede pedir una ruta: «lectura» o «asistente». Las que no lo dicen exigen «todo»."""
+    def poner(f):
+        f.con_clave = permiso
+        return f
+    return poner
+
+
 def solo(rol, f):
     @functools.wraps(f)
     async def g(r):
@@ -598,6 +606,9 @@ async def guardia(request, handler):
     try:
         if api:
             r[PERSONA] = r.app[PORTAL].persona_de(r)
+            if r[API] and r[PERSONA]:
+                for x in r.app[PORTAL].partes:
+                    x.al_pedir(r, r[PERSONA])
         # Una clave de API no la manda el navegador por su cuenta: no hay petición cruzada que temer.
         if api and not r[API] and not getattr(r.match_info.handler, "de_fuera", False) and (r.method not in ("GET", "HEAD") or r.path.endswith("/pantalla")):
             origen = r.headers.get("Origin")
