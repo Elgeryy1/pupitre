@@ -14,7 +14,7 @@ DE_PASO = ("creando", "restaurando", "borrando", "guardando", "copiando", "desec
 class Servicio:
     def __init__(self, almacen, motor, ram_max=16384, ram_reserva=3072):
         self.a, self.m, self.ram_max, self.ram_reserva = almacen, motor, ram_max, ram_reserva
-        self.ocupados, self.tareas, self.desde, self.mirando = set(), set(), {}, {}
+        self.ocupados, self.tareas, self.desde, self.mirando, self.pedidos = set(), set(), {}, {}, {}
         self.turno, self.turno_discos = asyncio.Semaphore(6), asyncio.Semaphore(3)      # copiar discos no hace esperar a quien enciende
         self.escoba = asyncio.Lock()
         self.partes = []
@@ -46,6 +46,7 @@ class Servicio:
     def marcar(self, i, estado, aviso=""):
         antes = (self.a.escritorio(i) or {}).get("estado")
         self.desde[i] = time.monotonic()
+        self.pedidos.pop(i, None)
         self.a.marcar(i, estado, aviso)
         if antes != estado:
             e = self.a.escritorio(i)
@@ -236,6 +237,7 @@ class Servicio:
             x.al_borrar(e)
         self.a.hacer("DELETE FROM escritorios WHERE id=?", i)
         self.desde.pop(i, None)
+        self.pedidos.pop(i, None)
         await self.recoger()
 
     async def recoger(self):
@@ -291,10 +293,12 @@ class Servicio:
 
     async def parar(self, e, espera=60, forzar=False):
         """Apagado ordenado. Devuelve si la máquina ha quedado parada."""
-        fin = time.monotonic() + espera
-        with contextlib.suppress(Exception):
-            await asyncio.to_thread(self.m.apagar, e["uuid"])
+        fin, otra = time.monotonic() + espera, 0
         while e["uuid"] in await asyncio.to_thread(self.m.en_marcha):
+            if time.monotonic() >= otra:        # un sistema que está arrancando puede no hacer caso a la primera
+                otra = time.monotonic() + 10
+                with contextlib.suppress(Exception):
+                    await asyncio.to_thread(self.m.apagar, e["uuid"])
             if time.monotonic() > fin:
                 if forzar:
                     await asyncio.to_thread(self.m.forzar, e["uuid"])
@@ -412,6 +416,10 @@ class Servicio:
                 nuevo = ("apagado", "")
             elif e["estado"] == "apagando":
                 nuevo, forzar = (None, lleva > 45) if vivo else (("apagado", ""), False)
+                if vivo and not forzar and lleva > 10 * self.pedidos.get(i, 1):
+                    self.pedidos[i] = self.pedidos.get(i, 1) + 1
+                    with contextlib.suppress(Exception):
+                        await asyncio.to_thread(self.m.apagar, e["uuid"])
             elif e["estado"] in ("apagado", "error") and vivo:
                 nuevo = ("arrancando", "")
             # Solo se aplica si nadie ha actuado mientras se comprobaba.

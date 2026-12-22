@@ -30,6 +30,20 @@ class Datos(Base):
         self.p.a.ampliar(x.esquema, x.columnas)                                     # solo la primera vez
         self.assertIsNone(self.p.a.escritorio(i)["tocado"])
 
+    async def test_insiste_si_el_sistema_no_atiende_al_apagado(self):
+        a = self.cuenta("ana"); i = await self.crear(a, ram=1024, encender=True)
+        await self.hasta(i, "listo"); e, veces, reloj = self.p.a.escritorio(i), [], [100.0]
+
+        def sordo(u):
+            veces.append(reloj[0])
+            if len(veces) == 3: self.m.vivos.discard(u)
+
+        def pasa():
+            reloj[0] += 1; return reloj[0]
+        with mock.patch.object(self.m, "apagar", sordo), mock.patch("vdi.servicio.time", mock.Mock(monotonic=pasa, time=time.time)), mock.patch.object(self.p.s, "conciliar", mock.AsyncMock()):
+            self.assertTrue(await self.p.s.parar(e, 60))
+        self.assertEqual(len(veces), 3); self.assertTrue(all(10 <= y - x <= 14 for x, y in zip(veces, veces[1:])), veces)
+
     async def test_recoger_no_borra_lo_que_acaba_de_terminar(self):
         s, a = self.p.s, self.p.a
         self.m.nuevo("vdi-uno"); self.m.nuevo("vdi-dos")
