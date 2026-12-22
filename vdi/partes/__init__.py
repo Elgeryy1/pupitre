@@ -19,6 +19,7 @@ class Parte:
     def antes_de_crear(self, persona, tipo, datos): pass    # tipo: escritorio, plantilla, medio, despliegue, persona
     def al_crear(self, persona, e, datos): pass         # escritorio recién apuntado, antes de crear su disco. datos = petición completa
     def antes_de_encender(self, e): pass                # cuotas, reservas, mantenimiento
+    def antes_de_ver(self, persona, e, visor): pass     # va a abrir la pantalla: navegador, programa o rdp
     def al_cambiar(self, e, antes): pass                # e["estado"] acaba de cambiar desde «antes»
     def al_borrar(self, e): pass                        # la fila todavía existe
     def dominio(self, e, raiz): pass                    # retoca el XML de libvirt (ElementTree) antes de encender. Corre en otro hilo

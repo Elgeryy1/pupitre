@@ -214,7 +214,7 @@ class Motor:
     def listo(self, identidad):
         try:
             # Con tarjeta de red, listo es también tener ruta. A los 60 s se deja entrar igualmente.
-            r = self.orden(identidad, "/bin/sh", ["-c", "/usr/local/bin/vdi-listo | grep -qx listo || exit 1; ls /sys/class/net | grep -qvx lo || exec echo listo; "
+            r = self.orden(identidad, "/bin/sh", ["-c", "/usr/local/bin/vdi-listo | grep -qx listo || exit 1; grep -qs ^52:54: /sys/class/net/*/address || exec echo listo; "
                            "ip -4 route show default | grep -q . || [ $(cut -d. -f1 /proc/uptime) -gt 60 ] || exit 1; echo listo"])
         except (libvirt.libvirtError, KeyError, ValueError, TypeError):
             return False

@@ -326,6 +326,8 @@ class Portal:
 
     async def pantalla(self, r):
         e, ficha, pid = self.suyo(r), r.cookies.get(GALLETA), r[PERSONA]["id"]
+        for x in self.partes:
+            x.antes_de_ver(r[PERSONA], e, "navegador")
         if self.s.mirando.get(e["id"], 0) >= 6:
             raise Problema("Hay demasiadas conexiones a este escritorio.", 429)
         fd = await asyncio.to_thread(self.m.pantalla, e["uuid"])
