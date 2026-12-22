@@ -1,10 +1,10 @@
 """Entregar la máquina entera con escritorios de verdad: dos alumnos, plazo real, caídas del portal y espacio medido.
 Arranca su propio portal en 127.0.0.1:$PUERTO con el prefijo vdientregas y lo borra todo al acabar. Uso: PUERTO=8142 python pruebas/real_entregas.py"""
-import http.cookiejar, subprocess, sys, time, urllib.request
-from real_almacenaje import AQUI, CASA, CLAVE, Portal, cuando
+import http.cookiejar, secrets, subprocess, sys, time, urllib.request
+from real_almacenaje import AQUI, CASA, Portal, cuando
 import real_almacenaje as base
 from vdi.motor import Motor
-INST, ok, MB = "entregas", base.ok, 2**20
+INST, ok, MB, CLAVE = "entregas", base.ok, 2**20, secrets.token_hex(10)     # en hexadecimal no puede salir el nombre de nadie
 
 
 class Persona:

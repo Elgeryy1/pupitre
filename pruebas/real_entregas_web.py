@@ -5,7 +5,7 @@ INST, PUERTO = os.environ.get("INSTANCIA", "entregas"), os.environ.get("PUERTO",
 URL, DATOS, FOTOS = f"http://127.0.0.1:{PUERTO}", pathlib.Path.home() / "vdi/instancias" / INST, pathlib.Path.home() / "vdi/fotos" / INST
 FOTOS.mkdir(parents=True, exist_ok=True); sys.path.insert(0, str(pathlib.Path(__file__).parents[1]))
 from vdi.motor import Motor
-m, malos, CLAVE = Motor("vdi" + INST), 0, secrets.token_urlsafe(14)
+m, malos, CLAVE = Motor("vdi" + INST), 0, secrets.token_hex(10)      # en hexadecimal no puede salir el nombre de nadie
 
 
 def ok(que, v, dato=""):
@@ -33,7 +33,7 @@ with sync_playwright() as pw:
     def foto(p, n, **k): p.wait_for_timeout(500); p.screenshot(path=FOTOS / f"{n}.png", **k)
     def aspectos(p, n):
         """Oscuro y móvil de la misma página."""
-        p.emulate_media(color_scheme="dark"); foto(p, n + "-oscuro"); p.emulate_media(color_scheme="light"); p.set_viewport_size({"width": 390, "height": 844}); foto(p, n + "-movil")
+        p.evaluate("() => { document.documentElement.dataset.tema = 'oscuro'; }"); foto(p, n + "-oscuro"); p.evaluate("() => { document.documentElement.dataset.tema = 'claro'; }"); p.set_viewport_size({"width": 390, "height": 844}); foto(p, n + "-movil")
         ancho = p.evaluate("document.documentElement.scrollWidth"); ok(f"{n}: en el móvil no se sale por el lado", ancho <= 391, str(ancho)); p.set_viewport_size({"width": 1360, "height": 850})
     j = persona(); llama(j, "POST", "configurar", dict(codigo=(DATOS / "codigo-instalacion").read_text(), usuario="jefa", nombre="Jefa", clave=CLAVE))
     ps, ids = {}, {}
@@ -66,7 +66,7 @@ with sync_playwright() as pw:
     a.get_by_role("button", name="Cerrar", exact=True).click(); espera(lambda: estado(pc["ana"]) == "listo"); vm(pc["ana"], "echo de-despues > /home/alumno/nota; sync")
 
     # Luis, tarde: el plazo se adelanta en la base de datos para no esperar dos días
-    sql("UPDATE maquinas_pedidas SET limite=?", time.time() - 60); l.goto(URL + "/#entregas"); l.get_by_role("button", name="Entregar mi máquina").click(); expect(l.get_by_text("constará como fuera de plazo")).to_be_visible(); foto(l, "07-tarde")
+    sql("UPDATE maquinas_pedidas SET limite=(SELECT solicitada+1 FROM maquinas_entregadas)"); l.goto(URL + "/#entregas"); l.get_by_role("button", name="Entregar mi máquina").click(); expect(l.get_by_text("constará como fuera de plazo")).to_be_visible(); foto(l, "07-tarde")
     l.get_by_role("dialog").get_by_role("button", name="Entregar", exact=True).click(); expect(l.get_by_role("button", name="Ver recibo")).to_be_visible(timeout=120000)
     q = sql("SELECT id FROM maquinas_pedidas")[0]["id"]; d.goto(f"{URL}/#entregas/{q}"); expect(d.get_by_text("Fuera de plazo")).to_be_visible(); foto(d, "08-clase"); aspectos(d, "08-clase"); ok("la lista dice entregada, tarde y sin entregar", d.get_by_text("Sin entregar").count() == 1)
 
