@@ -119,8 +119,9 @@ class Almacen:
             for tabla, nuevas in columnas.items():
                 hay = {c[1] for c in self.db.execute(f"PRAGMA table_info({tabla})")}
                 for nombre, tipo in nuevas.items():
-                    if nombre not in hay:
-                        self.db.execute(f"ALTER TABLE {tabla} ADD COLUMN {nombre} {tipo}")
+                    if nombre not in hay:       # (tipo, orden): qué valor toma en las filas que ya había
+                        tipo, *orden = (tipo,) if isinstance(tipo, str) else tipo
+                        self.a_la_vez((f"ALTER TABLE {tabla} ADD COLUMN {nombre} {tipo}",), *((x,) for x in orden))
 
     def ajuste(self, clave, defecto=None):
         f = self.uno("SELECT valor FROM ajustes WHERE clave=?", clave)
@@ -223,7 +224,7 @@ class Almacen:
         if not ficha:
             return None
         p = self.uno("SELECT p.*, a.usuario suplente FROM sesiones s JOIN personas p ON p.id=s.persona LEFT JOIN suplencias x ON x.huella=s.huella "
-                     "LEFT JOIN personas a ON a.id=x.admin WHERE s.huella=? AND s.caduca>? AND p.activa=1", hashlib.sha256(ficha.encode()).hexdigest(), time.time())
+                     "LEFT JOIN personas a ON a.id=x.admin WHERE s.huella=? AND s.caduca>? AND p.activa=1 AND (x.huella IS NULL OR a.activa=1 AND a.rol='admin')", hashlib.sha256(ficha.encode()).hexdigest(), time.time())
         if p and p["suplente"]:                 # administración viendo como otra persona: la contraseña no es cosa suya
             p["cambiar"] = 0
         return p

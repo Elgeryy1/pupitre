@@ -382,9 +382,8 @@ class Copias:
         nombres &= set(discos)
         bases = set()
         for v in nombres:
-            while discos.get(v, {}).get("base"):
-                v = os.path.basename(discos[v]["base"])
-                bases.add(v)
+            while (b := os.path.basename(discos[v]["base"] or "")) in discos and b not in bases:
+                bases.add(v := b)
         return sorted(nombres | bases, key=lambda v: (v not in bases, v not in plantillas, v)), saltados, es
 
     def titulo(self, v, es):
@@ -399,7 +398,9 @@ class Copias:
         n = discos[v]["ocupado"]
         if v in en_marcha:                  # en marcha sale entero, con lo que pone la plantilla (que va comprimida)
             b = discos[v]["base"]
-            while b and (b := os.path.basename(b)) in discos:
+            vistos = {v}
+            while b and (b := os.path.basename(b)) in discos and b not in vistos:
+                vistos.add(b)
                 n, b = n + 4 * discos[b]["ocupado"], discos[b]["base"]
         return n
 
@@ -563,11 +564,12 @@ class Copias:
                     x.update(mal=str(err))
                 res.append(x)
             return {"copias": res, "libre": libre, "mal": mal, "ruta": str(c)}
-        ahora = {e["id"]: e["estado"] for e in self.a.todos("SELECT id, estado FROM escritorios")}
+        ahora = {e["id"]: e for e in self.a.todos("SELECT e.id, e.estado, p.categoria FROM escritorios e JOIN personas p ON p.id=e.dueno")}
         res = await asyncio.to_thread(mirar)
         for c in res["copias"]:
             for e in c.get("escritorios", []):
-                e["ahora"] = ahora.get(e["id"])
+                x = ahora.get(e["id"], {})
+                e.update(ahora=x.get("estado"), categoria=x.get("categoria"))
         return web.json_response({**res, "ajustes": self.ajustes(), "por_defecto": str(self.por_defecto()), "trabajo": self.trabajo, "ultima": self.a.ajuste("copias_ultima"), "aviso": self.a.ajuste("copias_aviso")})
 
     async def copia(self, r):
@@ -673,6 +675,8 @@ class Copias:
                 fila.update(volumen=nuevo, generacion=fila["generacion"] + 1, dueno=dueno["id"], creador=persona["id"], estado="apagado", aviso="Recuperado de una copia de seguridad.", edita="")
                 for campo in ("disco2", "nvram"):       # su segundo disco y sus variables de arranque
                     v, q = fila.get(campo), next((q for q in m["discos"] if q["volumen"] == fila.get(campo)), None)
+                    if campo == "disco2" and v and not q and not await en_hilo(self.m.existe_disco, v):
+                        fila["aviso"] = "Recuperado de una copia de seguridad que no tenía su segundo disco: estará vacío."
                     if v and q and not await en_hilo(self.m.existe_disco, v):
                         await pila.enter_async_context(self.parte.obra(v))
                         await en_hilo(self.m.subir, v, leer(d / q["archivo"], q, self.corte.is_set), q["capacidad"], False)

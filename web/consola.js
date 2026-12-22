@@ -62,7 +62,7 @@ async function conectar() {
   if (info.estado === "apagado" || info.estado === "error") {
     decir("Parado");
     espera = setTimeout(conectar, 5000);
-    return corte("El escritorio está parado", info.aviso || (libre ? "Puedes iniciarlo ahora." : "Tus archivos siguen guardados."), "Iniciar", async () => {
+    return corte("El escritorio está parado", info.aviso || (libre ? "Puedes iniciarlo ahora." : info.temporal ? "Era de usar y tirar: se elimina al pararse." : "Tus archivos siguen guardados."), "Iniciar", async () => {
       $("corte-boton").disabled = true;
       try { await accion("encender"); conectar(); } catch (e) { $("corte-texto").textContent = e.message; }
       $("corte-boton").disabled = false;

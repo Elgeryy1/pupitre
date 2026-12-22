@@ -1,6 +1,6 @@
 """Tareas: archivos que el docente reparte y entregas que se recogen. Cada una es una carpeta en el escritorio de cada
 persona, con «Entregar» dentro si se recoge. Lo que toca a un escritorio parado espera a que se encienda."""
-import asyncio, csv, io, logging, os, shutil, time, uuid
+import asyncio, contextlib, csv, io, json, logging, os, shutil, time, uuid
 from urllib.parse import quote
 from aiohttp import web
 from . import archivos, permisos
@@ -202,8 +202,8 @@ class Tareas:
                 raise Problema("Esta tarea no tiene entregas.")
             solo = d.get("escritorio")
             # Sin elegir a nadie, se respeta lo que cada cual ya ha entregado por su cuenta.
-            n = self.a.hacer("UPDATE tarea_para SET entrega='pendiente', entrega_aviso='', pide='docente' WHERE tarea=? AND reparto='hecho' AND entrega NOT IN('pendiente','copiando') AND "
-                             + ("escritorio=?" if solo else "?=0 AND NOT (entrega='hecho' AND entrega_por='alumno')"), t["id"], str(solo) if solo else 0).rowcount
+            n = self.a.hacer("UPDATE tarea_para SET entrega='pendiente', entrega_aviso='', pide='docente' WHERE tarea=? AND escritorio IN(SELECT value FROM json_each(?)) AND reparto='hecho' AND entrega NOT IN('pendiente','copiando') AND "
+                             + ("escritorio=?" if solo else "?=0 AND NOT (entrega='hecho' AND entrega_por='alumno')"), t["id"], self._suyas(p, t["id"]), str(solo) if solo else 0).rowcount
             self.anotar(r, f"Recoge las entregas de «{t['titulo']}», {plural(n)}")
             res = {"hechos": n}
         else:
@@ -213,6 +213,17 @@ class Tareas:
         self.despachar()
         self.cambio()
         return web.json_response(res)
+
+    def _suyas(self, p, t):
+        """De una tarea, los escritorios que esa persona alcanza y siguen siendo de quien la recibió: alguien puede haber cambiado de grupo o de categoría."""
+        res = []
+        for x in self.a.todos("SELECT escritorio, persona FROM tarea_para WHERE tarea=? AND reparto='hecho'", t):
+            e = self.a.escritorio(x["escritorio"])
+            with contextlib.suppress(Problema):
+                self.p.puede(p, e)
+                if e["dueno"] == x["persona"]:
+                    res.append(x["escritorio"])
+        return json.dumps(res)
 
     async def entregar(self, r):
         """Lo pulsa el alumnado: se copia ahora mismo su carpeta."""
@@ -419,9 +430,12 @@ class Tareas:
 
     async def tarea_tareas(self):
         ahora = time.time()
-        for t in self.a.todos("SELECT id, titulo FROM tareas WHERE estado='activa' AND recoge=1 AND cerrada=0 AND limite<=?", ahora):
+        for t in self.a.todos("SELECT id, titulo, autor FROM tareas WHERE estado='activa' AND recoge=1 AND cerrada=0 AND limite<=?", ahora):
             self.a.hacer("UPDATE tareas SET cerrada=1 WHERE id=?", t["id"])
-            n = self.a.hacer("UPDATE tarea_para SET entrega='pendiente', pide='limite' WHERE tarea=? AND lote IS NULL AND entrega NOT IN('pendiente','copiando') AND reparto='hecho'", t["id"]).rowcount
+            autor = self.a.uno("SELECT * FROM personas WHERE id=?", t["autor"])
+            if not autor:
+                continue
+            n = self.a.hacer("UPDATE tarea_para SET entrega='pendiente', pide='limite' WHERE tarea=? AND escritorio IN(SELECT value FROM json_each(?)) AND lote IS NULL AND entrega NOT IN('pendiente','copiando') AND reparto='hecho'", t["id"], self._suyas(autor, t["id"])).rowcount
             self.a.anotar("portal", f"Termina el plazo de «{t['titulo']}»: recoge {plural(n)}")
             self.cambio()
         for t in self.a.todos("SELECT id FROM tareas WHERE estado='borrador' AND creado<?", ahora - 86400):

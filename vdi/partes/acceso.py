@@ -141,6 +141,9 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
                 except Problema as err:
                     log.warning("metadatos de «%s»: %s", v["nombre"], err)
 
+    def al_cambiar_categoria(self, p, nueva):
+        self.a.hacer("DELETE FROM docencia_externa WHERE persona=?", p["id"])
+
     def al_borrar_categoria(self, categoria):
         self.a.hacer("DELETE FROM inscripciones WHERE categoria=?", categoria)
         m = self.mantenimiento()
@@ -278,6 +281,10 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
                 if p["rol"] == "admin" and rol != "admin" and not self.a.uno("SELECT 1 FROM personas WHERE rol='admin' AND activa=1 AND id<>?", p["id"]):
                     rol = "admin"           # quitar el último admin dejaría el portal sin nadie que lo gestione
                 if (rol, cat, grupo) != (p["rol"], p["categoria"], p["grupo"]):
+                    if cat != p["categoria"]:
+                        self.p.trasladar(p, cat)
+                    if rol != "docente":
+                        self.a.hacer("DELETE FROM docencia WHERE persona=?", p["id"])
                     self.a.hacer("UPDATE personas SET rol=?, categoria=?, grupo=? WHERE id=?", rol, cat, grupo, p["id"])
                     self.a.anotar(p["usuario"], f"{v['nombre']} cambia su cuenta: {rol}, {cat}, {grupo or 'sin grupo'}")
                 self._docencia(p["id"], rol, docencia)

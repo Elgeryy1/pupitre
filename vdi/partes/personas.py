@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
     def __init__(self, portal):
         super().__init__(portal)
         self.cuotas, self.historial = cuotas.Cuotas(self.a), historial.Historial(self.a)
+        self.s.grupos_de = self.nombres_de_grupo
         self.a.exigir = self.exigir
         self.reintento, self.minuto, self.hora = {}, 0, 0
 
@@ -97,12 +98,18 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
             if self.de_baja("persona", dueno["id"]):
                 raise Problema(f"La cuenta de {dueno['nombre']} se está eliminando. Espera un momento.", 409)
             self.cuotas.crear("escritorios", persona or dueno, dueno)
+            gigas = datos.get("disco_gb") if datos.get("so") else 0
+            self.cuotas.disco(dueno, gigas if type(gigas) is int else 0, (persona or dueno)["id"] == dueno["id"])
         elif tipo == "persona":
             if self.de_baja("categoria", datos["categoria"]):
                 raise Problema("Esa categoría se está eliminando.", 409)
             self.cuotas.personas(datos["categoria"], " ".join(str(datos.get("grupo") or "").split()))
         elif tipo in cuotas.TABLAS and persona and not (tipo == "medio" and datos.get("medio")):     # con «medio» es uno ya apuntado del que se acaba de saber el tamaño
             self.cuotas.crear(cuotas.TABLAS[tipo], persona)
+
+    def antes_de_editar(self, persona, e, cambios):
+        mas = cambios["disco"] - max(e["disco"], e["disco_gb"]) if "disco" in cambios else cambios.get("disco2_gb", 0)
+        self.cuotas.disco(self.a.uno("SELECT * FROM personas WHERE id=?", e["dueno"]), mas, e["creador"] == e["dueno"])
 
     def antes_de_encender(self, e):
         self.cuotas.encender(e)
@@ -449,10 +456,8 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
             self.cuotas.personas(n["categoria"], n["grupo"], solo_grupo=not otra)
         with self.junto():
             self.a.hacer("UPDATE personas SET nombre=?, rol=?, categoria=?, grupo=?, activa=? WHERE id=?", *(n[k] for k in ("nombre", "rol", "categoria", "grupo", "activa")), p["id"])
-            if otra:        # nada de la categoría anterior la sigue
-                self.a.hacer("DELETE FROM secundarios WHERE persona=?", p["id"])
-                self.a.hacer("DELETE FROM docencia WHERE persona=?", p["id"])
-                self.a.hacer("DELETE FROM compartido WHERE con='persona' AND valor=?", str(p["id"]))
+            if otra:
+                self.p.trasladar(p, n["categoria"])
             if "secundarios" in d:
                 self.poner_grupos("secundarios", p["id"], n["categoria"], d["secundarios"], menos=n["grupo"])
             else:
@@ -484,7 +489,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
             if type(t) is not int or t == p["id"] or not permisos.alcanza(self.a, yo, t) or self.de_baja("persona", t):
                 raise Problema("Elige a quién pasan sus escritorios.")
             for e in es:
-                self.a.hacer("UPDATE escritorios SET dueno=? WHERE id=?", t, e["id"])
+                self.p.cambiar_dueno(e, t, yo["id"])
                 self.historial.otro_dueno({**e, "dueno": t})
         elif any(e["estado"] not in ("papelera", "desechando") for e in es) and d.get("escritorios") is not True:
             raise Problema("Tiene escritorios. Elige qué hacer con ellos.", 409)
@@ -508,6 +513,8 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
                   "sesiones": "Cierra las sesiones de", "claves": "Renueva la contraseña de", "borrar": "Elimina, con sus escritorios,"}
         if not isinstance(que, str) or que not in textos:
             raise Problema("Acción desconocida.")
+        if que == "claves" and r[self.w.API]:
+            raise Problema("Las contraseñas solo se renuevan desde el portal, no con una clave de API.", 403)
         if yo["rol"] == "docente" and que not in ("sesiones", "claves"):
             raise Problema("No tienes permiso.", 403)
         hechos, fallos, claves, bajas = 0, [], [], []

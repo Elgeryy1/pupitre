@@ -41,6 +41,7 @@ class Modulo(despliegues.Despliegues, aula.Aula, tareas.Tareas, Parte):
     def al_cambiar_dueno(self, e, nuevo):
         self.a.hacer("UPDATE escritorios SET despliegue=NULL, pieza=NULL WHERE id=?", e["id"])      # el despliegue es de personas concretas
         self.al_borrar(e)
+        self.a.hacer("UPDATE tarea_para SET reparto='sin' WHERE escritorio=?", e["id"])      # sus tareas eran de la otra persona
 
     async def abrir(self): self.abrir_tareas()
 

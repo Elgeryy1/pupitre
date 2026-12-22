@@ -138,7 +138,7 @@ class Caso(Base):
         """El puerto del programa de escritorio solo admite fichas: no sirve para llegar a otro sitio."""
         for linea in (b"CONNECT 10.77.0.5:22 HTTP/1.0", b"GET http://10.77.0.5/ HTTP/1.0", b"CONNECT pupitre-" + b"0" * 48 + b":5900 HTTP/1.0"):
             l = asyncio.StreamReader(); l.feed_data(linea + b"\r\n\r\n"); l.feed_eof()
-            w = mock.Mock(drain=mock.AsyncMock(), get_extra_info=lambda _: ("1.1.1.1", 1))
+            w = mock.Mock(drain=mock.AsyncMock(), get_extra_info=lambda *_: ("1.1.1.1", 1))
             await self.entradas[0](l, w)
             self.assertEqual([x.args[0][:12] for x in w.write.call_args_list], [b"HTTP/1.0 403"], linea)
             w.close.assert_called()

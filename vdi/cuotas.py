@@ -3,13 +3,14 @@ Cada dato se busca por orden: persona, grupo, categoría, tipo de cuenta. Falta 
 import json
 from .almacen import Problema
 
-CAMPOS = {"escritorios": 1000, "marcha": 1000, "cpu": 4000, "ram": 4 * 2**20, "plantillas": 1000, "medios": 1000, "despliegues": 1000}
+CAMPOS = {"escritorios": 1000, "marcha": 1000, "cpu": 4000, "ram": 4 * 2**20, "plantillas": 1000, "medios": 1000, "despliegues": 1000, "disco": 200000}
 LIMITES = {**CAMPOS, "personas": 10000}
 AMBITOS = ("persona", "grupo", "categoria", "rol")
 # Alumnado: cualquier escritorio suelto cabe siempre (4 procesadores y 8 GB es el mayor); lo que se frena es acumular.
-DEFECTO = {"alumno": {"escritorios": 3, "marcha": 2, "cpu": 4, "ram": 8192, "plantillas": 0, "medios": 0, "despliegues": 0}}
+DEFECTO = {"alumno": {"escritorios": 3, "marcha": 2, "cpu": 4, "ram": 8192, "plantillas": 0, "medios": 0, "despliegues": 0, "disco": 200}}
 VIVOS = "('arrancando','listo','apagando','guardando')"
 TABLAS = {"plantilla": "plantillas", "medio": "medios", "despliegue": "despliegues"}
+GIGAS = "MAX(disco,disco_gb)+disco2_gb"       # lo que ha elegido cada cual; lo que trae la plantilla no cuenta
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS cuotas(ambito TEXT NOT NULL, clave TEXT NOT NULL, datos TEXT NOT NULL, PRIMARY KEY(ambito,clave));
 """
@@ -74,7 +75,8 @@ class Cuotas:
         return self.a.uno(f"SELECT COUNT(*) n FROM {tabla} WHERE dueno=? AND estado IN('papelera','desechando'){' AND creador IS dueno' if tabla == 'escritorios' else ''}", persona)["n"]
 
     def _uso(self, donde, args, propios="1", menos=""):
-        f = self.a.uno(f"SELECT COALESCE(SUM({propios}),0) escritorios, COALESCE(SUM(v),0) marcha, COALESCE(SUM(v*cpu),0) cpu, COALESCE(SUM(v*ram),0) ram FROM "
+        f = self.a.uno(f"SELECT COALESCE(SUM({propios}),0) escritorios, COALESCE(SUM(v),0) marcha, COALESCE(SUM(v*cpu),0) cpu, COALESCE(SUM(v*ram),0) ram, "
+                       f"COALESCE(SUM(({propios})*({GIGAS})),0) disco FROM "
                        f"(SELECT e.*, e.estado IN {VIVOS} AND e.id<>? v FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE {donde})", menos, *args)
         return {**f, **{t: self.contar(t, donde, args) for t in TABLAS.values()}}
 
@@ -110,6 +112,17 @@ class Cuotas:
         for nombre, lim, uso in self.conjuntos(p["categoria"], p["grupo"]):
             if lim.get(tabla) is not None and uso[tabla] >= lim[tabla]:
                 raise Problema(f"No caben más {que[1]}: {nombre} ha llegado a su máximo de {lim[tabla]}.", 409)
+
+    def disco(self, dueno, mas, suyo=True):
+        """mas: gigas que se añaden a un escritorio, nuevo o no."""
+        if dueno["rol"] == "admin" or mas <= 0:
+            return
+        tope = self.de(dueno)["disco"][0]
+        if suyo and tope is not None and self.uso(dueno)["disco"] + mas > tope:
+            raise Problema(f"El máximo de disco para {dueno['nombre']} es de {tope} GB entre todos sus escritorios.", 409)
+        for nombre, lim, uso in self.conjuntos(dueno["categoria"], dueno["grupo"]):
+            if lim.get("disco") is not None and uso["disco"] + mas > lim["disco"]:
+                raise Problema(f"No cabe más disco: {nombre} tiene un máximo de {lim['disco']} GB.", 409)
 
     def encender(self, e):
         p = self.a.uno("SELECT * FROM personas WHERE id=?", e["dueno"])

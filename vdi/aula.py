@@ -153,7 +153,7 @@ class Aula:
     # Emisión en directo, solo de ida: fijadas del docente y pantalla mostrada a la clase
     async def emision(self, r):
         """Pantalla que está mostrando el docente, por WebSocket (navegador)."""
-        p, i, ficha = self.quien(r), r.match_info["id"], r.cookies.get(self.galleta)
+        p, i = self.quien(r), r.match_info["id"]
         e = self.a.escritorio(i)
 
         def mostrada(q):
@@ -173,7 +173,7 @@ class Aula:
         def sigue():
             nonlocal ultima, vale
             if time.monotonic() - ultima > 3:
-                ultima, q = time.monotonic(), self.a.de_sesion(ficha)
+                ultima, q = time.monotonic(), self.p.persona_de(r)
                 try:
                     vale = bool(q) and (mostrada(q) if publico else self.p.puede(q, self.a.escritorio(i)) is None)
                 except Problema:
@@ -184,7 +184,7 @@ class Aula:
             async for _ in ws:
                 pass
         oye = asyncio.create_task(escucha())
-        if not publico and p["id"] != e["dueno"]:
+        if not publico and (p["id"] != e["dueno"] or p.get("suplente")):
             self.mirones.setdefault(i, []).append(p)
             self.anotar(r, f"Fija la pantalla de {self.p.dueno(e)}")
             self.cambio()
@@ -211,7 +211,7 @@ class Aula:
         """Avisos del aula para la pantalla abierta, por WebSocket (navegador)."""
         if urlsplit(r.headers.get("Origin") or "").netloc != r.host:
             raise Problema("Origen no permitido.", 403)
-        e, ficha = self.p.suyo(r), r.cookies.get(self.galleta)
+        e = self.p.suyo(r)
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1024)
         await ws.prepare(r)
 
@@ -222,7 +222,7 @@ class Aula:
         oye, ultimo = asyncio.create_task(escucha()), None
         try:
             while not ws.closed and not oye.done():
-                pulso, p = self.pulso, self.a.de_sesion(ficha)
+                pulso, p = self.pulso, self.p.persona_de(r)
                 try:
                     e = self.a.escritorio(e["id"])
                     if not p:
@@ -269,9 +269,11 @@ class Aula:
         for c in self.p.abiertas:
             if c.e["id"] == i and not c.propia and (c.persona["id"] != menos or c.persona.get("suplente")):
                 l[c.persona["id"]] = {"nombre": "Administración" if c.persona.get("suplente") else c.persona["nombre"], "modo": "controlar" if c.filtro.manda else l.get(c.persona["id"], {}).get("modo", "mirar")}
+            elif c.e["id"] == i and c.enlace:       # sin cuenta no se sabe quién es, pero sí que hay alguien
+                l["enlace"] = {"nombre": "Alguien con el enlace directo", "modo": "controlar"}
         for q in self.mirones.get(i, ()):
-            if q["id"] != menos:
-                l.setdefault(q["id"], {"nombre": q["nombre"], "modo": "mirar"})
+            if q["id"] != menos or q.get("suplente"):
+                l.setdefault(q["id"], {"nombre": "Administración" if q.get("suplente") else q["nombre"], "modo": "mirar"})
         return sorted(l.values(), key=lambda x: x["nombre"])
 
     # Ayuda

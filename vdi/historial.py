@@ -15,7 +15,7 @@ CREATE TRIGGER IF NOT EXISTS sesion_abre AFTER INSERT ON sesiones BEGIN
   SELECT NEW.huella,id,usuario,nombre,rol,grupo,categoria,unixepoch('now','subsec') FROM personas WHERE id=NEW.persona; END;
 CREATE TRIGGER IF NOT EXISTS sesion_cierra AFTER DELETE ON sesiones BEGIN
   UPDATE accesos SET hasta=MIN(OLD.caduca,unixepoch('now','subsec')), huella=NULL WHERE huella=OLD.huella; END;
-CREATE TRIGGER IF NOT EXISTS suplencia_cierra AFTER DELETE ON suplencias BEGIN DELETE FROM sesiones WHERE huella=OLD.volver; END;
+CREATE TRIGGER IF NOT EXISTS suplencia_cierra AFTER DELETE ON suplencias BEGIN DELETE FROM sesiones WHERE huella IN(OLD.volver,OLD.huella); END;
 CREATE TABLE IF NOT EXISTS usos(
   n INTEGER PRIMARY KEY, escritorio TEXT NOT NULL, titulo TEXT NOT NULL, persona INTEGER NOT NULL, usuario TEXT NOT NULL, nombre TEXT NOT NULL, rol TEXT NOT NULL,
   grupo TEXT NOT NULL, categoria TEXT NOT NULL, ram INTEGER NOT NULL, cpu INTEGER NOT NULL, desde REAL NOT NULL, hasta REAL NOT NULL, abierto INTEGER NOT NULL DEFAULT 1);

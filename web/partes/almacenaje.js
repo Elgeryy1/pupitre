@@ -1,5 +1,5 @@
 import { colorDe, icono, portada } from "../dibujos.js";
-import { ROLES, alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, cuando, datos, dialogo, ganchos, gb, h, intentar, junta, menuDe, pedir, pintar, plazo, refrescar, vacio, yo } from "../nucleo.js";
+import { ROLES, alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, cuando, datos, dialogo, ganchos, gb, guarda, h, intentar, junta, menuDe, pedir, pintar, plazo, refrescar, vacio, yo } from "../nucleo.js";
 // Papelera, puntos de recuperación, plantillas, espacio y copias de seguridad.
 
 const peso = (b) => b >= 2 ** 30 ? (b / 2 ** 30).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB" : Math.ceil(b / 2 ** 20).toLocaleString("es-ES") + " MB";
@@ -94,7 +94,7 @@ function disco(id) {
       ev.preventDefault(); const poner = () => orden(async () => { await api(`discos/${id}/puntos`, "POST", { nombre: nombre.trim(), parar: listo }); nombre = ""; });
       listo ? confirmar("Guardar un punto", "El escritorio se para un momento para copiar su disco y vuelve a iniciarse solo. Guarda antes lo que tengas abierto.", "Parar y guardar", poner) : poner();
     } }, h("input", { "aria-label": "Nombre del punto", placeholder: "Por ejemplo, antes de la práctica 3", maxlength: 60, required: true, "data-k": "punto", value: nombre, oninput: (ev) => { nombre = ev.target.value; }, disabled: paso || lleno }), h("button", { type: "submit", disabled: paso || lleno }, "Guardar punto"));
-    const volver = (p) => confirmar(`Volver a «${p.nombre}»`, "El disco vuelve a estar como entonces. " + (datos.papelera.horas ? "Lo que hay ahora se guarda en esta lista, por si te arrepientes." : "Lo que hay ahora se pierde."), "Volver a este punto", () => orden(() => api(`discos/${id}/puntos/${p.id}/volver`, "POST")));
+    const volver = (p) => confirmar(`Volver a «${p.nombre}»`, "El disco vuelve a estar como entonces. " + (guarda(datos.escritorios.find((e) => e.id === id)?.categoria) ? "Lo que hay ahora se guarda en esta lista, por si te arrepientes." : "Lo que hay ahora se pierde."), "Volver a este punto", () => orden(() => api(`discos/${id}/puntos/${p.id}/volver`, "POST")));
     caja.replaceChildren(...[
       h("p", { class: "tenue" }, "Una copia del disco tal como está. Si algo se estropea, vuelves a ella."),
       paso && h("p", { class: "nota" }, { copiando: "Copiando el disco…", restaurando: "Restaurando…" }[x.estado] || "El escritorio está ocupado. Espera un momento."), !paso && x.aviso && h("p", { class: "nota" }, x.aviso),
@@ -231,7 +231,7 @@ function verSaltados(c) {
 }
 function recuperar(c) {
   const l = [...c.escritorios].sort((a, b) => `${a.dueno_nombre} ${a.nombre}`.localeCompare(`${b.dueno_nombre} ${b.nombre}`, "es"));
-  pedir("Recuperar un escritorio", `Vuelve a como estaba el ${cuando(c.cuando)}. Si todavía existe, lo que hay ahora se guarda como punto de recuperación.`, [["escritorio", "Escritorio", { opciones: l.map((e) => [e.id, `${e.dueno_nombre || "?"}: ${e.nombre}${!e.ahora ? " (ya no existe)" : e.ahora === "papelera" ? " (en la papelera)" : ""}`]) }]], "Recuperar",
+  pedir("Recuperar un escritorio", `Vuelve a como estaba el ${cuando(c.cuando)}. Si todavía existe, lo que hay ahora ${c.escritorios.some((e) => e.ahora && !guarda(e.categoria)) ? "se pierde si en su categoría no se guarda lo eliminado" : "se guarda como punto de recuperación"}. Si tiene un segundo disco, ese se queda como está.`, [["escritorio", "Escritorio", { opciones: l.map((e) => [e.id, `${e.dueno_nombre || "?"}: ${e.nombre}${!e.ahora ? " (ya no existe)" : e.ahora === "papelera" ? " (en la papelera)" : ""}`]) }]], "Recuperar",
     async (d) => { await api(`copias/${c.id}/recuperar`, "POST", d); sabido.get("copias").hora = 0; });
 }
 function verCopias() {

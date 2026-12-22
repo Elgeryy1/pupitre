@@ -464,8 +464,8 @@ class Personas(Base):
         # Quien pierde la administración mientras tanto no vuelve; y salir cierra también su sesión de antes.
         await self.bien(self.admin, f"personas/{a}/ver-como")
         self.p.a.hacer("UPDATE personas SET rol='docente' WHERE id=1")
-        await self.bien(self.admin, "volver")
-        await self.mal(self.admin, "estado", 401, metodo="GET")
+        await self.mal(self.admin, "estado", 401, metodo="GET")         # ni sigue dentro como la otra persona
+        await self.mal(self.admin, "volver", 401)
         self.p.a.hacer("UPDATE personas SET rol='admin' WHERE id=1")
         await self.bien(self.admin, "entrar", dict(usuario="jefa", clave=CLAVE))
         await self.bien(self.admin, f"personas/{a}/ver-como")

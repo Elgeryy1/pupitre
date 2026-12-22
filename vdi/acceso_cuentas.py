@@ -27,7 +27,7 @@ CREATE INDEX IF NOT EXISTS fichas_tipo ON fichas(tipo, caduca);
 CREATE TABLE IF NOT EXISTS claves_api(
   id INTEGER PRIMARY KEY, huella TEXT UNIQUE NOT NULL, nombre TEXT NOT NULL, final TEXT NOT NULL, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,
   creado REAL NOT NULL, caduca REAL NOT NULL, usada REAL);
-CREATE TRIGGER IF NOT EXISTS claves_api_fuera AFTER UPDATE OF clave ON personas BEGIN DELETE FROM claves_api WHERE persona=NEW.id; END;
+CREATE TRIGGER IF NOT EXISTS claves_api_fuera AFTER UPDATE OF clave ON personas BEGIN DELETE FROM claves_api WHERE persona=NEW.id; DELETE FROM fichas WHERE persona=NEW.id; END;
 CREATE TABLE IF NOT EXISTS inscripciones(
   id INTEGER PRIMARY KEY, clave TEXT UNIQUE NOT NULL, categoria TEXT NOT NULL, grupo TEXT NOT NULL, rol TEXT NOT NULL CHECK(rol IN('alumno','docente')),
   caduca REAL NOT NULL, maximo INTEGER NOT NULL, usos INTEGER NOT NULL DEFAULT 0, autor INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, creado REAL NOT NULL);
@@ -354,6 +354,7 @@ CREATE TABLE IF NOT EXISTS inscripciones(
                 for x in self.p.partes:
                     x.antes_de_crear(a, "escritorio", {"dueno": a["id"], "ram": e["ram"], "cpu": e["cpu"], "mudanza": True})
                 self.a.hacer("UPDATE escritorios SET dueno=?, creador=CASE WHEN creador=? THEN ? ELSE creador END WHERE id=?", a["id"], de["id"], a["id"], e["id"])
+                self.p.por_nombre["visores"].quitar_enlace(e["id"])
             for p in ps:
                 for x in self.p.partes:
                     x.antes_de_crear(a, "plantilla", {"escritorio": "", "mudanza": True})

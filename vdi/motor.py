@@ -82,7 +82,7 @@ TROZO = 262120                              # lo máximo que cabe en un mensaje 
 def ficha_disco(v):
     x = ElementTree.fromstring(v.XMLDesc())
     n = lambda k: int(x.findtext(k) or 0)
-    return {"capacidad": n("capacity"), "ocupado": n("allocation"), "largo": n("physical") or n("allocation"), "base": x.findtext("backingStore/path"),
+    return {"capacidad": n("capacity"), "ocupado": n("allocation"), "largo": n("physical") or n("allocation"), "base": None if "-medio-" in v.name() else x.findtext("backingStore/path"),      # un ISO o un disquete no depende de nada, diga lo que diga su cabecera
             "sello": f"{x.findtext('target/timestamps/mtime')}/{x.findtext('target/timestamps/ctime')}"}
 
 
@@ -462,7 +462,7 @@ class Motor:
             # Con tarjeta de internet (52:54:00), listo es también tener ruta. A los 60 s se deja entrar igualmente.
             r = self.orden(identidad, "/bin/sh", ["-c", "/usr/local/bin/vdi-listo | grep -qx listo || exit 1; cat /sys/class/net/*/address | grep -q ^52:54:00 || exec echo listo; "
                            "ip -4 route show default | grep -q . || [ $(cut -d. -f1 /proc/uptime) -gt 60 ] || exit 1; echo listo"])
-        except (libvirt.libvirtError, KeyError, ValueError, TypeError):
+        except (libvirt.libvirtError, KeyError, ValueError, TypeError, AttributeError, RecursionError):      # el agente puede contestar cualquier cosa
             return False
         return bool(r and r[0] == 0 and r[1].strip() == b"listo")
 
@@ -482,9 +482,14 @@ class Motor:
         if d is None:
             return None
         st, buf = self.c.newStream(0), io.BytesIO()
+
+        def recoge(_, dato, b):
+            if b.tell() > 7680 * 4320 * 3:      # el tamaño lo pone quien manda dentro de la máquina
+                raise ValueError("pantalla demasiado grande")
+            b.write(dato)
         try:
             d.screenshot(st, 0, 0)
-            st.recvAll(lambda _s, dato, b: b.write(dato), buf)
+            st.recvAll(recoge, buf)
             st.finish()
             buf.seek(0)
             img = Image.open(buf).convert("RGB")

@@ -1,5 +1,5 @@
 """Servidor web: sesiones, permisos, API y pantalla por WebSocket."""
-import asyncio, contextlib, functools, hmac, json, logging, os, pathlib, secrets, socket, time
+import asyncio, collections, contextlib, functools, hmac, json, logging, os, pathlib, secrets, socket, time
 from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 from . import partes, permisos
@@ -34,13 +34,14 @@ class Freno:
         return max((max(0, self.f.get(c, (0, 0))[1] - time.monotonic()) for c in claves), default=0)
 
     def fallo(self, *claves):
-        if len(self.f) > 5000:
-            self.f.clear()
+        if len(self.f) > 5000:                  # se olvida lo más antiguo, no los frenos en vigor
+            for c in sorted(self.f, key=lambda c: self.f[c][1:])[:1000]:
+                del self.f[c]
         for c in claves:
             n, hasta = self.f.get(c, (0, 0, 0))[0] + 1, self.f.get(c, (0, 0, 0))[2]
             if time.monotonic() - hasta > 3600:
                 n = 1
-            limite = 30 if c.startswith("ip:") else 5      # un aula entera puede salir por una sola dirección
+            limite = 30 if c.startswith("ip:") else 20 if c.startswith("t:") else 5      # un aula entera puede salir por una sola dirección
             self.f[c] = (n, time.monotonic() + (min(300, 2 ** min(9, n - limite + 1)) if n >= limite else 0), time.monotonic())
 
     def acierto(self, *claves):
@@ -82,6 +83,7 @@ class Portal:
     def __init__(self, datos, servicio):
         self.datos, self.s, self.a, self.m, self.tls = datos, servicio, servicio.a, servicio.m, None
         self.freno, self.cifrado, self.fotos = Freno(), asyncio.Semaphore(2), {}
+        self.probando, self.camara, self.posando = collections.Counter(), asyncio.Semaphore(2), {}
         self.abiertas = set()
         self.carpeta = datos / "capturas"
         self.carpeta.mkdir(mode=0o700, exist_ok=True)
@@ -132,6 +134,26 @@ class Portal:
     def pendiente(self, p):
         return None if p.get("suplente") else next((y for x in self.partes if (y := x.pendiente(p))), None)
 
+    def cambiar_dueno(self, e, nuevo, creador=None):
+        """Un escritorio pasa a otra persona. Cada parte retira lo que era del dueño anterior: enlaces, despliegue, reservas, redes."""
+        for x in self.partes:
+            x.al_cambiar_dueno(e, nuevo)
+        self.a.hacer("UPDATE escritorios SET dueno=?, creador=?, visto=NULL WHERE id=?", nuevo, creador, e["id"])
+        self.cortar(e["id"])
+
+    def cortar(self, i):
+        for c in self.abiertas:
+            if c.e["id"] == i:
+                c.fin.set()
+
+    def trasladar(self, p, nueva):
+        """Lo que pierde quien cambia de categoría, se cambie a mano o lo diga el directorio. Va en la transacción de quien llama."""
+        for t in ("secundarios", "docencia"):
+            self.a.hacer(f"DELETE FROM {t} WHERE persona=?", p["id"])
+        self.a.hacer("DELETE FROM compartido WHERE con='persona' AND valor=?", str(p["id"]))
+        for x in self.partes:
+            x.al_cambiar_categoria(p, nueva)
+
     def anotar(self, r, que):
         p = r[PERSONA]
         self.a.anotar(p["suplente"] or p["usuario"], que + (f" (viendo como {p['usuario']})" if p["suplente"] else ""))
@@ -162,20 +184,34 @@ class Portal:
     async def entrar(self, r):
         d = await cuerpo(r)
         u = str(d.get("usuario", "")).strip().lower()[:64]
-        claves = ("u:" + u, "ip:" + str(r.remote))
+        ip = "ip:" + str(r.remote)
+        claves = (f"u:{u}@{r.remote}", "t:" + u, ip)      # que otro falle con tu usuario desde otro sitio tarda más en frenarte a ti
         falta = self.freno.espera(*claves)
         if falta:
             raise Problema(f"Demasiados intentos. Espera {int(falta) + 1} segundos.", 429)
         clave = d.get("clave") if isinstance(d.get("clave"), str) and len(d["clave"]) <= 1024 else ""
-        p = await self.con_cifrado(self.a.comprobar, u, clave)
-        if p and p["rol"] != "admin" and self.a.ajuste("solo_externos"):
-            p = None                        # administración entra siempre con su contraseña: si no, un proveedor caído la dejaría fuera
-        for x in self.partes:
-            p = p or await x.identificar(u, clave)
+        if self.probando[u] >= 3 or self.probando[ip] >= 40:       # a la vez: si no, cien intentos simultáneos pasarían antes del primer fallo
+            raise Problema("Demasiados intentos a la vez. Espera un momento.", 429)
+        for c in (u, ip):
+            self.probando[c] += 1
+        try:
+            p = await self.con_cifrado(self.a.comprobar, u, clave)
+            if p and p["rol"] != "admin" and self.a.ajuste("solo_externos"):
+                p = None                    # administración entra siempre con su contraseña: si no, un proveedor caído la dejaría fuera
+            for x in self.partes:
+                p = p or await x.identificar(u, clave)
+        except Problema:                    # directorio caído: también cuenta, pero no frena a toda el aula
+            self.freno.fallo(*claves[:2])
+            raise
+        finally:
+            for c in (u, ip):
+                self.probando[c] -= 1
+                if not self.probando[c]:
+                    del self.probando[c]
         if not p:
             self.freno.fallo(*claves)
             raise Problema("Usuario o contraseña incorrectos.", 401)
-        self.freno.acierto(claves[0])
+        self.freno.acierto(*claves[:2])
         if self.bloqueo(p):
             raise Problema(self.bloqueo(p), 503)
         self.a.anotar(p["usuario"], "Entra")
@@ -319,6 +355,8 @@ class Portal:
         d, yo = await cuerpo(r), r[PERSONA]
         if d.get("rol") not in permisos.ROLES or yo["rol"] != "admin" and permisos.nivel(d["rol"]) >= permisos.nivel(yo["rol"]):
             raise Problema("No puedes crear ese tipo de cuenta.", 403)
+        if r[API] and permisos.al_menos({"rol": d["rol"]}, "gestor"):
+            raise Problema("Con una clave de API solo se crean cuentas de alumnado y docentes.", 403)
         categoria = d.get("categoria") or yo["categoria"] if yo["rol"] == "admin" else yo["categoria"]
         for x in self.partes:
             x.antes_de_crear(yo, "persona", {**d, "categoria": categoria})
@@ -379,9 +417,18 @@ class Portal:
         return web.Response(body=foto, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     async def capturar(self, e):
+        """Quien la pide mientras otra está en marcha espera a esa misma."""
+        t = self.posando.get(e["id"])
+        if not t:
+            t = self.posando[e["id"]] = asyncio.create_task(self._capturar(e))
+            t.add_done_callback(lambda _: self.posando.pop(e["id"], None))
+        return await asyncio.shield(t)
+
+    async def _capturar(self, e):
         foto = None
         try:
-            foto = await asyncio.to_thread(self.m.miniatura, e["uuid"])
+            async with self.camara:
+                foto = await asyncio.to_thread(self.m.miniatura, e["uuid"])
         except Exception as err:
             log.info("miniatura %s: %s", e["id"], err)
         x = self.a.escritorio(e["id"])
@@ -462,7 +509,7 @@ class Portal:
         if fd is None:
             raise Problema("El escritorio está apagado.", 409)
         lee, escribe = await asyncio.open_connection(sock=socket.socket(fileno=fd))
-        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=8 * 2**20, compress=False, protocols=protocolos)
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=2 * 2**20, compress=False, protocols=protocolos)
         try:
             await ws.prepare(r)
         except BaseException:
@@ -478,14 +525,16 @@ class Portal:
             async for m in ws:
                 if m.type != WSMsgType.BINARY:
                     break
-                try:
-                    dato = c.filtro.pasar(m.data)
-                except Raro as err:
-                    log.info("pantalla %s: %s", e["id"], err)
-                    break
-                if dato:
-                    escribe.write(dato)
-                    await escribe.drain()
+                for i in range(0, len(m.data), 4096):       # a trozos: un mensaje enorme no puede parar a los demás
+                    try:
+                        dato = c.filtro.pasar(m.data[i:i + 4096])
+                    except Raro as err:
+                        return log.info("pantalla %s: %s", e["id"], err)
+                    if dato:
+                        escribe.write(dato)
+                        await escribe.drain()
+                    if len(m.data) > 4096:
+                        await asyncio.sleep(0)
         tareas = []
         try:
             with self.dentro(c):
@@ -591,7 +640,7 @@ def montar(datos, motor=None, tls=None, **opciones):
         web.delete("/api/escritorios/{id}", g(p.borrar)), web.get("/api/escritorios/{id}/miniatura", g(p.miniatura)),
         web.get("/api/escritorios/{id}/pantalla", g(p.pantalla)),
         web.post("/api/clase", d(p.clase)), web.post("/api/grupo", d(p.grupo)),
-        web.post("/api/personas", ge(p.persona_nueva)), web.post(r"/api/personas/{pid:\d{1,12}}/clave", d(p.persona_clave)),
+        web.post("/api/personas", ge(p.persona_nueva)), web.post(r"/api/personas/{pid:\d{1,12}}/clave", d(en_persona(p.persona_clave))),
         web.delete(r"/api/personas/{pid:\d{1,12}}", ge(p.persona_borrar)),
         web.post("/api/plantillas", d(p.plantilla_nueva)),
         web.get("/", pagina("index.html")), web.get("/consola", pagina("consola.html")), web.static("/web", WEB)])

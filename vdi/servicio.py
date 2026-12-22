@@ -15,7 +15,8 @@ class Servicio:
     def __init__(self, almacen, motor, ram_max=16384, ram_reserva=3072):
         self.a, self.m, self.ram_max, self.ram_reserva = almacen, motor, ram_max, ram_reserva
         self.ocupados, self.tareas, self.desde, self.mirando = set(), set(), {}, {}
-        self.turno = asyncio.Semaphore(3)
+        self.turno, self.turno_discos = asyncio.Semaphore(6), asyncio.Semaphore(3)      # copiar discos no hace esperar a quien enciende
+        self.escoba = asyncio.Lock()
         self.partes = []
         self.olvidar = lambda i: None       # el portal borra aquí la última captura
         self.en_obra = set()                # discos a medio hacer: apuntados como sobrantes por si hay una caída, pero en uso
@@ -60,12 +61,13 @@ class Servicio:
         for x in self.partes:
             x.antes_de_encender(e)
 
-    def lanzar(self, i, corutina):
+    def lanzar(self, i, corutina, disco=False):
+        """disco: puede tardar minutos copiando."""
         self.ocupados.add(i)
 
         async def envuelta():
             try:
-                async with self.turno:
+                async with self.turno_discos if disco else self.turno:
                     await corutina
             except Exception as err:
                 log.exception("escritorio %s", i)
@@ -237,16 +239,19 @@ class Servicio:
         await self.recoger()
 
     async def recoger(self):
-        for f in self.a.todos("SELECT volumen FROM sobrantes WHERE volumen NOT IN(SELECT volumen FROM plantillas)"):
-            if f["volumen"] in self.en_obra:
-                continue
-            try:
-                await asyncio.to_thread(self.m.borrar_disco, f["volumen"])
-                self.a.hacer("DELETE FROM sobrantes WHERE volumen=?", f["volumen"])
-            except EnUso:           # versión anterior de una plantilla que alguien usa todavía: ya le tocará
-                pass
-            except Exception:
-                log.exception("sobrante %s", f["volumen"])
+        sobra = "SELECT volumen FROM sobrantes WHERE volumen NOT IN(SELECT volumen FROM plantillas)"
+        async with self.escoba:
+            for f in self.a.todos(sobra):
+                # Se vuelve a mirar justo antes: mientras se borraba el anterior ha podido terminar la obra de este, y ya no sobra.
+                if f["volumen"] in self.en_obra or not self.a.uno(sobra + " AND volumen=?", f["volumen"]):
+                    continue
+                try:
+                    await asyncio.to_thread(self.m.borrar_disco, f["volumen"])
+                    self.a.hacer("DELETE FROM sobrantes WHERE volumen=?", f["volumen"])
+                except EnUso:           # versión anterior de una plantilla que alguien usa todavía: ya le tocará
+                    pass
+                except Exception:
+                    log.exception("sobrante %s", f["volumen"])
 
     # Plantillas
     def guardar_plantilla(self, i, nombre, detalle, persona=None):
@@ -261,7 +266,7 @@ class Servicio:
         self.a.hacer("INSERT INTO plantillas(id,nombre,detalle,volumen,estado,creado,dueno) VALUES(?,?,?,?,'guardando',?,?)", t, nombre, detalle,
                      f"{self.m.prefijo}-plantilla-{t}.qcow2", time.time(), persona and persona["id"])
         self.marcar(i, "guardando")
-        self.lanzar(i, self._guardar(i, t))
+        self.lanzar(i, self._guardar(i, t), disco=True)
         return t
 
     async def _guardar(self, i, t):
@@ -306,6 +311,10 @@ class Servicio:
                         ("DELETE FROM compartido WHERE tipo='plantilla' AND objeto=?", p["id"]), ("DELETE FROM plantillas WHERE id=?", p["id"]))
         await self.recoger()
 
+    def grupos_de(self, categoria):
+        """Nombres de grupo que ya están en uso en una categoría. La parte «personas» añade los que aún no tienen a nadie."""
+        return [x["grupo"] for x in self.a.todos("SELECT DISTINCT grupo FROM personas WHERE categoria=? AND grupo<>''", categoria)]
+
     # Clase completa. Repetirla no duplica: reutiliza a quien ya está en el grupo.
     async def preparar_clase(self, grupo, nombres, plantilla, ram, cpu, red, encender, persona=None, datos=None):
         grupo = texto(grupo, "el grupo", 30)
@@ -314,15 +323,16 @@ class Servicio:
             categoria = datos["categoria"]
             if not isinstance(categoria, str) or not self.a.uno("SELECT 1 FROM categorias WHERE id=?", categoria):
                 raise Problema("Elige una categoría.")
-        if persona and persona["rol"] == "docente" and not self.a.uno("SELECT 1 FROM docencia WHERE persona=? AND grupo=?", persona["id"], grupo):
-            if self.a.uno("SELECT 1 FROM personas WHERE grupo=? AND categoria=?", grupo, categoria):
-                raise Problema("Ese grupo ya existe y no es tuyo. Pide a quien gestiona las cuentas que te lo asigne.", 403)
-            self.a.hacer("INSERT INTO docencia VALUES(?,?)", persona["id"], grupo)
+        nuevo = persona and persona["rol"] == "docente" and not self.a.uno("SELECT 1 FROM docencia WHERE persona=? AND grupo=?", persona["id"], grupo)
+        if nuevo and any(grupo.casefold() == g.casefold() for g in self.grupos_de(categoria)):       # también si aún no tiene a nadie
+            raise Problema("Ese grupo ya existe y no es tuyo. Pide a quien gestiona las cuentas que te lo asigne.", 403)
         if not isinstance(nombres, list) or not 1 <= len(nombres) <= 40:
             raise Problema("Escribe entre 1 y 40 nombres, uno por línea.")
         nombres = list(dict.fromkeys(texto(n, "cada nombre") for n in nombres))
         self.validar_equipo(ram, cpu, red)
         p, res = self.plantilla(plantilla), []
+        if nuevo:
+            self.a.hacer("INSERT INTO docencia VALUES(?,?)", persona["id"], grupo)
         for nombre in nombres:
             ya, clave = self.a.uno("SELECT * FROM personas WHERE nombre=? AND grupo=? AND categoria=? AND rol='alumno'", nombre, grupo, categoria), None
             if ya:

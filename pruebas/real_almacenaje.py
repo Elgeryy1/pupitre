@@ -82,7 +82,7 @@ class Portal:
         for _ in range(100):
             hay, de = self.mios(), {x["volumen"] for t in ("escritorios", "plantillas", "puntos") for x in self.filas(f"SELECT volumen FROM {t}")}
             sobra = {x["volumen"] for x in self.filas("SELECT volumen FROM sobrantes")}
-            faltan, huerfanos = {d for d in de if not d.startswith("base-")} - set(hay), set(hay) - de - sobra
+            faltan, huerfanos = {d for d in de if not d.startswith("base-") and d != "ninguno"} - set(hay), set(hay) - de - sobra
             if not faltan and not huerfanos: break
             time.sleep(0.3)
         todos = set(self.m.volumenes())

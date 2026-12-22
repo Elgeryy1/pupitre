@@ -22,10 +22,10 @@ USAN = "escritorio_medios x JOIN escritorios e ON e.id=x.escritorio JOIN persona
 
 def reconocer(tipo, cabeza, tam):
     """Devuelve qué tiene de malo el archivo, o nada si parece lo que dice ser. Sin cabeza solo se juzga el tamaño."""
+    if any(cabeza.startswith(x) for x in AJENOS):       # libvirt leería en su cabecera de qué otro disco depende
+        return "Es un disco virtual, no una imagen de CD ni de disquete."
     if tipo == "disquete":
         return None if tam in DISQUETES else "No es una imagen de disquete: su tamaño no corresponde a ninguno."
-    if any(cabeza.startswith(x) for x in AJENOS):
-        return "Es un disco virtual, no una imagen ISO."
     if tam < CABEZA or cabeza and cabeza[32769:32774] not in (b"CD001", b"BEA01"):
         return "No es una imagen ISO de CD o DVD."
 
@@ -46,7 +46,7 @@ def retratar(dato):
     from PIL import Image, ImageOps
     try:
         img = Image.open(io.BytesIO(dato), formats=("PNG", "JPEG"))
-        if img.width * img.height > 50_000_000 or min(img.size) < 16:
+        if img.width * img.height > 25_000_000 or min(img.size) < 16:
             raise ValueError
         img.draft("RGB", (1280, 720))
         img = ImageOps.exif_transpose(img).convert("RGBA")
@@ -85,6 +85,7 @@ class Modulo(Parte):
         self.t, self.inicio = Taller(self.m), time.time()
         self.escribiendo, self.bajadas, self.progreso = set(), {}, {}
         self.mirado, self.avisados, self.motivos, self.pendientes = {}, {}, {}, set()
+        self.pincel = asyncio.Semaphore(1)
         self.portadas = portal.datos / "portadas"
         self.portadas.mkdir(mode=0o700, exist_ok=True)
 
@@ -187,7 +188,7 @@ class Modulo(Parte):
             if not s:
                 raise Problema("Elige qué sistema vas a instalar.")
             c.update({k: s[k] for k in HEREDA if k != "so"}, so=datos["so"])
-            c["disco_gb"] = entero(datos.get("disco_gb", s["disco"]), 1, 1024, "el tamaño del disco en GB")
+            c["disco_gb"] = entero(datos.get("disco_gb", min(s["disco"], self.a.ajuste("disco_maximo", 200))), 1, self.a.ajuste("disco_maximo", 200), "el tamaño del disco en GB")
             if c["so"] != "win11":          # Windows 11 no se instala sin arranque seguro ni TPM
                 if "firmware" in datos:
                     c["firmware"] = elegir(datos, "firmware", tuple(FIRMWARE), "el tipo de arranque")
@@ -619,6 +620,8 @@ class Modulo(Parte):
         for k in ("temporal", "servidor"):
             if k in d:
                 c[k] = int(d[k] is True)
+        if c.get("temporal") and not e["temporal"] and e["estado"] in QUIETO:
+            c["encendido"] = None           # empieza a contar con el próximo uso: si no, se iría ahora mismo
         servidor = c.get("servidor", e["servidor"])
         if servidor != e["servidor"] and not permisos.al_menos(p, "gestor"):
             raise Problema("Solo gestión o administración pueden marcar un escritorio como servidor.", 403)
@@ -638,7 +641,7 @@ class Modulo(Parte):
             if "medios" in fisico:
                 medios = self._elegir_medios(p, fisico["medios"], ya)
             if "disco2" in fisico:
-                gb = entero(fisico["disco2"], 0, 1024, "el tamaño del segundo disco en GB")
+                gb = entero(fisico["disco2"], 0, self.a.ajuste("disco_maximo", 200), "el tamaño del segundo disco en GB")
                 if gb and e["disco2"]:
                     raise Problema("Ya hay un segundo disco. Quítalo antes de poner otro de distinto tamaño.")
                 c["disco2_gb"], c["disco2"] = gb, f"{self.m.prefijo}-{i}-d{uuid.uuid4().hex[:6]}.qcow2" if gb else ""     # se crea al encender
@@ -669,12 +672,7 @@ class Modulo(Parte):
             for x in self.s.partes:
                 x.antes_de_crear(p, "escritorio", {"dueno": nuevo, "ram": e["ram"], "cpu": e["cpu"], "cambio": True})
             antes = self.p.dueno(e)
-            for x in self.s.partes:
-                x.al_cambiar_dueno(e, nuevo)
-            self.a.hacer("UPDATE escritorios SET dueno=?, creador=?, visto=NULL WHERE id=?", nuevo, p["id"], e["id"])
-            for c in self.p.abiertas:           # quien era su dueño deja de verlo ahora mismo
-                if c.e["id"] == e["id"]:
-                    c.fin.set()
+            self.p.cambiar_dueno(e, nuevo, p["id"])
             self.p.anotar(r, f"Pasa «{e['nombre']}» de {antes} a {self.p.dueno(self.a.escritorio(e['id']))}")
         return web.json_response({"ok": True})
 
@@ -700,7 +698,7 @@ class Modulo(Parte):
             dato += x
         else:
             raise Problema("La imagen no puede pasar de 5 MB.", 413)
-        async with self.p.cifrado:          # dibujar gasta procesador: pocas a la vez
+        async with self.pincel:             # dibujar gasta procesador: de una en una
             foto = await asyncio.to_thread(retratar, bytes(dato))
         self._editable(r)                   # puede haberse borrado mientras tanto
         (self.portadas / (e["id"] + ".jpg")).write_bytes(foto)
@@ -736,7 +734,7 @@ class Modulo(Parte):
 
     def _apagados(self):
         ahora, reglas = time.time(), {f["categoria"]: f for f in self.a.todos("SELECT * FROM apagados")}
-        for e in self.a.todos("SELECT e.*, p.categoria FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.estado='listo' AND e.servidor=0"):
+        for e in self.a.todos("SELECT e.*, p.categoria FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.estado IN('listo','arrancando') AND e.servidor=0"):
             i, g = e["id"], reglas.get(e["categoria"], {"tras": 0, "inactivo": 0})
             if self.s.mirando.get(i):
                 self.mirado[i] = ahora

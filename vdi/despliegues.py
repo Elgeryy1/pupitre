@@ -40,7 +40,10 @@ class Despliegues:
     # Quién gobierna qué
     def gobierna(self, p, d, principal=False):
         """principal: borrar, cambiar de dueño y elegir codocentes. Los codocentes no pueden."""
-        if p["rol"] == "admin" or p["rol"] == "gestor" and d["categoria"] == p["categoria"]:
+        if p["rol"] == "admin":
+            return True
+        if p["rol"] == "gestor" and d["categoria"] == p["categoria"] and not self.a.uno(       # si hay gente de otra, solo administración
+                "SELECT 1 FROM escritorios e JOIN personas q ON q.id=e.dueno WHERE e.despliegue=? AND q.categoria<>?", d["id"], p["categoria"]):
             return True
         if not permisos.al_menos(p, "docente"):
             return False
@@ -96,9 +99,12 @@ class Despliegues:
 
     def _apuntar(self, p, nombre, detalle, visible, restaurable, para, piezas, clase=None):
         i = uuid.uuid4().hex[:12]
+        # Es de la categoría de quienes lo reciben, no de la de quien lo crea.
+        suyas = {v.partition("/")[0] if con == "grupo" else self.a.uno("SELECT categoria FROM personas WHERE id=?", int(v))["categoria"] for con, v in para}
+        categoria = suyas.pop() if len(suyas) == 1 else p["categoria"]
         with self.a.cerrojo:
             self.a.hacer("INSERT INTO despliegues(id,nombre,detalle,dueno,categoria,visible,restaurable,creado,clase) VALUES(?,?,?,?,?,?,?,?,?)",
-                         i, nombre, detalle, p["id"], p["categoria"], int(visible), int(restaurable), time.time(), clase)
+                         i, nombre, detalle, p["id"], categoria, int(visible), int(restaurable), time.time(), clase)
             for con, valor in para:
                 self.a.hacer("INSERT OR IGNORE INTO despliegue_para VALUES(?,?,?)", i, con, valor)
             for x in piezas:
@@ -237,7 +243,19 @@ class Despliegues:
             self.a.hacer("DELETE FROM despliegue_para WHERE con='grupo' AND valor=?", antes)
             self.a.hacer("UPDATE despliegues SET clase=NULL WHERE substr(clase,1,?)=?", len(antes) + 1, antes + "/")
 
+    def al_cambiar_categoria(self, p, nueva):
+        """Nada de la categoría anterior la sigue: ni los despliegues que llevaba ni los que recibió. Los escritorios se los queda."""
+        self.a.hacer("UPDATE escritorios SET despliegue=NULL, pieza=NULL WHERE dueno=? AND despliegue IN(SELECT id FROM despliegues WHERE categoria=?)", p["id"], p["categoria"])
+        self.a.hacer("DELETE FROM despliegue_para WHERE con IN('persona','sin') AND valor=? AND despliegue IN(SELECT id FROM despliegues WHERE categoria=?)", str(p["id"]), p["categoria"])
+        self.a.hacer("DELETE FROM codocentes WHERE persona=?", p["id"])
+        if p["rol"] != "admin":
+            self.a.hacer("UPDATE despliegues SET dueno=NULL WHERE dueno=? AND categoria<>?", p["id"], nueva)
+            self.a.hacer("UPDATE tareas SET autor=NULL WHERE autor=?", p["id"])
+
     def al_borrar_categoria(self, categoria):
+        # Si queda alguien con un escritorio de ese despliegue es que se le cambió de categoría: lo suyo no se toca.
+        self.a.hacer("UPDATE despliegues SET categoria=COALESCE((SELECT categoria FROM personas WHERE id=despliegues.dueno),'general') "
+                     "WHERE categoria=? AND EXISTS(SELECT 1 FROM escritorios WHERE despliegue=despliegues.id)", categoria)
         self.a.hacer("UPDATE despliegues SET borrando=1 WHERE categoria=?", categoria)
 
     def al_mudar(self, de, a):

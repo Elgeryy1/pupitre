@@ -8,7 +8,7 @@ NOMBRES = ("personas", "acceso", "equipos", "almacenaje", "visores", "clase", "r
 class Parte:
     """Todos los métodos son opcionales. Los que comprueban algo lanzan Problema para impedirlo."""
     esquema = ""            # CREATE TABLE IF NOT EXISTS …
-    columnas = {}           # {"escritorios": {"disco_bus": "TEXT NOT NULL DEFAULT 'virtio'"}}: se añaden si faltan
+    columnas = {}           # {"escritorios": {"disco_bus": "TEXT NOT NULL DEFAULT 'virtio'"}}: se añaden si faltan. (tipo, orden SQL) si las filas de antes no deben quedarse con el valor por defecto
     cada = 0                # segundos entre llamadas a tarea(); 0 = nunca
 
     def __init__(self, portal):
@@ -32,6 +32,7 @@ class Parte:
     def al_entrar(self, r, persona, ficha): pass        # sesión recién abierta (persona = número, ficha = la de la galleta)
     def al_borrar_persona(self, p, heredero): pass      # la fila todavía existe; lo que deba seguir pasa a heredero (número o None)
     def al_cambiar_grupo(self, categoria, viejo, nuevo): pass   # nuevo = None si el grupo desaparece
+    def al_cambiar_categoria(self, p, nueva): pass      # la persona p deja su categoría; dentro de una transacción
     def al_borrar_categoria(self, categoria): pass      # ya no queda nadie en ella; otra podría llamarse igual después
     async def identificar(self, usuario, clave): return None  # otra forma de comprobar usuario y contraseña: devuelve la persona
     def portador(self, ficha): return None              # persona de una clave de API, o None

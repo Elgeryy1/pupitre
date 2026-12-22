@@ -118,7 +118,7 @@ find . -mindepth 1 -type f -printf '%s %P\\0' 2>/dev/null | head -c 400000"""
 
 class Invitado:
     def __init__(self, motor, uuid, sigue=lambda: True):
-        self.d, self.sigue = motor.dominio(uuid), sigue
+        self.d, self.sigue, self.fin = motor.dominio(uuid), sigue, float("inf")
         if self.d is None:
             raise Mudo("El escritorio está parado.")
 
@@ -126,6 +126,8 @@ class Invitado:
         import libvirt, libvirt_qemu
         if not self.sigue():
             raise Mudo("El portal se está cerrando.")
+        if time.monotonic() > self.fin:
+            raise Problema("El escritorio responde demasiado despacio.")
         try:
             return json.loads(libvirt_qemu.qemuAgentCommand(self.d, json.dumps({"execute": orden, "arguments": a}), espera, 0))["return"]
         except libvirt.libvirtError as err:
@@ -149,8 +151,13 @@ class Invitado:
             raise Mudo() from err
         raise Mudo()
 
+    def plazo(self, octetos):
+        """Se copian pocas a la vez: una máquina que contesta con cuentagotas no puede quedarse el turno de las demás."""
+        self.fin = time.monotonic() + 120 + octetos / 2**19
+
     def repartir(self, carpeta, archivos, dentro=""):
         """archivos = [(ruta relativa ya limpia, archivo del servidor, tamaño)]. dentro: subcarpeta vacía para la entrega."""
+        self.plazo(sum(a[2] for a in archivos))
         cod, sale = self.guion(PREPARA, str(sum(a[2] for a in archivos) // 2**20 + 20))
         if cod == 6:
             raise Problema("No cabe en el disco del escritorio.")
@@ -186,6 +193,7 @@ class Invitado:
 
     def recoger(self, carpeta, dentro, destino):
         """Copia a «destino» los archivos normales, numerados. Devuelve ([(ruta limpia, archivo, tamaño)], cuántos se saltan)."""
+        self.plazo(0)
         cod, sale = self.guion(LISTA, carpeta, dentro)
         if cod == 3:
             raise Problema(f"No está la carpeta «{dentro}».")
@@ -203,6 +211,7 @@ class Invitado:
             raise Problema(f"Hay más de {MAX_RECOGER} archivos. Pide que los entregue en un zip.")
         if sum(t for t, _ in lista) > MAX_ENTREGA:
             raise Problema(f"Pesa más de {mb(MAX_ENTREGA)}.")
+        self.plazo(sum(t for t, _ in lista))
         try:
             aqui = aqui.decode()
         except ValueError:

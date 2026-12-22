@@ -9,7 +9,7 @@ from . import vnc
 
 log = logging.getLogger("vdi")
 MAGIA, CAP_MINI, TOPE = b"REDQ", 1 << 3, 2**24
-PRINCIPAL, ENTRADAS = 1, 3
+PRINCIPAL, ENTRADAS, USB = 1, 3, 9
 # Mensajes del canal principal
 INIT, AGENTE_DATOS, AGENTE_FICHAS = 103, 109, 110
 C_AGENTE = (106, 107, 108)                              # empezar, datos, fichas
@@ -78,7 +78,7 @@ class Entradas:
     """Teclado y ratón de un programa SPICE. Hace lo que rfb.Filtro con el navegador: quien no manda, no teclea."""
     def __init__(self, manda=True):
         self.manda, self.x, self.y, self.me = manda, 0, 0, None
-        self.teclas, self.botones = set(), set()
+        self.teclas, self.botones, self.usb = set(), set(), set()      # usb: canales abiertos de aparatos redirigidos
 
     async def del_cliente(self, cl, me):
         me.write(await cl.readexactly(4 + 128))
@@ -122,6 +122,8 @@ class Entradas:
                 self.me.write(struct.pack("<HIBH", 114, 3, b, 0))
         if not si:
             self.teclas, self.botones = set(), set()
+            for x in self.usb:
+                x.close()
         self.manda = si
         return b""
 
@@ -164,6 +166,8 @@ class Agente:
             cab = await cl.readexactly(6)
             tipo, largo = struct.unpack("<HI", cab)
             if largo > TOPE:
+                raise ConnectionError("mensaje SPICE desmedido")
+            if tipo in C_AGENTE and largo > 65536:          # el protocolo los parte en trozos de 2 KB
                 raise ConnectionError("mensaje SPICE desmedido")
             dato = await cl.readexactly(largo)
             if tipo not in C_AGENTE:
@@ -235,6 +239,8 @@ class Agente:
                     self._mandar(DAME, struct.pack("<II", 0, UTF8))
                 elif que == "texto" and self.vivo:
                     self._mandar(PORTAPAPELES, struct.pack("<II", 0, UTF8) + dato.encode())
+                if self.ce:                     # quien no recoge lo suyo no lo acumula aquí
+                    await asyncio.wait_for(self.ce.drain(), 8)
         finally:
             if self.x:
                 self.x.cerrar()

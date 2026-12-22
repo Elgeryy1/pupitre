@@ -122,6 +122,8 @@ class Reservas:
         for i in quiere - tenia:
             if self.recurso(i, persona)["id"] == "memoria":
                 raise Problema("La memoria no hace falta marcarla.")
+        if tenia - quiere and persona["rol"] == "alumno" and e["creador"] != persona["id"]:       # quitarlo saltaría la reserva
+            raise Problema("Este escritorio te lo ha dado tu docente: lo que necesita lo decide su cuenta.", 403)
         with self.a.cerrojo:
             for i in tenia - quiere:
                 self.a.hacer("DELETE FROM usa WHERE escritorio=? AND recurso=?", e["id"], i)
@@ -341,7 +343,7 @@ class Reservas:
         activas, total = self.reparto("memoria", t)
         yendose = self.a.uno("SELECT COALESCE(SUM(ram),0) n FROM escritorios WHERE estado='apagando'")["n"]
         falta, cuando = total - yendose + sum(x["queda"] for x in activas) - self.s.ram_max, max(t, min(x["inicio"] for x in activas if x["sitio"]))
-        for e in self.a.todos("SELECT e.id, e.ram, e.dueno, p.categoria, p.grupo FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.estado='listo' ORDER BY COALESCE(e.visto,0)"):
+        for e in self.a.todos("SELECT e.id, e.ram, e.dueno, p.categoria, p.grupo FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.estado IN('listo','arrancando') ORDER BY COALESCE(e.visto,0)"):
             if falta > 0 and not self.s.mirando.get(e["id"]) and not any(cubre(x, e) for x in activas):
                 res.append({"id": e["id"], "cuando": cuando})
                 falta -= e["ram"]

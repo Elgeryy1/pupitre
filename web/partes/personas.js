@@ -208,8 +208,8 @@ function cambioCsv() {
 }
 
 // Cuotas
-const CUOTAS = [["escritorios", "Escritorios que puede crear", "Escritorios"], ["marcha", "En marcha a la vez", "En marcha a la vez"], ["cpu", "Procesadores en marcha", "Procesadores en marcha"], ["ram", "Memoria en marcha (GB)", "Memoria en marcha (GB)"], ["plantillas", "Plantillas", "Plantillas"], ["medios", "Medios", "Medios"], ["despliegues", "Despliegues", "Despliegues"], ["personas", null, "Cuentas"]];
-const aPantalla = (k, v) => v == null ? "" : String(k === "ram" ? v / 1024 : v), enTexto = (k, v) => v == null ? "sin límite" : k === "ram" ? gb(v) : v.toLocaleString("es-ES");
+const CUOTAS = [["escritorios", "Escritorios que puede crear", "Escritorios"], ["marcha", "En marcha a la vez", "En marcha a la vez"], ["cpu", "Procesadores en marcha", "Procesadores en marcha"], ["ram", "Memoria en marcha (GB)", "Memoria en marcha (GB)"], ["plantillas", "Plantillas", "Plantillas"], ["medios", "Medios", "Medios"], ["despliegues", "Despliegues", "Despliegues"], ["disco", "Disco que elige (GB)", "Disco que elige (GB)"], ["personas", null, "Cuentas"]];
+const aPantalla = (k, v) => v == null ? "" : String(k === "ram" ? v / 1024 : v), enTexto = (k, v) => v == null ? "sin límite" : k === "ram" ? gb(v) : v.toLocaleString("es-ES") + (k === "disco" ? " GB" : "");
 const DE = { persona: "propia", grupo: "del grupo", categoria: "de la categoría", rol: "del tipo" };
 async function cuota(ambito, clave, titulo) {
   let r; try { r = await api(`cuotas?ambito=${ambito}&clave=${encodeURIComponent(clave)}`); } catch (e) { return avisar(e.message, true); }

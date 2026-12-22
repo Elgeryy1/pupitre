@@ -9,6 +9,7 @@ import ipaddress, json, socket, struct, sys, threading, time
 TODOS = b"\xff" * 6
 MAC_SERVICIO = bytes.fromhex("525401000001")        # contesta al DHCP; no hay ninguna máquina detrás
 MAXIMO = 9018
+TRAMAS = 40000               # por segundo y tarjeta
 
 
 def suma(b):
@@ -76,11 +77,12 @@ def arp(trama, servidor):
 
 
 class Tarjeta:
-    __slots__ = ("puerto", "red", "mac", "falsear", "ip", "ritmo", "saldo", "hora", "difusion", "tramas", "octetos", "tiradas")
+    __slots__ = ("puerto", "red", "mac", "falsear", "ip", "ritmo", "saldo", "hora", "difusion", "tramas", "octetos", "tiradas", "cupo", "cuando")
 
     def __init__(self, puerto):
         self.puerto, self.saldo, self.hora, self.difusion = puerto, 0.0, time.monotonic(), 0.0
         self.tramas = self.octetos = self.tiradas = 0
+        self.cupo, self.cuando = TRAMAS / 4, self.hora
 
 
 class Conmutador:
@@ -135,6 +137,12 @@ class Conmutador:
         t = self.tarjetas.get(puerto)
         if t is None or not 14 <= len(trama) <= MAXIMO:
             return
+        ahora = time.monotonic()        # antes de mirar nada: miles de tramas mínimas o falsas cuestan lo mismo que las buenas
+        t.cupo, t.cuando = min(TRAMAS / 4, t.cupo + (ahora - t.cuando) * TRAMAS), ahora
+        if t.cupo < 1:
+            t.tiradas += 1
+            return
+        t.cupo -= 1
         destino, origen, difusion = trama[:6], trama[6:12], trama[0] & 1
         if origen != t.mac:
             if not t.falsear or origen[0] & 1:

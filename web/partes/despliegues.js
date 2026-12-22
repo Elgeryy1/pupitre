@@ -1,4 +1,4 @@
-import { api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, h, intentar, junta, menuDe, pedir, redondo, yo } from "../nucleo.js";
+import { api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, guarda, h, intentar, junta, menuDe, pedir, plazo, redondo, yo } from "../nucleo.js";
 import { QUIETO, VIVO, chapa, hacer, opciones } from "../app.js";
 import { colorDe, icono, portada } from "../dibujos.js";
 import { csv, escribir, fijarAmbito, mirar } from "./aula.js";
@@ -14,6 +14,8 @@ export async function bloque(f, bien) {
   if (r.fallos?.length) avisar("No se ha podido con: " + r.fallos.slice(0, 6).join(" ") + (r.fallos.length > 6 ? ` Y ${r.fallos.length - 6} más.` : ""), true);
   return r;
 }
+// Qué pasa con lo que se quita: depende de lo que guarde la categoría de cada cual.
+const destino = (es) => es.some((e) => !guarda(e.categoria)) ? "Se borra para siempre, con los archivos del alumnado." : `Queda en la papelera, con los archivos del alumnado, durante ${plazo(Math.min(...es.map((e) => guarda(e.categoria))))}.`;
 const de = (d) => datos.escritorios.filter((e) => e.despliegue === d.id);
 const faltan = (d) => { const hay = new Set(de(d).map((e) => e.dueno + "/" + e.pieza)); return d.gente.flatMap((q) => d.piezas.filter((z) => !hay.has(q.id + "/" + z.id))).length; };
 const plantillas = () => datos.plantillas.filter((p) => p.estado === "lista" && p.activa).map((p) => [p.id, p.nombre]);
@@ -106,7 +108,7 @@ const enlaces = (d) => {
   }, h("button", { type: "button", class: "suave", onclick: () => x.close() }, "Cancelar"));
   const x = dialogo("Enlaces directos", h("p", {}, "Una dirección por escritorio para abrirlo sin cuenta. Quien tenga el enlace puede usarlo: da a cada persona solo el suyo."), h("p", { class: "tenue" }, "Si ya tenían enlace, el anterior deja de valer."), f);
 };
-const eliminar = (d) => { const n = de(d).length; confirmar(`Eliminar «${d.nombre}»`, `Se borran para siempre ${n === 1 ? "su escritorio" : `sus ${n} escritorios`} con los archivos del alumnado. Las tareas y entregas guardadas en Pupitre se conservan.`, "Eliminar todo", async () => { if (await intentar(() => api("despliegues/" + d.id, "DELETE"), "Eliminando el despliegue.")) location.hash = "despliegues"; }); };
+const eliminar = (d) => { const n = de(d).length; confirmar(`Eliminar «${d.nombre}»`, `${n ? `También se ${n === 1 ? "elimina su escritorio" : `eliminan sus ${n} escritorios`}. ${destino(de(d))} ` : ""}Las tareas y entregas guardadas en Pupitre se conservan.`, "Eliminar todo", async () => { if (await intentar(() => api("despliegues/" + d.id, "DELETE"), "Eliminando el despliegue.")) location.hash = "despliegues"; }); };
 
 function celda(e) {
   if (!e) return h("span", { class: "tenue" }, "Falta");
@@ -124,7 +126,7 @@ function detalle(d) {
     boton("tareas", "Repartir archivos", "suave", () => nuevaTarea("despliegue:" + d.id)), boton("aula", "Ver en vivo", null, () => { fijarAmbito("despliegue:" + d.id); location.hash = "aula"; }),
     menuDe("d" + d.id, [["Editar", () => editar(d)], ["Añadir personas", () => anadir(d)], d.piezas.length < 6 && ["Añadir otro escritorio por persona", () => pieza(d)], d.mio && ["Codocentes", () => codocentes(d)], d.mio && ["Cambiar de responsable", () => codocentes(d, true)],
       datos.enlaces && ["Enlaces directos en CSV", () => enlaces(d)], vivos > 0 && ["Forzar la parada de todos", () => confirmar("Forzar la parada", "Se corta la corriente a todos los escritorios. Se puede perder lo que no esté guardado.", "Forzar", () => bloque(() => orden(d, "forzar"), (n) => `Parando ${cuantos(n)}.`))],
-      ["Restaurar todos", () => confirmar(`Restaurar «${d.nombre}»`, `${cuantos(es.length)} ${es.length === 1 ? "vuelve" : "vuelven"} al estado de la plantilla. Se borran para siempre los archivos del alumnado.`, "Borrar y restaurar", () => bloque(() => orden(d, "restaurar"), (n) => `Restaurando ${cuantos(n)}.`)), 1], d.mio && ["Eliminar el despliegue", () => eliminar(d), 1]])),
+      ["Restaurar todos", () => confirmar(`Restaurar «${d.nombre}»`, `${cuantos(es.length)} ${es.length === 1 ? "vuelve" : "vuelven"} al estado de la plantilla. ${es.some((e) => !guarda(e.categoria)) ? "Se borran para siempre los archivos del alumnado." : "Lo que hay ahora se guarda un tiempo como punto de recuperación."}`, "Restaurar", () => bloque(() => orden(d, "restaurar"), (n) => `Restaurando ${cuantos(n)}.`)), 1], d.mio && ["Eliminar el despliegue", () => eliminar(d), 1]])),
   f > 0 && h("div", { class: "nota franjas" }, icono("info"), h("span", { class: "hueco" }, f === 1 ? "Falta un escritorio por crear." : `Faltan ${f} escritorios por crear.`), h("button", { class: "suave", onclick: () => bloque(() => orden(d, "faltan", { encender: vivos > 0 }), (n) => `Preparando ${cuantos(n)}.`) }, f === 1 ? "Crear el que falta" : "Crear los que faltan")),
   h("div", { class: "resumen" }, h("div", {}, h("strong", {}, "Cada persona tiene"), d.piezas.map((z) => h("div", { class: "fila" }, h("span", {}, z.nombre === z.plantilla_nombre ? z.nombre : `${z.nombre}: ${z.plantilla_nombre || "plantilla eliminada"}`), h("span", { class: "ficha" }, icono("ram"), gb(z.ram)), h("span", { class: "ficha" }, icono("cpu"), `${z.cpu} CPU`), h("span", { class: "ficha" }, icono("red"), z.red === "internet" ? "Con internet" : "Sin red"),
     menuDe("z" + z.id, [["Cambiar el equipo", () => pieza(d, z)], d.piezas.length > 1 && ["Quitar a todas las personas", () => confirmar(`Quitar «${z.nombre}»`, "Se borra para siempre este escritorio de cada persona, con sus archivos.", "Quitar", () => intentar(() => orden(d, "quitar-pieza", { pieza: z.id }))), 1]])))),
@@ -133,7 +135,7 @@ function detalle(d) {
     const suyos = es.filter((e) => e.dueno === q.id), oculto = suyos.length > 0 && suyos.every((e) => e.oculto);
     return [h("div", {}, h("strong", {}, q.nombre), h("div", { class: "tenue" }, q.fuera ? "Ya no está en el grupo" : q.grupo)), ...d.piezas.map((z) => celda(suyos.find((e) => e.pieza === z.id))),
       h("td", { class: "fin" }, h("div", { class: "fila" }, suyos.length > 0 && redondo("mensaje", "Enviar un mensaje a " + q.nombre, () => escribir(q.nombre, { escritorio: suyos[0].id })), h("button", { class: "suave corta", "aria-label": (oculto ? "Mostrar a " : "Ocultar a ") + q.nombre, onclick: () => oculto ? mostrar(d, q) : ocultar(d, q) }, oculto ? "Mostrar" : "Ocultar"),
-        menuDe("q" + d.id + q.id, [["Quitar del despliegue", () => confirmar(`Quitar a ${q.nombre}`, `Se ${suyos.length === 1 ? "borra para siempre su escritorio" : `borran para siempre sus ${suyos.length} escritorios`} de este despliegue, con sus archivos.`, "Quitar", () => intentar(() => orden(d, "quitar", { persona: q.id }))), 1]])))];
+        menuDe("q" + d.id + q.id, [["Quitar del despliegue", () => confirmar(`Quitar a ${q.nombre}`, `${suyos.length ? `Se ${suyos.length === 1 ? "elimina su escritorio" : `eliminan sus ${suyos.length} escritorios`} de este despliegue. ${destino(suyos)}` : "No tiene ningún escritorio de este despliegue."}`, "Quitar", () => intentar(() => orden(d, "quitar", { persona: q.id }))), 1]])))];
   }))];
 }
 function verDespliegues() {

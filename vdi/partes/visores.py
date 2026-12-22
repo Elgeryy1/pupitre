@@ -75,7 +75,7 @@ class Modulo(Parte):
     def __init__(self, portal):
         super().__init__(portal)
         self.puertos = {"programa": int(os.environ.get("VDI_PUERTO_SPICE") or 0), "rdp": int(os.environ.get("VDI_PUERTO_RDP") or 0)}
-        self.pasos, self.oyendo, self.servidores, self.sueltas = {}, {}, [], set()
+        self.pasos, self.oyendo, self.servidores, self.sueltas, self.nuevas = {}, {}, [], set(), {}
 
     def rutas(self):
         g, a = lambda f: solo("alumno", f), lambda f: solo("admin", f)
@@ -350,6 +350,7 @@ class Modulo(Parte):
                 or len(x.escritores) >= MAX_CANALES or not x.vale()):
             return None
         x.ip = ip
+        self.nuevas.pop(asyncio.current_task(), None)
         return x
 
     async def atender(self, x, escribe, principal, f):
@@ -375,10 +376,12 @@ class Modulo(Parte):
             x.escritores.discard(escribe)
 
     async def servir(self, f, lee, escribe):
-        if len(self.sueltas) >= 400:
+        t, ip = asyncio.current_task(), escribe.get_extra_info("peername", ("",))[0]
+        # Quien aún no ha enseñado su ficha tiene un cupo aparte: sin cuenta no se puede dejar sin sitio a los demás.
+        if len(self.sueltas) >= 600 or len(self.nuevas) >= 200 or list(self.nuevas.values()).count(ip) >= 30:
             return escribe.close()
-        t = asyncio.current_task()
         self.sueltas.add(t)
+        self.nuevas[t] = ip
         try:
             await f(lee, escribe)
         except (Problema, OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError, struct.error, libvirt.libvirtError) as err:
@@ -387,6 +390,7 @@ class Modulo(Parte):
             log.exception("conexión de un visor")
         finally:
             self.sueltas.discard(t)
+            self.nuevas.pop(t, None)
             escribe.close()
 
     async def canal_spice(self, lee, escribe):
@@ -405,16 +409,22 @@ class Modulo(Parte):
         entradas = x.filtro if spice.canal(saludo[1]) == spice.ENTRADAS else None
         if entradas and entradas.me:
             return
+        usb = spice.canal(saludo[1]) == spice.USB
+        if usb and not x.filtro.manda:
+            return                                  # un teclado USB redirigido también teclea
         ml, me = await asyncio.open_connection(sock=socket.socket(fileno=await self.abrir_grafico(x.e, "spice")))
 
         async def abrir_vnc():
             return await vnc.Rfb.abrir(await self.abrir_grafico(x.e, "vnc"), vnc.PORTAPAPELES, vnc.TAMANO)
         varias = principal and self.propio(self.a.escritorio(x.e["id"]))["pantallas"] > 1
         x.escritores.add(me)
+        if usb:
+            x.filtro.usb.add(me)
         try:
             await self.atender(x, escribe, principal, lambda: spice.unir((lee, escribe), (ml, me), saludo, spice.Agente(abrir_vnc, varias and (lambda pide: self.medir_mas(x, pide))) if principal else None, entradas))
         finally:
             x.escritores.discard(me)
+            x.filtro.usb.discard(me)
             me.close()
             if varias:
                 self.medir_mas(x, [])               # el navegador solo enseña la primera: que no queden ventanas en las otras
@@ -546,15 +556,18 @@ class Modulo(Parte):
     def de_enlace(self, ficha):
         """(escritorio, su dueño). Quien llega con un enlace puede lo mismo que el dueño, y nada cuando el dueño no podría."""
         n = isinstance(ficha, str) and len(ficha) < 100 and self.general()["enlaces"] and self.a.uno(
-            "SELECT e.dueno, e.id FROM enlaces n JOIN escritorios e ON e.id=n.escritorio JOIN personas p ON p.id=e.dueno "
+            "SELECT e.dueno, e.id, n.quien FROM enlaces n JOIN escritorios e ON e.id=n.escritorio JOIN personas p ON p.id=e.dueno "
             "WHERE n.huella=? AND (n.caduca IS NULL OR n.caduca>?) AND p.activa=1", huella(ficha), time.time())
         if n:
             e, p = self.a.escritorio(n["id"]), {**self.a.uno("SELECT * FROM personas WHERE id=?", n["dueno"]), "suplente": None}
             if por := self.p.bloqueo(p):
                 raise Problema(por, 503)
-            with contextlib.suppress(Problema):         # oculto por su docente o en la papelera
+            autor = p if n["quien"] in (None, p["id"]) else self.a.uno("SELECT * FROM personas WHERE id=? AND activa=1", n["quien"])
+            with contextlib.suppress(Problema):         # oculto por su docente, en la papelera, o quien creó el enlace ya no llega a él
                 self.p.puede(p, e, "ver")
-                return e, p
+                if autor:
+                    self.p.puede(autor, e)
+                    return e, p
         raise Problema("Este enlace ya no sirve. Pide otro a quien te lo dio.", 404)
 
     async def pagina(self, _):

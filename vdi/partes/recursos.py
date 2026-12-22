@@ -78,7 +78,7 @@ class Modulo(Parte):
                 finales[x["escritorio"]] = (x["hasta"], "reserva", 0)
         for x in self.reservas.estorban():
             if x["cuando"] <= ahora:
-                self.parar(x["id"], "Se ha parado para dejar memoria a una clase con reserva. Tus archivos siguen guardados.")
+                self.parar(x["id"], "Se ha parado para dejar memoria a una clase con reserva.")
             elif x["id"] not in finales:
                 finales[x["id"]] = (x["cuando"], "sitio", 0)
         self.finales = finales
