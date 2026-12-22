@@ -4,6 +4,7 @@ Uso, con un Python que tenga Playwright: python pruebas/real_visores.py [consola
 Instala dentro del escritorio de pruebas, con apt, lo que a la plantilla le falte (sonido, xclip, xrdp)."""
 import array, base64, ssl
 from comun_visores import *
+from mi_ip import MIA
 from playwright.sync_api import sync_playwright, expect
 CHROME = str(next((pathlib.Path.home() / ".cache/ms-playwright").glob("chromium-*/chrome-linux64/chrome")))
 SEGUNDOS = int(os.environ.get("SEGUNDOS", "75"))
@@ -219,7 +220,7 @@ def prueba_pantallas(nav, a, i):
 
 def prueba_rdp(nav, a, i):
     a(f"visores/{i}", {"rdp": True, "rdp_usuario": "alumno"}); a(f"escritorios/{i}/apagar", {}); esperar(a, i, "apagado"); t = time.time(); escritorio(a); print("arranque", round(time.time() - t, 1), "s")
-    x = vm(i, "for h in 10.0.2.2/22 10.0.2.2/8088 10.0.2.3/53 192.168.1.220/22 10.77.0.1/22; do timeout 3 bash -c \"exec 3<>/dev/tcp/$h\" 2>/dev/null && echo ABIERTO $h; done; curl -sS -m 10 -o /dev/null -w '%{http_code}' https://deb.debian.org/")
+    x = vm(i, "for h in 10.0.2.2/22 10.0.2.2/8088 10.0.2.3/53 " + MIA + "/22 10.77.0.1/22; do timeout 3 bash -c \"exec 3<>/dev/tcp/$h\" 2>/dev/null && echo ABIERTO $h; done; curl -sS -m 10 -o /dev/null -w '%{http_code}' https://deb.debian.org/")
     ok("la segunda tarjeta no lleva a ningún sitio e internet sigue", x == "200", x)
     instalar(i, "xrdp", "xrdp xorgxrdp"); vm(i, "systemctl enable --now xrdp"); time.sleep(3)
     c, d = a(f"visores/{i}/rdp", {}); assert c == 200, d
@@ -247,7 +248,7 @@ def prueba_aislamiento(nav, a, i):
     for x, y in ((i, j), (j, i)):
         suya = next(z for z in ips(y) if z.startswith("10.77."))
         ok("por la tarjeta normal sale a internet", vm(x, "n=$(ip -o -4 addr | awk '/10.77/{print $2}'); curl -s -m 9 --interface $n -o /dev/null -w '%{http_code}' https://deb.debian.org/") == "200")
-        r = vm(x, f"for d in 'eth {suya}' 'rdp 10.0.2.2' 'rdp 10.0.2.3' 'rdp {suya}' 'rdp 192.168.1.220' 'rdp 1.1.1.1'; do set -- $d; n=$(ip -o -4 addr | awk -v r=$1 '($4 ~ /^10.0.2/)==(r==\"rdp\"){{if($2!=\"lo\")print $2}}' | head -1); for p in 22 80 3389 8000 8088; do curl -s -m 2 --interface $n -o /dev/null http://$2:$p/ && echo LLEGA $d $p; done; done; echo fin", 90)
+        r = vm(x, f"for d in 'eth {suya}' 'rdp 10.0.2.2' 'rdp 10.0.2.3' 'rdp {suya}' 'rdp {MIA}' 'rdp 1.1.1.1'; do set -- $d; n=$(ip -o -4 addr | awk -v r=$1 '($4 ~ /^10.0.2/)==(r==\"rdp\"){{if($2!=\"lo\")print $2}}' | head -1); for p in 22 80 3389 8000 8088; do curl -s -m 2 --interface $n -o /dev/null http://$2:$p/ && echo LLEGA $d $p; done; done; echo fin", 90)
         ok("no llega a ningún sitio", r == "fin", r)
     a(f"escritorios/{j}", metodo="DELETE")
     for _ in range(100):

@@ -2,7 +2,7 @@
 
 Portal para crear y usar escritorios virtuales desde el navegador. Es una **primera versión utilizable**, no el producto definitivo. No cierra la elección de arquitectura ni la de lenguaje. «Pupitre» es un nombre provisional.
 
-- **Portal:** http://192.168.1.220:8088, solo desde la red local. Va sin cifrar si no lo activas (ver «Acceso»): no lo abras a internet.
+- **Portal:** `http://<dirección del servidor>:8088`, solo desde la red local. Va sin cifrar si no lo activas (ver «Acceso»): no lo abras a internet.
 - **Primer acceso:** pide el código de instalación, que está en `~/vdi/datos/codigo-instalacion` en el servidor y se borra al usarlo.
 
 ## Qué hace
@@ -51,7 +51,7 @@ Dos cosas viajan sin cifrar aunque actives HTTPS: la pantalla por SPICE (puerto 
 | Discos | almacén de libvirt `vdi` |
 | Red y filtro | red `vdi` (10.77.0.0/24, `vdi0`) y filtro `vdi-alumno` |
 
-- Actualizar: copiar los archivos a `~/vdi/portal` y ejecutar `bash ~/vdi/portal/instalar.sh`. No corta los escritorios en marcha, pero para tener sonido, SPICE o RDP hay que pararlos y volver a iniciarlos.
+- Actualizar: copiar los archivos a `~/vdi/portal` y ejecutar `bash ~/vdi/portal/instalar.sh`. La dirección, los puertos y la memoria están en `~/vdi/portal.conf` y no se tocan. No corta los escritorios en marcha, pero para tener sonido, SPICE o RDP hay que pararlos y volver a iniciarlos.
 - Plantilla de fábrica: `bash plantilla/construir.sh` la rehace. Una versión nueva cambia de nombre en `vdi/web.py` e `instalar.sh`; cada escritorio sigue con la suya hasta que se restaura.
 - Copias: `cd ~/vdi/portal && ~/vdi/venv/bin/python -m vdi.copias listar|comprobar|restaurar <carpeta>`. Restaurar exige un portal parado y sin cuentas. Contienen los archivos y las cuentas de todo el mundo, sin cifrar: guárdalas en un sitio de confianza.
 - Quitar todo: `bash ~/vdi/portal/desinstalar.sh --borrar-todo`.
@@ -65,7 +65,7 @@ Todo se configura en «Acceso», salvo el cifrado, que se pone en el servidor.
 ```ini
 [Service]
 # Autoridad propia: se crea en ~/vdi/datos/tls y solo vale para estos nombres
-Environment=VDI_TLS=propio VDI_NOMBRES=pupitre.micentro.cat,192.168.1.220
+Environment=VDI_TLS=propio VDI_NOMBRES=pupitre.micentro.cat,192.0.2.10
 # O un certificado que ya tengas (se vuelve a leer solo cuando lo renuevas)
 #Environment=VDI_CERT=/ruta/cadena.pem VDI_CLAVE_CERT=/ruta/clave.pem
 # Opcional: puerto sin cifrar que solo lleva al cifrado
@@ -114,4 +114,4 @@ Las de navegador necesitan Playwright en `~/vdi/venv-pruebas`; ese entorno se bo
 
 ## De terceros
 
-noVNC 1.7.0 (MPL-2.0; está solo en el servidor, en `web/novnc`, y no se guarda en este repositorio), Montserrat (OFL 1.1). Sus licencias están junto a los archivos. El arranque UEFI usa el OVMF de Ubuntu (edk2, BSD-2-Clause-Patent; licencia en `/usr/share/doc/ovmf-generic/copyright`), al que `vdi/firmware.py` cambia solo el logotipo en el propio servidor. La interfaz sigue de cerca el diseño de la de IsardVDI 3 (disposición, paleta y tipografía), escrita desde cero: no contiene su código, logotipo, iconos ni imágenes.
+noVNC 1.7.0 (MPL-2.0; lo baja `instalar.sh` a `web/novnc` y no se guarda en este repositorio), Montserrat (OFL 1.1). Sus licencias están junto a los archivos. El arranque UEFI usa el OVMF de Ubuntu (edk2, BSD-2-Clause-Patent; licencia en `/usr/share/doc/ovmf-generic/copyright`), al que `vdi/firmware.py` cambia solo el logotipo en el propio servidor. La interfaz sigue de cerca el diseño de la de IsardVDI 3 (disposición, paleta y tipografía), escrita desde cero: no contiene su código, logotipo, iconos ni imágenes.

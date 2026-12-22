@@ -7,6 +7,7 @@ URL, DATOS, FOTOS = f"http://127.0.0.1:{PUERTO}", pathlib.Path.home() / "vdi/ins
 FOTOS.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1]))
 from vdi.motor import Motor
+from mi_ip import MIA
 m, malos, SOLO = Motor("vdi" + INST), 0, set(sys.argv[1:])
 
 def ok(que, v, dato=""):
@@ -86,11 +87,11 @@ def redes():
     ok("internet sigue en A y no en B", vm(a, "curl -sS -m 10 -o /dev/null -w '%{http_code}' https://deb.debian.org/") == "200" and vm(b, "curl -sS -m 5 -o /dev/null https://deb.debian.org/ 2>/dev/null && echo si || echo no") == "no")
     # Por la tarjeta de prácticas no hay nada más, aunque dentro se pongan las direcciones del centro
     vm(b, "ip addr add 192.168.1.77/24 dev enp1s0; ip addr add 10.77.0.77/24 dev enp1s0; ip addr add 192.168.122.77/24 dev enp1s0; ip route add default via 192.168.1.1")
-    fuera = {h: vm(b, ping(h)) for h in ("192.168.1.1", "192.168.1.220", "10.77.0.1", "192.168.122.1", "172.17.0.1", "192.168.10.254", "1.1.1.1")}
+    fuera = {h: vm(b, ping(h)) for h in ("192.168.1.1", MIA, "10.77.0.1", "192.168.122.1", "172.17.0.1", "192.168.10.254", "1.1.1.1")}
     ok("por ahí no se llega al servidor ni a la red local", set(fuera.values()) == {"no"}, fuera)
     vecinos = vm(b, "ip neigh | grep -v 192.168.10. | awk '{print $1, $NF}' | tr '\\n' ' '"); ok("ni siquiera contestan a ARP", "REACHABLE" not in vecinos and "STALE" not in vecinos, vecinos)
-    ok("la puerta de internet no deja llegar al servidor", vm(a, abre("192.168.1.220", 22)) == "no" and vm(a, ping("192.168.1.1")) == "no")
-    ok("A no hace de puente hacia el servidor", vm(b, "ip route replace default via " + ip[A].split("/")[0] + "; " + ping("192.168.1.220")) == "no")
+    ok("la puerta de internet no deja llegar al servidor", vm(a, abre(MIA, 22)) == "no" and vm(a, ping("192.168.1.1")) == "no")
+    ok("A no hace de puente hacia el servidor", vm(b, "ip route replace default via " + ip[A].split("/")[0] + "; " + ping(MIA)) == "no")
     # MAC falseada
     con = lambda mac: vm(b, f"ip link set enp1s0 address {mac}; sleep 6; ip addr replace 192.168.10.50/24 dev enp1s0; ip neigh flush all; " + ping(ip[A].split("/")[0]))
     ok("una MAC falseada no pasa", con("02:11:22:33:44:55") == "no")
@@ -241,3 +242,4 @@ if __name__ == "__main__":
     if quiere("vistas"):
         with sync_playwright() as pw: vistas(pw)
     print("FALLOS", malos, f"en {time.time() - t0:.0f} s")
+    sys.exit(bool(malos))

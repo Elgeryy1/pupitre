@@ -158,3 +158,4 @@ with sync_playwright() as pw:
     malas = [x for p in (a, doc, lu) for x in p.errores]; ok("sin errores de JavaScript", not malas, str(malas[:4]))
     nav.close()
 print("FALLOS", malos, f"en {time.time()-t0:.0f} s")
+sys.exit(bool(malos))
