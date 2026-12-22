@@ -28,7 +28,7 @@ class Modulo(Parte):
         self.redes.mbps = self.limites.practicas
         self.reservas = Reservas(self.a, self.s)
         self.horarios, self.servidor = Horarios(self.a, self.s, self.reservas), Servidor(self.a, self.m, self.s)
-        self.finales, self.motivos, self.vuelta = {}, {}, 0         # finales: {escritorio: (hora, por qué, horario)}
+        self.finales, self.vuelta = {}, 0         # finales: {escritorio: (hora, por qué, horario)}
 
     def rutas(self):
         g, d, a = (lambda f, r=r: solo(r, f) for r in ("alumno", "docente", "admin"))
@@ -84,11 +84,11 @@ class Modulo(Parte):
         self.finales = finales
 
     def parar(self, i, motivo):
+        self.s.motivos[i] = motivo
         try:
             self.s.apagar(i)
-            self.motivos[i] = motivo
         except Problema:
-            pass        # ocupado: se intenta en la próxima vuelta
+            self.s.motivos.pop(i, None)     # ocupado: se intenta en la próxima vuelta
 
     # Enganches
     def antes_de_encender(self, e):
@@ -97,11 +97,6 @@ class Modulo(Parte):
     def al_cambiar(self, e, antes):
         if e["estado"] in ("apagado", "error"):
             self.redes.apagado(e["id"])
-            motivo = self.motivos.pop(e["id"], None)
-            if motivo and not e["aviso"]:
-                self.a.hacer("UPDATE escritorios SET aviso=? WHERE id=?", motivo, e["id"])
-        elif e["estado"] != "apagando":
-            self.motivos.pop(e["id"], None)
 
     def al_borrar(self, e):
         self.redes.olvidar_escritorio(e["id"])

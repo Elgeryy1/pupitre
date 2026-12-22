@@ -84,7 +84,7 @@ class Modulo(Parte):
         super().__init__(portal)
         self.t, self.inicio = Taller(self.m), time.time()
         self.escribiendo, self.bajadas, self.progreso = set(), {}, {}
-        self.mirado, self.avisados, self.motivos, self.pendientes = {}, {}, {}, set()
+        self.mirado, self.avisados, self.pendientes = {}, {}, set()
         self.pincel = asyncio.Semaphore(1)
         self.portadas = portal.datos / "portadas"
         self.portadas.mkdir(mode=0o700, exist_ok=True)
@@ -241,13 +241,8 @@ class Modulo(Parte):
         if e["estado"] != "listo":
             self.avisados.pop(i, None)
             self.mirado.pop(i, None)
-        if e["estado"] == "apagado" and antes in VIVO:
-            if e["temporal"]:
-                asyncio.get_running_loop().call_soon(self._quitar_temporal, i, self.s.tras_caida)
-            elif i in self.motivos:
-                self.a.marcar(i, "apagado", MOTIVO[self.motivos[i]])
-        if e["estado"] in QUIETO:
-            self.motivos.pop(i, None)
+        if e["estado"] == "apagado" and antes in VIVO and e["temporal"]:
+            asyncio.get_running_loop().call_soon(self._quitar_temporal, i, self.s.tras_caida)
 
     def al_restaurar(self, e):
         """Con el disco de la plantilla, también sus variables UEFI, y el TPM de cero (preparar_nvram). Volver a un punto conserva los dos."""
@@ -752,12 +747,12 @@ class Modulo(Parte):
             elif i not in self.avisados or self.avisados[i][1] != por:
                 self.avisados[i] = (max(fin, ahora + AVISO), por)       # pase lo que pase, cinco minutos de aviso
             elif ahora >= self.avisados[i][0]:
-                self.motivos[i] = por
+                self.s.motivos[i] = MOTIVO[por]
                 try:
                     self.s.apagar(i)
                     self.a.anotar("portal", f"Para «{e['nombre']}» de {self.p.dueno(e)}: " + ("tiempo máximo" if por == "tiempo" else "sin uso"))
                 except Problema:
-                    self.motivos.pop(i, None)
+                    self.s.motivos.pop(i, None)
 
     async def aviso(self, r):
         """Si el escritorio va a apagarse solo, y cuándo."""

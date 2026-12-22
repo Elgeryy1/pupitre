@@ -397,7 +397,9 @@ class Equipos(base.Caso):
         self.assertEqual((await self.ped(ana, "GET", "estado"))[1]["escritorios"][0]["apaga_por"], "inactividad")
         self.assertEqual((await self.ped(ana, "POST", f"equipos/{e}/seguir", {}))[0], 200); self.assertIsNone(ve())
         salto[0] += 3600; ve(); self.assertEqual(self.p.a.escritorio(e)["estado"], "listo")  # aunque se haya pasado, avisa antes
-        salto[0] += 301; ve(); x = await self.hasta(e, "apagado"); self.assertIn("nadie", x["aviso"])
+        parte, vistos = self.p.por_nombre["equipos"], []; cambia = parte.al_cambiar; parte.al_cambiar = lambda y, antes: (vistos.append((y["estado"], y["aviso"])), cambia(y, antes))
+        salto[0] += 301; ve(); x = await self.hasta(e, "apagado"); self.assertIn("nadie", x["aviso"]); parte.al_cambiar = cambia
+        self.assertEqual([(q, bool(m)) for q, m in vistos], [("apagando", False), ("apagado", True)])       # el motivo llega con el estado, no después
         self.assertEqual(self.p.a.escritorio(s)["estado"], "listo")
         await self.ped(self.admin, "POST", f"equipos/{e}", dict(apagar_tras=10)); await self.ped(self.admin, "POST", f"escritorios/{e}/encender", {}); await self.hasta(e, "listo")
         salto[0] += 301; self.assertEqual(ve(), "tiempo"); self.assertEqual((await self.ped(ana, "POST", f"equipos/{e}/seguir", {}))[0], 403)

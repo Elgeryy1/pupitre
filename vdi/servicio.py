@@ -20,6 +20,7 @@ class Servicio:
         self.turno, self.turno_discos = asyncio.Semaphore(6), asyncio.Semaphore(3)      # copiar discos no hace esperar a quien enciende
         self.escoba = asyncio.Lock()
         self.partes = []
+        self.motivos = {}                   # por qué se va a parar cada uno, para decirlo cuando se pare
         self.seguidas = {}                  # cuándo se intentó que siguiera una máquina en pausa por falta de disco
         self.tras_caida = True              # hasta la primera vuelta de vigilancia: lo que aparezca parado no lo ha apagado nadie
         self.olvidar = lambda i: None       # el portal borra aquí la última captura
@@ -51,6 +52,9 @@ class Servicio:
         antes = (self.a.escritorio(i) or {}).get("estado")
         self.desde[i] = time.monotonic()
         self.pedidos.pop(i, None)
+        if estado != "apagando":            # el motivo se escribe a la vez que el estado: nadie llega a verlo parado sin saber por qué
+            motivo = self.motivos.pop(i, "")
+            aviso = aviso or (motivo if estado in ("apagado", "error") else "")
         self.a.marcar(i, estado, aviso)
         if antes != estado:
             e = self.a.escritorio(i)
@@ -247,6 +251,7 @@ class Servicio:
         self.desde.pop(i, None)
         self.pedidos.pop(i, None)
         self.seguidas.pop(i, None)
+        self.motivos.pop(i, None)
         await self.recoger()
 
     async def recoger(self):
