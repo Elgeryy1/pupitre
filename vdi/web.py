@@ -357,7 +357,7 @@ class Portal:
     async def crear(self, r):
         d, p = await cuerpo(r), r[PERSONA]
         dueno = d.get("dueno", p["id"])
-        if type(dueno) is not int or not permisos.alcanza(self.a, p, dueno):
+        if type(dueno) is not int or not 0 < dueno < 2**63 or not permisos.alcanza(self.a, p, dueno):
             raise Problema("Elige a quién pertenece.")
         if d.get("medio") is not None:
             d["plantilla"] = SIN            # disco vacío que se instala desde un medio: lo revisa «equipos» en al_crear
