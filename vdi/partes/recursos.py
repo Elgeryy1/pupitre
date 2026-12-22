@@ -220,7 +220,8 @@ class Modulo(Parte):
         x = self.redes.suya(r[PERSONA], int(r.match_info["id"]))
         await asyncio.to_thread(self.redes.cambiar, x, await cuerpo(r))
         self.p.anotar(r, f"Cambia la red «{x['nombre']}»")
-        return bien()
+        return bien(aviso=self.redes.chocan([e["id"] for e in self.a.todos("SELECT e.id, e.dueno FROM tarjetas t JOIN escritorios e ON e.id=t.escritorio WHERE t.red=?", x["id"])
+                                              if permisos.alcanza(self.a, r[PERSONA], e["dueno"])]))
 
     async def red_borra(self, r):
         """Elimina una red de prácticas."""
@@ -268,7 +269,7 @@ class Modulo(Parte):
                     n += bool(self.redes.conectar(e, red))
         self.redes.sincronizar()
         self.p.anotar(r, f"{'Quita' if quitar else 'Conecta'} {n} escritorios {'de' if quitar else 'a'} la red «{red['nombre']}»")
-        return bien(hechos=n, marcha=sum(e["estado"] in ("listo", "arrancando") for e in es))
+        return bien(hechos=n, marcha=sum(e["estado"] in ("listo", "arrancando") for e in es), aviso="" if quitar else self.redes.chocan([e["id"] for e in es]))
 
     async def red_personales(self, r):
         """Da a cada persona de un grupo su red personal: grupo."""
@@ -278,7 +279,7 @@ class Modulo(Parte):
             for e in es:
                 n += bool(self.redes.conectar(e, self.redes.propia(e["dueno"])))
         self.p.anotar(r, f"Da su red personal a {n} escritorios de {d['grupo'].split('/', 1)[1]}")
-        return bien(hechos=n, marcha=sum(e["estado"] in ("listo", "arrancando") for e in es))
+        return bien(hechos=n, marcha=sum(e["estado"] in ("listo", "arrancando") for e in es), aviso=self.redes.chocan([e["id"] for e in es]))
 
     # Un escritorio
     async def uno(self, r):
@@ -288,18 +289,19 @@ class Modulo(Parte):
                  if self.redes.puede_usar(p, x)]
         unidas = {x["red"] for x in self.a.todos("SELECT red FROM enchufes WHERE escritorio=?", e["id"])}
         return web.json_response({
-            "tarjetas": [{**x, "unida": x["red"] in unidas} for x in self.redes.lista(e)], "redes": redes, "personal": any(x["clase"] == "personal" for x in redes), "maximo": MAX_TARJETAS,
+            "tarjetas": [{**x, "unida": x["red"] in unidas} for x in self.redes.lista(e)], "redes": redes, "personal": any(x["clase"] == "personal" for x in redes), "maximo": MAX_TARJETAS, "choque": self.redes.choque(e["id"]),
             "fijo": p["rol"] == "alumno" and e["creador"] != p["id"], "marcha": e["estado"] in ("listo", "arrancando"),
             "usos": [x["recurso"] for x in self.a.todos("SELECT recurso FROM usa WHERE escritorio=?", e["id"])], "limites": self.limites.de(e), "heredados": self.limites.de(e, False)})
 
     async def uno_cambia(self, r):
         """redes (redes: lista de ids, 0 es internet), usos (usos: lista de recursos) o limites."""
-        e, p, d, que = self.p.suyo(r), r[PERSONA], await cuerpo(r), r.match_info["que"]
+        e, p, d, que, aviso = self.p.suyo(r), r[PERSONA], await cuerpo(r), r.match_info["que"], None
         if que == "redes":
             ids = d.get("redes")
             if isinstance(ids, list) and "personal" in ids:
                 ids = [self.redes.propia(e["dueno"])["id"] if x == "personal" else x for x in ids]
             self.redes.ordenar(p, e, ids)
+            aviso = self.redes.choque(e["id"])
         elif que == "usos":
             self.reservas.poner_usos(p, e, d.get("usos"))
         else:
@@ -308,7 +310,7 @@ class Modulo(Parte):
             self.limites.poner_escritorio(p, e, d)
             await self.en_caliente([self.a.escritorio(e["id"])])
         self.p.anotar(r, f"Cambia {dict(redes='las redes', usos='los recursos', limites='los límites')[que]} de «{e['nombre']}» de {self.p.dueno(e)}")
-        return bien()
+        return bien(aviso=aviso or "")
 
     # Límites
     async def en_caliente(self, es):

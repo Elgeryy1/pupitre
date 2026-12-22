@@ -6,7 +6,8 @@ import { pedirTopes } from "./recursos-servidor.js";
 let redes = null;
 const leer = async () => { try { redes = await api("redes"); pintar(true); } catch (e) { avisar(e.message, true); } };
 const cuantos = (n) => `${n} ${n === 1 ? "escritorio" : "escritorios"}`, hora = (t) => new Date(t * 1000).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-const despues = (r) => avisar(!r.hechos ? "Ya estaban todos conectados." : `${cuantos(r.hechos)} ${r.hechos === 1 ? "conectado" : "conectados"}.${r.marcha ? " Los que están en marcha la tendrán cuando se paren y se vuelvan a iniciar." : ""}`);
+const choca = (r) => { if (r.aviso) avisar(r.aviso, true); };
+const despues = (r) => { choca(r); avisar(!r.hechos ? "Ya estaban todos conectados." : `${cuantos(r.hechos)} ${r.hechos === 1 ? "conectado" : "conectados"}.${r.marcha ? " Los que están en marcha la tendrán cuando se paren y se vuelvan a iniciar." : ""}`); };
 
 const camposRed = (r = {}) => [["nombre", "Nombre", { maxlength: 40, value: r.nombre || "", placeholder: "Por ejemplo, Cliente y servidor" }], ...(r.id ? [] : [["grupo", "Grupo", { opciones: grupos().map(([k, t]) => [k, t]) }]]),
   ["rango", "Rango de direcciones", { required: false, value: r.rango || "", placeholder: "Automático", ayuda: "Por ejemplo, 192.168.10.0/24. Las direcciones bajas quedan libres para ponerlas a mano." }],
@@ -25,7 +26,7 @@ function tarjetaRed(r, n) {
   const quitar = (e) => intentar(() => api(`redes/${r.id}/conectar`, "POST", { escritorios: [e.id], quitar: true }), "Desconectado.").then(leer);
   return h("section", { class: "caja franja red-p c" + n % 6 }, h("div", { class: "titular" }, h("div", {}, h("h2", {}, r.nombre + (r.clase === "personal" ? ` de ${r.de}` : "")), h("div", { class: "fila" }, r.grupo && h("span", { class: "chapa" }, r.grupo), h("code", {}, r.rango), h("span", { class: "tenue" }, r.dhcp ? "Direcciones automáticas" : "Direcciones a mano"), r.falsear && h("span", { class: "chapa paso" }, "MAC libre"), r.clase === "grupo" && r.dhcp && !r.proteger && h("span", { class: "chapa paso", title: "Un escritorio puede hacerse pasar por otro. Se cambia en «Editar»." }, "Sin proteger"))),
     r.mia && r.clase === "grupo" && boton("mas", "Conectar un grupo", "suave", () => elegirGrupo(`Conectar a «${r.nombre}»`, "Se añade esta red a todos los escritorios del grupo.", "Conectar", `redes/${r.id}/conectar`)),
-    menuDe("red" + r.id, r.mia && [["Editar", () => pedir("Editar la red", "Si cambias el rango, las direcciones nuevas llegan al renovar o reiniciar el escritorio.", camposRed(r), "Guardar", async (v) => { await api("redes/" + r.id, "POST", { ...v, rango: v.rango || r.rango }); leer(); })],
+    menuDe("red" + r.id, r.mia && [["Editar", () => pedir("Editar la red", "Si cambias el rango, las direcciones nuevas llegan al renovar o reiniciar el escritorio.", camposRed(r), "Guardar", async (v) => { choca(await api("redes/" + r.id, "POST", { ...v, rango: v.rango || r.rango })); leer(); })],
       r.clase === "grupo" && ["Compartir", () => compartir(`Quién puede usar «${r.nombre}»`, r.compartida, async (con) => { await api(`redes/${r.id}/compartir`, "POST", { con }); leer(); })],
       ["Eliminar", () => confirmar(`Eliminar «${r.nombre}»`, `Se desconecta de ${cuantos(r.total)}. Los escritorios no se borran.`, "Eliminar", () => intentar(() => api("redes/" + r.id, "DELETE"), "Red eliminada.").then(leer)), 1]].filter(Boolean) || [])),
   r.escritorios.length ? cuadro(["Escritorio", "De", "Dirección", "Estado", ""], r.escritorios.map((e) => [h("strong", {}, e.nombre), e.dueno, e.ip ? h("code", {}, e.ip) : "La que se ponga", h("span", { class: "chapa" + (e.unido ? " listo" : "") }, e.unido ? "Conectado" : ["listo", "arrancando"].includes(e.estado) ? "Al volver a iniciarlo" : "Parado"),
@@ -56,9 +57,9 @@ async function redesDe(e) {
     if (foco !== undefined) cuerpo.querySelector(`[data-r="${foco}"]`)?.focus();
   }
   pinta();
-  const d = dialogo(`Redes de «${e.nombre}»`, h("p", { class: "tenue" }, "La primera de la lista es la primera tarjeta de red del escritorio. Quitar una red la corta al momento; añadirla cuenta desde el siguiente inicio."), x.fijo && h("p", { class: "nota guia" }, "Si tiene internet o no lo decide quien te dio el escritorio."), cuerpo, error,
+  const d = dialogo(`Redes de «${e.nombre}»`, h("p", { class: "tenue" }, "La primera de la lista es la primera tarjeta de red del escritorio. Quitar una red la corta al momento; añadirla cuenta desde el siguiente inicio."), x.fijo && h("p", { class: "nota guia" }, "Si tiene internet o no lo decide quien te dio el escritorio."), x.choque && h("p", { class: "nota mal" }, x.choque), cuerpo, error,
     h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cancelar"), h("button", { onclick: async (ev) => {
-      ev.target.disabled = true; try { await api(`recursos/escritorio/${e.id}/redes`, "POST", { redes: puestas }); d.close(); avisar("Redes guardadas."); refrescar(); if (redes) leer(); } catch (err) { error.textContent = err.message; error.hidden = false; ev.target.disabled = false; }
+      ev.target.disabled = true; try { choca(await api(`recursos/escritorio/${e.id}/redes`, "POST", { redes: puestas })); d.close(); avisar("Redes guardadas."); refrescar(); if (redes) leer(); } catch (err) { error.textContent = err.message; error.hidden = false; ev.target.disabled = false; }
     } }, "Guardar")));
 }
 const marcables = () => datos.reservables.filter((r) => r.id !== "memoria");

@@ -231,6 +231,26 @@ class RedesDePracticas(Caso):
         self.assertTrue((await self.bien(leo, "GET", "redes"))[0]["proteger"])
         self.assertEqual(self.r.redes.propia(self.ana_id)["proteger"], 0)                       # en la suya, cada cual hace lo que quiera
 
+    async def test_rangos_repetidos(self):
+        leo, _ = await self.docente("leo", "G")
+        red = lambda **x: self.bien(leo, "POST", "redes", dict(dict(nombre="R", grupo="G"), **x))
+        for rango in ("10.0.2.0/24", "10.0.0.0/16"): await self.mal(400, leo, "POST", "redes", dict(nombre="R", grupo="G", rango=rango))
+        a, b = await self.crear(self.ana_id, encender=False), await self.crear(self.eva_id, encender=False)
+        n1, n2, n3 = [(await red(nombre=x, rango=r))["id"] for x, r in (("Uno", "192.168.10.0/24"), ("Dos", "192.168.0.0/16"), ("Tres", None))]
+        self.assertEqual((await self.bien(leo, "POST", f"redes/{n1}/conectar", dict(grupo="general/G")))["aviso"], "")
+        self.assertEqual((await self.bien(leo, "POST", f"redes/{n3}/conectar", dict(grupo="general/G")))["aviso"], "")
+        x = (await self.bien(leo, "POST", f"redes/{n2}/conectar", dict(grupo="general/G")))["aviso"]      # avisa, pero se conecta: puede ser a propósito
+        self.assertIn("En 2 escritorios", x); self.assertIn("«Uno» y «Dos»", x)
+        self.assertIn("«Dos»", (await self.bien(leo, "GET", f"recursos/escritorio/{a}"))["choque"])
+        self.assertEqual((await self.bien(leo, "POST", f"recursos/escritorio/{a}/redes", dict(redes=[0, n1, n3])))["aviso"], "")
+        self.assertIn("«Uno» y «Dos»", (await self.bien(leo, "POST", f"recursos/escritorio/{a}/redes", dict(redes=[0, n1, n2])))["aviso"])
+        self.assertEqual((await self.bien(leo, "POST", f"redes/{n2}", dict(rango="172.16.5.0/24")))["aviso"], "")
+        self.assertIn("«Tres»", (await self.bien(leo, "POST", f"redes/{n3}", dict(rango="172.16.0.0/20")))["aviso"])
+        # Una de antes que usaba el rango reservado se puede seguir editando, y se avisa
+        self.p.a.hacer("UPDATE redes SET rango='10.0.2.0/24' WHERE id=?", n3)
+        self.assertIn("Pupitre", (await self.bien(leo, "POST", f"redes/{n3}", dict(nombre="Vieja", rango="10.0.2.0/24")))["aviso"])
+        self.assertEqual(self.r.redes.ver(self.p.a.uno("SELECT * FROM personas WHERE usuario='leo'"), n3)["nombre"], "Vieja")
+
     async def test_red_personal(self):
         a, b = await self.crear(self.ana_id, encender=False), await self.crear(self.eva_id, encender=False)
         await self.bien(self.ana, "POST", f"recursos/escritorio/{a}/redes", dict(redes=[0, "personal"]))

@@ -1,7 +1,7 @@
 """Redes de prácticas: quién las usa, qué tarjetas tiene cada escritorio y el proceso que las une (conmutador.py).
 
 La tarjeta de internet sigue siendo cosa de escritorios.red y de motor.xml_red/xml_filtro; aquí solo se guarda su sitio en el orden."""
-import hashlib, ipaddress, json, logging, pathlib, socket, subprocess, sys, threading, time
+import hashlib, ipaddress, itertools, json, logging, pathlib, socket, subprocess, sys, threading, time
 from xml.etree import ElementTree
 from . import permisos
 from .almacen import Problema, texto
@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS enchufes(puerto INTEGER PRIMARY KEY, escritorio TEXT 
 COLUMNAS = {"redes": {"proteger": "INTEGER NOT NULL DEFAULT 0"}}
 PUERTOS = range(20000, 28000)           # por debajo de los que el sistema reparte solo
 MAX_TARJETAS = 5
-OCUPADAS = [ipaddress.ip_network(x) for x in ("10.77.0.0/24", "10.78.0.0/16")]    # internet de los escritorios y acceso desde fuera
+OCUPADAS = [ipaddress.ip_network(x) for x in ("10.77.0.0/24", "10.78.0.0/16", "10.0.2.0/24")]    # internet de los escritorios, acceso desde fuera y tarjeta de RDP
 PRIVADAS = [ipaddress.ip_network(x) for x in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
 
 
@@ -99,7 +99,7 @@ class Redes:
 
     def cambiar(self, r, d):
         nombre = r["nombre"] if r["clase"] == "personal" else texto(d.get("nombre", r["nombre"]), "el nombre de la red", 40)
-        n = rango(d.get("rango") or r["rango"])
+        n = ipaddress.ip_network(r["rango"]) if d.get("rango") in (None, "", r["rango"]) else rango(d["rango"])     # uno de antes puede estar ya reservado
         if str(n) != r["rango"]:
             en = self.a.todos("SELECT escritorio FROM tarjetas WHERE red=? ORDER BY numero", r["id"])
             if len(en) > n.num_addresses - 3 - primero(n):
@@ -136,6 +136,22 @@ class Redes:
     @staticmethod
     def ip(x):
         return str(ipaddress.ip_network(x["rango"])[x["numero"]]) if x["dhcp"] else ""
+
+    def choque(self, i):
+        """Aviso si un escritorio tiene dos redes con las mismas direcciones: el sistema de dentro manda todo por una y la otra parece rota."""
+        l = [(f"«{x['nombre']}»", ipaddress.ip_network(x["rango"])) for x in
+             self.a.todos("SELECT r.nombre, r.rango FROM tarjetas t JOIN redes r ON r.id=t.red WHERE t.escritorio=? ORDER BY t.orden", i)]
+        for (a, n), (b, o) in itertools.combinations(l, 2):
+            if n.overlaps(o):
+                return f"{a} y {b} usan las mismas direcciones: en un mismo escritorio solo funcionará una. Cambia el rango de una de las dos."
+        for a, n in l:
+            if any(n.overlaps(o) for o in OCUPADAS):
+                return f"El rango de {a} también lo usa Pupitre por dentro y puede fallar. Cámbialo."
+
+    def chocan(self, ids):
+        """Lo mismo para muchos escritorios a la vez, en una frase. Vacío si no hay nada que avisar."""
+        l = [c for c in map(self.choque, ids) if c]
+        return l[0] if len(l) == 1 else f"En {len(l)} escritorios. {l[0]}" if l else ""
 
     def conectar(self, e, red):
         """Añade el escritorio a una red. Vale desde el siguiente encendido."""
