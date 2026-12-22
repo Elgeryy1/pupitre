@@ -19,6 +19,7 @@ from .visores import PROPIO
 
 log = logging.getLogger("vdi")
 QUIETO = ("apagado", "error")
+GRANO = 65536                   # octetos: un trozo de un disco qcow2
 AVISO = 25                      # segundos entre que se avisa y se para
 PRUEBA, RENDIRSE = 420, 900     # segundos sin contestar para volver al hardware de antes, y para dejar entrar igualmente
 VACIO = 8 * 2**20               # un disco recién creado no ha escrito nada
@@ -214,10 +215,16 @@ class Modulo(Parte):
 
     def dominio(self, e, raiz):
         """Mientras falta preparar, el mismo CD va también como disco virtio de solo lectura: así Windows deja puesto ese controlador para arrancar."""
-        if not windows.es(e) or e.get("windows") or not (cd := self._con_cd(e["id"])):
+        if not windows.es(e):
             return
         from ..hardware import _sub
         disp = raiz.find("devices")
+        for d in disp.findall("disk[target]"):
+            # Sin decirle de cuánto en cuánto se libera, Windows falla con «error de datos» al devolver el espacio de un disco virtio entero.
+            if d.get("device", "disk") == "disk" and d.find("target").get("bus") == "virtio":
+                _sub(d, "blockio", discard_granularity=str(GRANO))
+        if e.get("windows") or not (cd := self._con_cd(e["id"])):
+            return
         d = _sub(disp, "disk", type="file", device="disk")
         _sub(d, "driver", name="qemu", type="raw"); _sub(d, "source", file=self.m.ruta_disco(cd["volumen"]))
         _sub(d, "target", dev="vdp", bus="virtio"); _sub(d, "readonly"); _sub(d, "serial", "PREPARAR")
