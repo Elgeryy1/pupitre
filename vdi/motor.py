@@ -1,0 +1,245 @@
+"""Motor de escritorios sobre libvirt de sistema. Direcciona siempre por UUID, nunca por nombre."""
+import base64, grp, io, json, os, pwd, threading, time, uuid
+from xml.etree import ElementTree
+from xml.sax.saxutils import escape
+import libvirt, libvirt_qemu
+
+libvirt.registerErrorHandler(lambda *_: None, None)
+POZO, RED, FILTRO = "vdi", "vdi", "vdi-alumno"
+CARPETA = "/var/lib/libvirt/images/vdi"
+PUERTA = "10.77.0.1"
+PRIVADAS = [("0.0.0.0", 8), ("10.0.0.0", 8), ("100.64.0.0", 10), ("127.0.0.0", 8), ("169.254.0.0", 16),
+            ("172.16.0.0", 12), ("192.168.0.0", 16), ("224.0.0.0", 3)]
+
+
+def permisos_plantilla():
+    """Libvirt solo ajusta el dueño del disco propio de cada máquina. El de la plantilla debe poder leerlo QEMU desde el principio."""
+    return (f"<permissions><mode>0400</mode><owner>{pwd.getpwnam('libvirt-qemu').pw_uid}</owner>"
+            f"<group>{grp.getgrnam('kvm').gr_gid}</group></permissions>")
+
+
+def xml_filtro():
+    reglas = [f"<rule action='accept' direction='out' priority='100'><ip dstipaddr='{d}' protocol='udp' dstportstart='67' dstportend='67'/></rule>"
+              for d in ("255.255.255.255", PUERTA)]
+    for proto in ("udp", "tcp"):
+        reglas.append(f"<rule action='accept' direction='out' priority='110'><ip dstipaddr='{PUERTA}' protocol='{proto}' dstportstart='53' dstportend='53'/></rule>")
+    for red, mascara in PRIVADAS:
+        reglas.append(f"<rule action='drop' direction='out' priority='200'><ip dstipaddr='{red}' dstipmask='{mascara}'/></rule>")
+    reglas.append("<rule action='drop' direction='inout' priority='210'><mac protocolid='ipv6'/></rule>")
+    return (f"<filter name='{FILTRO}' chain='root'><filterref filter='no-mac-spoofing'/>"
+            "<filterref filter='no-arp-mac-spoofing'/>" + "".join(reglas) + "</filter>")
+
+
+def uuid_filtro():
+    """El identificador sale de las reglas: si cambian, el filtro se vuelve a definir."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, xml_filtro()))
+
+
+def xml_red():
+    # Sin «no-ping», dnsmasq tarda 3 s por escritorio y de uno en uno: una clase entera se queda sin red al arrancar.
+    return (f"<network xmlns:dnsmasq='http://libvirt.org/schemas/network/dnsmasq/1.0'><name>{RED}</name><forward mode='nat'/><bridge name='vdi0' stp='on' delay='0'/>"
+            f"<ip address='{PUERTA}' netmask='255.255.255.0'><dhcp><range start='10.77.0.10' end='10.77.0.250'>"
+            "<lease expiry='30' unit='minutes'/></range></dhcp></ip><dnsmasq:options><dnsmasq:option value='no-ping'/></dnsmasq:options></network>")
+
+
+def mac(identidad):
+    h = identidad.replace("-", "")
+    return "52:54:00:" + ":".join(h[i:i + 2] for i in (0, 2, 4))
+
+
+def xml_dominio(e, nombre, disco, base):
+    # VNC sin «keymap»: con él, QEMU ignora la posición física de la tecla y se pierden las tildes muertas.
+    # Rutas y no nombres de volumen: con «volume», el perfil de AppArmor no incluye el disco base.
+    red = "" if e["red"] == "aislada" else (
+        f"<interface type='network'><source network='{RED}'/><mac address='{mac(e['uuid'])}'/><model type='virtio'/>"
+        f"<port isolated='yes'/><filterref filter='{FILTRO}'/></interface>")
+    return f"""<domain type='kvm'><name>{escape(nombre)}</name><uuid>{e['uuid']}</uuid><title>{escape(e['nombre'])}</title>
+<memory unit='MiB'>{e['ram']}</memory><vcpu>{e['cpu']}</vcpu><cputune><shares>{512 * e['cpu']}</shares></cputune>
+<os><type arch='x86_64' machine='q35'>hvm</type><boot dev='hd'/></os><features><acpi/><apic/><vmcoreinfo state='off'/></features>
+<cpu mode='host-passthrough'/><clock offset='utc'><timer name='rtc' tickpolicy='catchup'/><timer name='hpet' present='no'/></clock>
+<on_poweroff>destroy</on_poweroff><on_reboot>restart</on_reboot><on_crash>destroy</on_crash>
+<devices><disk type='file' device='disk'><driver name='qemu' type='qcow2' cache='none' discard='unmap'/>
+<source file='{escape(disco)}'/><backingStore type='file'><format type='qcow2'/><source file='{escape(base)}'/><backingStore/></backingStore>
+<target dev='vda' bus='virtio'/></disk>{red}
+<graphics type='vnc' sharePolicy='force-shared'><listen type='none'/></graphics><video><model type='virtio' heads='1' primary='yes'/></video>
+<input type='tablet' bus='usb'/><channel type='unix'><target type='virtio' name='org.qemu.guest_agent.0'/></channel>
+<channel type='qemu-vdagent'><source><clipboard copypaste='yes'/><mouse mode='client'/></source><target type='virtio' name='com.redhat.spice.0'/></channel>
+<rng model='virtio'><backend model='random'>/dev/urandom</backend></rng><memballoon model='virtio' freePageReporting='on'/></devices></domain>"""
+
+
+class Motor:
+    def __init__(self, prefijo="vdi"):
+        self.prefijo, self._c, self._cerrojo = prefijo, None, threading.Lock()
+
+    @property
+    def c(self):
+        with self._cerrojo:
+            try:
+                if self._c and self._c.isAlive():
+                    self._c.getLibVersion()
+                    return self._c
+            except libvirt.libvirtError:
+                pass
+            self._c = libvirt.open("qemu:///system")
+            return self._c
+
+    # Preparación: solo crea lo que falta y nunca cambia recursos ajenos
+    def preparar(self):
+        c, hecho = self.c, []
+        if POZO not in [p.name() for p in c.listAllStoragePools()]:
+            p = c.storagePoolDefineXML(f"<pool type='dir'><name>{POZO}</name><target><path>{CARPETA}</path></target></pool>")
+            p.build(); p.setAutostart(1); hecho.append("almacén")
+        p = c.storagePoolLookupByName(POZO)
+        if not p.isActive():
+            p.create()
+        if FILTRO in c.listNWFilters() and c.nwfilterLookupByName(FILTRO).UUIDString() != uuid_filtro():
+            c.nwfilterLookupByName(FILTRO).undefine()      # versión anterior de nuestras reglas
+        if FILTRO not in c.listNWFilters():
+            c.nwfilterDefineXML(xml_filtro().replace("chain='root'>", f"chain='root'><uuid>{uuid_filtro()}</uuid>")); hecho.append("filtro")
+        if RED not in [n.name() for n in c.listAllNetworks()]:
+            n = c.networkDefineXML(xml_red()); n.setAutostart(1); hecho.append("red")
+        n = c.networkLookupByName(RED)
+        if not n.isActive():
+            n.create()
+        return hecho
+
+    def pozo(self):
+        # Sin refrescar: libvirt lo rechaza mientras copia una plantilla, y todos los discos se crean y borran a través de él.
+        return self.c.storagePoolLookupByName(POZO)
+
+    # Discos
+    def disco_desde(self, base, nuevo):
+        p = self.pozo()
+        if nuevo in p.listVolumes():
+            return
+        b = p.storageVolLookupByName(base)
+        p.createXML(f"<volume><name>{escape(nuevo)}</name><capacity unit='bytes'>{b.info()[1]}</capacity><target><format type='qcow2'/>"
+                    f"<permissions><mode>0600</mode></permissions></target><backingStore><path>{escape(b.path())}</path><format type='qcow2'/></backingStore></volume>")
+
+    def copiar_disco(self, origen, nuevo):
+        p = self.pozo()
+        o = p.storageVolLookupByName(origen)
+        p.createXMLFrom(f"<volume><name>{escape(nuevo)}</name><capacity unit='bytes'>{o.info()[1]}</capacity><target><format type='qcow2'/>"
+                        f"{permisos_plantilla()}</target></volume>", o)
+
+    def importar_plantilla(self, nombre, gib):
+        self.pozo().createXML(f"<volume><name>{escape(nombre)}</name><capacity unit='GiB'>{gib}</capacity><target><format type='qcow2'/>"
+                              f"{permisos_plantilla()}</target></volume>")
+
+    def borrar_disco(self, nombre):
+        if not nombre.startswith(self.prefijo + "-"):
+            raise ValueError("volumen ajeno")
+        p = self.pozo()
+        if nombre in p.listVolumes():
+            p.storageVolLookupByName(nombre).delete()
+
+    def existe_disco(self, nombre):
+        return nombre in self.pozo().listVolumes()
+
+    def espacio(self):
+        d = os.statvfs(CARPETA)
+        return {"total": d.f_frsize * d.f_blocks, "libre": d.f_frsize * d.f_bavail}
+
+    # Ciclo de vida
+    def dominio(self, identidad):
+        try:
+            return self.c.lookupByUUIDString(identidad)
+        except libvirt.libvirtError as err:
+            if err.get_error_code() == libvirt.VIR_ERR_NO_DOMAIN:
+                return None
+            raise
+
+    def en_marcha(self):
+        return {d.UUIDString() for d in self.c.listAllDomains(libvirt.VIR_CONNECT_LIST_DOMAINS_ACTIVE)}
+
+    def encender(self, e):
+        d = self.dominio(e["uuid"])
+        if d is None:
+            v = self.pozo().storageVolLookupByName(e["volumen"])
+            base = ElementTree.fromstring(v.XMLDesc()).findtext("backingStore/path")
+            try:
+                self.c.createXML(xml_dominio(e, f"{self.prefijo}-{e['id']}-g{e['generacion']}", v.path(), base), 0)
+            except libvirt.libvirtError:
+                if self.dominio(e["uuid"]) is None:   # sin efecto observado: el fallo es real
+                    raise
+
+    def apagar(self, identidad):
+        d = self.dominio(identidad)
+        if d:
+            d.shutdownFlags(0)
+
+    def forzar(self, identidad):
+        d = self.dominio(identidad)
+        if d:
+            try:
+                d.destroyFlags(libvirt.VIR_DOMAIN_DESTROY_GRACEFUL)
+            except libvirt.libvirtError as err:
+                if err.get_error_code() not in (libvirt.VIR_ERR_NO_DOMAIN, libvirt.VIR_ERR_OPERATION_INVALID):
+                    d.destroy()
+        for _ in range(100):
+            if self.dominio(identidad) is None:
+                return
+            time.sleep(0.1)
+        raise RuntimeError("la máquina no ha salido")
+
+    def reiniciar(self, identidad):
+        d = self.dominio(identidad)
+        if d:
+            d.reboot(0)
+
+    # Invitado
+    def orden(self, identidad, ruta, args=(), espera=5):
+        """Ejecuta en el invitado y devuelve (código, salida). La respuesta viene de la VM: no es de fiar."""
+        d = self.dominio(identidad)
+        if d is None:
+            return None
+        def ga(cmd, **a):
+            return json.loads(libvirt_qemu.qemuAgentCommand(d, json.dumps({"execute": cmd, "arguments": a}), 2, 0))["return"]
+        pid = ga("guest-exec", path=ruta, arg=list(args), **{"capture-output": True})["pid"]
+        fin = time.monotonic() + espera
+        while time.monotonic() < fin:
+            r = ga("guest-exec-status", pid=pid)
+            if r.get("exited"):
+                return int(r.get("exitcode", -1)), base64.b64decode(r.get("out-data", ""))[:4096]
+            time.sleep(0.1)
+        return None
+
+    def listo(self, identidad):
+        try:
+            # Con tarjeta de red, listo es también tener ruta. A los 60 s se deja entrar igualmente.
+            r = self.orden(identidad, "/bin/sh", ["-c", "/usr/local/bin/vdi-listo | grep -qx listo || exit 1; ls /sys/class/net | grep -qvx lo || exec echo listo; "
+                           "ip -4 route show default | grep -q . || [ $(cut -d. -f1 /proc/uptime) -gt 60 ] || exit 1; echo listo"])
+        except (libvirt.libvirtError, KeyError, ValueError, TypeError):
+            return False
+        return bool(r and r[0] == 0 and r[1].strip() == b"listo")
+
+    def limpiar_identidad(self, identidad):
+        r = self.orden(identidad, "/bin/sh", ["-c", "rm -f /var/lib/dbus/machine-id /etc/ssh/ssh_host_*; : > /etc/machine-id; "
+                       "rm -f /home/alumno/.bash_history; sync"], 20)
+        if not r or r[0] != 0:
+            raise RuntimeError("el escritorio no responde")
+
+    def pantalla(self, identidad):
+        d = self.dominio(identidad)
+        return d.openGraphicsFD(0, libvirt.VIR_DOMAIN_OPEN_GRAPHICS_SKIPAUTH) if d else None
+
+    def miniatura(self, identidad, ancho=560):
+        from PIL import Image
+        d = self.dominio(identidad)
+        if d is None:
+            return None
+        st, buf = self.c.newStream(0), io.BytesIO()
+        d.screenshot(st, 0, 0)
+        st.recvAll(lambda _s, dato, b: b.write(dato), buf)
+        st.finish()
+        buf.seek(0)
+        img = Image.open(buf).convert("RGB")
+        img.thumbnail((ancho, ancho))
+        out = io.BytesIO()
+        img.save(out, "JPEG", quality=78)
+        return out.getvalue()
+
+
+def memoria_libre():
+    with open("/proc/meminfo") as f:
+        return next(int(l.split()[1]) // 1024 for l in f if l.startswith("MemAvailable"))

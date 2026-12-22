@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Escritorio</title>
+<link rel="icon" href="/web/icono.svg"><link rel="stylesheet" href="/web/estilo.css">
+<script type="module" src="/web/consola.js"></script>
+</head>
+<body class="consola">
+<header class="barra">
+  <a class="boton suave" href="/">Volver</a>
+  <strong id="titulo">Escritorio</strong><span id="mirando" class="mirando" hidden></span><span class="hueco"></span>
+  <span id="estado" class="tenue" role="status">Conectando…</span>
+  <button id="portapapeles" class="suave" aria-expanded="false" aria-controls="panel">Portapapeles</button>
+  <button id="teclas" class="suave">Ctrl+Alt+Supr</button>
+  <button id="completa" class="suave">Pantalla completa</button>
+</header>
+<section id="panel" class="panel-pp" hidden>
+  <label for="texto">Texto compartido con el escritorio</label>
+  <textarea id="texto" rows="6" placeholder="Pega aquí el texto y pulsa Enviar. Lo que copies dentro del escritorio también aparece aquí."></textarea>
+  <button id="enviar">Enviar al escritorio</button>
+</section>
+<main id="pantalla"></main>
+<div id="corte" class="corte" hidden><div><h1 id="corte-titulo"></h1><p id="corte-texto"></p><div class="fila centro"><button id="corte-boton"></button><a class="boton suave" href="/">Mis escritorios</a></div></div></div>
+</body>
+</html>

@@ -1,0 +1,209 @@
+#cloud-config
+hostname: escritorio
+locale: es_ES.UTF-8
+timezone: Europe/Madrid
+keyboard: {layout: es}
+ssh_pwauth: false
+disable_root: true
+users:
+  - name: alumno
+    gecos: Alumno
+    shell: /bin/bash
+    lock_passwd: true
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    groups: [audio, video, plugdev, netdev]
+package_update: true
+package_upgrade: true
+apt:
+  conf: |
+    APT::Install-Recommends "false";
+    Dpkg::Options {"--force-confdef";"--force-confold";};
+packages:
+  - qemu-guest-agent
+  - spice-vdagent
+  - xserver-xorg
+  - xserver-xorg-input-all
+  - xfce4
+  - xfce4-terminal
+  - xfce4-whiskermenu-plugin
+  - lightdm
+  - lightdm-gtk-greeter
+  - dbus-x11
+  - librsvg2-common
+  - adwaita-icon-theme
+  - xdg-user-dirs
+  - xdg-utils
+  - xfce4-notifyd
+  - mate-polkit
+  - p7zip-full
+  - x11-xserver-utils
+  - xdotool
+  - greybird-gtk-theme
+  - elementary-xfce-icon-theme
+  - fonts-dejavu
+  - fonts-liberation
+  - fonts-noto-core
+  - fonts-noto-color-emoji
+  - firefox-esr
+  - firefox-esr-l10n-es-es
+  - libreoffice-writer
+  - libreoffice-calc
+  - libreoffice-impress
+  - libreoffice-gtk3
+  - libreoffice-l10n-es
+  - mousepad
+  - evince
+  - ristretto
+  - file-roller
+  - thunar-archive-plugin
+  - gvfs
+  - geany
+  - gnome-calculator
+  - python3
+  - python3-venv
+  - git
+  - curl
+  - wget
+  - nano
+  - htop
+  - unzip
+  - zip
+  - xz-utils
+  - man-db
+  - bash-completion
+  - iproute2
+  - iputils-ping
+  - dnsutils
+  - traceroute
+  - ca-certificates
+write_files:
+  - path: /etc/lightdm/lightdm.conf.d/50-vdi.conf
+    content: |
+      [Seat:*]
+      autologin-user=alumno
+      autologin-user-timeout=0
+      autologin-session=xfce
+      xserver-command=X -s 0 -dpms
+  - path: /etc/X11/xorg.conf.d/00-keyboard.conf
+    content: |
+      Section "InputClass"
+        Identifier "teclado"
+        MatchIsKeyboard "on"
+        Option "XkbLayout" "es"
+      EndSection
+  - path: /usr/local/bin/vdi-pantalla
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # Sigue el tamano que pide el visor web.
+      previo=
+      while sleep 1; do
+        salida=$(xrandr 2>/dev/null | awk '/ connected/{print $1; exit}')
+        [ -n "$salida" ] || continue
+        pide=$(xrandr | awk '/ connected/{f=1;next} f&&/\+/{print $1; exit}')
+        actual=$(xrandr | awk '/\*/{print $1; exit}')
+        if [ "$pide" != "$actual" ] && [ "$pide" != "$previo" ]; then
+          xrandr --output "$salida" --preferred
+        fi
+        previo=$pide
+      done
+  - path: /etc/xdg/autostart/vdi-pantalla.desktop
+    content: |
+      [Desktop Entry]
+      Type=Application
+      Name=Ajuste de pantalla
+      Exec=/usr/local/bin/vdi-pantalla
+      NoDisplay=true
+  - path: /usr/local/bin/vdi-listo
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # Listo solo si la sesion del alumno pinta panel y escritorio y X responde.
+      u=$(id -u alumno)
+      pgrep -u "$u" -x xfce4-panel >/dev/null && pgrep -u "$u" -x xfdesktop >/dev/null || exit 1
+      n=$(runuser -u alumno -- env DISPLAY=:0 XAUTHORITY=/home/alumno/.Xauthority xdotool search --onlyvisible --class xfce4-panel 2>/dev/null | wc -l)
+      [ "$n" -gt 0 ] && echo listo
+  - path: /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml
+    defer: true
+    content: |
+      <?xml version="1.0" encoding="UTF-8"?>
+      <channel name="xfce4-desktop" version="1.0">
+      <property name="backdrop" type="empty"><property name="screen0" type="empty"><property name="monitorVirtual-1" type="empty"><property name="workspace0" type="empty"><property name="color-style" type="int" value="2"/><property name="image-style" type="int" value="0"/><property name="rgba1" type="array"><value type="double" value="0.122"/><value type="double" value="0.498"/><value type="double" value="0.471"/><value type="double" value="1"/></property><property name="rgba2" type="array"><value type="double" value="0.067"/><value type="double" value="0.29"/><value type="double" value="0.333"/><value type="double" value="1"/></property></property></property><property name="monitorscreen" type="empty"><property name="workspace0" type="empty"><property name="color-style" type="int" value="2"/><property name="image-style" type="int" value="0"/><property name="rgba1" type="array"><value type="double" value="0.10"/><value type="double" value="0.27"/><value type="double" value="0.30"/><value type="double" value="1"/></property><property name="rgba2" type="array"><value type="double" value="0.05"/><value type="double" value="0.13"/><value type="double" value="0.17"/><value type="double" value="1"/></property></property></property><property name="monitor0" type="empty"><property name="workspace0" type="empty"><property name="color-style" type="int" value="2"/><property name="image-style" type="int" value="0"/><property name="rgba1" type="array"><value type="double" value="0.10"/><value type="double" value="0.27"/><value type="double" value="0.30"/><value type="double" value="1"/></property><property name="rgba2" type="array"><value type="double" value="0.05"/><value type="double" value="0.13"/><value type="double" value="0.17"/><value type="double" value="1"/></property></property></property></property></property><property name="desktop-icons" type="empty"><property name="icon-size" type="uint" value="48"/><property name="file-icons" type="empty"><property name="show-filesystem" type="bool" value="false"/><property name="show-removable" type="bool" value="false"/><property name="show-home" type="bool" value="true"/><property name="show-trash" type="bool" value="true"/></property></property>
+      </channel>
+  - path: /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml
+    defer: true
+    content: |
+      <?xml version="1.0" encoding="UTF-8"?>
+      <channel name="xsettings" version="1.0">
+      <property name="Net" type="empty"><property name="ThemeName" type="string" value="Greybird"/><property name="IconThemeName" type="string" value="elementary-xfce"/></property><property name="Gtk" type="empty"><property name="FontName" type="string" value="Noto Sans 10"/><property name="MonospaceFontName" type="string" value="DejaVu Sans Mono 10"/></property><property name="Xft" type="empty"><property name="Antialias" type="int" value="1"/><property name="HintStyle" type="string" value="hintslight"/><property name="RGBA" type="string" value="none"/></property>
+      </channel>
+  - path: /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml
+    defer: true
+    content: |
+      <?xml version="1.0" encoding="UTF-8"?>
+      <channel name="xfwm4" version="1.0">
+      <property name="general" type="empty"><property name="theme" type="string" value="Greybird"/><property name="use_compositing" type="bool" value="false"/><property name="workspace_count" type="int" value="1"/><property name="title_font" type="string" value="Noto Sans Bold 10"/></property>
+      </channel>
+  - path: /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml
+    defer: true
+    content: |
+      <?xml version="1.0" encoding="UTF-8"?>
+      <channel name="xfce4-panel" version="1.0">
+      <property name="configver" type="int" value="2"/><property name="panels" type="array"><value type="int" value="1"/><property name="panel-1" type="empty"><property name="position" type="string" value="p=8;x=0;y=0"/><property name="length" type="uint" value="100"/><property name="position-locked" type="bool" value="true"/><property name="size" type="uint" value="38"/><property name="icon-size" type="uint" value="24"/><property name="plugin-ids" type="array"><value type="int" value="1"/><value type="int" value="2"/><value type="int" value="3"/><value type="int" value="4"/><value type="int" value="5"/><value type="int" value="6"/><value type="int" value="7"/><value type="int" value="8"/><value type="int" value="9"/><value type="int" value="10"/><value type="int" value="11"/><value type="int" value="12"/><value type="int" value="13"/></property></property></property><property name="plugins" type="empty"><property name="plugin-1" type="string" value="whiskermenu"><property name="button-title" type="string" value="Aplicaciones"/><property name="show-button-title" type="bool" value="true"/></property><property name="plugin-2" type="string" value="launcher"><property name="items" type="array"><value type="string" value="firefox-esr.desktop"/></property></property><property name="plugin-3" type="string" value="launcher"><property name="items" type="array"><value type="string" value="thunar.desktop"/></property></property><property name="plugin-4" type="string" value="launcher"><property name="items" type="array"><value type="string" value="xfce4-terminal.desktop"/></property></property><property name="plugin-5" type="string" value="launcher"><property name="items" type="array"><value type="string" value="libreoffice-writer.desktop"/></property></property><property name="plugin-6" type="string" value="launcher"><property name="items" type="array"><value type="string" value="libreoffice-calc.desktop"/></property></property><property name="plugin-7" type="string" value="launcher"><property name="items" type="array"><value type="string" value="libreoffice-impress.desktop"/></property></property><property name="plugin-8" type="string" value="launcher"><property name="items" type="array"><value type="string" value="geany.desktop"/></property></property><property name="plugin-9" type="string" value="separator"/><property name="plugin-10" type="string" value="tasklist"><property name="grouping" type="uint" value="0"/></property><property name="plugin-11" type="string" value="separator"><property name="expand" type="bool" value="true"/><property name="style" type="uint" value="0"/></property><property name="plugin-12" type="string" value="systray"/><property name="plugin-13" type="string" value="clock"><property name="digital-layout" type="uint" value="3"/><property name="digital-time-format" type="string" value="%H:%M"/></property></property>
+      </channel>
+  - path: /etc/firefox-esr/policies/policies.json
+    defer: true
+    content: |
+      {
+       "policies": {
+        "OverrideFirstRunPage": "",
+        "OverridePostUpdatePage": "",
+        "DisableTelemetry": true,
+        "DisableFirefoxStudies": true,
+        "DontCheckDefaultBrowser": true,
+        "NoDefaultBookmarks": true,
+        "RequestedLocales": [
+         "es-ES"
+        ],
+        "DisablePocket": true,
+        "UserMessaging": {
+         "SkipOnboarding": true,
+         "ExtensionRecommendations": false,
+         "FeatureRecommendations": false
+        }
+       }
+      }
+  - path: /etc/firefox/policies/policies.json
+    defer: true
+    content: |
+      {
+       "policies": {
+        "OverrideFirstRunPage": "",
+        "OverridePostUpdatePage": "",
+        "DisableTelemetry": true,
+        "DisableFirefoxStudies": true,
+        "DontCheckDefaultBrowser": true,
+        "NoDefaultBookmarks": true,
+        "RequestedLocales": [
+         "es-ES"
+        ],
+        "DisablePocket": true,
+        "UserMessaging": {
+         "SkipOnboarding": true,
+         "ExtensionRecommendations": false,
+         "FeatureRecommendations": false
+        }
+       }
+      }
+runcmd:
+  - [sh, -c, "sed -i 's/^# *es_ES.UTF-8/es_ES.UTF-8/' /etc/locale.gen; locale-gen; update-locale LANG=es_ES.UTF-8"]
+  - [systemctl, set-default, graphical.target]
+  - [systemctl, enable, qemu-guest-agent]
+  - [sh, -c, "sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=1/;s/^GRUB_CMDLINE_LINUX=.*/GRUB_CMDLINE_LINUX=\"\"/' /etc/default/grub; rm -f /etc/default/grub.d/*cloud*; update-grub"]
+  - [sh, -c, "systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service 2>/dev/null; systemctl disable ssh.service ssh.socket 2>/dev/null; true"]
+  - [sh, -c, "runuser -u alumno -- env LANG=es_ES.UTF-8 HOME=/home/alumno xdg-user-dirs-update --force; ls /home/alumno > /dev/ttyS0"]
+  - [sh, -c, "printf '[Match]\\nName=e*\\n[Network]\\nDHCP=ipv4\\nLinkLocalAddressing=no\\n[DHCPv4]\\nClientIdentifier=mac\\n' > /etc/systemd/network/10-vdi.network; rm -f /etc/netplan/50-cloud-init.yaml; systemctl enable systemd-networkd systemd-resolved"]
+  - [sh, -c, "touch /etc/cloud/cloud-init.disabled; systemctl disable systemd-networkd-wait-online.service"]
+  - [sh, -c, "fallos=; for p in firefox-esr libreoffice xfce4-panel qemu-ga geany xdotool; do command -v $p >/dev/null || fallos=\"$fallos $p\"; done; echo \"VDI-PLANTILLA fallos:[$fallos]\" > /dev/ttyS0; dpkg -l | grep -c ^ii > /dev/ttyS0"]
+  - [sh, -c, "apt-get clean; rm -rf /var/lib/apt/lists/* /var/lib/cloud/instances/* /etc/ssh/ssh_host_*; : > /etc/machine-id; rm -f /var/lib/dbus/machine-id; journalctl --rotate; journalctl --vacuum-time=1s; fstrim -av || true; sync; echo VDI-PLANTILLA-FIN > /dev/ttyS0"]
+power_state: {mode: poweroff, timeout: 60, condition: true}

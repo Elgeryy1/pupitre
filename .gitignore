@@ -1,0 +1,7 @@
+web/novnc/
+__pycache__/
+*.qcow2
+*.iso
+*.db*
+datos/
+codigo-instalacion

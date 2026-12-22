@@ -1,0 +1,15 @@
+[Unit]
+Description=Pupitre, portal de escritorios virtuales
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/vdi/portal
+Environment=VDI_DATOS=%h/vdi/datos VDI_ESCUCHA=192.168.1.220 VDI_PUERTO=8088 VDI_RAM_MAX=16384 PYTHONDONTWRITEBYTECODE=1
+ExecStart=%h/vdi/venv/bin/python -m vdi
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

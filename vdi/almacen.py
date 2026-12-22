@@ -1,0 +1,178 @@
+"""Datos del portal: personas, sesiones, plantillas, escritorios y registro. SQLite, un solo proceso."""
+import hashlib, hmac, os, re, secrets, sqlite3, threading, time, uuid
+
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS personas(
+  id INTEGER PRIMARY KEY, usuario TEXT UNIQUE NOT NULL COLLATE NOCASE, nombre TEXT NOT NULL,
+  grupo TEXT NOT NULL DEFAULT '', rol TEXT NOT NULL CHECK(rol IN('admin','alumno')),
+  clave TEXT NOT NULL, cambiar INTEGER NOT NULL DEFAULT 0, creado REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS sesiones(
+  huella TEXT PRIMARY KEY, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, caduca REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS plantillas(
+  id TEXT PRIMARY KEY, nombre TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', volumen TEXT NOT NULL,
+  estado TEXT NOT NULL, creado REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS escritorios(
+  id TEXT PRIMARY KEY, nombre TEXT NOT NULL, dueno INTEGER NOT NULL REFERENCES personas(id),
+  plantilla TEXT NOT NULL REFERENCES plantillas(id), uuid TEXT UNIQUE NOT NULL, volumen TEXT NOT NULL,
+  ram INTEGER NOT NULL, cpu INTEGER NOT NULL, red TEXT NOT NULL CHECK(red IN('internet','aislada')),
+  estado TEXT NOT NULL, aviso TEXT NOT NULL DEFAULT '', generacion INTEGER NOT NULL DEFAULT 1, creado REAL NOT NULL, visto REAL);
+CREATE TABLE IF NOT EXISTS sobrantes(volumen TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS registro(id INTEGER PRIMARY KEY, cuando REAL NOT NULL, quien TEXT NOT NULL, que TEXT NOT NULL);
+"""
+DURACION = 12 * 3600
+
+
+class Problema(Exception):
+    """Error que se puede mostrar tal cual a la persona."""
+    def __init__(self, texto, codigo=400):
+        super().__init__(texto)
+        self.codigo = codigo
+
+
+def cifrar(clave):
+    sal = secrets.token_bytes(16)
+    return "scrypt$" + sal.hex() + "$" + hashlib.scrypt(clave.encode(), salt=sal, n=2**15, r=8, p=1, maxmem=2**26).hex()
+
+
+def coincide(clave, guardada):
+    _, sal, valor = guardada.split("$")
+    calc = hashlib.scrypt(clave.encode(), salt=bytes.fromhex(sal), n=2**15, r=8, p=1, maxmem=2**26)
+    return hmac.compare_digest(calc.hex(), valor)
+
+
+def validar_clave(clave):
+    if not isinstance(clave, str) or not 10 <= len(clave) <= 200:
+        raise Problema("La contraseña debe tener al menos 10 caracteres.")
+
+
+def texto(valor, campo, maximo=60, vacio=False):
+    if not isinstance(valor, str):
+        raise Problema(f"Falta {campo}.")
+    valor = " ".join(valor.split())
+    if (not valor and not vacio) or len(valor) > maximo or not valor.isprintable():
+        raise Problema(f"Revisa {campo}: entre 1 y {maximo} caracteres.")
+    return valor
+
+
+SENUELO = cifrar(secrets.token_hex(8))
+SILABAS = [c + v for c in "bdfglmnprstz" for v in "aeiou"]
+
+
+def clave_temporal():
+    return "-".join("".join(secrets.choice(SILABAS) for _ in range(3)) for _ in range(3)) + str(secrets.randbelow(90) + 10)
+
+
+class Almacen:
+    def __init__(self, ruta):
+        self.db = sqlite3.connect(ruta, check_same_thread=False, isolation_level=None)
+        self.db.row_factory = sqlite3.Row
+        self.cerrojo = threading.RLock()
+        for orden in ("journal_mode=WAL", "synchronous=FULL", "foreign_keys=ON"):
+            self.db.execute("PRAGMA " + orden)
+        self.db.executescript(ESQUEMA)
+        if ruta != ":memory:":
+            os.chmod(ruta, 0o600)
+
+    def todos(self, sql, *args):
+        with self.cerrojo:
+            return [dict(f) for f in self.db.execute(sql, args)]
+
+    def uno(self, sql, *args):
+        with self.cerrojo:
+            f = self.db.execute(sql, args).fetchone()
+            return dict(f) if f else None
+
+    def hacer(self, sql, *args):
+        with self.cerrojo:
+            return self.db.execute(sql, args)
+
+    def anotar(self, quien, que):
+        self.hacer("INSERT INTO registro(cuando,quien,que) VALUES(?,?,?)", time.time(), quien, que)
+        self.hacer("DELETE FROM registro WHERE id <= (SELECT MAX(id) FROM registro) - 5000")
+
+    # Personas
+    def hay_admin(self):
+        return bool(self.uno("SELECT 1 FROM personas WHERE rol='admin'"))
+
+    def crear_persona(self, usuario, nombre, grupo, rol, clave=None):
+        usuario = texto(usuario, "el usuario", 32).lower()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,31}", usuario):
+            raise Problema("El usuario solo admite letras sin tilde, números, punto, guion y guion bajo (2 a 32).")
+        nombre, grupo = texto(nombre, "el nombre"), texto(grupo or "", "el grupo", 30, vacio=True)
+        if rol not in ("admin", "alumno"):
+            raise Problema("Rol desconocido.")
+        temporal = None
+        if clave is None:
+            clave = temporal = clave_temporal()
+        else:
+            validar_clave(clave)
+        try:
+            cur = self.hacer("INSERT INTO personas(usuario,nombre,grupo,rol,clave,cambiar,creado) VALUES(?,?,?,?,?,?,?)",
+                             usuario, nombre, grupo, rol, cifrar(clave), int(temporal is not None), time.time())
+        except sqlite3.IntegrityError:
+            raise Problema(f"Ya existe el usuario «{usuario}».", 409)
+        return cur.lastrowid, temporal
+
+    def crear_primer_admin(self, usuario, nombre, clave):
+        validar_clave(clave)
+        with self.cerrojo:
+            if self.hay_admin():
+                raise Problema("El portal ya está configurado.", 409)
+            return self.crear_persona(usuario, nombre, "", "admin", clave)[0]
+
+    def poner_clave(self, persona, clave, cambiar=False):
+        validar_clave(clave)
+        self.hacer("UPDATE personas SET clave=?, cambiar=? WHERE id=?", cifrar(clave), int(cambiar), persona)
+        self.hacer("DELETE FROM sesiones WHERE persona=?", persona)
+
+    def borrar_persona(self, persona):
+        if self.uno("SELECT 1 FROM escritorios WHERE dueno=?", persona):
+            raise Problema("Tiene escritorios. Elimínalos antes de borrar a la persona.", 409)
+        self.hacer("DELETE FROM personas WHERE id=?", persona)
+
+    def comprobar(self, usuario, clave):
+        p = self.uno("SELECT * FROM personas WHERE usuario=?", usuario if isinstance(usuario, str) else "")
+        valida = coincide(clave if isinstance(clave, str) else "", p["clave"] if p else SENUELO)
+        return p if p and valida else None
+
+    # Sesiones: en disco solo queda la huella
+    def abrir_sesion(self, persona):
+        ficha = secrets.token_urlsafe(32)
+        self.hacer("DELETE FROM sesiones WHERE caduca<?", time.time())
+        self.hacer("INSERT INTO sesiones VALUES(?,?,?)", hashlib.sha256(ficha.encode()).hexdigest(), persona, time.time() + DURACION)
+        return ficha
+
+    def de_sesion(self, ficha):
+        if not ficha:
+            return None
+        return self.uno("SELECT p.* FROM sesiones s JOIN personas p ON p.id=s.persona WHERE s.huella=? AND s.caduca>?",
+                        hashlib.sha256(ficha.encode()).hexdigest(), time.time())
+
+    def cerrar_sesion(self, ficha):
+        self.hacer("DELETE FROM sesiones WHERE huella=?", hashlib.sha256((ficha or "").encode()).hexdigest())
+
+    # Escritorios
+    def nuevo_escritorio(self, nombre, dueno, plantilla, ram, cpu, red, prefijo):
+        i = uuid.uuid4().hex[:12]
+        self.hacer("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado) "
+                   "VALUES(?,?,?,?,?,?,?,?,?,'creando',?)",
+                   i, nombre, dueno, plantilla, str(uuid.uuid4()), f"{prefijo}-{i}-g1.qcow2", ram, cpu, red, time.time())
+        return self.escritorio(i)
+
+    def escritorio(self, i):
+        return self.uno("SELECT * FROM escritorios WHERE id=?", i)
+
+    def marcar(self, i, estado, aviso=""):
+        self.hacer("UPDATE escritorios SET estado=?, aviso=? WHERE id=?", estado, aviso, i)
+
+    def cambiar_disco(self, i, viejo, nuevo, generacion):
+        """Cambio atómico: el disco viejo queda apuntado para borrarlo aunque el portal caiga aquí."""
+        with self.cerrojo:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                self.db.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", (viejo,))
+                self.db.execute("UPDATE escritorios SET volumen=?, generacion=? WHERE id=?", (nuevo, generacion, i))
+                self.db.execute("COMMIT")
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise

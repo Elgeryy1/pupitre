@@ -1,0 +1,418 @@
+"""Servidor web: sesiones, permisos, API y pantalla por WebSocket."""
+import asyncio, contextlib, functools, hmac, json, logging, os, pathlib, secrets, socket, time
+from urllib.parse import urlsplit
+from aiohttp import WSMsgType, web
+from .almacen import Almacen, Problema, clave_temporal, coincide
+from .motor import Motor
+from .servicio import CPUS, RAMS, Servicio
+
+log = logging.getLogger("vdi")
+WEB = pathlib.Path(__file__).resolve().parents[1] / "web"
+GALLETA = "vdi_sesion"
+BASE = "base-debian13-xfce-1.qcow2"
+PORTAL = web.AppKey("portal", object)
+PERSONA = web.RequestKey("persona", object)
+CABECERAS = {
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
+                               "connect-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
+    "Cross-Origin-Opener-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"}
+
+
+class Freno:
+    """Tras varios fallos seguidos, espera creciente por usuario y por dirección."""
+    def __init__(self):
+        self.f = {}
+
+    def espera(self, *claves):
+        return max((max(0, self.f.get(c, (0, 0))[1] - time.monotonic()) for c in claves), default=0)
+
+    def fallo(self, *claves):
+        if len(self.f) > 5000:
+            self.f.clear()
+        for c in claves:
+            n = self.f.get(c, (0, 0))[0] + 1
+            limite = 30 if c.startswith("ip:") else 5      # un aula entera puede salir por una sola dirección
+            self.f[c] = (n, time.monotonic() + (min(300, 2 ** min(9, n - limite + 1)) if n >= limite else 0))
+
+    def acierto(self, *claves):
+        for c in claves:
+            self.f.pop(c, None)
+
+
+def publica(p):
+    return {k: p[k] for k in ("id", "usuario", "nombre", "grupo", "rol", "cambiar")}
+
+
+async def cuerpo(r):
+    try:
+        d = await r.json()
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        d = None
+    if not isinstance(d, dict):
+        raise Problema("Petición no válida.")
+    return d
+
+
+class Portal:
+    def __init__(self, datos, servicio):
+        self.datos, self.s, self.a, self.m = datos, servicio, servicio.a, servicio.m
+        self.freno, self.cifrado, self.fotos = Freno(), asyncio.Semaphore(2), {}
+        self.carpeta = datos / "capturas"
+        self.carpeta.mkdir(mode=0o700, exist_ok=True)
+        servicio.olvidar = self.olvidar
+
+    # Código de instalación: solo lo puede leer quien tiene la cuenta del servidor
+    def codigo(self):
+        ruta = self.datos / "codigo-instalacion"
+        if self.a.hay_admin():
+            ruta.unlink(missing_ok=True)
+            return None
+        if not ruta.exists():
+            with os.fdopen(os.open(ruta, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+                f.write("-".join(f"{secrets.randbelow(10000):04}" for _ in range(4)) + "\n")
+        return ruta.read_text().strip()
+
+    async def con_cifrado(self, f, *args):
+        async with self.cifrado:
+            return await asyncio.to_thread(f, *args)
+
+    def con_sesion(self, r, persona):
+        res = web.json_response({"ok": True})
+        res.set_cookie(GALLETA, self.a.abrir_sesion(persona), max_age=12 * 3600, httponly=True, samesite="Strict", path="/",
+                       secure=r.headers.get("X-Forwarded-Proto") == "https")
+        return res
+
+    def anotar(self, r, que):
+        self.a.anotar(r[PERSONA]["usuario"], que)
+
+    # Acceso
+    async def yo(self, r):
+        p = r[PERSONA]
+        return web.json_response({"configurado": self.a.hay_admin(), "persona": publica(p) if p else None})
+
+    async def configurar(self, r):
+        d = await cuerpo(r)
+        if self.a.hay_admin():
+            raise Problema("El portal ya está configurado.", 409)
+        if self.freno.espera("configurar"):
+            raise Problema("Demasiados intentos. Espera un momento.", 429)
+        limpio = "".join(c for c in str(d.get("codigo", "")) if c in "0123456789")
+        if not hmac.compare_digest(limpio, self.codigo().replace("-", "")):
+            self.freno.fallo("configurar")
+            raise Problema("El código de instalación no es correcto.", 403)
+        pid = await self.con_cifrado(self.a.crear_primer_admin, d.get("usuario"), d.get("nombre"), d.get("clave"))
+        self.codigo()
+        self.a.anotar(self.a.uno("SELECT usuario FROM personas WHERE id=?", pid)["usuario"], "Configura el portal")
+        return self.con_sesion(r, pid)
+
+    async def entrar(self, r):
+        d = await cuerpo(r)
+        u = str(d.get("usuario", "")).strip().lower()[:64]
+        claves = ("u:" + u, "ip:" + str(r.remote))
+        falta = self.freno.espera(*claves)
+        if falta:
+            raise Problema(f"Demasiados intentos. Espera {int(falta) + 1} segundos.", 429)
+        p = await self.con_cifrado(self.a.comprobar, u, d.get("clave"))
+        if not p:
+            self.freno.fallo(*claves)
+            raise Problema("Usuario o contraseña incorrectos.", 401)
+        self.freno.acierto(claves[0])
+        self.a.anotar(p["usuario"], "Entra")
+        return self.con_sesion(r, p["id"])
+
+    async def salir(self, r):
+        self.a.cerrar_sesion(r.cookies.get(GALLETA))
+        res = web.json_response({"ok": True})
+        res.del_cookie(GALLETA, path="/")
+        return res
+
+    async def clave(self, r):
+        d, p = await cuerpo(r), r[PERSONA]
+        marca = "clave:" + p["usuario"]
+        if self.freno.espera(marca):
+            raise Problema("Demasiados intentos. Espera un momento.", 429)
+        if not isinstance(d.get("actual"), str) or not await self.con_cifrado(coincide, d["actual"], p["clave"]):
+            self.freno.fallo(marca)
+            raise Problema("La contraseña actual no es correcta.", 403)
+        if d.get("nueva") == d["actual"]:
+            raise Problema("La contraseña nueva debe ser distinta.")
+        await self.con_cifrado(self.a.poner_clave, p["id"], d.get("nueva"))
+        self.anotar(r, "Cambia su contraseña")
+        return self.con_sesion(r, p["id"])
+
+    # Estado completo de la página, según el rol
+    async def estado(self, r):
+        p, admin = r[PERSONA], r[PERSONA]["rol"] == "admin"
+        filas = self.a.todos("SELECT e.*, p.nombre dueno_nombre, p.grupo, t.nombre plantilla_nombre FROM escritorios e "
+                             "JOIN personas p ON p.id=e.dueno JOIN plantillas t ON t.id=e.plantilla "
+                             "WHERE ? OR e.dueno=? ORDER BY p.grupo, p.nombre, e.creado", int(admin), p["id"])
+        campos = ("id", "nombre", "dueno", "dueno_nombre", "grupo", "plantilla", "plantilla_nombre", "ram", "cpu", "red", "estado", "aviso", "creado", "visto")
+        res = {"escritorios": [{**{k: e[k] for k in campos}, "mirando": self.s.mirando.get(e["id"], 0)} for e in filas]}
+        if admin:
+            res["personas"] = [publica(x) for x in self.a.todos("SELECT * FROM personas ORDER BY grupo, nombre")]
+            res["plantillas"] = [{**{k: t[k] for k in ("id", "nombre", "detalle", "estado", "creado", "usos")},
+                                  "fabrica": not t["volumen"].startswith(self.m.prefijo + "-")}
+                                 for t in self.a.todos("SELECT t.*, (SELECT COUNT(*) FROM escritorios WHERE plantilla=t.id) usos "
+                                                       "FROM plantillas t ORDER BY creado")]
+            disco = await asyncio.to_thread(self.m.espacio)
+            res["recursos"] = {"ram_uso": self.s.ram_en_uso(), "ram_max": self.s.ram_max, "disco_libre": disco["libre"], "rams": RAMS, "cpus": CPUS}
+        return web.json_response(res)
+
+    def suyo(self, r):
+        e, p = self.a.escritorio(r.match_info["id"]), r[PERSONA]
+        if not e or (p["rol"] != "admin" and e["dueno"] != p["id"]):
+            raise Problema("Ese escritorio no existe.", 404)      # no se revela si es de otra persona
+        return e
+
+    def dueno(self, e):
+        return self.a.uno("SELECT usuario FROM personas WHERE id=?", e["dueno"])["usuario"]
+
+    async def crear(self, r):
+        d = await cuerpo(r)
+        e = self.s.crear(d.get("nombre"), d.get("dueno"), d.get("plantilla"), d.get("ram"), d.get("cpu"), d.get("red"), d.get("encender") is True)
+        self.anotar(r, f"Crea «{e['nombre']}» para {self.dueno(e)}")
+        return web.json_response({"id": e["id"]}, status=201)
+
+    async def accion(self, r):
+        e, que = self.suyo(r), r.match_info["accion"]
+        verbos = {"encender": "Inicia", "apagar": "Para", "forzar": "Fuerza la parada de", "reiniciar": "Reinicia", "restaurar": "Restaura"}
+        if que not in verbos:
+            raise Problema("Acción desconocida.", 404)
+        if que == "apagar" and e["estado"] == "listo":
+            await self.capturar(e)          # así la tarjeta enseña cómo se dejó
+        if que == "forzar":
+            self.s.apagar(e["id"], True)
+        else:
+            getattr(self.s, que)(e["id"])
+        self.anotar(r, f"{verbos[que]} «{e['nombre']}» de {self.dueno(e)}")
+        return web.json_response({"ok": True})
+
+    async def borrar(self, r):
+        e = self.suyo(r)
+        self.s.borrar(e["id"])
+        self.anotar(r, f"Elimina «{e['nombre']}» de {self.dueno(e)}")
+        return web.json_response({"ok": True})
+
+    async def clase(self, r):
+        d = await cuerpo(r)
+        lista = await self.s.preparar_clase(d.get("grupo"), d.get("nombres"), d.get("plantilla"), d.get("ram"),
+                                            d.get("cpu"), d.get("red"), d.get("encender") is True)
+        self.anotar(r, f"Prepara la clase «{d['grupo']}», {len(lista)} personas")
+        return web.json_response({"personas": lista})
+
+    async def grupo(self, r):
+        d = await cuerpo(r)
+        res = self.s.sobre_grupo(str(d.get("grupo", "")), d.get("accion"))
+        self.anotar(r, f"Grupo «{d.get('grupo')}», orden de {d['accion']} a {res['hechos']} escritorios")
+        return web.json_response(res)
+
+    async def persona_nueva(self, r):
+        d = await cuerpo(r)
+        pid, temporal = await self.con_cifrado(self.a.crear_persona, d.get("usuario"), d.get("nombre"), d.get("grupo"), d.get("rol"))
+        usuario = self.a.uno("SELECT usuario FROM personas WHERE id=?", pid)["usuario"]
+        self.anotar(r, f"Crea la cuenta {usuario} ({d['rol']})")
+        return web.json_response({"id": pid, "nombre": d["nombre"], "usuario": usuario, "clave": temporal}, status=201)
+
+    def otra(self, r):
+        p = self.a.uno("SELECT * FROM personas WHERE id=?", int(r.match_info["pid"]))
+        if not p:
+            raise Problema("Esa cuenta no existe.", 404)
+        if p["id"] == r[PERSONA]["id"]:
+            raise Problema("No puedes hacer esto con tu propia cuenta.", 409)
+        return p
+
+    async def persona_clave(self, r):
+        p, temporal = self.otra(r), clave_temporal()
+        await self.con_cifrado(self.a.poner_clave, p["id"], temporal, True)
+        self.anotar(r, f"Renueva la contraseña de {p['usuario']}")
+        return web.json_response({"nombre": p["nombre"], "usuario": p["usuario"], "clave": temporal})
+
+    async def persona_borrar(self, r):
+        p = self.otra(r)
+        self.a.borrar_persona(p["id"])
+        self.anotar(r, f"Elimina la cuenta {p['usuario']}")
+        return web.json_response({"ok": True})
+
+    async def plantilla_nueva(self, r):
+        d = await cuerpo(r)
+        self.s.guardar_plantilla(str(d.get("escritorio", "")), d.get("nombre"), d.get("detalle"))
+        self.anotar(r, f"Guarda la plantilla «{d['nombre']}»")
+        return web.json_response({"ok": True}, status=202)
+
+    async def plantilla_borrar(self, r):
+        nombre = await self.s.borrar_plantilla(r.match_info["id"])
+        self.anotar(r, f"Elimina la plantilla «{nombre}»")
+        return web.json_response({"ok": True})
+
+    async def registro(self, r):
+        return web.json_response(self.a.todos("SELECT cuando, quien, que FROM registro ORDER BY id DESC LIMIT 200"))
+
+    # Pantalla
+    async def miniatura(self, r):
+        e = self.suyo(r)
+        hora, foto = self.fotos.get(e["id"], (0, None))
+        if e["estado"] != "listo":
+            ruta = self.carpeta / (e["id"] + ".jpg")
+            foto = ruta.read_bytes() if ruta.exists() else None
+        elif time.monotonic() - hora > 4:
+            foto = await self.capturar(e)
+        if not foto:
+            return web.Response(status=204)
+        return web.Response(body=foto, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    async def capturar(self, e):
+        foto = None
+        try:
+            foto = await asyncio.to_thread(self.m.miniatura, e["uuid"])
+        except Exception as err:
+            log.info("miniatura %s: %s", e["id"], err)
+        x = self.a.escritorio(e["id"])
+        if not x or (x["estado"], x["generacion"]) != ("listo", e["generacion"]):
+            return None                     # se restauró o borró mientras tanto: no se guarda
+        if len(self.fotos) > 200:
+            self.fotos.clear()
+        self.fotos[e["id"]] = (time.monotonic(), foto)
+        if foto:
+            (self.carpeta / (e["id"] + ".jpg")).write_bytes(foto)
+        return foto
+
+    def olvidar(self, i):
+        self.fotos.pop(i, None)
+        (self.carpeta / (i + ".jpg")).unlink(missing_ok=True)
+
+    async def pantalla(self, r):
+        e, ficha, pid = self.suyo(r), r.cookies.get(GALLETA), r[PERSONA]["id"]
+        if self.s.mirando.get(e["id"], 0) >= 6:
+            raise Problema("Hay demasiadas conexiones a este escritorio.", 429)
+        fd = await asyncio.to_thread(self.m.pantalla, e["uuid"])
+        if fd is None:
+            raise Problema("El escritorio está apagado.", 409)
+        lee, escribe = await asyncio.open_connection(sock=socket.socket(fileno=fd))
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=8 * 2**20, compress=False)
+        try:
+            await ws.prepare(r)
+        except BaseException:
+            escribe.close()
+            raise
+        self.s.mirando[e["id"]] = self.s.mirando.get(e["id"], 0) + 1
+        if pid == e["dueno"]:
+            self.a.hacer("UPDATE escritorios SET visto=? WHERE id=?", time.time(), e["id"])
+        else:
+            self.anotar(r, f"Abre la pantalla de {self.dueno(e)}")
+
+        async def hacia_navegador():
+            while dato := await lee.read(65536):
+                await ws.send_bytes(dato)
+
+        async def hacia_maquina():
+            async for m in ws:
+                if m.type != WSMsgType.BINARY:
+                    break
+                escribe.write(m.data)
+                await escribe.drain()
+
+        async def permiso():
+            while True:                         # cerrar sesión o perder la cuenta corta también la pantalla
+                await asyncio.sleep(5)
+                p, x = self.a.de_sesion(ficha), self.a.escritorio(e["id"])
+                if not p or not x or (p["rol"] != "admin" and x["dueno"] != p["id"]):
+                    return
+        tareas = [asyncio.create_task(f()) for f in (hacia_navegador, hacia_maquina, permiso)]
+        try:
+            await asyncio.wait(tareas, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for t in tareas:
+                t.cancel()
+            await asyncio.gather(*tareas, return_exceptions=True)
+            escribe.close()
+            self.s.mirando[e["id"]] -= 1
+            with contextlib.suppress(Exception):
+                await ws.close()
+        return ws
+
+
+def solo(rol, f):
+    @functools.wraps(f)
+    async def g(r):
+        p = r[PERSONA]
+        if not p:
+            raise Problema("Entra con tu cuenta.", 401)
+        if p["cambiar"] and f.__name__ != "clave":
+            raise Problema("Cambia antes tu contraseña.", 403)
+        if rol == "admin" and p["rol"] != "admin":
+            raise Problema("No tienes permiso.", 403)
+        return await f(r)
+    return g
+
+
+@web.middleware
+async def guardia(request, handler):
+    r = request
+    api = r.path.startswith("/api/")
+    r[PERSONA] = r.app[PORTAL].a.de_sesion(r.cookies.get(GALLETA)) if api else None
+    try:
+        if api and (r.method not in ("GET", "HEAD") or r.path.endswith("/pantalla")):
+            origen = r.headers.get("Origin")
+            if not origen or urlsplit(origen).netloc != r.host:
+                raise Problema("Origen no permitido.", 403)
+            if r.method == "POST" and r.content_type != "application/json":
+                raise Problema("Petición no válida.", 415)
+        return await handler(r)
+    except Problema as err:
+        return web.json_response({"error": str(err)}, status=err.codigo)
+    except (web.HTTPException, ConnectionResetError):
+        raise
+    except Exception:
+        log.exception("%s %s", r.method, r.path)
+        return web.json_response({"error": "Algo ha fallado en el servidor. Inténtalo de nuevo."}, status=500)
+
+
+async def cabeceras(r, res):
+    res.headers.update(CABECERAS)
+    res.headers.setdefault("Cache-Control", "no-store" if r.path.startswith("/api/") else "no-cache")
+
+
+def pagina(nombre):
+    async def f(_):
+        return web.FileResponse(WEB / nombre)
+    return f
+
+
+def montar(datos, motor=None, **opciones):
+    datos = pathlib.Path(datos)
+    datos.mkdir(mode=0o700, parents=True, exist_ok=True)
+    s = Servicio(Almacen(str(datos / "portal.db")), motor or Motor(), **opciones)
+    p = Portal(datos, s)
+    app = web.Application(middlewares=[guardia], client_max_size=256 * 1024)
+    app[PORTAL] = p
+    app.on_response_prepare.append(cabeceras)
+    g, a = functools.partial(solo, "alumno"), functools.partial(solo, "admin")
+    app.add_routes([
+        web.get("/api/yo", p.yo), web.post("/api/configurar", p.configurar), web.post("/api/entrar", p.entrar), web.post("/api/salir", p.salir),
+        web.post("/api/clave", g(p.clave)), web.get("/api/estado", g(p.estado)),
+        web.post("/api/escritorios", a(p.crear)), web.post("/api/escritorios/{id}/{accion}", g(p.accion)),
+        web.delete("/api/escritorios/{id}", a(p.borrar)), web.get("/api/escritorios/{id}/miniatura", g(p.miniatura)),
+        web.get("/api/escritorios/{id}/pantalla", g(p.pantalla)),
+        web.post("/api/clase", a(p.clase)), web.post("/api/grupo", a(p.grupo)),
+        web.post("/api/personas", a(p.persona_nueva)), web.post(r"/api/personas/{pid:\d{1,12}}/clave", a(p.persona_clave)),
+        web.delete(r"/api/personas/{pid:\d{1,12}}", a(p.persona_borrar)),
+        web.post("/api/plantillas", a(p.plantilla_nueva)), web.delete("/api/plantillas/{id}", a(p.plantilla_borrar)),
+        web.get("/api/registro", a(p.registro)),
+        web.get("/", pagina("index.html")), web.get("/consola", pagina("consola.html")), web.static("/web", WEB)])
+
+    async def vida(_):
+        await asyncio.to_thread(s.m.preparar)
+        if not s.a.uno("SELECT 1 FROM plantillas WHERE volumen=?", BASE) and await asyncio.to_thread(s.m.existe_disco, BASE):
+            s.a.hacer("INSERT INTO plantillas VALUES('debian13xfce',?,?,?,'lista',?)", "Debian 13 de clase",
+                      "Escritorio en español con Firefox, LibreOffice, Geany y Python.", BASE, time.time())
+        p.codigo()
+        await s.retomar()
+        t = asyncio.create_task(s.vigilar())
+        yield
+        t.cancel()
+        await asyncio.gather(t, return_exceptions=True)
+        if s.tareas:
+            await asyncio.wait(s.tareas, timeout=20)
+    app.cleanup_ctx.append(vida)
+    return app
