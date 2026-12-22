@@ -411,24 +411,27 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
                 await self.s._encender(i)
         return self.s.lanzar(i, todo(), disco=True)
 
-    def punto(self, r, e):
-        p = self.a.uno("SELECT * FROM puntos WHERE id=? AND escritorio=?", r.match_info["punto"], e["id"])
+    def punto(self, e, cual):
+        p = self.a.uno("SELECT * FROM puntos WHERE id=? AND escritorio=?", cual, e["id"])
         if not p:
             raise Problema("Ese punto ya no existe.", 404)
         return p
 
     async def punto_volver(self, r):
         """Vuelve a un punto de recuperación."""
-        e = self.p.suyo(r)
-        self.p.puede(r[PERSONA], e, "restaurar")        # si su docente no deja restaurar, tampoco volver atrás
-        p = self.punto(r, e)
+        self.p.anotar(r, await self.volver(r[PERSONA], self.p.suyo(r), r.match_info["punto"]))
+        return web.json_response({"ok": True}, status=202)
+
+    async def volver(self, persona, e, punto):
+        """Devuelve lo que hay que apuntar en Actividad."""
+        self.p.puede(persona, e, "restaurar")           # si su docente no deja restaurar, tampoco volver atrás
+        p = self.punto(e, punto)
         self.s.libre(e["id"])
         await self.cabe(p["volumen"])
-        e, p = self.s.libre(e["id"]), self.punto(r, e)
+        e, p = self.s.libre(e["id"]), self.punto(e, punto)
         self.poner_disco(e, lambda nuevo: self.m.copiar_capa(p["volumen"], nuevo), p["version"], p["disco"], f"Antes de volver a «{p['nombre']}»",
                          "No se ha podido volver al punto. El escritorio está como estaba.")
-        self.p.anotar(r, f"Devuelve «{e['nombre']}» de {self.p.dueno(e)} al punto «{p['nombre']}»")
-        return web.json_response({"ok": True}, status=202)
+        return f"Devuelve «{e['nombre']}» de {self.p.dueno(e)} al punto «{p['nombre']}»"
 
     def poner_disco(self, e, traer, version, disco, motivo, queja):
         """Cambia el disco de un escritorio por otro que trae «traer(nombre)» en otro hilo. El de antes queda como punto."""
@@ -446,7 +449,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
     async def punto_borrar(self, r):
         """Borra un punto de recuperación."""
         e = self.p.suyo(r)
-        p = self.punto(r, e)
+        p = self.punto(e, r.match_info["punto"])
         if not self.manda_en_punto(r[PERSONA], p):
             raise Problema("Ese punto lo guardó tu docente. Solo se puede borrar desde su cuenta.", 403)
         if e["id"] in self.s.ocupados:

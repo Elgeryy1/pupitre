@@ -181,11 +181,7 @@ class Tareas:
         if que == "repartir":
             if t["estado"] != "borrador":
                 raise Problema("Esta tarea ya está repartida.", 409)
-            n = self.a.uno("SELECT COUNT(*) n FROM tarea_archivos WHERE tarea=?", t["id"])["n"]
-            if not n and not t["recoge"]:
-                raise Problema("Añade algún archivo.")
-            self.a.hacer("UPDATE tareas SET estado='activa' WHERE id=?", t["id"])
-            self.anotar(r, f"Reparte la tarea «{t['titulo']}», {n} archivos")
+            self.anotar(r, self.poner_en_reparto(t))
         elif que == "editar":
             detalle = texto(d.get("detalle") or "", "las instrucciones", 500, vacio=True)
             limite = t["limite"] if d.get("limite") == t["limite"] else self._limite(d.get("limite"))
@@ -213,6 +209,14 @@ class Tareas:
         self.despachar()
         self.cambio()
         return web.json_response(res)
+
+    def poner_en_reparto(self, t):
+        """El borrador sale hacia los escritorios. Devuelve lo que hay que apuntar; quien llama, despacha."""
+        n = self.a.uno("SELECT COUNT(*) n FROM tarea_archivos WHERE tarea=?", t["id"])["n"]
+        if not n and not t["recoge"]:
+            raise Problema("Añade algún archivo.")
+        self.a.hacer("UPDATE tareas SET estado='activa' WHERE id=?", t["id"])
+        return f"Reparte la tarea «{t['titulo']}», {n} archivos"
 
     def _suyas(self, p, t):
         """De una tarea, los escritorios que esa persona alcanza y siguen siendo de quien la recibió: alguien puede haber cambiado de grupo o de categoría."""

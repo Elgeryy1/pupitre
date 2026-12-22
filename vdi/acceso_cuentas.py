@@ -20,6 +20,14 @@ def entero(v, campo, menor, mayor):
     return v
 
 
+# Qué puede pedir una clave de API según su permiso, contado desde lo que ya puede su dueño. Lista de lo permitido: una ruta
+# nueva queda fuera de las limitadas mientras no lo diga ella (web.con_clave) o esté aquí.
+PERMISOS = ("lectura", "asistente", "todo")
+E, D = "/api/escritorios", "/api/discos/{id}"
+CON_LECTURA = {("GET", x) for x in ("/api/yo", "/api/estado", E + "/{id}/miniatura", D, "/api/tareas/{id}", "/api/asistencia", "/api/plantillas/{id}/detalle", "/api/acceso/rutas")}
+CON_ASISTENTE = {("POST", E), ("POST", E + "/{id}/{accion}"), ("POST", D + "/puntos"), ("POST", "/api/plantillas"), ("POST", "/api/tareas"), ("PUT", "/api/tareas/{id}/archivos")}
+
+
 class Cuentas:
     esquema_cuentas = """
 CREATE TABLE IF NOT EXISTS fichas(huella TEXT PRIMARY KEY, tipo TEXT NOT NULL, persona INTEGER REFERENCES personas(id) ON DELETE CASCADE, datos TEXT NOT NULL, caduca REAL NOT NULL);
@@ -177,28 +185,62 @@ CREATE TABLE IF NOT EXISTS inscripciones(
     def portador(self, ficha):
         if not ficha.startswith("pup_") or len(ficha) > 100:
             return None
-        k = self.a.uno("SELECT id, persona, usada FROM claves_api WHERE huella=? AND caduca>?", huella("api", ficha), time.time())
+        k = self.a.uno("SELECT id, persona, usada, nombre, final, permiso FROM claves_api WHERE huella=? AND caduca>?", huella("api", ficha), time.time())
         p = k and self.a.uno("SELECT * FROM personas WHERE id=? AND activa=1", k["persona"])
         if not p or not permisos.al_menos(p, "docente"):
             return None
         if time.time() - (k["usada"] or 0) > 60:
             self.a.hacer("UPDATE claves_api SET usada=? WHERE id=?", time.time(), k["id"])
-        return p
+        return {**p, "llave": {x: k[x] for x in ("id", "nombre", "final", "permiso")}}
+
+    @staticmethod
+    def permiso_de(metodo, ruta, handler):
+        """El permiso más corto con el que una clave puede pedir esa ruta."""
+        x = ("GET" if metodo == "HEAD" else metodo, ruta)
+        return "lectura" if x in CON_LECTURA else "asistente" if x in CON_ASISTENTE else getattr(handler, "con_clave", "todo")
+
+    def al_pedir(self, r, p):
+        permiso, ruta, i = p["llave"]["permiso"], r.match_info.route.resource, r.match_info
+        if permiso == "todo" or not ruta:
+            return
+        if PERMISOS.index(self.permiso_de(r.method, ruta.canonical, i.handler)) > PERMISOS.index(permiso) or i.get("accion", "encender") not in ("encender", "apagar"):
+            raise Problema("Esta clave de API no permite hacer eso. Hazlo en el portal o usa una clave con más permiso.", 403)
+        # Lo propio, sí. En lo de otra persona, mirar y encender: un aviso escondido en una pantalla no debe bastar para tocar las demás.
+        if r.method not in ("GET", "HEAD") and i.get("id") and "/tareas/" not in ruta.canonical and i.get("accion") != "encender":
+            self.propio_o_concedido(p, self.a.escritorio(i["id"]))
+
+    def propio_o_concedido(self, p, e):
+        self.p.puede(p, e)
+        if e["dueno"] != p["id"] and not any(x.concede(p, e) for x in self.p.partes):
+            err = Problema("Es el escritorio de otra persona: con esta clave solo se puede mirar y encender. Hace falta un permiso, que se da en el portal.", 403)
+            err.mas = {"falta_permiso": e["id"]}
+            raise err
+
+    def antes_de_crear(self, persona, tipo, datos):
+        if not persona or (persona.get("llave") or {}).get("permiso") != "asistente":
+            return
+        if tipo == "plantilla":
+            self.propio_o_concedido(persona, self.a.escritorio(datos["escritorio"]))
+        elif tipo == "escritorio" and datos["dueno"] != persona["id"]:
+            raise Problema("Con esta clave solo se crean escritorios propios. Para el alumnado, prepara la clase y apruébala en el portal.", 403)
 
     async def claves_api(self, r):
         """Tus claves de API, sin su valor"""
-        return web.json_response(self.a.todos("SELECT id, nombre, final, creado, caduca, usada FROM claves_api WHERE persona=? ORDER BY id DESC", r[PERSONA]["id"]))
+        return web.json_response(self.a.todos("SELECT id, nombre, final, permiso, creado, caduca, usada FROM claves_api WHERE persona=? ORDER BY id DESC", r[PERSONA]["id"]))
 
     async def clave_api_nueva(self, r):
-        """Crea una clave de API: nombre, dias, clave (tu contraseña)"""
+        """Crea una clave de API: nombre, dias, permiso (lectura, asistente o todo), clave (tu contraseña)"""
         d, p = await cuerpo(r), r[PERSONA]
         nombre, dias = texto(d.get("nombre"), "el nombre", 40), entero(d.get("dias"), "los días", 1, 365)
+        permiso = d.get("permiso", "todo")
+        if permiso not in PERMISOS:
+            raise Problema("Elige qué puede hacer la clave.")
         await self.demostrar(r, d)
         if self.a.uno("SELECT COUNT(*) n FROM claves_api WHERE persona=? AND caduca>?", p["id"], time.time())["n"] >= 10:
             raise Problema("Ya tienes diez claves. Anula alguna antes.", 409)
         ficha = "pup_" + secrets.token_urlsafe(32)
-        self.a.hacer("INSERT INTO claves_api(huella,nombre,final,persona,creado,caduca) VALUES(?,?,?,?,?,?)", huella("api", ficha), nombre, ficha[-4:], p["id"], time.time(), time.time() + dias * DIA)
-        self.p.anotar(r, f"Crea la clave de API «{nombre}»")
+        self.a.hacer("INSERT INTO claves_api(huella,nombre,final,permiso,persona,creado,caduca) VALUES(?,?,?,?,?,?,?)", huella("api", ficha), nombre, ficha[-4:], permiso, p["id"], time.time(), time.time() + dias * DIA)
+        self.p.anotar(r, f"Crea la clave de API «{nombre}» (…{ficha[-4:]}), permiso «{permiso}»")
         return web.json_response({"clave": ficha}, status=201)
 
     async def clave_api_borrar(self, r):

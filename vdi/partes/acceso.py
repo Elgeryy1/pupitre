@@ -3,7 +3,7 @@ import asyncio, contextlib, hashlib, hmac, json, logging, os, pathlib, re, secre
 from aiohttp import web
 from .. import externos, permisos, tls
 from ..acceso_avisos import Avisos
-from ..acceso_cuentas import Cuentas, entero
+from ..acceso_cuentas import PERMISOS, Cuentas, entero
 from ..almacen import EXTERNA, Problema, texto
 from ..correo import direccion as correo_valido
 from ..externos import GOOGLE, Oidc, Saml, direccion_segura
@@ -83,7 +83,8 @@ CREATE TABLE IF NOT EXISTS identidades(
   cuando REAL NOT NULL, visto REAL, PRIMARY KEY(proveedor,externo), UNIQUE(proveedor,persona));
 CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, grupo TEXT NOT NULL, PRIMARY KEY(persona,grupo));
 """
-    columnas = {"personas": {"correo": "TEXT NOT NULL DEFAULT ''", "condiciones": "INTEGER NOT NULL DEFAULT 0", "condiciones_cuando": "REAL"}}
+    columnas = {"personas": {"correo": "TEXT NOT NULL DEFAULT ''", "condiciones": "INTEGER NOT NULL DEFAULT 0", "condiciones_cuando": "REAL"},
+                "claves_api": {"permiso": "TEXT NOT NULL DEFAULT 'todo'"}}
     cada = 3600
 
     def __init__(self, portal):
@@ -695,12 +696,15 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
 
     async def referencia(self, r):
         """Esta lista: todo lo que puedes pedir con una clave"""
-        res = []
+        res, llave = [], r[PERSONA].get("llave")
         for x in r.app.router.routes():
             camino, rol = x.resource.canonical if x.resource else "", getattr(x.handler, "rol", None)
             if x.method == "HEAD" or not camino.startswith("/api/") or rol and not permisos.al_menos(r[PERSONA], rol):
                 continue
+            permiso = self.permiso_de(x.method, camino, x.handler)
+            if llave and PERMISOS.index(permiso) > PERMISOS.index(llave["permiso"]):
+                continue
             doc = NUCLEO.get((x.method, camino)) or (x.handler.__doc__ or "").strip().partition("\n")[0].rstrip(".")
             if (rol or camino == "/api/yo") and "(navegador)" not in doc and camino != "/api/clave" and not getattr(x.handler, "en_persona", False):
-                res.append({"metodo": x.method, "ruta": camino, "rol": rol, "que": doc})
+                res.append({"metodo": x.method, "ruta": camino, "rol": rol, "que": doc, "permiso": permiso})
         return web.json_response(sorted(res, key=lambda x: (x["ruta"], x["metodo"])))

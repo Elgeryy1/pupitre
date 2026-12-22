@@ -274,7 +274,13 @@ class Aula:
         for q in self.mirones.get(i, ()):
             if q["id"] != menos or q.get("suplente"):
                 l.setdefault(q["id"], {"nombre": "Administración" if q.get("suplente") else q["nombre"], "modo": "mirar"})
+        for q, nombre, modo in self.otros_dentro(i):
+            if q != menos:
+                l[q, modo] = {"nombre": nombre, "modo": modo}
         return sorted(l.values(), key=lambda x: x["nombre"])
+
+    def otros_dentro(self, i):
+        return [y for x in self.p.partes for y in x.tambien_dentro(i)]
 
     # Ayuda
     async def pedir_ayuda(self, r):
@@ -402,7 +408,7 @@ class Aula:
                 return False
         res["bloqueos"], res["muestras"] = [b for b in self.bloqueos if ve(b)], [m for m in self.muestras if ve(m)]
         for e in res["escritorios"]:
-            if e["mirando"] or e["id"] in self.mirones:
+            if e["mirando"] or e["id"] in self.mirones or self.otros_dentro(e["id"]):
                 e["dentro"] = self.quien_mira(e["id"], None)
                 e["en_uso"] = any(c.e["id"] == e["id"] and c.propia for c in self.p.abiertas)
 

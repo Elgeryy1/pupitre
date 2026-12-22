@@ -7,3 +7,4 @@ import "./visores.js";
 import "./clase.js";
 import "./recursos.js";
 import "./practicas.js";
+import "./asistente.js";

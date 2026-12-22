@@ -50,11 +50,11 @@ ganchos.datos.push(limpiar);
 addEventListener("hashchange", limpiar);
 
 function puesto(e, a, fija) {
-  const vivo = VIVO.includes(e.estado), listo = e.estado === "listo", ayuda = datos.ayudas.find((x) => x.escritorio === e.id), controla = e.dentro?.find((x) => x.modo === "controlar");
+  const vivo = VIVO.includes(e.estado), listo = e.estado === "listo", ayuda = datos.ayudas.find((x) => x.escritorio === e.id), controla = e.dentro?.find((x) => ["controlar", "asistente"].includes(x.modo));
   const m = datos.muestras.find((x) => x.escritorio === e.id);
   return h("article", { class: `puesto c${color(e)}${ayuda ? " llama" : ""}${fija ? " fija" : ""}` },
     h("div", { class: "visor" }, fija ? fijadas.get(e.id).nodo : imagen(e), vivo && h("button", { class: "toca", "aria-label": "Mirar la pantalla de " + e.dueno_nombre, title: "Mirar", onclick: () => mirar(e) }),
-      (ayuda || m || controla) && h("div", { class: "senales" }, ayuda && h("span", { class: "senal" }, icono("mano"), "Pide ayuda"), m && h("span", { class: "senal" }, icono("mostrar"), "A la vista de todos"), controla && h("span", { class: "senal" }, icono("puntero"), controla.nombre))),
+      (ayuda || m || controla) && h("div", { class: "senales" }, ayuda && h("span", { class: "senal" }, icono("mano"), "Pide ayuda"), m && h("span", { class: "senal" }, icono("mostrar"), "A la vista de todos"), controla && h("span", { class: "senal" }, icono("puntero"), controla.modo === "asistente" ? "IA de " + controla.nombre : controla.nombre))),
     h("div", { class: "nombre" }, h("span", { class: "quien" }, e.dueno_nombre), e.oculto ? h("span", { class: "chapa" }, "Oculto") : !listo ? chapa(e) : h("span", { class: "chapa" + (e.en_uso ? " listo" : ""), title: e.en_uso ? "Tiene su escritorio abierto" : "El escritorio está en marcha, pero no lo tiene abierto" }, e.en_uso ? "Dentro" : "Sin abrir")),
     h("div", { class: "botones" }, vivo ? [redondo("ojo", "Mirar", () => mirar(e)), redondo("puntero", "Controlar", () => controlar(e))] : redondo("iniciar", "Iniciar", () => hacer(e, "encender")),
       listo && [redondo("fijar", fija ? "Dejar de fijar" : "Fijar arriba, en directo", () => fijar(e)), redondo("mostrar", "Mostrar a la clase", () => a ? mostrar(e, a) : avisar("Elige antes un grupo o un despliegue.", true))],

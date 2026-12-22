@@ -79,7 +79,55 @@ Con autoridad propia, cada equipo tiene que confiar en ella: se descarga en `/ra
 
 **Si nadie de administración puede entrar:** `cd ~/vdi/portal && VDI_DATOS=~/vdi/datos ~/vdi/venv/bin/python -m vdi.rescate <usuario>` da una contraseña temporal.
 
-**API.** Cada docente crea sus claves en «API», donde está también la lista de peticiones.
+**API.** Cada docente crea sus claves en «API», donde está también la lista de peticiones. Cada clave lleva un permiso, que comprueba el servidor: «Solo mirar», «Asistente» (lo propio, sin borrar; lo del alumnado, mirar y encender) o «Todo» (lo mismo que su cuenta; así son las creadas antes de que hubiera permisos). En Actividad se ve qué se hizo con una clave y con cuál.
+
+## Conectar un asistente de IA
+
+`asistente/pupitre_mcp.py` deja que Claude, u otro programa que hable MCP, maneje el portal con la clave de un docente: «prepara SMX 1A con Apache», «quién no ha empezado», «mira por qué a Ana no le arranca el servicio». Corre en el equipo del docente y usa su propio Claude: el portal no guarda ninguna clave de IA.
+
+En Windows, con [uv](https://docs.astral.sh/uv/getting-started/installation/) instalado (`winget install --id=astral-sh.uv -e`):
+
+1. En el portal, «API»: crea una clave de tipo «Asistente» y descarga `pupitre_mcp.py`.
+2. En PowerShell. La clave se pide sin mostrarla y queda en tus variables de usuario de Windows:
+
+   ```powershell
+   New-Item -ItemType Directory -Force "$HOME\pupitre" | Out-Null
+   Move-Item -Force "$HOME\Downloads\pupitre_mcp.py" "$HOME\pupitre"
+   $c = Read-Host "Clave de Pupitre" -AsSecureString
+   $env:PUPITRE_CLAVE = [Net.NetworkCredential]::new("", $c).Password
+   [Environment]::SetEnvironmentVariable("PUPITRE_CLAVE", $env:PUPITRE_CLAVE, "User")
+   $env:PUPITRE_URL = "http://192.168.1.220:8088"
+   uv run --script "$HOME\pupitre\pupitre_mcp.py" --comprobar
+   ```
+
+3. Cuando diga «Conectado», añádelo a Claude Code, ábrelo de nuevo y mira `/mcp`:
+
+   ```powershell
+   claude mcp add --scope user pupitre --env PUPITRE_URL=http://192.168.1.220:8088 '--' uv run --script "$HOME\pupitre\pupitre_mcp.py"
+   ```
+
+   La clave no se copia en la configuración: el programa la lee de tus variables de Windows. En Claude de escritorio, lo mismo en `%APPDATA%\Claude\claude_desktop_config.json`:
+
+   ```json
+   { "mcpServers": { "pupitre": { "command": "uv", "args": ["run", "--script", "C:\\Users\\TU_USUARIO\\pupitre\\pupitre_mcp.py"],
+                                  "env": { "PUPITRE_URL": "http://192.168.1.220:8088" } } } }
+   ```
+
+Si el portal usa su propia autoridad, descarga `/raiz.crt` y pon su ruta en `PUPITRE_CA`. Por una dirección pública solo funciona con https.
+
+**Qué hace sin preguntar y qué no.** Mirar, encender, manejar los escritorios propios y dejar borradores va directo. Preparar una clase, repartir una tarea, borrar, restaurar, forzar, parar a otras personas, volver a un punto o ejecutar órdenes en el escritorio de otra persona se queda en una petición: el portal calcula a quién afecta, sale arriba en cualquier sección y solo se hace si lo apruebas con tu sesión. Decir que sí en la conversación no basta. Se hace la lista que se te enseñó; lo que haya cambiado después no se toca. Las contraseñas nuevas salen solo en el portal. Quien usa un escritorio ve cuándo entra o mira el asistente, y cada orden y cada captura quedan en Actividad.
+
+**Riesgos que quedan.**
+
+- **Instrucciones escondidas.** Un alumno puede escribir en un archivo, un nombre o su pantalla un texto que intente mandar a la IA. Lo ajeno le llega marcado y recortado, pero ningún modelo es infalible: por eso lo grave pasa por ti. Lee la lista antes de permitir y no apruebes lo que no has pedido.
+- **Permiso para trabajar en un escritorio.** Mientras dura, puede hacer cualquier cosa dentro, también como administración de ese equipo. Guarda antes un punto y retíralo al acabar.
+- **Tus propios escritorios** no piden aprobación para ejecutar órdenes ni para pararlos.
+- **Datos del alumnado.** Nombres, salidas y pantallas viajan al servicio de IA que uses. Pregunta al centro si puedes hacerlo, sobre todo con menores.
+- **La clave.** Cualquier programa de tu cuenta de Windows puede leerla, incluida la IA si le dejas usar la terminal. No uses una de tipo «Todo»: esa sí puede borrar sin pedir nada. Si dudas, anúlala en «API».
+- **Navegador.** Si le dejas manejar el navegador donde tienes abierta tu sesión, podría aprobar sus propias peticiones.
+- **Sin cifrar.** Con `http://` la clave viaja legible por la red del centro. Activa HTTPS si la red no es de confianza.
+
+Es un programa aparte, y no una dirección MCP dentro del portal, porque así no hay que abrir el portal a internet ni montar un servidor de autorización OAuth, que es lo que pide el protocolo para conectarse por HTTP.
 
 ## Prácticas
 
@@ -99,7 +147,7 @@ Un programa externo, con una clave de API de docente, puede leer los tipos (`GET
 
 ```sh
 cd ~/vdi/portal
-~/vdi/venv/bin/python -m unittest discover -s pruebas -t . -p "test_*.py"   # motor simulado, unos 2 minutos
+~/vdi/venv/bin/python -m unittest pruebas/test_*.py            # motor simulado, unos 3 minutos
 ~/vdi/venv/bin/python pruebas/real_motor.py             # tres máquinas reales y aislamiento
 ~/vdi/venv/bin/python pruebas/real_almacenaje.py        # papelera, puntos, copias y caídas a mitad
 ~/vdi/venv/bin/python pruebas/real_reinicio.py          # reiniciar el portal no corta los escritorios
@@ -123,6 +171,7 @@ bash pruebas/instancia.sh quitar prueba
 | `real_clase`, `real_recursos` | Aula, despliegues, tareas, redes, reservas y límites |
 | `real_practicas` | Una práctica entera: probarla, repartirla, corregir a dos personas y publicar. Con `RAM=3072 PAPELERA=no` |
 | `real_visores` | Sonido, SPICE, RDP y enlaces |
+| `real_asistente` | El servidor MCP con un cliente sin modelo: clase, órdenes, pantalla, puntos, tarea y lo que no se permite. Su entorno, en la cabecera |
 
 `pruebas/real_acceso.py` y `pruebas/real_https.py` llevan al principio cómo crear su instancia.
 

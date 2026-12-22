@@ -17,6 +17,7 @@ export const ganchos = {
   campos: [],     // (para) => [campo]                   más campos en «nuevo» o «clase»; llegan a Parte.al_crear(…, datos)
   altas: [],      // () => nodos                         botones a la derecha de la barra de «Escritorios»
   encima: [],     // () => nodos                         avisos sobre cualquier vista
+  api: [],        // () => nodos                         apartados en la vista «API»
   plantilla: [],  // (p) => [[texto, hacer, peligro?]]   menú de una plantilla
   persona: [],    // (p) => [[texto, hacer, peligro?]]   menú de una cuenta
   cuenta: [],     // () => nodos                         apartados de «Mi cuenta»
