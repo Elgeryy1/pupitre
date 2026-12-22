@@ -1,12 +1,13 @@
 """Reglas de los escritorios. La base de datos dice qué se quiere; libvirt, qué hay. Aquí se concilian."""
-import asyncio, logging, re, time, unicodedata, uuid
+import asyncio, contextlib, logging, re, time, unicodedata, uuid
 from .almacen import Problema, texto
-from .motor import memoria_libre
+from .motor import EnUso, memoria_libre
 from .permisos import alcance
 
 log = logging.getLogger("vdi")
 RAMS, CPUS = (1024, 1536, 2048, 3072, 4096, 6144, 8192), (1, 2, 3, 4)
-DE_PASO = ("creando", "restaurando", "borrando", "guardando")
+FABRICA = "debian13xfce"
+DE_PASO = ("creando", "restaurando", "borrando", "guardando", "copiando", "desechando", "papelera")
 
 
 class Servicio:
@@ -16,6 +17,10 @@ class Servicio:
         self.turno = asyncio.Semaphore(3)
         self.partes = []
         self.olvidar = lambda i: None       # el portal borra aquí la última captura
+        self.en_obra = set()                # discos a medio hacer: apuntados como sobrantes por si hay una caída, pero en uso
+        # Los dos los pone la parte de almacenaje. Sin ella, se borra directamente.
+        self.desechar = lambda e, persona: False        # True: va a la papelera
+        self.conservar = lambda e, motivo: None         # orden SQL que guarda el disco que se deja de usar
 
     # Utilidades
     def pedir(self, i):
@@ -24,8 +29,14 @@ class Servicio:
             raise Problema("Ese escritorio ya no existe.", 404)
         return e
 
+    def siguiente_disco(self, e):
+        """Nombre para su siguiente disco."""
+        return f"{self.m.prefijo}-{e['id']}-g{e['generacion'] + 1}.qcow2"
+
     def libre(self, i):
         e = self.pedir(i)
+        if e["estado"] == "papelera":
+            raise Problema("Ese escritorio está en la papelera.", 404)
         if i in self.ocupados or e["estado"] in DE_PASO:
             raise Problema("El escritorio está ocupado. Espera a que termine.", 409)
         return e
@@ -105,11 +116,22 @@ class Servicio:
 
     async def _crear(self, i, encender=False):
         e = self.pedir(i)
-        p = self.a.uno("SELECT volumen FROM plantillas WHERE id=?", e["plantilla"])
-        await asyncio.to_thread(self.m.disco_desde, p["volumen"], e["volumen"])
+        await self.capa_nueva(e, e["volumen"])
         self.marcar(i, "apagado")
         if encender:
             await self._encender(i)
+
+    async def capa_nueva(self, e, nuevo):
+        """Disco sobre la versión de la plantilla que esté publicada ahora mismo."""
+        for intento in (1, 2):
+            p = self.a.uno("SELECT volumen, version FROM plantillas WHERE id=?", e["plantilla"])
+            try:
+                await asyncio.to_thread(self.m.disco_desde, p["volumen"], nuevo, *([e["disco"]] if e.get("disco") else []))
+                break
+            except Exception:       # se ha publicado otra versión justo ahora
+                if intento == 2 or self.a.uno("SELECT volumen v FROM plantillas WHERE id=?", e["plantilla"])["v"] == p["volumen"]:
+                    raise
+        self.a.hacer("UPDATE escritorios SET version=? WHERE id=?", p["version"], e["id"])
 
     def encender(self, i):
         e = self.libre(i)
@@ -164,21 +186,25 @@ class Servicio:
     async def _restaurar(self, i, encender=False):
         e = self.pedir(i)
         await asyncio.to_thread(self.m.forzar, e["uuid"])
-        g = e["generacion"] + 1
-        nuevo = f"{self.m.prefijo}-{i}-g{g}.qcow2"
-        p = self.a.uno("SELECT volumen FROM plantillas WHERE id=?", e["plantilla"])
-        await asyncio.to_thread(self.m.disco_desde, p["volumen"], nuevo)
-        self.a.cambiar_disco(i, e["volumen"], nuevo, g)
+        nuevo = self.siguiente_disco(e)
+        await self.capa_nueva(e, nuevo)
+        self.a.cambiar_disco(i, e["volumen"], nuevo, e["generacion"] + 1, guardar=self.conservar(e, "Antes de restaurar"))
         self.marcar(i, "apagado")
         await self.recoger()
         if encender:
             await self._encender(i)
 
-    def borrar(self, i):
-        self.libre(i)
+    def borrar(self, i, persona=None):
+        """A la papelera, si se conserva algo en ella; si no, para siempre."""
+        e = self.libre(i)
+        if self.desechar(e, persona):
+            return
+        self.borrar_del_todo(i)
+
+    def borrar_del_todo(self, i):
         self.marcar(i, "borrando")
         self.olvidar(i)
-        self.lanzar(i, self._borrar(i))
+        return self.lanzar(i, self._borrar(i))
 
     async def _borrar(self, i):
         e = self.pedir(i)
@@ -188,12 +214,17 @@ class Servicio:
             x.al_borrar(e)
         self.a.hacer("DELETE FROM escritorios WHERE id=?", i)
         self.desde.pop(i, None)
+        await self.recoger()
 
     async def recoger(self):
-        for f in self.a.todos("SELECT volumen FROM sobrantes"):
+        for f in self.a.todos("SELECT volumen FROM sobrantes WHERE volumen NOT IN(SELECT volumen FROM plantillas)"):
+            if f["volumen"] in self.en_obra:
+                continue
             try:
                 await asyncio.to_thread(self.m.borrar_disco, f["volumen"])
                 self.a.hacer("DELETE FROM sobrantes WHERE volumen=?", f["volumen"])
+            except EnUso:           # versión anterior de una plantilla que alguien usa todavía: ya le tocará
+                pass
             except Exception:
                 log.exception("sobrante %s", f["volumen"])
 
@@ -217,12 +248,7 @@ class Servicio:
         e, p = self.pedir(i), self.a.uno("SELECT * FROM plantillas WHERE id=?", t)
         try:
             await asyncio.to_thread(self.m.limpiar_identidad, e["uuid"])
-            await asyncio.to_thread(self.m.apagar, e["uuid"])
-            for _ in range(120):
-                if e["uuid"] not in await asyncio.to_thread(self.m.en_marcha):
-                    break
-                await asyncio.sleep(0.5)
-            else:
+            if not await self.parar(e):
                 raise Problema("El escritorio no se ha apagado a tiempo. La plantilla no se ha guardado.")
             await asyncio.to_thread(self.m.copiar_disco, e["volumen"], p["volumen"])
             self.a.hacer("UPDATE plantillas SET estado='lista' WHERE id=?", t)
@@ -231,21 +257,25 @@ class Servicio:
             await self._quitar_plantilla(p)
             raise
 
-    async def _quitar_plantilla(self, p):
-        await asyncio.to_thread(self.m.borrar_disco, p["volumen"])
-        self.a.hacer("DELETE FROM plantillas WHERE id=?", p["id"])
+    async def parar(self, e, espera=60, forzar=False):
+        """Apagado ordenado. Devuelve si la máquina ha quedado parada."""
+        fin = time.monotonic() + espera
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(self.m.apagar, e["uuid"])
+        while e["uuid"] in await asyncio.to_thread(self.m.en_marcha):
+            if time.monotonic() > fin:
+                if forzar:
+                    await asyncio.to_thread(self.m.forzar, e["uuid"])
+                return forzar
+            await asyncio.sleep(0.5)
+        return True
 
-    async def borrar_plantilla(self, t):
-        p = self.a.uno("SELECT * FROM plantillas WHERE id=?", t)
-        if not p or p["estado"] != "lista":
-            raise Problema("Esa plantilla no está disponible.", 404)
-        if not p["volumen"].startswith(self.m.prefijo + "-"):
-            raise Problema("La plantilla de fábrica no se puede eliminar.", 409)
-        if self.a.uno("SELECT 1 FROM escritorios WHERE plantilla=?", t):
-            raise Problema("Hay escritorios que usan esta plantilla. Elimínalos antes.", 409)
-        self.a.hacer("UPDATE plantillas SET estado='borrando' WHERE id=?", t)
-        await self._quitar_plantilla(p)
-        return p["nombre"]
+    async def _quitar_plantilla(self, p):
+        # Su disco puede servir todavía a un duplicado o a un escritorio antiguo: «recoger» lo borra cuando no lo use nadie.
+        propio = p["volumen"].startswith(self.m.prefijo + "-")
+        self.a.a_la_vez(*([("INSERT OR IGNORE INTO sobrantes VALUES(?)", p["volumen"])] if propio else []),
+                        ("DELETE FROM compartido WHERE tipo='plantilla' AND objeto=?", p["id"]), ("DELETE FROM plantillas WHERE id=?", p["id"]))
+        await self.recoger()
 
     # Clase completa. Repetirla no duplica: reutiliza a quien ya está en el grupo.
     async def preparar_clase(self, grupo, nombres, plantilla, ram, cpu, red, encender, persona=None, datos=None):
@@ -268,7 +298,7 @@ class Servicio:
             else:
                 usuario = self.usuario_para(nombre)
                 pid, clave = await asyncio.to_thread(self.a.crear_persona, usuario, nombre, grupo, "alumno", None, categoria)
-            if not self.a.uno("SELECT 1 FROM escritorios WHERE dueno=? AND plantilla=?", pid, plantilla):
+            if not self.a.uno("SELECT 1 FROM escritorios WHERE dueno=? AND plantilla=? AND estado NOT IN('papelera','desechando')", pid, plantilla):
                 self.crear(p["nombre"], pid, plantilla, ram, cpu, red, encender, persona, datos)
             res.append({"nombre": nombre, "usuario": usuario, "clave": clave})
         return res
@@ -291,7 +321,7 @@ class Servicio:
             raise Problema("Acción desconocida.")
         hechos, fallos = 0, []
         for e in self.a.todos("SELECT e.id, e.estado, p.nombre FROM escritorios e JOIN personas p ON p.id=e.dueno "
-                              f"WHERE p.grupo=? AND p.rol='alumno' AND {donde} ORDER BY p.nombre", grupo, *args):
+                              f"WHERE p.grupo=? AND p.rol='alumno' AND e.estado NOT IN('papelera','desechando') AND {donde} ORDER BY p.nombre", grupo, *args):
             if (accion == "encender" and e["estado"] in ("listo", "arrancando")
                     or accion == "apagar" and e["estado"] in ("apagado", "apagando")):
                 continue
@@ -305,12 +335,14 @@ class Servicio:
     # Conciliación
     async def retomar(self):
         """Tras una caída del portal, termina lo que quedó a medias. Todos los pasos se pueden repetir."""
-        for p in self.a.todos("SELECT * FROM plantillas WHERE estado<>'lista'"):
+        for p in self.a.todos("SELECT * FROM plantillas WHERE estado IN('guardando','borrando')"):
             await self._quitar_plantilla(p)
         sigue = {"creando": self._crear, "restaurando": self._restaurar, "borrando": self._borrar}
         for e in self.a.todos("SELECT * FROM escritorios"):
             if e["estado"] == "guardando":
                 self.marcar(e["id"], "apagado", "Se interrumpió el guardado de la plantilla.")
+            elif e["estado"] == "copiando":     # la copia a medias está en sobrantes; el disco del escritorio no se ha tocado
+                self.marcar(e["id"], "apagado", "Se interrumpió la copia del disco. El escritorio está como estaba.")
             elif e["estado"] in sigue:
                 self.lanzar(e["id"], sigue[e["estado"]](e["id"]))
         await self.recoger()

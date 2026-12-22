@@ -49,12 +49,12 @@ def compartir(almacen, persona, tipo, objeto, lista):
     """Sustituye la lista completa. Solo admin comparte con todos, por rol o fuera de su categoría. Grupo: «categoria/grupo»."""
     if not isinstance(lista, list) or len(lista) > 500:
         raise Problema("Revisa con quién se comparte.")
-    filas = set()
+    filas, ya = set(), {(x["con"], x["valor"]) for x in compartido_con(almacen, tipo, objeto)}
     for x in lista:
         con, valor = (x.get("con"), str(x.get("valor", ""))) if isinstance(x, dict) else (None, "")
         if con not in CON:
             raise Problema("Revisa con quién se comparte.")
-        if persona["rol"] != "admin":
+        if persona["rol"] != "admin" and (con, valor) not in ya:        # lo que otra persona ya compartió se puede conservar
             propio = (con == "categoria" and valor == persona["categoria"] or con == "grupo" and valor.startswith(persona["categoria"] + "/")
                       or con == "persona" and valor.isdigit() and almacen.uno("SELECT 1 FROM personas WHERE id=? AND categoria=?", int(valor), persona["categoria"]))
             if not propio:

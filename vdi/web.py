@@ -5,7 +5,7 @@ from aiohttp import WSMsgType, web
 from . import partes, permisos
 from .almacen import Almacen, Problema, clave_temporal, coincide
 from .motor import Motor
-from .servicio import CPUS, RAMS, Servicio
+from .servicio import CPUS, FABRICA, RAMS, Servicio
 
 log = logging.getLogger("vdi")
 WEB = pathlib.Path(__file__).resolve().parents[1] / "web"
@@ -151,12 +151,13 @@ class Portal:
         donde, args = permisos.alcance(p)
         filas = self.a.todos("SELECT e.*, p.nombre dueno_nombre, p.grupo, p.categoria, t.nombre plantilla_nombre FROM escritorios e "
                              "JOIN personas p ON p.id=e.dueno JOIN plantillas t ON t.id=e.plantilla "
-                             f"WHERE {donde} ORDER BY p.categoria, p.grupo, p.nombre, e.creado", *args)
-        campos = ("id", "nombre", "dueno", "dueno_nombre", "grupo", "categoria", "plantilla", "plantilla_nombre", "ram", "cpu", "red", "estado", "aviso", "creado", "visto", "creador")
+                             f"WHERE e.estado<>'papelera' AND {donde} ORDER BY p.categoria, p.grupo, p.nombre, e.creado", *args)
+        campos = ("id", "nombre", "dueno", "dueno_nombre", "grupo", "categoria", "plantilla", "plantilla_nombre", "ram", "cpu", "red", "estado", "aviso", "creado", "visto", "creador", "version", "disco", "edita")
         res = {"escritorios": [{**{k: e[k] for k in campos}, "mirando": self.s.mirando.get(e["id"], 0)} for e in filas]}
-        res["plantillas"] = [{**{k: t[k] for k in ("id", "nombre", "detalle", "estado", "creado", "usos", "dueno", "activa")},
-                              "fabrica": not t["volumen"].startswith(self.m.prefijo + "-"), "mia": self.gobierna_plantilla(p, t)}
-                             for t in self.a.todos("SELECT t.*, (SELECT COUNT(*) FROM escritorios WHERE plantilla=t.id) usos FROM plantillas t ORDER BY creado")
+        res["plantillas"] = [{**{k: t[k] for k in ("id", "nombre", "detalle", "estado", "creado", "usos", "dueno", "activa", "version", "portada")},
+                              "fabrica": t["id"] == FABRICA, "mia": self.gobierna_plantilla(p, t)}
+                             for t in self.a.todos("SELECT t.*, (SELECT COUNT(*) FROM escritorios WHERE plantilla=t.id AND estado<>'papelera') usos "
+                                                   "FROM plantillas t WHERE estado NOT IN('papelera','convertida') ORDER BY creado")
                              if permisos.accesible(self.a, p, "plantilla", t["id"], t["dueno"])]
         res["rams"], res["cpus"] = RAMS, CPUS
         if permisos.al_menos(p, "docente"):
@@ -171,7 +172,7 @@ class Portal:
 
     def suyo(self, r):
         e, p = self.a.escritorio(r.match_info["id"]), r[PERSONA]
-        if not e or not permisos.alcanza(self.a, p, e["dueno"]):
+        if not e or e["estado"] == "papelera" or not permisos.alcanza(self.a, p, e["dueno"]):
             raise Problema("Ese escritorio no existe.", 404)      # no se revela si es de otra persona
         return e
 
@@ -219,7 +220,7 @@ class Portal:
         e, p = self.suyo(r), r[PERSONA]
         if p["rol"] == "alumno" and e["creador"] != p["id"]:
             raise Problema("Este escritorio te lo ha dado tu docente: solo se puede eliminar desde su cuenta.", 403)
-        self.s.borrar(e["id"])
+        self.s.borrar(e["id"], p)
         self.anotar(r, f"Elimina «{e['nombre']}» de {self.dueno(e)}")
         return web.json_response({"ok": True})
 
@@ -279,14 +280,6 @@ class Portal:
         self.s.guardar_plantilla(e["id"], d.get("nombre"), d.get("detalle"), p)
         self.anotar(r, f"Guarda la plantilla «{d['nombre']}»")
         return web.json_response({"ok": True}, status=202)
-
-    async def plantilla_borrar(self, r):
-        t = self.a.uno("SELECT * FROM plantillas WHERE id=?", r.match_info["id"])
-        if not t or not self.gobierna_plantilla(r[PERSONA], t):
-            raise Problema("Esa plantilla no está disponible.", 404)
-        nombre = await self.s.borrar_plantilla(r.match_info["id"])
-        self.anotar(r, f"Elimina la plantilla «{nombre}»")
-        return web.json_response({"ok": True})
 
     async def registro(self, r):
         return web.json_response(self.a.todos("SELECT cuando, quien, que FROM registro ORDER BY id DESC LIMIT 200"))
@@ -440,7 +433,7 @@ def montar(datos, motor=None, **opciones):
         web.post("/api/clase", d(p.clase)), web.post("/api/grupo", d(p.grupo)),
         web.post("/api/personas", ge(p.persona_nueva)), web.post(r"/api/personas/{pid:\d{1,12}}/clave", d(p.persona_clave)),
         web.delete(r"/api/personas/{pid:\d{1,12}}", ge(p.persona_borrar)),
-        web.post("/api/plantillas", d(p.plantilla_nueva)), web.delete("/api/plantillas/{id}", d(p.plantilla_borrar)),
+        web.post("/api/plantillas", d(p.plantilla_nueva)),
         web.get("/api/registro", a(p.registro)),
         web.get("/", pagina("index.html")), web.get("/consola", pagina("consola.html")), web.static("/web", WEB)])
     for x in p.partes:
@@ -448,8 +441,8 @@ def montar(datos, motor=None, **opciones):
 
     async def vida(_):
         await asyncio.to_thread(s.m.preparar)
-        if not s.a.uno("SELECT 1 FROM plantillas WHERE volumen=?", BASE) and await asyncio.to_thread(s.m.existe_disco, BASE):
-            s.a.hacer("INSERT INTO plantillas(id,nombre,detalle,volumen,estado,creado) VALUES('debian13xfce',?,?,?,'lista',?)", "Debian 13 de clase",
+        if not s.a.uno("SELECT 1 FROM plantillas WHERE id=?", FABRICA) and await asyncio.to_thread(s.m.existe_disco, BASE):
+            s.a.hacer("INSERT INTO plantillas(id,nombre,detalle,volumen,estado,creado) VALUES(?,?,?,?,'lista',?)", FABRICA, "Debian 13 de clase",
                       "Escritorio en español con Firefox, LibreOffice, Geany y Python.", BASE, time.time())
         # La plantilla de fábrica es de todo el profesorado mientras nadie decida otra cosa.
         if not s.a.ajuste("fabrica_compartida"):

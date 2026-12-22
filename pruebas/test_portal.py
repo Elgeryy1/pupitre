@@ -1,32 +1,67 @@
 """Pruebas del portal con un motor simulado. No tocan libvirt. Uso: python -m unittest pruebas.test_portal"""
-import asyncio, os, pathlib, sqlite3, tempfile, unittest
+import asyncio, os, pathlib, sqlite3, tempfile, time, unittest
 from unittest import mock
 from aiohttp import CookieJar
 from aiohttp.test_utils import TestClient, TestServer
-from vdi import permisos, servicio, web
+from vdi import motor, permisos, servicio, web
 from vdi.almacen import Almacen
 
 
 class Falso:
+    """Almacén y máquinas de mentira. Los discos tienen contenido, base, tamaño y sello, como los de verdad."""
     prefijo = "vdi"
     def __init__(self):
         self.discos, self.vivos, self.prestos, self.fallar = {web.BASE}, set(), True, None
+        self.base, self.dentro, self.gib, self.sellos, self.uso, self.libre, self.lento = {}, {web.BASE: b"debian"}, {}, {}, {}, 10**11, 0
     def preparar(self): return []
-    def disco_desde(self, base, nuevo):
+    def nuevo(self, n, base=None, dentro=b"", gib=20):
+        assert n not in self.discos, n
+        self.discos.add(n); self.dentro[n], self.gib[n], self.sellos[n] = dentro, gib, 0
+        self.base.pop(n, None)
+        if base: self.base[n] = base
+    def disco_desde(self, base, nuevo, gib=0):
         assert base in self.discos, base
-        self.discos.add(nuevo)
+        if nuevo not in self.discos: self.nuevo(nuevo, base, gib=max(20, gib))
     def copiar_disco(self, o, n):
         if self.fallar == "copiar": raise RuntimeError("disco lleno /ruta/secreta")
-        self.discos.add(n)
-    def borrar_disco(self, n):
-        assert n.startswith("vdi-"), n
+        self.nuevo(n, dentro=self.entero(o))
+    def copiar_capa(self, o, n):
+        self.nuevo(n, self.base.get(o), b"a medias", self.gib[o])
+        if self.fallar == "capa": raise RuntimeError("disco lleno /ruta/secreta")
+        time.sleep(self.lento)
+        self.dentro[n] = self.dentro[o]
+    def entero(self, n):
+        return (self.entero(self.base[n]) if n in self.base else b"") + self.dentro[n]
+    def borrar_disco(self, n, ajeno=False):
+        assert ajeno or n.startswith("vdi-"), n
+        if [x for x in self.discos if self.base.get(x) == n]: raise motor.EnUso(n)
         self.discos.discard(n)
     def existe_disco(self, n): return n in self.discos
-    def espacio(self): return {"total": 10**12, "libre": 10**11}
+    def volumen(self, n):
+        assert n in self.discos, n
+        return {"capacidad": self.gib.get(n, 20) * 2**30, "ocupado": 1000 + len(self.dentro.get(n, b"")), "largo": len(self.dentro.get(n, b"")),
+                "base": "/almacen/" + self.base[n] if n in self.base else None, "sello": str(self.sellos.get(n, 0))}
+    def volumenes(self): return {n: self.volumen(n) for n in set(self.discos)}
+    def ampliar_disco(self, n, gib): self.gib[n] = max(gib, self.gib.get(n, 20))
+    def vaciar_huecos(self, u): return True
+    def discos_en_marcha(self): return {n: {"uuid": u, "destino": "vda", "lectura": False} for n, u in self.uso.items() if u in self.vivos}
+    def ruta_disco(self, n): return "/almacen/" + n
+    def bajar(self, n, poner, cortar):
+        for x in (self.dentro[n][:3], self.dentro[n][3:]):
+            time.sleep(self.lento); poner(x); cortar()
+    def subir(self, n, trozos, capacidad, plantilla):
+        self.nuevo(n, dentro=b"a medias", gib=capacidad // 2**30)
+        d = b"".join(trozos); self.dentro[n] = d
+        if d in self.con_base: self.base[n] = self.con_base[d]
+    con_base = {}
+    def copia_viva(self, n, nuevo, cortar):
+        assert n in self.discos_en_marcha(); self.nuevo(nuevo, dentro=self.entero(n)); return True
+    def soltar_copias(self, us): pass
+    def espacio(self): return {"total": 10**12, "libre": self.libre}
     def en_marcha(self): return set(self.vivos)
     def encender(self, e):
         assert e["volumen"] in self.discos
-        self.vivos.add(e["uuid"])
+        self.vivos.add(e["uuid"]); self.uso[e["volumen"]] = e["uuid"]; self.sellos[e["volumen"]] = self.sellos.get(e["volumen"], 0) + 1
     def apagar(self, u): self.vivos.discard(u)
     forzar = apagar
     def reiniciar(self, u): pass
@@ -209,6 +244,7 @@ class Caso(unittest.IsolatedAsyncioTestCase):
     # Escritorios
     async def test_vida(self):
         await self.configurar()
+        self.p.a.ajustar("papelera", {"horas": 0})      # sin papelera: restaurar y eliminar no guardan nada (con ella, en test_almacenaje)
         i = await self.crear(1); e = await self.hasta(i, "listo")
         await self.ped(self.admin, "POST", f"escritorios/{i}/apagar", {}); await self.hasta(i, "apagado")
         foto = self.dir / "capturas" / (i + ".jpg")
@@ -287,6 +323,7 @@ class Caso(unittest.IsolatedAsyncioTestCase):
     # Caídas del portal a medias
     async def test_retoma_tras_caida(self):
         await self.configurar()
+        self.p.a.ajustar("papelera", {"horas": 0})
         ids = {x: await self.crear(1, ram=1024) for x in ("creando", "restaurando", "borrando", "guardando", "listo")}
         for i in ids.values(): await self.hasta(i, "listo")
         for est, i in ids.items(): self.p.a.marcar(i, est)

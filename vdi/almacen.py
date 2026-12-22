@@ -176,8 +176,14 @@ class Almacen:
         self.hacer("DELETE FROM sesiones WHERE persona=?", persona)
 
     def borrar_persona(self, persona):
-        if self.uno("SELECT 1 FROM escritorios WHERE dueno=?", persona):
+        if self.uno("SELECT 1 FROM escritorios WHERE dueno=? AND estado NOT IN('papelera','desechando')", persona):
             raise Problema("Tiene escritorios. Elimínalos antes de borrar a la persona.", 409)
+        if self.uno("SELECT 1 FROM escritorios WHERE dueno=?", persona):
+            raise Problema("Tiene escritorios en la papelera. Bórralos del todo antes de eliminar la cuenta.", 409)
+        # SQLite reutiliza los números: nada de quien se va puede pasar a la siguiente cuenta.
+        self.hacer("UPDATE plantillas SET dueno=NULL WHERE dueno=?", persona)
+        self.hacer("UPDATE escritorios SET creador=NULL WHERE creador=?", persona)
+        self.hacer("DELETE FROM compartido WHERE con='persona' AND valor=?", str(persona))
         self.hacer("DELETE FROM personas WHERE id=?", persona)
 
     def comprobar(self, usuario, clave):
@@ -215,14 +221,19 @@ class Almacen:
     def marcar(self, i, estado, aviso=""):
         self.hacer("UPDATE escritorios SET estado=?, aviso=? WHERE id=?", estado, aviso, i)
 
-    def cambiar_disco(self, i, viejo, nuevo, generacion):
-        """Cambio atómico: el disco viejo queda apuntado para borrarlo aunque el portal caiga aquí."""
+    def a_la_vez(self, *ordenes):
+        """Todas o ninguna, también si el portal se cae en medio. Cada orden: (sql, argumento, …)."""
         with self.cerrojo:
             self.db.execute("BEGIN IMMEDIATE")
             try:
-                self.db.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", (viejo,))
-                self.db.execute("UPDATE escritorios SET volumen=?, generacion=? WHERE id=?", (nuevo, generacion, i))
+                for sql, *args in ordenes:
+                    self.db.execute(sql, args)
                 self.db.execute("COMMIT")
             except BaseException:
                 self.db.execute("ROLLBACK")
                 raise
+
+    def cambiar_disco(self, i, viejo, nuevo, generacion, *ademas, guardar=None):
+        """El disco viejo queda apuntado para borrarlo, o guardado con la orden «guardar», aunque el portal caiga aquí."""
+        self.a_la_vez(guardar or ("INSERT OR IGNORE INTO sobrantes VALUES(?)", viejo), ("DELETE FROM sobrantes WHERE volumen=?", nuevo),
+                      ("UPDATE escritorios SET volumen=?, generacion=? WHERE id=?", nuevo, generacion, i), *ademas)
