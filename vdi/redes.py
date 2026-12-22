@@ -243,12 +243,13 @@ class Redes:
                 return False
 
     def _leer(self, proceso):
-        for linea in proceso.stdout:
-            d = json.loads(linea)
-            if "cuenta" in d:
-                self.cuenta = {int(k): v for k, v in d["cuenta"].items()}
-            else:
-                log.error("conmutador: %s", d)
+        with proceso.stdout:
+            for linea in proceso.stdout:
+                d = json.loads(linea)
+                if "cuenta" in d:
+                    self.cuenta = {int(k): v for k, v in d["cuenta"].items()}
+                else:
+                    log.error("conmutador: %s", d)
 
     def configuracion(self):
         redes, tarjetas = {}, []

@@ -38,6 +38,7 @@ def tarjeta_grafica():
 class Servidor:
     def __init__(self, almacen, m, servicio):
         self.a, self.m, self.s, self.antes, self.cpu, self.fijo, self.por_maquina = almacen, m, servicio, None, 0.0, None, {}
+        self.medir()            # el uso del procesador sale de comparar con la lectura anterior
 
     def medir(self):
         v = [int(x) for x in leer("/proc/stat").splitlines()[0].split()[1:9]]

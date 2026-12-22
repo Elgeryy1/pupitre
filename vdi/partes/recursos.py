@@ -59,7 +59,7 @@ class Modulo(Parte):
         await asyncio.to_thread(self.redes.vigilar)
         self.horarios.pasar()
         self.terminar()
-        if self.vuelta % 12 == 1:
+        if self.vuelta % 12 == 2:
             await asyncio.to_thread(self.servidor.anotar)
         if self.vuelta % 120 == 1:
             self.redes.limpiar()

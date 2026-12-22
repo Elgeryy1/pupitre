@@ -390,3 +390,5 @@ class Equipo(Caso):
         with mock.patch("glob.glob", lambda p: ["/sys/class/drm/renderD128"]), mock.patch("os.path.realpath", lambda p: "/x/nvidia"):
             self.assertIsNone(servidor.tarjeta_grafica())
 
+
+del Base
