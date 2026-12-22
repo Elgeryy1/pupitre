@@ -81,13 +81,14 @@ export function preparar(c) {
     }
     mandar(); pintarSenales(); pintarBotones(); pintarPanel(); pintarCapa(); pintarNotas();
   }
-  function abrir() {
+  function abrir() {                                  // solo si el escritorio existe para quien mira
+    if (ws || !c.info) return;
     ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/escritorios/${encodeURIComponent(c.id)}/aula`);
     ws.onmessage = (ev) => llega(JSON.parse(ev.data));
-    ws.onclose = () => setTimeout(abrir, 2500);
+    ws.onclose = () => { ws = null; setTimeout(abrir, 2500); };
   }
   c.al("conectado", mandar);
   // En pantalla completa no hay barra, pero quien te mira se tiene que seguir viendo.
   document.addEventListener("fullscreenchange", () => { if (document.fullscreenElement) document.body.append(senales); else c.barra.prepend(senales); senales.classList.toggle("flota", !!document.fullscreenElement); });
-  if (c.id) abrir();
+  c.al("datos", abrir);
 }

@@ -36,7 +36,7 @@ with sync_playwright() as pw:
     def persona(**k):
         p = nav.new_context(viewport={"width": 1360, "height": 850}, locale="es-ES", **k).new_page(); p.set_default_timeout(20000); p.errores = []; todos.append(p)
         p.on("pageerror", lambda e: p.errores.append(str(e)))
-        p.on("console", lambda x: p.errores.append(x.text) if x.type == "error" and "Failed to load resource" not in x.text and "WebSocket" not in x.text else None)
+        p.on("console", lambda x: p.errores.append(x.text) if x.type == "error" and "Failed to load resource" not in x.text and not ("WebSocket" in x.text and "/emision/" in x.text) else None)
         return p
     def foto(p, n, **k): p.wait_for_timeout(500); p.screenshot(path=FOTOS / f"{n}.png", **k)
     def pide(p, ruta, d=None): return p.evaluate("([r, d]) => fetch('/api/' + r, d ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) } : {}).then(async (x) => [x.status, await x.json()])", [ruta, d])

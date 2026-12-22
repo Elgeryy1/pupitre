@@ -71,7 +71,7 @@ function verAula() {
   return [cabeza, h("div", { class: "util" }, h("div", { class: "elige" }, elegirAmbito(a, (v) => { fijarAmbito(v || "todo"); pintar(true); }, "Toda mi clase")),
     h("div", { class: "segmentos", role: "group", "aria-label": "Tamaño de las pantallas" }, [["s", "Pequeñas"], ["m", "Medianas"], ["l", "Grandes"]].map(([k, t]) => h("button", { "aria-pressed": String(k === tamano), "aria-label": "Pantallas " + t.toLowerCase(), title: t, "data-k": "t" + k, onclick: () => { tamano = k; localStorage.setItem("aula-tamano", k); pintar(true); } }, k.toUpperCase()))),
     h("span", { class: "tenue" }, `${n} de ${l.length} en marcha`), h("span", { class: "hueco" }),
-    bloqueo ? boton("candado", "Soltar la clase", "fuerte", () => intentar(() => api("aula/soltar", "POST", { id: bloqueo.id })), { "data-k": "bloquea" })
+    bloqueo ? boton("candado", "Soltar", "fuerte", () => intentar(() => api("aula/soltar", "POST", { id: bloqueo.id })), { "data-k": "bloquea" })
       : boton("candado", "Atención", "suave", () => intentar(() => api("aula/bloquear", "POST", { ambito: { tipo, valor } }), "Clase parada: el alumnado ve tu aviso y no puede teclear."), { "data-k": "bloquea", title: "Para el teclado y el ratón de toda la clase", ...sin }),
     mios.length > 1 && a ? h("details", { class: "menu", "data-k": "muestra" }, h("summary", { class: "boton suave" }, icono("mostrar"), "Mostrar mi pantalla", icono("baja")), h("div", {}, mios.map((e) => h("button", { onclick: () => mostrar(e, a) }, e.nombre))))
       : boton("mostrar", "Mostrar mi pantalla", "suave", () => mios[0] ? mostrar(mios[0], a) : avisar("Inicia antes un escritorio tuyo: es el que verá la clase.", true), sin || {}),
