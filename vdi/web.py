@@ -151,6 +151,8 @@ class Portal:
         for t in ("secundarios", "docencia"):
             self.a.hacer(f"DELETE FROM {t} WHERE persona=?", p["id"])
         self.a.hacer("DELETE FROM compartido WHERE con='persona' AND valor=?", str(p["id"]))
+        if p["rol"] != "admin":         # las plantillas se las lleva: la categoría que deja ya no las ve
+            permisos.dejar_de_compartir(self.a, "plantilla", "plantillas", p["id"], p["categoria"])
         for x in self.partes:
             x.al_cambiar_categoria(p, nueva)
 

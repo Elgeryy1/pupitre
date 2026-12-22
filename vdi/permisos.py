@@ -66,6 +66,12 @@ def compartir(almacen, persona, tipo, objeto, lista):
             almacen.hacer("INSERT INTO compartido VALUES(?,?,?,?)", tipo, str(objeto), con, valor)
 
 
+def dejar_de_compartir(almacen, tipo, tabla, dueno, categoria):
+    """Lo de esa persona deja de estar abierto a la gente de una categoría. Lo compartido con todos o por rol lo decidió administración."""
+    almacen.hacer(f"DELETE FROM compartido WHERE tipo=? AND objeto IN(SELECT id FROM {tabla} WHERE dueno=?) AND (con='categoria' AND valor=? OR con='grupo' AND substr(valor,1,?)=? "
+                  "OR con='persona' AND valor IN(SELECT CAST(id AS TEXT) FROM personas WHERE categoria=?))", tipo, dueno, categoria, len(categoria) + 1, categoria + "/", categoria)
+
+
 def accesible(almacen, persona, tipo, objeto, dueno=None):
     """¿Puede usar ese objeto? Siempre admin y quien lo posee; el resto, si se ha compartido con él."""
     if persona["rol"] == "admin" or dueno is not None and dueno == persona["id"]:

@@ -270,6 +270,10 @@ class Modulo(Parte):
         if permisos.al_menos(a, "docente"):
             self.a.hacer("UPDATE medios SET dueno=? WHERE dueno=?", a["id"], de["id"])
 
+    def al_cambiar_categoria(self, p, nueva):
+        if p["rol"] != "admin":
+            permisos.dejar_de_compartir(self.a, "medio", "medios", p["id"], p["categoria"])
+
     def al_borrar_categoria(self, categoria):
         self.a.hacer("DELETE FROM apagados WHERE categoria=?", categoria)
 
