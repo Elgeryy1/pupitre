@@ -28,7 +28,9 @@ CREATE TABLE IF NOT EXISTS entregas(tarea TEXT NOT NULL, escritorio TEXT NOT NUL
 CREATE INDEX IF NOT EXISTS entregas_de ON entregas(tarea,escritorio);
 """
 # pedida: cuándo se pulsó o venció el plazo. La cola de copias no puede convertir en tardía una entrega hecha a tiempo.
-COLUMNAS = {"tarea_para": {"pedida": "REAL", "entrega_pedida": "REAL", "entrega_encendido": "REAL"}}
+COLUMNAS = {"tarea_para": {"pedida": "REAL", "entrega_pedida": "REAL", "entrega_encendido": "REAL",
+    # Disco al que llegó la carpeta. Si el escritorio pasa a otro (restaurar, volver a un punto, recuperar una copia), se vuelve a llevar.
+    "reparto_generacion": ("INTEGER", "UPDATE tarea_para SET reparto_generacion=(SELECT generacion FROM escritorios WHERE id=escritorio) WHERE reparto='hecho'")}}
 COMO = {"": "No", "a_tiempo": "Sí", "al_acabar": "Recogida al acabar el plazo", "tras_plazo": "Recogida después del plazo", "tarde": "Fuera de plazo"}
 MARGEN_COLA = 300       # lo que puede tardar en recogerse una clase entera
 
@@ -229,7 +231,7 @@ class Tareas:
                 raise Problema(f"Ya hay una entrega de {ya['nombre']}. Si la vuelves a recoger, se borra y queda la de ahora.", 409)
             # Sin elegir a nadie, no se toca lo que ya hay: ni lo que entregó cada cual, ni lo que se recogió al acabar el plazo.
             # Antes del plazo sí se renueva lo que recogió su docente, que es una copia de trabajo.
-            n = self.a.hacer("UPDATE tarea_para SET entrega='pendiente', entrega_aviso='', pide='docente', pedida=? WHERE tarea=? AND escritorio IN(SELECT value FROM json_each(?)) AND reparto='hecho' AND entrega NOT IN('pendiente','copiando') AND "
+            n = self.a.hacer("UPDATE tarea_para SET entrega='pendiente', entrega_aviso='', pide='docente', pedida=? WHERE tarea=? AND escritorio IN(SELECT value FROM json_each(?)) AND entrega NOT IN('pendiente','copiando') AND "
                              + ("escritorio=?" if solo else "(lote IS NULL OR entrega_por='docente' AND ?=0)"), time.time(), t["id"], self._suyas(p, t["id"]), str(solo) if solo else int(vencida)).rowcount
             self.anotar(r, f"Recoge las entregas de «{t['titulo']}», {plural(n)}")
             res = {"hechos": n}
@@ -244,7 +246,7 @@ class Tareas:
     def _suyas(self, p, t):
         """De una tarea, los escritorios que esa persona alcanza y siguen siendo de quien la recibió: alguien puede haber cambiado de grupo o de categoría."""
         res = []
-        for x in self.a.todos("SELECT escritorio, persona FROM tarea_para WHERE tarea=? AND reparto='hecho'", t):
+        for x in self.a.todos("SELECT escritorio, persona FROM tarea_para WHERE tarea=? AND reparto<>'sin' AND reparto_cuando IS NOT NULL", t):
             e = self.a.escritorio(x["escritorio"])
             with contextlib.suppress(Problema):
                 self.p.puede(p, e)
@@ -331,7 +333,7 @@ class Tareas:
         e = self.a.escritorio(x["escritorio"])
         if not e or e["generacion"] != x["generacion"]:
             raise Mudo()                        # se restauró a mitad: hay que volver a llevarlo
-        self.a.hacer("UPDATE tarea_para SET reparto='hecho', reparto_aviso='', reparto_cuando=? WHERE tarea=? AND escritorio=?", time.time(), x["tarea"], x["escritorio"])
+        self.a.hacer("UPDATE tarea_para SET reparto='hecho', reparto_aviso='', reparto_cuando=?, reparto_generacion=? WHERE tarea=? AND escritorio=?", time.time(), e["generacion"], x["tarea"], x["escritorio"])
         if x["reparto_cuando"] is None:
             self.decir(x["persona"], self._autor(x), f"Tienes la carpeta «{x['carpeta']}» en tu escritorio." + (f" Deja tu trabajo en «{ENTREGAR}»." if x["recoge"] else ""))
 
@@ -445,9 +447,9 @@ class Tareas:
             f"FROM tareas t LEFT JOIN personas q ON q.id=t.autor LEFT JOIN tarea_para x ON x.tarea=t.id WHERE t.estado='activa' AND {donde} GROUP BY t.id ORDER BY t.creado DESC LIMIT 200", *args)
 
     def al_cambiar_tareas(self, e, antes):
-        if antes == "restaurando":              # la restauración se ha llevado la carpeta: vuelve a repartirse
-            self.a.hacer("UPDATE tarea_para SET reparto='pendiente' WHERE escritorio=? AND reparto='hecho'", e["id"])
-        elif e["estado"] == "listo":
+        # Repetir el reparto nunca pisa lo que ya esté en la carpeta: da igual que el disco de ahora la tuviera.
+        self.a.hacer("UPDATE tarea_para SET reparto='pendiente' WHERE escritorio=? AND reparto='hecho' AND reparto_generacion<>?", e["id"], e["generacion"])
+        if e["estado"] == "listo":
             self.despachar()
 
     def al_borrar_tareas(self, e):
@@ -461,7 +463,7 @@ class Tareas:
             autor = self.a.uno("SELECT * FROM personas WHERE id=?", t["autor"])
             if not autor:
                 continue
-            n = self.a.hacer("UPDATE tarea_para SET entrega='pendiente', pide='limite', pedida=? WHERE tarea=? AND escritorio IN(SELECT value FROM json_each(?)) AND lote IS NULL AND entrega NOT IN('pendiente','copiando') AND reparto='hecho'", t["limite"], t["id"], self._suyas(autor, t["id"])).rowcount
+            n = self.a.hacer("UPDATE tarea_para SET entrega='pendiente', pide='limite', pedida=? WHERE tarea=? AND escritorio IN(SELECT value FROM json_each(?)) AND lote IS NULL AND entrega NOT IN('pendiente','copiando')", t["limite"], t["id"], self._suyas(autor, t["id"])).rowcount
             self.a.anotar("portal", f"Termina el plazo de «{t['titulo']}»: recoge {plural(n)}")
             self.cambio()
         for t in self.a.todos("SELECT id FROM tareas WHERE estado='borrador' AND creado<?", ahora - 86400):

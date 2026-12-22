@@ -468,6 +468,18 @@ class Clase(test_portal.Caso):
         await self.ok(doc, "POST", f"tareas/{t}/recoger", dict(escritorio=e["ana"]["id"], sustituir=True)); await self.quieto(); self.assertEqual(hay()[e["ana"]["id"]], "después")
         self.assertEqual({p["nombre"]: p["como"] for p in (await self.ok(doc, "GET", f"tareas/{t}"))["personas"]}["ana"], "tras_plazo")
 
+    async def test_volver_a_un_punto_vuelve_a_llevar_la_carpeta(self):
+        await self.configurar(); doc, _ = await self.docente("doc", "G"); ana, a = await self.alum("ana"); i = await self.desplegar(doc, False); e = self.de(i, a)[0]
+        await self.ok(doc, "POST", f"discos/{e['id']}/puntos", dict(nombre="Antes")); await self.hasta(e["id"], "apagado")
+        async def enciende(): await self.ok(ana, "POST", f"escritorios/{e['id']}/encender"); await self.hasta(e["id"], "listo"); await self.quieto()
+        await enciende(); t = (await self.ok(doc, "POST", "tareas", dict(titulo="T", recoge=True, escritorios=[e["id"]], limite=time.time() + 60)))["id"]; await self.ok(doc, "POST", f"tareas/{t}/repartir"); await self.quieto()
+        ver = lambda: self.p.a.uno("SELECT reparto, entrega FROM tarea_para"); self.assertEqual(ver()["reparto"], "hecho")
+        await self.ok(ana, "POST", f"escritorios/{e['id']}/apagar"); await self.hasta(e["id"], "apagado"); self.assertEqual(ver()["reparto"], "hecho")      # apagar no cambia nada
+        p = (await self.ok(doc, "GET", f"discos/{e['id']}"))["puntos"][0]["id"]
+        shutil.rmtree(Invitado.casa / e["uuid"]); await self.ok(ana, "POST", f"discos/{e['id']}/puntos/{p}/volver"); await self.hasta(e["id"], "apagado"); self.assertEqual(ver()["reparto"], "pendiente")
+        self.p.a.hacer("UPDATE tareas SET limite=?", time.time() - 1); await self.c.tarea_tareas(); self.assertEqual(ver(), {"reparto": "pendiente", "entrega": "pendiente"})      # aun así cuenta para el plazo
+        await enciende(); await self.quieto(); self.assertTrue((Invitado.casa / e["uuid"] / "T/Entregar").is_dir()); self.assertEqual(ver(), {"reparto": "hecho", "entrega": "vacia"})
+
     async def test_copias_que_fallan_y_caidas(self):
         await self.configurar(); doc, _ = await self.docente("doc", "G"); ana, a = await self.alum("ana"); i = await self.desplegar(doc); e = self.de(i, a)[0]; Invitado.mudo.add(e["uuid"])
         t = (await self.ok(doc, "POST", "tareas", dict(titulo="T", recoge=True, escritorios=[e["id"]])))["id"]; await self.ok(doc, "POST", f"tareas/{t}/repartir"); await self.quieto()
