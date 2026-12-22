@@ -201,4 +201,4 @@ Las de navegador necesitan Playwright en `~/vdi/venv-pruebas`; ese entorno se bo
 
 ## De terceros
 
-noVNC 1.7.0 (MPL-2.0; lo baja `instalar.sh` a `web/novnc` y no se guarda en este repositorio), Montserrat (OFL 1.1). Sus licencias están junto a los archivos. El arranque UEFI usa el OVMF de Ubuntu (edk2, BSD-2-Clause-Patent; licencia en `/usr/share/doc/ovmf-generic/copyright`), al que `vdi/firmware.py` cambia solo el logotipo en el propio servidor. La interfaz sigue de cerca el diseño de la de IsardVDI 3 (disposición, paleta y tipografía), escrita desde cero: no contiene su código, logotipo, iconos ni imágenes.
+noVNC 1.7.0 (MPL-2.0; lo baja `instalar.sh` a `web/novnc` y no se guarda en este repositorio), Montserrat (OFL 1.1). Sus licencias están junto a los archivos. El arranque UEFI usa el OVMF de Ubuntu (edk2, BSD-2-Clause-Patent; licencia en `/usr/share/doc/ovmf-generic/copyright`), al que `vdi/firmware.py` cambia solo el logotipo en el propio servidor. El código de la interfaz está escrito desde cero.
