@@ -6,3 +6,4 @@ import "./almacenaje.js";
 import "./visores.js";
 import "./clase.js";
 import "./recursos.js";
+import "./entregas.js";
