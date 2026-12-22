@@ -1,4 +1,4 @@
-import { adorno, icono, marca } from "./dibujos.js";
+import { adorno, icono, marca, portada } from "./dibujos.js";
 // Piezas comunes de la interfaz. Las usan app.js y todas las partes de web/partes/.
 export const app = document.getElementById("app"), avisos = document.getElementById("avisos");
 export let yo = null, datos = null;         // quien ha entrado y la última respuesta de /api/estado. Solo se leen; los cambia app.js
@@ -19,6 +19,7 @@ export const ganchos = {
   plantilla: [],  // (p) => [[texto, hacer, peligro?]]   menú de una plantilla
   persona: [],    // (p) => [[texto, hacer, peligro?]]   menú de una cuenta
   cuenta: [],     // () => nodos                         apartados de «Mi cuenta»
+  puerta: [],     // async (respuesta de /api/yo) => true si ha pintado otra página en lugar de la entrada o del portal
   entrada: [],    // async () => nodos                   debajo del formulario de entrada
   datos: [],      // () => void                          tras cada actualización del estado
 };
@@ -26,6 +27,7 @@ export const junta = (g, ...a) => ganchos[g].flatMap((f) => f(...a) || []);
 let alRefrescar = async () => {}, alPintar = () => {}, alCaducar = () => {};
 export const conectar = (x) => { alRefrescar = x.refrescar; alPintar = x.pintar; alCaducar = x.caducar; };
 export const refrescar = () => alRefrescar();
+export const reiniciar = () => alCaducar();     // vuelve a preguntar quién eres y pinta lo que toque
 export const pintar = (forzar = true) => alPintar(forzar);
 // Todo el texto entra como nodo de texto: nada de lo que escriba un usuario se interpreta como HTML.
 export function h(etiqueta, props = {}, ...hijos) {
@@ -50,7 +52,7 @@ export async function api(ruta, metodo = "GET", cuerpo) {
   } catch { throw new Error("No hay conexión con el portal."); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
-    if (r.status === 401 && yo) { yo = null; alCaducar(); }
+    if ((r.status === 401 || d.pendiente) && yo) { yo = null; alCaducar(); }
     throw new Error(d.error || "No se ha podido completar.");
   }
   return d;
@@ -60,6 +62,13 @@ export async function intentar(f, bien) {
 }
 export const gb = (mib) => (mib / 1024).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB";
 export const logo = () => h("div", { class: "logo" }, marca(), "Pupitre");
+
+// Páginas fuera del portal: entrada, primer acceso, contraseña nueva…
+export const puerta = (titulo, texto, f, mas) => { document.title = titulo + " · Pupitre"; app.replaceChildren(h("div", { class: "puerta" }, h("div", { class: "arte" }, portada("pupitre-entrada", 0)), h("div", { class: "dentro" }, h("div", { class: "caja" }, logo(), h("h1", {}, titulo), texto && h("p", { class: "tenue" }, texto), f, mas || "")))); f.querySelector("input")?.focus(); };
+let politica = "";
+export const ponerPolitica = (x) => { politica = x || ""; };
+export const nuevaClave = () => ({ type: "password", minlength: 10, autocomplete: "new-password", ayuda: politica || "Al menos 10 caracteres." });
+export function repetida(d, a, b) { if (d[a] !== d[b]) throw new Error("Las dos contraseñas no coinciden."); }
 
 // Formularios: campo = [nombre, etiqueta, props o lista de opciones]
 export function campo([nombre, etiqueta, p = {}]) {

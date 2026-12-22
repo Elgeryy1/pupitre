@@ -3,7 +3,7 @@ import asyncio, contextlib, logging, re, time, unicodedata
 from aiohttp import web
 from . import Parte
 from .. import csvs, cuotas, historial, permisos
-from ..almacen import Problema, clave_temporal, texto
+from ..almacen import EXTERNA, Problema, clave_temporal, texto
 
 log = logging.getLogger("vdi")
 POLITICA = {"largo": 10, "minuscula": False, "mayuscula": False, "numero": False, "simbolo": False, "sin_usuario": True, "dias": 0}
@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         self.a.hacer("UPDATE accesos SET direccion=? WHERE huella=?", str(r.remote or "")[:64], historial.huella(ficha))
         p = self.a.uno("SELECT * FROM personas WHERE id=?", persona)
         dias = self.politica(p["categoria"])["dias"]
-        if dias and (p["clave_desde"] or p["creado"]) < time.time() - dias * 86400:
+        if dias and p["clave"] != EXTERNA and (p["clave_desde"] or p["creado"]) < time.time() - dias * 86400:
             self.a.hacer("UPDATE personas SET cambiar=1 WHERE id=?", persona)
 
     def al_borrar_persona(self, p, heredero):
@@ -745,11 +745,13 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         self.a.hacer("UPDATE sesiones SET caduca=? WHERE huella=?", time.time() + dura, historial.huella(ficha))
         self.a.hacer("UPDATE accesos SET direccion=? WHERE huella=?", str(r.remote or "")[:64], historial.huella(ficha))
         res = web.json_response({"ok": True})
-        res.set_cookie(self.w.GALLETA, ficha, max_age=int(dura), httponly=True, samesite="Strict", path="/", secure=r.headers.get("X-Forwarded-Proto") == "https")
+        res.set_cookie(self.w.GALLETA, ficha, max_age=int(dura), httponly=True, samesite="Strict", path="/", secure=self.w.segura(r))
         return res
 
     async def ver_como(self, r):
         p, yo = self.p.otra(r), self.yo(r)
+        if r[self.w.API]:
+            raise Problema("Esto solo se puede hacer desde el portal, no con una clave de API.", 403)
         if p["rol"] == "admin":
             raise Problema("No se puede ver el portal como otra cuenta de administración.", 403)
         if not p["activa"]:
