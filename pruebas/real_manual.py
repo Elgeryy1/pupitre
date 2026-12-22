@@ -114,7 +114,7 @@ with sync_playwright() as pw:
         a.get_by_label("Contraseña", exact=True).fill(CLAVE); a.get_by_label("Repite la contraseña").fill(CLAVE); a.get_by_role("button", name="Crear cuenta y entrar").click()
         falta = a.locator(".pendientes"); expect(falta).to_be_visible(); expect(falta.locator(".hecha")).to_have_count(1); ok("administración ve lo que falta: solo la plantilla está hecha", True); foto(a, "01-admin-primera")
         PAGINAS.update({p["id"]: p for p in pide(a, "manual")[1]["paginas"]}); ok("hay páginas", len(PAGINAS) >= 16, len(PAGINAS))
-        falta.get_by_role("link", name="Cómo se hace: cuentas del alumnado").click(); expect(a.get_by_role("heading", name="Dar de alta un curso entero")).to_be_focused(); foto(a, "02-pagina-admin")
+        falta.locator("li", has_text="Cuentas del alumnado").get_by_role("link", name="Cómo se hace").click(); expect(a.get_by_role("heading", name="Dar de alta un curso entero")).to_be_focused(); foto(a, "02-pagina-admin")
 
         va(a, "personas"); a.get_by_role("link", name="Ayuda de esta pantalla").click(); expect(a.locator("#ayuda-titulo")).to_have_text("Dar de alta un curso entero"); ok("el «?» abre la página que toca", True)
         va(a, "personas"); pulsa(a, "alta-curso", "CSV"); pulsa(a, "alta-curso", "Crear cuentas desde un CSV")
@@ -129,7 +129,7 @@ with sync_playwright() as pw:
 
         va(a, "copias"); pulsa(a, "copias", "Ajustes"); ve(a, "copias", "Hacer copias automáticas", "Carpeta del servidor", "Copias que se conservan"); a.get_by_label("Hacer copias automáticas").check(); pulsa(a, "copias", "Guardar"); a.wait_for_timeout(800)
         pulsa(a, "copias", "Hacer una copia ahora"); ve(a, "copias", "Completa", s=400); pulsa(a, "copias", "Más opciones"); ve(a, "copias", "Comprobar que está bien", "Recuperar un escritorio", "Cómo rehacer el portal entero"); foto(a, "04-copias")
-        va(a); espera(lambda: a.wait_for_timeout(300) or falta.locator(".hecha").count() == 4, 15); ok("cuentas y copias se marcan solas; el correo no", falta.locator(".hecha").count() == 4 and falta.get_by_role("link", name="Hacerlo: correo").is_visible(), falta.locator(".hecha").count()); foto(a, "05-admin-casi")
+        va(a); espera(lambda: a.wait_for_timeout(300) or falta.locator(".hecha").count() == 4, 15); ok("cuentas y copias se marcan solas; el correo no", falta.locator(".hecha").count() == 4 and falta.locator("li", has_text="Correo").get_by_role("link", name="Hacerlo").is_visible(), falta.locator(".hecha").count()); foto(a, "05-admin-casi")
 
         va(a, "acceso"); ve(a, "acceso", "Dirección y cifrado", "Correo", "Formas de entrar", "Añadir", "Mantenimiento", "Contraseña del portal", "Activa"); pulsa(a, "acceso", "Cambiar dirección"); ve(a, "acceso", "Guardar"); cierra(a)
         pulsa(a, "acceso", "Configurar"); q = a.get_by_role("dialog"); q.get_by_label("Servidor").fill("127.0.0.1"); q.get_by_label("Puerto").fill("9"); q.get_by_label("Conexión").select_option("no"); q.get_by_label("Remitente").fill("pupitre@centro.test"); pulsa(a, "acceso", "Guardar"); a.wait_for_timeout(800)
