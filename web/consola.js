@@ -8,7 +8,7 @@ import { descargar, dialogo, h } from "./nucleo.js";
 import { preparar } from "./partes/consola.js";
 import { Sonido } from "./partes/sonido.js";
 import { escribir, pulsar, tactil } from "./partes/teclado.js";
-import { COMO, ayudaDe } from "./partes/visores-ayuda.js";
+import { COMO, ayudaDe, recordar } from "./partes/visores-ayuda.js";
 const $ = (i) => document.getElementById(i);
 // Dos formas de llegar: con cuenta (/consola?id=…) o con un enlace directo (/enlace#ficha), que solo deja encender, ver y reiniciar.
 const libre = location.pathname === "/enlace", ficha = libre ? location.hash.slice(1) : "", id = new URLSearchParams(location.search).get("id") || "";
@@ -178,7 +178,7 @@ function otrasFormas() {
   $("otros").hidden = !l.length;
 }
 async function abrirCon(v) {
-  try { const d = await api(`visores/${encodeURIComponent(id)}/${v}`, "POST"); descargar(d.nombre, d.contenido, d.tipo); localStorage.setItem("visor-" + yo.id, v); panel("opciones", false); ayudaDe(v, d.nombre); }
+  try { const d = await api(`visores/${encodeURIComponent(id)}/${v}`, "POST"); descargar(d.nombre, d.contenido, d.tipo); recordar(yo.id, id, v); panel("opciones", false); ayudaDe(v, d.nombre); }
   catch (e) { const d = dialogo("No se ha podido abrir", h("p", {}, e.message), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar"))); }
 }
 $("reinicio").onclick = () => {
