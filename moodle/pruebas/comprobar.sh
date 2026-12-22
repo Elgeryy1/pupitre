@@ -8,9 +8,9 @@ docker build -q -t "$IMG" -f "$AQUI/pruebas/Dockerfile" "$AQUI/pruebas" >/dev/nu
 limpiar() { docker rm -fv "$N-web" "$N-datos" >/dev/null 2>&1 || true; docker network rm "$N" >/dev/null 2>&1 || true; }
 limpiar; trap limpiar EXIT
 docker network create "$N" >/dev/null
-docker run -d --name "$N-datos" --network "$N" --network-alias datos --memory 512m --tmpfs /var/lib/postgresql/data -e POSTGRES_USER=moodle -e POSTGRES_DB=moodle -e POSTGRES_PASSWORD=pruebas \
+docker run -d --name "$N-datos" --network "$N" --network-alias datos --memory 384m --tmpfs /var/lib/postgresql/data -e POSTGRES_USER=moodle -e POSTGRES_DB=moodle -e POSTGRES_PASSWORD=pruebas \
   "$(sed -n 's/^ *image: \(postgres.*\)/\1/p' "$AQUI/compose.yml")" -c fsync=off -c max_connections=30 >/dev/null
-docker run -d --name "$N-web" --network "$N" --memory 3g -e AULA_BD_CLAVE=pruebas "$IMG" sleep infinity >/dev/null
+docker run -d --name "$N-web" --network "$N" --memory 1100m -e AULA_BD_CLAVE=pruebas "$IMG" sleep infinity >/dev/null
 for p in theme_pupitre:theme/pupitre assignsubmission_pupitre:mod/assign/submission/pupitre; do
   docker exec -u root "$N-web" rm -rf "/var/www/moodle/public/${p#*:}"
   docker cp -q "$AQUI/plugins/${p%%:*}" "$N-web:/var/www/moodle/public/${p#*:}"

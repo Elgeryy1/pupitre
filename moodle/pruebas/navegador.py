@@ -1,4 +1,4 @@
-"""Recorre el aula de demostración como docente y como alumnado, con un navegador de verdad. Antes: aula.sh quitar --borrar-datos y aula.sh demo.
+"""Recorre el aula de demostración como docente y como alumnado, con un navegador de verdad. Necesita un aula recién hecha: no lo pases sobre una que tenga cursos de verdad.
 Uso: python navegador.py <carpeta para las capturas> [axe.min.js]. Necesita Playwright. Lee las contraseñas de aula.env y no las enseña."""
 import os, pathlib, re, sys
 from playwright.sync_api import expect, sync_playwright
@@ -10,24 +10,31 @@ ENV = dict(re.findall(r"^(\w+)='(.*)'$", (pathlib.Path(os.environ.get("AULA_CONF
 URL = ENV["AULA_URL"]
 CLAVES = {"admin": ENV["AULA_ADMIN_CLAVE"], "docente": ENV["AULA_CLAVE_DOCENTE"]}
 PC, MOVIL = {"viewport": {"width": 1280, "height": 800}}, {"viewport": {"width": 390, "height": 844}, "is_mobile": True, "has_touch": True, "device_scale_factor": 2}
-problemas = []
+problemas, actual = [], None
 
 
-def foto(pg, nombre, entera=False):
+def foto(pg, nombre, entera=False, tabla=False):
+    """tabla: la de calificar es más ancha que la pantalla en el propio Moodle, también con Boost."""
     pg.wait_for_load_state("networkidle")
     ancho = pg.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
-    if ancho > 1:
+    if ancho > 1 and not tabla:
         problemas.append(f"{nombre}: la página se sale {ancho} px de ancho")
     if AXE:
         pg.add_script_tag(path=AXE)
         for v in pg.evaluate("axe.run(document, {runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']}).then(r => r.violations.map(v => [v.id, v.nodes.map(n => n.target.join(' ') + ' | ' + (n.any[0]?.message ?? '')).slice(0, 4)]))"):
             problemas.append(f"{nombre}: axe {v[0]}: {v[1]}")
-    pg.screenshot(path=FOTOS / f"{nombre}.png", full_page=entera)
+    tamano = pg.viewport_size
+    if entera:              # se estira la ventana: en una captura de página completa lo que está fijo sale flotando en medio
+        pg.set_viewport_size({**tamano, "height": min(4000, pg.evaluate("Math.max(document.documentElement.scrollHeight, document.querySelector('#page')?.scrollHeight + 90 || 0)"))})
+        pg.wait_for_timeout(300)
+    pg.screenshot(path=FOTOS / f"{nombre}.png")
+    pg.set_viewport_size(tamano)
 
 
 def entra(nav, quien, forma, oscuro=False):
+    global actual
     c = nav.new_context(locale="es-ES", color_scheme="dark" if oscuro else "light", **forma)
-    pg = c.new_page()
+    pg = actual = c.new_page()
     pg.on("pageerror", lambda e: problemas.append(f"{quien}: error de JavaScript: {e}"))
     pg.goto(URL + "/login/index.php")
     pg.fill("#username", quien)
@@ -58,14 +65,12 @@ def entrega(pg):
     pg.wait_for_url("**action=editsubmission**")
 
 
-with sync_playwright() as pw:
-    nav = pw.chromium.launch()
+def recorre(pw):
+    nav = pw.chromium.launch(executable_path=os.environ.get("NAVEGADOR") or str(pathlib.Path.home() / ".cache/ms-playwright/chromium-1248/chrome-linux64/chrome"), args=["--no-sandbox"] if os.environ.get("SIN_CAJA") else [])
     for nombre, forma in (("ordenador", PC), ("movil", MOVIL)):
         pg = nav.new_context(locale="es-ES", **forma).new_page()
         pg.goto(URL)
-        foto(pg, f"01-portada-{nombre}")
-        pg.get_by_role("link", name="Entrar").first.click()
-        foto(pg, f"02-entrar-{nombre}")
+        foto(pg, f"01-entrar-{nombre}")
 
     # Alumno, en el ordenador
     pg = entra(nav, "alumno1", PC)
@@ -101,6 +106,12 @@ with sync_playwright() as pw:
     expect(pg.get_by_text("Máquina entregada").first).to_be_visible(timeout=60000)
     foto(pg, "08-entregada-movil", True)
 
+    pg.goto(URL + "/my/courses.php?lang=ca")
+    expect(pg.get_by_role("heading", name="Els meus cursos")).to_be_visible()
+    tarea(pg)
+    expect(pg.get_by_text("El teu escriptori").first).to_be_visible()
+    foto(pg, "09-en-catalan-movil")
+
     # Tarea con plantilla: el escritorio se prepara desde Moodle
     pg = entra(nav, "alumno3", MOVIL)
     tarea(pg, "Servidor web con plantilla")
@@ -114,7 +125,7 @@ with sync_playwright() as pw:
     tarea(pg)
     foto(pg, "12-docente-tarea-ordenador")
     pg.goto(pg.url + "&action=grading")
-    foto(pg, "13-entregas-ordenador")
+    foto(pg, "13-entregas-ordenador", tabla=True)
     fila = pg.locator("tr", has_text="Jan Serra")
     with pg.expect_popup() as v:
         fila.get_by_role("link", name="Abrir la máquina").click()
@@ -122,16 +133,20 @@ with sync_playwright() as pw:
     v.value.fill("textarea", "La docente toca su copia")
     v.value.click("button")
     v.value.close()
-    fila.get_by_role("link", name="Calificación").first.click()
+    menu = fila.locator(".action-menu", has=pg.locator("a[href*='action=grader']")).first
+    menu.locator("[data-bs-toggle=dropdown], .dropdown-toggle").first.click()
+    menu.locator("a[href*='action=grader']").first.click()
+    pg.wait_for_url("**action=grader**")
     expect(pg.get_by_role("link", name="Abrir la máquina")).to_be_visible()
     foto(pg, "14-calificar-ordenador")
     pg.fill("#id_grade", "8")
     pg.get_by_role("button", name="Guardar cambios").first.click()
-    pg.get_by_text("Los cambios se han guardado").first.wait_for(timeout=15000)
+    expect(pg.locator(".submissiongraded")).to_be_visible(timeout=15000)
+    expect(pg.locator("#id_grade")).to_have_value("8,00")
     pg = entra(nav, "docente", MOVIL)
     tarea(pg)
     pg.goto(pg.url + "&action=grading")
-    foto(pg, "13-entregas-movil")
+    foto(pg, "13-entregas-movil", tabla=True)
 
     pg = entra(nav, "alumno1", PC)
     tarea(pg)
@@ -149,5 +164,14 @@ with sync_playwright() as pw:
     foto(pg, "16-conexion-ordenador", True)
     nav.close()
 
+
+with sync_playwright() as pw:
+    try:
+        recorre(pw)
+    except Exception:
+        if actual:
+            actual.screenshot(path=FOTOS / "fallo.png", full_page=True)
+            print("Se ha parado en", actual.url, *problemas, sep="\n- ")
+        raise
 print(f"Recorrido completo. {len(problemas)} cosas que mirar.", *problemas, sep="\n- ")
 sys.exit(bool(problemas))

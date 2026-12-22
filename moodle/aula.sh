@@ -2,6 +2,7 @@
 # Pupitre Aula: Moodle oficial con el tema y la entrega de máquinas de Pupitre. Necesita Docker con compose.
 # Uso: aula.sh levantar | demo | actualizar | copia | parar | quitar --borrar-datos | paquetes | orden ...
 # Dirección: AULA_URL (http://127.0.0.1:8150 si no se dice) y, detrás de un servidor con HTTPS, AULA_PROXY=1. Escucha solo en 127.0.0.1, puerto AULA_PUERTO.
+# Para una segunda instalación en el mismo equipo: AULA_PROYECTO, AULA_CONFIG, AULA_PUERTO, AULA_URL y DOBLE_PUERTO distintos.
 # Las contraseñas se generan la primera vez en ~/.config/pupitre-aula/aula.env. Nunca van a Git.
 set -euo pipefail
 AQUI=$(cd "$(dirname "$0")" && pwd); GUARDA=${AULA_CONFIG:-$HOME/.config/pupitre-aula}; CLAVES=$GUARDA/aula.env
@@ -9,12 +10,12 @@ umask 077; mkdir -p "$GUARDA"
 azar() { local x; x=$(od -An -N18 -tx1 /dev/urandom | tr -d ' \n'); printf '%s' "$x"; }
 apunta() { [ -f "$CLAVES" ] && grep -q "^$1=" "$CLAVES" || printf "%s='%s'\n" "$1" "$2" >> "$CLAVES"; }
 apunta AULA_BD_CLAVE "$(azar)"
-apunta AULA_URL "${AULA_URL:-http://127.0.0.1:8150}"; apunta AULA_PUERTO "${AULA_PUERTO:-8150}"; apunta AULA_PROXY "${AULA_PROXY:-}"
+apunta AULA_URL "${AULA_URL:-http://127.0.0.1:8150}"; apunta AULA_PUERTO "${AULA_PUERTO:-8150}"; apunta AULA_PROXY "${AULA_PROXY:-}"; apunta DOBLE_PUERTO "${DOBLE_PUERTO:-8147}"
 # Moodle pide mayúscula, minúscula, cifra y signo.
 apunta AULA_ADMIN_CLAVE "Aa1-$(azar)"; apunta AULA_CLAVE_DOCENTE "Aa1-$(azar)"; apunta AULA_CLAVE_ALUMNADO "Aa1-$(azar)"
 apunta AULA_CONEXION "moodle-$(azar | cut -c1-12)"; apunta AULA_SECRETO "$(azar)$(azar)"
 set -a; . "$CLAVES"; set +a
-dc() { docker compose -f "$AQUI/compose.yml" "$@"; }
+dc() { docker compose -p "${AULA_PROYECTO:-pupitremoodle}" -f "$AQUI/compose.yml" "$@"; }
 php() { dc exec -T -e AULA_ADMIN_CLAVE -e AULA_CLAVE_DOCENTE -e AULA_CLAVE_ALUMNADO -e PUPITRE_URL -e PUPITRE_URL_PUBLICA -e AULA_CONEXION -e AULA_SECRETO web php "$@"; }
 ADMIN=/var/www/moodle/admin/cli
 construir() { dc build web; }
@@ -62,5 +63,5 @@ case "${1:-}" in
       git -C "$AQUI/plugins/$p" archive --format=zip --prefix=pupitre/ -o "$AQUI/paquetes/$p.zip" HEAD .
     done; ls -l "$AQUI/paquetes";;
   orden) shift; php "$@";;
-  *) sed -n '2,5p' "$0"; exit 1;;
+  *) sed -n '2,6p' "$0"; exit 1;;
 esac

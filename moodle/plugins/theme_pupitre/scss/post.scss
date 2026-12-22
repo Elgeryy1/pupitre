@@ -20,18 +20,58 @@
     font-display: swap;
 }
 
+// The design system of Moodle has its own tokens, and its components do not read the variables of Boost.
+:root,
+[data-bs-theme] {
+    --mds-font-family-base: Montserrat;
+    --mds-typography-font-family-sans-serif: Montserrat;
+}
+
+:root:not([data-bs-theme="dark"]) {
+    --mds-bg-surface-strong: #{$gray-200};
+    --mds-bg-surface-subtle: #{$gray-100};
+    --mds-bg-nav-pill-hover: #{$pupitre-active};
+    --mds-bg-nav-pill-pressed: #{$pupitre-active};
+    --mds-bg-nav-pill-selected: #{$pupitre-active};
+    --mds-bg-interactive-primary-default: var(--bs-primary);
+    --mds-border-interactive-primary-default: var(--bs-primary);
+    --mds-focus-default: #0a7f8c;
+    --mds-text-default: #{$pupitre-ink};
+    --mds-text-emphasis: #{$pupitre-ink};
+    --mds-text-link-primary-default: var(--bs-link-color);
+    --mds-text-muted: #{$gray-600};
+    --mds-text-subtle: #{$gray-700};
+}
+
+[data-bs-theme="dark"] {
+    --bs-link-color: #7fd0c6;
+    --bs-link-color-rgb: 127, 208, 198;
+    --bs-link-hover-color: #a3e2da;
+    --bs-link-hover-color-rgb: 163, 226, 218;
+    --mds-text-link-primary-default: #7fd0c6;
+    --mds-text-link-primary-hover: #a3e2da;
+}
+
 // Bar at the top.
 .navbar.fixed-top {
     background-color: $pupitre-bar !important; /* stylelint-disable-line declaration-no-important */
     border-bottom: 1px solid $pupitre-line;
     box-shadow: none;
 
+    @include dark-mode {
+        background-color: #0d1517 !important; /* stylelint-disable-line declaration-no-important */
+        border-color: #34464c;
+    }
+
     .primary-navigation .navigation .nav-link {
         font-weight: 600;
     }
 
     .navbar-brand .logo {
+        height: 38px;
         max-height: 38px;
+        width: auto;
+        min-width: 38px;
     }
 }
 
@@ -68,6 +108,30 @@
 // The stripe that Pupitre puts on the desktop of each person.
 .assignsubmission_pupitre-card {
     border-left: 9px solid $pupitre-turquoise;
+}
+
+// On a phone, what matters of the submission is on the right side of the table.
+@include media-breakpoint-down(sm) {
+    .submissionstatustable th.cell {
+        width: 7.5rem;
+        overflow-wrap: anywhere;
+    }
+
+    // Long dates, such as the ones in Catalan, do not fit in one line.
+    .path-mod .activity-dates {
+        grid-template-columns: 1fr;
+    }
+
+    .path-mod .activity-dates .date-item {
+        flex-wrap: wrap;
+        white-space: normal;
+    }
+}
+
+// Links within a sentence, told apart by more than their colour.
+#page-footer a,
+.logininfo a {
+    text-decoration: underline;
 }
 
 // Keyboard.
@@ -164,5 +228,14 @@ body.pagelayout-login #page {
         color: #fbf8ec;
         margin: 0;
         text-align: left;
+
+        img {
+            width: 100%;
+            height: auto;
+        }
+    }
+
+    .login-form-username .form-control {
+        width: 100%;
     }
 }

@@ -102,6 +102,7 @@ $string['publicurl'] = 'Dirección para los navegadores';
 $string['publicurl_desc'] = 'Solo si las personas llegan a Pupitre por otra dirección.';
 $string['pupitre'] = 'Máquina virtual';
 $string['pupitresays'] = 'Pupitre dice: {$a}';
+$string['receipt'] = 'Recibo';
 $string['receiptfilename'] = 'recibo.txt';
 $string['requestedon'] = 'Entregada';
 $string['retry'] = 'Volver a intentarlo';

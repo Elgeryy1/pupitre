@@ -29,8 +29,9 @@
 }}
 <div class="login-layout-left-content theme-pupitre-login">
     {{^leftinstructions}}
-        <h2 class="h3">{{#str}} logintitle, theme_pupitre {{/str}}</h2>
-        <p class="mb-0">{{#str}} logintext, theme_pupitre {{/str}}</p>
+        <img src="{{{config.wwwroot}}}/theme/pupitre/pix/aula.svg" alt="" width="480" height="320">
+        <p class="h3 mt-4">{{#str}} welcome, theme_pupitre {{/str}}</p>
+        <p class="mb-0">{{#str}} welcometext, theme_pupitre {{/str}}</p>
     {{/leftinstructions}}
     {{#leftinstructions}}<div class="text-start">{{{leftinstructions}}}</div>{{/leftinstructions}}
 </div>

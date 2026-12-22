@@ -29,7 +29,9 @@ final class theme_test extends \advanced_testcase {
     public function test_styles_compile(): void {
         $this->resetAfterTest();
         set_config('brandcolor', '#123456', 'theme_pupitre');
-        $css = \theme_config::load('pupitre')->get_css_content();
+        $theme = \theme_config::load('pupitre');
+        $this->assertSame([], $theme->yuicssmodules);
+        $css = $theme->get_css_content();
         $this->assertStringContainsString('.theme-pupitre-hero', $css);
         $this->assertStringContainsString('#123456', $css);
     }

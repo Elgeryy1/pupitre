@@ -24,7 +24,7 @@
     * desktop - Name of the desktop, or nothing with anonymous marking.
     * reason - Why it failed.
     * requested, frozen, size, expires, hash, shorthash - Receipt.
-    * canopen, openurl - For whoever grades.
+    * grader, canopen, openurl - For whoever grades.
     * elsewhere - The machine is in a Pupitre that is not connected to this site.
     * retryurl - For the student, if it failed.
 
@@ -42,6 +42,7 @@
         "expires": "12 April 2026",
         "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
         "shorthash": "9f86 d081 884c 7d65",
+        "grader": true,
         "canopen": true,
         "openurl": "#",
         "elsewhere": false
@@ -74,6 +75,8 @@
             </p>
         {{/canopen}}
         {{#elsewhere}}<p class="mb-1">{{#str}} elsewhere, assignsubmission_pupitre {{/str}}</p>{{/elsewhere}}
+        {{! The table for grading has one row per person: there, the receipt opens when it is needed. }}
+        {{#grader}}<details><summary>{{#str}} receipt, assignsubmission_pupitre {{/str}}</summary>{{/grader}}
         <dl class="assignsubmission_pupitre-receipt mb-0">
             <div><dt>{{#str}} requestedon, assignsubmission_pupitre {{/str}}</dt><dd>{{requested}}</dd></div>
             <div><dt>{{#str}} frozenon, assignsubmission_pupitre {{/str}}</dt><dd>{{frozen}}</dd></div>
@@ -90,5 +93,6 @@
                 </dd>
             </div>
         </dl>
+        {{#grader}}</details>{{/grader}}
     {{/stored}}
 </div>

@@ -102,6 +102,7 @@ $string['publicurl'] = 'Adreça per als navegadors';
 $string['publicurl_desc'] = 'Només si les persones arriben al Pupitre per una altra adreça.';
 $string['pupitre'] = 'Màquina virtual';
 $string['pupitresays'] = 'El Pupitre diu: {$a}';
+$string['receipt'] = 'Rebut';
 $string['receiptfilename'] = 'rebut.txt';
 $string['requestedon'] = 'Lliurada';
 $string['retry'] = 'Tornar-ho a provar';

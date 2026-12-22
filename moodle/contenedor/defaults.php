@@ -4,8 +4,8 @@ defined('MOODLE_INTERNAL') || die();
 
 $defaults['moodle']['theme'] = 'pupitre';
 $defaults['moodle']['enabledashboard'] = 0;
+$defaults['moodle']['enablemycourses'] = 1;
 $defaults['moodle']['defaulthomepage'] = 3; // Mis cursos.
-$defaults['moodle']['enablemyhome'] = 1; // La portada, para quien aún no ha entrado.
 $defaults['moodle']['noreplyaddress'] = 'noreply@example.com';
 $defaults['moodle']['frontpageloggedin'] = [];
 $defaults['moodle']['frontpage'] = [];

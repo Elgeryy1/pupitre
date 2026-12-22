@@ -56,6 +56,7 @@ class machine implements \renderable, \templatable {
             'failed' => $row->status === delivery::FAILED,
             'reason' => $row->message,
             'stored' => (bool) $row->timefrozen,
+            'grader' => $grader,
             'desktop' => $row->timefrozen ? $row->deliveryname : $row->desktopname,
         ];
         if ($grader && $this->assign->is_blind_marking()) {

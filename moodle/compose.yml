@@ -9,13 +9,14 @@ x-comun: &comun
 
 x-moodle: &moodle
   <<: *comun
-  image: pupitremoodle:5.3.2
+  image: ${AULA_IMAGEN:-pupitremoodle:5.3.2}
   build: .
   user: www-data
   cap_drop: [ALL]
   environment:
     AULA_URL: ${AULA_URL:-http://127.0.0.1:8150}
     AULA_PROXY: ${AULA_PROXY:-}
+    AULA_PUERTO: ${AULA_PUERTO:-8150}
     AULA_BD_CLAVE: ${AULA_BD_CLAVE:?ejecuta aula.sh, que la genera}
   volumes: ["archivos:/var/moodledata"]
   depends_on: {datos: {condition: service_healthy}}
