@@ -17,6 +17,8 @@ if ! virsh vol-info --pool vdi $V >/dev/null 2>&1; then
   echo "plantilla copiada y comprobada"
 fi
 virsh vol-info --pool vdi $V
+# UEFI con nuestro logotipo. El portal también lo rehace solo si Ubuntu actualiza «ovmf»; si no se puede, arranca con el de Ubuntu.
+"$D/venv/bin/python" -c "from vdi.hardware import Taller; from vdi.motor import Motor; print('UEFI:', *Taller(Motor()).renovar_firmware())"
 [ "${1:-}" = "--sin-servicio" ] && exit 0
 mkdir -p "$HOME/.config/systemd/user"; cp vdi-portal.service "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload; systemctl --user enable --quiet vdi-portal; systemctl --user restart vdi-portal

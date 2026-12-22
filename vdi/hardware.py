@@ -1,12 +1,17 @@
 """Hardware de cada escritorio: perfiles de sistema, retoque del XML y lo que hace falta en el almacén (discos, NVRAM, TPM, medios)."""
-import libvirt, os, sqlite3, sys
+import hashlib, libvirt, logging, os, sqlite3, sys, threading
 from xml.etree import ElementTree as ET
+from . import firmware
 from .almacen import Problema
 from .motor import permisos_plantilla
 
+log = logging.getLogger("vdi")
 SIN = "sin-plantilla"       # fila fija de «plantillas» para lo creado desde un medio: así nadie tiene que tratar un hueco
 OVMF = "/usr/share/OVMF/"
 FIRMWARE = {"bios": None, "uefi": ("OVMF_CODE_4M.fd", "OVMF_VARS_4M.fd"), "segura": ("OVMF_CODE_4M.ms.fd", "OVMF_VARS_4M.ms.fd")}
+LOGO = os.path.join(os.path.dirname(__file__), "arranque.bmp")          # lo dibuja plantilla/logo_arranque.py
+# Con «base-» lo quita desinstalar.sh y no sale como disco suelto. El nombre lleva la huella del OVMF de Ubuntu y del logotipo.
+CON_LOGO = "base-uefi-"
 BUSES, TARJETAS, VIDEOS, ARRANQUES = ("virtio", "sata"), ("virtio", "e1000e"), ("virtio", "vga", "qxl"), ("disco", "cd")
 MAX_MEDIOS = 4
 # Windows no trae controladores virtio: disco SATA, tarjeta Intel y vídeo estándar funcionan desde el instalador.
@@ -49,7 +54,7 @@ def _sub(padre, etiqueta, texto=None, **atributos):
     return x
 
 
-def vestir(e, raiz, disco2=None, medios=(), nvram=None):
+def vestir(e, raiz, disco2=None, medios=(), nvram=None, codigo=None):
     """Adapta el XML de serie (Linux con virtio) al equipo elegido. «medios»: (tipo, ruta) en orden de conexión."""
     disp, osx, rasgos = raiz.find("devices"), raiz.find("os"), raiz.find("features")
     disco, windows = disp.find("disk[@device='disk']"), e["so"].startswith("win")
@@ -84,9 +89,9 @@ def vestir(e, raiz, disco2=None, medios=(), nvram=None):
         m = disp.find("video/model"); m.attrib.clear()
         m.attrib.update(type=e["video"], heads="1", primary="yes", **({"vram": "65536"} if e["video"] == "vga" else {"ram": "65536", "vram": "65536", "vgamem": "32768"}))
     if FIRMWARE[e["firmware"]]:
-        codigo, variables = FIRMWARE[e["firmware"]]
+        original, variables = FIRMWARE[e["firmware"]]
         segura = e["firmware"] == "segura"
-        _sub(osx, "loader", OVMF + codigo, readonly="yes", secure="yes" if segura else "no", type="pflash")
+        _sub(osx, "loader", codigo or OVMF + original, readonly="yes", secure="yes" if segura else "no", type="pflash")
         _sub(osx, "nvram", nvram, template=OVMF + variables)
         if segura:
             _sub(rasgos, "smm", state="on")
@@ -131,7 +136,7 @@ class Volcado:
 class Taller:
     """Lo que esta parte necesita del almacén y de libvirt, siempre dentro del prefijo del motor."""
     def __init__(self, motor):
-        self.m = motor
+        self.m, self._probados, self._uno = motor, set(), threading.Lock()
 
     def crudo(self, nombre, tam, lectura=False):
         """Con «lectura» lo podrán abrir varias máquinas a la vez: QEMU debe poder leerlo sin que libvirt le cambie el dueño."""
@@ -148,6 +153,45 @@ class Taller:
         st.recvAll(lambda _s, dato, r: r.extend(dato), res)
         st.finish()
         return bytes(res)
+
+    def firmware(self, clase, ver=False):
+        """Ruta del OVMF de Ubuntu con nuestro logotipo. Se rehace solo cuando Ubuntu lo actualiza. Si algo falla se arranca con el original."""
+        original = OVMF + FIRMWARE[clase][0]
+        try:
+            with open(original, "rb") as f, open(LOGO, "rb") as g, open(firmware.__file__, "rb") as h:
+                fd, bmp, guion = f.read(), g.read(), h.read()
+            nombre = f"{CON_LOGO}{clase}-{hashlib.sha256(hashlib.sha256(fd).digest() + hashlib.sha256(bmp).digest() + guion).hexdigest()[:16]}.fd"
+            if ver:
+                return self.m.ruta_disco(nombre)
+            with self._uno:
+                p = self.m.pozo(); esta = nombre in p.listVolumes()
+                if esta and nombre in self._probados:
+                    return self.m.ruta_disco(nombre)
+                if esta:
+                    try:
+                        firmware.comprobar(fd, self.leer(nombre, 0, len(fd)), bmp)
+                    except Exception:
+                        p.storageVolLookupByName(nombre).delete(); esta = False     # se quedó a medio escribir
+                if not esta:
+                    dato = firmware.con_logo(fd, bmp)
+                    self.crudo(nombre, len(dato), lectura=True)
+                    v = self.volcar(nombre, 0, len(dato)); v.escribir(dato); v.cerrar()
+                    if self.leer(nombre, 0, len(dato)) != dato:
+                        raise OSError("la copia no coincide")
+                self._probados.add(nombre)
+                return self.m.ruta_disco(nombre)
+        except Exception:
+            log.exception("firmware con logotipo (%s): se usa el de Ubuntu", clase)
+            return original
+
+    def renovar_firmware(self):
+        """Deja hechos los dos y borra los de versiones anteriores que ya no usa ninguna máquina en marcha."""
+        rutas = [self.firmware(c) for c, x in FIRMWARE.items() if x]
+        en_uso = {ET.fromstring(d.XMLDesc(0)).findtext("os/loader") for d in self.m.c.listAllDomains()}
+        for v in self.m.pozo().listAllVolumes():
+            if v.name().startswith(CON_LOGO) and v.path() not in rutas and v.path() not in en_uso:
+                v.delete()
+        return rutas
 
     def preparar_nvram(self, e, nombre, de_plantilla=None):
         """Variables UEFI de esta generación del disco. Si no están, el equipo es nuevo o se ha restaurado: el TPM también empieza de cero."""

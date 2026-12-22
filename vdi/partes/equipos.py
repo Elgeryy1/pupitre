@@ -167,16 +167,16 @@ class Modulo(Parte):
 
     def dominio(self, e, raiz):
         e, ver = {**DE_SERIE, "disco2": "", "disco2_gb": 0, **e}, e.get("solo_ver")
-        disco2 = nvram = None
+        disco2 = nvram = codigo = None
         if e["disco2"]:
             if not ver:
                 self.m.disco_vacio(e["disco2"], e["disco2_gb"])
             disco2 = f"{CARPETA}/{e['disco2']}"
         if FIRMWARE[e["firmware"]]:
-            nvram = f"{CARPETA}/{e['nvram']}"
+            nvram, codigo = f"{CARPETA}/{e['nvram']}", self.t.firmware(e["firmware"], ver)
             if not ver:
                 self.t.preparar_nvram(e, e["nvram"], self.a.uno("SELECT nvram FROM plantillas WHERE id=?", e["plantilla"])["nvram"])
-        vestir(e, raiz, disco2, [(m["tipo"], f"{CARPETA}/{m['volumen']}") for m in self._conectados(e["id"])], nvram)
+        vestir(e, raiz, disco2, [(m["tipo"], f"{CARPETA}/{m['volumen']}") for m in self._conectados(e["id"])], nvram, codigo)
 
     def _conectados(self, i):
         return self.a.todos("SELECT m.* FROM escritorio_medios x JOIN medios m ON m.id=x.medio WHERE x.escritorio=? AND m.estado='listo' ORDER BY x.orden", i)

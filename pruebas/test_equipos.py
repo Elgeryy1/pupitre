@@ -28,6 +28,7 @@ class Almacen:
     def leer(self, n, desde, largo): return bytes(self.v[n][desde:desde + largo])
     def copiar(self, a, b): self.m.discos.add(b)
     def preparar_nvram(self, e, n, p=None): self.m.discos.add(n)
+    def firmware(self, clase, ver=False): return f"/d/{clase}.fd"
     def olvidar_tpm(self, u): self.tpm.append(u)
 
 
