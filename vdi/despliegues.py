@@ -179,7 +179,13 @@ class Despliegues:
     # Peticiones
     async def despliegue_nuevo(self, r):
         """Reparte escritorios: nombre, detalle, para [{con, valor}], piezas [{nombre, plantilla, ram, cpu, red}], visible, restaurable, encender."""
-        d, p = await self.cuerpo(r), self.quien(r)
+        d = await self.cuerpo(r)
+        i, res = self.desplegar(self.quien(r), d)
+        self.anotar(r, f"Crea el despliegue «{d['nombre']}», {plural(res['hechos'])}")
+        return web.json_response({"id": i, **res}, status=201)
+
+    def desplegar(self, p, d):
+        """(despliegue, {hechos, fallos}). También lo usan otras partes."""
         nombre, detalle = texto(d.get("nombre"), "el nombre", 50), texto(d.get("detalle") or "", "la descripción", 200, vacio=True)
         para = self._para(p, d.get("para"))
         piezas = d.get("piezas")
@@ -194,8 +200,7 @@ class Despliegues:
         except Problema:
             self.a.hacer("DELETE FROM despliegues WHERE id=?", i)
             raise
-        self.anotar(r, f"Crea el despliegue «{nombre}», {plural(res['hechos'])}")
-        return web.json_response({"id": i, **res}, status=201)
+        return i, res
 
     async def despliegue_borrar(self, r):
         """Elimina un despliegue con sus escritorios."""
