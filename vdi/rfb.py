@@ -78,8 +78,8 @@ class Filtro:
         if t == 2:
             self.codificaciones = list(struct.unpack(f">{(len(m) - 4) // 4}i", m[4:]))
             return self._codificar()
-        if t == 251:
-            return m if self.propia or self.manda else b""
+        if t == 251:                    # el tamaño lo pone la ventana de su dueño: a quien entra se le escala
+            return m if self.propia else b""
         if t == 255 and m[1] == 1:
             return m if self.propia or self.manda else b""
         if not self.manda:

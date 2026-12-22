@@ -6,6 +6,9 @@ let vista = localStorage.getItem("vista") === "tabla" ? "tabla" : "tarjetas", te
 const filtros = new Set();
 const fotos = new Map();
 
+// Para las partes que pintan escritorios a su manera (el aula, los despliegues)
+export { ESTADOS, QUIETO, VIVO, abrir, chapa, clase, color, hacer, imagen, opciones };
+
 // Puerta de entrada
 const puerta = (titulo, texto, f, mas) => { document.title = titulo + " · Pupitre"; app.replaceChildren(h("div", { class: "puerta" }, h("div", { class: "arte" }, portada("pupitre-entrada", 0)), h("div", { class: "dentro" }, h("div", { class: "caja" }, logo(), h("h1", {}, titulo), texto && h("p", { class: "tenue" }, texto), f, mas || "")))); f.querySelector("input")?.focus(); };
 const nuevaClave = { type: "password", minlength: 10, autocomplete: "new-password", ayuda: "Al menos 10 caracteres." };
@@ -58,7 +61,7 @@ function opciones(e) {
   if (vivo || e.estado === "apagando") l.push(["Forzar parada", () => confirmar("Forzar la parada", "Se corta la corriente al escritorio. Se puede perder lo que no esté guardado.", "Forzar", () => hacer(e, "forzar"))]);
   if (docente && e.estado === "listo") l.push(["Guardar como plantilla", () => pedir("Guardar como plantilla", "El escritorio se parará y su contenido completo servirá de punto de partida para otros. Antes, cierra sesión en webs y borra lo personal: todo se copia.",
     [["nombre", "Nombre de la plantilla", { maxlength: 40 }], ["detalle", "Descripción", { maxlength: 140, required: false }]], "Guardar plantilla", (d) => api("plantillas", "POST", { ...d, escritorio: e.id }))]);
-  if (vivo || quieto) l.push(["Restaurar", () => confirmar(`Restaurar «${e.nombre}»`, `Vuelve al estado de la plantilla. Se borran para siempre todos los archivos y programas de este escritorio${ajena(e) ? ` de ${e.dueno_nombre}` : ""}.`, "Borrar y restaurar", () => hacer(e, "restaurar")), 1]);
+  if ((vivo || quieto) && !e.sin_restaurar) l.push(["Restaurar", () => confirmar(`Restaurar «${e.nombre}»`, `Vuelve al estado de la plantilla. Se borran para siempre todos los archivos y programas de este escritorio${ajena(e) ? ` de ${e.dueno_nombre}` : ""}.`, "Borrar y restaurar", () => hacer(e, "restaurar")), 1]);
   l.push(...junta("opciones", e));
   if ((docente || e.creador === yo.id) && (vivo || quieto)) l.push(["Eliminar", () => confirmar(`Eliminar «${e.nombre}»`, `Se borra para siempre el escritorio de ${e.dueno_nombre} con todos sus archivos.`, "Eliminar", () => intentar(() => api("escritorios/" + e.id, "DELETE"))), 1]);
   return menuDe(e.id, l);
@@ -141,15 +144,6 @@ function verEscritorios() {
       g && h("button", { class: "peligro", onclick: () => confirmar(`Restaurar todo ${g}`, `Los ${suyos.length} escritorios del grupo vuelven a la plantilla. Se borran para siempre los archivos del alumnado.`, "Borrar y restaurar", () => grupo(g, "restaurar")) }, "Restaurar todos")), pinta(es));
   })];
 }
-function verAula() {
-  const l = datos.escritorios.filter((e) => e.dueno !== yo.id), n = l.filter((e) => e.estado === "listo").length;
-  return [cinta("Aula en vivo", "Todas las pantallas de la clase a la vez"), h("div", { class: "util" }, h("p", { class: "tenue" }, `${n} de ${l.length} en marcha. Si entras en una, quien la usa ve un aviso.`), h("span", { class: "hueco" }),
-    boton("aula", "Pantalla completa", "suave", () => document.fullscreenElement ? document.exitFullscreen() : app.firstChild.requestFullscreen())),
-  !l.length && h("div", { class: "caja vacio" }, h("h2", {}, "Aquí verás a toda la clase"), h("p", { class: "tenue" }, "Prepara una clase y aparecerán todas sus pantallas a la vez."), boton("clase", "Preparar una clase", null, clase)),
-  porGrupo(l).map(([g, es]) => h("section", { class: `grupo c${color(es[0])}` }, h("div", { class: "titular" }, h("h2", {}, g || "Sin grupo")), h("div", { class: "aula" }, es.map((e) => h("article", { class: "puesto c" + color(e) },
-    h("div", { class: "visor" }, imagen(e), VIVO.includes(e.estado) && h("button", { class: "toca", "aria-label": "Abrir la pantalla de " + e.dueno_nombre, onclick: () => abrir(e) })), h("div", { class: "nombre" }, h("span", {}, e.dueno_nombre), chapa(e)))))))];
-}
-
 function verPersonas() {
   const crear = () => pedir("Nueva cuenta", null, [["nombre", "Nombre", { maxlength: 60 }], ["usuario", "Usuario", { maxlength: 32, autocapitalize: "none", autocomplete: "off" }], ["grupo", "Grupo", { maxlength: 30, required: false }],
     ["rol", "Tipo de cuenta", { opciones: [["alumno", "Alumnado: usa sus escritorios"], ["docente", "Docente: lleva sus grupos"], ["gestor", "Gestión: lleva su categoría"], ["admin", "Administración: lo gestiona todo"]].filter(([r]) => yo.rol === "admin" || ROLES.indexOf(r) < ROLES.indexOf(yo.rol)) }],
@@ -175,7 +169,6 @@ function verActividad() {
 
 // Página y refresco
 ganchos.vistas.push({ id: "", titulo: "Escritorios", ver: verEscritorios, icono: "escritorios", rol: "alumno", seccion: "", orden: 0 },
-  { id: "aula", titulo: "Aula en vivo", ver: verAula, icono: "aula", rol: "docente", seccion: "Docencia", orden: 10 },
   { id: "plantillas", titulo: "Plantillas", ver: verPlantillas, icono: "plantillas", rol: "docente", seccion: "Docencia", orden: 20 },
   { id: "personas", titulo: "Personas", ver: verPersonas, icono: "personas", rol: "docente", seccion: "Gestión", orden: 10 },
   { id: "actividad", titulo: "Actividad", ver: verActividad, icono: "actividad", rol: "admin", seccion: "Gestión", orden: 90 });

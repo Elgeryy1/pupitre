@@ -11,6 +11,10 @@ const TRAZOS = {
   buscar: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l5 5", tarjetas: "M4 4h16v7H4zM4 15h16v5H4z", tabla: "M4 6h16M4 12h16M4 18h16", mas: "M12 5v14M5 12h14", info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 7.500v.5",
   menu: "M12 5v.01M12 12v.01M12 19v.01", abrir: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6", cpu: "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4", ram: "M3 7h18v9H3zM7 16v3M12 16v3M17 16v3M7 10v3M12 10v3M17 10v3",
   red: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18", clase: "M2 9l10-5 10 5-10 5zM6 11.500V17c3 2.500 9 2.500 12 0v-5.500", llave: "M8 19a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM11 12l9-9M16 7l3 3", salir: "M10 4H4v16h6M9 12h12M17 8l4 4-4 4", filtro: "M3 5h18l-7 8.500V20l-4-2v-4.500z", baja: "M6 9l6 6 6-6", ordena: "M8 9l4-4 4 4M8 15l4 4 4-4", pliega: "M4 4v16M20 12H9M13 8l-4 4 4 4", luna: "M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500z", cierra: "M6 6l12 12M18 6L6 18", ojo: "M2 12c3-5 6-7 10-7s7 2 10 7c-3 5-6 7-10 7s-7-2-10-7zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  despliegues: "M3 4h8v6H3zM13 4h8v6h-8zM8 15h8v6H8zM7 10v2.5h10V10M12 12.5V15", tareas: "M6 4h12v17H6zM9.500 2.500h5v3h-5zM9 11h6M9 15h4", asistencia: "M4 5h16v16H4zM4 9.500h16M8 3v4M16 3v4M9 15.500l2 2 4-4",
+  mano: "M7.500 13V6.500a1.500 1.500 0 0 1 3 0V11M10.500 11V4.500a1.500 1.500 0 0 1 3 0V11M13.500 11V5.500a1.500 1.500 0 0 1 3 0V12M16.500 9.500a1.500 1.500 0 0 1 3 0V15c0 4-2.500 6.500-6 6.500-4 0-5.500-2-8-6.500-1-2 1-3 2-2l2 2.500",
+  candado: "M5 11h14v10H5zM8 11V8a4 4 0 0 1 8 0v3M12 15v2", oculto: "M2 12c3-5 6-7 10-7s7 2 10 7c-3 5-6 7-10 7s-7-2-10-7zM5 20L19 4",
+  repite: "M4 12a8 8 0 1 0 2.500-5.800M4 4v5h5", fijar: "M9 3h6l-1 6 4 4H6l4-4zM12 13v8", mensaje: "M4 5h16v11H11l-4 4v-4H4z", mostrar: "M2 4h20M4 4v11h16V4M12 15v3M8 21l4-3 4 3", bajar: "M12 4v11M7 10.500l5 5 5-5M5 20h14", puntero: "M5 3l6 17 2.500-7L20 10z",
 };
 export function icono(n) {
   const g = s("svg", { viewBox: "0 0 24 24", class: "ico", "aria-hidden": "true" });
