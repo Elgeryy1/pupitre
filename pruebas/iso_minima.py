@@ -21,7 +21,7 @@ echo "Discos y lectores:"; for b in /sys/block/sd* /sys/block/vd* /sys/block/sr*
 echo "Red:"; for n in /sys/class/net/*; do [ -e $n/device/driver ] && echo "  ${n##*/} $(readlink $n/device/driver | sed 's/.*\///')"; done
 echo "Reloj del equipo: $(cat /sys/class/rtc/rtc0/date /sys/class/rtc/rtc0/time)"
 d=/dev/sda; [ -e /dev/vda ] && d=/dev/vda
-if [ ! -b $d ]; then echo "SIN DISCO"; elif [ -z "$(dd if=$d bs=512 count=1 2>/dev/null)" ]; then dd if=/sector.bin of=$d bs=512 conv=fsync 2>/dev/null; echo "INSTALADO en $d"; else echo "$d YA TENIA SISTEMA"; fi
+if [ ! -b $d ]; then echo "SIN DISCO"; elif [ -z "$(dd if=$d bs=512 count=1 2>/dev/null)" ]; then dd if=/sector.bin of=$d bs=512 && sync && echo "INSTALADO en $d" || echo "NO SE PUEDE ESCRIBIR EN $d"; else echo "$d YA TENIA SISTEMA"; fi
 while :; do sleep 60; done
 """
 
