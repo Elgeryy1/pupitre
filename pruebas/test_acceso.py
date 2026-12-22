@@ -577,6 +577,7 @@ class Cuentas(Caso):
         s, d = await pide("asistente", "POST", f"escritorios/{suyo}/apagar", {}); self.assertEqual((s, d["falta_permiso"]), (403, suyo))
         self.assertEqual((await pide("asistente", "POST", f"discos/{suyo}/puntos", dict(nombre="p", parar=True)))[0], 403)
         self.assertEqual((await pide("asistente", "POST", "plantillas", dict(escritorio=suyo, nombre="Robada")))[0], 403)
+        self.assertEqual((await pide("asistente", "POST", "escritorios", dict(nombre="E", dueno=ana, plantilla="debian13xfce", ram=1024, cpu=1, red="internet")))[0], 403)
         self.assertEqual(self.p.a.escritorio(suyo)["estado"], "listo")
         for r in ("apagar", "encender"): self.assertEqual((await pide("asistente", "POST", f"escritorios/{ajeno}/{r}", {}))[0], 404)
         for r, e in (("encender", "listo"), ("apagar", "apagado")): self.assertEqual((await pide("asistente", "POST", f"escritorios/{mio}/{r}", {}))[0], 200); await self.hasta(mio, e)

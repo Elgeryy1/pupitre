@@ -217,8 +217,12 @@ CREATE TABLE IF NOT EXISTS inscripciones(
             raise err
 
     def antes_de_crear(self, persona, tipo, datos):
-        if tipo == "plantilla" and (persona.get("llave") or {}).get("permiso") == "asistente":
+        if not persona or (persona.get("llave") or {}).get("permiso") != "asistente":
+            return
+        if tipo == "plantilla":
             self.propio_o_concedido(persona, self.a.escritorio(datos["escritorio"]))
+        elif tipo == "escritorio" and datos["dueno"] != persona["id"]:
+            raise Problema("Con esta clave solo se crean escritorios propios. Para el alumnado, prepara la clase y apruébala en el portal.", 403)
 
     async def claves_api(self, r):
         """Tus claves de API, sin su valor"""
