@@ -76,6 +76,6 @@ Para cada prueba siguiente repite el bloque con su archivo, nombre, puerto y var
 
 ## Antes de terminar
 
-- Nunca toques una instalación en uso ni borres datos. No ejecutes `desinstalar.sh` para limpiar pruebas. No copies código de IsardVDI (AGPL).
+- Nunca toques una instalación en uso ni borres datos. No ejecutes `desinstalar.sh` para limpiar pruebas. No copies código de otros proyectos sin comprobar antes su licencia; el código AGPL o GPL no puede entrar mientras la licencia de Pupitre esté sin decidir.
 - Prueba el caso permitido y el denegado, la recuperación tras una interrupción si se guardan datos y la interfaz en ordenador y móvil si la tocaste. Revisa cambios y capturas.
 - No rebajes pruebas ni des por probado lo que no ejecutaste. Exige cero fallos en la salida y el mismo arranque en `real_reinicio.py`. El código de salida de `real_reinicio.py` y `real_carga.py` puede ser cero aunque algo falle. Indica órdenes, resultados y pendientes.

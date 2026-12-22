@@ -24,8 +24,6 @@ En muchos centros no hay tiempo para un curso sobre cómo usar una plataforma. P
 - **El docente** escribe una lista de nombres, elige con qué se va a trabajar y la clase queda preparada.
 - **La IA** cubre lo que resulte difícil: en lugar de buscar una opción, pides lo que necesitas con tus palabras.
 
-[IsardVDI](https://www.isardvdi.com) es una plataforma más completa y con mucho más recorrido. Conviene a los centros que necesitan varios servidores o un control muy fino, y que pueden dedicar tiempo a formarse.
-
 ## Una clase con Pupitre
 
 1. **Preparas.** Pegas los nombres del grupo en «Preparar una clase». Pupitre crea las cuentas y un escritorio para cada persona.
