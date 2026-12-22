@@ -3,11 +3,11 @@ import asyncio, contextlib, hashlib, hmac, json, logging, os, pathlib, re, secre
 from aiohttp import web
 from .. import externos, permisos, tls
 from ..acceso_avisos import Avisos
-from ..acceso_cuentas import Cuentas, en_persona, entero
+from ..acceso_cuentas import Cuentas, entero
 from ..almacen import EXTERNA, Problema, texto
 from ..correo import direccion as correo_valido
 from ..externos import GOOGLE, Oidc, Saml, direccion_segura
-from ..web import PERSONA, cuerpo, segura, solo
+from ..web import PERSONA, cuerpo, en_persona, segura, solo
 from . import Parte
 
 log = logging.getLogger("vdi")
@@ -140,6 +140,12 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
                         self._ajustes_de(v["id"], {**v["ajustes"], "idp": idp, "idp_cuando": time.time()})
                 except Problema as err:
                     log.warning("metadatos de «%s»: %s", v["nombre"], err)
+
+    def al_borrar_categoria(self, categoria):
+        self.a.hacer("DELETE FROM inscripciones WHERE categoria=?", categoria)
+        m = self.mantenimiento()
+        if categoria in m["categorias"]:
+            self.a.ajustar("mantenimiento", {**m, "categorias": [c for c in m["categorias"] if c != categoria]})
 
     def estado(self, persona, res):
         res["avisos"] = self.avisos_de(persona)

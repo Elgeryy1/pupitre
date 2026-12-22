@@ -1,16 +1,21 @@
 """Motor de escritorios sobre libvirt de sistema. Direcciona siempre por UUID, nunca por nombre."""
-import base64, grp, io, json, os, pwd, threading, time, uuid
+import base64, contextlib, grp, io, itertools, json, logging, os, pwd, queue, threading, time, uuid
 from xml.etree import ElementTree
 from xml.sax.saxutils import escape
 import libvirt, libvirt_qemu
 
 libvirt.registerErrorHandler(lambda *_: None, None)
+log = logging.getLogger("vdi")
 # Red y filtro propios en las instancias de prueba, para no tocar los del portal en uso.
 POZO, RED, FILTRO = "vdi", os.environ.get("VDI_RED", "vdi"), os.environ.get("VDI_FILTRO", "vdi-alumno")
 CARPETA = "/var/lib/libvirt/images/vdi"
 PUERTA = "10.77.0.1"
 PRIVADAS = [("0.0.0.0", 8), ("10.0.0.0", 8), ("100.64.0.0", 10), ("127.0.0.0", 8), ("169.254.0.0", 16),
             ("172.16.0.0", 12), ("192.168.0.0", 16), ("224.0.0.0", 3)]
+
+
+class EnUso(Exception):
+    """Otro disco es una capa sobre este: tocarlo lo estropearía."""
 
 
 def permisos_plantilla():
@@ -70,10 +75,43 @@ def xml_dominio(e, nombre, disco, base):
 <rng model='virtio'><backend model='random'>/dev/urandom</backend></rng><memballoon model='virtio' freePageReporting='on'/></devices></domain>"""
 
 
+TROZO = 262120                              # lo máximo que cabe en un mensaje de libvirt
+
+
+def ficha_disco(v):
+    x = ElementTree.fromstring(v.XMLDesc())
+    n = lambda k: int(x.findtext(k) or 0)
+    return {"capacidad": n("capacity"), "ocupado": n("allocation"), "largo": n("physical") or n("allocation"), "base": x.findtext("backingStore/path"),
+            "sello": f"{x.findtext('target/timestamps/mtime')}/{x.findtext('target/timestamps/ctime')}"}
+
+
+def base_escrita(primero):
+    """Ruta de la base que lleva escrita la cabecera de un qcow2."""
+    sitio, largo = int.from_bytes(primero[8:16]), int.from_bytes(primero[16:20])
+    return primero[sitio:sitio + largo].decode() if primero[:4] == b"QFI\xfb" and sitio and largo < 1024 else None
+
+
+def descongelar(d):
+    for _ in range(3):
+        try:
+            d.fsThaw()
+            return
+        except libvirt.libvirtError as err:
+            fallo = err
+            time.sleep(0.5)
+    log.warning("descongelar %s: %s", d.name(), fallo)
+
+
+def mandar(flujo, dato):
+    while dato:
+        dato = dato[flujo.send(dato):]
+
+
 class Motor:
     def __init__(self, prefijo="vdi"):
         self.prefijo, self._c, self._cerrojo = prefijo, None, threading.Lock()
         self.adornos = []                   # cada parte puede retocar aquí el XML del dominio
+        self._capas = threading.Lock()      # crear una capa y borrar un disco no se cruzan
 
     @property
     def c(self):
@@ -112,13 +150,15 @@ class Motor:
         return self.c.storagePoolLookupByName(POZO)
 
     # Discos
-    def disco_desde(self, base, nuevo):
-        p = self.pozo()
-        if nuevo in p.listVolumes():
-            return
-        b = p.storageVolLookupByName(base)
-        p.createXML(f"<volume><name>{escape(nuevo)}</name><capacity unit='bytes'>{b.info()[1]}</capacity><target><format type='qcow2'/>"
-                    f"<permissions><mode>0600</mode></permissions></target><backingStore><path>{escape(b.path())}</path><format type='qcow2'/></backingStore></volume>")
+    def disco_desde(self, base, nuevo, gib=0):
+        """Capa nueva sobre la plantilla, tan grande como ella o de «gib» si es más."""
+        with self._capas:
+            p = self.pozo()
+            if nuevo in p.listVolumes():
+                return
+            b = p.storageVolLookupByName(base)
+            p.createXML(f"<volume><name>{escape(nuevo)}</name><capacity unit='bytes'>{max(b.info()[1], gib * 2**30)}</capacity><target><format type='qcow2'/>"
+                        f"<permissions><mode>0600</mode></permissions></target><backingStore><path>{escape(b.path())}</path><format type='qcow2'/></backingStore></volume>")
 
     def copiar_disco(self, origen, nuevo):
         p = self.pozo()
@@ -130,12 +170,191 @@ class Motor:
         self.pozo().createXML(f"<volume><name>{escape(nombre)}</name><capacity unit='GiB'>{gib}</capacity><target><format type='qcow2'/>"
                               f"{permisos_plantilla()}</target></volume>")
 
-    def borrar_disco(self, nombre):
-        if not nombre.startswith(self.prefijo + "-"):
+    def borrar_disco(self, nombre, ajeno=False):
+        if not ajeno and not nombre.startswith(self.prefijo + "-"):
             raise ValueError("volumen ajeno")
+        with self._capas:
+            p = self.pozo()
+            if nombre not in p.listVolumes():
+                return
+            v = p.storageVolLookupByName(nombre)
+            encima = [n for n, x in self.volumenes().items() if x["base"] == v.path()]
+            if encima:
+                raise EnUso(f"{nombre} es la base de {', '.join(sorted(encima)[:5])}")
+            v.delete()
+
+    def volumenes(self):
+        """Todos los discos del almacén: {nombre: {capacidad, ocupado, largo, base (ruta), sello}}. El sello cambia con cada escritura o encendido."""
+        res = {}
+        for v in self.pozo().listAllVolumes():
+            with contextlib.suppress(libvirt.libvirtError):     # puede desaparecer mientras se lista
+                res[v.name()] = ficha_disco(v)
+        return res
+
+    def volumen(self, nombre):
+        return ficha_disco(self.pozo().storageVolLookupByName(nombre))
+
+    def ruta_disco(self, nombre):
+        return f"{CARPETA}/{nombre}"
+
+    def bajar(self, nombre, poner, cortar):
+        """Contenido tal cual, trozo a trozo, por una conexión aparte. «cortar» lanza una excepción para dejarlo."""
+        with contextlib.closing(libvirt.open("qemu:///system")) as c:
+            v, flujo = c.storagePoolLookupByName(POZO).storageVolLookupByName(nombre), c.newStream(0)
+            v.download(flujo, 0, 0, 0)
+            try:
+                while dato := flujo.recv(TROZO):
+                    poner(dato)
+                    cortar()
+            except BaseException:
+                with contextlib.suppress(libvirt.libvirtError):
+                    flujo.abort()
+                raise
+            flujo.finish()
+
+    def subir(self, nombre, trozos, capacidad, plantilla):
+        """Disco nuevo con ese contenido. No se da por hecho hasta que libvirt lo reconoce y ve su base."""
+        with contextlib.closing(libvirt.open("qemu:///system")) as c:
+            p, trozos = c.storagePoolLookupByName(POZO), iter(trozos)
+            primero = next(trozos)
+            tipo, permiso = ("qcow2" if primero[:4] == b"QFI\xfb" else "raw"), permisos_plantilla() if plantilla else "<permissions><mode>0600</mode></permissions>"
+            v = p.createXML(f"<volume><name>{escape(nombre)}</name><capacity unit='bytes'>{capacidad}</capacity><target><format type='{tipo}'/>{permiso}</target></volume>")
+            flujo, largo = c.newStream(0), 0
+            v.upload(flujo, 0, 0, libvirt.VIR_STORAGE_VOL_UPLOAD_SPARSE_STREAM)
+            try:
+                for dato in itertools.chain([primero], trozos):
+                    # El disco recién creado ya tiene escrita su cabecera: ahí los ceros también se mandan.
+                    if largo > 2**20 and not dato.strip(b"\0"):
+                        flujo.sendHole(len(dato))
+                    else:
+                        mandar(flujo, dato)
+                    largo += len(dato)
+            except BaseException:
+                with contextlib.suppress(libvirt.libvirtError):
+                    flujo.abort()
+                raise
+            flujo.finish()
+            self.reconocer(p, nombre, base_escrita(primero), largo)
+
+    def reconocer(self, p, nombre, base, largo):
+        fin = time.monotonic() + 300
+        while True:
+            with contextlib.suppress(libvirt.libvirtError):     # lo rechaza mientras se copia una plantilla
+                p.refresh(0)
+            x = ficha_disco(p.storageVolLookupByName(nombre))
+            if x["base"] == base and x["largo"] >= largo:
+                return
+            if time.monotonic() > fin:
+                raise RuntimeError(f"{nombre} no ha quedado como se esperaba")
+            time.sleep(0.3)
+
+    def copiar_capa(self, origen, nuevo):
+        """Copia exacta, byte a byte, de un disco parado: conserva su base. createXMLFrom no sirve: metería también la base entera."""
+        antes, cola, fin = self.volumen(origen), queue.Queue(8), threading.Event()
+
+        def cortar():
+            if fin.is_set():
+                raise RuntimeError("copia interrumpida")
+
+        def poner(dato):
+            while True:
+                cortar()
+                with contextlib.suppress(queue.Full):
+                    return cola.put(dato, timeout=1)
+
+        def leer():
+            try:
+                self.bajar(origen, poner, cortar)
+                poner(None)
+            except BaseException as err:
+                with contextlib.suppress(RuntimeError):
+                    poner(err)
+
+        def trozos():
+            while (dato := cola.get()) is not None:
+                if isinstance(dato, BaseException):
+                    raise dato
+                yield dato
+        hilo = threading.Thread(target=leer, daemon=True)
+        hilo.start()
+        try:
+            self.subir(nuevo, trozos(), antes["capacidad"], False)
+        finally:
+            fin.set()
+            hilo.join(30)
+        if self.volumen(origen)["sello"] != antes["sello"]:
+            raise RuntimeError("el disco ha cambiado mientras se copiaba")
+
+    def discos_en_marcha(self):
+        """{disco: {uuid, destino, lectura}} de todas las máquinas encendidas, sean o no del portal."""
+        res = {}
+        for d in self.c.listAllDomains(libvirt.VIR_CONNECT_LIST_DOMAINS_ACTIVE):
+            with contextlib.suppress(libvirt.libvirtError):
+                for x in ElementTree.fromstring(d.XMLDesc()).iterfind("devices/disk"):
+                    ruta = x.find("source") is not None and x.find("source").get("file") or ""
+                    if os.path.dirname(ruta) == CARPETA:
+                        res[os.path.basename(ruta)] = {"uuid": d.UUIDString(), "destino": x.find("target").get("dev"), "lectura": x.find("readonly") is not None}
+        return res
+
+    def copia_viva(self, nombre, nuevo, cortar):
+        """Foto de un disco en uso, completa y de un solo instante, sin parar la máquina ni tocar su cadena. Devuelve si el invitado congeló
+        sus archivos; si no, queda como tras un corte de luz: coherente, pero sin lo que estuviera a medio escribir."""
+        uso = self.discos_en_marcha().get(nombre)
+        d = uso and self.dominio(uso["uuid"])
+        if not d:
+            raise RuntimeError("la máquina ya no está en marcha")
         p = self.pozo()
-        if nombre in p.listVolumes():
-            p.storageVolLookupByName(nombre).delete()
+        p.createXML(f"<volume><name>{escape(nuevo)}</name><capacity unit='bytes'>{p.storageVolLookupByName(nombre).info()[1]}</capacity><target><format type='qcow2'/>"
+                    f"{permisos_plantilla().replace('0400', '0600')}</target></volume>")
+        raiz = ElementTree.Element("domainbackup", mode="push")
+        discos = ElementTree.SubElement(raiz, "disks")
+        for x in ElementTree.fromstring(d.XMLDesc()).iterfind("devices/disk"):
+            dev, si = x.find("target").get("dev"), x.find("target").get("dev") == uso["destino"]
+            disco = ElementTree.SubElement(discos, "disk", name=dev, backup="yes" if si else "no", **({"type": "file"} if si else {}))
+            if si:
+                ElementTree.SubElement(disco, "driver", type="qcow2")
+                ElementTree.SubElement(disco, "target", file=self.ruta_disco(nuevo))
+        congelado = False
+        try:
+            d.agentSetResponseTimeout(10, 0)
+            congelado = d.fsFreeze() > 0
+        except libvirt.libvirtError:
+            pass
+        try:
+            d.backupBegin(ElementTree.tostring(raiz, encoding="unicode"), None, libvirt.VIR_DOMAIN_BACKUP_BEGIN_REUSE_EXTERNAL)
+        finally:
+            descongelar(d)
+        try:
+            while d.jobStats().get("type", 0):
+                cortar()
+                time.sleep(0.3)
+            if not d.jobStats(libvirt.VIR_DOMAIN_JOB_STATS_COMPLETED).get("success"):
+                raise RuntimeError("libvirt no ha completado la copia")
+        except BaseException:
+            with contextlib.suppress(libvirt.libvirtError):
+                d.abortJob()
+            raise
+        return congelado
+
+    def soltar_copias(self, identidades):
+        """El portal se cayó con una copia en marcha: se cancela y se descongela, por si fue justo en ese momento."""
+        for i in identidades:
+            d = self.dominio(i)
+            if d:
+                with contextlib.suppress(libvirt.libvirtError):
+                    if d.jobStats().get("type", 0):
+                        d.abortJob()
+                descongelar(d)
+
+    def ampliar_disco(self, nombre, gib):
+        v = self.pozo().storageVolLookupByName(nombre)
+        if v.info()[1] < gib * 2**30:
+            v.resize(gib * 2**30)
+
+    def vaciar_huecos(self, identidad):
+        """El invitado dice qué bloques ya no usa y el servidor recupera ese espacio."""
+        r = self.orden(identidad, "/bin/sh", ["-c", "fstrim -a"], 120)
+        return bool(r and r[0] == 0)
 
     def existe_disco(self, nombre):
         return nombre in self.pozo().listVolumes()

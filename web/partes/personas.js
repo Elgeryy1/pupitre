@@ -60,8 +60,8 @@ function verComo(p) {
   });
 }
 async function eliminar(p) {
-  let n; try { n = (await api("personas")).find((x) => x.id === p.id)?.escritorios || 0; } catch (e) { return avisar(e.message, true); }     // los de ahora, no los de la última consulta
-  if (!n) return confirmar(`Eliminar a ${p.nombre}`, "Se elimina su cuenta para siempre. Si tiene plantillas, pasan a ser tuyas.", "Eliminar", () => tras(() => api(`personas/${p.id}/borrar`, "POST"), "Cuenta eliminada."));
+  let n, tirados; try { const x = (await api("personas")).find((x) => x.id === p.id); n = x?.escritorios || 0; tirados = x?.papelera || 0; } catch (e) { return avisar(e.message, true); }     // los de ahora, no los de la última consulta
+  if (!n) return confirmar(`Eliminar a ${p.nombre}`, "Se elimina su cuenta para siempre" + (tirados ? ", con lo que tiene en la papelera" : "") + ". Si tiene plantillas, pasan a ser tuyas.", "Eliminar", () => tras(() => api(`personas/${p.id}/borrar`, "POST"), "Cuenta eliminada."));
   const otras = datos.personas.filter((x) => x.id !== p.id && x.activa).sort((a, b) => (b.id === yo.id) - (a.id === yo.id));
   pedir(`Eliminar a ${p.nombre}`, `Tiene ${cuantos(n, "escritorio", "escritorios")}. Elige qué hacer. Si tiene plantillas, pasan a ser tuyas.`,
     [["que", "Sus escritorios", { opciones: [["", "Borrarlos para siempre, con sus archivos"], ...otras.map((x) => [String(x.id), `Pasarlos a ${x.nombre}${x.id === yo.id ? " (tú)" : ""}`])] }]],

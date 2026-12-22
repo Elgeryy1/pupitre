@@ -9,7 +9,7 @@ systemctl --user stop "vdi-$N" 2>/dev/null
 for d in $(virsh list --name | grep "^$X-"); do virsh destroy "$d" >/dev/null; done
 for v in $(virsh vol-list vdi | awk -v x="^$X-" '$1 ~ x{print $1}'); do virsh vol-delete --pool vdi "$v" >/dev/null; done
 virsh nwfilter-undefine "$X-alumno" >/dev/null 2>&1
-rm -rf "$HOME/vdi/instancias/$N"
+rm -rf "$HOME/vdi/instancias/$N" "$HOME/vdi/instancias/$N-copias"
 [ "${1:-}" = nueva ] || exit 0
 mkdir -p "$HOME/vdi/instancias"
 extra=(); while IFS= read -r l; do extra+=(-E "$l"); done < <(env | grep '^VDI_')

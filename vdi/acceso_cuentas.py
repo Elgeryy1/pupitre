@@ -1,5 +1,5 @@
 """Claves de registro, claves de API, contraseña olvidada, correo y paso de una cuenta a otra. Es un trozo de la parte «acceso»."""
-import asyncio, functools, hashlib, json, logging, re, secrets, time
+import asyncio, hashlib, json, logging, re, secrets, time
 from aiohttp import web
 from . import almacen, correo, permisos
 from .almacen import EXTERNA, Problema, texto
@@ -12,17 +12,6 @@ DIA = 86400
 
 def huella(tipo, ficha):
     return hashlib.sha256(f"{tipo}:{ficha}".encode()).hexdigest()
-
-
-def en_persona(f):
-    """Lo que cambia cómo se entra en una cuenta no se hace con una clave de API: si se filtra, no debe poder quedarse con la cuenta."""
-    @functools.wraps(f)
-    async def g(r):
-        if r[API]:
-            raise Problema("Esto solo se puede hacer desde el portal, no con una clave de API.", 403)
-        return await f(r)
-    g.en_persona = True
-    return g
 
 
 def entero(v, campo, menor, mayor):
@@ -346,7 +335,7 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         es, ps = self.a.todos("SELECT * FROM escritorios WHERE dueno=? ORDER BY creado", de["id"]), self.a.todos("SELECT * FROM plantillas WHERE dueno=? ORDER BY creado", de["id"])
         if ps and not permisos.al_menos(a, "docente"):
             raise Problema("La otra cuenta tiene plantillas y esta no puede tenerlas.", 409)
-        ocupados = [e["nombre"] for e in es if e["estado"] not in ("apagado", "error") or e["id"] in self.s.ocupados]
+        ocupados = [e["nombre"] for e in es if e["estado"] not in ("apagado", "error", "papelera") or e["id"] in self.s.ocupados]
         if ocupados:
             raise Problema(f"Para antes los escritorios de la otra cuenta: {', '.join(ocupados[:5])}.", 409)
         return de, es, ps
@@ -354,7 +343,7 @@ CREATE TABLE IF NOT EXISTS inscripciones(
     async def mudanza_mirar(self, r):
         """Qué pasaría a tu cuenta con un código: codigo"""
         de, es, ps = self._origen(r, await cuerpo(r))
-        return web.json_response({"nombre": de["nombre"], "usuario": de["usuario"], "escritorios": [e["nombre"] for e in es], "plantillas": [p["nombre"] for p in ps]})
+        return web.json_response({"nombre": de["nombre"], "usuario": de["usuario"], "escritorios": [e["nombre"] + (" (en la papelera)" if e["estado"] == "papelera" else "") for e in es], "plantillas": [p["nombre"] for p in ps]})
 
     async def mudanza_entrada(self, r):
         """Trae a tu cuenta lo de otra: codigo"""

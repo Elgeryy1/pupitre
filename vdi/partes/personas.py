@@ -157,8 +157,10 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
                 es = self.a.todos("SELECT id, estado FROM escritorios WHERE dueno=?", p["id"])
                 for e in es:
                     if e["estado"] != "borrando" and e["id"] not in self.s.ocupados and self.toca(e["id"]):
-                        with contextlib.suppress(Problema):
-                            self.s.borrar(e["id"])
+                        with contextlib.suppress(Problema):     # del todo, sin pasar por la papelera: es lo que se ha avisado al eliminar la cuenta
+                            if e["estado"] != "papelera":
+                                self.s.libre(e["id"])
+                            self.s.borrar_del_todo(e["id"])
                 if es or not self.toca("p" + b["clave"]):
                     continue
                 try:
@@ -174,6 +176,8 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
             if self.a.uno("SELECT 1 FROM personas WHERE categoria=?", c):
                 continue
             with self.junto():
+                for x in self.p.partes:
+                    x.al_borrar_categoria(c)
                 self.a.hacer("DELETE FROM compartido WHERE con='categoria' AND valor=? OR con='grupo' AND substr(valor,1,?)=?", c, len(c) + 1, c + "/")
                 self.a.hacer("DELETE FROM cuotas WHERE ambito IN('categoria','limite-categoria') AND clave=? OR ambito IN('grupo','limite-grupo') AND substr(clave,1,?)=?", c, len(c) + 1, c + "/")
                 self.a.hacer("DELETE FROM ajustes WHERE clave=?", "politica:" + c)
@@ -183,7 +187,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
     # Categorías
     async def categorias(self, r):
         yo = self.yo(r)
-        res = self.a.todos("SELECT c.*, (SELECT COUNT(*) FROM personas WHERE categoria=c.id) personas, (SELECT COUNT(*) FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE p.categoria=c.id) escritorios, "
+        res = self.a.todos("SELECT c.*, (SELECT COUNT(*) FROM personas WHERE categoria=c.id) personas, (SELECT COUNT(*) FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE p.categoria=c.id AND e.estado NOT IN('papelera','desechando')) escritorios, "
                            "EXISTS(SELECT 1 FROM bajas WHERE tipo='categoria' AND clave=c.id) baja FROM categorias c WHERE ? OR c.id=? ORDER BY c.nombre", int(yo["rol"] == "admin"), yo["categoria"])
         for c in res:
             c["grupos"], c["politica"] = len(self.nombres_de_grupo(c["id"])), self.explicar(self.politica(c["id"]))
@@ -274,7 +278,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         yo, res = self.yo(r), []
         for c in self.a.todos("SELECT * FROM categorias WHERE ? OR id=? ORDER BY nombre", int(yo["rol"] == "admin"), yo["categoria"]):
             cuentas = {x["grupo"]: x for x in self.a.todos(
-                "SELECT p.grupo, SUM(p.rol='alumno') alumnado, COUNT(*) personas, SUM((SELECT COUNT(*) FROM escritorios WHERE dueno=p.id)) escritorios FROM personas p WHERE p.categoria=? GROUP BY 1", c["id"])}
+                "SELECT p.grupo, SUM(p.rol='alumno') alumnado, COUNT(*) personas, SUM((SELECT COUNT(*) FROM escritorios WHERE dueno=p.id AND estado NOT IN('papelera','desechando'))) escritorios FROM personas p WHERE p.categoria=? GROUP BY 1", c["id"])}
             fichas = {x["nombre"]: x["detalle"] for x in self.a.todos("SELECT * FROM grupos WHERE categoria=?", c["id"])}
             sec = {x["grupo"]: x["n"] for x in self.a.todos(f"SELECT grupo, COUNT(*) n FROM secundarios WHERE persona IN ({ENTRE}) GROUP BY 1", c["id"])}
             doc = {}
@@ -384,14 +388,14 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
 
     def listar(self, yo):
         donde, args = permisos.alcance(yo)
-        filas = self.a.todos("SELECT p.*, (SELECT COUNT(*) FROM escritorios WHERE dueno=p.id) escritorios, (SELECT COUNT(*) FROM sesiones WHERE persona=p.id AND caduca>unixepoch()) sesiones, "
+        filas = self.a.todos("SELECT p.*, (SELECT COUNT(*) FROM escritorios WHERE dueno=p.id AND estado NOT IN('papelera','desechando')) escritorios, (SELECT COUNT(*) FROM escritorios WHERE dueno=p.id AND estado IN('papelera','desechando')) papelera, (SELECT COUNT(*) FROM sesiones WHERE persona=p.id AND caduca>unixepoch()) sesiones, "
                              "(SELECT MAX(desde) FROM accesos WHERE persona=p.id AND suplente IS NULL) entrada, b.clave IS NOT NULL baja, COALESCE(b.aviso,'') baja_aviso "
                              f"FROM personas p LEFT JOIN bajas b ON b.tipo='persona' AND b.clave=CAST(p.id AS TEXT) WHERE {donde} ORDER BY p.categoria, p.grupo, p.nombre", *args)
         mas = {"secundarios": {}, "docencia": {}}
         for t, m in mas.items():
             for x in self.a.todos(f"SELECT * FROM {t} ORDER BY grupo"):
                 m.setdefault(x["persona"], []).append(x["grupo"])
-        return [{**self.w.publica(p), **{k: p[k] for k in ("escritorios", "sesiones", "entrada", "creado", "baja", "baja_aviso")},
+        return [{**self.w.publica(p), **{k: p[k] for k in ("escritorios", "papelera", "sesiones", "entrada", "creado", "baja", "baja_aviso")},
                  **{t: m.get(p["id"], []) for t, m in mas.items()}, "mando": permisos.manda_sobre(self.a, yo, p)} for p in filas]
 
     def poner_grupos(self, tabla, pid, categoria, nombres, modo="poner", menos=""):
@@ -467,7 +471,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
             for e in es:
                 self.a.hacer("UPDATE escritorios SET dueno=? WHERE id=?", t, e["id"])
                 self.historial.otro_dueno({**e, "dueno": t})
-        elif es and d.get("escritorios") is not True:
+        elif any(e["estado"] not in ("papelera", "desechando") for e in es) and d.get("escritorios") is not True:
             raise Problema("Tiene escritorios. Elige qué hacer con ellos.", 409)
         self.dar_de_baja([p["id"]], yo["id"])
         self.p.anotar(r, f"Elimina la cuenta {p['usuario']}" + (f" y {'borra' if t is None else 'conserva'} {cuotas.plural(len(es), 'escritorio', 'escritorios')}" if es else ""))

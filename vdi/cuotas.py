@@ -69,6 +69,10 @@ class Cuotas:
         c = self._columna(tabla)
         return self.a.uno(f"SELECT COUNT(*) n FROM {tabla} t JOIN personas p ON p.id=t.{c} WHERE {donde}", *args)["n"] if c else 0
 
+    def tirados(self, tabla, persona):
+        """Lo que hay en la papelera sigue ocupando disco y se puede recuperar: gasta cuota hasta que se borra del todo."""
+        return self.a.uno(f"SELECT COUNT(*) n FROM {tabla} WHERE dueno=? AND estado IN('papelera','desechando'){' AND creador IS dueno' if tabla == 'escritorios' else ''}", persona)["n"]
+
     def _uso(self, donde, args, propios="1", menos=""):
         f = self.a.uno(f"SELECT COALESCE(SUM({propios}),0) escritorios, COALESCE(SUM(v),0) marcha, COALESCE(SUM(v*cpu),0) cpu, COALESCE(SUM(v*ram),0) ram FROM "
                        f"(SELECT e.*, e.estado IN {VIVOS} AND e.id<>? v FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE {donde})", menos, *args)
@@ -97,10 +101,12 @@ class Cuotas:
         que = {"escritorios": ("escritorio", "escritorios"), "plantillas": ("plantilla", "plantillas"), "medios": ("medio", "medios"), "despliegues": ("despliegue", "despliegues")}[tabla]
         if persona["id"] == p["id"]:
             tope = self.de(p)[tabla][0]
+            tirados = self.tirados(tabla, p["id"]) if tabla in ("escritorios", "plantillas") else 0
             if tope == 0:
                 raise Problema(f"Tu cuenta no puede crear {que[1]}. Si lo necesitas, pídelo a quien gestiona las cuentas.", 409)
             if tope is not None and self.uso(p)[tabla] >= tope:
-                raise Problema(f"Has llegado a tu máximo de {plural(tope, *que)}. Elimina alguno o pide más a quien gestiona las cuentas.", 409)
+                raise Problema(f"Has llegado a tu máximo de {plural(tope, *que)}. " + (
+                    f"{'Uno está' if tirados == 1 else f'{tirados} están'} en la papelera, que también cuenta: vacíala." if tirados else "Elimina alguno o pide más a quien gestiona las cuentas."), 409)
         for nombre, lim, uso in self.conjuntos(p["categoria"], p["grupo"]):
             if lim.get(tabla) is not None and uso[tabla] >= lim[tabla]:
                 raise Problema(f"No caben más {que[1]}: {nombre} ha llegado a su máximo de {lim[tabla]}.", 409)

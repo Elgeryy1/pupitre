@@ -25,6 +25,7 @@ class Parte:
     def al_entrar(self, r, persona, ficha): pass        # sesión recién abierta (persona = número, ficha = la de la galleta)
     def al_borrar_persona(self, p, heredero): pass      # la fila todavía existe; lo que deba seguir pasa a heredero (número o None)
     def al_cambiar_grupo(self, categoria, viejo, nuevo): pass   # nuevo = None si el grupo desaparece
+    def al_borrar_categoria(self, categoria): pass      # ya no queda nadie en ella; otra podría llamarse igual después
     async def identificar(self, usuario, clave): return None  # otra forma de comprobar usuario y contraseña: devuelve la persona
     def portador(self, ficha): return None              # persona de una clave de API, o None
     def bloqueo(self, persona): return None             # texto si ahora no puede usar el portal. Se mira en cada petición: barato
