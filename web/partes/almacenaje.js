@@ -1,4 +1,5 @@
 import { colorDe, icono, portada } from "../dibujos.js";
+import { donde, otroEquipo } from "./copias-fuera.js";
 import { ROLES, alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, cuando, datos, dialogo, ganchos, gb, guarda, h, intentar, junta, menuDe, pedir, pintar, plazo, refrescar, vacio, yo } from "../nucleo.js";
 // Papelera, puntos de recuperación, plantillas, espacio y copias de seguridad.
 
@@ -218,13 +219,13 @@ async function huerfanos() {
     } }, "Borrar los marcados")));
 }
 
-// Copias de seguridad
+// Copias de seguridad. El asistente para sacarlas del servidor está en copias-fuera.js
 const DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
 function ajustarCopias(r) {
   const a = r.ajustes;
   pedir("Copias de seguridad", null, [["activa", "Hacer copias automáticas", { type: "checkbox", checked: a.activa }], [["cada", "Cada cuánto", { opciones: [["dia", "Cada día"], ["semana", "Cada semana"]], value: a.cada }], ["dia", "Si es cada semana, el", { opciones: DIAS.map((t, n) => [String(n), t]), value: String(a.dia) }]],
     [["hora", "Hora", { type: "time", value: a.hora }], ["conservar", "Copias que se conservan", { type: "number", min: 1, max: 60, value: a.conservar }]],
-    ["carpeta", "Carpeta del servidor", { value: a.carpeta, required: false, placeholder: r.por_defecto, spellcheck: "false", ayuda: "Mejor en otro disco: si se estropea el del portal, las copias se salvan. Vacío usa la carpeta de siempre." }]],
+    ["carpeta", "Carpeta del servidor", { value: a.carpeta, required: false, placeholder: r.por_defecto, spellcheck: "false", ayuda: "Para cambiarla es más fácil «Guardarlas en otro equipo». Vacío usa la carpeta de siempre." }]],
   "Guardar", (d) => api("copias/ajustes", "POST", { activa: d.activa, cada: d.cada, dia: +d.dia, hora: d.hora, conservar: +d.conservar, carpeta: d.carpeta }).then(() => { sabido.get("copias").hora = 0; avisar("Ajustes guardados."); }));
 }
 function verSaltados(c) {
@@ -241,9 +242,10 @@ function verCopias() {
   const a = r.ajustes, t = r.trabajo, u = r.ultima, av = r.aviso, ocupado = !!t;
   const estado = (c) => c.mal ? h("span", { class: "chapa error" }, "No se puede leer") : c.comprobada?.mal ? h("span", { class: "chapa error" }, "Dañada") : c.saltados.length ? h("button", { class: "chapa paso pulsable", onclick: () => verSaltados(c) }, c.saltados.length === 1 ? "Falta 1 disco" : `Faltan ${c.saltados.length} discos`) : h("span", { class: "chapa listo" }, c.comprobada ? "Comprobada" : "Completa");
   return [cabeza, r.mal && h("p", { class: "nota mal" }, r.mal), u && !u.ok && h("p", { class: "nota mal" }, `La copia del ${cuando(u.cuando)} no se completó. ${u.texto}`), av && !t && (!u || u.ok || av.cuando !== u.cuando) && Date.now() / 1000 - av.cuando < 3600 && av.texto !== u?.texto && h("p", { class: "nota " + (av.ok ? "guia" : "mal") }, av.texto),
+    r.sitio && ["mismo", "red", "otro"].includes(r.sitio.donde) && h("p", { class: "nota " + (r.sitio.donde === "mismo" ? "" : "guia") }, donde(r.sitio)),
     t && h("div", { class: "caja trabajo", role: "status" }, h("div", { class: "entre" }, h("div", {}, h("strong", {}, t.que), h("div", { class: "tenue" }, t.texto)), h("button", { class: "suave", onclick: () => hacer(() => api("copias/parar", "POST")) }, "Detener")), t.total > 0 ? barra(Math.min(t.hecho, t.total), t.total, "Avance") : h("progress", { class: "uso", "aria-label": "En marcha" })),
     h("div", { class: "util con-texto" }, h("p", { class: "tenue" }, a.activa ? `Se hace sola ${a.cada === "dia" ? "cada día" : `cada ${DIAS[a.dia]}`} a las ${a.hora}. Se conservan ${varios(a.conservar, "copia", "copias")}.` : "Las copias automáticas están desactivadas.", !r.mal && ` Quedan ${peso(r.libre)} en la carpeta de copias.`),
-      boton("ajustes", "Ajustes", "suave", () => ajustarCopias(r)), boton("copia", "Hacer una copia ahora", null, () => hacer(() => api("copias", "POST")), { disabled: ocupado || !!r.mal })),
+      boton("disco", "Guardarlas en otro equipo", "suave", () => otroEquipo(r)), boton("ajustes", "Ajustes", "suave", () => ajustarCopias(r)), boton("copia", "Hacer una copia ahora", null, () => hacer(() => api("copias", "POST")), { disabled: ocupado || !!r.mal })),
     r.copias.length ? cuadro(["Fecha", "Contiene", "Tamaño", "Estado", ""], r.copias.map((c) => [h("div", { class: "junto" }, h("strong", {}, c.cuando ? cuando(c.cuando) : c.id), c.quien && h("div", { class: "tenue" }, c.quien === "El portal" ? "Automática" : `Pedida por ${c.quien}`)),
       c.mal ? c.mal : h("div", { class: "junto" }, varios(c.discos, "disco", "discos"), c.vivos > 0 && h("div", { class: "tenue" }, `${varios(c.vivos, "copiado", "copiados")} en marcha`)), c.mal ? "–" : h("div", { class: "junto" }, peso(c.bytes), c.propios < c.bytes && h("div", { class: "tenue" }, `${peso(c.propios)} solo suyos`)), estado(c),
       h("td", { class: "fin" }, h("div", { class: "fila" }, !c.mal && h("button", { class: "suave", disabled: ocupado || !c.escritorios.length, onclick: () => recuperar(c) }, "Recuperar un escritorio"),

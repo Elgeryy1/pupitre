@@ -1,0 +1,7 @@
+/* Avisos del servidor, comprobación diaria, versión y copias en otro equipo */
+.sin-correo{display:flex;gap:.6rem 1rem;align-items:center;justify-content:space-between;flex-wrap:wrap}.sin-correo span{flex:1 1 320px}
+.por-arreglar{list-style:none;margin:0;padding:0;display:grid;gap:.6rem}.por-arreglar li{display:grid;gap:.15rem;margin:0}
+.grupo .caja .casilla{margin:.35rem 0 0}.grupo .caja>p:first-child{margin-top:0}.grupo .caja details{margin-top:.8rem}.grupo .caja details summary{cursor:pointer;font-weight:600}.grupo .caja .nota{margin:.9rem 0 0}
+.formas{display:grid;gap:.6rem;margin-top:.9rem}.forma{display:grid;gap:.1rem;justify-items:start;justify-content:start;text-align:left;padding:.7rem 1rem;white-space:normal}.forma span{font-weight:500}
+.pasos-c{margin:.9rem 0 0;padding-left:1.4rem;display:grid;gap:1rem;max-height:52vh;overflow:auto}.pasos-c p{margin:0 0 .4rem}.pasos-c code.orden{background:var(--suave);border-radius:8px;white-space:pre-wrap}.pasos-c button{margin-top:.4rem}
+.fuera [aria-live]{margin-top:1rem}

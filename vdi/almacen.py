@@ -1,5 +1,6 @@
 """Datos del portal: personas, sesiones, plantillas, escritorios y registro. SQLite, un solo proceso."""
 import hashlib, hmac, json, os, re, secrets, sqlite3, threading, time, uuid
+from .version import ESQUEMA as NUMERO, VERSION
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS personas(
@@ -42,6 +43,11 @@ class Problema(Exception):
         self.codigo = codigo
 
 
+class NoArranca(Exception):
+    """El portal no debe ponerse en marcha con estos datos. El texto dice qué hacer. codigo: con 78 el servicio no lo reintenta."""
+    codigo = 78
+
+
 def cifrar(clave):
     sal = secrets.token_bytes(16)
     return "scrypt$" + sal.hex() + "$" + hashlib.scrypt(clave.encode(), salt=sal, n=2**15, r=8, p=1, maxmem=2**26).hex()
@@ -80,13 +86,17 @@ class Almacen:
     def __init__(self, ruta):
         self.db = sqlite3.connect(ruta, check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row
+        if (n := self.db.execute("PRAGMA user_version").fetchone()[0]) > NUMERO:       # antes de escribir nada
+            self.db.close()
+            raise NoArranca(f"Los datos son de una versión más nueva de Pupitre (número {n}) y esta es la {VERSION} (número {NUMERO}). No se ha tocado nada. "
+                            "Instala la versión nueva, o vuelve a la anterior con sus datos: bash actualizar.sh --volver")
         self.cerrojo = threading.RLock()
         self.exigir = lambda persona, clave: None       # la política de contraseñas se engancha aquí
         for orden in ("journal_mode=WAL", "synchronous=FULL", "foreign_keys=ON"):
             self.db.execute("PRAGMA " + orden)
         self._migrar()
         self.db.executescript(ESQUEMA)
-        self.db.execute("PRAGMA user_version=2")
+        self.db.execute(f"PRAGMA user_version={NUMERO}")
         if ruta != ":memory:":
             os.chmod(ruta, 0o600)
 

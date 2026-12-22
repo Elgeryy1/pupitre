@@ -1,4 +1,4 @@
-import { alMenos, api, avisar, cinta, cuadro, datos, dialogo, formulario, ganchos, gb, h, pintar } from "../nucleo.js";
+import { alMenos, api, avisar, cinta, cuadro, datos, dialogo, formulario, ganchos, gb, h, junta, pintar } from "../nucleo.js";
 // Vista «Servidor»: cómo va el equipo, su último día y los topes de velocidad.
 const NS = "http://www.w3.org/2000/svg";
 const s = (t, p = {}, ...hijos) => { const e = document.createElementNS(NS, t); for (const [k, v] of Object.entries(p)) e.setAttribute(k, v); e.append(...hijos); return e; };
@@ -68,6 +68,7 @@ function ver() {
       dato("Disco", gib(x.disco.libre), `libres, de ${gib(x.disco.total)}`, 100 * usado / x.disco.total), x.temp != null && dato("Temperatura", num(x.temp) + " °C", "del procesador")),
     h("div", { class: "graficas" }, grafica("Procesador", "cpu", " %", 100), grafica("Memoria del equipo", "ram", " %", 100), grafica("Escritorios en marcha", "encendidos", ""), x.temp != null && grafica("Temperatura", "temp", " °C", 100)),
     h("p", { class: "fila" }, h("button", { class: "suave", onclick: tablaHistoria }, "Ver los datos en una tabla")),
+    junta("servidor"),
     h("section", { class: "grupo c1" }, h("div", { class: "titular" }, h("div", {}, h("h2", {}, "En marcha ahora"), h("span", { class: "tenue" }, `${x.maquinas.length} ${x.maquinas.length === 1 ? "escritorio" : "escritorios"}${x.ajenas.cuantas ? `, y ${x.ajenas.cuantas} ${x.ajenas.cuantas === 1 ? "máquina" : "máquinas"} de fuera del portal con ${gb(x.ajenas.ram)}` : ""}`))),
       x.maquinas.length ? cuadro(["Escritorio", "De", "Procesador", "Memoria que ocupa"], x.maquinas.map((m) => [h("strong", {}, m.nombre), m.dueno + (m.grupo ? ` · ${m.grupo}` : ""), m.cpu == null ? "…" : `${num(m.cpu)} % de ${m.cpus * 100} %`, `${gb(m.real)} de ${gb(m.ram)}`])) : h("p", { class: "tenue" }, "Ninguno.")),
     limites(),

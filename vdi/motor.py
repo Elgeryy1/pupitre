@@ -1,37 +1,17 @@
 """Motor de escritorios sobre libvirt de sistema. Direcciona siempre por UUID, nunca por nombre."""
-import base64, contextlib, grp, io, itertools, json, logging, os, pwd, queue, re, threading, time, uuid
+import base64, contextlib, functools, grp, io, itertools, json, logging, os, pwd, queue, re, threading, time, uuid
 from xml.etree import ElementTree
 from xml.sax.saxutils import escape
 import libvirt, libvirt_qemu
 from .foto_vnc import fotografiar
+from .plazos import Plazo
 
 libvirt.registerErrorHandler(lambda *_: None, None)
 log = logging.getLogger("vdi")
-_avisos = threading.Lock()
-
-
-def atender_avisos():
-    """Un solo hilo por proceso recoge los avisos de libvirt. Tiene que estar en marcha antes de abrir la conexión que los pide."""
-    with _avisos:
-        if atender_avisos.hilo:
-            return
-        libvirt.virEventRegisterDefaultImpl()
-
-        def sin_parar():
-            while True:
-                try:
-                    libvirt.virEventRunDefaultImpl()
-                except libvirt.libvirtError:
-                    log.exception("avisos de libvirt")
-                    time.sleep(1)
-        atender_avisos.hilo = threading.Thread(target=sin_parar, name="avisos-libvirt", daemon=True)
-        atender_avisos.hilo.start()
-
-
-atender_avisos.hilo = None
 # Red y filtro propios en las instancias de prueba, para no tocar los del portal en uso.
 POZO, RED, FILTRO = "vdi", os.environ.get("VDI_RED", "vdi"), os.environ.get("VDI_FILTRO", "vdi-alumno")
 CARPETA = "/var/lib/libvirt/images/vdi"
+URI, SALUDO = "qemu:///system", 5       # cada cuántos segundos se comprueba que libvirt sigue ahí; a los tres sin respuesta se corta y todo lo pendiente falla
 PUERTA = "10.77.0.1"
 PRIVADAS = [("0.0.0.0", 8), ("10.0.0.0", 8), ("100.64.0.0", 10), ("127.0.0.0", 8), ("169.254.0.0", 16),
             ("172.16.0.0", 12), ("192.168.0.0", 16), ("224.0.0.0", 3)]
@@ -142,9 +122,30 @@ def mandar(flujo, dato):
         dato = dato[flujo.send(dato):]
 
 
+@functools.cache
+def girar():
+    libvirt.virEventRegisterDefaultImpl()       # sin esto no hay saludos: una llamada a un libvirt colgado no volvería nunca
+    def sin_fin():
+        while True:
+            try:
+                libvirt.virEventRunDefaultImpl()
+            except libvirt.libvirtError:
+                log.exception("avisos de libvirt")
+                time.sleep(1)
+    threading.Thread(target=sin_fin, daemon=True, name="libvirt").start()
+
+
+def conectar():
+    girar()
+    c = libvirt.open(URI)
+    c.setKeepAlive(SALUDO, 3)
+    return c
+
+
 class Motor:
     def __init__(self, prefijo="vdi"):
         self.prefijo, self._c, self._cerrojo = prefijo, None, threading.Lock()
+        self._abrir = Plazo("El programa que mueve los escritorios no contesta. Espera un momento.")
         self.adornos = []                   # cada parte puede retocar aquí el XML del dominio
         self._finales = {}                  # uuid: si su último final fue un apagado (True) o se cayó (False)
         self._capas = threading.Lock()      # crear una capa y borrar un disco no se cruzan
@@ -158,10 +159,13 @@ class Motor:
                     return self._c
             except libvirt.libvirtError:
                 pass
-            atender_avisos()
-            self._c = libvirt.open("qemu:///system")
-            self._c.domainEventRegisterAny(None, libvirt.VIR_DOMAIN_EVENT_ID_LIFECYCLE, self._aviso, None)
+            self._c = self._abrir(self._conectar, 10)
             return self._c
+
+    def _conectar(self):
+        c = conectar()
+        c.domainEventRegisterAny(None, libvirt.VIR_DOMAIN_EVENT_ID_LIFECYCLE, self._aviso, None)
+        return c
 
     def _aviso(self, c, d, que, detalle, _):
         if que == libvirt.VIR_DOMAIN_EVENT_STARTED:

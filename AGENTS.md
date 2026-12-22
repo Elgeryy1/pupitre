@@ -9,12 +9,13 @@ Para ideas y decisiones tomadas, lee [docs/ideas-para-ia.md](docs/ideas-para-ia.
 - `vdi/__main__.py` arranca aiohttp. `vdi/web.py` controla sesiones, API y WebSocket. `vdi/permisos.py` define roles, alcance y acceso a recursos compartidos.
 - `vdi/almacen.py` gestiona SQLite. `vdi/servicio.py` coordina acciones y tareas. `vdi/motor.py` maneja libvirt por UUID. Usa `asyncio.to_thread` para llamadas bloqueantes.
 - `vdi/partes/` conecta personas, acceso, equipos, almacenaje, visores, clase y recursos. Sigue el ejemplo de [clase](vdi/partes/clase.py) para repartir la lógica entre módulos.
+- `vdi/partes/cuidado.py` cuida del servidor: `vigia.py` (avisos), `autocomprobacion.py` (escritorio de prueba, de fábrica o sacado de una copia) y el archivo `.estado.json` que lee `actualizar.py`. `vdi/plazos.py` pone límite a lo que puede no volver. `vdi/actualizar.py` corre con el Python del sistema y solo usa la biblioteca estándar.
 - `web/app.js` gestiona entrada, navegación y refresco. `web/nucleo.js` ofrece `h`, `api`, formularios y `ganchos`. `web/consola.js` usa noVNC.
 
 ## Añadir una parte
 
 1. Crea `vdi/partes/nombre.py` con `class Modulo(Parte)` y registra el nombre en [NOMBRES](vdi/partes/__init__.py). `self.p`, `self.s`, `self.a` y `self.m` son portal, servicio, almacén y motor.
-2. Usa `esquema` con `CREATE TABLE IF NOT EXISTS` y `columnas` para ampliar tablas sin perder datos. Conserva intacto `pruebas/esquema_primero.sql`.
+2. Usa `esquema` con `CREATE TABLE IF NOT EXISTS` y `columnas` para ampliar tablas sin perder datos. Conserva intacto `pruebas/esquema_primero.sql`. Si cambian las tablas o las columnas, suma uno a `ESQUEMA` en `vdi/version.py` y pon la huella nueva en `test_numero_de_esquema`: así una versión antigua se niega a abrir esos datos. En cada versión que se publique, cambia también `VERSION` y `FECHA`.
 3. Devuelve las rutas en `rutas()`. Mantén ligero `estado(persona, res)`, que amplía `/api/estado` cada 1 a 3 segundos con la página activa. En `al_presentar` (`/api/yo`) puede faltar la persona.
 4. En `antes_de_*` lanza `Problema` para impedir una operación. En `al_crear` ya hay fila, aún sin disco. En `al_borrar` y `al_cambiar_dueno` ves la fila anterior. `abrir`, `cerrar` y `tarea` son asíncronos. `cada` fija el intervalo en segundos.
 5. Importa `web/partes/nombre.js` en `web/partes/indice.js`. Registra vistas con `ganchos.vistas.push`, menús con `ganchos.opciones` y campos con `ganchos.campos`. No modifiques `yo` ni `datos`. Enlaza el CSS en `web/index.html` y, si procede, en `web/consola.html`.
@@ -72,10 +73,12 @@ Para cada prueba siguiente repite el bloque con su archivo, nombre, puerto y var
 | `real_visores.py` | `visores 8095` | `VDI_PUERTO_SPICE=8195 VDI_PUERTO_RDP=8196 RAM=4096` |
 | `real_clase.py` | `clase 8096` | `RAM=3072 PAPELERA=no` |
 | `real_recursos.py` | `recursos 8097` | `RAM=3072` |
+| `real_servidor.py`, `real_caida.py` | `servidor 8151` | `RAM=2048 PAPELERA=no` |
 | `real_lti.py` | `lti 8148` | `RAM=3072 PAPELERA=no VDI_TLS=propio VDI_NOMBRES=127.0.0.1,localhost`. Necesita un Moodle de pruebas en 127.0.0.1:8150, nunca uno real |
 
 - Para Cuentas, Acceso y HTTPS antepón `SERVICIOS=~/vdi/venv/bin/python` a la orden de Python.
 - Para Equipos, genera la ISO en una carpeta nueva con `python3 pruebas/iso_minima.py ~/vdi/iso-prueba` y antepón `ISO=~/vdi/iso-prueba/prueba.iso` a ambas pruebas. El [generador](pruebas/iso_minima.py) usa la descarga original de Debian.
+- `real_actualizar.py` no usa `instancia.sh`: monta su carpeta y su servicio, y los quita. `real_libvirt.py` solo lee.
 - `real_clase.py` y `real_equipos_web.py` buscan Chromium en `~/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome`.
 
 ## Antes de terminar

@@ -10,6 +10,8 @@ Environment=VDI_DATOS=%h/vdi/datos PYTHONDONTWRITEBYTECODE=1
 ExecStart=%h/vdi/venv/bin/python -m vdi
 Restart=on-failure
 RestartSec=5
+# 78: los datos son de una versión más nueva. Reintentarlo no lo arregla
+RestartPreventExitStatus=78
 NoNewPrivileges=yes
 UMask=0077
 

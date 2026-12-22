@@ -1,9 +1,9 @@
 """Servidor web: sesiones, permisos, API y pantalla por WebSocket."""
-import asyncio, collections, concurrent.futures, contextlib, functools, hashlib, hmac, ipaddress, json, logging, math, os, pathlib, secrets, socket, time
+import asyncio, collections, concurrent.futures, contextlib, fcntl, functools, hashlib, hmac, ipaddress, json, logging, math, os, pathlib, secrets, socket, time
 from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 from . import partes, permisos
-from .almacen import EXTERNA, Almacen, Problema, clave_temporal, coincide
+from .almacen import EXTERNA, Almacen, NoArranca, Problema, clave_temporal, coincide
 from .hardware import SIN
 from .motor import Motor
 from .rfb import Filtro, Raro
@@ -708,9 +708,23 @@ def con_hilos():
     asyncio.get_running_loop().set_default_executor(concurrent.futures.ThreadPoolExecutor(HILOS, "portal"))
 
 
+def en_uso(datos):
+    """Un solo portal por carpeta de datos: dos a la vez se pisarían los escritorios. Se suelta al cerrarlo, también si se cae."""
+    llave = open(datos / ".en-uso", "w")
+    try:
+        fcntl.flock(llave, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        llave.close()
+        err = NoArranca(f"Ya hay otro portal en marcha con los datos de {datos}. Para ese antes de iniciar este.")
+        err.codigo = 75             # se reintenta: puede ser el de antes, que está terminando de cerrarse
+        raise err from None
+    return llave
+
+
 def montar(datos, motor=None, tls=None, proxys=(), **opciones):
     datos = pathlib.Path(datos)
     datos.mkdir(mode=0o700, parents=True, exist_ok=True)
+    llave = en_uso(datos)
     s = Servicio(Almacen(str(datos / "portal.db")), motor or Motor(), **opciones)
     p = Portal(datos, s)
     p.tls, p.proxys = tls, list(proxys)
@@ -767,5 +781,6 @@ def montar(datos, motor=None, tls=None, proxys=(), **opciones):
             await x.cerrar()
         if s.tareas:
             await asyncio.wait(s.tareas, timeout=20)
+        llave.close()
     app.cleanup_ctx.append(vida)
     return app

@@ -11,13 +11,16 @@ En el servidor, con el portal parado:  python -m vdi.copias listar|comprobar|res
 import asyncio, contextlib, datetime, fcntl, hashlib, json, logging, os, pathlib, re, shutil, sqlite3, sys, tarfile, threading, time, uuid
 from compression import zstd
 from aiohttp import web
+from . import sitios
 from .almacen import Problema
+from .plazos import Plazo
+from .motor import CARPETA as ESCRITORIOS
 
 log = logging.getLogger("vdi")
 GIB, NOMBRE = 2**30, re.compile(r"copia-\d{8}-\d{6}")
 VOLUMEN = re.compile(r"[a-z0-9][A-Za-z0-9._-]{1,120}")
 MARCA = ".copias-de-pupitre"
-FUERA = ("portal.db", "portal.db-wal", "portal.db-shm", "codigo-instalacion", "capturas", ".en-uso")
+FUERA = ("portal.db", "portal.db-wal", "portal.db-shm", "codigo-instalacion", "capturas", ".en-uso", ".estado.json")
 OCUPADO = ("creando", "restaurando", "borrando", "guardando", "copiando", "desechando")
 MARGEN = 5 * GIB
 
@@ -38,6 +41,10 @@ def meter(t, ruta, nombre):
 
 
 class Parada(Exception):
+    pass
+
+
+class Danada(Problema):
     pass
 
 
@@ -172,13 +179,13 @@ class Copias:
     def __init__(self, parte):
         self.parte, self.s, self.a, self.m, self.datos = parte, parte.s, parte.a, parte.m, parte.p.datos
         self.trabajo, self.tarea, self.corte = None, None, threading.Event()
-        self.llave = None
+        self.plazo = Plazo("La carpeta de copias no contesta. Comprueba que el NAS está encendido y conectado a la red.")
 
     def rutas(self):
         from .web import en_persona
         c = "/api/copias/{copia}"
         return [("GET", "/api/copias", "admin", self.ver), ("POST", "/api/copias", "admin", self.pedir), ("POST", "/api/copias/parar", "admin", self.parar),
-                ("POST", "/api/copias/ajustes", "admin", en_persona(self.ajustar)), ("POST", c + "/comprobar", "admin", self.pedir_comprobar),
+                ("POST", "/api/copias/ajustes", "admin", en_persona(self.ajustar)), ("POST", "/api/copias/mirar", "admin", self.mirar), ("POST", "/api/copias/orden", "admin", self.orden), ("GET", "/api/copias/discos", "admin", self.discos), ("POST", c + "/comprobar", "admin", self.pedir_comprobar),
                 ("POST", c + "/recuperar", "admin", en_persona(self.recuperar)), ("DELETE", c, "admin", self.borrar)]
 
     # Ajustes
@@ -196,9 +203,24 @@ class Copias:
             c.mkdir(mode=0o700, parents=True, exist_ok=True)
             return c
         c = pathlib.Path(propia)
-        if not (c / MARCA).is_file():       # un disco externo sin montar deja una carpeta vacía: ahí no se copia
-            raise Problema("La carpeta de copias no está disponible. Si es un disco externo, comprueba que está conectado.", 409)
+        self.plazo(lambda: self.reconocer(c))
         return c
+
+    def reconocer(self, c):
+        """Sin montar, la carpeta de un NAS o de un disco externo es una carpeta vacía de este disco. Por eso lleva dentro una señal, y se recuerda si estaba en otro equipo."""
+        aj, aqui = self.ajustes(), None
+        with contextlib.suppress(OSError):
+            aqui = (c / MARCA).read_text("utf-8")
+        if aqui is None or aj.get("senal") and aj["senal"] not in aqui or aj.get("red") and sitios.montaje(c.resolve())[2] not in sitios.RED:
+            raise Problema("La carpeta de copias no está conectada. Comprueba que el NAS o el disco externo está encendido y conectado. No se ha copiado nada en el disco del servidor.", 409)
+
+    def sitio(self):
+        """Dónde están las copias respecto a los escritorios."""
+        return sitios.sitio(self.carpeta(), ESCRITORIOS)
+
+    def atrasada(self):
+        aj, u = self.ajustes(), self.a.ajuste("copias_ultima")
+        return aj["activa"] and time.time() - (u["cuando"] if u else aj.get("desde", 0)) > (2 if aj["cada"] == "dia" else 9) * 86400
 
     def resumen(self):
         """Para el aviso del panel. Se pide en cada refresco: solo la base de datos."""
@@ -206,12 +228,12 @@ class Copias:
         aviso = ""
         if u and not u["ok"]:
             aviso = "La última copia de seguridad ha fallado: " + u["texto"]
-        elif aj["activa"] and time.time() - (u["cuando"] if u else aj.get("desde", 0)) > (2 if aj["cada"] == "dia" else 9) * 86400:
+        elif self.atrasada():
             aviso = "Hace días que no se completa ninguna copia de seguridad."
         return {"aviso": aviso, "trabajando": bool(self.trabajo)}
 
     async def ajustar(self, r):
-        """Cuándo y dónde se hacen las copias: activa, cada (dia o semana), dia (0 es lunes), hora, conservar, carpeta."""
+        """Cuándo y dónde se hacen las copias: activa, cada (dia o semana), dia (0 es lunes), hora, conservar, carpeta. estrenar: vuelve a probar la carpeta de siempre."""
         from .web import cuerpo
         d, aj = await cuerpo(r), self.ajustes()
         if type(d.get("activa")) is not bool or d.get("cada") not in ("dia", "semana") or type(d.get("dia")) is not int or not 0 <= d["dia"] <= 6:
@@ -223,14 +245,21 @@ class Copias:
         ruta = d.get("carpeta", "")
         if not isinstance(ruta, str) or len(ruta) > 300 or not ruta.isprintable():
             raise Problema("Revisa la carpeta.")
-        if ruta := ruta.strip():
-            ruta = await asyncio.to_thread(self.estrenar, ruta)
+        ruta = ruta.strip()
+        if ruta == aj["carpeta"] and d.get("estrenar") is not True:       # cambiar la hora con el NAS apagado no debe dar por buena la carpeta vacía que queda debajo
+            senal, red = aj.get("senal"), aj.get("red")
+        elif ruta:
+            ruta, senal, red = await asyncio.to_thread(self.estrenar, ruta)
+        else:
+            senal = red = None
         # «desde» evita que, al activarlo, se haga en el acto la copia de una hora que ya ha pasado.
-        self.a.ajustar("copias", {**aj, **{k: d[k] for k in ("activa", "cada", "dia", "hora", "conservar")}, "carpeta": ruta, "desde": time.time()})
+        self.a.ajustar("copias", {**aj, **{k: d[k] for k in ("activa", "cada", "dia", "hora", "conservar")}, "carpeta": ruta, "senal": senal, "red": red, "desde": time.time()})
+        if (vigia := self.parte.p.por_nombre.get("cuidado")):
+            vigia.vigia.hora_lentas = 0
         self.parte.p.anotar(r, "Cambia los ajustes de las copias de seguridad")
         return web.json_response({"ok": True})
 
-    def estrenar(self, ruta):
+    def propia(self, ruta):
         c = pathlib.Path(ruta)
         if not c.is_absolute() or not c.is_dir():
             raise Problema("Esa carpeta no existe en el servidor. Créala antes y escribe la ruta completa.")
@@ -239,21 +268,68 @@ class Copias:
         for mala in (self.datos.resolve(), aqui):
             if c == mala or mala in c.parents or c in mala.parents:
                 raise Problema("Elige una carpeta aparte, que no contenga al propio portal.")
+        return c
+
+    def estrenar(self, ruta):
+        """Prueba la carpeta y le pone la señal. Si ya la tiene (es la de siempre, o la de otro servidor que se está rehaciendo), se respeta."""
+        c = self.plazo(lambda: self.propia(ruta))
+        x = self.plazo(lambda: sitios.mirar(c, ESCRITORIOS))
+        if x["donde"] == "memoria":
+            raise Problema("Esa carpeta está en la memoria del servidor y se borra al apagarlo. Elige otra.")
+
+        def poner():
+            with contextlib.suppress(OSError):
+                if m := re.search(r"Señal: ([0-9a-f]{32})", (c / MARCA).read_text("utf-8")):
+                    return m[1]
+            senal = uuid.uuid4().hex
+            (c / MARCA).write_text(f"Pupitre guarda aquí sus copias de seguridad. No borres este archivo.\nSeñal: {senal}\n", "utf-8")
+            return senal
         try:
-            (c / MARCA).write_text("Pupitre guarda aquí sus copias de seguridad. No borres este archivo.\n", "utf-8")
+            if not x["escribe"]:
+                raise OSError
+            return str(c), self.plazo(poner), x["donde"] == "red"
         except OSError:
-            raise Problema("El portal no puede escribir en esa carpeta. Revisa sus permisos.")
-        return str(c)
+            raise Problema("El portal no puede escribir en esa carpeta. Revisa sus permisos.") from None
+
+    # Asistente para guardarlas en otro equipo
+    async def mirar(self, r):
+        """Prueba una carpeta para las copias: si está en otro equipo o disco, si se puede escribir y cuántas caben. No cambia nada."""
+        from .web import cuerpo
+        ruta = (await cuerpo(r)).get("carpeta")
+        if not isinstance(ruta, str) or not ruta.strip() or len(ruta) > 300 or not ruta.isprintable():
+            raise Problema("Escribe la carpeta.")
+
+        def ver():
+            c = self.plazo(lambda: self.propia(ruta.strip()))
+            return {**self.plazo(lambda: sitios.mirar(c, ESCRITORIOS)), "carpeta": str(c), "ocupa": self.ocupa(), "conservar": self.ajustes()["conservar"]}
+        x = await asyncio.to_thread(ver)
+        del x["huella"]
+        return web.json_response({**x, "vale": x["escribe"] and x["donde"] != "memoria" and x["libre"] > x["ocupa"] + 2 * GIB})
+
+    def ocupa(self):
+        """Lo que ocuparía una copia entera: como la última, o lo que ocupan ahora los discos que irían en ella."""
+        u = self.a.ajuste("copias_ultima")
+        with contextlib.suppress(Problema, OSError, KeyError):
+            if u and u["ok"]:
+                d = self.carpeta() / u["copia"]
+                return tamano(d, manifiesto(d))[0]
+        return sum(x["ocupado"] for n, x in self.m.volumenes().items() if n.startswith((self.m.prefijo + "-", "base-")) and "-medio-" not in n)
+
+    async def orden(self, r):
+        """Órdenes para conectar un NAS o un disco externo: tipo (smb, nfs o disco), equipo y compartida, o disco. El portal no las ejecuta."""
+        from .web import cuerpo
+        x = await asyncio.to_thread(sitios.ordenes, await cuerpo(r), os.getuid(), os.getgid())
+        del x["linea"]
+        return web.json_response(x)
+
+    async def discos(self, r):
+        """Discos conectados al servidor, con formato y sin usar, que valen para las copias."""
+        return web.json_response(await asyncio.to_thread(sitios.externos))
 
     # Vida
     async def abrir(self):
         def limpiar():
             cortada = False
-            self.llave = open(self.datos / ".en-uso", "w")
-            try:
-                fcntl.flock(self.llave, fcntl.LOCK_EX | fcntl.LOCK_NB)      # la restauración por consola comprueba que el portal está parado
-            except OSError:
-                log.error("otro portal está usando %s", self.datos)
             with contextlib.suppress(Problema, OSError):
                 for d in self.carpeta().glob(".copia-*.a-medias"):
                     shutil.rmtree(d, ignore_errors=True)
@@ -271,8 +347,6 @@ class Copias:
         self.corte.set()
         if self.tarea:
             await asyncio.wait([self.tarea], timeout=15)
-        if self.llave:
-            self.llave.close()
 
     def a_su_hora(self, ahora=None):
         aj = self.ajustes()
@@ -347,6 +421,7 @@ class Copias:
         obra = c / f".{nombre}.a-medias"
         await en_hilo(obra.mkdir, 0o700)
         try:
+            await en_hilo(self.carpeta)             # si se ha desconectado justo ahora, lo recién creado está en el disco local y se quita
             await self._hacer(quien, c, nombre, obra)
         except BaseException:
             await en_hilo(shutil.rmtree, obra, True)
@@ -545,7 +620,8 @@ class Copias:
         for d in (destino, destino.parent):
             fd = os.open(d, os.O_RDONLY)
             try:
-                os.fsync(fd)
+                with contextlib.suppress(OSError):          # algunas carpetas de red no lo admiten para carpetas; los archivos ya están escritos
+                    os.fsync(fd)
             finally:
                 os.close(fd)
 
@@ -589,14 +665,14 @@ class Copias:
                 except Problema as err:
                     x.update(mal=str(err))
                 res.append(x)
-            return {"copias": res, "libre": libre, "mal": mal, "ruta": str(c)}
+            return {"copias": res, "libre": libre, "mal": mal, "ruta": str(c), "sitio": {k: v for k, v in sitios.sitio(c, ESCRITORIOS).items() if k != "huella"}}
         ahora = {e["id"]: e for e in self.a.todos("SELECT e.id, e.estado, p.categoria FROM escritorios e JOIN personas p ON p.id=e.dueno")}
         res = await asyncio.to_thread(mirar)
         for c in res["copias"]:
             for e in c.get("escritorios", []):
                 x = ahora.get(e["id"], {})
                 e.update(ahora=x.get("estado"), categoria=x.get("categoria"))
-        return web.json_response({**res, "ajustes": self.ajustes(), "por_defecto": str(self.por_defecto()), "trabajo": self.trabajo, "ultima": self.a.ajuste("copias_ultima"), "aviso": self.a.ajuste("copias_aviso")})
+        return web.json_response({**res, "ajustes": {k: v for k, v in self.ajustes().items() if k not in ("senal", "red")}, "por_defecto": str(self.por_defecto()), "trabajo": self.trabajo, "ultima": self.a.ajuste("copias_ultima"), "aviso": self.a.ajuste("copias_aviso")})
 
     async def copia(self, r):
         n = r.match_info["copia"]
