@@ -23,7 +23,7 @@ async function pedir(ruta, opciones) {
   if (!r.ok) throw Object.assign(new Error(d.error || "No se ha podido completar."), { codigo: r.status });
   return d;
 }
-const api = (ruta, metodo = "GET", cuerpo) => pedir("/api/" + ruta, metodo === "GET" ? {} : { method: metodo, headers: { "Content-Type": "application/json" }, body: metodo === "POST" ? JSON.stringify(cuerpo || {}) : undefined });
+const api = (ruta, metodo = "GET", cuerpo) => pedir("/api/" + ruta, metodo === "GET" ? { signal: AbortSignal.timeout(10000) } : { method: metodo, headers: { "Content-Type": "application/json" }, body: metodo === "POST" ? JSON.stringify(cuerpo || {}) : undefined });
 const accion = (que) => libre ? api("enlace/" + que, "POST", { ficha }) : api(`escritorios/${encodeURIComponent(id)}/${que}`, "POST");
 const decir = (t) => { $("estado").textContent = t; };
 // Enganche para otras partes: ver partes/consola.js
@@ -174,7 +174,7 @@ function otrasFormas() {
   $("otros").hidden = !l.length;
 }
 async function abrirCon(v) {
-  try { const d = await api(`visores/${encodeURIComponent(id)}/${v}`, "POST"); descargar(d.nombre, d.contenido, d.tipo); localStorage.setItem("visor", v); panel("opciones", false); ayudaDe(v, d.nombre); }
+  try { const d = await api(`visores/${encodeURIComponent(id)}/${v}`, "POST"); descargar(d.nombre, d.contenido, d.tipo); localStorage.setItem("visor-" + yo.id, v); panel("opciones", false); ayudaDe(v, d.nombre); }
   catch (e) { const d = dialogo("No se ha podido abrir", h("p", {}, e.message), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar"))); }
 }
 $("reinicio").onclick = () => {
@@ -192,6 +192,9 @@ $("asoma").onclick = () => { document.body.classList.toggle("con-barra"); };
 for (const b of document.querySelectorAll("[data-ico]")) { const t = b.textContent; b.title = t; b.replaceChildren(icono(b.dataset.ico), h("span", {}, t)); }
 document.documentElement.dataset.tema = localStorage.getItem("tema") || (matchMedia("(prefers-color-scheme: dark)").matches ? "oscuro" : "claro");
 if (libre) { $("volver").hidden = $("corte-volver").hidden = true; addEventListener("hashchange", () => location.reload()); }
-setInterval(() => { if (rfb) consultar().then((e) => { if (e?.estado === "listo" && $("estado").textContent === "Arrancando…") decir("Conectado"); }).catch(() => {}); }, 5000);
+// Si el portal no contesta tres veces seguidas, la imagen está parada aunque el navegador no se haya enterado del corte.
+let fallos = 0;
+setInterval(() => { if (rfb) consultar().then((e) => { fallos = 0; if (e?.estado === "listo" && $("estado").textContent === "Arrancando…") decir("Conectado"); })
+  .catch((e) => { if (e.codigo || !rfb || ++fallos < 3) return; fallos = 0; const v = rfb; rfb = null; avisa("cortado"); v.disconnect(); reintentar("Se ha cortado la conexión"); }); }, 5000);
 if (!libre) try { preparar(paraPartes); } catch (e) { console.error(e); }
 conectar();

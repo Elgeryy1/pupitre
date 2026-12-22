@@ -8,6 +8,8 @@ from .permisos import alcance
 log = logging.getLogger("vdi")
 RAMS, CPUS = (1024, 1536, 2048, 3072, 4096, 6144, 8192), (1, 2, 3, 4)
 FABRICA = "debian13xfce"
+SITIO = 2 * 2**30        # disco libre para que siga una máquina en pausa por falta de sitio
+CONGELADO = "En pausa: el servidor se ha quedado sin disco. No lo pares. Seguirá solo cuando haya sitio."
 DE_PASO = ("creando", "restaurando", "borrando", "guardando", "copiando", "desechando", "papelera")
 
 
@@ -18,6 +20,8 @@ class Servicio:
         self.turno, self.turno_discos = asyncio.Semaphore(6), asyncio.Semaphore(3)      # copiar discos no hace esperar a quien enciende
         self.escoba = asyncio.Lock()
         self.partes = []
+        self.seguidas = {}                  # cuándo se intentó que siguiera una máquina en pausa por falta de disco
+        self.tras_caida = True              # hasta la primera vuelta de vigilancia: lo que aparezca parado no lo ha apagado nadie
         self.olvidar = lambda i: None       # el portal borra aquí la última captura
         self.en_obra = set()                # discos a medio hacer: apuntados como sobrantes por si hay una caída, pero en uso
         # Los dos los pone la parte de almacenaje. Sin ella, se borra directamente.
@@ -173,7 +177,11 @@ class Servicio:
         if e["estado"] == "apagado":
             return
         self.marcar(i, "apagando")
-        self.lanzar(i, asyncio.to_thread(self.m.forzar if forzar else self.m.apagar, e["uuid"]))
+
+        async def pedirlo():
+            await asyncio.to_thread(self.m.forzar if forzar else self.m.apagar, e["uuid"])
+            self.desde[i] = time.monotonic()        # el plazo cuenta desde que lo sabe la máquina, no desde que se puso a la cola
+        self.lanzar(i, pedirlo())
 
     def reset(self, i):
         self.reiniciar(i, True)
@@ -238,6 +246,7 @@ class Servicio:
         self.a.hacer("DELETE FROM escritorios WHERE id=?", i)
         self.desde.pop(i, None)
         self.pedidos.pop(i, None)
+        self.seguidas.pop(i, None)
         await self.recoger()
 
     async def recoger(self):
@@ -399,12 +408,24 @@ class Servicio:
         # La foto de la base va primero: lo que empiece después no se juzga con datos viejos.
         filas = [e for e in self.a.todos("SELECT * FROM escritorios") if e["id"] not in self.ocupados and e["estado"] not in DE_PASO]
         vivos = await asyncio.to_thread(self.m.en_marcha)
+        congeladas = await asyncio.to_thread(self.m.congeladas)
 
         async def uno(e):
             i, vivo = e["id"], e["uuid"] in vivos
             lleva = time.monotonic() - self.desde.setdefault(i, time.monotonic())
             nuevo = aviso = None
             forzar = False
+            if vivo and e["uuid"] in congeladas and e["estado"] in ("arrancando", "listo", "apagando"):
+                self.desde[i] = time.monotonic()        # en pausa no puede ni arrancar ni apagarse: el plazo empieza cuando siga
+                if e["aviso"] != CONGELADO:
+                    self.a.marcar(i, e["estado"], CONGELADO)
+                if time.monotonic() - self.seguidas.get(i, -1e9) > 30 and (await asyncio.to_thread(self.m.espacio))["libre"] > SITIO:
+                    self.seguidas[i] = time.monotonic()
+                    await asyncio.to_thread(self.m.seguir, e["uuid"])
+                return
+            if e["aviso"] == CONGELADO:
+                self.a.marcar(i, e["estado"], "")
+                e = {**e, "aviso": ""}
             if e["estado"] == "arrancando":
                 if not vivo:
                     nuevo = ("error", "El escritorio se apagó mientras arrancaba.")
@@ -415,7 +436,7 @@ class Servicio:
             elif e["estado"] == "listo" and not vivo:
                 nuevo = ("apagado", "")
             elif e["estado"] == "apagando":
-                nuevo, forzar = (None, lleva > 45) if vivo else (("apagado", ""), False)
+                nuevo, forzar = (None, lleva > (self.paciencia(e) if e.get("so") else 45)) if vivo else (("apagado", ""), False)
                 if vivo and not forzar and lleva > 10 * self.pedidos.get(i, 1):
                     self.pedidos[i] = self.pedidos.get(i, 1) + 1
                     with contextlib.suppress(Exception):
@@ -436,6 +457,7 @@ class Servicio:
         for e, r in zip(filas, await asyncio.gather(*(uno(e) for e in filas), return_exceptions=True)):
             if isinstance(r, Exception):        # una máquina rara no deja a las demás sin vigilar
                 log.error("escritorio %s", e["id"], exc_info=r)
+        self.tras_caida = False
 
     async def vigilar(self):
         while True:

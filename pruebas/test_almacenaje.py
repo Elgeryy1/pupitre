@@ -1,5 +1,5 @@
 """Papelera, puntos, plantillas, discos y copias con un motor simulado. Uso: python -m unittest pruebas.test_almacenaje"""
-import asyncio, datetime, io, json, os, pathlib, shutil, time, unittest
+import asyncio, datetime, io, json, os, pathlib, shutil, tarfile, tempfile, time, unittest
 from unittest import mock
 from vdi import copias, permisos, web
 from vdi.almacen import Problema
@@ -571,6 +571,22 @@ class Caso(Base):
             self.assertEqual([await a_las(*x) for x in ((1, 13), (2, 2, 59), (2, 3, 0), (2, 3, 1), (2, 23), (3, 9), (3, 10))], [0, 0, 1, 0, 0, 1, 0])      # el 3 estuvo apagado a las 3: al volver
             self.p.a.ajustar("copias", {**aj, "cada": "semana", "dia": 4})      # viernes; el 5 de marzo de 2027 lo es
             self.assertEqual([await a_las(*x) for x in ((4, 4), (5, 2), (5, 3), (6, 3), (11, 3), (12, 3))], [0, 0, 1, 0, 0, 1])
+
+    async def test_reintenta_la_copia_que_falla(self):
+        c = self.mod.copias; h = lambda *x: datetime.datetime(2027, 3, *x); hechas = []
+        def empezar(quien): hechas.append(quien); self.p.a.ajustar("copias_intento", self.reloj.timestamp()); self.p.a.ajustar("copias_ultima", {**self.p.a.ajuste("copias_ultima"), "cuando": self.reloj.timestamp(), "fallos": self.p.a.ajuste("copias_ultima")["fallos"] + 1})
+        self.p.a.ajustar("copias", dict(activa=True, cada="semana", dia=4, hora="03:00", conservar=7, desde=h(1, 1).timestamp())); self.p.a.ajustar("copias_intento", h(5, 3).timestamp())
+        self.p.a.ajustar("copias_ultima", {"cuando": h(5, 3).timestamp(), "ok": False, "texto": "x", "fallos": 1})
+        with mock.patch.object(c, "empezar", empezar):
+            for x, n in (((5, 3, 30), 0), ((5, 4, 1), 1), ((5, 4, 30), 1), ((5, 5, 2), 2), ((5, 6, 3), 3), ((5, 9), 3)): self.reloj = h(*x); c.a_su_hora(self.reloj); self.assertEqual(len(hechas), n, x)
+
+    async def test_un_archivo_borrado_no_tira_la_copia(self):
+        d = pathlib.Path(tempfile.mkdtemp()); (d / "t").mkdir(); (d / "t/a").write_bytes(b"1"); (d / "t/b").write_bytes(b"2"); (d / "t/z").symlink_to("/etc/passwd"); s = io.BytesIO(); de_verdad = open
+        def abre(r, *x):
+            if str(r).endswith("/a"): os.unlink(r)
+            return de_verdad(r, *x)
+        with tarfile.open(fileobj=s, mode="w|") as t, mock.patch.object(copias, "open", abre, create=True): copias.meter(t, d / "t", "t")
+        self.assertEqual(tarfile.open(fileobj=io.BytesIO(s.getvalue())).getnames(), ["t", "t/b"])
 
     async def test_cambiar_la_base_de_un_qcow2(self):
         ruta = b"/a/vdi-plantilla-x.qcow2"; cab = bytearray(b"QFI\xfb" + (3).to_bytes(4) + (400).to_bytes(8) + len(ruta).to_bytes(4) + (16).to_bytes(4)); cab += b"\0" * (400 - len(cab)) + ruta; cab += b"\0" * (70000 - len(cab)) + b"datos"

@@ -382,6 +382,20 @@ class Motor:
     def en_marcha(self):
         return {d.UUIDString() for d in self.c.listAllDomains(libvirt.VIR_CONNECT_LIST_DOMAINS_ACTIVE)}
 
+    def congeladas(self):
+        """En pausa por un error al escribir en su disco, casi siempre porque el servidor se ha quedado sin sitio. QEMU las para para no perder nada."""
+        res = set()
+        for d in self.c.listAllDomains(libvirt.VIR_CONNECT_LIST_DOMAINS_PAUSED):
+            with contextlib.suppress(libvirt.libvirtError):
+                if d.state() == [libvirt.VIR_DOMAIN_PAUSED, libvirt.VIR_DOMAIN_PAUSED_IOERROR]:
+                    res.add(d.UUIDString())
+        return res
+
+    def seguir(self, identidad):
+        d = self.dominio(identidad)
+        if d:
+            d.resume()
+
     def definicion(self, e):
         v = self.pozo().storageVolLookupByName(e["volumen"])
         base = ElementTree.fromstring(v.XMLDesc()).findtext("backingStore/path")
@@ -414,7 +428,7 @@ class Motor:
             try:
                 return d.shutdownFlags(modo)
             except libvirt.libvirtError:
-                pass        # agente que no contesta o sistema que no atiende: a los 45 s se fuerza
+                pass        # agente que no contesta o sistema que no atiende: pasado un tiempo se fuerza (Servicio.conciliar)
 
     def reset(self, identidad):
         d = self.dominio(identidad)

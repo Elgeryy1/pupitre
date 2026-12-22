@@ -243,7 +243,7 @@ class Modulo(Parte):
             self.mirado.pop(i, None)
         if e["estado"] == "apagado" and antes in VIVO:
             if e["temporal"]:
-                asyncio.get_running_loop().call_soon(self._quitar_temporal, i)
+                asyncio.get_running_loop().call_soon(self._quitar_temporal, i, self.s.tras_caida)
             elif i in self.motivos:
                 self.a.marcar(i, "apagado", MOTIVO[self.motivos[i]])
         if e["estado"] in QUIETO:
@@ -266,12 +266,15 @@ class Modulo(Parte):
     def al_borrar_categoria(self, categoria):
         self.a.hacer("DELETE FROM apagados WHERE categoria=?", categoria)
 
-    def _quitar_temporal(self, i):
+    def _quitar_temporal(self, i, caida=False):
         e = self.a.escritorio(i)
         if e and e["temporal"] and e["estado"] == "apagado":
             try:
                 self.s.libre(i)
-                self.s.borrar_del_todo(i)       # sin pasar por la papelera: para eso es temporal
+                if caida:                       # un corte de luz no es «ya he terminado»: que se pueda recuperar
+                    self.s.borrar(i)
+                else:
+                    self.s.borrar_del_todo(i)   # sin pasar por la papelera: para eso es temporal
                 self.a.anotar("portal", f"Elimina el escritorio temporal «{e['nombre']}»")
             except Problema:
                 pass                        # ocupado: lo recoge la siguiente vuelta

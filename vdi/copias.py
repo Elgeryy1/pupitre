@@ -22,6 +22,21 @@ OCUPADO = ("creando", "restaurando", "borrando", "guardando", "copiando", "desec
 MARGEN = 5 * GIB
 
 
+def meter(t, ruta, nombre):
+    """Como tar.add, pero si alguien borra algo mientras se copia, se sigue con lo demás. Ni enlaces ni archivos especiales."""
+    try:
+        i = t.gettarinfo(ruta, nombre)
+        if i.isdir():
+            t.addfile(i)
+            for x in sorted(ruta.iterdir()):
+                meter(t, x, f"{nombre}/{x.name}")
+        elif i.isfile():
+            with open(ruta, "rb") as f:
+                t.addfile(t.gettarinfo(arcname=nombre, fileobj=f), f)
+    except FileNotFoundError:
+        pass
+
+
 class Parada(Exception):
     pass
 
@@ -233,6 +248,7 @@ class Copias:
     # Vida
     async def abrir(self):
         def limpiar():
+            cortada = False
             self.llave = open(self.datos / ".en-uso", "w")
             try:
                 fcntl.flock(self.llave, fcntl.LOCK_EX | fcntl.LOCK_NB)      # la restauración por consola comprueba que el portal está parado
@@ -241,6 +257,9 @@ class Copias:
             with contextlib.suppress(Problema, OSError):
                 for d in self.carpeta().glob(".copia-*.a-medias"):
                     shutil.rmtree(d, ignore_errors=True)
+                    cortada = True
+            if cortada:
+                self.apuntar_fallo("Se cortó al cerrarse el portal.")
             if self.a.uno("SELECT 1 FROM sobrantes WHERE volumen LIKE ?", self.m.prefijo + "-copia-%"):
                 self.m.soltar_copias([e["uuid"] for e in self.a.todos("SELECT uuid FROM escritorios")])
         try:
@@ -266,7 +285,9 @@ class Copias:
             toca -= datetime.timedelta(days=(ahora.weekday() - aj["dia"]) % 7)
         if toca > ahora:
             toca -= datetime.timedelta(days=1 if aj["cada"] == "dia" else 7)
-        if toca.timestamp() <= max(aj.get("desde", 0), self.a.ajuste("copias_intento", 0)):
+        u, intento = self.a.ajuste("copias_ultima"), self.a.ajuste("copias_intento", 0)
+        otra_vez = u and not u["ok"] and u.get("fallos", 9) < 4 and ahora.timestamp() - max(intento, u["cuando"]) > 3600     # tres intentos más, uno por hora
+        if toca.timestamp() <= max(aj.get("desde", 0), intento) and not otra_vez:
             return False
         self.empezar("El portal")
         return True
@@ -307,9 +328,13 @@ class Copias:
         return web.json_response({"ok": True}, status=202)
 
     def empezar(self, quien):
-        t = self.lanzar("Copia de seguridad", self.hacer(quien), lambda texto: self.a.ajustar("copias_ultima", {"cuando": time.time(), "ok": False, "texto": texto}))
+        t = self.lanzar("Copia de seguridad", self.hacer(quien), self.apuntar_fallo)
         self.a.ajustar("copias_intento", time.time())
         return t
+
+    def apuntar_fallo(self, texto):
+        u = self.a.ajuste("copias_ultima")
+        self.a.ajustar("copias_ultima", {"cuando": time.time(), "ok": False, "texto": texto, "fallos": 1 if not u or u["ok"] else u.get("fallos", 0) + 1})
 
     async def parar(self, r):
         """Detiene la copia en marcha."""
@@ -505,7 +530,7 @@ class Copias:
             with tarfile.open(fileobj=Hacia(), mode="w|") as t:
                 for x in sorted(self.datos.iterdir()):
                     if x.name not in FUERA:
-                        t.add(x, x.name, filter=lambda i: i if i.isfile() or i.isdir() else None)
+                        meter(t, x, x.name)
             m["datos"] = {**f.cerrar(), "archivo": "datos.tar.zst"}
         m["firma"] = firma(m)
         with open(obra / "manifiesto.json", "x", encoding="utf-8", opener=lambda p, fl: os.open(p, fl, 0o600)) as f:

@@ -156,6 +156,7 @@ function miCuenta() {
 function repintar(forzar) {
   const v = vistaActual(), ruta = v.id, nueva = JSON.stringify([location.hash, datos, yo]);
   if (!forzar && nueva === huella) return;
+  if (!forzar && document.activeElement?.matches?.("main select, main input[type=date], main input[type=time], main input[type=datetime-local]")) return;      // no quitarle de las manos lo que está eligiendo: se pinta en la siguiente vuelta
   huella = nueva;
   const abiertos = [...app.querySelectorAll("details[open]")].map((d) => d.dataset.k), activo = document.activeElement?.closest?.("[data-k]"), foco = activo?.dataset.k, cursor = activo?.selectionStart, r = datos.recursos;
   document.title = v.titulo + " · Pupitre";

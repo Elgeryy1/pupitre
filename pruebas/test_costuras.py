@@ -2,7 +2,7 @@
 Uso: python -m unittest pruebas.test_costuras"""
 import asyncio, pathlib, sqlite3, struct, tempfile, threading, time, unittest
 from unittest import mock
-from vdi import conmutador, spice, web
+from vdi import conmutador, servicio, spice, web
 from vdi.almacen import Almacen, Problema
 from vdi.partes import equipos, visores
 from pruebas.test_clase import SALUDO, Clase as BaseClase, qemu
@@ -29,6 +29,30 @@ class Datos(Base):
         self.p.a.hacer("UPDATE escritorios SET tocado=NULL WHERE id=?", i)
         self.p.a.ampliar(x.esquema, x.columnas)                                     # solo la primera vez
         self.assertIsNone(self.p.a.escritorio(i)["tocado"])
+
+    async def test_a_windows_se_le_da_tiempo_a_apagarse(self):
+        a = self.cuenta("ana"); i = await self.crear(a, ram=1024, encender=True); await self.hasta(i, "listo"); s, u = self.p.s, self.p.a.escritorio(i)["uuid"]
+        for so, minimo in (("win11", 240), ("", 45)):
+            self.p.a.hacer("UPDATE escritorios SET so=? WHERE id=?", so, i); forzados = []
+            with mock.patch.object(self.m, "apagar", lambda u: None), mock.patch.object(self.m, "forzar", forzados.append):
+                s.marcar(i, "apagando")
+                s.desde[i] = time.monotonic() - minimo + 5; await s.conciliar(); await asyncio.sleep(.05); self.assertEqual(forzados, [])
+                s.desde[i] = time.monotonic() - minimo - 1; await s.conciliar(); await asyncio.sleep(.05); self.assertEqual(forzados, [u])
+
+    async def test_disco_lleno_en_pausa_y_sigue(self):
+        a = self.cuenta("ana"); i = await self.crear(a, ram=1024, encender=True); await self.hasta(i, "listo"); s = self.p.s; e = lambda: self.p.a.escritorio(i); u = e()["uuid"]
+        self.m.quietas.add(u); self.m.libre = 10**8; await s.conciliar(); self.assertEqual((e()["estado"], e()["aviso"]), ("listo", servicio.CONGELADO)); self.assertIn(u, self.m.quietas)
+        with mock.patch.object(self.m, "apagar", lambda u: None):       # en pausa no se fuerza por tardar en apagarse
+            s.marcar(i, "apagando"); s.desde[i] = time.monotonic() - 999; await s.conciliar(); await s.conciliar(); self.assertEqual(e()["estado"], "apagando"); self.assertIn(u, self.m.vivos)
+        s.marcar(i, "listo"); self.m.libre = 10**11; await s.conciliar(); self.assertNotIn(u, self.m.quietas)
+        await s.conciliar(); self.assertEqual((e()["estado"], e()["aviso"]), ("listo", ""))
+
+    async def test_un_temporal_sobrevive_a_un_corte_de_luz(self):
+        a = self.cuenta("ana")
+        for caida in (True, False):
+            i = await self.crear(a, ram=1024, encender=True, temporal=True); await self.hasta(i, "listo"); self.p.s.tras_caida = caida
+            self.m.vivos.discard(self.p.a.escritorio(i)["uuid"]); await self.p.s.conciliar(); await asyncio.sleep(.3)
+            self.assertEqual((self.p.a.escritorio(i) or {}).get("estado"), "papelera" if caida else None); self.assertFalse(self.p.s.tras_caida)
 
     async def test_insiste_si_el_sistema_no_atiende_al_apagado(self):
         a = self.cuenta("ana"); i = await self.crear(a, ram=1024, encender=True)

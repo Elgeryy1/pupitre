@@ -11,7 +11,7 @@ class Falso:
     """Almacén y máquinas de mentira. Los discos tienen contenido, base, tamaño y sello, como los de verdad."""
     prefijo = "vdi"
     def __init__(self):
-        self.discos, self.vivos, self.prestos, self.fallar = {web.BASE}, set(), True, None
+        self.discos, self.vivos, self.prestos, self.fallar, self.quietas = {web.BASE}, set(), True, None, set()
         self.base, self.dentro, self.gib, self.sellos, self.uso, self.libre, self.lento = {}, {web.BASE: b"debian"}, {}, {}, {}, 10**11, 0
     def preparar(self): return []
     def nuevo(self, n, base=None, dentro=b"", gib=20):
@@ -59,6 +59,8 @@ class Falso:
     def soltar_copias(self, us): pass
     def espacio(self): return {"total": 10**12, "libre": self.libre}
     def en_marcha(self): return set(self.vivos)
+    def congeladas(self): return set(self.quietas)
+    def seguir(self, u): self.quietas.discard(u)
     def encender(self, e):
         assert e["volumen"] in self.discos
         self.vivos.add(e["uuid"]); self.uso[e["volumen"]] = e["uuid"]; self.sellos[e["volumen"]] = self.sellos.get(e["volumen"], 0) + 1
