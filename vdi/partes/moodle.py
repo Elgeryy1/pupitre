@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS lti_notas(actividad INTEGER NOT NULL REFERENCES lti_a
   nota REAL, comentario TEXT NOT NULL DEFAULT '', pub_nota REAL, pub_maximo REAL, pub_comentario TEXT, sello INTEGER NOT NULL DEFAULT 0, estado TEXT NOT NULL DEFAULT '',
   intentos INTEGER NOT NULL DEFAULT 0, proxima REAL NOT NULL DEFAULT 0, enviada REAL, error TEXT NOT NULL DEFAULT '', autor INTEGER REFERENCES personas(id) ON DELETE SET NULL, PRIMARY KEY(actividad,persona));
 CREATE INDEX IF NOT EXISTS lti_cola ON lti_notas(estado, proxima);
-CREATE TABLE IF NOT EXISTS lti_entregas(peticion TEXT NOT NULL, plataforma TEXT NOT NULL, pedida TEXT NOT NULL REFERENCES maquinas_pedidas(id) ON DELETE CASCADE, persona INTEGER NOT NULL, PRIMARY KEY(plataforma,peticion));
+CREATE TABLE IF NOT EXISTS lti_entregas(peticion TEXT NOT NULL, plataforma TEXT NOT NULL, pedida TEXT NOT NULL REFERENCES maquinas_pedidas(id) ON DELETE CASCADE, persona INTEGER NOT NULL,
+  sitio TEXT NOT NULL, creada REAL NOT NULL, soltada INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(plataforma,peticion));
 CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NULL);
 """
     cada = 10
@@ -758,11 +759,13 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
     def estado(self, persona, res):
         """Solo para quien pone notas en algún curso: así, sin Moodle no se ve nada de esto."""
         if permisos.al_menos(persona, "docente") and (l := [str(c["id"]) for c in self.a.todos("SELECT * FROM lti_cursos") if self._lleva(persona, c)]):
-            res["moodle"] = {x["estado"]: x["n"] for x in self.a.todos(f"SELECT n.estado, COUNT(*) n FROM lti_notas n JOIN lti_actividades a ON a.id=n.actividad WHERE n.estado<>'' AND a.curso IN({','.join(l)}) GROUP BY n.estado")}
+            # La pantalla se vuelve a pedir cuando esto cambia: solo con el recuento, una nota enviada entre dos miradas no se notaría.
+            res["moodle"] = {x["estado"]: [x["n"], x["s"], x["i"]] for x in self.a.todos(f"SELECT n.estado, COUNT(*) n, SUM(n.sello) s, SUM(n.intentos) i FROM lti_notas n JOIN lti_actividades a ON a.id=n.actividad WHERE n.estado<>'' AND a.curso IN({','.join(l)}) GROUP BY n.estado")}
 
     async def tarea(self):
         self.a.hacer("DELETE FROM lti_usados WHERE caduca<?", time.time())
         await self.enviar()
+        await self.barrer_entregas()
         c = self.a.uno("SELECT c.* FROM lti_cursos c JOIN lti_plataformas v ON v.id=c.plataforma AND v.activa=1 WHERE c.lista IS NOT NULL AND c.mirado<? AND EXISTS(SELECT 1 FROM lti_miembros WHERE curso=c.id) ORDER BY c.mirado LIMIT 1", time.time() - 86400)
         if c:
             with contextlib.suppress(Problema):

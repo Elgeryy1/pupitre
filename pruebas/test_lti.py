@@ -6,7 +6,7 @@ from aiohttp import web as aio
 from aiohttp.test_utils import TestServer
 from cryptography.hazmat.primitives import serialization
 from pruebas import test_acceso
-from vdi import lti
+from vdi import lti, moodle_plugin
 from vdi.almacen import EXTERNA, Problema
 
 CLAVE, FORM = test_acceso.CLAVE, {"Content-Type": "application/x-www-form-urlencoded"}
@@ -444,7 +444,8 @@ class Notas(Caso):
         await self.pon(3, "otra cosa", False); await self.cola(); self.assertEqual(len(self.o.notas[self.k]), 1)      # el borrador posterior no sale
         for _ in range(3): await self.cola()
         self.assertEqual(self.o.pedidas.count("nota"), 1)
-        await self.pon(8); await self.cola(); self.assertEqual([y["scoreGiven"] for y in self.o.notas[self.k]], [7.25, 8])                 # en el mismo segundo: el sello crece igual
+        antes = (await self.bien(self.pau, "GET", "estado"))["moodle"]
+        await self.pon(8); await self.cola(); self.assertNotEqual((await self.bien(self.pau, "GET", "estado"))["moodle"], antes); self.assertEqual([y["scoreGiven"] for y in self.o.notas[self.k]], [7.25, 8])                 # en el mismo segundo: el sello crece igual
 
     async def test_se_corta_la_respuesta(self):
         self.o.averia = "cortar"; await self.pon(5, "x"); await self.cola()
@@ -626,8 +627,8 @@ class ElPlugin(Caso):
         for p in (dict(id="10", rol="admin"), dict(id="10", rol="docente"), dict(id=10, rol="alumno"), dict(id="1 OR 1", rol="alumno"), "10", None): self.assertEqual((await self.pide("preparar", dict(persona=p, plantilla="debian13xfce")))[0], 403, p)
         for rol, cat in (("gestor", "general"), ("admin", "general"), ("alumno", "x")):
             self.p.a.hacer("UPDATE personas SET rol=?, categoria=? WHERE id=?", rol, cat, i); self.assertEqual((await self.pide("escritorios", self.yo()))[0], 403)
-        await self.bien(self.admin, "POST", "lti/plataformas/" + self.plat, {**self.cfg, "docentes": False}); self.assertEqual((await self.pide("entrada", self.yo("20", "docente", peticion="x")))[0], 403)
-        self.assertEqual(self.cuentas(), n)
+        await self.bien(self.admin, "POST", "lti/plataformas/" + self.plat, {**self.cfg, "docentes": False}); self.assertEqual((await self.pide("entrada", self.yo("20", "docente", peticion="x")))[0], 404)
+        self.assertEqual((self.cuentas(), self.p.a.uno("SELECT rol FROM personas WHERE id=?", self.id("20"))["rol"]), (n + 1, "alumno"))
         cat = (await self.bien(self.admin, "POST", "categorias", dict(nombre="Otra")))["id"]          # una plantilla de otra categoría ni se ve ni se puede pedir
         self.p.a.hacer("DELETE FROM compartido WHERE tipo='plantilla'"); self.p.a.hacer("INSERT INTO compartido(tipo,objeto,con,valor) VALUES('plantilla','debian13xfce','categoria',?)", cat)
         self.assertEqual((await self.pide("plantillas"))[1], dict(plantillas=[])); self.assertEqual((await self.pide("preparar", self.yo("30", plantilla="debian13xfce")))[0], 404)
@@ -647,9 +648,9 @@ class ElPlugin(Caso):
         copiar, sigue = self.m.copiar_capa, threading.Event()
         with mock.patch.object(self.m, "copiar_capa", lambda *z: sigue.wait(10) and copiar(*z)):        # mientras se copia
             for _ in range(2): self.assertEqual(await self.pide("entregar", x), (200, dict(estado="guardando")))
-            self.assertEqual((await self.pide("soltar", dict(peticiones=[P])))[0], 409); self.assertEqual((await self.pide("entregar", {**x, "peticion": Q}))[0], 409)
+            self.assertEqual((await self.pide("entregar", {**x, "peticion": Q}))[0], 409)
             self.assertEqual((await self.pide("escritorios", self.yo()))[1]["escritorios"][0]["pega"], "Ya se está guardando."); sigue.set(); await self.quieto()
-        s, r = await self.pide("entrega", dict(peticion=P)); self.assertEqual((s, r["estado"], len(r["huella"]), r["congelada"] > ayer), (200, "guardada", 64, True))
+        s, r = await self.pide("entrega", dict(peticion=P)); self.assertEqual((s, r["estado"], len(r["huella"]), r["congelada"] > ayer, r["se_borra"] > time.time()), (200, "guardada", 64, True, True))
         self.assertEqual((await self.pide("entregar", {**x, **self.yo("11")}))[0], 404); self.assertEqual((await self.pide("entregar", x))[1], r); self.assertEqual(a.uno("SELECT COUNT(*) n FROM maquinas_entregadas")["n"], 1)         # repetida: el mismo recibo
         self.assertEqual(a.uno("SELECT solicitada s FROM maquinas_entregadas")["s"], ayer); self.assertEqual((await self.bien(self.admin, "GET", "entregas")), [])
         await self.pide("entregar", {**x, "peticion": Q}); await self.quieto(); self.assertEqual(a.uno("SELECT COUNT(*) n FROM maquinas_entregadas")["n"], 2)       # otro intento no pisa el primero
@@ -657,12 +658,37 @@ class ElPlugin(Caso):
         self.assertEqual((self.cuentas(), a.uno("SELECT rol FROM personas WHERE id=?", self.id("10"))["rol"]), (n, "alumno")); await self.quieto()
         s, d = await self.pide("entrada", self.yo("20", "docente", peticion=P, rotulo="Participante 7")); self.assertEqual(s, 200)
         c = await self.cliente(); i = (await self.bien(c, "POST", "moodle/pase", dict(pase=d["pase"])))["ir"].split("=")[1]; y = a.escritorio(i); self.assertEqual((y["nombre"], y["dueno"], y["red"], y["temporal"]), ("Entrega de Participante 7", self.id("20"), "aislada", 1))
-        await self.quieto(); self.assertNotIn("Ana", json.dumps(await self.bien(c, "GET", "estado"))); await self.mal(404, (await self.alta(sub="11", nombre="Otro"))[0], "GET", "escritorios/" + i)
+        await self.quieto(); self.assertNotIn("Ana", json.dumps(await self.bien(c, "GET", "estado"))); await self.mal(404, (await self.alta(sub="11", nombre="Otro"))[0], "DELETE", "escritorios/" + i)
         otra = (await self.bien(self.admin, "POST", "lti/plataformas", {**self.cfg, "cliente": "otro"}))["id"]; mia, self.con = self.con, await self.bien(self.admin, "POST", f"lti/plataformas/{otra}/plugin")
         self.assertEqual([(await self.pide("entrega", dict(peticion=P)))[0], (await self.pide("soltar", dict(peticiones=[P])))[0]], [404, 200]); self.con = mia           # otra conexión ni la ve ni la borra
         self.assertEqual((await self.pide("entrega", dict(peticion=P)))[1], r)
         self.assertEqual(await self.pide("soltar", dict(peticiones=[P, "x", None])), (200, {})); self.assertEqual((await self.pide("entrega", dict(peticion=P)))[0], 404)
         self.assertEqual((a.uno("SELECT COUNT(*) n FROM maquinas_entregadas")["n"], a.todos("SELECT * FROM sobrantes")), (1, []))
+
+    async def test_sustituir_y_soltar_a_medias(self):
+        l = [f"{n}b0e7d1a-5f64-4c0e-9d5a-0123456789ab" for n in range(4)]; a = self.p.a
+        await self.pide("preparar", self.yo(plantilla="debian13xfce")); await self.quieto(); e = a.uno("SELECT id FROM escritorios")["id"]
+        async def da(i, intento, **x): await self.pide("entregar", self.yo(peticion=l[i], escritorio=e, titulo="A", solicitada=1, tarea="7", intento=intento, **x)); await self.quieto(); await self.l.barrer_entregas()
+        async def pronto():                      # recién pedido, aún sin disco
+            await self.pide("preparar", self.yo("12", plantilla="debian13xfce")); i = (await self.pide("escritorios", self.yo("12")))[1]["escritorios"][0]["id"]; self.p.s.ocupados.add(i)
+            self.assertEqual((await self.pide("entregar", self.yo("12", peticion=l[3], escritorio=i, titulo="A", solicitada=1)))[1], dict(estado="guardando")); self.p.s.ocupados.discard(i); await self.quieto()
+            await self.p.por_nombre["entregas"].tarea(); await self.quieto(); self.assertEqual((await self.pide("entrega", dict(peticion=l[3])))[1]["estado"], "guardada"); await self.pide("soltar", dict(peticiones=[l[3]]))
+        await pronto()
+        async def hay(): return [(await self.pide("entrega", dict(peticion=i)))[0] for i in l]
+        await da(0, 1); await da(1, 2); self.assertEqual(await hay(), [200, 200, 404, 404])           # otro intento no sustituye
+        with mock.patch.object(self.m, "copiar_capa", side_effect=OSError("no")): await da(2, 2)
+        self.assertEqual(await hay(), [200, 200, 200, 404]); await da(3, 2); self.assertEqual(await hay(), [200, 404, 404, 200])      # la que falla no se lleva a la buena
+        copiar, sigue = self.m.copiar_capa, threading.Event(); await self.pide("soltar", dict(peticiones=l)); self.assertEqual((await hay(), a.todos("SELECT * FROM maquinas_pedidas")), ([404] * 4, []))
+        with mock.patch.object(self.m, "copiar_capa", lambda *z: sigue.wait(10) and copiar(*z)):
+            await self.pide("entregar", self.yo(peticion=l[0], escritorio=e, titulo="A", solicitada=1)); self.assertEqual((await self.pide("soltar", dict(peticiones=l)))[0], 200); self.assertEqual((await hay())[0], 404)
+            sigue.set(); await self.quieto()
+        await self.l.tarea(); self.assertEqual((a.todos("SELECT * FROM maquinas_entregadas"), a.todos("SELECT * FROM lti_entregas"), a.todos("SELECT * FROM sobrantes"), a.escritorio(e)["estado"]), ([], [], [], "apagado"))
+
+    async def test_firma_del_trato(self):
+        """Los valores de ejemplo de moodle/PUPITRE.md."""
+        f, h, u = moodle_plugin.firma, lambda b: hashlib.sha256(b).hexdigest(), "000102030405060708090a0b0c0d0e0f"
+        self.assertEqual(f("secreto-de-ejemplo", "peticion", "moodle-1", "POST", "/api/moodle/v1/estado", 1800000000, u, h(b"{}")), "b9cfd985864156edbcaaf2e6c51f4933dc8b3b65a54232cb907e736d212b1319")
+        self.assertEqual(f("secreto-de-ejemplo", "respuesta", "moodle-1", u, 200, h(b'{"nombre":"Aula"}')), "4d9ae4778f24bd84a991e9989141bfa7971ea2a9491562c0c2d2f4d9680d67d2")
 
     async def test_entrega_que_falla(self):
         P = "0b0e7d1a-5f64-4c0e-9d5a-0123456789ab"

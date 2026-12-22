@@ -1,5 +1,5 @@
 import { icono } from "../dibujos.js";
-import { ROL, alMenos, api, avisar, boton, cinta, confirmar, cuadro, cuando, datos, dialogo, formulario, ganchos, h, intentar, menuDe, pintar, puerta, reiniciar, vacio, yo } from "../nucleo.js";
+import { ROL, alMenos, api, avisar, boton, cinta, confirmar, cuadro, cuando, datos, dialogo, dialogoFijo, formulario, ganchos, h, intentar, menuDe, pintar, puerta, reiniciar, vacio, yo } from "../nucleo.js";
 
 const PENDIENTE = "moodle-alta", limpiarRuta = () => history.replaceState(null, "", "/");
 const num = (x) => x.toLocaleString("es-ES", { maximumFractionDigits: 2 });
@@ -186,9 +186,7 @@ function plugin(v, c) {
   const crear = async () => {
     try {
       const r = await api(`lti/plataformas/${v.id}/plugin`, "POST"); d.close(); olvida();
-      const e = dialogo("Datos para el plugin", h("p", {}, "En Moodle, ve a los ajustes de «Entrega de máquinas virtuales de Pupitre» y copia esto. El secreto no se vuelve a mostrar."), copia("Dirección de Pupitre", c.herramienta.replace(/\/$/, "")), copia("Identificador de la conexión", r.conexion), copia("Secreto", r.secreto),
-        h("div", { class: "fila pie" }, h("button", { onclick: () => e.close() }, "Ya lo he copiado")));
-      e.classList.add("ancha"); e.addEventListener("cancel", (ev) => ev.preventDefault());
+      const e = dialogoFijo("Ya lo he copiado", "Datos para el plugin", h("p", {}, "En Moodle, ve a los ajustes de «Entrega de máquinas virtuales de Pupitre» y copia esto. El secreto no se vuelve a mostrar."), copia("Dirección de Pupitre", c.herramienta.replace(/\/$/, "")), copia("Identificador de la conexión", r.conexion), copia("Secreto", r.secreto), h("div", { class: "fila pie" })); e.classList.add("ancha");
     } catch (e) { avisar(e.message, true); }
   };
   const quitar = () => { d.close(); return hacer(() => api(`lti/plataformas/${v.id}/plugin`, "DELETE"), "Plugin desconectado."); };

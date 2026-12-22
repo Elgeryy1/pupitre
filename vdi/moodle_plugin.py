@@ -1,7 +1,7 @@
 """Lo que pide el plugin «Pupitre» de Moodle, de servidor a servidor. El trato entre los dos está en moodle/PUPITRE.md.
 Cada petición va firmada con un secreto compartido, vale un minuto y una sola vez, y nunca sale de la categoría de su conexión. Las personas son las mismas
 que entran por LTI: el número de Moodle es el «sub» de las entradas."""
-import hashlib, hmac, json, re, secrets, time
+import contextlib, hashlib, hmac, json, re, secrets, time
 from aiohttp import web
 from . import lti, permisos
 from .acceso_cuentas import huella
@@ -73,14 +73,15 @@ class Plugin:
         return self.plataforma(v["id"]), secreto, unica
 
     async def _gente(self, v, d, rol, crear=False):
-        """La cuenta de quien dice el plugin. Moodle solo puede hablar de alumnado y docentes, y con el techo de su conexión."""
+        """La cuenta de quien dice el plugin. Moodle solo puede hablar de alumnado y docentes. Corregir por aquí solo da copias de lo entregado:
+        si la conexión no admite docentes, su cuenta es de alumno."""
         x = d.get("persona")
-        if not isinstance(x, dict) or not isinstance(x.get("id"), str) or not re.fullmatch(r"[0-9]{1,18}", x["id"]) or x.get("rol") != rol or rol == "docente" and not v["docentes"]:
+        if not isinstance(x, dict) or not isinstance(x.get("id"), str) or not re.fullmatch(r"[0-9]{1,18}", x["id"]) or x.get("rol") != rol:
             raise Problema("Esta conexión no puede hacer eso.", 403)
         q = self._persona(v, x["id"])
         if q and not q["activa"]:
             raise Problema("Esa cuenta de Pupitre está desactivada.", 403)
-        return q or crear and await self._crear(v, {"sub": x["id"], "rol": rol, "nombre": lti.linea(x.get("nombre"), 60)}) or None
+        return q or crear and await self._crear(v, {"sub": x["id"], "rol": rol if v["docentes"] else "alumno", "nombre": lti.linea(x.get("nombre"), 60)}) or None
 
     def _plantillas(self, v):
         """Las que podría usar cualquier docente de la categoría."""
@@ -132,12 +133,13 @@ class Plugin:
 
     # Entregas: cada petición del plugin es una entrega suya en «entregas», para que un intento no pise a otro
     def _entrega(self, v, i):
-        return self.a.uno("SELECT * FROM lti_entregas WHERE peticion=? AND plataforma=?", i, v["id"]) if isinstance(i, str) else None
+        return self.a.uno("SELECT * FROM lti_entregas WHERE peticion=? AND plataforma=? AND soltada=0", i, v["id"]) if isinstance(i, str) else None
 
     def _recibo(self, x):
         y = self.entregas.de({"id": x["pedida"]}, x["persona"])
         if y:
-            return {"estado": "borrada" if y["borrada"] else "guardada", "congelada": int(y["congelada"]), "bytes": y["bytes"], "huella": y["huella"]}
+            y = self.entregas.ficha(y["id"])
+            return {"estado": "borrada" if y["borrada"] else "guardada", "congelada": int(y["congelada"]), "bytes": y["bytes"], "huella": y["huella"], **({"se_borra": int(y["se_borra"])} if y["se_borra"] else {})}
         t = self.a.uno("SELECT aviso FROM maquinas_turno WHERE pedida=? AND persona=?", x["pedida"], x["persona"])
         return {"estado": "guardando"} if t and not t["aviso"] else {"estado": "fallo", "motivo": t["aviso"] if t else "No se ha podido guardar la máquina. Vuelve a entregar."}
 
@@ -145,6 +147,8 @@ class Plugin:
         i, hora, ent = d.get("peticion"), d.get("solicitada"), self.entregas
         if not isinstance(i, str) or not re.fullmatch(r"[0-9a-f-]{36}", i):
             raise Problema("Petición no válida.")
+        # Qué sitio ocupa en Moodle: una nueva sustituye a la anterior del mismo, cuando ya está guardada. Sin ese dato no sustituye a nada.
+        sitio = "/".join(lti.linea(str(d[k]), 40) for k in ("tarea", "intento")) if all(type(d.get(k)) in (str, int) for k in ("tarea", "intento")) else ""
         x = self._entrega(v, i)
         if not x:
             e = next((e for e in self._suyos(q) if e["id"] == d.get("escritorio")), None)
@@ -157,15 +161,15 @@ class Plugin:
         if not x:
             if ent.guardando(e["id"]):
                 raise Problema("Ya se está guardando esa máquina.", 409)
-            self.s.libre(e["id"])
             ahora = time.time()
             p = {"id": secrets.token_hex(6), "titulo": lti.linea(d.get("titulo"), 60) or "Tarea de Moodle", "tipo": "moodle", "valor": i, "para": v["nombre"], "categoria": v["categoria"], "creado": ahora, "repetir": 0}
             with self.acceso.transaccion():
                 self.a.hacer(f"INSERT INTO maquinas_pedidas({','.join(p)}) VALUES({','.join('?' * len(p))})", *p.values())
-                self.a.hacer("INSERT INTO lti_entregas VALUES(?,?,?,?)", i, v["id"], p["id"], q["id"])
+                self.a.hacer("INSERT INTO lti_entregas VALUES(?,?,?,?,?,?,0)", i, v["id"], p["id"], q["id"], sitio, ahora)
                 t = ent._apuntar(p, q["id"], e, "alumno", hora if type(hora) is int and 0 < hora < ahora else ahora)
             self.a.anotar(q["usuario"], f"Entrega su máquina «{e['nombre']}» en «{p['titulo']}», desde «{v['nombre']}»")
-            ent._lanzar(t)
+            with contextlib.suppress(Problema):         # creándose o a medias de otra cosa: «entregas» lo intenta otra vez cada poco
+                ent._lanzar(t)
             x = self._entrega(v, i)
         if not q or x["persona"] != q["id"]:
             raise Problema("Esa entrega no existe.", 404)
@@ -178,17 +182,24 @@ class Plugin:
         return self._recibo(x)
 
     async def _p_soltar(self, q, v, d):
-        """Moodle ya no las necesita. Si alguna se está guardando no se toca ninguna: el plugin lo repite más tarde."""
+        """Moodle ya no las necesita."""
         l = d.get("peticiones")
-        l = [x for i in (l if isinstance(l, list) else [])[:200] if (x := self._entrega(v, i))]
-        if any(self._recibo(x)["estado"] == "guardando" for x in l):
-            raise Problema("Se está guardando alguna máquina. Repítelo en un momento.", 409)
-        self.a.a_la_vez(*(o for x in l if (y := self.entregas.de({"id": x["pedida"]}, x["persona"])) for o in self.entregas._soltar(y)),
-                        *(o for x in l for o in (("DELETE FROM maquinas_entregadas WHERE pedida=?", x["pedida"]), ("DELETE FROM maquinas_pedidas WHERE id=?", x["pedida"]))))
-        if l:
-            self.a.anotar("portal", f"«{v['nombre']}» suelta {len(l)} máquinas entregadas")
-            await self.entregas._limpiar()
+        l = [i for i in l if isinstance(i, str)][:200] if isinstance(l, list) else []
+        n = self.a.hacer("UPDATE lti_entregas SET soltada=1 WHERE plataforma=? AND soltada=0 AND peticion IN(SELECT value FROM json_each(?))", v["id"], json.dumps(l)).rowcount
+        if n:
+            self.a.anotar("portal", f"«{v['nombre']}» suelta {n} máquinas entregadas")
+            await self.barrer_entregas()
         return {}
+
+    async def barrer_entregas(self):
+        """Borra las soltadas y las sustituidas. Las que se están guardando, cuando acaben: así la copia nunca se corta a medias."""
+        self.a.hacer("UPDATE lti_entregas AS x SET soltada=1 WHERE soltada=0 AND sitio<>'' AND EXISTS(SELECT 1 FROM lti_entregas y JOIN maquinas_entregadas m ON m.pedida=y.pedida "
+                     "WHERE y.plataforma=x.plataforma AND y.persona=x.persona AND y.sitio=x.sitio AND y.creada>x.creada)")
+        l = [x for x in self.a.todos("SELECT * FROM lti_entregas WHERE soltada=1") if self._recibo(x)["estado"] != "guardando"]
+        if l:
+            self.a.a_la_vez(*(o for x in l if (y := self.entregas.de({"id": x["pedida"]}, x["persona"])) for o in self.entregas._soltar(y)),
+                            *(o for x in l for o in (("DELETE FROM maquinas_entregadas WHERE pedida=?", x["pedida"]), ("DELETE FROM maquinas_pedidas WHERE id=?", x["pedida"]))))
+            await self.entregas._limpiar()
 
     # El navegador llega con un pase de un solo uso
     async def pase_llega(self, r):
