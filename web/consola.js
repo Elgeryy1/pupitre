@@ -1,6 +1,12 @@
 import RFB from "./novnc/core/rfb.js";
+import { preparar } from "./partes/consola.js";
 const $ = (i) => document.getElementById(i), id = new URLSearchParams(location.search).get("id") || "";
 let rfb, intento = 0, info = null, espera;
+// Enganche para otras partes: ver partes/consola.js
+const oyentes = {}, avisa = (suceso) => (oyentes[suceso] || []).forEach((f) => { try { f(); } catch (e) { console.error(e); } });
+const paraPartes = { id, barra: $("extras"), pantalla: $("pantalla"), get rfb() { return rfb || null; }, get info() { return info; },
+  api: (ruta, metodo = "GET", cuerpo) => pedir("/api/" + ruta, metodo === "GET" ? {} : { method: metodo, headers: { "Content-Type": "application/json" }, body: metodo === "POST" ? JSON.stringify(cuerpo || {}) : undefined }),
+  decir: (texto) => { $("estado").textContent = texto; }, al: (suceso, f) => { (oyentes[suceso] ||= []).push(f); } };
 
 async function pedir(ruta, opciones) {
   const r = await fetch(ruta, opciones);
@@ -18,6 +24,7 @@ async function consultar() {
     $("titulo").textContent = info.nombre; document.title = info.nombre;
     $("mirando").hidden = info.mirando < 2; $("mirando").textContent = `${info.mirando} conexiones a la vez`;
   }
+  avisa("datos");
   return info;
 }
 function corte(titulo, texto, boton, hacer) {
@@ -43,10 +50,10 @@ async function conectar() {
   $("corte").hidden = true; $("estado").textContent = info.estado === "arrancando" ? "Arrancando…" : "Conectando…"; $("pantalla").replaceChildren();
   rfb = new RFB($("pantalla"), `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/escritorios/${encodeURIComponent(id)}/pantalla`);
   rfb.scaleViewport = true; rfb.resizeSession = true; rfb.qualityLevel = 7; rfb.compressionLevel = 1; rfb.background = "#10272d";
-  rfb.addEventListener("connect", () => { intento = 0; $("estado").textContent = "Conectado"; rfb.focus(); });
+  rfb.addEventListener("connect", () => { intento = 0; $("estado").textContent = "Conectado"; rfb.focus(); avisa("conectado"); });
   rfb.addEventListener("clipboard", (e) => { $("texto").value = e.detail.text; });
   rfb.addEventListener("disconnect", () => {
-    $("estado").textContent = "Conexión cortada. Volviendo a conectar…"; rfb = null;
+    $("estado").textContent = "Conexión cortada. Volviendo a conectar…"; rfb = null; avisa("cortado");
     espera = setTimeout(conectar, Math.min(5000, 500 * 2 ** intento++));
   });
 }
@@ -62,4 +69,5 @@ $("completa").onclick = async () => {
 };
 document.addEventListener("fullscreenchange", () => { document.body.classList.toggle("completa", !!document.fullscreenElement); });
 setInterval(() => { if (rfb) consultar().then((e) => { if (e?.estado === "listo" && $("estado").textContent === "Arrancando…") $("estado").textContent = "Conectado"; }).catch(() => {}); }, 5000);
+try { preparar(paraPartes); } catch (e) { console.error(e); }
 conectar();
