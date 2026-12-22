@@ -407,8 +407,8 @@ class Modulo(Parte):
                 while sigue:
                     try:
                         dato = await asyncio.wait_for(r.content.read(2 ** 20), 60)
-                    except Exception:
-                        dato = b""          # red cortada: lo que ha llegado se aprovecha
+                    except (Exception, asyncio.CancelledError):
+                        dato = b""          # red cortada o portal cerrándose: lo que ha llegado se aprovecha
                     sigue = bool(dato)
                     junto += dato
                     if junto and (len(junto) >= 2 ** 20 or not sigue):

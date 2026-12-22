@@ -170,7 +170,7 @@ class Equipos(base.Caso):
 
     async def test_nombres_que_llevan_dentro(self):
         for u in ("https://localhost/a", "https://127.1/a", "https://2130706433/a", "https://0x7f000001/a"):
-            with self.assertRaises((Problema, OSError), msg=u):
+            with self.assertRaises(Problema, msg=u):
                 async with descarga.abrir(u): self.fail(u)
         # Un nombre con una dirección pública y otra privada tampoco vale.
         async def dos(*a, **k): return [(socket.AF_INET, 1, 6, "", (ip, 443)) for ip in ("151.101.2.132", "10.0.0.1")]

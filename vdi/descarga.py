@@ -43,6 +43,8 @@ def revisar(url):
     try:
         ipaddress.ip_address(u.host)        # con la IP escrita a mano no se llega a consultar el DNS
     except ValueError:
+        if re.fullmatch(r"\d+|0x[0-9a-f]*", u.host.rstrip(".").rsplit(".", 1)[-1], re.I):
+            raise Problema(FUERA)           # 127.1, 0x7f000001… son direcciones disfrazadas de nombre
         return u
     if not publica(u.host):
         raise Problema(FUERA)
