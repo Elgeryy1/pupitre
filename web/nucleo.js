@@ -103,11 +103,12 @@ export function confirmar(titulo, texto, boton, hacer) {
   const d = dialogo(titulo, h("p", {}, texto), h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cancelar"),
     h("button", { class: "fuerte", onclick: async () => { d.close(); await hacer(); } }, boton)));
 }
-export function credenciales(personas) {
-  const nuevas = personas.filter((p) => p.clave);
-  if (!nuevas.length) return avisar("Todas esas personas ya tenían cuenta. No se han cambiado sus contraseñas.");
+// fallos: lo que no ha salido bien al crearlas, una frase por persona
+export function credenciales(personas, fallos = []) {
+  const nuevas = personas.filter((p) => p.clave), mal = fallos.length > 0 && h("div", { class: "nota mal" }, h("strong", {}, "No se ha podido completar todo:"), h("ul", {}, fallos.map((x) => h("li", {}, x))));
+  if (!nuevas.length) return mal ? dialogo("Clase a medias", mal, h("div", { class: "fila pie" }, h("button", { onclick: (ev) => ev.target.closest("dialog").close() }, "Entendido"))) : avisar("Todas esas personas ya tenían cuenta. No se han cambiado sus contraseñas.");
   const d = dialogo(nuevas.length > 1 ? "Cuentas creadas" : "Contraseña temporal",
-    h("p", {}, "Guárdalas ahora: no se vuelven a mostrar. Cada persona la cambiará al entrar por primera vez en ", h("strong", {}, location.host), "."),
+    h("p", {}, "Guárdalas ahora: no se vuelven a mostrar. Cada persona la cambiará al entrar por primera vez en ", h("strong", {}, location.host), "."), mal,
     h("div", { class: "tabla" }, h("table", {}, h("thead", {}, h("tr", {}, ["Nombre", "Usuario", "Contraseña"].map((t) => h("th", {}, t)))),
       h("tbody", {}, nuevas.map((p) => h("tr", {}, h("td", {}, p.nombre), h("td", {}, h("code", {}, p.usuario)), h("td", {}, h("code", {}, p.clave))))))),
     h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => window.print() }, "Imprimir"),

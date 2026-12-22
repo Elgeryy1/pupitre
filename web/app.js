@@ -102,7 +102,7 @@ const plantillas = () => datos.plantillas.filter((p) => p.estado === "lista" && 
 function clase() {
   pedir("Preparar una clase", "Crea una cuenta y un escritorio para cada persona. Si repites un nombre del mismo grupo, no se duplica.",
     [["grupo", "Grupo", { maxlength: 30, placeholder: "Por ejemplo, SMX 1A" }], ["lista", "Alumnado, un nombre por línea", { filas: 7 }], ["plantilla", "Plantilla", { opciones: plantillas() }], ...equipo(), ...junta("campos", "clase"), ["encender", "Iniciar los escritorios ahora", { type: "checkbox" }]],
-    "Preparar clase", async (d) => { const r = await api("clase", "POST", { ...numeros(d), nombres: d.lista.split("\n").map((x) => x.trim()).filter(Boolean) }); setTimeout(() => credenciales(r.personas), 50); });
+    "Preparar clase", async (d) => { const r = await api("clase", "POST", { ...numeros(d), nombres: d.lista.split("\n").map((x) => x.trim()).filter(Boolean) }); setTimeout(() => credenciales(r.personas, r.fallos), 50); });
 }
 const HECHO = { encender: "iniciando", apagar: "parando", restaurar: "restaurándose" };
 const grupo = async (g, accion) => { const r = await intentar(() => api("grupo", "POST", { grupo: g, accion })); if (r) { avisar(r.hechos ? `${r.hechos} ${r.hechos > 1 ? "escritorios" : "escritorio"} ${HECHO[accion]}.` : "No había nada que hacer."); if (r.fallos.length) avisar("No se ha podido con: " + r.fallos.join(" "), true); } };

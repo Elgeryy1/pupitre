@@ -340,10 +340,10 @@ class Portal:
     async def clase(self, r):
         d = await cuerpo(r)
         self.usable(r[PERSONA], d.get("plantilla"))
-        lista = await self.s.preparar_clase(d.get("grupo"), d.get("nombres"), d.get("plantilla"), d.get("ram"),
-                                            d.get("cpu"), d.get("red"), d.get("encender") is True, r[PERSONA], d)
-        self.anotar(r, f"Prepara la clase «{d['grupo']}», {len(lista)} personas")
-        return web.json_response({"personas": lista})
+        lista, fallos = await self.s.preparar_clase(d.get("grupo"), d.get("nombres"), d.get("plantilla"), d.get("ram"),
+                                                    d.get("cpu"), d.get("red"), d.get("encender") is True, r[PERSONA], d)
+        self.anotar(r, f"Prepara la clase «{d['grupo']}», {len(lista)} personas" + (f" y {len(fallos)} fallos" if fallos else ""))
+        return web.json_response({"personas": lista, "fallos": fallos})
 
     async def grupo(self, r):
         d = await cuerpo(r)
