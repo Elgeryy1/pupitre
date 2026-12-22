@@ -1,5 +1,5 @@
 import { icono } from "../dibujos.js";
-import { api, avisar, cinta, confirmar, cuando, datos, descargar, dialogo, formulario, ganchos, h, intentar, pintar, refrescar, yo } from "../nucleo.js";
+import { api, avisar, cinta, confirmar, cuando, datos, descargar, dialogo, dialogoFijo, formulario, ganchos, h, intentar, pintar, refrescar, yo } from "../nucleo.js";
 import { COMO, ayudaDe } from "./visores-ayuda.js";
 
 const navegador = (e) => { localStorage.setItem("visor-" + yo.id, "navegador"); location.href = "/consola?id=" + encodeURIComponent(e.id); };
@@ -36,7 +36,7 @@ async function enlace(e) {
     const r = await api(`visores/${e.id}/enlace`, "POST", { dias: d.dias ? +d.dias : null }), url = location.origin + r.ruta; dlg.close(); refrescar();
     const campo = h("input", { readonly: true, value: url, "aria-label": "Enlace directo", onfocus: (ev) => ev.target.select() }), listo = h("span", { class: "tenue", role: "status" });
     const copiar = async () => { campo.select(); try { if (navigator.clipboard) await navigator.clipboard.writeText(url); else document.execCommand("copy"); listo.textContent = "Copiado."; } catch { listo.textContent = "Cópialo con Ctrl+C."; } };
-    const d2 = dialogo("Enlace directo creado", h("p", {}, "Cópialo ahora: no se vuelve a mostrar. Quien lo tenga entra sin cuenta."), h("div", { class: "copia" }, campo, h("button", { onclick: copiar }, "Copiar")), listo, h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d2.close() }, "Cerrar")));
+    dialogoFijo("Ya lo he copiado", "Enlace directo creado", h("p", {}, "Cópialo ahora: no se vuelve a mostrar. Quien lo tenga entra sin cuenta."), h("div", { class: "copia" }, campo, h("button", { onclick: copiar }, "Copiar")), listo, h("div", { class: "fila pie" }));
     copiar();
   };
   const f = formulario([["dias", "Vale durante", { opciones: [["1", "1 día"], ["7", "7 días"], ["30", "30 días"], ["", "Hasta que lo quite"]], value: "7" }]], hay ? "Crear otro" : "Crear enlace", crear,

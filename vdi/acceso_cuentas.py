@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         cat, grupo, rol = d.get("categoria") or p["categoria"], texto(d.get("grupo"), "el grupo", 30), d.get("rol")
         if rol not in ("alumno", "docente") or not isinstance(cat, str) or not self.a.uno("SELECT 1 FROM categorias WHERE id=?", cat):
             raise Problema("Revisa el tipo de cuenta y la categoría.")
+        grupo = self.p.s.nombre_grupo(cat, grupo)
         if not self._puede_inscribir(p, cat, grupo, rol):
             raise Problema("Solo puedes crear claves para el alumnado de tus grupos." if p["rol"] == "docente" else "No puedes crear esa clave de registro.", 403)
         dias, maximo = entero(d.get("dias"), "los días", 1, 365), entero(d.get("maximo"), "el número de usos", 1, 1000)
@@ -129,7 +130,7 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         return web.json_response({"ok": True})
 
     async def _pedir_inscripcion(self, r, d):
-        marca = "ip:registro:" + str(r.remote)
+        marca = "ip:registro:" + self.p.direccion(r)
         self.frenar(marca)
         x = self._inscripcion(d.get("clave"))
         if not x:
@@ -276,7 +277,7 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         cuenta = str((await cuerpo(r)).get("cuenta", "")).strip()[:254]
         if not self.hay_correo():
             raise Problema("Este portal no envía correos. Pide una contraseña nueva a tu docente.", 409)
-        marca = "ip:recuperar:" + str(r.remote)
+        marca = "ip:recuperar:" + self.p.direccion(r)
         self.frenar(marca)
         self.p.freno.fallo(marca)
         self._segundo_plano(self._mandar_enlaces(cuenta))       # la respuesta sale igual y a la vez, exista o no la cuenta
@@ -293,13 +294,17 @@ CREATE TABLE IF NOT EXISTS inscripciones(
             await self.enviar(p["correo"], "Contraseña nueva en Pupitre", f"Hola, {p['nombre']}:", f"Para poner otra contraseña a la cuenta «{p['usuario']}», abre este enlace antes de 30 minutos. Solo sirve una vez.",
                               f"{self.a.ajuste('direccion')}/#recuperar/{f}", "Si no lo has pedido tú, no hagas nada: tu contraseña sigue siendo la misma.")
 
+    def _ficha_mala(self, r):
+        """Una ficha buena no se frena nunca: son 256 bits al azar y nadie la acierta probando. Lo que se frena es seguir preguntando."""
+        marca = "ip:ficha:" + self.p.direccion(r)
+        self.frenar(marca)
+        self.p.freno.fallo(marca)
+
     async def recuperar_poner(self, r):
         """Pone la contraseña nueva: ficha (la del enlace), nueva"""
         d = await cuerpo(r)
-        marca = "ip:recuperar:" + str(r.remote)
-        self.frenar(marca)
         if not self.ficha_ver("clave", d.get("ficha")):
-            self.p.freno.fallo(marca)
+            self._ficha_mala(r)
             raise Problema("El enlace ya no vale. Pide otro.", 410)
         almacen.validar_clave(d.get("nueva"))
         f = self.ficha_usar("clave", d["ficha"])
@@ -340,12 +345,9 @@ CREATE TABLE IF NOT EXISTS inscripciones(
 
     async def correo_confirmar(self, r):
         """Confirma un correo: ficha (la del enlace)"""
-        d = await cuerpo(r)
-        marca = "ip:recuperar:" + str(r.remote)
-        self.frenar(marca)
-        f = self.ficha_usar("correo", d.get("ficha"))
+        f = self.ficha_usar("correo", (await cuerpo(r)).get("ficha"))
         if not f:
-            self.p.freno.fallo(marca)
+            self._ficha_mala(r)
             raise Problema("El enlace ya no vale. Vuelve a escribir tu correo en «Mi cuenta».", 410)
         self.a.hacer("UPDATE personas SET correo=? WHERE id=?", f["datos"]["correo"], f["persona"])
         self.a.anotar(self.a.uno("SELECT usuario FROM personas WHERE id=?", f["persona"])["usuario"], "Confirma su correo")
@@ -392,9 +394,9 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         d, a = await cuerpo(r), r[PERSONA]
         with self.transaccion():                # si algo lo impide, el código se conserva y no se mueve nada
             de, es, ps = self._origen(r, d, usar=True)
+            for x in self.p.partes:
+                x.antes_de_recibir(a, es, [e for e in es if e["creador"] == de["id"]])
             for e in es:
-                for x in self.p.partes:
-                    x.antes_de_crear(a, "escritorio", {"dueno": a["id"], "ram": e["ram"], "cpu": e["cpu"], "mudanza": True})
                 self.a.hacer("UPDATE escritorios SET dueno=?, creador=CASE WHEN creador=? THEN ? ELSE creador END WHERE id=?", a["id"], de["id"], a["id"], e["id"])
                 self.p.por_nombre["visores"].quitar_enlace(e["id"])
             for p in ps:

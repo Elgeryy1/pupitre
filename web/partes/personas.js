@@ -52,7 +52,7 @@ function menuPersona(p) {
 }
 function activar(p) {
   const f = () => tras(() => api("personas/" + p.id, "POST", { activa: !p.activa }), p.activa ? "Cuenta desactivada." : "Cuenta activada.");
-  if (p.activa) confirmar(`Desactivar a ${p.nombre}`, "No podrá entrar y se cortan ahora mismo sus sesiones y pantallas. Sus escritorios y archivos se conservan.", "Desactivar", f); else f();
+  if (p.activa) confirmar(`Desactivar a ${p.nombre}`, "No podrá entrar y se cortan ahora mismo sus sesiones y pantallas. Sus escritorios se paran y se conservan con sus archivos.", "Desactivar", f); else f();
 }
 function verComo(p) {
   confirmar(`Ver como ${p.nombre}`, "Verás sus escritorios y sus archivos. Hazlo solo si te ha pedido ayuda. Queda anotado en la actividad y dura una hora como máximo.", "Ver como esta persona", async () => {
@@ -119,7 +119,7 @@ function barraBloque() {
     suave("Contraseñas nuevas", () => confirmar("Contraseñas nuevas", `Se cambian las de ${cuantos(n, "cuenta", "cuentas")} y se cierran sus sesiones. Podrás descargarlas o imprimirlas.`, "Generar", () => enBloque("claves", null, "Contraseñas renovadas"))),
     gestor && suave("Cambiar de grupo", () => grupo("Cambiar de grupo", "Vacío para dejarlas sin grupo.", "grupo", "Grupo cambiado")),
     menuDe("bloque", [["Cerrar sus sesiones", () => enBloque("sesiones", null, "Sesiones cerradas")], ...(gestor ? [["Activar", () => enBloque("activar", null, "Activadas")],
-      ["Desactivar", () => confirmar("Desactivar cuentas", `${cuantos(n, "persona no podrá", "personas no podrán")} entrar y se cortan sus sesiones. Sus escritorios se conservan.`, "Desactivar", () => enBloque("desactivar", null, "Desactivadas"))],
+      ["Desactivar", () => confirmar("Desactivar cuentas", `${cuantos(n, "persona no podrá", "personas no podrán")} entrar y se cortan sus sesiones. Sus escritorios se paran y se conservan.`, "Desactivar", () => enBloque("desactivar", null, "Desactivadas"))],
       ["Añadir otro grupo", () => grupo("Añadir otro grupo", "Además del suyo: verán lo que se comparta con él.", "anadir", "Grupo añadido")], ["Quitar otro grupo", () => grupo("Quitar otro grupo", "Solo se quita como grupo adicional.", "quitar", "Grupo quitado")],
       ["Eliminar", () => escribir("Eliminar cuentas", `Se borran para siempre ${cuantos(n, "cuenta", "cuentas")} con todos sus escritorios y archivos.`, String(n), "Escribe el número de cuentas para confirmar", "Eliminar", () => enBloque("borrar", null, "Eliminándose")), 1]] : [])]),
     h("button", { class: "limpio", onclick: () => { elegidas.clear(); pintar(true); } }, "Quitar selección"));
@@ -266,7 +266,7 @@ function verGrupos() {
   const nuevo = () => pedir("Nuevo grupo", null, [["nombre", "Nombre", { maxlength: 30, placeholder: "Por ejemplo, SMX 1A" }], ["detalle", "Descripción", { maxlength: 255, required: false }], ...(varias() ? [["categoria", "Categoría", { opciones: datos.categorias.map((c) => [c.id, c.nombre]), value: yo.categoria }]] : [])], "Crear grupo", async (d) => { await api("grupos", "POST", d); renovar(); });
   if (!l.length) return h("div", { class: "caja vacio" }, h("h2", {}, "Aún no hay grupos"), h("p", { class: "tenue" }, "Un grupo reúne a una clase: sus docentes, su cuota y lo que se comparte con ella."), boton("mas", "Nuevo grupo", null, nuevo));
   return [h("div", { class: "util" }, h("p", { class: "tenue" }, cuantos(l.length, "grupo", "grupos")), h("span", { class: "hueco" }), boton("mas", "Nuevo grupo", null, nuevo)),
-    cuadro(["Grupo", ...(varias() ? ["Categoría"] : []), "Alumnado", "Escritorios", "Docentes", ""], l.map((g) => [[h("strong", {}, g.nombre), g.detalle && h("div", { class: "tenue" }, g.detalle)], ...(varias() ? [g.categoria_nombre] : []),
+    cuadro(["Grupo", ...(varias() ? ["Categoría"] : []), "Alumnado", "Escritorios", "Docentes", ""], l.map((g) => [[h("strong", {}, g.nombre), g.detalle && h("div", { class: "tenue" }, g.detalle), g.repetido.length > 0 && h("div", {}, h("span", { class: "chapa paso", title: "Solo cambian en cómo están escritos. Para juntarlos, mueve el alumnado de uno a otro y elimina el que sobre." }, `Se repite como «${g.repetido.join("», «")}»`))], ...(varias() ? [g.categoria_nombre] : []),
       [String(g.alumnado), g.secundarios > 0 && h("span", { class: "tenue" }, ` y ${g.secundarios} de otros grupos`)], String(g.escritorios), g.docentes.length ? g.docentes.map((d) => d.nombre).join(", ") : h("button", { class: "enlace", onclick: () => docentesDe(g) }, "Asignar"), h("td", { class: "fin" }, menuGrupo(g, l))]))];
 }
 

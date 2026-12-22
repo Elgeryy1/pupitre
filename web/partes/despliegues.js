@@ -1,4 +1,4 @@
-import { api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, guarda, h, intentar, junta, menuDe, pedir, plazo, redondo, yo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, guarda, h, intentar, junta, menuDe, nombreGrupo, pedir, plazo, redondo, yo } from "../nucleo.js";
 import { QUIETO, VIVO, chapa, hacer, opciones } from "../app.js";
 import { colorDe, icono, portada } from "../dibujos.js";
 import { csv, escribir, fijarAmbito, mirar } from "./aula.js";
@@ -31,10 +31,9 @@ export function campos(l, n) {
   return d;
 }
 export function destinatarios(quitar = () => false) {
-  const alumnos = datos.personas.filter((p) => p.rol === "alumno" && !quitar(p)), grupos = [...new Map(datos.personas.filter((p) => p.rol === "alumno" && p.grupo).map((p) => [p.categoria + "/" + p.grupo, p]))], marcas = [];
+  const alumnos = datos.personas.filter((p) => p.rol === "alumno" && !quitar(p)), grupos = datos.grupos, marcas = [];
   const casilla = (con, valor, t, cuenta) => { const i = h("input", { type: "checkbox" }); marcas.push([i, con, String(valor)]); return h("label", { class: "casilla" }, i, t, cuenta && h("span", { class: "tenue" }, cuenta)); };
-  const n = (g) => cuantos(alumnos.filter((p) => p.categoria + "/" + p.grupo === g).length, "persona", "personas");
-  return { nodo: h("div", {}, grupos.length > 0 && h("fieldset", {}, h("legend", {}, "Grupos"), grupos.map(([g, p]) => casilla("grupo", g, datos.categorias.length > 1 ? `${p.grupo} (${datos.categorias.find((c) => c.id === p.categoria)?.nombre || p.categoria})` : p.grupo, n(g)))),
+  return { nodo: h("div", {}, grupos.length > 0 && h("fieldset", {}, h("legend", {}, "Grupos"), grupos.map((g) => casilla("grupo", g.clave, nombreGrupo(g), cuantos(g.alumnado.filter((id) => !quitar({ id })).length, "persona", "personas")))),
     alumnos.length > 0 && h("details", { class: "mas" }, h("summary", {}, "Personas concretas"), h("div", { class: "comparte" }, alumnos.map((p) => casilla("persona", p.id, p.nombre, p.grupo)))), !grupos.length && !alumnos.length && h("p", { class: "nota" }, "Aún no hay alumnado. Prepara antes una clase.")),
   leer: () => marcas.filter(([i]) => i.checked).map(([, con, valor]) => ({ con, valor })) };
 }
@@ -68,7 +67,7 @@ function tarjeta(d) {
   const es = de(d), f = faltan(d), vivos = es.filter((e) => VIVO.includes(e.estado)).length;
   return h("article", { class: "tarjeta franja c" + colorDe(d.id) }, h("div", { class: "visor bajo" }, portada(d.id, colorDe(d.id)), h("div", { class: "velo" }), h("a", { class: "toca", href: "#despliegues/" + d.id, "aria-label": "Abrir " + d.nombre }), h("span", { class: "pestana" }, icono("despliegues")),
     h("div", { class: "rotulo" }, h("h3", {}, d.nombre), h("span", {}, `${cuantos(d.gente.length, "persona", "personas")} · ${d.piezas.map((z) => z.nombre).join(", ")}`))),
-  h("div", { class: "esquina" }, f > 0 && h("span", { class: "chapa paso" }, f === 1 ? "Falta 1" : `Faltan ${f}`), visibilidad(d)),
+  h("div", { class: "esquina" }, f > 0 && h("span", { class: "chapa paso" }, f === 1 ? "Falta 1" : `Faltan ${f}`), sinDocente(d), visibilidad(d)),
   h("div", { class: "mando" }, h("span", { class: "tenue" }, `${vivos} de ${es.length} en marcha${d.dueno === yo.id ? "" : ` · de ${d.dueno_nombre || "nadie"}`}`), h("a", { class: "boton suave", href: "#despliegues/" + d.id }, "Gestionar")));
 }
 
@@ -89,7 +88,7 @@ async function codocentes(d, propietario) {
   const l = await intentar(() => api("docentes")), marcas = [];
   if (!l) return;
   if (!l.length) return avisar("No hay más docentes en tu categoría.", true);
-  envio(propietario ? "Cambiar de responsable" : "Codocentes", [h("p", { class: "tenue" }, propietario ? "Dejarás de ser responsable de este despliegue." : "Pueden ver las pantallas y manejar estos escritorios, aunque no lleven el grupo. No pueden eliminar el despliegue ni elegir codocentes."),
+  envio(propietario ? "Cambiar de responsable" : "Codocentes", [h("p", { class: "tenue" }, propietario ? d.dueno === yo.id ? "Dejarás de ser responsable de este despliegue." : "Elige a quien lleve ahora el grupo. Los escritorios no cambian." : "Pueden ver las pantallas y manejar estos escritorios, aunque no lleven el grupo. No pueden eliminar el despliegue ni elegir codocentes."),
     h("div", { class: "comparte" }, l.map((p) => { const i = h("input", { type: propietario ? "radio" : "checkbox", name: "quien", checked: !propietario && d.codocentes.some((c) => c.id === p.id) }); marcas.push([i, p.id]); return h("label", { class: "casilla" }, i, p.nombre); }))], "Guardar", async () => {
     const ids = marcas.filter(([i]) => i.checked).map(([, id]) => id);
     if (propietario && !ids.length) throw new Error("Elige a quién.");
@@ -115,6 +114,16 @@ function celda(e) {
   return h("div", { class: "fila" }, chapa(e), e.oculto && h("span", { class: "chapa", title: "No lo ve su persona" }, icono("oculto"), "Oculto"), VIVO.includes(e.estado) && redondo("ojo", "Mirar su pantalla", () => mirar(e)),
     QUIETO.includes(e.estado) ? redondo("iniciar", "Iniciar", () => hacer(e, "encender")) : VIVO.includes(e.estado) && redondo("parar", "Parar", () => hacer(e, "apagar")), opciones(e));
 }
+// Antes de crear los que faltan, cuáles son: puede haber alguno que se borró a propósito.
+async function crearFaltan(d, encender) {
+  const r = await intentar(() => orden(d, "faltan", { ver: true }));
+  if (!r) return;
+  if (!r.faltan.length) return avisar("No falta ninguno.");
+  const x = dialogo(r.faltan.length === 1 ? "Crear el que falta" : `Crear los ${r.faltan.length} que faltan`, h("p", {}, "También se vuelven a crear los que se hayan eliminado a mano, vacíos."),
+    h("div", { class: "previa" }, h("ul", {}, r.faltan.map((q) => h("li", {}, h("strong", {}, q.nombre), d.piezas.length > 1 && `: ${q.escritorio}`)))),
+    h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => x.close() }, "Cancelar"), h("button", { onclick: () => { x.close(); bloque(() => orden(d, "faltan", { encender }), (n) => `Preparando ${cuantos(n)}.`); } }, "Crear")));
+}
+const sinDocente = (d) => d.sin_docente.length > 0 && h("span", { class: "chapa paso", title: `${d.dueno_nombre || "Su responsable"} ya no lleva ${d.sin_docente.join(", ")}` }, "Sin docente");
 function detalle(d) {
   const es = de(d), f = faltan(d), vivos = es.filter((e) => VIVO.includes(e.estado)).length, quietos = es.filter((e) => QUIETO.includes(e.estado)).length;
   // Quien ya no está en el grupo pero conserva escritorio también sale.
@@ -127,7 +136,9 @@ function detalle(d) {
     menuDe("d" + d.id, [["Editar", () => editar(d)], ["Añadir personas", () => anadir(d)], d.piezas.length < 6 && ["Añadir otro escritorio por persona", () => pieza(d)], d.mio && ["Codocentes", () => codocentes(d)], d.mio && ["Cambiar de responsable", () => codocentes(d, true)],
       datos.enlaces && ["Enlaces directos en CSV", () => enlaces(d)], vivos > 0 && ["Forzar la parada de todos", () => confirmar("Forzar la parada", "Se corta la corriente a todos los escritorios. Se puede perder lo que no esté guardado.", "Forzar", () => bloque(() => orden(d, "forzar"), (n) => `Parando ${cuantos(n)}.`))],
       ["Restaurar todos", () => confirmar(`Restaurar «${d.nombre}»`, `${cuantos(es.length)} ${es.length === 1 ? "vuelve" : "vuelven"} al estado de la plantilla. ${es.some((e) => !guarda(e.categoria)) ? "Se borran para siempre los archivos del alumnado." : "Lo que hay ahora se guarda un tiempo como punto de recuperación."}`, es.some((e) => !guarda(e.categoria)) ? "Borrar y restaurar" : "Restaurar", () => bloque(() => orden(d, "restaurar"), (n) => `Restaurando ${cuantos(n)}.`)), 1], d.mio && ["Eliminar el despliegue", () => eliminar(d), 1]])),
-  f > 0 && h("div", { class: "nota franjas" }, icono("info"), h("span", { class: "hueco" }, f === 1 ? "Falta un escritorio por crear." : `Faltan ${f} escritorios por crear.`), h("button", { class: "suave", onclick: () => bloque(() => orden(d, "faltan", { encender: vivos > 0 }), (n) => `Preparando ${cuantos(n)}.`) }, f === 1 ? "Crear el que falta" : "Crear los que faltan")),
+  d.sin_docente.length > 0 && h("div", { class: "nota franjas" }, icono("info"), h("span", { class: "hueco" }, `${d.dueno === yo.id ? "Ya no llevas" : `${d.dueno_nombre || "Nadie"} ${d.dueno_nombre ? "ya no lleva" : "lleva"}`} ${d.sin_docente.join(", ")}: no se crean más escritorios para ese alumnado. ${alMenos("gestor") ? "Puedes pasar el despliegue a otro docente." : "Gestión puede pasarlo a otro docente."} Los que ya existen siguen igual.`),
+    alMenos("gestor") && d.mio && h("button", { class: "suave", onclick: () => codocentes(d, true) }, "Cambiar de responsable")),
+  f > 0 && h("div", { class: "nota franjas" }, icono("info"), h("span", { class: "hueco" }, f === 1 ? "Falta un escritorio por crear." : `Faltan ${f} escritorios por crear.`), h("button", { class: "suave", onclick: () => crearFaltan(d, vivos > 0) }, f === 1 ? "Crear el que falta" : "Crear los que faltan")),
   h("div", { class: "resumen" }, h("div", {}, h("strong", {}, "Cada persona tiene"), d.piezas.map((z) => h("div", { class: "fila" }, h("span", {}, z.nombre === z.plantilla_nombre ? z.nombre : `${z.nombre}: ${z.plantilla_nombre || "plantilla eliminada"}`), h("span", { class: "ficha" }, icono("ram"), gb(z.ram)), h("span", { class: "ficha" }, icono("cpu"), `${z.cpu} CPU`), h("span", { class: "ficha" }, icono("red"), z.red === "internet" ? "Con internet" : "Sin red"),
     menuDe("z" + z.id, [["Cambiar el equipo", () => pieza(d, z)], d.piezas.length > 1 && ["Quitar a todas las personas", () => confirmar(`Quitar «${z.nombre}»`, "Se borra para siempre este escritorio de cada persona, con sus archivos.", "Quitar", () => intentar(() => orden(d, "quitar-pieza", { pieza: z.id }))), 1]])))),
     h("div", {}, h("strong", {}, "Responsable"), h("p", {}, d.dueno_nombre || "Sin responsable", d.codocentes.length > 0 && ` con ${d.codocentes.map((c) => c.nombre).join(", ")}`), h("p", { class: "tenue" }, `Creado el ${cuando(d.creado)}. El alumnado ${d.restaurable ? "puede" : "no puede"} restaurar.`))),

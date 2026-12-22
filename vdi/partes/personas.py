@@ -72,9 +72,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
                                              f"UNION SELECT grupo FROM docencia WHERE persona IN ({ENTRE}) UNION SELECT grupo FROM secundarios WHERE persona IN ({ENTRE}) ORDER BY 1", *[categoria] * 4)]
 
     def grupo(self, categoria, nombre, vacio=True):
-        """Nombre limpio. «smx 1a» y «SMX 1A» son el mismo grupo: manda el que ya existe."""
-        nombre = texto(nombre or "", "el grupo", 30, vacio=vacio)
-        return next((g for g in self.nombres_de_grupo(categoria) if csvs.llano(g) == csvs.llano(nombre)), nombre) if nombre else ""
+        return self.s.nombre_grupo(categoria, nombre, vacio)
 
     def grupo_mio(self, yo, d):
         c = self.categoria(yo, d.get("categoria") or yo["categoria"])
@@ -107,18 +105,29 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         elif tipo in cuotas.TABLAS and persona and not (tipo == "medio" and datos.get("medio")):     # con «medio» es uno ya apuntado del que se acaba de saber el tamaño
             self.cuotas.crear(cuotas.TABLAS[tipo], persona)
 
+    def antes_de_recibir(self, nuevo, es, propios):
+        if self.de_baja("persona", nuevo["id"]):
+            raise Problema(f"La cuenta de {nuevo['nombre']} se está eliminando. Espera un momento.", 409)
+        if es:
+            self.cuotas.recibir(nuevo, es, propios, self.fila(es[0]["dueno"]))
+
+    def fila(self, pid):
+        return self.a.uno("SELECT * FROM personas WHERE id=?", pid)
+
     def antes_de_editar(self, persona, e, cambios):
         mas = cambios["disco"] - max(e["disco"], e["disco_gb"]) if "disco" in cambios else cambios.get("disco2_gb", 0)
         self.cuotas.disco(self.a.uno("SELECT * FROM personas WHERE id=?", e["dueno"]), mas, e["creador"] == e["dueno"])
 
     def antes_de_encender(self, e):
+        if not (p := self.a.uno("SELECT nombre, activa FROM personas WHERE id=?", e["dueno"]))["activa"]:      # tampoco con una orden al grupo, un despliegue o un horario
+            raise Problema(f"La cuenta de {p['nombre']} está desactivada. Actívala para iniciar sus escritorios.", 409)
         self.cuotas.encender(e)
 
     def al_cambiar(self, e, antes):
         self.historial.cambio(e)
 
     def al_entrar(self, r, persona, ficha):
-        self.a.hacer("UPDATE accesos SET direccion=? WHERE huella=?", str(r.remote or "")[:64], historial.huella(ficha))
+        self.a.hacer("UPDATE accesos SET direccion=? WHERE huella=?", self.p.direccion(r)[:64], historial.huella(ficha))
         p = self.a.uno("SELECT * FROM personas WHERE id=?", persona)
         dias = self.politica(p["categoria"])["dias"]
         if dias and p["clave"] != EXTERNA and (p["clave_desde"] or p["creado"]) < time.time() - dias * 86400:
@@ -135,6 +144,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
 
     async def tarea(self):
         await self.despedir()
+        self.parar_inactivas()
         if time.monotonic() - self.minuto > 60 or not self.minuto:
             self.minuto = time.monotonic()
             self.historial.latido()
@@ -156,6 +166,13 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
             return False
         self.reintento[clave] = time.monotonic() + cada
         return True
+
+    def parar_inactivas(self):
+        """Lo que tenga en marcha una cuenta desactivada. Lo que ahora esté ocupado, en la siguiente vuelta; las bajas las lleva «despedir»."""
+        for e in self.a.todos("SELECT e.id FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE p.activa=0 AND e.estado IN('listo','arrancando') "
+                              "AND NOT EXISTS(SELECT 1 FROM bajas WHERE tipo='persona' AND clave=CAST(p.id AS TEXT))"):
+            with contextlib.suppress(Problema):
+                self.s.apagar(e["id"])
 
     async def despedir(self):
         for b in self.a.todos("SELECT * FROM bajas WHERE tipo='persona'"):
@@ -299,9 +316,11 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
             doc = {}
             for x in self.a.todos("SELECT d.grupo, p.id, p.nombre FROM docencia d JOIN personas p ON p.id=d.persona WHERE p.categoria=? AND p.rol='docente' ORDER BY p.nombre", c["id"]):
                 doc.setdefault(x["grupo"], []).append({"id": x["id"], "nombre": x["nombre"]})
-            for g in self.nombres_de_grupo(c["id"]):
+            todos = self.nombres_de_grupo(c["id"])
+            for g in todos:
                 x = cuentas.get(g, {})
                 res.append({"categoria": c["id"], "categoria_nombre": c["nombre"], "nombre": g, "detalle": fichas.get(g, ""), "docentes": doc.get(g, []), "secundarios": sec.get(g, 0),
+                            "repetido": [o for o in todos if o != g and csvs.llano(o) == csvs.llano(g)],        # de antes: solo cambian en cómo se escriben
                             **{k: x.get(k) or 0 for k in ("alumnado", "personas", "escritorios")}})
         return web.json_response(res)
 
@@ -344,7 +363,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         d = await self.w.cuerpo(r)
         c, viejo = self.grupo_mio(self.yo(r), d)
         nuevo, detalle = texto(d.get("nuevo"), "el nombre del grupo", 30), texto(d.get("detalle") or "", "la descripción", 255, vacio=True)
-        if any(csvs.llano(g) == csvs.llano(nuevo) for g in self.nombres_de_grupo(c) if g != viejo):
+        if nuevo != viejo and any(csvs.llano(g) == csvs.llano(nuevo) for g in self.nombres_de_grupo(c) if g != viejo):
             raise Problema(f"Ya hay otro grupo «{nuevo}». Para juntarlos, mueve el alumnado de uno a otro.", 409)
         if nuevo != viejo:
             self.renombrar(c, viejo, nuevo)
@@ -488,6 +507,8 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         if t is not None:                   # sus escritorios pasan a otra cuenta
             if type(t) is not int or t == p["id"] or not permisos.alcanza(self.a, yo, t) or self.de_baja("persona", t):
                 raise Problema("Elige a quién pasan sus escritorios.")
+            for x in self.p.partes:         # antes de mover ninguno: o caben todos o no se toca nada
+                x.antes_de_recibir(self.fila(t), es, es if t == yo["id"] else [])
             for e in es:
                 self.p.cambiar_dueno(e, t, yo["id"])
                 self.historial.otro_dueno({**e, "dueno": t})
@@ -570,7 +591,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return rol
 
     def revisar_altas(self, yo, crudo, defecto=None):
-        cats, res, vistos, suma = self.a.todos("SELECT * FROM categorias"), [], set(), {}
+        cats, res, vistos, suma, nuevos = self.a.todos("SELECT * FROM categorias"), [], set(), {}, {}      # nuevos: grupos que nacen en este archivo, para que no se repitan entre filas
         for linea, d in csvs.leer(crudo, ("nombre",)):
             f = {"linea": linea, "usuario": d.get("usuario", "").lower(), "nombre": d.get("nombre", ""), "grupo": d.get("grupo", ""), "categoria": "", "rol": "", "secundarios": [], "error": "", "ya": False}
             res.append(f)
@@ -581,7 +602,8 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
                 if f["rol"] == "admin":
                     raise Problema("Las cuentas de administración se crean una a una.")
                 f["nombre"], f["grupo"] = texto(f["nombre"], "el nombre"), self.grupo(f["categoria"], f["grupo"])
-                f["secundarios"] = self._grupos_csv(f["categoria"], d.get("secundarios", ""))
+                f["grupo"], *f["secundarios"] = [nuevos.setdefault((f["categoria"], csvs.llano(g)), g) if g not in self.nombres_de_grupo(f["categoria"]) else g
+                                                 for g in (f["grupo"], *self._grupos_csv(f["categoria"], d.get("secundarios", "")))]
                 if f["usuario"]:
                     if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,31}", f["usuario"]):
                         raise Problema("El usuario solo admite letras sin tilde, números, punto, guion y guion bajo (2 a 32).")
@@ -781,7 +803,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
     # Ver como otra persona
     def galleta(self, r, ficha, dura):
         self.a.hacer("UPDATE sesiones SET caduca=? WHERE huella=?", time.time() + dura, historial.huella(ficha))
-        self.a.hacer("UPDATE accesos SET direccion=? WHERE huella=?", str(r.remote or "")[:64], historial.huella(ficha))
+        self.a.hacer("UPDATE accesos SET direccion=? WHERE huella=?", self.p.direccion(r)[:64], historial.huella(ficha))
         res = web.json_response({"ok": True})
         res.set_cookie(self.w.GALLETA, ficha, max_age=int(dura), httponly=True, samesite="Strict", path="/", secure=self.w.segura(r))
         return res

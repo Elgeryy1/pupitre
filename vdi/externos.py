@@ -3,6 +3,7 @@ Todo acaba en una identidad: {externo, usuario, nombre, correo, correo_fiable, g
 import base64, hashlib, hmac, ipaddress, json, logging, re, ssl, time, urllib.parse, uuid
 import aiohttp
 from .almacen import Problema
+from .csvs import llano
 
 log = logging.getLogger("vdi")
 FIRMAS = ("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA")     # nunca «none» ni las de clave compartida
@@ -458,5 +459,9 @@ def repartir(cfg, ident, categorias):
         raise fuera
     grupos = [g for v in ident["atributos"].get(cfg["grupo_atributo"], []) if (g := extraer(cfg["grupo_patron"], v))] if cfg["grupo_atributo"] else []
     grupos += [x["grupo"] for x in reglas if x["grupo"]]
-    grupos = [g for g in dict.fromkeys(" ".join("".join(c if c.isprintable() else " " for c in g).split())[:30] for g in grupos) if g]
+    limpios = [" ".join("".join(c if c.isprintable() else " " for c in g).split())[:30].strip() for g in grupos]
+    vistos = {}
+    for g in filter(None, limpios):
+        vistos.setdefault(llano(g), g)      # «1A» y «1a» son el mismo
+    grupos = list(vistos.values())
     return cat, (grupos or [cfg["grupo"]])[0], rol, grupos if rol == "docente" else []

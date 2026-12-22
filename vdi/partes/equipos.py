@@ -204,12 +204,19 @@ class Modulo(Parte):
         for k in ("apagar_tras", "apagar_inactivo"):
             if k in datos:
                 c[k] = minutos(datos, k)
-        if "parar_solo" in datos:           # viene del diálogo de «Preparar una clase», como texto
-            v = datos["parar_solo"]
-            c["apagar_inactivo"] = minutos({"m": int(v) if isinstance(v, str) and v.isascii() and v.isdigit() and len(v) < 6 else None}, "m")
+        if "parar_solo" in datos:
+            c["apagar_inactivo"] = self._parar_solo(datos["parar_solo"])
         c["detalle"] = texto(datos.get("detalle") or "", "la descripción", 255, vacio=True)
         c["nvram"] = self.nvram_nueva(e["id"]) if FIRMWARE[c["firmware"]] else ""
         self._guardar(e["id"], c, medios)
+
+    def _parar_solo(self, v):
+        """Viene del diálogo de «Preparar una clase», como texto."""
+        return minutos({"m": int(v) if isinstance(v, str) and v.isascii() and v.isdigit() and len(v) < 6 else None}, "m")
+
+    def antes_de_crear(self, persona, tipo, datos):
+        if tipo == "persona" and "parar_solo" in datos:     # antes de crear a nadie, no con la primera cuenta ya hecha
+            self._parar_solo(datos["parar_solo"])
 
     def _elegir_medios(self, persona, ids, ya):
         if not isinstance(ids, list) or len(ids) > MAX_MEDIOS or len(set(map(str, ids))) != len(ids):
@@ -257,6 +264,10 @@ class Modulo(Parte):
     def al_mudar(self, de, a):
         if permisos.al_menos(a, "docente"):
             self.a.hacer("UPDATE medios SET dueno=? WHERE dueno=?", a["id"], de["id"])
+
+    def al_cambiar_categoria(self, p, nueva):
+        if p["rol"] != "admin":
+            permisos.dejar_de_compartir(self.a, "medio", "medios", p["id"], p["categoria"])
 
     def al_borrar_categoria(self, categoria):
         self.a.hacer("DELETE FROM apagados WHERE categoria=?", categoria)
@@ -668,7 +679,7 @@ class Modulo(Parte):
             raise Problema("Elige a quién pertenece.")
         if nuevo != e["dueno"]:
             for x in self.s.partes:
-                x.antes_de_crear(p, "escritorio", {"dueno": nuevo, "ram": e["ram"], "cpu": e["cpu"], "cambio": True})
+                x.antes_de_recibir(self.a.uno("SELECT * FROM personas WHERE id=?", nuevo), [e], [e] if nuevo == p["id"] else [])
             antes = self.p.dueno(e)
             self.p.cambiar_dueno(e, nuevo, p["id"])
             self.p.anotar(r, f"Pasa «{e['nombre']}» de {antes} a {self.p.dueno(self.a.escritorio(e['id']))}")

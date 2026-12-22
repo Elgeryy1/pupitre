@@ -147,10 +147,11 @@ const verUso = (p) => conDetalle(p, (x) => {
     h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar")));
 });
 const borrarPlantilla = (p) => conDetalle(p, (x) => {
-  const n = x.escritorios.length, fin = x.horas ? `Va a la papelera y se puede recuperar durante ${plazo(x.horas)}.` : "Se borra para siempre.";
-  const d = dialogo(`Eliminar «${p.nombre}»`, x.otros > 0 ? h("p", {}, `La usan ${varios(x.otros, "escritorio", "escritorios")} de personas que no gestionas, así que no se puede eliminar. Si no quieres que se use más, ocúltala.`)
-    : [h("p", {}, n ? `También se ${n === 1 ? "elimina 1 escritorio que depende de ella" : `eliminan ${n} escritorios que dependen de ella`}, con los archivos de cada persona:` : "No la usa ningún escritorio."), n > 0 && h("div", { class: "corredera" }, tablaUso(p, x.escritorios)), h("p", {}, fin)],
-  h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, x.otros ? "Cerrar" : "Cancelar"), !x.otros && h("button", { class: "fuerte", onclick: () => { d.close(); hacer(() => api(`plantillas/${p.id}/borrar`, "POST", { arrastrar: n }), x.horas ? "Está en la papelera." : "Plantilla eliminada."); } }, n ? `Eliminar la plantilla y ${varios(n, "escritorio", "escritorios")}` : "Eliminar")));
+  const n = x.escritorios.length, dd = x.despliegues.length, no = x.otros > 0 || x.despliegues_otros > 0, fin = x.horas ? `Va a la papelera y se puede recuperar durante ${plazo(x.horas)}.` : "Se borra para siempre.";
+  const d = dialogo(`Eliminar «${p.nombre}»`, no ? h("p", {}, `La ${x.otros > 0 ? `usan ${varios(x.otros, "escritorio", "escritorios")} de personas que no gestionas` : `necesitan ${varios(x.despliegues_otros, "despliegue", "despliegues")} de otras personas`}, así que no se puede eliminar. Si no quieres que se use más, ocúltala.`)
+    : [h("p", {}, n ? `También se ${n === 1 ? "elimina 1 escritorio que depende de ella" : `eliminan ${n} escritorios que dependen de ella`}, con los archivos de cada persona:` : "No la usa ningún escritorio."), n > 0 && h("div", { class: "corredera" }, tablaUso(p, x.escritorios)),
+      dd > 0 && h("p", { class: "nota mal" }, `${dd === 1 ? "La necesita el despliegue" : "La necesitan los despliegues"} ${x.despliegues.map((t) => `«${t}»`).join(", ")}: sin ella no ${dd === 1 ? "podrá" : "podrán"} dar escritorios a quien llegue después.`), h("p", {}, fin)],
+  h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, no ? "Cerrar" : "Cancelar"), !no && h("button", { class: "fuerte", onclick: () => { d.close(); hacer(() => api(`plantillas/${p.id}/borrar`, "POST", { arrastrar: n, despliegues: dd }), x.horas ? "Está en la papelera." : "Plantilla eliminada."); } }, n ? `Eliminar la plantilla y ${varios(n, "escritorio", "escritorios")}` : "Eliminar")));
 });
 function menuPlantilla(p) {
   const editar = () => pedir("Nombre y descripción", null, [["nombre", "Nombre", { maxlength: 40, value: p.nombre }], ["detalle", "Descripción", { maxlength: 140, value: p.detalle, required: false }]], "Guardar", (d) => api(`plantillas/${p.id}/editar`, "POST", d));

@@ -75,6 +75,8 @@ Environment=VDI_TLS=propio VDI_NOMBRES=pupitre.micentro.cat,192.0.2.10
 
 Con autoridad propia, cada equipo tiene que confiar en ella: se descarga en `/raiz.crt` y su huella está en «Acceso». Cambiar `VDI_NOMBRES` crea otra autoridad y hay que volver a instalarla. HSTS va activado con un certificado dado (`VDI_HSTS=0` lo quita) y desactivado con la autoridad propia (`VDI_HSTS=1` lo pone).
 
+**Detrás de un proxy** (nginx, Caddy…), dile al portal cuál es, con su dirección o su red: `Environment=VDI_PROXY=127.0.0.1`. Sin eso, para el freno de contraseñas y la actividad todo el centro entra desde la dirección del proxy. No lo pongas si no hay proxy: es quien dice de dónde viene cada persona.
+
 **Entrar con otra cuenta.** LDAP o Active Directory, Google, OpenID Connect y SAML 2.0. Pon antes la dirección del portal. Las contraseñas y secretos se guardan en `~/vdi/datos/secretos.json`, legible solo por la cuenta del servicio; no están en la base de datos ni salen por la API. Administración puede entrar siempre con su contraseña del portal.
 
 **Si nadie de administración puede entrar:** `cd ~/vdi/portal && VDI_DATOS=~/vdi/datos ~/vdi/venv/bin/python -m vdi.rescate <usuario>` da una contraseña temporal.

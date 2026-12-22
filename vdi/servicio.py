@@ -1,6 +1,7 @@
 """Reglas de los escritorios. La base de datos dice qué se quiere; libvirt, qué hay. Aquí se concilian."""
 import asyncio, contextlib, logging, re, time, unicodedata, uuid
 from .almacen import Problema, texto
+from .csvs import llano
 from .hardware import SIN
 from .motor import EnUso, memoria_libre
 from .permisos import alcance
@@ -333,6 +334,12 @@ class Servicio:
         """Nombres de grupo que ya están en uso en una categoría. La parte «personas» añade los que aún no tienen a nadie."""
         return [x["grupo"] for x in self.a.todos("SELECT DISTINCT grupo FROM personas WHERE categoria=? AND grupo<>''", categoria)]
 
+    def nombre_grupo(self, categoria, nombre, vacio=False):
+        """Nombre limpio. «smx 1a» y «SMX 1A» son el mismo grupo: manda el que ya existe. Si de antes hay varios, el escrito igual."""
+        nombre = texto(nombre or "", "el grupo", 30, vacio=vacio)
+        iguales = [g for g in self.grupos_de(categoria) if llano(g) == llano(nombre)] if nombre else []
+        return nombre if nombre in iguales or not iguales else iguales[0]
+
     # Clase completa. Repetirla no duplica: reutiliza a quien ya está en el grupo.
     async def preparar_clase(self, grupo, nombres, plantilla, ram, cpu, red, encender, persona=None, datos=None):
         grupo = texto(grupo, "el grupo", 30)
@@ -341,29 +348,42 @@ class Servicio:
             categoria = datos["categoria"]
             if not isinstance(categoria, str) or not self.a.uno("SELECT 1 FROM categorias WHERE id=?", categoria):
                 raise Problema("Elige una categoría.")
+        grupo = self.nombre_grupo(categoria, grupo)
         nuevo = persona and persona["rol"] == "docente" and not self.a.uno("SELECT 1 FROM docencia WHERE persona=? AND grupo=?", persona["id"], grupo)
-        if nuevo and any(grupo.casefold() == g.casefold() for g in self.grupos_de(categoria)):       # también si aún no tiene a nadie
+        if nuevo and grupo in self.grupos_de(categoria):       # también si aún no tiene a nadie
             raise Problema("Ese grupo ya existe y no es tuyo. Pide a quien gestiona las cuentas que te lo asigne.", 403)
         if not isinstance(nombres, list) or not 1 <= len(nombres) <= 40:
             raise Problema("Escribe entre 1 y 40 nombres, uno por línea.")
         nombres = list(dict.fromkeys(texto(n, "cada nombre") for n in nombres))
         self.validar_equipo(ram, cpu, red)
-        p, res = self.plantilla(plantilla), []
+        p, res, fallos, primero, bien = self.plantilla(plantilla), [], [], None, 0
         if nuevo:
             self.a.hacer("INSERT INTO docencia VALUES(?,?)", persona["id"], grupo)
-        for nombre in nombres:
-            ya, clave = self.a.uno("SELECT * FROM personas WHERE nombre=? AND grupo=? AND categoria=? AND rol='alumno'", nombre, grupo, categoria), None
-            if ya:
-                pid, usuario = ya["id"], ya["usuario"]
-            else:
-                for x in self.partes:
-                    x.antes_de_crear(persona, "persona", {"grupo": grupo, "categoria": categoria, "rol": "alumno"})
-                usuario = self.usuario_para(nombre)
-                pid, clave = await asyncio.to_thread(self.a.crear_persona, usuario, nombre, grupo, "alumno", None, categoria)
-            if not self.a.uno("SELECT 1 FROM escritorios WHERE dueno=? AND plantilla=? AND estado NOT IN('papelera','desechando')", pid, plantilla):
-                self.crear(p["nombre"], pid, plantilla, ram, cpu, red, encender, persona, datos)
-            res.append({"nombre": nombre, "usuario": usuario, "clave": clave})
-        return res
+        for nombre in nombres:      # las contraseñas ya creadas solo se ven en la respuesta: lo que falle con una persona no la tira
+            try:
+                ya, clave = self.a.uno("SELECT * FROM personas WHERE nombre=? AND grupo=? AND categoria=? AND rol='alumno'", nombre, grupo, categoria), None
+                if ya:
+                    pid, usuario = ya["id"], ya["usuario"]
+                else:
+                    for x in self.partes:
+                        x.antes_de_crear(persona, "persona", {**(datos or {}), "grupo": grupo, "categoria": categoria, "rol": "alumno"})
+                    usuario = self.usuario_para(nombre)
+                    pid, clave = await asyncio.to_thread(self.a.crear_persona, usuario, nombre, grupo, "alumno", None, categoria)
+                    bien += 1
+                res.append({"nombre": nombre, "usuario": usuario, "clave": clave})
+                if not self.a.uno("SELECT 1 FROM escritorios WHERE dueno=? AND plantilla=? AND estado NOT IN('papelera','desechando')", pid, plantilla):
+                    self.crear(p["nombre"], pid, plantilla, ram, cpu, red, encender, persona, datos)
+                bien += 1
+            except Exception as err:
+                if not isinstance(err, Problema):
+                    log.exception("preparar clase: %s", nombre)
+                primero = primero or err
+                fallos.append(f"{nombre}: {err if isinstance(err, Problema) else 'no se ha podido completar.'}")
+        if not bien:
+            if nuevo:
+                self.a.hacer("DELETE FROM docencia WHERE persona=? AND grupo=?", persona["id"], grupo)
+            raise primero
+        return res, fallos
 
     def usuario_para(self, nombre):
         plano = unicodedata.normalize("NFKD", nombre).encode("ascii", "ignore").decode().lower()
