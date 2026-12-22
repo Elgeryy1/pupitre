@@ -181,6 +181,8 @@ def prueba_firefox(nav, a, i):
 def prueba_spice(nav, a, i):
     instalar(i, "xclip", "xclip"); vv = programa(a, i); p = Principal(vv)
     ok("saludo y canales", p.agente == 1 and {(2, 0), (3, 0), (5, 0), (9, 0)} <= set(p.canales), p.canales)
+    x = lambda: "keepalive" in subprocess.run(["ss", "-Htno", "state", "established", f"( sport = :{vv['proxy'].rsplit(':', 1)[1]} )"], capture_output=True, text=True).stdout
+    ok("se vigila que el programa sigue ahí", espera_corte(x) is not None)
     p.del_agente(CAPS); p.al_agente(CAPS, struct.pack("<II", 1, 0b1100110)); ok("agente", p.del_agente(CAPS))
     im = Canal(vv, IMAGEN, 0, p.sesion); im.mandar(101, struct.pack("<BqBi", 1, 20 << 20, 1, 8 << 20)); im.leer_siempre()
     p.al_agente(MONITORES, struct.pack("<II", 1, 1) + struct.pack("<IIIii", 900, 1440, 32, 0, 0)); p.del_agente(3); time.sleep(4)

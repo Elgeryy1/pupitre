@@ -1,5 +1,5 @@
 """Motor de escritorios sobre libvirt de sistema. Direcciona siempre por UUID, nunca por nombre."""
-import base64, contextlib, grp, io, itertools, json, logging, os, pwd, queue, threading, time, uuid
+import base64, contextlib, grp, io, itertools, json, logging, os, pwd, queue, re, threading, time, uuid
 from xml.etree import ElementTree
 from xml.sax.saxutils import escape
 import libvirt, libvirt_qemu
@@ -47,6 +47,10 @@ def permisos_plantilla():
             f"<group>{grp.getgrnam('kvm').gr_gid}</group></permissions>")
 
 
+# Cada tarjeta solo puede usar la dirección que le ha dado nuestro DHCP. VDI_ATAR_IP=0 vuelve al filtro anterior.
+ATAR = os.environ.get("VDI_ATAR_IP", "1") != "0"
+
+
 def xml_filtro():
     reglas = [f"<rule action='accept' direction='out' priority='100'><ip dstipaddr='{d}' protocol='udp' dstportstart='67' dstportend='67'/></rule>"
               for d in ("255.255.255.255", PUERTA)]
@@ -56,12 +60,20 @@ def xml_filtro():
         reglas.append(f"<rule action='drop' direction='out' priority='200'><ip dstipaddr='{red}' dstipmask='{mascara}'/></rule>")
     reglas.append("<rule action='drop' direction='inout' priority='210'><mac protocolid='ipv6'/></rule>")
     return (f"<filter name='{FILTRO}' chain='root'><filterref filter='no-mac-spoofing'/>"
-            "<filterref filter='no-arp-mac-spoofing'/>" + "".join(reglas) + "</filter>")
+            "<filterref filter='no-arp-mac-spoofing'/>" + ("<filterref filter='no-ip-spoofing'/><filterref filter='no-arp-ip-spoofing'/>" if ATAR else "")
+            + "".join(reglas) + "</filter>")
 
 
-def uuid_filtro():
-    """El identificador sale de las reglas: si cambian, el filtro se vuelve a definir."""
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, xml_filtro()))
+def nombre_filtro():
+    """Lleva la huella de las reglas: si cambian, es otro filtro. Redefinir uno afecta en el acto a las máquinas que lo usan, y estas
+    aún no tendrían apuntada su dirección: se quedarían sin red hasta renovarla. Así, cada máquina sigue con el que tenía hasta que se para."""
+    return f"{FILTRO}-{uuid.uuid5(uuid.NAMESPACE_URL, xml_filtro()).hex[:8]}"
+
+
+def xml_atadura():
+    """libvirt apunta la dirección mirando las respuestas del DHCP, nunca lo que dice la máquina."""
+    datos = f"<parameter name='CTRL_IP_LEARNING' value='dhcp'/><parameter name='DHCPSERVER' value='{PUERTA}'/>" if ATAR else ""
+    return f"<filterref filter='{nombre_filtro()}'>{datos}</filterref>"
 
 
 def xml_red():
@@ -83,7 +95,7 @@ def xml_dominio(e, nombre, disco, base):
     # Rutas y no nombres de volumen: con «volume», el perfil de AppArmor no incluye el disco base.
     red = "" if e["red"] == "aislada" else (
         f"<interface type='network'><source network='{RED}'/><mac address='{mac(e['uuid'])}'/><model type='virtio'/>"
-        f"<port isolated='yes'/><filterref filter='{FILTRO}'/></interface>")
+        f"<port isolated='yes'/>{xml_atadura()}</interface>")
     return f"""<domain type='kvm'><name>{escape(nombre)}</name><uuid>{e['uuid']}</uuid><title>{escape(e['nombre'])}</title>
 <memory unit='MiB'>{e['ram']}</memory><vcpu>{e['cpu']}</vcpu><cputune><shares>{512 * e['cpu']}</shares></cputune>
 <os><type arch='x86_64' machine='q35'>hvm</type><boot dev='hd'/></os><features><acpi/><apic/><vmcoreinfo state='off'/></features>
@@ -171,16 +183,22 @@ class Motor:
         p = c.storagePoolLookupByName(POZO)
         if not p.isActive():
             p.create()
-        if FILTRO in c.listNWFilters() and c.nwfilterLookupByName(FILTRO).UUIDString() != uuid_filtro():
-            c.nwfilterLookupByName(FILTRO).undefine()      # versión anterior de nuestras reglas
-        if FILTRO not in c.listNWFilters():
-            c.nwfilterDefineXML(xml_filtro().replace("chain='root'>", f"chain='root'><uuid>{uuid_filtro()}</uuid>")); hecho.append("filtro")
+        if nombre_filtro() not in c.listNWFilters():
+            c.nwfilterDefineXML(xml_filtro().replace(f"'{FILTRO}'", f"'{nombre_filtro()}'", 1)); hecho.append("filtro")
+        self.quitar_filtros([nombre_filtro()])
         if RED not in [n.name() for n in c.listAllNetworks()]:
             n = c.networkDefineXML(xml_red()); n.setAutostart(1); hecho.append("red")
         n = c.networkLookupByName(RED)
         if not n.isActive():
             n.create()
         return hecho
+
+    def quitar_filtros(self, menos=()):
+        """Los de versiones anteriores que ya no usa nadie. libvirt no deja quitar uno que use una máquina encendida."""
+        for n in self.c.listNWFilters():
+            if n not in menos and re.fullmatch(re.escape(FILTRO) + "(-[0-9a-f]{8})?", n):
+                with contextlib.suppress(libvirt.libvirtError):
+                    self.c.nwfilterLookupByName(n).undefine()
 
     def pozo(self):
         # Sin refrescar: libvirt lo rechaza mientras copia una plantilla, y todos los discos se crean y borran a través de él.
@@ -434,6 +452,27 @@ class Motor:
             # Su reloj se quedó parado con ella. Sin «hwclock» dentro, como en Debian 13, el agente da error pero la hora ya está puesta.
             with contextlib.suppress(libvirt.libvirtError):
                 d.setTime({"seconds": time.time_ns() // 10**9, "nseconds": time.time_ns() % 10**9})
+            if ATAR:
+                self.reenchufar(d)
+
+    @staticmethod
+    def reenchufar(d):
+        """Tras una pausa larga su dirección ha caducado aquí y dentro no lo saben. Al quitar y poner el cable de internet la vuelven a pedir."""
+        for x in ElementTree.fromstring(d.XMLDesc()).findall("devices/interface[@type='network']"):
+            cable = x.find("link")
+            if cable is None:
+                cable = ElementTree.SubElement(x, "link")
+            elif cable.get("state") == "down":
+                continue            # alguien lo ha quitado a propósito
+
+            def poner(que):
+                cable.set("state", que)
+                d.updateDeviceFlags(ElementTree.tostring(x, encoding="unicode"), libvirt.VIR_DOMAIN_AFFECT_LIVE)
+            try:
+                poner("down")
+                time.sleep(1)
+            finally:
+                poner("up")
 
     def definicion(self, e):
         v = self.pozo().storageVolLookupByName(e["volumen"])
@@ -453,13 +492,20 @@ class Motor:
         return ElementTree.tostring(raiz, encoding="unicode")
 
     def encender(self, e):
-        d = self.dominio(e["uuid"])
-        if d is None:
+        for quedan in (2, 1, 0):
+            if self.dominio(e["uuid"]) is not None:
+                return
             try:
                 self.c.createXML(ElementTree.tostring(self.definicion(e), encoding="unicode"), 0)
-            except libvirt.libvirtError:
-                if self.dominio(e["uuid"]) is None:   # sin efecto observado: el fallo es real
+                return
+            except libvirt.libvirtError as err:
+                if self.dominio(e["uuid"]) is not None:
+                    return
+                # Sin efecto observado: el fallo es real. Si otro programa ha cogido el puerto de una red de prácticas entre mirarlo y usarlo,
+                # al rehacer la definición se elige otro.
+                if not quedan or "Address already in use" not in str(err):
                     raise
+                log.warning("puerto ocupado al encender %s; se prueba con otro", e["id"])
 
     def apagar(self, identidad):
         d = self.dominio(identidad)

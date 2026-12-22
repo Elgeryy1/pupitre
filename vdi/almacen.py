@@ -239,13 +239,17 @@ class Almacen:
         self.hacer("DELETE FROM sesiones WHERE huella=?", hashlib.sha256((ficha or "").encode()).hexdigest())
 
     # Escritorios
+    def uuid_libre(self):
+        """Identificador para una máquina. Sus seis primeras cifras son las de sus direcciones MAC (motor.mac): que no las tenga otra."""
+        while self.uno("SELECT 1 FROM escritorios WHERE substr(uuid,1,6)=?", (u := str(uuid.uuid4()))[:6]):
+            pass
+        return u
+
     def nuevo_escritorio(self, nombre, dueno, plantilla, ram, cpu, red, prefijo, creador=None):
-        i, u = uuid.uuid4().hex[:12], str(uuid.uuid4())
-        while self.uno("SELECT 1 FROM escritorios WHERE substr(uuid,1,6)=?", u[:6]):       # de ahí sale su MAC (motor.mac), y dos iguales en la red tendrían la misma dirección
-            u = str(uuid.uuid4())
+        i = uuid.uuid4().hex[:12]
         self.hacer("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado,creador) "
                    "VALUES(?,?,?,?,?,?,?,?,?,'creando',?,?)",
-                   i, nombre, dueno, plantilla, u, f"{prefijo}-{i}-g1.qcow2", ram, cpu, red, time.time(), creador)
+                   i, nombre, dueno, plantilla, self.uuid_libre(), f"{prefijo}-{i}-g1.qcow2", ram, cpu, red, time.time(), creador)
         return self.escritorio(i)
 
     def escritorio(self, i):

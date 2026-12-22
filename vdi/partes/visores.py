@@ -497,7 +497,10 @@ class Modulo(Parte):
         for tipo, f in (("programa", self.canal_spice), ("rdp", self.canal_rdp)):
             if self.puertos[tipo]:
                 try:
-                    self.servidores.append(await asyncio.start_server(lambda l, e, f=f: self.servir(f, l, e), donde, self.puertos[tipo], limit=2**16))
+                    s = await asyncio.start_server(lambda l, e, f=f: self.servir(f, l, e), donde, self.puertos[tipo], limit=2**16)
+                    for x in s.sockets:
+                        con_vida(x)         # lo heredan las conexiones que acepta
+                    self.servidores.append(s)
                 except OSError as err:
                     log.error("no se puede usar el puerto %s (%s): %s", self.puertos[tipo], tipo, err)
                     self.puertos[tipo] = 0
@@ -627,6 +630,13 @@ class Modulo(Parte):
 
 def huella(ficha):
     return hashlib.sha256(ficha.encode()).hexdigest()
+
+
+def con_vida(s):
+    """Un portátil que se duerme o pierde la wifi no se despide. A los dos minutos sin señal se da por ido, esté callado o con datos por recoger."""
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    for que, n in ((socket.TCP_KEEPIDLE, 60), (socket.TCP_KEEPINTVL, 15), (socket.TCP_KEEPCNT, 4), (socket.TCP_USER_TIMEOUT, 120_000)):
+        s.setsockopt(socket.IPPROTO_TCP, que, n)
 
 
 def mac_rdp(identidad):

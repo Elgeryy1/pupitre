@@ -26,6 +26,7 @@ class Servicio:
         self.seguidas = {}                  # cuándo se intentó que siguiera una máquina en pausa por falta de disco
         self.tras_caida = True              # hasta la primera vuelta de vigilancia: lo que aparezca parado no lo ha apagado nadie
         self.olvidar = lambda i: None       # el portal borra aquí la última captura
+        self.vivos = set()                  # máquinas encendidas en la última vuelta de vigilancia
         self.en_obra = set()                # discos a medio hacer: apuntados como sobrantes por si hay una caída, pero en uso
         # Los tres los pone la parte de almacenaje. Sin ella, se borra directamente.
         self.desechar = lambda e, persona: False        # True: va a la papelera
@@ -92,8 +93,12 @@ class Servicio:
         t.add_done_callback(self.tareas.discard)
         return t
 
+    def gasta(self, e):
+        """¿Ocupa memoria? Quien guarda su plantilla o copia su disco la ocupa hasta que su máquina se para."""
+        return e["estado"] in ("arrancando", "listo", "apagando") or e["estado"] in DE_PASO and e["uuid"] in self.vivos
+
     def ram_en_uso(self):
-        return self.a.uno("SELECT COALESCE(SUM(ram),0) n FROM escritorios WHERE estado IN('arrancando','listo','apagando')")["n"]
+        return sum(e["ram"] for e in self.a.todos("SELECT ram, uuid, estado FROM escritorios") if self.gasta(e))
 
     def comprobar_ram(self, e):
         if self.ram_en_uso() + e["ram"] > self.ram_max:
@@ -460,7 +465,7 @@ class Servicio:
     async def conciliar(self):
         # La foto de la base va primero: lo que empiece después no se juzga con datos viejos.
         filas = [e for e in self.a.todos("SELECT * FROM escritorios") if e["id"] not in self.ocupados and e["estado"] not in DE_PASO]
-        vivos = await asyncio.to_thread(self.m.en_marcha)
+        vivos = self.vivos = await asyncio.to_thread(self.m.en_marcha)
         congeladas = await asyncio.to_thread(self.m.congeladas)
 
         async def uno(e):

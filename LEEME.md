@@ -45,6 +45,8 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 
 Los escritorios salen a internet, pero no llegan a la red local, al servidor ni entre ellos. Lo comprueba `pruebas/real_motor.py`.
 
+En la tarjeta de internet cada escritorio solo puede usar la dirección que le da el servidor: una puesta a mano ahí no funciona (en las redes de prácticas, sí). El filtro que lo impide lleva en el nombre la huella de sus reglas y nunca se cambia: al actualizar, los escritorios en marcha siguen con el suyo hasta que se paran, y el viejo se quita al iniciar el portal cuando no lo usa nadie. Para volver atrás, añade `Environment=VDI_ATAR_IP=0` a `vdi-portal.service` y reinicia el portal; vale para lo que se inicie desde entonces.
+
 Dos cosas viajan sin cifrar aunque actives HTTPS: la pantalla por SPICE (puerto 8098; su entrada sí es de un solo uso) y las redes de prácticas dentro del servidor. RDP (8099) cifra por su cuenta. Los dos puertos están en `~/vdi/portal.conf`: ponlos a 0 para cerrarlos.
 
 ## En el servidor
@@ -54,7 +56,7 @@ Dos cosas viajan sin cifrar aunque actives HTTPS: la pantalla por SPICE (puerto 
 | Programa, datos y descargas | `~/vdi` |
 | Servicio, sin root | `systemctl --user status vdi-portal` |
 | Discos | almacén de libvirt `vdi` |
-| Red y filtro | red `vdi` (10.77.0.0/24, `vdi0`) y filtro `vdi-alumno` |
+| Red y filtro | red `vdi` (10.77.0.0/24, `vdi0`) y filtro `vdi-alumno-…` |
 
 - Actualizar: copiar los archivos a `~/vdi/portal` y ejecutar `bash ~/vdi/portal/instalar.sh`. La dirección, los puertos y la memoria están en `~/vdi/portal.conf` y no se tocan. No corta los escritorios en marcha, pero para tener sonido, SPICE o RDP hay que pararlos y volver a iniciarlos.
 - Plantilla de fábrica: `bash plantilla/construir.sh` la rehace. Una versión nueva cambia de nombre en `vdi/web.py` e `instalar.sh`; cada escritorio sigue con la suya hasta que se restaura.

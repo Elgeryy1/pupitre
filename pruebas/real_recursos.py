@@ -112,6 +112,60 @@ def redes():
     doc.bien("POST", f"redes/{n1}/conectar", dict(escritorios=[B], quitar=True)); ok("quitar la red la corta al momento", vm(a, ping(ib)) == "no")
     return n1, n2
 
+# Desde dentro: «robar» dice por ARP que esa dirección es la mía y manda datos con ella; «repartir» contesta a un DHCP que nadie ha pedido; «oir» cuenta lo que llega de esa MAC
+MALO = base64.b64encode(b"""import socket, struct, sys, time
+que, d, mac, ip = sys.argv[1:5]; s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3)); s.bind((d, 0)); yo = s.getsockname()[4]
+otra, ip, todos = bytes.fromhex(mac.replace(":", "")), socket.inet_aton(ip), b"\\xff" * 6
+def v4(de, a, p, q):
+    x = struct.pack("!HHHH", p, q, 308, 0) + b"\\2\\1\\6\\0" + b"\\0" * 296; c = struct.pack("!BBHHHBBH4s4s", 69, 0, 20 + len(x), 0, 0, 64, 17, 0, de, a)
+    n = sum(struct.unpack("!10H", c)); n = (n >> 16) + (n & 65535); return b"\\x08\\0" + c[:10] + struct.pack("!H", ~(n + (n >> 16)) & 65535) + c[12:] + x
+if que == "oir":
+    s.settimeout(.5); fin, n = time.time() + 9, dict(arp=0, ip=0, dhcp=0)
+    while time.time() < fin:
+        try: t = s.recv(2000)
+        except TimeoutError: continue
+        if t[6:12] == otra: n["arp"] += t[12:14] == b"\\x08\\6" and t[28:32] == ip; n["ip"] += t[12:14] == b"\\x08\\0" and t[26:30] == ip; n["dhcp"] += t[12:14] == b"\\x08\\0" and t[36:38] == b"\\0D"
+    print(n["arp"], n["ip"], n["dhcp"])
+else:
+    for _ in range(20):
+        if que == "robar":
+            for op in b"\\1\\2": s.send(otra + yo + b"\\x08\\6\\0\\1\\x08\\0\\6\\4\\0" + bytes([op]) + yo + ip + otra + socket.inet_aton(sys.argv[5]))
+            s.send(otra + yo + v4(ip, socket.inet_aton(sys.argv[5]), 5000, 5000))
+        else: s.send(otra + yo + v4(ip, todos[:4], 67, 68))
+        time.sleep(.1)
+""").decode()
+def malo(e, *a, detras=False): return vm(e, f"echo {MALO} | base64 -d >/tmp/m.py; {'nohup ' if detras else ''}python3 /tmp/m.py {' '.join(a)} {'>/tmp/m 2>&1 & echo' if detras else ''}", 30)
+
+def suplantar():
+    """A se hace pasar por B delante de C, con la protección y sin ella. Con ella, además, lo normal de una práctica sigue funcionando."""
+    parar(doc, A, B, C)
+    n = doc.bien("POST", "redes", dict(nombre="Sin trampas", grupo="SMR 2", rango="192.168.30.0/24"))["id"]
+    ok("una red nueva nace protegida", doc.bien("GET", "redes")[-1].get("proteger") is True)
+    for i, r in ((A, [0, n]), (B, [n]), (C, [n])): doc.bien("POST", f"recursos/escritorio/{i}/redes", dict(redes=r))
+    a, b, c = (encender(doc, i) for i in (A, B, C)); time.sleep(4)
+    ip, mac = {}, {}
+    for e in (a, b, c):
+        t = next(t for t in doc.bien("GET", f"recursos/escritorio/{e['id']}")["tarjetas"] if t["red"] == n); mac[e["id"]] = t["mac"]; ip[e["id"]] = vm(e, "ip -4 -o addr | awk '/192.168.30/{print $4}'").split("/")[0]
+    da, db = (vm(e, f"grep -l {mac[e['id']]} /sys/class/net/*/address | cut -d/ -f5") for e in (a, b))
+    print("    ", ip, da, db)
+    def ataque():
+        vm(c, f"ip neigh flush all; {ping(ip[B])}"); malo(c, "oir", db, mac[A], ip[B], detras=True); time.sleep(1)
+        malo(a, "robar", da, mac[C], ip[B], ip[C]); cree = vm(c, f"ip neigh show {ip[B]} | grep -c {mac[A]}"); llega = vm(c, ping(ip[B])); malo(a, "repartir", da, mac[C], ip[A]); time.sleep(5)
+        return cree, llega, vm(c, "cat /tmp/m")
+    ok("protegida: nada de lo falso llega", (x := ataque()) == ("0", "si", "0 0 0"), x)
+    vm(a, f"ip addr add {ip[B]}/32 dev {da}; echo soy-A > /tmp/index.html"); m.orden(b["uuid"], "/bin/bash", ["-c", "cd /tmp; echo soy-B > index.html; setsid python3 -m http.server 80 >/dev/null 2>&1 &"]); m.orden(a["uuid"], "/bin/bash", ["-c", "cd /tmp; setsid python3 -m http.server 80 >/dev/null 2>&1 &"]); time.sleep(2)
+    web = lambda: vm(c, f"for k in 1 2 3 4 5; do ip neigh flush all; curl -s -m2 http://{ip[B]}/ || echo nada; done | sort | uniq -c | tr -s ' \\n' ' '").strip()
+    ok("  y su dirección sigue siendo suya aunque A se la ponga", (x := web()) == "5 soy-B", x); vm(a, f"ip addr del {ip[B]}/32 dev {da}")
+    # Prácticas de siempre
+    vm(b, f"ip addr add 192.168.30.7/24 dev {db}; ip addr add 172.20.0.2/24 dev {db}"); vm(c, f"ip addr add 172.20.0.3/24 dev {db}")
+    ok("  direcciones a mano, del rango y de fuera", vm(c, ping("192.168.30.7")) == vm(c, ping("172.20.0.2")) == "si")
+    ok("  renovar la dirección", ip[B] in vm(b, f"networkctl reconfigure {db}; sleep 5; ip -4 -o addr show {db}") and vm(c, ping(ip[B])) == "si")
+    vm(a, "sysctl -qw net.ipv4.ip_forward=1; nft add table ip n; nft 'add chain ip n p { type nat hook postrouting priority 100; }'; nft add rule ip n p masquerade || iptables -t nat -A POSTROUTING -j MASQUERADE")
+    vm(b, f"ip route replace default via {ip[A]}; echo nameserver 1.1.1.1 > /etc/resolv.conf"); x = vm(b, "curl -sS -m 10 -o /dev/null -w '%{http_code}' https://1.1.1.1/ 2>&1"); ok("  un escritorio de enrutador hacia internet", x in ("200", "301", "302"), x)
+    doc.bien("POST", f"redes/{n}", dict(proteger=False)); time.sleep(1); x = ataque(); ok("sin protección, el ataque funciona (es la práctica)", x[0] == "1" and all(int(k) > 5 for k in x[2].split()), x)
+    vm(c, "ip neigh flush all"); doc.bien("POST", f"redes/{n}", dict(proteger=True)); time.sleep(1); ok("al volver a ponerla corta en el momento", (x := ataque()) == ("0", "si", "0 0 0"), x)
+    parar(doc, A, B, C); doc.bien("DELETE", f"redes/{n}")
+
 def topes():
     a = bd("SELECT * FROM escritorios WHERE id=?", A)[0]
     if a["estado"] != "listo": a = encender(doc, A)
@@ -234,6 +288,7 @@ def quiere(x): return not SOLO or x in SOLO
 if __name__ == "__main__":
     t0 = time.time()
     if quiere("redes"): redes()
+    if quiere("suplantar"): suplantar()
     if quiere("topes"): topes()
     if quiere("reservas"): reservas()
     if quiere("horarios"): horarios()

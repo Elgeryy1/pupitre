@@ -705,8 +705,8 @@ class Copias:
                     if v and q and not await en_hilo(self.m.existe_disco, v):
                         await pila.enter_async_context(self.parte.obra(v))
                         await en_hilo(self.m.subir, v, leer(d / q["archivo"], q, self.corte.is_set), q["capacidad"], False)
-                if self.a.uno("SELECT 1 FROM escritorios WHERE uuid=?", fila["uuid"]):
-                    fila["uuid"] = str(uuid.uuid4())
+                if self.a.uno("SELECT 1 FROM escritorios WHERE substr(uuid,1,6)=?", fila["uuid"][:6]):      # el mismo, o uno con la misma MAC
+                    fila["uuid"] = self.a.uuid_libre()
                 await self.poner(fila, "escritorios", ("DELETE FROM sobrantes WHERE volumen IN(?,?,?)", nuevo, fila.get("disco2") or "", fila.get("nvram") or ""))
                 for p in self.s.partes:             # como si volviera de la papelera
                     p.al_cambiar(self.a.escritorio(x["id"]), "papelera")
@@ -806,8 +806,12 @@ def restaurar(copia, datos, motor, di=print):
                 for tabla, col in list(columnas(db)):
                     db.executemany(f'UPDATE "{tabla}" SET "{col}"=? WHERE "{col}"=?', [(b, a) for a, b in nombres.items() if a != b])
                 # Puede convivir con el portal del que viene: otras máquinas y ninguna copia programada sobre su carpeta.
+                usadas = set()                      # de las seis primeras cifras salen sus direcciones MAC (Almacen.uuid_libre)
                 for (i,) in db.execute("SELECT id FROM escritorios").fetchall():
-                    db.execute("UPDATE escritorios SET uuid=? WHERE id=?", (str(uuid.uuid4()), i))
+                    while (u := str(uuid.uuid4()))[:6] in usadas:
+                        pass
+                    usadas.add(u[:6])
+                    db.execute("UPDATE escritorios SET uuid=? WHERE id=?", (u, i))
                 db.execute("DELETE FROM ajustes WHERE clave IN('copias','copias_ultima','copias_aviso','copias_intento')")
             # Versiones antiguas que solo sostienen a otros discos: se borrarán solas cuando nadie las necesite.
             de = apuntados(db, ahora, ("registro", "sobrantes"))
