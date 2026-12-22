@@ -1,5 +1,5 @@
 import { icono, portada } from "./dibujos.js";
-import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, errores, fijar, formulario, ganchos, gb, guarda, h, iniciales, intentar, junta, llano, logo, menuDe, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, verErrores, yo } from "./nucleo.js";
+import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, errores, fijar, formulario, ganchos, gb, guarda, h, iniciales, intentar, junta, llano, logo, menuDe, nombreGrupo, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, verErrores, yo } from "./nucleo.js";
 import "./partes/indice.js";
 import { avisoApagado, nuevoEscritorio, puedeCrear } from "./partes/equipos.js";
 let huella = "", reloj = 0, enMenu = "";
@@ -105,14 +105,14 @@ function clase() {
     "Preparar clase", async (d) => { const r = await api("clase", "POST", { ...numeros(d), nombres: d.lista.split("\n").map((x) => x.trim()).filter(Boolean) }); setTimeout(() => credenciales(r.personas, r.fallos), 50); });
 }
 const HECHO = { encender: "iniciando", apagar: "parando", restaurar: "restaurándose" };
-const grupo = async (g, accion) => { const r = await intentar(() => api("grupo", "POST", { grupo: g, accion })); if (r) { avisar(r.hechos ? `${r.hechos} ${r.hechos > 1 ? "escritorios" : "escritorio"} ${HECHO[accion]}.` : "No había nada que hacer."); if (r.fallos.length) avisar("No se ha podido con: " + r.fallos.join(" "), true); } };
+const grupo = async (g, categoria, accion) => { const r = await intentar(() => api("grupo", "POST", { grupo: g, categoria, accion })); if (r) { avisar(r.hechos ? `${r.hechos} ${r.hechos > 1 ? "escritorios" : "escritorio"} ${HECHO[accion]}.` : "No había nada que hacer."); if (r.fallos.length) avisar("No se ha podido con: " + r.fallos.join(" "), true); } };
 const pararTodos = (es) => confirmar("Parar todos los escritorios", `Se ${es.length > 1 ? `van a parar ${es.length} escritorios` : "va a parar 1 escritorio"}. Los archivos guardados se conservan.`, "Parar", async () => {
   const r = await Promise.allSettled(es.map((e) => api(`escritorios/${e.id}/apagar`, "POST"))), mal = r.flatMap((x, n) => x.status === "rejected" ? `«${es[n].nombre}»: ${x.reason.message}` : []), n = es.length - mal.length;
   if (n) avisar(`Parando ${n} ${n > 1 ? "escritorios" : "escritorio"}.`);
   if (mal.length) avisar("No se ha podido con: " + mal.join(" "), true);
   await refrescar();
 });
-const porGrupo = (l) => { const g = new Map(); for (const e of l) g.set(e.grupo, [...(g.get(e.grupo) || []), e]); return [...g]; };
+const porGrupo = (l) => { const g = new Map(); for (const e of l) { const k = e.categoria + "/" + e.grupo; g.set(k, [...(g.get(k) || []), e]); } return [...g]; };
 const FILTROS = { mio: ["Tipo", "Personales", "escritorios", (e) => e.dueno === yo.id], clase: ["Tipo", "De clase", "clase", (e) => e.dueno !== yo.id], vivo: ["Estado", "En marcha", "iniciar", (e) => VIVO.includes(e.estado)], quieto: ["Estado", "Parados", "parar", (e) => !VIVO.includes(e.estado)] };
 const pasa = (e) => ["Tipo", "Estado"].every((s) => { const a = [...filtros].filter((f) => FILTROS[f][0] === s); return !a.length || a.some((f) => FILTROS[f][3](e)); });
 function menuFiltros(todos) {
@@ -137,11 +137,11 @@ function verEscritorios() {
   admin && r.disco_libre < 30 * 2 ** 30 && h("p", { class: "nota mal" }, `Solo quedan ${Math.floor(r.disco_libre / 2 ** 30)} GB de disco en el servidor.`),
   !l.length && h("div", { class: "caja vacio" }, h("h2", {}, "Nada coincide"), h("p", { class: "tenue" }, "Prueba con otro nombre o quita el filtro."), h("button", { class: "suave", onclick: () => { texto = ""; filtros.clear(); pintar(true); } }, "Quitar filtros")),
   mios.length > 0 && pinta(mios),
-  grupos.map(([g, todosEs]) => [g, todosEs.filter((e) => cabe.has(e))]).filter(([, es]) => es.length).map(([g, es]) => {
-    const suyos = todos.filter((e) => e.grupo === g && e.dueno !== yo.id);
-    return h("section", { class: `grupo c${color(es[0])}` }, h("div", { class: "titular" }, h("div", {}, h("h2", {}, g || "Sin grupo"), h("span", { class: "tenue" }, `${suyos.filter((e) => e.estado === "listo").length} de ${suyos.length} en marcha`)),
-      g && boton("iniciar", "Iniciar todos", "suave", () => grupo(g, "encender")), g && boton("parar", "Parar todos", "suave", () => grupo(g, "apagar")),
-      g && h("button", { class: "peligro", onclick: () => confirmar(`Restaurar todo ${g}`, `Los ${suyos.length} escritorios del grupo vuelven a la plantilla. ` + (guarda(es[0].categoria) ? `Lo que hay ahora en cada uno se guarda ${plazo(guarda(es[0].categoria))} en sus puntos de recuperación.` : "Se borran para siempre los archivos del alumnado."), guarda(es[0].categoria) ? "Restaurar todos" : "Borrar y restaurar", () => grupo(g, "restaurar")) }, "Restaurar todos")), pinta(es));
+  grupos.map(([g, todosEs]) => [g, todosEs.filter((e) => cabe.has(e))]).filter(([, es]) => es.length).map(([, es]) => {
+    const { grupo: g, categoria: c } = es[0], suyos = todos.filter((e) => e.grupo === g && e.categoria === c && e.dueno !== yo.id), nombre = g && nombreGrupo({ nombre: g, categoria: c });
+    return h("section", { class: `grupo c${color(es[0])}` }, h("div", { class: "titular" }, h("div", {}, h("h2", {}, nombre || "Sin grupo"), h("span", { class: "tenue" }, `${suyos.filter((e) => e.estado === "listo").length} de ${suyos.length} en marcha`)),
+      g && boton("iniciar", "Iniciar todos", "suave", () => grupo(g, c, "encender")), g && boton("parar", "Parar todos", "suave", () => grupo(g, c, "apagar")),
+      g && h("button", { class: "peligro", onclick: () => confirmar(`Restaurar todo ${nombre}`, `Los ${suyos.length} escritorios del grupo vuelven a la plantilla. ` + (guarda(c) ? `Lo que hay ahora en cada uno se guarda ${plazo(guarda(c))} en sus puntos de recuperación.` : "Se borran para siempre los archivos del alumnado."), guarda(c) ? "Restaurar todos" : "Borrar y restaurar", () => grupo(g, c, "restaurar")) }, "Restaurar todos")), pinta(es));
   }), faltan > 0 && h("div", { class: "fila centro mas" }, h("button", { class: "suave", "data-k": "mas", onclick: mostrarMas }, `Mostrar más (quedan ${faltan})`))];
 }
 const mostrarMas = () => { tope += PAGINA; pintar(true); };

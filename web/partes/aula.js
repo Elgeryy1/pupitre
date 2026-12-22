@@ -6,9 +6,10 @@ import { verEmision } from "./emision.js";
 // Ámbito: a quién se dirige lo que se hace. «grupo:categoría/grupo» o «despliegue:id»
 const partir = (a) => { const i = a.indexOf(":"); return { tipo: a.slice(0, i), valor: a.slice(i + 1) }; };
 const delAlumnado = () => { const rol = new Map(datos.personas.map((p) => [p.id, p.rol])); return datos.escritorios.filter((e) => e.dueno !== yo.id && (rol.get(e.dueno) || "alumno") === "alumno"); };
+const suyos = (p) => [p.grupo, ...(p.secundarios || [])].filter(Boolean);
 export function ambitos() {
   const grupos = new Map();
-  for (const p of datos.personas) if (p.rol === "alumno" && p.grupo && (alMenos("gestor") || datos.docencia.includes(p.grupo))) grupos.set(p.categoria + "/" + p.grupo, p);
+  for (const p of datos.personas) if (p.rol === "alumno") for (const g of suyos(p)) if (alMenos("gestor") || datos.docencia.includes(g)) grupos.set(p.categoria + "/" + g, { grupo: g, categoria: p.categoria });
   const varias = datos.categorias.length > 1;
   return [...[...grupos].map(([v, p]) => ["grupo:" + v, varias ? `${p.grupo} (${datos.categorias.find((c) => c.id === p.categoria)?.nombre || p.categoria})` : p.grupo, "Grupos"]),
     ...datos.despliegues.filter((d) => !d.borrando).map((d) => ["despliegue:" + d.id, d.nombre, "Despliegues"])];
@@ -23,7 +24,7 @@ function actual() {
   const grupos = l.filter((x) => x[2] === "Grupos");
   return guardado === "" && grupos.length === 1 ? grupos[0][0] : "";
 }
-const dentro = (a, e) => { const { tipo, valor } = partir(a); return !a || (tipo === "grupo" ? e.categoria + "/" + e.grupo === valor : e.despliegue === valor); };
+export const dentro = (a, e) => { const { tipo, valor } = partir(a); return !a || (tipo === "grupo" ? suyos(datos.personas.find((p) => p.id === e.dueno) || e).some((g) => e.categoria + "/" + g === valor) : e.despliegue === valor); };
 
 // Acciones sobre una pantalla
 export const mirar = (e) => { location.href = "/consola?id=" + encodeURIComponent(e.id); };
