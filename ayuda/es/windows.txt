@@ -1,0 +1,21 @@
+titulo: Poner Windows
+para: docente gestor admin
+orden: 13
+pantallas: medios
+palabras: windows; iso; instalar; cd; dvd; sistema operativo; ubuntu; linux; licencia; virtio; medio; pendrive
+consigue: Un escritorio con Windows, u otro sistema, instalado desde su disco de instalación.
+
+1. Consigue el archivo ISO del sistema: es el disco de instalación en un archivo. Para Windows hace falta la licencia del centro.
+2. Entra en {medios} y pulsa [Añadir un medio].
+3. Elige el archivo de tu ordenador en [Desde este equipo], o pega su dirección en [Desde internet]. Pulsa [Añadir].
+4. Cuando termine, pulsa [Crear escritorio] en ese medio.
+5. En [Sistema que contiene] elige la versión de Windows y pulsa [Crear escritorio].
+6. Ábrelo enseguida. Si pide pulsar una tecla para arrancar desde el CD, púlsala.
+7. Sigue el instalador. Al terminar arranca ya desde su disco.
+8. Para darlo a la clase, conviértelo en modelo. Mira @plantilla.
+
+Si falla
+- No me dio tiempo a pulsar la tecla: pulsa [Forzar reinicio] y estate atento.
+- La subida se ha parado: pulsa [Continuar] y elige el mismo archivo.
+- El instalador no encuentra el disco: con el escritorio parado, en [Editar], cambia [Conexión del disco] a [SATA: funciona siempre].
+- Va muy lento: Windows necesita al menos 4 GB de memoria. Súbela en [Editar].

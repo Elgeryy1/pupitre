@@ -1,0 +1,17 @@
+titulo: Un alumno ha olvidado la contraseña
+para: docente
+orden: 6
+pantallas: personas
+palabras: contraseña; clave; olvidado; no puede entrar; no se acuerda; password; cambiar contraseña; bloqueado; alumno nuevo
+consigue: Darle una contraseña nueva en un momento.
+
+1. Entra en {personas} y busca su nombre.
+2. En su fila, abre [Más opciones|menu] y elige [Contraseña nueva].
+3. Pulsa [Generar otra].
+4. Dásela en mano y pulsa [Ya las he guardado]. No se vuelve a enseñar.
+5. Al entrar tendrá que elegir la suya. Sus archivos siguen donde estaban.
+
+Si falla
+- No sale en la lista: solo ves al alumnado de tus grupos. Pídelo a quien lleva las cuentas.
+- Entra con la cuenta del centro: su contraseña se cambia donde se la dieron, no aquí.
+- Dice que hay demasiados intentos: que espere un minuto antes de probar otra vez.

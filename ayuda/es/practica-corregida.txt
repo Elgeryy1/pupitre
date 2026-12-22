@@ -1,0 +1,21 @@
+titulo: Una práctica que se corrige sola
+para: docente
+orden: 4
+pantallas: practicas
+palabras: practica; corregir; examen; nota; notas; automatico; evaluar; rubrica; criterios; ejercicio; puntuar; moodle
+consigue: Que Pupitre mire en cada escritorio si está hecho y te proponga una nota.
+
+1. Entra en {practicas} y pulsa [Nueva práctica]. Para verla hecha, pulsa [Empezar con un ejemplo].
+2. Escribe el [Título] y el [Enunciado]: es lo que leerá el alumnado.
+3. En [Plantilla de los escritorios] elige el ordenador en el que se hace.
+4. En cada criterio di qué se comprueba y cuántos puntos vale. [Añadir criterio] pone otro. Pulsa [Guardar].
+5. Pulsa [Probar] y después [Crear uno para probar]. Con el escritorio nuevo nada debería cumplirse. Resuélvela tú y todo debería cumplirse.
+6. Pulsa [Repartir], elige a quién y vuelve a pulsar [Repartir].
+7. Al acabar la clase, pulsa [Corregir a toda la clase].
+8. Abre a cada persona con [Revisar] y pulsa [Aprobar esta nota]. Al final, [Publicar las aprobadas (…)].
+
+Si falla
+- Sale una interrogación en alguien: su escritorio no contestó. No es un cero: vuelve a corregir.
+- Los escritorios están parados: pulsa [Iniciarlos y corregir]. Se encienden por turnos.
+- He cambiado la práctica y no se nota: lo ya repartido sigue igual hasta que pulses [Actualizar la práctica repartida].
+- ¿Sirve para un examen?: ayuda, pero no es infalible. Quien sepa mucho puede engañarla. Léelo en [Cómo se corrige].

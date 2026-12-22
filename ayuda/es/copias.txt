@@ -1,0 +1,19 @@
+titulo: Copias de seguridad
+para: admin
+orden: 1
+pantallas: copias
+palabras: copia; copias; backup; seguridad; recuperar; perder todo; disco externo; restaurar; se ha borrado; desastre
+consigue: Que, si algo se rompe, no se pierda el trabajo de nadie.
+
+1. Entra en {copias} y pulsa [Ajustes].
+2. Marca [Hacer copias automáticas] y elige una hora en la que no haya clase.
+3. En [Carpeta del servidor] escribe una que esté en otro disco. Si la dejas vacía, un disco roto se lleva también las copias.
+4. Pulsa [Guardar].
+5. Pulsa [Hacer una copia ahora] y espera a que ponga [Completa]. Se puede seguir trabajando.
+6. Una vez al mes, abre [Más opciones|menu] en la última y elige [Comprobar que está bien].
+
+Si falla
+- Alguien ha perdido su escritorio: pulsa [Recuperar un escritorio] en la copia del día que quieras.
+- Dice que no cabe: baja [Copias que se conservan] o usa un disco más grande.
+- Dice que la carpeta no está disponible: el disco externo está desconectado.
+- Se ha roto el servidor entero: al final de esa página, [Cómo rehacer el portal entero] da la orden exacta.

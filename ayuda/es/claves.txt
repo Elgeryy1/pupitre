@@ -1,0 +1,18 @@
+titulo: Que cada uno se cree su cuenta
+para: docente
+orden: 11
+pantallas: claves
+palabras: clave de registro; registrarse; apuntarse; crear cuenta; darse de alta; alumnos nuevos; pizarra; codigo
+consigue: Apuntar a un grupo sin escribir ni un nombre.
+
+1. Entra en {claves} y pulsa [Nueva clave].
+2. Elige el [Grupo], cuántos días vale y cuántas cuentas se pueden crear. Pulsa [Crear clave].
+3. Escribe la clave en la pizarra.
+4. Cada persona entra en Pupitre, pulsa [Tengo una clave de registro] y elige su usuario y su contraseña.
+5. Cuando estén todos, pulsa [Anular] para que nadie más la use.
+6. Dales un escritorio. Mira @iguales.
+
+Si falla
+- No me deja elegir grupo: aún no tienes ninguno. Prepara una clase o pide que te asignen uno.
+- La clave ya no vale: ha caducado o se han hecho todas las cuentas. Crea otra.
+- Se ha apuntado quien no debía: pide a quien lleva las cuentas que la elimine.

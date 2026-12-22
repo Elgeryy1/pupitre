@@ -1,0 +1,17 @@
+titulo: Correo, dirección y formas de entrar
+para: admin
+orden: 3
+pantallas: acceso
+palabras: correo; email; smtp; direccion; https; cifrado; candado; google; cuentas del centro; ldap; active directory; condiciones; mantenimiento; recuperar contraseña; no seguro
+consigue: Que cada persona recupere su contraseña sin pedírtela y entre como más os convenga.
+
+1. Entra en {acceso}. En [Dirección y cifrado] pulsa [Cambiar dirección] y escribe la que usáis en el navegador.
+2. En [Correo] pulsa [Configurar] y pon los datos del servidor de correo del centro. Pulsa [Guardar].
+3. Pulsa [Probar], escribe tu correo y pulsa [Enviar]. Mira si ha llegado.
+4. ¿Quieres que entren con la cuenta del centro? En [Formas de entrar] pulsa [Añadir] y elige cuál. Los datos los tiene quien lleva esas cuentas.
+5. Antes de tocar el servidor, activa [Mantenimiento]: solo entrará administración.
+
+Si falla
+- La prueba no llega: mira en la carpeta de correo no deseado. Si da error, repasa el servidor, el puerto y la contraseña.
+- El navegador dice que no es seguro: falta activar el cifrado. Se hace en el servidor y lo explica el archivo LEEME.
+- Nadie puede entrar con su contraseña: en [Formas de entrar], la fila [Contraseña del portal] tiene que estar en [Activa].

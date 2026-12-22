@@ -1,0 +1,17 @@
+titulo: Hacer una práctica y ver cómo voy
+para: alumno
+orden: 5
+pantallas: practicas
+palabras: practica; ejercicio; comprobar; como voy; nota; pista; criterio; corregir; esta bien
+consigue: Saber qué te falta antes de que la corrija tu docente.
+
+1. Entra en {practicas} y lee qué tienes que hacer.
+2. Inicia tu escritorio y ábrelo. El enunciado sale al lado.
+3. Cuando creas que está, pulsa [Comprobar]. Verás qué se cumple y qué no.
+4. Arregla lo que falte y vuelve a pulsar [Comprobar].
+
+Si falla
+- No me deja comprobar: tu escritorio tiene que estar en marcha. Pulsa [Iniciar]. Si acabas de comprobar, espera un minuto.
+- Sale una interrogación: no se ha podido mirar. Espera un minuto y repite.
+- Todo se cumple y no veo la nota: la nota la pone tu docente. La verás cuando la publique.
+- No sale el botón [Comprobar]: tu docente ha preferido corregirla sin que lo veas antes.

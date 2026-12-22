@@ -1,0 +1,18 @@
+titulo: Qué hago si no arranca
+para: admin
+orden: 2
+pantallas: servidor
+palabras: no arranca; no carga; caido; no va; no se abre la pagina; portal parado; servidor apagado; no funciona; error; reiniciar servidor; no puedo entrar como administrador; memoria llena
+consigue: Saber dónde está el problema y volver a dar clase cuanto antes.
+
+1. ¿No se abre la página de Pupitre? Mira que el servidor esté encendido y con red.
+2. En el servidor, con la cuenta que lo instaló, abre una terminal y escribe `systemctl --user status vdi-portal`.
+3. Si no pone «active (running)», escribe `systemctl --user restart vdi-portal` y vuelve a abrir la página.
+4. ¿La página va, pero los escritorios no se inician? Entra en {servidor} y lee los avisos de arriba.
+5. Si la memoria para escritorios está llena, para los que no se usen en {inicio}. Si falta disco, mira @disco.
+6. ¿Falla solo uno? En [Más opciones|menu], elige [Forzar parada] e inícialo otra vez. Si sigue igual, usa [Puntos de recuperación].
+
+Si falla
+- No me acuerdo de la contraseña de administración: en el servidor, la orden `python -m vdi.rescate` seguida del usuario da una temporal. El archivo LEEME explica desde qué carpeta.
+- Solo entro yo: alguien ha dejado puesto [Mantenimiento] en {acceso}.
+- No sé qué ha pasado: escribe `journalctl --user -u vdi-portal -n 50` y guarda lo que salga para quien te ayude.
