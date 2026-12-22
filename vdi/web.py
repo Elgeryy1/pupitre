@@ -5,13 +5,14 @@ from aiohttp import WSMsgType, web
 from . import partes, permisos
 from .almacen import EXTERNA, Almacen, Problema, clave_temporal, coincide
 from .motor import Motor
+from .rfb import Filtro, Raro
 from .servicio import CPUS, FABRICA, RAMS, Servicio
 
 log = logging.getLogger("vdi")
 WEB = pathlib.Path(__file__).resolve().parents[1] / "web"
 GALLETA = "vdi_sesion"
 BASE = "base-debian13-xfce-1.qcow2"
-VEDADO = {"clave", "ver_como", "condiciones_aceptar", "aviso_visto"}          # nombres de funciones que administración no puede usar mientras ve el portal como otra persona
+VEDADO = {"clave", "ver_como", "condiciones_aceptar", "aviso_visto", "entregar", "pedir_ayuda", "leidos"}          # nombres de funciones que administración no puede usar mientras ve el portal como otra persona
 PORTAL = web.AppKey("portal", object)
 PERSONA = web.RequestKey("persona", object)
 MOTIVO = web.RequestKey("motivo", object)       # por qué no se le deja, si se sabe
@@ -64,10 +65,23 @@ async def cuerpo(r):
     return d
 
 
+class Conexion:
+    """Una pantalla abierta. Lo que envía el navegador se lee mensaje a mensaje: quien no manda, no teclea."""
+    def __init__(self, persona, e, escribe):
+        self.persona, self.e, self.escribe = persona, e, escribe
+        self.propia, self.fin = persona["id"] == e["dueno"] and not persona.get("suplente"), asyncio.Event()      # viendo como otra persona, se mira pero no se toca
+        self.filtro = Filtro(self.propia)
+
+    def mandar(self, si):
+        if dato := self.filtro.mandar(si):
+            self.escribe.write(dato)
+
+
 class Portal:
     def __init__(self, datos, servicio):
         self.datos, self.s, self.a, self.m, self.tls = datos, servicio, servicio.a, servicio.m, None
         self.freno, self.cifrado, self.fotos = Freno(), asyncio.Semaphore(2), {}
+        self.abiertas = set()
         self.carpeta = datos / "capturas"
         self.carpeta.mkdir(mode=0o700, exist_ok=True)
         servicio.olvidar = self.olvidar
@@ -191,10 +205,10 @@ class Portal:
     # Estado completo de la página, según el rol
     async def estado(self, r):
         p = r[PERSONA]
-        donde, args = permisos.alcance(p)
+        (donde, args), (cuales, mas) = permisos.alcance(p), self.alcance(p)
         filas = self.a.todos("SELECT e.*, p.nombre dueno_nombre, p.grupo, p.categoria, t.nombre plantilla_nombre FROM escritorios e "
                              "JOIN personas p ON p.id=e.dueno JOIN plantillas t ON t.id=e.plantilla "
-                             f"WHERE e.estado<>'papelera' AND {donde} ORDER BY p.categoria, p.grupo, p.nombre, e.creado", *args)
+                             f"WHERE e.estado<>'papelera' AND {cuales} ORDER BY p.categoria, p.grupo, p.nombre, e.creado", *mas)
         campos = ("id", "nombre", "dueno", "dueno_nombre", "grupo", "categoria", "plantilla", "plantilla_nombre", "ram", "cpu", "red", "estado", "aviso", "creado", "visto", "creador", "version", "disco", "edita")
         res = {"escritorios": [{**{k: e[k] for k in campos}, "mirando": self.s.mirando.get(e["id"], 0)} for e in filas]}
         res["plantillas"] = [{**{k: t[k] for k in ("id", "nombre", "detalle", "estado", "creado", "usos", "dueno", "activa", "version", "portada")},
@@ -213,10 +227,24 @@ class Portal:
             x.estado(p, res)
         return web.json_response(res)
 
-    def suyo(self, r):
-        e, p = self.a.escritorio(r.match_info["id"]), r[PERSONA]
-        if not e or e["estado"] == "papelera" or not permisos.alcanza(self.a, p, e["dueno"]):
+    def alcance(self, p):
+        """Como permisos.alcance, pero de escritorios («e» y «p»): añade los que cada parte concede."""
+        donde, args = permisos.alcance(p)
+        for x in self.partes:
+            if mas := x.ademas(p):
+                donde, args = f"({donde} OR {mas[0]})", args + list(mas[1])
+        return donde, args
+
+    def puede(self, p, e, que="ver"):
+        donde, args = self.alcance(p)
+        if not e or e["estado"] == "papelera" or not self.a.uno(f"SELECT 1 FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=? AND {donde}", e["id"], *args):
             raise Problema("Ese escritorio no existe.", 404)      # no se revela si es de otra persona
+        for x in self.partes:
+            x.al_usar(p, e, que)
+
+    def suyo(self, r):
+        e = self.a.escritorio(r.match_info["id"])
+        self.puede(r[PERSONA], e, r.match_info.get("accion") or {"DELETE": "borrar"}.get(r.method, "ver"))
         return e
 
     def gobierna_plantilla(self, p, t):
@@ -364,8 +392,21 @@ class Portal:
         self.fotos.pop(i, None)
         (self.carpeta / (i + ".jpg")).unlink(missing_ok=True)
 
+    def repasar(self, *cuales):
+        """Vuelve a decidir quién manda y quién sigue dentro. Se llama cada pocos segundos y al cambiar algo."""
+        for c in cuales or list(self.abiertas):
+            try:
+                self.puede(c.persona, self.a.escritorio(c.e["id"]))
+                c.mandar(all(x.manda(c) for x in self.partes))
+            except Problema:
+                c.fin.set()
+
     async def pantalla(self, r):
-        e, pid = self.suyo(r), r[PERSONA]["id"]
+        e = self.suyo(r)
+        return await self.puente(r, e, r[PERSONA], lambda: self.persona_de(r))
+
+    async def puente(self, r, e, persona, sigue):
+        """Une el navegador con la pantalla de la máquina. sigue(): la persona, o None para cortar."""
         if self.s.mirando.get(e["id"], 0) >= 6:
             raise Problema("Hay demasiadas conexiones a este escritorio.", 429)
         fd = await asyncio.to_thread(self.m.pantalla, e["uuid"])
@@ -378,11 +419,16 @@ class Portal:
         except BaseException:
             escribe.close()
             raise
+        c = Conexion(persona, e, escribe)
+        self.abiertas.add(c)
         self.s.mirando[e["id"]] = self.s.mirando.get(e["id"], 0) + 1
-        if pid == e["dueno"]:
+        if c.propia:
             self.a.hacer("UPDATE escritorios SET visto=? WHERE id=?", time.time(), e["id"])
         else:
-            self.anotar(r, f"Abre la pantalla de {self.dueno(e)}")
+            self.a.anotar(persona.get("suplente") or persona["usuario"], f"Abre la pantalla de {self.dueno(e)}")
+        self.repasar(c)
+        for x in self.partes:
+            x.al_abrir_pantalla(c)
 
         async def hacia_navegador():
             while dato := await lee.read(65536):
@@ -392,15 +438,24 @@ class Portal:
             async for m in ws:
                 if m.type != WSMsgType.BINARY:
                     break
-                escribe.write(m.data)
-                await escribe.drain()
+                try:
+                    dato = c.filtro.pasar(m.data)
+                except Raro as err:
+                    log.info("pantalla %s: %s", e["id"], err)
+                    break
+                if dato:
+                    escribe.write(dato)
+                    await escribe.drain()
 
         async def permiso():
-            while True:                         # cerrar sesión o perder la cuenta corta también la pantalla
-                await asyncio.sleep(5)
-                p, x = self.persona_de(r), self.a.escritorio(e["id"])
-                if not p or not x or not permisos.alcanza(self.a, p, x["dueno"]):
+            while not c.fin.is_set():           # cerrar sesión o perder la cuenta corta también la pantalla
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(c.fin.wait(), 4)
+                p = sigue()
+                if not p:
                     return
+                c.persona = p
+                self.repasar(c)
         tareas = [asyncio.create_task(f()) for f in (hacia_navegador, hacia_maquina, permiso)]
         try:
             await asyncio.wait(tareas, return_when=asyncio.FIRST_COMPLETED)
@@ -408,8 +463,13 @@ class Portal:
             for t in tareas:
                 t.cancel()
             await asyncio.gather(*tareas, return_exceptions=True)
+            if dato := c.filtro.mandar(False):  # sin teclas pegadas al irse con una pulsada
+                escribe.write(dato)
             escribe.close()
+            self.abiertas.discard(c)
             self.s.mirando[e["id"]] -= 1
+            for x in self.partes:
+                x.al_cerrar_pantalla(c)
             with contextlib.suppress(Exception):
                 await ws.close()
         return ws

@@ -389,6 +389,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
 
     async def punto_volver(self, r):
         e = self.p.suyo(r)
+        self.p.puede(r[PERSONA], e, "restaurar")        # si su docente no deja restaurar, tampoco volver atrás
         p = self.punto(r, e)
         self.s.libre(e["id"])
         await self.cabe(p["volumen"])

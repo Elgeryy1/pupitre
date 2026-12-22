@@ -1,4 +1,5 @@
 """Lo que solo puede fallar cuando las partes están juntas. Uso: python -m unittest pruebas.test_conjunto"""
+import asyncio
 from pruebas.test_personas import CLAVE, PROPIO, Personas as Base
 
 
@@ -121,6 +122,68 @@ class Conjunto(Base):
         await self.bien(eva, "acceso/mudanza/entrada", dict(codigo=codigo))
         self.assertEqual({t["red"] for t in self.p.a.todos("SELECT red FROM tarjetas")}, {x.propia(e)["id"]})
         self.assertEqual(len(self.p.a.todos("SELECT * FROM tarjetas")), 2)
+
+    async def despliegue(self, c, para, **x):
+        r = await self.bien(c, "despliegues", dict(nombre="Redes", para=para, piezas=[dict(nombre="PC", plantilla="debian13xfce", ram=1024, cpu=1, red="internet")], **x))
+        for e in self.p.a.todos("SELECT id FROM escritorios WHERE despliegue=?", r["id"]):
+            await self.hasta(e["id"], "apagado")
+        return r["id"]
+
+    def de(self, i, q):
+        return self.p.a.uno("SELECT * FROM escritorios WHERE despliegue=? AND dueno=? AND estado NOT IN('papelera','desechando')", i, q)
+
+    async def tirar(self, i):
+        await self.ped(self.admin, "DELETE", f"escritorios/{i}")
+        await self.hasta(i, "papelera")
+
+    async def test_despliegue_y_papelera(self):
+        a = self.cuenta("ana")
+        i = await self.despliegue(self.admin, [dict(con="grupo", valor="general/G1")])
+        e = self.de(i, a)["id"]
+        await self.tirar(e)
+        await self.bien(self.admin, f"papelera/{self.papelera(e)['id']}/restaurar")
+        self.assertEqual(self.p.a.escritorio(e)["despliegue"], i)           # vuelve a su sitio
+        await self.tirar(e)
+        self.assertEqual((await self.bien(self.admin, f"despliegues/{i}/faltan"))["hechos"], 1)
+        n = self.de(i, a)["id"]
+        await self.hasta(n, "apagado")
+        await self.bien(self.admin, f"papelera/{self.papelera(e)['id']}/restaurar")
+        self.assertIsNone(self.p.a.escritorio(e)["despliegue"])             # su sitio ya lo tiene otro
+        s, _ = await self.ped(self.admin, "DELETE", f"despliegues/{i}")
+        self.assertEqual(s, 202)
+        for _ in range(100):
+            self.p.por_nombre["clase"].seguir_borrando()
+            if not self.p.a.todos("SELECT 1 FROM despliegues"): break
+            await asyncio.sleep(0.01)
+        self.assertEqual((self.p.a.todos("SELECT 1 FROM despliegues"), self.p.a.escritorio(n)["estado"], self.p.a.escritorio(n)["despliegue"]), ([], "papelera", None))
+        await self.bien(self.admin, f"papelera/{self.papelera(n)['id']}/restaurar")
+
+    async def test_despliegue_sigue_a_grupo_docente_y_mudanza(self):
+        doc, d = await self.entra("doc", "docente"); ana, a = await self.entra("ana", "alumno"); eva, e = await self.entra("eva", "alumno")
+        self.p.a.hacer("INSERT INTO docencia SELECT ?, grupo FROM personas WHERE id=?", d, a)
+        self.comparte("debian13xfce", ("todos", ""))
+        g = self.fila(a)["grupo"]
+        i = await self.despliegue(doc, [dict(con="grupo", valor=f"general/{g}")], restaurable=False)
+        x = self.de(i, a)["id"]
+        punto = await self.ped(ana, "POST", f"discos/{x}/puntos/nada/volver", {})
+        self.assertEqual(punto[0], 403)                                     # sin restaurar, tampoco puntos
+        await self.bien(self.admin, "grupos/editar", dict(nombre=g, nuevo="Nuevo"))
+        self.assertEqual(len(self.p.por_nombre["clase"].gente(i)), 2)
+        await self.bien(self.admin, f"personas/{d}/borrar")
+        await self.sin_bajas()
+        self.assertEqual(self.p.a.uno("SELECT p.usuario FROM despliegues x JOIN personas p ON p.id=x.dueno")["usuario"], "jefa")
+        self.assertTrue(self.de(i, a))
+        codigo = (await self.bien(ana, "acceso/mudanza/salida", dict(clave=CLAVE)))["codigo"]
+        await self.bien(eva, "acceso/mudanza/entrada", dict(codigo=codigo))
+        self.assertEqual((await self.bien(self.admin, f"despliegues/{i}/faltan"))["hechos"], 0)
+
+    async def test_ver_como_no_hace_cosas_en_su_nombre(self):
+        eva, e = await self.entra("eva", "alumno")
+        i = await self.crear(e, ram=1024, encender=False)
+        await self.hasta(i, "apagado")
+        await self.bien(self.admin, f"personas/{e}/ver-como")
+        await self.mal(self.admin, "ayuda", 403, dict(escritorio=i))
+        await self.mal(self.admin, "mensajes/leidos", 403, dict(ids=[]))
 
 
 for n in [n for n in dir(Base) if n.startswith("test_")]:       # las heredadas ya se prueban en su sitio

@@ -32,6 +32,11 @@ class Parte:
     def pendiente(self, persona): return None           # nombre de algo que debe hacer antes de seguir («condiciones»). Igual de barato
     def al_mudar(self, de, a): pass                     # todo lo de la persona «de» pasa a «a», dentro de una transacción
     def dominio(self, e, raiz): pass                    # retoca el XML de libvirt (ElementTree) antes de encender. Corre en otro hilo
+    def ademas(self, persona): return None              # (condición SQL sobre «e», argumentos): escritorios que también alcanza, además de los de su gente
+    def al_usar(self, persona, e, que): pass            # que: ver, borrar o el nombre de la acción (encender, restaurar…)
+    def manda(self, c): return True                     # ¿llegan a la máquina el teclado y el ratón de esa pantalla abierta? (web.Conexion)
+    def al_abrir_pantalla(self, c): pass
+    def al_cerrar_pantalla(self, c): pass
     async def abrir(self): pass                         # al arrancar el portal
     async def cerrar(self): pass
     async def tarea(self): pass

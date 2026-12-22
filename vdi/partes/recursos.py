@@ -244,8 +244,10 @@ class Modulo(Parte):
         else:
             l = d.get("escritorios")
             es = [self.a.escritorio(i) for i in l[:500] if isinstance(i, str)] if isinstance(l, list) else []
-            if not es or not all(e and permisos.alcanza(self.a, p, e["dueno"]) for e in es):
+            if not es:
                 raise Problema("Elige los escritorios.", 404)
+            for e in es:
+                self.p.puede(p, e)
         n = 0
         with self.a.cerrojo:
             for e in es:

@@ -373,17 +373,13 @@ class PorHoras(Caso):
         h.ahora = lambda: datetime.datetime(2026, 10, 28, 9, 30); h.pasar(); self.assertEqual(self.p.a.escritorio(b)["estado"], "apagado")   # demasiado tarde
 
     async def test_despliegue(self):
-        """Con las tablas que pone la parte «clase»; sin ella, el horario de un despliegue no se puede crear."""
         leo, l = await self.docente("leo", "G"); mia, m = await self.docente("mia"); h = self.r.horarios
         a, b = await self.crear(self.ana_id, encender=False), await self.crear(self.eva_id, encender=False)
         d = dict(nombre="Examen", ambito="despliegue", objeto="d1", dias=[0], encender="08:50", apagar="")
         h.ahora = lambda: datetime.datetime(2026, 10, 19, 8, 0)
         await self.mal(404, leo, "POST", "horarios", d)
-        with self.p.a.db as db:
-            for q in ("CREATE TABLE IF NOT EXISTS despliegues(id TEXT PRIMARY KEY, nombre TEXT, dueno INTEGER, categoria TEXT)", "CREATE TABLE IF NOT EXISTS codocentes(despliegue TEXT, persona INTEGER)"): db.execute(q)
-            if "despliegue" not in {c[1] for c in db.execute("PRAGMA table_info(escritorios)")}: db.execute("ALTER TABLE escritorios ADD COLUMN despliegue TEXT")
         dueno = self.p.a.uno("SELECT id FROM personas WHERE usuario='leo'")["id"]
-        self.p.a.hacer("INSERT INTO despliegues(id,nombre,dueno,categoria) VALUES('d1','Examen',?,'general')", dueno); self.p.a.hacer("UPDATE escritorios SET despliegue='d1' WHERE id=?", a)
+        self.p.a.hacer("INSERT INTO despliegues(id,nombre,dueno,categoria,creado) VALUES('d1','Examen',?,'general',1)", dueno); self.p.a.hacer("UPDATE escritorios SET despliegue='d1' WHERE id=?", a)
         await self.mal(404, mia, "POST", "horarios", d); await self.mal(403, self.ana, "POST", "horarios", d); await self.bien(leo, "POST", "horarios", d)
         h.ahora = lambda: datetime.datetime(2026, 10, 19, 8, 51); h.pasar(); await self.hasta(a, "listo"); self.assertEqual(self.p.a.escritorio(b)["estado"], "apagado")
         self.p.a.hacer("DELETE FROM despliegues"); h.limpiar(); self.assertEqual(self.p.a.todos("SELECT 1 FROM horarios"), [])

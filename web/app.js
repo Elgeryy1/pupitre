@@ -6,6 +6,9 @@ let vista = localStorage.getItem("vista") === "tabla" ? "tabla" : "tarjetas", te
 const filtros = new Set();
 const fotos = new Map();
 
+// Para las partes que pintan escritorios a su manera (el aula, los despliegues)
+export { ESTADOS, QUIETO, VIVO, abrir, chapa, clase, color, hacer, imagen, opciones };
+
 // Puerta de entrada
 async function iniciar() {
   clearTimeout(reloj); fijar({ datos: null }); huella = "";
@@ -55,7 +58,7 @@ function opciones(e) {
   if (vivo || e.estado === "apagando") l.push(["Forzar parada", () => confirmar("Forzar la parada", "Se corta la corriente al escritorio. Se puede perder lo que no esté guardado.", "Forzar", () => hacer(e, "forzar"))]);
   if (docente && e.estado === "listo") l.push(["Guardar como plantilla", () => pedir("Guardar como plantilla", "El escritorio se parará y su contenido completo servirá de punto de partida para otros. Antes, cierra sesión en webs y borra lo personal: todo se copia.",
     [["nombre", "Nombre de la plantilla", { maxlength: 40 }], ["detalle", "Descripción", { maxlength: 140, required: false }]], "Guardar plantilla", (d) => api("plantillas", "POST", { ...d, escritorio: e.id }))]);
-  if (vivo || quieto) l.push(["Restaurar", () => confirmar(`Restaurar «${e.nombre}»`, `El escritorio${ajena(e) ? ` de ${e.dueno_nombre}` : ""} vuelve al estado de la plantilla. ` + (guarda(e.categoria) ? `Lo que hay ahora se guarda ${plazo(guarda(e.categoria))} en sus puntos de recuperación.` : "Se borran para siempre todos sus archivos y programas."), guarda(e.categoria) ? "Restaurar" : "Borrar y restaurar", () => hacer(e, "restaurar")), 1]);
+  if ((vivo || quieto) && !e.sin_restaurar) l.push(["Restaurar", () => confirmar(`Restaurar «${e.nombre}»`, `El escritorio${ajena(e) ? ` de ${e.dueno_nombre}` : ""} vuelve al estado de la plantilla. ` + (guarda(e.categoria) ? `Lo que hay ahora se guarda ${plazo(guarda(e.categoria))} en sus puntos de recuperación.` : "Se borran para siempre todos sus archivos y programas."), guarda(e.categoria) ? "Restaurar" : "Borrar y restaurar", () => hacer(e, "restaurar")), 1]);
   l.push(...junta("opciones", e));
   if ((docente || e.creador === yo.id) && (vivo || quieto)) l.push(["Eliminar", () => confirmar(`Eliminar «${e.nombre}»`, guarda(e.categoria) ? `El escritorio de ${e.dueno_nombre} va a la papelera con todos sus archivos. Se puede recuperar durante ${plazo(guarda(e.categoria))}.` : `Se borra para siempre el escritorio de ${e.dueno_nombre} con todos sus archivos.`, "Eliminar", () => intentar(() => api("escritorios/" + e.id, "DELETE"))), 1]);
   return menuDe(e.id, l);
@@ -100,7 +103,7 @@ function nuevo() {
     ["plantilla", "Plantilla", { opciones: plantillas() }], ...equipo(), ...junta("campos", "nuevo"), ["encender", "Iniciarlo al terminar", { type: "checkbox", checked: true }]],
   "Crear escritorio", (d) => api("escritorios", "POST", { ...numeros(d), dueno: d.dueno ? +d.dueno : yo.id }));
 }
-export function clase() {
+function clase() {
   pedir("Preparar una clase", "Crea una cuenta y un escritorio para cada persona. Si repites un nombre del mismo grupo, no se duplica.",
     [["grupo", "Grupo", { maxlength: 30, placeholder: "Por ejemplo, SMX 1A" }], ["lista", "Alumnado, un nombre por línea", { filas: 7 }], ["plantilla", "Plantilla", { opciones: plantillas() }], ...equipo(), ...junta("campos", "clase"), ["encender", "Iniciar los escritorios ahora", { type: "checkbox" }]],
     "Preparar clase", async (d) => { const r = await api("clase", "POST", { ...numeros(d), nombres: d.lista.split("\n").map((x) => x.trim()).filter(Boolean) }); setTimeout(() => credenciales(r.personas), 50); });
@@ -138,18 +141,9 @@ function verEscritorios() {
       g && h("button", { class: "peligro", onclick: () => confirmar(`Restaurar todo ${g}`, `Los ${suyos.length} escritorios del grupo vuelven a la plantilla. ` + (guarda(es[0].categoria) ? `Lo que hay ahora en cada uno se guarda ${plazo(guarda(es[0].categoria))} en sus puntos de recuperación.` : "Se borran para siempre los archivos del alumnado."), guarda(es[0].categoria) ? "Restaurar todos" : "Borrar y restaurar", () => grupo(g, "restaurar")) }, "Restaurar todos")), pinta(es));
   })];
 }
-function verAula() {
-  const l = datos.escritorios.filter((e) => e.dueno !== yo.id), n = l.filter((e) => e.estado === "listo").length;
-  return [cinta("Aula en vivo", "Todas las pantallas de la clase a la vez"), h("div", { class: "util" }, h("p", { class: "tenue" }, `${n} de ${l.length} en marcha. Si entras en una, quien la usa ve un aviso.`), h("span", { class: "hueco" }),
-    boton("aula", "Pantalla completa", "suave", () => document.fullscreenElement ? document.exitFullscreen() : app.firstChild.requestFullscreen())),
-  !l.length && h("div", { class: "caja vacio" }, h("h2", {}, "Aquí verás a toda la clase"), h("p", { class: "tenue" }, "Prepara una clase y aparecerán todas sus pantallas a la vez."), boton("clase", "Preparar una clase", null, clase)),
-  porGrupo(l).map(([g, es]) => h("section", { class: `grupo c${color(es[0])}` }, h("div", { class: "titular" }, h("h2", {}, g || "Sin grupo")), h("div", { class: "aula" }, es.map((e) => h("article", { class: "puesto c" + color(e) },
-    h("div", { class: "visor" }, imagen(e), VIVO.includes(e.estado) && h("button", { class: "toca", "aria-label": "Abrir la pantalla de " + e.dueno_nombre, onclick: () => abrir(e) })), h("div", { class: "nombre" }, h("span", {}, e.dueno_nombre), chapa(e)))))))];
-}
 
 // Página y refresco
-ganchos.vistas.push({ id: "", titulo: "Escritorios", ver: verEscritorios, icono: "escritorios", rol: "alumno", seccion: "", orden: 0 },
-  { id: "aula", titulo: "Aula en vivo", ver: verAula, icono: "aula", rol: "docente", seccion: "Docencia", orden: 10 });
+ganchos.vistas.push({ id: "", titulo: "Escritorios", ver: verEscritorios, icono: "escritorios", rol: "alumno", seccion: "", orden: 0 });
 const SECCIONES = ["", "Docencia", "Gestión", "Cuenta"];
 const vistas = () => ganchos.vistas.filter((v) => alMenos(v.rol)).sort((a, b) => SECCIONES.indexOf(a.seccion) - SECCIONES.indexOf(b.seccion) || a.orden - b.orden);
 const vistaActual = () => { const l = vistas(); return l.find((v) => v.id === location.hash.slice(1).split("/")[0]) || l[0]; };
