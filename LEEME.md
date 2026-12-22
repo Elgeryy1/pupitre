@@ -18,6 +18,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Cuatro tipos de cuenta (alumnado, docente, gestión y administración), categorías, grupos, cuotas, altas por CSV y registro de actividad.
 - Redes de prácticas entre escritorios, reservas, horarios y límites de red y disco («Recursos»).
 - Hace exámenes («Exámenes») para un grupo o un despliegue: ahora o a una hora, con tiempo extra para quien lo necesite. Se elige si hay internet, portapapeles, archivos, sonido, USB, otros programas y otros escritorios. Los límites los pone el servidor y al acabar se guarda un punto de cada escritorio.
+- Puede grabar en vídeo la pantalla de cada escritorio durante un examen. Viene apagado. Cada persona lee el aviso y lo confirma antes de entrar, y lo ve todo el rato. La grabación se revisa en el portal, saltando lo quieto.
 - Abre el escritorio de cuatro formas: en el navegador con sonido, con un programa (SPICE: virt-viewer), por Escritorio remoto (RDP) o con un enlace directo sin cuenta.
 - Crea escritorios desde cero: en «Medios» se sube una ISO, o se descarga de una dirección https, y el asistente prepara el equipo para Linux, Windows 10, Windows 11 (arranque seguro y TPM 2.0) o Windows Server.
 - Cambia el equipo de un escritorio parado, lo pasa a otra persona, lo hace de usar y tirar o lo deja como servidor, y para solos los que nadie usa.
@@ -41,7 +42,32 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
   - Cortar la red corta también las carpetas de red y los servicios que use ese escritorio.
   - Horarios, apagado automático, límites de uso y reservas de otros no lo paran a mitad. Al empezar sí hace falta sitio: si no cabe un escritorio, lo dice el panel.
   - Se guarda lo que esté en el disco. Lo que no se haya guardado en un programa abierto se pierde al parar.
+- **Grabar la pantalla de un examen es tratar datos personales, a menudo de menores.** Antes de usarlo en un centro real, consúltalo con su delegado de protección de datos e informa a las familias. Sirve para revisar lo que pasó, no detecta copias. Conviene además saber que:
+  - Se graba solo la imagen del escritorio virtual, desde que cada persona confirma el aviso hasta que acaba su examen, se conecte o no. No hay cámara, micrófono, sonido ni registro de teclas. El puntero del ratón no sale.
+  - La ven solo quien puso el examen, gestión de su categoría y administración. Otro docente del grupo lleva el examen, pero no ve los vídeos. Abrirla, descargarla, conservarla y borrarla queda en «Actividad».
+  - Se borra sola a los 30 días (de 1 a 90, en «Exámenes», «Grabaciones»), salvo que se conserve con un motivo. También se borra con el examen o con la cuenta. Lo ya descargado queda fuera de Pupitre.
+  - **No entra en las copias de seguridad.** Los vídeos están en `datos/videos`, con nombres al azar y sin cifrar: quien administre el servidor puede leerlos.
+  - Necesita el paquete `ffmpeg` en el servidor. Sin él, la opción sale desactivada.
+  - No se puede grabar con Escritorio remoto ni con enlace directo. Con el programa de escritorio y varias pantallas, solo se graba la primera, y el aviso va en el título de la ventana.
+  - Si el portal se reinicia se pierden unos segundos, que quedan marcados. Si se acaba el sitio reservado (20 GB de fábrica) o quedan menos de 5 GB libres, deja de grabar y avisa.
 - La persona que usa un escritorio es administradora dentro de él.
+
+### Cuánto gasta grabar
+
+Medido en este servidor (Ryzen 7 7700X, 16 hilos) con pantallas de 1280 × 751 en las que alguien escribe, lee y abre ventanas, un minuto por prueba. «Procesador» es la parte de **un** hilo que gasta cada escritorio, entre portal y ffmpeg.
+
+| Escritorios | Imágenes por segundo | Procesador | Memoria de cada uno | Disco por hora de cada uno |
+|---|---|---|---|---|
+| 1 | 1 | 1,2 % | 75 MB | 37 MB |
+| 2 | 1 | 0,9 % | 64 MB | 29 MB |
+| 4 | 1 | 1,3 % | 57 MB | 31 MB |
+| 1 | 2 | 1,8 % | 74 MB | 32 MB |
+| 2 | 2 | 1,4 % | 63 MB | 28 MB |
+| 4 | 2 | 1,2 % | 57 MB | 27 MB |
+
+**Estimado, no medido:** una clase de 16 serían un 20 % de un hilo, alrededor de 1 GB de memoria y medio GB de disco por hora. Una pantalla quieta casi no gasta, y un vídeo a pantalla completa gasta bastante más. ffmpeg corre con la prioridad más baja: si el servidor va justo se graban menos imágenes, y se dice en el panel.
+
+Se compararon VP8, VP9, H.264 y AV1 con las mismas imágenes. VP8 se lee igual que VP9 y gasta el mismo procesador, con unos 50 MB menos de memoria por escritorio a cambio de un 60 % más de disco. `pruebas/medir_grabacion.py` repite las medidas.
 
 ## Red
 
@@ -114,6 +140,7 @@ bash pruebas/instancia.sh quitar prueba
 | `real_equipos`, `real_equipos_web` | Medios, equipos y apagado automático. Necesitan `ISO=`, que se crea con `python3 pruebas/iso_minima.py <carpeta>` |
 | `real_clase`, `real_recursos` | Aula, despliegues, tareas, redes, reservas y límites |
 | `real_examen` | Examen con dos alumnos: red, portapapeles, tiempo extra, reinicio del portal a mitad y punto final |
+| `real_examen_video` | Grabación con dos alumnos: aviso, cortes, reinicio, reproductor, permisos y borrado |
 | `real_visores` | Sonido, SPICE, RDP y enlaces |
 
 `pruebas/real_acceso.py` y `pruebas/real_https.py` llevan al principio cómo crear su instancia.

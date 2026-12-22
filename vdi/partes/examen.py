@@ -7,7 +7,7 @@ import asyncio, functools, json, logging, time, uuid
 from xml.etree import ElementTree
 from aiohttp import web
 import libvirt
-from . import Parte
+from . import Parte, examen_video
 from .. import permisos
 from ..almacen import Problema, texto
 from ..rfb import Filtro
@@ -19,16 +19,17 @@ log = logging.getLogger("vdi")
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS examenes(id TEXT PRIMARY KEY, titulo TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', autor INTEGER, autor_nombre TEXT NOT NULL,
   tipo TEXT NOT NULL, valor TEXT NOT NULL, nombre TEXT NOT NULL, plantilla TEXT NOT NULL DEFAULT '', empieza REAL NOT NULL, minutos INTEGER NOT NULL,
-  permite TEXT NOT NULL, al_acabar TEXT NOT NULL, encender INTEGER NOT NULL DEFAULT 0, estado TEXT NOT NULL DEFAULT 'programado',
+  permite TEXT NOT NULL, al_acabar TEXT NOT NULL, encender INTEGER NOT NULL DEFAULT 0, grabar INTEGER NOT NULL DEFAULT 0, estado TEXT NOT NULL DEFAULT 'programado',
   aviso TEXT NOT NULL DEFAULT '', nota TEXT NOT NULL DEFAULT '', creado REAL NOT NULL, acabado REAL);
 CREATE TABLE IF NOT EXISTS examen_extra(examen TEXT NOT NULL REFERENCES examenes(id) ON DELETE CASCADE, persona INTEGER NOT NULL, minutos INTEGER NOT NULL, PRIMARY KEY(examen,persona));
 CREATE TABLE IF NOT EXISTS examen_puestos(examen TEXT NOT NULL REFERENCES examenes(id) ON DELETE CASCADE, escritorio TEXT NOT NULL, persona INTEGER NOT NULL,
   nombre TEXT NOT NULL, fin REAL NOT NULL, fase TEXT NOT NULL DEFAULT 'dentro', bloqueado INTEGER NOT NULL DEFAULT 0, cortada INTEGER NOT NULL DEFAULT 0, guardado INTEGER NOT NULL DEFAULT 0,
-  aviso TEXT NOT NULL DEFAULT '', entro REAL, salio REAL, cortes INTEGER NOT NULL DEFAULT 0, cerrado REAL, PRIMARY KEY(examen,escritorio));
+  aviso TEXT NOT NULL DEFAULT '', entro REAL, salio REAL, cortes INTEGER NOT NULL DEFAULT 0, cerrado REAL,
+  visto REAL, conservar TEXT NOT NULL DEFAULT '', conserva TEXT NOT NULL DEFAULT '', PRIMARY KEY(examen,escritorio));
 CREATE INDEX IF NOT EXISTS examen_puestos_de ON examen_puestos(persona);
 CREATE TABLE IF NOT EXISTS examen_intentos(examen TEXT NOT NULL REFERENCES examenes(id) ON DELETE CASCADE, persona INTEGER NOT NULL, que TEXT NOT NULL,
   veces INTEGER NOT NULL DEFAULT 1, ultimo REAL NOT NULL, PRIMARY KEY(examen,persona,que));
-"""
+""" + examen_video.ESQUEMA
 PERMISOS = ("portapapeles", "archivos", "sonido", "usb", "programa", "rdp", "enlace", "otros")
 CORTA = {"todo": (), "practicas": ("network",), "nada": ("network", "udp")}         # tarjetas que se desenchufan: la de internet y las de las redes de prácticas
 FUERA = {"portapapeles": "copiar y pegar con el equipo de fuera", "archivos": "recibir ni entregar archivos", "sonido": "el sonido", "usb": "conectar aparatos USB",
@@ -74,18 +75,23 @@ class Modulo(Parte):
         self.dentro, self.gente = {}, {}            # {escritorio: puesto} mientras tiene límites o está bloqueado; {persona: [puestos sin acabar]}
         self.cerrandose, self.guardando, self.fallos, self.sin_cortar, self.esperan = {}, set(), {}, set(), set()
         self.vuelta, self.contado, self.enchufando = 0, {}, asyncio.Lock()
+        self.video = examen_video.Videos(self)
 
     @functools.cached_property
     def clase(self): return self.p.por_nombre["clase"]
 
     def rutas(self):
         g, d = functools.partial(solo, "alumno"), functools.partial(solo, "docente")
-        return [web.get("/api/examenes", d(self.lista)), web.post("/api/examenes", d(self.nuevo)), web.get("/api/examenes/hora", g(self.hora)), web.get("/api/examenes/escritorio/{id}", g(self.uno)),
+        v, a = self.video, functools.partial(solo, "admin")
+        return [web.get("/api/examenes/grabaciones", a(v.ver_ajustes)), web.post("/api/examenes/grabaciones", a(v.poner_ajustes)), web.get(r"/api/examenes/grabacion/{pase:[\w-]{20,60}}/{n:\d{1,12}}", d(v.trozo)),
+                web.get("/api/examenes/{id}/grabacion/{escritorio}", d(v.ficha)), web.get("/api/examenes/{id}/grabacion/{escritorio}/descarga", d(v.descarga)), web.post("/api/examenes/{id}/grabacion/{escritorio}", d(v.cambiar)),
+                web.post("/api/examenes/escritorio/{id}/enterado", g(self.enterado)),
+                web.get("/api/examenes", d(self.lista)), web.post("/api/examenes", d(self.nuevo)), web.get("/api/examenes/hora", g(self.hora)), web.get("/api/examenes/escritorio/{id}", g(self.uno)),
                 web.post("/api/examenes/{id}", d(self.editar)), web.delete("/api/examenes/{id}", d(self.quitar)), web.post("/api/examenes/{id}/{accion}", d(self.hacer))]
 
     def cargar(self):
         dentro, gente = {}, {}
-        for x in self.a.todos("SELECT u.*, x.titulo, x.permite, x.al_acabar FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.fase<>'hecho' OR u.bloqueado=1 ORDER BY u.fase='hecho'"):
+        for x in self.a.todos("SELECT u.*, x.titulo, x.permite, x.al_acabar, x.grabar FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.fase<>'hecho' OR u.bloqueado=1 ORDER BY u.fase='hecho'"):
             x["permite"] = json.loads(x["permite"])
             dentro.setdefault(x["escritorio"], x)
             if x["fase"] != "hecho":
@@ -102,6 +108,10 @@ class Modulo(Parte):
         if i not in self.guardando:
             res["cambios"] = f"Este escritorio está en el examen «{x['titulo']}». Se podrá cambiar cuando acabe."
         return res
+
+    def rotulo(self, i):
+        x = self.dentro.get(i)
+        return "Este examen graba tu pantalla" if x and x["grabar"] and x["fase"] == "dentro" else ""
 
     def solo_este(self, persona):
         """El examen que está haciendo, si no deja usar otros escritorios."""
@@ -126,9 +136,16 @@ class Modulo(Parte):
             self.s.exige(e["id"], "cambios")
         elif que in ("enlace", "entregar"):
             self.negar(x, "archivos" if que == "entregar" else que)
+            self.video.marca(x, "entrega", "Entregó archivos")
+        elif que in ("abrir", "seguir"):
+            self.sin_leer(x)
 
     def acabado(self, x):
         return f"El examen «{x['titulo']}» ha terminado. " + ("Se está guardando tu trabajo." if x["fase"] == "cerrando" else "Podrás volver a entrar cuando tu docente desbloquee el escritorio.")
+
+    def sin_leer(self, x):
+        if x["grabar"] and not x["visto"]:
+            raise Problema(examen_video.AVISO, 409)
 
     def negar(self, x, que):
         if por := self.quita(x["escritorio"]).get(que):
@@ -137,8 +154,10 @@ class Modulo(Parte):
 
     def antes_de_ver(self, persona, e, visor):
         x = self.dentro.get(e["id"])
-        if x and persona["rol"] == "alumno" and visor != "navegador":
-            self.negar(x, visor)
+        if x and persona["rol"] == "alumno" and x["fase"] == "dentro":
+            self.sin_leer(x)
+            if visor != "navegador":
+                self.negar(x, visor)
 
     def antes_de_crear(self, persona, tipo, datos):
         if tipo == "escritorio" and persona["rol"] == "alumno" and (x := self.solo_este(persona["id"])):
@@ -154,6 +173,7 @@ class Modulo(Parte):
         clave, t = (x["examen"], x["persona"], que), time.monotonic()
         if t - self.contado.get(clave, t - REPITE) >= REPITE:
             self.a.hacer("INSERT INTO examen_intentos(examen,persona,que,ultimo) VALUES(?,?,?,?) ON CONFLICT DO UPDATE SET veces=veces+1, ultimo=excluded.ultimo", *clave, time.time())
+            self.video.marca(x, "intento", "Intentó: " + INTENTOS.get(que, que)[0].lower() + INTENTOS.get(que, que)[1:])
         self.contado[clave] = t
 
     def dominio(self, e, raiz):
@@ -195,6 +215,8 @@ class Modulo(Parte):
                 fuera = self.solo_este(c.persona["id"])
             elif x["fase"] != "dentro":
                 fuera = True
+            elif x["grabar"] and not x["visto"]:    # nadie está delante de una pantalla que se graba sin haberlo leído
+                fuera = True
             elif isinstance(c.filtro, Filtro):
                 fuera = c.enlace and not x["permite"]["enlace"]
             else:                                   # un programa abre un canal para cada cosa: con algo limitado, que vuelva a entrar
@@ -222,11 +244,14 @@ class Modulo(Parte):
 
     def al_abrir_pantalla(self, c):
         if x := self.suya(c):
+            if self.a.uno("SELECT 1 FROM examen_puestos WHERE examen=? AND escritorio=? AND (entro IS NULL OR salio IS NOT NULL)", x["examen"], x["escritorio"]):
+                self.video.marca(x, "entra", "Entró")
             self.a.hacer("UPDATE examen_puestos SET entro=COALESCE(entro,?), salio=NULL, aviso='' WHERE examen=? AND escritorio=?", time.time(), x["examen"], x["escritorio"])
 
     def al_cerrar_pantalla(self, c):
         x = self.suya(c)
         if x and not self.conectado(x):
+            self.video.marca(x, "corte", "Perdió la conexión")
             self.a.hacer("UPDATE examen_puestos SET salio=?, cortes=cortes+1 WHERE examen=? AND escritorio=? AND entro IS NOT NULL", time.time(), x["examen"], x["escritorio"])
 
     def conectado(self, x):
@@ -234,8 +259,24 @@ class Modulo(Parte):
 
     # Ciclo
     async def abrir(self):
-        self.a.hacer("UPDATE examen_puestos SET salio=?, cortes=cortes+1 WHERE fase='dentro' AND entro IS NOT NULL AND salio IS NULL", time.time())
+        self.a.hacer("UPDATE examen_puestos SET salio=? WHERE fase='dentro' AND entro IS NOT NULL AND salio IS NULL", time.time())
         self.cargar()
+        for x in self.dentro.values():
+            if x["fase"] == "dentro" and x["visto"]:
+                self.video.marca(x, "portal", "Pupitre se reinició")
+        await self.video.abrir()
+
+    async def cerrar(self):
+        # Las conexiones que ha cortado el propio portal al pararse no son desconexiones de nadie.
+        t = time.time() - 5
+        self.a.hacer("UPDATE examen_puestos SET cortes=MAX(0,cortes-1) WHERE fase='dentro' AND salio>?", t)
+        self.a.hacer("DELETE FROM examen_marcas WHERE tipo='corte' AND cuando>?", t)
+        await self.video.cerrar()
+
+    def al_cambiar(self, e, antes):
+        x = self.dentro.get(e["id"])
+        if x and x["fase"] == "dentro" and x["visto"] and e["estado"] in ("apagado", "listo") and e["estado"] != antes:
+            self.video.marca(x, "maquina", "Se apagó el escritorio" if e["estado"] == "apagado" else "El escritorio está en marcha")
 
     async def tarea(self):
         ahora = time.time()
@@ -255,6 +296,7 @@ class Modulo(Parte):
         for x in self.a.todos("SELECT id FROM examenes WHERE (estado='cerrando' OR estado='marcha' AND empieza+minutos*60<=?) AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE examen=examenes.id AND fase<>'hecho')", ahora):
             if not any(i == x["id"] for i, _ in self.esperan):
                 self.a.hacer("UPDATE examenes SET estado='acabado', acabado=?, aviso='' WHERE id=?", ahora, x["id"])
+        self.video.vuelta()
         if self.vuelta % 2:
             await self.cables()
 
@@ -309,6 +351,8 @@ class Modulo(Parte):
     def cerrar_puesto(self, x):
         self.a.hacer("UPDATE examen_puestos SET fase='cerrando', cerrado=? WHERE examen=? AND escritorio=? AND fase='dentro'", time.time(), x["examen"], x["escritorio"])
         self.a.hacer("UPDATE escritorios SET temporal=0 WHERE id=?", x["escritorio"])       # uno de usar y tirar desaparecería al pararse, con el examen dentro
+        self.video.marca(x, "fin", "Acabó el examen")
+        self.video.para(x)
         self.cargar()
         self.aplicar()
 
@@ -380,11 +424,17 @@ class Modulo(Parte):
             raise Problema("Las instrucciones son demasiado largas: caben 1000 caracteres.")
         lineas = lineas.splitlines()
         x = {"titulo": texto(d.get("titulo"), "el título", 50), "detalle": "\n".join(texto(l, "las instrucciones", 1000, vacio=True) for l in lineas).strip(), "tipo": amb["tipo"], "valor": amb["valor"], "nombre": amb["nombre"],
-             "plantilla": "" if d.get("plantilla") is None else d["plantilla"], "minutos": entero(d.get("minutos"), 1, MAX_MIN, "la duración"), "al_acabar": d.get("al_acabar"), "encender": int(d.get("encender") is True)}
+             "plantilla": "" if d.get("plantilla") is None else d["plantilla"], "minutos": entero(d.get("minutos"), 1, MAX_MIN, "la duración"), "al_acabar": d.get("al_acabar"), "encender": int(d.get("encender") is True), "grabar": int(d.get("grabar") is True)}
         if not isinstance(permite, dict) or set(permite) != {"red", *PERMISOS} or permite["red"] not in list(CORTA) or any(type(permite[k]) is not bool for k in PERMISOS):
             raise Problema("Revisa qué se permite.")
         if permite["rdp"] and not all(permite[k] for k in ("portapapeles", "archivos", "sonido", "usb")):
             raise Problema("Con escritorio remoto el portal no puede impedir copiar, el sonido, los USB ni pasar archivos. Permite también esas cuatro cosas o quita el escritorio remoto.")
+        if x["grabar"] and not self.video.puede:
+            raise Problema("Para grabar la pantalla hace falta instalar el paquete ffmpeg en el servidor. Díselo a quien lo administra.", 409)
+        if x["grabar"] and permite["rdp"]:
+            raise Problema("Con escritorio remoto la pantalla que se ve no es la que se graba. Quita el escritorio remoto o la grabación.")
+        if x["grabar"] and permite["enlace"]:
+            raise Problema("Si se graba, cada persona tiene que entrar con su cuenta para leer el aviso. Quita el enlace directo o la grabación.")
         if x["al_acabar"] not in ("bloquear", "parar") or not isinstance(x["plantilla"], str):
             raise Problema("Revisa qué pasa al acabar.")
         t = d.get("empieza")
@@ -407,6 +457,11 @@ class Modulo(Parte):
         ram, avisos = sum(e["ram"] for e in es), []
         if ram > self.s.ram_max:
             avisos.append(f"No caben todos encendidos a la vez: harían falta {ram / 1024:.0f} GB de memoria y hay {self.s.ram_max / 1024:.0f}.")
+        if x["grabar"]:
+            if por := self.video.no_cabra(x, extra, len(es)):
+                avisos.append(por)
+            if permite["programa"] and any(self.p.por_nombre["visores"].propio(e)["pantallas"] > 1 for e in es):
+                avisos.append("Con el programa de escritorio se pueden usar varias pantallas y solo se graba la primera.")
         return x, extra, avisos
 
     def ventana(self, x, extra):
@@ -455,7 +510,10 @@ class Modulo(Parte):
             raise Problema("Está en marcha. Termínalo o anúlalo antes.", 409)
         if self.a.uno("SELECT 1 FROM examen_puestos WHERE examen=? AND (bloqueado=1 OR cortada=1)", x["id"]):
             raise Problema("Todavía hay escritorios bloqueados. Desbloquéalos antes.", 409)
+        if self.a.uno("SELECT 1 FROM examen_videos WHERE examen=?", x["id"]) and not self.video.ve(r[PERSONA], x):
+            raise Problema("Tiene grabaciones: solo lo puede quitar quien lo puso o quien administra el portal.", 403)
         self.a.hacer("DELETE FROM examenes WHERE id=?", x["id"])
+        self.video.podar()
         self.p.anotar(r, f"Elimina el examen «{x['titulo']}»")
         return web.json_response({"ok": True})
 
@@ -536,6 +594,8 @@ class Modulo(Parte):
             raise Problema("Se está guardando el trabajo de alguien. Espera un momento.", 409)
         self.a.a_la_vez(("UPDATE examen_puestos SET fase='hecho', bloqueado=0 WHERE examen=?", x["id"]),
                         ("UPDATE examenes SET estado='acabado', acabado=?, aviso='Anulado: se quitaron los límites y no se guardó nada.' WHERE id=?", time.time(), x["id"]))
+        for u in us:
+            self.video.para({"examen": x["id"], "escritorio": u["escritorio"]})
         self.cargar()
         self.aplicar()
         return "lo anula"
@@ -555,25 +615,28 @@ class Modulo(Parte):
     def del_alumno(self, x):
         """Lo suyo y nada más: ni la hora de los demás ni que a alguien se le haya dado tiempo extra."""
         return {"id": x["examen"], "titulo": x["titulo"], "escritorio": x["escritorio"], "fase": x["fase"], "fin": x["fin"], "bloqueado": bool(x["bloqueado"]), "guardado": bool(x["guardado"]),
-                "detalle": x["detalle"], "al_acabar": x["al_acabar"], "limites": self.limitado(json.loads(x["permite"])), **{k: json.loads(x["permite"])[k] for k in ("portapapeles", "sonido")}}
+                "detalle": x["detalle"], "al_acabar": x["al_acabar"], "limites": self.limitado(json.loads(x["permite"])), **{k: json.loads(x["permite"])[k] for k in ("portapapeles", "sonido")},
+                "grabar": bool(x["grabar"]), "enterado": bool(x["visto"]), **({"dias": self.video.ajustes()["dias"]} if x["grabar"] else {})}
 
-    def publico(self, x):
+    def publico(self, x, p):
         permite, extra = json.loads(x["permite"]), self.extras(x["id"])
         res = {**{k: x[k] for k in ("id", "titulo", "detalle", "autor_nombre", "plantilla", "empieza", "minutos", "al_acabar", "estado", "aviso", "nota", "acabado")},
-               "ambito": {k: x[k] for k in ("tipo", "valor", "nombre")}, "encender": bool(x["encender"]), "permite": permite, "limites": self.limitado(permite),
+               "ambito": {k: x[k] for k in ("tipo", "valor", "nombre")}, "encender": bool(x["encender"]), "grabar": bool(x["grabar"]), "ve_video": bool(x["grabar"]) and self.video.ve(p, x), "permite": permite, "limites": self.limitado(permite),
                "extra": [{"persona": p, "nombre": self.nombre(p), "minutos": m} for p, m in extra.items()]}
         if x["estado"] == "programado":
-            return {**res, "total": len({e["dueno"] for e in self.escritorios(x)}), "puestos": []}
+            es = self.escritorios(x)
+            return {**res, "total": len({e["dueno"] for e in es}), "puestos": [], "aviso": x["grabar"] and self.video.no_cabra(x, extra, len(es)) or x["aviso"]}
+        videos = self.video.panel(x)
         intentos = {}
         for f in self.a.todos("SELECT * FROM examen_intentos WHERE examen=? ORDER BY ultimo DESC", x["id"]):
             intentos.setdefault(f["persona"], []).append({"que": INTENTOS.get(f["que"], f["que"]), "veces": f["veces"], "ultimo": f["ultimo"]})
         res["puestos"] = [{**{k: u[k] for k in ("escritorio", "persona", "nombre", "fin", "fase", "aviso", "entro", "salio", "cortes", "estado", "equipo")}, "bloqueado": bool(u["bloqueado"]), "guardado": bool(u["guardado"]),
-                           "extra": extra.get(u["persona"], 0), "conectado": self.conectado(u), "sin_cortar": u["escritorio"] in self.sin_cortar, "intentos": intentos.get(u["persona"], [])}
+                           "extra": extra.get(u["persona"], 0), "conectado": self.conectado(u), "sin_cortar": u["escritorio"] in self.sin_cortar, "intentos": intentos.get(u["persona"], []), "video": videos.get(u["escritorio"])}
                           for u in self.a.todos("SELECT u.*, e.estado, e.nombre equipo FROM examen_puestos u LEFT JOIN escritorios e ON e.id=u.escritorio WHERE u.examen=? ORDER BY u.nombre", x["id"])]
         return {**res, "total": len({u["persona"] for u in res["puestos"]})}
 
     def los_de(self, p, dias):
-        return [self.publico(x) for x in self.a.todos("SELECT * FROM examenes WHERE estado<>'acabado' OR acabado>? OR EXISTS(SELECT 1 FROM examen_puestos WHERE examen=examenes.id AND bloqueado=1) "
+        return [self.publico(x, p) for x in self.a.todos("SELECT * FROM examenes WHERE estado<>'acabado' OR acabado>? OR EXISTS(SELECT 1 FROM examen_puestos WHERE examen=examenes.id AND bloqueado=1) "
                                                       "ORDER BY estado='acabado', CASE WHEN estado='acabado' THEN -empieza ELSE empieza END LIMIT 60", time.time() - dias * 86400) if self.gobierna(p, x)]
 
     def estado(self, persona, res):
@@ -582,20 +645,22 @@ class Modulo(Parte):
             if x := self.dentro.get(e["id"]):
                 e["examen"] = {"titulo": x["titulo"], "fin": x["fin"], "fase": x["fase"]}
         if permisos.al_menos(persona, "docente"):
-            res["examenes"] = self.los_de(persona, 14)
+            res["examenes"], res["grabaciones"] = self.los_de(persona, 14), {"puede": self.video.puede, "dias": self.video.ajustes()["dias"]}
             return
         y = self.solo_este(persona["id"])
         for e in res["escritorios"]:                # por qué no se puede abrir ahora: lo enseñan la tarjeta y la consola
             x = self.dentro.get(e["id"])
             if x and x["fase"] != "dentro":
                 e["no_abre"] = self.acabado(x)
+            elif x and x["grabar"] and not x["visto"]:
+                e["no_abre"] = examen_video.AVISO
             elif y and not x:
                 e["no_abre"] = f"Durante el examen «{y['titulo']}» solo puedes usar el escritorio del examen."
-        res["examen"] = [self.del_alumno(x) for x in self.a.todos("SELECT u.*, x.titulo, x.detalle, x.permite, x.al_acabar FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.persona=? "
+        res["examen"] = [self.del_alumno(x) for x in self.a.todos("SELECT u.*, x.titulo, x.detalle, x.permite, x.al_acabar, x.grabar FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.persona=? "
                                                                   "AND (u.fase<>'hecho' OR u.bloqueado=1 OR u.guardado=1 AND u.cerrado>?) ORDER BY u.fin", persona["id"], ahora - 7200)]
         if any(x["fase"] != "hecho" for x in res["examen"]):        # con uno en marcha, los de antes solo distraen
             res["examen"] = [x for x in res["examen"] if x["fase"] != "hecho"]
-        res["proximos"] = [{"id": x["id"], "titulo": x["titulo"], "empieza": x["empieza"], "limites": self.limitado(json.loads(x["permite"])), "minutos": x["minutos"] + self.extras(x["id"]).get(persona["id"], 0)}
+        res["proximos"] = [{"id": x["id"], "titulo": x["titulo"], "empieza": x["empieza"], "limites": self.limitado(json.loads(x["permite"])), "grabar": bool(x["grabar"]), "minutos": x["minutos"] + self.extras(x["id"]).get(persona["id"], 0)}
                            for x in self.a.todos("SELECT * FROM examenes WHERE estado='programado' AND empieza<? ORDER BY empieza", ahora + 86400) if any(e["dueno"] == persona["id"] for e in self.escritorios(x))]
 
     async def lista(self, r):
@@ -606,10 +671,23 @@ class Modulo(Parte):
         """La hora del servidor, para que la cuenta atrás no dependa del reloj de cada equipo."""
         return web.json_response({"ahora": time.time()})
 
+    async def enterado(self, r):
+        """El alumno confirma que ha leído que se graba su pantalla. Hasta entonces ni entra ni se graba."""
+        e, p = self.a.escritorio(r.match_info["id"]), r[PERSONA]
+        x = self.dentro.get(e["id"]) if e and e["dueno"] == p["id"] and not p.get("suplente") else None
+        if not x or x["fase"] != "dentro" or not x["grabar"]:
+            raise Problema("Ese examen no está en marcha.", 404)
+        if self.a.hacer("UPDATE examen_puestos SET visto=? WHERE examen=? AND escritorio=? AND visto IS NULL", time.time(), x["examen"], x["escritorio"]).rowcount:
+            self.p.anotar(r, f"Lee que el examen «{x['titulo']}» graba su pantalla")
+            self.cargar()
+            self.video.marca(x, "entra", "Leyó el aviso y empezó")
+            self.video.vuelta()
+        return web.json_response({"ok": True})
+
     async def uno(self, r):
         """El examen de un escritorio: hasta cuándo, qué se limita y en qué fase está. Sin él, solo la hora del servidor."""
         e = self.p.suyo(r)
-        x = self.a.uno("SELECT u.*, x.titulo, x.detalle, x.permite, x.al_acabar FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.escritorio=? AND (u.fase<>'hecho' OR u.bloqueado=1 OR u.guardado=1 AND u.cerrado>?) "
+        x = self.a.uno("SELECT u.*, x.titulo, x.detalle, x.permite, x.al_acabar, x.grabar FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.escritorio=? AND (u.fase<>'hecho' OR u.bloqueado=1 OR u.guardado=1 AND u.cerrado>?) "
                        "ORDER BY u.fase='hecho', u.cerrado DESC LIMIT 1", e["id"], time.time() - 600)
         return web.json_response({"ahora": time.time(), **(self.del_alumno(x) if x else {})})
 
@@ -625,6 +703,7 @@ class Modulo(Parte):
     def al_borrar_persona(self, p, heredero):
         self.a.hacer("UPDATE examenes SET autor=? WHERE autor=?", heredero, p["id"])
         self.a.hacer("DELETE FROM examen_extra WHERE persona=?", p["id"])
+        self.video.de_persona(p["id"])
 
     def al_cambiar_grupo(self, categoria, viejo, nuevo):
         antes = f"{categoria}/{viejo}"
@@ -640,6 +719,7 @@ class Modulo(Parte):
     def al_mudar(self, de, a):
         self.a.hacer("UPDATE examenes SET autor=? WHERE autor=?", a["id"], de["id"])
         self.a.hacer("UPDATE examen_puestos SET persona=?, nombre=? WHERE persona=?", a["id"], a["nombre"], de["id"])
+        self.a.hacer("UPDATE examen_videos SET persona=? WHERE persona=?", a["id"], de["id"])
         for t in ("examen_extra", "examen_intentos"):
             self.a.hacer(f"UPDATE OR REPLACE {t} SET persona=? WHERE persona=?", a["id"], de["id"])
         self.cargar()

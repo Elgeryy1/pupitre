@@ -11,4 +11,7 @@ export function cuenta(fin) {
   const s = Math.max(0, Math.round(fin - desfase.ahora())), m = Math.floor(s / 60);
   return m < 60 ? `${m}:${dos(s % 60)}` : `${Math.floor(m / 60)}:${dos(m % 60)}:${dos(s % 60)}`;
 }
+/** Lo que hay que leer antes de entrar en un examen que se graba. Es información, no una casilla más: por eso dice qué no se graba. */
+export const AVISO_VIDEO = "Este examen graba tu pantalla";
+export const avisoVideo = (dias) => `Se graba solo la pantalla de este escritorio y solo mientras dure tu examen, también si te desconectas. No se graban la cámara, el micrófono, el sonido ni las teclas que pulsas. La puede ver el docente que ha puesto el examen y quien administra el portal. Se borra ${dias === 1 ? "al día siguiente" : `a los ${dias} días`}, salvo que tu docente la conserve por un motivo concreto.`;
 export const reloj = (t) => new Date(t * 1000).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });

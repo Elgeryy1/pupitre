@@ -209,10 +209,11 @@ def vistas(nav):
     bd("UPDATE examen_puestos SET fin=? WHERE examen=?", time.time() + 45, x); q.goto(f"{URL}/consola?id={E}"); q.locator(".aviso-fin:visible").wait_for(timeout=30000); foto(q, "19-ultimo-minuto"); bien(DOC, f"examenes/{x}/anular", {})
 
 
-with sync_playwright() as pw:
-    nav = pw.chromium.launch(executable_path=os.environ.get("NAVEGADOR"), args=["--no-sandbox"] if os.environ.get("SIN_CAJA") else [])
-    try:
-        if "vistas" not in sys.argv: principal(nav)
-        vistas(nav); ok("sin errores en las páginas", not errores, errores)
-    finally: nav.close()
-print("FALLOS:", comun.malos); sys.exit(comun.malos > 0)
+if __name__ == "__main__":
+    with sync_playwright() as pw:
+        nav = pw.chromium.launch(executable_path=os.environ.get("NAVEGADOR"), args=["--no-sandbox"] if os.environ.get("SIN_CAJA") else [])
+        try:
+            if "vistas" not in sys.argv: principal(nav)
+            vistas(nav); ok("sin errores en las páginas", not errores, errores)
+        finally: nav.close()
+    print("FALLOS:", comun.malos); sys.exit(comun.malos > 0)
