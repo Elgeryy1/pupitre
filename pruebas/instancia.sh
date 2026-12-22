@@ -15,5 +15,5 @@ mkdir -p "$HOME/vdi/instancias"
 extra=(); while IFS= read -r l; do extra+=(-E "$l"); done < <(env | grep '^VDI_')
 systemd-run --user --quiet --unit="vdi-$N" --collect -p WorkingDirectory="$AQUI" -p NoNewPrivileges=yes -E PYTHONDONTWRITEBYTECODE=1 -E VDI_DATOS="$HOME/vdi/instancias/$N" -E VDI_PREFIJO="$X" \
   -E VDI_FILTRO="$X-alumno" -E VDI_PUERTO="$P" -E VDI_RAM_MAX="${RAM:-4096}" "${extra[@]}" "${VENV:-$HOME/vdi/venv}/bin/python" -m vdi
-for _ in $(seq 60); do curl -sf "http://127.0.0.1:$P/api/yo" >/dev/null && exit 0; sleep .25; done
+for _ in $(seq 60); do { curl -sf "http://127.0.0.1:$P/api/yo" || curl -skf "https://127.0.0.1:$P/api/yo"; } >/dev/null && exit 0; sleep .25; done
 journalctl --user -u "vdi-$N" -n 30 --no-pager; exit 1

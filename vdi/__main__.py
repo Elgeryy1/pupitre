@@ -7,11 +7,8 @@ from .web import montar
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 os.umask(0o077)
 e = os.environ.get
-
-
 datos, escucha = e("VDI_DATOS", os.path.expanduser("~/vdi/datos")), e("VDI_ESCUCHA", "127.0.0.1")
 cifrado = tls.desde_entorno(e, datos, escucha)
-
 
 async def app():
     return montar(datos, Motor(e("VDI_PREFIJO", "vdi")), ram_max=int(e("VDI_RAM_MAX", "16384")), tls=cifrado)

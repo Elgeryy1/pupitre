@@ -7,7 +7,6 @@ const filtros = new Set();
 const fotos = new Map();
 
 // Puerta de entrada
-
 async function iniciar() {
   clearTimeout(reloj); fijar({ datos: null }); huella = "";
   document.querySelectorAll("dialog").forEach((d) => d.remove());
