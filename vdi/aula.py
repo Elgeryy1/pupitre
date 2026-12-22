@@ -47,12 +47,16 @@ class Aula:
         if tipo == "despliegue":
             return {"tipo": tipo, "valor": valor, "nombre": self.el_despliegue(p, valor)["nombre"]}
         if tipo == "grupo" and not valor.endswith("/") and self.alcanza_grupo(p, valor):
-            return {"tipo": tipo, "valor": valor, "nombre": valor.partition("/")[2]}
+            return {"tipo": tipo, "valor": valor, "nombre": valor.partition("/")[2], "de": p["id"]}
         raise Problema("Elige un grupo o un despliegue.")
 
     def dentro_de(self, amb):
-        """Condición SQL sobre «e» y «p» (la persona dueña)."""
-        return ("e.despliegue=?", [amb["valor"]]) if amb["tipo"] == "despliegue" else ("p.rol='alumno' AND p.categoria||'/'||p.grupo=?", [amb["valor"]])
+        """Condición SQL sobre «e» y «p» (la persona dueña). De un grupo, también quien lo tiene como adicional, si quien lo pide («de») llega a esa persona."""
+        if amb["tipo"] == "despliegue":
+            return "e.despliegue=?", [amb["valor"]]
+        quien = self.a.uno("SELECT * FROM personas WHERE id=?", amb["de"])
+        donde, args = permisos.alcance(quien) if quien else ("0", [])
+        return f"p.rol='alumno' AND (p.categoria||'/'||p.grupo=? AND p.grupo<>'' OR {permisos.en_grupo()} AND {donde})", [amb["valor"], amb["valor"], *args]
 
     def esta_en(self, amb, escritorio):
         donde, args = self.dentro_de(amb)
@@ -374,8 +378,9 @@ class Aula:
         if not 0 < desde < hasta <= desde + 366 * 86400:
             raise Problema("La hora de fin tiene que ser posterior a la de inicio.")
         amb = self.ambito(p, {"tipo": r.query.get("tipo"), "valor": r.query.get("valor")})
+        donde, args = self.dentro_de(amb)
         gente = self.gente(amb["valor"]) if amb["tipo"] == "despliegue" else self.a.todos(
-            "SELECT id, nombre, usuario, grupo FROM personas WHERE rol='alumno' AND activa=1 AND categoria||'/'||grupo=? ORDER BY nombre", amb["valor"])
+            f"SELECT p.id, p.nombre, p.usuario, p.grupo FROM personas p WHERE p.activa=1 AND {donde} ORDER BY p.nombre", *args)
         tramos, ahora = {}, time.time()
         vivas = set(self.abiertas.values())
         for x in self.a.todos("SELECT id, persona, inicio, fin FROM conexiones WHERE fin>=? AND inicio<=? ORDER BY inicio", desde, hasta):

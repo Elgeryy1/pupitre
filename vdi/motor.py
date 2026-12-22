@@ -417,6 +417,9 @@ class Motor:
         d = self.dominio(identidad)
         if d:
             d.resume()
+            # Su reloj se quedó parado con ella. Sin «hwclock» dentro, como en Debian 13, el agente da error pero la hora ya está puesta.
+            with contextlib.suppress(libvirt.libvirtError):
+                d.setTime({"seconds": time.time_ns() // 10**9, "nseconds": time.time_ns() % 10**9})
 
     def definicion(self, e):
         v = self.pozo().storageVolLookupByName(e["volumen"])

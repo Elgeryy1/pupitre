@@ -4,7 +4,7 @@ from . import tls
 from .almacen import NoArranca
 from .motor import Motor
 from .version import VERSION
-from .web import montar
+from .web import montar, proxys
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 os.umask(0o077)
@@ -13,7 +13,7 @@ datos, escucha = e("VDI_DATOS", os.path.expanduser("~/vdi/datos")), e("VDI_ESCUC
 cifrado = tls.desde_entorno(e, datos, escucha)
 
 async def app():
-    return montar(datos, Motor(e("VDI_PREFIJO", "vdi")), ram_max=int(e("VDI_RAM_MAX", "16384")), tls=cifrado)
+    return montar(datos, Motor(e("VDI_PREFIJO", "vdi")), ram_max=int(e("VDI_RAM_MAX", "16384")), tls=cifrado, proxys=proxys(e("VDI_PROXY", "")))
 
 logging.getLogger("vdi").info("Pupitre %s", VERSION)
 try:

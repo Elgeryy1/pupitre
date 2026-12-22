@@ -1,6 +1,6 @@
 import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, dialogo, ganchos, h, intentar, menuDe, pintar, redondo, yo } from "../nucleo.js";
 import { icono } from "../dibujos.js";
-import { ambitos, elegirAmbito } from "./aula.js";
+import { ambitos, dentro, elegirAmbito } from "./aula.js";
 import { corta, cuantos, tareaAlumno, vencida } from "./tarea.js";
 
 const MAXIMO = 500 * 2 ** 20;       // el mismo que en vdi/archivos.py
@@ -18,8 +18,8 @@ const subir = (id, nombre, archivo, abrir, avance) => new Promise((bien, mal) =>
 });
 // Un escritorio por persona: si tiene varios, el primero de ese ámbito. Se puede cambiar en la lista.
 function candidatos(a) {
-  const i = a.indexOf(":"), tipo = a.slice(0, i), valor = a.slice(i + 1), por = new Map();
-  for (const e of datos.escritorios) if (e.dueno !== yo.id && (tipo === "grupo" ? e.categoria + "/" + e.grupo === valor : e.despliegue === valor)) por.set(e.dueno, [...(por.get(e.dueno) || []), e]);
+  const por = new Map();
+  for (const e of datos.escritorios) if (e.dueno !== yo.id && dentro(a, e)) por.set(e.dueno, [...(por.get(e.dueno) || []), e]);
   return [...por.values()];
 }
 function personas(quitar = () => false) {
@@ -45,7 +45,7 @@ export function nuevaTarea(ambito) {
     zip.hidden = !archivos.some((f) => /\.zip$/i.test(f.ruta)); };
   const elegir = (mas) => h("input", { type: "file", multiple: true, hidden: true, onchange: (ev) => { archivos.push(...[...ev.target.files].map((f) => ({ ruta: f.webkitRelativePath || f.name, archivo: f }))); ev.target.value = ""; listar(); }, ...mas });
   const sueltos = elegir({ "data-que": "archivos" }), carpeta = elegir({ webkitdirectory: true, "data-que": "carpeta" }), zip = h("div", { hidden: true }, campo(["abrir", "Descomprimir los zip al enviarlos", { type: "checkbox", checked: true }]));
-  const plazo = h("div", { hidden: true }, campo(["limite", "Fecha límite (opcional)", { type: "datetime-local", required: false, ayuda: "Al llegar la hora se recoge lo de quien no haya entregado." }]));
+  const plazo = h("div", { hidden: true }, campo(["limite", "Fecha límite (opcional)", { type: "datetime-local", required: false, ayuda: "Al llegar la hora se recoge lo de quien no haya entregado. Si su escritorio está parado, se recoge cuando lo inicie y queda señalado." }]));
   const recoge = campo(["recoge", "Recoger lo que haga cada persona", { type: "checkbox" }]); recoge.querySelector("input").addEventListener("change", (ev) => { plazo.hidden = !ev.target.checked; });
   const b = h("button", { type: "submit" }, "Repartir"), f = h("form", { onsubmit: async (ev) => {
     ev.preventDefault(); b.disabled = true; error.hidden = true; let id;
@@ -80,10 +80,10 @@ addEventListener("hashchange", () => { detalle = null; cargar(); });
 const REPARTO = { pendiente: ["En espera", ""], copiando: ["Enviando", "paso"], hecho: ["Recibido", "listo"], error: ["Error", "error"], sin: ["Sin escritorio", "error"] };
 function estadoEntrega(x, t) {
   if (["pendiente", "copiando"].includes(x.entrega)) return [x.entrega === "copiando" ? "Recogiendo" : "Se recogerá al iniciar", "paso"];
-  if (x.entrega === "hecho") return x.entrega_por === "limite" ? ["Recogido", "listo"] : t.limite && x.entrega_cuando > t.limite ? ["Fuera de plazo", "paso"] : ["Entregado", "listo"];
+  if (x.entrega === "hecho") return { al_acabar: ["Recogido al acabar el plazo", "listo"], tras_plazo: ["Recogido después del plazo", "paso"], tarde: ["Fuera de plazo", "paso"] }[x.como] || ["Entregado", "listo"];
   return { vacia: ["Carpeta vacía", ""], error: ["Error", "error"] }[x.entrega] || ["Sin entregar", ""];
 }
-const POR = { alumno: "Lo entregó", docente: "Lo recogiste", limite: "Al acabar el plazo" };
+const POR = { alumno: "Lo entregó", docente: "Lo recogiste", limite: "Lo recogió Pupitre" };
 function verTarea() {
   const t = detalle, vuelve = h("a", { class: "boton suave", href: "#tareas" }, "Todas las tareas");
   if (!t) return [cinta("Tarea", ""), h("p", { class: "cargando" }, "Cargando…")];
@@ -102,8 +102,10 @@ function verTarea() {
   cuadro(["Persona", "Archivos", ...(t.recoge ? ["Entrega", "Cuándo", "Contenido", ""] : [])], t.personas.map((x) => {
     const [r, rc] = REPARTO[x.reparto], [e, ec] = estadoEntrega(x, t), parado = x.reparto === "pendiente" && x.estado !== "listo";
     return [h("div", {}, h("strong", {}, x.nombre), h("div", { class: "tenue" }, x.grupo)), h("div", {}, h("span", { class: "chapa " + rc }, r), h("div", { class: "tenue" }, x.reparto_aviso || (parado ? "Llegará al iniciar su escritorio" : ""))),
-      ...(t.recoge ? [h("div", {}, h("span", { class: "chapa " + ec }, e), h("div", { class: "tenue" }, x.entrega_aviso)), h("div", { class: "tenue" }, x.entrega_cuando ? [cuando(x.entrega_cuando), h("div", {}, POR[x.entrega_por])] : "–"), x.n ? `${cuantos(x.n, "archivo", "archivos")}, ${mb(x.bytes)}` : "–",
-        h("td", { class: "fin" }, h("div", { class: "fila" }, x.entrega_cuando && h("a", { class: "redondo", href: `/api/tareas/${t.id}/entregas.zip?escritorio=${x.escritorio}`, download: "", "aria-label": "Descargar la de " + x.nombre, title: "Descargar la suya" }, icono("bajar")), x.reparto === "hecho" && x.estado && redondo("repite", "Volver a recoger la de " + x.nombre, () => intentar(() => orden("recoger", { escritorio: x.escritorio })))))] : [])];
+      ...(t.recoge ? [h("div", {}, h("span", { class: "chapa " + ec }, e), h("div", { class: "tenue" }, x.entrega_aviso || (x.como === "tras_plazo" && x.entrega_por === "limite" ? "Su escritorio estaba parado al acabar el plazo. Pudo cambiar algo antes de recogerlo." : ""))), h("div", { class: "tenue" }, x.entrega_cuando ? [cuando(x.entrega_cuando), h("div", {}, POR[x.entrega_por])] : "–"), x.n ? `${cuantos(x.n, "archivo", "archivos")}, ${mb(x.bytes)}` : "–",
+        h("td", { class: "fin" }, h("div", { class: "fila" }, x.entrega_cuando && h("a", { class: "redondo", href: `/api/tareas/${t.id}/entregas.zip?escritorio=${x.escritorio}`, download: "", "aria-label": "Descargar la de " + x.nombre, title: "Descargar la suya" }, icono("bajar")), x.reparto === "hecho" && x.estado && redondo("repite", "Volver a recoger la de " + x.nombre, () => x.entrega_cuando && (x.entrega_por !== "docente" || vencida(t))
+          ? confirmar("Sustituir la entrega de " + x.nombre, `${x.entrega_por === "alumno" ? "La entregó" : "Se recogió"} el ${cuando(x.entrega_cuando)}. Si la vuelves a recoger, esa se borra y queda la de ahora${vencida(t) ? ", señalada como recogida después del plazo" : ""}.`, "Sustituir", () => intentar(() => orden("recoger", { escritorio: x.escritorio, sustituir: true })))
+          : intentar(() => orden("recoger", { escritorio: x.escritorio })))))] : [])];
   }))];
 }
 function verTareas() {

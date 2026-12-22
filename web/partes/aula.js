@@ -6,9 +6,10 @@ import { verEmision } from "./emision.js";
 // Ámbito: a quién se dirige lo que se hace. «grupo:categoría/grupo» o «despliegue:id»
 const partir = (a) => { const i = a.indexOf(":"); return { tipo: a.slice(0, i), valor: a.slice(i + 1) }; };
 const delAlumnado = () => { const rol = new Map(datos.personas.map((p) => [p.id, p.rol])); return datos.escritorios.filter((e) => e.dueno !== yo.id && (rol.get(e.dueno) || "alumno") === "alumno"); };
+const suyos = (p) => [p.grupo, ...(p.secundarios || [])].filter(Boolean);
 export function ambitos() {
   const grupos = new Map();
-  for (const p of datos.personas) if (p.rol === "alumno" && p.grupo && (alMenos("gestor") || datos.docencia.includes(p.grupo))) grupos.set(p.categoria + "/" + p.grupo, p);
+  for (const p of datos.personas) if (p.rol === "alumno") for (const g of suyos(p)) if (alMenos("gestor") || datos.docencia.includes(g)) grupos.set(p.categoria + "/" + g, { grupo: g, categoria: p.categoria });
   const varias = datos.categorias.length > 1;
   return [...[...grupos].map(([v, p]) => ["grupo:" + v, varias ? `${p.grupo} (${datos.categorias.find((c) => c.id === p.categoria)?.nombre || p.categoria})` : p.grupo, "Grupos"]),
     ...datos.despliegues.filter((d) => !d.borrando).map((d) => ["despliegue:" + d.id, d.nombre, "Despliegues"])];
@@ -23,7 +24,7 @@ function actual() {
   const grupos = l.filter((x) => x[2] === "Grupos");
   return guardado === "" && grupos.length === 1 ? grupos[0][0] : "";
 }
-const dentro = (a, e) => { const { tipo, valor } = partir(a); return !a || (tipo === "grupo" ? e.categoria + "/" + e.grupo === valor : e.despliegue === valor); };
+export const dentro = (a, e) => { const { tipo, valor } = partir(a); return !a || (tipo === "grupo" ? suyos(datos.personas.find((p) => p.id === e.dueno) || e).some((g) => e.categoria + "/" + g === valor) : e.despliegue === valor); };
 
 // Acciones sobre una pantalla
 export const mirar = (e) => { location.href = "/consola?id=" + encodeURIComponent(e.id); };
@@ -76,7 +77,7 @@ function verAula() {
     mios.length > 1 && a ? h("details", { class: "menu", "data-k": "muestra" }, h("summary", { class: "boton suave" }, icono("mostrar"), "Mostrar mi pantalla", icono("baja")), h("div", {}, mios.map((e) => h("button", { onclick: () => mostrar(e, a) }, e.nombre))))
       : boton("mostrar", "Mostrar mi pantalla", "suave", () => mios[0] ? mostrar(mios[0], a) : avisar("Inicia antes un escritorio tuyo: es el que verá la clase.", true), sin || {}),
     boton("mensaje", "Mensaje", "suave", () => escribir("toda la clase", { ambito: { tipo, valor } }), sin || {}),
-    h("button", { class: "suave cuadro", "aria-label": "Pantalla completa", title: "Pantalla completa", onclick: () => document.fullscreenElement ? document.exitFullscreen() : app.firstChild.requestFullscreen() }, icono("abrir"))),
+    h("button", { class: "suave cuadro", "aria-label": "Pantalla completa", title: "Pantalla completa", onclick: () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen() }, icono("abrir"))),
   h("p", { class: "nota guia" }, "Al entrar en una pantalla solo miras. El alumnado sabe siempre que puedes verla, y ve tu nombre mientras estás dentro."),
   fijas.length > 0 && h("section", { class: "grupo" }, h("div", { class: "titular" }, h("h2", { class: "llano" }, "Fijadas")), h("div", { class: "aula t-l" }, fijas.map((e) => puesto(e, a, true)))),
   porGrupo(l).map(([g, es]) => h("section", { class: `grupo c${color(es[0])}` }, h("div", { class: "titular" }, h("h2", {}, g || "Sin grupo")), h("div", { class: "aula t-" + tamano }, es.filter((e) => !fijadas.has(e.id)).map((e) => puesto(e, a)))))];

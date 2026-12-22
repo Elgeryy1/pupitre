@@ -17,7 +17,7 @@ AVISO = 10 * 60
 class Horarios:
     def __init__(self, almacen, servicio, reservas):
         self.a, self.s, self.r = almacen, servicio, reservas
-        self.ahora = datetime.datetime.now
+        self.ahora, self.alcance = datetime.datetime.now, permisos.alcance       # alcance: el portal pone el suyo, que cuenta también los despliegues
 
     def gobierna(self, persona, x):
         return (permisos.alcanza(self.a, persona, x["persona"]) or x["ambito"] == "grupo" and self.r.lleva(persona, x["objeto"])
@@ -63,8 +63,7 @@ class Horarios:
         if horas[0] == horas[1]:
             raise Problema("Las dos horas no pueden ser iguales.")
         v = (nombre, ambito, objeto, "".join(str(x) for x in sorted(set(dias))), *horas, int(d.get("activo") is not False))
-        hoy, reloj = f"{self.ahora():%Y-%m-%d}", f"{self.ahora():%H:%M}"
-        hecho = [hoy if h and h <= reloj else "" for h in horas]        # lo de hoy que ya ha pasado no se hace al guardar
+        hecho = [f"{self.ultima(h):%Y-%m-%d}" if h else "" for h in horas]        # lo que ya ha pasado no se hace al guardar
         if i is None:
             return self.a.hacer("INSERT INTO horarios(nombre,ambito,objeto,dias,encender,apagar,activo,hecho_encender,hecho_apagar,persona,creado) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                                 *v, *hecho, persona["id"], time.time()).lastrowid
@@ -75,12 +74,56 @@ class Horarios:
         if x["ambito"] == "escritorio":
             return self.a.todos("SELECT e.*, p.nombre dueno_nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=? AND e.estado NOT IN('papelera','desechando')", x["objeto"])
         if x["ambito"] == "despliegue":
-            return self.a.todos("SELECT e.*, p.nombre dueno_nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.despliegue=? AND e.estado NOT IN('papelera','desechando') ORDER BY p.nombre", x["objeto"]) if self.hay_despliegues() else []
-        return self.a.todos("SELECT e.*, p.nombre dueno_nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE p.rol='alumno' AND p.categoria=? AND p.grupo=? AND e.estado NOT IN('papelera','desechando') "
-                            "ORDER BY p.nombre", *x["objeto"].split("/", 1))
+            propios, ajenos = self.grupos(x)
+            es = self.a.todos("SELECT e.*, p.nombre dueno_nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.despliegue=? AND e.estado NOT IN('papelera','desechando') ORDER BY p.nombre", x["objeto"]) if self.hay_despliegues() else []
+            return [e for e in es if not (g := permisos.grupos_de(self.a, e["dueno"])) & ajenos or g & propios] if ajenos else es
+        return self.del_grupo(self.a.uno("SELECT * FROM personas WHERE id=?", x["persona"]), x["objeto"])
+
+    def del_grupo(self, persona, objeto):
+        """Los del alumnado de un grupo a los que llega esa persona: de quien lo tiene como secundario, un docente solo lleva lo que le ha dado."""
+        if not persona:
+            return []
+        donde, args = self.alcance(persona)
+        return self.a.todos("SELECT e.*, p.nombre dueno_nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE p.rol='alumno' AND " + permisos.en_grupo()
+                            + f" AND e.estado NOT IN('papelera','desechando') AND {donde} ORDER BY p.nombre", objeto, *args)
+
+    def responsable(self, x):
+        return self.a.uno("SELECT * FROM personas WHERE id=?", x["persona"])
+
+    def grupos(self, x):
+        """De un despliegue, los grupos que quien puso el horario sigue llevando (él o, si es codocente, el responsable) y los que ya no."""
+        p, d = self.responsable(x), self.a.uno("SELECT p.* FROM personas p JOIN despliegues d ON d.dueno=p.id WHERE d.id=?", x["objeto"]) if self.hay_despliegues() else None
+        todos = {y["valor"] for y in self.a.todos("SELECT valor FROM despliegue_para WHERE despliegue=? AND con='grupo'", x["objeto"])} if self.hay_despliegues() else set()
+        propios = {g for g in todos if permisos.lleva_grupo(self.a, p, g) or permisos.lleva_grupo(self.a, d, g)}
+        return propios, todos - propios
+
+    def pausa(self, x):
+        """Por qué no hace nada, o «». Quien lo puso puede haber dejado de llevar el grupo: no se borra, y gestión puede pasarlo a otro docente."""
+        p = self.responsable(x)
+        if not p:
+            return "No tiene responsable."
+        if x["ambito"] == "grupo":
+            return "" if permisos.lleva_grupo(self.a, p, x["objeto"]) else f"{p['nombre']} ya no lleva {x['objeto'].partition('/')[2]}."
+        if x["ambito"] == "despliegue":
+            propios, ajenos = self.grupos(x)
+            return "" if self.lleva_despliegue(p, x["objeto"]) and (propios or not ajenos) else f"{p['nombre']} ya no lleva ese despliegue."
+        donde, args = self.alcance(p)
+        return "" if self.a.uno(f"SELECT 1 FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=? AND {donde}", x["objeto"], *args) else f"{p['nombre']} ya no lleva ese escritorio."
+
+    def pasar_a(self, persona, x, nuevo):
+        q = self.a.uno("SELECT * FROM personas WHERE id=? AND rol<>'alumno' AND activa=1", nuevo if type(nuevo) is int else 0)
+        if not q or not permisos.alcanza(self.a, persona, q["id"]):
+            raise Problema("Elige a una persona docente de tu categoría.")
+        if self.pausa({**x, "persona": q["id"]}):
+            raise Problema(f"{q['nombre']} no lleva eso. Asígnale antes el grupo o el despliegue.", 409)
+        self.a.hacer("UPDATE horarios SET persona=? WHERE id=?", q["id"], x["id"])
+        return q
+
+    def heredar(self, ambito, objeto, de, a):
+        self.a.hacer("UPDATE horarios SET persona=? WHERE ambito=? AND objeto=? AND persona=?", a, ambito, objeto, de)
 
     def toca(self, x, hoy):
-        return x["activo"] and str(hoy.weekday()) in x["dias"] and x["saltar"] != f"{hoy:%Y-%m-%d}" and f"{hoy:%Y-%m-%d}" not in self.festivos()
+        return x["activo"] and str(hoy.weekday()) in x["dias"] and x["saltar"] != f"{hoy:%Y-%m-%d}" and f"{hoy:%Y-%m-%d}" not in self.festivos() and not self.pausa(x)
 
     def festivos(self):
         return self.a.ajuste("festivos", [])
@@ -93,16 +136,20 @@ class Horarios:
         except (ValueError, TypeError):
             raise Problema("Escribe cada fecha como 2026-12-24.")
 
+    def ultima(self, reloj):
+        """La última vez que han sido esas horas: hoy o, si aún no han llegado, ayer."""
+        hoy = self.ahora()
+        t = hoy.replace(hour=int(reloj[:2]), minute=int(reloj[3:]), second=0, microsecond=0)
+        return t if t <= hoy else t - datetime.timedelta(days=1)
+
     def pasar(self):
         """Hace lo que toca. Cada orden se apunta antes de darla: si el portal cae, no se repite."""
         hoy = self.ahora()
-        dia, minuto = f"{hoy:%Y-%m-%d}", hoy.hour * 60 + hoy.minute
         for x in self.a.todos("SELECT * FROM horarios WHERE activo=1"):
-            if not self.toca(x, hoy):
-                continue
             for que in ("encender", "apagar"):
-                if x[que] and x["hecho_" + que] != dia and 0 <= minuto - (int(x[que][:2]) * 60 + int(x[que][3:])) <= TARDE:
-                    self.a.hacer(f"UPDATE horarios SET hecho_{que}=? WHERE id=?", dia, x["id"])
+                t = x[que] and self.ultima(x[que])          # puede ser de anoche: el portal vuelve pasada la medianoche
+                if t and x["hecho_" + que] != f"{t:%Y-%m-%d}" and hoy - t < datetime.timedelta(minutes=TARDE + 1) and self.toca(x, t):
+                    self.a.hacer(f"UPDATE horarios SET hecho_{que}=? WHERE id=?", f"{t:%Y-%m-%d}", x["id"])
                     self.orden(x, que, hoy)
 
     def orden(self, x, que, hoy):

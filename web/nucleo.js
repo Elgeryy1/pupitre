@@ -24,6 +24,7 @@ export const ganchos = {
   cuenta: [],     // () => nodos                         apartados de «Mi cuenta»
   puerta: [],     // async (respuesta de /api/yo) => true si ha pintado otra página en lugar de la entrada o del portal
   entrada: [],    // async () => nodos                   debajo del formulario de entrada
+  acceso: [],     // () => nodos                         apartados de «Acceso»
   datos: [],      // () => void                          tras cada actualización del estado
 };
 export const junta = (g, ...a) => ganchos[g].flatMap((f) => f(...a) || []);
@@ -44,10 +45,27 @@ export function h(etiqueta, props = {}, ...hijos) {
   e.append(...hijos.flat(3).filter((x) => x != null && x !== false));
   return e;
 }
-export function avisar(texto, mal = false) {
-  const e = h("div", { class: mal ? "mal" : null }, texto);
-  avisos.append(e); setTimeout(() => e.remove(), mal ? 8000 : 4500);
+// Avisos. Van en la capa de arriba, sobre la pantalla completa, y dentro del diálogo abierto si lo hay: fuera de él, o de lo que esté a pantalla completa, no se podrían pulsar.
+function alFrente() {
+  if (!avisos) return;
+  const donde = [...document.querySelectorAll("dialog[open]")].at(-1) || document.body;
+  if (avisos.parentNode !== donde) donde.append(avisos);
+  if (!avisos.showPopover) return;
+  if (avisos.matches(":popover-open")) avisos.hidePopover();
+  if (avisos.childElementCount) avisos.showPopover();
 }
+document.addEventListener("fullscreenchange", alFrente);
+export const errores = [];                  // los últimos, para poder releerlos: [hora, texto]
+export function avisar(texto, mal = false) {
+  const quitar = () => { e.remove(); alFrente(); }, e = h("div", { class: mal ? "mal" : null }, h("span", {}, texto), mal && h("button", { type: "button", "aria-label": "Cerrar el aviso", title: "Cerrar", onclick: quitar }, icono("cierra")));
+  if (mal) {                                // un error se queda hasta que se cierra; el mismo dos veces no ocupa dos sitios
+    errores.unshift([new Date(), texto]); errores.length = Math.min(errores.length, 20);
+    const l = [...avisos.querySelectorAll(".mal")]; for (const x of l) if (x.textContent === texto) x.remove();
+    [...avisos.querySelectorAll(".mal")].slice(0, -2).forEach((x) => x.remove());
+  } else setTimeout(quitar, 4500);
+  alFrente(); avisos.append(e); alFrente();
+}
+export const verErrores = () => { avisos.querySelectorAll(".mal").forEach((x) => x.remove()); const d = dialogo("Últimos errores", h("div", { class: "previa" }, errores.map(([t, x]) => h("p", { class: "nota mal" }, h("strong", {}, t.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })), " ", x))), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar"))); };
 export async function api(ruta, metodo = "GET", cuerpo) {
   let r;
   try {
@@ -63,6 +81,7 @@ export async function api(ruta, metodo = "GET", cuerpo) {
 export async function intentar(f, bien) {
   try { const d = await f(); if (bien) avisar(bien); await refrescar(); return d; } catch (e) { avisar(e.message, true); }
 }
+export const nombreGrupo = (g) => datos.categorias.length > 1 ? `${g.nombre} (${datos.categorias.find((c) => c.id === g.categoria)?.nombre || g.categoria})` : g.nombre;
 export const gb = (mib) => (mib / 1024).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB";
 export const logo = () => h("div", { class: "logo" }, marca(), "Pupitre");
 
@@ -94,9 +113,38 @@ export function formulario(campos, boton, enviar, extra) {
   return f;
 }
 export function dialogo(titulo, ...contenido) {
-  const d = h("dialog", { "aria-label": titulo, onclose: () => d.remove() }, h("h2", {}, titulo), ...contenido);
-  document.body.append(d); d.showModal(); return d;
+  const d = cuidar(h("dialog", { "aria-label": titulo }, h("h2", {}, titulo), ...contenido), () => {});
+  document.body.append(d); d.showModal(); alFrente(); return d;
 }
+// Escape no tira lo escrito sin preguntar. Se quita además el cierre propio del navegador, porque con un segundo Escape no deja impedirlo.
+export function cuidar(d, alCerrar) {
+  let escrito = false, preguntando = false;
+  const pregunta = () => {
+    if (preguntando || "fijo" in d.dataset) return;
+    preguntando = true;
+    const x = dialogo("¿Descartar lo que has escrito?", h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => x.close() }, "Seguir escribiendo"), h("button", { class: "peligro", onclick: () => { x.close(); d.close(); } }, "Descartar")));
+    x.addEventListener("close", () => { preguntando = false; });
+  };
+  const tecla = (ev) => {
+    if (ev.key !== "Escape" || ev.isComposing || !(escrito || "fijo" in d.dataset) || [...document.querySelectorAll("dialog[open]")].at(-1) !== d) return;
+    ev.preventDefault(); pregunta();
+  };
+  d.addEventListener("input", (ev) => { if (ev.target.type !== "radio") { escrito = true; d.setAttribute("closedby", "none"); } });      // cambiar de pestaña no es escribir
+  d.addEventListener("cancel", (ev) => { if (ev.target === d && (escrito || "fijo" in d.dataset)) { ev.preventDefault(); pregunta(); } });
+  d.addEventListener("close", (ev) => {
+    if (ev.target !== d) return;
+    if ("fijo" in d.dataset && d.isConnected) return d.showModal();
+    document.removeEventListener("keydown", tecla); alFrente(); d.remove(); alCerrar();
+  });
+  document.addEventListener("keydown", tecla); return d;
+}
+// Lo que enseña no se puede volver a ver: solo se cierra con su botón, y aguanta aunque caduque la sesión.
+export function dialogoFijo(boton, titulo, ...contenido) {
+  const cerrar = () => { delete d.dataset.fijo; d.close(); }, pie = contenido.at(-1);
+  pie.append(h("button", { onclick: cerrar }, boton));
+  const d = dialogo(titulo, ...contenido); d.dataset.fijo = ""; d.setAttribute("closedby", "none"); return d;
+}
+export function quitarDialogos() { for (const d of document.querySelectorAll("dialog:not([data-fijo])")) d.close(); if (!yo) errores.length = 0; }
 export function pedir(titulo, texto, campos, boton, enviar) {
   const f = formulario(campos, boton, async (v) => { await enviar(v); d.close(); refrescar(); }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"));
   const d = dialogo(titulo, texto && h("p", { class: "tenue" }, texto), f);
@@ -105,16 +153,16 @@ export function confirmar(titulo, texto, boton, hacer) {
   const d = dialogo(titulo, h("p", {}, texto), h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cancelar"),
     h("button", { class: "fuerte", onclick: async () => { d.close(); await hacer(); } }, boton)));
 }
-export function credenciales(personas) {
-  const nuevas = personas.filter((p) => p.clave);
-  if (!nuevas.length) return avisar("Todas esas personas ya tenían cuenta. No se han cambiado sus contraseñas.");
-  const d = dialogo(nuevas.length > 1 ? "Cuentas creadas" : "Contraseña temporal",
-    h("p", {}, "Guárdalas ahora: no se vuelven a mostrar. Cada persona la cambiará al entrar por primera vez en ", h("strong", {}, location.host), "."),
+// fallos: lo que no ha salido bien al crearlas, una frase por persona
+export function credenciales(personas, fallos = []) {
+  const nuevas = personas.filter((p) => p.clave), mal = fallos.length > 0 && h("div", { class: "nota mal" }, h("strong", {}, "No se ha podido completar todo:"), h("ul", {}, fallos.map((x) => h("li", {}, x))));
+  if (!nuevas.length) return mal ? dialogo("Clase a medias", mal, h("div", { class: "fila pie" }, h("button", { onclick: (ev) => ev.target.closest("dialog").close() }, "Entendido"))) : avisar("Todas esas personas ya tenían cuenta. No se han cambiado sus contraseñas.");
+  dialogoFijo("Ya las he guardado", nuevas.length > 1 ? "Cuentas creadas" : "Contraseña temporal",
+    h("p", {}, "Guárdalas ahora: no se vuelven a mostrar. Cada persona la cambiará al entrar por primera vez en ", h("strong", {}, location.host), "."), mal,
     h("div", { class: "tabla" }, h("table", {}, h("thead", {}, h("tr", {}, ["Nombre", "Usuario", "Contraseña"].map((t) => h("th", {}, t)))),
       h("tbody", {}, nuevas.map((p) => h("tr", {}, h("td", {}, p.nombre), h("td", {}, h("code", {}, p.usuario)), h("td", {}, h("code", {}, p.clave))))))),
     h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => window.print() }, "Imprimir"),
-      h("button", { class: "suave", onclick: () => descargar("claves.csv", csv([["usuario", "nombre", "grupo", "clave temporal"], ...nuevas.map((p) => [p.usuario, p.nombre, p.grupo || "", p.clave])])) }, "Descargar CSV"), h("button", { onclick: () => d.close() }, "Ya las he guardado")));
-  d.addEventListener("cancel", (ev) => ev.preventDefault());      // Escape no las hace desaparecer sin querer
+      h("button", { class: "suave", onclick: () => descargar("claves.csv", csv([["usuario", "nombre", "grupo", "clave temporal"], ...nuevas.map((p) => [p.usuario, p.nombre, p.grupo || "", p.clave])])) }, "Descargar CSV")));
 }
 // Con la marca que Excel necesita para las tildes. Lo que parece una fórmula sale como texto.
 export const csv = (filas) => "\ufeff" + filas.map((f) => f.map((x) => `"${String(x ?? "").replace(/^[=+\-@\t\r\n]/, "'$&").replaceAll('"', '""')}"`).join(";")).join("\r\n") + "\r\n";
@@ -153,11 +201,11 @@ export function descargar(nombre, contenido, tipo = "text/csv;charset=utf-8") {
 export function compartir(titulo, actual, guardar) {
   const tiene = (con, valor = "") => actual.some((x) => x.con === con && x.valor === String(valor)), marcas = [];
   const casilla = (con, valor, texto) => { const i = h("input", { type: "checkbox", checked: tiene(con, valor) }); marcas.push([i, con, String(valor)]); return h("label", { class: "casilla" }, i, texto); };
-  const grupos = [...new Map(datos.personas.filter((p) => p.grupo).map((p) => [p.categoria + "/" + p.grupo, p])).entries()], varias = datos.categorias.length > 1;
+  const grupos = [...new Map([...datos.personas.filter((p) => p.grupo).map((p) => ({ clave: p.categoria + "/" + p.grupo, nombre: p.grupo, categoria: p.categoria })), ...datos.grupos].map((g) => [g.clave, g])).values()];
   const apartado = (t, l) => l.length > 0 && h("fieldset", {}, h("legend", {}, t), l), error = h("p", { class: "nota mal", role: "alert", hidden: true });
   const d = dialogo(titulo, h("div", { class: "comparte" },
     yo.rol === "admin" && casilla("todos", "", "Todo el mundo"), yo.rol === "admin" && apartado("Por tipo de cuenta", ["gestor", "docente", "alumno"].map((r) => casilla("rol", r, ROL[r]))),
-    apartado("Categorías", datos.categorias.map((c) => casilla("categoria", c.id, c.nombre))), apartado("Grupos", grupos.map(([k, p]) => casilla("grupo", k, varias ? `${p.grupo} (${datos.categorias.find((c) => c.id === p.categoria)?.nombre || p.categoria})` : p.grupo))),
+    apartado("Categorías", datos.categorias.map((c) => casilla("categoria", c.id, c.nombre))), apartado("Grupos", grupos.map((g) => casilla("grupo", g.clave, nombreGrupo(g)))),
     apartado("Personas", datos.personas.filter((p) => p.id !== yo.id).map((p) => casilla("persona", p.id, `${p.nombre} (${p.usuario})`)))), error,
   h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cancelar"), h("button", { onclick: async (ev) => {
     ev.target.disabled = true;

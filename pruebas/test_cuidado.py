@@ -8,7 +8,7 @@ from vdi.partes import cuidado
 from pruebas import servicios
 from pruebas.test_portal import Caso as Base
 
-GIB, HUELLA = 2**30, (3, "99ac8e9fb4019f27")        # (ESQUEMA, huella de tablas y columnas)
+GIB, HUELLA = 2**30, (3, "8aeed2593ebc8b6d")        # (ESQUEMA, huella de tablas y columnas)
 
 
 def pantallazo(liso=False):

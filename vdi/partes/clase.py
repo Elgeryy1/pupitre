@@ -6,7 +6,7 @@ from .. import aula, despliegues, tareas, web
 
 class Modulo(despliegues.Despliegues, aula.Aula, tareas.Tareas, Parte):
     esquema = despliegues.ESQUEMA + aula.ESQUEMA + tareas.ESQUEMA
-    columnas = despliegues.COLUMNAS
+    columnas = {**despliegues.COLUMNAS, **tareas.COLUMNAS}
     cada, galleta = 2, web.GALLETA
     cuerpo = staticmethod(web.cuerpo)
 

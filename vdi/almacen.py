@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS registro(id INTEGER PRIMARY KEY, cuando REAL NOT NULL
   persona INTEGER, rol TEXT, categoria TEXT);
 """
 DURACION = 12 * 3600
+DESACTIVADA = "Tu cuenta está desactivada. Pregunta a tu docente o a quien gestiona las cuentas."
 
 
 class Problema(Exception):
@@ -224,7 +225,9 @@ class Almacen:
     def comprobar(self, usuario, clave):
         p = self.uno("SELECT * FROM personas WHERE usuario=?", usuario if isinstance(usuario, str) else "")
         valida = coincide(clave if isinstance(clave, str) else "", p["clave"] if p else SENUELO)
-        return p if p and valida and p["activa"] else None
+        if p and valida and not p["activa"]:
+            raise Problema(DESACTIVADA, 401)        # con la contraseña bien no se descubre nada, y así no prueba hasta quedar frenado
+        return p if p and valida else None
 
     # Sesiones: en disco solo queda la huella
     def abrir_sesion(self, persona):

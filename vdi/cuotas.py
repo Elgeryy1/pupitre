@@ -88,9 +88,11 @@ class Cuotas:
         donde, args = ("p.categoria=? AND p.grupo=?", [categoria, grupo]) if ambito == "grupo" else ("p.categoria=?", [categoria])
         return {**self._uso(donde, args, "1", menos), "personas": self.a.uno(f"SELECT COUNT(*) n FROM personas p WHERE {donde}", *args)["n"]}
 
-    def conjuntos(self, categoria, grupo, menos=""):
-        """(a quién nombra, límites, uso) de su grupo y su categoría, solo si tienen límites."""
+    def conjuntos(self, categoria, grupo, menos="", de=None):
+        """(a quién nombra, límites, uso) de su grupo y su categoría, solo si tienen límites. de: sin los que ya son también de esa persona."""
         for ambito, clave, nombre in (("grupo", f"{categoria}/{grupo}", f"el grupo {grupo}"), ("categoria", categoria, "la categoría")):
+            if de and de["categoria"] == categoria and (ambito == "categoria" or de["grupo"] == grupo):
+                continue
             if (ambito == "categoria" or grupo) and (lim := self.leer("limite-" + ambito, clave)):
                 yield nombre, lim, self.uso_conjunto(ambito, categoria, grupo, menos)
 
@@ -123,6 +125,18 @@ class Cuotas:
         for nombre, lim, uso in self.conjuntos(dueno["categoria"], dueno["grupo"]):
             if lim.get("disco") is not None and uso["disco"] + mas > lim["disco"]:
                 raise Problema(f"No cabe más disco: {nombre} tiene un máximo de {lim['disco']} GB.", 409)
+
+    def recibir(self, dueno, es, propios, de):
+        """Escritorios de «de» que pasan a otra persona, todos o ninguno. Los que no son «propios» se los da alguien y no gastan su cuota."""
+        if dueno["rol"] == "admin":
+            return
+        suya = {k: v for k, (v, _) in self.de(dueno).items()}
+        for nombre, lim, uso, l in ((dueno["nombre"], suya, self.uso(dueno), propios), *((*x, es) for x in self.conjuntos(dueno["categoria"], dueno["grupo"], de=de))):
+            gigas = sum(max(e["disco"], e["disco_gb"]) + e["disco2_gb"] for e in l)       # como GIGAS
+            if l and lim.get("escritorios") is not None and uso["escritorios"] + len(l) > lim["escritorios"]:
+                raise Problema(f"No {'cabe' if len(l) == 1 else 'caben'}: el máximo para {nombre} es de {plural(lim['escritorios'], 'escritorio', 'escritorios')} y ya tiene {uso['escritorios']}.", 409)
+            if gigas and lim.get("disco") is not None and uso["disco"] + gigas > lim["disco"]:
+                raise Problema(f"No cabe tanto disco: el máximo para {nombre} es de {lim['disco']} GB, ya usa {uso['disco']} y se añadirían {gigas}.", 409)
 
     def encender(self, e):
         p = self.a.uno("SELECT * FROM personas WHERE id=?", e["dueno"])

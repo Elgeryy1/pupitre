@@ -173,9 +173,12 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         self.s.marcar(i, "papelera")
 
     def mias(self, persona):
-        """Lo que cada quien ve: lo de su alcance; el alumnado, solo lo que ha tirado por su cuenta."""
+        """Lo que cada quien ve: lo de su alcance y lo que ha tirado de otras personas de su categoría (sus despliegues llegan más allá
+        de sus grupos). El alumnado, solo lo que ha tirado por su cuenta."""
         donde, args = permisos.alcance(persona)
-        return (f"({donde}) AND x.quien=?", [*args, persona["id"]]) if persona["rol"] == "alumno" else (donde, args)
+        if persona["rol"] == "alumno":
+            return f"({donde}) AND x.quien=?", [*args, persona["id"]]
+        return f"({donde} OR x.quien=? AND p.categoria=?)", [*args, persona["id"], persona["categoria"]]
 
     def en_papelera(self, persona, *una):
         donde, args = self.mias(persona)
@@ -529,13 +532,17 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         ve = [e for e in vivos if e["dueno"] in mios]
         return ve, len(vivos) - len(ve), len(todos) - len(vivos)
 
+    def despliegues_con(self, persona, t):
+        c = self.p.por_nombre.get("clase")
+        return c.con_plantilla(persona, t["id"]) if c else ([], 0)
+
     async def plantilla_detalle(self, r):
         """Quién usa una plantilla, con quién se comparte y sus versiones."""
         t, p = self.mandada(r, False), r[PERSONA]
         ve, mas, tirados = self.usos(p, t)
-        v = (await self.discos()).get(t["volumen"], {})
+        v, (despliegues, ajenos) = (await self.discos()).get(t["volumen"], {}), self.despliegues_con(p, t)
         dueno = self.a.uno("SELECT nombre, categoria FROM personas WHERE id=?", t["dueno"]) if t["dueno"] else None
-        return web.json_response({"compartido": permisos.compartido_con(self.a, "plantilla", t["id"]), "escritorios": ve, "otros": mas, "papelera": tirados,
+        return web.json_response({"compartido": permisos.compartido_con(self.a, "plantilla", t["id"]), "escritorios": ve, "otros": mas, "papelera": tirados, "despliegues": despliegues, "despliegues_otros": ajenos,
                                   "iguales": [x["nombre"] for x in self.a.todos("SELECT nombre FROM plantillas WHERE volumen=? AND id<>? AND estado='lista'", t["volumen"], t["id"])],
                                   "ocupado": v.get("ocupado", 0), "capacidad": v.get("capacidad", 0),
                                   "dueno_nombre": dueno and dueno["nombre"], "horas": self.horas((dueno or p)["categoria"])})
@@ -580,6 +587,15 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
             raise Problema("Revisa la memoria y los procesadores.")
         return ram, cpu
 
+    def sin_despliegues(self, persona, t, vistos=None):
+        """Un despliegue sin su plantilla no puede dar escritorios a quien llegue después. vistos: de cuántos se ha avisado ya; None, no vale con avisar."""
+        suyos, otros = self.despliegues_con(persona, t)
+        if otros:
+            raise Problema(f"La necesita{'n' if otros > 1 else ''} {otros} {'despliegues de otras personas' if otros > 1 else 'despliegue de otra persona'}. Puedes ocultarla.", 409)
+        if len(suyos) != (vistos or 0):
+            raise Problema(f"La usa{'n' if len(suyos) > 1 else ''} {'los despliegues' if len(suyos) > 1 else 'el despliegue'} {', '.join(f'«{x}»' for x in suyos[:5])}: sin ella no podrán dar más escritorios. "
+                           + ("Quítala antes de ahí." if vistos is None else "Revisa cuáles y vuelve a intentarlo.") if suyos else "Ya no la usa ningún despliegue. Vuelve a intentarlo.", 409)
+
     async def plantilla_convertir(self, r):
         """Convierte una plantilla en escritorio: ram (MB), cpu."""
         d, t, p = await cuerpo(r), self.mandada(r), r[PERSONA]
@@ -588,6 +604,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
             raise Problema("La plantilla de fábrica no se puede convertir.", 409)
         if self.a.uno("SELECT 1 FROM escritorios WHERE plantilla=?", t["id"]):
             raise Problema("Hay escritorios que usan esta plantilla, quizá en la papelera. No se puede convertir.", 409)
+        self.sin_despliegues(p, t)
         # El disco de la plantilla sigue debajo, escondido: así el escritorio nuevo también se puede restaurar.
         e = self.s.crear(t["nombre"], p["id"], t["id"], ram, cpu, "internet", False, p, d)
         self.a.hacer("UPDATE plantillas SET estado='convertida' WHERE id=?", t["id"])
@@ -656,7 +673,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         return web.json_response({"ok": True})
 
     async def plantilla_borrar(self, r):
-        """Sin «arrastrar», solo si no la usa nadie. Con él van también sus escritorios, y tienen que ser tantos como se enseñaron."""
+        """Sin «arrastrar», solo si no la usa nadie. Con él van también sus escritorios, y tienen que ser tantos como se enseñaron. Igual con «despliegues»."""
         d, p = await cuerpo(r) if r.method == "POST" else {}, r[PERSONA]
         t = self.mandada(r)
         if t["id"] == FABRICA:
@@ -666,6 +683,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
             raise Problema(f"La usan {otros} escritorios de personas que no gestionas.", 409)
         if len(ve) != d.get("arrastrar", 0):
             raise Problema("Hay escritorios que usan esta plantilla. Revisa cuáles y vuelve a intentarlo.", 409)
+        self.sin_despliegues(p, t, d.get("despliegues", 0))
         for e in ve:
             self.s.libre(e["id"])
         # Todo queda apuntado de una vez. Si no se conserva nada, entra ya caducado y la limpieza lo borra.
@@ -746,6 +764,8 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
                 ts.append({"id": t["id"], "nombre": t["nombre"], "estado": t["estado"], "comparte": ya, "ocupado": 0 if ya else mide(t["volumen"])})
                 contados.add(t["volumen"])
         res = {"escritorios": es, "plantillas": ts, "disco": await asyncio.to_thread(self.m.espacio)}
+        for x in self.s.partes:
+            x.al_medir(p, res, mide)
         if p["rol"] == "admin":
             res["versiones"] = sum(mide(x["volumen"]) for x in self.a.todos("SELECT volumen FROM sobrantes WHERE volumen NOT IN(SELECT volumen FROM plantillas)"))
             res["pupitre"] = sum(v["ocupado"] for n, v in discos.items() if n.startswith(self.m.prefijo + "-") or n in contados)

@@ -1,5 +1,5 @@
 import { icono } from "../dibujos.js";
-import { ROL, alMenos, api, avisar, boton, cinta, confirmar, cuadro, cuando, datos, dialogo, formulario, ganchos, h, intentar, junta, menuDe, nuevaClave, pintar, puerta, refrescar, reiniciar, repetida, vacio, yo } from "../nucleo.js";
+import { ROL, alMenos, api, avisar, boton, cinta, confirmar, cuadro, cuando, datos, dialogo, dialogoFijo, formulario, ganchos, h, intentar, junta, menuDe, nuevaClave, pintar, puerta, refrescar, reiniciar, repetida, vacio, yo } from "../nucleo.js";
 
 // Piezas de esta parte
 const POR_ROL = [["alumno", "Alumnado"], ["docente", "Docente"], ["gestor", "Gestión"], ["admin", "Administración"]];
@@ -175,7 +175,7 @@ const PERMISO = { lectura: ["Solo mirar", "Ve escritorios, pantallas y tareas. N
 const nuevaApi = () => ventana("Nueva clave de API", "Deja que un programa tuyo use el portal en tu nombre. No se la pases a nadie.", [["nombre", "Para qué es", { maxlength: 40, placeholder: "Por ejemplo, encender el aula a las 8" }],
   ["permiso", "Qué puede hacer", { opciones: Object.entries(PERMISO).map(([v, [t]]) => [v, t]), value: "asistente", ayuda: Object.values(PERMISO).map(([t, que]) => `${t}: ${que[0].toLowerCase()}${que.slice(1)}`).join(" ") }], ["dias", "Caduca en", { opciones: [["7", "7 días"], ["30", "30 días"], ["90", "90 días"], ["365", "Un año"]], value: "30" }], claveMia], "Crear clave", async (d) => {
   const r = await api("acceso/claves", "POST", { ...d, dias: +d.dias }); olvida("claves");
-  setTimeout(() => { const x = dialogo("Clave de API", h("p", {}, "Guárdala ahora: no se vuelve a mostrar."), h("p", {}, largo(r.clave)), h("div", { class: "fila pie" }, h("button", { onclick: () => x.close() }, "Ya la he guardado"))); }, 50);
+  setTimeout(() => { dialogoFijo("Ya la he guardado", "Clave de API", h("p", {}, "Guárdala ahora: no se vuelve a mostrar."), h("p", {}, largo(r.clave)), h("div", { class: "fila pie" })); }, 50);
 }, { libres: ["clave"] });
 function verApi() {
   const l = pide("claves", "acceso/claves"), rutas = pide("rutas", "acceso/rutas");
@@ -206,7 +206,7 @@ ganchos.cuenta.push(() => {
 });
 const llevar = (conClave) => ventana("Llevar lo mío a otra cuenta", "Se crea un código que vale una hora y una sola vez. Quien lo tenga puede quedarse con tus escritorios y plantillas.", conClave, "Crear código", async (v) => {
   const r = await api("acceso/mudanza/salida", "POST", v);
-  setTimeout(() => { const d = dialogo("Código para la otra cuenta", h("p", {}, largo(r.codigo)), h("p", { class: "tenue" }, "Cópialo y apaga tus escritorios. Después entra con la otra cuenta y pulsa «Traer» en «Mi cuenta»."), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Ya lo he copiado"))); }, 50);
+  setTimeout(() => { dialogoFijo("Ya lo he copiado", "Código para la otra cuenta", h("p", {}, largo(r.codigo)), h("p", { class: "tenue" }, "Cópialo y apaga tus escritorios. Después entra con la otra cuenta y pulsa «Traer» en «Mi cuenta»."), h("div", { class: "fila pie" })); }, 50);
 });
 const traer = () => ventana("Traer lo de otra cuenta", "Escribe el código que has creado desde la otra cuenta.", [["codigo", "Código", { autocomplete: "off", autocapitalize: "none", maxlength: 60 }]], "Seguir", async ({ codigo }) => {
   const r = await api("acceso/mudanza/mirar", "POST", { codigo }), n = r.escritorios.length + r.plantillas.length;
@@ -294,7 +294,7 @@ function verAcceso() {
         h("button", { class: "suave", onclick: () => ventana("Condiciones de uso", null, [["texto", "Texto", { filas: 12 }], ["activas", "Pedir que las acepten", { type: "checkbox", checked: true }], ...(c.condiciones.version ? [["repetir", "Volver a pedírselo a quien ya las aceptó, si cambia el texto", { type: "checkbox", checked: true }]] : [])], "Guardar", (v) => guardarAjuste("condiciones", v), { valores: { texto: c.condiciones.texto, ...(c.condiciones.version ? { activas: c.condiciones.activas } : {}) }, libres: ["texto"] }) }, c.condiciones.texto ? "Cambiar" : "Escribir")),
       caja("Mantenimiento", m.global || m.categorias.length ? h("span", { class: "chapa paso" }, m.global ? "Todo parado" : "Parcial") : h("span", { class: "chapa" }, "Desactivado"), m.global ? "Solo entra administración y no se inician escritorios." : m.categorias.length ? `Solo entra administración en: ${m.categorias.map(categoria).join(", ")}.` : "Para trabajar en el servidor sin nadie dentro. Los escritorios en marcha no se apagan.",
         h("button", { class: "suave", onclick: () => ventana("Modo mantenimiento", "Quien esté dentro sale al momento. Administración sigue entrando.", [["global", "Todo el portal, y sin iniciar escritorios", { type: "checkbox" }], ...(varias() ? datos.categorias.map((x) => ["cat " + x.id, `Solo la categoría ${x.nombre}`, { type: "checkbox", checked: m.categorias.includes(x.id) }]) : []), ["texto", "Mensaje (opcional)", { filas: 2, placeholder: "Volvemos a las 10" }]], "Guardar",
-          (v) => guardarAjuste("mantenimiento", { global: v.global, texto: v.texto, categorias: datos.categorias.filter((x) => v["cat " + x.id]).map((x) => x.id) }), { valores: { global: m.global, texto: m.texto }, libres: ["texto"] }) }, "Cambiar")))];
+          (v) => guardarAjuste("mantenimiento", { global: v.global, texto: v.texto, categorias: datos.categorias.filter((x) => v["cat " + x.id]).map((x) => x.id) }), { valores: { global: m.global, texto: m.texto }, libres: ["texto"] }) }, "Cambiar"))), junta("acceso")];
 }
 
 const alEntrar = (...c) => () => { for (const k of c) delete listas[k]; };

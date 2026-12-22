@@ -4,8 +4,9 @@ from aiohttp import web
 from .. import externos, permisos, tls
 from ..acceso_avisos import Avisos
 from ..acceso_cuentas import PERMISOS, Cuentas, entero
-from ..almacen import EXTERNA, Problema, texto
+from ..almacen import DESACTIVADA, EXTERNA, Problema, texto
 from ..correo import direccion as correo_valido
+from ..csvs import llano
 from ..externos import GOOGLE, Oidc, Saml, direccion_segura
 from ..web import PERSONA, cuerpo, en_persona, segura, solo
 from . import Parte
@@ -142,6 +143,20 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
                 except Problema as err:
                     log.warning("metadatos de «%s»: %s", v["nombre"], err)
 
+    def al_cambiar_grupo(self, categoria, viejo, nuevo):
+        """Si las claves de registro y las reglas de los directorios siguieran con el nombre de antes, ese grupo volvería a aparecer."""
+        de = "grupo=? AND persona IN(SELECT id FROM personas WHERE categoria=?)"
+        if not nuevo:
+            self.a.hacer("DELETE FROM inscripciones WHERE categoria=? AND grupo=?", categoria, viejo)
+            self.a.hacer("DELETE FROM docencia_externa WHERE " + de, viejo, categoria)
+            return
+        self.a.hacer("UPDATE inscripciones SET grupo=? WHERE categoria=? AND grupo=?", nuevo, categoria, viejo)
+        self.a.hacer("UPDATE OR REPLACE docencia_externa SET grupo=? WHERE " + de, nuevo, viejo, categoria)
+        for v in self.proveedores():
+            aj, otro = v["ajustes"], lambda g: nuevo if g and llano(g) == llano(viejo) else g
+            if aj["categoria"] == categoria and not aj["categoria_atributo"]:       # con varias categorías, la regla vale también para el grupo de las otras
+                self._ajustes_de(v["id"], {**aj, "grupo": otro(aj["grupo"]), "reglas": [{**x, "grupo": otro(x["grupo"])} for x in aj["reglas"]]})
+
     def al_cambiar_categoria(self, p, nueva):
         self.a.hacer("DELETE FROM docencia_externa WHERE persona=?", p["id"])
 
@@ -255,6 +270,10 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
             if self.a.hacer("INSERT OR IGNORE INTO docencia VALUES(?,?)", pid, g).rowcount == 1:
                 self.a.hacer("INSERT INTO docencia_externa VALUES(?,?)", pid, g)
 
+    def _toca(self, cfg, ident):
+        cat, grupo, rol, docencia = externos.repartir(cfg, ident, self.a.todos("SELECT * FROM categorias"))
+        return cat, self.p.s.nombre_grupo(cat, grupo, vacio=True), rol, [self.p.s.nombre_grupo(cat, g) for g in docencia]
+
     async def reconocer(self, v, ident):
         """La persona de esa identidad: la que ya tenía, puesta al día, o una nueva si hay alta automática. None si no hay cuenta."""
         cfg, p = v["ajustes"], self._de_identidad(v["id"], ident["externo"])
@@ -263,7 +282,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
             return None
         if p and not p["activa"]:
             return p
-        cat, grupo, rol, docencia = externos.repartir(cfg, ident, self.a.todos("SELECT * FROM categorias")) if not p or cfg["recalcular"] else externos.comprobar_dominio(cfg, ident) or (None,) * 4
+        cat, grupo, rol, docencia = self._toca(cfg, ident) if not p or cfg["recalcular"] else externos.comprobar_dominio(cfg, ident) or (None,) * 4
         if not p:
             for x in self.p.partes:
                 x.antes_de_crear(self.a.uno("SELECT * FROM personas WHERE rol='admin' ORDER BY id LIMIT 1"), "persona", {"rol": rol, "grupo": grupo, "categoria": cat, "nombre": ident["nombre"], "usuario": ident["usuario"]})
@@ -278,6 +297,16 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
             p = self.a.uno("SELECT * FROM personas WHERE id=?", pid)
             self.a.anotar(p["usuario"], f"Cuenta creada al entrar con {v['nombre']} ({rol})")
         elif cfg["recalcular"]:
+            if cat != p["categoria"] and self.p.por_nombre["personas"].de_baja("categoria", cat):
+                raise Problema("Tu categoría se está eliminando. Avisa a quien gestiona las cuentas.", 409)
+            if (cat, grupo) != (p["categoria"], p["grupo"]):
+                try:
+                    self.p.por_nombre["personas"].cuotas.personas(cat, grupo, solo_grupo=cat == p["categoria"])
+                except Problema as err:
+                    self.a.anotar(p["usuario"], f"{v['nombre']} no puede pasar su cuenta a {cat}, {grupo or 'sin grupo'}. {err}")
+                    if cat != p["categoria"]:       # donde estaba ya no le toca: como a una cuenta nueva sin sitio, se le dice y no entra
+                        raise
+                    grupo = p["grupo"]              # otro grupo de los suyos: sigue donde estaba hasta que haya sitio
             with self.transaccion():
                 if p["rol"] == "admin" and rol != "admin" and not self.a.uno("SELECT 1 FROM personas WHERE rol='admin' AND activa=1 AND id<>?", p["id"]):
                     rol = "admin"           # quitar el último admin dejaría el portal sin nadie que lo gestione
@@ -287,6 +316,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
                     if rol != "docente":
                         self.a.hacer("DELETE FROM docencia WHERE persona=?", p["id"])
                     self.a.hacer("UPDATE personas SET rol=?, categoria=?, grupo=? WHERE id=?", rol, cat, grupo, p["id"])
+                    self.a.hacer("DELETE FROM secundarios WHERE persona=? AND grupo=?", p["id"], grupo)
                     self.a.anotar(p["usuario"], f"{v['nombre']} cambia su cuenta: {rol}, {cat}, {grupo or 'sin grupo'}")
                 self._docencia(p["id"], rol, docencia)
             p = self.a.uno("SELECT * FROM personas WHERE id=?", p["id"])
@@ -312,7 +342,9 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
                 p = await self.reconocer(v, ident)
                 if not p:
                     raise Problema("Tu contraseña es correcta, pero aún no tienes cuenta aquí. Pídela a administración.", 403)
-                return p if p["activa"] else None
+                if not p["activa"]:
+                    raise Problema(DESACTIVADA, 401)
+                return p
         if fallo:
             raise fallo
         return None
@@ -688,7 +720,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
         if not ident:
             return web.json_response({"mal": "El directorio responde, pero no encuentra a esa persona (o encuentra a varias)."})
         try:
-            cat, grupo, rol, _ = externos.repartir(v["ajustes"], ident, self.a.todos("SELECT * FROM categorias"))
+            cat, grupo, rol, _ = self._toca(v["ajustes"], ident)
             toca = {"categoria": cat, "grupo": grupo, "rol": rol}
         except Problema:
             toca = None
