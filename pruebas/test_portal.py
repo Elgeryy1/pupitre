@@ -282,6 +282,22 @@ class Caso(unittest.IsolatedAsyncioTestCase):
             await self.ped(self.admin, "POST", f"escritorios/{ids[est.index('listo')]}/apagar", {}); await self.hasta(ids[est.index("listo")], "apagado")
             self.assertEqual((await self.ped(self.admin, "POST", f"escritorios/{ids[est.index('apagado')]}/encender", {}))[0], 409)
 
+    async def test_la_memoria_cuenta_hasta_que_se_para(self):
+        """Guardar una plantilla o un punto tarda en apagar: mientras, su memoria sigue ocupada."""
+        await self.configurar()
+        a, b, c = [await self.crear(1) for _ in range(3)]
+        for i in (a, b, c): await self.hasta(i, "listo")
+        d = await self.crear(1, encender=False)
+        with mock.patch.object(self.m, "apagar", lambda u: None):       # todavía se está apagando
+            for estado in ("guardando", "copiando"):
+                self.p.s.marcar(a, estado)
+                self.assertEqual(self.p.s.ram_en_uso(), 6144)
+                s, r = await self.ped(self.admin, "POST", f"escritorios/{d}/encender", {})
+                self.assertEqual(s, 409); self.assertIn("memoria", r["error"])
+        self.m.vivos.discard(self.p.a.escritorio(a)["uuid"]); await self.p.s.conciliar()
+        self.assertEqual(self.p.s.ram_en_uso(), 4096)                   # ya parada, copiar su disco no gasta memoria
+        self.assertEqual((await self.ped(self.admin, "POST", f"escritorios/{d}/encender", {}))[0], 200)
+
     async def test_datos_invalidos(self):
         await self.configurar()
         for x in (dict(ram=1), dict(ram="2048"), dict(cpu=64), dict(red="puente"), dict(dueno=99), dict(dueno=True), dict(plantilla="no"), dict(nombre=""), dict(nombre="a\0b"), dict(nombre=None)):

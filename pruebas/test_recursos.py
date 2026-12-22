@@ -375,6 +375,15 @@ class Reservar(Caso):
         self.r.terminar()
         self.assertIn("con reserva", (await self.hasta(o, "apagado"))["aviso"])
 
+    async def test_quien_se_esta_guardando_ya_deja_sitio(self):
+        _, tom = await self.docente("tom")
+        a, b = await self.crear(tom), await self.crear(tom); await self.hasta(a, "listo"); await self.hasta(b, "listo")
+        await self.bien(self.admin, "POST", "reservas", self.pet(puestos=2, sitio=True))
+        self.poner_hora(self.lunes.replace(hour=8, minute=50))
+        self.assertEqual(len(self.r.reservas.estorban()), 1)
+        self.p.s.marcar(a, "guardando")
+        self.assertEqual(self.p.s.ram_en_uso(), 4096); self.assertEqual(self.r.reservas.estorban(), [])
+
     async def test_reglas(self):
         await self.mal(404, self.ana, "POST", "reservas", self.pet())
         self.assertIn("5 minutos y 8 horas", await self.mal(400, self.leo, "POST", "reservas", self.pet(hasta="18:00")))
