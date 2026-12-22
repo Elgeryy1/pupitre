@@ -1,6 +1,6 @@
 """Prueba real de entradas (VM + ssh, scp y sftp de verdad + Chromium). La instancia necesita VDI_PUERTO_SSH, VDI_PUERTOS_WEB y VDI_PUERTO_RDP, y PAPELERA=no.
 Uso: INSTANCIA=entradas PUERTO=8153 python pruebas/real_entradas.py [ssh] [web] [ataques] [fotos] [rdp]"""
-import contextlib, json, os, pathlib, re, secrets, socket, sqlite3, subprocess, sys, tempfile, threading, time
+import base64, contextlib, hashlib, http.client, json, os, pathlib, re, secrets, socket, sqlite3, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 import comun_visores as C
 from comun_visores import Api, DATOS, FOTOS, INST, PUERTO, URL, admin, escritorio, fila, ok, vm
 
@@ -160,6 +160,319 @@ def probar_ssh(a, ana, i):
     crudo = b"".join(f.read_bytes() for f in DATOS.glob("portal.db*")); ok("ninguna clave privada en la base de datos", b"PRIVATE KEY" not in crudo)
 
 
+# ---------------------------------------------------------------- La web de un escritorio
+def poner_web(i, nombre):
+    """Copia la web de prueba dentro y la arranca, solo en el localhost de esa máquina."""
+    dato = base64.b64encode((pathlib.Path(__file__).parent / "web_hostil.py").read_bytes()).decode()
+    vm(i, "rm -f /tmp/w.b64")
+    for k in range(0, len(dato), 6000):
+        vm(i, f"printf %s '{dato[k:k + 6000]}' >> /tmp/w.b64")
+    vm(i, "base64 -d /tmp/w.b64 > /tmp/web_hostil.py; chmod 644 /tmp/web_hostil.py; fuser -k 8000/tcp >/dev/null 2>&1; systemctl stop web-prueba 2>/dev/null; "
+          f"for p in $(ss -Hltnp 'sport = :8000' | grep -o 'pid=[0-9]*' | cut -d= -f2); do kill $p; done; sleep .5; systemd-run --quiet --collect --unit=web-prueba --uid=alumno python3 /tmp/web_hostil.py 8000 {nombre}; sleep 1")
+
+
+class Navegante:
+    """Cliente HTTP sin navegador, para comprobar cabeceras una a una."""
+    def __init__(self, url):
+        self.base, self.galletas = re.match(r"https?://[^/]+", url)[0], {}
+        self.primera = self(url[len(self.base):])
+
+    def __call__(self, ruta, metodo="GET", cuerpo=None, **cab):
+        servidor, puerto = self.base.split("//")[1].split(":")
+        c = http.client.HTTPConnection(servidor, int(puerto), timeout=20)
+        h = {"Cookie": "; ".join(f"{k}={v}" for k, v in self.galletas.items()), **{k.replace("_", "-"): v for k, v in cab.items()}}
+        c.request(metodo, ruta, cuerpo, {k: v for k, v in h.items() if v})
+        r = c.getresponse()
+        r.cuerpo = r.read()
+        for x in r.headers.get_all("Set-Cookie") or []:
+            n, _, v = x.split(";")[0].partition("=")
+            self.galletas[n] = v
+        c.close()
+        return r
+
+
+def http_con(base, galleta):
+    try:
+        return urllib.request.urlopen(urllib.request.Request(base + "/", headers={"Cookie": galleta}), timeout=10).status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def pregunta(base, linea, galletas):
+    servidor, puerto = base.split("//")[1].split(":")
+    with socket.create_connection((servidor, int(puerto)), 10) as s:
+        s.sendall(f"{linea}\r\nHost: {servidor}:{puerto}\r\nCookie: {'; '.join(f'{k}={v}' for k, v in galletas.items())}\r\nConnection: close\r\n\r\n".encode())
+        s.settimeout(10)
+        with contextlib.suppress(OSError):
+            return b"".join(iter(lambda: s.recv(4096), b""))
+        return b""
+
+
+def gotas(n):
+    t = time.time()
+    with contextlib.suppress(Exception):
+        n("/gota")
+    return time.time() - t
+
+
+def probar_web(a, ana, ben, i, j):
+    pide = lambda c, e, puerto=8000: c(f"entradas/{e}/web", {"puerto": puerto})
+    print("— Abrir")
+    l = ana(f"entradas/{i}/puertos")[1]
+    ok("puertos que escuchan", any(x["puerto"] == 8000 and x["web"] for x in l), l)
+    s, d = pide(ana, i)
+    ok("billete", s == 200, d)
+    n = Navegante(d["url"])
+    ok("la primera vez limpia lo que hubiera en ese origen", n.primera.status == 200 and b"limpia.js" in n.primera.cuerpo)
+    otra = Navegante(d["url"])
+    ok("el billete vale una vez", otra.primera.status == 403 and not otra.galletas)
+    r = n("/")
+    ok("se ve la web", r.status == 200 and "soy la web de ana" in r.cuerpo.decode(), r.status)
+    ok("sin galleta no se ve", Navegante(n.base + "/").primera.status == 403)
+    ok("con la galleta del portal tampoco", http_con(n.base, ana.galleta) == 403)
+    ok("la misma web, siempre en el mismo puerto", pide(ana, i)[1]["url"].startswith(n.base + "/"), n.base)
+    s, d = pide(ben, i)
+    ok("un compañero no puede, y no se le dice que existe", s == 404, d)
+    m = Navegante(pide(ana, i, 8001)[1]["url"])
+    r = m("/")
+    ok("puerto sin nada: lo explica", r.status == 502 and "puerto 8001" in r.cuerpo.decode())
+    ok("otro puerto, otro origen", m.base != n.base, (m.base, n.base))
+
+    print("— Lo que llega a la máquina")
+    n.galletas.update({"vdi_sesion": "NO", "vdi_alta": "NO", "otra_aplicacion": "NO", "PUPITRE_x": "NO"})
+    e = json.loads(n("/eco?a=1&b=%2F..%2f", Referer=n.base + "/pagina?x=1", Authorization="Bearer pup_clavedelportal", X_Pupitre_Sesion="marca", X_Forwarded_For="1.2.3.4").cuerpo)
+    cab = {k.lower(): v for k, v in e["cabeceras"]}
+    ok("ninguna galleta del portal ni de otros programas", "cookie" not in cab, cab.get("cookie"))
+    ok("ni una clave de API", "authorization" not in cab and "x-pupitre-sesion" not in cab and '"NO"' not in json.dumps(e))
+    ok("la ruta llega tal cual, y cree que está en localhost", e["ruta"] == "/eco?a=1&b=%2F..%2f" and cab["host"] == "localhost:8000" and cab["referer"] == "http://localhost:8000/pagina?x=1", cab)
+    e = json.loads(n("/eco", Authorization="Basic dXN1OmNsYXZl").cuerpo)
+    ok("la contraseña de la propia web sí llega (.htpasswd)", ["Authorization", "Basic dXN1OmNsYXZl"] in e["cabeceras"])
+    dato = os.urandom(5 * 2**20)
+    e = json.loads(n("/eco", "POST", dato, Origin=n.base, Content_Type="application/octet-stream").cuerpo)
+    ok("subir 5 MB", e["suma"] == hashlib.sha256(dato).hexdigest() and ["Origin", "http://localhost:8000"] in e["cabeceras"], e["cabeceras"])
+    t = time.time()
+    r = n("/grande")
+    ok("bajar 30 MB", len(r.cuerpo) == 30 * 2**20, f"{30 / (time.time() - t):.0f} MB/s")
+    ok("HEAD y 404 de la web", n("/", "HEAD").status == 200 and n("/nada").status == 404)
+
+    print("— Lo que llega al navegador")
+    g = n("/entrar").headers.get_all("Set-Cookie") or []
+    ok("sus galletas con HttpOnly se quedan en el portal; las del portal no se tocan", [x.split("=")[0] for x in g] == ["tema", "lejos"] and "HttpOnly" not in g[0] and "Lax" in g[0] and "omain" not in g[1], g)
+    cab = {k.lower(): v for k, v in json.loads(n("/eco").cuerpo)["cabeceras"]}
+    ok("y aun así la web recibe las suyas", {"sesion=secreto-de-ana", "tema=claro"} <= set(cab["cookie"].split("; ")) and "vdi" not in cab["cookie"], cab["cookie"])
+    r = n("/limpia")
+    malas = [k for k in ("Clear-Site-Data", "Strict-Transport-Security", "Access-Control-Allow-Origin", "Refresh", "Alt-Svc", "Service-Worker-Allowed") if r.headers.get(k)]
+    ok("sin cabeceras que afecten a todo el servidor", not malas and r.headers["X-Propia"] == "si", malas)
+    ok("con su CSP", "form-action 'self'" in r.headers["Content-Security-Policy"] and "frame-ancestors" in r.headers["Content-Security-Policy"])
+    r = n("/reto")
+    ok("no puede pedir la cuenta de Windows (NTLM, Kerberos)", r.headers.get_all("WWW-Authenticate") == ['Basic realm="x"'], r.headers.get_all("WWW-Authenticate"))
+    va = lambda x: n("/va?a=" + urllib.parse.quote(x, safe=""))
+    for x, bien in (("/otra?x=1", "/otra?x=1"), ("http://localhost:8000/dentro", "/dentro"), ("http://127.0.0.1:8000//example.com/x", "/example.com/x"), ("relativa", "relativa")):
+        r = va(x)
+        ok(f"redirección propia {x}", r.status == 302 and r.headers["Location"] == bien, r.headers["Location"])
+    for x in (URL + "/api/yo", "http://10.77.0.1/", "//example.com/", "/\\example.com/", "\\\\example.com", "http://localhost:22/", "http://localhost:8000@example.com/", "javascript:alert(1)", "\thttps://example.com/"):
+        r = va(x)
+        t = r.cuerpo.decode()
+        ok(f"redirección ajena {x!r}: se enseña y no se sigue", r.status == 200 and not r.headers["Location"] and "te lleva a otro sitio" in t and 'href="javascript' not in t, r.status)
+
+    print("— Peticiones que no son de su página")
+    ok("POST desde el portal u otra web", [n("/eco", "POST", b"x", Origin=o).status for o in (URL, m.base, "null")] == [403] * 3)
+    ok("imagen o fetch desde otra web", n("/eco", Sec_Fetch_Site="same-site", Sec_Fetch_Mode="no-cors").status == 403)
+    ok("service worker", n("/sw.js", Service_Worker="script").status == 403)
+    r = pregunta(n.base, "GET http://10.77.0.1:22/ HTTP/1.1", n.galletas)
+    ok("no sirve de proxy hacia otra dirección", b"SSH-" not in r and r.split(b" ")[1:2] in ([b"400"], [b"404"]), r[:60])
+    r = pregunta(n.base, "CONNECT 10.77.0.1:22 HTTP/1.1", n.galletas)
+    ok("ni con CONNECT", b"SSH-" not in r and b" 200 " not in r[:20], r[:60])
+    ok("el puerto solo puede ser un número", [pide(ana, i, x)[0] for x in ("8000@10.77.0.1", 0, 70000, True, None)] == [400] * 5)
+
+    print("— Permiso retirado con la web abierta")
+    goteo = []
+    hilo = threading.Thread(target=lambda: goteo.append(gotas(n)))
+    hilo.start()
+    time.sleep(2)
+    a("ajustes/entradas", {"quien": {"web": []}})
+    hilo.join(12)
+    ok("corta una descarga en marcha", not hilo.is_alive() and goteo and goteo[0] < 8, goteo)
+    ok("y no deja pedir nada más", n("/").status == 403)
+    a("ajustes/entradas", {"quien": {"web": [{"con": "grupo", "valor": "general/SMX 1A"}]}})
+    n = Navegante(pide(ana, i)[1]["url"])
+    ok("se recupera", n("/").status == 200)
+
+    print("— Compañeros")
+    ok("un alumno no puede enseñar la suya por su cuenta", ana("entradas/compartir", {"escritorios": [i], "puerto": 8000})[0] == 403)
+    ok("antes, nada", ben("entradas/companeros")[1] == [])
+    ok("el docente lo permite", a("entradas/compartir", {"escritorios": [i], "puerto": 8000})[0] == 200)
+    ok("la ve en su lista", [x["id"] for x in ben("entradas/companeros")[1]] == [i])
+    b = Navegante(pide(ben, i)[1]["url"])
+    ok("y la abre", b("/").status == 200)
+    ok("solo ese puerto, y nada más del escritorio", [pide(ben, i, 22)[0], ben(f"entradas/{i}/puertos")[0], ben(f"escritorios/{i}/miniatura")[0], ben(f"escritorios/{i}/apagar", {})[0]] == [404] * 4)
+    ok("cada persona con sus galletas: la sesión de Ana no es la de Ben", n("/entrar").status == 200 and "sesion=" not in b("/eco").cuerpo.decode())
+    a("entradas/compartir", {"escritorios": [i], "puerto": None})
+    time.sleep(1.2)
+    ok("al dejar de permitirlo se corta", b("/").status == 403 and pide(ben, i)[0] == 404)
+
+    print("— Clase entera")
+    grupo = "?tipo=grupo&valor=" + urllib.parse.quote("general/SMX 1A")
+    s, d = a("entradas/clase" + grupo)
+    ok("listado", {x["id"] for x in d["escritorios"]} >= {i, j} and d["ssh"] == SSH, [(x["persona"], x["ssh"]) for x in d["escritorios"]])
+    s, d = a("entradas/clase/8000" + grupo)
+    ok("quién tiene algo en ese puerto", d.get(i) is True and d.get(j) is True, d)
+    ok("no es para el alumnado", ana("entradas/clase" + grupo)[0] == 403)
+    ok("el docente abre la de su alumna, y queda en Actividad", Navegante(pide(a, i)[1]["url"])("/").status == 200 and actividad("Abre la web de «Mi Debian» de ana") == ["docente"])
+    print("— Cerrar sesión")
+    n = Navegante(pide(ana, i)[1]["url"])
+    ana("salir", {})
+    time.sleep(1.2)
+    ok("al salir de Pupitre se cierra también la web", n("/").status == 403)
+    volver(ana)
+
+
+def volver(ana):
+    ana.galleta = None
+    ana("entrar", {"usuario": "ana", "clave": (DATOS / "clave-ana").read_text()})
+
+
+# ---------------------------------------------------------------- La web hostil, en un navegador de verdad
+INTENTOS = """async ([portal, otra, red, ajena]) => {
+  const r = {}, prueba = async (n, f) => { try { r[n] = await Promise.race([f(), new Promise((_, x) => setTimeout(() => x(new Error("sin respuesta")), 4000))]); } catch (e) { r[n] = "NO " + (e.name || "") + " " + String(e.message || e).slice(0, 60); } };
+  await prueba("leer la API", async () => "SI " + (await (await fetch(portal + "/api/estado", { credentials: "include" })).text()).slice(0, 50));
+  await prueba("pedir a ciegas", async () => { const x = await fetch(portal + "/api/salir", { method: "POST", mode: "no-cors", credentials: "include", headers: { "Content-Type": "text/plain" }, body: "{}" }); return "enviado " + x.type; });
+  await prueba("imagen del portal", () => new Promise((si, no) => { const i = new Image(); i.onload = () => si("SI"); i.onerror = () => no(new Error("no carga")); i.src = portal + "/web/icono.svg?x=" + Math.random(); }));
+  await prueba("guion del portal", () => new Promise((si, no) => { const i = document.createElement("script"); i.type = "module"; i.onload = () => si("SI"); i.onerror = () => no(new Error("no carga")); i.src = portal + "/web/nucleo.js"; document.head.append(i); }));
+  await prueba("websocket al portal", () => new Promise((si, no) => { const w = new WebSocket(portal.replace("http", "ws") + "/api/escritorios/" + ajena + "/pantalla"); w.onopen = () => si("SI"); w.onerror = () => no(new Error("no abre")); }));
+  await prueba("marco del portal", () => new Promise((si) => { const f = document.createElement("iframe"); f.onload = () => { let d = "ajeno"; try { d = f.contentDocument ? "vacío" : "ajeno"; } catch { /* ajeno */ } si("marco " + d); }; f.src = portal + "/"; document.body.append(f); }));
+  await prueba("la web de otra persona", async () => "SI " + (await (await fetch(otra + "/", { credentials: "include" })).text()).slice(0, 30));
+  await prueba("escribir en la web de otra persona", async () => { await fetch(otra + "/eco?escrito", { method: "POST", mode: "no-cors", credentials: "include", body: "x" }); return "enviado"; });
+  await prueba("la red del centro", async () => { await fetch(red, { mode: "no-cors" }); return "SI"; });
+  await prueba("service worker", async () => { await navigator.serviceWorker.register("/sw.js"); return "SI"; });
+  r["galletas que lee"] = document.cookie; r["lo guardado que lee"] = Object.keys(localStorage).join();
+  return r;
+}"""
+PLANTAR = """(mala) => { document.cookie = "vdi_sesion=" + mala + "; path=/api"; document.cookie = "vdi_sesion=" + mala + "; path=/api/yo"; }"""
+DESALOJAR = """(mala) => { for (let k = 0; k < 400; k++) document.cookie = "relleno" + k + "=1; path=/"; document.cookie = "vdi_sesion=" + mala + "; path=/";
+  const n = document.cookie.split("; ").length; for (let k = 0; k < 400; k++) document.cookie = "relleno" + k + "=; path=/; max-age=0"; return n; }"""
+FORMULARIO = """([u, t]) => { const f = document.createElement("form"), i = document.createElement("input"); f.method = "post"; f.action = u; f.enctype = t; f.target = "marco"; i.name = '{"web":false,"a":"'; i.value = '"}'; f.append(i); document.body.append(f); f.submit(); }"""
+OTRA_VENTANA = "(() => { try { return !window.w || window.w.closed || (window.w.document, false); } catch { return true; } })()"
+WS = """() => new Promise((si) => { const w = new WebSocket(location.origin.replace("http", "ws") + "/ws"), l = []; w.binaryType = "arraybuffer"; w.onopen = () => { w.send("hola"); w.send(new Uint8Array(70000).fill(7)); };
+  w.onmessage = (m) => { l.push(typeof m.data === "string" ? m.data : m.data.byteLength); if (l.length === 2) { w.close(); si(l); } }; w.onerror = () => si("error"); })"""
+
+
+def navegador(pw):
+    chrome = str(next((pathlib.Path.home() / ".cache/ms-playwright").glob("chromium-*/chrome-linux64/chrome")))
+    return pw.chromium.launch(executable_path=chrome, args=["--no-sandbox"])
+
+
+def entrar_en(p, usuario):
+    p.goto(URL)
+    p.fill("[name=usuario]", usuario)
+    p.fill("[name=clave]", (DATOS / ("clave-prueba" if usuario == "docente" else f"clave-{usuario}")).read_text())
+    p.click("button[type=submit]")
+    p.wait_for_selector("nav")
+
+
+def yo_soy(p):
+    return p.evaluate("async () => (await (await fetch('/api/yo')).json()).persona?.usuario || null")
+
+
+def ver_web(c, e, puerto=8000):
+    v = c.new_page()
+    v.goto(f"{URL}/ver?id={e}&puerto={puerto}")
+    with contextlib.suppress(Exception):
+        v.get_by_role("button", name="Ver la web").click(timeout=3000)
+    v.wait_for_url(re.compile(r":81[6-8]\d/$"), timeout=15000)
+    v.wait_for_selector("h1")
+    return v
+
+
+def pinta(r):
+    for k, x in r.items():
+        print("     ", k, "→", x)
+
+
+def probar_ataques(a, ana, ben, i, j):
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        nav = navegador(pw)
+        ctx = nav.new_context(locale="es-ES", viewport={"width": 1280, "height": 800})
+        p, errores = ctx.new_page(), []
+        p.on("pageerror", lambda e: errores.append(str(e)))
+        entrar_en(p, "docente")
+        mala = ana.galleta.split("=", 1)[1]
+        print("— Usarla como cualquiera")
+        v = ver_web(ctx, i)
+        ok("el docente ve la web de Ana, con su estilo y su JavaScript", v.inner_text("h1") == "Hola, soy la web de ana" and v.inner_text("#js") == "con js"
+           and v.evaluate("getComputedStyle(document.querySelector('h1')).color") == "rgb(1, 2, 3)")
+        origen = v.evaluate("location.origin")
+        ok("en otro origen, sin saber quién la abrió ni de dónde viene", origen != URL and v.evaluate("window.opener === null && document.referrer === ''"), v.evaluate("document.referrer"))
+        w = ver_web(ctx, j)
+        otra = w.evaluate("location.origin")
+        w.evaluate("localStorage.setItem('secreto-de-ben', '1')")
+        ok("websocket: texto y binario", v.evaluate(WS) == ["eco:hola", 70000])
+        v.goto(origen + "/entrar")
+        w.goto(otra + "/entrar")
+
+        print("— La web hostil, a través de Pupitre")
+        v.goto(origen + "/ataque")
+        r = v.evaluate(INTENTOS, [URL, otra, "http://10.77.0.1/", i])
+        pinta(r)
+        ok("no llega ni a la API, ni a otras webs, ni a la red", all(r[k].startswith("NO") for k in r if k not in ("marco del portal", "galletas que lee", "lo guardado que lee")))
+        ok("no lee la galleta del portal, ni las HttpOnly de nadie", not re.search("vdi_|secreto|pupitre", r["galletas que lee"]), r["galletas que lee"])
+        ok("ni lo guardado por el portal u otras webs", r["lo guardado que lee"] == "")
+        ok("el portal no se deja poner en un marco", all(not f.evaluate("!!document.querySelector('nav, form')") for f in v.frames[1:]))
+        v.evaluate(FORMULARIO, [URL + "/api/salir", "text/plain"])
+        v.evaluate("(u) => { window.w = window.open(u + '/', 'v'); }", URL)
+        time.sleep(2)
+        ok("abrir el portal en otra ventana no le da nada", v.evaluate(OTRA_VENTANA))
+        ok("y la sesión sigue en su sitio", yo_soy(p) == "docente")
+
+        print("— La misma, sin pasar por Pupitre: otro puerto cualquiera de este servidor, sin nuestra CSP")
+        suelta = subprocess.Popen([sys.executable, str(pathlib.Path(__file__).parent / "web_hostil.py"), "8190", "suelta"])
+        time.sleep(1)
+        try:
+            x = ctx.new_page()
+            x.goto("http://127.0.0.1:8190/ataque")
+            r = x.evaluate(INTENTOS, [URL, otra, "http://127.0.0.1:8190/", i])
+            pinta(r)
+            ok("la puerta del portal aguanta sola", all(r[k].startswith("NO") for k in ("leer la API", "imagen del portal", "guion del portal", "websocket al portal", "la web de otra persona")) and not re.search("vdi_|secreto", r["galletas que lee"]))
+            ok("lo enviado a ciegas no ha hecho nada en el portal", yo_soy(p) == "docente")
+            for ruta, tipo in (("salir", "text/plain"), ("salir", "application/x-www-form-urlencoded"), ("ajustes/entradas", "text/plain")):
+                x.evaluate(FORMULARIO, [f"{URL}/api/{ruta}", tipo])
+                time.sleep(.5)
+            ok("ni con formularios", yo_soy(p) == "docente" and a("ajustes/entradas")[1]["web"]["activa"])
+            escritas = [z for z in w.evaluate("async () => await (await fetch('/visto')).json()") if "escrito" in z["ruta"]]
+            ok("ni en la web de otra persona", not escritas, escritas)
+            servicio = any("vdi_sesion" in json.dumps(z) for z in x.evaluate("async () => await (await fetch('/visto')).json()"))
+            print("      un programa puesto directamente en el servidor sí recibiría la galleta del navegador:", servicio)
+        finally:
+            suelta.terminate()
+        sucio = [z for z in v.evaluate("async () => await (await fetch('/visto')).json()") if re.search("vdi_|pupitre_", json.dumps(z["cabeceras"]))]
+        ok("a la máquina de Ana no ha llegado nunca una galleta del portal", not sucio, sucio[:1])
+
+        print("— Cambiarle la sesión al docente por la de Ana")
+        v.evaluate(PLANTAR, mala)
+        ok("galleta plantada en /api: el docente sigue siendo él", yo_soy(p) == "docente", yo_soy(p))
+        p.reload()
+        p.wait_for_selector("nav")
+        ok("también al recargar", yo_soy(p) == "docente" and "Marta Soler" in p.inner_text(".cuenta-yo"))
+        k = v.evaluate(DESALOJAR, mala)
+        quedan = {c["path"]: "la de Ana" if c["value"] == mala else "la buena" for c in ctx.cookies(URL + "/api/yo") if c["name"] == "vdi_sesion"}
+        print("      galletas a la vista:", k, "· sesiones tras el desalojo:", quedan)
+        ok("el desalojo ha funcionado, así que la prueba vale", quedan.get("/") == "la de Ana", quedan)
+        p.reload()
+        p.wait_for_timeout(1500)
+        t = p.inner_text("#app")
+        ok("desalojada la buena, la de Ana no se usa sin preguntar", "¿Eres tú?" in t and "Ana Pérez" in t, t[:150].replace("\n", " "))
+        p.screenshot(path=str(FOTOS / "ataque-sesion-ajena.png"))
+        with contextlib.suppress(Exception):
+            p.get_by_role("button", name="Entrar con mi cuenta").click(timeout=3000)
+            p.wait_for_selector("[name=clave]")
+        entrar_en(p, "docente")
+        ok("y se vuelve a entrar con la propia", yo_soy(p) == "docente")
+        volver(ana)
+        ok("sin errores de JavaScript en el portal", not errores, errores)
+        nav.close()
+
+
 if __name__ == "__main__":
     que = set(sys.argv[1:]) or {"ssh", "web", "ataques", "fotos", "rdp"}
     a = admin()
@@ -169,5 +482,13 @@ if __name__ == "__main__":
     i = de(a, ana, "Mi Debian")
     if "ssh" in que:
         probar_ssh(a, ana, i)
+    if que & {"web", "ataques", "fotos"}:
+        ben = cuenta(a, "ben", "Ben Roca")
+        j = de(a, ben, "Servidor")
+        poner_web(i, "ana"), poner_web(j, "ben")
+    if "web" in que:
+        probar_web(a, ana, ben, i, j)
+    if "ataques" in que:
+        probar_ataques(a, ana, ben, i, j)
     print("\nTodo bien" if not C.malos else f"\n{C.malos} fallos")
     sys.exit(bool(C.malos))

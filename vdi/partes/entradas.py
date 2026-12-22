@@ -16,7 +16,7 @@ from .visores import tarjeta_cerrada
 QUE = ("ssh", "web")
 MAX_CLAVES = 10
 # Lo que se suele encontrar dentro, para que quien elige puerto sepa cuál es el suyo. False: no es una web.
-CONOCIDOS = {21: False, 22: False, 25: False, 53: False, 80: "Servidor web (Apache, Nginx)", 110: False, 111: False, 139: False, 143: False, 443: False, 445: False, 631: False, 3000: "Node o similar", 3306: False, 3350: False,
+CONOCIDOS = {21: False, 22: False, 25: False, 53: False, 80: "Servidor web (Apache, Nginx)", 110: False, 111: False, 139: False, 143: False, 443: False, 445: False, 631: False, 3000: "Node o similar", 3306: False, 3350: False, 5355: False,
              3389: False, 4200: "Angular", 5000: "Flask", 5173: "Vite", 5432: False, 5900: False, 6379: False, 8000: "Django o Python", 8080: "Servidor web", 27017: False}
 
 

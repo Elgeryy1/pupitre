@@ -269,7 +269,7 @@ class Webs:
 
     async def _atender(self, r, h):
         crudo = r.raw_path
-        if not crudo.startswith("/") or r.method in ("CONNECT", "TRACE"):
+        if not crudo.startswith("/") or r.method in ("CONNECT", "TRACE") or not re.fullmatch(r"[\w.:\[\]-]+", r.host, re.A):
             raise Problema("Petición no válida.", 400)
         if r.path.startswith(AQUI):
             if r.method != "GET":
@@ -300,11 +300,9 @@ class Webs:
                 await self.conectar(h)
                 return await (self._ws if ws else self._pagina)(r, h, v, crudo, origen)
             except asyncio.CancelledError:
-                if v.sigue:
-                    raise
-                if r.transport:                     # se ha retirado el permiso: se corta aquí, sin despedida
+                if not v.sigue and r.transport:     # se ha retirado el permiso: se corta aquí, sin despedida
                     r.transport.abort()
-                raise ConnectionResetError
+                raise
             except (aiohttp.ClientError, OSError, TimeoutError) as err:
                 if isinstance(err, ConnectionResetError):
                     raise
