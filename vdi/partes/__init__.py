@@ -47,6 +47,7 @@ class Parte:
     def manda(self, c): return True                     # ¿llegan a la máquina el teclado y el ratón de esa pantalla abierta? (web.Conexion)
     def al_abrir_pantalla(self, c): pass
     def al_cerrar_pantalla(self, c): pass
+    def tambien_dentro(self, escritorio): return ()     # [(persona, nombre, modo)] de quien está en un escritorio sin tener abierta su pantalla
     async def abrir(self): pass                         # al arrancar el portal
     async def cerrar(self): pass
     async def tarea(self): pass

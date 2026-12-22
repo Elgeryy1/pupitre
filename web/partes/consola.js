@@ -23,16 +23,18 @@ export function preparar(c) {
     if (puede && manda === false) c.rfb.focus();
     manda = puede;
   }
+  // «asistente» y «asistente-mira»: el programa de IA de esa persona, sin que ella tenga por qué estar delante.
+  const esta = (q) => q.modo === "asistente" ? `El asistente de IA de ${q.nombre} está trabajando en tu escritorio` : q.modo === "asistente-mira" ? `El asistente de IA de ${q.nombre} está mirando tu pantalla` : `${q.nombre} está ${q.modo === "controlar" ? "controlando tu escritorio" : "mirando tu pantalla"}`;
   function pintarSenales() {
     const l = [];
     if (s.propia) {
-      for (const q of s.dentro) l.push(chapa(q.modo === "controlar" ? "puntero" : "ojo", `${q.nombre} está ${q.modo === "controlar" ? "controlando tu escritorio" : "mirando tu pantalla"}`, "viva"));
+      for (const q of s.dentro) l.push(chapa(["controlar", "asistente"].includes(q.modo) ? "puntero" : "ojo", esta(q), "viva"));
       if (s.mostrada) l.push(chapa("mostrar", s.vigilada ? "Tu pantalla se está mostrando a la clase" : `Mostrando esta pantalla a «${s.mostrada}»`, "viva"));
       if (s.recogiendo) l.push(chapa("bajar", `Recogiendo tus archivos de «${s.recogiendo}»`, "viva"));
       if (s.vigilada && !s.dentro.length) l.push(chapa("ojo", "Tu docente puede ver esta pantalla"));
     } else {
       l.push(chapa("ojo", "Pantalla de " + s.de));
-      for (const q of s.dentro) l.push(chapa(q.modo === "controlar" ? "puntero" : "ojo", `También ${q.nombre}`));
+      for (const q of s.dentro) l.push(chapa(q.modo === "controlar" ? "puntero" : "ojo", q.modo.startsWith("asistente") ? `El asistente de IA de ${q.nombre}` : `También ${q.nombre}`));
       if (s.mostrada) l.push(chapa("mostrar", `A la vista de «${s.mostrada}»`, "viva"));
       if (s.parada) l.push(chapa("candado", "Clase parada"));
     }
