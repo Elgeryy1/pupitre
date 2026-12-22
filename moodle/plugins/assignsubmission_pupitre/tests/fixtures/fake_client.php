@@ -56,7 +56,8 @@ final class fake_client implements client {
      * @param int $time
      */
     public function finish(string $request, int $time): void {
-        $this->receipts[$request] = new receipt(receipt::FROZEN, $time, 5 * 1024 ** 3, hash('sha256', $request), '', $time + 90 * DAYSECS);
+        $hash = hash('sha256', $request);
+        $this->receipts[$request] = new receipt(receipt::FROZEN, $time, 5 * 1024 ** 3, $hash, '', $time + 90 * DAYSECS);
     }
 
     /**

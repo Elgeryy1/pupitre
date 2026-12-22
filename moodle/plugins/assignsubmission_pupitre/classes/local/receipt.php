@@ -44,6 +44,7 @@ class receipt {
      * @param int $size Bytes.
      * @param string $hash SHA-256.
      * @param string $reason Why it failed.
+     * @param int $timeexpires When Pupitre will delete it. Zero if it did not say.
      */
     public function __construct(
         /** @var string One of the constants. */
@@ -56,6 +57,7 @@ class receipt {
         public readonly string $hash = '',
         /** @var string Why it failed. Plain text. */
         public readonly string $reason = '',
+        /** @var int When Pupitre will delete it. Zero if it did not say. */
         public readonly int $timeexpires = 0,
     ) {
     }
