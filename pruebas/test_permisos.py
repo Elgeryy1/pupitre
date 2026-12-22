@@ -1,5 +1,5 @@
 """Quién puede qué cuando cambian los grupos, las cuentas y los dueños, con el motor simulado. Uso: python -m unittest pruebas.test_permisos"""
-import asyncio, datetime, time, unittest
+import asyncio, datetime, sqlite3, time, unittest
 from unittest import mock
 from vdi import despliegues, permisos, web
 from vdi.almacen import Almacen, Problema
@@ -353,6 +353,20 @@ class Permisos(test_portal.Caso):
         self.assertEqual((await self.ok(doc, "POST", f"despliegues/{i}/faltan"))["hechos"], 1); self.assertEqual(len(self.de(i, a)), 2)
         await self.bien(doc, f"escritorios/{self.de(i, a)[0]['id']}", metodo="DELETE"); await asyncio.sleep(0.05)
         self.assertEqual((await self.ok(doc, "POST", f"despliegues/{i}/anadir", dict(para=[dict(con="persona", valor=a)])))["hechos"], 1)      # nombrarla sí es pedirlo para ella
+
+    async def test_desde_la_base_en_uso(self):
+        """Una base de antes, con datos y un despliegue a medio borrar, se amplía al abrir, y dos veces no pasa nada."""
+        doc, d = await self.docente("doc", "G"); a = self.cuenta("ana", grupo="G"); i = await self.desplegar(doc, False)
+        self.p.a.hacer("UPDATE despliegues SET borrando=1 WHERE id=?", i)
+        ruta = str(self.dir / "antes.db"); self.p.a.db.execute("VACUUM INTO ?", (ruta,))
+        v = sqlite3.connect(ruta); v.execute("ALTER TABLE despliegues DROP COLUMN borra"); v.commit(); v.close()
+        for _ in range(2):
+            n = Almacen(ruta)
+            for x in self.p.partes: n.ampliar(x.esquema, x.columnas)
+            self.assertEqual(dict(n.uno("SELECT dueno, borrando, borra FROM despliegues WHERE id=?", i)), dict(dueno=d, borrando=1, borra=None)); n.db.close()
+        self.c.seguir_borrando()                                         # sin saber quién lo pidió, acaba igual
+        for e in self.p.a.todos("SELECT id FROM escritorios WHERE dueno=?", a): await self.hasta(e["id"], "papelera")
+        self.c.seguir_borrando(); self.assertIsNone(self.p.a.uno("SELECT 1 FROM despliegues WHERE id=?", i))
 
 
 for _n in dir(test_portal.Caso):            # las suyas ya se pasan en su archivo
