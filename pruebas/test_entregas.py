@@ -104,21 +104,21 @@ class Entregas(test_almacenaje.Caso):
         for n in range(3):
             await (self.va(self.ana, "POST", f"entregas/{q}/entregar", dict(escritorio=i), 202) if n == 0 else self.en.tarea())
             for _ in range(200):
-                if any("-e" in d for d in self.m.discos): break
+                if any(f"-{i}-e" in d for d in self.m.discos): break        # con el número delante: uno que empiece por «e» también lleva «-e»
                 await asyncio.sleep(0.01)
-            medias = [d for d in self.m.discos if "-e" in d]; self.assertTrue(medias); self.assertIsNone(self.una(q, self.a))
+            medias = [d for d in self.m.discos if f"-{i}-e" in d]; self.assertTrue(medias); self.assertIsNone(self.una(q, self.a))
             await self.caida(); await self.quieto()
             self.assertIsNone(self.una(q, self.a)); self.assertFalse(set(medias) & self.m.discos); self.coherente(); self.assertEqual(self.dentro(i), b"apuntes")
             if n == 0:
                 self.m.lento = 0; await self.en.tarea(); await self.quieto()        # la primera vez se repite sola y conserva la hora en que se pidió
                 self.assertEqual(self.m.dentro[self.una(q, self.a)["disco"]], b"apuntes"); self.coherente()
-                self.p.a.hacer("DELETE FROM maquinas_entregadas"); await self._sobrantes(); self.m.lento = 0.3
+                self.p.a.hacer("DELETE FROM maquinas_entregadas"); await self._sobrantes(i); self.m.lento = 0.3
                 self.p.a.hacer("INSERT INTO maquinas_turno(pedida,persona,escritorio,por,solicitada,intentos) VALUES(?,?,?,'alumno',?,1)", q, self.a, i, time.time())
         t = self.p.a.uno("SELECT * FROM maquinas_turno"); self.assertIn("varias veces", t["aviso"]); self.m.lento = 0
         await self.va(self.admin, "POST", f"escritorios/{i}/encender")            # no se queda bloqueado para siempre
 
-    async def _sobrantes(self):
-        for d in [d for d in self.m.discos if "-e" in d]: self.p.a.hacer("INSERT INTO sobrantes VALUES(?)", d)
+    async def _sobrantes(self, i):
+        for d in [d for d in self.m.discos if f"-{i}-e" in d]: self.p.a.hacer("INSERT INTO sobrantes VALUES(?)", d)
         await self.p.s.recoger()
 
     async def test_falla_la_copia(self):
