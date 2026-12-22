@@ -1,0 +1,230 @@
+# Todas las ideas de Pupitre
+
+Lista única, a 22 de diciembre de 2026. Junta lo pedido, lo hecho y lo que ha salido de las investigaciones. Las repetidas van una sola vez.
+
+- ✅ **Hecho**: en el código, en `main` o en `siguiente`.
+- 🔀 **En su rama**: escrito y sin unir. Falta revisarlo, juntarlo con lo demás y probarlo.
+- ⬜ **Pendiente**.
+- 🔒 **Necesita algo**: permiso, equipo, dinero o una decisión.
+- ❌ **Descartado**, con el motivo.
+
+Nada de lo hecho hoy está todavía en el portal en uso.
+
+## 1. Lo primero al volver
+
+1. Ver por qué el servidor dejó de aceptar conexiones y limpiar los restos de las pruebas.
+2. Unir las ocho ramas, de una en una y con sus pruebas: `redes`, `cuentas`, `servidor`, `manual`, `entradas`, `windows`, `examen` y `moodle`.
+3. Repetir las pruebas con máquinas reales de todo junto.
+4. Decidir qué se instala en el portal en uso.
+5. Seguir con la base que falta (apartado 3) antes que con las ideas nuevas.
+
+## 2. Lo que ya está escrito
+
+- ✅ Prácticas con criterios que se comprueban solos y nota propuesta, que aprueba el docente
+- ✅ Entregar la máquina entera, con recibo y copia para corregir
+- ✅ Conexión con Moodle: entrar desde el curso y devolver la nota
+- ✅ Asistente de IA que puede manejar el portal, con permisos por clave y aprobación de una persona
+- ✅ Aula en vivo: ver pantallas, bloquear, enseñar una pantalla y mandar mensajes
+- ✅ Despliegues, tareas, asistencia, redes de prácticas, reservas y horarios
+- ✅ Papelera, puntos de recuperación, versiones de plantilla y copias de seguridad
+- ✅ 42 situaciones que podían fallar en la base, arregladas
+- ✅ Un escritorio de usar y tirar que se cae va a la papelera (falta probarlo con el portal y máquinas reales)
+- 🔀 Modo examen, con límites, tiempo extra y grabación de la pantalla (`examen`). La grabación gasta mucha memoria
+- 🔀 Windows 11: preparación, órdenes y prácticas (`windows`)
+- 🔀 SSH, web de un escritorio y Escritorio remoto en el navegador (`entradas`)
+- 🔀 Ayuda dentro del portal y primera clase en tres pasos (`manual`)
+- 🔀 Actualizar con vuelta atrás, avisos por correo, comprobación diaria y copias en otro equipo (`servidor`)
+- 🔀 Contraseñas, sesiones, cuotas, correo obligatorio y mudanza de cuentas (`cuentas`)
+- 🔀 Nadie puede usar la dirección de otro en la red (`redes`)
+- 🔀 «Pupitre Aula»: Moodle con tema propio y entrega de máquinas (`moodle`)
+
+## 3. Base que falta
+
+**Centro e idiomas**
+- ⬜ Catalán e inglés, con idioma por cuenta. Se aprovechan los textos de VortexVDI
+- ⬜ Nombre y logotipo del centro
+- ⬜ Diseño propio. Las tres propuestas del 22 de diciembre no gustaron
+
+**Escritorios**
+- ⬜ Más memoria y procesadores por escritorio, según la cuota
+- ⬜ Editar, parar o borrar varios escritorios marcados
+- ⬜ Aviso dentro del escritorio antes de apagarlo
+- ⬜ Apagado automático por tipo de cuenta, grupo y persona
+- ⬜ Traer un disco ya hecho, por ejemplo de VirtualBox
+- ⬜ Imágenes para elegir en cada escritorio
+- ⬜ Arranque por red y orden de arranque
+- ⬜ Ver la dirección IP también en la red con internet
+- ⬜ Fijar la versión de máquina virtual al crear, para que Windows no vea equipo nuevo
+- ⬜ Probar el equipo antes de guardar los cambios
+- ⬜ Límite de procesadores repartidos en el servidor
+
+**Abrir el escritorio**
+- ⬜ Estado del Escritorio remoto a la vista antes de pulsar
+- ⬜ Enlace sin cuenta también con SPICE y Escritorio remoto
+- ⬜ Cifrar SPICE
+- ⬜ Micrófono e impresión
+- 🔒 Todo por los puertos web normales: hace falta administrar el servidor
+- 🔒 VPN por persona: permiso, puerto en el router y administrar el servidor. Hay base en VortexVDI
+- 🔒 Certificado público que se renueva solo: hace falta un dominio
+
+**Plantillas y despliegues**
+- ⬜ Cambiar equipo y visores de una plantilla
+- ⬜ Elegir visores y medios al repartir, y cambiarlos después
+- ⬜ Recuperar entero un despliegue borrado
+- ⬜ Árbol de lo que nace de cada plantilla y cuánto se libera al borrarla
+- ⬜ Pasar a la versión nueva solo los escritorios atrasados
+- ⬜ Enseñar cuántos se crearán, y quién no cabe, antes de empezar
+- ⬜ El docente decide si el alumnado puede restaurar, crear puntos o hacer enlaces
+- ⬜ Llevar una plantilla a otro Pupitre
+- 🔒 Catálogo de plantillas para descargar: quién lo aloja y lo mantiene
+
+**Discos y copias**
+- ⬜ Comprobar, reparar y compactar discos, con repaso nocturno
+- ⬜ Meter el segundo disco en los puntos de recuperación
+- ⬜ Mandar a la papelera lo que nadie usa, con aviso
+- ⬜ Previsión: «a este ritmo se llena en 18 días»
+- ⬜ Ensayo semanal: restaurar una copia y ver que arranca (empezado en `servidor`)
+- ⬜ Copias cifradas y que no arranquen en hora de clase
+- ⬜ Decir por escritorio cuándo fue su última copia buena
+- 🔒 Varios almacenes y mover discos entre ellos: hace falta otro disco
+
+**Reservas, uso y avisos**
+- ⬜ Cambiar una reserva, reservar para un despliegue y avisar por correo si se anula
+- ⬜ Avisar a quien afecta quitar un recurso
+- ⬜ Uso por periodos y gráficas de meses
+- ⬜ Lista de trabajos con progreso, cancelar y reintentar
+- ⬜ Avisos que salen solos: «tu papelera se vacía mañana», «cuota casi llena»
+- ⬜ Aviso cuando se crea una cuenta de administración
+
+**Motor y servidor**
+- ⬜ Colas separadas: forzar, iniciar y apagar, con «vas el 7.º»
+- ⬜ Dar por perdida a tiempo una orden que no contesta (empezado en `servidor`)
+- ⬜ Decir siempre por qué se paró un escritorio
+- ⬜ Borrar una cuenta en un solo paso, sin que pueda quedar a medias
+- ⬜ Configurar la red interna, por si choca con la del centro
+- ⬜ Pruebas automáticas al subir cambios, también de permisos y accesibilidad
+- 🔒 Varios servidores y mover máquinas encendidas: hace falta el portátil. Hay base en HyperGery
+- 🔒 Encender y apagar servidores según el horario: después de lo anterior
+- 🔒 Tarjeta gráfica dedicada: la del servidor está en uso
+- 🔒 Apagado ordenado con SAI: hace falta uno compatible
+
+## 4. Ideas propias
+
+### Para dar clase
+- ⬜ **Taller de averías:** el alumno recibe una máquina rota y tiene que arreglarla
+- ⬜ **Cuaderno que se escribe solo:** guarda capturas con hora y monta la memoria
+- ⬜ **Grabar una guía:** el docente hace la práctica una vez y salen los pasos
+- ⬜ **Red viva:** mapa de máquinas donde se conecta, se corta y se ve el tráfico
+- ⬜ **Red paso a paso:** sale un paquete, se explica y se pulsa «Siguiente»
+- ⬜ **Sucesos en directo:** cable cortado, red lenta o un disco que muere
+- ⬜ **Empresa de guardia:** incidencias, un jefe con prisa y servicios que vigilar
+- ⬜ **El relevo:** heredas la máquina de un compañero y su documentación. Con alumnos, permiso del centro
+- ⬜ **Retos y duelo en red cerrada:** atacar y defender sin salir del aula. En clase, permiso del centro
+- ⬜ **¿Qué ha cambiado?** Archivos y programas distintos de la plantilla
+- ⬜ **Conductor y copiloto:** dos personas en un escritorio, por turnos
+- ⬜ **Tinta encima:** dibujar sobre la pantalla que se enseña
+- ⬜ **Nube de clase:** pedir máquinas con código
+- ⬜ **La factura:** cuánto habría costado y gastado cada máquina
+- ⬜ **Hora punta:** visitas falsas para ver qué aguanta una web
+- ⬜ **Maleta forense:** investigar un incidente fabricado
+- ⬜ **Captura para Wireshark** de una red de prácticas
+- ⬜ **Práctica guiada de VLAN**
+- ⬜ **Carrera en directo:** cuánta gente lleva cada punto, sin nombres
+- ⬜ **Laboratorio de timos:** abrir un correo falso sin peligro
+- 🔒 **Repetición por hitos:** ver qué hizo y cuándo. Son datos de menores
+- 🔒 **Fábrica en el navegador:** autómatas. Hace falta un docente del ciclo
+- 🔒 **Puesto de oficio:** recepción, consulta o tienda. Hace falta quien sepa del oficio
+- 🔒 **Mesa de aparatos:** placas y routers reales por turnos. Hay que comprarlos
+
+### IA
+Solo propone: decide siempre una persona.
+
+- ⬜ Montar una práctica entera a partir de una frase
+- ⬜ Que la IA la resuelva antes, vacía, bien hecha y con errores, para ver si los criterios valen
+- ⬜ Máquina correctora que comprueba desde fuera, más difícil de engañar
+- ⬜ Datos distintos para cada persona, para que no se pueda copiar
+- ⬜ «Atascados en este paso»: a quién acercarse
+- ⬜ Tutor que da pistas, no la solución
+- ⬜ Tres preguntas sobre su propia configuración, para defenderla en persona
+- ⬜ Averías preparadas por IA
+- ⬜ Explicar un fallo y proponer arreglo a quien administra
+- ⬜ «Mañana no caben dos clases a las diez»
+- ⬜ Escritorio aislado para un agente
+- ⬜ Pedir las cosas escribiendo: «prepara la clase de mañana para 1.º A»
+- 🔒 Elegir proveedor y gasto de la IA, y permiso del centro para datos de alumnos
+
+### Moodle
+- ⬜ Reintentar solo el envío de la nota si Moodle no contesta: comprobar cómo queda hoy
+- ⬜ Probar el plugin y Pupitre juntos
+- ⬜ Previsión de disco al crear una tarea
+- ⬜ Rúbricas y prórrogas de Moodle
+
+### Más fácil de usar
+- ⬜ «Iniciar y abrir» en un solo clic
+- ⬜ Calidad de imagen automática y aviso de si falla la red o el escritorio
+- ⬜ Botón «¿por qué no me va?», que prueba la conexión
+- ⬜ Actualizar solo lo que cambia en la pantalla, sin cerrar menús
+- ⬜ Buscador, filtros y pasar de pantalla con las flechas en el aula
+- ⬜ Deshacer en vez de preguntar
+- ⬜ No perder lo escrito en ningún formulario
+- ⬜ Lista de los últimos avisos y errores, con un número para pedir ayuda
+- ⬜ Decir siempre por qué algo no se puede
+- ⬜ Página propia para cada escritorio, para enlazarla
+- ⬜ Progreso al preparar una clase: «18 de 30»
+- ⬜ Enseñar u ocultar por persona y por escritorio, a media clase
+- ⬜ Mover y estirar reservas con el ratón
+- ⬜ «Iniciar ahora» reservando el hueco
+- ⬜ Buscar y mandar órdenes con el teclado
+- ⬜ Avisos del navegador: «Marta pide ayuda»
+- ⬜ Vista de móvil para pasear por el aula
+- ⬜ Recordar los filtros de cada persona
+
+### Para el centro
+- ⬜ **Máquina mínima** de 256 MB: hasta cuatro veces más máquinas. Hay que medirlo, y abre muchas de las ideas de clase
+- ⬜ Almacén de paquetes en el servidor: 30 instalaciones sin hundir internet
+- ⬜ Arranque de la clase por tandas y unos minutos antes
+- ⬜ Suspender en vez de apagar, sin perder lo abierto
+- ⬜ Escritorios ya encendidos, para entrar al momento
+- ⬜ «¿Cabe la clase de mañana?»
+- ⬜ Cierre de curso con un asistente
+- ⬜ Ver a qué afecta un borrado antes de hacerlo
+- ⬜ Despliegues sin docente: ofrecerlos a quien lleva ahora el grupo
+- ⬜ Todo lo que le ha pasado a un escritorio, en un sitio
+- ⬜ Informe mensual para dirección
+- ⬜ Dejar llegar a una impresora o un servidor del centro por grupo
+- ⬜ Copia sin datos personales, para pedir ayuda
+- ⬜ Puertas abiertas: un código QR y un escritorio de diez minutos
+- ⬜ Biblioteca de prácticas entre centros, como archivos de texto
+- 🔒 Pupitre en un USB para PC viejos: hacen falta dos para probar
+- 🔒 Llevarse la máquina a casa: en Linux se puede empezar; en Windows, mirar la licencia
+
+## 5. Descartado o para mucho más adelante
+
+- ❌ Cambiar el código de Moodle: habría que mantenerlo en cada versión. Se hace con un plugin y un tema
+- ❌ Voz o videollamada propia: los centros ya tienen la suya
+- ❌ Marcador permanente de la clase: anima a cinco y hunde a veinte
+- ❌ Sincronizar en los dos sentidos la máquina de casa: dos discos cambiados no se mezclan
+- ❌ Aula en 3D o realidad virtual
+- ⬜ Vídeo más fluido (H.264 o WebRTC) y sonido comprimido: investigar, sin prometer
+- ⬜ Reparto de tarjetas gráficas por trozos, copa entre centros, insignias y museo de sistemas
+
+## 6. Para la presentación
+
+- ⬜ Prueba con más escritorios a la vez: hasta ahora, 8 y una sola vez
+- ⬜ Congelar una versión que no se toque
+- ⬜ Poder explicar cómo funciona por dentro
+- ⬜ Completar los huecos del dosier y contar los dos proyectos anteriores
+- 🔒 Una clase de verdad, y protección de datos con el centro
+
+## 7. Falta probar de verdad
+
+Programa SPICE y Escritorio remoto de Windows, USB físico, móvil real, el directorio y el correo de un centro, un NAS, un certificado propio y un asistente de IA real.
+
+## 8. Decisiones pendientes
+
+1. Qué se instala en el portal en uso.
+2. Qué diseño quiere: qué no gustó de los tres y alguna web que sí le guste.
+3. Licencia del proyecto y contacto de seguridad.
+4. VPN y dirección pública.
+5. Proveedor y gasto de la IA.
+6. Cuándo hay portátil para el segundo servidor.
