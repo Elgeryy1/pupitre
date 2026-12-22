@@ -87,8 +87,8 @@ Pupitre está en desarrollo y su nombre es provisional. Ya se puede usar, pero *
 | Estado | Qué incluye |
 |---|---|
 | **Funciona** | Escritorios Linux, aula en vivo, tareas, despliegues, cuentas, redes de prácticas, reservas y copias. Probado con máquinas reales en un servidor. |
-| **Recién llegado** | Prácticas que se comprueban solas, entrega de máquinas y conexión con un asistente de IA. Probado con máquinas reales y pocos alumnos ficticios. Falta usarlo con un asistente de verdad. |
-| **En construcción** | Windows 11, modo examen, conexión con Moodle, manual dentro del portal, entrada por SSH, escritorio remoto en el navegador y actualizaciones con vuelta atrás. |
+| **Recién llegado** | Prácticas que se comprueban solas, entrega de máquinas, conexión con Moodle y con un asistente de IA. Probado con máquinas reales, un Moodle de pruebas y pocos alumnos ficticios. Falta usarlo con un asistente de verdad. |
+| **En construcción** | Windows 11, modo examen, entregar la máquina desde una tarea de Moodle, manual dentro del portal, entrada por SSH, escritorio remoto en el navegador y actualizaciones con vuelta atrás. |
 | **Previsto** | Catalán e inglés, varios servidores y VPN. |
 
 **Antes de usarlo, ten en cuenta:**
