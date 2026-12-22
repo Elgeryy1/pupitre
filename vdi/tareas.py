@@ -223,9 +223,14 @@ class Tareas:
             if not t["recoge"] or t["estado"] == "borrador":
                 raise Problema("Esta tarea no tiene entregas.")
             solo = d.get("escritorio")
-            # Sin elegir a nadie, se respeta lo que cada cual ya ha entregado por su cuenta.
+            vencida = bool(t["limite"]) and t["limite"] < time.time()
+            ya = solo and self.a.uno("SELECT nombre, entrega_por FROM tarea_para WHERE tarea=? AND escritorio=? AND lote IS NOT NULL", t["id"], str(solo))
+            if ya and (vencida or ya["entrega_por"] != "docente") and d.get("sustituir") is not True:
+                raise Problema(f"Ya hay una entrega de {ya['nombre']}. Si la vuelves a recoger, se borra y queda la de ahora.", 409)
+            # Sin elegir a nadie, no se toca lo que ya hay: ni lo que entregó cada cual, ni lo que se recogió al acabar el plazo.
+            # Antes del plazo sí se renueva lo que recogió su docente, que es una copia de trabajo.
             n = self.a.hacer("UPDATE tarea_para SET entrega='pendiente', entrega_aviso='', pide='docente', pedida=? WHERE tarea=? AND escritorio IN(SELECT value FROM json_each(?)) AND reparto='hecho' AND entrega NOT IN('pendiente','copiando') AND "
-                             + ("escritorio=?" if solo else "?=0 AND NOT (entrega='hecho' AND entrega_por='alumno')"), time.time(), t["id"], self._suyas(p, t["id"]), str(solo) if solo else 0).rowcount
+                             + ("escritorio=?" if solo else "(lote IS NULL OR entrega_por='docente' AND ?=0)"), time.time(), t["id"], self._suyas(p, t["id"]), str(solo) if solo else int(vencida)).rowcount
             self.anotar(r, f"Recoge las entregas de «{t['titulo']}», {plural(n)}")
             res = {"hechos": n}
         else:

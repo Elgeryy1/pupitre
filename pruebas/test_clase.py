@@ -451,6 +451,23 @@ class Clase(test_portal.Caso):
         with zipfile.ZipFile(io.BytesIO(await r.read())) as f: filas = [x.split(";") for x in f.read(f.namelist()[0]).decode("utf-8-sig").splitlines()[1:]]
         self.assertEqual({x[0]: x[3] for x in filas}, {n: tareas.COMO[c] for n, c in sale.items()})
 
+    async def test_recoger_despues_no_pisa_lo_que_ya_hay(self):
+        await self.configurar(); doc, _ = await self.docente("doc", "G"); ana, a = await self.alum("ana"); luis, l = await self.alum("luis"); eva, v = await self.alum("eva"); i = await self.desplegar(doc)
+        e = {n: self.de(i, x)[0] for n, x in (("ana", a), ("luis", l), ("eva", v))}; pon = lambda n, x: (Invitado.casa / e[n]["uuid"] / "T/Entregar/x.txt").write_text(x)
+        t = (await self.ok(doc, "POST", "tareas", dict(titulo="T", recoge=True, escritorios=[x["id"] for x in e.values()], limite=time.time() + 60)))["id"]; await self.ok(doc, "POST", f"tareas/{t}/repartir"); await self.quieto()
+        for n in ("ana", "luis"): pon(n, "a su hora")
+        await self.ok(ana, "POST", f"tareas/{t}/entregar", dict(escritorio=e["ana"]["id"])); await self.quieto()
+        self.p.a.hacer("UPDATE tareas SET limite=?", time.time() - 1); await self.c.tarea_tareas(); await self.quieto()      # eva tiene la carpeta vacía
+        for n in e: pon(n, "después")
+        self.assertEqual((await self.ok(doc, "POST", f"tareas/{t}/recoger"))["hechos"], 1); await self.quieto()
+        def hay():
+            return {f["escritorio"]: (self.dir / "tareas" / t / "entregas" / f["lote"] / f["archivo"]).read_text() for f in self.p.a.todos("SELECT x.escritorio, x.lote, y.archivo FROM tarea_para x JOIN entregas y ON y.escritorio=x.escritorio AND y.tarea=x.tarea")}
+        self.assertEqual(hay(), {e["ana"]["id"]: "a su hora", e["luis"]["id"]: "a su hora", e["eva"]["id"]: "después"})
+        for n in ("ana", "luis"): self.assertEqual((await self.ped(doc, "POST", f"tareas/{t}/recoger", dict(escritorio=e[n]["id"])))[0], 409)
+        await self.quieto(); self.assertEqual(hay()[e["ana"]["id"]], "a su hora")
+        await self.ok(doc, "POST", f"tareas/{t}/recoger", dict(escritorio=e["ana"]["id"], sustituir=True)); await self.quieto(); self.assertEqual(hay()[e["ana"]["id"]], "después")
+        self.assertEqual({p["nombre"]: p["como"] for p in (await self.ok(doc, "GET", f"tareas/{t}"))["personas"]}["ana"], "tras_plazo")
+
     async def test_copias_que_fallan_y_caidas(self):
         await self.configurar(); doc, _ = await self.docente("doc", "G"); ana, a = await self.alum("ana"); i = await self.desplegar(doc); e = self.de(i, a)[0]; Invitado.mudo.add(e["uuid"])
         t = (await self.ok(doc, "POST", "tareas", dict(titulo="T", recoge=True, escritorios=[e["id"]])))["id"]; await self.ok(doc, "POST", f"tareas/{t}/repartir"); await self.quieto()
