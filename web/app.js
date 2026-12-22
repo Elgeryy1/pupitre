@@ -1,5 +1,5 @@
 import { icono, portada } from "./dibujos.js";
-import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, fijar, formulario, ganchos, gb, guarda, h, iniciales, intentar, junta, llano, logo, menuDe, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, redondo, refrescar, repetida, yo } from "./nucleo.js";
+import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, errores, fijar, formulario, ganchos, gb, guarda, h, iniciales, intentar, junta, llano, logo, menuDe, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, verErrores, yo } from "./nucleo.js";
 import "./partes/indice.js";
 import { avisoApagado, nuevoEscritorio, puedeCrear } from "./partes/equipos.js";
 let huella = "", reloj = 0, enMenu = "";
@@ -15,7 +15,7 @@ export { ESTADOS, QUIETO, VIVO, abrir, chapa, clase, color, hacer, imagen, opcio
 // Puerta de entrada
 async function iniciar() {
   clearTimeout(reloj); fijar({ datos: null }); huella = "";
-  document.querySelectorAll("dialog").forEach((d) => d.remove());
+  quitarDialogos();
   let r;
   try { r = await api("yo"); } catch (e) { app.replaceChildren(h("p", { class: "cargando" }, e.message + " Reintentando…")); reloj = setTimeout(iniciar, 3000); return; }
   fijar({ yo: r.persona }); ponerPolitica(r.politica);
@@ -155,7 +155,7 @@ const vistaActual = () => { const l = vistas(); return l.find((v) => v.id === lo
 const rutaActual = () => vistaActual().id;
 function miCuenta() {
   const d = dialogo("Mi cuenta", h("p", {}, h("strong", {}, yo.nombre), ` (${yo.usuario}) · ${ROL[yo.rol]}${yo.grupo ? " · " + yo.grupo : ""}`),
-    h("button", { class: "suave", onclick: () => { d.close(); pedir("Cambiar contraseña", null, camposClave("Contraseña actual"), "Cambiar", cambiarClave); } }, "Cambiar contraseña"), junta("cuenta"),
+    h("button", { class: "suave", onclick: () => { d.close(); pedir("Cambiar contraseña", null, camposClave("Contraseña actual"), "Cambiar", cambiarClave); } }, "Cambiar contraseña"), errores.length > 0 && h("button", { class: "suave", onclick: () => { d.close(); verErrores(); } }, `Últimos errores (${errores.length})`), junta("cuenta"),
     h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar")));
 }
 function repintar(forzar) {

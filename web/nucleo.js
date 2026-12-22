@@ -42,10 +42,27 @@ export function h(etiqueta, props = {}, ...hijos) {
   e.append(...hijos.flat(3).filter((x) => x != null && x !== false));
   return e;
 }
-export function avisar(texto, mal = false) {
-  const e = h("div", { class: mal ? "mal" : null }, texto);
-  avisos.append(e); setTimeout(() => e.remove(), mal ? 8000 : 4500);
+// Avisos. Van en la capa de arriba, sobre la pantalla completa, y dentro del diálogo abierto si lo hay: fuera de él, o de lo que esté a pantalla completa, no se podrían pulsar.
+function alFrente() {
+  if (!avisos) return;
+  const donde = [...document.querySelectorAll("dialog[open]")].at(-1) || document.body;
+  if (avisos.parentNode !== donde) donde.append(avisos);
+  if (!avisos.showPopover) return;
+  if (avisos.matches(":popover-open")) avisos.hidePopover();
+  if (avisos.childElementCount) avisos.showPopover();
 }
+document.addEventListener("fullscreenchange", alFrente);
+export const errores = [];                  // los últimos, para poder releerlos: [hora, texto]
+export function avisar(texto, mal = false) {
+  const quitar = () => { e.remove(); alFrente(); }, e = h("div", { class: mal ? "mal" : null }, h("span", {}, texto), mal && h("button", { type: "button", "aria-label": "Cerrar el aviso", title: "Cerrar", onclick: quitar }, icono("cierra")));
+  if (mal) {                                // un error se queda hasta que se cierra; el mismo dos veces no ocupa dos sitios
+    errores.unshift([new Date(), texto]); errores.length = Math.min(errores.length, 20);
+    const l = [...avisos.querySelectorAll(".mal")]; for (const x of l) if (x.textContent === texto) x.remove();
+    [...avisos.querySelectorAll(".mal")].slice(0, -2).forEach((x) => x.remove());
+  } else setTimeout(quitar, 4500);
+  alFrente(); avisos.append(e); alFrente();
+}
+export const verErrores = () => { avisos.querySelectorAll(".mal").forEach((x) => x.remove()); const d = dialogo("Últimos errores", h("div", { class: "previa" }, errores.map(([t, x]) => h("p", { class: "nota mal" }, h("strong", {}, t.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })), " ", x))), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar"))); };
 export async function api(ruta, metodo = "GET", cuerpo) {
   let r;
   try {
@@ -93,9 +110,38 @@ export function formulario(campos, boton, enviar, extra) {
   return f;
 }
 export function dialogo(titulo, ...contenido) {
-  const d = h("dialog", { "aria-label": titulo, onclose: () => d.remove() }, h("h2", {}, titulo), ...contenido);
-  document.body.append(d); d.showModal(); return d;
+  const d = cuidar(h("dialog", { "aria-label": titulo }, h("h2", {}, titulo), ...contenido), () => {});
+  document.body.append(d); d.showModal(); alFrente(); return d;
 }
+// Escape no tira lo escrito sin preguntar. Se quita además el cierre propio del navegador, porque con un segundo Escape no deja impedirlo.
+export function cuidar(d, alCerrar) {
+  let escrito = false, preguntando = false;
+  const pregunta = () => {
+    if (preguntando || "fijo" in d.dataset) return;
+    preguntando = true;
+    const x = dialogo("¿Descartar lo que has escrito?", h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => x.close() }, "Seguir escribiendo"), h("button", { class: "peligro", onclick: () => { x.close(); d.close(); } }, "Descartar")));
+    x.addEventListener("close", () => { preguntando = false; });
+  };
+  const tecla = (ev) => {
+    if (ev.key !== "Escape" || ev.isComposing || !(escrito || "fijo" in d.dataset) || [...document.querySelectorAll("dialog[open]")].at(-1) !== d) return;
+    ev.preventDefault(); pregunta();
+  };
+  d.addEventListener("input", () => { escrito = true; d.setAttribute("closedby", "none"); });
+  d.addEventListener("cancel", (ev) => { if (ev.target === d && (escrito || "fijo" in d.dataset)) { ev.preventDefault(); pregunta(); } });
+  d.addEventListener("close", (ev) => {
+    if (ev.target !== d) return;
+    if ("fijo" in d.dataset && d.isConnected) return d.showModal();
+    document.removeEventListener("keydown", tecla); alFrente(); d.remove(); alCerrar();
+  });
+  document.addEventListener("keydown", tecla); return d;
+}
+// Lo que enseña no se puede volver a ver: solo se cierra con su botón, y aguanta aunque caduque la sesión.
+export function dialogoFijo(boton, titulo, ...contenido) {
+  const cerrar = () => { delete d.dataset.fijo; d.close(); }, pie = contenido.at(-1);
+  pie.append(h("button", { onclick: cerrar }, boton));
+  const d = dialogo(titulo, ...contenido); d.dataset.fijo = ""; d.setAttribute("closedby", "none"); return d;
+}
+export function quitarDialogos() { for (const d of document.querySelectorAll("dialog:not([data-fijo])")) d.close(); if (!yo) errores.length = 0; }
 export function pedir(titulo, texto, campos, boton, enviar) {
   const f = formulario(campos, boton, async (v) => { await enviar(v); d.close(); refrescar(); }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"));
   const d = dialogo(titulo, texto && h("p", { class: "tenue" }, texto), f);
@@ -108,13 +154,12 @@ export function confirmar(titulo, texto, boton, hacer) {
 export function credenciales(personas, fallos = []) {
   const nuevas = personas.filter((p) => p.clave), mal = fallos.length > 0 && h("div", { class: "nota mal" }, h("strong", {}, "No se ha podido completar todo:"), h("ul", {}, fallos.map((x) => h("li", {}, x))));
   if (!nuevas.length) return mal ? dialogo("Clase a medias", mal, h("div", { class: "fila pie" }, h("button", { onclick: (ev) => ev.target.closest("dialog").close() }, "Entendido"))) : avisar("Todas esas personas ya tenían cuenta. No se han cambiado sus contraseñas.");
-  const d = dialogo(nuevas.length > 1 ? "Cuentas creadas" : "Contraseña temporal",
+  dialogoFijo("Ya las he guardado", nuevas.length > 1 ? "Cuentas creadas" : "Contraseña temporal",
     h("p", {}, "Guárdalas ahora: no se vuelven a mostrar. Cada persona la cambiará al entrar por primera vez en ", h("strong", {}, location.host), "."), mal,
     h("div", { class: "tabla" }, h("table", {}, h("thead", {}, h("tr", {}, ["Nombre", "Usuario", "Contraseña"].map((t) => h("th", {}, t)))),
       h("tbody", {}, nuevas.map((p) => h("tr", {}, h("td", {}, p.nombre), h("td", {}, h("code", {}, p.usuario)), h("td", {}, h("code", {}, p.clave))))))),
     h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => window.print() }, "Imprimir"),
-      h("button", { class: "suave", onclick: () => descargar("claves.csv", csv([["usuario", "nombre", "grupo", "clave temporal"], ...nuevas.map((p) => [p.usuario, p.nombre, p.grupo || "", p.clave])])) }, "Descargar CSV"), h("button", { onclick: () => d.close() }, "Ya las he guardado")));
-  d.addEventListener("cancel", (ev) => ev.preventDefault());      // Escape no las hace desaparecer sin querer
+      h("button", { class: "suave", onclick: () => descargar("claves.csv", csv([["usuario", "nombre", "grupo", "clave temporal"], ...nuevas.map((p) => [p.usuario, p.nombre, p.grupo || "", p.clave])])) }, "Descargar CSV")));
 }
 // Con la marca que Excel necesita para las tildes. Lo que parece una fórmula sale como texto.
 export const csv = (filas) => "\ufeff" + filas.map((f) => f.map((x) => `"${String(x ?? "").replace(/^[=+\-@\t\r\n]/, "'$&").replaceAll('"', '""')}"`).join(";")).join("\r\n") + "\r\n";

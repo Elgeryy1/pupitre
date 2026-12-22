@@ -1,5 +1,5 @@
 import { icono } from "../dibujos.js";
-import { ROL, alMenos, api, avisar, boton, cinta, confirmar, cuadro, cuando, datos, dialogo, formulario, ganchos, h, intentar, menuDe, nuevaClave, pintar, puerta, refrescar, reiniciar, repetida, vacio, yo } from "../nucleo.js";
+import { ROL, alMenos, api, avisar, boton, cinta, confirmar, cuadro, cuando, datos, dialogo, dialogoFijo, formulario, ganchos, h, intentar, menuDe, nuevaClave, pintar, puerta, refrescar, reiniciar, repetida, vacio, yo } from "../nucleo.js";
 
 // Piezas de esta parte
 const POR_ROL = [["alumno", "Alumnado"], ["docente", "Docente"], ["gestor", "Gestión"], ["admin", "Administración"]];
@@ -173,7 +173,7 @@ function verInscripciones() {
 // API ----------------------------------------------------------------------------------------------------------------
 const nuevaApi = () => ventana("Nueva clave de API", "Da los mismos permisos que tu cuenta a un programa tuyo. No se la pases a nadie.", [["nombre", "Para qué es", { maxlength: 40, placeholder: "Por ejemplo, encender el aula a las 8" }], ["dias", "Caduca en", { opciones: [["7", "7 días"], ["30", "30 días"], ["90", "90 días"], ["365", "Un año"]], value: "30" }], claveMia], "Crear clave", async (d) => {
   const r = await api("acceso/claves", "POST", { ...d, dias: +d.dias }); olvida("claves");
-  setTimeout(() => { const x = dialogo("Clave de API", h("p", {}, "Guárdala ahora: no se vuelve a mostrar."), h("p", {}, largo(r.clave)), h("div", { class: "fila pie" }, h("button", { onclick: () => x.close() }, "Ya la he guardado"))); }, 50);
+  setTimeout(() => { dialogoFijo("Ya la he guardado", "Clave de API", h("p", {}, "Guárdala ahora: no se vuelve a mostrar."), h("p", {}, largo(r.clave)), h("div", { class: "fila pie" })); }, 50);
 }, { libres: ["clave"] });
 function verApi() {
   const l = pide("claves", "acceso/claves"), rutas = pide("rutas", "acceso/rutas");
@@ -203,7 +203,7 @@ ganchos.cuenta.push(() => {
 });
 const llevar = (conClave) => ventana("Llevar lo mío a otra cuenta", "Se crea un código que vale una hora y una sola vez. Quien lo tenga puede quedarse con tus escritorios y plantillas.", conClave, "Crear código", async (v) => {
   const r = await api("acceso/mudanza/salida", "POST", v);
-  setTimeout(() => { const d = dialogo("Código para la otra cuenta", h("p", {}, largo(r.codigo)), h("p", { class: "tenue" }, "Cópialo y apaga tus escritorios. Después entra con la otra cuenta y pulsa «Traer» en «Mi cuenta»."), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Ya lo he copiado"))); }, 50);
+  setTimeout(() => { dialogoFijo("Ya lo he copiado", "Código para la otra cuenta", h("p", {}, largo(r.codigo)), h("p", { class: "tenue" }, "Cópialo y apaga tus escritorios. Después entra con la otra cuenta y pulsa «Traer» en «Mi cuenta»."), h("div", { class: "fila pie" })); }, 50);
 });
 const traer = () => ventana("Traer lo de otra cuenta", "Escribe el código que has creado desde la otra cuenta.", [["codigo", "Código", { autocomplete: "off", autocapitalize: "none", maxlength: 60 }]], "Seguir", async ({ codigo }) => {
   const r = await api("acceso/mudanza/mirar", "POST", { codigo }), n = r.escritorios.length + r.plantillas.length;

@@ -76,7 +76,7 @@ function verAula() {
     mios.length > 1 && a ? h("details", { class: "menu", "data-k": "muestra" }, h("summary", { class: "boton suave" }, icono("mostrar"), "Mostrar mi pantalla", icono("baja")), h("div", {}, mios.map((e) => h("button", { onclick: () => mostrar(e, a) }, e.nombre))))
       : boton("mostrar", "Mostrar mi pantalla", "suave", () => mios[0] ? mostrar(mios[0], a) : avisar("Inicia antes un escritorio tuyo: es el que verá la clase.", true), sin || {}),
     boton("mensaje", "Mensaje", "suave", () => escribir("toda la clase", { ambito: { tipo, valor } }), sin || {}),
-    h("button", { class: "suave cuadro", "aria-label": "Pantalla completa", title: "Pantalla completa", onclick: () => document.fullscreenElement ? document.exitFullscreen() : app.firstChild.requestFullscreen() }, icono("abrir"))),
+    h("button", { class: "suave cuadro", "aria-label": "Pantalla completa", title: "Pantalla completa", onclick: () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen() }, icono("abrir"))),
   h("p", { class: "nota guia" }, "Al entrar en una pantalla solo miras. El alumnado sabe siempre que puedes verla, y ve tu nombre mientras estás dentro."),
   fijas.length > 0 && h("section", { class: "grupo" }, h("div", { class: "titular" }, h("h2", { class: "llano" }, "Fijadas")), h("div", { class: "aula t-l" }, fijas.map((e) => puesto(e, a, true)))),
   porGrupo(l).map(([g, es]) => h("section", { class: `grupo c${color(es[0])}` }, h("div", { class: "titular" }, h("h2", {}, g || "Sin grupo")), h("div", { class: "aula t-" + tamano }, es.filter((e) => !fijadas.has(e.id)).map((e) => puesto(e, a)))))];

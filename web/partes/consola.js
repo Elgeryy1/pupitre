@@ -1,5 +1,5 @@
 // Lo que el aula añade a la consola. El servidor cuenta la situación por un canal; aquí solo se pinta: quien manda se decide allí.
-import { h } from "../nucleo.js";
+import { cuidar, h } from "../nucleo.js";
 import { icono } from "../dibujos.js";
 import { verEmision } from "./emision.js";
 import { tareaAlumno } from "./tarea.js";
@@ -66,8 +66,8 @@ export function preparar(c) {
   }
   const pintarNotas = () => notas.replaceChildren(...[...s.mensajes || []].reverse().map((m) => h("div", { class: "nota guia franjas" }, icono("mensaje"), h("span", { class: "hueco" }, h("strong", {}, m.de + ": "), m.texto), h("button", { class: "suave", onclick: () => orden("mensajes/leidos", { ids: [m.id] }) }, "Entendido"))));
   function escribir() {
-    const campo = h("input", { maxlength: 300, required: true, "aria-label": "Mensaje", autocomplete: "off", placeholder: "Aparece encima de su escritorio" }), d = h("dialog", { "aria-label": "Mensaje", onclose: () => { d.remove(); c.rfb?.focus(); } }, h("h2", {}, "Mensaje para " + s.de),
-      h("form", { onsubmit: (ev) => { ev.preventDefault(); d.close(); orden("mensajes", { escritorio: c.id, texto: campo.value }, "Mensaje enviado."); } }, h("p", {}, campo), h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"), h("button", { type: "submit" }, "Enviar"))));
+    const campo = h("input", { maxlength: 300, required: true, "aria-label": "Mensaje", autocomplete: "off", placeholder: "Aparece encima de su escritorio" }), d = cuidar(h("dialog", { "aria-label": "Mensaje" }, h("h2", {}, "Mensaje para " + s.de),
+      h("form", { onsubmit: (ev) => { ev.preventDefault(); d.close(); orden("mensajes", { escritorio: c.id, texto: campo.value }, "Mensaje enviado."); } }, h("p", {}, campo), h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"), h("button", { type: "submit" }, "Enviar")))), () => c.rfb?.focus());
     document.body.append(d); d.showModal(); campo.focus();
   }
   function llega(x) {
