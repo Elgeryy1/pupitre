@@ -98,9 +98,9 @@ def leer_vv(texto):
 
 
 class Canal:
-    def __init__(self, vv, tipo, numero=0, sesion=0, caps=0):
+    def __init__(self, vv, tipo, numero=0, sesion=0, caps=0, desde=""):
         servidor, puerto = vv["proxy"].removeprefix("http://").rsplit(":", 1)
-        self.s = s = socket.create_connection((servidor, int(puerto)), 10)
+        self.s = s = socket.create_connection((servidor, int(puerto)), 10, (desde, 0) if desde else None)
         s.sendall(f"CONNECT {vv['host']}:{vv['port']} HTTP/1.0\r\nHost: {vv['host']}:{vv['port']}\r\nProxy-Connection: keep-alive\r\nUser-Agent: GLib/2.0\r\n\r\n".encode())
         r = b""
         while not r.endswith(b"\r\n\r\n"):

@@ -38,7 +38,7 @@ async function consultar() {
   }
   if (info) {
     $("titulo").textContent = info.nombre; document.title = info.nombre;
-    $("mirando").hidden = info.mirando < 2; $("mirando").textContent = `${info.mirando} conexiones a la vez`;
+    $("mirando").hidden = info.mirando < 2; $("mirando").replaceChildren(`${info.mirando}`, h("span", {}, " conexiones a la vez")); $("mirando").title = "Conexiones abiertas a este escritorio";
     $("sonido").hidden = !info.sonido; $("reinicio").hidden = !libre;
     otrasFormas();
   }
