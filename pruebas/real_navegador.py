@@ -90,7 +90,7 @@ with sync_playwright() as pw:
     expect(a.locator(".chapa", has_text="Parado")).to_be_visible(timeout=180000); ok("plantilla guardada", True, f"{time.time()-t:.1f} s")
     a.get_by_role("link", name="Plantillas").click(); expect(a.get_by_role("heading", name="Clase con marca")).to_be_visible(); a.screenshot(path=FOTOS / "07-plantillas.png")
     a.get_by_role("link", name="Escritorios").click(); a.locator(".esquina details.menu summary").first.click(); a.get_by_role("button", name="Restaurar", exact=True).click()
-    a.screenshot(path=FOTOS / "08-confirmar.png"); a.get_by_role("button", name="Borrar y restaurar").click()
+    a.screenshot(path=FOTOS / "08-confirmar.png"); a.locator("dialog[open]").get_by_role("button", name="Restaurar", exact=True).click()
     expect(a.locator(".chapa", has_text="Parado")).to_be_visible(timeout=30000); a.get_by_role("button", name="Iniciar", exact=True).click(); expect(a.locator(".chapa.listo")).to_have_count(1, timeout=60000)
     ok("restaurar borra los archivos", vm(mio["uuid"], "ls /home/alumno/prueba.txt 2>/dev/null || echo no") == "no")
     # Clase de tres con la plantilla nueva
@@ -134,3 +134,4 @@ with sync_playwright() as pw:
     ok("sin errores de JavaScript", not a.errores and not e.errores, str((a.errores + e.errores)[:4]))
     nav.close()
 print("FALLOS", malos, f"en {time.time()-t0:.0f} s")
+sys.exit(bool(malos))

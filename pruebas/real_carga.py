@@ -10,7 +10,7 @@ async def main():
     with tempfile.TemporaryDirectory() as t:
         a, m = Almacen(t + "/p.db"), Motor("vdiprueba")
         s = Servicio(a, m)
-        a.hacer("INSERT INTO plantillas VALUES('b','Base','',?,'lista',0)", BASE)
+        a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado) VALUES('b','Base',?,'lista',0)", BASE)
         pid, _ = a.crear_persona("carga", "Carga", "", "alumno")
         v = asyncio.create_task(s.vigilar())
         libre0, t0, listos = memoria_libre(), time.time(), {}

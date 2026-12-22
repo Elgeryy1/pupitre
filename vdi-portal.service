@@ -4,7 +4,9 @@ StartLimitIntervalSec=0
 
 [Service]
 WorkingDirectory=%h/vdi/portal
-Environment=VDI_DATOS=%h/vdi/datos VDI_ESCUCHA=192.168.1.220 VDI_PUERTO=8088 VDI_RAM_MAX=16384 PYTHONDONTWRITEBYTECODE=1
+# Dirección, puertos y memoria: los escribe instalar.sh la primera vez y no los vuelve a tocar
+EnvironmentFile=%h/vdi/portal.conf
+Environment=VDI_DATOS=%h/vdi/datos PYTHONDONTWRITEBYTECODE=1
 ExecStart=%h/vdi/venv/bin/python -m vdi
 Restart=on-failure
 RestartSec=5

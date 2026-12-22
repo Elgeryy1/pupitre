@@ -2,7 +2,9 @@
 import sys, time, uuid
 sys.path.insert(0, __file__.rsplit("/", 2)[0])
 from vdi.motor import Motor
-m, BASE = Motor("vdiprueba"), "base-debian13-xfce-1.qcow2"
+from vdi.web import BASE
+from mi_ip import MIA
+m = Motor("vdiprueba")
 m.preparar()
 def nuevo(n, red="internet"):
     i = uuid.uuid4().hex[:8]
@@ -29,7 +31,7 @@ try:
     debe("sale a internet", sh(a, "curl -sS -m 10 -o /dev/null -w '%{http_code}' https://deb.debian.org/")[1] in ("200", "301", "302"))
     prueba = lambda h, p: f"timeout 3 bash -c 'exec 3<>/dev/tcp/{h}/{p}' 2>/dev/null && echo abierto || echo cerrado"
     debe("DNS de la puerta", sh(a, prueba("10.77.0.1", 53))[1] == "abierto")
-    for h, p in (("192.168.1.220", 22), ("192.168.1.220", 80), ("192.168.1.220", 9090), ("10.77.0.1", 22), ("10.77.0.1", 9090), ("192.168.1.1", 80), ("192.168.1.1", 443),
+    for h, p in ((MIA, 22), (MIA, 80), (MIA, 9090), ("10.77.0.1", 22), ("10.77.0.1", 9090), ("192.168.1.1", 80), ("192.168.1.1", 443),
                  ("192.168.122.1", 22), ("172.17.0.1", 22), ("10.88.0.1", 22), ("192.168.50.1", 22), (ip[b["id"]], 5000)):
         debe(f"sin acceso a {h}:{p}", sh(a, prueba(h, p))[1] == "cerrado")
     debe("ping a la LAN bloqueado", sh(a, "ping -c1 -W2 192.168.1.1 >/dev/null 2>&1 && echo si || echo no")[1] == "no")
@@ -50,3 +52,4 @@ finally:
         m.forzar(e["uuid"]); m.borrar_disco(e["volumen"])
     print("restos:", [v for v in m.pozo().listVolumes() if v.startswith("vdiprueba")])
 print("FALLOS", fallos)
+sys.exit(bool(fallos))

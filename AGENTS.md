@@ -1,0 +1,82 @@
+# Trabajar en Pupitre
+
+Lee [LEEME.md](LEEME.md) y la prueba de la parte afectada. Código compacto, nombres en español y textos breves en español de España. Usa «Abrir» o «Parar». Antes de borrar o restaurar, explica qué se perderá.
+
+## Mapa del código
+
+- `vdi/__main__.py` arranca aiohttp. `vdi/web.py` controla sesiones, API y WebSocket. `vdi/permisos.py` define roles, alcance y acceso a recursos compartidos.
+- `vdi/almacen.py` gestiona SQLite. `vdi/servicio.py` coordina acciones y tareas. `vdi/motor.py` maneja libvirt por UUID. Usa `asyncio.to_thread` para llamadas bloqueantes.
+- `vdi/partes/` conecta personas, acceso, equipos, almacenaje, visores, clase y recursos. Sigue el ejemplo de [clase](vdi/partes/clase.py) para repartir la lógica entre módulos.
+- `web/app.js` gestiona entrada, navegación y refresco. `web/nucleo.js` ofrece `h`, `api`, formularios y `ganchos`. `web/consola.js` usa noVNC.
+
+## Añadir una parte
+
+1. Crea `vdi/partes/nombre.py` con `class Modulo(Parte)` y registra el nombre en [NOMBRES](vdi/partes/__init__.py). `self.p`, `self.s`, `self.a` y `self.m` son portal, servicio, almacén y motor.
+2. Usa `esquema` con `CREATE TABLE IF NOT EXISTS` y `columnas` para ampliar tablas sin perder datos. Conserva intacto `pruebas/esquema_primero.sql`.
+3. Devuelve las rutas en `rutas()`. Mantén ligero `estado(persona, res)`, que amplía `/api/estado` cada 1 a 3 segundos con la página activa. En `al_presentar` (`/api/yo`) puede faltar la persona.
+4. En `antes_de_*` lanza `Problema` para impedir una operación. En `al_crear` ya hay fila, aún sin disco. En `al_borrar` y `al_cambiar_dueno` ves la fila anterior. `abrir`, `cerrar` y `tarea` son asíncronos. `cada` fija el intervalo en segundos.
+5. Importa `web/partes/nombre.js` en `web/partes/indice.js`. Registra vistas con `ganchos.vistas.push`, menús con `ganchos.opciones` y campos con `ganchos.campos`. No modifiques `yo` ni `datos`. Enlaza el CSS en `web/index.html` y, si procede, en `web/consola.html`.
+
+## Seguridad
+
+- Comprueba el rol en el servidor con `web.solo(rol, f)`. Usa `Portal.suyo` o `Portal.puede` para escritorios, `permisos.alcance` para filtrar personas y `permisos.accesible` para recursos compartidos. Devuelve **404** si la persona no puede ver el objeto, también en miniaturas y descargas. Revisa permisos y control del teclado en conexiones abiertas.
+- Conserva `guardia`, la comprobación de origen y la CSP estricta. Usa `web.en_persona` para cambios de acceso. Crea nodos con `h` o usa `textContent`. Nada de `innerHTML` ni scripts en línea.
+- Trata como hostil lo recibido del navegador y de las máquinas. Valida tipos, tamaños y rutas según `vdi/archivos.py`. El invitado nunca elige rutas del servidor. Parametriza SQL y pasa argumentos separados a procesos, nunca `shell=True`.
+- Modifica el XML con `ElementTree`, sin interpolar entradas. `dominio(e, raiz)` corre en otro hilo. Evita efectos secundarios con `e.get("solo_ver")`.
+- Usa `Secretos` para proveedores (`secretos.json`, 0600). Guarda huellas de claves de API y muestra el valor completo solo al crearlas. Excluye credenciales y fichas de registros, capturas y Git.
+
+## Si el portal cae a mitad de una operación
+
+Las máquinas pueden seguir en marcha. Al arrancar, el portal llama a `abrir()` de cada parte. Tareas vuelve a poner en espera las entregas interrumpidas. Después, `Servicio.retomar()` reintenta crear, restaurar y borrar, descarta plantillas incompletas y avisa de copias interrumpidas. `vigilar()` llama a `conciliar()`, que contrasta SQLite con libvirt y comprueba estado y generación.
+
+Haz repetible cada paso. Crea el nuevo disco aparte, protege las copias con `en_obra` y `sobrantes` y cambia la referencia en una transacción con `Almacen.cambiar_disco`. `recoger()` respeta las bases en uso.
+
+## Pruebas desde la raíz, en Bash
+
+Las unitarias simulan el motor, pero importan libvirt. Usa Linux, Python 3.14 con `compression.zstd`, `libvirt`, `libvirt_qemu`, Pillow, OpenSSL y [requisitos.txt](requisitos.txt). El [flujo de Ubuntu](.github/workflows/unitarias.yml) prepara las dependencias.
+
+```bash
+~/vdi/venv/bin/python -m unittest pruebas/test_*.py
+```
+
+**Pruebas reales solo en un servidor desechable** con KVM, plantilla importada y sin variables `VDI_*` heredadas. Algunas usan internet. Ejecútalas por separado porque comparten almacén y red. Reserva `vdiprueba` para las máquinas y deja libres `almacenaje` y `almacenajeb`. La prueba de almacenaje borra ambas instancias y sus copias.
+
+```bash
+~/vdi/venv/bin/python pruebas/real_motor.py
+~/vdi/venv/bin/python pruebas/real_almacenaje.py
+~/vdi/venv/bin/python pruebas/real_reinicio.py
+~/vdi/venv/bin/python pruebas/real_carga.py
+```
+
+Para navegador, ejecuta antes el instalador, que deja noVNC en `web/novnc/`, y prepara `~/vdi/venv-pruebas` con las dependencias del portal, Playwright y Chromium. **Incluso `nueva` borra la instancia del mismo nombre.** Comprueba nombre, prefijo y puerto libres. Quita solo tu instancia, también si falla. El ejemplo necesita cuatro escritorios de 2048 MiB.
+
+```bash
+RAM=8192 bash pruebas/instancia.sh nueva prueba 8089
+INSTANCIA=prueba PUERTO=8089 ~/vdi/venv-pruebas/bin/python pruebas/real_navegador.py
+bash pruebas/instancia.sh quitar prueba
+```
+
+Para cada prueba siguiente repite el bloque con su archivo, nombre, puerto y variables de creación. Lee su cabecera.
+
+| Archivo en `pruebas/` | Nombre y puerto | Variables al crear |
+|---|---|---|
+| `real_menu.py` | `rmenu 8140` | Ninguna |
+| `real_personas.py` | `personas 8091` | `PAPELERA=no` |
+| `real_acceso.py` | `acceso 8092` | `RAM=3072 PAPELERA=no` |
+| [real_https.py](pruebas/real_https.py) | `acceso 8092` | `RAM=2048 VDI_TLS=propio VDI_PUERTO_HTTP=18092` y `VDI_NOMBRES` de la cabecera |
+| `real_equipos.py`, `real_equipos_web.py` | `equipos 8093` | `PAPELERA=no` |
+| `real_almacenaje_web.py` | `almacenaje 8094` | `RAM=3072` |
+| `real_visores.py` | `visores 8095` | `VDI_PUERTO_SPICE=8195 VDI_PUERTO_RDP=8196 RAM=4096` |
+| `real_clase.py` | `clase 8096` | `RAM=3072 PAPELERA=no` |
+| `real_recursos.py` | `recursos 8097` | `RAM=3072` |
+| `real_lti.py` | `lti 8148` | `RAM=3072 PAPELERA=no VDI_TLS=propio VDI_NOMBRES=127.0.0.1,localhost`. Necesita un Moodle de pruebas en 127.0.0.1:8150, nunca uno real |
+
+- Para Acceso y HTTPS antepón `SERVICIOS=~/vdi/venv/bin/python` a la orden de Python.
+- Para Equipos, genera la ISO en una carpeta nueva con `python3 pruebas/iso_minima.py ~/vdi/iso-prueba` y antepón `ISO=~/vdi/iso-prueba/prueba.iso` a ambas pruebas. El [generador](pruebas/iso_minima.py) usa la descarga original de Debian.
+- `real_clase.py` y `real_equipos_web.py` buscan Chromium en `~/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome`.
+
+## Antes de terminar
+
+- Nunca toques una instalación en uso ni borres datos. No ejecutes `desinstalar.sh` para limpiar pruebas. No copies código de otros proyectos sin comprobar antes su licencia; el código AGPL o GPL no puede entrar mientras la licencia de Pupitre esté sin decidir.
+- Prueba el caso permitido y el denegado, la recuperación tras una interrupción si se guardan datos y la interfaz en ordenador y móvil si la tocaste. Revisa cambios y capturas.
+- No rebajes pruebas ni des por probado lo que no ejecutaste. Exige cero fallos en la salida y el mismo arranque en `real_reinicio.py`. El código de salida de `real_reinicio.py` y `real_carga.py` puede ser cero aunque algo falle. Indica órdenes, resultados y pendientes.

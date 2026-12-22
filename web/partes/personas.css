@@ -1,0 +1,25 @@
+/* Apartados */
+.apartados{margin:-.4rem 0 1.2rem;flex-wrap:wrap}.pestanas{display:flex;flex-wrap:wrap;gap:.3rem;overflow:visible}.pestanas a{padding:.5rem .9rem;border-radius:8px;white-space:nowrap}.pestanas a[aria-current]{box-shadow:inset 0 -3px 0 var(--acento)}
+select.elige{width:auto;max-width:230px}.enlace{background:none;border:0;padding:0;min-height:0;color:var(--marca);font-weight:600;text-decoration:underline;cursor:pointer;display:inline}.enlace:hover{background:none;color:var(--marca2)}
+/* Cuentas */
+.marca-fila{width:44px;padding-right:0}.personas .avatar{position:relative}.avatar.dentro::after{content:"";position:absolute;right:-1px;bottom:-1px;width:12px;height:12px;border-radius:50%;background:#24a468;border:2px solid var(--papel)}.apagada td:not(.marca-fila):not(.fin){opacity:.65}
+.bloque{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;background:var(--suave);border:1px solid var(--linea);border-radius:12px;padding:.55rem .9rem;margin-bottom:1rem;position:sticky;top:.5rem;z-index:8}.bloque .redondo{background:var(--papel);color:var(--tinta);border:1.5px solid var(--linea)}
+.casillas{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 1rem;max-height:180px;overflow:auto}.casillas .casilla,.cuotas .casilla{margin:.35rem 0;font-weight:500}
+dialog.ancho{width:min(860px,calc(100vw - 2rem))}dialog .previa{max-height:46vh;overflow:auto;margin-top:.6rem}dialog .previa .tabla{margin:0}dialog input[type=file]{padding:.5rem;height:auto}dialog ul{margin:.5rem 0;padding-left:1.3rem}
+/* Cuotas */
+.cuotas td{padding:.35rem .7rem}.cuotas td:nth-child(2){width:15rem}.cuotas input[type=number]{min-width:7rem}.cuotas .casilla{white-space:nowrap}dialog h3{margin-top:1.1rem}
+.mi-cuota{border-top:1px solid var(--linea);margin-top:1.2rem;padding-top:.2rem}.medida-propia{margin:.7rem 0}.medida-propia progress{width:100%;height:8px;display:block;margin-top:.3rem;appearance:none;border:0;border-radius:8px;background:var(--activo);overflow:hidden}.medida-propia progress::-webkit-progress-bar{background:var(--activo)}.medida-propia progress::-webkit-progress-value{background:var(--marca)}.medida-propia progress::-moz-progress-bar{background:var(--marca)}.medida-propia .lleno::-webkit-progress-value{background:var(--acento)}.medida-propia .lleno::-moz-progress-bar{background:var(--acento)}
+.aparte h2::before{display:none}
+/* Actividad */
+.pie-lista{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.8rem;padding:.8rem .2rem}.pie-lista>span{display:flex;gap:.5rem;align-items:center}
+.cifras{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.9rem;margin-bottom:1rem}.cifra strong{display:block;font-size:1.55rem;line-height:1.3}
+.grafica-caja{margin-bottom:1rem}.lamina{position:relative;margin-top:.6rem}.grafica{display:block;width:100%;height:auto}.grafica text{fill:var(--tenue);font-size:12px;font-weight:500}.guia{stroke:var(--linea);stroke-width:1}.base{stroke:var(--tenue);stroke-width:1}.barra-uso{fill:var(--marca)}.barra-uso.elegida{fill:var(--acento)}
+.globo{position:absolute;pointer-events:none;background:var(--tinta);color:var(--papel);border-radius:8px;padding:.35rem .7rem;font-size:.86rem;white-space:nowrap;z-index:3}.grafica-caja details{margin-top:.6rem}.grafica-caja details .tabla{margin-top:.6rem;max-height:300px;overflow:auto}
+.numero{white-space:nowrap}.proporcion{width:32%;min-width:90px}.proporcion svg{display:block;width:100%;height:8px;border-radius:4px;background:var(--gris)}
+/* Ver como otra persona */
+.suplente{position:sticky;top:0;z-index:12;display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;background:#ec7144;color:#2a0f04;padding:.6rem var(--m);margin:0 calc(-1*var(--m));font-weight:600}.suplente span{flex:1;min-width:220px}.suplente button{background:#2a0f04;border-color:#2a0f04;color:#fff;min-height:36px}.suplente button:hover{background:#4a2010}
+.consola .suplente{position:static;margin:0;padding:.4rem .8rem}.consola.completa .suplente{display:flex}
+@media(max-width:640px){select.elige{flex:1 1 40%;max-width:none}.apartados{gap:.6rem}.cuotas td:nth-child(2){width:auto}}
+td.fin>.menu{display:inline-block}td.fin{white-space:nowrap}
+.util>p{flex:1 1 240px;margin:0}
+.con-llave{display:flex;gap:.35rem;align-items:center;font-size:.88rem}.con-llave .ico{width:15px;height:15px}

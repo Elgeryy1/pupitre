@@ -2,7 +2,7 @@
 
 Portal para crear y usar escritorios virtuales desde el navegador. Es una **primera versión utilizable**, no el producto definitivo. No cierra la elección de arquitectura ni la de lenguaje. «Pupitre» es un nombre provisional.
 
-- **Portal:** http://192.168.1.220:8088, solo desde la red local. Va sin cifrar: no lo abras a internet.
+- **Portal:** `http://<dirección del servidor>:8088`, solo desde la red local. Va sin cifrar si no lo activas (ver «Acceso»): no lo abras a internet.
 - **Primer acceso:** pide el código de instalación, que está en `~/vdi/datos/codigo-instalacion` en el servidor y se borra al usarlo.
 
 ## Qué hace
@@ -10,20 +10,42 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Crea, inicia, para, reinicia, restaura y elimina escritorios Debian 13 en español con Firefox, LibreOffice, Geany y Python.
 - Los abre en el navegador, con teclado español, portapapeles de texto, pantalla completa y resolución ajustada a la ventana.
 - Prepara una clase entera a partir de una lista de nombres. Repetir la lista no duplica cuentas.
-- Guarda un escritorio como plantilla para otros.
-- Muestra todas las pantallas de la clase en «Aula en vivo». El alumnado ve un aviso de que su docente puede ver su pantalla, y otro si hay una segunda conexión.
+- Guarda un escritorio como plantilla para otros, la comparte y publica versiones nuevas. Lo que ya existe pasa a la nueva al restaurarse.
+- Lo eliminado va a una papelera y se borra solo a la semana. Se cambia por categoría, de nada a un año.
+- Guarda puntos de recuperación de cada disco, a mano o cada cierto tiempo. Restaurar deja uno.
+- Muestra todas las pantallas de la clase en «Aula en vivo». El alumnado ve un aviso de que su docente puede ver su pantalla, y otro si hay una segunda conexión. Desde ahí se bloquea el teclado, se enseña una pantalla a todo el grupo y se manda un mensaje.
+- Reparte varios escritorios a un grupo de una vez («Despliegues»), manda archivos y recoge entregas («Tareas»).
+- Comprueba prácticas dentro de cada escritorio y propone una nota («Prácticas»).
+- Recoge la máquina entera («Entregas»): el alumnado pulsa «Entregar mi máquina», el escritorio se apaga un momento, se copia y vuelve. Su docente abre una copia de usar y tirar, sin red, y lo entregado no cambia. Se guardan 90 días desde el plazo, con aviso una semana antes.
+- Se conecta a Moodle (LTI 1.3): el alumnado abre su escritorio desde el curso y las notas publicadas vuelven a Moodle.
+- Cuatro tipos de cuenta (alumnado, docente, gestión y administración), categorías, grupos, cuotas, altas por CSV y registro de actividad.
+- Redes de prácticas entre escritorios, reservas, horarios y límites de red y disco («Recursos»).
+- Abre el escritorio de cuatro formas: en el navegador con sonido, con un programa (SPICE: virt-viewer), por Escritorio remoto (RDP) o con un enlace directo sin cuenta.
+- Crea escritorios desde cero: en «Medios» se sube una ISO, o se descarga de una dirección https, y el asistente prepara el equipo para Linux, Windows 10, Windows 11 (arranque seguro y TPM 2.0) o Windows Server.
+- Cambia el equipo de un escritorio parado, lo pasa a otra persona, lo hace de usar y tirar o lo deja como servidor, y para solos los que nadie usa.
 
 ## Límites
 
-- Sin sonido, USB, impresión, GPU ni Windows. La imagen va por VNC: sirve para ofimática, web y programación, no para vídeo fluido.
-- Hasta 16 GB de memoria repartidos entre los escritorios en marcha, unos 8 de 2 GB. Se cambia en `vdi-portal.service`.
-- En móvil o tableta se puede mirar, pero el teclado táctil no escribe bien tildes ni símbolos.
-- No hay copias de seguridad. Restaurar o eliminar borra los archivos para siempre.
+- **Windows no se ha probado:** el perfil está preparado, pero hace falta su ISO.
+- En el navegador la imagen va por VNC: sirve para ofimática, web y programación, no para vídeo fluido ni juegos. No hay micrófono ni impresión.
+- SPICE y RDP se han probado hasta donde llega un cliente de pruebas, no con virt-viewer ni con el Escritorio remoto de Windows. Tampoco con un aparato USB físico.
+- La aceleración 3D (virgl) viene desactivada y reparte la gráfica del servidor. No hay gráfica dedicada por escritorio.
+- Un solo servidor. No hay VPN para entrar desde fuera.
+- Una entrega guarda los dos discos y las variables UEFI, pero no el TPM: un Windows con BitLocker no se abre en la copia si no se le quita antes el cifrado.
+- La huella del recibo demuestra que lo guardado es lo que se entregó. No demuestra quién hizo el trabajo, ni protege frente a quien administra el servidor.
+- Un punto de recuperación guarda el disco principal, no el segundo. Una copia de seguridad no guarda el TPM: en un Windows con BitLocker, ten a mano su clave.
+- Hasta 16 GB de memoria repartidos entre los escritorios en marcha, unos 8 de 2 GB. Se cambia en `~/vdi/portal.conf`.
+- En móvil o tableta funciona con teclado táctil y teclas especiales, probado solo en un móvil simulado.
+- El alumnado empieza con 3 escritorios propios, 2 en marcha, 4 procesadores, 8 GB y 200 GB de disco ampliado o añadido. Se cambia en «Personas». Ningún disco pasa de 200 GB («Almacenaje»).
+- Con menos de 5 GB libres en el servidor no se enciende ni se crea nada.
+- Las copias de seguridad vienen desactivadas y, de fábrica, van al mismo servidor: pon otra carpeta, en otro disco, en «Copias de seguridad».
 - La persona que usa un escritorio es administradora dentro de él.
 
 ## Red
 
 Los escritorios salen a internet, pero no llegan a la red local, al servidor ni entre ellos. Lo comprueba `pruebas/real_motor.py`.
+
+Dos cosas viajan sin cifrar aunque actives HTTPS: la pantalla por SPICE (puerto 8098; su entrada sí es de un solo uso) y las redes de prácticas dentro del servidor. RDP (8099) cifra por su cuenta. Los dos puertos están en `~/vdi/portal.conf`: ponlos a 0 para cerrarlos.
 
 ## En el servidor
 
@@ -34,24 +56,149 @@ Los escritorios salen a internet, pero no llegan a la red local, al servidor ni 
 | Discos | almacén de libvirt `vdi` |
 | Red y filtro | red `vdi` (10.77.0.0/24, `vdi0`) y filtro `vdi-alumno` |
 
-- Actualizar: copiar los archivos a `~/vdi/portal` y ejecutar `bash ~/vdi/portal/instalar.sh`. No corta los escritorios en marcha.
+- Actualizar: copiar los archivos a `~/vdi/portal` y ejecutar `bash ~/vdi/portal/instalar.sh`. La dirección, los puertos y la memoria están en `~/vdi/portal.conf` y no se tocan. No corta los escritorios en marcha, pero para tener sonido, SPICE o RDP hay que pararlos y volver a iniciarlos.
+- Plantilla de fábrica: `bash plantilla/construir.sh` la rehace. Una versión nueva cambia de nombre en `vdi/web.py` e `instalar.sh`; cada escritorio sigue con la suya hasta que se restaura.
+- Copias: `cd ~/vdi/portal && ~/vdi/venv/bin/python -m vdi.copias listar|comprobar|restaurar <carpeta>`. Restaurar exige un portal parado y sin cuentas. Contienen los archivos y las cuentas de todo el mundo, sin cifrar: guárdalas en un sitio de confianza.
 - Quitar todo: `bash ~/vdi/portal/desinstalar.sh --borrar-todo`.
+
+## Acceso
+
+Todo se configura en «Acceso», salvo el cifrado, que se pone en el servidor.
+
+**Cifrar el portal (HTTPS).** Desactivado por defecto. Con `systemctl --user edit vdi-portal` y luego `systemctl --user restart vdi-portal`:
+
+```ini
+[Service]
+# Autoridad propia: se crea en ~/vdi/datos/tls y solo vale para estos nombres
+Environment=VDI_TLS=propio VDI_NOMBRES=pupitre.micentro.cat,192.0.2.10
+# O un certificado que ya tengas (se vuelve a leer solo cuando lo renuevas)
+#Environment=VDI_CERT=/ruta/cadena.pem VDI_CLAVE_CERT=/ruta/clave.pem
+# Opcional: puerto sin cifrar que solo lleva al cifrado
+#Environment=VDI_PUERTO_HTTP=8080
+```
+
+Con autoridad propia, cada equipo tiene que confiar en ella: se descarga en `/raiz.crt` y su huella está en «Acceso». Cambiar `VDI_NOMBRES` crea otra autoridad y hay que volver a instalarla. HSTS va activado con un certificado dado (`VDI_HSTS=0` lo quita) y desactivado con la autoridad propia (`VDI_HSTS=1` lo pone).
+
+**Detrás de un proxy** (nginx, Caddy…), dile al portal cuál es, con su dirección o su red: `Environment=VDI_PROXY=127.0.0.1`. Sin eso, para el freno de contraseñas y la actividad todo el centro entra desde la dirección del proxy. No lo pongas si no hay proxy: es quien dice de dónde viene cada persona.
+
+**Entrar con otra cuenta.** LDAP o Active Directory, Google, OpenID Connect y SAML 2.0. Pon antes la dirección del portal. Las contraseñas y secretos se guardan en `~/vdi/datos/secretos.json`, legible solo por la cuenta del servicio; no están en la base de datos ni salen por la API. Administración puede entrar siempre con su contraseña del portal.
+
+**Si nadie de administración puede entrar:** `cd ~/vdi/portal && VDI_DATOS=~/vdi/datos ~/vdi/venv/bin/python -m vdi.rescate <usuario>` da una contraseña temporal.
+
+**API.** Cada docente crea sus claves en «API», donde está también la lista de peticiones. Cada clave lleva un permiso, que comprueba el servidor: «Solo mirar», «Asistente» (lo propio, sin borrar; lo del alumnado, mirar y encender) o «Todo» (lo mismo que su cuenta; así son las creadas antes de que hubiera permisos). En Actividad se ve qué se hizo con una clave y con cuál.
+
+## Conectar un asistente de IA
+
+`asistente/pupitre_mcp.py` deja que Claude, u otro programa que hable MCP, maneje el portal con la clave de un docente: «prepara SMX 1A con Apache», «quién no ha empezado», «mira por qué a Ana no le arranca el servicio». Corre en el equipo del docente y usa su propio Claude: el portal no guarda ninguna clave de IA.
+
+En Windows, con [uv](https://docs.astral.sh/uv/getting-started/installation/) instalado (`winget install --id=astral-sh.uv -e`):
+
+1. En el portal, «API»: crea una clave de tipo «Asistente» y descarga `pupitre_mcp.py`.
+2. En PowerShell. La clave se pide sin mostrarla y queda en tus variables de usuario de Windows:
+
+   ```powershell
+   New-Item -ItemType Directory -Force "$HOME\pupitre" | Out-Null
+   Move-Item -Force "$HOME\Downloads\pupitre_mcp.py" "$HOME\pupitre"
+   $c = Read-Host "Clave de Pupitre" -AsSecureString
+   $env:PUPITRE_CLAVE = [Net.NetworkCredential]::new("", $c).Password
+   [Environment]::SetEnvironmentVariable("PUPITRE_CLAVE", $env:PUPITRE_CLAVE, "User")
+   $env:PUPITRE_URL = "http://pupitre.local:8088"
+   uv run --script "$HOME\pupitre\pupitre_mcp.py" --comprobar
+   ```
+
+3. Cuando diga «Conectado», añádelo a Claude Code, ábrelo de nuevo y mira `/mcp`:
+
+   ```powershell
+   claude mcp add --scope user pupitre --env PUPITRE_URL=http://pupitre.local:8088 '--' uv run --script "$HOME\pupitre\pupitre_mcp.py"
+   ```
+
+   La clave no se copia en la configuración: el programa la lee de tus variables de Windows. En Claude de escritorio, lo mismo en `%APPDATA%\Claude\claude_desktop_config.json`:
+
+   ```json
+   { "mcpServers": { "pupitre": { "command": "uv", "args": ["run", "--script", "C:\\Users\\TU_USUARIO\\pupitre\\pupitre_mcp.py"],
+                                  "env": { "PUPITRE_URL": "http://pupitre.local:8088" } } } }
+   ```
+
+Si el portal usa su propia autoridad, descarga `/raiz.crt` y pon su ruta en `PUPITRE_CA`. Por una dirección pública solo funciona con https.
+
+**Qué hace sin preguntar y qué no.** Mirar, encender, manejar los escritorios propios y dejar borradores va directo. Preparar una clase, repartir una tarea, borrar, restaurar, forzar, parar a otras personas, volver a un punto o ejecutar órdenes en el escritorio de otra persona se queda en una petición: el portal calcula a quién afecta, sale arriba en cualquier sección y solo se hace si lo apruebas con tu sesión. Decir que sí en la conversación no basta. Se hace la lista que se te enseñó; lo que haya cambiado después no se toca. Las contraseñas nuevas salen solo en el portal. Quien usa un escritorio ve cuándo entra o mira el asistente, y cada orden y cada captura quedan en Actividad.
+
+**Riesgos que quedan.**
+
+- **Instrucciones escondidas.** Un alumno puede escribir en un archivo, un nombre o su pantalla un texto que intente mandar a la IA. Lo ajeno le llega marcado y recortado, pero ningún modelo es infalible: por eso lo grave pasa por ti. Lee la lista antes de permitir y no apruebes lo que no has pedido.
+- **Permiso para trabajar en un escritorio.** Mientras dura, puede hacer cualquier cosa dentro, también como administración de ese equipo. Guarda antes un punto y retíralo al acabar.
+- **Tus propios escritorios** no piden aprobación para ejecutar órdenes ni para pararlos.
+- **Datos del alumnado.** Nombres, salidas y pantallas viajan al servicio de IA que uses. Pregunta al centro si puedes hacerlo, sobre todo con menores.
+- **La clave.** Cualquier programa de tu cuenta de Windows puede leerla, incluida la IA si le dejas usar la terminal. No uses una de tipo «Todo»: esa sí puede borrar sin pedir nada. Si dudas, anúlala en «API».
+- **Navegador.** Si le dejas manejar el navegador donde tienes abierta tu sesión, podría aprobar sus propias peticiones.
+- **Sin cifrar.** Con `http://` la clave viaja legible por la red del centro. Activa HTTPS si la red no es de confianza.
+
+Es un programa aparte, y no una dirección MCP dentro del portal, porque así no hay que abrir el portal a internet ni montar un servidor de autorización OAuth, que es lo que pide el protocolo para conectarse por HTTP.
+
+## Prácticas
+
+1. **Escríbela.** Enunciado, plantilla y criterios con puntos. Se comprueba un archivo, un paquete, un servicio, un puerto, una página web, un usuario, un grupo, unos permisos o el resultado de una orden. «Empezar con un ejemplo» trae una completa que no necesita internet.
+2. **Pruébala dos veces** en un escritorio tuyo. Recién creado no debe cumplirse nada; resuelta, todo. Pupitre avisa de lo que regala puntos.
+3. **Repártela** en escritorios nuevos o en un despliegue que ya tengas. El alumnado ve el enunciado al lado de su escritorio y, si quieres, los criterios y un botón «Comprobar».
+4. **Corrige a toda la clase.** Los escritorios parados se inician por turnos, si lo pides, y se vuelven a parar. «?» significa que no se ha podido comprobar: no es un cero.
+5. **Aprueba las notas una a una** y publícalas. Hasta entonces nadie las ve.
+
+**No es infalible.** Quien usa el escritorio es administrador en él. Puede hacer que una comprobación conteste lo que quiera y leer las órdenes mientras se ejecutan. Mira la prueba de cada criterio y no la uses como única nota de un examen. Solo funciona en Linux.
+
+Las prácticas se exportan a un archivo JSON con las órdenes dentro: no lo compartas con el alumnado. Al importar una, hay que leer sus órdenes antes de repartirla.
+
+Un programa externo, con una clave de API de docente, puede leer los tipos (`GET /api/practicas/tipos`) y proponer criterios (`POST /api/practicas/{id}/propuestas`) o un comentario y una nota (`POST /api/repartos/{id}/propuestas`). Aceptar, aprobar y publicar solo se hace desde el portal.
+
+## Moodle
+
+Hace falta que el portal vaya cifrado (arriba, en «Acceso»): los navegadores no abren bien Pupitre desde Moodle sin HTTPS, y por ahí pasan sesiones y notas. Con autoridad propia, los equipos tienen que confiar en ella. Sin cifrar solo se admite `localhost`, para probar.
+
+1. En «Acceso», «Moodle», pulsa «Conectar». La pantalla da cada dato con su botón de copiar y dice en qué casilla de Moodle va. Lo hace una vez quien administra los dos sitios.
+2. En su curso, cada docente añade una actividad «Pupitre» y pulsa «Seleccionar contenido»: una plantilla, un despliegue, una práctica o una entrega de máquina.
+3. Al abrirla, cada persona entra con su cuenta y recibe su escritorio. La primera vez se crea la cuenta o se une la que ya tenía, con su contraseña. Nunca se une por el correo.
+4. En «Moodle» o en «Prácticas», el docente pone la nota. Solo sale hacia Moodle al publicarla.
+
+Las cuentas que llegan de Moodle son de alumnado o docentes de la categoría elegida, nunca de gestión ni de administración. Si Pupitre no llega a Moodle, se puede pegar su clave pública y entrar igual, pero no enviar notas. Quien deja el curso pierde el grupo cuando se revisa la lista.
+
+El plugin de Moodle para entregar la máquina en una tarea se conecta aparte: menú de la conexión, «Plugin de entregas».
 
 ## Pruebas
 
 ```sh
 cd ~/vdi/portal
-~/vdi/venv/bin/python -m unittest pruebas.test_portal   # motor simulado
+~/vdi/venv/bin/python -m unittest pruebas/test_*.py            # motor simulado, unos 3 minutos
 ~/vdi/venv/bin/python pruebas/real_motor.py             # tres máquinas reales y aislamiento
-~/vdi/venv/bin/python pruebas/real_carga.py             # ocho escritorios a la vez con Firefox
+~/vdi/venv/bin/python pruebas/real_almacenaje.py        # papelera, puntos, copias y caídas a mitad
+PUERTO=8142 ~/vdi/venv/bin/python pruebas/real_entregas.py   # máquinas entregadas, plazos y caídas a mitad
 ~/vdi/venv/bin/python pruebas/real_reinicio.py          # reiniciar el portal no corta los escritorios
-bash pruebas/instancia.sh nueva                         # instancia aparte en 127.0.0.1:8089
-NAVEGADOR=<chromium> ~/vdi/venv-pruebas/bin/python pruebas/real_navegador.py
-bash pruebas/instancia.sh quitar
 ```
 
-La prueba de navegador necesita Playwright en `~/vdi/venv-pruebas`; ese entorno se borra al acabar.
+Las demás van contra una instancia aparte, que se crea y se quita con el mismo nombre:
+
+```sh
+bash pruebas/instancia.sh nueva prueba 8089
+INSTANCIA=prueba PUERTO=8089 ~/vdi/venv-pruebas/bin/python pruebas/real_navegador.py
+bash pruebas/instancia.sh quitar prueba
+```
+
+| Prueba | Qué comprueba |
+|---|---|
+| `real_menu` | Las 24 secciones en ordenador y móvil, claro y oscuro |
+| `real_navegador`, `real_personas` | Uso diario, cuentas, grupos y cuotas |
+| `real_acceso`, `real_https` | Directorios, claves, avisos y cifrado |
+| `real_almacenaje_web` | Papelera, puntos y copias desde el navegador |
+| `real_equipos`, `real_equipos_web` | Medios, equipos y apagado automático. Necesitan `ISO=`, que se crea con `python3 pruebas/iso_minima.py <carpeta>` |
+| `real_clase`, `real_recursos` | Aula, despliegues, tareas, redes, reservas y límites |
+| `real_practicas` | Una práctica entera: probarla, repartirla, corregir a dos personas y publicar. Con `RAM=3072 PAPELERA=no` |
+| `real_entregas_web` | Pedir, entregar, abrir y devolver una máquina |
+| `real_lti` | Moodle de pruebas en el mismo equipo: conectar, enlazar, entrar, notas y entregas del plugin. Su instancia, en la cabecera |
+| `real_visores` | Sonido, SPICE, RDP y enlaces |
+| `real_asistente` | El servidor MCP con un cliente sin modelo: clase, órdenes, pantalla, puntos, tarea y lo que no se permite. Su entorno, en la cabecera |
+
+`pruebas/real_acceso.py` y `pruebas/real_https.py` llevan al principio cómo crear su instancia.
+
+Las de navegador necesitan Playwright en `~/vdi/venv-pruebas`; ese entorno se borra al acabar.
 
 ## De terceros
 
-noVNC 1.7.0 (MPL-2.0; está solo en el servidor, en `web/novnc`, y no se guarda en este repositorio), Montserrat (OFL 1.1). Sus licencias están junto a los archivos. La interfaz sigue de cerca el diseño de la de IsardVDI 3 (disposición, paleta y tipografía), escrita desde cero: no contiene su código, logotipo, iconos ni imágenes.
+noVNC 1.7.0 (MPL-2.0; lo baja `instalar.sh` a `web/novnc` y no se guarda en este repositorio), Montserrat (OFL 1.1). Sus licencias están junto a los archivos. El arranque UEFI usa el OVMF de Ubuntu (edk2, BSD-2-Clause-Patent; licencia en `/usr/share/doc/ovmf-generic/copyright`), al que `vdi/firmware.py` cambia solo el logotipo en el propio servidor. El código de la interfaz está escrito desde cero.

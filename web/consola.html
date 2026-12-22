@@ -4,24 +4,42 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Escritorio</title>
 <link rel="icon" href="/web/icono.svg"><link rel="stylesheet" href="/web/estilo.css">
-<link rel="stylesheet" href="/web/partes/personas.css"><link rel="stylesheet" href="/web/partes/acceso.css"><link rel="stylesheet" href="/web/partes/equipos.css"><link rel="stylesheet" href="/web/partes/almacenaje.css"><link rel="stylesheet" href="/web/partes/visores.css"><link rel="stylesheet" href="/web/partes/clase.css"><link rel="stylesheet" href="/web/partes/recursos.css">
-<script type="module" src="/web/consola.js"></script>
+<link rel="stylesheet" href="/web/partes/personas.css"><link rel="stylesheet" href="/web/partes/acceso.css"><link rel="stylesheet" href="/web/partes/equipos.css"><link rel="stylesheet" href="/web/partes/almacenaje.css"><link rel="stylesheet" href="/web/partes/visores.css"><link rel="stylesheet" href="/web/partes/clase.css"><link rel="stylesheet" href="/web/partes/recursos.css"><link rel="stylesheet" href="/web/partes/practicas.css"><link rel="stylesheet" href="/web/partes/asistente.css"><link rel="stylesheet" href="/web/partes/entregas.css">
+<script type="module" src="/web/consola.js"></script><script type="module" src="/web/partes/personas-consola.js"></script>
 </head>
 <body class="consola">
 <header class="barra">
-  <a class="boton suave" href="/">Volver</a>
+  <a class="boton suave" id="volver" href="/">Volver</a>
   <strong id="titulo">Escritorio</strong><span id="mirando" class="mirando" hidden></span><span class="hueco"></span>
   <span id="estado" class="tenue" role="status">Conectando…</span>
-  <button id="portapapeles" class="suave" aria-expanded="false" aria-controls="panel">Portapapeles</button>
-  <button id="teclas" class="suave">Ctrl+Alt+Supr</button>
-  <button id="completa" class="suave">Pantalla completa</button>
+  <span id="extras" class="extras"></span>
+  <button id="reinicio" class="suave" hidden>Forzar reinicio</button>
+  <span id="sonido" class="sonido" hidden><button id="altavoz" class="suave" aria-pressed="false"></button><input id="volumen" type="range" min="0" max="100" step="5" aria-label="Volumen"></span>
+  <button id="portapapeles" class="suave" aria-expanded="false" aria-controls="panel" data-ico="portapapeles">Portapapeles</button>
+  <button id="teclado" class="suave" aria-expanded="false" aria-controls="teclas" data-ico="teclado">Teclado</button>
+  <button id="opciones" class="suave" aria-expanded="false" aria-controls="ajustes" data-ico="ajustes">Pantalla</button>
+  <button id="completa" class="suave" data-ico="completa">Pantalla completa</button>
 </header>
+<button id="asoma" class="asoma" aria-label="Mostrar la barra" title="Mostrar la barra" hidden></button>
 <section id="panel" class="panel-pp" hidden>
   <label for="texto">Texto compartido con el escritorio</label>
   <textarea id="texto" rows="6" placeholder="Pega aquí el texto y pulsa Enviar. Lo que copies dentro del escritorio también aparece aquí."></textarea>
   <button id="enviar">Enviar al escritorio</button>
+  <label class="casilla" id="auto-caja"><input type="checkbox" id="auto">Compartirlo solo, al copiar y pegar</label>
+  <p class="tenue" id="auto-no" hidden>Con HTTPS, el portapapeles se compartiría solo. Este portal va por HTTP y el navegador no lo permite.</p>
+</section>
+<section id="ajustes" class="panel-pp" hidden>
+  <div id="otros" hidden><strong>Abrir de otra forma</strong><div class="fila" id="otros-botones"></div></div>
+  <label for="calidad">Imagen</label>
+  <select id="calidad"><option value="nitida">Más nítida</option><option value="normal">Equilibrada</option><option value="fluida">Más fluida, para conexiones lentas</option></select>
+  <label for="tamano">Tamaño del escritorio</label>
+  <select id="tamano"><option value="ventana">Ajustado a la ventana</option><option value="1280x720">1280 × 720</option><option value="1366x768">1366 × 768</option><option value="1600x900">1600 × 900</option><option value="1920x1080">1920 × 1080</option></select>
+  <label class="casilla"><input type="checkbox" id="mirar">Solo mirar, sin tocar nada</label>
 </section>
 <main id="pantalla"></main>
-<div id="corte" class="corte" hidden><div><h1 id="corte-titulo"></h1><p id="corte-texto"></p><div class="fila centro"><button id="corte-boton"></button><a class="boton suave" href="/">Mis escritorios</a></div></div></div>
+<section id="teclas" class="teclas" aria-label="Teclas especiales" hidden></section>
+<textarea id="tactil" class="tactil" aria-label="Escribir en el escritorio" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" tabindex="-1"></textarea>
+<div id="red" class="red" role="alert" hidden><span id="red-texto"></span><button id="red-ya">Conectar ya</button></div>
+<div id="corte" class="corte" hidden><div><h1 id="corte-titulo"></h1><p id="corte-texto"></p><div class="fila centro"><button id="corte-boton"></button><a class="boton suave" id="corte-volver" href="/">Mis escritorios</a></div></div></div>
 </body>
 </html>
