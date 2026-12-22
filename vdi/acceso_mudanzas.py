@@ -122,6 +122,10 @@ CREATE TABLE IF NOT EXISTS mudanzas(
         self.preguntando.add(a["id"])
         try:
             de = await self._la_de_antes(usuario, clave) if usuario and clave else None
+        except Problema as err:
+            if err.codigo == 401:                   # aquí un 401 parecería que ha caducado la sesión de ahora
+                raise Problema("Esa cuenta está desactivada. Pregunta a tu docente o a quien gestiona las cuentas.", 409) from err
+            raise
         finally:
             self.preguntando.discard(a["id"])
         if not de or not de["activa"]:

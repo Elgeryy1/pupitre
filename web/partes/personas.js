@@ -61,10 +61,11 @@ function verComo(p) {
   });
 }
 async function eliminar(p) {
-  let n, tirados; try { const x = (await api("personas")).find((x) => x.id === p.id); n = x?.escritorios || 0; tirados = x?.papelera || 0; } catch (e) { return avisar(e.message, true); }     // los de ahora, no los de la última consulta
-  if (!n) return confirmar(`Eliminar a ${p.nombre}`, "Se elimina su cuenta para siempre" + (tirados ? ", con lo que tiene en la papelera" : "") + ". Si tiene plantillas, pasan a ser tuyas.", "Eliminar", () => tras(() => api(`personas/${p.id}/borrar`, "POST"), "Cuenta eliminada."));
+  let n, tirados, pasan; try { const x = await api(`personas/${p.id}/borrar`); n = x.escritorios; tirados = x.papelera; pasan = Object.entries(x.pasan).filter(([, l]) => l.length); } catch (e) { return avisar(e.message, true); }     // los de ahora, no los de la última consulta
+  const herencia = pasan.length ? ` Pasa a ser tuyo: ${pasan.map(([k, l]) => `${k} (${l.slice(0, 5).join(", ")}${l.length > 5 ? ` y ${l.length - 5} más` : ""})`).join(", ")}.` : "";
+  if (!n) return confirmar(`Eliminar a ${p.nombre}`, "Se elimina su cuenta para siempre" + (tirados ? ", con lo que tiene en la papelera" : "") + "." + herencia, "Eliminar", () => tras(() => api(`personas/${p.id}/borrar`, "POST"), "Cuenta eliminada."));
   const otras = datos.personas.filter((x) => x.id !== p.id && x.activa).sort((a, b) => (b.id === yo.id) - (a.id === yo.id));
-  pedir(`Eliminar a ${p.nombre}`, `Tiene ${cuantos(n, "escritorio", "escritorios")}. Elige qué hacer. Si tiene plantillas, pasan a ser tuyas.`,
+  pedir(`Eliminar a ${p.nombre}`, `Tiene ${cuantos(n, "escritorio", "escritorios")}. Elige qué hacer.${herencia}`,
     [["que", "Sus escritorios", { opciones: [["", "Borrarlos para siempre, con sus archivos"], ...otras.map((x) => [String(x.id), `Pasarlos a ${x.nombre}${x.id === yo.id ? " (tú)" : ""}`])] }]],
     "Eliminar", async (d) => { await api(`personas/${p.id}/borrar`, "POST", d.que ? { destino: +d.que } : { escritorios: true }); avisar("Cuenta eliminada."); renovar(); });
 }
@@ -122,7 +123,7 @@ function barraBloque() {
     menuDe("bloque", [["Pedir que cambien la contraseña", () => pedirClaves("Pedir que cambien la contraseña", "Cada persona", { a: "personas", ids: [...elegidas] })], ["Cerrar sus sesiones", () => enBloque("sesiones", null, "Sesiones cerradas")], ...(gestor ? [["Activar", () => enBloque("activar", null, "Activadas")],
       ["Desactivar", () => confirmar("Desactivar cuentas", `${cuantos(n, "persona no podrá", "personas no podrán")} entrar y se cortan sus sesiones. Sus escritorios se paran y se conservan.`, "Desactivar", () => enBloque("desactivar", null, "Desactivadas"))],
       ["Añadir otro grupo", () => grupo("Añadir otro grupo", "Además del suyo: verán lo que se comparta con él.", "anadir", "Grupo añadido")], ["Quitar otro grupo", () => grupo("Quitar otro grupo", "Solo se quita como grupo adicional.", "quitar", "Grupo quitado")],
-      ["Eliminar", () => escribir("Eliminar cuentas", `Se borran para siempre ${cuantos(n, "cuenta", "cuentas")} con todos sus escritorios y archivos.`, String(n), "Escribe el número de cuentas para confirmar", "Eliminar", () => enBloque("borrar", null, "Eliminándose")), 1]] : [])]),
+      ["Eliminar", () => escribir("Eliminar cuentas", `Se borran para siempre ${cuantos(n, "cuenta", "cuentas")} con todos sus escritorios y archivos. Sus plantillas, despliegues, medios, redes de grupo y prácticas pasan a ser tuyos.`, String(n), "Escribe el número de cuentas para confirmar", "Eliminar", () => enBloque("borrar", null, "Eliminándose")), 1]] : [])]),
     h("button", { class: "limpio", onclick: () => { elegidas.clear(); pintar(true); } }, "Quitar selección"));
 }
 // Confirmación escribiendo un texto: para lo que no tiene vuelta atrás.
@@ -167,6 +168,7 @@ function verCuentas() {
 const leerArchivo = async (a) => {
   if (a.size > 200000) throw new Error("El archivo es demasiado grande.");
   const b = await a.arrayBuffer();
+  const [x, y] = new Uint8Array(b); if (x === 255 && y === 254 || x === 254 && y === 255) return new TextDecoder(x === 255 ? "utf-16le" : "utf-16be").decode(b);     // «Texto Unicode» de Excel
   try { return new TextDecoder("utf-8", { fatal: true }).decode(b); } catch { return new TextDecoder("windows-1252").decode(b); }     // Excel guarda así muchos CSV
 };
 function dialogoCsv({ titulo, texto, ejemplo, nombre, extra = [], ruta, tabla, boton: t, hacer }) {
@@ -177,10 +179,10 @@ function dialogoCsv({ titulo, texto, ejemplo, nombre, extra = [], ruta, tabla, b
   const primero = () => cuerpo.replaceChildren(h("p", { class: "tenue" }, texto), h("p", {}, h("button", { class: "enlace", type: "button", onclick: () => descargar(nombre, csv(ejemplo)) }, "Descargar un ejemplo")), archivo, h("p", { class: "tenue" }, "O pega aquí las filas, con la primera línea de títulos:"), zona, ...extra,
     h("div", { class: "fila pie" }, suave("Cancelar", () => d.close()), h("button", { onclick: async (ev) => { mal(); ev.target.disabled = true; try { segundo(await api(ruta, "POST", pide())); } catch (e) { mal(e); } ev.target.disabled = false; } }, "Revisar")));
   const pide = () => ({ texto: zona.value, ...Object.fromEntries(extra.flatMap((x) => [...x.querySelectorAll("select")].map((y) => [y.name, y.value]))) });
-  const segundo = ({ filas }) => {
+  const segundo = ({ filas, ignoradas }) => {
     const [resumen, buenas, nodo] = tabla(filas);
     const b = h("button", { disabled: !buenas, onclick: async () => { mal(); b.disabled = true; b.textContent = "Un momento…"; try { await hacer(pide(), (l) => l.filter((f) => !filas.some((x) => x.error && x.linea === f.linea))); d.close(); renovar(); } catch (e) { mal(e); b.disabled = false; b.textContent = t(buenas); } } }, t(buenas));
-    cuerpo.replaceChildren(h("p", {}, resumen), h("div", { class: "previa" }, nodo), h("div", { class: "fila pie" }, suave("Volver", () => { mal(); primero(); }), b));
+    cuerpo.replaceChildren(h("p", {}, resumen), ...(ignoradas.length ? [h("p", { class: "nota" }, `No se usa ${ignoradas.length > 1 ? "lo de las columnas" : "lo de la columna"} ${ignoradas.map((x) => `«${x}»`).join(", ")}: revisa cómo se llama.`)] : []), h("div", { class: "previa" }, nodo), h("div", { class: "fila pie" }, suave("Volver", () => { mal(); primero(); }), b));
   };
   primero();
 }
@@ -193,7 +195,7 @@ function altaCsv() {
     tabla: (l) => {
       const n = l.filter((f) => !f.error && !f.ya).length, ya = l.filter((f) => !f.error && f.ya).length, e = l.filter((f) => f.error).length;
       return [[h("strong", {}, `${cuantos(n, "cuenta nueva", "cuentas nuevas")}. `), ya > 0 && `${cuantos(ya, "ya existe y se deja", "ya existen y se dejan")} como está. `, e > 0 && `${cuantos(e, "fila con errores no se creará", "filas con errores no se crearán")}.`], n,
-        cuadro(["Línea", "Nombre", "Usuario", "Grupo", "Tipo", "Resultado"], l.map((f) => [f.linea, f.nombre || "–", f.usuario ? h("code", {}, f.usuario) : "–", [f.grupo || "–", f.secundarios.length > 0 && h("div", { class: "tenue" }, "y " + f.secundarios.join(", "))], ROL[f.rol] || "–", estadoFila(f, f.ya ? h("span", { class: "chapa" }, "Ya existe") : h("span", { class: "chapa listo" }, "Se creará"))]))];
+        cuadro(["Línea", "Nombre", "Usuario", "Grupo", "Tipo", "Resultado"], l.map((f) => [f.linea, f.nombre || "–", f.usuario ? h("code", {}, f.usuario) : "–", [f.grupo || "–", f.secundarios.length > 0 && h("div", { class: "tenue" }, "y " + f.secundarios.join(", "))], ROL[f.rol] || "–", estadoFila(f, f.ya ? [h("span", { class: "chapa" }, "Ya existe"), f.de && h("div", { class: "tenue" }, `Es de ${f.de}. Si es otra persona, cambia el usuario.`)] : h("span", { class: "chapa listo" }, "Se creará"))]))];
     }, boton: (n) => `Crear ${cuantos(n, "cuenta", "cuentas")}`, hacer: async (d, nuevos) => { const r = await api("personas/csv", "POST", { ...d, crear: true }); fallos(nuevos(r.fallos)); if (r.creadas.length) credenciales(r.creadas); } });
 }
 const CAMPO = { nombre: "Nombre", grupo: "Grupo", rol: "Tipo", activa: "Activa", secundarios: "Otros grupos" };

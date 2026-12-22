@@ -182,7 +182,13 @@ with sync_playwright() as pw:
         with a.expect_download() as b: a.get_by_role("link", name="Descargar en OpenAPI").click()
         x = json.loads(pathlib.Path(b.value.path()).read_text()); ok("se descarga la descripción", x["openapi"] == "3.1.0" and "/api/escritorios" in x["paths"] and b.value.suggested_filename == "pupitre-openapi.json", len(x["paths"]))
 
-    for f in (sesion, normas, cuotas, proveedores, correo, api):
+    def eliminar():
+        i = crea("tom", "Tom Vila", "docente"); bd("INSERT INTO plantillas(id,nombre,volumen,estado,creado,dueno) VALUES('detom','Redes con Tom','no-existe','lista',1,?)", i); bd("INSERT INTO despliegues(id,nombre,dueno,categoria,creado) VALUES('d-tom','Práctica 3',?,'general',1)", i)
+        ir(a, "personas"); menu(a, "Tom Vila", "Eliminar"); d = a.get_by_role("dialog"); expect(d).to_contain_text("Pasa a ser tuyo: plantillas (Redes con Tom), despliegues (Práctica 3)"); foto(a, "e01-eliminar"); d.get_by_role("button", name="Eliminar", exact=True).click()
+        ok("lo que se comparte pasa a quien elimina", hasta(lambda: not bd("SELECT 1 FROM personas WHERE id=?", i), 30) and bd("SELECT p.dueno a, d.dueno b FROM plantillas p, despliegues d WHERE p.id='detom' AND d.id='d-tom'") == [{"a": 1, "b": 1}])
+        bd("DELETE FROM plantillas WHERE id='detom'"); bd("DELETE FROM despliegues WHERE id='d-tom'")
+
+    for f in (sesion, normas, cuotas, proveedores, correo, api, eliminar):
         if not SOLO or f.__name__ in SOLO:
             print("==", f.__name__, flush=True)
             try: f()

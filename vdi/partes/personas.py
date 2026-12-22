@@ -91,6 +91,11 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
     def estado(self, persona, res):
         if "personas" in res:
             res["bajas"] = self.a.uno("SELECT COUNT(*) n FROM bajas")["n"]
+            sec = {}
+            for x in self.a.todos("SELECT * FROM secundarios ORDER BY grupo"):
+                sec.setdefault(x["persona"], []).append(x["grupo"])
+            for x in res["personas"]:
+                x["secundarios"] = sec.get(x["id"], [])
 
     def al_presentar(self, persona, res):
         if persona:
@@ -175,10 +180,13 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
     # Bajas: se apuntan y se cumplen poco a poco. Si el portal cae a medias, al volver siguen.
     def dar_de_baja(self, ids, quien):
         with self.junto():
-            for i in ids:
-                self.a.hacer("INSERT OR IGNORE INTO bajas(tipo,clave,quien) VALUES('persona',?,?)", str(i), quien)
-                self.a.hacer("UPDATE personas SET activa=0 WHERE id=?", i)
-                self.a.hacer("DELETE FROM sesiones WHERE persona=?", i)
+            self._de_baja(ids, quien)
+
+    def _de_baja(self, ids, quien):
+        for i in ids:
+            self.a.hacer("INSERT OR IGNORE INTO bajas(tipo,clave,quien) VALUES('persona',?,?)", str(i), quien)
+            self.a.hacer("UPDATE personas SET activa=0 WHERE id=?", i)
+            self.a.hacer("DELETE FROM sesiones WHERE persona=?", i)
 
     def toca(self, clave, cada=30):
         """Lo que falla se reintenta, pero no a cada vuelta."""
@@ -290,7 +298,10 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
             raise Problema("Escribe el nombre de la categoría para confirmar.")
         van = self.arrastre(c["id"])
         self.a.hacer("INSERT OR IGNORE INTO bajas(tipo,clave,quien) VALUES('categoria',?,?)", c["id"], yo["id"])
-        self.a.hacer("UPDATE personas SET categoria='general', grupo='' WHERE categoria=? AND rol='admin'", c["id"])
+        with self.junto():
+            for p in self.a.todos("SELECT * FROM personas WHERE categoria=? AND rol='admin'", c["id"]):
+                self.a.hacer("UPDATE personas SET categoria='general', grupo='' WHERE id=?", p["id"])
+                self.p.trasladar(p, "general")
         self.dar_de_baja([p["id"] for p in self.a.todos(ENTRE, c["id"])], yo["id"])
         self.p.anotar(r, f"Elimina la categoría «{c['nombre']}» con {cuotas.plural(van['personas'], 'cuenta', 'cuentas')} y {cuotas.plural(van['escritorios'], 'escritorio', 'escritorios')}")
         return web.json_response(van, status=202)
@@ -548,6 +559,14 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
         self.p.anotar(r, f"Edita la cuenta {p['usuario']}" + (f": {', '.join(que)}" if que else ""))
         return web.json_response({"ok": True})
 
+    async def persona_suyo(self, r):
+        """Lo que tiene una cuenta, para verlo antes de eliminarla: escritorios, papelera, y lo que pasará a ser tuyo (plantillas, despliegues, medios, redes y prácticas)."""
+        p = self.p.otra(r)
+        nombres = lambda t, mas="": [x["nombre"] for x in self.a.todos(f"SELECT nombre FROM {t} WHERE {mas or 'dueno=?'} ORDER BY nombre COLLATE NOCASE", p["id"])]
+        n = self.a.uno("SELECT COUNT(*) n, COALESCE(SUM(estado IN('papelera','desechando')),0) t FROM escritorios WHERE dueno=?", p["id"])
+        return web.json_response({"escritorios": n["n"] - n["t"], "papelera": n["t"], "pasan": {"plantillas": nombres("plantillas"), "despliegues": nombres("despliegues", "dueno=? AND borrando=0"), "medios": nombres("medios"),
+                                         "redes": nombres("redes", "dueno=? AND clase='grupo'"), "prácticas": [x["titulo"] for x in self.a.todos("SELECT titulo FROM practicas WHERE autor=? ORDER BY titulo COLLATE NOCASE", p["id"])]}})
+
     async def persona_borrar(self, r):
         """Elimina una cuenta: destino (quién se queda sus escritorios) o escritorios."""
         d, p, yo = await self.w.cuerpo(r), self.p.otra(r), self.yo(r)
@@ -557,12 +576,13 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
                 raise Problema("Elige a quién pasan sus escritorios.")
             for x in self.p.partes:         # antes de mover ninguno: o caben todos o no se toca nada
                 x.antes_de_recibir(self.fila(t), es, es if t == yo["id"] else [])
-            for e in es:
-                self.p.cambiar_dueno(e, t, yo["id"])
-                self.historial.otro_dueno({**e, "dueno": t})
         elif any(e["estado"] not in ("papelera", "desechando") for e in es) and d.get("escritorios") is not True:
             raise Problema("Tiene escritorios. Elige qué hacer con ellos.", 409)
-        self.dar_de_baja([p["id"]], yo["id"])
+        with self.junto():                  # todo o nada: un corte a mitad no deja unos escritorios movidos y otros no
+            for e in es if t is not None else ():
+                self.p.cambiar_dueno(e, t, yo["id"])
+                self.historial.otro_dueno({**e, "dueno": t})
+            self._de_baja([p["id"]], yo["id"])
         self.p.anotar(r, f"Elimina la cuenta {p['usuario']}" + (f" y {'borra' if t is None else 'conserva'} {cuotas.plural(len(es), 'escritorio', 'escritorios')}" if es else ""))
         await self.despedir()
         return web.json_response({"ok": True}, status=202)
@@ -630,6 +650,7 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
                 elif que == "sesiones":
                     self.a.hacer("DELETE FROM sesiones WHERE persona=?", i)
                 elif que == "claves":
+                    self.p.con_clave_propia(p)
                     temporal = clave_temporal()
                     await self.p.con_cifrado(self.a.poner_clave, i, temporal, True)
                     claves.append({"nombre": p["nombre"], "usuario": p["usuario"], "grupo": p["grupo"], "clave": temporal})
@@ -669,7 +690,7 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
     def revisar_altas(self, yo, crudo, defecto=None):
         cats, res, vistos, suma, nuevos = self.a.todos("SELECT * FROM categorias"), [], set(), {}, {}      # nuevos: grupos que nacen en este archivo, para que no se repitan entre filas
         for linea, d in csvs.leer(crudo, ("nombre",)):
-            f = {"linea": linea, "usuario": d.get("usuario", "").lower(), "nombre": d.get("nombre", ""), "grupo": d.get("grupo", ""), "categoria": "", "rol": "", "secundarios": [], "error": "", "ya": False}
+            f = {"linea": linea, "usuario": d.get("usuario", "").lower(), "nombre": d.get("nombre", ""), "grupo": d.get("grupo", ""), "categoria": "", "rol": "", "secundarios": [], "error": "", "ya": False, "de": ""}
             res.append(f)
             try:
                 c = next((c["id"] for c in cats if csvs.llano(d["categoria"]) in (c["id"], csvs.llano(c["nombre"]))), None) if d.get("categoria") else defecto or yo["categoria"]
@@ -685,8 +706,11 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
                         raise Problema("El usuario solo admite letras sin tilde, números, punto, guion y guion bajo (2 a 32).")
                     if f["usuario"] in vistos:
                         raise Problema("Ese usuario está repetido en el archivo.")
-                    f["ya"] = bool(self.a.uno("SELECT 1 FROM personas WHERE usuario=?", f["usuario"]))
-                elif ya := self.a.uno("SELECT usuario FROM personas WHERE nombre=? AND grupo=? AND categoria=?", f["nombre"], f["grupo"], f["categoria"]):
+                    if ya := self.a.uno("SELECT * FROM personas WHERE usuario=?", f["usuario"]):
+                        if ya["categoria"] != f["categoria"] or not permisos.alcanza(self.a, yo, ya["id"]):
+                            raise Problema("Ese usuario ya es de otra cuenta. Escribe otro o déjalo vacío.")
+                        f["ya"], f["de"] = True, ya["nombre"] if csvs.llano(ya["nombre"]) != csvs.llano(f["nombre"]) else ""      # puede ser otra persona: que se vea
+                elif ya := self.s.en_el_grupo(f["nombre"], f["grupo"], f["categoria"]):
                     f["usuario"], f["ya"] = ya["usuario"], True
                 else:
                     base, n = self.s.usuario_para(f["nombre"]), 1
@@ -709,7 +733,7 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
         d, yo = await self.w.cuerpo(r), self.yo(r)
         filas = self.revisar_altas(yo, d.get("texto"), d.get("categoria") or None)
         if d.get("crear") is not True:
-            return web.json_response({"filas": filas})
+            return web.json_response({"filas": filas, "ignoradas": csvs.ignoradas(d["texto"])})
         creadas, fallos = [], [{"linea": f["linea"], "error": f["error"]} for f in filas if f["error"]]
         for f in filas:
             if f["error"] or f["ya"]:
@@ -774,7 +798,7 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
         d, yo = await self.w.cuerpo(r), self.yo(r)
         filas = self.revisar_cambios(yo, d.get("texto"))
         if d.get("aplicar") is not True:
-            return web.json_response({"filas": [{k: v for k, v in f.items() if k != "pone"} for f in filas]})
+            return web.json_response({"filas": [{k: v for k, v in f.items() if k != "pone"} for f in filas], "ignoradas": csvs.ignoradas(d["texto"])})
         hechos, fallos = 0, [{"linea": f["linea"], "error": f["error"]} for f in filas if f["error"]]
         for f in filas:
             if f["pone"] and not f["error"]:
@@ -928,7 +952,7 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
             p("/api/grupos/vaciar", s("gestor", self.grupo_vaciar)), p("/api/grupos/borrar", s("gestor", self.grupo_vaciar)),
             g("/api/personas", s("docente", self.cuentas)), p("/api/personas/bloque", s("docente", self.bloque)), p("/api/personas/claves", s("docente", self.w.en_persona(self.claves_pedir))), g("/api/personas/csv", s("gestor", self.csv_bajar)),
             p("/api/personas/csv", s("gestor", self.csv_altas)), p("/api/personas/csv/cambios", s("gestor", self.csv_cambios)),
-            p(PID, s("gestor", self.persona_editar)), p(PID + "/borrar", s("gestor", self.persona_borrar)), p(PID + "/sesiones", s("docente", self.persona_sesiones)),
+            p(PID, s("gestor", self.persona_editar)), p(PID + "/borrar", s("gestor", self.persona_borrar)), g(PID + "/borrar", s("gestor", self.persona_suyo)), p(PID + "/sesiones", s("docente", self.persona_sesiones)),
             p(PID + "/ver-como", s("admin", self.ver_como)), p("/api/volver", s("alumno", self.volver)),
             g("/api/cuotas", s("gestor", self.cuota_ver)), p("/api/cuotas", s("gestor", self.cuota_poner)), g("/api/cuota", s("alumno", self.cuota_mia)),
             g("/api/registro", s("gestor", self.registro)), g("/api/entradas", s("gestor", self.entradas)), g("/api/uso", s("docente", self.uso)),

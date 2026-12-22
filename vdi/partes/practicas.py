@@ -322,11 +322,32 @@ class Modulo(Parte):
             i, res = self.clase.desplegar(p, {"nombre": x["titulo"][:50], "para": d.get("para"), "piezas": [{"nombre": x["titulo"][:40], "plantilla": x["plantilla"], **{k: d.get(k) for k in ("ram", "cpu", "red")}}],
                                               "restaurable": d.get("restaurable") is not False, "encender": d.get("encender") is True})
             pieza = self.a.uno("SELECT id FROM despliegue_piezas WHERE despliegue=?", i)["id"]
-        n = uuid.uuid4().hex[:12]
-        self.a.hacer("INSERT INTO practica_repartos(id,practica,titulo,enunciado,criterios,despliegue,pieza,autor,creado,ver_criterios,comprobar,por_minuto) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                     n, x["id"], x["titulo"], x["enunciado"], json.dumps(x["criterios"]), i, pieza, p["id"], time.time(), *op)
+        n = self._repartida(p, x, i, pieza, op)
         self.p.anotar(r, f"Reparte la práctica «{x['titulo']}»" + (f", {plural(res['hechos'])}" if res["hechos"] else ""))
         return web.json_response({"id": n, **res}, status=201)
+
+    def _repartida(self, p, x, despliegue, pieza, op):
+        n = uuid.uuid4().hex[:12]
+        self.a.hacer("INSERT INTO practica_repartos(id,practica,titulo,enunciado,criterios,despliegue,pieza,autor,creado,ver_criterios,comprobar,por_minuto) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                     n, x["id"], x["titulo"], x["enunciado"], json.dumps(x["criterios"]), despliegue, pieza, p["id"], time.time(), *op)
+        return n
+
+    # Enlazarla en Moodle: se reparte sola a quien vaya entrando
+    def enlazables(self, p):
+        donde, args = permisos.alcance(p, "q")
+        return [{"tipo": "practica", "clase": "Una práctica, con su corrección", "id": x["id"], "titulo": x["titulo"], "detalle": "Con " + x["t"]} for x in self.a.todos(
+            f"SELECT x.id, x.titulo, t.nombre t FROM practicas x JOIN personas q ON q.id=x.autor JOIN plantillas t ON t.id=x.plantilla AND t.estado='lista' WHERE x.revisar=0 AND x.criterios<>'[]' AND {donde} ORDER BY x.cambiado DESC LIMIT 300", *args)]
+
+    def para_enlazar(self, p, i):
+        """La práctica, si se puede repartir ahora."""
+        x = self.la_practica(p, i)
+        if not x["criterios"] or not x["plantilla"]:
+            raise Problema("A esta práctica le falta la plantilla o algún criterio.", 409)
+        self._sin_revisar(x)
+        return x
+
+    def enlazar(self, p, x, despliegue, pieza):
+        return self._repartida(p, x, despliegue, pieza, self._opciones({"comprobar": True}))
 
     @staticmethod
     def _sin_revisar(x):
@@ -572,6 +593,7 @@ class Modulo(Parte):
             if f["persona"] not in l or not self._por_publicar(x, f):
                 continue
             self.a.hacer("UPDATE practica_alumnos SET publicado=? WHERE reparto=? AND persona=?", json.dumps({**self._publicable(x, f), "cuando": time.time()}), x["id"], f["persona"])
+            self._decir_nota(x, f["persona"], f["nota"], f["comentario"], p)
             self.clase.decir(f["persona"], p["nombre"], f"Ya puedes ver tu nota de «{x['titulo']}» en «Prácticas».")
             hechos += 1
         if not hechos:
@@ -579,10 +601,20 @@ class Modulo(Parte):
         self.p.anotar(r, f"Publica {hechos} {'nota' if hechos == 1 else 'notas'} de «{x['titulo']}»")
         return web.json_response({"hechos": hechos})
 
+    def _decir_nota(self, x, *a):
+        for y in self.p.partes:
+            try:
+                y.al_publicar(x, *a)
+            except Exception:
+                log.exception("al_publicar de %s", type(y).__module__)
+
     async def retirar(self, r):
         """Deja de enseñar la nota a personas [números]"""
         x, l = self.el_reparto(r[PERSONA], r.match_info["id"]), self._elegidas(await cuerpo(r))
+        tenian = [f["persona"] for f in self.a.todos("SELECT persona FROM practica_alumnos WHERE reparto=? AND publicado IS NOT NULL", x["id"]) if f["persona"] in l]
         n = self.a.hacer("UPDATE practica_alumnos SET publicado=NULL WHERE reparto=? AND publicado IS NOT NULL AND persona IN(SELECT value FROM json_each(?))", x["id"], json.dumps(l)).rowcount
+        for i in tenian:
+            self._decir_nota(x, i, None, "", r[PERSONA])
         self.p.anotar(r, f"Retira {n} {'nota' if n == 1 else 'notas'} de «{x['titulo']}»")
         return web.json_response({"hechos": n})
 

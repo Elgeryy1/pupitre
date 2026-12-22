@@ -70,6 +70,7 @@ Para cada prueba siguiente repite el bloque con su archivo, nombre, puerto y var
 | `real_visores.py` | `visores 8095` | `VDI_PUERTO_SPICE=8195 VDI_PUERTO_RDP=8196 RAM=4096` |
 | `real_clase.py` | `clase 8096` | `RAM=3072 PAPELERA=no` |
 | `real_recursos.py` | `recursos 8097` | `RAM=3072` |
+| `real_lti.py` | `lti 8148` | `RAM=3072 PAPELERA=no VDI_TLS=propio VDI_NOMBRES=127.0.0.1,localhost`. Necesita un Moodle de pruebas en 127.0.0.1:8150, nunca uno real |
 
 - Para Cuentas, Acceso y HTTPS antepón `SERVICIOS=~/vdi/venv/bin/python` a la orden de Python.
 - Para Equipos, genera la ISO en una carpeta nueva con `python3 pruebas/iso_minima.py ~/vdi/iso-prueba` y antepón `ISO=~/vdi/iso-prueba/prueba.iso` a ambas pruebas. El [generador](pruebas/iso_minima.py) usa la descarga original de Debian.
@@ -77,6 +78,6 @@ Para cada prueba siguiente repite el bloque con su archivo, nombre, puerto y var
 
 ## Antes de terminar
 
-- Nunca toques una instalación en uso ni borres datos. No ejecutes `desinstalar.sh` para limpiar pruebas. No copies código de IsardVDI (AGPL).
+- Nunca toques una instalación en uso ni borres datos. No ejecutes `desinstalar.sh` para limpiar pruebas. No copies código de otros proyectos sin comprobar antes su licencia; el código AGPL o GPL no puede entrar mientras la licencia de Pupitre esté sin decidir.
 - Prueba el caso permitido y el denegado, la recuperación tras una interrupción si se guardan datos y la interfaz en ordenador y móvil si la tocaste. Revisa cambios y capturas.
 - No rebajes pruebas ni des por probado lo que no ejecutaste. Exige cero fallos en la salida y el mismo arranque en `real_reinicio.py`. El código de salida de `real_reinicio.py` y `real_carga.py` puede ser cero aunque algo falle. Indica órdenes, resultados y pendientes.

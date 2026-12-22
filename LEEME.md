@@ -17,6 +17,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Reparte varios escritorios a un grupo de una vez («Despliegues»), manda archivos y recoge entregas («Tareas»).
 - Comprueba prácticas dentro de cada escritorio y propone una nota («Prácticas»).
 - Recoge la máquina entera («Entregas»): el alumnado pulsa «Entregar mi máquina», el escritorio se apaga un momento, se copia y vuelve. Su docente abre una copia de usar y tirar, sin red, y lo entregado no cambia. Se guardan 90 días desde el plazo, con aviso una semana antes.
+- Se conecta a Moodle (LTI 1.3): el alumnado abre su escritorio desde el curso y las notas publicadas vuelven a Moodle.
 - Cuatro tipos de cuenta (alumnado, docente, gestión y administración), categorías, grupos, cuotas, altas por CSV y registro de actividad.
 - Redes de prácticas entre escritorios, reservas, horarios y límites de red y disco («Recursos»).
 - Abre el escritorio de cuatro formas: en el navegador con sonido, con un programa (SPICE: virt-viewer), por Escritorio remoto (RDP) o con un enlace directo sin cuenta.
@@ -29,11 +30,12 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - En el navegador la imagen va por VNC: sirve para ofimática, web y programación, no para vídeo fluido ni juegos. No hay micrófono ni impresión.
 - SPICE y RDP se han probado hasta donde llega un cliente de pruebas, no con virt-viewer ni con el Escritorio remoto de Windows. Tampoco con un aparato USB físico.
 - La aceleración 3D (virgl) viene desactivada y reparte la gráfica del servidor. No hay gráfica dedicada por escritorio.
+- LDAP, OpenID Connect, SAML y el correo se han probado con servidores simulados. Prueba el de tu centro con una cuenta antes de quitar otra forma de entrar.
 - Un solo servidor. No hay VPN para entrar desde fuera.
 - Una entrega guarda los dos discos y las variables UEFI, pero no el TPM: un Windows con BitLocker no se abre en la copia si no se le quita antes el cifrado.
 - La huella del recibo demuestra que lo guardado es lo que se entregó. No demuestra quién hizo el trabajo, ni protege frente a quien administra el servidor.
 - Un punto de recuperación guarda el disco principal, no el segundo. Una copia de seguridad no guarda el TPM: en un Windows con BitLocker, ten a mano su clave.
-- Hasta 16 GB de memoria repartidos entre los escritorios en marcha, unos 8 de 2 GB. Se cambia en `vdi-portal.service`.
+- Hasta 16 GB de memoria repartidos entre los escritorios en marcha, unos 8 de 2 GB. Se cambia en `~/vdi/portal.conf`.
 - En móvil o tableta funciona con teclado táctil y teclas especiales, probado solo en un móvil simulado.
 - El alumnado empieza con 3 escritorios propios, 2 en marcha, 4 procesadores, 8 GB y 200 GB de disco ampliado o añadido. Se cambia en «Personas». Ningún disco pasa de 200 GB («Almacenaje»).
 - Con menos de 5 GB libres en el servidor no se enciende ni se crea nada.
@@ -44,7 +46,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 
 Los escritorios salen a internet, pero no llegan a la red local, al servidor ni entre ellos. Lo comprueba `pruebas/real_motor.py`.
 
-Dos cosas viajan sin cifrar aunque actives HTTPS: la pantalla por SPICE (puerto 8098; su entrada sí es de un solo uso) y las redes de prácticas dentro del servidor. RDP (8099) cifra por su cuenta. Los dos puertos están en `vdi-portal.service`: quita las variables para cerrarlos.
+Dos cosas viajan sin cifrar aunque actives HTTPS: la pantalla por SPICE (puerto 8098; su entrada sí es de un solo uso) y las redes de prácticas dentro del servidor. RDP (8099) cifra por su cuenta. Los dos puertos están en `~/vdi/portal.conf`: ponlos a 0 para cerrarlos.
 
 ## En el servidor
 
@@ -158,6 +160,19 @@ Las prácticas se exportan a un archivo JSON con las órdenes dentro: no lo comp
 
 Un programa externo, con una clave de API de docente, puede leer los tipos (`GET /api/practicas/tipos`) y proponer criterios (`POST /api/practicas/{id}/propuestas`) o un comentario y una nota (`POST /api/repartos/{id}/propuestas`). Aceptar, aprobar y publicar solo se hace desde el portal.
 
+## Moodle
+
+Hace falta que el portal vaya cifrado (arriba, en «Acceso»): los navegadores no abren bien Pupitre desde Moodle sin HTTPS, y por ahí pasan sesiones y notas. Con autoridad propia, los equipos tienen que confiar en ella. Sin cifrar solo se admite `localhost`, para probar.
+
+1. En «Acceso», «Moodle», pulsa «Conectar». La pantalla da cada dato con su botón de copiar y dice en qué casilla de Moodle va. Lo hace una vez quien administra los dos sitios.
+2. En su curso, cada docente añade una actividad «Pupitre» y pulsa «Seleccionar contenido»: una plantilla, un despliegue, una práctica o una entrega de máquina.
+3. Al abrirla, cada persona entra con su cuenta y recibe su escritorio. La primera vez se crea la cuenta o se une la que ya tenía, con su contraseña. Nunca se une por el correo.
+4. En «Moodle» o en «Prácticas», el docente pone la nota. Solo sale hacia Moodle al publicarla.
+
+Las cuentas que llegan de Moodle son de alumnado o docentes de la categoría elegida, nunca de gestión ni de administración. Si Pupitre no llega a Moodle, se puede pegar su clave pública y entrar igual, pero no enviar notas. Quien deja el curso pierde el grupo cuando se revisa la lista.
+
+El plugin de Moodle para entregar la máquina en una tarea se conecta aparte: menú de la conexión, «Plugin de entregas».
+
 ## Pruebas
 
 ```sh
@@ -188,6 +203,7 @@ bash pruebas/instancia.sh quitar prueba
 | `real_clase`, `real_recursos` | Aula, despliegues, tareas, redes, reservas y límites |
 | `real_practicas` | Una práctica entera: probarla, repartirla, corregir a dos personas y publicar. Con `RAM=3072 PAPELERA=no` |
 | `real_entregas_web` | Pedir, entregar, abrir y devolver una máquina |
+| `real_lti` | Moodle de pruebas en el mismo equipo: conectar, enlazar, entrar, notas y entregas del plugin. Su instancia, en la cabecera |
 | `real_visores` | Sonido, SPICE, RDP y enlaces |
 | `real_asistente` | El servidor MCP con un cliente sin modelo: clase, órdenes, pantalla, puntos, tarea y lo que no se permite. Su entorno, en la cabecera |
 
@@ -197,4 +213,4 @@ Las de navegador necesitan Playwright en `~/vdi/venv-pruebas`; ese entorno se bo
 
 ## De terceros
 
-noVNC 1.7.0 (MPL-2.0; lo baja `instalar.sh` a `web/novnc` y no se guarda en este repositorio), Montserrat (OFL 1.1). Sus licencias están junto a los archivos. El arranque UEFI usa el OVMF de Ubuntu (edk2, BSD-2-Clause-Patent; licencia en `/usr/share/doc/ovmf-generic/copyright`), al que `vdi/firmware.py` cambia solo el logotipo en el propio servidor. La interfaz sigue de cerca el diseño de la de IsardVDI 3 (disposición, paleta y tipografía), escrita desde cero: no contiene su código, logotipo, iconos ni imágenes.
+noVNC 1.7.0 (MPL-2.0; lo baja `instalar.sh` a `web/novnc` y no se guarda en este repositorio), Montserrat (OFL 1.1). Sus licencias están junto a los archivos. El arranque UEFI usa el OVMF de Ubuntu (edk2, BSD-2-Clause-Patent; licencia en `/usr/share/doc/ovmf-generic/copyright`), al que `vdi/firmware.py` cambia solo el logotipo en el propio servidor. El código de la interfaz está escrito desde cero.

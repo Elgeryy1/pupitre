@@ -104,6 +104,9 @@ class Reservas:
         unidades = 0 if i == "memoria" else entero(d.get("unidades"), "las unidades", 1, 1000)
         obligatoria, activo = int(i != "memoria" and d.get("obligatoria") is not False), int(d.get("activo") is not False)
         if i:
+            t = self.reloj()
+            if i != "memoria" and unidades < (n := self.pico(i, t, t + 3 * 366 * 86400)):
+                raise Problema(f"Hay {cuanto({'id': i}, n)} con reserva a la vez. Anula antes las que sobren.", 409)
             self.a.hacer("UPDATE recursos SET nombre=?, detalle=?, unidades=?, obligatoria=?, activo=? WHERE id=?", nombre, detalle, unidades, obligatoria, activo, i)
             return i
         i = uuid.uuid4().hex[:8]
@@ -113,6 +116,7 @@ class Reservas:
     def borrar_recurso(self, i):
         if i in ("memoria", "grafica"):
             raise Problema("Este recurso es del portal: puedes desactivarlo, no eliminarlo.", 409)
+        self.soltar("el recurso se ha eliminado", "recurso=?", i)
         for t in ("usa", "reservas"):
             self.a.hacer(f"DELETE FROM {t} WHERE recurso=?", i)
         self.a.hacer("DELETE FROM compartido WHERE tipo='recurso' AND objeto=?", i)
@@ -218,6 +222,8 @@ class Reservas:
         nuevas, quitar = [], {}
         for k in range(veces):          # la misma hora de reloj cada semana, también con el cambio de hora
             a, b = ((x + datetime.timedelta(weeks=k)).timestamp() for x in (i, f))
+            if b - a < 300:
+                raise Problema(f"El {i + datetime.timedelta(weeks=k):%d/%m} se adelanta la hora y ese rato no existe. Elige otras horas.")
             if self.a.uno("SELECT 1 FROM reservas WHERE recurso=? AND ambito=? AND objeto=? AND fin>? AND inicio<?", r["id"], ambito, objeto, a, b):
                 raise Problema(f"Ya hay una reserva para eso el {dia_hora(a)}.", 409)
             fuera = self.apartar(r, a, b, unidades, regla["prioridad"], ahora)
@@ -240,6 +246,18 @@ class Reservas:
 
     def recado(self, persona, t):
         self.a.hacer("INSERT INTO recados(persona,cuando,texto) VALUES(?,?,?)", persona, time.time(), t)
+
+    def soltar(self, motivo, donde, *args):
+        """Anula lo que queda por delante y avisa a quien lo había reservado, una vez por serie. Lo ya usado queda anotado."""
+        t, series = self.reloj(), {}
+        for x in self.a.todos(f"SELECT * FROM reservas WHERE fin>? AND {donde} ORDER BY inicio", t, *args):
+            if x["inicio"] < t:
+                self.a.hacer("UPDATE reservas SET fin=? WHERE id=?", t, x["id"])
+            else:
+                self.a.hacer("DELETE FROM reservas WHERE id=?", x["id"])
+            series.setdefault(x["serie"], []).append(x)
+        for x, *mas in series.values():
+            self.recado(x["persona"], f"Se ha anulado tu reserva «{x['titulo']}» del {dia_hora(x['inicio'])}" + (f" y {len(mas)} más" if mas else "") + f": {motivo}.")
 
     def gobierna(self, persona, x):
         return x["persona"] == persona["id"] or permisos.al_menos(persona, "docente") and permisos.alcanza(self.a, persona, x["persona"])

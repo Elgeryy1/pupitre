@@ -6,8 +6,9 @@ from ..acceso_avisos import Avisos
 from ..acceso_cuentas import PERMISOS, Cuentas, entero
 from ..acceso_mudanzas import Mudanzas
 from ..acceso_sesiones import Sesiones
-from ..almacen import EXTERNA, Problema, texto
+from ..almacen import DESACTIVADA, EXTERNA, Problema, texto
 from ..correo import direccion as correo_valido
+from ..csvs import llano
 from ..externos import GOOGLE, Oidc, Saml, direccion_segura
 from ..web import ENTRA, PERSONA, cuerpo, en_persona, segura, solo
 from . import Parte
@@ -146,6 +147,20 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
                         self._ajustes_de(v["id"], {**v["ajustes"], "idp": idp, "idp_cuando": time.time()})
                 except Problema as err:
                     log.warning("metadatos de «%s»: %s", v["nombre"], err)
+
+    def al_cambiar_grupo(self, categoria, viejo, nuevo):
+        """Si las claves de registro y las reglas de los directorios siguieran con el nombre de antes, ese grupo volvería a aparecer."""
+        de = "grupo=? AND persona IN(SELECT id FROM personas WHERE categoria=?)"
+        if not nuevo:
+            self.a.hacer("DELETE FROM inscripciones WHERE categoria=? AND grupo=?", categoria, viejo)
+            self.a.hacer("DELETE FROM docencia_externa WHERE " + de, viejo, categoria)
+            return
+        self.a.hacer("UPDATE inscripciones SET grupo=? WHERE categoria=? AND grupo=?", nuevo, categoria, viejo)
+        self.a.hacer("UPDATE OR REPLACE docencia_externa SET grupo=? WHERE " + de, nuevo, viejo, categoria)
+        for v in self.proveedores():
+            aj, otro = v["ajustes"], lambda g: nuevo if g and llano(g) == llano(viejo) else g
+            if aj["categoria"] == categoria and not aj["categoria_atributo"]:       # con varias categorías, la regla vale también para el grupo de las otras
+                self._ajustes_de(v["id"], {**aj, "grupo": otro(aj["grupo"]), "reglas": [{**x, "grupo": otro(x["grupo"])} for x in aj["reglas"]]})
 
     def al_cambiar_categoria(self, p, nueva):
         self.a.hacer("DELETE FROM docencia_externa WHERE persona=?", p["id"])
@@ -287,6 +302,8 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
             p = self.a.uno("SELECT * FROM personas WHERE id=?", pid)
             self.a.anotar(p["usuario"], f"Cuenta creada al entrar con {v['nombre']} ({rol})")
         elif cfg["recalcular"]:
+            if cat != p["categoria"] and self.p.por_nombre["personas"].de_baja("categoria", cat):
+                raise Problema("Tu categoría se está eliminando. Avisa a quien gestiona las cuentas.", 409)
             if (cat, grupo) != (p["categoria"], p["grupo"]):
                 try:
                     self.p.por_nombre["personas"].cuotas.personas(cat, grupo, solo_grupo=cat == p["categoria"])
@@ -335,7 +352,9 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
                 p = await self.reconocer(v, ident)
                 if not p:
                     raise Problema("Tu contraseña es correcta, pero aún no tienes cuenta aquí. Pídela a administración.", 403)
-                return p if p["activa"] else None
+                if not p["activa"]:
+                    raise Problema(DESACTIVADA, 401)
+                return p
         if fallo:
             raise fallo
         return None

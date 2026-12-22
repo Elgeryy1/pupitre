@@ -382,6 +382,9 @@ class Mudanzas(Caso):
         for mal in (dict(usuario="evita", clave="no es esta"), dict(usuario="nadie", clave=CLAVE), dict(usuario=["evita"], clave=CLAVE), dict(usuario="evita"), {}):
             await self.mal(403, c, "POST", "acceso/mudanza/anterior", mal)
             self.p.freno.f.clear()
+        self.p.a.hacer("UPDATE personas SET activa=0 WHERE id=?", pid)              # desactivada: lo dice, y no con un 401, que cerraría la sesión de ahora
+        self.assertIn("desactivada", (await self.mal(409, c, "POST", "acceso/mudanza/anterior", dict(usuario="evita", clave=CLAVE)))["error"])
+        self.p.a.hacer("UPDATE personas SET activa=1 WHERE id=?", pid)
         # Lo de una cuenta de administración no pasa a otra que no lo es
         await self.mal(409, c, "POST", "acceso/mudanza/anterior", dict(usuario="jefa", clave=CLAVE))
         r = await self.bien(c, "POST", "acceso/mudanza/anterior", dict(usuario="evita", clave=CLAVE))

@@ -16,6 +16,7 @@ EQUIPO = "vdi_equipo"       # firma de que en este navegador ya entró alguien: 
 BASE, BASES_DE_ANTES = "base-debian13-xfce-2.qcow2", ("base-debian13-xfce-1.qcow2",)      # la 2 trae sonido
 VEDADO = {"clave", "ver_como", "condiciones_aceptar", "aviso_visto", "entregar", "pedir_ayuda", "leidos", "programa", "rdp", "enlace"}          # nombres de funciones que administración no puede usar mientras ve el portal como otra persona
 PORTAL = web.AppKey("portal", object)
+CAMBIA = web.ResponseKey("cambia", dict)        # cabeceras de seguridad distintas solo en esa respuesta; None quita la cabecera
 PERSONA = web.RequestKey("persona", object)
 MOTIVO = web.RequestKey("motivo", object)       # por qué no se le deja, si se sabe
 ENTRA = web.RequestKey("entra", dict)           # {proveedor}: la sesión que se va a abrir viene de otra web o de un directorio
@@ -361,7 +362,7 @@ class Portal:
     async def crear(self, r):
         d, p = await cuerpo(r), r[PERSONA]
         dueno = d.get("dueno", p["id"])
-        if type(dueno) is not int or not permisos.alcanza(self.a, p, dueno):
+        if type(dueno) is not int or not 0 < dueno < 2**63 or not permisos.alcanza(self.a, p, dueno):
             raise Problema("Elige a quién pertenece.")
         if d.get("medio") is not None:
             d["plantilla"] = SIN            # disco vacío que se instala desde un medio: lo revisa «equipos» en al_crear
@@ -403,7 +404,7 @@ class Portal:
 
     async def grupo(self, r):
         d = await cuerpo(r)
-        res = self.s.sobre_grupo(str(d.get("grupo", "")), d.get("accion"), r[PERSONA])
+        res = self.s.sobre_grupo(str(d.get("grupo", "")), d.get("accion"), r[PERSONA], d.get("categoria"))
         self.anotar(r, f"Grupo «{d.get('grupo')}», orden de {d['accion']} a {res['hechos']} escritorios")
         return web.json_response(res)
 
@@ -414,6 +415,8 @@ class Portal:
         if r[API] and permisos.al_menos({"rol": d["rol"]}, "gestor"):
             raise Problema("Con una clave de API solo se crean cuentas de alumnado y docentes.", 403)
         categoria = d.get("categoria") or yo["categoria"] if yo["rol"] == "admin" else yo["categoria"]
+        if not isinstance(categoria, str) or not self.a.uno("SELECT 1 FROM categorias WHERE id=?", categoria):
+            raise Problema("Revisa el tipo de cuenta y la categoría.")
         d["grupo"] = self.s.nombre_grupo(categoria, d.get("grupo"), vacio=True)
         for x in self.partes:
             x.antes_de_crear(yo, "persona", {**d, "categoria": categoria})
@@ -432,8 +435,14 @@ class Portal:
             raise Problema("Esa cuenta no existe.", 404)
         return p
 
+    def con_clave_propia(self, p):
+        """Una contraseña de aquí no sirve a quien entra con su cuenta externa: solo le cerraría el paso con «cámbiala». Si ya no tiene por dónde entrar, sí."""
+        if p["clave"] == EXTERNA and "acceso" in self.por_nombre and self.a.uno("SELECT 1 FROM identidades i JOIN proveedores v ON v.id=i.proveedor WHERE i.persona=? AND v.activo=1", p["id"]):
+            raise Problema(f"{p['nombre']} entra con una cuenta externa. Su contraseña se cambia donde se la dieron.", 409)
+
     async def persona_clave(self, r):
         p, temporal = self.otra(r), clave_temporal()
+        self.con_clave_propia(p)
         await self.con_cifrado(self.a.poner_clave, p["id"], temporal, True)
         self.anotar(r, f"Renueva la contraseña de {p['usuario']}")
         return web.json_response({"nombre": p["nombre"], "usuario": p["usuario"], "clave": temporal})
@@ -678,7 +687,7 @@ async def guardia(request, handler):
 
 
 async def cabeceras(r, res):
-    res.headers.update(CABECERAS)
+    res.headers.update({k: v for k, v in {**CABECERAS, **res.get(CAMBIA, {})}.items() if v})
     tls = r.app[PORTAL].tls
     if tls and tls.hsts and r.secure:
         res.headers["Strict-Transport-Security"] = "max-age=2592000"

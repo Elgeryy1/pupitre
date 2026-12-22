@@ -24,6 +24,7 @@ export const ganchos = {
   puerta: [],     // async (respuesta de /api/yo) => true si ha pintado otra página en lugar de la entrada o del portal
   entrada: [],    // async () => nodos                   debajo del formulario de entrada
   salir: [],      // () => void                          al pulsar «Salir», cuando la sesión ya está cerrada
+  acceso: [],     // () => nodos                         apartados de «Acceso»
   datos: [],      // () => void                          tras cada actualización del estado
 };
 export const junta = (g, ...a) => ganchos[g].flatMap((f) => f(...a) || []);
@@ -132,7 +133,7 @@ export function cuidar(d, alCerrar) {
     if (ev.key !== "Escape" || ev.isComposing || !(escrito || "fijo" in d.dataset) || [...document.querySelectorAll("dialog[open]")].at(-1) !== d) return;
     ev.preventDefault(); pregunta();
   };
-  d.addEventListener("input", () => { escrito = true; d.setAttribute("closedby", "none"); });
+  d.addEventListener("input", (ev) => { if (ev.target.type !== "radio") { escrito = true; d.setAttribute("closedby", "none"); } });      // cambiar de pestaña no es escribir
   d.addEventListener("cancel", (ev) => { if (ev.target === d && (escrito || "fijo" in d.dataset)) { ev.preventDefault(); pregunta(); } });
   d.addEventListener("close", (ev) => {
     if (ev.target !== d) return;
