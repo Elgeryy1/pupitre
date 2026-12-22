@@ -121,8 +121,9 @@ class Despliegues:
         piezas = self.a.todos("SELECT * FROM despliegue_piezas WHERE despliegue=? ORDER BY creado", i)
         return [(q, x) for q in self.gente(i) for x in piezas if (q["id"], x["id"]) not in hay]
 
-    def crear_faltan(self, p, i, encender=False):
-        lista, hechos, fallos = self.faltan(i), 0, []
+    def crear_faltan(self, p, i, encender=False, solo=None):
+        """solo: el número de una persona, para no crear nada más que lo suyo."""
+        lista, hechos, fallos = [x for x in self.faltan(i) if solo in (None, x[0]["id"])], 0, []
         hay = self.a.uno("SELECT COUNT(*) n FROM escritorios WHERE despliegue=? AND estado NOT IN('papelera','desechando')", i)["n"]
         if hay + len(lista) > MAX_ESCRITORIOS:
             raise Problema(f"Serían {hay + len(lista)} escritorios y el máximo por despliegue es {MAX_ESCRITORIOS}.")

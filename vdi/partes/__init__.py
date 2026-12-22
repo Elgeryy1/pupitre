@@ -2,7 +2,7 @@
 import importlib, logging
 
 log = logging.getLogger("vdi")
-NOMBRES = ("personas", "acceso", "equipos", "almacenaje", "visores", "clase", "recursos")
+NOMBRES = ("personas", "acceso", "equipos", "almacenaje", "visores", "clase", "recursos", "moodle")
 
 
 class Parte:
@@ -45,6 +45,9 @@ class Parte:
     def manda(self, c): return True                     # ¿llegan a la máquina el teclado y el ratón de esa pantalla abierta? (web.Conexion)
     def al_abrir_pantalla(self, c): pass
     def al_cerrar_pantalla(self, c): pass
+    def enlazables(self, persona): return []            # [{tipo, clase, id, titulo, detalle}]: lo que esa persona docente puede enlazar desde Moodle
+    def abrir_enlace(self, persona, tipo, id, autor): return None   # dirección que se abre al entrar por ese enlace; autor: número de quien lo eligió
+    async def desde_moodle(self, que, persona, conexion, datos): return None    # petición firmada del plugin de Moodle: un dict con la respuesta, o None si no es cosa suya
     async def abrir(self): pass                         # al arrancar el portal
     async def cerrar(self): pass
     async def tarea(self): pass

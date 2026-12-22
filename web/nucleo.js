@@ -22,6 +22,7 @@ export const ganchos = {
   cuenta: [],     // () => nodos                         apartados de «Mi cuenta»
   puerta: [],     // async (respuesta de /api/yo) => true si ha pintado otra página en lugar de la entrada o del portal
   entrada: [],    // async () => nodos                   debajo del formulario de entrada
+  acceso: [],     // () => nodos                         apartados de «Acceso»
   datos: [],      // () => void                          tras cada actualización del estado
 };
 export const junta = (g, ...a) => ganchos[g].flatMap((f) => f(...a) || []);
