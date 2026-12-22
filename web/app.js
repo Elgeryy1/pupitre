@@ -1,14 +1,14 @@
 import { adorno, colorDe, icono, portada } from "./dibujos.js";
-import { ROL, ROLES, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, fijar, formulario, ganchos, gb, h, intentar, junta, llano, logo, menuDe, pedir, pintar, redondo, refrescar, yo } from "./nucleo.js";
+import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, fijar, formulario, ganchos, gb, h, iniciales, intentar, junta, llano, logo, menuDe, pedir, pintar, redondo, refrescar, yo } from "./nucleo.js";
 import "./partes/indice.js";
-let huella = "", reloj = 0, registro = null;
+let huella = "", reloj = 0, politica = "";
 let vista = localStorage.getItem("vista") === "tabla" ? "tabla" : "tarjetas", texto = "", orden = ["", 1];
 const filtros = new Set();
 const fotos = new Map();
 
 // Puerta de entrada
 const puerta = (titulo, texto, f, mas) => { document.title = titulo + " · Pupitre"; app.replaceChildren(h("div", { class: "puerta" }, h("div", { class: "arte" }, portada("pupitre-entrada", 0)), h("div", { class: "dentro" }, h("div", { class: "caja" }, logo(), h("h1", {}, titulo), texto && h("p", { class: "tenue" }, texto), f, mas || "")))); f.querySelector("input")?.focus(); };
-const nuevaClave = { type: "password", minlength: 10, autocomplete: "new-password", ayuda: "Al menos 10 caracteres." };
+const nuevaClave = () => ({ type: "password", minlength: 10, autocomplete: "new-password", ayuda: politica || "Al menos 10 caracteres." });
 function repetida(d, a, b) { if (d[a] !== d[b]) throw new Error("Las dos contraseñas no coinciden."); }
 
 async function iniciar() {
@@ -16,12 +16,12 @@ async function iniciar() {
   document.querySelectorAll("dialog").forEach((d) => d.remove());
   let r;
   try { r = await api("yo"); } catch (e) { app.replaceChildren(h("p", { class: "cargando" }, e.message + " Reintentando…")); reloj = setTimeout(iniciar, 3000); return; }
-  fijar({ yo: r.persona });
+  fijar({ yo: r.persona }); politica = r.politica;
   if (!r.configurado) {
     return puerta("Primer acceso", "Crea la cuenta de administración. El código de instalación está guardado en el servidor.", formulario([
       ["codigo", "Código de instalación", { autocomplete: "off", inputmode: "numeric", placeholder: "0000-0000-0000-0000" }],
       ["nombre", "Tu nombre", { autocomplete: "name", maxlength: 60 }], ["usuario", "Usuario", { autocomplete: "username", maxlength: 32, autocapitalize: "none" }],
-      ["clave", "Contraseña", nuevaClave], ["otra", "Repite la contraseña", { type: "password", autocomplete: "new-password" }],
+      ["clave", "Contraseña", nuevaClave()], ["otra", "Repite la contraseña", { type: "password", autocomplete: "new-password" }],
     ], "Crear cuenta y entrar", async (d) => { repetida(d, "clave", "otra"); await api("configurar", "POST", d); await iniciar(); }));
   }
   if (!yo) {
@@ -35,7 +35,7 @@ async function iniciar() {
   }
   await refrescar();
 }
-const camposClave = (t) => [["actual", t, { type: "password", autocomplete: "current-password" }], ["nueva", "Contraseña nueva", nuevaClave], ["otra", "Repite la contraseña nueva", { type: "password", autocomplete: "new-password" }]];
+const camposClave = (t) => [["actual", t, { type: "password", autocomplete: "current-password" }], ["nueva", "Contraseña nueva", nuevaClave()], ["otra", "Repite la contraseña nueva", { type: "password", autocomplete: "new-password" }]];
 async function cambiarClave(d) { repetida(d, "nueva", "otra"); await api("clave", "POST", d); avisar("Contraseña cambiada."); await iniciar(); }
 
 // Escritorios
@@ -103,7 +103,7 @@ function nuevo() {
     ["plantilla", "Plantilla", { opciones: plantillas() }], ...equipo(), ...junta("campos", "nuevo"), ["encender", "Iniciarlo al terminar", { type: "checkbox", checked: true }]],
   "Crear escritorio", (d) => api("escritorios", "POST", { ...numeros(d), dueno: d.dueno ? +d.dueno : yo.id }));
 }
-function clase() {
+export function clase() {
   pedir("Preparar una clase", "Crea una cuenta y un escritorio para cada persona. Si repites un nombre del mismo grupo, no se duplica.",
     [["grupo", "Grupo", { maxlength: 30, placeholder: "Por ejemplo, SMX 1A" }], ["lista", "Alumnado, un nombre por línea", { filas: 7 }], ["plantilla", "Plantilla", { opciones: plantillas() }], ...equipo(), ...junta("campos", "clase"), ["encender", "Iniciar los escritorios ahora", { type: "checkbox" }]],
     "Preparar clase", async (d) => { const r = await api("clase", "POST", { ...numeros(d), nombres: d.lista.split("\n").map((x) => x.trim()).filter(Boolean) }); setTimeout(() => credenciales(r.personas), 50); });
@@ -150,16 +150,6 @@ function verAula() {
     h("div", { class: "visor" }, imagen(e), VIVO.includes(e.estado) && h("button", { class: "toca", "aria-label": "Abrir la pantalla de " + e.dueno_nombre, onclick: () => abrir(e) })), h("div", { class: "nombre" }, h("span", {}, e.dueno_nombre), chapa(e)))))))];
 }
 
-function verPersonas() {
-  const crear = () => pedir("Nueva cuenta", null, [["nombre", "Nombre", { maxlength: 60 }], ["usuario", "Usuario", { maxlength: 32, autocapitalize: "none", autocomplete: "off" }], ["grupo", "Grupo", { maxlength: 30, required: false }],
-    ["rol", "Tipo de cuenta", { opciones: [["alumno", "Alumnado: usa sus escritorios"], ["docente", "Docente: lleva sus grupos"], ["gestor", "Gestión: lleva su categoría"], ["admin", "Administración: lo gestiona todo"]].filter(([r]) => yo.rol === "admin" || ROLES.indexOf(r) < ROLES.indexOf(yo.rol)) }],
-    ...(datos.categorias.length > 1 ? [["categoria", "Categoría", { opciones: datos.categorias.map((c) => [c.id, c.nombre]), value: yo.categoria }]] : [])], "Crear cuenta", async (d) => { const p = await api("personas", "POST", d); setTimeout(() => credenciales([p]), 50); });
-  return [cinta("Personas", "Cuentas de docentes y alumnado"), h("div", { class: "util" }, h("p", { class: "tenue" }, `${datos.personas.length} ${datos.personas.length > 1 ? "cuentas" : "cuenta"}`), h("span", { class: "hueco" }), boton("clase", "Preparar una clase", "suave", clase), alMenos("gestor") && boton("mas", "Nueva cuenta", null, crear)),
-    h("div", { class: "tabla" }, h("table", {}, h("thead", {}, h("tr", {}, ["Nombre", "Usuario", "Grupo", "Tipo", ""].map((t) => h("th", {}, t)))), h("tbody", {}, datos.personas.map((p) => h("tr", {}, h("td", {}, h("div", { class: "fila" }, h("span", { class: "avatar" }, iniciales(p.nombre)), h("strong", {}, p.nombre))), h("td", {}, h("code", {}, p.usuario)), h("td", {}, p.grupo || "–"), h("td", {}, ROL[p.rol]),
-      h("td", { class: "fin" }, p.id === yo.id || yo.rol !== "admin" && ROLES.indexOf(p.rol) >= ROLES.indexOf(yo.rol) ? h("span", { class: "tenue" }, p.id === yo.id ? "Eres tú" : "") : h("div", { class: "fila" },
-        h("button", { class: "suave", onclick: () => confirmar("Contraseña nueva", `La contraseña actual de ${p.nombre} dejará de valer y se cerrarán sus sesiones.`, "Generar otra", async () => { const r = await intentar(() => api(`personas/${p.id}/clave`, "POST")); if (r) credenciales([r]); }) }, "Contraseña nueva"),
-        menuDe("p" + p.id, junta("persona", p)), alMenos("gestor") && h("button", { class: "peligro", onclick: () => confirmar(`Eliminar a ${p.nombre}`, "Se elimina su cuenta. Antes hay que eliminar sus escritorios.", "Eliminar", () => intentar(() => api("personas/" + p.id, "DELETE"), "Cuenta eliminada.")) }, "Eliminar"))))))))];
-}
 function verPlantillas() {
   return [cinta("Plantillas", "Puntos de partida para nuevos escritorios"), h("p", { class: "nota guia" }, "Para crear una, inicia un escritorio, instala lo que necesites y elige «Guardar como plantilla» en su menú."),
     h("div", { class: "rejilla" }, datos.plantillas.map((p) => h("article", { class: "tarjeta franja c" + colorDe(p.id) }, h("div", { class: "visor" }, portada(p.id, colorDe(p.id)), h("div", { class: "velo" }), h("div", { class: "rotulo" }, h("h3", {}, p.nombre), h("span", {}, p.usos === 1 ? "La usa 1 escritorio" : `La usan ${p.usos} escritorios`)),
@@ -167,18 +157,10 @@ function verPlantillas() {
     h("div", { class: "mando" }, h("span", { class: "tenue" }, p.detalle || "Sin descripción"),
       menuDe("t" + p.id, junta("plantilla", p)), !p.fabrica && p.mia && p.estado === "lista" && h("button", { class: "peligro", disabled: p.usos > 0, title: p.usos > 0 ? "Hay escritorios que la usan" : null, onclick: () => confirmar(`Eliminar «${p.nombre}»`, "La plantilla se borra para siempre.", "Eliminar", () => intentar(() => api("plantillas/" + p.id, "DELETE"), "Plantilla eliminada.")) }, "Eliminar")))))];
 }
-function verActividad() {
-  if (!registro) { api("registro").then((r) => { registro = r; pintar(true); }).catch((e) => avisar(e.message, true)); return [h("p", { class: "cargando" }, "Cargando…")]; }
-  return [cinta("Actividad", "Quién ha hecho qué, lo más reciente primero"), h("div", { class: "tabla" }, h("table", {}, h("thead", {}, h("tr", {}, ["Cuándo", "Quién", "Qué"].map((t) => h("th", {}, t)))),
-    h("tbody", {}, registro.map((x) => h("tr", {}, h("td", { class: "tenue" }, new Date(x.cuando * 1000).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "medium" })), h("td", {}, h("code", {}, x.quien)), h("td", {}, x.que))))))];
-}
-
 // Página y refresco
 ganchos.vistas.push({ id: "", titulo: "Escritorios", ver: verEscritorios, icono: "escritorios", rol: "alumno", seccion: "", orden: 0 },
   { id: "aula", titulo: "Aula en vivo", ver: verAula, icono: "aula", rol: "docente", seccion: "Docencia", orden: 10 },
-  { id: "plantillas", titulo: "Plantillas", ver: verPlantillas, icono: "plantillas", rol: "docente", seccion: "Docencia", orden: 20 },
-  { id: "personas", titulo: "Personas", ver: verPersonas, icono: "personas", rol: "docente", seccion: "Gestión", orden: 10 },
-  { id: "actividad", titulo: "Actividad", ver: verActividad, icono: "actividad", rol: "admin", seccion: "Gestión", orden: 90 });
+  { id: "plantillas", titulo: "Plantillas", ver: verPlantillas, icono: "plantillas", rol: "docente", seccion: "Docencia", orden: 20 });
 const SECCIONES = ["", "Docencia", "Gestión", "Cuenta"];
 const vistas = () => ganchos.vistas.filter((v) => alMenos(v.rol)).sort((a, b) => SECCIONES.indexOf(a.seccion) - SECCIONES.indexOf(b.seccion) || a.orden - b.orden);
 const vistaActual = () => { const l = vistas(); return l.find((v) => v.id === location.hash.slice(1).split("/")[0]) || l[0]; };
@@ -234,14 +216,13 @@ async function verFotos() {
   setTimeout(verFotos, 3000);
 }
 conectar({ refrescar: actualizar, pintar: repintar, caducar: iniciar });
-addEventListener("hashchange", () => { registro = null; if (!yo) return; vistaActual().al_entrar?.(); if (yo && datos) { pintar(true); scrollTo(0, 0); } });
+addEventListener("hashchange", () => { if (!yo) return; vistaActual().al_entrar?.(); if (yo && datos) { pintar(true); scrollTo(0, 0); } });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refrescar(); });
 document.addEventListener("click", (ev) => { for (const d of document.querySelectorAll("details.menu[open]")) if (!d.contains(ev.target)) d.open = false; });
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") for (const d of document.querySelectorAll("details.menu[open]")) { d.open = false; d.querySelector("summary").focus(); }
   if (ev.key === "/" && !ev.target.closest("input,textarea,select,dialog")) { const b = app.querySelector("[data-k=busca]"); if (b) { ev.preventDefault(); b.focus(); } }
 });
-const iniciales = (n) => n.split(" ").slice(0, 2).map((x) => [...x][0]).join("").toUpperCase();
 function ponerTema(x) { document.documentElement.dataset.tema = x; localStorage.setItem("tema", x); }
 document.documentElement.dataset.tema = localStorage.getItem("tema") || (matchMedia("(prefers-color-scheme: dark)").matches ? "oscuro" : "claro");
 iniciar(); verFotos();

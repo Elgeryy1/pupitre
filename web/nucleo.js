@@ -75,7 +75,7 @@ export function formulario(campos, boton, enviar, extra) {
   const f = h("form", { onsubmit: async (ev) => {
     ev.preventDefault(); b.disabled = true; error.hidden = true;
     const d = Object.fromEntries(new FormData(f));
-    f.querySelectorAll("input[type=checkbox]").forEach((x) => { d[x.name] = x.checked; });
+    f.querySelectorAll("input[type=checkbox][name]").forEach((x) => { d[x.name] = x.checked; });
     try { await enviar(d); } catch (e) { error.textContent = e.message; error.hidden = false; }
     b.disabled = false;
   } }, campos.map((c) => Array.isArray(c[0]) ? h("div", { class: "dos" }, c.map(campo)) : campo(c)), error, extra ? h("div", { class: "fila pie" }, extra, b) : b);
@@ -100,14 +100,19 @@ export function credenciales(personas) {
     h("p", {}, "Guárdalas ahora: no se vuelven a mostrar. Cada persona la cambiará al entrar por primera vez en ", h("strong", {}, location.host), "."),
     h("div", { class: "tabla" }, h("table", {}, h("thead", {}, h("tr", {}, ["Nombre", "Usuario", "Contraseña"].map((t) => h("th", {}, t)))),
       h("tbody", {}, nuevas.map((p) => h("tr", {}, h("td", {}, p.nombre), h("td", {}, h("code", {}, p.usuario)), h("td", {}, h("code", {}, p.clave))))))),
-    h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => window.print() }, "Imprimir"), h("button", { onclick: () => d.close() }, "Ya las he guardado")));
+    h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => window.print() }, "Imprimir"),
+      h("button", { class: "suave", onclick: () => descargar("claves.csv", csv([["usuario", "nombre", "grupo", "clave temporal"], ...nuevas.map((p) => [p.usuario, p.nombre, p.grupo || "", p.clave])])) }, "Descargar CSV"), h("button", { onclick: () => d.close() }, "Ya las he guardado")));
+  d.addEventListener("cancel", (ev) => ev.preventDefault());      // Escape no las hace desaparecer sin querer
 }
+// Con la marca que Excel necesita para las tildes. Lo que parece una fórmula sale como texto.
+export const csv = (filas) => "\ufeff" + filas.map((f) => f.map((x) => `"${String(x ?? "").replace(/^[=+\-@\t\r\n]/, "'$&").replaceAll('"', '""')}"`).join(";")).join("\r\n") + "\r\n";
 
 // Piezas visuales
 export const cinta = (t, sub) => h("header", { class: "cinta" }, h("h1", {}, t), adorno(), h("p", {}, sub));
 export const boton = (ico, texto, clase, onclick, mas = {}) => h("button", { class: clase, onclick, ...mas }, icono(ico), texto);
 export const redondo = (i, texto, onclick) => h("button", { class: "redondo", "aria-label": texto, title: texto, onclick }, icono(i));
 export const cuando = (x) => x ? new Date(x * 1000).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "Nunca";
+export const iniciales = (n) => n.split(" ").slice(0, 2).map((x) => [...x][0]).join("").toUpperCase();
 export const llano = (t) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 export function menuDe(clave, l) {
   l = l.filter(Boolean);
