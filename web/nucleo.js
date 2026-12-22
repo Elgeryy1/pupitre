@@ -108,6 +108,12 @@ export const cinta = (t, sub) => h("header", { class: "cinta" }, h("h1", {}, t),
 export const boton = (ico, texto, clase, onclick, mas = {}) => h("button", { class: clase, onclick, ...mas }, icono(ico), texto);
 export const redondo = (i, texto, onclick) => h("button", { class: "redondo", "aria-label": texto, title: texto, onclick }, icono(i));
 export const cuando = (x) => x ? new Date(x * 1000).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "Nunca";
+// Horas que se guarda lo eliminado en una categoría (0: nada) y cómo se dice.
+export const guarda = (categoria) => datos?.papelera?.categorias?.[categoria] ?? datos?.papelera?.horas ?? 0;
+export function plazo(horas) {
+  const n = (x, uno, muchos) => `${x} ${x === 1 ? uno : muchos}`;
+  return horas % 24 ? n(horas, "hora", "horas") : horas === 8760 ? "1 año" : horas % 730 === 0 || horas % 720 === 0 ? n(Math.round(horas / 730), "mes", "meses") : horas % 168 === 0 ? n(horas / 168, "semana", "semanas") : n(horas / 24, "día", "días");
+}
 export const llano = (t) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 export function menuDe(clave, l) {
   l = l.filter(Boolean);

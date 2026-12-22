@@ -124,14 +124,15 @@ class Servicio:
     async def capa_nueva(self, e, nuevo):
         """Disco sobre la versión de la plantilla que esté publicada ahora mismo."""
         for intento in (1, 2):
-            p = self.a.uno("SELECT volumen, version FROM plantillas WHERE id=?", e["plantilla"])
+            p = self.a.uno("SELECT * FROM plantillas WHERE id=?", e["plantilla"])
             try:
                 await asyncio.to_thread(self.m.disco_desde, p["volumen"], nuevo, *([e["disco"]] if e.get("disco") else []))
                 break
             except Exception:       # se ha publicado otra versión justo ahora
                 if intento == 2 or self.a.uno("SELECT volumen v FROM plantillas WHERE id=?", e["plantilla"])["v"] == p["volumen"]:
                     raise
-        self.a.hacer("UPDATE escritorios SET version=? WHERE id=?", p["version"], e["id"])
+        if "version" in p:
+            self.a.hacer("UPDATE escritorios SET version=? WHERE id=?", p["version"], e["id"])
 
     def encender(self, i):
         e = self.libre(i)

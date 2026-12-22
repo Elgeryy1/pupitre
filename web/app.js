@@ -1,5 +1,5 @@
-import { adorno, colorDe, icono, portada } from "./dibujos.js";
-import { ROL, ROLES, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, fijar, formulario, ganchos, gb, h, intentar, junta, llano, logo, menuDe, pedir, pintar, redondo, refrescar, yo } from "./nucleo.js";
+import { icono, portada } from "./dibujos.js";
+import { ROL, ROLES, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, fijar, formulario, ganchos, gb, guarda, h, intentar, junta, llano, logo, menuDe, pedir, pintar, plazo, redondo, refrescar, yo } from "./nucleo.js";
 import "./partes/indice.js";
 let huella = "", reloj = 0, registro = null;
 let vista = localStorage.getItem("vista") === "tabla" ? "tabla" : "tarjetas", texto = "", orden = ["", 1];
@@ -39,7 +39,7 @@ const camposClave = (t) => [["actual", t, { type: "password", autocomplete: "cur
 async function cambiarClave(d) { repetida(d, "nueva", "otra"); await api("clave", "POST", d); avisar("Contraseña cambiada."); await iniciar(); }
 
 // Escritorios
-const ESTADOS = { creando: ["Preparando", "paso"], apagado: ["Parado", ""], arrancando: ["Arrancando", "paso"], listo: ["En marcha", "listo"], apagando: ["Parando", "paso"], restaurando: ["Restaurando", "paso"], guardando: ["Guardando plantilla", "paso"], borrando: ["Eliminando", "paso"], error: ["Error", "error"] };
+const ESTADOS = { creando: ["Preparando", "paso"], apagado: ["Parado", ""], arrancando: ["Arrancando", "paso"], listo: ["En marcha", "listo"], apagando: ["Parando", "paso"], restaurando: ["Restaurando", "paso"], guardando: ["Guardando plantilla", "paso"], copiando: ["Copiando disco", "paso"], desechando: ["Eliminando", "paso"], borrando: ["Eliminando", "paso"], error: ["Error", "error"] };
 const VIVO = ["listo", "arrancando"], QUIETO = ["apagado", "error"];
 const hacer = (e, que, bien) => intentar(() => api(`escritorios/${e.id}/${que}`, "POST"), bien);
 const abrir = (e) => { location.href = "/consola?id=" + encodeURIComponent(e.id); };
@@ -58,9 +58,9 @@ function opciones(e) {
   if (vivo || e.estado === "apagando") l.push(["Forzar parada", () => confirmar("Forzar la parada", "Se corta la corriente al escritorio. Se puede perder lo que no esté guardado.", "Forzar", () => hacer(e, "forzar"))]);
   if (docente && e.estado === "listo") l.push(["Guardar como plantilla", () => pedir("Guardar como plantilla", "El escritorio se parará y su contenido completo servirá de punto de partida para otros. Antes, cierra sesión en webs y borra lo personal: todo se copia.",
     [["nombre", "Nombre de la plantilla", { maxlength: 40 }], ["detalle", "Descripción", { maxlength: 140, required: false }]], "Guardar plantilla", (d) => api("plantillas", "POST", { ...d, escritorio: e.id }))]);
-  if (vivo || quieto) l.push(["Restaurar", () => confirmar(`Restaurar «${e.nombre}»`, `Vuelve al estado de la plantilla. Se borran para siempre todos los archivos y programas de este escritorio${ajena(e) ? ` de ${e.dueno_nombre}` : ""}.`, "Borrar y restaurar", () => hacer(e, "restaurar")), 1]);
+  if (vivo || quieto) l.push(["Restaurar", () => confirmar(`Restaurar «${e.nombre}»`, `El escritorio${ajena(e) ? ` de ${e.dueno_nombre}` : ""} vuelve al estado de la plantilla. ` + (guarda(e.categoria) ? `Lo que hay ahora se guarda ${plazo(guarda(e.categoria))} en sus puntos de recuperación.` : "Se borran para siempre todos sus archivos y programas."), guarda(e.categoria) ? "Restaurar" : "Borrar y restaurar", () => hacer(e, "restaurar")), 1]);
   l.push(...junta("opciones", e));
-  if ((docente || e.creador === yo.id) && (vivo || quieto)) l.push(["Eliminar", () => confirmar(`Eliminar «${e.nombre}»`, `Se borra para siempre el escritorio de ${e.dueno_nombre} con todos sus archivos.`, "Eliminar", () => intentar(() => api("escritorios/" + e.id, "DELETE"))), 1]);
+  if ((docente || e.creador === yo.id) && (vivo || quieto)) l.push(["Eliminar", () => confirmar(`Eliminar «${e.nombre}»`, guarda(e.categoria) ? `El escritorio de ${e.dueno_nombre} va a la papelera con todos sus archivos. Se puede recuperar durante ${plazo(guarda(e.categoria))}.` : `Se borra para siempre el escritorio de ${e.dueno_nombre} con todos sus archivos.`, "Eliminar", () => intentar(() => api("escritorios/" + e.id, "DELETE"))), 1]);
   return menuDe(e.id, l);
 }
 // Otros visores: menú pequeño pegado al botón «Abrir».
@@ -138,7 +138,7 @@ function verEscritorios() {
     const suyos = todos.filter((e) => e.grupo === g && e.dueno !== yo.id);
     return h("section", { class: `grupo c${color(es[0])}` }, h("div", { class: "titular" }, h("div", {}, h("h2", {}, g || "Sin grupo"), h("span", { class: "tenue" }, `${suyos.filter((e) => e.estado === "listo").length} de ${suyos.length} en marcha`)),
       g && boton("iniciar", "Iniciar todos", "suave", () => grupo(g, "encender")), g && boton("parar", "Parar todos", "suave", () => grupo(g, "apagar")),
-      g && h("button", { class: "peligro", onclick: () => confirmar(`Restaurar todo ${g}`, `Los ${suyos.length} escritorios del grupo vuelven a la plantilla. Se borran para siempre los archivos del alumnado.`, "Borrar y restaurar", () => grupo(g, "restaurar")) }, "Restaurar todos")), pinta(es));
+      g && h("button", { class: "peligro", onclick: () => confirmar(`Restaurar todo ${g}`, `Los ${suyos.length} escritorios del grupo vuelven a la plantilla. ` + (guarda(es[0].categoria) ? `Lo que hay ahora en cada uno se guarda ${plazo(guarda(es[0].categoria))} en sus puntos de recuperación.` : "Se borran para siempre los archivos del alumnado."), guarda(es[0].categoria) ? "Restaurar todos" : "Borrar y restaurar", () => grupo(g, "restaurar")) }, "Restaurar todos")), pinta(es));
   })];
 }
 function verAula() {
@@ -160,13 +160,6 @@ function verPersonas() {
         h("button", { class: "suave", onclick: () => confirmar("Contraseña nueva", `La contraseña actual de ${p.nombre} dejará de valer y se cerrarán sus sesiones.`, "Generar otra", async () => { const r = await intentar(() => api(`personas/${p.id}/clave`, "POST")); if (r) credenciales([r]); }) }, "Contraseña nueva"),
         menuDe("p" + p.id, junta("persona", p)), alMenos("gestor") && h("button", { class: "peligro", onclick: () => confirmar(`Eliminar a ${p.nombre}`, "Se elimina su cuenta. Antes hay que eliminar sus escritorios.", "Eliminar", () => intentar(() => api("personas/" + p.id, "DELETE"), "Cuenta eliminada.")) }, "Eliminar"))))))))];
 }
-function verPlantillas() {
-  return [cinta("Plantillas", "Puntos de partida para nuevos escritorios"), h("p", { class: "nota guia" }, "Para crear una, inicia un escritorio, instala lo que necesites y elige «Guardar como plantilla» en su menú."),
-    h("div", { class: "rejilla" }, datos.plantillas.map((p) => h("article", { class: "tarjeta franja c" + colorDe(p.id) }, h("div", { class: "visor" }, portada(p.id, colorDe(p.id)), h("div", { class: "velo" }), h("div", { class: "rotulo" }, h("h3", {}, p.nombre), h("span", {}, p.usos === 1 ? "La usa 1 escritorio" : `La usan ${p.usos} escritorios`)),
-      h("span", { class: "pestana" }, icono("plantillas"))), h("div", { class: "esquina" }, p.estado !== "lista" ? h("span", { class: "chapa paso" }, "Guardando") : p.fabrica && h("span", { class: "chapa" }, "De fábrica")),
-    h("div", { class: "mando" }, h("span", { class: "tenue" }, p.detalle || "Sin descripción"),
-      menuDe("t" + p.id, junta("plantilla", p)), !p.fabrica && p.mia && p.estado === "lista" && h("button", { class: "peligro", disabled: p.usos > 0, title: p.usos > 0 ? "Hay escritorios que la usan" : null, onclick: () => confirmar(`Eliminar «${p.nombre}»`, "La plantilla se borra para siempre.", "Eliminar", () => intentar(() => api("plantillas/" + p.id, "DELETE"), "Plantilla eliminada.")) }, "Eliminar")))))];
-}
 function verActividad() {
   if (!registro) { api("registro").then((r) => { registro = r; pintar(true); }).catch((e) => avisar(e.message, true)); return [h("p", { class: "cargando" }, "Cargando…")]; }
   return [cinta("Actividad", "Quién ha hecho qué, lo más reciente primero"), h("div", { class: "tabla" }, h("table", {}, h("thead", {}, h("tr", {}, ["Cuándo", "Quién", "Qué"].map((t) => h("th", {}, t)))),
@@ -176,7 +169,6 @@ function verActividad() {
 // Página y refresco
 ganchos.vistas.push({ id: "", titulo: "Escritorios", ver: verEscritorios, icono: "escritorios", rol: "alumno", seccion: "", orden: 0 },
   { id: "aula", titulo: "Aula en vivo", ver: verAula, icono: "aula", rol: "docente", seccion: "Docencia", orden: 10 },
-  { id: "plantillas", titulo: "Plantillas", ver: verPlantillas, icono: "plantillas", rol: "docente", seccion: "Docencia", orden: 20 },
   { id: "personas", titulo: "Personas", ver: verPersonas, icono: "personas", rol: "docente", seccion: "Gestión", orden: 10 },
   { id: "actividad", titulo: "Actividad", ver: verActividad, icono: "actividad", rol: "admin", seccion: "Gestión", orden: 90 });
 const SECCIONES = ["", "Docencia", "Gestión", "Cuenta"];
@@ -216,7 +208,7 @@ async function actualizar() {
 }
 async function verFotos() {
   if (datos && yo && !document.hidden && ["", "aula"].includes(rutaActual())) {
-    for (const [id, f] of fotos) if (!datos.escritorios.some((e) => e.id === id && !["restaurando", "borrando"].includes(e.estado))) { URL.revokeObjectURL(f.url); fotos.delete(id); }
+    for (const [id, f] of fotos) if (!datos.escritorios.some((e) => e.id === id && !["restaurando", "borrando", "desechando"].includes(e.estado))) { URL.revokeObjectURL(f.url); fotos.delete(id); }
     // De un escritorio parado basta una captura; de uno en marcha, la más reciente.
     const faltan = datos.escritorios.filter((e) => e.estado === "listo" || (QUIETO.includes(e.estado) && fotos.get(e.id)?.estado !== e.estado));
     const una = async (e) => {
