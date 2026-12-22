@@ -1,0 +1,9 @@
+.orden{display:flex;gap:.5rem;align-items:center;margin:.4rem 0 .8rem}.orden code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;padding:.5rem .7rem;border-radius:8px;background:var(--gris);font-size:.88rem}.orden button{flex:none;min-width:6.2rem}td .orden{margin:0}td .orden code{max-width:34ch}
+.pasos ol{padding-left:1.2rem}.pasos li{margin:.5rem 0}.cuenta-ssh{margin-top:1.2rem;border-top:1px solid var(--linea);padding-top:.8rem}.cuenta-ssh h3,dialog h3{margin:.2rem 0 .4rem;font-size:1.05rem}
+.claves,.webs{list-style:none;margin:0 0 .8rem;padding:0}.claves li,.webs li{display:flex;gap:.8rem;justify-content:space-between;align-items:center;padding:.6rem 0;border-bottom:1px solid var(--linea)}.claves li>div{min-width:0}.claves small,.webs small,.bloque{display:block}.claves code,.huella{display:block;overflow-wrap:anywhere;font-size:.8rem}
+dialog details{border-top:1px solid var(--linea);padding:.6rem 0}dialog details summary{cursor:pointer;font-weight:600}dialog details[open] summary{margin-bottom:.4rem}
+.fuera-de-vista{position:fixed;left:-99rem;top:0}
+.barra-entradas{display:flex;gap:.6rem;flex-wrap:wrap;align-items:end;margin:0 0 1rem}.barra-entradas select{width:auto;min-width:12rem}.barra-entradas .puerto{display:flex;gap:.5rem;align-items:center;margin:0;font-weight:600}.barra-entradas .puerto input{width:6.5rem}
+.rejilla-webs{display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}.rejilla-webs h2{font-size:1.05rem;margin:0}.rejilla-webs p{margin:.2rem 0 .8rem}
+.ajuste-v p button{min-height:32px;padding:.1rem .7rem;margin-left:.3rem}
+@media(max-width:640px){.barra-entradas>*{flex:1 1 100%}.barra-entradas .hueco{display:none}}
