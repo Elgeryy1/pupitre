@@ -242,10 +242,12 @@ class Almacen:
 
     # Escritorios
     def nuevo_escritorio(self, nombre, dueno, plantilla, ram, cpu, red, prefijo, creador=None):
-        i = uuid.uuid4().hex[:12]
+        i, u = uuid.uuid4().hex[:12], str(uuid.uuid4())
+        while self.uno("SELECT 1 FROM escritorios WHERE substr(uuid,1,6)=?", u[:6]):       # de ahí sale su MAC (motor.mac), y dos iguales en la red tendrían la misma dirección
+            u = str(uuid.uuid4())
         self.hacer("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado,creador) "
                    "VALUES(?,?,?,?,?,?,?,?,?,'creando',?,?)",
-                   i, nombre, dueno, plantilla, str(uuid.uuid4()), f"{prefijo}-{i}-g1.qcow2", ram, cpu, red, time.time(), creador)
+                   i, nombre, dueno, plantilla, u, f"{prefijo}-{i}-g1.qcow2", ram, cpu, red, time.time(), creador)
         return self.escritorio(i)
 
     def escritorio(self, i):
