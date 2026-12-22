@@ -1,6 +1,7 @@
 """Reglas de los escritorios. La base de datos dice qué se quiere; libvirt, qué hay. Aquí se concilian."""
 import asyncio, contextlib, logging, re, time, unicodedata, uuid
 from .almacen import Problema, texto
+from .csvs import llano
 from .hardware import SIN
 from .motor import EnUso, memoria_libre
 from .permisos import alcance
@@ -328,6 +329,12 @@ class Servicio:
         """Nombres de grupo que ya están en uso en una categoría. La parte «personas» añade los que aún no tienen a nadie."""
         return [x["grupo"] for x in self.a.todos("SELECT DISTINCT grupo FROM personas WHERE categoria=? AND grupo<>''", categoria)]
 
+    def nombre_grupo(self, categoria, nombre, vacio=False):
+        """Nombre limpio. «smx 1a» y «SMX 1A» son el mismo grupo: manda el que ya existe. Si de antes hay varios, el escrito igual."""
+        nombre = texto(nombre or "", "el grupo", 30, vacio=vacio)
+        iguales = [g for g in self.grupos_de(categoria) if llano(g) == llano(nombre)] if nombre else []
+        return nombre if nombre in iguales or not iguales else iguales[0]
+
     # Clase completa. Repetirla no duplica: reutiliza a quien ya está en el grupo.
     async def preparar_clase(self, grupo, nombres, plantilla, ram, cpu, red, encender, persona=None, datos=None):
         grupo = texto(grupo, "el grupo", 30)
@@ -336,8 +343,9 @@ class Servicio:
             categoria = datos["categoria"]
             if not isinstance(categoria, str) or not self.a.uno("SELECT 1 FROM categorias WHERE id=?", categoria):
                 raise Problema("Elige una categoría.")
+        grupo = self.nombre_grupo(categoria, grupo)
         nuevo = persona and persona["rol"] == "docente" and not self.a.uno("SELECT 1 FROM docencia WHERE persona=? AND grupo=?", persona["id"], grupo)
-        if nuevo and any(grupo.casefold() == g.casefold() for g in self.grupos_de(categoria)):       # también si aún no tiene a nadie
+        if nuevo and grupo in self.grupos_de(categoria):       # también si aún no tiene a nadie
             raise Problema("Ese grupo ya existe y no es tuyo. Pide a quien gestiona las cuentas que te lo asigne.", 403)
         if not isinstance(nombres, list) or not 1 <= len(nombres) <= 40:
             raise Problema("Escribe entre 1 y 40 nombres, uno por línea.")

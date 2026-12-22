@@ -103,6 +103,7 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         cat, grupo, rol = d.get("categoria") or p["categoria"], texto(d.get("grupo"), "el grupo", 30), d.get("rol")
         if rol not in ("alumno", "docente") or not isinstance(cat, str) or not self.a.uno("SELECT 1 FROM categorias WHERE id=?", cat):
             raise Problema("Revisa el tipo de cuenta y la categoría.")
+        grupo = self.p.s.nombre_grupo(cat, grupo)
         if not self._puede_inscribir(p, cat, grupo, rol):
             raise Problema("Solo puedes crear claves para el alumnado de tus grupos." if p["rol"] == "docente" else "No puedes crear esa clave de registro.", 403)
         dias, maximo = entero(d.get("dias"), "los días", 1, 365), entero(d.get("maximo"), "el número de usos", 1, 1000)

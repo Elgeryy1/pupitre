@@ -403,6 +403,7 @@ class Portal:
         if r[API] and permisos.al_menos({"rol": d["rol"]}, "gestor"):
             raise Problema("Con una clave de API solo se crean cuentas de alumnado y docentes.", 403)
         categoria = d.get("categoria") or yo["categoria"] if yo["rol"] == "admin" else yo["categoria"]
+        d["grupo"] = self.s.nombre_grupo(categoria, d.get("grupo"), vacio=True)
         for x in self.partes:
             x.antes_de_crear(yo, "persona", {**d, "categoria": categoria})
         pid, temporal = await self.con_cifrado(self.a.crear_persona, d.get("usuario"), d.get("nombre"), d.get("grupo"), d.get("rol"), None, categoria)

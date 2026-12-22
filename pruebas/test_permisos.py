@@ -259,6 +259,36 @@ class Permisos(test_portal.Caso):
         self.assertEqual((await self.llega(v, "ana", "g2", **aqui))["grupo"], "G2")
         self.assertEqual(self.p.a.todos("SELECT grupo FROM secundarios WHERE persona=?", p["id"]), [dict(grupo="G3")])     # el suyo ya no es también secundario
 
+    # Un mismo grupo escrito de otra manera
+    async def test_no_nace_un_grupo_que_solo_cambia_en_como_se_escribe(self):
+        await self.bien(self.admin, "grupos", dict(nombre="SMX 1A")); doc, d = await self.docente("doc", "SMX 1A")
+        n = (await self.bien(self.admin, "personas", dict(usuario="ana", nombre="Ana", rol="alumno", grupo="smx  1a")))["id"]
+        self.assertEqual(self.fila(n)["grupo"], "SMX 1A")
+        pide = dict(grupo="Smx 1a", nombres=["Eva"], plantilla="debian13xfce", ram=1024, cpu=1, red="internet", encender=False)
+        await self.bien(doc, "clase", pide); self.assertEqual(self.p.a.uno("SELECT grupo FROM personas WHERE nombre='Eva'")["grupo"], "SMX 1A")     # es la suya: puede
+        otro, _ = await self.docente("otro"); await self.mal(otro, "clase", 403, pide)                                                              # y sigue sin ser de quien no la lleva
+        await self.bien(doc, "acceso/inscripciones", dict(grupo="smx 1a", rol="alumno", dias=1, maximo=1)); self.assertEqual(self.p.a.uno("SELECT grupo FROM inscripciones")["grupo"], "SMX 1A")
+        texto = "usuario;nombre;grupo\nuno;Uno;smx 1a\ndos;Dos;Nuevo B\ntres;Tres;nuevo b"
+        await self.bien(self.admin, "personas/csv", dict(texto=texto, crear=True))
+        self.assertEqual(self.x.nombres_de_grupo("general"), ["Nuevo B", "SMX 1A"])
+
+    async def test_el_directorio_usa_el_grupo_que_ya_existe(self):
+        await self.bien(self.admin, "grupos", dict(nombre="SMX 1A"))
+        v = await self.directorio(reglas=[dict(valor="profes", rol="docente"), dict(valor="uno", grupo="smx 1a"), dict(valor="dos", grupo="SMX  1a"), dict(valor="otro", grupo="Dos B"), dict(valor="mas", grupo="dos b")])
+        a = await self.llega(v, "ana", "uno"); self.assertEqual(a["grupo"], "SMX 1A")
+        p = await self.llega(v, "pep", "profes", "uno", "dos", "otro", "mas")
+        self.assertEqual([x["grupo"] for x in self.p.a.todos("SELECT grupo FROM docencia WHERE persona=? ORDER BY 1", p["id"])], ["Dos B", "SMX 1A"])
+        await self.llega(v, "ana", "uno"); self.assertEqual(self.fila(a["id"])["grupo"], "SMX 1A")
+
+    async def test_los_grupos_repetidos_de_antes_se_ven_y_no_se_juntan(self):
+        a, b = self.cuenta("ana", grupo="SMX 1A"), self.cuenta("eva", grupo="smx 1a"); self.cuenta("leo", grupo="Otro")
+        l = {x["nombre"]: x["repetido"] for x in await self.ve(self.admin, "grupos")}
+        self.assertEqual(l, {"SMX 1A": ["smx 1a"], "smx 1a": ["SMX 1A"], "Otro": []})
+        n = (await self.bien(self.admin, "personas", dict(usuario="uno", nombre="Uno", rol="alumno", grupo="smx 1a")))["id"]; self.assertEqual(self.fila(n)["grupo"], "smx 1a")        # escrito igual que uno de ellos: ese
+        await self.bien(self.admin, "grupos/editar", dict(categoria="general", nombre="smx 1a", nuevo="smx 1a", detalle="Tarde"))
+        await self.bien(self.admin, "grupos/mover", dict(categoria="general", nombre="smx 1a", destino="SMX 1A"))
+        self.assertEqual((self.fila(a)["grupo"], self.fila(b)["grupo"]), ("SMX 1A", "SMX 1A"))
+
 
 for _n in dir(test_portal.Caso):            # las suyas ya se pasan en su archivo
     if _n.startswith("test_"):

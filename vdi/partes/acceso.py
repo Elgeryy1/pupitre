@@ -254,6 +254,10 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
             if self.a.hacer("INSERT OR IGNORE INTO docencia VALUES(?,?)", pid, g).rowcount == 1:
                 self.a.hacer("INSERT INTO docencia_externa VALUES(?,?)", pid, g)
 
+    def _toca(self, cfg, ident):
+        cat, grupo, rol, docencia = externos.repartir(cfg, ident, self.a.todos("SELECT * FROM categorias"))
+        return cat, self.p.s.nombre_grupo(cat, grupo, vacio=True), rol, [self.p.s.nombre_grupo(cat, g) for g in docencia]
+
     async def reconocer(self, v, ident):
         """La persona de esa identidad: la que ya tenía, puesta al día, o una nueva si hay alta automática. None si no hay cuenta."""
         cfg, p = v["ajustes"], self._de_identidad(v["id"], ident["externo"])
@@ -262,7 +266,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
             return None
         if p and not p["activa"]:
             return p
-        cat, grupo, rol, docencia = externos.repartir(cfg, ident, self.a.todos("SELECT * FROM categorias")) if not p or cfg["recalcular"] else externos.comprobar_dominio(cfg, ident) or (None,) * 4
+        cat, grupo, rol, docencia = self._toca(cfg, ident) if not p or cfg["recalcular"] else externos.comprobar_dominio(cfg, ident) or (None,) * 4
         if not p:
             for x in self.p.partes:
                 x.antes_de_crear(self.a.uno("SELECT * FROM personas WHERE rol='admin' ORDER BY id LIMIT 1"), "persona", {"rol": rol, "grupo": grupo, "categoria": cat, "nombre": ident["nombre"], "usuario": ident["usuario"]})
@@ -696,7 +700,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
         if not ident:
             return web.json_response({"mal": "El directorio responde, pero no encuentra a esa persona (o encuentra a varias)."})
         try:
-            cat, grupo, rol, _ = externos.repartir(v["ajustes"], ident, self.a.todos("SELECT * FROM categorias"))
+            cat, grupo, rol, _ = self._toca(v["ajustes"], ident)
             toca = {"categoria": cat, "grupo": grupo, "rol": rol}
         except Problema:
             toca = None

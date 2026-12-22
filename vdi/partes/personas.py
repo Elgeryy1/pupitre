@@ -72,9 +72,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
                                              f"UNION SELECT grupo FROM docencia WHERE persona IN ({ENTRE}) UNION SELECT grupo FROM secundarios WHERE persona IN ({ENTRE}) ORDER BY 1", *[categoria] * 4)]
 
     def grupo(self, categoria, nombre, vacio=True):
-        """Nombre limpio. «smx 1a» y «SMX 1A» son el mismo grupo: manda el que ya existe."""
-        nombre = texto(nombre or "", "el grupo", 30, vacio=vacio)
-        return next((g for g in self.nombres_de_grupo(categoria) if csvs.llano(g) == csvs.llano(nombre)), nombre) if nombre else ""
+        return self.s.nombre_grupo(categoria, nombre, vacio)
 
     def grupo_mio(self, yo, d):
         c = self.categoria(yo, d.get("categoria") or yo["categoria"])
@@ -318,9 +316,11 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
             doc = {}
             for x in self.a.todos("SELECT d.grupo, p.id, p.nombre FROM docencia d JOIN personas p ON p.id=d.persona WHERE p.categoria=? AND p.rol='docente' ORDER BY p.nombre", c["id"]):
                 doc.setdefault(x["grupo"], []).append({"id": x["id"], "nombre": x["nombre"]})
-            for g in self.nombres_de_grupo(c["id"]):
+            todos = self.nombres_de_grupo(c["id"])
+            for g in todos:
                 x = cuentas.get(g, {})
                 res.append({"categoria": c["id"], "categoria_nombre": c["nombre"], "nombre": g, "detalle": fichas.get(g, ""), "docentes": doc.get(g, []), "secundarios": sec.get(g, 0),
+                            "repetido": [o for o in todos if o != g and csvs.llano(o) == csvs.llano(g)],        # de antes: solo cambian en cómo se escriben
                             **{k: x.get(k) or 0 for k in ("alumnado", "personas", "escritorios")}})
         return web.json_response(res)
 
@@ -363,7 +363,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         d = await self.w.cuerpo(r)
         c, viejo = self.grupo_mio(self.yo(r), d)
         nuevo, detalle = texto(d.get("nuevo"), "el nombre del grupo", 30), texto(d.get("detalle") or "", "la descripción", 255, vacio=True)
-        if any(csvs.llano(g) == csvs.llano(nuevo) for g in self.nombres_de_grupo(c) if g != viejo):
+        if nuevo != viejo and any(csvs.llano(g) == csvs.llano(nuevo) for g in self.nombres_de_grupo(c) if g != viejo):
             raise Problema(f"Ya hay otro grupo «{nuevo}». Para juntarlos, mueve el alumnado de uno a otro.", 409)
         if nuevo != viejo:
             self.renombrar(c, viejo, nuevo)
@@ -591,7 +591,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         return rol
 
     def revisar_altas(self, yo, crudo, defecto=None):
-        cats, res, vistos, suma = self.a.todos("SELECT * FROM categorias"), [], set(), {}
+        cats, res, vistos, suma, nuevos = self.a.todos("SELECT * FROM categorias"), [], set(), {}, {}      # nuevos: grupos que nacen en este archivo, para que no se repitan entre filas
         for linea, d in csvs.leer(crudo, ("nombre",)):
             f = {"linea": linea, "usuario": d.get("usuario", "").lower(), "nombre": d.get("nombre", ""), "grupo": d.get("grupo", ""), "categoria": "", "rol": "", "secundarios": [], "error": "", "ya": False}
             res.append(f)
@@ -602,7 +602,8 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
                 if f["rol"] == "admin":
                     raise Problema("Las cuentas de administración se crean una a una.")
                 f["nombre"], f["grupo"] = texto(f["nombre"], "el nombre"), self.grupo(f["categoria"], f["grupo"])
-                f["secundarios"] = self._grupos_csv(f["categoria"], d.get("secundarios", ""))
+                f["grupo"], *f["secundarios"] = [nuevos.setdefault((f["categoria"], csvs.llano(g)), g) if g not in self.nombres_de_grupo(f["categoria"]) else g
+                                                 for g in (f["grupo"], *self._grupos_csv(f["categoria"], d.get("secundarios", "")))]
                 if f["usuario"]:
                     if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,31}", f["usuario"]):
                         raise Problema("El usuario solo admite letras sin tilde, números, punto, guion y guion bajo (2 a 32).")
