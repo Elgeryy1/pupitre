@@ -1,4 +1,4 @@
-import { api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, guarda, h, intentar, junta, menuDe, pedir, plazo, redondo, yo } from "../nucleo.js";
+import { api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, guarda, h, intentar, junta, menuDe, nombreGrupo, pedir, plazo, redondo, yo } from "../nucleo.js";
 import { QUIETO, VIVO, chapa, hacer, opciones } from "../app.js";
 import { colorDe, icono, portada } from "../dibujos.js";
 import { csv, escribir, fijarAmbito, mirar } from "./aula.js";
@@ -31,10 +31,9 @@ function campos(l, n) {
   return d;
 }
 function destinatarios(quitar = () => false) {
-  const alumnos = datos.personas.filter((p) => p.rol === "alumno" && !quitar(p)), grupos = [...new Map(datos.personas.filter((p) => p.rol === "alumno" && p.grupo).map((p) => [p.categoria + "/" + p.grupo, p]))], marcas = [];
+  const alumnos = datos.personas.filter((p) => p.rol === "alumno" && !quitar(p)), grupos = datos.grupos, marcas = [];
   const casilla = (con, valor, t, cuenta) => { const i = h("input", { type: "checkbox" }); marcas.push([i, con, String(valor)]); return h("label", { class: "casilla" }, i, t, cuenta && h("span", { class: "tenue" }, cuenta)); };
-  const n = (g) => cuantos(alumnos.filter((p) => p.categoria + "/" + p.grupo === g).length, "persona", "personas");
-  return { nodo: h("div", {}, grupos.length > 0 && h("fieldset", {}, h("legend", {}, "Grupos"), grupos.map(([g, p]) => casilla("grupo", g, datos.categorias.length > 1 ? `${p.grupo} (${datos.categorias.find((c) => c.id === p.categoria)?.nombre || p.categoria})` : p.grupo, n(g)))),
+  return { nodo: h("div", {}, grupos.length > 0 && h("fieldset", {}, h("legend", {}, "Grupos"), grupos.map((g) => casilla("grupo", g.clave, nombreGrupo(g), cuantos(g.alumnado.filter((id) => !quitar({ id })).length, "persona", "personas")))),
     alumnos.length > 0 && h("details", { class: "mas" }, h("summary", {}, "Personas concretas"), h("div", { class: "comparte" }, alumnos.map((p) => casilla("persona", p.id, p.nombre, p.grupo)))), !grupos.length && !alumnos.length && h("p", { class: "nota" }, "Aún no hay alumnado. Prepara antes una clase.")),
   leer: () => marcas.filter(([i]) => i.checked).map(([, con, valor]) => ({ con, valor })) };
 }

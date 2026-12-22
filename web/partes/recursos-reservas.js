@@ -1,4 +1,4 @@
-import { alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, datos, dialogo, formulario, ganchos, gb, h, intentar, menuDe, pedir, pintar, refrescar, vacio, yo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, datos, dialogo, formulario, ganchos, gb, h, intentar, menuDe, nombreGrupo, pedir, pintar, refrescar, vacio, yo } from "../nucleo.js";
 import { colorDe } from "../dibujos.js";
 // Calendario de reservas, recursos, reglas y horarios.
 const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"], ALTO = 46;
@@ -10,11 +10,7 @@ let dia = hoy(), modo = "", recurso = "", lista = null, info = null, pedida = ""
 export const cantidad = (r, n) => r === "memoria" ? gb(n) : n === 1 ? "1 unidad" : `${n} unidades`;
 // Grupos que lleva quien ha entrado: [«categoria/grupo», texto, escritorios]
 export function grupos() {
-  const m = new Map(), varias = datos.categorias?.length > 1;
-  for (const p of datos.personas || []) if (p.rol === "alumno" && p.grupo && (yo.rol !== "docente" || datos.docencia.includes(p.grupo))) {
-    const k = p.categoria + "/" + p.grupo; m.set(k, [k, varias ? `${p.grupo} (${datos.categorias.find((c) => c.id === p.categoria)?.nombre || p.categoria})` : p.grupo, (m.get(k)?.[2] || 0) + datos.escritorios.filter((e) => e.dueno === p.id).length]);
-  }
-  return [...m.values()].sort((a, b) => a[1].localeCompare(b[1], "es"));
+  return (datos.grupos || []).map((g) => [g.clave, nombreGrupo(g), datos.escritorios.filter((e) => g.alumnado.includes(e.dueno)).length]).sort((a, b) => a[1].localeCompare(b[1], "es"));
 }
 
 async function cargar(forzar) {

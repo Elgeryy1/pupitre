@@ -61,6 +61,7 @@ export async function api(ruta, metodo = "GET", cuerpo) {
 export async function intentar(f, bien) {
   try { const d = await f(); if (bien) avisar(bien); await refrescar(); return d; } catch (e) { avisar(e.message, true); }
 }
+export const nombreGrupo = (g) => datos.categorias.length > 1 ? `${g.nombre} (${datos.categorias.find((c) => c.id === g.categoria)?.nombre || g.categoria})` : g.nombre;
 export const gb = (mib) => (mib / 1024).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB";
 export const logo = () => h("div", { class: "logo" }, marca(), "Pupitre");
 
@@ -152,11 +153,11 @@ export function descargar(nombre, contenido, tipo = "text/csv;charset=utf-8") {
 export function compartir(titulo, actual, guardar) {
   const tiene = (con, valor = "") => actual.some((x) => x.con === con && x.valor === String(valor)), marcas = [];
   const casilla = (con, valor, texto) => { const i = h("input", { type: "checkbox", checked: tiene(con, valor) }); marcas.push([i, con, String(valor)]); return h("label", { class: "casilla" }, i, texto); };
-  const grupos = [...new Map(datos.personas.filter((p) => p.grupo).map((p) => [p.categoria + "/" + p.grupo, p])).entries()], varias = datos.categorias.length > 1;
+  const grupos = [...new Map([...datos.personas.filter((p) => p.grupo).map((p) => ({ clave: p.categoria + "/" + p.grupo, nombre: p.grupo, categoria: p.categoria })), ...datos.grupos].map((g) => [g.clave, g])).values()];
   const apartado = (t, l) => l.length > 0 && h("fieldset", {}, h("legend", {}, t), l), error = h("p", { class: "nota mal", role: "alert", hidden: true });
   const d = dialogo(titulo, h("div", { class: "comparte" },
     yo.rol === "admin" && casilla("todos", "", "Todo el mundo"), yo.rol === "admin" && apartado("Por tipo de cuenta", ["gestor", "docente", "alumno"].map((r) => casilla("rol", r, ROL[r]))),
-    apartado("Categorías", datos.categorias.map((c) => casilla("categoria", c.id, c.nombre))), apartado("Grupos", grupos.map(([k, p]) => casilla("grupo", k, varias ? `${p.grupo} (${datos.categorias.find((c) => c.id === p.categoria)?.nombre || p.categoria})` : p.grupo))),
+    apartado("Categorías", datos.categorias.map((c) => casilla("categoria", c.id, c.nombre))), apartado("Grupos", grupos.map((g) => casilla("grupo", g.clave, nombreGrupo(g)))),
     apartado("Personas", datos.personas.filter((p) => p.id !== yo.id).map((p) => casilla("persona", p.id, `${p.nombre} (${p.usuario})`)))), error,
   h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cancelar"), h("button", { onclick: async (ev) => {
     ev.target.disabled = true;

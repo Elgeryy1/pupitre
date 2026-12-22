@@ -23,8 +23,8 @@ CREATE TABLE IF NOT EXISTS despliegue_ocultos(pieza TEXT NOT NULL REFERENCES des
   persona INTEGER NOT NULL, PRIMARY KEY(pieza,persona));
 """
 COLUMNAS = {"escritorios": {"despliegue": "TEXT", "pieza": "TEXT"}, "despliegues": {"borra": "INTEGER"}}      # borra: quién ha pedido eliminarlo
-GENTE = """SELECT DISTINCT x.despliegue, p.id, p.nombre, p.usuario, p.grupo FROM despliegue_para x JOIN personas p ON p.activa=1 AND
- (x.con='persona' AND CAST(p.id AS TEXT)=x.valor OR x.con='grupo' AND p.rol='alumno' AND p.categoria||'/'||p.grupo=x.valor)
+GENTE = f"""SELECT DISTINCT x.despliegue, p.id, p.nombre, p.usuario, p.grupo FROM despliegue_para x JOIN personas p ON p.activa=1 AND
+ (x.con='persona' AND CAST(p.id AS TEXT)=x.valor OR x.con='grupo' AND p.rol='alumno' AND {permisos.en_grupo("x.valor")})
  WHERE NOT EXISTS(SELECT 1 FROM despliegue_para s WHERE s.despliegue=x.despliegue AND s.con='sin' AND s.valor=CAST(p.id AS TEXT)) AND """
 OCULTO = ("(EXISTS(SELECT 1 FROM despliegues d WHERE d.id=e.despliegue AND d.visible=0) "
           "OR EXISTS(SELECT 1 FROM despliegue_ocultos o WHERE o.pieza=e.pieza AND o.persona=e.dueno))")
@@ -66,10 +66,7 @@ class Despliegues:
         return ("e.despliegue IN (SELECT id FROM despliegues WHERE dueno=? UNION SELECT despliegue FROM codocentes WHERE persona=?)", [p["id"], p["id"]])
 
     def alcanza_grupo(self, p, valor):
-        cat, barra, grupo = str(valor).partition("/")
-        if not barra or p["rol"] != "admin" and cat != p["categoria"]:
-            return False
-        return p["rol"] != "docente" or bool(self.a.uno("SELECT 1 FROM docencia WHERE persona=? AND grupo=?", p["id"], grupo))
+        return permisos.lleva_grupo(self.a, p, valor)
 
     def _para(self, p, lista):
         if not isinstance(lista, list) or not 1 <= len(lista) <= 200:

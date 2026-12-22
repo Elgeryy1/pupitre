@@ -303,6 +303,7 @@ class Portal:
             res["personas"] = [publica(x) for x in self.a.todos(f"SELECT p.* FROM personas p WHERE {donde} ORDER BY p.categoria, p.grupo, p.nombre", *args)]
             res["categorias"] = self.a.todos("SELECT * FROM categorias WHERE ? OR id=? ORDER BY nombre", int(p["rol"] == "admin"), p["categoria"])
             res["docencia"] = [x["grupo"] for x in self.a.todos("SELECT grupo FROM docencia WHERE persona=? ORDER BY grupo", p["id"])]
+            res["grupos"] = permisos.grupos_que_lleva(self.a, p)
             disco = await asyncio.to_thread(self.m.espacio)
             res["recursos"] = {"ram_uso": self.s.ram_en_uso(), "ram_max": self.s.ram_max, "disco_libre": disco["libre"] >> 30 << 30, "rams": RAMS, "cpus": CPUS}
         for x in self.partes:

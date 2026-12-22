@@ -37,6 +37,34 @@ def manda_sobre(almacen, persona, otra):
             and (persona["rol"] == "admin" or nivel(persona["rol"]) > nivel(otra["rol"])))
 
 
+# Pertenencia: el grupo principal y los secundarios cuentan igual, y solo se mira aquí. Estar en un grupo no da mando sobre la persona: eso lo dice alcance().
+def en_grupo(valor="?", alias="p"):
+    """Condición SQL: ¿está esa persona en el grupo «categoría/grupo»?"""
+    return (f"{valor} IN (SELECT {alias}.categoria||'/'||{alias}.grupo WHERE {alias}.grupo<>'' "
+            f"UNION ALL SELECT {alias}.categoria||'/'||sg.grupo FROM secundarios sg WHERE sg.persona={alias}.id)")
+
+
+def grupos_de(almacen, persona_id):
+    return {x["g"] for x in almacen.todos("SELECT categoria||'/'||grupo g FROM personas WHERE id=? AND grupo<>'' UNION "
+                                          "SELECT p.categoria||'/'||s.grupo FROM secundarios s JOIN personas p ON p.id=s.persona WHERE p.id=?", persona_id, persona_id)}
+
+
+def lleva_grupo(almacen, persona, valor):
+    """¿Es «categoría/grupo» uno de los grupos con los que trabaja? admin: todos. gestor: los de su categoría. docente: los que tiene asignados."""
+    categoria, barra, grupo = valor.partition("/") if isinstance(valor, str) else ("", "", "")
+    if not barra or not grupo or not persona or not al_menos(persona, "docente") or persona["rol"] != "admin" and categoria != persona["categoria"]:
+        return False
+    return persona["rol"] != "docente" or bool(almacen.uno("SELECT 1 FROM docencia WHERE persona=? AND grupo=?", persona["id"], grupo))
+
+
+def grupos_que_lleva(almacen, persona):
+    """Los que tienen alumnado, con quién: [{clave, nombre, categoria, alumnado: [id]}]."""
+    l = almacen.todos("SELECT categoria||'/'||grupo clave, grupo nombre, categoria, group_concat(id) alumnado FROM ("
+                      "SELECT p.id, p.categoria, p.grupo FROM personas p WHERE p.rol='alumno' AND p.grupo<>'' UNION "
+                      "SELECT p.id, p.categoria, s.grupo FROM secundarios s JOIN personas p ON p.id=s.persona WHERE p.rol='alumno') GROUP BY categoria, grupo ORDER BY categoria, grupo")
+    return [{**x, "alumnado": [int(i) for i in x["alumnado"].split(",")]} for x in l if lleva_grupo(almacen, persona, x["clave"])]
+
+
 # Compartir: una sola tabla para plantillas, medios, redes y recursos reservables.
 CON = ("todos", "rol", "categoria", "grupo", "persona")
 
@@ -78,5 +106,5 @@ def accesible(almacen, persona, tipo, objeto, dueno=None):
         return True
     return bool(almacen.uno(
         "SELECT 1 FROM compartido WHERE tipo=? AND objeto=? AND (con='todos' OR con='rol' AND valor=? OR con='categoria' AND valor=? "
-        "OR con='grupo' AND (valor=? OR valor IN (SELECT ?||'/'||grupo FROM secundarios WHERE persona=?)) OR con='persona' AND valor=?)",
-        tipo, str(objeto), persona["rol"], persona["categoria"], persona["categoria"] + "/" + persona["grupo"], persona["categoria"], persona["id"], str(persona["id"])))
+        "OR con='grupo' AND EXISTS(SELECT 1 FROM personas p WHERE p.id=? AND " + en_grupo("valor") + ") OR con='persona' AND valor=?)",
+        tipo, str(objeto), persona["rol"], persona["categoria"], persona["id"], str(persona["id"])))

@@ -289,6 +289,27 @@ class Permisos(test_portal.Caso):
         await self.bien(self.admin, "grupos/mover", dict(categoria="general", nombre="smx 1a", destino="SMX 1A"))
         self.assertEqual((self.fila(a)["grupo"], self.fila(b)["grupo"]), ("SMX 1A", "SMX 1A"))
 
+    # Grupos secundarios
+    async def test_el_grupo_secundario_cuenta_como_el_principal(self):
+        doc, d = await self.docente("doc", "Refuerzo"); ana, a = await self.entra("ana", "alumno", "G"); self.cuenta("leo", grupo="G"); self.secundario(a, "Refuerzo")
+        suyo = await self.crear(a, ram=1024, encender=False); await self.hasta(suyo, "apagado")
+        i = await self.desplegar(doc, False, para=[dict(con="grupo", valor="general/Refuerzo")]); e = self.de(i, a)[0]["id"]; await self.hasta(e, "apagado")
+        est = await self.ve(doc, "estado"); self.assertEqual([(g["clave"], g["alumnado"]) for g in est["grupos"]], [("general/Refuerzo", [a])])
+        self.assertEqual({x["id"] for x in est["escritorios"]}, {e})                                                # pertenecer no da mando: sigue sin ver el otro
+        x = dict(ambito="grupo", objeto="general/Refuerzo"); hs = self.rec.horarios
+        self.assertEqual([y["id"] for y in hs.escritorios(dict(x, persona=d))], [e])                                # su horario llega a lo que le ha dado
+        self.assertEqual({y["id"] for y in hs.escritorios(dict(x, persona=1))}, {e, suyo})
+        rs = self.rec.reservas; self.assertTrue(rs.lleva(self.fila(d), "general/Refuerzo")); self.assertFalse(rs.lleva(self.fila(d), "general/G"))
+        n = time.time(); self.p.a.hacer("INSERT INTO reservas(serie,recurso,titulo,persona,categoria,ambito,objeto,unidades,inicio,fin,prioridad,sitio,creado) VALUES('s','grafica','T',?,'general','grupo','general/Refuerzo',1,?,?,50,0,?)", d, n - 60, n + 3600, n)
+        self.p.a.hacer("UPDATE recursos SET activo=1 WHERE id='grafica'"); self.p.a.hacer("INSERT INTO usa(escritorio,recurso) VALUES(?,'grafica')", e)
+        rs.permitir(self.p.a.escritorio(e)); self.assertGreater(self.p.a.uno("SELECT hasta FROM usa")["hasta"], n)     # con la reserva de su clase puede encender
+        r = (await self.bien(self.admin, "reglas", dict(nombre="De refuerzo", prioridad=1, antelacion=0, duracion=60, maximo=1, con=[dict(con="grupo", valor="general/Refuerzo")])))["id"]
+        self.assertEqual(rs.regla(self.fila(a))["id"], r)
+        red = (await self.bien(doc, "redes", dict(nombre="Práctica", grupo="Refuerzo")))["id"]; self.assertEqual([x["id"] for x in (await self.ve(ana, "estado"))["redes_usables"]], [red])
+        self.assertEqual((await self.bien(doc, f"redes/{red}/conectar", dict(grupo="general/Refuerzo")))["hechos"], 1)
+        self.assertEqual([x["escritorio"] for x in self.p.a.todos("SELECT escritorio FROM tarjetas WHERE red=?", red)], [e])
+        self.assertEqual((await self.bien(doc, "redes-personales", dict(grupo="general/Refuerzo")))["hechos"], 1)
+
 
 for _n in dir(test_portal.Caso):            # las suyas ya se pasan en su archivo
     if _n.startswith("test_"):

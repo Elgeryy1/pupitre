@@ -28,6 +28,7 @@ class Modulo(Parte):
         self.redes.mbps = self.limites.practicas
         self.reservas = Reservas(self.a, self.s)
         self.horarios, self.servidor = Horarios(self.a, self.s, self.reservas), Servidor(self.a, self.m, self.s)
+        self.horarios.alcance = self.p.alcance
         self.finales, self.motivos, self.vuelta = {}, {}, 0         # finales: {escritorio: (hora, por qué, horario)}
 
     def rutas(self):
@@ -240,8 +241,7 @@ class Modulo(Parte):
     def del_grupo(self, persona, objeto):
         if not self.reservas.lleva(persona, objeto):
             raise Problema("Elige uno de tus grupos.")
-        return self.a.todos("SELECT e.*, p.nombre dueno_nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE p.rol='alumno' AND p.categoria=? AND p.grupo=? "
-                            "AND e.estado NOT IN('borrando','papelera','desechando') ORDER BY p.nombre", *objeto.split("/", 1))
+        return [e for e in self.horarios.del_grupo(persona, objeto) if e["estado"] != "borrando"]
 
     async def red_conecta(self, r):
         """Conecta o quita de una vez los escritorios de un grupo, o los de la lista."""
