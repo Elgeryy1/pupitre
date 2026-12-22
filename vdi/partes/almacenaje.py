@@ -518,7 +518,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
             raise Problema("Inicia el escritorio: es él quien dice qué espacio ya no usa.", 409)
         antes = (await asyncio.to_thread(self.m.volumen, e["volumen"]))["ocupado"]
         try:
-            bien = await asyncio.to_thread(self.m.vaciar_huecos, e["uuid"])
+            bien = await self.s.vaciar_huecos(e)
         except Exception as err:
             log.info("liberar %s: %s", e["id"], err)
             bien = False
@@ -655,8 +655,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
     async def _publicar(self, e, tid):
         vol = f"{self.m.prefijo}-plantilla-{tid}-{uuid.uuid4().hex[:8]}.qcow2"
         async with self.hueco(e["volumen"], True), self.obra(vol):
-            if not e["so"]:
-                await asyncio.to_thread(self.m.limpiar_identidad, e["uuid"])
+            await self.s.sin_identidad(e)
             if not await self.s.parar(e, self.s.paciencia(e)):
                 raise Problema("El escritorio no se ha apagado a tiempo. La versión no se ha publicado.")
             await asyncio.to_thread(self.m.copiar_disco, e["volumen"], vol)

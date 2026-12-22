@@ -4,10 +4,12 @@ Quien usa el escritorio es administrador en él: puede leer la orden mientras co
 import base64, re, time, uuid
 from .almacen import Problema, texto
 from .archivos import Mudo
+from . import windows
+from .windows import preguntas
 
 MAX_CRITERIOS, MAX_TIEMPO, MAX_TOTAL = 30, 60, 300       # segundos: por criterio y entre todos
 LEIDO, ENSENADO, LINEAS = 256 * 1024, 1500, 30           # lo que se lee, y lo que se guarda como prueba
-RUTA = re.compile(r"(/|~/)[^\0-\x1f\x7f]{0,299}")
+RUTA = re.compile(r"(/|~/|[A-Za-z]:[\\/])[^\0-\x1f\x7f]{0,299}")
 NOMBRE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}\$?")
 
 # Lo que rellena quien crea la práctica. De aquí salen el formulario, la validación y la ayuda para un agente externo.
@@ -20,7 +22,7 @@ TIPOS = {
     "archivo": ("Un archivo existe o contiene algo", [
         _c("ruta", "Archivo o carpeta", "ruta", ejemplo="~/practica/index.html", ayuda="~/ es la carpeta personal de quien usa el escritorio."),
         _c("contiene", "Contiene este texto", "linea", vacio=True, ayuda="Opcional. Da igual cuántos espacios haya entre palabras.")]),
-    "paquete": ("Un paquete está instalado", [_c("paquete", "Paquete", "nombre", patron=r"[a-zA-Z0-9][a-zA-Z0-9+._:-]{0,99}", ejemplo="apache2")]),
+    "paquete": ("Un paquete está instalado", [_c("paquete", "Paquete", "nombre", patron=r"[a-zA-Z0-9][a-zA-Z0-9+._:-]{0,99}", ejemplo="apache2", ayuda="En Windows, parte del nombre de un programa instalado.")]),
     "servicio": ("Un servicio está en marcha", [
         _c("servicio", "Servicio", "nombre", patron=r"[A-Za-z0-9_][A-Za-z0-9@_.:-]{0,99}", ejemplo="apache2"),
         _c("arranque", "También tiene que iniciarse solo con el equipo", "si")]),
@@ -42,7 +44,7 @@ TIPOS = {
         _c("dueno", "Dueño", "nombre", vacio=True, ejemplo="root"),
         _c("grupo", "Grupo", "nombre", vacio=True, ejemplo="ventas")]),
     "orden": ("El resultado de una orden", [
-        _c("orden", "Orden", "orden", maximo=4000, ejemplo="apache2ctl configtest", ayuda="Se ejecuta con bash dentro del escritorio."),
+        _c("orden", "Orden", "orden", maximo=4000, ejemplo="apache2ctl configtest", ayuda="Se ejecuta dentro del escritorio, con bash en Linux y con PowerShell en Windows."),
         _c("como", "Se ejecuta como", "opcion", opciones=[["admin", "Administración (root)"], ["persona", "Quien usa el escritorio"]]),
         _c("codigo", "Código de salida", "entero", minimo=0, maximo=255, vacio=True, defecto=0, ayuda="0 es que ha ido bien. Vacío: vale cualquiera."),
         _c("salida", "Salida esperada", "linea", vacio=True, ayuda="Opcional."),
@@ -87,7 +89,7 @@ def _campo(f, d, donde):
     if f.get("patron"):
         patron = re.compile(f["patron"])
     if patron and not patron.fullmatch(v):
-        raise Problema(f"Revisa {que}." + (" Escribe la ruta completa, desde / o desde ~/." if clase == "ruta" else ""))
+        raise Problema(f"Revisa {que}." + (" Escribe la ruta completa: desde / o ~/ y, en Windows, desde C:\\ o ~/." if clase == "ruta" else ""))
     return v
 
 
@@ -159,6 +161,8 @@ class Tarda(Exception):
 
 def preguntar(inv, x):
     """(código, salida) de una comprobación. Lo que se pase de tiempo se mata dentro, y aquí tampoco se espera más."""
+    if isinstance(inv, windows.Invitado):
+        return preguntas.preguntar(inv, x, _args(x), Tarda)
     libre = x["comprobacion"]["tipo"] == "orden"
     fuera = x["tiempo"] + (4 if libre else 0)           # una orden libre ya trae dentro su límite: este es por si se escapa
     r = inv.ga("guest-exec", path="/bin/sh", arg=["-c", 'exec timeout -k 2 "$@"', "sh", str(fuera), "/bin/sh", "-c", BASE + GUIONES[x["comprobacion"]["tipo"]], "sh", *_args(x)], **{"capture-output": True})
