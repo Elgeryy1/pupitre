@@ -20,4 +20,4 @@ async function mirar() {
     }
   } catch { /* sin conexión: ya lo dice la barra */ }
 }
-mirar(); setInterval(mirar, 15000);
+if (id) { mirar(); setInterval(mirar, 15000); }      // con un enlace directo no hay cuenta a la que avisar

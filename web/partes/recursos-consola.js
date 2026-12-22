@@ -16,4 +16,4 @@ async function mirar() {
   } catch { /* la siguiente vuelta lo reintenta */ }
   setTimeout(mirar, 20000);
 }
-mirar();
+if (id) mirar();

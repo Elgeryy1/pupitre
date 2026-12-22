@@ -264,9 +264,11 @@ class Clase(test_portal.Caso):
         for q in (("POST", "despliegues"), ("POST", f"despliegues/{i}/apagar"), ("GET", "docentes"), ("POST", "aula/bloquear"), ("POST", "tareas"), ("POST", "mensajes"), ("GET", "asistencia")): self.assertEqual((await self.ped(ana, *q, *([{}] if q[0] == "POST" else [])))[0], 403, q)
         await self.ok(doc, "POST", f"despliegues/{i}/dueno", dict(persona=c)); self.assertTrue((await self.est(co))["despliegues"][0]["mio"])
         self.assertEqual((await self.est(doc))["despliegues"], [])
-        self.assertEqual((await self.ped(co, "POST", f"despliegues/{i}/enlaces", {}))[0], 501)
-        self.p.por_nombre["visores"] = type("V", (), {"enlace_directo": staticmethod(lambda p, e, nuevo: f"/d/{e['id']}")})()
-        self.assertEqual((await self.ok(co, "POST", f"despliegues/{i}/enlaces", {}))["filas"], [dict(nombre="ana", usuario="ana", escritorio="Práctica", enlace=f"/d/{e}")])
+        self.assertEqual((await self.ped(co, "POST", f"despliegues/{i}/enlaces", dict(dias=0)))[0], 400)
+        f, = (await self.ok(co, "POST", f"despliegues/{i}/enlaces", dict(dias=7)))["filas"]
+        self.assertEqual((f["nombre"], f["usuario"], f["escritorio"], f["enlace"][:8]), ("ana", "ana", "Práctica", "/enlace#"))
+        self.p.a.ajustar("visores", {"enlaces": False})
+        self.assertEqual(((await self.est(co))["enlaces"], (await self.ped(co, "POST", f"despliegues/{i}/enlaces", {}))[0]), (False, 501))
 
     async def test_clase_deja_un_despliegue(self):
         await self.configurar(); doc, d = await self.docente("doc")

@@ -13,7 +13,7 @@ log = logging.getLogger("vdi")
 WEB = pathlib.Path(__file__).resolve().parents[1] / "web"
 GALLETA = "vdi_sesion"
 BASE = "base-debian13-xfce-1.qcow2"
-VEDADO = {"clave", "ver_como", "condiciones_aceptar", "aviso_visto", "entregar", "pedir_ayuda", "leidos"}          # nombres de funciones que administración no puede usar mientras ve el portal como otra persona
+VEDADO = {"clave", "ver_como", "condiciones_aceptar", "aviso_visto", "entregar", "pedir_ayuda", "leidos", "programa", "rdp", "enlace"}          # nombres de funciones que administración no puede usar mientras ve el portal como otra persona
 PORTAL = web.AppKey("portal", object)
 PERSONA = web.RequestKey("persona", object)
 MOTIVO = web.RequestKey("motivo", object)       # por qué no se le deja, si se sabe
@@ -68,10 +68,10 @@ async def cuerpo(r):
 
 class Conexion:
     """Una pantalla abierta. Lo que envía el navegador se lee mensaje a mensaje: quien no manda, no teclea."""
-    def __init__(self, persona, e, escribe):
-        self.persona, self.e, self.escribe = persona, e, escribe
+    def __init__(self, persona, e, escribe=None, filtro=None, enlace=False):
+        self.persona, self.e, self.escribe, self.enlace = persona, e, escribe, enlace     # enlace: llega sin cuenta, con un enlace directo
         self.propia, self.fin = persona["id"] == e["dueno"] and not persona.get("suplente"), asyncio.Event()      # viendo como otra persona, se mira pero no se toca
-        self.filtro = Filtro(self.propia)
+        self.filtro = filtro or Filtro(self.propia)     # el de los programas de escritorio está en spice.py
 
     def mandar(self, si):
         if dato := self.filtro.mandar(si):
@@ -409,6 +409,8 @@ class Portal:
 
     async def pantalla(self, r):
         e = self.suyo(r)
+        for x in self.partes:
+            x.antes_de_ver(r[PERSONA], e, "navegador")
 
         def sigue():
             p = self.persona_de(r)
@@ -418,7 +420,41 @@ class Portal:
                 return None
         return await self.puente(r, e, r[PERSONA], sigue)
 
-    async def puente(self, r, e, persona, sigue):
+    @contextlib.contextmanager
+    def dentro(self, c):
+        """Apunta una pantalla abierta mientras dure, sea en el navegador o con otro programa."""
+        i, m = c.e["id"], self.s.mirando
+        if m.get(i, 0) >= 6:
+            raise Problema("Hay demasiadas conexiones a este escritorio.", 429)
+        m[i] = m.get(i, 0) + 1
+        self.abiertas.add(c)
+        try:
+            if c.propia:
+                self.a.hacer("UPDATE escritorios SET visto=? WHERE id=?", time.time(), i)
+            if c.enlace or not c.propia:
+                self.a.anotar("enlace directo" if c.enlace else c.persona.get("suplente") or c.persona["usuario"], f"Abre la pantalla de {self.dueno(c.e)}")
+            self.repasar(c)
+            for x in self.partes:
+                x.al_abrir_pantalla(c)
+            yield c
+        finally:
+            self.abiertas.discard(c)
+            m[i] -= 1
+            for x in self.partes:
+                x.al_cerrar_pantalla(c)
+
+    async def vigilar(self, c, sigue):
+        """Vuelve cuando hay que cortar: cerrar sesión o perder la cuenta corta también la pantalla."""
+        while not c.fin.is_set():
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(c.fin.wait(), 4)
+            p = sigue()
+            if not p:
+                return
+            c.persona = p
+            self.repasar(c)
+
+    async def puente(self, r, e, persona, sigue, protocolos=(), enlace=False):
         """Une el navegador con la pantalla de la máquina. sigue(): la persona, o None para cortar."""
         if self.s.mirando.get(e["id"], 0) >= 6:
             raise Problema("Hay demasiadas conexiones a este escritorio.", 429)
@@ -426,22 +462,13 @@ class Portal:
         if fd is None:
             raise Problema("El escritorio está apagado.", 409)
         lee, escribe = await asyncio.open_connection(sock=socket.socket(fileno=fd))
-        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=8 * 2**20, compress=False)
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=8 * 2**20, compress=False, protocols=protocolos)
         try:
             await ws.prepare(r)
         except BaseException:
             escribe.close()
             raise
-        c = Conexion(persona, e, escribe)
-        self.abiertas.add(c)
-        self.s.mirando[e["id"]] = self.s.mirando.get(e["id"], 0) + 1
-        if c.propia:
-            self.a.hacer("UPDATE escritorios SET visto=? WHERE id=?", time.time(), e["id"])
-        else:
-            self.a.anotar(persona.get("suplente") or persona["usuario"], f"Abre la pantalla de {self.dueno(e)}")
-        self.repasar(c)
-        for x in self.partes:
-            x.al_abrir_pantalla(c)
+        c = Conexion(persona, e, escribe, enlace=enlace)
 
         async def hacia_navegador():
             while dato := await lee.read(65536):
@@ -459,19 +486,11 @@ class Portal:
                 if dato:
                     escribe.write(dato)
                     await escribe.drain()
-
-        async def permiso():
-            while not c.fin.is_set():           # cerrar sesión o perder la cuenta corta también la pantalla
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(c.fin.wait(), 4)
-                p = sigue()
-                if not p:
-                    return
-                c.persona = p
-                self.repasar(c)
-        tareas = [asyncio.create_task(f()) for f in (hacia_navegador, hacia_maquina, permiso)]
+        tareas = []
         try:
-            await asyncio.wait(tareas, return_when=asyncio.FIRST_COMPLETED)
+            with self.dentro(c):
+                tareas = [asyncio.create_task(x) for x in (hacia_navegador(), hacia_maquina(), self.vigilar(c, sigue))]
+                await asyncio.wait(tareas, return_when=asyncio.FIRST_COMPLETED)
         finally:
             for t in tareas:
                 t.cancel()
@@ -479,10 +498,6 @@ class Portal:
             if dato := c.filtro.mandar(False):  # sin teclas pegadas al irse con una pulsada
                 escribe.write(dato)
             escribe.close()
-            self.abiertas.discard(c)
-            self.s.mirando[e["id"]] -= 1
-            for x in self.partes:
-                x.al_cerrar_pantalla(c)
             with contextlib.suppress(Exception):
                 await ws.close()
         return ws

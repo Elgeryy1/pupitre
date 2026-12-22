@@ -1,4 +1,4 @@
-import { api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, ganchos, gb, h, intentar, junta, menuDe, pedir, redondo, yo } from "../nucleo.js";
+import { api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, h, intentar, junta, menuDe, pedir, redondo, yo } from "../nucleo.js";
 import { QUIETO, VIVO, chapa, hacer, opciones } from "../app.js";
 import { colorDe, icono, portada } from "../dibujos.js";
 import { csv, escribir, fijarAmbito, mirar } from "./aula.js";
@@ -100,9 +100,11 @@ function pieza(d, z) {
   envio(z ? "Cambiar el equipo" : "Otro escritorio por persona", [z && h("p", { class: "tenue" }, "Cambia a la vez en todas las personas. Tienen que estar parados."), c], z ? "Guardar" : "Añadir", async () => { const r = await orden(d, "pieza", { ...leer(c), ...(z ? { id: z.id } : {}) }); await bloque(async () => r, (n) => `Preparando ${cuantos(n)}.`); });
 }
 const enlaces = (d) => {
-  const baja = async (nuevos) => { x.close(); const r = await intentar(() => orden(d, "enlaces", { nuevos })); if (r) descargar(`Enlaces ${d.nombre}.csv`.replace(/[\\/:*?"<>|]/g, "-"), csv([["Nombre", "Usuario", "Escritorio", "Enlace"], ...r.filas.map((f) => [f.nombre, f.usuario, f.escritorio, new URL(f.enlace, location.origin).href])])); };
-  const x = dialogo("Enlaces directos", h("p", {}, "Una dirección por escritorio para abrirlo sin cuenta. Quien tenga el enlace puede usarlo: compártelos solo con su persona."),
-    h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => x.close() }, "Cancelar"), h("button", { class: "suave", onclick: () => baja(true) }, "Renovarlos y descargar"), h("button", { onclick: () => baja(false) }, "Descargar CSV")));
+  const f = formulario([["dias", "Valen durante", { opciones: [["1", "1 día"], ["7", "7 días"], ["30", "30 días"], ["", "Hasta que los quite"]], value: "7" }]], "Crear y descargar CSV", async (v) => {
+    const r = await orden(d, "enlaces", { dias: v.dias ? +v.dias : null }); x.close();
+    descargar(`Enlaces ${d.nombre}.csv`.replace(/[\\/:*?"<>|]/g, "-"), csv([["Nombre", "Usuario", "Escritorio", "Enlace"], ...r.filas.map((f) => [f.nombre, f.usuario, f.escritorio, new URL(f.enlace, location.origin).href])]));
+  }, h("button", { type: "button", class: "suave", onclick: () => x.close() }, "Cancelar"));
+  const x = dialogo("Enlaces directos", h("p", {}, "Una dirección por escritorio para abrirlo sin cuenta. Quien tenga el enlace puede usarlo: da a cada persona solo el suyo."), h("p", { class: "tenue" }, "Si ya tenían enlace, el anterior deja de valer."), f);
 };
 const eliminar = (d) => { const n = de(d).length; confirmar(`Eliminar «${d.nombre}»`, `Se borran para siempre ${n === 1 ? "su escritorio" : `sus ${n} escritorios`} con los archivos del alumnado. Las tareas y entregas guardadas en Pupitre se conservan.`, "Eliminar todo", async () => { if (await intentar(() => api("despliegues/" + d.id, "DELETE"), "Eliminando el despliegue.")) location.hash = "despliegues"; }); };
 

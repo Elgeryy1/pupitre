@@ -344,9 +344,9 @@ class Aula:
         self.cambio()
         return web.json_response({"ok": True})
 
-    # Asistencia: cuenta estar con la pantalla propia abierta en el navegador
+    # Asistencia: cuenta estar con la pantalla propia abierta. Con un enlace directo no se sabe quién es
     def al_abrir_pantalla(self, c):
-        if c.propia:
+        if c.propia and not c.enlace:
             t = time.time()
             self.abiertas[c] = self.a.hacer("INSERT INTO conexiones(persona,escritorio,inicio,fin) VALUES(?,?,?,?)", c.persona["id"], c.e["id"], t, t).lastrowid
         self.cambio()

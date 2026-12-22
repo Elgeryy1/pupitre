@@ -409,17 +409,18 @@ class Despliegues:
         self.a.hacer("DELETE FROM despliegue_piezas WHERE id=?", z["id"])
         return f"quita «{z['nombre']}» a cada persona", None
 
-    # Enlaces directos: los hace la parte «visores». Basta con que ofrezca enlace_directo(persona, e, nuevo) -> dirección.
+    # Enlaces directos: los hace la parte «visores». Basta con que ofrezca enlace_directo(persona, e, dias) -> dirección. Guarda solo la huella, así que cada vez es uno nuevo.
     def _enlazador(self):
-        return getattr(self.p.por_nombre.get("visores"), "enlace_directo", None)
+        v = self.p.por_nombre.get("visores")
+        return v.enlace_directo if v and v.general()["enlaces"] else None
 
     def _ac_enlaces(self, p, x, d, que):
         f = self._enlazador()
         if not f:
             raise Problema("Este portal no tiene enlaces directos.", 501)
-        filas = [{"nombre": e["duena"], "usuario": e["usuario"], "escritorio": e["nombre"], "enlace": f(p, e, d.get("nuevos") is True)}
+        filas = [{"nombre": e["duena"], "usuario": e["usuario"], "escritorio": e["nombre"], "enlace": f(p, e, d.get("dias"))}
                  for e in self.a.todos("SELECT e.*, p.nombre duena, p.usuario FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.despliegue=? AND e.estado NOT IN('papelera','desechando') ORDER BY p.nombre", x["id"])]
-        return "descarga los enlaces directos" + (" y anula los anteriores" if d.get("nuevos") is True else ""), {"filas": filas}
+        return "crea enlaces directos nuevos", {"filas": filas}
 
     # Estado
     def estado_despliegues(self, p, res):

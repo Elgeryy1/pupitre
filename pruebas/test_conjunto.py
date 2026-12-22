@@ -1,6 +1,9 @@
 """Lo que solo puede fallar cuando las partes están juntas. Uso: python -m unittest pruebas.test_conjunto"""
-import asyncio
+import asyncio, os, unittest, unittest.mock
+import aiohttp.web
 from vdi import copias
+from vdi.partes import visores
+from pruebas.test_clase import PIDE, SALUDO, Clase as BaseClase, qemu
 from pruebas.test_equipos import Equipos as BaseEquipos
 from pruebas.test_personas import CLAVE, PROPIO, Personas as Base
 
@@ -295,6 +298,83 @@ class ConEquipos(BaseEquipos):
         self.assertEqual((await self.ped(doc, "POST", "medios", dict(nombre="Otro", tipo="iso", tam=99999)))[0], 409)
 
 
+class ConClase(BaseClase):
+    """Las otras formas de abrir un escritorio también obedecen al aula."""
+    async def preparar(self):
+        self.p.por_nombre["visores"].puertos.update(programa=1, rdp=1)
+        await self.configurar()
+        doc, _ = await self.docente("doc", "G"); ana, a = await self.alum("ana")
+        i = await self.desplegar(doc)
+        return doc, ana, i, self.de(i, a)[0]
+
+    async def enlace(self, doc, e):
+        return (await self.ok(doc, "POST", f"visores/{e['id']}/enlace", dict(dias=1)))["ruta"].split("#")[1]
+
+    async def test_enlace_directo_en_el_aula(self):
+        doc, ana, i, e = await self.preparar()
+        f, libre = await self.enlace(doc, e), await self.cliente()
+        ver = lambda: self.ped(libre, "POST", "enlace/ver", dict(ficha=f))
+        w = await libre.ws_connect("/api/enlace/pantalla", headers=self.ORIGEN, protocols=("binary", "ficha." + f))
+        await w.send_bytes(SALUDO + qemu(30)); await self.calma(); m = self.maquinas[e["uuid"]][-1]
+        self.assertIn(qemu(30), m.recibido)
+        self.assertEqual(self.p.a.todos("SELECT 1 FROM conexiones"), [])                # no se sabe quién es: no cuenta como asistencia
+        await self.ok(doc, "POST", "aula/bloquear", dict(ambito=dict(tipo="grupo", valor="general/G"))); await self.calma()
+        self.assertIn(qemu(30, 0), m.recibido); antes = m.recibido
+        await w.send_bytes(qemu(31) + PIDE); await self.calma(); self.assertEqual(m.recibido, antes + PIDE)
+        self.assertTrue((await ver())[1]["parada"])
+        self.assertEqual((await self.ped(libre, "POST", "enlace/reiniciar", dict(ficha=f)))[0], 409)
+        await self.ok(doc, "POST", f"despliegues/{i}/ver", dict(visible=False))
+        self.assertTrue(await self.cerrado(w)); self.assertEqual((await ver())[0], 404)
+
+    async def test_enlace_y_mantenimiento_y_dueno(self):
+        doc, ana, i, e = await self.preparar(); f, libre = await self.enlace(doc, e), await self.cliente()
+        with unittest.mock.patch.object(self.p, "bloqueo", lambda p: "Mantenimiento"):
+            self.assertEqual((await self.ped(libre, "POST", "enlace/encender", dict(ficha=f)))[0], 503)
+        self.assertEqual((await self.ped(libre, "POST", "enlace/ver", dict(ficha=f)))[0], 200)
+        _, l = await self.alum("luis"); await self.ok(ana, "POST", f"escritorios/{e['id']}/apagar"); await self.hasta(e["id"], "apagado")
+        await self.ok(self.admin, "POST", f"equipos/{e['id']}/dueno", dict(dueno=l))
+        self.assertEqual((await self.ped(libre, "POST", "enlace/ver", dict(ficha=f)))[0], 404)
+
+    async def test_sonido_solo_con_la_pantalla_abierta(self):
+        doc, ana, i, e = await self.preparar(); ruta = f"/api/escritorios/{e['id']}/sonido"
+        r = await doc.get(ruta, headers=self.ORIGEN); self.assertEqual((r.status, (await r.json())["error"][:10]), (409, "Abre antes"))
+        w, _ = await self.pantalla(doc, e); pide = []
+        async def dar(r, e, vale, p=()): pide.append(bool(vale())); return aiohttp.web.json_response({})
+        with unittest.mock.patch.object(self.p.por_nombre["visores"], "dar_sonido", dar):
+            await doc.get(ruta, headers=self.ORIGEN); await ana.get(ruta, headers=self.ORIGEN)
+            await w.close(); await self.calma(); self.assertEqual((await doc.get(ruta, headers=self.ORIGEN)).status, 409)
+        self.assertEqual(pide, [True, True])
+
+    async def test_programas_obedecen_al_aula(self):
+        doc, ana, i, e = await self.preparar(); v, ruta = self.p.por_nombre["visores"], f"visores/{e['id']}/programa"
+        with unittest.mock.patch.object(v, "abrir_grafico", unittest.mock.AsyncMock(side_effect=lambda *_: os.open(os.devnull, os.O_RDONLY))):
+            s, d = await self.ped(doc, "POST", ruta, {}); self.assertEqual((s, "Controlar" in d["error"]), (409, True))
+            await self.ok(doc, "POST", "aula/modo", dict(escritorio=e["id"], modo="controlar")); await self.ok(doc, "POST", ruta)
+            await self.ok(ana, "POST", ruta)
+            await self.ok(doc, "POST", "aula/bloquear", dict(ambito=dict(tipo="grupo", valor="general/G")))
+            s, d = await self.ped(ana, "POST", ruta, {}); self.assertEqual((s, "parado" in d["error"]), (409, True))
+            await self.ok(doc, "POST", "aula/soltar", dict(id=(await self.est(doc))["bloqueos"][0]["id"]))
+            # Una sesión abierta cuenta como pantalla: sale en la asistencia, el bloqueo la alcanza y perder el permiso la corta
+            await self.ok(ana, "POST", ruta); x = list(v.pasos.values())[-1]; fin = asyncio.Event()
+            t = asyncio.create_task(v.atender(x, unittest.mock.Mock(), True, fin.wait)); await self.calma()
+            self.assertEqual((x.vivo, self.p.s.mirando[e["id"]], len(self.p.a.todos("SELECT 1 FROM conexiones"))), (True, 1, 1))
+            await self.ok(doc, "POST", "aula/bloquear", dict(ambito=dict(tipo="grupo", valor="general/G"))); await self.calma()
+            self.assertFalse(x.filtro.manda)
+            await self.ok(doc, "POST", f"despliegues/{i}/ver", dict(visible=False)); await asyncio.wait_for(t, 3)
+            self.assertEqual((x.vivo, self.p.s.mirando[e["id"]]), (False, 0))
+
+    async def test_rdp_se_corta_al_parar_la_clase(self):
+        doc, ana, i, e = await self.preparar(); v = self.p.por_nombre["visores"]
+        await self.ok(doc, "POST", f"visores/{e['id']}", dict(rdp=True))
+        x = visores.Paso("rdp", e, lambda: {**self.p.a.uno("SELECT * FROM personas WHERE id=?", e["dueno"]), "suplente": None})
+        t = asyncio.create_task(v.atender(x, unittest.mock.Mock(), True, asyncio.Event().wait)); await self.calma(); self.assertTrue(x.vivo)
+        await self.ok(doc, "POST", "aula/bloquear", dict(ambito=dict(tipo="grupo", valor="general/G"))); await asyncio.wait_for(t, 3)
+        self.assertFalse(x.vivo)
+
+
+for n in [n for n in dir(BaseClase) if n.startswith("test_")]:
+    setattr(ConClase, n, None)
+del BaseClase
 for n in [n for n in dir(BaseEquipos) if n.startswith("test_")]:
     setattr(ConEquipos, n, None)
 del BaseEquipos
@@ -303,5 +383,4 @@ for n in [n for n in dir(Base) if n.startswith("test_")]:       # las heredadas 
 del Base
 
 if __name__ == "__main__":
-    import unittest
     unittest.main()

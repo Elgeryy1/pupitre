@@ -20,6 +20,7 @@ class Parte:
     def al_crear(self, persona, e, datos): pass         # escritorio recién apuntado, antes de crear su disco. datos = petición completa
     def antes_de_editar(self, persona, e, cambios): pass    # escritorio con ram, cpu, red… distintos: cuotas
     def antes_de_encender(self, e): pass                # cuotas, reservas, mantenimiento
+    def antes_de_ver(self, persona, e, visor): pass     # va a abrir la pantalla: navegador, programa o rdp
     def al_cambiar(self, e, antes): pass                # e["estado"] acaba de cambiar desde «antes»
     def al_borrar(self, e): pass                        # la fila todavía existe
     def al_restaurar(self, e): pass                     # ha vuelto a la plantilla (disco nuevo) y sigue parado

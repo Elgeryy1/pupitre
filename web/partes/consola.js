@@ -17,10 +17,9 @@ export function preparar(c) {
   function mandar() {
     if (!s) return;
     const puede = s.propia ? !s.bloqueo : s.modo === "controlar";
-    document.body.classList.toggle("solo-mira", !puede); document.body.classList.toggle("controlando", !s.propia && puede);
+    document.body.classList.toggle("controlando", !s.propia && puede);
+    c.mandar(puede);
     if (!c.rfb) return;
-    c.rfb.viewOnly = !puede;
-    if (!s.propia) c.rfb.resizeSession = false;       // el tamaño lo pone la ventana de su dueño
     if (puede && manda === false) c.rfb.focus();
     manda = puede;
   }
