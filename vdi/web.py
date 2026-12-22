@@ -2,6 +2,7 @@
 import asyncio, contextlib, functools, hmac, json, logging, os, pathlib, secrets, socket, time
 from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
+from . import partes, permisos
 from .almacen import Almacen, Problema, clave_temporal, coincide
 from .motor import Motor
 from .servicio import CPUS, RAMS, Servicio
@@ -41,7 +42,7 @@ class Freno:
 
 
 def publica(p):
-    return {k: p[k] for k in ("id", "usuario", "nombre", "grupo", "rol", "cambiar")}
+    return {k: p[k] for k in ("id", "usuario", "nombre", "grupo", "rol", "cambiar", "categoria", "activa")}
 
 
 async def cuerpo(r):
@@ -61,6 +62,9 @@ class Portal:
         self.carpeta = datos / "capturas"
         self.carpeta.mkdir(mode=0o700, exist_ok=True)
         servicio.olvidar = self.olvidar
+        self.partes = servicio.partes = partes.cargar(self)
+        servicio.m.adornos = [x.dominio for x in self.partes]
+        self.por_nombre = {type(x).__module__.rsplit(".", 1)[1]: x for x in self.partes}
 
     # Código de instalación: solo lo puede leer quien tiene la cuenta del servidor
     def codigo(self):
@@ -143,34 +147,57 @@ class Portal:
 
     # Estado completo de la página, según el rol
     async def estado(self, r):
-        p, admin = r[PERSONA], r[PERSONA]["rol"] == "admin"
-        filas = self.a.todos("SELECT e.*, p.nombre dueno_nombre, p.grupo, t.nombre plantilla_nombre FROM escritorios e "
+        p = r[PERSONA]
+        donde, args = permisos.alcance(p)
+        filas = self.a.todos("SELECT e.*, p.nombre dueno_nombre, p.grupo, p.categoria, t.nombre plantilla_nombre FROM escritorios e "
                              "JOIN personas p ON p.id=e.dueno JOIN plantillas t ON t.id=e.plantilla "
-                             "WHERE ? OR e.dueno=? ORDER BY p.grupo, p.nombre, e.creado", int(admin), p["id"])
-        campos = ("id", "nombre", "dueno", "dueno_nombre", "grupo", "plantilla", "plantilla_nombre", "ram", "cpu", "red", "estado", "aviso", "creado", "visto")
+                             f"WHERE {donde} ORDER BY p.categoria, p.grupo, p.nombre, e.creado", *args)
+        campos = ("id", "nombre", "dueno", "dueno_nombre", "grupo", "categoria", "plantilla", "plantilla_nombre", "ram", "cpu", "red", "estado", "aviso", "creado", "visto", "creador")
         res = {"escritorios": [{**{k: e[k] for k in campos}, "mirando": self.s.mirando.get(e["id"], 0)} for e in filas]}
-        if admin:
-            res["personas"] = [publica(x) for x in self.a.todos("SELECT * FROM personas ORDER BY grupo, nombre")]
-            res["plantillas"] = [{**{k: t[k] for k in ("id", "nombre", "detalle", "estado", "creado", "usos")},
-                                  "fabrica": not t["volumen"].startswith(self.m.prefijo + "-")}
-                                 for t in self.a.todos("SELECT t.*, (SELECT COUNT(*) FROM escritorios WHERE plantilla=t.id) usos "
-                                                       "FROM plantillas t ORDER BY creado")]
+        res["plantillas"] = [{**{k: t[k] for k in ("id", "nombre", "detalle", "estado", "creado", "usos", "dueno", "activa")},
+                              "fabrica": not t["volumen"].startswith(self.m.prefijo + "-"), "mia": self.gobierna_plantilla(p, t)}
+                             for t in self.a.todos("SELECT t.*, (SELECT COUNT(*) FROM escritorios WHERE plantilla=t.id) usos FROM plantillas t ORDER BY creado")
+                             if permisos.accesible(self.a, p, "plantilla", t["id"], t["dueno"])]
+        res["rams"], res["cpus"] = RAMS, CPUS
+        if permisos.al_menos(p, "docente"):
+            res["personas"] = [publica(x) for x in self.a.todos(f"SELECT p.* FROM personas p WHERE {donde} ORDER BY p.categoria, p.grupo, p.nombre", *args)]
+            res["categorias"] = self.a.todos("SELECT * FROM categorias WHERE ? OR id=? ORDER BY nombre", int(p["rol"] == "admin"), p["categoria"])
+            res["docencia"] = [x["grupo"] for x in self.a.todos("SELECT grupo FROM docencia WHERE persona=? ORDER BY grupo", p["id"])]
             disco = await asyncio.to_thread(self.m.espacio)
             res["recursos"] = {"ram_uso": self.s.ram_en_uso(), "ram_max": self.s.ram_max, "disco_libre": disco["libre"], "rams": RAMS, "cpus": CPUS}
+        for x in self.partes:
+            x.estado(p, res)
         return web.json_response(res)
 
     def suyo(self, r):
         e, p = self.a.escritorio(r.match_info["id"]), r[PERSONA]
-        if not e or (p["rol"] != "admin" and e["dueno"] != p["id"]):
+        if not e or not permisos.alcanza(self.a, p, e["dueno"]):
             raise Problema("Ese escritorio no existe.", 404)      # no se revela si es de otra persona
         return e
+
+    def gobierna_plantilla(self, p, t):
+        """Editar, compartir o borrar: quien la hizo, admin, o el gestor de su categoría."""
+        if p["rol"] == "admin" or t["dueno"] is not None and t["dueno"] == p["id"] and permisos.al_menos(p, "docente"):
+            return True
+        return p["rol"] == "gestor" and t["dueno"] is not None and permisos.alcanza(self.a, p, t["dueno"])
+
+    def usable(self, p, t):
+        """Plantilla con la que esa persona puede crear escritorios."""
+        x = self.a.uno("SELECT * FROM plantillas WHERE id=? AND estado='lista' AND activa=1", t if isinstance(t, str) else "")
+        if not x or not permisos.accesible(self.a, p, "plantilla", x["id"], x["dueno"]):
+            raise Problema("Elige una plantilla disponible.")
+        return x
 
     def dueno(self, e):
         return self.a.uno("SELECT usuario FROM personas WHERE id=?", e["dueno"])["usuario"]
 
     async def crear(self, r):
-        d = await cuerpo(r)
-        e = self.s.crear(d.get("nombre"), d.get("dueno"), d.get("plantilla"), d.get("ram"), d.get("cpu"), d.get("red"), d.get("encender") is True)
+        d, p = await cuerpo(r), r[PERSONA]
+        dueno = d.get("dueno", p["id"])
+        if type(dueno) is not int or not permisos.alcanza(self.a, p, dueno):
+            raise Problema("Elige a quién pertenece.")
+        self.usable(p, d.get("plantilla"))
+        e = self.s.crear(d.get("nombre"), dueno, d.get("plantilla"), d.get("ram"), d.get("cpu"), d.get("red"), d.get("encender") is True, p, d)
         self.anotar(r, f"Crea «{e['nombre']}» para {self.dueno(e)}")
         return web.json_response({"id": e["id"]}, status=201)
 
@@ -189,27 +216,35 @@ class Portal:
         return web.json_response({"ok": True})
 
     async def borrar(self, r):
-        e = self.suyo(r)
+        e, p = self.suyo(r), r[PERSONA]
+        if p["rol"] == "alumno" and e["creador"] != p["id"]:
+            raise Problema("Este escritorio te lo ha dado tu docente: solo se puede eliminar desde su cuenta.", 403)
         self.s.borrar(e["id"])
         self.anotar(r, f"Elimina «{e['nombre']}» de {self.dueno(e)}")
         return web.json_response({"ok": True})
 
     async def clase(self, r):
         d = await cuerpo(r)
+        self.usable(r[PERSONA], d.get("plantilla"))
         lista = await self.s.preparar_clase(d.get("grupo"), d.get("nombres"), d.get("plantilla"), d.get("ram"),
-                                            d.get("cpu"), d.get("red"), d.get("encender") is True)
+                                            d.get("cpu"), d.get("red"), d.get("encender") is True, r[PERSONA], d)
         self.anotar(r, f"Prepara la clase «{d['grupo']}», {len(lista)} personas")
         return web.json_response({"personas": lista})
 
     async def grupo(self, r):
         d = await cuerpo(r)
-        res = self.s.sobre_grupo(str(d.get("grupo", "")), d.get("accion"))
+        res = self.s.sobre_grupo(str(d.get("grupo", "")), d.get("accion"), r[PERSONA])
         self.anotar(r, f"Grupo «{d.get('grupo')}», orden de {d['accion']} a {res['hechos']} escritorios")
         return web.json_response(res)
 
     async def persona_nueva(self, r):
-        d = await cuerpo(r)
-        pid, temporal = await self.con_cifrado(self.a.crear_persona, d.get("usuario"), d.get("nombre"), d.get("grupo"), d.get("rol"))
+        d, yo = await cuerpo(r), r[PERSONA]
+        if d.get("rol") not in permisos.ROLES or yo["rol"] != "admin" and permisos.nivel(d["rol"]) >= permisos.nivel(yo["rol"]):
+            raise Problema("No puedes crear ese tipo de cuenta.", 403)
+        categoria = d.get("categoria") or yo["categoria"] if yo["rol"] == "admin" else yo["categoria"]
+        for x in self.partes:
+            x.antes_de_crear(yo, "persona", d)
+        pid, temporal = await self.con_cifrado(self.a.crear_persona, d.get("usuario"), d.get("nombre"), d.get("grupo"), d.get("rol"), None, categoria)
         usuario = self.a.uno("SELECT usuario FROM personas WHERE id=?", pid)["usuario"]
         self.anotar(r, f"Crea la cuenta {usuario} ({d['rol']})")
         return web.json_response({"id": pid, "nombre": d["nombre"], "usuario": usuario, "clave": temporal}, status=201)
@@ -220,6 +255,8 @@ class Portal:
             raise Problema("Esa cuenta no existe.", 404)
         if p["id"] == r[PERSONA]["id"]:
             raise Problema("No puedes hacer esto con tu propia cuenta.", 409)
+        if not permisos.manda_sobre(self.a, r[PERSONA], p):
+            raise Problema("Esa cuenta no existe.", 404)
         return p
 
     async def persona_clave(self, r):
@@ -235,12 +272,18 @@ class Portal:
         return web.json_response({"ok": True})
 
     async def plantilla_nueva(self, r):
-        d = await cuerpo(r)
-        self.s.guardar_plantilla(str(d.get("escritorio", "")), d.get("nombre"), d.get("detalle"))
+        d, p = await cuerpo(r), r[PERSONA]
+        e = self.a.escritorio(str(d.get("escritorio", "")))
+        if not e or not permisos.alcanza(self.a, p, e["dueno"]):
+            raise Problema("Ese escritorio no existe.", 404)
+        self.s.guardar_plantilla(e["id"], d.get("nombre"), d.get("detalle"), p)
         self.anotar(r, f"Guarda la plantilla «{d['nombre']}»")
         return web.json_response({"ok": True}, status=202)
 
     async def plantilla_borrar(self, r):
+        t = self.a.uno("SELECT * FROM plantillas WHERE id=?", r.match_info["id"])
+        if not t or not self.gobierna_plantilla(r[PERSONA], t):
+            raise Problema("Esa plantilla no está disponible.", 404)
         nombre = await self.s.borrar_plantilla(r.match_info["id"])
         self.anotar(r, f"Elimina la plantilla «{nombre}»")
         return web.json_response({"ok": True})
@@ -316,7 +359,7 @@ class Portal:
             while True:                         # cerrar sesión o perder la cuenta corta también la pantalla
                 await asyncio.sleep(5)
                 p, x = self.a.de_sesion(ficha), self.a.escritorio(e["id"])
-                if not p or not x or (p["rol"] != "admin" and x["dueno"] != p["id"]):
+                if not p or not x or not permisos.alcanza(self.a, p, x["dueno"]):
                     return
         tareas = [asyncio.create_task(f()) for f in (hacia_navegador, hacia_maquina, permiso)]
         try:
@@ -340,7 +383,7 @@ def solo(rol, f):
             raise Problema("Entra con tu cuenta.", 401)
         if p["cambiar"] and f.__name__ != "clave":
             raise Problema("Cambia antes tu contraseña.", 403)
-        if rol == "admin" and p["rol"] != "admin":
+        if not permisos.al_menos(p, rol):
             raise Problema("No tienes permiso.", 403)
         return await f(r)
     return g
@@ -387,31 +430,51 @@ def montar(datos, motor=None, **opciones):
     app = web.Application(middlewares=[guardia], client_max_size=256 * 1024)
     app[PORTAL] = p
     app.on_response_prepare.append(cabeceras)
-    g, a = functools.partial(solo, "alumno"), functools.partial(solo, "admin")
+    g, d, ge, a = (functools.partial(solo, x) for x in permisos.ROLES)
     app.add_routes([
         web.get("/api/yo", p.yo), web.post("/api/configurar", p.configurar), web.post("/api/entrar", p.entrar), web.post("/api/salir", p.salir),
         web.post("/api/clave", g(p.clave)), web.get("/api/estado", g(p.estado)),
-        web.post("/api/escritorios", a(p.crear)), web.post("/api/escritorios/{id}/{accion}", g(p.accion)),
-        web.delete("/api/escritorios/{id}", a(p.borrar)), web.get("/api/escritorios/{id}/miniatura", g(p.miniatura)),
+        web.post("/api/escritorios", g(p.crear)), web.post("/api/escritorios/{id}/{accion}", g(p.accion)),
+        web.delete("/api/escritorios/{id}", g(p.borrar)), web.get("/api/escritorios/{id}/miniatura", g(p.miniatura)),
         web.get("/api/escritorios/{id}/pantalla", g(p.pantalla)),
-        web.post("/api/clase", a(p.clase)), web.post("/api/grupo", a(p.grupo)),
-        web.post("/api/personas", a(p.persona_nueva)), web.post(r"/api/personas/{pid:\d{1,12}}/clave", a(p.persona_clave)),
-        web.delete(r"/api/personas/{pid:\d{1,12}}", a(p.persona_borrar)),
-        web.post("/api/plantillas", a(p.plantilla_nueva)), web.delete("/api/plantillas/{id}", a(p.plantilla_borrar)),
+        web.post("/api/clase", d(p.clase)), web.post("/api/grupo", d(p.grupo)),
+        web.post("/api/personas", ge(p.persona_nueva)), web.post(r"/api/personas/{pid:\d{1,12}}/clave", d(p.persona_clave)),
+        web.delete(r"/api/personas/{pid:\d{1,12}}", ge(p.persona_borrar)),
+        web.post("/api/plantillas", d(p.plantilla_nueva)), web.delete("/api/plantillas/{id}", d(p.plantilla_borrar)),
         web.get("/api/registro", a(p.registro)),
         web.get("/", pagina("index.html")), web.get("/consola", pagina("consola.html")), web.static("/web", WEB)])
+    for x in p.partes:
+        app.add_routes(x.rutas())
 
     async def vida(_):
         await asyncio.to_thread(s.m.preparar)
         if not s.a.uno("SELECT 1 FROM plantillas WHERE volumen=?", BASE) and await asyncio.to_thread(s.m.existe_disco, BASE):
-            s.a.hacer("INSERT INTO plantillas VALUES('debian13xfce',?,?,?,'lista',?)", "Debian 13 de clase",
+            s.a.hacer("INSERT INTO plantillas(id,nombre,detalle,volumen,estado,creado) VALUES('debian13xfce',?,?,?,'lista',?)", "Debian 13 de clase",
                       "Escritorio en español con Firefox, LibreOffice, Geany y Python.", BASE, time.time())
+        # La plantilla de fábrica es de todo el profesorado mientras nadie decida otra cosa.
+        if not s.a.ajuste("fabrica_compartida"):
+            for rol in ("docente", "gestor"):
+                s.a.hacer("INSERT OR IGNORE INTO compartido VALUES('plantilla','debian13xfce','rol',?)", rol)
+            s.a.ajustar("fabrica_compartida", True)
         p.codigo()
+        for x in p.partes:
+            await x.abrir()
         await s.retomar()
-        t = asyncio.create_task(s.vigilar())
+
+        async def repetir(x):
+            while True:
+                await asyncio.sleep(x.cada)
+                try:
+                    await x.tarea()
+                except Exception:
+                    log.exception("tarea de %s", type(x).__module__)
+        ts = [asyncio.create_task(s.vigilar())] + [asyncio.create_task(repetir(x)) for x in p.partes if x.cada]
         yield
-        t.cancel()
-        await asyncio.gather(t, return_exceptions=True)
+        for t in ts:
+            t.cancel()
+        await asyncio.gather(*ts, return_exceptions=True)
+        for x in p.partes:
+            await x.cerrar()
         if s.tareas:
             await asyncio.wait(s.tareas, timeout=20)
     app.cleanup_ctx.append(vida)

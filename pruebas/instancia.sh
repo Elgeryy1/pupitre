@@ -1,12 +1,19 @@
 #!/bin/bash
-# Instancia de pruebas en 127.0.0.1:8089, con prefijo y datos propios. Uso: instancia.sh nueva|quitar
+# Instancia de pruebas aislada en 127.0.0.1, con prefijo, filtro y datos propios.
+# Uso: instancia.sh nueva|quitar [nombre] [puerto]. RAM=megas máximos. Se ejecuta desde la copia del portal que se quiera probar.
 set -uo pipefail
+N=${2:-prueba}; P=${3:-8089}; X=vdi$N; AQUI=$(cd "$(dirname "$0")/.." && pwd)
+[[ $N =~ ^[a-z]{3,12}$ ]] || { echo "nombre no válido"; exit 1; }
 export LIBVIRT_DEFAULT_URI=qemu:///system
-systemctl --user stop vdi-prueba 2>/dev/null
-for d in $(virsh list --name | grep '^vdiprueba-'); do virsh destroy "$d" >/dev/null; done
-for v in $(virsh vol-list vdi | awk '$1 ~ /^vdiprueba-/{print $1}'); do virsh vol-delete --pool vdi "$v" >/dev/null; done
-rm -rf "$HOME/vdi/prueba"
+systemctl --user stop "vdi-$N" 2>/dev/null
+for d in $(virsh list --name | grep "^$X-"); do virsh destroy "$d" >/dev/null; done
+for v in $(virsh vol-list vdi | awk -v x="^$X-" '$1 ~ x{print $1}'); do virsh vol-delete --pool vdi "$v" >/dev/null; done
+virsh nwfilter-undefine "$X-alumno" >/dev/null 2>&1
+rm -rf "$HOME/vdi/instancias/$N"
 [ "${1:-}" = nueva ] || exit 0
-systemd-run --user --quiet --unit=vdi-prueba --collect -p WorkingDirectory="$HOME/vdi/portal" -p NoNewPrivileges=yes -E VDI_DATOS="$HOME/vdi/prueba" -E VDI_PREFIJO=vdiprueba \
-  -E VDI_PUERTO=8089 -E VDI_RAM_MAX="${RAM:-12288}" "$HOME/vdi/venv/bin/python" -m vdi
-for _ in $(seq 40); do curl -sf http://127.0.0.1:8089/api/yo >/dev/null && exit 0; sleep .25; done; exit 1
+mkdir -p "$HOME/vdi/instancias"
+extra=(); while IFS= read -r l; do extra+=(-E "$l"); done < <(env | grep '^VDI_')
+systemd-run --user --quiet --unit="vdi-$N" --collect -p WorkingDirectory="$AQUI" -p NoNewPrivileges=yes -E PYTHONDONTWRITEBYTECODE=1 -E VDI_DATOS="$HOME/vdi/instancias/$N" -E VDI_PREFIJO="$X" \
+  -E VDI_FILTRO="$X-alumno" -E VDI_PUERTO="$P" -E VDI_RAM_MAX="${RAM:-4096}" "${extra[@]}" "${VENV:-$HOME/vdi/venv}/bin/python" -m vdi
+for _ in $(seq 60); do curl -sf "http://127.0.0.1:$P/api/yo" >/dev/null && exit 0; sleep .25; done
+journalctl --user -u "vdi-$N" -n 30 --no-pager; exit 1

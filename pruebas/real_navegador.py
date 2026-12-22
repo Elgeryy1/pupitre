@@ -1,11 +1,13 @@
 """Prueba completa con navegador real contra una instancia de pruebas local. Las claves se generan aquí y no se muestran."""
 import os, pathlib, secrets, subprocess, sys, time
 from playwright.sync_api import sync_playwright, expect
-URL, DATOS, FOTOS = "http://127.0.0.1:8089", pathlib.Path.home() / "vdi/prueba", pathlib.Path.home() / "vdi/fotos"
-FOTOS.mkdir(exist_ok=True)
+# Instancia creada con pruebas/instancia.sh nueva $INSTANCIA $PUERTO
+INST, PUERTO = os.environ.get("INSTANCIA", "prueba"), os.environ.get("PUERTO", "8089")
+URL, DATOS, FOTOS = f"http://127.0.0.1:{PUERTO}", pathlib.Path.home() / "vdi/instancias" / INST, pathlib.Path.home() / "vdi/fotos" / INST
+FOTOS.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1]))
 from vdi.motor import Motor
-m, malos, t0 = Motor("vdiprueba"), 0, time.time()
+m, malos, t0 = Motor("vdi" + INST), 0, time.time()
 CLAVE, CLAVE2 = secrets.token_urlsafe(14), secrets.token_urlsafe(14)
 def ok(que, v, dato=""):
     global malos
@@ -35,7 +37,7 @@ def teclear(p, frase):
         if m1: ev("keyUp", *m1)
 
 with sync_playwright() as pw:
-    nav = pw.chromium.launch(executable_path=os.environ["NAVEGADOR"], args=["--no-sandbox"] if os.environ.get("SIN_CAJA") else [])
+    nav = pw.chromium.launch(executable_path=os.environ.get("NAVEGADOR") or str(pathlib.Path.home() / ".cache/ms-playwright/chromium-1248/chrome-linux64/chrome"), args=["--no-sandbox"] if os.environ.get("SIN_CAJA") else [])
     def persona():
         c = nav.new_context(viewport={"width": 1360, "height": 850}, locale="es-ES")
         p = c.new_page(); p.set_default_timeout(20000); p.errores = []

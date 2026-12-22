@@ -1,0 +1,8 @@
+// Cada parte se registra sola en «ganchos» al importarse.
+import "./personas.js";
+import "./acceso.js";
+import "./equipos.js";
+import "./almacenaje.js";
+import "./visores.js";
+import "./clase.js";
+import "./recursos.js";

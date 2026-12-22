@@ -2,6 +2,7 @@
 import asyncio, logging, re, time, unicodedata, uuid
 from .almacen import Problema, texto
 from .motor import memoria_libre
+from .permisos import alcance
 
 log = logging.getLogger("vdi")
 RAMS, CPUS = (1024, 1536, 2048, 3072, 4096, 6144, 8192), (1, 2, 3, 4)
@@ -13,6 +14,7 @@ class Servicio:
         self.a, self.m, self.ram_max, self.ram_reserva = almacen, motor, ram_max, ram_reserva
         self.ocupados, self.tareas, self.desde, self.mirando = set(), set(), {}, {}
         self.turno = asyncio.Semaphore(3)
+        self.partes = []
         self.olvidar = lambda i: None       # el portal borra aquí la última captura
 
     # Utilidades
@@ -29,8 +31,22 @@ class Servicio:
         return e
 
     def marcar(self, i, estado, aviso=""):
+        antes = (self.a.escritorio(i) or {}).get("estado")
         self.desde[i] = time.monotonic()
         self.a.marcar(i, estado, aviso)
+        if antes != estado:
+            e = self.a.escritorio(i)
+            for x in self.partes:
+                try:
+                    x.al_cambiar(e, antes)
+                except Exception:
+                    log.exception("al_cambiar de %s", type(x).__module__)
+
+    def permitir(self, e):
+        """Todo lo que puede impedir un encendido: memoria, cuotas, reservas, mantenimiento."""
+        self.comprobar_ram(e)
+        for x in self.partes:
+            x.antes_de_encender(e)
 
     def lanzar(self, i, corutina):
         self.ocupados.add(i)
@@ -62,14 +78,22 @@ class Servicio:
             raise Problema("El servidor va justo de memoria ahora mismo. Apaga algún escritorio.", 409)
 
     # Acciones
-    def crear(self, nombre, dueno, plantilla, ram, cpu, red, encender=False):
+    def crear(self, nombre, dueno, plantilla, ram, cpu, red, encender=False, persona=None, datos=None):
         nombre = texto(nombre, "el nombre del escritorio", 40)
         if ram not in RAMS or cpu not in CPUS or red not in ("internet", "aislada"):
             raise Problema("Revisa la memoria, los procesadores y la red.")
         p = self.plantilla(plantilla)
         if type(dueno) is not int or not self.a.uno("SELECT 1 FROM personas WHERE id=?", dueno):
             raise Problema("Elige a quién pertenece.")
-        e = self.a.nuevo_escritorio(nombre, dueno, p["id"], ram, cpu, red, self.m.prefijo)
+        for x in self.partes:
+            x.antes_de_crear(persona or self.a.uno("SELECT * FROM personas WHERE id=?", dueno), "escritorio", {**(datos or {}), "dueno": dueno, "ram": ram, "cpu": cpu})
+        e = self.a.nuevo_escritorio(nombre, dueno, p["id"], ram, cpu, red, self.m.prefijo, persona and persona["id"])
+        try:
+            for x in self.partes:
+                x.al_crear(persona, e, datos or {})
+        except Exception:
+            self.a.hacer("DELETE FROM escritorios WHERE id=?", e["id"])
+            raise
         self.lanzar(e["id"], self._crear(e["id"], encender))
         return e
 
@@ -91,7 +115,7 @@ class Servicio:
         e = self.libre(i)
         if e["estado"] in ("arrancando", "listo"):
             return
-        self.comprobar_ram(e)
+        self.permitir(e)
         self.marcar(i, "arrancando")
         self.lanzar(i, self._encender(i, True))
 
@@ -99,7 +123,7 @@ class Servicio:
         e = self.pedir(i)
         if not reservado:
             try:
-                self.comprobar_ram(e)
+                self.permitir(e)
             except Problema as err:
                 self.marcar(i, "apagado", str(err))
                 return
@@ -160,6 +184,8 @@ class Servicio:
         e = self.pedir(i)
         await asyncio.to_thread(self.m.forzar, e["uuid"])
         await asyncio.to_thread(self.m.borrar_disco, e["volumen"])
+        for x in self.partes:
+            x.al_borrar(e)
         self.a.hacer("DELETE FROM escritorios WHERE id=?", i)
         self.desde.pop(i, None)
 
@@ -172,14 +198,17 @@ class Servicio:
                 log.exception("sobrante %s", f["volumen"])
 
     # Plantillas
-    def guardar_plantilla(self, i, nombre, detalle):
+    def guardar_plantilla(self, i, nombre, detalle, persona=None):
         e = self.libre(i)
         nombre, detalle = texto(nombre, "el nombre de la plantilla", 40), texto(detalle or "", "la descripción", 140, vacio=True)
         if e["estado"] != "listo":
             raise Problema("Enciende el escritorio antes de guardarlo como plantilla.", 409)
+        if persona:
+            for x in self.partes:
+                x.antes_de_crear(persona, "plantilla", {"escritorio": i})
         t = uuid.uuid4().hex[:12]
-        self.a.hacer("INSERT INTO plantillas VALUES(?,?,?,?,'guardando',?)", t, nombre, detalle,
-                     f"{self.m.prefijo}-plantilla-{t}.qcow2", time.time())
+        self.a.hacer("INSERT INTO plantillas(id,nombre,detalle,volumen,estado,creado,dueno) VALUES(?,?,?,?,'guardando',?,?)", t, nombre, detalle,
+                     f"{self.m.prefijo}-plantilla-{t}.qcow2", time.time(), persona and persona["id"])
         self.marcar(i, "guardando")
         self.lanzar(i, self._guardar(i, t))
         return t
@@ -219,8 +248,13 @@ class Servicio:
         return p["nombre"]
 
     # Clase completa. Repetirla no duplica: reutiliza a quien ya está en el grupo.
-    async def preparar_clase(self, grupo, nombres, plantilla, ram, cpu, red, encender):
+    async def preparar_clase(self, grupo, nombres, plantilla, ram, cpu, red, encender, persona=None, datos=None):
         grupo = texto(grupo, "el grupo", 30)
+        categoria = persona["categoria"] if persona else "general"
+        if persona and persona["rol"] == "docente" and not self.a.uno("SELECT 1 FROM docencia WHERE persona=? AND grupo=?", persona["id"], grupo):
+            if self.a.uno("SELECT 1 FROM personas WHERE grupo=? AND categoria=?", grupo, categoria):
+                raise Problema("Ese grupo ya existe y no es tuyo. Pide a quien gestiona las cuentas que te lo asigne.", 403)
+            self.a.hacer("INSERT INTO docencia VALUES(?,?)", persona["id"], grupo)
         if not isinstance(nombres, list) or not 1 <= len(nombres) <= 40:
             raise Problema("Escribe entre 1 y 40 nombres, uno por línea.")
         nombres = list(dict.fromkeys(texto(n, "cada nombre") for n in nombres))
@@ -228,14 +262,14 @@ class Servicio:
             raise Problema("Revisa la memoria, los procesadores y la red.")
         p, res = self.plantilla(plantilla), []
         for nombre in nombres:
-            ya, clave = self.a.uno("SELECT * FROM personas WHERE nombre=? AND grupo=? AND rol='alumno'", nombre, grupo), None
+            ya, clave = self.a.uno("SELECT * FROM personas WHERE nombre=? AND grupo=? AND categoria=? AND rol='alumno'", nombre, grupo, categoria), None
             if ya:
                 pid, usuario = ya["id"], ya["usuario"]
             else:
                 usuario = self.usuario_para(nombre)
-                pid, clave = await asyncio.to_thread(self.a.crear_persona, usuario, nombre, grupo, "alumno")
+                pid, clave = await asyncio.to_thread(self.a.crear_persona, usuario, nombre, grupo, "alumno", None, categoria)
             if not self.a.uno("SELECT 1 FROM escritorios WHERE dueno=? AND plantilla=?", pid, plantilla):
-                self.crear(p["nombre"], pid, plantilla, ram, cpu, red, encender)
+                self.crear(p["nombre"], pid, plantilla, ram, cpu, red, encender, persona, datos)
             res.append({"nombre": nombre, "usuario": usuario, "clave": clave})
         return res
 
@@ -251,12 +285,13 @@ class Servicio:
             u = f"{base}{n}"
         return u
 
-    def sobre_grupo(self, grupo, accion):
+    def sobre_grupo(self, grupo, accion, persona=None):
+        donde, args = alcance(persona) if persona else ("1", [])
         if accion not in ("encender", "apagar", "restaurar"):
             raise Problema("Acción desconocida.")
         hechos, fallos = 0, []
         for e in self.a.todos("SELECT e.id, e.estado, p.nombre FROM escritorios e JOIN personas p ON p.id=e.dueno "
-                              "WHERE p.grupo=? AND p.rol='alumno' ORDER BY p.nombre", grupo):
+                              f"WHERE p.grupo=? AND p.rol='alumno' AND {donde} ORDER BY p.nombre", grupo, *args):
             if (accion == "encender" and e["estado"] in ("listo", "arrancando")
                     or accion == "apagar" and e["estado"] in ("apagado", "apagando")):
                 continue

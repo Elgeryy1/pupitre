@@ -1,0 +1,42 @@
+"""Partes del portal. Cada una vive en su archivo y se engancha aquí; el núcleo no conoce sus detalles."""
+import importlib, logging
+
+log = logging.getLogger("vdi")
+NOMBRES = ("personas", "acceso", "equipos", "almacenaje", "visores", "clase", "recursos")
+
+
+class Parte:
+    """Todos los métodos son opcionales. Los que comprueban algo lanzan Problema para impedirlo."""
+    esquema = ""            # CREATE TABLE IF NOT EXISTS …
+    columnas = {}           # {"escritorios": {"disco_bus": "TEXT NOT NULL DEFAULT 'virtio'"}}: se añaden si faltan
+    cada = 0                # segundos entre llamadas a tarea(); 0 = nunca
+
+    def __init__(self, portal):
+        self.p, self.s, self.a, self.m = portal, portal.s, portal.a, portal.m
+
+    def rutas(self): return []                          # lista de web.get/post/…; envuelve cada función con web.solo(rol, f)
+    def estado(self, persona, res): pass                # añade datos a GET /api/estado (se pide cada 1-3 s: que sea barato)
+    def antes_de_crear(self, persona, tipo, datos): pass    # tipo: escritorio, plantilla, medio, despliegue, persona
+    def al_crear(self, persona, e, datos): pass         # escritorio recién apuntado, antes de crear su disco. datos = petición completa
+    def antes_de_encender(self, e): pass                # cuotas, reservas, mantenimiento
+    def al_cambiar(self, e, antes): pass                # e["estado"] acaba de cambiar desde «antes»
+    def al_borrar(self, e): pass                        # la fila todavía existe
+    def dominio(self, e, raiz): pass                    # retoca el XML de libvirt (ElementTree) antes de encender. Corre en otro hilo
+    async def abrir(self): pass                         # al arrancar el portal
+    async def cerrar(self): pass
+    async def tarea(self): pass
+
+
+def cargar(portal):
+    res = []
+    for n in NOMBRES:
+        try:
+            mod = importlib.import_module(f"{__name__}.{n}")
+        except ModuleNotFoundError as err:
+            if err.name != f"{__name__}.{n}":
+                raise
+            continue
+        res.append(mod.Modulo(portal))
+    for x in res:
+        portal.a.ampliar(x.esquema, x.columnas)
+    return res

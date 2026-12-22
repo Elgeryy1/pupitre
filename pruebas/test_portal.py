@@ -3,7 +3,8 @@ import asyncio, os, pathlib, sqlite3, tempfile, unittest
 from unittest import mock
 from aiohttp import CookieJar
 from aiohttp.test_utils import TestClient, TestServer
-from vdi import servicio, web
+from vdi import permisos, servicio, web
+from vdi.almacen import Almacen
 
 
 class Falso:
@@ -150,13 +151,60 @@ class Caso(unittest.IsolatedAsyncioTestCase):
         i = await self.crear(a); await self.hasta(i, "listo")
         self.assertEqual(len((await self.ped(ana, "GET", "estado"))[1]["escritorios"]), 1)
         d = (await self.ped(luis, "GET", "estado"))[1]
-        self.assertEqual(d, {"escritorios": []})
+        self.assertEqual((d["escritorios"], d["plantillas"]), ([], []))
+        for k in ("personas", "categorias", "docencia", "recursos"): self.assertNotIn(k, d)
         for m, r in (("POST", f"escritorios/{i}/apagar"), ("POST", f"escritorios/{i}/restaurar"), ("GET", f"escritorios/{i}/miniatura"), ("GET", f"escritorios/{i}/pantalla")):
             self.assertEqual((await self.ped(luis, m, r, {}))[0], 404, r)
-        for m, r in (("DELETE", f"escritorios/{i}"), ("POST", "escritorios"), ("POST", "personas"), ("POST", "clase"), ("POST", "grupo"), ("POST", "plantillas"), ("GET", "registro"), ("DELETE", f"personas/{l}")):
+        for m, r in (("DELETE", f"escritorios/{i}"), ("POST", "personas"), ("POST", "clase"), ("POST", "grupo"), ("POST", "plantillas"), ("GET", "registro"), ("DELETE", f"personas/{l}")):
             self.assertEqual((await self.ped(ana, m, r, {}))[0], 403, r)
+        propio = dict(nombre="E", plantilla="debian13xfce", ram=1024, cpu=1, red="internet")
+        self.assertEqual((await self.ped(ana, "POST", "escritorios", propio))[0], 400)       # no se la han compartido
+        permisos.compartir(self.p.a, dict(rol="admin"), "plantilla", "debian13xfce", [dict(con="persona", valor=a)])
+        self.assertEqual((await self.ped(ana, "POST", "escritorios", {**propio, "dueno": l}))[0], 400)
+        s, x = await self.ped(ana, "POST", "escritorios", propio); self.assertEqual(s, 201); await self.hasta(x["id"], "apagado")
+        self.assertEqual((await self.ped(ana, "DELETE", "escritorios/" + x["id"]))[0], 200)
         self.assertEqual(self.p.a.escritorio(i)["estado"], "listo")
         self.assertNotIn("uuid", (await self.ped(ana, "GET", "estado"))[1]["escritorios"][0])
+
+    async def entra(self, usuario, rol, grupo="", categoria="general"):
+        pid = self.p.a.crear_persona(usuario, usuario, grupo, rol, "una clave larga", categoria)[0]
+        c = await self.cliente()
+        self.assertEqual((await self.ped(c, "POST", "entrar", dict(usuario=usuario, clave="una clave larga")))[0], 200)
+        return c, pid
+
+    async def test_alcance_por_rol(self):
+        await self.configurar()
+        self.p.a.hacer("INSERT INTO categorias VALUES('otra','Otra','')")
+        doc, d = await self.entra("doc", "docente"); ges, g = await self.entra("ges", "gestor")
+        a, b, c = [self.p.a.crear_persona(*x[:3], "alumno", "una clave larga", x[3])[0] for x in (("a1", "A", "G1", "general"), ("b1", "B", "G2", "general"), ("c1", "C", "G1", "otra"))]
+        self.p.a.hacer("INSERT INTO docencia VALUES(?,'G1')", d)
+        es = {x: await self.crear(x, ram=1024, encender=False) for x in (1, d, a, b, c)}
+        for i in es.values(): await self.hasta(i, "apagado")
+        async def ve(cli): return {e["dueno"] for e in (await self.ped(cli, "GET", "estado"))[1]["escritorios"]}
+        self.assertEqual((await ve(self.admin), await ve(ges), await ve(doc)), ({1, d, a, b, c}, {d, a, b}, {d, a}))
+        self.assertEqual((await self.ped(doc, "POST", f"escritorios/{es[c]}/encender", {}))[0], 404)
+        self.assertEqual((await self.ped(ges, "DELETE", "personas/1"))[0], 404)
+        self.assertEqual((await self.ped(ges, "POST", "personas", dict(usuario="x9", nombre="X", rol="gestor")))[0], 403)
+        self.assertEqual((await self.ped(doc, "POST", f"personas/{b}/clave", {}))[0], 404)
+        self.assertEqual((await self.ped(doc, "POST", f"personas/{a}/clave", {}))[0], 200)
+        base = dict(nombres=["Eva"], plantilla="debian13xfce", ram=1024, cpu=1, red="internet", encender=False)
+        self.assertEqual((await self.ped(doc, "POST", "clase", {**base, "grupo": "G2"}))[0], 403)
+        self.assertEqual((await self.ped(doc, "POST", "clase", {**base, "grupo": "G3"}))[0], 200)
+        with self.assertRaises(Exception): permisos.compartir(self.p.a, self.p.a.uno("SELECT * FROM personas WHERE id=?", d), "plantilla", "x", [dict(con="todos")])
+
+    async def test_migra_desde_la_primera_version(self):
+        ruta = str(pathlib.Path(self.tmp.name) / "v1.db"); v = sqlite3.connect(ruta)
+        v.executescript("""CREATE TABLE personas(id INTEGER PRIMARY KEY, usuario TEXT UNIQUE NOT NULL COLLATE NOCASE, nombre TEXT NOT NULL, grupo TEXT NOT NULL DEFAULT '', rol TEXT NOT NULL CHECK(rol IN('admin','alumno')), clave TEXT NOT NULL, cambiar INTEGER NOT NULL DEFAULT 0, creado REAL NOT NULL);
+          CREATE TABLE plantillas(id TEXT PRIMARY KEY, nombre TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', volumen TEXT NOT NULL, estado TEXT NOT NULL, creado REAL NOT NULL);
+          CREATE TABLE sesiones(huella TEXT PRIMARY KEY, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, caduca REAL NOT NULL);
+          CREATE TABLE escritorios(id TEXT PRIMARY KEY, nombre TEXT NOT NULL, dueno INTEGER NOT NULL REFERENCES personas(id), plantilla TEXT NOT NULL REFERENCES plantillas(id), uuid TEXT UNIQUE NOT NULL, volumen TEXT NOT NULL, ram INTEGER NOT NULL, cpu INTEGER NOT NULL, red TEXT NOT NULL CHECK(red IN('internet','aislada')), estado TEXT NOT NULL, aviso TEXT NOT NULL DEFAULT '', generacion INTEGER NOT NULL DEFAULT 1, creado REAL NOT NULL, visto REAL);
+          INSERT INTO personas VALUES(1,'jefa','Jefa','','admin','x',0,1); INSERT INTO plantillas VALUES('t','T','','v','lista',1);
+          INSERT INTO sesiones VALUES('h',1,9); INSERT INTO escritorios VALUES('e','E',1,'t','u','d',1024,1,'internet','apagado','',1,1,NULL);""")
+        v.close(); a = Almacen(ruta)
+        self.assertEqual((a.uno("SELECT categoria c FROM personas")["c"], a.escritorio("e")["dueno"], len(a.todos("SELECT * FROM sesiones"))), ("general", 1, 1))
+        a.crear_persona("doc", "Doc", "", "docente", "una clave larga")
+        with self.assertRaises(sqlite3.IntegrityError): a.hacer("DELETE FROM personas WHERE id=1")
+        a.db.close(); Almacen(ruta).db.close()
 
     # Escritorios
     async def test_vida(self):
@@ -244,7 +292,7 @@ class Caso(unittest.IsolatedAsyncioTestCase):
         for est, i in ids.items(): self.p.a.marcar(i, est)
         viejo = self.p.a.escritorio(ids["restaurando"])["volumen"]
         self.m.discos.discard(self.p.a.escritorio(ids["creando"])["volumen"]); self.m.discos.add("vdi-plantilla-rota.qcow2")
-        self.p.a.hacer("INSERT INTO plantillas VALUES('rota','R','','vdi-plantilla-rota.qcow2','guardando',0)")
+        self.p.a.hacer("INSERT INTO plantillas(id,nombre,detalle,volumen,estado,creado) VALUES('rota','R','','vdi-plantilla-rota.qcow2','guardando',0)")
         self.p.s.tareas.clear(); await self.cerrar(); await self.abrir()
         await self.hasta(ids["listo"], "listo"); await self.hasta(ids["restaurando"], "apagado"); await self.hasta(ids["guardando"], "listo")
         for _ in range(50):

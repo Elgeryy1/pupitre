@@ -1,21 +1,27 @@
 """Datos del portal: personas, sesiones, plantillas, escritorios y registro. SQLite, un solo proceso."""
-import hashlib, hmac, os, re, secrets, sqlite3, threading, time, uuid
+import hashlib, hmac, json, os, re, secrets, sqlite3, threading, time, uuid
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS personas(
   id INTEGER PRIMARY KEY, usuario TEXT UNIQUE NOT NULL COLLATE NOCASE, nombre TEXT NOT NULL,
-  grupo TEXT NOT NULL DEFAULT '', rol TEXT NOT NULL CHECK(rol IN('admin','alumno')),
-  clave TEXT NOT NULL, cambiar INTEGER NOT NULL DEFAULT 0, creado REAL NOT NULL);
+  grupo TEXT NOT NULL DEFAULT '', rol TEXT NOT NULL CHECK(rol IN('admin','gestor','docente','alumno')),
+  clave TEXT NOT NULL, cambiar INTEGER NOT NULL DEFAULT 0, creado REAL NOT NULL, categoria TEXT NOT NULL DEFAULT 'general',
+  activa INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS sesiones(
   huella TEXT PRIMARY KEY, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, caduca REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS plantillas(
   id TEXT PRIMARY KEY, nombre TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', volumen TEXT NOT NULL,
-  estado TEXT NOT NULL, creado REAL NOT NULL);
+  estado TEXT NOT NULL, creado REAL NOT NULL, dueno INTEGER, activa INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS escritorios(
   id TEXT PRIMARY KEY, nombre TEXT NOT NULL, dueno INTEGER NOT NULL REFERENCES personas(id),
   plantilla TEXT NOT NULL REFERENCES plantillas(id), uuid TEXT UNIQUE NOT NULL, volumen TEXT NOT NULL,
-  ram INTEGER NOT NULL, cpu INTEGER NOT NULL, red TEXT NOT NULL CHECK(red IN('internet','aislada')),
-  estado TEXT NOT NULL, aviso TEXT NOT NULL DEFAULT '', generacion INTEGER NOT NULL DEFAULT 1, creado REAL NOT NULL, visto REAL);
+  ram INTEGER NOT NULL, cpu INTEGER NOT NULL, red TEXT NOT NULL,
+  estado TEXT NOT NULL, aviso TEXT NOT NULL DEFAULT '', generacion INTEGER NOT NULL DEFAULT 1, creado REAL NOT NULL, visto REAL, creador INTEGER);
+CREATE TABLE IF NOT EXISTS categorias(id TEXT PRIMARY KEY, nombre TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '');
+INSERT OR IGNORE INTO categorias VALUES('general','General','');
+CREATE TABLE IF NOT EXISTS docencia(persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, grupo TEXT NOT NULL, PRIMARY KEY(persona,grupo));
+CREATE TABLE IF NOT EXISTS compartido(tipo TEXT NOT NULL, objeto TEXT NOT NULL, con TEXT NOT NULL, valor TEXT NOT NULL DEFAULT '', PRIMARY KEY(tipo,objeto,con,valor));
+CREATE TABLE IF NOT EXISTS ajustes(clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sobrantes(volumen TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS registro(id INTEGER PRIMARY KEY, cuando REAL NOT NULL, quien TEXT NOT NULL, que TEXT NOT NULL);
 """
@@ -69,9 +75,53 @@ class Almacen:
         self.cerrojo = threading.RLock()
         for orden in ("journal_mode=WAL", "synchronous=FULL", "foreign_keys=ON"):
             self.db.execute("PRAGMA " + orden)
+        self._migrar()
         self.db.executescript(ESQUEMA)
+        self.db.execute("PRAGMA user_version=2")
         if ruta != ":memory:":
             os.chmod(ruta, 0o600)
+
+    def _migrar(self):
+        """De la versión 1 (dos roles) a la 2. SQLite no cambia un CHECK: se rehacen las tablas dentro de una transacción."""
+        if self.db.execute("PRAGMA user_version").fetchone()[0] >= 2 or not self.db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='personas'").fetchone():
+            return
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        self.db.execute("PRAGMA legacy_alter_table=ON")
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            for t in ("personas", "plantillas", "escritorios"):
+                cols = ",".join(c[1] for c in self.db.execute(f"PRAGMA table_info({t})"))
+                crear = re.search(rf"CREATE TABLE IF NOT EXISTS {t}\(.*?\);", ESQUEMA, re.S)[0]
+                self.db.execute(f"ALTER TABLE {t} RENAME TO vieja_{t}")
+                self.db.execute(crear)
+                self.db.execute(f"INSERT INTO {t}({cols}) SELECT {cols} FROM vieja_{t}")
+                self.db.execute(f"DROP TABLE vieja_{t}")
+            if self.db.execute("PRAGMA foreign_key_check").fetchone():
+                raise RuntimeError("la base de datos no ha quedado coherente")
+            self.db.execute("PRAGMA user_version=2")
+            self.db.execute("COMMIT")
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
+        self.db.execute("PRAGMA legacy_alter_table=OFF")
+        self.db.execute("PRAGMA foreign_keys=ON")
+
+    def ampliar(self, esquema, columnas):
+        with self.cerrojo:
+            self.db.executescript(esquema)
+            for tabla, nuevas in columnas.items():
+                hay = {c[1] for c in self.db.execute(f"PRAGMA table_info({tabla})")}
+                for nombre, tipo in nuevas.items():
+                    if nombre not in hay:
+                        self.db.execute(f"ALTER TABLE {tabla} ADD COLUMN {nombre} {tipo}")
+
+    def ajuste(self, clave, defecto=None):
+        f = self.uno("SELECT valor FROM ajustes WHERE clave=?", clave)
+        return json.loads(f["valor"]) if f else defecto
+
+    def ajustar(self, clave, valor):
+        self.hacer("INSERT INTO ajustes VALUES(?,?) ON CONFLICT(clave) DO UPDATE SET valor=excluded.valor", clave, json.dumps(valor))
 
     def todos(self, sql, *args):
         with self.cerrojo:
@@ -94,21 +144,21 @@ class Almacen:
     def hay_admin(self):
         return bool(self.uno("SELECT 1 FROM personas WHERE rol='admin'"))
 
-    def crear_persona(self, usuario, nombre, grupo, rol, clave=None):
+    def crear_persona(self, usuario, nombre, grupo, rol, clave=None, categoria="general"):
         usuario = texto(usuario, "el usuario", 32).lower()
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,31}", usuario):
             raise Problema("El usuario solo admite letras sin tilde, números, punto, guion y guion bajo (2 a 32).")
         nombre, grupo = texto(nombre, "el nombre"), texto(grupo or "", "el grupo", 30, vacio=True)
-        if rol not in ("admin", "alumno"):
-            raise Problema("Rol desconocido.")
+        if rol not in ("admin", "gestor", "docente", "alumno") or not self.uno("SELECT 1 FROM categorias WHERE id=?", categoria):
+            raise Problema("Revisa el tipo de cuenta y la categoría.")
         temporal = None
         if clave is None:
             clave = temporal = clave_temporal()
         else:
             validar_clave(clave)
         try:
-            cur = self.hacer("INSERT INTO personas(usuario,nombre,grupo,rol,clave,cambiar,creado) VALUES(?,?,?,?,?,?,?)",
-                             usuario, nombre, grupo, rol, cifrar(clave), int(temporal is not None), time.time())
+            cur = self.hacer("INSERT INTO personas(usuario,nombre,grupo,rol,clave,cambiar,creado,categoria) VALUES(?,?,?,?,?,?,?,?)",
+                             usuario, nombre, grupo, rol, cifrar(clave), int(temporal is not None), time.time(), categoria)
         except sqlite3.IntegrityError:
             raise Problema(f"Ya existe el usuario «{usuario}».", 409)
         return cur.lastrowid, temporal
@@ -133,7 +183,7 @@ class Almacen:
     def comprobar(self, usuario, clave):
         p = self.uno("SELECT * FROM personas WHERE usuario=?", usuario if isinstance(usuario, str) else "")
         valida = coincide(clave if isinstance(clave, str) else "", p["clave"] if p else SENUELO)
-        return p if p and valida else None
+        return p if p and valida and p["activa"] else None
 
     # Sesiones: en disco solo queda la huella
     def abrir_sesion(self, persona):
@@ -145,18 +195,18 @@ class Almacen:
     def de_sesion(self, ficha):
         if not ficha:
             return None
-        return self.uno("SELECT p.* FROM sesiones s JOIN personas p ON p.id=s.persona WHERE s.huella=? AND s.caduca>?",
+        return self.uno("SELECT p.* FROM sesiones s JOIN personas p ON p.id=s.persona WHERE s.huella=? AND s.caduca>? AND p.activa=1",
                         hashlib.sha256(ficha.encode()).hexdigest(), time.time())
 
     def cerrar_sesion(self, ficha):
         self.hacer("DELETE FROM sesiones WHERE huella=?", hashlib.sha256((ficha or "").encode()).hexdigest())
 
     # Escritorios
-    def nuevo_escritorio(self, nombre, dueno, plantilla, ram, cpu, red, prefijo):
+    def nuevo_escritorio(self, nombre, dueno, plantilla, ram, cpu, red, prefijo, creador=None):
         i = uuid.uuid4().hex[:12]
-        self.hacer("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado) "
-                   "VALUES(?,?,?,?,?,?,?,?,?,'creando',?)",
-                   i, nombre, dueno, plantilla, str(uuid.uuid4()), f"{prefijo}-{i}-g1.qcow2", ram, cpu, red, time.time())
+        self.hacer("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado,creador) "
+                   "VALUES(?,?,?,?,?,?,?,?,?,'creando',?,?)",
+                   i, nombre, dueno, plantilla, str(uuid.uuid4()), f"{prefijo}-{i}-g1.qcow2", ram, cpu, red, time.time(), creador)
         return self.escritorio(i)
 
     def escritorio(self, i):

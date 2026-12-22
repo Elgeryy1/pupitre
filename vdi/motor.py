@@ -5,7 +5,8 @@ from xml.sax.saxutils import escape
 import libvirt, libvirt_qemu
 
 libvirt.registerErrorHandler(lambda *_: None, None)
-POZO, RED, FILTRO = "vdi", "vdi", "vdi-alumno"
+# Red y filtro propios en las instancias de prueba, para no tocar los del portal en uso.
+POZO, RED, FILTRO = "vdi", os.environ.get("VDI_RED", "vdi"), os.environ.get("VDI_FILTRO", "vdi-alumno")
 CARPETA = "/var/lib/libvirt/images/vdi"
 PUERTA = "10.77.0.1"
 PRIVADAS = [("0.0.0.0", 8), ("10.0.0.0", 8), ("100.64.0.0", 10), ("127.0.0.0", 8), ("169.254.0.0", 16),
@@ -48,6 +49,8 @@ def mac(identidad):
 
 
 def xml_dominio(e, nombre, disco, base):
+    cadena = "<backingStore/>" if not base else (
+        f"<backingStore type='file'><format type='qcow2'/><source file='{escape(base)}'/><backingStore/></backingStore>")
     # VNC sin «keymap»: con él, QEMU ignora la posición física de la tecla y se pierden las tildes muertas.
     # Rutas y no nombres de volumen: con «volume», el perfil de AppArmor no incluye el disco base.
     red = "" if e["red"] == "aislada" else (
@@ -59,7 +62,7 @@ def xml_dominio(e, nombre, disco, base):
 <cpu mode='host-passthrough'/><clock offset='utc'><timer name='rtc' tickpolicy='catchup'/><timer name='hpet' present='no'/></clock>
 <on_poweroff>destroy</on_poweroff><on_reboot>restart</on_reboot><on_crash>destroy</on_crash>
 <devices><disk type='file' device='disk'><driver name='qemu' type='qcow2' cache='none' discard='unmap'/>
-<source file='{escape(disco)}'/><backingStore type='file'><format type='qcow2'/><source file='{escape(base)}'/><backingStore/></backingStore>
+<source file='{escape(disco)}'/>{cadena}
 <target dev='vda' bus='virtio'/></disk>{red}
 <graphics type='vnc' sharePolicy='force-shared'><listen type='none'/></graphics><video><model type='virtio' heads='1' primary='yes'/></video>
 <input type='tablet' bus='usb'/><channel type='unix'><target type='virtio' name='org.qemu.guest_agent.0'/></channel>
@@ -70,6 +73,7 @@ def xml_dominio(e, nombre, disco, base):
 class Motor:
     def __init__(self, prefijo="vdi"):
         self.prefijo, self._c, self._cerrojo = prefijo, None, threading.Lock()
+        self.adornos = []                   # cada parte puede retocar aquí el XML del dominio
 
     @property
     def c(self):
@@ -158,7 +162,10 @@ class Motor:
             v = self.pozo().storageVolLookupByName(e["volumen"])
             base = ElementTree.fromstring(v.XMLDesc()).findtext("backingStore/path")
             try:
-                self.c.createXML(xml_dominio(e, f"{self.prefijo}-{e['id']}-g{e['generacion']}", v.path(), base), 0)
+                raiz = ElementTree.fromstring(xml_dominio(e, f"{self.prefijo}-{e['id']}-g{e['generacion']}", v.path(), base))
+                for f in self.adornos:
+                    f(e, raiz)
+                self.c.createXML(ElementTree.tostring(raiz, encoding="unicode"), 0)
             except libvirt.libvirtError:
                 if self.dominio(e["uuid"]) is None:   # sin efecto observado: el fallo es real
                     raise
