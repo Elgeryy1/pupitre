@@ -3,7 +3,7 @@ import asyncio, contextlib, functools, hmac, json, logging, os, pathlib, secrets
 from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 from . import partes, permisos
-from .almacen import Almacen, Problema, clave_temporal, coincide
+from .almacen import EXTERNA, Almacen, Problema, clave_temporal, coincide
 from .motor import Motor
 from .servicio import CPUS, RAMS, Servicio
 
@@ -13,6 +13,8 @@ GALLETA = "vdi_sesion"
 BASE = "base-debian13-xfce-1.qcow2"
 PORTAL = web.AppKey("portal", object)
 PERSONA = web.RequestKey("persona", object)
+MOTIVO = web.RequestKey("motivo", object)       # por qué no se le deja, si se sabe
+API = web.RequestKey("api", bool)               # llega con una clave de API, no con la sesión del navegador
 CABECERAS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
                                "connect-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
@@ -21,7 +23,7 @@ CABECERAS = {
 
 
 class Freno:
-    """Tras varios fallos seguidos, espera creciente por usuario y por dirección."""
+    """Tras varios fallos seguidos, espera creciente por usuario y por dirección. Una hora sin fallos lo borra."""
     def __init__(self):
         self.f = {}
 
@@ -32,13 +34,19 @@ class Freno:
         if len(self.f) > 5000:
             self.f.clear()
         for c in claves:
-            n = self.f.get(c, (0, 0))[0] + 1
+            n, hasta = self.f.get(c, (0, 0, 0))[0] + 1, self.f.get(c, (0, 0, 0))[2]
+            if time.monotonic() - hasta > 3600:
+                n = 1
             limite = 30 if c.startswith("ip:") else 5      # un aula entera puede salir por una sola dirección
-            self.f[c] = (n, time.monotonic() + (min(300, 2 ** min(9, n - limite + 1)) if n >= limite else 0))
+            self.f[c] = (n, time.monotonic() + (min(300, 2 ** min(9, n - limite + 1)) if n >= limite else 0), time.monotonic())
 
     def acierto(self, *claves):
         for c in claves:
             self.f.pop(c, None)
+
+
+def segura(r):
+    return r.secure or r.headers.get("X-Forwarded-Proto") == "https"
 
 
 def publica(p):
@@ -57,7 +65,7 @@ async def cuerpo(r):
 
 class Portal:
     def __init__(self, datos, servicio):
-        self.datos, self.s, self.a, self.m = datos, servicio, servicio.a, servicio.m
+        self.datos, self.s, self.a, self.m, self.tls = datos, servicio, servicio.a, servicio.m, None
         self.freno, self.cifrado, self.fotos = Freno(), asyncio.Semaphore(2), {}
         self.carpeta = datos / "capturas"
         self.carpeta.mkdir(mode=0o700, exist_ok=True)
@@ -81,11 +89,30 @@ class Portal:
         async with self.cifrado:
             return await asyncio.to_thread(f, *args)
 
-    def con_sesion(self, r, persona):
-        res = web.json_response({"ok": True})
+    def con_sesion(self, r, persona, res=None):
+        """Siempre una sesión nueva: la que trajera el navegador se cierra."""
+        self.a.cerrar_sesion(r.cookies.get(GALLETA))
+        res = res or web.json_response({"ok": True})
         res.set_cookie(GALLETA, self.a.abrir_sesion(persona), max_age=12 * 3600, httponly=True, samesite="Strict", path="/",
-                       secure=r.headers.get("X-Forwarded-Proto") == "https")
+                       secure=segura(r))
         return res
+
+    def persona_de(self, r):
+        """Quién hace la petición, por su clave de API o por su sesión. Si algo le impide usar el portal, nadie."""
+        ficha = r.headers.get("Authorization", "")
+        r[API] = ficha[:7].lower() == "bearer "
+        if r[API]:
+            p = next((y for x in self.partes if (y := x.portador(ficha[7:].strip()))), None)
+        else:
+            p = self.a.de_sesion(r.cookies.get(GALLETA))
+        r[MOTIVO] = self.bloqueo(p) if p else None
+        return None if r[MOTIVO] else p
+
+    def bloqueo(self, p):
+        return next((y for x in self.partes if (y := x.bloqueo(p))), None)
+
+    def pendiente(self, p):
+        return next((y for x in self.partes if (y := x.pendiente(p))), None)
 
     def anotar(self, r, que):
         self.a.anotar(r[PERSONA]["usuario"], que)
@@ -93,7 +120,7 @@ class Portal:
     # Acceso
     async def yo(self, r):
         p = r[PERSONA]
-        return web.json_response({"configurado": self.a.hay_admin(), "persona": publica(p) if p else None})
+        return web.json_response({"configurado": self.a.hay_admin(), "persona": publica(p) if p else None, "pendiente": self.pendiente(p) if p else None})
 
     async def configurar(self, r):
         d = await cuerpo(r)
@@ -117,11 +144,18 @@ class Portal:
         falta = self.freno.espera(*claves)
         if falta:
             raise Problema(f"Demasiados intentos. Espera {int(falta) + 1} segundos.", 429)
-        p = await self.con_cifrado(self.a.comprobar, u, d.get("clave"))
+        clave = d.get("clave") if isinstance(d.get("clave"), str) and len(d["clave"]) <= 1024 else ""
+        p = await self.con_cifrado(self.a.comprobar, u, clave)
+        if p and p["rol"] != "admin" and self.a.ajuste("solo_externos"):
+            p = None                        # administración entra siempre con su contraseña: si no, un proveedor caído la dejaría fuera
+        for x in self.partes:
+            p = p or await x.identificar(u, clave)
         if not p:
             self.freno.fallo(*claves)
             raise Problema("Usuario o contraseña incorrectos.", 401)
         self.freno.acierto(claves[0])
+        if self.bloqueo(p):
+            raise Problema(self.bloqueo(p), 503)
         self.a.anotar(p["usuario"], "Entra")
         return self.con_sesion(r, p["id"])
 
@@ -133,6 +167,8 @@ class Portal:
 
     async def clave(self, r):
         d, p = await cuerpo(r), r[PERSONA]
+        if p["clave"] == EXTERNA:
+            raise Problema("Entras con una cuenta externa. Su contraseña se cambia donde te la dieron.", 409)
         marca = "clave:" + p["usuario"]
         if self.freno.espera(marca):
             raise Problema("Demasiados intentos. Espera un momento.", 429)
@@ -325,7 +361,7 @@ class Portal:
         (self.carpeta / (i + ".jpg")).unlink(missing_ok=True)
 
     async def pantalla(self, r):
-        e, ficha, pid = self.suyo(r), r.cookies.get(GALLETA), r[PERSONA]["id"]
+        e, pid = self.suyo(r), r[PERSONA]["id"]
         if self.s.mirando.get(e["id"], 0) >= 6:
             raise Problema("Hay demasiadas conexiones a este escritorio.", 429)
         fd = await asyncio.to_thread(self.m.pantalla, e["uuid"])
@@ -358,7 +394,7 @@ class Portal:
         async def permiso():
             while True:                         # cerrar sesión o perder la cuenta corta también la pantalla
                 await asyncio.sleep(5)
-                p, x = self.a.de_sesion(ficha), self.a.escritorio(e["id"])
+                p, x = self.persona_de(r), self.a.escritorio(e["id"])
                 if not p or not x or not permisos.alcanza(self.a, p, x["dueno"]):
                     return
         tareas = [asyncio.create_task(f()) for f in (hacia_navegador, hacia_maquina, permiso)]
@@ -380,12 +416,17 @@ def solo(rol, f):
     async def g(r):
         p = r[PERSONA]
         if not p:
-            raise Problema("Entra con tu cuenta.", 401)
+            raise Problema(r[MOTIVO] or "Entra con tu cuenta.", 503 if r[MOTIVO] and r[API] else 401)
         if p["cambiar"] and f.__name__ != "clave":
             raise Problema("Cambia antes tu contraseña.", 403)
+        if not getattr(f, "previa", f.__name__ == "clave") and (falta := r.app[PORTAL].pendiente(p)):
+            err = Problema("Hay algo que debes aceptar en el portal antes de seguir.", 403)
+            err.mas = {"pendiente": falta}
+            raise err
         if not permisos.al_menos(p, rol):
             raise Problema("No tienes permiso.", 403)
         return await f(r)
+    g.rol = rol
     return g
 
 
@@ -393,9 +434,12 @@ def solo(rol, f):
 async def guardia(request, handler):
     r = request
     api = r.path.startswith("/api/")
-    r[PERSONA] = r.app[PORTAL].a.de_sesion(r.cookies.get(GALLETA)) if api else None
+    r[PERSONA] = r[MOTIVO] = None
     try:
-        if api and (r.method not in ("GET", "HEAD") or r.path.endswith("/pantalla")):
+        if api:
+            r[PERSONA] = r.app[PORTAL].persona_de(r)
+        # Una clave de API no la manda el navegador por su cuenta: no hay petición cruzada que temer.
+        if api and not r[API] and not getattr(r.match_info.handler, "de_fuera", False) and (r.method not in ("GET", "HEAD") or r.path.endswith("/pantalla")):
             origen = r.headers.get("Origin")
             if not origen or urlsplit(origen).netloc != r.host:
                 raise Problema("Origen no permitido.", 403)
@@ -403,7 +447,7 @@ async def guardia(request, handler):
                 raise Problema("Petición no válida.", 415)
         return await handler(r)
     except Problema as err:
-        return web.json_response({"error": str(err)}, status=err.codigo)
+        return web.json_response({"error": str(err), **getattr(err, "mas", {})}, status=err.codigo)
     except (web.HTTPException, ConnectionResetError):
         raise
     except Exception:
@@ -413,6 +457,9 @@ async def guardia(request, handler):
 
 async def cabeceras(r, res):
     res.headers.update(CABECERAS)
+    tls = r.app[PORTAL].tls
+    if tls and tls.hsts and r.secure:
+        res.headers["Strict-Transport-Security"] = "max-age=2592000"
     res.headers.setdefault("Cache-Control", "no-store" if r.path.startswith("/api/") else "no-cache")
 
 
@@ -422,11 +469,12 @@ def pagina(nombre):
     return f
 
 
-def montar(datos, motor=None, **opciones):
+def montar(datos, motor=None, tls=None, **opciones):
     datos = pathlib.Path(datos)
     datos.mkdir(mode=0o700, parents=True, exist_ok=True)
     s = Servicio(Almacen(str(datos / "portal.db")), motor or Motor(), **opciones)
     p = Portal(datos, s)
+    p.tls = tls
     app = web.Application(middlewares=[guardia], client_max_size=256 * 1024)
     app[PORTAL] = p
     app.on_response_prepare.append(cabeceras)

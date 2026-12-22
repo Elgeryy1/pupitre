@@ -1,5 +1,5 @@
 import { adorno, colorDe, icono, portada } from "./dibujos.js";
-import { ROL, ROLES, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, fijar, formulario, ganchos, gb, h, intentar, junta, llano, logo, menuDe, pedir, pintar, redondo, refrescar, yo } from "./nucleo.js";
+import { ROL, ROLES, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, fijar, formulario, ganchos, gb, h, intentar, junta, llano, logo, menuDe, pedir, pintar, puerta, nuevaClave, redondo, refrescar, repetida, yo } from "./nucleo.js";
 import "./partes/indice.js";
 let huella = "", reloj = 0, registro = null;
 let vista = localStorage.getItem("vista") === "tabla" ? "tabla" : "tarjetas", texto = "", orden = ["", 1];
@@ -7,9 +7,6 @@ const filtros = new Set();
 const fotos = new Map();
 
 // Puerta de entrada
-const puerta = (titulo, texto, f, mas) => { document.title = titulo + " · Pupitre"; app.replaceChildren(h("div", { class: "puerta" }, h("div", { class: "arte" }, portada("pupitre-entrada", 0)), h("div", { class: "dentro" }, h("div", { class: "caja" }, logo(), h("h1", {}, titulo), texto && h("p", { class: "tenue" }, texto), f, mas || "")))); f.querySelector("input")?.focus(); };
-const nuevaClave = { type: "password", minlength: 10, autocomplete: "new-password", ayuda: "Al menos 10 caracteres." };
-function repetida(d, a, b) { if (d[a] !== d[b]) throw new Error("Las dos contraseñas no coinciden."); }
 
 async function iniciar() {
   clearTimeout(reloj); fijar({ datos: null }); huella = "";
@@ -24,6 +21,7 @@ async function iniciar() {
       ["clave", "Contraseña", nuevaClave], ["otra", "Repite la contraseña", { type: "password", autocomplete: "new-password" }],
     ], "Crear cuenta y entrar", async (d) => { repetida(d, "clave", "otra"); await api("configurar", "POST", d); await iniciar(); }));
   }
+  for (const f of ganchos.puerta) if (await f(r)) return;
   if (!yo) {
     const mas = h("div", { class: "entrada-mas" });
     Promise.all(ganchos.entrada.map((f) => f().catch(() => null))).then((l) => mas.append(...l.flat(3).filter(Boolean)));

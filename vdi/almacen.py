@@ -60,6 +60,7 @@ def texto(valor, campo, maximo=60, vacio=False):
     return valor
 
 
+EXTERNA = "externa$$"       # cuenta sin contraseña propia: entra con un proveedor. No coincide con ninguna
 SENUELO = cifrar(secrets.token_hex(8))
 SILABAS = [c + v for c in "bdfglmnprstz" for v in "aeiou"]
 

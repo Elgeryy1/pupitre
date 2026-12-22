@@ -21,6 +21,11 @@ class Parte:
     def antes_de_encender(self, e): pass                # cuotas, reservas, mantenimiento
     def al_cambiar(self, e, antes): pass                # e["estado"] acaba de cambiar desde «antes»
     def al_borrar(self, e): pass                        # la fila todavía existe
+    async def identificar(self, usuario, clave): return None  # otra forma de comprobar usuario y contraseña: devuelve la persona
+    def portador(self, ficha): return None              # persona de una clave de API, o None
+    def bloqueo(self, persona): return None             # texto si ahora no puede usar el portal. Se mira en cada petición: barato
+    def pendiente(self, persona): return None           # nombre de algo que debe hacer antes de seguir («condiciones»). Igual de barato
+    def al_mudar(self, de, a): pass                     # todo lo de la persona «de» pasa a «a», dentro de una transacción
     def dominio(self, e, raiz): pass                    # retoca el XML de libvirt (ElementTree) antes de encender. Corre en otro hilo
     async def abrir(self): pass                         # al arrancar el portal
     async def cerrar(self): pass

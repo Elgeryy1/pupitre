@@ -1,5 +1,6 @@
 import logging, os
 from aiohttp import web
+from . import tls
 from .motor import Motor
 from .web import montar
 
@@ -8,7 +9,11 @@ os.umask(0o077)
 e = os.environ.get
 
 
-async def app():
-    return montar(e("VDI_DATOS", os.path.expanduser("~/vdi/datos")), Motor(e("VDI_PREFIJO", "vdi")), ram_max=int(e("VDI_RAM_MAX", "16384")))
+datos, escucha = e("VDI_DATOS", os.path.expanduser("~/vdi/datos")), e("VDI_ESCUCHA", "127.0.0.1")
+cifrado = tls.desde_entorno(e, datos, escucha)
 
-web.run_app(app(), host=e("VDI_ESCUCHA", "127.0.0.1"), port=int(e("VDI_PUERTO", "8088")), access_log=None, shutdown_timeout=5)
+
+async def app():
+    return montar(datos, Motor(e("VDI_PREFIJO", "vdi")), ram_max=int(e("VDI_RAM_MAX", "16384")), tls=cifrado)
+
+web.run_app(app(), host=escucha, port=int(e("VDI_PUERTO", "8088")), ssl_context=cifrado and cifrado.ctx, access_log=None, shutdown_timeout=5)
