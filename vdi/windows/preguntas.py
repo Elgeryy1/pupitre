@@ -30,7 +30,8 @@ $p=[Diagnostics.Process]::Start($i);$p.StandardInput.Close();$s=$p.StandardOutpu
 if($p.WaitForExit([int]$a[1]*1000)){$c=$p.ExitCode}else{taskkill /T /F /PID $p.Id 2>&1|Out-Null;$c=124}
 if($s.Wait(2000)){$t=$s.Result;[Console]::Write($t.Substring(0,[Math]::Min($t.Length,[int]$a[2])))}
 if($c -lt 0 -or $c -gt 255){$c=1};exit $c"""
-DENTRO = "[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false;$ProgressPreference='SilentlyContinue'\n& {\n%s\n} 2>&1|Out-String -Width 400\nif($LASTEXITCODE -ne $null){exit $LASTEXITCODE}elseif($Error.Count){exit 1}\n"
+# Como en bash, el código es el de lo último que se ejecuta: un error ya tratado a mitad no cuenta.
+DENTRO = "[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false;$ProgressPreference='SilentlyContinue';$global:fin=1\n& {\n%s\n$global:fin=if($?){0}elseif($LASTEXITCODE){$LASTEXITCODE}else{1}\n} 2>&1|Out-String -Width 400\nexit $global:fin\n"
 
 
 def suelta(inv, orden, segundos, tope):
