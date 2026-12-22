@@ -94,6 +94,10 @@ with sync_playwright() as pw:
     x.p.evaluate("() => { copiado = 'hola'; dispatchEvent(new Event('focus')); document.getElementById('pantalla').dispatchEvent(new Event('pointerenter')); }"); x.p.wait_for_timeout(300)
     ok("donde el navegador pregunta cada vez (Firefox, Safari) no se lee solo", x.p.evaluate("leidas") == 0, str(x.p.evaluate("leidas")))
 
+    # Abrir uno con otro programa no cambia cómo se abren los demás
+    x = Portal(nav, visores=["navegador", "rdp"]).abrir(); conectada(x); x.p.click("#opciones"); x.p.click("#otros-botones button"); x.p.wait_for_timeout(400)
+    claves = x.p.evaluate("Object.keys(localStorage).filter((k) => k.startsWith('visor-'))"); ok("la forma de abrir se recuerda por escritorio", claves == ["visor-1-a"], str(claves))
+
     # iPhone: no hay pantalla completa para una página
     x = Portal(nav, "Object.defineProperty(document, 'fullscreenEnabled', { value: false });").abrir(); conectada(x)
     ok("sin pantalla completa no se enseña el botón", not x.p.locator("#completa").is_visible())
