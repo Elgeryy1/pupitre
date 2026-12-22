@@ -1,6 +1,6 @@
 """El aula con navegador y máquinas reales: tres escritorios de 1 GB. Antes: RAM=3072 bash pruebas/instancia.sh nueva clase 8096
 Las claves se generan aquí y no se muestran."""
-import io, os, pathlib, secrets, sqlite3, sys, time, zipfile
+import re, io, os, pathlib, secrets, sqlite3, sys, time, zipfile
 from playwright.sync_api import sync_playwright, expect
 INST, PUERTO = os.environ.get("INSTANCIA", "clase"), os.environ.get("PUERTO", "8096")
 URL, DATOS, FOTOS = f"http://127.0.0.1:{PUERTO}", pathlib.Path.home() / "vdi/instancias" / INST, pathlib.Path.home() / "vdi/fotos" / INST
@@ -138,7 +138,7 @@ with sync_playwright() as pw:
     d.locator(".util details.menu summary").click(); foto(d, "28-menu"); d.get_by_role("button", name="Eliminar el despliegue").click(); d.get_by_role("button", name="Eliminar todo").click(); expect(d.locator(".tarjeta")).to_have_count(1, timeout=30000); ok("eliminar se lleva solo lo suyo", len(filas("SELECT id FROM escritorios")) == 2)
 
     # Restaurar en bloque se lleva la carpeta: vuelve a repartirse sola. Y un plazo que vence con José sin entregar
-    vm(ana["uuid"], "touch /home/alumno/mio"); d.get_by_role("link", name="Gestionar").click(); d.locator(".util details.menu summary").click(); d.get_by_role("button", name="Restaurar todos").click(); d.locator("dialog[open]").get_by_role("button", name="Restaurar", exact=True).click()
+    vm(ana["uuid"], "touch /home/alumno/mio"); d.get_by_role("link", name="Gestionar").click(); d.locator(".util details.menu summary").click(); d.get_by_role("button", name="Restaurar todos").click(); d.locator("dialog[open]").get_by_role("button", name=re.compile("estaurar$")).click()
     hasta(lambda: len(filas("SELECT 1 FROM escritorios WHERE estado IN('listo','apagado') AND generacion>1")) == 2, 60)
     for q, e in ((A, ana), (J, jose)): pide(q, f"escritorios/{e['id']}/encender", {})
     ok("restaurar en bloque borra lo suyo y repite el reparto", hasta(lambda: all("enunciado.txt" in (vm(e["uuid"], f"ls '{carpeta}' 2>/dev/null") or "") for e in (ana, jose)), 60) and "mio" not in vm(ana["uuid"], "ls /home/alumno").split())
