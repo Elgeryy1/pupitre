@@ -1,6 +1,7 @@
 """Lo que comparten las pruebas reales de visores: instancia configurada, un escritorio propio y un cliente SPICE mínimo."""
-import json, os, pathlib, secrets, socket, sqlite3, struct, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import json, os, pathlib, secrets, socket, sqlite3, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1]))
+import libvirt
 from vdi.motor import Motor
 INST, PUERTO = os.environ.get("INSTANCIA", "visores"), os.environ.get("PUERTO", "8095")
 URL, DATOS, FOTOS = f"http://127.0.0.1:{PUERTO}", pathlib.Path.home() / "vdi/instancias" / INST, pathlib.Path.home() / "vdi/fotos" / INST
@@ -72,7 +73,14 @@ def escritorio(a, nombre="Pruebas", **mas):
 
 
 def vm(i, orden, s=20):
-    r = m.orden(fila(i)["uuid"], "/bin/bash", ["-c", orden], s)
+    for vez in range(5):                    # el agente atiende de uno en uno y el portal también lo usa
+        try:
+            r = m.orden(fila(i)["uuid"], "/bin/bash", ["-c", orden], s)
+            break
+        except libvirt.libvirtError:
+            if vez == 4:
+                raise
+            time.sleep(1)
     return r[1].decode(errors="replace").strip() if r else None
 
 
@@ -151,6 +159,22 @@ class Canal:
                 self.mandar(3, d[:12])
             else:
                 return tipo, d
+
+    def leer_siempre(self):
+        """Lee en otro hilo y guarda los tamaños de superficie. Un cliente SPICE que no lee llega a parar la máquina."""
+        self.tamanos, self.tipos = [], {}
+
+        def f():
+            try:
+                while True:
+                    x = self.recibir(3600)
+                    if x:
+                        self.tipos[x[0]] = self.tipos.get(x[0], 0) + 1
+                        if x[0] == 314:
+                            self.tamanos.append(struct.unpack_from("<III", x[1])[1:])
+            except (OSError, ValueError):
+                self.tipos["fin"] = time.time()
+        threading.Thread(target=f, daemon=True).start()
 
     def hasta(self, tipo, s=10):
         fin = time.time() + s

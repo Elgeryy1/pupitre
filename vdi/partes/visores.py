@@ -20,11 +20,32 @@ QEMU = "http://libvirt.org/schemas/domain/qemu/1.0"
 ElementTree.register_namespace("qemu", QEMU)
 
 
+# Pantallas de la 2 en adelante. QEMU solo las enciende si lo pide un agente SPICE de verdad, y aquí ese canal es del portapapeles:
+# se dan por conectadas desde dentro. Solo en los escritorios Linux de la plantilla. Argumentos: «ancho alto x y» de cada pantalla, o ceros.
+MAS_PANTALLAS = r"""
+x() { runuser -u alumno -- env DISPLAY=:0 XAUTHORITY=/home/alumno/.Xauthority xrandr "$@"; }
+a="--output Virtual-1 --preferred --pos $3x$4"; n=2; shift 4
+while [ $# -ge 4 ]; do
+  s=$(ls -d /sys/class/drm/card*-Virtual-$n 2>/dev/null | head -1); o=Virtual-$n; n=$((n+1))
+  [ -n "$s" ] || break
+  if [ $1 = 0 ]; then
+    if [ "$(cat $s/status)" = connected ]; then x --output $o --off; echo detect > $s/status; fi
+  else
+    if [ "$(cat $s/status)" != connected ]; then echo on > $s/status; sleep 0.5; fi
+    m=pupitre-$1x$2; x --newmode $m $((($1+160)*($2+30)*60/1000000)) $1 $(($1+48)) $(($1+80)) $(($1+160)) $2 $(($2+3)) $(($2+8)) $(($2+30)) 2>/dev/null
+    x --addmode $o $m; a="$a --output $o --mode $m --pos $3x$4"
+  fi
+  shift 4
+done
+# El gestor de pantallas de Xfce recoloca por su cuenta al ver una nueva: se repite cuando ya ha acabado.
+x $a; sleep 2; x $a"""
+
+
 class Paso:
     """Permiso de un archivo .vv o .rdp: poco tiempo para usarlo y, después, solo mientras dure su sesión."""
     def __init__(self, tipo, e, vale):
         self.tipo, self.e, self.vale, self.caduca = tipo, e, vale, time.monotonic() + ESPERA
-        self.ip, self.escritores, self.vivo = None, set(), False
+        self.ip, self.escritores, self.vivo, self.medidas, self.midiendo = None, set(), False, None, None
 
     def cortar(self):
         for x in list(self.escritores):
@@ -355,12 +376,29 @@ class Modulo(Parte):
 
         async def abrir_rfb():
             return await rfb.Rfb.abrir(await self.abrir_grafico(x.e, "vnc"), rfb.PORTAPAPELES, rfb.TAMANO)
+        varias = principal and self.propio(self.a.escritorio(x.e["id"]))["pantallas"] > 1
         x.escritores.add(me)
         try:
-            await self.atender(x, escribe, principal, lambda: spice.unir((lee, escribe), (ml, me), saludo, spice.Agente(abrir_rfb) if principal else None))
+            await self.atender(x, escribe, principal, lambda: spice.unir((lee, escribe), (ml, me), saludo, spice.Agente(abrir_rfb, varias and (lambda pide: self.medir_mas(x, pide))) if principal else None))
         finally:
             x.escritores.discard(me)
             me.close()
+            if varias:
+                self.medir_mas(x, [])               # el navegador solo enseña la primera: que no queden ventanas en las otras
+
+    def medir_mas(self, x, pide):
+        """Ajusta las pantallas adicionales. Al mover ventanas llegan muchas órdenes seguidas: solo cuenta la última."""
+        x.medidas = [v for w in range(4) for v in ((pide[w][0] & ~7, *pide[w][1:]) if w < len(pide) and pide[w] else (0, 0, 0, 0))]
+
+        async def aplicar():
+            while x.medidas is not None:
+                v, x.medidas = x.medidas, None
+                await asyncio.sleep(0.4)
+                if x.medidas is None:
+                    with contextlib.suppress(libvirt.libvirtError, KeyError, ValueError):       # sin agente dentro, se queda como está
+                        await asyncio.to_thread(self.m.orden, x.e["uuid"], "/bin/sh", ["-c", MAS_PANTALLAS, "sh", *(str(max(0, n)) for n in v)], 10)
+        if not x.midiendo or x.midiendo.done():
+            x.midiendo = asyncio.create_task(aplicar())
 
     async def canal_rdp(self, lee, escribe):
         cab = await asyncio.wait_for(lee.readexactly(4), 10)

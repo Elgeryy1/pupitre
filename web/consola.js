@@ -1,4 +1,5 @@
 import RFB from "./novnc/core/rfb.js";
+import Deflator from "./novnc/core/deflator.js";
 import { icono } from "./dibujos.js";
 import { descargar, dialogo, h } from "./nucleo.js";
 import { preparar } from "./partes/consola.js";
@@ -101,6 +102,13 @@ $("pantalla").addEventListener("pointerdown", () => { if (panelAbierto()) panel(
 
 // Portapapeles
 let ultimo = "";
+// noVNC entrega el texto con finales de línea de Windows y un cero al final, y QEMU los pega tal cual en el escritorio. Se envía limpio.
+RFB.messages.extendedClipboardProvide = (sock, _, [texto]) => {
+  const t = new TextEncoder().encode(texto.replace(/\r\n?/g, "\n")), d = new Uint8Array(4 + t.length);
+  new DataView(d.buffer).setUint32(0, t.length); d.set(t, 4);
+  const z = new Deflator().deflate(d), m = new Uint8Array(4 + z.length); m[0] = 0x10; m[3] = 1; m.set(z, 4);
+  RFB.messages.clientCutText(sock, m, true);
+};
 const auto = () => isSecureContext && !!navigator.clipboard && $("auto").checked && propio() && !$("mirar").checked;
 $("auto").checked = guardado("auto", "1") === "1"; $("auto").onchange = () => guardar("auto", $("auto").checked ? "1" : "");
 $("auto-caja").hidden = !isSecureContext; $("auto-no").hidden = isSecureContext;

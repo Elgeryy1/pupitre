@@ -39,10 +39,11 @@ def canal(cuerpo):
     return cuerpo[4]
 
 
-async def copiar(lee, escribe):
+async def copiar(lee, escribe, espera=None):
+    """Con «espera», corta si el otro lado deja de leer: QEMU se para entero mientras un programa SPICE no recoge su imagen."""
     while dato := await lee.read(65536):
         escribe.write(dato)
-        await escribe.drain()
+        await asyncio.wait_for(escribe.drain(), espera)
 
 
 async def unir(cliente, maquina, saludo, agente=None):
@@ -55,7 +56,7 @@ async def unir(cliente, maquina, saludo, agente=None):
     if agente and mini:
         ida, vuelta = agente.del_cliente(cl, me), agente.de_la_maquina(ml, ce)
     else:
-        ida, vuelta = copiar(cl, me), copiar(ml, ce)
+        ida, vuelta = copiar(cl, me), copiar(ml, ce, 8)
     tareas = [asyncio.create_task(x) for x in (ida, vuelta)]
     if agente and mini:
         tareas.append(asyncio.create_task(agente.del_escritorio()))
@@ -65,7 +66,7 @@ async def unir(cliente, maquina, saludo, agente=None):
         for t in tareas:
             t.cancel()
         for r in await asyncio.gather(*tareas, return_exceptions=True):
-            if isinstance(r, Exception) and not isinstance(r, (ConnectionError, asyncio.IncompleteReadError)):
+            if isinstance(r, Exception) and not isinstance(r, (ConnectionError, asyncio.IncompleteReadError, asyncio.TimeoutError)):
                 log.warning("canal SPICE: %r", r)
 
 
@@ -94,7 +95,7 @@ class Agente:
             if tipo == INIT and largo >= 32:
                 dato = dato[:16] + struct.pack("<II", 1, 10) + dato[24:]      # «hay agente»: somos nosotros
             ce.write(cab + dato)
-            await ce.drain()
+            await asyncio.wait_for(ce.drain(), 8)
 
     async def del_cliente(self, cl, me):
         me.write(await cl.readexactly(4 + 128))         # mecanismo y contraseña cifrada: QEMU no la mira

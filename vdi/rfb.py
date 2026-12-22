@@ -9,7 +9,7 @@ MAX_TEXTO, FREC, CANALES = 2**20, 48000, 2
 
 class Rfb:
     def __init__(self, lee, escribe):
-        self.lee, self.escribe, self.pantallas = lee, escribe, b""
+        self.lee, self.escribe = lee, escribe
 
     @classmethod
     async def abrir(cls, fd, *extras):
@@ -54,13 +54,13 @@ class Rfb:
         self._cortar(PIDE | TEXTO)
 
     def dar_texto(self, texto):
-        b = texto.encode()[:MAX_TEXTO].decode("utf-8", "ignore").encode() + b"\0"
+        b = texto.encode()[:MAX_TEXTO].decode("utf-8", "ignore").encode()            # sin el cero final: QEMU lo pegaría tal cual
         self._cortar(DA | TEXTO, zlib.compress(struct.pack(">I", len(b)) + b))
 
     def medir(self, ancho, alto):
         """Pide al escritorio ese tamaño de pantalla, como hace el navegador."""
-        if self.pantallas:
-            self.escribe.write(struct.pack(">BxHHBx", 251, ancho, alto, 1) + self.pantallas[:4] + struct.pack(">HHHH", 0, 0, ancho, alto) + self.pantallas[12:16])
+        # QEMU solo describe sus pantallas a quien pide imagen, pero acepta la orden igual: la primera es la 0.
+        self.escribe.write(struct.pack(">BxHHBxIHHHHI", 251, ancho, alto, 1, 0, 0, 0, ancho, alto, 0))
 
     async def sucesos(self):
         """Genera (nombre, dato): ("empieza"|"para", None), ("sonido", bytes), ("hay", bool), ("piden", None), ("texto", str)."""
@@ -71,8 +71,7 @@ class Rfb:
                 for _ in range(struct.unpack(">xH", await n(3))[0]):
                     _, _, _, _, cod = struct.unpack(">HHHHi", await n(12))
                     if cod == TAMANO:
-                        cuantas = (await n(4))[0]
-                        self.pantallas = await n(16 * cuantas)
+                        await n(16 * (await n(4))[0])
                     elif cod != SONIDO:
                         raise ConnectionError(f"respuesta inesperada de la pantalla ({cod})")
             elif tipo == 1:
