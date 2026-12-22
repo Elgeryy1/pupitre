@@ -11,9 +11,9 @@ function revisar(x) {
     if (hecho) return; hecho = true;
     try {
       const r = await api(`asistente/peticiones/${x.id}/${que}`, "POST"); d.close();
-      const mal = r.resultado?.fallos || [];
+      const mal = r.personas ? [] : r.resultado?.fallos || [];       // los de una clase salen con sus contraseñas
       avisar(que === "rechazar" ? "No se hará." : mal.length ? `Hecho en ${r.resultado.hechos}. No se ha podido en: ${mal.join(" ")}` : "Permitido.", mal.length > 0);
-      if (r.personas) credenciales(r.personas);
+      if (r.personas) credenciales(r.personas, r.fallos);
     } catch (e) { d.close(); avisar(e.message, true); }
     refrescar();
   };
