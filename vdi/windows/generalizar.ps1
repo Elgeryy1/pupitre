@@ -2,7 +2,7 @@
 # Códigos: 10 cifrado, 11 actualización a medias, 12 sysprep no ha podido.
 $sys = "$env:WINDIR\System32\Sysprep"; $reg = "$sys\Panther\setupact.log"
 $v = Get-CimInstance -Namespace root/CIMV2/Security/MicrosoftVolumeEncryption -ClassName Win32_EncryptableVolume -Filter "DriveLetter='$env:SystemDrive'" -EA SilentlyContinue
-if ($v -and (Invoke-CimMethod $v GetConversionStatus).ConversionStatus -ne 0) { exit 10 }
+if ($v -and (Invoke-CimMethod -InputObject $v -MethodName GetConversionStatus).ConversionStatus -ne 0) { exit 10 }
 if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { exit 11 }
 
 # De una plantilla sale una clase entera: lo que se tecleó al prepararla contaría la solución de la práctica.

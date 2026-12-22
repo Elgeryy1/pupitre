@@ -9,18 +9,18 @@ def _dos(n): return struct.pack("<H", n) + struct.pack(">H", n)
 def _cuatro(n): return struct.pack("<I", n) + struct.pack(">I", n)
 
 
-def _registro(nombre, sector, largo, cuando, carpeta=False):
+def _registro(nombre, sector, largo, cuando, carpeta=False, oculto=False):
     t = time.gmtime(cuando)
     n = 33 + len(nombre) + (len(nombre) + 1) % 2
     return (struct.pack("<BB", n, 0) + _cuatro(sector) + _cuatro(largo) + bytes((t.tm_year - 1900, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec, 0))
-            + struct.pack("<BBB", 2 if carpeta else 0, 0, 0) + _dos(1) + bytes([len(nombre)]) + nombre).ljust(n, b"\0")
+            + struct.pack("<BBB", 2 if carpeta else 1 if oculto else 0, 0, 0) + _dos(1) + bytes([len(nombre)]) + nombre).ljust(n, b"\0")
 
 
 def _carpeta(fichas, sector, largo, cuando):
     """La raíz: ella misma, su «madre» (también ella) y los archivos. Un registro no puede cruzar de sector."""
     res = _registro(b"\0", sector, largo, cuando, True) + _registro(b"\1", sector, largo, cuando, True)
-    for nombre, donde, tam in fichas:
-        r = _registro(nombre, donde, tam, cuando)
+    for nombre, donde, tam, oculto in fichas:
+        r = _registro(nombre, donde, tam, cuando, oculto=oculto)
         if len(res) % SECTOR + len(r) > SECTOR:
             res += bytes(-len(res) % SECTOR)
         res += r
@@ -41,14 +41,14 @@ def _cortos(nombres):
     return [x.encode() for x in res]
 
 
-def crear(etiqueta, archivos, cuando=None):
-    """archivos: {nombre: bytes}. Devuelve la imagen entera. Con la misma fecha y los mismos archivos sale siempre idéntica."""
+def crear(etiqueta, archivos, cuando=None, ocultos=()):
+    """archivos: {nombre: bytes}. Devuelve la imagen entera. Los «ocultos» están, pero el Explorador no los enseña. Con la misma fecha y los mismos archivos sale siempre idéntica."""
     cuando = int(time.time() if cuando is None else cuando)
     nombres = list(archivos)
     assert nombres and all(0 < len(n) <= 64 and not re.search(r'[*/:;?\\\0]', n) for n in nombres), "nombre no válido"
     largos, cortos = [n.encode("utf-16-be") for n in nombres], _cortos(nombres)
     def orden(clave): return sorted(range(len(nombres)), key=lambda i: clave[i])
-    def ocupa(clave): return len(_carpeta([(clave[i], 0, 0) for i in orden(clave)], 0, 0, cuando))
+    def ocupa(clave): return len(_carpeta([(clave[i], 0, 0, False) for i in orden(clave)], 0, 0, cuando))
     # 16 y 17: descriptores; 18: fin; 19 a 22: tablas de rutas; después, las dos raíces y los datos.
     t1, t2 = ocupa(cortos), ocupa(largos)
     r1 = 23
@@ -57,7 +57,7 @@ def crear(etiqueta, archivos, cuando=None):
     for n in nombres:
         donde.append(libre)
         libre += -(-len(archivos[n]) // SECTOR)
-    def raiz(clave, sector, tam): return _carpeta([(clave[i], donde[i], len(archivos[nombres[i]])) for i in orden(clave)], sector, tam, cuando)
+    def raiz(clave, sector, tam): return _carpeta([(clave[i], donde[i], len(archivos[nombres[i]]), nombres[i] in ocultos) for i in orden(clave)], sector, tam, cuando)
     fecha = time.strftime("%Y%m%d%H%M%S00", time.gmtime(cuando)).encode() + b"\0"
 
     def descriptor(joliet, sector, tam, tabla):

@@ -1,9 +1,10 @@
-.win-falta { display: flex; gap: 1rem; align-items: flex-start; margin-bottom: 1.25rem; }
+.win-falta { display: flex; gap: 1rem; align-items: flex-start; margin: 1.25rem 0; }
 .win-falta .win-ico svg { width: 2rem; height: 2rem; }
 .win-falta p { margin: .35rem 0 .75rem; }
 .win-falta p.corto { margin: .75rem 0 0; font-size: .85rem; }
 .win-guia { position: absolute; z-index: 5; top: 3.75rem; right: .75rem; width: min(21rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 5rem); overflow: auto; padding: .65rem .9rem; border-radius: .75rem; background: #fff; color: #10272d; box-shadow: 0 6px 24px rgb(0 0 0 / .35); font-size: .9rem; }
-.win-guia summary { cursor: pointer; font-weight: 700; }
+.win-guia summary { cursor: pointer; font-weight: 700; display: list-item; list-style: disclosure-closed inside; }
+.win-guia[open] summary { list-style-type: disclosure-open; }
 .win-guia:not([open]) { width: auto; }
 .win-guia section { margin-top: .7rem; }
 .win-guia ol { margin: .25rem 0 0; padding-left: 1.2rem; }

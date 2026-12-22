@@ -27,7 +27,8 @@ def imagen(controladores):
     return iso.crear("Preparar Windows", {
         "Preparar este Windows.cmd": orden.replace(" ARGUMENTO", "").encode("ascii"), "Deshacer la preparación.cmd": orden.replace("ARGUMENTO", "-Deshacer").encode("ascii"),
         "preparar.ps1": lee("preparar.ps1").encode("utf-8-sig"), "LEEME.txt": lee("LEEME.txt").encode("utf-8-sig"),       # sin la marca, PowerShell 5 estropea las tildes
-        "autorun.inf": b'[autorun]\r\nlabel=Preparar este Windows\r\nshellexecute="Preparar este Windows.cmd"\r\n', CONTROLADORES["archivo"]: controladores}, 1700000000)
+        "autorun.inf": b'[autorun]\r\nlabel=Preparar este Windows\r\nshellexecute="Preparar este Windows.cmd"\r\n', CONTROLADORES["archivo"]: controladores}, 1700000000,
+        ocultos=("preparar.ps1", "autorun.inf", CONTROLADORES["archivo"]))       # que solo se vea lo que hay que abrir
 
 
 # ---- Hablar con el agente

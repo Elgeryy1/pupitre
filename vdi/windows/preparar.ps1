@@ -65,7 +65,7 @@ try {
   # Windows 11 puede haber empezado a cifrar el disco por su cuenta. Con el TPM de otra máquina, un clon pediría la clave de recuperación.
   $cifrado = 'no'
   $v = Get-CimInstance -Namespace root/CIMV2/Security/MicrosoftVolumeEncryption -ClassName Win32_EncryptableVolume -Filter "DriveLetter='$env:SystemDrive'" -ErrorAction SilentlyContinue
-  if ($v -and (Invoke-CimMethod $v GetConversionStatus).ConversionStatus -ne 0) { manage-bde -off $env:SystemDrive | Out-Null; $cifrado = 'quitando' }
+  if ($v -and (Invoke-CimMethod -InputObject $v -MethodName GetConversionStatus).ConversionStatus -ne 0) { manage-bde -off $env:SystemDrive | Out-Null; $cifrado = 'quitando' }
   $disco = $false
   for ($i = 0; $i -lt 30 -and -not $disco; $i++) {      # el CD también está conectado como disco virtio para que Windows deje puesto su controlador
     $disco = [bool](Get-CimInstance Win32_PnPEntity -Filter "Service='viostor' AND ConfigManagerErrorCode=0") -and (Leer 'HKLM:\SYSTEM\CurrentControlSet\Services\viostor' 'Start') -eq 0

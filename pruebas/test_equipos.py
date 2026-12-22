@@ -279,6 +279,7 @@ class Equipos(base.Caso):
         self.assertEqual((r.find("os/loader").get("secure"), r.find("features/smm").get("state"), r.find("devices/tpm/backend").attrib), ("yes", "on", dict(type="emulator", version="2.0", persistent_state="yes")))
         self.assertEqual((r.find("clock").get("offset"), r.find("cpu/topology").get("cores"), r.find("devices/interface/model").get("type"), r.find("devices/video/model").get("type")), ("localtime", "2", "e1000e", "vga"))
         self.assertIsNotNone(r.find("features/hyperv/relaxed"))
+        self.assertEqual([x.get("enabled") for x in r.find("pm")], ["no", "no"])
         d = r.findall("devices/disk")
         self.assertEqual([(k.get("device"), k.find("target").get("dev"), k.find("boot").get("order")) for k in d], [("disk", "sda", "1"), ("cdrom", "sdb", "2")])
         self.assertEqual((d[1].find("driver").get("type"), r.findall("os/boot")), ("raw", []))

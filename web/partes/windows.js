@@ -19,7 +19,7 @@ async function subir(archivo) {
 ganchos.encima.push(() => {
   const w = datos?.windows;
   if (!w || w.cd || yo.rol !== "admin" || location.hash.slice(1).split("/")[0] !== "medios") return [];
-  const archivo = h("input", { type: "file", accept: ".exe", hidden: true, onchange: () => { const x = archivo.files[0]; archivo.value = ""; if (x) subir(x); } }), espera = w.bajando || subiendo;
+  const archivo = h("input", { type: "file", accept: ".exe", "aria-label": "Archivo de controladores", hidden: true, onchange: () => { const x = archivo.files[0]; archivo.value = ""; if (x) subir(x); } }), espera = w.bajando || subiendo;
   return [h("section", { class: "caja win-falta" }, h("div", { class: "win-ico" }, icono("ventana")), h("div", {},
     h("strong", {}, "Para usar Windows faltan sus controladores"),
     h("p", { class: "tenue" }, `Con ellos el portal prepara un CD que deja cada Windows rápido y con portapapeles, archivos, tareas y plantillas. Son del proyecto virtio-win, de Fedora: software libre, unos 31 MB. Solo hay que hacerlo una vez.`),

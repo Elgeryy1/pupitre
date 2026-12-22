@@ -103,6 +103,9 @@ def vestir(e, raiz, disco2=None, medios=(), nvram=None, codigo=None):
         for n in ("relaxed", "vapic", "vpindex", "runtime", "synic", "stimer", "frequencies", "tlbflush", "ipi"):
             _sub(hv, n, state="on")
         _sub(hv, "spinlocks", state="on", retries="8191")
+        # Sin suspensión ni hibernación: el «inicio rápido» recupera al encender el núcleo de antes, y si entretanto ha cambiado
+        # algo (un CD, el disco) ni lo ve ni sabe reiniciar. QEMU no le avisa de esos cambios. Así, apagar es siempre apagar.
+        pm = _sub(raiz, "pm"); _sub(pm, "suspend-to-mem", enabled="no"); _sub(pm, "suspend-to-disk", enabled="no")
         # Windows de escritorio solo usa uno o dos zócalos: todos los procesadores van en uno.
         _sub(raiz.find("cpu"), "topology", sockets="1", dies="1", cores=e["cpu"], threads="1")
         r = raiz.find("clock"); r.set("offset", "localtime")
