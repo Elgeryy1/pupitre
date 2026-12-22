@@ -11,5 +11,5 @@ if virsh pool-info vdi >/dev/null 2>&1; then
   for v in $(virsh vol-list vdi | awk '$1 ~ /^(vdi|base)-/{print $1}'); do virsh vol-delete --pool vdi "$v"; done
   virsh pool-destroy vdi && virsh pool-delete vdi; virsh pool-undefine vdi
 fi
-virsh net-destroy vdi; virsh net-undefine vdi; virsh nwfilter-undefine vdi-alumno
+virsh net-destroy vdi; virsh net-undefine vdi; for f in $(virsh nwfilter-list | awk '$2 ~ /^vdi-alumno(-[0-9a-f]+)?$/{print $2}'); do virsh nwfilter-undefine "$f"; done
 echo "Hecho. Queda la carpeta $HOME/vdi con el programa y los datos del portal; puedes borrarla."

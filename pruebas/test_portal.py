@@ -1,6 +1,7 @@
 """Pruebas del portal con un motor simulado. No tocan libvirt. Uso: python -m unittest pruebas.test_portal"""
 import asyncio, os, pathlib, sqlite3, tempfile, time, unittest
 from unittest import mock
+from xml.etree import ElementTree
 from aiohttp import CookieJar
 from aiohttp.test_utils import TestClient, TestServer
 from vdi import motor, permisos, servicio, web
@@ -363,6 +364,57 @@ class Caso(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r.status, 200); self.assertIn("frame-ancestors 'none'", r.headers["Content-Security-Policy"])
         for x in ("/web/../vdi/web.py", "/web/%2e%2e/vdi/web.py", "/datos/portal.db"):
             self.assertEqual((await self.admin.get(x)).status, 404)
+
+
+class Libvirt:
+    """Lo justo para los filtros: uno que usa una máquina no se puede quitar, como en el de verdad."""
+    def __init__(self, *hay, usados=()): self.hay, self.usados = {x: "" for x in hay}, set(usados)
+    def listNWFilters(self): return list(self.hay)
+    def nwfilterDefineXML(self, x):
+        n = ElementTree.fromstring(x).get("name"); assert n not in self.hay, "redefinir un filtro corta a quien lo usa"; self.hay[n] = x
+    def nwfilterLookupByName(self, n):
+        def quitar():
+            if n in self.usados: raise motor.libvirt.libvirtError("en uso")
+            del self.hay[n]
+        return mock.Mock(undefine=quitar)
+    def listAllStoragePools(self): return [mock.Mock(**{"name.return_value": motor.POZO})]
+    def listAllNetworks(self): return [mock.Mock(**{"name.return_value": motor.RED})]
+    storagePoolLookupByName = networkLookupByName = lambda self, _: mock.Mock()
+
+
+class Filtro(unittest.TestCase):
+    def preparar(self, c):
+        with mock.patch.object(motor.Motor, "c", c): motor.Motor().preparar()
+        return sorted(c.hay)
+
+    def tarjeta(self):
+        e = dict(id="a", nombre="E", uuid="abcdef00-0000-4000-8000-000000000001", ram=1024, cpu=1, red="internet")
+        return ElementTree.fromstring(motor.xml_dominio(e, "vdi-a", "/d", "/b")).find("devices/interface/filterref")
+
+    def test_cada_tarjeta_atada_a_su_direccion(self):
+        f, nuevo = self.tarjeta(), motor.nombre_filtro()
+        self.assertEqual(f.get("filter"), nuevo)
+        self.assertEqual({x.get("name"): x.get("value") for x in f}, {"CTRL_IP_LEARNING": "dhcp", "DHCPSERVER": motor.PUERTA})       # la aprende del DHCP, no de lo que diga la máquina
+        c = Libvirt(); self.preparar(c)
+        self.assertLessEqual({"no-mac-spoofing", "no-arp-mac-spoofing", "no-ip-spoofing", "no-arp-ip-spoofing"}, {x.get("filter") for x in ElementTree.fromstring(c.hay[nuevo])})
+
+    def test_tras_una_pausa_vuelve_a_pedir_direccion(self):
+        for cable, espera in (("", ["down", "up"]), ("<link state='up'/>", ["down", "up"]), ("<link state='down'/>", [])):
+            d = mock.Mock(**{"XMLDesc.return_value": f"<domain><devices><interface type='udp'/><interface type='network'><mac address='a'/>{cable}</interface></devices></domain>"})
+            with mock.patch.object(motor.Motor, "dominio", return_value=d), mock.patch.object(motor.time, "sleep"): motor.Motor().seguir("u")
+            d.resume.assert_called_once(); self.assertEqual([ElementTree.fromstring(x.args[0]).find("link").get("state") for x in d.updateDeviceFlags.call_args_list], espera)
+
+    def test_actualizar_no_toca_lo_que_esta_en_marcha(self):
+        nuevo, ajenos = motor.nombre_filtro(), ["no-ip-spoofing", "vdiotra-alumno", "vdi-alumno-de-otro", "vdi-alumno2"]
+        c = Libvirt("vdi-alumno", "vdi-alumno-0123abcd", *ajenos, usados=["vdi-alumno"])
+        self.assertEqual(self.preparar(c), sorted(["vdi-alumno", nuevo, *ajenos]))
+        self.assertEqual(self.preparar(c), sorted(["vdi-alumno", nuevo, *ajenos]))      # otra vez, y sigue igual
+        c.usados.clear(); self.assertEqual(self.preparar(c), sorted([nuevo, *ajenos]))
+        c.usados.add(nuevo)
+        with mock.patch.object(motor, "ATAR", False):           # vuelta atrás con escritorios en marcha
+            viejo = motor.nombre_filtro(); self.assertNotEqual(viejo, nuevo)
+            self.assertEqual(self.preparar(c), sorted([viejo, nuevo, *ajenos]))
+            self.assertNotIn("ip-spoofing", c.hay[viejo].replace("arp-mac", "")); self.assertEqual((self.tarjeta().get("filter"), len(self.tarjeta())), (viejo, 0))
 
 
 if __name__ == "__main__":
