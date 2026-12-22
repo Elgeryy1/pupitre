@@ -558,6 +558,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
         if not (self.a.ajuste("correo") or {}).get("servidor"):
             raise Problema("Configura antes el servidor de correo.", 409)
         await self.enviar(para, "Prueba de Pupitre", "Si lees esto, el portal ya puede enviar correos.")
+        self.a.ajustar("correo_probado", self.a.ajuste("correo"))      # si luego se cambia algo, deja de coincidir y vuelve a estar sin probar
         return web.json_response({"ok": True})
 
     def _reparto(self, d):
