@@ -20,9 +20,11 @@ class Conmuta(unittest.TestCase):
         self.c.s.settimeout(0.2)
         self.poner()
 
-    def poner(self, falsear=False, mbps=100, quitar=""):
-        self.c.poner({"redes": [{"id": 1, "falsear": falsear, "servidor": "10.100.1.254", "prefijo": 24}, {"id": 2, "falsear": falsear, "servidor": None, "prefijo": 24}],
-                      "tarjetas": [{"puerto": self.p[n].getsockname()[1], "red": 1 if n in "abd" else 2, "mac": self.mac(n).hex(":"), "ip": f"10.100.1.{100 + ord(n)}" if n in "abd" else None, "mbps": mbps}
+    def ip(self, n): return f"10.100.1.{100 + ord(n)}"
+
+    def poner(self, falsear=False, mbps=100, quitar="", dadas=()):
+        self.c.poner({"redes": [{"id": 1, "falsear": falsear, "servidor": "10.100.1.254", "prefijo": 24, "dadas": dadas}, {"id": 2, "falsear": falsear, "servidor": None, "prefijo": 24}],
+                      "tarjetas": [{"puerto": self.p[n].getsockname()[1], "red": 1 if n in "abd" else 2, "mac": self.mac(n).hex(":"), "ip": self.ip(n) if n in "abd" else None, "mbps": mbps}
                                    for n in "abcd" if n not in quitar]})
 
     def mac(self, n): return bytes.fromhex("5254010000") + n.encode()
@@ -86,6 +88,37 @@ class Conmuta(unittest.TestCase):
         self.manda("a", DIFUSION, origen=falsa); self.poner(falsear=True)
         self.assertEqual(list(self.c.aprendidas), [(1, falsa)])                                       # un cambio de redes no la olvida
         self.poner(falsear=False); self.assertEqual(self.c.aprendidas, {})
+
+    def test_nadie_usa_la_direccion_de_otro(self):
+        b4 = lambda ip: bytes(map(int, ip.split(".")))
+        arp = lambda ip, que=2: b"\0\1\x08\0\6\4\0" + bytes([que]) + self.mac("a") + b4(ip) + self.mac("b") + b4("10.100.1.5")
+        def ip(de, proto=17, puertos=(5000, 5000), opciones=b"", trozo=b"\0\0"):
+            x = conmutador.ipv4(b4(de), b"\xff" * 4, proto, struct.pack("!HHHH", *puertos, 8, 0))
+            return bytes([0x45 + len(opciones) // 4]) + x[1:6] + trozo + x[8:20] + opciones + x[20:]
+        A, I = b"\x08\x06", b"\x08\0"
+        malas = {"ARP de otro": (A, arp(self.ip("b"))), "pregunta ARP": (A, arp(self.ip("b"), 1)), "ARP del servicio": (A, arp("10.100.1.254")), "ARP de uno parado": (A, arp("10.100.1.120")),
+                 "IP de otro": (I, ip(self.ip("b"))), "TCP": (I, ip(self.ip("b"), 6)), "un trozo": (I, ip(self.ip("b"), trozo=b"\0\5")),
+                 "reparte DHCP": (I, ip("10.100.1.5", puertos=(67, 68))), "desde otro puerto": (I, ip("10.100.1.5", puertos=(6767, 68))), "con opciones": (I, ip("10.100.1.5", puertos=(67, 68), opciones=b"\1" * 8)),
+                 "primer trozo": (I, ip("10.100.1.5", puertos=(67, 68), trozo=b"\x20\0"))}
+        for k, (t, x) in list(malas.items()):       # escondidas donde el que recibe no mira
+            malas[k + ", VLAN 0"] = (b"\x81\0", b"\xe0\0" + t + x)
+            malas[k + ", VLAN 0 dos veces"] = (b"\x88\xa8", b"\0\0\x81\0\0\0" + t + x)
+            malas[k + ", SNAP"] = (struct.pack("!H", len(x) + 8), b"\xaa\xaa\3\0\0\0" + t + x)
+        buenas = {"su ARP": (A, arp(self.ip("a"))), "a mano": (A, arp("10.100.1.5")), "¿está libre?": (A, arp("0.0.0.0", 1)), "su IP": (I, ip(self.ip("a"))), "IP a mano": (I, ip("10.100.1.5")),
+                  "enruta desde otra red": (I, ip("192.168.7.9", 6)), "otra VLAN": (b"\x81\0", b"\0\7" + A + arp(self.ip("b"))), "puerto 68 en TCP": (I, ip("10.100.1.5", 6, (67, 68))),
+                  "trozo que no es el primero": (I, ip("10.100.1.5", puertos=(67, 68), trozo=b"\0\5")), "IPv6": (b"\x86\xdd", b"\x60" + b"\0" * 60)}
+        dadas = [self.ip(n) for n in "abd"] + ["10.100.1.254", "10.100.1.120"]
+        self.poner(dadas=dadas)
+        for k, (t, x) in malas.items():
+            with self.subTest(k): self.manda("a", DIFUSION, x, tipo=t); self.assertIsNone(self.oye("b"))
+        for k, (t, x) in buenas.items():
+            with self.subTest(k): x = self.manda("a", DIFUSION, x, tipo=t); self.assertEqual(self.oye("b"), x)
+        self.manda("a", DIFUSION, self.dhcp(1), tipo=I); self.assertEqual(self.oye("a")[42 + 242], 2)       # lo nuestro sigue
+        self.poner()                                                                                         # sin proteger, todo pasa
+        for k, (t, x) in malas.items():
+            with self.subTest(k): x = self.manda("a", DIFUSION, x, tipo=t); self.assertEqual(self.oye("b"), x)
+        self.poner(dadas=dadas)
+        for corta in range(40): self.c.tratar(DIFUSION + self.mac("a") + (I + ip(self.ip("b")))[:corta], self.p["a"].getsockname()[1])
 
     def test_topes(self):
         t = lambda n: self.c.tarjetas[self.p[n].getsockname()[1]]
@@ -184,6 +217,19 @@ class RedesDePracticas(Caso):
         await self.bien(leo, "DELETE", f"redes/{n}")
         self.assertEqual(self.r.redes.configuracion(), {"redes": [], "tarjetas": []})
         self.assertEqual(self.p.a.todos("SELECT * FROM compartido WHERE tipo='red'"), [])
+
+    async def test_proteccion_de_direcciones(self):
+        leo, _ = await self.docente("leo", "G")
+        n = (await self.bien(leo, "POST", "redes", dict(nombre="R", grupo="G", rango="192.168.10.0/24")))["id"]
+        a, b = await self.crear(self.ana_id, encender=False), await self.crear(self.eva_id, encender=False)
+        await self.bien(leo, "POST", f"redes/{n}/conectar", dict(grupo="general/G")); self.dom(a)
+        dadas = lambda: self.r.redes.configuracion()["redes"][0]["dadas"]
+        self.assertEqual(dadas(), ["192.168.10.254", "192.168.10.85", "192.168.10.86"])     # también la de quien está parado
+        await self.bien(leo, "POST", f"redes/{n}", dict(proteger=False)); self.assertEqual(dadas(), [])
+        await self.bien(leo, "POST", f"redes/{n}", dict(nombre="S")); self.assertEqual(dadas(), [])     # no se activa sola
+        await self.bien(leo, "POST", f"redes/{n}", dict(proteger=True, dhcp=False)); self.assertEqual(dadas(), [])      # sin nuestro DHCP no hay nada que guardar
+        self.assertTrue((await self.bien(leo, "GET", "redes"))[0]["proteger"])
+        self.assertEqual(self.r.redes.propia(self.ana_id)["proteger"], 0)                       # en la suya, cada cual hace lo que quiera
 
     async def test_red_personal(self):
         a, b = await self.crear(self.ana_id, encender=False), await self.crear(self.eva_id, encender=False)

@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS redes(
 CREATE TABLE IF NOT EXISTS tarjetas(escritorio TEXT NOT NULL, red INTEGER NOT NULL, orden INTEGER NOT NULL, numero INTEGER NOT NULL, PRIMARY KEY(escritorio,red));
 CREATE TABLE IF NOT EXISTS enchufes(puerto INTEGER PRIMARY KEY, escritorio TEXT NOT NULL, red INTEGER NOT NULL, mac TEXT NOT NULL);
 """
+# Las redes que ya existían siguen sin proteger: puede haber prácticas a medias que cuenten con ello.
+COLUMNAS = {"redes": {"proteger": "INTEGER NOT NULL DEFAULT 0"}}
 PUERTOS = range(20000, 28000)           # por debajo de los que el sistema reparte solo
 MAX_TARJETAS = 5
 OCUPADAS = [ipaddress.ip_network(x) for x in ("10.77.0.0/24", "10.78.0.0/16")]    # internet de los escritorios y acceso desde fuera
@@ -89,8 +91,8 @@ class Redes:
         n = rango(d["rango"]) if d.get("rango") else None
         if self.a.uno("SELECT COUNT(*) n FROM redes WHERE clase='grupo' AND dueno=?", persona["id"])["n"] >= 60:
             raise Problema("Tienes demasiadas redes. Elimina las que ya no uses.", 409)
-        i = self.a.hacer("INSERT INTO redes(nombre,clase,dueno,categoria,grupo,rango,dhcp,falsear,creado) VALUES(?,'grupo',?,?,?,'',?,?,?)", nombre, persona["id"],
-                         categoria, grupo, int(d.get("dhcp") is not False), int(d.get("falsear") is True), time.time()).lastrowid
+        i = self.a.hacer("INSERT INTO redes(nombre,clase,dueno,categoria,grupo,rango,dhcp,falsear,proteger,creado) VALUES(?,'grupo',?,?,?,'',?,?,?,?)", nombre, persona["id"],
+                         categoria, grupo, int(d.get("dhcp") is not False), int(d.get("falsear") is True), int(d.get("proteger") is not False), time.time()).lastrowid
         self.a.hacer("UPDATE redes SET rango=? WHERE id=?", str(n) if n else self.rango_libre(i), i)
         self.a.hacer("INSERT INTO compartido VALUES('red',?,'grupo',?)", str(i), f"{categoria}/{grupo}")
         return self.a.uno("SELECT * FROM redes WHERE id=?", i)
@@ -104,7 +106,7 @@ class Redes:
                 raise Problema("En ese rango no caben los escritorios que ya están conectados.", 409)
             for k, x in enumerate(en):
                 self.a.hacer("UPDATE tarjetas SET numero=? WHERE red=? AND escritorio=?", primero(n) + k, r["id"], x["escritorio"])
-        self.a.hacer("UPDATE redes SET nombre=?, rango=?, dhcp=?, falsear=? WHERE id=?", nombre, str(n), int(bool(d.get("dhcp", r["dhcp"]))), int(bool(d.get("falsear", r["falsear"]))), r["id"])
+        self.a.hacer("UPDATE redes SET nombre=?, rango=?, dhcp=?, falsear=?, proteger=? WHERE id=?", nombre, str(n), *(int(bool(d.get(k, r[k]))) for k in ("dhcp", "falsear", "proteger")), r["id"])
         self.sincronizar()
 
     def borrar(self, r):
@@ -259,9 +261,14 @@ class Redes:
         redes, tarjetas = {}, []
         for x in self.a.todos("SELECT n.puerto, n.mac, n.escritorio, r.*, t.numero FROM enchufes n JOIN redes r ON r.id=n.red JOIN tarjetas t ON t.red=n.red AND t.escritorio=n.escritorio"):
             n = ipaddress.ip_network(x["rango"])
-            redes[x["id"]] = {"id": x["id"], "falsear": bool(x["falsear"]), "servidor": str(n[-2]) if x["dhcp"] else None, "prefijo": n.prefixlen}
+            if x["id"] not in redes:
+                redes[x["id"]] = {"id": x["id"], "falsear": bool(x["falsear"]), "servidor": str(n[-2]) if x["dhcp"] else None, "prefijo": n.prefixlen, "dadas": self.dadas(x, n)}
             tarjetas.append({"puerto": x["puerto"], "red": x["id"], "mac": x["mac"], "ip": self.ip(x) or None, "mbps": self.mbps(x["escritorio"])})
         return {"redes": list(redes.values()), "tarjetas": tarjetas}
+
+    def dadas(self, r, n):
+        """Direcciones que solo puede usar su tarjeta, también si está parada, y la del propio servicio. Sin protección, ninguna."""
+        return [str(n[k]) for k in [-2, *(x["numero"] for x in self.a.todos("SELECT numero FROM tarjetas WHERE red=? ORDER BY numero", r["id"]))]] if r["proteger"] and r["dhcp"] else []
 
     def sincronizar(self):
         with self.cerrojo:

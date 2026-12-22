@@ -77,8 +77,37 @@ def arp(trama, servidor):
         return trama[6:12] + MAC_SERVICIO + b"\x08\x06\0\1\x08\0\6\4\0\2" + MAC_SERVICIO + yo + trama[22:32]
 
 
+def carga(trama):
+    """(tipo, dónde empieza) de lo que lleva dentro, sin la etiqueta de VLAN 0 ni la envoltura SNAP: hay sistemas que las quitan y la atienden igual."""
+    i = 12
+    while True:
+        tipo, v = trama[i:i + 2], trama[i + 2:i + 4]
+        if tipo in (b"\x81\0", b"\x88\xa8") and len(v) == 2 and v[0] & 15 == v[1] == 0:
+            i += 4
+        elif tipo < b"\6\0" and trama[i + 2:i + 8] == b"\xaa\xaa\3\0\0\0":
+            i += 8
+        else:
+            return tipo, i + 2
+
+
+def suplanta(trama, mia, dadas):
+    """¿Dice venir de una dirección que hemos dado a otra tarjeta (o de la nuestra), o reparte direcciones? Las puestas a mano no se miran,
+    ni las de fuera del rango: por ahí pasan los enrutadores."""
+    tipo, i = carga(trama)
+    if tipo == b"\x08\x06":
+        ip = trama[i + 14:i + 18]
+        return ip != mia and ip in dadas
+    if tipo != b"\x08\0" or len(trama) < i + 20:
+        return False
+    ip = trama[i + 12:i + 16]
+    if ip != mia and ip in dadas:
+        return True
+    u = i + (trama[i] & 15) * 4
+    return trama[i + 9] == 17 and trama[u + 2:u + 4] == b"\0\x44" and not trama[i + 6] & 31 and not trama[i + 7]       # UDP al 68: solo contesta quien reparte
+
+
 class Tarjeta:
-    __slots__ = ("puerto", "red", "mac", "falsear", "ip", "ritmo", "saldo", "hora", "difusion", "tramas", "octetos", "tiradas", "cupo", "cuando", "aprendidas")
+    __slots__ = ("puerto", "red", "mac", "falsear", "ip", "ritmo", "saldo", "hora", "difusion", "tramas", "octetos", "tiradas", "cupo", "cuando", "aprendidas", "mia")
 
     def __init__(self, puerto):
         self.puerto, self.saldo, self.hora, self.difusion = puerto, 0.0, time.monotonic(), 0.0
@@ -100,12 +129,13 @@ class Conmutador:
         """Cambia todo de una vez. Las tarjetas que siguen conservan su cuenta."""
         nuevas, sitio, redes, aprendidas = {}, {}, {}, {}
         for r in d["redes"]:
-            redes[r["id"]] = {**r, "tarjetas": []}
+            redes[r["id"]] = {**r, "tarjetas": [], "dadas": frozenset(ipaddress.ip_address(x).packed for x in r.get("dadas") or ())}
         for x in d["tarjetas"]:
             t = self.tarjetas.get(x["puerto"]) or Tarjeta(x["puerto"])
             if t.aprendidas and (t.red != x["red"] or not redes[x["red"]]["falsear"]):      # lo aprendido vale mientras siga en su red
                 t.aprendidas = {}
             t.red, t.mac, t.falsear, t.ip, t.ritmo = x["red"], bytes.fromhex(x["mac"].replace(":", "")), redes[x["red"]]["falsear"], x.get("ip"), x["mbps"] * 125000.0
+            t.mia = t.ip and ipaddress.ip_address(t.ip).packed
             if t.puerto not in self.tarjetas:
                 t.saldo, t.difusion = t.ritmo * 0.25, 400.0
             nuevas[t.puerto] = t
@@ -178,6 +208,9 @@ class Conmutador:
         if not self.pasa(t, len(trama), difusion):
             return
         red = self.redes[t.red]
+        if red["dadas"] and suplanta(trama, t.mia, red["dadas"]):
+            t.tiradas += 1
+            return
         if red.get("servidor") and t.ip:
             r = arp(trama, red["servidor"]) or dhcp(trama, t.ip, red["servidor"], red["prefijo"])
             if r:

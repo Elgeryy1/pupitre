@@ -3,6 +3,7 @@
 .redes-p{display:grid;grid-template-columns:minmax(0,1fr);gap:1.1rem}.red-p .titular{margin-bottom:.6rem}.red-p{min-width:0}.red-p .tabla{overflow-x:auto}.red-p .titular .fila{margin-top:.35rem}.red-p h2{overflow-wrap:anywhere}
 .orden-redes{display:grid;gap:.5rem;margin-top:.9rem}.una-red{display:flex;justify-content:space-between;align-items:center;gap:.6rem;background:var(--papel);border:1px solid var(--linea);border-radius:10px;padding:.55rem .8rem;min-height:62px}.una-red .casilla{margin:0;flex:1}.una-red small{display:block;font-weight:500;overflow-wrap:anywhere}.una-red .fila{flex-wrap:nowrap}.sube .ico{transform:rotate(180deg)}.una-red .cuadro{justify-content:center}
 .recado{display:flex;justify-content:space-between;align-items:center;gap:.8rem}.recado .limpio .ico{width:17px;height:17px}.cinta~.recado{margin-top:0}main.pag>.nota:first-child{margin-top:1rem}
+dialog .casilla small{display:block;margin-top:.15rem}dialog .casilla:has(small){align-items:start}dialog .casilla:has(small) input{margin-top:.25rem}
 /* Calendario */
 .util .cal-que{width:auto;max-width:260px}.cal-mueve{gap:.35rem}.cal-mueve button{min-width:42px;padding-inline:.8rem;font-size:1.05rem}.cal-titulo::first-letter{text-transform:uppercase}.cal-modo{gap:0}.cal-modo button:first-child{border-radius:8px 0 0 8px}.cal-modo button:last-child{border-radius:0 8px 8px 0;margin-left:-1.5px}.cal-nota{margin:0 0 .9rem;max-width:110ch}
 .cal{background:var(--papel);border:1px solid var(--linea);border-radius:12px;overflow:hidden;--n:7}.cal.uno{--n:1}

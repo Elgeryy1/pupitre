@@ -8,7 +8,7 @@ from .. import permisos
 from ..almacen import Problema
 from ..horarios import ESQUEMA as E_HORARIOS, Horarios
 from ..limites import CAMPOS, FABRICA, Limites
-from ..redes import ESQUEMA as E_REDES, MAX_TARJETAS, Redes
+from ..redes import COLUMNAS as C_REDES, ESQUEMA as E_REDES, MAX_TARJETAS, Redes
 from ..reservas import ESQUEMA as E_RESERVAS, Reservas
 from ..servidor import ESQUEMA as E_SERVIDOR, Servidor, tarjeta_grafica
 from ..web import PERSONA, cuerpo, solo
@@ -19,7 +19,7 @@ bien = lambda **x: web.json_response({"ok": True, **x})
 
 class Modulo(Parte):
     esquema = E_REDES + E_RESERVAS + E_HORARIOS + E_SERVIDOR
-    columnas = {"escritorios": {"red_sitio": "INTEGER NOT NULL DEFAULT 0", "limites": "TEXT NOT NULL DEFAULT ''"}}
+    columnas = {"escritorios": {"red_sitio": "INTEGER NOT NULL DEFAULT 0", "limites": "TEXT NOT NULL DEFAULT ''"}, **C_REDES}
     cada = 5
 
     def __init__(self, portal):
@@ -190,7 +190,7 @@ class Modulo(Parte):
         en = self.a.todos("SELECT e.id, e.nombre, e.estado, e.dueno, p.nombre dueno_nombre, t.numero, n.puerto FROM tarjetas t JOIN escritorios e ON e.id=t.escritorio JOIN personas p ON p.id=e.dueno "
                           "LEFT JOIN enchufes n ON n.escritorio=e.id AND n.red=t.red WHERE t.red=? AND e.estado NOT IN('papelera','desechando') ORDER BY p.nombre, e.nombre", r["id"])
         cuenta = self.redes.cuenta
-        x.update(dhcp=bool(r["dhcp"]), falsear=bool(r["falsear"]), mia=self.redes.gobierna(persona, r), de=(self.a.uno("SELECT nombre FROM personas WHERE id=?", r["dueno"]) or {"nombre": ""})["nombre"],
+        x.update(dhcp=bool(r["dhcp"]), falsear=bool(r["falsear"]), proteger=bool(r["proteger"]), mia=self.redes.gobierna(persona, r), de=(self.a.uno("SELECT nombre FROM personas WHERE id=?", r["dueno"]) or {"nombre": ""})["nombre"],
                  escritorios=[{"id": e["id"], "nombre": e["nombre"], "dueno": e["dueno_nombre"], "estado": e["estado"], "ip": self.redes.ip({**r, "numero": e["numero"]}),
                                "unido": e["puerto"] is not None, "octetos": cuenta.get(e["puerto"], (0, 0, 0))[1]} for e in en if permisos.alcanza(self.a, persona, e["dueno"])],
                  total=len(en))
@@ -209,14 +209,14 @@ class Modulo(Parte):
         return web.json_response([x for x in res if x["clase"] == "grupo" or x["total"]])
 
     async def red_nueva(self, r):
-        """Crea una red de prácticas: nombre, grupo, rango, dhcp, falsear."""
+        """Crea una red de prácticas: nombre, grupo, rango, dhcp, falsear, proteger."""
         d = await cuerpo(r)
         x = self.redes.crear(r[PERSONA], d)
         self.p.anotar(r, f"Crea la red de prácticas «{x['nombre']}» para {x['grupo']}")
         return bien(id=x["id"])
 
     async def red_cambia(self, r):
-        """Cambia una red de prácticas: nombre, rango, dhcp, falsear."""
+        """Cambia una red de prácticas: nombre, rango, dhcp, falsear, proteger."""
         x = self.redes.suya(r[PERSONA], int(r.match_info["id"]))
         await asyncio.to_thread(self.redes.cambiar, x, await cuerpo(r))
         self.p.anotar(r, f"Cambia la red «{x['nombre']}»")
