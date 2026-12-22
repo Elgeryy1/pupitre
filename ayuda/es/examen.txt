@@ -1,0 +1,17 @@
+titulo: Poner un examen en los escritorios
+para: docente
+orden: 60
+pantallas: examenes
+palabras: examen; examenes; control; prueba escrita; sin internet; sin copiar; tiempo extra; grabar pantalla
+consigue: Que un grupo trabaje un rato con límites y que al acabar se guarde lo de cada persona.
+
+1. Entra en {examenes} y pulsa [Preparar un examen].
+2. Elige el grupo, los minutos y [Qué se permite]. Pon tiempo extra a quien lo necesite.
+3. A la hora empieza solo. Para adelantarlo, pulsa [Empezar ya].
+4. Mientras dura, ves quién está dentro. [Más tiempo para todos] y [Terminar] valen al momento.
+5. Al acabar se guarda un punto de cada escritorio. Pulsa [Desbloquear todos] para que puedan volver a entrar.
+
+Si falla
+- Alguien se ha desconectado: que vuelva a entrar. Su tiempo sigue contando; puedes pulsar [Dar más tiempo].
+- Temo que copien desde el móvil: Pupitre solo limita el escritorio. La vigilancia del aula sigue siendo tuya.
+- No deja grabar: falta el paquete ffmpeg en el servidor. Díselo a quien lo administra.

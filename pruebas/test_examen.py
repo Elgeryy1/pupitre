@@ -138,7 +138,7 @@ class Examen(Base):
         self.assertEqual({x["que"] for x in u["intentos"]}, {examen.INTENTOS[k] for k in ("otro", "restaurar", "borrar", "cambiar", "programa", "rdp", "crear")})
         for m, r, d in (("POST", f"escritorios/{self.ea}/restaurar", None), ("DELETE", f"escritorios/{self.ea}", None), ("POST", f"equipos/{self.ea}", dict(nombre="Z")), ("POST", f"equipos/{self.ea}/dueno", dict(dueno=self.l))):
             await self.no(self.admin, m, r, d)                                  # tampoco desde fuera, sin querer
-        self.assertEqual(self.p.s.sin(self.ea).keys(), {*examen.FUERA, "paradas", "cambios"})
+        self.assertEqual(self.p.s.sin(self.ea).keys(), {*examen.FUERA, "ssh", "web", "paradas", "cambios"})
         yo = await self.est(self.ana); tarjetas = {e["id"]: e for e in yo["escritorios"]}
         self.assertIn("solo puedes", tarjetas[otro]["no_abre"]); self.assertNotIn("no_abre", tarjetas[self.ea]); self.assertEqual(tarjetas[self.ea]["visores"], ["navegador"])
         self.assertIn("Sin red", yo["examen"][0]["limites"]); self.assertNotIn("examenes", yo)

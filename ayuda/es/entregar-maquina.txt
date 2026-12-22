@@ -1,0 +1,16 @@
+titulo: Dar mi máquina entera
+para: alumno
+orden: 20
+pantallas: entregas
+palabras: maquina entera; escritorio entero; congelar; recibo
+consigue: Que tu docente reciba tu escritorio tal como está.
+
+1. Entra en {entregas} y lee lo que se pide.
+2. Guarda y cierra tus programas: tu escritorio se apagará un momento.
+3. Pulsa [Entregar mi máquina]. Después puedes seguir usándola: lo que ha recibido tu docente ya no cambia.
+4. En [Ver recibo] consta cuándo la diste.
+
+Si falla
+- Me he equivocado: si sale [Volver a entregar], púlsalo. Cuenta la última.
+- No tengo ningún escritorio: habla con tu docente.
+- Tarda: es normal, se copia el disco entero.

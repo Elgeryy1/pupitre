@@ -5,7 +5,7 @@ VERSION = "0.9.0"
 FECHA = "2026-12-22"
 # Sube uno cada vez que cambien las tablas o sus columnas, o lo que significan: una versión anterior no abre una base con un número mayor.
 # «pruebas/test_cuidado.py» avisa si se te olvida.
-ESQUEMA = 3
+ESQUEMA = 4
 
 VERSIONES = pathlib.Path(__file__).resolve().parents[2] / "versiones"
 

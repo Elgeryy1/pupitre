@@ -314,7 +314,7 @@ class Modulo(Parte):
             await self.cables()
 
     def escritorios(self, x):
-        donde, args = self.clase.dentro_de({"tipo": x["tipo"], "valor": x["valor"]})
+        donde, args = self.clase.dentro_de({"tipo": x["tipo"], "valor": x["valor"], "de": x["autor"]})
         return self.a.todos("SELECT e.*, p.nombre persona_nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE p.rol='alumno' AND e.estado NOT IN('papelera','desechando','borrando') "
                             f"AND {donde}" + (" AND e.plantilla=?" if x["plantilla"] else "") + " ORDER BY p.nombre, e.creado", *args, *([x["plantilla"]] if x["plantilla"] else []))
 
@@ -429,7 +429,7 @@ class Modulo(Parte):
         return {f["persona"]: f["minutos"] for f in self.a.todos("SELECT persona, minutos FROM examen_extra WHERE examen=?", i)}
 
     # Preparar
-    def leer(self, p, d, este=""):
+    def leer(self, p, d, este="", autor=None):
         """Revisa lo que llega y devuelve (columnas, extra, avisos)."""
         amb, permite = self.clase.ambito(p, d.get("ambito")), d.get("permite")
         lineas = d.get("detalle") or ""
@@ -454,7 +454,7 @@ class Modulo(Parte):
         if t is not None and (type(t) not in (int, float) or not time.time() - 60 < t < time.time() + 366 * 86400):
             raise Problema("Elige una hora que no haya pasado.")
         x["empieza"], x["permite"] = float(t or time.time()), json.dumps(permite)
-        es = self.escritorios(x)
+        es = self.escritorios({**x, "autor": autor or p["id"]})
         if not es:
             raise Problema("Ahí no hay ningún escritorio de alumnado.")
         extra, l = {}, d.get("extra") or []
@@ -510,7 +510,7 @@ class Modulo(Parte):
         d, x = await cuerpo(r), self.el_examen(r)
         if x["estado"] != "programado":
             raise Problema("Ya ha empezado: solo se puede dar más tiempo o terminarlo.", 409)
-        y, extra, avisos = self.leer(r[PERSONA], {**d, "empieza": d.get("empieza") or x["empieza"]}, x["id"])
+        y, extra, avisos = self.leer(r[PERSONA], {**d, "empieza": d.get("empieza") or x["empieza"]}, x["id"], x["autor"])
         self.a.hacer(f"UPDATE examenes SET {','.join(k + '=?' for k in y)} WHERE id=?", *y.values(), x["id"])
         self.poner_extra(x["id"], extra)
         self.p.anotar(r, f"Cambia el examen «{y['titulo']}»")
