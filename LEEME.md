@@ -100,6 +100,7 @@ bash pruebas/instancia.sh quitar prueba
 
 | Prueba | Qué comprueba |
 |---|---|
+| `real_menu` | Las 22 secciones en ordenador y móvil, claro y oscuro |
 | `real_navegador`, `real_personas` | Uso diario, cuentas, grupos y cuotas |
 | `real_acceso`, `real_https` | Directorios, claves, avisos y cifrado |
 | `real_almacenaje_web` | Papelera, puntos y copias desde el navegador |
