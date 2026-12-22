@@ -317,6 +317,10 @@ class Web(Caso):
             self.assertEqual((await self.entra())[0], "/#entrada/permiso", cambio)
 
     async def test_google_exige_su_organizacion(self):
+        aj = dict(cliente="x", alta=True, rol="alumno")
+        await self.mal(400, self.admin, "POST", "acceso/proveedores", dict(tipo="google", nombre="Google", activo=True, secreto="s", ajustes=aj))
+        await self.mal(400, self.admin, "POST", "acceso/proveedores", dict(tipo="google", nombre="Google", activo=True, secreto="s", ajustes={**aj, "dominios": "centro.test", "reglas": [dict(valor="x", rol="docente")]}))
+        await self.bien(self.admin, "POST", "acceso/proveedores", dict(tipo="google", nombre="Google", activo=True, secreto="s", ajustes={**aj, "dominios": "centro.test"}))
         g = externos.Oidc(dict(emisor=externos.GOOGLE, cliente="x", dominios=["centro.test"], campo_grupos="", correo_fiable=False, categoria_atributo="", grupo_atributo=""), "s")
         d = dict(sub="1", email="eva@centro.test", email_verified=True)
         self.assertFalse(g.identidad(d)["correo_fiable"])
@@ -518,7 +522,9 @@ class Cuentas(Caso):
         for mala in ("", "pup_", k[:-1], k + "x", "x" * 5000):
             self.assertEqual((await self.api("GET", "estado", mala))[0], 401)
         rutas = (await self.api("GET", "acceso/rutas", k))[1]
-        self.assertIn(("POST", "/api/escritorios"), {(x["metodo"], x["ruta"]) for x in rutas})
+        hay = {(x["metodo"], x["ruta"]) for x in rutas}
+        self.assertIn(("POST", "/api/escritorios"), hay)
+        self.assertFalse(hay & {("POST", "/api/acceso/claves"), ("POST", "/api/clave"), ("POST", "/api/acceso/recuperar")})
         self.assertFalse([x for x in rutas if x["rol"] in ("gestor", "admin") or not x["que"]])
         # Caduca, y se anula al cambiar la contraseña, al bajar de rol y al desactivar la cuenta
         self.p.a.hacer("UPDATE personas SET rol='alumno' WHERE id=?", pid)

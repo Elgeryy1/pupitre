@@ -171,7 +171,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
         if not nodo:
             raise web.HTTPNotFound()
         puerto = os.environ.get("VDI_PUERTO", "8088")
-        return web.Response(status=308, headers={"Location": f"https://{f'[{nodo}]' if ':' in nodo else nodo}{'' if puerto == '443' else ':' + puerto}{urllib.parse.quote(r.path)}"})
+        return web.Response(status=307, headers={"Location": f"https://{f'[{nodo}]' if ':' in nodo else nodo}{'' if puerto == '443' else ':' + puerto}{urllib.parse.quote(r.path)}"})
 
     # Proveedores
     def proveedores(self, activos=False):
@@ -590,6 +590,8 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
             c |= {"emisor": GOOGLE if tipo == "google" else direccion_segura(corto(d, "emisor", "el emisor", 500, vacio=False), "La dirección del emisor"), "cliente": corto(d, "cliente", "el identificador de cliente", 500, vacio=False),
                   "ambitos": "openid email profile" if tipo == "google" else corto(d, "ambitos", "los permisos que se piden", 300) or "openid email profile", "correo_fiable": tipo == "oidc" and d.get("correo_fiable") is True,
                   "campo_grupos": "" if tipo == "google" else corto(d, "campo_grupos", "el campo de grupos", 100)}
+            if tipo == "google" and c["alta"] and not c["dominios"]:
+                raise Problema("Escribe los dominios de tu centro. Si no, cualquier cuenta de Google podría entrar.")
             if "openid" not in c["ambitos"].split():
                 raise Problema("Entre los permisos que se piden debe estar «openid».")
         else:
@@ -600,6 +602,8 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
             xml = await externos.bajar("GET", c["metadatos_url"], c["ca"]) if c["metadatos_url"] else d.get("metadatos_xml")
             if xml or not c["idp"]:
                 c["idp"] = await asyncio.to_thread(externos.leer_metadatos, xml)
+        if c["reglas"] and not c.get("atributo_grupos") and not c.get("campo_grupos"):
+            raise Problema("Google no dice a qué grupos pertenece cada persona: quita las reglas." if tipo == "google" else "Para usar reglas, escribe en qué atributo vienen los grupos.")
         return c
 
     async def proveedor_guardar(self, r):
@@ -677,13 +681,13 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
         return web.json_response({"identidad": {k: ident[k] for k in ("externo", "usuario", "nombre", "correo", "grupos")}, "toca": toca})
 
     async def referencia(self, r):
-        """Esta lista: todas las rutas que puedes usar"""
+        """Esta lista: todo lo que puedes pedir con una clave"""
         res = []
         for x in r.app.router.routes():
             camino, rol = x.resource.canonical if x.resource else "", getattr(x.handler, "rol", None)
             if x.method == "HEAD" or not camino.startswith("/api/") or rol and not permisos.al_menos(r[PERSONA], rol):
                 continue
             doc = NUCLEO.get((x.method, camino)) or (x.handler.__doc__ or "").strip().partition("\n")[0].rstrip(".")
-            if rol or doc and "(navegador)" not in doc:
+            if (rol or camino == "/api/yo") and "(navegador)" not in doc and camino != "/api/clave" and not getattr(x.handler, "en_persona", False):
                 res.append({"metodo": x.method, "ruta": camino, "rol": rol, "que": doc})
         return web.json_response(sorted(res, key=lambda x: (x["ruta"], x["metodo"])))

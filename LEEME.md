@@ -2,7 +2,7 @@
 
 Portal para crear y usar escritorios virtuales desde el navegador. Es una **primera versión utilizable**, no el producto definitivo. No cierra la elección de arquitectura ni la de lenguaje. «Pupitre» es un nombre provisional.
 
-- **Portal:** http://192.168.1.220:8088, solo desde la red local. Va sin cifrar: no lo abras a internet.
+- **Portal:** http://192.168.1.220:8088, solo desde la red local. Va sin cifrar si no lo activas (ver «Acceso»): no lo abras a internet.
 - **Primer acceso:** pide el código de instalación, que está en `~/vdi/datos/codigo-instalacion` en el servidor y se borra al usarlo.
 
 ## Qué hace
@@ -37,11 +37,36 @@ Los escritorios salen a internet, pero no llegan a la red local, al servidor ni 
 - Actualizar: copiar los archivos a `~/vdi/portal` y ejecutar `bash ~/vdi/portal/instalar.sh`. No corta los escritorios en marcha.
 - Quitar todo: `bash ~/vdi/portal/desinstalar.sh --borrar-todo`.
 
+## Acceso
+
+Todo se configura en «Acceso», salvo el cifrado, que se pone en el servidor.
+
+**Cifrar el portal (HTTPS).** Desactivado por defecto. Con `systemctl --user edit vdi-portal` y luego `systemctl --user restart vdi-portal`:
+
+```ini
+[Service]
+# Autoridad propia: se crea en ~/vdi/datos/tls y solo vale para estos nombres
+Environment=VDI_TLS=propio VDI_NOMBRES=pupitre.micentro.cat,192.168.1.220
+# O un certificado que ya tengas (se vuelve a leer solo cuando lo renuevas)
+#Environment=VDI_CERT=/ruta/cadena.pem VDI_CLAVE_CERT=/ruta/clave.pem
+# Opcional: puerto sin cifrar que solo lleva al cifrado
+#Environment=VDI_PUERTO_HTTP=8080
+```
+
+Con autoridad propia, cada equipo tiene que confiar en ella: se descarga en `/raiz.crt` y su huella está en «Acceso». Cambiar `VDI_NOMBRES` crea otra autoridad y hay que volver a instalarla. HSTS va activado con un certificado dado (`VDI_HSTS=0` lo quita) y desactivado con la autoridad propia (`VDI_HSTS=1` lo pone).
+
+**Entrar con otra cuenta.** LDAP o Active Directory, Google, OpenID Connect y SAML 2.0. Pon antes la dirección del portal. Las contraseñas y secretos se guardan en `~/vdi/datos/secretos.json`, legible solo por la cuenta del servicio; no están en la base de datos ni salen por la API. Administración puede entrar siempre con su contraseña del portal.
+
+**Si nadie de administración puede entrar:** `cd ~/vdi/portal && VDI_DATOS=~/vdi/datos ~/vdi/venv/bin/python -m vdi.rescate <usuario>` da una contraseña temporal.
+
+**API.** Cada docente crea sus claves en «API», donde está también la lista de peticiones.
+
 ## Pruebas
 
 ```sh
 cd ~/vdi/portal
 ~/vdi/venv/bin/python -m unittest pruebas.test_portal   # motor simulado
+~/vdi/venv/bin/python -m unittest pruebas.test_acceso   # entrada, claves y avisos, con servidores de prueba locales
 ~/vdi/venv/bin/python pruebas/real_motor.py             # tres máquinas reales y aislamiento
 ~/vdi/venv/bin/python pruebas/real_carga.py             # ocho escritorios a la vez con Firefox
 ~/vdi/venv/bin/python pruebas/real_reinicio.py          # reiniciar el portal no corta los escritorios
@@ -49,6 +74,8 @@ bash pruebas/instancia.sh nueva                         # instancia aparte en 12
 NAVEGADOR=<chromium> ~/vdi/venv-pruebas/bin/python pruebas/real_navegador.py
 bash pruebas/instancia.sh quitar
 ```
+
+`pruebas/real_acceso.py` y `pruebas/real_https.py` llevan al principio cómo crear su instancia.
 
 La prueba de navegador necesita Playwright en `~/vdi/venv-pruebas`; ese entorno se borra al acabar.
 

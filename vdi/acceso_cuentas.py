@@ -21,6 +21,7 @@ def en_persona(f):
         if r[API]:
             raise Problema("Esto solo se puede hacer desde el portal, no con una clave de API.", 403)
         return await f(r)
+    g.en_persona = True
     return g
 
 
