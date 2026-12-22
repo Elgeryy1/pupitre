@@ -467,8 +467,7 @@ class Motor:
         return bool(r and r[0] == 0 and r[1].strip() == b"listo")
 
     def limpiar_identidad(self, identidad):
-        r = self.orden(identidad, "/bin/sh", ["-c", "rm -f /var/lib/dbus/machine-id /etc/ssh/ssh_host_*; : > /etc/machine-id; "
-                       "rm -f /home/alumno/.bash_history; sync"], 20)
+        r = self.orden(identidad, "/bin/sh", ["-c", SIN_RASTRO + "rm -f /var/lib/dbus/machine-id /etc/ssh/ssh_host_*; : > /etc/machine-id; sync"], 40)
         if not r or r[0] != 0:
             raise RuntimeError("el escritorio no responde")
 
@@ -500,6 +499,15 @@ class Motor:
         out = io.BytesIO()
         img.save(out, "JPEG", quality=78)
         return out.getvalue()
+
+
+# De una plantilla sale una clase entera: lo que se tecleó o se instaló al prepararla contaría la solución de la práctica.
+# Un terminal abierto escribe su historial al cerrarse, así que primero se cierran sin avisar.
+SIN_RASTRO = """for x in bash zsh fish ksh; do pkill -KILL -x $x; done
+for h in /root /home/*; do for x in .bash_history .zsh_history .histfile .python_history .lesshst .viminfo .mysql_history .local/share/fish/fish_history; do rm -f "$h/$x"; done; done
+rm -f /var/log/apt/*.log* /var/log/apt/*.xz /var/log/dpkg.log* /var/log/auth.log* /var/log/syslog*
+journalctl --rotate >/dev/null 2>&1; journalctl --vacuum-time=1s >/dev/null 2>&1
+"""
 
 
 def memoria_libre():
