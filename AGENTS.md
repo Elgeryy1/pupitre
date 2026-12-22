@@ -2,6 +2,8 @@
 
 Lee [LEEME.md](LEEME.md) y la prueba de la parte afectada. Código compacto, nombres en español y textos breves en español de España. Usa «Abrir» o «Parar». Antes de borrar o restaurar, explica qué se perderá.
 
+Para ideas y decisiones tomadas, lee [docs/ideas-para-ia.md](docs/ideas-para-ia.md).
+
 ## Mapa del código
 
 - `vdi/__main__.py` arranca aiohttp. `vdi/web.py` controla sesiones, API y WebSocket. `vdi/permisos.py` define roles, alcance y acceso a recursos compartidos.
