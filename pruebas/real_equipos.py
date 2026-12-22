@@ -121,14 +121,15 @@ ok("al eliminarlo no queda NVRAM ni TPM", not tpm(uw) and not [q for q in volume
 MARCA = r"printf '\x07\x00\x00\x00hola' > /sys/firmware/efi/efivars/Pupitre-12345678-1234-1234-1234-123456789abc"
 TIENE = "ls /sys/firmware/efi/efivars | grep -c Pupitre-"
 b = crear(nombre="Debian seguro", plantilla="debian13xfce", encender=False); hasta(b, "apagado")
-toca("UPDATE escritorios SET firmware='segura', tpm=1, disco_bus='sata', tarjeta_red='e1000e' WHERE id=?", b)     # la interfaz solo lo ofrece al crear desde un medio
+VARS = f"vdi{INST}-{b}-prueba-vars.fd"
+toca("UPDATE escritorios SET firmware='segura', nvram=?, tpm=1, disco_bus='sata', tarjeta_red='e1000e' WHERE id=?", VARS, b)     # la interfaz solo lo ofrece al crear desde un medio
 accion(b, "encender"); hasta(b, "listo"); print(dentro(b, "mokutil --sb-state; cat /sys/class/tpm/tpm0/tpm_version_major; lsblk -ndo NAME,TRAN; ls -l /sys/class/net/*/device/driver | sed 's/.*\\///'"))
 ok("arranque seguro activo", dentro(b, "mokutil --sb-state") == "SecureBoot enabled"); ok("TPM 2.0", dentro(b, "cat /sys/class/tpm/tpm0/tpm_version_major") == "2")
 dentro(b, MARCA); accion(b, "apagar"); hasta(b, "apagado"); accion(b, "encender"); hasta(b, "listo"); ok("la NVRAM sobrevive al apagado", dentro(b, TIENE) == "1")
 bien("POST", "plantillas", dict(escritorio=b, nombre="Debian UEFI")); hasta(b, "apagado", 240)
 p = next(q for q in bien("GET", "estado")["plantillas"] if q["nombre"] == "Debian UEFI")["id"]
 c = crear(nombre="Copia", plantilla=p); f = hasta(c, "listo"); ok("la copia hereda firmware y variables", f["firmware"] == "segura" and dentro(c, TIENE) == "1" and dentro(c, "mokutil --sb-state") == "SecureBoot enabled")
-accion(b, "restaurar"); hasta(b, "apagado"); accion(b, "encender"); hasta(b, "listo"); ok("restaurar empieza con NVRAM nueva", dentro(b, TIENE) == "0" and not [q for q in volumenes() if f"{b}-g1" in q])
+accion(b, "restaurar"); hasta(b, "apagado"); accion(b, "encender"); hasta(b, "listo"); ok("restaurar empieza con NVRAM nueva", dentro(b, TIENE) == "0" and not [q for q in volumenes() if f"{b}-g1" in q or q == VARS])
 accion(b, "forzar"); hasta(b, "apagado"); accion(c, "forzar"); hasta(c, "apagado"); bien("DELETE", f"escritorios/{c}"); hasta(c, None); bien("DELETE", f"plantillas/{p}")
 
 # Edición, vista desde dentro
