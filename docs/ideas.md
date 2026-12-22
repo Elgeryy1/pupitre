@@ -43,7 +43,7 @@ Nada de lo hecho hoy está todavía en el portal en uso.
 **Centro e idiomas**
 - ⬜ Catalán e inglés, con idioma por cuenta. Se aprovechan los textos de VortexVDI
 - ⬜ Nombre y logotipo del centro
-- ⬜ Diseño propio. Las tres propuestas del 22 de diciembre no gustaron
+- ⬜ Pulir la interfaz actual, con su menú lateral y sus tarjetas. Decidido: no se cambia la estructura
 
 **Escritorios**
 - ⬜ Más memoria y procesadores por escritorio, según la cuota
@@ -223,8 +223,7 @@ Programa SPICE y Escritorio remoto de Windows, USB físico, móvil real, el dire
 ## 8. Decisiones pendientes
 
 1. Qué se instala en el portal en uso.
-2. Qué diseño quiere: qué no gustó de los tres y alguna web que sí le guste.
-3. Licencia del proyecto y contacto de seguridad.
-4. VPN y dirección pública.
-5. Proveedor y gasto de la IA.
-6. Cuándo hay portátil para el segundo servidor.
+2. Licencia del proyecto y contacto de seguridad.
+3. VPN y dirección pública.
+4. Proveedor y gasto de la IA.
+5. Cuándo hay portátil para el segundo servidor.
