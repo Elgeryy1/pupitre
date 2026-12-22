@@ -324,7 +324,7 @@ class Modulo(Parte):
                 continue
             e.update(f, medios=con.get(e["id"], []), editable=docente or f["creador"] == persona["id"], propio=e["plantilla"] == SIN)
             if e["propio"]:
-                e["plantilla_nombre"] = SISTEMAS[f["so"]]["nombre"]
+                e["plantilla_nombre"] = SISTEMAS.get(f["so"], {"nombre": "Copia"})["nombre"]      # una copia de una entrega puede ser de nuestro Debian
             if e["id"] in self.avisados:
                 e["apaga"], e["apaga_por"] = self.avisados[e["id"]]
         so = {t["id"]: json.loads(t["equipo"]).get("so", "") for t in self.a.todos("SELECT id, equipo FROM plantillas WHERE equipo<>'{}'")}

@@ -134,6 +134,9 @@ class Servicio:
 
     async def capa_nueva(self, e, nuevo):
         """Disco sobre la versión de la plantilla que esté publicada ahora mismo."""
+        for x in self.partes:
+            if await x.traer_disco(e, nuevo):
+                return
         if e["plantilla"] == SIN:
             return await asyncio.to_thread(self.m.disco_vacio, nuevo, e["disco_gb"])
         for intento in (1, 2):

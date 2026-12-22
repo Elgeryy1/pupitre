@@ -743,6 +743,8 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
                 ts.append({"id": t["id"], "nombre": t["nombre"], "estado": t["estado"], "comparte": ya, "ocupado": 0 if ya else mide(t["volumen"])})
                 contados.add(t["volumen"])
         res = {"escritorios": es, "plantillas": ts, "disco": await asyncio.to_thread(self.m.espacio)}
+        for x in self.s.partes:
+            x.al_medir(p, res, mide)
         if p["rol"] == "admin":
             res["versiones"] = sum(mide(x["volumen"]) for x in self.a.todos("SELECT volumen FROM sobrantes WHERE volumen NOT IN(SELECT volumen FROM plantillas)"))
             res["pupitre"] = sum(v["ocupado"] for n, v in discos.items() if n.startswith(self.m.prefijo + "-") or n in contados)

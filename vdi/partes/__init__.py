@@ -18,6 +18,7 @@ class Parte:
     def estado(self, persona, res): pass                # añade datos a GET /api/estado (se pide cada 1-3 s: que sea barato)
     def antes_de_crear(self, persona, tipo, datos): pass    # tipo: escritorio, plantilla, medio, despliegue, persona
     def al_crear(self, persona, e, datos): pass         # escritorio recién apuntado, antes de crear su disco. datos = petición completa
+    async def traer_disco(self, e, nuevo): return False # True si esta parte ha puesto el disco «nuevo» de un escritorio que no sale de una plantilla. Tras una caída se repite entero
     def antes_de_editar(self, persona, e, cambios): pass    # escritorio con ram, cpu, red… distintos: cuotas
     def antes_de_encender(self, e): pass                # cuotas, reservas, mantenimiento
     def antes_de_ver(self, persona, e, visor): pass     # va a abrir la pantalla: navegador, programa o rdp
@@ -45,6 +46,8 @@ class Parte:
     def manda(self, c): return True                     # ¿llegan a la máquina el teclado y el ratón de esa pantalla abierta? (web.Conexion)
     def al_abrir_pantalla(self, c): pass
     def al_cerrar_pantalla(self, c): pass
+    def al_medir(self, persona, res, mide): pass        # añade a GET /api/almacenaje lo que ocupa esta parte; mide(volumen) = bytes
+    def al_entregar(self, entrega): pass                # máquina entregada y ya guardada (entregas.Modulo.ficha): para avisar a Moodle o corregir
     async def abrir(self): pass                         # al arrancar el portal
     async def cerrar(self): pass
     async def tarea(self): pass
