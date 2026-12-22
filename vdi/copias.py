@@ -208,7 +208,7 @@ class Copias:
         with contextlib.suppress(OSError):
             aqui = (c / MARCA).read_text("utf-8")
         if aqui is None or aj.get("senal") and aj["senal"] not in aqui or aj.get("red") and sitios.montaje(c.resolve())[2] not in sitios.RED:
-            raise Problema("La carpeta de copias no está conectada. Comprueba que el NAS o el disco externo está encendido. No se ha copiado nada en el disco del servidor.", 409)
+            raise Problema("La carpeta de copias no está conectada. Comprueba que el NAS o el disco externo está encendido y conectado. No se ha copiado nada en el disco del servidor.", 409)
 
     def sitio(self):
         """Dónde están las copias respecto a los escritorios."""
