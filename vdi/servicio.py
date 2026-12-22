@@ -24,6 +24,7 @@ class Servicio:
         self.seguidas = {}                  # cuándo se intentó que siguiera una máquina en pausa por falta de disco
         self.tras_caida = True              # hasta la primera vuelta de vigilancia: lo que aparezca parado no lo ha apagado nadie
         self.olvidar = lambda i: None       # el portal borra aquí la última captura
+        self.prestada = 0                   # MB de la comprobación diaria, que se retira en cuanto alguien los necesita
         self.en_obra = set()                # discos a medio hacer: apuntados como sobrantes por si hay una caída, pero en uso
         # Los dos los pone la parte de almacenaje. Sin ella, se borra directamente.
         self.desechar = lambda e, persona: False        # True: va a la papelera
@@ -97,7 +98,7 @@ class Servicio:
             raise Problema("No queda memoria para otro escritorio. Para alguno e inténtalo de nuevo.", 409)
         # Lo recién encendido aún no ha ocupado su memoria: se descuenta entero mientras arranca.
         pendiente = self.a.uno("SELECT COALESCE(SUM(ram),0) n FROM escritorios WHERE estado='arrancando'")["n"]
-        if memoria_libre() - pendiente - e["ram"] < self.ram_reserva:
+        if memoria_libre() + self.prestada - pendiente - e["ram"] < self.ram_reserva:
             raise Problema("El servidor va justo de memoria ahora mismo. Apaga algún escritorio.", 409)
 
     def validar_equipo(self, ram, cpu, red):
