@@ -106,7 +106,12 @@ function clase() {
 }
 const HECHO = { encender: "iniciando", apagar: "parando", restaurar: "restaurándose" };
 const grupo = async (g, accion) => { const r = await intentar(() => api("grupo", "POST", { grupo: g, accion })); if (r) { avisar(r.hechos ? `${r.hechos} ${r.hechos > 1 ? "escritorios" : "escritorio"} ${HECHO[accion]}.` : "No había nada que hacer."); if (r.fallos.length) avisar("No se ha podido con: " + r.fallos.join(" "), true); } };
-const pararTodos = (es) => confirmar("Parar todos los escritorios", `Se ${es.length > 1 ? `van a parar ${es.length} escritorios` : "va a parar 1 escritorio"}. Los archivos guardados se conservan.`, "Parar", () => intentar(async () => { await Promise.all(es.map((e) => api(`escritorios/${e.id}/apagar`, "POST"))); }));
+const pararTodos = (es) => confirmar("Parar todos los escritorios", `Se ${es.length > 1 ? `van a parar ${es.length} escritorios` : "va a parar 1 escritorio"}. Los archivos guardados se conservan.`, "Parar", async () => {
+  const r = await Promise.allSettled(es.map((e) => api(`escritorios/${e.id}/apagar`, "POST"))), mal = r.flatMap((x, n) => x.status === "rejected" ? `«${es[n].nombre}»: ${x.reason.message}` : []), n = es.length - mal.length;
+  if (n) avisar(`Parando ${n} ${n > 1 ? "escritorios" : "escritorio"}.`);
+  if (mal.length) avisar("No se ha podido con: " + mal.join(" "), true);
+  await refrescar();
+});
 const porGrupo = (l) => { const g = new Map(); for (const e of l) g.set(e.grupo, [...(g.get(e.grupo) || []), e]); return [...g]; };
 const FILTROS = { mio: ["Tipo", "Personales", "escritorios", (e) => e.dueno === yo.id], clase: ["Tipo", "De clase", "clase", (e) => e.dueno !== yo.id], vivo: ["Estado", "En marcha", "iniciar", (e) => VIVO.includes(e.estado)], quieto: ["Estado", "Parados", "parar", (e) => !VIVO.includes(e.estado)] };
 const pasa = (e) => ["Tipo", "Estado"].every((s) => { const a = [...filtros].filter((f) => FILTROS[f][0] === s); return !a.length || a.some((f) => FILTROS[f][3](e)); });
