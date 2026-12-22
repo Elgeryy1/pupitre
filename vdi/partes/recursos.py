@@ -28,7 +28,8 @@ class Modulo(Parte):
         self.redes.mbps = self.limites.practicas
         self.reservas = Reservas(self.a, self.s)
         self.horarios, self.servidor = Horarios(self.a, self.s, self.reservas), Servidor(self.a, self.m, self.s)
-        self.finales, self.motivos, self.vuelta = {}, {}, 0         # finales: {escritorio: (hora, por qué, horario)}
+        self.horarios.alcance = self.p.alcance
+        self.finales, self.vuelta = {}, 0         # finales: {escritorio: (hora, por qué, horario)}
 
     def rutas(self):
         g, d, a = (lambda f, r=r: solo(r, f) for r in ("alumno", "docente", "admin"))
@@ -43,7 +44,7 @@ class Modulo(Parte):
                 web.delete(f"/api/recados/{n}", g(self.recado_borra)),
                 web.get("/api/reglas", a(self.reglas_lista)), web.post("/api/reglas", a(self.regla_pone)), web.post(f"/api/reglas/{n}", a(self.regla_pone)), web.delete(f"/api/reglas/{n}", a(self.regla_borra)),
                 web.get("/api/horarios", d(self.horarios_lista)), web.post("/api/horarios", d(self.horario_pone)), web.post(f"/api/horarios/{n}", d(self.horario_pone)),
-                web.delete(f"/api/horarios/{n}", d(self.horario_borra)), web.post(f"/api/horarios/{n}/saltar", d(self.horario_salta)), web.post("/api/festivos", a(self.festivos)),
+                web.delete(f"/api/horarios/{n}", d(self.horario_borra)), web.post(f"/api/horarios/{n}/saltar", d(self.horario_salta)), web.post(f"/api/horarios/{n}/dueno", solo("gestor", self.horario_dueno)), web.post("/api/festivos", a(self.festivos)),
                 web.get("/api/servidor", a(self.ver_servidor)), web.get("/api/limites", a(self.limites_lee)), web.post("/api/limites", a(self.limites_pone))]
 
     # Ciclo del portal
@@ -84,11 +85,11 @@ class Modulo(Parte):
         self.finales = finales
 
     def parar(self, i, motivo):
+        self.s.motivos[i] = motivo
         try:
             self.s.apagar(i)
-            self.motivos[i] = motivo
         except Problema:
-            pass        # ocupado: se intenta en la próxima vuelta
+            self.s.motivos.pop(i, None)     # ocupado: se intenta en la próxima vuelta
 
     # Enganches
     def antes_de_encender(self, e):
@@ -97,11 +98,6 @@ class Modulo(Parte):
     def al_cambiar(self, e, antes):
         if e["estado"] in ("apagado", "error"):
             self.redes.apagado(e["id"])
-            motivo = self.motivos.pop(e["id"], None)
-            if motivo and not e["aviso"]:
-                self.a.hacer("UPDATE escritorios SET aviso=? WHERE id=?", motivo, e["id"])
-        elif e["estado"] != "apagando":
-            self.motivos.pop(e["id"], None)
 
     def al_borrar(self, e):
         self.redes.olvidar_escritorio(e["id"])
@@ -240,8 +236,7 @@ class Modulo(Parte):
     def del_grupo(self, persona, objeto):
         if not self.reservas.lleva(persona, objeto):
             raise Problema("Elige uno de tus grupos.")
-        return self.a.todos("SELECT e.*, p.nombre dueno_nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE p.rol='alumno' AND p.categoria=? AND p.grupo=? "
-                            "AND e.estado NOT IN('borrando','papelera','desechando') ORDER BY p.nombre", *objeto.split("/", 1))
+        return [e for e in self.horarios.del_grupo(persona, objeto) if e["estado"] != "borrando"]
 
     async def red_conecta(self, r):
         """Conecta o quita de una vez los escritorios de un grupo, o los de la lista."""
@@ -417,7 +412,7 @@ class Modulo(Parte):
     async def horarios_lista(self, r):
         """Horarios de encendido y apagado, y festivos."""
         return web.json_response({"horarios": [{**{k: x[k] for k in ("id", "nombre", "ambito", "objeto", "dias", "encender", "apagar", "activo", "saltar", "resultado")},
-                                                "cuantos": len(self.horarios.escritorios(x))} for x in self.horarios.lista(r[PERSONA])], "festivos": self.horarios.festivos()})
+                                                "cuantos": len(self.horarios.escritorios(x)), "pausa": self.horarios.pausa(x), "de": (self.horarios.responsable(x) or {"nombre": ""})["nombre"]} for x in self.horarios.lista(r[PERSONA])], "festivos": self.horarios.festivos()})
 
     async def horario_pone(self, r):
         """Guarda un horario: nombre, ambito, objeto, dias (0 es lunes), encender, apagar, activo."""
@@ -441,6 +436,13 @@ class Modulo(Parte):
         self.a.hacer("UPDATE horarios SET saltar=? WHERE id=?", "" if d.get("saltar") is False else f"{self.horarios.ahora():%Y-%m-%d}", x["id"])
         self.finales = {i: f for i, f in self.finales.items() if f[2] != x["id"]}
         self.p.anotar(r, f"Horario «{x['nombre']}»: {'hoy sí' if d.get('saltar') is False else 'hoy no'}")
+        return bien()
+
+    async def horario_dueno(self, r):
+        """Pasa un horario a otro docente: persona."""
+        d, x = await cuerpo(r), self.horarios.ver(r[PERSONA], int(r.match_info["id"]))
+        q = self.horarios.pasar_a(r[PERSONA], x, d.get("persona"))
+        self.p.anotar(r, f"Pasa el horario «{x['nombre']}» a {q['usuario']}")
         return bien()
 
     async def festivos(self, r):

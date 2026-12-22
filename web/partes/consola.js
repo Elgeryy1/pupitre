@@ -1,5 +1,5 @@
 // Lo que el aula añade a la consola. El servidor cuenta la situación por un canal; aquí solo se pinta: quien manda se decide allí.
-import { h } from "../nucleo.js";
+import { cuidar, h } from "../nucleo.js";
 import { icono } from "../dibujos.js";
 import { verEmision } from "./emision.js";
 import { tareaAlumno } from "./tarea.js";
@@ -23,16 +23,18 @@ export function preparar(c) {
     if (puede && manda === false) c.rfb.focus();
     manda = puede;
   }
+  // «asistente» y «asistente-mira»: el programa de IA de esa persona, sin que ella tenga por qué estar delante.
+  const esta = (q) => q.modo === "asistente" ? `El asistente de IA de ${q.nombre} está trabajando en tu escritorio` : q.modo === "asistente-mira" ? `El asistente de IA de ${q.nombre} está mirando tu pantalla` : `${q.nombre} está ${q.modo === "controlar" ? "controlando tu escritorio" : "mirando tu pantalla"}`;
   function pintarSenales() {
     const l = [];
     if (s.propia) {
-      for (const q of s.dentro) l.push(chapa(q.modo === "controlar" ? "puntero" : "ojo", `${q.nombre} está ${q.modo === "controlar" ? "controlando tu escritorio" : "mirando tu pantalla"}`, "viva"));
+      for (const q of s.dentro) l.push(chapa(["controlar", "asistente"].includes(q.modo) ? "puntero" : "ojo", esta(q), "viva"));
       if (s.mostrada) l.push(chapa("mostrar", s.vigilada ? "Tu pantalla se está mostrando a la clase" : `Mostrando esta pantalla a «${s.mostrada}»`, "viva"));
       if (s.recogiendo) l.push(chapa("bajar", `Recogiendo tus archivos de «${s.recogiendo}»`, "viva"));
       if (s.vigilada && !s.dentro.length) l.push(chapa("ojo", "Tu docente puede ver esta pantalla"));
     } else {
       l.push(chapa("ojo", "Pantalla de " + s.de));
-      for (const q of s.dentro) l.push(chapa(q.modo === "controlar" ? "puntero" : "ojo", `También ${q.nombre}`));
+      for (const q of s.dentro) l.push(chapa(q.modo === "controlar" ? "puntero" : "ojo", q.modo.startsWith("asistente") ? `El asistente de IA de ${q.nombre}` : `También ${q.nombre}`));
       if (s.mostrada) l.push(chapa("mostrar", `A la vista de «${s.mostrada}»`, "viva"));
       if (s.parada) l.push(chapa("candado", "Clase parada"));
     }
@@ -66,8 +68,8 @@ export function preparar(c) {
   }
   const pintarNotas = () => notas.replaceChildren(...[...s.mensajes || []].reverse().map((m) => h("div", { class: "nota guia franjas" }, icono("mensaje"), h("span", { class: "hueco" }, h("strong", {}, m.de + ": "), m.texto), h("button", { class: "suave", onclick: () => orden("mensajes/leidos", { ids: [m.id] }) }, "Entendido"))));
   function escribir() {
-    const campo = h("input", { maxlength: 300, required: true, "aria-label": "Mensaje", autocomplete: "off", placeholder: "Aparece encima de su escritorio" }), d = h("dialog", { "aria-label": "Mensaje", onclose: () => { d.remove(); c.rfb?.focus(); } }, h("h2", {}, "Mensaje para " + s.de),
-      h("form", { onsubmit: (ev) => { ev.preventDefault(); d.close(); orden("mensajes", { escritorio: c.id, texto: campo.value }, "Mensaje enviado."); } }, h("p", {}, campo), h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"), h("button", { type: "submit" }, "Enviar"))));
+    const campo = h("input", { maxlength: 300, required: true, "aria-label": "Mensaje", autocomplete: "off", placeholder: "Aparece encima de su escritorio" }), d = cuidar(h("dialog", { "aria-label": "Mensaje" }, h("h2", {}, "Mensaje para " + s.de),
+      h("form", { onsubmit: (ev) => { ev.preventDefault(); d.close(); orden("mensajes", { escritorio: c.id, texto: campo.value }, "Mensaje enviado."); } }, h("p", {}, campo), h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"), h("button", { type: "submit" }, "Enviar")))), () => c.rfb?.focus());
     document.body.append(d); d.showModal(); campo.focus();
   }
   function llega(x) {

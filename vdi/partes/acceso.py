@@ -3,7 +3,7 @@ import asyncio, contextlib, hashlib, hmac, json, logging, os, pathlib, re, secre
 from aiohttp import web
 from .. import externos, permisos, tls
 from ..acceso_avisos import Avisos
-from ..acceso_cuentas import Cuentas, entero
+from ..acceso_cuentas import PERMISOS, Cuentas, entero
 from ..almacen import EXTERNA, Problema, texto
 from ..correo import direccion as correo_valido
 from ..externos import GOOGLE, Oidc, Saml, direccion_segura
@@ -83,7 +83,8 @@ CREATE TABLE IF NOT EXISTS identidades(
   cuando REAL NOT NULL, visto REAL, PRIMARY KEY(proveedor,externo), UNIQUE(proveedor,persona));
 CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, grupo TEXT NOT NULL, PRIMARY KEY(persona,grupo));
 """
-    columnas = {"personas": {"correo": "TEXT NOT NULL DEFAULT ''", "condiciones": "INTEGER NOT NULL DEFAULT 0", "condiciones_cuando": "REAL"}}
+    columnas = {"personas": {"correo": "TEXT NOT NULL DEFAULT ''", "condiciones": "INTEGER NOT NULL DEFAULT 0", "condiciones_cuando": "REAL"},
+                "claves_api": {"permiso": "TEXT NOT NULL DEFAULT 'todo'"}}
     cada = 3600
 
     def __init__(self, portal):
@@ -254,6 +255,10 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
             if self.a.hacer("INSERT OR IGNORE INTO docencia VALUES(?,?)", pid, g).rowcount == 1:
                 self.a.hacer("INSERT INTO docencia_externa VALUES(?,?)", pid, g)
 
+    def _toca(self, cfg, ident):
+        cat, grupo, rol, docencia = externos.repartir(cfg, ident, self.a.todos("SELECT * FROM categorias"))
+        return cat, self.p.s.nombre_grupo(cat, grupo, vacio=True), rol, [self.p.s.nombre_grupo(cat, g) for g in docencia]
+
     async def reconocer(self, v, ident):
         """La persona de esa identidad: la que ya tenía, puesta al día, o una nueva si hay alta automática. None si no hay cuenta."""
         cfg, p = v["ajustes"], self._de_identidad(v["id"], ident["externo"])
@@ -262,7 +267,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
             return None
         if p and not p["activa"]:
             return p
-        cat, grupo, rol, docencia = externos.repartir(cfg, ident, self.a.todos("SELECT * FROM categorias")) if not p or cfg["recalcular"] else externos.comprobar_dominio(cfg, ident) or (None,) * 4
+        cat, grupo, rol, docencia = self._toca(cfg, ident) if not p or cfg["recalcular"] else externos.comprobar_dominio(cfg, ident) or (None,) * 4
         if not p:
             for x in self.p.partes:
                 x.antes_de_crear(self.a.uno("SELECT * FROM personas WHERE rol='admin' ORDER BY id LIMIT 1"), "persona", {"rol": rol, "grupo": grupo, "categoria": cat, "nombre": ident["nombre"], "usuario": ident["usuario"]})
@@ -277,6 +282,14 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
             p = self.a.uno("SELECT * FROM personas WHERE id=?", pid)
             self.a.anotar(p["usuario"], f"Cuenta creada al entrar con {v['nombre']} ({rol})")
         elif cfg["recalcular"]:
+            if (cat, grupo) != (p["categoria"], p["grupo"]):
+                try:
+                    self.p.por_nombre["personas"].cuotas.personas(cat, grupo, solo_grupo=cat == p["categoria"])
+                except Problema as err:
+                    self.a.anotar(p["usuario"], f"{v['nombre']} no puede pasar su cuenta a {cat}, {grupo or 'sin grupo'}. {err}")
+                    if cat != p["categoria"]:       # donde estaba ya no le toca: como a una cuenta nueva sin sitio, se le dice y no entra
+                        raise
+                    grupo = p["grupo"]              # otro grupo de los suyos: sigue donde estaba hasta que haya sitio
             with self.transaccion():
                 if p["rol"] == "admin" and rol != "admin" and not self.a.uno("SELECT 1 FROM personas WHERE rol='admin' AND activa=1 AND id<>?", p["id"]):
                     rol = "admin"           # quitar el último admin dejaría el portal sin nadie que lo gestione
@@ -286,6 +299,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
                     if rol != "docente":
                         self.a.hacer("DELETE FROM docencia WHERE persona=?", p["id"])
                     self.a.hacer("UPDATE personas SET rol=?, categoria=?, grupo=? WHERE id=?", rol, cat, grupo, p["id"])
+                    self.a.hacer("DELETE FROM secundarios WHERE persona=? AND grupo=?", p["id"], grupo)
                     self.a.anotar(p["usuario"], f"{v['nombre']} cambia su cuenta: {rol}, {cat}, {grupo or 'sin grupo'}")
                 self._docencia(p["id"], rol, docencia)
             p = self.a.uno("SELECT * FROM personas WHERE id=?", p["id"])
@@ -687,7 +701,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
         if not ident:
             return web.json_response({"mal": "El directorio responde, pero no encuentra a esa persona (o encuentra a varias)."})
         try:
-            cat, grupo, rol, _ = externos.repartir(v["ajustes"], ident, self.a.todos("SELECT * FROM categorias"))
+            cat, grupo, rol, _ = self._toca(v["ajustes"], ident)
             toca = {"categoria": cat, "grupo": grupo, "rol": rol}
         except Problema:
             toca = None
@@ -695,12 +709,15 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
 
     async def referencia(self, r):
         """Esta lista: todo lo que puedes pedir con una clave"""
-        res = []
+        res, llave = [], r[PERSONA].get("llave")
         for x in r.app.router.routes():
             camino, rol = x.resource.canonical if x.resource else "", getattr(x.handler, "rol", None)
             if x.method == "HEAD" or not camino.startswith("/api/") or rol and not permisos.al_menos(r[PERSONA], rol):
                 continue
+            permiso = self.permiso_de(x.method, camino, x.handler)
+            if llave and PERMISOS.index(permiso) > PERMISOS.index(llave["permiso"]):
+                continue
             doc = NUCLEO.get((x.method, camino)) or (x.handler.__doc__ or "").strip().partition("\n")[0].rstrip(".")
             if (rol or camino == "/api/yo") and "(navegador)" not in doc and camino != "/api/clave" and not getattr(x.handler, "en_persona", False):
-                res.append({"metodo": x.method, "ruta": camino, "rol": rol, "que": doc})
+                res.append({"metodo": x.method, "ruta": camino, "rol": rol, "que": doc, "permiso": permiso})
         return web.json_response(sorted(res, key=lambda x: (x["ruta"], x["metodo"])))

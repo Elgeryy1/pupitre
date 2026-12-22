@@ -2,7 +2,7 @@
 import importlib, logging
 
 log = logging.getLogger("vdi")
-NOMBRES = ("personas", "acceso", "equipos", "almacenaje", "visores", "clase", "recursos", "moodle")
+NOMBRES = ("personas", "acceso", "equipos", "almacenaje", "visores", "clase", "recursos", "moodle", "practicas", "asistente", "entregas")
 
 
 class Parte:
@@ -17,7 +17,9 @@ class Parte:
     def rutas(self): return []                          # lista de web.get/post/…; envuelve cada función con web.solo(rol, f)
     def estado(self, persona, res): pass                # añade datos a GET /api/estado (se pide cada 1-3 s: que sea barato)
     def antes_de_crear(self, persona, tipo, datos): pass    # tipo: escritorio, plantilla, medio, despliegue, persona
+    def antes_de_recibir(self, nuevo, es, propios): pass    # escritorios que ya existen y van a ser de «nuevo», todos o ninguno; propios: los que contarán como suyos y no como dados
     def al_crear(self, persona, e, datos): pass         # escritorio recién apuntado, antes de crear su disco. datos = petición completa
+    async def traer_disco(self, e, nuevo): return False # True si esta parte ha puesto el disco «nuevo» de un escritorio que no sale de una plantilla. Tras una caída se repite entero
     def antes_de_editar(self, persona, e, cambios): pass    # escritorio con ram, cpu, red… distintos: cuotas
     def antes_de_encender(self, e): pass                # cuotas, reservas, mantenimiento
     def antes_de_ver(self, persona, e, visor): pass     # va a abrir la pantalla: navegador, programa o rdp
@@ -36,6 +38,8 @@ class Parte:
     def al_borrar_categoria(self, categoria): pass      # ya no queda nadie en ella; otra podría llamarse igual después
     async def identificar(self, usuario, clave): return None  # otra forma de comprobar usuario y contraseña: devuelve la persona
     def portador(self, ficha): return None              # persona de una clave de API, o None
+    def al_pedir(self, r, persona): pass                # petición con una clave de API, antes de atenderla
+    def concede(self, persona, e): return False         # ¿puede la clave limitada de esa persona tocar ahora el escritorio de otra?
     def bloqueo(self, persona): return None             # texto si ahora no puede usar el portal. Se mira en cada petición: barato
     def pendiente(self, persona): return None           # nombre de algo que debe hacer antes de seguir («condiciones»). Igual de barato
     def al_mudar(self, de, a): pass                     # todo lo de la persona «de» pasa a «a», dentro de una transacción
@@ -48,6 +52,9 @@ class Parte:
     def enlazables(self, persona): return []            # [{tipo, clase, id, titulo, detalle}]: lo que esa persona docente puede enlazar desde Moodle
     def abrir_enlace(self, persona, tipo, id, autor): return None   # dirección que se abre al entrar por ese enlace; autor: número de quien lo eligió
     async def desde_moodle(self, que, persona, conexion, datos): return None    # petición firmada del plugin de Moodle: un dict con la respuesta, o None si no es cosa suya
+    def tambien_dentro(self, escritorio): return ()     # [(persona, nombre, modo)] de quien está en un escritorio sin tener abierta su pantalla
+    def al_medir(self, persona, res, mide): pass        # añade a GET /api/almacenaje lo que ocupa esta parte; mide(volumen) = bytes
+    def al_entregar(self, entrega): pass                # máquina entregada y ya guardada (entregas.Modulo.ficha): para avisar a Moodle o corregir
     async def abrir(self): pass                         # al arrancar el portal
     async def cerrar(self): pass
     async def tarea(self): pass

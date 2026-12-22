@@ -50,11 +50,11 @@ ganchos.datos.push(limpiar);
 addEventListener("hashchange", limpiar);
 
 function puesto(e, a, fija) {
-  const vivo = VIVO.includes(e.estado), listo = e.estado === "listo", ayuda = datos.ayudas.find((x) => x.escritorio === e.id), controla = e.dentro?.find((x) => x.modo === "controlar");
+  const vivo = VIVO.includes(e.estado), listo = e.estado === "listo", ayuda = datos.ayudas.find((x) => x.escritorio === e.id), controla = e.dentro?.find((x) => ["controlar", "asistente"].includes(x.modo));
   const m = datos.muestras.find((x) => x.escritorio === e.id);
   return h("article", { class: `puesto c${color(e)}${ayuda ? " llama" : ""}${fija ? " fija" : ""}` },
     h("div", { class: "visor" }, fija ? fijadas.get(e.id).nodo : imagen(e), vivo && h("button", { class: "toca", "aria-label": "Mirar la pantalla de " + e.dueno_nombre, title: "Mirar", onclick: () => mirar(e) }),
-      (ayuda || m || controla) && h("div", { class: "senales" }, ayuda && h("span", { class: "senal" }, icono("mano"), "Pide ayuda"), m && h("span", { class: "senal" }, icono("mostrar"), "A la vista de todos"), controla && h("span", { class: "senal" }, icono("puntero"), controla.nombre))),
+      (ayuda || m || controla) && h("div", { class: "senales" }, ayuda && h("span", { class: "senal" }, icono("mano"), "Pide ayuda"), m && h("span", { class: "senal" }, icono("mostrar"), "A la vista de todos"), controla && h("span", { class: "senal" }, icono("puntero"), controla.modo === "asistente" ? "IA de " + controla.nombre : controla.nombre))),
     h("div", { class: "nombre" }, h("span", { class: "quien" }, e.dueno_nombre), e.oculto ? h("span", { class: "chapa" }, "Oculto") : !listo ? chapa(e) : h("span", { class: "chapa" + (e.en_uso ? " listo" : ""), title: e.en_uso ? "Tiene su escritorio abierto" : "El escritorio está en marcha, pero no lo tiene abierto" }, e.en_uso ? "Dentro" : "Sin abrir")),
     h("div", { class: "botones" }, vivo ? [redondo("ojo", "Mirar", () => mirar(e)), redondo("puntero", "Controlar", () => controlar(e))] : redondo("iniciar", "Iniciar", () => hacer(e, "encender")),
       listo && [redondo("fijar", fija ? "Dejar de fijar" : "Fijar arriba, en directo", () => fijar(e)), redondo("mostrar", "Mostrar a la clase", () => a ? mostrar(e, a) : avisar("Elige antes un grupo o un despliegue.", true))],
@@ -76,7 +76,7 @@ function verAula() {
     mios.length > 1 && a ? h("details", { class: "menu", "data-k": "muestra" }, h("summary", { class: "boton suave" }, icono("mostrar"), "Mostrar mi pantalla", icono("baja")), h("div", {}, mios.map((e) => h("button", { onclick: () => mostrar(e, a) }, e.nombre))))
       : boton("mostrar", "Mostrar mi pantalla", "suave", () => mios[0] ? mostrar(mios[0], a) : avisar("Inicia antes un escritorio tuyo: es el que verá la clase.", true), sin || {}),
     boton("mensaje", "Mensaje", "suave", () => escribir("toda la clase", { ambito: { tipo, valor } }), sin || {}),
-    h("button", { class: "suave cuadro", "aria-label": "Pantalla completa", title: "Pantalla completa", onclick: () => document.fullscreenElement ? document.exitFullscreen() : app.firstChild.requestFullscreen() }, icono("abrir"))),
+    h("button", { class: "suave cuadro", "aria-label": "Pantalla completa", title: "Pantalla completa", onclick: () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen() }, icono("abrir"))),
   h("p", { class: "nota guia" }, "Al entrar en una pantalla solo miras. El alumnado sabe siempre que puedes verla, y ve tu nombre mientras estás dentro."),
   fijas.length > 0 && h("section", { class: "grupo" }, h("div", { class: "titular" }, h("h2", { class: "llano" }, "Fijadas")), h("div", { class: "aula t-l" }, fijas.map((e) => puesto(e, a, true)))),
   porGrupo(l).map(([g, es]) => h("section", { class: `grupo c${color(es[0])}` }, h("div", { class: "titular" }, h("h2", {}, g || "Sin grupo")), h("div", { class: "aula t-" + tamano }, es.filter((e) => !fijadas.has(e.id)).map((e) => puesto(e, a)))))];

@@ -20,6 +20,14 @@ def entero(v, campo, menor, mayor):
     return v
 
 
+# Qué puede pedir una clave de API según su permiso, contado desde lo que ya puede su dueño. Lista de lo permitido: una ruta
+# nueva queda fuera de las limitadas mientras no lo diga ella (web.con_clave) o esté aquí.
+PERMISOS = ("lectura", "asistente", "todo")
+E, D = "/api/escritorios", "/api/discos/{id}"
+CON_LECTURA = {("GET", x) for x in ("/api/yo", "/api/estado", E + "/{id}/miniatura", D, "/api/tareas/{id}", "/api/asistencia", "/api/plantillas/{id}/detalle", "/api/acceso/rutas")}
+CON_ASISTENTE = {("POST", E), ("POST", E + "/{id}/{accion}"), ("POST", D + "/puntos"), ("POST", "/api/plantillas"), ("POST", "/api/tareas"), ("PUT", "/api/tareas/{id}/archivos")}
+
+
 class Cuentas:
     esquema_cuentas = """
 CREATE TABLE IF NOT EXISTS fichas(huella TEXT PRIMARY KEY, tipo TEXT NOT NULL, persona INTEGER REFERENCES personas(id) ON DELETE CASCADE, datos TEXT NOT NULL, caduca REAL NOT NULL);
@@ -103,6 +111,7 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         cat, grupo, rol = d.get("categoria") or p["categoria"], texto(d.get("grupo"), "el grupo", 30), d.get("rol")
         if rol not in ("alumno", "docente") or not isinstance(cat, str) or not self.a.uno("SELECT 1 FROM categorias WHERE id=?", cat):
             raise Problema("Revisa el tipo de cuenta y la categoría.")
+        grupo = self.p.s.nombre_grupo(cat, grupo)
         if not self._puede_inscribir(p, cat, grupo, rol):
             raise Problema("Solo puedes crear claves para el alumnado de tus grupos." if p["rol"] == "docente" else "No puedes crear esa clave de registro.", 403)
         dias, maximo = entero(d.get("dias"), "los días", 1, 365), entero(d.get("maximo"), "el número de usos", 1, 1000)
@@ -121,7 +130,7 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         return web.json_response({"ok": True})
 
     async def _pedir_inscripcion(self, r, d):
-        marca = "ip:registro:" + str(r.remote)
+        marca = "ip:registro:" + self.p.direccion(r)
         self.frenar(marca)
         x = self._inscripcion(d.get("clave"))
         if not x:
@@ -177,28 +186,62 @@ CREATE TABLE IF NOT EXISTS inscripciones(
     def portador(self, ficha):
         if not ficha.startswith("pup_") or len(ficha) > 100:
             return None
-        k = self.a.uno("SELECT id, persona, usada FROM claves_api WHERE huella=? AND caduca>?", huella("api", ficha), time.time())
+        k = self.a.uno("SELECT id, persona, usada, nombre, final, permiso FROM claves_api WHERE huella=? AND caduca>?", huella("api", ficha), time.time())
         p = k and self.a.uno("SELECT * FROM personas WHERE id=? AND activa=1", k["persona"])
         if not p or not permisos.al_menos(p, "docente"):
             return None
         if time.time() - (k["usada"] or 0) > 60:
             self.a.hacer("UPDATE claves_api SET usada=? WHERE id=?", time.time(), k["id"])
-        return p
+        return {**p, "llave": {x: k[x] for x in ("id", "nombre", "final", "permiso")}}
+
+    @staticmethod
+    def permiso_de(metodo, ruta, handler):
+        """El permiso más corto con el que una clave puede pedir esa ruta."""
+        x = ("GET" if metodo == "HEAD" else metodo, ruta)
+        return "lectura" if x in CON_LECTURA else "asistente" if x in CON_ASISTENTE else getattr(handler, "con_clave", "todo")
+
+    def al_pedir(self, r, p):
+        permiso, ruta, i = p["llave"]["permiso"], r.match_info.route.resource, r.match_info
+        if permiso == "todo" or not ruta:
+            return
+        if PERMISOS.index(self.permiso_de(r.method, ruta.canonical, i.handler)) > PERMISOS.index(permiso) or i.get("accion", "encender") not in ("encender", "apagar"):
+            raise Problema("Esta clave de API no permite hacer eso. Hazlo en el portal o usa una clave con más permiso.", 403)
+        # Lo propio, sí. En lo de otra persona, mirar y encender: un aviso escondido en una pantalla no debe bastar para tocar las demás.
+        if r.method not in ("GET", "HEAD") and i.get("id") and "/tareas/" not in ruta.canonical and i.get("accion") != "encender":
+            self.propio_o_concedido(p, self.a.escritorio(i["id"]))
+
+    def propio_o_concedido(self, p, e):
+        self.p.puede(p, e)
+        if e["dueno"] != p["id"] and not any(x.concede(p, e) for x in self.p.partes):
+            err = Problema("Es el escritorio de otra persona: con esta clave solo se puede mirar y encender. Hace falta un permiso, que se da en el portal.", 403)
+            err.mas = {"falta_permiso": e["id"]}
+            raise err
+
+    def antes_de_crear(self, persona, tipo, datos):
+        if not persona or (persona.get("llave") or {}).get("permiso") != "asistente":
+            return
+        if tipo == "plantilla":
+            self.propio_o_concedido(persona, self.a.escritorio(datos["escritorio"]))
+        elif tipo == "escritorio" and datos["dueno"] != persona["id"]:
+            raise Problema("Con esta clave solo se crean escritorios propios. Para el alumnado, prepara la clase y apruébala en el portal.", 403)
 
     async def claves_api(self, r):
         """Tus claves de API, sin su valor"""
-        return web.json_response(self.a.todos("SELECT id, nombre, final, creado, caduca, usada FROM claves_api WHERE persona=? ORDER BY id DESC", r[PERSONA]["id"]))
+        return web.json_response(self.a.todos("SELECT id, nombre, final, permiso, creado, caduca, usada FROM claves_api WHERE persona=? ORDER BY id DESC", r[PERSONA]["id"]))
 
     async def clave_api_nueva(self, r):
-        """Crea una clave de API: nombre, dias, clave (tu contraseña)"""
+        """Crea una clave de API: nombre, dias, permiso (lectura, asistente o todo), clave (tu contraseña)"""
         d, p = await cuerpo(r), r[PERSONA]
         nombre, dias = texto(d.get("nombre"), "el nombre", 40), entero(d.get("dias"), "los días", 1, 365)
+        permiso = d.get("permiso", "todo")
+        if permiso not in PERMISOS:
+            raise Problema("Elige qué puede hacer la clave.")
         await self.demostrar(r, d)
         if self.a.uno("SELECT COUNT(*) n FROM claves_api WHERE persona=? AND caduca>?", p["id"], time.time())["n"] >= 10:
             raise Problema("Ya tienes diez claves. Anula alguna antes.", 409)
         ficha = "pup_" + secrets.token_urlsafe(32)
-        self.a.hacer("INSERT INTO claves_api(huella,nombre,final,persona,creado,caduca) VALUES(?,?,?,?,?,?)", huella("api", ficha), nombre, ficha[-4:], p["id"], time.time(), time.time() + dias * DIA)
-        self.p.anotar(r, f"Crea la clave de API «{nombre}»")
+        self.a.hacer("INSERT INTO claves_api(huella,nombre,final,permiso,persona,creado,caduca) VALUES(?,?,?,?,?,?,?)", huella("api", ficha), nombre, ficha[-4:], permiso, p["id"], time.time(), time.time() + dias * DIA)
+        self.p.anotar(r, f"Crea la clave de API «{nombre}» (…{ficha[-4:]}), permiso «{permiso}»")
         return web.json_response({"clave": ficha}, status=201)
 
     async def clave_api_borrar(self, r):
@@ -234,7 +277,7 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         cuenta = str((await cuerpo(r)).get("cuenta", "")).strip()[:254]
         if not self.hay_correo():
             raise Problema("Este portal no envía correos. Pide una contraseña nueva a tu docente.", 409)
-        marca = "ip:recuperar:" + str(r.remote)
+        marca = "ip:recuperar:" + self.p.direccion(r)
         self.frenar(marca)
         self.p.freno.fallo(marca)
         self._segundo_plano(self._mandar_enlaces(cuenta))       # la respuesta sale igual y a la vez, exista o no la cuenta
@@ -251,13 +294,17 @@ CREATE TABLE IF NOT EXISTS inscripciones(
             await self.enviar(p["correo"], "Contraseña nueva en Pupitre", f"Hola, {p['nombre']}:", f"Para poner otra contraseña a la cuenta «{p['usuario']}», abre este enlace antes de 30 minutos. Solo sirve una vez.",
                               f"{self.a.ajuste('direccion')}/#recuperar/{f}", "Si no lo has pedido tú, no hagas nada: tu contraseña sigue siendo la misma.")
 
+    def _ficha_mala(self, r):
+        """Una ficha buena no se frena nunca: son 256 bits al azar y nadie la acierta probando. Lo que se frena es seguir preguntando."""
+        marca = "ip:ficha:" + self.p.direccion(r)
+        self.frenar(marca)
+        self.p.freno.fallo(marca)
+
     async def recuperar_poner(self, r):
         """Pone la contraseña nueva: ficha (la del enlace), nueva"""
         d = await cuerpo(r)
-        marca = "ip:recuperar:" + str(r.remote)
-        self.frenar(marca)
         if not self.ficha_ver("clave", d.get("ficha")):
-            self.p.freno.fallo(marca)
+            self._ficha_mala(r)
             raise Problema("El enlace ya no vale. Pide otro.", 410)
         almacen.validar_clave(d.get("nueva"))
         f = self.ficha_usar("clave", d["ficha"])
@@ -298,12 +345,9 @@ CREATE TABLE IF NOT EXISTS inscripciones(
 
     async def correo_confirmar(self, r):
         """Confirma un correo: ficha (la del enlace)"""
-        d = await cuerpo(r)
-        marca = "ip:recuperar:" + str(r.remote)
-        self.frenar(marca)
-        f = self.ficha_usar("correo", d.get("ficha"))
+        f = self.ficha_usar("correo", (await cuerpo(r)).get("ficha"))
         if not f:
-            self.p.freno.fallo(marca)
+            self._ficha_mala(r)
             raise Problema("El enlace ya no vale. Vuelve a escribir tu correo en «Mi cuenta».", 410)
         self.a.hacer("UPDATE personas SET correo=? WHERE id=?", f["datos"]["correo"], f["persona"])
         self.a.anotar(self.a.uno("SELECT usuario FROM personas WHERE id=?", f["persona"])["usuario"], "Confirma su correo")
@@ -350,9 +394,9 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         d, a = await cuerpo(r), r[PERSONA]
         with self.transaccion():                # si algo lo impide, el código se conserva y no se mueve nada
             de, es, ps = self._origen(r, d, usar=True)
+            for x in self.p.partes:
+                x.antes_de_recibir(a, es, [e for e in es if e["creador"] == de["id"]])
             for e in es:
-                for x in self.p.partes:
-                    x.antes_de_crear(a, "escritorio", {"dueno": a["id"], "ram": e["ram"], "cpu": e["cpu"], "mudanza": True})
                 self.a.hacer("UPDATE escritorios SET dueno=?, creador=CASE WHEN creador=? THEN ? ELSE creador END WHERE id=?", a["id"], de["id"], a["id"], e["id"])
                 self.p.por_nombre["visores"].quitar_enlace(e["id"])
             for p in ps:

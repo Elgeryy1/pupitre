@@ -5,7 +5,7 @@ from aiohttp import CookieJar
 from aiohttp.test_utils import TestClient, TestServer
 from yarl import URL
 from pruebas import servicios, test_portal
-from vdi import externos, tls, web
+from vdi import acceso_cuentas, externos, tls, web
 from vdi.almacen import EXTERNA, Problema
 
 CLAVE = "una clave larga"
@@ -48,6 +48,11 @@ class Caso(test_portal.Caso):
 
     def persona(self, usuario):
         return self.p.a.uno("SELECT * FROM personas WHERE usuario=?", usuario)
+
+    async def api(self, metodo, ruta, ficha, cuerpo=None, **cab):
+        c = await self.cliente()
+        r = await c.request(metodo, "/api/" + ruta, json=cuerpo, headers={"Authorization": "Bearer " + ficha, **cab})
+        return r.status, (await r.json() if r.content_type == "application/json" else None)
 
     async def docente(self, usuario="profe", grupo="SMX 1A"):
         d = await self.bien(self.admin, "POST", "personas", dict(usuario=usuario, nombre=usuario.title(), grupo="", rol="docente"))
@@ -495,11 +500,6 @@ class Cuentas(Caso):
         est = [(await self.ped(c, "POST", "acceso/registro/mirar", dict(clave=f"AAAA{i:04}")))[0] for i in range(32)]
         self.assertEqual((est[0], est[-1]), (404, 429))
 
-    async def api(self, metodo, ruta, ficha, cuerpo=None, **cab):
-        c = await self.cliente()
-        r = await c.request(metodo, "/api/" + ruta, json=cuerpo, headers={"Authorization": "Bearer " + ficha, **cab})
-        return r.status, (await r.json() if r.content_type == "application/json" else None)
-
     async def test_claves_api(self):
         c, pid = await self.docente()
         await self.mal(403, c, "POST", "acceso/claves", dict(nombre="guion", dias=30, clave="mal"))
@@ -536,6 +536,55 @@ class Cuentas(Caso):
         await self.bien(self.admin, "POST", f"personas/{pid}/clave")
         self.assertEqual((await self.api("GET", "estado", k))[0], 401)
         self.assertEqual(self.p.a.todos("SELECT * FROM claves_api"), [])
+
+    async def test_actividad_dice_con_que_clave(self):
+        c, _ = await self.docente()
+        k = (await self.bien(c, "POST", "acceso/claves", dict(nombre="Mi guion", dias=30, clave=CLAVE)))["clave"]
+        aviso = dict(tono="info", destinos=[dict(con="grupo", valor="general/SMX 1A")])
+        await self.api("POST", "acceso/avisos", k, dict(aviso, titulo="Con clave"))
+        await self.bien(c, "POST", "acceso/avisos", dict(aviso, titulo="A mano (con la clave de API Mi guion)"))
+        r = await self.bien(self.admin, "GET", "registro")
+        con, sin = [next(f for f in r["filas"] if t in f["que"]) for t in ("«Con clave»", "«A mano")]
+        self.assertEqual((con["quien"], con["llave"], sin["quien"], sin["llave"]), (con["quien"], f"Mi guion (…{k[-4:]})", con["quien"], None))      # quien escribe el texto no puede fingirla
+        self.assertNotIn(k, json.dumps(r))
+        self.assertEqual([f["n"] for f in (await self.bien(self.admin, "GET", "registro?texto=mi guion (")) ["filas"] if f["llave"]], [con["n"]])
+        x = await self.admin.get("/api/registro?csv=1"); t = (await x.read()).decode("utf-8-sig")
+        self.assertIn("clave_de_api", t.splitlines()[0]); self.assertIn("Mi guion (", t); self.assertNotIn(k, t)
+
+    async def test_permiso_de_la_clave(self):
+        c, pid = await self.docente()
+        ana = self.p.a.crear_persona("ana2", "Ana", "SMX 1A", "alumno", "una clave larga")[0]
+        eva = self.p.a.crear_persona("eva2", "Eva", "SMX 9Z", "alumno", "una clave larga")[0]
+        mio, suyo, ajeno = [await self.crear(x, encender=False) for x in (pid, ana, eva)]
+        for i in (mio, suyo, ajeno): await self.hasta(i, "apagado")
+        await self.mal(400, c, "POST", "acceso/claves", dict(nombre="x", dias=1, clave=CLAVE, permiso="root"))
+        k = {x: (await self.bien(c, "POST", "acceso/claves", dict(nombre=x, dias=30, clave=CLAVE, permiso=x)))["clave"] for x in ("lectura", "asistente", "todo")}
+        # La de antes de este cambio, sin permiso apuntado, sigue valiendo para todo
+        self.p.a.hacer("INSERT INTO claves_api(huella,nombre,final,persona,creado,caduca) VALUES(?,?,?,?,?,?)", acceso_cuentas.huella("api", "pup_antigua"), "vieja", "igua", pid, 1, time.time() + 99)
+        self.assertEqual((await self.api("POST", "grupo", "pup_antigua", dict(grupo="SMX 1A", accion="apagar")))[0], 200)
+        pide = lambda cual, m, r, d=None: self.api(m, r, k[cual], d)
+        for cual in k: self.assertEqual((await pide(cual, "GET", "estado"))[0], 200)
+        # Leer es leer: ni una sola ruta que cambie algo, ni la pantalla en directo, que deja teclear
+        rutas = [(x.method, x.resource.canonical, x.handler) for x in self.app.router.routes() if x.resource and x.resource.canonical.startswith("/api/")]
+        self.assertFalse([r for r in rutas if r[0] not in ("GET", "HEAD") and self.p.por_nombre["acceso"].permiso_de(*r) == "lectura"])
+        for r in (f"escritorios/{mio}/pantalla", f"escritorios/{mio}/aula", "acceso/avisos", "registro"): self.assertEqual((await pide("lectura", "GET", r))[0], 403, r)
+        for m, r in (("POST", f"escritorios/{mio}/encender"), ("POST", "escritorios"), ("DELETE", f"escritorios/{mio}"), ("POST", "clase"), ("POST", "salir"), ("POST", "ayuda")): self.assertEqual((await pide("lectura", m, r, {}))[0], 403, r)
+        # El asistente: lo suyo, sin destruir; lo de su alumnado, mirar y encender; lo ajeno no existe
+        for m, r in (("DELETE", f"escritorios/{mio}"), ("POST", f"escritorios/{mio}/restaurar"), ("POST", f"escritorios/{mio}/forzar"), ("POST", "grupo"), ("POST", "clase"), ("POST", f"discos/{mio}/puntos/x/volver"),
+                     ("DELETE", f"discos/{mio}/puntos/x"), ("POST", "tareas/x/repartir"), ("DELETE", "tareas/x"), ("DELETE", "plantillas/x"), ("POST", "papelera/vaciar"), ("POST", "acceso/avisos")):
+            self.assertEqual((await pide("asistente", m, r, {}))[0], 403, r)
+        self.assertEqual((await pide("asistente", "POST", f"escritorios/{suyo}/encender", {}))[0], 200); await self.hasta(suyo, "listo")
+        s, d = await pide("asistente", "POST", f"escritorios/{suyo}/apagar", {}); self.assertEqual((s, d["falta_permiso"]), (403, suyo))
+        self.assertEqual((await pide("asistente", "POST", f"discos/{suyo}/puntos", dict(nombre="p", parar=True)))[0], 403)
+        self.assertEqual((await pide("asistente", "POST", "plantillas", dict(escritorio=suyo, nombre="Robada")))[0], 403)
+        self.assertEqual((await pide("asistente", "POST", "escritorios", dict(nombre="E", dueno=ana, plantilla="debian13xfce", ram=1024, cpu=1, red="internet")))[0], 403)
+        self.assertEqual(self.p.a.escritorio(suyo)["estado"], "listo")
+        for r in ("apagar", "encender"): self.assertEqual((await pide("asistente", "POST", f"escritorios/{ajeno}/{r}", {}))[0], 404)
+        for r, e in (("encender", "listo"), ("apagar", "apagado")): self.assertEqual((await pide("asistente", "POST", f"escritorios/{mio}/{r}", {}))[0], 200); await self.hasta(mio, e)
+        self.assertEqual((await pide("todo", "POST", f"escritorios/{suyo}/apagar", {}))[0], 200)
+        # La referencia de cada una solo enseña lo suyo
+        n = {x: {(y["metodo"], y["ruta"]) for y in (await pide(x, "GET", "acceso/rutas"))[1]} for x in k}
+        self.assertTrue(n["lectura"] < n["asistente"] < n["todo"]); self.assertNotIn(("DELETE", "/api/escritorios/{id}"), n["asistente"])
 
     async def test_alumnado_sin_api(self):
         c, _ = await self.alumno_listo("ana")

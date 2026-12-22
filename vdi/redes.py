@@ -83,8 +83,7 @@ class Redes:
     def crear(self, persona, d):
         nombre, grupo = texto(d.get("nombre"), "el nombre de la red", 40), d.get("grupo")
         categoria = d.get("categoria") or persona["categoria"] if persona["rol"] == "admin" else persona["categoria"]
-        if not isinstance(grupo, str) or not self.a.uno("SELECT 1 FROM personas WHERE grupo=? AND grupo<>'' AND categoria=?", grupo, categoria) or (
-                persona["rol"] == "docente" and not self.a.uno("SELECT 1 FROM docencia WHERE persona=? AND grupo=?", persona["id"], grupo)):
+        if not permisos.lleva_grupo(self.a, persona, f"{categoria}/{grupo}") or not self.a.uno("SELECT 1 FROM personas p WHERE " + permisos.en_grupo(), f"{categoria}/{grupo}"):
             raise Problema("Elige uno de tus grupos.")
         n = rango(d["rango"]) if d.get("rango") else None
         if self.a.uno("SELECT COUNT(*) n FROM redes WHERE clase='grupo' AND dueno=?", persona["id"])["n"] >= 60:

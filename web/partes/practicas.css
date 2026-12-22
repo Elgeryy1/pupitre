@@ -1,0 +1,23 @@
+/* Prácticas */
+.senal-pp{display:inline-grid;place-items:center;flex:none;width:1.7rem;height:1.7rem;border-radius:7px;background:var(--gris);color:var(--tenue);font-weight:800;line-height:1}.senal-pp.si{background:var(--okf);color:var(--ok)}.senal-pp.no{background:var(--malf);color:var(--malt)}.senal-pp.duda{background:var(--ojof);color:var(--ojo)}
+.escrito{white-space:pre-wrap;overflow-wrap:anywhere}
+.criterios{list-style:none;margin:.5rem 0;padding:0;display:grid;gap:.45rem}.criterios li{display:flex;gap:.6rem;align-items:flex-start}.criterios li>.hueco{overflow-wrap:anywhere;padding-top:.12rem}.criterios li>.tenue{white-space:nowrap;padding-top:.18rem}
+.pista{display:block;color:var(--ojo);font-size:.92rem}
+.practica{display:grid;gap:.7rem;align-content:start}.practica p,.practica h4{margin:0}.practica .nota{margin:0}.practica summary{cursor:pointer;margin-top:.4rem;font-weight:600}.practica>.fila{flex-wrap:wrap}
+.notaza{display:grid;justify-items:center;font-size:1.7rem;font-weight:800;line-height:1.1;color:var(--marca)}.notaza small{font-size:.75rem;font-weight:700;color:var(--tenue)}
+main.pag>.titulo-pp{margin:1.4rem 0 .6rem}
+.rejilla.practicas{grid-template-columns:repeat(auto-fill,minmax(min(430px,100%),1fr))}
+/* Editor */
+.criterio{margin:.7rem 0;padding:.3rem 1.1rem 1rem}.criterio>.entre{margin-top:.6rem}.criterio .cabe{display:grid;grid-template-columns:minmax(0,1fr) 7rem;gap:0 1rem}.criterio textarea,.salida{font-family:ui-monospace,Consolas,monospace;font-size:.9rem}
+.criterio .botones-c{display:flex;gap:.2rem}.criterio .botones-c button{min-height:34px;padding:.1rem .55rem}
+.salida{background:var(--gris);color:var(--tinta);border-radius:8px;padding:.6rem .8rem;margin:.4rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
+dialog .bloques{list-style:none;margin:1rem 0;padding:0;display:grid;gap:.6rem}dialog .bloques>li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.2rem .7rem;align-items:center;border-top:1px solid var(--linea);padding-top:.6rem}dialog .bloques details,dialog .bloques .ojo{grid-column:2/-1}dialog .bloques .ojo{color:var(--ojo);font-size:.92rem}
+.orden-ver{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:.5rem .7rem;margin:.3rem 0}
+.guia-pp li{margin:.5rem 0}
+/* Tabla de la clase */
+.tabla.clase-pp{overflow-x:auto}.clase-pp th.c,.clase-pp td.c{text-align:center;padding-inline:.35rem}.clase-pp td.c .senal-pp{vertical-align:middle}.clase-pp .persona{position:sticky;left:0;background:var(--papel);z-index:1;min-width:9rem}.clase-pp td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+/* Al lado del escritorio */
+.practica-pp{position:absolute;right:0;top:var(--alto-barra,50px);bottom:0;width:min(400px,100vw);z-index:3;background:var(--fondo);color:var(--tinta);overflow:auto;padding:1rem;display:grid;gap:.9rem;align-content:start}.practica-pp[hidden]{display:none}.practica-pp h2{margin:0}
+@media(min-width:900px){body.con-practica #pantalla{margin-right:400px}body.con-practica .panel-pp{right:calc(400px + .7rem)}}
+body.completa .practica-pp{top:0}
+@media(max-width:640px){.tabla.lista-pp td:first-child{min-width:12rem}.criterio .cabe{grid-template-columns:minmax(0,1fr)}.clase-pp .persona{min-width:7rem}}

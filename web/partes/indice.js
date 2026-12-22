@@ -7,3 +7,6 @@ import "./visores.js";
 import "./clase.js";
 import "./recursos.js";
 import "./moodle.js";
+import "./practicas.js";
+import "./asistente.js";
+import "./entregas.js";

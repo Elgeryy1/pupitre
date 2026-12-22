@@ -577,8 +577,10 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
             if act["ajeno"]:
                 raise Fallo("ajeno")
             return suya or "/"
+        c = self.a.uno("SELECT v.categoria||'/'||c.grupo g FROM lti_cursos c JOIN lti_plataformas v ON v.id=c.plataforma WHERE c.id=?", act["curso"])
+        grupo = c and c["g"]
         try:
-            donde = self._escritorio(q, rec, rol) if rec["tipo"] in ("plantilla", "despliegue") else next(
+            donde = self._escritorio(q, rec, rol, grupo) if rec["tipo"] in ("plantilla", "despliegue") else next(
                 (u for y in self.p.partes if (u := y.abrir_enlace(q, rec["tipo"], rec["objeto"], rec["autor"]))), None)
         except Problema as err:
             log.warning("abrir «%s» desde el aula virtual: %s", rec["titulo"], err)
@@ -587,7 +589,7 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
             raise Fallo("sin")
         return suya or donde
 
-    def _escritorio(self, q, rec, rol):
+    def _escritorio(self, q, rec, rol, grupo):
         i = rec["objeto"]
         if rec["tipo"] == "plantilla":
             autor = self.a.uno("SELECT * FROM personas WHERE id=? AND activa=1", rec["autor"])
@@ -609,7 +611,7 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
         if not x["visible"] or self.a.uno("SELECT 1 FROM despliegue_para WHERE despliegue=? AND con='sin' AND valor=?", i, str(q["id"])):
             raise Fallo("oculto")
         self.a.hacer("INSERT OR IGNORE INTO despliegue_para VALUES(?,'persona',?)", i, str(q["id"]))
-        res = self.clase.crear_faltan(autor, i, True, q["id"])          # la primera vez se inicia solo: viene a usarlo
+        res = self.clase.crear_faltan(autor, i, True, [y for y in self.clase.faltan(i) if y[0]["id"] == q["id"]], grupo)          # la primera vez se inicia solo: viene a usarlo
         l = [e for e in self.a.todos("SELECT * FROM escritorios WHERE despliegue=? AND dueno=? AND estado NOT IN('papelera','desechando') ORDER BY creado", i, q["id"]) if not self.clase.oculto(e)]
         if not l:
             log.warning("abrir «%s»: %s", x["nombre"], "; ".join(res["fallos"]) or "sin escritorios")

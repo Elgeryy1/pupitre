@@ -143,10 +143,13 @@ class Almacen:
         with self.cerrojo:
             return self.db.execute(sql, args)
 
-    def anotar(self, quien, que):
+    def anotar(self, quien, que, llave=None):
+        """llave: nombre de la clave de API con la que se ha hecho, si no ha sido la persona en el portal."""
         # Se apunta el rol y la categoría de entonces: deciden quién podrá leerlo. Lo antiguo lo borra la parte «personas».
-        self.hacer("INSERT INTO registro(cuando,quien,que,persona,rol,categoria) SELECT ?,?,?,p.id,p.rol,p.categoria "
-                   "FROM (SELECT 1) LEFT JOIN personas p ON p.usuario=?", time.time(), quien, que, quien)
+        n = self.hacer("INSERT INTO registro(cuando,quien,que,persona,rol,categoria) SELECT ?,?,?,p.id,p.rol,p.categoria "
+                       "FROM (SELECT 1) LEFT JOIN personas p ON p.usuario=?", time.time(), quien, que, quien).lastrowid
+        if llave:
+            self.hacer("UPDATE registro SET llave=? WHERE id=?", llave, n)
 
     # Personas
     def hay_admin(self):
