@@ -1,4 +1,4 @@
-import { alMenos, api, app, avisar, boton, campo, cinta, confirmar, cuadro, datos, descargar, dialogo, ganchos, h, intentar, menuDe, pedir, pintar, redondo, yo } from "../nucleo.js";
+import { alMenos, api, app, avisar, boton, cinta, confirmar, cuadro, datos, descargar, dialogo, ganchos, h, intentar, pedir, pintar, redondo, yo } from "../nucleo.js";
 import { VIVO, abrir, chapa, clase, color, hacer, imagen } from "../app.js";
 import { icono } from "../dibujos.js";
 import { verEmision } from "./emision.js";

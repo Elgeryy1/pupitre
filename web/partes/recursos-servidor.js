@@ -1,4 +1,4 @@
-import { alMenos, api, avisar, cinta, cuadro, datos, dialogo, formulario, ganchos, gb, h, intentar, pintar } from "../nucleo.js";
+import { alMenos, api, avisar, cinta, cuadro, datos, dialogo, formulario, ganchos, gb, h, pintar } from "../nucleo.js";
 // Vista «Servidor»: cómo va el equipo, su último día y los topes de velocidad.
 const NS = "http://www.w3.org/2000/svg";
 const s = (t, p = {}, ...hijos) => { const e = document.createElementNS(NS, t); for (const [k, v] of Object.entries(p)) e.setAttribute(k, v); e.append(...hijos); return e; };

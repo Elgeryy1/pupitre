@@ -1,5 +1,5 @@
 import { icono } from "../dibujos.js";
-import { ROL, alMenos, api, avisar, boton, cinta, confirmar, cuadro, cuando, datos, dialogo, formulario, ganchos, h, intentar, menuDe, nuevaClave, pintar, puerta, redondo, refrescar, reiniciar, repetida, vacio, yo } from "../nucleo.js";
+import { ROL, alMenos, api, avisar, boton, cinta, confirmar, cuadro, cuando, datos, dialogo, formulario, ganchos, h, intentar, menuDe, nuevaClave, pintar, puerta, refrescar, reiniciar, repetida, vacio, yo } from "../nucleo.js";
 
 // Piezas de esta parte
 const POR_ROL = [["alumno", "Alumnado"], ["docente", "Docente"], ["gestor", "Gestión"], ["admin", "Administración"]];

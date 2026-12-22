@@ -1,4 +1,4 @@
-import { alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, datos, dialogo, formulario, ganchos, h, intentar, menuDe, pedir, pintar, refrescar, vacio, yo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, datos, dialogo, ganchos, h, intentar, menuDe, pedir, pintar, refrescar, vacio, yo } from "../nucleo.js";
 import { icono } from "../dibujos.js";
 import { grupos, reservar, saltar } from "./recursos-reservas.js";
 import { pedirTopes } from "./recursos-servidor.js";

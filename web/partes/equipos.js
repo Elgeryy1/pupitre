@@ -1,6 +1,6 @@
 // Equipos: asistente de creación, edición, medios de instalación y apagado automático.
 import { colorDe, icono, portada } from "../dibujos.js";
-import { alMenos, api, avisar, boton, campo, cinta, compartir, confirmar, cuadro, datos, dialogo, equipo, ganchos, gb, h, intentar, junta, llano, menuDe, numeros, pedir, pintar, redondo, refrescar, vacio, yo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, campo, cinta, compartir, confirmar, cuadro, datos, dialogo, equipo, ganchos, gb, h, intentar, junta, llano, menuDe, numeros, pedir, pintar, refrescar, vacio, yo } from "../nucleo.js";
 
 const GB = 2 ** 30, MAX_MEDIOS = 4, QUIETO = ["apagado", "error"];
 const peso = (b) => b >= GB ? (b / GB).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB" : Math.max(1, Math.round(b / 2 ** 20)).toLocaleString("es-ES") + " MB";

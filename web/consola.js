@@ -6,7 +6,7 @@ import { icono } from "./dibujos.js";
 import { descargar, dialogo, h } from "./nucleo.js";
 import { preparar } from "./partes/consola.js";
 import { Sonido } from "./partes/sonido.js";
-import { abajo, escribir, pulsar, tactil } from "./partes/teclado.js";
+import { escribir, pulsar, tactil } from "./partes/teclado.js";
 import { COMO, ayudaDe } from "./partes/visores-ayuda.js";
 const $ = (i) => document.getElementById(i);
 // Dos formas de llegar: con cuenta (/consola?id=…) o con un enlace directo (/enlace#ficha), que solo deja encender, ver y reiniciar.
