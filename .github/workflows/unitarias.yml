@@ -5,10 +5,36 @@ name: Pruebas unitarias
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Obtener el código
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Instalar los comprobadores de JavaScript
+        run: npm install --no-save --ignore-scripts eslint@9.39.5 globals@17.15.1 esbuild@0.28.2
+
+      - name: Nombres sin definir y errores claros
+        run: npx eslint --config pruebas/eslint.config.mjs web
+
+      - name: Que exista todo lo que se importa
+        run: npx esbuild web/app.js web/consola.js --bundle --format=esm --outdir=/tmp/web "--external:./novnc/*"
+
   unitarias:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [0, 1, 2, 3, 4, 5]        # si cambias cuántas son, cambia también el 6 de abajo
     env:
       TZ: Europe/Madrid
     steps:
@@ -29,4 +55,8 @@ jobs:
           python -m pip install -r requisitos.txt libvirt-python Pillow
 
       - name: Ejecutar las unitarias con el motor simulado
-        run: python -m unittest pruebas/test_*.py
+        run: |
+          l=$(ls pruebas/test_*.py | awk 'NR % 6 == ${{ matrix.parte }}')
+          test -n "$l"
+          echo "$l"
+          python -m unittest $l
