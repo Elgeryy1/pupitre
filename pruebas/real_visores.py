@@ -159,13 +159,22 @@ def prueba_sonido(nav, a, i):
 
 
 def prueba_firefox(nav, a, i):
-    if not vm(i, "which wpctl"):            # lo que ya lleva plantilla/user-data, para una plantilla anterior
-        instalar(i, "wpctl", "pipewire pipewire-alsa pipewire-pulse wireplumber dbus-user-session rtkit alsa-utils")
-        a(f"escritorios/{i}/apagar", {}); esperar(a, i, "apagado"); escritorio(a); time.sleep(4)
-    alumno(i, "wpctl set-volume @DEFAULT_AUDIO_SINK@ 1.0")
-    tono(i, SEGUNDOS); alumno(i, "mkdir -p /tmp/ff; echo 'user_pref(\"media.autoplay.default\", 0);' > /tmp/ff/user.js; echo '<audio src=t.wav autoplay controls>' > /tmp/t.html")
-    r = oir(nav, a, i, lambda: alumno(i, "setsid firefox-esr --no-remote --profile /tmp/ff file:///tmp/t.html >/dev/null 2>&1 &"))
-    alumno(i, "pkill firefox"); ok("Firefox suena sin cortes", r["segundos"] > SEGUNDOS * .7 and r["silencios"] == 0 and r["saltos"] <= r["de_origen"] + 1, r)
+    """En un escritorio de 2 GB, lo normal: con 1 GB, Firefox lo deja sin memoria. En su primer arranque el escritorio puede cortar
+    un momento (se ve en «de_origen»), así que esa pasada solo se enseña y se exige la segunda. El navegador no puede añadir cortes en ninguna."""
+    a(f"escritorios/{i}/apagar", {}); esperar(a, i, "apagado"); f = escritorio(a, "Firefox", ram=2048)
+    if not vm(f, "which wpctl"):            # lo que ya lleva plantilla/user-data, para una plantilla anterior
+        instalar(f, "wpctl", "pipewire pipewire-alsa pipewire-pulse wireplumber dbus-user-session rtkit alsa-utils")
+        a(f"escritorios/{f}/apagar", {}); esperar(a, f, "apagado"); escritorio(a, "Firefox"); time.sleep(4)
+    alumno(f, "wpctl set-volume @DEFAULT_AUDIO_SINK@ 1.0"); tono(f, SEGUNDOS)
+    alumno(f, "mkdir -p /tmp/ff; echo 'user_pref(\"media.autoplay.default\", 0);' > /tmp/ff/user.js; echo '<audio src=t.wav autoplay controls>' > /tmp/t.html")
+    for vez in (1, 2):
+        r = oir(nav, a, f, lambda: alumno(f, "setsid firefox-esr --no-remote --profile /tmp/ff file:///tmp/t.html >/dev/null 2>&1 &"))
+        alumno(f, "pkill firefox"); time.sleep(2)
+        if vez == 1:
+            print("DATO  Firefox, primera vez", r, flush=True)
+        ok("el navegador no añade cortes", r["saltos"] <= r["de_origen"])
+    ok("Firefox suena sin cortes", abs(r["segundos"] - SEGUNDOS) < .5 and r["silencios"] == 0 and r["saltos"] == 0, r)
+    a(f"escritorios/{f}", metodo="DELETE"); time.sleep(3)
 
 
 def prueba_spice(nav, a, i):
