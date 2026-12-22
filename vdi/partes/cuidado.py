@@ -155,16 +155,20 @@ class Modulo(Parte):
         return web.json_response({"enviados": n, "de": len(para)})
 
     async def comprobacion(self, r):
-        """Cuándo se hace la comprobación diaria: activa y hora"""
+        """Cuándo se hace la comprobación diaria: activa, hora y copia (probar también una copia de seguridad por semana)"""
         d = await cuerpo(r)
         if type(d.get("activa")) is not bool or not isinstance(d.get("hora"), str) or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", d["hora"]):
             raise Problema("Escribe la hora como 06:30.")
-        self.a.ajustar("comprobacion", {"activa": d["activa"], "hora": d["hora"], "desde": time.time()})
+        copia = d.get("copia", self.prueba.ajustes()["copia"])
+        if type(copia) is not bool:
+            raise Problema("Revisa la comprobación.")
+        self.a.ajustar("comprobacion", {"activa": d["activa"], "hora": d["hora"], "copia": copia, "desde": time.time()})
         self.p.anotar(r, "Cambia la comprobación diaria del servidor")
         return web.json_response({"ok": True})
 
     async def comprobar(self, r):
-        """Crea, enciende, mira y borra un escritorio de prueba, para saber si todo funciona"""
-        self.prueba.pedir(r[PERSONA]["usuario"])
+        """Crea, enciende, mira y borra un escritorio de prueba, para saber si todo funciona. Con copia, uno recuperado de la última copia de seguridad"""
+        copia = r.can_read_body and (await cuerpo(r)).get("copia") is True
+        self.prueba.pedir(r[PERSONA]["usuario"], "copia" if copia else "escritorio")
         self.p.anotar(r, "Comprueba el servidor")
         return web.json_response({"ok": True}, status=202)

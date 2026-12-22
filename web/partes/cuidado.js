@@ -29,8 +29,10 @@ function comprobacion() {
   const c = x.comprobacion, m = x.comprobando, l = x.historial;
   return apartado("c5", "Comprobación diaria", c.activa ? `Cada día a las ${c.hora}, si el servidor está tranquilo` : "Desactivada", [
     h("button", { class: "suave", onclick: () => pedir("Comprobación diaria", "Crea un escritorio de prueba, lo enciende, mira que dé imagen y lo borra. No quita sitio a nadie: si no sobra memoria, lo deja para más tarde.",
-      [["activa", "Comprobar el servidor cada día", { type: "checkbox", checked: c.activa }], ["hora", "Hora", { type: "time", value: c.hora, ayuda: "Mejor antes de la primera clase." }]], "Guardar", async (v) => { await api("cuidado/comprobacion", "POST", v); avisar("Guardado."); leer(); }) }, "Cambiar"),
-    h("button", { disabled: !!m, onclick: () => intentar(() => api("cuidado/comprobar", "POST")).then(leer) }, "Comprobar ahora")],
+      [["activa", "Comprobar el servidor cada día", { type: "checkbox", checked: c.activa }], ["hora", "Hora", { type: "time", value: c.hora, ayuda: "Mejor antes de la primera clase." }],
+        ["copia", "Una vez por semana, probar también la última copia de seguridad", { type: "checkbox", checked: c.copia, ayuda: "Recupera un escritorio en una máquina aparte, sin red, y mira que arranca. No toca el de nadie." }]], "Guardar", async (v) => { await api("cuidado/comprobacion", "POST", v); avisar("Guardado."); leer(); }) }, "Cambiar"),
+    h("button", { disabled: !!m, onclick: () => intentar(() => api("cuidado/comprobar", "POST")).then(leer) }, "Comprobar ahora"),
+    h("button", { class: "suave", disabled: !!m, onclick: () => intentar(() => api("cuidado/comprobar", "POST", { copia: true })).then(leer) }, "Probar la última copia")],
   m && h("p", { class: "nota guia", role: "status" }, m.paso),
   l.length ? cuadro(["Cuándo", "Resultado", "Qué ha pasado", "Ha tardado"], l.slice(0, 7).map((f) => [h("span", { class: "junto" }, cuando(f.cuando)), chapa(f.resultado), f.texto, duro(f.segundos)])) : !m && h("p", { class: "tenue" }, "Aún no se ha hecho ninguna."));
 }
@@ -38,7 +40,7 @@ function correo() {
   const c = x.correo;
   return apartado("c4", "Avisos por correo", "Uno cuando algo empieza a ir mal y otro cuando se arregla", c.servidor && h("button", { class: "suave", onclick: () => intentar(async () => { const r = await api("cuidado/avisos/probar", "POST"); avisar(r.enviados < r.de ? `Ha llegado a ${r.enviados} de ${r.de}.` : "Enviado. Mira el buzón."); }).then(leer) }, "Enviar una prueba"),
     !c.servidor ? h("p", { class: "nota" }, "El correo no está configurado, así que los avisos solo se ven aquí. ", h("a", { href: "#acceso" }, "Configurar el correo")) : c.fallo && h("p", { class: "nota mal" }, `No se pudo enviar el último aviso (${cuando(c.fallo_cuando)}). ${c.fallo} Se volverá a intentar.`),
-    h("div", { class: "caja" }, h("p", { class: "tenue" }, "Avisa si se llena el disco, falla o falta una copia de seguridad, caduca el certificado, un escritorio queda con error o en pausa, o falla la comprobación diaria. Nunca lleva nombres."),
+    h("div", { class: "caja" }, h("p", { class: "tenue" }, "Avisa si se llena el disco, falla o falta una copia de seguridad, caduca el certificado, un escritorio queda con error o en pausa, falla la comprobación diaria o una copia no se puede recuperar. Nunca lleva nombres."),
       c.personas.map((p) => h("label", { class: "casilla" }, h("input", { type: "checkbox", checked: !!p.avisos && !!p.correo, disabled: !p.correo, onchange: (ev) => intentar(() => api("cuidado/avisos", "POST", { persona: p.id, recibe: ev.target.checked })).then(leer) }),
         h("span", {}, p.nombre, h("small", { class: "tenue" }, " " + (p.correo || "sin correo en su cuenta")))))));
 }

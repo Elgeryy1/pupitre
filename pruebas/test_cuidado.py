@@ -8,7 +8,7 @@ from vdi.partes import cuidado
 from pruebas import servicios
 from pruebas.test_portal import Caso as Base
 
-GIB, HUELLA = 2**30, (3, "8aeed2593ebc8b6d")        # (ESQUEMA, huella de tablas y columnas)
+GIB, HUELLA = 2**30, (3, "8ee5d89e861fab51")        # (ESQUEMA, huella de tablas y columnas)
 
 
 def pantallazo(liso=False):
@@ -176,6 +176,52 @@ class Diaria(Caso):
             self.a.ajustar("comprobacion", {**p.ajustes(), "activa": False}); self.assertFalse(p.a_su_hora(man.replace(hour=8)))
         for malo in ({}, {"activa": 1, "hora": "06:30"}, {"activa": True, "hora": "25:00"}): await self.bien(self.admin, "POST", "cuidado/comprobacion", malo, 400)
         await self.bien(self.admin, "POST", "cuidado/comprobacion", {"activa": True, "hora": "05:15"}); self.assertEqual(p.ajustes()["hora"], "05:15")
+
+    async def con_copia(self, *nombres):
+        ids = [await self.crear(1, nombre=n) for n in nombres]
+        for n, i in enumerate(ids): await self.hasta(i, "listo"); self.m.dentro[self.a.escritorio(i)["volumen"]] = b"apuntes" * (n + 1)
+        for i in ids: await self.bien(self.admin, "POST", f"escritorios/{i}/apagar"); await self.hasta(i, "apagado")
+        for u in list(self.m.uso): self.m.uso.pop(u)
+        await self.bien(self.admin, "POST", "copias", estado=202); await self.copias.tarea; self.assertTrue(self.a.ajuste("copias_ultima")["ok"], self.a.ajuste("copias_ultima"))
+        cambio = mock.patch.object(copias, "cambiar_base", lambda trozos, base: trozos); cambio.start(); self.addCleanup(cambio.stop); self.antes = set(self.m.discos)
+        return ids
+
+    async def probar_copia(self):
+        await self.bien(self.admin, "POST", "cuidado/comprobar", {"copia": True}, 202); await asyncio.wait_for(self.c.prueba.tarea, 10)
+        self.assertEqual(set(self.m.discos), self.antes); self.limpio(); self.assertEqual(list(self.p.datos.glob(".prueba-*")), []); return self.c.prueba.historial()[0]
+
+    async def test_la_copia_sirve(self):
+        a, b = await self.con_copia("Primero", "Segundo"); puestos, encender = [], self.m.encender
+        def mirar(e): puestos.append((e["red"], self.m.dentro[e["volumen"]], e["ram"], any("-g0" in d for d in self.m.discos))); encender(e)
+        with mock.patch.object(self.m, "encender", mirar):
+            x = await self.probar_copia(); self.assertEqual((x["resultado"], x["que"]), ("bien", "copia"), x); self.assertNotIn("Primero", x["texto"]); await self.probar_copia(); await self.probar_copia()
+        self.assertEqual(puestos, [("aislada", b"apuntes", 1024, True), ("aislada", b"apuntes" * 2, 1024, True), ("aislada", b"apuntes", 1024, True)], "cada vez uno, sin red y con su base sacada de la copia")
+        self.assertEqual([self.a.escritorio(i)["estado"] for i in (a, b)], ["apagado"] * 2); self.assertNotIn("copia_prueba", self.v.mirar())
+
+    async def test_la_copia_no_sirve(self):
+        await self.con_copia("Primero", "Segundo"); n = mock.Mock(side_effect=[RuntimeError(), None])
+        with mock.patch.object(self.m, "encender", n), mock.patch.object(self.m, "listo", lambda u: True): self.assertEqual((await self.probar_copia())["resultado"], "bien", "con el segundo se sale de dudas")
+        with mock.patch.object(self.m, "listo", lambda u: False), mock.patch.object(self.c.prueba, "hasta", self.pronto): x = await self.probar_copia()
+        self.assertEqual(x["resultado"], "mal"); self.assertIn("no contesta", x["texto"]); self.assertIn("copia_prueba", self.v.mirar()); self.assertNotIn("comprobacion", self.v.mirar())
+        d = copias.todas(self.copias.carpeta())[0]
+        for f in copias.manifiesto(d)["discos"]: (d / f["archivo"]).write_bytes((d / f["archivo"]).read_bytes()[:-9])
+        self.assertIn("no se ha podido recuperar", (await self.probar_copia())["texto"]); (d / copias.manifiesto(d)["base"]["archivo"]).write_bytes(b"nada")
+        x = await self.probar_copia(); self.assertEqual(x["resultado"], "mal"); self.assertIn("dañada", x["texto"]); (d / "manifiesto.json").write_text("{}"); self.assertEqual((await self.probar_copia())["resultado"], "mal")
+        shutil.rmtree(d); x = await self.probar_copia(); self.assertEqual(x["resultado"], "luego"); self.assertIn("ninguna copia", x["texto"])
+
+    async def test_la_copia_cuando_toca(self):
+        p = self.c.prueba; self.assertFalse(p.toca_copia()); await self.con_copia("Primero"); self.assertTrue(p.toca_copia())
+        p.empezar("El portal"); await asyncio.wait_for(p.tarea, 10); self.assertEqual({(x["que"], x["resultado"]) for x in p.historial()}, {("escritorio", "bien"), ("copia", "bien")}); self.assertFalse(p.toca_copia())
+        p.empezar("El portal"); await asyncio.wait_for(p.tarea, 10); self.assertEqual([x["que"] for x in p.historial()].count("copia"), 1)
+        for dias, como, toca in ((6, "bien", False), (7, "bien", True), (1, "mal", True)):
+            self.a.hacer("UPDATE comprobaciones SET cuando=?, resultado=? WHERE que='copia'", time.time() - dias * 86400, como); self.assertEqual(p.toca_copia(), toca)
+        await self.bien(self.admin, "POST", "cuidado/comprobacion", {"activa": True, "hora": "05:15", "copia": 1}, 400); await self.bien(self.admin, "POST", "cuidado/comprobacion", {"activa": True, "hora": "05:15", "copia": False})
+        self.assertFalse(p.toca_copia()); await self.bien(self.admin, "POST", "cuidado/comprobacion", {"activa": True, "hora": "05:16"}); self.assertFalse(p.ajustes()["copia"])
+
+    async def test_la_copia_cede_el_sitio(self):
+        await self.con_copia("Primero"); subir = self.m.subir
+        def lenta(*a): self.c.prueba.ceder = True; return subir(*a)
+        with mock.patch.object(self.m, "subir", lenta): self.assertEqual((await self.probar_copia())["resultado"], "luego")
 
     async def test_caida_a_medias(self):
         self.m.prestos = False; await self.bien(self.admin, "POST", "cuidado/comprobar", estado=202)

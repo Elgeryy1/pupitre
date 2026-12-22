@@ -87,8 +87,9 @@ bash ~/vdi/portal/actualizar.sh --lista       # las guardadas y lo que se ha hec
 
 ### Avisos, comprobación diaria y copias en otro equipo
 
-- **Avisos por correo.** Configura el correo en «Acceso» y marca quién los recibe en «Servidor». Avisa si se llena el disco, falla o falta una copia, caduca el certificado, un escritorio queda en error o en pausa, o falla la comprobación diaria. Un correo al empezar, otro al arreglarse y, como mucho, un resumen al día. No llevan nombres de personas ni de escritorios.
+- **Avisos por correo.** Configura el correo en «Acceso» y marca quién los recibe en «Servidor». Avisa si se llena el disco, falla o falta una copia, caduca el certificado, un escritorio queda en error o en pausa, falla la comprobación diaria o una copia no se puede recuperar. Un correo al empezar, otro al arreglarse y, como mucho, un resumen al día. No llevan nombres de personas ni de escritorios.
 - **Comprobación diaria.** A las 6:30, o a la hora que elijas en «Servidor», crea un escritorio pequeño, lo enciende, mira que da imagen y lo borra. Si no sobra memoria lo deja para luego, y si alguien enciende un escritorio se aparta.
+- **Una copia que se prueba.** Una vez por semana, después de la comprobación diaria, recupera un escritorio de la última copia en una máquina aparte y sin red, mira que arranca y lo borra. El escritorio de verdad no se toca. También está el botón «Probar la última copia». Los de Windows no se prueban: de esos, «Comprobar» solo relee los archivos.
 - **Copias en un NAS o en otro disco.** «Copias de seguridad», «Guardarlas en otro equipo» da las órdenes exactas y prueba la carpeta. El portal deja en ella un archivo de señal: si el NAS se desconecta, la copia falla y avisa, en lugar de llenar el disco del servidor.
 - Un escritorio marcado como servidor que se para solo vuelve a iniciarse a los 5 minutos, hasta 5 veces al día.
 - Si libvirt deja de contestar, el portal sigue abierto y las acciones fallan a los 30 segundos con un aviso.

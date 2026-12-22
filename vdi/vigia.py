@@ -57,6 +57,8 @@ class Vigia:
         res.update(self.copias())
         if (u := self.parte.prueba.ultima()) and u["resultado"] == "mal":
             res["comprobacion"] = ("mal", f"La comprobación diaria ha fallado: {u['texto']}", "Es probable que los escritorios no se puedan usar bien. En «Servidor» puedes repetirla.", 0, True)
+        if (u := self.parte.prueba.ultima("copia")) and u["resultado"] == "mal":
+            res["copia_prueba"] = ("mal", f"La última copia de seguridad probada no sirve. {u['texto']}", "Haz otra copia y pulsa «Probar la última copia» en «Servidor».", 0, True)
         return res
 
     def copias(self):

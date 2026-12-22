@@ -44,6 +44,10 @@ class Parada(Exception):
     pass
 
 
+class Danada(Problema):
+    pass
+
+
 def apuntados(db, prefijo, salvo=("registro",)):
     """Todo disco nombrado en cualquier tabla, sea de la parte que sea: así no hace falta conocerlas."""
     patron, res = re.compile(re.escape(prefijo) + r"-[\w.-]+"), set()

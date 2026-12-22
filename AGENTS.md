@@ -7,7 +7,7 @@ Lee [LEEME.md](LEEME.md) y la prueba de la parte afectada. Código compacto, nom
 - `vdi/__main__.py` arranca aiohttp. `vdi/web.py` controla sesiones, API y WebSocket. `vdi/permisos.py` define roles, alcance y acceso a recursos compartidos.
 - `vdi/almacen.py` gestiona SQLite. `vdi/servicio.py` coordina acciones y tareas. `vdi/motor.py` maneja libvirt por UUID. Usa `asyncio.to_thread` para llamadas bloqueantes.
 - `vdi/partes/` conecta personas, acceso, equipos, almacenaje, visores, clase y recursos. Sigue el ejemplo de [clase](vdi/partes/clase.py) para repartir la lógica entre módulos.
-- `vdi/partes/cuidado.py` cuida del servidor: `vigia.py` (avisos), `autocomprobacion.py` (escritorio de prueba) y el archivo `.estado.json` que lee `actualizar.py`. `vdi/plazos.py` pone límite a lo que puede no volver. `vdi/actualizar.py` corre con el Python del sistema y solo usa la biblioteca estándar.
+- `vdi/partes/cuidado.py` cuida del servidor: `vigia.py` (avisos), `autocomprobacion.py` (escritorio de prueba, de fábrica o sacado de una copia) y el archivo `.estado.json` que lee `actualizar.py`. `vdi/plazos.py` pone límite a lo que puede no volver. `vdi/actualizar.py` corre con el Python del sistema y solo usa la biblioteca estándar.
 - `web/app.js` gestiona entrada, navegación y refresco. `web/nucleo.js` ofrece `h`, `api`, formularios y `ganchos`. `web/consola.js` usa noVNC.
 
 ## Añadir una parte
