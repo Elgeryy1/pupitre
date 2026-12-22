@@ -380,6 +380,7 @@ class Equipos(base.Caso):
         self.assertEqual(self.m.discos, {web.BASE})
 
     async def test_apagado_automatico(self):
+        self.p.a.ajustar("sesion", {"horas": 12, "inactiva": 0})       # con el reloj adelantado, si no, se cerraría por no tocar nada
         await self.configurar(); ana, a = await self.alumno_listo("ana")
         e = await self.nuevo(plantilla="debian13xfce", dueno=a, encender=True); s = await self.nuevo(plantilla="debian13xfce", encender=True)
         self.p.a.hacer("UPDATE escritorios SET servidor=1 WHERE id=?", s)

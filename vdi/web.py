@@ -272,8 +272,9 @@ class Portal:
         return res
 
     async def salir(self, r):
+        ir = await self.por_nombre["acceso"].salida_de(r[PERSONA])
         self.a.cerrar_sesion(r.cookies.get(GALLETA))
-        res = web.json_response({"ok": True})
+        res = web.json_response({"ok": True, **({"ir": ir} if ir else {})})
         res.del_cookie(GALLETA, path="/")
         return res
 

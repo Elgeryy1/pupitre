@@ -94,7 +94,10 @@ export function repetida(d, a, b) { if (d[a] !== d[b]) throw new Error("Las dos 
 
 // Formularios: campo = [nombre, etiqueta, props o lista de opciones]
 export function campo([nombre, etiqueta, p = {}]) {
-  if (p.type === "checkbox") return h("label", { class: "casilla" }, h("input", { name: nombre, type: "checkbox", checked: p.checked }), etiqueta);
+  if (p.type === "checkbox") {
+    const c = h("input", { name: nombre, type: "checkbox", checked: p.checked, "aria-describedby": p.ayuda ? `c-${nombre}-a` : null }), l = h("label", { class: "casilla" }, c, etiqueta);
+    return p.ayuda ? h("div", {}, l, h("div", { class: "tenue", id: `c-${nombre}-a` }, p.ayuda)) : l;
+  }
   const id = "c-" + nombre;
   const control = p.opciones ? h("select", { id, name: nombre }, p.opciones.map(([v, t]) => h("option", { value: v, selected: v === p.value }, t)))
     : p.filas ? h("textarea", { id, name: nombre, rows: p.filas, placeholder: p.placeholder, required: true })
