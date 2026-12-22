@@ -1,6 +1,6 @@
 """Prueba real de redes de prácticas, límites, reservas, horarios y 3D, con máquinas de verdad y navegador.
 Instancia: RAM=3072 pruebas/instancia.sh nueva $INSTANCIA $PUERTO. SIN_CAJA=1 si Chromium no puede usar su caja."""
-import base64, datetime, http.cookiejar, json, os, pathlib, secrets, sqlite3, subprocess, sys, time, urllib.error, urllib.request
+import base64, contextlib, datetime, http.cookiejar, json, os, pathlib, secrets, sqlite3, subprocess, sys, time, urllib.error, urllib.request
 from playwright.sync_api import sync_playwright
 INST, PUERTO = os.environ.get("INSTANCIA", "recursos"), os.environ.get("PUERTO", "8097")
 URL, DATOS, FOTOS = f"http://127.0.0.1:{PUERTO}", pathlib.Path.home() / "vdi/instancias" / INST, pathlib.Path.home() / "vdi/fotos" / INST
@@ -34,7 +34,7 @@ def entrar(usuario, temporal):
     c.bien("POST", "entrar", dict(usuario=usuario, clave=temporal)); c.bien("POST", "clave", dict(actual=temporal, nueva=nueva))
     return c
 def bd(sql, *a):
-    with sqlite3.connect(DATOS / "portal.db") as db:
+    with contextlib.closing(sqlite3.connect(DATOS / "portal.db")) as db:
         db.row_factory = sqlite3.Row
         return [dict(f) for f in db.execute(sql, a)]
 def vm(e, orden, espera=20):
