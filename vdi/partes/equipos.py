@@ -654,6 +654,7 @@ class Modulo(Parte):
                 if gb and e["disco2"]:
                     raise Problema("Ya hay un segundo disco. Quítalo antes de poner otro de distinto tamaño.")
                 c["disco2_gb"], c["disco2"] = gb, f"{self.m.prefijo}-{i}-d{uuid.uuid4().hex[:6]}.qcow2" if gb else ""     # se crea al encender
+        if fisico or c.get("temporal", e["temporal"]) != e["temporal"]:
             for x in self.s.partes:
                 x.antes_de_editar(p, e, c)
         fuera = e["disco2"] if c.get("disco2") == "" else ""

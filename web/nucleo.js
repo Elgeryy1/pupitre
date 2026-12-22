@@ -23,6 +23,7 @@ export const ganchos = {
   cuenta: [],     // () => nodos                         apartados de «Mi cuenta»
   puerta: [],     // async (respuesta de /api/yo) => true si ha pintado otra página en lugar de la entrada o del portal
   entrada: [],    // async () => nodos                   debajo del formulario de entrada
+  salir: [],      // () => void                          al pulsar «Salir», cuando la sesión ya está cerrada
   datos: [],      // () => void                          tras cada actualización del estado
 };
 export const junta = (g, ...a) => ganchos[g].flatMap((f) => f(...a) || []);
@@ -30,6 +31,7 @@ let alRefrescar = async () => {}, alPintar = () => {}, alCaducar = () => {};
 export const conectar = (x) => { alRefrescar = x.refrescar; alPintar = x.pintar; alCaducar = x.caducar; };
 export const refrescar = () => alRefrescar();
 export const reiniciar = () => alCaducar();     // vuelve a preguntar quién eres y pinta lo que toque
+export async function salir() { const d = await api("salir", "POST").catch(() => ({})); yo = null; junta("salir"); if (d.ir) location.href = d.ir; else await alCaducar(); }
 export const pintar = (forzar = true) => alPintar(forzar);
 // Todo el texto entra como nodo de texto: nada de lo que escriba un usuario se interpreta como HTML.
 export function h(etiqueta, props = {}, ...hijos) {

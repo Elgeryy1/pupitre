@@ -18,6 +18,7 @@ VEDADO = {"clave", "ver_como", "condiciones_aceptar", "aviso_visto", "entregar",
 PORTAL = web.AppKey("portal", object)
 PERSONA = web.RequestKey("persona", object)
 MOTIVO = web.RequestKey("motivo", object)       # por qué no se le deja, si se sabe
+ENTRA = web.RequestKey("entra", dict)           # {proveedor}: la sesión que se va a abrir viene de otra web o de un directorio
 API = web.RequestKey("api", bool)               # llega con una clave de API, no con la sesión del navegador
 CABECERAS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
@@ -126,7 +127,7 @@ class Portal:
         res, ficha = res or web.json_response({"ok": True}), self.a.abrir_sesion(persona)
         for x in self.partes:
             x.al_entrar(r, persona, ficha)
-        res.set_cookie(GALLETA, ficha, max_age=12 * 3600, httponly=True, samesite="Strict", path="/", secure=segura(r))
+        res.set_cookie(GALLETA, ficha, max_age=self.por_nombre["acceso"].duracion(), httponly=True, samesite="Strict", path="/", secure=segura(r))
         return res
 
     def persona_de(self, r):
@@ -264,6 +265,8 @@ class Portal:
         if self.bloqueo(p):
             raise Problema(self.bloqueo(p), 503)
         self.a.anotar(p["usuario"], "Entra")
+        if p.get("proveedor"):
+            r[ENTRA] = {"proveedor": p["proveedor"]}
         res = self.con_sesion(r, p["id"])
         res.set_cookie(EQUIPO, self._firma(p["id"]), max_age=180 * 86400, httponly=True, samesite="Strict", path="/api/entrar", secure=segura(r))
         return res
