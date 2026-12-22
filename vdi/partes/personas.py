@@ -101,7 +101,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
             if self.de_baja("categoria", datos["categoria"]):
                 raise Problema("Esa categoría se está eliminando.", 409)
             self.cuotas.personas(datos["categoria"], " ".join(str(datos.get("grupo") or "").split()))
-        elif tipo in cuotas.TABLAS and persona:
+        elif tipo in cuotas.TABLAS and persona and not (tipo == "medio" and datos.get("medio")):     # con «medio» es uno ya apuntado del que se acaba de saber el tamaño
             self.cuotas.crear(cuotas.TABLAS[tipo], persona)
 
     def antes_de_encender(self, e):

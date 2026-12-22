@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 from . import partes, permisos
 from .almacen import EXTERNA, Almacen, Problema, clave_temporal, coincide
+from .hardware import SIN
 from .motor import Motor
 from .rfb import Filtro, Raro
 from .servicio import CPUS, FABRICA, RAMS, Servicio
@@ -249,6 +250,8 @@ class Portal:
 
     def gobierna_plantilla(self, p, t):
         """Editar, compartir o borrar: quien la hizo, admin, o el gestor de su categoría."""
+        if t["id"] == SIN:
+            return False
         if p["rol"] == "admin" or t["dueno"] is not None and t["dueno"] == p["id"] and permisos.al_menos(p, "docente"):
             return True
         return p["rol"] == "gestor" and t["dueno"] is not None and permisos.alcanza(self.a, p, t["dueno"])
@@ -268,14 +271,17 @@ class Portal:
         dueno = d.get("dueno", p["id"])
         if type(dueno) is not int or not permisos.alcanza(self.a, p, dueno):
             raise Problema("Elige a quién pertenece.")
-        self.usable(p, d.get("plantilla"))
+        if d.get("medio") is not None:
+            d["plantilla"] = SIN            # disco vacío que se instala desde un medio: lo revisa «equipos» en al_crear
+        else:
+            self.usable(p, d.get("plantilla"))
         e = self.s.crear(d.get("nombre"), dueno, d.get("plantilla"), d.get("ram"), d.get("cpu"), d.get("red"), d.get("encender") is True, p, d)
         self.anotar(r, f"Crea «{e['nombre']}» para {self.dueno(e)}")
         return web.json_response({"id": e["id"]}, status=201)
 
     async def accion(self, r):
         e, que = self.suyo(r), r.match_info["accion"]
-        verbos = {"encender": "Inicia", "apagar": "Para", "forzar": "Fuerza la parada de", "reiniciar": "Reinicia", "restaurar": "Restaura"}
+        verbos = {"encender": "Inicia", "apagar": "Para", "forzar": "Fuerza la parada de", "reiniciar": "Reinicia", "reset": "Fuerza el reinicio de", "restaurar": "Restaura"}
         if que not in verbos:
             raise Problema("Acción desconocida.", 404)
         if que == "apagar" and e["estado"] == "listo":
@@ -403,7 +409,14 @@ class Portal:
 
     async def pantalla(self, r):
         e = self.suyo(r)
-        return await self.puente(r, e, r[PERSONA], lambda: self.persona_de(r))
+
+        def sigue():
+            p = self.persona_de(r)
+            try:
+                return p and self.puede(p, self.a.escritorio(e["id"]), "ver") or p
+            except Problema:                    # ya no es suyo, está oculto o ha ido a la papelera
+                return None
+        return await self.puente(r, e, r[PERSONA], sigue)
 
     async def puente(self, r, e, persona, sigue):
         """Une el navegador con la pantalla de la máquina. sigue(): la persona, o None para cortar."""

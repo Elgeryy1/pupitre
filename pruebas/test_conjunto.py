@@ -1,5 +1,7 @@
 """Lo que solo puede fallar cuando las partes están juntas. Uso: python -m unittest pruebas.test_conjunto"""
 import asyncio
+from vdi import copias
+from pruebas.test_equipos import Equipos as BaseEquipos
 from pruebas.test_personas import CLAVE, PROPIO, Personas as Base
 
 
@@ -61,7 +63,7 @@ class Conjunto(Base):
         await self.bien(eva, "escritorios", PROPIO)
 
     async def test_mudanza_con_papelera(self):
-        ana, _ = await self.entra("ana", "alumno"); eva, e = await self.entra("eva", "alumno")
+        ana, _ = await self.entra("ana", "alumno", "G1"); eva, e = await self.entra("eva", "alumno", "G1")
         self.comparte("debian13xfce", ("categoria", "general"))
         i = (await self.bien(ana, "escritorios", PROPIO))["id"]
         await self.hasta(i, "apagado")
@@ -113,7 +115,7 @@ class Conjunto(Base):
         self.assertEqual((self.p.a.todos("SELECT 1 FROM horarios"), self.p.a.uno("SELECT grupo FROM redes")["grupo"]), ([], ""))
 
     async def test_mudanza_lleva_la_red_personal(self):
-        ana, a = await self.entra("ana", "alumno"); eva, e = await self.entra("eva", "alumno")
+        ana, a = await self.entra("ana", "alumno", "G1"); eva, e = await self.entra("eva", "alumno", "G1")
         x = self.p.por_nombre["recursos"].redes
         i, j = [await self.crear(q, ram=1024, encender=False) for q in (a, e)]
         for k, q in ((i, a), (j, e)):
@@ -159,7 +161,7 @@ class Conjunto(Base):
         await self.bien(self.admin, f"papelera/{self.papelera(n)['id']}/restaurar")
 
     async def test_despliegue_sigue_a_grupo_docente_y_mudanza(self):
-        doc, d = await self.entra("doc", "docente"); ana, a = await self.entra("ana", "alumno"); eva, e = await self.entra("eva", "alumno")
+        doc, d = await self.entra("doc", "docente"); ana, a = await self.entra("ana", "alumno", "G1"); eva, e = await self.entra("eva", "alumno", "G1")
         self.p.a.hacer("INSERT INTO docencia SELECT ?, grupo FROM personas WHERE id=?", d, a)
         self.comparte("debian13xfce", ("todos", ""))
         g = self.fila(a)["grupo"]
@@ -186,6 +188,116 @@ class Conjunto(Base):
         await self.mal(self.admin, "mensajes/leidos", 403, dict(ids=[]))
 
 
+class ConEquipos(BaseEquipos):
+    """Arranque UEFI, segundo disco, medios y temporales cuando además hay papelera, puntos, copias y despliegues."""
+    bien = Base.bien
+
+    async def win11(self, **x):
+        return self.p.a.escritorio(await self.nuevo(medio=await self.medio(), so="win11", **x))
+
+    async def quieto(self):
+        for _ in range(300):
+            if not self.p.s.ocupados and not [t for t in self.p.s.tareas if not t.done()]: return
+            await asyncio.sleep(0.01)
+        self.fail("sigue ocupado")
+
+    async def copia(self):
+        c = self.p.por_nombre["almacenaje"].copias
+        await self.bien(self.admin, "copias"); await c.tarea
+        u = self.p.a.ajuste("copias_ultima")
+        self.assertTrue(u["ok"], u)
+        return copias.todas(c.carpeta())[0]
+
+    async def test_copias_y_limpieza_conocen_todos_los_discos(self):
+        await self.configurar()
+        e = await self.win11(); i = e["id"]
+        await self.bien(self.admin, f"equipos/{i}", dict(disco2=10))
+        await self.bien(self.admin, f"escritorios/{i}/encender"); await self.hasta(i, "listo")
+        await self.bien(self.admin, f"escritorios/{i}/apagar"); await self.hasta(i, "apagado")
+        e = self.p.a.escritorio(i)
+        self.assertTrue({e["nvram"], e["disco2"]} <= self.m.discos)
+        self.assertEqual((await self.ped(self.admin, "GET", "almacenaje/huerfanos"))[1], [])
+        self.m.dentro[self.p.a.uno("SELECT volumen FROM medios")["volumen"]] = b"iso"
+        self.m.dentro[e["nvram"]], self.m.dentro[e["disco2"]] = b"uefi", b"datos"
+        d = await self.copia(); m = copias.manifiesto(d)
+        self.assertTrue({e["nvram"], e["disco2"], e["volumen"]} <= {x["volumen"] for x in m["discos"]})
+        self.assertEqual(m["saltados"], [])
+        await self.p.s.borrar_del_todo(i); await self.quieto(); await self.calma()
+        self.assertFalse({e["nvram"], e["disco2"]} & self.m.discos)
+        await self.bien(self.admin, f"copias/{d.name}/recuperar", dict(escritorio=i)); await self.p.por_nombre["almacenaje"].copias.tarea
+        self.assertTrue(self.p.a.ajuste("copias_aviso")["ok"], self.p.a.ajuste("copias_aviso"))
+        x = self.p.a.escritorio(i)
+        self.assertEqual((x["estado"], self.m.dentro[x["nvram"]], self.m.dentro[x["disco2"]]), ("apagado", b"uefi", b"datos"))
+        self.assertFalse(self.p.a.todos("SELECT 1 FROM sobrantes WHERE volumen IN(?,?)", x["nvram"], x["disco2"]))
+
+    async def test_variables_uefi_de_plantillas(self):
+        await self.configurar()
+        e = await self.win11(encender=True)
+        t = (await self.bien(self.admin, "plantillas", dict(escritorio=e["id"], nombre="Win"))).get("id") or self.p.a.uno("SELECT id FROM plantillas WHERE nombre='Win'")["id"]
+        await self.hasta(e["id"], "apagado")
+        de = lambda t: self.p.a.uno("SELECT * FROM plantillas WHERE id=?", t)
+        v1 = de(t)["nvram"]
+        self.assertIn(v1, self.m.discos)
+        t2 = (await self.bien(self.admin, f"plantillas/{t}/duplicar", dict(nombre="Copia")))["id"]
+        self.assertEqual((de(t2)["nvram"], de(t2)["equipo"]), (v1, de(t)["equipo"]))
+        o = (await self.bien(self.admin, f"plantillas/{t}/abrir", dict(ram=4096, cpu=2)))["id"]
+        await self.hasta(o, "listo")
+        self.assertEqual(self.p.a.escritorio(o)["so"], "win11")
+        await self.bien(self.admin, f"discos/{o}/publicar"); await self.hasta(o, "apagado"); await self.quieto()
+        self.assertNotEqual(de(t)["nvram"], v1)
+        self.assertTrue({v1, de(t)["nvram"]} <= self.m.discos)              # la primera la usa todavía el duplicado
+        self.assertFalse(hasattr(self.m, "limpio"))
+        self.assertEqual((await self.ped(self.admin, "GET", "almacenaje/huerfanos"))[1], [])
+        self.p.a.ajustar("papelera", dict(horas=0))
+        await self.ped(self.admin, "DELETE", f"plantillas/{t2}"); await self.p.por_nombre["almacenaje"].barrer(); await self.quieto(); await self.calma()
+        self.assertNotIn(v1, self.m.discos)
+
+    async def test_punto_conserva_el_arranque_y_restaurar_no(self):
+        await self.configurar()
+        e = await self.win11(encender=True); await self.bien(self.admin, "plantillas", dict(escritorio=e["id"], nombre="Win")); await self.hasta(e["id"], "apagado")
+        i = await self.nuevo(plantilla=self.p.a.uno("SELECT id FROM plantillas WHERE nombre='Win'")["id"], encender=True)
+        await self.bien(self.admin, f"escritorios/{i}/apagar"); await self.hasta(i, "apagado")
+        n = self.p.a.escritorio(i)["nvram"]
+        await self.bien(self.admin, f"discos/{i}/puntos", dict(nombre="Uno")); await self.quieto()
+        p = (await self.ped(self.admin, "GET", f"discos/{i}"))[1]["puntos"][0]["id"]
+        await self.bien(self.admin, f"discos/{i}/puntos/{p}/volver"); await self.quieto()
+        self.assertEqual(self.p.a.escritorio(i)["nvram"], n); self.assertIn(n, self.m.discos)
+        await self.bien(self.admin, f"escritorios/{i}/restaurar"); await self.quieto(); await self.p.s.recoger()
+        self.assertNotEqual(self.p.a.escritorio(i)["nvram"], n); self.assertNotIn(n, self.m.discos)
+
+    async def test_temporal_y_papelera(self):
+        await self.configurar()
+        i = await self.nuevo(plantilla="debian13xfce", temporal=True, encender=True)
+        await self.ped(self.admin, "DELETE", f"escritorios/{i}"); await self.hasta(i, "papelera")
+        await self.bien(self.admin, f"papelera/{self.p.a.uno('SELECT id FROM papelera')['id']}/restaurar")
+        await self.q.tarea(); await self.quieto()
+        self.assertEqual(self.p.a.escritorio(i)["estado"], "apagado")       # recuperarlo no es apagarlo
+        await self.bien(self.admin, f"escritorios/{i}/encender"); await self.hasta(i, "listo")
+        await self.bien(self.admin, f"escritorios/{i}/apagar"); await self.desaparece(i)
+        self.assertEqual(self.p.a.todos("SELECT 1 FROM papelera"), [])
+
+    async def test_cambiar_de_dueno_lo_saca_del_despliegue(self):
+        await self.configurar()
+        a, b = (self.p.a.crear_persona(u, u, "G1", "alumno", "una clave larga", "general")[0] for u in ("ana", "eva"))
+        i = (await self.bien(self.admin, "despliegues", dict(nombre="D", para=[dict(con="persona", valor=str(a))], piezas=[dict(nombre="PC", plantilla="debian13xfce", ram=1024, cpu=1, red="internet")])))["id"]
+        e = self.p.a.uno("SELECT id FROM escritorios WHERE despliegue=?", i)["id"]; await self.hasta(e, "apagado")
+        await self.bien(self.admin, f"equipos/{e}/dueno", dict(dueno=b))
+        x = self.p.a.escritorio(e)
+        self.assertEqual((x["dueno"], x["despliegue"]), (b, None))
+        self.assertEqual((await self.bien(self.admin, f"despliegues/{i}/faltan"))["hechos"], 1)
+
+    async def test_descarga_no_se_cuenta_dos_veces(self):
+        await self.configurar()
+        doc, d = await self.entra("doc", "docente")
+        await self.bien(self.admin, "cuotas", dict(ambito="persona", clave=str(d), cuota=dict(medios=1)))
+        i = await self.medio(doc); p = self.p.a.uno("SELECT * FROM personas WHERE id=?", d)
+        for x in self.p.partes: x.antes_de_crear(p, "medio", {"tam": 5, "medio": i})
+        self.assertEqual((await self.ped(doc, "POST", "medios", dict(nombre="Otro", tipo="iso", tam=99999)))[0], 409)
+
+
+for n in [n for n in dir(BaseEquipos) if n.startswith("test_")]:
+    setattr(ConEquipos, n, None)
+del BaseEquipos
 for n in [n for n in dir(Base) if n.startswith("test_")]:       # las heredadas ya se prueban en su sitio
     setattr(Conjunto, n, None)
 del Base

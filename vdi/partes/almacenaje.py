@@ -178,7 +178,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         discos, res = await self.discos(), []
         for x in self.en_papelera(r[PERSONA]):
             if x["tipo"] == "escritorio":
-                vols = self.a.todos("SELECT volumen FROM escritorios WHERE id=? UNION SELECT volumen FROM puntos WHERE escritorio=?", x["objeto"], x["objeto"])
+                vols = self.a.todos("SELECT volumen FROM escritorios WHERE id=? UNION SELECT disco2 FROM escritorios WHERE id=? UNION SELECT volumen FROM puntos WHERE escritorio=?", *[x["objeto"]] * 3)
             else:
                 vols = self.a.todos("SELECT volumen FROM plantillas WHERE id=? AND volumen NOT IN(SELECT volumen FROM plantillas WHERE id<>?)", x["objeto"], x["objeto"])
             res.append({**{k: x[k] for k in ("id", "tipo", "nombre", "dueno_nombre", "grupo", "categoria", "quien_nombre", "cuando", "caduca")},
@@ -370,7 +370,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         async def todo():
             aviso = ""
             try:
-                if encendido and not await self.s.parar(e):
+                if encendido and not await self.s.parar(e, self.s.paciencia(e)):
                     raise Problema("El escritorio no se ha parado a tiempo. No se ha tocado nada.")
                 await hacer()
             except Exception as err:
@@ -448,7 +448,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
             if (await asyncio.to_thread(self.m.espacio))["libre"] < MARGEN:
                 raise Problema("No queda sitio en el servidor.", 409)
             await asyncio.to_thread(self.m.ampliar_disco, e["volumen"], gib)
-            self.a.hacer("UPDATE escritorios SET disco=? WHERE id=?", gib, e["id"])
+            self.a.hacer("UPDATE escritorios SET disco=?, disco_gb=CASE disco_gb WHEN 0 THEN 0 ELSE ? END WHERE id=?", gib, gib, e["id"])
         finally:
             self.s.ocupados.discard(e["id"])
         self.vistos = (0, {})
@@ -525,6 +525,8 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         i = uuid.uuid4().hex[:12]
         # Comparten el disco, que no cambia nunca: publicar una versión en una de las dos crea otro.
         self.a.hacer("INSERT INTO plantillas(id,nombre,detalle,volumen,estado,creado,dueno) VALUES(?,?,?,?,'lista',?,?)", i, nombre, t["detalle"], t["volumen"], time.time(), p["id"])
+        for x in self.p.partes:
+            x.plantilla_copiada(t, i)
         self.p.anotar(r, f"Duplica la plantilla «{t['nombre']}» como «{nombre}»")
         return web.json_response({"id": i}, status=201)
 
@@ -577,13 +579,16 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
     async def _publicar(self, e, tid):
         vol = f"{self.m.prefijo}-plantilla-{tid}-{uuid.uuid4().hex[:8]}.qcow2"
         async with self.obra(vol):
-            await asyncio.to_thread(self.m.limpiar_identidad, e["uuid"])
-            if not await self.s.parar(e):
+            if not e["so"]:
+                await asyncio.to_thread(self.m.limpiar_identidad, e["uuid"])
+            if not await self.s.parar(e, self.s.paciencia(e)):
                 raise Problema("El escritorio no se ha apagado a tiempo. La versión no se ha publicado.")
             await asyncio.to_thread(self.m.copiar_disco, e["volumen"], vol)
             t = self.a.uno("SELECT * FROM plantillas WHERE id=? AND estado='lista'", tid)
             if not t:
                 raise Problema("La plantilla se ha eliminado mientras tanto. La versión no se ha publicado.")
+            for x in self.p.partes:
+                await x.plantilla_guardada(e, t)
             # La versión anterior queda apuntada para borrarse cuando no quede ningún escritorio ni punto encima.
             viejo = [("INSERT OR IGNORE INTO sobrantes VALUES(?)", t["volumen"])] if t["volumen"].startswith(self.m.prefijo + "-") else []
             self.a.a_la_vez(*viejo, ("DELETE FROM sobrantes WHERE volumen=?", vol), ("UPDATE plantillas SET volumen=?, version=version+1 WHERE id=?", vol, tid),
@@ -679,7 +684,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         puntos = {}
         for x in self.a.todos("SELECT escritorio, volumen FROM puntos"):
             puntos.setdefault(x["escritorio"], []).append(mide(x["volumen"]))
-        es = [{**{k: e[k] for k in ("id", "nombre", "dueno", "dueno_nombre", "grupo", "categoria")}, "papelera": e["estado"] in FUERA, "ocupado": mide(e["volumen"]),
+        es = [{**{k: e[k] for k in ("id", "nombre", "dueno", "dueno_nombre", "grupo", "categoria")}, "papelera": e["estado"] in FUERA, "ocupado": mide(e["volumen"]) + mide(e["disco2"]),
                "capacidad": discos.get(e["volumen"], {}).get("capacidad", 0), "puntos": len(puntos.get(e["id"], [])), "en_puntos": sum(puntos.get(e["id"], []))}
               for e in self.a.todos(f"SELECT e.*, p.nombre dueno_nombre, p.grupo, p.categoria FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE {donde}", *args)]
         ts, contados = [], set()

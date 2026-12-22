@@ -45,7 +45,7 @@ class Caso(Base):
     def coherente(self):
         """Todo disco apuntado existe, y todo disco que existe está apuntado."""
         a = self.p.a
-        de = {x["volumen"] for t in ("escritorios", "plantillas", "puntos") for x in a.todos(f"SELECT volumen FROM {t}")}
+        de = {x["volumen"] for t in ("escritorios", "plantillas", "puntos") for x in a.todos(f"SELECT volumen FROM {t} WHERE volumen<>'ninguno'")}
         self.assertEqual(de - self.m.discos, set(), "faltan discos")
         self.assertEqual({d for d in self.m.discos if not d.startswith("base-")} - de - {x["volumen"] for x in self.sobra()}, set(), "sobran discos")
         for n, b in self.m.base.items():

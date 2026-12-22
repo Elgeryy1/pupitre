@@ -1,6 +1,7 @@
 import RFB from "./novnc/core/rfb.js";
 import "./partes/recursos-consola.js";
 import { preparar } from "./partes/consola.js";
+import "./partes/equipos-consola.js";
 const $ = (i) => document.getElementById(i), id = new URLSearchParams(location.search).get("id") || "";
 let rfb, intento = 0, info = null, espera;
 // Enganche para otras partes: ver partes/consola.js

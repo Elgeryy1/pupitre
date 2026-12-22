@@ -371,7 +371,7 @@ class Copias:
         with contextlib.closing(sqlite3.connect(foto)) as db:
             db.row_factory = sqlite3.Row
             es = {e["volumen"]: dict(e) for e in db.execute("SELECT e.*, p.usuario, p.nombre dueno_nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.estado NOT IN('creando','borrando')")}
-            plantillas = {f[0] for f in db.execute("SELECT volumen FROM plantillas WHERE estado NOT IN('guardando','borrando')")}
+            plantillas = {f[0] for f in db.execute("SELECT volumen FROM plantillas WHERE estado NOT IN('guardando','borrando') AND volumen<>'ninguno'")}
             puntos = {f[0] for f in db.execute("SELECT volumen FROM puntos")}
             nombres = {n for n in apuntados(db, self.m.prefijo, ("registro", "sobrantes")) if n in discos} | plantillas | puntos | set(es)
         for v in sorted(nombres - set(discos)):
@@ -664,9 +664,16 @@ class Copias:
                 await en_hilo(traer, nuevo)
                 dueno = self.a.uno("SELECT id FROM personas WHERE usuario=?", x["usuario"]) or persona
                 fila.update(volumen=nuevo, generacion=fila["generacion"] + 1, dueno=dueno["id"], creador=persona["id"], estado="apagado", aviso="Recuperado de una copia de seguridad.", edita="")
+                for campo in ("disco2", "nvram"):       # su segundo disco y sus variables de arranque
+                    v, q = fila.get(campo), next((q for q in m["discos"] if q["volumen"] == fila.get(campo)), None)
+                    if v and q and not await en_hilo(self.m.existe_disco, v):
+                        await pila.enter_async_context(self.parte.obra(v))
+                        await en_hilo(self.m.subir, v, leer(d / q["archivo"], q, self.corte.is_set), q["capacidad"], False)
                 if self.a.uno("SELECT 1 FROM escritorios WHERE uuid=?", fila["uuid"]):
                     fila["uuid"] = str(uuid.uuid4())
-                await self.poner(fila, "escritorios", ("DELETE FROM sobrantes WHERE volumen=?", nuevo))
+                await self.poner(fila, "escritorios", ("DELETE FROM sobrantes WHERE volumen IN(?,?,?)", nuevo, fila.get("disco2") or "", fila.get("nvram") or ""))
+                for p in self.s.partes:             # como si volviera de la papelera
+                    p.al_cambiar(self.a.escritorio(x["id"]), "papelera")
         self.a.ajustar("copias_aviso", {"cuando": time.time(), "ok": True, "texto": f"«{x['nombre']}» de {x['dueno_nombre']} se ha recuperado."})
 
     async def poner(self, fila, tabla, *ademas):
@@ -746,7 +753,7 @@ def restaurar(copia, datos, motor, di=print):
                 for t in trozos:
                     h.update(t)
                     yield t
-            motor.subir(v, contar(), d["capacidad"], not d["base"] and "-plantilla-" in v or not v.startswith(ahora + "-"))
+            motor.subir(v, contar(), d["capacidad"], not d["base"] and ("-plantilla-" in v or "-medio-" in v) or not v.startswith(ahora + "-"))
             if huella_disco(motor, v) != h.hexdigest():
                 raise Problema(f"El disco {v} no ha quedado bien escrito.")
             di(f"[{n}/{len(m['discos'])}] {d['nombre']}")

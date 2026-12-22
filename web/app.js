@@ -1,8 +1,11 @@
 import { icono, portada } from "./dibujos.js";
-import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, fijar, formulario, ganchos, gb, h, iniciales, intentar, junta, llano, logo, menuDe, nuevaClave, pedir, pintar, ponerPolitica, puerta, redondo, refrescar, repetida, yo } from "./nucleo.js";
+import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, fijar, formulario, ganchos, gb, h, iniciales, intentar, junta, llano, logo, menuDe, nuevaClave, numeros, pedir, pintar, ponerPolitica, puerta, redondo, refrescar, repetida, yo } from "./nucleo.js";
 import "./partes/indice.js";
+import { avisoApagado, nuevoEscritorio, puedeCrear } from "./partes/equipos.js";
 let huella = "", reloj = 0;
 let vista = localStorage.getItem("vista") === "tabla" ? "tabla" : "tarjetas", texto = "", orden = ["", 1];
+const PAGINA = 60;                         // tarjetas que se pintan de una vez; el resto, al acercarse al final
+let tope = PAGINA;
 const filtros = new Set();
 const fotos = new Map();
 
@@ -49,16 +52,17 @@ const color = (e) => { if (e.dueno === yo.id) return 0; const g = [...new Set(da
 const chapa = (e) => h("span", { class: "chapa " + ESTADOS[e.estado][1] }, ESTADOS[e.estado][0]);
 // En marcha: pantalla en directo. Parado: cómo se dejó. Sin captura: su portada.
 function imagen(e) {
+  if (e.portada && e.estado !== "listo") return h("div", { class: "lienzo" }, h("img", { src: `/api/equipos/${e.id}/portada?v=${e.portada}`, alt: "" }));
   const f = fotos.get(e.id), vale = f && (VIVO.includes(e.estado) || QUIETO.includes(e.estado));
   return h("div", { class: "lienzo" + (e.estado === "listo" ? "" : " dormido"), "data-foto": e.id }, vale ? h("img", { src: f.url, alt: "" }) : portada(e.id, color(e)));
 }
 function opciones(e) {
   const vivo = VIVO.includes(e.estado), quieto = QUIETO.includes(e.estado), docente = alMenos("docente"), l = [];
-  if (e.estado === "listo") l.push(["Reiniciar", () => hacer(e, "reiniciar")]);
+  if (e.estado === "listo") l.push(["Reiniciar", () => hacer(e, "reiniciar")], ["Forzar reinicio", () => confirmar("Forzar el reinicio", "Es como pulsar el botón de reinicio del ordenador. Se puede perder lo que no esté guardado.", "Forzar", () => hacer(e, "reset"))]);
   if (vivo || e.estado === "apagando") l.push(["Forzar parada", () => confirmar("Forzar la parada", "Se corta la corriente al escritorio. Se puede perder lo que no esté guardado.", "Forzar", () => hacer(e, "forzar"))]);
   if (docente && e.estado === "listo") l.push(["Guardar como plantilla", () => pedir("Guardar como plantilla", "El escritorio se parará y su contenido completo servirá de punto de partida para otros. Antes, cierra sesión en webs y borra lo personal: todo se copia.",
     [["nombre", "Nombre de la plantilla", { maxlength: 40 }], ["detalle", "Descripción", { maxlength: 140, required: false }]], "Guardar plantilla", (d) => api("plantillas", "POST", { ...d, escritorio: e.id }))]);
-  if ((vivo || quieto) && !e.sin_restaurar) l.push(["Restaurar", () => confirmar(`Restaurar «${e.nombre}»`, `El escritorio${ajena(e) ? ` de ${e.dueno_nombre}` : ""} vuelve al estado de la plantilla. ` + (guarda(e.categoria) ? `Lo que hay ahora se guarda ${plazo(guarda(e.categoria))} en sus puntos de recuperación.` : "Se borran para siempre todos sus archivos y programas."), guarda(e.categoria) ? "Restaurar" : "Borrar y restaurar", () => hacer(e, "restaurar")), 1]);
+  if ((vivo || quieto) && !e.sin_restaurar && !e.propio) l.push(["Restaurar", () => confirmar(`Restaurar «${e.nombre}»`, `El escritorio${ajena(e) ? ` de ${e.dueno_nombre}` : ""} vuelve al estado de la plantilla. ` + (guarda(e.categoria) ? `Lo que hay ahora se guarda ${plazo(guarda(e.categoria))} en sus puntos de recuperación.` : "Se borran para siempre todos sus archivos y programas."), guarda(e.categoria) ? "Restaurar" : "Borrar y restaurar", () => hacer(e, "restaurar")), 1]);
   l.push(...junta("opciones", e));
   if ((docente || e.creador === yo.id) && (vivo || quieto)) l.push(["Eliminar", () => confirmar(`Eliminar «${e.nombre}»`, guarda(e.categoria) ? `El escritorio de ${e.dueno_nombre} va a la papelera con todos sus archivos. Se puede recuperar durante ${plazo(guarda(e.categoria))}.` : `Se borra para siempre el escritorio de ${e.dueno_nombre} con todos sus archivos.`, "Eliminar", () => intentar(() => api("escritorios/" + e.id, "DELETE"))), 1]);
   return menuDe(e.id, l);
@@ -83,26 +87,18 @@ function tarjeta(e) {
     h("div", { class: "visor" }, imagen(e), h("div", { class: "velo" }), VIVO.includes(e.estado) && h("button", { class: "toca", "aria-label": `Abrir ${e.nombre} de ${e.dueno_nombre}`, onclick: () => abrir(e) }),
       h("span", { class: "pestana" }, icono(ajena(e) || yo.rol === "alumno" ? "clase" : "escritorios")), h("div", { class: "rotulo" }, h("h3", {}, t1), h("span", {}, t1 === t2 ? `${gb(e.ram)} · ${e.cpu} CPU` : t2))),
     h("div", { class: "esquina" }, chapa(e), junta("chapas", e), redondo("info", "Información", () => informacion(e)), opciones(e)),
-    e.aviso && h("p", { class: "nota" + (e.estado === "error" ? " mal" : "") }, e.aviso), h("div", { class: "mando" + (m.length < 2 ? " solo" : "") }, m));
+    e.aviso && h("p", { class: "nota" + (e.estado === "error" ? " mal" : "") }, e.aviso), avisoApagado(e), h("div", { class: "mando" + (m.length < 2 ? " solo" : "") }, m));
 }
 const COLUMNAS = [["Nombre", (e) => ajena(e) ? e.dueno_nombre : e.nombre], ["Plantilla", (e) => e.plantilla_nombre], ["Estado", (e) => ESTADOS[e.estado][0]], ["Último acceso", (e) => e.visto || 0]];
 function tabla(es) {
   const f = COLUMNAS.find(([n]) => n === orden[0])?.[1], l = f ? [...es].sort((a, b) => orden[1] * (typeof f(a) === "number" ? f(a) - f(b) : f(a).localeCompare(f(b), "es"))) : es;
   return h("div", { class: "tabla" }, h("table", {}, h("thead", {}, h("tr", {}, h("th"), COLUMNAS.map(([n]) => h("th", { "aria-sort": n === orden[0] ? (orden[1] > 0 ? "ascending" : "descending") : null }, h("button", { class: "orden", "data-k": "o" + n, onclick: () => { orden = [n, n === orden[0] ? -orden[1] : 1]; pintar(true); } }, n, icono("ordena")))), h("th", {}, "Acciones"), h("th"))),
-    h("tbody", {}, l.map((e) => h("tr", {}, h("td", {}, h("div", { class: "mini c" + color(e) }, imagen(e))), h("td", {}, h("strong", {}, ajena(e) ? e.dueno_nombre : e.nombre), ajena(e) && h("div", { class: "tenue" }, e.nombre)), h("td", {}, e.plantilla_nombre), h("td", {}, chapa(e), junta("chapas", e), e.aviso && h("div", { class: "tenue" }, e.aviso)), h("td", { class: "tenue" }, cuando(e.visto)), h("td", {}, h("div", { class: "fila" }, mandos(e))), h("td", { class: "fin" }, h("div", { class: "fila" }, redondo("info", "Información", () => informacion(e)), opciones(e))))))),
+    h("tbody", {}, l.map((e) => h("tr", {}, h("td", {}, h("div", { class: "mini c" + color(e) }, imagen(e))), h("td", {}, h("strong", {}, ajena(e) ? e.dueno_nombre : e.nombre), ajena(e) && h("div", { class: "tenue" }, e.nombre)), h("td", {}, e.plantilla_nombre), h("td", {}, chapa(e), junta("chapas", e), e.aviso && h("div", { class: "tenue" }, e.aviso), avisoApagado(e)), h("td", { class: "tenue" }, cuando(e.visto)), h("td", {}, h("div", { class: "fila" }, mandos(e))), h("td", { class: "fin" }, h("div", { class: "fila" }, redondo("info", "Información", () => informacion(e)), opciones(e))))))),
     h("div", { class: "tenue cuenta" }, l.length === 1 ? "1 fila" : `${l.length} filas`));
 }
 const pinta = (es) => vista === "tabla" ? tabla(es) : h("div", { class: "rejilla" }, es.map(tarjeta));
 
 const plantillas = () => datos.plantillas.filter((p) => p.estado === "lista" && p.activa).map((p) => [p.id, p.nombre]);
-const equipo = () => [[["ram", "Memoria", { opciones: datos.rams.map((r) => [String(r), gb(r)]), value: "2048" }], ["cpu", "Procesadores", { opciones: datos.cpus.map((c) => [String(c), String(c)]), value: "2" }]],
-  ["red", "Red", { opciones: [["internet", "Con internet, sin acceso a tu red local"], ["aislada", "Sin red"]] }]];
-const numeros = (d) => ({ ...d, ram: +d.ram, cpu: +d.cpu });
-function nuevo() {
-  pedir("Nuevo escritorio", null, [["nombre", "Nombre", { value: "Mi escritorio", maxlength: 40 }], ...(datos.personas ? [["dueno", "Para", { opciones: datos.personas.map((p) => [String(p.id), p.id === yo.id ? `${p.nombre} (tú)` : p.nombre + (p.grupo ? ` · ${p.grupo}` : "")]), value: String(yo.id) }]] : []),
-    ["plantilla", "Plantilla", { opciones: plantillas() }], ...equipo(), ...junta("campos", "nuevo"), ["encender", "Iniciarlo al terminar", { type: "checkbox", checked: true }]],
-  "Crear escritorio", (d) => api("escritorios", "POST", { ...numeros(d), dueno: d.dueno ? +d.dueno : yo.id }));
-}
 function clase() {
   pedir("Preparar una clase", "Crea una cuenta y un escritorio para cada persona. Si repites un nombre del mismo grupo, no se duplica.",
     [["grupo", "Grupo", { maxlength: 30, placeholder: "Por ejemplo, SMX 1A" }], ["lista", "Alumnado, un nombre por línea", { filas: 7 }], ["plantilla", "Plantilla", { opciones: plantillas() }], ...equipo(), ...junta("campos", "clase"), ["encender", "Iniciar los escritorios ahora", { type: "checkbox" }]],
@@ -122,25 +118,29 @@ function menuFiltros(todos) {
 function verEscritorios() {
   const admin = alMenos("docente"), todos = datos.escritorios, busca = llano(texto.trim()), r = datos.recursos;
   const l = todos.filter((e) => pasa(e) && llano([e.nombre, e.dueno_nombre, e.grupo, e.plantilla_nombre].join(" ")).includes(busca));
-  const mios = l.filter((e) => e.dueno === yo.id), parables = todos.filter((e) => e.dueno === yo.id && VIVO.includes(e.estado)), otra = vista === "tabla" ? "tarjetas" : "tabla";
+  // Primero lo propio y luego los grupos: se pintan los «tope» primeros de ese orden.
+  const grupos = porGrupo(l.filter(ajena)), enOrden = [...l.filter((e) => !ajena(e)), ...grupos.flatMap(([, es]) => es)], cabe = new Set(enOrden.slice(0, tope));
+  const mios = enOrden.filter((e) => !ajena(e) && cabe.has(e)), faltan = l.length - cabe.size, parables = todos.filter((e) => e.dueno === yo.id && VIVO.includes(e.estado)), otra = vista === "tabla" ? "tarjetas" : "tabla";
   const cabeza = cinta("Escritorios", admin ? "Crea y abre escritorios virtuales al instante" : "Lo que guardas sigue ahí cuando los paras. Tu docente puede ver tu pantalla.");
-  const altas = [admin && boton("clase", "Preparar una clase", "suave", clase), junta("altas"), datos.plantillas.length > 0 && boton("mas", "Nuevo escritorio", null, nuevo)];
+  const altas = [admin && boton("clase", "Preparar una clase", "suave", clase), junta("altas"), puedeCrear() && boton("mas", "Nuevo escritorio", null, nuevoEscritorio)];
   if (!todos.length) return [cabeza, h("div", { class: "caja vacio" }, h("h2", {}, admin ? "Crea tu primer escritorio" : "Aún no tienes escritorios"), h("p", { class: "tenue" }, admin ? "Estará listo en unos segundos y se abre aquí mismo, en el navegador." : "Pídele uno a tu docente. Aparecerá aquí."), h("div", { class: "fila centro" }, altas))];
   return [cabeza, h("div", { class: "util" },
     h("button", { class: "suave cuadro", "aria-label": "Ver como " + otra, title: "Ver como " + otra, "data-k": "vista", onclick: () => { vista = otra; localStorage.setItem("vista", vista); pintar(true); } }, icono(otra)),
-    h("div", { class: "busca" }, icono("buscar"), h("input", { type: "search", "aria-label": "Buscar escritorios", placeholder: "Buscar", "data-k": "busca", value: texto, oninput: (ev) => { texto = ev.target.value; pintar(true); } }), !texto && h("kbd", { "aria-hidden": "true" }, "/")),
+    h("div", { class: "busca" }, icono("buscar"), h("input", { type: "search", "aria-label": "Buscar escritorios", placeholder: "Buscar", "data-k": "busca", value: texto, oninput: (ev) => { texto = ev.target.value; tope = PAGINA; pintar(true); } }), !texto && h("kbd", { "aria-hidden": "true" }, "/")),
     menuFiltros(todos), h("span", { class: "hueco" }), parables.length > 0 && boton("parar", "Parar los míos", "parar", () => pararTodos(parables)), altas),
   admin && r.ram_uso / r.ram_max > 0.85 && h("p", { class: "nota" }, "Queda poca memoria. Para los escritorios que no se usen y podrás iniciar otros."),
   admin && r.disco_libre < 30 * 2 ** 30 && h("p", { class: "nota mal" }, `Solo quedan ${Math.floor(r.disco_libre / 2 ** 30)} GB de disco en el servidor.`),
   !l.length && h("div", { class: "caja vacio" }, h("h2", {}, "Nada coincide"), h("p", { class: "tenue" }, "Prueba con otro nombre o quita el filtro."), h("button", { class: "suave", onclick: () => { texto = ""; filtros.clear(); pintar(true); } }, "Quitar filtros")),
   mios.length > 0 && pinta(mios),
-  porGrupo(l.filter((e) => e.dueno !== yo.id)).map(([g, es]) => {
+  grupos.map(([g, todosEs]) => [g, todosEs.filter((e) => cabe.has(e))]).filter(([, es]) => es.length).map(([g, es]) => {
     const suyos = todos.filter((e) => e.grupo === g && e.dueno !== yo.id);
     return h("section", { class: `grupo c${color(es[0])}` }, h("div", { class: "titular" }, h("div", {}, h("h2", {}, g || "Sin grupo"), h("span", { class: "tenue" }, `${suyos.filter((e) => e.estado === "listo").length} de ${suyos.length} en marcha`)),
       g && boton("iniciar", "Iniciar todos", "suave", () => grupo(g, "encender")), g && boton("parar", "Parar todos", "suave", () => grupo(g, "apagar")),
       g && h("button", { class: "peligro", onclick: () => confirmar(`Restaurar todo ${g}`, `Los ${suyos.length} escritorios del grupo vuelven a la plantilla. ` + (guarda(es[0].categoria) ? `Lo que hay ahora en cada uno se guarda ${plazo(guarda(es[0].categoria))} en sus puntos de recuperación.` : "Se borran para siempre los archivos del alumnado."), guarda(es[0].categoria) ? "Restaurar todos" : "Borrar y restaurar", () => grupo(g, "restaurar")) }, "Restaurar todos")), pinta(es));
-  })];
+  }), faltan > 0 && h("div", { class: "fila centro mas" }, h("button", { class: "suave", "data-k": "mas", onclick: mostrarMas }, `Mostrar más (quedan ${faltan})`))];
 }
+const mostrarMas = () => { tope += PAGINA; pintar(true); };
+const vigia = new IntersectionObserver((l) => { if (l.some((x) => x.isIntersecting)) mostrarMas(); }, { rootMargin: "300px" });
 
 // Página y refresco
 ganchos.vistas.push({ id: "", titulo: "Escritorios", ver: verEscritorios, icono: "escritorios", rol: "alumno", seccion: "", orden: 0 });
@@ -169,6 +169,7 @@ function repintar(forzar) {
   // El marco se conserva: si se cambiara, se saldría de la pantalla completa.
   const marco = app.querySelector(".marco");
   if (marco) marco.replaceChildren(lado, cuerpo); else app.replaceChildren(h("div", { class: "marco" + (localStorage.getItem("corto") ? " corto" : "") }, lado, cuerpo));
+  vigia.disconnect(); const mas = app.querySelector("[data-k=mas]"); if (mas) vigia.observe(mas);
   for (const k of abiertos) { const d = app.querySelector(`details[data-k="${k}"]`); if (d) d.open = true; }
   if (foco) { const d = app.querySelector(`[data-k="${foco}"]`), x = d?.querySelector("summary") || d; x?.focus({ preventScroll: true }); if (cursor != null && x?.setSelectionRange) x.setSelectionRange(cursor, cursor); }
 }
@@ -183,7 +184,7 @@ async function verFotos() {
   if (datos && yo && !document.hidden && ["", "aula"].includes(rutaActual())) {
     for (const [id, f] of fotos) if (!datos.escritorios.some((e) => e.id === id && !["restaurando", "borrando", "desechando"].includes(e.estado))) { URL.revokeObjectURL(f.url); fotos.delete(id); }
     // De un escritorio parado basta una captura; de uno en marcha, la más reciente.
-    const faltan = datos.escritorios.filter((e) => e.estado === "listo" || (QUIETO.includes(e.estado) && fotos.get(e.id)?.estado !== e.estado));
+    const faltan = datos.escritorios.filter((e) => app.querySelector(`[data-foto="${e.id}"]`) && (e.estado === "listo" || (QUIETO.includes(e.estado) && fotos.get(e.id)?.estado !== e.estado)));
     const una = async (e) => {
       try {
         const r = await fetch(`/api/escritorios/${e.id}/miniatura`), vieja = fotos.get(e.id);
@@ -199,7 +200,7 @@ async function verFotos() {
   setTimeout(verFotos, 3000);
 }
 conectar({ refrescar: actualizar, pintar: repintar, caducar: iniciar });
-addEventListener("hashchange", () => { if (!yo) return; vistaActual().al_entrar?.(); if (yo && datos) { pintar(true); scrollTo(0, 0); } });
+addEventListener("hashchange", () => { tope = PAGINA; if (!yo) return; vistaActual().al_entrar?.(); if (yo && datos) { pintar(true); scrollTo(0, 0); } });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refrescar(); });
 document.addEventListener("click", (ev) => { for (const d of document.querySelectorAll("details.menu[open]")) if (!d.contains(ev.target)) d.open = false; });
 document.addEventListener("keydown", (ev) => {

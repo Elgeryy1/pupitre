@@ -38,6 +38,10 @@ class Modulo(despliegues.Despliegues, aula.Aula, tareas.Tareas, Parte):
         self.al_borrar_tareas(e)
         self.a.hacer("DELETE FROM ayudas WHERE escritorio=? AND atendida IS NULL", e["id"])
 
+    def al_cambiar_dueno(self, e, nuevo):
+        self.a.hacer("UPDATE escritorios SET despliegue=NULL, pieza=NULL WHERE id=?", e["id"])      # el despliegue es de personas concretas
+        self.al_borrar(e)
+
     async def abrir(self): self.abrir_tareas()
 
     async def cerrar(self): self.cerrando = True

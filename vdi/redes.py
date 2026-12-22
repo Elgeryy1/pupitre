@@ -196,23 +196,27 @@ class Redes:
         sitio = list(aparatos).index(internet) if internet is not None else len(list(aparatos))
         if internet is not None:
             aparatos.remove(internet)
+        ver = e.get("solo_ver")
         with self.a.cerrojo:
-            self.a.hacer("DELETE FROM enchufes WHERE escritorio=?", e["id"])
+            if not ver:
+                self.a.hacer("DELETE FROM enchufes WHERE escritorio=?", e["id"])
             for x in l:
                 if x["red"] == 0:
                     nodo = internet
                 else:
-                    puerto = self.puerto_libre()
-                    self.a.hacer("INSERT INTO enchufes VALUES(?,?,?,?)", puerto, e["id"], x["red"], x["mac"])
+                    puerto = 0 if ver else self.puerto_libre()
+                    if not ver:
+                        self.a.hacer("INSERT INTO enchufes VALUES(?,?,?,?)", puerto, e["id"], x["red"], x["mac"])
                     nodo = ElementTree.Element("interface", type="udp")
                     ElementTree.SubElement(nodo, "mac", address=x["mac"])
                     s = ElementTree.SubElement(nodo, "source", address="127.0.0.1", port=str(self.a.ajuste("conmutador")))
                     ElementTree.SubElement(s, "local", address="127.0.0.1", port=str(puerto))
-                    ElementTree.SubElement(nodo, "model", type="virtio")
+                    ElementTree.SubElement(nodo, "model", type=e.get("tarjeta_red") or "virtio")
                 if nodo is not None:
                     aparatos.insert(sitio, nodo)
                     sitio += 1
-        self.sincronizar()
+        if not ver:
+            self.sincronizar()
 
     def apagado(self, i):
         if self.a.hacer("DELETE FROM enchufes WHERE escritorio=?", i).rowcount:

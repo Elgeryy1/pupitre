@@ -198,7 +198,7 @@ class Clase(test_portal.Caso):
 
     # Despliegues
     async def test_despliegue_completo(self):
-        await self.configurar(); doc, d = await self.docente("doc", "G"); ana, a = await self.alum("ana"); luis, l = await self.alum("luis"); _, otro = await self.alum("otro", "H")
+        await self.configurar(); self.p.a.ajustar("papelera", dict(horas=0)); doc, d = await self.docente("doc", "G"); ana, a = await self.alum("ana"); luis, l = await self.alum("luis"); _, otro = await self.alum("otro", "H")
         dos = [dict(nombre=n, plantilla="debian13xfce", ram=1024, cpu=1, red="internet") for n in ("Cliente", "Servidor")]
         i = await self.desplegar(doc, False, piezas=dos)
         self.assertEqual(sorted((e["dueno"], e["nombre"]) for e in self.de(i)), [(a, "Cliente"), (a, "Servidor"), (l, "Cliente"), (l, "Servidor")])

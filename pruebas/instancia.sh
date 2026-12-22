@@ -9,6 +9,8 @@ systemctl --user stop "vdi-$N" 2>/dev/null
 for d in $(virsh list --name | grep "^$X-"); do virsh destroy "$d" >/dev/null; done
 for v in $(virsh vol-list vdi | awk -v x="^$X-" '$1 ~ x{print $1}'); do virsh vol-delete --pool vdi "$v" >/dev/null; done
 virsh nwfilter-undefine "$X-alumno" >/dev/null 2>&1
+# El TPM de cada escritorio lo guarda libvirt aparte, por UUID: se olvidan solo los que apuntó esta instancia.
+(cd "$AQUI" && PYTHONDONTWRITEBYTECODE=1 "${VENV:-$HOME/vdi/venv}/bin/python" -m vdi.hardware "$X" "$HOME/vdi/instancias/$N/portal.db")
 rm -rf "$HOME/vdi/instancias/$N" "$HOME/vdi/instancias/$N-copias"
 [ "${1:-}" = nueva ] || exit 0
 mkdir -p "$HOME/vdi/instancias"

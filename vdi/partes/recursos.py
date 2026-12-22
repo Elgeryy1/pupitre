@@ -144,6 +144,11 @@ class Modulo(Parte):
         for t in ("reservas", "horarios", "recados"):
             self.a.hacer(f"UPDATE {t} SET persona=? WHERE persona=?", a["id"], de["id"])
 
+    def al_cambiar_dueno(self, e, nuevo):
+        self.a.hacer("DELETE FROM reservas WHERE ambito='escritorio' AND objeto=? AND persona=?", e["id"], e["dueno"])
+        for x in self.a.todos("SELECT r.id FROM tarjetas t JOIN redes r ON r.id=t.red WHERE t.escritorio=? AND r.clase='personal'", e["id"]):
+            self.redes.desconectar(e, x["id"])
+
     def al_crear(self, persona, e, datos):
         quien, r = persona or self.a.uno("SELECT * FROM personas WHERE id=?", e["dueno"]), datos.get("red_practicas")
         if r == "personal":

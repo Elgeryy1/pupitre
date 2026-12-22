@@ -1,6 +1,7 @@
 """Reglas de los escritorios. La base de datos dice qué se quiere; libvirt, qué hay. Aquí se concilian."""
 import asyncio, contextlib, logging, re, time, unicodedata, uuid
 from .almacen import Problema, texto
+from .hardware import SIN
 from .motor import EnUso, memoria_libre
 from .permisos import alcance
 
@@ -88,11 +89,18 @@ class Servicio:
         if memoria_libre() - pendiente - e["ram"] < self.ram_reserva:
             raise Problema("El servidor va justo de memoria ahora mismo. Apaga algún escritorio.", 409)
 
+    def validar_equipo(self, ram, cpu, red):
+        if ram not in RAMS or cpu not in CPUS or red not in ("internet", "aislada"):
+            raise Problema("Revisa la memoria, los procesadores y la red.")
+
+    async def listo(self, e):
+        """Nuestra imagen avisa desde dentro. Un sistema instalado a mano no tiene por qué llevar agente: si está en marcha, ya hay pantalla que abrir."""
+        return bool(e.get("so")) or await asyncio.to_thread(self.m.listo, e["uuid"])
+
     # Acciones
     def crear(self, nombre, dueno, plantilla, ram, cpu, red, encender=False, persona=None, datos=None):
         nombre = texto(nombre, "el nombre del escritorio", 40)
-        if ram not in RAMS or cpu not in CPUS or red not in ("internet", "aislada"):
-            raise Problema("Revisa la memoria, los procesadores y la red.")
+        self.validar_equipo(ram, cpu, red)
         p = self.plantilla(plantilla)
         if type(dueno) is not int or not self.a.uno("SELECT 1 FROM personas WHERE id=?", dueno):
             raise Problema("Elige a quién pertenece.")
@@ -123,6 +131,8 @@ class Servicio:
 
     async def capa_nueva(self, e, nuevo):
         """Disco sobre la versión de la plantilla que esté publicada ahora mismo."""
+        if e["plantilla"] == SIN:
+            return await asyncio.to_thread(self.m.disco_vacio, nuevo, e["disco_gb"])
         for intento in (1, 2):
             p = self.a.uno("SELECT * FROM plantillas WHERE id=?", e["plantilla"])
             try:
@@ -162,14 +172,19 @@ class Servicio:
         self.marcar(i, "apagando")
         self.lanzar(i, asyncio.to_thread(self.m.forzar if forzar else self.m.apagar, e["uuid"]))
 
-    def reiniciar(self, i):
+    def reset(self, i):
+        self.reiniciar(i, True)
+
+    def reiniciar(self, i, forzar=False):
         e = self.libre(i)
         if e["estado"] != "listo":
             raise Problema("Solo se puede reiniciar un escritorio encendido.", 409)
         self.marcar(i, "arrancando")
 
         async def reinicio():
-            await asyncio.to_thread(self.m.reiniciar, e["uuid"])
+            await asyncio.to_thread(self.m.reset if forzar else self.m.reiniciar, e["uuid"])
+            if e.get("so"):
+                return                      # sin agente no hay forma de saber si ha hecho caso: queda «Forzar reinicio»
             for _ in range(60):     # el «listo» de antes del reinicio no cuenta
                 await asyncio.sleep(0.5)
                 if not await asyncio.to_thread(self.m.listo, e["uuid"]):
@@ -179,6 +194,8 @@ class Servicio:
 
     def restaurar(self, i):
         e = self.libre(i)
+        if e["plantilla"] == SIN:
+            raise Problema("Este escritorio no sale de una plantilla: no hay nada a lo que volver.", 409)
         encendido = e["estado"] in ("listo", "arrancando")
         self.marcar(i, "restaurando")
         self.olvidar(i)
@@ -190,6 +207,8 @@ class Servicio:
         nuevo = self.siguiente_disco(e)
         await self.capa_nueva(e, nuevo)
         self.a.cambiar_disco(i, e["volumen"], nuevo, e["generacion"] + 1, guardar=self.conservar(e, "Antes de restaurar"))
+        for x in self.partes:
+            x.al_restaurar(self.a.escritorio(i))
         self.marcar(i, "apagado")
         await self.recoger()
         if encender:
@@ -248,15 +267,22 @@ class Servicio:
     async def _guardar(self, i, t):
         e, p = self.pedir(i), self.a.uno("SELECT * FROM plantillas WHERE id=?", t)
         try:
-            await asyncio.to_thread(self.m.limpiar_identidad, e["uuid"])
-            if not await self.parar(e):
+            if not e.get("so"):
+                await asyncio.to_thread(self.m.limpiar_identidad, e["uuid"])
+            if not await self.parar(e, self.paciencia(e)):
                 raise Problema("El escritorio no se ha apagado a tiempo. La plantilla no se ha guardado.")
             await asyncio.to_thread(self.m.copiar_disco, e["volumen"], p["volumen"])
+            for x in self.partes:
+                await x.plantilla_guardada(e, p)
             self.a.hacer("UPDATE plantillas SET estado='lista' WHERE id=?", t)
             self.marcar(i, "apagado")
         except Exception:
             await self._quitar_plantilla(p)
             raise
+
+    def paciencia(self, e):
+        """Segundos de apagado ordenado. Un sistema instalado a mano (Windows, por ejemplo) se toma más tiempo."""
+        return 240 if e.get("so") else 60
 
     async def parar(self, e, espera=60, forzar=False):
         """Apagado ordenado. Devuelve si la máquina ha quedado parada."""
@@ -272,6 +298,8 @@ class Servicio:
         return True
 
     async def _quitar_plantilla(self, p):
+        for x in self.partes:
+            x.plantilla_quitada(p)
         # Su disco puede servir todavía a un duplicado o a un escritorio antiguo: «recoger» lo borra cuando no lo use nadie.
         propio = p["volumen"].startswith(self.m.prefijo + "-")
         self.a.a_la_vez(*([("INSERT OR IGNORE INTO sobrantes VALUES(?)", p["volumen"])] if propio else []),
@@ -293,8 +321,7 @@ class Servicio:
         if not isinstance(nombres, list) or not 1 <= len(nombres) <= 40:
             raise Problema("Escribe entre 1 y 40 nombres, uno por línea.")
         nombres = list(dict.fromkeys(texto(n, "cada nombre") for n in nombres))
-        if ram not in RAMS or cpu not in CPUS or red not in ("internet", "aislada"):
-            raise Problema("Revisa la memoria, los procesadores y la red.")
+        self.validar_equipo(ram, cpu, red)
         p, res = self.plantilla(plantilla), []
         for nombre in nombres:
             ya, clave = self.a.uno("SELECT * FROM personas WHERE nombre=? AND grupo=? AND categoria=? AND rol='alumno'", nombre, grupo, categoria), None
@@ -367,7 +394,7 @@ class Servicio:
             if e["estado"] == "arrancando":
                 if not vivo:
                     nuevo = ("error", "El escritorio se apagó mientras arrancaba.")
-                elif await asyncio.to_thread(self.m.listo, e["uuid"]):
+                elif await self.listo(e):
                     nuevo = ("listo", "")
                 elif lleva > 180 and not e["aviso"]:
                     aviso = "Tarda más de lo normal. Puedes abrirlo para ver qué ocurre."

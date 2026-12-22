@@ -20,6 +20,7 @@ const TRAZOS = {
   mano: "M7.500 13V6.500a1.500 1.500 0 0 1 3 0V11M10.500 11V4.500a1.500 1.500 0 0 1 3 0V11M13.500 11V5.500a1.500 1.500 0 0 1 3 0V12M16.500 9.500a1.500 1.500 0 0 1 3 0V15c0 4-2.500 6.500-6 6.500-4 0-5.500-2-8-6.500-1-2 1-3 2-2l2 2.500",
   candado: "M5 11h14v10H5zM8 11V8a4 4 0 0 1 8 0v3M12 15v2", oculto: "M2 12c3-5 6-7 10-7s7 2 10 7c-3 5-6 7-10 7s-7-2-10-7zM5 20L19 4",
   repite: "M4 12a8 8 0 1 0 2.500-5.800M4 4v5h5", fijar: "M9 3h6l-1 6 4 4H6l4-4zM12 13v8", mensaje: "M4 5h16v11H11l-4 4v-4H4z", mostrar: "M2 4h20M4 4v11h16V4M12 15v3M8 21l4-3 4 3", bajar: "M12 4v11M7 10.500l5 5 5-5M5 20h14", puntero: "M5 3l6 17 2.500-7L20 10z",
+  cd: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 14.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM12 6a6 6 0 0 1 6 6", disquete: "M4 4h13l3 3v13H4zM8 4v5h7V4M7 20v-7h10v7", subir: "M12 16V5M7 9.500L12 4.500l5 5M4 16v4h16v-4", ventana: "M3 5h18v14H3zM3 9.500h18M6.500 7.200v.01M9.500 7.200v.01", consola: "M3 5h18v14H3zM7 10l3 2.500L7 15M12.500 15H17",
 };
 export function icono(n) {
   const g = s("svg", { viewBox: "0 0 24 24", class: "ico", "aria-hidden": "true" });
