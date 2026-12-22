@@ -51,7 +51,7 @@ jobs:
       - name: Instalar las dependencias del portal y de las pruebas
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc pkg-config libvirt-dev openssl
+          sudo apt-get install -y --no-install-recommends gcc pkg-config libvirt-dev openssl ffmpeg
           python -m pip install -r requisitos.txt libvirt-python Pillow
 
       - name: Ejecutar las unitarias con el motor simulado
