@@ -5,7 +5,7 @@ import asyncio, collections, concurrent.futures, functools, hashlib, json, loggi
 from urllib.parse import quote
 from aiohttp import web
 from . import Parte
-from .. import archivos, csvs, permisos
+from .. import csvs, permisos, windows
 from ..almacen import Problema, texto
 from ..archivos import limpio, plural
 from ..comprobaciones import TIPOS, ejecutar, parrafo, puntuar, revisar
@@ -75,7 +75,7 @@ class Modulo(Parte):
 
     # ---- Para otras partes
     def invitado(self, uuid_):
-        return archivos.Invitado(self.m, uuid_, lambda: not self.cerrando)
+        return windows.invitado(self.a, self.m, uuid_, lambda: not self.cerrando)
 
     async def corregir(self, escritorio, practica, turno="docente"):
         """Ejecuta los criterios en un escritorio encendido y devuelve {criterios, puntos, maximo, propuesta, dudas}. No guarda nada.
@@ -89,8 +89,8 @@ class Modulo(Parte):
         l = json.loads(l) if isinstance(l, str) else l
         if e["estado"] != "listo":
             raise Problema("El escritorio está parado. Inícialo para poder comprobarlo.", 409)
-        if str(e.get("so") or "").startswith("win"):
-            raise Problema("Las comprobaciones solo funcionan en Linux.", 409)
+        if windows.es(e) and e["windows"] != "preparado":
+            raise Problema("Para comprobar un Windows hay que prepararlo antes con su CD.", 409)
         async with self.turnos[turno]:
             r = await asyncio.get_running_loop().run_in_executor(self.hilos, ejecutar, lambda: self.invitado(e["uuid"]), l)
         return {"criterios": r, **puntuar(l, r)}
