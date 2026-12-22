@@ -6,9 +6,11 @@ CREATE TABLE IF NOT EXISTS personas(
   id INTEGER PRIMARY KEY, usuario TEXT UNIQUE NOT NULL COLLATE NOCASE, nombre TEXT NOT NULL,
   grupo TEXT NOT NULL DEFAULT '', rol TEXT NOT NULL CHECK(rol IN('admin','gestor','docente','alumno')),
   clave TEXT NOT NULL, cambiar INTEGER NOT NULL DEFAULT 0, creado REAL NOT NULL, categoria TEXT NOT NULL DEFAULT 'general',
-  activa INTEGER NOT NULL DEFAULT 1);
+  activa INTEGER NOT NULL DEFAULT 1, clave_desde REAL);
 CREATE TABLE IF NOT EXISTS sesiones(
   huella TEXT PRIMARY KEY, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, caduca REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS suplencias(
+  huella TEXT PRIMARY KEY REFERENCES sesiones(huella) ON DELETE CASCADE, admin INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, volver TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS plantillas(
   id TEXT PRIMARY KEY, nombre TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', volumen TEXT NOT NULL,
   estado TEXT NOT NULL, creado REAL NOT NULL, dueno INTEGER, activa INTEGER NOT NULL DEFAULT 1);
@@ -20,10 +22,12 @@ CREATE TABLE IF NOT EXISTS escritorios(
 CREATE TABLE IF NOT EXISTS categorias(id TEXT PRIMARY KEY, nombre TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '');
 INSERT OR IGNORE INTO categorias VALUES('general','General','');
 CREATE TABLE IF NOT EXISTS docencia(persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, grupo TEXT NOT NULL, PRIMARY KEY(persona,grupo));
+CREATE TABLE IF NOT EXISTS secundarios(persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, grupo TEXT NOT NULL, PRIMARY KEY(persona,grupo));
 CREATE TABLE IF NOT EXISTS compartido(tipo TEXT NOT NULL, objeto TEXT NOT NULL, con TEXT NOT NULL, valor TEXT NOT NULL DEFAULT '', PRIMARY KEY(tipo,objeto,con,valor));
 CREATE TABLE IF NOT EXISTS ajustes(clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sobrantes(volumen TEXT PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS registro(id INTEGER PRIMARY KEY, cuando REAL NOT NULL, quien TEXT NOT NULL, que TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS registro(id INTEGER PRIMARY KEY, cuando REAL NOT NULL, quien TEXT NOT NULL, que TEXT NOT NULL,
+  persona INTEGER, rol TEXT, categoria TEXT);
 """
 DURACION = 12 * 3600
 
@@ -73,6 +77,7 @@ class Almacen:
         self.db = sqlite3.connect(ruta, check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.cerrojo = threading.RLock()
+        self.exigir = lambda persona, clave: None       # la política de contraseñas se engancha aquí
         for orden in ("journal_mode=WAL", "synchronous=FULL", "foreign_keys=ON"):
             self.db.execute("PRAGMA " + orden)
         self._migrar()
@@ -137,8 +142,9 @@ class Almacen:
             return self.db.execute(sql, args)
 
     def anotar(self, quien, que):
-        self.hacer("INSERT INTO registro(cuando,quien,que) VALUES(?,?,?)", time.time(), quien, que)
-        self.hacer("DELETE FROM registro WHERE id <= (SELECT MAX(id) FROM registro) - 5000")
+        # Se apunta el rol y la categoría de entonces: deciden quién podrá leerlo. Lo antiguo lo borra la parte «personas».
+        self.hacer("INSERT INTO registro(cuando,quien,que,persona,rol,categoria) SELECT ?,?,?,p.id,p.rol,p.categoria "
+                   "FROM (SELECT 1) LEFT JOIN personas p ON p.usuario=?", time.time(), quien, que, quien)
 
     # Personas
     def hay_admin(self):
@@ -149,7 +155,7 @@ class Almacen:
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,31}", usuario):
             raise Problema("El usuario solo admite letras sin tilde, números, punto, guion y guion bajo (2 a 32).")
         nombre, grupo = texto(nombre, "el nombre"), texto(grupo or "", "el grupo", 30, vacio=True)
-        if rol not in ("admin", "gestor", "docente", "alumno") or not self.uno("SELECT 1 FROM categorias WHERE id=?", categoria):
+        if rol not in ("admin", "gestor", "docente", "alumno") or not isinstance(categoria, str) or not self.uno("SELECT 1 FROM categorias WHERE id=?", categoria):
             raise Problema("Revisa el tipo de cuenta y la categoría.")
         temporal = None
         if clave is None:
@@ -157,7 +163,9 @@ class Almacen:
         else:
             validar_clave(clave)
         try:
-            cur = self.hacer("INSERT INTO personas(usuario,nombre,grupo,rol,clave,cambiar,creado,categoria) VALUES(?,?,?,?,?,?,?,?)",
+            # El número de una cuenta borrada no se repite: quien venga después no hereda nada suyo.
+            cur = self.hacer("INSERT INTO personas(id,usuario,nombre,grupo,rol,clave,cambiar,creado,categoria) VALUES(1+MAX("
+                             "(SELECT COALESCE(MAX(id),0) FROM personas),(SELECT COALESCE(MAX(CAST(valor AS INTEGER)),0) FROM ajustes WHERE clave='ultima_persona')),?,?,?,?,?,?,?,?)",
                              usuario, nombre, grupo, rol, cifrar(clave), int(temporal is not None), time.time(), categoria)
         except sqlite3.IntegrityError:
             raise Problema(f"Ya existe el usuario «{usuario}».", 409)
@@ -172,13 +180,25 @@ class Almacen:
 
     def poner_clave(self, persona, clave, cambiar=False):
         validar_clave(clave)
-        self.hacer("UPDATE personas SET clave=?, cambiar=? WHERE id=?", cifrar(clave), int(cambiar), persona)
+        if not cambiar:
+            self.exigir(persona, clave)
+        self.hacer("UPDATE personas SET clave=?, cambiar=?, clave_desde=? WHERE id=?", cifrar(clave), int(cambiar), time.time(), persona)
         self.hacer("DELETE FROM sesiones WHERE persona=?", persona)
 
-    def borrar_persona(self, persona):
-        if self.uno("SELECT 1 FROM escritorios WHERE dueno=?", persona):
-            raise Problema("Tiene escritorios. Elimínalos antes de borrar a la persona.", 409)
-        self.hacer("DELETE FROM personas WHERE id=?", persona)
+    def borrar_persona(self, persona, heredero=None):
+        with self.cerrojo:
+            if self.uno("SELECT 1 FROM escritorios WHERE dueno=?", persona):
+                raise Problema("Tiene escritorios. Elimínalos antes de borrar a la persona.", 409)
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                self.ajustar("ultima_persona", max(persona, self.ajuste("ultima_persona", 0), self.uno("SELECT MAX(id) n FROM personas")["n"]))
+                self.hacer("UPDATE plantillas SET dueno=? WHERE dueno=?", heredero, persona)
+                self.hacer("DELETE FROM compartido WHERE con='persona' AND valor=?", str(persona))
+                self.hacer("DELETE FROM personas WHERE id=?", persona)
+                self.db.execute("COMMIT")
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
 
     def comprobar(self, usuario, clave):
         p = self.uno("SELECT * FROM personas WHERE usuario=?", usuario if isinstance(usuario, str) else "")
@@ -195,8 +215,11 @@ class Almacen:
     def de_sesion(self, ficha):
         if not ficha:
             return None
-        return self.uno("SELECT p.* FROM sesiones s JOIN personas p ON p.id=s.persona WHERE s.huella=? AND s.caduca>? AND p.activa=1",
-                        hashlib.sha256(ficha.encode()).hexdigest(), time.time())
+        p = self.uno("SELECT p.*, a.usuario suplente FROM sesiones s JOIN personas p ON p.id=s.persona LEFT JOIN suplencias x ON x.huella=s.huella "
+                     "LEFT JOIN personas a ON a.id=x.admin WHERE s.huella=? AND s.caduca>? AND p.activa=1", hashlib.sha256(ficha.encode()).hexdigest(), time.time())
+        if p and p["suplente"]:                 # administración viendo como otra persona: la contraseña no es cosa suya
+            p["cambiar"] = 0
+        return p
 
     def cerrar_sesion(self, ficha):
         self.hacer("DELETE FROM sesiones WHERE huella=?", hashlib.sha256((ficha or "").encode()).hexdigest())

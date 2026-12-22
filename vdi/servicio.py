@@ -251,6 +251,10 @@ class Servicio:
     async def preparar_clase(self, grupo, nombres, plantilla, ram, cpu, red, encender, persona=None, datos=None):
         grupo = texto(grupo, "el grupo", 30)
         categoria = persona["categoria"] if persona else "general"
+        if persona and persona["rol"] == "admin" and (datos or {}).get("categoria"):
+            categoria = datos["categoria"]
+            if not isinstance(categoria, str) or not self.a.uno("SELECT 1 FROM categorias WHERE id=?", categoria):
+                raise Problema("Elige una categoría.")
         if persona and persona["rol"] == "docente" and not self.a.uno("SELECT 1 FROM docencia WHERE persona=? AND grupo=?", persona["id"], grupo):
             if self.a.uno("SELECT 1 FROM personas WHERE grupo=? AND categoria=?", grupo, categoria):
                 raise Problema("Ese grupo ya existe y no es tuyo. Pide a quien gestiona las cuentas que te lo asigne.", 403)
@@ -266,6 +270,8 @@ class Servicio:
             if ya:
                 pid, usuario = ya["id"], ya["usuario"]
             else:
+                for x in self.partes:
+                    x.antes_de_crear(persona, "persona", {"grupo": grupo, "categoria": categoria, "rol": "alumno"})
                 usuario = self.usuario_para(nombre)
                 pid, clave = await asyncio.to_thread(self.a.crear_persona, usuario, nombre, grupo, "alumno", None, categoria)
             if not self.a.uno("SELECT 1 FROM escritorios WHERE dueno=? AND plantilla=?", pid, plantilla):

@@ -21,6 +21,10 @@ class Parte:
     def antes_de_encender(self, e): pass                # cuotas, reservas, mantenimiento
     def al_cambiar(self, e, antes): pass                # e["estado"] acaba de cambiar desde «antes»
     def al_borrar(self, e): pass                        # la fila todavía existe
+    def al_presentar(self, persona, res): pass          # añade datos a GET /api/yo; persona puede ser None
+    def al_entrar(self, r, persona, ficha): pass        # sesión recién abierta (persona = número, ficha = la de la galleta)
+    def al_borrar_persona(self, p, heredero): pass      # la fila todavía existe; lo que deba seguir pasa a heredero (número o None)
+    def al_cambiar_grupo(self, categoria, viejo, nuevo): pass   # nuevo = None si el grupo desaparece
     def dominio(self, e, raiz): pass                    # retoca el XML de libvirt (ElementTree) antes de encender. Corre en otro hilo
     async def abrir(self): pass                         # al arrancar el portal
     async def cerrar(self): pass

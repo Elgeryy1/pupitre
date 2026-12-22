@@ -72,5 +72,5 @@ def accesible(almacen, persona, tipo, objeto, dueno=None):
         return True
     return bool(almacen.uno(
         "SELECT 1 FROM compartido WHERE tipo=? AND objeto=? AND (con='todos' OR con='rol' AND valor=? OR con='categoria' AND valor=? "
-        "OR con='grupo' AND valor=? OR con='persona' AND valor=?)",
-        tipo, str(objeto), persona["rol"], persona["categoria"], persona["categoria"] + "/" + persona["grupo"], str(persona["id"])))
+        "OR con='grupo' AND (valor=? OR valor IN (SELECT ?||'/'||grupo FROM secundarios WHERE persona=?)) OR con='persona' AND valor=?)",
+        tipo, str(objeto), persona["rol"], persona["categoria"], persona["categoria"] + "/" + persona["grupo"], persona["categoria"], persona["id"], str(persona["id"])))

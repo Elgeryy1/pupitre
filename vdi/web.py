@@ -11,6 +11,7 @@ log = logging.getLogger("vdi")
 WEB = pathlib.Path(__file__).resolve().parents[1] / "web"
 GALLETA = "vdi_sesion"
 BASE = "base-debian13-xfce-1.qcow2"
+VEDADO = {"clave"}          # nombres de funciones que administración no puede usar mientras ve el portal como otra persona
 PORTAL = web.AppKey("portal", object)
 PERSONA = web.RequestKey("persona", object)
 CABECERAS = {
@@ -82,18 +83,24 @@ class Portal:
             return await asyncio.to_thread(f, *args)
 
     def con_sesion(self, r, persona):
-        res = web.json_response({"ok": True})
-        res.set_cookie(GALLETA, self.a.abrir_sesion(persona), max_age=12 * 3600, httponly=True, samesite="Strict", path="/",
+        res, ficha = web.json_response({"ok": True}), self.a.abrir_sesion(persona)
+        for x in self.partes:
+            x.al_entrar(r, persona, ficha)
+        res.set_cookie(GALLETA, ficha, max_age=12 * 3600, httponly=True, samesite="Strict", path="/",
                        secure=r.headers.get("X-Forwarded-Proto") == "https")
         return res
 
     def anotar(self, r, que):
-        self.a.anotar(r[PERSONA]["usuario"], que)
+        p = r[PERSONA]
+        self.a.anotar(p["suplente"] or p["usuario"], que + (f" (viendo como {p['usuario']})" if p["suplente"] else ""))
 
     # Acceso
     async def yo(self, r):
         p = r[PERSONA]
-        return web.json_response({"configurado": self.a.hay_admin(), "persona": publica(p) if p else None})
+        res = {"configurado": self.a.hay_admin(), "persona": publica(p) if p else None}
+        for x in self.partes:
+            x.al_presentar(p, res)
+        return web.json_response(res)
 
     async def configurar(self, r):
         d = await cuerpo(r)
@@ -243,7 +250,7 @@ class Portal:
             raise Problema("No puedes crear ese tipo de cuenta.", 403)
         categoria = d.get("categoria") or yo["categoria"] if yo["rol"] == "admin" else yo["categoria"]
         for x in self.partes:
-            x.antes_de_crear(yo, "persona", d)
+            x.antes_de_crear(yo, "persona", {**d, "categoria": categoria})
         pid, temporal = await self.con_cifrado(self.a.crear_persona, d.get("usuario"), d.get("nombre"), d.get("grupo"), d.get("rol"), None, categoria)
         usuario = self.a.uno("SELECT usuario FROM personas WHERE id=?", pid)["usuario"]
         self.anotar(r, f"Crea la cuenta {usuario} ({d['rol']})")
@@ -265,9 +272,16 @@ class Portal:
         self.anotar(r, f"Renueva la contraseña de {p['usuario']}")
         return web.json_response({"nombre": p["nombre"], "usuario": p["usuario"], "clave": temporal})
 
+    def quitar_persona(self, p, heredero=None):
+        if self.a.uno("SELECT 1 FROM escritorios WHERE dueno=?", p["id"]):
+            raise Problema("Tiene escritorios. Elimínalos antes de borrar a la persona.", 409)
+        for x in self.partes:
+            x.al_borrar_persona(p, heredero)
+        self.a.borrar_persona(p["id"], heredero)
+
     async def persona_borrar(self, r):
         p = self.otra(r)
-        self.a.borrar_persona(p["id"])
+        self.quitar_persona(p, r[PERSONA]["id"])
         self.anotar(r, f"Elimina la cuenta {p['usuario']}")
         return web.json_response({"ok": True})
 
@@ -287,9 +301,6 @@ class Portal:
         nombre = await self.s.borrar_plantilla(r.match_info["id"])
         self.anotar(r, f"Elimina la plantilla «{nombre}»")
         return web.json_response({"ok": True})
-
-    async def registro(self, r):
-        return web.json_response(self.a.todos("SELECT cuando, quien, que FROM registro ORDER BY id DESC LIMIT 200"))
 
     # Pantalla
     async def miniatura(self, r):
@@ -381,6 +392,8 @@ def solo(rol, f):
         p = r[PERSONA]
         if not p:
             raise Problema("Entra con tu cuenta.", 401)
+        if p["suplente"] and f.__name__ in VEDADO:
+            raise Problema("Estás viendo el portal como otra persona. Vuelve a tu cuenta para hacer esto.", 403)
         if p["cambiar"] and f.__name__ != "clave":
             raise Problema("Cambia antes tu contraseña.", 403)
         if not permisos.al_menos(p, rol):
@@ -430,7 +443,7 @@ def montar(datos, motor=None, **opciones):
     app = web.Application(middlewares=[guardia], client_max_size=256 * 1024)
     app[PORTAL] = p
     app.on_response_prepare.append(cabeceras)
-    g, d, ge, a = (functools.partial(solo, x) for x in permisos.ROLES)
+    g, d, ge, _ = (functools.partial(solo, x) for x in permisos.ROLES)
     app.add_routes([
         web.get("/api/yo", p.yo), web.post("/api/configurar", p.configurar), web.post("/api/entrar", p.entrar), web.post("/api/salir", p.salir),
         web.post("/api/clave", g(p.clave)), web.get("/api/estado", g(p.estado)),
@@ -441,7 +454,6 @@ def montar(datos, motor=None, **opciones):
         web.post("/api/personas", ge(p.persona_nueva)), web.post(r"/api/personas/{pid:\d{1,12}}/clave", d(p.persona_clave)),
         web.delete(r"/api/personas/{pid:\d{1,12}}", ge(p.persona_borrar)),
         web.post("/api/plantillas", d(p.plantilla_nueva)), web.delete("/api/plantillas/{id}", d(p.plantilla_borrar)),
-        web.get("/api/registro", a(p.registro)),
         web.get("/", pagina("index.html")), web.get("/consola", pagina("consola.html")), web.static("/web", WEB)])
     for x in p.partes:
         app.add_routes(x.rutas())
