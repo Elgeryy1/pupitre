@@ -206,6 +206,14 @@ class Examen(Base):
         re.parar(self.ea, "prueba"); await self.p.s.conciliar(); self.assertEqual(self.p.a.escritorio(self.ea)["estado"], "listo")
         await self.ok(self.doc, "POST", f"examenes/{i}/anular"); eq._apagados(); self.assertIn(self.ea, eq.avisados)
 
+    async def test_reserva_obligatoria(self):
+        await self.aula(); re = self.p.por_nombre["recursos"].reservas
+        self.p.a.hacer("UPDATE recursos SET activo=1, obligatoria=1 WHERE id='memoria'"); e = self.p.a.escritorio(self.ea)
+        with self.assertRaises(Exception): re.permitir(e)
+        await self.empieza(); re.permitir(e)                                    # se puede volver a encender a mitad de examen
+        self.p.s.ram_max = 1024
+        with self.assertRaises(Exception): re.permitir({**e, "ram": 4096})      # pero solo si cabe
+
     async def test_no_se_borra_al_ser_de_usar_y_tirar(self):
         await self.aula(); self.p.a.hacer("UPDATE escritorios SET temporal=1 WHERE id=?", self.ea); i = await self.empieza(); await self.ok(self.doc, "POST", f"examenes/{i}/terminar")
         await self.hasta_fase(i, self.ea, "hecho"); await self.p.por_nombre["equipos"].tarea(); self.assertEqual(self.p.a.escritorio(self.ea)["estado"], "apagado")

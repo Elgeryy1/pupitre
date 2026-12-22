@@ -17,6 +17,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Reparte varios escritorios a un grupo de una vez («Despliegues»), manda archivos y recoge entregas («Tareas»).
 - Cuatro tipos de cuenta (alumnado, docente, gestión y administración), categorías, grupos, cuotas, altas por CSV y registro de actividad.
 - Redes de prácticas entre escritorios, reservas, horarios y límites de red y disco («Recursos»).
+- Hace exámenes («Exámenes») para un grupo o un despliegue: ahora o a una hora, con tiempo extra para quien lo necesite. Se elige si hay internet, portapapeles, archivos, sonido, USB, otros programas y otros escritorios. Los límites los pone el servidor y al acabar se guarda un punto de cada escritorio.
 - Abre el escritorio de cuatro formas: en el navegador con sonido, con un programa (SPICE: virt-viewer), por Escritorio remoto (RDP) o con un enlace directo sin cuenta.
 - Crea escritorios desde cero: en «Medios» se sube una ISO, o se descarga de una dirección https, y el asistente prepara el equipo para Linux, Windows 10, Windows 11 (arranque seguro y TPM 2.0) o Windows Server.
 - Cambia el equipo de un escritorio parado, lo pasa a otra persona, lo hace de usar y tirar o lo deja como servidor, y para solos los que nadie usa.
@@ -34,6 +35,12 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - El alumnado empieza con 3 escritorios propios, 2 en marcha, 4 procesadores, 8 GB y 200 GB de disco ampliado o añadido. Se cambia en «Personas». Ningún disco pasa de 200 GB («Almacenaje»).
 - Con menos de 5 GB libres en el servidor no se enciende ni se crea nada.
 - Las copias de seguridad vienen desactivadas y, de fábrica, van al mismo servidor: pon otra carpeta, en otro disco, en «Copias de seguridad».
+- **Un examen limita el escritorio virtual, no el aula.** Pupitre no ve el móvil ni el ordenador desde el que se conecta cada persona: la vigilancia sigue siendo cosa del centro. Conviene además saber que:
+  - Con Escritorio remoto (RDP) la conexión va cifrada y no se puede quitar el portapapeles, los archivos, el sonido ni los USB. Por eso solo se permite si se permiten también esas cuatro cosas.
+  - No se limita lo que ya estaba dentro del escritorio antes de empezar.
+  - Cortar la red corta también las carpetas de red y los servicios que use ese escritorio.
+  - Horarios, apagado automático, límites de uso y reservas de otros no lo paran a mitad. Al empezar sí hace falta sitio: si no cabe un escritorio, lo dice el panel.
+  - Se guarda lo que esté en el disco. Lo que no se haya guardado en un programa abierto se pierde al parar.
 - La persona que usa un escritorio es administradora dentro de él.
 
 ## Red
@@ -100,12 +107,13 @@ bash pruebas/instancia.sh quitar prueba
 
 | Prueba | Qué comprueba |
 |---|---|
-| `real_menu` | Las 22 secciones en ordenador y móvil, claro y oscuro |
+| `real_menu` | Las 23 secciones en ordenador y móvil, claro y oscuro |
 | `real_navegador`, `real_personas` | Uso diario, cuentas, grupos y cuotas |
 | `real_acceso`, `real_https` | Directorios, claves, avisos y cifrado |
 | `real_almacenaje_web` | Papelera, puntos y copias desde el navegador |
 | `real_equipos`, `real_equipos_web` | Medios, equipos y apagado automático. Necesitan `ISO=`, que se crea con `python3 pruebas/iso_minima.py <carpeta>` |
 | `real_clase`, `real_recursos` | Aula, despliegues, tareas, redes, reservas y límites |
+| `real_examen` | Examen con dos alumnos: red, portapapeles, tiempo extra, reinicio del portal a mitad y punto final |
 | `real_visores` | Sonido, SPICE, RDP y enlaces |
 
 `pruebas/real_acceso.py` y `pruebas/real_https.py` llevan al principio cómo crear su instancia.

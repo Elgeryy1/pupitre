@@ -80,7 +80,7 @@ class Modulo(Parte):
 
     def rutas(self):
         g, d = functools.partial(solo, "alumno"), functools.partial(solo, "docente")
-        return [web.get("/api/examenes", d(self.lista)), web.post("/api/examenes", d(self.nuevo)), web.get("/api/examenes/escritorio/{id}", g(self.uno)),
+        return [web.get("/api/examenes", d(self.lista)), web.post("/api/examenes", d(self.nuevo)), web.get("/api/examenes/hora", g(self.hora)), web.get("/api/examenes/escritorio/{id}", g(self.uno)),
                 web.post("/api/examenes/{id}", d(self.editar)), web.delete("/api/examenes/{id}", d(self.quitar)), web.post("/api/examenes/{id}/{accion}", d(self.hacer))]
 
     def cargar(self):
@@ -227,7 +227,7 @@ class Modulo(Parte):
     def al_cerrar_pantalla(self, c):
         x = self.suya(c)
         if x and not self.conectado(x):
-            self.a.hacer("UPDATE examen_puestos SET salio=?, cortes=cortes+1 WHERE examen=? AND escritorio=?", time.time(), x["examen"], x["escritorio"])
+            self.a.hacer("UPDATE examen_puestos SET salio=?, cortes=cortes+1 WHERE examen=? AND escritorio=? AND entro IS NOT NULL", time.time(), x["examen"], x["escritorio"])
 
     def conectado(self, x):
         return any(c.e["id"] == x["escritorio"] and c.persona["id"] == x["persona"] and not c.persona.get("suplente") for c in self.p.abiertas)
@@ -301,10 +301,10 @@ class Modulo(Parte):
             self.a.hacer("UPDATE examenes SET aviso=? WHERE id=?", aviso, x["id"])
         if nuevos:
             self.cargar()
-            for c in self.p.abiertas:
-                if c.e["id"] in nuevos:
-                    self.al_abrir_pantalla(c)
             self.aplicar(*nuevos)
+            for c in self.p.abiertas:
+                if c.e["id"] in nuevos and not c.fin.is_set():      # lo que el propio examen acaba de cerrar no cuenta como haber entrado ni como un corte
+                    self.al_abrir_pantalla(c)
 
     def cerrar_puesto(self, x):
         self.a.hacer("UPDATE examen_puestos SET fase='cerrando', cerrado=? WHERE examen=? AND escritorio=? AND fase='dentro'", time.time(), x["examen"], x["escritorio"])
@@ -375,7 +375,11 @@ class Modulo(Parte):
     def leer(self, p, d, este=""):
         """Revisa lo que llega y devuelve (columnas, extra, avisos)."""
         amb, permite = self.clase.ambito(p, d.get("ambito")), d.get("permite")
-        x = {"titulo": texto(d.get("titulo"), "el título", 50), "detalle": texto(d.get("detalle") or "", "las instrucciones", 1000, vacio=True), "tipo": amb["tipo"], "valor": amb["valor"], "nombre": amb["nombre"],
+        lineas = d.get("detalle") or ""
+        if not isinstance(lineas, str) or len(lineas) > 1000:
+            raise Problema("Las instrucciones son demasiado largas: caben 1000 caracteres.")
+        lineas = lineas.splitlines()
+        x = {"titulo": texto(d.get("titulo"), "el título", 50), "detalle": "\n".join(texto(l, "las instrucciones", 1000, vacio=True) for l in lineas).strip(), "tipo": amb["tipo"], "valor": amb["valor"], "nombre": amb["nombre"],
              "plantilla": "" if d.get("plantilla") is None else d["plantilla"], "minutos": entero(d.get("minutos"), 1, MAX_MIN, "la duración"), "al_acabar": d.get("al_acabar"), "encender": int(d.get("encender") is True)}
         if not isinstance(permite, dict) or set(permite) != {"red", *PERMISOS} or permite["red"] not in list(CORTA) or any(type(permite[k]) is not bool for k in PERMISOS):
             raise Problema("Revisa qué se permite.")
@@ -551,7 +555,7 @@ class Modulo(Parte):
     def del_alumno(self, x):
         """Lo suyo y nada más: ni la hora de los demás ni que a alguien se le haya dado tiempo extra."""
         return {"id": x["examen"], "titulo": x["titulo"], "escritorio": x["escritorio"], "fase": x["fase"], "fin": x["fin"], "bloqueado": bool(x["bloqueado"]), "guardado": bool(x["guardado"]),
-                "detalle": x["detalle"], "al_acabar": x["al_acabar"], "limites": self.limitado(json.loads(x["permite"])), "portapapeles": json.loads(x["permite"])["portapapeles"]}
+                "detalle": x["detalle"], "al_acabar": x["al_acabar"], "limites": self.limitado(json.loads(x["permite"])), **{k: json.loads(x["permite"])[k] for k in ("portapapeles", "sonido")}}
 
     def publico(self, x):
         permite, extra = json.loads(x["permite"]), self.extras(x["id"])
@@ -563,9 +567,9 @@ class Modulo(Parte):
         intentos = {}
         for f in self.a.todos("SELECT * FROM examen_intentos WHERE examen=? ORDER BY ultimo DESC", x["id"]):
             intentos.setdefault(f["persona"], []).append({"que": INTENTOS.get(f["que"], f["que"]), "veces": f["veces"], "ultimo": f["ultimo"]})
-        res["puestos"] = [{**{k: u[k] for k in ("escritorio", "persona", "nombre", "fin", "fase", "aviso", "entro", "salio", "cortes", "estado")}, "bloqueado": bool(u["bloqueado"]), "guardado": bool(u["guardado"]),
+        res["puestos"] = [{**{k: u[k] for k in ("escritorio", "persona", "nombre", "fin", "fase", "aviso", "entro", "salio", "cortes", "estado", "equipo")}, "bloqueado": bool(u["bloqueado"]), "guardado": bool(u["guardado"]),
                            "extra": extra.get(u["persona"], 0), "conectado": self.conectado(u), "sin_cortar": u["escritorio"] in self.sin_cortar, "intentos": intentos.get(u["persona"], [])}
-                          for u in self.a.todos("SELECT u.*, e.estado FROM examen_puestos u LEFT JOIN escritorios e ON e.id=u.escritorio WHERE u.examen=? ORDER BY u.nombre", x["id"])]
+                          for u in self.a.todos("SELECT u.*, e.estado, e.nombre equipo FROM examen_puestos u LEFT JOIN escritorios e ON e.id=u.escritorio WHERE u.examen=? ORDER BY u.nombre", x["id"])]
         return {**res, "total": len({u["persona"] for u in res["puestos"]})}
 
     def los_de(self, p, dias):
@@ -573,7 +577,7 @@ class Modulo(Parte):
                                                       "ORDER BY estado='acabado', CASE WHEN estado='acabado' THEN -empieza ELSE empieza END LIMIT 60", time.time() - dias * 86400) if self.gobierna(p, x)]
 
     def estado(self, persona, res):
-        res["ahora"] = ahora = time.time()
+        ahora = time.time()
         for e in res["escritorios"]:
             if x := self.dentro.get(e["id"]):
                 e["examen"] = {"titulo": x["titulo"], "fin": x["fin"], "fase": x["fase"]}
@@ -589,12 +593,18 @@ class Modulo(Parte):
                 e["no_abre"] = f"Durante el examen «{y['titulo']}» solo puedes usar el escritorio del examen."
         res["examen"] = [self.del_alumno(x) for x in self.a.todos("SELECT u.*, x.titulo, x.detalle, x.permite, x.al_acabar FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.persona=? "
                                                                   "AND (u.fase<>'hecho' OR u.bloqueado=1 OR u.guardado=1 AND u.cerrado>?) ORDER BY u.fin", persona["id"], ahora - 7200)]
+        if any(x["fase"] != "hecho" for x in res["examen"]):        # con uno en marcha, los de antes solo distraen
+            res["examen"] = [x for x in res["examen"] if x["fase"] != "hecho"]
         res["proximos"] = [{"id": x["id"], "titulo": x["titulo"], "empieza": x["empieza"], "limites": self.limitado(json.loads(x["permite"])), "minutos": x["minutos"] + self.extras(x["id"]).get(persona["id"], 0)}
                            for x in self.a.todos("SELECT * FROM examenes WHERE estado='programado' AND empieza<? ORDER BY empieza", ahora + 86400) if any(e["dueno"] == persona["id"] for e in self.escritorios(x))]
 
     async def lista(self, r):
         """Exámenes de tus grupos y despliegues, con cómo va cada persona."""
         return web.json_response(self.los_de(r[PERSONA], 366))
+
+    async def hora(self, _):
+        """La hora del servidor, para que la cuenta atrás no dependa del reloj de cada equipo."""
+        return web.json_response({"ahora": time.time()})
 
     async def uno(self, r):
         """El examen de un escritorio: hasta cuándo, qué se limita y en qué fase está. Sin él, solo la hora del servidor."""
