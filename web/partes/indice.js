@@ -9,3 +9,4 @@ import "./recursos.js";
 import "./practicas.js";
 import "./asistente.js";
 import "./entregas.js";
+import "./windows.js";

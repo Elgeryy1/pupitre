@@ -3,7 +3,7 @@ import asyncio, io, socket, ssl, subprocess, time, unittest
 from unittest import mock
 from xml.etree import ElementTree as ET
 from aiohttp import web as aw
-from vdi import descarga, hardware, web
+from vdi import descarga, hardware, web, windows
 from vdi.almacen import Problema
 from vdi.hardware import SIN
 from vdi.motor import xml_dominio
@@ -74,6 +74,11 @@ class Equipos(base.Caso):
 
     async def calma(self):
         for _ in range(20): await asyncio.sleep(0.01)
+
+    def ya_preparado(self, i):
+        """Como si ya se hubiera usado dentro el CD de preparación. Lo suyo se prueba en test_windows."""
+        for n, f in (("listo", lambda m, u: True), ("generalizar", lambda m, u: None)): mock.patch.object(windows, n, f).start()
+        self.p.a.hacer("UPDATE escritorios SET windows='preparado' WHERE id=?", i)
 
     async def desaparece(self, i):
         for _ in range(100):
@@ -305,7 +310,7 @@ class Equipos(base.Caso):
             self.p.s.desde[e] -= 46; await self.hasta(e, "apagado")
 
     async def test_plantilla_de_instalacion_propia(self):
-        await self.configurar(); self.p.a.ajustar("papelera", dict(horas=0)); e = await self.nuevo(medio=await self.medio(), so="win11", encender=True)
+        await self.configurar(); self.p.a.ajustar("papelera", dict(horas=0)); e = await self.nuevo(medio=await self.medio(), so="win11", encender=True); self.ya_preparado(e)
         self.assertEqual((await self.ped(self.admin, "POST", "plantillas", dict(escritorio=e, nombre="Win")))[0], 202); await self.hasta(e, "apagado")
         self.assertFalse(hasattr(self.m, "limpio"))
         t = [p for p in (await self.ped(self.admin, "GET", "estado"))[1]["plantillas"] if p["nombre"] == "Win"][0]

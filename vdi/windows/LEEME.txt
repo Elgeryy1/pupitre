@@ -1,0 +1,16 @@
+PREPARAR ESTE WINDOWS
+
+Haz doble clic en «Preparar este Windows» y acepta el permiso de administrador. Tarda unos minutos.
+
+Qué hace:
+- Instala los controladores y los agentes que usa Pupitre: disco, red y pantalla más rápidos, portapapeles, tamaño de pantalla, archivos y tareas.
+- Activa Escritorio remoto, siempre con contraseña.
+- Quita la suspensión y el inicio rápido.
+- Windows Update avisa, pero no descarga ni reinicia por su cuenta. Actualiza la plantilla y no cada equipo.
+- Evita que el disco se cifre solo: las copias pedirían la clave de recuperación.
+
+Al terminar, Pupitre para el equipo y lo vuelve a iniciar para usar el disco y la red rápidos.
+Con «Deshacer la preparación» los ajustes vuelven a como estaban.
+
+Los controladores y agentes son del proyecto virtio-win (Fedora y Red Hat). Los controladores tienen licencia BSD de tres cláusulas;
+el agente de QEMU y el de SPICE, GPL. Código fuente y licencias: https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/

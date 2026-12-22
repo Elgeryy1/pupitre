@@ -196,7 +196,8 @@ class ConEquipos(BaseEquipos):
     bien = Base.bien
 
     async def win11(self, **x):
-        return self.p.a.escritorio(await self.nuevo(medio=await self.medio(), so="win11", **x))
+        i = await self.nuevo(medio=await self.medio(), so="win11", **x); self.ya_preparado(i)
+        return self.p.a.escritorio(i)
 
     async def quieto(self):
         for _ in range(300):
