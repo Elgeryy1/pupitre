@@ -1,5 +1,5 @@
 import { icono, portada } from "./dibujos.js";
-import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, fijar, formulario, ganchos, gb, guarda, h, iniciales, intentar, junta, llano, logo, marca, menuDe, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, redondo, refrescar, repetida, yo } from "./nucleo.js";
+import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, fijar, formulario, ganchos, gb, guarda, h, iniciales, intentar, junta, llano, logo, menuDe, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, redondo, refrescar, repetida, sesion, yo } from "./nucleo.js";
 import "./partes/indice.js";
 import { avisoApagado, nuevoEscritorio, puedeCrear } from "./partes/equipos.js";
 let huella = "", reloj = 0, enMenu = "";
@@ -28,10 +28,10 @@ async function iniciar() {
   }
   for (const f of ganchos.puerta) if (await f(r)) return;
   if (r.otra) {
-    const seguir = async () => { marca.poner(r.otra.marca); await iniciar(); };
+    const seguir = async () => { sesion.poner(r.otra.marca); await iniciar(); };
     if (sessionStorage.getItem("proveedor")) { sessionStorage.removeItem("proveedor"); return seguir(); }       // vuelve de entrar con Google o similar
     return puerta("¿Eres tú?", `En este navegador hay abierta una sesión de ${r.otra.nombre} (${r.otra.usuario}) que no se abrió desde esta página. Si no eres tú, no sigas con ella.`,
-      formulario([], `Seguir como ${r.otra.nombre}`, seguir), h("div", { class: "entrada-mas" }, h("button", { type: "button", class: "enlace", onclick: async () => { marca.poner(r.otra.marca); await api("salir", "POST").catch(() => {}); marca.poner("-"); iniciar(); } }, "Entrar con mi cuenta")));
+      formulario([], `Seguir como ${r.otra.nombre}`, seguir), h("div", { class: "entrada-mas" }, h("button", { type: "button", class: "enlace", onclick: async () => { sesion.poner(r.otra.marca); await api("salir", "POST").catch(() => {}); sesion.poner("-"); iniciar(); } }, "Entrar con mi cuenta")));
   }
   if (!yo) {
     const mas = h("div", { class: "entrada-mas" });
@@ -151,7 +151,7 @@ const vigia = new IntersectionObserver((l) => { if (l.some((x) => x.isIntersecti
 // Página y refresco
 ganchos.vistas.push({ id: "", titulo: "Escritorios", ver: verEscritorios, icono: "escritorios", rol: "alumno", seccion: "", orden: 0 });
 const SECCIONES = ["", "Docencia", "Gestión", "Cuenta"];
-const vistas = () => ganchos.vistas.filter((v) => alMenos(v.rol)).sort((a, b) => SECCIONES.indexOf(a.seccion) - SECCIONES.indexOf(b.seccion) || a.orden - b.orden);
+const vistas = () => ganchos.vistas.filter((v) => alMenos(v.rol) && (!v.si || v.si())).sort((a, b) => SECCIONES.indexOf(a.seccion) - SECCIONES.indexOf(b.seccion) || a.orden - b.orden);
 const vistaActual = () => { const l = vistas(); return l.find((v) => v.id === location.hash.slice(1).split("/")[0]) || l[0]; };
 const rutaActual = () => vistaActual().id;
 function miCuenta() {
@@ -171,7 +171,7 @@ function repintar(forzar) {
     h("div", { class: "pie-lado" }, r && h("div", { class: "medida" }, h("div", {}, h("span", {}, "Memoria"), h("span", {}, `${gb(r.ram_uso)} de ${gb(r.ram_max)}`)), h("progress", { max: r.ram_max, value: r.ram_uso, "aria-label": "Memoria en uso" })),
       h("div", { class: "yo" }, h("button", { class: "limpio cuenta-yo", title: "Mi cuenta", onclick: miCuenta }, h("span", { class: "avatar" }, iniciales(yo.nombre)), h("span", {}, h("strong", {}, yo.nombre), h("small", {}, yo.rol === "alumno" && yo.grupo || ROL[yo.rol]))),
         h("button", { class: "limpio", "aria-label": "Cambiar entre claro y oscuro", title: "Claro u oscuro", "data-k": "tema", onclick: () => ponerTema(document.documentElement.dataset.tema === "oscuro" ? "claro" : "oscuro") }, icono("luna")),
-        h("button", { class: "limpio", "aria-label": "Salir", title: "Salir", onclick: async () => { await api("salir", "POST").catch(() => {}); marca.poner("-"); fijar({ yo: null }); iniciar(); } }, icono("salir")))));
+        h("button", { class: "limpio", "aria-label": "Salir", title: "Salir", onclick: async () => { await api("salir", "POST").catch(() => {}); sesion.poner("-"); fijar({ yo: null }); iniciar(); } }, icono("salir")))));
   const cuerpo = h("main", { class: "pag" }, junta("encima"), v.ver());
   // El marco se conserva: si se cambiara, se saldría de la pantalla completa.
   const marco = app.querySelector(".marco"), menu = () => [...app.querySelectorAll(".lado, .lado nav")], donde = menu().map((x) => [x.scrollLeft, x.scrollTop]);

@@ -8,7 +8,7 @@ export const alMenos = (rol) => !!yo && ROLES.indexOf(yo.rol) >= ROLES.indexOf(r
 
 // Puntos de enganche. Cada parte añade lo suyo con push; el núcleo los recorre al pintar.
 export const ganchos = {
-  vistas: [],     // { id, titulo, icono, rol, seccion: "" | "Docencia" | "Gestión" | "Cuenta", orden, ver: () => nodos, al_entrar? }
+  vistas: [],     // { id, titulo, icono, rol, seccion: "" | "Docencia" | "Gestión" | "Cuenta", orden, ver: () => nodos, al_entrar?, si?: () => ¿se enseña? }
   opciones: [],   // (e) => [[texto, hacer, peligro?]]   menú «Más opciones» de un escritorio
   abrir: [],      // (e) => [[texto, hacer]]             otras formas de abrirlo, junto a «Abrir»
   principal: [],  // (e) => [hacer]                      qué hace «Abrir» si no es ir a la consola; vacío = la consola
@@ -48,18 +48,22 @@ export function avisar(texto, mal = false) {
   avisos.append(e); setTimeout(() => e.remove(), mal ? 8000 : 4500);
 }
 // Señal de la sesión que abrió esta página. Otra web servida desde la misma máquina puede plantar una galleta, pero no llega aquí: ver ficha_de en web.py.
-export const marca = { get ver() { try { return localStorage.getItem("marca") || ""; } catch { return ""; } }, poner(x) { try { localStorage.setItem("marca", x); } catch { /* sin almacenamiento, no se comprueba */ } } };
+export const sesion = { get ver() { try { return localStorage.getItem("marca") || ""; } catch { return ""; } }, poner(x) { try { localStorage.setItem("marca", x); } catch { /* sin almacenamiento, no se comprueba */ } } };
+// Se pone aquí, y no en cada petición, para que también la lleven las subidas y descargas que cada parte hace por su cuenta.
+const pedirWeb = window.fetch.bind(window), enviarWeb = XMLHttpRequest.prototype.send;
+window.fetch = (ruta, o = {}) => pedirWeb(ruta, sesion.ver && typeof ruta === "string" && ruta.startsWith("/api/") ? { ...o, headers: { ...o.headers, "X-Pupitre-Sesion": sesion.ver } } : o);
+XMLHttpRequest.prototype.send = function (cuerpo) { if (sesion.ver) this.setRequestHeader("X-Pupitre-Sesion", sesion.ver); return enviarWeb.call(this, cuerpo); };
 export async function api(ruta, metodo = "GET", cuerpo) {
   let r;
   try {
-    r = await fetch("/api/" + ruta, { method: metodo, headers: { ...(marca.ver && { "X-Pupitre-Sesion": marca.ver }), ...(metodo === "GET" ? {} : { "Content-Type": "application/json" }) }, body: metodo === "POST" ? JSON.stringify(cuerpo || {}) : undefined });
+    r = await fetch("/api/" + ruta, { method: metodo, headers: metodo === "GET" ? {} : { "Content-Type": "application/json" }, body: metodo === "POST" ? JSON.stringify(cuerpo || {}) : undefined });
   } catch { throw new Error("No hay conexión con el portal."); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
     if ((r.status === 401 || d.pendiente) && yo) { yo = null; alCaducar(); }
     throw new Error(d.error || "No se ha podido completar.");
   }
-  if (d.marca) marca.poner(d.marca);
+  if (d.marca) sesion.poner(d.marca);
   return d;
 }
 export async function intentar(f, bien) {
