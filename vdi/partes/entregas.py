@@ -111,8 +111,8 @@ CREATE INDEX IF NOT EXISTS maquinas_turno_de ON maquinas_turno(escritorio);
     def gente(self, q):
         """Quién tiene que entregar, ahora mismo."""
         if q["tipo"] == "grupo":
-            cat, _, grupo = q["valor"].partition("/")
-            return self.a.todos("SELECT id, nombre, usuario, grupo FROM personas WHERE rol='alumno' AND categoria=? AND grupo=? AND grupo<>'' ORDER BY nombre", cat, grupo)
+            donde, args = self.clase.dentro_de({**q, "de": q["autor"]})
+            return self.a.todos(f"SELECT p.id, p.nombre, p.usuario, p.grupo FROM personas p WHERE {donde} ORDER BY p.nombre", *args)
         return self.a.todos("SELECT DISTINCT p.id, p.nombre, p.usuario, p.grupo FROM escritorios e JOIN personas p ON p.id=e.dueno "
                             f"WHERE e.despliegue=? AND e.estado NOT IN{IDOS} ORDER BY p.grupo, p.nombre", q["valor"])
 
@@ -574,10 +574,12 @@ CREATE INDEX IF NOT EXISTS maquinas_turno_de ON maquinas_turno(escritorio);
     def mias(self, p, visibles):
         """Lo que ve el alumnado: lo que se le pide y lo que ya entregó."""
         res = []
-        for q in self.a.todos("SELECT q.*, d.nombre de FROM maquinas_pedidas q LEFT JOIN personas d ON d.id=q.autor WHERE q.tipo='grupo' AND q.valor=? "
+        for q in self.a.todos("SELECT q.*, d.nombre de FROM maquinas_pedidas q LEFT JOIN personas d ON d.id=q.autor WHERE q.tipo='grupo' AND EXISTS(SELECT 1 FROM personas p WHERE p.id=? AND " + permisos.en_grupo("q.valor") + ") "
                               "OR q.tipo='despliegue' AND q.valor IN(SELECT despliegue FROM escritorios WHERE dueno=?) OR q.id IN(SELECT pedida FROM maquinas_entregadas WHERE persona=?) "
-                              "ORDER BY q.creado DESC LIMIT 50", f"{p['categoria']}/{p['grupo']}" if p["grupo"] else "-", p["id"], p["id"]):
+                              "ORDER BY q.creado DESC LIMIT 50", p["id"], p["id"], p["id"]):
             x, t = self.de(q, p["id"]), self.a.uno("SELECT * FROM maquinas_turno WHERE pedida=? AND persona=?", q["id"], p["id"])
+            if not x and q["tipo"] == "grupo" and p["id"] not in {y["id"] for y in self.gente(q)}:
+                continue
             con = [{"id": e["id"], "nombre": e["nombre"], "estado": e["estado"], "tpm": bool(e["tpm"])} for e in self.posibles(q, p["id"]) if e["id"] in visibles]
             if not con and not x and q["tipo"] == "despliegue":
                 continue                        # su docente lo tiene oculto

@@ -63,8 +63,7 @@ class Horarios:
         if horas[0] == horas[1]:
             raise Problema("Las dos horas no pueden ser iguales.")
         v = (nombre, ambito, objeto, "".join(str(x) for x in sorted(set(dias))), *horas, int(d.get("activo") is not False))
-        hoy, reloj = f"{self.ahora():%Y-%m-%d}", f"{self.ahora():%H:%M}"
-        hecho = [hoy if h and h <= reloj else "" for h in horas]        # lo de hoy que ya ha pasado no se hace al guardar
+        hecho = [f"{self.ultima(h):%Y-%m-%d}" if h else "" for h in horas]        # lo que ya ha pasado no se hace al guardar
         if i is None:
             return self.a.hacer("INSERT INTO horarios(nombre,ambito,objeto,dias,encender,apagar,activo,hecho_encender,hecho_apagar,persona,creado) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                                 *v, *hecho, persona["id"], time.time()).lastrowid
@@ -137,16 +136,20 @@ class Horarios:
         except (ValueError, TypeError):
             raise Problema("Escribe cada fecha como 2026-12-24.")
 
+    def ultima(self, reloj):
+        """La última vez que han sido esas horas: hoy o, si aún no han llegado, ayer."""
+        hoy = self.ahora()
+        t = hoy.replace(hour=int(reloj[:2]), minute=int(reloj[3:]), second=0, microsecond=0)
+        return t if t <= hoy else t - datetime.timedelta(days=1)
+
     def pasar(self):
         """Hace lo que toca. Cada orden se apunta antes de darla: si el portal cae, no se repite."""
         hoy = self.ahora()
-        dia, minuto = f"{hoy:%Y-%m-%d}", hoy.hour * 60 + hoy.minute
         for x in self.a.todos("SELECT * FROM horarios WHERE activo=1"):
-            if not self.toca(x, hoy):
-                continue
             for que in ("encender", "apagar"):
-                if x[que] and x["hecho_" + que] != dia and 0 <= minuto - (int(x[que][:2]) * 60 + int(x[que][3:])) <= TARDE:
-                    self.a.hacer(f"UPDATE horarios SET hecho_{que}=? WHERE id=?", dia, x["id"])
+                t = x[que] and self.ultima(x[que])          # puede ser de anoche: el portal vuelve pasada la medianoche
+                if t and x["hecho_" + que] != f"{t:%Y-%m-%d}" and hoy - t < datetime.timedelta(minutes=TARDE + 1) and self.toca(x, t):
+                    self.a.hacer(f"UPDATE horarios SET hecho_{que}=? WHERE id=?", f"{t:%Y-%m-%d}", x["id"])
                     self.orden(x, que, hoy)
 
     def orden(self, x, que, hoy):

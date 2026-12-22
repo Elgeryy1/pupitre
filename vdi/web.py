@@ -358,7 +358,7 @@ class Portal:
     async def crear(self, r):
         d, p = await cuerpo(r), r[PERSONA]
         dueno = d.get("dueno", p["id"])
-        if type(dueno) is not int or not permisos.alcanza(self.a, p, dueno):
+        if type(dueno) is not int or not 0 < dueno < 2**63 or not permisos.alcanza(self.a, p, dueno):
             raise Problema("Elige a quién pertenece.")
         if d.get("medio") is not None:
             d["plantilla"] = SIN            # disco vacío que se instala desde un medio: lo revisa «equipos» en al_crear
@@ -400,7 +400,7 @@ class Portal:
 
     async def grupo(self, r):
         d = await cuerpo(r)
-        res = self.s.sobre_grupo(str(d.get("grupo", "")), d.get("accion"), r[PERSONA])
+        res = self.s.sobre_grupo(str(d.get("grupo", "")), d.get("accion"), r[PERSONA], d.get("categoria"))
         self.anotar(r, f"Grupo «{d.get('grupo')}», orden de {d['accion']} a {res['hechos']} escritorios")
         return web.json_response(res)
 
@@ -411,6 +411,8 @@ class Portal:
         if r[API] and permisos.al_menos({"rol": d["rol"]}, "gestor"):
             raise Problema("Con una clave de API solo se crean cuentas de alumnado y docentes.", 403)
         categoria = d.get("categoria") or yo["categoria"] if yo["rol"] == "admin" else yo["categoria"]
+        if not isinstance(categoria, str) or not self.a.uno("SELECT 1 FROM categorias WHERE id=?", categoria):
+            raise Problema("Revisa el tipo de cuenta y la categoría.")
         d["grupo"] = self.s.nombre_grupo(categoria, d.get("grupo"), vacio=True)
         for x in self.partes:
             x.antes_de_crear(yo, "persona", {**d, "categoria": categoria})
@@ -429,8 +431,14 @@ class Portal:
             raise Problema("Esa cuenta no existe.", 404)
         return p
 
+    def con_clave_propia(self, p):
+        """Una contraseña de aquí no sirve a quien entra con su cuenta externa: solo le cerraría el paso con «cámbiala». Si ya no tiene por dónde entrar, sí."""
+        if p["clave"] == EXTERNA and "acceso" in self.por_nombre and self.a.uno("SELECT 1 FROM identidades i JOIN proveedores v ON v.id=i.proveedor WHERE i.persona=? AND v.activo=1", p["id"]):
+            raise Problema(f"{p['nombre']} entra con una cuenta externa. Su contraseña se cambia donde se la dieron.", 409)
+
     async def persona_clave(self, r):
         p, temporal = self.otra(r), clave_temporal()
+        self.con_clave_propia(p)
         await self.con_cifrado(self.a.poner_clave, p["id"], temporal, True)
         self.anotar(r, f"Renueva la contraseña de {p['usuario']}")
         return web.json_response({"nombre": p["nombre"], "usuario": p["usuario"], "clave": temporal})

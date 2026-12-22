@@ -1,6 +1,6 @@
 import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, dialogo, ganchos, h, intentar, menuDe, pintar, redondo, yo } from "../nucleo.js";
 import { icono } from "../dibujos.js";
-import { ambitos, elegirAmbito } from "./aula.js";
+import { ambitos, dentro, elegirAmbito } from "./aula.js";
 import { corta, cuantos, tareaAlumno, vencida } from "./tarea.js";
 
 const MAXIMO = 500 * 2 ** 20;       // el mismo que en vdi/archivos.py
@@ -18,8 +18,8 @@ const subir = (id, nombre, archivo, abrir, avance) => new Promise((bien, mal) =>
 });
 // Un escritorio por persona: si tiene varios, el primero de ese ámbito. Se puede cambiar en la lista.
 function candidatos(a) {
-  const i = a.indexOf(":"), tipo = a.slice(0, i), valor = a.slice(i + 1), por = new Map();
-  for (const e of datos.escritorios) if (e.dueno !== yo.id && (tipo === "grupo" ? e.categoria + "/" + e.grupo === valor : e.despliegue === valor)) por.set(e.dueno, [...(por.get(e.dueno) || []), e]);
+  const por = new Map();
+  for (const e of datos.escritorios) if (e.dueno !== yo.id && dentro(a, e)) por.set(e.dueno, [...(por.get(e.dueno) || []), e]);
   return [...por.values()];
 }
 function personas(quitar = () => false) {

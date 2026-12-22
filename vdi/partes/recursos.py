@@ -98,8 +98,11 @@ class Modulo(Parte):
     def al_cambiar(self, e, antes):
         if e["estado"] in ("apagado", "error"):
             self.redes.apagado(e["id"])
+        elif e["estado"] == "papelera":
+            self.reservas.soltar("el escritorio se ha eliminado", "ambito='escritorio' AND objeto=?", e["id"])
 
     def al_borrar(self, e):
+        self.reservas.soltar("el escritorio se ha eliminado", "ambito='escritorio' AND objeto=?", e["id"])
         self.redes.olvidar_escritorio(e["id"])
         self.a.hacer("DELETE FROM usa WHERE escritorio=?", e["id"])
 
@@ -118,11 +121,22 @@ class Modulo(Parte):
     def al_cambiar_grupo(self, categoria, viejo, nuevo):
         antes, ahora = f"{categoria}/{viejo}", nuevo and f"{categoria}/{nuevo}"
         self.a.hacer("UPDATE redes SET grupo=? WHERE categoria=? AND grupo=?", nuevo or "", categoria, viejo)
+        if not nuevo:
+            self.reservas.soltar(f"el grupo {viejo} se ha eliminado", "ambito='grupo' AND objeto=?", antes)
         for t in ("reservas", "horarios"):
             if ahora:
                 self.a.hacer(f"UPDATE {t} SET objeto=? WHERE ambito='grupo' AND objeto=?", ahora, antes)
             else:
                 self.a.hacer(f"DELETE FROM {t} WHERE ambito='grupo' AND objeto=?", antes)
+
+    def al_cambiar_categoria(self, p, nueva):
+        """Lo que servía a los grupos de antes sigue, con gestión de esa categoría o, si no hay, con administración: como al eliminar su cuenta."""
+        self.a.hacer("UPDATE reservas SET categoria=? WHERE persona=? AND ambito='escritorio'", nueva, p["id"])
+        q = p["rol"] != "admin" and self.a.uno("SELECT id FROM personas WHERE id<>? AND activa=1 AND (rol='admin' OR rol='gestor' AND categoria=?) ORDER BY rol='admin', id", p["id"], p["categoria"])
+        if q:
+            self.a.hacer("UPDATE redes SET dueno=? WHERE dueno=? AND clase='grupo' AND categoria=?", q["id"], p["id"], p["categoria"])
+            for t in ("reservas", "horarios"):
+                self.a.hacer(f"UPDATE {t} SET persona=? WHERE persona=? AND ambito='grupo' AND substr(objeto,1,?)=?", q["id"], p["id"], len(p["categoria"]) + 1, p["categoria"] + "/")
 
     def al_borrar_categoria(self, categoria):
         for x in self.a.todos("SELECT id FROM redes WHERE categoria=?", categoria):

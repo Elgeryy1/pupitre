@@ -101,11 +101,11 @@ function pieza(d, z) {
   envio(z ? "Cambiar el equipo" : "Otro escritorio por persona", [z && h("p", { class: "tenue" }, "Cambia a la vez en todas las personas. Tienen que estar parados."), c], z ? "Guardar" : "Añadir", async () => { const r = await orden(d, "pieza", { ...leer(c), ...(z ? { id: z.id } : {}) }); await bloque(async () => r, (n) => `Preparando ${cuantos(n)}.`); });
 }
 const enlaces = (d) => {
-  const f = formulario([["dias", "Valen durante", { opciones: [["1", "1 día"], ["7", "7 días"], ["30", "30 días"], ["", "Hasta que los quite"]], value: "7" }]], "Crear y descargar CSV", async (v) => {
-    const r = await orden(d, "enlaces", { dias: v.dias ? +v.dias : null }); x.close();
+  const f = formulario([["dias", "Valen durante", { opciones: [["1", "1 día"], ["7", "7 días"], ["30", "30 días"], ["", "Hasta que los quite"]], value: "7" }], ["nuevos", "Solo a quien no tiene enlace", { type: "checkbox" }]], "Crear y descargar CSV", async (v) => {
+    const r = await orden(d, "enlaces", { dias: v.dias ? +v.dias : null, nuevos: v.nuevos }); if (!r.filas.length) throw new Error(v.nuevos ? "Todos tienen ya su enlace." : "Aún no hay ningún escritorio."); x.close();
     descargar(`Enlaces ${d.nombre}.csv`.replace(/[\\/:*?"<>|]/g, "-"), csv([["Nombre", "Usuario", "Escritorio", "Enlace"], ...r.filas.map((f) => [f.nombre, f.usuario, f.escritorio, new URL(f.enlace, location.origin).href])]));
   }, h("button", { type: "button", class: "suave", onclick: () => x.close() }, "Cancelar"));
-  const x = dialogo("Enlaces directos", h("p", {}, "Una dirección por escritorio para abrirlo sin cuenta. Quien tenga el enlace puede usarlo: da a cada persona solo el suyo."), h("p", { class: "tenue" }, "Si ya tenían enlace, el anterior deja de valer."), f);
+  const x = dialogo("Enlaces directos", h("p", {}, "Una dirección por escritorio para abrirlo sin cuenta. Quien tenga el enlace puede usarlo: da a cada persona solo el suyo."), h("p", { class: "tenue" }, "Si ya tenían enlace, el anterior deja de valer, salvo que marques «Solo a quien no tiene enlace»."), f);
 };
 const eliminar = (d) => { const n = de(d).length; confirmar(`Eliminar «${d.nombre}»`, `${n ? `También se ${n === 1 ? "elimina su escritorio" : `eliminan sus ${n} escritorios`}. ${destino(de(d))} ` : ""}Las tareas y entregas guardadas en Pupitre se conservan.`, "Eliminar todo", async () => { if (await intentar(() => api("despliegues/" + d.id, "DELETE"), "Eliminando el despliegue.")) location.hash = "despliegues"; }); };
 
@@ -146,7 +146,9 @@ function detalle(d) {
     const suyos = es.filter((e) => e.dueno === q.id), oculto = suyos.length > 0 && suyos.every((e) => e.oculto);
     return [h("div", {}, h("strong", {}, q.nombre), h("div", { class: "tenue" }, q.fuera ? "Ya no está en el grupo" : q.grupo)), ...d.piezas.map((z) => celda(suyos.find((e) => e.pieza === z.id))),
       h("td", { class: "fin" }, h("div", { class: "fila" }, suyos.length > 0 && redondo("mensaje", "Enviar un mensaje a " + q.nombre, () => escribir(q.nombre, { escritorio: suyos[0].id })), h("button", { class: "suave corta", "aria-label": (oculto ? "Mostrar a " : "Ocultar a ") + q.nombre, onclick: () => oculto ? mostrar(d, q) : ocultar(d, q) }, oculto ? "Mostrar" : "Ocultar"),
-        menuDe("q" + d.id + q.id, [["Quitar del despliegue", () => confirmar(`Quitar a ${q.nombre}`, `${suyos.length ? `Se ${suyos.length === 1 ? "elimina su escritorio" : `eliminan sus ${suyos.length} escritorios`} de este despliegue. ${destino(suyos)}` : "No tiene ningún escritorio de este despliegue."}`, "Quitar", () => intentar(() => orden(d, "quitar", { persona: q.id }))), 1]])))];
+        menuDe("q" + d.id + q.id, [suyos.length > 1 && suyos.some((e) => QUIETO.includes(e.estado)) && ["Iniciar los suyos", () => bloque(() => orden(d, "encender", { persona: q.id }), (n) => `Iniciando ${cuantos(n)}.`)],
+          suyos.length > 1 && suyos.some((e) => VIVO.includes(e.estado)) && ["Parar los suyos", () => bloque(() => orden(d, "apagar", { persona: q.id }), (n) => `Parando ${cuantos(n)}.`)],
+          ["Quitar del despliegue", () => confirmar(`Quitar a ${q.nombre}`, `${suyos.length ? `Se ${suyos.length === 1 ? "elimina su escritorio" : `eliminan sus ${suyos.length} escritorios`} de este despliegue. ${destino(suyos)}` : "No tiene ningún escritorio de este despliegue."}`, "Quitar", () => intentar(() => orden(d, "quitar", { persona: q.id }))), 1]])))];
   }))];
 }
 function verDespliegues() {
