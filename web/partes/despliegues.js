@@ -19,18 +19,18 @@ const destino = (es) => es.some((e) => !guarda(e.categoria)) ? "Se borra para si
 const de = (d) => datos.escritorios.filter((e) => e.despliegue === d.id);
 const faltan = (d) => { const hay = new Set(de(d).map((e) => e.dueno + "/" + e.pieza)); return d.gente.flatMap((q) => d.piezas.filter((z) => !hay.has(q.id + "/" + z.id))).length; };
 const plantillas = () => datos.plantillas.filter((p) => p.estado === "lista" && p.activa).map((p) => [p.id, p.nombre]);
-const equipo = (z = {}) => [[["ram", "Memoria", { opciones: datos.rams.map((r) => [String(r), gb(r)]), value: String(z.ram || 2048) }], ["cpu", "Procesadores", { opciones: datos.cpus.map((c) => [String(c), String(c)]), value: String(z.cpu || 2) }]],
+export const equipo = (z = {}) => [[["ram", "Memoria", { opciones: datos.rams.map((r) => [String(r), gb(r)]), value: String(z.ram || 2048) }], ["cpu", "Procesadores", { opciones: datos.cpus.map((c) => [String(c), String(c)]), value: String(z.cpu || 2) }]],
   ["red", "Red", { opciones: [["internet", "Con internet, sin acceso a tu red local"], ["aislada", "Sin red"]], value: z.red }]];
-const leer = (nodo) => { const d = {}; for (const c of nodo.querySelectorAll("[name]")) if (c.type !== "radio" || c.checked) d[c.name] = c.type === "checkbox" ? c.checked : c.value; return { ...d, ram: +d.ram, cpu: +d.cpu }; };
+export const leer = (nodo) => { const d = {}; for (const c of nodo.querySelectorAll("[name]")) if (c.type !== "radio" || c.checked) d[c.name] = c.type === "checkbox" ? c.checked : c.value; return { ...d, ram: +d.ram, cpu: +d.cpu }; };
 // Los mismos campos se repiten por cada escritorio: sus identificadores no pueden coincidir.
-function campos(l, n) {
+export function campos(l, n) {
   const d = h("div", {}, l.map((c) => Array.isArray(c[0]) ? h("div", { class: "dos" }, c.map(campo)) : campo(c)));
   for (const x of d.querySelectorAll("[id]")) x.id += "-" + n;
   for (const x of d.querySelectorAll("[for]")) x.htmlFor += "-" + n;
   for (const x of d.querySelectorAll("[aria-describedby]")) x.setAttribute("aria-describedby", x.getAttribute("aria-describedby") + "-" + n);
   return d;
 }
-function destinatarios(quitar = () => false) {
+export function destinatarios(quitar = () => false) {
   const alumnos = datos.personas.filter((p) => p.rol === "alumno" && !quitar(p)), grupos = [...new Map(datos.personas.filter((p) => p.rol === "alumno" && p.grupo).map((p) => [p.categoria + "/" + p.grupo, p]))], marcas = [];
   const casilla = (con, valor, t, cuenta) => { const i = h("input", { type: "checkbox" }); marcas.push([i, con, String(valor)]); return h("label", { class: "casilla" }, i, t, cuenta && h("span", { class: "tenue" }, cuenta)); };
   const n = (g) => cuantos(alumnos.filter((p) => p.categoria + "/" + p.grupo === g).length, "persona", "personas");
@@ -39,7 +39,7 @@ function destinatarios(quitar = () => false) {
   leer: () => marcas.filter(([i]) => i.checked).map(([, con, valor]) => ({ con, valor })) };
 }
 // Diálogo con contenido propio y un botón que envía
-function envio(titulo, contenido, texto, hacer, clase) {
+export function envio(titulo, contenido, texto, hacer, clase) {
   const error = h("p", { class: "nota mal", role: "alert", hidden: true }), b = h("button", { type: "submit" }, texto);
   const f = h("form", { onsubmit: async (ev) => { ev.preventDefault(); b.disabled = true; error.hidden = true; try { await hacer(); d.close(); } catch (e) { error.textContent = e.message; error.hidden = false; error.scrollIntoView({ block: "nearest" }); } b.disabled = false; } }, contenido, error,
     h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"), b));

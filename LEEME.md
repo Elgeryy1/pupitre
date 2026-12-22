@@ -15,6 +15,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Guarda puntos de recuperación de cada disco, a mano o cada cierto tiempo. Restaurar deja uno.
 - Muestra todas las pantallas de la clase en «Aula en vivo». El alumnado ve un aviso de que su docente puede ver su pantalla, y otro si hay una segunda conexión. Desde ahí se bloquea el teclado, se enseña una pantalla a todo el grupo y se manda un mensaje.
 - Reparte varios escritorios a un grupo de una vez («Despliegues»), manda archivos y recoge entregas («Tareas»).
+- Comprueba prácticas dentro de cada escritorio y propone una nota («Prácticas»).
 - Cuatro tipos de cuenta (alumnado, docente, gestión y administración), categorías, grupos, cuotas, altas por CSV y registro de actividad.
 - Redes de prácticas entre escritorios, reservas, horarios y límites de red y disco («Recursos»).
 - Abre el escritorio de cuatro formas: en el navegador con sonido, con un programa (SPICE: virt-viewer), por Escritorio remoto (RDP) o con un enlace directo sin cuenta.
@@ -80,6 +81,20 @@ Con autoridad propia, cada equipo tiene que confiar en ella: se descarga en `/ra
 
 **API.** Cada docente crea sus claves en «API», donde está también la lista de peticiones.
 
+## Prácticas
+
+1. **Escríbela.** Enunciado, plantilla y criterios con puntos. Se comprueba un archivo, un paquete, un servicio, un puerto, una página web, un usuario, un grupo, unos permisos o el resultado de una orden. «Empezar con un ejemplo» trae una completa que no necesita internet.
+2. **Pruébala dos veces** en un escritorio tuyo. Recién creado no debe cumplirse nada; resuelta, todo. Pupitre avisa de lo que regala puntos.
+3. **Repártela** en escritorios nuevos o en un despliegue que ya tengas. El alumnado ve el enunciado al lado de su escritorio y, si quieres, los criterios y un botón «Comprobar».
+4. **Corrige a toda la clase.** Los escritorios parados se inician por turnos, si lo pides, y se vuelven a parar. «?» significa que no se ha podido comprobar: no es un cero.
+5. **Aprueba las notas una a una** y publícalas. Hasta entonces nadie las ve.
+
+**No es infalible.** Quien usa el escritorio es administrador en él. Puede hacer que una comprobación conteste lo que quiera y leer las órdenes mientras se ejecutan. Mira la prueba de cada criterio y no la uses como única nota de un examen. Solo funciona en Linux.
+
+Las prácticas se exportan a un archivo JSON con las órdenes dentro: no lo compartas con el alumnado. Al importar una, hay que leer sus órdenes antes de repartirla.
+
+Un programa externo, con una clave de API de docente, puede leer los tipos (`GET /api/practicas/tipos`) y proponer criterios (`POST /api/practicas/{id}/propuestas`) o un comentario y una nota (`POST /api/repartos/{id}/propuestas`). Aceptar, aprobar y publicar solo se hace desde el portal.
+
 ## Pruebas
 
 ```sh
@@ -100,12 +115,13 @@ bash pruebas/instancia.sh quitar prueba
 
 | Prueba | Qué comprueba |
 |---|---|
-| `real_menu` | Las 22 secciones en ordenador y móvil, claro y oscuro |
+| `real_menu` | Las 23 secciones en ordenador y móvil, claro y oscuro |
 | `real_navegador`, `real_personas` | Uso diario, cuentas, grupos y cuotas |
 | `real_acceso`, `real_https` | Directorios, claves, avisos y cifrado |
 | `real_almacenaje_web` | Papelera, puntos y copias desde el navegador |
 | `real_equipos`, `real_equipos_web` | Medios, equipos y apagado automático. Necesitan `ISO=`, que se crea con `python3 pruebas/iso_minima.py <carpeta>` |
 | `real_clase`, `real_recursos` | Aula, despliegues, tareas, redes, reservas y límites |
+| `real_practicas` | Una práctica entera: probarla, repartirla, corregir a dos personas y publicar. Con `RAM=3072 PAPELERA=no` |
 | `real_visores` | Sonido, SPICE, RDP y enlaces |
 
 `pruebas/real_acceso.py` y `pruebas/real_https.py` llevan al principio cómo crear su instancia.
