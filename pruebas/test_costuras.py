@@ -282,7 +282,8 @@ class Sueltas(unittest.IsolatedAsyncioTestCase):
         c = conmutador.Conmutador(0); self.addCleanup(c.s.close)
         c.poner({"redes": [{"id": 1, "falsear": False}], "tarjetas": [{"puerto": 5, "red": 1, "mac": "52:54:00:00:00:01", "mbps": 1000}]})
         t = c.tarjetas[5]
-        with mock.patch.object(c, "pasa", return_value=False) as p:
+        reloj = mock.Mock(monotonic=mock.Mock(side_effect=(t.cuando + n / 100000 for n in range(conmutador.TRAMAS))))       # 100 000 tramas por segundo, vaya como vaya el equipo
+        with mock.patch.object(c, "pasa", return_value=False) as p, mock.patch.object(conmutador, "time", reloj):
             for _ in range(conmutador.TRAMAS): c.tratar(b"\xff" * 6 + t.mac + b"\x08\0", 5)
         self.assertLess(p.call_count, conmutador.TRAMAS * 0.75); self.assertGreater(t.tiradas, 1000)
 
