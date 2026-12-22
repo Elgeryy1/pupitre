@@ -40,12 +40,13 @@ class Servidor:
         self.a, self.m, self.s, self.antes, self.cpu, self.fijo, self.por_maquina = almacen, m, servicio, None, 0.0, None, {}
         self.medir()            # el uso del procesador sale de comparar con la lectura anterior
 
-    def medir(self):
+    def medir(self, procesador=True):
         v = [int(x) for x in leer("/proc/stat").splitlines()[0].split()[1:9]]
         total, quieto = sum(v), v[3] + v[4]
-        if self.antes and total > self.antes[0]:
-            self.cpu = 100 * (1 - (quieto - self.antes[1]) / (total - self.antes[0]))
-        self.antes = (total, quieto)
+        if procesador:                  # se mide desde la última vez: quien solo quiere la memoria no debe acortar el tramo
+            if self.antes and total > self.antes[0]:
+                self.cpu = 100 * (1 - (quieto - self.antes[1]) / (total - self.antes[0]))
+            self.antes = (total, quieto)
         mem = {l.split(":")[0]: int(l.split()[1]) // 1024 for l in leer("/proc/meminfo").splitlines()}
         return {"cpu": round(self.cpu, 1), "ram": mem["MemTotal"] - mem["MemAvailable"], "ram_total": mem["MemTotal"],
                 "intercambio": mem["SwapTotal"] - mem["SwapFree"], "temp": temperatura()}
@@ -72,8 +73,10 @@ class Servidor:
         mios = {e["uuid"]: e for e in self.a.todos("SELECT e.id, e.uuid, e.nombre, e.ram, e.cpu, p.nombre dueno, p.grupo FROM escritorios e JOIN personas p ON p.id=e.dueno")}
         res, ajenas, ahora = [], [0, 0], time.monotonic()
         for d, x in self.m.c.getAllDomainStats(libvirt.VIR_DOMAIN_STATS_CPU_TOTAL | libvirt.VIR_DOMAIN_STATS_BALLOON, libvirt.VIR_CONNECT_GET_ALL_DOMAINS_STATS_ACTIVE):
-            u, e = d.UUIDString(), None
+            u = d.UUIDString()
             e = mios.get(u)
+            if not e and d.name().startswith(self.m.prefijo + "-prueba-"):       # la comprobación diaria no es de nadie
+                continue
             if not e:
                 ajenas[0] += 1
                 ajenas[1] += x.get("balloon.current", 0) // 1024
@@ -90,23 +93,28 @@ class Servidor:
         return self.a.todos("SELECT cuando/?*? t, AVG(cpu) cpu, MAX(ram)*100.0/MAX(ram_total) ram, MAX(encendidos) encendidos, MAX(temp) temp FROM muestras "
                             "WHERE cuando>? GROUP BY 1 ORDER BY 1", tramo, tramo, int(time.time()) - 86400)
 
-    def avisos(self, x, disco):
-        res = []
-        if disco["libre"] < max(30 * 2**30, disco["total"] * 0.1):
-            res.append(["mal", f"Quedan {disco['libre'] // 2**30} GB de disco. Elimina escritorios o plantillas que no se usen."])
+    def problemas(self, x, disco, ya=False):
+        """{clave: (nivel, texto)}. ya: el disco estaba lleno, y no deja de estarlo por liberar un poco."""
+        res = {}
+        if disco["libre"] < max(30 * 2**30, disco["total"] * 0.1) * (1.1 if ya else 1):
+            res["disco"] = ("mal", f"Quedan {disco['libre'] // 2**30} GB de disco para los escritorios.")
         libre = x["ram_total"] - x["ram"]
         if libre < self.s.ram_reserva * 1.5:
-            res.append(["mal", f"Quedan {libre / 1024:.1f} GB de memoria libre en el equipo. Los próximos escritorios pueden no iniciar.".replace(".", ",", 1)])
+            res["memoria"] = ("mal", f"Quedan {libre / 1024:.1f} GB de memoria libre en el equipo. Los próximos escritorios pueden no iniciar.".replace(".", ",", 1))
         elif self.s.ram_en_uso() > self.s.ram_max * 0.85:
-            res.append(["ojo", "La memoria para escritorios está casi llena. Para los que no se usen."])
+            res["memoria"] = ("ojo", "La memoria para escritorios está casi llena. Para los que no se usen.")
         if x["temp"] and x["temp"] >= 88:
-            res.append(["ojo", f"El procesador está a {x['temp']:.0f} °C. Comprueba la ventilación del equipo."])
+            res["temperatura"] = ("ojo", f"El procesador está a {x['temp']:.0f} °C. Comprueba la ventilación del equipo.")
         m = self.a.uno("SELECT AVG(cpu) c, COUNT(*) n FROM muestras WHERE cuando>?", int(time.time()) - 600)
         if m["n"] >= 5 and m["c"] > 85:
-            res.append(["ojo", "El procesador lleva 10 minutos por encima del 85 %."])
+            res["procesador"] = ("ojo", "El procesador lleva 10 minutos por encima del 85 %.")
         if self.s.ram_max + self.s.ram_reserva > x["ram_total"]:
-            res.append(["ojo", "La memoria asignada a los escritorios es mayor que la del equipo. Baja VDI_RAM_MAX."])
+            res["asignada"] = ("ojo", "La memoria asignada a los escritorios es mayor que la del equipo. Baja VDI_RAM_MAX.")
         return res
+
+    def avisos(self, x, disco):
+        """Lo que se ve al momento en «Servidor». Lo demás lo vigila «cuidado» en segundo plano (vigia.py)."""
+        return [list(v) for v in self.problemas(x, disco).values()]
 
     def todo(self):
         x, disco = self.medir(), self.m.espacio()

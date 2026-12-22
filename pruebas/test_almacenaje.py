@@ -10,6 +10,7 @@ DIA = 86400
 
 class Caso(Base):
     async def asyncSetUp(self):
+        memoria = mock.patch.object(copias.sitios, "MEMORIA", set()); memoria.start(); self.addCleanup(memoria.stop)      # /tmp puede estar en memoria, y ahí el portal no deja guardar copias
         await super().asyncSetUp()
         await self.configurar()
 

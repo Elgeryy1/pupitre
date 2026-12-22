@@ -34,7 +34,8 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - En móvil o tableta funciona con teclado táctil y teclas especiales, probado solo en un móvil simulado.
 - El alumnado empieza con 3 escritorios propios, 2 en marcha, 4 procesadores, 8 GB y 200 GB de disco ampliado o añadido. Se cambia en «Personas». Ningún disco pasa de 200 GB («Almacenaje»).
 - Con menos de 5 GB libres en el servidor no se enciende ni se crea nada.
-- Las copias de seguridad vienen desactivadas y, de fábrica, van al mismo servidor: pon otra carpeta, en otro disco, en «Copias de seguridad».
+- Las copias de seguridad vienen desactivadas y, de fábrica, van al mismo servidor: pulsa «Guardarlas en otro equipo» en «Copias de seguridad». No compartas la misma carpeta entre dos servidores.
+- El asistente de copias da las órdenes para conectar un NAS, pero no se ha probado con uno de verdad.
 - La persona que usa un escritorio es administradora dentro de él.
 
 ## Red
@@ -52,10 +53,41 @@ Dos cosas viajan sin cifrar aunque actives HTTPS: la pantalla por SPICE (puerto 
 | Discos | almacén de libvirt `vdi` |
 | Red y filtro | red `vdi` (10.77.0.0/24, `vdi0`) y filtro `vdi-alumno` |
 
-- Actualizar: copiar los archivos a `~/vdi/portal` y ejecutar `bash ~/vdi/portal/instalar.sh`. La dirección, los puertos y la memoria están en `~/vdi/portal.conf` y no se tocan. No corta los escritorios en marcha, pero para tener sonido, SPICE o RDP hay que pararlos y volver a iniciarlos.
+- **Actualizar:** deja la versión nueva en el servidor, en una carpeta o en su `.tar.gz` o `.zip`, y ejecuta `bash ~/vdi/portal/actualizar.sh <carpeta o archivo>`. Está más abajo.
+- La dirección, los puertos y la memoria están en `~/vdi/portal.conf` y no se tocan al actualizar. Para tener sonido, SPICE o RDP en un escritorio que ya estaba en marcha hay que pararlo y volver a iniciarlo.
 - Plantilla de fábrica: `bash plantilla/construir.sh` la rehace. Una versión nueva cambia de nombre en `vdi/web.py` e `instalar.sh`; cada escritorio sigue con la suya hasta que se restaura.
 - Copias: `cd ~/vdi/portal && ~/vdi/venv/bin/python -m vdi.copias listar|comprobar|restaurar <carpeta>`. Restaurar exige un portal parado y sin cuentas. Contienen los archivos y las cuentas de todo el mundo, sin cifrar: guárdalas en un sitio de confianza.
 - Quitar todo: `bash ~/vdi/portal/desinstalar.sh --borrar-todo`.
+
+### Actualizar y volver atrás
+
+`actualizar.sh` no apaga ningún escritorio: el portal está cerrado unos segundos. Por este orden:
+
+1. Mira que la versión nueva está entera, que hay sitio y que nadie tiene una pantalla abierta. Si la hay, pregunta.
+2. Ensaya la versión nueva con una copia de tus datos. Si falla, no cambia nada.
+3. Guarda el programa y la base de datos, cambia y arranca.
+4. Comprueba que el portal contesta y que siguen en marcha los mismos escritorios. Si algo va mal, vuelve solo a la versión de antes con sus datos.
+
+```sh
+bash ~/vdi/portal/actualizar.sh ~/Descargas/pupitre.tar.gz
+bash ~/vdi/portal/actualizar.sh --volver      # a la anterior
+bash ~/vdi/portal/actualizar.sh --lista       # las guardadas y lo que se ha hecho
+```
+
+- Se guardan las tres últimas en `~/vdi/versiones`. Contienen las cuentas y las contraseñas cifradas: son privadas, como los datos.
+- Al volver a mano se conserva lo creado después, si las dos versiones entienden los mismos datos. Si no, dice qué se perdería y pide permiso.
+- Si se corta la luz a la mitad, vuelve a ejecutar `actualizar.sh`: deshace lo que quedó a medias.
+- La versión puesta se ve en «Servidor». El portal no busca versiones por internet.
+- La primera vez, desde una versión sin número, ejecuta el `actualizar.sh` de la carpeta nueva.
+- Un portal antiguo no abre los datos de uno más nuevo, y dos portales no pueden usar los mismos datos a la vez: el segundo sale con un error.
+
+### Avisos, comprobación diaria y copias en otro equipo
+
+- **Avisos por correo.** Configura el correo en «Acceso» y marca quién los recibe en «Servidor». Avisa si se llena el disco, falla o falta una copia, caduca el certificado, un escritorio queda en error o en pausa, o falla la comprobación diaria. Un correo al empezar, otro al arreglarse y, como mucho, un resumen al día. No llevan nombres de personas ni de escritorios.
+- **Comprobación diaria.** A las 6:30, o a la hora que elijas en «Servidor», crea un escritorio pequeño, lo enciende, mira que da imagen y lo borra. Si no sobra memoria lo deja para luego, y si alguien enciende un escritorio se aparta.
+- **Copias en un NAS o en otro disco.** «Copias de seguridad», «Guardarlas en otro equipo» da las órdenes exactas y prueba la carpeta. El portal deja en ella un archivo de señal: si el NAS se desconecta, la copia falla y avisa, en lugar de llenar el disco del servidor.
+- Un escritorio marcado como servidor que se para solo vuelve a iniciarse a los 5 minutos, hasta 5 veces al día.
+- Si libvirt deja de contestar, el portal sigue abierto y las acciones fallan a los 30 segundos con un aviso.
 
 ## Acceso
 
@@ -171,6 +203,10 @@ bash pruebas/instancia.sh quitar prueba
 | `real_clase`, `real_recursos` | Aula, despliegues, tareas, redes, reservas y límites |
 | `real_practicas` | Una práctica entera: probarla, repartirla, corregir a dos personas y publicar. Con `RAM=3072 PAPELERA=no` |
 | `real_visores` | Sonido, SPICE, RDP y enlaces |
+| `real_actualizar` | Actualizar, versiones rotas que vuelven solas, corte a la mitad y volver a mano, con un escritorio en marcha. Crea su propia carpeta y su servicio |
+| `real_servidor` | Avisos por correo, comprobación diaria con una máquina y con un fallo provocado, y copias en una carpeta que se desconecta. Con `RAM=2048 PAPELERA=no` |
+| `real_caida` | Un escritorio marcado como servidor vuelve solo tras caerse |
+| `real_libvirt` | El portal no se queda mudo si libvirt deja de contestar |
 | `real_asistente` | El servidor MCP con un cliente sin modelo: clase, órdenes, pantalla, puntos, tarea y lo que no se permite. Su entorno, en la cabecera |
 
 `pruebas/real_acceso.py` y `pruebas/real_https.py` llevan al principio cómo crear su instancia.
