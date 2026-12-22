@@ -167,8 +167,11 @@ CREATE TABLE IF NOT EXISTS avisos_vistos(aviso INTEGER NOT NULL REFERENCES aviso
         return (m["texto"] or PARADO) if m["global"] or p["categoria"] in m["categorias"] else None
 
     def antes_de_encender(self, e):
-        if self.mantenimiento()["global"]:
+        m = self.mantenimiento()
+        if m["global"]:
             raise Problema("Pupitre está en mantenimiento: ahora no se pueden iniciar escritorios.", 503)
+        if m["categorias"] and self.bloqueo(self.a.uno("SELECT rol, categoria FROM personas WHERE id=?", e["dueno"])):
+            raise Problema("Su categoría está en mantenimiento: ahora no se pueden iniciar sus escritorios.", 503)
 
     def _ajuste_mantenimiento(self, d):
         cats = d.get("categorias", [])

@@ -204,8 +204,8 @@ class Modulo(Parte):
     # Ver la web
     def compartida(self, persona, e, puerto=None):
         """¿Puede verla por ser de su clase? Solo si un docente lo ha permitido, y solo ese puerto."""
-        x = e and self.a.uno("SELECT w.puerto, p.categoria, p.grupo FROM web_compartida w JOIN escritorios y ON y.id=w.escritorio JOIN personas p ON p.id=y.dueno WHERE w.escritorio=? AND p.activa=1", e["id"])
-        return bool(x and persona["rol"] == "alumno" and x["grupo"] and (x["categoria"], x["grupo"]) == (persona["categoria"], persona["grupo"]) and puerto in (None, x["puerto"]))
+        x = e and self.a.uno("SELECT w.puerto, p.id FROM web_compartida w JOIN escritorios y ON y.id=w.escritorio JOIN personas p ON p.id=y.dueno WHERE w.escritorio=? AND p.activa=1", e["id"])
+        return bool(x and persona["rol"] == "alumno" and puerto in (None, x["puerto"]) and permisos.grupos_de(self.a, x["id"]) & permisos.grupos_de(self.a, persona["id"]))
 
     def que_vea(self, persona, e, puerto):
         try:
@@ -287,7 +287,7 @@ class Modulo(Parte):
             self.p.por_nombre["clase"].el_despliegue(p, valor)
             donde, args = "e.despliegue=?", [valor]
         elif tipo == "grupo":
-            donde, args = "p.categoria||'/'||p.grupo=? AND p.rol='alumno'", [valor]
+            donde, args = permisos.en_grupo() + " AND p.rol='alumno'", [valor]
         else:
             raise Problema("Elige un grupo o un despliegue.")
         alcanza, mas = self.p.alcance(p)
@@ -344,8 +344,11 @@ class Modulo(Parte):
         return web.json_response(self.webs_de_companeros(r[PERSONA]))
 
     def webs_de_companeros(self, p):
+        if p["rol"] != "alumno" or not self.permite(p, "web"):
+            return []
+        mios = sorted(permisos.grupos_de(self.a, p["id"]))
         return self.a.todos("SELECT e.id, e.nombre, e.estado, p.nombre persona, w.puerto FROM web_compartida w JOIN escritorios e ON e.id=w.escritorio JOIN personas p ON p.id=e.dueno "
-                         "WHERE e.estado<>'papelera' AND p.activa=1 AND p.grupo<>'' AND p.categoria=? AND p.grupo=? AND p.id<>? ORDER BY p.nombre, e.nombre", p["categoria"], p["grupo"], p["id"]) if p["rol"] == "alumno" and self.permite(p, "web") else []
+                         f"WHERE e.estado<>'papelera' AND p.activa=1 AND ({' OR '.join([permisos.en_grupo()] * len(mios))}) AND p.id<>? ORDER BY p.nombre, e.nombre", *mios, p["id"]) if mios else []
 
     async def pagina(self, _):
         return web.FileResponse(WEB / "ver.html")

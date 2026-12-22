@@ -2,12 +2,12 @@
 
 La página no puede abrir TLS por su cuenta, así que lo abre el portal y le da el certificado de la máquina (RDCleanPath, de Devolutions): con él, la página hace
 la autenticación de red (NLA). La contraseña va de la página a la máquina: aquí ni se lee ni se guarda."""
-import asyncio, contextlib, ssl, struct
+import asyncio, contextlib, secrets, ssl, struct, time
 from aiohttp import WSMsgType, web
 from .almacen import Problema
-from .web import CABECERAS, PERSONA, WEB, Conexion, en_persona, log
+from .web import CABECERAS, CAMBIA, PERSONA, WEB, Conexion, en_persona, log
 
-VERSION = 3390
+VERSION, DURA = 3390, 60
 NO_RESPONDE = 16386                 # del 16384 en adelante son para cada pasante
 NO_CIFRA = "El escritorio remoto de esa máquina no cifra la conexión, y así no se abre. En Linux, pon security_layer=tls en /etc/xrdp/xrdp.ini, comprueba que xrdp puede leer su certificado y reinícialo."
 # WebAssembly solo en esta página. «data:» porque IronRDP lleva su programa dentro del propio archivo.
@@ -45,17 +45,18 @@ def leer(d):
 
 
 def peticion(d):
-    """La petición de conexión (X.224) que quiere enviar la página. El destino que pida da igual: siempre es su escritorio."""
+    """La petición de conexión (X.224) que quiere enviar la página y su billete. El destino que pida da igual: siempre es su escritorio."""
     try:
         (marca, dentro), = leer(d)
         campos = dict(leer(dentro))
         (m1, version), = leer(campos[0xA0])
         (m2, x224), = leer(campos[0xA6])
+        (m3, billete), = leer(campos[0xA3])
     except (ValueError, KeyError):
         raise Problema("Petición no válida.")
-    if (marca, m1, m2) != (0x30, 2, 4) or int.from_bytes(version, "big") != VERSION or not 11 <= len(x224) <= 1024 or x224[0] != 3 or struct.unpack(">H", x224[2:4])[0] != len(x224):
+    if (marca, m1, m2, m3) != (0x30, 2, 4, 12) or int.from_bytes(version, "big") != VERSION or not 11 <= len(x224) <= 1024 or x224[0] != 3 or struct.unpack(">H", x224[2:4])[0] != len(x224):
         raise Problema("Petición no válida.")
-    return x224
+    return x224, billete.decode("ascii", "replace")
 
 
 def negocia(x224):
@@ -89,6 +90,25 @@ class RdpWeb:
     """casa: la parte «entradas». Los permisos son los del escritorio remoto de la parte «visores»."""
     def __init__(self, casa, corte):
         self.casa, self.p, self.corte = casa, casa.p, corte
+        self.billetes = {}
+
+    # Un WebSocket no puede llevar la señal de la sesión (web.ficha_de): la comprueba la petición que da el billete, y sin él no se abre.
+    def dar(self, persona, e):
+        ahora = time.monotonic()
+        self.billetes = {k: v for k, v in self.billetes.items() if v[2] > ahora}
+        for k in [k for k, v in self.billetes.items() if v[0] == persona["id"]][:-4]:
+            del self.billetes[k]
+        billete = secrets.token_urlsafe(24)
+        self.billetes[billete] = persona["id"], e["id"], ahora + DURA
+        return billete
+
+    def usar(self, billete, persona, e):
+        """Vale una vez, para esa persona y ese escritorio. Uno ajeno no se gasta: solo lo gasta quien lo pidió."""
+        v = self.billetes.get(billete)
+        if not v or v[:2] != (persona["id"], e["id"]):
+            return False
+        del self.billetes[billete]
+        return v[2] > time.monotonic()
 
     @property
     def visores(self):
@@ -100,7 +120,9 @@ class RdpWeb:
         self.visores.exigir(persona, e, "rdp")
 
     async def pagina(self, _):
-        return web.FileResponse(WEB / "rdp.html", headers={"Content-Security-Policy": CSP})
+        res = web.FileResponse(WEB / "rdp.html")
+        res[CAMBIA] = {"Content-Security-Policy": CSP}
+        return res
 
     async def comprobar(self, r):
         """¿Se puede abrir con escritorio remoto en el navegador? Devuelve el usuario guardado y si hay que pedir la contraseña antes de entrar (nla)."""
@@ -111,7 +133,7 @@ class RdpWeb:
         if not elegida(x224):
             raise Problema(NO_CIFRA, 409)
         return web.json_response({"nombre": e["nombre"], "persona": self.casa.a.uno("SELECT nombre FROM personas WHERE id=?", e["dueno"])["nombre"], "propio": e["dueno"] == r[PERSONA]["id"],
-                                  "usuario": self.visores.propio(e)["rdp_usuario"], "windows": e["so"].startswith("win"), "nla": elegida(x224) != 1})
+                                  "usuario": self.visores.propio(e)["rdp_usuario"], "windows": e["so"].startswith("win"), "nla": elegida(x224) != 1, "billete": self.dar(r[PERSONA], e)})
 
     async def canal(self, r):
         """Escritorio remoto en el navegador, por WebSocket (navegador)."""
@@ -125,9 +147,12 @@ class RdpWeb:
             m = await asyncio.wait_for(ws.receive(), 15)
             if m.type != WSMsgType.BINARY:
                 return ws
+            pide, billete = peticion(m.data)
+            if not self.usar(billete, persona, e):
+                raise Problema("billete que no vale")
             async with self.visores.paso_local(e, 3389) as puerto:
                 try:
-                    ml, me, x224 = await self.visores.saludar_rdp(puerto, negocia(peticion(m.data)))
+                    ml, me, x224 = await self.visores.saludar_rdp(puerto, negocia(pide))
                     if not elegida(x224):
                         raise Problema(NO_CIFRA)
                     await asyncio.wait_for(me.start_tls(cifrado()), 10)

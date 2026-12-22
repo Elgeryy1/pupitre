@@ -1,5 +1,5 @@
 """Servidor web: sesiones, permisos, API y pantalla por WebSocket."""
-import asyncio, collections, contextlib, functools, hashlib, hmac, json, logging, os, pathlib, secrets, socket, time
+import asyncio, collections, contextlib, functools, hashlib, hmac, ipaddress, json, logging, math, os, pathlib, secrets, socket, time
 from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 from . import partes, permisos
@@ -12,9 +12,11 @@ from .servicio import CPUS, FABRICA, RAMS, Servicio
 log = logging.getLogger("vdi")
 WEB = pathlib.Path(__file__).resolve().parents[1] / "web"
 GALLETA, MARCA = "vdi_sesion", "X-Pupitre-Sesion"
+EQUIPO = "vdi_equipo"       # firma de que en este navegador ya entró alguien: no abre nada, solo evita que le frenen los fallos de otros
 BASE, BASES_DE_ANTES = "base-debian13-xfce-2.qcow2", ("base-debian13-xfce-1.qcow2",)      # la 2 trae sonido
 VEDADO = {"clave", "ver_como", "condiciones_aceptar", "aviso_visto", "entregar", "pedir_ayuda", "leidos", "programa", "rdp", "enlace"}          # nombres de funciones que administración no puede usar mientras ve el portal como otra persona
 PORTAL = web.AppKey("portal", object)
+CAMBIA = web.ResponseKey("cambia", dict)        # cabeceras de seguridad distintas solo en esa respuesta; None quita la cabecera
 PERSONA = web.RequestKey("persona", object)
 MOTIVO = web.RequestKey("motivo", object)       # por qué no se le deja, si se sabe
 API = web.RequestKey("api", bool)               # llega con una clave de API, no con la sesión del navegador
@@ -41,12 +43,24 @@ class Freno:
             n, hasta = self.f.get(c, (0, 0, 0))[0] + 1, self.f.get(c, (0, 0, 0))[2]
             if time.monotonic() - hasta > 3600:
                 n = 1
-            limite = 30 if c.startswith("ip:") else 20 if c.startswith("t:") else 5      # un aula entera puede salir por una sola dirección
-            self.f[c] = (n, time.monotonic() + (min(300, 2 ** min(9, n - limite + 1)) if n >= limite else 0), time.monotonic())
+            limite = 30 if c.startswith("ip:") else 20 if c.startswith("t:") else math.inf if c.startswith("de:") else 5      # un aula entera puede salir por una sola dirección
+            self.f[c] = (n, time.monotonic() + (0 if n < limite else min(300, 2 ** min(9, n - limite + 1))), time.monotonic())
 
     def acierto(self, *claves):
         for c in claves:
             self.f.pop(c, None)
+
+    def perdonar(self, suyos, de_todos):
+        """Quien acierta retira de la cuenta de su dirección los fallos que puso con su propio usuario, y ninguno más."""
+        n, _, cuando = self.f.pop(suyos, (0, 0, 0))
+        if n and de_todos in self.f and time.monotonic() - cuando <= 3600:
+            quedan, hasta, ultimo = self.f[de_todos]
+            self.f[de_todos] = (max(0, quedan - n), hasta, ultimo)
+
+
+def proxys(t):
+    """VDI_PROXY: direcciones o redes, separadas por comas, de los proxys que hay delante del portal."""
+    return [ipaddress.ip_network(x.strip(), strict=False) for x in t.split(",") if x.strip()]
 
 
 # Las galletas no distinguen puertos: una web servida desde esta misma máquina, como la de un escritorio, no puede leer la nuestra (HttpOnly) pero sí
@@ -105,7 +119,7 @@ class Portal:
         self.datos, self.s, self.a, self.m, self.tls = datos, servicio, servicio.a, servicio.m, None
         self.freno, self.cifrado, self.fotos = Freno(), asyncio.Semaphore(2), {}
         self.probando, self.camara, self.posando = collections.Counter(), asyncio.Semaphore(2), {}
-        self.abiertas = set()
+        self.abiertas, self.proxys = set(), []
         self.carpeta = datos / "capturas"
         self.carpeta.mkdir(mode=0o700, exist_ok=True)
         servicio.olvidar = self.olvidar
@@ -173,6 +187,8 @@ class Portal:
         for t in ("secundarios", "docencia"):
             self.a.hacer(f"DELETE FROM {t} WHERE persona=?", p["id"])
         self.a.hacer("DELETE FROM compartido WHERE con='persona' AND valor=?", str(p["id"]))
+        if p["rol"] != "admin":         # las plantillas se las lleva: la categoría que deja ya no las ve
+            permisos.dejar_de_compartir(self.a, "plantilla", "plantillas", p["id"], p["categoria"])
         for x in self.partes:
             x.al_cambiar_categoria(p, nueva)
 
@@ -185,6 +201,29 @@ class Portal:
         """Con qué clave de API llega, para la Actividad: su nombre y cómo acaba. Nunca la clave."""
         k = p.get("llave")
         return k and f"{k['nombre']} (…{k['final']})"
+
+    def direccion(self, r):
+        """Desde dónde llega. La cabecera la puede escribir cualquiera: solo vale lo que añade un proxy declarado."""
+        ip = str(r.remote or "")
+        try:
+            for otra in reversed([x.strip() for v in r.headers.getall("X-Forwarded-For", ()) for x in v.split(",")]):
+                if not any(ipaddress.ip_address(ip) in p for p in self.proxys):
+                    break
+                ip = str(ipaddress.ip_address(otra))
+        except ValueError:
+            pass
+        return ip
+
+    def _firma(self, persona):
+        if not (sello := self.a.ajuste("sello_equipos")):
+            self.a.ajustar("sello_equipos", sello := secrets.token_hex(32))
+        return f"{persona}." + hmac.new(sello.encode(), str(persona).encode(), hashlib.sha256).hexdigest()
+
+    def equipo(self, r):
+        """Quién entró por última vez en este navegador, o None."""
+        x = r.cookies.get(EQUIPO, "")
+        quien = x.partition(".")[0]
+        return int(quien) if quien.isascii() and quien.isdigit() and len(quien) < 13 and x.isascii() and hmac.compare_digest(x, self._firma(int(quien))) else None
 
     # Acceso
     async def yo(self, r):
@@ -217,9 +256,13 @@ class Portal:
     async def entrar(self, r):
         d = await cuerpo(r)
         u = str(d.get("usuario", "")).strip().lower()[:64]
-        ip = "ip:" + str(r.remote)
-        claves = (f"u:{u}@{r.remote}", "t:" + u, ip)      # que otro falle con tu usuario desde otro sitio tarda más en frenarte a ti
-        falta = self.freno.espera(*claves)
+        desde = self.direccion(r)
+        ip, suyos = "ip:" + desde, f"de:{u}@{desde}"
+        claves = (f"u:{u}@{desde}", "t:" + u, ip)      # que otro falle con tu usuario desde otro sitio tarda más en frenarte a ti
+        falta, equipo = self.freno.espera(*claves), self.equipo(r)
+        if falta and equipo:            # navegador conocido: tiene su propia cuenta, de cinco fallos, y no paga los de los demás
+            suya = self.a.uno("SELECT usuario FROM personas WHERE id=?", equipo) == {"usuario": u}
+            falta = self.freno.espera(f"eq:{equipo}", *([] if suya else claves[:2]))
         if falta:
             raise Problema(f"Demasiados intentos. Espera {int(falta) + 1} segundos.", 429)
         clave = d.get("clave") if isinstance(d.get("clave"), str) and len(d["clave"]) <= 1024 else ""
@@ -234,7 +277,7 @@ class Portal:
             for x in self.partes:
                 p = p or await x.identificar(u, clave)
         except Problema:                    # directorio caído: también cuenta, pero no frena a toda el aula
-            self.freno.fallo(*claves[:2])
+            self.freno.fallo(*claves[:2], *([f"eq:{equipo}"] if equipo else []))
             raise
         finally:
             for c in (u, ip):
@@ -242,13 +285,16 @@ class Portal:
                 if not self.probando[c]:
                     del self.probando[c]
         if not p:
-            self.freno.fallo(*claves)
+            self.freno.fallo(*claves, suyos, *([f"eq:{equipo}"] if equipo else []))
             raise Problema("Usuario o contraseña incorrectos.", 401)
         self.freno.acierto(*claves[:2])
+        self.freno.perdonar(suyos, ip)
         if self.bloqueo(p):
             raise Problema(self.bloqueo(p), 503)
         self.a.anotar(p["usuario"], "Entra")
-        return self.con_sesion(r, p["id"])
+        res = self.con_sesion(r, p["id"])
+        res.set_cookie(EQUIPO, self._firma(p["id"]), max_age=180 * 86400, httponly=True, samesite="Strict", path="/api/entrar", secure=segura(r))
+        return res
 
     async def salir(self, r):
         self.a.cerrar_sesion(ficha_de(r))
@@ -291,6 +337,7 @@ class Portal:
             res["personas"] = [publica(x) for x in self.a.todos(f"SELECT p.* FROM personas p WHERE {donde} ORDER BY p.categoria, p.grupo, p.nombre", *args)]
             res["categorias"] = self.a.todos("SELECT * FROM categorias WHERE ? OR id=? ORDER BY nombre", int(p["rol"] == "admin"), p["categoria"])
             res["docencia"] = [x["grupo"] for x in self.a.todos("SELECT grupo FROM docencia WHERE persona=? ORDER BY grupo", p["id"])]
+            res["grupos"] = permisos.grupos_que_lleva(self.a, p)
             disco = await asyncio.to_thread(self.m.espacio)
             res["recursos"] = {"ram_uso": self.s.ram_en_uso(), "ram_max": self.s.ram_max, "disco_libre": disco["libre"] >> 30 << 30, "rams": RAMS, "cpus": CPUS}
         for x in self.partes:
@@ -338,7 +385,7 @@ class Portal:
     async def crear(self, r):
         d, p = await cuerpo(r), r[PERSONA]
         dueno = d.get("dueno", p["id"])
-        if type(dueno) is not int or not permisos.alcanza(self.a, p, dueno):
+        if type(dueno) is not int or not 0 < dueno < 2**63 or not permisos.alcanza(self.a, p, dueno):
             raise Problema("Elige a quién pertenece.")
         if d.get("medio") is not None:
             d["plantilla"] = SIN            # disco vacío que se instala desde un medio: lo revisa «equipos» en al_crear
@@ -373,14 +420,14 @@ class Portal:
     async def clase(self, r):
         d = await cuerpo(r)
         self.usable(r[PERSONA], d.get("plantilla"))
-        lista = await self.s.preparar_clase(d.get("grupo"), d.get("nombres"), d.get("plantilla"), d.get("ram"),
-                                            d.get("cpu"), d.get("red"), d.get("encender") is True, r[PERSONA], d)
-        self.anotar(r, f"Prepara la clase «{d['grupo']}», {len(lista)} personas")
-        return web.json_response({"personas": lista})
+        lista, fallos = await self.s.preparar_clase(d.get("grupo"), d.get("nombres"), d.get("plantilla"), d.get("ram"),
+                                                    d.get("cpu"), d.get("red"), d.get("encender") is True, r[PERSONA], d)
+        self.anotar(r, f"Prepara la clase «{d['grupo']}», {len(lista)} personas" + (f" y {len(fallos)} fallos" if fallos else ""))
+        return web.json_response({"personas": lista, "fallos": fallos})
 
     async def grupo(self, r):
         d = await cuerpo(r)
-        res = self.s.sobre_grupo(str(d.get("grupo", "")), d.get("accion"), r[PERSONA])
+        res = self.s.sobre_grupo(str(d.get("grupo", "")), d.get("accion"), r[PERSONA], d.get("categoria"))
         self.anotar(r, f"Grupo «{d.get('grupo')}», orden de {d['accion']} a {res['hechos']} escritorios")
         return web.json_response(res)
 
@@ -391,6 +438,9 @@ class Portal:
         if r[API] and permisos.al_menos({"rol": d["rol"]}, "gestor"):
             raise Problema("Con una clave de API solo se crean cuentas de alumnado y docentes.", 403)
         categoria = d.get("categoria") or yo["categoria"] if yo["rol"] == "admin" else yo["categoria"]
+        if not isinstance(categoria, str) or not self.a.uno("SELECT 1 FROM categorias WHERE id=?", categoria):
+            raise Problema("Revisa el tipo de cuenta y la categoría.")
+        d["grupo"] = self.s.nombre_grupo(categoria, d.get("grupo"), vacio=True)
         for x in self.partes:
             x.antes_de_crear(yo, "persona", {**d, "categoria": categoria})
         pid, temporal = await self.con_cifrado(self.a.crear_persona, d.get("usuario"), d.get("nombre"), d.get("grupo"), d.get("rol"), None, categoria)
@@ -408,8 +458,14 @@ class Portal:
             raise Problema("Esa cuenta no existe.", 404)
         return p
 
+    def con_clave_propia(self, p):
+        """Una contraseña de aquí no sirve a quien entra con su cuenta externa: solo le cerraría el paso con «cámbiala». Si ya no tiene por dónde entrar, sí."""
+        if p["clave"] == EXTERNA and "acceso" in self.por_nombre and self.a.uno("SELECT 1 FROM identidades i JOIN proveedores v ON v.id=i.proveedor WHERE i.persona=? AND v.activo=1", p["id"]):
+            raise Problema(f"{p['nombre']} entra con una cuenta externa. Su contraseña se cambia donde se la dieron.", 409)
+
     async def persona_clave(self, r):
         p, temporal = self.otra(r), clave_temporal()
+        self.con_clave_propia(p)
         await self.con_cifrado(self.a.poner_clave, p["id"], temporal, True)
         self.anotar(r, f"Renueva la contraseña de {p['usuario']}")
         return web.json_response({"nombre": p["nombre"], "usuario": p["usuario"], "clave": temporal})
@@ -431,6 +487,8 @@ class Portal:
         e = self.a.escritorio(str(d.get("escritorio", "")))
         if not e or not permisos.alcanza(self.a, p, e["dueno"]):
             raise Problema("Ese escritorio no existe.", 404)
+        async with self.s.hueco(e["volumen"], True):        # que no quepa se dice ahora; al llegarle el turno se vuelve a mirar
+            pass
         self.s.guardar_plantilla(e["id"], d.get("nombre"), d.get("detalle"), p)
         self.anotar(r, f"Guarda la plantilla «{d['nombre']}»")
         return web.json_response({"ok": True}, status=202)
@@ -658,8 +716,7 @@ async def guardia(request, handler):
 
 
 async def cabeceras(r, res):
-    for k, v in CABECERAS.items():
-        res.headers.setdefault(k, v)        # una página puede necesitar su propia CSP: la de escritorio remoto usa WebAssembly
+    res.headers.update({k: v for k, v in {**CABECERAS, **res.get(CAMBIA, {})}.items() if v})
     tls = r.app[PORTAL].tls
     if tls and tls.hsts and r.secure:
         res.headers["Strict-Transport-Security"] = "max-age=2592000"
@@ -672,12 +729,12 @@ def pagina(nombre):
     return f
 
 
-def montar(datos, motor=None, tls=None, **opciones):
+def montar(datos, motor=None, tls=None, proxys=(), **opciones):
     datos = pathlib.Path(datos)
     datos.mkdir(mode=0o700, parents=True, exist_ok=True)
     s = Servicio(Almacen(str(datos / "portal.db")), motor or Motor(), **opciones)
     p = Portal(datos, s)
-    p.tls = tls
+    p.tls, p.proxys = tls, list(proxys)
     app = web.Application(middlewares=[guardia], client_max_size=256 * 1024)
     app[PORTAL] = p
     app.on_response_prepare.append(cabeceras)

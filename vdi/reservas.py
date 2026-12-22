@@ -58,12 +58,16 @@ def cuanto(r, n):
 
 def cubre(x, e):
     """¿Vale esa reserva para ese escritorio? La de un grupo sirve también para los de quien la hizo."""
-    return x["objeto"] == e["id"] if x["ambito"] == "escritorio" else x["objeto"] == f"{e['categoria']}/{e['grupo']}" or x["persona"] == e["dueno"]
+    return x["objeto"] == e["id"] if x["ambito"] == "escritorio" else x["objeto"] in e["grupos"] or x["persona"] == e["dueno"]
 
 
 class Reservas:
     def __init__(self, almacen, servicio):
         self.a, self.s, self.reloj = almacen, servicio, time.time
+
+    def con_grupos(self, es):
+        """Añade a cada escritorio los grupos de su persona, que es lo que mira cubre()."""
+        return [{**e, "grupos": permisos.grupos_de(self.a, e["dueno"])} for e in es]
 
     def sembrar(self):
         if self.a.ajuste("reservas_sembradas"):
@@ -100,6 +104,9 @@ class Reservas:
         unidades = 0 if i == "memoria" else entero(d.get("unidades"), "las unidades", 1, 1000)
         obligatoria, activo = int(i != "memoria" and d.get("obligatoria") is not False), int(d.get("activo") is not False)
         if i:
+            t = self.reloj()
+            if i != "memoria" and unidades < (n := self.pico(i, t, t + 3 * 366 * 86400)):
+                raise Problema(f"Hay {cuanto({'id': i}, n)} con reserva a la vez. Anula antes las que sobren.", 409)
             self.a.hacer("UPDATE recursos SET nombre=?, detalle=?, unidades=?, obligatoria=?, activo=? WHERE id=?", nombre, detalle, unidades, obligatoria, activo, i)
             return i
         i = uuid.uuid4().hex[:8]
@@ -109,6 +116,7 @@ class Reservas:
     def borrar_recurso(self, i):
         if i in ("memoria", "grafica"):
             raise Problema("Este recurso es del portal: puedes desactivarlo, no eliminarlo.", 409)
+        self.soltar("el recurso se ha eliminado", "recurso=?", i)
         for t in ("usa", "reservas"):
             self.a.hacer(f"DELETE FROM {t} WHERE recurso=?", i)
         self.a.hacer("DELETE FROM compartido WHERE tipo='recurso' AND objeto=?", i)
@@ -134,9 +142,9 @@ class Reservas:
     def regla(self, p):
         return self.a.uno(
             "SELECT g.* FROM reglas g JOIN compartido c ON c.tipo='regla' AND c.objeto=CAST(g.id AS TEXT) WHERE c.con='todos' OR c.con='rol' AND c.valor=? "
-            "OR c.con='categoria' AND c.valor=? OR c.con='grupo' AND c.valor=? OR c.con='persona' AND c.valor=? "
+            "OR c.con='categoria' AND c.valor=? OR c.con='grupo' AND EXISTS(SELECT 1 FROM personas p WHERE p.id=? AND " + permisos.en_grupo("c.valor") + ") OR c.con='persona' AND c.valor=? "
             "ORDER BY CASE c.con WHEN 'persona' THEN 0 WHEN 'grupo' THEN 1 WHEN 'categoria' THEN 2 WHEN 'rol' THEN 3 ELSE 4 END, g.prioridad DESC LIMIT 1",
-            p["rol"], p["categoria"], p["categoria"] + "/" + p["grupo"], str(p["id"])) or SIN_REGLA
+            p["rol"], p["categoria"], p["id"], str(p["id"])) or SIN_REGLA
 
     def poner_regla(self, d, i=None):
         v = (texto(d.get("nombre"), "el nombre", 40), entero(d.get("prioridad"), "la prioridad", 0, 1000), entero(d.get("antelacion"), "la antelación", 0, 43200),
@@ -168,13 +176,8 @@ class Reservas:
         raise Problema("Elige para quién es la reserva.")
 
     def lleva(self, persona, objeto):
-        """¿Es «categoría/grupo» uno de los grupos de quien pregunta?"""
-        if not isinstance(objeto, str) or "/" not in objeto or not permisos.al_menos(persona, "docente"):
-            return False
-        categoria, grupo = objeto.split("/", 1)
-        return bool((persona["rol"] == "admin" or categoria == persona["categoria"])
-                    and self.a.uno("SELECT 1 FROM personas WHERE categoria=? AND grupo=? AND grupo<>''", categoria, grupo)
-                    and (persona["rol"] != "docente" or self.a.uno("SELECT 1 FROM docencia WHERE persona=? AND grupo=?", persona["id"], grupo)))
+        """¿Es «categoría/grupo» uno de los grupos de quien pregunta? Tiene que haber alguien en él."""
+        return permisos.lleva_grupo(self.a, persona, objeto) and bool(self.a.uno("SELECT 1 FROM personas p WHERE " + permisos.en_grupo(), objeto))
 
     def ocupacion(self, recurso, desde, hasta, sin=()):
         return [x for x in self.a.todos("SELECT * FROM reservas WHERE recurso=? AND fin>? AND inicio<? ORDER BY inicio, id", recurso, desde, hasta) if x["id"] not in sin]
@@ -219,6 +222,8 @@ class Reservas:
         nuevas, quitar = [], {}
         for k in range(veces):          # la misma hora de reloj cada semana, también con el cambio de hora
             a, b = ((x + datetime.timedelta(weeks=k)).timestamp() for x in (i, f))
+            if b - a < 300:
+                raise Problema(f"El {i + datetime.timedelta(weeks=k):%d/%m} se adelanta la hora y ese rato no existe. Elige otras horas.")
             if self.a.uno("SELECT 1 FROM reservas WHERE recurso=? AND ambito=? AND objeto=? AND fin>? AND inicio<?", r["id"], ambito, objeto, a, b):
                 raise Problema(f"Ya hay una reserva para eso el {dia_hora(a)}.", 409)
             fuera = self.apartar(r, a, b, unidades, regla["prioridad"], ahora)
@@ -241,6 +246,18 @@ class Reservas:
 
     def recado(self, persona, t):
         self.a.hacer("INSERT INTO recados(persona,cuando,texto) VALUES(?,?,?)", persona, time.time(), t)
+
+    def soltar(self, motivo, donde, *args):
+        """Anula lo que queda por delante y avisa a quien lo había reservado, una vez por serie. Lo ya usado queda anotado."""
+        t, series = self.reloj(), {}
+        for x in self.a.todos(f"SELECT * FROM reservas WHERE fin>? AND {donde} ORDER BY inicio", t, *args):
+            if x["inicio"] < t:
+                self.a.hacer("UPDATE reservas SET fin=? WHERE id=?", t, x["id"])
+            else:
+                self.a.hacer("DELETE FROM reservas WHERE id=?", x["id"])
+            series.setdefault(x["serie"], []).append(x)
+        for x, *mas in series.values():
+            self.recado(x["persona"], f"Se ha anulado tu reserva «{x['titulo']}» del {dia_hora(x['inicio'])}" + (f" y {len(mas)} más" if mas else "") + f": {motivo}.")
 
     def gobierna(self, persona, x):
         return x["persona"] == persona["id"] or permisos.al_menos(persona, "docente") and permisos.alcanza(self.a, persona, x["persona"])
@@ -274,8 +291,8 @@ class Reservas:
     def marcha(self, recurso):
         """Escritorios que ahora mismo gastan ese recurso, con lo que gastan."""
         if recurso == "memoria":
-            return self.a.todos(f"SELECT e.id, e.ram gasto, e.dueno, p.categoria, p.grupo FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.estado IN {VIVOS}")
-        return self.a.todos("SELECT e.id, 1 gasto, e.dueno, p.categoria, p.grupo FROM escritorios e JOIN personas p ON p.id=e.dueno JOIN usa u ON u.escritorio=e.id AND u.recurso=? "
+            return self.a.todos(f"SELECT e.id, e.ram gasto, e.dueno FROM escritorios e WHERE e.estado IN {VIVOS}")
+        return self.a.todos("SELECT e.id, 1 gasto, e.dueno FROM escritorios e JOIN usa u ON u.escritorio=e.id AND u.recurso=? "
                             f"WHERE e.estado IN {VIVOS}", recurso)
 
     def reparto(self, recurso, t, sin=None):
@@ -283,7 +300,7 @@ class Reservas:
         margen = MARGEN if recurso == "memoria" else 0
         activas = [{**x, "queda": x["unidades"]} for x in self.a.todos("SELECT * FROM reservas WHERE recurso=? AND inicio<=? AND fin>? ORDER BY ambito, inicio", recurso, t + margen, t)]
         total = 0
-        for e in self.marcha(recurso):
+        for e in self.con_grupos(self.marcha(recurso)) if activas else self.marcha(recurso):
             if e["id"] != sin:
                 total += e["gasto"]
                 x = next((x for x in activas if cubre(x, e) and x["queda"] >= e["gasto"]), None)
@@ -293,7 +310,7 @@ class Reservas:
 
     def permitir(self, e):
         t = self.reloj()
-        yo = {"id": e["id"], "dueno": e["dueno"], **self.a.uno("SELECT categoria, grupo FROM personas WHERE id=?", e["dueno"])}
+        yo, = self.con_grupos([{"id": e["id"], "dueno": e["dueno"]}])
         pide = [{**r, "gasto": 1} for r in self.a.todos("SELECT r.* FROM recursos r JOIN usa u ON u.recurso=r.id WHERE u.escritorio=?", e["id"])]
         pide += [{**r, "gasto": e["ram"]} for r in self.a.todos("SELECT * FROM recursos WHERE id='memoria' AND activo=1")]
         for r in pide:
@@ -326,8 +343,8 @@ class Reservas:
     def vencidos(self):
         """Actualiza el plazo de lo que se encendió con reserva y devuelve lo que ya no la tiene."""
         t, res = self.reloj(), []
-        for x in self.a.todos("SELECT u.recurso, u.hasta, r.nombre, e.id, e.dueno, p.categoria, p.grupo FROM usa u JOIN recursos r ON r.id=u.recurso JOIN escritorios e ON e.id=u.escritorio "
-                              "JOIN personas p ON p.id=e.dueno WHERE u.hasta>0 AND r.obligatoria=1 AND e.estado IN('arrancando','listo')"):
+        for x in self.con_grupos(self.a.todos("SELECT u.recurso, u.hasta, r.nombre, e.id, e.dueno FROM usa u JOIN recursos r ON r.id=u.recurso JOIN escritorios e ON e.id=u.escritorio "
+                                              "WHERE u.hasta>0 AND r.obligatoria=1 AND e.estado IN('arrancando','listo')")):
             h = self.hasta(x, x["recurso"], t)
             if h and h != x["hasta"] or not h and x["hasta"] > t:           # la han alargado o anulado
                 self.a.hacer("UPDATE usa SET hasta=? WHERE escritorio=? AND recurso=?", h or t, x["id"], x["recurso"])
@@ -343,7 +360,7 @@ class Reservas:
         activas, total = self.reparto("memoria", t)
         yendose = self.a.uno("SELECT COALESCE(SUM(ram),0) n FROM escritorios WHERE estado='apagando'")["n"]
         falta, cuando = total - yendose + sum(x["queda"] for x in activas) - self.s.ram_max, max(t, min(x["inicio"] for x in activas if x["sitio"]))
-        for e in self.a.todos("SELECT e.id, e.ram, e.dueno, p.categoria, p.grupo FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.estado IN('listo','arrancando') ORDER BY COALESCE(e.visto,0)"):
+        for e in self.con_grupos(self.a.todos("SELECT id, ram, dueno FROM escritorios WHERE estado IN('listo','arrancando') ORDER BY COALESCE(visto,0)")):
             if falta > 0 and not self.s.mirando.get(e["id"]) and not any(cubre(x, e) for x in activas):
                 res.append({"id": e["id"], "cuando": cuando})
                 falta -= e["ram"]

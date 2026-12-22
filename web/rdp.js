@@ -1,5 +1,5 @@
 // Escritorio remoto (RDP) sin salir del navegador. El protocolo es de IronRDP; la contraseña va de aquí a la máquina y no se guarda en ningún sitio.
-import { api, avisar, formulario, h, puerta } from "./nucleo.js";
+import { api, avisar, dialogo, formulario, h, puerta } from "./nucleo.js";
 
 const id = new URLSearchParams(location.search).get("id") || "", $ = (x) => document.getElementById(x), lienzo = $("lienzo"), tela = $("pantalla");
 document.documentElement.dataset.tema = localStorage.getItem("tema") || (matchMedia("(prefers-color-scheme: dark)").matches ? "oscuro" : "claro");
@@ -25,7 +25,7 @@ function tecla(ev) {
 function oir() {
   tela.addEventListener("keydown", tecla); tela.addEventListener("keyup", tecla);
   tela.addEventListener("blur", () => { try { sesion?.releaseAllInputs(); } catch { /* cerrada */ } });
-  tela.addEventListener("focus", () => { navigator.clipboard?.readText?.().then(pega).catch(() => {}); });
+  tela.addEventListener("focus", () => { navigator.clipboard?.readText?.().then(deAqui).catch(() => {}); });
   tela.addEventListener("pointermove", (ev) => manda(sitio(ev)));
   tela.addEventListener("pointerdown", (ev) => { ev.preventDefault(); tela.focus(); tela.setPointerCapture(ev.pointerId); manda(sitio(ev), D().mouseButtonPressed(ev.button)); });
   tela.addEventListener("pointerup", (ev) => { ev.preventDefault(); manda(sitio(ev), D().mouseButtonReleased(ev.button)); });
@@ -33,16 +33,35 @@ function oir() {
   tela.addEventListener("wheel", (ev) => { ev.preventDefault(); const v = ev.deltaY !== 0; manda(D().wheelRotations(v, -(v ? ev.deltaY : ev.deltaX), ev.deltaMode)); }, { passive: false });
   document.addEventListener("paste", async (ev) => {
     if (!sesion || document.activeElement !== tela) return;
-    ev.preventDefault(); await pega(ev.clipboardData.getData("text/plain")); manda(D().keyPressed(TECLA.KeyV), D().keyReleased(TECLA.KeyV));
+    ev.preventDefault(); await deAqui(ev.clipboardData.getData("text/plain")); manda(D().keyPressed(TECLA.KeyV), D().keyReleased(TECLA.KeyV));
   });
   let espera; new ResizeObserver(() => { clearTimeout(espera); espera = setTimeout(() => { const m = medida(); if (sesion && (m.width !== tela.width || m.height !== tela.height)) try { sesion.resize(m.width, m.height, 100); } catch { /* la máquina no cambia de tamaño: se ve ajustada */ } }, 400); }).observe(lienzo);
 }
-let pegado = "";
-async function pega(texto) {
-  if (!sesion || !texto || texto === pegado || texto.length > 2 ** 20) return;
-  pegado = texto; const c = new motor.Backend.ClipboardData(); c.addText("text/plain", texto); await sesion.onClipboardPaste(c);
+// Portapapeles. «aqui» es lo último que se sabe del de este equipo: solo pasa a la máquina cuando cambia, para no pisar lo que se ha copiado en ella.
+const TOPE = 500000; let aqui = null, remoto = "", deElla = false;
+async function deAqui(t) {
+  if (!t || t === aqui) return;
+  const suyo = deElla && aqui === null; aqui = t; deElla = false;
+  if (!suyo) await pega(t);
 }
-function copiado(c) { for (const x of c.items()) if (x.mimeType() === "text/plain") { pegado = x.value(); navigator.clipboard?.writeText(pegado).catch(() => {}); } }
+function aEsteEquipo(t) {
+  const bien = () => { aqui = t; deElla = false; }, viejo = () => {       // sin HTTPS no hay navigator.clipboard, pero sí esto, si se acaba de pulsar algo
+    let hecho = false; const f = (ev) => { ev.clipboardData.setData("text/plain", t); ev.preventDefault(); hecho = true; };
+    document.addEventListener("copy", f); try { document.execCommand("copy"); } catch { /* no se puede */ } document.removeEventListener("copy", f); hecho ? bien() : deElla = true;
+  };
+  navigator.clipboard ? navigator.clipboard.writeText(t).then(bien, viejo) : viejo();
+}
+async function pega(texto) {
+  if (!sesion || !texto) return;
+  if (texto.length > TOPE) return avisar("Es demasiado largo para el portapapeles. Pásalo en un archivo.", true);
+  remoto = texto; const c = new motor.Backend.ClipboardData(); c.addText("text/plain", texto); await sesion.onClipboardPaste(c);
+}
+function copiado(c) { for (const x of c.items()) if (x.mimeType() === "text/plain") { remoto = x.value(); aEsteEquipo(remoto); } }
+$("portapapeles").onclick = () => {
+  const t = h("textarea", { rows: 6, "aria-label": "Texto del portapapeles" }), d = dialogo("Portapapeles", h("p", { class: "tenue" }, "Aquí está lo último que has copiado en el escritorio. Para llevar algo a él, pégalo aquí y envíalo."), t,
+    h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cerrar"), h("button", { onclick: async () => { const x = t.value; if (!x) return d.close(); aEsteEquipo(x); await pega(x); d.close(); tela.focus(); avisar("Texto enviado. Pégalo con Ctrl+V."); } }, "Enviar al escritorio")));
+  t.value = remoto; t.focus(); t.select();
+};
 
 const CODIGO = { 16386: "El escritorio remoto no responde. Espera un momento y vuelve a probar." };
 function porque(e) {
@@ -55,13 +74,17 @@ function porque(e) {
   console.warn(e?.backtrace?.() || e); return "No se ha podido entrar. Comprueba el usuario y la contraseña, y vuelve a probar.";
 }
 
+// Cada conexión lleva un billete nuevo de un solo uso: al volver a entrar se comprueba otra vez el permiso.
+const cargar = async () => { x = { ...await api(`entradas/${encodeURIComponent(id)}/rdp`, "POST", {}), hasta: Date.now() + 45000 }; };
 async function conectar({ usuario, clave = "" }) {
+  try { if (!x.billete || Date.now() > x.hasta) await cargar(); } catch (e) { return preguntar(e.message, true); }
+  const billete = x.billete; x.billete = "";
   if (!motor) { motor = await import("/web/ironrdp/iron-remote-desktop-rdp.js"); await motor.init("warn"); oir(); }
   $("app").hidden = true; $("remoto").hidden = false;
   const m = medida(), idioma = navigator.language || "es", [dominio, corto] = usuario.includes("\\") ? usuario.split("\\", 2) : ["", usuario];
-  tela.width = m.width; tela.height = m.height; pegado = ""; saliendo = false;
+  tela.width = m.width; tela.height = m.height; aqui = null; remoto = ""; deElla = false; saliendo = false;
   try {
-    const con = new motor.Backend.SessionBuilder().username(corto).password(clave).serverDomain(dominio).destination("escritorio:3389").authToken("-")
+    const con = new motor.Backend.SessionBuilder().username(corto).password(clave).serverDomain(dominio).destination("escritorio:3389").authToken(billete)
       .proxyAddress(`${location.origin.replace("http", "ws")}/api/entradas/${encodeURIComponent(id)}/rdp`).desktopSize(new motor.Backend.DesktopSize(m.width, m.height)).renderCanvas(tela)
       .setCursorStyleCallback((clase, url, x, y) => { tela.style.cursor = clase === "url" ? `url(${url}) ${x} ${y}, default` : clase === "none" ? "none" : "default"; }).setCursorStyleCallbackContext(null)
       .remoteClipboardChangedCallback(copiado).canvasResizedCallback(() => {})
@@ -85,11 +108,11 @@ function preguntar(aviso, mal) {
   f.querySelector(ultimo || x.usuario ? "[name=clave]" : "[name=usuario]").focus();
 }
 $("salir").onclick = () => { saliendo = true; try { sesion?.shutdown(); } catch { /* ya cerrada */ } location.href = "/"; };
-$("entera").onclick = () => document.fullscreenElement ? document.exitFullscreen() : $("remoto").requestFullscreen().then(() => tela.focus());
+$("entera").onclick = () => document.fullscreenElement ? document.exitFullscreen() : $("remoto").requestFullscreen().then(() => { tela.focus(); return navigator.keyboard?.lock?.(); }).catch(() => {});       // así Esc y Alt+Tab llegan al escritorio; mantener Esc, sale
 $("cad").onclick = () => { const l = [TECLA.ControlLeft, TECLA.AltLeft, TECLA.Delete]; manda(...l.map((n) => D().keyPressed(n)), ...l.map((n) => D().keyReleased(n))); tela.focus(); };
 
 try {
   const { persona } = await api("yo");
   if (!persona || persona.cambiar) puerta("Entra en Pupitre", "Hace falta tu cuenta. Entra y vuelve a abrir el escritorio.", h("a", { class: "boton", href: "/" }, "Entrar"));
-  else { x = await api(`entradas/${encodeURIComponent(id)}/rdp`, "POST", {}); document.title = x.nombre + " · Pupitre"; $("nombre").textContent = x.nombre + (x.propio ? "" : " · " + x.persona); preguntar(); }
+  else { await cargar(); document.title = x.nombre + " · Pupitre"; $("nombre").textContent = x.nombre + (x.propio ? "" : " · " + x.persona); preguntar(); }
 } catch (e) { puerta("No se puede abrir", e.message, h("a", { class: "boton", href: "/" }, "Volver a Pupitre")); }

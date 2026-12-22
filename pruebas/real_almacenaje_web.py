@@ -112,7 +112,7 @@ with sync_playwright() as pw:
     clave = api("POST", f"personas/{ana}/clave")["clave"]; c2 = nav.new_context(viewport={"width": 1200, "height": 800}, locale="es-ES"); a = c2.new_page(); a.set_default_timeout(20000); a.on("pageerror", lambda e: errores.append("alumna: " + str(e))); a.goto(URL)
     a.get_by_label("Usuario").fill("ana"); a.get_by_label("Contraseña").fill(clave); a.get_by_role("button", name="Entrar").click(); nueva = secrets.token_urlsafe(12)
     a.get_by_label("Contraseña temporal").fill(clave); a.get_by_label("Contraseña nueva", exact=True).fill(nueva); a.get_by_label("Repite la contraseña nueva").fill(nueva); a.get_by_role("button", name="Guardar y continuar").click()
-    expect(a.locator("article")).to_have_count(2); ok("la alumna no ve secciones que no le tocan", a.locator("nav a").all_inner_texts() == ["Escritorios", "Tareas"], a.locator("nav a").all_inner_texts())
+    expect(a.locator("article")).to_have_count(2); ok("la alumna no ve secciones que no le tocan", a.locator("nav a").all_inner_texts() == ["Escritorios", "Tareas", "Prácticas", "Entregas"], a.locator("nav a").all_inner_texts())
     a.locator("article", has_text="Redes").first.locator("summary[aria-label='Más opciones']").click(); a.get_by_role("button", name="Puntos de recuperación").click(); expect(a.locator(".puntos li").first).to_be_visible(); a.screenshot(path=FOTOS / "70-alumna.png")
     ok("sin errores de JavaScript", not errores, errores[:5]); nav.close()
 print("TODO BIEN" if not malos else f"{malos} FALLOS"); sys.exit(bool(malos))

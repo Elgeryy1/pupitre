@@ -55,6 +55,7 @@ class Servidor:
         n = self.a.uno("SELECT COUNT(*) n FROM escritorios WHERE estado IN('arrancando','listo','apagando')")["n"]
         self.a.hacer("INSERT OR REPLACE INTO muestras VALUES(?,?,?,?,?,?,?)", ahora, x["cpu"], x["ram"], x["ram_total"], n, x["temp"], self.m.espacio()["libre"])
         self.a.hacer("DELETE FROM muestras WHERE cuando<?", ahora - 25 * 3600)
+        self.a.hacer("DELETE FROM muestras WHERE cuando>?", ahora)      # de cuando el reloj iba adelantado
 
     def ficha(self):
         """Lo que no cambia mientras el portal está en marcha."""
@@ -79,8 +80,11 @@ class Servidor:
                 ajenas[1] += x.get("balloon.current", 0) // 1024
                 continue
             antes, gasto = self.por_maquina.get(u), x.get("cpu.time", 0)
-            self.por_maquina[u] = (ahora, gasto)
-            uso = max(0, (gasto - antes[1]) / 1e9 / (ahora - antes[0]) * 100) if antes and ahora - antes[0] > 0.5 else None
+            if antes and ahora - antes[0] < 1:      # otra persona acaba de medir: un tramo tan corto no dice nada
+                uso = antes[2]
+            else:
+                uso = max(0, (gasto - antes[1]) / 1e9 / (ahora - antes[0]) * 100) if antes else None
+                self.por_maquina[u] = (ahora, gasto, uso)
             res.append({"id": e["id"], "nombre": e["nombre"], "dueno": e["dueno"], "grupo": e["grupo"], "ram": e["ram"], "cpus": e["cpu"], "real": x.get("balloon.rss", 0) // 1024, "cpu": uso and round(uso, 1)})
         self.por_maquina = {u: v for u, v in self.por_maquina.items() if ahora - v[0] < 120}
         return sorted(res, key=lambda x: -(x["cpu"] or 0)), {"cuantas": ajenas[0], "ram": ajenas[1]}
@@ -88,7 +92,7 @@ class Servidor:
     def historia(self, tramo=300):
         """Últimas 24 horas en tramos de cinco minutos."""
         return self.a.todos("SELECT cuando/?*? t, AVG(cpu) cpu, MAX(ram)*100.0/MAX(ram_total) ram, MAX(encendidos) encendidos, MAX(temp) temp FROM muestras "
-                            "WHERE cuando>? GROUP BY 1 ORDER BY 1", tramo, tramo, int(time.time()) - 86400)
+                            "WHERE cuando>? AND cuando<=? GROUP BY 1 ORDER BY 1", tramo, tramo, int(time.time()) - 86400, int(time.time()))
 
     def avisos(self, x, disco):
         res = []

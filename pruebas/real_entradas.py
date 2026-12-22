@@ -1,6 +1,7 @@
 """Prueba real de entradas (VM + ssh, scp y sftp de verdad + Chromium). La instancia necesita VDI_PUERTO_SSH, VDI_PUERTOS_WEB y VDI_PUERTO_RDP, y PAPELERA=no.
 Uso: INSTANCIA=entradas PUERTO=8153 python pruebas/real_entradas.py [ssh] [web] [ataques] [fotos] [rdp]"""
 import base64, contextlib, hashlib, http.client, json, os, pathlib, re, secrets, socket, sqlite3, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import comun_visores as C
 from comun_visores import Api, DATOS, FOTOS, INST, PUERTO, URL, admin, escritorio, fila, ok, vm
 
@@ -102,7 +103,7 @@ def probar_ssh(a, ana, i):
         r = subprocess.run(["sftp", *opciones(k), "-P", str(SSH), "-b", "-", "mi-debian@127.0.0.1"], input=b"ls /home\nget /etc/hostname " + td.encode() + b"/h\n", capture_output=True, timeout=60)
         ok("sftp ve los archivos del escritorio, no los del servidor", (pathlib.Path(td) / "h").read_text() != pathlib.Path("/etc/hostname").read_text() and b"gery" not in r.stdout, r.stdout)
     print("— Túneles")
-    vm(i, "cd /tmp && echo soy-la-web > prueba.txt && (setsid python3 -m http.server 8000 --bind 127.0.0.1 >/dev/null 2>&1 &)")
+    vm(i, "systemctl stop web-prueba 2>/dev/null; cd /tmp && echo soy-la-web > prueba.txt && (setsid python3 -m http.server 8000 --bind 127.0.0.1 >/dev/null 2>&1 &)")
     p = subprocess.Popen(["ssh", *opciones(k), "-p", str(SSH), "-N", "-o", "ExitOnForwardFailure=yes", "-L", "127.0.0.1:18153:localhost:8000", "-L", "127.0.0.1:18154:10.77.0.1:22", "-L", "127.0.0.1:18155:127.0.0.1:9",
                           "-L", f"127.0.0.1:18156:127.0.0.2:{PUERTO}", "mi-debian@127.0.0.1"], stderr=subprocess.PIPE)
 
@@ -495,6 +496,15 @@ def colores(p):
     return p.evaluate("() => { const c = document.getElementById('pantalla'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, s = new Set(); for (let k = 0; k < d.length; k += 4 * 97) s.add(d[k] << 16 | d[k + 1] << 8 | d[k + 2]); return s.size; }")
 
 
+def canal_rdp(p, i, billete):
+    """Abre el canal a mano desde la página, con ese billete. «cerrado», o el primer byte de lo que conteste."""
+    from vdi.rdp_web import VERSION, der, entero
+    x224 = bytes.fromhex("030000130ee000000000000100080003000000")
+    pdu = der(0x30, der(0xA0, entero(VERSION)) + der(0xA2, der(12, b"10.77.0.1:22")) + der(0xA3, der(12, billete.encode())) + der(0xA6, der(4, x224)))
+    return p.evaluate("""([u, l]) => new Promise((s) => { const w = new WebSocket(u); w.binaryType = "arraybuffer"; w.onopen = () => w.send(new Uint8Array(l)); w.onerror = () => s("cerrado"); w.onclose = () => s("cerrado");
+        w.onmessage = (m) => { s(new Uint8Array(m.data)[0]); w.close(); }; setTimeout(() => s("nada"), 12000); })""", [URL.replace("http", "ws") + f"/api/entradas/{i}/rdp", list(pdu)])
+
+
 def probar_rdp(a, ana, ben, i):
     from playwright.sync_api import sync_playwright
     clave = "prueba" + secrets.token_hex(6)
@@ -512,11 +522,20 @@ def probar_rdp(a, ana, ben, i):
         p.on("console", lambda m: dicho.append(m.text))
         p.on("pageerror", lambda e: dicho.append("ERROR " + str(e)))
         entrar_en(p, "ana")
+        # Como al llegar desde Moodle: la galleta es de una sesión que no abrió esta página, pero es la misma persona que la última vez
+        p.evaluate("localStorage.setItem('marca', '-')")
+        p.goto(f"{URL}/consola?id={i}")
+        p.wait_for_timeout(5000)
+        ok("la misma persona llega a la consola sin preguntas", "/consola?id=" + i in p.url and p.is_visible("#pantalla canvas"), p.url)
         vm(i, "sed -i 's/^security_layer=.*/security_layer=rdp/' /etc/xrdp/xrdp.ini; systemctl restart xrdp; sleep 1")
         p.goto(f"{URL}/rdp?id={i}")
         p.get_by_role("heading", name="No se puede abrir").wait_for(timeout=15000)
         ok("sin cifrar no se abre, y dice qué hacer", "security_layer=tls" in p.inner_text("#app"))
         vm(i, "sed -i 's/^security_layer=.*/security_layer=negotiate/' /etc/xrdp/xrdp.ini; systemctl restart xrdp; sleep 1")
+        billete = ana(f"entradas/{i}/rdp", {})[1]["billete"]
+        del_docente = a(f"entradas/{i}/rdp", {})[1]["billete"]
+        ok("canal: sin billete, con uno inventado o con el de otra persona, no", [canal_rdp(p, i, x) for x in ("-", "x" * 32, del_docente)] == ["cerrado"] * 3)
+        ok("canal: el suyo vale una vez", [canal_rdp(p, i, billete) for _ in range(2)] == [0x30, "cerrado"])
         t = time.time()
         entrar_rdp(p, i, clave)
         fin = time.time() + 40
@@ -536,6 +555,22 @@ def probar_rdp(a, ana, ben, i):
         p.screenshot(path=str(FOTOS / "rdp-escribiendo.png"))
         r = dentro_rdp(i, "cat ~/r.txt")
         ok("se teclea con la distribución española", (r or "").strip() == "hola ña @", r)
+        # Portapapeles, con y sin permiso para leer el del equipo
+        p.keyboard.press("Control+KeyA"), p.keyboard.press("Control+KeyC")
+        p.wait_for_timeout(1500)
+        p.click("#portapapeles")
+        p.screenshot(path=str(FOTOS / "rdp-portapapeles.png"))
+        ok("lo copiado en el escritorio sale en el panel", p.input_value("dialog textarea").strip() == "hola ña @", p.input_value("dialog textarea"))
+        p.fill("dialog textarea", "del equipo: ñ € 1\nsegunda")
+        p.get_by_role("button", name="Enviar al escritorio").click()
+        p.wait_for_timeout(800)
+        p.focus("#pantalla")
+        p.keyboard.press("Control+KeyA"), p.keyboard.press("Control+KeyV")
+        p.wait_for_timeout(1500)
+        p.keyboard.press("Control+KeyS")
+        p.wait_for_timeout(1500)
+        r = dentro_rdp(i, "cat ~/r.txt")
+        ok("lo enviado desde el panel se pega con Ctrl+V", (r or "").replace("\r", "").strip() == "del equipo: ñ € 1\nsegunda", r)
         p.set_viewport_size({"width": 1000, "height": 700})
         p.wait_for_timeout(5000)
         medida = dentro_rdp(i, "xrandr | grep '*'")
@@ -546,6 +581,9 @@ def probar_rdp(a, ana, ben, i):
         with contextlib.suppress(Exception):
             p.get_by_role("button", name="Volver a entrar").wait_for(timeout=12000)
         ok("retirar el permiso corta", p.get_by_role("button", name="Volver a entrar").is_visible(), f"{time.time() - t:.1f} s")
+        p.get_by_role("button", name="Volver a entrar").click()
+        p.wait_for_timeout(2500)
+        ok("volver a entrar comprueba otra vez el permiso", not p.is_visible("#pantalla") and "Volver a entrar" in p.inner_text("#app"), p.inner_text("#app")[:200])
         a(f"visores/{i}", {"navegador": True, "programa": False, "rdp": True, "rdp_usuario": "alumno"})
         print("     ", dicho[-8:])
         ok("sin avisos de la CSP", not any("Content Security Policy" in x for x in dicho), dicho)

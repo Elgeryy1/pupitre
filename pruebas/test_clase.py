@@ -428,6 +428,58 @@ class Clase(test_portal.Caso):
         self.assertEqual((await self.ped(luis, "POST", f"tareas/{t}/entregar", dict(escritorio=el["id"])))[0], 409)       # ni sustituye lo que se recogió a la hora
         self.assertIn("Se ha recogido", (await self.est(luis))["mensajes"][0]["texto"])
 
+    async def test_el_resumen_dice_lo_mismo_que_la_web(self):
+        await self.configurar(); doc, _ = await self.docente("doc", "G"); gente = {n: await self.alum(n) for n in ("ana", "luis", "eva", "leo", "pau")}; i = await self.desplegar(doc)
+        e = {n: self.de(i, x[1])[0] for n, x in gente.items()}
+        t = (await self.ok(doc, "POST", "tareas", dict(titulo="T", recoge=True, escritorios=[x["id"] for x in e.values()], limite=time.time() + 60)))["id"]; await self.ok(doc, "POST", f"tareas/{t}/repartir"); await self.quieto()
+        for x in e.values(): (Invitado.casa / x["uuid"] / "T/Entregar/x.txt").write_text("hola")
+        await self.ok(gente["ana"][0], "POST", f"tareas/{t}/entregar", dict(escritorio=e["ana"]["id"])); await self.quieto()
+        # leo pulsa a tiempo pero apaga antes de que se copie, y no vuelve a encender hasta el día siguiente
+        Invitado.mudo.add(e["leo"]["uuid"]); await self.ok(gente["leo"][0], "POST", f"tareas/{t}/entregar", dict(escritorio=e["leo"]["id"])); await self.quieto()
+        for n in ("eva", "leo"): await self.ok(gente[n][0], "POST", f"escritorios/{e[n]['id']}/apagar"); await self.hasta(e[n]["id"], "apagado")
+        fin = time.time() - 1; self.p.a.hacer("UPDATE tareas SET limite=?", fin); self.p.a.hacer("UPDATE tarea_para SET entrega_cuando=?, entrega_pedida=?, entrega_encendido=? WHERE entrega='hecho'", fin + 40, fin - 20, fin - 100)       # la copia de ana esperó en la cola
+        self.p.a.hacer("UPDATE tarea_para SET pedida=? WHERE pide='alumno'", fin - 20); self.p.a.hacer("UPDATE escritorios SET encendido=? WHERE estado='listo'", fin - 100)
+        await self.c.tarea_tareas(); await self.quieto(); Invitado.mudo.clear(); self.c.espera.clear()
+        for n in ("eva", "leo"):        # encienden después del plazo y cambian la entrega
+            (Invitado.casa / e[n]["uuid"] / "T/Entregar/x.txt").write_text("cambiado después"); await self.ok(gente[n][0], "POST", f"escritorios/{e[n]['id']}/encender"); await self.hasta(e[n]["id"], "listo"); await self.quieto()
+        await self.c.tarea_tareas(); await self.quieto()
+        self.p.a.hacer("UPDATE tarea_para SET lote=NULL, entrega='' WHERE persona=?", gente["pau"][1])
+        await self.ok(gente["pau"][0], "POST", f"tareas/{t}/entregar", dict(escritorio=e["pau"]["id"])); await self.quieto()
+        sale = {p["nombre"]: p["como"] for p in (await self.ok(doc, "GET", f"tareas/{t}"))["personas"]}
+        self.assertEqual(sale, {"ana": "a_tiempo", "luis": "al_acabar", "eva": "tras_plazo", "leo": "tarde", "pau": "tarde"})
+        r = await doc.get(f"/api/tareas/{t}/entregas.zip")
+        with zipfile.ZipFile(io.BytesIO(await r.read())) as f: filas = [x.split(";") for x in f.read(f.namelist()[0]).decode("utf-8-sig").splitlines()[1:]]
+        self.assertEqual({x[0]: x[3] for x in filas}, {n: tareas.COMO[c] for n, c in sale.items()})
+
+    async def test_recoger_despues_no_pisa_lo_que_ya_hay(self):
+        await self.configurar(); doc, _ = await self.docente("doc", "G"); ana, a = await self.alum("ana"); luis, l = await self.alum("luis"); eva, v = await self.alum("eva"); i = await self.desplegar(doc)
+        e = {n: self.de(i, x)[0] for n, x in (("ana", a), ("luis", l), ("eva", v))}; pon = lambda n, x: (Invitado.casa / e[n]["uuid"] / "T/Entregar/x.txt").write_text(x)
+        t = (await self.ok(doc, "POST", "tareas", dict(titulo="T", recoge=True, escritorios=[x["id"] for x in e.values()], limite=time.time() + 60)))["id"]; await self.ok(doc, "POST", f"tareas/{t}/repartir"); await self.quieto()
+        for n in ("ana", "luis"): pon(n, "a su hora")
+        await self.ok(ana, "POST", f"tareas/{t}/entregar", dict(escritorio=e["ana"]["id"])); await self.quieto()
+        self.p.a.hacer("UPDATE tareas SET limite=?", time.time() - 1); await self.c.tarea_tareas(); await self.quieto()      # eva tiene la carpeta vacía
+        for n in e: pon(n, "después")
+        self.assertEqual((await self.ok(doc, "POST", f"tareas/{t}/recoger"))["hechos"], 1); await self.quieto()
+        def hay():
+            return {f["escritorio"]: (self.dir / "tareas" / t / "entregas" / f["lote"] / f["archivo"]).read_text() for f in self.p.a.todos("SELECT x.escritorio, x.lote, y.archivo FROM tarea_para x JOIN entregas y ON y.escritorio=x.escritorio AND y.tarea=x.tarea")}
+        self.assertEqual(hay(), {e["ana"]["id"]: "a su hora", e["luis"]["id"]: "a su hora", e["eva"]["id"]: "después"})
+        for n in ("ana", "luis"): self.assertEqual((await self.ped(doc, "POST", f"tareas/{t}/recoger", dict(escritorio=e[n]["id"])))[0], 409)
+        await self.quieto(); self.assertEqual(hay()[e["ana"]["id"]], "a su hora")
+        await self.ok(doc, "POST", f"tareas/{t}/recoger", dict(escritorio=e["ana"]["id"], sustituir=True)); await self.quieto(); self.assertEqual(hay()[e["ana"]["id"]], "después")
+        self.assertEqual({p["nombre"]: p["como"] for p in (await self.ok(doc, "GET", f"tareas/{t}"))["personas"]}["ana"], "tras_plazo")
+
+    async def test_volver_a_un_punto_vuelve_a_llevar_la_carpeta(self):
+        await self.configurar(); doc, _ = await self.docente("doc", "G"); ana, a = await self.alum("ana"); i = await self.desplegar(doc, False); e = self.de(i, a)[0]
+        await self.ok(doc, "POST", f"discos/{e['id']}/puntos", dict(nombre="Antes")); await self.hasta(e["id"], "apagado")
+        async def enciende(): await self.ok(ana, "POST", f"escritorios/{e['id']}/encender"); await self.hasta(e["id"], "listo"); await self.quieto()
+        await enciende(); t = (await self.ok(doc, "POST", "tareas", dict(titulo="T", recoge=True, escritorios=[e["id"]], limite=time.time() + 60)))["id"]; await self.ok(doc, "POST", f"tareas/{t}/repartir"); await self.quieto()
+        ver = lambda: self.p.a.uno("SELECT reparto, entrega FROM tarea_para"); self.assertEqual(ver()["reparto"], "hecho")
+        await self.ok(ana, "POST", f"escritorios/{e['id']}/apagar"); await self.hasta(e["id"], "apagado"); self.assertEqual(ver()["reparto"], "hecho")      # apagar no cambia nada
+        p = (await self.ok(doc, "GET", f"discos/{e['id']}"))["puntos"][0]["id"]
+        shutil.rmtree(Invitado.casa / e["uuid"]); await self.ok(ana, "POST", f"discos/{e['id']}/puntos/{p}/volver"); await self.hasta(e["id"], "apagado"); self.assertEqual(ver()["reparto"], "pendiente")
+        self.p.a.hacer("UPDATE tareas SET limite=?", time.time() - 1); await self.c.tarea_tareas(); self.assertEqual(ver(), {"reparto": "pendiente", "entrega": "pendiente"})      # aun así cuenta para el plazo
+        await enciende(); await self.quieto(); self.assertTrue((Invitado.casa / e["uuid"] / "T/Entregar").is_dir()); self.assertEqual(ver(), {"reparto": "hecho", "entrega": "vacia"})
+
     async def test_copias_que_fallan_y_caidas(self):
         await self.configurar(); doc, _ = await self.docente("doc", "G"); ana, a = await self.alum("ana"); i = await self.desplegar(doc); e = self.de(i, a)[0]; Invitado.mudo.add(e["uuid"])
         t = (await self.ok(doc, "POST", "tareas", dict(titulo="T", recoge=True, escritorios=[e["id"]])))["id"]; await self.ok(doc, "POST", f"tareas/{t}/repartir"); await self.quieto()

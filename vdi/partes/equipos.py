@@ -85,6 +85,7 @@ class Modulo(Parte):
         self.t, self.inicio = Taller(self.m), time.time()
         self.escribiendo, self.bajadas, self.progreso = set(), {}, {}
         self.mirado, self.avisados, self.pendientes = {}, {}, set()
+        self.caidos = {}                    # {servidor que se ha parado sin que nadie lo pida: cuándo volver a iniciarlo}
         self.pincel = asyncio.Semaphore(1)
         self.portadas = portal.datos / "portadas"
         self.portadas.mkdir(mode=0o700, exist_ok=True)
@@ -137,9 +138,24 @@ class Modulo(Parte):
                         self.s.encender(i)
                     except Problema as err:
                         self.a.marcar(i, e["estado"], f"No ha podido arrancar solo. {err}")
+        self.caidos.update(dict.fromkeys(faltan, 0))
+
+    def _levantar(self):
+        for i, cuando in list(self.caidos.items()):
+            e = self.a.escritorio(i)
+            if not e or not e["servidor"] or e["estado"] not in QUIETO:
+                if not e or e["estado"] != "arrancando":
+                    del self.caidos[i]
+            elif time.monotonic() > cuando and i not in self.s.ocupados:
+                self.caidos[i] = time.monotonic() + 60
+                try:
+                    self.s.encender(i)
+                except Problema as err:
+                    self.a.marcar(i, e["estado"], f"No ha podido arrancar solo. {err}")
 
     async def tarea(self):
         self._apagados()
+        self._levantar()
         for e in self.a.todos("SELECT id FROM escritorios WHERE temporal=1 AND estado='apagado' AND encendido IS NOT NULL"):
             self._quitar_temporal(e["id"])
         for m in self.a.todos("SELECT * FROM medios WHERE estado='subiendo' AND tocado<?", time.time() - 48 * 3600):
@@ -204,12 +220,19 @@ class Modulo(Parte):
         for k in ("apagar_tras", "apagar_inactivo"):
             if k in datos:
                 c[k] = minutos(datos, k)
-        if "parar_solo" in datos:           # viene del diálogo de «Preparar una clase», como texto
-            v = datos["parar_solo"]
-            c["apagar_inactivo"] = minutos({"m": int(v) if isinstance(v, str) and v.isascii() and v.isdigit() and len(v) < 6 else None}, "m")
+        if "parar_solo" in datos:
+            c["apagar_inactivo"] = self._parar_solo(datos["parar_solo"])
         c["detalle"] = texto(datos.get("detalle") or "", "la descripción", 255, vacio=True)
         c["nvram"] = self.nvram_nueva(e["id"]) if FIRMWARE[c["firmware"]] else ""
         self._guardar(e["id"], c, medios)
+
+    def _parar_solo(self, v):
+        """Viene del diálogo de «Preparar una clase», como texto."""
+        return minutos({"m": int(v) if isinstance(v, str) and v.isascii() and v.isdigit() and len(v) < 6 else None}, "m")
+
+    def antes_de_crear(self, persona, tipo, datos):
+        if tipo == "persona" and "parar_solo" in datos:     # antes de crear a nadie, no con la primera cuenta ya hecha
+            self._parar_solo(datos["parar_solo"])
 
     def _elegir_medios(self, persona, ids, ya):
         if not isinstance(ids, list) or len(ids) > MAX_MEDIOS or len(set(map(str, ids))) != len(ids):
@@ -241,6 +264,10 @@ class Modulo(Parte):
         if e["estado"] != "listo":
             self.avisados.pop(i, None)
             self.mirado.pop(i, None)
+        if e["servidor"] and e["estado"] in QUIETO and antes in ("listo", "arrancando"):
+            self.caidos.setdefault(i, time.monotonic() + 60)    # no al momento: puede estar apagándose el equipo entero
+        elif e["estado"] in ("apagando", "listo"):
+            self.caidos.pop(i, None)
         if e["estado"] == "apagado" and antes in VIVO and e["temporal"]:
             asyncio.get_running_loop().call_soon(self._quitar_temporal, i, self.s.tras_caida)
 
@@ -257,6 +284,10 @@ class Modulo(Parte):
     def al_mudar(self, de, a):
         if permisos.al_menos(a, "docente"):
             self.a.hacer("UPDATE medios SET dueno=? WHERE dueno=?", a["id"], de["id"])
+
+    def al_cambiar_categoria(self, p, nueva):
+        if p["rol"] != "admin":
+            permisos.dejar_de_compartir(self.a, "medio", "medios", p["id"], p["categoria"])
 
     def al_borrar_categoria(self, categoria):
         self.a.hacer("DELETE FROM apagados WHERE categoria=?", categoria)
@@ -322,7 +353,7 @@ class Modulo(Parte):
                 continue
             e.update(f, medios=con.get(e["id"], []), editable=docente or f["creador"] == persona["id"], propio=e["plantilla"] == SIN)
             if e["propio"]:
-                e["plantilla_nombre"] = SISTEMAS[f["so"]]["nombre"]
+                e["plantilla_nombre"] = SISTEMAS.get(f["so"], {"nombre": "Copia"})["nombre"]      # una copia de una entrega puede ser de nuestro Debian
             if e["id"] in self.avisados:
                 e["apaga"], e["apaga_por"] = self.avisados[e["id"]]
         so = {t["id"]: json.loads(t["equipo"]).get("so", "") for t in self.a.todos("SELECT id, equipo FROM plantillas WHERE equipo<>'{}'")}
@@ -668,7 +699,7 @@ class Modulo(Parte):
             raise Problema("Elige a quién pertenece.")
         if nuevo != e["dueno"]:
             for x in self.s.partes:
-                x.antes_de_crear(p, "escritorio", {"dueno": nuevo, "ram": e["ram"], "cpu": e["cpu"], "cambio": True})
+                x.antes_de_recibir(self.a.uno("SELECT * FROM personas WHERE id=?", nuevo), [e], [e] if nuevo == p["id"] else [])
             antes = self.p.dueno(e)
             self.p.cambiar_dueno(e, nuevo, p["id"])
             self.p.anotar(r, f"Pasa «{e['nombre']}» de {antes} a {self.p.dueno(self.a.escritorio(e['id']))}")

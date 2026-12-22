@@ -81,6 +81,7 @@ class Portal:
         """Todo disco apuntado está, todo disco que está tiene dueño, y ninguno se ha quedado sin su base."""
         for _ in range(100):
             hay, de = self.mios(), {x["volumen"] for t in ("escritorios", "plantillas", "puntos") for x in self.filas(f"SELECT volumen FROM {t}")}
+            de |= {v for x in self.filas("SELECT disco, disco2, nvram FROM maquinas_entregadas") for v in x.values() if v}
             sobra = {x["volumen"] for x in self.filas("SELECT volumen FROM sobrantes")}
             faltan, huerfanos = {d for d in de if not d.startswith("base-") and d != "ninguno"} - set(hay), set(hay) - de - sobra
             if not faltan and not huerfanos: break

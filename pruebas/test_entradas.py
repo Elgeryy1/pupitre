@@ -92,7 +92,7 @@ class Suelto(unittest.TestCase):
     def test_cleanpath(self):
         x224 = bytes.fromhex("030000130ee000000000000100080003000000")
         pide = lambda version=rdp_web.VERSION, x=x224: rdp_web.der(0x30, rdp_web.der(0xA0, rdp_web.entero(version)) + rdp_web.der(0xA2, rdp_web.der(12, b"10.77.0.1:22")) + rdp_web.der(0xA3, rdp_web.der(12, b"-")) + rdp_web.der(0xA6, rdp_web.der(4, x)))
-        self.assertEqual(rdp_web.peticion(pide()), x224)
+        self.assertEqual(rdp_web.peticion(pide()), (x224, "-"))
         self.assertEqual(rdp_web.negocia(x224), x224[-8:])
         self.assertEqual(rdp_web.negocia(x224[:11]), b"")
         for mala in (b"", b"\x30", b"\x30\x84\xff\xff\xff\xff", b"\x30\x80\0\0", pide(1), pide(x=b"\x03\0\0\x20" + x224[4:]), pide(x=b"GET / HTTP/1.1"), pide()[:-1], pide() + b"\0", os.urandom(200)):
@@ -409,6 +409,8 @@ class Caso(Base):
         self.assertEqual((await self.ped(self.admin, "POST", "entradas/compartir", {"escritorios": [i], "puerto": 8000}))[0], 200)
         self.assertEqual([(await abre(c, p))[0] for c, p in ((ben, 8000), (ben, 22), (eva, 8000))], [200, 404, 404])
         self.assertEqual([len((await self.ped(c, "GET", "entradas/companeros"))[1]) for c in (ana, ben, eva)], [0, 1, 0])
+        self.p.a.hacer("INSERT INTO secundarios(persona, grupo) SELECT id, 'SMX 1A' FROM personas WHERE usuario='eva'")       # un grupo secundario cuenta igual
+        self.assertEqual([(await abre(eva))[0], len((await self.ped(eva, "GET", "entradas/companeros"))[1])], [200, 1])
         x = (await self.ped(ben, "GET", f"entradas/{i}"))[1]
         self.assertNotIn("ssh", x)
         self.assertEqual((await self.ped(ben, "GET", f"entradas/{i}/puertos"))[0], 404)
@@ -433,6 +435,17 @@ class Caso(Base):
         self.assertNotRegex(propia, "unsafe-inline|'unsafe-eval'|https?:")
         self.assertEqual(resto, CABECERAS["Content-Security-Policy"])
         self.assertNotIn("wasm", resto)
+
+    def test_rdp_billete(self):
+        w, ana, ben, e, otro = rdp_web.RdpWeb(SimpleNamespace(p=None), None), {"id": 2}, {"id": 3}, {"id": "a"}, {"id": "b"}
+        b = w.dar(ana, e)
+        self.assertEqual([w.usar(b, ben, e), w.usar(b, ana, otro), w.usar("", ana, e), w.usar(b, ana, e), w.usar(b, ana, e)], [False, False, False, True, False])
+        b = w.dar(ana, e)
+        w.billetes[b] = (*w.billetes[b][:2], time.monotonic() - 1)
+        self.assertFalse(w.usar(b, ana, e))
+        l = [w.dar(ana, e) for _ in range(20)]
+        self.assertLessEqual(len(w.billetes), 5)
+        self.assertTrue(w.usar(l[-1], ana, e))
 
     async def test_rdp_permisos(self):
         await self.activar()

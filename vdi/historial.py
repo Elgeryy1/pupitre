@@ -1,5 +1,5 @@
 """Qué ha pasado y cuándo: acciones, entradas y salidas, y horas de uso de cada escritorio. Con fecha de borrado."""
-import datetime, hashlib, time
+import datetime, hashlib, time, unicodedata
 from .almacen import Problema
 from .permisos import alcance
 
@@ -54,9 +54,15 @@ def fecha(x):
     return datetime.datetime.fromtimestamp(x).strftime("%Y-%m-%d %H:%M:%S") if x else ""
 
 
+def llano(t):
+    """Para buscar sin mirar tildes ni mayúsculas. El lower() de SQLite no toca «Á» ni «Ñ»."""
+    return "".join(c for c in unicodedata.normalize("NFD", t or "") if not unicodedata.combining(c)).lower()
+
+
 class Historial:
     def __init__(self, almacen):
         self.a = almacen
+        almacen.db.create_function("llano", 1, llano, deterministic=True)
 
     # Horas de uso
     def cambio(self, e):
@@ -126,11 +132,11 @@ class Historial:
         sql = ("SELECT u.n, u.cuando, u.quien, u.que, u.llave FROM (SELECT id n, cuando, quien, que, llave, COALESCE(persona,0) id, COALESCE(rol,'admin') rol, COALESCE(categoria,'') categoria, '' grupo "
                f"FROM registro) u WHERE {donde}")
         if d.get("quien"):
-            sql += " AND instr(lower(u.quien),lower(?))>0"; args.append(d["quien"].strip())
+            sql += " AND instr(llano(u.quien),llano(?))>0"; args.append(d["quien"].strip())
         if d.get("accion"):
             sql += " AND substr(u.que||' ',1,instr(u.que||' ',' ')-1)=?"; args.append(d["accion"])
         if d.get("texto"):
-            sql += " AND instr(lower(u.que||' '||COALESCE(u.llave,'')),lower(?))>0"; args.append(d["texto"].strip())
+            sql += " AND instr(llano(u.que||' '||COALESCE(u.llave,'')),llano(?))>0"; args.append(d["texto"].strip())
         return self._pagina(sql, args, d, "u.cuando", "u.n", limite)
 
     def verbos(self, persona):
@@ -143,7 +149,7 @@ class Historial:
         sql = ("SELECT u.n, u.usuario, u.nombre, u.grupo, u.categoria, u.desde, COALESCE(u.hasta, CASE WHEN u.viva THEN NULL ELSE u.desde END) hasta, u.viva, u.direccion, u.suplente FROM "
                "(SELECT a.*, a.persona id, EXISTS(SELECT 1 FROM sesiones s WHERE s.huella=a.huella AND s.caduca>unixepoch()) viva FROM accesos a) u WHERE " + donde.replace("u.id", "u.persona"))
         if d.get("quien"):
-            sql += " AND (instr(lower(u.usuario),lower(?))>0 OR instr(lower(u.nombre),lower(?))>0)"; args += [d["quien"].strip()] * 2
+            sql += " AND (instr(llano(u.usuario),llano(?))>0 OR instr(llano(u.nombre),llano(?))>0)"; args += [d["quien"].strip()] * 2
         if d.get("grupo"):
             sql += " AND u.grupo=?"; args.append(d["grupo"])
         return self._pagina(sql, args, d, "u.desde", "u.n", limite)
