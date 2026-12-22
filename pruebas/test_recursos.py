@@ -299,6 +299,31 @@ class RedesDePracticas(Caso):
             await asyncio.sleep(0.02)
         self.assertEqual(self.p.a.todos("SELECT * FROM tarjetas"), [])
 
+    async def test_otro_programa_coge_el_puerto(self):
+        """Entre mirar si un puerto está libre y que lo use QEMU, puede cogerlo cualquiera."""
+        leo, _ = await self.docente("leo", "G")
+        n = (await self.bien(leo, "POST", "redes", dict(nombre="R", grupo="G")))["id"]
+        a = await self.crear(self.ana_id, encender=False); await self.bien(leo, "POST", f"redes/{n}/conectar", dict(escritorios=[a]))
+        def falla(veces, error="can't bind ip=127.0.0.1 to socket: Address already in use"):
+            vistos, ajenos = [], []
+            def crear(x, _):
+                vistos.append(int(ElementTree.fromstring(x).find("devices/interface/source/local").get("port")))
+                if len(vistos) <= veces:
+                    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", vistos[-1])); ajenos.append(s); self.addCleanup(s.close)
+                    raise motor.libvirt.libvirtError(error)
+            de_verdad = motor.Motor()
+            with mock.patch.object(motor.Motor, "c", mock.Mock(createXML=crear)), mock.patch.object(motor.Motor, "dominio", lambda *_: None), mock.patch.object(de_verdad, "definicion", lambda e: self.dom(e["id"])):
+                try: de_verdad.encender(self.p.a.escritorio(a))
+                except motor.libvirt.libvirtError: return vistos, False
+            return vistos, True
+        await self.bien(leo, "POST", f"recursos/escritorio/{a}/redes", dict(redes=[n]))
+        vistos, bien = falla(2)
+        self.assertTrue(bien); self.assertEqual(len(set(vistos)), 3)
+        self.assertEqual([x["puerto"] for x in self.p.a.todos("SELECT puerto FROM enchufes")], vistos[-1:])       # no queda ninguno a medias
+        self.assertEqual([x["puerto"] for x in self.r.redes.configuracion()["tarjetas"]], vistos[-1:])
+        vistos, bien = falla(9); self.assertEqual((len(vistos), bien), (3, False))          # no se insiste para siempre
+        vistos, bien = falla(9, "no hay disco"); self.assertEqual((len(vistos), bien), (1, False))         # ni con otros fallos
+
     async def test_el_conmutador_vuelve(self):
         puerto = self.p.a.ajuste("conmutador")
         self.r.redes.proceso.kill(); self.r.redes.proceso.wait()

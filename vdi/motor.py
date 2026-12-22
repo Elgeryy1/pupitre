@@ -414,13 +414,20 @@ class Motor:
         return ElementTree.tostring(raiz, encoding="unicode")
 
     def encender(self, e):
-        d = self.dominio(e["uuid"])
-        if d is None:
+        for quedan in (2, 1, 0):
+            if self.dominio(e["uuid"]) is not None:
+                return
             try:
                 self.c.createXML(ElementTree.tostring(self.definicion(e), encoding="unicode"), 0)
-            except libvirt.libvirtError:
-                if self.dominio(e["uuid"]) is None:   # sin efecto observado: el fallo es real
+                return
+            except libvirt.libvirtError as err:
+                if self.dominio(e["uuid"]) is not None:
+                    return
+                # Sin efecto observado: el fallo es real. Si otro programa ha cogido el puerto de una red de prácticas entre mirarlo y usarlo,
+                # al rehacer la definición se elige otro.
+                if not quedan or "Address already in use" not in str(err):
                     raise
+                log.warning("puerto ocupado al encender %s; se prueba con otro", e["id"])
 
     def apagar(self, identidad):
         d = self.dominio(identidad)
