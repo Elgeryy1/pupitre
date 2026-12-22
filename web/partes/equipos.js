@@ -53,14 +53,14 @@ export function nuevoEscritorio(medioElegido) {
       h("p", { class: "nota guia", "data-guia": "" }));
   }
   function ajustes() {
-    const s = desdeMedio && isos.length ? sistema() : null, antes = tocado && $("ram") ? { ram: +$("ram").value, cpu: +$("cpu").value, red: $("red").value } : {};
-    avanzado.replaceChildren(...varios([...equipo({ ...(s || {}), ...antes }), ["detalle", "Descripción", { maxlength: 255, required: false }], ["apagar_inactivo", "Pararlo si nadie lo mira durante", { opciones: tiempos() }], ...junta("campos", "nuevo")]),
+    const s = desdeMedio && isos.length ? sistema() : null, antes = tocado && $("ram") ? { ram: +$("ram").value, cpu: +$("cpu").value, red: $("red").value } : {}, detalle = $("detalle")?.value || "", uso = $("apagar_inactivo")?.value || "0";
+    avanzado.replaceChildren(...varios([...equipo({ ...(s || {}), ...antes }), ["detalle", "Descripción", { maxlength: 255, required: false, value: detalle }], ["apagar_inactivo", "Pararlo si nadie lo mira durante", { opciones: tiempos(), value: uso }], ...junta("campos", "nuevo")]),
       ...(s ? varios([[["disco_gb", "Disco, en GB", { type: "number", min: 1, max: 1024, value: s.disco }], ["disco_bus", "Conexión del disco", { opciones: BUSES, value: s.disco_bus }]], [["video", "Tarjeta gráfica", { opciones: VIDEOS, value: s.video }], ["tarjeta_red", "Tarjeta de red", { opciones: TARJETAS, value: s.tarjeta_red }]],
         ...(s.id === "win11" ? [] : [["firmware", "Arranque del equipo", { opciones: FIRMWARES, value: s.firmware }]])]) : []),
       s && s.id !== "win11" ? casilla("tpm", "Con chip de seguridad TPM 2.0", !!s.tpm) : "", s && listos().length > 1 ? h("div", {}, campo(["medio2", "Otro medio", { opciones: [["", "Ninguno"], ...listos().map((m) => [m.id, m.nombre])], ayuda: "Por ejemplo, los controladores virtio para Windows." }])) : "");
     const guia = zona.querySelector("[data-guia]");
     if (guia) guia.textContent = !s.id.startsWith("win") ? "Ábrelo en cuanto arranque y sigue el instalador. Al terminar arrancará desde su disco, sin tocar nada."
-      : `Ábrelo enseguida: el instalador pide pulsar una tecla para arrancar desde el CD.${s.id === "win11" ? " Lleva arranque seguro y TPM 2.0, como pide Windows 11." : ""} Disco y red funcionan sin controladores añadidos.`;
+      : `Ábrelo enseguida: el instalador pide pulsar una tecla para arrancar desde el CD. Si no llegas a tiempo, usa «Forzar reinicio».${s.id === "win11" ? " Lleva arranque seguro y TPM 2.0, como pide Windows 11." : ""} Disco y red funcionan sin controladores añadidos.`;
     contar();
   }
   const serie = () => { tocado = false; };        // cambiar de sistema vuelve a sus valores recomendados
