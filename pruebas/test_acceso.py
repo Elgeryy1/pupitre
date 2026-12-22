@@ -49,6 +49,11 @@ class Caso(test_portal.Caso):
     def persona(self, usuario):
         return self.p.a.uno("SELECT * FROM personas WHERE usuario=?", usuario)
 
+    async def api(self, metodo, ruta, ficha, cuerpo=None, **cab):
+        c = await self.cliente()
+        r = await c.request(metodo, "/api/" + ruta, json=cuerpo, headers={"Authorization": "Bearer " + ficha, **cab})
+        return r.status, (await r.json() if r.content_type == "application/json" else None)
+
     async def docente(self, usuario="profe", grupo="SMX 1A"):
         d = await self.bien(self.admin, "POST", "personas", dict(usuario=usuario, nombre=usuario.title(), grupo="", rol="docente"))
         self.p.a.hacer("INSERT INTO docencia VALUES(?,?)", d["id"], grupo)
@@ -494,11 +499,6 @@ class Cuentas(Caso):
         c = await self.cliente()
         est = [(await self.ped(c, "POST", "acceso/registro/mirar", dict(clave=f"AAAA{i:04}")))[0] for i in range(32)]
         self.assertEqual((est[0], est[-1]), (404, 429))
-
-    async def api(self, metodo, ruta, ficha, cuerpo=None, **cab):
-        c = await self.cliente()
-        r = await c.request(metodo, "/api/" + ruta, json=cuerpo, headers={"Authorization": "Bearer " + ficha, **cab})
-        return r.status, (await r.json() if r.content_type == "application/json" else None)
 
     async def test_claves_api(self):
         c, pid = await self.docente()

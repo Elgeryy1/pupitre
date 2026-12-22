@@ -1,5 +1,5 @@
 import { icono } from "../dibujos.js";
-import { ROL, alMenos, api, avisar, boton, cinta, confirmar, cuadro, cuando, datos, dialogo, formulario, ganchos, h, intentar, menuDe, nuevaClave, pintar, puerta, refrescar, reiniciar, repetida, vacio, yo } from "../nucleo.js";
+import { ROL, alMenos, api, avisar, boton, cinta, confirmar, cuadro, cuando, datos, dialogo, formulario, ganchos, h, intentar, junta, menuDe, nuevaClave, pintar, puerta, refrescar, reiniciar, repetida, vacio, yo } from "../nucleo.js";
 
 // Piezas de esta parte
 const POR_ROL = [["alumno", "Alumnado"], ["docente", "Docente"], ["gestor", "Gestión"], ["admin", "Administración"]];
@@ -182,6 +182,7 @@ function verApi() {
   return [cinta("API", "Maneja el portal desde tus programas"), h("div", { class: "util" }, h("p", { class: "tenue" }, "Se anulan solas si cambias tu contraseña."), h("span", { class: "hueco" }), boton("mas", "Nueva clave", null, nuevaApi)),
     !l ? cargando() : l.length ? cuadro(["Nombre", "Acaba en", "Puede", "Último uso", "Caduca", ""], l.map((k) => [h("strong", {}, k.nombre), h("code", {}, "…" + k.final), h("span", { class: "chapa", title: PERMISO[k.permiso][1] }, PERMISO[k.permiso][0]), h("span", { class: "tenue" }, cuando(k.usada)), k.caduca < Date.now() / 1000 ? h("span", { class: "chapa" }, "Caducada") : cuando(k.caduca),
       h("button", { class: "peligro", onclick: () => confirmar(`Anular «${k.nombre}»`, "Los programas que la usen dejarán de funcionar.", "Anular", async () => { await intentar(() => api("acceso/claves/" + k.id, "DELETE")); olvida("claves"); }) }, "Anular")])) : vacio("No tienes claves", "Crea una para encender una clase a una hora, sacar listados o lo que se te ocurra."),
+    junta("api"),
     h("section", { class: "grupo c0" }, h("div", { class: "titular" }, h("h2", {}, "Cómo se usa")), h("div", { class: "caja" }, h("p", {}, "Envía la clave en la cabecera ", h("code", {}, "Authorization"), ". Los datos van y vuelven en JSON. Si algo falla, la respuesta trae ", h("code", {}, "error"), " con el motivo."),
       h("pre", { tabindex: "0" }, `curl -H "Authorization: Bearer $CLAVE" ${location.origin}/api/estado\n\ncurl -H "Authorization: Bearer $CLAVE" -H "Content-Type: application/json" \\\n  -d '{"grupo": "SMX 1A", "accion": "encender"}' ${location.origin}/api/grupo`))),
     h("section", { class: "grupo c3" }, h("div", { class: "titular" }, h("h2", {}, "Todo lo que puedes pedir")), rutas ? cuadro(["", "Ruta", "Qué hace"], rutas.map((r) => [h("span", { class: "metodo " + r.metodo.toLowerCase() }, r.metodo), h("code", {}, r.ruta), h("div", { class: "explica" }, r.que)])) : cargando())];

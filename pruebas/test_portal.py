@@ -67,7 +67,7 @@ class Falso:
     def reiniciar(self, u): pass
     def listo(self, u): return self.prestos and u in self.vivos
     def limpiar_identidad(self, u): pass
-    def miniatura(self, u): return b"jpg"
+    def miniatura(self, u, ancho=560): return b"jpg"
     def pantalla(self, u): return None
 
 
