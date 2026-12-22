@@ -1,6 +1,6 @@
 .extras{display:contents}
 .con-enlace{padding:.2rem .4rem}.con-enlace .ico{width:16px;height:16px}
-.copia{display:flex;gap:.5rem;margin:.8rem 0 .4rem}.ajustes-v{max-width:760px}.ajustes-v h2:not(:first-child){margin-top:1.6rem}.ajuste{padding:.5rem 0;border-bottom:1px solid var(--linea)}.ajuste label{margin:0}.ajuste p{margin:.15rem 0 0 1.85rem}.ajustes-v select{max-width:340px}
+.copia{display:flex;gap:.5rem;margin:.8rem 0 .4rem}.ajustes-v{max-width:760px}.ajustes-v h2:not(:first-child){margin-top:1.6rem}.ajuste-v{padding:.5rem 0;border-bottom:1px solid var(--linea)}.ajuste-v label{margin:0}.ajuste-v p{margin:.15rem 0 0 1.85rem}.ajustes-v select{max-width:340px}
 /* Consola */
 body.consola{position:relative}.barra .ico{width:18px;height:18px}.barra button[aria-expanded=true],.barra button[aria-pressed=true]{background:#ffffff33}
 .sonido{display:inline-flex;align-items:center;gap:.4rem}.sonido input{width:86px;min-height:0;padding:0;border:0;background:none;accent-color:#61bdb2}

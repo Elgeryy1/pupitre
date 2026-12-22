@@ -256,7 +256,7 @@ function editarProveedor(tipo, p) {
       q.after(plegar(f, "Sacar el grupo o la categoría de un atributo", ["grupo_atributo", "categoria_atributo"], a.grupo_atributo || a.categoria_atributo));
     } });
 }
-const elegirProveedor = () => { const d = dialogo("Añadir una forma de entrar", h("div", { class: "elige" }, [["ldap", "Usuario y contraseña del directorio del centro. Usa el mismo formulario de entrada."], ["google", "Cuentas de Google, solo las de los dominios que digas."], ["oidc", "Keycloak, Microsoft Entra, Authentik y otros."], ["saml", "Portales educativos y proveedores que usan SAML."]].map(([t, x]) => h("button", { class: "suave", onclick: () => { d.close(); editarProveedor(t); } }, h("strong", {}, TIPO[t]), h("span", { class: "tenue" }, x)))),
+const elegirProveedor = () => { const d = dialogo("Añadir una forma de entrar", h("div", { class: "elige-forma" }, [["ldap", "Usuario y contraseña del directorio del centro. Usa el mismo formulario de entrada."], ["google", "Cuentas de Google, solo las de los dominios que digas."], ["oidc", "Keycloak, Microsoft Entra, Authentik y otros."], ["saml", "Portales educativos y proveedores que usan SAML."]].map(([t, x]) => h("button", { class: "suave", onclick: () => { d.close(); editarProveedor(t); } }, h("strong", {}, TIPO[t]), h("span", { class: "tenue" }, x)))),
   h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cancelar"))); };
 function probar(p) {
   if (p.tipo !== "ldap") return api(`acceso/proveedores/${p.id}/probar`, "POST").then((r) => avisar(r.bien), (e) => avisar(e.message, true));

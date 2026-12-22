@@ -46,7 +46,7 @@ with sync_playwright() as pw:
     expect(a.locator("dialog [role=alert]")).to_be_visible(); foto(a, "03-medio-red"); ok("explica que no baja de la red local", "internet" in a.locator("dialog [role=alert]").inner_text())
     a.get_by_text("Desde este equipo").click(); a.get_by_label("Nombre", exact=True).fill(""); a.get_by_label("Archivo").set_input_files(ISO); ok("propone el nombre del archivo", a.get_by_label("Nombre", exact=True).input_value() == "prueba")
     a.get_by_label("Nombre", exact=True).fill("Debian de prueba"); freno(4_000_000); a.get_by_role("button", name="Añadir", exact=True).click()
-    expect(a.locator(".avance progress")).to_be_visible(); a.wait_for_timeout(5000); foto(a, "04-subiendo"); v = a.locator(".avance progress").evaluate("e => e.value"); ok("la barra avanza", 0 < v < 66e6, f"{v / 1e6:.0f} MB")
+    expect(a.locator(".avance-medio progress")).to_be_visible(); a.wait_for_timeout(5000); foto(a, "04-subiendo"); v = a.locator(".avance-medio progress").evaluate("e => e.value"); ok("la barra avanza", 0 < v < 66e6, f"{v / 1e6:.0f} MB")
     a.get_by_role("button", name="Detener").click(); a.wait_for_timeout(2500); n1 = sql("SELECT recibido FROM medios")[0]["recibido"]; ok("al detener se conserva lo subido", n1 > 0, f"{n1 / 1e6:.0f} MB"); foto(a, "05-detenida")
     a.get_by_role("button", name="Continuar").click(); a.wait_for_timeout(4000); a.on("dialog", lambda x: x.accept()); a.reload(); expect(a.get_by_text("Sin terminar")).to_be_visible(); a.wait_for_timeout(1500)
     n2 = sql("SELECT recibido FROM medios")[0]["recibido"]; ok("recargar a mitad tampoco pierde lo subido", n2 >= n1, f"{n2 / 1e6:.0f} MB"); freno(-1)

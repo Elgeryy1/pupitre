@@ -31,7 +31,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Un punto de recuperación guarda el disco principal, no el segundo. Una copia de seguridad no guarda el TPM: en un Windows con BitLocker, ten a mano su clave.
 - Hasta 16 GB de memoria repartidos entre los escritorios en marcha, unos 8 de 2 GB. Se cambia en `vdi-portal.service`.
 - En móvil o tableta funciona con teclado táctil y teclas especiales, probado solo en un móvil simulado.
-- El alumnado empieza con 3 escritorios propios, 2 en marcha, 4 procesadores, 8 GB y 200 GB de disco elegido. Se cambia en «Personas». Ningún disco pasa de 200 GB («Almacenaje»).
+- El alumnado empieza con 3 escritorios propios, 2 en marcha, 4 procesadores, 8 GB y 200 GB de disco ampliado o añadido. Se cambia en «Personas». Ningún disco pasa de 200 GB («Almacenaje»).
 - Con menos de 5 GB libres en el servidor no se enciende ni se crea nada.
 - Las copias de seguridad vienen desactivadas y, de fábrica, van al mismo servidor: pon otra carpeta, en otro disco, en «Copias de seguridad».
 - La persona que usa un escritorio es administradora dentro de él.

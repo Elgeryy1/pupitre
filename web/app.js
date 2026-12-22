@@ -202,7 +202,10 @@ async function verFotos() {
 conectar({ refrescar: actualizar, pintar: repintar, caducar: iniciar });
 addEventListener("hashchange", () => { tope = PAGINA; if (!yo) return; vistaActual().al_entrar?.(); if (yo && datos) { pintar(true); scrollTo(0, 0); } });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refrescar(); });
-document.addEventListener("click", (ev) => { for (const d of document.querySelectorAll("details.menu[open]")) if (!d.contains(ev.target)) d.open = false; });
+document.addEventListener("click", (ev) => { for (const d of document.querySelectorAll("details.menu[open]")) if (!d.contains(ev.target)) d.open = false;
+  const m = ev.target.closest?.("details.menu > summary")?.parentElement;        // que un menú largo no quede cortado al pie
+  if (m) requestAnimationFrame(() => m.open && m.querySelector(":scope > div")?.scrollIntoView({ block: "nearest" }));
+});
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") for (const d of document.querySelectorAll("details.menu[open]")) { d.open = false; d.querySelector("summary").focus(); }
   if (ev.key === "/" && !ev.target.closest("input,textarea,select,dialog")) { const b = app.querySelector("[data-k=busca]"); if (b) { ev.preventDefault(); b.focus(); } }

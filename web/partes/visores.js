@@ -49,7 +49,7 @@ async function enlace(e) {
 // Lo que permite administración en todo el portal
 ganchos.vistas.push({ id: "visores", titulo: "Visores", icono: "abrir", rol: "admin", seccion: "Gestión", orden: 60, ver: () => {
   const g = datos.visores, pon = (d) => intentar(() => api("ajustes/visores", "POST", d), "Guardado.");
-  const marca = (k, t, sub, puede = true) => h("div", { class: "ajuste" }, h("label", { class: "casilla" }, h("input", { type: "checkbox", "data-k": "v-" + k, checked: g[k] && puede, disabled: !puede, onchange: async (ev) => { await pon({ [k]: ev.target.checked }); pintar(); } }), t), h("p", { class: "tenue" }, puede ? sub : "Falta indicar su puerto en el servicio del portal. " + sub));
+  const marca = (k, t, sub, puede = true) => h("div", { class: "ajuste-v" }, h("label", { class: "casilla" }, h("input", { type: "checkbox", "data-k": "v-" + k, checked: g[k] && puede, disabled: !puede, onchange: async (ev) => { await pon({ [k]: ev.target.checked }); pintar(); } }), t), h("p", { class: "tenue" }, puede ? sub : "Falta indicar su puerto en el servicio del portal. " + sub));
   return [cinta("Visores", "Cómo se abren los escritorios en todo el portal"), h("div", { class: "caja ajustes-v" },
     h("h2", {}, "Formas de abrir"), marca("navegador", "En el navegador", "Sin instalar nada. Lo normal en clase."), marca("programa", "Programa de escritorio (SPICE)", "Con virt-viewer: varias pantallas, sonido y USB.", g.puede_programa),
     marca("rdp", "Escritorio remoto (RDP)", "Para escritorios con Windows o Linux con xrdp. Se activa en cada escritorio.", g.puede_rdp), marca("enlaces", "Enlaces directos", "Entrar en un escritorio sin cuenta. Si los desactivas, los que hay dejan de valer; si vuelves a activarlos, valen otra vez."),

@@ -11,7 +11,7 @@ dialog.ancha{width:min(680px,calc(100vw - 2rem))}
 .caja .plegable{margin-top:.6rem;color:var(--tinta)}
 .destinos{max-height:13rem;overflow:auto}.destinos .casilla{margin:.4rem 0}
 .regla{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) 38px;gap:.5rem;margin:.5rem 0;align-items:center}
-.elige{display:grid;gap:.6rem;margin-top:1rem}.elige button{display:grid;justify-content:stretch;text-align:left;white-space:normal;gap:.1rem;padding:.8rem 1rem}.elige .tenue{font-weight:500}
+.elige-forma{display:grid;gap:.6rem;margin-top:1rem}.elige-forma button{display:grid;justify-content:stretch;text-align:left;white-space:normal;gap:.1rem;padding:.8rem 1rem}.elige-forma .tenue{font-weight:500}
 .copiar{border:0;padding:0;gap:.3rem;margin-bottom:0}
 code.largo{display:block;overflow-wrap:anywhere;padding:.5rem .7rem;user-select:all}
 .clave-grande{font:700 clamp(2rem,9vw,3.6rem)/1.2 ui-monospace,Consolas,monospace;text-align:center;letter-spacing:.06em;background:var(--suave);border-radius:12px;padding:1.2rem .5rem;user-select:all}
