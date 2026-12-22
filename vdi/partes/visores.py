@@ -333,7 +333,7 @@ class Modulo(Parte):
         os.close(await self.abrir_grafico(e, "spice"))      # la máquina lo admite: mejor saberlo ahora que al abrir el archivo
         ficha = self.nuevo_paso("programa", r, e)
         lineas = ["[virt-viewer]", "type=spice", f"host=pupitre-{ficha}", "port=5900", f"proxy=http://{self.servidor(r)}:{self.puertos['programa']}", "password=pupitre", "delete-this-file=1",
-                  f"title={limpio(e['nombre'])}", f"enable-usbredir={int(self.general()['usb'] and 'usb' not in self.s.sin(e['id']))}", "enable-usb-autoshare=0", "toggle-fullscreen=shift+f11", "release-cursor=shift+f12", "secure-attention=ctrl+alt+end", ""]
+                  f"title={' - '.join(filter(None, [limpio(e['nombre']), *(limpio(x.rotulo(e['id'])) for x in self.p.partes)]))}", f"enable-usbredir={int(self.general()['usb'] and 'usb' not in self.s.sin(e['id']))}", "enable-usb-autoshare=0", "toggle-fullscreen=shift+f11", "release-cursor=shift+f12", "secure-attention=ctrl+alt+end", ""]
         return web.json_response({"nombre": archivo(e["nombre"]) + ".vv", "tipo": "application/x-virt-viewer", "contenido": "\n".join(lineas)})
 
     async def rdp(self, r):

@@ -44,6 +44,7 @@ class Parte:
     def al_usar(self, persona, e, que): pass            # que: ver, abrir (la pantalla), enlace (con uno directo), seguir (ya dentro), cambiar, borrar o el nombre de la acción (encender, restaurar…)
     def quita(self, i): return {}                       # {qué: por qué no} de lo que el escritorio i no tiene ahora. Se pregunta a menudo: barato y sin base de datos.
                                                         # portapapeles, sonido, usb, archivos, programa, rdp, enlace, paradas (que lo pare el portal) o cambios (restaurar, borrar, editar…)
+    def rotulo(self, i): return ""                      # algo que quien abre el escritorio i con un programa debe ver siempre: va en el título de la ventana
     def manda(self, c): return True                     # ¿llegan a la máquina el teclado y el ratón de esa pantalla abierta? (web.Conexion)
     def al_abrir_pantalla(self, c): pass
     def al_cerrar_pantalla(self, c): pass
