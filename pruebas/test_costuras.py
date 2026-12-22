@@ -54,6 +54,17 @@ class Datos(Base):
             self.m.vivos.discard(self.p.a.escritorio(i)["uuid"]); await self.p.s.conciliar(); await asyncio.sleep(.3)
             self.assertEqual((self.p.a.escritorio(i) or {}).get("estado"), "papelera" if caida else None); self.assertFalse(self.p.s.tras_caida)
 
+    async def test_un_temporal_que_se_cae_va_a_la_papelera(self):
+        a = self.cuenta("ana"); self.p.s.tras_caida = False
+        for final, queda in ((False, "papelera"), (True, None)):
+            i = await self.crear(a, ram=1024, encender=True, temporal=True); await self.hasta(i, "listo"); u = self.p.a.escritorio(i)["uuid"]
+            self.m.finales = {u: final}; self.m.vivos.discard(u); await self.p.s.conciliar(); await asyncio.sleep(.3)
+            self.assertEqual((self.p.a.escritorio(i) or {}).get("estado"), queda)
+        i = await self.crear(a, ram=1024, encender=True, temporal=True); await self.hasta(i, "listo"); u = self.p.a.escritorio(i)["uuid"]
+        self.m.finales = {u: None}; self.m.vivos.discard(u); await self.p.s.conciliar(); await asyncio.sleep(.3)
+        self.assertEqual(self.p.a.escritorio(i)["estado"], "apagado")          # aún no se sabe: espera al aviso
+        await asyncio.sleep(2.2); self.assertEqual(self.p.a.escritorio(i)["estado"], "papelera")
+
     async def test_insiste_si_el_sistema_no_atiende_al_apagado(self):
         a = self.cuenta("ana"); i = await self.crear(a, ram=1024, encender=True)
         await self.hasta(i, "listo"); e, veces, reloj = self.p.a.escritorio(i), [], [100.0]

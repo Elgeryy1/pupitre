@@ -7,6 +7,28 @@ from .foto_vnc import fotografiar
 
 libvirt.registerErrorHandler(lambda *_: None, None)
 log = logging.getLogger("vdi")
+_avisos = threading.Lock()
+
+
+def atender_avisos():
+    """Un solo hilo por proceso recoge los avisos de libvirt. Tiene que estar en marcha antes de abrir la conexión que los pide."""
+    with _avisos:
+        if atender_avisos.hilo:
+            return
+        libvirt.virEventRegisterDefaultImpl()
+
+        def sin_parar():
+            while True:
+                try:
+                    libvirt.virEventRunDefaultImpl()
+                except libvirt.libvirtError:
+                    log.exception("avisos de libvirt")
+                    time.sleep(1)
+        atender_avisos.hilo = threading.Thread(target=sin_parar, name="avisos-libvirt", daemon=True)
+        atender_avisos.hilo.start()
+
+
+atender_avisos.hilo = None
 # Red y filtro propios en las instancias de prueba, para no tocar los del portal en uso.
 POZO, RED, FILTRO = "vdi", os.environ.get("VDI_RED", "vdi"), os.environ.get("VDI_FILTRO", "vdi-alumno")
 CARPETA = "/var/lib/libvirt/images/vdi"
@@ -112,6 +134,7 @@ class Motor:
     def __init__(self, prefijo="vdi"):
         self.prefijo, self._c, self._cerrojo = prefijo, None, threading.Lock()
         self.adornos = []                   # cada parte puede retocar aquí el XML del dominio
+        self._finales = {}                  # uuid: si su último final fue un apagado (True) o se cayó (False)
         self._capas = threading.Lock()      # crear una capa y borrar un disco no se cruzan
 
     @property
@@ -123,8 +146,21 @@ class Motor:
                     return self._c
             except libvirt.libvirtError:
                 pass
+            atender_avisos()
             self._c = libvirt.open("qemu:///system")
+            self._c.domainEventRegisterAny(None, libvirt.VIR_DOMAIN_EVENT_ID_LIFECYCLE, self._aviso, None)
             return self._c
+
+    def _aviso(self, c, d, que, detalle, _):
+        if que == libvirt.VIR_DOMAIN_EVENT_STARTED:
+            self._finales.pop(d.UUIDString(), None)
+        elif que == libvirt.VIR_DOMAIN_EVENT_STOPPED and d.name().startswith(self.prefijo + "-"):
+            self._finales[d.UUIDString()] = detalle in (libvirt.VIR_DOMAIN_EVENT_STOPPED_SHUTDOWN, libvirt.VIR_DOMAIN_EVENT_STOPPED_DESTROYED)
+
+    def final(self, identidad):
+        """Cómo acabó la última vez: True, la apagaron desde dentro o desde aquí; False, se cayó; None, no se sabe.
+        Las máquinas son de un solo arranque: al pararse, libvirt ya no guarda el motivo."""
+        return self._finales.get(identidad)
 
     # Preparación: solo crea lo que falta y nunca cambia recursos ajenos
     def preparar(self):

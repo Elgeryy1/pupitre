@@ -48,6 +48,13 @@ def main():
     db.close(); P("POST", f"escritorios/{a}/restaurar"); time.sleep(.5); P.hasta(a, "apagado")
     ok("restaurar no se queda con el disco a medias", bool(P.m.volumen(P.e(a)["volumen"])["base"])); P.encender(a); ok("y arranca de cero", P.vm(a, "ls /home/alumno/nota 2>/dev/null") == "")
 
+    print("— Uno de usar y tirar: apagado desde dentro y desde el portal")
+    for nombre in ("Apagado", "Parado"):
+        d = P("POST", "escritorios", dict(nombre=nombre, dueno=1, plantilla="debian13xfce", ram=1024, cpu=2, red="internet", encender=True, temporal=True))["id"]
+        P.hasta(d, "listo"); vol = P.e(d)["volumen"]
+        P.vm(d, "systemd-run --on-active=1 systemctl poweroff") if nombre == "Apagado" else P("POST", f"escritorios/{d}/apagar")
+        ok(f"{nombre}: se elimina con su disco", ra.cuando(lambda: not P.filas("SELECT 1 FROM escritorios WHERE id=?", d) and vol not in P.mios()), str(P.filas("SELECT estado FROM escritorios WHERE id=?", d)))
+
     print("— Un servidor que se cae")
     P("POST", f"equipos/{a}", dict(servidor=True)); t = time.time(); P.m.forzar(u); P.hasta(a, "apagado"); P.hasta(a, "arrancando", limite=120); P.hasta(a, "listo"); ok("vuelve solo", True, f"{time.time()-t:.0f} s")
     P("POST", f"escritorios/{a}/apagar"); P.hasta(a, "apagado"); time.sleep(80); ok("si lo para alguien, parado se queda", P.e(a)["estado"] == "apagado"); P.coherente("al acabar")

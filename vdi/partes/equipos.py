@@ -292,16 +292,21 @@ class Modulo(Parte):
     def al_borrar_categoria(self, categoria):
         self.a.hacer("DELETE FROM apagados WHERE categoria=?", categoria)
 
-    def _quitar_temporal(self, i, caida=False):
+    def _quitar_temporal(self, i, caida=False, espera=True):
         e = self.a.escritorio(i)
         if e and e["temporal"] and e["estado"] == "apagado":
+            final = self.s.m.final(e["uuid"])
+            if final is None and not caida and espera:      # el aviso de libvirt puede llegar un momento después
+                asyncio.get_running_loop().call_later(2, self._quitar_temporal, i, False, False)
+                return
+            caida = caida or not final                      # solo se elimina si consta que lo apagaron
             try:
                 self.s.libre(i)
-                if caida:                       # un corte de luz no es «ya he terminado»: que se pueda recuperar
+                if caida:                       # un corte de luz o una caída no es «ya he terminado»: que se pueda recuperar
                     self.s.borrar(i)
                 else:
                     self.s.borrar_del_todo(i)   # sin pasar por la papelera: para eso es temporal
-                self.a.anotar("portal", f"Elimina el escritorio temporal «{e['nombre']}»")
+                self.a.anotar("portal", f"Lleva a la papelera el escritorio temporal «{e['nombre']}», que no se apagó bien" if caida else f"Elimina el escritorio temporal «{e['nombre']}»")
             except Problema:
                 pass                        # ocupado: lo recoge la siguiente vuelta
 
