@@ -197,6 +197,68 @@ class Permisos(test_portal.Caso):
         await self.bien(c, "acceso/correo/confirmar", dict(ficha=g))
         await self.bien(c, "acceso/recuperar/poner", dict(ficha=f, nueva="otra clave larga")); self.assertEqual(await self.intenta(c, "ana", "otra clave larga"), 200)
 
+    # Límites al cambiar de manos
+    async def parado(self, dueno, gigas=0):
+        i = await self.crear(dueno, ram=1024, encender=False); await self.hasta(i, "apagado")
+        self.p.a.hacer("UPDATE escritorios SET disco2_gb=?, creador=dueno WHERE id=?", gigas, i)
+        return i
+
+    async def test_el_disco_se_mira_al_cambiar_de_dueno(self):
+        a, b, c = self.cuenta("ana", grupo="G"), self.cuenta("eva", grupo="G"), self.cuenta("leo", grupo="H")
+        i, _ = await self.parado(a, 40), await self.parado(c, 40)
+        self.limite("grupo", "general/H", disco=50)
+        self.assertIn("50 GB", await self.mal(self.admin, f"equipos/{i}/dueno", 409, dict(dueno=c)))
+        self.limite("grupo", "general/G", disco=40, escritorios=1)
+        await self.bien(self.admin, f"equipos/{i}/dueno", dict(dueno=b))                # dentro del grupo no se gana nada: cabe aunque esté lleno
+        self.assertEqual(self.p.a.escritorio(i)["dueno"], b)
+
+    async def test_el_disco_se_mira_al_mudar_una_cuenta(self):
+        vieja, a = await self.entra("vieja", "alumno", "G"); nueva, b = await self.entra("nueva", "alumno", "H")
+        i, j = await self.parado(a, 40), await self.parado(b, 40)
+        k = (await self.bien(vieja, "acceso/mudanza/salida", dict(clave=CLAVE)))["codigo"]
+        self.x.cuotas.guardar("persona", str(b), dict(disco=50))
+        self.assertIn("50 GB", await self.mal(nueva, "acceso/mudanza/entrada", 409, dict(codigo=k))); self.assertEqual(self.p.a.escritorio(i)["dueno"], a)
+        self.p.a.hacer("UPDATE escritorios SET creador=1 WHERE id=?", i)                 # se lo dio su docente: no gasta su cuota, pero sí la del grupo
+        self.limite("grupo", "general/H", disco=79)
+        self.assertIn("79 GB", await self.mal(nueva, "acceso/mudanza/entrada", 409, dict(codigo=k)))
+        self.limite("grupo", "general/H", disco=80); await self.bien(nueva, "acceso/mudanza/entrada", dict(codigo=k)); self.assertEqual(self.p.a.escritorio(i)["dueno"], b)
+
+    async def test_borrar_una_cuenta_no_reparte_lo_que_no_cabe(self):
+        a, b = self.cuenta("ana", grupo="G"), self.cuenta("eva", grupo="H")
+        for _ in range(2): await self.parado(a, 10)
+        for lim, dice in ((dict(escritorios=1), "máximo"), (dict(disco=19), "19 GB")):
+            self.limite("grupo", "general/H", **lim)
+            self.assertIn(dice, await self.mal(self.admin, f"personas/{a}/borrar", 409, dict(destino=b)))
+            self.assertEqual((len(self.p.a.todos("SELECT 1 FROM escritorios WHERE dueno=?", a)), self.fila(a)["activa"]), (2, 1))        # ni uno, ni la baja
+        self.limite("grupo", "general/H", escritorios=2, disco=20)
+        await self.bien(self.admin, f"personas/{a}/borrar", dict(destino=b)); self.assertEqual(len(self.p.a.todos("SELECT 1 FROM escritorios WHERE dueno=?", b)), 2)
+
+    # Lo que dice el directorio
+    async def directorio(self, **aj):
+        self.p.a.ajustar("direccion", "https://portal.test")
+        i = (await self.bien(self.admin, "acceso/proveedores", dict(tipo="oidc", nombre="Centro", activo=True, secreto="x", ajustes=dict(
+            emisor="https://id.centro.test", cliente="c", alta=True, recalcular=True, rol="alumno", campo_grupos="groups", **aj))))["id"]
+        return self.acc.proveedor(i)
+
+    async def llega(self, v, usuario, *grupos, **mas):
+        return await self.acc.reconocer(v, dict(externo=usuario, usuario=usuario, nombre=usuario.title(), correo="", correo_fiable=False, grupos=list(grupos), atributos=mas))
+
+    async def test_el_directorio_no_pasa_el_maximo_de_personas(self):
+        c = (await self.bien(self.admin, "categorias", dict(nombre="Otra")))["id"]
+        v = await self.directorio(reglas=[dict(valor=g.lower(), grupo=g) for g in ("G1", "G2")], categoria_atributo="centro")
+        aqui, alli = dict(centro=["General"]), dict(centro=["Otra"])
+        p = await self.llega(v, "ana", "g1", **aqui); self.cuenta("eva", grupo="G2"); self.secundario(p["id"], "G2", "G3")
+        self.limite("grupo", "general/G2", personas=1)
+        self.assertEqual((await self.llega(v, "ana", "g2", **aqui))["grupo"], "G1")                      # no cabe: entra y sigue donde estaba
+        self.assertIn("máximo de 1", self.p.a.uno("SELECT * FROM registro ORDER BY id DESC")["que"])
+        self.limite("categoria", c, personas=0)
+        with self.assertRaisesRegex(Problema, "máximo de 0"): await self.llega(v, "ana", "g1", **alli)     # a otra categoría sin sitio, no entra: en la de antes ya no debería estar
+        self.assertIn("máximo de 0", self.p.a.uno("SELECT * FROM registro ORDER BY id DESC")["que"])
+        self.assertEqual(self.p.a.uno("SELECT categoria c FROM personas WHERE id=?", p["id"])["c"], "general")
+        self.limite("grupo", "general/G2", personas=2)
+        self.assertEqual((await self.llega(v, "ana", "g2", **aqui))["grupo"], "G2")
+        self.assertEqual(self.p.a.todos("SELECT grupo FROM secundarios WHERE persona=?", p["id"]), [dict(grupo="G3")])     # el suyo ya no es también secundario
+
 
 for _n in dir(test_portal.Caso):            # las suyas ya se pasan en su archivo
     if _n.startswith("test_"):

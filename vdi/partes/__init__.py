@@ -17,6 +17,7 @@ class Parte:
     def rutas(self): return []                          # lista de web.get/post/…; envuelve cada función con web.solo(rol, f)
     def estado(self, persona, res): pass                # añade datos a GET /api/estado (se pide cada 1-3 s: que sea barato)
     def antes_de_crear(self, persona, tipo, datos): pass    # tipo: escritorio, plantilla, medio, despliegue, persona
+    def antes_de_recibir(self, nuevo, es, propios): pass    # escritorios que ya existen y van a ser de «nuevo», todos o ninguno; propios: los que contarán como suyos y no como dados
     def al_crear(self, persona, e, datos): pass         # escritorio recién apuntado, antes de crear su disco. datos = petición completa
     def antes_de_editar(self, persona, e, cambios): pass    # escritorio con ram, cpu, red… distintos: cuotas
     def antes_de_encender(self, e): pass                # cuotas, reservas, mantenimiento

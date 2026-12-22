@@ -351,9 +351,9 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         d, a = await cuerpo(r), r[PERSONA]
         with self.transaccion():                # si algo lo impide, el código se conserva y no se mueve nada
             de, es, ps = self._origen(r, d, usar=True)
+            for x in self.p.partes:
+                x.antes_de_recibir(a, es, [e for e in es if e["creador"] == de["id"]])
             for e in es:
-                for x in self.p.partes:
-                    x.antes_de_crear(a, "escritorio", {"dueno": a["id"], "ram": e["ram"], "cpu": e["cpu"], "mudanza": True})
                 self.a.hacer("UPDATE escritorios SET dueno=?, creador=CASE WHEN creador=? THEN ? ELSE creador END WHERE id=?", a["id"], de["id"], a["id"], e["id"])
                 self.p.por_nombre["visores"].quitar_enlace(e["id"])
             for p in ps:

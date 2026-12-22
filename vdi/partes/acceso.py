@@ -277,6 +277,14 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
             p = self.a.uno("SELECT * FROM personas WHERE id=?", pid)
             self.a.anotar(p["usuario"], f"Cuenta creada al entrar con {v['nombre']} ({rol})")
         elif cfg["recalcular"]:
+            if (cat, grupo) != (p["categoria"], p["grupo"]):
+                try:
+                    self.p.por_nombre["personas"].cuotas.personas(cat, grupo, solo_grupo=cat == p["categoria"])
+                except Problema as err:
+                    self.a.anotar(p["usuario"], f"{v['nombre']} no puede pasar su cuenta a {cat}, {grupo or 'sin grupo'}. {err}")
+                    if cat != p["categoria"]:       # donde estaba ya no le toca: como a una cuenta nueva sin sitio, se le dice y no entra
+                        raise
+                    grupo = p["grupo"]              # otro grupo de los suyos: sigue donde estaba hasta que haya sitio
             with self.transaccion():
                 if p["rol"] == "admin" and rol != "admin" and not self.a.uno("SELECT 1 FROM personas WHERE rol='admin' AND activa=1 AND id<>?", p["id"]):
                     rol = "admin"           # quitar el último admin dejaría el portal sin nadie que lo gestione
@@ -286,6 +294,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
                     if rol != "docente":
                         self.a.hacer("DELETE FROM docencia WHERE persona=?", p["id"])
                     self.a.hacer("UPDATE personas SET rol=?, categoria=?, grupo=? WHERE id=?", rol, cat, grupo, p["id"])
+                    self.a.hacer("DELETE FROM secundarios WHERE persona=? AND grupo=?", p["id"], grupo)
                     self.a.anotar(p["usuario"], f"{v['nombre']} cambia su cuenta: {rol}, {cat}, {grupo or 'sin grupo'}")
                 self._docencia(p["id"], rol, docencia)
             p = self.a.uno("SELECT * FROM personas WHERE id=?", p["id"])

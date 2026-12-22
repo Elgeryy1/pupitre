@@ -684,7 +684,7 @@ class Modulo(Parte):
             raise Problema("Elige a quién pertenece.")
         if nuevo != e["dueno"]:
             for x in self.s.partes:
-                x.antes_de_crear(p, "escritorio", {"dueno": nuevo, "ram": e["ram"], "cpu": e["cpu"], "cambio": True})
+                x.antes_de_recibir(self.a.uno("SELECT * FROM personas WHERE id=?", nuevo), [e], [e] if nuevo == p["id"] else [])
             antes = self.p.dueno(e)
             self.p.cambiar_dueno(e, nuevo, p["id"])
             self.p.anotar(r, f"Pasa «{e['nombre']}» de {antes} a {self.p.dueno(self.a.escritorio(e['id']))}")

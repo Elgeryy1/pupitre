@@ -107,6 +107,15 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         elif tipo in cuotas.TABLAS and persona and not (tipo == "medio" and datos.get("medio")):     # con «medio» es uno ya apuntado del que se acaba de saber el tamaño
             self.cuotas.crear(cuotas.TABLAS[tipo], persona)
 
+    def antes_de_recibir(self, nuevo, es, propios):
+        if self.de_baja("persona", nuevo["id"]):
+            raise Problema(f"La cuenta de {nuevo['nombre']} se está eliminando. Espera un momento.", 409)
+        if es:
+            self.cuotas.recibir(nuevo, es, propios, self.fila(es[0]["dueno"]))
+
+    def fila(self, pid):
+        return self.a.uno("SELECT * FROM personas WHERE id=?", pid)
+
     def antes_de_editar(self, persona, e, cambios):
         mas = cambios["disco"] - max(e["disco"], e["disco_gb"]) if "disco" in cambios else cambios.get("disco2_gb", 0)
         self.cuotas.disco(self.a.uno("SELECT * FROM personas WHERE id=?", e["dueno"]), mas, e["creador"] == e["dueno"])
@@ -498,6 +507,8 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         if t is not None:                   # sus escritorios pasan a otra cuenta
             if type(t) is not int or t == p["id"] or not permisos.alcanza(self.a, yo, t) or self.de_baja("persona", t):
                 raise Problema("Elige a quién pasan sus escritorios.")
+            for x in self.p.partes:         # antes de mover ninguno: o caben todos o no se toca nada
+                x.antes_de_recibir(self.fila(t), es, es if t == yo["id"] else [])
             for e in es:
                 self.p.cambiar_dueno(e, t, yo["id"])
                 self.historial.otro_dueno({**e, "dueno": t})
