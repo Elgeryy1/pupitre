@@ -1,0 +1,23 @@
+.assignsubmission_pupitre-receipt > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+}
+
+.assignsubmission_pupitre-receipt dt {
+    min-width: 8.5rem;
+    font-weight: 600;
+}
+
+.assignsubmission_pupitre-receipt dd {
+    margin-bottom: 0.25rem;
+}
+
+.assignsubmission_pupitre-receipt summary {
+    cursor: pointer;
+}
+
+#fgroup_id_pupitre_desktops .form-check,
+#fgroup_id_pupitre_desktops label {
+    align-items: flex-start;
+}

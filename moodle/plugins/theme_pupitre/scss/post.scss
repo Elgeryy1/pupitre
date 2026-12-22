@@ -1,0 +1,168 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+@font-face {
+    font-family: Montserrat;
+    src: url([[font:theme|montserrat.woff2]]) format("woff2");
+    font-weight: 100 900;
+    font-display: swap;
+}
+
+// Bar at the top.
+.navbar.fixed-top {
+    background-color: $pupitre-bar !important; /* stylelint-disable-line declaration-no-important */
+    border-bottom: 1px solid $pupitre-line;
+    box-shadow: none;
+
+    .primary-navigation .navigation .nav-link {
+        font-weight: 600;
+    }
+
+    .navbar-brand .logo {
+        max-height: 38px;
+    }
+}
+
+// Cards and boxes, on cream paper.
+#page.drawers .main-inner,
+.pagelayout-login .login-container {
+    border-radius: $border-radius-lg;
+}
+
+.card,
+.activity-item:not(.activityinline),
+.course-section {
+    border-radius: $border-radius-lg;
+}
+
+.course-section:not(.section-summary) {
+    border-color: $pupitre-line;
+}
+
+// Fingers need room.
+.btn:not(.btn-sm, .btn-icon, .btn-link, .btn-close) {
+    min-height: 42px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.btn.d-none,
+.btn[hidden],
+.btn.hidden {
+    display: none !important; /* stylelint-disable-line declaration-no-important */
+}
+
+// The stripe that Pupitre puts on the desktop of each person.
+.assignsubmission_pupitre-card {
+    border-left: 9px solid $pupitre-turquoise;
+}
+
+// Keyboard.
+a:focus-visible,
+.btn:focus-visible,
+summary:focus-visible,
+.nav-link:focus-visible {
+    outline: 3px solid #0a7f8c;
+    outline-offset: 2px;
+}
+
+// First page.
+.theme-pupitre-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: .75rem 1rem;
+    background: $pupitre-bar;
+    border-bottom: 1px solid $pupitre-line;
+}
+
+.theme-pupitre-brand {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    font-weight: 700;
+    font-size: 1.15rem;
+    color: $body-color;
+    text-decoration: none;
+}
+
+.theme-pupitre-first {
+    margin: 0 auto;
+    max-width: 1120px;
+    padding: 1.5rem 1rem;
+}
+
+.theme-pupitre-hero {
+    display: grid;
+    align-items: center;
+    gap: 1.5rem;
+
+    h1 {
+        font-size: 1.9rem;
+        line-height: 1.15;
+        margin-bottom: 1rem;
+    }
+
+    .lead {
+        font-weight: 500;
+        margin-bottom: 1.75rem;
+    }
+
+    img {
+        width: 100%;
+        height: auto;
+    }
+}
+
+@include media-breakpoint-up(md) {
+    .theme-pupitre-bar {
+        padding: .75rem 3rem;
+    }
+
+    .theme-pupitre-first {
+        padding: 5rem 3rem;
+    }
+
+    .theme-pupitre-hero {
+        grid-template-columns: 1fr 1fr;
+        gap: 4rem;
+
+        h1 {
+            font-size: 2.8rem;
+        }
+    }
+}
+
+// Login. The photograph of Boost is replaced by plain colour.
+body.pagelayout-login #page {
+    background-color: $body-bg;
+
+    .login-layout-left {
+        background: $primary none;
+
+        &::after {
+            content: none;
+        }
+    }
+
+    .login-layout-left-content {
+        background: none;
+        color: #fbf8ec;
+        margin: 0;
+        text-align: left;
+    }
+}

@@ -1,0 +1,56 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+// Colours and letters of Pupitre, taken from web/estilo.css. Every pair of text and background reaches 4.5:1.
+
+$pupitre-cream: #fbf8ee;
+$pupitre-bar: #e6e3db;
+$pupitre-active: #d9d5c9;
+$pupitre-ink: #2c2a27;
+$pupitre-line: #dcd8cf;
+$pupitre-orange: #ec7144;
+$pupitre-turquoise: #61bdb2;
+
+$gray-100: #f6f4ee;
+$gray-200: #efedea;
+$gray-300: #dcd8cf;
+$gray-400: #c9c4b9;
+$gray-500: #8b857b;
+$gray-600: #67625b;
+$gray-700: #4b4741;
+$gray-800: #1a272b;
+$gray-900: #121c1f;
+
+$primary: #114955 !default;
+$success: #1b6240;
+$info: #0a6773;
+$warning: #ffd595;
+$danger: #a5383b;
+
+$body-bg: $pupitre-cream;
+$body-color: $pupitre-ink;
+$link-color: $primary;
+$border-color: $pupitre-line;
+
+$font-family-sans-serif: Montserrat, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+$font-weight-normal: 500;
+$headings-font-weight: 700;
+$btn-font-weight: 600;
+
+$border-radius: .5rem;
+$border-radius-sm: .4rem;
+$border-radius-lg: .75rem;
+$input-border-color: #9b958b;
+$focus-ring-color: #0a7f8c;

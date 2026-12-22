@@ -1,0 +1,94 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template assignsubmission_pupitre/machine
+
+    State and receipt of the machine of a submission.
+
+    Context variables required for this template:
+    * chosen, pending, failed, stored - State.
+    * desktop - Name of the desktop, or nothing with anonymous marking.
+    * reason - Why it failed.
+    * requested, frozen, size, expires, hash, shorthash - Receipt.
+    * canopen, openurl - For whoever grades.
+    * elsewhere - The machine is in a Pupitre that is not connected to this site.
+    * retryurl - For the student, if it failed.
+
+    Example context (json):
+    {
+        "chosen": false,
+        "pending": false,
+        "failed": false,
+        "stored": true,
+        "desktop": "Ubuntu de clase",
+        "reason": "",
+        "requested": "Monday, 12 January 2026, 10:00 AM",
+        "frozen": "Monday, 12 January 2026, 10:01 AM",
+        "size": "2.1 GB",
+        "expires": "12 April 2026",
+        "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "shorthash": "9f86 d081 884c 7d65",
+        "canopen": true,
+        "openurl": "#",
+        "elsewhere": false
+    }
+}}
+<div class="assignsubmission_pupitre-machine">
+    {{#desktop}}<div><strong>{{desktop}}</strong></div>{{/desktop}}
+    {{#chosen}}<p class="mb-1">{{#str}} statuschosen, assignsubmission_pupitre {{/str}}</p>{{/chosen}}
+    {{#pending}}
+        <p class="mb-1">
+            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+            {{#str}} statusfreezing, assignsubmission_pupitre {{/str}}
+        </p>
+    {{/pending}}
+    {{#failed}}
+        <p class="mb-1 text-danger">{{#str}} statusfailed, assignsubmission_pupitre {{/str}} {{reason}}</p>
+        {{#retryurl}}
+            <p><a class="btn btn-primary" href="{{retryurl}}">{{#str}} retry, assignsubmission_pupitre {{/str}}</a></p>
+        {{/retryurl}}
+        {{#stored}}<p class="mb-1">{{#str}} previouskept, assignsubmission_pupitre {{/str}}</p>{{/stored}}
+    {{/failed}}
+    {{#stored}}
+        {{#canopen}}
+            <p class="my-2">
+                <a class="btn btn-primary" href="{{openurl}}" target="_blank" rel="noopener">
+                    {{#str}} openmachine, assignsubmission_pupitre {{/str}}
+                    <span class="visually-hidden sr-only">{{#str}} newwindow, assignsubmission_pupitre {{/str}}</span>
+                </a>
+                <span class="d-block small text-muted mt-1">{{#str}} openmachinehint, assignsubmission_pupitre {{/str}}</span>
+            </p>
+        {{/canopen}}
+        {{#elsewhere}}<p class="mb-1">{{#str}} elsewhere, assignsubmission_pupitre {{/str}}</p>{{/elsewhere}}
+        <dl class="assignsubmission_pupitre-receipt mb-0">
+            <div><dt>{{#str}} requestedon, assignsubmission_pupitre {{/str}}</dt><dd>{{requested}}</dd></div>
+            <div><dt>{{#str}} frozenon, assignsubmission_pupitre {{/str}}</dt><dd>{{frozen}}</dd></div>
+            <div><dt>{{#str}} size, assignsubmission_pupitre {{/str}}</dt><dd>{{size}}</dd></div>
+            {{#expires}}<div><dt>{{#str}} keptuntil, assignsubmission_pupitre {{/str}}</dt><dd>{{expires}}</dd></div>{{/expires}}
+            <div>
+                <dt>{{#str}} hash, assignsubmission_pupitre {{/str}}</dt>
+                <dd>
+                    <details>
+                        <summary><code>{{shorthash}}</code></summary>
+                        <code class="text-break">{{hash}}</code>
+                        <span class="d-block small text-muted">{{#str}} hashhint, assignsubmission_pupitre {{/str}}</span>
+                    </details>
+                </dd>
+            </div>
+        </dl>
+    {{/stored}}
+</div>
