@@ -2,6 +2,7 @@
 import asyncio, json, subprocess, time, unittest
 from unittest import mock
 from pruebas import test_acceso
+from vdi.almacen import Problema
 from vdi.archivos import Mudo
 from vdi.partes import asistente
 
@@ -141,6 +142,14 @@ class Asistente(test_acceso.Caso):
         self.assertEqual((await self.pide("POST", "asistente/peticiones", d))[0], 409)              # repetirla no duplica
         for mal, est in ((dict(grupo="SMX 9Z", nombres=["X"]), 403), (dict(grupo="smx 9z", nombres=["X"]), 403), (dict(grupo="Nadie"), 400), (dict(grupo=""), 400), (dict(ram=999, nombres=["X"]), 400), (dict(plantilla="nada"), 400), (dict(nombres=[5]), 400), (dict(nombres="Ana"), 400)):
             s, r = await self.pide("POST", "asistente/peticiones", {**d, **mal}); self.assertEqual(s, est, (mal, r))
+
+        # Lo que falla con una persona no esconde las contraseñas de las demás, y el asistente se entera del fallo
+        x = await self.peticion(**d, nombres=["Pau Mir", "Eva Roca"]); crear = self.p.a.crear_persona
+        def a_medias(usuario, nombre, *resto):
+            if nombre == "Eva Roca": raise Problema("No cabe.")
+            return crear(usuario, nombre, *resto)
+        with mock.patch.object(self.p.a, "crear_persona", a_medias): s, r = await self.aprueba(x)
+        self.assertEqual((s, [bool(p["clave"]) for p in r["personas"]], r["fallos"], r["resultado"]["fallos"]), (200, [True], ["Eva Roca: No cabe."], ["Eva Roca: No cabe."]))
 
     async def test_repartir(self):
         s, t = await self.pide("POST", "tareas", dict(titulo="Apache", detalle="Lee", recoge=True, escritorios=[self.suyo])); self.assertEqual(s, 201, t)

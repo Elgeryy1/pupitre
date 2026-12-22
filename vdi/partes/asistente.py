@@ -367,9 +367,9 @@ class Modulo(Parte):
     async def _haz_clase(self, p, x, apunta):
         d = x["datos"]
         self.p.usable(p, d["plantilla"])
-        lista = await self.s.preparar_clase(d["grupo"], d["nombres"], d["plantilla"], d["ram"], d["cpu"], d["red"], d["encender"], p, d)
-        apunta(f"Prepara la clase «{d['grupo']}», {len(lista)} personas")
-        return {"grupo": f"{d['categoria']}/{d['grupo']}", "personas": len(lista), "cuentas_nuevas": sum(bool(y["clave"]) for y in lista)}, {"personas": lista}
+        lista, fallos = await self.s.preparar_clase(d["grupo"], d["nombres"], d["plantilla"], d["ram"], d["cpu"], d["red"], d["encender"], p, d)
+        apunta(f"Prepara la clase «{d['grupo']}», {len(lista)} personas" + (f" y {len(fallos)} fallos" if fallos else ""))
+        return {"grupo": f"{d['categoria']}/{d['grupo']}", "personas": len(lista), "cuentas_nuevas": sum(bool(y["clave"]) for y in lista), "fallos": fallos}, {"personas": lista, "fallos": fallos}
 
     # Lo que se ve en el portal
     def estado(self, persona, res):
