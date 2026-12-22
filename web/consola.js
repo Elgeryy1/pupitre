@@ -1,6 +1,7 @@
 import RFB from "./novnc/core/rfb.js";
 import "./partes/recursos-consola.js";
 import "./partes/equipos-consola.js";
+import "./partes/practicas-consola.js";
 import Deflator from "./novnc/core/deflator.js";
 import { icono } from "./dibujos.js";
 import { descargar, dialogo, h } from "./nucleo.js";
