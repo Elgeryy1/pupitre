@@ -2,6 +2,7 @@
 import datetime, logging, re, time
 from . import permisos
 from .almacen import Problema, texto
+from .servicio import DE_PASO
 
 log = logging.getLogger("vdi")
 ESQUEMA = """
@@ -17,6 +18,7 @@ AVISO = 10 * 60
 class Horarios:
     def __init__(self, almacen, servicio, reservas):
         self.a, self.s, self.r = almacen, servicio, reservas
+        self.insistir = {}                  # {(escritorio, orden): hasta cuándo}: estaba ocupado a su hora; en cuanto acabe
         self.ahora, self.alcance = datetime.datetime.now, permisos.alcance       # alcance: el portal pone el suyo, que cuenta también los despliegues
 
     def gobierna(self, persona, x):
@@ -141,6 +143,16 @@ class Horarios:
         """Hace lo que toca. Cada orden se apunta antes de darla: si el portal cae, no se repite."""
         hoy = self.ahora()
         dia, minuto = f"{hoy:%Y-%m-%d}", hoy.hour * 60 + hoy.minute
+        for (i, que), fin in list(self.insistir.items()):
+            e = self.a.escritorio(i)
+            if e and time.monotonic() < fin and self.ocupado(e, que):
+                continue
+            del self.insistir[i, que]
+            if e and time.monotonic() < fin and (e["estado"] in ("listo", "arrancando")) == (que == "apagar"):
+                try:
+                    getattr(self.s, que)(i)
+                except Problema as err:
+                    self.a.hacer("UPDATE escritorios SET aviso=? WHERE id=? AND estado IN('apagado','error')", str(err), i)
         for x in self.a.todos("SELECT * FROM horarios WHERE activo=1"):
             if not self.toca(x, hoy):
                 continue
@@ -149,9 +161,16 @@ class Horarios:
                     self.a.hacer(f"UPDATE horarios SET hecho_{que}=? WHERE id=?", dia, x["id"])
                     self.orden(x, que, hoy)
 
+    def ocupado(self, e, que):
+        return e["id"] in self.s.ocupados or e["estado"] in DE_PASO or que == "encender" and e["estado"] == "apagando"
+
     def orden(self, x, que, hoy):
-        bien, mal = 0, []
+        bien, mal, esperan = 0, [], 0
         for e in self.escritorios(x):
+            if self.ocupado(e, que):
+                esperan += 1
+                self.insistir[e["id"], que] = time.monotonic() + TARDE * 60
+                continue
             if que == "encender" and e["estado"] in ("listo", "arrancando") or que == "apagar" and e["estado"] not in ("listo", "arrancando"):
                 continue
             try:
@@ -160,7 +179,7 @@ class Horarios:
             except Problema as err:
                 mal.append(str(err))
                 self.a.hacer("UPDATE escritorios SET aviso=? WHERE id=? AND estado IN('apagado','error')", str(err), e["id"])
-        res = f"{hoy.day}/{hoy.month} {hoy:%H:%M}: {bien} {'iniciados' if que == 'encender' else 'parados'}" + (f", {len(mal)} no. {mal[0]}" if mal else "")
+        res = f"{hoy.day}/{hoy.month} {hoy:%H:%M}: {bien} {'iniciados' if que == 'encender' else 'parados'}" + (f", {esperan} en cuanto acabe{'n' if esperan > 1 else ''} lo que está{'n' if esperan > 1 else ''} haciendo" if esperan else "") + (f", {len(mal)} no. {mal[0]}" if mal else "")
         self.a.hacer("UPDATE horarios SET resultado=? WHERE id=?", res, x["id"])
         self.a.anotar("horario", f"«{x['nombre']}», {res}"[:400])
 

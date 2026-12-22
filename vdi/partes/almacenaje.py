@@ -50,7 +50,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
 
     def __init__(self, portal):
         super().__init__(portal)
-        self.s.desechar, self.s.conservar = self.desechar, self.conservar
+        self.s.desechar, self.s.conservar, self.s.hueco, self.prometido = self.desechar, self.conservar, self.hueco, 0
         self.portadas = portal.datos / "portadas"
         self.portadas.mkdir(mode=0o700, exist_ok=True)
         self.escoba, self.vistos, self.fallidos, self.libre = asyncio.Lock(), (0, {}), {}, None
@@ -346,10 +346,24 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
             self.s.en_obra.discard(volumen)
             self.vistos = (0, {})
 
-    async def cabe(self, volumen):
-        libre, v = await asyncio.gather(asyncio.to_thread(self.m.espacio), asyncio.to_thread(self.m.volumen, volumen))
-        if libre["libre"] - v["ocupado"] < MARGEN:
+    @contextlib.asynccontextmanager
+    async def hueco(self, volumen, entero=False):
+        """Sitio para copiar un disco, descontando lo que ya están copiando otros. «entero»: con la plantilla que lleva debajo; la de fábrica va comprimida."""
+        v = await asyncio.to_thread(self.m.volumen, volumen)
+        falta, base = v["ocupado"], os.path.basename(v["base"] or "") if entero else ""
+        if base:
+            falta += (await asyncio.to_thread(self.m.volumen, base))["ocupado"] * (4 if base.startswith("base-") else 1)
+        if (await asyncio.to_thread(self.m.espacio))["libre"] - self.prometido - falta < MARGEN:
             raise Problema("No queda sitio en el servidor. Borra puntos o vacía la papelera.", 409)
+        self.prometido += falta
+        try:
+            yield
+        finally:
+            self.prometido -= falta
+
+    async def cabe(self, volumen):
+        async with self.hueco(volumen):
+            pass
 
     async def ver_disco(self, r):
         """Disco de un escritorio y sus puntos de recuperación."""
@@ -388,7 +402,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         vol = f"{self.m.prefijo}-{i}-p{p}.qcow2"
 
         async def copiar():
-            async with self.obra(vol):
+            async with self.hueco(e["volumen"]), self.obra(vol):
                 await asyncio.to_thread(self.m.copiar_capa, e["volumen"], vol)
                 self.a.a_la_vez(("INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo,version,disco,quien) VALUES(?,?,?,?,?,?,?,?,?)", p, i, nombre, vol, time.time(), tipo,
                                  e["version"], e["disco"], persona and persona["id"]), ("DELETE FROM sobrantes WHERE volumen=?", vol))
@@ -433,15 +447,15 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         await self.cabe(p["volumen"])
         e, p = self.s.libre(e["id"]), self.punto(e, punto)
         self.poner_disco(e, lambda nuevo: self.m.copiar_capa(p["volumen"], nuevo), p["version"], p["disco"], f"Antes de volver a «{p['nombre']}»",
-                         "No se ha podido volver al punto. El escritorio está como estaba.")
+                         "No se ha podido volver al punto. El escritorio está como estaba.", p["volumen"])
         return f"Devuelve «{e['nombre']}» de {self.p.dueno(e)} al punto «{p['nombre']}»"
 
-    def poner_disco(self, e, traer, version, disco, motivo, queja):
-        """Cambia el disco de un escritorio por otro que trae «traer(nombre)» en otro hilo. El de antes queda como punto."""
+    def poner_disco(self, e, traer, version, disco, motivo, queja, de=None):
+        """Cambia el disco de un escritorio por otro que trae «traer(nombre)» en otro hilo, copia de «de» si está en el almacén. El de antes queda como punto."""
         i, nuevo = e["id"], self.s.siguiente_disco(e)
 
         async def cambiar():
-            async with self.obra(nuevo):
+            async with self.hueco(de) if de else contextlib.nullcontext(), self.obra(nuevo):
                 await asyncio.to_thread(traer, nuevo)
                 self.a.cambiar_disco(i, e["volumen"], nuevo, e["generacion"] + 1, ("UPDATE escritorios SET version=?, disco=?, tocado=creado WHERE id=?", version, disco, i),
                                      guardar=self.conservar(self.a.escritorio(i), motivo))
@@ -628,10 +642,8 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
         t = self.a.uno("SELECT * FROM plantillas WHERE id=? AND estado='lista'", e["edita"])
         if not t or not self.p.gobierna_plantilla(p, t):
             raise Problema("La plantilla que se iba a cambiar ya no está disponible.", 404)
-        discos, sitio = await self.discos(), (await asyncio.to_thread(self.m.espacio))["libre"]
-        # La versión nueva es un disco completo: la plantilla sin comprimir más los cambios.
-        if sitio - discos.get(e["volumen"], {}).get("ocupado", 0) - 4 * discos.get(t["volumen"], {}).get("ocupado", 0) < MARGEN:
-            raise Problema("No queda sitio en el servidor para otra versión.", 409)
+        async with self.hueco(e["volumen"], True):      # la versión nueva es un disco completo
+            pass
         e = self.s.libre(e["id"])
         if e["estado"] != "listo":
             raise Problema("Inicia el escritorio antes de publicar los cambios.", 409)
@@ -642,7 +654,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
 
     async def _publicar(self, e, tid):
         vol = f"{self.m.prefijo}-plantilla-{tid}-{uuid.uuid4().hex[:8]}.qcow2"
-        async with self.obra(vol):
+        async with self.hueco(e["volumen"], True), self.obra(vol):
             if not e["so"]:
                 await asyncio.to_thread(self.m.limpiar_identidad, e["uuid"])
             if not await self.s.parar(e, self.s.paciencia(e)):
