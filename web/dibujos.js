@@ -11,6 +11,9 @@ const TRAZOS = {
   buscar: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l5 5", tarjetas: "M4 4h16v7H4zM4 15h16v5H4z", tabla: "M4 6h16M4 12h16M4 18h16", mas: "M12 5v14M5 12h14", info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 7.500v.5",
   menu: "M12 5v.01M12 12v.01M12 19v.01", abrir: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6", cpu: "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4", ram: "M3 7h18v9H3zM7 16v3M12 16v3M17 16v3M7 10v3M12 10v3M17 10v3",
   red: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18", clase: "M2 9l10-5 10 5-10 5zM6 11.500V17c3 2.500 9 2.500 12 0v-5.500", llave: "M8 19a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM11 12l9-9M16 7l3 3", salir: "M10 4H4v16h6M9 12h12M17 8l4 4-4 4", filtro: "M3 5h18l-7 8.500V20l-4-2v-4.500z", baja: "M6 9l6 6 6-6", ordena: "M8 9l4-4 4 4M8 15l4 4 4-4", pliega: "M4 4v16M20 12H9M13 8l-4 4 4 4", luna: "M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500z", cierra: "M6 6l12 12M18 6L6 18", ojo: "M2 12c3-5 6-7 10-7s7 2 10 7c-3 5-6 7-10 7s-7-2-10-7zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  sonido: "M4 9.500v5h4l5 4v-13l-5 4zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11", mudo: "M4 9.500v5h4l5 4v-13l-5 4zM16.500 9.500l5 5M21.500 9.500l-5 5",
+  portapapeles: "M8 5H5v16h14V5h-3M8 3h8v4H8zM8.500 12h7M8.500 16h5", teclado: "M2.500 6h19v12h-19zM6 10v.01M10 10v.01M14 10v.01M18 10v.01M7 14h10",
+  ajustes: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5", completa: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5", enlace: "M10 14a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l1-1",
 };
 export function icono(n) {
   const g = s("svg", { viewBox: "0 0 24 24", class: "ico", "aria-hidden": "true" });

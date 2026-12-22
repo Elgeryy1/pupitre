@@ -1,43 +1,63 @@
 import RFB from "./novnc/core/rfb.js";
+import { icono } from "./dibujos.js";
+import { descargar, dialogo, h } from "./nucleo.js";
 import { preparar } from "./partes/consola.js";
-const $ = (i) => document.getElementById(i), id = new URLSearchParams(location.search).get("id") || "";
-let rfb, intento = 0, info = null, espera;
-// Enganche para otras partes: ver partes/consola.js
-const oyentes = {}, avisa = (suceso) => (oyentes[suceso] || []).forEach((f) => { try { f(); } catch (e) { console.error(e); } });
-const paraPartes = { id, barra: $("extras"), pantalla: $("pantalla"), get rfb() { return rfb || null; }, get info() { return info; },
-  api: (ruta, metodo = "GET", cuerpo) => pedir("/api/" + ruta, metodo === "GET" ? {} : { method: metodo, headers: { "Content-Type": "application/json" }, body: metodo === "POST" ? JSON.stringify(cuerpo || {}) : undefined }),
-  decir: (texto) => { $("estado").textContent = texto; }, al: (suceso, f) => { (oyentes[suceso] ||= []).push(f); } };
+import { Sonido } from "./partes/sonido.js";
+import { abajo, escribir, pulsar, tactil } from "./partes/teclado.js";
+import { COMO, ayudaDe } from "./partes/visores-ayuda.js";
+const $ = (i) => document.getElementById(i);
+// Dos formas de llegar: con cuenta (/consola?id=…) o con un enlace directo (/enlace#ficha), que solo deja encender, ver y reiniciar.
+const libre = location.pathname === "/enlace", ficha = libre ? location.hash.slice(1) : "", id = new URLSearchParams(location.search).get("id") || "";
+const base = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/` + (libre ? "enlace" : `escritorios/${encodeURIComponent(id)}`), protocolos = libre ? ["binary", "ficha." + ficha] : [];
+let rfb = null, intento = 0, info = null, espera, cuenta, yo = null;
+const guardado = (k, d) => { try { return localStorage.getItem("consola-" + k) ?? d; } catch { return d; } }, guardar = (k, v) => { try { localStorage.setItem("consola-" + k, v); } catch { /* sin almacenamiento, no se recuerda */ } };
 
+const oyentes = {}, avisa = (suceso) => (oyentes[suceso] || []).forEach((f) => { try { f(); } catch (e) { console.error(e); } });
 async function pedir(ruta, opciones) {
   const r = await fetch(ruta, opciones);
   if (r.status === 401) { location.href = "/"; throw new Error("sesión"); }
   const d = await r.json();
-  if (!r.ok) throw new Error(d.error || "No se ha podido completar.");
+  if (!r.ok) throw Object.assign(new Error(d.error || "No se ha podido completar."), { codigo: r.status });
   return d;
 }
-const accion = (que) => pedir(`/api/escritorios/${encodeURIComponent(id)}/${que}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+const api = (ruta, metodo = "GET", cuerpo) => pedir("/api/" + ruta, metodo === "GET" ? {} : { method: metodo, headers: { "Content-Type": "application/json" }, body: metodo === "POST" ? JSON.stringify(cuerpo || {}) : undefined });
+const accion = (que) => libre ? api("enlace/" + que, "POST", { ficha }) : api(`escritorios/${encodeURIComponent(id)}/${que}`, "POST");
+const decir = (t) => { $("estado").textContent = t; };
+// Enganche para otras partes: ver partes/consola.js
+const paraPartes = { id, barra: $("extras"), pantalla: $("pantalla"), get rfb() { return rfb; }, get info() { return info; }, api, decir, al: (suceso, f) => { (oyentes[suceso] ||= []).push(f); } };
 
 async function consultar() {
-  const d = await pedir("/api/estado");
-  info = d.escritorios.find((e) => e.id === id) || null;
+  if (libre) {
+    try { info = await api("enlace/ver", "POST", { ficha }); } catch (e) { if (e.codigo !== 404) throw e; info = null; }
+  } else {
+    const d = await api("estado");
+    info = d.escritorios.find((e) => e.id === id) || null;
+    if (info) info.sonido = d.visores?.sonido !== false;
+    yo ||= (await api("yo")).persona;
+  }
   if (info) {
     $("titulo").textContent = info.nombre; document.title = info.nombre;
     $("mirando").hidden = info.mirando < 2; $("mirando").textContent = `${info.mirando} conexiones a la vez`;
+    $("sonido").hidden = !info.sonido; $("reinicio").hidden = !libre;
+    otrasFormas();
   }
   avisa("datos");
   return info;
 }
+const propio = () => libre || yo && info?.dueno === yo.id;
 function corte(titulo, texto, boton, hacer) {
-  $("corte").hidden = false; $("corte-titulo").textContent = titulo; $("corte-texto").textContent = texto;
+  $("corte").hidden = false; $("red").hidden = true; $("corte-titulo").textContent = titulo; $("corte-texto").textContent = texto;
   $("corte-boton").hidden = !boton; $("corte-boton").textContent = boton || ""; $("corte-boton").onclick = hacer;
 }
 async function conectar() {
-  clearTimeout(espera);
-  try { await consultar(); } catch (e) { espera = setTimeout(conectar, 3000); $("estado").textContent = "Sin conexión con el portal. Reintentando…"; return; }
-  if (!info) return corte("Este escritorio no está disponible", "Puede que se haya eliminado o que no sea tuyo.");
+  clearTimeout(espera); clearInterval(cuenta);
+  if (rfb) return;
+  try { await consultar(); } catch { return reintentar("El portal no responde"); }
+  if (!info) return libre ? corte("Este enlace ya no sirve", "Ha caducado o lo han desactivado. Pide otro a quien te lo dio.") : corte("Este escritorio no está disponible", "Puede que se haya eliminado o que no sea tuyo.");
   if (info.estado === "apagado" || info.estado === "error") {
-    $("estado").textContent = "Parado";
-    return corte("El escritorio está parado", info.aviso || "Tus archivos siguen guardados.", "Iniciar", async () => {
+    decir("Parado");
+    espera = setTimeout(conectar, 5000);
+    return corte("El escritorio está parado", info.aviso || (libre ? "Puedes iniciarlo ahora." : "Tus archivos siguen guardados."), "Iniciar", async () => {
       $("corte-boton").disabled = true;
       try { await accion("encender"); conectar(); } catch (e) { $("corte-texto").textContent = e.message; }
       $("corte-boton").disabled = false;
@@ -45,29 +65,121 @@ async function conectar() {
   }
   if (!["listo", "arrancando"].includes(info.estado)) {
     const que = { creando: "Preparando el escritorio…", restaurando: "Restaurando…", apagando: "Apagando…", guardando: "Guardando la plantilla…", borrando: "Eliminando…" }[info.estado];
-    corte(que, "Un momento."); espera = setTimeout(conectar, 1000); return;
+    corte(que || "Un momento…", "Se abrirá solo."); espera = setTimeout(conectar, 1000); return;
   }
-  $("corte").hidden = true; $("estado").textContent = info.estado === "arrancando" ? "Arrancando…" : "Conectando…"; $("pantalla").replaceChildren();
-  rfb = new RFB($("pantalla"), `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/escritorios/${encodeURIComponent(id)}/pantalla`);
-  rfb.scaleViewport = true; rfb.resizeSession = true; rfb.qualityLevel = 7; rfb.compressionLevel = 1; rfb.background = "#10272d";
-  rfb.addEventListener("connect", () => { intento = 0; $("estado").textContent = "Conectado"; rfb.focus(); avisa("conectado"); });
-  rfb.addEventListener("clipboard", (e) => { $("texto").value = e.detail.text; });
-  rfb.addEventListener("disconnect", () => {
-    $("estado").textContent = "Conexión cortada. Volviendo a conectar…"; rfb = null; avisa("cortado");
-    espera = setTimeout(conectar, Math.min(5000, 500 * 2 ** intento++));
-  });
+  if (propio() && info.visores && !info.visores.includes("navegador")) {
+    const v = info.visores[0]; decir("");
+    return corte("Este escritorio no se abre en el navegador", v ? "Ábrelo con el programa que permite." : "Pregunta a quien te lo dio cómo se abre.", v && COMO[v], () => abrirCon(v));
+  }
+  $("corte").hidden = true; decir(info.estado === "arrancando" ? "Arrancando…" : "Conectando…"); $("pantalla").replaceChildren();
+  const esta = rfb = new RFB($("pantalla"), base + "/pantalla", { wsProtocols: protocolos });
+  rfb.scaleViewport = true; rfb.background = "#10272d"; aplicar();
+  rfb.addEventListener("connect", () => { intento = 0; $("red").hidden = true; decir("Conectado"); if (!panelAbierto()) rfb.focus(); if (sonido.quiere) sonido.conectar(); avisa("conectado"); });
+  rfb.addEventListener("clipboard", (e) => { $("texto").value = e.detail.text; if (auto()) navigator.clipboard.writeText(ultimo = e.detail.text).catch(() => {}); });
+  rfb.addEventListener("desktopsize", medir); rfb.addEventListener("capabilities", medir);
+  rfb.addEventListener("disconnect", () => { if (rfb !== esta) return; rfb = null; avisa("cortado"); reintentar("Se ha cortado la conexión"); });
 }
-$("portapapeles").onclick = () => {
-  const abre = $("panel").hidden; $("panel").hidden = !abre; $("portapapeles").setAttribute("aria-expanded", abre);
-  if (abre) $("texto").focus(); else rfb?.focus();
+// La espera crece hasta 10 s y siempre se ve, con un botón para no esperar.
+function reintentar(que) {
+  clearInterval(cuenta); clearTimeout(espera);
+  let quedan = Math.min(10, 2 ** intento++); const pinta = () => { $("red-texto").textContent = `${que}. Reintento en ${quedan} s.`; };
+  decir("Sin conexión"); $("red").hidden = false; pinta();
+  cuenta = setInterval(() => { if (--quedan > 0) return pinta(); clearInterval(cuenta); $("red-texto").textContent = "Conectando…"; conectar(); }, 1000);
+}
+$("red-ya").onclick = () => { intento = 0; $("red-texto").textContent = "Conectando…"; conectar(); };
+addEventListener("online", () => { if (!rfb && !$("red").hidden) $("red-ya").click(); });
+
+// Paneles: uno abierto cada vez
+const PANELES = { portapapeles: "panel", opciones: "ajustes" }, panelAbierto = () => Object.values(PANELES).some((p) => !$(p).hidden);
+function panel(boton, abre = $(PANELES[boton]).hidden) {
+  for (const [b, p] of Object.entries(PANELES)) { const si = b === boton && abre; $(p).hidden = !si; $(b).setAttribute("aria-expanded", si); }
+  if (abre) $(PANELES[boton]).querySelector("textarea,select").focus(); else rfb?.focus();
+}
+for (const b of Object.keys(PANELES)) $(b).onclick = () => panel(b);
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && panelAbierto()) { ev.stopPropagation(); panel("portapapeles", false); } }, true);
+$("pantalla").addEventListener("pointerdown", () => { if (panelAbierto()) panel("portapapeles", false); }, true);
+
+// Portapapeles
+let ultimo = "";
+const auto = () => isSecureContext && !!navigator.clipboard && $("auto").checked && propio() && !$("mirar").checked;
+$("auto").checked = guardado("auto", "1") === "1"; $("auto").onchange = () => guardar("auto", $("auto").checked ? "1" : "");
+$("auto-caja").hidden = !isSecureContext; $("auto-no").hidden = isSecureContext;
+async function traer() {       // al volver a la página, lo copiado fuera entra en el escritorio
+  if (!rfb || !auto() || !document.hasFocus()) return;
+  const t = await navigator.clipboard.readText().catch(() => ""); if (t && t !== ultimo) { ultimo = t; rfb?.clipboardPasteFrom(t); $("texto").value = t; }
+}
+addEventListener("focus", traer); $("pantalla").addEventListener("pointerenter", traer);
+$("enviar").onclick = () => { rfb?.clipboardPasteFrom($("texto").value); panel("portapapeles", false); decir("Texto enviado. Pégalo con Ctrl+V."); setTimeout(() => { if (rfb) decir("Conectado"); }, 4000); };
+
+// Imagen y tamaño
+const CALIDAD = { nitida: [9, 2], normal: [7, 1], fluida: [2, 6] };
+$("calidad").value = guardado("calidad", "normal"); $("tamano").value = guardado("tamano", "ventana");
+function aplicar() {
+  if (!rfb) return;
+  [rfb.qualityLevel, rfb.compressionLevel] = CALIDAD[$("calidad").value] || CALIDAD.normal;
+  rfb.viewOnly = $("mirar").checked; rfb.resizeSession = $("tamano").value === "ventana" && !rfb.viewOnly;
+  document.body.classList.toggle("solo-mira", rfb.viewOnly);
+}
+// noVNC solo sabe ajustar a la ventana. Para un tamaño fijo se manda la misma orden con otras medidas.
+function medir() {
+  const m = /^(\d+)x(\d+)$/.exec($("tamano").value), c = $("pantalla").querySelector("canvas");
+  if (!m || !rfb?._supportsSetDesktopSize || rfb.viewOnly || c.width === +m[1] && c.height === +m[2]) return;
+  RFB.messages.setDesktopSize(rfb._sock, +m[1], +m[2], rfb._screenID, rfb._screenFlags);
+}
+$("calidad").onchange = () => { guardar("calidad", $("calidad").value); aplicar(); };
+$("tamano").onchange = () => { guardar("tamano", $("tamano").value); aplicar(); medir(); };
+$("mirar").onchange = () => { aplicar(); medir(); };
+
+// Sonido. En un escritorio propio empieza con el primer clic o tecla; en el de otra persona, solo si se pide.
+const sonido = new Sonido(base + "/sonido", protocolos);
+sonido.vol = +guardado("volumen", "80") / 100; $("volumen").value = sonido.vol * 100;
+const pintarSonido = () => { const si = sonido.quiere && sonido.vol > 0; $("altavoz").replaceChildren(icono(si ? "sonido" : "mudo"), h("span", {}, "Sonido")); $("altavoz").setAttribute("aria-pressed", si); $("altavoz").title = si ? "Silenciar" : "Activar el sonido"; };
+sonido.alCambiar = pintarSonido; pintarSonido();
+$("altavoz").onclick = () => { const si = !(sonido.quiere && sonido.vol > 0); if (si) { if (!sonido.vol) { sonido.volumen(0.8); $("volumen").value = 80; } sonido.encender(); } else sonido.apagar(); guardar("sonido", si ? "1" : ""); pintarSonido(); rfb?.focus(); };
+$("volumen").oninput = () => { sonido.volumen($("volumen").value / 100); guardar("volumen", $("volumen").value); if (sonido.vol && !sonido.quiere) sonido.encender(); pintarSonido(); };
+const gesto = (ev) => { if (!rfb || ev.target.closest?.("#sonido")) return; for (const t of ["pointerup", "keydown"]) removeEventListener(t, gesto, true); if (propio() && info?.sonido && guardado("sonido", "1") && !sonido.quiere) { sonido.encender(); pintarSonido(); } };
+for (const t of ["pointerup", "keydown"]) addEventListener(t, gesto, true);
+
+// Teclas especiales. Las de sujetar se quedan puestas hasta la siguiente tecla.
+const sujetas = new Set(), SUJETAR = [["Ctrl", "ControlLeft"], ["Alt", "AltLeft"], ["Mayús", "ShiftLeft"], ["AltGr", "AltRight"], ["Windows", "MetaLeft"]];
+const soltar = () => { sujetas.clear(); pintarTeclas(); }, dar = (...codes) => { if (!rfb) return; pulsar(rfb, [...sujetas, ...codes]); soltar(); };
+const tecla = (t, f, mas = {}) => h("button", { ...mas, onpointerdown: (ev) => ev.preventDefault(), onclick: f }, t);      // sin perder el foco, para que no se cierre el teclado táctil
+function pintarTeclas() {
+  const una = (t, c = t) => tecla(t, () => dar(c)), grupo = (t, ...l) => h("div", { class: "fila", role: "group", "aria-label": t }, l);
+  $("teclas").replaceChildren(
+    grupo("Sujetar", tecla([icono("teclado"), "Escribir"], () => $("tactil").focus(), { class: "escribe" }), SUJETAR.map(([t, c]) => tecla(t, () => { if (!sujetas.delete(c)) sujetas.add(c); pintarTeclas(); }, { "aria-pressed": String(sujetas.has(c)) }))),
+    grupo("Teclas", una("Esc", "Escape"), una("Tab"), una("Supr", "Delete"), una("Inicio", "Home"), una("Fin", "End"), una("RePág", "PageUp"), una("AvPág", "PageDown"), [["←", "ArrowLeft", "Izquierda"], ["↑", "ArrowUp", "Arriba"], ["↓", "ArrowDown", "Abajo"], ["→", "ArrowRight", "Derecha"]].map(([t, c, n]) => tecla(t, () => dar(c), { "aria-label": n }))),
+    grupo("Funciones", [...Array(12)].map((_, i) => una("F" + (i + 1)))),
+    grupo("Combinaciones que se queda el navegador", [["Ctrl+Alt+Supr", "ControlLeft", "AltLeft", "Delete"], ["Alt+Tab", "AltLeft", "Tab"], ["Alt+F4", "AltLeft", "F4"], ["Ctrl+W", "ControlLeft", "KeyW"], ["Ctrl+T", "ControlLeft", "KeyT"], ["Ctrl+N", "ControlLeft", "KeyN"], ["Ctrl+Mayús+Esc", "ControlLeft", "ShiftLeft", "Escape"], ["Impr Pant", "PrintScreen"]].map(([t, ...c]) => tecla(t, () => { sujetas.clear(); dar(...c); }))));
+}
+$("teclado").onclick = () => { const abre = $("teclas").hidden; $("teclas").hidden = !abre; $("teclado").setAttribute("aria-expanded", abre); if (abre) { pintarTeclas(); if (matchMedia("(pointer:coarse)").matches) $("tactil").focus(); } else { sujetas.clear(); rfb?.focus(); } };
+tactil($("tactil"), (t) => { if (!rfb || rfb.viewOnly) return; escribir(rfb, t, [...sujetas]); if (sujetas.size) soltar(); });
+
+// Otras formas de abrir
+function otrasFormas() {
+  const l = libre ? [] : (info.visores || []).filter((v) => v !== "navegador");
+  if ($("otros-botones").childElementCount !== l.length) $("otros-botones").replaceChildren(...l.map((v) => h("button", { class: "suave", onclick: () => abrirCon(v) }, COMO[v])));
+  $("otros").hidden = !l.length;
+}
+async function abrirCon(v) {
+  try { const d = await api(`visores/${encodeURIComponent(id)}/${v}`, "POST"); descargar(d.nombre, d.contenido, d.tipo); localStorage.setItem("visor", v); panel("opciones", false); ayudaDe(v, d.nombre); }
+  catch (e) { const d = dialogo("No se ha podido abrir", h("p", {}, e.message), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar"))); }
+}
+$("reinicio").onclick = () => {
+  const d = dialogo("Forzar el reinicio", h("p", {}, "Se corta la corriente y el escritorio vuelve a arrancar. Se pierde lo que no esté guardado."), h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cancelar"),
+    h("button", { class: "fuerte", onclick: async () => { d.close(); try { await accion("reiniciar"); decir("Arrancando…"); } catch (e) { decir(e.message); } } }, "Reiniciar")));
 };
-$("enviar").onclick = () => { rfb?.clipboardPasteFrom($("texto").value); $("panel").hidden = true; $("portapapeles").setAttribute("aria-expanded", false); rfb?.focus(); $("estado").textContent = "Texto enviado. Pégalo con Ctrl+V."; };
-$("teclas").onclick = () => { rfb?.sendCtrlAltDel(); rfb?.focus(); };
+
 $("completa").onclick = async () => {
   if (document.fullscreenElement) return document.exitFullscreen();
   await document.documentElement.requestFullscreen(); navigator.keyboard?.lock?.().catch(() => {}); rfb?.focus();
 };
-document.addEventListener("fullscreenchange", () => { document.body.classList.toggle("completa", !!document.fullscreenElement); });
-setInterval(() => { if (rfb) consultar().then((e) => { if (e?.estado === "listo" && $("estado").textContent === "Arrancando…") $("estado").textContent = "Conectado"; }).catch(() => {}); }, 5000);
-try { preparar(paraPartes); } catch (e) { console.error(e); }
+document.addEventListener("fullscreenchange", () => { const si = !!document.fullscreenElement; document.body.classList.toggle("completa", si); document.body.classList.remove("con-barra"); $("asoma").hidden = !si; });
+$("asoma").onclick = () => { document.body.classList.toggle("con-barra"); };
+
+for (const b of document.querySelectorAll("[data-ico]")) { const t = b.textContent; b.title = t; b.replaceChildren(icono(b.dataset.ico), h("span", {}, t)); }
+document.documentElement.dataset.tema = localStorage.getItem("tema") || (matchMedia("(prefers-color-scheme: dark)").matches ? "oscuro" : "claro");
+if (libre) { $("volver").hidden = $("corte-volver").hidden = true; addEventListener("hashchange", () => location.reload()); }
+setInterval(() => { if (rfb) consultar().then((e) => { if (e?.estado === "listo" && $("estado").textContent === "Arrancando…") decir("Conectado"); }).catch(() => {}); }, 5000);
+if (!libre) try { preparar(paraPartes); } catch (e) { console.error(e); }
 conectar();
