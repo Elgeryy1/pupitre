@@ -1,0 +1,20 @@
+titulo: Se ve lento o no se oye
+para: alumno
+orden: 2
+pantallas: consola
+palabras: lento; va lento; va a saltos; se congela; se queda pillado; colgado; pantalla negra; se me ha ido la pantalla; no se ve; se ve mal; borroso; pequeño; no se oye; sin sonido; audio; sin conexión; se ha cortado; no va; no responde; no puedo escribir; el teclado no va; arroba; copiar y pegar
+consigue: Que se vea bien, se oiga y responda.
+
+1. Abre tu escritorio. En la barra de arriba, pulsa [Pantalla|ajustes]. Si solo ves dibujos, deja el ratón encima de uno y sale su nombre.
+2. En [Imagen], elige [Más fluida, para conexiones lentas].
+3. ¿No se oye? Haz clic dentro del escritorio: el navegador no deja que suene hasta entonces. Si el altavoz sigue tachado, pulsa [Sonido|mudo].
+4. ¿Todo se ve pequeño? En [Pantalla|ajustes], cambia [Tamaño del escritorio].
+5. ¿Falta una tecla o una combinación? Pulsa [Teclado|teclado] y elígela ahí.
+6. ¿Quieres pegar algo de tu ordenador? Pulsa [Portapapeles|portapapeles], pega el texto y pulsa [Enviar al escritorio]. Dentro, pégalo con Ctrl+V.
+
+Si falla
+- Sale [Sin conexión]: se ha cortado internet o la wifi. Se conecta solo al volver. Para no esperar, pulsa [Conectar ya].
+- La pantalla se ha quedado negra: mueve el ratón encima. Si sigue igual, pulsa [Volver] y otra vez [Abrir].
+- Se ha quedado colgado: pulsa [Volver], abre [Más opciones|menu] y elige [Reiniciar]. Si no hace caso, [Forzar reinicio]: se pierde lo que no hayas guardado.
+- No puedo escribir ni mover el ratón: puede que tu docente haya parado la clase un momento. Lo verás escrito en la pantalla.
+- Va lento a toda la clase: decídselo a vuestro docente. El servidor puede estar lleno.

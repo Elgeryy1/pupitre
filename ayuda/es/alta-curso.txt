@@ -1,0 +1,20 @@
+titulo: Dar de alta un curso entero
+para: gestor admin
+orden: 1
+pantallas: personas
+palabras: alta; curso; alumnos; matricula; csv; excel; lista; crear cuentas; importar; grupo; docente; asignar; septiembre; usuarios
+consigue: Crear de una vez las cuentas de todo un curso, con su grupo y su docente.
+
+1. Entra en {personas} y pulsa [CSV]. Es una lista que se abre con Excel o LibreOffice.
+2. Elige [Crear cuentas desde un CSV] y pulsa [Descargar un ejemplo].
+3. Ábrelo, borra las filas de muestra y pega tu lista. Solo es obligatorio el nombre. Guárdalo con el mismo formato.
+4. Elige tu archivo y pulsa [Revisar]. Verás qué se va a crear y qué está mal. Todavía no se ha creado nada.
+5. Pulsa [Crear … cuentas]. Guarda la lista de contraseñas con [Imprimir] o [Descargar CSV]: no se vuelve a enseñar.
+6. Para que un docente lleve el grupo, abre [Grupos] y pulsa [Asignar] en el suyo.
+
+Si falla
+- Son más de 200: haz varios archivos.
+- Las tildes salen raras: al guardar en Excel, elige «CSV UTF-8».
+- Es solo una persona: pulsa [Nueva cuenta].
+- El docente no ve a su alumnado: le falta el paso de [Asignar].
+- Quieren usar la cuenta del centro: lo pone administración, en «Correo, dirección y formas de entrar».

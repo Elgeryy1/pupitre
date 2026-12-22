@@ -1,0 +1,19 @@
+titulo: Ver qué hace cada uno
+para: docente
+orden: 3
+pantallas: aula asistencia actividad
+palabras: ver pantallas; vigilar; que hacen; controlar; mirar; proyectar; enseñar mi pantalla; parar la clase; atencion; bloquear; silencio; pasar lista; asistencia; faltas; quien ha venido; ayudar a un alumno; mensaje
+consigue: Tener todas las pantallas a la vista y ayudar sin levantarte.
+
+1. Entra en {aula} y elige tu grupo. Cada recuadro es una persona.
+2. Pulsa [Mirar|ojo] para ver una pantalla en grande sin tocar nada, o [Controlar|puntero] para usar su teclado y su ratón.
+3. ¿Quieres que te atiendan? Pulsa [Atención|candado]: se paran todos los teclados. Para seguir, [Soltar].
+4. Para enseñar tu pantalla a todos, inicia un escritorio tuyo y pulsa [Mostrar mi pantalla]. Para enseñar la de alguien, [Mostrar a la clase|mostrar] en su recuadro.
+5. Cuando alguien pide ayuda, sale arriba. Pulsa [Ver su pantalla] y, al acabar, [Atendida].
+6. Para pasar lista, entra en {asistencia}, elige grupo y hora y pulsa [Ver asistencia].
+
+Si falla
+- [Atención] no se deja pulsar: elige antes tu grupo arriba, donde pone «Toda mi clase».
+- No sale nadie: ese grupo no tiene escritorios. Mira @primera-clase.
+- Un recuadro está apagado: su escritorio está parado. Pulsa [Iniciar|iniciar] en él.
+- La lista dice que alguien no se conectó y sí vino: solo cuenta el tiempo con el escritorio abierto en el navegador.

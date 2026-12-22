@@ -1,0 +1,18 @@
+titulo: Que se enciendan y se apaguen solos
+para: docente
+orden: 9
+pantallas: horarios reservas apagado
+palabras: horario; hora; encender solo; apagar solo; programar; reservar; reserva; memoria; no queda memoria; no caben; lleno; festivos; se apaga solo; se me ha apagado
+consigue: Empezar la clase con todo en marcha y que nada se quede encendido después.
+
+1. Entra en {horarios} y pulsa [Nuevo horario].
+2. Ponle [Nombre] y elige el grupo en [Para].
+3. Marca los días y escribe la hora en [Iniciar a las] y en [Parar a las].
+4. Pulsa [Guardar]. Diez minutos antes de parar se avisa a quien esté trabajando.
+5. ¿Temes que no quepan? En {reservas} pulsa [Reservar], elige tu grupo y la hora. Se te guarda la memoria del servidor.
+
+Si falla
+- Hoy no hay clase: en {horarios} pulsa [Hoy no].
+- Alguien necesita más rato: que inicie su escritorio otra vez. Si le sale el aviso con [Dar 30 minutos más], que lo pulse.
+- Se apagan sin que haya horario: quien gestiona el portal ha puesto un límite en {apagado}.
+- No se encienden todos: no quedaba memoria. Haz una reserva para la próxima.

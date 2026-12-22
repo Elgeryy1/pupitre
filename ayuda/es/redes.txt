@@ -1,0 +1,17 @@
+titulo: Que los escritorios se vean entre ellos
+para: docente
+orden: 8
+pantallas: redes
+palabras: red; redes; cliente servidor; ping; ip; conectar escritorios; dhcp; mac; lan; aislada; practica de redes
+consigue: Una red cerrada para tu clase, sin tocar la del centro.
+
+1. Entra en {redes} y pulsa [Nueva red].
+2. Ponle [Nombre] y elige el [Grupo].
+3. Deja marcado [Conectar ya todos los escritorios del grupo] y pulsa [Crear red].
+4. Los que estaban encendidos la tendrán cuando se paren y se vuelvan a iniciar.
+5. En la lista verás la dirección de cada uno.
+
+Si falla
+- Dice que primero prepares una clase: el grupo aún no tiene a nadie. Mira @primera-clase.
+- Cada persona monta su cliente y su servidor: usa [Redes personales]. Así no se mezclan con las de los demás.
+- La práctica es montar el servidor de direcciones: quita la marca de [Dar direcciones automáticamente].

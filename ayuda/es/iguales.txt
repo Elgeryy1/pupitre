@@ -1,0 +1,18 @@
+titulo: Dar otro escritorio a toda la clase
+para: docente
+orden: 7
+pantallas: despliegues
+palabras: despliegue; otro escritorio; mismo escritorio; todos iguales; varios escritorios; cliente y servidor; ocultar; esconder; quitar; restaurar todos; alumno nuevo
+consigue: Que todo un grupo reciba el mismo escritorio y puedas manejarlos juntos. A ese reparto lo llamamos despliegue.
+
+1. Entra en {despliegues} y pulsa [Nuevo despliegue].
+2. Ponle [Nombre] y marca el grupo en [Grupos].
+3. En [Plantilla] elige de qué ordenador se hace la copia.
+4. Pulsa [Crear despliegue]. A cada persona le aparece el suyo.
+5. Para encenderlos juntos, pulsa [Iniciar todos].
+6. Cuando no toque usarlos, pulsa [Ocultar]: desaparecen de su página y no se borra nada. Vuelven con [Mostrar].
+
+Si falla
+- Ha llegado alguien nuevo: en [Más opciones|menu] elige [Añadir personas].
+- Quiero que empiecen de cero: en [Más opciones|menu], [Restaurar todos]. Se quita lo que hayan hecho.
+- No se encienden todos: no queda memoria. Mira @encendido.

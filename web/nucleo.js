@@ -26,6 +26,7 @@ export const ganchos = {
   entrada: [],    // async () => nodos                   debajo del formulario de entrada
   salir: [],      // () => void                          al pulsar «Salir», cuando la sesión ya está cerrada
   acceso: [],     // () => nodos                         apartados de «Acceso»
+  titulo: [],     // () => nodos                         al final del título de cada vista
   datos: [],      // () => void                          tras cada actualización del estado
 };
 export const junta = (g, ...a) => ganchos[g].flatMap((f) => f(...a) || []);
@@ -186,7 +187,7 @@ export const equipo = (v = {}) => [[["ram", "Memoria", { opciones: datos.rams.ma
 export const numeros = (d) => ({ ...d, ram: +d.ram, cpu: +d.cpu });
 
 // Piezas visuales
-export const cinta = (t, sub) => h("header", { class: "cinta" }, h("h1", {}, t), adorno(), h("p", {}, sub));
+export const cinta = (t, sub) => h("header", { class: "cinta" }, h("h1", {}, t), adorno(), h("p", {}, sub), junta("titulo"));
 export const boton = (ico, texto, clase, onclick, mas = {}) => h("button", { class: clase, onclick, ...mas }, icono(ico), texto);
 export const redondo = (i, texto, onclick) => h("button", { class: "redondo", "aria-label": texto, title: texto, onclick }, icono(i));
 export const cuando = (x) => x ? new Date(x * 1000).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "Nunca";

@@ -12,4 +12,5 @@ import "./asistente.js";
 import "./entregas.js";
 import "./entradas.js";
 import "./windows.js";
+import "./manual.js";
 import "./cuidado.js";

@@ -1,0 +1,16 @@
+titulo: Pedir ayuda
+para: alumno
+orden: 6
+pantallas: consola
+palabras: ayuda; socorro; levantar la mano; mano; no entiendo; no se hacer; duda; profe; docente; atascado; no funciona nada; necesito ayuda
+consigue: Que tu docente vea que lo necesitas y pueda mirar tu pantalla.
+
+1. Abre tu escritorio.
+2. Pulsa [Pedir ayuda] en la barra de arriba. Es como levantar la mano.
+3. El botón te dice qué puesto tienes en la cola. Puedes seguir trabajando.
+4. ¿Ya lo has resuelto? Vuelve a pulsarlo y dejas de estar en la cola.
+
+Si falla
+- No sale [Pedir ayuda]: ese escritorio no lo lleva ningún docente. Pregunta en clase.
+- No puedo ni abrir el escritorio: mira @entrar.
+- No me hacen caso: hay gente delante. Mira tu puesto en el botón.

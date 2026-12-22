@@ -1,0 +1,18 @@
+titulo: He roto algo: volver atrás
+para: alumno
+orden: 3
+pantallas: papelera
+palabras: roto; romper; estropeado; volver atrás; deshacer; recuperar; borrado; he borrado; perdido; empezar de cero; restaurar; virus; no arranca; papelera; eliminado; punto; error
+consigue: Dejar tu escritorio como estaba antes.
+
+1. En {inicio}, busca tu escritorio, abre [Más opciones|menu] y elige [Puntos de recuperación].
+2. Si hay alguno, elige el de antes del problema y pulsa [Volver].
+3. Confirma con [Volver a este punto]. El escritorio queda como aquel día.
+4. ¿No hay ninguno? En [Más opciones|menu] elige [Restaurar]. Vuelve a estar como el primer día: tus archivos ya no estarán en él.
+5. Para la próxima: con el escritorio en [Parado], entra en [Puntos de recuperación], ponle un nombre que recuerdes y pulsa [Guardar punto] antes de probar algo difícil.
+
+Si falla
+- Me da miedo perder mis archivos: antes de [Restaurar], cópialos fuera o pregunta a tu docente. El aviso te dice si se guardan o se borran para siempre.
+- No me sale [Restaurar]: tu docente lo ha quitado. Pídele que lo haga.
+- He eliminado un escritorio entero: mira en {papelera} y pulsa [Recuperar]. Si no está ahí, avisa a tu docente.
+- Solo he borrado un archivo: mira en la papelera de dentro del escritorio.

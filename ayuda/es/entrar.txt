@@ -1,0 +1,19 @@
+titulo: Entrar y abrir mi escritorio
+para: alumno
+orden: 1
+pantallas: inicio
+palabras: entrar; no puedo entrar; no me deja entrar; contraseña; clave; olvidado; usuario; abrir; empezar; primera vez; encender; ordenador; no va; no arranca; no se abre; no funciona; no aparece mi escritorio
+consigue: Tener delante tu ordenador de clase. Se abre en el navegador y no hay que instalar nada.
+
+1. Escribe tu [Usuario] y tu [Contraseña] y pulsa [Entrar].
+2. Si es la primera vez, elige una contraseña nueva y pulsa [Guardar y continuar]. Apréndetela: es la que usarás siempre.
+3. En {inicio} está tu ordenador. Si pone [Parado], pulsa [Iniciar] y espera a que ponga [En marcha].
+4. Pulsa [Abrir]. Ya puedes trabajar.
+5. Al terminar, guarda tus archivos, pulsa [Volver] y después [Parar]. Mañana estará todo como lo dejaste.
+
+Si falla
+- No me acuerdo de la contraseña: pide otra a tu docente. Si debajo de [Entrar] sale [He olvidado mi contraseña], púlsalo y te llegará un correo.
+- Dice que el usuario o la contraseña no son correctos: mira si tienes las mayúsculas puestas. El usuario va sin espacios.
+- Me han dado una clave para apuntarme: pulsa [Tengo una clave de registro] y elige tu usuario y tu contraseña.
+- No tengo ningún escritorio: tu docente todavía no te lo ha dado. Díselo.
+- Dice que no queda memoria: hay muchos encendidos a la vez. Espera un poco o avisa a tu docente.

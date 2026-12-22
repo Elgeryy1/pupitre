@@ -1,0 +1,20 @@
+titulo: Mi primera clase en 5 minutos
+para: docente
+orden: 1
+pantallas: inicio
+palabras: empezar; primera clase; clase nueva; crear clase; alumnos; dar de alta; como empiezo; preparar; grupo nuevo; repartir ordenadores; no se por donde empezar; cuentas
+consigue: Que cada persona de tu grupo tenga su ordenador y pueda abrirlo desde el navegador.
+
+1. Entra en {ayuda} y pulsa [Preparar mi primera clase].
+2. Elige el grupo. Si no existe, elige [Un grupo nuevo], ponle nombre y pega la lista, un nombre por línea. Pulsa [Siguiente].
+3. Elige el ordenador que recibirá cada persona y pulsa [Siguiente].
+4. Mira que esté bien y pulsa [Empezar la clase].
+5. Si se han creado cuentas, sale una lista con usuarios y contraseñas. Pulsa [Imprimir] o [Descargar CSV]: no se vuelve a enseñar. Después pulsa [Ya las he guardado].
+6. Da a cada persona su usuario y su contraseña. Entran en esta misma dirección y pulsan [Abrir].
+7. Entra en {aula} para ver todas las pantallas a la vez.
+
+Si falla
+- Dice que ese grupo ya existe y no es tuyo: pide a quien lleva las cuentas que te lo asigne.
+- No me sale ningún ordenador que elegir: pide a quien administra el portal que comparta uno contigo.
+- No caben todos encendidos: se crean igual. Cada persona enciende el suyo al entrar, mientras quede memoria.
+- He cerrado la lista sin guardarla: genera contraseñas nuevas. Mira @contrasena.

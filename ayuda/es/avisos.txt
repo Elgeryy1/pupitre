@@ -1,0 +1,16 @@
+titulo: Dejar un aviso a la clase
+para: docente
+orden: 10
+pantallas: avisos
+palabras: aviso; anuncio; mensaje; noticia; recordar; examen; cartel; notificar
+consigue: Que tu grupo lea un mensaje al entrar en Pupitre.
+
+1. Entra en {avisos} y pulsa [Nuevo aviso].
+2. En [Para quién], marca tu grupo. Escribe el [Título].
+3. Si quieres, escribe el [Texto] y pon fecha en [Hasta (opcional)] para que se quite solo.
+4. Pulsa [Publicar].
+
+Si falla
+- Tienen que leerlo ahora mismo: usa [Mensaje] en {aula}. Sale encima de su pantalla.
+- Me he equivocado: pulsa [Cambiar] en su fila.
+- Alguien dice que no lo ve: puede que ya lo haya cerrado.

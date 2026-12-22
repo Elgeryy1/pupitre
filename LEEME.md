@@ -24,6 +24,8 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Entra en un escritorio Linux por SSH con la clave de cada persona, enseña la web que sirve y abre el Escritorio remoto dentro del navegador («Entradas»).
 - Crea escritorios desde cero: en «Medios» se sube una ISO, o se descarga de una dirección https, y el asistente prepara el equipo para Linux, Windows 10, Windows 11 (arranque seguro y TPM 2.0) o Windows Server.
 - Cambia el equipo de un escritorio parado, lo pasa a otra persona, lo hace de usar y tirar o lo deja como servidor, y para solos los que nadie usa.
+- Lleva dentro su propia ayuda, por tareas y para quien no ha usado nunca nada parecido. Hay un «?» en cada pantalla y un buscador que entiende «no va» o «se me ha ido la pantalla».
+- La primera vez da la bienvenida: al alumnado, a su escritorio; a docentes, «Preparar mi primera clase» en tres pasos; a administración, la lista de lo que falta por poner, que se marca sola.
 
 ## Límites
 
@@ -238,6 +240,29 @@ Las cuentas que llegan de Moodle son de alumnado o docentes de la categoría ele
 
 El plugin de Moodle para entregar la máquina en una tarea se conecta aparte: menú de la conexión, «Plugin de entregas».
 
+## Ayuda
+
+Cada página es un archivo de texto en `ayuda/<idioma>/<página>.txt`. Se lee al arrancar el portal.
+
+```
+titulo: Entrar y abrir mi escritorio
+para: alumno
+orden: 1
+pantallas: inicio
+palabras: no puedo entrar; no me deja; contraseña
+consigue: Tener delante tu ordenador de clase.
+
+1. En {inicio}, pulsa [Abrir] o [Más opciones|menu].
+
+Si falla
+- No arranca: mira @lento.
+```
+
+- `para` es el tipo de cuenta que la ve, y los que pueden más. Con otros detrás (`docente admin`), a esos también les sale entre las suyas. `pantallas` son las secciones cuyo «?» la abre. `palabras` son las que diría la gente al buscar, separadas por punto y coma.
+- `[Botón]` nombra algo de la pantalla tal como está escrito. Si solo se ve un dibujo, se añade su nombre en `web/dibujos.js`: `[Mirar|ojo]`. `{sección}` y `@página` son enlaces. Una orden va entre comillas invertidas.
+- **Al cambiar el nombre de un botón o de una sección**, `pruebas/test_manual.py` falla y dice qué página lo nombra.
+- **Para traducir**, copia `ayuda/es` a `ayuda/ca`, por ejemplo. Lo que falte sale en español. Las etiquetas entre corchetes se dejan como estén en la interfaz.
+
 ## Pruebas
 
 ```sh
@@ -259,7 +284,8 @@ bash pruebas/instancia.sh quitar prueba
 
 | Prueba | Qué comprueba |
 |---|---|
-| `real_menu` | Las 24 secciones en ordenador y móvil, claro y oscuro |
+| `real_menu` | Todas las secciones en ordenador y móvil, claro y oscuro |
+| `real_manual` | Sigue la ayuda paso a paso con los tres tipos de cuenta y comprueba que cada botón que nombra está en la pantalla. Con `RAM=2048 PAPELERA=no` |
 | `real_navegador`, `real_personas` | Uso diario, cuentas, grupos y cuotas |
 | `real_cuentas` | Sesiones, normas de contraseña, cuotas, correo obligatorio, mudanzas y salida SAML, con proveedores y correo simulados |
 | `real_acceso`, `real_https` | Directorios, claves, avisos y cifrado |

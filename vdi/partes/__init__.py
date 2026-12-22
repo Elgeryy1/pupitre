@@ -2,7 +2,7 @@
 import importlib, logging
 
 log = logging.getLogger("vdi")
-NOMBRES = ("personas", "acceso", "equipos", "almacenaje", "visores", "clase", "recursos", "moodle", "practicas", "asistente", "entregas", "entradas", "windows", "cuidado")
+NOMBRES = ("personas", "acceso", "equipos", "almacenaje", "visores", "clase", "recursos", "moodle", "practicas", "asistente", "entregas", "entradas", "windows", "manual", "cuidado")
 
 
 class Parte:
