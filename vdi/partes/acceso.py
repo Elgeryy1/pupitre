@@ -4,7 +4,7 @@ from aiohttp import web
 from .. import externos, permisos, tls
 from ..acceso_avisos import Avisos
 from ..acceso_cuentas import PERMISOS, Cuentas, entero
-from ..almacen import EXTERNA, Problema, texto
+from ..almacen import DESACTIVADA, EXTERNA, Problema, texto
 from ..correo import direccion as correo_valido
 from ..csvs import llano
 from ..externos import GOOGLE, Oidc, Saml, direccion_segura
@@ -342,7 +342,9 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
                 p = await self.reconocer(v, ident)
                 if not p:
                     raise Problema("Tu contraseña es correcta, pero aún no tienes cuenta aquí. Pídela a administración.", 403)
-                return p if p["activa"] else None
+                if not p["activa"]:
+                    raise Problema(DESACTIVADA, 401)
+                return p
         if fallo:
             raise fallo
         return None

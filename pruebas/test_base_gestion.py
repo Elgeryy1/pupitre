@@ -190,6 +190,8 @@ class Gestion(test_permisos.Permisos):
     async def test_cuenta_nueva_con_la_categoria_mal(self):
         for c in (["general"], "nada", {"a": 1}, 7):
             await self.mal(self.admin, "personas", 400, dict(usuario="ana", nombre="Ana", grupo="G1", rol="alumno", categoria=c))
+        for i in (10**30, -10**30, 0):                          # un número que no cabe en la base tampoco es un fallo del servidor
+            await self.mal(self.admin, "escritorios", 400, {**PC, "dueno": i})
 
     # Despliegues
     async def test_crear_los_que_faltan_dos_veces_a_la_vez(self):
@@ -208,6 +210,18 @@ class Gestion(test_permisos.Permisos):
         self.limite("grupo", "general/G", escritorios=3)
         self.assertEqual((await self.ok(doc, "POST", f"despliegues/{i}/faltan"))["hechos"], 1)
         self.assertEqual((len(self.de(i)), antes <= {e["id"] for e in self.de(i)}, len({e["dueno"] for e in self.de(i)})), (3, True, 3))
+
+    async def test_a_quien_tiene_la_cuenta_desactivada_se_le_dice(self):
+        """Solo si acierta la contraseña: a quien prueba se le sigue diciendo lo mismo que con cualquier cuenta."""
+        ana = self.cuenta("ana"); c = await self.cliente()
+        self.p.a.hacer("UPDATE personas SET activa=0 WHERE id=?", ana)
+        self.assertIn("desactivada", await self.mal(c, "entrar", 401, dict(usuario="ana", clave=CLAVE)))
+        self.assertEqual(await self.mal(c, "entrar", 401, dict(usuario="ana", clave="otra-cosa-1")), await self.mal(c, "entrar", 401, dict(usuario="nadie", clave="otra-cosa-1")))
+        acc = self.p.por_nombre["acceso"]                       # y lo mismo a quien entra con el directorio del centro
+        with mock.patch.object(acc, "proveedores", return_value=[{"tipo": "ldap"}]), mock.patch.object(acc, "_ldap", mock.AsyncMock(return_value={"externo": "x"})), \
+                mock.patch.object(acc, "reconocer", mock.AsyncMock(return_value=dict(self.fila(ana)))):
+            self.assertIn("desactivada", await self.mal(await self.cliente(), "entrar", 401, dict(usuario="ana2", clave=CLAVE)))
+        self.assertEqual(self.p.a.uno("SELECT COUNT(*) n FROM sesiones WHERE persona=?", ana)["n"], 0)
 
     async def test_iniciar_y_parar_solo_a_una_persona(self):
         """Con varios escritorios por persona, la orden para una no toca a las demás, y quien no está en el despliegue no vale."""
