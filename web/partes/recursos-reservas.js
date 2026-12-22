@@ -178,6 +178,12 @@ function editarHorario(x) {
   const d = dialogo(x ? "Editar el horario" : "Nuevo horario", h("p", { class: "tenue" }, "Diez minutos antes de parar se avisa a quien esté trabajando."), f);
 }
 export const saltar = (id, si = true) => intentar(() => api(`horarios/${id}/saltar`, "POST", { saltar: si }), si ? "Hoy no se hará." : "Hoy vuelve a contar.").then(() => horarios && leerHorarios());
+async function pasarHorario(x) {
+  const l = await intentar(() => api("docentes"));
+  if (!l) return;
+  if (!l.length) return avisar("No hay más docentes en tu categoría.", true);
+  pedir(`Pasar «${x.nombre}»`, "Elige a quien lleve ahora ese grupo. El horario seguirá funcionando en su nombre.", [["persona", "Docente", { opciones: l.map((p) => [String(p.id), p.nombre]) }]], "Pasar", async (v) => { await api(`horarios/${x.id}/dueno`, "POST", { persona: +v.persona }); avisar("Horario pasado."); leerHorarios(); });
+}
 const deQuien = (x) => x.ambito === "despliegue" ? (datos.despliegues || []).find((d) => d.id === x.objeto)?.nombre || "Despliegue" : x.ambito === "grupo" ? x.objeto.split("/").slice(1).join("/") : datos.escritorios.find((e) => e.id === x.objeto)?.nombre || "Escritorio";
 function verHorarios() {
   if (!horarios) { leerHorarios(); return [h("p", { class: "cargando" }, "Cargando…")]; }
@@ -189,9 +195,9 @@ function verHorarios() {
     : cuadro(["Horario", "Días", "Inicia", "Para", "Última vez", ""], l.map((x) => {
       const hoyNo = x.saltar === fecha(new Date());
       return [h("div", {}, h("strong", {}, x.nombre), h("div", { class: "tenue" }, `${deQuien(x)} · ${x.cuantos} ${x.cuantos === 1 ? "escritorio" : "escritorios"}`)), h("div", { class: "dias" }, DIAS.map((t, n) => h("span", { class: x.dias.includes(n) ? "si" : null, title: t }, n === 2 ? "X" : t[0]))),
-        x.encender || "–", x.apagar || "–", h("div", {}, !x.activo ? h("span", { class: "chapa" }, "Desactivado") : hoyNo && h("span", { class: "chapa paso" }, "Hoy no"), h("div", { class: "tenue" }, x.resultado || "Aún no se ha usado")),
-        h("td", { class: "fin" }, h("div", { class: "fila" }, x.activo && x.dias.includes((new Date().getDay() + 6) % 7) && h("button", { class: "suave", onclick: () => saltar(x.id, !hoyNo) }, hoyNo ? "Hoy sí" : "Hoy no"),
-          menuDe("hor" + x.id, [["Editar", () => editarHorario(x)], ["Eliminar", () => confirmar(`Eliminar «${x.nombre}»`, "Los escritorios no se tocan.", "Eliminar", () => intentar(() => api("horarios/" + x.id, "DELETE")).then(leerHorarios)), 1]])))];
+        x.encender || "–", x.apagar || "–", h("div", {}, !x.activo ? h("span", { class: "chapa" }, "Desactivado") : hoyNo && h("span", { class: "chapa paso" }, "Hoy no"), x.pausa && h("span", { class: "chapa paso" }, "En pausa"), h("div", { class: "tenue" }, x.pausa || x.resultado || "Aún no se ha usado")),
+        h("td", { class: "fin" }, h("div", { class: "fila" }, x.activo && !x.pausa && x.dias.includes((new Date().getDay() + 6) % 7) && h("button", { class: "suave", onclick: () => saltar(x.id, !hoyNo) }, hoyNo ? "Hoy sí" : "Hoy no"),
+          menuDe("hor" + x.id, [["Editar", () => editarHorario(x)], alMenos("gestor") && ["Pasar a otro docente", () => pasarHorario(x)], ["Eliminar", () => confirmar(`Eliminar «${x.nombre}»`, "Los escritorios no se tocan.", "Eliminar", () => intentar(() => api("horarios/" + x.id, "DELETE")).then(leerHorarios)), 1]])))];
     }))];
 }
 

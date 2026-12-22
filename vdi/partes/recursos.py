@@ -44,7 +44,7 @@ class Modulo(Parte):
                 web.delete(f"/api/recados/{n}", g(self.recado_borra)),
                 web.get("/api/reglas", a(self.reglas_lista)), web.post("/api/reglas", a(self.regla_pone)), web.post(f"/api/reglas/{n}", a(self.regla_pone)), web.delete(f"/api/reglas/{n}", a(self.regla_borra)),
                 web.get("/api/horarios", d(self.horarios_lista)), web.post("/api/horarios", d(self.horario_pone)), web.post(f"/api/horarios/{n}", d(self.horario_pone)),
-                web.delete(f"/api/horarios/{n}", d(self.horario_borra)), web.post(f"/api/horarios/{n}/saltar", d(self.horario_salta)), web.post("/api/festivos", a(self.festivos)),
+                web.delete(f"/api/horarios/{n}", d(self.horario_borra)), web.post(f"/api/horarios/{n}/saltar", d(self.horario_salta)), web.post(f"/api/horarios/{n}/dueno", solo("gestor", self.horario_dueno)), web.post("/api/festivos", a(self.festivos)),
                 web.get("/api/servidor", a(self.ver_servidor)), web.get("/api/limites", a(self.limites_lee)), web.post("/api/limites", a(self.limites_pone))]
 
     # Ciclo del portal
@@ -417,7 +417,7 @@ class Modulo(Parte):
     async def horarios_lista(self, r):
         """Horarios de encendido y apagado, y festivos."""
         return web.json_response({"horarios": [{**{k: x[k] for k in ("id", "nombre", "ambito", "objeto", "dias", "encender", "apagar", "activo", "saltar", "resultado")},
-                                                "cuantos": len(self.horarios.escritorios(x))} for x in self.horarios.lista(r[PERSONA])], "festivos": self.horarios.festivos()})
+                                                "cuantos": len(self.horarios.escritorios(x)), "pausa": self.horarios.pausa(x), "de": (self.horarios.responsable(x) or {"nombre": ""})["nombre"]} for x in self.horarios.lista(r[PERSONA])], "festivos": self.horarios.festivos()})
 
     async def horario_pone(self, r):
         """Guarda un horario: nombre, ambito, objeto, dias (0 es lunes), encender, apagar, activo."""
@@ -441,6 +441,13 @@ class Modulo(Parte):
         self.a.hacer("UPDATE horarios SET saltar=? WHERE id=?", "" if d.get("saltar") is False else f"{self.horarios.ahora():%Y-%m-%d}", x["id"])
         self.finales = {i: f for i, f in self.finales.items() if f[2] != x["id"]}
         self.p.anotar(r, f"Horario «{x['nombre']}»: {'hoy sí' if d.get('saltar') is False else 'hoy no'}")
+        return bien()
+
+    async def horario_dueno(self, r):
+        """Pasa un horario a otro docente: persona."""
+        d, x = await cuerpo(r), self.horarios.ver(r[PERSONA], int(r.match_info["id"]))
+        q = self.horarios.pasar_a(r[PERSONA], x, d.get("persona"))
+        self.p.anotar(r, f"Pasa el horario «{x['nombre']}» a {q['usuario']}")
         return bien()
 
     async def festivos(self, r):

@@ -75,7 +75,9 @@ class Horarios:
         if x["ambito"] == "escritorio":
             return self.a.todos("SELECT e.*, p.nombre dueno_nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=? AND e.estado NOT IN('papelera','desechando')", x["objeto"])
         if x["ambito"] == "despliegue":
-            return self.a.todos("SELECT e.*, p.nombre dueno_nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.despliegue=? AND e.estado NOT IN('papelera','desechando') ORDER BY p.nombre", x["objeto"]) if self.hay_despliegues() else []
+            propios, ajenos = self.grupos(x)
+            es = self.a.todos("SELECT e.*, p.nombre dueno_nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.despliegue=? AND e.estado NOT IN('papelera','desechando') ORDER BY p.nombre", x["objeto"]) if self.hay_despliegues() else []
+            return [e for e in es if not (g := permisos.grupos_de(self.a, e["dueno"])) & ajenos or g & propios] if ajenos else es
         return self.del_grupo(self.a.uno("SELECT * FROM personas WHERE id=?", x["persona"]), x["objeto"])
 
     def del_grupo(self, persona, objeto):
@@ -86,8 +88,43 @@ class Horarios:
         return self.a.todos("SELECT e.*, p.nombre dueno_nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE p.rol='alumno' AND " + permisos.en_grupo()
                             + f" AND e.estado NOT IN('papelera','desechando') AND {donde} ORDER BY p.nombre", objeto, *args)
 
+    def responsable(self, x):
+        return self.a.uno("SELECT * FROM personas WHERE id=?", x["persona"])
+
+    def grupos(self, x):
+        """De un despliegue, los grupos que quien puso el horario sigue llevando (él o, si es codocente, el responsable) y los que ya no."""
+        p, d = self.responsable(x), self.a.uno("SELECT p.* FROM personas p JOIN despliegues d ON d.dueno=p.id WHERE d.id=?", x["objeto"]) if self.hay_despliegues() else None
+        todos = {y["valor"] for y in self.a.todos("SELECT valor FROM despliegue_para WHERE despliegue=? AND con='grupo'", x["objeto"])} if self.hay_despliegues() else set()
+        propios = {g for g in todos if permisos.lleva_grupo(self.a, p, g) or permisos.lleva_grupo(self.a, d, g)}
+        return propios, todos - propios
+
+    def pausa(self, x):
+        """Por qué no hace nada, o «». Quien lo puso puede haber dejado de llevar el grupo: no se borra, y gestión puede pasarlo a otro docente."""
+        p = self.responsable(x)
+        if not p:
+            return "No tiene responsable."
+        if x["ambito"] == "grupo":
+            return "" if permisos.lleva_grupo(self.a, p, x["objeto"]) else f"{p['nombre']} ya no lleva {x['objeto'].partition('/')[2]}."
+        if x["ambito"] == "despliegue":
+            propios, ajenos = self.grupos(x)
+            return "" if self.lleva_despliegue(p, x["objeto"]) and (propios or not ajenos) else f"{p['nombre']} ya no lleva ese despliegue."
+        donde, args = self.alcance(p)
+        return "" if self.a.uno(f"SELECT 1 FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=? AND {donde}", x["objeto"], *args) else f"{p['nombre']} ya no lleva ese escritorio."
+
+    def pasar_a(self, persona, x, nuevo):
+        q = self.a.uno("SELECT * FROM personas WHERE id=? AND rol<>'alumno' AND activa=1", nuevo if type(nuevo) is int else 0)
+        if not q or not permisos.alcanza(self.a, persona, q["id"]):
+            raise Problema("Elige a una persona docente de tu categoría.")
+        if self.pausa({**x, "persona": q["id"]}):
+            raise Problema(f"{q['nombre']} no lleva eso. Asígnale antes el grupo o el despliegue.", 409)
+        self.a.hacer("UPDATE horarios SET persona=? WHERE id=?", q["id"], x["id"])
+        return q
+
+    def heredar(self, ambito, objeto, de, a):
+        self.a.hacer("UPDATE horarios SET persona=? WHERE ambito=? AND objeto=? AND persona=?", a, ambito, objeto, de)
+
     def toca(self, x, hoy):
-        return x["activo"] and str(hoy.weekday()) in x["dias"] and x["saltar"] != f"{hoy:%Y-%m-%d}" and f"{hoy:%Y-%m-%d}" not in self.festivos()
+        return x["activo"] and str(hoy.weekday()) in x["dias"] and x["saltar"] != f"{hoy:%Y-%m-%d}" and f"{hoy:%Y-%m-%d}" not in self.festivos() and not self.pausa(x)
 
     def festivos(self):
         return self.a.ajuste("festivos", [])

@@ -124,8 +124,19 @@ class Despliegues:
         piezas = self.a.todos("SELECT * FROM despliegue_piezas WHERE despliegue=? ORDER BY creado", i)
         return [(q, x) for q in self.gente(i) for x in piezas if (q["id"], x["id"]) not in hay]
 
-    def crear_faltan(self, p, i, encender=False):
-        lista, hechos, fallos = self.faltan(i), 0, []
+    def puede_dar(self, p, i, q):
+        """¿Puede darle hoy un escritorio a esa persona? Quien hizo el despliegue puede haber dejado de llevar el grupo. Un codocente actúa con lo que lleva él o quien le invitó."""
+        dueno = self.a.uno("SELECT p.* FROM personas p JOIN despliegues d ON d.dueno=p.id WHERE d.id=?", i)
+        suyos = permisos.grupos_de(self.a, q["id"])
+        grupos = [x["valor"] for x in self.a.todos("SELECT valor FROM despliegue_para WHERE despliegue=? AND con='grupo'", i) if x["valor"] in suyos]
+        return any(permisos.alcanza(self.a, y, q["id"]) or any(permisos.lleva_grupo(self.a, y, g) for g in grupos) for y in ([p, dueno] if dueno else [p]))
+
+    def crear_faltan(self, p, i, encender=False, lista=None):
+        """Los que faltan, o de ellos solo los de la lista."""
+        lista, hechos, fallos = self.faltan(i) if lista is None else lista, 0, []
+        ajenas = {q["id"]: q["nombre"] for q, _ in lista if not self.puede_dar(p, i, q)}
+        fallos += [f"{n}: ya no llevas su grupo. Pide a gestión que te lo asigne o que pase el despliegue a otro docente." for n in ajenas.values()]
+        lista = [(q, x) for q, x in lista if q["id"] not in ajenas]
         hay = self.a.uno("SELECT COUNT(*) n FROM escritorios WHERE despliegue=? AND estado NOT IN('papelera','desechando')", i)["n"]
         if hay + len(lista) > MAX_ESCRITORIOS:
             raise Problema(f"Serían {hay + len(lista)} escritorios y el máximo por despliegue es {MAX_ESCRITORIOS}.")
@@ -296,6 +307,8 @@ class Despliegues:
         return web.json_response(res or {"ok": True})
 
     def _ac_faltan(self, p, x, d, que):
+        if d.get("ver") is True:
+            return None, {"faltan": [{"nombre": q["nombre"], "escritorio": z["nombre"]} for q, z in self.faltan(x["id"])]}
         res = self.crear_faltan(p, x["id"], d.get("encender") is True)
         return f"crea {plural(res['hechos'])} de los que faltaban", res
 
@@ -358,11 +371,14 @@ class Despliegues:
         return "cambia sus datos", None
 
     def _ac_anadir(self, p, x, d, que):
-        for con, valor in self._para(p, d.get("para")):
+        para, estaban = self._para(p, d.get("para")), {q["id"] for q in self.gente(x["id"])}
+        estaban -= {int(valor) for con, valor in para if con == "persona"}      # nombrar a alguien sí es pedirlo para esa persona
+        for con, valor in para:
             self.a.hacer("INSERT OR IGNORE INTO despliegue_para VALUES(?,?,?)", x["id"], con, valor)
             if con == "persona":
                 self.a.hacer("DELETE FROM despliegue_para WHERE despliegue=? AND con='sin' AND valor=?", x["id"], valor)
-        res = self.crear_faltan(p, x["id"], d.get("encender") is True)
+        # Lo que se borró a los demás se borró a propósito: para eso está «crear los que faltan».
+        res = self.crear_faltan(p, x["id"], d.get("encender") is True, [(q, z) for q, z in self.faltan(x["id"]) if q["id"] not in estaban])
         return f"añade personas, {plural(res['hechos'])}", res
 
     def _ac_quitar(self, p, x, d, que):
@@ -396,6 +412,8 @@ class Despliegues:
             raise Problema("Elige a una persona docente de tu categoría.")
         self.a.hacer("UPDATE despliegues SET dueno=?, categoria=? WHERE id=?", q["id"], q["categoria"], x["id"])
         self.a.hacer("DELETE FROM codocentes WHERE despliegue=? AND persona=?", x["id"], q["id"])
+        if rec := self.p.por_nombre.get("recursos"):
+            rec.horarios.heredar("despliegue", x["id"], x["dueno"], q["id"])
         return f"pasa a {q['usuario']}", None
 
     def _ac_pieza(self, p, x, d, que):
@@ -405,7 +423,7 @@ class Despliegues:
                 raise Problema(f"El máximo es {MAX_PIEZAS} escritorios por persona.")
             z = self._pieza(p, d)
             self._apuntar_pieza(x["id"], z)
-            res = self.crear_faltan(p, x["id"], d.get("encender") is True)
+            res = self.crear_faltan(p, x["id"], d.get("encender") is True, [(q, y) for q, y in self.faltan(x["id"]) if y["id"] == z["id"]])
             return f"añade «{z['nombre']}» a cada persona", res
         z = self.a.uno("SELECT * FROM despliegue_piezas WHERE despliegue=? AND id=?", x["id"], str(d["id"]))
         if not z:
@@ -481,4 +499,7 @@ class Despliegues:
             por[x.pop("despliegue")]["codocentes"].append(x)
         for x in self.a.todos(f"{GENTE} x.despliegue {cuales} ORDER BY p.grupo, p.nombre", *args):
             por[x.pop("despliegue")]["gente"].append(x)
+        duenos = {d["dueno"]: self.a.uno("SELECT * FROM personas WHERE id=?", d["dueno"]) for d in l}
+        for d in l:         # grupos que su responsable ya no lleva
+            d["sin_docente"] = sorted(x["valor"].partition("/")[2] for x in d["para"] if x["con"] == "grupo" and not permisos.lleva_grupo(self.a, duenos[d["dueno"]], x["valor"]))
         res["despliegues"], res["enlaces"] = l, self._enlazador() is not None

@@ -310,6 +310,50 @@ class Permisos(test_portal.Caso):
         self.assertEqual([x["escritorio"] for x in self.p.a.todos("SELECT escritorio FROM tarjetas WHERE red=?", red)], [e])
         self.assertEqual((await self.bien(doc, "redes-personales", dict(grupo="general/Refuerzo")))["hechos"], 1)
 
+    # Quien deja de llevar un grupo
+    async def test_quien_ya_no_lleva_el_grupo_no_crea_mas(self):
+        doc, d = await self.docente("doc", "G", "H"); otra, o = await self.docente("otra", "G"); ges, _ = await self.entra("ges", "gestor", ""); a = self.cuenta("ana", grupo="G")
+        i = await self.desplegar(doc, False, para=[dict(con="grupo", valor="general/G"), dict(con="grupo", valor="general/H")]); self.assertEqual(self.uno_de(await self.ve(ges, "estado"), i)["sin_docente"], [])
+        self.lleva(d, "H"); n, h = self.cuenta("eva", grupo="G"), self.cuenta("leo", grupo="H")
+        r = await self.ok(doc, "POST", f"despliegues/{i}/faltan"); self.assertEqual((r["hechos"], len(r["fallos"]), len(self.de(i, n)), len(self.de(i, h))), (1, 1, 0, 1))
+        self.assertIn("ya no llevas", r["fallos"][0].lower())
+        z = await self.ok(doc, "POST", f"despliegues/{i}/pieza", dict(nombre="Otro", plantilla="debian13xfce", ram=1024, cpu=1, red="internet")); self.assertEqual((z["hechos"], len(self.de(i, a))), (1, 1))      # lo ya creado sigue ahí
+        self.assertEqual([self.uno_de(await self.ve(c, "estado"), i)["sin_docente"] for c in (doc, ges)], [["G"], ["G"]])
+        await self.ok(ges, "POST", f"despliegues/{i}/dueno", dict(persona=o)); self.lleva(o, "G", "H")
+        self.assertEqual(self.uno_de(await self.ve(ges, "estado"), i)["sin_docente"], []); self.assertEqual((await self.ok(otra, "POST", f"despliegues/{i}/faltan"))["hechos"], 3)
+
+    def uno_de(self, est, i):
+        return next(x for x in est["despliegues"] if x["id"] == i)
+
+    async def test_el_horario_de_quien_ya_no_lleva_el_grupo_se_pausa(self):
+        doc, d = await self.docente("doc", "G", "H"); otra, o = await self.docente("otra", "G"); ges, _ = await self.entra("ges", "gestor", ""); a, b = self.cuenta("ana", grupo="G"), self.cuenta("leo", grupo="H")
+        e = await self.crear(a, ram=1024, encender=False); await self.hasta(e, "apagado"); hs = self.rec.horarios
+        i = await self.desplegar(doc, False, para=[dict(con="grupo", valor="general/G"), dict(con="grupo", valor="general/H")]); ea, eb = self.de(i, a)[0]["id"], self.de(i, b)[0]["id"]
+        hs.ahora = lambda: datetime.datetime(2026, 5, 4, 7, 0)
+        pide = dict(dias=[0], encender="08:00", apagar="09:00")
+        for nombre, ambito, objeto in (("Grupo", "grupo", "general/G"), ("Suelto", "escritorio", e), ("Redes", "despliegue", i)): await self.bien(doc, "horarios", dict(pide, nombre=nombre, ambito=ambito, objeto=objeto))
+        ids = {x["nombre"]: x["id"] for x in (await self.ve(doc, "horarios"))["horarios"]}; self.assertEqual({x["pausa"] for x in (await self.ve(ges, "horarios"))["horarios"]}, {""})
+        self.lleva(d, "H"); hs.ahora = lambda: datetime.datetime(2026, 5, 4, 8, 1); hs.pasar()
+        await self.hasta(eb, "listo"); self.assertEqual((self.estado_de(e), self.estado_de(ea)), ("apagado", "apagado"))                       # del despliegue, solo lo de H
+        v = {x["nombre"]: x["pausa"] for x in (await self.ve(ges, "horarios"))["horarios"]}; self.assertEqual((bool(v["Grupo"]), bool(v["Suelto"]), v["Redes"]), (True, True, ""))
+        await self.mal(doc, f"horarios/{ids['Redes']}/dueno", 403, dict(persona=1)); await self.mal(otra, f"horarios/{ids['Grupo']}/dueno", 403, dict(persona=o))
+        self.assertIn("no lleva", await self.mal(ges, f"horarios/{ids['Grupo']}/dueno", 409, dict(persona=d)))
+        await self.bien(ges, f"horarios/{ids['Grupo']}/dueno", dict(persona=o)); hs.pasar(); await self.hasta(e, "listo"); await self.hasta(ea, "listo")        # pasa a otra docente: vuelve a contar
+        hs.ahora = lambda: datetime.datetime(2026, 5, 4, 8, 55); self.assertEqual(set(hs.por_parar()), {e, ea, eb}); self.lleva(o); self.assertEqual(set(hs.por_parar()), {eb})
+        hs.ahora = lambda: datetime.datetime(2026, 5, 4, 9, 0); hs.pasar(); await self.hasta(eb, "apagado"); self.assertEqual((self.estado_de(e), self.estado_de(ea)), ("listo", "listo"))      # en pausa tampoco para nada
+        self.lleva(o, "G", "H"); await self.ok(ges, "POST", f"despliegues/{i}/dueno", dict(persona=o)); self.assertEqual(self.p.a.uno("SELECT persona FROM horarios WHERE id=?", ids["Redes"])["persona"], o)      # el horario va con su despliegue
+
+    # Lo que se borró a propósito
+    async def test_anadir_no_recrea_lo_que_se_borro_a_otra_persona(self):
+        doc, d = await self.docente("doc", "G", "H"); a, b = self.cuenta("ana", grupo="G"), self.cuenta("leo", grupo="H"); i = await self.desplegar(doc, False); e = self.de(i, a)[0]["id"]
+        await self.bien(doc, f"escritorios/{e}", metodo="DELETE"); await asyncio.sleep(0.05); self.assertEqual(self.de(i, a), [])
+        self.assertEqual((await self.ok(doc, "POST", f"despliegues/{i}/anadir", dict(para=[dict(con="persona", valor=b)])))["hechos"], 1); self.assertEqual((len(self.de(i, a)), len(self.de(i, b))), (0, 1))
+        z = await self.ok(doc, "POST", f"despliegues/{i}/pieza", dict(nombre="Otro", plantilla="debian13xfce", ram=1024, cpu=1, red="internet")); self.assertEqual((z["hechos"], [x["nombre"] for x in self.de(i, a)]), (2, ["Otro"]))
+        v = await self.ok(doc, "POST", f"despliegues/{i}/faltan", dict(ver=True)); self.assertEqual((v["faltan"], len(self.de(i))), ([dict(nombre="Ana", escritorio="Práctica")], 3))      # antes de crear, dice qué y a quién
+        self.assertEqual((await self.ok(doc, "POST", f"despliegues/{i}/faltan"))["hechos"], 1); self.assertEqual(len(self.de(i, a)), 2)
+        await self.bien(doc, f"escritorios/{self.de(i, a)[0]['id']}", metodo="DELETE"); await asyncio.sleep(0.05)
+        self.assertEqual((await self.ok(doc, "POST", f"despliegues/{i}/anadir", dict(para=[dict(con="persona", valor=a)])))["hechos"], 1)      # nombrarla sí es pedirlo para ella
+
 
 for _n in dir(test_portal.Caso):            # las suyas ya se pasan en su archivo
     if _n.startswith("test_"):
