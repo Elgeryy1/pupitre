@@ -100,6 +100,11 @@ class Modulo(Parte):
         g, x = general or self.general(), self.propio(e)
         return [v for v in VISORES if g[v] and x[v] and (v == "navegador" or self.puertos[v])]
 
+    def abre(self, e):
+        """Los permitidos que además se pueden usar ahora mismo."""
+        fuera = self.s.sin(e["id"])
+        return [v for v in self.permitidos(e) if v not in fuera]
+
     def exigir(self, persona, e, visor):
         if visor not in self.permitidos(e):
             raise Problema("Este escritorio no se puede abrir de esa forma.", 403)
@@ -125,7 +130,8 @@ class Modulo(Parte):
         suyos = {f["id"]: f for f in self.a.todos("SELECT id, visores FROM escritorios WHERE visores<>''")}
         enlaces = {f["escritorio"]: f["caduca"] for f in self.a.todos("SELECT escritorio, caduca FROM enlaces WHERE caduca IS NULL OR caduca>?", time.time())}
         for e in res["escritorios"]:
-            e["visores"] = self.permitidos(suyos.get(e["id"], {}), g)
+            fuera = self.s.sin(e["id"])
+            e["visores"] = [v for v in self.permitidos(suyos.get(e["id"], {}), g) if v not in fuera]
             if g["enlaces"] and e["id"] in enlaces:
                 e["enlace"] = {"caduca": enlaces[e["id"]]}
         res["visores"] = {**g, "puede_programa": bool(self.puertos["programa"]), "puede_rdp": bool(self.puertos["rdp"])}
@@ -227,8 +233,8 @@ class Modulo(Parte):
         def vale():
             p, x = self.p.persona_de(r), self.a.escritorio(e["id"])
             with contextlib.suppress(Problema):
-                self.p.puede(p, x, "ver") if p else None
-                return p if p and (p["id"] != x["dueno"] or visor in self.permitidos(x)) else None
+                self.p.puede(p, x, "seguir") if p else None
+                return p if p and (p["id"] != x["dueno"] or visor in self.abre(x)) else None
         return vale
 
     async def vigilar(self, vale):
@@ -253,14 +259,15 @@ class Modulo(Parte):
     async def sonido(self, r):
         """Sonido en directo, por WebSocket (navegador)."""
         self.mismo_origen(r)
-        e = self.p.suyo(r)
+        e = self.p.suyo(r, "seguir")
         for x in self.p.partes:
             x.antes_de_ver(r[PERSONA], e, "navegador")
         vale = self.vale_sesion(r, e, "navegador")
 
         def oye():      # en el escritorio de otra persona, solo con su pantalla abierta: así sabe que hay alguien
-            p = vale()
+            p = "sonido" not in self.s.sin(e["id"]) and vale()
             return p and (p["id"] == e["dueno"] and not p["suplente"] or any(c.e["id"] == e["id"] and c.persona["id"] == p["id"] for c in self.p.abiertas))
+        self.s.exige(e["id"], "sonido")
         if not oye():
             raise Problema("Abre antes la pantalla de este escritorio.", 409)
         return await self.dar_sonido(r, e, oye)
@@ -321,17 +328,17 @@ class Modulo(Parte):
 
     async def programa(self, r):
         """Archivo .vv para abrirlo con un programa de escritorio. Vale 90 segundos."""
-        e = self.p.suyo(r)
+        e = self.p.suyo(r, "abrir")
         self.exigir(r[PERSONA], e, "programa")
         os.close(await self.abrir_grafico(e, "spice"))      # la máquina lo admite: mejor saberlo ahora que al abrir el archivo
         ficha = self.nuevo_paso("programa", r, e)
         lineas = ["[virt-viewer]", "type=spice", f"host=pupitre-{ficha}", "port=5900", f"proxy=http://{self.servidor(r)}:{self.puertos['programa']}", "password=pupitre", "delete-this-file=1",
-                  f"title={limpio(e['nombre'])}", f"enable-usbredir={int(self.general()['usb'])}", "enable-usb-autoshare=0", "toggle-fullscreen=shift+f11", "release-cursor=shift+f12", "secure-attention=ctrl+alt+end", ""]
+                  f"title={limpio(e['nombre'])}", f"enable-usbredir={int(self.general()['usb'] and 'usb' not in self.s.sin(e['id']))}", "enable-usb-autoshare=0", "toggle-fullscreen=shift+f11", "release-cursor=shift+f12", "secure-attention=ctrl+alt+end", ""]
         return web.json_response({"nombre": archivo(e["nombre"]) + ".vv", "tipo": "application/x-virt-viewer", "contenido": "\n".join(lineas)})
 
     async def rdp(self, r):
         """Archivo .rdp para abrirlo con escritorio remoto. Vale 90 segundos."""
-        e = self.p.suyo(r)
+        e = self.p.suyo(r, "abrir")
         self.exigir(r[PERSONA], e, "rdp")
         _, escribe, _ = await self.entrar_rdp(e, struct.pack("<BBHI", 1, 0, 8, 3))
         escribe.close()
@@ -409,7 +416,9 @@ class Modulo(Parte):
         entradas = x.filtro if spice.canal(saludo[1]) == spice.ENTRADAS else None
         if entradas and entradas.me:
             return
-        usb = spice.canal(saludo[1]) == spice.USB
+        usb, fuera = spice.canal(saludo[1]) == spice.USB, self.s.sin(x.e["id"])
+        if usb and "usb" in fuera or spice.canal(saludo[1]) in (spice.SONIDO, spice.MICRO) and "sonido" in fuera:
+            return
         if usb and not x.filtro.manda:
             return                                  # un teclado USB redirigido también teclea
         ml, me = await asyncio.open_connection(sock=socket.socket(fileno=await self.abrir_grafico(x.e, "spice")))
@@ -421,7 +430,7 @@ class Modulo(Parte):
         if usb:
             x.filtro.usb.add(me)
         try:
-            await self.atender(x, escribe, principal, lambda: spice.unir((lee, escribe), (ml, me), saludo, spice.Agente(abrir_vnc, varias and (lambda pide: self.medir_mas(x, pide))) if principal else None, entradas))
+            await self.atender(x, escribe, principal, lambda: spice.unir((lee, escribe), (ml, me), saludo, spice.Agente(abrir_vnc, varias and (lambda pide: self.medir_mas(x, pide)), lambda: "portapapeles" not in self.s.sin(x.e["id"])) if principal else None, entradas))
         finally:
             x.escritores.discard(me)
             x.filtro.usb.discard(me)
@@ -553,7 +562,7 @@ class Modulo(Parte):
         self.p.anotar(r, f"Quita el enlace directo a «{e['nombre']}» de {self.p.dueno(e)}")
         return web.json_response({"ok": True})
 
-    def de_enlace(self, ficha):
+    def de_enlace(self, ficha, que="enlace"):
         """(escritorio, su dueño). Quien llega con un enlace puede lo mismo que el dueño, y nada cuando el dueño no podría."""
         n = isinstance(ficha, str) and len(ficha) < 100 and self.general()["enlaces"] and self.a.uno(
             "SELECT e.dueno, e.id, n.quien FROM enlaces n JOIN escritorios e ON e.id=n.escritorio JOIN personas p ON p.id=e.dueno "
@@ -563,11 +572,14 @@ class Modulo(Parte):
             if por := self.p.bloqueo(p):
                 raise Problema(por, 503)
             autor = p if n["quien"] in (None, p["id"]) else self.a.uno("SELECT * FROM personas WHERE id=? AND activa=1", n["quien"])
-            with contextlib.suppress(Problema):         # oculto por su docente, en la papelera, o quien creó el enlace ya no llega a él
-                self.p.puede(p, e, "ver")
+            try:                                        # oculto por su docente, en la papelera, o quien creó el enlace ya no llega a él
+                self.p.puede(p, e, que)
                 if autor:
                     self.p.puede(autor, e)
                     return e, p
+            except Problema as err:
+                if err.codigo == 409:                   # es suyo, pero no ahora
+                    raise
         raise Problema("Este enlace ya no sirve. Pide otro a quien te lo dio.", 404)
 
     async def pagina(self, _):
@@ -577,10 +589,11 @@ class Modulo(Parte):
         """Lo que se puede saber con un enlace directo: ficha (navegador)."""
         e, p = self.de_enlace((await cuerpo(r)).get("ficha"))
         return web.json_response({**{k: e[k] for k in ("nombre", "estado", "aviso")}, "mirando": self.s.mirando.get(e["id"], 0),
-                                  "sonido": self.general()["sonido"], "parada": not self.deja_teclear(p, e), "visores": [v for v in self.permitidos(e) if v == "navegador"]})
+                                  "sonido": self.general()["sonido"] and "sonido" not in self.s.sin(e["id"]), "parada": not self.deja_teclear(p, e), "visores": [v for v in self.abre(e) if v == "navegador"]})
 
     async def libre_encender(self, r):
         e, p = self.de_enlace((await cuerpo(r)).get("ficha"))
+        self.p.puede(p, e, "encender")
         self.s.encender(e["id"])
         self.a.anotar("enlace directo", f"Inicia «{e['nombre']}» de {self.p.dueno(e)}")
         return web.json_response({"ok": True})
@@ -590,7 +603,7 @@ class Modulo(Parte):
         e, p = self.de_enlace((await cuerpo(r)).get("ficha"))
         if not self.deja_teclear(p, e):
             raise Problema("El docente ha parado la clase. Espera a que la reanude.", 409)
-        if self.s.libre(e["id"])["estado"] not in ("listo", "arrancando"):
+        if self.s.libre(e["id"], False)["estado"] not in ("listo", "arrancando"):
             raise Problema("El escritorio no está encendido.", 409)
 
         def corte():
@@ -607,18 +620,19 @@ class Modulo(Parte):
         self.mismo_origen(r)
         ficha = next((x.strip()[6:] for x in r.headers.get("Sec-WebSocket-Protocol", "").split(",") if x.strip().startswith("ficha.")), "")
         e, p = self.de_enlace(ficha)
-        if "navegador" not in self.permitidos(e):
+        if "navegador" not in self.abre(e):
             raise Problema("Este escritorio no se puede abrir en el navegador.", 403)
 
         def vale():
             with contextlib.suppress(Problema):
-                x, p = self.de_enlace(ficha)
-                return p if x["id"] == e["id"] and "navegador" in self.permitidos(x) else None
+                x, p = self.de_enlace(ficha, "seguir")
+                return p if x["id"] == e["id"] and "navegador" in self.abre(x) and "enlace" not in self.s.sin(x["id"]) else None
         return e, p, vale
 
     async def libre_sonido(self, r):
         e, _, vale = self.ficha_ws(r)
-        return await self.dar_sonido(r, e, vale, ("binary",))
+        self.s.exige(e["id"], "sonido")
+        return await self.dar_sonido(r, e, lambda: "sonido" not in self.s.sin(e["id"]) and vale(), ("binary",))
 
     async def libre_pantalla(self, r):
         e, p, vale = self.ficha_ws(r)

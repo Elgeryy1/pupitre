@@ -78,6 +78,10 @@ class Conexion:
         if dato := self.filtro.mandar(si):
             self.escribe.write(dato)
 
+    def compartir(self, si):
+        if self.escribe and (dato := self.filtro.compartir(si)):        # con un programa de escritorio lo hace spice.Agente
+            self.escribe.write(dato)
+
 
 class Portal:
     def __init__(self, datos, servicio):
@@ -136,6 +140,7 @@ class Portal:
 
     def cambiar_dueno(self, e, nuevo, creador=None):
         """Un escritorio pasa a otra persona. Cada parte retira lo que era del dueño anterior: enlaces, despliegue, reservas, redes."""
+        self.s.exige(e["id"], "cambios")
         for x in self.partes:
             x.al_cambiar_dueno(e, nuevo)
         self.a.hacer("UPDATE escritorios SET dueno=?, creador=?, visto=NULL WHERE id=?", nuevo, creador, e["id"])
@@ -279,9 +284,9 @@ class Portal:
         for x in self.partes:
             x.al_usar(p, e, que)
 
-    def suyo(self, r):
+    def suyo(self, r, que=None):
         e = self.a.escritorio(r.match_info["id"])
-        self.puede(r[PERSONA], e, r.match_info.get("accion") or {"DELETE": "borrar"}.get(r.method, "ver"))
+        self.puede(r[PERSONA], e, que or r.match_info.get("accion") or {"DELETE": "borrar", "GET": "ver"}.get(r.method, "cambiar"))
         return e
 
     def gobierna_plantilla(self, p, t):
@@ -449,20 +454,21 @@ class Portal:
         """Vuelve a decidir quién manda y quién sigue dentro. Se llama cada pocos segundos y al cambiar algo."""
         for c in cuales or list(self.abiertas):
             try:
-                self.puede(c.persona, self.a.escritorio(c.e["id"]))
+                self.puede(c.persona, self.a.escritorio(c.e["id"]), "seguir")
                 c.mandar(all(x.manda(c) for x in self.partes))
+                c.compartir("portapapeles" not in self.s.sin(c.e["id"]))
             except Problema:
                 c.fin.set()
 
     async def pantalla(self, r):
-        e = self.suyo(r)
+        e = self.suyo(r, "abrir")
         for x in self.partes:
             x.antes_de_ver(r[PERSONA], e, "navegador")
 
         def sigue():
             p = self.persona_de(r)
             try:
-                return p and self.puede(p, self.a.escritorio(e["id"]), "ver") or p
+                return p and self.puede(p, self.a.escritorio(e["id"]), "seguir") or p
             except Problema:                    # ya no es suyo, está oculto o ha ido a la papelera
                 return None
         return await self.puente(r, e, r[PERSONA], sigue)

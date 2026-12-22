@@ -74,17 +74,18 @@ class Modulo(Parte):
         for x in self.reservas.vencidos():
             self.parar(x["id"], f"Ha terminado la reserva de «{x['nombre']}».")
         for x in self.a.todos("SELECT u.escritorio, u.hasta FROM usa u JOIN recursos r ON r.id=u.recurso AND r.obligatoria=1 WHERE u.hasta>? AND u.hasta<?", ahora, ahora + 900):
-            if x["escritorio"] not in finales or finales[x["escritorio"]][0] > x["hasta"]:
+            if "paradas" not in self.s.sin(x["escritorio"]) and (x["escritorio"] not in finales or finales[x["escritorio"]][0] > x["hasta"]):
                 finales[x["escritorio"]] = (x["hasta"], "reserva", 0)
         for x in self.reservas.estorban():
             if x["cuando"] <= ahora:
                 self.parar(x["id"], "Se ha parado para dejar memoria a una clase con reserva.")
-            elif x["id"] not in finales:
+            elif x["id"] not in finales and "paradas" not in self.s.sin(x["id"]):
                 finales[x["id"]] = (x["cuando"], "sitio", 0)
         self.finales = finales
 
     def parar(self, i, motivo):
         try:
+            self.s.exige(i, "paradas")
             self.s.apagar(i)
             self.motivos[i] = motivo
         except Problema:
@@ -258,6 +259,8 @@ class Modulo(Parte):
                 raise Problema("Elige los escritorios.", 404)
             for e in es:
                 self.p.puede(p, e)
+        for e in es:
+            self.s.exige(e["id"], "cambios")
         n = 0
         with self.a.cerrojo:
             for e in es:

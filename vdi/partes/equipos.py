@@ -738,6 +738,10 @@ class Modulo(Parte):
             i, g = e["id"], reglas.get(e["categoria"], {"tras": 0, "inactivo": 0})
             if self.s.mirando.get(i):
                 self.mirado[i] = ahora
+            if "paradas" in self.s.sin(i):      # ahora no se puede parar solo. El rato sin uso vuelve a contar después
+                self.mirado[i] = ahora
+                self.avisados.pop(i, None)
+                continue
             tras, quieto, desde, fines = menor(e["apagar_tras"], g["tras"]), menor(e["apagar_inactivo"], g["inactivo"]), e["encendido"] or self.inicio, []
             if tras:
                 fines.append((max(desde + tras * 60, e["prorroga"]), "tiempo"))
@@ -765,7 +769,7 @@ class Modulo(Parte):
     async def seguir(self, r):
         """Aplaza el apagado automático."""
         from ..web import PERSONA
-        e, p = self.p.suyo(r), r[PERSONA]
+        e, p = self.p.suyo(r, "seguir"), r[PERSONA]
         fin, por = self.avisados.get(e["id"], (0, ""))
         if por == "tiempo":
             if not permisos.al_menos(p, "docente"):

@@ -14,7 +14,7 @@ class Raro(ValueError):
 
 class Filtro:
     def __init__(self, propia=True):
-        self.propia, self.manda = propia, propia
+        self.propia, self.manda, self.texto = propia, propia, True       # texto: el portapapeles se comparte con el equipo de fuera
         self.b, self.fase = bytearray(), 0
         self.teclas, self.botones, self.x, self.y = {}, 0, 0, 0
         self.codificaciones = []
@@ -82,7 +82,7 @@ class Filtro:
             return m if self.propia else b""
         if t == 255 and m[1] == 1:
             return m if self.propia or self.manda else b""
-        if not self.manda:
+        if not self.manda or t == 6 and not self.texto:
             return b""
         if t == 4:
             self._tecla(m, m[1], m[:1] + b"\0" + m[2:], m[4:])
@@ -100,10 +100,17 @@ class Filtro:
             self.teclas.pop((m[0], cual), None)
 
     def _codificar(self):
-        """Quien solo mira no recibe el portapapeles de la máquina."""
-        fuera = {BOTONES_EXTRA} | (set() if self.propia or self.manda else {PORTAPAPELES})
+        """Quien solo mira no recibe el portapapeles de la máquina. Tampoco nadie mientras no se comparta."""
+        fuera = {BOTONES_EXTRA} | (set() if self.texto and (self.propia or self.manda) else {PORTAPAPELES})
         l = [c for c in self.codificaciones if c not in fuera]
         return struct.pack(f">BxH{len(l)}i", 2, len(l), *l)
+
+    def compartir(self, si):
+        """Une o separa los portapapeles, también con la pantalla ya abierta. Devuelve lo que hay que enviar a la máquina."""
+        if si == self.texto:
+            return b""
+        self.texto = si
+        return self._codificar() if self.fase == 3 and self.codificaciones else b""
 
     def mandar(self, si):
         """Da o quita el mando. Devuelve lo que hay que enviar a la máquina: al quitarlo, se sueltan teclas y botones."""

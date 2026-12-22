@@ -459,8 +459,8 @@ class Motor:
 
     def listo(self, identidad):
         try:
-            # Con tarjeta de internet (52:54:00), listo es también tener ruta. A los 60 s se deja entrar igualmente.
-            r = self.orden(identidad, "/bin/sh", ["-c", "/usr/local/bin/vdi-listo | grep -qx listo || exit 1; cat /sys/class/net/*/address | grep -q ^52:54:00 || exec echo listo; "
+            # Con tarjeta de internet (52:54:00), listo es también tener ruta, salvo si está desenchufada (carrier 0). A los 60 s se deja entrar igualmente.
+            r = self.orden(identidad, "/bin/sh", ["-c", "/usr/local/bin/vdi-listo | grep -qx listo || exit 1; for n in /sys/class/net/*; do grep -q ^52:54:00 $n/address && [ \"$(cat $n/carrier 2>/dev/null)\" != 0 ] && red=1; done; [ -n \"$red\" ] || exec echo listo; "
                            "ip -4 route show default | grep -q . || [ $(cut -d. -f1 /proc/uptime) -gt 60 ] || exit 1; echo listo"])
         except (libvirt.libvirtError, KeyError, ValueError, TypeError, AttributeError, RecursionError):      # el agente puede contestar cualquier cosa
             return False

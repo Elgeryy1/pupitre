@@ -390,7 +390,7 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
                 self.a.a_la_vez(("INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo,version,disco,quien) VALUES(?,?,?,?,?,?,?,?,?)", p, i, nombre, vol, time.time(), tipo,
                                  e["version"], e["disco"], persona and persona["id"]), ("DELETE FROM sobrantes WHERE volumen=?", vol))
             self.fallidos.pop(i, None)
-        self.con_disco(e, copiar, "No se ha podido guardar el punto. El escritorio está como estaba.")
+        return self.con_disco(e, copiar, "No se ha podido guardar el punto. El escritorio está como estaba.")
 
     def con_disco(self, e, hacer, queja):
         """Para la máquina si hace falta, trabaja con su disco y la deja como estaba. Un fallo aquí no estropea el escritorio."""

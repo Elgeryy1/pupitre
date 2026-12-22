@@ -111,6 +111,8 @@ class Horarios:
             if que == "encender" and e["estado"] in ("listo", "arrancando") or que == "apagar" and e["estado"] not in ("listo", "arrancando"):
                 continue
             try:
+                if que == "apagar":
+                    self.s.exige(e["id"], "paradas")
                 getattr(self.s, que)(e["id"])
                 bien += 1
             except Problema as err:
@@ -127,7 +129,8 @@ class Horarios:
             t = hoy.replace(hour=int(x["apagar"][:2]), minute=int(x["apagar"][3:]), second=0, microsecond=0)
             if 0 < (t - hoy).total_seconds() <= AVISO and x["hecho_apagar"] != f"{hoy:%Y-%m-%d}" and self.toca(x, hoy):
                 for e in self.escritorios(x):
-                    res[e["id"]] = (t.timestamp(), x["id"])
+                    if "paradas" not in self.s.sin(e["id"]):
+                        res[e["id"]] = (t.timestamp(), x["id"])
         return res
 
     def limpiar(self):
