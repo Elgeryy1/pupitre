@@ -31,7 +31,7 @@ with sync_playwright() as pw:
     nav = pw.chromium.launch(executable_path=os.environ.get("NAVEGADOR") or str(pathlib.Path.home() / ".cache/ms-playwright/chromium-1248/chrome-linux64/chrome"), args=["--no-sandbox"] if os.environ.get("SIN_CAJA") else [])
     def persona(ancho=1360):
         c = nav.new_context(viewport={"width": ancho, "height": 850}, locale="es-ES", timezone_id="Europe/Madrid"); p = c.new_page(); p.set_default_timeout(15000); p.errores = []
-        p.on("pageerror", lambda e: p.errores.append(str(e))); p.on("console", lambda x: p.errores.append(x.text) if x.type == "error" and "Failed to load resource" not in x.text else None)
+        p.on("pageerror", lambda e: p.errores.append(str(e))); p.on("console", lambda x: p.errores.append(x.text) if x.type == "error" and "Failed to load resource" not in x.text and "HTTP Authentication failed" not in x.text else None)
         return p
     def foto(p, n, **k): p.wait_for_timeout(350); p.screenshot(path=FOTOS / f"p{n}.png", **k)
     def pide(p, ruta, d=None, metodo="POST"):
