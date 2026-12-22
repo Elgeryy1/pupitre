@@ -302,7 +302,7 @@ class Equipos(base.Caso):
         with mock.patch.object(self.m, "apagar", lambda u: None):   # tampoco atiende al botón de apagado
             await self.ped(self.admin, "POST", f"escritorios/{e}/apagar", {}); await self.calma(); await self.p.s.conciliar()
             self.assertEqual(self.p.a.escritorio(e)["estado"], "apagando")
-            self.p.s.desde[e] -= 241; await self.hasta(e, "apagado")
+            self.p.s.desde[e] -= 46; await self.hasta(e, "apagado")
 
     async def test_plantilla_de_instalacion_propia(self):
         await self.configurar(); self.p.a.ajustar("papelera", dict(horas=0)); e = await self.nuevo(medio=await self.medio(), so="win11", encender=True)

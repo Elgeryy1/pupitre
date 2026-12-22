@@ -436,7 +436,7 @@ class Servicio:
             elif e["estado"] == "listo" and not vivo:
                 nuevo = ("apagado", "")
             elif e["estado"] == "apagando":
-                nuevo, forzar = (None, lleva > (self.paciencia(e) if e.get("so") else 45)) if vivo else (("apagado", ""), False)
+                nuevo, forzar = (None, lleva > (self.paciencia(e) if (e.get("so") or "").startswith("win") else 45)) if vivo else (("apagado", ""), False)
                 if vivo and not forzar and lleva > 10 * self.pedidos.get(i, 1):
                     self.pedidos[i] = self.pedidos.get(i, 1) + 1
                     with contextlib.suppress(Exception):
