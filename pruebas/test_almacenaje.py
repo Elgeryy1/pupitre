@@ -374,7 +374,8 @@ class Caso(Base):
         self.assertEqual(self.p.a.uno("SELECT volumen v, version n FROM plantillas WHERE id=?", t), dict(v=v1, n=1)); self.coherente()
         self.m.fallar = None; await self.va(doc, "POST", f"escritorios/{k}/encender"); await self.hasta(k, "listo")
         await self.va(doc, "POST", f"discos/{k}/publicar", {}, 202); await self.hasta(k, "apagado")
-        x = next(p for p in (await self.va(doc, "GET", "estado"))["plantillas"] if p["id"] == t); self.assertEqual(x["version"], 2)
+        est = await self.va(doc, "GET", "estado"); x = next(p for p in est["plantillas"] if p["id"] == t); self.assertEqual(x["version"], 2)
+        self.assertEqual([x["sin_publicar"] for x in est["escritorios"] if x["edita"]], [False])
         self.assertEqual((self.p.a.escritorio(i)["version"], self.dentro(i)), (1, b"apuntes")); self.assertIn(v1, self.m.discos); self.coherente()       # lo existente sigue igual
         j, n = await self.escritorio(1, plantilla=t); self.assertEqual((n["version"], self.m.entero(n["volumen"])), (2, b"debian+gimp+krita"))
         await self.va(self.admin, "POST", f"escritorios/{i}/restaurar"); y = await self.hasta(i, "apagado"); self.assertEqual((y["version"], self.m.entero(y["volumen"])), (2, b"debian+gimp+krita"))
@@ -436,8 +437,10 @@ class Caso(Base):
         await self.va(self.admin, "POST", f"discos/{i}/puntos", dict(nombre="P"), 202); await self.hasta(i, "apagado")
         k, _ = await self.usado(dentro=b"otros"); await self.va(self.admin, "DELETE", f"escritorios/{k}"); await self.hasta(k, "papelera")
         (self.dir / "portadas" / "x.jpg").write_bytes(b"foto")
+        z = (await self.va(self.admin, "POST", f"plantillas/{t}/abrir", dict(ram=1024, cpu=1), 201))["id"]; await self.hasta(z, "listo")
+        await self.va(self.admin, "POST", f"discos/{z}/publicar", {}, 202); await self.hasta(z, "apagado"); await self.p.s.borrar_del_todo(z)      # «i» se queda en la versión 1
         d = await self.copia(); m = copias.manifiesto(d)
-        self.assertEqual((m["saltados"], len(m["discos"]), copias.comprobar(d)), ([], 6, []))
+        self.assertEqual((m["saltados"], len(m["discos"]), copias.comprobar(d)), ([], 7, []))
         self.assertEqual({x["volumen"]: x["como"] for x in m["discos"]}[v["volumen"]], "en marcha")
         self.assertFalse([x for x in self.m.discos if "-copia-" in x]); self.coherente()
         for f in d.iterdir(): self.assertEqual(f.stat().st_mode & 0o77, 0, f)

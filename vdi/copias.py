@@ -765,6 +765,9 @@ def restaurar(copia, datos, motor, di=print):
                 for (i,) in db.execute("SELECT id FROM escritorios").fetchall():
                     db.execute("UPDATE escritorios SET uuid=? WHERE id=?", (str(uuid.uuid4()), i))
                 db.execute("DELETE FROM ajustes WHERE clave IN('copias','copias_ultima','copias_aviso','copias_intento')")
+            # Versiones antiguas que solo sostienen a otros discos: se borrarán solas cuando nadie las necesite.
+            de = apuntados(db, ahora, ("registro", "sobrantes"))
+            db.executemany("INSERT INTO sobrantes VALUES(?)", [(v,) for v in nombres.values() if v.startswith(ahora + "-") and v not in de])
             if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or db.execute("PRAGMA foreign_key_check").fetchone():
                 raise Problema("La base de datos de la copia no está bien.")
             db.commit()

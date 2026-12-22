@@ -77,6 +77,10 @@ CREATE INDEX IF NOT EXISTS puntos_de ON puntos(escritorio);
                            "horas": self.horas(persona["categoria"])}
         if permisos.al_menos(persona, "docente"):
             res["papelera"]["categorias"] = {c["id"]: self.horas(c["id"]) for c in res.get("categorias", [])}
+            if obras := [e for e in res["escritorios"] if e["edita"]]:
+                usados = {x["id"] for x in self.a.todos("SELECT id FROM escritorios WHERE edita IS NOT NULL AND tocado IS NOT NULL")}
+                for e in obras:
+                    e["sin_publicar"] = e["id"] in usados
         if persona["rol"] == "admin":
             res["copias"] = self.copias.resumen()
 
@@ -570,7 +574,8 @@ CREATE INDEX IF NOT EXISTS puntos_de ON puntos(escritorio);
                 raise Problema("La plantilla se ha eliminado mientras tanto. La versión no se ha publicado.")
             # La versión anterior queda apuntada para borrarse cuando no quede ningún escritorio ni punto encima.
             viejo = [("INSERT OR IGNORE INTO sobrantes VALUES(?)", t["volumen"])] if t["volumen"].startswith(self.m.prefijo + "-") else []
-            self.a.a_la_vez(*viejo, ("DELETE FROM sobrantes WHERE volumen=?", vol), ("UPDATE plantillas SET volumen=?, version=version+1 WHERE id=?", vol, tid))
+            self.a.a_la_vez(*viejo, ("DELETE FROM sobrantes WHERE volumen=?", vol), ("UPDATE plantillas SET volumen=?, version=version+1 WHERE id=?", vol, tid),
+                            ("UPDATE escritorios SET tocado=NULL WHERE id=?", e["id"]))         # lo suyo ya está en la plantilla
         self.s.marcar(e["id"], "apagado")
         await self.s.recoger()
 
