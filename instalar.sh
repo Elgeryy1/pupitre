@@ -32,6 +32,16 @@ if [ ! -f "$C" ]; then
   pon() { grep -q "^$1=" "$C.nuevo" || echo "$1=$2" >>"$C.nuevo"; }
   pon VDI_ESCUCHA "$(ip -4 route get 192.0.2.1 2>/dev/null | grep -oP 'src \K\S+' || echo 127.0.0.1)"; pon VDI_PUERTO 8088; pon VDI_PUERTO_SPICE 8098; pon VDI_PUERTO_RDP 8099
   pon VDI_RAM_MAX $(($(awk '/^MemTotal/{print $2}' /proc/meminfo) / 1024 * 55 / 100 / 1024 * 1024))
+  # Solo en una instalación nueva: en una que ya funciona, cifrar cambia la dirección que usa todo el mundo.
+  if [ ! -f "$U" ]; then
+    T=${VDI_TLS:-}
+    if [ -z "$T" ] && [ -t 0 ]; then
+      echo "Sin cifrar (HTTPS), las contraseñas viajan legibles por la red. Cifrado, cada equipo avisará hasta que confíe en el certificado: se descarga en /raiz.crt."
+      read -rp "¿Cifrar el portal? [S/n] " R || R=n
+      case $R in [nN]*) T=no;; *) T=propio;; esac
+    fi
+    if [ "$T" = propio ]; then pon VDI_TLS propio; else echo "Aviso: el portal va sin cifrar. Cómo activarlo: LEEME.md, «Acceso»."; fi
+  fi
   mv "$C.nuevo" "$C"; echo "configuración en $C:"; cat "$C"
 fi
 mkdir -p "$HOME/.config/systemd/user"; cp vdi-portal.service "$HOME/.config/systemd/user/"

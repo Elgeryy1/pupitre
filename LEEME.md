@@ -2,7 +2,7 @@
 
 Portal para crear y usar escritorios virtuales desde el navegador. Es una **primera versión utilizable**, no el producto definitivo. No cierra la elección de arquitectura ni la de lenguaje. «Pupitre» es un nombre provisional.
 
-- **Portal:** `http://<dirección del servidor>:8088`, solo desde la red local. Va sin cifrar si no lo activas (ver «Acceso»): no lo abras a internet.
+- **Portal:** `http://<dirección del servidor>:8088`, solo desde la red local. Con `https://` si elegiste cifrarlo al instalar; si no, va sin cifrar (ver «Acceso»): no lo abras a internet.
 - **Primer acceso:** pide el código de instalación, que está en `~/vdi/datos/codigo-instalacion` en el servidor y se borra al usarlo.
 
 ## Qué hace
@@ -65,7 +65,7 @@ Dos cosas viajan sin cifrar aunque actives HTTPS: la pantalla por SPICE (puerto 
 
 Todo se configura en «Acceso», salvo el cifrado, que se pone en el servidor.
 
-**Cifrar el portal (HTTPS).** Desactivado por defecto. Con `systemctl --user edit vdi-portal` y luego `systemctl --user restart vdi-portal`:
+**Cifrar el portal (HTTPS).** El instalador lo pregunta la primera vez (sin terminal, `VDI_TLS=propio bash instalar.sh`). Si dijiste que sí, `VDI_TLS` está en `~/vdi/portal.conf`: añade ahí `VDI_NOMBRES` si se entra por un nombre, y reinicia el servicio. Lo que pone ese archivo manda sobre lo de abajo. Para activarlo después, con `systemctl --user edit vdi-portal` y luego `systemctl --user restart vdi-portal`:
 
 ```ini
 [Service]

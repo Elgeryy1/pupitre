@@ -128,10 +128,10 @@ Esta parte es para quien lleva el servidor. Hace falta un equipo Linux x86-64 co
    bash ~/vdi/portal/instalar.sh
    ```
 
-   La dirección, los puertos y la memoria quedan en `~/vdi/portal.conf`. Actualizar no los cambia.
+   La primera vez pregunta si quieres cifrar el portal (HTTPS): di que sí. La dirección, los puertos y la memoria quedan en `~/vdi/portal.conf`. Actualizar no los cambia.
 
-4. Abre `http://DIRECCIÓN-DEL-SERVIDOR:8088` y crea la cuenta de administración. El código de un solo uso está en `~/vdi/datos/codigo-instalacion`.
-5. [Activa HTTPS](LEEME.md#acceso) y las copias de seguridad antes de dar de alta al alumnado.
+4. Abre `https://DIRECCIÓN-DEL-SERVIDOR:8088` (`http://` si no lo has cifrado) y crea la cuenta de administración. El código de un solo uso está en `~/vdi/datos/codigo-instalacion`.
+5. Comprueba que va [con HTTPS](LEEME.md#acceso) y activa las copias de seguridad antes de dar de alta al alumnado.
 
 </details>
 
