@@ -95,6 +95,33 @@ class Conjunto(Base):
         await self.bien(self.admin, "volver")
         self.assertEqual((await self.ve(self.admin, "yo"))["persona"]["rol"], "admin")
 
+    async def test_recursos_siguen_al_grupo_y_a_quien_hereda(self):
+        doc, d = await self.entra("doc", "docente")
+        self.cuenta("ana")
+        self.p.a.hacer("INSERT OR IGNORE INTO docencia VALUES(?,'G1')", d)
+        red = (await self.bien(doc, "redes", dict(nombre="Aula", grupo="G1")))["id"]
+        await self.bien(doc, "horarios", dict(nombre="Mañanas", ambito="grupo", objeto="general/G1", dias=[0, 1, 2, 3, 4], encender="08:00", apagar="14:00"))
+        await self.bien(self.admin, "grupos/editar", dict(nombre="G1", nuevo="G2"))
+        self.assertEqual(self.p.a.uno("SELECT grupo FROM redes WHERE id=?", red)["grupo"], "G2")
+        self.assertEqual(self.p.a.uno("SELECT objeto FROM horarios")["objeto"], "general/G2")
+        await self.bien(self.admin, f"personas/{d}/borrar")
+        await self.sin_bajas()
+        jefa = self.p.a.uno("SELECT id FROM personas WHERE usuario='jefa'")["id"]
+        self.assertEqual((self.p.a.uno("SELECT dueno FROM redes")["dueno"], self.p.a.uno("SELECT persona FROM horarios")["persona"]), (jefa, jefa))
+        await self.bien(self.admin, "grupos/borrar", dict(nombre="G2"))
+        self.assertEqual((self.p.a.todos("SELECT 1 FROM horarios"), self.p.a.uno("SELECT grupo FROM redes")["grupo"]), ([], ""))
+
+    async def test_mudanza_lleva_la_red_personal(self):
+        ana, a = await self.entra("ana", "alumno"); eva, e = await self.entra("eva", "alumno")
+        x = self.p.por_nombre["recursos"].redes
+        i, j = [await self.crear(q, ram=1024, encender=False) for q in (a, e)]
+        for k, q in ((i, a), (j, e)):
+            await self.hasta(k, "apagado"); x.conectar(self.p.a.escritorio(k), x.propia(q))
+        codigo = (await self.bien(ana, "acceso/mudanza/salida", dict(clave=CLAVE)))["codigo"]
+        await self.bien(eva, "acceso/mudanza/entrada", dict(codigo=codigo))
+        self.assertEqual({t["red"] for t in self.p.a.todos("SELECT red FROM tarjetas")}, {x.propia(e)["id"]})
+        self.assertEqual(len(self.p.a.todos("SELECT * FROM tarjetas")), 2)
+
 
 for n in [n for n in dir(Base) if n.startswith("test_")]:       # las heredadas ya se prueban en su sitio
     setattr(Conjunto, n, None)

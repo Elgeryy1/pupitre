@@ -3,6 +3,7 @@ import base64, contextlib, grp, io, itertools, json, logging, os, pwd, queue, th
 from xml.etree import ElementTree
 from xml.sax.saxutils import escape
 import libvirt, libvirt_qemu
+from .foto_vnc import fotografiar
 
 libvirt.registerErrorHandler(lambda *_: None, None)
 log = logging.getLogger("vdi")
@@ -432,8 +433,8 @@ class Motor:
 
     def listo(self, identidad):
         try:
-            # Con tarjeta de red, listo es también tener ruta. A los 60 s se deja entrar igualmente.
-            r = self.orden(identidad, "/bin/sh", ["-c", "/usr/local/bin/vdi-listo | grep -qx listo || exit 1; ls /sys/class/net | grep -qvx lo || exec echo listo; "
+            # Con tarjeta de internet (52:54:00), listo es también tener ruta. A los 60 s se deja entrar igualmente.
+            r = self.orden(identidad, "/bin/sh", ["-c", "/usr/local/bin/vdi-listo | grep -qx listo || exit 1; cat /sys/class/net/*/address | grep -q ^52:54:00 || exec echo listo; "
                            "ip -4 route show default | grep -q . || [ $(cut -d. -f1 /proc/uptime) -gt 60 ] || exit 1; echo listo"])
         except (libvirt.libvirtError, KeyError, ValueError, TypeError):
             return False
@@ -455,11 +456,15 @@ class Motor:
         if d is None:
             return None
         st, buf = self.c.newStream(0), io.BytesIO()
-        d.screenshot(st, 0, 0)
-        st.recvAll(lambda _s, dato, b: b.write(dato), buf)
-        st.finish()
-        buf.seek(0)
-        img = Image.open(buf).convert("RGB")
+        try:
+            d.screenshot(st, 0, 0)
+            st.recvAll(lambda _s, dato, b: b.write(dato), buf)
+            st.finish()
+            buf.seek(0)
+            img = Image.open(buf).convert("RGB")
+        except libvirt.libvirtError:        # con aceleración 3D no hay «screendump»
+            an, al, dato = fotografiar(self.pantalla(identidad))
+            img = Image.frombytes("RGB", (an, al), dato, "raw", "BGRX")
         img.thumbnail((ancho, ancho))
         out = io.BytesIO()
         img.save(out, "JPEG", quality=78)
