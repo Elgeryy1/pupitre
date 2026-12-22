@@ -5,7 +5,7 @@ from urllib.parse import quote
 from aiohttp import web
 from . import archivos, permisos
 from .almacen import Problema, texto
-from .archivos import MAX_ARCHIVO, MAX_REPARTIR, Mudo, limpio, mb
+from .archivos import MAX_ARCHIVO, MAX_REPARTIR, Mudo, limpio, mb, plural
 
 log = logging.getLogger("vdi")
 A_LA_VEZ, INTENTOS, RESERVA = 4, 6, 5 * 2**30
@@ -91,7 +91,7 @@ class Tareas:
         """Nace en borrador: se suben los archivos y después se reparte."""
         d, p = await self.cuerpo(r), self.quien(r)
         titulo, detalle = texto(d.get("titulo"), "el título", 60), texto(d.get("detalle") or "", "las instrucciones", 500, vacio=True)
-        carpeta, limite, recoge = limpio(titulo.replace("/", "-").replace("\\", "-")), self._limite(d.get("limite")), d.get("recoge") is True
+        carpeta, limite, recoge = limpio(titulo.replace(": ", " - ").translate({ord(x): "-" for x in "/\\:"})), self._limite(d.get("limite")), d.get("recoge") is True
         if not carpeta:
             raise Problema("Revisa el título.")
         if limite and not recoge:
@@ -200,7 +200,7 @@ class Tareas:
             # Sin elegir a nadie, se respeta lo que cada cual ya ha entregado por su cuenta.
             n = self.a.hacer("UPDATE tarea_para SET entrega='pendiente', entrega_aviso='', pide='docente' WHERE tarea=? AND reparto='hecho' AND entrega NOT IN('pendiente','copiando') AND "
                              + ("escritorio=?" if solo else "?=0 AND NOT (entrega='hecho' AND entrega_por='alumno')"), t["id"], str(solo) if solo else 0).rowcount
-            self.anotar(r, f"Recoge las entregas de «{t['titulo']}», {n} escritorios")
+            self.anotar(r, f"Recoge las entregas de «{t['titulo']}», {plural(n)}")
             res = {"hechos": n}
         else:
             raise Problema("Acción desconocida.", 404)
@@ -226,7 +226,7 @@ class Tareas:
             raise Problema("La tarea aún está llegando a tu escritorio.", 409)
         if x["entrega"] in ("pendiente", "copiando"):
             raise Problema("Ya se está entregando.", 409)
-        if x["limite"] and time.time() > x["limite"] and x["lote"] and x["entrega_cuando"] <= x["limite"]:
+        if x["limite"] and time.time() > x["limite"] and x["lote"]:
             raise Problema("El plazo ha terminado y tu entrega ya está guardada.", 409)
         self.a.hacer("UPDATE tarea_para SET entrega='pendiente', entrega_aviso='', pide='alumno' WHERE tarea=? AND escritorio=?", x["tarea"], e["id"])
         self.espera.pop((x["tarea"], e["id"]), None)
@@ -417,7 +417,7 @@ class Tareas:
         for t in self.a.todos("SELECT id, titulo FROM tareas WHERE estado='activa' AND recoge=1 AND cerrada=0 AND limite<=?", ahora):
             self.a.hacer("UPDATE tareas SET cerrada=1 WHERE id=?", t["id"])
             n = self.a.hacer("UPDATE tarea_para SET entrega='pendiente', pide='limite' WHERE tarea=? AND lote IS NULL AND entrega NOT IN('pendiente','copiando') AND reparto='hecho'", t["id"]).rowcount
-            self.a.anotar("portal", f"Termina el plazo de «{t['titulo']}»: recoge {n} escritorios")
+            self.a.anotar("portal", f"Termina el plazo de «{t['titulo']}»: recoge {plural(n)}")
             self.cambio()
         for t in self.a.todos("SELECT id FROM tareas WHERE estado='borrador' AND creado<?", ahora - 86400):
             self.a.hacer("DELETE FROM tareas WHERE id=?", t["id"])

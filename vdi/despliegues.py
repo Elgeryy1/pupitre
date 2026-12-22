@@ -3,6 +3,7 @@ A quién va dirigido se guarda como regla (grupo, persona, excepciones): quien l
 import json, logging, time, uuid
 from aiohttp import web
 from . import permisos
+from .archivos import plural
 from .almacen import Problema, texto
 from .servicio import CPUS, RAMS
 
@@ -186,7 +187,7 @@ class Despliegues:
         except Problema:
             self.a.hacer("DELETE FROM despliegues WHERE id=?", i)
             raise
-        self.anotar(r, f"Crea el despliegue «{nombre}», {res['hechos']} escritorios")
+        self.anotar(r, f"Crea el despliegue «{nombre}», {plural(res['hechos'])}")
         return web.json_response({"id": i, **res}, status=201)
 
     async def despliegue_borrar(self, r):
@@ -230,7 +231,7 @@ class Despliegues:
 
     def _ac_faltan(self, p, x, d, que):
         res = self.crear_faltan(p, x["id"], d.get("encender") is True)
-        return f"crea {res['hechos']} escritorios que faltaban", res
+        return f"crea {plural(res['hechos'])} de los que faltaban", res
 
     def _ac_bloque(self, p, x, d, que):
         hechos, fallos = 0, []
@@ -246,7 +247,7 @@ class Despliegues:
                 hechos += 1
             except Problema as err:
                 fallos.append(f"{e['nombre']}: {err}")
-        return f"orden de {que} a {hechos} escritorios", {"hechos": hechos, "fallos": fallos}
+        return f"orden de {que} a {plural(hechos)}", {"hechos": hechos, "fallos": fallos}
 
     def _ac_ver(self, p, x, d, que):
         """Todo el despliegue, o de una persona (persona) en todos sus escritorios o en uno (pieza)."""
@@ -296,7 +297,7 @@ class Despliegues:
             if con == "persona":
                 self.a.hacer("DELETE FROM despliegue_para WHERE despliegue=? AND con='sin' AND valor=?", x["id"], valor)
         res = self.crear_faltan(p, x["id"], d.get("encender") is True)
-        return f"añade personas, {res['hechos']} escritorios nuevos", res
+        return f"añade personas, {plural(res['hechos'])}", res
 
     def _ac_quitar(self, p, x, d, que):
         q = self._persona_de(x, d.get("persona"))
@@ -307,7 +308,7 @@ class Despliegues:
         self.a.hacer("INSERT OR IGNORE INTO despliegue_para VALUES(?,'sin',?)", x["id"], str(q["id"]))
         for e in es:
             self.s.borrar(e["id"])
-        return f"quita a {q['usuario']} con {len(es)} escritorios", None
+        return f"quita a {q['usuario']} con {plural(len(es))}", None
 
     def _ac_codocentes(self, p, x, d, que):
         l = d.get("personas")

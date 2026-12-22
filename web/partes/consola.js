@@ -1,9 +1,93 @@
-// Añadidos de otras partes a la consola (botones de aula). «visores» solo deja el hueco; lo escribe «clase».
-// consola.js llama a preparar(c) una vez, al cargar la página. «c» ofrece:
-//   c.id, c.info          identificador y últimos datos del escritorio (los de /api/estado; null hasta la primera respuesta)
-//   c.rfb                 conexión noVNC en curso, o null. Cambia al reconectar: léela cada vez
-//   c.barra, c.pantalla   nodo de la barra para tus botones y nodo donde se pinta la pantalla
-//   c.api(ruta, metodo, cuerpo)   petición con errores ya traducidos
-//   c.decir(texto)        mensaje breve en la barra
-//   c.al(suceso, f)       "conectado", "cortado", "datos" (c.info acaba de cambiar)
-export function preparar() {}
+// Lo que el aula añade a la consola. El servidor cuenta la situación por un canal; aquí solo se pinta: quien manda se decide allí.
+import { h } from "../nucleo.js";
+import { icono } from "../dibujos.js";
+import { verEmision } from "./emision.js";
+import { tareaAlumno } from "./tarea.js";
+
+export function preparar(c) {
+  const senales = h("span", { class: "senales" }), botones = h("span", { class: "extras" }), capa = h("section", { class: "capa", hidden: true, "aria-live": "assertive" }), notas = h("div", { class: "notas", role: "log", "aria-label": "Mensajes" }), panel = h("section", { class: "panel-pp tareas-pp", hidden: true, "aria-label": "Tareas" });
+  let s = null, ws, estrenada = false, muestra = null, pequena = false, manda = null;
+  c.barra.prepend(senales, botones); document.body.append(capa, notas, panel);
+  const orden = async (ruta, cuerpo, bien) => { try { await c.api(ruta, "POST", cuerpo); if (bien) c.decir(bien); } catch (e) { nota(e.message); } c.rfb?.focus(); };
+  const nota = (t) => { const n = h("div", { class: "nota mal", role: "alert" }, t); notas.append(n); setTimeout(() => n.remove(), 8000); };
+  const chapa = (i, t, clase = "") => h("span", { class: "senal " + clase }, icono(i), t);
+  const boton = (i, t, f, mas = {}) => h("button", { onclick: f, ...mas }, i && icono(i), t);
+  const modo = (m) => orden("aula/modo", { escritorio: c.id, modo: m });
+
+  function mandar() {
+    if (!s) return;
+    const puede = s.propia ? !s.bloqueo : s.modo === "controlar";
+    document.body.classList.toggle("solo-mira", !puede); document.body.classList.toggle("controlando", !s.propia && puede);
+    if (!c.rfb) return;
+    c.rfb.viewOnly = !puede;
+    if (!s.propia) c.rfb.resizeSession = false;       // el tamaño lo pone la ventana de su dueño
+    if (puede && manda === false) c.rfb.focus();
+    manda = puede;
+  }
+  function pintarSenales() {
+    const l = [];
+    if (s.propia) {
+      for (const q of s.dentro) l.push(chapa(q.modo === "controlar" ? "puntero" : "ojo", `${q.nombre} está ${q.modo === "controlar" ? "controlando tu escritorio" : "mirando tu pantalla"}`, "viva"));
+      if (s.mostrada) l.push(chapa("mostrar", s.vigilada ? "Tu pantalla se está mostrando a la clase" : `Mostrando esta pantalla a «${s.mostrada}»`, "viva"));
+      if (s.recogiendo) l.push(chapa("bajar", `Recogiendo tus archivos de «${s.recogiendo}»`, "viva"));
+      if (s.vigilada && !s.dentro.length) l.push(chapa("ojo", "Tu docente puede ver esta pantalla"));
+    } else {
+      l.push(chapa("ojo", "Pantalla de " + s.de));
+      for (const q of s.dentro) l.push(chapa(q.modo === "controlar" ? "puntero" : "ojo", `También ${q.nombre}`));
+      if (s.mostrada) l.push(chapa("mostrar", `A la vista de «${s.mostrada}»`, "viva"));
+      if (s.parada) l.push(chapa("candado", "Clase parada"));
+    }
+    senales.replaceChildren(...l);
+  }
+  function pintarBotones() {
+    if (!s.propia) return botones.replaceChildren(h("span", { class: "segmentos", role: "group", "aria-label": "Qué puedes hacer en esta pantalla" }, boton("ojo", "Solo mirar", () => modo("mirar"), { "aria-pressed": String(s.modo === "mirar") }), boton("puntero", "Controlar", () => modo("controlar"), { "aria-pressed": String(s.modo === "controlar") })),
+      ...(s.ayuda ? [boton("mano", "Ayuda atendida", () => orden(`ayuda/${s.ayuda.id}/atendida`))] : []), boton("mensaje", "Mensaje", escribir));
+    if (!s.vigilada) return botones.replaceChildren();
+    const faltan = s.tareas.filter((t) => t.recoge && !t.entrega_cuando).length;
+    botones.replaceChildren(boton("mano", s.ayuda ? `Ayuda pedida: ${s.ayuda.puesto === 1 ? "te toca" : `puesto ${s.ayuda.puesto}`}` : "Pedir ayuda", () => orden("ayuda", { escritorio: c.id, pedir: !s.ayuda }), { "aria-pressed": String(!!s.ayuda), title: s.ayuda ? "Pulsa para cancelar" : "Avisa a tu docente" }),
+      ...(s.tareas.length ? [boton("tareas", faltan ? `Tareas (${faltan})` : "Tareas", () => { panel.hidden = !panel.hidden; pintarPanel(); }, { "aria-expanded": String(!panel.hidden) })] : []));
+  }
+  function pintarPanel() {
+    if (panel.hidden) return;
+    if (!s?.tareas?.length) { panel.hidden = true; return; }
+    panel.replaceChildren(h("div", { class: "entre" }, h("h2", {}, "Tareas"), h("button", { class: "suave", onclick: () => { panel.hidden = true; pintarBotones(); c.rfb?.focus(); } }, "Cerrar")), ...s.tareas.map((t) => tareaAlumno(t, () => orden(`tareas/${t.id}/entregar`, { escritorio: c.id }, "Entregando tu carpeta."))));
+  }
+  // Parar la clase y enseñar una pantalla comparten capa: si coinciden, se ve la pantalla con el aviso encima.
+  function pintarCapa() {
+    const m = s.muestra, b = s.bloqueo;
+    if (muestra && muestra.id !== m?.escritorio) { muestra.v.parar(); muestra = null; }
+    if (m && !muestra) { muestra = { id: m.escritorio, v: verEmision(m.escritorio) }; pequena = false; }
+    capa.hidden = !m && !b;
+    if (capa.hidden) return capa.replaceChildren();
+    const chica = !b && pequena; capa.classList.toggle("chica", chica); capa.classList.toggle("sola", !m);
+    const texto = m ? (m.ajena ? `Pantalla de ${m.titular}` : `Pantalla de ${m.de}`) : `${b.de} ha parado la clase un momento. Tu escritorio sigue como lo has dejado.`;
+    const cabeza = h("div", { class: "rotulo-capa" }, b && icono("candado"), h("div", { class: "hueco" }, b && h("h1", {}, "Atención, por favor"), h("p", {}, texto)), m && !b && h("button", { onclick: () => { pequena = !pequena; pintarCapa(); c.rfb?.focus(); } }, chica ? "Ampliar" : "Hacer pequeña"));
+    // El lienzo no se mueve si ya está puesto: moverlo lo haría parpadear.
+    if (m && capa.lastChild === muestra.v.nodo) capa.firstChild.replaceWith(cabeza); else capa.replaceChildren(cabeza, ...(m ? [muestra.v.nodo] : []));
+  }
+  const pintarNotas = () => notas.replaceChildren(...[...s.mensajes || []].reverse().map((m) => h("div", { class: "nota guia franjas" }, icono("mensaje"), h("span", { class: "hueco" }, h("strong", {}, m.de + ": "), m.texto), h("button", { class: "suave", onclick: () => orden("mensajes/leidos", { ids: [m.id] }) }, "Entendido"))));
+  function escribir() {
+    const campo = h("input", { maxlength: 300, required: true, "aria-label": "Mensaje", autocomplete: "off", placeholder: "Aparece encima de su escritorio" }), d = h("dialog", { "aria-label": "Mensaje", onclose: () => { d.remove(); c.rfb?.focus(); } }, h("h2", {}, "Mensaje para " + s.de),
+      h("form", { onsubmit: (ev) => { ev.preventDefault(); d.close(); orden("mensajes", { escritorio: c.id, texto: campo.value }, "Mensaje enviado."); } }, h("p", {}, campo), h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"), h("button", { type: "submit" }, "Enviar"))));
+    document.body.append(d); d.showModal(); campo.focus();
+  }
+  function llega(x) {
+    s = x;
+    if (!estrenada) {                                 // cada vez que se entra, se empieza mirando salvo que se haya pedido controlar
+      estrenada = true;
+      const quiere = location.hash === "#controlar" ? "controlar" : "mirar";
+      if (!s.propia && s.modo !== quiere) modo(quiere);
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+    mandar(); pintarSenales(); pintarBotones(); pintarPanel(); pintarCapa(); pintarNotas();
+  }
+  function abrir() {
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/escritorios/${encodeURIComponent(c.id)}/aula`);
+    ws.onmessage = (ev) => llega(JSON.parse(ev.data));
+    ws.onclose = () => setTimeout(abrir, 2500);
+  }
+  c.al("conectado", mandar);
+  // En pantalla completa no hay barra, pero quien te mira se tiene que seguir viendo.
+  document.addEventListener("fullscreenchange", () => { if (document.fullscreenElement) document.body.append(senales); else c.barra.prepend(senales); senales.classList.toggle("flota", !!document.fullscreenElement); });
+  if (c.id) abrir();
+}

@@ -1,0 +1,146 @@
+import { api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, ganchos, gb, h, intentar, junta, menuDe, pedir, redondo, yo } from "../nucleo.js";
+import { QUIETO, VIVO, chapa, hacer, opciones } from "../app.js";
+import { colorDe, icono, portada } from "../dibujos.js";
+import { csv, escribir, fijarAmbito, mirar } from "./aula.js";
+import { nuevaTarea } from "./tareas.js";
+
+const orden = (d, accion, cuerpo = {}) => api(`despliegues/${d.id}/${accion}`, "POST", cuerpo);
+const cuantos = (n, uno = "escritorio", varios = "escritorios") => `${n} ${n === 1 ? uno : varios}`;
+// Las órdenes en bloque pueden cumplirse a medias: se dice qué ha faltado.
+export async function bloque(f, bien) {
+  const r = await intentar(f);
+  if (!r) return;
+  if (r.hechos != null) avisar(r.hechos ? bien(r.hechos) : "No había nada que hacer.");
+  if (r.fallos?.length) avisar("No se ha podido con: " + r.fallos.slice(0, 6).join(" ") + (r.fallos.length > 6 ? ` Y ${r.fallos.length - 6} más.` : ""), true);
+  return r;
+}
+const de = (d) => datos.escritorios.filter((e) => e.despliegue === d.id);
+const faltan = (d) => { const hay = new Set(de(d).map((e) => e.dueno + "/" + e.pieza)); return d.gente.flatMap((q) => d.piezas.filter((z) => !hay.has(q.id + "/" + z.id))).length; };
+const plantillas = () => datos.plantillas.filter((p) => p.estado === "lista" && p.activa).map((p) => [p.id, p.nombre]);
+const equipo = (z = {}) => [[["ram", "Memoria", { opciones: datos.rams.map((r) => [String(r), gb(r)]), value: String(z.ram || 2048) }], ["cpu", "Procesadores", { opciones: datos.cpus.map((c) => [String(c), String(c)]), value: String(z.cpu || 2) }]],
+  ["red", "Red", { opciones: [["internet", "Con internet, sin acceso a tu red local"], ["aislada", "Sin red"]], value: z.red }]];
+const leer = (nodo) => { const d = {}; for (const c of nodo.querySelectorAll("[name]")) if (c.type !== "radio" || c.checked) d[c.name] = c.type === "checkbox" ? c.checked : c.value; return { ...d, ram: +d.ram, cpu: +d.cpu }; };
+// Los mismos campos se repiten por cada escritorio: sus identificadores no pueden coincidir.
+function campos(l, n) {
+  const d = h("div", {}, l.map((c) => Array.isArray(c[0]) ? h("div", { class: "dos" }, c.map(campo)) : campo(c)));
+  for (const x of d.querySelectorAll("[id]")) x.id += "-" + n;
+  for (const x of d.querySelectorAll("[for]")) x.htmlFor += "-" + n;
+  for (const x of d.querySelectorAll("[aria-describedby]")) x.setAttribute("aria-describedby", x.getAttribute("aria-describedby") + "-" + n);
+  return d;
+}
+function destinatarios(quitar = () => false) {
+  const alumnos = datos.personas.filter((p) => p.rol === "alumno" && !quitar(p)), grupos = [...new Map(datos.personas.filter((p) => p.rol === "alumno" && p.grupo).map((p) => [p.categoria + "/" + p.grupo, p]))], marcas = [];
+  const casilla = (con, valor, t, cuenta) => { const i = h("input", { type: "checkbox" }); marcas.push([i, con, String(valor)]); return h("label", { class: "casilla" }, i, t, cuenta && h("span", { class: "tenue" }, cuenta)); };
+  const n = (g) => cuantos(alumnos.filter((p) => p.categoria + "/" + p.grupo === g).length, "persona", "personas");
+  return { nodo: h("div", {}, grupos.length > 0 && h("fieldset", {}, h("legend", {}, "Grupos"), grupos.map(([g, p]) => casilla("grupo", g, datos.categorias.length > 1 ? `${p.grupo} (${datos.categorias.find((c) => c.id === p.categoria)?.nombre || p.categoria})` : p.grupo, n(g)))),
+    alumnos.length > 0 && h("details", { class: "mas" }, h("summary", {}, "Personas concretas"), h("div", { class: "comparte" }, alumnos.map((p) => casilla("persona", p.id, p.nombre, p.grupo)))), !grupos.length && !alumnos.length && h("p", { class: "nota" }, "Aún no hay alumnado. Prepara antes una clase.")),
+  leer: () => marcas.filter(([i]) => i.checked).map(([, con, valor]) => ({ con, valor })) };
+}
+// Diálogo con contenido propio y un botón que envía
+function envio(titulo, contenido, texto, hacer, clase) {
+  const error = h("p", { class: "nota mal", role: "alert", hidden: true }), b = h("button", { type: "submit" }, texto);
+  const f = h("form", { onsubmit: async (ev) => { ev.preventDefault(); b.disabled = true; error.hidden = true; try { await hacer(); d.close(); } catch (e) { error.textContent = e.message; error.hidden = false; error.scrollIntoView({ block: "nearest" }); } b.disabled = false; } }, contenido, error,
+    h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"), b));
+  const d = dialogo(titulo, f); if (clase) d.classList.add(clase); return d;
+}
+
+export function nuevo() {
+  const para = destinatarios(), piezas = [], lista = h("div", { class: "piezas" }); let n = 0;
+  const datosDe = campos([["nombre", "Nombre", { maxlength: 50, placeholder: "Por ejemplo, Práctica de redes" }], ["detalle", "Descripción", { maxlength: 200, required: false }]], "d");
+  const otra = () => {
+    const c = campos([["nombre", "Nombre del escritorio", { maxlength: 40, value: piezas.length ? "Escritorio " + (piezas.length + 1) : "Escritorio" }], ["plantilla", "Plantilla", { opciones: plantillas() }], ...equipo(), ...junta("campos", "clase")], ++n);
+    const caja = h("div", { class: "caja pieza" }, piezas.length > 0 && h("button", { type: "button", class: "limpio quita", "aria-label": "Quitar este escritorio", title: "Quitar", onclick: () => { piezas.splice(piezas.indexOf(c), 1); caja.remove(); mas.hidden = false; } }, icono("cierra")), c);
+    piezas.push(c); lista.append(caja); mas.hidden = piezas.length >= 6;
+  };
+  const mas = h("button", { type: "button", class: "suave", onclick: otra }, icono("mas"), "Añadir otro escritorio por persona");
+  const extra = campos([["visible", "Visible para el alumnado desde ahora", { type: "checkbox", checked: true }], ["restaurable", "El alumnado puede restaurar su escritorio", { type: "checkbox", checked: true }], ["encender", "Iniciar los escritorios al terminar", { type: "checkbox" }]], "x");
+  otra();
+  envio("Nuevo despliegue", [h("p", { class: "tenue" }, "Los mismos escritorios para cada persona, manejados todos a la vez."), datosDe, h("h3", {}, "¿Para quién?"), para.nodo, h("h3", {}, "¿Qué tendrá cada persona?"), lista, mas, extra], "Crear despliegue", async () => {
+    const r = await api("despliegues", "POST", { ...leer(datosDe), ...leer(extra), para: para.leer(), piezas: piezas.map(leer) });
+    location.hash = "despliegues/" + r.id; await bloque(async () => r, (x) => `Preparando ${cuantos(x)}.`);
+  }, "ancho");
+}
+
+const visibilidad = (d) => d.borrando ? h("span", { class: "chapa paso" }, "Eliminando") : d.visible ? h("span", { class: "chapa listo" }, "Visible") : h("span", { class: "chapa" }, "Oculto");
+function tarjeta(d) {
+  const es = de(d), f = faltan(d), vivos = es.filter((e) => VIVO.includes(e.estado)).length;
+  return h("article", { class: "tarjeta franja c" + colorDe(d.id) }, h("div", { class: "visor bajo" }, portada(d.id, colorDe(d.id)), h("div", { class: "velo" }), h("a", { class: "toca", href: "#despliegues/" + d.id, "aria-label": "Abrir " + d.nombre }), h("span", { class: "pestana" }, icono("despliegues")),
+    h("div", { class: "rotulo" }, h("h3", {}, d.nombre), h("span", {}, `${cuantos(d.gente.length, "persona", "personas")} · ${d.piezas.map((z) => z.nombre).join(", ")}`))),
+  h("div", { class: "esquina" }, f > 0 && h("span", { class: "chapa paso" }, f === 1 ? "Falta 1" : `Faltan ${f}`), visibilidad(d)),
+  h("div", { class: "mando" }, h("span", { class: "tenue" }, `${vivos} de ${es.length} en marcha${d.dueno === yo.id ? "" : ` · de ${d.dueno_nombre || "nadie"}`}`), h("a", { class: "boton suave", href: "#despliegues/" + d.id }, "Gestionar")));
+}
+
+function ocultar(d, persona) {
+  const vivos = de(d).filter((e) => VIVO.includes(e.estado) && (!persona || e.dueno === persona.id)).length;
+  const f = async (parar) => { x.close(); await bloque(() => orden(d, "ver", { visible: false, parar, ...(persona ? { persona: persona.id } : {}) }).then((r) => parar ? r : {}), (n) => `Oculto. Se paran ${cuantos(n)}.`); };
+  if (!vivos) return intentar(() => orden(d, "ver", { visible: false, ...(persona ? { persona: persona.id } : {}) }), "Oculto: ya no lo ven ni pueden abrirlo.");
+  const x = dialogo(persona ? "Ocultar a " + persona.nombre : `Ocultar «${d.nombre}»`, h("p", {}, "Desaparece de su página y, si lo tienen abierto, se cierra. No se borra nada."), h("p", {}, `Hay ${cuantos(vivos)} en marcha. Si los paras, perderán lo que no hayan guardado.`),
+    h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => x.close() }, "Cancelar"), h("button", { class: "suave", onclick: () => f(true) }, "Ocultar y parar"), h("button", { onclick: () => f(false) }, "Solo ocultar")));
+}
+const mostrar = (d, persona) => intentar(() => orden(d, "ver", { visible: true, ...(persona ? { persona: persona.id } : {}) }), "Visible.");
+
+function anadir(d) {
+  const para = destinatarios((p) => d.gente.some((q) => q.id === p.id)), extra = campos([["encender", "Iniciar los escritorios nuevos", { type: "checkbox" }]], "x");
+  envio("Añadir personas", [para.nodo, extra], "Añadir", async () => { const r = await orden(d, "anadir", { para: para.leer(), ...leer(extra) }); await bloque(async () => r, (n) => `Preparando ${cuantos(n)}.`); });
+}
+async function codocentes(d, propietario) {
+  const l = await intentar(() => api("docentes")), marcas = [];
+  if (!l) return;
+  if (!l.length) return avisar("No hay más docentes en tu categoría.", true);
+  envio(propietario ? "Cambiar de responsable" : "Codocentes", [h("p", { class: "tenue" }, propietario ? "Dejarás de ser responsable de este despliegue." : "Pueden ver las pantallas y manejar estos escritorios, aunque no lleven el grupo. No pueden eliminar el despliegue ni elegir codocentes."),
+    h("div", { class: "comparte" }, l.map((p) => { const i = h("input", { type: propietario ? "radio" : "checkbox", name: "quien", checked: !propietario && d.codocentes.some((c) => c.id === p.id) }); marcas.push([i, p.id]); return h("label", { class: "casilla" }, i, p.nombre); }))], "Guardar", async () => {
+    const ids = marcas.filter(([i]) => i.checked).map(([, id]) => id);
+    if (propietario && !ids.length) throw new Error("Elige a quién.");
+    await intentar(() => orden(d, propietario ? "dueno" : "codocentes", propietario ? { persona: ids[0] } : { personas: ids }), "Guardado.");
+  });
+}
+const editar = (d) => pedir("Editar despliegue", null, [["nombre", "Nombre", { maxlength: 50, value: d.nombre }], ["detalle", "Descripción", { maxlength: 200, required: false, value: d.detalle }], ["restaurable", "El alumnado puede restaurar su escritorio", { type: "checkbox", checked: !!d.restaurable }]], "Guardar", (x) => orden(d, "editar", x));
+function pieza(d, z) {
+  const c = campos([["nombre", "Nombre del escritorio", { maxlength: 40, value: z ? z.nombre : "Escritorio " + (d.piezas.length + 1) }], ...(z ? [] : [["plantilla", "Plantilla", { opciones: plantillas() }]]), ...equipo(z), ...(z ? [] : [...junta("campos", "clase"), ["encender", "Iniciarlos al terminar", { type: "checkbox" }]])], "p");
+  envio(z ? "Cambiar el equipo" : "Otro escritorio por persona", [z && h("p", { class: "tenue" }, "Cambia a la vez en todas las personas. Tienen que estar parados."), c], z ? "Guardar" : "Añadir", async () => { const r = await orden(d, "pieza", { ...leer(c), ...(z ? { id: z.id } : {}) }); await bloque(async () => r, (n) => `Preparando ${cuantos(n)}.`); });
+}
+const enlaces = (d) => {
+  const baja = async (nuevos) => { x.close(); const r = await intentar(() => orden(d, "enlaces", { nuevos })); if (r) descargar(`Enlaces ${d.nombre}.csv`.replace(/[\\/:*?"<>|]/g, "-"), csv([["Nombre", "Usuario", "Escritorio", "Enlace"], ...r.filas.map((f) => [f.nombre, f.usuario, f.escritorio, new URL(f.enlace, location.origin).href])])); };
+  const x = dialogo("Enlaces directos", h("p", {}, "Una dirección por escritorio para abrirlo sin cuenta. Quien tenga el enlace puede usarlo: compártelos solo con su persona."),
+    h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => x.close() }, "Cancelar"), h("button", { class: "suave", onclick: () => baja(true) }, "Renovarlos y descargar"), h("button", { onclick: () => baja(false) }, "Descargar CSV")));
+};
+const eliminar = (d) => { const n = de(d).length; confirmar(`Eliminar «${d.nombre}»`, `Se borran para siempre ${n === 1 ? "su escritorio" : `sus ${n} escritorios`} con los archivos del alumnado. Las tareas y entregas guardadas en Pupitre se conservan.`, "Eliminar todo", async () => { if (await intentar(() => api("despliegues/" + d.id, "DELETE"), "Eliminando el despliegue.")) location.hash = "despliegues"; }); };
+
+function celda(e) {
+  if (!e) return h("span", { class: "tenue" }, "Falta");
+  return h("div", { class: "fila" }, chapa(e), e.oculto && h("span", { class: "chapa", title: "No lo ve su persona" }, icono("oculto"), "Oculto"), VIVO.includes(e.estado) && redondo("ojo", "Mirar su pantalla", () => mirar(e)),
+    QUIETO.includes(e.estado) ? redondo("iniciar", "Iniciar", () => hacer(e, "encender")) : VIVO.includes(e.estado) && redondo("parar", "Parar", () => hacer(e, "apagar")), opciones(e));
+}
+function detalle(d) {
+  const es = de(d), f = faltan(d), vivos = es.filter((e) => VIVO.includes(e.estado)).length, quietos = es.filter((e) => QUIETO.includes(e.estado)).length;
+  // Quien ya no está en el grupo pero conserva escritorio también sale.
+  const gente = [...d.gente, ...[...new Map(es.filter((e) => !d.gente.some((q) => q.id === e.dueno)).map((e) => [e.dueno, { id: e.dueno, nombre: e.dueno_nombre, grupo: e.grupo, fuera: true }])).values()]];
+  return [cinta(d.nombre, d.detalle || "Despliegue"), h("div", { class: "util" }, h("a", { class: "boton suave", href: "#despliegues" }, "Volver"), visibilidad(d), h("span", { class: "tenue" }, `${vivos} de ${es.length} en marcha`), h("span", { class: "hueco" }),
+    quietos > 0 && boton("iniciar", "Iniciar todos", "suave", () => bloque(() => orden(d, "encender"), (n) => `Iniciando ${cuantos(n)}.`)),
+    vivos > 0 && boton("parar", "Parar todos", "suave", () => confirmar("Parar todos los escritorios", `Se van a parar ${cuantos(vivos)}. Los archivos guardados se conservan.`, "Parar", () => bloque(() => orden(d, "apagar"), (n) => `Parando ${cuantos(n)}.`))),
+    d.visible ? boton("oculto", "Ocultar", "suave", () => ocultar(d)) : boton("ojo", "Mostrar", "suave", () => mostrar(d)),
+    boton("tareas", "Repartir archivos", "suave", () => nuevaTarea("despliegue:" + d.id)), boton("aula", "Ver en vivo", null, () => { fijarAmbito("despliegue:" + d.id); location.hash = "aula"; }),
+    menuDe("d" + d.id, [["Editar", () => editar(d)], ["Añadir personas", () => anadir(d)], d.piezas.length < 6 && ["Añadir otro escritorio por persona", () => pieza(d)], d.mio && ["Codocentes", () => codocentes(d)], d.mio && ["Cambiar de responsable", () => codocentes(d, true)],
+      datos.enlaces && ["Enlaces directos en CSV", () => enlaces(d)], vivos > 0 && ["Forzar la parada de todos", () => confirmar("Forzar la parada", "Se corta la corriente a todos los escritorios. Se puede perder lo que no esté guardado.", "Forzar", () => bloque(() => orden(d, "forzar"), (n) => `Parando ${cuantos(n)}.`))],
+      ["Restaurar todos", () => confirmar(`Restaurar «${d.nombre}»`, `${cuantos(es.length)} ${es.length === 1 ? "vuelve" : "vuelven"} al estado de la plantilla. Se borran para siempre los archivos del alumnado.`, "Borrar y restaurar", () => bloque(() => orden(d, "restaurar"), (n) => `Restaurando ${cuantos(n)}.`)), 1], d.mio && ["Eliminar el despliegue", () => eliminar(d), 1]])),
+  f > 0 && h("div", { class: "nota franjas" }, icono("info"), h("span", { class: "hueco" }, f === 1 ? "Falta un escritorio por crear." : `Faltan ${f} escritorios por crear.`), h("button", { class: "suave", onclick: () => bloque(() => orden(d, "faltan", { encender: vivos > 0 }), (n) => `Preparando ${cuantos(n)}.`) }, f === 1 ? "Crear el que falta" : "Crear los que faltan")),
+  h("div", { class: "resumen" }, h("div", {}, h("strong", {}, "Cada persona tiene"), d.piezas.map((z) => h("div", { class: "fila" }, h("span", {}, z.nombre === z.plantilla_nombre ? z.nombre : `${z.nombre}: ${z.plantilla_nombre || "plantilla eliminada"}`), h("span", { class: "ficha" }, icono("ram"), gb(z.ram)), h("span", { class: "ficha" }, icono("cpu"), `${z.cpu} CPU`), h("span", { class: "ficha" }, icono("red"), z.red === "internet" ? "Con internet" : "Sin red"),
+    menuDe("z" + z.id, [["Cambiar el equipo", () => pieza(d, z)], d.piezas.length > 1 && ["Quitar a todas las personas", () => confirmar(`Quitar «${z.nombre}»`, "Se borra para siempre este escritorio de cada persona, con sus archivos.", "Quitar", () => intentar(() => orden(d, "quitar-pieza", { pieza: z.id }))), 1]])))),
+    h("div", {}, h("strong", {}, "Responsable"), h("p", {}, d.dueno_nombre || "Sin responsable", d.codocentes.length > 0 && ` con ${d.codocentes.map((c) => c.nombre).join(", ")}`), h("p", { class: "tenue" }, `Creado el ${cuando(d.creado)}. El alumnado ${d.restaurable ? "puede" : "no puede"} restaurar.`))),
+  cuadro(["Persona", ...d.piezas.map((z) => z.nombre), ""], gente.map((q) => {
+    const suyos = es.filter((e) => e.dueno === q.id), oculto = suyos.length > 0 && suyos.every((e) => e.oculto);
+    return [h("div", {}, h("strong", {}, q.nombre), h("div", { class: "tenue" }, q.fuera ? "Ya no está en el grupo" : q.grupo)), ...d.piezas.map((z) => celda(suyos.find((e) => e.pieza === z.id))),
+      h("td", { class: "fin" }, h("div", { class: "fila" }, suyos.length > 0 && redondo("mensaje", "Enviar un mensaje a " + q.nombre, () => escribir(q.nombre, { escritorio: suyos[0].id })), h("button", { class: "suave corta", "aria-label": (oculto ? "Mostrar a " : "Ocultar a ") + q.nombre, onclick: () => oculto ? mostrar(d, q) : ocultar(d, q) }, oculto ? "Mostrar" : "Ocultar"),
+        menuDe("q" + d.id + q.id, [["Quitar del despliegue", () => confirmar(`Quitar a ${q.nombre}`, `Se ${suyos.length === 1 ? "borra para siempre su escritorio" : `borran para siempre sus ${suyos.length} escritorios`} de este despliegue, con sus archivos.`, "Quitar", () => intentar(() => orden(d, "quitar", { persona: q.id }))), 1]])))];
+  }))];
+}
+function verDespliegues() {
+  const d = datos.despliegues.find((x) => x.id === location.hash.split("/")[1]);
+  if (d && !d.borrando) return detalle(d);
+  const l = datos.despliegues, cabeza = cinta("Despliegues", "Los mismos escritorios para toda la clase, manejados a la vez"), crear = boton("mas", "Nuevo despliegue", null, nuevo);
+  if (!l.length) return [cabeza, h("div", { class: "caja vacio" }, h("h2", {}, "Reparte escritorios a tu clase"), h("p", { class: "tenue" }, "Elige las plantillas y el grupo: cada persona recibe los suyos, y tú los inicias, ocultas o restauras de una vez. Si el alumnado aún no tiene cuenta, usa «Preparar una clase» en Escritorios."), crear)];
+  return [cabeza, h("div", { class: "util" }, h("span", { class: "tenue" }, cuantos(l.length, "despliegue", "despliegues")), h("span", { class: "hueco" }), crear), h("div", { class: "rejilla" }, l.map(tarjeta))];
+}
+ganchos.vistas.push({ id: "despliegues", titulo: "Despliegues", ver: verDespliegues, icono: "despliegues", rol: "docente", seccion: "Docencia", orden: 14 });
+ganchos.informacion.push((e) => e.despliegue ? [h("p", { class: "tenue" }, `Del despliegue «${e.despliegue_nombre}».`)] : []);
+ganchos.chapas.push((e) => e.oculto ? [h("span", { class: "chapa", title: "No lo ve su persona" }, "Oculto")] : []);

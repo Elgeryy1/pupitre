@@ -423,6 +423,7 @@ class Clase(test_portal.Caso):
         self.p.a.hacer("UPDATE tareas SET limite=?", time.time() - 1); self.p.a.hacer("UPDATE tarea_para SET entrega_cuando=entrega_cuando-60"); await self.c.tarea_tareas(); await self.quieto()
         self.assertEqual({p["nombre"]: (p["entrega"], p["entrega_por"]) for p in (await self.ok(doc, "GET", f"tareas/{t}"))["personas"]}, {"ana": ("hecho", "alumno"), "luis": ("hecho", "limite")})
         self.assertEqual((await self.ped(ana, "POST", f"tareas/{t}/entregar", dict(escritorio=ea["id"])))[0], 409)
+        self.assertEqual((await self.ped(luis, "POST", f"tareas/{t}/entregar", dict(escritorio=el["id"])))[0], 409)       # ni sustituye lo que se recogió a la hora
         self.assertIn("Se ha recogido", (await self.est(luis))["mensajes"][0]["texto"])
 
     async def test_copias_que_fallan_y_caidas(self):

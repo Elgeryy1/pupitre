@@ -16,6 +16,10 @@ class Mudo(Problema):
         super().__init__(texto, 409)
 
 
+def plural(n):
+    return f"{n} escritorio{'' if n == 1 else 's'}"
+
+
 def mb(n):
     return f"{n / 2**20:.0f} MB" if n >= 2**20 else f"{max(1, round(n / 1024))} KB"
 
@@ -107,7 +111,7 @@ CARPETAS = """cd "$1" && shift && for x; do mkdir -p -- "$x" || exit 5; done"""
 # Enlaces duros: aparece todo de golpe, no ocupa el doble y nunca pisa lo que ya haya hecho el alumnado.
 COLOCA = CASA + """d="$d/$2"; runuser -u "$n" -- mkdir -p -- "$d" || exit 5
 [ -z "$3" ] || runuser -u "$n" -- mkdir -p -- "$d/$3"
-chown -hR "$n:$g" "$1" && cp -aln -- "$1/." "$d/" 2>/dev/null; rm -rf -- "$1"; chown -h "$n:$g" "$d"; exit 0"""
+chmod -R u=rwX,go=rX "$1"; chown -hR "$n:$g" "$1" && cp -aln -- "$1/." "$d/" 2>/dev/null; rm -rf -- "$1"; chown -h "$n:$g" "$d"; exit 0"""
 LISTA = CASA + """cd "$d/$1/$2" 2>/dev/null || exit 3; pwd | tr -d '\\n'; printf '\\0'
 find . -mindepth 1 -type f -printf '%s %P\\0' 2>/dev/null | head -c 400000"""
 
