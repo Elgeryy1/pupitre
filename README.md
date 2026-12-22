@@ -1,56 +1,146 @@
+<div align="center">
+
+<img src="web/icono.svg" width="84" alt="">
+
 # Pupitre
 
-Pupitre es un portal de escritorios virtuales para institutos. El alumnado abre un ordenador completo en el navegador. El profesorado reparte los escritorios, ayuda en clase y recoge el trabajo.
+**Un ordenador para cada alumno, dentro del navegador.**
 
-**Está hecho para quien menos sabe de informática.** Un docente de cualquier materia debería poder dar su primera clase sin hacer antes un curso, y el alumnado, entrar y ponerse a trabajar. Otras plataformas, como IsardVDI, ofrecen mucho más detalle de configuración y encajan mejor en centros que pueden dedicar tiempo a formarse.
+Escritorios virtuales para institutos, pensados para quien menos sabe de informática.
 
-Para lo que aún resulte difícil están los agentes de IA: en lugar de aprender dónde está cada opción, pides lo que necesitas con tus palabras.
+[Qué hace](#qué-hace) · [La IA](#la-ia-ayuda-el-docente-decide) · [Estado](#en-qué-punto-está) · [Instalar](#instalar) · [Participar](#participar)
 
-![Aula en vivo con dos escritorios en marcha y los controles para mirar, ayudar y enviar mensajes](docs/capturas/aula.png)
+</div>
 
-*Vista del profesorado en «Aula en vivo». Los nombres son ficticios.*
+![Un escritorio virtual abierto en el navegador. Al lado, el enunciado de una práctica y sus seis puntos comprobados](docs/capturas/practica.png)
 
-## Qué puede hacer cada persona
+*El alumno trabaja en su escritorio con la práctica al lado y comprueba él mismo cómo va. Todos los nombres de las capturas son inventados.*
 
-- El **alumnado** puede pedir ayuda y entregar archivos desde su escritorio. Recibe un aviso cuando su docente entra a mirar.
-- Los **docentes** preparan la clase con una lista de nombres y una plantilla. Pueden ver las pantallas de sus grupos, tomar el control para ayudar, mostrar la suya y recoger archivos.
-- Quien lleva la **gestión** organiza las cuentas y los grupos de su categoría, asigna docentes y fija límites de uso.
-- **Administración** configura el acceso al portal, gestiona todas las categorías y programa las copias de seguridad.
+## Por qué existe
 
-## Qué papel tendrá la IA
+En muchos centros no hay tiempo para un curso sobre cómo usar una plataforma. Pupitre parte de ahí:
 
-«Prepárame una práctica de Apache para SMX 1A». La idea es escribirle eso a un agente y que monte la actividad, ayude durante la clase y proponga la corrección. **El docente siempre decide**, también la nota.
+- **El alumno** entra, pulsa «Abrir» y tiene un ordenador completo. No instala nada. Si lo rompe, puede volver a un punto de recuperación guardado.
+- **El docente** escribe una lista de nombres, elige con qué se va a trabajar y la clase queda preparada.
+- **La IA** cubre lo que resulte difícil: en lugar de buscar una opción, pides lo que necesitas con tus palabras.
+
+[IsardVDI](https://www.isardvdi.com) es una plataforma más completa y con mucho más recorrido. Conviene a los centros que necesitan varios servidores o un control muy fino, y que pueden dedicar tiempo a formarse.
+
+## Una clase con Pupitre
+
+1. **Preparas.** Pegas los nombres del grupo en «Preparar una clase». Pupitre crea las cuentas y un escritorio para cada persona.
+2. **Acompañas.** En «Aula en vivo» ves todas las pantallas a la vez. Quien se atasca pulsa «Pedir ayuda», y puedes entrar a echarle una mano.
+3. **Recoges.** Pides unos archivos, la máquina entera o una práctica que se comprueba sola.
+
+![Aula en vivo: las pantallas de la clase, con botones para mirar, ayudar y enviar un mensaje](docs/capturas/aula.png)
+
+## Qué hace
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### Prácticas que se comprueban solas
+
+Eliges qué hay que comprobar: un servicio en marcha, un archivo, un usuario, una web que responde. Pupitre lo mira en cada escritorio y propone una nota. **No la ve nadie hasta que la apruebas.**
+
+</td>
+<td width="50%"><img src="docs/capturas/correccion.png" alt="Tabla de la clase con los criterios cumplidos por cada alumno y la nota propuesta"></td>
+</tr>
+<tr>
+<td valign="top">
+
+### Entregar la máquina entera
+
+El alumno pulsa un botón y su escritorio queda guardado como está, con recibo y hora. Tú abres una copia y la revisas sin miedo: lo entregado no cambia.
+
+</td>
+<td><img src="docs/capturas/maquinas.png" alt="Lista de máquinas entregadas, sin entregar y fuera de plazo"></td>
+</tr>
+</table>
+
+**Para el alumnado:** abrir el escritorio en el navegador con sonido y portapapeles, puntos de recuperación, papelera y avisos cuando su docente puede verle o entra en su pantalla.
+
+**Para el profesorado:** repartir varios escritorios de una vez, mandar y recoger archivos, mostrar una pantalla a toda la clase, pasar lista, redes de prácticas entre escritorios, reservas y horarios.
+
+**Para quien administra:** cuentas por CSV, Google, SAML o directorio del centro (LDAP), límites de uso, apagado automático, copias de seguridad, HTTPS y registro de actividad.
+
+## La IA ayuda, el docente decide
+
+Conectas tu propio asistente, por ejemplo Claude, y le hablas como a un compañero:
+
+> Prepara SMX 1A con Debian y dime quién no ha empezado.
+>
+> Mira por qué a Ana no le arranca el servicio.
+
+![Ventana del portal: el asistente pide permiso para repartir una tarea a dos personas, con los botones «No permitir» y «Permitir»](docs/capturas/permiso.png)
+
+- **Lo delicado espera tu permiso.** Borrar, repartir o entrar en el escritorio de otra persona solo ocurre si lo apruebas en el portal, donde ves a quién afecta.
+- **El alumno lo sabe.** Ve un aviso mientras la IA trabaja en su escritorio.
+- **Queda escrito.** Cada acción aparece en «Actividad».
+- **Es opcional.** Sin asistente, Pupitre funciona igual.
+
+Lo que lea el asistente sale hacia el servicio de IA que uses. Antes de conectarlo con datos de alumnado, consúltalo con tu centro.
+
+## En qué punto está
+
+Pupitre está en desarrollo y su nombre es provisional. Ya se puede usar, pero **todavía no ha pasado por una clase de verdad**.
 
 | Estado | Qué incluye |
 |---|---|
-| **Ya disponible** | En «API», el profesorado crea claves para automatizar acciones con los permisos de su cuenta. Las claves caducan y se pueden anular. Todavía no hay asistente de IA. |
-| **En construcción** | Prácticas con corrección automática, entrega de la máquina virtual completa, servidor MCP para conectar agentes y modo examen. |
-| **Previsto** | Tutor y corrección con IA bajo supervisión docente, y conexión con Moodle. |
+| **Funciona** | Escritorios Linux, aula en vivo, tareas, despliegues, cuentas, redes de prácticas, reservas y copias. Probado con máquinas reales en un servidor. |
+| **Recién llegado** | Prácticas que se comprueban solas, entrega de máquinas y conexión con un asistente de IA. Probado con máquinas reales y pocos alumnos ficticios. Falta usarlo con un asistente de verdad. |
+| **En construcción** | Windows 11, modo examen, conexión con Moodle, manual dentro del portal, entrada por SSH, escritorio remoto en el navegador y actualizaciones con vuelta atrás. |
+| **Previsto** | Catalán e inglés, varios servidores y VPN. |
 
-## Estado y límites
+**Antes de usarlo, ten en cuenta:**
 
-Es una primera versión utilizable. «Pupitre» es un nombre provisional.
+- Sin HTTPS, la conexión va sin cifrar. Úsalo solo en la red del centro.
+- Las copias de seguridad vienen apagadas: actívalas en «Copias de seguridad».
+- Cada alumno administra su escritorio, así que puede falsear una comprobación. No la uses como única nota de un examen.
+- La entrada con Google, SAML o LDAP se ha probado con servicios simulados, no con los de un centro real. En el móvil, solo con uno simulado.
+- Cuántos escritorios caben depende sobre todo de la memoria del servidor: cada uno en marcha ocupa la que le asignes, normalmente 2 GB.
 
-- Funciona en un solo servidor. No hay VPN ni reparto entre varios servidores. El escritorio de Windows está preparado, pero falta probarlo a fondo.
-- **Sin HTTPS, la conexión al portal va sin cifrar.** Úsalo solo en la red local. La pantalla por SPICE y las redes de prácticas siguen sin cifrar incluso con HTTPS.
-- Las copias de seguridad vienen desactivadas. Cada estudiante puede administrar su máquina. Pupitre no es un sistema antitrampas.
+## Instalar
+
+Esta parte es para quien lleva el servidor. Hace falta un equipo Linux x86-64 con virtualización y una cuenta normal, sin root.
 
 <details>
-<summary><strong>Requisitos e instalación para el equipo técnico</strong></summary>
+<summary><strong>Ver requisitos y pasos</strong></summary>
 
-En un servidor Linux x86-64 necesitas QEMU/KVM, `virsh`, systemd de usuario, `uv` y `curl`. Usa una cuenta normal con acceso a `qemu:///system`. El instalador rechaza a root y usa `/usr/bin/python3`. Prepara Python 3.14 con `compression.zstd`, `libvirt`, `libvirt_qemu` y Pillow.
+**Requisitos.** QEMU/KVM, `virsh`, systemd de usuario, `uv`, `curl` y acceso a `qemu:///system`. En `/usr/bin/python3`, Python 3.14 con `compression.zstd`, `libvirt`, `libvirt_qemu` y Pillow. Se ha probado en Ubuntu 26.04.
 
 1. Coloca el repositorio en `~/vdi/portal`.
-2. Pon `debian-13-generic-amd64.qcow2` y `SHA512SUMS` en `~/vdi/descargas/`. Desde `~/vdi/portal`, ejecuta `bash plantilla/construir.sh` con `qemu-img`, `qemu-system-x86_64` y `xorriso` para generar `~/vdi/construir/debian13-xfce.qcow2`.
-3. Ejecuta `bash ~/vdi/portal/instalar.sh`. Instala las [dependencias](requisitos.txt) y el visor noVNC, importa la plantilla y arranca el servicio. La dirección, los puertos y la memoria quedan en `~/vdi/portal.conf`, y actualizar no los cambia.
-4. [Activa HTTPS](LEEME.md#acceso). En el primer acceso al puerto 8088, crea la cuenta de administración con el código de un solo uso de `~/vdi/datos/codigo-instalacion`.
+2. Prepara la plantilla. Pon `debian-13-generic-amd64.qcow2` y `SHA512SUMS`, de la [web de Debian](https://cloud.debian.org/images/cloud/trixie/latest/), en `~/vdi/descargas/`. Después, con `qemu-img`, `qemu-system-x86_64` y `xorriso` instalados:
+
+   ```sh
+   cd ~/vdi/portal
+   bash plantilla/construir.sh
+   ```
+
+3. Instala y arranca el portal:
+
+   ```sh
+   bash ~/vdi/portal/instalar.sh
+   ```
+
+   La dirección, los puertos y la memoria quedan en `~/vdi/portal.conf`. Actualizar no los cambia.
+
+4. Abre `http://DIRECCIÓN-DEL-SERVIDOR:8088` y crea la cuenta de administración. El código de un solo uso está en `~/vdi/datos/codigo-instalacion`.
+5. [Activa HTTPS](LEEME.md#acceso) y las copias de seguridad antes de dar de alta al alumnado.
 
 </details>
 
-Consulta la [guía técnica completa](LEEME.md) para configurar y mantener el portal.
+La [guía técnica](LEEME.md) explica cómo configurarlo y mantenerlo.
 
-## Cómo participar
+## Participar
 
-Puedes [proponer una práctica, contar un problema o probar un cambio](CONTRIBUTING.md). Si detectas un fallo de seguridad, [avisa en privado](SECURITY.md).
+No hace falta saber programar.
 
-Licencia: pendiente de decidir. Mientras tanto, todos los derechos reservados.
+- **Das clase:** [propón una práctica](CONTRIBUTING.md#desde-el-aula) o cuéntanos dónde te has perdido. Es lo que más ayuda.
+- **Programas:** empieza por [CONTRIBUTING.md](CONTRIBUTING.md). Si trabajas con un agente de IA, dale [AGENTS.md](AGENTS.md).
+- **Has encontrado un fallo de seguridad:** [avisa en privado](SECURITY.md).
+
+## Licencia
+
+Pendiente de decidir. Mientras tanto, todos los derechos reservados.
