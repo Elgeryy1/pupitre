@@ -1,0 +1,61 @@
+# Pupitre Aula: Moodle oficial, sin tocar su núcleo, con el tema y la entrega de máquinas de Pupitre. Se maneja con aula.sh.
+# La memoria suma 1,5 GB contando el doble de Pupitre, que solo sirve para probar.
+name: pupitremoodle
+
+x-comun: &comun
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging: {driver: json-file, options: {max-size: 5m, max-file: "2"}}
+
+x-moodle: &moodle
+  <<: *comun
+  image: ${AULA_IMAGEN:-pupitremoodle:5.3.2}
+  build: .
+  user: www-data
+  cap_drop: [ALL]
+  environment:
+    AULA_URL: ${AULA_URL:-http://127.0.0.1:8150}
+    AULA_PROXY: ${AULA_PROXY:-}
+    AULA_PUERTO: ${AULA_PUERTO:-8150}
+    AULA_BD_CLAVE: ${AULA_BD_CLAVE:?ejecuta aula.sh, que la genera}
+  volumes: ["archivos:/var/moodledata"]
+  depends_on: {datos: {condition: service_healthy}}
+
+services:
+  datos:
+    <<: *comun
+    image: postgres:17.12-alpine3.25@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    environment: {POSTGRES_USER: moodle, POSTGRES_DB: moodle, POSTGRES_PASSWORD: "${AULA_BD_CLAVE:?ejecuta aula.sh, que la genera}"}
+    command: [postgres, -c, shared_buffers=64MB, -c, max_connections=30, -c, work_mem=4MB, -c, maintenance_work_mem=48MB]
+    volumes: ["datos:/var/lib/postgresql/data"]
+    shm_size: 64m
+    mem_limit: 256m
+    healthcheck: {test: [CMD-SHELL, "pg_isready -U moodle -d moodle"], interval: 5s, retries: 20}
+
+  web:
+    <<: *moodle
+    ports: ["127.0.0.1:${AULA_PUERTO:-8150}:8080"]
+    mem_limit: 832m
+    healthcheck: {test: [CMD, curl, -fsS, -o, /dev/null, "http://127.0.0.1:8080/login/index.php"], interval: 30s, timeout: 10s, start_period: 120s}
+
+  # Las tareas programadas de Moodle: avisos, copias y preguntar a Pupitre por las máquinas que se están guardando.
+  cron:
+    <<: *moodle
+    command: [sh, -c, "while :; do php /var/www/moodle/admin/cli/cron.php --keep-alive=0 | grep -iE 'fail|error|exception' ; sleep 60; done"]
+    init: true
+    mem_limit: 384m
+
+  # Hace de Pupitre mientras no haya uno conectado. Solo se levanta con «aula.sh demo».
+  doble:
+    <<: *comun
+    profiles: [demo]
+    image: python:3.14.11-alpine3.25@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193
+    cap_drop: [ALL]
+    read_only: true
+    command: [python, -Iu, /doble.py]
+    environment: {DOBLE_CONEXION: "${AULA_CONEXION:-}", DOBLE_SECRETO: "${AULA_SECRETO:-}", DOBLE_MOODLE: "${AULA_URL:-http://127.0.0.1:8150}"}
+    volumes: ["./pruebas/doble.py:/doble.py:ro", "doble:/datos"]
+    ports: ["127.0.0.1:${DOBLE_PUERTO:-8147}:8147"]
+    mem_limit: 64m
+
+volumes: {datos: {}, archivos: {}, doble: {}}

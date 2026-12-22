@@ -1,0 +1,89 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template theme_pupitre/frontpage
+
+    First page of the site for whoever has not logged in.
+
+    Context variables required for this template:
+    * sitename - Name of the site.
+    * summary - Summary of the site, written by its administrators, or nothing.
+    * output - The core renderer.
+    * bodyattributes - Attributes of the body.
+    * langmenu - Languages, or nothing.
+    * loginurl - Where to log in.
+    * logourl - Logo.
+    * pictureurl - Drawing.
+
+    Example context (json):
+    {
+        "sitename": "Institut d'exemple",
+        "summary": "<p>Welcome.</p>",
+        "output": {
+            "doctype": "<!DOCTYPE html>",
+            "page_title": "Site",
+            "favicon": "favicon.ico",
+            "main_content": "<div></div>"
+        },
+        "bodyattributes": "",
+        "langmenu": false,
+        "loginurl": "#",
+        "logourl": "#",
+        "pictureurl": "#"
+    }
+}}
+{{> theme_boost/head }}
+
+<body {{{ bodyattributes }}}>
+{{> core/local/toast/wrapper}}
+<div id="page-wrapper">
+    {{{ output.standard_top_of_body_html }}}
+    <header class="theme-pupitre-bar">
+        <a class="theme-pupitre-brand" href="{{{ config.wwwroot }}}/">
+            <img src="{{logourl}}" alt="" width="38" height="38">
+            <span>{{sitename}}</span>
+        </a>
+        {{#langmenu}}{{> theme_boost/language_menu }}{{/langmenu}}
+    </header>
+    <div id="page" class="theme-pupitre-first">
+        <div id="page-content">
+            <div id="region-main">
+                <div class="theme-pupitre-hero">
+                    <div>
+                        <h1>{{#str}} welcome, theme_pupitre {{/str}}</h1>
+                        {{#summary}}<div class="lead">{{{summary}}}</div>{{/summary}}
+                        {{^summary}}<p class="lead">{{#str}} welcometext, theme_pupitre {{/str}}</p>{{/summary}}
+                        <a class="btn btn-primary btn-lg" href="{{loginurl}}">{{#str}} enter, theme_pupitre {{/str}}</a>
+                    </div>
+                    <img src="{{pictureurl}}" alt="" width="480" height="320">
+                </div>
+                {{{ output.course_content_header }}}
+                {{{ output.main_content }}}
+                {{{ output.course_content_footer }}}
+            </div>
+        </div>
+    </div>
+    {{> theme_boost/footer }}
+</div>
+</body>
+</html>
+{{#js}}
+M.util.js_pending('theme_boost/loader');
+require(['theme_boost/loader'], function() {
+    M.util.js_complete('theme_boost/loader');
+});
+{{/js}}
