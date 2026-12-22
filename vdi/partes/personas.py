@@ -426,6 +426,8 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
                 raise Problema("Revisa si la cuenta está activa.")
             n["activa"] = int(d["activa"])
         otra = n["categoria"] != p["categoria"]
+        suyos = lambda t: [x["grupo"] for x in self.a.todos(f"SELECT grupo FROM {t} WHERE persona=? ORDER BY grupo", p["id"])]
+        antes = {t: suyos(t) for t in ("secundarios", "docencia")}
         if otra or n["grupo"] != p["grupo"]:
             self.cuotas.personas(n["categoria"], n["grupo"], solo_grupo=not otra)
         with self.junto():
@@ -445,7 +447,8 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
             if not n["activa"]:
                 self.a.hacer("DELETE FROM sesiones WHERE persona=?", p["id"])
         nombres = {"nombre": "nombre", "rol": "tipo de cuenta", "categoria": "categoría", "grupo": "grupo"}
-        return [t for k, t in nombres.items() if n[k] != p[k]] + (["activa" if n["activa"] else "desactivada"] if n["activa"] != p["activa"] else [])
+        return [t for k, t in nombres.items() if n[k] != p[k]] + (["activa" if n["activa"] else "desactivada"] if n["activa"] != p["activa"] else []) + [
+            f"{que} {', '.join(l) or 'ninguno'}" for t, que in (("secundarios", "otros grupos"), ("docencia", "grupos que lleva")) if (l := suyos(t)) != antes[t]]
 
     async def persona_editar(self, r):
         d, p = await self.w.cuerpo(r), self.p.otra(r)
