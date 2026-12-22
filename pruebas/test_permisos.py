@@ -152,6 +152,51 @@ class Permisos(test_portal.Caso):
         for x in (j, k): await self.bien(self.admin, f"escritorios/{x}/encender")
         await self.bien(self.admin, "acceso/ajustes/mantenimiento", {"categorias": []}); await self.bien(self.admin, f"escritorios/{i}/encender")
 
+    # Freno de intentos
+    async def intenta(self, c, usuario, clave="mal mal mal", **cab):
+        r = await c.request("POST", "/api/entrar", json=dict(usuario=usuario, clave=clave), headers={"Origin": str(self.srv.make_url("")).rstrip("/"), **cab})
+        return r.status
+
+    async def test_los_fallos_de_otros_no_dejan_fuera_a_quien_acierta(self):
+        ana, a = await self.entra("ana", "alumno", "G"); self.cuenta("eva"); malo, nueva = await self.cliente(), await self.cliente()
+        self.assertEqual([await self.intenta(malo, f"nadie{n}") for n in range(31)], [401] * 30 + [429])
+        self.assertEqual(await self.intenta(ana, "ana", CLAVE), 200)                    # su navegador ya entró antes
+        self.assertEqual(await self.intenta(ana, "eva", CLAVE), 200)                    # y el de un aula, aunque ahora se siente otra persona
+        self.assertEqual((await self.intenta(malo, "ana", CLAVE), await self.intenta(nueva, "eva", CLAVE)), (429, 429))     # probar una clave con muchos usuarios sigue frenado
+        self.assertEqual([await self.intenta(ana, f"otro{n}") for n in range(6)], [401] * 5 + [429])       # y desde un navegador conocido, también
+        falsa = await self.cliente(); self.assertEqual(await self.intenta(falsa, "ana", CLAVE, Cookie=f"vdi_equipo={a}.{'0' * 64}"), 429)
+
+    async def test_que_otro_falle_con_tu_usuario_no_te_echa(self):
+        ana, _ = await self.entra("ana", "alumno", "G"); malo = await self.cliente()
+        self.assertEqual([await self.intenta(malo, "ana") for _ in range(6)], [401] * 5 + [429])
+        self.assertEqual((await self.intenta(ana, "ana", CLAVE), await self.intenta(malo, "nadie")), (200, 401))
+
+    async def test_quien_se_equivoca_y_acierta_no_gasta_los_intentos_del_aula(self):
+        gente = [self.cuenta(f"alu{n}") and f"alu{n}" for n in range(12)]
+        for u in gente:
+            c = await self.cliente()
+            self.assertEqual([await self.intenta(c, u) for _ in range(3)] + [await self.intenta(c, u, CLAVE)], [401] * 3 + [200], u)
+        c = await self.cliente()                                        # acertar con la propia no perdona los fallos con otras
+        for n in range(30): self.assertEqual(await self.intenta(c, f"nadie{n}"), 401)
+        self.assertEqual((await self.intenta(c, "alu1", CLAVE), await self.intenta(await self.cliente(), "alu2", CLAVE)), (429, 429))
+
+    async def test_direccion_solo_se_cree_a_un_proxy_declarado(self):
+        c, malo = await self.cliente(), await self.cliente(); self.cuenta("ana")
+        self.assertEqual([await self.intenta(malo, f"a{n}", **{"X-Forwarded-For": f"10.0.0.{n}"}) for n in range(31)][-1], 429)       # sin declararlo, cambiar la cabecera no sirve
+        self.p.freno.f.clear(); self.p.proxys = web.proxys("127.0.0.1, 10.9.0.0/16")
+        for n in range(31): x = await self.intenta(malo, f"a{n}", **{"X-Forwarded-For": f"{n}.1.1.1, 10.0.0.7, 10.9.1.1"})           # lo que añade el cliente por delante, tampoco
+        self.assertEqual((x, await self.intenta(c, "ana", CLAVE, **{"X-Forwarded-For": "10.0.0.8"})), (429, 200))
+        self.assertEqual(self.p.a.uno("SELECT direccion FROM accesos WHERE usuario='ana'")["direccion"], "10.0.0.8")
+        with self.assertRaises(ValueError): web.proxys("mi-proxy")
+
+    async def test_pedir_enlaces_no_bloquea_los_buenos(self):
+        self.p.a.ajustar("correo", dict(servidor="127.0.0.1", puerto=1, remitente="x@y.zz", cifrado="no", usuario="", ca="")); self.p.a.ajustar("direccion", "http://x"); a = self.cuenta("ana"); c = await self.cliente()
+        f, g = self.acc.ficha_nueva("clave", {}, 1800, a, unica=True), self.acc.ficha_nueva("correo", {"correo": "ana@casa.test"}, 1800, a, unica=True)
+        self.assertEqual([(await self.ped(c, "POST", "acceso/recuperar", dict(cuenta="nadie")))[0] for _ in range(31)][-1], 429)       # pedirlos sí tiene límite
+        self.assertEqual([(await self.ped(c, "POST", "acceso/recuperar/poner", dict(ficha=f"mala{n}", nueva=CLAVE)))[0] for n in range(31)][-1], 429)
+        await self.bien(c, "acceso/correo/confirmar", dict(ficha=g))
+        await self.bien(c, "acceso/recuperar/poner", dict(ficha=f, nueva="otra clave larga")); self.assertEqual(await self.intenta(c, "ana", "otra clave larga"), 200)
+
 
 for _n in dir(test_portal.Caso):            # las suyas ya se pasan en su archivo
     if _n.startswith("test_"):

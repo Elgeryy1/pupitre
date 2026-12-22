@@ -121,7 +121,7 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         return web.json_response({"ok": True})
 
     async def _pedir_inscripcion(self, r, d):
-        marca = "ip:registro:" + str(r.remote)
+        marca = "ip:registro:" + self.p.direccion(r)
         self.frenar(marca)
         x = self._inscripcion(d.get("clave"))
         if not x:
@@ -234,7 +234,7 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         cuenta = str((await cuerpo(r)).get("cuenta", "")).strip()[:254]
         if not self.hay_correo():
             raise Problema("Este portal no envía correos. Pide una contraseña nueva a tu docente.", 409)
-        marca = "ip:recuperar:" + str(r.remote)
+        marca = "ip:recuperar:" + self.p.direccion(r)
         self.frenar(marca)
         self.p.freno.fallo(marca)
         self._segundo_plano(self._mandar_enlaces(cuenta))       # la respuesta sale igual y a la vez, exista o no la cuenta
@@ -251,13 +251,17 @@ CREATE TABLE IF NOT EXISTS inscripciones(
             await self.enviar(p["correo"], "Contraseña nueva en Pupitre", f"Hola, {p['nombre']}:", f"Para poner otra contraseña a la cuenta «{p['usuario']}», abre este enlace antes de 30 minutos. Solo sirve una vez.",
                               f"{self.a.ajuste('direccion')}/#recuperar/{f}", "Si no lo has pedido tú, no hagas nada: tu contraseña sigue siendo la misma.")
 
+    def _ficha_mala(self, r):
+        """Una ficha buena no se frena nunca: son 256 bits al azar y nadie la acierta probando. Lo que se frena es seguir preguntando."""
+        marca = "ip:ficha:" + self.p.direccion(r)
+        self.frenar(marca)
+        self.p.freno.fallo(marca)
+
     async def recuperar_poner(self, r):
         """Pone la contraseña nueva: ficha (la del enlace), nueva"""
         d = await cuerpo(r)
-        marca = "ip:recuperar:" + str(r.remote)
-        self.frenar(marca)
         if not self.ficha_ver("clave", d.get("ficha")):
-            self.p.freno.fallo(marca)
+            self._ficha_mala(r)
             raise Problema("El enlace ya no vale. Pide otro.", 410)
         almacen.validar_clave(d.get("nueva"))
         f = self.ficha_usar("clave", d["ficha"])
@@ -298,12 +302,9 @@ CREATE TABLE IF NOT EXISTS inscripciones(
 
     async def correo_confirmar(self, r):
         """Confirma un correo: ficha (la del enlace)"""
-        d = await cuerpo(r)
-        marca = "ip:recuperar:" + str(r.remote)
-        self.frenar(marca)
-        f = self.ficha_usar("correo", d.get("ficha"))
+        f = self.ficha_usar("correo", (await cuerpo(r)).get("ficha"))
         if not f:
-            self.p.freno.fallo(marca)
+            self._ficha_mala(r)
             raise Problema("El enlace ya no vale. Vuelve a escribir tu correo en «Mi cuenta».", 410)
         self.a.hacer("UPDATE personas SET correo=? WHERE id=?", f["datos"]["correo"], f["persona"])
         self.a.anotar(self.a.uno("SELECT usuario FROM personas WHERE id=?", f["persona"])["usuario"], "Confirma su correo")

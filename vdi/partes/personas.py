@@ -120,7 +120,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
         self.historial.cambio(e)
 
     def al_entrar(self, r, persona, ficha):
-        self.a.hacer("UPDATE accesos SET direccion=? WHERE huella=?", str(r.remote or "")[:64], historial.huella(ficha))
+        self.a.hacer("UPDATE accesos SET direccion=? WHERE huella=?", self.p.direccion(r)[:64], historial.huella(ficha))
         p = self.a.uno("SELECT * FROM personas WHERE id=?", persona)
         dias = self.politica(p["categoria"])["dias"]
         if dias and p["clave"] != EXTERNA and (p["clave_desde"] or p["creado"]) < time.time() - dias * 86400:
@@ -791,7 +791,7 @@ CREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien 
     # Ver como otra persona
     def galleta(self, r, ficha, dura):
         self.a.hacer("UPDATE sesiones SET caduca=? WHERE huella=?", time.time() + dura, historial.huella(ficha))
-        self.a.hacer("UPDATE accesos SET direccion=? WHERE huella=?", str(r.remote or "")[:64], historial.huella(ficha))
+        self.a.hacer("UPDATE accesos SET direccion=? WHERE huella=?", self.p.direccion(r)[:64], historial.huella(ficha))
         res = web.json_response({"ok": True})
         res.set_cookie(self.w.GALLETA, ficha, max_age=int(dura), httponly=True, samesite="Strict", path="/", secure=self.w.segura(r))
         return res
