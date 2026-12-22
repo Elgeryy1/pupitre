@@ -425,7 +425,9 @@ class Servicio:
             elif forzar:
                 self.marcar(i, "apagando")
                 self.lanzar(i, asyncio.to_thread(self.m.forzar, e["uuid"]))
-        await asyncio.gather(*(uno(e) for e in filas))
+        for e, r in zip(filas, await asyncio.gather(*(uno(e) for e in filas), return_exceptions=True)):
+            if isinstance(r, Exception):        # una máquina rara no deja a las demás sin vigilar
+                log.error("escritorio %s", e["id"], exc_info=r)
 
     async def vigilar(self):
         while True:
