@@ -61,6 +61,7 @@ mod papelera;
 mod personas;
 mod plantillas;
 mod plazos_correo;
+mod portadas;
 mod preparar_clase;
 mod recuperar_clave;
 mod recursos;
@@ -226,6 +227,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| grupos::ruta(metodo, camino))
         .or_else(|| plantillas::ruta(metodo, camino))
         .or_else(|| equipo::ruta(metodo, camino))
+        .or_else(|| portadas::ruta(metodo, camino))
         .or_else(|| escritorios::ruta(metodo, camino))
         .or_else(|| miniaturas::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
@@ -529,6 +531,7 @@ impl PortalSolo {
         bajas::retomar(&mut bd, &mut motor, ahora)?;
         let equipos = Equipos::abrir(&bd.0, ahora, base.with_file_name("portadas"))?;
         despliegues::seguir(&mut bd, &mut motor, ahora)?;
+        portadas::retomar(&bd.0)?;
         let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;
         let conmutador = enchufes::Conmutador::nuevo(&bd.0)?;
         let copias = copias::Copias::abrir(datos, &mut bd)?;
@@ -902,6 +905,11 @@ impl PortalSolo {
                 )
             {
                 portal.revisar.notify_one();
+            } else if r.status().is_success()
+                && metodo == Method::DELETE
+                && matches!(camino.as_slice(), ["plantillas", _, "portada"])
+            {
+                let _ = portadas::repasar(&estado.bd.0);
             } else if r.status().is_success()
                 && matches!(
                     camino.as_slice(),

@@ -62,9 +62,9 @@ def llenar(datos,m):
     c.mkdir()
     for n in m.discos:
         (c/n).write_bytes(m.dentro[n])
-    (datos/"portadas").mkdir()
-    (datos/"portadas"/("ñ"*60+".jpg")).write_bytes(b"foto")
-    (datos/"portadas"/"enlace").symlink_to("/etc/passwd")
+    (datos/"muestras").mkdir()
+    (datos/"muestras"/("ñ"*60+".jpg")).write_bytes(b"foto")
+    (datos/"muestras"/"enlace").symlink_to("/etc/passwd")
     (datos/"videos").mkdir()
     (datos/"videos"/"no").write_bytes(b"no va")
 
@@ -251,7 +251,7 @@ async def ida_y_vuelta(cliente):
         assert not ficha["saltados"] and all(dentro(d,x)==m.dentro[x["volumen"]] for x in ficha["discos"])
         with tarfile.open(fileobj=io.BytesIO(dentro(d,ficha["datos"]))) as t:
             nombres=set(t.getnames())
-            assert t.extractfile("portadas/"+"ñ"*60+".jpg").read()==b"foto"
+            assert t.extractfile("muestras/"+"ñ"*60+".jpg").read()==b"foto"
         assert not {n for n in nombres if n.split("/")[0] in ("videos","discos-de-prueba","portal.db","portal.db-wal") or "enlace" in n},nombres
         # Una hecha por Python, en la carpeta de Rust, y al revés
         propia=await p.copia()
@@ -285,7 +285,7 @@ async def ida_y_vuelta(cliente):
         ruta=dir_nuevo/"portal.db"
         assert filas(ruta,"PRAGMA integrity_check")==[("ok",)] and not filas(ruta,"PRAGMA foreign_key_check")
         assert filas(ruta,"SELECT count(*) FROM sesiones")==[(0,)] and filas(ruta,"SELECT count(*) FROM escritorios")==[(3,)]
-        assert (dir_nuevo/"portadas"/("ñ"*60+".jpg")).read_bytes()==b"foto"
+        assert (dir_nuevo/"muestras"/("ñ"*60+".jpg")).read_bytes()==b"foto"
         await parar()
         ruta=datos/"portal.db"
         assert (filas(ruta,consulta),filas(ruta,puntos))==suyos,(filas(ruta,consulta),suyos)

@@ -312,3 +312,8 @@ fn conmutador_y_enchufes() -> std::io::Result<()> {
 fn copias_de_seguridad() -> std::io::Result<()> {
     probar("tests/copias_solo.py")
 }
+
+#[test]
+fn portadas_de_las_plantillas() -> std::io::Result<()> {
+    probar("tests/portadas_solo.py")
+}
