@@ -137,3 +137,8 @@ fn redes_y_ficha_del_escritorio() -> std::io::Result<()> {
 fn despliegues() -> std::io::Result<()> {
     probar("tests/despliegues.py")
 }
+
+#[test]
+fn mudanzas_de_cuentas() -> std::io::Result<()> {
+    probar("tests/mudanzas.py")
+}

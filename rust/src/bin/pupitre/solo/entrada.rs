@@ -454,6 +454,9 @@ impl PortalSolo {
                     sesion::consultas::yo(&self.estado()?.bd.0, h)?.unwrap_or_else(pendiente)
                 );
             }
+            r if r.starts_with("/api/acceso/mudanza/") => {
+                return self.mudar(&r[20..], datos, huella, &ip.to_string());
+            }
             "/api/salir" => return self.estado()?.bd.a_la_vez(|bd| cerrar(bd, huella)),
             _ => {}
         }
