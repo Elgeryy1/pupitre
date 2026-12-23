@@ -350,7 +350,7 @@ pub(super) fn preparar(
     if !m.propio(&volumen) {
         return Err("Volumen ajeno.".into());
     }
-    if !retomar || !m.existe_disco(&volumen) {
+    if !retomar || !m.existe_disco(&volumen)? {
         if plantilla == "sin-plantilla" {
             m.disco_vacio(&volumen, gb)?
         } else {

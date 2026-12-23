@@ -1,6 +1,6 @@
 //! El agente de dentro de cada máquina, por libvirt. Lo que contesta lo decide quien manda en ella: no es de fiar.
 use super::maquinas::{Maquinas, Res, codigo};
-use crate::solo::invitado::{Canal, Falla, MAX_RESPUESTA, Res as Dentro};
+use crate::solo::invitado::{CONSOLA, Canal, Falla, MAX_RESPUESTA, Res as Dentro};
 use base64ct::{Base64, Encoding};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -48,8 +48,14 @@ impl Maquinas {
         r.is_some_and(|(cod, sale)| cod == 0 && sale.trim_ascii() == b"listo")
     }
     /// El invitado dice qué bloques ya no usa y el servidor recupera ese espacio.
-    pub fn vaciar_huecos(&self, uuid: &str) -> Res<bool> {
-        let r = self.guion(uuid, "fstrim -a", 120)?;
+    pub fn vaciar_huecos(&self, uuid: &str, windows: bool) -> Res<bool> {
+        let r = if windows {
+            let guion = "Optimize-Volume -DriveLetter C -ReTrim";
+            let args = ["-NoProfile", "-NonInteractive", "-Command", guion];
+            self.orden(uuid, CONSOLA, &args, Duration::from_secs(300))?
+        } else {
+            self.guion(uuid, "fstrim -a", 120)?
+        };
         Ok(r.is_some_and(|(cod, _)| cod == 0))
     }
     /// Camino hasta el agente para el reparto y la recogida de archivos.

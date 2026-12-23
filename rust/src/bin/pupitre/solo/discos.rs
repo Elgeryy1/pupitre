@@ -51,7 +51,7 @@ pub(super) fn parar(
     } else {
         m.apagar(&uuid)?
     }
-    if m.en_marcha().contains(&uuid) {
+    if m.en_marcha()?.contains(&uuid) {
         return Err("El escritorio no se ha parado a tiempo.".into());
     }
     bd.execute(
@@ -186,7 +186,7 @@ fn cambiar(
         )?;
         if !nvram.is_empty() {
             let vars = format!("{}-{id}-{}-vars.fd", m.prefijo(), &clave()[..8]);
-            if !m.propio(&vars) || m.existe_disco(&vars) {
+            if !m.propio(&vars) || m.existe_disco(&vars)? {
                 return Err("Nombre de variables UEFI no disponible.".into());
             }
             bd.execute(
@@ -471,13 +471,13 @@ fn liberar(c: &mut Contexto<'_>, estado: &str) -> Result<Cambio, Error> {
             "Inicia el escritorio: es él quien dice qué espacio ya no usa.",
         ));
     }
-    let (uuid, volumen): (String, String) = c.bd.query_row(
-        "SELECT uuid,volumen FROM escritorios WHERE id=?",
+    let (uuid, volumen, windows): (String, String, bool) = c.bd.query_row(
+        "SELECT uuid,volumen,coalesce(so,'') LIKE 'win%' FROM escritorios WHERE id=?",
         [c.camino[1]],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     let antes = c.motor.medida(&volumen)?.ocupado;
-    if !c.motor.liberar(&uuid).unwrap_or(false) {
+    if !c.motor.liberar(&uuid, windows).unwrap_or(false) {
         return Ok(conflicto(
             "El escritorio no ha respondido. Inténtalo de nuevo en un momento.",
         ));

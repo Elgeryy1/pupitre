@@ -320,7 +320,8 @@ pub(super) fn ordenar(
                         [id],
                     )?;
                     temporales::revisar(c.bd, c.motor, c.ahora, temporales::Paso::Aviso)?;
-                } else if c.motor.en_marcha().contains(&uuid) {
+                } else if c.motor.en_marcha().map_or(true, |v| v.contains(&uuid)) {
+                    // Si no se sabe, aún no se da por parado.
                     c.bd.execute(
                         "UPDATE escritorios SET estado='apagando',aviso='' WHERE id=?",
                         [id],

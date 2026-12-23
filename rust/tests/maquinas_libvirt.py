@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -73,6 +74,9 @@ class Python(motor.Motor):
             return self.copia_viva(a[0], a[1], cortar)
         if op == "soltar_copias":
             return self.soltar_copias(a)
+        if op == "vaciar_windows":
+            from vdi import windows
+            return windows.vaciar_huecos(self, *a)
         if op == "olvidar_tpm":
             from vdi.hardware import Taller
             return Taller(self).olvidar_tpm(*a)
@@ -137,11 +141,11 @@ def con_libvirt(binario):
     motor.POZO, motor.CARPETA = "default-pool", "/default-pool"
     motor.girar()
     m, ordenes = Python(discos.abrir_prueba), ordenes_libvirt()
-    una = definicion(OTRA, "vdi-c-g1")
+    una, foto = definicion(OTRA, "vdi-c-g1"), str(Path(tempfile.mkdtemp(prefix="pupitre-foto-"), "foto"))
     # Python no mira de quién es la máquina. Aquí no se le pide nada a la de fábrica, que se llama «test».
     ajenas = [[op, DE_FABRICA] for op in ("apagar", "forzar", "reiniciar", "reset", "seguir", "xml", "pantalla", "vaciar_huecos")] + [["encender", DE_FABRICA, "vdi-a", definicion(DE_FABRICA)]]
     solo = [["listo", DE_FABRICA], ["soltar_copias", DE_FABRICA], ["olvidar_tpm", DE_FABRICA], ["olvidar_tpm", "'/><x>"], ["encender", OTRA, "vdi-a", definicion(OTRA, "vdi2-c-g1")],
-            ["encender", OTRA, "vdi-a", definicion(A)], ["encender", OTRA, "vdi-otro", una], ["encender", OTRA, "vdi-a", "<domain>"], ["sin_identidad", A], ["en_marcha"], ["vivos"]]
+            ["encender", OTRA, "vdi-a", definicion(A)], ["encender", OTRA, "vdi-otro", una], ["encender", OTRA, "vdi-a", "<domain>"], ["sin_identidad", A], ["en_marcha"], ["miniatura", DE_FABRICA], ["miniatura", OTRA], ["encender", A, "vdi-a", definicion(A)], ["miniatura", A, foto]]
     todas = ordenes + ajenas + solo
     sale = subprocess.run([binario, "motor", "maquinas"], input="".join(json.dumps(o) + "\n" for o in todas), stdout=subprocess.PIPE, text=True, timeout=50, check=True)
     lineas = [json.loads(x) for x in sale.stdout.splitlines()]
@@ -160,7 +164,15 @@ def con_libvirt(binario):
     r = r[len(ajenas):]
     assert r[0] == {"bien": False} and r[1] == {"bien": None} and r[2]["mal"] == "La máquina sigue en marcha." and "mal" in r[3], r
     assert r[4]["mal"] == r[5]["mal"] == "La definición no es de este escritorio." and "no lleva el disco" in r[6]["mal"], r
-    assert "mal" in r[7] and "aún no prepara" in r[8]["mal"] and r[9] == r[10] and DE_FABRICA in r[9]["bien"] and OTRA not in r[9]["bien"], r
+    assert "mal" in r[7] and "aún no prepara" in r[8]["mal"] and DE_FABRICA in r[9]["bien"] and OTRA not in r[9]["bien"], r
+    # Este controlador manda siempre el mismo PNG.
+    m.responder(["encender", A, "vdi-a", definicion(A)])
+    assert r[10] == {"en_uso": False, "mal": AJENA} and r[11] == {"bien": None} and r[13] == {"bien": True}, r
+    from PIL import Image
+    import io
+    with open(foto, "rb") as f:
+        assert Image.open(f).size == Image.open(io.BytesIO(m.miniatura(A))).size
+    shutil.rmtree(Path(foto).parent)
 
 
 # Con el libvirt de mentira. El de Rust está en `motor/pruebas.rs` y tiene que apuntar lo mismo.
@@ -364,7 +376,7 @@ def casos(carpeta):
         + [({"agente": x}, ["orden", A, 5, "/bin/ls"]) for x in ([bien("no es json")], [bien("[]")], [bien("{}")], [dice()], [PID, bien("5")], [PID, bien("[" * 9000)])]
         + [({"agente": x}, listo) for x in ([PID, acaba(0, B64["listo"])], [PID, acaba(0, B64["no"])], [PID, acaba(1, B64["listo"])], [PID] + [dice(exited=False)] * 60, [mal(86)], [bien("[]")], [bien("7")], [PID, acaba(sale=5)],
                                             [PID, bien("[" * 9000)], [PID, bien('{"return":null}')])]
-        + [({"agente": [PID, acaba(c)]}, ["vaciar_huecos", A]) for c in (0, 1)] + [({"agente": [PID] + [dice(exited=False)] * 1300}, ["vaciar_huecos", A]), ({"agente": [mal(86)]}, ["vaciar_huecos", A])],
+        + [({"agente": [PID, acaba(c)]}, ["vaciar_huecos", A]) for c in (0, 1)] + [({"agente": [PID, acaba(c)]}, ["vaciar_windows", A]) for c in (0, 1)] + [({"agente": [PID] + [dice(exited=False)] * 1300}, ["vaciar_huecos", A]), ({"agente": [mal(86)]}, ["vaciar_huecos", A])],
         "tpm": [({}, ["olvidar_tpm", NADIE]), ({}, ["olvidar_tpm", A]), ({"definir": [mal(1)]}, ["olvidar_tpm", NADIE]), ({"buscar": [mal(CORTADA)]}, ["olvidar_tpm", NADIE])],
         "pantalla": [({"pantalla": [mal(86)]}, ["pantalla", A])],
         "copia": [({"ocupada": [bien(5), bien(5)]}, copia), ({"congelar": [bien(0)]}, [*copia[:2], "vdi-2"]), ({"congelar": [mal(86)], "descongelar": [mal(86)] * 3}, [*copia[:2], "vdi-3"]),
@@ -386,6 +398,8 @@ def casos(carpeta):
            ({}, ["olvidar_tpm", OTRA], {"en_uso": False, "mal": "La máquina sigue en marcha."}, ["buscar"])],
         # Python se salta en silencio lo que no es Base64.
         "salida rota": [({"agente": [PID, acaba(sale="?")]}, ["orden", A, 5, "/bin/ls"], {"en_uso": False, "mal": "El agente del escritorio ha contestado algo que no vale."}, ["buscar", "agente", "agente"])],
+        # Python lo esconde y contesta que no.
+        "windows mudo": [({"agente": [mal(86, "no")]}, ["vaciar_windows", A], {"codigo": 86, "mal": "no"}, ["buscar", "agente"])],
         "discos sin saber": [({"xml": [mal(38, "rota")]}, ["discos_en_marcha"], {"codigo": 38, "mal": "rota"}, ["lista", "xml"])],
         "tpm a medias": [({"olvidar": [mal(38, "no")]}, ["olvidar_tpm", NADIE], {"codigo": 38, "mal": "no"}, ["buscar", "definir", "olvidar"]), ({}, ["olvidar_tpm", NADIE.upper()], {"bien": None}, ["buscar", "olvidar"]),
                          ({}, ["en_marcha"], {"bien": [A, B, OTRA]}, ["lista"])],

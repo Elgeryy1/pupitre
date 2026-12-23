@@ -14,7 +14,7 @@ pub(super) fn revisar(
     ahora: f64,
     paso: Paso,
 ) -> Result<bool, Error> {
-    let vivos = m.en_marcha();
+    let vivos = m.en_marcha()?;
     let mut repetir = false;
     let mut s=bd.prepare("SELECT e.id,e.uuid,e.nombre,e.dueno,p.categoria,e.estado,e.generacion FROM escritorios e JOIN personas p ON p.id=e.dueno
         WHERE e.temporal=1 AND (e.estado IN('listo','apagando') OR (e.estado='apagado' AND e.encendido IS NOT NULL))
@@ -108,10 +108,10 @@ fn solo_se_elimina_con_apagado_confirmado() -> Result<(), Error> {
                 )?
                 .exists([])?
             );
-            assert!(m.existe_disco("vdi-uno"));
+            assert!(m.existe_disco("vdi-uno")?);
         } else {
             bajas::eliminar(&t, &mut m, "e", 10.)?;
-            assert!(!m.existe_disco("vdi-uno"));
+            assert!(!m.existe_disco("vdi-uno")?);
             assert!(!t.prepare("SELECT 1 FROM escritorios")?.exists([])?);
         }
         assert_eq!(

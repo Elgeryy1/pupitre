@@ -1,9 +1,12 @@
 //! Diagnóstico local. Nunca se usa la conexión predeterminada del equipo.
 mod agente;
 mod almacen;
+mod firmware;
 mod kvm;
 mod libvirt;
 mod maquinas;
+mod miniatura;
+mod taller;
 use super::Error;
 use pupitre::plazos::{self, Plazo};
 use serde_json::{Value, json};
@@ -53,6 +56,40 @@ impl<C: Clone + Send + 'static> Enlace<C> {
         };
         *guardada = Some(c.clone());
         Ok(c)
+    }
+}
+/// Un plazo por disco o por máquina: si con uno no se puede, con los demás se sigue.
+#[derive(Clone)]
+struct Plazos {
+    texto: &'static str,
+    limite: Duration,
+    vivos: Arc<Mutex<BTreeMap<String, Arc<Plazo>>>>,
+}
+impl Plazos {
+    fn nuevos(texto: &'static str, segundos: u64) -> Self {
+        Self {
+            texto,
+            limite: Duration::from_secs(segundos),
+            vivos: Arc::default(),
+        }
+    }
+    fn hacer<T: Send + 'static>(
+        &self,
+        clave: &str,
+        f: impl FnOnce() -> Result<T, Error> + Send + 'static,
+    ) -> Result<T, Error> {
+        let suyo = almacen::cerrar(&self.vivos)
+            .entry(clave.into())
+            .or_insert_with(|| Arc::new(Plazo::nuevo(self.texto)))
+            .clone();
+        match suyo.esperar(self.limite, f) {
+            Ok(r) => {
+                almacen::cerrar(&self.vivos).remove(clave);
+                r
+            }
+            Err(plazos::Error::Problema(t, _)) => Err(t.into()),
+            Err(plazos::Error::Hilo(e)) => Err(e.into()),
+        }
     }
 }
 fn viva(c: &Connect) -> bool {
@@ -198,14 +235,16 @@ pub fn consultar(args: Vec<String>) -> Result<(), Error> {
     {
         return almacen::diagnostico(resto);
     }
-    if args == ["maquinas"] {
-        return kvm::diagnostico();
+    if let [orden, resto @ ..] = args.as_slice()
+        && orden == "maquinas"
+    {
+        return kvm::diagnostico(resto);
     }
     let segundos = match args.as_slice() {
         [] => 0,
         [s] => s.parse::<u16>()?,
         [op, _] if op == "pantalla" => 0,
-        _ => return Err("Uso: pupitre motor [segundos], pupitre motor pantalla UUID, pupitre motor discos [uid gid] o pupitre motor maquinas".into()),
+        _ => return Err("Uso: pupitre motor [segundos], pupitre motor pantalla UUID, pupitre motor discos [uid gid] o pupitre motor maquinas [portal.db]".into()),
     };
     let prefijo = std::env::var("VDI_PREFIJO").unwrap_or_else(|_| "vdi".into());
     libvirt::preparar()?;

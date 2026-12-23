@@ -283,6 +283,11 @@ fn servidores(e: &mut Estado, ahora: f64) -> Result<(), Error> {
         .filter(|(_, c)| c.siguiente <= ahora)
         .map(|(i, c)| (i.clone(), *c))
         .collect();
+    let vivos = if tocan.is_empty() {
+        BTreeSet::new()
+    } else {
+        e.motor.en_marcha()?
+    };
     for (id, c) in tocan {
         let x: Option<(bool, String, String, Option<f64>)> =
             e.bd.0
@@ -294,9 +299,7 @@ fn servidores(e: &mut Estado, ahora: f64) -> Result<(), Error> {
                 .optional()?;
         let falta = x.filter(|(servidor, uuid, _, encendido)| {
             // Si alguien lo ha iniciado y parado entretanto, manda esa persona.
-            *servidor
-                && !e.motor.en_marcha().contains(uuid)
-                && (encendido.is_none() || *encendido == c.encendido)
+            *servidor && !vivos.contains(uuid) && (encendido.is_none() || *encendido == c.encendido)
         });
         let Some((_, _, estado, _)) = falta else {
             e.equipos.caidos.remove(&id);
@@ -342,7 +345,13 @@ pub(super) fn limpiar(e: &mut Estado) -> Result<(), Error> {
         motor::REFERENCIAS
     );
     for v in lista(e, &sobra)? {
-        if e.motor.borrar_disco(&v).is_ok() {
+        // Las plantillas de fábrica ya renovadas no llevan nuestro prefijo.
+        let hecho = if v.starts_with("base-") {
+            e.motor.borrar_base(&v)
+        } else {
+            e.motor.borrar_disco(&v)
+        };
+        if hecho.is_ok() {
             e.bd.0
                 .execute("DELETE FROM sobrantes WHERE volumen=?", [v])?;
         }

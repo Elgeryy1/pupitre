@@ -25,6 +25,11 @@ pub(crate) fn propio(prefijo: &str, nombre: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
 }
 
+/// Una plantilla de fábrica. El firmware con logotipo empieza igual, pero no es de ninguna tabla.
+pub(crate) fn de_fabrica(nombre: &str) -> bool {
+    propio("base", nombre) && !nombre.starts_with("base-uefi-")
+}
+
 pub const GIB: i64 = 1 << 30;
 
 pub struct Medida {
@@ -67,7 +72,8 @@ pub trait Motor {
     fn espacio(&self) -> Result<(i64, i64), Error>;
     fn medida(&self, nombre: &str) -> Result<Medida, Error>;
     fn ampliar(&mut self, nombre: &str, gib: i64) -> Result<(), Error>;
-    fn liberar(&mut self, uuid: &str) -> Result<bool, Error>;
+    /// El sistema de dentro dice qué bloques ya no usa.
+    fn liberar(&mut self, uuid: &str, windows: bool) -> Result<bool, Error>;
     fn prefijo(&self) -> &str;
     fn disco_vacio(&mut self, nombre: &str, gib: i64) -> Result<(), Error>;
     fn copiar_capa(&mut self, origen: &str, nuevo: &str) -> Result<(), Error>;
@@ -76,16 +82,26 @@ pub trait Motor {
     /// Quita del sistema encendido lo que no se puede repetir en otras máquinas.
     fn sin_identidad(&mut self, uuid: &str, windows: bool) -> Result<(), Error>;
     fn propio(&self, nombre: &str) -> bool;
-    fn existe_disco(&self, nombre: &str) -> bool;
+    /// Falla si no se puede saber. Un fallo nunca significa que no esté.
+    fn existe_disco(&self, nombre: &str) -> Result<bool, Error>;
     fn disco_desde(&mut self, base: &str, nuevo: &str) -> Result<(), Error>;
     fn borrar_disco(&mut self, nombre: &str) -> Result<(), Error>;
+    /// Una plantilla de fábrica (`base-…`) apuntada en «sobrantes».
+    fn borrar_base(&mut self, _nombre: &str) -> Result<(), Error> {
+        Err("Volumen ajeno.".into())
+    }
     fn encender(&mut self, uuid: &str, volumen: &str) -> Result<(), Error>;
     fn apagar(&mut self, uuid: &str) -> Result<(), Error>;
     fn forzar(&mut self, uuid: &str) -> Result<(), Error> {
         self.apagar(uuid)
     }
     fn reiniciar(&mut self, uuid: &str, forzar: bool) -> Result<(), Error>;
-    fn en_marcha(&self) -> BTreeSet<String>;
+    /// Falla si no se puede saber. Un fallo nunca significa que estén paradas.
+    fn en_marcha(&self) -> Result<BTreeSet<String>, Error>;
+    /// La pantalla en pequeño, en JPEG. `None` si está parada o no hay imagen. Puede tardar: se llama sin retener el portal.
+    fn miniatura(&self, _uuid: &str) -> Result<Option<Vec<u8>>, Error> {
+        Ok(None)
+    }
     /// Archivo sin formato para un medio. Se escribe seguido y se lee para reconocerlo.
     fn crudo(&mut self, _nombre: &str, _tam: i64) -> Result<(), Error> {
         Err("Este motor no guarda medios.".into())
@@ -219,6 +235,23 @@ impl Simulado {
             .filter(|_| bueno && !nombre.is_empty())
             .map(|c| c.join(nombre))
     }
+    fn esta(&self, nombre: &str) -> bool {
+        self.bases.contains_key(nombre)
+    }
+    fn quitar(&mut self, nombre: &str) -> Result<(), Error> {
+        if self
+            .vivos
+            .values()
+            .chain(self.bases.values())
+            .any(|x| x == nombre)
+        {
+            return Err("El disco está en uso.".into());
+        }
+        self.bases.remove(nombre);
+        self.tamanos.remove(nombre);
+        self.crudos.remove(nombre);
+        Ok(())
+    }
 }
 impl Motor for Simulado {
     fn inventario(&self) -> Result<BTreeMap<String, Disco>, Error> {
@@ -239,7 +272,7 @@ impl Motor for Simulado {
         Ok((1_000_000_000_000, 100_000_000_000))
     }
     fn medida(&self, nombre: &str) -> Result<Medida, Error> {
-        if !self.existe_disco(nombre) {
+        if !self.esta(nombre) {
             return Err("Falta el disco.".into());
         }
         let gib = self.tamanos.get(nombre).copied().unwrap_or(20);
@@ -263,12 +296,12 @@ impl Motor for Simulado {
         self.tamanos.insert(nombre.to_string(), gib);
         Ok(())
     }
-    fn liberar(&mut self, uuid: &str) -> Result<bool, Error> {
+    fn liberar(&mut self, uuid: &str, _windows: bool) -> Result<bool, Error> {
         Ok(self.vivos.contains_key(uuid))
     }
 
     fn disco_vacio(&mut self, nombre: &str, gib: i64) -> Result<(), Error> {
-        if !self.propio(nombre) || self.existe_disco(nombre) || !(1..=2048).contains(&gib) {
+        if !self.propio(nombre) || self.esta(nombre) || !(1..=2048).contains(&gib) {
             return Err("Revisa el disco de destino.".into());
         }
         self.bases.insert(nombre.into(), String::new());
@@ -279,10 +312,7 @@ impl Motor for Simulado {
         &self.prefijo
     }
     fn copiar_capa(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
-        if self.existe_disco(nuevo)
-            || !self.propio(nuevo)
-            || self.vivos.values().any(|v| v == origen)
-        {
+        if self.esta(nuevo) || !self.propio(nuevo) || self.vivos.values().any(|v| v == origen) {
             return Err("Revisa los discos.".into());
         }
         let base = self
@@ -309,11 +339,11 @@ impl Motor for Simulado {
     fn propio(&self, nombre: &str) -> bool {
         propio(&self.prefijo, nombre)
     }
-    fn existe_disco(&self, nombre: &str) -> bool {
-        self.bases.contains_key(nombre)
+    fn existe_disco(&self, nombre: &str) -> Result<bool, Error> {
+        Ok(self.esta(nombre))
     }
     fn disco_desde(&mut self, base: &str, nuevo: &str) -> Result<(), Error> {
-        if !self.existe_disco(base) || !self.propio(nuevo) || self.existe_disco(nuevo) {
+        if !self.esta(base) || !self.propio(nuevo) || self.esta(nuevo) {
             return Err("Revisa el disco de origen y el de destino.".into());
         }
         self.tamanos
@@ -325,28 +355,23 @@ impl Motor for Simulado {
         if !self.propio(nombre) {
             return Err("Volumen ajeno.".into());
         }
-        if self
-            .vivos
-            .values()
-            .chain(self.bases.values())
-            .any(|x| x == nombre)
-        {
-            return Err("El disco está en uso.".into());
+        self.quitar(nombre)
+    }
+    fn borrar_base(&mut self, nombre: &str) -> Result<(), Error> {
+        if !de_fabrica(nombre) {
+            return Err("Volumen ajeno.".into());
         }
-        self.bases.remove(nombre);
-        self.tamanos.remove(nombre);
-        self.crudos.remove(nombre);
-        Ok(())
+        self.quitar(nombre)
     }
     fn crudo(&mut self, nombre: &str, tam: i64) -> Result<(), Error> {
-        if !self.propio(nombre) || self.existe_disco(nombre) || tam <= 0 {
+        if !self.propio(nombre) || self.esta(nombre) || tam <= 0 {
             return Err("Revisa el archivo de destino.".into());
         }
         self.bases.insert(nombre.into(), String::new());
         Ok(())
     }
     fn escribir(&mut self, nombre: &str, desde: i64, dato: &[u8]) -> Result<(), Error> {
-        if !self.propio(nombre) || !self.existe_disco(nombre) {
+        if !self.propio(nombre) || !self.esta(nombre) {
             return Err("Falta el archivo.".into());
         }
         let desde = usize::try_from(desde)?;
@@ -369,8 +394,7 @@ impl Motor for Simulado {
         Ok(())
     }
     fn encender(&mut self, uuid: &str, volumen: &str) -> Result<(), Error> {
-        if !self.existe_disco(volumen) || self.vivos.iter().any(|(u, v)| u != uuid && v == volumen)
-        {
+        if !self.esta(volumen) || self.vivos.iter().any(|(u, v)| u != uuid && v == volumen) {
             return Err("Disco no disponible.".into());
         }
         self.apagados.remove(uuid);
@@ -395,8 +419,8 @@ impl Motor for Simulado {
     fn apagado_limpio(&self, uuid: &str) -> Option<bool> {
         self.apagados.contains(uuid).then_some(true)
     }
-    fn en_marcha(&self) -> BTreeSet<String> {
-        self.vivos.keys().cloned().collect()
+    fn en_marcha(&self) -> Result<BTreeSet<String>, Error> {
+        Ok(self.vivos.keys().cloned().collect())
     }
     fn contenido(&self, nombre: &str) -> Result<Option<Contenido>, Error> {
         let capacidad = self.medida(nombre)?.capacidad;
@@ -429,7 +453,7 @@ impl Motor for Simulado {
     fn recibir(&self, nombre: &str, datos: &mut dyn Read, base: Option<&str>) -> Result<(), Error> {
         let ruta = self
             .archivo(nombre)
-            .filter(|_| !self.existe_disco(nombre))
+            .filter(|_| !self.esta(nombre))
             .ok_or("El motor simulado no puede guardar ese disco.")?;
         let tmp = ruta.with_file_name(format!(".{nombre}.a-medias"));
         let _ = std::fs::remove_file(&tmp);
@@ -455,7 +479,7 @@ impl Motor for Simulado {
         })
     }
     fn descartar(&self, nombre: &str) {
-        if let Some(ruta) = self.archivo(nombre).filter(|_| !self.existe_disco(nombre)) {
+        if let Some(ruta) = self.archivo(nombre).filter(|_| !self.esta(nombre)) {
             let _ = std::fs::remove_file(ruta);
         }
     }
@@ -465,7 +489,7 @@ impl Motor for Simulado {
         capacidad: i64,
         base: Option<&str>,
     ) -> Result<(), Error> {
-        if self.existe_disco(nombre) || base.is_some_and(|b| !self.existe_disco(b)) {
+        if self.esta(nombre) || base.is_some_and(|b| !self.esta(b)) {
             return Err("Revisa el disco nuevo y su base.".into());
         }
         self.bases
@@ -490,7 +514,7 @@ fn respeta_bases_y_discos_abiertos() -> Result<(), Error> {
     }
     m.disco_desde("vdi-base", "vdi-uno")?;
     m.encender("a", "vdi-uno")?;
-    assert!(m.en_marcha().contains("a"));
+    assert!(m.en_marcha()?.contains("a"));
     assert!(m.encender("b", "vdi-uno").is_err());
     assert!(m.borrar_disco("vdi-uno").is_err());
     assert!(m.copiar_disco("vdi-uno", "vdi-dos").is_err());

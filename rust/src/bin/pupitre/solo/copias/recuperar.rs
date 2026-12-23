@@ -56,7 +56,7 @@ impl Obra<'_> {
                     return Err("El volumen de destino no está disponible.".into());
                 }
                 let cola = "SELECT 1 FROM sobrantes WHERE volumen=?";
-                if m.existe_disco(nuevo) {
+                if m.existe_disco(nuevo)? {
                     if !t.prepare(cola)?.exists([nuevo])? {
                         return Err("El volumen de destino no está disponible.".into());
                     }
@@ -270,7 +270,7 @@ impl PortalSolo {
         bases.dedup();
         for v in bases {
             let b = m.disco(v).filter(|b| b.base.is_none());
-            if motor.existe_disco(v) {
+            if motor.existe_disco(v)? {
                 // Encima de otra base, el disco recuperado no serviría para nada.
                 let largo = motor.contenido(v)?.map(|x| x.largo);
                 if b.zip(largo).is_some_and(|(b, n)| b.archivo.largo != n) {
@@ -379,7 +379,7 @@ impl PortalSolo {
         // En la cola de borrado puede quedar algún disco suyo de entonces.
         let mut generacion = antes + 1;
         let nombre = |g| format!("{}-{}-g{g}.qcow2", motor.prefijo(), x.id);
-        while motor.existe_disco(&nombre(generacion)) {
+        while motor.existe_disco(&nombre(generacion))? {
             generacion += 1;
         }
         let nuevo = nombre(generacion);
@@ -392,7 +392,7 @@ impl PortalSolo {
         // Su segundo disco y sus variables de arranque.
         for campo in ["disco2", "nvram"] {
             let v = texto(&fila, campo);
-            if v.is_empty() || motor.existe_disco(v) {
+            if v.is_empty() || motor.existe_disco(v)? {
                 continue;
             }
             match m.disco(v) {

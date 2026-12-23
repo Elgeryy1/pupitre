@@ -396,7 +396,10 @@ pub(super) fn preparar(bd: &mut Escritor, motor: &mut Simulado, datos: &Path) ->
     for v in &volumenes {
         let _ = copia.borrar_disco(v);
     }
-    let limpio = volumenes.iter().all(|v| !copia.existe_disco(v));
+    // Si no se sabe, siguen apuntados.
+    let limpio = volumenes
+        .iter()
+        .all(|v| matches!(copia.existe_disco(v), Ok(false)));
     if limpio {
         bd.a_la_vez(|tx| {
             for v in &volumenes {
@@ -649,8 +652,8 @@ impl PortalSolo {
             None
         };
         let _ = estado.motor.forzar(&uuid);
-        let borrado =
-            estado.motor.borrar_disco(&volumen).is_ok() && !estado.motor.existe_disco(&volumen);
+        let borrado = estado.motor.borrar_disco(&volumen).is_ok()
+            && matches!(estado.motor.existe_disco(&volumen), Ok(false));
         if borrado {
             let _ = estado.bd.a_la_vez(|tx| {
                 tx.execute("DELETE FROM sobrantes WHERE volumen=?", [&volumen])?;

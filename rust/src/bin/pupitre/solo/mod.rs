@@ -43,7 +43,7 @@ mod directo;
 mod discos;
 mod editar;
 mod encendido;
-mod enchufes;
+pub(crate) mod enchufes;
 mod entrada;
 mod entradas;
 mod enviar_recuperacion;

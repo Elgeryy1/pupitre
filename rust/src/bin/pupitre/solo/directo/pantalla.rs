@@ -193,7 +193,7 @@ impl Toma {
                     })?;
                 Ok(Grafico {
                     id: id.into(),
-                    vivo: c.motor.en_marcha().contains(&uuid),
+                    vivo: c.motor.en_marcha()?.contains(&uuid),
                     uuid,
                     oyente,
                 })

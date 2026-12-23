@@ -1,11 +1,12 @@
 //! Máquinas de libvirt. Traduce esa mitad de `vdi/motor.py`. Se buscan siempre por UUID, y antes de parar, cambiar o borrar una se
 //! mira que su nombre lleve nuestro prefijo: en el mismo libvirt hay máquinas ajenas.
 use super::{
-    Enlace, Error, Finales,
-    almacen::{Almacen, cerrar, escapar, sin_carpeta},
-    anotar, libvirt as c_libvirt,
+    Enlace, Error, Finales, Plazos,
+    almacen::{Almacen, Flujo, cerrar, escapar, sin_carpeta, vaciar},
+    anotar, libvirt as c_libvirt, miniatura,
 };
 use crate::xml::redes::Configuracion;
+use pupitre::foto_vnc::fotografiar;
 use std::{
     collections::{BTreeMap, BTreeSet},
     os::fd::OwnedFd,
@@ -14,7 +15,7 @@ use std::{
 };
 use virt::{
     connect::Connect, domain::Domain, error::Error as Fallo, network::Network,
-    storage_pool::StoragePool, sys,
+    storage_pool::StoragePool, stream::Stream, sys,
 };
 use xmltree::{Element, EmitterConfig, XMLNode};
 
@@ -27,6 +28,8 @@ pub trait Conexion: Send + Sync {
     fn maquina(&self, uuid: &str) -> Res<Option<Una>>;
     /// Las encendidas, o solo las que están en pausa.
     fn lista(&self, en_pausa: bool) -> Res<Vec<Una>>;
+    /// También las definidas que están apagadas.
+    fn todas(&self) -> Res<Vec<Una>>;
     fn crear(&self, xml: &str) -> Res<()>;
     fn definir(&self, xml: &str) -> Res<Una>;
     fn almacenes(&self) -> Res<Vec<String>>;
@@ -72,6 +75,8 @@ pub trait Maquina: Send {
     fn copia_bien(&self) -> Res<bool>;
     fn abortar(&self) -> Res<()>;
     fn pantalla(&self) -> Res<OwnedFd>;
+    /// Imagen de la primera pantalla. El formato lo elige libvirt.
+    fn captura(&self) -> Res<Box<dyn Flujo>>;
 }
 /// Las esperas también se cambian en las pruebas.
 pub trait Reloj: Send + Sync {
@@ -111,6 +116,10 @@ impl Conexion for Connect {
             sys::VIR_CONNECT_LIST_DOMAINS_ACTIVE
         };
         let l = self.list_all_domains(cuales)?;
+        Ok(l.into_iter().map(|d| Box::new(d) as _).collect())
+    }
+    fn todas(&self) -> Res<Vec<Una>> {
+        let l = self.list_all_domains(0)?;
         Ok(l.into_iter().map(|d| Box::new(d) as _).collect())
     }
     fn crear(&self, xml: &str) -> Res<()> {
@@ -248,6 +257,11 @@ impl Maquina for Domain {
     fn pantalla(&self) -> Res<OwnedFd> {
         c_libvirt::pantalla(self, 0)
     }
+    fn captura(&self) -> Res<Box<dyn Flujo>> {
+        let s = Stream::new(&self.connect()?, 0)?;
+        self.screenshot(&s, 0, 0)?;
+        Ok(Box::new(s))
+    }
 }
 struct Pared(Instant);
 impl Reloj for Pared {
@@ -311,6 +325,7 @@ pub struct Maquinas {
     red: Arc<Configuracion>,
     pozo: String,
     carpeta: String,
+    pub(super) fotos: Plazos,
 }
 impl Maquinas {
     pub fn nuevas(uri: &str, pozo: &str, carpeta: &str, red: Configuracion) -> Self {
@@ -341,10 +356,17 @@ impl Maquinas {
             red: Arc::new(red),
             pozo: pozo.into(),
             carpeta: carpeta.into(),
+            fotos: Plazos::nuevos("El escritorio no manda su imagen. Espera un momento.", 20),
         }
     }
     pub fn prefijo(&self) -> &str {
         &self.red.prefijo
+    }
+    pub fn carpeta(&self) -> &str {
+        &self.carpeta
+    }
+    pub fn ruta(&self, disco: &str) -> String {
+        format!("{}/{disco}", self.carpeta)
     }
     fn c(&self) -> Res<Arc<dyn Conexion>> {
         self.enlace.c()
@@ -458,6 +480,18 @@ impl Maquinas {
                     lectura: x.get_child("readonly").is_some(),
                 };
                 res.insert(nombre.into(), uso);
+            }
+        }
+        Ok(res)
+    }
+    /// Las de todas las máquinas, sean o no del portal, también apagadas.
+    pub fn definiciones(&self) -> Res<Vec<Element>> {
+        let mut res = vec![];
+        for d in self.c()?.todas()? {
+            match d.xml() {
+                Ok(x) => res.push(Element::parse(x.as_bytes())?),
+                Err(e) if codigo(&e) == Some(sys::VIR_ERR_NO_DOMAIN) => {}
+                Err(e) => return Err(e),
             }
         }
         Ok(res)
@@ -598,6 +632,29 @@ impl Maquinas {
     /// La primera pantalla, sin contraseña.
     pub fn pantalla(&self, uuid: &str) -> Res<Option<OwnedFd>> {
         self.propia(uuid)?.map(|d| d.pantalla()).transpose()
+    }
+    /// La primera pantalla en JPEG, dentro de un cuadrado de `lado`. `None` si está parada.
+    pub fn miniatura(&self, uuid: &str, lado: u32) -> Res<Option<Vec<u8>>> {
+        let (m, u) = (self.clone(), uuid.to_owned());
+        self.fotos.hacer(uuid, move || {
+            let Some(d) = m.propia(&u)? else {
+                return Ok(None);
+            };
+            let toda = |f| vaciar(f, miniatura::TOPE + 1024, miniatura::DEMASIADO);
+            let foto = match d.captura().and_then(toda) {
+                Ok(b) => miniatura::leer(&b)?,
+                // Con aceleración 3D libvirt no puede: se le pide a la propia pantalla.
+                Err(e) if codigo(&e).is_some() => {
+                    let Some(fd) = m.pantalla(&u)? else {
+                        return Ok(None);
+                    };
+                    let (w, h, b) = fotografiar(fd, Duration::from_secs(5))?;
+                    miniatura::de_vnc(w, h, &b)?
+                }
+                Err(e) => return Err(e),
+            };
+            Ok(Some(miniatura::encoger(&foto, lado)?))
+        })
     }
 
     // Copias de un disco en uso

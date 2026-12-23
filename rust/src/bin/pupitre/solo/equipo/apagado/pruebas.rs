@@ -99,14 +99,14 @@ fn sin_uso_y_en_examen() -> Result<(), Error> {
         .execute("UPDATE escritorios SET detalle='falla'", [])?;
     assert!(apagados(e, 9300.).is_err());
     assert_eq!(datos(e)?.0, "listo");
-    assert!(e.motor.en_marcha().contains("u"));
+    assert!(e.motor.en_marcha()?.contains("u"));
     e.bd.0.execute("UPDATE escritorios SET detalle=''", [])?;
     assert!(apagados(e, 9300.)?);
     assert_eq!(
         datos(e)?.1,
         "Se ha parado solo porque nadie lo estaba usando."
     );
-    assert!(e.motor.en_marcha().is_empty());
+    assert!(e.motor.en_marcha()?.is_empty());
     Ok(())
 }
 
@@ -194,7 +194,7 @@ fn limpieza_de_restos() -> Result<(), Error> {
         ["nuevo", "vdi-usado"]
     );
     assert!(lista("SELECT uuid FROM tpm_sobrantes")?.is_empty());
-    assert!(!e.motor.existe_disco("vdi-suelto") && !e.motor.existe_disco("vdi-viejo"));
+    assert!(!e.motor.existe_disco("vdi-suelto")? && !e.motor.existe_disco("vdi-viejo")?);
     // La carpeta «.provisionales» es de las portadas de las plantillas.
     let quedan = std::fs::read_dir(carpeta)?
         .filter(|f| !f.as_ref().is_ok_and(|f| f.path().is_dir()))
