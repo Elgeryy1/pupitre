@@ -15,6 +15,7 @@ mod acceso;
 mod aula;
 mod avisos;
 mod bajas;
+mod binario;
 mod bloque;
 mod claves;
 mod crear;
@@ -102,6 +103,7 @@ pub struct Ruta {
     rol: Rol,
     personal: bool,
     temporal: bool,
+    subida: Option<&'static binario::Subida>,
     ejecutar: fn(&mut Contexto<'_>) -> Result<Cambio, Error>,
 }
 impl Ruta {
@@ -110,7 +112,15 @@ impl Ruta {
             rol,
             personal: false,
             temporal: false,
+            subida: None,
             ejecutar,
+        }
+    }
+    /// Recibe un cuerpo binario en vez de JSON.
+    fn con_archivo(rol: Rol, subida: &'static binario::Subida) -> Self {
+        Self {
+            subida: Some(subida),
+            ..Self::nueva(rol, |_| Err("Falta el archivo.".into()))
         }
     }
     fn temporal(mut self) -> Self {
@@ -352,7 +362,7 @@ impl PortalSolo {
         } else {
             None
         };
-        let cambio = ruta(&metodo, &camino);
+        let mut cambio = ruta(&metodo, &camino);
         let publica = matches!(
             (&metodo, api),
             (&Method::GET | &Method::HEAD, "yo" | "acceso/entrada")
@@ -388,6 +398,11 @@ impl PortalSolo {
             None if publica => String::new(),
             None => return error(StatusCode::UNAUTHORIZED, "Entra con tu cuenta."),
         };
+        if let Some(fases) = cambio.as_ref().and_then(|r| r.subida)
+            && let Some(ruta) = cambio.take()
+        {
+            return self.recibir(r, ip, huella, ruta, fases).await;
+        }
         let datos = if metodo == Method::POST && api != "salir" {
             let cuerpo = http_body_util::Limited::new(r.into_body(), 256 * 1024);
             match tokio::time::timeout(Duration::from_secs(30), cuerpo.collect()).await {
@@ -525,6 +540,16 @@ impl PortalSolo {
             }
             let r = resultado?;
             estado.motor = motor;
+            // Solo se llega aquí con este camino al eliminar la tarea.
+            if let ["tareas", id] = camino.as_slice() {
+                let carpeta = tareas::archivos::carpeta(&estado.bd.0);
+                drop(estado);
+                if let Ok(c) = carpeta {
+                    // Si algo se resiste, se vuelve a intentar en el repaso.
+                    let _ = std::fs::remove_dir_all(c.join(id));
+                }
+                return Ok(r);
+            }
             if r.status().is_success()
                 && matches!(
                     camino.as_slice(),

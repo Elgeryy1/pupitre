@@ -127,3 +127,8 @@ fn ayuda_mensajes_y_asistencia() -> std::io::Result<()> {
 fn tareas() -> std::io::Result<()> {
     probar("tests/tareas_solo.py")
 }
+
+#[test]
+fn archivos_de_las_tareas() -> std::io::Result<()> {
+    probar("tests/tareas_archivos.py")
+}
