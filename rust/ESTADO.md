@@ -4,6 +4,7 @@ La referencia de partida es `a21374949d8f921fbcebc0c24b6c4bf640ce35c0`. La insta
 
 | Pieza | Commit de Python | Pruebas que pasa en Ubuntu (WSL) | Qué falta |
 |---|---|---|---|
+| Foto VNC | `a213749` | 3 pruebas con sockets. Píxeles BGRX y órdenes idénticos a Python, límites, plazo y rechazo | Motor y captura real con 3D. Si se solapan rectángulos se cuenta su área dos veces, como en Python. Avisado en el tablón |
 | Emisión | `a213749` | 3 pruebas con pantalla simulada. Dos espectadores, recortes, cursor, cierre y JPEG decodificado con Pillow | WebSocket, permisos de aula, grabación e integración real |
 | Canales SPICE | `a213749` | 5 pruebas de teclado, ratón, USB, agente, límites y canales locales con comparación de texto y tamaño | Integración con visores, cliente gráfico y USB físico |
 | Cliente VNC | `a213749` | 5 pruebas con pares de sockets, comparación de órdenes con Python y 50 millones de bytes comprimidos con límite de salida | Conectar a visores y probar sonido y texto en una máquina |
