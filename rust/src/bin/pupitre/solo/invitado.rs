@@ -1,0 +1,599 @@
+//! Archivos entre el portal y los escritorios, por el agente de QEMU. Todo lo que contesta el escritorio es hostil:
+//! su dueño es administrador ahí dentro y puede cambiar el agente. Nada de lo que diga decide una ruta en el servidor.
+use super::{Error, tareas};
+use base64ct::{Base64, Encoding};
+use serde::{Deserialize, de::DeserializeOwned, de::IgnoredAny};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeSet, HashSet},
+    fmt::Write as _,
+    fs::File,
+    io::{ErrorKind, Read, Write},
+    os::unix::net::UnixStream,
+    path::{Path, PathBuf},
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
+    time::{Duration, Instant},
+};
+
+const ESCRIBE: u64 = 48 << 10; // con órdenes de más de 64 KB el agente se llega a quedar mudo
+const LEE: usize = 128 << 10;
+pub(super) const MAX_ENTREGA: u64 = 200 << 20;
+const MAX_RECOGER: usize = 500;
+const MAX_LISTA: usize = 500_000;
+/// Una respuesta más larga no es de ninguna de estas órdenes.
+const MAX_RESPUESTA: usize = 8 << 20;
+const PESA: &str = "Pesa más de 200 MB.";
+const NO_CABE: &str = "No cabe en el disco del escritorio.";
+
+/// Un plazo en segundos.
+pub(super) fn plazo(segundos: f64) -> Duration {
+    // Solo al compilar para desarrollo: las pruebas no pueden esperar minutos a que venza cada uno.
+    static PRISA: OnceLock<f64> = OnceLock::new();
+    let prisa = *PRISA.get_or_init(|| {
+        let v = std::env::var("VDI_PRUEBA_PRISA").ok();
+        let v = v.filter(|_| cfg!(debug_assertions));
+        v.and_then(|v| v.parse().ok())
+            .filter(|n| *n >= 1.)
+            .unwrap_or(1.)
+    });
+    Duration::from_secs_f64(segundos / prisa)
+}
+
+pub(super) enum Falla {
+    /// El escritorio no contesta: se reintenta. Un problema, no.
+    Mudo(&'static str),
+    Problema(String),
+    /// Ya no hay que copiarlo.
+    Cancelado,
+    Interno(Error),
+}
+impl From<std::io::Error> for Falla {
+    fn from(e: std::io::Error) -> Self {
+        Self::Interno(e.into())
+    }
+}
+type Res<T> = Result<T, Falla>;
+fn mudo<T>() -> Res<T> {
+    Err(Falla::Mudo("El escritorio no responde."))
+}
+fn problema<T>(m: impl Into<String>) -> Res<T> {
+    Err(Falla::Problema(m.into()))
+}
+
+/// El camino hasta el agente de una máquina. Con libvirt será virDomainQemuAgentCommand, que ya empareja cada orden con su respuesta.
+pub(super) trait Canal: Send {
+    /// Envía una orden y espera su respuesta, sin interpretarla. Si falla, se puede volver a intentar con otra.
+    fn pedir(&mut self, orden: &str, hasta: Instant, sigue: &dyn Fn() -> bool) -> Res<Vec<u8>>;
+}
+
+/// El motor de pruebas no tiene máquinas: vale el enchufe que alguien haya dejado en la carpeta `agentes` de la copia.
+pub(super) fn abrir(carpeta: &Path, uuid: &str) -> Res<Box<dyn Canal>> {
+    if uuid.is_empty() || !uuid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        return mudo();
+    }
+    Ok(Box::new(Enchufe {
+        ruta: carpeta.join(uuid),
+        s: None,
+        leido: vec![],
+    }))
+}
+
+struct Enchufe {
+    ruta: PathBuf,
+    /// Nada si aún no se ha abierto o si no se sabe por dónde va la conversación.
+    s: Option<UnixStream>,
+    leido: Vec<u8>,
+}
+impl Enchufe {
+    /// Lo que se espera de una vez, para poder dejarlo a medias.
+    fn rato(hasta: Instant, sigue: &dyn Fn() -> bool) -> Res<Duration> {
+        if !sigue() {
+            return Err(Falla::Cancelado);
+        }
+        match hasta.checked_duration_since(Instant::now()) {
+            Some(q) if !q.is_zero() => Ok(q.min(Duration::from_millis(200))),
+            _ => mudo(),
+        }
+    }
+    fn enviar(
+        s: &mut UnixStream,
+        mut d: &[u8],
+        hasta: Instant,
+        sigue: &dyn Fn() -> bool,
+    ) -> Res<()> {
+        while !d.is_empty() {
+            s.set_write_timeout(Some(Self::rato(hasta, sigue)?))?;
+            match s.write(d) {
+                Ok(n) if n > 0 => d = &d[n..],
+                Err(e) if espera(&e) => {}
+                _ => return mudo(),
+            }
+        }
+        Ok(())
+    }
+    fn linea(
+        &mut self,
+        s: &mut UnixStream,
+        hasta: Instant,
+        sigue: &dyn Fn() -> bool,
+    ) -> Res<Vec<u8>> {
+        let (mut visto, mut d) = (0, vec![0; 64 << 10]);
+        loop {
+            if let Some(n) = self.leido[visto..].iter().position(|b| *b == b'\n') {
+                let resto = self.leido.split_off(visto + n + 1);
+                return Ok(std::mem::replace(&mut self.leido, resto));
+            }
+            visto = self.leido.len();
+            if visto > MAX_RESPUESTA {
+                return mudo();
+            }
+            s.set_read_timeout(Some(Self::rato(hasta, sigue)?))?;
+            match s.read(&mut d) {
+                Ok(n) if n > 0 => self.leido.extend(&d[..n]),
+                Err(e) if espera(&e) => {}
+                _ => return mudo(),
+            }
+        }
+    }
+    /// Descarta lo que quede de órdenes anteriores: si no, la siguiente respuesta podría ser de otra.
+    fn al_dia(&mut self, s: &mut UnixStream, hasta: Instant, sigue: &dyn Fn() -> bool) -> Res<()> {
+        let hasta = hasta.min(Instant::now() + plazo(5.));
+        let id = i64::from(rand::random::<u32>());
+        let orden = json!({"execute":"guest-sync","arguments":{"id":id}});
+        Self::enviar(s, format!("{orden}\n").as_bytes(), hasta, sigue)?;
+        for _ in 0..100 {
+            let l = self.linea(s, hasta, sigue)?;
+            if serde_json::from_slice::<Sobre<i64>>(&l).is_ok_and(|x| x.vuelve == Some(id)) {
+                return Ok(());
+            }
+        }
+        mudo()
+    }
+}
+fn espera(e: &std::io::Error) -> bool {
+    use ErrorKind::*;
+    matches!(e.kind(), WouldBlock | TimedOut | Interrupted)
+}
+impl Canal for Enchufe {
+    fn pedir(&mut self, orden: &str, hasta: Instant, sigue: &dyn Fn() -> bool) -> Res<Vec<u8>> {
+        let mut s = if let Some(s) = self.s.take() {
+            s
+        } else if let Ok(s) = UnixStream::connect(&self.ruta) {
+            self.leido.clear();
+            s
+        } else {
+            return mudo();
+        };
+        self.al_dia(&mut s, hasta, sigue)?;
+        Self::enviar(&mut s, format!("{orden}\n").as_bytes(), hasta, sigue)?;
+        let l = self.linea(&mut s, hasta, sigue)?;
+        self.s = Some(s); // solo si ha ido bien: lo que llegue tarde no vale para otra orden
+        Ok(l)
+    }
+}
+
+// Lo que contesta el agente. Lo que no se usa ni se guarda.
+#[derive(Deserialize)]
+struct Sobre<T> {
+    #[serde(rename = "return")]
+    vuelve: Option<T>,
+    error: Option<Averia>,
+}
+#[derive(Deserialize)]
+struct Averia {
+    desc: Option<String>,
+}
+#[derive(Deserialize)]
+struct Proceso {
+    pid: i64,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct Final {
+    #[serde(default)]
+    exited: bool,
+    exitcode: Option<i64>,
+    out_data: Option<String>,
+}
+#[derive(Deserialize)]
+struct Escrito {
+    count: Option<i64>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct Leido {
+    buf_b64: Option<String>,
+    #[serde(default)]
+    eof: bool,
+}
+
+/// Un archivo de la tarea: su ruta en el escritorio, ya limpia, y dónde está en el servidor.
+pub(super) struct Archivo {
+    pub ruta: String,
+    pub sitio: PathBuf,
+    pub tamano: u64,
+}
+
+pub(super) struct Invitado<'a> {
+    canal: Box<dyn Canal>,
+    windows: bool,
+    cancelado: &'a AtomicBool,
+    /// Se está quitando lo que se dejó a medias: eso se hace aunque ya no haya que copiar.
+    limpiando: bool,
+    fin: Instant,
+}
+impl<'a> Invitado<'a> {
+    pub fn nuevo(canal: Box<dyn Canal>, windows: bool, cancelado: &'a AtomicBool) -> Self {
+        Self {
+            canal,
+            windows,
+            cancelado,
+            limpiando: false,
+            fin: Instant::now(),
+        }
+    }
+
+    fn ga<T: DeserializeOwned>(&mut self, orden: &str, datos: Value) -> Res<T> {
+        let (limpiando, cancelado) = (self.limpiando, self.cancelado);
+        let sigue = || limpiando || !cancelado.load(Relaxed);
+        if !sigue() {
+            return Err(Falla::Cancelado);
+        }
+        if Instant::now() > self.fin {
+            return problema("El escritorio responde demasiado despacio.");
+        }
+        let texto = json!({"execute":orden,"arguments":datos}).to_string();
+        let res = self
+            .canal
+            .pedir(&texto, Instant::now() + plazo(15.), &sigue)?;
+        match serde_json::from_slice::<Sobre<T>>(&res) {
+            Ok(Sobre { error: Some(e), .. }) => match e.desc {
+                Some(d) if d.contains("No space left") => problema(NO_CABE),
+                _ => mudo(),
+            },
+            Ok(Sobre {
+                vuelve: Some(v), ..
+            }) => Ok(v),
+            _ => mudo(),
+        }
+    }
+
+    fn guion(&mut self, g: &Guion, args: &[&str]) -> Res<(i64, Vec<u8>)> {
+        let orden = if self.windows {
+            let guion = [ENTRADA, g.windows].concat();
+            let guion = guion
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>();
+            json!({"path":CONSOLA,"arg":["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-EncodedCommand",Base64::encode_string(&guion)],
+                "input-data":Base64::encode_string(lista_ascii(args).as_bytes()),"capture-output":true})
+        } else {
+            let mut arg = vec!["-c", g.linux, "sh"];
+            arg.extend(args);
+            json!({"path":"/bin/sh","arg":arg,"capture-output":true})
+        };
+        let Proceso { pid } = self.ga("guest-exec", orden)?;
+        let (fin, mut pausa) = (Instant::now() + plazo(60.), 0.02);
+        while Instant::now() < fin {
+            let r: Final = self.ga("guest-exec-status", json!({"pid":pid}))?;
+            if r.exited {
+                let Ok(mut sale) = Base64::decode_vec(&r.out_data.unwrap_or_default()) else {
+                    return mudo();
+                };
+                sale.truncate(MAX_LISTA);
+                return Ok((r.exitcode.unwrap_or(-1), sale));
+            }
+            std::thread::sleep(Duration::from_secs_f64(pausa));
+            pausa = f64::min(0.3, pausa * 1.5);
+        }
+        mudo()
+    }
+
+    /// Se copian pocas a la vez: una máquina que contesta con cuentagotas no puede quedarse el turno de las demás.
+    fn dar_plazo(&mut self, octetos: u64) {
+        self.fin = Instant::now() + plazo(120. + octetos as f64 / 524_288.);
+    }
+
+    /// `dentro`: subcarpeta vacía para la entrega.
+    pub fn repartir(&mut self, carpeta: &str, archivos: &[Archivo], dentro: &str) -> Res<()> {
+        let octetos = archivos.iter().map(|a| a.tamano).sum::<u64>();
+        self.dar_plazo(octetos);
+        let megas = (octetos / (1 << 20) + 20).to_string();
+        let (cod, sale) = self.guion(&PREPARA, &[&megas])?;
+        if cod == 6 {
+            return problema(NO_CABE);
+        }
+        let paso = String::from_utf8_lossy(&sale);
+        let largo = paso.chars().count();
+        if cod != 0
+            || !paso.starts_with('/')
+            || paso.contains(['\0', '\n'])
+            || !(2..=301).contains(&largo)
+        {
+            return problema("Este sistema no admite el reparto de archivos.");
+        }
+        if let Err(e) = self.llevar(&paso, archivos) {
+            self.limpiando = matches!(e, Falla::Cancelado);
+            let _ = self.guion(&QUITA, &[&paso]);
+            return Err(e);
+        }
+        if self.guion(&COLOCA, &[&paso, carpeta, dentro])?.0 != 0 {
+            return problema("No se ha podido crear la carpeta en el escritorio.");
+        }
+        Ok(())
+    }
+
+    fn llevar(&mut self, paso: &str, archivos: &[Archivo]) -> Res<()> {
+        let carpetas = archivos
+            .iter()
+            .filter_map(|a| Some(a.ruta.rsplit_once('/')?.0));
+        let carpetas = carpetas
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>();
+        for l in carpetas.chunks(100) {
+            if self.guion(&CARPETAS, &[&[paso], l].concat())?.0 != 0 {
+                return problema("No se han podido crear las carpetas en el escritorio.");
+            }
+        }
+        for a in archivos {
+            self.con_archivo(&format!("{paso}/{}", a.ruta), "wb", |yo, h| {
+                let mut f = File::open(&a.sitio)?;
+                loop {
+                    let mut dato = vec![];
+                    (&mut f).take(ESCRIBE).read_to_end(&mut dato)?;
+                    if dato.is_empty() {
+                        return Ok(());
+                    }
+                    let datos = json!({"handle":h,"buf-b64":Base64::encode_string(&dato)});
+                    let r: Escrito = yo.ga("guest-file-write", datos)?;
+                    if r.count != Some(dato.len() as i64) {
+                        return problema(NO_CABE);
+                    }
+                }
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Abre un archivo del escritorio y lo cierra pase lo que pase. En Windows la ruta llega como «/C:/carpeta/archivo».
+    fn con_archivo<T>(
+        &mut self,
+        ruta: &str,
+        modo: &str,
+        f: impl FnOnce(&mut Self, i64) -> Res<T>,
+    ) -> Res<T> {
+        let ruta = match ruta.as_bytes() {
+            [b'/', l, b':', b'/', ..] if self.windows && l.is_ascii_alphabetic() => &ruta[1..],
+            _ => ruta,
+        };
+        let h = self.ga("guest-file-open", json!({"path":ruta,"mode":modo}))?;
+        let res = f(self, h);
+        let cerrado = self.ga::<IgnoredAny>("guest-file-close", json!({"handle":h}));
+        cerrado.and(res)
+    }
+
+    /// Copia a `destino` los archivos normales, numerados. Devuelve [(ruta limpia, tamaño)] y cuántos se saltan.
+    pub fn recoger(
+        &mut self,
+        carpeta: &str,
+        dentro: &str,
+        destino: &Path,
+    ) -> Res<(Vec<(String, u64)>, usize)> {
+        self.dar_plazo(0);
+        let falta = || problema(format!("No está la carpeta «{dentro}»."));
+        let (cod, sale) = self.guion(&LISTA, &[carpeta, dentro])?;
+        if cod == 3 {
+            return falta();
+        }
+        let mut trozos = sale.split(|b| *b == 0);
+        let aqui = trozos.next().unwrap_or_default();
+        if cod != 0 || !aqui.starts_with(b"/") {
+            return problema("Este sistema no admite la recogida de archivos.");
+        }
+        let mut trozos = trozos.collect::<Vec<_>>();
+        trozos.pop(); // lo de detrás del último nulo está vacío o cortado
+        let todos = trozos.len();
+        // Fuera, los nombres que no son UTF-8: no se le pueden pedir al agente.
+        let lista = trozos.into_iter().filter_map(renglon).collect::<Vec<_>>();
+        let mut fuera = todos - lista.len();
+        if lista.len() > MAX_RECOGER {
+            return problema(format!(
+                "Hay más de {MAX_RECOGER} archivos. Pide que los entregue en un zip."
+            ));
+        }
+        let octetos = lista.iter().fold(0, |n: u64, x| n.saturating_add(x.0));
+        if octetos > MAX_ENTREGA {
+            return problema(PESA);
+        }
+        self.dar_plazo(octetos);
+        let Ok(aqui) = str::from_utf8(aqui) else {
+            return falta();
+        };
+        let (mut res, mut usados, mut hueco) = (vec![], HashSet::new(), MAX_ENTREGA);
+        for (_, ruta) in lista {
+            let limpia = tareas::archivos::ruta_limpia(ruta);
+            if limpia.is_empty() {
+                fuera += 1;
+                continue;
+            }
+            let sitio = destino.join(res.len().to_string());
+            let n = self.leer(&format!("{aqui}/{ruta}"), &sitio, hueco)?;
+            hueco -= n;
+            let limpia = tareas::sin_repetir(limpia, &usados);
+            usados.insert(limpia.to_lowercase());
+            res.push((limpia, n));
+        }
+        Ok((res, fuera))
+    }
+
+    fn leer(&mut self, ruta: &str, sitio: &Path, hueco: u64) -> Res<u64> {
+        self.con_archivo(ruta, "rb", |yo, h| {
+            let (mut f, mut n) = (File::create_new(sitio)?, 0);
+            loop {
+                let r: Leido = yo.ga("guest-file-read", json!({"handle":h,"count":LEE}))?;
+                let Ok(dato) = Base64::decode_vec(&r.buf_b64.unwrap_or_default()) else {
+                    return mudo();
+                };
+                n += dato.len() as u64;
+                // Puede crecer mientras se lee.
+                if n > hueco || dato.len() > LEE {
+                    return problema(PESA);
+                }
+                f.write_all(&dato)?;
+                if r.eof || dato.is_empty() {
+                    return Ok(n);
+                }
+            }
+        })
+    }
+}
+
+/// «tamaño ruta», como lo escriben los dos guiones.
+fn renglon(x: &[u8]) -> Option<(u64, &str)> {
+    let (tamano, ruta) = str::from_utf8(x).ok()?.split_once(' ')?;
+    let cifras = !tamano.is_empty() && tamano.bytes().all(|b| b.is_ascii_digit());
+    cifras.then(|| (tamano.parse().unwrap_or(u64::MAX), ruta))
+}
+
+/// Una lista en JSON sin nada fuera de ASCII, como la escribe json.dumps de Python: PowerShell 5 la lee igual con cualquier página de códigos.
+fn lista_ascii(l: &[&str]) -> String {
+    let mut res = String::new();
+    for c in l
+        .iter()
+        .map(|x| Value::from(*x).to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+        .chars()
+    {
+        if (' '..='~').contains(&c) {
+            res.push(c);
+        } else {
+            for n in c.encode_utf16(&mut [0; 2]) {
+                let _ = write!(res, "\\u{n:04x}");
+            }
+        }
+    }
+    format!("[{res}]")
+}
+
+// Los guiones, los mismos que en Python, con sus datos siempre aparte: ningún nombre ni ruta se pega nunca al texto.
+struct Guion {
+    linux: &'static str,
+    windows: &'static str,
+}
+macro_rules! casa {
+    () => {
+        r##"u=$(getent passwd 1000) || exit 4; n=${u%%:*}; h=$(echo "$u" | cut -d: -f6); g=$(echo "$u" | cut -d: -f4)
+d=$(runuser -u "$n" -- env HOME="$h" xdg-user-dir DESKTOP 2>/dev/null); [ -d "$d" ] || d=$h
+"##
+    };
+}
+macro_rules! casa_windows {
+    () => {
+        r##"
+$q=(Get-CimInstance Win32_ComputerSystem).UserName;$s=$null
+if($q){try{$s=(New-Object Security.Principal.NTAccount $q).Translate([Security.Principal.SecurityIdentifier]).Value}catch{}}
+$l=@(Get-CimInstance Win32_UserProfile|?{-not $_.Special -and $_.SID -like 'S-1-5-21-*' -and (Test-Path $_.LocalPath)})
+$u=$l|?{$_.SID -eq $s}|select -First 1
+if(-not $u){$u=$l|sort LastUseTime -Descending|select -First 1}
+if(-not $u){exit 4}
+$s=$u.SID;$h=$u.LocalPath;$d="$h\Desktop"
+$k=Get-ItemProperty "Registry::HKEY_USERS\$s\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders" -Name Desktop -EA SilentlyContinue
+if($k){$c=(Get-Item "Registry::HKEY_USERS\$s\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders").GetValue('Desktop','','DoNotExpandEnvironmentNames') -replace '%USERPROFILE%',$h.Replace('$','$$');if($c -notmatch '%' -and (Test-Path -LiteralPath $c)){$d=$c}}
+function Recta($p){while($p -and $p.Length -gt $h.Length){$i=Get-Item -LiteralPath $p -Force -EA SilentlyContinue;if($i -and ($i.Attributes -band 1024) -and $i.LinkType){exit 5};$p=Split-Path $p}}
+"##
+    };
+}
+const CONSOLA: &str = "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
+/// Delante de cada guion de PowerShell. Dentro, «$a» es la lista de datos.
+const ENTRADA: &str = r##"$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false;$a=ConvertFrom-Json ([Console]::In.ReadToEnd())
+"##;
+/// Códigos de salida: 3 no está, 4 no hay cuenta, 5 no se puede, 6 no cabe.
+const PREPARA: Guion = Guion {
+    linux: concat!(
+        casa!(),
+        r##"t=$(mktemp -d "$h/.pupitre-XXXXXXXX") || exit 5
+[ $(($(df -Pk "$t" | awk 'NR==2{print $4}') / 1024)) -gt "$1" ] || { rmdir "$t"; exit 6; }
+printf '%s' "$t" "##
+    ),
+    windows: concat!(
+        casa_windows!(),
+        r##"
+if((Get-PSDrive $h.Substring(0,1)).Free/1MB -lt [int]$a[0]){exit 6}
+$t="$env:ProgramData\Pupitre\paso-"+[guid]::NewGuid().ToString('N')
+New-Item $t -ItemType Directory -Force|Out-Null
+[Console]::Write('/'+$t.Replace('\','/'))"##
+    ),
+};
+const CARPETAS: Guion = Guion {
+    linux: r##"cd "$1" && shift && for x; do mkdir -p -- "$x" || exit 5; done"##,
+    windows: r##"$b=$a[0].Substring(1);$a|select -Skip 1|%{[IO.Directory]::CreateDirectory("$b/$_")|Out-Null}"##,
+};
+/// Aparece todo de golpe, no ocupa el doble y nunca pisa lo que ya haya hecho el alumnado.
+const COLOCA: Guion = Guion {
+    linux: concat!(
+        casa!(),
+        r##"d="$d/$2"; runuser -u "$n" -- mkdir -p -- "$d" || exit 5
+[ -z "$3" ] || runuser -u "$n" -- mkdir -p -- "$d/$3"
+chmod -R u=rwX,go=rX "$1"; chown -hR "$n:$g" "$1" && cp -aln -- "$1/." "$d/" 2>/dev/null; rm -rf -- "$1"; chown -h "$n:$g" "$d"; exit 0"##
+    ),
+    windows: concat!(
+        casa_windows!(),
+        r##"
+$t=(Get-Item -LiteralPath $a[0].Substring(1)).FullName;$d=Join-Path $d $a[1];Recta $d
+[IO.Directory]::CreateDirectory($d)|Out-Null
+if($a[2]){[IO.Directory]::CreateDirectory((Join-Path $d $a[2]))|Out-Null}
+foreach($f in Get-ChildItem -LiteralPath $t -Recurse -Force){$r=$f.FullName.Substring($t.Length+1);$x=Join-Path $d $r;Recta $x
+ if($f.PSIsContainer){[IO.Directory]::CreateDirectory($x)|Out-Null}elseif(-not(Test-Path -LiteralPath $x)){Move-Item -LiteralPath $f.FullName -Destination $x}}
+Remove-Item -LiteralPath $t -Recurse -Force -EA SilentlyContinue
+icacls $d /reset /T /C /Q /L >$null 2>&1; icacls $d /setowner "*$s" /T /C /Q /L >$null 2>&1; exit 0"##
+    ),
+};
+const QUITA: Guion = Guion {
+    linux: r##"rm -rf -- "$1""##,
+    windows: r##"$t=$a[0].Substring(1);if($t -match '/Pupitre/paso-[0-9a-f]{32}$'){Remove-Item -LiteralPath $t -Recurse -Force}"##,
+};
+const LISTA: Guion = Guion {
+    linux: concat!(
+        casa!(),
+        r##"cd "$d/$1/$2" 2>/dev/null || exit 3; pwd | tr -d '\n'; printf '\0'
+find . -mindepth 1 -type f -printf '%s %P\0' 2>/dev/null | head -c 400000"##
+    ),
+    windows: concat!(
+        casa_windows!(),
+        r##"
+$d=[IO.Path]::Combine($d,$a[0],$a[1]);Recta $d
+if(-not(Test-Path -LiteralPath $d -PathType Container)){exit 3}
+$d=(Get-Item -LiteralPath $d -Force).FullName;$o=New-Object Text.StringBuilder;[void]$o.Append('/'+$d.Replace('\','/')+"`0")
+$p=New-Object Collections.Stack;$p.Push($d)
+while($p.Count -and $o.Length -lt 400000){foreach($f in Get-ChildItem -LiteralPath $p.Pop() -Force -EA SilentlyContinue){
+ if($f.LinkType){continue};if($f.PSIsContainer){$p.Push($f.FullName);continue};if($f.Name -in 'desktop.ini','Thumbs.db'){continue}
+ [void]$o.Append("$($f.Length) "+$f.FullName.Substring($d.Length+1).Replace('\','/')+"`0")}}
+[Console]::Write($o.ToString())"##
+    ),
+};
+
+#[test]
+fn lo_que_dice_el_invitado() {
+    for (x, vale) in [
+        ("3 a b", Some((3, "a b"))),
+        ("0 ", Some((0, ""))),
+        ("99999999999999999999999 a", Some((u64::MAX, "a"))),
+        ("-3 a", None),
+        ("+3 a", None),
+        (" a", None),
+        ("3", None),
+        ("", None),
+    ] {
+        assert_eq!(renglon(x.as_bytes()), vale, "{x}");
+    }
+    assert_eq!(renglon(b"3 \xff"), None);
+    assert_eq!(
+        lista_ascii(&["ñ\"\\", "🦊\n\u{7f}"]),
+        r#"["\u00f1\"\\", "\ud83e\udd8a\n\u007f"]"#
+    );
+}

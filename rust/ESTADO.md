@@ -81,7 +81,9 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Baja de proveedores.** Quitar un proveedor retira sus vínculos y secretos. Se protege el último proveedor activo cuando el portal exige acceso externo. [Paridad local](tests/baja_proveedor.py) de permisos, alcance de la baja y reversión de SQLite.
 
-**Alta y edición de proveedores LDAP, Google y OIDC.** [Paridad local](tests/guardar_proveedor.py) de permisos, tipos, reglas de reparto, topes, direcciones y sustitución de secretos cuando cambia el destino. Los patrones se validan con `fancy-regex` (MIT) y los emisores con `url` (MIT o Apache-2.0). Quedan el alta y edición SAML, las pruebas de conexión y los flujos de entrada externa.
+**Alta y edición de proveedores LDAP, Google y OIDC.** [Paridad local](tests/guardar_proveedor.py) de permisos, tipos, reglas de reparto, topes, direcciones y sustitución de secretos cuando cambia el destino. Los patrones se validan con `fancy-regex` (MIT) y los emisores con `url` (MIT o Apache-2.0).
+
+**Alta y edición SAML.** Rust comprueba los metadatos pegados o descargados con `reqwest`. Para altas usa OpenSSL para generar la clave RSA y el certificado del portal. Al editar conserva el par guardado y la clave queda en el archivo privado. [Paridad local](tests/guardar_saml.py) de ambas entradas de metadatos, rechazo de XML y direcciones inválidas, redirección denegada, certificado publicado y conservación de la clave. Para identificar al proveedor se requieren certificados de firma. Quedan las pruebas de conexión y los flujos de entrada externa.
 
 **Motor y almacenaje en modo solo.** Tras las bajas, la papelera, las órdenes, los puntos y las altas, se han probado [ampliación y liberación](tests/discos.py) con sesión frente a Python. Un disco de 20 GiB admite 40 con cuota de 40 y conserva esa capacidad tras restaurar y reiniciar el portal. Se rechazan el alumno al ampliar, la reducción, 41 GiB y la ampliación en marcha. Liberar exige el escritorio encendido. El simulador devuelve cero bytes liberados.
 
@@ -139,7 +141,6 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 | Pieza | Cómo está |
 |---|---|
-| Repartir y recoger tareas con el agente | En curso: `solo/invitado.rs`, `solo/tareas/reparto.rs` y `tests/reparto_solo.py`, con un agente de mentira |
 | Aula, tareas, despliegues, recursos y almacenaje en `GET /api/estado` | La siguiente, sobre `solo/estado_portal.rs` |
 
 **Unida con las otras dos ramas.** Incluye `t/rust` hasta `a1e62a9`, que ya traía `g/rust-solo` hasta `aed0158`. En total atiende 222 de 346 rutas.
@@ -165,6 +166,8 @@ Esta tabla solo tiene lo hecho por Claude de Gerard.
 | [Conmutador y límites al encender](tests/enchufes_solo.py) | 0 | El portal arranca `conmutador`, lo vigila y le envía la configuración confirmada. Tablas y configuración iguales que en Python, tráfico UDP real entre tarjetas, aislamiento, MAC falsa y límites cambiados en marcha. Vuelve si muere o se atasca, y no queda ningún proceso ni con SIGKILL. Siete errores metidos a propósito, todos detectados | Con libvirt: poner en la tarjeta el puerto de `enchufes`, que ahora va a 0, reintentar si otro programa lo ocupa y aplicar en marcha los límites de internet y disco. Marcar como parado un escritorio que se apaga solo. Prueba real |
 | [Copias de seguridad](tests/copias_solo.py) | 10 | Cuatro roles y sin sesión, nombres hostiles y ajustes. Cada programa comprueba y recupera la copia del otro. Proceso matado a mitad de copiar y de recuperar, un bit cambiado, manifiestos manipulados, disco lleno, carpeta sin señal, retención junto a carpetas ajenas y seis peticiones a la vez | Con libvirt: copiar escritorios en marcha, leer y subir discos reales y medir el almacén. Ahora un escritorio encendido queda en «saltados», con su motivo. Aviso en `GET /api/estado`. La restauración completa por consola sigue en Python. Sin probar: quedarse sin espacio a mitad de un archivo y un NAS o un disco externo reales |
 | [Portadas de plantillas](tests/portadas_solo.py) | 3 | Permisos, examen, mantenimiento y origen. 437 imágenes de los cuatro formatos, con dañadas, enormes y bombas de píxeles, comparadas con una tolerancia. Cortes, subidas a la vez, cierre de golpe y fallo de la base: siempre queda la foto anterior. Cinco errores metidos a propósito, todos detectados | Prueba con navegador |
+| [Repartir y recoger tareas](tests/reparto_solo.py) | 0 | Órdenes al agente, su orden, contenidos, tablas y avisos iguales que en Python. Guiones de sh ejecutados de verdad y los de PowerShell imitados. Nombres hostiles, respuestas atrasadas, topes, cuatro copias a la vez y, solo en Rust, apagar, restaurar, cambiar de dueño, eliminar y caída del portal a mitad | Canal de libvirt (`Canal` en `solo/invitado.rs`) y prueba real con Linux y Windows. Sin la carpeta `agentes`, lo pedido queda en espera |
+| [Cuentas desactivadas](tests/horarios_solo.py) | 0 | Lo que tengan en marcha se para solo, igual que en Python. Lo demás sigue | Prueba con máquinas reales |
 
 En `solo`, la limpieza de reservas y recados caducados va con la revisión de bajas, cada 30 segundos. Los horarios y el fin de las reservas se miran cada 5 segundos en `solo/horarios.rs`, que incluye también los festivos.
 
@@ -191,6 +194,7 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 - Copias: la retención de Rust solo borra copias de este portal con el manifiesto en regla y todos sus archivos, y ordena por fecha. Python borra también las dañadas o las de otro portal que comparta carpeta. Si falla al quitar las antiguas, Rust avisa y da por buena la nueva, y Python la marca como fallida. Al recuperar, Rust se niega si la plantilla actual no mide lo mismo que la de la copia.
 - Portadas: Rust rechaza un PNG incompleto o con la suma mal, y rellena de negro un GIF cuyo primer cuadro es menor que el lienzo. Se descodifica una imagen cada vez y, con más de 8 en cola, responde 429. Con menos de 100 MB libres, 507. En Python los PNG grises de 16 bits salen casi blancos.
 - `portadas/` es de escritorios y plantillas, y `solo/portadas.rs` hace un único repaso para los dos.
+- Si el escritorio cambia mientras se copia una tarea, Rust descarta lo copiado y lo deja en espera. Python lo apunta igual. Tampoco copia durante un examen que no permite archivos ni si el dueño ya es otra persona.
 
 **Fallos de Python que Rust copia por paridad.** Falta decidir si se corrigen en los dos.
 
@@ -221,6 +225,7 @@ Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y
 - Las consultas de medios, equipos y portadas con clave de API siguen en 501, salvo `GET /api/medios/{id}`.
 
 **Pendiente de otra pieza.** Python apaga cada pocos segundos lo que tenga en marcha una cuenta desactivada (`personas.parar_inactivas`), por ejemplo si se le pasa un escritorio encendido. En `solo` no lo hace nadie todavía.
+- Si se agota el plazo total de una copia de tarea, queda una carpeta `.pupitre-*` en el escritorio.
 
 ### Contexto del proyecto
 

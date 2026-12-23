@@ -93,7 +93,7 @@ pub trait Motor {
     fn escribir(&mut self, _nombre: &str, _desde: i64, _dato: &[u8]) -> Result<(), Error> {
         Err("Este motor no guarda medios.".into())
     }
-    fn trozo(&self, _nombre: &str, _desde: i64, _largo: i64) -> Result<Vec<u8>, Error> {
+    fn leer(&self, _nombre: &str, _desde: i64, _largo: i64) -> Result<Vec<u8>, Error> {
         Err("Este motor no guarda medios.".into())
     }
     fn olvidar_tpm(&mut self, _uuid: &str) -> Result<(), Error> {
@@ -360,7 +360,7 @@ impl Motor for Simulado {
         }
         Ok(())
     }
-    fn trozo(&self, nombre: &str, desde: i64, largo: i64) -> Result<Vec<u8>, Error> {
+    fn leer(&self, nombre: &str, desde: i64, largo: i64) -> Result<Vec<u8>, Error> {
         let (desde, largo) = (usize::try_from(desde)?, usize::try_from(largo)?);
         let c = self.crudos.get(nombre).ok_or("Falta el archivo.")?;
         Ok(c.iter().skip(desde).take(largo).copied().collect())

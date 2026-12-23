@@ -77,7 +77,7 @@ def cosas(a):
         a.hacer("INSERT INTO ayudas(persona,escritorio,cuando) VALUES(?,?,?)",p,e,time.time()-7200)
         for quien,objeto in ((p,e),(1,e),(p,"s")):
             a.hacer("INSERT INTO reservas(serie,recurso,titulo,persona,categoria,ambito,objeto,unidades,inicio,fin,prioridad,creado) VALUES('s','r','Aula',?,'general','escritorio',?,1,4000000000,4000000060,1,0)",quien,objeto)
-        a.hacer("INSERT INTO tareas(id,titulo,carpeta,autor,creado,recoge) VALUES(?,'T','T',3,1,1)","t"+e)
+        a.hacer("INSERT INTO tareas(id,titulo,carpeta,autor,creado,recoge) VALUES(?,'T','T',3,?,1)","t"+e,time.time())       # un borrador de más de un día se descarta
         a.hacer("INSERT INTO tarea_para(tarea,escritorio,persona,nombre,usuario,grupo) VALUES(?,?,?,'N','u','A')","t"+e,e,p)
     a.hacer("UPDATE examen_puestos SET bloqueado=1")
 
@@ -326,7 +326,10 @@ async def duenos(cliente,cuotas):
                 await pide(rol,"POST","equipos/e/dueno",dict(dueno=nuevo))
         azar=random.Random(cuotas)
         for _ in range(350):
-            await pide(azar.choice(TODOS+("admin","gestor","docente")*4),"POST",f"equipos/{azar.choice('efglmosxybp')}/dueno",dict(dueno=azar.randint(1,10)))
+            rol,e,nuevo=azar.choice(TODOS+("admin","gestor","docente")*4),azar.choice('efglmosxybp'),azar.randint(1,10)
+            if nuevo==9 and e not in "mlbp":        # la 9 está desactivada: Rust pararía lo que tenga en marcha, y aquí Python tiene callada esa parte
+                nuevo=10
+            await pide(rol,"POST",f"equipos/{e}/dueno",dict(dueno=nuevo))
         assert pide.vistos[200]>60 and pide.vistos[409],pide.vistos
 
 

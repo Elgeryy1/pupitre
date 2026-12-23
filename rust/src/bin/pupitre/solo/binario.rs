@@ -92,7 +92,7 @@ pub(super) fn crear_carpeta(ruta: &Path) -> io::Result<()> {
         .create(ruta)
 }
 
-fn libre(carpeta: &Path) -> Result<u64, Error> {
+pub(super) fn libre(carpeta: &Path) -> Result<u64, Error> {
     // Solo al compilar para desarrollo: las pruebas no pueden llenar el disco.
     #[cfg(debug_assertions)]
     if let Some(f) = std::env::var_os("VDI_PRUEBA_LIBRE") {

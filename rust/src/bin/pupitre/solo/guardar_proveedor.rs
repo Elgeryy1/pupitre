@@ -3,29 +3,32 @@ use super::*;
 use rusqlite::OptionalExtension;
 use std::collections::BTreeMap;
 
-struct Proveedor {
-    tipo: String,
-    activo: bool,
-    ajustes: String,
+#[derive(PartialEq)]
+pub(super) struct Proveedor {
+    pub(super) tipo: String,
+    pub(super) activo: bool,
+    pub(super) ajustes: String,
+    nombre: String,
 }
 
-fn anterior(bd: &Connection, id: &str) -> Result<Option<Proveedor>, Error> {
+pub(super) fn anterior(bd: &Connection, id: &str) -> Result<Option<Proveedor>, Error> {
     Ok(bd
         .query_row(
-            "SELECT tipo,activo,ajustes FROM proveedores WHERE id=?",
+            "SELECT tipo,activo,ajustes,nombre FROM proveedores WHERE id=?",
             [id],
             |r| {
                 Ok(Proveedor {
                     tipo: r.get(0)?,
                     activo: r.get(1)?,
                     ajustes: r.get(2)?,
+                    nombre: r.get(3)?,
                 })
             },
         )
         .optional()?)
 }
 
-fn id_nuevo(bd: &Connection, mapa: &BTreeMap<String, String>) -> Result<String, Error> {
+pub(super) fn id_nuevo(bd: &Connection, mapa: &BTreeMap<String, String>) -> Result<String, Error> {
     for _ in 0..4 {
         let id = base16ct::lower::encode_string(&rand::random::<[u8; 5]>());
         if !mapa.contains_key(&id)
@@ -45,6 +48,14 @@ impl PortalSolo {
         id: Option<&str>,
         datos: Option<Value>,
     ) -> Result<Respuesta, Error> {
+        let saml = if let Some(id) = id {
+            anterior(&self.estado()?.bd.0, id)?.is_some_and(|p| p.tipo == "saml")
+        } else {
+            datos.as_ref().is_some_and(|d| d["tipo"] == "saml")
+        };
+        if saml {
+            return self.guardar_saml(huella, id, datos);
+        }
         let mut estado = self.estado()?;
         let mut retirado = None;
         let mut publicar = None;
@@ -69,7 +80,7 @@ impl PortalSolo {
             let tipo = previo.as_ref().map(|p| p.tipo.as_str()).or_else(|| datos["tipo"].as_str());
             let tipo = match tipo {
                 Some(tipo @ ("ldap" | "oidc" | "google")) => tipo,
-                Some("saml") => return Ok(pendiente()),
+                Some("saml") => return Ok(error(StatusCode::CONFLICT, "El proveedor ha cambiado. Vuelve a abrir sus ajustes.")),
                 _ => return Ok(error(StatusCode::BAD_REQUEST, "Elige el tipo de proveedor.")),
             };
             let nombre = match claves::texto(&datos, "nombre", "el nombre", 40) {

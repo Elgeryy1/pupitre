@@ -202,7 +202,7 @@ impl Tarea {
                         let mut cabeza = principio.clone();
                         if desde > 0 {
                             let v = volumen.clone();
-                            cabeza = self.hacer(move |_, e| e.motor.trozo(&v, 0, desde)).await?;
+                            cabeza = self.hacer(move |_, e| e.motor.leer(&v, 0, desde)).await?;
                             cabeza.extend_from_slice(&principio);
                         }
                         principio.resize(CABEZA as usize, 0);

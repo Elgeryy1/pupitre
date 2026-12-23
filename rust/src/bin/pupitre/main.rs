@@ -216,6 +216,7 @@ async fn main() -> Result<(), Error> {
         solo.vigilar_despliegues();
         solo.vigilar_aula();
         solo.vigilar_copias();
+        solo.vigilar_reparto();
     }
     let paso = if tls.is_some()
         && let Ok(puerto) = env::var("VDI_PUERTO_HTTP")

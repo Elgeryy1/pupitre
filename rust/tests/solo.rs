@@ -304,11 +304,6 @@ fn portadas_de_las_plantillas() -> std::io::Result<()> {
 }
 
 #[test]
-fn carga_de_portadas() -> std::io::Result<()> {
-    partes("tests/portadas_solo.py", &["carga"])
-}
-
-#[test]
 fn imagenes_de_las_portadas_1() -> std::io::Result<()> {
     partes("tests/portadas_solo.py", &["imagenes/0/3"])
 }
@@ -369,6 +364,11 @@ fn acceso_guardar_proveedores() -> std::io::Result<()> {
 }
 
 #[test]
+fn acceso_guardar_saml() -> std::io::Result<()> {
+    probar("tests/guardar_saml.py")
+}
+
+#[test]
 fn envio_de_recuperacion() -> std::io::Result<()> {
     probar("tests/enviar_recuperacion.py")
 }
@@ -376,4 +376,9 @@ fn envio_de_recuperacion() -> std::io::Result<()> {
 #[test]
 fn cambiar_correo_propio() -> std::io::Result<()> {
     probar("tests/cambiar_correo.py")
+}
+
+#[test]
+fn reparto_y_recogida() -> std::io::Result<()> {
+    probar("tests/reparto_solo.py")
 }

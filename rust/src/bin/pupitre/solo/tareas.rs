@@ -1,6 +1,7 @@
-//! Tareas y su reparto. Sin el agente de las máquinas no se copia nada: lo pedido se queda en espera.
+//! Tareas y lo que se pide con ellas. De llevar y recoger los archivos se ocupa `reparto`.
 use super::*;
 pub(super) mod archivos;
+pub(super) mod reparto;
 use aula::{alcanza, el_despliegue, es_suyo, puede};
 use pupitre::permisos::valor;
 use recursos::{Res, conflicto, falta, mal, resolver, vacio};
@@ -138,7 +139,7 @@ fn limpio(nombre: &str) -> String {
 }
 
 /// Windows no distingue mayúsculas: ni dos tareas pueden compartir carpeta ni dos archivos, nombre. Los usados van en minúsculas.
-fn sin_repetir(base: String, usados: &HashSet<String>) -> String {
+pub(super) fn sin_repetir(base: String, usados: &HashSet<String>) -> String {
     let (mut res, mut n) = (base.clone(), 1);
     while usados.contains(&res.to_lowercase()) {
         n += 1;
@@ -210,6 +211,12 @@ fn nueva(c: &mut Contexto<'_>) -> Res<Cambio> {
 
 fn borrar(c: &mut Contexto<'_>) -> Res<Cambio> {
     let t = la_tarea(c)?;
+    let copiando =
+        c.bd.prepare("SELECT 1 FROM tarea_para WHERE tarea=? AND 'copiando' IN(reparto,entrega)")?
+            .exists([&t.id])?;
+    if copiando {
+        return conflicto("Se están copiando archivos de esta tarea. Espera un momento.".into());
+    }
     c.bd.execute("DELETE FROM tareas WHERE id=?", [&t.id])?;
     let registro =
         (!t.borrador).then(|| format!("Elimina la tarea «{}» y sus entregas del portal", t.titulo));
@@ -381,10 +388,20 @@ pub(super) fn retomar(bd: &Connection) -> Result<(), Error> {
     archivos::retomar(bd)
 }
 
-/// Vence los plazos, descarta borradores olvidados y vuelve a poner en espera lo repartido a un disco que ya no está.
+/// Vence los plazos y descarta borradores olvidados.
 pub(super) fn revisar(bd: &Connection, ahora: f64) -> Result<(), Error> {
     // Antes de descartar nada: la carpeta de lo que se descarte ahora se retira en el próximo repaso, ya confirmado.
     archivos::sueltas(bd)?;
+    vencer(bd, ahora)?;
+    bd.execute(
+        "DELETE FROM tareas WHERE estado='borrador' AND creado<?",
+        [ahora - 86400.],
+    )?;
+    Ok(())
+}
+
+/// Pide las entregas de lo que ha vencido y vuelve a poner en espera lo repartido a un disco que ya no está.
+fn vencer(bd: &Connection, ahora: f64) -> Result<(), Error> {
     bd.execute(
         "UPDATE tarea_para SET reparto='pendiente' WHERE reparto='hecho' AND reparto_generacion<>(SELECT generacion FROM escritorios WHERE id=escritorio)",
         [],
@@ -417,9 +434,5 @@ pub(super) fn revisar(bd: &Connection, ahora: f64) -> Result<(), Error> {
             ],
         )?;
     }
-    bd.execute(
-        "DELETE FROM tareas WHERE estado='borrador' AND creado<?",
-        [ahora - 86400.],
-    )?;
     Ok(())
 }
