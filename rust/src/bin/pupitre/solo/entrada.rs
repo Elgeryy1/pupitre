@@ -446,9 +446,10 @@ impl PortalSolo {
         huella: &str,
         datos: Option<Value>,
         ip: std::net::IpAddr,
+        raiz: bool,
     ) -> Result<Respuesta, Error> {
         match ruta {
-            "/api/acceso/entrada" => return sesion::consultas::entrada(&self.estado()?.bd.0),
+            "/api/acceso/entrada" => return sesion::consultas::entrada(&self.estado()?.bd.0, raiz),
             "/api/yo" => {
                 return Ok(
                     sesion::consultas::yo(&self.estado()?.bd.0, h)?.unwrap_or_else(pendiente)
@@ -486,6 +487,7 @@ impl PortalSolo {
             "/api/acceso/registro/mirar" => self.mirar_registro(&d, h, &ip.to_string()),
             "/api/acceso/registro" => self.registrar(&d, h, huella, &ip.to_string()),
             "/api/acceso/correo/confirmar" => self.confirmar_correo(&d, ip),
+            "/api/acceso/cuenta/correo" => self.cambiar_correo(&d, huella),
             "/api/acceso/recuperar/poner" => self.recuperar_poner(&d, ip),
             "/api/acceso/sesion/seguir" => {
                 self.seguir(&d, huella, sesion::ficha(h).ok_or("Falta la sesión.")?)

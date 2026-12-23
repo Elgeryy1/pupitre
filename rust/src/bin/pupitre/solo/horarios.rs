@@ -117,6 +117,8 @@ impl Reloj<'_> {
             ahora: self.ahora,
             huella: "",
             ip: std::net::Ipv4Addr::LOCALHOST.into(),
+            seguro: false,
+            ficha_https: None,
             motor: &mut *self.motor,
             equipos: &mut Equipos::default(),
             aula: &mut Default::default(),

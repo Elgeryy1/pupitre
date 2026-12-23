@@ -5,10 +5,10 @@ use sesion::consultas::filas;
 
 pub(super) fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let persona = c.persona.id;
-    let (correo, con_clave): (String, bool) = c.bd.query_row(
-        "SELECT correo, clave<>'externa$$' FROM personas WHERE id=?",
+    let (correo, con_clave, pedido): (String, bool, f64) = c.bd.query_row(
+        "SELECT correo, clave<>'externa$$', coalesce(correo_pedido,0) FROM personas WHERE id=?",
         [persona],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     let esperando: Option<String> =
         c.bd.query_row(
@@ -32,15 +32,22 @@ pub(super) fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
          ORDER BY v.creado, v.id",
         [persona],
     )?;
-    // El portal autónomo aún no envía correo ni aplica su plazo de gracia.
+    let puede_correo = sesion::consultas::hay_correo(c.bd)?;
+    let luego = (puede_correo
+        && correo.is_empty()
+        && c.persona.rol != Rol::Admin
+        && sesion::ajuste(c.bd, "correo_obligatorio")?
+            .as_array()
+            .is_some_and(|roles| roles.iter().any(|r| r == c.persona.rol.nombre())))
+    .then_some(pedido + 7. * 86400.);
     Ok(Cambio::json(
         StatusCode::OK,
         json!({
             "correo": correo,
             "con_clave": con_clave,
-            "puede_correo": false,
+            "puede_correo": puede_correo,
             "esperando": esperando.unwrap_or_default(),
-            "luego": null,
+            "luego": luego,
             "vinculadas": vinculadas,
             "vinculables": vinculables,
         }),

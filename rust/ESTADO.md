@@ -61,6 +61,18 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Prueba de correo.** SMTP con Lettre, TLS verificado, STARTTLS obligatorio cuando se configura y CA propia. [Comparación](tests/correo_smtp.py) con un receptor local ficticio. Se comprueba el rechazo de credenciales en claro y se guarda el ajuste probado solo si sigue vigente. Un rechazo al destinatario conserva el 502 y usa un texto distinto del de Python.
 
+**HTTPS con certificado externo.** Rust carga `VDI_CERT` y `VDI_CLAVE_CERT` al arrancar. [Prueba local](tests/https_externo.py) de cadena, confianza, pareja inválida, origen, cookies Secure, HSTS, nueva pareja tras reinicio y WebSocket delante de Python. La ficha de acceso avisa de que la conexión va cifrada.
+
+**HTTPS con autoridad propia.** Con `VDI_TLS=propio`, Rust reutiliza `tls/raiz.pem` y `tls/servidor.pem` ya preparados por Python. Verifica la cadena y los nombres configurados, anuncia la raíz y sirve su DER en `/raiz.crt`. [Prueba local](tests/https_propio.py) de confianza, GET y HEAD, HSTS, conservación de los PEM y rechazo de archivos ausentes o ajenos. Quedan la creación y renovación de certificados.
+
+**Puerto HTTP auxiliar.** Con TLS y `VDI_PUERTO_HTTP`, Rust redirige GET al puerto HTTPS con un nombre DNS o una IP del certificado. Conserva el camino, descarta la consulta y también permite descargar la raíz propia. Usa `x509-cert` 0.3 (Apache-2.0 o MIT) para leer los nombres. [Paridad local](tests/https_paso.py) con Python para IPv4, IPv6, comodines, métodos denegados, descarga en DER y arranque sin TLS.
+
+**Ficha administrativa HTTPS.** En modo solo, `/api/acceso/ajustes` indica si la autoridad es propia, los nombres DNS e IP, la caducidad, HSTS y la huella de la raíz, si procede. [Paridad local](tests/https_ficha.py) de HTTP, certificados propio y externo, GET y HEAD, sesión y clave de API, y acceso denegado sin permiso.
+
+**Emisión de enlaces de recuperación.** Respuesta pública uniforme con freno. La búsqueda y el correo se hacen en segundo plano y el envío no retiene SQLite. Las fichas caducan a los 30 minutos y una nueva sustituye la anterior. [Paridad con SMTP ficticio](tests/enviar_recuperacion.py) de respuesta, unicidad, caducidad, límite, freno y concurrencia.
+
+**Cambiar el correo propio.** Se comprueba la identidad, se emite una ficha de confirmación de un uso y se envía el enlace fuera del bloqueo de SQLite. [Paridad](tests/cambiar_correo.py) con SMTP ficticio de permisos, suplencia, sesión externa reciente, freno, fallos y baja de la dirección. Un fallo de SQLite conserva la ficha anterior. Mi cuenta muestra si se puede enviar correo y el plazo aplicable.
+
 **Motor y almacenaje en modo solo.** Tras las bajas, la papelera, las órdenes, los puntos y las altas, se han probado [ampliación y liberación](tests/discos.py) con sesión frente a Python. Un disco de 20 GiB admite 40 con cuota de 40 y conserva esa capacidad tras restaurar y reiniciar el portal. Se rechazan el alumno al ampliar, la reducción, 41 GiB y la ampliación en marcha. Liberar exige el escritorio encendido. El simulador devuelve cero bytes liberados.
 
 **Recuperación.** En `crear_kvm`, SQLite falla después de ampliar de 1 a 2 GiB. Repetir la petición comprueba la cuota y actualiza la base sin repetir el cambio físico. Se verifican el tamaño con `qemu-img info`, 4096 bytes con `qemu-io` y el rechazo en marcha. No hay conciliación automática al arrancar. Los puntos nuevos guardan también el tamaño inicial de los discos sin plantilla. Se ha probado volver a un punto de 1 GiB tras ampliar a 2 y reiniciar dos veces. Si un punto antiguo carece de tamaño, el simulador sigue estimando 20 GiB.
@@ -89,7 +101,7 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Webs compartidas.** El profesorado puede retirar comparticiones en bloque. [Paridad](tests/compartir_entradas.py) de alcance, validación, duplicados, registro y reversión. Activar una compartición requiere el servicio de webs.
 
-**Mi cuenta.** `GET /api/acceso/cuenta` muestra el correo, la confirmación pendiente y los proveedores vinculados o disponibles. [La comparación](tests/cuenta_solo.py) cubre los cuatro roles, la falta de sesión, el cambio de contraseña exigido y el acceso previo a aceptar condiciones. El modo solo aún indica que no envía correo y deja vacío el plazo.
+**Mi cuenta.** `GET /api/acceso/cuenta` muestra el correo, la confirmación pendiente y los proveedores vinculados o disponibles. [La comparación](tests/cuenta_solo.py) cubre los cuatro roles, la falta de sesión, el cambio de contraseña exigido y el acceso previo a aceptar condiciones. Con correo configurado se muestra el plazo cuando corresponde.
 
 **Correo y vínculos de cuentas.** Cambiar el correo ajeno revoca las fichas de confirmación y recuperación pendientes. Se pueden retirar vínculos propios o gestionados según el alcance. Retirar un vínculo propio exige otra forma de entrada. [Paridad](tests/identidades_acceso.py) de permisos, suplencia, validación, registro y reversión.
 
@@ -99,7 +111,7 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Avisos.** Integradas las cuatro rutas de Claude para publicar, editar, borrar y marcar como visto. [Paridad](tests/avisos.py) de destinatarios, enlaces, permisos y reversión. Queda mostrar los avisos del portal en el estado del modo solo.
 
-**Configuración de acceso.** Administración consulta los proveedores, el correo, los plazos, las condiciones y el mantenimiento. El servidor comprueba la presencia de credenciales en un archivo privado y devuelve únicamente indicadores. [Paridad y archivos rechazados](tests/configuracion_acceso.py). El modo solo aún funciona por HTTP local.
+**Configuración de acceso.** Administración consulta los proveedores, el correo, los plazos, las condiciones y el mantenimiento. El servidor comprueba la presencia de credenciales en un archivo privado y devuelve únicamente indicadores. [Paridad y archivos rechazados](tests/configuracion_acceso.py). El modo solo escucha en bucle local, con HTTPS si se configura una pareja externa.
 
 **Inscripciones y claves.** El relevo de Claude permite gestionar códigos de registro, entrar con un alta local y crear o anular claves API y SSH. [Paridad](tests/inscripciones.py) de permisos, caducidad, uso concurrente, freno, persistencia y reversión. Quedan el registro externo, la autenticación por clave de API y el acceso SSH a los escritorios.
 

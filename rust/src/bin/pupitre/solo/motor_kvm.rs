@@ -484,6 +484,7 @@ fn ampliar_vacio(bd: &mut rusqlite::Connection, m: &mut Prueba) -> Result<(), Er
         ahora: 1.,
         huella: "",
         ip: "127.0.0.1".parse()?,
+        seguro: false,
         motor: m,
         equipos: &mut Default::default(),
         aula: &mut Default::default(),

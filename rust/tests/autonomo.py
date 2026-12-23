@@ -148,17 +148,19 @@ class Autonomo(Base):
             camino = re.sub(r"{(\w+)}", lambda m: valores.get(m[1], "1"), ruta)
             async with self.admin.request(metodo, camino, json={} if metodo == "POST" else None,
                                           headers={"Origin": self.base}, allow_redirects=False) as r:
-                pagina = ruta in ("/ver", "/rdp")
+                pagina = ruta in ("/ver", "/rdp", "/raiz.crt")
                 self.assertEqual(r.headers["Cache-Control"], "no-cache" if pagina else "no-store")
                 if r.status == 501:
                     self.assertIn("modo solo", (await r.json())["error"])
                     pendientes[parte].append(f"{metodo} {ruta}")
                 else:
                     publica = pagina or ruta in ("/api/yo", "/api/salir", "/api/acceso/entrada", "/api/manual/entrada")
-                    if ruta in ("/api/acceso/registro", "/api/acceso/registro/mirar"):
+                    if ruta in ("/api/acceso/registro", "/api/acceso/registro/mirar", "/raiz.crt"):
                         esperado = 404
                     elif ruta in ("/api/acceso/correo/confirmar", "/api/acceso/recuperar/poner"):
                         esperado = 410
+                    elif ruta == "/api/acceso/recuperar":
+                        esperado = 409
                     else:
                         esperado = 403 if ruta == "/api/configurar" else 200 if publica else 401
                     self.assertEqual(r.status, esperado, (metodo, ruta))

@@ -20,6 +20,7 @@ mod avisos;
 mod bajas;
 mod binario;
 mod bloque;
+mod cambiar_correo;
 mod claves;
 mod compartir_entradas;
 mod configuracion_acceso;
@@ -35,6 +36,7 @@ mod discos;
 mod editar;
 mod encendido;
 mod entrada;
+mod enviar_recuperacion;
 mod equipo;
 mod escritorios;
 mod espacio;
@@ -85,8 +87,11 @@ struct Estado {
 pub(super) struct PortalSolo {
     estado: Mutex<Estado>,
     _llave: File,
+    ficha_https: Option<Value>,
     cifrado: Arc<tokio::sync::Semaphore>,
     cola: Arc<tokio::sync::Semaphore>,
+    cola_recuperacion: Arc<tokio::sync::Semaphore>,
+    turno_recuperacion: Arc<tokio::sync::Semaphore>,
     prueba_smtp: Mutex<()>,
     intentos: Arc<freno::Intentos>,
     revisar: Arc<tokio::sync::Notify>,
@@ -101,6 +106,8 @@ struct Quien {
     uri: hyper::Uri,
     huella: String,
     ip: std::net::IpAddr,
+    seguro: bool,
+    ficha_https: Option<Value>,
 }
 
 fn segundos() -> Result<f64, Error> {
@@ -116,6 +123,8 @@ pub struct Contexto<'a> {
     pub ahora: f64,
     pub huella: &'a str,
     ip: std::net::IpAddr,
+    seguro: bool,
+    ficha_https: Option<&'a Value>,
     pub motor: &'a mut dyn Motor,
     equipos: &'a mut Equipos,
     pub aula: &'a mut directo::Aula,
@@ -238,7 +247,7 @@ fn averia() -> Respuesta {
         "Algo ha fallado en el servidor. Inténtalo de nuevo.",
     )
 }
-fn origen(r: &Peticion) -> bool {
+fn origen(r: &Peticion, seguro: bool) -> bool {
     let h = r.headers();
     let cab = |k: &str| h.get(k)?.to_str().ok();
     if matches!(cab("sec-fetch-site"), Some("same-site" | "cross-site"))
@@ -252,11 +261,12 @@ fn origen(r: &Peticion) -> bool {
     {
         return true;
     }
-    mismo_origen(r)
+    mismo_origen(r, seguro)
 }
-fn mismo_origen(r: &Peticion) -> bool {
+fn mismo_origen(r: &Peticion, seguro: bool) -> bool {
     let cab = |k: &str| r.headers().get(k)?.to_str().ok();
-    cab("host").is_some_and(|h| cab("origin") == Some(format!("http://{h}").as_str()))
+    let esquema = if seguro { "https" } else { "http" };
+    cab("host").is_some_and(|h| cab("origin") == Some(format!("{esquema}://{h}").as_str()))
 }
 
 fn cerrar(bd: &Connection, huella: &str) -> Result<Respuesta, Error> {
@@ -350,6 +360,8 @@ impl Estado {
                 ahora,
                 huella,
                 ip: q.ip,
+                seguro: q.seguro,
+                ficha_https: q.ficha_https.as_ref(),
                 motor: &mut motor,
                 equipos,
                 aula: &mut aula,
@@ -376,7 +388,7 @@ impl Estado {
 }
 
 impl PortalSolo {
-    pub(super) fn abrir(base: &Path) -> Result<Self, Error> {
+    pub(super) fn abrir(base: &Path, ficha_https: Option<Value>) -> Result<Self, Error> {
         use std::os::unix::fs::MetadataExt;
         let meta = base
             .symlink_metadata()
@@ -503,6 +515,8 @@ impl PortalSolo {
         despliegues::seguir(&mut bd, &mut motor, ahora)?;
         let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;
         Ok(Self {
+            cola_recuperacion: Arc::new(tokio::sync::Semaphore::new(32)),
+            turno_recuperacion: Arc::new(tokio::sync::Semaphore::new(2)),
             prueba_smtp: Mutex::new(()),
             cifrado: Arc::new(tokio::sync::Semaphore::new(2)),
             cola: Arc::new(tokio::sync::Semaphore::new(80)),
@@ -522,6 +536,7 @@ impl PortalSolo {
                 preguntando: Default::default(),
             }),
             _llave: llave,
+            ficha_https,
         })
     }
 
@@ -563,12 +578,18 @@ impl PortalSolo {
         Ok(sesion::json_respuesta(StatusCode::OK, json!({"ok":true})))
     }
 
-    pub(super) async fn atender(self: &Arc<Self>, r: Peticion, ip: std::net::IpAddr) -> Respuesta {
+    pub(super) async fn atender(
+        self: &Arc<Self>,
+        r: Peticion,
+        ip: std::net::IpAddr,
+        seguro: bool,
+        raiz: bool,
+    ) -> Respuesta {
         let metodo = r.method().clone();
         let uri = r.uri().clone();
         let Some(api) = uri.path().strip_prefix("/api/") else {
             return match uri.path() {
-                "/raiz.crt" | "/enlace" | "/moodle/entrar" => pendiente(),
+                "/enlace" | "/moodle/entrar" => pendiente(),
                 _ => error(StatusCode::NOT_FOUND, "No se encuentra la página."),
             };
         };
@@ -576,14 +597,16 @@ impl PortalSolo {
         if let Some(que) = directo::directo(&metodo, &camino)
             && !r.headers().contains_key(header::AUTHORIZATION)
         {
-            return self.abrir_directo(r, que, camino[1]).await;
+            return self.abrir_directo(r, seguro, que, camino[1]).await;
         }
         let lectura = matches!(metodo, Method::GET | Method::HEAD);
         if lectura
             && !r.headers().contains_key(header::UPGRADE)
             && let Some(ficha) = api_lectura::ficha(r.headers())
         {
-            return self.leer_api(uri, metodo, ficha.to_owned(), ip).await;
+            return self
+                .leer_api(uri, metodo, ficha.to_owned(), ip, seguro, raiz)
+                .await;
         }
         let estado_web = lectura && api == "estado";
         let consulta = if lectura {
@@ -606,6 +629,7 @@ impl PortalSolo {
                     | "acceso/registro"
                     | "acceso/registro/mirar"
                     | "acceso/correo/confirmar"
+                    | "acceso/recuperar"
                     | "acceso/recuperar/poner"
             )
         );
@@ -620,7 +644,10 @@ impl PortalSolo {
             );
         let confirmar = mudanza
             || metodo == Method::POST
-                && matches!(api, "acceso/sesion/seguir" | "acceso/claves" | "clave");
+                && matches!(
+                    api,
+                    "acceso/sesion/seguir" | "acceso/claves" | "acceso/cuenta/correo" | "clave"
+                );
         if !publica
             && !confirmar
             && !estado_web
@@ -632,7 +659,7 @@ impl PortalSolo {
         {
             return pendiente();
         }
-        if !origen(&r) {
+        if !origen(&r, seguro) {
             return error(StatusCode::FORBIDDEN, "Origen no permitido.");
         }
         if lectura && api == "manual/entrada" {
@@ -657,10 +684,16 @@ impl PortalSolo {
         if let Some(fases) = cambio.as_ref().and_then(|r| r.subida)
             && let Some(ruta) = cambio.take()
         {
-            return self.recibir(r, ip, huella, ruta, fases).await;
+            return self.recibir(r, (ip, seguro), huella, ruta, fases).await;
         }
         if metodo == Method::PUT {
-            let quien = Quien { uri, huella, ip };
+            let quien = Quien {
+                uri,
+                huella,
+                ip,
+                seguro,
+                ficha_https: None,
+            };
             let hecho = if quien.uri.path().ends_with("/portada") {
                 equipo::portada::recibir(self.clone(), r, quien).await
             } else {
@@ -738,11 +771,14 @@ impl PortalSolo {
         let portal = self.clone();
         let resultado = tokio::task::spawn_blocking(move || -> Result<Respuesta, Error> {
             let _turno = turno;
+            if uri.path() == "/api/acceso/recuperar" {
+                return portal.solicitar_recuperacion(datos, ip);
+            }
             if prueba_correo {
                 return portal.probar_correo(&huella, datos);
             }
             if let Some(h) = cabeceras {
-                return portal.identificacion(uri.path(), &h, &huella, datos, ip);
+                return portal.identificacion(uri.path(), &h, &huella, datos, ip, raiz);
             }
             let cantidad = if let Some(r) = cambio
                 .as_ref()
@@ -790,7 +826,13 @@ impl PortalSolo {
             let Some(ruta) = cambio else {
                 return Ok(pendiente());
             };
-            let quien = Quien { uri, huella, ip };
+            let quien = Quien {
+                uri,
+                huella,
+                ip,
+                seguro,
+                ficha_https: portal.ficha_https.clone(),
+            };
             let camino = quien.camino();
             let r = estado.operar(
                 &quien,

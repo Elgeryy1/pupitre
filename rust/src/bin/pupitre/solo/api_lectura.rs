@@ -206,10 +206,14 @@ impl PortalSolo {
         metodo: Method,
         ficha: String,
         ip: std::net::IpAddr,
+        seguro: bool,
+        raiz: bool,
     ) -> Respuesta {
         let portal = self.clone();
-        match tokio::task::spawn_blocking(move || portal.consulta_api(&uri, &metodo, &ficha, ip))
-            .await
+        match tokio::task::spawn_blocking(move || {
+            portal.consulta_api(&uri, &metodo, &ficha, ip, seguro, raiz)
+        })
+        .await
         {
             Ok(Ok(res)) => res,
             _ => error(
@@ -225,6 +229,8 @@ impl PortalSolo {
         metodo: &Method,
         ficha: &str,
         ip: std::net::IpAddr,
+        seguro: bool,
+        raiz: bool,
     ) -> Result<Respuesta, Error> {
         use sesion::consultas::{self, Consulta};
 
@@ -282,7 +288,7 @@ impl PortalSolo {
                             "Esta clave de API no permite hacer eso. Hazlo en el portal o usa una clave con más permiso.",
                         ));
                     }
-                    return consultas::entrada(bd);
+                    return consultas::entrada(bd, raiz);
                 }
                 _ => return Ok(pendiente()),
             }
@@ -329,6 +335,8 @@ impl PortalSolo {
             ahora,
             huella: "",
             ip,
+            seguro,
+            ficha_https: self.ficha_https.as_ref(),
             motor: &mut motor,
             temporales: &[],
             aula: &mut aula.clone(),

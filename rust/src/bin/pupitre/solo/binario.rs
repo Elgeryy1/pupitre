@@ -80,6 +80,7 @@ struct Quien {
     uri: hyper::Uri,
     huella: String,
     ip: std::net::IpAddr,
+    seguro: bool,
     ruta: Ruta,
 }
 
@@ -159,6 +160,8 @@ impl PortalSolo {
                         ahora,
                         huella: &q.huella,
                         ip: q.ip,
+                        seguro: q.seguro,
+                        ficha_https: None,
                         motor: &mut motor,
                         aula: &mut aula,
                         equipos,
@@ -190,7 +193,7 @@ impl PortalSolo {
     pub(super) async fn recibir(
         self: &Arc<Self>,
         r: Peticion,
-        ip: std::net::IpAddr,
+        (ip, seguro): (std::net::IpAddr, bool),
         huella: String,
         ruta: Ruta,
         fases: &'static Subida,
@@ -201,6 +204,7 @@ impl PortalSolo {
             uri: partes.uri,
             huella,
             ip,
+            seguro,
             ruta,
         });
         let resultado = async {

@@ -72,6 +72,8 @@ fn mirando<T>(
         ahora: hora()?,
         huella,
         ip: std::net::Ipv4Addr::LOCALHOST.into(),
+        seguro: false,
+        ficha_https: None,
         motor,
         aula,
         equipos: &mut Default::default(),
@@ -226,6 +228,8 @@ impl Abierta {
                 ahora,
                 huella: &self.huella,
                 ip: std::net::Ipv4Addr::LOCALHOST.into(),
+                seguro: false,
+                ficha_https: None,
                 motor,
                 aula,
                 equipos: &mut Default::default(),
@@ -322,11 +326,12 @@ impl PortalSolo {
     pub(in crate::solo) async fn abrir_directo(
         self: &Arc<Self>,
         mut r: Peticion,
+        seguro: bool,
         que: Directo,
         id: &str,
     ) -> Respuesta {
         let mal_origen = || error(StatusCode::FORBIDDEN, "Origen no permitido.");
-        if !origen(&r) {
+        if !origen(&r, seguro) {
             return mal_origen();
         }
         let Some(ficha) = sesion::ficha(r.headers()) else {
@@ -337,7 +342,7 @@ impl PortalSolo {
             huella: sesion::sha256(ficha),
             id: id.to_owned(),
         });
-        let (clave, propio) = (clave(&r), mismo_origen(&r));
+        let (clave, propio) = (clave(&r), mismo_origen(&r, seguro));
         let ws = clave.is_some();
         let vista = match abierta
             .consultar(move |x| x.permitir(que, propio, ws))

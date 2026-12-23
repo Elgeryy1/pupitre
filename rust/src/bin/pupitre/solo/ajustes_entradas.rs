@@ -30,7 +30,7 @@ fn general(bd: &Connection) -> Result<Value, Error> {
 fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let g = general(c.bd)?;
     let mut res = json!({
-        "puerto_ssh": 0, "puertos_web": null, "cifrado": false, "delante": false,
+        "puerto_ssh": 0, "puertos_web": null, "cifrado": c.seguro, "delante": false,
         "nombre": env::var("VDI_WEB_NOMBRE").unwrap_or_default().trim()
     });
     for (q, _) in ENTRADAS {

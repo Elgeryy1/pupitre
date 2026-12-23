@@ -60,6 +60,8 @@ impl Banco {
             ahora: 1.,
             huella: "",
             ip: std::net::Ipv4Addr::LOCALHOST.into(),
+            seguro: false,
+            ficha_https: None,
             motor: &mut self.motor,
             aula: &mut self.aula,
             equipos: &mut Default::default(),
