@@ -78,6 +78,12 @@ class Navegador(Clase):
         p = await self.pagina("doc"); await p.get_by_role("button", name="Ver como tabla").click(); await p.get_by_role("button", name="Marcar varios").click(); await p.get_by_label("Marcar Aula de Ana").check()
         await expect(p.get_by_role("group", name="Escritorios marcados")).to_contain_text("1 marcado"); self.assertEqual(await p.evaluate("document.activeElement.getAttribute('aria-label')"), "Marcar Aula de Ana"); await self.foto(p, "tabla"); self.assertEqual(self.errores, [])
 
+    async def test_la_barra_no_se_parte(self):
+        """Con todos los botones a la vez, también el de parar los propios."""
+        for x in (self.d, self.gente[0][1]): await self.uno(x, nombre="Aula", encender=True)
+        p = await self.pagina("doc"); await expect(p.get_by_role("button", name="Parar los míos")).to_be_visible(); await expect(p.get_by_role("button", name="Marcar varios")).to_be_visible(); await self.foto(p, "barra")
+        self.assertLess(await p.evaluate("document.querySelector('.util').offsetHeight"), 50); self.assertEqual(self.errores, [])
+
     async def test_aula(self):
         ids = [await self.uno(a, nombre="Aula", encender=n < 4) for n, (_, a) in enumerate(self.gente)]; await self.ok(self.gente[2][0], "POST", "ayuda", dict(escritorio=ids[2], pedir=True))
         p = await self.pagina("doc"); await p.evaluate("location.hash = 'aula'"); puestos = p.locator(".puesto"); await expect(puestos).to_have_count(5); await expect(p.locator("main")).to_contain_text("4 de 5 en marcha")

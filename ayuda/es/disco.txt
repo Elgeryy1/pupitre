@@ -9,7 +9,7 @@ consigue: Saber qué ocupa más y hacer sitio sin borrar lo que hace falta.
 2. Empieza por {papelera}: lo eliminado sigue ocupando. Pulsa [Borrar del todo] en lo que no haga falta.
 3. En {almacenamiento}, pulsa [Gestionar] en el que más ocupa y elimina los puntos de recuperación viejos.
 4. Con ese escritorio en marcha, [Liberar espacio borrado] devuelve lo que ya se borró dentro.
-5. Elimina en {inicio} los escritorios que nadie use. Para quitar varios a la vez, pulsa [Marcar varios].
+5. Elimina en {inicio} los escritorios que nadie use. Para quitar varios a la vez, pulsa [Marcar varios], el botón junto al buscador.
 6. Si administras el portal: [Buscar discos sueltos] encuentra restos que ya no usa nadie, y en [Ajustes] decides cuánto se guarda lo eliminado.
 
 Si falla
