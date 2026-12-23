@@ -749,25 +749,101 @@ fn err_archivo(origen: &Path) -> Alto {
     ))
 }
 
-fn orden(prog: &str, args: &[&str], entorno: Option<&[(String, String)]>, donde: Option<&Path>) -> Output {
+fn orden(
+    prog: &str,
+    args: &[&str],
+    plazo: u64,
+    entorno: Option<&[(String, String)]>,
+    donde: Option<&Path>,
+) -> Output {
+    orden_con_duracion(prog, args, Duration::from_secs(plazo), plazo, entorno, donde)
+}
+
+fn orden_con_duracion(
+    prog: &str,
+    args: &[&str],
+    limite: Duration,
+    plazo_texto: u64,
+    entorno: Option<&[(String, String)]>,
+    donde: Option<&Path>,
+) -> Output {
     let mut cmd = Command::new(prog);
-    cmd.args(args).stdin(Stdio::null());
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     if let Some(e) = entorno {
         cmd.envs(e.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     }
     if let Some(d) = donde {
         cmd.current_dir(d);
     }
-    cmd.output().unwrap_or_else(|e| Output {
-        status: exit_status_error(),
-        stdout: Vec::new(),
-        stderr: e.to_string().into_bytes(),
-    })
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            return Output {
+                status: exit_status_codigo(127),
+                stdout: Vec::new(),
+                stderr: e.to_string().into_bytes(),
+            };
+        }
+    };
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let h_out = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut r) = stdout_pipe {
+            let _ = r.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let h_err = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut r) = stderr_pipe {
+            let _ = r.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let fin = Instant::now() + limite;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if Instant::now() >= fin {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Output {
+                        status: exit_status_codigo(124),
+                        stdout: Vec::new(),
+                        stderr: format!("{prog} no ha terminado en {plazo_texto} segundos")
+                            .into_bytes(),
+                    };
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Output {
+                    status: exit_status_codigo(127),
+                    stdout: Vec::new(),
+                    stderr: e.to_string().into_bytes(),
+                };
+            }
+        }
+    };
+    let stdout = h_out.join().unwrap_or_default();
+    let stderr = h_err.join().unwrap_or_default();
+    Output {
+        status,
+        stdout,
+        stderr,
+    }
 }
 
-fn exit_status_error() -> std::process::ExitStatus {
+fn exit_status_codigo(codigo: i32) -> std::process::ExitStatus {
     use std::os::unix::process::ExitStatusExt;
-    std::process::ExitStatus::from_raw(127 << 8)
+    std::process::ExitStatus::from_raw((codigo & 0xff) << 8)
 }
 
 fn texto_salida(out: &Output) -> String {
@@ -901,7 +977,7 @@ impl Cambio {
         let mut full = Vec::with_capacity(args.len() + 1);
         full.push("--user");
         full.extend_from_slice(args);
-        orden("systemctl", &full, None, None)
+        orden("systemctl", &full, 150, None, None)
     }
 
     fn situacion(&self) -> (u32, String, String) {
@@ -1001,7 +1077,13 @@ impl Cambio {
     }
 
     fn encendidos(&self) -> Result<HashSet<String>, Alto> {
-        let out = orden("virsh", &["-c", "qemu:///system", "list", "--uuid"], None, None);
+        let out = orden(
+            "virsh",
+            &["-c", "qemu:///system", "list", "--uuid"],
+            30,
+            None,
+            None,
+        );
         if !out.status.success() {
             return Err(Alto(
                 "No se puede preguntar a libvirt qué máquinas están en marcha. Reinicia el servidor si sigue así, y vuelve a intentarlo."
@@ -1154,16 +1236,34 @@ impl Cambio {
         if a == de {
             di("Es el mismo número de versión que ya tienes.");
         }
+        const VALIDAR_PY: &str = "\
+import ast, pathlib, sys
+raiz = pathlib.Path(sys.argv[1])
+for f in sorted(raiz.rglob('*.py')):
+    try:
+        ast.parse(f.read_bytes(), filename=str(f.relative_to(raiz)))
+    except (SyntaxError, ValueError, OSError):
+        print(f.relative_to(raiz), file=sys.stderr)
+        sys.exit(1)
+";
         let r = orden(
             "python3",
-            &["-m", "compileall", "-q", "-f"],
+            &["-c", VALIDAR_PY, &nueva.to_string_lossy()],
+            120,
             None,
-            Some(nueva),
+            None,
         );
         if !r.status.success() {
+            let err = String::from_utf8_lossy(&r.stderr);
+            let detalle = err.trim();
+            let detalle = if detalle.is_empty() {
+                texto_salida(&r)
+            } else {
+                detalle.to_string()
+            };
             return Err(Alto(format!(
                 "La versión nueva está incompleta o dañada ({}). No se ha cambiado nada.",
-                cola(&texto_salida(&r), 1)
+                detalle.trim()
             )));
         }
         Ok((de, a))
@@ -1226,6 +1326,7 @@ impl Cambio {
         let r = orden(
             "bash",
             &[&script.to_string_lossy(), modo],
+            1200,
             Some(&entorno_hijo),
             None,
         );
@@ -1254,6 +1355,7 @@ impl Cambio {
         let r = orden(
             &py.to_string_lossy(),
             &["-m", "vdi.actualizar", "--ensayo", &d.to_string_lossy()],
+            300,
             Some(&entorno_hijo),
             Some(nueva),
         );
@@ -1552,6 +1654,7 @@ impl Cambio {
                 let r = orden(
                     "bash",
                     &[&script.to_string_lossy(), "--configurar"],
+                    120,
                     Some(&entorno_hijo),
                     None,
                 );
@@ -1586,6 +1689,7 @@ impl Cambio {
                     "-o",
                     "cat",
                 ],
+                30,
                 None,
                 None,
             );
@@ -1898,6 +2002,7 @@ pub fn ejecutar(args: Vec<String>) -> Result<(), Error> {
         let r = orden(
             "python3",
             &["-m", "vdi.actualizar", "--ensayo", carpeta],
+            300,
             None,
             None,
         );
@@ -2149,5 +2254,22 @@ mod tests {
         assert!(lineas[1].starts_with("Guardada:  1.0.0, puesta hasta el "));
         assert!(lineas[2].ends_with(": de la 1.0.0 a la 1.1.0, bien."));
         assert!(lineas[3].ends_with(": de la 1.1.0 a la 1.2.0, se volvió atrás. No arranca."));
+    }
+
+    #[test]
+    fn orden_agota_plazo_y_mata_proceso() {
+        let out = orden_con_duracion(
+            "sleep",
+            &["5"],
+            Duration::from_millis(200),
+            1,
+            None,
+            None,
+        );
+        assert_eq!(out.status.code(), Some(124));
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr),
+            "sleep no ha terminado en 1 segundos"
+        );
     }
 }

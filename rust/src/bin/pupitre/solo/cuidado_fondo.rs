@@ -36,6 +36,7 @@ pub(super) struct Fondo {
     hora_lentas: Option<Instant>,
     vistos_servidores: HashMap<String, String>,
     caidos: HashMap<String, f64>,
+    pub(super) ceder: bool,
 }
 
 /// Lecturas del entorno que pueden bloquear o depender del sistema, separadas de SQLite.
@@ -932,6 +933,21 @@ fn toca_copia(bd: &Connection, ahora: f64) -> Result<bool, Error> {
     Ok(ahora - cuando > dias * DIA)
 }
 
+/// Como `Prueba.hacer` en Python: solo encadena la copia si el escritorio salió bien,
+/// no se ha pedido ceder, no hay pega ahora mismo y toca probar copia.
+fn debe_seguir_con_copia(
+    bd: &Connection,
+    motor: &dyn Motor,
+    resultado: &str,
+    ceder: bool,
+    ahora: f64,
+) -> bool {
+    resultado == "bien"
+        && !ceder
+        && cuidado::pega(bd, motor).ok().flatten().is_none()
+        && toca_copia(bd, ahora).unwrap_or(false)
+}
+
 fn escribir_estado_atomico(datos: &Path, valor: &Value) -> Result<(), Error> {
     let ruta = datos.join(".estado.json");
     let tmp = datos.join(".estado.json.nuevo");
@@ -1117,7 +1133,10 @@ impl PortalSolo {
         };
 
         // Mediciones de sistema y carpeta de copias fuera del bloqueo de SQLite.
-        let lectura = servidor::medir(false).ok();
+        let lectura = servidor::medir(false).map_err(|err| {
+            eprintln!("No se ha podido medir el servidor: {err}");
+            err
+        })?;
         let datos_libre = libre_en_ruta(&self.datos);
         let caduca_tls = self.ficha_https().and_then(|f| f["caduca"].as_f64());
         let (carpeta_copia_mal, copia_mismo_disco) = if revisar_lentas {
@@ -1131,21 +1150,17 @@ impl PortalSolo {
             let Estado {
                 bd, motor, cuidado, ..
             } = &mut *e;
-            let servidor_problemas = if let Some(x) = &lectura {
-                servidor::problemas(
-                    &bd.0,
-                    motor,
-                    x,
-                    &servidor::Espacio {
-                        total: disco_total,
-                        libre: disco_libre,
-                    },
-                    antes_activos.contains("disco"),
-                    ahora as i64,
-                )?
-            } else {
-                Vec::new()
-            };
+            let servidor_problemas = servidor::problemas(
+                &bd.0,
+                motor,
+                &lectura,
+                &servidor::Espacio {
+                    total: disco_total,
+                    libre: disco_libre,
+                },
+                antes_activos.contains("disco"),
+                ahora as i64,
+            )?;
             let entorno = Entorno {
                 servidor_problemas,
                 disco_libre,
@@ -1215,6 +1230,7 @@ impl PortalSolo {
                 decidir_comprobacion(tx, motor, marcha, mirando, ahora_local, ahora_unix)
             })?;
             if toca {
+                e.cuidado.fondo.ceder = false;
                 e.cuidado.marcha = Some(cuidado::Marcha {
                     paso: "Creando un escritorio…".into(),
                     desde: ahora_unix,
@@ -1244,15 +1260,20 @@ impl PortalSolo {
                         "escritorio",
                     )
                 });
-                let sigue = resultado == "bien"
-                    && cuidado::pega(&e.bd.0, &e.motor).ok().flatten().is_none()
-                    && toca_copia(&e.bd.0, fin).unwrap_or(false);
+                let sigue = debe_seguir_con_copia(
+                    &e.bd.0,
+                    &e.motor,
+                    resultado,
+                    e.cuidado.fondo.ceder,
+                    fin,
+                );
                 if sigue {
                     if let Some(m) = &mut e.cuidado.marcha {
                         m.paso = "Buscando la última copia…".into();
                     }
                 } else {
                     e.cuidado.marcha = None;
+                    e.cuidado.fondo.ceder = false;
                 }
                 sigue
             } else {
@@ -1277,6 +1298,7 @@ impl PortalSolo {
                         )
                     });
                     e.cuidado.marcha = None;
+                    e.cuidado.fondo.ceder = false;
                 }
             }
         });
@@ -1775,6 +1797,9 @@ mod pruebas {
         assert!(toca_copia(&bd.0, ahora)?);
         bd.0.execute("UPDATE comprobaciones SET cuando=?, resultado='mal' WHERE que='copia'", [ahora - DIA])?;
         assert!(toca_copia(&bd.0, ahora)?);
+        assert!(debe_seguir_con_copia(&bd.0, &motor, "bien", false, ahora));
+        assert!(!debe_seguir_con_copia(&bd.0, &motor, "bien", true, ahora));
+        assert!(!debe_seguir_con_copia(&bd.0, &motor, "mal", false, ahora));
         cuidado::guardar_ajuste(
             &bd.0,
             "comprobacion",

@@ -6,6 +6,7 @@ La referencia de Python es `b6b4f4dd7459c0e2eec2b7395d69d5651eaeee8d`. El arranq
 
 Rama sincronizada con `origin/g/rust-claude` (`53921b2`, runners self-hosted). Inventario de esta rama: **262 de 346 rutas** (`entregas` 12/12, `cuidado` 6/6 con segundo plano completo, `acceso` 52/52 con TLS propio y recarga) más los dos subcomandos de consola (`rescate` y `copias`).
 
+- **Segunda tanda de paridad (`actualizar_cli.rs`, `solo/cuidado_fondo.rs`):** timeouts reales en `orden()` (código `124` + kill) y `revisar()` vía `ast.parse` sin escribir `.pyc`; propagación de error de `servidor::medir(false)` en `vigia` (sin cerrar problemas activos en falso) y guarda `!ceder` antes de encadenar la comprobación de copia (`debe_seguir_con_copia`). Unitarias: 14/14 OK (0,25 s).
 - **Correcciones de paridad y seguridad (auditoría de piezas propias):**
   - `solo/autocomprobacion.rs`: `probables` exige exactamente `firmware == "bios"` y `so` en `"" | "linux"` (rechaza `""`, `null` y no-strings como Python).
   - `copias_cli.rs`: corregida precedencia de `plantilla` al restaurar un volumen ajeno con `base`, y acotadas a 1 MiB las cabeceras tar `x`/`g`/`L`.
