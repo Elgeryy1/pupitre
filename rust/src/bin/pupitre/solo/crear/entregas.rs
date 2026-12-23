@@ -1,5 +1,6 @@
 //! La copia temporal pertenece a quien revisa. Los discos entregados se conservan.
 use super::*;
+pub(in crate::solo) mod peticiones;
 use sesion::consultas::{filas, ve_entrega};
 
 #[derive(serde::Deserialize)]
@@ -188,12 +189,7 @@ pub(super) fn copiar(
 }
 
 fn peticion(c: &Contexto<'_>, id: &str) -> Result<Option<Value>, Error> {
-    let q = filas(
-        c.bd,
-        "SELECT titulo,tipo,valor,autor,categoria FROM maquinas_pedidas WHERE id=?",
-        [id],
-    )?
-    .pop();
+    let q = filas(c.bd, "SELECT * FROM maquinas_pedidas WHERE id=?", [id])?.pop();
     if let Some(q) = q
         && ve_entrega(c.bd, c.persona, &q)?
     {

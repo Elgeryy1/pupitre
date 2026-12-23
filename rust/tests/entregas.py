@@ -167,3 +167,50 @@ async def retirar(cliente):
     async with portales(en_curso) as (_,original,datos,sesiones):
         async with rust(datos) as base:
             await igual(cliente,original,base,sesiones,"docente","DELETE",peticion+"?maquinas=1",estado=409)
+
+
+async def peticiones(cliente):
+    import time
+    def grupos(a):
+        preparar(a)
+        for i in ("d","oculto","baja"):
+            a.hacer("INSERT INTO despliegues(id,nombre,dueno,categoria,creado,borrando) VALUES(?,?,2,'general',1,?)",i,i,int(i=="baja"))
+        a.hacer("INSERT INTO codocentes VALUES('d',3)")
+        a.hacer("UPDATE maquinas_pedidas SET cerrada=1,limite=10 WHERE id='000000000001'")
+        a.hacer("UPDATE maquinas_entregadas SET avisada=20 WHERE pedida='000000000001'")
+        a.hacer("INSERT INTO maquinas_turno(pedida,persona,escritorio,por,solicitada,aviso) VALUES('000000000001',4,'e','alumno',1,'fallo')")
+    futuro=int(time.time())+3600
+    nueva=dict(titulo="  Redes   locales ",ambito=dict(tipo="grupo",valor="general/A"),limite=futuro)
+    editar="entregas/000000000001/editar"
+    async with portales(grupos) as (a,original,datos,sesiones):
+        async with rust(datos) as base:
+            async def post(ruta,d,cod=400,rol="docente"):
+                return await igual(cliente,original,base,sesiones,rol,"POST",ruta,d,cod)
+            await post("entregas",nueva,403,"alumno")
+            for mal in (dict(titulo=""),dict(titulo="x"*61),dict(detalle="a"*501),dict(limite=1),dict(limite=True),dict(limite="mañana"),
+                        dict(limite=futuro+733*86400),dict(recoger=1),dict(tardias=None),dict(repetir="sí"),dict(ambito=None),
+                        dict(ambito=dict(tipo="grupo",valor="general/B")),dict(limite=None,tardias=True),dict(limite=None,recoger=True)):
+                await post("entregas",{**nueva,**mal})
+            for i,cod,rol in (("oculto",404,"docente"),("baja",409,"admin"),("no",404,"admin")):
+                await post("entregas",{**nueva,"ambito":dict(tipo="despliegue",valor=i)},cod,rol)
+            await post(editar.replace("1/","2/"),{},404)
+            await post(editar,{},403,"alumno")
+            await post(editar,dict(limite=11))
+            await post(editar,dict(titulo=" Antes ",limite=10),200)
+            await post(editar,dict(limite=futuro,recoger=True,conservar=True,detalle="  Revisa   el DNS  "),200)
+            await post(editar,dict(limite=None))
+            for d in (nueva,{**nueva,"ambito":dict(tipo="despliegue",valor="d"),"limite":None,"repetir":False}):
+                for url in (original,base):
+                    h={"Origin":url,"Cookie":"vdi_sesion="+sesiones["docente"]}
+                    async with cliente.post(url+"/api/entregas",headers=h,json=d) as r:
+                        x=await r.json()
+                        assert r.status==201 and re.fullmatch("[0-9a-f]{12}",x.pop("id")) and x=={"bytes":0,"cabe":True},x
+        async with rust(datos):
+            pass
+        with closing(sqlite3.connect(datos/"portal.db")) as db:
+            assert registro(db)==registro(a.db),(registro(db),registro(a.db))
+            for sql in ("SELECT titulo,detalle,autor,tipo,valor,para,categoria,limite,tardias,repetir,recoger,cerrada,conservar IS NOT NULL FROM maquinas_pedidas ORDER BY rowid",
+                        "SELECT avisada FROM maquinas_entregadas ORDER BY id","SELECT * FROM maquinas_turno"):
+                assert db.execute(sql).fetchall()==[tuple(r) for r in a.db.execute(sql)],sql
+            assert not db.execute("SELECT * FROM maquinas_turno").fetchall()
+            assert db.execute("SELECT cerrada,conservar FROM maquinas_pedidas WHERE id='000000000001'").fetchone()[1]>0

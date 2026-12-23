@@ -60,19 +60,7 @@ pub(in crate::solo) fn gestionar(c: &mut Contexto<'_>, borrar: bool) -> Result<C
 
 fn textos(d: &Value) -> Result<(String, String), String> {
     let nombre = claves::texto(d, "nombre", "el nombre del medio", 60)?;
-    let vacio = match &d["detalle"] {
-        Value::Null | Value::Bool(false) => true,
-        Value::Number(n) => n.as_f64() == Some(0.),
-        Value::String(s) => s.trim().is_empty(),
-        Value::Array(a) => a.is_empty(),
-        Value::Object(o) => o.is_empty(),
-        _ => false,
-    };
-    let detalle = if vacio {
-        String::new()
-    } else {
-        claves::texto(d, "detalle", "la descripción", 255)?
-    };
+    let detalle = claves::opcional(d, "detalle", "la descripción", 255)?;
     Ok((nombre, detalle))
 }
 

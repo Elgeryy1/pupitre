@@ -205,3 +205,19 @@ impl PortalSolo {
         })
     }
 }
+
+pub(super) fn opcional(d: &Value, campo: &str, nombre: &str, max: usize) -> Result<String, String> {
+    let vacio = match &d[campo] {
+        Value::Null | Value::Bool(false) => true,
+        Value::Number(n) => n.as_f64() == Some(0.),
+        Value::String(s) => s.trim().is_empty(),
+        Value::Array(a) => a.is_empty(),
+        Value::Object(o) => o.is_empty(),
+        _ => false,
+    };
+    if vacio {
+        Ok(String::new())
+    } else {
+        texto(d, campo, nombre, max)
+    }
+}
