@@ -1,4 +1,4 @@
-import { alMenos, api, app, avisar, boton, cinta, confirmar, cuadro, datos, descargar, dialogo, ganchos, h, intentar, pedir, pintar, redondo, yo } from "../nucleo.js";
+import { alMenos, api, app, avisar, boton, cinta, confirmar, cuadro, datos, descargar, dialogo, ganchos, h, intentar, llano, pedir, pintar, redondo, yo } from "../nucleo.js";
 import { VIVO, abrir, chapa, clase, color, hacer, imagen } from "../app.js";
 import { icono } from "../dibujos.js";
 import { verEmision } from "./emision.js";
@@ -54,7 +54,7 @@ function puesto(e, a, fija) {
   const vivo = VIVO.includes(e.estado), listo = e.estado === "listo", ayuda = datos.ayudas.find((x) => x.escritorio === e.id), controla = e.dentro?.find((x) => ["controlar", "asistente"].includes(x.modo));
   const m = datos.muestras.find((x) => x.escritorio === e.id);
   return h("article", { class: `puesto c${color(e)}${ayuda ? " llama" : ""}${fija ? " fija" : ""}` },
-    h("div", { class: "visor" }, fija ? fijadas.get(e.id).nodo : imagen(e), vivo && h("button", { class: "toca", "aria-label": "Mirar la pantalla de " + e.dueno_nombre, title: "Mirar", onclick: () => mirar(e) }),
+    h("div", { class: "visor" }, fija ? fijadas.get(e.id).nodo : imagen(e), vivo && h("button", { class: "toca", "data-k": "mira" + e.id, "aria-label": "Mirar la pantalla de " + e.dueno_nombre, title: "Mirar", onclick: () => mirar(e) }),
       (ayuda || m || controla) && h("div", { class: "senales" }, ayuda && h("span", { class: "senal" }, icono("mano"), "Pide ayuda"), m && h("span", { class: "senal" }, icono("mostrar"), "A la vista de todos"), controla && h("span", { class: "senal" }, icono("puntero"), controla.modo === "asistente" ? "IA de " + controla.nombre : controla.nombre))),
     h("div", { class: "nombre" }, h("span", { class: "quien" }, e.dueno_nombre), e.oculto ? h("span", { class: "chapa" }, "Oculto") : !listo ? chapa(e) : h("span", { class: "chapa" + (e.en_uso ? " listo" : ""), title: e.en_uso ? "Tiene su escritorio abierto" : "El escritorio está en marcha, pero no lo tiene abierto" }, e.en_uso ? "Dentro" : "Sin abrir")),
     h("div", { class: "botones" }, vivo ? [redondo("ojo", "Mirar", () => mirar(e)), redondo("puntero", "Controlar", () => controlar(e))] : redondo("iniciar", "Iniciar", () => hacer(e, "encender")),
@@ -63,14 +63,34 @@ function puesto(e, a, fija) {
 }
 const porGrupo = (l) => { const g = new Map(); for (const e of l) g.set(e.grupo, [...(g.get(e.grupo) || []), e]); return [...g]; };
 
+// Buscar y filtrar solo cambia lo que se ve. «Atención», «Mensaje» y «Mostrar» siguen siendo para todo el grupo.
+let texto = "", filtro = "";
+const pideAyuda = (e) => datos.ayudas.some((x) => x.escritorio === e.id);
+const FILTROS = { "": ["Todas", "aula", () => true], dentro: ["Dentro", "personas", (e) => e.estado === "listo" && e.en_uso], fuera: ["En marcha, sin abrir", "ojo", (e) => e.estado === "listo" && !e.en_uso], quieto: ["Parados", "parar", (e) => !VIVO.includes(e.estado)], ayuda: ["Piden ayuda", "mano", pideAyuda] };
+const menuFiltro = (l) => h("details", { class: "menu filtros", "data-k": "filtros" }, h("summary", { class: "boton suave" }, icono("filtro"), filtro ? FILTROS[filtro][0] : "Filtros", icono("baja")), h("div", { role: "radiogroup", "aria-label": "Qué pantallas se ven" },
+  Object.entries(FILTROS).map(([k, [t, i, f]]) => h("label", {}, h("input", { type: "radio", name: "filtro-aula", "data-k": "f-" + k, checked: k === filtro, onchange: () => { filtro = k; pintar(true); } }), icono(i), h("span", {}, t), h("small", {}, String(l.filter(f).length))))));
+// Con las flechas se pasa de una pantalla a otra; Intro la abre.
+document.addEventListener("keydown", (ev) => {
+  const paso = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[ev.key], este = ev.target.closest?.(".puesto button.toca");
+  if (!paso || !este || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey) return;
+  const l = [...app.querySelectorAll(".puesto button.toca")], c = (x) => { const r = x.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, [x0, y0] = c(este);
+  let otro = l[l.indexOf(este) + paso];
+  if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {      // la más cercana de la fila de arriba o de abajo
+    const fila = l.map((b) => [b, ...c(b)]).filter(([, , y]) => (y - y0) * paso > 5);
+    otro = fila.sort((a, b) => (a[2] - b[2]) * paso || Math.abs(a[1] - x0) - Math.abs(b[1] - x0))[0]?.[0];
+  }
+  ev.preventDefault(); if (otro) { otro.focus({ preventScroll: true }); otro.closest(".puesto").scrollIntoView({ block: "nearest" }); }
+});
+
 function verAula() {
   const todos = delAlumnado(), a = actual(), l = todos.filter((e) => dentro(a, e)), n = l.filter((e) => e.estado === "listo").length, sin = !a && { disabled: true, title: "Elige antes un grupo o un despliegue" };
   const cabeza = cinta("Aula en vivo", "Todas las pantallas de la clase a la vez");
   if (!todos.length) return [cabeza, h("div", { class: "caja vacio" }, h("h2", {}, "Aquí verás a toda la clase"), h("p", { class: "tenue" }, "Prepara una clase y aparecerán todas sus pantallas a la vez."), boton("clase", "Preparar una clase", null, clase))];
   const { tipo, valor } = a ? partir(a) : {}, bloqueo = datos.bloqueos.find((b) => b.ambito.valor === valor), mios = datos.escritorios.filter((e) => e.dueno === yo.id && e.estado === "listo");
-  const fijas = l.filter((e) => fijadas.has(e.id));
+  const fijas = l.filter((e) => fijadas.has(e.id)), busca = llano(texto.trim()), ven = l.filter((e) => FILTROS[filtro][2](e) && llano([e.dueno_nombre, e.nombre, e.grupo].join(" ")).includes(busca));
   return [cabeza, h("div", { class: "util" }, h("div", { class: "elige" }, elegirAmbito(a, (v) => { fijarAmbito(v || "todo"); pintar(true); }, "Toda mi clase")),
     h("div", { class: "segmentos", role: "group", "aria-label": "Tamaño de las pantallas" }, [["s", "Pequeñas"], ["m", "Medianas"], ["l", "Grandes"]].map(([k, t]) => h("button", { "aria-pressed": String(k === tamano), "aria-label": "Pantallas " + t.toLowerCase(), title: t, "data-k": "t" + k, onclick: () => { tamano = k; localStorage.setItem("aula-tamano", k); pintar(true); } }, k.toUpperCase()))),
+    h("div", { class: "busca" }, icono("buscar"), h("input", { type: "search", "aria-label": "Buscar en el aula", placeholder: "Buscar", "data-k": "busca", value: texto, oninput: (ev) => { texto = ev.target.value; pintar(true); } }), !texto && h("kbd", { "aria-hidden": "true" }, "/")), menuFiltro(l),
     h("span", { class: "tenue" }, `${n} de ${l.length} en marcha`), h("span", { class: "hueco" }),
     bloqueo ? boton("candado", "Soltar", "fuerte", () => intentar(() => api("aula/soltar", "POST", { id: bloqueo.id })), { "data-k": "bloquea" })
       : boton("candado", "Atención", "suave", () => intentar(() => api("aula/bloquear", "POST", { ambito: { tipo, valor } }), "Clase parada: el alumnado ve tu aviso y no puede teclear."), { "data-k": "bloquea", title: "Para el teclado y el ratón de toda la clase", ...sin }),
@@ -80,7 +100,8 @@ function verAula() {
     h("button", { class: "suave cuadro", "aria-label": "Pantalla completa", title: "Pantalla completa", onclick: () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen() }, icono("abrir"))),
   h("p", { class: "nota guia" }, "Al entrar en una pantalla solo miras. El alumnado sabe siempre que puedes verla, y ve tu nombre mientras estás dentro."),
   fijas.length > 0 && h("section", { class: "grupo" }, h("div", { class: "titular" }, h("h2", { class: "llano" }, "Fijadas")), h("div", { class: "aula t-l" }, fijas.map((e) => puesto(e, a, true)))),
-  porGrupo(l).map(([g, es]) => h("section", { class: `grupo c${color(es[0])}` }, h("div", { class: "titular" }, h("h2", {}, g || "Sin grupo")), h("div", { class: "aula t-" + tamano }, es.filter((e) => !fijadas.has(e.id)).map((e) => puesto(e, a)))))];
+  l.length > 0 && !ven.length && h("div", { class: "caja vacio" }, h("h2", {}, filtro === "ayuda" && !busca ? "Nadie pide ayuda" : "Nada coincide"), h("button", { class: "suave", onclick: () => { texto = filtro = ""; pintar(true); } }, "Ver todas las pantallas")),
+  porGrupo(ven.filter((e) => !fijadas.has(e.id))).map(([g, es]) => h("section", { class: `grupo c${color(es[0])}` }, h("div", { class: "titular" }, h("h2", {}, g || "Sin grupo")), h("div", { class: "aula t-" + tamano }, es.map((e) => puesto(e, a)))))];
 }
 
 // Encima de cualquier vista: lo que no se puede olvidar
