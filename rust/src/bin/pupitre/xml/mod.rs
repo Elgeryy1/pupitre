@@ -64,34 +64,17 @@ fn hijo<'a>(p: &'a mut Element, k: &str) -> Result<&'a mut Element, Error> {
     p.get_mut_child(k)
         .ok_or_else(|| format!("Falta {k} en el XML de serie.").into())
 }
-/// Python busca los discos por su nombre en el almacén, que no admite carpetas. Aquí nada cambia de carpeta ni se queda en ella.
-fn ruta(s: &str) -> bool {
-    s.strip_prefix('/')
-        .is_some_and(|r| r.split('/').all(|p| !matches!(p, "" | "." | "..")))
-        && !s.contains(char::is_control)
-}
 
 impl Equipo {
     fn windows(&self) -> bool {
         self.so.starts_with("win")
-    }
-    /// Todas las que acaban en la definición. Vacías, las opcionales no cuentan.
-    fn rutas(&self) -> impl Iterator<Item = &str> {
-        let uefi = self.firmware != "bios";
-        [&self.base, &self.disco2, &self.codigo]
-            .into_iter()
-            .filter_map(|r| r.as_deref().filter(|r| !r.is_empty()))
-            .chain(self.nvram.as_deref().filter(|_| uefi))
-            .chain(self.preparar.as_deref())
-            .chain(self.medios.iter().map(|m| m.1.as_str()))
-            .chain([self.disco.as_str()])
     }
     fn revisar(&self) -> Result<(), Error> {
         uuid::Uuid::parse_str(&self.uuid)?;
         if self.uuid.len() != 36
             || self.cpu == 0
             || self.ram == 0
-            || !self.rutas().all(ruta)
+            || self.disco.is_empty()
             || !matches!(
                 self.so.as_str(),
                 "" | "linux" | "win10" | "win11" | "winserver"
@@ -265,12 +248,7 @@ impl Equipo {
             &mut datos,
             EmitterConfig::new().write_document_declaration(false),
         )?;
-        let xml = String::from_utf8(datos)?;
-        // El escritor escapa las marcas, pero deja pasar lo que ningún lector de XML admite.
-        if !xml.chars().all(::xml::common::is_xml10_char) {
-            return Err("Hay caracteres que no se pueden usar.".into());
-        }
-        Ok(xml)
+        Ok(String::from_utf8(datos)?)
     }
 }
 
