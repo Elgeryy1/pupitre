@@ -1,9 +1,11 @@
 //! Entrada HTTP de Pupitre.
 mod archivos;
+mod copias_cli;
 mod escritura;
 mod motor;
 mod paso_https;
 mod proxy;
+mod rescate;
 mod sesion;
 pub mod solo;
 mod tls_externo;
@@ -163,6 +165,20 @@ async fn main() -> Result<(), Error> {
         return match orden.as_str() {
             "xml" => xml::procesar(),
             "motor" => motor::consultar(env::args().skip(2).collect()),
+            "rescate" => match rescate::ejecutar(env::args().skip(2).collect()) {
+                Ok(()) => Ok(()),
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            },
+            "copias" => match copias_cli::ejecutar(env::args().skip(2).collect()) {
+                Ok(()) => Ok(()),
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            },
             _ => Err("Orden no válida.".into()),
         };
     }

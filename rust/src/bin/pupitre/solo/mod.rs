@@ -30,7 +30,7 @@ mod claves_firma;
 mod compartir_entradas;
 mod config_proveedor;
 mod configuracion_acceso;
-mod copias;
+pub(crate) mod copias;
 mod correo_smtp;
 mod crear;
 mod cuenta;

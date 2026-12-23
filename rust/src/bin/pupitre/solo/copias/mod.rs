@@ -15,7 +15,7 @@ use std::{
     },
     time::Instant,
 };
-mod formato;
+pub(crate) mod formato;
 mod hacer;
 mod recuperar;
 mod sitios;
@@ -28,7 +28,7 @@ const DESCONECTADA: &str = "La carpeta de copias no está conectada. Comprueba q
 
 /// `Problema` se enseña tal cual. Lo interno solo va al registro del servicio.
 #[derive(Debug)]
-enum Fallo {
+pub(crate) enum Fallo {
     Parada,
     Problema(StatusCode, String),
     Interno(Error),

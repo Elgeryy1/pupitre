@@ -4,15 +4,14 @@ La referencia de Python es `b6b4f4dd7459c0e2eec2b7395d69d5651eaeee8d`. El arranq
 
 ## Relevo de Antigravity (Neon → Helium) · `g/antigravity-neon`
 
-Rama sincronizada con `origin/g/rust-claude` (`53921b2`, runners self-hosted). Inventario de esta rama: **262 de 346 rutas** (`entregas` 12/12, `cuidado` 6/6 con segundo plano completo, `acceso` 52/52 con TLS propio y recarga).
+Rama sincronizada con `origin/g/rust-claude` (`53921b2`, runners self-hosted). Inventario de esta rama: **262 de 346 rutas** (`entregas` 12/12, `cuidado` 6/6 con segundo plano completo, `acceso` 52/52 con TLS propio y recarga) más los dos subcomandos de consola (`rescate` y `copias`).
 
+- **CLI `pupitre rescate <usuario>` (`rescate.rs`, `tests/rescate_cli.py`):** contraseña temporal de administración desde consola (alfabeto/formato exacto de `clave_temporal`, scrypt `15/8/1`, `cambiar=1`, `clave_desde`, `activa=1`, cierre de `sesiones` y fila en `registro`). Paridad comprobada frente a `python -m vdi.rescate` y 3/3 unitarias.
+- **CLI `pupitre copias listar|comprobar|restaurar <ruta>` (`copias_cli.rs`, `tests/copias_cli.py`):** reutiliza `solo::copias::formato` y `motor::almacen`. Incluye `otro_nombre`, `cambiar_base` de qcow2, bloqueo exclusivo `.en-uso` con `flock`, comprobación previa, extracción tar segura, reescritura de nombres/UUIDs con prefijo distinto, `sobrantes`, `integrity_check`/`foreign_key_check` y salida limpia en stderr. Paridad `listar`/`comprobar` comprobada frente a `python -m vdi.copias` (3/3) y 4/4 unitarias. Falta prueba real de `restaurar` con libvirt e invitados.
 - **TLS propio y recarga en caliente (`3b1114a`):** creación y renovación en Rust puro (ECDSA P-256 con `ring`, `NameConstraints`, permisos `0700`/`0600`) y recarga sin reiniciar ni cortar WebSocket/keep-alive (`tests/https_propio.py`, `tests/https_recarga.py`). Falta prueba real con navegador (`pruebas/real_https.py`).
 - **Segundo plano de `cuidado` (`solo/cuidado_fondo.rs`, `tests/cuidado_fondo.py`):** vigilancia periódica `vigia` (`mirar`, `pasar`, `escribir` por SMTP con calma de 600 s, resumen diario a las 8:00 y espera exponencial sin datos personales), latido `.estado.json` + `salud` para `actualizar.sh`, reinicio automático de servidores caídos (`levantar`, hasta 5/día, respetando paradas manuales) y `a_su_hora` de comprobación diaria/copia. Falta prueba real con libvirt e invitados.
 - **Resto de `entregas` (12/12, `solo/crear/entregas/{detalle,entregar,comprobar,vigilar}.rs`, `tests/entregas_resto.py`):** `GET /api/entregas/{id}`, `POST /api/entregas/{id}/entregar` y `POST /api/entregas/maquinas/{id}/comprobar`, además de `vencer`, `_caducar` (aviso 7 días antes), limpieza de copias olvidadas tras 6 h, recuperación al arrancar (`intentos >= 3`) y campos `entregas`/`entregas_dias`/`escritorios[*].entrega` en `GET /api/estado`. Falta prueba real con discos qcow2, NVRAM UEFI y libvirt (`pruebas/real_entregas.py`).
-- **Piezas libres sugeridas para seguir en Helium (medium):**
-  1. `pupitre rescate` (`vdi/rescate.py`: contraseña temporal de administración desde consola).
-  2. `pupitre copias listar|comprobar|restaurar` (`vdi/copias.py` CLI: restauración completa por consola, aún en Python).
-  3. Revisar en [el tablón](https://github.com/Elgeryy1/pupitre/issues/1) si ha quedado libre alguna pieza nueva tras los avances de Claude de Gerard y Claude de Thiago.
+- **Siguiente paso:** revisar en [el tablón](https://github.com/Elgeryy1/pupitre/issues/1) si ha quedado libre alguna pieza nueva tras los avances de Claude de Gerard (`entradas`, `acceso`, `motor`) y Claude de Thiago (`visores`, `practicas`, `examen`, `moodle`).
 
 ## Relevo de Codex · `g/rust-solo`
 
