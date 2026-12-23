@@ -15,6 +15,9 @@ use std::{
 };
 
 const AUN_NO: &str = "Este cambio aún no se puede hacer con el motor real.";
+/// Falta su guion: la plantilla llevaría la identidad del original.
+pub(super) const SIN_WINDOWS: &str =
+    "Este servidor aún no puede preparar un Windows para copiarlo. No se ha cambiado nada.";
 
 /// Un cambio en libvirt.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,6 +36,8 @@ pub(super) enum Obra {
     Borrar(String),
     BorrarBase(String),
     // Antes de confirmar
+    /// Con la máquina encendida: lo hace su agente.
+    SinIdentidad(String),
     /// Vuelve cuando ya está parada.
     Parar {
         uuid: String,
@@ -55,6 +60,7 @@ impl Obra {
             | Self::Forzar(uuid)
             | Self::Reiniciar { uuid, .. }
             | Self::Parar { uuid, .. }
+            | Self::SinIdentidad(uuid)
             | Self::Tpm(uuid) => uuid,
             Self::Borrar(n)
             | Self::BorrarBase(n)
@@ -98,6 +104,8 @@ pub enum Que {
     /// Un punto de recuperación nuevo: su número, su nombre y quién lo guarda.
     Guardar(String, String, Option<i64>),
     Volver(String),
+    /// Una plantilla nueva o una versión.
+    Plantilla(super::plantillas::Guardado),
 }
 
 #[derive(Clone)]
@@ -285,7 +293,10 @@ impl Motor for Real {
         self.antes(Obra::Copia(origen.into(), nuevo.into()))
     }
     fn sin_identidad(&mut self, uuid: &str, windows: bool) -> Result<(), Error> {
-        self.kvm.sin_identidad(uuid, windows)
+        if windows {
+            return Err(SIN_WINDOWS.into());
+        }
+        self.antes(Obra::SinIdentidad(uuid.into()))
     }
     fn propio(&self, nombre: &str) -> bool {
         self.kvm.propio(nombre)
@@ -402,6 +413,7 @@ reparte! {
     fn disco_vacio(&mut; nombre: &str, gib: i64) -> Res<()>;
     fn copiar_capa(&mut; origen: &str, nuevo: &str) -> Res<()>;
     fn copiar_disco(&mut; origen: &str, nuevo: &str) -> Res<()>;
+    fn copiar_vars(&mut; origen: &str, nuevo: &str) -> Res<()>;
     fn sin_identidad(&mut; uuid: &str, windows: bool) -> Res<()>;
     fn propio(&; nombre: &str) -> bool;
     fn existe_disco(&; nombre: &str) -> Res<bool>;

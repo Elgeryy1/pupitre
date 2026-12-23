@@ -1,0 +1,399 @@
+//! Guardar y publicar plantillas con el motor real, sobre el libvirt de mentira y `qemu-img`: el controlador de pruebas no copia discos.
+use super::*;
+use crate::motor::real::Ensayo;
+use std::{path::PathBuf, process::Command};
+
+const DISCO: &str = "vdi-e.qcow2";
+const VARS: &str = "vdi-e-vars.fd";
+
+struct Prueba {
+    p: Arc<PortalSolo>,
+    x: Ensayo,
+    t: tempfile::TempDir,
+}
+/// El agente acepta el guion y termina bien.
+fn limpia() -> Value {
+    json!([{"bien":{"return":{"pid":7}}},{"bien":{"return":{"exited":true,"exitcode":0}}}])
+}
+fn imagen(args: &[&str]) -> Result<String, Error> {
+    let r = Command::new("qemu-img").args(args).output()?;
+    if !r.status.success() {
+        return Err(String::from_utf8_lossy(&r.stderr).into_owned().into());
+    }
+    Ok(String::from_utf8(r.stdout)?)
+}
+impl Prueba {
+    /// Un escritorio sin sistema declarado, con UEFI, en marcha y con lo suyo en una capa sobre su plantilla.
+    fn nueva(responde: Value) -> Result<Self, Error> {
+        let t = tempfile::tempdir()?;
+        let (datos, pozo) = (t.path().join("datos"), t.path().join("pozo"));
+        std::fs::create_dir(&datos)?;
+        std::fs::create_dir(&pozo)?;
+        let ruta = |n: &str| pozo.join(n).to_string_lossy().into_owned();
+        let crudo = t.path().join("crudo").to_string_lossy().into_owned();
+        std::fs::write(&crudo, vec![0x5a; 1 << 20])?;
+        imagen(&["convert", "-O", "qcow2", &crudo, &ruta("vdi-base")])?;
+        let (base, disco) = (ruta("vdi-base"), ruta(DISCO));
+        imagen(&["create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", &base, &disco])?;
+        std::fs::write(pozo.join(VARS), [7; 9000])?;
+        let hecho = Command::new("python3")
+            .args(["-B", "tests/esquema.py"])
+            .arg(&datos)
+            .status()?;
+        assert!(hecho.success());
+        let bd = Connection::open(datos.join("portal.db"))?;
+        bd.pragma_update(None, "application_id", 0x5055_5054)?;
+        bd.execute_batch(&format!(
+            "DELETE FROM sobrantes;
+            UPDATE plantillas SET volumen='vdi-base',dueno=1 WHERE id='base';
+            UPDATE escritorios SET estado='listo',volumen='{DISCO}',so='',firmware='uefi',nvram='{VARS}',encendido=1,tocado=1,edita='base';
+            INSERT INTO usos(escritorio,titulo,persona,usuario,nombre,rol,grupo,categoria,ram,cpu,desde,hasta) VALUES('e','E',1,'ana','Ana','docente','A','general',1024,1,1,1);"
+        ))?;
+        drop(bd);
+        let p = PortalSolo::abrir(&datos.join("portal.db"), || Ok(None))?;
+        let x = Ensayo::nuevo(&pozo.to_string_lossy(), "u", DISCO, responde)?;
+        let real = Real::nuevo(x.kvm.clone())?;
+        p.estado()?.motor = Central::Real(Box::new(real));
+        x.apuntado();
+        Ok(Self {
+            p: Arc::new(p),
+            x,
+            t,
+        })
+    }
+    fn ruta(&self, n: &str) -> PathBuf {
+        self.t.path().join("pozo").join(n)
+    }
+    /// Un puerto de una red de prácticas, que se suelta al parar.
+    fn enchufar(&self) -> Result<(), Error> {
+        self.sql("INSERT INTO enchufes VALUES(20001,'e',1,'52:54:00:00:00:01')")
+    }
+    /// Lo que haría la petición, hasta confirmarla.
+    fn pedir(
+        &self,
+        hacer: fn(&mut Contexto<'_>) -> Result<Cambio, Error>,
+    ) -> Result<StatusCode, Error> {
+        let mut e = self.p.estado()?;
+        let Estado {
+            bd,
+            motor,
+            equipos,
+            aula,
+            ..
+        } = &mut *e;
+        let mut copia = motor.clone();
+        let r = bd.a_la_vez(|bd| {
+            hacer(&mut Contexto {
+                bd,
+                persona: &Persona {
+                    id: 1,
+                    categoria: "general".into(),
+                    rol: Rol::Docente,
+                },
+                datos: &json!({"escritorio":"e","nombre":"Con GIMP"}),
+                uri: &"/api/discos/e/publicar".parse()?,
+                camino: &["discos", "e", "publicar"],
+                ahora: 2.,
+                huella: "",
+                ip: "127.0.0.1".parse()?,
+                seguro: false,
+                ficha_https: None,
+                fallo_correo: 0.,
+                motor: &mut copia,
+                equipos,
+                aula,
+                temporales: &[],
+            })
+        })?;
+        *motor = copia;
+        Ok(r.respuesta.status())
+    }
+    fn guardar(&self) -> Result<StatusCode, Error> {
+        self.pedir(alta_plantilla::guardar)
+    }
+    fn publicar(&self) -> Result<StatusCode, Error> {
+        self.pedir(plantillas::publicar)
+    }
+    fn uno<T: rusqlite::types::FromSql>(&self, sql: &str) -> Result<T, Error> {
+        Ok(self
+            .p
+            .estado()?
+            .bd
+            .0
+            .query_row(&format!("SELECT {sql}"), [], |f| f.get(0))?)
+    }
+    fn sql(&self, sql: &str) -> Result<(), Error> {
+        Ok(self.p.estado()?.bd.0.execute_batch(sql)?)
+    }
+    /// Lanza la faena pendiente y espera a que termine.
+    fn faena(&self) -> Result<(String, String), Error> {
+        self.p
+            .empezar_faenas(&Arc::default(), &Arc::<Mutex<usize>>::default())?;
+        let inicio = Instant::now();
+        while self.uno::<String>("estado FROM escritorios")? == "guardando"
+            || self.p.real()?.ocupado("u")
+        {
+            assert!(inicio.elapsed() < Duration::from_secs(30), "no termina");
+            thread::sleep(Duration::from_millis(20));
+        }
+        Ok((
+            self.uno("estado FROM escritorios")?,
+            self.uno("aviso FROM escritorios")?,
+        ))
+    }
+    /// La copia no depende de nadie y dice lo mismo. Las variables, byte a byte.
+    fn copiado(&self, volumen: &str, nvram: &str) -> Result<(), Error> {
+        let (nuevo, viejo) = (self.ruta(volumen), self.ruta(DISCO));
+        let (nuevo, viejo) = (nuevo.to_string_lossy(), viejo.to_string_lossy());
+        imagen(&["compare", &nuevo, &viejo])?;
+        let info: Value = serde_json::from_str(&imagen(&["info", "--output=json", &nuevo])?)?;
+        assert!(info.get("backing-filename").is_none(), "{info}");
+        assert_eq!(std::fs::read(self.ruta(nvram))?, [7; 9000]);
+        Ok(())
+    }
+    /// Todo lo que haya en el almacén y no sea de nadie está en la cola de borrado.
+    fn sin_restos(&self) -> Result<(), Error> {
+        let sql = format!(
+            "SELECT volumen FROM ({} UNION ALL SELECT volumen FROM sobrantes)",
+            motor::REFERENCIAS
+        );
+        let e = self.p.estado()?;
+        let nombrados = e.bd.0.prepare(&sql)?.query_map([], |f| f.get(0))?
+            .collect::<rusqlite::Result<BTreeSet<String>>>()?;
+        for f in std::fs::read_dir(self.ruta(""))? {
+            let n = f?.file_name().to_string_lossy().into_owned();
+            assert!(nombrados.contains(&n), "{n} se ha quedado suelto");
+        }
+        Ok(())
+    }
+    fn igual_que_antes(&self) -> Result<(), Error> {
+        assert_eq!(self.uno::<i64>("count(*) FROM plantillas WHERE nombre='Con GIMP'")?, 0);
+        assert_eq!(self.uno::<String>("volumen||version||estado FROM plantillas WHERE id='base'")?, "vdi-base1lista");
+        assert_eq!(self.uno::<String>("volumen FROM escritorios")?, DISCO);
+        assert_eq!(self.uno::<i64>("count(*) FROM usos WHERE abierto=1")?, 0);
+        self.sin_restos()
+    }
+}
+
+#[test]
+fn guarda_una_plantilla() -> Result<(), Error> {
+    let x = Prueba::nueva(limpia())?;
+    assert_eq!(x.guardar()?, StatusCode::ACCEPTED);
+    // Aceptado y sin tocar nada: falta la faena.
+    assert_eq!(x.uno::<String>("estado FROM escritorios")?, "guardando");
+    assert_eq!(x.uno::<String>("estado FROM plantillas WHERE nombre='Con GIMP'")?, "guardando");
+    assert_eq!(x.x.apuntado(), (vec![], vec![]));
+    assert_eq!(x.guardar()?, StatusCode::CONFLICT);
+    assert_eq!(x.publicar()?, StatusCode::CONFLICT);
+    assert_eq!(x.faena()?, ("apagado".into(), String::new()));
+    let (ordenes, _) = x.x.apuntado();
+    assert!(ordenes[0].contains("machine-id") && ordenes.len() == 3, "{ordenes:?}");
+    assert!(ordenes[2].starts_with(r#"["apagar""#), "{ordenes:?}");
+    let de = |k: &str| x.uno::<String>(&format!("{k} FROM plantillas WHERE nombre='Con GIMP' AND estado='lista' AND version=1"));
+    x.copiado(&de("volumen")?, &de("nvram")?)?;
+    let equipo: Value = serde_json::from_str(&de("equipo")?)?;
+    assert_eq!((&equipo["firmware"], &equipo["so"]), (&json!("uefi"), &json!("")));
+    assert_eq!(x.uno::<i64>("count(*) FROM sobrantes")?, 0);
+    assert_eq!(x.uno::<i64>("count(*) FROM usos WHERE abierto=1")?, 0);
+    assert_eq!(x.uno::<Option<f64>>("encendido FROM escritorios")?, None);
+    x.sin_restos()
+}
+
+#[test]
+fn publica_una_version() -> Result<(), Error> {
+    let x = Prueba::nueva(json!([]))?;
+    // Con el sistema declarado no se le pide nada al agente, como en Python.
+    x.sql("UPDATE escritorios SET so='linux'; UPDATE plantillas SET nvram='vdi-vieja-vars.fd' WHERE id='base'")?;
+    std::fs::write(x.ruta("vdi-vieja-vars.fd"), "x")?;
+    assert_eq!(x.publicar()?, StatusCode::ACCEPTED);
+    assert_eq!(x.uno::<String>("volumen FROM plantillas WHERE id='base'")?, "vdi-base");
+    assert_eq!(x.faena()?, ("apagado".into(), String::new()));
+    let (ordenes, _) = x.x.apuntado();
+    assert!(ordenes.len() == 1 && ordenes[0].starts_with(r#"["apagar""#), "{ordenes:?}");
+    let de = |k: &str| x.uno::<String>(&format!("{k} FROM plantillas WHERE id='base' AND version=2"));
+    x.copiado(&de("volumen")?, &de("nvram")?)?;
+    // Lo de antes espera en la cola: el escritorio sigue encima de la versión anterior.
+    assert_eq!(x.uno::<String>("group_concat(volumen) FROM (SELECT volumen FROM sobrantes ORDER BY 1)")?, "vdi-base,vdi-vieja-vars.fd");
+    assert_eq!(x.uno::<Option<f64>>("tocado FROM escritorios")?, None);
+    x.sin_restos()
+}
+
+#[test]
+fn sin_agente_no_se_copia() -> Result<(), Error> {
+    for pedir in [Prueba::guardar, Prueba::publicar] {
+        let x = Prueba::nueva(json!([{"mal":[86,"sin agente"]}]))?;
+        x.enchufar()?;
+        assert_eq!(pedir(&x)?, StatusCode::ACCEPTED);
+        assert_eq!(x.faena()?, ("error".into(), FALLO.into()));
+        let (ordenes, discos) = x.x.apuntado();
+        assert!(ordenes.len() == 1 && discos.is_empty(), "{ordenes:?} {discos:?}");
+        assert_eq!(x.uno::<i64>("count(*) FROM enchufes")?, 1);
+        // Sigue en marcha: la vigilancia lo devuelve a su sitio sin perder el porqué.
+        x.p.conciliar(&mut BTreeMap::new(), false)?;
+        assert_eq!(x.uno::<String>("estado||aviso FROM escritorios")?, format!("arrancando{FALLO}"));
+        x.sql("UPDATE usos SET abierto=0")?;
+        x.igual_que_antes()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn si_no_para_no_se_copia() -> Result<(), Error> {
+    for (pedir, fin) in [
+        (Prueba::guardar as fn(&Prueba) -> _, "La plantilla no se ha guardado."),
+        (Prueba::publicar, "La versión no se ha publicado."),
+    ] {
+        let x = Prueba::nueva(limpia())?;
+        x.x.sorda();
+        assert_eq!(pedir(&x)?, StatusCode::ACCEPTED);
+        let que = x.p.real()?.encargos["e"].que.clone();
+        let Que::Plantilla(g) = &que else {
+            return Err("Falta el encargo.".into());
+        };
+        let e = x.p.guardar_plantilla("e", g, Duration::ZERO).unwrap_err();
+        x.p.faena_fallida("e", "u", "guardando", &que, &e.to_string())?;
+        assert_eq!(
+            x.uno::<String>("estado||aviso FROM escritorios")?,
+            format!("errorEl escritorio no se ha apagado a tiempo. {fin}")
+        );
+        assert!(x.x.apuntado().1.is_empty());
+        x.igual_que_antes()?;
+    }
+    Ok(())
+}
+
+/// El disco ya está copiado y fallan las variables o SQLite: no cambia nada y lo copiado se borra.
+#[test]
+fn un_fallo_al_final_no_deja_restos() -> Result<(), Error> {
+    for (pedir, base) in [
+        (Prueba::guardar as fn(&Prueba) -> _, false),
+        (Prueba::guardar, true),
+        (Prueba::publicar, false),
+        (Prueba::publicar, true),
+    ] {
+        let x = Prueba::nueva(limpia())?;
+        x.enchufar()?;
+        assert_eq!(pedir(&x)?, StatusCode::ACCEPTED);
+        if base {
+            x.sql("CREATE TRIGGER rechazo BEFORE UPDATE ON plantillas BEGIN SELECT RAISE(ABORT,'fallo secreto'); END")?;
+        } else {
+            x.x.fallar_discos(json!({"corte_subida":0}));
+        }
+        assert_eq!(x.faena()?, ("error".into(), FALLO.into()));
+        x.x.fallar_discos(json!({}));
+        let creados = x.x.apuntado().1.iter().filter(|d| d.starts_with("crear")).count();
+        assert_eq!(creados, 2, "disco y variables");
+        assert_eq!(x.uno::<i64>("count(*) FROM enchufes")?, 0);
+        x.igual_que_antes()?;
+        // La limpieza de siempre vacía la cola.
+        equipo::apagado::limpiar(&mut x.p.estado()?)?;
+        let r = x.p.real()?;
+        while let Some(o) = r.cola.sacar() {
+            x.p.cumplir(&o)?;
+            r.cola.hecha(&o);
+            r.soltar(o.de());
+        }
+        assert_eq!(x.uno::<i64>("count(*) FROM sobrantes")?, 0);
+        assert_eq!(std::fs::read_dir(x.ruta(""))?.count(), 3);
+        assert!(!r.vista.vivos.contains("u"));
+    }
+    Ok(())
+}
+
+#[test]
+fn si_quitan_la_plantilla_no_se_publica() -> Result<(), Error> {
+    let x = Prueba::nueva(limpia())?;
+    assert_eq!(x.publicar()?, StatusCode::ACCEPTED);
+    x.sql("UPDATE plantillas SET estado='papelera' WHERE id='base'")?;
+    assert_eq!(x.faena()?, ("error".into(), plantillas::ELIMINADA.into()));
+    assert_eq!(x.x.apuntado(), (vec![], vec![]));
+    x.sql("UPDATE plantillas SET estado='lista' WHERE id='base'")?;
+    x.igual_que_antes()
+}
+
+/// Su guion no está: se dice al momento, sin tocar la máquina ni el almacén.
+#[test]
+fn windows_todavia_no() -> Result<(), Error> {
+    let x = Prueba::nueva(limpia())?;
+    x.sql("UPDATE escritorios SET so='win11',windows='preparado'")?;
+    for r in [x.guardar()?, x.publicar()?] {
+        assert_eq!(r, StatusCode::CONFLICT);
+    }
+    // Ni aunque llegue a la cola.
+    let g = plantillas::Guardado::nuevo(&x.p.estado()?.motor, "base", false, true);
+    let e = x.p.guardar_plantilla("e", &g, Duration::ZERO).unwrap_err();
+    assert_eq!(e.to_string(), central::SIN_WINDOWS);
+    assert_eq!(x.uno::<String>("estado||aviso FROM escritorios")?, "listo");
+    assert_eq!(x.x.apuntado(), (vec![], vec![]));
+    x.sql("UPDATE usos SET abierto=0")?;
+    x.igual_que_antes()
+}
+
+/// Limpiar la identidad no tiene vuelta atrás: lo que se rechaza antes no llega a tocar la máquina.
+#[test]
+fn un_rechazo_no_toca_la_maquina() -> Result<(), Error> {
+    for pedir in [Prueba::guardar, Prueba::publicar] {
+        // Al pedirlo
+        for sql in ["", "UPDATE escritorios SET estado='apagado'", "UPDATE escritorios SET estado='copiando'"] {
+            let x = Prueba::nueva(limpia())?;
+            x.sql(sql)?;
+            if sql.is_empty() {
+                let mut e = x.p.estado()?;
+                let r = e.motor.real_mut().ok_or("El motor es simulado.")?;
+                Arc::make_mut(&mut r.vista).espacio = (100 << 30, 1 << 30);
+            }
+            assert_eq!(pedir(&x)?, StatusCode::CONFLICT, "{sql}");
+            assert_eq!(x.x.apuntado(), (vec![], vec![]));
+        }
+        // Con una orden aún por salir
+        let x = Prueba::nueva(limpia())?;
+        let reserva = Reserva::nueva(&x.p.real()?, "u");
+        assert_eq!(pedir(&x)?, StatusCode::CONFLICT);
+        drop(reserva);
+        // Entre pedirlo y hacerlo
+        for (sitio, aviso) in [(true, espacio::NO_QUEDA), (false, FALLO)] {
+            let x = Prueba::nueva(limpia())?;
+            assert_eq!(pedir(&x)?, StatusCode::ACCEPTED);
+            if sitio {
+                x.x.fallar_discos(json!({"sin_sitio":1}));
+            } else {
+                std::fs::remove_file(x.ruta(VARS))?;
+            }
+            assert_eq!(x.faena()?, ("error".into(), aviso.into()));
+            assert_eq!(x.x.apuntado(), (vec![], vec![]));
+            assert!(x.p.real()?.kvm.en_marcha()?.contains("u"));
+            x.igual_que_antes()?;
+        }
+    }
+    Ok(())
+}
+
+/// Los mismos pasos, en el mismo orden y para los mismos sistemas que `vdi/servicio.py`.
+#[test]
+fn limpia_cuando_python() -> Result<(), Error> {
+    let r = Command::new("python3")
+        .args(["-B", "tests/identidad_plantilla.py"])
+        .output()?;
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let python: Value = serde_json::from_slice(&r.stdout)?;
+    for (que, pedir) in [("guardar", Prueba::guardar as fn(&Prueba) -> _), ("publicar", Prueba::publicar)] {
+        for so in ["", "linux", "otro"] {
+            let x = Prueba::nueva(limpia())?;
+            x.sql(&format!("UPDATE escritorios SET so='{so}',nvram='',firmware='bios'"))?;
+            assert_eq!(pedir(&x)?, StatusCode::ACCEPTED);
+            assert_eq!(x.faena()?.0, "apagado");
+            let (ordenes, discos) = x.x.apuntado();
+            let mut hecho = vec![];
+            for o in &ordenes {
+                if o.contains("machine-id") {
+                    hecho.push("limpiar");
+                } else if o.starts_with(r#"["apagar""#) {
+                    hecho.push("apagar");
+                }
+            }
+            hecho.extend(discos.iter().map(|_| "copiar"));
+            assert_eq!(json!(hecho), python[que][so], "{que} {so}");
+        }
+    }
+    Ok(())
+}

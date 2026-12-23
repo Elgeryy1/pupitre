@@ -95,6 +95,10 @@ pub trait Motor {
     fn copiar_capa(&mut self, origen: &str, nuevo: &str) -> Result<(), Error>;
     /// Copia completa, sin base debajo: el disco de una versión de plantilla.
     fn copiar_disco(&mut self, origen: &str, nuevo: &str) -> Result<(), Error>;
+    /// Las variables UEFI de una máquina parada, para una plantilla.
+    fn copiar_vars(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
+        self.copiar_capa(origen, nuevo)
+    }
     /// Quita del sistema encendido lo que no se puede repetir en otras máquinas.
     fn sin_identidad(&mut self, uuid: &str, windows: bool) -> Result<(), Error>;
     fn propio(&self, nombre: &str) -> bool;
@@ -357,6 +361,14 @@ impl Motor for Simulado {
     }
     fn copiar_disco(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
         self.copiar_capa(origen, nuevo)?;
+        self.bases.insert(nuevo.into(), String::new());
+        Ok(())
+    }
+    /// Aquí nadie las crea al encender: las de un escritorio nuevo no están en ningún sitio.
+    fn copiar_vars(&mut self, _origen: &str, nuevo: &str) -> Result<(), Error> {
+        if self.esta(nuevo) || !self.propio(nuevo) {
+            return Err("Revisa el archivo de destino.".into());
+        }
         self.bases.insert(nuevo.into(), String::new());
         Ok(())
     }

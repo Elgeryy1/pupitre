@@ -66,6 +66,13 @@ fn paciencia(so: &str) -> Duration {
     Duration::from_secs(if so.is_empty() { 60 } else { 240 })
 }
 
+/// Hasta que termine la copia, ese sitio no es de nadie más.
+fn apartar(k: &Kvm, origen: &str, entera: bool) -> Result<espacio::Hueco<'static>, Error> {
+    let falta = espacio::peso(k, origen, entera)?;
+    let hueco = COPIAS.apartar(k.espacio()?.1, falta);
+    Ok(hueco.ok_or(espacio::NO_QUEDA)?)
+}
+
 /// Una orden a libvirt. Puede tardar: nunca con la base ni el estado cogidos.
 fn hacer(k: &mut Kvm, obra: &Obra, espera: Duration) -> Result<(), Error> {
     match obra {
@@ -81,6 +88,7 @@ fn hacer(k: &mut Kvm, obra: &Obra, espera: Duration) -> Result<(), Error> {
         Obra::Tpm(u) => k.olvidar_tpm(u),
         Obra::Borrar(v) => k.borrar_disco(v),
         Obra::BorrarBase(v) => k.borrar_base(v),
+        Obra::SinIdentidad(u) => k.sin_identidad(u, false),
         Obra::Parar { uuid, forzar } => {
             if *forzar {
                 k.forzar(uuid)?;
@@ -110,19 +118,12 @@ fn hacer(k: &mut Kvm, obra: &Obra, espera: Duration) -> Result<(), Error> {
         }
         Obra::Vacio(v, gib) => k.disco_vacio(v, *gib),
         Obra::Desde(b, v) => k.disco_desde(b, v),
-        Obra::Capa(o, v) | Obra::Copia(o, v) => {
-            let entera = matches!(obra, Obra::Copia(..));
-            let falta = espacio::peso(k, o, entera)?;
-            // Hasta que termine, ese sitio no es de nadie más.
-            let _hueco = COPIAS
-                .apartar(k.espacio()?.1, falta)
-                .ok_or(espacio::NO_QUEDA)?;
-            if entera {
-                k.copiar_disco(o, v)
-            } else {
-                k.copiar_capa(o, v)
-            }
+        Obra::Capa(o, v) => {
+            let _hueco = apartar(k, o, false)?;
+            k.copiar_capa(o, v)
         }
+        // Su sitio se aparta en `guardar_plantilla`, antes de tocar la máquina.
+        Obra::Copia(o, v) => k.copiar_disco(o, v),
         Obra::Ampliar(v, gib) => k.ampliar(v, *gib),
     }
 }
@@ -247,6 +248,7 @@ impl PortalSolo {
             | Obra::Forzar(_)
             | Obra::Reiniciar { .. }
             | Obra::Parar { .. }
+            | Obra::SinIdentidad(_)
             | Obra::Tpm(_) => None,
             _ => Some((o.de(), k.disco(o.de()))),
         };
@@ -403,6 +405,8 @@ impl PortalSolo {
             ("copiando", Que::Volver(punto)) => self.obrar(espera, |bd, m| {
                 discos::restaurar(bd, m, id, Some(punto), ahora)
             }),
+            ("guardando", Que::Plantilla(g)) => self.guardar_plantilla(id, g, espera),
+            ("guardando", _) => Err(plantillas::INTERRUMPIDO.into()),
             // No se sabe qué se estaba copiando: el portal se cerró a la mitad.
             _ => Err("Se interrumpió la copia del disco. No se ha perdido nada: mira sus puntos de recuperación.".into()),
         }?;
@@ -426,18 +430,56 @@ impl PortalSolo {
         *motor = copia;
         Ok(())
     }
+    /// Le quita la identidad, lo para y copia su disco. Hasta que está todo copiado, la plantilla no cambia.
+    fn guardar_plantilla(
+        &self,
+        id: &str,
+        g: &plantillas::Guardado,
+        espera: Duration,
+    ) -> Result<(), Error> {
+        let ahora = segundos()?;
+        // Limpiar la identidad no tiene vuelta atrás: antes, todo lo que puede impedir la copia.
+        let k = self.real()?.kvm;
+        let (volumen, nvram) = plantillas::origen(&self.estado()?.bd.0, id)?;
+        for n in [&volumen, &nvram] {
+            if !n.is_empty() && !k.existe_disco(n)? {
+                return Err("Falta un disco del escritorio.".into());
+            }
+        }
+        let _hueco = apartar(&k, &volumen, true)?;
+        let hecho = self.obrar(espera, |bd, m| plantillas::terminar(bd, m, id, g, ahora));
+        hecho.map_err(|e| {
+            if e.to_string().starts_with("El escritorio no se ha parado") {
+                g.no_para().into()
+            } else {
+                e
+            }
+        })
+    }
     /// Qué se dice cuando no sale. Restaurar y borrar se vuelven a intentar.
-    fn faena_fallida(&self, id: &str, estado: &str, fallo: &str) -> Result<(), Error> {
+    fn faena_fallida(
+        &self,
+        id: &str,
+        uuid: &str,
+        estado: &str,
+        que: &Que,
+        fallo: &str,
+    ) -> Result<(), Error> {
         let publico = [
             "El escritorio no se ha parado",
             "Se interrumpió la copia",
             espacio::NO_QUEDA,
+            plantillas::INTERRUMPIDO,
+            plantillas::NO_PARA,
+            plantillas::ELIMINADA,
+            central::SIN_WINDOWS,
         ];
         let publico = publico.iter().any(|x| fallo.starts_with(x));
         let (nuevo, aviso) = match estado {
             "creando" => ("error", if publico { fallo } else { FALLO }),
             "restaurando" => (estado, "No se ha podido restaurar. Se volverá a intentar."),
             "borrando" => (estado, "No se ha podido eliminar. Se volverá a intentar."),
+            "guardando" => ("error", if publico { fallo } else { FALLO }),
             _ if publico => ("apagado", fallo),
             _ => (
                 "apagado",
@@ -445,11 +487,29 @@ impl PortalSolo {
             ),
         };
         // Si sigue en marcha, la vigilancia lo pone como está.
-        self.estado()?.bd.0.execute(
-            "UPDATE escritorios SET estado=?,aviso=? WHERE id=? AND estado=?",
-            [nuevo, aviso, id, estado],
-        )?;
-        Ok(())
+        let mut e = self.estado()?;
+        let Estado { bd, motor, .. } = &mut *e;
+        let ahora = segundos()?;
+        bd.a_la_vez(|bd| {
+            let suyo = bd.execute(
+                "UPDATE escritorios SET estado=?,aviso=? WHERE id=? AND estado=?",
+                [nuevo, aviso, id, estado],
+            )?;
+            if suyo > 0 && matches!(estado, "guardando" | "copiando") {
+                bd.execute("UPDATE escritorios SET encendido=NULL WHERE id=?", [id])?;
+                bd.execute(
+                    "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",
+                    params![ahora, id],
+                )?;
+                if !motor.en_marcha()?.contains(uuid) {
+                    enchufes::soltar(bd, id)?;
+                }
+            }
+            if let Que::Plantilla(g) = que {
+                g.deshacer(bd, motor)?;
+            }
+            Ok(())
+        })
     }
     fn empezar_faenas(
         self: &Arc<Self>,
@@ -463,7 +523,7 @@ impl PortalSolo {
         };
         let filas = bd
             .0
-            .prepare("SELECT id,uuid,estado,coalesce(so,'') FROM escritorios WHERE estado IN('creando','restaurando','borrando','copiando') ORDER BY rowid")?
+            .prepare("SELECT id,uuid,estado,coalesce(so,'') FROM escritorios WHERE estado IN('creando','restaurando','borrando','copiando','guardando') ORDER BY rowid")?
             .query_map([], |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?, f.get(3)?)))?
             .collect::<rusqlite::Result<Vec<(String, String, String, String)>>>()?;
         r.encargos.retain(|id, _| filas.iter().any(|f| f.0 == *id));
@@ -493,7 +553,7 @@ impl PortalSolo {
                 let hecho = p.faena(&id, &estado, &so, &encargo);
                 if let Err(f) = &hecho {
                     eprintln!("Escritorio {id} ({estado}): {f}");
-                    if let Err(e) = p.faena_fallida(&id, &estado, &f.to_string()) {
+                    if let Err(e) = p.faena_fallida(&id, &uuid, &estado, &encargo.que, &f.to_string()) {
                         eprintln!("No se ha podido avisar de un fallo: {e}");
                     }
                     let mut l = fallidas.lock().unwrap_or_else(PoisonError::into_inner);
@@ -738,6 +798,9 @@ impl PortalSolo {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod guardar;
 
 #[cfg(test)]
 mod pruebas {

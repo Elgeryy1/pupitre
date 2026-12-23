@@ -1015,7 +1015,11 @@ pub(super) mod pruebas {
     }
     impl Pozo for Mentira {
         fn xml(&self) -> Res<String> {
-            let c = escapar(&self.0.carpeta);
+            // En /proc nunca queda sitio.
+            let c = match self.fallo("sin_sitio") {
+                Some(_) => "/proc".into(),
+                None => escapar(&self.0.carpeta),
+            };
             Ok(format!("<pool><target><path>{c}</path></target></pool>"))
         }
         fn nombres(&self) -> Res<Vec<String>> {

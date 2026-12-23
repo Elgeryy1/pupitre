@@ -9,6 +9,8 @@ mod miniatura;
 mod taller;
 /// Lo que usa el portal.
 pub(crate) mod real {
+    #[cfg(test)]
+    pub use super::pruebas::Ensayo;
     pub use super::{kvm::Kvm, taller::ConBase};
 }
 use super::Error;

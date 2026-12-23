@@ -212,9 +212,59 @@ async def altas(cliente):
             assert not (sobran := db.execute("SELECT volumen FROM sobrantes").fetchall()), sobran
 
 
+class SinCopias(Lento):
+    """Tampoco sabe copiar discos: como el controlador de pruebas de libvirt."""
+    def copiar_disco(self, o, n):
+        raise RuntimeError("no se copia")
+
+
+GUARDADO = ("SELECT id,estado,volumen,aviso,generacion,encendido IS NULL FROM escritorios ORDER BY id", "SELECT escritorio,persona,abierto FROM usos ORDER BY n",
+            "SELECT id,nombre,volumen,estado,version,equipo,nvram FROM plantillas ORDER BY id", "SELECT * FROM compartido", "SELECT * FROM sobrantes")
+
+
+async def plantillas(cliente):
+    """Guardar y publicar van a la cola. El disco no se puede copiar: todo queda como en Python cuando falla."""
+    def mas(a):
+        inicio(a)
+        a.hacer("UPDATE plantillas SET dueno=3 WHERE id='base'")
+        a.hacer("INSERT INTO docencia VALUES(3,'A')")
+        a.hacer("UPDATE escritorios SET edita='base',firmware='uefi',nvram='vdi-e-vars.fd' WHERE id='e'")
+        a.hacer("UPDATE escritorios SET dueno=3,creador=3,edita='base' WHERE id='f'")
+    motor = SinCopias()
+    async with portales(mas, motor) as (a, original, datos, sesiones):
+        async with rust(datos) as base:
+            p = Los(cliente, a, original, base, sesiones)
+            guardar = {"escritorio": "e", "nombre": "Con GIMP"}
+            # Lo denegado, igual que siempre.
+            await p.pedir("POST", "plantillas", 403, guardar)
+            await p.pedir("POST", "plantillas", 409, guardar, "docente")
+            await p.pedir("POST", "plantillas", 404, {**guardar, "escritorio": "g"}, "docente")
+            await p.pedir("POST", "discos/e/publicar", 403)
+            await p.pedir("POST", "discos/f/publicar", 409, rol="docente")
+            await p.pedir("POST", "discos/g/publicar", 404, rol="docente")
+            for i, orden in (("e", ("plantillas", 202, guardar)), ("f", ("discos/f/publicar", 202, {}))):
+                await p.pedir("POST", f"escritorios/{i}/encender", rol="docente" if i == "f" else "alumno")
+                await p.esperar(i, "listo")
+                await p.suelto(i, "GET", "plantillas/base/detalle", rol="gestor")
+                await p.pedir("POST", *orden, rol="docente")
+                await p.esperar(i, "error", "No se ha podido completar la operación.")
+                assert a.escritorio(i)["aviso"] == "No se ha podido completar la operación."
+            # Se puede volver a iniciar.
+            await p.suelto("f", "POST", "escritorios/f/encender", rol="docente")
+            await p.esperar("f", "listo")
+            await p.suelto("f", "POST", "escritorios/f/apagar", rol="docente")
+            await p.esperar("f", "apagado")
+            await asyncio.sleep(5)                        # lo que sobra se borra solo
+        with closing(sqlite3.connect(datos / "portal.db")) as db:
+            assert registro(db) == registro(a.db), (registro(db), registro(a.db))
+            for sql in GUARDADO:
+                py, rs = ([tuple(r) for r in x.execute(sql)] for x in (a.db, db))
+                assert py == rs, (sql, py, rs)
+
+
 async def principal():
     async with aiohttp.ClientSession() as c:
-        await {"ordenes": ordenes, "caida": caida, "altas": altas}[sys.argv[2]](c)
+        await {"ordenes": ordenes, "caida": caida, "altas": altas, "plantillas": plantillas}[sys.argv[2]](c)
 
 
 if __name__ == "__main__":
