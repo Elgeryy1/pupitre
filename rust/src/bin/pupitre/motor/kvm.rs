@@ -4,6 +4,7 @@ use super::{
     Error,
     almacen::{self, Almacen, Volcado, cerrar, es_medio, sin_carpeta},
     maquinas::{Maquinas, Res, aparatos, dato},
+    miniatura,
     taller::{ConBase, Taller},
 };
 use crate::{
@@ -11,13 +12,14 @@ use crate::{
         invitado::Falla,
         motor::{Contenido, Disco, Medida, Motor, de_fabrica, propio},
     },
-    xml::redes::Configuracion,
+    xml::{ficha::Real, redes::Configuracion},
 };
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     io::{self, BufRead, Read, Write},
+    os::unix::net::UnixStream,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -25,6 +27,15 @@ use xmltree::Element;
 
 /// Da el XML de una máquina por su UUID, una vez por intento.
 pub type Definir = Arc<dyn Fn(&str) -> Res<String> + Send + Sync>;
+
+/// El controlador de pruebas de libvirt solo admite máquinas suyas.
+fn de_test(xml: &str) -> Res<String> {
+    let mut x = Element::parse(xml.as_bytes())?;
+    x.attributes.insert("type".into(), "test".into());
+    let mut b = vec![];
+    x.write(&mut b)?;
+    Ok(String::from_utf8(b)?)
+}
 
 #[derive(Clone)]
 pub struct Kvm {
@@ -46,13 +57,7 @@ impl Kvm {
         let de_mentira = cfg!(debug_assertions) && uri.starts_with("test:");
         if de_mentira {
             let real = definir;
-            definir = Arc::new(move |uuid| {
-                let mut x = Element::parse(real(uuid)?.as_bytes())?;
-                x.attributes.insert("type".into(), "test".into());
-                let mut b = vec![];
-                x.write(&mut b)?;
-                Ok(String::from_utf8(b)?)
-            });
+            definir = Arc::new(move |uuid| de_test(&real(uuid)?));
         }
         Ok(Self {
             de_mentira,
@@ -66,6 +71,57 @@ impl Kvm {
             eprintln!("No se han podido renovar los firmwares con logotipo: {e}");
         }
         Ok(())
+    }
+    /// Lo que alguna máquina tiene abierto para escribir. Un ISO conectado se puede leer tal cual; esto no.
+    pub fn escritos(&self) -> Res<BTreeSet<String>> {
+        let l = self.m.discos_en_marcha()?.into_iter();
+        Ok(l.filter(|(_, u)| !u.lectura).map(|(n, _)| n).collect())
+    }
+    /// Foto de un disco en uso, en otro nuevo. La hace libvirt. Devuelve si el invitado congeló antes sus archivos.
+    pub fn copia_viva(&self, nombre: &str, nuevo: &str, cortar: &dyn Fn() -> Res<()>) -> Res<bool> {
+        self.nuestro(nuevo)?;
+        self.m.copia_viva(&self.a, nombre, nuevo, cortar)
+    }
+    /// Deshace las copias en marcha que dejó un corte del portal.
+    pub fn soltar_copias(&self, uuids: &[String]) -> Res<()> {
+        self.m.soltar_copias(uuids.iter().map(String::as_str))
+    }
+    pub fn ruta(&self, disco: &str) -> String {
+        self.m.ruta(disco)
+    }
+    /// Lo que hace falta para definir una máquina de prueba, que solo tiene ese disco.
+    pub fn de_prueba(&self, disco: &str) -> Res<Real> {
+        self.nuestro(disco)?;
+        let d = self.a.ficha(disco)?;
+        Ok(Real {
+            carpeta: self.m.carpeta().into(),
+            disco: d.ruta,
+            base: d.base,
+            codigo: None,
+        })
+    }
+    /// Una máquina que no está en la base de datos.
+    pub fn encender_prueba(&self, uuid: &str, xml: &str) -> Res<()> {
+        self.m.encender(uuid, &|| {
+            if self.de_mentira {
+                return de_test(xml);
+            }
+            Ok(xml.into())
+        })
+    }
+    /// ¿Contesta su pantalla y se ve algo en ella?
+    pub fn da_imagen(&self, uuid: &str) -> Res<bool> {
+        let Some(fd) = self.m.pantalla(uuid)? else {
+            return Ok(false);
+        };
+        let mut s = UnixStream::from(fd);
+        s.set_nonblocking(false)?;
+        s.set_read_timeout(Some(Duration::from_secs(5)))?;
+        let mut saludo = [0; 4];
+        s.read_exact(&mut saludo)?;
+        drop(s);
+        let foto = self.miniatura(uuid)?;
+        Ok(saludo == *b"RFB " && foto.is_some_and(|f| miniatura::se_ve_algo(&f)))
     }
     pub fn congeladas(&self) -> Res<BTreeSet<String>> {
         self.m.congeladas()

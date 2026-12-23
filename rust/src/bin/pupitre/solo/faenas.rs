@@ -135,6 +135,7 @@ fn hacer(k: &mut Kvm, obra: &Obra, espera: Duration) -> Result<(), Error> {
             Ok(())
         }
         Obra::Medio(v, tam) => k.renovar_medio(v, *tam),
+        Obra::Incorporar(v, capacidad, base) => k.incorporar(v, *capacidad, base.as_deref()),
     }
 }
 
@@ -215,7 +216,23 @@ pub(super) fn abrir(
     } else {
         k.preparar()?;
     }
+    soltar_copias(&k, bd)?;
     Ok(Central::Real(Box::new(Real::nuevo(k)?)))
+}
+/// El portal se cayó copiando un disco en marcha: sin soltarlo, su máquina no deja hacer otra copia.
+pub(super) fn soltar_copias(k: &Kvm, bd: &Connection) -> Result<(), Error> {
+    let marca = format!("{}-copia-", k.prefijo());
+    let quedan = "SELECT 1 FROM sobrantes WHERE substr(volumen,1,length(?1))=?1";
+    if bd.prepare(quedan)?.exists([&marca])? {
+        let uuids = bd
+            .prepare("SELECT uuid FROM escritorios")?
+            .query_map([], |f| f.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        if let Err(e) = k.soltar_copias(&uuids) {
+            eprintln!("No se han podido soltar las copias en marcha: {e}");
+        }
+    }
+    Ok(())
 }
 
 struct Fila {

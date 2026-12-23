@@ -1017,7 +1017,7 @@ pub(super) mod pruebas {
     }
     #[derive(Clone)]
     pub struct Mentira(Arc<Estado>);
-    fn qemu_img(args: &[&str]) -> Res<Vec<u8>> {
+    pub fn qemu_img(args: &[&str]) -> Res<Vec<u8>> {
         let r = Command::new("qemu-img").args(args).output()?;
         if !r.status.success() {
             return Err(String::from_utf8_lossy(&r.stderr).into_owned().into());

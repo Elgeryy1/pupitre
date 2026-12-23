@@ -4,6 +4,7 @@ use recursos::{Res, mal, resolver, vacio};
 use rusqlite::OptionalExtension;
 use sesion::consultas::filas;
 use std::path::{Path, PathBuf};
+mod ensayo;
 
 pub(super) const VERSION: &str = "0.9.0";
 const FECHA: &str = "2026-12-22";
@@ -12,6 +13,9 @@ const RAM: i64 = 1024;
 const HOLGURA: i64 = 2048;
 const RESERVA_DEFECTO: i64 = 3072;
 const FABRICA: &str = "debian13xfce";
+const SIN_TERMINAR: &str =
+    "No se ha podido terminar la comprobación. El detalle está en el registro del servicio.";
+const TODO_BIEN: &str = "Crear, encender, ver la pantalla y borrar: todo funciona.";
 
 #[derive(Default)]
 pub(super) struct Cuidado {
@@ -26,6 +30,12 @@ pub(super) struct Marcha {
 }
 
 impl Marcha {
+    fn nueva(desde: f64) -> Self {
+        Self {
+            paso: "Creando un escritorio…".into(),
+            desde,
+        }
+    }
     fn json(&self) -> Value {
         json!({"paso": self.paso, "desde": self.desde})
     }
@@ -294,28 +304,61 @@ fn comprobacion(c: &mut Contexto<'_>) -> Res<Cambio> {
     Ok(Cambio::bien("Cambia la comprobación diaria del servidor"))
 }
 
-pub(super) fn pega(bd: &Connection, motor: &dyn Motor) -> Result<Option<&'static str>, Error> {
-    let ram_max = env::var("VDI_RAM_MAX")
-        .ok()
-        .and_then(|v| v.parse::<i64>().ok())
-        .unwrap_or(16384);
-    let ram_reserva = env::var("VDI_RAM_RESERVA")
-        .ok()
-        .and_then(|v| v.parse::<i64>().ok())
-        .unwrap_or(RESERVA_DEFECTO);
-    let usada: i64 = bd.query_row(
-        "SELECT coalesce(sum(ram),0) FROM escritorios
+fn memoria_libre_mib() -> i64 {
+    if cfg!(test) {
+        return 60000; // el resultado no puede depender del equipo
+    }
+    encendido::libre().unwrap_or(65536)
+}
+
+/// La memoria en MiB: la que usan los escritorios, su tope y la que nadie ha pedido aún, sin la que se guarda el equipo.
+struct Memoria {
+    usada: i64,
+    tope: i64,
+    sobra: i64,
+}
+fn memoria(bd: &Connection) -> Result<Memoria, Error> {
+    let numero = |k: &str, serie| {
+        let v = env::var(k).ok().and_then(|v| v.parse::<i64>().ok());
+        v.unwrap_or(serie)
+    };
+    let (usada, arrancando): (i64, i64) = bd.query_row(
+        "SELECT coalesce(sum(ram),0),coalesce(sum(ram) FILTER(WHERE estado='arrancando'),0) FROM escritorios
          WHERE estado IN ('arrancando','listo','apagando','guardando')",
         [],
-        |r| r.get(0),
+        |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let arrancando: i64 = bd.query_row(
-        "SELECT coalesce(sum(ram),0) FROM escritorios WHERE estado='arrancando'",
-        [],
+    Ok(Memoria {
+        usada,
+        tope: numero("VDI_RAM_MAX", 16384),
+        sobra: memoria_libre_mib() - arrancando - numero("VDI_RAM_RESERVA", RESERVA_DEFECTO),
+    })
+}
+fn dia(cuando: f64) -> String {
+    chrono::DateTime::from_timestamp(cuando as i64, 0)
+        .map(|t| {
+            let t = t.with_timezone(&chrono::Local);
+            t.format("%d/%m/%Y").to_string()
+        })
+        .unwrap_or_default()
+}
+fn copia_bien(dia: &str) -> String {
+    format!("Copia del {dia}: se ha recuperado un escritorio en una máquina aparte y arranca.")
+}
+/// El volumen de la plantilla de fábrica o, si no está lista, el de otra también de fábrica.
+fn plantilla_de_prueba(bd: &Connection) -> Result<Option<String>, Error> {
+    let v = bd.query_row(
+        "SELECT volumen FROM plantillas WHERE estado='lista' AND (id=?1 OR volumen LIKE 'base-%') ORDER BY id<>?1,creado LIMIT 1",
+        [FABRICA],
         |r| r.get(0),
-    )?;
-    let sobra = encendido::libre().unwrap_or(65536) - arrancando - ram_reserva;
-    if usada + RAM + if usada > 0 { HOLGURA } else { 0 } > ram_max || sobra < RAM + HOLGURA {
+    );
+    Ok(v.optional()?)
+}
+
+pub(super) fn pega(bd: &Connection, motor: &dyn Motor) -> Result<Option<&'static str>, Error> {
+    let m = memoria(bd)?;
+    let holgura = if m.usada > 0 { HOLGURA } else { 0 };
+    if m.usada + RAM + holgura > m.tope || m.sobra < RAM + HOLGURA {
         return Ok(Some("No había memoria de sobra."));
     }
     if motor.espacio()?.1 < 8 * motor::GIB {
@@ -365,22 +408,20 @@ pub(super) fn preparar(bd: &mut Escritor, motor: &mut Central, datos: &Path) -> 
             }
         }
     }
-    let pendiente = sesion::ajuste(&bd.0, "comprobacion_marcha")?;
-    if !pendiente.is_object() {
+    let Some((uuid, volumenes)) = ensayo::pendiente_de_borrar(&bd.0)? else {
+        return Ok(());
+    };
+    if let Some(r) = motor.real_mut() {
+        // Aún no atiende a nadie: se puede hablar con libvirt. Si no sale, se reintenta en la próxima comprobación.
+        if ensayo::despejar(&mut r.kvm, &uuid, &volumenes) {
+            bd.a_la_vez(|t| ensayo::olvidar(t, &volumenes))?;
+        }
+        r.vista = Arc::new(r.mirar()?);
         return Ok(());
     }
-    let uuid = pendiente["uuid"].as_str().unwrap_or("");
-    let volumenes: Vec<String> = pendiente["volumenes"]
-        .as_array()
-        .map(|l| {
-            l.iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default();
     let mut copia = motor.clone();
     if !uuid.is_empty() {
-        let _ = copia.forzar(uuid);
+        let _ = copia.forzar(&uuid);
     }
     for v in &volumenes {
         let _ = copia.borrar_disco(v);
@@ -390,13 +431,7 @@ pub(super) fn preparar(bd: &mut Escritor, motor: &mut Central, datos: &Path) -> 
         .iter()
         .all(|v| matches!(copia.existe_disco(v), Ok(false)));
     if limpio {
-        bd.a_la_vez(|tx| {
-            for v in &volumenes {
-                tx.execute("DELETE FROM sobrantes WHERE volumen=?", [v])?;
-            }
-            tx.execute("DELETE FROM ajustes WHERE clave='comprobacion_marcha'", [])?;
-            Ok(())
-        })?;
+        bd.a_la_vez(|t| ensayo::olvidar(t, &volumenes))?;
         *motor = copia;
     }
     Ok(())
@@ -551,10 +586,7 @@ impl PortalSolo {
             })?;
             match res {
                 Ok(usuario) => {
-                    estado.cuidado.marcha = Some(Marcha {
-                        paso: "Creando un escritorio…".into(),
-                        desde: ahora,
-                    });
+                    estado.cuidado.marcha = Some(Marcha::nueva(ahora));
                     usuario
                 }
                 Err(r) => return Ok(r),
@@ -598,36 +630,14 @@ impl PortalSolo {
         resultado
     }
 
-    fn probar_escritorio(&self) -> (&'static str, String) {
+    pub(super) fn probar_escritorio(&self) -> (&'static str, String) {
+        if self.real().is_ok() {
+            return self.ensayar_escritorio();
+        }
         let Ok(mut estado) = self.estado() else {
             return rota();
         };
-        let base: Option<String> = estado
-            .bd
-            .0
-            .query_row(
-                "SELECT volumen FROM plantillas WHERE id=? AND estado='lista'",
-                [FABRICA],
-                |r| r.get(0),
-            )
-            .optional()
-            .ok()
-            .flatten()
-            .or_else(|| {
-                estado
-                    .bd
-                    .0
-                    .query_row(
-                        "SELECT volumen FROM plantillas
-                         WHERE estado='lista' AND volumen LIKE 'base-%'
-                         ORDER BY creado LIMIT 1",
-                        [],
-                        |r| r.get(0),
-                    )
-                    .optional()
-                    .ok()
-                    .flatten()
-            });
+        let base = plantilla_de_prueba(&estado.bd.0).ok().flatten();
         let Some(base) = base else {
             return (
                 "luego",
@@ -686,7 +696,10 @@ impl PortalSolo {
     }
 
     /// Lee de verdad lo que haría falta para recuperar un escritorio de la última copia.
-    fn probar_copia(&self) -> (&'static str, String) {
+    pub(super) fn probar_copia(&self) -> (&'static str, String) {
+        if self.real().is_ok() {
+            return self.ensayar_copia();
+        }
         self.copia_sirve().unwrap_or_else(|e| match e {
             copias::Fallo::Problema(_, m) => ("luego", m),
             _ => rota(),

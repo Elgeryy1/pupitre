@@ -637,3 +637,18 @@ fn regresion_acceso() -> std::io::Result<()> {
 fn motor_medios() -> std::io::Result<()> {
     partes("tests/motor_medios.py", &["discos", "medios", "caida"])
 }
+
+#[test]
+fn motor_copias() -> std::io::Result<()> {
+    partes("tests/motor_copias.py", &["copias"])
+}
+
+#[test]
+fn motor_comprobacion() -> std::io::Result<()> {
+    partes("tests/motor_copias.py", &["comprobacion"])
+}
+
+#[test]
+fn motor_caida_copiando() -> std::io::Result<()> {
+    partes("tests/motor_copias.py", &["caida"])
+}
