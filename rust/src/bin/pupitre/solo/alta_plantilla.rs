@@ -62,6 +62,12 @@ fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     {
         return Ok(fallo);
     }
+    if espacio::lleno(c.motor)? {
+        return Ok(Cambio::fallo(
+            StatusCode::INSUFFICIENT_STORAGE,
+            espacio::LLENO,
+        ));
+    }
     if sesion::permiso(c.bd, c.huella)? == Some(sesion::Permiso::Asistente)
         && let Some(fallo) = referencia_api::ajeno(c, id)?
     {
@@ -80,6 +86,9 @@ fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     } else {
         ""
     };
+    if !espacio::cabe(c.motor, e["volumen"].as_str().unwrap_or_default(), true)? {
+        return Ok(conflicto(espacio::NO_QUEDA));
+    }
     let t = format!("{:012x}", rand::random::<u64>() >> 16);
     let prefijo = c.motor.prefijo();
     let volumen = format!("{prefijo}-plantilla-{t}.qcow2");

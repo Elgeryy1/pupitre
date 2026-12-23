@@ -14,13 +14,23 @@ fn clave() -> String {
 fn ver(c: &Contexto<'_>, id: &str, estado: &str) -> Result<Cambio, Error> {
     let puntos = filas(
         c.bd,
-        "SELECT id,nombre,creado,tipo,caduca,0 ocupado,(?1 OR quien IS NULL OR quien=?2) mio FROM puntos WHERE escritorio=?3 ORDER BY creado DESC",
+        "SELECT id,nombre,creado,tipo,caduca,volumen,(?1 OR quien IS NULL OR quien=?2) mio FROM puntos WHERE escritorio=?3 ORDER BY creado DESC",
         params![c.persona.rol != Rol::Alumno, c.persona.id, id],
     )?;
+    let discos = c.motor.inventario()?;
+    let mide = |v: Option<Value>| {
+        let disco = v
+            .as_ref()
+            .and_then(Value::as_str)
+            .and_then(|v| discos.get(v));
+        disco.map_or(0, |d| d.medida.ocupado)
+    };
     let puntos: Vec<_> = puntos
         .into_iter()
         .map(|mut p| {
             p["mio"] = json!(p["mio"] == 1);
+            let volumen = p.as_object_mut().and_then(|p| p.remove("volumen"));
+            p["ocupado"] = json!(mide(volumen));
             p
         })
         .collect();
@@ -293,6 +303,13 @@ pub(super) fn gestionar(
                     "Ya hay {max} puntos guardados. Borra uno antes."
                 )));
             }
+            let actual: String =
+                bd.query_row("SELECT volumen FROM escritorios WHERE id=?", [id], |r| {
+                    r.get(0)
+                })?;
+            if !espacio::cabe(c.motor, &actual, false)? {
+                return Ok(conflicto(espacio::NO_QUEDA));
+            }
             let mensaje = format!("Guarda el punto «{titulo}» de «{nombre}» de {usuario}");
             if c.motor.tarda() {
                 let que = Que::Guardar(clave(), titulo, Some(c.persona.id));
@@ -331,6 +348,9 @@ pub(super) fn gestionar(
             }
             if let Some(f) = escritorios::ocupado(estado) {
                 return Ok(f);
+            }
+            if !espacio::cabe(c.motor, &p.volumen, false)? {
+                return Ok(conflicto(espacio::NO_QUEDA));
             }
             let mensaje = format!("Devuelve «{nombre}» de {usuario} al punto «{}»", p.nombre);
             if c.motor.tarda() {
@@ -427,7 +447,8 @@ pub(super) fn revisar(bd: &mut Escritor, m: &mut Central, ahora: f64) -> Result<
         let id=t.query_row("SELECT id FROM (SELECT e.id,e.tocado,coalesce(e.puntos_auto,?1) cada,coalesce((SELECT max(creado) FROM puntos WHERE escritorio=e.id AND tipo<>'red'),0) ultimo
             FROM escritorios e WHERE estado='apagado' AND tocado IS NOT NULL AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=e.id AND fase<>'hecho'))
             WHERE tocado>ultimo AND ?2-ultimo>CASE cada WHEN 'dia' THEN 72000 WHEN 'semana' THEN 561600 END ORDER BY tocado LIMIT 1",params![auto,ahora],|r|r.get::<_,String>(0)).optional()?;
-        if let Some(id)=id{
+        // Sin sitio, ya se guardará.
+        if let Some(id)=id.filter(|_|!espacio::lleno(&copia).unwrap_or(true)){
             if copia.tarda(){
                 t.execute("UPDATE escritorios SET estado='copiando',aviso='' WHERE id=?",[&id])?;
                 copia.encargar(&id,Encargo{que:Que::Guardar(clave(),"Automático".into(),None),encender:false});
@@ -497,6 +518,9 @@ fn ampliar(
             "El disco ya tiene {} GB. Solo se puede hacer más grande.",
             actual / motor::GIB
         )));
+    }
+    if espacio::lleno(c.motor)? {
+        return Ok(conflicto("No queda sitio en el servidor."));
     }
     let p = Persona {
         id: dueno,

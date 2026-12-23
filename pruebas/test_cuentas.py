@@ -97,6 +97,21 @@ class Sesion(Caso):
         x = await self.ver(d, "acceso/sesion")
         self.assertTrue(7000 < x["quedan"] <= 7200 and x["fin"] >= x["quedan"], x)
 
+    async def test_una_clave_de_api_no_da_mando(self):
+        """Ni creando la cuenta ni ascendiéndola después, una a una o con un CSV. Desde el portal, sí."""
+        k = (await self.bien(self.admin, "POST", "acceso/claves", dict(nombre="k", permiso="todo", dias=7, clave=CLAVE)))["clave"]
+        no = (403, "Con una clave de API solo se crean cuentas de alumnado y docentes.")
+        s, x = await self.api("POST", "personas", k, dict(usuario="nueva", nombre="Nueva", grupo="", rol="docente")); self.assertEqual(s, 201); i = x["id"]
+        for rol in ("gestor", "admin"):
+            for r, d in (("personas", dict(usuario="otra", nombre="Otra", grupo="", rol=rol)), (f"personas/{i}", dict(rol=rol))):
+                s, x = await self.api("POST", r, k, d); self.assertEqual((s, x["error"]), no)
+        for r, d in (("personas/csv", dict(texto="nombre;usuario;tipo\nOtra;otra;gestor\n", crear=True)), ("personas/csv/cambios", dict(texto="usuario;tipo\nnueva;gestor\n", aplicar=True))):
+            s, x = await self.api("POST", r, k, d); self.assertEqual(([f["error"] for f in x["fallos"]], x.get("creadas", []), x.get("hechos", 0)), ([no[1]], [], 0))
+        self.assertEqual([tuple(x.values()) for x in self.p.a.todos("SELECT usuario, rol FROM personas WHERE usuario IN('nueva','otra')")], [("nueva", "docente")])
+        self.assertEqual((await self.api("POST", f"personas/{i}", k, dict(rol="alumno")))[0], 200)
+        await self.bien(self.admin, "POST", f"personas/{i}", dict(rol="gestor"))
+        self.assertEqual((await self.api("POST", f"personas/{i}", k, dict(rol="gestor", nombre="Quien ya mandaba")))[0], 200)
+
     async def test_el_registro_apunta_cuando_se_cerro(self):
         c, pid = await self.alguien("ana")
         self.p.a.hacer("UPDATE accesos SET desde=desde-9000")

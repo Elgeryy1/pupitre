@@ -199,6 +199,9 @@ Esta tabla solo tiene lo hecho por Claude de Gerard.
 - Crear y copiar discos se hace en segundo plano y con la base suelta. La transacción se repite hasta que no falta nada y solo entonces se confirma. El estado (`creando`, `restaurando`, `borrando`) dice qué falta si el portal cae.
 - Una vigilancia por segundo traduce `conciliar()`: arranques, apagados que no llegan, pausas por falta de disco y máquinas que siguen solas.
 - [La prueba](tests/motor_solo.py) compara órdenes, avisos, usos y registro con Python, corta el portal con siete escritorios a medias y lanza altas, órdenes contrarias y bajas a la vez. El controlador de pruebas no sabe copiar discos: guardar y recuperar puntos solo se ha probado cuando fallan.
+- Antes de guardar una plantilla Linux se borran su identidad, sus claves de servidor SSH, los historiales y los registros, con el mismo guion que Python. Comparado con el libvirt de mentira; falta un invitado real. El de Windows no está traducido y esa orden falla.
+
+**Servidor sin sitio.** Con menos de 5 GB libres no se crea, inicia ni duplica nada (507), y no se guarda un punto, se vuelve a él, se publica una plantilla ni se amplía un disco si no cabe (409). Restaurar, vaciar la papelera y borrar siguen funcionando. Con libvirt, dos copias a la vez no cuentan el mismo sitio. La papelera, los puntos y las plantillas dicen lo que ocupa cada disco. [Prueba frente a Python](tests/regresion_almacenaje.py) con el disco lleno y vacío.
 
 En `solo`, la limpieza de reservas y recados caducados va con la revisión de bajas, cada 30 segundos. Los horarios y el fin de las reservas se miran cada 5 segundos en `solo/horarios.rs`, que incluye también los festivos.
 
@@ -232,7 +235,12 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 
 **Entradas, diferencias con Python.** Una respuesta con longitud y a trozos a la vez se rehace. Un 204 con cuerpo sale sin cuerpo. Las cabeceras raras se rechazan antes. Si falla un canal SSH el texto es fijo. Al apagar el portal se corta también el escritorio remoto. En Python, volver a mirar una entrada ya abierta puede sumar un intento de examen que la persona no ha hecho; en Rust solo cuenta lo que se pide.
 
-**Claves de API, diferencias con Python.** Con una clave no se asciende a nadie a gestor ni a administración, tampoco por CSV: en Python, una clave de administración robada basta para crear un docente, recibir su contraseña y ascenderlo. Cambiar la contraseña propia o ver como otra persona da 403. Salir con una clave no cierra la sesión de la cookie que llegue al lado. Sin cuerpo y con un objeto que no existe, algunas rutas dan 400 donde Python da 404.
+**Claves de API, diferencias con Python.** Cambiar la contraseña propia o ver como otra persona da 403. Salir con una clave no cierra la sesión de la cookie que llegue al lado. Sin cuerpo y con un objeto que no existe, algunas rutas dan 400 donde Python da 404.
+
+**Corregido en Python y en Rust.** Gerard lo aprobó el 23 de diciembre.
+
+- Con una clave de API no se asciende a nadie a gestor ni a administración, ni cuenta a cuenta ni con un CSV. Con una clave de administración robada se podía crear un docente y ascenderlo.
+- En un examen que permite el escritorio remoto, el botón de abrirlo en el navegador funciona y ya no apunta un intento de cambiar el escritorio. Si el examen no lo permite, da 409 y apunta «escritorio remoto».
 
 **HTTPS propio, diferencias con Python.** Si la autoridad está dañada, incompleta o perdida, el portal no arranca, dice cómo recuperarla y no toca nada. Python crea otra encima y los equipos que confiaban en la de antes dejan de entrar. Los certificados se preparan con los datos ya reservados: un segundo portal se va sin cambiarlos. Lo que cambie mientras se leen se vuelve a cargar. En Python siguen los tres fallos.
 
@@ -244,7 +252,6 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 - Al traer plantillas de otra cuenta de la misma categoría o grupo se cuentan otra vez en el máximo conjunto, y la mudanza puede rechazarse aunque el total no cambie. Con los escritorios sí se descuenta.
 - Una plantilla convertida en escritorio sigue gastando cuota de plantillas hasta que se borra su último escritorio.
 - El límite de 4 emisiones por persona y escritorio no cuenta para el dueño ni para la clase a la que se enseña la pantalla.
-- En un examen, el botón de abrir con escritorio remoto en el navegador da 409 aunque el examen lo permita, y apunta un intento de cambiar el escritorio.
 - Con `VDI_WEB_NOMBRE` fijo, sin `*`, las webs de escritorios distintos comparten galletas.
 - Dos portales con la misma carpeta de copias: al arrancar uno, borra la copia que el otro tenga a medias.
 

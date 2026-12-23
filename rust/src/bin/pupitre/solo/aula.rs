@@ -59,6 +59,8 @@ pub(super) fn alcanza(bd: &Connection, p: &Persona, id: &str) -> Result<Option<E
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Uso {
     Ver,
+    /// La pantalla.
+    Abrir,
     /// Estar dentro.
     Seguir,
     Entregar,
@@ -98,6 +100,7 @@ pub(super) fn usar(c: &Contexto<'_>, id: &str, uso: Uso) -> Res<Escritorio> {
         id,
         match uso {
             Uso::Ver => "ver",
+            Uso::Abrir => "abrir",
             Uso::Seguir => "seguir",
             Uso::Entregar => "entregar",
             Uso::Cambiar => "cambiar",
