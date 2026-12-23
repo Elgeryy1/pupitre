@@ -32,3 +32,8 @@ fn cuentas_y_contrasenas() -> std::io::Result<()> {
 fn categorias_y_grupos() -> std::io::Result<()> {
     probar("tests/grupos.py")
 }
+
+#[test]
+fn sesiones_y_cuotas() -> std::io::Result<()> {
+    probar("tests/gestion.py")
+}

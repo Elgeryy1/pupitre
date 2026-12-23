@@ -13,6 +13,7 @@ use std::{
 };
 mod acceso;
 mod claves;
+mod cuotas;
 mod entrada;
 mod festivos;
 mod freno;

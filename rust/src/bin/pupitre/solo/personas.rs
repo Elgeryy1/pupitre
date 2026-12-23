@@ -9,10 +9,17 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     }
     Some(match camino {
         ["personas"] => Ruta::nueva(Rol::Gestor, alta).temporal(),
-        ["personas", id, "clave"]
+        ["personas", "claves"] => Ruta::nueva(Rol::Docente, pedir).en_persona(),
+        ["cuotas"] => Ruta::nueva(Rol::Gestor, cuotas::guardar),
+        ["personas", id, "clave" | "sesiones"]
             if (1..=12).contains(&id.len()) && id.bytes().all(|x| x.is_ascii_digit()) =>
         {
-            Ruta::nueva(Rol::Docente, renovar).en_persona().temporal()
+            let ruta = Ruta::nueva(Rol::Docente, gestionar);
+            if camino[2] == "clave" {
+                ruta.en_persona().temporal()
+            } else {
+                ruta
+            }
         }
         ["categorias", cat, "politica"] | ["categorias", cat, "politica", _]
             if (1..=40).contains(&cat.len())
@@ -205,7 +212,7 @@ pub(super) fn insertar(
     Ok(bd.last_insert_rowid())
 }
 
-fn renovar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let id = c.camino[1].parse::<i64>()?;
     let oculta = || Cambio::fallo(StatusCode::NOT_FOUND, "Esa cuenta no existe.");
     if id == c.persona.id {
@@ -236,6 +243,14 @@ fn renovar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     };
     if !c.persona.manda_sobre(c.bd, &otra)? {
         return Ok(oculta());
+    }
+    if c.camino[2] == "sesiones" {
+        let n = c.bd.execute("DELETE FROM sesiones WHERE persona=?", [id])?;
+        return Ok(Cambio::json(
+            StatusCode::OK,
+            json!({"hechos":n}),
+            Some(format!("Cierra las sesiones de {usuario}")),
+        ));
     }
     if externa && c.bd.prepare("SELECT 1 FROM identidades i JOIN proveedores v ON v.id=i.proveedor WHERE i.persona=? AND v.activo=1")?.exists([id])?{
         return Ok(conflicto(&format!("{nombre} entra con una cuenta externa. Su contraseña se cambia donde se la dieron.")))
@@ -348,4 +363,94 @@ fn normas(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     }
     c.bd.execute("DELETE FROM claves_antes WHERE NOT EXISTS(SELECT 1 FROM ajustes WHERE clave LIKE 'politica:%' AND json_extract(valor,'$.ultimas')>0)",[])?;
     Ok(Cambio::bien(&mensaje))
+}
+
+fn pedir(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    let d = c.datos;
+    let (mut donde, mut args) = c.persona.alcance("p");
+    let mut ids = None;
+    let quien = match d["a"].as_str() {
+        Some("personas") => {
+            let Some(lista) = d["ids"].as_array().filter(|v| v.len() <= 500) else {
+                return Ok(mal("Revisa la lista."));
+            };
+            ids = Some(
+                lista
+                    .iter()
+                    .filter_map(Value::as_i64)
+                    .collect::<std::collections::HashSet<_>>(),
+            );
+            "a ".to_owned()
+        }
+        Some("grupo" | "categoria") => {
+            let grupo = d["a"] == "grupo";
+            let cat = match d["categoria"].as_str() {
+                None | Some("") if grupo && (d["categoria"].is_null() || d["categoria"] == "") => {
+                    &c.persona.categoria
+                }
+                x => x.unwrap_or_default(),
+            };
+            if let Some(f) = grupos::comprobar(c, cat)? {
+                return Ok(f);
+            }
+            donde.push_str(" AND p.categoria=?");
+            args.push(cat.to_owned().into());
+            if grupo {
+                let g = d["nombre"].as_str().unwrap_or_default();
+                if !nombres(c.bd, cat)?.iter().any(|s| s == g) {
+                    return Ok(Cambio::fallo(StatusCode::NOT_FOUND, "Ese grupo no existe."));
+                }
+                donde.push_str(" AND p.grupo=?");
+                args.push(g.to_owned().into());
+                format!("al grupo «{g}», ")
+            } else {
+                let nombre: String =
+                    c.bd.query_row("SELECT nombre FROM categorias WHERE id=?", [cat], |r| {
+                        r.get(0)
+                    })?;
+                format!("a la categoría «{nombre}», ")
+            }
+        }
+        Some("todos") => "a todo el mundo, ".to_owned(),
+        _ => return Ok(mal("Elige a quién se lo pides.")),
+    };
+    let mut consulta = c.bd.prepare(&format!(
+        "SELECT p.id,p.rol,p.clave='externa$$' FROM personas p WHERE {donde}"
+    ))?;
+    let mut filas = consulta.query(rusqlite::params_from_iter(args))?;
+    let mut externas = 0;
+    let mut suyas = Vec::new();
+    while let Some(r) = filas.next()? {
+        let id: i64 = r.get(0)?;
+        let rol: Rol = serde_json::from_value(json!(r.get::<_, String>(1)?))?;
+        if id == c.persona.id
+            || ids.as_ref().is_some_and(|v| !v.contains(&id))
+            || (c.persona.rol != Rol::Admin && c.persona.rol <= rol)
+        {
+            continue;
+        }
+        if r.get::<_, bool>(2)? {
+            externas += 1
+        } else {
+            suyas.push(id)
+        }
+    }
+    let no = d["no"] == true;
+    for id in &suyas {
+        c.bd.execute(
+            "UPDATE personas SET motivo_clave=? WHERE id=? AND cambiar=0",
+            params![if no { "" } else { "pedida" }, id],
+        )?;
+        if !no && d["ya"] == true {
+            c.bd.execute("DELETE FROM sesiones WHERE persona=?", [id])?;
+        }
+    }
+    let n = suyas.len();
+    let verbo = if no { "Deja de pedir" } else { "Pide" };
+    let cuentas = if n == 1 { "cuenta" } else { "cuentas" };
+    Ok(Cambio::json(
+        StatusCode::OK,
+        json!({"hechos":n,"externas":externas}),
+        (n > 0).then(|| format!("{verbo} una contraseña nueva {quien}{n} {cuentas}")),
+    ))
 }

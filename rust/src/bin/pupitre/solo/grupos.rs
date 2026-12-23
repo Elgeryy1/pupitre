@@ -43,7 +43,7 @@ fn detalle(d: &Value) -> Result<String, String> {
     claves::texto(d, "detalle", "la descripción", 255)
 }
 
-fn comprobar(c: &Contexto<'_>, id: &str) -> Result<Option<Cambio>, Error> {
+pub(super) fn comprobar(c: &Contexto<'_>, id: &str) -> Result<Option<Cambio>, Error> {
     if c.persona.rol != Rol::Admin && c.persona.categoria != id
         || !c
             .bd
