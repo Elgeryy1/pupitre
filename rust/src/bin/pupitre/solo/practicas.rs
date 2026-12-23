@@ -122,7 +122,7 @@ fn bien(nota: String) -> Res<Cambio> {
 }
 /// Con una clave de API nadie ha leído lo que llega.
 fn por_api(c: &Contexto<'_>) -> bool {
-    c.huella.is_empty()
+    c.huella.starts_with("api:")
 }
 
 /// Cambia si cambia lo que se comprueba: una prueba hecha con otra orden ya no dice nada.

@@ -1,10 +1,9 @@
 //! Asistente de IA por clave de API: ficha, servidor MCP, capturas, órdenes en invitados y peticiones aprobadas en el portal.
 use super::*;
-use api_lectura::{Permiso, Portador};
 use chrono::{DateTime, Local};
 use recursos::{Fallo, Res, mal};
 use rusqlite::{OptionalExtension, params_from_iter};
-use sesion::consultas::filas;
+use sesion::{Llave, Permiso, consultas::filas};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     sync::atomic::AtomicBool,
@@ -59,9 +58,32 @@ type FichaEscritorio = (
 #[derive(Default)]
 pub(super) struct Asistente {
     peticiones: BTreeMap<String, PeticionIa>,
-    permitidos: HashMap<(i64, String), Permitido>,
+    permitidos: Permitidos,
     presentes: HashMap<String, Presencias>,
     trabajando: HashSet<String>,
+}
+
+/// A qué escritorios de otras personas ha dejado entrar cada cual a su asistente. Son los mismos que mira el aula.
+#[derive(Clone, Default)]
+pub struct Permitidos(Arc<Mutex<HashMap<(i64, String), Permitido>>>);
+impl Permitidos {
+    fn ver(&self) -> std::sync::MutexGuard<'_, HashMap<(i64, String), Permitido>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+    pub(super) fn concede(
+        &self,
+        persona: i64,
+        llave: i64,
+        id: &str,
+        dueno: i64,
+        ahora: f64,
+    ) -> bool {
+        self.ver()
+            .get(&(persona, id.to_owned()))
+            .is_some_and(|x| x.llave == llave && x.dueno == dueno && x.hasta > ahora)
+    }
 }
 
 #[derive(Clone)]
@@ -217,6 +239,12 @@ fn hora_local(t: f64, fmt: &str) -> String {
 }
 
 impl Asistente {
+    pub(super) fn nuevo(permitidos: Permitidos) -> Self {
+        Self {
+            permitidos,
+            ..Default::default()
+        }
+    }
     pub(super) fn limpiar(&mut self, bd: &Connection, ahora: f64) -> Result<(), Error> {
         let mut borrar = Vec::new();
         for (id, x) in &mut self.peticiones {
@@ -236,24 +264,11 @@ impl Asistente {
         for id in borrar {
             self.peticiones.remove(&id);
         }
-        self.permitidos.retain(|_, x| ahora <= x.hasta);
+        self.permitidos.ver().retain(|_, x| ahora <= x.hasta);
         let mono = Instant::now();
         self.presentes
             .retain(|_, m| m.values().any(|(_, hasta)| *hasta >= mono));
         Ok(())
-    }
-
-    pub(super) fn concede(
-        &self,
-        persona_id: i64,
-        llave_id: i64,
-        e_id: &str,
-        dueno: i64,
-        ahora: f64,
-    ) -> bool {
-        self.permitidos
-            .get(&(persona_id, e_id.to_owned()))
-            .is_some_and(|x| x.llave == llave_id && x.dueno == dueno && x.hasta > ahora)
     }
 
     fn entra(&mut self, e_id: &str, persona_id: i64, nombre: String, modo: &'static str, seg: f64) {
@@ -287,8 +302,8 @@ pub(super) fn estado(
         .collect();
     peticiones.sort_by(|a, b| a.creada.total_cmp(&b.creada));
     let peticiones: Vec<Value> = peticiones.into_iter().map(PeticionIa::publica).collect();
-    let mut permisos: Vec<_> = asistente
-        .permitidos
+    let permitidos = asistente.permitidos.ver();
+    let mut permisos: Vec<_> = permitidos
         .iter()
         .filter(|((q, _), _)| *q == persona.id)
         .collect();
@@ -313,14 +328,14 @@ pub(super) fn estado(
 pub(super) fn ficha(
     bd: &Connection,
     persona: &Persona,
-    llave: Option<&Portador>,
+    llave: Option<&Llave>,
 ) -> Result<Respuesta, Error> {
     let (usuario, nombre): (String, String) = bd.query_row(
         "SELECT usuario, nombre FROM personas WHERE id=?",
         [persona.id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let clave = llave.map(|k| json!({"nombre": k.llave_nombre, "permiso": k.permiso.nombre()}));
+    let clave = llave.map(|k| json!({"nombre": k.nombre, "permiso": k.permiso.nombre()}));
     Ok(sesion::json_respuesta(
         StatusCode::OK,
         json!({
@@ -354,7 +369,7 @@ pub(super) fn ver_peticion(
     bd: &Connection,
     asistente: &mut Asistente,
     persona: &Persona,
-    llave: Option<&Portador>,
+    llave: Option<&Llave>,
     n: &str,
     ahora: f64,
 ) -> Result<Respuesta, Error> {
@@ -362,7 +377,7 @@ pub(super) fn ver_peticion(
     let Some(x) = asistente.peticiones.get(n) else {
         return Ok(error(StatusCode::NOT_FOUND, "Esa petición no existe."));
     };
-    if x.persona != persona.id || llave.is_some_and(|k| k.llave_id != x.llave) {
+    if x.persona != persona.id || llave.is_some_and(|k| k.id != x.llave) {
         return Ok(error(StatusCode::NOT_FOUND, "Esa petición no existe."));
     }
     Ok(sesion::json_respuesta(StatusCode::OK, x.publica()))
@@ -434,7 +449,7 @@ pub(super) fn captura(
     _aula: &directo::Aula,
     asistente: &mut Asistente,
     persona: &Persona,
-    llave: Option<&Portador>,
+    (huella, llave): (&str, Option<&Llave>),
     id: &str,
     ahora: f64,
 ) -> Result<Respuesta, Error> {
@@ -447,8 +462,7 @@ pub(super) fn captura(
     }
     let dueno_usuario = usuario_de(bd, dueno)?;
     let nota = format!("Mira la pantalla de {dueno_usuario} con una captura");
-    let etiq = llave.map(Portador::etiqueta);
-    apuntar_con_llave(bd, ahora, "", persona.id, &nota, etiq.as_deref())?;
+    apuntar(bd, ahora, huella, persona.id, &nota)?;
     if llave.is_some() {
         let mi_nombre = nombre_de(bd, persona.id)?;
         asistente.entra(&eid, persona.id, mi_nombre, "asistente-mira", RASTRO);
@@ -515,62 +529,38 @@ fn format_gb(ram: i64) -> String {
     s.replace('.', ",")
 }
 
-enum Identidad {
-    Sesion { persona: Persona, huella: String },
-    Clave(Portador),
+/// Quién lo pide y, si llega con una clave de API, cuál.
+struct Identidad {
+    persona: Persona,
+    llave: Option<Llave>,
 }
-
 impl Identidad {
     fn persona(&self) -> &Persona {
-        match self {
-            Self::Sesion { persona, .. } => persona,
-            Self::Clave(k) => &k.persona,
-        }
+        &self.persona
     }
-    fn huella(&self) -> &str {
-        match self {
-            Self::Sesion { huella, .. } => huella,
-            Self::Clave(_) => "",
-        }
-    }
-    fn llave(&self) -> Option<&Portador> {
-        match self {
-            Self::Sesion { .. } => None,
-            Self::Clave(k) => Some(k),
-        }
+    fn llave(&self) -> Option<&Llave> {
+        self.llave.as_ref()
     }
 }
 
 impl PortalSolo {
+    /// Si a la clave le llega el permiso ya lo ha mirado `con_clave`.
     fn identificar_asistente(
         &self,
         bd: &Connection,
-        ficha_api: Option<&str>,
         huella: &str,
         ahora: f64,
-        minimo: Permiso,
         personal: bool,
     ) -> Result<Result<Identidad, Respuesta>, Error> {
-        if let Some(ficha) = ficha_api {
-            let titular = api_lectura::resolver(bd, ficha, ahora)?;
-            if let Some(r) =
-                api_lectura::autorizar(bd, titular.as_ref(), Rol::Docente, minimo, false, personal)?
-            {
-                return Ok(Err(r));
-            }
-            let k = titular.ok_or("Falta la clave autorizada.")?;
-            return Ok(Ok(Identidad::Clave(k)));
-        }
-        if huella.is_empty() {
-            return Ok(Err(error(StatusCode::UNAUTHORIZED, "Entra con tu cuenta.")));
-        }
-        match self.autorizar(bd, huella, ahora, Rol::Docente, false, personal)? {
-            Ok((c, _)) => Ok(Ok(Identidad::Sesion {
-                persona: c.persona,
-                huella: huella.to_owned(),
-            })),
-            Err(r) => Ok(Err(r.unwrap_or_else(pendiente))),
-        }
+        Ok(
+            match self.autorizar(bd, huella, ahora, Rol::Docente, false, personal)? {
+                Ok((c, _)) => Ok(Identidad {
+                    persona: c.persona,
+                    llave: sesion::llave(bd, huella)?,
+                }),
+                Err(r) => Err(r.unwrap_or_else(pendiente)),
+            },
+        )
     }
 
     /// Atiende todas las rutas de `asistente` (tanto por cookie como por Bearer).
@@ -579,7 +569,6 @@ impl PortalSolo {
         self: &Arc<Self>,
         metodo: &Method,
         uri: &hyper::Uri,
-        ficha_api: Option<String>,
         huella: String,
         datos: Option<Value>,
         ip: std::net::IpAddr,
@@ -590,14 +579,7 @@ impl PortalSolo {
             (&Method::GET | &Method::HEAD, ["asistente"]) => {
                 let estado = self.estado()?;
                 let ahora = segundos()?;
-                let id = match self.identificar_asistente(
-                    &estado.bd.0,
-                    ficha_api.as_deref(),
-                    &huella,
-                    ahora,
-                    Permiso::Lectura,
-                    false,
-                )? {
+                let id = match self.identificar_asistente(&estado.bd.0, &huella, ahora, false)? {
                     Ok(i) => i,
                     Err(r) => return Ok(r),
                 };
@@ -606,14 +588,7 @@ impl PortalSolo {
             (&Method::GET | &Method::HEAD, ["asistente", "pupitre_mcp.py"]) => {
                 let estado = self.estado()?;
                 let ahora = segundos()?;
-                if let Err(r) = self.identificar_asistente(
-                    &estado.bd.0,
-                    ficha_api.as_deref(),
-                    &huella,
-                    ahora,
-                    Permiso::Todo,
-                    false,
-                )? {
+                if let Err(r) = self.identificar_asistente(&estado.bd.0, &huella, ahora, false)? {
                     return Ok(r);
                 }
                 Ok(programa())
@@ -628,70 +603,47 @@ impl PortalSolo {
                     ..
                 } = &mut *estado;
                 bd.a_la_vez(|tx| {
-                    let id = match self.identificar_asistente(
-                        tx,
-                        ficha_api.as_deref(),
-                        &huella,
-                        ahora,
-                        Permiso::Lectura,
-                        false,
-                    )? {
+                    let id = match self.identificar_asistente(tx, &huella, ahora, false)? {
                         Ok(i) => i,
                         Err(r) => return Ok(r),
                     };
-                    captura(tx, aula, asistente, id.persona(), id.llave(), eid, ahora)
+                    captura(
+                        tx,
+                        aula,
+                        asistente,
+                        id.persona(),
+                        (&huella, id.llave()),
+                        eid,
+                        ahora,
+                    )
                 })
             }
             (&Method::GET | &Method::HEAD, ["asistente", "peticiones", n]) => {
                 let mut estado = self.estado()?;
                 let ahora = segundos()?;
                 let Estado { bd, asistente, .. } = &mut *estado;
-                let id = match self.identificar_asistente(
-                    &bd.0,
-                    ficha_api.as_deref(),
-                    &huella,
-                    ahora,
-                    Permiso::Asistente,
-                    false,
-                )? {
+                let id = match self.identificar_asistente(&bd.0, &huella, ahora, false)? {
                     Ok(i) => i,
                     Err(r) => return Ok(r),
                 };
                 ver_peticion(&bd.0, asistente, id.persona(), id.llave(), n, ahora)
             }
-            (&Method::POST, ["ordenes", eid]) => {
-                self.orden_asistente(ficha_api.as_deref(), &huella, eid, datos)
+            (&Method::POST, ["ordenes", eid]) => self.orden_asistente(&huella, eid, datos),
+            (&Method::POST, ["asistente", "peticiones"]) => self.pedir_asistente(&huella, datos),
+            (&Method::POST, ["asistente", "peticiones", n, resp]) => {
+                self.responder_asistente(&huella, uri, n, resp, datos, ip, seguro)
             }
-            (&Method::POST, ["asistente", "peticiones"]) => {
-                self.pedir_asistente(ficha_api.as_deref(), &huella, datos)
-            }
-            (&Method::POST, ["asistente", "peticiones", n, resp]) => self.responder_asistente(
-                ficha_api.as_deref(),
-                &huella,
-                uri,
-                n,
-                resp,
-                datos,
-                ip,
-                seguro,
-            ),
             (&Method::DELETE, ["asistente", "permisos", eid]) => {
                 let mut estado = self.estado()?;
                 let ahora = segundos()?;
                 let Estado { bd, asistente, .. } = &mut *estado;
-                let id = match self.identificar_asistente(
-                    &bd.0,
-                    ficha_api.as_deref(),
-                    &huella,
-                    ahora,
-                    Permiso::Todo,
-                    true,
-                )? {
+                let id = match self.identificar_asistente(&bd.0, &huella, ahora, true)? {
                     Ok(i) => i,
                     Err(r) => return Ok(r),
                 };
                 asistente
                     .permitidos
+                    .ver()
                     .remove(&(id.persona().id, (*eid).to_owned()));
                 Ok(sesion::json_respuesta(StatusCode::OK, json!({"ok": true})))
             }
@@ -701,7 +653,6 @@ impl PortalSolo {
 
     fn orden_asistente(
         &self,
-        ficha_api: Option<&str>,
         huella: &str,
         eid: &str,
         datos: Option<Value>,
@@ -723,10 +674,8 @@ impl PortalSolo {
             let res: Result<Preparado, Respuesta> = bd.a_la_vez(|tx| {
                 let id = match self.identificar_asistente(
                     tx,
-                    ficha_api,
                     huella,
                     ahora,
-                    Permiso::Asistente,
                     false,
                 )? {
                     Ok(i) => i,
@@ -735,6 +684,9 @@ impl PortalSolo {
                 let Some(d) = datos.as_ref() else {
                     return Ok(Err(error(StatusCode::BAD_REQUEST, "Petición no válida.")));
                 };
+                if let Err(f) = alcanzar_escritorio(tx, id.persona(), eid, "ver") {
+                    return negado(f).map(Err);
+                }
                 let Some(orden) = d.get("orden").and_then(Value::as_str).filter(|s| {
                     !s.trim().is_empty() && s.chars().count() <= MAX_ORDEN && !s.contains('\0')
                 }) else {
@@ -765,7 +717,7 @@ impl PortalSolo {
                 if let Some(k) = id.llave()
                     && k.permiso == Permiso::Asistente
                     && dueno != p.id
-                    && !asistente.concede(p.id, k.llave_id, &eid, dueno, ahora)
+                    && !asistente.permitidos.concede(p.id, k.id, &eid, dueno, ahora)
                 {
                     return Ok(Err(sesion::json_respuesta(
                         StatusCode::FORBIDDEN,
@@ -815,8 +767,7 @@ impl PortalSolo {
                     ""
                 };
                 let nota = format!("Ejecuta en «{nombre}» de {dueno_usuario}{como}: {compacta}");
-                let etiq = id.llave().map(Portador::etiqueta);
-                apuntar_con_llave(tx, ahora, id.huella(), p.id, &nota, etiq.as_deref())?;
+                apuntar(tx, ahora, huella, p.id, &nota)?;
                 let mi_nombre = nombre_de(tx, p.id)?;
                 Ok(Ok(Preparado {
                     eid,
@@ -905,22 +856,15 @@ impl PortalSolo {
         ))
     }
 
-    fn pedir_asistente(
-        &self,
-        ficha_api: Option<&str>,
-        huella: &str,
-        datos: Option<Value>,
-    ) -> Result<Respuesta, Error> {
+    fn pedir_asistente(&self, huella: &str, datos: Option<Value>) -> Result<Respuesta, Error> {
         let mut estado = self.estado()?;
         let ahora = segundos()?;
         let Estado { bd, asistente, .. } = &mut *estado;
         let res = bd.a_la_vez(|tx| {
             let id = match self.identificar_asistente(
                 tx,
-                ficha_api,
                 huella,
                 ahora,
-                Permiso::Asistente,
                 false,
             )? {
                 Ok(i) => i,
@@ -976,8 +920,8 @@ impl PortalSolo {
                 consecuencia,
                 afecta,
                 persona: p.id,
-                llave: llave.llave_id,
-                clave: llave.llave_nombre.clone(),
+                llave: llave.id,
+                clave: llave.nombre.clone(),
                 creada: ahora,
                 caduca: ahora + ESPERA,
                 estado: "pendiente".into(),
@@ -985,8 +929,7 @@ impl PortalSolo {
                 plan,
             };
             let nota = truncar_chars(&format!("Pide permiso: {titulo}"), 400);
-            let etiq = llave.etiqueta();
-            apuntar_con_llave(tx, ahora, "", p.id, &nota, Some(&etiq))?;
+            apuntar(tx, ahora, huella, p.id, &nota)?;
             Ok(Ok(pet))
         })?;
         match res {
@@ -1002,7 +945,6 @@ impl PortalSolo {
     #[allow(clippy::too_many_arguments)]
     fn responder_asistente(
         self: &Arc<Self>,
-        ficha_api: Option<&str>,
         huella: &str,
         uri: &hyper::Uri,
         n: &str,
@@ -1019,10 +961,8 @@ impl PortalSolo {
             let res: Result<_, Respuesta> = bd.a_la_vez(|tx| {
                 let id = match self.identificar_asistente(
                     tx,
-                    ficha_api,
                     huella,
                     ahora,
-                    Permiso::Todo,
                     true,
                 )? {
                     Ok(i) => i,
@@ -1217,7 +1157,7 @@ impl PortalSolo {
                 // Si no se ha podido guardar, tampoco queda el permiso.
                 if let Plan::Ordenes { escritorio, .. } = &pet.plan {
                     let clave = (persona.id, escritorio.clone());
-                    estado.asistente.permitidos.remove(&clave);
+                    estado.asistente.permitidos.ver().remove(&clave);
                 }
                 if let Some(x) = estado.asistente.peticiones.get_mut(n) {
                     x.estado = "fallida".into();
@@ -1851,7 +1791,7 @@ fn haz_ordenes(
     }
     let hasta = c.ahora + 60. * minutos as f64;
     let de = nombre_de(c.bd, dueno)?;
-    asistente.permitidos.insert(
+    asistente.permitidos.ver().insert(
         (c.persona.id, eid.to_owned()),
         Permitido {
             llave: pet.llave,

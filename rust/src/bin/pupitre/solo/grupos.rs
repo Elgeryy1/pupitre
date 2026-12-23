@@ -32,6 +32,17 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     })
 }
 
+/// Lo que falta cuenta como vacío, igual que en Python.
+fn limpio(d: &Value, campo: &str) -> Result<String, String> {
+    let v = &d[campo];
+    let v = if claves::vacio(v) {
+        json!("")
+    } else {
+        v.clone()
+    };
+    claves::texto(&json!({ campo: v }), campo, "el grupo", 30)
+}
+
 pub(super) fn existente(grupos: &[String], nombre: String) -> String {
     if grupos.contains(&nombre) {
         return nombre;
@@ -146,7 +157,7 @@ fn grupo(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     }
     let grupos = nombres(c.bd, cat)?;
     let Some(accion) = c.camino.get(1) else {
-        let nombre = match claves::texto(d, "nombre", "el grupo", 30) {
+        let nombre = match limpio(d, "nombre") {
             Ok(s) => existente(&grupos, s),
             Err(m) => return Ok(mal(&m)),
         };
@@ -217,7 +228,7 @@ fn mover(
     d: &Value,
     grupos: &[String],
 ) -> Result<Cambio, Error> {
-    let destino = match claves::texto(d, "destino", "el grupo", 30) {
+    let destino = match limpio(d, "destino") {
         Ok(s) => existente(grupos, s),
         Err(m) => return Ok(mal(&m)),
     };

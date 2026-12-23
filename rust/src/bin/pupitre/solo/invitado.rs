@@ -213,6 +213,21 @@ struct Leido {
     eof: bool,
 }
 
+/// Un guion suelto en un escritorio Linux, sin mirar lo que conteste.
+pub(super) fn ejecutar(
+    carpeta: &Path,
+    uuid: &str,
+    linux: &'static str,
+    args: &[&str],
+    segundos: f64,
+) -> Res<()> {
+    let sigue = AtomicBool::new(false);
+    let mut x = Invitado::nuevo(abrir(carpeta, uuid)?, false, &sigue);
+    x.fin += plazo(segundos);
+    let guion = Guion { linux, windows: "" };
+    x.ejecutar_guion(&guion, args, segundos).map(|_| ())
+}
+
 /// Un archivo de la tarea: su ruta en el escritorio, ya limpia, y dónde está en el servidor.
 pub(super) struct Archivo {
     pub ruta: String,
@@ -265,6 +280,9 @@ impl<'a> Invitado<'a> {
     }
 
     fn guion(&mut self, g: &Guion, args: &[&str]) -> Res<(i64, Vec<u8>)> {
+        self.ejecutar_guion(g, args, 60.)
+    }
+    fn ejecutar_guion(&mut self, g: &Guion, args: &[&str], segundos: f64) -> Res<(i64, Vec<u8>)> {
         let orden = if self.windows {
             de_powershell(g.windows, args)
         } else {
@@ -272,7 +290,7 @@ impl<'a> Invitado<'a> {
             arg.extend(args);
             json!({"path":"/bin/sh","arg":arg,"capture-output":true})
         };
-        self.ejecutar(orden, 60.)
+        self.ejecutar(orden, segundos)
     }
 
     pub fn windows(&self) -> bool {
