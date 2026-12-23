@@ -57,6 +57,7 @@ mod recuperar_clave;
 mod referencia_api;
 mod reservas;
 mod retirar_categoria;
+mod saml_metadatos;
 mod suplencias;
 mod temporales;
 mod uso;
@@ -186,6 +187,16 @@ fn pendiente() -> Respuesta {
         StatusCode::NOT_IMPLEMENTED,
         "Esta función aún no está disponible en el modo solo.",
     )
+}
+fn proveedor_metadatos(camino: &[&str]) -> Option<String> {
+    let ["acceso", "saml", id, "metadatos"] = camino else {
+        return None;
+    };
+    (!id.is_empty()).then(|| {
+        percent_encoding::percent_decode_str(id)
+            .decode_utf8_lossy()
+            .into_owned()
+    })
 }
 fn origen(r: &Peticion, seguro: bool) -> bool {
     let h = r.headers();
@@ -456,6 +467,7 @@ impl PortalSolo {
         };
         let cambio = ruta(&metodo, &camino);
         let prueba_correo = metodo == Method::POST && api == "acceso/correo/probar";
+        let metadatos = lectura.then(|| proveedor_metadatos(&camino)).flatten();
         let publica = matches!(
             (&metodo, api),
             (&Method::GET | &Method::HEAD, "yo" | "acceso/entrada")
@@ -470,7 +482,7 @@ impl PortalSolo {
                         | "acceso/recuperar"
                         | "acceso/recuperar/poner"
                 )
-        );
+        ) || metadatos.is_some();
         let mudanza = metodo == Method::POST
             && matches!(
                 camino.as_slice(),
@@ -586,6 +598,9 @@ impl PortalSolo {
         let portal = self.clone();
         let resultado = tokio::task::spawn_blocking(move || -> Result<Respuesta, Error> {
             let _turno = turno;
+            if let Some(id) = metadatos {
+                return saml_metadatos::ver(&portal.estado()?.bd.0, &id);
+            }
             if uri.path() == "/api/acceso/recuperar" {
                 return portal.solicitar_recuperacion(datos, ip);
             }

@@ -229,6 +229,11 @@ fn https_ficha_administrativa() -> std::io::Result<()> {
 }
 
 #[test]
+fn acceso_metadatos_saml() -> std::io::Result<()> {
+    probar("tests/saml_metadatos.py")
+}
+
+#[test]
 fn envio_de_recuperacion() -> std::io::Result<()> {
     probar("tests/enviar_recuperacion.py")
 }

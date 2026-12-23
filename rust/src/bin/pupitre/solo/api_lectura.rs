@@ -243,6 +243,23 @@ impl PortalSolo {
             return yo(bd, titular);
         }
         let camino = uri.path().split('/').skip(2).collect::<Vec<_>>();
+        let metadatos = proveedor_metadatos(&camino);
+        if camino.as_slice() == ["acceso", "entrada"] || metadatos.is_some() {
+            if let Some(k) = titular
+                && k.permiso < Permiso::Todo
+                && k.bloqueo(bd)?.is_none()
+            {
+                return Ok(error(
+                    StatusCode::FORBIDDEN,
+                    "Esta clave de API no permite hacer eso. Hazlo en el portal o usa una clave con más permiso.",
+                ));
+            }
+            return if let Some(id) = metadatos {
+                saml_metadatos::ver(bd, &id)
+            } else {
+                consultas::entrada(bd, raiz)
+            };
+        }
         let consulta = consultas::ruta(uri);
         let previa = matches!(
             camino.as_slice(),
@@ -278,18 +295,6 @@ impl PortalSolo {
             match camino.as_slice() {
                 ["estado"] => (Rol::Alumno, false),
                 ["acceso", "rutas" | "openapi.json"] => (Rol::Docente, false),
-                ["acceso", "entrada"] => {
-                    if let Some(k) = titular
-                        && k.permiso < Permiso::Todo
-                        && k.bloqueo(bd)?.is_none()
-                    {
-                        return Ok(error(
-                            StatusCode::FORBIDDEN,
-                            "Esta clave de API no permite hacer eso. Hazlo en el portal o usa una clave con más permiso.",
-                        ));
-                    }
-                    return consultas::entrada(bd, raiz);
-                }
                 _ => return Ok(pendiente()),
             }
         };
