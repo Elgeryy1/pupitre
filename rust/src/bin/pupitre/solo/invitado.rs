@@ -210,6 +210,21 @@ struct Leido {
     eof: bool,
 }
 
+/// Un guion suelto en un escritorio Linux, sin mirar lo que conteste.
+pub(super) fn ejecutar(
+    carpeta: &Path,
+    uuid: &str,
+    linux: &'static str,
+    args: &[&str],
+    segundos: f64,
+) -> Res<()> {
+    let sigue = AtomicBool::new(false);
+    let mut x = Invitado::nuevo(abrir(carpeta, uuid)?, false, &sigue);
+    x.fin += plazo(segundos);
+    let guion = Guion { linux, windows: "" };
+    x.ejecutar(&guion, args, segundos).map(|_| ())
+}
+
 /// Un archivo de la tarea: su ruta en el escritorio, ya limpia, y dónde está en el servidor.
 pub(super) struct Archivo {
     pub ruta: String,
@@ -262,6 +277,9 @@ impl<'a> Invitado<'a> {
     }
 
     fn guion(&mut self, g: &Guion, args: &[&str]) -> Res<(i64, Vec<u8>)> {
+        self.ejecutar(g, args, 60.)
+    }
+    fn ejecutar(&mut self, g: &Guion, args: &[&str], segundos: f64) -> Res<(i64, Vec<u8>)> {
         let orden = if self.windows {
             let guion = [ENTRADA, g.windows].concat();
             let guion = guion
@@ -276,7 +294,7 @@ impl<'a> Invitado<'a> {
             json!({"path":"/bin/sh","arg":arg,"capture-output":true})
         };
         let Proceso { pid } = self.ga("guest-exec", orden)?;
-        let (fin, mut pausa) = (Instant::now() + plazo(60.), 0.02);
+        let (fin, mut pausa) = (Instant::now() + plazo(segundos), 0.02);
         while Instant::now() < fin {
             let r: Final = self.ga("guest-exec-status", json!({"pid":pid}))?;
             if r.exited {

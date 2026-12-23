@@ -145,6 +145,7 @@ pub(super) struct PortalSolo {
     pincel: Arc<tokio::sync::Semaphore>,
     emisiones: Mutex<pupitre::emision::Emisiones>,
     pantallas: std::path::PathBuf,
+    pasos: directo::Pasos,
     copias: copias::Copias,
     agentes: std::path::PathBuf,
     repartir: Arc<tokio::sync::Notify>,
@@ -619,6 +620,7 @@ impl PortalSolo {
             pincel: Arc::new(tokio::sync::Semaphore::new(1)),
             emisiones: Default::default(),
             pantallas: base.with_file_name("pantallas"),
+            pasos: Default::default(),
             copias,
             agentes: base.with_file_name("agentes"),
             repartir: Default::default(),
@@ -760,6 +762,13 @@ impl PortalSolo {
             None
         };
         let mut cambio = ruta(&metodo, &camino);
+        let visor = match (&metodo, camino.as_slice()) {
+            (&Method::POST, ["visores", id, "programa"]) if !id.is_empty() => Some("programa"),
+            (&Method::POST, ["visores", id, "rdp"]) if !id.is_empty() => Some("rdp"),
+            _ => None,
+        };
+        let host = r.headers().get(header::HOST).and_then(|h| h.to_str().ok());
+        let host = visor.and(host).map(str::to_owned);
         let copias = copias::ruta(&metodo, &camino);
         let prueba_correo = metodo == Method::POST && api == "acceso/correo/probar";
         let obligar_correo = metodo == Method::POST && api == "acceso/ajustes/correo_obligatorio";
@@ -1002,6 +1011,15 @@ impl PortalSolo {
             }
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip, (raiz, turno));
+            }
+            if let Some(visor) = visor {
+                let quien = Quien {
+                    uri,
+                    huella,
+                    ip,
+                    seguro,
+                };
+                return portal.archivo_visor(&quien, visor, host.as_deref());
             }
             if let Some(o) = copias {
                 return portal.atender_copias(o, &huella, datos); // usa carpetas que pueden tardar: no retiene la base
