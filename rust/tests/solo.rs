@@ -339,6 +339,11 @@ fn https_ficha_administrativa() -> std::io::Result<()> {
 }
 
 #[test]
+fn https_recarga_en_caliente() -> std::io::Result<()> {
+    probar("tests/https_recarga.py")
+}
+
+#[test]
 fn acceso_metadatos_saml() -> std::io::Result<()> {
     probar("tests/saml_metadatos.py")
 }

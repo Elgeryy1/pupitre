@@ -125,7 +125,7 @@ async def solo(cliente, datos, primera, segunda):
     await falla_al_arrancar(datos, VDI_CLAVE_CERT=opciones["VDI_CLAVE_CERT"])
     await falla_al_arrancar(datos, VDI_CERT=opciones["VDI_CERT"],
                            VDI_CLAVE_CERT=otras["VDI_CLAVE_CERT"])
-    await falla_al_arrancar(datos, VDI_TLS="propio")
+    await falla_al_arrancar(datos, VDI_TLS="si")
 
     async with portal(datos) as base:
         async with cliente.get(base + "/") as r:

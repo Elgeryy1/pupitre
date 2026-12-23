@@ -127,7 +127,7 @@ pub(super) struct PortalSolo {
     estado: Mutex<Estado>,
     datos: std::path::PathBuf,
     _llave: File,
-    ficha_https: Option<Value>,
+    tls: Option<Arc<crate::tls_externo::TlsExterno>>,
     cifrado: Arc<tokio::sync::Semaphore>,
     cola: Arc<tokio::sync::Semaphore>,
     cola_recuperacion: Arc<tokio::sync::Semaphore>,
@@ -428,6 +428,7 @@ impl Estado {
             let Some(datos) = datos else {
                 return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
             };
+            let ficha_https = portal.ficha_https();
             let mut c = Contexto {
                 bd,
                 persona: &cuenta.persona,
@@ -438,7 +439,7 @@ impl Estado {
                 huella,
                 ip: q.ip,
                 seguro: q.seguro,
-                ficha_https: portal.ficha_https.as_ref(),
+                ficha_https: ficha_https.as_ref(),
                 fallo_correo: portal.fallo_correo(),
                 motor: &mut motor,
                 equipos,
@@ -466,7 +467,10 @@ impl Estado {
 }
 
 impl PortalSolo {
-    pub(super) fn abrir(base: &Path, ficha_https: Option<Value>) -> Result<Self, Error> {
+    pub(super) fn abrir(
+        base: &Path,
+        tls: Option<Arc<crate::tls_externo::TlsExterno>>,
+    ) -> Result<Self, Error> {
         use std::os::unix::fs::MetadataExt;
         let meta = base
             .symlink_metadata()
@@ -638,8 +642,12 @@ impl PortalSolo {
                 cuidado: Default::default(),
             }),
             _llave: llave,
-            ficha_https,
+            tls,
         })
+    }
+
+    fn ficha_https(&self) -> Option<Value> {
+        self.tls.as_ref().map(|tls| tls.ficha())
     }
 
     fn estado(&self) -> Result<enchufes::Turno<'_>, Error> {

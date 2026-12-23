@@ -85,7 +85,8 @@ async def probar():
                 tls = Tls(pem, pem, propia, hsts=hsts)
                 confianza = ssl.create_default_context(cafile=str(propia.ruta("raiz.pem")))
                 await comparar(cliente, datos, sesiones, tls, confianza,
-                               VDI_TLS="propio", VDI_HSTS=str(int(hsts)))
+                               VDI_TLS="propio", VDI_NOMBRES="localhost,127.0.0.1,::1",
+                               VDI_HSTS=str(int(hsts)))
                 tls = Tls(externa["VDI_CERT"], externa["VDI_CLAVE_CERT"], hsts=hsts)
                 await comparar(cliente, datos, sesiones, tls, confianza_externa,
                                **externa, VDI_HSTS=str(int(hsts)))

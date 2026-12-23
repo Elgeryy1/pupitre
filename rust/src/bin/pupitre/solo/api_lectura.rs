@@ -342,6 +342,7 @@ impl PortalSolo {
         }
         let r = cambio.ok_or("Falta la consulta autorizada.")?;
         let mut motor = motor.clone();
+        let ficha_https = self.ficha_https();
         let mut c = Contexto {
             bd: &bd,
             persona: p,
@@ -352,7 +353,7 @@ impl PortalSolo {
             huella: "",
             ip,
             seguro,
-            ficha_https: self.ficha_https.as_ref(),
+            ficha_https: ficha_https.as_ref(),
             fallo_correo: self.fallo_correo(),
             motor: &mut motor,
             temporales: &[],

@@ -1,13 +1,14 @@
-//! HTTPS con una cadena y su clave ya administradas fuera del portal.
+//! HTTPS del portal: con certificado externo o autoridad propia, con recarga en caliente sin reiniciar.
 use super::Error;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     env, fs,
     net::{Ipv4Addr, Ipv6Addr},
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, RwLock},
+    time::Duration,
 };
 use tokio_rustls::{
     TlsAcceptor,
@@ -24,21 +25,57 @@ use x509_cert::{
     ext::pkix::{SubjectAltName, name::GeneralName},
 };
 
-pub(super) struct TlsExterno {
-    pub(super) aceptador: TlsAcceptor,
-    pub(super) hsts: bool,
-    pub(super) raiz: Option<Vec<u8>>,
-    pub(super) certificado: Certificado,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Visto {
+    primero: (i64, i64, u64, u64),
+    segundo: (i64, i64, u64, u64),
 }
 
+pub(super) struct EstadoTls {
+    pub(super) aceptador: TlsAcceptor,
+    pub(super) raiz: Option<Vec<u8>>,
+    pub(super) certificado: Certificado,
+    pub(super) visto: Visto,
+}
+
+enum Fuente {
+    Externo { cert: PathBuf, clave: PathBuf },
+    Propio { propia: super::tls_propio::Propia },
+}
+
+pub(super) struct TlsExterno {
+    hsts: bool,
+    fuente: Fuente,
+    estado: RwLock<EstadoTls>,
+}
+
+#[derive(Clone)]
 pub(super) struct Certificado {
     pub(super) nombres: Vec<String>,
     caduca: f64,
 }
 
 impl TlsExterno {
+    pub(super) fn hsts(&self) -> bool {
+        self.hsts
+    }
+
+    pub(super) fn aceptador(&self) -> TlsAcceptor {
+        self.leer_estado().aceptador.clone()
+    }
+
+    pub(super) fn raiz(&self) -> Option<Vec<u8>> {
+        self.leer_estado().raiz.clone()
+    }
+
+    pub(super) fn paso(&self) -> (Vec<String>, Option<Vec<u8>>) {
+        let e = self.leer_estado();
+        (e.certificado.nombres.clone(), e.raiz.clone())
+    }
+
     pub(super) fn ficha(&self) -> Value {
-        let huella = self.raiz.as_ref().map(|der| {
+        let e = self.leer_estado();
+        let huella = e.raiz.as_ref().map(|der| {
             Sha256::digest(der)
                 .iter()
                 .map(|b| format!("{b:02X}"))
@@ -46,16 +83,91 @@ impl TlsExterno {
                 .join(":")
         });
         json!({
-            "propia": self.raiz.is_some(),
-            "nombres": self.certificado.nombres,
-            "caduca": self.certificado.caduca,
+            "propia": e.raiz.is_some(),
+            "nombres": e.certificado.nombres,
+            "caduca": e.certificado.caduca,
             "hsts": self.hsts,
             "raiz": huella,
         })
     }
+
+    fn leer_estado(&self) -> std::sync::RwLockReadGuard<'_, EstadoTls> {
+        self.estado
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Renueva la autoridad propia si hace falta o recarga los archivos si han cambiado.
+    /// Si la pareja nueva está a medias o no casa, se conserva el certificado que ya funciona.
+    pub(super) fn renovar(&self) -> Result<bool, Error> {
+        let anterior = self.leer_estado().visto;
+        let nuevo = match &self.fuente {
+            Fuente::Propio { propia } => {
+                let cambio = propia.poner_al_dia()?;
+                let actual = visto(&propia.ruta("raiz.pem"), &propia.ruta("servidor.pem"))?;
+                if !cambio && actual == anterior {
+                    return Ok(false);
+                }
+                propia.cargar_estado()?
+            }
+            Fuente::Externo { cert, clave } => {
+                let actual = visto(cert, clave)?;
+                if actual == anterior {
+                    return Ok(false);
+                }
+                cargar_externo(cert, clave)?
+            }
+        };
+        let mut estado = self
+            .estado
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *estado = nuevo;
+        Ok(true)
+    }
+
+    /// Comprueba periódicamente si hay que renovar o recargar el certificado sin cortar conexiones.
+    pub(super) fn vigilar(self: &Arc<Self>) {
+        let intervalo = intervalo_recarga();
+        let tls = Arc::downgrade(self);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(intervalo).await;
+                let Some(tls) = tls.upgrade() else { break };
+                let resultado = tokio::task::spawn_blocking(move || tls.renovar()).await;
+                match resultado {
+                    Ok(Ok(true)) => eprintln!("Certificado HTTPS del portal actualizado."),
+                    Ok(Ok(false)) => {}
+                    Ok(Err(e)) => eprintln!("No se ha podido actualizar el certificado HTTPS: {e}"),
+                    Err(_) => eprintln!("Fallo al revisar el certificado HTTPS."),
+                }
+            }
+        });
+    }
 }
 
-pub(super) fn cargar(datos: Option<&Path>) -> Result<Option<TlsExterno>, Error> {
+fn intervalo_recarga() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Ok(ms) = env::var("VDI_PRUEBA_TLS_RECARGA")
+        && let Ok(n) = ms.parse::<u64>()
+    {
+        return Duration::from_millis(n.max(20));
+    }
+    Duration::from_secs(60)
+}
+
+pub(super) fn visto(primero: &Path, segundo: &Path) -> Result<Visto, Error> {
+    let huella = |ruta: &Path| -> Result<(i64, i64, u64, u64), Error> {
+        let m = fs::metadata(ruta)?;
+        Ok((m.mtime(), m.mtime_nsec(), m.len(), m.ino()))
+    };
+    Ok(Visto {
+        primero: huella(primero)?,
+        segundo: huella(segundo)?,
+    })
+}
+
+pub(super) fn cargar(datos: Option<&Path>, escucha: &str) -> Result<Option<TlsExterno>, Error> {
     let modo = match env::var("VDI_TLS") {
         Ok(modo) => modo,
         Err(env::VarError::NotPresent) => String::new(),
@@ -70,26 +182,38 @@ pub(super) fn cargar(datos: Option<&Path>) -> Result<Option<TlsExterno>, Error> 
     let (cert, clave) = match (cert, clave) {
         (Some(cert), Some(clave)) => (PathBuf::from(cert), PathBuf::from(clave)),
         (None, None) if modo == "propio" => {
-            let propia =
-                super::tls_propio::cargar(datos.ok_or("Falta VDI_DATOS para HTTPS propio.")?)?;
+            let propia = super::tls_propio::Propia::desde_entorno(
+                datos.ok_or("Falta VDI_DATOS para HTTPS propio.")?,
+                escucha,
+            )?;
+            propia.poner_al_dia()?;
+            let estado = propia.cargar_estado()?;
             return Ok(Some(TlsExterno {
-                aceptador: propia.aceptador,
-                hsts: propia.hsts,
-                raiz: Some(propia.raiz),
-                certificado: propia.certificado,
+                hsts: super::tls_propio::Propia::hsts(),
+                fuente: Fuente::Propio { propia },
+                estado: RwLock::new(estado),
             }));
         }
         (None, None) => return Ok(None),
         _ => return Err("VDI_CERT y VDI_CLAVE_CERT van juntas.".into()),
     };
-    if !fs::metadata(&cert).is_ok_and(|m| m.is_file()) {
+    let estado = cargar_externo(&cert, &clave)?;
+    Ok(Some(TlsExterno {
+        hsts: env::var_os("VDI_HSTS").is_none_or(|v| v != "0"),
+        fuente: Fuente::Externo { cert, clave },
+        estado: RwLock::new(estado),
+    }))
+}
+
+fn cargar_externo(cert: &Path, clave: &Path) -> Result<EstadoTls, Error> {
+    if !fs::metadata(cert).is_ok_and(|m| m.is_file()) {
         return Err("No se encuentra el archivo del certificado HTTPS.".into());
     }
-    let metadatos = fs::metadata(&clave).map_err(|_| "No se encuentra la clave HTTPS.")?;
+    let metadatos = fs::metadata(clave).map_err(|_| "No se encuentra la clave HTTPS.")?;
     if !metadatos.is_file() {
         return Err("La clave HTTPS debe estar en un archivo.".into());
     }
-    if metadatos.permissions().mode() & 0o077 != 0 {
+    if metadatos.mode() & 0o077 != 0 {
         eprintln!("Otras cuentas del servidor pueden leer la clave HTTPS.");
     }
     let cadena = CertificateDer::pem_file_iter(cert)
@@ -98,12 +222,13 @@ pub(super) fn cargar(datos: Option<&Path>) -> Result<Option<TlsExterno>, Error> 
     let privada =
         PrivateKeyDer::from_pem_file(clave).map_err(|_| "No se puede leer la clave HTTPS.")?;
     let certificado = certificado(&cadena)?;
-    Ok(Some(TlsExterno {
+    let visto = visto(cert, clave)?;
+    Ok(EstadoTls {
         aceptador: aceptador(cadena, privada)?,
-        hsts: env::var_os("VDI_HSTS").is_none_or(|v| v != "0"),
         raiz: None,
         certificado,
-    }))
+        visto,
+    })
 }
 
 pub(super) fn certificado(cadena: &[CertificateDer<'static>]) -> Result<Certificado, Error> {
@@ -156,4 +281,57 @@ pub(super) fn aceptador(
         .map_err(|_| "La cadena y la clave HTTPS no forman una pareja válida.")?;
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(TlsAcceptor::from(Arc::new(config)))
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::tls_propio::Propia;
+    use base64ct::Encoding;
+
+    #[test]
+    fn recarga_en_caliente_y_conserva_el_anterior_si_falla() -> Result<(), Error> {
+        let tmp = tempfile::tempdir()?;
+        let a = Propia::nueva(tmp.path().join("a"), &["uno.test".into()])?;
+        a.poner_al_dia()?;
+        let b = Propia::nueva(tmp.path().join("b"), &["dos.test".into()])?;
+        b.poner_al_dia()?;
+
+        let cert = tmp.path().join("cert.pem");
+        let clave = tmp.path().join("clave.pem");
+        fs::copy(a.ruta("servidor.pem"), &cert)?;
+        fs::copy(a.ruta("servidor.pem"), &clave)?;
+        let tls = TlsExterno {
+            hsts: true,
+            fuente: Fuente::Externo {
+                cert: cert.clone(),
+                clave: clave.clone(),
+            },
+            estado: RwLock::new(cargar_externo(&cert, &clave)?),
+        };
+        assert_eq!(tls.ficha()["nombres"], json!(["uno.test"]));
+        assert!(!tls.renovar()?);
+
+        // Sustitución a medias (cert de B con clave de A): falla y conserva el certificado A.
+        let tmp_cert = tmp.path().join("cert.tmp");
+        fs::copy(b.ruta("servidor.pem"), &tmp_cert)?;
+        let solo_cert = CertificateDer::from_pem_file(&tmp_cert)?;
+        let pem_b = format!(
+            "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
+            base64ct::Base64::encode_string(solo_cert.as_ref())
+        );
+        fs::write(&tmp_cert, pem_b)?;
+        fs::rename(&tmp_cert, &cert)?;
+        assert!(tls.renovar().is_err());
+        assert_eq!(tls.ficha()["nombres"], json!(["uno.test"]));
+
+        // Cuando llega también la clave de B, se recarga sin reiniciar.
+        let tmp_clave = tmp.path().join("clave.tmp");
+        fs::copy(b.ruta("servidor.pem"), &tmp_clave)?;
+        fs::rename(&tmp_clave, &clave)?;
+        assert!(tls.renovar()?);
+        assert_eq!(tls.ficha()["nombres"], json!(["dos.test"]));
+        assert!(!tls.renovar()?);
+        Ok(())
+    }
 }
