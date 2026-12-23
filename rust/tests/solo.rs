@@ -69,6 +69,11 @@ fn identidades_de_acceso() -> std::io::Result<()> {
 }
 
 #[test]
+fn plazos_y_confirmacion_de_correo() -> std::io::Result<()> {
+    probar("tests/plazos_correo.py")
+}
+
+#[test]
 fn inscripciones_y_claves() -> std::io::Result<()> {
     probar("tests/inscripciones.py")
 }

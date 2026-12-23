@@ -42,6 +42,7 @@ mod orden_grupo;
 mod papelera;
 mod personas;
 mod plantillas;
+mod plazos_correo;
 mod referencia_api;
 mod reservas;
 mod retirar_categoria;
@@ -144,6 +145,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| configuracion_acceso::ruta(metodo, camino))
         .or_else(|| identidades_acceso::ruta(metodo, camino))
         .or_else(|| inscripciones::ruta(metodo, camino))
+        .or_else(|| plazos_correo::ruta(metodo, camino))
         .or_else(|| referencia_api::ruta(metodo, camino))
         .or_else(|| fichas_entradas::ruta(metodo, camino))
         .or_else(|| lista_entradas::ruta(metodo, camino))
@@ -369,7 +371,12 @@ impl PortalSolo {
             (&Method::GET | &Method::HEAD, "yo" | "acceso/entrada")
                 | (
                     &Method::POST,
-                    "entrar" | "configurar" | "salir" | "acceso/registro" | "acceso/registro/mirar"
+                    "entrar"
+                        | "configurar"
+                        | "salir"
+                        | "acceso/registro"
+                        | "acceso/registro/mirar"
+                        | "acceso/correo/confirmar"
                 )
         );
         let confirmar = metodo == Method::POST
@@ -501,8 +508,11 @@ impl PortalSolo {
             let mut rechazo = None;
             let resultado = estado.bd.a_la_vez(|bd| {
                 let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
-                let cuenta = if camino == ["acceso", "cuenta"] {
-                    match sesion::identificar_sin_cambio(bd, &huella, ahora, false)? {
+                let cuenta = if matches!(
+                    camino.as_slice(),
+                    ["acceso", "cuenta"] | ["acceso", "cuenta", "correo", "luego"]
+                ) {
+                    match sesion::identificar_sin_cambio(bd, &huella, ahora, ruta.personal)? {
                         Ok(c) => c,
                         Err(r) => return Ok(r),
                     }

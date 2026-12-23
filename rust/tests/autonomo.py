@@ -155,6 +155,8 @@ class Autonomo(Base):
                     publica = pagina or ruta in ("/api/yo", "/api/salir", "/api/acceso/entrada")
                     if ruta in ("/api/acceso/registro", "/api/acceso/registro/mirar"):
                         esperado = 404
+                    elif ruta == "/api/acceso/correo/confirmar":
+                        esperado = 410
                     else:
                         esperado = 403 if ruta == "/api/configurar" else 200 if publica else 401
                     self.assertEqual(r.status, esperado, (metodo, ruta))
@@ -166,7 +168,7 @@ class Autonomo(Base):
         self.assertIn("POST /api/festivos", atendidas["recursos"])
         self.assertEqual(set(atendidas["portal"]), {"GET /api/yo", "POST /api/salir", "POST /api/configurar", "POST /api/entrar","POST /api/clave","POST /api/personas","POST /api/personas/{pid}/clave","DELETE /api/personas/{pid}","DELETE /api/escritorios/{id}","POST /api/escritorios/{id}/{accion}","POST /api/escritorios","POST /api/grupo","GET /api/escritorios/{id}/miniatura"})
         self.assertEqual(len(atendidas["personas"]),35)
-        self.assertEqual(sum(map(len, atendidas.values())), 122)
+        self.assertEqual(sum(map(len, atendidas.values())), 124)
 
 
 if __name__ == "__main__":
