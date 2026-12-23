@@ -38,7 +38,7 @@ ganchos.api.push(() => {
   const casa = "$HOME\\pupitre";
   return h("section", { class: "grupo c1" }, h("div", { class: "titular" }, h("h2", {}, "Conectar un asistente de IA")), h("div", { class: "caja" },
     h("p", {}, "Con tu propio Claude puedes pedir «prepara SMX 1A con Apache», «quién no ha empezado» o «mira por qué a Ana no le arranca el servicio». Lo que borra o afecta a otras personas no se hace hasta que lo apruebas aquí."),
-    h("ol", { class: "pasos" },
+    h("ol", { class: "pasos-ia" },
       h("li", {}, "Crea arriba una clave de tipo «Asistente»."),
       h("li", {}, "Descarga el programa. Necesita ", h("a", { href: "https://docs.astral.sh/uv/getting-started/installation/", target: "_blank", rel: "noreferrer" }, "uv"), " (", h("code", {}, "winget install --id=astral-sh.uv -e"), ").", h("div", { class: "fila" }, boton("descarga", "Descargar pupitre_mcp.py", "suave", () => { location.href = "/api/asistente/pupitre_mcp.py"; }))),
       h("li", {}, "En PowerShell, guarda la clave en tu cuenta de Windows. Te la pide sin mostrarla.", copiable(`New-Item -ItemType Directory -Force "${casa}" | Out-Null\nMove-Item -Force "$HOME\\Downloads\\pupitre_mcp.py" "${casa}"\n$c = Read-Host "Clave de Pupitre" -AsSecureString\n$env:PUPITRE_CLAVE = [Net.NetworkCredential]::new("", $c).Password\n[Environment]::SetEnvironmentVariable("PUPITRE_CLAVE", $env:PUPITRE_CLAVE, "User")\n$env:PUPITRE_URL = "${location.origin}"\nuv run --script "${casa}\\pupitre_mcp.py" --comprobar`)),

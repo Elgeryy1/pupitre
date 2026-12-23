@@ -15,7 +15,7 @@ export async function copiar(texto, b) {
   }
   const antes = b.textContent; b.textContent = bien ? "Copiado" : "Cópialo a mano"; setTimeout(() => { b.textContent = antes; }, 2000);
 }
-const orden = (texto, que) => h("div", { class: "orden" }, h("code", { tabindex: "0" }, texto), h("button", { type: "button", class: "suave", "aria-label": "Copiar: " + que, onclick: (ev) => copiar(texto, ev.target) }, "Copiar"));
+const orden = (texto, que) => h("div", { class: "orden-ssh" }, h("code", { tabindex: "0" }, texto), h("button", { type: "button", class: "suave", "aria-label": "Copiar: " + que, onclick: (ev) => copiar(texto, ev.target) }, "Copiar"));
 const cerrar = (d) => h("div", { class: "fila pie" }, h("button", { onclick: () => d().close() }, "Cerrar"));
 
 // Claves en «Mi cuenta»
@@ -115,7 +115,7 @@ function verClase() {
     : h("a", { class: "boton suave", href: verUrl(e.id, puerto), target: "_blank", rel: "noopener", "aria-label": "Ver la web de " + e.persona }, icono("red"), "Ver");
   return [cabeza, barra, !filas ? h("p", { class: "tenue" }, "Cargando…") : !es.length ? vacio("Aquí no hay escritorios", "Este grupo no tiene escritorios con Linux.")
     : cuadro(["Persona", "Escritorio", filas.web && "Web", filas.ssh && "Terminal"].filter(Boolean), es.map((e) => [h("span", {}, e.persona, e.compartida && h("small", { class: "tenue debajo" }, `Su clase ve el puerto ${e.compartida}`)), e.nombre, filas.web && web(e),
-      filas.ssh && h("div", { class: "orden" }, h("code", {}, `ssh -p ${filas.ssh} ${e.ssh}@${location.hostname}`), h("button", { class: "suave", "aria-label": "Copiar la orden para entrar en el de " + e.persona, onclick: (ev) => copiar(`ssh -p ${filas.ssh} ${e.ssh}@${location.hostname}`, ev.target) }, "Copiar"))].filter((x) => x !== false && x !== 0 && x != null)))];
+      filas.ssh && h("div", { class: "orden-ssh" }, h("code", {}, `ssh -p ${filas.ssh} ${e.ssh}@${location.hostname}`), h("button", { class: "suave", "aria-label": "Copiar la orden para entrar en el de " + e.persona, onclick: (ev) => copiar(`ssh -p ${filas.ssh} ${e.ssh}@${location.hostname}`, ev.target) }, "Copiar"))].filter((x) => x !== false && x !== 0 && x != null)))];
 }
 ganchos.vistas.push({ id: "entradas-clase", titulo: "Entrar en la clase", icono: "red", rol: "docente", seccion: "Docencia", orden: 25, si: () => hay("web") || hay("ssh"), al_entrar: () => { escuchan = null; cargar(); }, ver: verClase });
 

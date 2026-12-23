@@ -205,7 +205,7 @@ function anadirMedio() {
     $("tipo").value = x.size <= 2949120 && !/\.iso$/i.test(x.name) ? "disquete" : "iso";
   };
   const rotulo = h("span", {}, h("strong", {}, "Elige un archivo o suéltalo aquí"), h("small", {}, "ISO de CD o DVD, o imagen de disquete"));
-  const suelta = h("label", { class: "suelta", ondragover: (ev) => { ev.preventDefault(); suelta.classList.add("encima"); }, ondragleave: () => suelta.classList.remove("encima"), ondrop: (ev) => { ev.preventDefault(); suelta.classList.remove("encima"); pon(ev.dataTransfer.files[0]); } },
+  const suelta = h("label", { class: "zona-suelta", ondragover: (ev) => { ev.preventDefault(); suelta.classList.add("encima"); }, ondragleave: () => suelta.classList.remove("encima"), ondrop: (ev) => { ev.preventDefault(); suelta.classList.remove("encima"); pon(ev.dataTransfer.files[0]); } },
     icono("subir"), rotulo, h("input", { type: "file", "aria-label": "Archivo", accept: ".iso,.img,.ima,.flp,.vfd", onchange: (ev) => pon(ev.target.files[0]) }));
   const origen = () => zona.replaceChildren(deRed ? campo(["url", "Dirección", { type: "url", placeholder: "https://…/sistema.iso", maxlength: 2000, ayuda: "Enlace directo al archivo, con https. Lo descarga el servidor: puedes cerrar esta página." }]) : suelta);
   const [enviar, pie] = envio("Añadir", async (v) => {

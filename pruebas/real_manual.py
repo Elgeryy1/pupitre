@@ -71,6 +71,7 @@ def tramo(nombre):
         yield
     except Exception as e:
         ok(nombre, False, f"{type(e).__name__}: {str(e).splitlines()[0][:300]} (línea {e.__traceback__.tb_next.tb_lineno if e.__traceback__.tb_next else '?'})")
+        print("     sin cargar:", [r.url for p in todos for r in p.a_medias if "/ws" not in r.url][:8], [x for p in todos for x in p.caidas][-8:])
         for i, p in enumerate(todos): p.screenshot(path=FOTOS / f"roto-{nombre[:18].replace(' ', '-')}-{i}.png")
         for p in todos: p.evaluate("() => document.querySelectorAll('dialog[open]').forEach((d) => d.close())")
 
@@ -82,6 +83,8 @@ with sync_playwright() as pw:
     def persona():
         p = nav.new_context(viewport={"width": 1360, "height": 850}, locale="es-ES", accept_downloads=True).new_page(); p.set_default_timeout(20000); p.errores = []; todos.append(p)
         p.on("pageerror", lambda e: p.errores.append(str(e))); p.on("console", lambda x: p.errores.append(x.text) if x.type == "error" and "Failed to load resource" not in x.text else None)
+        p.a_medias, p.caidas = {}, []       # lo que se ha pedido y no ha llegado, para saber por qué una página se queda en blanco
+        p.on("request", lambda r: p.a_medias.__setitem__(r, 1)); p.on("requestfinished", lambda r: p.a_medias.pop(r, 0)); p.on("requestfailed", lambda r: (p.a_medias.pop(r, 0), p.caidas.append((r.url, r.failure))))
         return p
 
     def foto(p, n, **k): p.wait_for_timeout(500); p.screenshot(path=FOTOS / f"{n}.png", **k)
@@ -222,7 +225,9 @@ with sync_playwright() as pw:
         va(a, "entradas"); ve(a, "entradas", "Entrar por SSH", "Ver las webs de los escritorios"); a.get_by_label("Ver las webs de los escritorios").check(); foto(a, "38-entradas"); pulsa(a, "entradas", "Elegir"); a.wait_for_timeout(500); foto(a, "38-elegir"); cierra(a)
         s, r = pide(a, "ajustes/entradas", {"quien": {"web": [{"con": "todos", "valor": ""}]}}); ok("se elige qué alumnado", s == 200, r)
         s, r = pide(d, "entradas/compartir", {"escritorios": [U[BRU]["id"]], "puerto": 8000}); ok("el docente deja ver la web de Bruno", s == 200, r)
-        pide(d, f"escritorios/{U[BRU]['id']}/encender", {}); espera(lambda: estado(U[BRU]["id"]) == "listo", 150); va(A); A.reload(); A.wait_for_timeout(1500); va(A, "webs"); ve(A, "webs-clase", "Ver su web"); foto(A, "39-webs"); para_todo()
+        pide(d, f"escritorios/{U[BRU]['id']}/encender", {}); espera(lambda: estado(U[BRU]["id"]) == "listo", 150); va(A); A.reload(); A.wait_for_timeout(1500); va(A, "webs"); ve(A, "webs-clase", "Ver su web"); foto(A, "39-webs")
+        va(d); d.reload(); d.wait_for_timeout(1500); va(d, "entradas-clase"); s = d.get_by_label("Grupo o despliegue"); s.select_option(label=next(t for t in s.locator("option").all_inner_texts() if "Taller" in t)); ve(d, "entrar-clase", "Dejar de enseñarlas", "Descargar CSV"); pulsa(d, "entrar-clase", "Ver quién la tiene"); foto(d, "39-entrar-clase")
+        pulsa(d, "entrar-clase", "Dejar de enseñarlas"); ve(d, "entrar-clase", "Que se vean entre sí"); para_todo()
 
     with tramo("La alumna entrega su máquina entera"):
         va(d, "entregas"); d.get_by_role("button", name="Pedir una entrega").click(); q.get_by_label("Título").fill("Servidor web"); s = q.get_by_label("Grupo o despliegue"); s.select_option(label=next(t for t in s.locator("option").all_inner_texts() if "Taller" in t)); q.get_by_role("button", name="Pedir", exact=True).click(); expect(d.get_by_role("heading", name="Servidor web")).to_be_visible()
@@ -237,7 +242,7 @@ with sync_playwright() as pw:
     with tramo("Poner notas de una actividad de Moodle"):
         with contextlib.closing(sqlite3.connect(DATOS / "portal.db", timeout=20)) as db:
             quien = dict(db.execute("SELECT usuario, id FROM personas")); cat = db.execute("SELECT categoria FROM personas WHERE usuario='pep'").fetchone()[0]
-            db.execute("INSERT INTO lti_plataformas(id,nombre,activa,emisor,cliente,ajustes,categoria,creado) VALUES('m','Aula',1,'https://aula.test','c','{}',?,?)", (cat, time.time()))
+            db.execute("INSERT INTO lti_plataformas(id,nombre,activa,emisor,cliente,ajustes,categoria,creado) VALUES('m','Aula',1,'https://aula.test','c',?,?,?)", (json.dumps({"despliegue": "1", "entrada": "https://aula.test/e", "permisos": "https://aula.test/p", "claves_url": "https://aula.test/k", "ca": "", "claves": []}), cat, time.time()))
             db.execute("INSERT INTO lti_cursos(id,plataforma,contexto,nombre,grupo) VALUES(1,'m','1','Sistemas','Taller')"); db.executemany("INSERT INTO lti_miembros VALUES(1,?,?)", [(quien["pep"], "docente"), (quien[ANA], "alumno")])
             db.execute("INSERT INTO lti_actividades(id,curso,enlace,titulo,columna,visto) VALUES(1,1,'1','Práctica 1','https://aula.test/1',?)", (time.time(),)); db.commit()
         va(d); d.reload(); d.wait_for_timeout(1500); va(d, "moodle"); foto(d, "46-moodle"); pulsa(d, "moodle", "Abrir"); pulsa(d, "moodle", "Poner nota"); foto(d, "46-nota"); cierra(d); para_todo()
@@ -249,7 +254,7 @@ with sync_playwright() as pw:
             if foco.startswith("#ayuda/"): break
         A.keyboard.press("Enter"); expect(A.locator("#ayuda-titulo")).to_be_focused(); ok("se busca y se abre solo con el teclado", foco == "#ayuda/lento", foco)
         ok("encabezados en orden", A.locator("main :is(h1,h2,h3)").evaluate_all("l => l.map((x) => +x.tagName[1])")[:4] == [1, 2, 3, 3])
-        va(d, "ayuda"); foto(d, "42-ayuda-docente", full_page=True); ok("lo suyo primero", d.locator(".grupo-ayuda h2").all_inner_texts() == ["Para ti", "Lo que ve el alumnado"]); va(a, "ayuda"); foto(a, "43-ayuda-admin", full_page=True); ok("administración: lo suyo y lo de todos", a.locator(".grupo-ayuda h2").all_inner_texts() == ["Para ti", "Docente", "Lo que ve el alumnado"] and a.locator(".grupo-ayuda").first.locator("li").count() == sum(p["para"] == "admin" for p in pide(a, "manual")[1]["paginas"]) >= 7, (a.locator(".grupo-ayuda h2").all_inner_texts(), a.locator(".grupo-ayuda").first.locator("li").count()))
+        va(d, "ayuda"); foto(d, "42-ayuda-docente", full_page=True); ok("lo suyo primero", d.locator(".grupo-ayuda h2").all_inner_texts() == ["Para ti", "Lo que ve el alumnado"]); va(a, "ayuda"); foto(a, "43-ayuda-admin", full_page=True); ok("administración: lo suyo y lo de todos", a.locator(".grupo-ayuda h2").all_inner_texts() == ["Para ti", "Docente", "Lo que ve el alumnado"] and a.locator(".grupo-ayuda").first.locator("li").count() == sum("admin" in (p["para"], *p["tambien"]) for p in pide(a, "manual")[1]["paginas"]) >= 7, (a.locator(".grupo-ayuda h2").all_inner_texts(), a.locator(".grupo-ayuda").first.locator("li").count()))
         ok("la alumna no recibe las de administración", {p["para"] for p in pide(A, "manual")[1]["paginas"]} == {"alumno"})
 
     with tramo("Todas las páginas y todos los «?», en claro, oscuro y móvil"):

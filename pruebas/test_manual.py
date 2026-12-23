@@ -73,7 +73,7 @@ def vistas():
     res = {"inicio": "alumno"}
     for f in [RAIZ / "web/app.js", *(RAIZ / "web/partes").glob("*.js")]:
         t = f.read_text("utf-8")
-        for m in re.finditer(r'\{ id: "([a-z]+)", titulo: "', t):
+        for m in re.finditer(r'\{ id: "([a-z-]+)", titulo: "', t):
             rol = re.match(r'[^\n]*?\b(?:rol: "([a-z]+)"|get rol\(\))', t[m.start():])
             res[m[1]] = rol[1] or "alumno"
     return res

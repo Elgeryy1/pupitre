@@ -53,7 +53,7 @@ with sync_playwright() as pw:
     a.get_by_label("Contraseña", exact=True).fill(CLAVE); a.get_by_label("Repite la contraseña").fill(CLAVE); a.get_by_role("button", name="Crear cuenta y entrar").click(); expect(a.locator(".lado")).to_be_visible()
     a.goto(URL + "/#acceso"); expect(a.get_by_text("Antes de conectar Moodle")).to_be_visible(); api(a, "acceso/ajustes/direccion", {"direccion": URL}); a.reload()
     a.get_by_role("button", name="Conectar", exact=True).click(); d = a.locator("dialog"); expect(d).to_be_visible(); foto(a, "1-conectar")
-    copiar = {x.locator("strong").inner_text(): x.locator("code").inner_text() for x in d.locator(".copia").all()}
+    copiar = {x.locator("strong").inner_text(): x.locator("code").inner_text() for x in d.locator(".copia-lti").all()}
     m, curso, tipo = persona("admin"), None, None
     try:
         # Moodle: curso propio con docente y dos alumnos, y la herramienta con lo que dice la pantalla

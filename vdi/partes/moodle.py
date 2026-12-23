@@ -199,7 +199,7 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
         res = web.Response(status=codigo, content_type="text/html", charset="utf-8", text=(
             '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{e(titulo)} · Pupitre</title><link rel="stylesheet" href="/web/estilo.css"><link rel="stylesheet" href="/web/partes/moodle.css">{guion}</head>'
-            f'<body><main class="suelta" id="hueco"{dato}><h1>{e(titulo)}</h1><p>{e(parrafo)}</p>{boton}</main></body></html>'))
+            f'<body><main class="suelta-lti" id="hueco"{dato}><h1>{e(titulo)}</h1><p>{e(parrafo)}</p>{boton}</main></body></html>'))
         if v:
             de = " ".join(sorted({f"{u.scheme}://{u.netloc}" for u in map(urllib.parse.urlsplit, (v["emisor"], v["ajustes"]["entrada"]))}))
             csp = csp.replace("frame-ancestors 'none'", "frame-ancestors " + de)

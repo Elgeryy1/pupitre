@@ -1,17 +1,17 @@
 /* Moodle: página suelta que se abre dentro del aula virtual */
-.suelta{max-width:760px;margin:0 auto;padding:1.4rem 1.2rem 2rem}.suelta h1{font-size:1.5rem;margin:0 0 .3rem}.suelta h2{font-size:1.05rem;margin:0 0 .5rem}
-.suelta .busca{margin:1rem 0;max-width:none}.suelta .pie{justify-content:flex-end;margin-top:1.4rem}
+.suelta-lti{max-width:760px;margin:0 auto;padding:1.4rem 1.2rem 2rem}.suelta-lti h1{font-size:1.5rem;margin:0 0 .3rem}.suelta-lti h2{font-size:1.05rem;margin:0 0 .5rem}
+.suelta-lti .busca{margin:1rem 0;max-width:none}.suelta-lti .pie{justify-content:flex-end;margin-top:1.4rem}
 .ofrece{max-height:46vh;overflow:auto;display:grid;gap:1.1rem;padding:2px;margin-top:1rem}.ofrece .filas{display:grid;gap:.45rem}
 .ofrece label{display:flex;gap:.8rem;align-items:center;margin:0;padding:.65rem .9rem;border:1.5px solid var(--linea);border-radius:10px;background:var(--papel);cursor:pointer}.ofrece label:hover{border-color:var(--marca)}
 .ofrece label:has(:checked){border-color:var(--marca);background:var(--suave)}.ofrece input{width:20px;min-height:20px;flex:none;accent-color:var(--marca)}.ofrece label span{display:grid;min-width:0;overflow-wrap:anywhere}.ofrece small{font-weight:500;color:var(--tenue)}
 /* Conectar un aula virtual */
-.pasos{counter-reset:paso;display:grid;gap:1.6rem;margin-top:1rem}.pasos>section{counter-increment:paso;min-width:0}.pasos h3{display:flex;gap:.6rem;align-items:center;margin:0 0 .4rem}
-.pasos h3::before{content:counter(paso);display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:50%;background:var(--marca);color:var(--sobre);font-size:.92rem}
-.pasos ul{margin:.6rem 0;padding-left:1.3rem}.pasos li{margin:.3rem 0}
-.copia{display:grid;grid-template-columns:minmax(0,13rem) minmax(0,1fr) auto;gap:.3rem .8rem;align-items:center;border-top:1px solid var(--linea);padding:.6rem 0}
-.copia>strong{overflow-wrap:anywhere}.copia code{overflow-wrap:anywhere;white-space:pre-wrap;user-select:all;max-height:5.2rem;overflow:auto}.copia button{min-height:34px;padding:.15rem .7rem;font-size:.92rem}
+.pasos-lti{counter-reset:paso;display:grid;gap:1.6rem;margin-top:1rem}.pasos-lti>section{counter-increment:paso;min-width:0}.pasos-lti h3{display:flex;gap:.6rem;align-items:center;margin:0 0 .4rem}
+.pasos-lti h3::before{content:counter(paso);display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:50%;background:var(--marca);color:var(--sobre);font-size:.92rem}
+.pasos-lti ul{margin:.6rem 0;padding-left:1.3rem}.pasos-lti li{margin:.3rem 0}
+.copia-lti{display:grid;grid-template-columns:minmax(0,13rem) minmax(0,1fr) auto;gap:.3rem .8rem;align-items:center;border-top:1px solid var(--linea);padding:.6rem 0}
+.copia-lti>strong{overflow-wrap:anywhere}.copia-lti code{overflow-wrap:anywhere;white-space:pre-wrap;user-select:all;max-height:5.2rem;overflow:auto}.copia-lti button{min-height:34px;padding:.15rem .7rem;font-size:.92rem}
 .pruebas{list-style:none;margin:1rem 0;padding:0;display:grid;gap:.7rem}.pruebas li{display:grid;grid-template-columns:auto 1fr;gap:.2rem .7rem;align-items:center}.pruebas p{grid-column:2;margin:0}
 .titular.aparte{margin-top:2.2rem}
 /* Notas */
 td .coment{white-space:pre-line;overflow-wrap:anywhere;max-width:26rem;font-size:.93rem;color:var(--tenue)}.nota-puesta{font-weight:700;white-space:nowrap}
-@media(max-width:640px){.copia{grid-template-columns:minmax(0,1fr) auto}.copia>strong{grid-column:1/3}}
+@media(max-width:640px){.copia-lti{grid-template-columns:minmax(0,1fr) auto}.copia-lti>strong{grid-column:1/3}}
