@@ -44,6 +44,49 @@ const JPEG_SIMULADO: &[u8] = &[
 ];
 
 type Presencias = HashMap<(i64, &'static str), (String, Instant)>;
+/// Quién tiene a su asistente dentro de cada escritorio. Lo enseña el aula, así que el aviso es el suyo.
+#[derive(Clone, Default)]
+pub struct Presentes {
+    gente: Arc<Mutex<HashMap<String, Presencias>>>,
+    pulso: Arc<tokio::sync::watch::Sender<()>>,
+}
+impl Presentes {
+    pub(super) fn nuevos(pulso: Arc<tokio::sync::watch::Sender<()>>) -> Self {
+        Self {
+            gente: Default::default(),
+            pulso,
+        }
+    }
+    fn ver(&self) -> std::sync::MutexGuard<'_, HashMap<String, Presencias>> {
+        self.gente
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+    pub(super) fn entra(
+        &self,
+        e_id: &str,
+        persona_id: i64,
+        nombre: String,
+        modo: &'static str,
+        seg: f64,
+    ) {
+        self.ver().entry(e_id.to_owned()).or_default().insert(
+            (persona_id, modo),
+            (nombre, Instant::now() + Duration::from_secs_f64(seg)),
+        );
+        self.pulso.send_replace(());
+    }
+    /// `(persona, nombre, modo)` de quienes siguen dentro.
+    pub(super) fn dentro(&self, e_id: &str) -> Vec<(i64, String, &'static str)> {
+        let ahora = Instant::now();
+        self.ver().get(e_id).map_or_else(Vec::new, |m| {
+            m.iter()
+                .filter(|(_, (_, hasta))| *hasta > ahora)
+                .map(|((q, modo), (nombre, _))| (*q, nombre.clone(), *modo))
+                .collect()
+        })
+    }
+}
 type FichaEscritorio = (
     String,
     String,
@@ -59,7 +102,7 @@ type FichaEscritorio = (
 pub(super) struct Asistente {
     peticiones: BTreeMap<String, PeticionIa>,
     permitidos: Permitidos,
-    presentes: HashMap<String, Presencias>,
+    presentes: Presentes,
     trabajando: HashSet<String>,
 }
 
@@ -239,9 +282,10 @@ fn hora_local(t: f64, fmt: &str) -> String {
 }
 
 impl Asistente {
-    pub(super) fn nuevo(permitidos: Permitidos) -> Self {
+    pub(super) fn nuevo(permitidos: Permitidos, presentes: Presentes) -> Self {
         Self {
             permitidos,
+            presentes,
             ..Default::default()
         }
     }
@@ -267,15 +311,13 @@ impl Asistente {
         self.permitidos.ver().retain(|_, x| ahora <= x.hasta);
         let mono = Instant::now();
         self.presentes
+            .ver()
             .retain(|_, m| m.values().any(|(_, hasta)| *hasta >= mono));
         Ok(())
     }
 
-    fn entra(&mut self, e_id: &str, persona_id: i64, nombre: String, modo: &'static str, seg: f64) {
-        self.presentes.entry(e_id.to_owned()).or_default().insert(
-            (persona_id, modo),
-            (nombre, Instant::now() + Duration::from_secs_f64(seg)),
-        );
+    fn entra(&self, e_id: &str, persona_id: i64, nombre: String, modo: &'static str, seg: f64) {
+        self.presentes.entra(e_id, persona_id, nombre, modo, seg);
     }
 }
 

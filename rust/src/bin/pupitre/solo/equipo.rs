@@ -54,7 +54,7 @@ pub(super) fn visores(d: &Value) -> Result<String, &'static str> {
     Ok(x.to_string())
 }
 
-fn minutos(d: &Value, k: &str) -> Option<i64> {
+pub(super) fn minutos(d: &Value, k: &str) -> Option<i64> {
     let n = if k == "apagar_inactivo"
         && let Some(s) = d.get("parar_solo")
     {

@@ -205,6 +205,8 @@ Esta tabla solo tiene lo hecho por Claude de Gerard.
 
 En `solo`, la limpieza de reservas y recados caducados va con la revisión de bajas, cada 30 segundos. Los horarios y el fin de las reservas se miran cada 5 segundos en `solo/horarios.rs`, que incluye también los festivos.
 
+**Auditoría de clase, a medias.** Escrita y sin compilar ni probar: seis arreglos en asistente a la vista del aula, temporales durante un examen, mudanzas (sin sitio y con una orden en la cola), «Preparar una clase» con un tiempo de apagado que no vale y días sin medianoche en las horas de uso. [Su prueba](tests/regresion_clase.py) tampoco se ha ejecutado.
+
 **Diferencias con Python en esta rama**
 
 - Si falla el reparto al crear un recurso o una regla, no se crea nada. Python lo deja creado sin compartir.

@@ -1,5 +1,5 @@
 use super::*;
-use chrono::{Datelike, Days, Local, NaiveDate, TimeZone};
+use chrono::{Datelike, Days, Local, NaiveDate, TimeDelta, TimeZone};
 use rusqlite::{functions::FunctionFlags, types::Value as Dato};
 use unicode_normalization::{UnicodeNormalization, char::canonical_combining_class};
 
@@ -8,6 +8,17 @@ pub(crate) fn conservar(bd: &Connection) -> Result<Value, Error> {
         json!({"acciones":365,"entradas":180,"uso":365}),
         ajuste(bd, "conservacion")?,
     )
+}
+
+/// La medianoche local. Donde el cambio de hora se la salta (Chile, Cuba…), el instante en que cambia, como en Python.
+pub(crate) fn medianoche(d: NaiveDate) -> Option<i64> {
+    let t = d.and_hms_opt(0, 0, 0)?;
+    let antes = TimeDelta::hours(3);
+    let hora = |t| Local.from_local_datetime(&t).earliest();
+    Some(match hora(t) {
+        Some(t) => t.timestamp(),
+        None => (hora(t - antes)? + antes).timestamp(),
+    })
 }
 
 pub(crate) fn fechas(desde: &str, hasta: &str, dias: u64, maximo: i64) -> Option<(i64, i64)> {
@@ -29,14 +40,6 @@ pub(crate) fn fechas(desde: &str, hasta: &str, dias: u64, maximo: i64) -> Option
     if ini.year() < 2000 || fin.year() > 2200 || !(0..maximo).contains(&(fin - ini).num_days()) {
         return None;
     }
-    let medianoche = |d: NaiveDate| {
-        Some(
-            Local
-                .from_local_datetime(&d.and_hms_opt(0, 0, 0)?)
-                .earliest()?
-                .timestamp(),
-        )
-    };
     Some((medianoche(ini)?, medianoche(fin.succ_opt()?)?))
 }
 

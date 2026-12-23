@@ -235,7 +235,10 @@ impl PortalSolo {
     /// Mirar qué pasaría con un código, o usarlo. Si algo lo impide, el código se conserva y no se mueve nada.
     fn con_codigo(&self, d: Option<Value>, huella: &str, usar: bool) -> Res<Respuesta> {
         let mut e = self.estado()?;
-        let Estado { bd, freno, .. } = &mut *e;
+        let Estado {
+            bd, freno, motor, ..
+        } = &mut *e;
+        let motor = &*motor;
         escribir(bd, |bd| {
             let t = entrada::ahora()?;
             let a = quien(self, bd, huella, t, false)?;
@@ -270,7 +273,7 @@ impl PortalSolo {
                     "Ese código no existe o ha caducado. Pide otro desde la otra cuenta.",
                 );
             };
-            let (es, ps) = de_quien(bd, &de, &a)?;
+            let (es, ps) = de_quien(bd, motor, &de, &a)?;
             if !usar {
                 let nombres = es
                     .iter()
@@ -289,7 +292,7 @@ impl PortalSolo {
                 ));
             }
             bd.execute("DELETE FROM fichas WHERE huella=?", [&ficha])?;
-            mover(bd, &de, &a, &es, ps.len())?;
+            mover(bd, motor, &de, &a, &es, ps.len())?;
             bd.execute(
                 "UPDATE mudanzas SET estado='hecha',a=?,hecha=?,cuantos=? WHERE ficha=?",
                 params![a.usuario, t, cuantos(&es, &ps), ficha],
@@ -377,8 +380,10 @@ impl PortalSolo {
             bd,
             freno,
             preguntando,
+            motor,
             ..
         } = &mut *e;
+        let motor = &*motor;
         preguntando.remove(&yo);
         let valida = valida?;
         escribir(bd, |bd| {
@@ -412,8 +417,8 @@ impl PortalSolo {
             if de.p.id == a.p.id {
                 return conflicto("Esa es la cuenta con la que has entrado ahora.");
             }
-            let (es, ps) = de_quien(bd, &de, &a)?;
-            mover(bd, &de, &a, &es, ps.len())?;
+            let (es, ps) = de_quien(bd, motor, &de, &a)?;
+            mover(bd, motor, &de, &a, &es, ps.len())?;
             bd.execute("INSERT INTO mudanzas(de,a,estado,creado,hecha,cuantos) VALUES(?1,?2,'hecha',?3,?3,?4)",params![de.usuario,a.usuario,t,cuantos(&es,&ps)])?;
             // Vacía y sin uso: que no quede una segunda puerta. Se puede volver a activar.
             if de.p.rol != Rol::Admin {
@@ -440,9 +445,15 @@ pub(super) fn datos(d: Option<Value>) -> Res<Value> {
 struct Escritorio {
     nombre: String,
     estado: String,
+    uuid: String,
 }
 /// Escritorios y nombres de las plantillas que pasarían, si se puede.
-fn de_quien(bd: &Connection, de: &Fila, a: &Fila) -> Res<(Vec<Escritorio>, Vec<String>)> {
+fn de_quien(
+    bd: &Connection,
+    m: &dyn Motor,
+    de: &Fila,
+    a: &Fila,
+) -> Res<(Vec<Escritorio>, Vec<String>)> {
     if de.p.id == a.p.id {
         return conflicto("El código es de esta misma cuenta. Entra con la otra y escríbelo allí.");
     }
@@ -455,11 +466,12 @@ fn de_quien(bd: &Connection, de: &Fila, a: &Fila) -> Res<(Vec<Escritorio>, Vec<S
         );
     }
     let es = bd
-        .prepare("SELECT nombre,estado FROM escritorios WHERE dueno=? ORDER BY creado")?
+        .prepare("SELECT nombre,estado,uuid FROM escritorios WHERE dueno=? ORDER BY creado")?
         .query_map([de.p.id], |r| {
             Ok(Escritorio {
                 nombre: r.get(0)?,
                 estado: r.get(1)?,
+                uuid: r.get(2)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -472,7 +484,9 @@ fn de_quien(bd: &Connection, de: &Fila, a: &Fila) -> Res<(Vec<Escritorio>, Vec<S
     }
     let ocupados = es
         .iter()
-        .filter(|e| !matches!(e.estado.as_str(), "apagado" | "error" | "papelera"))
+        .filter(|e| {
+            !matches!(e.estado.as_str(), "apagado" | "error" | "papelera") || m.ocupado(&e.uuid)
+        })
         .map(|e| e.nombre.as_str())
         .take(5)
         .collect::<Vec<_>>();
@@ -518,10 +532,16 @@ fn hecha(
 }
 
 /// Cada plantilla se cuenta al llegar, como si se creara.
-fn cabe_plantilla(bd: &Connection, a: &Fila) -> Res<()> {
-    if a.p.rol == Rol::Admin {
-        return Ok(());
+fn cabe_plantilla(bd: &Connection, m: &dyn Motor, a: &Fila) -> Res<()> {
+    if a.p.rol != Rol::Admin {
+        cuota_plantilla(bd, a)?;
     }
+    if espacio::lleno(m)? {
+        return no(StatusCode::INSUFFICIENT_STORAGE, espacio::LLENO);
+    }
+    Ok(())
+}
+fn cuota_plantilla(bd: &Connection, a: &Fila) -> Res<()> {
     let mia = cuota_personal(bd, &a.p)?;
     if let Some(tope) = mia["cuota"]["plantillas"].as_i64() {
         if tope == 0 {
@@ -565,7 +585,14 @@ fn cabe_plantilla(bd: &Connection, a: &Fila) -> Res<()> {
     Ok(())
 }
 
-fn mover(bd: &Connection, de: &Fila, a: &Fila, es: &[Escritorio], plantillas: usize) -> Res<()> {
+fn mover(
+    bd: &Connection,
+    m: &dyn Motor,
+    de: &Fila,
+    a: &Fila,
+    es: &[Escritorio],
+    plantillas: usize,
+) -> Res<()> {
     let (viejo, nuevo) = (de.p.id, a.p.id);
     if bd
         .prepare("SELECT 1 FROM bajas WHERE tipo='persona' AND clave=?")?
@@ -585,7 +612,7 @@ fn mover(bd: &Connection, de: &Fila, a: &Fila, es: &[Escritorio], plantillas: us
     )?;
     bd.execute("UPDATE escritorios SET dueno=?1,creador=CASE WHEN creador=?2 THEN ?1 ELSE creador END WHERE dueno=?2",[nuevo,viejo])?;
     for _ in 0..plantillas {
-        cabe_plantilla(bd, a)?;
+        cabe_plantilla(bd, m, a)?;
         bd.execute("UPDATE plantillas SET dueno=? WHERE id=(SELECT id FROM plantillas WHERE dueno=? ORDER BY creado LIMIT 1)",[nuevo,viejo])?;
     }
     let (con_viejo, con_nuevo) = (viejo.to_string(), nuevo.to_string());
@@ -743,4 +770,30 @@ fn anular(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
 }
 fn ya_no_vale() -> Cambio {
     personas::conflicto("Ese código ya no vale: se ha usado o ha caducado.")
+}
+
+#[test]
+fn no_pasa_un_escritorio_con_algo_a_medias() -> Result<(), Error> {
+    let dir = tempfile::tempdir()?;
+    assert!(
+        std::process::Command::new("python3")
+            .args(["-B", "tests/esquema.py"])
+            .arg(dir.path())
+            .status()?
+            .success()
+    );
+    let bd = Connection::open(dir.path().join("portal.db"))?;
+    bd.execute("INSERT INTO personas(usuario,nombre,grupo,rol,clave,creado) VALUES('eva','Eva','A','docente','externa$$',0)", [])?;
+    let quien = |u: &str| -> Result<Fila, Error> {
+        Ok(fila(&bd, "usuario", u)?.ok_or("Falta la persona.")?)
+    };
+    let (de, a) = (quien("ana")?, quien("eva")?);
+    let mut m = faenas::abrir("test:///default", &Default::default(), &bd)?;
+    assert!(de_quien(&bd, &m, &de, &a).is_ok());
+    // Parado en la base, pero con una orden todavía en la cola.
+    m.real_mut().ok_or("El motor es simulado.")?.ocupar("u");
+    assert!(
+        matches!(de_quien(&bd, &m, &de, &a), Err(Fallo::Aviso(r)) if r.status() == StatusCode::CONFLICT)
+    );
+    Ok(())
 }

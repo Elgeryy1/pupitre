@@ -1,7 +1,7 @@
 use super::*;
 use chrono::{Local, TimeZone};
 use rusqlite::{params_from_iter, types::Value as Dato};
-use sesion::consultas::{adjunto_csv, conservar, fecha_csv, fechas, filas, parametros};
+use sesion::consultas::{adjunto_csv, conservar, fecha_csv, fechas, filas, medianoche, parametros};
 use std::collections::HashSet;
 
 fn csv(por: &str, lista: &[Value]) -> Result<Cambio, Error> {
@@ -75,11 +75,7 @@ pub(super) fn consultar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     while *cortes.last().ok_or("Falta la fecha.")? < hasta as f64 {
         fechas.push(dia.to_string());
         dia = dia.succ_opt().ok_or("Fecha no válida.")?;
-        let fin = dia
-            .and_hms_opt(0, 0, 0)
-            .and_then(|t| Local.from_local_datetime(&t).earliest())
-            .ok_or("Fecha no válida.")?;
-        cortes.push(fin.timestamp() as f64);
+        cortes.push(medianoche(dia).ok_or("Fecha no válida.")? as f64);
     }
     let mut dias = vec![0.; fechas.len()];
     let mut personas = HashSet::new();

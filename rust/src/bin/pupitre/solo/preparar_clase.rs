@@ -235,6 +235,15 @@ pub(super) fn preparar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
                 anotar_fallo(&mut p.fallos, &mut primero, nombre, conflicto(&m))?;
                 continue;
             }
+            // Antes de crear a nadie, no con la primera cuenta ya hecha.
+            if c.datos.get("parar_solo").is_some()
+                && equipo::minutos(c.datos, "apagar_inactivo").is_none()
+            {
+                anotar_fallo(&mut p.fallos, &mut primero, nombre, mal(
+                    "El tiempo de apagado va de 10 minutos a 7 días. Pon 0 para no usarlo.",
+                ))?;
+                continue;
+            }
             let t = claves.next().ok_or("Falta la contraseña temporal.")?;
             let u = usuario(c.bd, nombre)?;
             let id = personas::insertar(

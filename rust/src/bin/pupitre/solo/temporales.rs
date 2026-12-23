@@ -16,9 +16,9 @@ pub(super) fn revisar(
 ) -> Result<bool, Error> {
     let vivos = m.en_marcha()?;
     let mut repetir = false;
-    let mut s=bd.prepare("SELECT e.id,e.uuid,e.nombre,e.dueno,p.categoria,e.estado,e.generacion FROM escritorios e JOIN personas p ON p.id=e.dueno
-        WHERE e.temporal=1 AND (e.estado IN('listo','apagando') OR (e.estado='apagado' AND e.encendido IS NOT NULL))
-        AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=e.id AND fase<>'hecho')")?;
+    let mut s=bd.prepare("SELECT e.id,e.uuid,e.nombre,e.dueno,p.categoria,e.estado,e.generacion,
+        EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=e.id AND fase<>'hecho') FROM escritorios e JOIN personas p ON p.id=e.dueno
+        WHERE e.temporal=1 AND (e.estado IN('listo','apagando') OR (e.estado='apagado' AND e.encendido IS NOT NULL))")?;
     let filas = s
         .query_map([], |r| {
             Ok((
@@ -29,11 +29,13 @@ pub(super) fn revisar(
                 r.get::<_, String>(4)?,
                 r.get::<_, String>(5)?,
                 r.get::<_, i64>(6)?,
+                r.get::<_, bool>(7)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    for (id, uuid, nombre, dueno, categoria, estado, generacion) in filas {
-        if vivos.contains(&uuid) {
+    for (id, uuid, nombre, dueno, categoria, estado, generacion, examen) in filas {
+        // En un examen queda parado, como cualquier otro, y se elimina cuando acabe.
+        if vivos.contains(&uuid) || examen && estado == "apagado" {
             continue;
         }
         let limpio = m.apagado_limpio(&uuid);
@@ -46,7 +48,7 @@ pub(super) fn revisar(
         } else {
             0
         };
-        let nuevo = if esperar {
+        let nuevo = if esperar || examen {
             "apagado"
         } else if horas == 0 {
             "borrando"
@@ -60,8 +62,8 @@ pub(super) fn revisar(
             "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",
             params![ahora, id],
         )?;
-        if esperar {
-            repetir = true;
+        if esperar || examen {
+            repetir |= esperar && !examen;
             continue;
         }
         let mensaje = if horas > 0 {
@@ -120,5 +122,40 @@ fn solo_se_elimina_con_apagado_confirmado() -> Result<(), Error> {
         );
         t.commit()?;
     }
+    Ok(())
+}
+
+#[test]
+fn en_un_examen_se_para_y_se_elimina_al_acabar() -> Result<(), Error> {
+    let dir = tempfile::tempdir()?;
+    assert!(
+        std::process::Command::new("python3")
+            .args(["-B", "tests/esquema.py"])
+            .arg(dir.path())
+            .status()?
+            .success()
+    );
+    let bd = Connection::open(dir.path().join("portal.db"))?;
+    bd.execute_batch("UPDATE escritorios SET volumen='vdi-uno',estado='listo',temporal=1,encendido=1;
+        INSERT INTO usos(escritorio,titulo,persona,usuario,nombre,rol,grupo,categoria,ram,cpu,desde,hasta) SELECT 'e','E',dueno,'ana','Ana','docente','A','general',1024,1,1,1 FROM escritorios;
+        INSERT INTO examenes(id,titulo,autor,autor_nombre,tipo,valor,nombre,empieza,minutos,permite,al_acabar,estado,creado) VALUES('q','Final',1,'D','grupo','general/A','A',1,60,'{}','{}','curso',1);
+        INSERT INTO examen_puestos(examen,escritorio,persona,nombre,fin,fase) SELECT 'q','e',dueno,'E',9e9,'dentro' FROM escritorios;")?;
+    let mut m = Simulado::nuevo(["vdi-uno".into()]);
+    m.encender("u", "vdi-uno")?;
+    m.apagar("u")?;
+    let como = || -> Result<(String, bool, f64), Error> {
+        Ok(bd.query_row(
+            "SELECT estado,abierto,hasta FROM escritorios e JOIN usos ON escritorio=e.id",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?)
+    };
+    for (paso, ahora) in [(Paso::Aviso, 10.), (Paso::Plazo, 20.), (Paso::Arranque, 30.)] {
+        assert!(!revisar(&bd, &m, ahora, paso)?);
+        assert_eq!(como()?, ("apagado".into(), false, 10.));
+    }
+    bd.execute("UPDATE examen_puestos SET fase='hecho'", [])?;
+    revisar(&bd, &m, 40., Paso::Aviso)?;
+    assert_eq!(como()?.0, "borrando");
     Ok(())
 }

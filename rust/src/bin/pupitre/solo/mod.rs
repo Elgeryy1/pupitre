@@ -702,7 +702,7 @@ impl PortalSolo {
             repartir: Default::default(),
             entradas: entradas::Entradas::nuevas(datos),
             estado: Mutex::new(Estado {
-                asistente: asistente::Asistente::nuevo(aula.permitidos.clone()),
+                asistente: asistente::Asistente::nuevo(aula.permitidos.clone(), aula.presentes.clone()),
                 bd,
                 motor,
                 equipos,
