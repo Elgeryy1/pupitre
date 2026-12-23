@@ -411,7 +411,9 @@ pub(in super::super) fn llega(uri: &hyper::Uri) -> Result<Respuesta, Error> {
                 && f.bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
         });
-    salta(&format!("/#moodle-pase/{}", f.as_deref().unwrap_or("x")))
+    let mut r = salta(&format!("/#moodle-pase/{}", f.as_deref().unwrap_or("x")))?;
+    archivos::cabeceras(&mut r, "no-cache");
+    Ok(r)
 }
 
 /// De quién es un pase y por qué conexión llega.
@@ -464,7 +466,7 @@ impl PortalSolo {
         let (n, suma) = (codigo.to_string(), resumen(&res));
         let dicho = texto_firmado(&["respuesta", conexion, &quien.unica, &n, &suma]);
         let firma = hmac::sign(&llave(&quien.secreto), &dicho);
-        let mut r = texto(estado_http(codigo), "application/json; charset=utf-8", res);
+        let mut r = texto(estado_http(codigo), "application/json", res);
         archivos::cabeceras(&mut r, "no-store");
         let firma = base16ct::lower::encode_string(firma.as_ref()).parse();
         let firma = firma.map_err(|_| Error::from("Firma no válida."))?;

@@ -110,10 +110,11 @@ impl<'a> Obra<'a> {
         origen: &str,
         nuevo: &str,
     ) -> Result<(String, i64), Error> {
-        let motor = self.apartar(nuevo)?;
+        let motor = self.p.estado()?.motor.clone();
         let x = motor
             .contenido(origen)?
             .ok_or("No se puede leer el disco.")?;
+        let motor = self.apartar(nuevo)?;
         self.nuevos
             .push((nuevo.into(), x.capacidad, x.base.clone()));
         let mut datos = Sumado(motor.leer_disco(origen)?, Sha256::new());

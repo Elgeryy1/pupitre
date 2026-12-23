@@ -474,10 +474,19 @@ impl PortalSolo {
             Paso::Plataformas => {
                 self.con_rol(l, (Rol::Admin, false), |c| self.ver_plataformas(c.bd))
             }
-            Paso::Guardar(i) => self.con_rol(l, (Rol::Admin, true), |c| {
-                plataformas::guardar(c, i.as_deref())
-            }),
-            Paso::Borrar(i) => self.con_rol(l, (Rol::Admin, true), |c| plataformas::borrar(c, i)),
+            // Lo que se recordaba de ella ya no vale, aunque se guarde igual.
+            Paso::Guardar(i) => {
+                let r = self.con_rol(l, (Rol::Admin, true), |c| {
+                    plataformas::guardar(c, i.as_deref())
+                });
+                self.olvidar_moodle(i.as_deref().unwrap_or_default());
+                r
+            }
+            Paso::Borrar(i) => {
+                let r = self.con_rol(l, (Rol::Admin, true), |c| plataformas::borrar(c, i));
+                self.olvidar_moodle(i);
+                r
+            }
             Paso::Probar(i) => self.probar_plataforma(l, i),
             Paso::Conectar(i) => {
                 self.con_rol(l, (Rol::Admin, true), |c| plataformas::conectar(c, i))
