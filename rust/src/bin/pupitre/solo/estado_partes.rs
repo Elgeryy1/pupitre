@@ -149,6 +149,9 @@ impl Partes<'_> {
         }
         self.finales.repasar(bd, self.aula);
         recursos(bd, p, &self.finales.lista, res)?;
+        if let Some(m) = moodle::estado(bd, p)? {
+            res["moodle"] = m;
+        }
         if p.rol == Rol::Admin {
             res["copias"] = copias(bd, self.copiando, segundos()?)?;
         }

@@ -19,7 +19,7 @@ const SIN_CONEXION: &str =
     "No se puede hablar con el proveedor de acceso. Inténtalo dentro de un momento.";
 const MALA_RESPUESTA: &str = "El proveedor de acceso no ha respondido como se esperaba.";
 
-fn analizar(valor: &str, que: &str) -> Result<Url, String> {
+pub(super) fn analizar(valor: &str, que: &str) -> Result<Url, String> {
     let invalida = || format!("{que} no es válida.");
     if valor.contains(' ')
         || valor.chars().take(1001).count() > 1000

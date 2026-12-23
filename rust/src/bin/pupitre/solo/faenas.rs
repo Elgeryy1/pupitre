@@ -61,7 +61,7 @@ impl Cola {
 }
 
 /// Segundos de apagado ordenado. Un sistema instalado a mano se toma más tiempo.
-fn paciencia(so: &str) -> Duration {
+pub(super) fn paciencia(so: &str) -> Duration {
     Duration::from_secs(if so.is_empty() { 60 } else { 240 })
 }
 
@@ -116,9 +116,9 @@ fn hacer(k: &mut Kvm, o: &Obra, espera: Duration) -> Result<(), Error> {
 }
 
 /// Reserva una máquina o un disco mientras dure.
-struct Reserva(Box<Real>, String);
+pub(super) struct Reserva(Box<Real>, String);
 impl Reserva {
-    fn nueva(r: &Real, clave: &str) -> Self {
+    pub fn nueva(r: &Real, clave: &str) -> Self {
         r.ocupar(clave);
         Self(Box::new(r.clone()), clave.into())
     }

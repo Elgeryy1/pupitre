@@ -15,6 +15,7 @@ CREATE TABLE ayudas(id INTEGER,persona INTEGER,escritorio TEXT,cuando REAL,atend
 CREATE TABLE mensajes(id INTEGER,persona INTEGER,de TEXT,texto TEXT,cuando REAL,leido REAL);
 CREATE TABLE tareas(id TEXT,titulo TEXT,detalle TEXT,carpeta TEXT,limite REAL,recoge INTEGER,creado REAL,autor INTEGER,estado TEXT);
 CREATE TABLE tarea_para(tarea TEXT,escritorio TEXT,persona INTEGER,reparto TEXT,entrega TEXT,entrega_aviso TEXT,entrega_cuando REAL,entrega_por TEXT,n INTEGER);
+CREATE TABLE lti_cursos(id INTEGER PRIMARY KEY,nombre TEXT);
 CREATE TABLE registro(cuando REAL,quien TEXT,que TEXT);
 INSERT INTO personas VALUES(1,'admin','Admin','','admin','general'),(3,'doc','Doc','','docente','general'),(4,'ana','Ana','A','alumno','general'),
   (5,'luis','Luis','A','alumno','general'),(7,'codo','Codo','','docente','general'),(9,'otro','Otro','','docente','general');

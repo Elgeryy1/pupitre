@@ -512,6 +512,11 @@ fn claves_de_api_abiertas() -> std::io::Result<()> {
 }
 
 #[test]
+fn moodle() -> std::io::Result<()> {
+    probar("tests/moodle_solo.py")
+}
+
+#[test]
 fn examen_rutas() -> std::io::Result<()> {
     partes(
         "tests/examen_solo.py",

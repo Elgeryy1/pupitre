@@ -26,7 +26,7 @@ pub(crate) fn ve(bd: &Connection, p: &Persona, q: &Value) -> Result<bool, Error>
     Ok(q["autor"] == p.id || p.rol == Rol::Gestor && q["categoria"] == p.categoria)
 }
 
-fn gente(bd: &Connection, q: &Value) -> Result<BTreeSet<i64>, Error> {
+pub(crate) fn gente(bd: &Connection, q: &Value) -> Result<BTreeSet<i64>, Error> {
     let valor = texto(q, "valor")?;
     if q["tipo"] != "grupo" {
         return Ok(bd
@@ -81,7 +81,7 @@ fn como(x: &Value, q: &Value) -> &'static str {
     }
 }
 
-fn fin(x: &Value, q: &Value, dias: f64, ahora: f64) -> Option<f64> {
+pub(crate) fn fin(x: &Value, q: &Value, dias: f64, ahora: f64) -> Option<f64> {
     if numero(&x["borrada"]) != 0.0 {
         return None;
     }

@@ -2,6 +2,7 @@
 use super::*;
 use formato::{Disco, Escritorio, Lee};
 use rusqlite::{MAIN_DB, OptionalExtension, Transaction, params_from_iter, types::Value as Sql};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 const QUEJA: &str = "No se ha podido recuperar la copia. El escritorio está como estaba.";
@@ -17,10 +18,12 @@ struct Pedido {
 }
 
 /// Discos recibidos que aún no son de nadie. Están en «sobrantes» por si hay una caída. Si algo falla, se quitan.
-struct Obra<'a> {
+pub(in crate::solo) struct Obra<'a> {
     p: &'a PortalSolo,
     nuevos: Vec<(String, i64, Option<String>)>,
     hecho: bool,
+    /// Lo copiado con el motor real: que nadie lo recoja antes de apuntarlo.
+    reservas: Vec<faenas::Reserva>,
 }
 impl Drop for Obra<'_> {
     fn drop(&mut self) {
@@ -46,9 +49,9 @@ impl Drop for Obra<'_> {
     }
 }
 impl Obra<'_> {
-    /// Baja un disco de la copia. Si vuelve bien, está entero y su huella coincide.
-    fn traer(&mut self, copia: &Path, d: &Disco, nuevo: &str, marcha: &Marcha<'_>) -> Res<()> {
-        let motor = {
+    /// Reserva el nombre. Con lo que devuelve se escribe el disco sin retener el portal.
+    fn apartar(&self, nuevo: &str) -> Res<Central> {
+        Ok({
             let Estado { bd, motor, .. } = &mut *self.p.estado()?;
             let mut m = motor.clone();
             bd.a_la_vez(|t| {
@@ -67,14 +70,21 @@ impl Obra<'_> {
             })?;
             *motor = m;
             motor.clone()
-        };
+        })
+    }
+    /// Baja un disco de la copia. Si vuelve bien, está entero y su huella coincide.
+    fn traer(&mut self, copia: &Path, d: &Disco, nuevo: &str, marcha: &Marcha<'_>) -> Res<()> {
+        let motor = self.apartar(nuevo)?;
         self.nuevos
             .push((nuevo.into(), d.capacidad, d.base.clone()));
         let mut datos = Lee::nuevo(copia, &d.archivo, marcha)?;
         Ok(motor.recibir(nuevo, &mut datos, d.base.as_deref())?)
     }
     /// Todo a la vez: si falla el apunte, los discos no cuentan.
-    fn terminar(mut self, f: impl FnOnce(&Transaction<'_>, f64) -> Result<(), Error>) -> Res<()> {
+    pub(in crate::solo) fn terminar(
+        mut self,
+        f: impl FnOnce(&Transaction<'_>, f64) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         {
             let Estado { bd, motor, .. } = &mut *self.p.estado()?;
             let (mut m, ahora) = (motor.clone(), hora()?);
@@ -86,6 +96,53 @@ impl Obra<'_> {
         }
         self.hecho = true;
         Ok(())
+    }
+}
+impl<'a> Obra<'a> {
+    pub(in crate::solo) fn nueva(p: &'a PortalSolo) -> Self {
+        Self {
+            p,
+            nuevos: Vec::new(),
+            hecho: false,
+            reservas: vec![],
+        }
+    }
+    /// Otro disco igual, de uno que está parado. Devuelve la huella de lo escrito y lo que ocupa.
+    pub(in crate::solo) fn copiar(
+        &mut self,
+        origen: &str,
+        nuevo: &str,
+    ) -> Result<(String, i64), Error> {
+        let motor = self.p.estado()?.motor.clone();
+        if let Some(r) = motor.real() {
+            // Lo crea libvirt y ya está en «sobrantes». La huella, de lo que ha quedado escrito.
+            self.reservas.push(faenas::Reserva::nueva(r, nuevo));
+            let copia = |_: &Transaction<'_>, m: &mut dyn Motor| m.copiar_capa(origen, nuevo);
+            self.p.obrar(Duration::ZERO, copia)?;
+            let mut datos = Sumado(r.kvm.leer_disco(nuevo)?, Sha256::new());
+            io::copy(&mut datos, &mut io::sink())?;
+            let huella = base16ct::lower::encode_string(&datos.1.finalize());
+            return Ok((huella, r.kvm.medida(nuevo)?.ocupado));
+        }
+        let x = motor
+            .contenido(origen)?
+            .ok_or("No se puede leer el disco.")?;
+        let motor = self.apartar(nuevo)?;
+        self.nuevos
+            .push((nuevo.into(), x.capacidad, x.base.clone()));
+        let mut datos = Sumado(motor.leer_disco(origen)?, Sha256::new());
+        motor.recibir(nuevo, &mut datos, x.base.as_deref())?;
+        let huella = base16ct::lower::encode_string(&datos.1.finalize());
+        Ok((huella, i64::try_from(x.ocupado)?))
+    }
+}
+/// Calcula la huella de lo que va leyendo.
+struct Sumado(Box<dyn Read + Send>, Sha256);
+impl Read for Sumado {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        let n = self.0.read(b)?;
+        self.1.update(&b[..n]);
+        Ok(n)
     }
 }
 /// ¿Lo nombra ya algo que no sea la cola de borrado?
@@ -255,11 +312,7 @@ impl PortalSolo {
                     .exists([&id_plantilla])?;
             (hay, e.motor.clone())
         };
-        let mut obra = Obra {
-            p: self,
-            nuevos: vec![],
-            hecho: false,
-        };
+        let mut obra = Obra::nueva(self);
         // Su base puede haberse borrado ya. Si se trae, queda apuntada para desaparecer cuando no la use nadie.
         let mut bases = disco
             .base
@@ -315,7 +368,7 @@ impl PortalSolo {
         let nuevo = format!("{}-{}-g{}.qcow2", motor.prefijo(), x.id, generacion + 1);
         let cambiar = || {
             obra.traer(d, disco, &nuevo, &marcha)?;
-            obra.terminar(|t, ahora| {
+            Ok(obra.terminar(|t, ahora| {
                 volver(t)?;
                 let (categoria, tocado): (String, bool) = t.query_row(
                     "SELECT p.categoria,coalesce(e.tocado,0)<>0 FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=?",
@@ -338,7 +391,7 @@ impl PortalSolo {
                     params![fila["version"], fila["disco"], x.id],
                 )?;
                 Ok(())
-            })
+            })?)
         };
         cambiar().or_else(|e: Fallo| {
             if let Fallo::Interno(e) = &e {
@@ -414,7 +467,7 @@ impl PortalSolo {
         ] {
             fila.insert(k.into(), v);
         }
-        obra.terminar(|t, _| {
+        Ok(obra.terminar(|t, _| {
             volver(t)?;
             let dueno = t.query_row("SELECT id FROM personas WHERE usuario=?", [&x.usuario], |r| r.get(0));
             fila.insert("dueno".into(), Sql::Integer(dueno.optional()?.unwrap_or(*persona)));
@@ -435,7 +488,7 @@ impl PortalSolo {
                 OR EXISTS(SELECT 1 FROM despliegue_para WHERE despliegue=e.despliegue AND con='sin' AND valor=CAST(e.dueno AS TEXT))
                 OR EXISTS(SELECT 1 FROM escritorios o WHERE o.dueno=e.dueno AND o.pieza=e.pieza AND o.id<>e.id AND o.estado NOT IN('papelera','desechando')))", [&x.id])?;
             Ok(())
-        })
+        })?)
     }
 }
 

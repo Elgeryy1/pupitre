@@ -20,7 +20,6 @@ struct Equipo {
 pub(in crate::solo) fn maquina(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let id = c.camino[2];
     let bd = c.bd;
-    let p = c.persona;
     let Some(x) = filas(
         bd,
         "SELECT pedida,nombre,borrada,equipo FROM maquinas_entregadas WHERE id=?",
@@ -58,36 +57,53 @@ pub(in crate::solo) fn maquina(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             "Borra la máquina entregada por {autor} en «{titulo}»"
         )));
     }
-    let eq: Equipo = serde_json::from_str(x["equipo"].as_str().ok_or("Falta el equipo.")?)?;
     let red = c
         .datos
         .get("red")
-        .map_or("aislada", |v| v.as_str().unwrap_or_default());
-    if !matches!(red, "internet" | "aislada")
-        || !matches!(eq.ram, 1024 | 1536 | 2048 | 3072 | 4096 | 6144 | 8192)
-        || !(1..=4).contains(&eq.cpu)
-    {
-        return Ok(mal("Revisa la memoria, los procesadores y la red."));
-    }
+        .map_or("aislada", |v| v.as_str().unwrap_or_default())
+        .to_owned();
     let nota = if red == "internet" {
         ", con internet"
     } else {
         ""
     };
-    let respuesta = |n: &str| {
-        Cambio::json(
-            StatusCode::ACCEPTED,
-            json!({"id":n}),
-            Some(format!(
-                "Abre una copia de la entrega de {autor} en «{titulo}»{nota}"
-            )),
-        )
+    let n = match abrir_copia(c, id, &red)? {
+        Ok(n) => n,
+        Err(f) => return Ok(f),
     };
+    Ok(Cambio::json(
+        StatusCode::ACCEPTED,
+        json!({"id":n}),
+        Some(format!(
+            "Abre una copia de la entrega de {autor} en «{titulo}»{nota}"
+        )),
+    ))
+}
+
+/// Escritorio nuevo de quien lo pide, de usar y tirar, con una copia de la entrega. Antes se comprueba si puede verla.
+pub(in crate::solo) fn abrir_copia(
+    c: &mut Contexto<'_>,
+    id: &str,
+    red: &str,
+) -> Result<Result<String, Cambio>, Error> {
+    let (bd, p) = (c.bd, c.persona);
+    let (autor, equipo): (String, String) = bd.query_row(
+        "SELECT nombre,equipo FROM maquinas_entregadas WHERE id=? AND borrada IS NULL",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let eq: Equipo = serde_json::from_str(&equipo)?;
+    if !matches!(red, "internet" | "aislada")
+        || !matches!(eq.ram, 1024 | 1536 | 2048 | 3072 | 4096 | 6144 | 8192)
+        || !(1..=4).contains(&eq.cpu)
+    {
+        return Ok(Err(mal("Revisa la memoria, los procesadores y la red.")));
+    }
     if let Some((n,r))=bd.query_row("SELECT id,red FROM escritorios WHERE entrega=? AND dueno=? AND estado NOT IN('papelera','desechando','borrando')",params![id,p.id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?{
-        return Ok(if r==red{respuesta(&n)}else{conflicto("Ya tienes abierta una copia con otra red. Ciérrala antes.")});
+        return Ok(if r==red{Ok(n)}else{Err(conflicto("Ya tienes abierta una copia con otra red. Ciérrala antes."))});
     }
     if let Some(mensaje) = memoria(bd, eq.ram)? {
-        return Ok(conflicto(mensaje));
+        return Ok(Err(conflicto(mensaje)));
     }
     let (nombre, grupo): (String, String) = bd.query_row(
         "SELECT nombre,grupo FROM personas WHERE id=?",
@@ -98,12 +114,12 @@ pub(in crate::solo) fn maquina(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         .prepare("SELECT 1 FROM bajas WHERE tipo='persona' AND clave=?")?
         .exists([p.id.to_string()])?
     {
-        return Ok(conflicto(&format!(
+        return Ok(Err(conflicto(&format!(
             "La cuenta de {nombre} se está eliminando. Espera un momento."
-        )));
+        ))));
     }
     if let Some(f) = limites(c, p, &grupo, &nombre, 0, true, Alta::Entrega)? {
-        return Ok(f);
+        return Ok(Err(f));
     }
     let n = clave();
     let prefijo = format!("{}-{n}", c.motor.prefijo());
@@ -121,9 +137,14 @@ pub(in crate::solo) fn maquina(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     bd.execute("INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado,entrega,temporal,apagar_inactivo,so,firmware,tpm,disco_bus,tarjeta_red,video,disco2,disco2_gb,nvram,detalle)
       VALUES(?,?,?,?,'sin-plantilla',?,?,?,?,?,'creando',?,?,1,60,?,?,?,?,?,?,?,?,?,'Copia de una entrega. Al pararla se borra; la entrega no cambia.')",
       params![n,titulo,p.id,p.id,uuid(),format!("{prefijo}-g1.qcow2"),eq.ram,eq.cpu,red,c.ahora,id,eq.so,eq.firmware,eq.tpm,eq.disco_bus,eq.tarjeta_red,eq.video,segundo,eq.disco2_gb,vars])?;
-    copiar(bd, c.motor, &n, false)?;
-    escritorios::intentar(c, &n)?;
-    Ok(respuesta(&n))
+    if c.motor.tarda() {
+        let (que, encender) = (central::Que::Estado, true);
+        c.motor.encargar(&n, central::Encargo { que, encender });
+    } else {
+        copiar(bd, c.motor, &n, false)?;
+        escritorios::intentar(c, &n)?;
+    }
+    Ok(Ok(n))
 }
 
 // La apertura se rechaza antes del alta si no hay memoria para la copia.
@@ -196,7 +217,7 @@ fn oculta() -> Cambio {
     Cambio::fallo(StatusCode::NOT_FOUND, "Esa entrega no existe.")
 }
 
-fn soltar(bd: &Connection, id: &str) -> Result<(), Error> {
+pub(in crate::solo) fn soltar(bd: &Connection, id: &str) -> Result<(), Error> {
     bd.execute(
         "INSERT OR IGNORE INTO sobrantes(volumen)
         SELECT disco FROM maquinas_entregadas WHERE id=?1 AND disco<>''

@@ -137,7 +137,7 @@ fn opciones(d: &Value) -> Res<(bool, bool, i64)> {
     Ok((ver, ver && d["comprobar"] == true, n))
 }
 
-// Moodle: `para_enlazar`, `enlazar` y `enlazables` de Python usan esto mismo (`la_practica`, `sin_revisar` y el INSERT de aquí).
+// Enlazar una práctica en el aula virtual (`moodle/contenido.rs`) repite estas comprobaciones y este INSERT.
 pub(super) fn repartir(c: &mut Contexto<'_>) -> Res<Cambio> {
     let (x, criterios) = la_practica(c, c.camino[1])?;
     if criterios.is_empty() {
@@ -547,6 +547,23 @@ fn cuantas(n: usize) -> String {
     format!("{n} {}", if n == 1 { "nota" } else { "notas" })
 }
 
+/// Lleva la nota a la tarea del aula virtual, si la hay. Que falle no impide publicarla aquí.
+fn al_aula(
+    c: &Contexto<'_>,
+    r: &Reparto,
+    persona: i64,
+    nota: Option<f64>,
+    comentario: &str,
+) -> Result<(), Error> {
+    let cual = (r.id(), t(&r.x, "despliegue"));
+    c.bd.execute_batch("SAVEPOINT al_aula")?;
+    if let Err(e) = moodle::al_publicar(c.bd, cual, persona, nota, comentario, c.persona.id) {
+        eprintln!("{e}");
+        c.bd.execute_batch("ROLLBACK TO al_aula")?;
+    }
+    Ok(c.bd.execute_batch("RELEASE al_aula")?)
+}
+
 pub(super) fn publicar(c: &mut Contexto<'_>) -> Res<Cambio> {
     let r = el_reparto(c, c.camino[1], false)?;
     let (l, mut hechos) = (elegidas(c.datos)?, 0);
@@ -565,7 +582,7 @@ pub(super) fn publicar(c: &mut Contexto<'_>) -> Res<Cambio> {
             "UPDATE practica_alumnos SET publicado=? WHERE reparto=? AND persona=?",
             params![volcar(&y, Modo::Guardar), r.id(), persona],
         )?;
-        // Moodle: aquí va su `al_publicar` con la nota y el comentario, y en `retirar` sin nota.
+        al_aula(c, &r, persona, f["nota"].as_f64(), t(&f, "comentario"))?;
         c.bd.execute(
             "INSERT INTO mensajes(persona,de,texto,cuando) SELECT ?,nombre,?,? FROM personas WHERE id=?",
             params![persona, format!("Ya puedes ver tu nota de «{}» en «Prácticas».", r.titulo()), c.ahora, c.persona.id],
@@ -585,10 +602,18 @@ pub(super) fn publicar(c: &mut Contexto<'_>) -> Res<Cambio> {
 pub(super) fn retirar(c: &mut Contexto<'_>) -> Res<Cambio> {
     let r = el_reparto(c, c.camino[1], false)?;
     let l = elegidas(c.datos)?.into_iter().collect::<Vec<_>>();
+    let tenian = c
+        .bd
+        .prepare("SELECT persona FROM practica_alumnos WHERE reparto=? AND publicado IS NOT NULL AND persona IN(SELECT value FROM json_each(?))")?
+        .query_map([r.id(), &json!(l).to_string()], |f| f.get(0))?
+        .collect::<rusqlite::Result<Vec<i64>>>()?;
     let n = c.bd.execute(
         "UPDATE practica_alumnos SET publicado=NULL WHERE reparto=? AND publicado IS NOT NULL AND persona IN(SELECT value FROM json_each(?))",
         [r.id(), &json!(l).to_string()],
     )?;
+    for p in tenian {
+        al_aula(c, &r, p, None, "")?;
+    }
     Ok(Cambio::json(
         StatusCode::OK,
         json!({"hechos":n}),

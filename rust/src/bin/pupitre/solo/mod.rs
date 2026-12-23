@@ -73,6 +73,7 @@ mod limites;
 mod lista_entradas;
 mod manual;
 mod miniaturas;
+mod moodle;
 pub mod motor;
 mod mudanzas;
 mod obligar_correo;
@@ -158,6 +159,7 @@ pub(super) struct PortalSolo {
     agentes: std::path::PathBuf,
     repartir: Arc<tokio::sync::Notify>,
     entradas: entradas::Entradas,
+    moodle: moodle::Moodle,
     practicas: practicas::Turnos,
 }
 
@@ -634,6 +636,8 @@ impl PortalSolo {
                 "conexiones",
                 "mensajes",
                 "lti_recursos",
+                "lti_actividades",
+                "lti_usados",
                 "lti_notas",
                 "claves_ssh",
                 "bienvenidas",
@@ -711,6 +715,7 @@ impl PortalSolo {
             agentes: base.with_file_name("agentes"),
             repartir: Default::default(),
             entradas: entradas::Entradas::nuevas(datos),
+            moodle: Default::default(),
             practicas: Default::default(),
             estado: Mutex::new(Estado {
                 asistente: asistente::Asistente::nuevo(aula.permitidos.clone()),
@@ -874,7 +879,9 @@ impl PortalSolo {
         let uri = r.uri().clone();
         let Some(api) = uri.path().strip_prefix("/api/") else {
             return match uri.path() {
-                "/moodle/entrar" => pendiente(),
+                "/moodle/entrar" if matches!(metodo, Method::GET | Method::HEAD) => {
+                    moodle::llega(&uri).unwrap_or_else(|_| averia())
+                }
                 _ => error(StatusCode::NOT_FOUND, "No se encuentra la página."),
             };
         };
@@ -902,6 +909,9 @@ impl PortalSolo {
         let lectura = matches!(metodo, Method::GET | Method::HEAD);
         if let Some(paso) = acceso_externo::paso(&metodo, &camino) {
             return self.externo(r, paso, ip, seguro).await;
+        }
+        if let Some(paso) = moodle::paso(&metodo, &camino) {
+            return self.moodle(r, paso, ip, seguro).await;
         }
         let es_asistente = asistente::es_ruta_asistente(&metodo, &camino);
         let estado_web = lectura && api == "estado";

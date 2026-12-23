@@ -148,7 +148,7 @@ class Autonomo(Base):
             camino = re.sub(r"{(\w+)}", lambda m: valores.get(m[1], "1"), ruta)
             async with self.admin.request(metodo, camino, json={} if metodo == "POST" else None,
                                           headers={"Origin": self.base}, allow_redirects=False) as r:
-                pagina = ruta in ("/ver", "/rdp", "/enlace", "/raiz.crt")
+                pagina = ruta in ("/ver", "/rdp", "/enlace", "/raiz.crt", "/moodle/entrar")
                 self.assertEqual(r.headers["Cache-Control"], "no-cache" if pagina else "no-store")
                 if r.status == 501:
                     self.assertIn("modo solo", (await r.json())["error"])
@@ -165,6 +165,12 @@ class Autonomo(Base):
                         esperado = 303
                     elif ruta == "/api/acceso/recuperar":
                         esperado = 409
+                    elif re.match(r"/api/(lti/(entrar|vuelta|fin|hueco/.*)|moodle/pase(/ver)?)$", ruta) or (metodo, ruta) == ("POST", "/api/lti/alta"):
+                        esperado = 403
+                    elif ruta == "/moodle/entrar":
+                        esperado = 303
+                    elif ruta in ("/api/lti/claves", "/api/lti/alta"):
+                        esperado = 200
                     else:
                         esperado = 403 if ruta == "/api/configurar" else 200 if publica else 401
                     self.assertEqual(r.status, esperado, (metodo, ruta))
@@ -179,8 +185,9 @@ class Autonomo(Base):
         self.assertEqual(len(atendidas["windows"]), 4)
         self.assertEqual(len(atendidas["cuidado"]), 6)
         self.assertEqual(len(atendidas["asistente"]), 8)
+        self.assertEqual(len(atendidas["moodle"]), 27)
         self.assertEqual(len(atendidas["practicas"]), 30)
-        self.assertEqual(sum(map(len, atendidas.values())), 316)
+        self.assertEqual(sum(map(len, atendidas.values())), 343)
         self.assertEqual(pendientes["entradas"], [])
 
 
