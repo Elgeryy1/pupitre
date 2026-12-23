@@ -55,6 +55,11 @@ fn compartir_webs_de_entradas() -> std::io::Result<()> {
 }
 
 #[test]
+fn como_servicio() -> std::io::Result<()> {
+    probar("tests/servicio_solo.py")
+}
+
+#[test]
 fn entrada_local() -> std::io::Result<()> {
     probar("tests/entrada.py")
 }

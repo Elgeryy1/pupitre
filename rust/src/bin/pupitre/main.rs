@@ -7,6 +7,7 @@ mod motor;
 mod paso_https;
 mod proxy;
 mod rescate;
+mod servicio;
 mod sesion;
 pub mod solo;
 mod tls_externo;
@@ -34,6 +35,8 @@ struct Portal {
     web: PathBuf,
     modo: Modo,
     tls: Option<Arc<tls_externo::TlsExterno>>,
+    /// Los de `VDI_PROXY`. Solo en modo solo: delante, la dirección la juzga Python.
+    proxys: Vec<servicio::Red>,
 }
 enum Modo {
     Delante { python: u16, base: Option<PathBuf> },
@@ -98,7 +101,11 @@ async fn responder(r: Peticion, ip: SocketAddr, p: &Portal) -> Respuesta {
         return respuesta_raiz(r.method(), raiz.as_deref());
     }
     let (python, base) = match &p.modo {
-        Modo::Solo(s) => return s.atender(r, ip.ip(), p.tls.is_some(), raiz.is_some()).await,
+        Modo::Solo(s) => {
+            let de = servicio::direccion(ip.ip(), r.headers(), &p.proxys);
+            let https = p.tls.is_some() || servicio::por_https(r.headers());
+            return s.atender(r, de, https, raiz.is_some()).await;
+        }
         Modo::Delante { python, base } => (*python, base),
     };
     if let Some(base) = base
@@ -117,30 +124,31 @@ async fn responder(r: Peticion, ip: SocketAddr, p: &Portal) -> Respuesta {
 
 async fn atender(r: Peticion, ip: SocketAddr, p: &Portal) -> Result<Respuesta, Infallible> {
     use hyper::header;
+    let solo = matches!(&p.modo, Modo::Solo(_));
+    // Con HTTPS, propio o del proxy de delante, las galletas solo viajan cifradas.
+    let cifrada = solo && (p.tls.is_some() || servicio::por_https(r.headers()));
     let mut res = responder(r, ip, p).await;
-    if let Some(tls) = &p.tls {
-        let h = res.headers_mut();
-        if tls.hsts() {
-            h.insert(
-                header::STRICT_TRANSPORT_SECURITY,
-                HeaderValue::from_static("max-age=2592000"),
-            );
-        }
-        if matches!(&p.modo, Modo::Solo(_)) {
-            let galletas: Vec<_> = h.get_all(header::SET_COOKIE).iter().cloned().collect();
-            h.remove(header::SET_COOKIE);
-            for mut valor in galletas {
-                if let Ok(cookie) = valor.to_str()
-                    && !cookie
-                        .split(';')
-                        .skip(1)
-                        .any(|s| s.trim().eq_ignore_ascii_case("secure"))
-                    && let Ok(segura) = format!("{cookie}; Secure").parse()
-                {
-                    valor = segura;
-                }
-                h.append(header::SET_COOKIE, valor);
+    let h = res.headers_mut();
+    if p.tls.as_ref().is_some_and(|tls| tls.hsts()) {
+        h.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=2592000"),
+        );
+    }
+    if cifrada {
+        let galletas: Vec<_> = h.get_all(header::SET_COOKIE).iter().cloned().collect();
+        h.remove(header::SET_COOKIE);
+        for mut valor in galletas {
+            if let Ok(cookie) = valor.to_str()
+                && !cookie
+                    .split(';')
+                    .skip(1)
+                    .any(|s| s.trim().eq_ignore_ascii_case("secure"))
+                && let Ok(segura) = format!("{cookie}; Secure").parse()
+            {
+                valor = segura;
             }
+            h.append(header::SET_COOKIE, valor);
         }
     }
     Ok(res)
@@ -202,6 +210,7 @@ async fn main() -> Result<(), Error> {
         let datos = base.as_deref().and_then(std::path::Path::parent);
         Ok::<_, Error>(tls_externo::cargar(datos, &escucha)?.map(Arc::new))
     };
+    let proxys = servicio::proxys(&env::var("VDI_PROXY").unwrap_or_default())?;
     let (modo, tls) = match env::var_os("PUPITRE_MODO").as_deref().map(|s| s.to_str()) {
         None | Some(Some("delante")) => {
             let python = env::var("PUPITRE_PUERTO_PYTHON")
@@ -218,6 +227,7 @@ async fn main() -> Result<(), Error> {
                 return Err("El modo solo requiere una dirección de bucle local.".into());
             }
             let ruta = base.as_ref().ok_or("Falta VDI_DATOS para el modo solo.")?;
+            servicio::no_simular(ruta);
             let portal = solo::PortalSolo::abrir(ruta, cargar_tls)?;
             let tls = portal.tls();
             (Modo::Solo(Arc::new(portal)), tls)
@@ -261,7 +271,12 @@ async fn main() -> Result<(), Error> {
     let esquema = if tls.is_some() { "https" } else { "http" };
     let puerto = servidor.local_addr()?.port();
     println!("Pupitre en {esquema}://{}", servidor.local_addr()?);
-    let portal = Arc::new(Portal { web, modo, tls });
+    let portal = Arc::new(Portal {
+        web,
+        modo,
+        tls,
+        proxys,
+    });
     if let Some(paso) = paso {
         println!("Pupitre en http://{}", paso.local_addr()?);
         tokio::try_join!(
