@@ -4,6 +4,7 @@ La referencia de partida es `a21374949d8f921fbcebc0c24b6c4bf640ce35c0`. La insta
 
 | Pieza | Commit de Python | Pruebas que pasa en Ubuntu (WSL) | Qué falta |
 |---|---|---|---|
+| CSV | `a213749` | 4 pruebas, 1.500 lecturas comparadas con Python, exportación, límites y protección de fórmulas | Integrar personas y prácticas. Se conserva el error 500 de la referencia cuando solo hay BOM, avisado en el tablón |
 | Límites | `a213749` | 3 pruebas con SQLite, XML y dominio simulado, 84 entradas comparadas con Python sin cargar libvirt | Conectar el motor, probar en caliente con libvirt y validar la ruta de recursos |
 | Plazos | `a213749` | 2 pruebas de éxito, error, tiempo agotado, rechazo inmediato y recuperación sin otro hilo | Conectar las llamadas de motor y copias |
 | Permisos | `a213749` | 4 pruebas con SQLite en memoria. Matriz de 8 personas, 96 cambios frente a Python, grupos secundarios y reversión al fallar la escritura | Integrar rutas y comprobar las respuestas HTTP con las sesiones del portal |
