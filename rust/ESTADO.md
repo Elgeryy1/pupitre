@@ -61,8 +61,9 @@ Trabajo de Claude en paralelo con `g/rust-solo`, desde `78e183f`. Las cuentas de
 
 | Pieza | Rutas nuevas | Pruebas frente a Python | Qué falta |
 |---|---:|---|---|
-| [Recursos, reglas, reservas y recados](tests/recursos.py) | 11 | Permisos por rol, valores no válidos, herencia de reglas, antelación, máximos, series semanales, los dos cambios de hora, sustitución por prioridad y avisos. Una tanda de 800 peticiones aleatorias con las tablas comparadas al final. Reversión si falla el registro y limpieza periódica | Redes, límites y la ficha del escritorio |
+| [Recursos, reglas, reservas y recados](tests/recursos.py) | 11 | Permisos por rol, valores no válidos, herencia de reglas, antelación, máximos, series semanales, los dos cambios de hora, sustitución por prioridad y avisos. Una tanda de 800 peticiones aleatorias con las tablas comparadas al final. Reversión si falla el registro y limpieza periódica | Redes y la ficha del escritorio |
 | [Horarios y fin de las reservas](tests/horarios_solo.py) | 5 | Guardar, borrar, saltar y cambiar de responsable con los cuatro roles. Iniciar y parar a su hora, avisos previos, fin de la reserva con su margen y hacer sitio a una clase. En un examen no se para nada. Si falla el registro, el horario no se da por hecho y se repite al reiniciar | Prueba real. Los avisos de fin de `GET /api/estado` y no parar a quien está mirando la pantalla, porque en `solo` aún no hay consolas |
+| [Avisos y límites de velocidad](tests/avisos.py) | 5 | Publicar, cambiar, eliminar y marcar como visto con los cuatro roles, destinos, enlaces, fechas y textos no válidos, 250 peticiones con varios datos mal a la vez y las tablas comparadas al final. Límites generales y por categoría, también tras reiniciar. Reversión si falla el registro | Enseñar los avisos en `GET /api/estado`. Aplicar los límites a las máquinas en marcha, que necesita libvirt |
 
 En `solo`, la limpieza de reservas y recados caducados va con la revisión de bajas, cada 30 segundos. Los horarios y el fin de las reservas se miran cada 5 segundos en `solo/horarios.rs`, que incluye también los festivos.
 

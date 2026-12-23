@@ -12,6 +12,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 mod acceso;
+mod avisos;
 mod bajas;
 mod bloque;
 mod claves;
@@ -28,6 +29,7 @@ mod freno;
 mod grupos;
 mod horarios;
 mod importar;
+mod limites;
 pub mod motor;
 mod papelera;
 mod personas;
@@ -124,6 +126,8 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| escritorios::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
         .or_else(|| recursos::ruta(metodo, camino))
+        .or_else(|| avisos::ruta(metodo, camino))
+        .or_else(|| limites::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(

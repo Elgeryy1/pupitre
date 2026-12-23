@@ -107,3 +107,8 @@ fn recursos_y_reservas() -> std::io::Result<()> {
 fn horarios_y_fin_de_reservas() -> std::io::Result<()> {
     probar("tests/horarios_solo.py")
 }
+
+#[test]
+fn avisos_y_limites() -> std::io::Result<()> {
+    probar("tests/avisos.py")
+}

@@ -82,7 +82,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
 }
 
 // Datos recibidos
-fn vacio(v: &Value) -> bool {
+pub(super) fn vacio(v: &Value) -> bool {
     match v {
         Value::Null | Value::Bool(false) => true,
         Value::Bool(true) => false,
