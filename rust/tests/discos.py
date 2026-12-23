@@ -132,7 +132,8 @@ async def comparar(cliente):
 
 async def terminado(a,estado="apagado"):
     for _ in range(250):
-        if a.escritorio("e")["estado"]==estado:
+        # En Python el escritorio sigue ocupado hasta que acaba su tarea, un poco después de cambiar de estado
+        if a.escritorio("e")["estado"]==estado and not any(t.get_coro().__name__=="envuelta" for t in asyncio.all_tasks()):
             return
         await asyncio.sleep(.02)
     raise AssertionError(a.escritorio("e"))

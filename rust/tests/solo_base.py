@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 import sys
 import tempfile
+import time
 
 for k in list(os.environ):
     if k.startswith(("VDI_", "PUPITRE_")):
@@ -60,6 +61,12 @@ async def portales(preparar=None,motor=None):
         finally:
             await srv.close()
             a.db.close()
+
+def retener(a,despliegue):
+    """Con alguien dentro de un examen no se termina de eliminar mientras se prueba."""
+    a.hacer("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado,despliegue) VALUES('enexamen','X',1,'sin-plantilla','enexamen','vdi-enexamen',1024,1,'aislada','apagado',1,?)",despliegue)
+    a.hacer("INSERT INTO examenes(id,titulo,autor,autor_nombre,tipo,valor,nombre,empieza,minutos,permite,al_acabar,estado,creado) VALUES('retiene','Final',3,'D','grupo','general/A','A',1,60,'{}','{}','curso',1)")
+    a.hacer("INSERT INTO examen_puestos(examen,escritorio,persona,nombre,fin,fase) VALUES('retiene','enexamen',1,'E',?,'dentro')",time.time()+9*86400)
 
 async def igual(cliente,original,base,sesiones,rol,metodo,ruta,datos=None,estado=None):
     async def pedir(url):

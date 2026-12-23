@@ -1,8 +1,7 @@
 //! Claves para darse de alta, claves de API y claves SSH.
 use super::*;
-use claves::texto;
+use claves::{texto, vacio};
 use personas::{identificador, mal};
-use recursos::vacio;
 use rusqlite::OptionalExtension;
 use sesion::consultas::puede_inscribir;
 mod api;

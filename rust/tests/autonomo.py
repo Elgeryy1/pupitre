@@ -155,7 +155,12 @@ class Autonomo(Base):
                     pendientes[parte].append(f"{metodo} {ruta}")
                 else:
                     publica = pagina or ruta in ("/api/yo", "/api/salir", "/api/acceso/entrada", "/api/manual/entrada")
-                    esperado = 403 if ruta == "/api/configurar" else 404 if ruta.startswith("/api/acceso/registro") else 200 if publica else 401
+                    if ruta in ("/api/acceso/registro", "/api/acceso/registro/mirar"):
+                        esperado = 404
+                    elif ruta in ("/api/acceso/correo/confirmar", "/api/acceso/recuperar/poner"):
+                        esperado = 410
+                    else:
+                        esperado = 403 if ruta == "/api/configurar" else 200 if publica else 401
                     self.assertEqual(r.status, esperado, (metodo, ruta))
                     atendidas[parte].append(f"{metodo} {ruta}")
         for parte in sorted(pendientes.keys() | atendidas.keys()):
@@ -163,9 +168,9 @@ class Autonomo(Base):
             if "--detalle" in sys.argv:
                 print(*pendientes[parte], sep="\n")
         self.assertIn("POST /api/festivos", atendidas["recursos"])
-        self.assertEqual(set(atendidas["portal"]), {"GET /api/yo", "POST /api/salir", "POST /api/configurar", "POST /api/entrar","POST /api/clave","POST /api/personas","POST /api/personas/{pid}/clave","DELETE /api/personas/{pid}","DELETE /api/escritorios/{id}","POST /api/escritorios/{id}/{accion}","POST /api/escritorios"})
+        self.assertEqual(set(atendidas["portal"]), {"GET /api/yo", "POST /api/salir", "POST /api/configurar", "POST /api/entrar","POST /api/clave","POST /api/personas","POST /api/personas/{pid}/clave","DELETE /api/personas/{pid}","DELETE /api/escritorios/{id}","POST /api/escritorios/{id}/{accion}","POST /api/escritorios","POST /api/grupo","GET /api/escritorios/{id}/miniatura","GET /api/estado","POST /api/clase","POST /api/plantillas"})
         self.assertEqual(len(atendidas["personas"]),35)
-        self.assertEqual(sum(map(len, atendidas.values())), 194)
+        self.assertEqual(sum(map(len, atendidas.values())), 209)
 
 
 if __name__ == "__main__":

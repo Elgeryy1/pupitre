@@ -45,6 +45,22 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 ### Relevo a T3 Code en el NAS · rama `g/rust-solo`
 
+**Estado del portal.** GET y HEAD de modo solo consultan SQLite en lectura. [Paridad HTTP de los campos migrados](tests/estado_portal.py) con los cuatro roles, alcance, codocencia, despliegues ocultos, avisos pendientes y denegación. El modo delante delega en Python. Quedan los resúmenes de partes todavía pendientes y las métricas físicas. Pasan formato, Clippy, paridad de estado y avisos e inventario.
+
+**Lectura con clave de API.** El despacho de GET y HEAD resuelve Bearer antes de la cookie, comprueba los permisos y conserva el latido de la clave válida aunque se deniegue la consulta. [Paridad HTTP](tests/api_lectura.py) de caducidad, cuenta desactivada, mantenimiento, condiciones, referencia y OpenAPI. Quedan las escrituras y WebSocket por clave y las consultas con efectos de negocio. La instalación real con libvirt sigue pendiente.
+
+**Mudanzas.** Integradas las seis rutas del relevo de Claude (`c665a3e`). [Paridad](tests/mudanzas.py) de códigos, alcance, caducidad, traslado, límites, anulación y reversión. Pasan también formato, Clippy, la prueba de bajas y el inventario. Quedan la consulta al directorio LDAP y la comprobación por correo.
+
+**Dirección pública.** Administración puede cambiar el origen publicado, con registro y reversión. [Paridad](tests/direccion_acceso.py) de permisos, validación y persistencia. Rust rechaza autoridades ambiguas que Python acepta, incluidas credenciales vacías, barra inversa, puerto vacío y separadores de consulta o fragmento vacíos. Este ajuste ya formaba parte del patrón `acceso/ajustes/{que}`.
+
+**Preparar clase.** El portal crea cuentas y escritorios por grupo, reutiliza los existentes y muestra fallos parciales. Las contraseñas temporales pasan por el semáforo de cifrado. [Paridad](tests/preparar_clase.py) de repetición, alcance, cupos, dos peticiones por una plaza y reversión del registro. Motor simulado.
+
+**Alta inicial de plantilla.** Guardar un escritorio como plantilla crea un disco independiente y registra el alta. [Paridad](tests/alta_plantilla.py) de alcance, estado, permisos, Windows y respuesta 202. Probadas reversión y recuperación de filas interrumpidas. La copia y el apagado son simulados. Faltan la copia física, la limpieza de identidad del invitado y la comprobación de espacio.
+
+**Recuperación de contraseña.** Una ficha vigente permite cambiar la contraseña. La política y el historial se comprueban antes de consumirla y se revalidan tras calcular scrypt. [Paridad](tests/recuperar_clave.py) de caducidad, uso concurrente y revocación, además de reversión del registro. Queda emitir la ficha por correo.
+
+**Prueba de correo.** SMTP con Lettre, TLS verificado, STARTTLS obligatorio cuando se configura y CA propia. [Comparación](tests/correo_smtp.py) con un receptor local ficticio. Se comprueba el rechazo de credenciales en claro y se guarda el ajuste probado solo si sigue vigente. Un rechazo al destinatario conserva el 502 y usa un texto distinto del de Python.
+
 **Motor y almacenaje en modo solo.** Tras las bajas, la papelera, las órdenes, los puntos y las altas, se han probado [ampliación y liberación](tests/discos.py) con sesión frente a Python. Un disco de 20 GiB admite 40 con cuota de 40 y conserva esa capacidad tras restaurar y reiniciar el portal. Se rechazan el alumno al ampliar, la reducción, 41 GiB y la ampliación en marcha. Liberar exige el escritorio encendido. El simulador devuelve cero bytes liberados.
 
 **Recuperación.** En `crear_kvm`, SQLite falla después de ampliar de 1 a 2 GiB. Repetir la petición comprueba la cuota y actualiza la base sin repetir el cambio físico. Se verifican el tamaño con `qemu-img info`, 4096 bytes con `qemu-io` y el rechazo en marcha. No hay conciliación automática al arrancar. Los puntos nuevos guardan también el tamaño inicial de los discos sin plantilla. Se ha probado volver a un punto de 1 GiB tras ampliar a 2 y reiniciar dos veces. Si un punto antiguo carece de tamaño, el simulador sigue estimando 20 GiB.
@@ -69,11 +85,27 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Fichas de entradas.** Consulta del escritorio, puertos y compañeros. [Paridad](tests/fichas_entradas.py) de alcance, suplencia, despliegues ocultos, exámenes y webs compartidas con el servicio apagado. Quedan la lectura de puertos y webs con el servicio activo y el registro de intentos en exámenes.
 
+**Entradas de la clase.** Listado por grupo o despliegue, con permisos de codocencia y nombres SSH. [Comparación HTTP](tests/lista_entradas.py) de permisos, categorías, grupos secundarios, nombres repetidos y sistemas Windows. La consulta de escucha devuelve 403 mientras el servicio de webs está apagado.
+
+**Webs compartidas.** El profesorado puede retirar comparticiones en bloque. [Paridad](tests/compartir_entradas.py) de alcance, validación, duplicados, registro y reversión. Activar una compartición requiere el servicio de webs.
+
 **Mi cuenta.** `GET /api/acceso/cuenta` muestra el correo, la confirmación pendiente y los proveedores vinculados o disponibles. [La comparación](tests/cuenta_solo.py) cubre los cuatro roles, la falta de sesión, el cambio de contraseña exigido y el acceso previo a aceptar condiciones. El modo solo aún indica que no envía correo y deja vacío el plazo.
 
-**Referencia de API.** `GET /api/acceso/rutas` y `GET /api/acceso/openapi.json` filtran por rol y reproducen las 255 operaciones de la referencia Python. [La prueba](tests/referencia_api.py) también genera los metadatos cuando se ejecuta con `--generar`. El catálogo describe la API de referencia y todavía incluye operaciones pendientes en modo solo. Falta autenticar por clave de API.
+**Correo y vínculos de cuentas.** Cambiar el correo ajeno revoca las fichas de confirmación y recuperación pendientes. Se pueden retirar vínculos propios o gestionados según el alcance. Retirar un vínculo propio exige otra forma de entrada. [Paridad](tests/identidades_acceso.py) de permisos, suplencia, validación, registro y reversión.
+
+**Confirmación de correo.** Aplazamiento de 12 horas dentro de los siete días de gracia y confirmación pública con una ficha de un uso. [Paridad](tests/plazos_correo.py) de caducidad, propósito, freno, suplencia y concurrencia. Un fallo de registro conserva el correo anterior y la ficha. Falta emitir los mensajes de correo.
+
+**Referencia de API.** `GET /api/acceso/rutas` y `GET /api/acceso/openapi.json` filtran por rol y reproducen las 255 operaciones de la referencia Python. [La prueba](tests/referencia_api.py) también genera los metadatos cuando se ejecuta con `--generar`. El catálogo describe la API de referencia y todavía incluye operaciones pendientes en modo solo. Una clave de API limita el catálogo a su permiso.
+
+**Avisos.** Integradas las cuatro rutas de Claude para publicar, editar, borrar y marcar como visto. [Paridad](tests/avisos.py) de destinatarios, enlaces, permisos y reversión. Queda mostrar los avisos del portal en el estado del modo solo.
 
 **Configuración de acceso.** Administración consulta los proveedores, el correo, los plazos, las condiciones y el mantenimiento. El servidor comprueba la presencia de credenciales en un archivo privado y devuelve únicamente indicadores. [Paridad y archivos rechazados](tests/configuracion_acceso.py). El modo solo aún funciona por HTTP local.
+
+**Inscripciones y claves.** El relevo de Claude permite gestionar códigos de registro, entrar con un alta local y crear o anular claves API y SSH. [Paridad](tests/inscripciones.py) de permisos, caducidad, uso concurrente, freno, persistencia y reversión. Quedan el registro externo, la autenticación por clave de API y el acceso SSH a los escritorios.
+
+**Órdenes por grupo.** `POST /api/grupo` inicia, para o restaura en orden por nombre. Los grupos homónimos de categorías distintas requieren elegir una categoría. [Paridad](tests/orden_grupo.py) de alcance, mantenimiento, límites y resultados parciales. Se revierte la reserva de un escritorio cuya orden se deniega. Un fallo de registro revierte el lote y el motor simulado.
+
+**Miniaturas.** Se sirven capturas guardadas en los datos de pruebas tras comprobar el alcance del escritorio. [Comparación GET y HEAD](tests/miniaturas.py) de contenido, permisos, exámenes y ausencia de captura. Solo se abren archivos regulares de hasta 5 MiB. Capturar en directo requiere integrar el motor.
 
 **Verificación local de discos.** Desde `rust/`, con Python de `~/vdi/venv` y Rust 1.93.1, pasan `cargo fmt --check`, `cargo clippy --locked -- -D warnings`, las 18 pruebas de `cargo test --locked --test solo` y las 87 de `cargo test --locked`. Tras `cargo build --locked --bin pupitre`, pasan los cuatro ensayos de `PUPITRE_BIN=target/debug/pupitre cargo test --locked --bin pupitre _kvm -- --ignored --test-threads=1`. Requieren QEMU, KVM, qemu-img y qemu-io.
 
@@ -140,6 +172,25 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 - Una plantilla convertida en escritorio sigue gastando cuota de plantillas hasta que se borra su último escritorio.
 - El límite de 4 emisiones por persona y escritorio no cuenta para el dueño ni para la clase a la que se enseña la pantalla.
 
+### Rama `t/rust`
+
+Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y Moodle, en ese orden. Sale de `g/rust-solo` (`aed0158`) y `g/rust-claude` (`f79c880`), ya unidas aquí. Con las tres se reconocen 209 de las 346 rutas.
+
+| Pieza | Rutas nuevas | Pruebas frente a Python | Qué falta |
+|---|---:|---|---|
+| [Equipos y medios](tests/equipos_solo.py) | 11 | Subidas por trozos y descargas de medios con sus topes y permisos, cupos y sitio apalabrado, 1.800 cambios de equipo y 700 de dueño al azar con cuotas y examen, apagado automático, definición XML, portadas en PNG y JPEG con las ocho orientaciones. Nueve papeles. Se comparan todas las tablas al final, salvo las de sesiones, muestras e intentos de examen. Reversión si falla el registro. La descarga por HTTPS se prueba contra un servidor TLS local | Prueba real con libvirt. Comparar la definición con logotipo UEFI, porque el equipo de pruebas no tiene OVMF. Saber quién mira la pantalla antes de apagar, que llega con visores. Los intentos denegados en un examen, que llegan con examen |
+
+**Diferencias con Python en esta rama**
+
+- Los números de equipo tienen que ser enteros: `1024.0` o `true` dan 400 y Python los admite.
+- El avance de una descarga se guarda cada 1 MB. Rust nunca descarga de `3fff::/20`.
+- Los sobrantes, el TPM y las portadas sin dueño se repasan cada 60 segundos, y los servidores cada 10.
+- Las portadas PNG de 16 bits se ven con sus tonos. Pillow las aclara. El recorte va a píxel entero.
+- El motor simulado solo guarda los primeros 40.960 bytes de cada medio.
+- Las consultas de medios, equipos y portadas con clave de API siguen en 501, salvo `GET /api/medios/{id}`.
+
+**Pendiente de otra pieza.** Python apaga cada pocos segundos lo que tenga en marcha una cuenta desactivada (`personas.parar_inactivas`), por ejemplo si se le pasa un escritorio encendido. En `solo` no lo hace nadie todavía.
+
 ### Contexto del proyecto
 
 **Alcance.** Las 17 entradas del [apartado 2](../docs/ideas.md#2-lo-que-ya-está-escrito) son la referencia funcional de la reescritura. Incluye la parte de servidor de prácticas y entregas, Moodle, asistente, aula, despliegues, tareas, asistencia, redes, reservas, horarios, almacenaje, examen, Windows, entradas, ayuda, mantenimiento y cuentas. Hay que conservar también las correcciones y la recuperación tras cortes. La web sigue en JavaScript y el tema y el complemento de Moodle se prueban contra el nuevo servidor. Queda la prueba de caída con un sistema invitado y libvirt. El inventario HTTP no mide los trabajos de fondo, los protocolos ni las pruebas reales.
@@ -193,25 +244,25 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 106 y las otras 240 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 209 y las otras 137 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local y dirección pública. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
-| acceso | 15 | 37 |
-| almacenaje | 19 | 20 |
+| acceso | 38 | 14 |
+| almacenaje | 26 | 13 |
 | asistente | 0 | 8 |
-| clase | 2 | 21 |
+| clase | 23 | 0 |
 | cuidado | 0 | 6 |
-| entradas | 8 | 8 |
+| entradas | 13 | 3 |
 | entregas | 9 | 3 |
-| equipos | 3 | 11 |
+| equipos | 14 | 0 |
 | examen | 0 | 14 |
-| manual | 0 | 4 |
+| manual | 4 | 0 |
 | moodle | 0 | 27 |
 | personas | 35 | 0 |
-| portal | 11 | 6 |
+| portal | 16 | 1 |
 | practicas | 0 | 30 |
-| recursos | 4 | 27 |
+| recursos | 31 | 0 |
 | visores | 0 | 14 |
 | windows | 0 | 4 |
 

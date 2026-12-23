@@ -19,6 +19,7 @@ pub(super) enum Alta {
     Escritorio,
     Entrega,
     Medio,
+    Plantilla,
     Ampliacion,
 }
 
@@ -131,6 +132,8 @@ pub(super) fn limites(
     for (ambito, lim, uso, aparte) in topes.iter().filter(|_| alta != Alta::Ampliacion) {
         let (k, uno, varios) = if alta == Alta::Medio {
             ("medios", "medio", "medios")
+        } else if alta == Alta::Plantilla {
+            ("plantillas", "plantilla", "plantillas")
         } else if alta == Alta::Escritorio && c.datos["temporal"] == true && *aparte {
             (
                 "temporales",

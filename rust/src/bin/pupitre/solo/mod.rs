@@ -13,18 +13,23 @@ use std::{
 };
 mod acceso;
 mod ajustes_entradas;
+mod alta_plantilla;
+mod api_lectura;
 mod aula;
 mod avisos;
 mod bajas;
 mod binario;
 mod bloque;
 mod claves;
+mod compartir_entradas;
 mod configuracion_acceso;
+mod correo_smtp;
 mod crear;
 mod cuenta;
 mod cuotas;
 mod despedir;
 mod despliegues;
+mod direccion_acceso;
 mod directo;
 mod discos;
 mod editar;
@@ -33,19 +38,27 @@ mod entrada;
 mod equipo;
 mod escritorios;
 mod espacio;
+mod estado_portal;
 mod fichas_entradas;
 mod freno;
 mod grupos;
 mod horarios;
+mod identidades_acceso;
 mod importar;
 mod inscripciones;
 mod limites;
+mod lista_entradas;
 mod manual;
+mod miniaturas;
 pub mod motor;
 mod mudanzas;
+mod orden_grupo;
 mod papelera;
 mod personas;
 mod plantillas;
+mod plazos_correo;
+mod preparar_clase;
+mod recuperar_clave;
 mod recursos;
 mod redes;
 mod referencia_api;
@@ -74,6 +87,7 @@ pub(super) struct PortalSolo {
     _llave: File,
     cifrado: Arc<tokio::sync::Semaphore>,
     cola: Arc<tokio::sync::Semaphore>,
+    prueba_smtp: Mutex<()>,
     intentos: Arc<freno::Intentos>,
     revisar: Arc<tokio::sync::Notify>,
     pincel: Arc<tokio::sync::Semaphore>,
@@ -112,6 +126,9 @@ pub struct Cambio {
     pub respuesta: Respuesta,
     pub registro: Option<String>,
 }
+#[derive(Clone)]
+struct MotivoCambio(String);
+
 impl Cambio {
     pub fn bien(mensaje: &str) -> Self {
         Self::json(StatusCode::OK, json!({"ok":true}), Some(mensaje.to_owned()))
@@ -123,8 +140,12 @@ impl Cambio {
         }
     }
     pub fn fallo(estado: StatusCode, mensaje: &str) -> Self {
+        let mut respuesta = error(estado, mensaje);
+        respuesta
+            .extensions_mut()
+            .insert(MotivoCambio(mensaje.to_owned()));
         Self {
-            respuesta: error(estado, mensaje),
+            respuesta,
             registro: None,
         }
     }
@@ -172,23 +193,32 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
     }
     horarios::ruta(metodo, camino)
         .or_else(|| acceso::ruta(metodo, camino))
+        .or_else(|| avisos::ruta(metodo, camino))
         .or_else(|| ajustes_entradas::ruta(metodo, camino))
         .or_else(|| configuracion_acceso::ruta(metodo, camino))
+        .or_else(|| direccion_acceso::ruta(metodo, camino))
+        .or_else(|| identidades_acceso::ruta(metodo, camino))
+        .or_else(|| inscripciones::ruta(metodo, camino))
+        .or_else(|| mudanzas::ruta(metodo, camino))
+        .or_else(|| plazos_correo::ruta(metodo, camino))
         .or_else(|| referencia_api::ruta(metodo, camino))
         .or_else(|| fichas_entradas::ruta(metodo, camino))
+        .or_else(|| lista_entradas::ruta(metodo, camino))
+        .or_else(|| compartir_entradas::ruta(metodo, camino))
+        .or_else(|| orden_grupo::ruta(metodo, camino))
+        .or_else(|| preparar_clase::ruta(metodo, camino))
+        .or_else(|| alta_plantilla::ruta(metodo, camino))
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))
         .or_else(|| plantillas::ruta(metodo, camino))
         .or_else(|| equipo::ruta(metodo, camino))
         .or_else(|| escritorios::ruta(metodo, camino))
+        .or_else(|| miniaturas::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
         .or_else(|| espacio::ruta(metodo, camino))
         .or_else(|| recursos::ruta(metodo, camino))
-        .or_else(|| avisos::ruta(metodo, camino))
         .or_else(|| limites::ruta(metodo, camino))
         .or_else(|| redes::ruta(metodo, camino))
-        .or_else(|| inscripciones::ruta(metodo, camino))
-        .or_else(|| mudanzas::ruta(metodo, camino))
         .or_else(|| manual::ruta(metodo, camino))
         .or_else(|| aula::ruta(metodo, camino))
         .or_else(|| directo::ruta(metodo, camino))
@@ -294,8 +324,11 @@ impl Estado {
         let mut rechazo = None;
         let resultado = self.bd.a_la_vez(|bd| {
             let ahora = segundos()?;
-            let cuenta = if camino == ["acceso", "cuenta"] {
-                match sesion::identificar_sin_cambio(bd, huella, ahora, false)? {
+            let cuenta = if matches!(
+                camino.as_slice(),
+                ["acceso", "cuenta"] | ["acceso", "cuenta", "correo", "luego"]
+            ) {
+                match sesion::identificar_sin_cambio(bd, huella, ahora, personal)? {
                     Ok(c) => c,
                     Err(r) => return Ok(r),
                 }
@@ -470,6 +503,7 @@ impl PortalSolo {
         despliegues::seguir(&mut bd, &mut motor, ahora)?;
         let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;
         Ok(Self {
+            prueba_smtp: Mutex::new(()),
             cifrado: Arc::new(tokio::sync::Semaphore::new(2)),
             cola: Arc::new(tokio::sync::Semaphore::new(80)),
             intentos: Default::default(),
@@ -497,6 +531,38 @@ impl PortalSolo {
             .map_err(|_| "El portal necesita reiniciarse.".into())
     }
 
+    fn probar_correo(&self, huella: &str, datos: Option<Value>) -> Result<Respuesta, Error> {
+        let prueba = {
+            let estado = self.estado()?;
+            let bd = &estado.bd.0;
+            if let Err(r) =
+                sesion::autorizar(bd, huella, entrada::ahora()?, Rol::Admin, false, true)?
+            {
+                return Ok(r.unwrap_or_else(pendiente));
+            }
+            let Some(datos) = datos else {
+                return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
+            };
+            match correo_smtp::preparar(bd, &datos, |bd| {
+                configuracion_acceso::secreto(bd, "correo")
+            })? {
+                Ok(p) => p,
+                Err(r) => return Ok(r),
+            }
+        };
+        let Ok(_turno) = self.prueba_smtp.try_lock() else {
+            return Ok(error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Ya se está probando el servidor de correo.",
+            ));
+        };
+        if let Err(r) = prueba.enviar() {
+            return Ok(r);
+        }
+        self.estado()?.bd.a_la_vez(|bd| prueba.guardar(bd))?;
+        Ok(sesion::json_respuesta(StatusCode::OK, json!({"ok":true})))
+    }
+
     pub(super) async fn atender(self: &Arc<Self>, r: Peticion, ip: std::net::IpAddr) -> Respuesta {
         let metodo = r.method().clone();
         let uri = r.uri().clone();
@@ -513,12 +579,20 @@ impl PortalSolo {
             return self.abrir_directo(r, que, camino[1]).await;
         }
         let lectura = matches!(metodo, Method::GET | Method::HEAD);
+        if lectura
+            && !r.headers().contains_key(header::UPGRADE)
+            && let Some(ficha) = api_lectura::ficha(r.headers())
+        {
+            return self.leer_api(uri, metodo, ficha.to_owned(), ip).await;
+        }
+        let estado_web = lectura && api == "estado";
         let consulta = if lectura {
             sesion::consultas::ruta(&uri)
         } else {
             None
         };
         let mut cambio = ruta(&metodo, &camino);
+        let prueba_correo = metodo == Method::POST && api == "acceso/correo/probar";
         let publica = matches!(
             (&metodo, api),
             (
@@ -526,21 +600,33 @@ impl PortalSolo {
                 "yo" | "acceso/entrada" | "manual/entrada"
             ) | (
                 &Method::POST,
-                "entrar" | "configurar" | "salir" | "acceso/registro" | "acceso/registro/mirar"
+                "entrar"
+                    | "configurar"
+                    | "salir"
+                    | "acceso/registro"
+                    | "acceso/registro/mirar"
+                    | "acceso/correo/confirmar"
+                    | "acceso/recuperar/poner"
             )
         );
         let mudanza = metodo == Method::POST
             && matches!(
-                api,
-                "acceso/mudanza/salida"
-                    | "acceso/mudanza/mirar"
-                    | "acceso/mudanza/entrada"
-                    | "acceso/mudanza/anterior"
+                camino.as_slice(),
+                [
+                    "acceso",
+                    "mudanza",
+                    "salida" | "mirar" | "entrada" | "anterior"
+                ]
             );
         let confirmar = mudanza
             || metodo == Method::POST
                 && matches!(api, "acceso/sesion/seguir" | "acceso/claves" | "clave");
-        if !publica && !confirmar && consulta.is_none() && cambio.is_none()
+        if !publica
+            && !confirmar
+            && !estado_web
+            && !prueba_correo
+            && consulta.is_none()
+            && cambio.is_none()
             || r.headers().contains_key(header::UPGRADE)
             || r.headers().contains_key(header::AUTHORIZATION)
         {
@@ -607,12 +693,17 @@ impl PortalSolo {
         let lote =
             api == "personas/bloque" && datos.as_ref().is_some_and(|d| d["accion"] == "claves");
         let altas = api == "personas/csv" && datos.as_ref().is_some_and(|d| d["crear"] == true);
+        let clase = metodo == Method::POST && api == "clase";
         let cifrar = lote
             || altas
+            || clase
             || confirmar
             || cambio.as_ref().is_some_and(|r| r.temporal)
             || (metodo == Method::POST
-                && matches!(api, "entrar" | "configurar" | "acceso/registro"));
+                && matches!(
+                    api,
+                    "entrar" | "configurar" | "acceso/registro" | "acceso/recuperar/poner"
+                ));
         let turno = if cifrar {
             let ocupado = || {
                 error(
@@ -626,9 +717,9 @@ impl PortalSolo {
             let intento = if matches!(api, "entrar" | "acceso/registro") || mudanza {
                 let mut usuario = datos.as_ref().map(entrada::usuario).unwrap_or_default();
                 if mudanza {
-                    usuario = format!("mudanza:{huella}")
-                } else if api != "entrar" {
-                    usuario.insert_str(0, "registro:"); // no le quita sitio a quien entra
+                    usuario = format!("mudanza:{huella}");
+                } else if api == "acceso/registro" {
+                    usuario.insert_str(0, "registro:");
                 }
                 let Some(i) = self.intentos.reservar(ip, usuario) else {
                     return ocupado();
@@ -647,10 +738,15 @@ impl PortalSolo {
         let portal = self.clone();
         let resultado = tokio::task::spawn_blocking(move || -> Result<Respuesta, Error> {
             let _turno = turno;
+            if prueba_correo {
+                return portal.probar_correo(&huella, datos);
+            }
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip);
             }
-            let cantidad = if let Some(r) = cambio.as_ref().filter(|r| r.temporal || lote || altas)
+            let cantidad = if let Some(r) = cambio
+                .as_ref()
+                .filter(|r| r.temporal || lote || altas || clase)
             {
                 let t = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
                 let estado = portal.estado()?;
@@ -659,7 +755,13 @@ impl PortalSolo {
                     Ok((c, _)) => c,
                     Err(res) => return Ok(res.unwrap_or_else(pendiente)),
                 };
-                if altas {
+                if clase {
+                    preparar_clase::cantidad(
+                        bd,
+                        &cuenta.persona,
+                        datos.as_ref().ok_or("Faltan datos.")?,
+                    )?
+                } else if altas {
                     importar::cantidad(bd, &cuenta.persona, datos.as_ref().ok_or("Faltan datos.")?)?
                 } else if lote {
                     bloque::cantidad(bd, &cuenta.persona, datos.as_ref().ok_or("Faltan datos.")?)?
@@ -674,6 +776,14 @@ impl PortalSolo {
                 .map(|_| personas::Temporal::nueva())
                 .collect::<Result<Vec<_>, _>>()?;
             let mut estado = portal.estado()?;
+            if estado_web {
+                let bd = estado.bd.0.transaction()?;
+                let ahora = entrada::ahora()?;
+                return match sesion::autorizar(&bd, &huella, ahora, Rol::Alumno, false, false)? {
+                    Ok((c, _)) => estado_portal::ver(&bd, &c.persona),
+                    Err(r) => Ok(r.unwrap_or_else(pendiente)),
+                };
+            }
             if let Some(q) = consulta {
                 return Ok(sesion::consultar(&estado.bd.0, &huella, q)?.unwrap_or_else(pendiente));
             }
@@ -723,6 +833,7 @@ impl PortalSolo {
                         | ["personas", "bloque"]
                         | ["escritorios", _]
                         | ["escritorios", _, "apagar" | "forzar"]
+                        | ["grupo"]
                         | ["grupos", "borrar" | "vaciar"]
                         | ["despliegues", ..]
                 )

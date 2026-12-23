@@ -460,6 +460,11 @@ impl PortalSolo {
             "/api/salir" => return self.estado()?.bd.a_la_vez(|bd| cerrar(bd, huella)),
             _ => {}
         }
+        if let Some(que @ ("salida" | "mirar" | "entrada" | "anterior")) =
+            ruta.strip_prefix("/api/acceso/mudanza/")
+        {
+            return self.mudar(que, datos, huella, &ip.to_string());
+        }
         let Some(d) = datos else {
             return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
         };
@@ -480,6 +485,8 @@ impl PortalSolo {
             "/api/acceso/claves" => self.clave_api(&d, huella),
             "/api/acceso/registro/mirar" => self.mirar_registro(&d, h, &ip.to_string()),
             "/api/acceso/registro" => self.registrar(&d, h, huella, &ip.to_string()),
+            "/api/acceso/correo/confirmar" => self.confirmar_correo(&d, ip),
+            "/api/acceso/recuperar/poner" => self.recuperar_poner(&d, ip),
             "/api/acceso/sesion/seguir" => {
                 self.seguir(&d, huella, sesion::ficha(h).ok_or("Falta la sesión.")?)
             }

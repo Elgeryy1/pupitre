@@ -37,17 +37,29 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
 }
 
 fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    Ok(Cambio {
+        respuesta: consultar(c.bd, c.persona, c.camino[1] == "rutas", |_| true)?,
+        registro: None,
+    })
+}
+
+pub(super) fn consultar(
+    bd: &Connection,
+    p: &Persona,
+    solo_rutas: bool,
+    permite: impl Fn(&str) -> bool,
+) -> Result<Respuesta, Error> {
     let fichas = CATALOGO.as_ref().map_err(|e| e.to_string())?;
     let visibles = fichas
         .iter()
-        .filter(|f| f.rol.is_none_or(|rol| c.persona.al_menos(rol)));
-    let dato = if c.camino[1] == "rutas" {
+        .filter(|f| f.rol.is_none_or(|rol| p.al_menos(rol)) && permite(&f.permiso));
+    let dato = if solo_rutas {
         serde_json::to_value(visibles.collect::<Vec<_>>())?
     } else {
-        let direccion = sesion::ajuste(c.bd, "direccion")?;
+        let direccion = sesion::ajuste(bd, "direccion")?;
         openapi(visibles, direccion.as_str().unwrap_or_default())
     };
-    Ok(Cambio::json(StatusCode::OK, dato, None))
+    Ok(sesion::json_respuesta(StatusCode::OK, dato))
 }
 
 fn nombre_operacion(ruta: &str) -> String {

@@ -1,6 +1,7 @@
 //! Recursos que no llegan para todos, sus reglas y las reservas que los apartan.
 use super::*;
 use chrono::{Days, NaiveDate, NaiveDateTime, TimeDelta};
+pub(super) use claves::vacio;
 use pupitre::permisos::{self, en_grupo};
 use rusqlite::OptionalExtension;
 use sesion::consultas::{filas, parametros};
@@ -85,16 +86,6 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
 }
 
 // Datos recibidos
-pub(super) fn vacio(v: &Value) -> bool {
-    match v {
-        Value::Null | Value::Bool(false) => true,
-        Value::Bool(true) => false,
-        Value::Number(n) => n.as_f64() == Some(0.),
-        Value::String(s) => s.is_empty(),
-        Value::Array(l) => l.is_empty(),
-        Value::Object(o) => o.is_empty(),
-    }
-}
 fn entero(v: &Value, campo: &str, menor: i64, mayor: i64) -> Res<i64> {
     match v.as_i64().filter(|n| (menor..=mayor).contains(n)) {
         Some(n) => Ok(n),

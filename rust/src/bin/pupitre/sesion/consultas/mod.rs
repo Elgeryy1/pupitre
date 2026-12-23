@@ -126,7 +126,7 @@ pub(crate) fn ruta(uri: &hyper::Uri) -> Option<Consulta> {
 }
 
 impl Consulta {
-    pub(super) fn rol(&self) -> Rol {
+    pub(crate) fn rol(&self) -> Rol {
         match self {
             Recibo(_) | Cuota | Sesion | Condiciones | Ssh => Rol::Alumno,
             Tarea(_) | Entregas | Horarios | Docentes | Claves | Inscripciones | Avisos
