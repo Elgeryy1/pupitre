@@ -81,7 +81,9 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Baja de proveedores.** Quitar un proveedor retira sus vínculos y secretos. Se protege el último proveedor activo cuando el portal exige acceso externo. [Paridad local](tests/baja_proveedor.py) de permisos, alcance de la baja y reversión de SQLite.
 
-**Alta y edición de proveedores LDAP, Google y OIDC.** [Paridad local](tests/guardar_proveedor.py) de permisos, tipos, reglas de reparto, topes, direcciones y sustitución de secretos cuando cambia el destino. Los patrones se validan con `fancy-regex` (MIT) y los emisores con `url` (MIT o Apache-2.0). Quedan el alta y edición SAML, las pruebas de conexión y los flujos de entrada externa.
+**Alta y edición de proveedores LDAP, Google y OIDC.** [Paridad local](tests/guardar_proveedor.py) de permisos, tipos, reglas de reparto, topes, direcciones y sustitución de secretos cuando cambia el destino. Los patrones se validan con `fancy-regex` (MIT) y los emisores con `url` (MIT o Apache-2.0).
+
+**Alta y edición SAML.** Rust comprueba los metadatos pegados o descargados con `reqwest`. Para altas usa OpenSSL para generar la clave RSA y el certificado del portal. Al editar conserva el par guardado y la clave queda en el archivo privado. [Paridad local](tests/guardar_saml.py) de ambas entradas de metadatos, rechazo de XML y direcciones inválidas, redirección denegada, certificado publicado y conservación de la clave. Para identificar al proveedor se requieren certificados de firma. Quedan las pruebas de conexión y los flujos de entrada externa.
 
 **Motor y almacenaje en modo solo.** Tras las bajas, la papelera, las órdenes, los puntos y las altas, se han probado [ampliación y liberación](tests/discos.py) con sesión frente a Python. Un disco de 20 GiB admite 40 con cuota de 40 y conserva esa capacidad tras restaurar y reiniciar el portal. Se rechazan el alumno al ampliar, la reducción, 41 GiB y la ampliación en marcha. Liberar exige el escritorio encendido. El simulador devuelve cero bytes liberados.
 

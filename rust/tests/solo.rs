@@ -254,6 +254,11 @@ fn acceso_guardar_proveedores() -> std::io::Result<()> {
 }
 
 #[test]
+fn acceso_guardar_saml() -> std::io::Result<()> {
+    probar("tests/guardar_saml.py")
+}
+
+#[test]
 fn envio_de_recuperacion() -> std::io::Result<()> {
     probar("tests/enviar_recuperacion.py")
 }

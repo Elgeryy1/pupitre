@@ -44,9 +44,12 @@ mod fichas_entradas;
 mod freno;
 mod grupos;
 mod guardar_proveedor;
+mod guardar_saml;
+mod http_proveedor;
 mod identidades_acceso;
 mod importar;
 mod inscripciones;
+mod leer_saml;
 mod lista_entradas;
 mod miniaturas;
 pub mod motor;
@@ -86,6 +89,7 @@ pub(super) struct PortalSolo {
     cola_recuperacion: Arc<tokio::sync::Semaphore>,
     turno_recuperacion: Arc<tokio::sync::Semaphore>,
     prueba_smtp: Mutex<()>,
+    preparando_saml: Mutex<()>,
     ultimo_fallo_correo: std::sync::atomic::AtomicU64,
     intentos: Arc<freno::Intentos>,
     revisar: Arc<tokio::sync::Notify>,
@@ -389,6 +393,7 @@ impl PortalSolo {
             cola_recuperacion: Arc::new(tokio::sync::Semaphore::new(32)),
             turno_recuperacion: Arc::new(tokio::sync::Semaphore::new(2)),
             prueba_smtp: Mutex::new(()),
+            preparando_saml: Mutex::new(()),
             ultimo_fallo_correo: Default::default(),
             cifrado: Arc::new(tokio::sync::Semaphore::new(2)),
             cola: Arc::new(tokio::sync::Semaphore::new(80)),
