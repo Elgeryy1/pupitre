@@ -7,7 +7,7 @@ from aiohttp import web
 from multidict import CIMultiDict
 from yarl import URL
 from vdi import rdp_web, webs
-from vdi.almacen import Problema
+from vdi.almacen import EXTERNA, Problema
 from vdi.entrada_ssh import clave_propia, leer_clave, sencillo
 from vdi.partes import entradas
 from vdi.tunel import puertos
@@ -221,21 +221,57 @@ class Caso(Base):
             self.assertEqual((await self.ped(c, "POST", f"entradas/{i}/web", {"puerto": malo}))[0], 400, malo)
 
     # Claves y SSH
+    async def pon(self, c, publica, contrasena="mi clave propia", **x):
+        return await self.ped(c, "POST", "claves-ssh", {"clave": publica, "contrasena": contrasena, **x})
+
+    async def test_clave_ssh_pide_contrasena(self):
+        """Con la sesión abierta no basta: en un equipo de aula puede ser de otra persona."""
+        await self.activar()
+        c, uid = await self.alumno_listo("ana")
+        _, publica = clave()
+        for mala in (None, "", "no es esta", publica, 7):
+            self.assertEqual((await self.ped(c, "POST", "claves-ssh", {"clave": publica, "contrasena": mala}))[0], 403, mala)
+        self.assertEqual(self.p.a.todos("SELECT 1 FROM claves_ssh"), [])
+        self.assertEqual((await self.pon(c, publica))[0], 201)
+        # Quien entra con una cuenta externa no tiene contraseña aquí: tiene que acabar de entrar
+        self.p.a.hacer("UPDATE personas SET clave=? WHERE id=?", EXTERNA, uid)
+        self.p.a.hacer("UPDATE plazos SET abierta=?", time.time() - 601)
+        self.assertEqual((await self.pon(c, clave()[1]))[0], 403)
+        self.p.a.hacer("UPDATE plazos SET abierta=?", time.time())
+        self.assertEqual((await self.pon(c, clave()[1]))[0], 201)
+
+    async def test_cambiar_contrasena_quita_las_claves_ssh(self):
+        await self.activar()
+        c, uid = await self.alumno_listo("ana")
+        d, _ = await self.alumno_listo("ben")
+        k, publica = clave()
+        k2, otra = clave()
+        self.assertEqual(((await self.pon(c, publica))[0], (await self.pon(d, otra))[0]), (201, 201))
+        self.assertEqual((await self.ped(c, "POST", "clave", {"actual": "mal", "nueva": "otra clave distinta"}))[0], 403)
+        self.assertTrue(self.e.de_clave(k.get_fingerprint()))
+        self.assertEqual((await self.ped(c, "POST", "clave", {"actual": "mi clave propia", "nueva": "otra clave distinta"}))[0], 200)
+        self.assertEqual((self.e.de_clave(k.get_fingerprint()), (await self.ped(c, "GET", "claves-ssh"))[1]), (None, []))
+        self.assertEqual(self.e.de_clave(k2.get_fingerprint())[1]["usuario"], "ben")           # las de los demás, no
+        # También cuando la renueva otra persona
+        self.assertEqual((await self.pon(c, publica, "otra clave distinta"))[0], 201)
+        self.assertEqual((await self.ped(self.admin, "POST", f"personas/{uid}/clave"))[0], 200)
+        self.assertEqual(self.p.a.todos("SELECT 1 FROM claves_ssh WHERE persona=?", uid), [])
+
     async def test_claves(self):
         await self.activar()
         c, uid = await self.alumno_listo("ana")
         d, _ = await self.alumno_listo("ben")
         k, publica = clave()
-        self.assertEqual((await self.ped(c, "POST", "claves-ssh", {"clave": publica, "nombre": "  Mi\n portátil "}))[0], 201)
+        self.assertEqual((await self.pon(c, publica, nombre="  Mi\n portátil "))[0], 201)
         l = (await self.ped(c, "GET", "claves-ssh"))[1]
         self.assertEqual((l[0]["nombre"], l[0]["huella"], l[0]["usado"]), ("Mi portátil", k.get_fingerprint(), None))
-        self.assertEqual((await self.ped(d, "POST", "claves-ssh", {"clave": publica}))[0], 409)
+        self.assertEqual((await self.pon(d, publica))[0], 409)
         self.assertEqual((await self.ped(d, "GET", "claves-ssh"))[1], [])
         self.assertEqual((await self.ped(d, "DELETE", f"claves-ssh/{l[0]['id']}"))[0], 404)
         self.assertEqual((await self.ped(c, "DELETE", f"claves-ssh/{l[0]['id']}"))[0], 200)
         for _ in range(entradas.MAX_CLAVES):
-            self.assertEqual((await self.ped(c, "POST", "claves-ssh", {"clave": clave()[1]}))[0], 201)
-        self.assertEqual((await self.ped(c, "POST", "claves-ssh", {"clave": clave()[1]}))[0], 409)
+            self.assertEqual((await self.pon(c, clave()[1]))[0], 201)
+        self.assertEqual((await self.pon(c, clave()[1]))[0], 409)
 
     def entra(self, k, usuario="nada", **x):
         return asyncssh.connect("127.0.0.1", self.ssh_en, username=usuario, client_keys=[k] if k else [], known_hosts=None, config=None, agent_path=None, **x)
@@ -249,7 +285,7 @@ class Caso(Base):
                 await self.entra(x)
         with self.assertRaises(asyncssh.PermissionDenied):
             await self.entra(None, password="Clave-de-ana-1")
-        await self.ped(c, "POST", "claves-ssh", {"clave": publica})
+        await self.pon(c, publica)
         async with self.entra(k, "no-existe") as s:
             r = await s.run("id")
             self.assertNotEqual(r.exit_status, 0)
