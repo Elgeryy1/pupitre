@@ -141,6 +141,7 @@ impl PortalSolo {
     fn en_turno<T>(&self, q: &Quien, f: impl FnOnce(&mut Contexto<'_>) -> Res<T>) -> Res<T> {
         let mut estado = self.estado()?;
         let mut motor = estado.motor.clone();
+        let mut aula = estado.aula.clone();
         let mut rechazo = None;
         let camino = q.uri.path().split('/').skip(2).collect::<Vec<_>>();
         let r = estado.bd.a_la_vez(|bd| {
@@ -158,6 +159,7 @@ impl PortalSolo {
                         huella: &q.huella,
                         ip: q.ip,
                         motor: &mut motor,
+                        aula: &mut aula,
                         temporales: &[],
                     }),
                     Err(r) => Err(Fallo::Hecho(Cambio {
@@ -178,6 +180,7 @@ impl PortalSolo {
         }
         let v = r?;
         estado.motor = motor;
+        estado.aula = aula;
         Ok(v)
     }
 

@@ -115,13 +115,16 @@ pub(super) fn el_despliegue(c: &Contexto<'_>, id: &str) -> Res<String> {
     Ok(nombre)
 }
 
-struct Ambito {
+#[derive(Clone)]
+pub(super) struct Ambito {
     despliegue: bool,
-    valor: String,
-    nombre: String,
+    pub valor: String,
+    pub nombre: String,
+    /// Quien lo eligió: en un grupo decide a quién se llega.
+    pub de: i64,
 }
 impl Ambito {
-    fn leer(c: &Contexto<'_>, x: &Value) -> Res<Self> {
+    pub fn leer(c: &Contexto<'_>, x: &Value) -> Res<Self> {
         let valor = valor(x.get("valor"));
         let despliegue = x["tipo"] == "despliegue";
         let nombre = if despliegue {
@@ -138,15 +141,24 @@ impl Ambito {
             despliegue,
             valor,
             nombre,
+            de: c.persona.id,
         })
     }
+    pub fn gobierna(&self, c: &Contexto<'_>) -> Res<()> {
+        let tipo = if self.despliegue {
+            "despliegue"
+        } else {
+            "grupo"
+        };
+        Self::leer(c, &json!({"tipo":tipo,"valor":self.valor})).map(|_| ())
+    }
     /// Condición sobre «e» y «p». De un grupo, también quien lo tiene como adicional si quien pregunta llega a esa persona.
-    fn dentro(&self, p: &Persona) -> (String, Vec<Dato>) {
+    pub fn dentro(&self, p: Option<&Persona>) -> (String, Vec<Dato>) {
         let v = Dato::Text(self.valor.clone());
         if self.despliegue {
             return ("e.despliegue=?".into(), vec![v]);
         }
-        let (donde, args) = p.alcance("p");
+        let (donde, args) = p.map_or_else(|| ("0".into(), vec![]), |p| p.alcance("p"));
         let sql = format!(
             "p.rol='alumno' AND (p.categoria||'/'||p.grupo=? AND p.grupo<>'' OR {} AND {donde})",
             en_grupo("?", "p")
@@ -155,7 +167,7 @@ impl Ambito {
     }
 }
 
-fn hecho(registro: Option<String>) -> Res<Cambio> {
+pub(super) fn hecho(registro: Option<String>) -> Res<Cambio> {
     Ok(Cambio::json(StatusCode::OK, json!({"ok":true}), registro))
 }
 
@@ -165,6 +177,7 @@ fn pedir_ayuda(c: &mut Contexto<'_>) -> Res<Cambio> {
         return falta("Ese escritorio no existe.");
     }
     let (e, yo) = (puede(c, &id, false)?, c.persona.id);
+    c.aula.cambio();
     if c.datos["pedir"] == false {
         c.bd.execute(
             "DELETE FROM ayudas WHERE persona=? AND atendida IS NULL",
@@ -199,6 +212,7 @@ fn atendida(c: &mut Contexto<'_>) -> Res<Cambio> {
     if ya {
         return hecho(None);
     }
+    c.aula.cambio();
     c.bd.execute(
         "UPDATE ayudas SET atendida=?,por=(SELECT usuario FROM personas WHERE id=?) WHERE id=?",
         params![c.ahora, c.persona.id, n],
@@ -213,7 +227,7 @@ fn mensaje(c: &mut Contexto<'_>) -> Res<Cambio> {
         (vec![e.dueno], e.usuario)
     } else {
         let a = Ambito::leer(c, &c.datos["ambito"])?;
-        let (donde, args) = a.dentro(c.persona);
+        let (donde, args) = a.dentro(Some(c.persona));
         let para = c
             .bd
             .prepare(&format!("SELECT DISTINCT p.id FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE {donde}"))?
@@ -227,6 +241,7 @@ fn mensaje(c: &mut Contexto<'_>) -> Res<Cambio> {
             params![i, texto, c.ahora, c.persona.id],
         )?;
     }
+    c.aula.cambio();
     Ok(Cambio::json(
         StatusCode::OK,
         json!({"hechos":para.len()}),
@@ -246,6 +261,7 @@ fn leidos(c: &mut Contexto<'_>) -> Res<Cambio> {
     let Some(ids) = ids else {
         return mal("Petición no válida.");
     };
+    c.aula.cambio();
     for i in ids {
         c.bd.execute(
             "UPDATE mensajes SET leido=? WHERE id=? AND persona=? AND leido IS NULL",
@@ -279,7 +295,7 @@ fn asistencia(c: &mut Contexto<'_>) -> Res<Cambio> {
             [&a.valor],
         )?
     } else {
-        let (donde, args) = a.dentro(c.persona);
+        let (donde, args) = a.dentro(Some(c.persona));
         filas(
             c.bd,
             &format!(

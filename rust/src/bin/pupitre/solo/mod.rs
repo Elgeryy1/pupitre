@@ -22,6 +22,7 @@ mod crear;
 mod cuotas;
 mod despedir;
 mod despliegues;
+mod directo;
 mod discos;
 mod editar;
 mod encendido;
@@ -55,6 +56,7 @@ use motor::{Motor, Simulado};
 struct Estado {
     bd: Escritor,
     motor: Simulado,
+    aula: directo::Aula,
     insistir: pupitre::horarios::Insistir,
     freno: freno::Freno,
     preguntando: std::collections::HashSet<i64>,
@@ -67,6 +69,8 @@ pub(super) struct PortalSolo {
     cola: Arc<tokio::sync::Semaphore>,
     intentos: Arc<freno::Intentos>,
     revisar: Arc<tokio::sync::Notify>,
+    emisiones: Mutex<pupitre::emision::Emisiones>,
+    pantallas: std::path::PathBuf,
 }
 
 pub struct Contexto<'a> {
@@ -79,6 +83,7 @@ pub struct Contexto<'a> {
     pub huella: &'a str,
     ip: std::net::IpAddr,
     pub motor: &'a mut dyn Motor,
+    pub aula: &'a mut directo::Aula,
     temporales: &'a [personas::Temporal],
 }
 
@@ -154,6 +159,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| mudanzas::ruta(metodo, camino))
         .or_else(|| manual::ruta(metodo, camino))
         .or_else(|| aula::ruta(metodo, camino))
+        .or_else(|| directo::ruta(metodo, camino))
         .or_else(|| tareas::ruta(metodo, camino))
         .or_else(|| despliegues::ruta(metodo, camino))
         .or_else(|| servidor::ruta(metodo, camino))
@@ -178,10 +184,11 @@ fn origen(r: &Peticion) -> bool {
     {
         return true;
     }
-    let Some(host) = cab("host") else {
-        return false;
-    };
-    cab("origin") == Some(format!("http://{host}").as_str())
+    mismo_origen(r)
+}
+fn mismo_origen(r: &Peticion) -> bool {
+    let cab = |k: &str| r.headers().get(k)?.to_str().ok();
+    cab("host").is_some_and(|h| cab("origin") == Some(format!("http://{h}").as_str()))
 }
 
 fn cerrar(bd: &Connection, huella: &str) -> Result<Respuesta, Error> {
@@ -354,9 +361,12 @@ impl PortalSolo {
             cola: Arc::new(tokio::sync::Semaphore::new(80)),
             intentos: Default::default(),
             revisar: Default::default(),
+            emisiones: Default::default(),
+            pantallas: base.with_file_name("pantallas"),
             estado: Mutex::new(Estado {
                 bd,
                 motor,
+                aula: Default::default(),
                 insistir: Default::default(),
                 instalacion,
                 freno: Default::default(),
@@ -382,6 +392,11 @@ impl PortalSolo {
             };
         };
         let camino = api.split('/').collect::<Vec<_>>();
+        if let Some(que) = directo::directo(&metodo, &camino)
+            && !r.headers().contains_key(header::AUTHORIZATION)
+        {
+            return self.abrir_directo(r, que, camino[1]).await;
+        }
         let lectura = matches!(metodo, Method::GET | Method::HEAD);
         let consulta = if lectura {
             sesion::consultas::ruta(&uri)
@@ -544,6 +559,7 @@ impl PortalSolo {
             };
             let camino = uri.path().split('/').skip(2).collect::<Vec<_>>();
             let mut motor = estado.motor.clone();
+            let mut aula = estado.aula.clone();
             let mut rechazo = None;
             let resultado = estado.bd.a_la_vez(|bd| {
                 let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
@@ -565,6 +581,7 @@ impl PortalSolo {
                     huella: &huella,
                     ip,
                     motor: &mut motor,
+                    aula: &mut aula,
                     temporales: &temporales,
                 };
                 let cambio = (ruta.ejecutar)(&mut c)?;
@@ -582,6 +599,7 @@ impl PortalSolo {
             }
             let r = resultado?;
             estado.motor = motor;
+            estado.aula = aula;
             // Una petición denegada también llega aquí. Si ha salido bien, la tarea existía y su identificador es de fiar.
             if r.status().is_success()
                 && let ["tareas", id] = camino.as_slice()
@@ -623,6 +641,9 @@ impl PortalSolo {
                     let _ = despliegues::seguir(bd, motor, ahora);
                 }
             }
+            // Ya está guardado. Si esto falla, se repite en la siguiente vuelta.
+            let Estado { bd, aula, .. } = &mut *estado;
+            let _ = aula.retirar_paradas(&bd.0);
             Ok(r)
         })
         .await;

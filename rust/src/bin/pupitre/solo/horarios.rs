@@ -118,6 +118,7 @@ impl Reloj<'_> {
             huella: "",
             ip: std::net::Ipv4Addr::LOCALHOST.into(),
             motor: &mut *self.motor,
+            aula: &mut Default::default(),
             temporales: &[],
         };
         if orden == Orden::Encender {

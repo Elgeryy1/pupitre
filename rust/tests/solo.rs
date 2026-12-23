@@ -162,3 +162,8 @@ fn estado_del_servidor() -> std::io::Result<()> {
 fn archivos_de_las_tareas() -> std::io::Result<()> {
     probar("tests/tareas_archivos.py")
 }
+
+#[test]
+fn aula_en_directo() -> std::io::Result<()> {
+    probar("tests/directo_solo.py")
+}
