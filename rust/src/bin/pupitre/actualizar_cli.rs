@@ -4,7 +4,7 @@
 use crate::Error;
 use chrono::{DateTime, Local};
 use flate2::read::GzDecoder;
-use rusqlite::{Connection, OpenFlags, backup};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, backup};
 use rustix::fs::{CWD, FlockOperation, RenameFlags, flock, renameat_with};
 use serde_json::{Value, json};
 use std::{
@@ -12,7 +12,10 @@ use std::{
     env,
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, BufRead, IsTerminal, Read, Write},
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, symlink},
+    os::unix::{
+        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt, symlink},
+        process::CommandExt,
+    },
     path::{Component, Path, PathBuf},
     process::{Command, Output, Stdio},
     thread,
@@ -73,7 +76,11 @@ fn fecha(t: f64) -> String {
     let secs = t.floor() as i64;
     let nanos = ((t - t.floor()) * 1e9).clamp(0.0, 999_999_999.0) as u32;
     DateTime::from_timestamp(secs, nanos)
-        .map(|dt| dt.with_timezone(&Local).format("%d/%m/%Y a las %H:%M").to_string())
+        .map(|dt| {
+            dt.with_timezone(&Local)
+                .format("%d/%m/%Y a las %H:%M")
+                .to_string()
+        })
         .unwrap_or_else(|| "01/01/1970 a las 00:00".to_string())
 }
 
@@ -550,11 +557,16 @@ fn extraer_tar_gz(origen: &Path, destino: &Path) -> Result<(), Alto> {
     let mut pax: Option<Pax> = None;
 
     loop {
-        match lector.read_exact(&mut cabecera) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,
-            Err(_) => return Err(err_archivo(origen)),
+        // Solo un final limpio acaba el archivo: una descarga cortada da error al descomprimir.
+        let leidos = lector
+            .read(&mut cabecera)
+            .map_err(|_| err_archivo(origen))?;
+        if leidos == 0 {
+            break;
         }
+        lector
+            .read_exact(&mut cabecera[leidos..])
+            .map_err(|_| err_archivo(origen))?;
         if cabecera.iter().all(|&b| b == 0) {
             break;
         }
@@ -563,7 +575,9 @@ fn extraer_tar_gz(origen: &Path, destino: &Path) -> Result<(), Alto> {
         let relleno = (512 - (tam % 512)) % 512;
 
         if tipo == b'g' {
-            let saltar = tam.checked_add(relleno).ok_or_else(|| err_archivo(origen))?;
+            let saltar = tam
+                .checked_add(relleno)
+                .ok_or_else(|| err_archivo(origen))?;
             io::copy(&mut (&mut lector).take(saltar), &mut io::sink())
                 .map_err(|_| err_archivo(origen))?;
             continue;
@@ -573,7 +587,9 @@ fn extraer_tar_gz(origen: &Path, destino: &Path) -> Result<(), Alto> {
                 return Err(err_archivo(origen));
             }
             let mut buf = vec![0u8; tam as usize];
-            lector.read_exact(&mut buf).map_err(|_| err_archivo(origen))?;
+            lector
+                .read_exact(&mut buf)
+                .map_err(|_| err_archivo(origen))?;
             if relleno > 0 {
                 io::copy(&mut (&mut lector).take(relleno), &mut io::sink())
                     .map_err(|_| err_archivo(origen))?;
@@ -588,7 +604,9 @@ fn extraer_tar_gz(origen: &Path, destino: &Path) -> Result<(), Alto> {
                 return Err(err_archivo(origen));
             }
             let mut buf = vec![0u8; tam as usize];
-            lector.read_exact(&mut buf).map_err(|_| err_archivo(origen))?;
+            lector
+                .read_exact(&mut buf)
+                .map_err(|_| err_archivo(origen))?;
             if relleno > 0 {
                 io::copy(&mut (&mut lector).take(relleno), &mut io::sink())
                     .map_err(|_| err_archivo(origen))?;
@@ -650,15 +668,18 @@ fn extraer_tar_gz(origen: &Path, destino: &Path) -> Result<(), Alto> {
                     fs::create_dir_all(padre).map_err(|_| err_archivo(origen))?;
                 }
                 let mut f = File::create(&dest).map_err(|_| err_archivo(origen))?;
-                io::copy(&mut (&mut lector).take(tam), &mut f).map_err(|_| err_archivo(origen))?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let modo = (leer_octal(&cabecera[100..108]) as u32) & 0o777;
-                    if modo != 0 {
-                        let _ = fs::set_permissions(&dest, fs::Permissions::from_mode(modo));
-                    }
+                let mut contenido = (&mut lector).take(tam);
+                io::copy(&mut contenido, &mut f).map_err(|_| err_archivo(origen))?;
+                if contenido.limit() != 0 {
+                    return Err(err_archivo(origen));
                 }
+                // Como `filter="data"`: solo escribe quien instala, y siempre puede.
+                let mut modo = (leer_octal(&cabecera[100..108]) as u32) & 0o755 | 0o600;
+                if modo & 0o100 == 0 {
+                    modo &= !0o111;
+                }
+                fs::set_permissions(&dest, fs::Permissions::from_mode(modo))
+                    .map_err(|_| err_archivo(origen))?;
             }
             b'2' => {
                 if let Some(rel_padre) = rel.parent()
@@ -723,7 +744,7 @@ with zipfile.ZipFile(orig) as z:
     z.extractall(dest)
 ";
     let status = Command::new("python3")
-        .args(["-c", SCRIPT])
+        .args(["-I", "-c", SCRIPT])
         .arg(origen)
         .arg(destino)
         .arg(MAX_ARCHIVO.to_string())
@@ -756,7 +777,14 @@ fn orden(
     entorno: Option<&[(String, String)]>,
     donde: Option<&Path>,
 ) -> Output {
-    orden_con_duracion(prog, args, Duration::from_secs(plazo), plazo, entorno, donde)
+    orden_con_duracion(
+        prog,
+        args,
+        Duration::from_secs(plazo),
+        plazo,
+        entorno,
+        donde,
+    )
 }
 
 fn orden_con_duracion(
@@ -897,8 +925,12 @@ fn aviso_sin_molestar(pid: u32, estado: Option<&Value>) -> Option<String> {
 }
 
 fn espacio_libre(ruta: &Path) -> Result<u64, Error> {
-    let s = rustix::fs::statvfs(ruta)
-        .map_err(|e| format!("No se puede comprobar el espacio libre en {}: {e}", ruta.display()))?;
+    let s = rustix::fs::statvfs(ruta).map_err(|e| {
+        format!(
+            "No se puede comprobar el espacio libre en {}: {e}",
+            ruta.display()
+        )
+    })?;
     Ok(s.f_bavail.saturating_mul(s.f_frsize))
 }
 
@@ -943,9 +975,7 @@ impl Cambio {
         let unidades = env::var_os("UNIDADES")
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                expandir_home("~/.config/systemd/user")
-            });
+            .unwrap_or_else(|| expandir_home("~/.config/systemd/user"));
         let unidad = unidades.join(format!("{servicio}.service"));
         let calma = env::var("PUPITRE_CALMA")
             .ok()
@@ -1042,6 +1072,11 @@ impl Cambio {
     }
 
     fn contesta(&self) -> Option<Value> {
+        // El cliente bloqueante de reqwest no puede vivir en el hilo de tokio desde el que se llama.
+        thread::scope(|s| s.spawn(|| self.preguntar_al_portal()).join().ok().flatten())
+    }
+
+    fn preguntar_al_portal(&self) -> Option<Value> {
         let escucha = self.valor_entorno("VDI_ESCUCHA").unwrap_or("127.0.0.1");
         let puerto = self.valor_entorno("VDI_PUERTO").unwrap_or("8088");
         let host = if matches!(escucha, "0.0.0.0" | "::" | "") {
@@ -1063,7 +1098,9 @@ impl Cambio {
                 && let Ok(cuerpo) = resp.text()
                 && cuerpo.len() <= 100_000
                 && let Ok(val) = serde_json::from_str::<Value>(&cuerpo)
-                && val.as_object().is_some_and(|o| o.contains_key("configurado"))
+                && val
+                    .as_object()
+                    .is_some_and(|o| o.contains_key("configurado"))
             {
                 return Some(val);
             }
@@ -1096,31 +1133,24 @@ impl Cambio {
             .collect())
     }
 
-    fn en_marcha(&self) -> Result<Vec<(String, i64, String)>, Alto> {
+    /// (uuid, id, nombre) de los escritorios del portal que están encendidos.
+    fn en_marcha(&self) -> Result<Vec<(String, String, String)>, Alto> {
         let vivos = self.encendidos()?;
         if !self.base.exists() {
             return Ok(Vec::new());
         }
-        let Ok(db) = solo_leer(&self.base) else {
-            return Ok(Vec::new());
+        let leer = || -> Result<Vec<(String, String, String)>, Error> {
+            let db = solo_leer(&self.base)?;
+            let mut stmt = db.prepare("SELECT uuid, id, nombre FROM escritorios")?;
+            let filas = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            Ok(filas.collect::<rusqlite::Result<_>>()?)
         };
-        let Ok(mut stmt) = db.prepare("SELECT id, uuid, nombre FROM escritorios") else {
-            return Ok(Vec::new());
-        };
-        let mut res = Vec::new();
-        if let Ok(filas) = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
+        let mut res = leer().map_err(|e| {
+            Alto(format!(
+                "No se puede leer la base de datos del portal ({e}). No se ha cambiado nada."
             ))
-        }) {
-            for f in filas.flatten() {
-                if vivos.contains(&f.1) {
-                    res.push((f.1, f.0, f.2));
-                }
-            }
-        }
+        })?;
+        res.retain(|x| vivos.contains(&x.0));
         Ok(res)
     }
 
@@ -1237,18 +1267,19 @@ impl Cambio {
             di("Es el mismo número de versión que ya tienes.");
         }
         const VALIDAR_PY: &str = "\
-import ast, pathlib, sys
+import pathlib, sys
 raiz = pathlib.Path(sys.argv[1])
 for f in sorted(raiz.rglob('*.py')):
     try:
-        ast.parse(f.read_bytes(), filename=str(f.relative_to(raiz)))
+        compile(f.read_bytes(), str(f.relative_to(raiz)), 'exec')
     except (SyntaxError, ValueError, OSError):
         print(f.relative_to(raiz), file=sys.stderr)
         sys.exit(1)
 ";
         let r = orden(
             "python3",
-            &["-c", VALIDAR_PY, &nueva.to_string_lossy()],
+            // -I: nada de la carpeta actual ni de PYTHON* se cuela como módulo.
+            &["-I", "-c", VALIDAR_PY, &nueva.to_string_lossy()],
             120,
             None,
             None,
@@ -1271,10 +1302,7 @@ for f in sorted(raiz.rglob('*.py')):
 
     fn cabe(&self, nueva: &Path, con_venv: bool) -> Result<(), Alto> {
         let base_tam = fs::metadata(&self.base).map(|m| m.len()).unwrap_or(0);
-        let falta = tamano(nueva)
-            + 3 * base_tam
-            + if con_venv { 400 * MIB } else { 0 }
-            + 200 * MIB;
+        let falta = tamano(nueva) + 3 * base_tam + if con_venv { 400 * MIB } else { 0 } + 200 * MIB;
         let libre = espacio_libre(&self.raiz).map_err(|e| Alto(e.to_string()))?;
         if libre < falta {
             return Err(Alto(format!(
@@ -1303,7 +1331,11 @@ for f in sorted(raiz.rglob('*.py')):
             && self.portal.join("web/novnc/core/rfb.js").is_file()
             && novnc(&self.portal) == novnc(nueva)
         {
-            let _ = copiar_arbol(&self.portal.join("web/novnc"), &nueva.join("web/novnc"), false);
+            let _ = copiar_arbol(
+                &self.portal.join("web/novnc"),
+                &nueva.join("web/novnc"),
+                false,
+            );
         }
         if venv.is_some() {
             di("Descargando las bibliotecas que pide la versión nueva…");
@@ -1390,42 +1422,63 @@ for f in sorted(raiz.rglob('*.py')):
         }
         File::open(&tmp)?.sync_all()?;
         for sufijo in ["portal.db-wal", "portal.db-shm"] {
-            let _ = fs::remove_file(self.datos.join(sufijo));
+            // Si se quedara, SQLite lo aplicaría encima de la base que se pone.
+            match fs::remove_file(self.datos.join(sufijo)) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
         }
         fs::rename(&tmp, &self.base)?;
         Ok(())
     }
 
-    fn deshacer(&self, m: &Value) -> bool {
-        let Some(guarda_nombre) = m.get("guarda").and_then(Value::as_str) else {
-            return false;
-        };
-        let guarda = self.versiones.join(guarda_nombre);
-        self.sc(&["stop", &self.servicio]);
+    /// Deja cada cosa como estaba. Al primer fallo se detiene, y se puede repetir.
+    fn reponer(&self, guarda: &Path, m: &Value) -> Result<(), Error> {
         for (sitio, nombre) in [(&self.portal, "portal"), (&self.venv, "venv")] {
-            if let Some(ino) = m.get(nombre).and_then(Value::as_u64)
-                && fs::symlink_metadata(sitio).map(|s| s.ino()).ok() != Some(ino)
-            {
-                let candidato = [guarda.join(nombre), self.obra.join(nombre)]
-                    .into_iter()
-                    .find(|d| d.exists() && fs::symlink_metadata(d).map(|s| s.ino()).ok() == Some(ino));
-                if let Some(c) = candidato {
-                    let _ = canjear(&c, sitio);
-                }
+            let Some(ino) = m.get(nombre).and_then(Value::as_u64) else {
+                continue;
+            };
+            let es = |d: &Path| fs::symlink_metadata(d).is_ok_and(|s| s.ino() == ino);
+            if es(sitio) {
+                continue;
             }
+            let antes = [guarda.join(nombre), self.obra.join(nombre)]
+                .into_iter()
+                .find(|d| es(d))
+                .ok_or_else(|| format!("no está la carpeta de antes de {}", sitio.display()))?;
+            canjear(&antes, sitio)?;
         }
-        if guarda.join("servicio").exists()
-            && let Ok(texto) = fs::read_to_string(guarda.join("servicio"))
-        {
-            let _ = fs::write(&self.unidad, texto);
+        let servicio = guarda.join("servicio");
+        if servicio.try_exists()? {
+            fs::write(&self.unidad, fs::read(&servicio)?)?;
             self.sc(&["daemon-reload"]);
         }
-        if guarda.join("portal.db").exists() {
-            let _ = self.poner_base(&guarda.join("portal.db"));
+        if guarda.join("portal.db").try_exists()? {
+            self.poner_base(&guarda.join("portal.db"))?;
         }
-        if guarda.join("secretos.json").exists() {
-            let _ = fs::copy(guarda.join("secretos.json"), self.datos.join("secretos.json"));
+        if guarda.join("secretos.json").try_exists()? {
+            fs::copy(
+                guarda.join("secretos.json"),
+                self.datos.join("secretos.json"),
+            )?;
         }
+        Ok(())
+    }
+
+    /// Vuelve a lo de antes. `Ok(false)`: está puesto, pero el portal no contesta.
+    fn deshacer(&self, m: &Value) -> Result<bool, Alto> {
+        let guarda = m
+            .get("guarda")
+            .and_then(Value::as_str)
+            .map(|n| self.versiones.join(n))
+            .ok_or_else(|| Alto("No se entiende .en-curso.json. No se ha borrado nada.".into()))?;
+        self.sc(&["stop", &self.servicio]);
+        self.reponer(&guarda, m).map_err(|e| {
+            Alto(format!(
+                "No se ha podido volver a la versión anterior: {e}. El portal se queda parado y no se ha borrado nada; lo de antes está en {}. Arregla la causa y repite la orden.",
+                guarda.display()
+            ))
+        })?;
         self.sc(&["start", &self.servicio]);
         let fin = Instant::now() + Duration::from_secs(60);
         let mut bien = false;
@@ -1438,37 +1491,59 @@ for f in sorted(raiz.rglob('*.py')):
         if bien {
             let _ = fs::remove_dir_all(&guarda);
         }
-        bien
+        Ok(bien)
     }
 
-    fn a_proposito(&self, id: i64, nombre: &str) -> bool {
-        let Ok(db) = solo_leer(&self.base) else {
-            return false;
-        };
-        let aviso: Option<Option<String>> = db
-            .query_row("SELECT aviso FROM escritorios WHERE id=?", [id], |r| r.get(0))
-            .ok();
-        let Some(aviso) = aviso else {
-            return true;
-        };
-        if aviso.is_some_and(|s| !s.is_empty()) {
-            return true;
+    /// Que no falte ni haya quedado en error ninguno de los que estaban en marcha.
+    fn escritorios_en_pie(
+        &self,
+        vivos: &HashSet<String>,
+        antes: &[(String, String, String)],
+    ) -> Result<(), NoVa> {
+        if antes.is_empty() {
+            return Ok(());
         }
-        let patron = format!("«{nombre}»");
-        let desde = ahora() - 180.0;
-        db.query_row(
-            "SELECT 1 FROM registro WHERE cuando>? AND instr(que,?) LIMIT 1",
-            rusqlite::params![desde, patron],
-            |_| Ok(true),
-        )
-        .unwrap_or(false)
+        let mirar = || -> Result<(usize, bool), Error> {
+            let db = solo_leer(&self.base)?;
+            let (mut perdidos, mut en_error) = (0, false);
+            for (uuid, id, nombre) in antes {
+                if vivos.contains(uuid) {
+                    let sql = "SELECT 1 FROM escritorios WHERE id=? AND estado='error'";
+                    en_error |= db.query_row(sql, [id], |_| Ok(())).optional()?.is_some();
+                } else if !a_proposito(&db, id, nombre)? {
+                    perdidos += 1;
+                }
+            }
+            Ok((perdidos, en_error))
+        };
+        let (perdidos, en_error) = mirar().map_err(|e| {
+            NoVa(format!(
+                "La versión nueva no deja leer la base de datos ({e})."
+            ))
+        })?;
+        if perdidos == 1 {
+            return Err(NoVa(
+                "Se ha parado un escritorio que estaba en marcha.".into(),
+            ));
+        }
+        if perdidos > 1 {
+            return Err(NoVa(format!(
+                "Se han parado {perdidos} escritorios que estaban en marcha."
+            )));
+        }
+        if en_error {
+            return Err(NoVa(
+                "La versión nueva no reconoce los escritorios que estaban en marcha.".into(),
+            ));
+        }
+        Ok(())
     }
 
     fn comprobar(
         &self,
         version: &str,
         estaba: Option<&Value>,
-        antes: &[(String, i64, String)],
+        antes: &[(String, String, String)],
     ) -> Result<(), NoVa> {
         let fin = Instant::now() + Duration::from_secs(90);
         let mut desde: Option<Instant> = None;
@@ -1519,39 +1594,8 @@ for f in sorted(raiz.rglob('*.py')):
         {
             return Err(NoVa("La versión nueva no encuentra las cuentas.".into()));
         }
-        let vivos = self
-            .encendidos()
-            .map_err(|e| NoVa(e.0))?;
-        let perdidos: Vec<&(String, i64, String)> = antes
-            .iter()
-            .filter(|(u, id, nombre)| !vivos.contains(u) && !self.a_proposito(*id, nombre))
-            .collect();
-        if !perdidos.is_empty() {
-            let msg = if perdidos.len() == 1 {
-                "Se ha parado un escritorio que estaba en marcha.".to_string()
-            } else {
-                format!("Se han parado {} escritorios que estaban en marcha.", perdidos.len())
-            };
-            return Err(NoVa(msg));
-        }
-        if let Ok(db) = solo_leer(&self.base) {
-            for (u, id, _) in antes {
-                if vivos.contains(u)
-                    && db
-                        .query_row(
-                            "SELECT 1 FROM escritorios WHERE id=? AND estado='error' LIMIT 1",
-                            [id],
-                            |_| Ok(true),
-                        )
-                        .unwrap_or(false)
-                {
-                    return Err(NoVa(
-                        "La versión nueva no reconoce los escritorios que estaban en marcha.".into(),
-                    ));
-                }
-            }
-        }
-        Ok(())
+        let vivos = self.encendidos().map_err(|e| NoVa(e.0))?;
+        self.escritorios_en_pie(&vivos, antes)
     }
 
     fn cambiar(
@@ -1582,7 +1626,10 @@ for f in sorted(raiz.rglob('*.py')):
                 copiar_base(&self.base, &guarda.join("portal.db"))?;
             }
             if self.datos.join("secretos.json").exists() {
-                fs::copy(self.datos.join("secretos.json"), guarda.join("secretos.json"))?;
+                fs::copy(
+                    self.datos.join("secretos.json"),
+                    guarda.join("secretos.json"),
+                )?;
             }
             if let Some(p) = &previo {
                 fs::write(guarda.join("servicio"), p)?;
@@ -1632,8 +1679,7 @@ for f in sorted(raiz.rglob('*.py')):
                 .map_err(|e| FalloCambio::Otro(e.to_string()))?;
             if let Some(v) = venv {
                 canjear(v, &self.venv).map_err(|e| FalloCambio::Otro(e.to_string()))?;
-                fs::rename(v, guarda.join("venv"))
-                    .map_err(|e| FalloCambio::Otro(e.to_string()))?;
+                fs::rename(v, guarda.join("venv")).map_err(|e| FalloCambio::Otro(e.to_string()))?;
             }
             if let Some(u) = unidad {
                 fs::write(&self.unidad, u).map_err(|e| FalloCambio::Otro(e.to_string()))?;
@@ -1704,7 +1750,7 @@ for f in sorted(raiz.rglob('*.py')):
             di(&format!("ALGO NO VA. {motivo}\nVolviendo a la {de}…"));
             let bien = self.deshacer(&m);
             self.historial(de, a, false, &motivo);
-            if !bien {
+            if !bien? {
                 return Err(Alto(format!(
                     "Se ha puesto otra vez la {de} con sus datos, pero el portal no contesta. Mira: journalctl --user -u {}",
                     self.servicio
@@ -1806,10 +1852,7 @@ for f in sorted(raiz.rglob('*.py')):
             v.get("listo").and_then(Value::as_bool).unwrap_or(false)
                 && v.get("version").and_then(Value::as_str) == Some(a)
         });
-        let otro_inodo = fs::symlink_metadata(&self.portal)
-            .map(|s| s.ino())
-            .ok()
-            != portal_ino;
+        let otro_inodo = fs::symlink_metadata(&self.portal).map(|s| s.ino()).ok() != portal_ino;
         if listo && otro_inodo && self.contesta().is_some() {
             di(&format!(
                 "La actualización anterior se cortó al final, pero la {a} funciona. Se queda puesta."
@@ -1831,7 +1874,7 @@ for f in sorted(raiz.rglob('*.py')):
             }
             self.pregunta("Se pierde lo hecho en el portal desde entonces.")?;
         }
-        let bien = self.deshacer(&m);
+        let bien = self.deshacer(&m)?;
         self.historial(de, a, false, "Se cortó a la mitad.");
         if !bien {
             return Err(Alto(format!(
@@ -1872,7 +1915,10 @@ for f in sorted(raiz.rglob('*.py')):
         };
         let (de, _) = version_de(&self.portal);
         let f = leer_json(&d.join("ficha.json")).unwrap_or_else(|| json!({}));
-        let a = f.get("version").and_then(Value::as_str).unwrap_or(SIN_NUMERO);
+        let a = f
+            .get("version")
+            .and_then(Value::as_str)
+            .unwrap_or(SIN_NUMERO);
         let esquema = f.get("esquema").and_then(Value::as_i64).unwrap_or(0);
         let hasta = f.get("hasta").and_then(Value::as_f64).unwrap_or(0.0);
         let vieja = self.numero() > esquema;
@@ -1923,7 +1969,11 @@ for f in sorted(raiz.rglob('*.py')):
         };
         let unidad = fs::read_to_string(d.join("servicio")).ok();
         let base_antigua = d.join("portal.db");
-        let base = if vieja { Some(base_antigua.as_path()) } else { None };
+        let base = if vieja {
+            Some(base_antigua.as_path())
+        } else {
+            None
+        };
         let ok = self.cambiar(&nueva, venv.as_deref(), &de, a, base, unidad.as_deref())?;
         if ok {
             let _ = fs::remove_dir_all(d);
@@ -1936,7 +1986,10 @@ for f in sorted(raiz.rglob('*.py')):
         lineas.push(format!("Instalada: {}", version_de(&self.portal).0));
         for d in self.guardadas() {
             if let Some(f) = leer_json(&d.join("ficha.json")) {
-                let v = f.get("version").and_then(Value::as_str).unwrap_or(SIN_NUMERO);
+                let v = f
+                    .get("version")
+                    .and_then(Value::as_str)
+                    .unwrap_or(SIN_NUMERO);
                 let h = f.get("hasta").and_then(Value::as_f64).unwrap_or(0.0);
                 lineas.push(format!("Guardada:  {v}, puesta hasta el {}", fecha(h)));
             }
@@ -1967,8 +2020,23 @@ for f in sorted(raiz.rglob('*.py')):
     }
 }
 
+/// ¿Lo ha parado alguien mientras se comprobaba? Entonces no es culpa de la versión.
+fn a_proposito(db: &Connection, id: &str, nombre: &str) -> rusqlite::Result<bool> {
+    let aviso = db
+        .query_row("SELECT aviso FROM escritorios WHERE id=?", [id], |r| {
+            r.get::<_, Option<String>>(0)
+        })
+        .optional()?;
+    if aviso.is_none_or(|a| a.is_some_and(|a| !a.is_empty())) {
+        return Ok(true);
+    }
+    let sql = "SELECT 1 FROM registro WHERE cuando>? AND instr(que,?) LIMIT 1";
+    let datos = rusqlite::params![ahora() - 180.0, format!("«{nombre}»")];
+    Ok(db.query_row(sql, datos, |_| Ok(())).optional()?.is_some())
+}
+
 fn contar_escritorios_nuevos(actual: &Path, antigua: &Path) -> usize {
-    let ids = |ruta: &Path| -> HashSet<i64> {
+    let ids = |ruta: &Path| -> HashSet<String> {
         let Ok(db) = solo_leer(ruta) else {
             return HashSet::new();
         };
@@ -1976,7 +2044,7 @@ fn contar_escritorios_nuevos(actual: &Path, antigua: &Path) -> usize {
             return HashSet::new();
         };
         let mut set = HashSet::new();
-        if let Ok(filas) = stmt.query_map([], |r| r.get::<_, i64>(0)) {
+        if let Ok(filas) = stmt.query_map([], |r| r.get::<_, String>(0)) {
             for id in filas.flatten() {
                 set.insert(id);
             }
@@ -1986,7 +2054,25 @@ fn contar_escritorios_nuevos(actual: &Path, antigua: &Path) -> usize {
     ids(actual).difference(&ids(antigua)).count()
 }
 
+/// Python pone `umask 077` a todo el cambio. Sin otra dependencia, aquí se vuelve a arrancar desde `sh`.
+fn con_umask_privado(args: &[String]) -> Result<(), Error> {
+    let estado = fs::read_to_string("/proc/self/status")?;
+    let abierto = estado
+        .lines()
+        .any(|l| l.strip_prefix("Umask:").is_some_and(|v| v.trim() != "0077"));
+    if !abierto {
+        return Ok(());
+    }
+    Err(Command::new("/bin/sh")
+        .args(["-c", "umask 077; exec \"$0\" actualizar \"$@\""])
+        .arg(env::current_exe()?)
+        .args(args)
+        .exec()
+        .into())
+}
+
 pub fn ejecutar(args: Vec<String>) -> Result<(), Error> {
+    con_umask_privado(&args)?;
     let pupitre_env = env::var("PUPITRE").ok();
     let home_env = env::var("HOME").ok();
     let servicio_env = env::var("SERVICIO").ok();
@@ -2046,7 +2132,8 @@ pub fn ejecutar(args: Vec<String>) -> Result<(), Error> {
         return Err("Ya hay otra actualización en marcha.".into());
     }
 
-    c.terminar_lo_de_antes().map_err(|e| -> Error { e.0.into() })?;
+    c.terminar_lo_de_antes()
+        .map_err(|e| -> Error { e.0.into() })?;
     let origen = op
         .origen
         .as_deref()
@@ -2109,7 +2196,10 @@ mod tests {
             vec!["--carpeta".into()],
             vec!["--servicio".into()],
         ] {
-            assert_eq!(parsear_args(&mal, None, Some("/home/u"), None), Err(AYUDA.to_string()));
+            assert_eq!(
+                parsear_args(&mal, None, Some("/home/u"), None),
+                Err(AYUDA.to_string())
+            );
         }
     }
 
@@ -2148,13 +2238,25 @@ mod tests {
         assert!(estado_desde_valor(&vacio, 99, ahora).is_none());
         assert!(estado_desde_valor(&vacio, 42, 1050.0).is_none());
         assert!(aviso_sin_molestar(0, None).is_none());
-        assert!(aviso_sin_molestar(42, None).unwrap().contains("no dice si hay alguien"));
+        assert!(
+            aviso_sin_molestar(42, None)
+                .unwrap()
+                .contains("no dice si hay alguien")
+        );
         assert!(aviso_sin_molestar(42, Some(&vacio)).is_none());
 
         let con_trabajo = json!({"pid": 42, "cuando": 990.0, "trabajos": 1, "pantallas": 2});
-        assert!(aviso_sin_molestar(42, Some(&con_trabajo)).unwrap().contains("1 tarea"));
+        assert!(
+            aviso_sin_molestar(42, Some(&con_trabajo))
+                .unwrap()
+                .contains("1 tarea")
+        );
         let con_pantalla = json!({"pid": 42, "cuando": 990.0, "trabajos": 0, "pantallas": 2});
-        assert!(aviso_sin_molestar(42, Some(&con_pantalla)).unwrap().contains("2 pantallas abiertas"));
+        assert!(
+            aviso_sin_molestar(42, Some(&con_pantalla))
+                .unwrap()
+                .contains("2 pantallas abiertas")
+        );
     }
 
     #[test]
@@ -2165,9 +2267,21 @@ mod tests {
         assert!(ruta_relativa_segura("a/../../fuera").is_none());
         assert!(ruta_relativa_segura("a\\b").is_none());
         let raiz = Path::new("/tmp/destino");
-        assert!(destino_enlace_seguro(raiz, Path::new("/tmp/destino/a/b"), "../c"));
-        assert!(!destino_enlace_seguro(raiz, Path::new("/tmp/destino/a/b"), "../../fuera"));
-        assert!(!destino_enlace_seguro(raiz, Path::new("/tmp/destino/a/b"), "/etc/passwd"));
+        assert!(destino_enlace_seguro(
+            raiz,
+            Path::new("/tmp/destino/a/b"),
+            "../c"
+        ));
+        assert!(!destino_enlace_seguro(
+            raiz,
+            Path::new("/tmp/destino/a/b"),
+            "../../fuera"
+        ));
+        assert!(!destino_enlace_seguro(
+            raiz,
+            Path::new("/tmp/destino/a/b"),
+            "/etc/passwd"
+        ));
     }
 
     fn escribir_tar_gz(ruta: &Path, entradas: &[(&str, u8, &str, &[u8])]) {
@@ -2231,7 +2345,11 @@ mod tests {
         let versiones = dir.path().join("versiones");
         let guardada = versiones.join("20260101-100000-1.0.0");
         fs::create_dir_all(portal.join("vdi")).unwrap();
-        fs::write(portal.join("vdi/version.py"), "VERSION = \"1.1.0\"\nESQUEMA = 10\n").unwrap();
+        fs::write(
+            portal.join("vdi/version.py"),
+            "VERSION = \"1.1.0\"\nESQUEMA = 10\n",
+        )
+        .unwrap();
         fs::create_dir_all(guardada.join("portal/vdi")).unwrap();
         fs::write(guardada.join("portal/vdi/__main__.py"), "").unwrap();
         escribir_json(
@@ -2248,7 +2366,13 @@ mod tests {
         )
         .unwrap();
 
-        let c = Cambio::nuevo(dir.path().to_path_buf(), "vdi-portal".into(), true, false, false);
+        let c = Cambio::nuevo(
+            dir.path().to_path_buf(),
+            "vdi-portal".into(),
+            true,
+            false,
+            false,
+        );
         let lineas = c.formatear_lista();
         assert_eq!(lineas[0], "Instalada: 1.1.0");
         assert!(lineas[1].starts_with("Guardada:  1.0.0, puesta hasta el "));
@@ -2258,18 +2382,80 @@ mod tests {
 
     #[test]
     fn orden_agota_plazo_y_mata_proceso() {
-        let out = orden_con_duracion(
-            "sleep",
-            &["5"],
-            Duration::from_millis(200),
-            1,
-            None,
-            None,
-        );
+        let out = orden_con_duracion("sleep", &["5"], Duration::from_millis(200), 1, None, None);
         assert_eq!(out.status.code(), Some(124));
         assert_eq!(
             String::from_utf8_lossy(&out.stderr),
             "sleep no ha terminado en 1 segundos"
         );
+    }
+
+    /// Un `.tar.gz` de archivos sueltos. Sin `fin` queda como una descarga cortada.
+    fn tar_gz(ruta: &Path, entradas: &[(&str, u32, &[u8])], fin: bool) {
+        use flate2::{Compression, write::GzEncoder};
+        let mut gz = GzEncoder::new(Vec::new(), Compression::default());
+        for (nombre, modo, datos) in entradas {
+            let mut cab = [0u8; 512];
+            cab[..nombre.len()].copy_from_slice(nombre.as_bytes());
+            cab[100..108].copy_from_slice(format!("{modo:07o}\0").as_bytes());
+            cab[124..136].copy_from_slice(format!("{:011o}\0", datos.len()).as_bytes());
+            cab[156] = b'0';
+            gz.write_all(&cab).unwrap();
+            gz.write_all(datos).unwrap();
+            gz.write_all(&vec![0; (512 - datos.len() % 512) % 512])
+                .unwrap();
+        }
+        if fin {
+            gz.write_all(&[0u8; 1024]).unwrap();
+        }
+        let mut bytes = gz.finish().unwrap();
+        if !fin {
+            bytes.truncate(bytes.len() - 8);
+        }
+        fs::write(ruta, bytes).unwrap();
+    }
+
+    #[test]
+    fn rechaza_tar_gz_cortado() {
+        let dir = tempfile::tempdir().unwrap();
+        let tar = dir.path().join("v.tar.gz");
+        let entradas: [(&str, u32, &[u8]); 1] = [("vdi/__main__.py", 0o644, b"pass\n")];
+        tar_gz(&tar, &entradas, true);
+        assert!(extraer_tar_gz(&tar, &dir.path().join("bien")).is_ok());
+        tar_gz(&tar, &entradas, false);
+        assert!(extraer_tar_gz(&tar, &dir.path().join("mal")).is_err());
+    }
+
+    #[test]
+    fn rechaza_tar_con_un_archivo_a_medias() {
+        use flate2::{Compression, write::GzEncoder};
+        let dir = tempfile::tempdir().unwrap();
+        let tar = dir.path().join("v.tar.gz");
+        // El gzip está entero; dentro, el tar se acaba antes que el archivo que anuncia.
+        let mut cab = [0u8; 512];
+        cab[..4].copy_from_slice(b"a.py");
+        cab[124..136].copy_from_slice(b"00000001000\0");
+        cab[156] = b'0';
+        let mut gz = GzEncoder::new(File::create(&tar).unwrap(), Compression::default());
+        gz.write_all(&cab).unwrap();
+        gz.write_all(b"solo esto").unwrap();
+        gz.finish().unwrap();
+        assert!(extraer_tar_gz(&tar, &dir.path().join("d")).is_err());
+    }
+
+    #[test]
+    fn el_archivo_no_elige_permisos_de_escritura_para_otros() {
+        let dir = tempfile::tempdir().unwrap();
+        let tar = dir.path().join("v.tar.gz");
+        tar_gz(
+            &tar,
+            &[("abierto.py", 0o666, b"x"), ("guion.sh", 0o4777, b"x")],
+            true,
+        );
+        let destino = dir.path().join("d");
+        assert!(extraer_tar_gz(&tar, &destino).is_ok());
+        let modo = |n: &str| fs::metadata(destino.join(n)).unwrap().mode() & 0o7777;
+        assert_eq!(modo("abierto.py"), 0o644);
+        assert_eq!(modo("guion.sh"), 0o755);
     }
 }

@@ -6,14 +6,14 @@ use crate::{
     solo::copias::formato::{self, Disco, Manifiesto, Marcha},
 };
 use rand::Rng;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use rustix::fs::{FlockOperation, flock};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
     fs::{self, DirBuilder, OpenOptions},
-    io::{self, Read},
+    io::{self, Read, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Component, Path, PathBuf},
     sync::atomic::AtomicBool,
@@ -202,21 +202,10 @@ pub fn cambiar_base_bloque(bloque: &[u8], nueva: &str) -> Result<Vec<u8>, Error>
     if bloque.len() < 24 || &bloque[..4] != b"QFI\xfb" {
         return Err(FALLO.into());
     }
-    let sitio = u64::from_be_bytes(
-        bloque[8..16]
-            .try_into()
-            .map_err(|_| Error::from(FALLO))?,
-    );
-    let largo = u32::from_be_bytes(
-        bloque[16..20]
-            .try_into()
-            .map_err(|_| Error::from(FALLO))?,
-    ) as usize;
-    let bits = u32::from_be_bytes(
-        bloque[20..24]
-            .try_into()
-            .map_err(|_| Error::from(FALLO))?,
-    );
+    let sitio = u64::from_be_bytes(bloque[8..16].try_into().map_err(|_| Error::from(FALLO))?);
+    let largo =
+        u32::from_be_bytes(bloque[16..20].try_into().map_err(|_| Error::from(FALLO))?) as usize;
+    let bits = u32::from_be_bytes(bloque[20..24].try_into().map_err(|_| Error::from(FALLO))?);
     if sitio == 0 || bits >= usize::BITS - 1 {
         return Err(FALLO.into());
     }
@@ -231,7 +220,11 @@ pub fn cambiar_base_bloque(bloque: &[u8], nueva: &str) -> Result<Vec<u8>, Error>
     if fin > bloque.len().min(cluster) {
         return Err(FALLO.into());
     }
-    if texto.len() > largo && bloque[sitio + largo..sitio + texto.len()].iter().any(|&b| b != 0) {
+    if texto.len() > largo
+        && bloque[sitio + largo..sitio + texto.len()]
+            .iter()
+            .any(|&b| b != 0)
+    {
         return Err(FALLO.into());
     }
     let mut salida = bloque.to_vec();
@@ -318,9 +311,7 @@ fn huella_disco(motor: &dyn AlmacenCopias, nombre: &str) -> Result<String, Error
 }
 
 fn es_plantilla_al_restaurar(d_base: Option<&str>, v: &str, ahora: &str) -> bool {
-    let propio = v
-        .strip_prefix(ahora)
-        .is_some_and(|r| r.starts_with('-'));
+    let propio = v.strip_prefix(ahora).is_some_and(|r| r.starts_with('-'));
     (d_base.is_none() && (v.contains("-plantilla-") || v.contains("-medio-"))) || !propio
 }
 
@@ -332,7 +323,10 @@ pub fn restaurar(
     mut di: impl FnMut(&str),
 ) -> Result<Manifiesto, Error> {
     let m = Manifiesto::leer(copia)?;
-    DirBuilder::new().recursive(true).mode(0o700).create(datos)?;
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(datos)?;
     let llave = OpenOptions::new()
         .write(true)
         .create(true)
@@ -344,27 +338,20 @@ pub fn restaurar(
     }
 
     let (base, a_medias) = (datos.join("portal.db"), datos.join(".restaurando.json"));
-    if base.exists() {
-        let db = Connection::open(&base)?;
-        let tiene_personas: bool = db
-            .query_row(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='personas'",
-                [],
-                |_| Ok(true),
+    // Una base que no se puede leer no está vacía: no se escribe encima.
+    if base.exists()
+        && con_cuentas(&base).map_err(|e| {
+            format!(
+                "No se puede leer {} ({e}). No se ha tocado nada.",
+                base.display()
             )
-            .unwrap_or(false);
-        if tiene_personas {
-            let hay_filas: bool = db
-                .query_row("SELECT 1 FROM personas LIMIT 1", [], |_| Ok(true))
-                .unwrap_or(false);
-            if hay_filas {
-                return Err(format!(
-                    "En {} ya hay un portal con cuentas. Restaura en una instancia vacía.",
-                    datos.display()
-                )
-                .into());
-            }
-        }
+        })?
+    {
+        return Err(format!(
+            "En {} ya hay un portal con cuentas. Restaura en una instancia vacía.",
+            datos.display()
+        )
+        .into());
     }
 
     di("Comprobando la copia…");
@@ -377,7 +364,12 @@ pub fn restaurar(
     let (antes, ahora) = (m.prefijo.as_str(), motor.prefijo());
     if a_medias.exists() {
         let texto = fs::read_to_string(&a_medias)?;
-        let previos: Vec<String> = serde_json::from_str(&texto).unwrap_or_default();
+        let previos: Vec<String> = serde_json::from_str(&texto).map_err(|_| {
+            format!(
+                "No se entiende {}, que apunta los discos de un intento anterior. No se ha borrado nada.",
+                a_medias.display()
+            )
+        })?;
         for v in previos {
             motor.borrar_disco(&v, true)?;
         }
@@ -405,7 +397,8 @@ pub fn restaurar(
         .iter()
         .filter(|d| !hay.contains(&nombres[&d.volumen]))
         .try_fold(0i64, |acc, d| {
-            let largo = i64::try_from(d.archivo.largo).map_err(|_| Error::from("Disco demasiado grande."))?;
+            let largo = i64::try_from(d.archivo.largo)
+                .map_err(|_| Error::from("Disco demasiado grande."))?;
             acc.checked_add(largo)
                 .ok_or_else(|| Error::from("No caben los discos en el almacén."))
         })?;
@@ -435,7 +428,7 @@ pub fn restaurar(
             continue;
         }
         mios.insert(0, v.clone());
-        fs::write(&a_medias, serde_json::to_string(&mios)?)?;
+        apuntar(&a_medias, &mios)?;
 
         let lector = formato::Lee::nuevo(copia, &d.archivo, &marcha)?;
         let nueva_base = match d.base.as_deref() {
@@ -495,6 +488,31 @@ pub fn restaurar(
     fs::rename(&tmp, &base)?;
     let _ = fs::remove_file(&a_medias);
     Ok(m)
+}
+
+fn con_cuentas(base: &Path) -> rusqlite::Result<bool> {
+    let db = Connection::open(base)?;
+    let hay = |sql: &str| -> rusqlite::Result<bool> {
+        Ok(db.query_row(sql, [], |_| Ok(())).optional()?.is_some())
+    };
+    Ok(
+        hay("SELECT 1 FROM sqlite_master WHERE type='table' AND name='personas'")?
+            && hay("SELECT 1 FROM personas LIMIT 1")?,
+    )
+}
+
+/// Cambia la lista de golpe: tras un corte está la de antes o la nueva, nunca media.
+fn apuntar(ruta: &Path, discos: &[String]) -> Result<(), Error> {
+    let nueva = ruta.with_extension("nuevo");
+    let _ = fs::remove_file(&nueva);
+    let mut f = formato::crear(&nueva)?;
+    f.write_all(serde_json::to_string(discos)?.as_bytes())?;
+    f.sync_all()?;
+    fs::rename(&nueva, ruta)?;
+    if let Some(carpeta) = ruta.parent() {
+        fs::File::open(carpeta)?.sync_all()?;
+    }
+    Ok(())
 }
 
 fn reparar_bd(
@@ -566,8 +584,22 @@ fn uuid_v4() -> String {
     b[8] = (b[8] & 0x3f) | 0x80;
     format!(
         "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-        b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13],
-        b[14], b[15]
+        b[0],
+        b[1],
+        b[2],
+        b[3],
+        b[4],
+        b[5],
+        b[6],
+        b[7],
+        b[8],
+        b[9],
+        b[10],
+        b[11],
+        b[12],
+        b[13],
+        b[14],
+        b[15]
     )
 }
 
@@ -624,6 +656,7 @@ fn extraer_tar(lector: &mut dyn Read, destino: &Path) -> Result<(), Error> {
     let mut pax_path: Option<String> = None;
     let mut pax_size: Option<u64> = None;
     let mut gnu_longname: Option<String> = None;
+    let raiz = fs::canonicalize(destino)?;
 
     loop {
         if !leer_bloque(lector, &mut cabecera)? {
@@ -669,6 +702,9 @@ fn extraer_tar(lector: &mut dyn Read, destino: &Path) -> Result<(), Error> {
             (None, None) => nombre_ustar(&cabecera)?,
         };
         let relativa = ruta_segura(&nombre_crudo)?;
+        if let Some(rel) = &relativa {
+            sin_salir(&raiz, rel)?;
+        }
         let modo = parsear_octal(&cabecera[100..108])? as u32;
         match tipo {
             b'5' => {
@@ -686,7 +722,10 @@ fn extraer_tar(lector: &mut dyn Read, destino: &Path) -> Result<(), Error> {
                 let rel = relativa.ok_or("El archivo de datos contiene una ruta no válida.")?;
                 let ruta = destino.join(rel);
                 if let Some(padre) = ruta.parent() {
-                    DirBuilder::new().recursive(true).mode(0o700).create(padre)?;
+                    DirBuilder::new()
+                        .recursive(true)
+                        .mode(0o700)
+                        .create(padre)?;
                 }
                 let _ = fs::remove_file(&ruta);
                 let mut f = OpenOptions::new()
@@ -703,8 +742,24 @@ fn extraer_tar(lector: &mut dyn Read, destino: &Path) -> Result<(), Error> {
             }
             _ => {
                 return Err(
-                    "El archivo de datos contiene un enlace o archivo especial no permitido.".into(),
+                    "El archivo de datos contiene un enlace o archivo especial no permitido."
+                        .into(),
                 );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Como `filter="data"`: un enlace que ya estuviera en la carpeta no puede sacar nada de ella.
+fn sin_salir(raiz: &Path, rel: &Path) -> Result<(), Error> {
+    let mut actual = raiz.to_path_buf();
+    for parte in rel.components() {
+        actual.push(parte);
+        if actual.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
+            actual = fs::canonicalize(&actual)?;
+            if !actual.starts_with(raiz) {
+                return Err("El archivo de datos contiene una ruta fuera de destino.".into());
             }
         }
     }
@@ -822,7 +877,6 @@ mod tests {
     use super::*;
     use crate::solo::copias::formato::{Archivo, Escribe};
     use serde_json::Value;
-    use std::io::Write;
 
     fn bloque_qcow2(sitio: u64, base: &[u8], bits: u32, extra: u8) -> Vec<u8> {
         let mut b = vec![0u8; 4096];
@@ -838,7 +892,12 @@ mod tests {
         b
     }
 
-    fn crear_copia_prueba(dir: &Path, nombre: &str, contenido: &[u8], saltados: Vec<Value>) -> PathBuf {
+    fn crear_copia_prueba(
+        dir: &Path,
+        nombre: &str,
+        contenido: &[u8],
+        saltados: Vec<Value>,
+    ) -> PathBuf {
         let d = dir.join(nombre);
         fs::create_dir_all(&d).unwrap();
         let escribir_zst = |archivo: &str, bytes: &[u8]| -> Archivo {
@@ -874,8 +933,14 @@ mod tests {
 
     #[test]
     fn prueba_otro_nombre() {
-        assert_eq!(otro_nombre("vdi-abc.qcow2", "vdi", "otro"), "otro-abc.qcow2");
-        assert_eq!(otro_nombre("vdib-abc.qcow2", "vdi", "otro"), "vdib-abc.qcow2");
+        assert_eq!(
+            otro_nombre("vdi-abc.qcow2", "vdi", "otro"),
+            "otro-abc.qcow2"
+        );
+        assert_eq!(
+            otro_nombre("vdib-abc.qcow2", "vdi", "otro"),
+            "vdib-abc.qcow2"
+        );
         assert_eq!(otro_nombre("debian.qcow2", "vdi", "otro"), "debian.qcow2");
     }
 
@@ -892,7 +957,11 @@ mod tests {
         let corta = "/tmp/a";
         let res = cambiar_base_bloque(&bloque, corta).unwrap();
         assert_eq!(&res[104..104 + corta.len()], corta.as_bytes());
-        assert!(res[104 + corta.len()..104 + orig.len()].iter().all(|&b| b == 0));
+        assert!(
+            res[104 + corta.len()..104 + orig.len()]
+                .iter()
+                .all(|&b| b == 0)
+        );
 
         // No qcow2
         assert!(cambiar_base_bloque(&vec![0u8; 4096], corta).is_err());
@@ -935,16 +1004,36 @@ mod tests {
     #[test]
     fn prueba_es_plantilla_al_restaurar() {
         // Volumen ajeno (con y sin base) siempre es true
-        assert!(es_plantilla_al_restaurar(Some("vdi-base.qcow2"), "ajeno.qcow2", "vdi"));
+        assert!(es_plantilla_al_restaurar(
+            Some("vdi-base.qcow2"),
+            "ajeno.qcow2",
+            "vdi"
+        ));
         assert!(es_plantilla_al_restaurar(None, "ajeno.qcow2", "vdi"));
         // Prefijo parecido pero distinto
-        assert!(es_plantilla_al_restaurar(Some("vdi-base.qcow2"), "vdib-abc.qcow2", "vdi"));
+        assert!(es_plantilla_al_restaurar(
+            Some("vdi-base.qcow2"),
+            "vdib-abc.qcow2",
+            "vdi"
+        ));
         // Plantilla o medio propio sin base
-        assert!(es_plantilla_al_restaurar(None, "vdi-plantilla-1.qcow2", "vdi"));
+        assert!(es_plantilla_al_restaurar(
+            None,
+            "vdi-plantilla-1.qcow2",
+            "vdi"
+        ));
         assert!(es_plantilla_al_restaurar(None, "vdi-medio-1.qcow2", "vdi"));
         // Plantilla o medio propio con base
-        assert!(!es_plantilla_al_restaurar(Some("vdi-base.qcow2"), "vdi-plantilla-1.qcow2", "vdi"));
-        assert!(!es_plantilla_al_restaurar(Some("vdi-base.qcow2"), "vdi-medio-1.qcow2", "vdi"));
+        assert!(!es_plantilla_al_restaurar(
+            Some("vdi-base.qcow2"),
+            "vdi-plantilla-1.qcow2",
+            "vdi"
+        ));
+        assert!(!es_plantilla_al_restaurar(
+            Some("vdi-base.qcow2"),
+            "vdi-medio-1.qcow2",
+            "vdi"
+        ));
         // Volumen propio normal sin base
         assert!(!es_plantilla_al_restaurar(None, "vdi-d1.qcow2", "vdi"));
     }
@@ -957,5 +1046,153 @@ mod tests {
         assert!(ruta_segura("/etc/passwd").is_err());
         assert!(ruta_segura("a/../b").is_err());
         assert!(ruta_segura("../fuera").is_err());
+    }
+
+    #[derive(Default)]
+    struct MotorFalso {
+        discos: std::sync::Mutex<BTreeMap<String, Vec<u8>>>,
+        /// Si está, al subir el primer disco se guarda un enlace a lo apuntado en ese momento.
+        testigo: Option<(PathBuf, PathBuf)>,
+    }
+    impl AlmacenCopias for MotorFalso {
+        fn prefijo(&self) -> &str {
+            "vdi"
+        }
+        fn preparar(&self) -> Result<(), Error> {
+            Ok(())
+        }
+        fn volumenes(&self) -> Result<BTreeSet<String>, Error> {
+            Ok(self.discos.lock().unwrap().keys().cloned().collect())
+        }
+        fn espacio_libre(&self) -> Result<i64, Error> {
+            Ok(i64::MAX)
+        }
+        fn ruta_disco(&self, nombre: &str) -> Result<String, Error> {
+            Ok(format!("/falso/{nombre}"))
+        }
+        fn borrar_disco(&self, nombre: &str, _: bool) -> Result<(), Error> {
+            self.discos.lock().unwrap().remove(nombre);
+            Ok(())
+        }
+        fn leer_disco(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+            let datos = self.discos.lock().unwrap()[nombre].clone();
+            Ok(Box::new(io::Cursor::new(datos)))
+        }
+        fn subir(
+            &self,
+            nombre: &str,
+            datos: &mut dyn Read,
+            _: Option<&str>,
+            _: i64,
+            _: bool,
+        ) -> Result<(), Error> {
+            let mut todo = Vec::new();
+            datos.read_to_end(&mut todo)?;
+            let mut discos = self.discos.lock().unwrap();
+            if discos.is_empty()
+                && let Some((de, a)) = &self.testigo
+            {
+                fs::hard_link(de, a)?;
+            }
+            discos.insert(nombre.to_owned(), todo);
+            Ok(())
+        }
+    }
+
+    /// Una copia que se puede restaurar entera: dos escritorios y su base de datos.
+    fn copia_entera(dir: &Path) -> PathBuf {
+        let d = dir.join("copia-20260101-100000");
+        fs::create_dir_all(&d).unwrap();
+        let bd = dir.join("origen.db");
+        Connection::open(&bd)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE personas(usuario TEXT); INSERT INTO personas VALUES('copiada');
+                 CREATE TABLE sobrantes(volumen TEXT PRIMARY KEY);",
+            )
+            .unwrap();
+        let zst = |archivo: &str, bytes: &[u8]| {
+            let mut e = Escribe::nuevo(&d, archivo.to_owned()).unwrap();
+            e.write_all(bytes).unwrap();
+            serde_json::to_value(e.cerrar().unwrap()).unwrap()
+        };
+        let discos: Vec<Value> = ["vdi-d1.qcow2", "vdi-d2.qcow2"]
+            .iter()
+            .map(|v| {
+                let mut x = zst(&format!("{v}.zst"), v.as_bytes());
+                x["volumen"] = (*v).into();
+                x["nombre"] = (*v).into();
+                x["como"] = "escritorio".into();
+                x["capacidad"] = 1024i64.into();
+                x["base"] = Value::Null;
+                x["sello"] = "1/1".into();
+                x
+            })
+            .collect();
+        let mut m = serde_json::json!({
+            "formato": 1, "cuando": 1700000000.0, "quien": "admin", "prefijo": "vdi",
+            "discos": discos, "saltados": [], "escritorios": [],
+            "base": zst("base.db.zst", &fs::read(&bd).unwrap()), "datos": zst("datos.tar.zst", b""),
+        });
+        m["firma"] = formato::firma(&m).into();
+        fs::write(d.join("manifiesto.json"), formato::volcar(&m, false)).unwrap();
+        d
+    }
+
+    #[test]
+    fn no_pisa_una_base_que_no_puede_leer() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (copia, datos) = (copia_entera(tmp.path()), tmp.path().join("datos"));
+        fs::create_dir(&datos).unwrap();
+        let rota = vec![7u8; 4096];
+        fs::write(datos.join("portal.db"), &rota).unwrap();
+        let motor = MotorFalso::default();
+        assert!(restaurar(&copia, &datos, &motor, |_| {}).is_err());
+        assert_eq!(fs::read(datos.join("portal.db")).unwrap(), rota);
+        assert!(motor.discos.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn apunta_los_discos_sin_escribir_encima() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (copia, datos) = (copia_entera(tmp.path()), tmp.path().join("datos"));
+        let testigo = tmp.path().join("testigo");
+        let motor = MotorFalso {
+            testigo: Some((datos.join(".restaurando.json"), testigo.clone())),
+            ..Default::default()
+        };
+        restaurar(&copia, &datos, &motor, |_| {}).unwrap();
+        // Lo apuntado antes del primer disco sigue entero: cada cambio es un archivo nuevo.
+        assert_eq!(fs::read_to_string(testigo).unwrap(), r#"["vdi-d1.qcow2"]"#);
+        assert!(!datos.join(".restaurando.json").exists());
+    }
+
+    #[test]
+    fn no_sigue_con_lo_apuntado_a_medias() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (copia, datos) = (copia_entera(tmp.path()), tmp.path().join("datos"));
+        fs::create_dir(&datos).unwrap();
+        fs::write(datos.join(".restaurando.json"), "[\"vdi-").unwrap();
+        let motor = MotorFalso::default();
+        let err = restaurar(&copia, &datos, &motor, |_| {}).err();
+        assert!(err.is_some_and(|e| e.to_string().contains(".restaurando.json")));
+        assert!(!datos.join("portal.db").exists());
+    }
+
+    #[test]
+    fn un_enlace_de_la_carpeta_no_saca_archivos_fuera() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (datos, fuera) = (tmp.path().join("datos"), tmp.path().join("fuera"));
+        fs::create_dir(&datos).unwrap();
+        fs::create_dir(&fuera).unwrap();
+        std::os::unix::fs::symlink(&fuera, datos.join("tls")).unwrap();
+        let mut tar = vec![0u8; 2048];
+        tar[..9].copy_from_slice(b"tls/clave");
+        tar[100..108].copy_from_slice(b"0000600\0");
+        tar[124..136].copy_from_slice(b"00000000001\0");
+        tar[156] = b'0';
+        tar[512] = b'x';
+        assert!(extraer_tar(&mut tar.as_slice(), &datos).is_err());
+        assert!(!fuera.join("clave").exists());
     }
 }
