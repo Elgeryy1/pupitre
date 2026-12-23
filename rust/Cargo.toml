@@ -35,7 +35,7 @@ unicode-general-category = "1"
 scrypt = { version = "0.12", features = ["alloc"] }
 subtle = "2"
 ring = "0.17"
-rustix = { version = "1", features = ["fs", "net"] }
+rustix = { version = "1", features = ["fs", "net", "process"] }
 base16ct = { version = "1", features = ["alloc"] }
 base64ct = { version = "1", features = ["alloc"] }
 zstd = { version = "0.14", default-features = false, features = ["zstdmt"] }

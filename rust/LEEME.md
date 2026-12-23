@@ -16,6 +16,72 @@ Desde `rust/`, ejecuta `cargo test --locked --test solo`. Las pruebas crean sus 
 
 El modo `solo` usa el motor simulado. Sirve para probar por HTTP lo que ya está traducido. La interfaz completa aún necesita el modo `delante`. Consulta el [inventario de rutas](ESTADO.md#para-seguir).
 
+## Servidor nuevo, sin Python
+
+En modo `solo`, Rust puede empezar con una carpeta de datos que no existe. Crea la base, el código de la primera cuenta y, con `PUPITRE_LIBVIRT`, el almacén, la red y los filtros. Repetir el arranque no cambia nada. Solo se ha probado con el controlador de pruebas de libvirt y con uno simulado: **falta una máquina con KVM**.
+
+**Aún no sirve para un centro.** Este modo solo escucha en el propio servidor (`127.0.0.1`) y no lee `VDI_PROXY`: detrás de un proxy, el freno de contraseñas y la actividad ven a todo el mundo con la misma dirección. Tampoco tiene `vdi.rescate`, que da una contraseña temporal si nadie de administración puede entrar.
+
+### Qué hay que empaquetar
+
+| Qué | Dónde va | Si falta |
+|---|---|---|
+| `target/release/pupitre` | `programa/bin/` | |
+| `target/release/conmutador` | Junto a `pupitre` | Avisa. No hay redes de prácticas |
+| `web/`, con `web/novnc` y `web/ironrdp` descargados y comprobados como en `instalar.sh` | `programa/web/`, en `PUPITRE_WEB` | Sin `web` no arranca. Sin los otros dos avisa, y no hay pantalla o escritorio remoto en el navegador |
+| `ayuda/` | `programa/ayuda/`, junto a `web` | No arranca |
+
+El logotipo de arranque, las tablas del firmware y el esquema de la base van dentro de `pupitre`. Compilar sigue necesitando `vdi/arranque.bmp` y `vdi/firmware.py`. Las licencias de lo empaquetado tienen que ir con ello.
+
+Del sistema hacen falta libvirt con QEMU y KVM (la biblioteca `libvirt.so.0`, la cuenta `libvirt-qemu` y el grupo `kvm`), OVMF en `/usr/share/OVMF`, `swtpm` para Windows 11 y `openssl` para SAML. La cuenta del portal tiene que estar en el grupo `libvirt`.
+
+### Primer arranque
+
+1. Inicia el portal. Crea `portal.db` y `codigo-instalacion` en `VDI_DATOS`, que solo puede leer su cuenta. El código no sale en el registro.
+2. Abre la web, escribe el código y crea la cuenta de administración. El archivo del código se borra.
+3. Copia la plantilla de fábrica en el almacén `vdi` con el nombre `base-debian13-xfce-2.qcow2` y reinicia el portal, que la da de alta. `libvirt-qemu` tiene que poder leerla. Sin ella el portal funciona, y se puede instalar un sistema desde un ISO.
+
+Para el paso 3, esto hace lo mismo que `instalar.sh`. **Sin probar**:
+
+```bash
+V=base-debian13-xfce-2.qcow2
+virsh -c qemu:///system vol-create vdi /dev/stdin <<FIN
+<volume><name>$V</name><capacity unit='GiB'>20</capacity><target><format type='qcow2'/>
+<permissions><mode>0400</mode><owner>$(id -u libvirt-qemu)</owner><group>$(getent group kvm | cut -d: -f3)</group></permissions></target></volume>
+FIN
+virsh -c qemu:///system vol-upload --pool vdi "$V" debian13-xfce.qcow2
+virsh -c qemu:///system pool-refresh vdi
+```
+
+Si falta `portal.db` pero en la carpeta hay portadas, entregas, vídeos o secretos, el portal no arranca y no toca nada. Con una base vacía se borrarían por no tener dueño. Recupera `portal.db` de una copia o elige otra carpeta.
+
+### Ejemplo de servicio del usuario
+
+Es un ejemplo: ningún instalador lo pone. Usa una carpeta distinta de `~/vdi`, que es la de la instalación con Python. **No lo inicies en un servidor con un Pupitre en uso**: los dos compartirían almacén, red y nombres.
+
+```ini
+# ~/.config/systemd/user/pupitre-rust.service
+[Unit]
+Description=Pupitre en Rust, en pruebas
+StartLimitIntervalSec=0
+
+[Service]
+Environment=PUPITRE_MODO=solo PUPITRE_LIBVIRT=qemu:///system PUPITRE_WEB=%h/pupitre-rust/programa/web
+Environment=VDI_DATOS=%h/pupitre-rust/datos VDI_ESCUCHA=127.0.0.1 VDI_PUERTO=8088 VDI_RAM_MAX=16384
+Environment=VDI_PUERTO_SPICE=8098 VDI_PUERTO_RDP=8099 VDI_PUERTO_SSH=8100 VDI_PUERTOS_WEB=8200-8279
+ExecStart=%h/pupitre-rust/programa/bin/pupitre
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=78
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
+```
+
+El código de salida 78 dice que reintentar no lo arregla: datos de otra versión, sin marca o sin base, o falta la ayuda. El 75 dice que otro portal tiene los datos. Los demás fallos salen con 1.
+
 ## Conmutador opcional
 
 El [parche](conmutador.patch) está preparado para la referencia `b6b4f4d` y queda sin aplicar. Desde la raíz, `git apply --check rust/conmutador.patch` comprueba si encaja sin cambiar nada. Desde `rust/`, `cargo test --test conmutador` lo aplica solo a una copia temporal y prueba las dos opciones, incluida la recuperación del puerto tras una caída.

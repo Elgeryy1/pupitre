@@ -535,3 +535,23 @@ fn motor_altas() -> std::io::Result<()> {
 fn almacenaje_sin_sitio() -> std::io::Result<()> {
     probar("tests/regresion_almacenaje.py")
 }
+
+#[test]
+fn servidor_nuevo() -> std::io::Result<()> {
+    partes("tests/puesta_solo.py", &["nueva"])
+}
+
+#[test]
+fn servidor_nuevo_con_libvirt() -> std::io::Result<()> {
+    partes("tests/puesta_solo.py", &["libvirt"])
+}
+
+#[test]
+fn servidor_nuevo_negativas() -> std::io::Result<()> {
+    partes("tests/puesta_solo.py", &["negativas"])
+}
+
+#[test]
+fn servidor_nuevo_interrumpido() -> std::io::Result<()> {
+    partes("tests/puesta_solo.py", &["cortes"])
+}
