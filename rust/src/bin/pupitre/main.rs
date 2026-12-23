@@ -134,6 +134,7 @@ async fn main() -> Result<(), Error> {
         solo.vigilar_reloj();
         solo.vigilar_despliegues();
         solo.vigilar_aula();
+        solo.vigilar_copias();
     }
     let portal = Arc::new(Portal { web, modo });
     println!("Pupitre en http://{}", servidor.local_addr()?);

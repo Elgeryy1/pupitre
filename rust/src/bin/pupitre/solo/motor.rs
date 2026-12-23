@@ -1,6 +1,12 @@
 //! Motor de pruebas. Nunca abre una conexión con el hipervisor.
 use super::Error;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::File,
+    io::{Read, Seek},
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+};
 
 #[cfg(test)]
 #[path = "motor_kvm.rs"]
@@ -23,6 +29,28 @@ pub const GIB: i64 = 1 << 30;
 pub struct Medida {
     pub capacidad: i64,
     pub ocupado: i64,
+}
+/// Un disco cuyos bytes se pueden leer. El sello cambia con cada escritura.
+pub struct Contenido {
+    pub capacidad: i64,
+    pub ocupado: u64,
+    pub largo: u64,
+    pub base: Option<String>,
+    pub sello: String,
+}
+/// Nombre de la base que lleva escrita la cabecera de un qcow2.
+fn base_escrita(primero: &[u8]) -> Option<String> {
+    let numero = |r: std::ops::Range<usize>| {
+        primero
+            .get(r)
+            .map(|b| b.iter().fold(0, |n, &x| n << 8 | usize::from(x)))
+    };
+    let (sitio, largo) = (numero(8..16)?, numero(16..20)?);
+    if !primero.starts_with(b"QFI\xfb") || sitio == 0 || largo >= 1024 {
+        return None;
+    }
+    let ruta = std::str::from_utf8(primero.get(sitio..sitio.checked_add(largo)?)?).ok()?;
+    ruta.rsplit('/').next().map(str::to_owned)
 }
 
 pub struct Disco {
@@ -61,10 +89,41 @@ pub trait Motor {
     fn apagado_limpio(&self, _uuid: &str) -> Option<bool> {
         None
     }
+    // Discos por trozos, para las copias. Leer y recibir pueden tardar: se llaman sobre una réplica, sin retener el portal.
+    /// `None` si el disco existe pero no hay bytes que leer.
+    fn contenido(&self, _nombre: &str) -> Result<Option<Contenido>, Error> {
+        Ok(None)
+    }
+    fn leer(&self, _nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+        Err("No se puede leer el disco.".into())
+    }
+    /// Guarda un disco nuevo entero o no deja nada. No está en el almacén hasta `incorporar`.
+    fn recibir(
+        &self,
+        _nombre: &str,
+        _datos: &mut dyn Read,
+        _base: Option<&str>,
+    ) -> Result<(), Error> {
+        Err("No se puede escribir el disco.".into())
+    }
+    fn incorporar(
+        &mut self,
+        _nombre: &str,
+        _capacidad: i64,
+        _base: Option<&str>,
+    ) -> Result<(), Error> {
+        Err("No se puede añadir el disco.".into())
+    }
+    /// Quita lo recibido que no se ha llegado a incorporar. Un disco del almacén no se toca.
+    fn descartar(&self, _nombre: &str) {}
 }
+
+/// Carpeta de VDI_DATOS con bytes de prueba, un archivo por disco. Nunca se crea aquí.
+pub(super) const DISCOS_DE_PRUEBA: &str = "discos-de-prueba";
 
 #[derive(Clone)]
 pub struct Simulado {
+    discos: Option<PathBuf>,
     prefijo: String,
     bases: BTreeMap<String, String>,
     tamanos: BTreeMap<String, i64>,
@@ -119,10 +178,28 @@ impl Simulado {
         Self {
             bases: discos.into_iter().map(|n| (n, String::new())).collect(),
             prefijo: "vdi".into(),
+            discos: None,
             vivos: BTreeMap::new(),
             tamanos: BTreeMap::new(),
             apagados: BTreeSet::new(),
         }
+    }
+
+    pub(super) fn con_discos(mut self, datos: &Path) -> Self {
+        let c = datos.join(DISCOS_DE_PRUEBA);
+        self.discos = c.symlink_metadata().is_ok_and(|m| m.is_dir()).then_some(c);
+        self
+    }
+    /// Dónde estarían los bytes de un disco. El nombre nunca sale de la carpeta.
+    fn archivo(&self, nombre: &str) -> Option<PathBuf> {
+        let bueno = !nombre.starts_with('.')
+            && nombre
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+        self.discos
+            .as_ref()
+            .filter(|_| bueno && !nombre.is_empty())
+            .map(|c| c.join(nombre))
     }
 }
 impl Motor for Simulado {
@@ -271,6 +348,81 @@ impl Motor for Simulado {
     }
     fn en_marcha(&self) -> BTreeSet<String> {
         self.vivos.keys().cloned().collect()
+    }
+    fn contenido(&self, nombre: &str) -> Result<Option<Contenido>, Error> {
+        let capacidad = self.medida(nombre)?.capacidad;
+        let Some(ruta) = self.archivo(nombre) else {
+            return Ok(None);
+        };
+        let Some(m) = ruta.symlink_metadata().ok().filter(|m| m.is_file()) else {
+            return Ok(None);
+        };
+        let mut primero = Vec::new();
+        File::open(ruta)?.take(1 << 16).read_to_end(&mut primero)?;
+        Ok(Some(Contenido {
+            capacidad,
+            ocupado: m.blocks() * 512,
+            largo: m.len(),
+            base: base_escrita(&primero).filter(|_| !nombre.contains("-medio-")),
+            sello: format!(
+                "{}.{:09}/{}.{:09}",
+                m.mtime(),
+                m.mtime_nsec(),
+                m.ctime(),
+                m.ctime_nsec()
+            ),
+        }))
+    }
+    fn leer(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+        let ruta = self.archivo(nombre).ok_or("No hay bytes de ese disco.")?;
+        Ok(Box::new(File::open(ruta)?))
+    }
+    fn recibir(&self, nombre: &str, datos: &mut dyn Read, base: Option<&str>) -> Result<(), Error> {
+        let ruta = self
+            .archivo(nombre)
+            .filter(|_| !self.existe_disco(nombre))
+            .ok_or("El motor simulado no puede guardar ese disco.")?;
+        let tmp = ruta.with_file_name(format!(".{nombre}.a-medias"));
+        let _ = std::fs::remove_file(&tmp);
+        let mut guardar = || -> Result<(), Error> {
+            let mut f = File::options()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&tmp)?;
+            std::io::copy(datos, &mut f)?;
+            f.sync_all()?;
+            let mut primero = Vec::new();
+            f.rewind()?;
+            f.take(1 << 16).read_to_end(&mut primero)?;
+            if base_escrita(&primero).as_deref() != base {
+                return Err("La base del disco recuperado no es la esperada.".into());
+            }
+            Ok(std::fs::rename(&tmp, &ruta)?)
+        };
+        guardar().inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
+    }
+    fn descartar(&self, nombre: &str) {
+        if let Some(ruta) = self.archivo(nombre).filter(|_| !self.existe_disco(nombre)) {
+            let _ = std::fs::remove_file(ruta);
+        }
+    }
+    fn incorporar(
+        &mut self,
+        nombre: &str,
+        capacidad: i64,
+        base: Option<&str>,
+    ) -> Result<(), Error> {
+        if self.existe_disco(nombre) || base.is_some_and(|b| !self.existe_disco(b)) {
+            return Err("Revisa el disco nuevo y su base.".into());
+        }
+        self.bases
+            .insert(nombre.into(), base.unwrap_or_default().into());
+        self.tamanos.insert(nombre.into(), capacidad / GIB);
+        Ok(())
     }
 }
 

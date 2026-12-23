@@ -172,3 +172,8 @@ fn aula_en_directo() -> std::io::Result<()> {
 fn conmutador_y_enchufes() -> std::io::Result<()> {
     probar("tests/enchufes_solo.py")
 }
+
+#[test]
+fn copias_de_seguridad() -> std::io::Result<()> {
+    probar("tests/copias_solo.py")
+}
