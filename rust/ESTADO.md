@@ -55,6 +55,21 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Bloqueos y entorno.** Las pruebas HTTP se pueden continuar sin KVM. Para los ensayos físicos comprobar primero que el NAS disponga de KVM y QEMU compatibles o usar un servidor desechable. Falta integrar libvirt y un invitado con agente para liberar espacio de verdad. El adaptador KVM devuelve que el invitado no ha respondido. Preparar las dependencias de [LEEME](LEEME.md) y las de Python indicadas en [AGENTS.md](../AGENTS.md). Trabajar solo con copias marcadas por las pruebas. Restaurar sustituye el disco de la copia y las bajas pueden retirar sus datos.
 
+### Rama `g/rust-claude`
+
+Trabajo de Claude en paralelo con `g/rust-solo`, desde `78e183f`. Las cuentas de rutas del resto del documento son de `g/rust-solo`. Aquí se suman las de esta tabla.
+
+| Pieza | Rutas nuevas | Pruebas frente a Python | Qué falta |
+|---|---:|---|---|
+| [Recursos, reglas, reservas y recados](tests/recursos.py) | 11 | Permisos por rol, valores no válidos, herencia de reglas, antelación, máximos, series semanales, los dos cambios de hora, sustitución por prioridad y avisos. Una tanda de 800 peticiones aleatorias con las tablas comparadas al final. Reversión si falla el registro y limpieza periódica | Parar lo que se queda sin reserva y hacer sitio a una clase. Redes, horarios, límites y la ficha del escritorio |
+
+En `solo`, la limpieza de reservas y recados caducados va con la revisión de bajas, cada 30 segundos.
+
+**Diferencias con Python en esta rama**
+
+- Si falla el reparto al crear un recurso o una regla, no se crea nada. Python lo deja creado sin compartir.
+- Una reserva en el año 1 devuelve 400. Python devuelve 500.
+
 ### Contexto del proyecto
 
 **Alcance.** Las 17 entradas del [apartado 2](../docs/ideas.md#2-lo-que-ya-está-escrito) son la referencia funcional de la reescritura. Incluye la parte de servidor de prácticas y entregas, Moodle, asistente, aula, despliegues, tareas, asistencia, redes, reservas, horarios, almacenaje, examen, Windows, entradas, ayuda, mantenimiento y cuentas. Hay que conservar también las correcciones y la recuperación tras cortes. La web sigue en JavaScript y el tema y el complemento de Moodle se prueban contra el nuevo servidor. Queda la prueba de caída con un sistema invitado y libvirt. El inventario HTTP no mide los trabajos de fondo, los protocolos ni las pruebas reales.

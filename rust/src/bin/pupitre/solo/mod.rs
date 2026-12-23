@@ -32,6 +32,7 @@ pub mod motor;
 mod papelera;
 mod personas;
 mod plantillas;
+mod recursos;
 mod reservas;
 mod retirar_categoria;
 mod suplencias;
@@ -121,6 +122,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| plantillas::ruta(metodo, camino))
         .or_else(|| escritorios::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
+        .or_else(|| recursos::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -235,6 +237,8 @@ impl PortalSolo {
                 "examen_videos",
                 "examen_marcas",
                 "recados",
+                "recursos",
+                "reglas",
                 "escritorios",
                 "codocentes",
                 "tareas",

@@ -97,3 +97,8 @@ fn discos_y_puntos() -> std::io::Result<()> {
 fn crear_escritorios() -> std::io::Result<()> {
     probar("tests/crear.py")
 }
+
+#[test]
+fn recursos_y_reservas() -> std::io::Result<()> {
+    probar("tests/recursos.py")
+}

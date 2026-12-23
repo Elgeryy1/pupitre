@@ -58,6 +58,13 @@ fn libre() -> Result<i64, Error> {
     Ok(kib.parse::<i64>()? / 1024)
 }
 
+/// MiB que se reparten entre todos los escritorios.
+pub(super) fn memoria() -> Result<i64, Error> {
+    Ok(std::env::var("VDI_RAM_MAX")
+        .unwrap_or_else(|_| "16384".into())
+        .parse()?)
+}
+
 pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Error> {
     let bd = c.bd;
     let (p,nombre,grupo,activa,cpu,ram)=bd.query_row("SELECT p.id,p.categoria,p.rol,p.nombre,p.grupo,p.activa,e.cpu,e.ram FROM personas p JOIN escritorios e ON e.dueno=p.id WHERE e.id=?",[id],|r|{
@@ -68,9 +75,7 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Err
         categoria: p.1,
         rol: serde_json::from_value(json!(p.2))?,
     };
-    let max = std::env::var("VDI_RAM_MAX")
-        .unwrap_or_else(|_| "16384".into())
-        .parse::<i64>()?;
+    let max = memoria()?;
     let (usada,pendiente):(i64,i64)=bd.query_row("SELECT coalesce(sum(ram),0),coalesce(sum(ram) FILTER(WHERE estado='arrancando'),0) FROM escritorios WHERE estado IN ('arrancando','listo','apagando','guardando')",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
     if usada + ram > max {
         return Ok(Some(String::from(

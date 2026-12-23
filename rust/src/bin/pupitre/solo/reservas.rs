@@ -5,7 +5,7 @@ use chrono::{Datelike, Local, TimeZone};
 use pupitre::permisos::grupos_de;
 use std::collections::BTreeSet;
 
-struct Reserva {
+pub(super) struct Reserva {
     persona: i64,
     grupo: bool,
     objeto: String,
@@ -48,7 +48,7 @@ pub(super) fn dia_hora(t: f64) -> Result<String, Error> {
     ))
 }
 
-fn repartir(
+pub(super) fn repartir(
     bd: &Connection,
     recurso: &str,
     id: &str,
