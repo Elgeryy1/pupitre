@@ -334,4 +334,42 @@ mod pruebas {
         assert!(!tls.renovar()?);
         Ok(())
     }
+
+    #[test]
+    fn recarga_un_cambio_hecho_mientras_lee() -> Result<(), Error> {
+        let tmp = tempfile::tempdir()?;
+        let propia = Propia::nueva(tmp.path().join("a"), &["uno.test".into()])?;
+        propia.poner_al_dia()?;
+        let pem = fs::read_to_string(propia.ruta("servidor.pem"))?;
+        let (cert, clave) = (tmp.path().join("cert.pem"), tmp.path().join("clave.pem"));
+        let nuevo = tmp.path().join("cert.tmp");
+        fs::write(&clave, &pem)?;
+        fs::write(&nuevo, &pem)?;
+        // Una cadena enorme alarga la lectura: el cambio llega con el archivo ya abierto.
+        fs::write(&cert, pem.repeat(20_000))?;
+        let destino = cert.clone();
+        let cambio = std::thread::spawn(move || {
+            let fin = std::time::Instant::now() + Duration::from_secs(20);
+            while std::time::Instant::now() < fin {
+                let abierto = fs::read_dir("/proc/self/fd").is_ok_and(|fds| {
+                    fds.flatten()
+                        .any(|fd| fs::read_link(fd.path()).is_ok_and(|r| r == destino))
+                });
+                if abierto {
+                    return fs::rename(&nuevo, &destino).is_ok();
+                }
+            }
+            false
+        });
+        let estado = RwLock::new(cargar_externo(&cert, &clave)?);
+        assert!(cambio.join().unwrap());
+        let tls = TlsExterno {
+            hsts: true,
+            fuente: Fuente::Externo { cert, clave },
+            estado,
+        };
+        assert!(tls.renovar()?, "se ha perdido el certificado nuevo");
+        assert!(!tls.renovar()?);
+        Ok(())
+    }
 }
