@@ -521,7 +521,7 @@ fn examen_rutas() -> std::io::Result<()> {
 
 #[test]
 fn examen_ciclo() -> std::io::Result<()> {
-    partes("tests/examen_solo.py", &["ciclo", "abiertas"])
+    partes("tests/examen_solo.py", &["ciclo", "sin_punto", "abiertas"])
 }
 
 #[test]

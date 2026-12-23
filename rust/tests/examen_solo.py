@@ -21,8 +21,10 @@ TAREA=examenes.Modulo.tarea             # aula_solo la para. Aquí hace falta
 from aula_solo import AMBITOS, sin_registro
 from directo_solo import ConPantalla, Maquina, aulas, espera, gente
 from vdi.partes.examen import PERMISOS
+from vdi.tareas import Tareas
 
 del os.environ["VDI_PRUEBA_SIN_REPASOS"]
+Tareas.despachar=lambda self: None      # las copias necesitan el agente de una máquina
 TODOS=(None,"alumno","docente","gestor","admin","codo","ajena","libre","suelto","examinada","vecino")
 GRUPO,TALLER=dict(tipo="grupo",valor="general/A"),dict(tipo="despliegue",valor="d1")
 NADA={**dict.fromkeys(PERMISOS,False),"red":"nada"}
@@ -150,6 +152,8 @@ class Par:
     def tabla(self,db,lado,t):
         db.row_factory=sqlite3.Row
         filas=[dict(f) for f in db.execute(f"SELECT * FROM {t}")]
+        if t=="examen_marcas":              # aquí solo se reinicia el de Rust
+            filas=[f for f in filas if f["tipo"]!="portal"]
         for f in filas:
             if t=="ajustes" and f["clave"]!="examen_video":
                 f.clear()
@@ -442,6 +446,30 @@ async def ciclo(cliente):
         await p.tablas(orden=False)
 
 
+async def sin_punto(cliente):
+    """Si no se puede guardar, se prueba tres veces y se dice. Si el escritorio ya no está, también. Lo que se entrega queda marcado o cuenta como intento."""
+    async with dos(cliente) as p:
+        await p.ambos(("CREATE TRIGGER lleno BEFORE INSERT ON puntos WHEN NEW.escritorio IN('e','x') BEGIN SELECT RAISE(ABORT,'lleno'); END",))
+        await p.nuevo("a")
+        await p.ambos(("INSERT INTO tareas(id,titulo,carpeta,autor,creado,recoge,estado) VALUES('t','T','T',3,1,1,'activa')",),
+                      *(("INSERT INTO tarea_para(tarea,escritorio,persona,nombre,usuario,grupo,reparto) VALUES('t',?,4,'A','alumno','A','hecho')",e) for e in "ef"))
+        for archivos in (False,True):
+            await p.ambos(("UPDATE examenes SET grabar=1,permite=? WHERE id='{a}'",json.dumps({**TODO,"archivos":archivos})),("UPDATE examen_puestos SET visto=CASE WHEN escritorio='f' THEN NULL ELSE 5 END",))
+            for e in ("e","f","x"):
+                await p("alumno","POST","tareas/t/entregar",dict(escritorio=e),404 if e=="x" else 202 if archivos else 409)
+        await p.hasta(lambda l: any(i["que"]=="Entregar archivos" for x in l for u in x["puestos"] for i in u["intentos"]))
+        await p.tablas(orden=False,menos=("examen_videos",))
+        await p.ambos(("UPDATE examenes SET grabar=0",),("UPDATE escritorios SET estado='papelera' WHERE id='f'",))
+        await p("docente","POST","examenes/{a}/terminar",{},200)
+        def uno(l,e):
+            return next(u for u in l[0]["puestos"] if u["escritorio"]==e)
+        await p.hasta(lambda l: uno(l,"f")["aviso"]=="El escritorio ya no existe.")
+        await p.hasta(lambda l: uno(l,"e")["aviso"].startswith("Sin punto guardado.") and uno(l,"e")["fase"]=="cerrando")
+        await p.hasta(lambda l: [(uno(l,e)["fase"],uno(l,e)["guardado"],uno(l,e)["bloqueado"]) for e in "exl"]==[("hecho",False,True)]*2+[("hecho",True,True)],tope=45)
+        await p.mira("docente","alumno","examinada")
+        await p.tablas(orden=False,menos=("examen_videos",))
+
+
 async def abiertas(cliente):
     """Lo que ya estaba abierto se corta, se apunta quién entra y sale, y nadie está delante sin leer el aviso."""
     async with dos(cliente,maquinas=("e","x")) as p:
@@ -699,7 +727,7 @@ async def sin_apuntar(cliente):
         await p.otro()
 
 
-PARTES=(permisos,datos,gestion,ciclo,abiertas,video,graba,sin_apuntar)
+PARTES=(permisos,datos,gestion,ciclo,sin_punto,abiertas,video,graba,sin_apuntar)
 
 
 async def principal():
