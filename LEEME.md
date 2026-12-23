@@ -320,7 +320,7 @@ bash pruebas/instancia.sh quitar prueba
 | Prueba | Qué comprueba |
 |---|---|
 | `real_menu` | Todas las secciones en ordenador y móvil, claro y oscuro |
-| `real_manual` | Sigue la ayuda paso a paso con los tres tipos de cuenta y comprueba que cada botón que nombra está en la pantalla. Con `RAM=2048 PAPELERA=no` |
+| `real_manual` | Sigue la ayuda paso a paso con los tres tipos de cuenta y comprueba que cada botón que nombra está en la pantalla. Su instancia, en la cabecera |
 | `real_navegador`, `real_personas` | Uso diario, cuentas, grupos y cuotas |
 | `real_cuentas` | Sesiones, normas de contraseña, cuotas, correo obligatorio, mudanzas y salida SAML, con proveedores y correo simulados |
 | `real_acceso`, `real_https` | Directorios, claves, avisos y cifrado |
@@ -330,6 +330,7 @@ bash pruebas/instancia.sh quitar prueba
 | `real_practicas` | Una práctica entera: probarla, repartirla, corregir a dos personas y publicar. Con `RAM=3072 PAPELERA=no` |
 | `real_entregas_web` | Pedir, entregar, abrir y devolver una máquina |
 | `real_lti` | Moodle de pruebas en el mismo equipo: conectar, enlazar, entrar, notas y entregas del plugin. Su instancia, en la cabecera |
+| `real_moodle_plugin` | «Pupitre Aula» con un Pupitre de verdad: el docente pide una máquina, el alumno la entrega, el docente abre la copia y la nota le llega. Necesita el Moodle de pruebas de `moodle/`; su entorno, en la cabecera |
 | `real_examen` | Examen con dos alumnos: red, portapapeles, tiempo extra, reinicio del portal a mitad y punto final |
 | `real_examen_video` | Grabación con dos alumnos: aviso, cortes, reinicio, reproductor, permisos y borrado |
 | `real_visores` | Sonido, SPICE, RDP y enlaces |

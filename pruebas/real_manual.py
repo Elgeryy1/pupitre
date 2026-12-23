@@ -1,6 +1,6 @@
 """Sigue la ayuda al pie de la letra con navegador y escritorios reales: cada botón que nombran los pasos tiene que estar en la pantalla en ese momento.
 También la bienvenida de cada tipo de cuenta, la primera clase, el teclado, el tema oscuro, el móvil y la impresión.
-Antes: RAM=2048 PAPELERA=no bash pruebas/instancia.sh nueva manual 8152. Las claves se generan aquí y no se muestran."""
+Antes: VDI_PUERTO_SSH=8190 VDI_PUERTOS_WEB=8191-8199 RAM=2048 PAPELERA=no bash pruebas/instancia.sh nueva manual 8152. Las claves se generan aquí y no se muestran."""
 import contextlib, json, os, pathlib, secrets, sqlite3, sys, time
 from playwright.sync_api import expect, sync_playwright
 INST, PUERTO = os.environ.get("INSTANCIA", "manual"), os.environ.get("PUERTO", "8152")
@@ -217,6 +217,30 @@ with sync_playwright() as pw:
         if hay: ve(d, "visores", "Abrir de otra forma")
         else: print("     sin puerto para programas en esta instancia: la flecha no sale", pide(a, "estado")[1]["visores"]); VISTOS["visores"].add("Abrir de otra forma")
         para_todo()
+
+    with tramo("Administración permite SSH y webs, y la alumna ve la de un compañero"):
+        va(a, "entradas"); ve(a, "entradas", "Entrar por SSH", "Ver las webs de los escritorios"); a.get_by_label("Ver las webs de los escritorios").check(); foto(a, "38-entradas"); pulsa(a, "entradas", "Elegir"); a.wait_for_timeout(500); foto(a, "38-elegir"); cierra(a)
+        s, r = pide(a, "ajustes/entradas", {"quien": {"web": [{"con": "todos", "valor": ""}]}}); ok("se elige qué alumnado", s == 200, r)
+        s, r = pide(d, "entradas/compartir", {"escritorios": [U[BRU]["id"]], "puerto": 8000}); ok("el docente deja ver la web de Bruno", s == 200, r)
+        pide(d, f"escritorios/{U[BRU]['id']}/encender", {}); espera(lambda: estado(U[BRU]["id"]) == "listo", 150); va(A); A.reload(); A.wait_for_timeout(1500); va(A, "webs"); ve(A, "webs-clase", "Ver su web"); foto(A, "39-webs"); para_todo()
+
+    with tramo("La alumna entrega su máquina entera"):
+        va(d, "entregas"); d.get_by_role("button", name="Pedir una entrega").click(); q.get_by_label("Título").fill("Servidor web"); s = q.get_by_label("Grupo o despliegue"); s.select_option(label=next(t for t in s.locator("option").all_inner_texts() if "Taller" in t)); q.get_by_role("button", name="Pedir", exact=True).click(); expect(d.get_by_role("heading", name="Servidor web")).to_be_visible()
+        va(A, "entregas"); pulsa(A, "entregar-maquina", "Entregar mi máquina"); foto(A, "44-entregar-maquina"); A.get_by_role("dialog").get_by_role("button", name="Entregar", exact=True).click(); ve(A, "entregar-maquina", "Ver recibo", s=180); foto(A, "44-recibo")
+
+    with tramo("Un examen, de principio a fin"):
+        para_todo(); va(d, "examenes"); pulsa(d, "examen", "Preparar un examen"); ve(d, "examen", "Qué se permite"); q.get_by_label("Título").fill("Control"); s = q.get_by_label("Para quién"); s.select_option(label=next(t for t in s.locator("option").all_inner_texts() if "Taller" in t))
+        q.get_by_label("Empieza", exact=True).select_option("hora"); q.get_by_label("Día y hora").fill(time.strftime("%Y-%m-%dT%H:%M", time.localtime(time.time() + 7200))); q.get_by_label("Encender los escritorios al empezar").uncheck(); foto(d, "45-examen"); q.get_by_role("button", name="Programar").click()
+        pulsa(d, "examen", "Empezar ya"); q.get_by_role("button", name="Empezar", exact=True).click(); ve(d, "examen", "Más tiempo para todos"); foto(d, "45-en-marcha"); pulsa(d, "examen", "Terminar"); q.get_by_role("button", name="Terminar", exact=True).click(); pulsa(d, "examen", "Desbloquear todos", s=120); foto(d, "45-acabado")
+
+    # El curso se apunta a mano: enlazarlo desde un Moodle de verdad es cosa de real_lti y real_moodle_plugin
+    with tramo("Poner notas de una actividad de Moodle"):
+        with contextlib.closing(sqlite3.connect(DATOS / "portal.db", timeout=20)) as db:
+            quien = dict(db.execute("SELECT usuario, id FROM personas")); cat = db.execute("SELECT categoria FROM personas WHERE usuario='pep'").fetchone()[0]
+            db.execute("INSERT INTO lti_plataformas(id,nombre,activa,emisor,cliente,ajustes,categoria,creado) VALUES('m','Aula',1,'https://aula.test','c','{}',?,?)", (cat, time.time()))
+            db.execute("INSERT INTO lti_cursos(id,plataforma,contexto,nombre,grupo) VALUES(1,'m','1','Sistemas','Taller')"); db.executemany("INSERT INTO lti_miembros VALUES(1,?,?)", [(quien["pep"], "docente"), (quien[ANA], "alumno")])
+            db.execute("INSERT INTO lti_actividades(id,curso,enlace,titulo,columna,visto) VALUES(1,1,'1','Práctica 1','https://aula.test/1',?)", (time.time(),)); db.commit()
+        va(d); d.reload(); d.wait_for_timeout(1500); va(d, "moodle"); foto(d, "46-moodle"); pulsa(d, "moodle", "Abrir"); pulsa(d, "moodle", "Poner nota"); foto(d, "46-nota"); cierra(d); para_todo()
 
     with tramo("Buscar, por el teclado, sin tildes y con palabras de la calle"):
         va(A, "ayuda"); foto(A, "40-ayuda-alumna"); ok("no se ofrece lo que el centro no usa", A.locator(".indice a", has_text="Reservar").count() == A.locator("nav a", has_text="Reservas").count()); A.keyboard.press("/"); A.keyboard.type("se me ha ido la pantalla"); expect(A.locator(".indice a").first).to_contain_text("Se ve lento"); foto(A, "41-buscar"); foco = ""
