@@ -236,8 +236,15 @@ impl Salida {
             let cab = |k| r.headers().get(k).map(|v| v.to_str().unwrap_or("?"));
             let estado = r.status();
             if matches!(estado.as_u16(), 301 | 302 | 303 | 307 | 308) {
+                let destino = r
+                    .headers()
+                    .get(header::LOCATION)
+                    .map(|v| v.to_str())
+                    .transpose()
+                    .map_err(|_| "Esa dirección lleva a un sitio que no se puede abrir.")?
+                    .unwrap_or("");
                 let otra = u
-                    .join(cab(header::LOCATION).unwrap_or(""))
+                    .join(destino)
                     .map_err(|_| "Esa dirección lleva a un sitio que no se puede abrir.")?;
                 u = revisar_con(otra.as_str(), self.vale)?;
                 continue;
@@ -256,7 +263,9 @@ impl Salida {
                     _ => return Err("Ese servidor no deja continuar la descarga. Elimina el medio y empieza de nuevo.".into()),
                 }
             } else {
-                let n = cab(header::CONTENT_LENGTH).and_then(|v| v.parse().ok());
+                let n = cab(header::CONTENT_LENGTH)
+                    .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+                    .and_then(|v| v.parse::<i64>().ok());
                 (0, n.unwrap_or(0))
             };
             if tam <= 0 {

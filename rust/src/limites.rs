@@ -108,9 +108,10 @@ pub fn de(bd: &Connection, dueno: i64, propios: &str) -> Result<Valores, Error> 
     let g = guardados(bd)?;
     let categoria: String = bd
         .query_row("SELECT categoria FROM personas WHERE id=?", [dueno], |f| {
-            f.get(0)
+            f.get::<_, Option<String>>(0)
         })
         .optional()?
+        .flatten()
         .unwrap_or_default();
     let mut x = fabrica();
     x.extend(g.general);
