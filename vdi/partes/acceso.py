@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS identidades(
 CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, grupo TEXT NOT NULL, PRIMARY KEY(persona,grupo));
 """
     columnas = {"personas": {"correo": "TEXT NOT NULL DEFAULT ''", "condiciones": "INTEGER NOT NULL DEFAULT 0", "condiciones_cuando": "REAL", "correo_pedido": "REAL", "correo_luego": "REAL NOT NULL DEFAULT 0", "mudar": "REAL NOT NULL DEFAULT 0"},
-                "claves_api": {"permiso": "TEXT NOT NULL DEFAULT 'todo'"}}
+                "claves_api": {"permiso": "TEXT NOT NULL DEFAULT 'todo'"}, "plazos": {"abierta": "REAL"}}
     cada = 3600
 
     def __init__(self, portal):
@@ -256,11 +256,11 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
     def crear_externa(self, prov, ident, categoria, grupo, rol, nombre=None):
         """Cuenta sin contraseña propia. Si ya hay otra con el mismo usuario o correo, no se tocan ni se juntan. Va dentro de una transacción."""
         nombre = " ".join(str(nombre or ident["nombre"] or ident["usuario"] or "Sin nombre").split())[:60]
-        pid, _ = self.a.crear_persona(self.usuario_libre(ident), "".join(c for c in nombre if c.isprintable()) or "Sin nombre", grupo, rol, secrets.token_urlsafe(24), categoria)
+        pid, _ = self.a.crear_persona(self.usuario_libre(ident), "".join(c for c in nombre if c.isprintable()) or "Sin nombre", grupo, rol, None, categoria, EXTERNA)
         correo = ""
         with contextlib.suppress(Problema):
             correo = correo_valido(ident["correo"]) if ident["correo_fiable"] else ""
-        self.a.hacer("UPDATE personas SET clave=?, cambiar=0, correo=?, mudar=? WHERE id=?", EXTERNA, correo, int(bool((self.proveedor(prov) or {"ajustes": {}})["ajustes"].get("mudanza"))), pid)
+        self.a.hacer("UPDATE personas SET correo=?, mudar=? WHERE id=?", correo, int(bool((self.proveedor(prov) or {"ajustes": {}})["ajustes"].get("mudanza"))), pid)
         self.a.hacer("INSERT INTO identidades(proveedor,externo,persona,cuando) VALUES(?,?,?,?)", prov, ident["externo"], pid, time.time())
         return pid
 
@@ -298,7 +298,7 @@ CREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES 
                     pid = ya["id"] if ya else self.crear_externa(v["id"], ident, cat, grupo, rol)
                     self._docencia(pid, rol, docencia)
                     return pid
-            pid = await self.p.con_cifrado(nueva)
+            pid = await asyncio.to_thread(nueva)
             p = self.a.uno("SELECT * FROM personas WHERE id=?", pid)
             self.a.anotar(p["usuario"], f"Cuenta creada al entrar con {v['nombre']} ({rol})")
         elif cfg["recalcular"]:

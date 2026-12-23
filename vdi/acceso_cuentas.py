@@ -8,6 +8,7 @@ from .web import API, GALLETA, PERSONA, cuerpo
 log = logging.getLogger("vdi")
 LETRAS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"       # sin las que se confunden al copiarlas de la pizarra
 DIA = 86400
+RECIENTE = 600         # segundos desde que se entra en los que una cuenta sin contraseña propia puede hacer lo delicado
 
 
 def huella(tipo, ficha):
@@ -71,9 +72,12 @@ CREATE TABLE IF NOT EXISTS inscripciones(
             raise Problema(f"Demasiados intentos. Espera {int(falta) + 1} segundos.", 429)
 
     async def demostrar(self, r, d):
-        """Antes de cambiar cómo se entra en la cuenta, la contraseña otra vez. Quien no la tiene acaba de entrar por su proveedor."""
+        """Antes de cambiar cómo se entra en la cuenta, la contraseña otra vez. Quien no la tiene, porque entra desde otra web, tiene que acabar de entrar."""
         p = r[PERSONA]
         if p["clave"] == EXTERNA:
+            x = self.a.uno("SELECT abierta FROM plazos WHERE huella=?", p.get("sesion"))
+            if not x or not x["abierta"] or not 0 <= time.time() - x["abierta"] <= RECIENTE:
+                raise Problema("Para confirmar que eres tú, sal, vuelve a entrar y repítelo antes de diez minutos.", 403)
             return
         marca = "clave:" + p["usuario"]
         self.frenar(marca)
@@ -165,6 +169,7 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         else:
             almacen.validar_clave(d.get("nueva"))
             self.p.por_nombre["personas"].exigir_a(x["categoria"], x["rol"], str(d.get("usuario") or "").strip(), d["nueva"])
+            cifrada = await self.p.con_cifrado(almacen.cifrar, d["nueva"])
 
         def alta_nueva():
             with self.transaccion():
@@ -173,11 +178,11 @@ CREATE TABLE IF NOT EXISTS inscripciones(
                 if ident:
                     pid = self.crear_externa(ident["prov"], ident["ident"], x["categoria"], x["grupo"], x["rol"], d.get("nombre"))
                 else:
-                    pid = self.a.crear_persona(d.get("usuario"), d.get("nombre"), x["grupo"], x["rol"], d.get("nueva"), x["categoria"])[0]
+                    pid = self.a.crear_persona(d.get("usuario"), d.get("nombre"), x["grupo"], x["rol"], None, x["categoria"], cifrada)[0]
                 if x["rol"] == "docente":
                     self.a.hacer("INSERT OR IGNORE INTO docencia VALUES(?,?)", pid, x["grupo"])
                 return pid
-        pid = await self.p.con_cifrado(alta_nueva)
+        pid = await asyncio.to_thread(alta_nueva)
         self.a.anotar(self.a.uno("SELECT usuario FROM personas WHERE id=?", pid)["usuario"], f"Se registra en {x['grupo']} con una clave de {x['autor']['usuario']}")
         res = self.p.con_sesion(r, pid)
         res.del_cookie("vdi_alta", path="/api/acceso")
@@ -231,10 +236,10 @@ CREATE TABLE IF NOT EXISTS inscripciones(
         return web.json_response(self.a.todos("SELECT id, nombre, final, permiso, creado, caduca, usada FROM claves_api WHERE persona=? ORDER BY id DESC", r[PERSONA]["id"]))
 
     async def clave_api_nueva(self, r):
-        """Crea una clave de API: nombre, dias, permiso (lectura, asistente o todo), clave (tu contraseña)"""
+        """Crea una clave de API: nombre, dias, permiso (lectura si no se dice, asistente o todo), clave (tu contraseña)"""
         d, p = await cuerpo(r), r[PERSONA]
         nombre, dias = texto(d.get("nombre"), "el nombre", 40), entero(d.get("dias"), "los días", 1, 365)
-        permiso = d.get("permiso", "todo")
+        permiso = d.get("permiso", "lectura")       # si no se dice, lo mínimo
         if permiso not in PERMISOS:
             raise Problema("Elige qué puede hacer la clave.")
         await self.demostrar(r, d)

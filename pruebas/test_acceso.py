@@ -93,6 +93,25 @@ class Ldap(Caso):
         d = await self.bien(self.admin, "POST", f"acceso/proveedores/{i}/probar", dict(usuario="ana"))
         self.assertEqual(d["toca"], dict(categoria="general", grupo="SMX 1A", rol="alumno"))
 
+    async def test_cuenta_externa_demuestra_que_acaba_de_entrar(self):
+        await self.montar()
+        _, _, c = await self.entrar("bruno", "clave de bruno")
+        k = await self.bien(c, "POST", "acceso/claves", dict(nombre="x", dias=1))
+        self.assertEqual(self.p.a.uno("SELECT permiso FROM claves_api")["permiso"], "lectura")      # sin decir cuál, lo mínimo
+        for abierta in (time.time() - 601, time.time() + 60, None):         # hace rato, reloj cambiado y sesión de antes de apuntarlo
+            self.p.a.hacer("UPDATE plazos SET abierta=?", abierta)
+            await self.mal(403, c, "POST", "acceso/claves", dict(nombre="y", dias=1))
+            await self.mal(403, c, "POST", "acceso/mudanza/salida", {})
+        self.assertEqual(self.p.a.uno("SELECT COUNT(*) n FROM claves_api")["n"], 1)
+        _, _, c = await self.entrar("bruno", "clave de bruno")
+        await self.bien(c, "POST", "acceso/claves", dict(nombre="y", dias=1))
+
+    async def test_alta_externa_no_cifra_con_la_base_cogida(self):
+        await self.montar()
+        with mock.patch("vdi.almacen.cifrar", side_effect=AssertionError("cifra")):
+            self.assertEqual((await self.entrar("ana", "clave de ana"))[0], 200)
+        self.assertEqual(self.persona("ana")["clave"], EXTERNA)
+
     async def test_starttls(self):
         await self.montar("starttls")
         self.assertEqual((await self.entrar("ana", "clave de ana"))[0], 200)
@@ -503,7 +522,7 @@ class Cuentas(Caso):
     async def test_claves_api(self):
         c, pid = await self.docente()
         await self.mal(403, c, "POST", "acceso/claves", dict(nombre="guion", dias=30, clave="mal"))
-        k = (await self.bien(c, "POST", "acceso/claves", dict(nombre="guion", dias=30, clave=CLAVE)))["clave"]
+        k = (await self.bien(c, "POST", "acceso/claves", dict(nombre="guion", dias=30, permiso="todo", clave=CLAVE)))["clave"]
         self.assertNotIn(k.encode(), b"".join(f.read_bytes() for f in self.dir.iterdir() if f.is_file()))
         self.assertNotIn(k, json.dumps(await self.bien(c, "GET", "acceso/claves")))
         s, d = await self.api("GET", "estado", k)
@@ -539,7 +558,7 @@ class Cuentas(Caso):
 
     async def test_actividad_dice_con_que_clave(self):
         c, _ = await self.docente()
-        k = (await self.bien(c, "POST", "acceso/claves", dict(nombre="Mi guion", dias=30, clave=CLAVE)))["clave"]
+        k = (await self.bien(c, "POST", "acceso/claves", dict(nombre="Mi guion", dias=30, permiso="todo", clave=CLAVE)))["clave"]
         aviso = dict(tono="info", destinos=[dict(con="grupo", valor="general/SMX 1A")])
         await self.api("POST", "acceso/avisos", k, dict(aviso, titulo="Con clave"))
         await self.bien(c, "POST", "acceso/avisos", dict(aviso, titulo="A mano (con la clave de API Mi guion)"))

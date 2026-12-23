@@ -31,7 +31,7 @@ class Sesiones:
     def al_entrar(self, r, persona, ficha):
         h, por = huella(ficha), r.get(ENTRA) or {}
         self.estrenar(h, time.time() + self.duracion())
-        self.a.hacer("UPDATE plazos SET proveedor=?, salida=? WHERE huella=?", por.get("proveedor"), por.get("salida"), h)
+        self.a.hacer("UPDATE plazos SET proveedor=?, salida=?, abierta=? WHERE huella=?", por.get("proveedor"), por.get("salida"), time.time(), h)
         p = self.a.uno("SELECT * FROM personas WHERE id=?", persona)
         if not p["correo_pedido"] and self.debe_correo(p):          # desde la próxima vez que entra, no a media clase
             self.a.hacer("UPDATE personas SET correo_pedido=? WHERE id=?", time.time(), persona)

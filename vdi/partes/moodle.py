@@ -350,11 +350,10 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
             with self.acceso.transaccion():
                 if q := self._persona(v, x["sub"]):             # dos primeras entradas a la vez
                     return q["id"]
-                pid, _ = self.a.crear_persona(self.s.usuario_para(nombre), nombre, "", x["rol"], secrets.token_urlsafe(24), v["categoria"])
-                self.a.hacer("UPDATE personas SET clave=?, cambiar=0 WHERE id=?", EXTERNA, pid)
+                pid, _ = self.a.crear_persona(self.s.usuario_para(nombre), nombre, "", x["rol"], None, v["categoria"], EXTERNA)
                 self.a.hacer("INSERT INTO lti_identidades(plataforma,sub,persona,creada,rol_dado,cuando) VALUES(?,?,?,1,?,?)", v["id"], x["sub"], pid, int(x["rol"] == "docente"), time.time())
                 return pid
-        q = self.a.uno("SELECT * FROM personas WHERE id=?", await self.p.con_cifrado(nueva))
+        q = self.a.uno("SELECT * FROM personas WHERE id=?", await asyncio.to_thread(nueva))
         self.a.anotar(q["usuario"], f"Cuenta creada al entrar desde «{v['nombre']}» ({x['rol']})")
         return q
 

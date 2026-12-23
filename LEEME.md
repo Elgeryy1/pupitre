@@ -197,7 +197,7 @@ Con autoridad propia, cada equipo tiene que confiar en ella: se descarga en `/ra
 
 **Si nadie de administración puede entrar:** `cd ~/vdi/portal && VDI_DATOS=~/vdi/datos ~/vdi/venv/bin/python -m vdi.rescate <usuario>` da una contraseña temporal.
 
-**API.** Cada docente crea sus claves en «API», donde está también la lista de peticiones. Cada clave lleva un permiso, que comprueba el servidor: «Solo mirar», «Asistente» (lo propio, sin borrar; lo del alumnado, mirar y encender) o «Todo» (lo mismo que su cuenta; así son las creadas antes de que hubiera permisos). En Actividad se ve qué se hizo con una clave y con cuál. «Descargar en OpenAPI» da la misma lista para otras herramientas; dice los nombres de los datos, no sus tipos.
+**API.** Cada docente crea sus claves en «API», donde está también la lista de peticiones. Cada clave lleva un permiso, que comprueba el servidor: «Solo mirar», «Asistente» (lo propio, sin borrar; lo del alumnado, mirar y encender) o «Todo» (lo mismo que su cuenta; así son las creadas antes de que hubiera permisos). En Actividad se ve qué se hizo con una clave y con cuál. «Descargar en OpenAPI» da la misma lista para otras herramientas; dice los nombres de los datos, no sus tipos. Si un programa crea la clave sin decir el permiso, nace en «Solo mirar». Quien entra con una cuenta externa tiene que haber entrado hace menos de diez minutos para crear claves, vincular cuentas o llevarse sus cosas a otra.
 
 ## Conectar un asistente de IA
 

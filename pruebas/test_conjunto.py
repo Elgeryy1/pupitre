@@ -86,7 +86,7 @@ class Conjunto(Base):
         self.assertNotIn(c, self.p.a.ajuste("papelera", {}).get("categorias", {}))
 
     async def test_copias_no_se_tocan_con_clave_de_api(self):
-        k = await self.bien(self.admin, "acceso/claves", dict(nombre="k", dias=1, clave=CLAVE))
+        k = await self.bien(self.admin, "acceso/claves", dict(nombre="k", dias=1, permiso="todo", clave=CLAVE))
         c, cab = await self.cliente(), {"Authorization": "Bearer " + k["clave"]}
         self.assertEqual((await c.get("/api/copias", headers=cab)).status, 200)
         for ruta in ("copias/ajustes", "copias/x/recuperar"):

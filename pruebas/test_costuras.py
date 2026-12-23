@@ -194,7 +194,7 @@ class Permisos(Base):
         self.assertLess(sum(s == 401 for s, _ in r), 10); self.assertFalse(self.p.probando)
 
     async def test_clave_de_api_no_crea_quien_mande(self):
-        ficha = (await self.bien(self.admin, "acceso/claves", dict(nombre="x", dias=30, clave=CLAVE))).get("clave")
+        ficha = (await self.bien(self.admin, "acceso/claves", dict(nombre="x", dias=30, permiso="todo", clave=CLAVE))).get("clave")
         self.assertTrue(ficha); c = await self.cliente(); cab = {"Authorization": "Bearer " + ficha}
 
         async def pide(ruta, d):
