@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import closing
 import json
+import os
 import random
 import sqlite3
 import time
@@ -9,6 +10,15 @@ import time
 import aiohttp
 from papelera import preparar
 from solo_base import Falso, igual, portales, registro, rust, web
+from vdi.partes import examen as examenes_py
+
+
+async def quieta(_):
+    """Aquí se mira qué deja cambiar un examen en cada fase. Su reloj la cambiaría a mitad: se para en los dos."""
+
+
+examenes_py.Modulo.tarea=quieta
+os.environ["VDI_PRUEBA_SIN_REPASOS"]="1"
 
 ROLES=("alumno","docente","gestor","admin")
 TABLAS={"redes":"id,nombre,clase,dueno,categoria,grupo,rango,dhcp,falsear,proteger,abs(creado-unixepoch())<600","tarjetas":"*","enchufes":"*","usa":"*",
