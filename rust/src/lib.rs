@@ -1,6 +1,7 @@
 pub mod csvs;
 pub mod emision;
 pub mod foto_vnc;
+pub mod iso;
 pub mod limites;
 pub mod permisos;
 pub mod plazos;
