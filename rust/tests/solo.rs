@@ -74,6 +74,11 @@ fn plazos_y_confirmacion_de_correo() -> std::io::Result<()> {
 }
 
 #[test]
+fn avisos_del_portal() -> std::io::Result<()> {
+    probar("tests/avisos.py")
+}
+
+#[test]
 fn inscripciones_y_claves() -> std::io::Result<()> {
     probar("tests/inscripciones.py")
 }

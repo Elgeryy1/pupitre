@@ -59,7 +59,7 @@ fn aceptar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     )))
 }
 
-fn parrafos(v: &Value, max: usize, vacio: bool) -> Option<String> {
+pub(super) fn parrafos(v: &Value, max: usize, vacio: bool) -> Option<String> {
     use unicode_general_category::{GeneralCategory::*, get_general_category};
     let t = v.as_str().unwrap_or("").trim().replace("\r\n", "\n");
     ((vacio || !t.is_empty())

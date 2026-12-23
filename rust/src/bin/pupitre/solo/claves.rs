@@ -1,4 +1,15 @@
 use super::*;
+
+pub(super) fn vacio(v: &Value) -> bool {
+    match v {
+        Value::Null | Value::Bool(false) => true,
+        Value::Bool(true) => false,
+        Value::Number(n) => n.as_f64() == Some(0.),
+        Value::String(s) => s.is_empty(),
+        Value::Array(l) => l.is_empty(),
+        Value::Object(o) => o.is_empty(),
+    }
+}
 use base16ct::lower::{decode, encode_string};
 use subtle::ConstantTimeEq;
 

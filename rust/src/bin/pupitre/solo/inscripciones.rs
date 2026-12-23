@@ -1,23 +1,12 @@
 //! Claves para darse de alta, claves de API y claves SSH.
 use super::*;
-use claves::texto;
+use claves::{texto, vacio};
 use personas::{identificador, mal};
 use rusqlite::OptionalExtension;
 use sesion::consultas::puede_inscribir;
 mod api;
 mod registro;
 mod ssh;
-
-fn vacio(v: &Value) -> bool {
-    match v {
-        Value::Null | Value::Bool(false) => true,
-        Value::Bool(true) => false,
-        Value::Number(n) => n.as_f64() == Some(0.),
-        Value::String(s) => s.is_empty(),
-        Value::Array(l) => l.is_empty(),
-        Value::Object(o) => o.is_empty(),
-    }
-}
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     // El registro y el alta de claves de API calculan scrypt: van por PortalSolo::identificacion.

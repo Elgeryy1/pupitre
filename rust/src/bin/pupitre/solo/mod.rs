@@ -13,6 +13,7 @@ use std::{
 };
 mod acceso;
 mod ajustes_entradas;
+mod avisos;
 mod bajas;
 mod bloque;
 mod claves;
@@ -141,6 +142,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
     }
     festivos::ruta(metodo, camino)
         .or_else(|| acceso::ruta(metodo, camino))
+        .or_else(|| avisos::ruta(metodo, camino))
         .or_else(|| ajustes_entradas::ruta(metodo, camino))
         .or_else(|| configuracion_acceso::ruta(metodo, camino))
         .or_else(|| identidades_acceso::ruta(metodo, camino))
