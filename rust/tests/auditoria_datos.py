@@ -2,6 +2,7 @@
 Bases desechables y motor simulado. Los hallazgos sin arreglar están marcados como omitidos en auditoria_datos.rs."""
 import asyncio
 from contextlib import asynccontextmanager, closing
+import gc
 import json
 import os
 from pathlib import Path
@@ -37,6 +38,13 @@ class Motor(Falso):
 
 def base(carpeta,sembrar=preparar):
     """Una base como la que deja Python al cerrarse, con cuatro cuentas y lo que se siembre."""
+    try:
+        return sembrada(carpeta,sembrar)
+    finally:
+        gc.collect()        # suelta .en-uso, que si no queda cogido por este proceso
+
+
+def sembrada(carpeta,sembrar):
     a=web.montar(carpeta,Falso())[web.PORTAL].a
     try:
         for rol in ("admin","gestor","docente","alumno"):
@@ -105,6 +113,8 @@ async def rust_que_muere(datos,modo=signal.SIGKILL):
         if p.returncode is None:
             p.send_signal(modo)
         await p.wait()
+        if fallo:=(await p.stderr.read()).decode().strip():
+            print("Rust dice:",fallo[-1500:])
 
 
 def medias(a):
@@ -144,14 +154,21 @@ def medias(a):
     poner(a,"examen_videos",examen="x",escritorio="examen",persona=4,archivo="no-esta.mp4",desde=viejo,hasta=viejo,fps=2.0,cerrado=0)
 
 
-async def retomar(t,vivos=("marcha","examen","guarda","ido")):
-    base(t/"o",medias)
+async def retomar(t):
+    """Los dos al volver, con el mismo corte, sin nada en marcha. Rust pasa por libvirt con su controlador de pruebas."""
+    os.environ.update(PUPITRE_LIBVIRT="test:///default",VDI_PRUEBA_PRISA="1")
+    base(t/"o",lambda a:None)
+    async with python(t/"o"):       # ya arrancó alguna vez: tiene lo que Python siembra al abrir
+        await asyncio.sleep(.5)
+    gc.collect()
+    a=Almacen(str(t/"o"/"portal.db"))
+    medias(a)
+    a.db.close()
     py,rs=copiar(t/"o",t/"py"),copiar(t/"o",t/"rs")
-    vivos={"u-"+i for i in vivos}
-    async with python(py,vivos):
+    async with python(py):
         async with rust_que_muere(rs):
-            await asyncio.sleep(float(os.environ.get("ESPERA","6")))
-    mostrar("retomar",distinto(volcar(py),volcar(rs)))
+            await asyncio.sleep(float(os.environ.get("ESPERA","12")))
+    return volcar(py),volcar(rs)
 
 
 def mostrar(titulo,d):
@@ -164,27 +181,62 @@ def todo(a):
     """Al menos una fila en cada tabla."""
     preparar(a)
     lleno(a)
-    for t,k in TODO.items():
-        poner(a,t,**k)
-    vacias=[f["name"] for f in a.todos("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'") if not a.uno(f"SELECT 1 FROM {f['name']}")]
-    print("vacías",vacias)
+    a.hacer("UPDATE tarjetas SET mac=printf('52:54:00:00:00:%02x',rowid) WHERE length(mac)<>17")
+    a.abrir_sesion(2)
+    for t in vacias(a):
+        rellenar(a,t)
+    assert not vacias(a),vacias(a)
 
-TODO={}
+
+# Columnas con CHECK
+VALORES=dict(avisos=dict(donde="portal"),inscripciones=dict(rol="alumno"),comprobaciones=dict(resultado="bien"),despliegue_para=dict(con="sin"),
+             redes=dict(clase="grupo"),reservas=dict(ambito="grupo"))
+
+
+def vacias(a):
+    return [f["name"] for f in a.todos("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'") if not a.uno(f"SELECT 1 FROM {f['name']}")]
+
+
+def rellenar(a,t):
+    """Una fila con lo obligatorio, apuntando a filas que ya existen."""
+    ajena={}
+    for f in a.todos(f"SELECT * FROM pragma_foreign_key_list('{t}')"):
+        fila=a.uno(f"SELECT {f['to'] or 'rowid'} v FROM {f['table']}")
+        assert fila,(t,f["table"])
+        ajena[f["from"]]=fila["v"]
+    k=dict(VALORES.get(t,{}))
+    for c in a.todos(f"SELECT * FROM pragma_table_info('{t}')"):
+        if c["name"] in k:
+            continue
+        if c["name"] in ajena:
+            k[c["name"]]=ajena[c["name"]]
+        elif c["pk"] or c["notnull"] and c["dflt_value"] is None:
+            k[c["name"]]="x" if c["type"]=="TEXT" else 1
+    a.hacer(f"INSERT INTO {t}({','.join(k)}) VALUES({','.join('?'*len(k))})",*k.values())
 
 
 async def ida_y_vuelta(t):
     base(t/"o",todo)
     py,rs=copiar(t/"o",t/"py"),copiar(t/"o",t/"rs")
-    mostrar("esquema",{} if esquema(py)==esquema(rs)==esquema(t/"o") else {"x":(["cambia"],[])})
+    assert esquema(py)==esquema(rs)==esquema(t/"o")
     antes=volcar(rs)
     async with rust_que_muere(rs):
         await asyncio.sleep(1)
-    mostrar("Rust al abrir",distinto(antes,volcar(rs)))
+    d=distinto(antes,volcar(rs))
+    mostrar("Rust al abrir",d)
+    assert set(d)<={"sesiones","plazos","ajustes","bienvenidas"} and not d.get("ajustes",([],[]))[0] and not d.get("bienvenidas",([],[]))[0],d
+    assert [f["huella"] for f in antes["sesiones"]]==[f["huella"] for f in volcar(rs)["sesiones"]]
     assert esquema(rs)==esquema(t/"o")
-    for d in (py,rs):
-        async with python(d):
+    for x in (py,rs):
+        async with python(x):
             await asyncio.sleep(1)
-    mostrar("Python sobre las dos",distinto(volcar(py),volcar(rs)))
+    a,b=volcar(py),volcar(rs)
+    d=distinto(a,b)
+    mostrar("Python sobre las dos",d)
+    # Solo las horas que cada uno pone al abrir
+    assert set(d)<={"sesiones","ajustes"},d
+    assert [(f["huella"],f["persona"]) for f in a["sesiones"]]==[(f["huella"],f["persona"]) for f in b["sesiones"]]
+    assert {f["clave"] for x in d.get("ajustes",()) for f in x}<={"bienvenida_desde"},d
     assert esquema(rs)==esquema(py)==esquema(t/"o")
 
 
@@ -232,7 +284,8 @@ def rescatar(datos):
 
 
 async def a_medias(t):
-    """Base de la versión 4 en la que solo ha entrado vdi.rescate: el número ya es 5, pero faltan las columnas de las partes."""
+    """Base de la versión 4 en la que solo ha entrado vdi.rescate: el número ya es 5, pero faltan las columnas de las partes.
+    Rust tendría que negarse a abrirla o dejar entrar."""
     base(t/"o")
     con(t/"o","ALTER TABLE plazos DROP COLUMN abierta; ALTER TABLE claves_api DROP COLUMN permiso; PRAGMA user_version=4")
     await rechaza(t/"o","esquema")
@@ -240,24 +293,36 @@ async def a_medias(t):
     assert not r.returncode,r
     clave=r.stdout.split(": ")[1].strip()
     assert esquema(t/"o")[1]==(5,)
-    py=copiar(t/"o",t/"py")
-    async def entrar(url):
-        async with aiohttp.ClientSession() as c,c.post(url+"/api/entrar",json=dict(usuario="admin",clave=clave),headers={"Origin":url}) as r:
-            return r.status,await r.text()
-    async with python(py) as p:
+    p=await arrancar(t/"o")
+    try:
+        linea=(await asyncio.wait_for(p.stdout.readline(),15)).decode().strip()
+        if linea.startswith("Pupitre en "):
+            url=linea.removeprefix("Pupitre en ")
+            async with aiohttp.ClientSession() as c,c.post(url+"/api/entrar",json=dict(usuario="admin",clave=clave),headers={"Origin":url}) as r:
+                assert r.status==200,("Rust abre y no deja entrar",r.status,await r.text())
+    finally:
+        if p.returncode is None:
+            p.kill()
+        await p.wait()
+
+
+async def rescate_parado(t):
+    """Con el portal matado, y con el de Python en marcha, la contraseña de rescate sale."""
+    base(t/"o")
+    async with rust_que_muere(t/"o"):
         pass
-    print("columnas tras Python",[x for x in esquema(py)[0] if x[1] in ("plazos","claves_api")])
-    async with rust_que_muere(t/"o") as url:
-        print("Rust entra",await entrar(url))
+    r=rescatar(t/"o")
+    assert not r.returncode,r
+    async with python(copiar(t/"o",t/"py")):
+        r=await asyncio.to_thread(rescatar,t/"py")
+    assert not r.returncode,r
 
 
 async def rescate_vivo(t):
     base(t/"o")
     async with rust_que_muere(t/"o"):
-        print("con Rust",rescatar(t/"o"))
-    print("tras matarlo",rescatar(t/"o"))
-    async with python(copiar(t/"o",t/"py")):
-        print("con Python",await asyncio.to_thread(rescatar,t/"py"))
+        r=rescatar(t/"o")
+    assert not r.returncode,("con Rust en marcha no hay rescate",r.stderr[-300:])
 
 
 async def rust_muere_escribiendo(t):
@@ -314,14 +379,54 @@ async def python_muere_escribiendo(t):
         async with c.get(url+"/api/categorias",headers={"Cookie":"vdi_sesion="+ficha}) as r:
             print(r.status,len(await r.json()) if r.status==200 else await r.text())
     with closing(sqlite3.connect(t/"o"/"portal.db")) as db:
-        n,m=(db.execute(q).fetchone()[0] for q in ("SELECT count(*) FROM categorias WHERE id<>'general'","SELECT count(*) FROM registro WHERE que LIKE 'Cat %'"))
+        n,m=(db.execute(q).fetchone()[0] for q in ("SELECT count(*) FROM categorias WHERE nombre LIKE 'Cat %'","SELECT count(*) FROM registro WHERE que LIKE 'Cat %'"))
     print(ultimo,n,m)
     assert n==m>=ultimo+1
 
 
-async def retomar_apagados(t):
-    os.environ["PUPITRE_LIBVIRT"]="test:///default"
-    await retomar(t,())
+# Lo que hoy no retoma igual tiene su caso aparte
+APARTE={"usos","practica_alumnos","maquinas_turno","examen_puestos","examen_videos","examen_marcas","problemas"}
+
+
+async def retomar_resto(t):
+    """Escritorios, plantillas, discos, puntos, medios, tareas, papelera y sobrantes quedan igual con los dos."""
+    py,rs=await retomar(t)
+    for d in (py,rs):
+        for f in d["puntos"]:
+            f.pop("id")
+        for f in d["medios"]:
+            f.pop("tocado")
+        d["ajustes"]=[f for f in d["ajustes"] if f["clave"] not in ("bienvenida_desde","comprobacion")]
+        for k in d:
+            d[k].sort(key=repr)
+    d=distinto({k:v for k,v in py.items() if k not in APARTE},rs)
+    mostrar("retomar",d)
+    assert not d,d
+
+
+async def retomar_usos(t):
+    """Lo que estuvo caído el portal no cuenta como uso: las horas acaban en el último latido."""
+    py,rs=await retomar(t)
+    def horas(d):
+        return sorted((f["escritorio"],f["abierto"],round(f["hasta"]-f["desde"]) if f["hasta"]!="ahora" else "hasta ahora") for f in d["usos"] if f["escritorio"] in ("uso","marcha","ido"))
+    assert horas(py)==horas(rs),(horas(py),horas(rs))
+
+
+async def retomar_examen(t):
+    """La salida de quien estaba dentro, la marca del reinicio y la grabación sin archivo."""
+    py,rs=await retomar(t)
+    def lo(d):
+        return ([f["salio"] is not None for f in d["examen_puestos"] if f["escritorio"]=="examen"],
+                any(f["tipo"]=="portal" for f in d["examen_marcas"]),[f["cerrado"] for f in d["examen_videos"]])
+    assert lo(py)==lo(rs),(lo(py),lo(rs))
+
+
+async def retomar_entregas(t):
+    """Una corrección y una entrega de máquina cortadas no se quedan esperando sin decir nada."""
+    py,rs=await retomar(t)
+    def lo(d):
+        return [f["estado"]=="corrigiendo" for f in d["practica_alumnos"]],[f["aviso"] for f in d["maquinas_turno"]]
+    assert lo(py)==lo(rs),(lo(py),lo(rs))
 
 
 async def main():
