@@ -20,6 +20,7 @@ mod hacer;
 mod recuperar;
 mod sitios;
 mod tar;
+pub(super) use recuperar::Obra;
 
 const GIB: u64 = 1 << 30;
 const MARCA: &str = ".copias-de-pupitre";

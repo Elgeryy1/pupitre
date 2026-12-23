@@ -241,8 +241,10 @@ async fn main() -> Result<(), Error> {
         solo.vigilar_aula();
         solo.vigilar_copias();
         solo.vigilar_reparto();
+        solo.vigilar_practicas();
         solo.abrir_visores(&escucha)?;
         solo.vigilar_entradas();
+        solo.vigilar_moodle();
         solo.abrir_entradas(&web).await;
         solo.vigilar_cuidado();
     }

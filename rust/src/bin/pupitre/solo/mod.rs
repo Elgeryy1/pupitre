@@ -74,6 +74,7 @@ mod limites;
 mod lista_entradas;
 mod manual;
 mod miniaturas;
+mod moodle;
 pub mod motor;
 mod mudanzas;
 mod obligar_correo;
@@ -86,6 +87,7 @@ mod personas;
 mod plantillas;
 mod plazos_correo;
 mod portadas;
+mod practicas;
 mod preparar_clase;
 mod probar_proveedor;
 mod reconocer;
@@ -163,6 +165,8 @@ pub(super) struct PortalSolo {
     entradas: entradas::Entradas,
     entregar: Arc<tokio::sync::Notify>,
     discos: Mutex<()>,
+    moodle: moodle::Moodle,
+    practicas: practicas::Turnos,
 }
 
 /// Lo que ocupa una petición mientras se calculan contraseñas.
@@ -320,6 +324,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| windows::ruta(metodo, camino))
         .or_else(|| cuidado::ruta(metodo, camino))
         .or_else(|| asistente::ruta(metodo, camino))
+        .or_else(|| practicas::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -360,6 +365,9 @@ fn sin_datos(camino: &[&str]) -> bool {
             | ["ayuda", _, "atendida"]
             | ["manual", "bienvenida"]
             | ["examenes", "escritorio", _, "enterado"]
+            | ["practicas", _, "duplicar" | "revisada"]
+            | ["repartos", _, "parar" | "actualizar" | "comprobar"]
+            | ["propuestas", _, "aceptar" | "descartar"]
             | ["volver"]
             | ["windows", "controladores"]
             | ["cuidado", "comprobar"]
@@ -633,6 +641,8 @@ impl PortalSolo {
                 "conexiones",
                 "mensajes",
                 "lti_recursos",
+                "lti_actividades",
+                "lti_usados",
                 "lti_notas",
                 "claves_ssh",
                 "bienvenidas",
@@ -643,6 +653,7 @@ impl PortalSolo {
                 "fichas",
                 "mudanzas",
                 "practica_alumnos",
+                "practica_propuestas",
                 "maquinas_entregadas",
                 "lti_entregas",
                 "muestras",
@@ -663,6 +674,7 @@ impl PortalSolo {
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| tareas::retomar(bd))?;
         bd.a_la_vez(|bd| crear::entregas::vigilar::retomar(bd))?;
+        bd.a_la_vez(|bd| practicas::retomar(bd))?;
         bd.a_la_vez(|bd| equipo::subida::retomar(bd))?;
         bd.a_la_vez(|bd| manual::preparar(bd, ahora))?;
         bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
@@ -712,6 +724,8 @@ impl PortalSolo {
             entradas: entradas::Entradas::nuevas(datos),
             entregar: Default::default(),
             discos: Default::default(),
+            moodle: Default::default(),
+            practicas: Default::default(),
             estado: Mutex::new(Estado {
                 asistente: asistente::Asistente::nuevo(aula.permitidos.clone()),
                 bd,
@@ -868,7 +882,9 @@ impl PortalSolo {
         let uri = r.uri().clone();
         let Some(api) = uri.path().strip_prefix("/api/") else {
             return match uri.path() {
-                "/moodle/entrar" => pendiente(),
+                "/moodle/entrar" if matches!(metodo, Method::GET | Method::HEAD) => {
+                    moodle::llega(&uri).unwrap_or_else(|_| averia())
+                }
                 _ => error(StatusCode::NOT_FOUND, "No se encuentra la página."),
             };
         };
@@ -896,6 +912,9 @@ impl PortalSolo {
         let lectura = matches!(metodo, Method::GET | Method::HEAD);
         if let Some(paso) = acceso_externo::paso(&metodo, &camino) {
             return self.externo(r, paso, ip, seguro).await;
+        }
+        if let Some(paso) = moodle::paso(&metodo, &camino) {
+            return self.moodle(r, paso, ip, seguro).await;
         }
         let es_asistente = asistente::es_ruta_asistente(&metodo, &camino);
         let estado_web = lectura && api == "estado";
@@ -1300,6 +1319,11 @@ impl PortalSolo {
                 &temporales,
                 ruta.ejecutar,
             )?;
+            if r.status().is_success() && !lectura && practicas::es_ruta(&camino) {
+                // Ya está guardado. Si esto falla, se repite en la siguiente vuelta.
+                let _ = practicas::despachar(&mut estado);
+                portal.practicas.aviso.notify_one();
+            }
             if r.status().is_success()
                 && metodo == Method::POST
                 && matches!(camino.as_slice(), ["entregas", _, "entregar"])

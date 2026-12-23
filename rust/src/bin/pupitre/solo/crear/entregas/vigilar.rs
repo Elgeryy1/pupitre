@@ -59,7 +59,7 @@ pub(in crate::solo) fn retomar(bd: &Connection) -> Result<(), Error> {
     bd.execute(
         "UPDATE maquinas_turno
          SET aviso='El portal se ha interrumpido varias veces al guardarla. No se ha entregado nada.'
-         WHERE aviso='' AND intentos>=?",
+         WHERE aviso='' AND intentos>=? AND pedida NOT IN(SELECT id FROM maquinas_pedidas WHERE tipo='moodle')",
         [INTENTOS],
     )?;
     Ok(())
@@ -175,12 +175,12 @@ fn fallar(bd: &Connection, pedida: &str, persona: i64, aviso: &str) -> Result<()
     Ok(())
 }
 
-/// Para las máquinas que esperan y las deja en la cola de copia. Un turno que falla no frena a los demás.
+/// Las de un aula virtual las guarda `moodle/guardado.rs`. Para las máquinas que esperan y las deja en la cola de copia. Un turno que falla no frena a los demás.
 pub(in crate::solo) fn preparar(estado: &mut Estado) -> Result<(), Error> {
     let turnos = estado
         .bd
         .0
-        .prepare("SELECT pedida,persona FROM maquinas_turno WHERE aviso='' ORDER BY solicitada")?
+        .prepare("SELECT pedida,persona FROM maquinas_turno WHERE aviso='' AND pedida NOT IN(SELECT id FROM maquinas_pedidas WHERE tipo='moodle') ORDER BY solicitada")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<Vec<(String, i64)>>>()?;
     for (pedida, persona) in turnos {

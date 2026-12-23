@@ -20,7 +20,7 @@ fn no<T>(estado: StatusCode, m: &str) -> Res<T> {
     Err(Fallo::Aviso(estado, m.into()))
 }
 /// La respuesta de otra orden: sus datos o el motivo por el que no se ha hecho.
-fn pasa(c: Cambio) -> Res<Value> {
+pub(super) fn pasa(c: Cambio) -> Res<Value> {
     let leer = |r: Respuesta| -> Result<Value, Error> {
         let b = r.into_body().collect().now_or_never();
         Ok(serde_json::from_slice(
@@ -37,7 +37,7 @@ fn pasa(c: Cambio) -> Res<Value> {
 fn exige(f: Option<Cambio>) -> Res<()> {
     f.map_or(Ok(()), |c| pasa(c).map(|_| ()))
 }
-fn plural(n: usize) -> String {
+pub(super) fn plural(n: usize) -> String {
     format!("{n} escritorio{}", if n == 1 { "" } else { "s" })
 }
 
@@ -78,7 +78,11 @@ struct Alguien {
 }
 
 /// Otra orden dentro de la misma petición, con sus propios datos.
-fn con<'b>(c: &'b mut Contexto<'_>, datos: &'b Value, camino: &'b [&'b str]) -> Contexto<'b> {
+pub(super) fn con<'b>(
+    c: &'b mut Contexto<'_>,
+    datos: &'b Value,
+    camino: &'b [&'b str],
+) -> Contexto<'b> {
     Contexto {
         bd: c.bd,
         persona: c.persona,
@@ -193,7 +197,7 @@ fn destinatarios(c: &Contexto<'_>, d: &Value) -> Res<BTreeSet<(String, String)>>
 }
 
 /// Lo que ocupa escrito por Python, que separa con espacios y escapa lo que no es ASCII.
-fn largo(v: &Value) -> usize {
+pub(super) fn largo(v: &Value) -> usize {
     let texto = |s: &str| {
         2 + s
             .chars()
@@ -332,13 +336,15 @@ fn faltan(bd: &Connection, id: &str) -> Res<Vec<(Alguien, Pieza)>> {
 
 /// Quien hizo el despliegue puede haber dejado de llevar el grupo.
 /// Un codocente actúa con lo que lleva él o quien le invitó.
-fn puede_dar(c: &Contexto<'_>, id: &str, quien: i64) -> Res<bool> {
+/// `grupo`: el de un curso enlazado, que cuenta aunque el despliegue no sea para todo él.
+fn puede_dar(c: &Contexto<'_>, id: &str, quien: i64, grupo: Option<&str>) -> Res<bool> {
     let bd = c.bd;
     let suyos = grupos_de(bd, quien)?;
     let mut grupos = bd
         .prepare("SELECT valor FROM despliegue_para WHERE despliegue=? AND con='grupo'")?
         .query_map([id], |r| r.get(0))?
         .collect::<rusqlite::Result<Vec<String>>>()?;
+    grupos.extend(grupo.map(str::to_owned));
     grupos.retain(|g| suyos.contains(g));
     let dueno = bd
         .query_row(
@@ -407,12 +413,13 @@ fn crear_faltan(
     id: &str,
     encender: bool,
     lista: Vec<(Alguien, Pieza)>,
+    grupo: Option<&str>,
 ) -> Res<Value> {
     let mut ajenas = HashSet::new();
     let mut vistas = HashSet::new();
     let mut fallos = vec![];
     for (q, _) in &lista {
-        if vistas.insert(q.id) && !puede_dar(c, id, q.id)? {
+        if vistas.insert(q.id) && !puede_dar(c, id, q.id, grupo)? {
             ajenas.insert(q.id);
             fallos.push(format!("{}: ya no llevas su grupo. Pide a gestión que te lo asigne o que pase el despliegue a otro docente.",q.nombre));
         }
@@ -453,6 +460,29 @@ fn crear_faltan(
     }
     Ok(json!({"hechos":nuevos.len(),"fallos":fallos}))
 }
+// Lo que se enlaza desde un aula virtual
+
+/// ¿Se puede hacer un escritorio así con lo que tiene quien lo pide?
+pub(super) fn vale(c: &Contexto<'_>, x: &Value) -> Res<()> {
+    pieza(c, x).map(|_| ())
+}
+/// Un despliegue sin nadie todavía: cada persona se apunta al entrar. Devuelve su número y el de su escritorio.
+pub(super) fn enlazado(c: &mut Contexto<'_>, titulo: &str, x: &Value) -> Res<(String, String)> {
+    let x = pieza(c, x)?;
+    cupo(c)?;
+    let (id, nombre) = (crear::clave(), titulo.chars().take(50).collect::<String>());
+    c.bd.execute("INSERT INTO despliegues(id,nombre,detalle,dueno,categoria,visible,restaurable,creado) VALUES(?,?,'Enlazado desde el aula virtual',?,?,1,1,?)",
+        params![id,nombre,c.persona.id,c.persona.categoria,c.ahora])?;
+    apuntar_pieza(c.bd, &id, &x, c.ahora)?;
+    Ok((id, x.id))
+}
+/// A esa persona, lo que le falte. Se enciende.
+pub(super) fn dar_a(c: &mut Contexto<'_>, id: &str, quien: i64, grupo: Option<&str>) -> Res<Value> {
+    let mut lista = faltan(c.bd, id)?;
+    lista.retain(|(q, _)| q.id == quien);
+    crear_faltan(c, id, true, lista, grupo)
+}
+
 /// «crea 3 escritorios», con lo que ha devuelto `crear_faltan`.
 fn cuantos(res: &Value) -> String {
     plural(res["hechos"].as_u64().unwrap_or_default() as usize)
@@ -519,7 +549,7 @@ fn apuntar_pieza(bd: &Connection, id: &str, x: &Pieza, cuando: f64) -> Res<()> {
 }
 
 // Peticiones
-fn crear(c: &mut Contexto<'_>) -> Res<Cambio> {
+pub(super) fn crear(c: &mut Contexto<'_>) -> Res<Cambio> {
     let (d, bd, p) = (c.datos, c.bd, c.persona);
     let (nombre, detalle) = (nombre(d)?, detalle(d)?);
     let para = destinatarios(c, d)?;
@@ -561,7 +591,7 @@ fn crear(c: &mut Contexto<'_>) -> Res<Cambio> {
         apuntar_pieza(bd, &id, x, c.ahora + n as f64 * 1e-6)?;
     }
     let lista = faltan(bd, &id)?;
-    let mut res = crear_faltan(c, &id, d["encender"] == true, lista)?;
+    let mut res = crear_faltan(c, &id, d["encender"] == true, lista, None)?;
     // Se apunta el nombre tal como ha llegado.
     let nota = format!(
         "Crea el despliegue «{}», {}",
@@ -622,7 +652,7 @@ fn poner_faltan(c: &mut Contexto<'_>, x: &Despliegue, _: &str) -> Hecho {
             .collect::<Vec<_>>();
         return Ok((None, json!({"faltan":l})));
     }
-    let res = crear_faltan(c, &x.id, c.datos["encender"] == true, lista)?;
+    let res = crear_faltan(c, &x.id, c.datos["encender"] == true, lista, None)?;
     Ok((
         Some(format!("crea {} de los que faltaban", cuantos(&res))),
         res,
@@ -906,7 +936,7 @@ fn anadir(c: &mut Contexto<'_>, x: &Despliegue, _: &str) -> Hecho {
     let mut lista = faltan(bd, &x.id)?;
     lista.retain(|(q, _)| !estaban.contains(&q.id));
     // Si no caben, se deshace todo y el despliegue se queda como estaba.
-    let res = crear_faltan(c, &x.id, d["encender"] == true, lista)?;
+    let res = crear_faltan(c, &x.id, d["encender"] == true, lista, None)?;
     Ok((Some(format!("añade personas, {}", cuantos(&res))), res))
 }
 
@@ -1025,7 +1055,7 @@ fn poner_pieza(c: &mut Contexto<'_>, x: &Despliegue, _: &str) -> Hecho {
         apuntar_pieza(bd, &x.id, &z, c.ahora)?;
         let mut lista = faltan(bd, &x.id)?;
         lista.retain(|(_, y)| y.id == z.id);
-        let res = crear_faltan(c, &x.id, d["encender"] == true, lista)?;
+        let res = crear_faltan(c, &x.id, d["encender"] == true, lista, None)?;
         return Ok((Some(format!("añade «{}» a cada persona", z.nombre)), res));
     }
     let z = la_pieza(bd, x, &d["id"])?;

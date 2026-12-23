@@ -178,7 +178,7 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 | Motor de libvirt en el portal, segunda parte | Falta: ampliar y liberar discos, guardar plantillas, medios, copias de seguridad, comprobación automática, miniaturas, pantalla, canal del agente y entradas. Hasta entonces responden con un error y no tocan nada |
 | Cuidado de fondo, entregas completas y consola (`g/antigravity-neon`) | Unido hasta `26255b6`. Se está revisando el resto |
 
-**Unida con las otras dos ramas.** Incluye `t/rust` hasta `f166eb3`, `g/rust-solo` hasta `36506fe` y lo revisado de `g/antigravity-neon` hasta `26255b6`. En total atiende 275 de 346 rutas. Última batería, en el otro PC: 243 pasan y 6 omitidas (4 de KVM, sin ejecutar).
+**Unida con las otras dos ramas.** Incluye `t/rust` hasta `f166eb3`, sus prácticas y Moodle, `g/rust-solo` hasta `36506fe` y lo revisado de `g/antigravity-neon` hasta `26255b6`. En total atiende 275 de 346 rutas. Última batería, en el otro PC: 243 pasan y 6 omitidas (4 de KVM, sin ejecutar).
 
 Al unir el asistente se ha corregido que una petición se saltara las reglas de exámenes y de despliegues ocultos o que no se pueden restaurar. Ahora coincide con Python, y las peticiones y permisos salen siempre en el mismo orden.
 
@@ -276,7 +276,7 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 
 ### Rama `t/rust`
 
-Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y Moodle, y por su Gemini: windows, cuidado y asistente. Sale de `g/rust-solo` (`aed0158`) y `g/rust-claude` (`f79c880`), ya unidas aquí. Con todo lo unido se reconocen 272 de las 346 rutas. Con una dirección del portal que no vale, Python apunta la apertura en el registro y crea la ficha antes de rechazarla. Rust la rechaza antes y no apunta nada.
+Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y Moodle, y por su Gemini: windows, cuidado y asistente. Sale de `g/rust-solo` (`aed0158`) y `g/rust-claude` (`f79c880`), ya unidas aquí. Con todo lo unido se reconocen 302 de las 346 rutas. Con una dirección del portal que no vale, Python apunta la apertura en el registro y crea la ficha antes de rechazarla. Rust la rechaza antes y no apunta nada.
 
 | Pieza | Rutas nuevas | Pruebas frente a Python | Qué falta |
 |---|---:|---|---|
@@ -287,6 +287,7 @@ Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y
 | [Windows y controladores](tests/windows_solo.py) | 4 | Subida y descarga por HTTPS local de `virtio-win-guest-tools.exe` con suma SHA-256 exacta y rechazo 415 sin restos, montaje del CD ISO 9660/Joliet idéntico byte a byte a Python, renovación y migración en el reinicio, `GET /api/windows/{id}`, `POST /api/windows/{id}/cd`, campos `windows` en `GET /api/estado`, permisos por rol y registro | Con libvirt y agente QEMU real: pulsación F9 al arrancar desde CD, lectura de `preparado.json`, paso automático a `virtio` con vuelta a `sata`, `sysprep` y `ReTrim` |
 | [Cuidado del servidor](tests/cuidado_solo.py) | 6 | `GET /api/version`, `GET /api/cuidado`, `POST /api/cuidado/avisos` (en persona), `POST /api/cuidado/avisos/probar` con envío SMTP local y limpieza de fallos, `POST /api/cuidado/comprobacion`, `POST /api/cuidado/comprobar` (escritorio y copia), limpieza de restos al arrancar, campo `cuidado` en `GET /api/estado`, cuatro roles, sin sesión y registro | Comprobación con pantalla RFB real y libvirt |
 | [Asistente de IA](tests/asistente_solo.py) | 8 | `GET /api/asistente`, `GET /api/asistente/pupitre_mcp.py` (byte a byte), `GET /api/escritorios/{id}/captura`, `POST /api/ordenes/{id}` con agente QEMU simulado (`guest-sync`/`guest-exec`), `POST /api/asistente/peticiones` y `GET /api/asistente/peticiones/{n}` (varios, volver, ordenes, repartir, clase, tope de 5, caducidad y revocación), `POST /api/asistente/peticiones/{n}/{respuesta}` y `DELETE /api/asistente/permisos/{escritorio}` (en persona), soporte Bearer (`lectura`/`asistente`/`todo`, `falta_permiso`), `peticiones_ia`/`permisos_ia` en `GET /api/estado`, avisos al alumno y `llave` en el registro sin filtrar contraseñas | Captura en vivo desde VNC/libvirt, presencia del asistente en la emisión del aula (`quien_mira`) y ejecución real de órdenes sobre invitados Linux/Windows |
+| [Prácticas y correcciones](tests/practicas_solo.py) | 30 | Plantillas, propuestas y su revisión, duplicar, exportar e importar, repartos, correcciones en segundo plano, notas, publicación y ventanas. Permisos por papel y con clave de API. Los criterios se comprueban por el agente con máquinas de mentira: en las de Linux se ejecutan los guiones de verdad y en las de Windows se compara byte a byte lo que se manda. Turnos, parar, recuperación al arrancar, respuestas hostiles y reversión si falla el registro | Prueba real con libvirt y agente en Linux y Windows, también `runuser` con una persona real. Sin probar: el aviso por tardar 240 segundos en arrancar y la falta de memoria al encender. Enlazar con Moodle y examen: los puntos están comentados en `solo/practicas/repartos.rs` |
 
 **Diferencias con Python en esta rama**
 
@@ -295,8 +296,11 @@ Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y
 - Los sobrantes, el TPM y las portadas sin dueño se repasan cada 60 segundos, y los servidores cada 10.
 - Las portadas PNG de 16 bits se ven con sus tonos. Pillow las aclara. El recorte va a píxel entero.
 - El motor simulado solo guarda los primeros 40.960 bytes de cada medio.
-
-**Pendiente de otra pieza.** Python apaga cada pocos segundos lo que tenga en marcha una cuenta desactivada (`personas.parar_inactivas`), por ejemplo si se le pasa un escritorio encendido. En `solo` no lo hace nadie todavía.
+- Si se para una corrección mientras se está encendiendo un escritorio, Rust lo vuelve a apagar. Python lo deja encendido.
+- En `/api/repartos/{id}/personas/{persona}`, una persona que no es un número da 501 y en Python 404.
+- Un `Infinity` en el JSON de una práctica da «Petición no válida.».
+- La práctica exportada lleva los mismos datos con las claves en otro orden.
+- Una corrección mira cada 2 segundos si el escritorio ya está listo. Python se entera al momento.
 - Si se agota el plazo total de una copia de tarea, queda una carpeta `.pupitre-*` en el escritorio.
 
 ### Contexto del proyecto
@@ -369,7 +373,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 | moodle | 0 | 27 |
 | personas | 35 | 0 |
 | portal | 17 | 0 |
-| practicas | 0 | 30 |
+| practicas | 30 | 0 |
 | recursos | 31 | 0 |
 | visores | 14 | 0 |
 | windows | 4 | 0 |

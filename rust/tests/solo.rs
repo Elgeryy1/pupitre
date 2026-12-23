@@ -512,6 +512,16 @@ fn claves_de_api_abiertas() -> std::io::Result<()> {
 }
 
 #[test]
+fn moodle() -> std::io::Result<()> {
+    probar("tests/moodle_solo.py")
+}
+
+#[test]
+fn practicas() -> std::io::Result<()> {
+    probar("tests/practicas_solo.py")
+}
+
+#[test]
 fn claves_de_api_caducadas() -> std::io::Result<()> {
     partes("tests/api_claves.py", &["limpieza"])
 }
