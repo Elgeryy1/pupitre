@@ -157,3 +157,8 @@ fn versiones_y_espacio() -> std::io::Result<()> {
 fn estado_del_servidor() -> std::io::Result<()> {
     probar("tests/servidor_solo.py")
 }
+
+#[test]
+fn archivos_de_las_tareas() -> std::io::Result<()> {
+    probar("tests/tareas_archivos.py")
+}

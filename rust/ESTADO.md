@@ -57,20 +57,15 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 ### Rama `g/rust-claude`
 
-**Relevo del 23 de diciembre de 2026, antes de reiniciar el Zephyrus**
+**En curso, 23 de diciembre de 2026.** Cada pieza la escribe un subagente en su copia desde `cdf9771`. Aquí solo entran revisadas y con todas las pruebas pasadas.
 
-Se paró por el reinicio, no por cuota. `f3cb06c` tiene 153 rutas y pasó formato, Clippy y `cargo test --locked` (106 pruebas, 4 de KVM omitidas y sin ejecutar). Lo posterior solo cambia este documento. Los subagentes están cancelados: hay que lanzarlos de nuevo.
-
-| Pieza | Dónde está | Cómo sigue |
-|---|---|---|
-| Archivos y ZIP de las tareas | `g/rust-claude-tareas-archivos` (`2d62bce`), 2 rutas, desde `9e1b712` | Compila, con formato bien, y pasan `tareas` y `archivos_de_las_tareas`. Falta revisarla, pasar Clippy y todas las pruebas, y traerla aquí. Incluye `solo/binario.rs`, el paso común para subir y descargar archivos |
-| Copias de seguridad (10 rutas) | `g/rust-claude-copias` (`b485e69`), desde `f21b1d7` | **No compila.** Están `copias/formato.rs`, `sitios.rs` y `tar.rs`, sin probar. Faltan `copias/mod.rs`, con `atender_copias`, `vigilar_copias` y `cerrar_copias`, las rutas y la prueba. Añade `zstd` |
-| Aula en directo (7 rutas) | Sin empezar | `solo/directo.rs` y `tests/directo_solo.py`: modo, bloquear, soltar, mostrar, no mostrar, canal de avisos y emisión |
-| Conmutador y límites al encender | Sin empezar | `solo/enchufes.rs` y `tests/enchufes_solo.py`: arrancar y vigilar el proceso, reservar puertos al encender y enviar la configuración tras confirmar |
-| Portadas de plantillas | Sin empezar | Después de los archivos de tareas, porque usa `solo/binario.rs` |
-| Copiar y recoger tareas con el agente | Sin empezar | Necesita libvirt |
-
-Orden recomendado: archivos de tareas, copias, y a la vez aula en directo y conmutador.
+| Pieza | Cómo está |
+|---|---|
+| Copias de seguridad (10 rutas) | En curso, a partir de `g/rust-claude-copias` (`b485e69`), que no compila |
+| Aula en directo (7 rutas) | En curso: `solo/directo.rs` y `tests/directo_solo.py` |
+| Conmutador y límites al encender | En curso: `solo/enchufes.rs` y `tests/enchufes_solo.py` |
+| Portadas de plantillas | La siguiente. Usa `solo/binario.rs` |
+| Copiar y recoger tareas con el agente | Necesita libvirt |
 
 Trabajo de Claude en paralelo con `g/rust-solo`, desde `78e183f`. Las cuentas de rutas del resto del documento son de `g/rust-solo`. Aquí se suman las de esta tabla.
 
@@ -81,7 +76,8 @@ Trabajo de Claude en paralelo con `g/rust-solo`, desde `78e183f`. Las cuentas de
 | [Avisos y límites de velocidad](tests/avisos.py) | 5 | Publicar, cambiar, eliminar y marcar como visto con los cuatro roles, destinos, enlaces, fechas y textos no válidos, 250 peticiones con varios datos mal a la vez y las tablas comparadas al final. Límites generales y por categoría, también tras reiniciar. Reversión si falla el registro | Enseñar los avisos en `GET /api/estado`. Aplicar los límites a las máquinas en marcha, que necesita libvirt |
 | [Inscripciones, registro, claves de API y claves SSH](tests/inscripciones.py) | 8 | Cuatro roles, sin sesión y «ver como». Datos no válidos sueltos y combinados, caducidad, máximo de usos con 12 altas a la vez para 3 plazas y freno por dirección y contraseña. Tablas comparadas, reversión y ninguna clave en claro en la base | Lo retoma acceso: entrar con `Authorization` y registrarse con una cuenta externa siguen en 501. Sin probar el alta en una categoría que se está eliminando. Sin entrada SSH no hay conexiones que cortar al quitar una clave |
 | [Ayuda, mensajes y asistencia](tests/aula_solo.py) | 5 | Cuatro roles, codocencia, otra categoría y examen en curso, tablas comparadas y reversión | Avisar a las consolas abiertas y contar las pantallas abiertas en la asistencia. Enseñar ayudas y mensajes en `GET /api/estado` |
-| [Tareas](tests/tareas_solo.py) | 4 | Crear, repartir, editar, añadir, reintentar, recoger, borrar y entregar. 300 altas con varios datos mal a la vez, vencimiento del plazo y copias interrumpidas al arrancar | Copiar y recoger con el agente del invitado: lo pedido se queda en `pendiente`. Subir archivos y descargar el ZIP |
+| [Tareas](tests/tareas_solo.py) | 4 | Crear, repartir, editar, añadir, reintentar, recoger, borrar y entregar. 300 altas con varios datos mal a la vez, vencimiento del plazo y copias interrumpidas al arrancar | Copiar y recoger con el agente del invitado: lo pedido se queda en `pendiente` |
+| [Archivos y ZIP de las tareas](tests/tareas_archivos.py) | 2 | Permisos con todos los papeles, nombres hostiles, ZIP abiertos con sus topes, disco casi lleno, subidas cortadas y simultáneas, caída a medias y limpieza al arrancar. Tablas, archivos y contenido de cada ZIP comparados. Una petición denegada no toca el disco. Tope de descargas en pausa | Prueba real con navegador. Repartir y recoger los archivos en las máquinas |
 | [Redes de prácticas y ficha del escritorio](tests/redes_solo.py) | 9 | Cuatro roles, despliegues ocultos, exámenes, topes de redes, direcciones y conexiones, MAC repetidas y 900 peticiones aleatorias con las tablas comparadas. Se metieron ocho errores a propósito y la prueba los detecta | Arrancar el conmutador y conectar las tarjetas al encender. Límites en caliente. Prueba real |
 | [Despliegues](tests/despliegues.py) | 3 | Crear, las doce acciones y eliminar con los cuatro roles, codocencia y otra categoría. Cupos, mantenimiento, examen, plantilla oculta y docente que ya no lleva el grupo. Tablas comparadas, reversión y borrado a medias que se termina al arrancar. Lo que vuelve de la papelera recupera su sitio o queda suelto igual que en Python | Abrir los enlaces directos, que se crean pero no se atienden en `solo`. Prueba real |
 | [Mudanzas entre cuentas](tests/mudanzas.py) | 6 | Cuatro roles, código caducado o anulado, freno con peticiones simultáneas, 150 combinaciones de límites, tablas comparadas y reversión. Cinco errores metidos a propósito, todos detectados | Lo retoma acceso: preguntar al directorio LDAP y confirmar el correo siguen en 501. Espacio libre al recibir plantillas |
@@ -98,7 +94,7 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 - Al acercarse una reserva de clase, Rust para lo que estorba. Python lo intenta, pero toma la hora antes de calcular a quién parar y con el reloj real no para nada. Con el reloj congelado hacen lo mismo. Falta decidir si se corrige en Python.
 - El registro con clave admite 40 altas simultáneas por dirección y 3 por usuario, y responde 429 por encima. Python las pone en cola. Rust repite además el cupo y los permisos después de cifrar.
 - Claves SSH: no se comprueba que un punto P-521 esté en su curva, y se rechazan los puntos comprimidos P-256 y P-384 y el base64 con caracteres extraños. Un comentario con tilde se rechaza en las dos versiones, y es un fallo.
-- Los plazos de las tareas se revisan cada 30 segundos, y cada 2 en Python. Al borrar una tarea no se retira su carpeta. En un examen no se apuntan las entregas denegadas ni la marca en la grabación.
+- Los plazos de las tareas se revisan cada 30 segundos, y cada 2 en Python. En un examen no se apuntan las entregas denegadas ni la marca en la grabación.
 - `serde_json` lleva `float_roundtrip` para leer los números decimales igual que Python. Sin eso podía cambiar el último decimal de una fecha.
 - Si una operación de redes falla a medias, Rust la revierte entera. Python conserva la red personal recién creada y las conexiones ya hechas.
 - Despliegues: si a una persona no se le puede dar su escritorio, tampoco se le deja la red personal recién creada. Un error de disco anula la petición entera y en Python queda el escritorio en `error`. El mantenimiento se mira antes que los demás límites. Los datos de tipo raro dan 400.
@@ -108,6 +104,7 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 - Las redes sin dueño se limpian cada 30 segundos, y cada 10 minutos en Python. Si no existe la carpeta de los escritorios, se mide el disco donde se crearía.
 - Publicar una plantilla: si falla el motor, Rust responde 500 y lo revierte todo. Python responde 202 y deja el escritorio en `error`. La versión anterior espera en la cola de sobrantes, que Python vacía enseguida.
 - «Abrir» y «convertir» cuentan en la cuota el `disco_gb` pedido aunque el disco salga de la plantilla, como en Python. El alta normal en Rust no lo cuenta.
+- Archivos de las tareas: Rust no abre un ZIP comprimido con bzip2, LZMA o Zstandard. Admite 32 descargas de entregas a la vez y responde 429 por encima.
 
 **Fallos de Python que Rust copia por paridad.** Falta decidir si se corrigen en los dos.
 
