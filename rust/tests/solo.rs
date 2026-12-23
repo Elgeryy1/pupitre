@@ -64,6 +64,11 @@ fn identidades_de_acceso() -> std::io::Result<()> {
 }
 
 #[test]
+fn inscripciones_y_claves() -> std::io::Result<()> {
+    probar("tests/inscripciones.py")
+}
+
+#[test]
 fn cuentas_y_contrasenas() -> std::io::Result<()> {
     probar("tests/personas.py")
 }
