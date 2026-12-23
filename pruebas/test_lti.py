@@ -178,6 +178,20 @@ class Entrada(Caso):
                 self.assertIsNone(await self.quien(c)); self.assertEqual(self.cuentas(), n)
                 self.assertEqual((await self.volver(c, q["state"], self.o.firma.firmar(60, **self.o.datos(self.base, q["nonce"])))).status, 403, "la ficha se gasta aunque falle")
 
+    async def test_mudanza(self):
+        """Con un código, la entrada desde Moodle se queda: si no, el alumno que lo pide entraría como el docente que lo acepta."""
+        c, _ = await self.alta(); q = await self.quien(c); d, doc = await self.docente("nuevo")
+        k = (await self.bien(c, "POST", "acceso/mudanza/salida"))["codigo"]
+        await self.bien(d, "POST", "acceso/mudanza/entrada", dict(codigo=k))
+        c, _ = await self.llegar(); self.assertEqual((await self.quien(c))["id"], q["id"])
+        self.assertEqual([x["persona"] for x in self.p.a.todos("SELECT persona FROM lti_miembros")], [q["id"]])
+        # Con las dos cuentas demostradas sí va con su dueño, pero solo si tienen el mismo rol
+        de = dict(usuario=q["usuario"], clave=CLAVE); self.p.a.poner_clave(q["id"], CLAVE)
+        for rol, tiene in (("docente", q["id"]), ("alumno", doc)):
+            self.p.a.hacer("UPDATE personas SET activa=1 WHERE id=?", q["id"]); self.p.a.hacer("UPDATE personas SET rol=?, mudar=1 WHERE id=?", rol, doc)
+            await self.bien(d, "POST", "acceso/mudanza/anterior", de); self.assertEqual(self.id("10"), tiene)
+        c, _ = await self.llegar(); self.assertEqual((await self.quien(c))["id"], doc)
+
     async def test_no_se_repite(self):
         c = await self.cliente(); _, q, _ = await self.ir(c)
         f = self.o.firma.firmar(60, **self.o.datos(self.base, q["nonce"]))

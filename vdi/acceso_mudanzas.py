@@ -136,6 +136,9 @@ CREATE TABLE IF NOT EXISTS mudanzas(
         with self.transaccion():
             es, ps = self._de_quien(de, a)
             self._mover(de, a, es, ps)
+            if de["rol"] == a["rol"]:
+                for x in self.p.partes:
+                    x.al_unir(de, a)
             self._hecha(a, es, ps, de=de)
             if de["rol"] != "admin":            # vacía y sin uso: que no quede una segunda puerta. Se puede volver a activar
                 self.a.hacer("UPDATE personas SET activa=0 WHERE id=?", de["id"])

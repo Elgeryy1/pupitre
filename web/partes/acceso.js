@@ -241,13 +241,13 @@ ganchos.cuenta.push(() => {
   };
   ver(); return caja;
 });
-const llevar = (conClave) => ventana("Llevar lo mío a otra cuenta", "Se crea un código que vale una hora y una sola vez. Quien lo tenga puede quedarse con tus escritorios y plantillas.", conClave, "Crear código", async (v) => {
+const llevar = (conClave) => ventana("Llevar lo mío a otra cuenta", "Se crea un código que vale una hora y una sola vez. Quien lo tenga puede quedarse con tus escritorios y plantillas. Tus claves SSH y tu entrada desde Moodle se quedan en esta cuenta.", conClave, "Crear código", async (v) => {
   const r = await api("acceso/mudanza/salida", "POST", v);
   setTimeout(() => { dialogoFijo("Ya lo he copiado", "Código para la otra cuenta", h("p", {}, largo(r.codigo)), h("p", { class: "tenue" }, "Cópialo y apaga tus escritorios. Después entra con la otra cuenta y pulsa «Traer» en «Mi cuenta»."), h("div", { class: "fila pie" })); }, 50);
 });
 const traer = () => ventana("Traer lo de otra cuenta", "Escribe el código que has creado desde la otra cuenta.", [["codigo", "Código", { autocomplete: "off", autocapitalize: "none", maxlength: 60 }]], "Seguir", async ({ codigo }) => {
   const r = await api("acceso/mudanza/mirar", "POST", { codigo }), n = r.escritorios.length + r.plantillas.length;
-  setTimeout(() => confirmar("Traer a esta cuenta", n ? `De ${r.nombre} (${r.usuario}) pasará a ser tuyo: ${[...r.escritorios, ...r.plantillas.map((p) => `plantilla ${p}`)].join(", ")}.` : `La cuenta de ${r.nombre} no tiene escritorios ni plantillas. Se pasará lo demás, si lo hay.`, "Traer", () => intentar(() => api("acceso/mudanza/entrada", "POST", { codigo }), "Hecho. Ya está en tu cuenta.")), 50);
+  setTimeout(() => confirmar("Traer a esta cuenta", (n ? `De ${r.nombre} (${r.usuario}) pasará a ser tuyo: ${[...r.escritorios, ...r.plantillas.map((p) => `plantilla ${p}`)].join(", ")}.` : `La cuenta de ${r.nombre} no tiene escritorios ni plantillas. Se pasará lo demás, si lo hay.`) + " Sus claves SSH y su entrada desde Moodle no pasan.", "Traer", () => intentar(() => api("acceso/mudanza/entrada", "POST", { codigo }), "Hecho. Ya está en tu cuenta.")), 50);
 });
 ganchos.persona.push((p) => [["Correo y cuentas externas", async () => {
   const d = await api("acceso/personas/" + p.id).catch((e) => avisar(e.message, true)); if (!d) return;
