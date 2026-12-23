@@ -133,6 +133,8 @@ async def probar(datos):
             await probar_emision(base, app[portal.PORTAL], c, nativo)
             from miniatura import probar_miniatura
             await probar_miniatura(base, app[portal.PORTAL], c)
+            from consultas import comprobar
+            await comprobar(base,srv,app[portal.PORTAL])
             assert (await c.get(base+"/api/estado")).status == 200
             assert (await c.get(base+"/api/eco", headers={"Upgrade":"websocket","Connection":"Upgrade","Origin":"http://otro.test"})).status == 403
             async with c.ws_connect(base+"/api/eco", origin=base, protocols=["binary"]) as ws:

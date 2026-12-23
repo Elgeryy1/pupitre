@@ -10,11 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(super) const ESQUEMA: i64 = 5;
 
-#[derive(Clone, Copy)]
-enum Consulta {
-    Sesion,
-    Docentes,
-}
+mod consultas;
+use consultas::Consulta;
 
 fn sha256(texto: &str) -> String {
     use std::fmt::Write;
@@ -59,11 +56,11 @@ pub async fn atender(r: &Peticion, base: &Path) -> Option<Respuesta> {
     {
         return None;
     }
-    let consulta = match r.uri().path() {
-        "/api/acceso/sesion" => Consulta::Sesion,
-        "/api/docentes" => Consulta::Docentes,
-        _ => return None,
-    };
+    let consulta = consultas::ruta(r.uri().path())?;
+    if r.method() == Method::HEAD && matches!(consulta, Consulta::Almacenaje) {
+        // Esta parte de Python registra GET sin añadir HEAD.
+        return None;
+    }
     let cab = |k: &str| r.headers().get(k)?.to_str().ok();
     if matches!(cab("sec-fetch-site"), Some("same-site" | "cross-site"))
         && cab("sec-fetch-mode") != Some("navigate")
@@ -183,7 +180,9 @@ fn leer(ruta: &Path, huella: &str, consulta: Consulta) -> Result<Option<Respuest
             "Cambia antes tu contraseña.",
         )));
     }
-    if revisar {
+    let previa = matches!(consulta, Consulta::Condiciones);
+    let mut falta = false;
+    if revisar || previa && p.rol != Rol::Admin {
         let condiciones = ajuste(&bd, "condiciones")?;
         let pendiente = if condiciones["activas"] == true
             && c.condiciones < condiciones["version"].as_i64().ok_or("Versión no válida")?
@@ -197,12 +196,16 @@ fn leer(ruta: &Path, huella: &str, consulta: Consulta) -> Result<Option<Respuest
         } else {
             ""
         };
-        if !pendiente.is_empty() {
+        falta = !pendiente.is_empty();
+        if falta && !previa {
             return Ok(Some(json_respuesta(
                 StatusCode::FORBIDDEN,
                 json!({"error":"Hay algo que debes aceptar en el portal antes de seguir.","pendiente":pendiente}),
             )));
         }
+    }
+    if !p.al_menos(consulta.rol()) {
+        return Ok(Some(error(StatusCode::FORBIDDEN, "No tienes permiso.")));
     }
     let dato = match consulta {
         Consulta::Sesion => {
@@ -211,16 +214,16 @@ fn leer(ruta: &Path, huella: &str, consulta: Consulta) -> Result<Option<Respuest
             json!({"quedan":(c.caduca-ahora) as u64,"fin":(fin.unwrap_or(c.caduca)-ahora) as u64,
                 "inactiva":if fin.is_some(){minutos.saturating_mul(60)}else{0},"renovable":fin.is_some() && !c.externa})
         }
-        Consulta::Docentes => {
-            if !p.al_menos(Rol::Docente) {
-                return Ok(Some(error(StatusCode::FORBIDDEN, "No tienes permiso.")));
-            }
-            let mut s=bd.prepare("SELECT id,nombre,grupo FROM personas WHERE rol<>'alumno' AND activa=1 AND id<>? AND (? OR categoria=?) ORDER BY nombre")?;
-            let lista=s.query_map(params![p.id,p.rol==Rol::Admin,p.categoria],|f|{
-                Ok(json!({"id":f.get::<_,i64>(0)?,"nombre":f.get::<_,String>(1)?,"grupo":f.get::<_,String>(2)?}))
-            })?.collect::<rusqlite::Result<Vec<_>>>()?;
-            Value::Array(lista)
+        Consulta::Condiciones => {
+            let x = ajuste(&bd, "condiciones")?;
+            let texto = if x["activas"] == true {
+                x["texto"].as_str().ok_or("Falta el texto.")?
+            } else {
+                ""
+            };
+            json!({"texto":texto,"version":x["version"].as_i64().unwrap_or_default(),"pendiente":falta})
         }
+        otra => return consultas::responder(&bd, p, otra, ahora).map(Some),
     };
     Ok(Some(json_respuesta(StatusCode::OK, dato)))
 }
