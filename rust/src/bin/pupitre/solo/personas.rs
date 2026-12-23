@@ -11,6 +11,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         ["personas"] => Ruta::nueva(Rol::Gestor, alta).temporal(),
         ["personas", "claves"] => Ruta::nueva(Rol::Docente, pedir).en_persona(),
         ["cuotas"] => Ruta::nueva(Rol::Gestor, cuotas::guardar),
+        ["conservacion"] => Ruta::nueva(Rol::Admin, conservar),
         ["personas", id]
             if (1..=12).contains(&id.len()) && id.bytes().all(|x| x.is_ascii_digit()) =>
         {
@@ -461,4 +462,36 @@ fn pedir(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         json!({"hechos":n,"externas":externas}),
         (n > 0).then(|| format!("{verbo} una contraseña nueva {quien}{n} {cuentas}")),
     ))
+}
+
+fn conservar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    let d = c.datos;
+    let dias = |k: &str| d[k].as_i64().filter(|v| (7..=3650).contains(v));
+    let (Some(acciones), Some(entradas), Some(uso), Some(3)) = (
+        dias("acciones"),
+        dias("entradas"),
+        dias("uso"),
+        d.as_object().map(|o| o.len()),
+    ) else {
+        return Ok(mal("Pon entre 7 y 3650 días en cada apartado."));
+    };
+    c.bd.execute("INSERT INTO ajustes(clave,valor) VALUES('conservacion',?) ON CONFLICT(clave) DO UPDATE SET valor=excluded.valor",[d.to_string()])?;
+    c.bd.execute("DELETE FROM sesiones WHERE caduca<?", [c.ahora])?;
+    for (tabla, id, condicion, plazo) in [
+        ("registro", "id", "cuando<?", acciones),
+        ("accesos", "n", "desde<? AND huella IS NULL", entradas),
+        ("usos", "n", "hasta<? AND abierto=0", uso),
+    ] {
+        c.bd.execute(
+            &format!("DELETE FROM {tabla} WHERE {condicion}"),
+            [c.ahora - (plazo * 86400) as f64],
+        )?;
+        c.bd.execute(
+            &format!("DELETE FROM {tabla} WHERE {id}<=(SELECT MAX({id}) FROM {tabla})-300000"),
+            [],
+        )?;
+    }
+    Ok(Cambio::bien(&format!(
+        "Conserva las acciones {acciones} días, las entradas {entradas} y el uso {uso}"
+    )))
 }

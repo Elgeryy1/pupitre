@@ -66,12 +66,47 @@ async def prueba(cliente):
             await igual(cliente,original,base,sesiones,"admin","GET","cuotas?ambito=grupo&clave=general/A",estado=200)
 
 
+def historial(a):
+    a.hacer("INSERT INTO registro(cuando,quien,que) VALUES(1,'x','Muy viejo')")
+    for n in (10,300010):
+        a.hacer("INSERT INTO registro(id,cuando,quien,que) VALUES(?,unixepoch(),'x','Por tope')",n)
+    a.hacer("UPDATE accesos SET desde=1 WHERE persona=4")
+    a.hacer("INSERT INTO accesos(persona,usuario,nombre,rol,grupo,categoria,desde,hasta) VALUES(4,'a','A','alumno','A','general',1,2)")
+    for abierto in (0,1):
+        a.hacer("INSERT INTO usos(escritorio,titulo,persona,usuario,nombre,rol,grupo,categoria,ram,cpu,desde,hasta,abierto) VALUES('e','E',4,'a','A','alumno','A','general',1024,1,1,2,?)",abierto)
+    a.hacer("INSERT INTO sesiones(huella,persona,caduca) VALUES('caducada',4,1)")
+
+
+async def conservar(cliente):
+    async with portales(historial) as (a,original,datos,sesiones):
+        dias=dict(acciones=7,entradas=30,uso=3650)
+        async with rust(datos) as base:
+            await igual(cliente,original,base,sesiones,"gestor","POST","conservacion",dias,403)
+            for d in ({},dict(dias,uso=3651),dict(dias,entradas=True),dict(dias,acciones=6),dict(dias,otro=30)):
+                await igual(cliente,original,base,sesiones,"admin","POST","conservacion",d,400)
+            await igual(cliente,original,base,sesiones,"admin","POST","conservacion",dias,200)
+        async with rust(datos) as base:
+            await igual(cliente,original,base,sesiones,"alumno","GET","cuota",estado=200)
+        with closing(sqlite3.connect(datos/"portal.db")) as db:
+            assert registro(db)==registro(a.db)
+            assert not db.execute("SELECT id FROM registro WHERE cuando=1").fetchall()
+            assert db.execute("SELECT id FROM registro WHERE que='Por tope'").fetchall()==[(300010,)]
+            assert db.execute("SELECT abierto FROM usos").fetchall()==[(1,)]
+            assert db.execute("SELECT huella IS NULL FROM accesos WHERE desde=1").fetchall()==[(0,)]
+            assert not db.execute("SELECT persona FROM sesiones WHERE caduca=1").fetchall()
+
+
 async def fallo(cliente):
-    async with portales(preparar) as (a,original,datos,sesiones):
+    def inicio(a):
+        preparar(a)
+        historial(a)
+    async with portales(inicio) as (a,original,datos,sesiones):
         with closing(sqlite3.connect(datos/"portal.db")) as db:
             db.executescript("CREATE TRIGGER rechazo BEFORE INSERT ON registro BEGIN SELECT RAISE(ABORT,'fallo'); END")
         async with rust(datos) as base:
             h={"Origin":base,"Cookie":"vdi_sesion="+sesiones["gestor"]}
+            async with cliente.post(base+"/api/conservacion",headers=dict(h,Cookie="vdi_sesion="+sesiones["admin"]),json=dict(acciones=7,entradas=7,uso=7)) as r:
+                assert r.status==500
             for ruta,d in [("personas/claves",dict(a="todos",ya=True)),("personas/4/sesiones",{}),
                            ("cuotas",dict(ambito="grupo",clave="general/A",cuota=dict(cpu=1),limite=dict(personas=1)))]:
                 async with cliente.post(base+"/api/"+ruta,headers=h,json=d) as r:
@@ -80,6 +115,7 @@ async def fallo(cliente):
             await igual(cliente,original,base,sesiones,"alumno","GET","cuota",estado=200)
             await igual(cliente,original,base,sesiones,"gestor","GET","cuotas?ambito=grupo&clave=general/A",estado=200)
         with closing(sqlite3.connect(datos/"portal.db")) as db:
+            assert db.execute("SELECT COUNT(*) FROM usos").fetchone()==(2,)
             assert not db.execute("SELECT id FROM personas WHERE motivo_clave='pedida'").fetchall()
             assert registro(db)==registro(a.db)
 
@@ -87,6 +123,7 @@ async def fallo(cliente):
 async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
         await prueba(cliente)
+        await conservar(cliente)
         await fallo(cliente)
 
 
