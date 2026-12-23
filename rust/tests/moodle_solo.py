@@ -422,7 +422,7 @@ async def ataques(cliente):
         mal=[lambda n,d:jwt.encode(d,otra.k,algorithm="RS256",headers={"kid":firmas(n).jwk["kid"]}),cambiada,lambda n,d:jwt.encode(d,otra.k,algorithm="RS256",headers={"kid":"nueva","jwk":otra.jwk,"jku":x.o[n].url+"/mod/lti/certs.php"}),
              lambda n,d:cab(n,"none")+"."+cuerpo(d)+".",lambda n,d:cab(n,"None")+"."+cuerpo(d)+".",lambda n,d:hs(n,d,firmas(n).publica.encode()),lambda n,d:hs(n,d,firmas(n).jwk["n"].encode()),
              lambda n,d:jwt.encode(d,firmas(n).k,algorithm="RS512",headers={"kid":firmas(n).jwk["kid"]}),lambda n,d:"a.b.c",lambda n,d:"",lambda n,d:None]
-        cambios=[{"iss":"https://moodle.malo.test"},{"aud":"otro"},{"aud":[CLIENTE,"otro"]},{"nonce":"repetido"},{"nonce":None},{"iat":ya-400,"exp":ya-300},{"iat":ya+900,"exp":ya+960},{"iat":ya-4000,"exp":ya+9000},{lti.CLAIM+"deployment_id":"4"},{lti.CLAIM+"deployment_id":None},
+        cambios=[{"iss":"https://moodle.malo.test"},{"aud":"otro"},{"aud":[CLIENTE,"otro"]},{"aud":[CLIENTE,"otro"],"azp":CLIENTE},{"azp":"otro"},{"nonce":"repetido"},{"nonce":None},{"iat":ya-400,"exp":ya-300},{"iat":ya+900,"exp":ya+960},{"iat":ya-4000,"exp":ya+9000},{lti.CLAIM+"deployment_id":"4"},{lti.CLAIM+"deployment_id":None},
             {"sub":""},{"sub":5},{"sub":"a"*300},{lti.CLAIM+"version":"1.1"},{lti.CLAIM+"message_type":"LtiSubmissionReviewRequest"},{lti.CLAIM+"target_link_uri":"https://malo.test/"},{lti.CLAIM+"target_link_uri":FUERA+"@malo.test/"},{lti.CLAIM+"roles":ADMIN},
             {lti.CLAIM+"roles":["admin","Administrator",lti.PAPEL+"Administrator","Instructor2"]},{lti.CLAIM+"roles":"x"+DOCENTE},{lti.CLAIM+"roles":None},{lti.CLAIM+"context":None},{lti.CLAIM+"context":[]},{lti.CLAIM+"resource_link":{}}]
         mal+=[(lambda y:lambda n,d:firmas(n).firmar(60,**{**d,**y}))(y) for y in cambios]
@@ -647,6 +647,12 @@ async def notas(cliente):
         async def pon(nota,com="",publicar=True,quien=pau,p=i,estado=200):
             await x.api(quien,"POST",r+"/notas",dict(publicar=publicar,notas=[dict(persona=p,nota=nota,comentario=com)]),estado)
             await llega()
+        # Docente en el portal y alumno en ese curso: no lleva sus notas
+        await x.llegar(sub="20",curso="6",enlace="90")
+        ajena=str(x.a.uno("SELECT id FROM lti_actividades WHERE enlace='90'")["id"])
+        await x.api(pau,"GET","lti/actividades/"+ajena,estado=404)
+        await x.api(pau,"GET","lti/actividades",estado=200)
+        await x.api(pau,"POST",f"lti/actividades/{ajena}/notas",dict(publicar=True,notas=[dict(persona=x.id("20"),nota=10)]),404)
         for rol in (None,*TODOS,ana):
             for m,ruta,d in (("GET","lti/actividades",None),("GET",r,None),("POST",r+"/notas",dict(notas=[dict(persona=i,nota=1)])),("POST",r+"/reintentar",{}),("GET","lti/actividades/999",None),("GET","estado",None)):
                 if ruta=="estado":
@@ -654,6 +660,12 @@ async def notas(cliente):
                     x.iguales([y.get("moodle") for y in l],(rol,"estado"))
                 else:
                     await x.api(rol,m,ruta,d)
+        # Gestión de otra categoría
+        await x.ambos("UPDATE personas SET categoria='otra' WHERE rol='gestor'")
+        await x.api("gestor","GET",r,estado=404)
+        await x.api("gestor","GET","lti/actividades",estado=200)
+        await x.api("gestor","POST",r+"/notas",dict(publicar=True,notas=[dict(persona=i,nota=1)]),404)
+        await x.ambos("UPDATE personas SET categoria='general' WHERE rol='gestor'")
         # Administración viendo el portal como otra persona: puede lo de esa persona y nada más
         for p in (x.id("20"),i,x.id("22")):
             c=Navegador()
