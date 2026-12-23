@@ -1,5 +1,6 @@
 //! Entrada HTTP de Pupitre. El destino siempre es el proceso local de Python.
 mod archivos;
+mod motor;
 mod proxy;
 mod sesion;
 
@@ -64,6 +65,12 @@ async fn atender(r: Peticion, ip: SocketAddr, p: &Portal) -> Result<Respuesta, I
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Error> {
+    if let Some(orden) = env::args().nth(1) {
+        return match orden.as_str() {
+            "motor" => motor::consultar(env::args().skip(2).collect()),
+            _ => Err("Orden no válida.".into()),
+        };
+    }
     let escucha = env::var("VDI_ESCUCHA").unwrap_or_else(|_| "127.0.0.1".into());
     let puerto = env::var("VDI_PUERTO")
         .unwrap_or_else(|_| "8088".into())

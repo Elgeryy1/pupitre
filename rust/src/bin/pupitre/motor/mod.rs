@@ -1,0 +1,187 @@
+//! Diagnóstico local. Nunca se usa la conexión predeterminada del equipo.
+mod libvirt;
+use super::Error;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
+use virt::{connect::Connect, domain::Domain, sys};
+use xmltree::Element;
+
+const URI: &str = "test:///default";
+
+struct Aviso {
+    uuid: String,
+    nombre: String,
+    que: u32,
+    detalle: u32,
+}
+type Finales = BTreeMap<String, bool>;
+fn anotar(finales: &mut Finales, prefijo: &str, a: Aviso) {
+    if a.que == sys::VIR_DOMAIN_EVENT_STARTED {
+        finales.remove(&a.uuid);
+    } else if a.que == sys::VIR_DOMAIN_EVENT_STOPPED && a.nombre.starts_with(&format!("{prefijo}-"))
+    {
+        finales.insert(
+            a.uuid,
+            matches!(
+                a.detalle,
+                sys::VIR_DOMAIN_EVENT_STOPPED_SHUTDOWN | sys::VIR_DOMAIN_EVENT_STOPPED_DESTROYED
+            ),
+        );
+    }
+}
+
+struct Datos {
+    uuid: String,
+    nombre: String,
+    gasto: u64,
+    real: u64,
+    ram: u64,
+}
+#[derive(Default)]
+struct Medidas(BTreeMap<String, (Duration, u64, Option<f64>)>);
+impl Medidas {
+    fn cpu(&mut self, uuid: &str, ahora: Duration, gasto: u64) -> Option<f64> {
+        let mut uso = None;
+        if let Some(&(antes, anterior, ultimo)) = self.0.get(uuid) {
+            let tramo = ahora.saturating_sub(antes).as_secs_f64();
+            if tramo < 1.0 {
+                return ultimo;
+            }
+            let porcentaje = gasto.saturating_sub(anterior) as f64 / 1e9 / tramo * 100.;
+            uso = Some((porcentaje * 10.).round_ties_even() / 10.);
+        }
+        self.0.insert(uuid.to_owned(), (ahora, gasto, uso));
+        uso
+    }
+    fn maquinas(
+        &mut self,
+        datos: Vec<Datos>,
+        ahora: Duration,
+        propias: &BTreeSet<String>,
+        prefijo: &str,
+    ) -> Value {
+        let mut lista = Vec::new();
+        let (mut cuantas, mut ram) = (0, 0u64);
+        for d in datos {
+            if propias.contains(&d.uuid) {
+                let cpu = self.cpu(&d.uuid, ahora, d.gasto);
+                lista.push(json!({"uuid":d.uuid,"cpu":cpu,"real":d.real}));
+            } else if !d.nombre.starts_with(&format!("{prefijo}-prueba-")) {
+                cuantas += 1;
+                ram = ram.saturating_add(d.ram);
+            }
+        }
+        self.0
+            .retain(|_, v| ahora.saturating_sub(v.0) < Duration::from_secs(120));
+        lista.sort_by(|x, y| {
+            y["cpu"]
+                .as_f64()
+                .unwrap_or_default()
+                .total_cmp(&x["cpu"].as_f64().unwrap_or_default())
+        });
+        json!({"maquinas":lista,"ajenas":{"cuantas":cuantas,"ram":ram}})
+    }
+}
+
+fn dominio(c: &Connect, uuid: &str) -> Result<Option<Domain>, Error> {
+    match c.lookup_domain_by_uuid_string(uuid) {
+        Ok(d) => Ok(Some(d)),
+        Err(e) if e.code().to_raw() == sys::VIR_ERR_NO_DOMAIN => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn pantallas(xml: &str) -> Result<Vec<String>, Error> {
+    let raiz = Element::parse(xml.as_bytes())?;
+    let dispositivos = raiz
+        .get_child("devices")
+        .ok_or("Faltan los dispositivos.")?;
+    dispositivos
+        .children
+        .iter()
+        .filter_map(|x| x.as_element())
+        .filter(|x| x.name == "graphics")
+        .map(|x| {
+            x.attributes
+                .get("type")
+                .cloned()
+                .ok_or_else(|| "Pantalla sin tipo.".into())
+        })
+        .collect()
+}
+
+fn consultar_estado(
+    c: &Connect,
+    medidas: &mut Medidas,
+    ahora: Duration,
+    finales: &Finales,
+    prefijo: &str,
+) -> Result<Value, Error> {
+    let mut activas = BTreeSet::new();
+    let mut pausadas = BTreeSet::new();
+    let mut estados = BTreeMap::new();
+    for d in c.list_all_domains(0)? {
+        let u = d.uuid_string()?;
+        let (estado, motivo) = libvirt::estado(&d)?;
+        if d.is_active()? {
+            activas.insert(u.clone());
+        }
+        if (estado, motivo) == (sys::VIR_DOMAIN_PAUSED, sys::VIR_DOMAIN_PAUSED_IOERROR) {
+            pausadas.insert(u.clone());
+        }
+        estados.insert(
+            u,
+            json!({"estado":estado,"motivo":motivo,"pantallas":pantallas(&d.xml_desc(0)?)?}),
+        );
+    }
+    // El diagnóstico contiene solo los dominios del controlador de prueba.
+    let uso = medidas.maquinas(libvirt::uso(c)?, ahora, &activas, prefijo);
+    Ok(
+        json!({"dominios":estados,"en_marcha":activas,"congeladas":pausadas,"finales":finales,"uso":uso}),
+    )
+}
+
+pub fn consultar(args: Vec<String>) -> Result<(), Error> {
+    let segundos = match args.as_slice() {
+        [] => 0,
+        [s] => s.parse::<u16>()?,
+        [op, _] if op == "pantalla" => 0,
+        _ => return Err("Uso: pupitre motor [segundos] o pupitre motor pantalla UUID".into()),
+    };
+    let prefijo = std::env::var("VDI_PREFIJO").unwrap_or_else(|_| "vdi".into());
+    libvirt::preparar()?;
+    let c = Connect::open_read_only(Some(URI))?;
+    if c.uri()? != URI {
+        return Err("El controlador de pruebas no está disponible.".into());
+    }
+    if let [_, uuid] = args.as_slice() {
+        let d = dominio(&c, uuid)?.ok_or("El escritorio está apagado.")?;
+        let _pantalla = libvirt::pantalla(&d, 0)?;
+        println!("Pantalla disponible.");
+        return Ok(());
+    }
+    let escucha = libvirt::escuchar(&c)?;
+    let inicio = Instant::now();
+    let mut finales = Finales::new();
+    let mut medidas = Medidas::default();
+    for i in 0..=segundos {
+        while inicio.elapsed() < Duration::from_secs(i.into()) {
+            escucha.esperar()?;
+        }
+        for a in escucha.avisos.try_iter() {
+            anotar(&mut finales, &prefijo, a);
+        }
+        if !c.is_alive()? {
+            return Err("Se ha perdido la conexión de prueba.".into());
+        }
+        println!(
+            "{}",
+            consultar_estado(&c, &mut medidas, inicio.elapsed(), &finales, &prefijo)?
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod pruebas;
