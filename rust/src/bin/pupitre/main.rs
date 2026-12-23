@@ -109,9 +109,17 @@ async fn main() -> Result<(), Error> {
                 .parse()?,
             base,
         },
-        Some(Some("solo")) => Modo::Solo(Arc::new(solo::PortalSolo::abrir(
-            &base.ok_or("Falta VDI_DATOS para el modo solo.")?,
-        )?)),
+        Some(Some("solo")) => {
+            if !escucha
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+            {
+                return Err("El modo solo requiere una dirección de bucle local.".into());
+            }
+            Modo::Solo(Arc::new(solo::PortalSolo::abrir(
+                &base.ok_or("Falta VDI_DATOS para el modo solo.")?,
+            )?))
+        }
         _ => return Err("PUPITRE_MODO debe ser delante o solo.".into()),
     };
     let servidor = TcpListener::bind((escucha.as_str(), puerto)).await?;

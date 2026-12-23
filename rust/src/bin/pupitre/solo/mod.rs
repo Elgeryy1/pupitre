@@ -103,6 +103,28 @@ fn origen(r: &Peticion) -> bool {
     cab("origin") == Some(format!("http://{host}").as_str())
 }
 
+fn cerrar(bd: &Connection, huella: &str) -> Result<Respuesta, Error> {
+    if !huella.is_empty() {
+        let externa: bool = bd.query_row(
+            "SELECT EXISTS(SELECT 1 FROM plazos WHERE huella=? AND salida IS NOT NULL)",
+            [huella],
+            |r| r.get(0),
+        )?;
+        if externa {
+            return Ok(pendiente());
+        }
+        bd.execute("DELETE FROM sesiones WHERE huella=?", [huella])?;
+    }
+    let mut res = sesion::json_respuesta(StatusCode::OK, json!({"ok":true}));
+    res.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_static(
+            r#"vdi_sesion=""; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/"#,
+        ),
+    );
+    Ok(res)
+}
+
 fn anotar(c: &Contexto<'_>, mensaje: &str) -> Result<(), Error> {
     let n=c.bd.execute("INSERT INTO registro(cuando,quien,que,persona,rol,categoria)
         SELECT ?1,p.usuario,?2 || CASE WHEN s.huella IS NULL THEN '' ELSE ' (viendo como '||q.usuario||')' END,p.id,p.rol,p.categoria
@@ -133,7 +155,18 @@ impl PortalSolo {
         llave.try_lock().map_err(
             |_| "Ya hay otro portal en marcha con estos datos. Para ese antes de iniciar este.",
         )?;
-        let bd = Escritor::conectar(base, &["ajustes", "registro"], true)?;
+        let bd = Escritor::conectar(
+            base,
+            &[
+                "ajustes",
+                "registro",
+                "sesiones",
+                "suplencias",
+                "plazos",
+                "accesos",
+            ],
+            true,
+        )?;
         let discos =
             bd.0.prepare("SELECT volumen FROM plantillas UNION SELECT volumen FROM escritorios")?
                 .query_map([], |r| r.get(0))?
@@ -149,7 +182,10 @@ impl PortalSolo {
         let metodo = r.method().clone();
         let uri = r.uri().clone();
         let Some(api) = uri.path().strip_prefix("/api/") else {
-            return pendiente();
+            return match uri.path() {
+                "/raiz.crt" | "/enlace" | "/moodle/entrar" | "/ver" | "/rdp" => pendiente(),
+                _ => error(StatusCode::NOT_FOUND, "No se encuentra la página."),
+            };
         };
         let camino = api.split('/').collect::<Vec<_>>();
         let lectura = matches!(metodo, Method::GET | Method::HEAD);
@@ -159,7 +195,9 @@ impl PortalSolo {
             None
         };
         let cambio = ruta(&metodo, &camino);
-        if consulta.is_none() && cambio.is_none()
+        let yo = lectura && api == "yo";
+        let salir = metodo == Method::POST && api == "salir";
+        if !yo && !salir && consulta.is_none() && cambio.is_none()
             || r.headers().contains_key(header::UPGRADE)
             || r.headers().contains_key(header::AUTHORIZATION)
         {
@@ -178,11 +216,13 @@ impl PortalSolo {
         {
             return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Petición no válida.");
         }
-        let Some(f) = sesion::ficha(r.headers()) else {
-            return error(StatusCode::UNAUTHORIZED, "Entra con tu cuenta.");
+        let cabeceras = yo.then(|| r.headers().clone());
+        let huella = match sesion::ficha(r.headers()) {
+            Some(f) => sesion::sha256(f),
+            None if yo || salir => String::new(),
+            None => return error(StatusCode::UNAUTHORIZED, "Entra con tu cuenta."),
         };
-        let huella = sesion::sha256(f);
-        let datos = if metodo == Method::POST {
+        let datos = if metodo == Method::POST && !salir {
             let cuerpo = http_body_util::Limited::new(r.into_body(), 256 * 1024);
             match tokio::time::timeout(Duration::from_secs(30), cuerpo.collect()).await {
                 Ok(Ok(b)) => serde_json::from_slice::<Value>(&b.to_bytes())
@@ -210,6 +250,12 @@ impl PortalSolo {
                 .estado
                 .lock()
                 .map_err(|_| "El portal necesita reiniciarse.")?;
+            if let Some(h) = cabeceras {
+                return Ok(sesion::consultas::yo(&estado.bd.0, &h)?.unwrap_or_else(pendiente));
+            }
+            if salir {
+                return estado.bd.a_la_vez(|bd| cerrar(bd, &huella));
+            }
             if let Some(q) = consulta {
                 return Ok(sesion::consultar(&estado.bd.0, &huella, q)?.unwrap_or_else(pendiente));
             }

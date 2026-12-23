@@ -43,22 +43,46 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 ## Para seguir
 
-Parada para pasar el trabajo a Ubuntu. La última pieza integrada en `g/rust` es `1965908` (horarios, tareas, entregas y recibos). Las 65 pruebas de Cargo, formato y clippy pasaron en Ubuntu WSL y el flujo Rust de GitHub quedó en verde. Las 26 consultas por sesión incluyen las de sesión y docentes. No se ha usado el servidor ni se han probado máquinas reales.
+Trabajo retomado en Ubuntu 26.04. La última pieza integrada en `g/rust` es `1965908` (horarios, tareas, entregas y recibos). Las 65 pruebas de Cargo, formato y clippy pasaron en Ubuntu WSL y el flujo Rust de GitHub quedó en verde. Las 26 consultas por sesión incluyen las de sesión y docentes. No se ha usado el servidor ni se han probado máquinas reales.
 
 | Responsable | Rama | Estado al parar |
 |---|---|---|
 | Coordinación | `g/rust` | Entrada HTTP y WebSocket delante de Python. Rust consulta, Python es el único escritor y el único que migra. El modo independiente todavía no se ha integrado. |
-| Coordinación | `g/rust-solo` | A medias. Base común, exclusión, permisos, transacción con registro, motor simulado y una escritura de ejemplo, POST /api/festivos. Falta revisar la base común, separar los archivos por agente y medir las pruebas HTTP originales. |
+| Coordinación | `g/rust-solo` | A medias. Base común, motor simulado, POST /api/festivos, GET /api/yo y POST /api/salir. Faltan la entrada por contraseña y el reparto de archivos. |
 | Agente 1 | Sin iniciar. Rama prevista `g/rust-personas` | Personas, categorías, grupos, cuentas, sesiones, claves y ajustes. Luego despliegues, tareas, entregas y prácticas. |
 | Agente 2 | Sin iniciar. Rama prevista `g/rust-motor` | Motor, plantillas, escritorios, discos, papelera y puntos. Después redes, recursos, reservas y horarios. |
 | Agente 3 | Sin iniciar. Rama prevista `g/rust-aula` | Aula, consolas y visores. Después exámenes y grabación. |
 | Sin asignar | Sin rama | Al final Moodle, asistente, copias y actualización. También queda pendiente documentar la equivalencia de HTTPS. |
 
-No se llegaron a lanzar agentes ni a crear sus worktrees. La solicitud 6 de `siguiente` estaba abierta al preparar este relevo. El tablón atribuye el fallo de `test_programado` al aviso 409 al devolver la red de un examen anulado. No se ha reproducido aquí. Comprobar la solicitud y, cuando esté unida, traer `siguiente` por merge y actualizar la referencia. No se han ejecutado las pruebas HTTP originales de `pruebas/test_*.py` contra Rust. Hay cero resultados medidos y se desconoce cuántas requieren el portal Python en el proceso. Las comparaciones propias de `rust/tests/` se cuentan por separado. Falta inventariar las rutas pendientes por parte.
+La [solicitud 6](https://github.com/Elgeryy1/pupitre/pull/6) sigue abierta. Cuando se una, traer `siguiente` por merge y actualizar la referencia. No se han creado otras ramas ni directorios de trabajo para los agentes.
 
-**Siguiente paso en Ubuntu.** Leer el tablón, comprobar las dos ramas y repetir en `rust/` de `g/rust-solo` las órdenes `cargo fmt --check`, `cargo clippy -- -D warnings` y `cargo test`. La prueba `cargo test --test solo` crea dos bases temporales y puertos libres. Compara los cuatro roles y la falta de sesión, simula un fallo al registrar y comprueba la reversión. La ejecución directa de `tests/solo.py` pasó tras comparar las filas SQLite como tuplas en ambos lados. En la copia con los cambios de `g/rust-solo` pasaron formato, clippy y las 67 pruebas locales de Cargo, sin fallos pendientes en esa batería. Revisar la respuesta 501 en rutas pendientes y completar el arranque autónomo desde una copia de pruebas antes de repartir las piezas. Nunca marcar datos reales.
+**Siguiente paso en Ubuntu.** Resolver la dependencia de scrypt para POST /api/entrar. Conservar el freno de intentos, comprobar la contraseña fuera de la transacción y renovar la ficha, los plazos y el historial juntos. Probar desde una copia sin sesiones. Quedan pendientes el primer acceso, la salida a través de proveedores y el correo que depende de información en memoria. Antes de repartir las piezas, separar sus rutas y repetir las pruebas.
 
-El modo por defecto es `delante`. En la rama de trabajo, `PUPITRE_MODO=solo` requiere `VDI_DATOS`, la marca SQLite `application_id=0x50555054`, esquema 5, WAL, el bloqueo de Python `.en-uso` y la conexión exclusiva. No arranca Python ni delega peticiones. El ejemplo usa sesiones creadas previamente en la base de prueba. Faltan la entrada autónoma y las demás escrituras. No hay migraciones en Rust.
+El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo` requiere una IP de bucle local, `VDI_DATOS`, la marca SQLite `application_id=0x50555054`, esquema 5, WAL, el bloqueo de Python `.en-uso` y la conexión exclusiva. No arranca Python ni delega peticiones. Solo Python migra. Nunca marcar datos reales.
+
+**Pruebas de la rama.** En Ubuntu 26.04 pasaron formato, Clippy y las 68 pruebas de Cargo con motor simulado. Desde `rust/`, ejecutar `cargo test --locked --test solo`. [La prueba de arranque](tests/autonomo.py) crea una base desechable y marca únicamente la copia sin sesiones. Cierra el portal original antes de abrir Rust. Pasan dos métodos originales sin cambios, `Caso.test_cabeceras_y_estaticos` y `Reinicio.test_lo_estatico_se_comprueba_siempre`. El resto de la batería HTTP original no se ha medido. Las [comparaciones propias](tests/solo.py) usan sesiones creadas en la preparación. Cubren marcas, condiciones, cuentas desactivadas, cierre de sesión, reinicio y reversión si falla el historial.
+
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos. Sin sesión, 27 responden 401 y dos responden 200. Las otras 317 devuelven 501. Fuera de la API, una página desconocida devuelve 404. La medición identifica qué rutas reconoce Rust. No demuestra equivalencia funcional.
+
+| Parte | Reconocidas | Pendientes |
+|---|---:|---:|
+| acceso | 6 | 46 |
+| almacenaje | 1 | 38 |
+| asistente | 0 | 8 |
+| clase | 2 | 21 |
+| cuidado | 0 | 6 |
+| entradas | 1 | 15 |
+| entregas | 2 | 10 |
+| equipos | 0 | 14 |
+| examen | 0 | 14 |
+| manual | 0 | 4 |
+| moodle | 0 | 27 |
+| personas | 11 | 24 |
+| portal | 2 | 15 |
+| practicas | 0 | 30 |
+| recursos | 4 | 27 |
+| visores | 0 | 14 |
+| windows | 0 | 4 |
 
 ## Inventario del esquema y del estado en memoria
 

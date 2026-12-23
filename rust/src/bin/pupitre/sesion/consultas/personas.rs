@@ -317,3 +317,60 @@ pub(super) fn categoria(
     )?);
     Ok(ok(x))
 }
+
+pub(crate) fn yo(bd: &Connection, h: &HeaderMap) -> Result<Option<Respuesta>, Error> {
+    let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
+    let configurado: bool = bd.query_row(
+        "SELECT EXISTS(SELECT 1 FROM personas WHERE rol='admin')",
+        [],
+        |r| r.get(0),
+    )?;
+    let mut res = json!({"configurado":configurado,"persona":null,"pendiente":null});
+    let marca = |f: &str| json!(&sha256(&format!("marca:{f}"))[..24]);
+    if let Some(f) = ficha(h).filter(|f| !f.is_empty())
+        && let huella = sha256(f)
+        && let Some(c) = cuenta(bd, &huella, ahora)?
+    {
+        if bloqueo(bd, &c)?.is_some() {
+            return Ok(Some(ok(res)));
+        }
+        if !c.suplente && c.persona.rol != Rol::Admin {
+            let Some(falta) = pendiente(bd, &c, ahora)? else {
+                return Ok(None);
+            };
+            if !falta.is_empty() {
+                res["pendiente"] = json!(falta)
+            }
+        }
+        let mut p=filas(bd,"SELECT p.id,p.usuario,p.nombre,p.grupo,p.rol,p.categoria,p.activa,p.motivo_clave,a.usuario suplente
+            FROM personas p LEFT JOIN suplencias x ON x.huella=? LEFT JOIN personas a ON a.id=x.admin WHERE p.id=?",
+            params![huella,c.persona.id])?.pop().ok_or("Falta la persona.")?;
+        let pol = politica(bd, &c.persona.categoria, p["rol"].as_str())?;
+        let motivo = p.as_object_mut().and_then(|o| o.remove("motivo_clave"));
+        p["cambiar"] = json!(i64::from(c.cambiar));
+        p["motivo"] = match (c.cambiar, motivo.as_ref().and_then(Value::as_str)) {
+            (true, Some("pedida")) => json!("Te han pedido que elijas una contraseña nueva."),
+            (true, Some("caducada")) => json!(format!(
+                "En tu centro la contraseña se cambia cada {} días.",
+                pol["dias"]
+            )),
+            _ => json!(""),
+        };
+        res["persona"] = p;
+        res["politica"] = json!(explicar(&pol));
+        res["marca"] = marca(f);
+    } else if h.get("x-pupitre-sesion").is_some_and(|v| !v.is_empty()) {
+        for otra in fichas(h).rev().filter(|v| !v.is_empty()) {
+            if let Some(c) = cuenta(bd, &sha256(otra), ahora)? {
+                let (nombre, usuario): (String, String) = bd.query_row(
+                    "SELECT nombre,usuario FROM personas WHERE id=?",
+                    [c.persona.id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?;
+                res["otra"] = json!({"nombre":nombre,"usuario":usuario,"marca":marca(otra)});
+                break;
+            }
+        }
+    }
+    Ok(Some(ok(res)))
+}

@@ -29,24 +29,31 @@ pub(super) fn ficha(h: &HeaderMap) -> Option<&str> {
         .transpose()
         .ok()?
         .unwrap_or_default();
-    let mut ultima = None;
-    for cab in h.get_all(header::COOKIE) {
-        for trozo in cab.to_str().ok()?.split(';') {
-            // Como partition en Python, una cookie sin «=» tiene el valor vacío.
+    if h.get_all(header::COOKIE)
+        .iter()
+        .any(|v| v.to_str().is_err())
+    {
+        return None;
+    }
+    let mut todas = fichas(h);
+    if marca.is_empty() {
+        todas.next_back().filter(|v| !v.is_empty())
+    } else {
+        todas
+            .find(|valor| marca.len() == 24 && sha256(&format!("marca:{valor}")).starts_with(marca))
+    }
+}
+
+fn fichas(h: &HeaderMap) -> impl DoubleEndedIterator<Item = &str> {
+    h.get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|cab| cab.split(';'))
+        .filter_map(|trozo| {
             let trozo = trozo.trim();
             let (nombre, valor) = trozo.split_once('=').unwrap_or((trozo, ""));
-            if nombre != "vdi_sesion" {
-                continue;
-            }
-            let valor = valor.trim_matches('"');
-            if marca.is_empty() {
-                ultima = Some(valor)
-            } else if sha256(&format!("marca:{valor}")).starts_with(marca) && marca.len() == 24 {
-                return Some(valor);
-            }
-        }
-    }
-    ultima.filter(|v| !v.is_empty())
+            (nombre == "vdi_sesion").then(|| valor.trim_matches('"'))
+        })
 }
 
 pub async fn atender(r: &Peticion, base: &Path) -> Option<Respuesta> {
@@ -154,6 +161,42 @@ fn leer(ruta: &Path, huella: &str, consulta: Consulta) -> Result<Option<Respuest
     consultar(&bd, huella, consulta)
 }
 
+fn bloqueo(bd: &Connection, c: &Cuenta) -> Result<Option<String>, Error> {
+    let p = &c.persona;
+    if !c.suplente && p.rol != Rol::Admin {
+        let m = ajuste(bd, "mantenimiento")?;
+        if m["global"] == true
+            || m["categorias"]
+                .as_array()
+                .is_some_and(|l| l.iter().any(|g| g == &p.categoria))
+        {
+            let texto = m["texto"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Pupitre está en mantenimiento. Vuelve a intentarlo más tarde.");
+            return Ok(Some(texto.to_owned()));
+        }
+    }
+    Ok(None)
+}
+
+fn pendiente(bd: &Connection, c: &Cuenta, ahora: f64) -> Result<Option<&'static str>, Error> {
+    let condiciones = ajuste(bd, "condiciones")?;
+    let pendiente = if condiciones["activas"] == true
+        && c.condiciones < condiciones["version"].as_i64().ok_or("Versión no válida")?
+    {
+        "condiciones"
+    } else if c.mudar > 0. && c.mudar < ahora {
+        "mudanza"
+    } else if c.comprobar_correo {
+        // Solo Python sabe cuándo falló el último envío.
+        return Ok(None);
+    } else {
+        ""
+    };
+    Ok(Some(pendiente))
+}
+
 pub(super) fn autorizar(
     bd: &Connection,
     huella: &str,
@@ -170,19 +213,8 @@ pub(super) fn autorizar(
     };
     let p = &c.persona;
     let revisar = !c.suplente && p.rol != Rol::Admin;
-    if revisar {
-        let m = ajuste(bd, "mantenimiento")?;
-        if m["global"] == true
-            || m["categorias"]
-                .as_array()
-                .is_some_and(|l| l.iter().any(|g| g == &p.categoria))
-        {
-            let texto = m["texto"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .unwrap_or("Pupitre está en mantenimiento. Vuelve a intentarlo más tarde.");
-            return Ok(Err(Some(error(StatusCode::UNAUTHORIZED, texto))));
-        }
+    if let Some(texto) = bloqueo(bd, &c)? {
+        return Ok(Err(Some(error(StatusCode::UNAUTHORIZED, &texto))));
     }
     if personal && c.suplente {
         return Ok(Err(Some(error(
@@ -198,18 +230,8 @@ pub(super) fn autorizar(
     }
     let mut falta = false;
     if revisar || previa && p.rol != Rol::Admin {
-        let condiciones = ajuste(bd, "condiciones")?;
-        let pendiente = if condiciones["activas"] == true
-            && c.condiciones < condiciones["version"].as_i64().ok_or("Versión no válida")?
-        {
-            "condiciones"
-        } else if c.mudar > 0. && c.mudar < ahora {
-            "mudanza"
-        } else if c.comprobar_correo {
-            // Solo Python sabe cuándo falló el último envío.
+        let Some(pendiente) = pendiente(bd, &c, ahora)? else {
             return Ok(Err(None));
-        } else {
-            ""
         };
         falta = !pendiente.is_empty();
         if falta && !previa {
