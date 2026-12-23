@@ -2,13 +2,19 @@
 use crate::emision::FORMATO;
 use std::io::{self, Read, Write};
 use std::os::{fd::OwnedFd, unix::net::UnixStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-struct Pantalla(UnixStream);
+struct Pantalla(UnixStream, Instant);
 
 impl Pantalla {
     fn leer(&mut self, destino: &mut [u8]) -> io::Result<()> {
         for trozo in destino.chunks_mut(1 << 20) {
+            if Instant::now() >= self.1 {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "Se ha agotado el plazo de la captura.",
+                ));
+            }
             self.0.read_exact(trozo).map_err(|e| {
                 if e.kind() == io::ErrorKind::UnexpectedEof {
                     io::Error::other("la pantalla se ha cerrado")
@@ -48,7 +54,10 @@ impl Pantalla {
 }
 
 pub fn fotografiar(fd: OwnedFd, espera: Duration) -> io::Result<(u16, u16, Vec<u8>)> {
-    let mut s = Pantalla(UnixStream::from(fd));
+    let fin = Instant::now()
+        .checked_add(espera)
+        .ok_or_else(|| io::Error::other("Plazo no válido."))?;
+    let mut s = Pantalla(UnixStream::from(fd), fin);
     s.0.set_nonblocking(false)?;
     s.0.set_read_timeout(Some(espera))?;
     s.0.set_write_timeout(Some(espera))?;
@@ -78,6 +87,8 @@ pub fn fotografiar(fd: OwnedFd, espera: Duration) -> io::Result<(u16, u16, Vec<u
     pedido.extend(al.to_be_bytes());
     s.0.write_all(&pedido)?;
     let mut lienzo = vec![0; 4 * faltan];
+    // Un bit por píxel. Las actualizaciones repetidas no completan una zona que sigue en blanco.
+    let mut vistos = vec![0u8; faltan.div_ceil(8)];
     while faltan > 0 {
         match s.byte()? {
             1 => {
@@ -103,9 +114,15 @@ pub fn fotografiar(fd: OwnedFd, espera: Duration) -> io::Result<(u16, u16, Vec<u
                     for fila in y..y + h {
                         let i = 4 * (fila * an as usize + x);
                         s.leer(&mut lienzo[i..i + 4 * w])?;
+                        for pixel in i / 4..i / 4 + w {
+                            let marca = 1u8 << (pixel % 8);
+                            let zona = &mut vistos[pixel / 8];
+                            if *zona & marca == 0 {
+                                *zona |= marca;
+                                faltan -= 1;
+                            }
+                        }
                     }
-                    // Igual que en Python, se cuenta el área incluso si hay solapamiento.
-                    faltan = faltan.saturating_sub(w * h);
                 }
             }
             _ => (),

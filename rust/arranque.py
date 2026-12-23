@@ -15,7 +15,7 @@ def enviar(canal, fd):
 
 
 def conectar(ruta):
-    from vdi import csvs, emision, rfb, vnc
+    from vdi import csvs, emision, foto_vnc, rfb, vnc
     from vdi.almacen import Problema
 
     spec = importlib.util.spec_from_file_location("consolas", ruta)
@@ -66,6 +66,10 @@ def conectar(ruta):
         except ValueError as err:
             raise Problema(*err.args) from err
 
+    def fotografiar(fd, espera=5):
+        return nativo.fotografiar(lambda canal: enviar(canal, fd), espera)
+
+    foto_vnc.fotografiar = fotografiar
     csvs.leer = leer
     csvs.ignoradas = nativo.ignoradas
     emision.Emisiones = Emisiones

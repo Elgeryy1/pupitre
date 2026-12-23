@@ -46,6 +46,8 @@ Con la misma variable, el cliente VNC de Rust recibe el canal de sonido del nave
 
 En el aula, dos personas que miran el mismo escritorio comparten una conexión de imagen. El portal sigue revisando el permiso aunque la pantalla esté quieta. Al salir la última persona se cierra el canal.
 
+En la ruta de miniatura, si la captura directa falla, la biblioteca obtiene una imagen por VNC. Espera a recibir toda la pantalla aunque el invitado mande dos veces el mismo recuadro.
+
 ## CSV de personas
 
 El adaptador activado con `PUPITRE_CONSOLAS` también conecta el lector CSV de Rust a las altas y cambios. Un archivo que solo contenga la marca de codificación devuelve 400 y «El archivo está vacío.». Python conserva las comprobaciones de permisos y guarda los cambios. Sin el adaptador se usa el lector original.

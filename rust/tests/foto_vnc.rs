@@ -82,6 +82,21 @@ sys.stdout.buffer.write(struct.pack('!HH',w,h)+pixeles+b.makefile('rb').read())
 }
 
 #[test]
+fn no_cuenta_dos_veces_la_misma_zona() -> io::Result<()> {
+    let mut datos = saludo(3, 1);
+    datos.extend(rec(0, 0, 2, 1, 0));
+    datos.extend([1; 8]);
+    datos.extend(rec(1, 0, 1, 1, 0));
+    datos.extend([2; 4]);
+    assert!(capturar(&datos).is_err());
+    datos.extend(rec(2, 0, 1, 1, 0));
+    datos.extend([3; 4]);
+    let (foto, _) = capturar(&datos)?;
+    assert_eq!(foto[4..], [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]);
+    Ok(())
+}
+
+#[test]
 fn pantalla_rota_o_rechazada() {
     for (b, motivo) in [
         (vec![0], "la pantalla se ha cerrado"),
