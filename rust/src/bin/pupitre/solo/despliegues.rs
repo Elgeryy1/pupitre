@@ -20,7 +20,7 @@ fn no<T>(estado: StatusCode, m: &str) -> Res<T> {
     Err(Fallo::Aviso(estado, m.into()))
 }
 /// La respuesta de otra orden: sus datos o el motivo por el que no se ha hecho.
-fn pasa(c: Cambio) -> Res<Value> {
+pub(super) fn pasa(c: Cambio) -> Res<Value> {
     let leer = |r: Respuesta| -> Result<Value, Error> {
         let b = r.into_body().collect().now_or_never();
         Ok(serde_json::from_slice(
@@ -37,7 +37,7 @@ fn pasa(c: Cambio) -> Res<Value> {
 fn exige(f: Option<Cambio>) -> Res<()> {
     f.map_or(Ok(()), |c| pasa(c).map(|_| ()))
 }
-fn plural(n: usize) -> String {
+pub(super) fn plural(n: usize) -> String {
     format!("{n} escritorio{}", if n == 1 { "" } else { "s" })
 }
 
@@ -197,7 +197,7 @@ fn destinatarios(c: &Contexto<'_>, d: &Value) -> Res<BTreeSet<(String, String)>>
 }
 
 /// Lo que ocupa escrito por Python, que separa con espacios y escapa lo que no es ASCII.
-fn largo(v: &Value) -> usize {
+pub(super) fn largo(v: &Value) -> usize {
     let texto = |s: &str| {
         2 + s
             .chars()
@@ -549,7 +549,7 @@ fn apuntar_pieza(bd: &Connection, id: &str, x: &Pieza, cuando: f64) -> Res<()> {
 }
 
 // Peticiones
-fn crear(c: &mut Contexto<'_>) -> Res<Cambio> {
+pub(super) fn crear(c: &mut Contexto<'_>) -> Res<Cambio> {
     let (d, bd, p) = (c.datos, c.bd, c.persona);
     let (nombre, detalle) = (nombre(d)?, detalle(d)?);
     let para = destinatarios(c, d)?;
@@ -699,6 +699,15 @@ fn encender(c: &mut Contexto<'_>, id: &str) -> Res<()> {
         if estado == "error" && !tocado {
             if let Some(m) = encendido::permitir(c, id)? {
                 return no(StatusCode::CONFLICT, &m);
+            }
+            if c.motor.tarda() {
+                c.bd.execute(
+                    "UPDATE escritorios SET estado='creando',aviso='' WHERE id=?",
+                    [id],
+                )?;
+                let (que, encender) = (central::Que::Estado, true);
+                c.motor.encargar(id, central::Encargo { que, encender });
+                return Ok(());
             }
             crear::preparar(c.bd, c.motor, id, true)?;
         }
@@ -1184,7 +1193,7 @@ fn vaciar(
 }
 
 /// Termina los borrados pedidos, también tras una caída del portal.
-pub(super) fn seguir(bd: &mut Escritor, motor: &mut Simulado, ahora: f64) -> Result<(), Error> {
+pub(super) fn seguir(bd: &mut Escritor, motor: &mut Central, ahora: f64) -> Result<(), Error> {
     let lista =
         bd.0.prepare("SELECT id,borra FROM despliegues WHERE borrando=1")?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?

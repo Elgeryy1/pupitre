@@ -272,7 +272,7 @@ fn por_hacer(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<Vec<(String, String)>>>()?
             .into_iter()
-            .filter(|(_, v)| c.motor.existe_disco(v))
+            .filter(|(_, v)| c.motor.existe_disco(v).unwrap_or(true))
             .collect::<Vec<_>>();
     let activas = copias.get("activa").cloned().unwrap_or(json!(false));
     Ok(Cambio::json(

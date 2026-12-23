@@ -525,7 +525,7 @@ fn sin_plantilla() -> Cambio {
 /// El disco a medias ya estaba en la cola de sobrantes.
 pub(super) fn retomar(bd: &Connection, m: &dyn Motor, ahora: f64) -> Result<(), Error> {
     quitar(bd, m, "'guardando','borrando'")?;
-    let vivos = m.en_marcha();
+    let vivos = m.en_marcha()?;
     for e in filas(
         bd,
         "SELECT id,uuid FROM escritorios WHERE estado='guardando'",

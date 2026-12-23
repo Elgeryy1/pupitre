@@ -92,7 +92,7 @@ fn finales(
 pub(super) struct Partes<'a> {
     pub aula: &'a mut Aula,
     pub finales: &'a mut Finales,
-    pub motor: &'a Simulado,
+    pub motor: &'a Central,
     pub windows: &'a windows::Windows,
     pub asistente: &'a mut asistente::Asistente,
     /// Si hay una copia de seguridad en marcha.

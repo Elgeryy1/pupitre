@@ -93,8 +93,9 @@ async def portal(datos, esquema="http", **entorno):
 async def falla_al_arrancar(datos, **entorno):
     proceso = await arrancar(datos, entorno)
     try:
-        salida, _ = await asyncio.wait_for(proceso.communicate(), 10)
+        salida, fallo = await asyncio.wait_for(proceso.communicate(), 10)
         assert proceso.returncode and b"Pupitre en " not in salida, salida
+        return fallo.decode()
     finally:
         if proceso.returncode is None:
             proceso.terminate()

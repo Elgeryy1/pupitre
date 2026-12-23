@@ -68,11 +68,12 @@ fn parar(bd: &Connection, m: &mut dyn Motor, t: &Turno, ahora: f64) -> Hecho<Opt
     )?;
     discos::parar(bd, m, &t.escritorio, ahora, false)?;
     // Los segundos discos y las variables nacen con el primer encendido.
-    let otros = [("disco2", disco2), ("nvram", nvram)];
-    let otros = otros
-        .into_iter()
-        .filter(|(_, v)| !v.is_empty() && m.existe_disco(v));
-    let discos: Vec<_> = [("disco", disco)].into_iter().chain(otros).collect();
+    let mut discos = vec![("disco", disco)];
+    for (k, v) in [("disco2", disco2), ("nvram", nvram)] {
+        if !v.is_empty() && m.existe_disco(&v)? {
+            discos.push((k, v));
+        }
+    }
     let mut ocupan = 0;
     for (_, v) in &discos {
         ocupan += m.medida(v)?.ocupado;
@@ -125,9 +126,25 @@ impl PortalSolo {
     }
 
     fn guardar_entrega(&self, t: &Turno) -> Result<(), Error> {
-        let parada = {
+        let ahora = segundos()?;
+        let (real, uuid, so) = {
+            let e = self.estado()?;
+            let sql = "SELECT uuid,coalesce(so,'') FROM escritorios WHERE id=?";
+            let de = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?));
+            let fila = e.bd.0.query_row(sql, [&t.escritorio], de).optional()?;
+            let (uuid, so): (String, String) = fila.unwrap_or_default();
+            (e.motor.real().cloned(), uuid, so)
+        };
+        // Con el motor real, la máquina queda apartada hasta el final: ni la vigilancia ni otra faena la tocan.
+        let reserva = match &real {
+            Some(r) if r.ocupado(&uuid) => return Ok(()),
+            r => r.as_ref().map(|r| faenas::Reserva::nueva(r, &uuid)),
+        };
+        let parada = if real.is_some() {
+            self.obrar(faenas::paciencia(&so), |bd, m| parar(bd, m, t, ahora))
+        } else {
             let Estado { bd, motor, .. } = &mut *self.estado()?;
-            let (mut m, ahora) = (motor.clone(), segundos()?);
+            let mut m = motor.clone();
             let r = bd.a_la_vez(|bd| parar(bd, &mut m, t, ahora));
             if r.is_ok() {
                 *motor = m;
@@ -160,6 +177,7 @@ impl PortalSolo {
             )?;
             Ok(())
         })?;
+        drop(reserva);
         let dueno = Cuenta::leer(&self.estado()?.bd.0, t.persona);
         if viva && let Ok(Some(q)) = dueno {
             let aqui = (std::net::Ipv4Addr::LOCALHOST.into(), false);

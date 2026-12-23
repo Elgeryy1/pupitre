@@ -21,6 +21,7 @@ mod cuentas;
 mod cursos;
 mod guardado;
 mod notas;
+pub(super) use notas::al_publicar;
 mod plataformas;
 mod plugin;
 mod protocolo;

@@ -15,6 +15,9 @@ struct Prueba {
 }
 
 impl Prueba {
+    fn esta(&self, n: &str) -> bool {
+        self.propio(n) && self.carpeta.path().join(n).is_file()
+    }
     fn marca(&self, disco: &str, orden: &str) -> Result<(), Error> {
         assert!(
             Command::new("timeout")
@@ -91,7 +94,7 @@ impl Motor for Prueba {
         for e in std::fs::read_dir(self.carpeta.path())? {
             let nombre = e?.file_name();
             let n = nombre.to_str().ok_or("Nombre no válido.")?;
-            if self.existe_disco(n) {
+            if self.esta(n) {
                 let info: Value =
                     serde_json::from_slice(&self.imagen(&["info", "--output=json", n])?)?;
                 let disco = super::Disco {
@@ -108,7 +111,7 @@ impl Motor for Prueba {
         Err("El ensayo no mide el almacén.".into())
     }
     fn medida(&self, nombre: &str) -> Result<super::Medida, Error> {
-        if !self.existe_disco(nombre) || self.maquina.is_some() {
+        if !self.esta(nombre) || self.maquina.is_some() {
             return Err("Disco ajeno o en uso.".into());
         }
         let v: Value = serde_json::from_slice(&self.imagen(&["info", "--output=json", nombre])?)?;
@@ -124,12 +127,12 @@ impl Motor for Prueba {
         self.imagen(&["resize", "-f", "qcow2", nombre, &format!("{gib}G")])?;
         Ok(())
     }
-    fn liberar(&mut self, _uuid: &str) -> Result<bool, Error> {
+    fn liberar(&mut self, _uuid: &str, _windows: bool) -> Result<bool, Error> {
         Ok(false)
     }
 
     fn disco_vacio(&mut self, nombre: &str, gib: i64) -> Result<(), Error> {
-        if !self.propio(nombre) || self.existe_disco(nombre) || !(1..=2048).contains(&gib) {
+        if !self.propio(nombre) || self.esta(nombre) || !(1..=2048).contains(&gib) {
             return Err("Revisa el disco de destino.".into());
         }
         self.imagen(&["create", "-f", "qcow2", nombre, &format!("{gib}G")])?;
@@ -139,18 +142,14 @@ impl Motor for Prueba {
         "vditest"
     }
     fn copiar_capa(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
-        if !self.existe_disco(origen)
-            || !self.propio(nuevo)
-            || self.existe_disco(nuevo)
-            || self.maquina.is_some()
-        {
+        if !self.esta(origen) || !self.propio(nuevo) || self.esta(nuevo) || self.maquina.is_some() {
             return Err("Revisa los discos.".into());
         }
         let info: Value =
             serde_json::from_slice(&self.imagen(&["info", "--output=json", origen])?)?;
         let mut args = vec!["convert", "-f", "qcow2", "-O", "qcow2"];
         if let Some(base) = info["backing-filename"].as_str() {
-            if !self.existe_disco(base) {
+            if !self.esta(base) {
                 return Err("La base no es de la prueba.".into());
             }
             args.extend(["-b", base, "-F", "qcow2"]);
@@ -160,11 +159,7 @@ impl Motor for Prueba {
         Ok(())
     }
     fn copiar_disco(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
-        if !self.existe_disco(origen)
-            || !self.propio(nuevo)
-            || self.existe_disco(nuevo)
-            || self.maquina.is_some()
-        {
+        if !self.esta(origen) || !self.propio(nuevo) || self.esta(nuevo) || self.maquina.is_some() {
             return Err("Revisa los discos.".into());
         }
         self.imagen(&["convert", "-f", "qcow2", "-O", "qcow2", origen, nuevo])?;
@@ -176,11 +171,11 @@ impl Motor for Prueba {
     fn propio(&self, n: &str) -> bool {
         propio("vditest", n)
     }
-    fn existe_disco(&self, n: &str) -> bool {
-        self.propio(n) && self.carpeta.path().join(n).is_file()
+    fn existe_disco(&self, n: &str) -> Result<bool, Error> {
+        Ok(self.esta(n))
     }
     fn disco_desde(&mut self, base: &str, n: &str) -> Result<(), Error> {
-        if !self.existe_disco(base) || !self.propio(n) || self.existe_disco(n) {
+        if !self.esta(base) || !self.propio(n) || self.esta(n) {
             return Err("Revisa los discos.".into());
         }
         self.imagen(&["create", "-f", "qcow2", "-F", "qcow2", "-b", base, n])?;
@@ -190,13 +185,13 @@ impl Motor for Prueba {
         if !self.propio(n) || self.maquina.is_some() {
             return Err("Disco ajeno o en uso.".into());
         }
-        if !self.existe_disco(n) {
+        if !self.esta(n) {
             return Ok(());
         }
         for e in std::fs::read_dir(self.carpeta.path())? {
             let nombre = e?.file_name();
             let otro = nombre.to_str().ok_or("Nombre no válido.")?;
-            if !self.existe_disco(otro) || otro == n {
+            if !self.esta(otro) || otro == n {
                 continue;
             }
             let info: Value =
@@ -213,7 +208,7 @@ impl Motor for Prueba {
         Ok(())
     }
     fn encender(&mut self, id: &str, v: &str) -> Result<(), Error> {
-        if id != "u" || self.maquina.is_some() || !self.existe_disco(v) {
+        if id != "u" || self.maquina.is_some() || !self.esta(v) {
             return Err("Revisa la máquina.".into());
         }
         self.maquina = Some(
@@ -258,12 +253,8 @@ impl Motor for Prueba {
         }
         Ok(())
     }
-    fn en_marcha(&self) -> BTreeSet<String> {
-        if self.maquina.is_some() {
-            BTreeSet::from(["u".to_owned()])
-        } else {
-            BTreeSet::new()
-        }
+    fn en_marcha(&self) -> Result<BTreeSet<String>, Error> {
+        Ok(self.maquina.iter().map(|_| "u".to_owned()).collect())
     }
 }
 
@@ -297,14 +288,14 @@ fn baja_kvm() -> Result<(), Error> {
     assert!(m.borrar_disco(base).is_err());
     m.encender("u", disco)?;
     assert!(m.borrar_disco(disco).is_err());
-    assert!(m.en_marcha().contains("u"));
+    assert!(m.en_marcha()?.contains("u"));
     m.reiniciar("u", true)?;
     bd.execute_batch("CREATE TRIGGER rechazo BEFORE DELETE ON escritorios BEGIN SELECT RAISE(ABORT,'fallo'); END;")?;
     {
         let t = bd.transaction()?;
         assert!(bajas::eliminar(&t, &mut m, "e", 1.).is_err());
     }
-    assert!(m.en_marcha().is_empty());
+    assert!(m.en_marcha()?.is_empty());
     assert!(
         bd.prepare("SELECT 1 FROM escritorios WHERE estado='borrando'")?
             .exists([])?
@@ -317,7 +308,7 @@ fn baja_kvm() -> Result<(), Error> {
     bajas::eliminar(&t, &mut m, "e", 2.)?;
     t.commit()?;
     assert!(!bd.prepare("SELECT 1 FROM escritorios")?.exists([])?);
-    assert!(m.existe_disco(base) && !m.existe_disco(disco));
+    assert!(m.existe_disco(base)? && !m.existe_disco(disco)?);
     m.imagen(&["check", base])?;
     Ok(())
 }
@@ -359,7 +350,7 @@ fn temporal_kvm() -> Result<(), Error> {
     m.disco_desde(base, disco)?;
     m.marca(disco, "write -P 0x5a 1M 4k")?;
     m.encender("u", disco)?;
-    let portal = PortalSolo::abrir(&ruta, None)?;
+    let portal = PortalSolo::abrir(&ruta, || Ok(None))?;
     {
         let mut estado = portal.estado()?;
         let bd = &mut estado.bd;

@@ -264,12 +264,12 @@ mod pruebas {
         assert_eq!((hechos, quedan), (3, vec!["vdi-debajo".to_owned()]));
         for n in nombres.split(' ').chain(["vdi-hijo"]) {
             assert_eq!(
-                m.existe_disco(n),
+                m.existe_disco(n)?,
                 !["vdi-solo", "vdi-abajo"].contains(&n),
                 "{n}"
             );
         }
-        assert!(!m.existe_disco("vdi-encima"));
+        assert!(!m.existe_disco("vdi-encima")?);
         assert_eq!(
             borrar(&bd, &mut m, &["vdi-uso", "vdi-papelera", "vdi-viva"])?.0,
             0

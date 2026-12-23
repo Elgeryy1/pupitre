@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import html
 import json
+import os
 import re
 import secrets
 import shutil
@@ -939,13 +940,117 @@ async def interrumpida(cliente):
             assert not db.execute("SELECT * FROM lti_entregas WHERE soltada=1").fetchall()
 
 
+async def practica(cliente):
+    """La nota que se publica en «Prácticas» llega a la tarea enlazada, y al retirarla se quita."""
+    def inicio(a):
+        t=time.time()
+        crit=json.dumps([dict(id="c1",texto="Hay grupo",puntos=5,pista="",oculto=False,comprobacion=dict(tipo="grupo",grupo="dos"))])
+        for i in ("pr","otra"):
+            a.hacer("INSERT INTO practicas(id,titulo,plantilla,criterios,autor,creado,cambiado) VALUES(?,'Grupos','base',?,3,?,?)",i,crit,t,t)
+    async with dos(cliente,18210,inicio) as x:
+        await x.alta(sub="20",rol=DOCENTE,nombre="Pau Docente")
+        await x.ambos(("UPDATE practicas SET autor=?",x.id("20")))
+        pr=await x.enlaza("practica","pr")
+        ana,_=await x.alta(pupitre=pr,enlace="82")
+        await x.alta(sub="11",nombre="Berta",pupitre=pr,enlace="82")
+        i,j=x.id("10"),x.id("11")
+        await x.x.proceso.__aexit__(None,None,None)
+        with closing(sqlite3.connect(x.x.datos/"portal.db")) as db:
+            rep,des=zip(*(tuple(y.execute("SELECT id,despliegue FROM practica_repartos").fetchone()) for y in (x.a.db,db)))
+        x.x.proceso=directo_solo.rust(x.x.datos)
+        await x.x.enciende()
+        r=lambda que:lambda n:f"/api/repartos/{rep[n]}/{que}"
+        async def nota(p,v,com=""):
+            await x.api("admin","POST",r("aprobar"),dict(persona=p,nota=v,comentario=com),200)
+            await publica([p])
+        async def publica(l,que="publicar",estado=200,llega=True):
+            antes=len(x.o[0].pedidas)
+            await x.api("admin","POST",r(que),dict(personas=l),estado)
+            await x.reposo()
+            assert (len(x.o[0].pedidas)>antes)==llega,(que,l)
+            for _ in range(120):
+                if len(x.o[1].pedidas)>=len(x.o[0].pedidas):
+                    break
+                await asyncio.sleep(.05)
+            x.iguales([o.pedidas for o in x.o],(que,l))
+        await publica([i],estado=409,llega=False)
+        await nota(i,7.456," Bien\nhecho ")
+        await publica([i],estado=409,llega=False)
+        await nota(j,0)
+        await nota(i,9)
+        await x.api(ana,"GET","repartos/mios",estado=200)
+        await publica([i],"retirar")
+        await publica([i],"retirar",llega=False)
+        assert [[z[-1].get("scoreGiven") for z in o.notas.values()] for o in x.o]==[[None,0]]*2 or [[z[-1].get("scoreGiven") for z in o.notas.values()] for o in x.o]==[[0,None]]*2,[o.notas for o in x.o]
+        # Que falle la cola del aula virtual no impide publicarla aquí
+        await x.ambos("CREATE TRIGGER rompe BEFORE UPDATE ON lti_notas BEGIN SELECT RAISE(ABORT,'fallo'); END")
+        await x.api("admin","POST",r("aprobar"),dict(persona=i,nota=4),200)
+        await publica([i],llega=False)
+        await x.ambos("DROP TRIGGER rompe")
+        # Dos prácticas en el mismo despliegue: no se sabe de cuál es la columna
+        await x.vuelve()
+        await x.api("admin","POST","practicas/otra/repartir",lambda n:dict(despliegue=des[n]),201)
+        await x.api("admin","POST",r("aprobar"),dict(persona=j,nota=3),200)
+        await publica([j],llega=False)
+        await asyncio.sleep(2.5)
+        await x.tablas()
+
+
+async def real(cliente):
+    """Con libvirt de verdad y su controlador de pruebas, que no sabe copiar discos: la máquina se para, no se entrega nada a medias y vuelve a como estaba."""
+    os.environ["PUPITRE_LIBVIRT"],os.environ["VDI_PRUEBA_PRISA"]="test:///default","1"
+    async with dos(cliente,18220) as x:
+        await x.conecta_plugin()
+        async def pide(que,d):
+            return await x.cruda_plugin(1,que,d)
+        async def espera(f):
+            for _ in range(300):
+                if (v:=await f()):
+                    return v
+                await asyncio.sleep(.05)
+            raise AssertionError("no llega")
+        e=lambda:pide("escritorios",yo())
+        await pide("preparar",yo(plantilla="base"))
+        async def parado():
+            l=(await x.cruda(1,"admin","GET","/api/estado"))[2]["escritorios"]
+            return next((y for y in l if y["id"]==mia and y["estado"]=="apagado"),None)
+        mia=(await e())["escritorios"][0]["id"]
+        await espera(parado)
+        for n,(pet,viva) in enumerate(((P,False),(Q,True))):
+            if viva:
+                assert (await x.cruda(1,"admin","POST",f"/api/escritorios/{mia}/encender",json={}))[0]==200
+                await espera(lambda:enciende(x,mia))
+            await pide("entregar",yo(peticion=pet,escritorio=mia,titulo="A"))
+            async def acaba():
+                z=await pide("entrega",dict(peticion=pet))
+                return z if z["estado"]!="guardando" else None
+            z=await espera(acaba)
+            assert z["estado"]=="fallo" and "como estaba" in z["motivo"],z
+            await espera((lambda:enciende(x,mia)) if viva else parado)
+        await asyncio.sleep(2)
+        assert await enciende(x,mia)
+        await x.x.proceso.__aexit__(None,None,None)
+        with closing(sqlite3.connect(x.x.datos/"portal.db")) as db:
+            assert not db.execute("SELECT * FROM maquinas_entregadas").fetchall()
+            with db:                            # Python no ha hecho nada de esto
+                db.execute("DELETE FROM registro WHERE quien='ana.gil' OR que LIKE 'Inicia %'")
+            assert not db.execute("SELECT * FROM sobrantes WHERE volumen IN(SELECT volumen FROM escritorios)").fetchall()
+
+
+async def enciende(x,i):
+    l=(await x.cruda(1,"admin","GET","/api/estado"))[2]["escritorios"]
+    return next((y for y in l if y["id"]==i and y["estado"] in ("arrancando","listo")),None)
+
+
 async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar(),connector=aiohttp.TCPConnector(limit=0)) as cliente:
         async def medir(f):
             antes=time.monotonic()
             await f(cliente)
             print(f.__name__,round(time.monotonic()-antes,1),"s")
-        await asyncio.gather(*(medir(f) for f in (plataformas,ataques,cuentas,cursos,repaso,contenido,notas,plugin,firmas,entregar,interrumpida) if not sys.argv[2:] or f.__name__ in sys.argv[2:]))
+        await asyncio.gather(*(medir(f) for f in (plataformas,ataques,cuentas,cursos,repaso,contenido,notas,plugin,firmas,entregar,interrumpida,practica) if not sys.argv[2:] or f.__name__ in sys.argv[2:]))
+        if not sys.argv[2:] or "real" in sys.argv[2:]:
+            await medir(real)             # aparte: cambia el motor para todo el proceso
 
 
 if __name__=="__main__":

@@ -180,15 +180,18 @@ async fn main() -> Result<(), Error> {
     let base = env::var_os("VDI_DATOS")
         .filter(|p| !p.is_empty())
         .map(|p| PathBuf::from(p).join("portal.db"));
-    let tls = tls_externo::cargar(base.as_deref().and_then(std::path::Path::parent), &escucha)?
-        .map(Arc::new);
-    let modo = match env::var_os("PUPITRE_MODO").as_deref().map(|s| s.to_str()) {
-        None | Some(Some("delante")) => Modo::Delante {
-            python: env::var("PUPITRE_PUERTO_PYTHON")
+    let cargar_tls = || {
+        let datos = base.as_deref().and_then(std::path::Path::parent);
+        Ok::<_, Error>(tls_externo::cargar(datos, &escucha)?.map(Arc::new))
+    };
+    let (modo, tls) = match env::var_os("PUPITRE_MODO").as_deref().map(|s| s.to_str()) {
+        None | Some(Some("delante")) => {
+            let python = env::var("PUPITRE_PUERTO_PYTHON")
                 .unwrap_or_else(|_| "8089".into())
-                .parse()?,
-            base,
-        },
+                .parse()?;
+            let tls = cargar_tls()?;
+            (Modo::Delante { python, base }, tls)
+        }
         Some(Some("solo")) => {
             if !escucha
                 .parse::<std::net::IpAddr>()
@@ -196,10 +199,10 @@ async fn main() -> Result<(), Error> {
             {
                 return Err("El modo solo requiere una dirección de bucle local.".into());
             }
-            Modo::Solo(Arc::new(solo::PortalSolo::abrir(
-                &base.ok_or("Falta VDI_DATOS para el modo solo.")?,
-                tls.clone(),
-            )?))
+            let ruta = base.as_ref().ok_or("Falta VDI_DATOS para el modo solo.")?;
+            let portal = solo::PortalSolo::abrir(ruta, cargar_tls)?;
+            let tls = portal.tls();
+            (Modo::Solo(Arc::new(portal)), tls)
         }
         _ => return Err("PUPITRE_MODO debe ser delante o solo.".into()),
     };
@@ -210,6 +213,7 @@ async fn main() -> Result<(), Error> {
         return Err("Elige otro puerto para Python.".into());
     }
     if let Modo::Solo(solo) = &modo {
+        solo.vigilar_motor()?;
         solo.vigilar_conmutador();
         solo.vigilar_bajas();
         solo.vigilar_reloj();
@@ -218,6 +222,7 @@ async fn main() -> Result<(), Error> {
         solo.vigilar_aula();
         solo.vigilar_copias();
         solo.vigilar_reparto();
+        solo.vigilar_practicas();
         solo.abrir_visores(&escucha)?;
         solo.vigilar_entradas();
         solo.vigilar_moodle();

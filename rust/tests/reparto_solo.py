@@ -814,12 +814,13 @@ async def principal(elegidas):
         await asyncio.gather(*map(medir,elegidas))
 
 
-if len(sys.argv)<3:
-    # Dos procesos: los plazos de Python son de todo el proceso
-    l=[subprocess.Popen([sys.executable,"-B",*sys.argv,x]) for x in ("normal","prisa")]
-    sys.exit(max(abs(x.wait()) for x in l))
-if RAPIDO:
-    os.environ["VDI_PRUEBA_PRISA"]=str(PRISA)
-with tempfile.TemporaryDirectory() as d:
-    PROGRAMAS=programas(Path(d))
-    asyncio.run(principal([f for f in (*NORMALES,hostiles) if f.__name__ in sys.argv[3:]] or ((hostiles,) if RAPIDO else NORMALES)))
+if __name__=="__main__":
+    if len(sys.argv)<3:
+        # Dos procesos: los plazos de Python son de todo el proceso
+        l=[subprocess.Popen([sys.executable,"-B",*sys.argv,x]) for x in ("normal","prisa")]
+        sys.exit(max(abs(x.wait()) for x in l))
+    if RAPIDO:
+        os.environ["VDI_PRUEBA_PRISA"]=str(PRISA)
+    with tempfile.TemporaryDirectory() as d:
+        PROGRAMAS=programas(Path(d))
+        asyncio.run(principal([f for f in (*NORMALES,hostiles) if f.__name__ in sys.argv[3:]] or ((hostiles,) if RAPIDO else NORMALES)))

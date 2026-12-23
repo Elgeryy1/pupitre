@@ -118,6 +118,15 @@ async def probar():
                 confianza = ssl.create_default_context(cadata=der)
                 await no_confia(cliente, base)
                 await descarga(cliente, base, confianza, der, False)
+                # Otro portal con los mismos datos se va sin tocar la autoridad, aunque pida otros nombres.
+                for modo, dice in (("solo", "con estos datos"), ("delante", "con esta autoridad")):
+                    fallo = await falla_al_arrancar(
+                        datos, VDI_TLS="propio", VDI_NOMBRES="ajeno.test", PUPITRE_MODO=modo, PUPITRE_PUERTO_PYTHON="1"
+                    )
+                    assert "Ya hay otro portal en marcha " + dice in fallo, fallo
+                    assert sorted(p.name for p in carpeta.iterdir()) == ["raiz.pem", "servidor.pem"]
+                    assert (raiz.read_bytes(), servidor.read_bytes()) == (raiz_bytes, serv_bytes)
+                await descarga(cliente, base, confianza, der, False)
 
             # Python acepta los PEM creados por Rust sin tocarlos.
             propia_py = Propia(datos / "tls", ["localhost", "127.0.0.1", "::1"])
@@ -184,15 +193,19 @@ async def probar():
             comprobar_name_constraints(solo_dns_raiz, "solo-dns.test", True)
             comprobar_name_constraints(solo_dns_raiz, "127.0.0.1", False)
 
-            # 6) Un archivo raiz.pem a medias no impide arrancar.
-            raiz.write_bytes(b"roto")
-            async with portal(
-                datos, "https", VDI_TLS="propio", VDI_NOMBRES="localhost,127.0.0.1"
-            ) as base:
-                der_rec = x509.load_pem_x509_certificate(raiz.read_bytes()).public_bytes(
-                    serialization.Encoding.DER
-                )
-                await descarga(cliente, base, ssl.create_default_context(cadata=der_rec), der_rec, False)
+            # 6) Con raiz.pem dañado o perdido no arranca ni crea otra (Python sí). Al recuperarlo, sigue la misma.
+            serv_dns = servidor.read_bytes()
+            for malo in (b"roto", solo_dns_raiz[: solo_dns_raiz.index(b"-----BEGIN CERTIFICATE")], None):
+                raiz.unlink()
+                if malo is not None:
+                    raiz.write_bytes(malo)
+                fallo = await falla_al_arrancar(datos, VDI_TLS="propio", VDI_NOMBRES="solo-dns.test")
+                assert "Recupera tls/raiz.pem de una copia" in fallo, fallo
+                assert (raiz.read_bytes() if raiz.exists() else None) == malo
+                assert servidor.read_bytes() == serv_dns
+            raiz.write_bytes(solo_dns_raiz)
+            async with portal(datos, "https", VDI_TLS="propio", VDI_NOMBRES="solo-dns.test"):
+                assert (raiz.read_bytes(), servidor.read_bytes()) == (solo_dns_raiz, serv_dns)
 
             # 7) Sin VDI_NOMBRES, usa el nombre del equipo y VDI_ESCUCHA (127.0.0.1).
             shutil.rmtree(datos / "tls")

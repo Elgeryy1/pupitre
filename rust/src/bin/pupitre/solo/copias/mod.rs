@@ -651,7 +651,7 @@ impl PortalSolo {
         }
         ausente("Esa copia ya no existe.")
     }
-    fn motor_de_copias(&self) -> Res<Simulado> {
+    fn motor_de_copias(&self) -> Res<Central> {
         Ok(self.estado()?.motor.clone())
     }
 

@@ -22,6 +22,8 @@ pub(in crate::solo) struct Obra<'a> {
     p: &'a PortalSolo,
     nuevos: Vec<(String, i64, Option<String>)>,
     hecho: bool,
+    /// Lo copiado con el motor real: que nadie lo recoja antes de apuntarlo.
+    reservas: Vec<faenas::Reserva>,
 }
 impl Drop for Obra<'_> {
     fn drop(&mut self) {
@@ -48,7 +50,7 @@ impl Drop for Obra<'_> {
 }
 impl Obra<'_> {
     /// Reserva el nombre. Con lo que devuelve se escribe el disco sin retener el portal.
-    fn apartar(&self, nuevo: &str) -> Res<Simulado> {
+    fn apartar(&self, nuevo: &str) -> Res<Central> {
         Ok({
             let Estado { bd, motor, .. } = &mut *self.p.estado()?;
             let mut m = motor.clone();
@@ -57,7 +59,7 @@ impl Obra<'_> {
                     return Err("El volumen de destino no está disponible.".into());
                 }
                 let cola = "SELECT 1 FROM sobrantes WHERE volumen=?";
-                if m.existe_disco(nuevo) {
+                if m.existe_disco(nuevo)? {
                     if !t.prepare(cola)?.exists([nuevo])? {
                         return Err("El volumen de destino no está disponible.".into());
                     }
@@ -102,6 +104,7 @@ impl<'a> Obra<'a> {
             p,
             nuevos: Vec::new(),
             hecho: false,
+            reservas: vec![],
         }
     }
     /// Otro disco igual, de uno que está parado. Devuelve la huella de lo escrito y lo que ocupa.
@@ -111,6 +114,16 @@ impl<'a> Obra<'a> {
         nuevo: &str,
     ) -> Result<(String, i64), Error> {
         let motor = self.p.estado()?.motor.clone();
+        if let Some(r) = motor.real() {
+            // Lo crea libvirt y ya está en «sobrantes». La huella, de lo que ha quedado escrito.
+            self.reservas.push(faenas::Reserva::nueva(r, nuevo));
+            let copia = |_: &Transaction<'_>, m: &mut dyn Motor| m.copiar_capa(origen, nuevo);
+            self.p.obrar(Duration::ZERO, copia)?;
+            let mut datos = Sumado(r.kvm.leer_disco(nuevo)?, Sha256::new());
+            io::copy(&mut datos, &mut io::sink())?;
+            let huella = base16ct::lower::encode_string(&datos.1.finalize());
+            return Ok((huella, r.kvm.medida(nuevo)?.ocupado));
+        }
         let x = motor
             .contenido(origen)?
             .ok_or("No se puede leer el disco.")?;
@@ -299,11 +312,7 @@ impl PortalSolo {
                     .exists([&id_plantilla])?;
             (hay, e.motor.clone())
         };
-        let mut obra = Obra {
-            p: self,
-            nuevos: vec![],
-            hecho: false,
-        };
+        let mut obra = Obra::nueva(self);
         // Su base puede haberse borrado ya. Si se trae, queda apuntada para desaparecer cuando no la use nadie.
         let mut bases = disco
             .base
@@ -314,7 +323,7 @@ impl PortalSolo {
         bases.dedup();
         for v in bases {
             let b = m.disco(v).filter(|b| b.base.is_none());
-            if motor.existe_disco(v) {
+            if motor.existe_disco(v)? {
                 // Encima de otra base, el disco recuperado no serviría para nada.
                 let largo = motor.contenido(v)?.map(|x| x.largo);
                 if b.zip(largo).is_some_and(|(b, n)| b.archivo.largo != n) {
@@ -423,7 +432,7 @@ impl PortalSolo {
         // En la cola de borrado puede quedar algún disco suyo de entonces.
         let mut generacion = antes + 1;
         let nombre = |g| format!("{}-{}-g{g}.qcow2", motor.prefijo(), x.id);
-        while motor.existe_disco(&nombre(generacion)) {
+        while motor.existe_disco(&nombre(generacion))? {
             generacion += 1;
         }
         let nuevo = nombre(generacion);
@@ -436,7 +445,7 @@ impl PortalSolo {
         // Su segundo disco y sus variables de arranque.
         for campo in ["disco2", "nvram"] {
             let v = texto(&fila, campo);
-            if v.is_empty() || motor.existe_disco(v) {
+            if v.is_empty() || motor.existe_disco(v)? {
                 continue;
             }
             match m.disco(v) {

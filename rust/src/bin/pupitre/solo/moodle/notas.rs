@@ -211,7 +211,6 @@ fn a_la_cola(
 
 /// Lo que «Prácticas» tiene que llamar al publicar una nota (de 0 a 10) o al retirarla (None).
 /// Devuelve si hay algo que enviar. Todavía no la llama nadie: esa parte se está pasando a la vez.
-#[allow(dead_code)]
 pub(in super::super) fn al_publicar(
     bd: &Connection,
     (cual, despliegue): (&str, &str),
@@ -278,6 +277,12 @@ struct Envio {
 }
 
 impl PortalSolo {
+    /// Las que se acaban de publicar en «Prácticas» no esperan a la vuelta completa.
+    fn notas_nuevas(&self) -> Result<bool, Error> {
+        let e = self.estado()?;
+        let sql = "SELECT 1 FROM lti_notas WHERE estado='espera' AND proxima=0";
+        Ok(e.bd.0.prepare(sql)?.exists([])?)
+    }
     /// La cola. Si el portal cae a medias, la nota sigue en espera y se repite con el mismo sello: el aula virtual no la cuenta dos veces.
     pub(super) fn enviar_notas(&self) -> Result<(), Error> {
         let _turno = self
@@ -410,14 +415,19 @@ impl PortalSolo {
             }
         });
         tokio::spawn(async move {
-            let mut reloj = tokio::time::interval(Duration::from_secs(10));
+            let mut reloj = tokio::time::interval(Duration::from_secs(2));
             reloj.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            loop {
+            for n in (0u8..5).cycle() {
                 reloj.tick().await;
                 let Some(portal) = portal.upgrade() else {
                     return;
                 };
-                let r = tokio::task::spawn_blocking(move || portal.tarea_moodle()).await;
+                let r = tokio::task::spawn_blocking(move || match n {
+                    0 => portal.tarea_moodle(),
+                    _ if portal.notas_nuevas()? => portal.enviar_notas(),
+                    _ => Ok(()),
+                });
+                let r = r.await;
                 if !matches!(r, Ok(Ok(()))) {
                     eprintln!("No se ha podido revisar el aula virtual.");
                 }

@@ -137,8 +137,13 @@ pub(in crate::solo) fn abrir_copia(
     bd.execute("INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado,entrega,temporal,apagar_inactivo,so,firmware,tpm,disco_bus,tarjeta_red,video,disco2,disco2_gb,nvram,detalle)
       VALUES(?,?,?,?,'sin-plantilla',?,?,?,?,?,'creando',?,?,1,60,?,?,?,?,?,?,?,?,?,'Copia de una entrega. Al pararla se borra; la entrega no cambia.')",
       params![n,titulo,p.id,p.id,uuid(),format!("{prefijo}-g1.qcow2"),eq.ram,eq.cpu,red,c.ahora,id,eq.so,eq.firmware,eq.tpm,eq.disco_bus,eq.tarjeta_red,eq.video,segundo,eq.disco2_gb,vars])?;
-    copiar(bd, c.motor, &n, false)?;
-    escritorios::intentar(c, &n)?;
+    if c.motor.tarda() {
+        let (que, encender) = (central::Que::Estado, true);
+        c.motor.encargar(&n, central::Encargo { que, encender });
+    } else {
+        copiar(bd, c.motor, &n, false)?;
+        escritorios::intentar(c, &n)?;
+    }
     Ok(Ok(n))
 }
 
@@ -187,7 +192,7 @@ pub(super) fn copiar(
             return Err("Disco de entrega no disponible.".into());
         }
         if retomar {
-            m.borrar_disco(destino)?
+            m.borrar_resto(destino)?
         }
         m.copiar_capa(origen, destino)?;
     }

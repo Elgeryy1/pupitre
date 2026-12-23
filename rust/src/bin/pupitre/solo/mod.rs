@@ -25,6 +25,7 @@ mod bajas;
 mod binario;
 mod bloque;
 mod cambiar_correo;
+mod central;
 mod claves;
 mod claves_firma;
 mod compartir_entradas;
@@ -43,7 +44,7 @@ mod directo;
 mod discos;
 mod editar;
 mod encendido;
-mod enchufes;
+pub(crate) mod enchufes;
 mod entrada;
 mod entradas;
 mod enviar_recuperacion;
@@ -53,6 +54,7 @@ mod espacio;
 mod estado_partes;
 mod estado_portal;
 mod examen;
+mod faenas;
 mod fichas_acceso;
 mod fichas_entradas;
 mod freno;
@@ -84,6 +86,7 @@ mod personas;
 mod plantillas;
 mod plazos_correo;
 mod portadas;
+mod practicas;
 mod preparar_clase;
 mod probar_proveedor;
 mod reconocer;
@@ -107,12 +110,13 @@ mod uso;
 mod visores;
 mod windows;
 mod xml_firma;
+use central::Central;
 use equipo::apagado::Equipos;
 use motor::{Motor, Simulado};
 
 struct Estado {
     bd: Escritor,
-    motor: Simulado,
+    motor: Central,
     equipos: Equipos,
     aula: directo::Aula,
     finales: estado_partes::Finales,
@@ -128,6 +132,8 @@ struct Estado {
 }
 pub(super) struct PortalSolo {
     estado: Mutex<Estado>,
+    /// Para el motor real, que necesita la base al encender.
+    yo: Arc<std::sync::OnceLock<std::sync::Weak<PortalSolo>>>,
     datos: std::path::PathBuf,
     _llave: File,
     tls: Option<Arc<crate::tls_externo::TlsExterno>>,
@@ -154,6 +160,7 @@ pub(super) struct PortalSolo {
     repartir: Arc<tokio::sync::Notify>,
     entradas: entradas::Entradas,
     moodle: moodle::Moodle,
+    practicas: practicas::Turnos,
 }
 
 /// Lo que ocupa una petición mientras se calculan contraseñas.
@@ -311,6 +318,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| windows::ruta(metodo, camino))
         .or_else(|| cuidado::ruta(metodo, camino))
         .or_else(|| asistente::ruta(metodo, camino))
+        .or_else(|| practicas::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -351,6 +359,9 @@ fn sin_datos(camino: &[&str]) -> bool {
             | ["ayuda", _, "atendida"]
             | ["manual", "bienvenida"]
             | ["examenes", "escritorio", _, "enterado"]
+            | ["practicas", _, "duplicar" | "revisada"]
+            | ["repartos", _, "parar" | "actualizar" | "comprobar"]
+            | ["propuestas", _, "aceptar" | "descartar"]
             | ["volver"]
             | ["windows", "controladores"]
             | ["cuidado", "comprobar"]
@@ -525,9 +536,14 @@ impl Estado {
 }
 
 impl PortalSolo {
+    pub(super) fn tls(&self) -> Option<Arc<crate::tls_externo::TlsExterno>> {
+        self.tls.clone()
+    }
+
+    /// `tls` puede cambiar la autoridad de HTTPS: se llama con los datos ya reservados.
     pub(super) fn abrir(
         base: &Path,
-        tls: Option<Arc<crate::tls_externo::TlsExterno>>,
+        tls: impl FnOnce() -> Result<Option<Arc<crate::tls_externo::TlsExterno>>, Error>,
     ) -> Result<Self, Error> {
         use std::os::unix::fs::MetadataExt;
         let meta = base
@@ -631,6 +647,7 @@ impl PortalSolo {
                 "fichas",
                 "mudanzas",
                 "practica_alumnos",
+                "practica_propuestas",
                 "maquinas_entregadas",
                 "lti_entregas",
                 "muestras",
@@ -639,12 +656,18 @@ impl PortalSolo {
             ],
             true,
         )?;
+        let tls = tls()?;
         servidor::medir(true)?; // el uso del procesador sale de comparar con la lectura anterior
         let datos = base.parent().ok_or("Falta la carpeta de datos.")?;
-        let mut motor = Simulado::desde_base(&bd.0)?.con_discos(datos);
+        let yo = Arc::default();
+        let mut motor = match std::env::var("PUPITRE_LIBVIRT") {
+            Ok(uri) if !uri.is_empty() => faenas::abrir(&uri, &yo, &bd.0)?,
+            _ => Central::Simulado(Simulado::desde_base(&bd.0)?.con_discos(datos)),
+        };
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| tareas::retomar(bd))?;
+        bd.a_la_vez(|bd| practicas::retomar(bd))?;
         bd.a_la_vez(|bd| equipo::subida::retomar(bd))?;
         bd.a_la_vez(|bd| manual::preparar(bd, ahora))?;
         bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
@@ -666,6 +689,7 @@ impl PortalSolo {
         cuidado::preparar(&mut bd, &mut motor, datos)?;
         let aula = directo::Aula::default();
         Ok(Self {
+            yo,
             datos: datos.to_path_buf(),
             cola_recuperacion: Arc::new(tokio::sync::Semaphore::new(32)),
             turno_recuperacion: Arc::new(tokio::sync::Semaphore::new(2)),
@@ -690,6 +714,7 @@ impl PortalSolo {
             repartir: Default::default(),
             entradas: entradas::Entradas::nuevas(datos),
             moodle: Default::default(),
+            practicas: Default::default(),
             estado: Mutex::new(Estado {
                 asistente: asistente::Asistente::nuevo(aula.permitidos.clone()),
                 bd,
@@ -1261,6 +1286,11 @@ impl PortalSolo {
                 &temporales,
                 ruta.ejecutar,
             )?;
+            if r.status().is_success() && !lectura && practicas::es_ruta(&camino) {
+                // Ya está guardado. Si esto falla, se repite en la siguiente vuelta.
+                let _ = practicas::despachar(&mut estado);
+                portal.practicas.aviso.notify_one();
+            }
             if r.status().is_success()
                 && matches!(camino.as_slice(), ["medios"] | ["medios", _, "reintentar"])
             {
