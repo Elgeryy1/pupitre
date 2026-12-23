@@ -123,9 +123,7 @@ async def quitar(cliente):
             await post(dict(nombre="A"),403,"docente")
             await post(dict(nombre="A",categoria="otra"),404)
             await post(dict(nombre="A",cuentas=True),400)
-            h={"Origin":base,"Cookie":"vdi_sesion="+sesiones["gestor"]}
-            async with cliente.post(base+"/api/grupos/borrar",headers=h,json=dict(nombre="A",cuentas=True,confirma="A")) as r:
-                assert r.status==501
+            await post(dict(nombre="A",cuentas=True,confirma="Otro"),400)
             await post(dict(nombre="A"),202)
             await post(dict(nombre="A"),404)
         async with rust(datos) as base:

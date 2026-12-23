@@ -90,7 +90,7 @@ async def bloque(cliente):
             for d in (dict(ids="x",accion="activar"),dict(ids=[],accion=["activar"]),dict(ids=[4]*501,accion="sesiones")):
                 await comparar(d,400)
             await comparar(dict(ids=[4],accion="borrar"),403,"docente")
-            await post(cliente,base,sesiones,"admin",ruta,dict(ids=[4],accion="borrar"),501)
+            await comparar(dict(ids=[1,99],accion="borrar"),200,"admin")
             d=dict(ids=[4,5,6,7,1,3,99,4,True,"4"],accion="claves")
             py,rs=[await post(cliente,url,sesiones,"docente",ruta,d,200) for url in (original,base)]
             claves={v["usuario"]:v["clave"] for v in rs["claves"]}

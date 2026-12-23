@@ -1,7 +1,36 @@
 //! Recuperación de eliminaciones ya solicitadas en una copia de pruebas.
 use super::*;
 
+impl PortalSolo {
+    pub(crate) fn vigilar_bajas(self: &Arc<Self>) {
+        let portal = Arc::downgrade(self);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                let Some(p) = portal.upgrade() else { break };
+                let resultado=tokio::task::spawn_blocking(move || -> Result<(),Error>{
+                    let mut estado=p.estado()?;
+                    let Estado{bd,motor,..}=&mut *estado;
+                    if bd.0.prepare("SELECT 1 FROM bajas UNION ALL SELECT 1 FROM escritorios WHERE estado='borrando' LIMIT 1")?.exists([])?{
+                        retomar(bd,motor,SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64())?;
+                    }
+                    Ok(())
+                }).await;
+                if !matches!(resultado, Ok(Ok(()))) {
+                    eprintln!("No se han podido revisar las bajas pendientes.")
+                }
+            }
+        });
+    }
+}
+
 pub(super) fn retomar(bd: &mut Escritor, motor: &mut Simulado, ahora: f64) -> Result<(), Error> {
+    bd.a_la_vez(|bd|{
+        bd.execute("UPDATE escritorios SET estado='borrando' WHERE estado IN ('listo','apagado','papelera','error','guardado')
+            AND dueno IN(SELECT CAST(clave AS INTEGER) FROM bajas WHERE tipo='persona')
+            AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=escritorios.id AND fase<>'hecho')",[])?;
+        Ok(())
+    })?;
     let pendientes =
         bd.0.prepare("SELECT id FROM escritorios WHERE estado='borrando' ORDER BY id")?
             .query_map([], |r| r.get(0))?
@@ -21,7 +50,7 @@ pub(super) fn retomar(bd: &mut Escritor, motor: &mut Simulado, ahora: f64) -> Re
             })?;
         }
     }
-    Ok(())
+    despedir::pendientes(bd, ahora)
 }
 
 pub(super) fn eliminar(

@@ -30,6 +30,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
             Ruta::nueva(Rol::Admin, gestionar).en_persona()
         }
         ["conservacion"] => Ruta::nueva(Rol::Admin, conservar),
+        ["personas", id, "borrar"] if identificador(id) => Ruta::nueva(Rol::Gestor, gestionar),
         ["personas", id] if identificador(id) => Ruta::nueva(Rol::Gestor, gestionar),
         ["personas", id, "clave" | "sesiones"] if identificador(id) => {
             let ruta = Ruta::nueva(Rol::Docente, gestionar);
@@ -267,6 +268,9 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     }
     if c.camino.len() == 2 {
         return editar::cuenta(c, otra, usuario, nombre);
+    }
+    if c.camino[2] == "borrar" {
+        return despedir::cuenta(c, otra, usuario);
     }
     if c.camino[2] == "ver-como" {
         return suplencias::ver(c, otra, usuario);

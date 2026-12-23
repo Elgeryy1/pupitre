@@ -57,3 +57,8 @@ fn horas_de_uso() -> std::io::Result<()> {
 fn recuperar_borrado() -> std::io::Result<()> {
     probar("tests/bajas.py")
 }
+
+#[test]
+fn bajas_de_cuentas() -> std::io::Result<()> {
+    probar("tests/despedir.py")
+}

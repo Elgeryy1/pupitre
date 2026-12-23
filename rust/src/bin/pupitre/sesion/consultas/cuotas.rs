@@ -59,7 +59,7 @@ fn heredada(bd: &Connection, persona: &Persona, grupo: &str) -> Result<Value, Er
     heredar(bd, &cadena)
 }
 
-fn uso(
+pub(crate) fn uso(
     bd: &Connection,
     persona: Option<i64>,
     categoria: &str,
@@ -102,7 +102,7 @@ fn uso(
     Ok(v)
 }
 
-pub(super) fn mia(bd: &Connection, p: &Persona) -> Result<Value, Error> {
+pub(crate) fn mia(bd: &Connection, p: &Persona) -> Result<Value, Error> {
     let mut cuota = json!({});
     let aparte = if p.rol == Rol::Admin {
         for k in CAMPOS {

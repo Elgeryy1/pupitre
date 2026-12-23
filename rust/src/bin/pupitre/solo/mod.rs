@@ -16,6 +16,7 @@ mod bajas;
 mod bloque;
 mod claves;
 mod cuotas;
+mod despedir;
 mod editar;
 mod entrada;
 mod festivos;
@@ -241,6 +242,19 @@ impl PortalSolo {
                 "sobrantes",
                 "tpm_sobrantes",
                 "bajas",
+                "plantillas",
+                "medios",
+                "practicas",
+                "despliegue_ocultos",
+                "avisos",
+                "avisos_vistos",
+                "identidades",
+                "conexiones",
+                "mensajes",
+                "lti_recursos",
+                "lti_notas",
+                "claves_ssh",
+                "bienvenidas",
                 "claves_antes",
                 "claves_api",
                 "fichas",
@@ -453,6 +467,22 @@ impl PortalSolo {
             }
             let r = resultado?;
             estado.motor = motor;
+            if r.status().is_success()
+                && matches!(
+                    camino.as_slice(),
+                    ["personas", _, "borrar"]
+                        | ["personas", "bloque"]
+                        | ["grupos", "borrar" | "vaciar"]
+                        | ["categorias", _, "borrar"]
+                )
+            {
+                let Estado { bd, motor, .. } = &mut *estado;
+                bajas::retomar(
+                    bd,
+                    motor,
+                    SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64(),
+                )?;
+            }
             Ok(r)
         })
         .await;

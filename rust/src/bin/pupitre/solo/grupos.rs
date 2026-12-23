@@ -19,9 +19,11 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         {
             Ruta::nueva(Rol::Admin, categoria)
         }
-        ["grupos"] | ["grupos", "docentes" | "mover" | "editar" | "borrar"] => {
-            Ruta::nueva(Rol::Gestor, grupo)
-        }
+        ["grupos"]
+        | [
+            "grupos",
+            "docentes" | "mover" | "editar" | "borrar" | "vaciar",
+        ] => Ruta::nueva(Rol::Gestor, grupo),
         _ => return None,
     })
 }
@@ -171,7 +173,7 @@ fn grupo(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         "docentes" => docentes(c.bd, cat, g, d),
         "mover" => mover(c.bd, cat, g, d, &grupos),
         "editar" => editar(c.bd, cat, g, d, &grupos),
-        "borrar" => quitar(c, cat, g),
+        "borrar" | "vaciar" => quitar(c, cat, g),
         _ => Err("Acción de grupo desconocida.".into()),
     }
 }
@@ -396,18 +398,32 @@ pub(super) fn avisar(
 
 fn quitar(c: &Contexto<'_>, cat: &str, g: &str) -> Result<Cambio, Error> {
     let bd = c.bd;
-    if c.datos["cuentas"] == true
-        && bd
-            .prepare("SELECT 1 FROM personas WHERE categoria=? AND grupo=? AND rol='alumno'")?
-            .exists([cat, g])?
-    {
-        if c.datos["confirma"] != g {
-            return Ok(mal("Escribe el nombre del grupo para confirmar."));
+    let vaciar = c.camino[1] == "vaciar";
+    let mut detalle = String::new();
+    let mut n = 0;
+    if vaciar || c.datos["cuentas"] == true {
+        let ids = bd
+            .prepare("SELECT id FROM personas WHERE categoria=? AND grupo=? AND rol='alumno'")?
+            .query_map([cat, g], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<i64>>>()?;
+        n = ids.len();
+        if n > 0 {
+            if c.datos["confirma"] != g {
+                return Ok(mal("Escribe el nombre del grupo para confirmar."));
+            }
+            detalle = format!(" con {n} {}", if n == 1 { "cuenta" } else { "cuentas" });
+            for id in ids {
+                despedir::marcar(bd, id, c.persona.id)?;
+            }
         }
-        return Ok(Cambio {
-            respuesta: pendiente(),
-            registro: None,
-        });
+    }
+    if vaciar {
+        bd.execute("INSERT OR IGNORE INTO grupos VALUES(?,?,'')", [cat, g])?;
+        return Ok(Cambio::json(
+            StatusCode::ACCEPTED,
+            json!({"hechos":n}),
+            Some(format!("Vacía el grupo «{g}»{detalle}")),
+        ));
     }
     let clave = format!("{cat}/{g}");
     avisar(
@@ -450,7 +466,7 @@ fn quitar(c: &Contexto<'_>, cat: &str, g: &str) -> Result<Cambio, Error> {
     }
     Ok(Cambio::json(
         StatusCode::ACCEPTED,
-        json!({"hechos":0}),
-        Some(format!("Elimina el grupo «{g}»")),
+        json!({"hechos":n}),
+        Some(format!("Elimina el grupo «{g}»{detalle}")),
     ))
 }

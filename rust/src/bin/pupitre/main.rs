@@ -128,6 +128,9 @@ async fn main() -> Result<(), Error> {
     {
         return Err("Elige otro puerto para Python.".into());
     }
+    if let Modo::Solo(solo) = &modo {
+        solo.vigilar_bajas();
+    }
     let portal = Arc::new(Portal { web, modo });
     println!("Pupitre en http://{}", servidor.local_addr()?);
     loop {

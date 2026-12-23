@@ -54,17 +54,11 @@ pub(super) fn aplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         "quitar" => format!("Quita el grupo secundario «{valor}» a"),
         "sesiones" => "Cierra las sesiones de".into(),
         "claves" => "Renueva la contraseña de".into(),
-        "borrar" => String::new(),
+        "borrar" => "Elimina, con sus escritorios,".into(),
         _ => return Ok(mal("Acción desconocida.")),
     };
     if c.persona.rol == Rol::Docente && !matches!(que, "claves" | "sesiones") {
         return Ok(Cambio::fallo(StatusCode::FORBIDDEN, "No tienes permiso."));
-    }
-    if que == "borrar" {
-        return Ok(Cambio {
-            respuesta: pendiente(),
-            registro: None,
-        });
     }
     let bd = c.bd;
     let mut fallos = Vec::new();
@@ -115,6 +109,7 @@ pub(super) fn aplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             continue;
         }
         match que {
+            "borrar" => despedir::marcar(bd, id, c.persona.id)?,
             "claves" => {
                 if externa && bd.prepare("SELECT 1 FROM identidades i JOIN proveedores v ON v.id=i.proveedor WHERE i.persona=? AND v.activo=1")?.exists([id])?{
                     fallos.push(fallo(&format!("{nombre} entra con una cuenta externa. Su contraseña se cambia donde se la dieron.")));continue
