@@ -607,3 +607,23 @@ fn cambio_de_version_que_no_contesta() -> std::io::Result<()> {
         &["un_error_no_es_una_respuesta"],
     )
 }
+
+#[test]
+fn regresion_recursos_ocultos() -> std::io::Result<()> {
+    partes("tests/regresion_recursos.py", &["ocultos"])
+}
+
+#[test]
+fn regresion_recursos_a_la_vez() -> std::io::Result<()> {
+    partes("tests/regresion_recursos.py", &["a_la_vez"])
+}
+
+#[test]
+fn regresion_recursos_cadena() -> std::io::Result<()> {
+    partes("tests/regresion_recursos.py", &["cadena"])
+}
+
+#[test]
+fn regresion_recursos_persona() -> std::io::Result<()> {
+    partes("tests/regresion_recursos.py", &["persona"])
+}

@@ -84,6 +84,12 @@ fn retirar(bd: &Connection, cat: &str) -> Result<(), Error> {
     if cat == "general" || cat.is_empty() {
         return Err("Revisa la categoría.".into());
     }
+    // La red personal de quien ya está en otra categoría se va con su dueño. Python la borra.
+    bd.execute(
+        "UPDATE redes SET categoria=(SELECT categoria FROM personas WHERE id=redes.dueno)
+         WHERE categoria=? AND clase='personal' AND dueno IN(SELECT id FROM personas)",
+        [cat],
+    )?;
     let redes = bd
         .prepare("SELECT id FROM redes WHERE categoria=?")?
         .query_map([cat], |r| r.get(0))?
