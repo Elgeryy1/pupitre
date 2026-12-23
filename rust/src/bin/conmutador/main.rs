@@ -1,0 +1,55 @@
+mod paquetes;
+mod red;
+
+use red::{Conmutador, Orden};
+use serde_json::json;
+use socket2::SockRef;
+use std::io::{self, BufRead, Write};
+use std::net::{Ipv4Addr, UdpSocket};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
+
+fn servir(socket: UdpSocket, estado: Arc<Mutex<Conmutador>>) {
+    let mut datos = [0; 65535];
+    loop {
+        let Ok((n, de)) = socket.recv_from(&mut datos) else {
+            continue;
+        };
+        let Ok(mut c) = estado.lock() else { return };
+        c.tratar(&datos[..n], de.port(), Instant::now(), |trama, puerto| {
+            // Si el escritorio ya está apagado, se pierde solo esta trama.
+            let _ = socket.send_to(trama, (LOCAL, puerto));
+        });
+    }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let puerto: u16 = std::env::args().nth(1).ok_or("Falta el puerto.")?.parse()?;
+    let socket = UdpSocket::bind((LOCAL, puerto)).or_else(|_| UdpSocket::bind((LOCAL, 0)))?;
+    let opciones = SockRef::from(&socket);
+    opciones.set_recv_buffer_size(4 << 20)?;
+    opciones.set_send_buffer_size(4 << 20)?;
+    let mut salida = io::stdout().lock();
+    writeln!(salida, "{}", json!({"puerto":socket.local_addr()?.port()}))?;
+    salida.flush()?;
+
+    let estado = Arc::new(Mutex::new(Conmutador::default()));
+    let copia = Arc::clone(&estado);
+    std::thread::spawn(move || servir(socket, copia));
+    for linea in io::stdin().lock().lines() {
+        let orden: Orden = serde_json::from_str(&linea?)?;
+        let mut c = estado.lock().map_err(|_| "Se ha parado el conmutador.")?;
+        if orden.redes.is_some() {
+            c.poner(&orden, Instant::now())?;
+        }
+        if orden.cuenta == 1 || orden.cuenta == true {
+            let cuenta = c.cuenta();
+            drop(c);
+            writeln!(salida, "{}", json!({"cuenta":cuenta}))?;
+            salida.flush()?;
+        }
+    }
+    Ok(())
+}

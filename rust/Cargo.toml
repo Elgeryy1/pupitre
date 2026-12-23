@@ -1,0 +1,13 @@
+[package]
+name = "pupitre"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+socket2 = "0.6"
+
+[lints.rust]
+unsafe_code = "forbid"
