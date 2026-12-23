@@ -1,0 +1,21 @@
+<domain type="kvm">
+  <name/><uuid/><title/>
+  <memory unit="MiB"/><vcpu/><cputune><shares/></cputune>
+  <os><type arch="x86_64" machine="q35">hvm</type></os>
+  <features><acpi/><apic/><vmcoreinfo state="off"/></features>
+  <cpu mode="host-passthrough"/>
+  <clock offset="utc"><timer name="rtc" tickpolicy="catchup"/><timer name="hpet" present="no"/></clock>
+  <on_poweroff>destroy</on_poweroff><on_reboot>restart</on_reboot><on_crash>destroy</on_crash>
+  <devices>
+    <graphics type="vnc" sharePolicy="force-shared"><listen type="none"/></graphics>
+    <video><model type="virtio" heads="1" primary="yes"/></video>
+    <input type="tablet" bus="usb"/>
+    <channel type="unix"><target type="virtio" name="org.qemu.guest_agent.0"/></channel>
+    <channel type="qemu-vdagent">
+      <source><clipboard copypaste="yes"/><mouse mode="client"/></source>
+      <target type="virtio" name="com.redhat.spice.0"/>
+    </channel>
+    <rng model="virtio"><backend model="random">/dev/urandom</backend></rng>
+    <memballoon model="virtio" freePageReporting="on"/>
+  </devices>
+</domain>

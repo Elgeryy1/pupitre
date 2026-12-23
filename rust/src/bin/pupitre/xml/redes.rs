@@ -1,0 +1,183 @@
+use super::*;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Tarjeta {
+    red: u32,
+    orden: usize,
+    mac: Option<String>,
+}
+
+pub(super) struct Configuracion {
+    pub prefijo: String,
+    red: String,
+    filtro: String,
+    atar: bool,
+}
+impl Configuracion {
+    pub fn leer() -> Result<Self, Error> {
+        let valor = |k: &str, v: &str| std::env::var(k).unwrap_or_else(|_| v.to_owned());
+        let atar = valor("VDI_ATAR_IP", "1") != "0";
+        let filtro = valor("VDI_FILTRO", "vdi-alumno");
+        if filtro.contains(['<', '>', '&', '\'', '"']) {
+            return Err("Nombre de filtro no válido.".into());
+        }
+        Ok(Self {
+            prefijo: valor("VDI_PREFIJO", "vdi"),
+            red: valor("VDI_RED", "vdi"),
+            filtro: nombre_filtro(&filtro, atar),
+            atar,
+        })
+    }
+}
+
+// El UUID de versión 5 se calcula sobre los mismos bytes que usa Python.
+// Esta cadena solo identifica las reglas, nunca se envía al hipervisor.
+fn nombre_filtro(nombre: &str, atar: bool) -> String {
+    let mut reglas = String::from("<filter name='");
+    reglas.push_str(nombre);
+    reglas.push_str("' chain='root'><filterref filter='no-mac-spoofing'/><filterref filter='no-arp-mac-spoofing'/>");
+    if atar {
+        reglas.push_str(
+            "<filterref filter='no-ip-spoofing'/><filterref filter='no-arp-ip-spoofing'/>",
+        );
+    }
+    for d in ["255.255.255.255", "10.77.0.1"] {
+        reglas.push_str(&format!("<rule action='accept' direction='out' priority='100'><ip dstipaddr='{d}' protocol='udp' dstportstart='67' dstportend='67'/></rule>"));
+    }
+    for p in ["udp", "tcp"] {
+        reglas.push_str(&format!("<rule action='accept' direction='out' priority='110'><ip dstipaddr='10.77.0.1' protocol='{p}' dstportstart='53' dstportend='53'/></rule>"));
+    }
+    for (r, m) in [
+        ("0.0.0.0", 8),
+        ("10.0.0.0", 8),
+        ("100.64.0.0", 10),
+        ("127.0.0.0", 8),
+        ("169.254.0.0", 16),
+        ("172.16.0.0", 12),
+        ("192.168.0.0", 16),
+        ("224.0.0.0", 3),
+    ] {
+        reglas.push_str(&format!("<rule action='drop' direction='out' priority='200'><ip dstipaddr='{r}' dstipmask='{m}'/></rule>"));
+    }
+    reglas.push_str("<rule action='drop' direction='inout' priority='210'><mac protocolid='ipv6'/></rule></filter>");
+    let id = Uuid::new_v5(&Uuid::NAMESPACE_URL, reglas.as_bytes());
+    format!("{nombre}-{}", &id.simple().to_string()[..8])
+}
+
+impl Equipo {
+    fn mac(&self, prefijo: &str) -> String {
+        let h = self.uuid.replace('-', "");
+        format!("{prefijo}:{}:{}:{}", &h[..2], &h[2..4], &h[4..6])
+    }
+
+    fn internet(&self, c: &Configuracion) -> Element {
+        let mut t = nodo("interface", &[("type", "network")]);
+        poner(&mut t, nodo("source", &[("network", &c.red)]));
+        poner(&mut t, nodo("mac", &[("address", &self.mac("52:54:00"))]));
+        poner(&mut t, nodo("model", &[("type", &self.tarjeta_red)]));
+        poner(&mut t, nodo("port", &[("isolated", "yes")]));
+        let mut f = nodo("filterref", &[("filter", &c.filtro)]);
+        if c.atar {
+            for (k, v) in [("CTRL_IP_LEARNING", "dhcp"), ("DHCPSERVER", "10.77.0.1")] {
+                poner(&mut f, nodo("parameter", &[("name", k), ("value", v)]));
+            }
+        }
+        poner(&mut t, f);
+        t
+    }
+
+    fn practica(&self, x: &Tarjeta) -> Result<Element, Error> {
+        let mut t = nodo("interface", &[("type", "udp")]);
+        let mac = match x.mac.as_deref().filter(|s| !s.is_empty()) {
+            Some(s)
+                if s.split(':').count() == 6
+                    && s.split(':')
+                        .all(|v| v.len() == 2 && v.bytes().all(|n| n.is_ascii_hexdigit())) =>
+            {
+                s.to_owned()
+            }
+            Some(_) => return Err("Dirección de tarjeta no válida.".into()),
+            None => {
+                let h = Sha256::digest(format!("{}/{}", self.uuid, x.red));
+                format!("52:54:01:{:02x}:{:02x}:{:02x}", h[0], h[1], h[2])
+            }
+        };
+        poner(&mut t, nodo("mac", &[("address", &mac)]));
+        let mut fuente = nodo(
+            "source",
+            &[
+                ("address", "127.0.0.1"),
+                ("port", &self.conmutador.to_string()),
+            ],
+        );
+        poner(
+            &mut fuente,
+            nodo("local", &[("address", "127.0.0.1"), ("port", "0")]),
+        );
+        poner(&mut t, fuente);
+        poner(&mut t, nodo("model", &[("type", &self.tarjeta_red)]));
+        Ok(t)
+    }
+
+    pub(super) fn interfaces(&self, c: &Configuracion) -> Result<Vec<XMLNode>, Error> {
+        let mut lista = Vec::new();
+        let mut ids = BTreeSet::new();
+        if self.red == "internet" {
+            lista.push((self.red_sitio, 0, self.internet(c)));
+        }
+        if lista.len() + self.tarjetas.len() > 5 {
+            return Err("Un escritorio admite 5 conexiones como mucho.".into());
+        }
+        for t in &self.tarjetas {
+            if t.red == 0 || !ids.insert(t.red) {
+                return Err("Revisa las redes de prácticas.".into());
+            }
+            lista.push((t.orden, t.red, self.practica(t)?));
+        }
+        lista.sort_by_key(|x| (x.0, x.1));
+        Ok(lista
+            .into_iter()
+            .map(|(_, _, t)| XMLNode::Element(t))
+            .collect())
+    }
+
+    pub(super) fn examen(&self, d: &mut Element) {
+        for t in d.children.iter_mut().filter_map(XMLNode::as_mut_element) {
+            if t.name == "interface"
+                && (self.examen == "nada"
+                    || self.examen == "practicas"
+                        && t.attributes.get("type").is_some_and(|s| s == "network"))
+            {
+                poner(t, nodo("link", &[("state", "down")]));
+            }
+        }
+    }
+
+    pub(super) fn cerrada(&self, r: &mut Element) -> Result<(), Error> {
+        let mut linea = Element::parse(
+            b"<qemu:commandline xmlns:qemu='http://libvirt.org/schemas/domain/qemu/1.0'/>"
+                .as_slice(),
+        )?;
+        let dispositivo = format!(
+            "e1000e,netdev=rdp,id=rdp0,mac={},bus=pcie.0,addr=0x10",
+            self.mac("52:55:00")
+        );
+        for valor in [
+            "-netdev",
+            "user,id=rdp,restrict=on,ipv6=off",
+            "-device",
+            &dispositivo,
+        ] {
+            let mut arg = nodo("arg", &[("value", valor)]);
+            arg.prefix = linea.prefix.clone();
+            arg.namespace = linea.namespace.clone();
+            poner(&mut linea, arg);
+        }
+        poner(r, linea);
+        Ok(())
+    }
+}

@@ -233,13 +233,18 @@ pub fn dominio(x: &Valores, raiz: &mut Element) {
                 }
             } else if unidad(aparato) {
                 nodo = Element::new("iotune");
-                for (k, v) in disco(x) {
-                    if v == 0 {
-                        continue;
+                let topes = disco(x);
+                for clave in ["read_bytes_sec", "write_bytes_sec", "total_iops_sec"] {
+                    for sufijo in ["", "_max", "_max_length"] {
+                        let k = format!("{clave}{sufijo}");
+                        if let Some(&v) = topes.get(&k)
+                            && v != 0
+                        {
+                            let mut n = Element::new(&k);
+                            n.children.push(XMLNode::Text(v.to_string()));
+                            nodo.children.push(XMLNode::Element(n));
+                        }
                     }
-                    let mut n = Element::new(&k);
-                    n.children.push(XMLNode::Text(v.to_string()));
-                    nodo.children.push(XMLNode::Element(n));
                 }
             } else {
                 continue;

@@ -3,6 +3,7 @@ mod archivos;
 mod motor;
 mod proxy;
 mod sesion;
+mod xml;
 
 use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
 use hyper::{
@@ -67,6 +68,7 @@ async fn atender(r: Peticion, ip: SocketAddr, p: &Portal) -> Result<Respuesta, I
 async fn main() -> Result<(), Error> {
     if let Some(orden) = env::args().nth(1) {
         return match orden.as_str() {
+            "xml" => xml::procesar(),
             "motor" => motor::consultar(env::args().skip(2).collect()),
             _ => Err("Orden no válida.".into()),
         };
