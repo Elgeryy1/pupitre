@@ -9,6 +9,11 @@ fn probar(archivo: &str) -> std::io::Result<()> {
 }
 
 #[test]
+fn equipos_y_medios() -> std::io::Result<()> {
+    probar("tests/equipos_solo.py")
+}
+
+#[test]
 fn portal_sin_python() -> std::io::Result<()> {
     probar("tests/solo.py")
 }

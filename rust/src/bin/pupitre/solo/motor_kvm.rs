@@ -450,6 +450,7 @@ fn ampliar_vacio(bd: &mut rusqlite::Connection, m: &mut Prueba) -> Result<(), Er
         huella: "",
         ip: "127.0.0.1".parse()?,
         motor: m,
+        equipos: &mut Default::default(),
         temporales: &[],
     };
     let cambio = discos::gestionar(&mut c, "apagado", "E", "ana")?;

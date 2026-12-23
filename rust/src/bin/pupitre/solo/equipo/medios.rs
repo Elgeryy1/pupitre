@@ -3,29 +3,34 @@ use super::*;
 use pupitre::permisos;
 use sesion::consultas::filas;
 
-pub(in crate::solo) fn gestionar(c: &mut Contexto<'_>, borrar: bool) -> Result<Cambio, Error> {
-    let id = c.camino[1];
+/// Suyo, o de alguien de su categoría si es gestor.
+pub(super) fn gobierna(c: &Contexto<'_>, dueno: Option<i64>) -> Result<bool, Error> {
     let p = c.persona;
-    let oculto = || Cambio::fallo(StatusCode::NOT_FOUND, "Ese medio no existe.");
-    let Some(m) = filas(
+    Ok(p.rol == Rol::Admin
+        || dueno == Some(p.id)
+        || p.rol == Rol::Gestor && dueno.is_some() && p.alcanza(c.bd, dueno.unwrap_or_default())?)
+}
+
+pub(super) fn propio(c: &Contexto<'_>, id: &str) -> Result<Option<Value>, Error> {
+    let m = filas(
         c.bd,
         "SELECT m.id,m.nombre,m.detalle,m.tipo,m.tam,m.recibido,m.estado,m.aviso,m.dueno,m.creado,
         coalesce(nullif(p.nombre,''),'Cuenta eliminada') dueno_nombre,m.archivo,m.origen<>'' de_red
         FROM medios m LEFT JOIN personas p ON p.id=m.dueno WHERE m.id=? AND m.estado<>'borrando'",
         [id],
     )?
-    .pop() else {
-        return Ok(oculto());
+    .pop();
+    Ok(match m {
+        Some(m) if gobierna(c, m["dueno"].as_i64())? => Some(m),
+        _ => None,
+    })
+}
+
+pub(in crate::solo) fn gestionar(c: &mut Contexto<'_>, borrar: bool) -> Result<Cambio, Error> {
+    let (id, p) = (c.camino[1], c.persona);
+    let Some(m) = propio(c, id)? else {
+        return Ok(Cambio::fallo(StatusCode::NOT_FOUND, "Ese medio no existe."));
     };
-    let dueno = m["dueno"].as_i64();
-    if p.rol != Rol::Admin
-        && dueno != Some(p.id)
-        && !(p.rol == Rol::Gestor
-            && dueno.is_some()
-            && p.alcanza(c.bd, dueno.unwrap_or_default())?)
-    {
-        return Ok(oculto());
-    }
     let nombre = m["nombre"].as_str().ok_or("Medio sin nombre")?;
     if borrar {
         return eliminar(c, nombre);
@@ -53,12 +58,32 @@ pub(in crate::solo) fn gestionar(c: &mut Contexto<'_>, borrar: bool) -> Result<C
                 Err(permisos::Error::Base(e)) => return Err(e.into()),
             }
         }
+        Some("detener") => {
+            if let Some(b) = c.equipos.bajadas.get(id) {
+                b.corte.cancel();
+            }
+            return Ok(Cambio::json(StatusCode::OK, json!({"ok":true}), None));
+        }
+        Some("reintentar") => {
+            let puede =
+                m["estado"] == "error" && m["de_red"] == 1 && !c.equipos.bajadas.contains_key(id);
+            if !puede {
+                return Ok(personas::conflicto(
+                    "No hay ninguna descarga que reintentar.",
+                ));
+            }
+            c.bd.execute(
+                "UPDATE medios SET estado='bajando',aviso='',tocado=? WHERE id=?",
+                params![c.ahora, id],
+            )?;
+            "Vuelve a descargar el medio"
+        }
         _ => return Ok(Cambio::fallo(StatusCode::NOT_FOUND, "Acción desconocida.")),
     };
     Ok(Cambio::bien(&format!("{nota} «{nombre}»")))
 }
 
-fn textos(d: &Value) -> Result<(String, String), String> {
+pub(super) fn textos(d: &Value) -> Result<(String, String), String> {
     let nombre = claves::texto(d, "nombre", "el nombre del medio", 60)?;
     let detalle = claves::opcional(d, "detalle", "la descripción", 255)?;
     Ok((nombre, detalle))
@@ -108,7 +133,13 @@ fn usos(c: &Contexto<'_>, vivos: bool) -> Result<(usize, Vec<Value>), Error> {
     Ok((total, usos))
 }
 
-fn eliminar(c: &Contexto<'_>, nombre: &str) -> Result<Cambio, Error> {
+fn eliminar(c: &mut Contexto<'_>, nombre: &str) -> Result<Cambio, Error> {
+    let id = c.camino[1];
+    if c.equipos.escribiendo.contains(id) {
+        return Ok(personas::conflicto(
+            "Se está subiendo ahora mismo. Detén la subida antes.",
+        ));
+    }
     let (total, visibles) = usos(c, true)?;
     if total > 0 {
         let quien = if let Some(e) = visibles.first() {
@@ -129,16 +160,10 @@ fn eliminar(c: &Contexto<'_>, nombre: &str) -> Result<Cambio, Error> {
             "Ahora mismo lo usa {quien}{mas}. Hay que pararlo antes."
         )));
     }
-    let id = c.camino[1];
-    c.bd.execute(
-        "INSERT OR IGNORE INTO sobrantes SELECT volumen FROM medios WHERE id=?",
-        [id],
-    )?;
-    c.bd.execute(
-        "DELETE FROM compartido WHERE tipo='medio' AND objeto=?",
-        [id],
-    )?;
-    c.bd.execute("DELETE FROM medios WHERE id=?", [id])?;
+    subida::tirar(c.bd, id)?;
+    if let Some(b) = c.equipos.bajadas.remove(id) {
+        b.corte.cancel();
+    }
     Ok(Cambio::bien(&format!("Elimina el medio «{nombre}»")))
 }
 
@@ -149,6 +174,10 @@ fn detalle(c: &Contexto<'_>, mut m: Value) -> Result<Cambio, Error> {
     m["otros"] = json!(total - usos.len());
     m["usan"] = Value::Array(usos);
     m["mio"] = json!(true);
+    if let Some((hecho, tam)) = c.equipos.bajadas.get(id).and_then(|b| b.progreso) {
+        m["recibido"] = json!(hecho);
+        m["tam"] = json!(tam);
+    }
     m["de_red"] = json!(m["de_red"] == 1);
     m["compartido"] = json!(permisos::compartido_con(c.bd, "medio", id)?);
     Ok(Cambio::json(StatusCode::OK, m, None))

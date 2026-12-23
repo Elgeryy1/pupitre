@@ -32,8 +32,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         {
             Some(Ruta::nueva(Rol::Docente, crear::entregas::maquina))
         }
-        (&Method::GET | &Method::HEAD, ["medios", id])
-        | (&Method::POST, ["medios", id, "editar" | "compartir" | "dueno"])
+        (&Method::GET | &Method::HEAD, ["medios", id]) | (&Method::POST, ["medios", id, _])
             if !id.is_empty() =>
         {
             Some(Ruta::nueva(Rol::Docente, |c| {

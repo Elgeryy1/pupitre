@@ -1,0 +1,201 @@
+use super::*;
+
+fn aviso_de(e: &Estado) -> Result<Option<(f64, bool)>, Error> {
+    e.equipos.aviso(&e.bd.0, "e")
+}
+fn datos(e: &Estado) -> Result<(String, String), Error> {
+    Ok(e.bd.0.query_row(
+        "SELECT estado,aviso FROM escritorios WHERE id='e'",
+        [],
+        |f| Ok((f.get(0)?, f.get(1)?)),
+    )?)
+}
+
+#[test]
+fn avisa_y_para() -> Result<(), Error> {
+    let t = tempfile::tempdir()?;
+    let p = portal_de_prueba(
+        t.path(),
+        "UPDATE escritorios SET estado='listo',encendido=1000,apagar_tras=10;
+        INSERT INTO apagados VALUES('general',30,0);",
+    )?;
+    let mut e = p.estado()?;
+    let e = &mut *e;
+    e.equipos.inicio = 1000.;
+    assert!(!apagados(e, 1299.)?);
+    assert_eq!(aviso_de(e)?, None);
+    // Faltan cuatro minutos, pero el aviso siempre es de cinco.
+    apagados(e, 1360.)?;
+    assert_eq!(aviso_de(e)?, Some((1660., true)));
+    assert!(!apagados(e, 1659.)?);
+    // Al dar más tiempo deja de avisar.
+    e.bd.0.execute("UPDATE escritorios SET prorroga=3460", [])?;
+    apagados(e, 1659.)?;
+    assert_eq!(aviso_de(e)?, None);
+    apagados(e, 3200.)?;
+    assert_eq!(aviso_de(e)?, Some((3500., true)));
+    // Si alguien lo reinicia, el aviso era de antes.
+    e.bd.0
+        .execute("UPDATE escritorios SET encendido=3300,prorroga=0", [])?;
+    assert_eq!(aviso_de(e)?, None);
+    apagados(e, 3500.)?;
+    assert_eq!(datos(e)?.0, "listo");
+    apagados(e, 3700.)?;
+    assert!(apagados(e, 4000.)?);
+    assert_eq!(
+        datos(e)?,
+        (
+            "apagado".into(),
+            "Se ha parado solo: llevaba encendido el tiempo máximo.".into()
+        )
+    );
+    assert_eq!(aviso_de(e)?, None);
+    let nota: (String, String) = e.bd.0.query_row(
+        "SELECT quien,que FROM registro ORDER BY rowid DESC LIMIT 1",
+        [],
+        |f| Ok((f.get(0)?, f.get(1)?)),
+    )?;
+    assert_eq!(
+        nota,
+        ("portal".into(), "Para «E» de ana: tiempo máximo".into())
+    );
+    Ok(())
+}
+
+#[test]
+fn sin_uso_y_en_examen() -> Result<(), Error> {
+    let t = tempfile::tempdir()?;
+    let p = portal_de_prueba(
+        t.path(),
+        "UPDATE escritorios SET estado='listo',encendido=1000,visto=1200;
+        INSERT INTO apagados VALUES('general',0,10);
+        INSERT INTO examenes(id,titulo,autor,autor_nombre,tipo,valor,nombre,empieza,minutos,permite,al_acabar,estado,creado)
+        VALUES('q','Final',1,'A','grupo','general/A','A',1,60,'{}','{}','curso',1);
+        INSERT INTO examen_puestos(examen,escritorio,persona,nombre,fin,fase) VALUES('q','e',1,'E',9e9,'dentro');
+        CREATE TRIGGER rechazo BEFORE INSERT ON registro WHEN (SELECT detalle FROM escritorios)='falla' BEGIN SELECT RAISE(ABORT,'fallo'); END;",
+    )?;
+    let mut e = p.estado()?;
+    let e = &mut *e;
+    e.equipos.inicio = 0.;
+    // En un examen no se para, y el rato sin uso empieza a contar al acabar.
+    for ahora in [1500., 5000.] {
+        assert!(!apagados(e, ahora)?);
+        assert_eq!(aviso_de(e)?, None);
+    }
+    e.bd.0
+        .execute("UPDATE examen_puestos SET fase='hecho'", [])?;
+    apagados(e, 5200.)?;
+    assert_eq!(aviso_de(e)?, None);
+    apagados(e, 5300.)?;
+    assert_eq!(aviso_de(e)?, Some((5600., false)));
+    // Un servidor no se para nunca.
+    e.bd.0.execute("UPDATE escritorios SET servidor=1", [])?;
+    assert!(!apagados(e, 9000.)?);
+    assert_eq!(aviso_de(e)?, None);
+    e.bd.0.execute("UPDATE escritorios SET servidor=0", [])?;
+    // Si no se puede anotar, sigue encendido.
+    apagados(e, 9000.)?;
+    e.bd.0
+        .execute("UPDATE escritorios SET detalle='falla'", [])?;
+    assert!(apagados(e, 9300.).is_err());
+    assert_eq!(datos(e)?.0, "listo");
+    assert!(e.motor.en_marcha().contains("u"));
+    e.bd.0.execute("UPDATE escritorios SET detalle=''", [])?;
+    assert!(apagados(e, 9300.)?);
+    assert_eq!(
+        datos(e)?.1,
+        "Se ha parado solo porque nadie lo estaba usando."
+    );
+    assert!(e.motor.en_marcha().is_empty());
+    Ok(())
+}
+
+#[test]
+fn arrancan_con_el_portal() -> Result<(), Error> {
+    let t = tempfile::tempdir()?;
+    let p = portal_de_prueba(
+        t.path(),
+        "UPDATE escritorios SET servidor=1;
+        INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado,servidor)
+        VALUES('f','F',1,'base','w','falta',1024,1,'aislada','apagado',0,1);",
+    )?;
+    let mut e = p.estado()?;
+    let e = &mut *e;
+    let ahora = e.equipos.inicio;
+    e.motor = Simulado::nuevo(["base".into(), "antes".into()]); // el disco de «f» no está
+    servidores(e, ahora + 1.)?;
+    assert_eq!(datos(e)?.0, "apagado");
+    servidores(e, ahora + 3.)?;
+    assert!(matches!(datos(e)?.0.as_str(), "listo" | "arrancando"));
+    let f = |e: &Estado| -> Result<(String, String), Error> {
+        Ok(e.bd.0.query_row(
+            "SELECT estado,aviso FROM escritorios WHERE id='f'",
+            [],
+            |f| Ok((f.get(0)?, f.get(1)?)),
+        )?)
+    };
+    assert_ne!(f(e)?.0, "listo");
+    assert!(e.equipos.caidos.contains_key("f"));
+    // Se insiste cada tres segundos y, después de cien veces, cada minuto.
+    if let Some(c) = e.equipos.caidos.get_mut("f") {
+        c.intentos = 100;
+    }
+    servidores(e, ahora + 10.)?;
+    assert_eq!(e.equipos.caidos["f"].siguiente, ahora + 70.);
+    // Si alguien lo ha iniciado y parado, ya no se toca.
+    e.bd.0.execute(
+        "UPDATE escritorios SET encendido=5,estado='apagado',aviso='' WHERE id='f'",
+        [],
+    )?;
+    servidores(e, ahora + 80.)?;
+    assert!(e.equipos.caidos.is_empty());
+    assert_eq!(f(e)?, ("apagado".into(), String::new()));
+    Ok(())
+}
+
+#[test]
+fn limpieza_de_restos() -> Result<(), Error> {
+    let t = tempfile::tempdir()?;
+    let p = portal_de_prueba(
+        t.path(),
+        "INSERT INTO sobrantes VALUES('vdi-suelto'),('vdi-usado');
+        INSERT INTO tpm_sobrantes VALUES('u1');
+        UPDATE escritorios SET disco2='vdi-usado';
+        INSERT INTO medios(id,nombre,tipo,volumen,estado,creado,tocado) VALUES
+        ('viejo','V','iso','vdi-viejo','subiendo',0,1000),('nuevo','N','iso','vdi-nuevo','subiendo',0,1001),('activo','A','iso','vdi-activo','subiendo',0,1);",
+    )?;
+    let carpeta = t.path().join("portadas");
+    std::fs::create_dir_all(&carpeta)?;
+    for f in ["e.jpg", "borrado.jpg", "e.nueva"] {
+        std::fs::write(carpeta.join(f), "x")?;
+    }
+    let mut e = p.estado()?;
+    let e = &mut *e;
+    e.equipos.escribiendo.insert("activo".into());
+    let Estado { bd, equipos, .. } = &mut *e;
+    bd.a_la_vez(|bd| subida::olvidadas(bd, equipos, 1000.5 + 48. * 3600.))?;
+    limpiar(e)?;
+    let lista = |sql: &str| -> Result<Vec<String>, Error> {
+        Ok(e.bd
+            .0
+            .prepare(sql)?
+            .query_map([], |f| f.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    };
+    assert_eq!(
+        lista("SELECT id FROM medios ORDER BY id")?,
+        ["activo", "nuevo"]
+    );
+    // «nuevo» no es nuestro y «vdi-usado» aún lo tiene un escritorio.
+    assert_eq!(
+        lista("SELECT volumen FROM sobrantes ORDER BY 1")?,
+        ["nuevo", "vdi-usado"]
+    );
+    assert!(lista("SELECT uuid FROM tpm_sobrantes")?.is_empty());
+    assert!(!e.motor.existe_disco("vdi-suelto") && !e.motor.existe_disco("vdi-viejo"));
+    let quedan = std::fs::read_dir(carpeta)?
+        .map(|f| f.map(|f| f.file_name()))
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(quedan, ["e.jpg"]);
+    Ok(())
+}

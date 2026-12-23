@@ -51,11 +51,13 @@ mod suplencias;
 mod tareas;
 mod temporales;
 mod uso;
+use equipo::apagado::Equipos;
 use motor::{Motor, Simulado};
 
 struct Estado {
     bd: Escritor,
     motor: Simulado,
+    equipos: Equipos,
     insistir: pupitre::horarios::Insistir,
     freno: freno::Freno,
     instalacion: Option<entrada::Instalacion>,
@@ -67,6 +69,19 @@ pub(super) struct PortalSolo {
     cola: Arc<tokio::sync::Semaphore>,
     intentos: Arc<freno::Intentos>,
     revisar: Arc<tokio::sync::Notify>,
+    pincel: Arc<tokio::sync::Semaphore>,
+}
+
+/// Quién hace la petición y qué pide.
+#[derive(Clone)]
+struct Quien {
+    uri: hyper::Uri,
+    huella: String,
+    ip: std::net::IpAddr,
+}
+
+fn segundos() -> Result<f64, Error> {
+    Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64())
 }
 
 pub struct Contexto<'a> {
@@ -79,6 +94,7 @@ pub struct Contexto<'a> {
     pub huella: &'a str,
     ip: std::net::IpAddr,
     pub motor: &'a mut dyn Motor,
+    equipos: &'a mut Equipos,
     temporales: &'a [personas::Temporal],
 }
 
@@ -144,6 +160,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))
         .or_else(|| plantillas::ruta(metodo, camino))
+        .or_else(|| equipo::ruta(metodo, camino))
         .or_else(|| escritorios::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
         .or_else(|| recursos::ruta(metodo, camino))
@@ -160,6 +177,12 @@ fn pendiente() -> Respuesta {
     error(
         StatusCode::NOT_IMPLEMENTED,
         "Esta función aún no está disponible en el modo solo.",
+    )
+}
+fn averia() -> Respuesta {
+    error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Algo ha fallado en el servidor. Inténtalo de nuevo.",
     )
 }
 fn origen(r: &Peticion) -> bool {
@@ -213,6 +236,74 @@ fn anotar(c: &Contexto<'_>, mensaje: &str) -> Result<(), Error> {
         return Err("No se pudo anotar la operación.".into());
     }
     Ok(())
+}
+
+impl Quien {
+    fn camino(&self) -> Vec<&str> {
+        self.uri.path().split('/').skip(2).collect()
+    }
+}
+
+impl Estado {
+    /// Toda la petición va en una transacción. Lo demás solo cambia si se confirma.
+    fn operar(
+        &mut self,
+        q: &Quien,
+        (rol, personal): (Rol, bool),
+        datos: Option<Value>,
+        temporales: &[personas::Temporal],
+        f: impl FnOnce(&mut Contexto<'_>) -> Result<Cambio, Error>,
+    ) -> Result<Respuesta, Error> {
+        let (camino, huella) = (q.camino(), q.huella.as_str());
+        let previa = camino == ["acceso", "condiciones"];
+        let (mut motor, equipos) = (self.motor.clone(), &mut self.equipos);
+        let mut rechazo = None;
+        let resultado = self.bd.a_la_vez(|bd| {
+            let ahora = segundos()?;
+            let cuenta = if camino == ["acceso", "cuenta"] {
+                match sesion::identificar_sin_cambio(bd, huella, ahora, false)? {
+                    Ok(c) => c,
+                    Err(r) => return Ok(r),
+                }
+            } else {
+                match sesion::autorizar(bd, huella, ahora, rol, previa, personal)? {
+                    Ok((c, _)) => c,
+                    Err(r) => return Ok(r.unwrap_or_else(pendiente)),
+                }
+            };
+            let Some(datos) = datos else {
+                return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
+            };
+            let mut c = Contexto {
+                bd,
+                persona: &cuenta.persona,
+                datos: &datos,
+                uri: &q.uri,
+                camino: &camino,
+                ahora,
+                huella,
+                ip: q.ip,
+                motor: &mut motor,
+                equipos,
+                temporales,
+            };
+            let cambio = f(&mut c)?;
+            if !cambio.respuesta.status().is_success() {
+                rechazo = Some(cambio.respuesta);
+                return Err("Operación denegada.".into());
+            }
+            if let Some(m) = cambio.registro {
+                anotar(&c, &m)?
+            }
+            Ok(cambio.respuesta)
+        });
+        if let Some(r) = rechazo {
+            return Ok(r);
+        }
+        let r = resultado?;
+        self.motor = motor;
+        Ok(r)
+    }
 }
 
 impl PortalSolo {
@@ -322,6 +413,7 @@ impl PortalSolo {
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| tareas::retomar(bd))?;
+        bd.a_la_vez(|bd| equipo::subida::retomar(bd))?;
         bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
         crear::retomar(&mut bd, &mut motor)?;
         discos::retomar(&mut bd, &mut motor, ahora)?;
@@ -330,15 +422,18 @@ impl PortalSolo {
         }
         bd.a_la_vez(|bd| temporales::revisar(bd, &motor, ahora, temporales::Paso::Arranque))?;
         bajas::retomar(&mut bd, &mut motor, ahora)?;
+        let equipos = Equipos::abrir(&bd.0, ahora, base.with_file_name("portadas"))?;
         let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;
         Ok(Self {
             cifrado: Arc::new(tokio::sync::Semaphore::new(2)),
             cola: Arc::new(tokio::sync::Semaphore::new(80)),
             intentos: Default::default(),
             revisar: Default::default(),
+            pincel: Arc::new(tokio::sync::Semaphore::new(1)),
             estado: Mutex::new(Estado {
                 bd,
                 motor,
+                equipos,
                 insistir: Default::default(),
                 instalacion,
                 freno: Default::default(),
@@ -405,6 +500,15 @@ impl PortalSolo {
             None if publica => String::new(),
             None => return error(StatusCode::UNAUTHORIZED, "Entra con tu cuenta."),
         };
+        if metodo == Method::PUT {
+            let quien = Quien { uri, huella, ip };
+            let hecho = if quien.uri.path().ends_with("/portada") {
+                equipo::portada::recibir(self.clone(), r, quien).await
+            } else {
+                equipo::subida::recibir(self.clone(), r, quien).await
+            };
+            return hecho.unwrap_or_else(|_| averia());
+        }
         let datos = if metodo == Method::POST && api != "salir" {
             let cuerpo = http_body_util::Limited::new(r.into_body(), 256 * 1024);
             match tokio::time::timeout(Duration::from_secs(30), cuerpo.collect()).await {
@@ -495,59 +599,26 @@ impl PortalSolo {
                 .map(|_| personas::Temporal::nueva())
                 .collect::<Result<Vec<_>, _>>()?;
             let mut estado = portal.estado()?;
-            let previa = uri.path() == "/api/acceso/condiciones";
             if let Some(q) = consulta {
                 return Ok(sesion::consultar(&estado.bd.0, &huella, q)?.unwrap_or_else(pendiente));
             }
             let Some(ruta) = cambio else {
                 return Ok(pendiente());
             };
-            let camino = uri.path().split('/').skip(2).collect::<Vec<_>>();
-            let mut motor = estado.motor.clone();
-            let mut rechazo = None;
-            let resultado = estado.bd.a_la_vez(|bd| {
-                let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
-                let cuenta = if camino == ["acceso", "cuenta"] {
-                    match sesion::identificar_sin_cambio(bd, &huella, ahora, false)? {
-                        Ok(c) => c,
-                        Err(r) => return Ok(r),
-                    }
-                } else {
-                    match sesion::autorizar(bd, &huella, ahora, ruta.rol, previa, ruta.personal)? {
-                        Ok((c, _)) => c,
-                        Err(r) => return Ok(r.unwrap_or_else(pendiente)),
-                    }
-                };
-                let Some(datos) = datos else {
-                    return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
-                };
-                let mut c = Contexto {
-                    bd,
-                    persona: &cuenta.persona,
-                    datos: &datos,
-                    uri: &uri,
-                    camino: &camino,
-                    ahora,
-                    huella: &huella,
-                    ip,
-                    motor: &mut motor,
-                    temporales: &temporales,
-                };
-                let cambio = (ruta.ejecutar)(&mut c)?;
-                if !cambio.respuesta.status().is_success() {
-                    rechazo = Some(cambio.respuesta);
-                    return Err("Operación denegada.".into());
-                }
-                if let Some(m) = cambio.registro {
-                    anotar(&c, &m)?
-                }
-                Ok(cambio.respuesta)
-            });
-            if let Some(r) = rechazo {
-                return Ok(r);
+            let quien = Quien { uri, huella, ip };
+            let camino = quien.camino();
+            let r = estado.operar(
+                &quien,
+                (ruta.rol, ruta.personal),
+                datos,
+                &temporales,
+                ruta.ejecutar,
+            )?;
+            if r.status().is_success()
+                && matches!(camino.as_slice(), ["medios"] | ["medios", _, "reintentar"])
+            {
+                portal.lanzar_bajadas(&mut estado)?;
             }
-            let r = resultado?;
-            estado.motor = motor;
             if r.status().is_success()
                 && matches!(
                     camino.as_slice(),
@@ -580,10 +651,18 @@ impl PortalSolo {
         .await;
         match resultado {
             Ok(Ok(r)) => r,
-            _ => error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Algo ha fallado en el servidor. Inténtalo de nuevo.",
-            ),
+            _ => averia(),
         }
+    }
+
+    /// Una petición cuyos datos no son JSON.
+    fn operar(
+        &self,
+        q: &Quien,
+        rol: Rol,
+        f: impl FnOnce(&mut Contexto<'_>) -> Result<Cambio, Error>,
+    ) -> Result<Respuesta, Error> {
+        self.estado()?
+            .operar(q, (rol, false), Some(json!({})), &[], f)
     }
 }

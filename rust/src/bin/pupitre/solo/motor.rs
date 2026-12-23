@@ -1,6 +1,9 @@
 //! Motor de pruebas. Nunca abre una conexión con el hipervisor.
 use super::Error;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 #[cfg(test)]
 #[path = "motor_kvm.rs"]
@@ -43,6 +46,23 @@ pub trait Motor {
     }
     fn reiniciar(&mut self, uuid: &str, forzar: bool) -> Result<(), Error>;
     fn en_marcha(&self) -> BTreeSet<String>;
+    /// Archivo sin formato para un medio. Se escribe seguido y se lee para reconocerlo.
+    fn crudo(&mut self, _nombre: &str, _tam: i64) -> Result<(), Error> {
+        Err("Este motor no guarda medios.".into())
+    }
+    fn escribir(&mut self, _nombre: &str, _desde: i64, _dato: &[u8]) -> Result<(), Error> {
+        Err("Este motor no guarda medios.".into())
+    }
+    fn leer(&self, _nombre: &str, _desde: i64, _largo: i64) -> Result<Vec<u8>, Error> {
+        Err("Este motor no guarda medios.".into())
+    }
+    /// Lo que queda libre en el almacén.
+    fn espacio(&self) -> Result<i64, Error> {
+        Err("Este motor no mide el almacén.".into())
+    }
+    fn olvidar_tpm(&mut self, _uuid: &str) -> Result<(), Error> {
+        Err("Este motor no guarda TPM.".into())
+    }
     // Ningún aviso de apagado equivale a un final desconocido.
     fn apagado_limpio(&self, _uuid: &str) -> Option<bool> {
         None
@@ -56,7 +76,10 @@ pub struct Simulado {
     tamanos: BTreeMap<String, i64>,
     vivos: BTreeMap<String, String>,
     apagados: BTreeSet<String>,
+    /// De cada medio, solo el principio: es lo único que se vuelve a leer.
+    crudos: BTreeMap<String, Arc<Vec<u8>>>,
 }
+const PRINCIPIO: usize = 40960;
 // En una copia marcada, el inventario representa los discos de la simulación.
 // No se deduce de él la cadena qcow2 real ni se abre ningún fichero.
 pub(super) const REFERENCIAS:&str="SELECT volumen FROM plantillas UNION ALL SELECT nvram FROM plantillas
@@ -108,6 +131,7 @@ impl Simulado {
             vivos: BTreeMap::new(),
             tamanos: BTreeMap::new(),
             apagados: BTreeSet::new(),
+            crudos: BTreeMap::new(),
         }
     }
 }
@@ -198,6 +222,40 @@ impl Motor for Simulado {
         }
         self.bases.remove(nombre);
         self.tamanos.remove(nombre);
+        self.crudos.remove(nombre);
+        Ok(())
+    }
+    fn crudo(&mut self, nombre: &str, tam: i64) -> Result<(), Error> {
+        if !self.propio(nombre) || self.existe_disco(nombre) || tam <= 0 {
+            return Err("Revisa el archivo de destino.".into());
+        }
+        self.bases.insert(nombre.into(), String::new());
+        Ok(())
+    }
+    fn escribir(&mut self, nombre: &str, desde: i64, dato: &[u8]) -> Result<(), Error> {
+        if !self.propio(nombre) || !self.existe_disco(nombre) {
+            return Err("Falta el archivo.".into());
+        }
+        let desde = usize::try_from(desde)?;
+        if desde < PRINCIPIO {
+            let fin = PRINCIPIO.min(desde + dato.len());
+            let c = Arc::make_mut(self.crudos.entry(nombre.into()).or_default());
+            if c.len() < fin {
+                c.resize(fin, 0);
+            }
+            c[desde..fin].copy_from_slice(&dato[..fin - desde]);
+        }
+        Ok(())
+    }
+    fn leer(&self, nombre: &str, desde: i64, largo: i64) -> Result<Vec<u8>, Error> {
+        let (desde, largo) = (usize::try_from(desde)?, usize::try_from(largo)?);
+        let c = self.crudos.get(nombre).ok_or("Falta el archivo.")?;
+        Ok(c.iter().skip(desde).take(largo).copied().collect())
+    }
+    fn espacio(&self) -> Result<i64, Error> {
+        Ok(100_000_000_000)
+    }
+    fn olvidar_tpm(&mut self, _uuid: &str) -> Result<(), Error> {
         Ok(())
     }
     fn encender(&mut self, uuid: &str, volumen: &str) -> Result<(), Error> {
