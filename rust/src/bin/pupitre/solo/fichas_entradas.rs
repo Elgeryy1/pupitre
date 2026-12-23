@@ -22,7 +22,10 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
 }
 
 pub(super) fn alcance(c: &Contexto<'_>) -> (String, Vec<Dato>) {
-    let p = c.persona;
+    alcance_persona(c.persona)
+}
+
+pub(super) fn alcance_persona(p: &Persona) -> (String, Vec<Dato>) {
     let (mut donde, mut args) = p.alcance("p");
     if p.rol == Rol::Docente {
         donde = format!("({donde} OR e.despliegue IN (

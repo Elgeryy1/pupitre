@@ -45,12 +45,9 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 ### Relevo a T3 Code en el NAS · rama `g/rust-solo`
 
-**Relevo antes de reiniciar el Zephyrus.** El último cambio integrado es `cbf69c7` (avisos) y el inventario reconoce 128 de 346 patrones. En avisos pasaron formato, Clippy, la comparación HTTP y el inventario. La última suite completa pasó en `75e08da` con 98 pruebas y cuatro ensayos KVM omitidos. Desde entonces se verificó cada pieza con su prueba y el inventario. Queda la prueba real con libvirt. Este relevo guarda dos trabajos sin conectar al servidor ni validar por HTTP contra Rust:
+**Estado del portal.** GET y HEAD de modo solo consultan SQLite en lectura. [Paridad HTTP de los campos migrados](tests/estado_portal.py) con los cuatro roles, alcance, codocencia, despliegues ocultos, avisos pendientes y denegación. El modo delante delega en Python. Quedan los resúmenes de partes todavía pendientes y las métricas físicas. Pasan formato, Clippy, paridad de estado y avisos e inventario.
 
-- [Estado del portal](src/bin/pupitre/solo/estado_portal.rs) y [prueba](tests/estado_portal.py). El módulo lee SQLite sin usar el motor y ya se comparó su JSON básico en aislamiento. Añadir `fichas_entradas::alcance_persona` a partir del alcance actual y registrar el GET y HEAD en modo solo con una transacción de lectura. El modo delante debe seguir delegando a Python. Faltan los avisos pendientes, los campos de otras partes y las métricas físicas. Sumar una ruta solo tras pasar la comparación HTTP.
-- [Lectura por clave de API](src/bin/pupitre/solo/api_lectura.rs) y [prueba](tests/api_lectura.py). Verificada la referencia de Python con claves ficticias. Falta conectar Bearer a GET y HEAD, hacer prevalecer la credencial sobre la cookie, conservar el latido de la clave válida aunque la ruta se deniegue y declarar el permiso en cada ruta. Integrar el filtro por permiso en el catálogo, la consulta autorizada y `/api/yo`. No habilitar escrituras ni usar el catálogo como lista de autorización. Correr las pruebas de la pieza antes de darla por terminada.
-
-Al volver, comprobar el árbol con `git status`, hacer `git fetch origin` y leer el [tablón](https://github.com/Elgeryy1/pupitre/issues/1). Continuar solo con acceso, entradas y portal. Las piezas se publican por separado en `g/rust-solo`.
+**Relevo.** Queda conectar la [lectura por clave de API](src/bin/pupitre/solo/api_lectura.rs) al despachador y probarla [por HTTP](tests/api_lectura.py). Revisar permisos por ruta, prioridad frente a cookies y latido en denegaciones. Queda la prueba real con libvirt. El reparto de acceso, entradas y portal y las piezas separadas se coordinan en el [tablón](https://github.com/Elgeryy1/pupitre/issues/1).
 
 **Motor y almacenaje en modo solo.** Tras las bajas, la papelera, las órdenes, los puntos y las altas, se han probado [ampliación y liberación](tests/discos.py) con sesión frente a Python. Un disco de 20 GiB admite 40 con cuota de 40 y conserva esa capacidad tras restaurar y reiniciar el portal. Se rechazan el alumno al ampliar, la reducción, 41 GiB y la ampliación en marcha. Liberar exige el escritorio encendido. El simulador devuelve cero bytes liberados.
 
@@ -155,7 +152,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 128 y las otras 218 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 129 y las otras 217 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
@@ -171,7 +168,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 | manual | 0 | 4 |
 | moodle | 0 | 27 |
 | personas | 35 | 0 |
-| portal | 13 | 4 |
+| portal | 14 | 3 |
 | practicas | 0 | 30 |
 | recursos | 4 | 27 |
 | visores | 0 | 14 |

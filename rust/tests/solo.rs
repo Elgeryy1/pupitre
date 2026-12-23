@@ -167,3 +167,8 @@ fn discos_y_puntos() -> std::io::Result<()> {
 fn crear_escritorios() -> std::io::Result<()> {
     probar("tests/crear.py")
 }
+
+#[test]
+fn estado_del_portal() -> std::io::Result<()> {
+    probar("tests/estado_portal.py")
+}

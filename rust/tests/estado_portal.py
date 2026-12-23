@@ -46,6 +46,19 @@ def preparar(a):
     a.hacer("INSERT INTO escritorio_medios VALUES('docente','publico',0)")
     a.hacer("INSERT INTO apagados VALUES('general',60,30),('otra',120,0)")
     a.ajustar("mantenimiento", {"global": False, "categorias": [], "texto": "Aviso interno"})
+    a.hacer("""INSERT INTO avisos(id,donde,titulo,desde,hasta,creado) VALUES
+               (1,'portal','Ya leído',NULL,NULL,0),
+               (2,'portal','Para el taller',NULL,NULL,0),
+               (3,'portal','Para todos',NULL,NULL,0),
+               (4,'portal','Caducado',NULL,1,0),
+               (5,'portal','Futuro',4000000000,NULL,0),
+               (6,'entrada','Entrada',NULL,NULL,0),
+               (7,'portal','Solo administradores',NULL,NULL,0)""")
+    a.hacer("""INSERT INTO compartido VALUES
+               ('aviso','1','todos',''),('aviso','2','grupo','general/Taller'),('aviso','3','todos',''),
+               ('aviso','4','todos',''),('aviso','5','todos',''),('aviso','6','todos',''),
+               ('aviso','7','rol','admin')""")
+    a.hacer("INSERT INTO avisos_vistos VALUES(1,4)")
 
 
 def comparar(esperado, obtenido, camino=()):
@@ -86,7 +99,8 @@ async def principal():
                         continue
                     assert await pedir(original, rol, "HEAD") == await pedir(base, rol, "HEAD")
                     x = rs[2]
-                    assert {"escritorios", "plantillas", "medios", "sistemas", "rams", "cpus", "entradas", "papelera"} <= x.keys()
+                    assert {"escritorios", "plantillas", "medios", "sistemas", "rams", "cpus", "entradas", "papelera", "avisos"} <= x.keys()
+                    assert [aviso["id"] for aviso in x["avisos"]] == ([3, 2] if rol == "alumno" else [3, 1])
                     assert "sin-plantilla" not in {t["id"] for t in x["plantillas"]}
                     assert not any({"uuid", "volumen", "disco2", "nvram"} & e.keys() for e in x["escritorios"])
                     assert not any({"origen", "volumen"} & medio.keys() for medio in x["medios"])

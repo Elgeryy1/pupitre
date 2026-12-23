@@ -30,6 +30,7 @@ pub(super) fn ver(bd: &Connection, p: &Persona) -> Result<Respuesta, Error> {
         "medios": medios(bd, p)?,
         "sistemas": sistemas(),
         "papelera": papelera(bd, p, &categorias)?,
+        "avisos": avisos::pendientes(bd, p, entrada::ahora()?)?,
         // El proceso local todavía no escucha en los puertos de entradas.
         "entradas": {"ssh": false, "web": false},
     });

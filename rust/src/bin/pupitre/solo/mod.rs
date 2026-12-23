@@ -29,6 +29,7 @@ mod encendido;
 mod entrada;
 mod equipo;
 mod escritorios;
+mod estado_portal;
 mod festivos;
 mod fichas_entradas;
 mod freno;
@@ -362,6 +363,7 @@ impl PortalSolo {
         };
         let camino = api.split('/').collect::<Vec<_>>();
         let lectura = matches!(metodo, Method::GET | Method::HEAD);
+        let estado_web = lectura && api == "estado";
         let consulta = if lectura {
             sesion::consultas::ruta(&uri)
         } else {
@@ -383,7 +385,7 @@ impl PortalSolo {
         );
         let confirmar = metodo == Method::POST
             && matches!(api, "acceso/sesion/seguir" | "acceso/claves" | "clave");
-        if !publica && !confirmar && consulta.is_none() && cambio.is_none()
+        if !publica && !confirmar && !estado_web && consulta.is_none() && cambio.is_none()
             || r.headers().contains_key(header::UPGRADE)
             || r.headers().contains_key(header::AUTHORIZATION)
         {
@@ -498,6 +500,14 @@ impl PortalSolo {
                 .map(|_| personas::Temporal::nueva())
                 .collect::<Result<Vec<_>, _>>()?;
             let mut estado = portal.estado()?;
+            if estado_web {
+                let bd = estado.bd.0.transaction()?;
+                let ahora = entrada::ahora()?;
+                return match sesion::autorizar(&bd, &huella, ahora, Rol::Alumno, false, false)? {
+                    Ok((c, _)) => estado_portal::ver(&bd, &c.persona),
+                    Err(r) => Ok(r.unwrap_or_else(pendiente)),
+                };
+            }
             let previa = uri.path() == "/api/acceso/condiciones";
             if let Some(q) = consulta {
                 return Ok(sesion::consultar(&estado.bd.0, &huella, q)?.unwrap_or_else(pendiente));
