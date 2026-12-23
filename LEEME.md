@@ -31,12 +31,12 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 
 ## Límites
 
-- **Windows no se ha probado:** el perfil está preparado, pero hace falta su ISO.
+- **Windows:** probado con un solo Windows 11, instalado a mano y preparado con el CD de Pupitre: órdenes, tareas, prácticas, captura, liberar espacio y Escritorio remoto en el navegador. Windows 10 y Windows Server no se han probado.
 - En el navegador la imagen va por VNC: sirve para ofimática, web y programación, no para vídeo fluido ni juegos. No hay micrófono ni impresión.
 - SPICE y RDP se han probado hasta donde llega un cliente de pruebas, no con virt-viewer ni con el Escritorio remoto de Windows. Tampoco con un aparato USB físico.
 - La aceleración 3D (virgl) viene desactivada y reparte la gráfica del servidor. No hay gráfica dedicada por escritorio.
 - LDAP, OpenID Connect, SAML y el correo se han probado con servidores simulados. Prueba el de tu centro con una cuenta antes de quitar otra forma de entrar.
-- El Escritorio remoto dentro del navegador se ha probado con xrdp y con el servidor de FreeRDP (con NLA), no con Windows. No lleva sonido ni archivos.
+- El Escritorio remoto dentro del navegador se ha probado con Windows 11, con xrdp y con el servidor de FreeRDP. No lleva sonido ni archivos.
 - Un solo servidor. No hay VPN para entrar desde fuera, y las webs de los escritorios no se publican en internet.
 - Una entrega guarda los dos discos y las variables UEFI, pero no el TPM: un Windows con BitLocker no se abre en la copia si no se le quita antes el cifrado.
 - La huella del recibo demuestra que lo guardado es lo que se entregó. No demuestra quién hizo el trabajo, ni protege frente a quien administra el servidor.
@@ -335,6 +335,7 @@ bash pruebas/instancia.sh quitar prueba
 | `real_visores` | Sonido, SPICE, RDP y enlaces |
 | `real_actualizar` | Actualizar, versiones rotas que vuelven solas, corte a la mitad y volver a mano, con un escritorio en marcha. Crea su propia carpeta y su servicio |
 | `real_servidor` | Avisos por correo, comprobación diaria con una máquina y con un fallo provocado, y copias en una carpeta que se desconecta. Con `RAM=2048 PAPELERA=no` |
+| `real_windows_rdp` | Escritorio remoto en el navegador contra un Windows de verdad |
 | `real_caida` | Un escritorio marcado como servidor vuelve solo tras caerse |
 | `real_libvirt` | El portal no se queda mudo si libvirt deja de contestar |
 | `real_entradas` | SSH, scp, túneles y cortes; la web de un escritorio y los ataques de una web hostil en un navegador; Escritorio remoto en el navegador. Su instancia, en la cabecera |

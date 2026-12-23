@@ -24,7 +24,7 @@ Orden decidido por Gerard el 23 de diciembre de 2026:
 | `redes` | G | Prueba real de direcciones falsas | `vdi/redes.py`, `vdi/conmutador.py`, `vdi/motor.py`, `vdi/servicio.py` | Pendiente |
 | `servidor` | G | Terminar y probar «recuperar un escritorio de la última copia». Hasta entonces, apagado de fábrica | `vdi/partes/cuidado.py`, `vdi/autocomprobacion.py`, `actualizar.sh` | Pendiente |
 | `entradas` | G | Escritorio remoto en el navegador contra un Windows real | `vdi/partes/entradas.py`, `vdi/rdp_web.py`, `vdi/webs.py`, `vdi/entrada_ssh.py` | Pendiente |
-| `windows` | G | Repetir la prueba real, ya con todo junto | `vdi/windows/`, `vdi/partes/windows.py`, `web/partes/windows*` | Pendiente |
+| `windows` | G | Repetir la prueba real, ya con todo junto | `vdi/windows/`, `vdi/partes/windows.py`, `web/partes/windows*` | Prueba real pasada |
 | `examen` | G | Hecho el tope de grabaciones a la vez (32), de espacio (20 GB) y la caducidad (30 días): al llegar, el examen sigue y el docente lo ve. Falta la prueba real | `vdi/grabacion.py`, `vdi/partes/examen*.py`, `web/partes/examen*` | Pendiente |
 | `moodle` (plugin y tema) | G | Pasar `comprobar.sh` y el codechecker sin avisos; mirar catalán y móvil en `post.scss` | `moodle/` (la carpeta, no `vdi/partes/moodle.py`) | Pendiente |
 | `manual` | G | Repasar cada guía contra la pantalla real; teclado, zoom y lector de pantalla | `ayuda/`, `vdi/partes/manual.py`, `web/partes/manual*` | Pendiente |
