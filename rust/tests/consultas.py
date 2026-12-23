@@ -33,11 +33,24 @@ async def comprobar(base, srv, p):
     a.hacer("INSERT INTO compartido VALUES('aviso','1','todos','')")
     a.hacer("INSERT INTO compartido VALUES('regla','1','categoria','general')")
 
+    a.ajustar("conservacion",dict(acciones=8,entradas=9,uso=10))
+    a.hacer("INSERT INTO cuotas VALUES('grupo','general/A',?)",'{"ram":4096,"temporales":null}')
+    a.hacer("INSERT INTO cuotas VALUES('persona',?,?)",str(alumno),'{"marcha":1,"cpu":null}')
+    a.hacer("INSERT INTO cuotas VALUES('limite-categoria','general',?)",'{"personas":30}')
+    a.anotar("gestion","Abre el salón","Prueba")
+    a.anotar("fuera","Cambia la clase")
+    a.anotar("docencia","Abre el aula")
     rutas=["docentes","acceso/condiciones","claves-ssh","acceso/claves","acceso/inscripciones",
            "acceso/avisos","personas","categorias","grupos","almacenaje/ajustes","reglas","limites",
            "categorias/general/arrastre","categorias/general/politica","categorias/general/politica/docente",
            "categorias/general/politica/otro","categorias/otra/politica","categorias/baja/politica","categorias/falta/politica"]
+    rutas.extend(["cuota","cuotas","cuotas?ambito=categoria&clave=general","cuotas?ambito=grupo&clave=general%2FA",
+        "cuotas?ambito=grupo&clave=general%2Ffalta","cuotas?ambito=rol&clave=alumno","cuotas?ambito=rol&clave=admin",
+        "registro","registro?texto=SALON&quien=gesti%C3%B3n","registro?accion=Abre&antes=20000000",
+        "registro?desde=2020-01-01&hasta=2024-01-01","registro?desde=roto","registro?csv=1",
+        "entradas","entradas?quien=DOCENCIA&grupo=A","entradas?antes=3","entradas?csv=1"])
     for i in [admin,gestor,docente,alumno,fuera,999999]:
+        rutas.append(f"cuotas?ambito=persona&clave={i}")
         rutas.extend([f"acceso/personas/{i}",f"personas/{i}/borrar"])
 
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
@@ -49,11 +62,14 @@ async def comprobar(base, srv, p):
                 assert rust.status==original.status and original.status<500, (i,ruta,rust.status,original.status)
                 if esperado:
                     assert rust.status==esperado,(i,ruta,rust.status)
-                for k in (*web.CABECERAS,"Cache-Control","Content-Type","Set-Cookie","Location"):
+                for k in (*web.CABECERAS,"Cache-Control","Content-Type","Set-Cookie","Location","Content-Disposition"):
                     assert original.headers.getall(k,[])==rust.headers.getall(k,[]),(i,ruta,k)
                 for r in (original,rust):
                     assert len(await r.read())==r.content_length
-                assert await original.json()==await rust.json(),(i,ruta,await original.json(),await rust.json())
+                if rust.content_type=="text/csv":
+                    assert await original.read()==await rust.read(),(i,ruta)
+                else:
+                    assert await original.json()==await rust.json(),(i,ruta,await original.json(),await rust.json())
                 if ruta in ("claves-ssh","acceso/claves"):
                     assert b"oculto" not in await rust.read()
 

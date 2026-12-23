@@ -56,7 +56,7 @@ pub async fn atender(r: &Peticion, base: &Path) -> Option<Respuesta> {
     {
         return None;
     }
-    let consulta = consultas::ruta(r.uri().path())?;
+    let consulta = consultas::ruta(r.uri())?;
     if r.method() == Method::HEAD && matches!(consulta, Consulta::Almacenaje) {
         // Esta parte de Python registra GET sin añadir HEAD.
         return None;

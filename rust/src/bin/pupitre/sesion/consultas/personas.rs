@@ -96,7 +96,7 @@ pub(super) fn otra(
     Ok(ok(json!({"escritorios":n-t,"papelera":t,"pasan":pasan})))
 }
 
-fn nombres(bd: &Connection, c: &str) -> Result<Vec<String>, Error> {
+pub(super) fn nombres(bd: &Connection, c: &str) -> Result<Vec<String>, Error> {
     Ok(lista(bd,"SELECT nombre FROM grupos WHERE categoria=?1 UNION SELECT grupo FROM personas WHERE categoria=?1 AND grupo<>''
         UNION SELECT grupo FROM docencia WHERE persona IN (SELECT id FROM personas WHERE categoria=?1)
         UNION SELECT grupo FROM secundarios WHERE persona IN (SELECT id FROM personas WHERE categoria=?1) ORDER BY 1",[c])?)

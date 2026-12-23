@@ -2,9 +2,35 @@ use super::*;
 use pupitre::{limites, permisos};
 use rusqlite::{Params, params_from_iter, types::ValueRef};
 mod acceso;
+mod cuotas;
+mod historial;
 mod personas;
+type Parametros = std::collections::BTreeMap<String, String>;
+fn parametros(uri: &hyper::Uri) -> Option<Parametros> {
+    let mut res = Parametros::new();
+    let decodificar = |s: &str| {
+        percent_encoding::percent_decode_str(&s.replace('+', " "))
+            .decode_utf8()
+            .ok()
+            .map(|t| t.into_owned())
+    };
+    for x in uri
+        .query()
+        .unwrap_or_default()
+        .split('&')
+        .filter(|s| !s.is_empty())
+    {
+        let (k, v) = x.split_once('=').unwrap_or((x, ""));
+        res.entry(decodificar(k)?).or_insert(decodificar(v)?);
+    }
+    Some(res)
+}
 
 pub(super) enum Consulta {
+    Cuota,
+    Cuotas(Parametros),
+    Registro(Parametros),
+    Entradas(Parametros),
     Sesion,
     Condiciones,
     Docentes,
@@ -25,7 +51,8 @@ pub(super) enum Consulta {
 }
 use Consulta::*;
 
-pub(super) fn ruta(camino: &str) -> Option<Consulta> {
+pub(super) fn ruta(uri: &hyper::Uri) -> Option<Consulta> {
+    let camino = uri.path();
     let id = |s: &str| {
         if (1..=12).contains(&s.len()) && s.bytes().all(|n| n.is_ascii_digit()) {
             s.parse().ok()
@@ -42,6 +69,10 @@ pub(super) fn ruta(camino: &str) -> Option<Consulta> {
         "/api/acceso/sesion" => Sesion,
         "/api/acceso/condiciones" => Condiciones,
         "/api/docentes" => Docentes,
+        "/api/cuota" => Cuota,
+        "/api/cuotas" => Cuotas(parametros(uri)?),
+        "/api/registro" => Registro(parametros(uri)?),
+        "/api/entradas" => Entradas(parametros(uri)?),
         "/api/claves-ssh" => Ssh,
         "/api/acceso/claves" => Claves,
         "/api/acceso/inscripciones" => Inscripciones,
@@ -75,9 +106,10 @@ pub(super) fn ruta(camino: &str) -> Option<Consulta> {
 impl Consulta {
     pub(super) fn rol(&self) -> Rol {
         match self {
-            Sesion | Condiciones | Ssh => Rol::Alumno,
+            Cuota | Sesion | Condiciones | Ssh => Rol::Alumno,
             Docentes | Claves | Inscripciones | Avisos | Identidades(_) | Personas => Rol::Docente,
-            Categorias | Grupos | Politica(..) | Borrar(_) | Almacenaje => Rol::Gestor,
+            Cuotas(_) | Registro(_) | Entradas(_) | Categorias | Grupos | Politica(..)
+            | Borrar(_) | Almacenaje => Rol::Gestor,
             Reglas | Limites | Arrastre(_) => Rol::Admin,
         }
     }
@@ -166,6 +198,10 @@ pub(super) fn responder(
         Inscripciones => acceso::inscripciones(bd, p, ahora)?,
         Identidades(n) | Borrar(n) => return personas::otra(bd, p, n, matches!(c, Borrar(_))),
         Personas => personas::cuentas(bd, p)?,
+        Cuota => cuotas::mia(bd, p)?,
+        Cuotas(q) => return cuotas::ver(bd, p, &q),
+        Registro(q) => return historial::consultar(bd, p, &q, true),
+        Entradas(q) => return historial::consultar(bd, p, &q, false),
         Categorias => personas::categorias(bd, p)?,
         Grupos => personas::grupos(bd, p)?,
         Politica(ref cid, _) | Arrastre(ref cid) => return personas::categoria(bd, p, cid, &c),
