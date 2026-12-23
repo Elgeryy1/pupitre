@@ -146,12 +146,13 @@ class Autonomo(Base):
             camino = re.sub(r"{(\w+)}", lambda m: valores.get(m[1], "1"), ruta)
             async with self.admin.request(metodo, camino, json={} if metodo == "POST" else None,
                                           headers={"Origin": self.base}, allow_redirects=False) as r:
-                self.assertEqual(r.headers["Cache-Control"], "no-store")
+                pagina = ruta in ("/ver", "/rdp")
+                self.assertEqual(r.headers["Cache-Control"], "no-cache" if pagina else "no-store")
                 if r.status == 501:
                     self.assertIn("modo solo", (await r.json())["error"])
                     pendientes[parte].append(f"{metodo} {ruta}")
                 else:
-                    publica = ruta in ("/api/yo", "/api/salir", "/api/acceso/entrada")
+                    publica = pagina or ruta in ("/api/yo", "/api/salir", "/api/acceso/entrada")
                     esperado = 403 if ruta == "/api/configurar" else 200 if publica else 401
                     self.assertEqual(r.status, esperado, (metodo, ruta))
                     atendidas[parte].append(f"{metodo} {ruta}")
@@ -162,7 +163,7 @@ class Autonomo(Base):
         self.assertIn("POST /api/festivos", atendidas["recursos"])
         self.assertEqual(set(atendidas["portal"]), {"GET /api/yo", "POST /api/salir", "POST /api/configurar", "POST /api/entrar","POST /api/clave","POST /api/personas","POST /api/personas/{pid}/clave","DELETE /api/personas/{pid}","DELETE /api/escritorios/{id}","POST /api/escritorios/{id}/{accion}","POST /api/escritorios"})
         self.assertEqual(len(atendidas["personas"]),35)
-        self.assertEqual(sum(map(len, atendidas.values())), 95)
+        self.assertEqual(sum(map(len, atendidas.values())), 97)
 
 
 if __name__ == "__main__":

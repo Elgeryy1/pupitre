@@ -19,6 +19,11 @@ fn copia_sin_sesiones() -> std::io::Result<()> {
 }
 
 #[test]
+fn paginas_de_entradas() -> std::io::Result<()> {
+    probar("tests/paginas_entradas.py")
+}
+
+#[test]
 fn entrada_local() -> std::io::Result<()> {
     probar("tests/entrada.py")
 }

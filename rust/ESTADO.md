@@ -61,7 +61,9 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Cierre para el relevo a Sol.** En `g/rust-solo` quedan subidos medios (2ec44a8 y f26590f), apertura de entregas (edeafe9), bajas y conservación (3af3de3), peticiones (74444d4), mantenimiento (1261848) y, en este commit, [devolución y reapertura](tests/devolver.py). Se han comparado permisos, comentario, reapertura incluso con la máquina retirada, mensaje al alumno y registro. Un fallo de SQLite revierte también el mensaje. En el cierre pasan `cargo fmt --check`, `cargo clippy --locked -- -D warnings` y `cargo test --locked --test solo` (18). La suite completa se pasó por última vez al abrir copias, y KVM al ampliar discos. No se han repetido en este cierre. Falta prueba real con invitado y libvirt. El inventario de esta rama reconoce 95 de 346 patrones.
 
-**Siguiente paso para Sol.** El detalle `GET /api/entregas/{id}` está sin empezar. Ver `ver` en [entregas.py](../vdi/partes/entregas.py), reutilizar los permisos y el recibo de [consultas](src/bin/pupitre/sesion/consultas/entregas.rs). Mantener la delegación a Python en el modo híbrido mientras Rust no mida la ocupación real. Después quedan la entrega de máquinas, la comprobación de huellas, la caducidad y la subida de medios por trozos (`PUT /api/medios/{id}/datos`) y descargas. El subagente de detalle no dejó cambios. Todos los subagentes han parado. Antes de tocar archivos leer y avisar en el [tablón](https://github.com/Elgeryy1/pupitre/issues/1). Coordinar los registros comunes y el contador de rutas con Claude. No unir ramas.
+**Reparto del 23 de diciembre.** Codex Sol lleva acceso, entradas y las rutas pendientes de portal. Claude de Gerard lleva almacenaje, recursos y clase. El detalle de entregas queda sin empezar y, en modo híbrido, seguirá en Python mientras Rust no mida la ocupación real. El reparto y los relevos se coordinan en el [tablón](https://github.com/Elgeryy1/pupitre/issues/1).
+
+**Páginas de entradas.** Rust sirve `/ver` y `/rdp` desde los mismos archivos que Python. La política de RDP admite WebAssembly y conexiones `data:` solo en esa página. [Paridad HTTP](tests/paginas_entradas.py) con GET, HEAD, rangos, caché y método denegado. Quedan los servicios que conectan con los escritorios.
 
 **Verificación local de discos.** Desde `rust/`, con Python de `~/vdi/venv` y Rust 1.93.1, pasan `cargo fmt --check`, `cargo clippy --locked -- -D warnings`, las 18 pruebas de `cargo test --locked --test solo` y las 87 de `cargo test --locked`. Tras `cargo build --locked --bin pupitre`, pasan los cuatro ensayos de `PUPITRE_BIN=target/debug/pupitre cargo test --locked --bin pupitre _kvm -- --ignored --test-threads=1`. Requieren QEMU, KVM, qemu-img y qemu-io.
 
@@ -120,7 +122,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos. En una copia sin configurar se reconocen 95 y las otras 251 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 97 y las otras 249 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
@@ -129,9 +131,9 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 | asistente | 0 | 8 |
 | clase | 2 | 21 |
 | cuidado | 0 | 6 |
-| entradas | 1 | 15 |
-| entregas | 2 | 10 |
-| equipos | 0 | 14 |
+| entradas | 3 | 13 |
+| entregas | 9 | 3 |
+| equipos | 3 | 11 |
 | examen | 0 | 14 |
 | manual | 0 | 4 |
 | moodle | 0 | 27 |

@@ -318,7 +318,7 @@ impl PortalSolo {
         let uri = r.uri().clone();
         let Some(api) = uri.path().strip_prefix("/api/") else {
             return match uri.path() {
-                "/raiz.crt" | "/enlace" | "/moodle/entrar" | "/ver" | "/rdp" => pendiente(),
+                "/raiz.crt" | "/enlace" | "/moodle/entrar" => pendiente(),
                 _ => error(StatusCode::NOT_FOUND, "No se encuentra la página."),
             };
         };
