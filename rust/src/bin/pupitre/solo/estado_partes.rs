@@ -129,26 +129,44 @@ fn sacar(x: &mut Value, campo: &str) -> Value {
 impl Partes<'_> {
     /// `res` ya trae los escritorios que ve esa persona, sin los ocultos.
     pub(super) fn poner(self, bd: &Connection, p: &Persona, res: &mut Value) -> Result<(), Error> {
+        let ahora = segundos()?;
         if p.al_menos(Rol::Docente) {
             despliegues(bd, p, res)?;
             res["tareas"] = tareas(bd, p)?.into();
+            res["entregas"] = sesion::consultas::entregas::resumen(bd, p, ahora)?;
+            res["entregas_dias"] = json!(sesion::consultas::entregas::dias(bd)?);
+            let copias: HashMap<String, String> = bd
+                .prepare("SELECT id,entrega FROM escritorios WHERE entrega<>''")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            for e in lista(res, "escritorios")? {
+                if let Some(entrega) = e["id"].as_str().and_then(|id| copias.get(id)) {
+                    e["entrega"] = json!(entrega);
+                }
+            }
             // Con libvirt habrá que medirlo antes de coger el estado, por si el disco no contesta.
             res["recursos"]["disco_libre"] = json!(self.motor.espacio()?.1 >> 30 << 30);
         } else {
-            let visibles = lista(res, "escritorios")?;
-            let visibles: HashSet<_> = visibles.iter().filter_map(|e| e["id"].as_str()).collect();
-            let mut tareas = directo::tareas_de(bd, p.id, None)?;
-            tareas.retain(|t| {
-                t["escritorio"]
-                    .as_str()
-                    .is_some_and(|e| visibles.contains(e))
-            });
+            let (tareas, entregas) = {
+                let visibles = lista(res, "escritorios")?;
+                let visibles: HashSet<_> =
+                    visibles.iter().filter_map(|e| e["id"].as_str()).collect();
+                let mut tareas = directo::tareas_de(bd, p.id, None)?;
+                tareas.retain(|t| {
+                    t["escritorio"]
+                        .as_str()
+                        .is_some_and(|e| visibles.contains(e))
+                });
+                let entregas = sesion::consultas::entregas::mias(bd, p, &visibles, ahora)?;
+                (tareas, entregas)
+            };
             res["tareas"] = tareas.into();
+            res["entregas"] = entregas;
         }
         self.finales.repasar(bd, self.aula);
         recursos(bd, p, &self.finales.lista, res)?;
         if p.rol == Rol::Admin {
-            res["copias"] = copias(bd, self.copiando, segundos()?)?;
+            res["copias"] = copias(bd, self.copiando, ahora)?;
         }
         Ok(())
     }

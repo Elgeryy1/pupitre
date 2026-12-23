@@ -586,6 +586,7 @@ impl PortalSolo {
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| tareas::retomar(bd))?;
+        bd.a_la_vez(|bd| crear::entregas::vigilar::retomar(bd))?;
         bd.a_la_vez(|bd| equipo::subida::retomar(bd))?;
         bd.a_la_vez(|bd| manual::preparar(bd, ahora))?;
         bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
@@ -1105,6 +1106,12 @@ impl PortalSolo {
                 &temporales,
                 ruta.ejecutar,
             )?;
+            if r.status().is_success()
+                && metodo == Method::POST
+                && matches!(camino.as_slice(), ["entregas", _, "entregar"])
+            {
+                let _ = crear::entregas::vigilar::procesar(&mut estado);
+            }
             if r.status().is_success()
                 && matches!(camino.as_slice(), ["medios"] | ["medios", _, "reintentar"])
             {

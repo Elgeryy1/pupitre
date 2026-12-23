@@ -462,3 +462,8 @@ fn cuidado_del_servidor() -> std::io::Result<()> {
 fn cuidado_segundo_plano() -> std::io::Result<()> {
     probar("tests/cuidado_fondo.py")
 }
+
+#[test]
+fn entregas_resto() -> std::io::Result<()> {
+    probar("tests/entregas_resto.py")
+}

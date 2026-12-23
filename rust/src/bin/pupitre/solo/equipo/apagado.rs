@@ -325,7 +325,7 @@ fn servidores(e: &mut Estado, ahora: f64) -> Result<(), Error> {
 }
 
 /// Discos, TPM y portadas que ya no son de nadie. Lo que siga en uso queda para otra vuelta.
-pub(super) fn limpiar(e: &mut Estado) -> Result<(), Error> {
+pub(in crate::solo) fn limpiar(e: &mut Estado) -> Result<(), Error> {
     let lista = |e: &Estado, sql: &str| -> Result<Vec<String>, Error> {
         Ok(e.bd
             .0
