@@ -16,6 +16,7 @@ mod ajustes_correo;
 mod ajustes_entradas;
 mod alta_plantilla;
 mod api_lectura;
+mod atribuir_externo;
 mod avisos;
 mod baja_proveedor;
 mod bajas;
@@ -49,6 +50,7 @@ mod http_proveedor;
 mod identidades_acceso;
 mod importar;
 mod inscripciones;
+mod ldap_leer;
 mod leer_saml;
 mod lista_entradas;
 mod miniaturas;
@@ -93,6 +95,7 @@ pub(super) struct PortalSolo {
     prueba_smtp: Mutex<()>,
     preparando_saml: Mutex<()>,
     oidc_probados: Mutex<probar_proveedor::OidcProbados>,
+    pruebas_ldap: tokio::sync::Semaphore,
     ultimo_fallo_correo: std::sync::atomic::AtomicU64,
     intentos: Arc<freno::Intentos>,
     revisar: Arc<tokio::sync::Notify>,
@@ -398,6 +401,7 @@ impl PortalSolo {
             prueba_smtp: Mutex::new(()),
             preparando_saml: Mutex::new(()),
             oidc_probados: Default::default(),
+            pruebas_ldap: tokio::sync::Semaphore::new(4),
             ultimo_fallo_correo: Default::default(),
             cifrado: Arc::new(tokio::sync::Semaphore::new(2)),
             cola: Arc::new(tokio::sync::Semaphore::new(80)),

@@ -33,18 +33,69 @@ impl PortalSolo {
             {
                 return Ok(r.unwrap_or_else(pendiente));
             }
-            if datos.is_none() {
-                return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
-            }
             let Some(proveedor) = guardar_proveedor::anterior(bd, id)? else {
                 return Ok(error(StatusCode::NOT_FOUND, "Ese proveedor no existe."));
             };
             proveedor
         };
+        let Some(datos) = datos else {
+            return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
+        };
         match proveedor.tipo.as_str() {
             "oidc" | "google" => self.probar_oidc(huella, id, proveedor),
+            "ldap" => self.probar_ldap(huella, id, proveedor, &datos),
             _ => Ok(pendiente()),
         }
+    }
+
+    fn probar_ldap(
+        &self,
+        huella: &str,
+        id: &str,
+        proveedor: Proveedor,
+        datos: &Value,
+    ) -> Result<Respuesta, Error> {
+        let usuario = match reparto_externo::corto(&datos["usuario"], "el usuario", 128, false) {
+            Ok(u) => u,
+            Err(m) => return Ok(error(StatusCode::BAD_REQUEST, &m)),
+        };
+        let cfg = serde_json::from_str::<Value>(&proveedor.ajustes)?;
+        let secreto = {
+            let estado = self.estado()?;
+            let bd = &estado.bd.0;
+            if guardar_proveedor::anterior(bd, id)?.as_ref() != Some(&proveedor) {
+                return Ok(proveedor_cambiado());
+            }
+            configuracion_acceso::secreto(bd, id)?
+        };
+        let Ok(_turno) = self.pruebas_ldap.try_acquire() else {
+            return Ok(error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Ya se están probando varios directorios.",
+            ));
+        };
+        let identidad = match ldap_leer::buscar(&cfg, secreto.as_deref(), usuario) {
+            Ok(i) => i,
+            Err(r) => return Ok(r),
+        };
+        let estado = self.estado()?;
+        let bd = &estado.bd.0;
+        if let Err(r) = self.autorizar(bd, huella, entrada::ahora()?, Rol::Admin, false, true)? {
+            return Ok(r.unwrap_or_else(pendiente));
+        }
+        if guardar_proveedor::anterior(bd, id)?.as_ref() != Some(&proveedor) {
+            return Ok(proveedor_cambiado());
+        }
+        let resultado = if let Some(i) = identidad {
+            json!({
+                "identidad": {"externo": i["externo"], "usuario": i["usuario"], "nombre": i["nombre"],
+                              "correo": i["correo"], "grupos": i["grupos"]},
+                "toca": atribuir_externo::atribuir(bd, &cfg, &i)?,
+            })
+        } else {
+            json!({"mal":"El directorio responde, pero no encuentra a esa persona (o encuentra a varias)."})
+        };
+        Ok(sesion::json_respuesta(StatusCode::OK, resultado))
     }
 
     fn probar_oidc(
@@ -79,14 +130,18 @@ impl PortalSolo {
             return Ok(r.unwrap_or_else(pendiente));
         }
         if guardar_proveedor::anterior(bd, id)?.as_ref() != Some(&proveedor) {
-            return Ok(error(
-                StatusCode::CONFLICT,
-                "El proveedor ha cambiado. Vuelve a abrir sus ajustes.",
-            ));
+            return Ok(proveedor_cambiado());
         }
         probados
             .0
             .insert(id.to_owned(), (proveedor, Instant::now()));
         Ok(bien_oidc())
     }
+}
+
+fn proveedor_cambiado() -> Respuesta {
+    error(
+        StatusCode::CONFLICT,
+        "El proveedor ha cambiado. Vuelve a abrir sus ajustes.",
+    )
 }
