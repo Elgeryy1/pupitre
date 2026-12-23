@@ -19,7 +19,9 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         {
             Ruta::nueva(Rol::Admin, categoria)
         }
-        ["grupos"] | ["grupos", "docentes" | "mover" | "editar"] => Ruta::nueva(Rol::Gestor, grupo),
+        ["grupos"] | ["grupos", "docentes" | "mover" | "editar" | "borrar"] => {
+            Ruta::nueva(Rol::Gestor, grupo)
+        }
         _ => return None,
     })
 }
@@ -169,6 +171,7 @@ fn grupo(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         "docentes" => docentes(c.bd, cat, g, d),
         "mover" => mover(c.bd, cat, g, d, &grupos),
         "editar" => editar(c.bd, cat, g, d, &grupos),
+        "borrar" => quitar(c, cat, g),
         _ => Err("Acción de grupo desconocida.".into()),
     }
 }
@@ -341,4 +344,102 @@ fn renombrar(bd: &Connection, cat: &str, g: &str, nuevo: &str) -> Result<(), Err
         }
     }
     Ok(())
+}
+
+fn avisar(bd: &Connection, clave: &str, g: &str, ahora: f64) -> Result<(), Error> {
+    use chrono::{Datelike, Local, TimeZone};
+    let dias = [
+        "lunes",
+        "martes",
+        "miércoles",
+        "jueves",
+        "viernes",
+        "sábado",
+        "domingo",
+    ];
+    let mut s=bd.prepare("SELECT persona,titulo,inicio,COUNT(*) OVER(PARTITION BY serie),serie FROM reservas WHERE fin>? AND ambito='grupo' AND objeto=? ORDER BY inicio,id")?;
+    let mut filas = s.query(params![ahora, clave])?;
+    let mut vistas = std::collections::HashSet::new();
+    while let Some(r) = filas.next()? {
+        if !vistas.insert(r.get::<_, String>(4)?) {
+            continue;
+        }
+        let persona: i64 = r.get(0)?;
+        let titulo: String = r.get(1)?;
+        let inicio = Local
+            .timestamp_opt(r.get::<_, f64>(2)?.floor() as i64, 0)
+            .single()
+            .ok_or("Fecha no válida.")?;
+        let dia = dias[inicio.weekday().num_days_from_monday() as usize];
+        let cuando = inicio.format("%-d/%-m a las %H:%M");
+        let n = r.get::<_, i64>(3)? - 1;
+        let mas = if n > 0 {
+            format!(" y {n} más")
+        } else {
+            String::new()
+        };
+        let texto = format!(
+            "Se ha anulado tu reserva «{titulo}» del {dia} {cuando}{mas}: el grupo {g} se ha eliminado."
+        );
+        bd.execute(
+            "INSERT INTO recados(persona,cuando,texto) VALUES(?,?,?)",
+            params![persona, ahora, texto],
+        )?;
+    }
+    Ok(())
+}
+
+fn quitar(c: &Contexto<'_>, cat: &str, g: &str) -> Result<Cambio, Error> {
+    let bd = c.bd;
+    if c.datos["cuentas"] == true
+        && bd
+            .prepare("SELECT 1 FROM personas WHERE categoria=? AND grupo=? AND rol='alumno'")?
+            .exists([cat, g])?
+    {
+        if c.datos["confirma"] != g {
+            return Ok(mal("Escribe el nombre del grupo para confirmar."));
+        }
+        return Ok(Cambio {
+            respuesta: pendiente(),
+            registro: None,
+        });
+    }
+    let clave = format!("{cat}/{g}");
+    avisar(bd, &clave, g, c.ahora)?;
+    for tabla in ["personas", "redes"] {
+        bd.execute(
+            &format!("UPDATE {tabla} SET grupo='' WHERE categoria=? AND grupo=?"),
+            [cat, g],
+        )?;
+    }
+    for tabla in ["docencia", "secundarios", "docencia_externa"] {
+        bd.execute(&format!("DELETE FROM {tabla} WHERE grupo=? AND persona IN(SELECT id FROM personas WHERE categoria=?)"),[g,cat])?;
+    }
+    bd.execute(
+        "DELETE FROM grupos WHERE categoria=? AND nombre=?",
+        [cat, g],
+    )?;
+    bd.execute(
+        "DELETE FROM inscripciones WHERE categoria=? AND grupo=?",
+        [cat, g],
+    )?;
+    bd.execute("UPDATE lti_cursos SET grupo='' WHERE grupo=? AND plataforma IN(SELECT id FROM lti_plataformas WHERE categoria=?)",[g,cat])?;
+    bd.execute("DELETE FROM lti_puestos WHERE grupo=? AND plataforma IN(SELECT id FROM lti_plataformas WHERE categoria=?)",[g,cat])?;
+    for sql in [
+        "DELETE FROM compartido WHERE con='grupo' AND valor=?",
+        "DELETE FROM cuotas WHERE ambito IN('grupo','limite-grupo') AND clave=?",
+        "DELETE FROM despliegue_para WHERE con='grupo' AND valor=?",
+        "UPDATE despliegues SET clase=NULL WHERE substr(clase,1,length(?1)+1)=?1||'/'",
+        "DELETE FROM reservas WHERE ambito='grupo' AND objeto=?",
+        "DELETE FROM horarios WHERE ambito='grupo' AND objeto=?",
+        "DELETE FROM examenes WHERE tipo='grupo' AND valor=? AND estado='programado'",
+        "UPDATE maquinas_pedidas SET valor='' WHERE tipo='grupo' AND valor=?",
+    ] {
+        bd.execute(sql, [&clave])?;
+    }
+    Ok(Cambio::json(
+        StatusCode::ACCEPTED,
+        json!({"hechos":0}),
+        Some(format!("Elimina el grupo «{g}»")),
+    ))
 }

@@ -17,7 +17,15 @@ fn trasladar(bd: &Connection, p: &Persona, nueva: &str) -> Result<(), Error> {
         "UPDATE reservas SET categoria=? WHERE persona=? AND ambito='escritorio'",
         params![nueva, id],
     )?;
+    bd.execute("UPDATE escritorios SET despliegue=NULL,pieza=NULL WHERE dueno=? AND despliegue IN(SELECT id FROM despliegues WHERE categoria=?)",params![id,cat])?;
+    bd.execute("DELETE FROM despliegue_para WHERE con IN('persona','sin') AND valor=? AND despliegue IN(SELECT id FROM despliegues WHERE categoria=?)",params![id.to_string(),cat])?;
+    bd.execute("DELETE FROM codocentes WHERE persona=?", [id])?;
     if p.rol != Rol::Admin {
+        bd.execute(
+            "UPDATE despliegues SET dueno=NULL WHERE dueno=? AND categoria<>?",
+            params![id, nueva],
+        )?;
+        bd.execute("UPDATE tareas SET autor=NULL WHERE autor=?", [id])?;
         for (tipo, tabla) in [("plantilla", "plantillas"), ("medio", "medios")] {
             bd.execute(&format!("DELETE FROM compartido WHERE tipo=?1 AND objeto IN(SELECT id FROM {tabla} WHERE dueno=?2)
                 AND (con='categoria' AND valor=?3 OR con='grupo' AND substr(valor,1,length(?3)+1)=?3||'/'

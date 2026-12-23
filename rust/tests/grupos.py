@@ -33,6 +33,14 @@ def preparar(a):
     a.hacer("INSERT INTO redes(nombre,clase,dueno,categoria,grupo,rango,creado) VALUES('Red','grupo',4,'general','A','prueba',1)")
     a.hacer("INSERT INTO horarios(nombre,persona,ambito,objeto,dias,creado,activo) VALUES('Grupo',4,'grupo','general/A','[]',1,0)")
     a.hacer("INSERT INTO compartido VALUES('plantilla','otra','persona','4')")
+    a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado) VALUES('base','Base','base','lista',0)")
+    a.hacer("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado,despliegue,pieza) VALUES('e','E',4,'base','u','antes',1024,1,'aislada','apagado',0,'d','p')")
+    a.hacer("INSERT INTO codocentes VALUES('d',4)")
+    a.hacer("INSERT INTO tareas(id,titulo,carpeta,autor,despliegue,creado,limite,recoge) VALUES('t','Título','Carpeta',4,'d',4000000000,100,1)")
+    a.hacer("INSERT INTO despliegue_para VALUES('d','persona','4')")
+    a.hacer("UPDATE despliegues SET dueno=4")
+    for inicio in (1,4000000000,4000086400):
+        a.hacer("INSERT INTO reservas(serie,recurso,titulo,persona,categoria,ambito,objeto,unidades,inicio,fin,prioridad,creado) VALUES('s','r','Aula',4,'general','grupo','general/A',1,?,?,1,0)",inicio,inicio+60)
     for i,atributo in enumerate(("", "varias")):
         ajustes=dict(categoria="general",categoria_atributo=atributo,grupo="a",reglas=[dict(grupo="Á"),dict(grupo="B")])
         a.hacer("INSERT INTO proveedores VALUES(?,'ldap','Prueba',0,?,1)",str(i),json.dumps(ajustes))
@@ -99,11 +107,41 @@ async def editar(cliente):
             await cambiar(4,dict(activa=True,grupo="a"),200,"admin")
         with closing(sqlite3.connect(datos/"portal.db")) as db:
             assert registro(db)==registro(a.db),(registro(db),registro(a.db))
-            for tabla in ("personas","docencia","secundarios","compartido","redes","horarios","lti_miembros","lti_puestos","lti_identidades"):
+            for tabla in ("personas","docencia","secundarios","compartido","redes","horarios","escritorios","codocentes","tareas","despliegue_para","despliegues","reservas","lti_miembros","lti_puestos","lti_identidades"):
                 sql=f"SELECT * FROM {tabla} ORDER BY 1,2"
                 assert db.execute(sql).fetchall()==[tuple(r) for r in a.db.execute(sql)],tabla
             assert db.execute("SELECT dueno FROM redes").fetchone()==(2,)
+            assert db.execute("SELECT dueno,despliegue,pieza FROM escritorios").fetchone()==(4,None,None)
             assert db.execute("PRAGMA foreign_key_check").fetchall()==[]
+
+
+async def quitar(cliente):
+    async with portales(preparar) as (a,original,datos,sesiones):
+        async with rust(datos) as base:
+            async def post(d,cod,rol="gestor"):
+                await igual(cliente,original,base,sesiones,rol,"POST","grupos/borrar",d,cod)
+            await post(dict(nombre="A"),403,"docente")
+            await post(dict(nombre="A",categoria="otra"),404)
+            await post(dict(nombre="A",cuentas=True),400)
+            h={"Origin":base,"Cookie":"vdi_sesion="+sesiones["gestor"]}
+            async with cliente.post(base+"/api/grupos/borrar",headers=h,json=dict(nombre="A",cuentas=True,confirma="A")) as r:
+                assert r.status==501
+            await post(dict(nombre="A"),202)
+            await post(dict(nombre="A"),404)
+        async with rust(datos) as base:
+            await igual(cliente,original,base,sesiones,"admin","GET","grupos",estado=200)
+        with closing(sqlite3.connect(datos/"portal.db")) as db:
+            assert registro(db)==registro(a.db)
+            for tabla in ("personas","escritorios","redes","grupos","docencia","docencia_externa","secundarios","cuotas",
+                          "horarios","reservas","examenes","compartido","despliegues","despliegue_para","lti_puestos",
+                          "lti_cursos","inscripciones","maquinas_pedidas","proveedores"):
+                sql=f"SELECT * FROM {tabla} ORDER BY rowid"
+                assert db.execute(sql).fetchall()==[tuple(r) for r in a.db.execute(sql)],tabla
+            sql="SELECT persona,texto FROM recados ORDER BY id"
+            assert db.execute(sql).fetchall()==[tuple(r) for r in a.db.execute(sql)]
+            assert db.execute("SELECT COUNT(*) FROM recados").fetchone()==(1,)
+            assert db.execute("SELECT grupo FROM personas WHERE id=4").fetchone()==("",)
+            assert db.execute("SELECT dueno FROM escritorios").fetchone()==(4,)
 
 
 async def fallo(cliente):
@@ -114,6 +152,8 @@ async def fallo(cliente):
             h={"Origin":base,"Cookie":"vdi_sesion="+sesiones["gestor"]}
             async with cliente.post(base+"/api/grupos/editar",headers=h,json=dict(nombre="A",nuevo="Otro")) as r:
                 assert r.status==500
+            async with cliente.post(base+"/api/grupos/borrar",headers=h,json=dict(nombre="A")) as r:
+                assert r.status==500
             h["Cookie"]="vdi_sesion="+sesiones["admin"]
             async with cliente.post(base+"/api/personas/4",headers=h,json=dict(categoria="otra")) as r:
                 assert r.status==500
@@ -121,6 +161,9 @@ async def fallo(cliente):
             await igual(cliente,original,base,sesiones,"admin","GET","grupos",estado=200)
         with closing(sqlite3.connect(datos/"portal.db")) as db:
             assert db.execute("SELECT dueno FROM redes").fetchone()==(4,)
+            assert db.execute("SELECT COUNT(*) FROM reservas").fetchone()==(3,)
+            assert db.execute("SELECT COUNT(*) FROM recados").fetchone()==(0,)
+            assert db.execute("SELECT despliegue FROM escritorios").fetchone()==("d",)
             assert db.execute("SELECT persona FROM lti_miembros").fetchone()==(4,)
             assert db.execute("SELECT categoria FROM personas WHERE id=4").fetchone()==("general",)
             assert db.execute("SELECT clase FROM despliegues").fetchone()==("general/A/p",)
@@ -132,6 +175,7 @@ async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
         await prueba(cliente)
         await editar(cliente)
+        await quitar(cliente)
         await fallo(cliente)
 
 
