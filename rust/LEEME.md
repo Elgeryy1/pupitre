@@ -25,7 +25,7 @@ En la primera terminal, desde `rust/` y con el entorno de esa instancia.
 PUPITRE_PUERTO_PYTHON=8089 bash python-local.sh
 ```
 
-En otra terminal, desde `rust/`.
+En otra terminal, desde `rust/`, exporta el mismo `VDI_DATOS` absoluto que usa Python si quieres que Rust lea las sesiones. Si no está definido, delega también esas consultas.
 
 ```bash
 VDI_ESCUCHA=127.0.0.1 VDI_PUERTO=8088 PUPITRE_PUERTO_PYTHON=8089 PUPITRE_WEB="$PWD/../web" target/release/pupitre
@@ -34,5 +34,9 @@ VDI_ESCUCHA=127.0.0.1 VDI_PUERTO=8088 PUPITRE_PUERTO_PYTHON=8089 PUPITRE_WEB="$P
 Abre `http://127.0.0.1:8088/`. Debe aparecer la web habitual. Las rutas dinámicas van a Python. Si se para Python, la web sigue disponible y la API devuelve 502. Al arrancarlo de nuevo, la siguiente petición vuelve a pasar sin reiniciar Rust. Las conexiones WebSocket interrumpidas se tienen que abrir de nuevo.
 
 La entrada es HTTP. No la expongas a una red sin cifrar. El puerto interno es de confianza local, solo para el proxy. Python escucha en la dirección de bucle local y acepta la IP que le pasa Rust desde ahí. Rust descarta las cabeceras de reenvío del cliente y conserva el origen y el host de la petición. El portal sigue aplicando los controles de sesión, origen y tamaño a las rutas delegadas, incluidas las excepciones para proveedores externos y subidas por trozos.
+
+## Sesiones en lectura
+
+Con `VDI_DATOS` compartido, Rust atiende GET y HEAD de `/api/acceso/sesion` y `/api/docentes` con la cookie `vdi_sesion` y la marca del navegador. La consulta de docentes exige como mínimo el rol docente y respeta la categoría. Abre `portal.db` en modo de solo lectura y solo para el esquema 5. No prolonga sesiones. Python conserva las migraciones, las escrituras, las claves de API y los casos que requieren el estado del servicio de correo. Si la base no está disponible o cambia de versión, se vuelve a consultar a Python.
 
 Para volver a la versión anterior, para los dos procesos de prueba y usa el arranque habitual de Python. El binario de Rust no instala servicios ni modifica el esquema.

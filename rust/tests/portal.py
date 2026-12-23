@@ -60,11 +60,15 @@ async def probar(datos):
 
     app.add_routes([web.get("/api/eco", eco), web.get("/api/cabeceras", cabeceras),
                     web.get("/api/grande", grande), web.put("/api/subir", subir)])
+    async def respuesta_python(r, res):
+        res.headers["X-Prueba-Python"] = "1"
+
+    app.on_response_prepare.append(respuesta_python)
     srv = TestServer(app, host="127.0.0.1")
     await srv.start_server()
     puerto = srv.port
     proceso = await asyncio.create_subprocess_exec(sys.argv[1], stdout=asyncio.subprocess.PIPE,
-        env={**os.environ, "VDI_PUERTO": "0", "PUPITRE_PUERTO_PYTHON": str(puerto)})
+        env={**os.environ, "VDI_PUERTO": "0", "PUPITRE_PUERTO_PYTHON": str(puerto), "VDI_DATOS": str(datos)})
     try:
         base = (await asyncio.wait_for(proceso.stdout.readline(), 10)).decode().strip().removeprefix("Pupitre en ")
         assert base.startswith("http://127.0.0.1:")
@@ -107,6 +111,8 @@ async def probar(datos):
             assert r.cookies["vdi_sesion"]["httponly"] and r.cookies["vdi_sesion"]["samesite"] == "Strict"
             quien = await (await c.get(base+"/api/yo")).json()
             assert quien["persona"]["usuario"] == "jefa"
+            from sesiones import comparar
+            await comparar(base, srv, app[portal.PORTAL], c)
             assert (await c.get(base+"/api/estado")).status == 200
             assert (await c.get(base+"/api/eco", headers={"Upgrade":"websocket","Connection":"Upgrade","Origin":"http://otro.test"})).status == 403
             async with c.ws_connect(base+"/api/eco", origin=base, protocols=["binary"]) as ws:

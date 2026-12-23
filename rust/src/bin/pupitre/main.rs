@@ -1,6 +1,7 @@
 //! Entrada HTTP de Pupitre. El destino siempre es el proceso local de Python.
 mod archivos;
 mod proxy;
+mod sesion;
 
 use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
 use hyper::{
@@ -22,6 +23,7 @@ type Peticion = Request<Incoming>;
 struct Portal {
     web: PathBuf,
     python: u16,
+    base: Option<PathBuf>,
 }
 fn texto(estado: StatusCode, tipo: &'static str, t: impl Into<Bytes>) -> Respuesta {
     let mut res = Response::new(Full::new(t.into()).map_err(|e| match e {}).boxed_unsync());
@@ -44,6 +46,11 @@ async fn atender(r: Peticion, ip: SocketAddr, p: &Portal) -> Result<Respuesta, I
         return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
     }
     if let Some(res) = archivos::servir(&r, &p.web).await {
+        return Ok(res);
+    }
+    if let Some(base) = &p.base
+        && let Some(res) = sesion::atender(&r, base).await
+    {
         return Ok(res);
     }
     Ok(match proxy::pasar(r, ip.ip(), p.python).await {
@@ -81,7 +88,10 @@ async fn main() -> Result<(), Error> {
     if python == 0 || python == servidor.local_addr()?.port() {
         return Err("Elige otro puerto para Python.".into());
     }
-    let portal = Arc::new(Portal { web, python });
+    let base = env::var_os("VDI_DATOS")
+        .filter(|p| !p.is_empty())
+        .map(|p| PathBuf::from(p).join("portal.db"));
+    let portal = Arc::new(Portal { web, python, base });
     println!("Pupitre en http://{}", servidor.local_addr()?);
     loop {
         let (cliente, ip) = servidor.accept().await?;
