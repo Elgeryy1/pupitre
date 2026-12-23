@@ -1,4 +1,5 @@
 """Prueba real de entradas (VM + ssh, scp y sftp de verdad + Chromium). La instancia necesita VDI_PUERTO_SSH, VDI_PUERTOS_WEB y VDI_PUERTO_RDP, y PAPELERA=no.
+La parte rdp usa código del portal: su Python necesita también aiohttp.
 Uso: INSTANCIA=entradas PUERTO=8153 python pruebas/real_entradas.py [ssh] [web] [ataques] [fotos] [rdp]"""
 import base64, contextlib, hashlib, http.client, json, os, pathlib, re, secrets, socket, sqlite3, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -534,8 +535,18 @@ def probar_rdp(a, ana, ben, i):
         p.get_by_role("heading", name="No se puede abrir").wait_for(timeout=15000)
         ok("sin cifrar no se abre, y dice qué hacer", "security_layer=tls" in p.inner_text("#app"))
         vm(i, "sed -i 's/^security_layer=.*/security_layer=negotiate/' /etc/xrdp/xrdp.ini; systemctl restart xrdp; sleep 1")
-        billete = ana(f"entradas/{i}/rdp", {})[1]["billete"]
-        del_docente = a(f"entradas/{i}/rdp", {})[1]["billete"]
+        def pide_billete(quien):
+            """xrdp acaba de reiniciarse y puede no contestar a la primera."""
+            for _ in range(10):
+                s, d = quien(f"entradas/{i}/rdp", {})
+                if s == 200: return d["billete"]
+                time.sleep(1)
+            raise AssertionError((s, d))
+        s, d = a(f"entradas/{i}/rdp", {})
+        ok("quien da la clase no entra sin tomar antes el control", s == 409 and "Controlar" in d["error"], d)
+        a("aula/modo", {"escritorio": i, "modo": "controlar"})
+        billete, del_docente = pide_billete(ana), pide_billete(a)
+        a("aula/modo", {"escritorio": i, "modo": "mirar"})
         ok("canal: sin billete, con uno inventado o con el de otra persona, no", [canal_rdp(p, i, x) for x in ("-", "x" * 32, del_docente)] == ["cerrado"] * 3)
         ok("canal: el suyo vale una vez", [canal_rdp(p, i, billete) for _ in range(2)] == [0x30, "cerrado"])
         t = time.time()

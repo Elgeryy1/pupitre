@@ -44,7 +44,7 @@ with sync_playwright() as pw:
     a.get_by_role("button", name="Añadir un medio").click(); foto(a, "02-medio-nuevo")
     a.get_by_text("Desde internet").click(); a.get_by_label("Dirección").fill("https://192.168.1.1/a.iso"); a.get_by_label("Nombre", exact=True).fill("Interno"); a.get_by_role("button", name="Añadir", exact=True).click()
     expect(a.locator("dialog [role=alert]")).to_be_visible(); foto(a, "03-medio-red"); ok("explica que no baja de la red local", "internet" in a.locator("dialog [role=alert]").inner_text())
-    a.get_by_text("Desde este equipo").click(); a.get_by_label("Nombre", exact=True).fill(""); a.get_by_label("Archivo").set_input_files(ISO); ok("propone el nombre del archivo", a.get_by_label("Nombre", exact=True).input_value() == "prueba")
+    a.get_by_text("Desde este equipo").click(); a.get_by_label("Nombre", exact=True).fill(""); a.get_by_label("Archivo", exact=True).set_input_files(ISO); ok("propone el nombre del archivo", a.get_by_label("Nombre", exact=True).input_value() == "prueba")
     a.get_by_label("Nombre", exact=True).fill("Debian de prueba"); freno(4_000_000); a.get_by_role("button", name="Añadir", exact=True).click()
     expect(a.locator(".avance-medio progress")).to_be_visible(); a.wait_for_timeout(5000); foto(a, "04-subiendo"); v = a.locator(".avance-medio progress").evaluate("e => e.value"); ok("la barra avanza", 0 < v < 66e6, f"{v / 1e6:.0f} MB")
     a.get_by_role("button", name="Detener").click(); a.wait_for_timeout(2500); n1 = sql("SELECT recibido FROM medios")[0]["recibido"]; ok("al detener se conserva lo subido", n1 > 0, f"{n1 / 1e6:.0f} MB"); foto(a, "05-detenida")

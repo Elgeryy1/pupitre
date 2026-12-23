@@ -1,22 +1,22 @@
 # Paso del servidor a Rust
 
-La referencia de partida es `a21374949d8f921fbcebc0c24b6c4bf640ce35c0`. La instalación sigue usando Python. Todo lo que depende de libvirt está **sin probar con máquinas reales**.
+La referencia de Python es `c9c44ef36e55b9b8675e9c9f4f2b340b3ca758b7`. La instalación sigue usando Python. Todo lo que depende de libvirt está **sin probar con máquinas reales**.
 
 | Pieza | Commit de Python | Pruebas que pasa en Ubuntu (WSL) | Qué falta |
 |---|---|---|---|
-| Horarios | `a213749` | 5 pruebas de permisos, medianoche, reinicio, aviso, festivos, ocupación y 14 entradas frente a Python. Al reintentar se vuelve a exigir permiso para parar, diferencia avisada en el tablón | Conectar recursos, el alcance ampliado del portal y el servicio real |
-| ISO 9660 y Joliet | `a213749` | 3 pruebas con lectura de ambas raíces, nombres no válidos y dos imágenes idénticas byte a byte a Python | Integrar el CD de preparación y probar su lectura en Windows |
-| CSV | `a213749` | 4 pruebas, 1.500 lecturas comparadas con Python, exportación, límites y protección de fórmulas | Integrar personas y prácticas. Se conserva el error 500 de la referencia cuando solo hay BOM, avisado en el tablón |
-| Límites | `a213749` | 3 pruebas con SQLite, XML y dominio simulado, 84 entradas comparadas con Python. Repetidas con la biblioteca libvirt instalada | Conectar el motor, probar en caliente con libvirt y validar la ruta de recursos |
-| Plazos | `a213749` | 2 pruebas de éxito, error, tiempo agotado, rechazo inmediato y recuperación sin otro hilo | Conectar las llamadas de motor y copias |
-| Permisos | `a213749` | 4 pruebas con SQLite en memoria. Matriz de 8 personas, 96 cambios frente a Python, grupos secundarios y reversión al fallar la escritura | Integrar rutas y comprobar las respuestas HTTP con las sesiones del portal |
-| Túnel SSH | `a213749` | 5 pruebas, servidor SSH local con clave admitida y rechazada, reutilización, caducidad y 300 comparaciones de puertos | Conectar el motor y el paso local de visores. El guion del invitado se ha comparado con Python sin ejecutarlo en una máquina |
-| Foto VNC | `a213749` | 3 pruebas con sockets. Píxeles BGRX y órdenes idénticos a Python, límites, plazo y rechazo | Motor y captura real con 3D. Si se solapan rectángulos se cuenta su área dos veces, como en Python. Avisado en el tablón |
-| Emisión | `a213749` | 3 pruebas con pantalla simulada. Dos espectadores, recortes, cursor, cierre y JPEG decodificado con Pillow | WebSocket, permisos de aula, grabación e integración real |
-| Canales SPICE | `a213749` | 5 pruebas de teclado, ratón, USB, agente, límites y canales locales con comparación de texto y tamaño | Integración con visores, cliente gráfico y USB físico |
-| Cliente VNC | `a213749` | 5 pruebas con pares de sockets, comparación de órdenes con Python y 50 millones de bytes comprimidos con límite de salida | Conectar a visores y probar sonido y texto en una máquina |
-| Filtro RFB | `a213749` | 5 pruebas de clase y examen, 512 comparaciones con Python, fragmentación y límite de teclas | Conectar al WebSocket del portal y probar en clase |
-| Conmutador | `a213749` | 5 unitarias y comparación de procesos con 1.684 tramas UDP, incluidas tramas rotas | Integración al traducir redes y prueba real de recursos, caída y recuperación |
+| Horarios | `c9c44ef` | 5 pruebas de permisos, medianoche, reinicio, aviso, festivos, ocupación y 14 entradas frente a Python. Al reintentar se vuelve a exigir permiso para parar, diferencia avisada en el tablón | Conectar recursos, el alcance ampliado del portal y el servicio real |
+| ISO 9660 y Joliet | `c9c44ef` | 3 pruebas con lectura de ambas raíces, nombres no válidos y dos imágenes idénticas byte a byte a Python | Integrar el CD de preparación y probar su lectura en Windows |
+| CSV | `c9c44ef` | 4 pruebas, 1.500 lecturas comparadas con Python, exportación, límites y protección de fórmulas | Integrar personas y prácticas. Se conserva el error 500 de la referencia cuando solo hay BOM, avisado en el tablón |
+| Límites | `c9c44ef` | 3 pruebas con SQLite, XML y dominio simulado, 84 entradas comparadas con Python. Repetidas con la biblioteca libvirt instalada | Conectar el motor, probar en caliente con libvirt y validar la ruta de recursos |
+| Plazos | `c9c44ef` | 2 pruebas de éxito, error, tiempo agotado, rechazo inmediato y recuperación sin otro hilo | Conectar las llamadas de motor y copias |
+| Permisos | `c9c44ef` | 4 pruebas con SQLite en memoria. Matriz de 8 personas, 96 cambios frente a Python, grupos secundarios y reversión al fallar la escritura | Integrar rutas y comprobar las respuestas HTTP con las sesiones del portal |
+| Túnel SSH | `c9c44ef` | 5 pruebas, servidor SSH local con clave admitida y rechazada, reutilización, caducidad y 300 comparaciones de puertos | Conectar el motor y el paso local de visores. El guion del invitado se ha comparado con Python sin ejecutarlo en una máquina |
+| Foto VNC | `c9c44ef` | 3 pruebas con sockets. Píxeles BGRX y órdenes idénticos a Python, límites, plazo y rechazo | Motor y captura real con 3D. Si se solapan rectángulos se cuenta su área dos veces, como en Python. Avisado en el tablón |
+| Emisión | `c9c44ef` | 3 pruebas con pantalla simulada. Dos espectadores, recortes, cursor, cierre y JPEG decodificado con Pillow | WebSocket, permisos de aula, grabación e integración real |
+| Canales SPICE | `c9c44ef` | 5 pruebas de teclado, ratón, USB, agente, límites y canales locales con comparación de texto y tamaño | Integración con visores, cliente gráfico y USB físico |
+| Cliente VNC | `c9c44ef` | 5 pruebas con pares de sockets, comparación de órdenes con Python y 50 millones de bytes comprimidos con límite de salida | Conectar a visores y probar sonido y texto en una máquina |
+| Filtro RFB | `c9c44ef` | 5 pruebas de clase y examen, 512 comparaciones con Python, fragmentación y límite de teclas | Conectar al WebSocket del portal y probar en clase |
+| Conmutador | `c9c44ef` | 5 unitarias y comparación de procesos con 1.684 tramas UDP, incluidas tramas rotas | Integración al traducir redes y prueba real de recursos, caída y recuperación |
 
 ## Probar
 

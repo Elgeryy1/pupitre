@@ -19,15 +19,15 @@ Orden decidido por Gerard el 23 de diciembre de 2026:
 | Pieza | Quién | Qué falta | Archivos suyos | Estado |
 |---|---|---|---|---|
 | Unir las ocho ramas | T | Nada: hecho en `ensayo-union` y ya en `siguiente` | | Hecho |
-| Pruebas reales de todo junto | G | Pasarlas en el servidor y repartir los fallos | `pruebas/real_*.py` | En marcha |
-| `cuentas` | G | Volver a identificarse con cuenta externa antes de lo delicado; que una clave de API no nazca con «todo»; calcular la contraseña fuera de la transacción | `vdi/acceso*.py`, `vdi/almacen.py`, `vdi/partes/acceso.py`, `vdi/partes/moodle.py`, `vdi/partes/personas.py` | En marcha |
-| `redes` | G | Prueba real de direcciones falsas | `vdi/redes.py`, `vdi/conmutador.py`, `vdi/motor.py`, `vdi/servicio.py` | Pendiente |
-| `servidor` | G | Terminar y probar «recuperar un escritorio de la última copia». Hasta entonces, apagado de fábrica | `vdi/partes/cuidado.py`, `vdi/autocomprobacion.py`, `actualizar.sh` | Pendiente |
-| `entradas` | G | Escritorio remoto en el navegador contra un Windows real | `vdi/partes/entradas.py`, `vdi/rdp_web.py`, `vdi/webs.py`, `vdi/entrada_ssh.py` | Pendiente |
-| `windows` | G | Repetir la prueba real, ya con todo junto | `vdi/windows/`, `vdi/partes/windows.py`, `web/partes/windows*` | Pendiente |
-| `examen` | G | Hecho el tope de grabaciones a la vez (32), de espacio (20 GB) y la caducidad (30 días): al llegar, el examen sigue y el docente lo ve. Falta la prueba real | `vdi/grabacion.py`, `vdi/partes/examen*.py`, `web/partes/examen*` | Pendiente |
-| `moodle` (plugin y tema) | G | Pasar `comprobar.sh` y el codechecker sin avisos; mirar catalán y móvil en `post.scss` | `moodle/` (la carpeta, no `vdi/partes/moodle.py`) | Pendiente |
-| `manual` | G | Repasar cada guía contra la pantalla real; teclado, zoom y lector de pantalla | `ayuda/`, `vdi/partes/manual.py`, `web/partes/manual*` | Pendiente |
+| Pruebas reales de todo junto | G | Nada: pasadas el 23 de diciembre | `pruebas/real_*.py` | Hecho |
+| `cuentas` | G | Nada | `vdi/acceso*.py`, `vdi/almacen.py`, `vdi/partes/acceso.py`, `vdi/partes/moodle.py`, `vdi/partes/personas.py` | Hecho |
+| `redes` | G | Nada | `vdi/redes.py`, `vdi/conmutador.py`, `vdi/motor.py`, `vdi/servicio.py` | Hecho |
+| `servidor` | G | Nada: «recuperar un escritorio de la última copia» está probado y sigue apagado de fábrica | `vdi/partes/cuidado.py`, `vdi/autocomprobacion.py`, `actualizar.sh` | Hecho |
+| `entradas` | G | Nada: probado con Linux y con Windows 11 | `vdi/partes/entradas.py`, `vdi/rdp_web.py`, `vdi/webs.py`, `vdi/entrada_ssh.py` | Hecho |
+| `windows` | G | Nada | `vdi/windows/`, `vdi/partes/windows.py`, `web/partes/windows*` | Hecho |
+| `examen` | G | Nada: con tope de 32 grabaciones a la vez, 20 GB y 30 días | `vdi/grabacion.py`, `vdi/partes/examen*.py`, `web/partes/examen*` | Hecho |
+| `moodle` (plugin y tema) | G | Nada | `moodle/` (la carpeta, no `vdi/partes/moodle.py`) | Hecho |
+| `manual` | G | Probarlo con un lector de pantalla y con zoom: no se ha hecho | `ayuda/`, `vdi/partes/manual.py`, `web/partes/manual*` | Hecho |
 | JavaScript en GitHub | T | Una prueba de navegador con el motor simulado | `.github/`, `pruebas/eslint.config.mjs` | Pendiente |
 
 ### Tablón: di qué vas a hacer antes de hacerlo

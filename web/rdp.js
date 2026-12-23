@@ -93,7 +93,7 @@ async function conectar({ usuario, clave = "" }) {
     const s = await con.connect(); sesion = s; clave = ""; tela.focus();
     const fin = await s.run(); sesion = null;
     if (!saliendo) preguntar(`La sesión ha terminado. ${/logoff|logged off|user/i.test(fin.reason()) ? "" : "Puedes volver a entrar."}`.trim());
-  } catch (e) { sesion = null; if (!saliendo) preguntar(porque(e), true); }
+  } catch (e) { const dentro = sesion; sesion = null; if (!saliendo) preguntar(dentro ? "Se ha cortado la conexión con el escritorio. Vuelve a entrar." : porque(e), true); }
 }
 
 let x = null, ultimo = null;

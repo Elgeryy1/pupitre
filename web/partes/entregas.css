@@ -1,6 +1,6 @@
 /* Entrega de máquinas */
 .recibo{margin:.9rem 0;display:grid;gap:.55rem}.recibo>div{display:grid;grid-template-columns:8.5rem minmax(0,1fr);gap:.8rem}.recibo dt{color:var(--tenue)}.recibo dd{margin:0;overflow-wrap:anywhere}.recibo code{user-select:all;overflow-wrap:anywhere}
-.pasos{margin:.8rem 0;padding-left:1.3rem;display:grid;gap:.5rem}.casilla.opcion{align-items:flex-start}.casilla.opcion .tenue{display:block;font-size:.88rem;font-weight:400}
+.pasos-entrega{margin:.8rem 0;padding-left:1.3rem;display:grid;gap:.5rem}.casilla.opcion{align-items:flex-start}.casilla.opcion .tenue{display:block;font-size:.88rem;font-weight:400}
 .comentario{margin:.4rem 0;padding:.5rem .9rem;border-left:4px solid var(--marca);background:var(--suave);border-radius:0 8px 8px 0}.comentario p{white-space:pre-wrap;overflow-wrap:anywhere}
 .tarea .fila button{margin-top:.5rem}.tenue.aviso{max-width:34ch}.sin-margen{margin:0}
 @media(max-width:640px){.recibo>div{grid-template-columns:1fr;gap:.1rem}}

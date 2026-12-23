@@ -1,0 +1,16 @@
+titulo: Ver las webs de tu clase
+para: docente
+orden: 62
+pantallas: entradas-clase
+palabras: web de la clase; servidor web; puerto; ssh; terminal; apache; que se vean las webs; enlaces
+consigue: Abrir la web que ha montado cada persona sin entrar en su pantalla.
+
+1. Entra en {entradas-clase} y elige tu grupo.
+2. En «Puerto de la web» pon el que les has pedido y pulsa [Ver quién la tiene].
+3. Pulsa «Ver» en la fila de una persona. Su web se abre en otra pestaña.
+4. Para que el grupo vea las de los demás, pulsa [Que se vean entre sí]. Se quita con [Dejar de enseñarlas].
+
+Si falla
+- Pone «Nada en ese puerto»: su servidor web no está en marcha o usa otro puerto.
+- Pone «Parado»: inicia antes su escritorio.
+- Necesito las direcciones en una lista: pulsa [Descargar CSV].
