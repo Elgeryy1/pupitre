@@ -55,12 +55,14 @@ mod miniaturas;
 pub mod motor;
 mod mudanzas;
 mod obligar_correo;
+mod oidc_descubrir;
 mod orden_grupo;
 mod papelera;
 mod personas;
 mod plantillas;
 mod plazos_correo;
 mod preparar_clase;
+mod probar_proveedor;
 mod recuperar_clave;
 mod referencia_api;
 mod reparto_externo;
@@ -90,6 +92,7 @@ pub(super) struct PortalSolo {
     turno_recuperacion: Arc<tokio::sync::Semaphore>,
     prueba_smtp: Mutex<()>,
     preparando_saml: Mutex<()>,
+    oidc_probados: Mutex<probar_proveedor::OidcProbados>,
     ultimo_fallo_correo: std::sync::atomic::AtomicU64,
     intentos: Arc<freno::Intentos>,
     revisar: Arc<tokio::sync::Notify>,
@@ -394,6 +397,7 @@ impl PortalSolo {
             turno_recuperacion: Arc::new(tokio::sync::Semaphore::new(2)),
             prueba_smtp: Mutex::new(()),
             preparando_saml: Mutex::new(()),
+            oidc_probados: Default::default(),
             ultimo_fallo_correo: Default::default(),
             cifrado: Arc::new(tokio::sync::Semaphore::new(2)),
             cola: Arc::new(tokio::sync::Semaphore::new(80)),
@@ -540,6 +544,14 @@ impl PortalSolo {
             )),
             _ => None,
         };
+        let probar_proveedor = match (&metodo, camino.as_slice()) {
+            (&Method::POST, ["acceso", "proveedores", id, "probar"]) if !id.is_empty() => Some(
+                percent_encoding::percent_decode_str(id)
+                    .decode_utf8_lossy()
+                    .into_owned(),
+            ),
+            _ => None,
+        };
         let metadatos = lectura.then(|| proveedor_metadatos(&camino)).flatten();
         let publica = matches!(
             (&metodo, api),
@@ -579,6 +591,7 @@ impl PortalSolo {
             && !ajustes_correo
             && baja_proveedor.is_none()
             && guardar_proveedor.is_none()
+            && probar_proveedor.is_none()
             && consulta.is_none()
             && cambio.is_none()
             || r.headers().contains_key(header::UPGRADE)
@@ -695,6 +708,9 @@ impl PortalSolo {
             }
             if let Some(id) = guardar_proveedor {
                 return portal.guardar_proveedor(&huella, id.as_deref(), datos);
+            }
+            if let Some(id) = probar_proveedor {
+                return portal.probar_proveedor(&huella, &id, datos);
             }
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip, raiz);
