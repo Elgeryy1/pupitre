@@ -61,6 +61,8 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Prueba de correo.** SMTP con Lettre, TLS verificado, STARTTLS obligatorio cuando se configura y CA propia. [Comparación](tests/correo_smtp.py) con un receptor local ficticio. Se comprueba el rechazo de credenciales en claro y se guarda el ajuste probado solo si sigue vigente. Un rechazo al destinatario conserva el 502 y usa un texto distinto del de Python.
 
+**HTTPS con certificado externo.** Rust carga `VDI_CERT` y `VDI_CLAVE_CERT` al arrancar. [Prueba local](tests/https_externo.py) de cadena, confianza, pareja inválida, origen, cookies Secure, HSTS, nueva pareja tras reinicio y WebSocket delante de Python. La ficha de acceso avisa de que la conexión va cifrada. Quedan la autoridad propia, la ficha con los datos del certificado, la renovación sin reiniciar y el puerto auxiliar HTTP.
+
 **Motor y almacenaje en modo solo.** Tras las bajas, la papelera, las órdenes, los puntos y las altas, se han probado [ampliación y liberación](tests/discos.py) con sesión frente a Python. Un disco de 20 GiB admite 40 con cuota de 40 y conserva esa capacidad tras restaurar y reiniciar el portal. Se rechazan el alumno al ampliar, la reducción, 41 GiB y la ampliación en marcha. Liberar exige el escritorio encendido. El simulador devuelve cero bytes liberados.
 
 **Recuperación.** En `crear_kvm`, SQLite falla después de ampliar de 1 a 2 GiB. Repetir la petición comprueba la cuota y actualiza la base sin repetir el cambio físico. Se verifican el tamaño con `qemu-img info`, 4096 bytes con `qemu-io` y el rechazo en marcha. No hay conciliación automática al arrancar. Los puntos nuevos guardan también el tamaño inicial de los discos sin plantilla. Se ha probado volver a un punto de 1 GiB tras ampliar a 2 y reiniciar dos veces. Si un punto antiguo carece de tamaño, el simulador sigue estimando 20 GiB.
@@ -99,7 +101,7 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Avisos.** Integradas las cuatro rutas de Claude para publicar, editar, borrar y marcar como visto. [Paridad](tests/avisos.py) de destinatarios, enlaces, permisos y reversión. Queda mostrar los avisos del portal en el estado del modo solo.
 
-**Configuración de acceso.** Administración consulta los proveedores, el correo, los plazos, las condiciones y el mantenimiento. El servidor comprueba la presencia de credenciales en un archivo privado y devuelve únicamente indicadores. [Paridad y archivos rechazados](tests/configuracion_acceso.py). El modo solo aún funciona por HTTP local.
+**Configuración de acceso.** Administración consulta los proveedores, el correo, los plazos, las condiciones y el mantenimiento. El servidor comprueba la presencia de credenciales en un archivo privado y devuelve únicamente indicadores. [Paridad y archivos rechazados](tests/configuracion_acceso.py). El modo solo escucha en bucle local, con HTTPS si se configura una pareja externa.
 
 **Inscripciones y claves.** El relevo de Claude permite gestionar códigos de registro, entrar con un alta local y crear o anular claves API y SSH. [Paridad](tests/inscripciones.py) de permisos, caducidad, uso concurrente, freno, persistencia y reversión. Quedan el registro externo, la autenticación por clave de API y el acceso SSH a los escritorios.
 

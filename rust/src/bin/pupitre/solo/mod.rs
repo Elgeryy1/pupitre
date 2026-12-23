@@ -86,6 +86,7 @@ pub struct Contexto<'a> {
     pub ahora: f64,
     pub huella: &'a str,
     ip: std::net::IpAddr,
+    seguro: bool,
     pub motor: &'a mut dyn Motor,
     temporales: &'a [personas::Temporal],
 }
@@ -180,7 +181,7 @@ fn pendiente() -> Respuesta {
         "Esta función aún no está disponible en el modo solo.",
     )
 }
-fn origen(r: &Peticion) -> bool {
+fn origen(r: &Peticion, seguro: bool) -> bool {
     let h = r.headers();
     let cab = |k: &str| h.get(k)?.to_str().ok();
     if matches!(cab("sec-fetch-site"), Some("same-site" | "cross-site"))
@@ -197,7 +198,8 @@ fn origen(r: &Peticion) -> bool {
     let Some(host) = cab("host") else {
         return false;
     };
-    cab("origin") == Some(format!("http://{host}").as_str())
+    let esquema = if seguro { "https" } else { "http" };
+    cab("origin") == Some(format!("{esquema}://{host}").as_str())
 }
 
 fn cerrar(bd: &Connection, huella: &str) -> Result<Respuesta, Error> {
@@ -412,11 +414,25 @@ impl PortalSolo {
         Ok(sesion::json_respuesta(StatusCode::OK, json!({"ok":true})))
     }
 
-    pub(super) async fn atender(self: &Arc<Self>, r: Peticion, ip: std::net::IpAddr) -> Respuesta {
+    pub(super) async fn atender(
+        self: &Arc<Self>,
+        r: Peticion,
+        ip: std::net::IpAddr,
+        seguro: bool,
+    ) -> Respuesta {
         let metodo = r.method().clone();
         let uri = r.uri().clone();
         let Some(api) = uri.path().strip_prefix("/api/") else {
             return match uri.path() {
+                "/raiz.crt" if seguro => {
+                    let mut r = texto(
+                        StatusCode::NOT_FOUND,
+                        "text/plain; charset=utf-8",
+                        "404: Not Found",
+                    );
+                    archivos::cabeceras(&mut r, "no-cache");
+                    r
+                }
                 "/raiz.crt" | "/enlace" | "/moodle/entrar" => pendiente(),
                 _ => error(StatusCode::NOT_FOUND, "No se encuentra la página."),
             };
@@ -427,7 +443,9 @@ impl PortalSolo {
             && !r.headers().contains_key(header::UPGRADE)
             && let Some(ficha) = api_lectura::ficha(r.headers())
         {
-            return self.leer_api(uri, metodo, ficha.to_owned(), ip).await;
+            return self
+                .leer_api(uri, metodo, ficha.to_owned(), ip, seguro)
+                .await;
         }
         let estado_web = lectura && api == "estado";
         let consulta = if lectura {
@@ -474,7 +492,7 @@ impl PortalSolo {
         {
             return pendiente();
         }
-        if !origen(&r) {
+        if !origen(&r, seguro) {
             return error(StatusCode::FORBIDDEN, "Origen no permitido.");
         }
         if metodo == Method::POST
@@ -647,6 +665,7 @@ impl PortalSolo {
                     ahora,
                     huella: &huella,
                     ip,
+                    seguro,
                     motor: &mut motor,
                     temporales: &temporales,
                 };

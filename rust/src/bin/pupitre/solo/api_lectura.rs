@@ -206,10 +206,13 @@ impl PortalSolo {
         metodo: Method,
         ficha: String,
         ip: std::net::IpAddr,
+        seguro: bool,
     ) -> Respuesta {
         let portal = self.clone();
-        match tokio::task::spawn_blocking(move || portal.consulta_api(&uri, &metodo, &ficha, ip))
-            .await
+        match tokio::task::spawn_blocking(move || {
+            portal.consulta_api(&uri, &metodo, &ficha, ip, seguro)
+        })
+        .await
         {
             Ok(Ok(res)) => res,
             _ => error(
@@ -225,6 +228,7 @@ impl PortalSolo {
         metodo: &Method,
         ficha: &str,
         ip: std::net::IpAddr,
+        seguro: bool,
     ) -> Result<Respuesta, Error> {
         use sesion::consultas::{self, Consulta};
 
@@ -323,6 +327,7 @@ impl PortalSolo {
             ahora,
             huella: "",
             ip,
+            seguro,
             motor: &mut motor,
             temporales: &[],
         };

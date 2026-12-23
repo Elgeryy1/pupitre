@@ -207,3 +207,8 @@ fn recuperar_clave_con_ficha() -> std::io::Result<()> {
 fn prueba_de_correo_smtp() -> std::io::Result<()> {
     probar("tests/correo_smtp.py")
 }
+
+#[test]
+fn https_con_certificado_externo() -> std::io::Result<()> {
+    probar("tests/https_externo.py")
+}

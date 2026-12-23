@@ -5,6 +5,7 @@ mod motor;
 mod proxy;
 mod sesion;
 pub mod solo;
+mod tls_externo;
 mod xml;
 
 use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
@@ -27,6 +28,7 @@ type Peticion = Request<Incoming>;
 struct Portal {
     web: PathBuf,
     modo: Modo,
+    tls: Option<tls_externo::TlsExterno>,
 }
 enum Modo {
     Delante { python: u16, base: Option<PathBuf> },
@@ -48,29 +50,74 @@ fn error(estado: StatusCode, mensaje: &str) -> Respuesta {
     archivos::cabeceras(&mut r, "no-store");
     r
 }
-async fn atender(r: Peticion, ip: SocketAddr, p: &Portal) -> Result<Respuesta, Infallible> {
+async fn responder(r: Peticion, ip: SocketAddr, p: &Portal) -> Respuesta {
     if !proxy::valida(&r) {
-        return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
+        return error(StatusCode::BAD_REQUEST, "Petición no válida.");
     }
     if let Some(res) = archivos::servir(&r, &p.web).await {
-        return Ok(res);
+        return res;
     }
     let (python, base) = match &p.modo {
-        Modo::Solo(s) => return Ok(s.atender(r, ip.ip()).await),
+        Modo::Solo(s) => return s.atender(r, ip.ip(), p.tls.is_some()).await,
         Modo::Delante { python, base } => (*python, base),
     };
     if let Some(base) = base
         && let Some(res) = sesion::atender(&r, base).await
     {
-        return Ok(res);
+        return res;
     }
-    Ok(match proxy::pasar(r, ip.ip(), python).await {
+    match proxy::pasar(r, ip.ip(), python, p.tls.is_some()).await {
         Ok(res) => res,
         Err(_) => error(
             StatusCode::BAD_GATEWAY,
             "El portal de Python no responde. Vuelve a intentarlo en unos segundos.",
         ),
-    })
+    }
+}
+
+async fn atender(r: Peticion, ip: SocketAddr, p: &Portal) -> Result<Respuesta, Infallible> {
+    use hyper::header;
+    let mut res = responder(r, ip, p).await;
+    if let Some(tls) = &p.tls {
+        let h = res.headers_mut();
+        if tls.hsts {
+            h.insert(
+                header::STRICT_TRANSPORT_SECURITY,
+                HeaderValue::from_static("max-age=2592000"),
+            );
+        }
+        if matches!(&p.modo, Modo::Solo(_)) {
+            let galletas: Vec<_> = h.get_all(header::SET_COOKIE).iter().cloned().collect();
+            h.remove(header::SET_COOKIE);
+            for mut valor in galletas {
+                if let Ok(cookie) = valor.to_str()
+                    && !cookie
+                        .split(';')
+                        .skip(1)
+                        .any(|s| s.trim().eq_ignore_ascii_case("secure"))
+                    && let Ok(segura) = format!("{cookie}; Secure").parse()
+                {
+                    valor = segura;
+                }
+                h.append(header::SET_COOKIE, valor);
+            }
+        }
+    }
+    Ok(res)
+}
+
+async fn servir(
+    cliente: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+    ip: SocketAddr,
+    p: &Portal,
+) {
+    let servicio = service_fn(|r| atender(r, ip, p));
+    let _ = http1::Builder::new()
+        .timer(TokioTimer::new())
+        .header_read_timeout(Duration::from_secs(30))
+        .serve_connection(TokioIo::new(cliente), servicio)
+        .with_upgrades()
+        .await;
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -93,12 +140,7 @@ async fn main() -> Result<(), Error> {
     if !web.join("index.html").is_file() {
         return Err("No se encuentra la web de Pupitre.".into());
     }
-    if env::var("VDI_TLS").is_ok_and(|s| s == "propio")
-        || env::var_os("VDI_CERT").is_some()
-        || env::var_os("VDI_CLAVE_CERT").is_some()
-    {
-        return Err("Esta entrada solo admite HTTP. Revisa la configuración de TLS.".into());
-    }
+    let tls = tls_externo::cargar()?;
     let base = env::var_os("VDI_DATOS")
         .filter(|p| !p.is_empty())
         .map(|p| PathBuf::from(p).join("portal.db"));
@@ -131,19 +173,23 @@ async fn main() -> Result<(), Error> {
     if let Modo::Solo(solo) = &modo {
         solo.vigilar_bajas();
     }
-    let portal = Arc::new(Portal { web, modo });
-    println!("Pupitre en http://{}", servidor.local_addr()?);
+    let esquema = if tls.is_some() { "https" } else { "http" };
+    let portal = Arc::new(Portal { web, modo, tls });
+    println!("Pupitre en {esquema}://{}", servidor.local_addr()?);
     loop {
         let (cliente, ip) = servidor.accept().await?;
         let p = portal.clone();
         tokio::spawn(async move {
-            let servicio = service_fn(|r| atender(r, ip, &p));
-            let _ = http1::Builder::new()
-                .timer(TokioTimer::new())
-                .header_read_timeout(Duration::from_secs(30))
-                .serve_connection(TokioIo::new(cliente), servicio)
-                .with_upgrades()
-                .await;
+            if let Some(tls) = &p.tls {
+                if let Ok(Ok(seguro)) =
+                    tokio::time::timeout(Duration::from_secs(15), tls.aceptador.accept(cliente))
+                        .await
+                {
+                    servir(seguro, ip, &p).await;
+                }
+            } else {
+                servir(cliente, ip, &p).await;
+            }
         });
     }
 }

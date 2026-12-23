@@ -144,7 +144,7 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             "sesion": sesion,
             "aceptadas": aceptadas,
             "https": null,
-            "cifrada": false,
+            "cifrada": c.seguro,
         }),
         None,
     ))
