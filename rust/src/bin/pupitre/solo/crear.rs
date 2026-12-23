@@ -377,7 +377,7 @@ fn asignar(c: &Contexto<'_>, id: &str, uuid: &str, p: &Persona) -> Result<Option
     Ok(None)
 }
 
-fn mac(uuid: &str, red: &str) -> String {
+pub(super) fn mac(uuid: &str, red: &str) -> String {
     let h = sesion::sha256(&format!("{uuid}/{red}"));
     format!("52:54:01:{}:{}:{}", &h[..2], &h[2..4], &h[4..6])
 }
