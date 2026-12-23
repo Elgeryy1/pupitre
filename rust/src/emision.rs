@@ -278,7 +278,7 @@ async fn correr(
 
 type Cursor = Option<(u32, u32)>;
 struct Emision {
-    tarea: JoinHandle<io::Result<()>>,
+    tarea: JoinHandle<()>,
     ultimo: watch::Receiver<Ultimo>,
     cursor: Box<dyn Fn() -> Cursor + Send + Sync>,
 }
@@ -324,7 +324,11 @@ impl Emisiones {
             .unwrap_or_else(|| {
                 let (tx, ultimo) = watch::channel(None);
                 let e = Arc::new(Emision {
-                    tarea: tokio::spawn(correr(abrir, tx)),
+                    tarea: tokio::spawn(async move {
+                        if let Err(e) = correr(abrir, tx).await {
+                            eprintln!("La emisión se ha parado: {e}");
+                        }
+                    }),
                     ultimo,
                     cursor: Box::new(cursor),
                 });
