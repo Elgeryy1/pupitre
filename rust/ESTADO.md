@@ -57,6 +57,21 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 ### Rama `g/rust-claude`
 
+**Relevo del 23 de diciembre de 2026, antes de reiniciar el Zephyrus**
+
+Se paró por el reinicio, no por cuota. `f3cb06c` tiene 153 rutas y pasó formato, Clippy y `cargo test --locked` (106 pruebas, 4 de KVM omitidas y sin ejecutar). Lo posterior solo cambia este documento. Los subagentes están cancelados: hay que lanzarlos de nuevo.
+
+| Pieza | Dónde está | Cómo sigue |
+|---|---|---|
+| Archivos y ZIP de las tareas | `g/rust-claude-tareas-archivos` (`2d62bce`), 2 rutas, desde `9e1b712` | Compila, con formato bien, y pasan `tareas` y `archivos_de_las_tareas`. Falta revisarla, pasar Clippy y todas las pruebas, y traerla aquí. Incluye `solo/binario.rs`, el paso común para subir y descargar archivos |
+| Copias de seguridad (10 rutas) | `g/rust-claude-copias` (`b485e69`), desde `f21b1d7` | **No compila.** Están `copias/formato.rs`, `sitios.rs` y `tar.rs`, sin probar. Faltan `copias/mod.rs`, con `atender_copias`, `vigilar_copias` y `cerrar_copias`, las rutas y la prueba. Añade `zstd` |
+| Aula en directo (7 rutas) | Sin empezar | `solo/directo.rs` y `tests/directo_solo.py`: modo, bloquear, soltar, mostrar, no mostrar, canal de avisos y emisión |
+| Conmutador y límites al encender | Sin empezar | `solo/enchufes.rs` y `tests/enchufes_solo.py`: arrancar y vigilar el proceso, reservar puertos al encender y enviar la configuración tras confirmar |
+| Portadas de plantillas | Sin empezar | Después de los archivos de tareas, porque usa `solo/binario.rs` |
+| Copiar y recoger tareas con el agente | Sin empezar | Necesita libvirt |
+
+Orden recomendado: archivos de tareas, copias, y a la vez aula en directo y conmutador.
+
 Trabajo de Claude en paralelo con `g/rust-solo`, desde `78e183f`. Las cuentas de rutas del resto del documento son de `g/rust-solo`. Aquí se suman las de esta tabla.
 
 | Pieza | Rutas nuevas | Pruebas frente a Python | Qué falta |
