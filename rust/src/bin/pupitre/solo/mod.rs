@@ -12,6 +12,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 mod acceso;
+mod ajustes_correo;
 mod ajustes_entradas;
 mod alta_plantilla;
 mod api_lectura;
@@ -59,6 +60,7 @@ mod referencia_api;
 mod reservas;
 mod retirar_categoria;
 mod saml_metadatos;
+mod secretos;
 mod suplencias;
 mod temporales;
 mod uso;
@@ -511,6 +513,7 @@ impl PortalSolo {
         let cambio = ruta(&metodo, &camino);
         let prueba_correo = metodo == Method::POST && api == "acceso/correo/probar";
         let obligar_correo = metodo == Method::POST && api == "acceso/ajustes/correo_obligatorio";
+        let ajustes_correo = metodo == Method::POST && api == "acceso/ajustes/correo";
         let metadatos = lectura.then(|| proveedor_metadatos(&camino)).flatten();
         let publica = matches!(
             (&metodo, api),
@@ -547,6 +550,7 @@ impl PortalSolo {
             && !estado_web
             && !prueba_correo
             && !obligar_correo
+            && !ajustes_correo
             && consulta.is_none()
             && cambio.is_none()
             || r.headers().contains_key(header::UPGRADE)
@@ -654,6 +658,9 @@ impl PortalSolo {
             }
             if obligar_correo {
                 return portal.cambiar_correo_obligatorio(&huella, datos);
+            }
+            if ajustes_correo {
+                return portal.cambiar_ajustes_correo(&huella, datos);
             }
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip, raiz);

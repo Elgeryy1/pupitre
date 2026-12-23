@@ -239,6 +239,11 @@ fn acceso_correo_obligatorio() -> std::io::Result<()> {
 }
 
 #[test]
+fn acceso_ajustes_de_correo() -> std::io::Result<()> {
+    probar("tests/ajustes_correo.py")
+}
+
+#[test]
 fn envio_de_recuperacion() -> std::io::Result<()> {
     probar("tests/enviar_recuperacion.py")
 }
