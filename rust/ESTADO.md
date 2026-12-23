@@ -431,3 +431,20 @@ Las pruebas de `test_recursos.Conmuta` y el límite de tramas mínimas de `test_
 | 16 | Rust | 2792 | 41,49 | 66,14 | 180,46 | 425,41 |
 
 Falta medir el portal completo con 1, 8 y 16 escritorios reales. Estas cifras solo describen el ensayo local.
+
+## Relevo a Sonnet · `g/rust-entregas-real` (23 de diciembre de 2026)
+
+Solo este relevo: **no hay código escrito ni pruebas pasadas en esta rama**.
+
+**Rutas, sumando ramas sin unir: 346 de 346 escritas y 275 unidas (79 %).** Unidas en `g/rust-claude`, 275. Aparte, examen 14 (`t/rust-examen`), prácticas 30 (`t/rust-practicas`) y Moodle 27 (`t/rust-moodle`, que ya incluye prácticas). Es la suma de lo que declara cada rama: falta medirlo en una unión con `tests/autonomo.py`. Una ruta reconocida no demuestra que funcione igual que en Python ni con máquinas reales.
+
+**`g/rust-claude` no compila en local en `d796aa1`** (sin subir). `cargo check --locked` da cuatro errores: `comprobar.rs:20`, `vigilar.rs:264` y `vigilar.rs:288`, en `solo/crear/entregas/`, y `solo/cuidado_fondo.rs:1237`. Al unir entregas y cuidado, `existe_disco` pasó a devolver `Result` y el motor pasó de `Simulado` a `Central`. El ensayo de unión (`t3/ensayar-union-rust`) tiene en local un arreglo sin confirmar para los cuatro, que no he compilado. Conviene cogerlo de ahí.
+
+Con eso compila, pero no basta para el motor real. Leído en el código, sin ejecutar:
+
+| Pieza | Qué falta con libvirt |
+|---|---|
+| Recogida de entregas, `solo/crear/entregas/vigilar.rs` | `empezar` para la máquina con `estado.probar`: con el motor real la orden sale después de confirmar y no espera, así que pasaría a «copiando» aún encendida. `Pendiente::copiar` llama a `copiar_capa` y a `contenido` fuera de una faena, y ahí `Real` contesta «aún no se puede hacer». Hay que pasarlo por `PortalSolo::obrar` y calcular la huella con la base suelta, como en `solo/faenas.rs` |
+| Servidores que se reinician solos, `levantar` en `solo/cuidado_fondo.rs` | Da por hecho que quedan en «listo», y con el motor real quedan en «arrancando». Un encendido que falla se sabe después, en `cumplir`, no en la transacción. Hay que comprobar que ese fallo cuenta como caída y respeta los intentos al día |
+
+La referencia es `vdi/partes/entregas.py` y `vdi/partes/cuidado.py`. Faltan las pruebas: permitido, denegado, plazo vencido que fuerza la parada, y corte a mitad de copia. Windows (ciclo, tecla del CD y `sysprep`) es de `g/rust-windows-ciclo`.
