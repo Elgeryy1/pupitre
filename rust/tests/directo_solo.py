@@ -436,8 +436,8 @@ async def caducan(cliente):
     async with aulas(cliente,corta,maquinas=("l",)) as x:
         libre,ve,doc=await x.canal("libre","l"),await x.abre("libre","l/emision/pantalla"),await x.canal("docente","e")
         await ve.imagenes(1)
+        antes=time.monotonic()        # antes de pedirlo: el plazo empieza dentro de la petición
         await x.pide("docente","POST","aula/modo",dict(escritorio="e",modo="controlar"),200)
-        antes=time.monotonic()
         await doc.hasta(lambda r: r["modo"]=="controlar")
         resta=x.a.corta-time.time()
         assert resta>2,resta

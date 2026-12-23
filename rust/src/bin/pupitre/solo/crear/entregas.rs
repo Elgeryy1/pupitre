@@ -142,14 +142,7 @@ fn memoria(bd: &Connection, ram: i64) -> Result<Option<&'static str>, Error> {
             "No queda memoria para otro escritorio. Para alguno e inténtalo de nuevo.",
         ));
     }
-    let info = std::fs::read_to_string("/proc/meminfo")?;
-    let libre = info
-        .lines()
-        .find_map(|s| s.strip_prefix("MemAvailable:"))
-        .and_then(|s| s.split_whitespace().next())
-        .ok_or("Falta la memoria disponible.")?
-        .parse::<i64>()?
-        / 1024;
+    let libre = encendido::libre()?;
     Ok((libre - pendiente - ram < 3072)
         .then_some("El servidor va justo de memoria ahora mismo. Apaga algún escritorio."))
 }

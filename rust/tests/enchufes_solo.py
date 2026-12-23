@@ -436,7 +436,10 @@ async def sin_conmutador(cliente):
             assert p.errores.read_text().count("No se ha podido iniciar el conmutador")==1,p.errores.read_text()
             os.link(BIN.with_name("conmutador"),donde/"conmutador")
             await hasta(lambda: hijos(p.pid),8,"no lo inicia al aparecer")
-            await asyncio.sleep(.5)
+            fin=time.monotonic()+8                 # la base es solo del portal mientras vive: se le pregunta a él
+            while AVISO not in str(await p.pedir(cliente,sesiones["admin"],"GET","estado")):
+                assert time.monotonic()<fin,"no avisa de que ha cambiado el puerto"
+                await asyncio.sleep(.05)
         assert leer(datos,"SELECT id,estado,aviso FROM escritorios WHERE aviso<>''")==[("e","listo",AVISO)]
         assert leer(datos,"SELECT count(*) FROM enchufes")==[(3,)]
 

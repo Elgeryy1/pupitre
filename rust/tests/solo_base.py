@@ -17,10 +17,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import aiohttp
 from aiohttp.test_utils import TestServer
 from pruebas.test_portal import Falso
-from vdi import web
+from vdi import servicio, web
 
 ROLES = ("admin","gestor","docente","alumno")
 MARCA = 0x50555054
+# Con la memoria de verdad, cada portal la lee en un momento y el resultado depende de lo que haya abierto en el equipo
+servicio.memoria_libre=lambda: 60000
+os.environ["VDI_PRUEBA_MEMORIA"]="60000"
 
 async def arrancar(datos,modo="solo",escucha="127.0.0.1"):
     return await asyncio.create_subprocess_exec(sys.argv[1],env={**os.environ,"VDI_PUERTO":"0","VDI_ESCUCHA":escucha,

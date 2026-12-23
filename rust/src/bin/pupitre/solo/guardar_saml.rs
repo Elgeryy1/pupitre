@@ -100,7 +100,7 @@ fn bloque_pem(salida: &str, tipo: &str) -> Option<String> {
     ))
 }
 
-fn pareja() -> Result<(String, String), Error> {
+pub(super) fn pareja() -> Result<(String, String), Error> {
     // OneLogin usa RSA-SHA256. OpenSSL genera el par sin archivos de claves intermedios.
     let fallo = "No se pudo crear el certificado del portal para SAML.";
     let salida = Command::new("openssl")

@@ -48,7 +48,13 @@ fn cuota(nombre: &str, lim: &Value, uso: &Value, cpu: i64, ram: i64) -> Option<S
     None
 }
 
-fn libre() -> Result<i64, Error> {
+/// Memoria disponible en el servidor, en MiB.
+pub(super) fn libre() -> Result<i64, Error> {
+    // Solo al compilar para desarrollo: el resultado de las pruebas no puede depender de lo que haya abierto en el equipo.
+    #[cfg(debug_assertions)]
+    if let Ok(n) = std::env::var("VDI_PRUEBA_MEMORIA") {
+        return Ok(n.parse()?);
+    }
     let s = std::fs::read_to_string("/proc/meminfo")?;
     let kib = s
         .lines()
