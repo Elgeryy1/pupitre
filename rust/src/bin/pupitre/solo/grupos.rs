@@ -346,7 +346,13 @@ fn renombrar(bd: &Connection, cat: &str, g: &str, nuevo: &str) -> Result<(), Err
     Ok(())
 }
 
-fn avisar(bd: &Connection, clave: &str, g: &str, ahora: f64) -> Result<(), Error> {
+pub(super) fn avisar(
+    bd: &Connection,
+    ambito: &str,
+    clave: &str,
+    motivo: &str,
+    ahora: f64,
+) -> Result<(), Error> {
     use chrono::{Datelike, Local, TimeZone};
     let dias = [
         "lunes",
@@ -357,8 +363,8 @@ fn avisar(bd: &Connection, clave: &str, g: &str, ahora: f64) -> Result<(), Error
         "sábado",
         "domingo",
     ];
-    let mut s=bd.prepare("SELECT persona,titulo,inicio,COUNT(*) OVER(PARTITION BY serie),serie FROM reservas WHERE fin>? AND ambito='grupo' AND objeto=? ORDER BY inicio,id")?;
-    let mut filas = s.query(params![ahora, clave])?;
+    let mut s=bd.prepare("SELECT persona,titulo,inicio,COUNT(*) OVER(PARTITION BY serie),serie FROM reservas WHERE fin>? AND ambito=? AND objeto=? ORDER BY inicio,id")?;
+    let mut filas = s.query(params![ahora, ambito, clave])?;
     let mut vistas = std::collections::HashSet::new();
     while let Some(r) = filas.next()? {
         if !vistas.insert(r.get::<_, String>(4)?) {
@@ -378,9 +384,8 @@ fn avisar(bd: &Connection, clave: &str, g: &str, ahora: f64) -> Result<(), Error
         } else {
             String::new()
         };
-        let texto = format!(
-            "Se ha anulado tu reserva «{titulo}» del {dia} {cuando}{mas}: el grupo {g} se ha eliminado."
-        );
+        let texto =
+            format!("Se ha anulado tu reserva «{titulo}» del {dia} {cuando}{mas}: {motivo}.");
         bd.execute(
             "INSERT INTO recados(persona,cuando,texto) VALUES(?,?,?)",
             params![persona, ahora, texto],
@@ -405,7 +410,13 @@ fn quitar(c: &Contexto<'_>, cat: &str, g: &str) -> Result<Cambio, Error> {
         });
     }
     let clave = format!("{cat}/{g}");
-    avisar(bd, &clave, g, c.ahora)?;
+    avisar(
+        bd,
+        "grupo",
+        &clave,
+        &format!("el grupo {g} se ha eliminado"),
+        c.ahora,
+    )?;
     for tabla in ["personas", "redes"] {
         bd.execute(
             &format!("UPDATE {tabla} SET grupo='' WHERE categoria=? AND grupo=?"),

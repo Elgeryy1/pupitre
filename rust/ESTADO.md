@@ -58,6 +58,8 @@ La [solicitud 6](https://github.com/Elgeryy1/pupitre/pull/6) ya está integrada 
 
 **Siguiente paso en Ubuntu.** Conectar el servicio de bajas al motor. Quedan tres rutas de Personas por traducir. Son eliminar una cuenta, eliminar una categoría y vaciar un grupo. El borrado en bloque y el de un grupo con alumnado también devuelven 501. Antes de activarlos, probar la recuperación tras una interrupción y la conservación de los discos en uso.
 
+**Motor simulado.** Al abrir la copia se inventarían discos, puntos, medios y entregas. [La recuperación de bajas](tests/bajas.py) reintenta los escritorios en «borrando». Si falla la transacción conserva las referencias y deja un aviso. Las bases compartidas se respetan. Los discos auxiliares y TPM quedan en las colas de sobrantes. El inventario simulado no conoce la cadena real de discos qcow2. Falta prueba real.
+
 **Personas en modo solo**
 
 - [Cuentas](tests/personas.py) prueba altas, permisos, cupos, normas por categoría y rol, cambio de contraseña y revocación de sesiones, claves de API y fichas. En bloque se puede activar, desactivar, cambiar de grupo, añadir o quitar secundarios, cerrar sesiones y renovar contraseñas.

@@ -52,3 +52,8 @@ fn importar_cuentas() -> std::io::Result<()> {
 fn horas_de_uso() -> std::io::Result<()> {
     probar("tests/uso.py")
 }
+
+#[test]
+fn recuperar_borrado() -> std::io::Result<()> {
+    probar("tests/bajas.py")
+}

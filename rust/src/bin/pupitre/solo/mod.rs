@@ -12,6 +12,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 mod acceso;
+mod bajas;
 mod bloque;
 mod claves;
 mod cuotas;
@@ -225,23 +226,31 @@ impl PortalSolo {
                 "despliegues",
                 "despliegue_para",
                 "maquinas_pedidas",
+                "maquinas_turno",
+                "ayudas",
+                "tarea_para",
+                "tarjetas",
+                "enchufes",
+                "usa",
+                "enlaces",
+                "escritorio_medios",
+                "web_puertos",
+                "web_compartida",
+                "puntos",
+                "papelera",
+                "sobrantes",
+                "tpm_sobrantes",
+                "bajas",
                 "claves_antes",
                 "claves_api",
                 "fichas",
             ],
             true,
         )?;
-        let discos =
-            bd.0.prepare("SELECT volumen FROM plantillas UNION SELECT volumen FROM escritorios")?
-                .query_map([], |r| r.get(0))?
-                .collect::<rusqlite::Result<Vec<String>>>()?;
-        let motor = Simulado::nuevo(discos);
-        bd.a_la_vez(|bd| {
-            acceso::retomar(
-                bd,
-                SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64(),
-            )
-        })?;
+        let mut motor = Simulado::desde_base(&bd.0)?;
+        let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
+        bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
+        bajas::retomar(&mut bd, &mut motor, ahora)?;
         let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;
         Ok(Self {
             cifrado: Arc::new(tokio::sync::Semaphore::new(2)),

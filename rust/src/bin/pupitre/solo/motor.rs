@@ -16,7 +16,43 @@ pub struct Simulado {
     bases: BTreeMap<String, String>,
     vivos: BTreeMap<String, String>,
 }
+// En una copia marcada, el inventario representa los discos de la simulación.
+// No se deduce de él la cadena qcow2 real ni se abre ningún fichero.
+pub(super) const REFERENCIAS:&str="SELECT volumen FROM plantillas UNION ALL SELECT nvram FROM plantillas
+    UNION ALL SELECT volumen FROM escritorios UNION ALL SELECT disco2 FROM escritorios UNION ALL SELECT nvram FROM escritorios
+    UNION ALL SELECT volumen FROM puntos UNION ALL SELECT volumen FROM medios
+    UNION ALL SELECT disco FROM maquinas_entregadas WHERE borrada IS NULL
+    UNION ALL SELECT disco2 FROM maquinas_entregadas WHERE borrada IS NULL
+    UNION ALL SELECT nvram FROM maquinas_entregadas WHERE borrada IS NULL";
+
 impl Simulado {
+    pub(super) fn desde_base(bd: &rusqlite::Connection) -> Result<Self, Error> {
+        let sql = format!(
+            "SELECT volumen FROM ({REFERENCIAS} UNION ALL SELECT volumen FROM sobrantes) WHERE volumen<>''"
+        );
+        let discos = bd
+            .prepare(&sql)?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        let mut motor = Self::nuevo(discos);
+        let mut s=bd.prepare("SELECT e.volumen,p.volumen,e.uuid,e.estado FROM escritorios e JOIN plantillas p ON e.plantilla=p.id")?;
+        let mut filas = s.query([])?;
+        while let Some(r) = filas.next()? {
+            let v: String = r.get(0)?;
+            let base: String = r.get(1)?;
+            if !base.is_empty() && base != v {
+                motor.bases.insert(v.clone(), base);
+            }
+            if matches!(
+                r.get::<_, String>(3)?.as_str(),
+                "listo" | "apagando" | "guardando"
+            ) {
+                motor.vivos.insert(r.get(2)?, v);
+            }
+        }
+        Ok(motor)
+    }
+
     pub fn nuevo(discos: impl IntoIterator<Item = String>) -> Self {
         Self {
             bases: discos.into_iter().map(|n| (n, String::new())).collect(),
