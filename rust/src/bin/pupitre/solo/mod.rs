@@ -12,6 +12,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 mod acceso;
+mod ajustes_entradas;
 mod bajas;
 mod bloque;
 mod claves;
@@ -123,6 +124,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
     }
     festivos::ruta(metodo, camino)
         .or_else(|| acceso::ruta(metodo, camino))
+        .or_else(|| ajustes_entradas::ruta(metodo, camino))
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))
         .or_else(|| plantillas::ruta(metodo, camino))

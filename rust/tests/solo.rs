@@ -24,6 +24,11 @@ fn paginas_de_entradas() -> std::io::Result<()> {
 }
 
 #[test]
+fn ajustes_de_entradas() -> std::io::Result<()> {
+    probar("tests/ajustes_entradas.py")
+}
+
+#[test]
 fn entrada_local() -> std::io::Result<()> {
     probar("tests/entrada.py")
 }
