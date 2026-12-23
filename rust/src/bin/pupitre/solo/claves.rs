@@ -83,7 +83,7 @@ fn digito(c: char) -> bool {
         0x10a40..=0x10a43|0x10e60..=0x10e68|0x11052..=0x1105a|0x1f100..=0x1f10a)
 }
 
-fn cumple(n: &Value, usuario: &str, clave: &str) -> bool {
+pub(super) fn cumple(n: &Value, usuario: &str, clave: &str) -> bool {
     let minimo = |k: &str| n[k].as_u64().unwrap_or_default() as usize;
     clave.chars().count() >= minimo("largo")
         && clave.chars().filter(|c| c.is_lowercase()).count() >= minimo("minuscula")

@@ -294,6 +294,13 @@ pub(super) enum Motivo {
     Configurar,
     Entrar,
     Clave,
+    Registro(String),
+}
+
+/// En la Actividad, a nombre de esa persona.
+pub(super) fn apuntar(bd: &Connection, id: i64, t: f64, mensaje: &str) -> Result<(), Error> {
+    bd.execute("INSERT INTO registro(cuando,quien,que,persona,rol,categoria) SELECT ?,usuario,?,id,rol,categoria FROM personas WHERE id=?",params![t,mensaje,id])?;
+    Ok(())
 }
 
 pub(super) fn abrir(
@@ -308,12 +315,13 @@ pub(super) fn abrir(
     let ficha = Base64UrlUnpadded::encode_string(&rand::random::<[u8; 32]>());
     let h = sesion::sha256(&ficha);
     let marca = sesion::sha256(&format!("marca:{ficha}"));
-    let mensaje = match motivo {
+    let mensaje = match &motivo {
         Motivo::Configurar => "Configura el portal",
         Motivo::Entrar => "Entra",
         Motivo::Clave => "Cambia su contraseña",
+        Motivo::Registro(m) => m,
     };
-    bd.execute("INSERT INTO registro(cuando,quien,que,persona,rol,categoria) SELECT ?,usuario,?,id,rol,categoria FROM personas WHERE id=?",params![t,mensaje,id])?;
+    apuntar(bd, id, t, mensaje)?;
     bd.execute(
         "DELETE FROM sesiones WHERE huella=? OR caduca<?",
         params![anterior, t],
@@ -466,6 +474,9 @@ impl PortalSolo {
                 self.entrar(&d, huella, &ip.to_string(), equipo)
             }
             "/api/configurar" => self.configurar(&d, huella, &ip.to_string()),
+            "/api/acceso/claves" => self.clave_api(&d, huella),
+            "/api/acceso/registro/mirar" => self.mirar_registro(&d, h, &ip.to_string()),
+            "/api/acceso/registro" => self.registrar(&d, h, huella, &ip.to_string()),
             "/api/acceso/sesion/seguir" => {
                 self.seguir(&d, huella, sesion::ficha(h).ok_or("Falta la sesión.")?)
             }

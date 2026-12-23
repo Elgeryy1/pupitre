@@ -23,7 +23,7 @@ pub(super) fn avisos(bd: &Connection, p: &Persona) -> Result<Value, Error> {
     Ok(Value::Array(salida))
 }
 
-fn puede(bd: &Connection, p: &Persona, x: &Value) -> Result<bool, Error> {
+pub(crate) fn puede(bd: &Connection, p: &Persona, x: &Value) -> Result<bool, Error> {
     let rol: Rol = serde_json::from_value(x["rol"].clone())?;
     if p.rol == Rol::Admin {
         return Ok(true);
@@ -38,19 +38,39 @@ fn puede(bd: &Connection, p: &Persona, x: &Value) -> Result<bool, Error> {
                 .exists(params![p.id, x["grupo"].as_str().ok_or("Falta el grupo.")?])?)
 }
 
+/// La clave de registro si se puede usar ahora, con su autor. Deja de valer si quien la hizo ya no podría hacerla.
+pub(crate) fn vigente(bd: &Connection, clave: &str, ahora: f64) -> Result<Option<Value>, Error> {
+    if clave.chars().count() >= 40 {
+        return Ok(None);
+    }
+    let limpia = clave
+        .to_uppercase()
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect::<String>();
+    let fila = filas(bd,"SELECT p.id,p.rol,p.categoria,p.usuario autor,i.id clave,i.grupo,i.categoria destino,i.rol tipo
+        FROM inscripciones i JOIN personas p ON i.autor=p.id WHERE i.clave=? AND i.caduca>? AND i.usos<i.maximo AND p.activa=1",params![limpia,ahora])?.pop();
+    let Some(y) = fila else { return Ok(None) };
+    let autor = serde_json::from_value(y.clone())?;
+    let vale = puede(
+        bd,
+        &autor,
+        &json!({"grupo":y["grupo"],"categoria":y["destino"],"rol":y["tipo"]}),
+    )?;
+    Ok(vale.then_some(y))
+}
+
+pub(crate) fn hay_correo(bd: &Connection) -> Result<bool, Error> {
+    let lleno = |v: &Value| v.as_str().is_some_and(|s| !s.is_empty());
+    Ok(lleno(&ajuste(bd, "correo")?["servidor"]) && lleno(&ajuste(bd, "direccion")?))
+}
+
 pub(super) fn inscripciones(bd: &Connection, p: &Persona, ahora: f64) -> Result<Value, Error> {
     let mut salida = Vec::new();
     for mut x in filas(bd,"SELECT i.id,i.clave,i.categoria,i.grupo,i.rol,i.caduca,i.maximo,i.usos,i.autor,i.creado,p.nombre autor_nombre
         FROM inscripciones i JOIN personas p ON p.id=i.autor ORDER BY i.id DESC LIMIT 500",[])?{
         if !puede(bd,p,&x)?{continue}
-        let clave=x["clave"].as_str().ok_or("Falta la clave.")?;
-        let limpia=if clave.chars().count()<40{clave.to_uppercase().chars().filter(|v|v.is_ascii_alphanumeric()).collect::<String>()}else{String::new()};
-        let mut filas=filas(bd,"SELECT p.id,p.rol,p.categoria,i.grupo,i.categoria destino,i.rol tipo
-            FROM inscripciones i JOIN personas p ON i.autor=p.id WHERE i.clave=? AND i.caduca>? AND i.usos<i.maximo AND p.activa=1",params![limpia,ahora])?;
-        let vale=if let Some(y)=filas.pop(){
-            let autor=serde_json::from_value(y.clone())?;
-            puede(bd,&autor,&json!({"grupo":y["grupo"],"categoria":y["destino"],"rol":y["tipo"]}))?
-        }else{false};
+        let vale=vigente(bd,x["clave"].as_str().ok_or("Falta la clave.")?,ahora)?.is_some();
         x["vale"]=json!(vale);
         salida.push(x);
     }
@@ -84,12 +104,7 @@ pub(crate) fn entrada(bd: &Connection) -> Result<Respuesta, Error> {
             .filter(|s| !s.is_empty())
             .unwrap_or("Pupitre está en mantenimiento. Ahora solo entra administración.")
     });
-    let recuperar = ajuste(bd, "correo")?["servidor"]
-        .as_str()
-        .is_some_and(|s| !s.is_empty())
-        && ajuste(bd, "direccion")?
-            .as_str()
-            .is_some_and(|s| !s.is_empty());
+    let recuperar = hay_correo(bd)?;
     Ok(ok(
         json!({"local":local,"formulario":formulario,"proveedores":proveedores,"registro":registro,
         "recuperar":recuperar,"mensajes":mensajes,"mantenimiento":aviso,"raiz":false}),

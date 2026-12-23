@@ -2,7 +2,7 @@ use super::*;
 use pupitre::{limites, permisos};
 use rusqlite::{Params, params_from_iter, types::ValueRef};
 mod acceso;
-pub(crate) use acceso::entrada;
+pub(crate) use acceso::{entrada, hay_correo, puede as puede_inscribir, vigente};
 mod clase;
 pub(crate) use clase::horarios_de;
 mod cuotas;

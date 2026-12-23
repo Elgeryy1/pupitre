@@ -353,9 +353,13 @@ impl PortalSolo {
         let publica = matches!(
             (&metodo, api),
             (&Method::GET | &Method::HEAD, "yo" | "acceso/entrada")
-                | (&Method::POST, "entrar" | "configurar" | "salir")
+                | (
+                    &Method::POST,
+                    "entrar" | "configurar" | "salir" | "acceso/registro" | "acceso/registro/mirar"
+                )
         );
-        let confirmar = metodo == Method::POST && matches!(api, "acceso/sesion/seguir" | "clave");
+        let confirmar = metodo == Method::POST
+            && matches!(api, "acceso/sesion/seguir" | "acceso/claves" | "clave");
         if !publica && !confirmar && consulta.is_none() && cambio.is_none()
             || r.headers().contains_key(header::UPGRADE)
             || r.headers().contains_key(header::AUTHORIZATION)
@@ -410,7 +414,8 @@ impl PortalSolo {
             || altas
             || confirmar
             || cambio.as_ref().is_some_and(|r| r.temporal)
-            || (metodo == Method::POST && matches!(api, "entrar" | "configurar"));
+            || (metodo == Method::POST
+                && matches!(api, "entrar" | "configurar" | "acceso/registro"));
         let turno = if cifrar {
             let ocupado = || {
                 error(
@@ -421,8 +426,11 @@ impl PortalSolo {
             let Ok(plaza) = self.cola.clone().try_acquire_owned() else {
                 return ocupado();
             };
-            let intento = if api == "entrar" {
-                let usuario = datos.as_ref().map(entrada::usuario).unwrap_or_default();
+            let intento = if matches!(api, "entrar" | "acceso/registro") {
+                let mut usuario = datos.as_ref().map(entrada::usuario).unwrap_or_default();
+                if api != "entrar" {
+                    usuario.insert_str(0, "registro:"); // no le quita sitio a quien entra
+                }
                 let Some(i) = self.intentos.reservar(ip, usuario) else {
                     return ocupado();
                 };
