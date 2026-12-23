@@ -2,12 +2,14 @@
 use flate2::{Compression, Decompress, FlushDecompress, write::ZlibEncoder};
 use std::io::{self, Write};
 use std::os::fd::OwnedFd;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{
     UnixStream,
     unix::{OwnedReadHalf, OwnedWriteHalf},
 };
+use tokio::sync::Mutex;
 use tokio::time::timeout;
 
 pub use crate::rfb::PORTAPAPELES;
@@ -38,7 +40,8 @@ pub struct Rfb {
     pub escribe: Escritor,
 }
 
-pub struct Escritor(OwnedWriteHalf);
+#[derive(Clone)]
+pub struct Escritor(Arc<Mutex<OwnedWriteHalf>>);
 
 pub fn conectar(fd: OwnedFd) -> io::Result<UnixStream> {
     let socket = std::os::unix::net::UnixStream::from(fd);
@@ -61,7 +64,7 @@ impl Rfb {
         let (lee, escribe) = conectar(fd)?.into_split();
         let mut x = Self {
             lee,
-            escribe: Escritor(escribe),
+            escribe: Escritor(Arc::new(Mutex::new(escribe))),
         };
         timeout(Duration::from_secs(10), x.saludar(extras)).await??;
         Ok(x)
@@ -69,7 +72,7 @@ impl Rfb {
 
     async fn saludar(&mut self, extras: &[i32]) -> io::Result<()> {
         let lee = &mut self.lee;
-        let escribe = &mut self.escribe.0;
+        let mut escribe = self.escribe.0.lock().await;
         saltar(lee, 12).await?;
         escribe.write_all(b"RFB 003.008\n").await?;
         let mut tipos = vec![0; lee.read_u8().await? as usize];
@@ -99,7 +102,7 @@ impl Rfb {
     }
 
     pub async fn cerrar(&mut self) -> io::Result<()> {
-        self.escribe.0.shutdown().await
+        self.escribe.0.lock().await.shutdown().await
     }
 
     pub async fn suceso(&mut self) -> io::Result<Suceso> {
@@ -208,7 +211,7 @@ impl Escritor {
         let mut dato = vec![255, 1, 0, 2, 3, CANALES];
         dato.extend(FREC.to_be_bytes());
         dato.extend([255, 1, 0, 0]);
-        self.0.write_all(&dato).await
+        self.0.lock().await.write_all(&dato).await
     }
 
     async fn cortar(&mut self, banderas: u32, datos: &[u8]) -> io::Result<()> {
@@ -216,7 +219,7 @@ impl Escritor {
         m.extend((-(4 + datos.len() as i32)).to_be_bytes());
         m.extend(banderas.to_be_bytes());
         m.extend(datos);
-        self.0.write_all(&m).await
+        self.0.lock().await.write_all(&m).await
     }
 
     pub async fn ofrecer_texto(&mut self) -> io::Result<()> {
@@ -239,6 +242,6 @@ impl Escritor {
         for v in [ancho, alto, 256, 0, 0, 0, 0, ancho, alto, 0, 0] {
             m.extend(v.to_be_bytes());
         }
-        self.0.write_all(&m).await
+        self.0.lock().await.write_all(&m).await
     }
 }
