@@ -110,6 +110,13 @@ class Par:
         assert py[0]<500 and (estado is None or py[0]==estado),(rol,metodo,ruta,datos,py)
         return py[2]
 
+    async def como_alumno(self):
+        """Administración ve el portal como el alumno: es «suplente»."""
+        for url in self.x.urls:
+            async with self.cliente.post(url+"/api/personas/4/ver-como",headers=self.x.cabeceras(url,"admin"),json={}) as r:
+                assert r.status==200,await r.text()
+                self.x.propias[url]["suplente"]=r.cookies["vdi_sesion"].value
+
     async def nuevo(self,nombre="final",rol="docente",**d):
         return await self(rol,"POST","examenes",datos_de(**d),201,nombre)
 
@@ -262,10 +269,7 @@ async def permisos(cliente):
                 await p(rol,m,r,{} if m=="POST" else None)
         await p.mira()
         # Ver como otra persona no confirma por ella
-        for url in p.x.urls:
-            async with cliente.post(url+"/api/personas/4/ver-como",headers=p.x.cabeceras(url,"admin"),json={}) as r:
-                assert r.status==200,await r.text()
-                p.x.propias[url]["suplente"]=r.cookies["vdi_sesion"].value
+        await p.como_alumno()
         for r in ("estado","examenes","examenes/escritorio/e"):
             await p("suplente","GET",r)
         await p("suplente","POST","examenes/escritorio/e/enterado",{})
@@ -433,7 +437,7 @@ async def ciclo(cliente):
         await p.hasta(lambda l: any(x["id"]=="{b}" and x["aviso"].startswith("Falta") for x in l),"codo")
         # Se acaba el tiempo mientras el portal está parado
         fin=time.time()-5
-        await p.ambos(("UPDATE examen_puestos SET fin=? WHERE examen='{a}'",fin),("UPDATE examenes SET empieza=? WHERE id='{a}'",fin-300))
+        await p.ambos(("UPDATE examen_puestos SET fin=? WHERE examen='{a}'",fin),("UPDATE examenes SET empieza=? WHERE id='{a}'",fin-300),("UPDATE examenes SET empieza=empieza-600 WHERE id='{b}'",))
         await p.hasta(lambda l: any(x["id"]=="{a}" and x["estado"]=="acabado" for x in l),tope=40)
         await p.hasta(lambda l: any(x["id"]=="{b}" and any(u["persona"]==8 and u["fase"]=="dentro" for u in x["puestos"]) and not x["aviso"] for x in l),"codo")
         await p.mira()
@@ -489,9 +493,7 @@ async def abiertas(cliente):
         await otra.cierra()
         await p.hasta(lambda l: de(l,4,"e")["cortes"]==1 and de(l,4,"e")["salio"] and not de(l,4,"e")["conectado"])
         # Quien mira como esa persona no cuenta como ella
-        for url in x.urls:
-            async with cliente.post(url+"/api/personas/4/ver-como",headers=x.cabeceras(url,"admin"),json={}) as r:
-                x.propias[url]["suplente"]=r.cookies["vdi_sesion"].value
+        await p.como_alumno()
         falsa=await x.abre("suplente",ruta)
         await asyncio.sleep(.5)
         await p.hasta(lambda l: not de(l,4,"e")["conectado"] and de(l,4,"e")["salio"])
@@ -654,7 +656,8 @@ async def graba(cliente):
         def va(l,e):
             return next((u["video"] or {}).get("va") for x in l for u in x["puestos"] if u["escritorio"]==e)
         await p.hasta(lambda l: va(l,"e")=="espera")
-        for rol,e,cod in (("examinada","e",404),("docente","e",404),("alumno","e",200),("alumno","e",200)):
+        await p.como_alumno()
+        for rol,e,cod in (("suplente","e",404),("examinada","e",404),("docente","e",404),("alumno","e",200),("alumno","e",200)):
             await p(rol,"POST",f"examenes/escritorio/{e}/enterado",{},cod)
         await p.hasta(lambda l: va(l,"e")=="graba",tope=20)
         await p("examinada","POST","examenes/escritorio/x/enterado",{},200)
