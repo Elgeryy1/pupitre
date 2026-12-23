@@ -4,6 +4,7 @@ La referencia de Python es `c9c44ef36e55b9b8675e9c9f4f2b340b3ca758b7`. La instal
 
 | Pieza | Commit de Python | Pruebas que pasa en Ubuntu (WSL) | Qué falta |
 |---|---|---|---|
+| Servidor HTTP y WebSocket | `c9c44ef` | Prueba de extremo a extremo con el portal Python y motor simulado. Cinco archivos con caché, rangos y CSP, configuración, sesión, origen, IP, cookies, límite de 256 KiB, WebSocket de texto y binario, descarga de 16 MiB, subida por trozos, caída y recuperación | [Arranque de prueba](LEEME.md). Solo HTTP. Python mantiene las rutas dinámicas, sus límites y las excepciones de seguridad. Falta TLS y prueba con máquinas reales |
 | Horarios | `c9c44ef` | 5 pruebas de permisos, medianoche, reinicio, aviso, festivos, ocupación y 14 entradas frente a Python. Al reintentar se vuelve a exigir permiso para parar, diferencia avisada en el tablón | Conectar recursos, el alcance ampliado del portal y el servicio real |
 | ISO 9660 y Joliet | `c9c44ef` | 3 pruebas con lectura de ambas raíces, nombres no válidos y dos imágenes idénticas byte a byte a Python | Integrar el CD de preparación y probar su lectura en Windows |
 | CSV | `c9c44ef` | 4 pruebas, 1.500 lecturas comparadas con Python, exportación, límites y protección de fórmulas | Integrar personas y prácticas. Se conserva el error 500 de la referencia cuando solo hay BOM, avisado en el tablón |
@@ -17,6 +18,11 @@ La referencia de Python es `c9c44ef36e55b9b8675e9c9f4f2b340b3ca758b7`. La instal
 | Cliente VNC | `c9c44ef` | 5 pruebas con pares de sockets, comparación de órdenes con Python y 50 millones de bytes comprimidos con límite de salida | Conectar a visores y probar sonido y texto en una máquina |
 | Filtro RFB | `c9c44ef` | 5 pruebas de clase y examen, 512 comparaciones con Python, fragmentación y límite de teclas | Conectar al WebSocket del portal y probar en clase |
 | Conmutador | `c9c44ef` | 5 unitarias y comparación de procesos con 1.684 tramas UDP, incluidas tramas rotas | Integración al traducir redes y prueba real de recursos, caída y recuperación |
+
+## Diferencias intencionadas
+
+- Los reintentos de horarios vuelven a comprobar si se permite parar el escritorio.
+- La entrada HTTP descarta la información de reenvío enviada por el cliente y rechaza con 400 las cabeceras ambiguas. Si el proceso local no responde, devuelve un 502 con aviso en español. Las conexiones abiertas no se repiten.
 
 ## Probar
 

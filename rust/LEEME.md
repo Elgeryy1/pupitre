@@ -1,0 +1,32 @@
+# Probar Pupitre con la entrada en Rust
+
+Desde `rust/`, en Linux con Rust estable y el entorno de Python 3.14 de Pupitre activado. Para las comparaciones hacen falta `../requisitos.txt`, libvirt-python y Pillow. La preparación de Ubuntu está en [el flujo de Rust](../.github/workflows/rust.yml).
+
+```bash
+cargo build --release --bin pupitre
+cargo test --test portal
+```
+
+La prueba abre puertos locales libres y una base temporal, usa el motor simulado del repositorio y cierra los procesos al terminar. Comprueba los archivos web, la entrada con sesión, cabeceras, origen, límites, intercambio WebSocket, transferencia por trozos y vuelta de Python tras una caída.
+
+## Arranque manual
+
+Solo en una instancia de pruebas aislada, con sus propios datos, prefijo y puertos libres. El proceso de Python usa el motor de la instancia. Conserva su configuración de pruebas. No lo arranques sobre los datos ni las redes de un portal en uso.
+
+En la primera terminal, desde `rust/` y con el entorno de esa instancia.
+
+```bash
+PUPITRE_PUERTO_PYTHON=8089 bash python-local.sh
+```
+
+En otra terminal, desde `rust/`.
+
+```bash
+VDI_ESCUCHA=127.0.0.1 VDI_PUERTO=8088 PUPITRE_PUERTO_PYTHON=8089 PUPITRE_WEB="$PWD/../web" target/release/pupitre
+```
+
+Abre `http://127.0.0.1:8088/`. Debe aparecer la web habitual. Las rutas dinámicas van a Python. Si se para Python, la web sigue disponible y la API devuelve 502. Al arrancarlo de nuevo, la siguiente petición vuelve a pasar sin reiniciar Rust. Las conexiones WebSocket interrumpidas se tienen que abrir de nuevo.
+
+La entrada es HTTP. No la expongas a una red sin cifrar. El puerto interno es de confianza local, solo para el proxy. Python escucha en la dirección de bucle local y acepta la IP que le pasa Rust desde ahí. Rust descarta las cabeceras de reenvío del cliente y conserva el origen y el host de la petición. El portal sigue aplicando los controles de sesión, origen y tamaño a las rutas delegadas, incluidas las excepciones para proveedores externos y subidas por trozos.
+
+Para volver a la versión anterior, para los dos procesos de prueba y usa el arranque habitual de Python. El binario de Rust no instala servicios ni modifica el esquema.
