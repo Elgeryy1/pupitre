@@ -2,11 +2,11 @@
 use super::*;
 use recursos::{Fallo, Res, resolver, vacio};
 use std::sync::Arc;
+use vertido::{JUNTO, Vertido};
 
 pub(super) const CABEZA: i64 = 40960; // con esto se reconoce un ISO
 const TROZO: i64 = 64 << 20;
 const RESERVA: i64 = 20 * motor::GIB;
-const JUNTO: usize = 1 << 20;
 
 pub(in crate::solo) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     Some(match (m, camino) {
@@ -131,7 +131,7 @@ fn nuevo(c: &mut Contexto<'_>) -> Res<Cambio> {
         "INSERT INTO medios(id,nombre,detalle,tipo,volumen,tam,estado,origen,archivo,dueno,creado,tocado) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11)",
         params![id, nombre, detalle, tipo, volumen, tam, estado, origen, archivo, c.persona.id, c.ahora],
     )?;
-    if origen.is_empty() {
+    if origen.is_empty() && !c.motor.tarda() {
         c.motor.crudo(&volumen, tam)?;
     }
     Ok(Cambio::json(
@@ -145,6 +145,8 @@ struct Trozo {
     id: String,
     volumen: String,
     desde: i64,
+    largo: i64,
+    tam: i64,
 }
 
 /// Comprueba el turno y lo aparta: nadie más escribe en ese medio hasta «terminar».
@@ -173,17 +175,20 @@ fn reservar(c: &mut Contexto<'_>, largo: Option<i64>) -> Res<Trozo> {
             None,
         )));
     }
-    if !largo.is_some_and(|n| n > 0 && n <= TROZO && recibido + n <= tam) {
+    let vale = |n: &i64| *n > 0 && *n <= TROZO && recibido + n <= tam;
+    let Some(largo) = largo.filter(vale) else {
         return Err(Fallo::Aviso(
             StatusCode::PAYLOAD_TOO_LARGE,
             "El trozo no tiene el tamaño esperado.".into(),
         ));
-    }
+    };
     c.equipos.escribiendo.insert(id.to_owned());
     Ok(Trozo {
         id: id.to_owned(),
         volumen,
         desde: recibido,
+        largo,
+        tam,
     })
 }
 
@@ -219,8 +224,17 @@ pub(in crate::solo) async fn recibir(
     .await?
 }
 
-async fn copiar(p: &Arc<PortalSolo>, mut cuerpo: Incoming, t: &Trozo) -> Result<i64, Error> {
-    let (mut escrito, mut junto, mut sigue) = (0, Vec::new(), true);
+/// Lo que ha entrado y, si ya se puede reconocer, el principio del archivo.
+async fn copiar(
+    p: &Arc<PortalSolo>,
+    mut cuerpo: Incoming,
+    t: &Trozo,
+) -> Result<(i64, Vec<u8>), Error> {
+    let aparte = vertido::apartar(&*p.estado()?, &t.volumen);
+    // El motor real no crea el archivo hasta que llega el primer trozo: así una caída no deja ninguno sin dueño.
+    let nuevo = (t.desde == 0).then_some(t.tam);
+    let mut v = Vertido::abrir(p, &t.volumen, (t.desde, t.largo), nuevo, aparte).await?;
+    let (mut junto, mut sigue) = (Vec::new(), true);
     while sigue {
         match tokio::time::timeout(Duration::from_secs(60), cuerpo.frame()).await {
             Ok(Some(Ok(f))) => {
@@ -231,21 +245,25 @@ async fn copiar(p: &Arc<PortalSolo>, mut cuerpo: Incoming, t: &Trozo) -> Result<
             _ => sigue = false, // el final, un corte o demasiado silencio
         }
         if junto.len() >= JUNTO || !sigue && !junto.is_empty() {
-            let dato = std::mem::take(&mut junto);
-            let n = dato.len() as i64;
-            let (p, volumen, desde) = (p.clone(), t.volumen.clone(), t.desde + escrito);
-            tokio::task::spawn_blocking(move || p.estado()?.motor.escribir(&volumen, desde, &dato))
-                .await??;
-            escrito += n;
+            v.escribir(std::mem::take(&mut junto)).await?;
         }
     }
-    Ok(escrito)
+    let recibido = v.por();
+    v.cerrar().await?;
+    let mut cabeza = vec![];
+    if t.desde < CABEZA && (CABEZA <= recibido || recibido == t.tam) {
+        cabeza = vertido::leer(p, &t.volumen, 0, CABEZA.min(t.tam)).await?;
+    }
+    Ok((recibido, cabeza))
 }
 
-fn terminar(e: &mut Estado, t: &Trozo, escrito: Result<i64, Error>) -> Result<Respuesta, Error> {
+fn terminar(
+    e: &mut Estado,
+    t: &Trozo,
+    escrito: Result<(i64, Vec<u8>), Error>,
+) -> Result<Respuesta, Error> {
     e.equipos.escribiendo.remove(&t.id);
-    let recibido = t.desde + escrito?;
-    let motor = &e.motor;
+    let (recibido, cabeza) = escrito?;
     let ahora = segundos()?;
     e.bd.a_la_vez(|bd| {
         let Some((tipo, tam)) = bd
@@ -260,12 +278,11 @@ fn terminar(e: &mut Estado, t: &Trozo, escrito: Result<i64, Error>) -> Result<Re
         };
         let listo = recibido == tam;
         // Con el principio ya se sabe si es lo que dice ser: no se dejan subir varios gigas para nada.
-        if t.desde < CABEZA && (CABEZA <= recibido || listo) {
-            let cabeza = motor.leer(&t.volumen, 0, CABEZA.min(tam))?;
-            if let Some(m) = reconocer(&tipo, &cabeza, tam) {
-                tirar(bd, &t.id)?;
-                return Ok(error(StatusCode::UNSUPPORTED_MEDIA_TYPE, m));
-            }
+        if !cabeza.is_empty()
+            && let Some(m) = reconocer(&tipo, &cabeza, tam)
+        {
+            tirar(bd, &t.id)?;
+            return Ok(error(StatusCode::UNSUPPORTED_MEDIA_TYPE, m));
         }
         bd.execute(
             "UPDATE medios SET recibido=?1,tocado=?2,estado=CASE WHEN ?3 THEN 'listo' ELSE estado END,aviso='' WHERE id=?4",
@@ -279,7 +296,7 @@ fn terminar(e: &mut Estado, t: &Trozo, escrito: Result<i64, Error>) -> Result<Re
 }
 
 /// Lo que quedó a medias con el portal anterior.
-pub(in crate::solo) fn retomar(bd: &Connection) -> Result<(), Error> {
+pub(in crate::solo) fn retomar(bd: &Connection, m: &dyn Motor) -> Result<(), Error> {
     let borrando = bd
         .prepare("SELECT id FROM medios WHERE estado='borrando'")?
         .query_map([], |f| f.get(0))?
@@ -288,6 +305,9 @@ pub(in crate::solo) fn retomar(bd: &Connection) -> Result<(), Error> {
         tirar(bd, &id)?;
     }
     bd.execute("UPDATE medios SET estado='error',aviso='La descarga se interrumpió. Pulsa «Reintentar».' WHERE estado='bajando'",[])?;
+    if m.tarda() {
+        return Ok(());
+    }
     // El motor simulado no conserva el principio del archivo: sin él no se podría reconocer.
     bd.execute(
         "UPDATE medios SET recibido=0 WHERE recibido<? AND estado IN('subiendo','error')",

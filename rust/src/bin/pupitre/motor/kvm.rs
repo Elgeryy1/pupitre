@@ -2,7 +2,7 @@
 //! Casi todo puede tardar: hay que llamarlo sin tener cogida la base ni el estado del portal.
 use super::{
     Error,
-    almacen::{self, Almacen, cerrar, es_medio, sin_carpeta},
+    almacen::{self, Almacen, Volcado, cerrar, es_medio, sin_carpeta},
     maquinas::{Maquinas, Res, aparatos, dato},
     taller::{ConBase, Taller},
 };
@@ -33,7 +33,7 @@ pub struct Kvm {
     pub(super) taller: Taller,
     definir: Definir,
     /// La carpeta del controlador de pruebas de libvirt no existe: no se puede medir.
-    de_mentira: bool,
+    pub(super) de_mentira: bool,
 }
 impl Kvm {
     /// El de un portal. `uri` nunca se deduce: la da quien lo arranca.
@@ -94,6 +94,17 @@ impl Kvm {
             de_mentira: false,
         }
     }
+    /// El archivo de un medio, a cero y con ese tamaño.
+    pub fn renovar_medio(&mut self, nombre: &str, tam: i64) -> Res<()> {
+        self.medio(nombre)?;
+        self.borrar_disco(nombre)?;
+        self.crudo(nombre, tam)
+    }
+    pub fn volcar(&self, nombre: &str, desde: i64, largo: i64) -> Res<Volcado> {
+        self.medio(nombre)?;
+        self.parado(nombre)?;
+        self.a.volcado(nombre, desde, largo)
+    }
     /// Con el disco abierto por una máquina, tocarlo lo estropearía. Libvirt no lo comprueba.
     fn parado(&self, disco: &str) -> Res<()> {
         if self.m.discos_en_marcha()?.contains_key(disco) {
@@ -135,7 +146,7 @@ impl Motor for Kvm {
         self.parado(nombre)?;
         self.a.ampliar(nombre, gib)
     }
-    fn liberar(&mut self, uuid: &str, windows: bool) -> Res<bool> {
+    fn liberar(&mut self, uuid: &str, _volumen: &str, windows: bool) -> Res<bool> {
         self.m.vaciar_huecos(uuid, windows)
     }
     fn prefijo(&self) -> &str {
@@ -322,8 +333,8 @@ pub(super) fn ordenar(k: &mut Kvm, defs: &Definiciones, o: &[Value]) -> Res<Valu
         }
         "listo" => k.m.listo(t(1)?).into(),
         "sin_identidad" => nada(k.sin_identidad(t(1)?, false)?),
-        "vaciar_huecos" => k.liberar(t(1)?, false)?.into(),
-        "vaciar_windows" => k.liberar(t(1)?, true)?.into(),
+        "vaciar_huecos" => k.m.vaciar_huecos(t(1)?, false)?.into(),
+        "vaciar_windows" => k.m.vaciar_huecos(t(1)?, true)?.into(),
         // Con un archivo, deja allí la imagen.
         "miniatura" => match k.miniatura(t(1)?)? {
             None => Value::Null,

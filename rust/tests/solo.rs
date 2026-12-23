@@ -525,3 +525,8 @@ fn motor_caida() -> std::io::Result<()> {
 fn motor_altas() -> std::io::Result<()> {
     partes("tests/motor_solo.py", &["altas"])
 }
+
+#[test]
+fn motor_medios() -> std::io::Result<()> {
+    partes("tests/motor_medios.py", &["discos", "medios", "caida"])
+}

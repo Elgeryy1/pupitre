@@ -7,6 +7,11 @@ use personas::{conflicto, mal};
 use rusqlite::{OptionalExtension, Transaction};
 use sesion::consultas::filas;
 
+/// Por debajo de esto no se amplía nada: sin sitio, las máquinas encendidas se quedan congeladas.
+const MARGEN: i64 = 5 * motor::GIB;
+pub(super) const CALLADO: &str =
+    "El escritorio no ha respondido. Inténtalo de nuevo en un momento.";
+
 fn clave() -> String {
     format!("{:012x}", rand::random::<u64>() >> 16)
 }
@@ -498,6 +503,9 @@ fn ampliar(
             actual / motor::GIB
         )));
     }
+    if !pendiente && c.motor.espacio()?.1 < MARGEN {
+        return Ok(conflicto("No queda sitio en el servidor."));
+    }
     let p = Persona {
         id: dueno,
         categoria,
@@ -547,10 +555,9 @@ fn liberar(c: &mut Contexto<'_>, estado: &str) -> Result<Cambio, Error> {
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     let antes = c.motor.medida(&volumen)?.ocupado;
-    if !c.motor.liberar(&uuid, windows).unwrap_or(false) {
-        return Ok(conflicto(
-            "El escritorio no ha respondido. Inténtalo de nuevo en un momento.",
-        ));
+    let bien = c.motor.liberar(&uuid, &volumen, windows);
+    if !bien.unwrap_or(false) {
+        return Ok(conflicto(CALLADO));
     }
     let liberado = (antes - c.motor.medida(&volumen)?.ocupado).max(0);
     Ok(Cambio::json(

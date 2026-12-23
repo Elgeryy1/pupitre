@@ -3,7 +3,7 @@ use super::*;
 use personas::conflicto;
 use rusqlite::OptionalExtension;
 
-const OCUPADO: &str = "El escritorio está ocupado. Espera a que termine.";
+pub(super) const OCUPADO: &str = "El escritorio está ocupado. Espera a que termine.";
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     match (m, camino) {

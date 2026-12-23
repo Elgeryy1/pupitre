@@ -116,9 +116,9 @@ struct Mundo {
     ms: u64,
 }
 #[derive(Clone, Default)]
-struct Falso(Arc<Mutex<Mundo>>);
+pub struct Falso(Arc<Mutex<Mundo>>);
 impl Falso {
-    fn poner(&self, estado: Value, fallos: Value) {
+    pub fn poner(&self, estado: Value, fallos: Value) {
         *cerrar(&self.0) = Mundo {
             estado,
             fallos,
@@ -437,6 +437,19 @@ fn maquinas(f: &Falso, finales: &Arc<Mutex<Finales>>, carpeta: &str) -> Res<Maqu
         red,
         ("vdi", carpeta),
     ))
+}
+
+/// Un motor entero sin libvirt: máquinas de mentira y discos en esa carpeta. Para probar el portal.
+pub fn de_prueba(carpeta: &str) -> Res<(Kvm, Falso, Mentira)> {
+    let (f, discos) = (Falso::default(), Mentira::nueva(carpeta));
+    f.poner(json!({"maquinas":{}}), json!({}));
+    let taller = Taller::nuevo(
+        maquinas(&f, &Arc::default(), carpeta)?,
+        discos.almacen_paciente(),
+    );
+    let mut k = Kvm::nuevo(taller, de_lista(&Arc::default()));
+    k.de_mentira = true; // el sitio libre no depende del equipo
+    Ok((k, f, discos))
 }
 
 /// Lo arranca `tests/maquinas_libvirt.py` con las mismas órdenes que da a `vdi/motor.py`.

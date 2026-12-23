@@ -5,6 +5,7 @@ mod editar;
 pub(super) mod medios;
 pub(super) mod portada;
 pub(super) mod subida;
+pub(super) mod vertido;
 use super::*;
 use aula::Uso;
 use personas::mal;
@@ -237,8 +238,20 @@ pub(super) fn configurar(
 }
 
 /// El portal de «esquema.py», con lo que añada cada prueba.
+/// Cambia el motor por el de verdad, sobre un libvirt de mentira que guarda los discos en `carpeta/discos`.
 #[cfg(test)]
-fn portal_de_prueba(carpeta: &std::path::Path, sql: &str) -> Result<PortalSolo, Error> {
+pub(super) fn con_libvirt(
+    p: &PortalSolo,
+    carpeta: &std::path::Path,
+) -> Result<(crate::motor::real::Falso, crate::motor::real::Mentira), Error> {
+    let discos = carpeta.join("discos");
+    std::fs::create_dir_all(&discos)?;
+    let (k, maquinas, pozo) = crate::motor::real::de_prueba(discos.to_str().ok_or("Ruta rara.")?)?;
+    p.estado()?.motor = central::Central::Real(Box::new(central::Real::nuevo(k)?));
+    Ok((maquinas, pozo))
+}
+#[cfg(test)]
+pub(super) fn portal_de_prueba(carpeta: &std::path::Path, sql: &str) -> Result<PortalSolo, Error> {
     let hecho = std::process::Command::new("python3")
         .args(["-B", "tests/esquema.py"])
         .arg(carpeta)

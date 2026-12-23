@@ -76,6 +76,7 @@ mod miniaturas;
 pub mod motor;
 mod mudanzas;
 mod obligar_correo;
+mod obras;
 mod oidc_canje;
 mod oidc_descubrir;
 mod oidc_ficha;
@@ -514,8 +515,15 @@ impl Estado {
             if let Some(m) = cambio.registro {
                 anotar(&c, &m)?
             }
+            if let Some(r) = motor.real() {
+                r.apuntar(bd)?;
+            }
             Ok(cambio.respuesta)
         });
+        // Lo que hay que hacer antes con la base suelta. Ver `obras.rs`.
+        if let (Some(r), Some(copia)) = (self.motor.real_mut(), motor.real_mut()) {
+            r.falta = copia.falta.take();
+        }
         if let Some(r) = rechazo {
             return Ok(r);
         }
@@ -655,7 +663,7 @@ impl PortalSolo {
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| tareas::retomar(bd))?;
-        bd.a_la_vez(|bd| equipo::subida::retomar(bd))?;
+        bd.a_la_vez(|bd| equipo::subida::retomar(bd, &motor))?;
         bd.a_la_vez(|bd| manual::preparar(bd, ahora))?;
         bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
         crear::retomar(&mut bd, &mut motor)?;
@@ -1240,6 +1248,12 @@ impl PortalSolo {
                 propio,
             };
             let camino = quien.camino();
+            if estado.motor.tarda()
+                && matches!(camino.as_slice(), ["discos", _, "ampliar" | "liberar"])
+            {
+                drop(estado);
+                return portal.operar_con_obra(&quien, &ruta, datos.as_ref());
+            }
             let r = estado.operar(
                 &portal,
                 &quien,

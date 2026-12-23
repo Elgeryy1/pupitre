@@ -182,6 +182,10 @@ pub(super) fn iniciar(c: &mut Contexto<'_>, id: &str) -> Result<Option<String>, 
         [id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    // Se está ampliando.
+    if c.motor.ocupado(&volumen) {
+        return Ok(Some(escritorios::OCUPADO.into()));
+    }
     if let Some(m) = enchufes::reservar(c.bd, id)? {
         return Ok(Some(m));
     }

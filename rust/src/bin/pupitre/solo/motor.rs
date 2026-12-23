@@ -89,7 +89,7 @@ pub trait Motor {
     fn medida(&self, nombre: &str) -> Result<Medida, Error>;
     fn ampliar(&mut self, nombre: &str, gib: i64) -> Result<(), Error>;
     /// El sistema de dentro dice qué bloques ya no usa.
-    fn liberar(&mut self, uuid: &str, windows: bool) -> Result<bool, Error>;
+    fn liberar(&mut self, uuid: &str, volumen: &str, windows: bool) -> Result<bool, Error>;
     fn prefijo(&self) -> &str;
     fn disco_vacio(&mut self, nombre: &str, gib: i64) -> Result<(), Error>;
     fn copiar_capa(&mut self, origen: &str, nuevo: &str) -> Result<(), Error>;
@@ -312,7 +312,7 @@ impl Motor for Simulado {
         self.tamanos.insert(nombre.to_string(), gib);
         Ok(())
     }
-    fn liberar(&mut self, uuid: &str, _windows: bool) -> Result<bool, Error> {
+    fn liberar(&mut self, uuid: &str, _volumen: &str, _windows: bool) -> Result<bool, Error> {
         Ok(self.vivos.contains_key(uuid))
     }
 
