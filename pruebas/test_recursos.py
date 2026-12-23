@@ -1,5 +1,5 @@
 """Redes de prácticas, límites, reservas, horarios y servidor con el motor simulado. El conmutador sí es el de verdad, con zócalos locales."""
-import asyncio, datetime, socket, struct, time, unittest
+import asyncio, datetime, socket, struct, time, unittest, uuid
 from unittest import mock
 from xml.etree import ElementTree
 from pruebas.test_portal import Caso as Base
@@ -20,9 +20,11 @@ class Conmuta(unittest.TestCase):
         self.c.s.settimeout(0.2)
         self.poner()
 
-    def poner(self, falsear=False, mbps=100, quitar=""):
-        self.c.poner({"redes": [{"id": 1, "falsear": falsear, "servidor": "10.100.1.254", "prefijo": 24}, {"id": 2, "falsear": falsear, "servidor": None, "prefijo": 24}],
-                      "tarjetas": [{"puerto": self.p[n].getsockname()[1], "red": 1 if n in "abd" else 2, "mac": self.mac(n).hex(":"), "ip": f"10.100.1.{100 + ord(n)}" if n in "abd" else None, "mbps": mbps}
+    def ip(self, n): return f"10.100.1.{100 + ord(n)}"
+
+    def poner(self, falsear=False, mbps=100, quitar="", dadas=()):
+        self.c.poner({"redes": [{"id": 1, "falsear": falsear, "servidor": "10.100.1.254", "prefijo": 24, "dadas": dadas}, {"id": 2, "falsear": falsear, "servidor": None, "prefijo": 24}],
+                      "tarjetas": [{"puerto": self.p[n].getsockname()[1], "red": 1 if n in "abd" else 2, "mac": self.mac(n).hex(":"), "ip": self.ip(n) if n in "abd" else None, "mbps": mbps}
                                    for n in "abcd" if n not in quitar]})
 
     def mac(self, n): return bytes.fromhex("5254010000") + n.encode()
@@ -60,6 +62,63 @@ class Conmuta(unittest.TestCase):
         t = self.manda("b", falsa); self.assertEqual((self.oye("a"), self.oye("d")), (t, None))     # la ha aprendido
         self.poner(falsear=False)
         self.manda("b", falsa); self.assertIsNone(self.oye("a"))
+
+    def test_inventar_direcciones_no_estorba_a_otras_redes(self):
+        self.poner(falsear=True)
+        t = self.c.tarjetas[self.p["a"].getsockname()[1]]
+        for k in range(21000):
+            t.cupo = 10                                     # el tope de tramas por segundo es otra prueba
+            self.c.aprender(t, b"\2\0" + struct.pack("!I", k), time.monotonic())
+        self.assertEqual((len(t.aprendidas), len(self.c.aprendidas)), (conmutador.APRENDE, conmutador.APRENDE))
+        falsa = bytes.fromhex("020000000099")
+        x = self.manda("d", DIFUSION, origen=falsa); self.assertEqual((self.oye("a"), self.oye("b")), (x, x))
+        x = self.manda("a", falsa); self.assertEqual((self.oye("d"), self.oye("b")), (x, None))       # se sigue aprendiendo
+
+    def test_lo_aprendido_caduca_y_vuelve_a_su_duena(self):
+        self.poner(falsear=True)
+        falsa = bytes.fromhex("020000000099")
+        self.manda("a", DIFUSION, origen=falsa); self.oye("b"), self.oye("d")
+        self.c.tarjetas[self.p["a"].getsockname()[1]].aprendidas[falsa] -= conmutador.CADUCA + 1
+        x = self.manda("b", falsa); self.assertEqual((self.oye("a"), self.oye("d")), (x, x))          # no se sabe dónde está: a todas
+        self.assertEqual(self.c.aprendidas, {})
+        self.manda("a", DIFUSION, origen=self.mac("b")); self.oye("b"), self.oye("d")                 # «a» se pone la MAC de «b»
+        x = self.manda("d", self.mac("b")); self.assertEqual((self.oye("a"), self.oye("b")), (x, None))
+        self.manda("b", DIFUSION); self.oye("a"), self.oye("d")                                       # y «b» la recupera al hablar
+        x = self.manda("d", self.mac("b")); self.assertEqual((self.oye("a"), self.oye("b")), (None, x))
+        self.manda("a", DIFUSION, origen=falsa); self.poner(falsear=True)
+        self.assertEqual(list(self.c.aprendidas), [(1, falsa)])                                       # un cambio de redes no la olvida
+        self.poner(falsear=False); self.assertEqual(self.c.aprendidas, {})
+
+    def test_nadie_usa_la_direccion_de_otro(self):
+        b4 = lambda ip: bytes(map(int, ip.split(".")))
+        arp = lambda ip, que=2: b"\0\1\x08\0\6\4\0" + bytes([que]) + self.mac("a") + b4(ip) + self.mac("b") + b4("10.100.1.5")
+        def ip(de, proto=17, puertos=(5000, 5000), opciones=b"", trozo=b"\0\0"):
+            x = conmutador.ipv4(b4(de), b"\xff" * 4, proto, struct.pack("!HHHH", *puertos, 8, 0))
+            return bytes([0x45 + len(opciones) // 4]) + x[1:6] + trozo + x[8:20] + opciones + x[20:]
+        A, I = b"\x08\x06", b"\x08\0"
+        malas = {"ARP de otro": (A, arp(self.ip("b"))), "pregunta ARP": (A, arp(self.ip("b"), 1)), "ARP del servicio": (A, arp("10.100.1.254")), "ARP de uno parado": (A, arp("10.100.1.120")),
+                 "IP de otro": (I, ip(self.ip("b"))), "TCP": (I, ip(self.ip("b"), 6)), "un trozo": (I, ip(self.ip("b"), trozo=b"\0\5")),
+                 "reparte DHCP": (I, ip("10.100.1.5", puertos=(67, 68))), "desde otro puerto": (I, ip("10.100.1.5", puertos=(6767, 68))), "con opciones": (I, ip("10.100.1.5", puertos=(67, 68), opciones=b"\1" * 8)),
+                 "primer trozo": (I, ip("10.100.1.5", puertos=(67, 68), trozo=b"\x20\0"))}
+        for k, (t, x) in list(malas.items()):       # escondidas donde el que recibe no mira
+            malas[k + ", VLAN 0"] = (b"\x81\0", b"\xe0\0" + t + x)
+            malas[k + ", VLAN 0 dos veces"] = (b"\x88\xa8", b"\0\0\x81\0\0\0" + t + x)
+            malas[k + ", SNAP"] = (struct.pack("!H", len(x) + 8), b"\xaa\xaa\3\0\0\0" + t + x)
+        buenas = {"su ARP": (A, arp(self.ip("a"))), "a mano": (A, arp("10.100.1.5")), "¿está libre?": (A, arp("0.0.0.0", 1)), "su IP": (I, ip(self.ip("a"))), "IP a mano": (I, ip("10.100.1.5")),
+                  "enruta desde otra red": (I, ip("192.168.7.9", 6)), "otra VLAN": (b"\x81\0", b"\0\7" + A + arp(self.ip("b"))), "puerto 68 en TCP": (I, ip("10.100.1.5", 6, (67, 68))),
+                  "trozo que no es el primero": (I, ip("10.100.1.5", puertos=(67, 68), trozo=b"\0\5")), "IPv6": (b"\x86\xdd", b"\x60" + b"\0" * 60)}
+        dadas = [self.ip(n) for n in "abd"] + ["10.100.1.254", "10.100.1.120"]
+        self.poner(dadas=dadas)
+        for k, (t, x) in malas.items():
+            with self.subTest(k): self.manda("a", DIFUSION, x, tipo=t); self.assertIsNone(self.oye("b"))
+        for k, (t, x) in buenas.items():
+            with self.subTest(k): x = self.manda("a", DIFUSION, x, tipo=t); self.assertEqual(self.oye("b"), x)
+        self.manda("a", DIFUSION, self.dhcp(1), tipo=I); self.assertEqual(self.oye("a")[42 + 242], 2)       # lo nuestro sigue
+        self.poner()                                                                                         # sin proteger, todo pasa
+        for k, (t, x) in malas.items():
+            with self.subTest(k): x = self.manda("a", DIFUSION, x, tipo=t); self.assertEqual(self.oye("b"), x)
+        self.poner(dadas=dadas)
+        for corta in range(40): self.c.tratar(DIFUSION + self.mac("a") + (I + ip(self.ip("b")))[:corta], self.p["a"].getsockname()[1])
 
     def test_topes(self):
         t = lambda n: self.c.tarjetas[self.p[n].getsockname()[1]]
@@ -159,6 +218,58 @@ class RedesDePracticas(Caso):
         self.assertEqual(self.r.redes.configuracion(), {"redes": [], "tarjetas": []})
         self.assertEqual(self.p.a.todos("SELECT * FROM compartido WHERE tipo='red'"), [])
 
+    async def test_proteccion_de_direcciones(self):
+        leo, _ = await self.docente("leo", "G")
+        n = (await self.bien(leo, "POST", "redes", dict(nombre="R", grupo="G", rango="192.168.10.0/24")))["id"]
+        a, b = await self.crear(self.ana_id, encender=False), await self.crear(self.eva_id, encender=False)
+        await self.bien(leo, "POST", f"redes/{n}/conectar", dict(grupo="general/G")); self.dom(a)
+        dadas = lambda: self.r.redes.configuracion()["redes"][0]["dadas"]
+        self.assertEqual(dadas(), ["192.168.10.254", "192.168.10.85", "192.168.10.86"])     # también la de quien está parado
+        await self.bien(leo, "POST", f"redes/{n}", dict(proteger=False)); self.assertEqual(dadas(), [])
+        await self.bien(leo, "POST", f"redes/{n}", dict(nombre="S")); self.assertEqual(dadas(), [])     # no se activa sola
+        await self.bien(leo, "POST", f"redes/{n}", dict(proteger=True, dhcp=False)); self.assertEqual(dadas(), [])      # sin nuestro DHCP no hay nada que guardar
+        self.assertTrue((await self.bien(leo, "GET", "redes"))[0]["proteger"])
+        self.assertEqual(self.r.redes.propia(self.ana_id)["proteger"], 0)                       # en la suya, cada cual hace lo que quiera
+
+    async def test_rangos_repetidos(self):
+        leo, _ = await self.docente("leo", "G")
+        red = lambda **x: self.bien(leo, "POST", "redes", dict(dict(nombre="R", grupo="G"), **x))
+        for rango in ("10.0.2.0/24", "10.0.0.0/16"): await self.mal(400, leo, "POST", "redes", dict(nombre="R", grupo="G", rango=rango))
+        a, b = await self.crear(self.ana_id, encender=False), await self.crear(self.eva_id, encender=False)
+        n1, n2, n3 = [(await red(nombre=x, rango=r))["id"] for x, r in (("Uno", "192.168.10.0/24"), ("Dos", "192.168.0.0/16"), ("Tres", None))]
+        self.assertEqual((await self.bien(leo, "POST", f"redes/{n1}/conectar", dict(grupo="general/G")))["aviso"], "")
+        self.assertEqual((await self.bien(leo, "POST", f"redes/{n3}/conectar", dict(grupo="general/G")))["aviso"], "")
+        x = (await self.bien(leo, "POST", f"redes/{n2}/conectar", dict(grupo="general/G")))["aviso"]      # avisa, pero se conecta: puede ser a propósito
+        self.assertIn("En 2 escritorios", x); self.assertIn("«Uno» y «Dos»", x)
+        self.assertIn("«Dos»", (await self.bien(leo, "GET", f"recursos/escritorio/{a}"))["choque"])
+        self.assertEqual((await self.bien(leo, "POST", f"recursos/escritorio/{a}/redes", dict(redes=[0, n1, n3])))["aviso"], "")
+        self.assertIn("«Uno» y «Dos»", (await self.bien(leo, "POST", f"recursos/escritorio/{a}/redes", dict(redes=[0, n1, n2])))["aviso"])
+        self.assertEqual((await self.bien(leo, "POST", f"redes/{n2}", dict(rango="172.16.5.0/24")))["aviso"], "")
+        self.assertIn("«Tres»", (await self.bien(leo, "POST", f"redes/{n3}", dict(rango="172.16.0.0/20")))["aviso"])
+        # Una de antes que usaba el rango reservado se puede seguir editando, y se avisa
+        self.p.a.hacer("UPDATE redes SET rango='10.0.2.0/24' WHERE id=?", n3)
+        self.assertIn("Pupitre", (await self.bien(leo, "POST", f"redes/{n3}", dict(nombre="Vieja", rango="10.0.2.0/24")))["aviso"])
+        self.assertEqual(self.r.redes.ver(self.p.a.uno("SELECT * FROM personas WHERE usuario='leo'"), n3)["nombre"], "Vieja")
+
+    async def test_direcciones_mac_sin_repetir(self):
+        leo, _ = await self.docente("leo", "G")
+        repetido, otro = "abcdef00-0000-4000-8000-000000000001", "123456ff-0000-4000-8000-000000000002"
+        # Los pares son el nombre corto y el identificador de cada uno; el segundo escritorio saca primero uno con la misma MAC
+        salen = [uuid.UUID(x) for x in ("a1" * 16, repetido, "b2" * 16, repetido.replace("0001", "0009"), otro)]
+        with mock.patch("vdi.almacen.uuid.uuid4", side_effect=salen):
+            ids = [self.p.a.nuevo_escritorio(n, self.ana_id, "debian13xfce", 1024, 1, "internet", "vdi")["id"] for n in "AB"]
+        self.assertEqual([self.p.a.escritorio(i)["uuid"] for i in ids], [repetido, otro])
+        a, b = (self.p.a.escritorio(i) for i in ids)
+        n, k = [(await self.bien(leo, "POST", "redes", dict(nombre=x, grupo="G")))["id"] for x in ("Uno", "Dos")]
+        igual, de = "52:54:01:aa:aa:aa", redes.mac
+        with mock.patch.object(redes, "mac", lambda u, r: de(u, r) if "/" in str(r) else igual):       # la misma para todos y en todas las redes
+            for e in (a, b): self.r.redes.conectar(e, self.r.redes.ver(self.p.a.uno("SELECT * FROM personas WHERE usuario='leo'"), n))
+            self.r.redes.conectar(a, self.r.redes.ver(self.p.a.uno("SELECT * FROM personas WHERE usuario='leo'"), k))
+            macs = [x["mac"] for e in (a, b) for x in self.r.redes.lista(e) if x["red"]]
+        self.assertEqual((macs[0], len(set(macs))), (igual, 3), macs)
+        self.assertTrue(all(x.startswith("52:54:01:") for x in macs))
+        self.assertEqual([x["mac"] for x in self.p.a.todos("SELECT mac FROM tarjetas ORDER BY rowid")][0], "")        # las de siempre no se apuntan
+
     async def test_red_personal(self):
         a, b = await self.crear(self.ana_id, encender=False), await self.crear(self.eva_id, encender=False)
         await self.bien(self.ana, "POST", f"recursos/escritorio/{a}/redes", dict(redes=[0, "personal"]))
@@ -187,6 +298,31 @@ class RedesDePracticas(Caso):
             if not self.p.a.escritorio(a): break
             await asyncio.sleep(0.02)
         self.assertEqual(self.p.a.todos("SELECT * FROM tarjetas"), [])
+
+    async def test_otro_programa_coge_el_puerto(self):
+        """Entre mirar si un puerto está libre y que lo use QEMU, puede cogerlo cualquiera."""
+        leo, _ = await self.docente("leo", "G")
+        n = (await self.bien(leo, "POST", "redes", dict(nombre="R", grupo="G")))["id"]
+        a = await self.crear(self.ana_id, encender=False); await self.bien(leo, "POST", f"redes/{n}/conectar", dict(escritorios=[a]))
+        def falla(veces, error="can't bind ip=127.0.0.1 to socket: Address already in use"):
+            vistos, ajenos = [], []
+            def crear(x, _):
+                vistos.append(int(ElementTree.fromstring(x).find("devices/interface/source/local").get("port")))
+                if len(vistos) <= veces:
+                    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", vistos[-1])); ajenos.append(s); self.addCleanup(s.close)
+                    raise motor.libvirt.libvirtError(error)
+            de_verdad = motor.Motor()
+            with mock.patch.object(motor.Motor, "c", mock.Mock(createXML=crear)), mock.patch.object(motor.Motor, "dominio", lambda *_: None), mock.patch.object(de_verdad, "definicion", lambda e: self.dom(e["id"])):
+                try: de_verdad.encender(self.p.a.escritorio(a))
+                except motor.libvirt.libvirtError: return vistos, False
+            return vistos, True
+        await self.bien(leo, "POST", f"recursos/escritorio/{a}/redes", dict(redes=[n]))
+        vistos, bien = falla(2)
+        self.assertTrue(bien); self.assertEqual(len(set(vistos)), 3)
+        self.assertEqual([x["puerto"] for x in self.p.a.todos("SELECT puerto FROM enchufes")], vistos[-1:])       # no queda ninguno a medias
+        self.assertEqual([x["puerto"] for x in self.r.redes.configuracion()["tarjetas"]], vistos[-1:])
+        vistos, bien = falla(9); self.assertEqual((len(vistos), bien), (3, False))          # no se insiste para siempre
+        vistos, bien = falla(9, "no hay disco"); self.assertEqual((len(vistos), bien), (1, False))         # ni con otros fallos
 
     async def test_el_conmutador_vuelve(self):
         puerto = self.p.a.ajuste("conmutador")
@@ -263,6 +399,15 @@ class Reservar(Caso):
         self.r.reservas.reloj = lambda: self.lunes.replace(hour=9).timestamp()
         self.r.terminar()
         self.assertIn("con reserva", (await self.hasta(o, "apagado"))["aviso"])
+
+    async def test_quien_se_esta_guardando_ya_deja_sitio(self):
+        _, tom = await self.docente("tom")
+        a, b = await self.crear(tom), await self.crear(tom); await self.hasta(a, "listo"); await self.hasta(b, "listo")
+        await self.bien(self.admin, "POST", "reservas", self.pet(puestos=2, sitio=True))
+        self.poner_hora(self.lunes.replace(hour=8, minute=50))
+        self.assertEqual(len(self.r.reservas.estorban()), 1)
+        self.p.s.marcar(a, "guardando")
+        self.assertEqual(self.p.s.ram_en_uso(), 4096); self.assertEqual(self.r.reservas.estorban(), [])
 
     async def test_reglas(self):
         await self.mal(404, self.ana, "POST", "reservas", self.pet())

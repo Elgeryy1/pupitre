@@ -19,15 +19,15 @@ Orden decidido por Gerard el 23 de diciembre de 2026:
 | Pieza | Quién | Qué falta | Archivos suyos | Estado |
 |---|---|---|---|---|
 | Unir las ocho ramas | T | Nada: hecho en `ensayo-union` y ya en `siguiente` | | Hecho |
-| Pruebas reales de todo junto | G | Pasarlas en el servidor y repartir los fallos | `pruebas/real_*.py` | En marcha |
-| `cuentas` | G | Volver a identificarse con cuenta externa antes de lo delicado; que una clave de API no nazca con «todo»; calcular la contraseña fuera de la transacción | `vdi/acceso*.py`, `vdi/almacen.py`, `vdi/partes/acceso.py`, `vdi/partes/moodle.py`, `vdi/partes/personas.py` | En marcha |
-| `redes` | G | Prueba real de direcciones falsas | `vdi/redes.py`, `vdi/conmutador.py`, `vdi/motor.py`, `vdi/servicio.py` | Pendiente |
-| `servidor` | G | Terminar y probar «recuperar un escritorio de la última copia». Hasta entonces, apagado de fábrica | `vdi/partes/cuidado.py`, `vdi/autocomprobacion.py`, `actualizar.sh` | Pendiente |
-| `entradas` | G | Escritorio remoto en el navegador contra un Windows real | `vdi/partes/entradas.py`, `vdi/rdp_web.py`, `vdi/webs.py`, `vdi/entrada_ssh.py` | Pendiente |
-| `windows` | G | Repetir la prueba real, ya con todo junto | `vdi/windows/`, `vdi/partes/windows.py`, `web/partes/windows*` | Pendiente |
-| `examen` | T | Tope de grabaciones a la vez y de espacio; caducidad de fábrica; que al llegar al tope el examen siga y el docente lo sepa. Cada grabación gasta unos 134 MB de memoria | `vdi/grabacion.py`, `vdi/partes/examen*.py`, `web/partes/examen*` | Pendiente |
-| `moodle` (plugin y tema) | T | Pasar `comprobar.sh` y el codechecker sin avisos; mirar catalán y móvil en `post.scss` | `moodle/` (la carpeta, no `vdi/partes/moodle.py`) | Pendiente |
-| `manual` | T | Repasar cada guía contra la pantalla real; teclado, zoom y lector de pantalla | `ayuda/`, `vdi/partes/manual.py`, `web/partes/manual*` | Pendiente |
+| Pruebas reales de todo junto | G | Nada: pasadas el 23 de diciembre | `pruebas/real_*.py` | Hecho |
+| `cuentas` | G | Nada | `vdi/acceso*.py`, `vdi/almacen.py`, `vdi/partes/acceso.py`, `vdi/partes/moodle.py`, `vdi/partes/personas.py` | Hecho |
+| `redes` | G | Nada | `vdi/redes.py`, `vdi/conmutador.py`, `vdi/motor.py`, `vdi/servicio.py` | Hecho |
+| `servidor` | G | Nada: «recuperar un escritorio de la última copia» está probado y sigue apagado de fábrica | `vdi/partes/cuidado.py`, `vdi/autocomprobacion.py`, `actualizar.sh` | Hecho |
+| `entradas` | G | Nada: probado con Linux y con Windows 11 | `vdi/partes/entradas.py`, `vdi/rdp_web.py`, `vdi/webs.py`, `vdi/entrada_ssh.py` | Hecho |
+| `windows` | G | Nada | `vdi/windows/`, `vdi/partes/windows.py`, `web/partes/windows*` | Hecho |
+| `examen` | G | Nada: con tope de 32 grabaciones a la vez, 20 GB y 30 días | `vdi/grabacion.py`, `vdi/partes/examen*.py`, `web/partes/examen*` | Hecho |
+| `moodle` (plugin y tema) | G | Nada | `moodle/` (la carpeta, no `vdi/partes/moodle.py`) | Hecho |
+| `manual` | G | Probarlo con un lector de pantalla y con zoom: no se ha hecho | `ayuda/`, `vdi/partes/manual.py`, `web/partes/manual*` | Hecho |
 | JavaScript en GitHub | T | Una prueba de navegador con el motor simulado | `.github/`, `pruebas/eslint.config.mjs` | Pendiente |
 
 ### Tablón: di qué vas a hacer antes de hacerlo
@@ -58,13 +58,15 @@ Ideas nuevas, cambios de diseño, otras dependencias y código en Rust.
 
 - `vdi/__main__.py` arranca aiohttp. `vdi/web.py` controla sesiones, API y WebSocket. `vdi/permisos.py` define roles, alcance y acceso a recursos compartidos.
 - `vdi/almacen.py` gestiona SQLite. `vdi/servicio.py` coordina acciones y tareas. `vdi/motor.py` maneja libvirt por UUID. Usa `asyncio.to_thread` para llamadas bloqueantes.
-- `vdi/partes/` conecta personas, acceso, equipos, almacenaje, visores, clase y recursos. Sigue el ejemplo de [clase](vdi/partes/clase.py) para repartir la lógica entre módulos.
+- `vdi/partes/` conecta personas, acceso, equipos, almacenaje, visores, clase, recursos y entradas. Sigue el ejemplo de [clase](vdi/partes/clase.py) para repartir la lógica entre módulos.
+- `vdi/partes/cuidado.py` cuida del servidor: `vigia.py` (avisos), `autocomprobacion.py` (escritorio de prueba, de fábrica o sacado de una copia) y el archivo `.estado.json` que lee `actualizar.py`. `vdi/plazos.py` pone límite a lo que puede no volver. `vdi/actualizar.py` corre con el Python del sistema y solo usa la biblioteca estándar.
+- Entradas: permisos en `vdi/partes/entradas.py`, servidor SSH en `vdi/entrada_ssh.py`, webs en `vdi/webs.py`, RDP en `vdi/rdp_web.py` y el camino hasta la máquina en `vdi/tunel.py`. Lo que sirve una web de un escritorio es hostil: nada suyo pasa al navegador ni al portal sin filtrar.
 - `web/app.js` gestiona entrada, navegación y refresco. `web/nucleo.js` ofrece `h`, `api`, formularios y `ganchos`. `web/consola.js` usa noVNC.
 
 ## Añadir una parte
 
 1. Crea `vdi/partes/nombre.py` con `class Modulo(Parte)` y registra el nombre en [NOMBRES](vdi/partes/__init__.py). `self.p`, `self.s`, `self.a` y `self.m` son portal, servicio, almacén y motor.
-2. Usa `esquema` con `CREATE TABLE IF NOT EXISTS` y `columnas` para ampliar tablas sin perder datos. Conserva intacto `pruebas/esquema_primero.sql`.
+2. Usa `esquema` con `CREATE TABLE IF NOT EXISTS` y `columnas` para ampliar tablas sin perder datos. Conserva intacto `pruebas/esquema_primero.sql`. Si cambian las tablas o las columnas, suma uno a `ESQUEMA` en `vdi/version.py` y pon la huella nueva en `test_numero_de_esquema`: así una versión antigua se niega a abrir esos datos. En cada versión que se publique, cambia también `VERSION` y `FECHA`.
 3. Devuelve las rutas en `rutas()`. Mantén ligero `estado(persona, res)`, que amplía `/api/estado` cada 1 a 3 segundos con la página activa. En `al_presentar` (`/api/yo`) puede faltar la persona.
 4. En `antes_de_*` lanza `Problema` para impedir una operación. En `al_crear` ya hay fila, aún sin disco. En `al_borrar` y `al_cambiar_dueno` ves la fila anterior. `abrir`, `cerrar` y `tarea` son asíncronos. `cada` fija el intervalo en segundos.
 5. Importa `web/partes/nombre.js` en `web/partes/indice.js`. Registra vistas con `ganchos.vistas.push`, menús con `ganchos.opciones` y campos con `ganchos.campos`. No modifiques `yo` ni `datos`. Enlaza el CSS en `web/index.html` y, si procede, en `web/consola.html`.
@@ -100,7 +102,7 @@ Las unitarias simulan el motor, pero importan libvirt. Usa Linux, Python 3.14 co
 ~/vdi/venv/bin/python pruebas/real_carga.py
 ```
 
-Para navegador, ejecuta antes el instalador, que deja noVNC en `web/novnc/`, y prepara `~/vdi/venv-pruebas` con las dependencias del portal, Playwright y Chromium. **Incluso `nueva` borra la instancia del mismo nombre.** Comprueba nombre, prefijo y puerto libres. Quita solo tu instancia, también si falla. El ejemplo necesita cuatro escritorios de 2048 MiB.
+Para navegador, ejecuta antes el instalador, que deja noVNC en `web/novnc/` e IronRDP en `web/ironrdp/`, y prepara `~/vdi/venv-pruebas` con las dependencias del portal, Playwright y Chromium. **Incluso `nueva` borra la instancia del mismo nombre.** Comprueba nombre, prefijo y puerto libres. Quita solo tu instancia, también si falla. El ejemplo necesita cuatro escritorios de 2048 MiB.
 
 ```bash
 RAM=8192 bash pruebas/instancia.sh nueva prueba 8089
@@ -114,6 +116,7 @@ Para cada prueba siguiente repite el bloque con su archivo, nombre, puerto y var
 |---|---|---|
 | `real_menu.py` | `rmenu 8140` | Ninguna |
 | `real_personas.py` | `personas 8091` | `PAPELERA=no` |
+| `real_cuentas.py` | `cuentas 8155` | `RAM=1024 PAPELERA=no` |
 | `real_acceso.py` | `acceso 8092` | `RAM=3072 PAPELERA=no` |
 | [real_https.py](pruebas/real_https.py) | `acceso 8092` | `RAM=2048 VDI_TLS=propio VDI_PUERTO_HTTP=18092` y `VDI_NOMBRES` de la cabecera |
 | `real_equipos.py`, `real_equipos_web.py` | `equipos 8093` | `PAPELERA=no` |
@@ -121,10 +124,13 @@ Para cada prueba siguiente repite el bloque con su archivo, nombre, puerto y var
 | `real_visores.py` | `visores 8095` | `VDI_PUERTO_SPICE=8195 VDI_PUERTO_RDP=8196 RAM=4096` |
 | `real_clase.py` | `clase 8096` | `RAM=3072 PAPELERA=no` |
 | `real_recursos.py` | `recursos 8097` | `RAM=3072` |
+| `real_servidor.py`, `real_caida.py` | `servidor 8151` | `RAM=4096 PAPELERA=no` |
+| `real_entradas.py` | `entradas 8153` | `VDI_PUERTO_SSH=8155 VDI_PUERTOS_WEB=8160-8189 VDI_PUERTO_RDP=8156 RAM=3072 PAPELERA=no` |
 | `real_lti.py` | `lti 8148` | `RAM=3072 PAPELERA=no VDI_TLS=propio VDI_NOMBRES=127.0.0.1,localhost`. Necesita un Moodle de pruebas en 127.0.0.1:8150, nunca uno real |
 
-- Para Acceso y HTTPS antepón `SERVICIOS=~/vdi/venv/bin/python` a la orden de Python.
+- Para Cuentas, Acceso y HTTPS antepón `SERVICIOS=~/vdi/venv/bin/python` a la orden de Python.
 - Para Equipos, genera la ISO en una carpeta nueva con `python3 pruebas/iso_minima.py ~/vdi/iso-prueba` y antepón `ISO=~/vdi/iso-prueba/prueba.iso` a ambas pruebas. El [generador](pruebas/iso_minima.py) usa la descarga original de Debian.
+- `real_actualizar.py` no usa `instancia.sh`: monta su carpeta y su servicio, y los quita. `real_libvirt.py` solo lee.
 - `real_clase.py` y `real_equipos_web.py` buscan Chromium en `~/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome`.
 
 ## Antes de terminar

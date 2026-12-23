@@ -10,6 +10,7 @@ DIA = 86400
 
 class Caso(Base):
     async def asyncSetUp(self):
+        memoria = mock.patch.object(copias.sitios, "MEMORIA", set()); memoria.start(); self.addCleanup(memoria.stop)      # /tmp puede estar en memoria, y ahí el portal no deja guardar copias
         await super().asyncSetUp()
         await self.configurar()
 
@@ -555,9 +556,10 @@ class Caso(Base):
             await self.va(self.admin, "POST", "copias/ajustes", {**bien, **x}, 400)
         otra = pathlib.Path(self.tmp.name).parent / (pathlib.Path(self.tmp.name).name + "-usb"); otra.mkdir(); self.addCleanup(shutil.rmtree, otra, True)
         await self.va(self.admin, "POST", "copias/ajustes", {**bien, "carpeta": str(otra)}); await self.usado(); await self.va(self.admin, "POST", "copias", {}, 202); await self.mod.copias.tarea
-        self.assertEqual(len(copias.todas(otra)), 1); (otra / copias.MARCA).unlink()          # disco desconectado
+        self.assertEqual(len(copias.todas(otra)), 1); (otra / copias.MARCA).rename(otra / "fuera")          # disco desconectado
         self.assertIn("conectado", (await self.va(self.admin, "GET", "copias"))["mal"]); await self.va(self.admin, "POST", "copias", {}, 202); await self.mod.copias.tarea; self.assertEqual(len(copias.todas(otra)), 1)
-        (otra / copias.MARCA).touch()
+        (otra / copias.MARCA).touch(); await self.va(self.admin, "DELETE", "copias/copia-20260101-000000", {}, 409)          # una señal cualquiera no vale: tiene que ser la suya
+        (otra / "fuera").replace(otra / copias.MARCA)
         for n in ("../../x", "copia-20260101-000000", ".."): await self.va(self.admin, "DELETE", "copias/" + n.replace("/", "%2F"), {}, 404)
 
     async def test_a_su_hora(self):

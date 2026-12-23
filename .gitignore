@@ -1,4 +1,6 @@
 web/novnc/
+web/ironrdp/
+node_modules/
 __pycache__/
 *.qcow2
 *.iso
@@ -6,3 +8,5 @@ __pycache__/
 datos/
 codigo-instalacion
 fotos/
+
+moodle/paquetes/

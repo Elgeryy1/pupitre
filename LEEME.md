@@ -2,7 +2,7 @@
 
 Portal para crear y usar escritorios virtuales desde el navegador. Es una **primera versión utilizable**, no el producto definitivo. No cierra la elección de arquitectura ni la de lenguaje. «Pupitre» es un nombre provisional.
 
-- **Portal:** `http://<dirección del servidor>:8088`, solo desde la red local. Va sin cifrar si no lo activas (ver «Acceso»): no lo abras a internet.
+- **Portal:** `http://<dirección del servidor>:8088`, solo desde la red local. Con `https://` si elegiste cifrarlo al instalar; si no, va sin cifrar (ver «Acceso»): no lo abras a internet.
 - **Primer acceso:** pide el código de instalación, que está en `~/vdi/datos/codigo-instalacion` en el servidor y se borra al usarlo.
 
 ## Qué hace
@@ -20,17 +20,24 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Se conecta a Moodle (LTI 1.3): el alumnado abre su escritorio desde el curso y las notas publicadas vuelven a Moodle.
 - Cuatro tipos de cuenta (alumnado, docente, gestión y administración), categorías, grupos, cuotas, altas por CSV y registro de actividad.
 - Redes de prácticas entre escritorios, reservas, horarios y límites de red y disco («Recursos»).
+- Hace exámenes («Exámenes») para un grupo o un despliegue: ahora o a una hora, con tiempo extra para quien lo necesite. Se elige si hay internet, portapapeles, archivos, sonido, USB, otros programas y otros escritorios. Los límites los pone el servidor y al acabar se guarda un punto de cada escritorio.
+- Puede grabar en vídeo la pantalla de cada escritorio durante un examen. Viene apagado. Cada persona lee el aviso y lo confirma antes de entrar, y lo ve todo el rato. La grabación se revisa en el portal, saltando lo quieto.
 - Abre el escritorio de cuatro formas: en el navegador con sonido, con un programa (SPICE: virt-viewer), por Escritorio remoto (RDP) o con un enlace directo sin cuenta.
+- Entra en un escritorio Linux por SSH con la clave de cada persona, enseña la web que sirve y abre el Escritorio remoto dentro del navegador («Entradas»).
 - Crea escritorios desde cero: en «Medios» se sube una ISO, o se descarga de una dirección https, y el asistente prepara el equipo para Linux, Windows 10, Windows 11 (arranque seguro y TPM 2.0) o Windows Server.
 - Cambia el equipo de un escritorio parado, lo pasa a otra persona, lo hace de usar y tirar o lo deja como servidor, y para solos los que nadie usa.
+- Lleva dentro su propia ayuda, por tareas y para quien no ha usado nunca nada parecido. Hay un «?» en cada pantalla y un buscador que entiende «no va» o «se me ha ido la pantalla».
+- La primera vez da la bienvenida: al alumnado, a su escritorio; a docentes, «Preparar mi primera clase» en tres pasos; a administración, la lista de lo que falta por poner, que se marca sola.
 
 ## Límites
 
-- **Windows no se ha probado:** el perfil está preparado, pero hace falta su ISO.
+- **Windows:** probado con un solo Windows 11, instalado a mano y preparado con el CD de Pupitre: órdenes, tareas, prácticas, captura, liberar espacio y Escritorio remoto en el navegador. Windows 10 y Windows Server no se han probado.
 - En el navegador la imagen va por VNC: sirve para ofimática, web y programación, no para vídeo fluido ni juegos. No hay micrófono ni impresión.
 - SPICE y RDP se han probado hasta donde llega un cliente de pruebas, no con virt-viewer ni con el Escritorio remoto de Windows. Tampoco con un aparato USB físico.
 - La aceleración 3D (virgl) viene desactivada y reparte la gráfica del servidor. No hay gráfica dedicada por escritorio.
-- Un solo servidor. No hay VPN para entrar desde fuera.
+- LDAP, OpenID Connect, SAML y el correo se han probado con servidores simulados. Prueba el de tu centro con una cuenta antes de quitar otra forma de entrar.
+- El Escritorio remoto dentro del navegador se ha probado con Windows 11, con xrdp y con el servidor de FreeRDP. No lleva sonido ni archivos.
+- Un solo servidor. No hay VPN para entrar desde fuera, y las webs de los escritorios no se publican en internet.
 - Una entrega guarda los dos discos y las variables UEFI, pero no el TPM: un Windows con BitLocker no se abre en la copia si no se le quita antes el cifrado.
 - La huella del recibo demuestra que lo guardado es lo que se entregó. No demuestra quién hizo el trabajo, ni protege frente a quien administra el servidor.
 - Un punto de recuperación guarda el disco principal, no el segundo. Una copia de seguridad no guarda el TPM: en un Windows con BitLocker, ten a mano su clave.
@@ -38,14 +45,78 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - En móvil o tableta funciona con teclado táctil y teclas especiales, probado solo en un móvil simulado.
 - El alumnado empieza con 3 escritorios propios, 2 en marcha, 4 procesadores, 8 GB y 200 GB de disco ampliado o añadido. Se cambia en «Personas». Ningún disco pasa de 200 GB («Almacenaje»).
 - Con menos de 5 GB libres en el servidor no se enciende ni se crea nada.
-- Las copias de seguridad vienen desactivadas y, de fábrica, van al mismo servidor: pon otra carpeta, en otro disco, en «Copias de seguridad».
+- Las copias de seguridad vienen desactivadas y, de fábrica, van al mismo servidor: pulsa «Guardarlas en otro equipo» en «Copias de seguridad». No compartas la misma carpeta entre dos servidores.
+- El asistente de copias da las órdenes para conectar un NAS, pero no se ha probado con uno de verdad.
+- **Un examen limita el escritorio virtual, no el aula.** Pupitre no ve el móvil ni el ordenador desde el que se conecta cada persona: la vigilancia sigue siendo cosa del centro. Conviene además saber que:
+  - Con Escritorio remoto (RDP) la conexión va cifrada y no se puede quitar el portapapeles, los archivos, el sonido ni los USB. Por eso solo se permite si se permiten también esas cuatro cosas.
+  - Entrar por SSH y ver la web de un escritorio solo se permite si se permiten la red, el portapapeles y los archivos, y no se graba.
+  - No se limita lo que ya estaba dentro del escritorio antes de empezar.
+  - Cortar la red corta también las carpetas de red y los servicios que use ese escritorio.
+  - Horarios, apagado automático, límites de uso y reservas de otros no lo paran a mitad. Al empezar sí hace falta sitio: si no cabe un escritorio, lo dice el panel.
+  - Se guarda lo que esté en el disco. Lo que no se haya guardado en un programa abierto se pierde al parar.
+- **Grabar la pantalla de un examen es tratar datos personales, a menudo de menores.** Antes de usarlo en un centro real, consúltalo con su delegado de protección de datos e informa a las familias. Sirve para revisar lo que pasó, no detecta copias. Conviene además saber que:
+  - Se graba solo la imagen del escritorio virtual, desde que cada persona confirma el aviso hasta que acaba su examen, se conecte o no. No hay cámara, micrófono, sonido ni registro de teclas. El puntero del ratón no sale.
+  - La ven solo quien puso el examen, gestión de su categoría y administración. Otro docente del grupo lleva el examen, pero no ve los vídeos. Abrirla, descargarla, conservarla y borrarla queda en «Actividad».
+  - Se borra sola a los 30 días (de 1 a 90, en «Exámenes», «Grabaciones»), salvo que se conserve con un motivo. También se borra con el examen o con la cuenta. Lo ya descargado queda fuera de Pupitre.
+  - **No entra en las copias de seguridad.** Los vídeos están en `datos/videos`, con nombres al azar y sin cifrar: quien administre el servidor puede leerlos.
+  - Necesita el paquete `ffmpeg` en el servidor. Sin él, la opción sale desactivada.
+  - No se puede grabar con Escritorio remoto ni con enlace directo. Con el programa de escritorio y varias pantallas, solo se graba la primera, y el aviso va en el título de la ventana.
+  - Si el portal se reinicia se pierden unos segundos, que quedan marcados. Si se acaba el sitio reservado (20 GB de fábrica) o quedan menos de 5 GB libres, deja de grabar y avisa.
+  - Se graban como mucho 32 pantallas a la vez (de 1 a 200, en «Exámenes», «Grabaciones»), y no se empieza otra si queda menos de 1 GB de memoria. El examen sigue, y el docente ve a quién no se está grabando. Quien espera empieza a grabarse en cuanto hay hueco.
 - La persona que usa un escritorio es administradora dentro de él.
+
+### Cuánto gasta grabar
+
+Medido en este servidor (Ryzen 7 7700X, 16 hilos) con pantallas de 1280 × 751 en las que alguien escribe, lee y abre ventanas, un minuto por prueba. «Procesador» es la parte de **un** hilo que gasta cada escritorio, entre portal y ffmpeg.
+
+| Escritorios | Imágenes por segundo | Procesador | Memoria de cada uno | Disco por hora de cada uno |
+|---|---|---|---|---|
+| 1 | 1 | 1,2 % | 75 MB | 37 MB |
+| 2 | 1 | 0,9 % | 64 MB | 29 MB |
+| 4 | 1 | 1,3 % | 57 MB | 31 MB |
+| 1 | 2 | 1,8 % | 74 MB | 32 MB |
+| 2 | 2 | 1,4 % | 63 MB | 28 MB |
+| 4 | 2 | 1,2 % | 57 MB | 27 MB |
+
+**Estimado, no medido:** una clase de 16 serían un 20 % de un hilo, alrededor de 1 GB de memoria y medio GB de disco por hora. Una pantalla quieta casi no gasta, y un vídeo a pantalla completa gasta bastante más. ffmpeg corre con la prioridad más baja: si el servidor va justo se graban menos imágenes, y se dice en el panel.
+
+Se compararon VP8, VP9, H.264 y AV1 con las mismas imágenes. VP8 se lee igual que VP9 y gasta el mismo procesador, con unos 50 MB menos de memoria por escritorio a cambio de un 60 % más de disco. `pruebas/medir_grabacion.py` repite las medidas.
 
 ## Red
 
 Los escritorios salen a internet, pero no llegan a la red local, al servidor ni entre ellos. Lo comprueba `pruebas/real_motor.py`.
 
+En la tarjeta de internet cada escritorio solo puede usar la dirección que le da el servidor: una puesta a mano ahí no funciona (en las redes de prácticas, sí). El filtro que lo impide lleva en el nombre la huella de sus reglas y nunca se cambia: al actualizar, los escritorios en marcha siguen con el suyo hasta que se paran, y el viejo se quita al iniciar el portal cuando no lo usa nadie. Para volver atrás, añade `Environment=VDI_ATAR_IP=0` a `vdi-portal.service` y reinicia el portal; vale para lo que se inicie desde entonces.
+
 Dos cosas viajan sin cifrar aunque actives HTTPS: la pantalla por SPICE (puerto 8098; su entrada sí es de un solo uso) y las redes de prácticas dentro del servidor. RDP (8099) cifra por su cuenta. Los dos puertos están en `~/vdi/portal.conf`: ponlos a 0 para cerrarlos.
+
+## Entradas
+
+Tres formas de llegar a un escritorio sin abrir su pantalla. SSH y webs vienen apagadas: se activan en «SSH y webs», donde también se elige qué grupos las usan además del profesorado. Sus puertos escuchan en la misma dirección que el portal.
+
+| Variable en `~/vdi/portal.conf` | Para qué |
+|---|---|
+| `VDI_PUERTO_SSH=8100` | Entrada por SSH |
+| `VDI_PUERTOS_WEB=8200-8279` | Una web de un escritorio en cada puerto |
+| `VDI_WEB_NOMBRE=*.webs-micentro.cat` | Opcional: otro nombre para esas webs. Con `*.`, uno distinto para cada una |
+
+En una instalación anterior hay que añadirlas a mano. Son para la red del centro: no las abras a internet.
+
+**SSH.** Cada persona pone su clave pública en «Mi cuenta». En el menú del escritorio, «Entrar por SSH» da las órdenes listas para copiar: terminal, scp, sftp y túneles, que solo llegan a ese escritorio. El portal no guarda ninguna contraseña de la máquina: con el agente QEMU arranca dentro un servidor SSH aparte, que solo escucha en una tarjeta interna y solo admite una clave que vive en la memoria del portal. Hace falta `openssh-server` y `qemu-guest-agent` en la máquina, que ya van en la plantilla de fábrica. Se comprueba el permiso en cada entrada y cada pocos segundos, y se corta al parar la clase, quitar la clave, cerrar la cuenta o parar el escritorio. En «Actividad» queda quién entra y dónde, no lo que escribe.
+
+**Webs.** «Ver mi web» enseña los puertos que escuchan. En «Entrar en la clase», el profesorado tiene la web y la orden de SSH de cada persona, el CSV para repartir y el permiso para que la clase vea las webs de sus compañeros. Esa dirección se puede guardar: pide la sesión y comprueba el permiso cada vez.
+
+Esas webs las escribe el alumnado, así que se tratan como hostiles. Cada una va en su puerto, se entra con un billete de un solo uso y nunca recibe la sesión del portal. Aun así, **con el mismo nombre de servidor el navegador las considera del mismo sitio.** Queda esto:
+
+- Una web puede borrar la galleta de sesión del portal o cambiarla por otra. El portal lo nota y pregunta «¿Eres tú?» en vez de seguir con la cuenta de otra persona, pero obliga a entrar de nuevo.
+- Las galletas que una web deja leer a su JavaScript las ven también las webs de otras personas. Las `HttpOnly` no: se quedan en el portal.
+- Puede imitar la pantalla de entrada. Por eso se avisa antes de abrir una web ajena.
+
+Un nombre con `*.` evita lo segundo. Lo primero solo lo evita un nombre de **otro dominio**: desde `webs.micentro.cat` se pueden poner galletas para todo `micentro.cat`, también para el portal. El nombre tiene que llevar a este servidor y, con HTTPS, estar en el certificado.
+
+**Escritorio remoto en el navegador.** Donde esté permitido el Escritorio remoto (RDP), aparece en las formas de abrirlo. Con Windows pide la cuenta de la máquina antes de entrar (NLA); con xrdp la pide la propia máquina en su pantalla. La contraseña pasa por el portal sin guardarse. Entre el navegador y el portal va tan protegida como el resto: activa HTTPS. En Linux, instala `xrdp`, `xorgxrdp` y `xauth`, y si esa persona ya tiene la sesión abierta en la pantalla, pon `exec dbus-run-session startxfce4` en su `~/.xsession`.
+
+Los escritorios que estuvieran en marcha antes de activarlo hay que pararlos y volver a iniciarlos. La tarjeta interna usa 10.0.2.0/24: no uses ese rango en una red de prácticas de esos escritorios.
 
 ## En el servidor
 
@@ -54,18 +125,50 @@ Dos cosas viajan sin cifrar aunque actives HTTPS: la pantalla por SPICE (puerto 
 | Programa, datos y descargas | `~/vdi` |
 | Servicio, sin root | `systemctl --user status vdi-portal` |
 | Discos | almacén de libvirt `vdi` |
-| Red y filtro | red `vdi` (10.77.0.0/24, `vdi0`) y filtro `vdi-alumno` |
+| Red y filtro | red `vdi` (10.77.0.0/24, `vdi0`) y filtro `vdi-alumno-…` |
 
-- Actualizar: copiar los archivos a `~/vdi/portal` y ejecutar `bash ~/vdi/portal/instalar.sh`. La dirección, los puertos y la memoria están en `~/vdi/portal.conf` y no se tocan. No corta los escritorios en marcha, pero para tener sonido, SPICE o RDP hay que pararlos y volver a iniciarlos.
+- **Actualizar:** deja la versión nueva en el servidor, en una carpeta o en su `.tar.gz` o `.zip`, y ejecuta `bash ~/vdi/portal/actualizar.sh <carpeta o archivo>`. Está más abajo.
+- La dirección, los puertos y la memoria están en `~/vdi/portal.conf` y no se tocan al actualizar. Para tener sonido, SPICE o RDP en un escritorio que ya estaba en marcha hay que pararlo y volver a iniciarlo.
 - Plantilla de fábrica: `bash plantilla/construir.sh` la rehace. Una versión nueva cambia de nombre en `vdi/web.py` e `instalar.sh`; cada escritorio sigue con la suya hasta que se restaura.
 - Copias: `cd ~/vdi/portal && ~/vdi/venv/bin/python -m vdi.copias listar|comprobar|restaurar <carpeta>`. Restaurar exige un portal parado y sin cuentas. Contienen los archivos y las cuentas de todo el mundo, sin cifrar: guárdalas en un sitio de confianza.
 - Quitar todo: `bash ~/vdi/portal/desinstalar.sh --borrar-todo`.
+
+### Actualizar y volver atrás
+
+`actualizar.sh` no apaga ningún escritorio: el portal está cerrado unos segundos. Por este orden:
+
+1. Mira que la versión nueva está entera, que hay sitio y que nadie tiene una pantalla abierta. Si la hay, pregunta.
+2. Ensaya la versión nueva con una copia de tus datos. Si falla, no cambia nada.
+3. Guarda el programa y la base de datos, cambia y arranca.
+4. Comprueba que el portal contesta y que siguen en marcha los mismos escritorios. Si algo va mal, vuelve solo a la versión de antes con sus datos.
+
+```sh
+bash ~/vdi/portal/actualizar.sh ~/Descargas/pupitre.tar.gz
+bash ~/vdi/portal/actualizar.sh --volver      # a la anterior
+bash ~/vdi/portal/actualizar.sh --lista       # las guardadas y lo que se ha hecho
+```
+
+- Se guardan las tres últimas en `~/vdi/versiones`. Contienen las cuentas y las contraseñas cifradas: son privadas, como los datos.
+- Al volver a mano se conserva lo creado después, si las dos versiones entienden los mismos datos. Si no, dice qué se perdería y pide permiso.
+- Si se corta la luz a la mitad, vuelve a ejecutar `actualizar.sh`: deshace lo que quedó a medias.
+- La versión puesta se ve en «Servidor». El portal no busca versiones por internet.
+- La primera vez, desde una versión sin número, ejecuta el `actualizar.sh` de la carpeta nueva.
+- Un portal antiguo no abre los datos de uno más nuevo, y dos portales no pueden usar los mismos datos a la vez: el segundo sale con un error.
+
+### Avisos, comprobación diaria y copias en otro equipo
+
+- **Avisos por correo.** Configura el correo en «Acceso» y marca quién los recibe en «Servidor». Avisa si se llena el disco, falla o falta una copia, caduca el certificado, un escritorio queda en error o en pausa, falla la comprobación diaria o una copia no se puede recuperar. Un correo al empezar, otro al arreglarse y, como mucho, un resumen al día. No llevan nombres de personas ni de escritorios.
+- **Comprobación diaria.** A las 6:30, o a la hora que elijas en «Servidor», crea un escritorio pequeño, lo enciende, mira que da imagen y lo borra. Si no sobra memoria lo deja para luego, y si alguien enciende un escritorio se aparta.
+- **Una copia que se prueba.** Una vez por semana, después de la comprobación diaria, recupera un escritorio de la última copia en una máquina aparte y sin red, mira que arranca y lo borra. El escritorio de verdad no se toca. También está el botón «Probar la última copia». Los de Windows no se prueban: de esos, «Comprobar» solo relee los archivos.
+- **Copias en un NAS o en otro disco.** «Copias de seguridad», «Guardarlas en otro equipo» da las órdenes exactas y prueba la carpeta. El portal deja en ella un archivo de señal: si el NAS se desconecta, la copia falla y avisa, en lugar de llenar el disco del servidor.
+- Un escritorio marcado como servidor que se para solo vuelve a iniciarse al minuto, hasta 5 veces al día.
+- Si libvirt deja de contestar, el portal sigue abierto y las acciones fallan a los 30 segundos con un aviso.
 
 ## Acceso
 
 Todo se configura en «Acceso», salvo el cifrado, que se pone en el servidor.
 
-**Cifrar el portal (HTTPS).** Desactivado por defecto. Con `systemctl --user edit vdi-portal` y luego `systemctl --user restart vdi-portal`:
+**Cifrar el portal (HTTPS).** El instalador lo pregunta la primera vez (sin terminal, `VDI_TLS=propio bash instalar.sh`). Si dijiste que sí, `VDI_TLS` está en `~/vdi/portal.conf`: añade ahí `VDI_NOMBRES` si se entra por un nombre, y reinicia el servicio. Lo que pone ese archivo manda sobre lo de abajo. Para activarlo después, con `systemctl --user edit vdi-portal` y luego `systemctl --user restart vdi-portal`:
 
 ```ini
 [Service]
@@ -83,9 +186,19 @@ Con autoridad propia, cada equipo tiene que confiar en ella: se descarga en `/ra
 
 **Entrar con otra cuenta.** LDAP o Active Directory, Google, OpenID Connect y SAML 2.0. Pon antes la dirección del portal. Las contraseñas y secretos se guardan en `~/vdi/datos/secretos.json`, legible solo por la cuenta del servicio; no están en la base de datos ni salen por la API. Administración puede entrar siempre con su contraseña del portal.
 
+- **Tipo de cuenta máximo.** Lo más que puede dar cada forma de entrar, aunque una regla se equivoque. De fábrica, docente. Las que ya tenías siguen como estaban: revísalas.
+- **Salir también de allí.** Con SAML, si esa web lo admite, salir del portal cierra también su sesión. Conviene en ordenadores compartidos.
+- **Cambiar de forma de entrar.** Marca «Preguntar a las cuentas nuevas si ya tenían otra aquí»: con el usuario y la contraseña de antes, cada persona se trae sus escritorios y su cuenta de antes queda desactivada. En Acceso, «Paso de una cuenta a otra» dice quién falta y anula códigos.
+
+**Sesiones.** Hay que volver a entrar cada 12 horas, y la sesión se cierra tras 2 horas sin tocar nada. Antes avisa, los escritorios no se paran y al entrar se vuelve a la misma pantalla. Se cambia en Acceso.
+
+**Contraseñas.** Las normas se ponen por categoría y, si hace falta, por tipo de cuenta, en Personas > Categorías y cuotas. De fábrica, diez caracteres, sin caducidad. Para que alguien, un grupo o todo el mundo elija otra, usa «Pedir que cambien la contraseña»: entran con la que tienen y la cambian, sin repartir temporales.
+
+**Correo obligatorio.** Desactivado de fábrica. Se pide por tipo de cuenta, nunca a administración, con siete días para ponerlo. Si el correo del centro falla, nadie se queda fuera.
+
 **Si nadie de administración puede entrar:** `cd ~/vdi/portal && VDI_DATOS=~/vdi/datos ~/vdi/venv/bin/python -m vdi.rescate <usuario>` da una contraseña temporal.
 
-**API.** Cada docente crea sus claves en «API», donde está también la lista de peticiones. Cada clave lleva un permiso, que comprueba el servidor: «Solo mirar», «Asistente» (lo propio, sin borrar; lo del alumnado, mirar y encender) o «Todo» (lo mismo que su cuenta; así son las creadas antes de que hubiera permisos). En Actividad se ve qué se hizo con una clave y con cuál.
+**API.** Cada docente crea sus claves en «API», donde está también la lista de peticiones. Cada clave lleva un permiso, que comprueba el servidor: «Solo mirar», «Asistente» (lo propio, sin borrar; lo del alumnado, mirar y encender) o «Todo» (lo mismo que su cuenta; así son las creadas antes de que hubiera permisos). En Actividad se ve qué se hizo con una clave y con cuál. «Descargar en OpenAPI» da la misma lista para otras herramientas; dice los nombres de los datos, no sus tipos. Si un programa crea la clave sin decir el permiso, nace en «Solo mirar». Quien entra con una cuenta externa tiene que haber entrado hace menos de diez minutos para crear claves, vincular cuentas o llevarse sus cosas a otra.
 
 ## Conectar un asistente de IA
 
@@ -162,6 +275,29 @@ Las cuentas que llegan de Moodle son de alumnado o docentes de la categoría ele
 
 El plugin de Moodle para entregar la máquina en una tarea se conecta aparte: menú de la conexión, «Plugin de entregas».
 
+## Ayuda
+
+Cada página es un archivo de texto en `ayuda/<idioma>/<página>.txt`. Se lee al arrancar el portal.
+
+```
+titulo: Entrar y abrir mi escritorio
+para: alumno
+orden: 1
+pantallas: inicio
+palabras: no puedo entrar; no me deja; contraseña
+consigue: Tener delante tu ordenador de clase.
+
+1. En {inicio}, pulsa [Abrir] o [Más opciones|menu].
+
+Si falla
+- No arranca: mira @lento.
+```
+
+- `para` es el tipo de cuenta que la ve, y los que pueden más. Con otros detrás (`docente admin`), a esos también les sale entre las suyas. `pantallas` son las secciones cuyo «?» la abre. `palabras` son las que diría la gente al buscar, separadas por punto y coma.
+- `[Botón]` nombra algo de la pantalla tal como está escrito. Si solo se ve un dibujo, se añade su nombre en `web/dibujos.js`: `[Mirar|ojo]`. `{sección}` y `@página` son enlaces. Una orden va entre comillas invertidas.
+- **Al cambiar el nombre de un botón o de una sección**, `pruebas/test_manual.py` falla y dice qué página lo nombra.
+- **Para traducir**, copia `ayuda/es` a `ayuda/ca`, por ejemplo. Lo que falte sale en español. Las etiquetas entre corchetes se dejan como estén en la interfaz.
+
 ## Pruebas
 
 ```sh
@@ -183,8 +319,10 @@ bash pruebas/instancia.sh quitar prueba
 
 | Prueba | Qué comprueba |
 |---|---|
-| `real_menu` | Las 24 secciones en ordenador y móvil, claro y oscuro |
+| `real_menu` | Todas las secciones en ordenador y móvil, claro y oscuro |
+| `real_manual` | Sigue la ayuda paso a paso con los tres tipos de cuenta y comprueba que cada botón que nombra está en la pantalla. Su instancia, en la cabecera |
 | `real_navegador`, `real_personas` | Uso diario, cuentas, grupos y cuotas |
+| `real_cuentas` | Sesiones, normas de contraseña, cuotas, correo obligatorio, mudanzas y salida SAML, con proveedores y correo simulados |
 | `real_acceso`, `real_https` | Directorios, claves, avisos y cifrado |
 | `real_almacenaje_web` | Papelera, puntos y copias desde el navegador |
 | `real_equipos`, `real_equipos_web` | Medios, equipos y apagado automático. Necesitan `ISO=`, que se crea con `python3 pruebas/iso_minima.py <carpeta>` |
@@ -192,13 +330,22 @@ bash pruebas/instancia.sh quitar prueba
 | `real_practicas` | Una práctica entera: probarla, repartirla, corregir a dos personas y publicar. Con `RAM=3072 PAPELERA=no` |
 | `real_entregas_web` | Pedir, entregar, abrir y devolver una máquina |
 | `real_lti` | Moodle de pruebas en el mismo equipo: conectar, enlazar, entrar, notas y entregas del plugin. Su instancia, en la cabecera |
+| `real_moodle_plugin` | «Pupitre Aula» con un Pupitre de verdad: el docente pide una máquina, el alumno la entrega, el docente abre la copia y la nota le llega. Necesita el Moodle de pruebas de `moodle/`; su entorno, en la cabecera |
+| `real_examen` | Examen con dos alumnos: red, portapapeles, tiempo extra, reinicio del portal a mitad y punto final |
+| `real_examen_video` | Grabación con dos alumnos: aviso, cortes, reinicio, reproductor, permisos y borrado |
 | `real_visores` | Sonido, SPICE, RDP y enlaces |
+| `real_actualizar` | Actualizar, versiones rotas que vuelven solas, corte a la mitad y volver a mano, con un escritorio en marcha. Crea su propia carpeta y su servicio |
+| `real_servidor` | Avisos por correo, comprobación diaria con una máquina y con un fallo provocado, y copias en una carpeta que se desconecta. Con `RAM=2048 PAPELERA=no` |
+| `real_windows_rdp` | Escritorio remoto en el navegador contra un Windows de verdad |
+| `real_caida` | Un escritorio marcado como servidor vuelve solo tras caerse |
+| `real_libvirt` | El portal no se queda mudo si libvirt deja de contestar |
+| `real_entradas` | SSH, scp, túneles y cortes; la web de un escritorio y los ataques de una web hostil en un navegador; Escritorio remoto en el navegador. Su instancia, en la cabecera |
 | `real_asistente` | El servidor MCP con un cliente sin modelo: clase, órdenes, pantalla, puntos, tarea y lo que no se permite. Su entorno, en la cabecera |
 
-`pruebas/real_acceso.py` y `pruebas/real_https.py` llevan al principio cómo crear su instancia.
+`pruebas/real_cuentas.py`, `pruebas/real_acceso.py` y `pruebas/real_https.py` llevan al principio cómo crear su instancia.
 
 Las de navegador necesitan Playwright en `~/vdi/venv-pruebas`; ese entorno se borra al acabar.
 
 ## De terceros
 
-noVNC 1.7.0 (MPL-2.0; lo baja `instalar.sh` a `web/novnc` y no se guarda en este repositorio), Montserrat (OFL 1.1). Sus licencias están junto a los archivos. El arranque UEFI usa el OVMF de Ubuntu (edk2, BSD-2-Clause-Patent; licencia en `/usr/share/doc/ovmf-generic/copyright`), al que `vdi/firmware.py` cambia solo el logotipo en el propio servidor. El código de la interfaz está escrito desde cero.
+noVNC 1.7.0 (MPL-2.0) e IronRDP para la web 0.9.0 (MIT o Apache-2.0, de Devolutions): los baja `instalar.sh` a `web/novnc` y `web/ironrdp`, comprueba su suma y no se guardan en este repositorio. asyncssh 2.25.0 (EPL-2.0 o GPL-2.0-or-later), desde PyPI. El portapapeles y los pases de un solo uso del escritorio remoto en el navegador (`web/rdp.js`, `vdi/rdp_web.py`) adaptan código del autor, de su proyecto VortexVDI. Montserrat (OFL 1.1). Sus licencias están junto a los archivos. El arranque UEFI usa el OVMF de Ubuntu (edk2, BSD-2-Clause-Patent; licencia en `/usr/share/doc/ovmf-generic/copyright`), al que `vdi/firmware.py` cambia solo el logotipo en el propio servidor. El código de la interfaz está escrito desde cero.

@@ -8,7 +8,7 @@ export const alMenos = (rol) => !!yo && ROLES.indexOf(yo.rol) >= ROLES.indexOf(r
 
 // Puntos de enganche. Cada parte añade lo suyo con push; el núcleo los recorre al pintar.
 export const ganchos = {
-  vistas: [],     // { id, titulo, icono, rol, seccion: "" | "Docencia" | "Gestión" | "Cuenta", orden, ver: () => nodos, al_entrar? }
+  vistas: [],     // { id, titulo, icono, rol, seccion: "" | "Docencia" | "Gestión" | "Cuenta", orden, ver: () => nodos, al_entrar?, si?: () => ¿se enseña? }
   opciones: [],   // (e) => [[texto, hacer, peligro?]]   menú «Más opciones» de un escritorio
   abrir: [],      // (e) => [[texto, hacer]]             otras formas de abrirlo, junto a «Abrir»
   principal: [],  // (e) => [hacer]                      qué hace «Abrir» si no es ir a la consola; vacío = la consola
@@ -17,13 +17,16 @@ export const ganchos = {
   campos: [],     // (para) => [campo]                   más campos en «nuevo» o «clase»; llegan a Parte.al_crear(…, datos)
   altas: [],      // () => nodos                         botones a la derecha de la barra de «Escritorios»
   encima: [],     // () => nodos                         avisos sobre cualquier vista
+  servidor: [],   // () => nodos                         apartados de «Servidor», debajo de las cifras
   api: [],        // () => nodos                         apartados en la vista «API»
   plantilla: [],  // (p) => [[texto, hacer, peligro?]]   menú de una plantilla
   persona: [],    // (p) => [[texto, hacer, peligro?]]   menú de una cuenta
   cuenta: [],     // () => nodos                         apartados de «Mi cuenta»
   puerta: [],     // async (respuesta de /api/yo) => true si ha pintado otra página en lugar de la entrada o del portal
   entrada: [],    // async () => nodos                   debajo del formulario de entrada
+  salir: [],      // () => void                          al pulsar «Salir», cuando la sesión ya está cerrada
   acceso: [],     // () => nodos                         apartados de «Acceso»
+  titulo: [],     // () => nodos                         al final del título de cada vista
   datos: [],      // () => void                          tras cada actualización del estado
 };
 export const junta = (g, ...a) => ganchos[g].flatMap((f) => f(...a) || []);
@@ -31,6 +34,7 @@ let alRefrescar = async () => {}, alPintar = () => {}, alCaducar = () => {};
 export const conectar = (x) => { alRefrescar = x.refrescar; alPintar = x.pintar; alCaducar = x.caducar; };
 export const refrescar = () => alRefrescar();
 export const reiniciar = () => alCaducar();     // vuelve a preguntar quién eres y pinta lo que toque
+export async function salir() { const d = await api("salir", "POST").catch(() => ({})); sesion.poner("-"); yo = null; junta("salir"); if (d.ir) location.href = d.ir; else await alCaducar(); }
 export const pintar = (forzar = true) => alPintar(forzar);
 // Todo el texto entra como nodo de texto: nada de lo que escriba un usuario se interpreta como HTML.
 export function h(etiqueta, props = {}, ...hijos) {
@@ -65,6 +69,13 @@ export function avisar(texto, mal = false) {
   alFrente(); avisos.append(e); alFrente();
 }
 export const verErrores = () => { avisos.querySelectorAll(".mal").forEach((x) => x.remove()); const d = dialogo("Últimos errores", h("div", { class: "previa" }, errores.map(([t, x]) => h("p", { class: "nota mal" }, h("strong", {}, t.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })), " ", x))), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar"))); };
+// Señal de la sesión que abrió esta página. Otra web servida desde la misma máquina puede plantar una galleta, pero no llega aquí: ver ficha_de en web.py.
+export const sesion = { get ver() { try { return localStorage.getItem("marca") || ""; } catch { return ""; } }, poner(x) { try { localStorage.setItem("marca", x); } catch { /* sin almacenamiento, no se comprueba */ } },
+  get quien() { try { return localStorage.getItem("quien"); } catch { return null; } }, recordar(x) { try { localStorage.setItem("quien", x); } catch { /* se preguntará */ } } };
+// Se pone aquí, y no en cada petición, para que también la lleven las subidas y descargas que cada parte hace por su cuenta.
+const pedirWeb = window.fetch.bind(window), enviarWeb = XMLHttpRequest.prototype.send;
+window.fetch = (ruta, o = {}) => pedirWeb(ruta, sesion.ver && typeof ruta === "string" && ruta.startsWith("/api/") ? { ...o, headers: { ...o.headers, "X-Pupitre-Sesion": sesion.ver } } : o);
+XMLHttpRequest.prototype.send = function (cuerpo) { if (sesion.ver) this.setRequestHeader("X-Pupitre-Sesion", sesion.ver); return enviarWeb.call(this, cuerpo); };
 export async function api(ruta, metodo = "GET", cuerpo) {
   let r;
   try {
@@ -75,6 +86,7 @@ export async function api(ruta, metodo = "GET", cuerpo) {
     if ((r.status === 401 || d.pendiente) && yo) { yo = null; alCaducar(); }
     throw new Error(d.error || "No se ha podido completar.");
   }
+  if (d.marca) sesion.poner(d.marca);
   return d;
 }
 export async function intentar(f, bien) {
@@ -93,7 +105,10 @@ export function repetida(d, a, b) { if (d[a] !== d[b]) throw new Error("Las dos 
 
 // Formularios: campo = [nombre, etiqueta, props o lista de opciones]
 export function campo([nombre, etiqueta, p = {}]) {
-  if (p.type === "checkbox") return h("label", { class: "casilla" }, h("input", { name: nombre, type: "checkbox", checked: p.checked }), etiqueta);
+  if (p.type === "checkbox") {
+    const c = h("input", { name: nombre, type: "checkbox", checked: p.checked, "aria-describedby": p.ayuda ? `c-${nombre}-a` : null }), l = h("label", { class: "casilla" }, c, etiqueta);
+    return p.ayuda ? h("div", {}, l, h("div", { class: "tenue", id: `c-${nombre}-a` }, p.ayuda)) : l;
+  }
   const id = "c-" + nombre;
   const control = p.opciones ? h("select", { id, name: nombre }, p.opciones.map(([v, t]) => h("option", { value: v, selected: v === p.value }, t)))
     : p.filas ? h("textarea", { id, name: nombre, rows: p.filas, placeholder: p.placeholder, required: true })
@@ -172,7 +187,7 @@ export const equipo = (v = {}) => [[["ram", "Memoria", { opciones: datos.rams.ma
 export const numeros = (d) => ({ ...d, ram: +d.ram, cpu: +d.cpu });
 
 // Piezas visuales
-export const cinta = (t, sub) => h("header", { class: "cinta" }, h("h1", {}, t), adorno(), h("p", {}, sub));
+export const cinta = (t, sub) => h("header", { class: "cinta" }, h("h1", {}, t), adorno(), h("p", {}, sub), junta("titulo"));
 export const boton = (ico, texto, clase, onclick, mas = {}) => h("button", { class: clase, onclick, ...mas }, icono(ico), texto);
 export const redondo = (i, texto, onclick) => h("button", { class: "redondo", "aria-label": texto, title: texto, onclick }, icono(i));
 export const cuando = (x) => x ? new Date(x * 1000).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "Nunca";

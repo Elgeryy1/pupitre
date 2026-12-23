@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<XMLDB PATH="mod/assign/submission/pupitre/db" VERSION="20261222" COMMENT="XMLDB file for the submission plugin that hands in virtual machines"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="../../../../../lib/xmldb/xmldb.xsd"
+>
+  <TABLES>
+    <TABLE NAME="assignsubmission_pupitre" COMMENT="Machine handed in with each submission. The machine itself is in Pupitre.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="assignment" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="submission" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Owner of the desktop: in a team, whoever handed it in."/>
+        <FIELD NAME="desktopid" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false" COMMENT="Desktop chosen, in Pupitre."/>
+        <FIELD NAME="desktopname" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="status" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="chosen" SEQUENCE="false" COMMENT="chosen, waiting, freezing, frozen or failed: how the last request is doing."/>
+        <FIELD NAME="message" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Why it failed."/>
+        <FIELD NAME="requestid" TYPE="char" LENGTH="36" NOTNULL="true" SEQUENCE="false" COMMENT="Identifier that Moodle gave to the last request."/>
+        <FIELD NAME="timerequested" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timechecked" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Last time that Pupitre was asked."/>
+        <FIELD NAME="connection" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false" COMMENT="Connection with Pupitre through which the machine was stored."/>
+        <FIELD NAME="deliveryid" TYPE="char" LENGTH="36" NOTNULL="true" SEQUENCE="false" COMMENT="Request that ended up being the stored machine."/>
+        <FIELD NAME="deliveryname" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false" COMMENT="Name of the desktop when it was stored."/>
+        <FIELD NAME="timedelivered" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="When the stored machine was handed in."/>
+        <FIELD NAME="timefrozen" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="When its disk stopped changing."/>
+        <FIELD NAME="timeexpires" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="When Pupitre said that it would delete it. 0 if it did not say."/>
+        <FIELD NAME="filesize" TYPE="int" LENGTH="18" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="hash" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="assignment" TYPE="foreign" FIELDS="assignment" REFTABLE="assign" REFFIELDS="id"/>
+        <KEY NAME="submission" TYPE="foreign-unique" FIELDS="submission" REFTABLE="assign_submission" REFFIELDS="id"/>
+        <KEY NAME="userid" TYPE="foreign" FIELDS="userid" REFTABLE="user" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="status" UNIQUE="false" FIELDS="status, timechecked"/>
+        <INDEX NAME="deliveryid" UNIQUE="false" FIELDS="deliveryid"/>
+        <INDEX NAME="requestid" UNIQUE="false" FIELDS="requestid"/>
+      </INDEXES>
+    </TABLE>
+  </TABLES>
+</XMLDB>

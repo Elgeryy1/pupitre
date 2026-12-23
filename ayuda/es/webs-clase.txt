@@ -1,0 +1,13 @@
+titulo: Ver las webs de tu grupo
+para: alumno
+orden: 21
+pantallas: webs
+palabras: web ajena; otras webs; ver webs
+consigue: Ver lo que han hecho otras personas de tu grupo.
+
+1. Entra en {webs}. Solo sale cuando tu docente lo permite.
+2. Pulsa [Ver su web]. Se abre en otra pestaña.
+
+Si falla
+- Su escritorio está parado: espera a que lo inicie.
+- No sale nada: su servidor web no está en marcha.

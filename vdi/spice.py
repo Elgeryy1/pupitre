@@ -9,7 +9,7 @@ from . import vnc
 
 log = logging.getLogger("vdi")
 MAGIA, CAP_MINI, TOPE = b"REDQ", 1 << 3, 2**24
-PRINCIPAL, ENTRADAS, USB = 1, 3, 9
+PRINCIPAL, ENTRADAS, SONIDO, MICRO, USB = 1, 3, 5, 6, 9
 # Mensajes del canal principal
 INIT, AGENTE_DATOS, AGENTE_FICHAS = 103, 109, 110
 C_AGENTE = (106, 107, 108)                              # empezar, datos, fichas
@@ -134,8 +134,8 @@ def suelta(t):
 
 
 class Agente:
-    def __init__(self, abrir_rfb, al_medir=None):
-        self.abrir_rfb, self.al_medir = abrir_rfb, al_medir
+    def __init__(self, abrir_rfb, al_medir=None, comparte=lambda: True):
+        self.abrir_rfb, self.al_medir, self.comparte = abrir_rfb, al_medir, comparte       # comparte(): ¿se une ahora el portapapeles?
         self.x = self.ce = None
         self.resto, self.saltar, self.tiene, self.vivo = bytearray(), 0, False, False
 
@@ -176,7 +176,7 @@ class Agente:
             elif tipo == 106:
                 self.vivo = True
                 self._mandar(CAPACIDADES, struct.pack("<II", 1, SABE))
-                if self.tiene:
+                if self.tiene and self.comparte():
                     self._mandar(TENGO, struct.pack("<II", 0, UTF8))
             elif tipo == 107 and self.vivo:
                 self.ce.write(struct.pack("<HII", AGENTE_FICHAS, 4, 1))
@@ -216,7 +216,7 @@ class Agente:
             if pide and self.al_medir:
                 self.al_medir(pide)
             self._mandar(RESPUESTA, struct.pack("<II", MONITORES, 1))
-        elif not self.x or tipo not in (TENGO, DAME, PORTAPAPELES) or d[:1] != b"\0":      # solo el portapapeles normal
+        elif not self.x or tipo not in (TENGO, DAME, PORTAPAPELES) or d[:1] != b"\0" or not self.comparte():      # solo el portapapeles normal
             return
         elif tipo == TENGO:
             if UTF8 in struct.unpack_from(f"<{(len(d) - 4) // 4}I", d, 4):
@@ -233,6 +233,9 @@ class Agente:
             async for que, dato in self.x.sucesos():
                 if que == "hay":
                     self.tiene = dato
+                if not self.comparte():
+                    continue
+                if que == "hay":
                     if self.vivo:
                         self._mandar(TENGO if dato else SUELTO, struct.pack("<II", 0, UTF8) if dato else bytes(4))
                 elif que == "piden" and self.vivo:

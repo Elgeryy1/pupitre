@@ -54,6 +54,17 @@ class Datos(Base):
             self.m.vivos.discard(self.p.a.escritorio(i)["uuid"]); await self.p.s.conciliar(); await asyncio.sleep(.3)
             self.assertEqual((self.p.a.escritorio(i) or {}).get("estado"), "papelera" if caida else None); self.assertFalse(self.p.s.tras_caida)
 
+    async def test_un_temporal_que_se_cae_va_a_la_papelera(self):
+        a = self.cuenta("ana"); self.p.s.tras_caida = False
+        for final, queda in ((False, "papelera"), (True, None)):
+            i = await self.crear(a, ram=1024, encender=True, temporal=True); await self.hasta(i, "listo"); u = self.p.a.escritorio(i)["uuid"]
+            self.m.finales = {u: final}; self.m.vivos.discard(u); await self.p.s.conciliar(); await asyncio.sleep(.3)
+            self.assertEqual((self.p.a.escritorio(i) or {}).get("estado"), queda)
+        i = await self.crear(a, ram=1024, encender=True, temporal=True); await self.hasta(i, "listo"); u = self.p.a.escritorio(i)["uuid"]
+        self.m.finales = {u: None}; self.m.vivos.discard(u); await self.p.s.conciliar(); await asyncio.sleep(.3)
+        self.assertEqual(self.p.a.escritorio(i)["estado"], "apagado")          # aún no se sabe: espera al aviso
+        await asyncio.sleep(2.2); self.assertEqual(self.p.a.escritorio(i)["estado"], "papelera")
+
     async def test_insiste_si_el_sistema_no_atiende_al_apagado(self):
         a = self.cuenta("ana"); i = await self.crear(a, ram=1024, encender=True)
         await self.hasta(i, "listo"); e, veces, reloj = self.p.a.escritorio(i), [], [100.0]
@@ -183,7 +194,7 @@ class Permisos(Base):
         self.assertLess(sum(s == 401 for s, _ in r), 10); self.assertFalse(self.p.probando)
 
     async def test_clave_de_api_no_crea_quien_mande(self):
-        ficha = (await self.bien(self.admin, "acceso/claves", dict(nombre="x", dias=30, clave=CLAVE))).get("clave")
+        ficha = (await self.bien(self.admin, "acceso/claves", dict(nombre="x", dias=30, permiso="todo", clave=CLAVE))).get("clave")
         self.assertTrue(ficha); c = await self.cliente(); cab = {"Authorization": "Bearer " + ficha}
 
         async def pide(ruta, d):
@@ -270,10 +281,18 @@ class Sueltas(unittest.IsolatedAsyncioTestCase):
     def test_tramas_minimas_no_ocupan_el_conmutador(self):
         c = conmutador.Conmutador(0); self.addCleanup(c.s.close)
         c.poner({"redes": [{"id": 1, "falsear": False}], "tarjetas": [{"puerto": 5, "red": 1, "mac": "52:54:00:00:00:01", "mbps": 1000}]})
-        t = c.tarjetas[5]
-        with mock.patch.object(c, "pasa", return_value=False) as p:
+        t = c.tarjetas[5]; cero = t.cuando
+        reloj = mock.Mock(monotonic=mock.Mock(side_effect=(cero + n / 100000 for n in range(conmutador.TRAMAS))))       # 100 000 tramas por segundo, vaya como vaya el equipo
+        with mock.patch.object(c, "pasa", return_value=False) as p, mock.patch.object(conmutador, "time", reloj):
             for _ in range(conmutador.TRAMAS): c.tratar(b"\xff" * 6 + t.mac + b"\x08\0", 5)
         self.assertLess(p.call_count, conmutador.TRAMAS * 0.75); self.assertGreater(t.tiradas, 1000)
+
+    async def test_lo_lento_no_deja_sin_hilos_al_portal(self):
+        """Seis órdenes, cuatro tareas, tres copias y seis encendidos esperando a la vez: entrar no puede ponerse a la cola."""
+        suelta = threading.Event(); self.addCleanup(suelta.set); web.con_hilos()
+        lentas = [asyncio.create_task(asyncio.to_thread(suelta.wait, 20)) for _ in range(40)]; await asyncio.sleep(0.1)
+        await asyncio.wait_for(asyncio.to_thread(lambda: None), 5); self.assertFalse(any(t.done() for t in lentas))
+        suelta.set(); await asyncio.gather(*lentas)
 
     def test_base_de_datos_instalada(self):
         """La migración real: el esquema que está en marcha, con un escritorio."""

@@ -1,0 +1,19 @@
+titulo: Preparar una plantilla
+para: docente
+orden: 5
+pantallas: plantillas
+palabras: plantilla; modelo; instalar programas; instalar un programa para todos; imagen; copia para todos; preparar ordenador; mismo programa; actualizar; añadir programa; compartir
+consigue: Un ordenador modelo con los programas que necesitas. Cada persona recibirá una copia. A ese modelo lo llamamos plantilla.
+
+1. En {inicio}, pulsa [Nuevo escritorio] y [Crear escritorio]. Es tuyo, para prepararlo.
+2. Ábrelo e instala lo que quieras. Cierra tus cuentas y borra lo personal: se copia todo.
+3. Vuelve a {inicio} con el escritorio en marcha. En [Más opciones|menu] elige [Guardar como plantilla].
+4. Ponle un nombre que se entienda y pulsa [Guardar plantilla]. El escritorio se para y tarda unos minutos.
+5. Entra en {plantillas}. Con [Compartir] decides quién más puede usarla.
+6. Ya puedes elegirla al preparar una clase. Mira @primera-clase.
+
+Si falla
+- No me sale [Guardar como plantilla]: el escritorio tiene que estar en marcha.
+- Me he olvidado un programa: en {plantillas}, abre [Más opciones|menu], elige [Cambiar el contenido] y [Abrir en un escritorio]. Instálalo y, en el menú de ese escritorio, [Publicar en la plantilla].
+- La he cambiado y la clase sigue igual: cada escritorio la recibe al pulsar [Restaurar]. Avisa antes: vuelve a empezar de cero.
+- No quiero que se use más: en su menú, [Ocultar].

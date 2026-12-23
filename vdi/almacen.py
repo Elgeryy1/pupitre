@@ -1,5 +1,6 @@
 """Datos del portal: personas, sesiones, plantillas, escritorios y registro. SQLite, un solo proceso."""
 import hashlib, hmac, json, os, re, secrets, sqlite3, threading, time, uuid
+from .version import ESQUEMA as NUMERO, VERSION
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS personas(
@@ -11,6 +12,8 @@ CREATE TABLE IF NOT EXISTS sesiones(
   huella TEXT PRIMARY KEY, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, caduca REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS suplencias(
   huella TEXT PRIMARY KEY REFERENCES sesiones(huella) ON DELETE CASCADE, admin INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, volver TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS plazos(
+  huella TEXT PRIMARY KEY REFERENCES sesiones(huella) ON DELETE CASCADE, fin REAL NOT NULL, proveedor TEXT, salida TEXT);
 CREATE TABLE IF NOT EXISTS plantillas(
   id TEXT PRIMARY KEY, nombre TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', volumen TEXT NOT NULL,
   estado TEXT NOT NULL, creado REAL NOT NULL, dueno INTEGER, activa INTEGER NOT NULL DEFAULT 1);
@@ -38,6 +41,11 @@ class Problema(Exception):
     def __init__(self, texto, codigo=400):
         super().__init__(texto)
         self.codigo = codigo
+
+
+class NoArranca(Exception):
+    """El portal no debe ponerse en marcha con estos datos. El texto dice qué hacer. codigo: con 78 el servicio no lo reintenta."""
+    codigo = 78
 
 
 def cifrar(clave):
@@ -78,13 +86,17 @@ class Almacen:
     def __init__(self, ruta):
         self.db = sqlite3.connect(ruta, check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row
+        if (n := self.db.execute("PRAGMA user_version").fetchone()[0]) > NUMERO:       # antes de escribir nada
+            self.db.close()
+            raise NoArranca(f"Los datos son de una versión más nueva de Pupitre (número {n}) y esta es la {VERSION} (número {NUMERO}). No se ha tocado nada. "
+                            "Instala la versión nueva, o vuelve a la anterior con sus datos: bash actualizar.sh --volver")
         self.cerrojo = threading.RLock()
         self.exigir = lambda persona, clave: None       # la política de contraseñas se engancha aquí
         for orden in ("journal_mode=WAL", "synchronous=FULL", "foreign_keys=ON"):
             self.db.execute("PRAGMA " + orden)
         self._migrar()
         self.db.executescript(ESQUEMA)
-        self.db.execute("PRAGMA user_version=2")
+        self.db.execute(f"PRAGMA user_version={NUMERO}")
         if ruta != ":memory:":
             os.chmod(ruta, 0o600)
 
@@ -156,7 +168,8 @@ class Almacen:
     def hay_admin(self):
         return bool(self.uno("SELECT 1 FROM personas WHERE rol='admin'"))
 
-    def crear_persona(self, usuario, nombre, grupo, rol, clave=None, categoria="general"):
+    def crear_persona(self, usuario, nombre, grupo, rol, clave=None, categoria="general", cifrada=None):
+        """cifrada: lo que se guarda tal cual, ya calculado por quien llama. Cifrar tarda, y dentro de una transacción pararía a todo el portal."""
         usuario = texto(usuario, "el usuario", 32).lower()
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,31}", usuario):
             raise Problema("El usuario solo admite letras sin tilde, números, punto, guion y guion bajo (2 a 32).")
@@ -164,15 +177,18 @@ class Almacen:
         if rol not in ("admin", "gestor", "docente", "alumno") or not isinstance(categoria, str) or not self.uno("SELECT 1 FROM categorias WHERE id=?", categoria):
             raise Problema("Revisa el tipo de cuenta y la categoría.")
         temporal = None
-        if clave is None:
+        if cifrada:
+            pass
+        elif clave is None:
             clave = temporal = clave_temporal()
         else:
             validar_clave(clave)
+        cifrada = cifrada or cifrar(clave)
         try:
             # El número de una cuenta borrada no se repite: quien venga después no hereda nada suyo.
             cur = self.hacer("INSERT INTO personas(id,usuario,nombre,grupo,rol,clave,cambiar,creado,categoria) VALUES(1+MAX("
                              "(SELECT COALESCE(MAX(id),0) FROM personas),(SELECT COALESCE(MAX(CAST(valor AS INTEGER)),0) FROM ajustes WHERE clave='ultima_persona')),?,?,?,?,?,?,?,?)",
-                             usuario, nombre, grupo, rol, cifrar(clave), int(temporal is not None), time.time(), categoria)
+                             usuario, nombre, grupo, rol, cifrada, int(temporal is not None), time.time(), categoria)
         except sqlite3.IntegrityError:
             raise Problema(f"Ya existe el usuario «{usuario}».", 409)
         return cur.lastrowid, temporal
@@ -229,9 +245,9 @@ class Almacen:
     def de_sesion(self, ficha):
         if not ficha:
             return None
-        p = self.uno("SELECT p.*, a.usuario suplente FROM sesiones s JOIN personas p ON p.id=s.persona LEFT JOIN suplencias x ON x.huella=s.huella "
+        p = self.uno("SELECT p.*, s.huella sesion, z.proveedor entra_con, a.usuario suplente FROM sesiones s JOIN personas p ON p.id=s.persona LEFT JOIN plazos z ON z.huella=s.huella LEFT JOIN suplencias x ON x.huella=s.huella "
                      "LEFT JOIN personas a ON a.id=x.admin WHERE s.huella=? AND s.caduca>? AND p.activa=1 AND (x.huella IS NULL OR a.activa=1 AND a.rol='admin')", hashlib.sha256(ficha.encode()).hexdigest(), time.time())
-        if p and p["suplente"]:                 # administración viendo como otra persona: la contraseña no es cosa suya
+        if p and (p["suplente"] or p["entra_con"]):     # administración viendo como otra persona, o quien entra por su proveedor: esa contraseña no la usan
             p["cambiar"] = 0
         return p
 
@@ -239,11 +255,17 @@ class Almacen:
         self.hacer("DELETE FROM sesiones WHERE huella=?", hashlib.sha256((ficha or "").encode()).hexdigest())
 
     # Escritorios
+    def uuid_libre(self):
+        """Identificador para una máquina. Sus seis primeras cifras son las de sus direcciones MAC (motor.mac): que no las tenga otra."""
+        while self.uno("SELECT 1 FROM escritorios WHERE substr(uuid,1,6)=?", (u := str(uuid.uuid4()))[:6]):
+            pass
+        return u
+
     def nuevo_escritorio(self, nombre, dueno, plantilla, ram, cpu, red, prefijo, creador=None):
         i = uuid.uuid4().hex[:12]
         self.hacer("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado,creador) "
                    "VALUES(?,?,?,?,?,?,?,?,?,'creando',?,?)",
-                   i, nombre, dueno, plantilla, str(uuid.uuid4()), f"{prefijo}-{i}-g1.qcow2", ram, cpu, red, time.time(), creador)
+                   i, nombre, dueno, plantilla, self.uuid_libre(), f"{prefijo}-{i}-g1.qcow2", ram, cpu, red, time.time(), creador)
         return self.escritorio(i)
 
     def escritorio(self, i):

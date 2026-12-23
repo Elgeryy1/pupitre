@@ -11,7 +11,7 @@ from ..externos import en_casa
 from ..hardware import SIN
 from ..moodle_plugin import Plugin
 from ..servicio import CPUS, RAMS
-from ..web import CABECERAS, CAMBIA, PERSONA, cuerpo, en_persona, segura, solo
+from ..web import CABECERAS, CAMBIA, ENTRA, PERSONA, cuerpo, en_persona, segura, solo
 from . import Parte
 from .acceso import autoridad, corto, salta
 
@@ -199,7 +199,7 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
         res = web.Response(status=codigo, content_type="text/html", charset="utf-8", text=(
             '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{e(titulo)} · Pupitre</title><link rel="stylesheet" href="/web/estilo.css"><link rel="stylesheet" href="/web/partes/moodle.css">{guion}</head>'
-            f'<body><main class="suelta" id="hueco"{dato}><h1>{e(titulo)}</h1><p>{e(parrafo)}</p>{boton}</main></body></html>'))
+            f'<body><main class="suelta-lti" id="hueco"{dato}><h1>{e(titulo)}</h1><p>{e(parrafo)}</p>{boton}</main></body></html>'))
         if v:
             de = " ".join(sorted({f"{u.scheme}://{u.netloc}" for u in map(urllib.parse.urlsplit, (v["emisor"], v["ajustes"]["entrada"]))}))
             csp = csp.replace("frame-ancestors 'none'", "frame-ancestors " + de)
@@ -317,6 +317,7 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
         except Fallo as err:
             donde = "/#moodle-fallo/" + str(err)
         self.a.anotar(q["usuario"], f"Entra desde «{v['nombre']}»")
+        r[ENTRA] = {"proveedor": "moodle:" + str(v["id"])}
         return self.p.con_sesion(r, q["id"], responde(donde))
 
     # Cuentas
@@ -349,11 +350,10 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
             with self.acceso.transaccion():
                 if q := self._persona(v, x["sub"]):             # dos primeras entradas a la vez
                     return q["id"]
-                pid, _ = self.a.crear_persona(self.s.usuario_para(nombre), nombre, "", x["rol"], secrets.token_urlsafe(24), v["categoria"])
-                self.a.hacer("UPDATE personas SET clave=?, cambiar=0 WHERE id=?", EXTERNA, pid)
+                pid, _ = self.a.crear_persona(self.s.usuario_para(nombre), nombre, "", x["rol"], None, v["categoria"], EXTERNA)
                 self.a.hacer("INSERT INTO lti_identidades(plataforma,sub,persona,creada,rol_dado,cuando) VALUES(?,?,?,1,?,?)", v["id"], x["sub"], pid, int(x["rol"] == "docente"), time.time())
                 return pid
-        q = self.a.uno("SELECT * FROM personas WHERE id=?", await self.p.con_cifrado(nueva))
+        q = self.a.uno("SELECT * FROM personas WHERE id=?", await asyncio.to_thread(nueva))
         self.a.anotar(q["usuario"], f"Cuenta creada al entrar desde «{v['nombre']}» ({x['rol']})")
         return q
 

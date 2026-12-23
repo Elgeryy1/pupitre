@@ -1,0 +1,17 @@
+titulo: Abrir los escritorios con un programa
+para: admin
+orden: 4
+pantallas: visores
+palabras: visor; visores; escritorio remoto; rdp; spice; virt-viewer; dos pantallas; varias pantallas; usb; pendrive; sin navegador; enlace
+consigue: Decidir cómo se abren los escritorios. En el navegador funciona siempre y basta para dar clase.
+
+1. Entra en {visores}. Lo que marques vale para todo el portal.
+2. Para usar varias pantallas o conectar un USB, marca [Programa de escritorio (SPICE)]. Cada equipo necesita el programa gratuito virt-viewer.
+3. Para escritorios con Windows, marca [Escritorio remoto (RDP)].
+4. En cada escritorio, [Más opciones|menu] y [Formas de abrirlo] dicen cuáles tiene.
+5. Quien tenga varias las verá en la flecha [Abrir de otra forma], junto a [Abrir].
+
+Si falla
+- Una opción sale apagada: falta indicar su puerto al instalar. Lo explica el archivo LEEME.
+- El programa no conecta: el archivo que se descarga vale un minuto y medio. Vuelve a pulsar.
+- No quiero que se entre sin cuenta: desmarca [Enlaces directos].

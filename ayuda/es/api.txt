@@ -1,0 +1,15 @@
+titulo: Usar Pupitre desde un programa
+para: docente
+orden: 12
+pantallas: api
+palabras: api; script; automatizar; asistente; ia; inteligencia artificial; clave de api; token
+consigue: Una clave para que un programa tuyo, o un asistente de IA, use Pupitre en tu nombre. Si no programas, no te hace falta.
+
+1. Entra en {api} y pulsa [Nueva clave].
+2. Escribe [Para qué es] y elige [Qué puede hacer]. Da lo mínimo.
+3. Escribe tu contraseña y pulsa [Crear clave].
+4. Copia la clave y pulsa [Ya la he guardado]. No se vuelve a enseñar.
+
+Si falla
+- La he perdido o la ha visto alguien: pulsa [Anular] en su fila y crea otra.
+- Ha dejado de funcionar: caduca, y también se anula si cambias tu contraseña.

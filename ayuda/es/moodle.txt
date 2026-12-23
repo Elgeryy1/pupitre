@@ -1,0 +1,15 @@
+titulo: Usar Pupitre desde Moodle
+para: docente
+orden: 61
+pantallas: moodle
+palabras: moodle; actividad; calificaciones; publicar notas; curso virtual
+consigue: Que el alumnado abra su escritorio desde el curso y que las notas lleguen a Moodle.
+
+1. En tu curso de Moodle, añade una actividad con la herramienta Pupitre y elige qué abre.
+2. Entra en {moodle} y pulsa [Abrir] en la actividad. Cada persona aparece cuando entra por primera vez.
+3. Pulsa [Poner nota]. Nadie la ve hasta que pulses el botón de publicar.
+
+Si falla
+- La actividad no ofrece Pupitre: quien administra tiene que conectarlo antes en Acceso.
+- Una nota no llega: pulsa [Reintentar envíos].
+- Sigue saliendo quien dejó el curso: pulsa [Revisar el curso].

@@ -1,0 +1,18 @@
+titulo: Entregar un trabajo
+para: alumno
+orden: 4
+pantallas: tareas
+palabras: entregar; entrega; deberes; trabajo; tarea; subir; mandar; enviar; plazo; carpeta; archivo; donde guardo
+consigue: Que tu trabajo llegue a tu docente.
+
+1. Entra en {tareas} y lee lo que hay que hacer.
+2. Inicia tu escritorio y ábrelo. La tarea dice en qué carpeta están tus archivos.
+3. Guarda lo que vayas a entregar dentro de la carpeta «Entregar» que hay en ella.
+4. Vuelve a {tareas} y pulsa [Entregar]. Pondrá [Entregada] y cuántos archivos han llegado.
+5. ¿Has cambiado algo? Mientras no acabe el plazo puedes pulsar [Volver a entregar].
+
+Si falla
+- Pone que llegará cuando inicies tu escritorio: inícialo y espera un minuto.
+- Han llegado menos archivos de los que esperabas: los has guardado en otro sitio. Muévelos a «Entregar» y repite.
+- Se ha acabado el plazo: habla con tu docente.
+- No veo ninguna tarea: todavía no te la han enviado.

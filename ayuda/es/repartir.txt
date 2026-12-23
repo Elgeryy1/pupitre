@@ -1,0 +1,20 @@
+titulo: Repartir algo a la clase
+para: docente
+orden: 2
+pantallas: tareas
+palabras: repartir; enviar archivos; mandar; dar; pdf; apuntes; ejercicio; tarea; deberes; recoger; entregas; trabajos; plazo; subir; archivo
+consigue: Que un archivo llegue al escritorio de cada persona y, si quieres, recoger lo que hagan.
+
+1. Entra en {tareas} y pulsa [Repartir archivos o una tarea].
+2. Escribe el [Título]. Será el nombre de la carpeta en su escritorio.
+3. En [Para], elige el grupo.
+4. Pulsa [Añadir archivos] y elige los tuyos.
+5. ¿Quieres que te lo devuelvan? Marca [Recoger lo que haga cada persona] y, si hace falta, pon [Fecha límite (opcional)].
+6. Pulsa [Repartir].
+7. Para recoger sin esperar a que entreguen, abre la tarea y pulsa [Recoger ahora]. Después, [Descargar entregas].
+
+Si falla
+- A alguien no le ha llegado: su escritorio está parado. Le llegará solo al iniciarlo.
+- Pone [Error] en una persona: abre la tarea y pulsa [Reintentar los fallidos].
+- Ha entrado alguien nuevo: abre la tarea y pulsa [Enviar a más personas].
+- No me sale nadie en la lista: esa gente aún no tiene escritorio. Mira @primera-clase.

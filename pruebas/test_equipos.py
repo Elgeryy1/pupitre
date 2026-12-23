@@ -3,7 +3,7 @@ import asyncio, io, socket, ssl, subprocess, time, unittest
 from unittest import mock
 from xml.etree import ElementTree as ET
 from aiohttp import web as aw
-from vdi import descarga, hardware, web
+from vdi import descarga, hardware, web, windows
 from vdi.almacen import Problema
 from vdi.hardware import SIN
 from vdi.motor import xml_dominio
@@ -74,6 +74,11 @@ class Equipos(base.Caso):
 
     async def calma(self):
         for _ in range(20): await asyncio.sleep(0.01)
+
+    def ya_preparado(self, i):
+        """Como si ya se hubiera usado dentro el CD de preparación. Lo suyo se prueba en test_windows."""
+        for n, f in (("listo", lambda m, u: True), ("generalizar", lambda m, u: None)): mock.patch.object(windows, n, f).start()
+        self.p.a.hacer("UPDATE escritorios SET windows='preparado' WHERE id=?", i)
 
     async def desaparece(self, i):
         for _ in range(100):
@@ -274,6 +279,7 @@ class Equipos(base.Caso):
         self.assertEqual((r.find("os/loader").get("secure"), r.find("features/smm").get("state"), r.find("devices/tpm/backend").attrib), ("yes", "on", dict(type="emulator", version="2.0", persistent_state="yes")))
         self.assertEqual((r.find("clock").get("offset"), r.find("cpu/topology").get("cores"), r.find("devices/interface/model").get("type"), r.find("devices/video/model").get("type")), ("localtime", "2", "e1000e", "vga"))
         self.assertIsNotNone(r.find("features/hyperv/relaxed"))
+        self.assertEqual([x.get("enabled") for x in r.find("pm")], ["no", "no"])
         d = r.findall("devices/disk")
         self.assertEqual([(k.get("device"), k.find("target").get("dev"), k.find("boot").get("order")) for k in d], [("disk", "sda", "1"), ("cdrom", "sdb", "2")])
         self.assertEqual((d[1].find("driver").get("type"), r.findall("os/boot")), ("raw", []))
@@ -305,7 +311,7 @@ class Equipos(base.Caso):
             self.p.s.desde[e] -= 46; await self.hasta(e, "apagado")
 
     async def test_plantilla_de_instalacion_propia(self):
-        await self.configurar(); self.p.a.ajustar("papelera", dict(horas=0)); e = await self.nuevo(medio=await self.medio(), so="win11", encender=True)
+        await self.configurar(); self.p.a.ajustar("papelera", dict(horas=0)); e = await self.nuevo(medio=await self.medio(), so="win11", encender=True); self.ya_preparado(e)
         self.assertEqual((await self.ped(self.admin, "POST", "plantillas", dict(escritorio=e, nombre="Win")))[0], 202); await self.hasta(e, "apagado")
         self.assertFalse(hasattr(self.m, "limpio"))
         t = [p for p in (await self.ped(self.admin, "GET", "estado"))[1]["plantillas"] if p["nombre"] == "Win"][0]
@@ -380,6 +386,7 @@ class Equipos(base.Caso):
         self.assertEqual(self.m.discos, {web.BASE})
 
     async def test_apagado_automatico(self):
+        self.p.a.ajustar("sesion", {"horas": 12, "inactiva": 0})       # con el reloj adelantado, si no, se cerraría por no tocar nada
         await self.configurar(); ana, a = await self.alumno_listo("ana")
         e = await self.nuevo(plantilla="debian13xfce", dueno=a, encender=True); s = await self.nuevo(plantilla="debian13xfce", encender=True)
         self.p.a.hacer("UPDATE escritorios SET servidor=1 WHERE id=?", s)

@@ -7,10 +7,11 @@ lista que se ha enseñado, no lo que haya cambiado después. Vive en memoria: si
 import asyncio, functools, pathlib, re, time, uuid
 from aiohttp import web
 from . import Parte
-from .. import permisos
+from .. import permisos, windows
 from ..almacen import Problema, texto
 from ..archivos import Invitado, Mudo, plural
 from ..web import PERSONA, con_clave, cuerpo, en_persona, solo
+from ..windows import preguntas
 
 PROGRAMA = pathlib.Path(__file__).resolve().parents[2] / "asistente" / "pupitre_mcp.py"
 ESPERA, RECUERDO, TOPE = 15 * 60, 3600, 5   # s para contestar, s que se recuerda una contestada, peticiones a la vez por persona
@@ -111,12 +112,15 @@ class Modulo(Parte):
         if len(self.trabajando) >= 6:
             raise Problema("Se están ejecutando demasiadas órdenes a la vez. Espera un momento.", 429)
         root = d.get("root") is True
+        if windows.es(e) and not root:
+            raise Problema("En Windows, las órdenes solo se ejecutan como administración del equipo y con PowerShell: pide «root».", 409)
         self.trabajando.add(e["id"])
         try:
             self.p.anotar(r, f"Ejecuta en «{e['nombre']}» de {self.p.dueno(e)}{', como administración del equipo' if root else ''}: {' '.join(orden.split())[:300]}")
             self.entra(e, p, "asistente", segundos + RASTRO)
             try:
-                codigo, sale = await asyncio.to_thread(lambda: Invitado(self.m, e["uuid"]).guion(GUION, str(segundos), orden, "root" if root else "", espera=segundos + 8))
+                codigo, sale = await asyncio.to_thread(lambda: preguntas.suelta(windows.Invitado(self.m, e["uuid"]), orden, segundos, 2 * MAX_SALIDA) if windows.es(e)
+                                                       else Invitado(self.m, e["uuid"]).guion(GUION, str(segundos), orden, "root" if root else "", espera=segundos + 8))
             except Mudo:
                 raise Problema("El escritorio no ha contestado a tiempo. Puede que la orden siga en marcha: si deja algo en segundo plano, manda su salida a un archivo.", 504)
             finally:

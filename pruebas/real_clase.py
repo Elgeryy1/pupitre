@@ -69,14 +69,14 @@ with sync_playwright() as pw:
     expect(A.get_by_role("heading", name="Este escritorio no está disponible")).to_be_visible(timeout=15000); ok("ocultar cierra la consola del alumnado y no lo para", vm(ana["uuid"], "echo si") == "si")
     ok("oculto no existe para ella", pide(A, f"escritorios/{ana['id']}/encender", {})[0] == 404 and not pide(A, "estado")[1]["escritorios"]); foto(d, "03-oculto")
     d.get_by_role("button", name="Mostrar a Ana Gil").click(); A.goto(f"{URL}/consola?id={ana['id']}"); expect(A.locator("#estado")).to_have_text("Conectado")
-    J.goto(f"{URL}/consola?id={jose['id']}"); expect(J.locator("#estado")).to_have_text("Conectado"); expect(A.locator(".senal")).to_have_text("Tu docente puede ver esta pantalla"); ok("el alumnado ve que pueden mirarle", True)
+    J.goto(f"{URL}/consola?id={jose['id']}"); expect(J.locator("#estado")).to_have_text("Conectado"); expect(A.locator(".senal:not(.graba)")).to_have_text("Tu docente puede ver esta pantalla"); ok("el alumnado ve que pueden mirarle", True)
 
     # Mirar y controlar
     terminal(ana); A.locator("#pantalla canvas").click(); A.keyboard.type("uno"); A.keyboard.press("Enter"); time.sleep(1); ok("la alumna teclea", llegado(ana) == "uno", repr(llegado(ana))); foto(A, "04-alumna")
     vista(d, "Aula en vivo"); expect(d.locator(".puesto")).to_have_count(2); expect(d.locator(".puesto .chapa.listo")).to_have_count(2, timeout=15000); d.wait_for_timeout(3500); foto(d, "05-aula")
-    d.get_by_role("button", name="Mirar la pantalla de Ana Gil").click(); expect(d.locator("#estado")).to_have_text("Conectado"); expect(A.locator(".senal")).to_have_text("Marta Soler está mirando tu pantalla"); foto(A, "06-la-miran")
+    d.get_by_role("button", name="Mirar la pantalla de Ana Gil").click(); expect(d.locator("#estado")).to_have_text("Conectado"); expect(A.locator(".senal:not(.graba)")).to_have_text("Marta Soler está mirando tu pantalla"); foto(A, "06-la-miran")
     d.locator("#pantalla canvas").click(); d.keyboard.type("intruso"); d.keyboard.press("Enter"); d.evaluate("() => 0"); time.sleep(1); ok("mirar no teclea", llegado(ana) == "uno", repr(llegado(ana))); foto(d, "07-mirar")
-    d.get_by_role("button", name="Controlar").click(); expect(A.locator(".senal")).to_have_text("Marta Soler está controlando tu escritorio"); d.locator("#pantalla canvas").click(); d.keyboard.type("dos"); d.keyboard.press("Enter"); time.sleep(1)
+    d.get_by_role("button", name="Controlar").click(); expect(A.locator(".senal:not(.graba)")).to_have_text("Marta Soler está controlando tu escritorio"); d.locator("#pantalla canvas").click(); d.keyboard.type("dos"); d.keyboard.press("Enter"); time.sleep(1)
     ok("controlar sí teclea, y ella lo ve", llegado(ana).split() == ["uno", "dos"], repr(llegado(ana))); foto(d, "08-controlar")
     def copia(p): p.keyboard.press("Control+Shift+A"); p.wait_for_timeout(300); p.keyboard.press("Control+Shift+C"); p.wait_for_timeout(2000)
     texto = lambda p: p.locator("#texto").input_value()
@@ -99,8 +99,8 @@ with sync_playwright() as pw:
     b = brillo(); vm(ana["uuid"], f"{X} setsid xfce4-terminal >/dev/null 2>&1 &"); ok("lo que hace Ana se ve en la pantalla de José", hasta(lambda: brillo() != b, 8)); vm(ana["uuid"], "pkill -n xfce4-terminal")
     J.get_by_role("button", name="Hacer pequeña").click(); foto(J, "14-muestra-pequena"); ok("José no abre la pantalla de Ana por su cuenta", pide(J, f"escritorios/{ana['id']}/miniatura")[0] == 404)
     d.get_by_role("button", name="Dejar de mostrar").click(); expect(J.locator(".capa")).to_be_hidden()
-    d.locator(".puesto", has_text="José").get_by_role("button", name="Fijar arriba").click(); expect(d.locator(".puesto.fija .emision.viva")).to_be_visible(); expect(J.locator(".senal")).to_have_text("Marta Soler está mirando tu pantalla"); foto(d, "15-fijada")
-    d.get_by_role("button", name="Dejar de fijar").click(); expect(J.locator(".senal")).to_have_text("Tu docente puede ver esta pantalla")
+    d.locator(".puesto", has_text="José").get_by_role("button", name="Fijar arriba").click(); expect(d.locator(".puesto.fija .emision.viva")).to_be_visible(); expect(J.locator(".senal:not(.graba)")).to_have_text("Marta Soler está mirando tu pantalla"); foto(d, "15-fijada")
+    d.get_by_role("button", name="Dejar de fijar").click(); expect(J.locator(".senal:not(.graba)")).to_have_text("Tu docente puede ver esta pantalla")
 
     # Ayuda y mensajes
     J.get_by_role("button", name="Pedir ayuda").click(); expect(J.get_by_role("button", name="Ayuda pedida")).to_be_visible(); A.get_by_role("button", name="Pedir ayuda").click(); expect(A.get_by_role("button", name="Ayuda pedida")).to_contain_text("puesto 2")

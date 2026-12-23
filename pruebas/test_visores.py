@@ -1,5 +1,5 @@
 """Pruebas de los visores con un motor simulado. Uso: python -m unittest pruebas.test_visores"""
-import asyncio, json, os, struct, time, unittest, zlib
+import asyncio, json, os, socket, struct, time, unittest, zlib
 from unittest import mock
 from xml.etree import ElementTree
 from vdi import vnc, spice
@@ -20,7 +20,7 @@ class Caso(Base):
 
     async def servidor_falso(self, f, *_, **__):
         self.entradas = [*getattr(self, "entradas", []), f]
-        return mock.Mock()
+        return mock.Mock(sockets=[])
 
     def fila(self, i): return self.p.a.escritorio(i)
 
@@ -142,6 +142,19 @@ class Caso(Base):
             await self.entradas[0](l, w)
             self.assertEqual([x.args[0][:12] for x in w.write.call_args_list], [b"HTTP/1.0 403"], linea)
             w.close.assert_called()
+
+
+class Vida(unittest.IsolatedAsyncioTestCase):
+    async def test_lo_aceptado_lo_hereda(self):
+        """La conexión de un visor que deja de contestar se corta sola: la vigila el sistema."""
+        visto = asyncio.Future()
+        s = await asyncio.start_server(lambda l, e: visto.set_result(e), "127.0.0.1", 0)
+        for x in s.sockets: visores.con_vida(x)
+        _, yo = await asyncio.open_connection(*s.sockets[0].getsockname())
+        e = await visto; c = e.get_extra_info("socket")
+        self.assertEqual(c.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE), 1)
+        self.assertEqual([c.getsockopt(socket.IPPROTO_TCP, x) for x in (socket.TCP_KEEPIDLE, socket.TCP_KEEPINTVL, socket.TCP_KEEPCNT, socket.TCP_USER_TIMEOUT)], [60, 15, 4, 120000])
+        yo.close(); e.close(); s.close()
 
 
 class Protocolos(unittest.TestCase):

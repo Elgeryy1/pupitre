@@ -112,6 +112,7 @@ CARPETAS = """cd "$1" && shift && for x; do mkdir -p -- "$x" || exit 5; done"""
 COLOCA = CASA + """d="$d/$2"; runuser -u "$n" -- mkdir -p -- "$d" || exit 5
 [ -z "$3" ] || runuser -u "$n" -- mkdir -p -- "$d/$3"
 chmod -R u=rwX,go=rX "$1"; chown -hR "$n:$g" "$1" && cp -aln -- "$1/." "$d/" 2>/dev/null; rm -rf -- "$1"; chown -h "$n:$g" "$d"; exit 0"""
+QUITA = 'rm -rf -- "$1"'
 LISTA = CASA + """cd "$d/$1/$2" 2>/dev/null || exit 3; pwd | tr -d '\\n'; printf '\\0'
 find . -mindepth 1 -type f -printf '%s %P\\0' 2>/dev/null | head -c 400000"""
 
@@ -138,8 +139,11 @@ class Invitado:
             raise Mudo() from err
 
     def guion(self, texto, *args, espera=60):
+        return self.ejecutar({"path": "/bin/sh", "arg": ["-c", texto, "sh", *args], "capture-output": True}, espera)
+
+    def ejecutar(self, orden, espera):
         try:
-            pid = self.ga("guest-exec", path="/bin/sh", arg=["-c", texto, "sh", *args], **{"capture-output": True})["pid"]
+            pid = self.ga("guest-exec", **orden)["pid"]
             fin, pausa = time.monotonic() + espera, 0.02
             while time.monotonic() < fin:
                 r = self.ga("guest-exec-status", pid=pid)
@@ -173,7 +177,7 @@ class Invitado:
                 self.escribir(f"{paso}/{ruta}", sitio)
         except Exception:
             try:
-                self.guion('rm -rf -- "$1"', paso)
+                self.guion(QUITA, paso)
             except Problema:
                 pass
             raise

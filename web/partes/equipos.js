@@ -57,10 +57,10 @@ export function nuevoEscritorio(medioElegido) {
     avanzado.replaceChildren(...varios([...equipo({ ...(s || {}), ...antes }), ["detalle", "Descripción", { maxlength: 255, required: false, value: detalle }], ["apagar_inactivo", "Pararlo si nadie lo mira durante", { opciones: tiempos(), value: uso }], ...junta("campos", "nuevo")]),
       ...(s ? varios([[["disco_gb", "Disco, en GB", { type: "number", min: 1, max: 1024, value: s.disco }], ["disco_bus", "Conexión del disco", { opciones: BUSES, value: s.disco_bus }]], [["video", "Tarjeta gráfica", { opciones: VIDEOS, value: s.video }], ["tarjeta_red", "Tarjeta de red", { opciones: TARJETAS, value: s.tarjeta_red }]],
         ...(s.id === "win11" ? [] : [["firmware", "Arranque del equipo", { opciones: FIRMWARES, value: s.firmware }]])]) : []),
-      s && s.id !== "win11" ? casilla("tpm", "Con chip de seguridad TPM 2.0", !!s.tpm) : "", s && listos().length > 1 ? h("div", {}, campo(["medio2", "Otro medio", { opciones: [["", "Ninguno"], ...listos().map((m) => [m.id, m.nombre])], ayuda: "Por ejemplo, los controladores virtio para Windows." }])) : "");
+      s && s.id !== "win11" ? casilla("tpm", "Con chip de seguridad TPM 2.0", !!s.tpm) : "", s && listos().length > 1 ? h("div", {}, campo(["medio2", "Otro medio", { opciones: [["", "Ninguno"], ...listos().map((m) => [m.id, m.nombre])], ayuda: "Por ejemplo, un CD con programas." }])) : "");
     const guia = zona.querySelector("[data-guia]");
     if (guia) guia.textContent = !s.id.startsWith("win") ? "Ábrelo en cuanto arranque y sigue el instalador. Al terminar arrancará desde su disco, sin tocar nada."
-      : `Ábrelo enseguida: el instalador pide pulsar una tecla para arrancar desde el CD. Si no llegas a tiempo, usa «Forzar reinicio».${s.id === "win11" ? " Lleva arranque seguro y TPM 2.0, como pide Windows 11." : ""} Disco y red funcionan sin controladores añadidos.`;
+      : `Arranca solo desde el CD y, al abrirlo, verás una guía con cada paso.${s.id === "win11" ? " Lleva arranque seguro y TPM 2.0, como pide Windows 11." : ""}${datos.windows?.cd ? " Al terminar, usa el CD «Preparar este Windows», que ya va conectado." : " Falta el CD «Preparar este Windows»: lo añade administración en «Medios»."} El centro necesita su licencia de Windows.`;
     contar();
   }
   const serie = () => { tocado = false; };        // cambiar de sistema vuelve a sus valores recomendados
@@ -115,9 +115,9 @@ function editar(e) {
     !quieto && h("p", { class: "nota" }, "Está en marcha. Para cambiar el hardware y los medios, páralo primero."),
     h("fieldset", { disabled: !quieto }, h("legend", {}, "Equipo"), ...varios(equipo(e)), ...varios([[["video", "Tarjeta gráfica", { opciones: VIDEOS, value: e.video }], ["tarjeta_red", "Tarjeta de red", { opciones: TARJETAS, value: e.tarjeta_red }]]])),
     h("fieldset", { disabled: !quieto }, h("legend", {}, "Discos y medios"), h("div", { class: "etiqueta" }, "CD y disquetes conectados"), lista, ...varios([[["arranque", "Arranca desde", { opciones: ARRANQUES, value: e.arranque }], ["disco_bus", "Conexión de los discos", { opciones: BUSES, value: e.disco_bus }]]]),
-      e.disco2_gb ? casilla("quitar2", `Quitar el segundo disco (${e.disco2_gb} GB)`, false, "Se borra para siempre lo que contenga.") : campo(["disco2", "Añadir un segundo disco, en GB", { type: "number", min: 0, max: 1024, value: 0, required: false, ayuda: "Sale vacío: hay que darle formato dentro del escritorio. No se guarda en las plantillas ni se borra al restaurar." }])),
+      e.disco2_gb ? casilla("quitar2", `Quitar el segundo disco (${e.disco2_gb} GB)`, false, "Se borra para siempre lo que contenga.") : campo(["disco2", "Añadir un segundo disco, en GB", { type: "number", min: 0, max: 1024, value: 0, required: false, ayuda: "Sale vacío: hay que darle formato dentro del escritorio. No se guarda en las plantillas ni en los puntos de recuperación, y no se borra al restaurar." }])),
     h("fieldset", {}, h("legend", {}, "Encendido y apagado"), ...varios([[["apagar_inactivo", "Pararlo si nadie lo mira durante", { opciones: tiempos(e.apagar_inactivo), value: String(e.apagar_inactivo) }], ["apagar_tras", "Tiempo máximo encendido", { opciones: tiempos(e.apagar_tras), value: String(e.apagar_tras) }]]]),
-      casilla("temporal", "De usar y tirar", !!e.temporal, "Se elimina con todo su contenido en cuanto se para."), alMenos("gestor") && casilla("servidor", "Es un servidor", !!e.servidor, "Arranca solo con el portal y no se para por tiempo ni por falta de uso.")), pie);
+      casilla("temporal", "De usar y tirar", !!e.temporal, "Se elimina con todo su contenido en cuanto se para."), alMenos("gestor") && casilla("servidor", "Es un servidor", !!e.servidor, "Arranca solo con el portal, vuelve si se cae y no se para por tiempo ni por falta de uso.")), pie);
   const d = dialogo("Editar escritorio", f);
   d.classList.add("ancho"); pintaMedios();
 }
@@ -205,7 +205,7 @@ function anadirMedio() {
     $("tipo").value = x.size <= 2949120 && !/\.iso$/i.test(x.name) ? "disquete" : "iso";
   };
   const rotulo = h("span", {}, h("strong", {}, "Elige un archivo o suéltalo aquí"), h("small", {}, "ISO de CD o DVD, o imagen de disquete"));
-  const suelta = h("label", { class: "suelta", ondragover: (ev) => { ev.preventDefault(); suelta.classList.add("encima"); }, ondragleave: () => suelta.classList.remove("encima"), ondrop: (ev) => { ev.preventDefault(); suelta.classList.remove("encima"); pon(ev.dataTransfer.files[0]); } },
+  const suelta = h("label", { class: "zona-suelta", ondragover: (ev) => { ev.preventDefault(); suelta.classList.add("encima"); }, ondragleave: () => suelta.classList.remove("encima"), ondrop: (ev) => { ev.preventDefault(); suelta.classList.remove("encima"); pon(ev.dataTransfer.files[0]); } },
     icono("subir"), rotulo, h("input", { type: "file", "aria-label": "Archivo", accept: ".iso,.img,.ima,.flp,.vfd", onchange: (ev) => pon(ev.target.files[0]) }));
   const origen = () => zona.replaceChildren(deRed ? campo(["url", "Dirección", { type: "url", placeholder: "https://…/sistema.iso", maxlength: 2000, ayuda: "Enlace directo al archivo, con https. Lo descarga el servidor: puedes cerrar esta página." }]) : suelta);
   const [enviar, pie] = envio("Añadir", async (v) => {

@@ -108,7 +108,7 @@ try:
         entra(r, "ana.gil", C3); dentro(r); e.reload(); expect(e.get_by_role("button", name="Entrar", exact=True)).to_be_visible(); ok("contraseña recuperada y sesión anterior cerrada", True)
 
         # API de verdad: crear y encender un escritorio con la clave, sin navegador
-        ver(a, "api"); foto(a, "24-api"); a.get_by_role("button", name="Nueva clave").click(); d = dialogo(a); d.get_by_label("Para qué es").fill("Encender el aula a las 8"); d.get_by_label("Tu contraseña").fill(C1); foto(a, "25-api-nueva"); d.get_by_role("button", name="Crear clave").click()
+        ver(a, "api"); foto(a, "24-api"); a.get_by_role("button", name="Nueva clave").click(); d = dialogo(a); d.get_by_label("Para qué es").fill("Encender el aula a las 8"); d.get_by_label("Qué puede hacer").select_option(label="Todo"); d.get_by_label("Tu contraseña").fill(C1); foto(a, "25-api-nueva"); d.get_by_role("button", name="Crear clave").click()
         kapi = a.locator("dialog code.largo"); expect(kapi).to_be_visible(); kapi = kapi.inner_text(); a.get_by_role("button", name="Ya la he guardado").click(); expect(a.locator("tbody tr").first).to_contain_text("Encender el aula"); foto(a, "26-api", full_page=True)
         est, d = pide("GET", "estado", kapi); pl = d["plantillas"][0]["id"]; ana = uno("SELECT id FROM personas WHERE usuario='ana.gil'")["id"]
         est, d = pide("POST", "escritorios", kapi, {"nombre": "Redes", "plantilla": pl, "ram": 1024, "cpu": 1, "red": "internet", "encender": True, "dueno": ana}); ok("escritorio creado por la API", est == 201, str(d)[:200]); eid = d.get("id")
@@ -125,7 +125,7 @@ try:
 
         # Condiciones de uso
         a.locator("article", has_text="Condiciones de uso").get_by_role("button", name="Escribir").click(); d = dialogo(a); d.get_by_label("Texto").fill("Este portal es para clase.\n\nEl profesorado puede ver tu pantalla durante la clase.\n\nGuarda una copia de lo importante: los escritorios se borran al acabar el curso."); foto(a, "31-condiciones"); d.get_by_role("button", name="Guardar").click()
-        r.goto(URL); expect(r.get_by_role("heading", name="Condiciones de uso")).to_be_visible(); foto(r, "32-condiciones-alumna"); r.get_by_role("button", name="Aceptar y continuar").click(); expect(r.get_by_role("alert")).to_contain_text("Marca la casilla"); r.get_by_label("He leído las condiciones").check(); r.get_by_role("button", name="Aceptar y continuar").click(); dentro(r); ok("condiciones aceptadas", True)
+        r.goto(URL); expect(r.get_by_role("heading", name="Condiciones de uso")).to_be_visible(); foto(r, "32-condiciones-alumna"); r.get_by_role("button", name="Aceptar y continuar").click(); expect(r.get_by_role("alert")).to_contain_text("Marca la casilla"); r.get_by_label("He leído las condiciones").check(); r.get_by_role("button", name="Aceptar y continuar").click(); r.wait_for_url("**/consola?id=*"); ok("condiciones aceptadas, y vuelve al escritorio en el que estaba", True); r.goto(URL); dentro(r)
 
         # Mudanza del escritorio de verdad, y encenderlo desde la otra cuenta
         est, d = pide("POST", "personas", kapi, {"usuario": "ana.nueva", "nombre": "Ana Gil", "grupo": "SMX 1A", "rol": "alumno"}); n = persona(); entra(n, "ana.nueva", d["clave"]); n.get_by_label("Contraseña temporal").fill(d["clave"]); n.get_by_label("Contraseña nueva", exact=True).fill(C2); n.get_by_label("Repite la contraseña nueva").fill(C2); n.get_by_role("button", name="Guardar y continuar").click()

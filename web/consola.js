@@ -2,11 +2,13 @@ import RFB from "./novnc/core/rfb.js";
 import "./partes/recursos-consola.js";
 import "./partes/equipos-consola.js";
 import "./partes/practicas-consola.js";
+import "./partes/windows-consola.js";
 import Deflator from "./novnc/core/deflator.js";
 import { icono } from "./dibujos.js";
 import { descargar, dialogo, h } from "./nucleo.js";
 import { preparar } from "./partes/consola.js";
 import { Sonido } from "./partes/sonido.js";
+import { apuntar } from "./partes/sesion.js";
 import { escribir, pulsar, tactil } from "./partes/teclado.js";
 import { COMO, ayudaDe, recordar } from "./partes/visores-ayuda.js";
 const $ = (i) => document.getElementById(i);
@@ -19,7 +21,7 @@ const guardado = (k, d) => { try { return localStorage.getItem("consola-" + k) ?
 const oyentes = {}, avisa = (suceso) => (oyentes[suceso] || []).forEach((f) => { try { f(); } catch (e) { console.error(e); } });
 async function pedir(ruta, opciones) {
   const r = await fetch(ruta, opciones);
-  if (r.status === 401) { location.href = "/"; throw new Error("sesión"); }
+  if (r.status === 401) { apuntar(yo?.id); location.href = libre || yo ? "/" : "/#ir/consola/" + encodeURIComponent(id); throw new Error("sesión"); }
   const d = await r.json();
   if (!r.ok) throw Object.assign(new Error(d.error || "No se ha podido completar."), { codigo: r.status });
   return d;
@@ -57,10 +59,12 @@ function corte(titulo, texto, boton, hacer) {
 async function conectar() {
   clearTimeout(espera); clearInterval(cuenta);
   if (rfb) return;
-  try { await consultar(); } catch (e) { return reintentar(e.codigo ? e.message.replace(/\.$/, "") : "El portal no responde"); }
+  const cerrado = (texto) => { decir(""); espera = setTimeout(conectar, 5000); corte("Ahora no se puede abrir", texto); };
+  try { await consultar(); } catch (e) { return e.codigo === 409 ? cerrado(e.message) : reintentar(e.codigo ? e.message.replace(/\.$/, "") : "El portal no responde"); }
   if (rfb) return;                                    // mientras se preguntaba, otra pulsación ya la ha abierto
   if (!info) $("reinicio").hidden = true;
   if (!info) return libre ? corte("Este enlace ya no sirve", "Ha caducado o lo han desactivado. Pide otro a quien te lo dio.") : corte("Este escritorio no está disponible", "Puede que se haya eliminado o que no sea tuyo.");
+  if (info.no_abre) return cerrado(info.no_abre);
   if (info.estado === "apagado" || info.estado === "error") {
     decir("Parado");
     espera = setTimeout(conectar, 5000);

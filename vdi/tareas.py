@@ -3,7 +3,7 @@ persona, con «Entregar» dentro si se recoge. Lo que toca a un escritorio parad
 import asyncio, contextlib, csv, io, json, logging, os, shutil, time, uuid
 from urllib.parse import quote
 from aiohttp import web
-from . import archivos, permisos
+from . import archivos, permisos, windows
 from .almacen import Problema, texto
 from .archivos import MAX_ARCHIVO, MAX_REPARTIR, Mudo, limpio, mb, plural
 
@@ -72,7 +72,7 @@ class Tareas:
                         shutil.rmtree(x, ignore_errors=True)
 
     def invitado(self, uuid_):
-        return archivos.Invitado(self.m, uuid_, lambda: not self.cerrando)
+        return windows.invitado(self.a, self.m, uuid_, lambda: not self.cerrando)
 
     def rutas_tareas(self, g, d):
         return [web.post("/api/tareas", d(self.tarea_nueva)), web.get("/api/tareas/{id}", d(self.tarea_ver)), web.delete("/api/tareas/{id}", d(self.tarea_borrar)),
@@ -264,7 +264,7 @@ class Tareas:
         e = self.a.escritorio(str(d.get("escritorio", "")))
         if not e or e["dueno"] != p["id"]:
             raise Problema("Esa tarea no existe.", 404)
-        self.p.puede(p, e)
+        self.p.puede(p, e, "entregar")
         x = self.a.uno("SELECT x.*, t.limite, t.titulo FROM tarea_para x JOIN tareas t ON t.id=x.tarea WHERE t.id=? AND x.escritorio=? AND t.estado='activa' AND t.recoge=1", r.match_info["id"], e["id"])
         if not x:
             raise Problema("Esa tarea no existe.", 404)
@@ -291,7 +291,7 @@ class Tareas:
         for x in self.a.todos("SELECT x.*, t.carpeta, t.titulo, t.recoge, t.autor, t.limite, e.uuid, e.generacion, e.encendido FROM tarea_para x JOIN tareas t ON t.id=x.tarea JOIN escritorios e ON e.id=x.escritorio "
                               "WHERE t.estado='activa' AND e.estado='listo' AND (x.reparto='pendiente' OR x.reparto='hecho' AND x.entrega='pendiente') ORDER BY t.creado, x.nombre LIMIT 400"):
             clave = (x["tarea"], x["escritorio"])
-            if x["escritorio"] in self.copias or self.espera.get(clave, (0, 0))[0] > ahora:
+            if x["escritorio"] in self.copias or "archivos" in self.s.sin(x["escritorio"]) or self.espera.get(clave, (0, 0))[0] > ahora:
                 continue
             que = "reparto" if x["reparto"] == "pendiente" else "entrega"
             self.copias[x["escritorio"]] = (x["tarea"], que)

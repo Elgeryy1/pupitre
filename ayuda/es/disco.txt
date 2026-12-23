@@ -1,0 +1,18 @@
+titulo: El disco se llena
+para: docente gestor admin
+orden: 14
+pantallas: almacenamiento
+palabras: disco lleno; se llena; no queda sitio; espacio; gb; ocupa mucho; no se puede crear; limpiar; vaciar; borrar; almacenamiento
+consigue: Saber qué ocupa más y hacer sitio sin borrar lo que hace falta.
+
+1. Entra en {almacenamiento}. Arriba está lo que queda libre; en la lista, lo que ocupa cada escritorio.
+2. Empieza por {papelera}: lo eliminado sigue ocupando. Pulsa [Borrar del todo] en lo que no haga falta.
+3. En {almacenamiento}, pulsa [Gestionar] en el que más ocupa y elimina los puntos de recuperación viejos.
+4. Con ese escritorio en marcha, [Liberar espacio borrado] devuelve lo que ya se borró dentro.
+5. Elimina en {inicio} los escritorios que nadie use.
+6. Si administras el portal: [Buscar discos sueltos] encuentra restos que ya no usa nadie, y en [Ajustes] decides cuánto se guarda lo eliminado.
+
+Si falla
+- Ya no se puede iniciar nada: con menos de 5 GB libres Pupitre no enciende ni crea. Vacía la papelera primero.
+- He eliminado una plantilla y no baja: no libera sitio mientras algún escritorio la use.
+- Se vuelve a llenar cada mes: hace falta un disco más grande. Avisa a quien lleva el servidor.

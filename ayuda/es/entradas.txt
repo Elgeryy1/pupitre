@@ -1,0 +1,15 @@
+titulo: Permitir SSH y ver webs
+para: admin
+orden: 60
+pantallas: entradas
+palabras: ssh; terminal; scp; tunel; puerto web; servidor web
+consigue: Que se pueda entrar en los escritorios con Linux sin abrir su pantalla.
+
+1. Entra en {entradas} y marca [Entrar por SSH], [Ver las webs de los escritorios] o las dos.
+2. Pulsa [Elegir] para decir qué alumnado puede usarlo. El profesorado puede siempre.
+3. Los escritorios en marcha lo admiten la próxima vez que se inicien.
+
+Si falla
+- Una casilla no se puede marcar: falta indicar su puerto en el servidor. Lo explica el archivo LEEME.
+- No conecta desde casa: solo funciona dentro del centro, a propósito.
+- Pide contraseña: falta poner la clave SSH en «Mi cuenta».

@@ -291,7 +291,7 @@ class Reservas:
     def marcha(self, recurso):
         """Escritorios que ahora mismo gastan ese recurso, con lo que gastan."""
         if recurso == "memoria":
-            return self.a.todos(f"SELECT e.id, e.ram gasto, e.dueno FROM escritorios e WHERE e.estado IN {VIVOS}")
+            return [e for e in self.a.todos("SELECT e.id, e.uuid, e.estado, e.ram gasto, e.dueno FROM escritorios e") if self.s.gasta(e)]
         return self.a.todos("SELECT e.id, 1 gasto, e.dueno FROM escritorios e JOIN usa u ON u.escritorio=e.id AND u.recurso=? "
                             f"WHERE e.estado IN {VIVOS}", recurso)
 
@@ -321,7 +321,7 @@ class Reservas:
             if mia:
                 self.a.hacer("UPDATE usa SET hasta=? WHERE escritorio=? AND recurso=?", max(mia["fin"], self.hasta(yo, r["id"], t)), e["id"], r["id"])
                 continue
-            if r["obligatoria"]:
+            if r["obligatoria"] and "paradas" not in self.s.sin(e["id"]):      # en pleno examen se puede volver a encender sin reserva, si hay sitio
                 sig = [x["inicio"] for x in self.ocupacion(r["id"], t, t + 366 * 86400) if x["inicio"] > t and cubre(x, yo)]
                 raise Problema(f"Este escritorio necesita una reserva de «{r['nombre']}». " + (f"La tuya empieza el {dia_hora(min(sig))}." if sig else "Hazla en «Reservas»."), 409)
             apartado = sum(x["queda"] for x in activas)
@@ -358,10 +358,10 @@ class Reservas:
         if not self.a.uno("SELECT 1 FROM reservas WHERE recurso='memoria' AND sitio=1 AND inicio<=? AND fin>?", t + MARGEN, t):
             return res
         activas, total = self.reparto("memoria", t)
-        yendose = self.a.uno("SELECT COALESCE(SUM(ram),0) n FROM escritorios WHERE estado='apagando'")["n"]
+        yendose = sum(e["gasto"] for e in self.marcha("memoria") if e["estado"] not in ("listo", "arrancando"))      # apagándose, o guardando con la máquina aún encendida
         falta, cuando = total - yendose + sum(x["queda"] for x in activas) - self.s.ram_max, max(t, min(x["inicio"] for x in activas if x["sitio"]))
         for e in self.con_grupos(self.a.todos("SELECT id, ram, dueno FROM escritorios WHERE estado IN('listo','arrancando') ORDER BY COALESCE(visto,0)")):
-            if falta > 0 and not self.s.mirando.get(e["id"]) and not any(cubre(x, e) for x in activas):
+            if falta > 0 and not self.s.mirando.get(e["id"]) and "paradas" not in self.s.sin(e["id"]) and not any(cubre(x, e) for x in activas):
                 res.append({"id": e["id"], "cuando": cuando})
                 falta -= e["ram"]
         return res

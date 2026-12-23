@@ -23,6 +23,8 @@ const TRAZOS = {
   repite: "M4 12a8 8 0 1 0 2.500-5.800M4 4v5h5", fijar: "M9 3h6l-1 6 4 4H6l4-4zM12 13v8", mensaje: "M4 5h16v11H11l-4 4v-4H4z", mostrar: "M2 4h20M4 4v11h16V4M12 15v3M8 21l4-3 4 3", bajar: "M12 4v11M7 10.500l5 5 5-5M5 20h14", puntero: "M5 3l6 17 2.500-7L20 10z",
   cd: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 14.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM12 6a6 6 0 0 1 6 6", disquete: "M4 4h13l3 3v13H4zM8 4v5h7V4M7 20v-7h10v7", subir: "M12 16V5M7 9.500L12 4.500l5 5M4 16v4h16v-4", ventana: "M3 5h18v14H3zM3 9.500h18M6.500 7.200v.01M9.500 7.200v.01", consola: "M3 5h18v14H3zM7 10l3 2.500L7 15M12.500 15H17",
   sonido: "M4 9.500v5h4l5 4v-13l-5 4zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11", mudo: "M4 9.500v5h4l5 4v-13l-5 4zM16.500 9.500l5 5M21.500 9.500l-5 5", portapapeles: "M8 5H5v16h14V5h-3M8 3h8v4H8zM8.500 12h7M8.500 16h5", teclado: "M2.500 6h19v12h-19zM6 10v.01M10 10v.01M14 10v.01M18 10v.01M7 14h10", completa: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  hecho: "M5 12.500l4.500 4.500L19 7.500", ayuda: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.300 9.300a2.800 2.800 0 1 1 4 2.500c-.900.400-1.300.900-1.300 1.900M12 16.800v.01", imprime: "M7 9V3h10v6M7 17H4V9h16v8h-3M7 14h10v7H7z",
+  pausa: "M8 5v14M16 5v14", grabar: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 15.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7z"
 };
 export function icono(n) {
   const g = s("svg", { viewBox: "0 0 24 24", class: "ico", "aria-hidden": "true" });

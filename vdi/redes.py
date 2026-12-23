@@ -1,10 +1,11 @@
 """Redes de prácticas: quién las usa, qué tarjetas tiene cada escritorio y el proceso que las une (conmutador.py).
 
 La tarjeta de internet sigue siendo cosa de escritorios.red y de motor.xml_red/xml_filtro; aquí solo se guarda su sitio en el orden."""
-import hashlib, ipaddress, json, logging, pathlib, socket, subprocess, sys, threading, time
+import hashlib, ipaddress, itertools, json, logging, pathlib, socket, subprocess, sys, threading, time
 from xml.etree import ElementTree
 from . import permisos
 from .almacen import Problema, texto
+from .conmutador import MAC_SERVICIO
 
 log = logging.getLogger("vdi")
 ESQUEMA = """
@@ -14,9 +15,12 @@ CREATE TABLE IF NOT EXISTS redes(
 CREATE TABLE IF NOT EXISTS tarjetas(escritorio TEXT NOT NULL, red INTEGER NOT NULL, orden INTEGER NOT NULL, numero INTEGER NOT NULL, PRIMARY KEY(escritorio,red));
 CREATE TABLE IF NOT EXISTS enchufes(puerto INTEGER PRIMARY KEY, escritorio TEXT NOT NULL, red INTEGER NOT NULL, mac TEXT NOT NULL);
 """
+# Las redes que ya existían siguen sin proteger: puede haber prácticas a medias que cuenten con ello.
+# mac: solo si la que le tocaba ya estaba cogida.
+COLUMNAS = {"redes": {"proteger": "INTEGER NOT NULL DEFAULT 0"}, "tarjetas": {"mac": "TEXT NOT NULL DEFAULT ''"}}
 PUERTOS = range(20000, 28000)           # por debajo de los que el sistema reparte solo
 MAX_TARJETAS = 5
-OCUPADAS = [ipaddress.ip_network(x) for x in ("10.77.0.0/24", "10.78.0.0/16")]    # internet de los escritorios y acceso desde fuera
+OCUPADAS = [ipaddress.ip_network(x) for x in ("10.77.0.0/24", "10.78.0.0/16", "10.0.2.0/24")]    # internet de los escritorios, acceso desde fuera y tarjeta de RDP
 PRIVADAS = [ipaddress.ip_network(x) for x in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
 
 
@@ -88,22 +92,22 @@ class Redes:
         n = rango(d["rango"]) if d.get("rango") else None
         if self.a.uno("SELECT COUNT(*) n FROM redes WHERE clase='grupo' AND dueno=?", persona["id"])["n"] >= 60:
             raise Problema("Tienes demasiadas redes. Elimina las que ya no uses.", 409)
-        i = self.a.hacer("INSERT INTO redes(nombre,clase,dueno,categoria,grupo,rango,dhcp,falsear,creado) VALUES(?,'grupo',?,?,?,'',?,?,?)", nombre, persona["id"],
-                         categoria, grupo, int(d.get("dhcp") is not False), int(d.get("falsear") is True), time.time()).lastrowid
+        i = self.a.hacer("INSERT INTO redes(nombre,clase,dueno,categoria,grupo,rango,dhcp,falsear,proteger,creado) VALUES(?,'grupo',?,?,?,'',?,?,?,?)", nombre, persona["id"],
+                         categoria, grupo, int(d.get("dhcp") is not False), int(d.get("falsear") is True), int(d.get("proteger") is not False), time.time()).lastrowid
         self.a.hacer("UPDATE redes SET rango=? WHERE id=?", str(n) if n else self.rango_libre(i), i)
         self.a.hacer("INSERT INTO compartido VALUES('red',?,'grupo',?)", str(i), f"{categoria}/{grupo}")
         return self.a.uno("SELECT * FROM redes WHERE id=?", i)
 
     def cambiar(self, r, d):
         nombre = r["nombre"] if r["clase"] == "personal" else texto(d.get("nombre", r["nombre"]), "el nombre de la red", 40)
-        n = rango(d.get("rango") or r["rango"])
+        n = ipaddress.ip_network(r["rango"]) if d.get("rango") in (None, "", r["rango"]) else rango(d["rango"])     # uno de antes puede estar ya reservado
         if str(n) != r["rango"]:
             en = self.a.todos("SELECT escritorio FROM tarjetas WHERE red=? ORDER BY numero", r["id"])
             if len(en) > n.num_addresses - 3 - primero(n):
                 raise Problema("En ese rango no caben los escritorios que ya están conectados.", 409)
             for k, x in enumerate(en):
                 self.a.hacer("UPDATE tarjetas SET numero=? WHERE red=? AND escritorio=?", primero(n) + k, r["id"], x["escritorio"])
-        self.a.hacer("UPDATE redes SET nombre=?, rango=?, dhcp=?, falsear=? WHERE id=?", nombre, str(n), int(bool(d.get("dhcp", r["dhcp"]))), int(bool(d.get("falsear", r["falsear"]))), r["id"])
+        self.a.hacer("UPDATE redes SET nombre=?, rango=?, dhcp=?, falsear=?, proteger=? WHERE id=?", nombre, str(n), *(int(bool(d.get(k, r[k]))) for k in ("dhcp", "falsear", "proteger")), r["id"])
         self.sincronizar()
 
     def borrar(self, r):
@@ -124,7 +128,7 @@ class Redes:
 
     # Tarjetas de un escritorio
     def lista(self, e):
-        l = [{"red": x["red"], "nombre": x["nombre"], "clase": x["clase"], "orden": x["orden"], "ip": self.ip(x), "mac": mac(e["uuid"], x["red"])}
+        l = [{"red": x["red"], "nombre": x["nombre"], "clase": x["clase"], "orden": x["orden"], "ip": self.ip(x), "mac": x["mac"] or mac(e["uuid"], x["red"])}
              for x in self.a.todos("SELECT t.*, r.nombre, r.clase, r.rango, r.dhcp FROM tarjetas t JOIN redes r ON r.id=t.red WHERE t.escritorio=?", e["id"])]
         if e["red"] == "internet":
             l.append({"red": 0, "nombre": "Internet", "clase": "internet", "orden": e["red_sitio"], "ip": "", "mac": ""})
@@ -133,6 +137,22 @@ class Redes:
     @staticmethod
     def ip(x):
         return str(ipaddress.ip_network(x["rango"])[x["numero"]]) if x["dhcp"] else ""
+
+    def choque(self, i):
+        """Aviso si un escritorio tiene dos redes con las mismas direcciones: el sistema de dentro manda todo por una y la otra parece rota."""
+        l = [(f"«{x['nombre']}»", ipaddress.ip_network(x["rango"])) for x in
+             self.a.todos("SELECT r.nombre, r.rango FROM tarjetas t JOIN redes r ON r.id=t.red WHERE t.escritorio=? ORDER BY t.orden", i)]
+        for (a, n), (b, o) in itertools.combinations(l, 2):
+            if n.overlaps(o):
+                return f"{a} y {b} usan las mismas direcciones: en un mismo escritorio solo funcionará una. Cambia el rango de una de las dos."
+        for a, n in l:
+            if any(n.overlaps(o) for o in OCUPADAS):
+                return f"El rango de {a} también lo usa Pupitre por dentro y puede fallar. Cámbialo."
+
+    def chocan(self, ids):
+        """Lo mismo para muchos escritorios a la vez, en una frase. Vacío si no hay nada que avisar."""
+        l = [c for c in map(self.choque, ids) if c]
+        return l[0] if len(l) == 1 else f"En {len(l)} escritorios. {l[0]}" if l else ""
 
     def conectar(self, e, red):
         """Añade el escritorio a una red. Vale desde el siguiente encendido."""
@@ -147,8 +167,16 @@ class Redes:
         orden = max([x["orden"] for x in self.lista(e)] + [0]) + 1
         if len(self.lista(e)) >= MAX_TARJETAS:
             raise Problema(f"Un escritorio admite {MAX_TARJETAS} conexiones como mucho.")
-        self.a.hacer("INSERT INTO tarjetas VALUES(?,?,?,?)", e["id"], red["id"], orden, numero)
+        self.a.hacer("INSERT INTO tarjetas(escritorio,red,orden,numero,mac) VALUES(?,?,?,?,?)", e["id"], red["id"], orden, numero, self.mac_libre(e, red["id"]))
         return True
+
+    def mac_libre(self, e, red):
+        """Vacío si le vale la de siempre, que sale de su identificador; otra si ya la usa alguien en esa red o el propio escritorio."""
+        usadas = {MAC_SERVICIO.hex(":")} | {x["mac"] or mac(x["uuid"], x["red"]) for x in self.a.todos(
+            "SELECT t.red, t.mac, e.uuid FROM tarjetas t JOIN escritorios e ON e.id=t.escritorio WHERE t.red=? OR t.escritorio=?", red, e["id"])}
+        if mac(e["uuid"], red) not in usadas:
+            return ""
+        return next(m for k in itertools.count(1) if (m := mac(e["uuid"], f"{red}/{k}")) not in usadas)
 
     def desconectar(self, e, red):
         """Quita la red. Si está en marcha, el cable se corta ya."""
@@ -258,9 +286,14 @@ class Redes:
         redes, tarjetas = {}, []
         for x in self.a.todos("SELECT n.puerto, n.mac, n.escritorio, r.*, t.numero FROM enchufes n JOIN redes r ON r.id=n.red JOIN tarjetas t ON t.red=n.red AND t.escritorio=n.escritorio"):
             n = ipaddress.ip_network(x["rango"])
-            redes[x["id"]] = {"id": x["id"], "falsear": bool(x["falsear"]), "servidor": str(n[-2]) if x["dhcp"] else None, "prefijo": n.prefixlen}
+            if x["id"] not in redes:
+                redes[x["id"]] = {"id": x["id"], "falsear": bool(x["falsear"]), "servidor": str(n[-2]) if x["dhcp"] else None, "prefijo": n.prefixlen, "dadas": self.dadas(x, n)}
             tarjetas.append({"puerto": x["puerto"], "red": x["id"], "mac": x["mac"], "ip": self.ip(x) or None, "mbps": self.mbps(x["escritorio"])})
         return {"redes": list(redes.values()), "tarjetas": tarjetas}
+
+    def dadas(self, r, n):
+        """Direcciones que solo puede usar su tarjeta, también si está parada, y la del propio servicio. Sin protección, ninguna."""
+        return [str(n[k]) for k in [-2, *(x["numero"] for x in self.a.todos("SELECT numero FROM tarjetas WHERE red=? ORDER BY numero", r["id"]))]] if r["proteger"] and r["dhcp"] else []
 
     def sincronizar(self):
         with self.cerrojo:

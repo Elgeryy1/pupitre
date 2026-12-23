@@ -1,9 +1,9 @@
 """Servidor web: sesiones, permisos, API y pantalla por WebSocket."""
-import asyncio, collections, contextlib, functools, hashlib, hmac, ipaddress, json, logging, math, os, pathlib, secrets, socket, time
+import asyncio, collections, concurrent.futures, contextlib, fcntl, functools, hashlib, hmac, ipaddress, json, logging, math, os, pathlib, secrets, socket, time
 from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 from . import partes, permisos
-from .almacen import EXTERNA, Almacen, Problema, clave_temporal, coincide
+from .almacen import EXTERNA, Almacen, NoArranca, Problema, clave_temporal, coincide
 from .hardware import SIN
 from .motor import Motor
 from .rfb import Filtro, Raro
@@ -11,20 +11,22 @@ from .servicio import CPUS, FABRICA, RAMS, Servicio
 
 log = logging.getLogger("vdi")
 WEB = pathlib.Path(__file__).resolve().parents[1] / "web"
-GALLETA = "vdi_sesion"
+GALLETA, MARCA = "vdi_sesion", "X-Pupitre-Sesion"
 EQUIPO = "vdi_equipo"       # firma de que en este navegador ya entró alguien: no abre nada, solo evita que le frenen los fallos de otros
 BASE, BASES_DE_ANTES = "base-debian13-xfce-2.qcow2", ("base-debian13-xfce-1.qcow2",)      # la 2 trae sonido
 VEDADO = {"clave", "ver_como", "condiciones_aceptar", "aviso_visto", "entregar", "pedir_ayuda", "leidos", "programa", "rdp", "enlace"}          # nombres de funciones que administración no puede usar mientras ve el portal como otra persona
+HILOS = 64                  # para lo que bloquea. Casi todo es esperar a libvirt o al disco, no calcular
 PORTAL = web.AppKey("portal", object)
 CAMBIA = web.ResponseKey("cambia", dict)        # cabeceras de seguridad distintas solo en esa respuesta; None quita la cabecera
 PERSONA = web.RequestKey("persona", object)
 MOTIVO = web.RequestKey("motivo", object)       # por qué no se le deja, si se sabe
+ENTRA = web.RequestKey("entra", dict)           # {proveedor}: la sesión que se va a abrir viene de otra web o de un directorio
 API = web.RequestKey("api", bool)               # llega con una clave de API, no con la sesión del navegador
 CABECERAS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-                               "connect-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+                               "media-src 'self'; connect-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
-    "Cross-Origin-Opener-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"}
+    "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Resource-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"}
 
 
 class Freno:
@@ -63,6 +65,26 @@ def proxys(t):
     return [ipaddress.ip_network(x.strip(), strict=False) for x in t.split(",") if x.strip()]
 
 
+# Las galletas no distinguen puertos: una web servida desde esta misma máquina, como la de un escritorio, no puede leer la nuestra (HttpOnly) pero sí
+# plantar otra con el mismo nombre para que alguien use sin saberlo la cuenta de otro. Por eso la página guarda aparte, donde solo llega su origen,
+# una señal de cuál es su sesión, y la manda en una cabecera.
+def marca(ficha):
+    """Señal de una sesión. No sirve para entrar ni para averiguar la ficha."""
+    return hashlib.sha256(b"marca:" + ficha.encode()).hexdigest()[:24]
+
+
+def fichas(r):
+    """Todas las que trae el navegador. Las de camino más largo van primero: la nuestra, que vale para todo «/», es la última."""
+    trozos = (x.strip().partition("=") for c in r.headers.getall("Cookie", ()) for x in c.split(";"))
+    return [v.strip('"') for k, _, v in trozos if k == GALLETA]
+
+
+def ficha_de(r):
+    """La sesión de este navegador; si la página dice cuál es la suya, esa o ninguna."""
+    todas, quiere = fichas(r), r.headers.get(MARCA)
+    return next((f for f in todas if marca(f) == quiere), None) if quiere else todas[-1] if todas else None
+
+
 def segura(r):
     return r.secure or r.headers.get("X-Forwarded-Proto") == "https"
 
@@ -85,11 +107,16 @@ class Conexion:
     """Una pantalla abierta. Lo que envía el navegador se lee mensaje a mensaje: quien no manda, no teclea."""
     def __init__(self, persona, e, escribe=None, filtro=None, enlace=False):
         self.persona, self.e, self.escribe, self.enlace = persona, e, escribe, enlace     # enlace: llega sin cuenta, con un enlace directo
+        self.anuncio = "Abre la pantalla de"        # cómo queda en la Actividad cuando no es la propia; None si ya lo apunta quien la abre
         self.propia, self.fin = persona["id"] == e["dueno"] and not persona.get("suplente"), asyncio.Event()      # viendo como otra persona, se mira pero no se toca
         self.filtro = filtro or Filtro(self.propia)     # el de los programas de escritorio está en spice.py
 
     def mandar(self, si):
         if dato := self.filtro.mandar(si):
+            self.escribe.write(dato)
+
+    def compartir(self, si):
+        if self.escribe and (dato := self.filtro.compartir(si)):        # con un programa de escritorio lo hace spice.Agente
             self.escribe.write(dato)
 
 
@@ -123,11 +150,12 @@ class Portal:
 
     def con_sesion(self, r, persona, res=None):
         """Siempre una sesión nueva: la que trajera el navegador se cierra."""
-        self.a.cerrar_sesion(r.cookies.get(GALLETA))
-        res, ficha = res or web.json_response({"ok": True}), self.a.abrir_sesion(persona)
+        self.a.cerrar_sesion(ficha_de(r))
+        ficha = self.a.abrir_sesion(persona)
+        res = res or web.json_response({"ok": True, "marca": marca(ficha)})
         for x in self.partes:
             x.al_entrar(r, persona, ficha)
-        res.set_cookie(GALLETA, ficha, max_age=12 * 3600, httponly=True, samesite="Strict", path="/", secure=segura(r))
+        res.set_cookie(GALLETA, ficha, max_age=self.por_nombre["acceso"].duracion(), httponly=True, samesite="Strict", path="/", secure=segura(r))
         return res
 
     def persona_de(self, r):
@@ -137,7 +165,7 @@ class Portal:
         if r[API]:
             p = next(({"suplente": None, **y} for x in self.partes if (y := x.portador(ficha[7:].strip()))), None)
         else:
-            p = self.a.de_sesion(r.cookies.get(GALLETA))
+            p = self.a.de_sesion(ficha_de(r))
         r[MOTIVO] = self.bloqueo(p) if p else None
         return None if r[MOTIVO] else p
 
@@ -150,6 +178,7 @@ class Portal:
 
     def cambiar_dueno(self, e, nuevo, creador=None):
         """Un escritorio pasa a otra persona. Cada parte retira lo que era del dueño anterior: enlaces, despliegue, reservas, redes."""
+        self.s.exige(e["id"], "cambios")
         for x in self.partes:
             x.al_cambiar_dueno(e, nuevo)
         self.a.hacer("UPDATE escritorios SET dueno=?, creador=?, visto=NULL WHERE id=?", nuevo, creador, e["id"])
@@ -207,6 +236,12 @@ class Portal:
     async def yo(self, r):
         p = r[PERSONA]
         res = {"configurado": self.a.hay_admin(), "persona": publica(p) if p else None, "pendiente": self.pendiente(p) if p else None}
+        # A quien no se le deja entrar ahora, como en mantenimiento, no se le ofrece seguir con su sesión: la página lo intentaría sin fin.
+        if not r[API] and not r[MOTIVO] and (f := ficha_de(r) if p else next((f for f in reversed(fichas(r)) if self.a.de_sesion(f)), None)):
+            if p:
+                res["marca"] = marca(f)
+            elif r.headers.get(MARCA):          # hay una sesión, pero no es la que abrió esta página: que lo decida la persona
+                res["otra"] = {**{k: v for k, v in self.a.de_sesion(f).items() if k in ("nombre", "usuario")}, "marca": marca(f)}
         for x in self.partes:
             x.al_presentar(p, res)
         return web.json_response(res)
@@ -265,13 +300,16 @@ class Portal:
         if self.bloqueo(p):
             raise Problema(self.bloqueo(p), 503)
         self.a.anotar(p["usuario"], "Entra")
+        if p.get("proveedor"):
+            r[ENTRA] = {"proveedor": p["proveedor"]}
         res = self.con_sesion(r, p["id"])
         res.set_cookie(EQUIPO, self._firma(p["id"]), max_age=180 * 86400, httponly=True, samesite="Strict", path="/api/entrar", secure=segura(r))
         return res
 
     async def salir(self, r):
-        self.a.cerrar_sesion(r.cookies.get(GALLETA))
-        res = web.json_response({"ok": True})
+        ir = await self.por_nombre["acceso"].salida_de(r[PERSONA])
+        self.a.cerrar_sesion(ficha_de(r))
+        res = web.json_response({"ok": True, **({"ir": ir} if ir else {})})
         res.del_cookie(GALLETA, path="/")
         return res
 
@@ -332,9 +370,9 @@ class Portal:
         for x in self.partes:
             x.al_usar(p, e, que)
 
-    def suyo(self, r):
+    def suyo(self, r, que=None):
         e = self.a.escritorio(r.match_info["id"])
-        self.puede(r[PERSONA], e, r.match_info.get("accion") or {"DELETE": "borrar"}.get(r.method, "ver"))
+        self.puede(r[PERSONA], e, que or r.match_info.get("accion") or {"DELETE": "borrar", "GET": "ver"}.get(r.method, "cambiar"))
         return e
 
     def gobierna_plantilla(self, p, t):
@@ -460,6 +498,8 @@ class Portal:
         e = self.a.escritorio(str(d.get("escritorio", "")))
         if not e or not permisos.alcanza(self.a, p, e["dueno"]):
             raise Problema("Ese escritorio no existe.", 404)
+        async with self.s.hueco(e["volumen"], True):        # que no quepa se dice ahora; al llegarle el turno se vuelve a mirar
+            pass
         self.s.guardar_plantilla(e["id"], d.get("nombre"), d.get("detalle"), p)
         self.anotar(r, f"Guarda la plantilla «{d['nombre']}»")
         return web.json_response({"ok": True}, status=202)
@@ -511,20 +551,21 @@ class Portal:
         """Vuelve a decidir quién manda y quién sigue dentro. Se llama cada pocos segundos y al cambiar algo."""
         for c in cuales or list(self.abiertas):
             try:
-                self.puede(c.persona, self.a.escritorio(c.e["id"]))
+                self.puede(c.persona, self.a.escritorio(c.e["id"]), "seguir")
                 c.mandar(all(x.manda(c) for x in self.partes))
+                c.compartir("portapapeles" not in self.s.sin(c.e["id"]))
             except Problema:
                 c.fin.set()
 
     async def pantalla(self, r):
-        e = self.suyo(r)
+        e = self.suyo(r, "abrir")
         for x in self.partes:
             x.antes_de_ver(r[PERSONA], e, "navegador")
 
         def sigue():
             p = self.persona_de(r)
             try:
-                return p and self.puede(p, self.a.escritorio(e["id"]), "ver") or p
+                return p and self.puede(p, self.a.escritorio(e["id"]), "seguir") or p
             except Problema:                    # ya no es suyo, está oculto o ha ido a la papelera
                 return None
         return await self.puente(r, e, r[PERSONA], sigue)
@@ -540,8 +581,8 @@ class Portal:
         try:
             if c.propia:
                 self.a.hacer("UPDATE escritorios SET visto=? WHERE id=?", time.time(), i)
-            if c.enlace or not c.propia:
-                self.a.anotar("enlace directo" if c.enlace else c.persona.get("suplente") or c.persona["usuario"], f"Abre la pantalla de {self.dueno(c.e)}", self.llave(c.persona))
+            if c.anuncio and (c.enlace or not c.propia):
+                self.a.anotar("enlace directo" if c.enlace else c.persona.get("suplente") or c.persona["usuario"], f"{c.anuncio} {self.dueno(c.e)}", self.llave(c.persona))
             self.repasar(c)
             for x in self.partes:
                 x.al_abrir_pantalla(c)
@@ -666,7 +707,11 @@ async def guardia(request, handler):
                 for x in r.app[PORTAL].partes:
                     x.al_pedir(r, r[PERSONA])
         # Una clave de API no la manda el navegador por su cuenta: no hay petición cruzada que temer.
-        if api and not r[API] and not getattr(r.match_info.handler, "de_fuera", False) and (r.method not in ("GET", "HEAD") or r.path.endswith("/pantalla")):
+        de_fuera = getattr(r.match_info.handler, "de_fuera", False)
+        # Donde el navegador lo dice (HTTPS), nada de la API se pide desde otro origen, aunque sea otro puerto de esta máquina.
+        if api and not r[API] and not de_fuera and r.headers.get("Sec-Fetch-Site") in ("same-site", "cross-site") and r.headers.get("Sec-Fetch-Mode") != "navigate":
+            raise Problema("Origen no permitido.", 403)
+        if api and not r[API] and not de_fuera and (r.method not in ("GET", "HEAD") or r.path.endswith("/pantalla") or r.headers.get("Upgrade", "").lower() == "websocket"):
             origen = r.headers.get("Origin")
             if not origen or urlsplit(origen).netloc != r.host:
                 raise Problema("Origen no permitido.", 403)
@@ -696,9 +741,28 @@ def pagina(nombre):
     return f
 
 
+def con_hilos():
+    """Los de fábrica son el número de procesadores más 4: con órdenes, tareas y copias a la vez se acaban, y entonces no entra nadie."""
+    asyncio.get_running_loop().set_default_executor(concurrent.futures.ThreadPoolExecutor(HILOS, "portal"))
+
+
+def en_uso(datos):
+    """Un solo portal por carpeta de datos: dos a la vez se pisarían los escritorios. Se suelta al cerrarlo, también si se cae."""
+    llave = open(datos / ".en-uso", "w")
+    try:
+        fcntl.flock(llave, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        llave.close()
+        err = NoArranca(f"Ya hay otro portal en marcha con los datos de {datos}. Para ese antes de iniciar este.")
+        err.codigo = 75             # se reintenta: puede ser el de antes, que está terminando de cerrarse
+        raise err from None
+    return llave
+
+
 def montar(datos, motor=None, tls=None, proxys=(), **opciones):
     datos = pathlib.Path(datos)
     datos.mkdir(mode=0o700, parents=True, exist_ok=True)
+    llave = en_uso(datos)
     s = Servicio(Almacen(str(datos / "portal.db")), motor or Motor(), **opciones)
     p = Portal(datos, s)
     p.tls, p.proxys = tls, list(proxys)
@@ -755,5 +819,6 @@ def montar(datos, motor=None, tls=None, proxys=(), **opciones):
             await x.cerrar()
         if s.tareas:
             await asyncio.wait(s.tareas, timeout=20)
+        llave.close()
     app.cleanup_ctx.append(vida)
     return app

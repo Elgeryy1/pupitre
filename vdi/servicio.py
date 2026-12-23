@@ -5,11 +5,13 @@ from .csvs import llano
 from .hardware import SIN
 from .motor import EnUso, memoria_libre
 from .permisos import alcance
+from .windows import es
 
 log = logging.getLogger("vdi")
 RAMS, CPUS = (1024, 1536, 2048, 3072, 4096, 6144, 8192), (1, 2, 3, 4)
 FABRICA = "debian13xfce"
 SITIO = 2 * 2**30        # disco libre para que siga una máquina en pausa por falta de sitio
+TARDA = "Tarda más de lo normal. Puedes abrirlo para ver qué ocurre."
 CONGELADO = "En pausa: el servidor se ha quedado sin disco. No lo pares. Seguirá solo cuando haya sitio."
 DE_PASO = ("creando", "restaurando", "borrando", "guardando", "copiando", "desechando", "papelera")
 
@@ -25,10 +27,14 @@ class Servicio:
         self.seguidas = {}                  # cuándo se intentó que siguiera una máquina en pausa por falta de disco
         self.tras_caida = True              # hasta la primera vuelta de vigilancia: lo que aparezca parado no lo ha apagado nadie
         self.olvidar = lambda i: None       # el portal borra aquí la última captura
+        self.vivos = set()                  # máquinas encendidas en la última vuelta de vigilancia
+        self.prestada = 0                   # MB de la comprobación diaria, que se retira en cuanto alguien los necesita
         self.en_obra = set()                # discos a medio hacer: apuntados como sobrantes por si hay una caída, pero en uso
-        # Los dos los pone la parte de almacenaje. Sin ella, se borra directamente.
+        # Los tres los pone la parte de almacenaje. Sin ella, se borra directamente.
         self.desechar = lambda e, persona: False        # True: va a la papelera
         self.conservar = lambda e, motivo: None         # orden SQL que guarda el disco que se deja de usar
+        self.hueco = lambda volumen, entero=False: contextlib.nullcontext()     # reserva sitio para copiarlo, o lanza Problema
+        self.windows = None                 # lo pone la parte de Windows: listo(e), avisa(e), sin_identidad(e) y vaciar_huecos(e)
 
     # Utilidades
     def pedir(self, i):
@@ -41,12 +47,26 @@ class Servicio:
         """Nombre para su siguiente disco."""
         return f"{self.m.prefijo}-{e['id']}-g{e['generacion'] + 1}.qcow2"
 
-    def libre(self, i):
+    def sin(self, i):
+        """Lo que un escritorio no tiene ahora mismo, y por qué: {qué: texto}."""
+        res = {}
+        for x in self.partes:
+            res |= x.quita(i)
+        return res
+
+    def exige(self, i, que):
+        if por := self.sin(i).get(que):
+            raise Problema(por, 409)
+
+    def libre(self, i, cambia=True):
+        """cambia: se va a tocar su disco, su equipo o su dueño, no solo a encender o parar."""
         e = self.pedir(i)
         if e["estado"] == "papelera":
             raise Problema("Ese escritorio está en la papelera.", 404)
         if i in self.ocupados or e["estado"] in DE_PASO:
             raise Problema("El escritorio está ocupado. Espera a que termine.", 409)
+        if cambia:
+            self.exige(i, "cambios")
         return e
 
     def marcar(self, i, estado, aviso=""):
@@ -90,15 +110,20 @@ class Servicio:
         t.add_done_callback(self.tareas.discard)
         return t
 
+    def gasta(self, e):
+        """¿Ocupa memoria? Quien guarda su plantilla o copia su disco la ocupa hasta que su máquina se para."""
+        return e["estado"] in ("arrancando", "listo", "apagando") or e["estado"] in DE_PASO and e["uuid"] in self.vivos
+
     def ram_en_uso(self):
-        return self.a.uno("SELECT COALESCE(SUM(ram),0) n FROM escritorios WHERE estado IN('arrancando','listo','apagando')")["n"]
+        return sum(e["ram"] for e in self.a.todos("SELECT ram, uuid, estado FROM escritorios") if self.gasta(e))
 
     def comprobar_ram(self, e):
         if self.ram_en_uso() + e["ram"] > self.ram_max:
             raise Problema("No queda memoria para otro escritorio. Para alguno e inténtalo de nuevo.", 409)
-        # Lo recién encendido aún no ha ocupado su memoria: se descuenta entero mientras arranca.
-        pendiente = self.a.uno("SELECT COALESCE(SUM(ram),0) n FROM escritorios WHERE estado='arrancando'")["n"]
-        if memoria_libre() - pendiente - e["ram"] < self.ram_reserva:
+        # Lo recién encendido aún no ha ocupado su memoria: se descuenta entero mientras arranca. Si se queda atascado ahí, ya la ocupa.
+        ahora = time.monotonic()
+        pendiente = sum(x["ram"] for x in self.a.todos("SELECT id, ram FROM escritorios WHERE estado='arrancando'") if ahora - self.desde.get(x["id"], ahora) < 180)
+        if memoria_libre() + self.prestada - pendiente - e["ram"] < self.ram_reserva:
             raise Problema("El servidor va justo de memoria ahora mismo. Apaga algún escritorio.", 409)
 
     def validar_equipo(self, ram, cpu, red):
@@ -107,7 +132,19 @@ class Servicio:
 
     async def listo(self, e):
         """Nuestra imagen avisa desde dentro. Un sistema instalado a mano no tiene por qué llevar agente: si está en marcha, ya hay pantalla que abrir."""
+        if self.windows and es(e):
+            return await self.windows.listo(e)
         return bool(e.get("so")) or await asyncio.to_thread(self.m.listo, e["uuid"])
+
+    async def sin_identidad(self, e):
+        """Antes de copiar su disco a una plantilla."""
+        if self.windows and es(e):
+            await self.windows.sin_identidad(e)
+        elif not e.get("so"):
+            await asyncio.to_thread(self.m.limpiar_identidad, e["uuid"])
+
+    async def vaciar_huecos(self, e):
+        return await (self.windows.vaciar_huecos(e) if self.windows and es(e) else asyncio.to_thread(self.m.vaciar_huecos, e["uuid"]))
 
     # Acciones
     def crear(self, nombre, dueno, plantilla, ram, cpu, red, encender=False, persona=None, datos=None):
@@ -160,10 +197,16 @@ class Servicio:
             self.a.hacer("UPDATE escritorios SET version=? WHERE id=?", p["version"], e["id"])
 
     def encender(self, i):
-        e = self.libre(i)
+        e = self.libre(i, False)
         if e["estado"] in ("arrancando", "listo"):
             return
+        if e["estado"] == "apagando":       # la máquina de antes todavía existe: se daría por arrancada y se apagaría enseguida
+            raise Problema("El escritorio se está parando. Espera a que termine para iniciarlo.", 409)
         self.permitir(e)
+        if e["estado"] == "error" and not e.get("tocado"):      # no llegó a crearse, o nadie lo ha usado: se repite desde ahí
+            self.marcar(i, "creando")
+            self.lanzar(i, self._crear(i, True))
+            return
         self.marcar(i, "arrancando")
         self.lanzar(i, self._encender(i, True))
 
@@ -177,11 +220,11 @@ class Servicio:
                 return
             self.marcar(i, "arrancando")
         if not await asyncio.to_thread(self.m.existe_disco, e["volumen"]):
-            raise Problema("Falta el disco del escritorio. Restáuralo para volver a empezar.")
+            raise Problema("Falta el disco del escritorio. " + ("Recupéralo de una copia de seguridad." if e["plantilla"] == SIN else "Recupéralo de una copia de seguridad o restáuralo para volver a empezar."))
         await asyncio.to_thread(self.m.encender, e)
 
     def apagar(self, i, forzar=False):
-        e = self.libre(i)
+        e = self.libre(i, False)
         if e["estado"] == "apagado":
             return
         self.marcar(i, "apagando")
@@ -195,18 +238,19 @@ class Servicio:
         self.reiniciar(i, True)
 
     def reiniciar(self, i, forzar=False):
-        e = self.libre(i)
+        e = self.libre(i, False)
         if e["estado"] != "listo":
             raise Problema("Solo se puede reiniciar un escritorio encendido.", 409)
         self.marcar(i, "arrancando")
 
         async def reinicio():
             await asyncio.to_thread(self.m.reset if forzar else self.m.reiniciar, e["uuid"])
-            if e.get("so"):
+            avisa = bool(self.windows and es(e) and self.windows.avisa(e))
+            if e.get("so") and not avisa:
                 return                      # sin agente no hay forma de saber si ha hecho caso: queda «Forzar reinicio»
-            for _ in range(60):     # el «listo» de antes del reinicio no cuenta
+            for _ in range(360 if avisa else 60):       # el «listo» de antes del reinicio no cuenta
                 await asyncio.sleep(0.5)
-                if not await asyncio.to_thread(self.m.listo, e["uuid"]):
+                if not await self.listo(e):
                     return
             raise Problema("El escritorio no ha respondido a la orden de reinicio.")
         self.lanzar(i, reinicio())
@@ -224,6 +268,8 @@ class Servicio:
         e = self.pedir(i)
         await asyncio.to_thread(self.m.forzar, e["uuid"])
         nuevo = self.siguiente_disco(e)
+        if self.a.uno("SELECT 1 FROM sobrantes WHERE volumen=?", nuevo):        # resto a medias de un intento anterior: no vale
+            await asyncio.to_thread(self.m.borrar_disco, nuevo)
         await self.capa_nueva(e, nuevo)
         self.a.cambiar_disco(i, e["volumen"], nuevo, e["generacion"] + 1, guardar=self.conservar(e, "Antes de restaurar"))
         for x in self.partes:
@@ -292,11 +338,11 @@ class Servicio:
     async def _guardar(self, i, t):
         e, p = self.pedir(i), self.a.uno("SELECT * FROM plantillas WHERE id=?", t)
         try:
-            if not e.get("so"):
-                await asyncio.to_thread(self.m.limpiar_identidad, e["uuid"])
-            if not await self.parar(e, self.paciencia(e)):
-                raise Problema("El escritorio no se ha apagado a tiempo. La plantilla no se ha guardado.")
-            await asyncio.to_thread(self.m.copiar_disco, e["volumen"], p["volumen"])
+            async with self.hueco(e["volumen"], True):
+                await self.sin_identidad(e)
+                if not await self.parar(e, self.paciencia(e)):
+                    raise Problema("El escritorio no se ha apagado a tiempo. La plantilla no se ha guardado.")
+                await asyncio.to_thread(self.m.copiar_disco, e["volumen"], p["volumen"])
             for x in self.partes:
                 await x.plantilla_guardada(e, p)
             self.a.hacer("UPDATE plantillas SET estado='lista' WHERE id=?", t)
@@ -439,8 +485,8 @@ class Servicio:
         for e in self.a.todos("SELECT * FROM escritorios"):
             if e["estado"] == "guardando":
                 self.marcar(e["id"], "apagado", "Se interrumpió el guardado de la plantilla.")
-            elif e["estado"] == "copiando":     # la copia a medias está en sobrantes; el disco del escritorio no se ha tocado
-                self.marcar(e["id"], "apagado", "Se interrumpió la copia del disco. El escritorio está como estaba.")
+            elif e["estado"] == "copiando":     # la copia a medias está en sobrantes. Si el disco ya se había cambiado, el de antes es un punto
+                self.marcar(e["id"], "apagado", "Se interrumpió la copia del disco. No se ha perdido nada: mira sus puntos de recuperación.")
             elif e["estado"] in sigue:
                 self.lanzar(e["id"], sigue[e["estado"]](e["id"]))
         await self.recoger()
@@ -448,7 +494,7 @@ class Servicio:
     async def conciliar(self):
         # La foto de la base va primero: lo que empiece después no se juzga con datos viejos.
         filas = [e for e in self.a.todos("SELECT * FROM escritorios") if e["id"] not in self.ocupados and e["estado"] not in DE_PASO]
-        vivos = await asyncio.to_thread(self.m.en_marcha)
+        vivos = self.vivos = await asyncio.to_thread(self.m.en_marcha)
         congeladas = await asyncio.to_thread(self.m.congeladas)
 
         async def uno(e):
@@ -471,9 +517,9 @@ class Servicio:
                 if not vivo:
                     nuevo = ("error", "El escritorio se apagó mientras arrancaba.")
                 elif await self.listo(e):
-                    nuevo = ("listo", "")
-                elif lleva > 180 and not e["aviso"]:
-                    aviso = "Tarda más de lo normal. Puedes abrirlo para ver qué ocurre."
+                    nuevo = ("listo", "" if e["aviso"] == TARDA else e["aviso"])
+                elif lleva > (480 if es(e) else 180) and not e["aviso"]:
+                    aviso = TARDA
             elif e["estado"] == "listo" and not vivo:
                 nuevo = ("apagado", "")
             elif e["estado"] == "apagando":
@@ -483,7 +529,7 @@ class Servicio:
                     with contextlib.suppress(Exception):
                         await asyncio.to_thread(self.m.apagar, e["uuid"])
             elif e["estado"] in ("apagado", "error") and vivo:
-                nuevo = ("arrancando", "")
+                nuevo = ("arrancando", e["aviso"])      # algo ha fallado sin llegar a pararla: que no se pierda el porqué
             # Solo se aplica si nadie ha actuado mientras se comprobaba.
             ahora = self.a.escritorio(i)
             if i in self.ocupados or not ahora or (ahora["estado"], ahora["generacion"]) != (e["estado"], e["generacion"]):
