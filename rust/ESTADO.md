@@ -159,7 +159,7 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 | Motor de libvirt en el portal, segunda parte | Falta: ampliar y liberar discos, guardar plantillas, medios, copias de seguridad, comprobación automática, miniaturas, pantalla, canal del agente y entradas. Hasta entonces responden con un error y no tocan nada |
 | Cuidado de fondo, entregas completas y consola (`g/antigravity-neon`) | Se está revisando y uniendo |
 
-**Unida con las otras dos ramas.** Incluye `t/rust` hasta `f166eb3` y las prácticas, `g/rust-solo` hasta `36506fe` y los certificados de `g/antigravity-neon` (`3b1114a`). En total atiende 302 de 346 rutas. Última batería, en el otro PC: 243 pasan y 6 omitidas (4 de KVM, sin ejecutar).
+**Unida con las otras dos ramas.** Incluye `t/rust` hasta `f166eb3` y las prácticas, `g/rust-solo` hasta `36506fe` y los certificados de `g/antigravity-neon` (`3b1114a`). En total atiende 329 de 346 rutas. Última batería, en el otro PC: 243 pasan y 6 omitidas (4 de KVM, sin ejecutar).
 
 Al unir el asistente se ha corregido que una petición se saltara las reglas de exámenes y de despliegues ocultos o que no se pueden restaurar. Ahora coincide con Python, y las peticiones y permisos salen siempre en el mismo orden.
 
@@ -250,7 +250,7 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 
 ### Rama `t/rust`
 
-Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y Moodle, y por su Gemini: windows, cuidado y asistente. Sale de `g/rust-solo` (`aed0158`) y `g/rust-claude` (`f79c880`), ya unidas aquí. Con todo lo unido se reconocen 302 de las 346 rutas. Con una dirección del portal que no vale, Python apunta la apertura en el registro y crea la ficha antes de rechazarla. Rust la rechaza antes y no apunta nada.
+Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y Moodle, y por su Gemini: windows, cuidado y asistente. Sale de `g/rust-solo` (`aed0158`) y `g/rust-claude` (`f79c880`), ya unidas aquí. Con todo lo unido se reconocen 329 de las 346 rutas. Con una dirección del portal que no vale, Python apunta la apertura en el registro y crea la ficha antes de rechazarla. Rust la rechaza antes y no apunta nada.
 
 | Pieza | Rutas nuevas | Pruebas frente a Python | Qué falta |
 |---|---:|---|---|
@@ -261,10 +261,14 @@ Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y
 | [Windows y controladores](tests/windows_solo.py) | 4 | Subida y descarga por HTTPS local de `virtio-win-guest-tools.exe` con suma SHA-256 exacta y rechazo 415 sin restos, montaje del CD ISO 9660/Joliet idéntico byte a byte a Python, renovación y migración en el reinicio, `GET /api/windows/{id}`, `POST /api/windows/{id}/cd`, campos `windows` en `GET /api/estado`, permisos por rol y registro | Con libvirt y agente QEMU real: pulsación F9 al arrancar desde CD, lectura de `preparado.json`, paso automático a `virtio` con vuelta a `sata`, `sysprep` y `ReTrim` |
 | [Cuidado del servidor](tests/cuidado_solo.py) | 6 | `GET /api/version`, `GET /api/cuidado`, `POST /api/cuidado/avisos` (en persona), `POST /api/cuidado/avisos/probar` con envío SMTP local y limpieza de fallos, `POST /api/cuidado/comprobacion`, `POST /api/cuidado/comprobar` (escritorio y copia), limpieza de restos al arrancar, campo `cuidado` en `GET /api/estado`, cuatro roles, sin sesión y registro | Vigilancia periódica (`vigia.pasar`, resumen diario SMTP), latido `.estado.json`, reinicio automático de servidores caídos y comprobación con pantalla RFB real y libvirt |
 | [Asistente de IA](tests/asistente_solo.py) | 8 | `GET /api/asistente`, `GET /api/asistente/pupitre_mcp.py` (byte a byte), `GET /api/escritorios/{id}/captura`, `POST /api/ordenes/{id}` con agente QEMU simulado (`guest-sync`/`guest-exec`), `POST /api/asistente/peticiones` y `GET /api/asistente/peticiones/{n}` (varios, volver, ordenes, repartir, clase, tope de 5, caducidad y revocación), `POST /api/asistente/peticiones/{n}/{respuesta}` y `DELETE /api/asistente/permisos/{escritorio}` (en persona), soporte Bearer (`lectura`/`asistente`/`todo`, `falta_permiso`), `peticiones_ia`/`permisos_ia` en `GET /api/estado`, avisos al alumno y `llave` en el registro sin filtrar contraseñas | Captura en vivo desde VNC/libvirt, presencia del asistente en la emisión del aula (`quien_mira`) y ejecución real de órdenes sobre invitados Linux/Windows |
-| [Prácticas y correcciones](tests/practicas_solo.py) | 30 | Plantillas, propuestas y su revisión, duplicar, exportar e importar, repartos, correcciones en segundo plano, notas, publicación y ventanas. Permisos por papel y con clave de API. Los criterios se comprueban por el agente con máquinas de mentira: en las de Linux se ejecutan los guiones de verdad y en las de Windows se compara byte a byte lo que se manda. Turnos, parar, recuperación al arrancar, respuestas hostiles y reversión si falla el registro | Prueba real con libvirt y agente en Linux y Windows, también `runuser` con una persona real. Sin probar: el aviso por tardar 240 segundos en arrancar y la falta de memoria al encender. Enlazar con Moodle y examen: los puntos están comentados en `solo/practicas/repartos.rs` |
+| [Prácticas y correcciones](tests/practicas_solo.py) | 30 | Plantillas, propuestas y su revisión, duplicar, exportar e importar, repartos, correcciones en segundo plano, notas, publicación y ventanas. Permisos por papel y con clave de API. Los criterios se comprueban por el agente con máquinas de mentira: en las de Linux se ejecutan los guiones de verdad y en las de Windows se compara byte a byte lo que se manda. Turnos, parar, recuperación al arrancar, respuestas hostiles y reversión si falla el registro | Prueba real con libvirt y agente en Linux y Windows, también `runuser` con una persona real. Sin probar: el aviso por tardar 240 segundos en arrancar y la falta de memoria al encender. Enlazar con examen: el punto está comentado en `solo/practicas/repartos.rs` |
+| [Moodle](tests/moodle_solo.py) | 27 | Plataformas LTI 1.3, entrada, cuentas, cursos, contenido, notas, plugin, entregas y recuperación tras un corte, con un Moodle de mentira local. Entradas repetidas, caducadas, con otra firma, audiencia o destino. Las claves guardadas no salen en respuestas ni en el registro. Con el motor real de pruebas (`test:///default`), una entrega que no se puede copiar no deja nada a medias y vuelve a encender la máquina | Moodle, navegador y KVM reales, sobre todo la copia de discos de una entrega. Son de «entregas»: `POST /api/entregas/{id}/entregar`, el cierre al vencer y los avisos por límite |
 
 **Diferencias con Python en esta rama**
 
+- Moodle: Rust rechaza más direcciones IPv6 reservadas y es algo más estricto con los certificados. Un cuerpo demasiado grande recibe un error JSON en español. Si el aula virtual no responde al volver del contenido, sale una página 502.
+- Moodle: las notas publicadas en Prácticas salen en unos 2 segundos. Los discos de lo borrado se quitan en el repaso de cada minuto. Un identificador no numérico o un método no previsto recibe la respuesta general de Rust (404 o 501).
+- Moodle: `rsa` 0.10.0 (MIT o Apache-2.0) solo crea y convierte claves. Firma y verifica `ring`. No se ha pasado una auditoría de dependencias.
 - Los números de equipo tienen que ser enteros: `1024.0` o `true` dan 400 y Python los admite.
 - El avance de una descarga se guarda cada 1 MB. Rust nunca descarga de `3fff::/20`.
 - Los sobrantes, el TPM y las portadas sin dueño se repasan cada 60 segundos, y los servidores cada 10.
@@ -292,7 +296,7 @@ Trabajo retomado en Ubuntu 26.04. La última pieza del portal integrada en `g/ru
 | Agente 1 | En curso en `g/rust-solo` por coordinación | Personas, categorías, grupos, cuentas, sesiones, claves y ajustes. Luego despliegues, tareas, entregas y prácticas. |
 | Agente 2 | En curso en `g/rust-solo` por coordinación | Motor, plantillas, escritorios, discos, papelera y puntos. Después redes, recursos, reservas y horarios. |
 | Agente 3 | Sin iniciar. Rama prevista `g/rust-aula` | Aula, consolas y visores. Después exámenes y grabación. |
-| Sin asignar | Sin rama | Al final Moodle, asistente, copias y actualización. También queda pendiente documentar la equivalencia de HTTPS. |
+| Sin asignar | Sin rama | Al final asistente, copias y actualización. También queda pendiente documentar la equivalencia de HTTPS. |
 
 La [solicitud 6](https://github.com/Elgeryy1/pupitre/pull/6) ya está integrada por merge en ambas ramas con la referencia `b6b4f4d`. Pasó también `pruebas.test_examen.Examen.test_programado` en Ubuntu 26.04. No se han creado otras ramas ni directorios de trabajo para los agentes.
 
@@ -330,7 +334,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 302 y las otras 44 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local, dirección pública, correo obligatorio y servidor SMTP. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 329 y las otras 17 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local, dirección pública, correo obligatorio y servidor SMTP. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
@@ -344,7 +348,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 | equipos | 14 | 0 |
 | examen | 0 | 14 |
 | manual | 4 | 0 |
-| moodle | 0 | 27 |
+| moodle | 27 | 0 |
 | personas | 35 | 0 |
 | portal | 17 | 0 |
 | practicas | 30 | 0 |
