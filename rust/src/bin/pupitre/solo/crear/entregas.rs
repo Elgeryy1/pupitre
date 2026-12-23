@@ -40,7 +40,7 @@ pub(in crate::solo) fn maquina(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let p = c.persona;
     let Some(x) = filas(
         bd,
-        "SELECT pedida,nombre,borrada,equipo FROM maquinas_entregadas WHERE id=?",
+        "SELECT pedida,nombre,borrada,equipo,disco,disco2 FROM maquinas_entregadas WHERE id=?",
         [id],
     )?
     .pop() else {
@@ -85,6 +85,14 @@ pub(in crate::solo) fn maquina(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         || !(1..=4).contains(&eq.cpu)
     {
         return Ok(mal("Revisa la memoria, los procesadores y la red."));
+    }
+    let disco = x["disco"].as_str().unwrap_or("");
+    let disco2 = x["disco2"].as_str().unwrap_or("");
+    if !entregar::cabe(c.motor, disco, disco2)? {
+        return Ok(Cambio::fallo(
+            StatusCode::INSUFFICIENT_STORAGE,
+            "No queda sitio en el servidor para copiar la máquina. Avisa a quien lo administra.",
+        ));
     }
     let nota = if red == "internet" {
         ", con internet"
@@ -177,7 +185,7 @@ pub(super) fn copiar(
         motor::REFERENCIAS
     ))?;
     for (i, (origen, destino)) in pares.iter().enumerate() {
-        if i > 0 && origen.is_empty() && destino.is_empty() {
+        if i > 0 && (origen.is_empty() || destino.is_empty()) {
             continue;
         }
         if !m.propio(origen)

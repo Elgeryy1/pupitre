@@ -413,7 +413,7 @@ impl PortalSolo {
     pub(super) fn probar_avisos_cuidado(
         &self,
         huella: &str,
-        datos: Option<Value>,
+        _datos: Option<Value>,
     ) -> Result<Respuesta, Error> {
         let (cfg, clave, para, sitio) = {
             let estado = self.estado()?;
@@ -421,9 +421,6 @@ impl PortalSolo {
             let ahora = segundos()?;
             if let Err(r) = self.autorizar(bd, huella, ahora, Rol::Admin, false, false)? {
                 return Ok(r.unwrap_or_else(pendiente));
-            }
-            if datos.is_none() {
-                return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
             }
             let cfg = sesion::ajuste(bd, "correo")?;
             if vacio(&cfg["servidor"]) {
@@ -516,9 +513,6 @@ impl PortalSolo {
                     Ok((c, _)) => c,
                     Err(r) => return Ok(Err(r.unwrap_or_else(pendiente))),
                 };
-                if datos.is_none() {
-                    return Ok(Err(error(StatusCode::BAD_REQUEST, "Petición no válida.")));
-                }
                 if en_marcha {
                     return Ok(Err(error(StatusCode::CONFLICT, "Ya se está comprobando.")));
                 }

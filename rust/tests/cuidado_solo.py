@@ -81,8 +81,13 @@ async def principal():
                             else:
                                 assert "cuidado" not in er
 
-                    # 4. POST /api/cuidado/avisos/probar sin servidor de correo -> 409
+                    # 4. POST /api/cuidado/avisos/probar sin servidor de correo -> 409 (también sin cuerpo)
                     await igual(cliente, original, base, sesiones, "admin", "POST", "cuidado/avisos/probar", {}, 409)
+                    resp = []
+                    for url in (original, base):
+                        async with cliente.post(url + "/api/cuidado/avisos/probar", headers={"Origin": url, "Cookie": "vdi_sesion=" + sesiones["admin"], "Content-Type": "application/json"}, data=b"") as r:
+                            resp.append((r.status, await r.json()))
+                    assert resp[0] == resp[1] and resp[0][0] == 409, resp
 
                     # 5. POST /api/cuidado/avisos: validaciones 400 y cambios válidos
                     for malo in ({}, {"persona": 2, "recibe": True}, {"persona": "1", "recibe": True}, {"persona": 1, "recibe": 1}, {"persona": 999, "recibe": True}):
@@ -140,11 +145,18 @@ async def principal():
                                cliente.get(base + "/api/estado", headers={"Cookie": "vdi_sesion=" + sesiones["admin"]}) as rr:
                         assert (await rp.json())["cuidado"]["sin_correo"] == (await rr.json())["cuidado"]["sin_correo"] == "nadie"
 
-                    # Activar avisos para admin -> envío de prueba ok (en ambos!)
+                    # Activar avisos para admin -> envío de prueba ok (en ambos, con y sin cuerpo)
                     await igual(cliente, original, base, sesiones, "admin", "POST", "cuidado/avisos", {"persona": 1, "recibe": True}, 200)
                     smtp.cartas.clear()
                     res_p = await igual(cliente, original, base, sesiones, "admin", "POST", "cuidado/avisos/probar", {}, 200)
                     assert res_p == {"enviados": 1, "de": 1}
+                    assert len(smtp.cartas) == 2
+                    smtp.cartas.clear()
+                    resp = []
+                    for url in (original, base):
+                        async with cliente.post(url + "/api/cuidado/avisos/probar", headers={"Origin": url, "Cookie": "vdi_sesion=" + sesiones["admin"], "Content-Type": "application/json"}, data=b"") as r:
+                            resp.append((r.status, await r.json()))
+                    assert resp[0] == resp[1] == (200, {"enviados": 1, "de": 1}), resp
                     assert len(smtp.cartas) == 2
                     for carta in smtp.cartas:
                         assert carta["para"] == ["admin@centro.test"]
@@ -155,8 +167,8 @@ async def principal():
                     c3 = await igual(cliente, original, base, sesiones, "admin", "GET", "cuidado", estado=200)
                     assert c3["correo"]["fallo"] is None and c3["correo"]["fallo_cuando"] is None and c3["correo"]["ultimo"] == 50.0
 
-                    # 8. POST /api/cuidado/comprobar (escritorio y copia sin copias -> 202)
-                    async with cliente.post(base + "/api/cuidado/comprobar", headers={"Origin": base, "Cookie": "vdi_sesion=" + sesiones["admin"]}, json={}) as r:
+                    # 8. POST /api/cuidado/comprobar (sin cuerpo como escritorio, y copia sin copias -> 202)
+                    async with cliente.post(base + "/api/cuidado/comprobar", headers={"Origin": base, "Cookie": "vdi_sesion=" + sesiones["admin"], "Content-Type": "application/json"}, data=b"") as r:
                         assert r.status == 202 and await r.json() == {"ok": True}
                     for _ in range(40):
                         async with cliente.get(base + "/api/cuidado", headers={"Cookie": "vdi_sesion=" + sesiones["admin"]}) as r:
@@ -166,6 +178,9 @@ async def principal():
                         await asyncio.sleep(0.05)
                     assert x["comprobando"] is None
                     assert x["historial"][0]["resultado"] == "bien" and x["historial"][0]["quien"] == "admin" and x["historial"][0]["que"] == "escritorio"
+
+                    async with cliente.post(original + "/api/cuidado/comprobar", headers={"Origin": original, "Cookie": "vdi_sesion=" + sesiones["admin"], "Content-Type": "application/json"}, data=b"") as r:
+                        assert r.status == 202 and await r.json() == {"ok": True}
 
                     async with cliente.post(base + "/api/cuidado/comprobar", headers={"Origin": base, "Cookie": "vdi_sesion=" + sesiones["admin"]}, json={"copia": True}) as r:
                         assert r.status == 202

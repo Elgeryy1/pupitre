@@ -285,7 +285,7 @@ fn guardar(
         ("nvram", e.nvram.as_str(), format!("{prefijo}-{}-e{m}-vars.fd", e.id)),
     ];
     let mut copia = estado.motor.clone();
-    let mut creados = Vec::new();
+    let mut creados: Vec<String> = Vec::new();
     let mut son = [String::new(), String::new(), String::new()];
     let mut huellas_lista: Vec<(&str, String)> = Vec::new();
     let mut huellas_mapa = serde_json::Map::new();
@@ -293,9 +293,22 @@ fn guardar(
         if origen.is_empty() || (k != "disco" && !copia.existe_disco(origen)) {
             continue;
         }
+        if estado
+            .bd
+            .a_la_vez(|bd| {
+                bd.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", [&destino])?;
+                Ok(())
+            })
+            .is_err()
+        {
+            for v in &creados {
+                let _ = copia.borrar_disco(v);
+            }
+            return Err(FalloGuardar::Interno);
+        }
+        creados.push(destino.clone());
         let res = (|| -> Result<String, Error> {
             copia.copiar_capa(origen, &destino)?;
-            creados.push(destino.clone());
             comprobar::huella_disco(&copia, &destino)
         })();
         match res {
