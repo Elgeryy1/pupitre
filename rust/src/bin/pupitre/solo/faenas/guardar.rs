@@ -34,7 +34,9 @@ impl Prueba {
         std::fs::write(&crudo, vec![0x5a; 1 << 20])?;
         imagen(&["convert", "-O", "qcow2", &crudo, &ruta("vdi-base")])?;
         let (base, disco) = (ruta("vdi-base"), ruta(DISCO));
-        imagen(&["create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", &base, &disco])?;
+        imagen(&[
+            "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", &base, &disco,
+        ])?;
         std::fs::write(pozo.join(VARS), [7; 9000])?;
         let hecho = Command::new("python3")
             .args(["-B", "tests/esquema.py"])
@@ -158,8 +160,11 @@ impl Prueba {
             motor::REFERENCIAS
         );
         let e = self.p.estado()?;
-        let nombrados = e.bd.0.prepare(&sql)?.query_map([], |f| f.get(0))?
-            .collect::<rusqlite::Result<BTreeSet<String>>>()?;
+        let nombrados =
+            e.bd.0
+                .prepare(&sql)?
+                .query_map([], |f| f.get(0))?
+                .collect::<rusqlite::Result<BTreeSet<String>>>()?;
         for f in std::fs::read_dir(self.ruta(""))? {
             let n = f?.file_name().to_string_lossy().into_owned();
             assert!(nombrados.contains(&n), "{n} se ha quedado suelto");
@@ -167,8 +172,14 @@ impl Prueba {
         Ok(())
     }
     fn igual_que_antes(&self) -> Result<(), Error> {
-        assert_eq!(self.uno::<i64>("count(*) FROM plantillas WHERE nombre='Con GIMP'")?, 0);
-        assert_eq!(self.uno::<String>("volumen||version||estado FROM plantillas WHERE id='base'")?, "vdi-base1lista");
+        assert_eq!(
+            self.uno::<i64>("count(*) FROM plantillas WHERE nombre='Con GIMP'")?,
+            0
+        );
+        assert_eq!(
+            self.uno::<String>("volumen||version||estado FROM plantillas WHERE id='base'")?,
+            "vdi-base1lista"
+        );
         assert_eq!(self.uno::<String>("volumen FROM escritorios")?, DISCO);
         assert_eq!(self.uno::<i64>("count(*) FROM usos WHERE abierto=1")?, 0);
         self.sin_restos()
@@ -181,18 +192,31 @@ fn guarda_una_plantilla() -> Result<(), Error> {
     assert_eq!(x.guardar()?, StatusCode::ACCEPTED);
     // Aceptado y sin tocar nada: falta la faena.
     assert_eq!(x.uno::<String>("estado FROM escritorios")?, "guardando");
-    assert_eq!(x.uno::<String>("estado FROM plantillas WHERE nombre='Con GIMP'")?, "guardando");
+    assert_eq!(
+        x.uno::<String>("estado FROM plantillas WHERE nombre='Con GIMP'")?,
+        "guardando"
+    );
     assert_eq!(x.x.apuntado(), (vec![], vec![]));
     assert_eq!(x.guardar()?, StatusCode::CONFLICT);
     assert_eq!(x.publicar()?, StatusCode::CONFLICT);
     assert_eq!(x.faena()?, ("apagado".into(), String::new()));
     let (ordenes, _) = x.x.apuntado();
-    assert!(ordenes[0].contains("machine-id") && ordenes.len() == 3, "{ordenes:?}");
+    assert!(
+        ordenes[0].contains("machine-id") && ordenes.len() == 3,
+        "{ordenes:?}"
+    );
     assert!(ordenes[2].starts_with(r#"["apagar""#), "{ordenes:?}");
-    let de = |k: &str| x.uno::<String>(&format!("{k} FROM plantillas WHERE nombre='Con GIMP' AND estado='lista' AND version=1"));
+    let de = |k: &str| {
+        x.uno::<String>(&format!(
+            "{k} FROM plantillas WHERE nombre='Con GIMP' AND estado='lista' AND version=1"
+        ))
+    };
     x.copiado(&de("volumen")?, &de("nvram")?)?;
     let equipo: Value = serde_json::from_str(&de("equipo")?)?;
-    assert_eq!((&equipo["firmware"], &equipo["so"]), (&json!("uefi"), &json!("")));
+    assert_eq!(
+        (&equipo["firmware"], &equipo["so"]),
+        (&json!("uefi"), &json!(""))
+    );
     assert_eq!(x.uno::<i64>("count(*) FROM sobrantes")?, 0);
     assert_eq!(x.uno::<i64>("count(*) FROM usos WHERE abierto=1")?, 0);
     assert_eq!(x.uno::<Option<f64>>("encendido FROM escritorios")?, None);
@@ -206,14 +230,27 @@ fn publica_una_version() -> Result<(), Error> {
     x.sql("UPDATE escritorios SET so='linux'; UPDATE plantillas SET nvram='vdi-vieja-vars.fd' WHERE id='base'")?;
     std::fs::write(x.ruta("vdi-vieja-vars.fd"), "x")?;
     assert_eq!(x.publicar()?, StatusCode::ACCEPTED);
-    assert_eq!(x.uno::<String>("volumen FROM plantillas WHERE id='base'")?, "vdi-base");
+    assert_eq!(
+        x.uno::<String>("volumen FROM plantillas WHERE id='base'")?,
+        "vdi-base"
+    );
     assert_eq!(x.faena()?, ("apagado".into(), String::new()));
     let (ordenes, _) = x.x.apuntado();
-    assert!(ordenes.len() == 1 && ordenes[0].starts_with(r#"["apagar""#), "{ordenes:?}");
-    let de = |k: &str| x.uno::<String>(&format!("{k} FROM plantillas WHERE id='base' AND version=2"));
+    assert!(
+        ordenes.len() == 1 && ordenes[0].starts_with(r#"["apagar""#),
+        "{ordenes:?}"
+    );
+    let de = |k: &str| {
+        x.uno::<String>(&format!(
+            "{k} FROM plantillas WHERE id='base' AND version=2"
+        ))
+    };
     x.copiado(&de("volumen")?, &de("nvram")?)?;
     // Lo de antes espera en la cola: el escritorio sigue encima de la versión anterior.
-    assert_eq!(x.uno::<String>("group_concat(volumen) FROM (SELECT volumen FROM sobrantes ORDER BY 1)")?, "vdi-base,vdi-vieja-vars.fd");
+    assert_eq!(
+        x.uno::<String>("group_concat(volumen) FROM (SELECT volumen FROM sobrantes ORDER BY 1)")?,
+        "vdi-base,vdi-vieja-vars.fd"
+    );
     assert_eq!(x.uno::<Option<f64>>("tocado FROM escritorios")?, None);
     x.sin_restos()
 }
@@ -226,11 +263,17 @@ fn sin_agente_no_se_copia() -> Result<(), Error> {
         assert_eq!(pedir(&x)?, StatusCode::ACCEPTED);
         assert_eq!(x.faena()?, ("error".into(), FALLO.into()));
         let (ordenes, discos) = x.x.apuntado();
-        assert!(ordenes.len() == 1 && discos.is_empty(), "{ordenes:?} {discos:?}");
+        assert!(
+            ordenes.len() == 1 && discos.is_empty(),
+            "{ordenes:?} {discos:?}"
+        );
         assert_eq!(x.uno::<i64>("count(*) FROM enchufes")?, 1);
         // Sigue en marcha: la vigilancia lo devuelve a su sitio sin perder el porqué.
         x.p.conciliar(&mut BTreeMap::new(), false)?;
-        assert_eq!(x.uno::<String>("estado||aviso FROM escritorios")?, format!("arrancando{FALLO}"));
+        assert_eq!(
+            x.uno::<String>("estado||aviso FROM escritorios")?,
+            format!("arrancando{FALLO}")
+        );
         x.sql("UPDATE usos SET abierto=0")?;
         x.igual_que_antes()?;
     }
@@ -240,7 +283,10 @@ fn sin_agente_no_se_copia() -> Result<(), Error> {
 #[test]
 fn si_no_para_no_se_copia() -> Result<(), Error> {
     for (pedir, fin) in [
-        (Prueba::guardar as fn(&Prueba) -> _, "La plantilla no se ha guardado."),
+        (
+            Prueba::guardar as fn(&Prueba) -> _,
+            "La plantilla no se ha guardado.",
+        ),
         (Prueba::publicar, "La versión no se ha publicado."),
     ] {
         let x = Prueba::nueva(limpia())?;
@@ -281,7 +327,12 @@ fn un_fallo_al_final_no_deja_restos() -> Result<(), Error> {
         }
         assert_eq!(x.faena()?, ("error".into(), FALLO.into()));
         x.x.fallar_discos(json!({}));
-        let creados = x.x.apuntado().1.iter().filter(|d| d.starts_with("crear")).count();
+        let creados =
+            x.x.apuntado()
+                .1
+                .iter()
+                .filter(|d| d.starts_with("crear"))
+                .count();
         assert_eq!(creados, 2, "disco y variables");
         assert_eq!(x.uno::<i64>("count(*) FROM enchufes")?, 0);
         x.igual_que_antes()?;
@@ -334,7 +385,11 @@ fn windows_todavia_no() -> Result<(), Error> {
 fn un_rechazo_no_toca_la_maquina() -> Result<(), Error> {
     for pedir in [Prueba::guardar, Prueba::publicar] {
         // Al pedirlo
-        for sql in ["", "UPDATE escritorios SET estado='apagado'", "UPDATE escritorios SET estado='copiando'"] {
+        for sql in [
+            "",
+            "UPDATE escritorios SET estado='apagado'",
+            "UPDATE escritorios SET estado='copiando'",
+        ] {
             let x = Prueba::nueva(limpia())?;
             x.sql(sql)?;
             if sql.is_empty() {
@@ -376,10 +431,15 @@ fn limpia_cuando_python() -> Result<(), Error> {
         .output()?;
     assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
     let python: Value = serde_json::from_slice(&r.stdout)?;
-    for (que, pedir) in [("guardar", Prueba::guardar as fn(&Prueba) -> _), ("publicar", Prueba::publicar)] {
+    for (que, pedir) in [
+        ("guardar", Prueba::guardar as fn(&Prueba) -> _),
+        ("publicar", Prueba::publicar),
+    ] {
         for so in ["", "linux", "otro"] {
             let x = Prueba::nueva(limpia())?;
-            x.sql(&format!("UPDATE escritorios SET so='{so}',nvram='',firmware='bios'"))?;
+            x.sql(&format!(
+                "UPDATE escritorios SET so='{so}',nvram='',firmware='bios'"
+            ))?;
             assert_eq!(pedir(&x)?, StatusCode::ACCEPTED);
             assert_eq!(x.faena()?.0, "apagado");
             let (ordenes, discos) = x.x.apuntado();

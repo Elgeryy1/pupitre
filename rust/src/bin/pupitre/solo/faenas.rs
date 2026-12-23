@@ -553,7 +553,9 @@ impl PortalSolo {
                 let hecho = p.faena(&id, &estado, &so, &encargo);
                 if let Err(f) = &hecho {
                     eprintln!("Escritorio {id} ({estado}): {f}");
-                    if let Err(e) = p.faena_fallida(&id, &uuid, &estado, &encargo.que, &f.to_string()) {
+                    if let Err(e) =
+                        p.faena_fallida(&id, &uuid, &estado, &encargo.que, &f.to_string())
+                    {
                         eprintln!("No se ha podido avisar de un fallo: {e}");
                     }
                     let mut l = fallidas.lock().unwrap_or_else(PoisonError::into_inner);

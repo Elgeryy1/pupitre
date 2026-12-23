@@ -32,8 +32,7 @@ pub(super) fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             "Ese escritorio está en la papelera.",
         ));
     }
-    if let Some(fallo) = plantillas::en_obra(c, estado, e["uuid"].as_str().unwrap_or_default())
-    {
+    if let Some(fallo) = plantillas::en_obra(c, estado, e["uuid"].as_str().unwrap_or_default()) {
         return Ok(fallo);
     }
     if let Some(fallo) = escritorios::examen(c, id)? {
