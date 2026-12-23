@@ -29,6 +29,11 @@ fn ajustes_de_entradas() -> std::io::Result<()> {
 }
 
 #[test]
+fn fichas_de_entradas() -> std::io::Result<()> {
+    probar("tests/fichas_entradas.py")
+}
+
+#[test]
 fn entrada_local() -> std::io::Result<()> {
     probar("tests/entrada.py")
 }
