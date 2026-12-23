@@ -27,7 +27,7 @@ INSERT INTO tarea_para VALUES('t','e',4,'hecho','copiando','',NULL,NULL,0);";
 
 struct Banco {
     bd: Escritor,
-    motor: Simulado,
+    motor: Central,
     aula: Aula,
 }
 impl Banco {
@@ -37,7 +37,7 @@ impl Banco {
         bd.pragma_update(None, "user_version", sesion::ESQUEMA)?;
         Ok(Self {
             bd: Escritor(bd),
-            motor: Simulado::nuevo([]),
+            motor: Central::Simulado(Simulado::nuevo([])),
             aula: Aula::default(),
         })
     }
@@ -212,6 +212,7 @@ fn quien_esta_dentro() -> Result<(), Error> {
             comparte: true,
         };
         let c = Arc::new(consolas::Consola {
+            control: None,
             escritorio: "e".into(),
             persona,
             nombre: nombre.into(),

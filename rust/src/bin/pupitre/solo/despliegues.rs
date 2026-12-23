@@ -670,6 +670,15 @@ fn encender(c: &mut Contexto<'_>, id: &str) -> Res<()> {
             if let Some(m) = encendido::permitir(c, id)? {
                 return no(StatusCode::CONFLICT, &m);
             }
+            if c.motor.tarda() {
+                c.bd.execute(
+                    "UPDATE escritorios SET estado='creando',aviso='' WHERE id=?",
+                    [id],
+                )?;
+                let (que, encender) = (central::Que::Estado, true);
+                c.motor.encargar(id, central::Encargo { que, encender });
+                return Ok(());
+            }
             crear::preparar(c.bd, c.motor, id, true)?;
         }
     }
@@ -1154,7 +1163,7 @@ fn vaciar(
 }
 
 /// Termina los borrados pedidos, también tras una caída del portal.
-pub(super) fn seguir(bd: &mut Escritor, motor: &mut Simulado, ahora: f64) -> Result<(), Error> {
+pub(super) fn seguir(bd: &mut Escritor, motor: &mut Central, ahora: f64) -> Result<(), Error> {
     let lista =
         bd.0.prepare("SELECT id,borra FROM despliegues WHERE borrando=1")?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?

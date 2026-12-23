@@ -213,6 +213,7 @@ async fn main() -> Result<(), Error> {
         return Err("Elige otro puerto para Python.".into());
     }
     if let Modo::Solo(solo) = &modo {
+        solo.vigilar_motor()?;
         solo.vigilar_conmutador();
         solo.vigilar_bajas();
         solo.vigilar_reloj();
@@ -221,6 +222,7 @@ async fn main() -> Result<(), Error> {
         solo.vigilar_aula();
         solo.vigilar_copias();
         solo.vigilar_reparto();
+        solo.abrir_visores(&escucha)?;
         solo.vigilar_entradas();
         solo.abrir_entradas(&web).await;
     }

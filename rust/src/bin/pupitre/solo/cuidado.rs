@@ -365,7 +365,7 @@ fn apuntar_comprobacion(
 }
 
 /// Al arrancar: retira restos de una comprobación interrumpida por caída.
-pub(super) fn preparar(bd: &mut Escritor, motor: &mut Simulado, datos: &Path) -> Result<(), Error> {
+pub(super) fn preparar(bd: &mut Escritor, motor: &mut Central, datos: &Path) -> Result<(), Error> {
     if let Ok(entradas) = std::fs::read_dir(datos) {
         for e in entradas.flatten() {
             if let Some(n) = e.file_name().to_str()

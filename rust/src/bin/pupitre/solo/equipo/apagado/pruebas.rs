@@ -122,7 +122,7 @@ fn arrancan_con_el_portal() -> Result<(), Error> {
     let mut e = p.estado()?;
     let e = &mut *e;
     let ahora = e.equipos.inicio;
-    e.motor = Simulado::nuevo(["base".into(), "antes".into()]); // el disco de «f» no está
+    e.motor = Central::Simulado(Simulado::nuevo(["base".into(), "antes".into()])); // el disco de «f» no está
     servidores(e, ahora + 1.)?;
     assert_eq!(datos(e)?.0, "apagado");
     servidores(e, ahora + 3.)?;

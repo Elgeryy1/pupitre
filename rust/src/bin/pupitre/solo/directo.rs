@@ -13,6 +13,8 @@ mod canales;
 mod consolas;
 mod enchufe;
 mod pantalla;
+mod programas;
+pub use programas::Pasos;
 #[cfg(test)]
 mod pruebas;
 use canales::hora;
