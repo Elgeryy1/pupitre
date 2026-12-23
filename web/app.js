@@ -215,23 +215,24 @@ function repintar(forzar) {
   if (!forzar && (apretado || Date.now() < eligiendo || document.activeElement?.matches?.("main input[type=date], main input[type=time], main input[type=datetime-local]"))) return;
   huella = nueva; pintado = Date.now(); eligiendo = 0;
   const abiertos = [...app.querySelectorAll("details[open]")].map((d) => d.dataset.k), activo = document.activeElement?.closest?.("[data-k]"), foco = activo?.dataset.k, cursor = activo?.selectionStart, r = datos.recursos;
-  document.title = (alMenos("docente") && datos.ayudas?.length ? `(${datos.ayudas.length}) ` : "") + v.titulo + " · Pupitre";
+  document.title = (alMenos("docente") && datos.ayudas?.length ? `(${datos.ayudas.length}) ` : "") + (v.pestana?.() || "") + v.titulo + " · Pupitre";
   const lado = h("div", { class: "lado" }, h("div", { class: "entre" }, logo(), h("button", { class: "limpio", "aria-label": "Plegar el menú", title: "Plegar el menú", "data-k": "pliega", onclick: () => { const c = app.querySelector(".marco").classList.toggle("corto"); localStorage.setItem("corto", c ? "1" : ""); } }, icono("pliega"))),
-    h("nav", { "aria-label": "Secciones" }, SECCIONES.map((s) => { const l = vistas().filter((x) => x.seccion === s); return l.length > 0 && [s && h("div", { class: "seccion" }, s), l.map((x) => h("a", { href: "#" + x.id, title: x.titulo, "aria-current": x.id === ruta ? "page" : null }, icono(x.icono), h("span", {}, x.titulo)))]; })),
+    h("nav", { "aria-label": "Secciones" }, SECCIONES.map((s) => { const l = vistas().filter((x) => x.seccion === s); return l.length > 0 && [s && h("div", { class: "seccion" }, s), l.map((x) => h("a", { href: "#" + x.id, "data-k": "nav" + x.id, title: x.titulo, "aria-current": x.id === ruta ? "page" : null }, icono(x.icono), h("span", {}, x.titulo)))]; })),
     h("div", { class: "pie-lado" }, r && h("div", { class: "medida" }, h("div", {}, h("span", {}, "Memoria"), h("span", {}, `${gb(r.ram_uso)} de ${gb(r.ram_max)}`)), h("progress", { max: r.ram_max, value: r.ram_uso, "aria-label": "Memoria en uso" })),
-      h("div", { class: "yo" }, h("button", { class: "limpio cuenta-yo", title: "Mi cuenta", onclick: miCuenta }, h("span", { class: "avatar" }, iniciales(yo.nombre)), h("span", {}, h("strong", {}, yo.nombre), h("small", {}, yo.rol === "alumno" && yo.grupo || ROL[yo.rol]))),
+      h("div", { class: "yo" }, h("button", { class: "limpio cuenta-yo", "data-k": "cuenta-yo", title: "Mi cuenta", onclick: miCuenta }, h("span", { class: "avatar" }, iniciales(yo.nombre)), h("span", {}, h("strong", {}, yo.nombre), h("small", {}, yo.rol === "alumno" && yo.grupo || ROL[yo.rol]))),
         h("button", { class: "limpio", "aria-label": "Cambiar entre claro y oscuro", title: "Claro u oscuro", "data-k": "tema", onclick: () => ponerTema(document.documentElement.dataset.tema === "oscuro" ? "claro" : "oscuro") }, icono("luna")),
-        h("button", { class: "limpio", "aria-label": "Salir", title: "Salir", onclick: salir }, icono("salir")))));
+        h("button", { class: "limpio", "aria-label": "Salir", title: "Salir", "data-k": "salir", onclick: salir }, icono("salir")))));
   const lados = enMenu === ruta ? [...app.querySelectorAll("main .tabla")].map((x) => x.scrollLeft) : [], cuerpo = h("main", { class: "pag" }, junta("encima"), v.ver());
   // El marco se conserva: si se cambiara, se saldría de la pantalla completa.
   const marco = app.querySelector(".marco"), menu = () => [...app.querySelectorAll(".lado, .lado nav")], donde = menu().map((x) => [x.scrollLeft, x.scrollTop]);
-  if (marco) marco.replaceChildren(lado, cuerpo); else app.replaceChildren(h("div", { class: "marco" + (localStorage.getItem("corto") ? " corto" : "") }, lado, cuerpo));
+  // En la ayuda, lo que no cambia no se toca: así no se pierde el foco del teclado ni el sitio de lectura.
+  if (marco) [lado, cuerpo].forEach((x, n) => { const antes = marco.children[n]; if (ruta !== "ayuda" || !antes.isEqualNode(x)) antes.replaceWith(x); }); else app.replaceChildren(h("div", { class: "marco" + (localStorage.getItem("corto") ? " corto" : "") }, lado, cuerpo));
   menu().forEach((x, n) => { if (donde[n]) [x.scrollLeft, x.scrollTop] = donde[n]; });
   if (enMenu !== ruta || !marco) { enMenu = ruta; const a = app.querySelector("nav [aria-current]"), n = a?.parentElement; if (a) for (const x of [n, n.closest(".lado")]) { const c = x.getBoundingClientRect(), y = a.getBoundingClientRect(); if (y.left < c.left || y.right > c.right) x.scrollLeft += y.left - c.left - 40; if (y.top < c.top || y.bottom > c.bottom) x.scrollTop += y.top - c.top - 80; } }
   if (lados.some(Boolean)) app.querySelectorAll("main .tabla").forEach((x, n) => { if (lados[n]) x.scrollLeft = lados[n]; });
   vigia.disconnect(); const mas = app.querySelector("[data-k=mas]"); if (mas) vigia.observe(mas);
   for (const k of abiertos) { const d = app.querySelector(`details[data-k="${k}"]`); if (d) d.open = true; }
-  if (foco) { const d = app.querySelector(`[data-k="${foco}"]`), x = d?.querySelector("summary") || d; x?.focus({ preventScroll: true }); if (cursor != null && x?.setSelectionRange) x.setSelectionRange(cursor, cursor); }
+  if (foco && !activo.isConnected) { const d = app.querySelector(`[data-k="${foco}"]`), x = d?.querySelector("summary") || d; x?.focus({ preventScroll: true }); if (cursor != null && x?.setSelectionRange) x.setSelectionRange(cursor, cursor); }
 }
 // Lo que pide una persona se pinta siempre; el refresco solo, únicamente si algo cambia y no molesta.
 async function actualizar(forzar = false) {

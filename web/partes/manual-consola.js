@@ -10,5 +10,8 @@ if (barra && r?.persona) {          // con un enlace directo no hay cuenta, ni a
     try { await traer(); } catch { return; }
     const p = paginaDe("consola"), d = dialogo(p.titulo, ...contenido(p, true), h("div", { class: "fila pie" }, h("a", { class: "boton suave", href: "/#ayuda", target: "_blank" }, "Toda la ayuda"), h("button", { onclick: () => d.close() }, "Cerrar")));
     d.classList.add("ayuda-consola");
+    // Se empieza por el principio: el título tiene el foco y «Cerrar» está a mano.
+    const t = d.querySelector("h2"); t.tabIndex = -1; t.after(h("button", { class: "cerrar", "aria-label": "Cerrar la ayuda", title: "Cerrar", onclick: () => d.close() }, icono("cierra")));
+    t.focus(); d.scrollTop = 0;
   } }, icono("ayuda")));
 }

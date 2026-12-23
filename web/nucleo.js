@@ -187,7 +187,9 @@ export const equipo = (v = {}) => [[["ram", "Memoria", { opciones: datos.rams.ma
 export const numeros = (d) => ({ ...d, ram: +d.ram, cpu: +d.cpu });
 
 // Piezas visuales
-export const cinta = (t, sub) => h("header", { class: "cinta" }, h("h1", {}, t), adorno(), h("p", {}, sub), junta("titulo"));
+export const cinta = (t, sub) => h("header", { class: "cinta" }, h("h1", { tabindex: "-1", "data-k": "titulo" }, t), adorno(), h("p", {}, sub), junta("titulo"));
+// Cuando lo que tenía el foco desaparece, se sigue desde el título y no desde el principio de la página.
+export const alTitulo = () => document.querySelector("main h1")?.focus();
 export const boton = (ico, texto, clase, onclick, mas = {}) => h("button", { class: clase, onclick, ...mas }, icono(ico), texto);
 export const redondo = (i, texto, onclick) => h("button", { class: "redondo", "aria-label": texto, title: texto, onclick }, icono(i));
 export const cuando = (x) => x ? new Date(x * 1000).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "Nunca";

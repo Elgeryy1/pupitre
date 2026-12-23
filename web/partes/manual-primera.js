@@ -1,9 +1,9 @@
 // La primera vez: una bienvenida según quién entra, la primera clase en tres pasos y lo que falta para dejar listo el portal.
 import { icono } from "../dibujos.js";
-import { alMenos, api, avisar, boton, campo, credenciales, datos, dialogo, ganchos, gb, h, pintar, refrescar, yo } from "../nucleo.js";
+import { alMenos, alTitulo, api, avisar, boton, campo, credenciales, datos, dialogo, ganchos, gb, h, pintar, refrescar, yo } from "../nucleo.js";
 
 const cuantas = (n) => `${n} ${n === 1 ? "persona" : "personas"}`;
-const cerrar = async () => { try { await api("manual/bienvenida", "POST"); await refrescar(); } catch (e) { avisar(e.message, true); } };
+const cerrar = async () => { try { await api("manual/bienvenida", "POST"); await refrescar(); if (document.activeElement === document.body) alTitulo(); } catch (e) { avisar(e.message, true); } };
 const quitar = () => h("button", { class: "suave", "data-k": "quita-bienvenida", onclick: cerrar }, "Quitar este mensaje");
 
 export function bienvenida() {
