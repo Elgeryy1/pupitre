@@ -803,6 +803,47 @@ async def hostiles(cliente):
         await p.hasta("k",lambda x: x["reparto"]=="hecho")
 
 
+async def restos(cliente):
+    """Al pasarse del plazo una copia no queda su carpeta de paso, y al quitarla no se borra nada más.
+    Python sí la deja: aquí solo se mira Rust."""
+    def enlace(x,o):            # el invitado cambia la carpeta de paso por un enlace a algo suyo
+        if o["execute"]=="guest-file-write" and x.veces("guest-file-write")==1:
+            paso,=x.casa.glob(".pupitre-*")
+            paso.rename(x.casa/"apartada")
+            paso.symlink_to(x.escritorio)
+    def miente(x,o):            # dice que la carpeta de paso es su escritorio
+        if o["execute"]=="guest-exec-status" and x.veces("guest-exec-status")==1:
+            return OK({"exited":True,"exitcode":0,"out-data":B(os.fsencode(x.escritorio))})
+    maquinas=dict(lento=dict(espera=.15),lentow=dict(espera=.15,win=True),enlace=dict(espera=.15,trampa=enlace),ajeno=dict(trampa=miente))
+    def antes(a):
+        tarea(a,"l",recoge=0,archivos=[("a",os.urandom(3<<20))])
+        for u in maquinas:
+            para(a,"l",u)
+    def montar(l):
+        for x in l.values():
+            for y in x:
+                (y.escritorio/"mío").write_text("mío")
+    async with par(cliente,antes,maquinas,montar,lambda p: None) as p:
+        x,=await p.hasta("l",segundos=50,cuales=(1,))
+        mal=[]
+        for u in ("lento","lentow","enlace"):
+            m=p.maquinas[u][1]
+            assert x[u]["reparto_aviso"]=="El escritorio responde demasiado despacio.",(u,x[u])
+            quedan=[y.name for y in (*m.casa.glob(".pupitre-*"),*m.casa.glob("ProgramData/Pupitre/*"))]
+            if quedan:
+                mal.append((u,"queda",quedan))
+            if not all(y.closed for y in m.manejos.values()):
+                mal.append((u,"archivo sin cerrar"))
+            if (m.escritorio/"mío").read_text()!="mío":
+                mal.append((u,"borrado lo suyo"))
+        m=p.maquinas["ajeno"][1]
+        if x["ajeno"]["reparto_aviso"]!="Este sistema no admite el reparto de archivos.":
+            mal.append(("ajeno",x["ajeno"]["reparto"],x["ajeno"]["reparto_aviso"]))
+        if m.veces("guest-file-open") or not (m.escritorio/"mío").is_file():
+            mal.append(("ajeno","se ha tocado su escritorio",m.veces("guest-file-open"),(m.escritorio/"mío").is_file()))
+        assert not mal,mal
+
+
 NORMALES=(completo,alumnado,muchos,cambios,caida,eterno)
 
 async def principal(elegidas):
@@ -822,4 +863,4 @@ if RAPIDO:
     os.environ["VDI_PRUEBA_PRISA"]=str(PRISA)
 with tempfile.TemporaryDirectory() as d:
     PROGRAMAS=programas(Path(d))
-    asyncio.run(principal([f for f in (*NORMALES,hostiles) if f.__name__ in sys.argv[3:]] or ((hostiles,) if RAPIDO else NORMALES)))
+    asyncio.run(principal([f for f in (*NORMALES,hostiles,restos) if f.__name__ in sys.argv[3:]] or ((hostiles,restos) if RAPIDO else NORMALES)))

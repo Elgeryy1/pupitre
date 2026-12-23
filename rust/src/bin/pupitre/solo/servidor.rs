@@ -1,5 +1,5 @@
-//! Cómo va el equipo: `GET /api/servidor` y una muestra por minuto. Todo sale de /proc y /sys.
-//! Sin hipervisor no se sabe el uso real de cada máquina, sus versiones ni si hay máquinas ajenas.
+//! Cómo va el equipo: `GET /api/servidor` y una muestra por minuto. Sale de /proc, /sys, lo instalado y el motor.
+//! El motor aún no dice lo que usa cada máquina ni la memoria de las ajenas: eso va vacío.
 use super::*;
 use sesion::consultas::filas;
 use std::sync::{
@@ -139,6 +139,22 @@ pub(super) fn espacio() -> Result<Espacio, Error> {
     })
 }
 
+/// El número de versión de libvirt, como se lee.
+fn version(n: u32) -> String {
+    format!("{}.{}.{}", n / 1_000_000, n / 1000 % 1000, n % 1000)
+}
+
+/// La versión del QEMU instalado, sin abrir el hipervisor.
+fn qemu() -> Option<String> {
+    let s = std::process::Command::new("qemu-system-x86_64")
+        .arg("--version")
+        .output()
+        .ok()?;
+    let texto = String::from_utf8_lossy(&s.stdout);
+    let n = texto.split_once("version ")?.1.split_whitespace().next()?;
+    Some(n.to_owned())
+}
+
 /// Lo que no cambia mientras el portal está en marcha.
 static FICHA: LazyLock<Value> = LazyLock::new(|| {
     let so = leer("/etc/os-release");
@@ -160,7 +176,9 @@ static FICHA: LazyLock<Value> = LazyLock::new(|| {
         .filter(|l| l.starts_with(|c: char| c.is_ascii_digit()))
         .count();
     json!({"nombre":leer("/proc/sys/kernel/hostname"),"procesador":procesador,"hilos":hilos,"sistema":sistema,
-        "nucleo":leer("/proc/sys/kernel/osrelease"),"libvirt":"–","qemu":"–","grafica":recursos::grafica()})
+        "nucleo":leer("/proc/sys/kernel/osrelease"),"grafica":recursos::grafica(),
+        "libvirt":virt::connect::Connect::version().map_or_else(|_| "–".into(), version),
+        "qemu":qemu().unwrap_or_else(|| "–".into())})
 });
 
 /// Memoria de lo que está en marcha. Quien se guarda o se copia la ocupa hasta que su máquina se para.
@@ -182,21 +200,30 @@ fn ram_en_uso(bd: &Connection, motor: &dyn Motor) -> Result<i64, Error> {
     Ok(suma)
 }
 
-/// Los escritorios que el motor tiene en marcha. Su uso real va vacío: solo lo sabe el hipervisor.
-fn maquinas(bd: &Connection, motor: &dyn Motor) -> Result<Vec<Value>, Error> {
-    let vivos = motor.en_marcha();
+/// Los escritorios que el motor tiene en marcha y, sin nombres, cuántas máquinas ajenas al portal hay.
+/// El uso real y la memoria de las ajenas solo los sabe el hipervisor: van vacíos.
+fn maquinas(bd: &Connection, motor: &dyn Motor) -> Result<(Vec<Value>, Value), Error> {
+    let mut vivos = motor.en_marcha();
+    // La de la comprobación diaria no es de nadie, pero tampoco es de fuera.
+    if let Some(u) = sesion::ajuste(bd, "comprobacion_marcha")?["uuid"].as_str() {
+        vivos.remove(u);
+    }
     let l = filas(
         bd,
         "SELECT e.uuid,e.id,e.nombre,p.nombre dueno,p.grupo,e.ram,e.cpu cpus,NULL real,NULL cpu
         FROM escritorios e JOIN personas p ON p.id=e.dueno ORDER BY e.rowid",
         [],
     )?;
-    Ok(l.into_iter()
+    let en = l
+        .into_iter()
         .filter_map(|mut e| {
             let uuid = e.as_object_mut()?.remove("uuid")?;
-            vivos.contains(uuid.as_str()?).then_some(e)
+            vivos.remove(uuid.as_str()?).then_some(e)
         })
-        .collect())
+        .collect();
+    // Lo que queda encendido no es del portal.
+    let n = vivos.len();
+    Ok((en, json!({"cuantas":n,"ram":(n == 0).then_some(0)})))
 }
 
 /// Últimas 24 horas en tramos de cinco minutos.
@@ -301,9 +328,10 @@ fn todo(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         .into_iter()
         .map(|p| json!([p.nivel, p.texto]))
         .collect::<Vec<_>>();
+    let (en, ajenas) = maquinas(c.bd, c.motor)?;
     let mut res = json!({"cpu":x.cpu,"ram":x.ram,"ram_total":x.ram_total,"intercambio":x.intercambio,"temp":x.temp,
         "disco":{"total":disco.total,"libre":disco.libre},"encendido_desde":c.ahora-primero("/proc/uptime").unwrap_or(0.),
-        "carga":primero("/proc/loadavg").ok_or("Falta la carga del equipo.")?,"maquinas":maquinas(c.bd,c.motor)?,"ajenas":{"cuantas":0,"ram":0},
+        "carga":primero("/proc/loadavg").ok_or("Falta la carga del equipo.")?,"maquinas":en,"ajenas":ajenas,
         "ram_escritorios":ram_en_uso(c.bd,c.motor)?,"ram_max":encendido::memoria()?,"historia":historia(c.bd,ahora)?,"avisos":avisos});
     if let (Value::Object(r), Value::Object(f)) = (&mut res, &*FICHA) {
         r.extend(f.clone());
@@ -453,6 +481,35 @@ mod pruebas {
         );
         bd.execute("UPDATE muestras SET cpu=85", [])?;
         assert_eq!(clave(disco(bien())?), ["memoria ojo"]);
+        Ok(())
+    }
+
+    #[test]
+    fn ajenas() -> Result<(), Error> {
+        let bd = Connection::open_in_memory()?;
+        bd.execute_batch(
+            "CREATE TABLE personas(id INTEGER PRIMARY KEY,nombre TEXT,grupo TEXT);
+            CREATE TABLE escritorios(id TEXT,uuid TEXT,nombre TEXT,dueno INTEGER,ram INTEGER,cpu INTEGER);
+            CREATE TABLE ajustes(clave TEXT PRIMARY KEY,valor TEXT NOT NULL);
+            INSERT INTO personas VALUES(1,'Ana','A');
+            INSERT INTO escritorios VALUES('e','propia','E',1,2048,2),('p','parada','P',1,2048,2);",
+        )?;
+        let mut m = Simulado::nuevo(["a", "b", "c", "d"].map(String::from));
+        let ver = |m: &Simulado| -> Result<(Vec<Value>, Value), Error> { maquinas(&bd, m) };
+        m.encender("propia", "a")?;
+        let mia = json!({"id":"e","nombre":"E","dueno":"Ana","grupo":"A","ram":2048,"cpus":2,"real":null,"cpu":null});
+        assert_eq!(ver(&m)?, (vec![mia.clone()], json!({"cuantas":0,"ram":0})));
+        // La de la comprobación diaria no es de nadie, pero tampoco es de fuera.
+        m.encender("prueba", "b")?;
+        bd.execute(
+            r#"INSERT INTO ajustes VALUES('comprobacion_marcha','{"uuid":"prueba","volumenes":[]}')"#,
+            [],
+        )?;
+        assert_eq!(ver(&m)?.1, json!({"cuantas":0,"ram":0}));
+        // De las de fuera solo se cuenta cuántas son: su memoria no se sabe y no salen en la lista.
+        m.encender("de-fuera", "c")?;
+        m.encender("otra", "d")?;
+        assert_eq!(ver(&m)?, (vec![mia], json!({"cuantas":2,"ram":null})));
         Ok(())
     }
 

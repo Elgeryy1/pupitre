@@ -2,11 +2,15 @@
 import asyncio
 from contextlib import closing
 import os
+import re
+import shutil
 import sqlite3
+import subprocess
 import time
 from types import SimpleNamespace
 
 import aiohttp
+import libvirt
 from papelera import preparar
 from solo_base import Falso, igual, portales, rust
 
@@ -73,8 +77,13 @@ async def http(cliente):
             for k in ("nombre","procesador","hilos","sistema","nucleo","grafica","ram_total","ram_escritorios","ram_max","ajenas"):
                 assert py[k]==rs[k] and type(py[k]) is type(rs[k]),(k,py[k],rs[k])
             assert rs["ram_escritorios"]==4096 and rs["ram_max"]==16384
-            # Lo que solo sabe el hipervisor va vacío.
-            assert rs["qemu"]==rs["libvirt"]=="–"
+            # Las versiones son las instaladas en el equipo, sin abrir el hipervisor.
+            n=libvirt.getVersion()
+            assert rs["libvirt"]==f"{n//1000000}.{n//1000%1000}.{n%1000}",rs["libvirt"]
+            programa=shutil.which("qemu-system-x86_64")
+            qemu=re.search(r"version (\d+\.\d+\.\d+)",subprocess.run([programa,"--version"],capture_output=True,text=True).stdout)[1] if programa else "–"
+            assert rs["qemu"]==qemu,(rs["qemu"],qemu)
+            # El uso de cada máquina solo lo sabe el hipervisor: va vacío.
             vacio=lambda l: sorted(({**m,"real":None,"cpu":None} for m in l),key=lambda m: m["id"])
             assert rs["maquinas"]==vacio(py["maquinas"]) and [m["id"] for m in rs["maquinas"]]==list(VIVOS),(py["maquinas"],rs["maquinas"])
             assert py["disco"]["total"]==rs["disco"]["total"] and abs(py["disco"]["libre"]-rs["disco"]["libre"])<20*GIB

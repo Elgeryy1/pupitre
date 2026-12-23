@@ -236,15 +236,30 @@ impl<'a> Invitado<'a> {
         }
     }
 
-    fn ga<T: DeserializeOwned>(&mut self, orden: &str, datos: Value) -> Res<T> {
-        let (limpiando, cancelado) = (self.limpiando, self.cancelado);
-        let sigue = || limpiando || !cancelado.load(Relaxed);
-        if !sigue() {
+    /// Si ya no hay que copiar o se ha acabado el tiempo, no se pide nada más.
+    fn puede(&self) -> Res<()> {
+        if !self.limpiando && self.cancelado.load(Relaxed) {
             return Err(Falla::Cancelado);
         }
         if Instant::now() > self.fin {
             return problema("El escritorio responde demasiado despacio.");
         }
+        Ok(())
+    }
+
+    /// Recoger lo que se ha dejado a medias se hace aunque ya no haya que copiar o se haya pasado el plazo, con otro corto.
+    fn limpiar<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let antes = (self.limpiando, self.fin);
+        (self.limpiando, self.fin) = (true, Instant::now() + plazo(30.));
+        let res = f(self);
+        (self.limpiando, self.fin) = antes;
+        res
+    }
+
+    fn ga<T: DeserializeOwned>(&mut self, orden: &str, datos: Value) -> Res<T> {
+        self.puede()?;
+        let (limpiando, cancelado) = (self.limpiando, self.cancelado);
+        let sigue = || limpiando || !cancelado.load(Relaxed);
         let texto = json!({"execute":orden,"arguments":datos}).to_string();
         let res = self
             .canal
@@ -312,12 +327,13 @@ impl<'a> Invitado<'a> {
             || !paso.starts_with('/')
             || paso.contains(['\0', '\n'])
             || !(2..=301).contains(&largo)
+            || !de_paso(&paso, self.windows)
         {
             return problema("Este sistema no admite el reparto de archivos.");
         }
-        if let Err(e) = self.llevar(&paso, archivos) {
-            self.limpiando = matches!(e, Falla::Cancelado);
-            let _ = self.guion(&QUITA, &[&paso]);
+        // Con «puede», un plazo que acaba justo antes de colocar tampoco deja la carpeta de paso.
+        if let Err(e) = self.llevar(&paso, archivos).and_then(|()| self.puede()) {
+            let _ = self.limpiar(|yo| yo.guion(&QUITA, &[&paso]));
             return Err(e);
         }
         if self.guion(&COLOCA, &[&paso, carpeta, dentro])?.0 != 0 {
@@ -372,8 +388,15 @@ impl<'a> Invitado<'a> {
         };
         let h = self.ga("guest-file-open", json!({"path":ruta,"mode":modo}))?;
         let res = f(self, h);
-        let cerrado = self.ga::<IgnoredAny>("guest-file-close", json!({"handle":h}));
-        cerrado.and(res)
+        let cerrar = |yo: &mut Self| yo.ga::<IgnoredAny>("guest-file-close", json!({"handle":h}));
+        match self.puede() {
+            Ok(()) => cerrar(self).and(res),
+            // En Windows, con el archivo abierto no se podría quitar la carpeta de paso.
+            Err(fuera) => {
+                let _ = self.limpiar(cerrar);
+                Err(fuera)
+            }
+        }
     }
 
     /// Copia a `destino` los archivos normales, numerados. Devuelve [(ruta limpia, tamaño)] y cuántos se saltan.
@@ -450,6 +473,17 @@ impl<'a> Invitado<'a> {
             }
         })
     }
+}
+
+/// La carpeta de paso tiene la forma que le dan nuestros guiones. Con otra ruta no se escribe ni se borra nada: podría ser algo suyo.
+fn de_paso(paso: &str, windows: bool) -> bool {
+    let (marca, largo) = if windows {
+        ("/Pupitre/paso-", 32)
+    } else {
+        ("/.pupitre-", 8)
+    };
+    paso.rsplit_once(marca)
+        .is_some_and(|(_, n)| n.len() == largo && n.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 /// «tamaño ruta», como lo escriben los dos guiones.
@@ -592,6 +626,21 @@ fn lo_que_dice_el_invitado() {
         assert_eq!(renglon(x.as_bytes()), vale, "{x}");
     }
     assert_eq!(renglon(b"3 \xff"), None);
+    let guid = "0123456789abcdef0123456789abcdef";
+    for (paso, windows, vale) in [
+        ("/home/ana/.pupitre-aZ09bY18".to_owned(), false, true),
+        ("/home/ana/Escritorio".to_owned(), false, false),
+        ("/home/ana/.pupitre-aZ09bY18/..".to_owned(), false, false),
+        ("/home/ana/.pupitre-aZ09bY1".to_owned(), false, false),
+        ("/home/ana/.pupitre-aZ09/Y18".to_owned(), false, false),
+        ("/home/ana/x.pupitre-aZ09bY18".to_owned(), false, false),
+        (format!("/C:/ProgramData/Pupitre/paso-{guid}"), true, true),
+        (format!("/C:/ProgramData/Pupitre/paso-{guid}/.."), true, false),
+        (format!("/C:/Users/Ana/paso-{guid}"), true, false),
+        (format!("/C:/ProgramData/Pupitre/paso-{guid}"), false, false),
+    ] {
+        assert_eq!(de_paso(&paso, windows), vale, "{paso}");
+    }
     assert_eq!(
         lista_ascii(&["ñ\"\\", "🦊\n\u{7f}"]),
         r#"["\u00f1\"\\", "\ud83e\udd8a\n\u007f"]"#
