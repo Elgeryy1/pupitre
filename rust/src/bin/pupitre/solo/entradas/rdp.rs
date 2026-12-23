@@ -191,10 +191,9 @@ pub(in crate::solo) async fn canal(
     if !origen(&r, seguro) {
         return error(StatusCode::FORBIDDEN, "Origen no permitido.");
     }
-    let Some(ficha) = sesion::ficha(r.headers()) else {
+    let Some(huella) = sesion::huella(r.headers()) else {
         return error(StatusCode::UNAUTHORIZED, "Entra con tu cuenta.");
     };
-    let huella = sesion::sha256(ficha);
     let (p, id) = (portal.clone(), id.to_owned());
     let mirado = tokio::task::spawn_blocking(move || -> Res<Llega> {
         let mut estado = p.estado()?;

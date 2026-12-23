@@ -57,6 +57,12 @@ pub(super) fn aplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         "borrar" => "Elimina, con sus escritorios,".into(),
         _ => return Ok(mal("Acción desconocida.")),
     };
+    if que == "claves" && sesion::permiso(c.bd, c.huella)?.is_some() {
+        return Ok(Cambio::fallo(
+            StatusCode::FORBIDDEN,
+            "Las contraseñas solo se renuevan desde el portal, no con una clave de API.",
+        ));
+    }
     if c.persona.rol == Rol::Docente && !matches!(que, "claves" | "sesiones") {
         return Ok(Cambio::fallo(StatusCode::FORBIDDEN, "No tienes permiso."));
     }

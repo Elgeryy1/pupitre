@@ -147,7 +147,10 @@ def con_libvirt(binario):
     lineas = [json.loads(x) for x in sale.stdout.splitlines()]
     assert len(lineas) == len(todas)
     for o, r in zip(ordenes, lineas):
-        p = m.responder(o)
+        p, fin = m.responder(o), time.monotonic() + 5
+        while o[0] == "final" and not igual(o, p, r) and time.monotonic() < fin:      # a Python le llega el aviso de arranque por otro hilo
+            time.sleep(0.005)
+            p = m.responder(o)
         if o[0] in ("preparar", "quitar_filtros"):       # no tiene filtros, y cada biblioteca los pide con otra función
             assert p.pop("mal").replace("NumOf", "List") == r.pop("mal")
         assert igual(o, p, r), (o, p, r)

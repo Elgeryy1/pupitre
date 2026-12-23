@@ -334,8 +334,8 @@ pub(crate) fn yo(
     )?;
     let mut res = json!({"configurado":configurado,"persona":null,"pendiente":null});
     let marca = |f: &str| json!(&sha256(&format!("marca:{f}"))[..24]);
-    if let Some(f) = ficha(h).filter(|f| !f.is_empty())
-        && let huella = sha256(f)
+    let con_clave = portador(h).is_some();
+    if let Some(huella) = huella(h).filter(|_| con_clave || ficha(h) != Some(""))
         && let Some(c) = cuenta(bd, &huella, ahora)?
     {
         if bloqueo(bd, &c)?.is_some() {
@@ -365,8 +365,10 @@ pub(crate) fn yo(
         };
         res["persona"] = p;
         res["politica"] = json!(explicar(&pol));
-        res["marca"] = marca(f);
-    } else if h.get("x-pupitre-sesion").is_some_and(|v| !v.is_empty()) {
+        if let Some(f) = ficha(h) {
+            res["marca"] = marca(f);
+        }
+    } else if !con_clave && h.get("x-pupitre-sesion").is_some_and(|v| !v.is_empty()) {
         for otra in fichas(h).rev().filter(|v| !v.is_empty()) {
             if let Some(c) = cuenta(bd, &sha256(otra), ahora)? {
                 let (nombre, usuario): (String, String) = bd.query_row(

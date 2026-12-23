@@ -44,14 +44,29 @@ jobs:
           persist-credentials: false
 
       - name: Preparar Python con compression.zstd
-        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
-        with:
-          python-version: '3.14'
+        run: |
+          entorno="$RUNNER_TEMP/pupitre-python-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-${{ matrix.parte }}"
+          python3.14 -m venv "$entorno"
+          "$entorno/bin/python" -c 'import compression.zstd'
+          echo "$entorno/bin" >> "$GITHUB_PATH"
 
       - name: Instalar las dependencias del portal y de las pruebas
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc pkg-config libvirt-dev openssl ffmpeg
+          # apt-get se ha llegado a colgar 20 minutos: cada intento tiene límite y se repite.
+          # Lo ya descargado se conserva, así que un servidor lento avanza entre intentos.
+          apt() {
+            local limite=$1 intento; shift
+            for intento in 1 2 3 4; do
+              sudo timeout -k 10 "$limite" apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 "$@" && return 0
+              echo "::warning::apt-get $1 ha fallado o se ha colgado (intento $intento de 4)"
+              sudo dpkg --configure -a || true
+            done
+            return 1
+          }
+          paquetes='gcc pkg-config libvirt-dev openssl ffmpeg'
+          apt 60 update
+          apt 300 install -y --no-install-recommends --download-only $paquetes
+          apt 300 install -y --no-install-recommends $paquetes
           python -m pip install -r requisitos.txt libvirt-python Pillow
 
       - name: Ejecutar las unitarias con el motor simulado

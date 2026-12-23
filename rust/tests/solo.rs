@@ -495,3 +495,13 @@ fn entradas_ssh_calla() -> std::io::Result<()> {
 fn entradas_examen() -> std::io::Result<()> {
     probar("tests/entradas_examen.py")
 }
+
+#[test]
+fn claves_de_api() -> std::io::Result<()> {
+    partes("tests/api_claves.py", &["matriz", "cuentas", "efectos"])
+}
+
+#[test]
+fn claves_de_api_abiertas() -> std::io::Result<()> {
+    partes("tests/api_claves.py", &["abiertas"])
+}

@@ -526,10 +526,10 @@ impl PortalSolo {
             let ficha = ofrece.iter().find_map(|x| x.strip_prefix("ficha."));
             Llave::Enlace(ficha.unwrap_or("").into())
         } else {
-            let Some(ficha) = sesion::ficha(r.headers()) else {
+            let Some(huella) = sesion::huella(r.headers()) else {
                 return Ok(error(StatusCode::UNAUTHORIZED, "Entra con tu cuenta."));
             };
-            Llave::Cuenta(sesion::sha256(ficha))
+            Llave::Cuenta(huella)
         };
         if (libre || sonido) && !mismo_origen(&r, seguro) {
             // Con cuenta, antes de decir nada se mira si la tiene.

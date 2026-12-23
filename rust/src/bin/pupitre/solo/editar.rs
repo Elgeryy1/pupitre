@@ -139,6 +139,9 @@ pub(super) fn cuenta(
                 "No puedes dar ese tipo de cuenta.",
             ));
         };
+        if r >= Rol::Gestor && sesion::permiso(c.bd, c.huella)?.is_some() {
+            return Ok(Cambio::fallo(StatusCode::FORBIDDEN, personas::SIN_MANDO));
+        }
         rol = r;
         cambios.push("tipo de cuenta".into());
     }
