@@ -155,9 +155,12 @@ impl Motor for Kvm {
         self.parado(origen)?;
         self.a.copiar_disco(origen, nuevo)
     }
-    /// Falta traducir los guiones que limpian por dentro. Sin ellos no se guarda ninguna plantilla: llevaría la identidad del original.
-    fn sin_identidad(&mut self, _uuid: &str, _windows: bool) -> Res<()> {
-        Err("Este motor aún no prepara escritorios para copiarlos.".into())
+    /// Falta el guion de Windows. Sin él no se guarda ninguna plantilla: llevaría la identidad del original.
+    fn sin_identidad(&mut self, uuid: &str, windows: bool) -> Res<()> {
+        if windows {
+            return Err("Este motor aún no prepara escritorios Windows para copiarlos.".into());
+        }
+        self.m.limpiar_identidad(uuid)
     }
     fn propio(&self, nombre: &str) -> bool {
         propio(self.m.prefijo(), nombre)

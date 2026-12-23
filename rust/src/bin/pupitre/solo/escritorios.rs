@@ -307,12 +307,12 @@ pub(super) fn ordenar(
             if !matches!(estado, "listo" | "arrancando") {
                 if let Some(aviso) = mantenimiento(c.bd, id)? {
                     if let Some(m) = encendido::permitir(c, id)? {
-                        return Ok(conflicto(&m));
+                        return Ok(Cambio::fallo(encendido::codigo(&m), &m));
                     }
                     return Ok(Cambio::fallo(StatusCode::SERVICE_UNAVAILABLE, aviso));
                 }
                 if let Some(m) = encendido::iniciar(c, id)? {
-                    return Ok(conflicto(&m));
+                    return Ok(Cambio::fallo(encendido::codigo(&m), &m));
                 }
             }
             "Inicia"

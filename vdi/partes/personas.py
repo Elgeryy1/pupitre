@@ -508,8 +508,8 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
             raise Problema("No puedes dar ese tipo de cuenta.", 403)
         return rol
 
-    def cambiar(self, yo, p, d):
-        """Solo cambia lo que viene en «d». Quien llama ya ha comprobado que manda sobre esa cuenta."""
+    def cambiar(self, yo, p, d, api=False):
+        """Solo cambia lo que viene en «d». Quien llama ya ha comprobado que manda sobre esa cuenta. «api»: lo pide una clave de API."""
         n = dict(p)
         if self.de_baja("persona", p["id"]):
             raise Problema("Esa cuenta se está eliminando.", 409)
@@ -517,6 +517,8 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
             n["nombre"] = texto(d["nombre"], "el nombre")
         if "rol" in d and d["rol"] != p["rol"]:
             n["rol"] = self.rol_permitido(yo, d["rol"])
+            if api:
+                self.w.sin_mando(n["rol"])
         if "categoria" in d and d["categoria"] != p["categoria"]:
             if yo["rol"] != "admin":
                 raise Problema("Solo administración puede cambiar a alguien de categoría.", 403)
@@ -555,7 +557,7 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
         d, p = await self.w.cuerpo(r), self.p.otra(r)
         if set(d) - {"nombre", "grupo", "categoria", "rol", "activa", "secundarios", "docencia"}:
             raise Problema("Petición no válida.")
-        que = self.cambiar(self.yo(r), p, d)
+        que = self.cambiar(self.yo(r), p, d, r[self.w.API])
         self.p.anotar(r, f"Edita la cuenta {p['usuario']}" + (f": {', '.join(que)}" if que else ""))
         return web.json_response({"ok": True})
 
@@ -687,7 +689,7 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
             raise Problema("El tipo de cuenta debe ser alumno, docente o gestor.")
         return rol
 
-    def revisar_altas(self, yo, crudo, defecto=None):
+    def revisar_altas(self, yo, crudo, defecto=None, api=False):
         cats, res, vistos, suma, nuevos = self.a.todos("SELECT * FROM categorias"), [], set(), {}, {}      # nuevos: grupos que nacen en este archivo, para que no se repitan entre filas
         for linea, d in csvs.leer(crudo, ("nombre",)):
             f = {"linea": linea, "usuario": d.get("usuario", "").lower(), "nombre": d.get("nombre", ""), "grupo": d.get("grupo", ""), "categoria": "", "rol": "", "secundarios": [], "error": "", "ya": False, "de": ""}
@@ -724,6 +726,8 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
                     suma[c, g], suma[c] = suma.get((c, g), 0) + 1, suma.get(c, 0) + 1
                     self.cuotas.personas(c, g, suma[c, g], solo_grupo=True)
                     self.cuotas.personas(c, "", suma[c])
+                    if api:
+                        self.w.sin_mando(f["rol"])
             except Problema as err:
                 f["error"] = str(err)
         return res
@@ -731,7 +735,7 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
     async def csv_altas(self, r):
         """Altas desde un CSV: texto, categoria, crear (sin él, solo revisa)."""
         d, yo = await self.w.cuerpo(r), self.yo(r)
-        filas = self.revisar_altas(yo, d.get("texto"), d.get("categoria") or None)
+        filas = self.revisar_altas(yo, d.get("texto"), d.get("categoria") or None, r[self.w.API])
         if d.get("crear") is not True:
             return web.json_response({"filas": filas, "ignoradas": csvs.ignoradas(d["texto"])})
         creadas, fallos = [], [{"linea": f["linea"], "error": f["error"]} for f in filas if f["error"]]
@@ -750,7 +754,7 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
             self.p.anotar(r, f"Crea {cuotas.plural(len(creadas), 'cuenta', 'cuentas')} con un CSV")
         return web.json_response({"creadas": creadas, "ya": sum(f["ya"] and not f["error"] for f in filas), "fallos": fallos}, status=201)
 
-    def revisar_cambios(self, yo, crudo):
+    def revisar_cambios(self, yo, crudo, api=False):
         res, vistos = [], set()
         for linea, d in csvs.leer(crudo, ("usuario",)):
             f = {"linea": linea, "usuario": d.get("usuario", "").lower(), "nombre": d.get("nombre", ""), "cambios": [], "pone": {}, "error": ""}
@@ -789,6 +793,8 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
                         raise Problema("Es tu propia cuenta." if p["id"] == yo["id"] else "No puedes cambiar esta cuenta.")
                     if "rol" in f["pone"]:
                         self.rol_permitido(yo, pone["rol"])
+                        if api:
+                            self.w.sin_mando(pone["rol"])
             except Problema as err:
                 f["error"] = str(err)
         return res
@@ -796,14 +802,14 @@ CREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN
     async def csv_cambios(self, r):
         """Cambios desde un CSV: texto, aplicar (sin él, solo revisa)."""
         d, yo = await self.w.cuerpo(r), self.yo(r)
-        filas = self.revisar_cambios(yo, d.get("texto"))
+        filas = self.revisar_cambios(yo, d.get("texto"), r[self.w.API])
         if d.get("aplicar") is not True:
             return web.json_response({"filas": [{k: v for k, v in f.items() if k != "pone"} for f in filas], "ignoradas": csvs.ignoradas(d["texto"])})
         hechos, fallos = 0, [{"linea": f["linea"], "error": f["error"]} for f in filas if f["error"]]
         for f in filas:
             if f["pone"] and not f["error"]:
                 try:
-                    self.cambiar(yo, self.a.uno("SELECT * FROM personas WHERE usuario=?", f["usuario"]), f["pone"])
+                    self.cambiar(yo, self.a.uno("SELECT * FROM personas WHERE usuario=?", f["usuario"]), f["pone"], r[self.w.API])
                     hechos += 1
                 except Problema as err:
                     fallos.append({"linea": f["linea"], "error": str(err)})

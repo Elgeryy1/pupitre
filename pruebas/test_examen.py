@@ -2,7 +2,7 @@
 import asyncio, json, struct, time, unittest
 from unittest import mock
 from xml.etree import ElementTree
-from vdi import spice
+from vdi import rdp_web, spice
 from vdi.almacen import Problema
 from vdi.partes import examen
 from vdi.partes.entradas import Corte
@@ -95,6 +95,20 @@ class Examen(Base):
             await self.ok(self.doc, "POST", f"examenes/{i}/terminar", {}); self.p.a.hacer("DELETE FROM examenes"); self.x.cargar()
             i = await self.empieza(permite=TODO); await self.hasta_fase(i, self.ea, "dentro")
             for q in ("ssh", "web"): en.exigir(ana, ea, q)      # si se permite todo, también esto
+
+    async def test_escritorio_remoto_en_el_navegador(self):
+        """Con permiso se abre, y no cuenta como intento de cambiar nada. Sin él, no."""
+        await self.aula(); visores = self.p.por_nombre["visores"]
+        async def contesta(*_): return None, mock.Mock(), b"\x03\0\0\x13\x0e\xd0\0\0\0\0\0\x02\0\x08\0\x01\0\0\0"
+        intentos = lambda: {x["que"] for x in self.p.a.todos("SELECT que FROM examen_intentos")}
+        with mock.patch.object(rdp_web, "WEB", self.p.datos), mock.patch.object(visores, "entrar_rdp", contesta):
+            (self.p.datos / "ironrdp").mkdir()
+            i = await self.empieza(permite=TODO); await self.hasta_fase(i, self.ea, "dentro")
+            self.assertIn("billete", await self.ok(self.ana, "POST", f"entradas/{self.ea}/rdp", {}))
+            self.assertEqual(intentos(), set())
+            await self.ok(self.doc, "POST", f"examenes/{i}/terminar", {}); self.p.a.hacer("DELETE FROM examenes"); self.x.cargar()
+            i = await self.empieza(permite={**TODO, "rdp": False}); await self.hasta_fase(i, self.ea, "dentro")
+            self.assertIn("Durante el examen", await self.no(self.ana, "POST", f"entradas/{self.ea}/rdp")); self.assertEqual(intentos(), {"rdp"})
 
     async def hasta_fase(self, i, e, fase):
         for _ in range(300):

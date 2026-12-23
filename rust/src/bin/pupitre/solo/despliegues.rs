@@ -668,7 +668,7 @@ fn encender(c: &mut Contexto<'_>, id: &str) -> Res<()> {
         // No llegó a crearse, o nadie lo ha usado: se repite desde ahí.
         if estado == "error" && !tocado {
             if let Some(m) = encendido::permitir(c, id)? {
-                return no(StatusCode::CONFLICT, &m);
+                return no(encendido::codigo(&m), &m);
             }
             if c.motor.tarda() {
                 c.bd.execute(

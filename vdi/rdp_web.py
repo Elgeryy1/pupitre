@@ -126,7 +126,7 @@ class RdpWeb:
 
     async def comprobar(self, r):
         """¿Se puede abrir con escritorio remoto en el navegador? Devuelve el usuario guardado y si hay que pedir la contraseña antes de entrar (nla)."""
-        e = self.p.suyo(r)
+        e = self.p.suyo(r, "abrir")        # va por POST, pero no cambia nada: en un examen que lo permite se abre
         self.exigir(r[PERSONA], e)
         _, escribe, x224 = await self.visores.entrar_rdp(e, struct.pack("<BBHI", 1, 0, 8, 3))
         escribe.close()

@@ -270,12 +270,13 @@ async def efectos(cliente):
             await haz("todo","POST","acceso/sesion",None,409,"Una clave de API no tiene sesión que alargar.")
             for quien in ("todo","jefa"):
                 await haz(quien,"POST","acceso/claves",dict(nombre="Otra",dias=9,permiso="todo"),403,EN_PERSONA)
-            # Python deja ascender con una clave a quien se ha creado con ella. Rust no: por ahí se colaba una cuenta que manda.
+            # Tampoco se asciende a quien se ha creado con ella: por ahí se colaba una cuenta que manda.
             for ruta,datos_ in (("personas/11",dict(rol="gestor")),("personas/11",dict(rol="admin"))):
-                assert (await pedir(cliente,base,"jefa","POST",ruta,datos_))[:2]==(403,{"error":SIN_MANDO})
+                await haz("jefa","POST",ruta,datos_,403,SIN_MANDO)
             for ruta,datos_ in (("personas/csv",dict(texto="nombre;usuario;tipo\nIntrusa;intrusa;gestor\n",crear=True)),("personas/csv/cambios",dict(texto="usuario;tipo\njefa;gestor\n",aplicar=True))):
-                s,d,_=await pedir(cliente,base,"jefa","POST",ruta,datos_)
-                assert s in (200,201) and [f["error"] for f in d["fallos"]]==[SIN_MANDO] and not d.get("creadas") and not d.get("hechos"),d
+                for url in (original,base):
+                    s,d,_=await pedir(cliente,url,"jefa","POST",ruta,datos_)
+                    assert s in (200,201) and [f["error"] for f in d["fallos"]]==[SIN_MANDO] and not d.get("creadas") and not d.get("hechos"),(url,d)
             await igual(cliente,original,base,sesiones,"admin","POST","personas/11",dict(rol="gestor"),200)
             # Si el escritorio cambia de manos, la clave limitada deja de valer para él.
             await haz("asistente","POST","escritorios/m/encender",None,200)

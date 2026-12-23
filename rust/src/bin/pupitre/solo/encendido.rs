@@ -156,6 +156,9 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Err
             }
         }
     }
+    if espacio::lleno(c.motor)? {
+        return Ok(Some(espacio::LLENO.into()));
+    }
     if let Some(f) = reservas::permitir(c, id, p.id, ram, max)? {
         return Ok(Some(f));
     }
@@ -173,6 +176,14 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Err
     Ok(None)
 }
 
+/// El código con el que se niega.
+pub(super) fn codigo(motivo: &str) -> StatusCode {
+    if motivo == espacio::LLENO {
+        StatusCode::INSUFFICIENT_STORAGE
+    } else {
+        StatusCode::CONFLICT
+    }
+}
 pub(super) fn iniciar(c: &mut Contexto<'_>, id: &str) -> Result<Option<String>, Error> {
     if let Some(m) = permitir(c, id)? {
         return Ok(Some(m));

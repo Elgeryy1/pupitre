@@ -50,7 +50,6 @@ fn visibles(c: &Contexto<'_>, una: Option<i64>) -> Result<Vec<Pieza>, Error> {
         let nombre=r.get(3)?;
         let caduca=r.get(9)?;
         let texto=|i:usize|r.get::<_,Option<String>>(i);
-        // El motor simulado no reserva espacio en disco.
         let ficha=json!({"id":id,"tipo":tipo,"nombre":nombre,"dueno_nombre":texto(4)?,"grupo":texto(5)?,"categoria":texto(6)?,
             "quien_nombre":texto(7)?,"cuando":r.get::<_,f64>(8)?,"caduca":caduca,"ocupado":0,"borrando":caduca<=c.ahora,
             "arrastra":r.get::<_,i64>(10)?,"con":texto(11)?});
@@ -59,7 +58,26 @@ fn visibles(c: &Contexto<'_>, una: Option<i64>) -> Result<Vec<Pieza>, Error> {
 }
 
 fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
-    let lista = visibles(c, None)?.into_iter().map(|x| x.ficha).collect();
+    let discos = c.motor.inventario()?;
+    let mut suyos = [
+        // El de una plantilla que comparte disco con otra no se recupera al vaciarla.
+        "SELECT volumen FROM plantillas WHERE id=?1 AND volumen NOT IN(SELECT volumen FROM plantillas WHERE id<>?1)",
+        "SELECT volumen FROM escritorios WHERE id=?1 UNION SELECT disco2 FROM escritorios WHERE id=?1 UNION SELECT volumen FROM puntos WHERE escritorio=?1",
+    ]
+    .map(|sql| c.bd.prepare(sql));
+    let mut lista = vec![];
+    for mut x in visibles(c, None)? {
+        let consulta = suyos[usize::from(!x.plantilla)].as_mut();
+        let consulta = consulta.map_err(|e| e.to_string())?;
+        let mut ocupado = 0;
+        for v in consulta.query_map([&x.objeto], |f| f.get::<_, Option<String>>(0))? {
+            ocupado += v?
+                .and_then(|v| discos.get(&v))
+                .map_or(0, |d| d.medida.ocupado);
+        }
+        x.ficha["ocupado"] = json!(ocupado);
+        lista.push(x.ficha);
+    }
     Ok(Cambio::json(StatusCode::OK, Value::Array(lista), None))
 }
 

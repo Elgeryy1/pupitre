@@ -5,6 +5,7 @@ import sqlite3
 
 import aiohttp
 from papelera import preparar
+from plantillas_solo import Motor
 from solo_base import igual, portales, registro, rust
 
 
@@ -17,7 +18,7 @@ def datos_base(a):
 
 
 async def principal():
-    async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente, portales(datos_base) as (a,original,datos,sesiones):
+    async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente, portales(datos_base,Motor(["vdi-base","vdi-e","vdi-f","vdi-g"])) as (a,original,datos,sesiones):
         async with rust(datos) as base:
             async def pedir(rol,r,d=None,cod=200,m="POST"):
                 return await igual(cliente,original,base,sesiones,rol,m,"plantillas/"+r,d,cod)

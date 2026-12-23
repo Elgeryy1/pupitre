@@ -14,6 +14,7 @@ use std::{
     time::Instant,
 };
 
+static COPIAS: espacio::Apalabrado = espacio::Apalabrado::nuevo();
 const FALLO: &str = "No se ha podido completar la operación.";
 const CONGELADO: &str =
     "En pausa: el servidor se ha quedado sin disco. No lo pares. Seguirá solo cuando haya sitio.";
@@ -66,8 +67,8 @@ fn paciencia(so: &str) -> Duration {
 }
 
 /// Una orden a libvirt. Puede tardar: nunca con la base ni el estado cogidos.
-fn hacer(k: &mut Kvm, o: &Obra, espera: Duration) -> Result<(), Error> {
-    match o {
+fn hacer(k: &mut Kvm, obra: &Obra, espera: Duration) -> Result<(), Error> {
+    match obra {
         Obra::Encender { uuid, volumen } => {
             if !k.existe_disco(volumen)? {
                 return Err("Falta el disco del escritorio. Recupéralo de una copia de seguridad o restáuralo para volver a empezar.".into());
@@ -109,8 +110,19 @@ fn hacer(k: &mut Kvm, o: &Obra, espera: Duration) -> Result<(), Error> {
         }
         Obra::Vacio(v, gib) => k.disco_vacio(v, *gib),
         Obra::Desde(b, v) => k.disco_desde(b, v),
-        Obra::Capa(o, v) => k.copiar_capa(o, v),
-        Obra::Copia(o, v) => k.copiar_disco(o, v),
+        Obra::Capa(o, v) | Obra::Copia(o, v) => {
+            let entera = matches!(obra, Obra::Copia(..));
+            let falta = espacio::peso(k, o, entera)?;
+            // Hasta que termine, ese sitio no es de nadie más.
+            let _hueco = COPIAS
+                .apartar(k.espacio()?.1, falta)
+                .ok_or(espacio::NO_QUEDA)?;
+            if entera {
+                k.copiar_disco(o, v)
+            } else {
+                k.copiar_capa(o, v)
+            }
+        }
         Obra::Ampliar(v, gib) => k.ampliar(v, *gib),
     }
 }
@@ -416,10 +428,14 @@ impl PortalSolo {
     }
     /// Qué se dice cuando no sale. Restaurar y borrar se vuelven a intentar.
     fn faena_fallida(&self, id: &str, estado: &str, fallo: &str) -> Result<(), Error> {
-        let publico = ["El escritorio no se ha parado", "Se interrumpió la copia"];
+        let publico = [
+            "El escritorio no se ha parado",
+            "Se interrumpió la copia",
+            espacio::NO_QUEDA,
+        ];
         let publico = publico.iter().any(|x| fallo.starts_with(x));
         let (nuevo, aviso) = match estado {
-            "creando" => ("error", FALLO),
+            "creando" => ("error", if publico { fallo } else { FALLO }),
             "restaurando" => (estado, "No se ha podido restaurar. Se volverá a intentar."),
             "borrando" => (estado, "No se ha podido eliminar. Se volverá a intentar."),
             _ if publico => ("apagado", fallo),

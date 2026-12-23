@@ -8,6 +8,59 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 type Discos = BTreeMap<String, Disco>;
 
+/// Por debajo de esto no se copia, crea ni inicia nada: sin sitio, las máquinas encendidas se congelan todas a la vez.
+const MARGEN: i64 = 5 * motor::GIB;
+pub(super) const LLENO: &str = "El servidor se ha quedado sin sitio en el disco. Avisa a quien lo administra: hay que vaciar la papelera o borrar algo.";
+pub(super) const NO_QUEDA: &str =
+    "No queda sitio en el servidor. Borra puntos o vacía la papelera.";
+
+/// Antes de crear o iniciar.
+pub(super) fn lleno(m: &dyn Motor) -> Result<bool, Error> {
+    Ok(m.espacio()?.1 < MARGEN)
+}
+/// Lo que ocupará la copia. Si es entera, con la plantilla de debajo; la de fábrica va comprimida.
+pub(super) fn peso(m: &dyn Motor, volumen: &str, entera: bool) -> Result<i64, Error> {
+    let discos = m.inventario()?;
+    let ocupa = |n: &str| discos.get(n).map_or(0, |d| d.medida.ocupado);
+    let base = discos.get(volumen).and_then(|d| d.base.as_deref());
+    let base = base.filter(|_| entera).map_or(0, |b| {
+        ocupa(b).saturating_mul(if b.starts_with("base-") { 4 } else { 1 })
+    });
+    Ok(ocupa(volumen).saturating_add(base))
+}
+/// Se mira al pedir la copia, y otra vez al hacerla.
+pub(super) fn cabe(m: &dyn Motor, volumen: &str, entera: bool) -> Result<bool, Error> {
+    Ok(m.espacio()?.1.saturating_sub(peso(m, volumen, entera)?) >= MARGEN)
+}
+
+/// Sitio que ya se están llevando otras copias.
+#[derive(Default)]
+pub(super) struct Apalabrado(std::sync::Mutex<i64>);
+pub(super) struct Hueco<'a>(&'a Apalabrado, i64);
+impl Apalabrado {
+    pub const fn nuevo() -> Self {
+        Self(std::sync::Mutex::new(0))
+    }
+    fn total(&self) -> std::sync::MutexGuard<'_, i64> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+    pub fn apartar(&self, libre: i64, falta: i64) -> Option<Hueco<'_>> {
+        let mut t = self.total();
+        let queda = libre.saturating_sub(*t).saturating_sub(falta);
+        (queda >= MARGEN).then(|| {
+            *t += falta;
+            Hueco(self, falta)
+        })
+    }
+}
+impl Drop for Hueco<'_> {
+    fn drop(&mut self) {
+        *self.0.total() -= self.1;
+    }
+}
+
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     match (m, camino) {
         (&Method::GET | &Method::HEAD, ["almacenaje"]) => Some(Ruta::nueva(Rol::Docente, ver)),
@@ -195,6 +248,17 @@ fn borrar_huerfanos(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn dos_copias_no_gastan_el_mismo_sitio() {
+        let (a, gib) = (Apalabrado::nuevo(), motor::GIB);
+        let una = a.apartar(20 * gib, 10 * gib);
+        assert!(una.is_some() && a.apartar(20 * gib, 6 * gib).is_none());
+        assert!(a.apartar(20 * gib, 5 * gib).is_some());
+        drop(una);
+        assert!(a.apartar(20 * gib, 15 * gib).is_some());
+        assert!(a.apartar(20 * gib, 15 * gib + 1).is_none());
+    }
 
     fn base() -> Result<Connection, Error> {
         let bd = Connection::open_in_memory()?;
