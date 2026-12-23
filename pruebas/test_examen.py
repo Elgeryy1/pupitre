@@ -199,7 +199,9 @@ class Examen(Base):
         self.p.a.hacer("UPDATE examenes SET empieza=?", time.time() - 60); await self.x.tarea()
         self.assertAlmostEqual(self.puesto(i, self.ea)["fin"], time.time() + 1200, delta=5)            # tarde, pero con todo su tiempo
         await self.no(self.doc, "POST", f"examenes/{i}", self.datos()); await self.no(self.doc, "DELETE", f"examenes/{i}")
-        await self.ok(self.doc, "POST", f"examenes/{i}/anular"); await self.ok(self.doc, "DELETE", f"examenes/{i}")
+        await self.ok(self.doc, "POST", f"examenes/{i}/anular")
+        self.p.a.hacer("UPDATE examen_puestos SET cortada=1 WHERE examen=?", i); self.assertIn("devolviendo la red", (await self.ped(self.doc, "DELETE", f"examenes/{i}"))[1]["error"])
+        await self.x.cables(); await self.ok(self.doc, "DELETE", f"examenes/{i}")
         j = await self.empieza(empieza=time.time() + 60); self.p.a.hacer("UPDATE examenes SET empieza=? WHERE id=?", time.time() - 7200, j); await self.x.tarea()
         x = (await self.est(self.doc))["examenes"][0]; self.assertEqual((x["estado"], x["puestos"]), ("acabado", [])); self.assertIn("No llegó a empezar", x["aviso"])
 
