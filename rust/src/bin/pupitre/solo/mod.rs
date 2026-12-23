@@ -44,6 +44,7 @@ mod mudanzas;
 mod papelera;
 mod personas;
 mod plantillas;
+mod portadas;
 mod recursos;
 mod redes;
 mod reservas;
@@ -152,6 +153,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))
         .or_else(|| plantillas::ruta(metodo, camino))
+        .or_else(|| portadas::ruta(metodo, camino))
         .or_else(|| escritorios::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
         .or_else(|| espacio::ruta(metodo, camino))
@@ -360,6 +362,7 @@ impl PortalSolo {
         bd.a_la_vez(|bd| temporales::revisar(bd, &motor, ahora, temporales::Paso::Arranque))?;
         bajas::retomar(&mut bd, &mut motor, ahora)?;
         despliegues::seguir(&mut bd, &mut motor, ahora)?;
+        portadas::retomar(&bd.0)?;
         let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;
         let conmutador = enchufes::Conmutador::nuevo(&bd.0)?;
         let copias = copias::Copias::abrir(datos, &mut bd)?;
@@ -640,6 +643,11 @@ impl PortalSolo {
                 )
             {
                 portal.revisar.notify_one();
+            } else if r.status().is_success()
+                && metodo == Method::DELETE
+                && matches!(camino.as_slice(), ["plantillas", _, "portada"])
+            {
+                let _ = portadas::repasar(&estado.bd.0);
             } else if r.status().is_success()
                 && matches!(
                     camino.as_slice(),
