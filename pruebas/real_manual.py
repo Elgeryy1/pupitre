@@ -167,6 +167,7 @@ with sync_playwright() as pw:
 
     with tramo("Docente: ver a la clase"):
         va(d); pulsa(d, "ver-clase", "Ver su pantalla"); expect(d.locator("#estado")).to_have_text("Conectado", timeout=40000); d.locator("#volver").click(); d.wait_for_timeout(1200); pulsa(d, "ver-clase", "Atendida")
+        d.get_by_title("Mi cuenta").click(); ve(d, "ver-clase", "Avisarme cuando alguien pida ayuda"); cierra(d)
         va(d, "aula"); d.wait_for_timeout(1500); s = d.locator(".elige select"); s.select_option(label=next(t for t in s.locator("option").all_inner_texts() if t.startswith("Taller"))); d.wait_for_timeout(500); ve(d, "ver-clase", "Mirar", "Controlar", "Mostrar mi pantalla", "Mostrar a la clase"); foto(d, "15-aula"); ve(d, "ver-clase", "Buscar"); pulsa(d, "ver-clase", "Filtros"); ve(d, "ver-clase", "Piden ayuda", "En marcha, sin abrir"); d.keyboard.press("Escape"); pulsa(d, "ver-clase", "Atención"); d.wait_for_timeout(500); foto(d, "15-atencion")
         if d.locator("dialog[open]").count(): d.locator("dialog[open] .pie button").last.click()
         pulsa(d, "ver-clase", "Soltar"); va(d, "asistencia"); pulsa(d, "ver-clase", "Ver asistencia"); expect(d.get_by_role("cell", name="Ana Gil")).to_be_visible()
