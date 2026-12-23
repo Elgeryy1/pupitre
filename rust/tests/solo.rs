@@ -535,3 +535,75 @@ fn motor_altas() -> std::io::Result<()> {
 fn almacenaje_sin_sitio() -> std::io::Result<()> {
     probar("tests/regresion_almacenaje.py")
 }
+
+#[test]
+fn cuidado_segundo_plano() -> std::io::Result<()> {
+    probar("tests/cuidado_fondo.py")
+}
+
+#[test]
+fn entregas_resto() -> std::io::Result<()> {
+    partes(
+        "tests/entregas_resto.py",
+        &[
+            "entregar_ver_y_comprobar",
+            "plazos_sustitucion_y_reabierta",
+            "vencimiento_automatico",
+            "caducidad_y_caidas",
+        ],
+    )
+}
+
+#[test]
+fn entregas_sin_parar_el_portal() -> std::io::Result<()> {
+    partes("tests/entregas_resto.py", &["sin_parar_el_portal"])
+}
+
+#[test]
+fn rescate_por_consola() -> std::io::Result<()> {
+    probar("tests/rescate_cli.py")
+}
+
+#[test]
+fn copias_por_consola() -> std::io::Result<()> {
+    probar("tests/copias_cli.py")
+}
+
+#[test]
+fn actualizar_por_consola() -> std::io::Result<()> {
+    probar("tests/actualizar_cli.py")
+}
+
+#[test]
+fn cambio_de_version() -> std::io::Result<()> {
+    partes(
+        "tests/actualizar_cambio.py",
+        &[
+            "buena_solo_tres_y_volver",
+            "volver_perdiendo_lo_nuevo",
+            "rota_vuelve_con_su_base",
+            "archivos",
+        ],
+    )
+}
+
+#[test]
+fn cambio_de_version_a_medias() -> std::io::Result<()> {
+    partes(
+        "tests/actualizar_cambio.py",
+        &[
+            "corte_de_luz",
+            "no_se_corta_a_mitad",
+            "lo_que_no_se_acepta",
+            "no_se_deja_parar",
+        ],
+    )
+}
+
+#[test]
+fn cambio_de_version_que_no_contesta() -> std::io::Result<()> {
+    partes(
+        "tests/actualizar_cambio.py",
+        &["un_error_no_es_una_respuesta"],
+    )
+}

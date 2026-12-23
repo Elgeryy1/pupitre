@@ -280,7 +280,11 @@ CREATE TABLE recursos(id TEXT,nombre TEXT,activo INTEGER,obligatoria INTEGER,cre
 CREATE TABLE usa(escritorio TEXT,recurso TEXT,hasta REAL);
 CREATE TABLE recados(id INTEGER,persona INTEGER,texto TEXT);
 CREATE TABLE reservas(id INTEGER,recurso TEXT,persona INTEGER,ambito TEXT,objeto TEXT,inicio REAL,fin REAL,unidades INTEGER,sitio INTEGER);
-CREATE TABLE horarios(id INTEGER,activo INTEGER);";
+CREATE TABLE horarios(id INTEGER,activo INTEGER);
+ALTER TABLE escritorios ADD entrega TEXT DEFAULT '';
+CREATE TABLE maquinas_pedidas(id TEXT,titulo TEXT,autor INTEGER,tipo TEXT,valor TEXT,creado REAL);
+CREATE TABLE maquinas_entregadas(id TEXT,pedida TEXT,persona INTEGER);
+CREATE TABLE maquinas_turno(pedida TEXT,persona INTEGER,aviso TEXT);";
 
 impl Banco {
     fn estado(&mut self, quien: i64) -> Result<Value, Error> {

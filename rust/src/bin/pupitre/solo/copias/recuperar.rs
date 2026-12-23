@@ -20,6 +20,8 @@ struct Pedido {
 struct Obra<'a> {
     p: &'a PortalSolo,
     nuevos: Vec<(String, i64, Option<String>)>,
+    /// Mientras llegan, la limpieza no puede llevárselos de «sobrantes».
+    reservas: Vec<discos::Reserva>,
     hecho: bool,
 }
 impl Drop for Obra<'_> {
@@ -49,7 +51,10 @@ impl Obra<'_> {
     /// Baja un disco de la copia. Si vuelve bien, está entero y su huella coincide.
     fn traer(&mut self, copia: &Path, d: &Disco, nuevo: &str, marcha: &Marcha<'_>) -> Res<()> {
         let motor = {
-            let Estado { bd, motor, .. } = &mut *self.p.estado()?;
+            let Estado {
+                bd, motor, en_obra, ..
+            } = &mut *self.p.estado()?;
+            self.reservas.push(en_obra.reservar([nuevo.to_owned()]));
             let mut m = motor.clone();
             bd.a_la_vez(|t| {
                 if usado(t, nuevo)? {
@@ -258,6 +263,7 @@ impl PortalSolo {
         let mut obra = Obra {
             p: self,
             nuevos: vec![],
+            reservas: vec![],
             hecho: false,
         };
         // Su base puede haberse borrado ya. Si se trae, queda apuntada para desaparecer cuando no la use nadie.
@@ -440,6 +446,101 @@ impl PortalSolo {
 }
 
 /// La base de la copia, en memoria. No se escribe en ningún sitio.
+impl PortalSolo {
+    /// Prueba la última copia sin tocar el escritorio de nadie: lee sus cuentas y, enteros, los discos de un escritorio.
+    /// El motor simulado no puede encenderlo, y el texto lo dice.
+    pub(in crate::solo) fn copia_sirve(&self) -> Res<(&'static str, String)> {
+        if self.copias.hay_trabajo() {
+            return conflicto("Hay una tarea de copias en marcha.");
+        }
+        let Some(d) = formato::todas(&self.carpeta_de_copias()?)?
+            .into_iter()
+            .next()
+        else {
+            return conflicto("Todavía no hay ninguna copia de seguridad.");
+        };
+        let marcha = Marcha {
+            corte: &self.copias.corte,
+            sigue: &|_| (),
+        };
+        let leida = Manifiesto::leer(&d).and_then(|m| {
+            let bd = leer_base(&d, &m, &marcha)?;
+            let l = bd
+                .prepare("SELECT id,volumen FROM escritorios")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+            Ok((m, l))
+        });
+        let (m, filas) = match leida {
+            Ok(x) => x,
+            Err(Fallo::Parada) => return Err(Fallo::Parada),
+            Err(_) if !d.is_dir() => {
+                return conflicto("No se ha podido leer la última copia de seguridad.");
+            }
+            Err(_) => {
+                return Ok((
+                    "mal",
+                    "La última copia está dañada: no se pueden leer sus cuentas. Haz otra.".into(),
+                ));
+            }
+        };
+        let dia = chrono::DateTime::from_timestamp(m.cuando as i64, 0)
+            .map(|t| {
+                t.with_timezone(&chrono::Local)
+                    .format("%d/%m/%Y")
+                    .to_string()
+            })
+            .unwrap_or_default();
+        // Primero los que hace más que no se prueban y, de esos, el que menos ocupa.
+        let hechas = sesion::ajuste(&self.estado()?.bd.0, "copia_probada")?;
+        let hechas = hechas.as_array().cloned().unwrap_or_default();
+        let candidato = filas
+            .iter()
+            .filter_map(|(id, v)| {
+                let q = m.disco(v)?;
+                let b = match &q.base {
+                    Some(b) => Some(m.disco(b).filter(|b| b.base.is_none())?),
+                    None => None,
+                };
+                let hace = hechas.iter().position(|x| x == id).unwrap_or(usize::MAX);
+                let largo = q.archivo.largo + b.map_or(0, |b| b.archivo.largo);
+                Some((id, q, b, std::cmp::Reverse(hace), largo))
+            })
+            .min_by_key(|x| (x.3, x.4));
+        let Some((id, q, b, ..)) = candidato else {
+            return conflicto(
+                "En la última copia no hay ningún escritorio que se pueda probar aquí.",
+            );
+        };
+        let mut probadas = vec![json!(id)];
+        probadas.extend(hechas.into_iter().filter(|x| x != id).take(199));
+        self.apuntar(|t, _| ajustar(t, "copia_probada", probadas.into()))?;
+        for a in b.into_iter().chain([q]).map(|x| &x.archivo) {
+            let leer = || -> std::io::Result<u64> {
+                std::io::copy(&mut Lee::nuevo(&d, a, &marcha)?, &mut std::io::sink())
+            };
+            if leer().is_err() {
+                marcha.cortar()?;
+                if !d.is_dir() {
+                    return conflicto(
+                        "La copia ha dejado de estar disponible mientras se probaba.",
+                    );
+                }
+                return Ok((
+                    "mal",
+                    format!("Copia del {dia}: un disco no se ha podido recuperar. Haz otra copia."),
+                ));
+            }
+        }
+        Ok((
+            "bien",
+            format!(
+                "Copia del {dia}: las cuentas y los discos de un escritorio se leen bien. No se ha encendido."
+            ),
+        ))
+    }
+}
+
 fn leer_base(d: &Path, m: &Manifiesto, marcha: &Marcha<'_>) -> Res<Connection> {
     let mut b = Vec::new();
     Lee::nuevo(d, &m.base, marcha)?.read_to_end(&mut b)?;

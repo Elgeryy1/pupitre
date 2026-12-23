@@ -266,6 +266,9 @@ impl Simulado {
         self.bases.remove(nombre);
         self.tamanos.remove(nombre);
         self.crudos.remove(nombre);
+        if let Some(ruta) = self.archivo(nombre) {
+            let _ = std::fs::remove_file(ruta);
+        }
         Ok(())
     }
 }
@@ -345,6 +348,11 @@ impl Motor for Simulado {
         self.tamanos
             .insert(nuevo.into(), self.medida(origen)?.capacidad / GIB);
         self.bases.insert(nuevo.into(), base);
+        if let (Some(o), Some(n)) = (self.archivo(origen), self.archivo(nuevo))
+            && o.symlink_metadata().is_ok_and(|m| m.is_file())
+        {
+            std::fs::copy(o, n)?;
+        }
         Ok(())
     }
     fn copiar_disco(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {

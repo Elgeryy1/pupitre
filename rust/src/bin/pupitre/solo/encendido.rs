@@ -162,6 +162,7 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Err
     if let Some(f) = reservas::permitir(c, id, p.id, ram, max)? {
         return Ok(Some(f));
     }
+    crear::entregas::vigilar::vencer(bd, c.ahora)?;
     if let Some(titulo)=bd.query_row("SELECT q.titulo FROM maquinas_turno t JOIN maquinas_pedidas q ON q.id=t.pedida WHERE t.escritorio=? AND t.aviso=''",[id],|r|r.get::<_,String>(0)).optional()?{
         return Ok(Some(format!("Se está guardando para la entrega «{titulo}». Podrás iniciarlo en un momento.")))
     }

@@ -1,8 +1,25 @@
 //! La copia temporal pertenece a quien revisa. Los discos entregados se conservan.
 use super::*;
+pub(in crate::solo) mod comprobar;
+pub(in crate::solo) mod detalle;
 pub(in crate::solo) mod devolver;
+pub(in crate::solo) mod entregar;
 pub(in crate::solo) mod peticiones;
+pub(in crate::solo) mod vigilar;
 use sesion::consultas::{filas, ve_entrega};
+
+pub(super) const DISCOS: [&str; 3] = ["disco", "disco2", "nvram"];
+pub(super) const MARGEN: i64 = 5 * motor::GIB;
+
+pub(super) fn ocupado(m: &dyn Motor, v: &str) -> i64 {
+    if v.is_empty() {
+        return 0;
+    }
+    if let Ok(Some(c)) = m.contenido(v) {
+        return i64::try_from(if c.ocupado > 0 { c.ocupado } else { c.largo }).unwrap_or(i64::MAX);
+    }
+    m.medida(v).map_or(0, |d| d.ocupado)
+}
 
 #[derive(serde::Deserialize)]
 struct Equipo {
@@ -196,7 +213,7 @@ fn oculta() -> Cambio {
     Cambio::fallo(StatusCode::NOT_FOUND, "Esa entrega no existe.")
 }
 
-fn soltar(bd: &Connection, id: &str) -> Result<(), Error> {
+pub(super) fn soltar(bd: &Connection, id: &str) -> Result<(), Error> {
     bd.execute(
         "INSERT OR IGNORE INTO sobrantes(volumen)
         SELECT disco FROM maquinas_entregadas WHERE id=?1 AND disco<>''

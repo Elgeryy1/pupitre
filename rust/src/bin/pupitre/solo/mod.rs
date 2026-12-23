@@ -31,11 +31,12 @@ mod claves_firma;
 mod compartir_entradas;
 mod config_proveedor;
 mod configuracion_acceso;
-mod copias;
+pub(crate) mod copias;
 mod correo_smtp;
 mod crear;
 mod cuenta;
 mod cuidado;
+mod cuidado_fondo;
 mod cuotas;
 mod despedir;
 mod despliegues;
@@ -127,6 +128,9 @@ struct Estado {
     windows: windows::Windows,
     cuidado: cuidado::Cuidado,
     asistente: asistente::Asistente,
+    /// Discos que se están copiando o leyendo sin retener el portal.
+    en_obra: discos::EnObra,
+    entregando: std::collections::VecDeque<crear::entregas::vigilar::Pendiente>,
 }
 pub(super) struct PortalSolo {
     estado: Mutex<Estado>,
@@ -157,6 +161,8 @@ pub(super) struct PortalSolo {
     agentes: std::path::PathBuf,
     repartir: Arc<tokio::sync::Notify>,
     entradas: entradas::Entradas,
+    entregar: Arc<tokio::sync::Notify>,
+    discos: Mutex<()>,
 }
 
 /// Lo que ocupa una petición mientras se calculan contraseñas.
@@ -656,6 +662,7 @@ impl PortalSolo {
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| tareas::retomar(bd))?;
+        bd.a_la_vez(|bd| crear::entregas::vigilar::retomar(bd))?;
         bd.a_la_vez(|bd| equipo::subida::retomar(bd))?;
         bd.a_la_vez(|bd| manual::preparar(bd, ahora))?;
         bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
@@ -676,6 +683,8 @@ impl PortalSolo {
         windows::preparar(&mut bd, &mut motor, datos, ahora)?;
         cuidado::preparar(&mut bd, &mut motor, datos)?;
         let aula = directo::Aula::default();
+        let mut cuidado = cuidado::Cuidado::default();
+        cuidado.fondo.iniciar_servidores(&bd.0)?;
         Ok(Self {
             yo,
             datos: datos.to_path_buf(),
@@ -701,6 +710,8 @@ impl PortalSolo {
             agentes: base.with_file_name("agentes"),
             repartir: Default::default(),
             entradas: entradas::Entradas::nuevas(datos),
+            entregar: Default::default(),
+            discos: Default::default(),
             estado: Mutex::new(Estado {
                 asistente: asistente::Asistente::nuevo(aula.permitidos.clone()),
                 bd,
@@ -715,7 +726,9 @@ impl PortalSolo {
                 freno: Default::default(),
                 preguntando: Default::default(),
                 windows: Default::default(),
-                cuidado: Default::default(),
+                cuidado,
+                en_obra: Default::default(),
+                entregando: Default::default(),
             }),
             _llave: llave,
             tls,
@@ -731,6 +744,13 @@ impl PortalSolo {
             .lock()
             .map(enchufes::Turno)
             .map_err(|_| "El portal necesita reiniciarse.".into())
+    }
+
+    /// Copiar o leer discos enteros, de uno en uno.
+    fn turno_discos(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.discos
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn fallo_correo(&self) -> f64 {
@@ -1184,6 +1204,19 @@ impl PortalSolo {
             if es_asistente {
                 return portal.atender_asistente(&metodo, &uri, huella, datos, ip, seguro);
             }
+            if metodo == Method::POST
+                && uri.path().starts_with("/api/entregas/maquinas/")
+                && uri.path().ends_with("/comprobar")
+            {
+                let quien = Quien {
+                    uri,
+                    huella,
+                    ip,
+                    seguro,
+                    propio,
+                };
+                return portal.comprobar_entrega(&quien, datos);
+            }
             let cantidad = if let Some(r) = cambio
                 .as_ref()
                 .filter(|r| r.temporal || lote || altas || clase)
@@ -1268,6 +1301,14 @@ impl PortalSolo {
                 ruta.ejecutar,
             )?;
             if r.status().is_success()
+                && metodo == Method::POST
+                && matches!(camino.as_slice(), ["entregas", _, "entregar"])
+            {
+                // El encargo ya está guardado. Si esto falla, se repite en la siguiente vuelta.
+                let _ = crear::entregas::vigilar::preparar(&mut estado);
+                portal.entregar.notify_one();
+            }
+            if r.status().is_success()
                 && matches!(camino.as_slice(), ["medios"] | ["medios", _, "reintentar"])
             {
                 portal.lanzar_bajadas(&mut estado)?;
@@ -1320,6 +1361,9 @@ impl PortalSolo {
                         | ["despliegues", ..]
                 )
             {
+                if let ["escritorios", id, "apagar" | "forzar"] = camino.as_slice() {
+                    estado.cuidado.fondo.apagado_manual(id);
+                }
                 let Estado { bd, motor, .. } = &mut *estado;
                 let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
                 bajas::retomar(bd, motor, ahora)?;
