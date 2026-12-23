@@ -11,19 +11,22 @@ pub(crate) fn conservar(bd: &Connection) -> Result<Value, Error> {
 }
 
 pub(crate) fn fechas(desde: &str, hasta: &str, dias: u64, maximo: i64) -> Option<(i64, i64)> {
+    // Las formas de `date.fromisoformat`, también la semana sin día. chrono admite además signos, espacios y cifras de menos.
     let fecha = |s: &str| {
-        // chrono admite signos, espacios y cifras de menos; Python, no.
-        if !s.bytes().all(|b| b.is_ascii_digit() || b"-W".contains(&b)) {
-            return None;
-        }
-        let formatos = match s.len() {
-            10 => ["%Y-%m-%d", "%G-W%V-%u"],
-            8 => ["%Y%m%d", "%GW%V%u"],
+        let forma: String = s
+            .chars()
+            .map(|c| if c.is_ascii_digit() { '9' } else { c })
+            .collect();
+        let (lunes, formato) = match forma.as_str() {
+            "9999-99-99" => ("", "%Y-%m-%d"),
+            "99999999" => ("", "%Y%m%d"),
+            "9999-W99-9" => ("", "%G-W%V-%u"),
+            "9999W999" => ("", "%GW%V%u"),
+            "9999-W99" => ("-1", "%G-W%V-%u"),
+            "9999W99" => ("1", "%GW%V%u"),
             _ => return None,
         };
-        formatos
-            .into_iter()
-            .find_map(|f| NaiveDate::parse_from_str(s, f).ok())
+        NaiveDate::parse_from_str(&format!("{s}{lunes}"), formato).ok()
     };
     let fin = if hasta.is_empty() {
         Local::now().date_naive()
@@ -222,10 +225,18 @@ mod pruebas {
     fn solo_fechas_iso_enteras() {
         let dia = fechas("2026-01-05", "2026-01-05", 1, 370);
         assert!(dia.is_some());
-        for bien in ["20260105", "2026-W02-1", "2026W021"] {
+        for bien in ["20260105", "2026-W02-1", "2026W021", "2026-W02", "2026W02"] {
             assert_eq!(fechas(bien, bien, 1, 370), dia, "{bien}");
         }
-        for mal in ["2026-1-5", "2026- 1- 5", " 2026-1-05", "+2026-01-05", "2026-W2-1"] {
+        for mal in [
+            "2026-1-5",
+            "2026- 1- 5",
+            " 2026-1-05",
+            "+2026-01-05",
+            "2026-W2-1",
+            "2026-105",
+            "2026-W021",
+        ] {
             assert_eq!(fechas(mal, mal, 1, 370), None, "{mal}");
         }
     }

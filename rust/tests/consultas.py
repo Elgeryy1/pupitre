@@ -56,6 +56,9 @@ async def comprobar(base, srv, p):
                    solicitada,congelada,viva,huella,huellas,bytes,avisada,borrada) VALUES(?,'q',?,'Nombre','u','A','e','PC','oculto',
                    '{"plantilla":"P","cpu":2,"ram":4096,"tpm":1}','limite',20,?,1,'huella','{"nvram":"1","disco":"2"}',500,4000000000,?)""",
                    f"{n:012}",persona,30+n*700,5000 if n else None)
+    # Un despliegue puede quedarse sin dueño: su horario se sigue listando.
+    a.hacer("INSERT INTO despliegues(id,nombre,dueno,categoria,creado) VALUES('huerfano','Sin dueño',NULL,'general',1)")
+    a.hacer("INSERT INTO horarios(nombre,persona,ambito,objeto,dias,encender,creado) VALUES('Huérfano',?,'despliegue','huerfano','0','08:00',1)",docente)
     rutas=["docentes","acceso/condiciones","claves-ssh","acceso/claves","acceso/inscripciones",
            "acceso/avisos","personas","categorias","grupos","almacenaje/ajustes","reglas","limites",
            "categorias/general/arrastre","categorias/general/politica","categorias/general/politica/docente",
@@ -65,6 +68,7 @@ async def comprobar(base, srv, p):
         "cuotas?ambito=grupo&clave=general%2Ffalta","cuotas?ambito=rol&clave=alumno","cuotas?ambito=rol&clave=admin",
         "registro","registro?texto=SALON&quien=gesti%C3%B3n","registro?accion=Abre&antes=20000000",
         "registro?desde=2020-01-01&hasta=2024-01-01","registro?desde=roto","registro?csv=1",
+        "registro?desde=2020-W01&hasta=2024W01","registro?desde=2020-1-1&hasta=2024-01-01","registro?desde=%202020-01-01",
         "entradas","entradas?quien=DOCENCIA&grupo=A","entradas?antes=3","entradas?csv=1"])
     for i in [admin,gestor,docente,alumno,fuera,999999]:
         rutas.append(f"cuotas?ambito=persona&clave={i}")
