@@ -10,10 +10,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(super) const ESQUEMA: i64 = 5;
 
-mod consultas;
+pub(super) mod consultas;
 use consultas::Consulta;
 
-fn sha256(texto: &str) -> String {
+pub(super) fn sha256(texto: &str) -> String {
     use std::fmt::Write;
     let mut res = String::with_capacity(64);
     for b in Sha256::digest(texto.as_bytes()) {
@@ -22,7 +22,7 @@ fn sha256(texto: &str) -> String {
     res
 }
 
-fn ficha(h: &HeaderMap) -> Option<&str> {
+pub(super) fn ficha(h: &HeaderMap) -> Option<&str> {
     let marca = h
         .get("x-pupitre-sesion")
         .map(|v| v.to_str())
@@ -90,14 +90,14 @@ fn ajuste(bd: &Connection, clave: &str) -> Result<Value, Error> {
         None => Value::Null,
     })
 }
-fn json_respuesta(estado: StatusCode, dato: Value) -> Respuesta {
+pub(super) fn json_respuesta(estado: StatusCode, dato: Value) -> Respuesta {
     let mut r = texto(estado, "application/json; charset=utf-8", dato.to_string());
     archivos::cabeceras(&mut r, "no-store");
     r
 }
 
-struct Cuenta {
-    persona: Persona,
+pub(super) struct Cuenta {
+    pub(super) persona: Persona,
     cambiar: bool,
     externa: bool,
     suplente: bool,
@@ -151,17 +151,27 @@ fn leer(ruta: &Path, huella: &str, consulta: Consulta) -> Result<Option<Respuest
     if bd.query_row("PRAGMA user_version", [], |f| f.get::<_, i64>(0))? != ESQUEMA {
         return Ok(None);
     }
-    let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
-    let Some(c) = cuenta(&bd, huella, ahora)? else {
-        return Ok(Some(error(
+    consultar(&bd, huella, consulta)
+}
+
+pub(super) fn autorizar(
+    bd: &Connection,
+    huella: &str,
+    ahora: f64,
+    rol: Rol,
+    previa: bool,
+    personal: bool,
+) -> Result<Result<(Cuenta, bool), Option<Respuesta>>, Error> {
+    let Some(c) = cuenta(bd, huella, ahora)? else {
+        return Ok(Err(Some(error(
             StatusCode::UNAUTHORIZED,
             "Entra con tu cuenta.",
-        )));
+        ))));
     };
     let p = &c.persona;
     let revisar = !c.suplente && p.rol != Rol::Admin;
     if revisar {
-        let m = ajuste(&bd, "mantenimiento")?;
+        let m = ajuste(bd, "mantenimiento")?;
         if m["global"] == true
             || m["categorias"]
                 .as_array()
@@ -171,19 +181,24 @@ fn leer(ruta: &Path, huella: &str, consulta: Consulta) -> Result<Option<Respuest
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .unwrap_or("Pupitre está en mantenimiento. Vuelve a intentarlo más tarde.");
-            return Ok(Some(error(StatusCode::UNAUTHORIZED, texto)));
+            return Ok(Err(Some(error(StatusCode::UNAUTHORIZED, texto))));
         }
     }
+    if personal && c.suplente {
+        return Ok(Err(Some(error(
+            StatusCode::FORBIDDEN,
+            "Estás viendo el portal como otra persona. Vuelve a tu cuenta para hacer esto.",
+        ))));
+    }
     if c.cambiar {
-        return Ok(Some(error(
+        return Ok(Err(Some(error(
             StatusCode::FORBIDDEN,
             "Cambia antes tu contraseña.",
-        )));
+        ))));
     }
-    let previa = matches!(consulta, Consulta::Condiciones);
     let mut falta = false;
     if revisar || previa && p.rol != Rol::Admin {
-        let condiciones = ajuste(&bd, "condiciones")?;
+        let condiciones = ajuste(bd, "condiciones")?;
         let pendiente = if condiciones["activas"] == true
             && c.condiciones < condiciones["version"].as_i64().ok_or("Versión no válida")?
         {
@@ -192,30 +207,54 @@ fn leer(ruta: &Path, huella: &str, consulta: Consulta) -> Result<Option<Respuest
             "mudanza"
         } else if c.comprobar_correo {
             // Solo Python sabe cuándo falló el último envío.
-            return Ok(None);
+            return Ok(Err(None));
         } else {
             ""
         };
         falta = !pendiente.is_empty();
         if falta && !previa {
-            return Ok(Some(json_respuesta(
+            return Ok(Err(Some(json_respuesta(
                 StatusCode::FORBIDDEN,
                 json!({"error":"Hay algo que debes aceptar en el portal antes de seguir.","pendiente":pendiente}),
-            )));
+            ))));
         }
     }
-    if !p.al_menos(consulta.rol()) {
-        return Ok(Some(error(StatusCode::FORBIDDEN, "No tienes permiso.")));
+    if !p.al_menos(rol) {
+        return Ok(Err(Some(error(
+            StatusCode::FORBIDDEN,
+            "No tienes permiso.",
+        ))));
     }
+    Ok(Ok((c, falta)))
+}
+
+pub(super) fn consultar(
+    bd: &Connection,
+    huella: &str,
+    consulta: Consulta,
+) -> Result<Option<Respuesta>, Error> {
+    let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
+    let (c, falta) = match autorizar(
+        bd,
+        huella,
+        ahora,
+        consulta.rol(),
+        matches!(consulta, Consulta::Condiciones),
+        false,
+    )? {
+        Ok(v) => v,
+        Err(r) => return Ok(r),
+    };
+    let p = &c.persona;
     let dato = match consulta {
         Consulta::Sesion => {
-            let minutos = ajuste(&bd, "sesion")?["inactiva"].as_u64().unwrap_or(120);
+            let minutos = ajuste(bd, "sesion")?["inactiva"].as_u64().unwrap_or(120);
             let fin = c.fin.filter(|&t| t != 0.);
             json!({"quedan":(c.caduca-ahora) as u64,"fin":(fin.unwrap_or(c.caduca)-ahora) as u64,
                 "inactiva":if fin.is_some(){minutos.saturating_mul(60)}else{0},"renovable":fin.is_some() && !c.externa})
         }
         Consulta::Condiciones => {
-            let x = ajuste(&bd, "condiciones")?;
+            let x = ajuste(bd, "condiciones")?;
             let texto = if x["activas"] == true {
                 x["texto"].as_str().ok_or("Falta el texto.")?
             } else {
@@ -223,7 +262,7 @@ fn leer(ruta: &Path, huella: &str, consulta: Consulta) -> Result<Option<Respuest
             };
             json!({"texto":texto,"version":x["version"].as_i64().unwrap_or_default(),"pendiente":falta})
         }
-        otra => return consultas::responder(&bd, p, otra, ahora).map(Some),
+        otra => return consultas::responder(bd, p, otra, ahora).map(Some),
     };
     Ok(Some(json_respuesta(StatusCode::OK, dato)))
 }

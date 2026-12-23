@@ -1,11 +1,10 @@
-//! Entrada HTTP de Pupitre. El destino siempre es el proceso local de Python.
+//! Entrada HTTP de Pupitre.
 mod archivos;
-// Hasta aprobar el reparto de tablas, la escritura solo se compila en pruebas.
-#[cfg(test)]
 mod escritura;
 mod motor;
 mod proxy;
 mod sesion;
+pub mod solo;
 mod xml;
 
 use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
@@ -27,8 +26,11 @@ type Peticion = Request<Incoming>;
 
 struct Portal {
     web: PathBuf,
-    python: u16,
-    base: Option<PathBuf>,
+    modo: Modo,
+}
+enum Modo {
+    Delante { python: u16, base: Option<PathBuf> },
+    Solo(Arc<solo::PortalSolo>),
 }
 fn texto(estado: StatusCode, tipo: &'static str, t: impl Into<Bytes>) -> Respuesta {
     let mut res = Response::new(Full::new(t.into()).map_err(|e| match e {}).boxed_unsync());
@@ -53,12 +55,16 @@ async fn atender(r: Peticion, ip: SocketAddr, p: &Portal) -> Result<Respuesta, I
     if let Some(res) = archivos::servir(&r, &p.web).await {
         return Ok(res);
     }
-    if let Some(base) = &p.base
+    let (python, base) = match &p.modo {
+        Modo::Solo(s) => return Ok(s.atender(r).await),
+        Modo::Delante { python, base } => (*python, base),
+    };
+    if let Some(base) = base
         && let Some(res) = sesion::atender(&r, base).await
     {
         return Ok(res);
     }
-    Ok(match proxy::pasar(r, ip.ip(), p.python).await {
+    Ok(match proxy::pasar(r, ip.ip(), python).await {
         Ok(res) => res,
         Err(_) => error(
             StatusCode::BAD_GATEWAY,
@@ -80,9 +86,6 @@ async fn main() -> Result<(), Error> {
     let puerto = env::var("VDI_PUERTO")
         .unwrap_or_else(|_| "8088".into())
         .parse::<u16>()?;
-    let python = env::var("PUPITRE_PUERTO_PYTHON")
-        .unwrap_or_else(|_| "8089".into())
-        .parse::<u16>()?;
     let web = env::var_os("PUPITRE_WEB")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../web"))
@@ -96,14 +99,28 @@ async fn main() -> Result<(), Error> {
     {
         return Err("Esta entrada solo admite HTTP. Revisa la configuración de TLS.".into());
     }
-    let servidor = TcpListener::bind((escucha.as_str(), puerto)).await?;
-    if python == 0 || python == servidor.local_addr()?.port() {
-        return Err("Elige otro puerto para Python.".into());
-    }
     let base = env::var_os("VDI_DATOS")
         .filter(|p| !p.is_empty())
         .map(|p| PathBuf::from(p).join("portal.db"));
-    let portal = Arc::new(Portal { web, python, base });
+    let modo = match env::var_os("PUPITRE_MODO").as_deref().map(|s| s.to_str()) {
+        None | Some(Some("delante")) => Modo::Delante {
+            python: env::var("PUPITRE_PUERTO_PYTHON")
+                .unwrap_or_else(|_| "8089".into())
+                .parse()?,
+            base,
+        },
+        Some(Some("solo")) => Modo::Solo(Arc::new(solo::PortalSolo::abrir(
+            &base.ok_or("Falta VDI_DATOS para el modo solo.")?,
+        )?)),
+        _ => return Err("PUPITRE_MODO debe ser delante o solo.".into()),
+    };
+    let servidor = TcpListener::bind((escucha.as_str(), puerto)).await?;
+    if let Modo::Delante { python, .. } = modo
+        && (python == 0 || python == servidor.local_addr()?.port())
+    {
+        return Err("Elige otro puerto para Python.".into());
+    }
+    let portal = Arc::new(Portal { web, modo });
     println!("Pupitre en http://{}", servidor.local_addr()?);
     loop {
         let (cliente, ip) = servidor.accept().await?;

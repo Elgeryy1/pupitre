@@ -28,7 +28,7 @@ fn parametros(uri: &hyper::Uri) -> Option<Parametros> {
     Some(res)
 }
 
-pub(super) enum Consulta {
+pub(crate) enum Consulta {
     Tarea(String),
     Entregas,
     Recibo(String),
@@ -57,7 +57,7 @@ pub(super) enum Consulta {
 }
 use Consulta::*;
 
-pub(super) fn ruta(uri: &hyper::Uri) -> Option<Consulta> {
+pub(crate) fn ruta(uri: &hyper::Uri) -> Option<Consulta> {
     let camino = uri.path();
     let id = |s: &str| {
         if (1..=12).contains(&s.len()) && s.bytes().all(|n| n.is_ascii_digit()) {

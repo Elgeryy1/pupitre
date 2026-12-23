@@ -1,17 +1,41 @@
-//! Escrituras transaccionales. El portal todavía no incluye este módulo.
+//! Un solo escritor. Python sigue siendo el único que crea y migra bases.
 use super::{Error, sesion::ESQUEMA};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, params};
+#[cfg(test)]
+use rusqlite::params;
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::path::Path;
 use std::time::Duration;
 
-struct Escritor(Connection);
+pub(super) struct Escritor(pub(super) Connection);
 
 impl Escritor {
+    #[cfg(test)]
     fn abrir(ruta: &Path, tablas: &'static [&'static str]) -> Result<Self, Error> {
+        Self::conectar(ruta, tablas, false)
+    }
+
+    pub(super) fn conectar(
+        ruta: &Path,
+        tablas: &'static [&'static str],
+        exclusiva: bool,
+    ) -> Result<Self, Error> {
         // Nunca crear una base vacía, migrarla ni cambiar el modo de diario.
         let mut bd = Connection::open_with_flags(ruta, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        bd.busy_timeout(Duration::from_secs(5))?;
+        bd.busy_timeout(Duration::from_millis(500))?;
+        if exclusiva {
+            // Antes de la primera lectura de WAL. Conserva la exclusión incluso entre peticiones.
+            bd.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;")
+                .map_err(|_|"No se pudo abrir la base en exclusiva. Comprueba si hay otro portal en marcha.")?;
+            if bd.query_row("PRAGMA application_id", [], |r| r.get::<_, i64>(0))? != 0x50555054 {
+                return Err("Falta la marca de pruebas de Pupitre en la base.".into());
+            }
+            if bd.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? != ESQUEMA {
+                return Err(
+                    "El esquema de la base no coincide. Migra con Python antes de arrancar.".into(),
+                );
+            }
+        }
         let modo: String = bd.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
         if modo != "wal" {
             return Err("La base necesita el diario WAL.".into());
@@ -25,7 +49,7 @@ impl Escritor {
                 Insert { table_name } | Delete { table_name } | Update { table_name, .. } => {
                     ctx.database_name == Some("main") && tablas.contains(&table_name)
                 }
-                Read { .. } | Select | Transaction { .. } | Function { .. } => true,
+                Read { .. } | Select | Transaction { .. } | Function { .. } | Recursive => true,
                 Pragma {
                     pragma_name: "user_version",
                     pragma_value: None,
@@ -41,7 +65,7 @@ impl Escritor {
         Ok(Self(bd))
     }
 
-    fn a_la_vez<T>(
+    pub(super) fn a_la_vez<T>(
         &mut self,
         operacion: impl FnOnce(&Transaction<'_>) -> Result<T, Error>,
     ) -> Result<T, Error> {
@@ -57,6 +81,7 @@ impl Escritor {
         Ok(salida)
     }
 
+    #[cfg(test)]
     fn ajustar(&mut self, clave: &str, valor: &serde_json::Value) -> Result<(), Error> {
         let texto = serde_json::to_string(valor)?;
         self.a_la_vez(|t|{
@@ -65,6 +90,7 @@ impl Escritor {
         })
     }
 
+    #[cfg(test)]
     fn anotar(
         &mut self,
         cuando: f64,
@@ -80,6 +106,7 @@ impl Escritor {
         })
     }
 
+    #[cfg(test)]
     fn cambiar_disco(
         &mut self,
         id: &str,
@@ -108,5 +135,7 @@ impl Escritor {
     }
 }
 
+#[cfg(test)]
 type Operacion<'a> = &'a dyn Fn(&Transaction<'_>) -> Result<(), Error>;
+#[cfg(test)]
 mod pruebas;

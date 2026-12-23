@@ -1,0 +1,80 @@
+"""Dos bases aisladas que se comparan por HTTP. La de Rust se lee una vez parado."""
+from contextlib import asynccontextmanager, closing
+import asyncio
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+
+for k in list(os.environ):
+    if k.startswith(("VDI_", "PUPITRE_")):
+        del os.environ[k]
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import aiohttp
+from aiohttp.test_utils import TestServer
+from pruebas.test_portal import Falso
+from vdi import web
+
+ROLES = ("admin","gestor","docente","alumno")
+MARCA = 0x50555054
+
+async def arrancar(datos,modo="solo"):
+    return await asyncio.create_subprocess_exec(sys.argv[1],env={**os.environ,"VDI_PUERTO":"0",
+        "VDI_DATOS":str(datos),"PUPITRE_MODO":modo,"PUPITRE_PUERTO_PYTHON":"0"},
+        stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
+
+@asynccontextmanager
+async def rust(datos):
+    proceso=await arrancar(datos)
+    try:
+        linea=(await asyncio.wait_for(proceso.stdout.readline(),10)).decode().strip()
+        if not linea.startswith("Pupitre en http://127.0.0.1:"):
+            raise AssertionError((linea,await proceso.stderr.read()))
+        yield linea.removeprefix("Pupitre en ")
+    finally:
+        if proceso.returncode is None:
+            proceso.terminate()
+        await proceso.wait()
+
+@asynccontextmanager
+async def portales(preparar=None):
+    with tempfile.TemporaryDirectory() as t:
+        app=web.montar(Path(t)/"python",Falso())
+        a=app[web.PORTAL].a
+        srv=TestServer(app,host="127.0.0.1")
+        try:
+            await srv.start_server()
+            sesiones={}
+            for rol in ROLES:
+                i=a.crear_persona(rol,rol.title(),"A",rol,cifrada="externa$$")[0]
+                sesiones[rol]=a.abrir_sesion(i)
+            datos=Path(t)/"rust"
+            datos.mkdir()
+            if preparar:
+                preparar(a)
+            with closing(sqlite3.connect(datos/"portal.db")) as db:
+                a.db.backup(db)
+                db.execute(f"PRAGMA application_id={MARCA}")
+            yield a,str(srv.make_url("/")).rstrip("/"),datos,sesiones
+        finally:
+            await srv.close()
+            a.db.close()
+
+async def igual(cliente,original,base,sesiones,rol,metodo,ruta,datos=None,estado=None):
+    async def pedir(url):
+        h={"Origin":url}
+        if rol:
+            h["Cookie"]="vdi_sesion="+sesiones[rol]
+        async with cliente.request(metodo,url+"/api/"+ruta,headers=h,json=datos) as r:
+            cab={k:r.headers.getall(k,[]) for k in (*web.CABECERAS,"Content-Type","Cache-Control","Set-Cookie","Location")}
+            return r.status,cab,await r.json()
+    py=await pedir(original)
+    rs=await pedir(base)
+    assert py==rs and py[0]<500,(ruta,rol,py,rs)
+    if estado:
+        assert py[0]==estado,(ruta,rol,py)
+    return py[2]
+
+def registro(db):
+    return [tuple(f) for f in db.execute("SELECT quien,que,persona,rol,categoria,llave FROM registro ORDER BY rowid")]
