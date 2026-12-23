@@ -441,14 +441,24 @@ fn crear_faltan(
     let mut nuevos = vec![];
     for (q, x) in &lista {
         match dar(c, id, q, x) {
-            Ok(i) => nuevos.push(i),
+            Ok(i) => nuevos.push((i, &q.nombre)),
             Err(Fallo::Aviso(_, m)) => fallos.push(format!("{}: {m}", q.nombre)),
             Err(e) => return Err(e),
         }
     }
     if encender {
-        for i in &nuevos {
-            encender_o_avisar(c, i)?;
+        for (i, nombre) in &nuevos {
+            match self::encender(c, i) {
+                Ok(()) => {}
+                Err(Fallo::Aviso(_, m)) => {
+                    c.bd.execute(
+                        "UPDATE escritorios SET aviso=? WHERE id=?",
+                        [m.as_str(), i.as_str()],
+                    )?;
+                    fallos.push(format!("{nombre}: {m}"));
+                }
+                Err(e) => return Err(e),
+            }
         }
     }
     Ok(json!({"hechos":nuevos.len(),"fallos":fallos}))

@@ -419,12 +419,19 @@ impl<'a> Lector<'a> {
             self.fin = estado == Status::StreamEnd || self.comprimido == 0 && self.cola.is_empty();
             // Puede quedar algo por salir aunque ya se haya leído todo.
             let mut acabado = estado == Status::StreamEnd;
-            while self.fin && !acabado {
+            let tope = usize::try_from(self.queda)
+                .unwrap_or(usize::MAX)
+                .min(n.max(4096));
+            while self.fin && !acabado && sale.len() < tope {
                 let (mut resto, da) = ([0; 4096], z.total_out());
-                let estado = z.decompress(&[], &mut resto, FlushDecompress::Sync)?;
+                let cabe = (tope - sale.len()).min(resto.len());
+                let estado = z.decompress(&[], &mut resto[..cabe], FlushDecompress::Sync)?;
                 let k = (z.total_out() - da) as usize;
                 sale.extend(&resto[..k]);
                 acabado = k == 0 || estado == Status::StreamEnd;
+            }
+            if !acabado {
+                self.fin = false;
             }
             d = sale;
         } else {
@@ -741,7 +748,7 @@ pub(super) fn descargar(c: &mut Contexto<'_>, con_cuerpo: bool) -> Res<Cambio> {
     }
     Ok(Cambio {
         respuesta: res,
-        registro: Some(format!("Descarga las entregas de «{}»", t.titulo)),
+        registro: con_cuerpo.then(|| format!("Descarga las entregas de «{}»", t.titulo)),
     })
 }
 
