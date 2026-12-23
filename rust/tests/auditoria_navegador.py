@@ -37,8 +37,11 @@ def foto():
     return b.getvalue()
 
 class Motor(pantalla_solo.Motor):
-    imagen=foto()
+    imagen,arranques=foto(),{}
     def miniatura(self,u,ancho=560): return self.imagen if u in self.vivos else None
+    def reiniciar(self,u): self.arranques[u]=time.monotonic()
+    reset=reiniciar
+    def listo(self,u): return super().listo(u) and time.monotonic()-self.arranques.get(u,0)>1.5
 
 class Pantalla:
     """Servidor VNC mínimo para noVNC: pinta un color y apunta lo que recibe."""
