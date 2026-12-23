@@ -1,6 +1,6 @@
 //! Darse de alta con una clave de registro. Es público: se frena por dirección y scrypt se calcula sin retener la base.
 use super::*;
-use sesion::consultas::{explicar, hay_correo, politica, vigente};
+use sesion::consultas::{explicar, politica, vigente};
 
 struct Alta {
     clave: i64,
@@ -210,17 +210,6 @@ impl PortalSolo {
                 t,
                 entrada::Motivo::Registro(mensaje),
             )?;
-            // Como en Python, el correo obligatorio se pide desde la próxima vez que entra.
-            if hay_correo(bd)?
-                && sesion::ajuste(bd, "correo_obligatorio")?
-                    .as_array()
-                    .is_some_and(|l| l.iter().any(|r| r == a.rol.nombre()))
-            {
-                bd.execute(
-                    "UPDATE personas SET correo_pedido=? WHERE id=?",
-                    params![t, id],
-                )?;
-            }
             res.headers_mut().append(
                 header::SET_COOKIE,
                 HeaderValue::from_static(

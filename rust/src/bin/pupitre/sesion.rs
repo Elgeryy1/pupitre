@@ -158,7 +158,7 @@ fn leer(ruta: &Path, huella: &str, consulta: Consulta) -> Result<Option<Respuest
     if bd.query_row("PRAGMA user_version", [], |f| f.get::<_, i64>(0))? != ESQUEMA {
         return Ok(None);
     }
-    consultar(&bd, huella, consulta)
+    consultar(&bd, huella, consulta, None)
 }
 
 fn bloqueo(bd: &Connection, c: &Cuenta) -> Result<Option<String>, Error> {
@@ -185,7 +185,12 @@ pub(super) fn mantenimiento(bd: &Connection, categoria: &str) -> Result<Option<S
     Ok(None)
 }
 
-fn pendiente(bd: &Connection, c: &Cuenta, ahora: f64) -> Result<Option<&'static str>, Error> {
+fn pendiente(
+    bd: &Connection,
+    c: &Cuenta,
+    ahora: f64,
+    fallo_correo: Option<f64>,
+) -> Result<Option<&'static str>, Error> {
     let condiciones = ajuste(bd, "condiciones")?;
     let pendiente = if condiciones["activas"] == true
         && c.condiciones < condiciones["version"].as_i64().ok_or("Versión no válida")?
@@ -193,9 +198,21 @@ fn pendiente(bd: &Connection, c: &Cuenta, ahora: f64) -> Result<Option<&'static 
         "condiciones"
     } else if c.mudar > 0. && c.mudar < ahora {
         "mudanza"
-    } else if c.comprobar_correo {
-        // Solo Python sabe cuándo falló el último envío.
-        return Ok(None);
+    } else if c.comprobar_correo
+        && consultas::hay_correo(bd)?
+        && ajuste(bd, "correo_obligatorio")?
+            .as_array()
+            .is_some_and(|roles| roles.contains(&json!(c.persona.rol)))
+    {
+        let Some(fallo_correo) = fallo_correo else {
+            // En modo delante, Python lleva la cuenta de los envíos.
+            return Ok(None);
+        };
+        if ahora - fallo_correo > 3600. {
+            "correo"
+        } else {
+            ""
+        }
     } else {
         ""
     };
@@ -249,6 +266,7 @@ pub(super) fn autorizar(
     rol: Rol,
     previa: bool,
     personal: bool,
+    fallo_correo: Option<f64>,
 ) -> Result<Result<(Cuenta, bool), Option<Respuesta>>, Error> {
     let c = match identificar_sin_cambio(bd, huella, ahora, personal)? {
         Ok(c) => c,
@@ -258,7 +276,7 @@ pub(super) fn autorizar(
     let revisar = !c.suplente && p.rol != Rol::Admin;
     let mut falta = false;
     if revisar || previa && p.rol != Rol::Admin {
-        let Some(pendiente) = pendiente(bd, &c, ahora)? else {
+        let Some(pendiente) = pendiente(bd, &c, ahora, fallo_correo)? else {
             return Ok(Err(None));
         };
         falta = !pendiente.is_empty();
@@ -282,6 +300,7 @@ pub(super) fn consultar(
     bd: &Connection,
     huella: &str,
     consulta: Consulta,
+    fallo_correo: Option<f64>,
 ) -> Result<Option<Respuesta>, Error> {
     let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
     let (c, falta) = match autorizar(
@@ -291,6 +310,7 @@ pub(super) fn consultar(
         consulta.rol(),
         matches!(consulta, Consulta::Condiciones),
         false,
+        fallo_correo,
     )? {
         Ok(v) => v,
         Err(r) => return Ok(r),

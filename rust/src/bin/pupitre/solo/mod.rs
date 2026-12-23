@@ -20,6 +20,7 @@ mod avisos;
 mod bajas;
 mod binario;
 mod bloque;
+mod cambiar_correo;
 mod claves;
 mod compartir_entradas;
 mod configuracion_acceso;
@@ -37,6 +38,7 @@ mod editar;
 mod encendido;
 mod enchufes;
 mod entrada;
+mod enviar_recuperacion;
 mod equipo;
 mod escritorios;
 mod espacio;
@@ -54,6 +56,7 @@ mod manual;
 mod miniaturas;
 pub mod motor;
 mod mudanzas;
+mod obligar_correo;
 mod orden_grupo;
 mod papelera;
 mod personas;
@@ -67,6 +70,7 @@ mod redes;
 mod referencia_api;
 mod reservas;
 mod retirar_categoria;
+mod saml_metadatos;
 mod servidor;
 mod suplencias;
 mod tareas;
@@ -89,9 +93,13 @@ struct Estado {
 pub(super) struct PortalSolo {
     estado: Mutex<Estado>,
     _llave: File,
+    ficha_https: Option<Value>,
     cifrado: Arc<tokio::sync::Semaphore>,
     cola: Arc<tokio::sync::Semaphore>,
+    cola_recuperacion: Arc<tokio::sync::Semaphore>,
+    turno_recuperacion: Arc<tokio::sync::Semaphore>,
     prueba_smtp: Mutex<()>,
+    ultimo_fallo_correo: std::sync::atomic::AtomicU64,
     intentos: Arc<freno::Intentos>,
     revisar: Arc<tokio::sync::Notify>,
     pincel: Arc<tokio::sync::Semaphore>,
@@ -106,6 +114,7 @@ struct Quien {
     uri: hyper::Uri,
     huella: String,
     ip: std::net::IpAddr,
+    seguro: bool,
 }
 
 fn segundos() -> Result<f64, Error> {
@@ -121,6 +130,9 @@ pub struct Contexto<'a> {
     pub ahora: f64,
     pub huella: &'a str,
     ip: std::net::IpAddr,
+    seguro: bool,
+    ficha_https: Option<&'a Value>,
+    fallo_correo: f64,
     pub motor: &'a mut dyn Motor,
     equipos: &'a mut Equipos,
     pub aula: &'a mut directo::Aula,
@@ -244,7 +256,17 @@ fn averia() -> Respuesta {
         "Algo ha fallado en el servidor. Inténtalo de nuevo.",
     )
 }
-fn origen(r: &Peticion) -> bool {
+fn proveedor_metadatos(camino: &[&str]) -> Option<String> {
+    let ["acceso", "saml", id, "metadatos"] = camino else {
+        return None;
+    };
+    (!id.is_empty()).then(|| {
+        percent_encoding::percent_decode_str(id)
+            .decode_utf8_lossy()
+            .into_owned()
+    })
+}
+fn origen(r: &Peticion, seguro: bool) -> bool {
     let h = r.headers();
     let cab = |k: &str| h.get(k)?.to_str().ok();
     if matches!(cab("sec-fetch-site"), Some("same-site" | "cross-site"))
@@ -258,11 +280,15 @@ fn origen(r: &Peticion) -> bool {
     {
         return true;
     }
-    mismo_origen(r)
+    mismo_origen(r, seguro)
 }
-fn mismo_origen(r: &Peticion) -> bool {
+fn mismo_origen(r: &Peticion, seguro: bool) -> bool {
     let cab = |k: &str| r.headers().get(k)?.to_str().ok();
-    cab("host").is_some_and(|h| cab("origin") == Some(format!("http://{h}").as_str()))
+    let Some(host) = cab("host") else {
+        return false;
+    };
+    let esquema = if seguro { "https" } else { "http" };
+    cab("origin") == Some(format!("{esquema}://{host}").as_str())
 }
 
 fn cerrar(bd: &Connection, huella: &str) -> Result<Respuesta, Error> {
@@ -317,6 +343,7 @@ impl Estado {
     /// Toda la petición va en una transacción. Lo demás solo cambia si se confirma.
     fn operar(
         &mut self,
+        portal: &PortalSolo,
         q: &Quien,
         (rol, personal): (Rol, bool),
         datos: Option<Value>,
@@ -339,7 +366,7 @@ impl Estado {
                     Err(r) => return Ok(r),
                 }
             } else {
-                match sesion::autorizar(bd, huella, ahora, rol, previa, personal)? {
+                match portal.autorizar(bd, huella, ahora, rol, previa, personal)? {
                     Ok((c, _)) => c,
                     Err(r) => return Ok(r.unwrap_or_else(pendiente)),
                 }
@@ -356,6 +383,9 @@ impl Estado {
                 ahora,
                 huella,
                 ip: q.ip,
+                seguro: q.seguro,
+                ficha_https: portal.ficha_https.as_ref(),
+                fallo_correo: portal.fallo_correo(),
                 motor: &mut motor,
                 equipos,
                 aula: &mut aula,
@@ -382,7 +412,7 @@ impl Estado {
 }
 
 impl PortalSolo {
-    pub(super) fn abrir(base: &Path) -> Result<Self, Error> {
+    pub(super) fn abrir(base: &Path, ficha_https: Option<Value>) -> Result<Self, Error> {
         use std::os::unix::fs::MetadataExt;
         let meta = base
             .symlink_metadata()
@@ -513,7 +543,10 @@ impl PortalSolo {
         let conmutador = enchufes::Conmutador::nuevo(&bd.0)?;
         let copias = copias::Copias::abrir(datos, &mut bd)?;
         Ok(Self {
+            cola_recuperacion: Arc::new(tokio::sync::Semaphore::new(32)),
+            turno_recuperacion: Arc::new(tokio::sync::Semaphore::new(2)),
             prueba_smtp: Mutex::new(()),
+            ultimo_fallo_correo: Default::default(),
             cifrado: Arc::new(tokio::sync::Semaphore::new(2)),
             cola: Arc::new(tokio::sync::Semaphore::new(80)),
             intentos: Default::default(),
@@ -534,6 +567,7 @@ impl PortalSolo {
                 preguntando: Default::default(),
             }),
             _llave: llave,
+            ficha_https,
         })
     }
 
@@ -544,12 +578,49 @@ impl PortalSolo {
             .map_err(|_| "El portal necesita reiniciarse.".into())
     }
 
+    fn fallo_correo(&self) -> f64 {
+        f64::from_bits(
+            self.ultimo_fallo_correo
+                .load(std::sync::atomic::Ordering::Relaxed),
+        )
+    }
+
+    fn resultado_correo(&self, resultado: &Result<(), Respuesta>) {
+        let fallo = if resultado.is_err() {
+            entrada::ahora().unwrap_or_default()
+        } else {
+            0.
+        };
+        self.ultimo_fallo_correo
+            .store(fallo.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn autorizar(
+        &self,
+        bd: &Connection,
+        huella: &str,
+        ahora: f64,
+        rol: Rol,
+        previa: bool,
+        personal: bool,
+    ) -> Result<Result<(sesion::Cuenta, bool), Option<Respuesta>>, Error> {
+        sesion::autorizar(
+            bd,
+            huella,
+            ahora,
+            rol,
+            previa,
+            personal,
+            Some(self.fallo_correo()),
+        )
+    }
+
     fn probar_correo(&self, huella: &str, datos: Option<Value>) -> Result<Respuesta, Error> {
         let prueba = {
             let estado = self.estado()?;
             let bd = &estado.bd.0;
             if let Err(r) =
-                sesion::autorizar(bd, huella, entrada::ahora()?, Rol::Admin, false, true)?
+                self.autorizar(bd, huella, entrada::ahora()?, Rol::Admin, false, true)?
             {
                 return Ok(r.unwrap_or_else(pendiente));
             }
@@ -569,19 +640,27 @@ impl PortalSolo {
                 "Ya se está probando el servidor de correo.",
             ));
         };
-        if let Err(r) = prueba.enviar() {
+        let resultado = prueba.enviar();
+        self.resultado_correo(&resultado);
+        if let Err(r) = resultado {
             return Ok(r);
         }
         self.estado()?.bd.a_la_vez(|bd| prueba.guardar(bd))?;
         Ok(sesion::json_respuesta(StatusCode::OK, json!({"ok":true})))
     }
 
-    pub(super) async fn atender(self: &Arc<Self>, r: Peticion, ip: std::net::IpAddr) -> Respuesta {
+    pub(super) async fn atender(
+        self: &Arc<Self>,
+        r: Peticion,
+        ip: std::net::IpAddr,
+        seguro: bool,
+        raiz: bool,
+    ) -> Respuesta {
         let metodo = r.method().clone();
         let uri = r.uri().clone();
         let Some(api) = uri.path().strip_prefix("/api/") else {
             return match uri.path() {
-                "/raiz.crt" | "/enlace" | "/moodle/entrar" => pendiente(),
+                "/enlace" | "/moodle/entrar" => pendiente(),
                 _ => error(StatusCode::NOT_FOUND, "No se encuentra la página."),
             };
         };
@@ -589,14 +668,16 @@ impl PortalSolo {
         if let Some(que) = directo::directo(&metodo, &camino)
             && !r.headers().contains_key(header::AUTHORIZATION)
         {
-            return self.abrir_directo(r, que, camino[1]).await;
+            return self.abrir_directo(r, que, camino[1], seguro).await;
         }
         let lectura = matches!(metodo, Method::GET | Method::HEAD);
         if lectura
             && !r.headers().contains_key(header::UPGRADE)
             && let Some(ficha) = api_lectura::ficha(r.headers())
         {
-            return self.leer_api(uri, metodo, ficha.to_owned(), ip).await;
+            return self
+                .leer_api(uri, metodo, ficha.to_owned(), ip, seguro, raiz)
+                .await;
         }
         let estado_web = lectura && api == "estado";
         let consulta = if lectura {
@@ -607,6 +688,8 @@ impl PortalSolo {
         let mut cambio = ruta(&metodo, &camino);
         let copias = copias::ruta(&metodo, &camino);
         let prueba_correo = metodo == Method::POST && api == "acceso/correo/probar";
+        let obligar_correo = metodo == Method::POST && api == "acceso/ajustes/correo_obligatorio";
+        let metadatos = lectura.then(|| proveedor_metadatos(&camino)).flatten();
         let publica = matches!(
             (&metodo, api),
             (
@@ -620,9 +703,10 @@ impl PortalSolo {
                     | "acceso/registro"
                     | "acceso/registro/mirar"
                     | "acceso/correo/confirmar"
+                    | "acceso/recuperar"
                     | "acceso/recuperar/poner"
             )
-        );
+        ) || metadatos.is_some();
         let mudanza = metodo == Method::POST
             && matches!(
                 camino.as_slice(),
@@ -634,11 +718,15 @@ impl PortalSolo {
             );
         let confirmar = mudanza
             || metodo == Method::POST
-                && matches!(api, "acceso/sesion/seguir" | "acceso/claves" | "clave");
+                && matches!(
+                    api,
+                    "acceso/sesion/seguir" | "acceso/claves" | "acceso/cuenta/correo" | "clave"
+                );
         if !publica
             && !confirmar
             && !estado_web
             && !prueba_correo
+            && !obligar_correo
             && consulta.is_none()
             && cambio.is_none()
             && copias.is_none()
@@ -647,7 +735,7 @@ impl PortalSolo {
         {
             return pendiente();
         }
-        if !origen(&r) {
+        if !origen(&r, seguro) {
             return error(StatusCode::FORBIDDEN, "Origen no permitido.");
         }
         if lectura && api == "manual/entrada" {
@@ -672,10 +760,15 @@ impl PortalSolo {
         if let Some(fases) = cambio.as_ref().and_then(|r| r.subida)
             && let Some(ruta) = cambio.take()
         {
-            return self.recibir(r, ip, huella, ruta, fases).await;
+            return self.recibir(r, ip, seguro, huella, ruta, fases).await;
         }
         if metodo == Method::PUT {
-            let quien = Quien { uri, huella, ip };
+            let quien = Quien {
+                uri,
+                huella,
+                ip,
+                seguro,
+            };
             let hecho = if quien.uri.path().ends_with("/portada") {
                 equipo::portada::recibir(self.clone(), r, quien).await
             } else {
@@ -753,11 +846,20 @@ impl PortalSolo {
         let portal = self.clone();
         let resultado = tokio::task::spawn_blocking(move || -> Result<Respuesta, Error> {
             let _turno = turno;
+            if let Some(id) = metadatos {
+                return saml_metadatos::ver(&portal.estado()?.bd.0, &id);
+            }
+            if uri.path() == "/api/acceso/recuperar" {
+                return portal.solicitar_recuperacion(datos, ip);
+            }
             if prueba_correo {
                 return portal.probar_correo(&huella, datos);
             }
+            if obligar_correo {
+                return portal.cambiar_correo_obligatorio(&huella, datos);
+            }
             if let Some(h) = cabeceras {
-                return portal.identificacion(uri.path(), &h, &huella, datos, ip);
+                return portal.identificacion(uri.path(), &h, &huella, datos, ip, raiz);
             }
             if let Some(o) = copias {
                 return portal.atender_copias(o, &huella, datos); // usa carpetas que pueden tardar: no retiene la base
@@ -769,7 +871,7 @@ impl PortalSolo {
                 let t = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
                 let estado = portal.estado()?;
                 let bd = &estado.bd.0;
-                let cuenta = match sesion::autorizar(bd, &huella, t, r.rol, false, r.personal)? {
+                let cuenta = match portal.autorizar(bd, &huella, t, r.rol, false, r.personal)? {
                     Ok((c, _)) => c,
                     Err(res) => return Ok(res.unwrap_or_else(pendiente)),
                 };
@@ -801,20 +903,32 @@ impl PortalSolo {
             if estado_web {
                 let bd = estado.bd.0.transaction()?;
                 let ahora = entrada::ahora()?;
-                return match sesion::autorizar(&bd, &huella, ahora, Rol::Alumno, false, false)? {
+                return match portal.autorizar(&bd, &huella, ahora, Rol::Alumno, false, false)? {
                     Ok((c, _)) => estado_portal::ver(&bd, &c.persona),
                     Err(r) => Ok(r.unwrap_or_else(pendiente)),
                 };
             }
             if let Some(q) = consulta {
-                return Ok(sesion::consultar(&estado.bd.0, &huella, q)?.unwrap_or_else(pendiente));
+                return Ok(sesion::consultar(
+                    &estado.bd.0,
+                    &huella,
+                    q,
+                    Some(portal.fallo_correo()),
+                )?
+                .unwrap_or_else(pendiente));
             }
             let Some(ruta) = cambio else {
                 return Ok(pendiente());
             };
-            let quien = Quien { uri, huella, ip };
+            let quien = Quien {
+                uri,
+                huella,
+                ip,
+                seguro,
+            };
             let camino = quien.camino();
             let r = estado.operar(
+                &portal,
                 &quien,
                 (ruta.rol, ruta.personal),
                 datos,
@@ -893,6 +1007,6 @@ impl PortalSolo {
         f: impl FnOnce(&mut Contexto<'_>) -> Result<Cambio, Error>,
     ) -> Result<Respuesta, Error> {
         self.estado()?
-            .operar(q, (rol, false), Some(json!({})), &[], f)
+            .operar(self, q, (rol, false), Some(json!({})), &[], f)
     }
 }

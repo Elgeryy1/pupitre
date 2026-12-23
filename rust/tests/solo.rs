@@ -1,8 +1,14 @@
 use std::process::Command;
 
 fn probar(archivo: &str) -> std::io::Result<()> {
+    partes(archivo, &[])
+}
+
+/// Solo esas partes, para repartir una prueba larga.
+fn partes(archivo: &str, partes: &[&str]) -> std::io::Result<()> {
     let salida = Command::new("python3")
         .args(["-B", archivo, env!("CARGO_BIN_EXE_pupitre")])
+        .args(partes)
         .status()?;
     assert!(salida.success());
     Ok(())
@@ -285,5 +291,69 @@ fn copias_de_seguridad() -> std::io::Result<()> {
 
 #[test]
 fn portadas_de_las_plantillas() -> std::io::Result<()> {
-    probar("tests/portadas_solo.py")
+    let todo = "permisos cerrado topes cortes caida limpieza denegados";
+    partes(
+        "tests/portadas_solo.py",
+        &todo.split(' ').collect::<Vec<_>>(),
+    )
+}
+
+#[test]
+fn carga_de_portadas() -> std::io::Result<()> {
+    partes("tests/portadas_solo.py", &["carga"])
+}
+
+#[test]
+fn imagenes_de_las_portadas_1() -> std::io::Result<()> {
+    partes("tests/portadas_solo.py", &["imagenes/0/3"])
+}
+
+#[test]
+fn imagenes_de_las_portadas_2() -> std::io::Result<()> {
+    partes("tests/portadas_solo.py", &["imagenes/1/3"])
+}
+
+#[test]
+fn imagenes_de_las_portadas_3() -> std::io::Result<()> {
+    partes("tests/portadas_solo.py", &["imagenes/2/3"])
+}
+
+#[test]
+fn https_con_certificado_externo() -> std::io::Result<()> {
+    probar("tests/https_externo.py")
+}
+
+#[test]
+fn https_con_autoridad_propia() -> std::io::Result<()> {
+    probar("tests/https_propio.py")
+}
+
+#[test]
+fn https_desde_puerto_http() -> std::io::Result<()> {
+    probar("tests/https_paso.py")
+}
+
+#[test]
+fn https_ficha_administrativa() -> std::io::Result<()> {
+    probar("tests/https_ficha.py")
+}
+
+#[test]
+fn acceso_metadatos_saml() -> std::io::Result<()> {
+    probar("tests/saml_metadatos.py")
+}
+
+#[test]
+fn acceso_correo_obligatorio() -> std::io::Result<()> {
+    probar("tests/obligar_correo.py")
+}
+
+#[test]
+fn envio_de_recuperacion() -> std::io::Result<()> {
+    probar("tests/enviar_recuperacion.py")
+}
+
+#[test]
+fn cambiar_correo_propio() -> std::io::Result<()> {
+    probar("tests/cambiar_correo.py")
 }

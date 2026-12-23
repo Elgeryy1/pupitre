@@ -569,7 +569,7 @@ impl PortalSolo {
         f: impl FnOnce(&rusqlite::Transaction<'_>, &Persona, f64) -> Res<(T, Option<String>)>,
     ) -> Res<T> {
         self.apuntar(|t, ahora| {
-            let p = match sesion::autorizar(t, huella, ahora, Rol::Admin, false, personal)? {
+            let p = match self.autorizar(t, huella, ahora, Rol::Admin, false, personal)? {
                 Ok((c, _)) => c.persona,
                 Err(r) => {
                     let e = r.map_or(StatusCode::FORBIDDEN, |r| r.status());
@@ -593,7 +593,7 @@ impl PortalSolo {
     ) -> Result<Respuesta, Error> {
         let personal = matches!(o, Orden::Ajustar | Orden::Recuperar(_));
         let ahora = hora()?;
-        let puede = sesion::autorizar(
+        let puede = self.autorizar(
             &self.estado()?.bd.0,
             huella,
             ahora,

@@ -72,6 +72,9 @@ fn mirando<T>(
         ahora: hora()?,
         huella,
         ip: std::net::Ipv4Addr::LOCALHOST.into(),
+        seguro: false,
+        ficha_https: None,
+        fallo_correo: portal.fallo_correo(),
         motor,
         aula,
         equipos: &mut Default::default(),
@@ -210,7 +213,10 @@ impl Abierta {
         let vista = bd.a_la_vez(|bd| {
             let ahora = hora()?;
             let cuenta =
-                match sesion::autorizar(bd, &self.huella, ahora, Rol::Alumno, false, false)? {
+                match self
+                    .portal
+                    .autorizar(bd, &self.huella, ahora, Rol::Alumno, false, false)?
+                {
                     Ok((c, _)) => c,
                     Err(r) => {
                         rechazo = Some(r.unwrap_or_else(pendiente));
@@ -226,6 +232,9 @@ impl Abierta {
                 ahora,
                 huella: &self.huella,
                 ip: std::net::Ipv4Addr::LOCALHOST.into(),
+                seguro: false,
+                ficha_https: None,
+                fallo_correo: self.portal.fallo_correo(),
                 motor,
                 aula,
                 equipos: &mut Default::default(),
@@ -324,9 +333,10 @@ impl PortalSolo {
         mut r: Peticion,
         que: Directo,
         id: &str,
+        seguro: bool,
     ) -> Respuesta {
         let mal_origen = || error(StatusCode::FORBIDDEN, "Origen no permitido.");
-        if !origen(&r) {
+        if !origen(&r, seguro) {
             return mal_origen();
         }
         let Some(ficha) = sesion::ficha(r.headers()) else {
@@ -337,7 +347,7 @@ impl PortalSolo {
             huella: sesion::sha256(ficha),
             id: id.to_owned(),
         });
-        let (clave, propio) = (clave(&r), mismo_origen(&r));
+        let (clave, propio) = (clave(&r), mismo_origen(&r, seguro));
         let ws = clave.is_some();
         let vista = match abierta
             .consultar(move |x| x.permitir(que, propio, ws))

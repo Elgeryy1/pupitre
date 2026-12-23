@@ -249,5 +249,5 @@ fn portal_de_prueba(carpeta: &std::path::Path, sql: &str) -> Result<PortalSolo, 
     bd.pragma_update(None, "application_id", 0x5055_5054)?;
     bd.execute_batch(sql)?;
     drop(bd);
-    PortalSolo::abrir(&base)
+    PortalSolo::abrir(&base, None)
 }

@@ -2,9 +2,12 @@
 mod archivos;
 mod escritura;
 mod motor;
+mod paso_https;
 mod proxy;
 mod sesion;
 pub mod solo;
+mod tls_externo;
+mod tls_propio;
 mod xml;
 
 use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
@@ -27,6 +30,7 @@ type Peticion = Request<Incoming>;
 struct Portal {
     web: PathBuf,
     modo: Modo,
+    tls: Option<tls_externo::TlsExterno>,
 }
 enum Modo {
     Delante { python: u16, base: Option<PathBuf> },
@@ -48,29 +52,109 @@ fn error(estado: StatusCode, mensaje: &str) -> Respuesta {
     archivos::cabeceras(&mut r, "no-store");
     r
 }
-async fn atender(r: Peticion, ip: SocketAddr, p: &Portal) -> Result<Respuesta, Infallible> {
+fn respuesta_raiz(metodo: &hyper::Method, raiz: Option<&[u8]>) -> Respuesta {
+    let mut res = if let Some(der) = raiz {
+        let mut r = texto(
+            StatusCode::OK,
+            "application/x-x509-ca-cert",
+            if *metodo == hyper::Method::HEAD {
+                Vec::new()
+            } else {
+                der.to_vec()
+            },
+        );
+        r.headers_mut().insert("content-length", der.len().into());
+        r.headers_mut().insert(
+            "content-disposition",
+            HeaderValue::from_static("attachment; filename=\"pupitre-raiz.crt\""),
+        );
+        r
+    } else {
+        texto(
+            StatusCode::NOT_FOUND,
+            "text/plain; charset=utf-8",
+            "404: Not Found",
+        )
+    };
+    archivos::cabeceras(&mut res, "no-cache");
+    res
+}
+
+async fn responder(r: Peticion, ip: SocketAddr, p: &Portal) -> Respuesta {
     if !proxy::valida(&r) {
-        return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
+        return error(StatusCode::BAD_REQUEST, "Petición no válida.");
     }
     if let Some(res) = archivos::servir(&r, &p.web).await {
-        return Ok(res);
+        return res;
+    }
+    let raiz = p.tls.as_ref().and_then(|tls| tls.raiz.as_deref());
+    if r.uri().path() == "/raiz.crt"
+        && matches!(*r.method(), hyper::Method::GET | hyper::Method::HEAD)
+        && (p.tls.is_some() || matches!(&p.modo, Modo::Solo(_)))
+    {
+        return respuesta_raiz(r.method(), raiz);
     }
     let (python, base) = match &p.modo {
-        Modo::Solo(s) => return Ok(s.atender(r, ip.ip()).await),
+        Modo::Solo(s) => return s.atender(r, ip.ip(), p.tls.is_some(), raiz.is_some()).await,
         Modo::Delante { python, base } => (*python, base),
     };
     if let Some(base) = base
         && let Some(res) = sesion::atender(&r, base).await
     {
-        return Ok(res);
+        return res;
     }
-    Ok(match proxy::pasar(r, ip.ip(), python).await {
+    match proxy::pasar(r, ip.ip(), python, p.tls.is_some()).await {
         Ok(res) => res,
         Err(_) => error(
             StatusCode::BAD_GATEWAY,
             "El portal de Python no responde. Vuelve a intentarlo en unos segundos.",
         ),
-    })
+    }
+}
+
+async fn atender(r: Peticion, ip: SocketAddr, p: &Portal) -> Result<Respuesta, Infallible> {
+    use hyper::header;
+    let mut res = responder(r, ip, p).await;
+    if let Some(tls) = &p.tls {
+        let h = res.headers_mut();
+        if tls.hsts {
+            h.insert(
+                header::STRICT_TRANSPORT_SECURITY,
+                HeaderValue::from_static("max-age=2592000"),
+            );
+        }
+        if matches!(&p.modo, Modo::Solo(_)) {
+            let galletas: Vec<_> = h.get_all(header::SET_COOKIE).iter().cloned().collect();
+            h.remove(header::SET_COOKIE);
+            for mut valor in galletas {
+                if let Ok(cookie) = valor.to_str()
+                    && !cookie
+                        .split(';')
+                        .skip(1)
+                        .any(|s| s.trim().eq_ignore_ascii_case("secure"))
+                    && let Ok(segura) = format!("{cookie}; Secure").parse()
+                {
+                    valor = segura;
+                }
+                h.append(header::SET_COOKIE, valor);
+            }
+        }
+    }
+    Ok(res)
+}
+
+async fn servir(
+    cliente: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+    ip: SocketAddr,
+    p: &Portal,
+) {
+    let servicio = service_fn(|r| atender(r, ip, p));
+    let _ = http1::Builder::new()
+        .timer(TokioTimer::new())
+        .header_read_timeout(Duration::from_secs(30))
+        .serve_connection(TokioIo::new(cliente), servicio)
+        .with_upgrades()
+        .await;
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -93,15 +177,10 @@ async fn main() -> Result<(), Error> {
     if !web.join("index.html").is_file() {
         return Err("No se encuentra la web de Pupitre.".into());
     }
-    if env::var("VDI_TLS").is_ok_and(|s| s == "propio")
-        || env::var_os("VDI_CERT").is_some()
-        || env::var_os("VDI_CLAVE_CERT").is_some()
-    {
-        return Err("Esta entrada solo admite HTTP. Revisa la configuración de TLS.".into());
-    }
     let base = env::var_os("VDI_DATOS")
         .filter(|p| !p.is_empty())
         .map(|p| PathBuf::from(p).join("portal.db"));
+    let tls = tls_externo::cargar(base.as_deref().and_then(std::path::Path::parent))?;
     let modo = match env::var_os("PUPITRE_MODO").as_deref().map(|s| s.to_str()) {
         None | Some(Some("delante")) => Modo::Delante {
             python: env::var("PUPITRE_PUERTO_PYTHON")
@@ -118,6 +197,7 @@ async fn main() -> Result<(), Error> {
             }
             Modo::Solo(Arc::new(solo::PortalSolo::abrir(
                 &base.ok_or("Falta VDI_DATOS para el modo solo.")?,
+                tls.as_ref().map(tls_externo::TlsExterno::ficha),
             )?))
         }
         _ => return Err("PUPITRE_MODO debe ser delante o solo.".into()),
@@ -137,19 +217,68 @@ async fn main() -> Result<(), Error> {
         solo.vigilar_aula();
         solo.vigilar_copias();
     }
-    let portal = Arc::new(Portal { web, modo });
-    println!("Pupitre en http://{}", servidor.local_addr()?);
+    let paso = if tls.is_some()
+        && let Ok(puerto) = env::var("VDI_PUERTO_HTTP")
+        && !puerto.is_empty()
+    {
+        Some(TcpListener::bind((escucha.as_str(), puerto.parse::<u16>()?)).await?)
+    } else {
+        None
+    };
+    let esquema = if tls.is_some() { "https" } else { "http" };
+    let puerto = servidor.local_addr()?.port();
+    println!("Pupitre en {esquema}://{}", servidor.local_addr()?);
+    let portal = Arc::new(Portal { web, modo, tls });
+    if let Some(paso) = paso {
+        println!("Pupitre en http://{}", paso.local_addr()?);
+        tokio::try_join!(
+            servir_portal(servidor, portal.clone()),
+            servir_paso(paso, portal, puerto)
+        )?;
+        Ok(())
+    } else {
+        servir_portal(servidor, portal).await
+    }
+}
+
+async fn servir_paso(servidor: TcpListener, portal: Arc<Portal>, puerto: u16) -> Result<(), Error> {
     loop {
-        let (cliente, ip) = servidor.accept().await?;
-        let p = portal.clone();
+        let (cliente, _) = servidor.accept().await?;
+        let portal = portal.clone();
         tokio::spawn(async move {
-            let servicio = service_fn(|r| atender(r, ip, &p));
+            let Some(tls) = &portal.tls else { return };
+            let servicio = service_fn(|r| async move {
+                Ok::<_, Infallible>(paso_https::responder(
+                    &r,
+                    &tls.certificado.nombres,
+                    puerto,
+                    tls.raiz.as_deref(),
+                ))
+            });
             let _ = http1::Builder::new()
                 .timer(TokioTimer::new())
                 .header_read_timeout(Duration::from_secs(30))
                 .serve_connection(TokioIo::new(cliente), servicio)
-                .with_upgrades()
                 .await;
+        });
+    }
+}
+
+async fn servir_portal(servidor: TcpListener, portal: Arc<Portal>) -> Result<(), Error> {
+    loop {
+        let (cliente, ip) = servidor.accept().await?;
+        let p = portal.clone();
+        tokio::spawn(async move {
+            if let Some(tls) = &p.tls {
+                if let Ok(Ok(seguro)) =
+                    tokio::time::timeout(Duration::from_secs(15), tls.aceptador.accept(cliente))
+                        .await
+                {
+                    servir(seguro, ip, &p).await;
+                }
+            } else {
+                servir(cliente, ip, &p).await;
+            }
         });
     }
 }

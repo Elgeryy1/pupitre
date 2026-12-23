@@ -91,7 +91,12 @@ fn limpiar(h: &mut HeaderMap, ws: bool) {
     }
 }
 
-pub async fn pasar(mut r: Peticion, ip: IpAddr, puerto: u16) -> Result<Respuesta, Error> {
+pub async fn pasar(
+    mut r: Peticion,
+    ip: IpAddr,
+    puerto: u16,
+    seguro: bool,
+) -> Result<Respuesta, Error> {
     let ws = websocket(&r);
     let navegador = ws.then(|| upgrade::on(&mut r));
     let h = r.headers_mut();
@@ -115,7 +120,10 @@ pub async fn pasar(mut r: Peticion, ip: IpAddr, puerto: u16) -> Result<Respuesta
         h.remove(k);
     }
     h.insert("x-forwarded-for", ip.to_canonical().to_string().parse()?);
-    h.insert("x-forwarded-proto", HeaderValue::from_static("http"));
+    h.insert(
+        "x-forwarded-proto",
+        HeaderValue::from_static(if seguro { "https" } else { "http" }),
+    );
     *r.version_mut() = Version::HTTP_11;
     // Un destino fijo y una conexión nueva por petición. No se repite una escritura si cae Python.
     let socket = timeout(

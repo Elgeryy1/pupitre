@@ -6,7 +6,7 @@ impl PortalSolo {
     pub(in super::super) fn clave_api(&self, d: &Value, huella: &str) -> Result<Respuesta, Error> {
         let autorizar = |bd: &Connection, t| -> Result<Result<i64, Respuesta>, Error> {
             Ok(
-                match sesion::autorizar(bd, huella, t, Rol::Docente, false, true)? {
+                match self.autorizar(bd, huella, t, Rol::Docente, false, true)? {
                     Ok((c, _)) => Ok(c.persona.id),
                     Err(r) => Err(r.unwrap_or_else(pendiente)),
                 },

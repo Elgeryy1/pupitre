@@ -143,8 +143,8 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
                 json!({"global":false,"texto":"","categorias":[]}), |x| json!(x)),
             "sesion": sesion,
             "aceptadas": aceptadas,
-            "https": null,
-            "cifrada": false,
+            "https": c.ficha_https,
+            "cifrada": c.seguro,
         }),
         None,
     ))

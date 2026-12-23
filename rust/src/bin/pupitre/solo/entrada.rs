@@ -239,10 +239,8 @@ impl PortalSolo {
         }
         e.freno.acierto(&claves[..2], &suyos, &red);
         e.bd.a_la_vez(|bd|{
-            if rol!="admin" {
-                if let Some(m)=sesion::mantenimiento(bd,&cat)? {return Ok(error(StatusCode::SERVICE_UNAVAILABLE,&m))}
-                if ajuste(bd,"correo_obligatorio")?.as_array().is_some_and(|l|l.iter().any(|r|r==&rol))
-                    && bd.query_row("SELECT correo='' FROM personas WHERE id=?",[id],|r|r.get::<_,bool>(0))? {return Ok(pendiente())}
+            if rol!="admin" && let Some(m)=sesion::mantenimiento(bd,&cat)? {
+                return Ok(error(StatusCode::SERVICE_UNAVAILABLE,&m));
             }
             let dias=sesion::consultas::politica(bd,&cat,Some(&rol))?["dias"].as_i64().unwrap_or_default();
             let t=ahora()?;
@@ -338,6 +336,13 @@ pub(super) fn abrir(
         "UPDATE accesos SET direccion=? WHERE huella=?",
         params![ip, h],
     )?;
+    if sesion::consultas::hay_correo(bd)? {
+        bd.execute(
+            "UPDATE personas SET correo_pedido=?1 WHERE id=?2 AND correo='' AND rol<>'admin'
+             AND coalesce(correo_pedido,0)=0 AND rol IN (SELECT value FROM json_each(?3))",
+            params![t, id, ajuste(bd, "correo_obligatorio")?.to_string()],
+        )?;
+    }
     let mut res = sesion::json_respuesta(StatusCode::OK, json!({"ok":true,"marca":&marca[..24]}));
     galleta(&mut res, &ficha, duracion)?;
     if matches!(motivo, Motivo::Entrar) {
@@ -372,7 +377,7 @@ impl PortalSolo {
         let (marca, guardada) = {
             let e = self.estado()?;
             let bd = &e.bd.0;
-            let c = match sesion::autorizar(bd, huella, ahora()?, Rol::Alumno, false, true)? {
+            let c = match self.autorizar(bd, huella, ahora()?, Rol::Alumno, false, true)? {
                 Ok((c, _)) => c,
                 Err(r) => return Ok(r.unwrap_or_else(pendiente)),
             };
@@ -413,7 +418,7 @@ impl PortalSolo {
         e.freno.olvidar(&marca);
         e.bd.a_la_vez(|bd|{
             let t=ahora()?;
-            let c=match sesion::autorizar(bd,huella,t,Rol::Alumno,false,true)?{
+            let c=match self.autorizar(bd,huella,t,Rol::Alumno,false,true)?{
                 Ok((c,_))=>c,
                 Err(r)=>return Ok(r.unwrap_or_else(pendiente))
             };
@@ -422,7 +427,7 @@ impl PortalSolo {
                 params![t+duracion as f64,huella,c.persona.id,guardada])?;
             if n!=1 {return Ok(error(StatusCode::UNAUTHORIZED,"Entra con tu cuenta."))}
             bd.execute("UPDATE sesiones SET caduca=? WHERE huella=?",params![t+duracion.min(inactiva) as f64,huella])?;
-            let mut res=sesion::consultar(bd,huella,sesion::consultas::Consulta::Sesion)?.ok_or("Sesión no disponible.")?;
+            let mut res=sesion::consultar(bd,huella,sesion::consultas::Consulta::Sesion,Some(self.fallo_correo()))?.ok_or("Sesión no disponible.")?;
             galleta(&mut res,ficha,duracion)?;
             Ok(res)
         })
@@ -446,13 +451,17 @@ impl PortalSolo {
         huella: &str,
         datos: Option<Value>,
         ip: std::net::IpAddr,
+        raiz: bool,
     ) -> Result<Respuesta, Error> {
         match ruta {
-            "/api/acceso/entrada" => return sesion::consultas::entrada(&self.estado()?.bd.0),
+            "/api/acceso/entrada" => return sesion::consultas::entrada(&self.estado()?.bd.0, raiz),
             "/api/yo" => {
-                return Ok(
-                    sesion::consultas::yo(&self.estado()?.bd.0, h)?.unwrap_or_else(pendiente)
-                );
+                return Ok(sesion::consultas::yo(
+                    &self.estado()?.bd.0,
+                    h,
+                    Some(self.fallo_correo()),
+                )?
+                .unwrap_or_else(pendiente));
             }
             r if r.starts_with("/api/acceso/mudanza/") => {
                 return self.mudar(&r[20..], datos, huella, &ip.to_string());
@@ -486,6 +495,7 @@ impl PortalSolo {
             "/api/acceso/registro/mirar" => self.mirar_registro(&d, h, &ip.to_string()),
             "/api/acceso/registro" => self.registrar(&d, h, huella, &ip.to_string()),
             "/api/acceso/correo/confirmar" => self.confirmar_correo(&d, ip),
+            "/api/acceso/cuenta/correo" => self.cambiar_correo(&d, huella),
             "/api/acceso/recuperar/poner" => self.recuperar_poner(&d, ip),
             "/api/acceso/sesion/seguir" => {
                 self.seguir(&d, huella, sesion::ficha(h).ok_or("Falta la sesión.")?)

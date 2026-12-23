@@ -113,8 +113,14 @@ fn fila(bd: &Connection, donde: &str, valor: impl rusqlite::ToSql) -> Result<Opt
     Ok(Some(x))
 }
 /// Quien pide, comprobado otra vez en cada paso: la cuenta puede cambiar mientras se calcula la contraseña.
-fn quien(bd: &Connection, huella: &str, ahora: f64, previa: bool) -> Res<Fila> {
-    match sesion::autorizar(bd, huella, ahora, Rol::Alumno, previa, true)? {
+fn quien(
+    portal: &PortalSolo,
+    bd: &Connection,
+    huella: &str,
+    ahora: f64,
+    previa: bool,
+) -> Res<Fila> {
+    match portal.autorizar(bd, huella, ahora, Rol::Alumno, previa, true)? {
         Ok((c, _)) => {
             fila(bd, "id", c.persona.id)?.ok_or_else(|| Fallo::Interno("Falta la persona.".into()))
         }
@@ -148,7 +154,7 @@ impl PortalSolo {
             let e = self.estado()?;
             let bd = &e.bd.0;
             let t = entrada::ahora()?;
-            let yo = quien(bd, huella, t, false)?;
+            let yo = quien(self, bd, huella, t, false)?;
             let d = datos(d)?;
             let marca = format!("clave:{}", yo.usuario);
             if yo.clave == "externa$$" {
@@ -183,7 +189,7 @@ impl PortalSolo {
         }
         escribir(&mut self.estado()?.bd, |bd| {
             let t = entrada::ahora()?;
-            let vigente = quien(bd, huella, t, false)?;
+            let vigente = quien(self, bd, huella, t, false)?;
             if vigente.clave != yo.clave {
                 return conflicto("La cuenta ha cambiado. Inténtalo de nuevo.");
             }
@@ -222,7 +228,7 @@ impl PortalSolo {
         let Estado { bd, freno, .. } = &mut *e;
         escribir(bd, |bd| {
             let t = entrada::ahora()?;
-            let a = quien(bd, huella, t, false)?;
+            let a = quien(self, bd, huella, t, false)?;
             let d = datos(d)?;
             let marca = format!("mudanza:{}", a.p.id);
             frenar(freno, &[&marca])?;
@@ -303,7 +309,7 @@ impl PortalSolo {
                 ..
             } = &mut *e;
             let t = entrada::ahora()?;
-            let a = quien(&bd.0, huella, t, true)?;
+            let a = quien(self, &bd.0, huella, t, true)?;
             let d = datos(d)?;
             if a.mudar == 0. {
                 return ya();
@@ -367,7 +373,7 @@ impl PortalSolo {
         let valida = valida?;
         escribir(bd, |bd| {
             let t = entrada::ahora()?;
-            let a = quien(bd, huella, t, true)?;
+            let a = quien(self, bd, huella, t, true)?;
             if a.mudar == 0. {
                 return ya();
             }

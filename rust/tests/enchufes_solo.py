@@ -452,6 +452,9 @@ async def atascado(cliente):
             pedir=lambda *x: p.pedir(cliente,sesiones["admin"],*x)
             await hasta(lambda: any(os.readlink(f"/proc/{x}/exe")==str(donde/"conmutador") for x in hijos(p.pid) if vivo(x)),12,"no inicia el bueno")
             c,=hijos(p.pid)
+            # Que ya haya abierto su puerto y lo haya dicho. Antes de eso se cambia por otro motivo.
+            await hasta(lambda: any(os.readlink(x).startswith("socket:") for x in Path(f"/proc/{c}/fd").iterdir()),5,"no abre su puerto")
+            await asyncio.sleep(.5)
             os.kill(c,signal.SIGSTOP)
             for i in ("e","f","h","d1","d2","g"):
                 await pedir("POST",f"escritorios/{i}/encender",{})

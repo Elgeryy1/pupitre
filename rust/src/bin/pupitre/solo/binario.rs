@@ -80,6 +80,7 @@ struct Quien {
     uri: hyper::Uri,
     huella: String,
     ip: std::net::IpAddr,
+    seguro: bool,
     ruta: Ruta,
 }
 
@@ -149,7 +150,7 @@ impl PortalSolo {
             let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
             let ruta = &q.ruta;
             let hecho =
-                match sesion::autorizar(bd, &q.huella, ahora, ruta.rol, false, ruta.personal)? {
+                match self.autorizar(bd, &q.huella, ahora, ruta.rol, false, ruta.personal)? {
                     Ok((cuenta, _)) => f(&mut Contexto {
                         bd,
                         persona: &cuenta.persona,
@@ -159,6 +160,9 @@ impl PortalSolo {
                         ahora,
                         huella: &q.huella,
                         ip: q.ip,
+                        seguro: q.seguro,
+                        ficha_https: self.ficha_https.as_ref(),
+                        fallo_correo: self.fallo_correo(),
                         motor: &mut motor,
                         aula: &mut aula,
                         equipos,
@@ -191,6 +195,7 @@ impl PortalSolo {
         self: &Arc<Self>,
         r: Peticion,
         ip: std::net::IpAddr,
+        seguro: bool,
         huella: String,
         ruta: Ruta,
         fases: &'static Subida,
@@ -201,6 +206,7 @@ impl PortalSolo {
             uri: partes.uri,
             huella,
             ip,
+            seguro,
             ruta,
         });
         let resultado = async {
