@@ -74,12 +74,51 @@ async def probar(cliente):
             assert coincide(CLAVE,db.execute("SELECT clave FROM claves_antes WHERE persona=4").fetchone()[0])
 
 
+async def bloque(cliente):
+    def lote(a):
+        preparar(a)
+        for usuario,g in (("otra","A"),("fuera","C"),("externa","A")):
+            a.crear_persona(usuario,usuario.title(),g,"alumno",cifrada="externa$$")
+        a.hacer("INSERT INTO proveedores VALUES('x','ldap','Prueba',1,'{}',1)")
+        a.hacer("INSERT INTO identidades VALUES('x','prueba',7,1,NULL)")
+        a.hacer("INSERT INTO cuotas VALUES('limite-grupo','general/D',?)",'{"personas":1}')
+    async with portales(lote) as (a,original,datos,sesiones):
+        async with rust(datos) as base:
+            ruta="personas/bloque"
+            async def comparar(d,estado=200,rol="gestor"):
+                return await igual(cliente,original,base,sesiones,rol,"POST",ruta,d,estado)
+            for d in (dict(ids="x",accion="activar"),dict(ids=[],accion=["activar"]),dict(ids=[4]*501,accion="sesiones")):
+                await comparar(d,400)
+            await comparar(dict(ids=[4],accion="borrar"),403,"docente")
+            await post(cliente,base,sesiones,"admin",ruta,dict(ids=[4],accion="borrar"),501)
+            d=dict(ids=[4,5,6,7,1,3,99,4,True,"4"],accion="claves")
+            py,rs=[await post(cliente,url,sesiones,"docente",ruta,d,200) for url in (original,base)]
+            claves={v["usuario"]:v["clave"] for v in rs["claves"]}
+            assert set(claves)=={"alumno","otra"} and len(set(claves.values()))==2
+            for res in (py,rs):
+                for v in res["claves"]:
+                    del v["clave"]
+            assert py==rs and rs["hechos"]==2
+            for accion,valor in (("sesiones",None),("desactivar",None),("anadir","Taller"),
+                                 ("grupo","D"),("grupo","B"),("quitar","taller"),("activar",None)):
+                r=await comparar(dict(ids=[4,5,4,2,1,99],accion=accion,valor=valor))
+                if valor=="D":
+                    assert r["hechos"]==1
+        with closing(sqlite3.connect(datos/"portal.db")) as db:
+            assert registro(db)==registro(a.db),(registro(db),registro(a.db))
+            for usuario,clave in claves.items():
+                guardada,cambiar=db.execute("SELECT clave,cambiar FROM personas WHERE usuario=?",[usuario]).fetchone()
+                assert cambiar==1 and coincide(clave,guardada)
+            for sql in ("SELECT persona,grupo FROM secundarios ORDER BY 1,2","SELECT id,grupo,activa,cambiar FROM personas ORDER BY id"):
+                assert db.execute(sql).fetchall()==[tuple(r) for r in a.db.execute(sql)]
+
+
 async def fallo(cliente):
     async with portales(preparar) as (_,_,datos,sesiones):
         with closing(sqlite3.connect(datos/"portal.db")) as db:
             db.executescript("CREATE TRIGGER rechazo BEFORE INSERT ON registro BEGIN SELECT RAISE(ABORT,'fallo'); END")
         async with rust(datos) as base:
-            for rol,ruta,d in (("admin","personas",ALTA),("docente","personas/4/clave",{}),
+            for rol,ruta,d in (("admin","personas",ALTA),("admin","personas/bloque",dict(ids=[4,3],accion="claves")),("docente","personas/4/clave",{}),
                                ("alumno","clave",dict(actual=CLAVE,nueva="Otra de prueba"))):
                 await post(cliente,base,sesiones,rol,ruta,d,500)
         async with rust(datos) as base:
@@ -97,6 +136,7 @@ async def fallo(cliente):
 async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
         await probar(cliente)
+        await bloque(cliente)
         await fallo(cliente)
 
 

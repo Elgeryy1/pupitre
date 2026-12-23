@@ -12,6 +12,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 mod acceso;
+mod bloque;
 mod claves;
 mod cuotas;
 mod editar;
@@ -47,7 +48,7 @@ pub struct Contexto<'a> {
     pub huella: &'a str,
     ip: std::net::IpAddr,
     pub motor: &'a mut dyn Motor,
-    temporal: Option<&'a personas::Temporal>,
+    temporales: &'a [personas::Temporal],
 }
 
 pub struct Cambio {
@@ -320,7 +321,10 @@ impl PortalSolo {
         } else {
             Some(json!({}))
         };
-        let cifrar = confirmar
+        let lote =
+            api == "personas/bloque" && datos.as_ref().is_some_and(|d| d["accion"] == "claves");
+        let cifrar = lote
+            || confirmar
             || cambio.as_ref().is_some_and(|r| r.temporal)
             || (metodo == Method::POST && matches!(api, "entrar" | "configurar"));
         let turno = if cifrar {
@@ -355,17 +359,26 @@ impl PortalSolo {
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip);
             }
-            let temporal = if let Some(r) = cambio.as_ref().filter(|r| r.temporal) {
+            let cantidad = if let Some(r) = cambio.as_ref().filter(|r| r.temporal || lote) {
                 let t = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
-                if let Err(res) =
-                    sesion::autorizar(&portal.estado()?.bd.0, &huella, t, r.rol, false, r.personal)?
-                {
-                    return Ok(res.unwrap_or_else(pendiente));
+                let estado = portal.estado()?;
+                let bd = &estado.bd.0;
+                let cuenta = match sesion::autorizar(bd, &huella, t, r.rol, false, r.personal)? {
+                    Ok((c, _)) => c,
+                    Err(res) => return Ok(res.unwrap_or_else(pendiente)),
+                };
+                if lote {
+                    bloque::cantidad(bd, &cuenta.persona, datos.as_ref().ok_or("Faltan datos.")?)?
+                } else {
+                    1
                 }
-                Some(personas::Temporal::nueva()?)
             } else {
-                None
+                0
             };
+            // El cálculo costoso se hace fuera del bloqueo. Se vuelven a comprobar los permisos al escribir.
+            let temporales = (0..cantidad)
+                .map(|_| personas::Temporal::nueva())
+                .collect::<Result<Vec<_>, _>>()?;
             let mut estado = portal.estado()?;
             let previa = uri.path() == "/api/acceso/condiciones";
             if let Some(q) = consulta {
@@ -396,7 +409,7 @@ impl PortalSolo {
                     huella: &huella,
                     ip,
                     motor: &mut motor,
-                    temporal: temporal.as_ref(),
+                    temporales: &temporales,
                 };
                 let cambio = (ruta.ejecutar)(&mut c)?;
                 if !cambio.respuesta.status().is_success() {

@@ -221,7 +221,7 @@ fn mover(
         |r| r.get(0),
     )?;
     if let Some(f) = cupo(bd, cat, &destino, n, true)? {
-        return Ok(f);
+        return Ok(conflicto(&f));
     }
     bd.execute("INSERT OR IGNORE INTO grupos VALUES(?,?,'')", [cat, g])?;
     bd.execute("DELETE FROM secundarios WHERE grupo=? AND persona IN(SELECT id FROM personas WHERE categoria=? AND grupo=? AND rol='alumno')",[&destino,cat,g])?;

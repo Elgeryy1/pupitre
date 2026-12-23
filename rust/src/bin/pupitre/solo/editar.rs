@@ -62,7 +62,7 @@ fn suyos(bd: &Connection, tabla: &str, id: i64) -> rusqlite::Result<Vec<String>>
     .collect()
 }
 
-fn grupo(valor: &Value, vacio: bool, lista: &[String]) -> Result<String, String> {
+pub(super) fn grupo(valor: &Value, vacio: bool, lista: &[String]) -> Result<String, String> {
     let v = if valor.is_null()
         || valor == false
         || valor == 0
@@ -185,7 +185,7 @@ pub(super) fn cuenta(
     if (otra || anterior != g)
         && let Some(f) = cupo(bd, cat, &g, 1, !otra)?
     {
-        return Ok(f);
+        return Ok(conflicto(&f));
     }
     bd.execute(
         "UPDATE personas SET nombre=?,rol=?,categoria=?,grupo=?,activa=? WHERE id=?",

@@ -13,6 +13,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     }
     Some(match camino {
         ["personas"] => Ruta::nueva(Rol::Gestor, alta).temporal(),
+        ["personas", "bloque"] => Ruta::nueva(Rol::Docente, bloque::aplicar),
         ["personas", "claves"] => Ruta::nueva(Rol::Docente, pedir).en_persona(),
         ["cuotas"] => Ruta::nueva(Rol::Gestor, cuotas::guardar),
         ["volver"] => Ruta::nueva(Rol::Alumno, suplencias::volver),
@@ -42,8 +43,8 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
 }
 
 pub(super) struct Temporal {
-    clave: String,
-    guardada: String,
+    pub(super) clave: String,
+    pub(super) guardada: String,
 }
 
 impl Temporal {
@@ -86,7 +87,7 @@ pub(super) fn cupo(
     grupo: &str,
     cantidad: i64,
     solo_grupo: bool,
-) -> Result<Option<Cambio>, Error> {
+) -> Result<Option<String>, Error> {
     for (ambito, clave, nombre, g) in [
         (
             "limite-grupo",
@@ -111,9 +112,9 @@ pub(super) fn cupo(
                 |r| r.get(0),
             )?;
             if n + cantidad > max {
-                return Ok(Some(conflicto(&format!(
+                return Ok(Some(format!(
                     "No caben más cuentas: {nombre} tiene un máximo de {max}."
-                ))));
+                )));
             }
         }
     }
@@ -160,7 +161,7 @@ fn alta(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         return Ok(conflicto("Esa categoría se está eliminando."));
     }
     if let Some(f) = cupo(c.bd, cat, &grupo, 1, false)? {
-        return Ok(f);
+        return Ok(conflicto(&f));
     }
     if let Some(v) = d.get("parar_solo")
         && !v.as_str().is_some_and(|s| {
@@ -187,7 +188,10 @@ fn alta(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     {
         return Ok(conflicto(&format!("Ya existe el usuario «{usuario}».")));
     }
-    let t = c.temporal.ok_or("Falta la contraseña temporal.")?;
+    let t = c
+        .temporales
+        .first()
+        .ok_or("Falta la contraseña temporal.")?;
     let id = insertar(
         c.bd,
         &usuario,
@@ -269,7 +273,10 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     if externa && c.bd.prepare("SELECT 1 FROM identidades i JOIN proveedores v ON v.id=i.proveedor WHERE i.persona=? AND v.activo=1")?.exists([id])?{
         return Ok(conflicto(&format!("{nombre} entra con una cuenta externa. Su contraseña se cambia donde se la dieron.")))
     }
-    let t = c.temporal.ok_or("Falta la contraseña temporal.")?;
+    let t = c
+        .temporales
+        .first()
+        .ok_or("Falta la contraseña temporal.")?;
     cambiar(c.bd, id, &t.guardada, c.ahora, true)?;
     Ok(Cambio::json(
         StatusCode::OK,

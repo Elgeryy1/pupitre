@@ -56,7 +56,7 @@ Trabajo retomado en Ubuntu 26.04. La última pieza del portal integrada en `g/ru
 
 La [solicitud 6](https://github.com/Elgeryy1/pupitre/pull/6) ya está integrada por merge en ambas ramas con la referencia `b6b4f4d`. Pasó también `pruebas.test_examen.Examen.test_programado` en Ubuntu 26.04. No se han creado otras ramas ni directorios de trabajo para los agentes.
 
-**Siguiente paso en Ubuntu.** Continuar con operaciones en bloque. [Suplencias](tests/suplencias.py) comprueba «Ver como otra persona», la vuelta a administración, la caducidad y la pérdida de permisos. La edición de cuentas y los traslados entre categorías ya incluyen permisos, recursos y enlaces de Moodle. [Gestión](tests/gestion.py) comprueba el cierre de sesiones, la petición de contraseña nueva, la edición de cuotas con sus límites conjuntos y la conservación del historial. [Grupos](tests/grupos.py) compara categorías, docencia, traslados y cambios de nombre con Python y comprueba la reversión tras un fallo. Pendiente el borrado de grupos. Sigue pendiente el estado completo de la página, la identificación por proveedores, el correo y el reparto de archivos. [Cuentas](tests/personas.py) ya prueba altas, permisos, cupos, renovación y reversión de sesiones, claves de API y fichas. Se han traducido también las normas por categoría y rol y el cambio de contraseña propia.
+**Siguiente paso en Ubuntu.** Continuar con CSV de cuentas. En bloque funcionan activar, desactivar, cambiar de grupo, añadir o quitar secundarios, cerrar sesiones y renovar contraseñas. Borrar devuelve 501 hasta disponer del servicio de bajas y del motor. [Suplencias](tests/suplencias.py) comprueba «Ver como otra persona», la vuelta a administración, la caducidad y la pérdida de permisos. La edición de cuentas y los traslados entre categorías ya incluyen permisos, recursos y enlaces de Moodle. [Gestión](tests/gestion.py) comprueba el cierre de sesiones, la petición de contraseña nueva, la edición de cuotas con sus límites conjuntos y la conservación del historial. [Grupos](tests/grupos.py) compara categorías, docencia, traslados y cambios de nombre con Python y comprueba la reversión tras un fallo. Pendiente el borrado de grupos. Sigue pendiente el estado completo de la página, la identificación por proveedores, el correo y el reparto de archivos. [Cuentas](tests/personas.py) ya prueba altas, permisos, cupos, renovación y reversión de sesiones, claves de API y fichas. Se han traducido también las normas por categoría y rol y el cambio de contraseña propia.
 
 El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo` requiere una IP de bucle local, `VDI_DATOS`, la marca SQLite `application_id=0x50555054`, esquema 5, WAL, el bloqueo de Python `.en-uso` y la conexión exclusiva. No arranca Python ni delega peticiones. Solo Python migra. Nunca marcar datos reales.
 
@@ -64,7 +64,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos. En una copia sin configurar se reconocen 54 y las otras 292 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos. En una copia sin configurar se reconocen 55 y las otras 291 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
@@ -79,7 +79,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 | examen | 0 | 14 |
 | manual | 0 | 4 |
 | moodle | 0 | 27 |
-| personas | 26 | 9 |
+| personas | 27 | 8 |
 | portal | 7 | 10 |
 | practicas | 0 | 30 |
 | recursos | 4 | 27 |
