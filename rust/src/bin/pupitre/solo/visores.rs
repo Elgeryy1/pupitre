@@ -145,11 +145,21 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     })
 }
 
+/// Quien da la clase puede mirar siempre; el límite es para quien usa el escritorio.
+pub(super) fn antes_de_ver(c: &Contexto<'_>, id: &str, e: &Ficha, visor: &str) -> Res<()> {
+    let vale = c.persona.id != e.dueno
+        || permitidos(&c.aula.puertas, &general(c.bd)?, &guardado(c.bd, id)?).contains(&visor);
+    if vale {
+        return Ok(());
+    }
+    prohibido("Este escritorio no se abre en el navegador. Usa otro visor.")
+}
+
 pub(super) fn el_suyo(c: &Contexto<'_>, id: &str, accion: &str) -> Res<Ficha> {
     suyo(c, id, accion)?.map_err(Fallo::Hecho)
 }
 
-fn prohibido<T>(texto: &str) -> Res<T> {
+pub(super) fn prohibido<T>(texto: &str) -> Res<T> {
     Err(Fallo::Aviso(StatusCode::FORBIDDEN, texto.into()))
 }
 

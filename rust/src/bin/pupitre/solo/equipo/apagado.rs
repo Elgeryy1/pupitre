@@ -193,6 +193,9 @@ fn apagados(e: &mut Estado, ahora: f64) -> Result<bool, Error> {
     let mut parado = false;
     for x in &l {
         let q = &mut e.equipos;
+        if e.aula.mirando(&x.id)? > 0 {
+            q.mirado.insert(x.id.clone(), ahora);
+        }
         // En un examen no se para solo. El rato sin uso vuelve a contar después.
         if e.bd.a_la_vez(|bd| {
             let r = Reloj {

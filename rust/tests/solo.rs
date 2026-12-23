@@ -442,3 +442,18 @@ fn acceso_variantes_firma() -> std::io::Result<()> {
 fn acceso_carreras_externas() -> std::io::Result<()> {
     probar("tests/carreras_externas.py")
 }
+
+#[test]
+fn pantalla_y_sonido() -> std::io::Result<()> {
+    probar("tests/pantalla_solo.py")
+}
+
+#[test]
+fn windows_y_controladores() -> std::io::Result<()> {
+    probar("tests/windows_solo.py")
+}
+
+#[test]
+fn cuidado_del_servidor() -> std::io::Result<()> {
+    probar("tests/cuidado_solo.py")
+}

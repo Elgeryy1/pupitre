@@ -1,10 +1,21 @@
 //! Único contacto directo con la biblioteca C. Los punteros prestados no salen de aquí.
 #![allow(unsafe_code)]
 use super::{Aviso, Datos, Error};
-use std::ffi::{CStr, c_void};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::os::fd::{FromRawFd, OwnedFd};
-use std::{ptr, sync::mpsc};
+use std::{
+    ptr,
+    sync::{Mutex, PoisonError, mpsc},
+    time::Duration,
+};
 use virt::{connect::Connect, domain::Domain, error::Error as Fallo, stream::Stream, sys};
+
+// La orden al agente está en otra biblioteca del mismo paquete que libvirt.
+#[link(name = "virt-qemu")]
+unsafe extern "C" {}
+unsafe extern "C" {
+    fn free(p: *mut c_void);
+}
 
 fn comprobar(n: i32) -> Result<i32, Fallo> {
     if n < 0 {
@@ -39,6 +50,86 @@ pub fn hueco(s: &Stream, largo: i64) -> Result<(), Fallo> {
     // El flujo vive durante la llamada y C no guarda nada.
     unsafe { comprobar(sys::virStreamSendHole(s.as_ptr(), largo, 0))? };
     Ok(())
+}
+
+/// Orden al agente de dentro. La respuesta la escribe quien manda en la máquina: no es de fiar.
+pub fn agente(d: &Domain, orden: &str, segundos: i32) -> Result<String, Error> {
+    let orden = CString::new(orden)?;
+    // Libvirt devuelve una cadena nueva, que se copia y se suelta aquí.
+    unsafe {
+        let r = sys::virDomainQemuAgentCommand(d.as_ptr(), orden.as_ptr(), segundos, 0);
+        if r.is_null() {
+            return Err(Fallo::last_error().into());
+        }
+        let texto = CStr::from_ptr(r).to_string_lossy().into_owned();
+        free(r.cast());
+        Ok(texto)
+    }
+}
+// En las cinco siguientes el dominio vive durante la llamada y C no guarda nada.
+pub fn tope_agente(d: &Domain, segundos: i32) -> Result<(), Fallo> {
+    unsafe {
+        comprobar(sys::virDomainAgentSetResponseTimeout(
+            d.as_ptr(),
+            segundos,
+            0,
+        ))?
+    };
+    Ok(())
+}
+/// Cuántos sistemas de archivos ha congelado.
+pub fn congelar(d: &Domain) -> Result<i32, Fallo> {
+    unsafe { comprobar(sys::virDomainFSFreeze(d.as_ptr(), ptr::null_mut(), 0, 0)) }
+}
+pub fn descongelar(d: &Domain) -> Result<i32, Fallo> {
+    unsafe { comprobar(sys::virDomainFSThaw(d.as_ptr(), ptr::null_mut(), 0, 0)) }
+}
+/// Copia sobre un disco que ya existe.
+pub fn copiar(d: &Domain, xml: &str) -> Result<(), Error> {
+    let xml = CString::new(xml)?;
+    let modo = sys::VIR_DOMAIN_BACKUP_BEGIN_REUSE_EXTERNAL;
+    unsafe {
+        comprobar(sys::virDomainBackupBegin(
+            d.as_ptr(),
+            xml.as_ptr(),
+            ptr::null(),
+            modo,
+        ))?
+    };
+    Ok(())
+}
+pub fn abortar(d: &Domain) -> Result<(), Fallo> {
+    unsafe { comprobar(sys::virDomainAbortJob(d.as_ptr()))? };
+    Ok(())
+}
+/// Tipo de la tarea en curso (0, ninguna), o de la última terminada, y si dice que salió bien.
+/// La del paquete `virt` hace un `Vec` con un puntero nulo cuando no hay ninguna.
+pub fn tarea(d: &Domain, terminada: bool) -> Result<(i32, bool), Fallo> {
+    let (mut tipo, mut n, mut bien) = (0, 0, 0);
+    let mut datos = ptr::null_mut();
+    let modo = if terminada {
+        sys::VIR_DOMAIN_JOB_STATS_COMPLETED
+    } else {
+        0
+    };
+    // Libvirt reserva los parámetros. Se consultan y se sueltan aquí.
+    unsafe {
+        comprobar(sys::virDomainGetJobStats(
+            d.as_ptr(),
+            &mut tipo,
+            &mut datos,
+            &mut n,
+            modo,
+        ))?;
+        if !datos.is_null() {
+            let k: *const c_char = c"success".as_ptr();
+            if sys::virTypedParamsGetBoolean(datos, n, k, &mut bien) < 1 {
+                bien = 0;
+            }
+            sys::virTypedParamsFree(datos, n);
+        }
+    }
+    Ok((tipo, bien != 0))
 }
 
 // El callback y las estadísticas prestan el dominio. Tomamos una referencia
@@ -95,7 +186,8 @@ pub fn uso(c: &Connect) -> Result<Vec<Datos>, Fallo> {
     Ok(salida)
 }
 
-type Buzon = mpsc::Sender<Aviso>;
+/// Lo que se hace con cada aviso. Libvirt lo llama desde el hilo que atiende los avisos.
+pub type Buzon = Box<dyn Fn(Aviso) + Send + Sync>;
 unsafe extern "C" fn aviso(
     _: sys::virConnectPtr,
     d: sys::virDomainPtr,
@@ -107,13 +199,13 @@ unsafe extern "C" fn aviso(
     let enviado = std::panic::catch_unwind(|| -> Result<(), Error> {
         let d = unsafe { prestado(d)? };
         // El buzón sigue registrado hasta que la biblioteca llama a soltar.
-        let tx = unsafe { &*dato.cast::<Buzon>() };
-        tx.send(Aviso {
+        let recibir = unsafe { &*dato.cast::<Buzon>() };
+        recibir(Aviso {
             uuid: d.uuid_string()?,
             nombre: d.name()?,
             que: que as u32,
             detalle: detalle as u32,
-        })?;
+        });
         Ok(())
     });
     if matches!(enviado, Ok(Ok(()))) { 0 } else { -1 }
@@ -132,24 +224,52 @@ pub struct Escucha<'a> {
 
 pub fn preparar() -> Result<(), Fallo> {
     // Se instala una vez por proceso, antes de abrir la conexión.
-    unsafe {
-        comprobar(sys::virEventRegisterDefaultImpl())?;
+    static HECHO: Mutex<bool> = Mutex::new(false);
+    let mut hecho = HECHO.lock().unwrap_or_else(PoisonError::into_inner);
+    if !*hecho {
+        unsafe { comprobar(sys::virEventRegisterDefaultImpl())? };
+        *hecho = true;
     }
     Ok(())
 }
-
-pub fn escuchar(c: &Connect) -> Result<Escucha<'_>, Fallo> {
-    let (tx, avisos) = mpsc::channel::<Aviso>();
-    // El temporizador limita la espera incluso sin cambios. Al registrar
-    // con éxito el buzón pasa a ser propiedad de libvirt.
+/// Un hilo por proceso atiende los avisos y los saludos. Sin él, una llamada a un libvirt colgado no volvería nunca.
+fn girar() -> Result<(), Error> {
+    static HILO: Mutex<bool> = Mutex::new(false);
+    preparar()?;
+    let mut hilo = HILO.lock().unwrap_or_else(PoisonError::into_inner);
+    if !*hilo {
+        std::thread::Builder::new()
+            .name("libvirt".into())
+            .spawn(|| {
+                loop {
+                    // Solo este hilo da vueltas; no se le pasa ningún dato.
+                    if let Err(e) = unsafe { comprobar(sys::virEventRunDefaultImpl()) } {
+                        eprintln!("Avisos de libvirt: {e}");
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                }
+            })?;
+        *hilo = true;
+    }
+    Ok(())
+}
+/// Cada cuántos segundos se comprueba que libvirt sigue ahí. A los tres sin respuesta se corta y todo lo pendiente falla.
+const SALUDO: i32 = 5;
+pub fn conectar(uri: &str) -> Result<Connect, Error> {
+    girar()?;
+    virt::error::clear_error_callback();
+    let c = Connect::open(Some(uri))?;
+    match c.set_keep_alive(SALUDO, 3) {
+        // El controlador de pruebas vive en este proceso: no hay a quién saludar.
+        Err(e) if e.code().to_raw() != sys::VIR_ERR_NO_SUPPORT => Err(e.into()),
+        _ => Ok(c),
+    }
+}
+/// Llama a `buzon` con cada aviso mientras dure la conexión.
+pub fn suscribir(c: &Connect, buzon: Buzon) -> Result<(), Fallo> {
+    // Al registrarlo con éxito, el buzón pasa a ser de libvirt, que lo suelta al cerrar.
     unsafe {
-        let reloj = comprobar(sys::virEventAddTimeout(
-            100,
-            Some(despertar),
-            ptr::null_mut(),
-            None,
-        ))?;
-        let dato = Box::into_raw(Box::new(tx)).cast();
+        let dato = Box::into_raw(Box::new(buzon)).cast();
         if let Err(e) = comprobar(sys::virConnectDomainEventRegister(
             c.as_ptr(),
             Some(aviso),
@@ -157,6 +277,24 @@ pub fn escuchar(c: &Connect) -> Result<Escucha<'_>, Fallo> {
             Some(soltar),
         )) {
             soltar(dato);
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+pub fn escuchar(c: &Connect) -> Result<Escucha<'_>, Fallo> {
+    let (tx, avisos) = mpsc::channel::<Aviso>();
+    let buzon: Buzon = Box::new(move |a| drop(tx.send(a)));
+    // El temporizador limita la espera incluso sin cambios.
+    unsafe {
+        let reloj = comprobar(sys::virEventAddTimeout(
+            100,
+            Some(despertar),
+            ptr::null_mut(),
+            None,
+        ))?;
+        if let Err(e) = suscribir(c, buzon) {
             sys::virEventRemoveTimeout(reloj);
             return Err(e);
         }
@@ -169,7 +307,8 @@ pub fn simular_aviso(d: &Domain) -> Result<Aviso, Error> {
     // El callback recibe un dominio real del controlador de prueba y un buzón
     // válido hasta su retorno. No se ordena apagar nada.
     unsafe {
-        let dato = ptr::from_ref(&tx).cast_mut().cast();
+        let buzon: Buzon = Box::new(move |a| drop(tx.send(a)));
+        let dato = ptr::from_ref(&buzon).cast_mut().cast();
         comprobar(aviso(
             ptr::null_mut(),
             d.as_ptr(),

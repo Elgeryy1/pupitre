@@ -1,14 +1,63 @@
 //! Diagnóstico local. Nunca se usa la conexión predeterminada del equipo.
+mod agente;
 mod almacen;
+mod kvm;
 mod libvirt;
+mod maquinas;
 use super::Error;
+use pupitre::plazos::{self, Plazo};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use virt::{connect::Connect, domain::Domain, sys};
 use xmltree::Element;
 
 const URI: &str = "test:///default";
+
+type Abrir<C> = Arc<dyn Fn() -> Result<C, Error> + Send + Sync>;
+/// Conexión que se vuelve a abrir si se ha cortado. Comprobarla y abrirla tiene plazo; mientras siga colgada, los demás fallan al momento.
+struct Enlace<C> {
+    abrir: Abrir<C>,
+    viva: fn(&C) -> bool,
+    c: Mutex<Option<C>>,
+    plazo: Plazo,
+    limite: Duration,
+}
+impl<C: Clone + Send + 'static> Enlace<C> {
+    fn nuevo(
+        abrir: impl Fn() -> Result<C, Error> + Send + Sync + 'static,
+        viva: fn(&C) -> bool,
+    ) -> Self {
+        Self {
+            abrir: Arc::new(abrir),
+            viva,
+            c: Mutex::new(None),
+            plazo: Plazo::nuevo(
+                "El programa que mueve los escritorios no contesta. Espera un momento.",
+            ),
+            limite: Duration::from_secs(10),
+        }
+    }
+    fn c(&self) -> Result<C, Error> {
+        let mut guardada = almacen::cerrar(&self.c);
+        let (antes, abrir, viva) = (guardada.take(), self.abrir.clone(), self.viva);
+        let hacer = move || match antes.filter(viva) {
+            Some(c) => Ok(c),
+            None => abrir(),
+        };
+        let c = match self.plazo.esperar(self.limite, hacer) {
+            Ok(r) => r?,
+            Err(plazos::Error::Problema(t, _)) => return Err(t.into()),
+            Err(plazos::Error::Hilo(e)) => return Err(e.into()),
+        };
+        *guardada = Some(c.clone());
+        Ok(c)
+    }
+}
+fn viva(c: &Connect) -> bool {
+    c.is_alive().is_ok_and(|si| si) && c.lib_version().is_ok_and(|v| v > 0)
+}
 
 struct Aviso {
     uuid: String,
@@ -149,11 +198,14 @@ pub fn consultar(args: Vec<String>) -> Result<(), Error> {
     {
         return almacen::diagnostico(resto);
     }
+    if args == ["maquinas"] {
+        return kvm::diagnostico();
+    }
     let segundos = match args.as_slice() {
         [] => 0,
         [s] => s.parse::<u16>()?,
         [op, _] if op == "pantalla" => 0,
-        _ => return Err("Uso: pupitre motor [segundos], pupitre motor pantalla UUID o pupitre motor discos [uid gid]".into()),
+        _ => return Err("Uso: pupitre motor [segundos], pupitre motor pantalla UUID, pupitre motor discos [uid gid] o pupitre motor maquinas".into()),
     };
     let prefijo = std::env::var("VDI_PREFIJO").unwrap_or_else(|_| "vdi".into());
     libvirt::preparar()?;

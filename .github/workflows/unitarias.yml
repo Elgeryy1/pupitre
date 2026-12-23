@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   web:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, x64, nas]
     timeout-minutes: 10
     steps:
       - name: Obtener el código
@@ -29,7 +29,7 @@ jobs:
         run: npx esbuild web/app.js web/consola.js --bundle --format=esm --outdir=/tmp/web "--external:./novnc/*" "--external:/web/ironrdp/*"
 
   unitarias:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, x64, nas]
     timeout-minutes: 20
     strategy:
       fail-fast: false
