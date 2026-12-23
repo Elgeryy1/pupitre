@@ -156,7 +156,8 @@ async def comprobar(cliente, s, cfg, resultado, cifrado=False, python=True):
                 with patch("vdi.partes.acceso.Secretos.leer", return_value=FICTICIA):
                     assert await enviar(cliente, original, sesiones["admin"]) == resultado
                 assert probado(a.db) == (cfg if resultado[0] == 200 else None)
-            assert await enviar(cliente, base, sesiones["admin"]) == resultado
+            real = await enviar(cliente, base, sesiones["admin"])
+            assert real == resultado, (real, resultado, cfg["cifrado"], s.ordenes)
         with closing(sqlite3.connect(datos / "portal.db")) as bd:
             assert probado(bd) == (cfg if resultado[0] == 200 else None)
     if resultado[0] == 200:
@@ -213,6 +214,22 @@ def certificado(carpeta):
     return contexto, ca.read_text()
 
 
+async def solo_la_autoridad_propia(cliente, tls, ca_del_sistema):
+    """Con autoridad propia no valen las del sistema, como en Python."""
+    with tempfile.TemporaryDirectory() as t:
+        _, ajena = certificado(Path(t))
+    with patch.dict(os.environ, {"SSL_CERT_FILE": str(ca_del_sistema)}):
+        for modo in ("tls", "starttls"):
+            # Control: sin autoridad propia, Rust sí se fía de la del sistema.
+            with relay(modo, tls) as s:
+                await comprobar(cliente, s, ajuste(s, modo, "", "localhost", "cuenta-ficticia"),
+                                (200, {"ok": True}), cifrado=True, python=False)
+            with relay(modo, tls) as s:
+                await comprobar(cliente, s, ajuste(s, modo, ajena, "localhost", "cuenta-ficticia"),
+                                (502, {"error": "El servidor de correo no responde, o su certificado no es válido."}))
+                assert all(orden not in (b"AUTH", b"MAIL") for orden, _ in s.ordenes)
+
+
 async def principal():
     bien = (200, {"ok": True})
     conexion = (502, {"error": "El servidor de correo no responde, o su certificado no es válido."})
@@ -245,6 +262,7 @@ async def principal():
             with relay("tls", tls) as s:
                 await comprobar(cliente, s, ajuste(s, "tls", servidor="localhost"), conexion)
                 assert not s.ordenes
+            await solo_la_autoridad_propia(cliente, tls, Path(t) / "ca.pem")
         await sin_bloqueo(cliente)
 
 

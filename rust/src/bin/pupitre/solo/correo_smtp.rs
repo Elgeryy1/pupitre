@@ -5,7 +5,7 @@ use lettre::{
     message::{Mailbox, header},
     transport::smtp::{
         authentication::Credentials,
-        client::{Certificate, Tls, TlsParameters},
+        client::{Certificate, CertificateStore, Tls, TlsParameters},
     },
 };
 
@@ -20,7 +20,10 @@ fn parametros(servidor: &str, ca: &str) -> Result<TlsParameters, String> {
     let mut tls = TlsParameters::builder(servidor.to_owned());
     if !ca.trim().is_empty() {
         let cert = Certificate::from_pem(ca.as_bytes()).map_err(|_| texto_fallo(CONEXION))?;
-        tls = tls.add_root_certificate(cert);
+        // Como en Python: con autoridad propia no valen además las del sistema.
+        tls = tls
+            .certificate_store(CertificateStore::None)
+            .add_root_certificate(cert);
     }
     tls.build_rustls().map_err(|_| texto_fallo(CONEXION))
 }
