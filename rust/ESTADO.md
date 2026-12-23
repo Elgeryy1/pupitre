@@ -39,6 +39,38 @@ El trabajo y las verificaciones de este relevo están en [el tablón](https://gi
 | Filtro RFB | `b6b4f4d` | 5 pruebas de clase y examen, 512 comparaciones con Python, fragmentación y límite de teclas | Probar en una clase real |
 | Conmutador | `b6b4f4d` | 6 unitarias, incluidas las dos caídas con entrada abierta, y comparación de procesos con 1.684 tramas UDP, incluidas tramas rotas. Selección y reinicio desde Redes sobre una copia temporal | [Parche opcional](conmutador.patch) sin aplicar. Prueba real de recursos, caída y recuperación |
 
+## Relevo: ciclo de Windows, sin empezar
+
+Falta traducir lo que ocurre detrás de las 4 rutas de Windows, que ya están en [`windows.rs`](src/bin/pupitre/solo/windows.rs). **No hay código escrito ni pruebas pasadas.** Solo está leído el original: [`vdi/partes/windows.py`](../vdi/partes/windows.py), [`vdi/windows/`](../vdi/windows/__init__.py) y [`test_windows.py`](../pruebas/test_windows.py).
+
+**Ya está en Rust, no repetir:** el CD y su montaje, al crear un Windows vacío incluido; el paso de `preparado` y los visores de la plantilla a la copia (`solo/equipo.rs`); el disco `PREPARAR`, que desaparece cuando `windows` deja de estar vacío (`xml/`); `listo_windows` y `vaciar_huecos` (`motor/agente.rs`), y el plazo de 900 s sin agente (`solo/faenas.rs`).
+
+**Falta en el motor** (`motor/windows.rs`, nuevo):
+
+| Orden | Qué hace |
+|---|---|
+| `tecla` | F9: código 67 del juego de Linux, 60 ms. Nada si la máquina no está. El paquete `virt` ya trae `Domain::send_key` |
+| `marca` | Lee `C:/ProgramData/Pupitre/preparado.json` con `guest-file-open`, `read` (4096) y `close`, que va siempre. Plazo de 3 s. JSON con o sin BOM y `version` 1. Devuelve `disco`, `remoto`, `cifrado` y `usuario`, este solo si cumple `[\w. -]{1,20}`. Ante cualquier fallo, nada |
+| `generalizar` | Ejecuta `vdi/windows/generalizar.ps1` con 1200 s de plazo. Salidas 10 (BitLocker), 11 (actualización a medias) y 12 u otra (sysprep), con los textos de `vdi/windows/__init__.py`. `Kvm::sin_identidad(uuid, true)` falla hoy: debe llamar aquí |
+
+**Falta en el portal** (`solo/windows_ciclo.rs`, nuevo, cada 5 s):
+
+1. **Tecla del CD.** Al iniciar con `windows=''`, solo si hay otra ISO además del CD de preparación y el disco ocupa 8 MiB o menos. 60 pulsaciones, una cada 0,5 s, mientras siga `arrancando` o `listo`.
+2. **`''` y `listo` con el CD puesto.** Si hay `marca`: guarda visores (`rdp` y `rdp_usuario`), pasa a `avisado` si trae el controlador de disco o a `avisado-sata` si no, avisa y para a los 25 s.
+3. **`avisado*` y parado.** Pasa a `probando` con red y vídeo `virtio`. El disco pasa a `virtio` solo desde `avisado`. Inicia si lo había parado el portal.
+4. **`probando`.** Si contesta el agente, `preparado` y se quita el CD. A los 420 s sin respuesta, `volviendo` y parada forzada.
+5. **`volviendo` y parado.** `preparado` con `sata`, `e1000e` y `vga`, inicia y, al llegar a `listo`, avisa de que sigue con los controladores de antes.
+
+**Cómo encaja:**
+
+- No llames a libvirt ni al agente con el estado del portal retenido. Al volver, comprueba otra vez estado y generación antes de escribir.
+- Para iniciar y parar está `Reloj::hacer`, que no tiene parada forzada: usa `forzar` del motor.
+- Los plazos y lo ya pulsado viven en memoria, igual que en Python. Con un repaso periódico se puede perder el cambio a `arrancando`: compara `encendido`.
+- Añade las órdenes nuevas a `ordenar()` en `motor/kvm.rs`, al `Falso` de `motor/pruebas.rs` y a `casos()` en [`maquinas_libvirt.py`](tests/maquinas_libvirt.py), para compararlas con Python.
+- El carril de plantillas (`t3/rust-plantillas-cola-faenas`, en local) añade `Obra::SinIdentidad` y `SIN_WINDOWS`, que hoy niega guardar un Windows. Quita ese bloqueo solo cuando su rama esté unida y `generalizar` probado.
+
+**Pruebas por hacer:** los casos de `test_windows.py` (tecla solo con el disco vacío, paso a `virtio`, vuelta atrás, sin controlador de disco, agente mudo y fallo de sysprep) y, al final, un Windows real con KVM.
+
 ## Consultas de solo lectura
 
 Con la misma carpeta de datos y la misma cookie, `pupitre` abre una transacción de lectura por petición. Además de sesión y docentes atiende las siguientes rutas bajo `/api/`.
