@@ -57,6 +57,8 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Alta inicial de plantilla.** Guardar un escritorio como plantilla crea un disco independiente y registra el alta. [Paridad](tests/alta_plantilla.py) de alcance, estado, permisos, Windows y respuesta 202. Probadas reversión y recuperación de filas interrumpidas. La copia y el apagado son simulados. Faltan la copia física, la limpieza de identidad del invitado y la comprobación de espacio.
 
+**Recuperación de contraseña.** Una ficha vigente permite cambiar la contraseña. La política y el historial se comprueban antes de consumirla y se revalidan tras calcular scrypt. [Paridad](tests/recuperar_clave.py) de caducidad, uso concurrente y revocación, además de reversión del registro. Queda emitir la ficha por correo.
+
 **Motor y almacenaje en modo solo.** Tras las bajas, la papelera, las órdenes, los puntos y las altas, se han probado [ampliación y liberación](tests/discos.py) con sesión frente a Python. Un disco de 20 GiB admite 40 con cuota de 40 y conserva esa capacidad tras restaurar y reiniciar el portal. Se rechazan el alumno al ampliar, la reducción, 41 GiB y la ampliación en marcha. Liberar exige el escritorio encendido. El simulador devuelve cero bytes liberados.
 
 **Recuperación.** En `crear_kvm`, SQLite falla después de ampliar de 1 a 2 GiB. Repetir la petición comprueba la cuota y actualiza la base sin repetir el cambio físico. Se verifican el tamaño con `qemu-img info`, 4096 bytes con `qemu-io` y el rechazo en marcha. No hay conciliación automática al arrancar. Los puntos nuevos guardan también el tamaño inicial de los discos sin plantilla. Se ha probado volver a un punto de 1 GiB tras ampliar a 2 y reiniciar dos veces. Si un punto antiguo carece de tamaño, el simulador sigue estimando 20 GiB.
@@ -160,11 +162,11 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 137 y las otras 209 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local y dirección pública. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 138 y las otras 208 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local y dirección pública. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
-| acceso | 36 | 16 |
+| acceso | 37 | 15 |
 | almacenaje | 19 | 20 |
 | asistente | 0 | 8 |
 | clase | 2 | 21 |

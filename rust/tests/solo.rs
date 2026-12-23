@@ -197,3 +197,8 @@ fn preparar_clase_del_portal() -> std::io::Result<()> {
 fn alta_inicial_de_plantilla() -> std::io::Result<()> {
     probar("tests/alta_plantilla.py")
 }
+
+#[test]
+fn recuperar_clave_con_ficha() -> std::io::Result<()> {
+    probar("tests/recuperar_clave.py")
+}

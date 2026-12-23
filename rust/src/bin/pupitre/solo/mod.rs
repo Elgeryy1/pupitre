@@ -50,6 +50,7 @@ mod personas;
 mod plantillas;
 mod plazos_correo;
 mod preparar_clase;
+mod recuperar_clave;
 mod referencia_api;
 mod reservas;
 mod retirar_categoria;
@@ -411,6 +412,7 @@ impl PortalSolo {
                         | "acceso/registro"
                         | "acceso/registro/mirar"
                         | "acceso/correo/confirmar"
+                        | "acceso/recuperar/poner"
                 )
         );
         let mudanza = metodo == Method::POST
@@ -482,7 +484,10 @@ impl PortalSolo {
             || confirmar
             || cambio.as_ref().is_some_and(|r| r.temporal)
             || (metodo == Method::POST
-                && matches!(api, "entrar" | "configurar" | "acceso/registro"));
+                && matches!(
+                    api,
+                    "entrar" | "configurar" | "acceso/registro" | "acceso/recuperar/poner"
+                ));
         let turno = if cifrar {
             let ocupado = || {
                 error(
