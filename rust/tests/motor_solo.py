@@ -133,15 +133,16 @@ async def caida(cliente):
         a.hacer("UPDATE escritorios SET estado='borrando' WHERE id='g'")
     async with portales(None) as (a, _, datos, sesiones):
         medias(a)
-        for n, (i, estado) in enumerate((("h", "listo"), ("i", "arrancando"), ("j", "apagando"), ("k", "copiando"))):
+        for n, (i, estado) in enumerate((("h", "listo"), ("i", "arrancando"), ("j", "apagando"), ("k", "copiando"), ("l", "guardando"))):
             a.hacer("INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado,so) VALUES(?,?,4,4,'base',?,?,1024,1,'aislada',?,0,'linux')", i, i, f"{UUID[:-1]}1{n}", "vdi-" + i, estado)
+        a.hacer("INSERT INTO plantillas(id,nombre,volumen,ram,cpu,creado,estado) VALUES('medias','A medias','vdi-plantilla-medias.qcow2',1024,1,0,'guardando')")
         with closing(sqlite3.connect(datos / "portal.db")) as db:
             a.db.backup(db)
             db.execute("PRAGMA application_id=1347768404")
         for vuelta in range(2):
             async with rust(datos) as base:
                 p = Los(cliente, a, None, base, sesiones)
-                espera = {"e": "apagado", "f": "apagado", "g": None, "h": "apagado", "i": "error", "j": "apagado", "k": "apagado"}
+                espera = {"e": "apagado", "f": "apagado", "g": None, "h": "apagado", "i": "error", "j": "apagado", "k": "apagado", "l": "apagado"}
                 fin = time.monotonic() + 10
                 while True:
                     hay = {i: (await p.ver(i) or {}).get("estado") for i in espera}
@@ -150,8 +151,11 @@ async def caida(cliente):
                     assert time.monotonic() < fin, (vuelta, hay)
                     await asyncio.sleep(.1)
                 assert "se apagó mientras" in (await p.ver("i"))["aviso"] and "interrumpió la copia" in (await p.ver("k"))["aviso"]
+                assert (await p.ver("l"))["aviso"] == "Se interrumpió el guardado de la plantilla."
         with closing(sqlite3.connect(datos / "portal.db")) as db:
             assert db.execute("SELECT generacion,volumen FROM escritorios WHERE id='f'").fetchone() == (2, "vdi-f-g2.qcow2")
+            assert db.execute("SELECT id,volumen FROM plantillas").fetchall() == [tuple(x) for x in a.db.execute("SELECT id,volumen FROM plantillas WHERE id<>'medias'")]
+            assert db.execute("SELECT volumen FROM escritorios WHERE id='l'").fetchone() == ("vdi-l",)
             assert db.execute("SELECT count(*) FROM escritorios WHERE volumen NOT LIKE 'vdi-%'").fetchone() == (0,)
             assert not db.execute("SELECT * FROM sobrantes WHERE volumen IN(SELECT volumen FROM escritorios)").fetchall()
 
