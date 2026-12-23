@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+xmltree = "0.12"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 russh = { version = "0.67", default-features = false, features = ["ring", "cipher-aes-gcm"] }
 rand = "0.10"

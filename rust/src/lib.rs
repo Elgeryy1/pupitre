@@ -1,5 +1,6 @@
 pub mod emision;
 pub mod foto_vnc;
+pub mod limites;
 pub mod permisos;
 pub mod plazos;
 pub mod rfb;
