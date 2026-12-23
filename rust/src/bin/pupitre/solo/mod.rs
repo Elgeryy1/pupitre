@@ -17,6 +17,7 @@ mod avisos;
 mod bajas;
 mod bloque;
 mod claves;
+mod copias;
 mod crear;
 mod cuotas;
 mod despedir;
@@ -62,6 +63,7 @@ pub(super) struct PortalSolo {
     cola: Arc<tokio::sync::Semaphore>,
     intentos: Arc<freno::Intentos>,
     revisar: Arc<tokio::sync::Notify>,
+    copias: Arc<copias::Copias>,
 }
 
 pub struct Contexto<'a> {
@@ -301,7 +303,8 @@ impl PortalSolo {
             ],
             true,
         )?;
-        let mut motor = Simulado::desde_base(&bd.0)?;
+        let datos = base.parent().ok_or("Falta la carpeta de datos.")?;
+        let mut motor = Simulado::desde_base(&bd.0)?.con_discos(datos);
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| tareas::retomar(bd))?;
@@ -314,11 +317,13 @@ impl PortalSolo {
         bd.a_la_vez(|bd| temporales::revisar(bd, &motor, ahora, temporales::Paso::Arranque))?;
         bajas::retomar(&mut bd, &mut motor, ahora)?;
         let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;
+        let copias = Arc::new(copias::Copias::abrir(datos, &mut bd)?);
         Ok(Self {
             cifrado: Arc::new(tokio::sync::Semaphore::new(2)),
             cola: Arc::new(tokio::sync::Semaphore::new(80)),
             intentos: Default::default(),
             revisar: Default::default(),
+            copias,
             estado: Mutex::new(Estado {
                 bd,
                 motor,
@@ -353,6 +358,7 @@ impl PortalSolo {
             None
         };
         let cambio = ruta(&metodo, &camino);
+        let copias = copias::ruta(&metodo, &camino);
         let publica = matches!(
             (&metodo, api),
             (&Method::GET | &Method::HEAD, "yo" | "acceso/entrada")
@@ -363,7 +369,11 @@ impl PortalSolo {
         );
         let confirmar = metodo == Method::POST
             && matches!(api, "acceso/sesion/seguir" | "acceso/claves" | "clave");
-        if !publica && !confirmar && consulta.is_none() && cambio.is_none()
+        if !publica
+            && !confirmar
+            && consulta.is_none()
+            && cambio.is_none()
+            && copias.is_none()
             || r.headers().contains_key(header::UPGRADE)
             || r.headers().contains_key(header::AUTHORIZATION)
         {
@@ -453,6 +463,9 @@ impl PortalSolo {
             let _turno = turno;
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip);
+            }
+            if let Some(o) = copias {
+                return portal.atender_copias(o, &huella, datos); // usa carpetas que pueden tardar: no retiene la base
             }
             let cantidad = if let Some(r) = cambio.as_ref().filter(|r| r.temporal || lote || altas)
             {

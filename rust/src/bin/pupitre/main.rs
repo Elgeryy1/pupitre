@@ -131,11 +131,20 @@ async fn main() -> Result<(), Error> {
     if let Modo::Solo(solo) = &modo {
         solo.vigilar_bajas();
         solo.vigilar_reloj();
+        solo.vigilar_copias();
     }
     let portal = Arc::new(Portal { web, modo });
     println!("Pupitre en http://{}", servidor.local_addr()?);
     loop {
-        let (cliente, ip) = servidor.accept().await?;
+        let (cliente, ip) = match servidor.accept().await {
+            Ok(x) => x,
+            Err(e) => {
+                if let Modo::Solo(solo) = &portal.modo {
+                    solo.cerrar_copias();
+                }
+                return Err(e.into());
+            }
+        };
         let p = portal.clone();
         tokio::spawn(async move {
             let servicio = service_fn(|r| atender(r, ip, &p));
