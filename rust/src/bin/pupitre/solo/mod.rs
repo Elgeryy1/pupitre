@@ -20,6 +20,7 @@ mod claves;
 mod crear;
 mod cuotas;
 mod despedir;
+mod despliegues;
 mod discos;
 mod editar;
 mod encendido;
@@ -140,6 +141,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| manual::ruta(metodo, camino))
         .or_else(|| aula::ruta(metodo, camino))
         .or_else(|| tareas::ruta(metodo, camino))
+        .or_else(|| despliegues::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -313,6 +315,7 @@ impl PortalSolo {
         }
         bd.a_la_vez(|bd| temporales::revisar(bd, &motor, ahora, temporales::Paso::Arranque))?;
         bajas::retomar(&mut bd, &mut motor, ahora)?;
+        despliegues::seguir(&mut bd, &mut motor, ahora)?;
         let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;
         Ok(Self {
             cifrado: Arc::new(tokio::sync::Semaphore::new(2)),
@@ -543,14 +546,16 @@ impl PortalSolo {
                         | ["escritorios", _]
                         | ["escritorios", _, "apagar" | "forzar"]
                         | ["grupos", "borrar" | "vaciar"]
+                        | ["despliegues", ..]
                 )
             {
                 let Estado { bd, motor, .. } = &mut *estado;
-                bajas::retomar(
-                    bd,
-                    motor,
-                    SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64(),
-                )?;
+                let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
+                bajas::retomar(bd, motor, ahora)?;
+                // La orden ya está guardada. Si algo falla, se repite en la siguiente vuelta.
+                if metodo == Method::DELETE && camino[0] == "despliegues" {
+                    let _ = despliegues::seguir(bd, motor, ahora);
+                }
             }
             Ok(r)
         })

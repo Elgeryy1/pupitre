@@ -132,3 +132,8 @@ fn tareas() -> std::io::Result<()> {
 fn redes_y_ficha_del_escritorio() -> std::io::Result<()> {
     probar("tests/redes_solo.py")
 }
+
+#[test]
+fn despliegues() -> std::io::Result<()> {
+    probar("tests/despliegues.py")
+}

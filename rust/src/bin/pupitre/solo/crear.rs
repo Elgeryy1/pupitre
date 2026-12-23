@@ -151,6 +151,13 @@ pub(super) fn alta(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         }
         t
     };
+    nuevo(c, dueno, plantilla)
+}
+
+/// Quién puede recibirlo y con qué plantilla se comprueba antes.
+pub(super) fn nuevo(c: &mut Contexto<'_>, dueno: i64, plantilla: &str) -> Result<Cambio, Error> {
+    let d = c.datos;
+    let bd = c.bd;
     let nombre = match claves::texto(d, "nombre", "el nombre del escritorio", 40) {
         Ok(s) => s,
         Err(m) => return Ok(mal(&m)),
@@ -431,6 +438,29 @@ fn conectar(
     Ok(None)
 }
 
+/// Hasta dónde puede llegar un solo despliegue de quien lo hace.
+pub(super) fn reparto(
+    c: &Contexto<'_>,
+    escritorios: i64,
+    personas: i64,
+) -> Result<Option<Cambio>, Error> {
+    let topes = cuota_personal(c.bd, c.persona)?;
+    for (k, v, uno, varios) in [
+        ("en_despliegue", escritorios, "escritorio", "escritorios"),
+        ("gente_despliegue", personas, "persona", "personas"),
+    ] {
+        if let Some(max) = topes["cuota"][k].as_i64()
+            && v > max
+        {
+            return Ok(Some(conflicto(&format!(
+                "Serían {v} {} y tu máximo en cada despliegue es de {max}. Reparte menos o pide más a quien gestiona las cuentas.",
+                if v == 1 { uno } else { varios }
+            ))));
+        }
+    }
+    Ok(None)
+}
+
 fn clase(
     c: &Contexto<'_>,
     id: &str,
@@ -443,24 +473,8 @@ fn clase(
     let clase = format!("{destino}/{plantilla}");
     let autor = c.persona.id;
     let (n,g,ya):(i64,i64,bool)=bd.query_row("SELECT count(*),count(DISTINCT e.dueno),coalesce(max(e.dueno=?),0) FROM escritorios e JOIN despliegues d ON d.id=e.despliegue WHERE d.clase=? AND d.dueno=? AND d.borrando=0 AND e.estado NOT IN('papelera','desechando')",params![p.id,clase,autor],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
-    let topes = cuota_personal(bd, c.persona)?;
-    for (k, v, uno, varios) in [
-        ("en_despliegue", n + 1, "escritorio", "escritorios"),
-        (
-            "gente_despliegue",
-            g + i64::from(!ya),
-            "persona",
-            "personas",
-        ),
-    ] {
-        if let Some(max) = topes["cuota"][k].as_i64()
-            && v > max
-        {
-            return Ok(Some(conflicto(&format!(
-                "Serían {v} {} y tu máximo en cada despliegue es de {max}. Reparte menos o pide más a quien gestiona las cuentas.",
-                if v == 1 { uno } else { varios }
-            ))));
-        }
+    if let Some(f) = reparto(c, n + 1, g + i64::from(!ya))? {
+        return Ok(Some(f));
     }
     let despliegue = if let Some(i) = bd
         .query_row(

@@ -114,12 +114,24 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     if accion != "borrar" {
         return ordenar(c, accion, &estado, &nombre, &usuario);
     }
+    borrar(c, id, &nombre, dueno, &categoria)?;
+    Ok(Cambio::bien(&format!("Elimina «{nombre}» de {usuario}")))
+}
+
+/// A la papelera, si en su categoría se conserva algo. Si no, para siempre.
+pub(super) fn borrar(
+    c: &mut Contexto<'_>,
+    id: &str,
+    nombre: &str,
+    dueno: i64,
+    categoria: &str,
+) -> Result<(), Error> {
     if papelera::tirar(
         c,
         id,
-        &nombre,
+        nombre,
         Some(dueno),
-        &categoria,
+        categoria,
         papelera::Baja::Escritorio,
     )? {
         llevar(c.bd, c.motor, id, c.ahora)?;
@@ -129,7 +141,7 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             [id],
         )?;
     }
-    Ok(Cambio::bien(&format!("Elimina «{nombre}» de {usuario}")))
+    Ok(())
 }
 
 pub(super) fn llevar(
