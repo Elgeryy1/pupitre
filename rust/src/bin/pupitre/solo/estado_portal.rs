@@ -75,6 +75,8 @@ pub(super) fn ver(
     }
     partes.aula.estado(bd, p, &mut res)?;
     visores::estado(bd, partes.aula, &mut res)?;
+    windows::estado(bd, p, partes.windows, &mut res)?;
+    cuidado::estado(bd, p, entrada::ahora()?, &mut res)?;
     partes.poner(bd, p, &mut res)?;
     Ok(res)
 }

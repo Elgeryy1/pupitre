@@ -290,6 +290,7 @@ impl Banco {
             aula: &mut self.aula,
             finales: &mut Default::default(),
             motor: &self.motor,
+            windows: &Default::default(),
             copiando: false,
         };
         partes.poner(&self.bd.0, &p, &mut res)?;

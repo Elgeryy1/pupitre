@@ -239,6 +239,10 @@ fn avisar(bd: &Connection, ok: bool, texto: &str, ahora: f64) -> Result<(), Erro
 }
 
 impl Copias {
+    pub(super) fn hay_trabajo(&self) -> bool {
+        tomar(&self.trabajo).is_some()
+    }
+
     /// Quita lo que dejara a medias un corte. Si la carpeta no está o no contesta, el portal arranca igual.
     pub(super) fn abrir(datos: &Path, bd: &mut Escritor) -> Result<Self, Error> {
         let c = Self {

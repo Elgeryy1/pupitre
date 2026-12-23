@@ -286,7 +286,10 @@ impl PortalSolo {
             | ["plantillas", _, "detalle"]
             | ["medios", _]
             | ["papelera"]
-            | ["visores", _] => ruta(metodo, &camino),
+            | ["visores", _]
+            | ["windows", _]
+            | ["version"]
+            | ["cuidado"] => ruta(metodo, &camino),
             _ => None,
         };
         let (rol, personal) = if let Some(q) = consulta.as_ref() {
@@ -315,6 +318,7 @@ impl PortalSolo {
             motor,
             aula,
             equipos,
+            cuidado,
             ..
         } = &mut *estado;
         let bd = bd.0.transaction()?;
@@ -326,6 +330,10 @@ impl PortalSolo {
                 ));
             }
             return sesion::consultar_persona(&bd, p, k.pendiente(&bd)?, ahora, q);
+        }
+        if camino == ["cuidado"] {
+            let ficha = cuidado::ficha_cuidado(&bd, ahora, cuidado.marcha.as_ref())?;
+            return Ok(sesion::json_respuesta(StatusCode::OK, ficha));
         }
         if let ["acceso", "rutas" | "openapi.json"] = camino.as_slice() {
             return referencia_api::consultar(&bd, p, camino[1] == "rutas", |permiso| {

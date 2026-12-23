@@ -34,6 +34,7 @@ mod copias;
 mod correo_smtp;
 mod crear;
 mod cuenta;
+mod cuidado;
 mod cuotas;
 mod despedir;
 mod despliegues;
@@ -102,6 +103,7 @@ mod tareas;
 mod temporales;
 mod uso;
 mod visores;
+mod windows;
 mod xml_firma;
 use equipo::apagado::Equipos;
 use motor::{Motor, Simulado};
@@ -118,9 +120,12 @@ struct Estado {
     instalacion: Option<entrada::Instalacion>,
     conmutador: enchufes::Conmutador,
     turnos: tareas::reparto::Turnos,
+    windows: windows::Windows,
+    cuidado: cuidado::Cuidado,
 }
 pub(super) struct PortalSolo {
     estado: Mutex<Estado>,
+    datos: std::path::PathBuf,
     _llave: File,
     ficha_https: Option<Value>,
     cifrado: Arc<tokio::sync::Semaphore>,
@@ -295,6 +300,8 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| despliegues::ruta(metodo, camino))
         .or_else(|| servidor::ruta(metodo, camino))
         .or_else(|| visores::ruta(metodo, camino))
+        .or_else(|| windows::ruta(metodo, camino))
+        .or_else(|| cuidado::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -563,6 +570,8 @@ impl PortalSolo {
                 "maquinas_entregadas",
                 "lti_entregas",
                 "muestras",
+                "problemas",
+                "comprobaciones",
             ],
             true,
         )?;
@@ -589,7 +598,10 @@ impl PortalSolo {
         let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;
         let conmutador = enchufes::Conmutador::nuevo(&bd.0)?;
         let copias = copias::Copias::abrir(datos, &mut bd)?;
+        windows::preparar(&mut bd, &mut motor, datos, ahora)?;
+        cuidado::preparar(&mut bd, &mut motor, datos)?;
         Ok(Self {
+            datos: datos.to_path_buf(),
             cola_recuperacion: Arc::new(tokio::sync::Semaphore::new(32)),
             turno_recuperacion: Arc::new(tokio::sync::Semaphore::new(2)),
             prueba_smtp: Mutex::new(()),
@@ -622,6 +634,8 @@ impl PortalSolo {
                 turnos: Default::default(),
                 freno: Default::default(),
                 preguntando: Default::default(),
+                windows: Default::default(),
+                cuidado: Default::default(),
             }),
             _llave: llave,
             ficha_https,
@@ -873,6 +887,8 @@ impl PortalSolo {
             };
             let hecho = if quien.uri.path().ends_with("/portada") {
                 equipo::portada::recibir(self.clone(), r, quien).await
+            } else if quien.uri.path() == "/api/windows/controladores" {
+                self.clone().recibir_windows(r, quien).await
             } else {
                 equipo::subida::recibir(self.clone(), r, quien).await
             };
@@ -989,6 +1005,18 @@ impl PortalSolo {
             }
             if let Some(o) = copias {
                 return portal.atender_copias(o, &huella, datos); // usa carpetas que pueden tardar: no retiene la base
+            }
+            if metodo == Method::POST && uri.path() == "/api/windows/controladores" {
+                return portal.descargar_windows(&huella, datos);
+            }
+            if lectura && uri.path() == "/api/cuidado" {
+                return portal.ver_cuidado(&huella);
+            }
+            if metodo == Method::POST && uri.path() == "/api/cuidado/avisos/probar" {
+                return portal.probar_avisos_cuidado(&huella, datos);
+            }
+            if metodo == Method::POST && uri.path() == "/api/cuidado/comprobar" {
+                return portal.comprobar_servidor(&huella, datos);
             }
             let cantidad = if let Some(r) = cambio
                 .as_ref()
