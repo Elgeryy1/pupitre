@@ -18,6 +18,7 @@ pub(super) enum Alta {
     Escritorio,
     Entrega,
     Medio,
+    Plantilla,
     Ampliacion,
 }
 
@@ -75,6 +76,8 @@ pub(super) fn limites(
     for (ambito, lim, uso, aparte) in topes.iter().filter(|_| !matches!(alta, Alta::Ampliacion)) {
         let (k, uno, varios) = if matches!(alta, Alta::Medio) {
             ("medios", "medio", "medios")
+        } else if matches!(alta, Alta::Plantilla) {
+            ("plantillas", "plantilla", "plantillas")
         } else if matches!(alta, Alta::Escritorio) && c.datos["temporal"] == true && *aparte {
             (
                 "temporales",
@@ -100,6 +103,12 @@ pub(super) fn limites(
         }
         let tirados = if k == "escritorios" {
             c.bd.query_row("SELECT count(*) FROM escritorios WHERE dueno=? AND creador IS dueno AND estado IN('papelera','desechando')",[p.id],|r|r.get::<_,i64>(0))?
+        } else if k == "plantillas" {
+            c.bd.query_row(
+                "SELECT count(*) FROM plantillas WHERE dueno=? AND estado='papelera'",
+                [p.id],
+                |r| r.get(0),
+            )?
         } else {
             0
         };

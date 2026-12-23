@@ -13,6 +13,7 @@ use std::{
 };
 mod acceso;
 mod ajustes_entradas;
+mod alta_plantilla;
 mod api_lectura;
 mod avisos;
 mod bajas;
@@ -162,6 +163,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| compartir_entradas::ruta(metodo, camino))
         .or_else(|| orden_grupo::ruta(metodo, camino))
         .or_else(|| preparar_clase::ruta(metodo, camino))
+        .or_else(|| alta_plantilla::ruta(metodo, camino))
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))
         .or_else(|| plantillas::ruta(metodo, camino))
@@ -342,6 +344,7 @@ impl PortalSolo {
         let mut motor = Simulado::desde_base(&bd.0)?;
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
+        bd.a_la_vez(|bd| alta_plantilla::retomar(bd, &motor, ahora))?;
         bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
         crear::retomar(&mut bd, &mut motor)?;
         discos::retomar(&mut bd, &mut motor, ahora)?;

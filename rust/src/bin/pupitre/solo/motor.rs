@@ -32,6 +32,9 @@ pub trait Motor {
     fn prefijo(&self) -> &str;
     fn disco_vacio(&mut self, nombre: &str, gib: i64) -> Result<(), Error>;
     fn copiar_capa(&mut self, origen: &str, nuevo: &str) -> Result<(), Error>;
+    fn copiar_disco(&mut self, _origen: &str, _nuevo: &str) -> Result<(), Error> {
+        Err("El motor no puede copiar un disco completo.".into())
+    }
     fn propio(&self, nombre: &str) -> bool;
     fn existe_disco(&self, nombre: &str) -> bool;
     fn disco_desde(&mut self, base: &str, nuevo: &str) -> Result<(), Error>;
@@ -167,6 +170,11 @@ impl Motor for Simulado {
         self.tamanos
             .insert(nuevo.into(), self.medida(origen)?.capacidad / GIB);
         self.bases.insert(nuevo.into(), base);
+        Ok(())
+    }
+    fn copiar_disco(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
+        self.copiar_capa(origen, nuevo)?;
+        self.bases.insert(nuevo.into(), String::new());
         Ok(())
     }
     fn propio(&self, nombre: &str) -> bool {

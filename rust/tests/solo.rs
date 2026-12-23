@@ -192,3 +192,8 @@ fn direccion_publica_de_acceso() -> std::io::Result<()> {
 fn preparar_clase_del_portal() -> std::io::Result<()> {
     probar("tests/preparar_clase.py")
 }
+
+#[test]
+fn alta_inicial_de_plantilla() -> std::io::Result<()> {
+    probar("tests/alta_plantilla.py")
+}
