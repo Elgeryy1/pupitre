@@ -143,10 +143,11 @@ impl PortalSolo {
         d: Option<Value>,
         huella: &str,
         ip: &str,
+        turno: &mut Option<Turno>,
     ) -> Result<Respuesta, Error> {
         let r = match que {
             "salida" => self.salida(d, huella),
-            "anterior" => self.anterior(d, huella, ip),
+            "anterior" => self.anterior(d, huella, ip, turno),
             _ => self.con_codigo(d, huella, que == "entrada"),
         };
         contestar(r)
@@ -307,7 +308,13 @@ impl PortalSolo {
     }
 
     /// Al cambiar de forma de entrar, a la cuenta nueva se le pregunta por la de antes hasta que conteste.
-    fn anterior(&self, d: Option<Value>, huella: &str, ip: &str) -> Res<Respuesta> {
+    fn anterior(
+        &self,
+        d: Option<Value>,
+        huella: &str,
+        ip: &str,
+        turno: &mut Option<Turno>,
+    ) -> Res<Respuesta> {
         let ya =
             || conflicto("Tu cuenta ya no espera nada de otra. Para traer algo, usa «Mi cuenta».");
         let (usuario, clave, guardada, marcas, yo) = {
@@ -372,6 +379,15 @@ impl PortalSolo {
         } else {
             Ok(false)
         };
+        // Si no es de aquí, puede ser de un directorio.
+        let fuera = if completa && matches!(valida, Ok(false)) {
+            if let Some(t) = turno {
+                t.soltar_cifrado(); // lo que falta es esperar al directorio
+            }
+            self.identificar_ldap(&usuario, &clave)
+        } else {
+            Ok(Ok(None))
+        };
         let mut e = self.estado()?;
         let Estado {
             bd,
@@ -380,25 +396,33 @@ impl PortalSolo {
             ..
         } = &mut *e;
         preguntando.remove(&yo);
-        let valida = valida?;
+        let (valida, fuera) = (valida?, fuera?);
         escribir(bd, |bd| {
             let t = entrada::ahora()?;
             let a = quien(self, bd, huella, t, true)?;
             if a.mudar == 0. {
                 return ya();
             }
-            // La cuenta puede haber cambiado mientras se calculaba scrypt.
-            let de = fila(bd, "usuario", &usuario)?.filter(|x| valida && x.clave == guardada);
+            let de = match fuera {
+                // Sin respuesta del directorio no se sabe si se ha equivocado: no cuenta como fallo.
+                Err(r) => return Err(Fallo::Aviso(Box::new(r))),
+                Ok(Some((v, _))) if !v.sigue(bd)? => {
+                    return no(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "No se puede consultar el directorio del centro. Inténtalo dentro de un momento.",
+                    );
+                }
+                Ok(Some((v, ident))) => match reconocer::dueno(bd, &v, &ident)? {
+                    Some(id) => fila(bd, "id", id)?.filter(|x| x.activa),
+                    None => None,
+                },
+                // La cuenta puede haber cambiado mientras se calculaba scrypt.
+                Ok(None) => {
+                    fila(bd, "usuario", &usuario)?.filter(|x| valida && x.clave == guardada)
+                }
+            };
             let Some(de) = de else {
                 freno.fallo(&marcas.each_ref().map(String::as_str));
-                // Python pregunta después a los directorios. Aquí todavía no se puede, y no se dice que no exista.
-                if completa
-                    && bd
-                        .prepare("SELECT 1 FROM proveedores WHERE activo AND tipo='ldap'")?
-                        .exists([])?
-                {
-                    return Err(Fallo::Aviso(Box::new(pendiente())));
-                }
                 return no(
                     StatusCode::FORBIDDEN,
                     "Ese usuario y esa contraseña no son de ninguna cuenta de antes.",

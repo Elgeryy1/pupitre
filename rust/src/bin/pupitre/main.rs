@@ -245,6 +245,7 @@ async fn main() -> Result<(), Error> {
         solo.vigilar_entradas();
         solo.abrir_entradas(&web).await;
         solo.vigilar_cuidado();
+        solo.vigilar_saml();
     }
     if let Some(tls) = &tls {
         tls.vigilar();

@@ -93,6 +93,7 @@ mod recuperar_clave;
 mod recursos;
 mod redes;
 mod referencia_api;
+mod renovar_saml;
 mod reparto_externo;
 mod reservas;
 mod retirar_categoria;

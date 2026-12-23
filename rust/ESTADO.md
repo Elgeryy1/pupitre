@@ -2,6 +2,14 @@
 
 La referencia de Python es `b6b4f4dd7459c0e2eec2b7395d69d5651eaeee8d`. El arranque de pruebas combina Rust y Python. La instalación habitual sigue en Python. Falta probar el portal con libvirt real. Hay ensayos aislados de baja y caída con QEMU y KVM.
 
+## Relevo: LDAP en mudanzas, SAML diario y límites en marcha
+
+Carril de Claude Opus cerrado por orden de Gerard el 23 de diciembre de 2026. Lo retoma Sonnet.
+
+- **Mudanza con cuenta de antes de un directorio LDAP** · `g/rust-acceso-resto`, [código](src/bin/pupitre/solo/mudanzas.rs). Ya no responde 501. Pregunta a los directorios sin retener la base. Si no contestan, da error y no cuenta como fallo. Diferencia con Python: si el primer directorio falla, Rust prueba el siguiente. **Falta** la prueba de paridad con el directorio simulado, con [entrar_ldap.py](tests/entrar_ldap.py) de modelo: cuenta identificada, contraseña mala, identidad sin cuenta, cuenta inactiva, misma cuenta, directorio caído, freno, peticiones a la vez y proveedor cambiado a mitad.
+- **Metadatos SAML renovados cada día** · misma rama, [código](src/bin/pupitre/solo/renovar_saml.rs). Se mira cada hora; `VDI_PRUEBA_METADATOS_MS` acorta la espera en las pruebas. No pisa un cambio hecho mientras se descarga. **Falta** toda su prueba, con el `idp_local` de [guardar_saml.py](tests/guardar_saml.py): certificado nuevo, otro `entityId`, caído, inactivo, reciente, sin dirección y cambio a la vez.
+- **Límites de velocidad en máquinas en marcha** · `g/rust-limites-vivos` (`49a01ea`). **A medias: no compila.** Falta `solo/limites_vivos.rs` con `encargar(c, Option<&id>)`, que manda `Motor::limitar` a los escritorios afectados, y `PortalSolo::limitar_en_vivo(uuid)`, que lee los límites de la base al cumplir la orden y llama a `Kvm::limitar`. Después, pruebas con `de_mentira` y prueba real con KVM.
+
 ## Entregas, cuidado y órdenes de consola
 
 Escrito por Antigravity en `g/antigravity-neon` (hasta `26255b6`) y revisado después contra Python. Se reconocen **273 de 346 rutas**. Última batería, en el otro PC: 259 pasan y 6 omitidas (4 de KVM, sin ejecutar). Todo con el motor simulado, y `systemd`, `virsh` y el portal de mentira en las órdenes de consola.
