@@ -241,6 +241,41 @@ impl Puesto {
     }
 }
 
+/// El que está haciendo esa persona en ese escritorio.
+fn suyo(bd: &Connection, id: &str, persona: i64) -> Result<Option<Puesto>, Error> {
+    Ok(dentro(bd, id)?.filter(|x| x.fase == "dentro" && x.persona == persona))
+}
+pub(super) fn al_abrir(bd: &Connection, id: &str, persona: i64, ahora: f64) -> Result<(), Error> {
+    let Some(x) = suyo(bd, id, persona)? else {
+        return Ok(());
+    };
+    let fuera = bd
+        .prepare("SELECT 1 FROM examen_puestos WHERE examen=? AND escritorio=? AND (entro IS NULL OR salio IS NOT NULL)")?
+        .exists([&x.examen, id])?;
+    if fuera && x.grabar {
+        marcar(bd, &x.examen, id, ahora, "entra", "Entró")?;
+    }
+    bd.execute(
+        "UPDATE examen_puestos SET entro=coalesce(entro,?),salio=NULL,aviso='' WHERE examen=? AND escritorio=?",
+        params![ahora, x.examen, id],
+    )?;
+    Ok(())
+}
+/// Ya no le queda ninguna pantalla abierta. El corte de antes de leer el aviso lo hace el propio examen.
+pub(super) fn al_cerrar(bd: &Connection, id: &str, persona: i64, ahora: f64) -> Result<(), Error> {
+    let Some(x) = suyo(bd, id, persona)? else {
+        return Ok(());
+    };
+    if x.grabar && x.visto {
+        marcar(bd, &x.examen, id, ahora, "corte", "Perdió la conexión")?;
+    }
+    bd.execute(
+        "UPDATE examen_puestos SET salio=?,cortes=cortes+1 WHERE examen=? AND escritorio=? AND entro IS NOT NULL",
+        params![ahora, x.examen, id],
+    )?;
+    Ok(())
+}
+
 /// Lo que ese escritorio no tiene ahora mismo, y por qué.
 pub(super) struct Sin(Option<Puesto>);
 impl Sin {

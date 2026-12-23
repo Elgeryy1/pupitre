@@ -437,3 +437,8 @@ fn acceso_variantes_firma() -> std::io::Result<()> {
 fn acceso_carreras_externas() -> std::io::Result<()> {
     probar("tests/carreras_externas.py")
 }
+
+#[test]
+fn pantalla_y_sonido() -> std::io::Result<()> {
+    probar("tests/pantalla_solo.py")
+}

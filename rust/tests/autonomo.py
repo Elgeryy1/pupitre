@@ -157,7 +157,7 @@ class Autonomo(Base):
                     publica = pagina or ruta in ("/api/yo", "/api/salir", "/api/acceso/entrada", "/api/manual/entrada")
                     if ruta in ("/api/acceso/registro", "/api/acceso/registro/mirar", "/raiz.crt",
                                 "/api/acceso/saml/{prov}/metadatos",
-                                "/api/enlace/ver", "/api/enlace/encender", "/api/enlace/reiniciar"):
+                                "/api/enlace/ver", "/api/enlace/encender", "/api/enlace/reiniciar", "/api/enlace/pantalla", "/api/enlace/sonido"):
                         esperado = 404
                     elif ruta in ("/api/acceso/correo/confirmar", "/api/acceso/recuperar/poner"):
                         esperado = 410
@@ -174,9 +174,9 @@ class Autonomo(Base):
             if "--detalle" in sys.argv:
                 print(*pendientes[parte], sep="\n")
         self.assertIn("POST /api/festivos", atendidas["recursos"])
-        self.assertEqual(set(atendidas["portal"]), {"GET /api/yo", "POST /api/salir", "POST /api/configurar", "POST /api/entrar","POST /api/clave","POST /api/personas","POST /api/personas/{pid}/clave","DELETE /api/personas/{pid}","DELETE /api/escritorios/{id}","POST /api/escritorios/{id}/{accion}","POST /api/escritorios","POST /api/grupo","GET /api/escritorios/{id}/miniatura","GET /api/estado","POST /api/clase","POST /api/plantillas"})
+        self.assertEqual(set(atendidas["portal"]), {"GET /api/yo", "POST /api/salir", "POST /api/configurar", "POST /api/entrar","POST /api/clave","POST /api/personas","POST /api/personas/{pid}/clave","DELETE /api/personas/{pid}","DELETE /api/escritorios/{id}","POST /api/escritorios/{id}/{accion}","POST /api/escritorios","POST /api/grupo","GET /api/escritorios/{id}/miniatura","GET /api/escritorios/{id}/pantalla","GET /api/estado","POST /api/clase","POST /api/plantillas"})
         self.assertEqual(len(atendidas["personas"]),35)
-        self.assertEqual(sum(map(len, atendidas.values())), 245)
+        self.assertEqual(sum(map(len, atendidas.values())), 249)
 
 
 if __name__ == "__main__":

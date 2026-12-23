@@ -128,7 +128,7 @@ class Par:
 
 async def hasta(a,i,*estados):
     for _ in range(400):
-        if (a.escritorio(i) or {}).get("estado") in estados:
+        if (a.escritorio(i) or {}).get("estado") in estados and i not in getattr(getattr(a,"servicio",None),"ocupados",()):
             return
         await asyncio.sleep(.02)
     raise AssertionError((i,estados,a.escritorio(i)))

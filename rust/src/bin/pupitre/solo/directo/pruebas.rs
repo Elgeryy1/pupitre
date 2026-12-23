@@ -198,31 +198,62 @@ fn vence_lo_de_quien_se_va() -> Result<(), Error> {
 #[test]
 fn quien_esta_dentro() -> Result<(), Error> {
     let b = Banco::nuevo()?;
-    let entra = |persona, nombre: &str, suplente, manda| {
+    let entra = |persona, nombre: &str, suplente| {
         b.aula.entrar(Dentro {
             escritorio: "e".into(),
             persona,
             nombre: nombre.into(),
             suplente,
-            manda,
         })
     };
+    let abre = |persona, nombre: &str, manda, enlace| -> Result<_, Error> {
+        let deja = consolas::Deja {
+            manda,
+            comparte: true,
+        };
+        let c = Arc::new(consolas::Consola {
+            escritorio: "e".into(),
+            persona,
+            nombre: nombre.into(),
+            dueno: 4,
+            propia: persona == 4,
+            suplente: false,
+            enlace,
+            deja: watch::channel(deja).0,
+            raton: Default::default(),
+            conexion: None,
+        });
+        b.aula.abiertas.lista()?.push(c.clone());
+        Ok(c)
+    };
     let mira = |n: &str, modo: &str| json!({"nombre":n,"modo":modo});
-    let ve = |quien| b.aula.quien_mira("e", quien);
-    let zoe = entra(3, "Zoe", false, false)?;
-    let ana = entra(7, "Bea", false, false)?;
+    let ve = |quien| b.aula.quien_mira("e", Some(quien));
+    let zoe = entra(3, "Zoe", false)?;
+    let bea = entra(7, "Bea", false)?;
     assert_eq!(ve(4)?, json!([mira("Bea", "mirar"), mira("Zoe", "mirar")]));
     assert_eq!(ve(3)?, json!([mira("Bea", "mirar")]));
-    let consola = entra(3, "Zoe", false, true)?;
+    abre(3, "Zoe", false, false)?;
+    let consola = abre(3, "Zoe", true, false)?;
+    abre(4, "Ana", true, false)?;
     assert_eq!(ve(7)?, json!([mira("Zoe", "controlar")]));
-    assert_eq!(b.aula.cuantas("e", 3)?, 2);
-    drop((consola, ana));
-    assert_eq!(ve(7)?, json!([mira("Zoe", "mirar")]));
-    drop(zoe);
+    assert_eq!((b.aula.cuantas("e", 3)?, b.aula.mirando("e")?), (1, 3));
+    assert_eq!(b.aula.abiertas.puntero("e"), None);
+    consola.mover(5, 700);
+    assert_eq!(b.aula.abiertas.puntero("e"), Some((5, 700)));
+    consola.deja.send_modify(|d| d.manda = false);
+    assert_eq!(b.aula.abiertas.puntero("e"), None);
+    abre(4, "Ana", true, true)?;
+    let enlace = mira("Alguien con el enlace directo", "controlar");
+    assert_eq!(
+        ve(4)?,
+        json!([enlace, mira("Bea", "mirar"), mira("Zoe", "mirar")])
+    );
+    b.aula.abiertas.lista()?.clear();
+    drop((bea, zoe));
     // Administración viendo el portal como Ana: a Ana sí se le dice.
-    let _suplente = entra(4, "Ana", true, false)?;
+    let _suplente = entra(4, "Ana", true)?;
     assert_eq!(ve(4)?, json!([mira("Administración", "mirar")]));
-    assert_eq!(b.aula.quien_mira("l", 4)?, json!([]));
+    assert_eq!(b.aula.quien_mira("l", None)?, json!([]));
     assert_eq!(b.situacion(4, "e", 4)?["recogiendo"], "Memoria");
     assert_eq!(b.situacion(5, "l", 5)?["recogiendo"], Value::Null);
     Ok(())
@@ -254,6 +285,7 @@ impl Banco {
     fn estado(&mut self, quien: i64) -> Result<Value, Error> {
         let p = self.persona(quien)?;
         let mut res = json!({"escritorios":[],"recursos":{}});
+        self.aula.estado(&self.bd.0, &p, &mut res)?;
         let partes = estado_partes::Partes {
             aula: &mut self.aula,
             finales: &mut Default::default(),

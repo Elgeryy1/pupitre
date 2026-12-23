@@ -4,7 +4,6 @@ use super::*;
 use chrono::Local;
 use directo::Aula;
 use pupitre::horarios::{Orden, Servicio};
-use recursos::Fallo;
 use rusqlite::{Transaction, params_from_iter};
 use sesion::consultas::{GOBIERNA, filas, horarios_de};
 use std::{
@@ -40,13 +39,13 @@ impl Servicio for EnExamen {
 }
 
 impl Finales {
-    fn repasar(&mut self, bd: &Connection) {
+    fn repasar(&mut self, bd: &Connection, aula: &Aula) {
         if self.mirado.is_some_and(|t| t.elapsed() < REPASO) {
             return;
         }
         self.mirado = Some(Instant::now());
         // Un horario estropeado no deja a nadie sin su página.
-        match segundos().and_then(|ahora| finales(bd, ahora)) {
+        match segundos().and_then(|ahora| finales(bd, aula, ahora)) {
             Ok(l) => self.lista = l,
             Err(e) => eprintln!("No se ha podido mirar qué se va a parar: {e}"),
         }
@@ -55,6 +54,7 @@ impl Finales {
 
 fn finales(
     bd: &Connection,
+    aula: &Aula,
     ahora: f64,
 ) -> Result<HashMap<String, (f64, &'static str, i64)>, Error> {
     let dentro = EnExamen(
@@ -77,7 +77,9 @@ fn finales(
             res.insert(id, (hasta, "reserva", 0));
         }
     }
-    let (cuando, sobran) = reservas::sobran(bd, ahora, |id| dentro.0.contains(id))?;
+    let (cuando, sobran) = reservas::sobran(bd, ahora, |id| {
+        Ok(dentro.0.contains(id) || aula.mirando(id)? > 0)
+    })?;
     if cuando > ahora {
         for id in sobran {
             res.entry(id).or_insert((cuando, "sitio", 0));
@@ -125,17 +127,12 @@ fn sacar(x: &mut Value, campo: &str) -> Value {
 impl Partes<'_> {
     /// `res` ya trae los escritorios que ve esa persona, sin los ocultos.
     pub(super) fn poner(self, bd: &Connection, p: &Persona, res: &mut Value) -> Result<(), Error> {
-        self.aula.visto(p.id);
         if p.al_menos(Rol::Docente) {
             despliegues(bd, p, res)?;
-            aula_docente(bd, p, self.aula, res)?;
             res["tareas"] = tareas(bd, p)?.into();
             // Con libvirt habrá que medirlo antes de coger el estado, por si el disco no contesta.
             res["recursos"]["disco_libre"] = json!(self.motor.espacio()?.1 >> 30 << 30);
         } else {
-            res["mensajes"] = directo::mensajes_de(bd, p.id)?.into();
-            let muestra = self.aula.muestra_de(bd, p)?;
-            res["muestra"] = muestra.map_or(Value::Null, directo::Muestra::json);
             let visibles = lista(res, "escritorios")?;
             let visibles: HashSet<_> = visibles.iter().filter_map(|e| e["id"].as_str()).collect();
             let mut tareas = directo::tareas_de(bd, p.id, None)?;
@@ -146,7 +143,7 @@ impl Partes<'_> {
             });
             res["tareas"] = tareas.into();
         }
-        self.finales.repasar(bd);
+        self.finales.repasar(bd, self.aula);
         recursos(bd, p, &self.finales.lista, res)?;
         if p.rol == Rol::Admin {
             res["copias"] = copias(bd, self.copiando, segundos()?)?;
@@ -226,65 +223,6 @@ fn despliegues(bd: &Connection, p: &Persona, res: &mut Value) -> Result<(), Erro
     }
     res["despliegues"] = l.into();
     res["enlaces"] = json!(despliegues::con_enlaces(bd)?);
-    Ok(())
-}
-
-// Aula
-/// Lo que esa persona puso o puede quitar. Quien no puede quitarlo tampoco recibe su número.
-fn ve(bd: &Connection, p: &Persona, x: &directo::Puesto) -> Result<Option<Value>, Error> {
-    if x.persona != p.id {
-        match x.ambito.gobierna(bd, p) {
-            Ok(()) => (),
-            Err(Fallo::Interno(e)) => return Err(e),
-            Err(_) => return Ok(None),
-        }
-    }
-    let a = &x.ambito;
-    let mut ambito = json!({"tipo":a.tipo(),"valor":a.valor,"nombre":a.nombre});
-    if !a.despliegue {
-        ambito["de"] = a.de.into();
-    }
-    Ok(Some(
-        json!({"id":x.id,"persona":x.persona,"de":x.de,"ambito":ambito,"desde":x.desde}),
-    ))
-}
-
-fn aula_docente(bd: &Connection, p: &Persona, aula: &Aula, res: &mut Value) -> Result<(), Error> {
-    let (donde, mut args) = fichas_entradas::alcance_persona(p);
-    args.insert(0, p.id.into());
-    res["ayudas"] = filas(
-        bd,
-        &format!(
-            "SELECT a.id,a.cuando,a.escritorio,p.nombre,p.grupo,e.estado FROM ayudas a JOIN escritorios e ON e.id=a.escritorio
-            JOIN personas p ON p.id=a.persona WHERE a.atendida IS NULL AND a.persona<>? AND {donde} ORDER BY a.cuando"
-        ),
-        params_from_iter(args),
-    )?
-    .into();
-    let (mut bloqueos, mut muestras) = (vec![], vec![]);
-    for b in &aula.bloqueos {
-        bloqueos.extend(ve(bd, p, b)?);
-    }
-    for m in &aula.muestras {
-        if let Some(mut x) = ve(bd, p, &m.puesto)? {
-            x["escritorio"] = json!(m.escritorio);
-            x["titular"] = json!(m.titular);
-            x["ajena"] = m.ajena.into();
-            muestras.push(x);
-        }
-    }
-    res["bloqueos"] = bloqueos.into();
-    res["muestras"] = muestras.into();
-    let mirados = aula.mirados()?;
-    if !mirados.is_empty() {
-        for e in lista(res, "escritorios")? {
-            if let Some(id) = e["id"].as_str().filter(|id| mirados.contains(*id)) {
-                e["dentro"] = aula.quien_mira(id, 0)?;
-                // Lo dirá la consola de su dueño, cuando las haya.
-                e["en_uso"] = false.into();
-            }
-        }
-    }
     Ok(())
 }
 

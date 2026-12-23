@@ -77,7 +77,7 @@ class Maquina:
 
 
 @asynccontextmanager
-async def aulas(cliente,preparar=gente,maquinas=(),motor=None):
+async def aulas(cliente,preparar=gente,maquinas=(),motor=None,maquina=Maquina,tablas=CONSULTAS):
     """Los dos portales y una máquina de mentira por lado y por escritorio pedido."""
     motor,extra,caja=motor or ConPantalla(),{},{}
     def inicio(a):
@@ -94,7 +94,7 @@ async def aulas(cliente,preparar=gente,maquinas=(),motor=None):
         for lado,carpeta in ((original,motor.carpeta),("rust",datos/"pantallas")):
             carpeta.mkdir()
             for i in maquinas:
-                m=caja[lado,i]=Maquina()
+                m=caja[lado,i]=maquina()
                 servidores.append(await asyncio.start_unix_server(m.atender,carpeta/i))
         try:
             x=Aulas(cliente,a,original,None,datos,sesiones,{i:(caja[original,i],caja["rust",i]) for i in maquinas})
@@ -103,7 +103,7 @@ async def aulas(cliente,preparar=gente,maquinas=(),motor=None):
         finally:
             for s in servidores:
                 s.close()
-        comparar(a,datos,CONSULTAS)
+        comparar(a,datos,tablas)
 
 
 class Aulas:

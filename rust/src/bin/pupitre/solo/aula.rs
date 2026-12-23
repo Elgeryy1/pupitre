@@ -145,10 +145,7 @@ pub(super) struct Ambito {
     pub de: i64,
 }
 impl Ambito {
-    pub fn leer(c: &Contexto<'_>, x: &Value) -> Res<Self> {
-        Self::elegir(c.bd, c.persona, x)
-    }
-    fn elegir(bd: &Connection, p: &Persona, x: &Value) -> Res<Self> {
+    pub fn leer(bd: &Connection, p: &Persona, x: &Value) -> Res<Self> {
         let valor = valor(x.get("valor"));
         let despliegue = x["tipo"] == "despliegue";
         let nombre = if despliegue {
@@ -165,15 +162,14 @@ impl Ambito {
             de: p.id,
         })
     }
-    pub fn tipo(&self) -> &'static str {
+    pub fn json(&self) -> Value {
         if self.despliegue {
-            "despliegue"
-        } else {
-            "grupo"
+            return json!({"tipo":"despliegue","valor":self.valor,"nombre":self.nombre});
         }
+        json!({"tipo":"grupo","valor":self.valor,"nombre":self.nombre,"de":self.de})
     }
     pub fn gobierna(&self, bd: &Connection, p: &Persona) -> Res<()> {
-        Self::elegir(bd, p, &json!({"tipo":self.tipo(),"valor":self.valor})).map(|_| ())
+        Self::leer(bd, p, &self.json()).map(|_| ())
     }
     /// Condición sobre «e» y «p». De un grupo, también quien lo tiene como adicional si quien pregunta llega a esa persona.
     pub fn dentro(&self, p: Option<&Persona>) -> (String, Vec<Dato>) {
@@ -249,7 +245,7 @@ fn mensaje(c: &mut Contexto<'_>) -> Res<Cambio> {
         let e = puede(c, &valor(c.datos.get("escritorio")), false)?;
         (vec![e.dueno], e.usuario)
     } else {
-        let a = Ambito::leer(c, &c.datos["ambito"])?;
+        let a = Ambito::leer(c.bd, c.persona, &c.datos["ambito"])?;
         let (donde, args) = a.dentro(Some(c.persona));
         let para = c
             .bd
@@ -294,7 +290,7 @@ fn leidos(c: &mut Contexto<'_>) -> Res<Cambio> {
     hecho(None)
 }
 
-/// Las pantallas abiertas alargan su tramo hasta ahora. En `solo` no hay ninguna: cuenta lo guardado.
+/// Las pantallas abiertas alargan su tramo hasta ahora.
 fn asistencia(c: &mut Contexto<'_>) -> Res<Cambio> {
     let q = parametros(c.uri).unwrap_or_default();
     let hora = |k: &str| q.get(k)?.trim().parse::<f64>().ok();
@@ -304,7 +300,11 @@ fn asistencia(c: &mut Contexto<'_>) -> Res<Cambio> {
     if !(0. < desde && desde < hasta && hasta <= desde + 366. * 86400.) {
         return mal("La hora de fin tiene que ser posterior a la de inicio.");
     }
-    let a = Ambito::leer(c, &json!({"tipo":q.get("tipo"),"valor":q.get("valor")}))?;
+    let a = Ambito::leer(
+        c.bd,
+        c.persona,
+        &json!({"tipo":q.get("tipo"),"valor":q.get("valor")}),
+    )?;
     let mut gente = if a.despliegue {
         filas(
             c.bd,
@@ -327,16 +327,19 @@ fn asistencia(c: &mut Contexto<'_>) -> Res<Cambio> {
             params_from_iter(args),
         )?
     };
+    let vivas = c.aula.conexiones()?;
     let mut tramos: HashMap<i64, Vec<(f64, f64)>> = HashMap::new();
     let mut s = c.bd.prepare(
-        "SELECT persona,inicio,fin FROM conexiones WHERE fin>=? AND inicio<=? ORDER BY inicio",
+        "SELECT persona,inicio,fin,id FROM conexiones WHERE fin>=? AND inicio<=? ORDER BY inicio",
     )?;
     let mut lista = s.query([desde, hasta])?;
     while let Some(f) = lista.next()? {
-        let tramo = (
-            desde.max(f.get::<_, f64>(1)?),
-            hasta.min(f.get::<_, f64>(2)?),
-        );
+        let fin = if vivas.contains(&f.get(3)?) {
+            c.ahora
+        } else {
+            f.get(2)?
+        };
+        let tramo = (desde.max(f.get::<_, f64>(1)?), hasta.min(fin));
         tramos.entry(f.get(0)?).or_default().push(tramo);
     }
     for x in &mut gente {
