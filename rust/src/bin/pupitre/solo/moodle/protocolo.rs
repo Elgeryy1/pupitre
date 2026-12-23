@@ -621,7 +621,8 @@ impl Plataforma {
         let dura = d
             .get("expires_in")
             .map_or(3600, |v| v.as_i64().unwrap_or(0));
-        let dura = Duration::from_secs(u64::try_from(dura.min(3600) - 60).unwrap_or(0));
+        let dura =
+            Duration::from_secs(u64::try_from(dura.min(3600).saturating_sub(60)).unwrap_or(0));
         suyo(&self.permisos).insert(ambito.to_owned(), (ficha.to_owned(), Instant::now() + dura));
         Ok(ficha.to_owned())
     }
