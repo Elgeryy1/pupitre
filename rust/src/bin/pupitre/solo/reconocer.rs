@@ -61,6 +61,12 @@ pub(super) fn fuera() -> Respuesta {
     )
 }
 
+/// De quién es esa identidad. Ni crea ni pone al día nada.
+pub(super) fn dueno(bd: &Connection, v: &Externo, ident: &Value) -> Result<Option<i64>, Error> {
+    let externo = ident["externo"].as_str().unwrap_or_default();
+    Ok(buscar(bd, &v.id, externo)?.map(|c| c.persona.id))
+}
+
 fn buscar(bd: &Connection, proveedor: &str, externo: &str) -> Result<Option<Cuenta>, Error> {
     let fila = bd
         .query_row(
