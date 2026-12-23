@@ -317,11 +317,11 @@ fn huella_disco(motor: &dyn AlmacenCopias, nombre: &str) -> Result<String, Error
     }
 }
 
-fn es_plantilla_o_ajeno(v: &str, ahora: &str) -> bool {
+fn es_plantilla_al_restaurar(d_base: Option<&str>, v: &str, ahora: &str) -> bool {
     let propio = v
         .strip_prefix(ahora)
         .is_some_and(|r| r.starts_with('-'));
-    !propio || v.contains("-plantilla-") || v.contains("-medio-")
+    (d_base.is_none() && (v.contains("-plantilla-") || v.contains("-medio-"))) || !propio
 }
 
 /// Rehace un portal entero en una instancia vacía. La base de datos se pone al final.
@@ -453,7 +453,7 @@ pub fn restaurar(
             .base
             .as_deref()
             .and_then(|b| nombres.get(b).map(String::as_str));
-        let plantilla = d.base.is_none() && es_plantilla_o_ajeno(v, ahora);
+        let plantilla = es_plantilla_al_restaurar(d.base.as_deref(), v, ahora);
 
         let mut h = Sha256::new();
         if let Some(ruta_base) = nueva_base {
@@ -636,7 +636,11 @@ fn extraer_tar(lector: &mut dyn Read, destino: &Path) -> Result<(), Error> {
         let largo_cab = parsear_octal(&cabecera[124..136])?;
         let largo = pax_size.take().unwrap_or(largo_cab);
 
+        const MAX_CABECERA_TAR: u64 = 1 << 20;
         if tipo == b'x' || tipo == b'g' {
+            if largo > MAX_CABECERA_TAR {
+                return Err("Cabecera extendida del archivo de datos demasiado grande.".into());
+            }
             let mut datos = vec![0u8; usize::try_from(largo)?];
             lector.read_exact(&mut datos)?;
             saltar_relleno(lector, largo)?;
@@ -646,6 +650,9 @@ fn extraer_tar(lector: &mut dyn Read, destino: &Path) -> Result<(), Error> {
             continue;
         }
         if tipo == b'L' {
+            if largo > MAX_CABECERA_TAR {
+                return Err("Nombre largo del archivo de datos demasiado grande.".into());
+            }
             let mut datos = vec![0u8; usize::try_from(largo)?];
             lector.read_exact(&mut datos)?;
             saltar_relleno(lector, largo)?;
@@ -923,6 +930,23 @@ mod tests {
         assert_eq!(comprobar_copia(&c1).unwrap(), vec!["disco-0.qcow2.zst"]);
         let err = comprobar_cli(&c1).unwrap_err().to_string();
         assert_eq!(err, "Dañada: disco-0.qcow2.zst");
+    }
+
+    #[test]
+    fn prueba_es_plantilla_al_restaurar() {
+        // Volumen ajeno (con y sin base) siempre es true
+        assert!(es_plantilla_al_restaurar(Some("vdi-base.qcow2"), "ajeno.qcow2", "vdi"));
+        assert!(es_plantilla_al_restaurar(None, "ajeno.qcow2", "vdi"));
+        // Prefijo parecido pero distinto
+        assert!(es_plantilla_al_restaurar(Some("vdi-base.qcow2"), "vdib-abc.qcow2", "vdi"));
+        // Plantilla o medio propio sin base
+        assert!(es_plantilla_al_restaurar(None, "vdi-plantilla-1.qcow2", "vdi"));
+        assert!(es_plantilla_al_restaurar(None, "vdi-medio-1.qcow2", "vdi"));
+        // Plantilla o medio propio con base
+        assert!(!es_plantilla_al_restaurar(Some("vdi-base.qcow2"), "vdi-plantilla-1.qcow2", "vdi"));
+        assert!(!es_plantilla_al_restaurar(Some("vdi-base.qcow2"), "vdi-medio-1.qcow2", "vdi"));
+        // Volumen propio normal sin base
+        assert!(!es_plantilla_al_restaurar(None, "vdi-d1.qcow2", "vdi"));
     }
 
     #[test]

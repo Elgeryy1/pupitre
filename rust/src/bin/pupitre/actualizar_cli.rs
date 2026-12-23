@@ -429,6 +429,21 @@ fn ruta_relativa_segura(texto: &str) -> Option<PathBuf> {
     Some(limpia)
 }
 
+fn sin_enlaces_en_ruta(raiz_canon: &Path, rel: &Path) -> bool {
+    let mut actual = raiz_canon.to_path_buf();
+    for comp in rel.components() {
+        if let Component::Normal(c) = comp {
+            actual.push(c);
+            if let Ok(meta) = fs::symlink_metadata(&actual)
+                && meta.file_type().is_symlink()
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 fn destino_enlace_seguro(raiz_canon: &Path, ruta_archivo: &Path, objetivo: &str) -> bool {
     if objetivo.is_empty() || objetivo.contains('\0') || Path::new(objetivo).is_absolute() {
         return false;
@@ -436,20 +451,71 @@ fn destino_enlace_seguro(raiz_canon: &Path, ruta_archivo: &Path, objetivo: &str)
     let Some(padre) = ruta_archivo.parent() else {
         return false;
     };
-    let mut normalizada = PathBuf::new();
-    for comp in padre.join(objetivo).components() {
+    let mut actual = padre.to_path_buf();
+    for comp in Path::new(objetivo).components() {
         match comp {
             Component::CurDir => {}
-            Component::Normal(c) => normalizada.push(c),
-            Component::ParentDir => {
-                if !normalizada.pop() {
+            Component::Normal(c) => {
+                actual.push(c);
+                if !actual.starts_with(raiz_canon) {
+                    return false;
+                }
+                if let Ok(meta) = fs::symlink_metadata(&actual)
+                    && meta.file_type().is_symlink()
+                {
                     return false;
                 }
             }
-            Component::RootDir | Component::Prefix(_) => normalizada.push(comp),
+            Component::ParentDir => {
+                if !actual.pop() || !actual.starts_with(raiz_canon) {
+                    return false;
+                }
+            }
+            Component::RootDir | Component::Prefix(_) => return false,
         }
     }
-    normalizada.starts_with(raiz_canon)
+    actual.starts_with(raiz_canon)
+}
+
+#[derive(Default)]
+struct Pax {
+    path: Option<String>,
+    linkpath: Option<String>,
+    size: Option<u64>,
+}
+
+fn leer_pax(datos: &[u8]) -> Option<Pax> {
+    let mut pax = Pax::default();
+    let mut pos = 0;
+    while pos < datos.len() {
+        let resto = &datos[pos..];
+        let sep = resto.iter().position(|&b| b == b' ')?;
+        let len_str = std::str::from_utf8(&resto[..sep]).ok()?;
+        let len: usize = len_str.parse().ok()?;
+        if len <= sep + 2 || len > resto.len() {
+            return None;
+        }
+        let registro = &resto[sep + 1..len];
+        if !registro.ends_with(b"\n") {
+            return None;
+        }
+        let par = &registro[..registro.len() - 1];
+        if let Some(eq) = par.iter().position(|&b| b == b'=') {
+            let clave = &par[..eq];
+            let valor = &par[eq + 1..];
+            match clave {
+                b"path" => pax.path = Some(String::from_utf8(valor.to_vec()).ok()?),
+                b"linkpath" => pax.linkpath = Some(String::from_utf8(valor.to_vec()).ok()?),
+                b"size" => {
+                    let s = std::str::from_utf8(valor).ok()?;
+                    pax.size = Some(s.parse::<u64>().ok()?);
+                }
+                _ => {}
+            }
+        }
+        pos += len;
+    }
+    Some(pax)
 }
 
 fn leer_octal(campo: &[u8]) -> u64 {
@@ -481,6 +547,7 @@ fn extraer_tar_gz(origen: &Path, destino: &Path) -> Result<(), Alto> {
     let mut cabecera = [0u8; 512];
     let mut nombre_largo: Option<String> = None;
     let mut enlace_largo: Option<String> = None;
+    let mut pax: Option<Pax> = None;
 
     loop {
         match lector.read_exact(&mut cabecera) {
@@ -494,6 +561,27 @@ fn extraer_tar_gz(origen: &Path, destino: &Path) -> Result<(), Alto> {
         let tam = leer_octal(&cabecera[124..136]);
         let tipo = cabecera[156];
         let relleno = (512 - (tam % 512)) % 512;
+
+        if tipo == b'g' {
+            let saltar = tam.checked_add(relleno).ok_or_else(|| err_archivo(origen))?;
+            io::copy(&mut (&mut lector).take(saltar), &mut io::sink())
+                .map_err(|_| err_archivo(origen))?;
+            continue;
+        }
+        if tipo == b'x' {
+            if tam > 1024 * 1024 {
+                return Err(err_archivo(origen));
+            }
+            let mut buf = vec![0u8; tam as usize];
+            lector.read_exact(&mut buf).map_err(|_| err_archivo(origen))?;
+            if relleno > 0 {
+                io::copy(&mut (&mut lector).take(relleno), &mut io::sink())
+                    .map_err(|_| err_archivo(origen))?;
+            }
+            let parsed = leer_pax(&buf).ok_or_else(|| err_archivo(origen))?;
+            pax = Some(parsed);
+            continue;
+        }
 
         if tipo == b'L' || tipo == b'K' {
             if tam > 1024 * 1024 {
@@ -514,7 +602,12 @@ fn extraer_tar_gz(origen: &Path, destino: &Path) -> Result<(), Alto> {
             continue;
         }
 
-        let nombre_crudo = nombre_largo.take().unwrap_or_else(|| {
+        let pax_actual = pax.take().unwrap_or_default();
+        let tam = pax_actual.size.unwrap_or(tam);
+        let relleno = (512 - (tam % 512)) % 512;
+        let largo_n = nombre_largo.take();
+        let largo_e = enlace_largo.take();
+        let nombre_crudo = pax_actual.path.or(largo_n).unwrap_or_else(|| {
             let base = leer_cstr(&cabecera[0..100]);
             let prefijo = leer_cstr(&cabecera[345..500]);
             if prefijo.is_empty() {
@@ -523,17 +616,14 @@ fn extraer_tar_gz(origen: &Path, destino: &Path) -> Result<(), Alto> {
                 format!("{prefijo}/{base}")
             }
         });
-        let enlace_crudo = enlace_largo.take().unwrap_or_else(|| leer_cstr(&cabecera[157..257]));
+        let enlace_crudo = pax_actual
+            .linkpath
+            .or(largo_e)
+            .unwrap_or_else(|| leer_cstr(&cabecera[157..257]));
 
         let Some(rel) = ruta_relativa_segura(&nombre_crudo) else {
             return Err(err_archivo(origen));
         };
-        if tipo == b'x' || tipo == b'g' {
-            // Cabeceras extendidas PAX: se saltan.
-            io::copy(&mut (&mut lector).take(tam + relleno), &mut io::sink())
-                .map_err(|_| err_archivo(origen))?;
-            continue;
-        }
         total = total.saturating_add(tam);
         if total > MAX_ARCHIVO {
             return Err(Alto(
@@ -541,12 +631,21 @@ fn extraer_tar_gz(origen: &Path, destino: &Path) -> Result<(), Alto> {
             ));
         }
 
+        let err_enlace = || {
+            Alto("El archivo contiene un enlace simbólico inseguro. No se ha cambiado nada.".into())
+        };
         let dest = raiz.join(&rel);
         match tipo {
             b'5' => {
+                if !sin_enlaces_en_ruta(&raiz, &rel) {
+                    return Err(err_enlace());
+                }
                 fs::create_dir_all(&dest).map_err(|_| err_archivo(origen))?;
             }
             b'0' | 0 => {
+                if !sin_enlaces_en_ruta(&raiz, &rel) {
+                    return Err(err_enlace());
+                }
                 if let Some(padre) = dest.parent() {
                     fs::create_dir_all(padre).map_err(|_| err_archivo(origen))?;
                 }
@@ -562,8 +661,13 @@ fn extraer_tar_gz(origen: &Path, destino: &Path) -> Result<(), Alto> {
                 }
             }
             b'2' => {
+                if let Some(rel_padre) = rel.parent()
+                    && !sin_enlaces_en_ruta(&raiz, rel_padre)
+                {
+                    return Err(err_enlace());
+                }
                 if !destino_enlace_seguro(&raiz, &dest, &enlace_crudo) {
-                    return Err(err_archivo(origen));
+                    return Err(err_enlace());
                 }
                 if let Some(padre) = dest.parent() {
                     fs::create_dir_all(padre).map_err(|_| err_archivo(origen))?;
@@ -716,10 +820,10 @@ fn aviso_sin_molestar(pid: u32, estado: Option<&Value>) -> Option<String> {
     None
 }
 
-fn espacio_libre(ruta: &Path) -> u64 {
-    rustix::fs::statvfs(ruta)
-        .map(|s| s.f_bavail.saturating_mul(s.f_frsize))
-        .unwrap_or(u64::MAX)
+fn espacio_libre(ruta: &Path) -> Result<u64, Error> {
+    let s = rustix::fs::statvfs(ruta)
+        .map_err(|e| format!("No se puede comprobar el espacio libre en {}: {e}", ruta.display()))?;
+    Ok(s.f_bavail.saturating_mul(s.f_frsize))
 }
 
 fn nombre_guarda(version: &str) -> String {
@@ -1071,7 +1175,7 @@ impl Cambio {
             + 3 * base_tam
             + if con_venv { 400 * MIB } else { 0 }
             + 200 * MIB;
-        let libre = espacio_libre(&self.raiz);
+        let libre = espacio_libre(&self.raiz).map_err(|e| Alto(e.to_string()))?;
         if libre < falta {
             return Err(Alto(format!(
                 "No hay sitio: hacen falta {} MB en {} y quedan {} MB. No se ha cambiado nada.",
@@ -1959,6 +2063,60 @@ mod tests {
         assert!(destino_enlace_seguro(raiz, Path::new("/tmp/destino/a/b"), "../c"));
         assert!(!destino_enlace_seguro(raiz, Path::new("/tmp/destino/a/b"), "../../fuera"));
         assert!(!destino_enlace_seguro(raiz, Path::new("/tmp/destino/a/b"), "/etc/passwd"));
+    }
+
+    fn escribir_tar_gz(ruta: &Path, entradas: &[(&str, u8, &str, &[u8])]) {
+        use flate2::{Compression, write::GzEncoder};
+        let f = File::create(ruta).unwrap();
+        let mut gz = GzEncoder::new(f, Compression::default());
+        for (nombre, tipo, enlace, datos) in entradas {
+            let mut cab = [0u8; 512];
+            let nb = nombre.as_bytes();
+            cab[..nb.len()].copy_from_slice(nb);
+            let tam = format!("{:011o}\0", datos.len());
+            cab[124..136].copy_from_slice(tam.as_bytes());
+            cab[156] = *tipo;
+            let eb = enlace.as_bytes();
+            cab[157..157 + eb.len()].copy_from_slice(eb);
+            cab[257..263].copy_from_slice(b"ustar\0");
+            gz.write_all(&cab).unwrap();
+            if !datos.is_empty() {
+                gz.write_all(datos).unwrap();
+                let relleno = (512 - (datos.len() % 512)) % 512;
+                if relleno > 0 {
+                    gz.write_all(&vec![0u8; relleno]).unwrap();
+                }
+            }
+        }
+        gz.write_all(&[0u8; 1024]).unwrap();
+        gz.finish().unwrap();
+    }
+
+    #[test]
+    fn rechaza_cadena_de_symlinks_y_archivo_bajo_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let tar1 = dir.path().join("cadena.tar.gz");
+        let dest1 = dir.path().join("dest1");
+        escribir_tar_gz(
+            &tar1,
+            &[
+                ("a/b/sub", b'2', "../..", b""),
+                ("a/b/sub2", b'2', "sub/..", b""),
+            ],
+        );
+        assert!(extraer_tar_gz(&tar1, &dest1).is_err());
+
+        let tar2 = dir.path().join("archivo_symlink.tar.gz");
+        let dest2 = dir.path().join("dest2");
+        escribir_tar_gz(
+            &tar2,
+            &[
+                ("a/b/sub", b'2', "../..", b""),
+                ("a/b/sub/fuera", b'0', "", b"malo"),
+            ],
+        );
+        assert!(extraer_tar_gz(&tar2, &dest2).is_err());
+        assert!(!dest2.join("fuera").exists());
     }
 
     #[test]

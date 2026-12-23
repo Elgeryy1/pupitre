@@ -6,6 +6,11 @@ La referencia de Python es `b6b4f4dd7459c0e2eec2b7395d69d5651eaeee8d`. El arranq
 
 Rama sincronizada con `origin/g/rust-claude` (`53921b2`, runners self-hosted). Inventario de esta rama: **262 de 346 rutas** (`entregas` 12/12, `cuidado` 6/6 con segundo plano completo, `acceso` 52/52 con TLS propio y recarga) más los dos subcomandos de consola (`rescate` y `copias`).
 
+- **Correcciones de paridad y seguridad (auditoría de piezas propias):**
+  - `solo/autocomprobacion.rs`: `probables` exige exactamente `firmware == "bios"` y `so` en `"" | "linux"` (rechaza `""`, `null` y no-strings como Python).
+  - `copias_cli.rs`: corregida precedencia de `plantilla` al restaurar un volumen ajeno con `base`, y acotadas a 1 MiB las cabeceras tar `x`/`g`/`L`.
+  - `actualizar_cli.rs`: bloqueo de escapes por cadena de symlinks en `extraer_tar_gz`, soporte de cabeceras PAX `x`/`g` con tope de 1 MiB y propagación de error si falla `statvfs` en `espacio_libre()`.
+  - Unitarias: 18/18 OK (0,02 s) entre `actualizar_cli::`, `copias_cli::` y `solo::autocomprobacion::`.
 - **Autocomprobación del servidor (`solo/autocomprobacion.rs`):** traducción de `vdi/autocomprobacion.py` (`saludo` RFB sin `unsafe`, `hay_imagen` RGB extrema > 24 con `image`, `probables` filtrando Windows/UEFI/TPM y cadenas > 1 nivel, `ordenar_candidatos`, `elegir_de_copia`, `pega`, `toca_copia`, `probar_escritorio`, `quitar` y `limpiar_marcha` mediante trait `MotorPrueba`). 6/6 unitarias (0,01 s). Falta conectarla al motor real de libvirt y probar con invitados.
 - **Paridad `pupitre copias restaurar` (`tests/restaurar_cli.py`):** bloqueo `.en-uso` (`flock`), `portal.db` con cuentas existentes y copia dañada frente a `python -m vdi.copias restaurar` (3/3 OK, 0,710 s).
 - **CLI `pupitre actualizar` (`actualizar_cli.rs`, `tests/actualizar_cli.py`):** cambio de versión con vuelta atrás (`--volver`, `--lista`, `--si`, `--con-gente`, `--perder-lo-nuevo`, `--carpeta`, `--servicio`, `--ensayo`), bloqueo `.cerrojo` (`flock`), `renameat_with` (`EXCHANGE`) sin `unsafe`, copia consistente SQLite con `PRAGMA integrity_check`, extracción segura `.tar.gz`/`.zip`, salud con `reqwest` e `historial.json`/`.estado.json`. 6/6 unitarias y paridad `--lista`/`--ayuda`/errores frente a `python -m vdi.actualizar` (3/3 OK). Falta prueba real con `systemd` y `libvirt` (`pruebas/real_actualizar.py`).

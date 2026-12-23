@@ -253,14 +253,9 @@ pub(crate) fn probables(filas: &[Value], discos: &BTreeMap<String, Disco>) -> Ve
                 }
             }
         }
-        let firmware = equipo
-            .get("firmware")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let firmware_bios = matches!(equipo.get("firmware").and_then(Value::as_str), Some("bios"));
         let tpm_ok = equipo.get("tpm").is_none_or(es_falso_tpm);
-        let so = equipo.get("so").and_then(Value::as_str).unwrap_or("");
-        let firmware_bios = firmware.is_empty() || firmware == "bios";
-        let so_linux = so.is_empty() || so == "linux";
+        let so_linux = matches!(equipo.get("so").and_then(Value::as_str), Some("" | "linux"));
 
         let base_nombre = q.base.as_deref().filter(|s| !s.is_empty());
         let (base_ok, base_disco) = match base_nombre {
@@ -874,10 +869,13 @@ mod tests {
 
         let filas = vec![
             json!({"id": "linux", "volumen": "esc-linux.qcow2", "so": "linux", "firmware": "bios", "tpm": 0}),
-            json!({"id": "suelto", "volumen": "esc-suelto.qcow2", "so": "", "firmware": "", "tpm": false}),
+            json!({"id": "suelto", "volumen": "esc-suelto.qcow2", "so": "", "firmware": "bios", "tpm": false}),
             json!({"id": "nuevo", "volumen": "esc-nuevo.qcow2", "so": "linux", "firmware": "bios", "tpm": 0}),
             json!({"id": "win", "volumen": "esc-win.qcow2", "so": "win11", "firmware": "bios", "tpm": 0}),
             json!({"id": "uefi", "volumen": "esc-uefi.qcow2", "so": "linux", "firmware": "uefi", "tpm": 0}),
+            json!({"id": "fw-vacio", "volumen": "esc-suelto.qcow2", "so": "linux", "firmware": "", "tpm": 0}),
+            json!({"id": "fw-null", "volumen": "esc-suelto.qcow2", "so": "linux", "firmware": null, "tpm": 0}),
+            json!({"id": "so-null", "volumen": "esc-suelto.qcow2", "so": null, "firmware": "bios", "tpm": 0}),
             json!({"id": "tpm", "volumen": "esc-tpm.qcow2", "so": "linux", "firmware": "bios", "tpm": 1}),
             json!({"id": "nieto", "volumen": "esc-nieto.qcow2", "so": "linux", "firmware": "bios", "tpm": 0}),
         ];
