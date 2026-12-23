@@ -322,7 +322,7 @@ class Clase(test_portal.Caso):
         await self.ok(doc, "POST", "aula/modo", dict(escritorio=e["id"], modo="controlar")); await self.ultimo(cn, lambda x: x["dentro"][0]["modo"] == "controlar")
         await wd.send_bytes(qemu(32)); await self.calma(); self.assertIn(qemu(32), md.recibido)
         amb = dict(tipo="grupo", valor="general/G"); await self.ok(doc, "POST", "aula/bloquear", dict(ambito=amb)); await self.ultimo(cn, lambda x: x["bloqueo"] == {"de": "doc"})
-        self.assertIn(qemu(30, 0), ma.recibido)         # la tecla que tenía pulsada se suelta
+        await self.calma(); self.assertIn(qemu(30, 0), ma.recibido)         # la tecla que tenía pulsada se suelta
         antes = ma.recibido; await wa.send_bytes(qemu(33) + raton(1) + PIDE); await self.calma(); self.assertEqual(ma.recibido, antes + PIDE)
         wb, mb = await self.pantalla(ana, e); await wb.send_bytes(qemu(34)); await self.calma(); self.assertEqual(mb.recibido, b"")      # reconectar no lo salta
         await wd.send_bytes(qemu(35)); await self.calma(); self.assertIn(qemu(35), md.recibido)
