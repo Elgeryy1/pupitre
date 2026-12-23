@@ -1,0 +1,1297 @@
+//! Discos del almacén de libvirt. Traduce esa mitad de `vdi/motor.py` con las firmas del trait `Motor`.
+//! Aún no está conectado al portal: solo lo usa `pupitre motor discos`, siempre sobre `test:///default`.
+use super::{Error, libvirt as c_libvirt};
+use crate::solo::motor::{Contenido, Disco, GIB, Medida, base_escrita};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    fs::File,
+    io::{self, BufRead, Read, Write},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::{Duration, Instant},
+};
+use virt::{
+    connect::Connect, error::Error as Fallo, storage_pool::StoragePool, storage_vol::StorageVol,
+    stream::Stream, sys,
+};
+use xmltree::Element;
+
+type Res<T> = Result<T, Error>;
+const TROZO: usize = 262_120; // lo máximo que cabe en un mensaje de libvirt
+const CABECERA: u64 = 1 << 20;
+
+/// Otro disco es una capa sobre este, o aún se está escribiendo. Más adelante se podrá borrar.
+#[derive(Debug)]
+pub struct EnUso(String);
+impl fmt::Display for EnUso {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for EnUso {}
+
+/// Las pocas llamadas a libvirt que hacen falta. Las pruebas ponen aquí una carpeta.
+pub trait Pozo: Send + Sync {
+    fn xml(&self) -> Res<String>;
+    fn nombres(&self) -> Res<Vec<String>>;
+    /// XML de cada volumen. Se salta los que desaparecen mientras se lista.
+    fn fichas(&self) -> Res<Vec<String>>;
+    fn ficha(&self, nombre: &str) -> Res<String>;
+    /// Con `de`, copia el contenido completo de ese volumen.
+    fn crear(&self, xml: &str, de: Option<&str>) -> Res<()>;
+    fn borrar(&self, nombre: &str) -> Res<()>;
+    fn ampliar(&self, nombre: &str, bytes: u64) -> Res<()>;
+    fn refrescar(&self) -> Res<()>;
+    /// Los flujos van por una conexión propia: uno largo no ocupa la de los demás.
+    fn bajar(&self, nombre: &str) -> Res<Box<dyn Flujo>>;
+    fn subir(&self, nombre: &str) -> Res<Box<dyn Flujo>>;
+}
+pub trait Flujo: Send {
+    fn recibir(&mut self, b: &mut [u8]) -> Res<usize>;
+    fn mandar(&mut self, b: &[u8]) -> Res<usize>;
+    fn hueco(&mut self, largo: usize) -> Res<()>;
+    fn acabar(self: Box<Self>) -> Res<()>;
+    fn abortar(self: Box<Self>);
+}
+
+pub struct Libvirt {
+    uri: String,
+    pozo: String,
+    c: Mutex<Option<Connect>>,
+}
+impl Libvirt {
+    fn abrir(&self) -> Res<Connect> {
+        virt::error::clear_error_callback();
+        Ok(Connect::open(Some(&self.uri))?)
+    }
+    /// El cerrojo solo se retiene al comprobar o abrir. Libvirt reparte después las llamadas de cada hilo.
+    fn pozo(&self) -> Res<StoragePool> {
+        let mut guardada = cerrar(&self.c);
+        let viva =
+            |c: &Connect| c.is_alive().is_ok_and(|si| si) && c.lib_version().is_ok_and(|v| v > 0);
+        let c = match guardada.take().filter(viva) {
+            Some(c) => c,
+            None => self.abrir()?,
+        };
+        *guardada = Some(c.clone());
+        drop(guardada);
+        Ok(c.lookup_storage_pool_by_name(&self.pozo)?)
+    }
+    fn volumen(&self, nombre: &str) -> Res<StorageVol> {
+        Ok(self.pozo()?.lookup_storage_vol_by_name(nombre)?)
+    }
+    fn flujo(
+        &self,
+        nombre: &str,
+        empezar: impl FnOnce(&StorageVol, &Stream) -> Result<(), Fallo>,
+    ) -> Res<Box<dyn Flujo>> {
+        let c = self.abrir()?;
+        let v = c
+            .lookup_storage_pool_by_name(&self.pozo)?
+            .lookup_storage_vol_by_name(nombre)?;
+        let s = Stream::new(&c, 0)?;
+        empezar(&v, &s)?;
+        Ok(Box::new(s))
+    }
+}
+impl Pozo for Libvirt {
+    fn xml(&self) -> Res<String> {
+        Ok(self.pozo()?.xml_desc(0)?)
+    }
+    fn nombres(&self) -> Res<Vec<String>> {
+        Ok(self.pozo()?.list_volumes()?)
+    }
+    fn fichas(&self) -> Res<Vec<String>> {
+        let mut res = Vec::new();
+        for v in self.pozo()?.list_all_volumes(0)? {
+            match v.xml_desc(0) {
+                Ok(x) => res.push(x),
+                Err(e) if e.code().to_raw() == sys::VIR_ERR_NO_STORAGE_VOL => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(res)
+    }
+    fn ficha(&self, nombre: &str) -> Res<String> {
+        Ok(self.volumen(nombre)?.xml_desc(0)?)
+    }
+    fn crear(&self, xml: &str, de: Option<&str>) -> Res<()> {
+        let p = self.pozo()?;
+        match de {
+            None => StorageVol::create_xml(&p, xml, 0)?,
+            Some(o) => StorageVol::create_xml_from(&p, xml, &p.lookup_storage_vol_by_name(o)?, 0)?,
+        };
+        Ok(())
+    }
+    fn borrar(&self, nombre: &str) -> Res<()> {
+        Ok(self.volumen(nombre)?.delete(0)?)
+    }
+    fn ampliar(&self, nombre: &str, bytes: u64) -> Res<()> {
+        Ok(self.volumen(nombre)?.resize(bytes, 0)?)
+    }
+    fn refrescar(&self) -> Res<()> {
+        Ok(self.pozo()?.refresh(0)?)
+    }
+    fn bajar(&self, nombre: &str) -> Res<Box<dyn Flujo>> {
+        self.flujo(nombre, |v, s| v.download(s, 0, 0, 0))
+    }
+    fn subir(&self, nombre: &str) -> Res<Box<dyn Flujo>> {
+        let modo = sys::VIR_STORAGE_VOL_UPLOAD_SPARSE_STREAM;
+        self.flujo(nombre, |v, s| v.upload(s, 0, 0, modo))
+    }
+}
+// El flujo guarda su propia referencia a la conexión.
+impl Flujo for Stream {
+    fn recibir(&mut self, b: &mut [u8]) -> Res<usize> {
+        Ok(self.recv(b)?.try_into()?)
+    }
+    fn mandar(&mut self, b: &[u8]) -> Res<usize> {
+        Ok(self.send(b)?.try_into()?)
+    }
+    fn hueco(&mut self, largo: usize) -> Res<()> {
+        Ok(c_libvirt::hueco(self, largo.try_into()?)?)
+    }
+    fn acabar(self: Box<Self>) -> Res<()> {
+        Ok(self.finish()?)
+    }
+    fn abortar(self: Box<Self>) {
+        let _ = self.abort();
+    }
+}
+
+/// Un flujo que no llega a acabar se aborta siempre, también si se suelta a medias.
+struct Cauce(Option<Box<dyn Flujo>>);
+impl Cauce {
+    fn flujo(&mut self) -> Res<&mut Box<dyn Flujo>> {
+        Ok(self.0.as_mut().ok_or("El disco se ha dejado a medias.")?)
+    }
+    fn acabar(&mut self) -> Res<()> {
+        self.0
+            .take()
+            .ok_or("El disco se ha dejado a medias.")?
+            .acabar()
+    }
+}
+impl Drop for Cauce {
+    fn drop(&mut self) {
+        if let Some(f) = self.0.take() {
+            f.abortar();
+        }
+    }
+}
+/// Lectura de un disco. Solo llega al final si libvirt confirma que lo ha mandado entero.
+struct Lector {
+    cauce: Cauce,
+    entero: bool,
+}
+impl Read for Lector {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        if self.entero || b.is_empty() {
+            return Ok(0);
+        }
+        let tope = b.len().min(TROZO);
+        let mut leer = || {
+            let n = self.cauce.flujo()?.recibir(&mut b[..tope])?;
+            if n == 0 {
+                self.cauce.acabar()?;
+                self.entero = true;
+            }
+            Ok(n)
+        };
+        leer().map_err(|e: Error| {
+            self.cauce = Cauce(None);
+            io::Error::other(e)
+        })
+    }
+}
+
+struct Ficha {
+    nombre: String,
+    ruta: String,
+    capacidad: i64,
+    ocupado: i64,
+    largo: i64,
+    base: Option<String>,
+    sello: Option<String>,
+}
+fn texto(x: &Element, camino: &str) -> Option<String> {
+    let mut x = x;
+    for paso in camino.split('/') {
+        x = x.get_child(paso)?;
+    }
+    x.get_text().map(|t| t.into_owned())
+}
+/// Un ISO o un disquete no depende de nada, diga lo que diga su cabecera.
+fn es_medio(nombre: &str) -> bool {
+    nombre.contains("-medio-")
+}
+fn sin_carpeta(ruta: &str) -> &str {
+    ruta.rsplit('/').next().unwrap_or(ruta)
+}
+impl Ficha {
+    fn leer(xml: &str) -> Res<Self> {
+        let x = Element::parse(xml.as_bytes())?;
+        let n = |k| texto(&x, k).map_or(Ok(0), |t| t.trim().parse::<i64>());
+        let (nombre, ocupado) = (texto(&x, "name").unwrap_or_default(), n("allocation")?);
+        let fecha = |k: &str| texto(&x, &format!("target/timestamps/{k}"));
+        Ok(Self {
+            ruta: texto(&x, "target/path").unwrap_or_default(),
+            capacidad: n("capacity")?,
+            ocupado,
+            largo: match n("physical")? {
+                0 => ocupado,
+                largo => largo,
+            },
+            base: texto(&x, "backingStore/path").filter(|_| !es_medio(&nombre)),
+            sello: fecha("mtime")
+                .zip(fecha("ctime"))
+                .map(|(m, c)| format!("{m}/{c}")),
+            nombre,
+        })
+    }
+    fn base(&self) -> Option<&str> {
+        self.base.as_deref().map(sin_carpeta)
+    }
+    fn sello(&self) -> Res<&str> {
+        Ok(self
+            .sello
+            .as_deref()
+            .ok_or("El almacén no dice cuándo ha cambiado el disco.")?)
+    }
+}
+
+fn escapar(t: &str) -> String {
+    t.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+const PROPIO: &str = "<permissions><mode>0600</mode></permissions>";
+/// `permisos` y `base` son XML ya hecho. El nombre se escapa aquí.
+fn xml(nombre: &str, unidad: &str, tam: i64, tipo: &str, permisos: &str, base: &str) -> String {
+    format!(
+        "<volume><name>{}</name><capacity unit='{unidad}'>{tam}</capacity><target><format type='{tipo}'/>{permisos}</target>{base}</volume>",
+        escapar(nombre)
+    )
+}
+fn bytes(gib: i64) -> Res<i64> {
+    Ok(gib.checked_mul(GIB).ok_or("Capacidad no válida.")?)
+}
+/// Identificadores de `libvirt-qemu` y del grupo `kvm`, si están en este servidor.
+fn cuentas() -> Option<(u32, u32)> {
+    let buscar = |archivo, nombre| {
+        let lineas = std::fs::read_to_string(archivo).ok()?;
+        let campos = lineas.lines().map(|l| l.split(':').collect::<Vec<_>>());
+        let mut suyos = campos.filter(|c| c[0] == nombre);
+        suyos.next()?.get(2)?.parse().ok()
+    };
+    Some((
+        buscar("/etc/passwd", "libvirt-qemu")?,
+        buscar("/etc/group", "kvm")?,
+    ))
+}
+fn cerrar<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+/// Llena el trozo salvo que se acabe el origen: así los huecos no dependen de cómo lleguen los datos.
+fn llenar(datos: &mut dyn Read, b: &mut [u8]) -> io::Result<usize> {
+    let mut n = 0;
+    while n < b.len() {
+        match datos.read(&mut b[n..]) {
+            Ok(0) => break,
+            Ok(x) => n += x,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(n)
+}
+
+/// Disco que está en el almacén pero aún no cuenta.
+struct Obra {
+    base: Option<String>,
+    fase: Fase,
+}
+#[derive(PartialEq)]
+enum Fase {
+    Escribiendo,
+    /// Recibido y comprobado, a la espera de `incorporar`.
+    Entero,
+    /// Ha fallado y no se ha podido quitar. Solo se puede borrar.
+    Roto,
+}
+type Obras = BTreeMap<String, Obra>;
+
+/// Las réplicas comparten conexión, cerrojo y discos en obra.
+#[derive(Clone)]
+pub struct Almacen {
+    pozo: Arc<dyn Pozo>,
+    prefijo: String,
+    cuentas: Option<(u32, u32)>,
+    /// Crear una capa y borrar un disco no se cruzan: los dos retienen este cerrojo. Una copia larga solo lo toma para apuntarse.
+    capas: Arc<Mutex<Obras>>,
+    plazo: Duration,
+}
+impl Almacen {
+    pub fn nuevo(uri: &str, pozo: &str, prefijo: &str) -> Self {
+        let pozo = Libvirt {
+            uri: uri.into(),
+            pozo: pozo.into(),
+            c: Mutex::new(None),
+        };
+        Self::sobre(Arc::new(pozo), prefijo, cuentas())
+    }
+    fn sobre(pozo: Arc<dyn Pozo>, prefijo: &str, cuentas: Option<(u32, u32)>) -> Self {
+        Self {
+            pozo,
+            prefijo: prefijo.into(),
+            cuentas,
+            capas: Arc::default(),
+            plazo: Duration::from_secs(300),
+        }
+    }
+
+    // Consultas
+    fn ficha(&self, nombre: &str) -> Res<Ficha> {
+        Ficha::leer(&self.pozo.ficha(nombre)?)
+    }
+    fn fichas(&self) -> Res<Vec<Ficha>> {
+        self.pozo.fichas()?.iter().map(|x| Ficha::leer(x)).collect()
+    }
+    /// Todos los discos ya terminados. `en_marcha` son los que tiene abiertos alguna máquina: aquí no se puede saber.
+    pub fn inventario(&self, en_marcha: &BTreeSet<String>) -> Res<BTreeMap<String, Disco>> {
+        let obras = cerrar(&self.capas);
+        let terminados = self
+            .fichas()?
+            .into_iter()
+            .filter(|x| !obras.contains_key(&x.nombre));
+        Ok(terminados
+            .map(|x| {
+                let disco = Disco {
+                    medida: Medida {
+                        capacidad: x.capacidad,
+                        ocupado: x.ocupado,
+                    },
+                    base: x.base().map(str::to_owned),
+                    en_uso: en_marcha.contains(&x.nombre),
+                };
+                (x.nombre, disco)
+            })
+            .collect())
+    }
+    pub fn medida(&self, nombre: &str) -> Res<Medida> {
+        let x = self.ficha(nombre)?;
+        Ok(Medida {
+            capacidad: x.capacidad,
+            ocupado: x.ocupado,
+        })
+    }
+    pub fn contenido(&self, nombre: &str) -> Res<Option<Contenido>> {
+        let x = self.ficha(nombre)?;
+        Ok(Some(Contenido {
+            capacidad: x.capacidad,
+            ocupado: x.ocupado.try_into()?,
+            largo: x.largo.try_into()?,
+            base: x.base().map(str::to_owned),
+            sello: x.sello()?.to_owned(),
+        }))
+    }
+    /// Un disco a medias aún no existe.
+    pub fn existe_disco(&self, nombre: &str) -> Res<bool> {
+        let obras = cerrar(&self.capas);
+        Ok(!obras.contains_key(nombre) && self.pozo.nombres()?.iter().any(|n| n == nombre))
+    }
+    /// Bytes de la carpeta del almacén: total y libre.
+    pub fn espacio(&self) -> Res<(i64, i64)> {
+        let x = Element::parse(self.pozo.xml()?.as_bytes())?;
+        let carpeta = texto(&x, "target/path").ok_or("El almacén no tiene carpeta.")?;
+        let d = rustix::fs::statvfs(carpeta)?;
+        let medir = |bloques: u64| i64::try_from(d.f_frsize.saturating_mul(bloques));
+        Ok((medir(d.f_blocks)?, medir(d.f_bavail)?))
+    }
+
+    // Crear. Sin refrescar nunca el pozo: libvirt lo rechaza mientras copia una plantilla.
+    fn permisos_plantilla(&self) -> Res<String> {
+        let (dueno, grupo) = self
+            .cuentas
+            .ok_or("Falta la cuenta libvirt-qemu o el grupo kvm.")?;
+        Ok(format!(
+            "<permissions><mode>0400</mode><owner>{dueno}</owner><group>{grupo}</group></permissions>"
+        ))
+    }
+    fn sin_obras(obras: &Obras, nombres: &[&str]) -> Res<()> {
+        match nombres.iter().find(|n| obras.contains_key(**n)) {
+            Some(n) => Err(EnUso(format!("{n} no está terminado")).into()),
+            None => Ok(()),
+        }
+    }
+    /// Capa nueva sobre la plantilla, tan grande como ella o de `gib` si es más. Si ya está, no hace nada.
+    pub fn disco_desde(&self, base: &str, nuevo: &str, gib: i64) -> Res<()> {
+        let obras = cerrar(&self.capas);
+        Self::sin_obras(&obras, &[base, nuevo])?;
+        if self.pozo.nombres()?.iter().any(|n| n == nuevo) {
+            return Ok(());
+        }
+        let b = self.ficha(base)?;
+        let debajo = format!(
+            "<backingStore><path>{}</path><format type='qcow2'/></backingStore>",
+            escapar(&b.ruta)
+        );
+        let tam = b.capacidad.max(bytes(gib)?);
+        self.pozo
+            .crear(&xml(nuevo, "bytes", tam, "qcow2", PROPIO, &debajo), None)
+    }
+    pub fn disco_vacio(&self, nuevo: &str, gib: i64) -> Res<()> {
+        Self::sin_obras(&cerrar(&self.capas), &[nuevo])?;
+        if self.pozo.nombres()?.iter().any(|n| n == nuevo) {
+            return Ok(());
+        }
+        let x = xml(nuevo, "GiB", gib, "qcow2", PROPIO, "");
+        let x = x.replacen("<target>", "<allocation>0</allocation><target>", 1);
+        self.pozo.crear(&x, None)
+    }
+    /// Copia completa, sin base debajo. Puede durar minutos: mientras tanto el nuevo no cuenta como disco.
+    pub fn copiar_disco(&self, origen: &str, nuevo: &str) -> Res<()> {
+        Self::sin_obras(&cerrar(&self.capas), &[origen])?;
+        let permisos = self.permisos_plantilla()?;
+        let tam = self.ficha(origen)?.capacidad;
+        let x = xml(nuevo, "bytes", tam, "qcow2", &permisos, "");
+        self.en_obra(nuevo, None, false, || self.pozo.crear(&x, Some(origen)))
+    }
+    pub fn importar_plantilla(&self, nombre: &str, gib: i64) -> Res<()> {
+        let permisos = self.permisos_plantilla()?;
+        self.pozo
+            .crear(&xml(nombre, "GiB", gib, "qcow2", &permisos, ""), None)
+    }
+    pub fn ampliar(&self, nombre: &str, gib: i64) -> Res<()> {
+        Self::sin_obras(&cerrar(&self.capas), &[nombre])?;
+        let tam = bytes(gib)?;
+        if self.ficha(nombre)?.capacidad < tam {
+            self.pozo.ampliar(nombre, tam.try_into()?)?;
+        }
+        Ok(())
+    }
+    /// `ajeno` es para las plantillas de fábrica ya renovadas, que no llevan el prefijo.
+    pub fn borrar_disco(&self, nombre: &str, ajeno: bool) -> Res<()> {
+        if !ajeno
+            && !nombre
+                .strip_prefix(&self.prefijo)
+                .is_some_and(|r| r.starts_with('-'))
+        {
+            return Err("Volumen ajeno.".into());
+        }
+        let mut obras = cerrar(&self.capas);
+        if !obras.get(nombre).is_some_and(|o| o.fase == Fase::Roto) {
+            Self::sin_obras(&obras, &[nombre])?;
+        }
+        if !self.pozo.nombres()?.iter().any(|n| n == nombre) {
+            obras.remove(nombre);
+            return Ok(());
+        }
+        let ruta = self.ficha(nombre)?.ruta;
+        // Si no se puede leer algún disco no se sabe de quién es capa: no se borra nada.
+        let hechas = self.fichas()?.into_iter();
+        let hechas = hechas.filter(|x| x.base.as_ref() == Some(&ruta));
+        let mut encima: BTreeSet<String> = hechas.map(|x| x.nombre).collect();
+        let nuevas = obras
+            .iter()
+            .filter(|(_, o)| o.base.as_deref() == Some(nombre));
+        encima.extend(nuevas.map(|(n, _)| n.clone()));
+        if !encima.is_empty() {
+            let lista: Vec<_> = encima.into_iter().take(5).collect();
+            return Err(EnUso(format!("{nombre} es la base de {}", lista.join(", "))).into());
+        }
+        self.pozo.borrar(nombre)?;
+        obras.remove(nombre);
+        Ok(())
+    }
+
+    // Contenido, por una conexión aparte
+    pub fn leer_disco(&self, nombre: &str) -> Res<Box<dyn Read + Send>> {
+        Self::sin_obras(&cerrar(&self.capas), &[nombre])?;
+        Ok(Box::new(Lector {
+            cauce: Cauce(Some(self.pozo.bajar(nombre)?)),
+            entero: false,
+        }))
+    }
+    /// Apunta el disco mientras se hace. Con `esperar`, si sale bien sigue apartado hasta `incorporar`.
+    fn en_obra(
+        &self,
+        nombre: &str,
+        base: Option<String>,
+        esperar: bool,
+        hacer: impl FnOnce() -> Res<()>,
+    ) -> Res<()> {
+        {
+            let mut obras = cerrar(&self.capas);
+            Self::sin_obras(&obras, &[nombre])?;
+            let fase = Fase::Escribiendo;
+            obras.insert(nombre.into(), Obra { base, fase });
+        }
+        let res = hacer();
+        let mut obras = cerrar(&self.capas);
+        match obras.get_mut(nombre) {
+            Some(o) if o.fase == Fase::Roto => {}
+            Some(o) if esperar && res.is_ok() => o.fase = Fase::Entero,
+            _ => drop(obras.remove(nombre)),
+        }
+        res
+    }
+    /// Disco nuevo con ese contenido, o ninguno. No se da por hecho hasta que libvirt lo reconoce y ve su base.
+    pub fn subir(
+        &self,
+        nombre: &str,
+        datos: &mut dyn Read,
+        base: Option<&str>,
+        capacidad: Option<i64>,
+        plantilla: bool,
+    ) -> Res<()> {
+        self.guardar(nombre, datos, base, (capacidad, plantilla, false), |_| {
+            Ok(())
+        })
+    }
+    fn guardar(
+        &self,
+        nombre: &str,
+        datos: &mut dyn Read,
+        base: Option<&str>,
+        (capacidad, plantilla, esperar): (Option<i64>, bool, bool),
+        comprobar: impl FnOnce(i64) -> Res<()>,
+    ) -> Res<()> {
+        let mut b = vec![0; TROZO];
+        let n = llenar(datos, &mut b)?;
+        if n == 0 {
+            return Err("El disco está vacío.".into());
+        }
+        let qcow2 = b.starts_with(b"QFI\xfb") && !es_medio(nombre);
+        let escrita = base_escrita(&b[..n]).filter(|_| qcow2);
+        if escrita.as_deref() != base {
+            return Err("La base del disco no es la esperada.".into());
+        }
+        let permisos = if plantilla {
+            self.permisos_plantilla()?
+        } else {
+            PROPIO.into()
+        };
+        // Al reconocerlo, libvirt lee la capacidad de verdad. Hasta entonces basta con la de la cabecera o con lo que ya ha llegado.
+        let tam = match (capacidad, b[..n].get(24..32).filter(|_| qcow2)) {
+            (Some(c), _) => c,
+            (None, Some(c)) => i64::try_from(c.iter().fold(0, |n, &x| n << 8 | u64::from(x)))?,
+            (None, None) => n.try_into()?,
+        };
+        let tipo = if qcow2 { "qcow2" } else { "raw" };
+        let x = xml(nombre, "bytes", tam, tipo, &permisos, "");
+        self.en_obra(nombre, escrita, esperar, || {
+            self.pozo.crear(&x, None)?;
+            // A partir de aquí el volumen es nuestro: si algo falla, se quita.
+            self.volcar(nombre, datos, (b, n))
+                .and_then(|largo| self.reconocer(nombre, base, largo).map(|()| largo))
+                .and_then(comprobar)
+                .map_err(|e| {
+                    if self.quitar(&mut cerrar(&self.capas), nombre) {
+                        return e;
+                    }
+                    format!("{e} Ha quedado a medias {nombre}.").into()
+                })
+        })
+    }
+    /// Si no se puede, el disco no vuelve a contar hasta que `borrar_disco` lo consiga.
+    fn quitar(&self, obras: &mut Obras, nombre: &str) -> bool {
+        let bien = self.pozo.borrar(nombre).is_ok();
+        if let Some(o) = obras.get_mut(nombre).filter(|_| !bien) {
+            o.fase = Fase::Roto;
+        }
+        bien
+    }
+    fn volcar(
+        &self,
+        nombre: &str,
+        datos: &mut dyn Read,
+        (mut b, mut n): (Vec<u8>, usize),
+    ) -> Res<i64> {
+        let mut cauce = Cauce(Some(self.pozo.subir(nombre)?));
+        let mut largo = 0;
+        while n > 0 {
+            let flujo = cauce.flujo()?;
+            let mut dato = &b[..n];
+            // El disco recién creado ya tiene escrita su cabecera: ahí los ceros también se mandan.
+            if largo > CABECERA && dato.iter().all(|x| *x == 0) {
+                flujo.hueco(n)?;
+                dato = &[];
+            }
+            while !dato.is_empty() {
+                match flujo.mandar(dato)? {
+                    0 => return Err("El almacén no admite más datos.".into()),
+                    x => dato = dato.get(x..).ok_or("Respuesta del almacén no válida.")?,
+                }
+            }
+            largo += n as u64;
+            n = llenar(datos, &mut b)?;
+        }
+        cauce.acabar()?;
+        Ok(largo.try_into()?)
+    }
+    fn reconocer(&self, nombre: &str, base: Option<&str>, largo: i64) -> Res<()> {
+        let inicio = Instant::now();
+        loop {
+            let _ = self.pozo.refrescar(); // lo rechaza mientras se copia una plantilla
+            let x = self.ficha(nombre)?;
+            if x.base() == base && x.largo >= largo {
+                return Ok(());
+            }
+            if inicio.elapsed() > self.plazo {
+                return Err(format!("{nombre} no ha quedado como se esperaba.").into());
+            }
+            std::thread::sleep(Duration::from_millis(300).min(self.plazo));
+        }
+    }
+    /// Copia exacta, byte a byte, de un disco parado: conserva su base. Clonar no sirve: metería también la base entera.
+    pub fn copiar_capa(&self, origen: &str, nuevo: &str) -> Res<()> {
+        let antes = self.ficha(origen)?;
+        let sello = antes.sello()?;
+        let mut datos = self.leer_disco(origen)?;
+        let como = (Some(antes.capacidad), false, false);
+        self.guardar(nuevo, &mut datos, antes.base(), como, |largo| {
+            if self.ficha(origen)?.sello()? != sello || largo < antes.largo {
+                return Err("El disco ha cambiado mientras se copiaba.".into());
+            }
+            Ok(())
+        })
+    }
+    /// Guarda entero un disco de una copia. No cuenta como disco del almacén hasta `incorporar`.
+    pub fn recibir(&self, nombre: &str, datos: &mut dyn Read, base: Option<&str>) -> Res<()> {
+        // Lo que abren varias máquinas a la vez lleva los permisos de las plantillas.
+        let comun = nombre.contains("-plantilla-") || es_medio(nombre);
+        let propio = nombre.starts_with(&format!("{}-", self.prefijo));
+        let como = (None, base.is_none() && comun || !propio, true);
+        self.guardar(nombre, datos, base, como, |_| Ok(()))
+    }
+    pub fn incorporar(&self, nombre: &str, capacidad: i64, base: Option<&str>) -> Res<()> {
+        let mut obras = cerrar(&self.capas);
+        let x = self.ficha(nombre)?;
+        if !obras.get(nombre).is_some_and(|o| o.fase == Fase::Entero)
+            || (x.capacidad, x.base()) != (capacidad, base)
+            || base.is_some_and(|b| obras.contains_key(b))
+            || base.is_some()
+                && !self
+                    .pozo
+                    .nombres()?
+                    .iter()
+                    .any(|n| Some(n.as_str()) == base)
+        {
+            return Err("Revisa el disco nuevo y su base.".into());
+        }
+        obras.remove(nombre);
+        Ok(())
+    }
+    /// Quita lo recibido que no se ha llegado a incorporar. Un disco del almacén no se toca.
+    pub fn descartar(&self, nombre: &str) {
+        let mut obras = cerrar(&self.capas);
+        let entero = obras.get(nombre).is_some_and(|o| o.fase == Fase::Entero);
+        // Si no se puede, sigue apuntado en «sobrantes» y se borrará desde allí.
+        if entero && self.quitar(&mut obras, nombre) {
+            obras.remove(nombre);
+        }
+    }
+}
+
+/// Una orden por línea, en JSON: `["disco_vacio","vdi-uno",20]`. Solo sirve para comparar con Python.
+fn ordenar(a: &Almacen, o: &[Value]) -> Res<Value> {
+    let t = |i: usize| o.get(i).and_then(Value::as_str).ok_or("Falta un texto.");
+    let op = |i: usize| o.get(i).and_then(Value::as_str);
+    let n = |i: usize| o.get(i).and_then(Value::as_i64).ok_or("Falta un número.");
+    let si = |i: usize| o.get(i).and_then(Value::as_bool).unwrap_or(false);
+    let nada = |()| Value::Null;
+    let medida = |m: &Medida| json!({"capacidad":m.capacidad,"ocupado":m.ocupado});
+    Ok(match t(0)? {
+        "ver" => a.pozo.ficha(t(1)?)?.into(),
+        "inventario" => {
+            let vivos = o[1..].iter().filter_map(Value::as_str).map(str::to_owned);
+            let ver =
+                |d: &Disco| json!({"medida":medida(&d.medida),"base":d.base,"en_uso":d.en_uso});
+            let discos = a.inventario(&vivos.collect())?;
+            json!(
+                discos
+                    .iter()
+                    .map(|(n, d)| (n.clone(), ver(d)))
+                    .collect::<BTreeMap<_, _>>()
+            )
+        }
+        "medida" => medida(&a.medida(t(1)?)?),
+        "contenido" => a.contenido(t(1)?)?.map_or(Value::Null, |c| {
+            json!({"capacidad":c.capacidad,"ocupado":c.ocupado,"largo":c.largo,"base":c.base,"sello":c.sello})
+        }),
+        "existe" => a.existe_disco(t(1)?)?.into(),
+        "espacio" => json!(a.espacio()?),
+        "disco_desde" => nada(a.disco_desde(t(1)?, t(2)?, n(3)?)?),
+        "disco_vacio" => nada(a.disco_vacio(t(1)?, n(2)?)?),
+        "copiar_disco" => nada(a.copiar_disco(t(1)?, t(2)?)?),
+        "importar" => nada(a.importar_plantilla(t(1)?, n(2)?)?),
+        "ampliar" => nada(a.ampliar(t(1)?, n(2)?)?),
+        "borrar" => nada(a.borrar_disco(t(1)?, si(2))?),
+        "copiar_capa" => nada(a.copiar_capa(t(1)?, t(2)?)?),
+        "bajar" => {
+            let mut f = File::create_new(t(2)?)?;
+            let mut disco = io::BufReader::with_capacity(TROZO, a.leer_disco(t(1)?)?);
+            io::copy(&mut disco, &mut f)?.into()
+        }
+        "subir" => nada(a.subir(
+            t(1)?,
+            &mut File::open(t(2)?)?,
+            op(3),
+            o.get(4).and_then(Value::as_i64),
+            si(5),
+        )?),
+        "recibir" => nada(a.recibir(t(1)?, &mut File::open(t(2)?)?, op(3))?),
+        "incorporar" => nada(a.incorporar(t(1)?, n(2)?, op(3))?),
+        "descartar" => {
+            a.descartar(t(1)?);
+            Value::Null
+        }
+        _ => return Err("Orden no válida.".into()),
+    })
+}
+fn responder(r: Res<Value>) -> Value {
+    match r {
+        Ok(v) => json!({"bien":v}),
+        Err(e) => match e.downcast_ref::<Fallo>() {
+            Some(f) => json!({"codigo":f.code().to_raw(),"mal":f.message()}),
+            None => json!({"en_uso":e.is::<EnUso>(),"mal":e.to_string()}),
+        },
+    }
+}
+
+/// `pupitre motor discos [uid gid]`: lee las órdenes por la entrada. Los discos solo existen en la memoria de este proceso.
+pub fn diagnostico(args: &[String]) -> Res<()> {
+    let mut a = Almacen::nuevo(super::URI, "default-pool", "vdi");
+    match args {
+        [] => {}
+        [uid, gid] => a.cuentas = Some((uid.parse()?, gid.parse()?)),
+        _ => return Err("Uso: pupitre motor discos [uid gid]".into()),
+    }
+    for linea in io::stdin().lock().lines() {
+        let o: Vec<Value> = serde_json::from_str(&linea?)?;
+        writeln!(io::stdout(), "{}", responder(ordenar(&a, &o)))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod pruebas {
+    //! Un libvirt de mentira sobre una carpeta temporal y `qemu-img`. El de Python está en `tests/almacen_libvirt.py`.
+    use super::*;
+    use std::os::unix::fs::{FileExt, MetadataExt};
+    use std::process::Command;
+    use std::sync::Barrier;
+    use std::thread;
+
+    struct Estado {
+        carpeta: String,
+        /// La base que recuerda libvirt. Lo subido no se mira hasta refrescar.
+        bases: Mutex<BTreeMap<String, String>>,
+        diario: Mutex<Vec<String>>,
+        lecturas: Mutex<Vec<String>>,
+        fallos: Mutex<Value>,
+        /// La primera escritura avisa de que ha llegado y espera permiso para seguir.
+        pausa: Mutex<Option<Arc<Barrier>>>,
+    }
+    #[derive(Clone)]
+    struct Mentira(Arc<Estado>);
+    fn qemu_img(args: &[&str]) -> Res<Vec<u8>> {
+        let r = Command::new("qemu-img").args(args).output()?;
+        if !r.status.success() {
+            return Err(String::from_utf8_lossy(&r.stderr).into_owned().into());
+        }
+        Ok(r.stdout)
+    }
+    impl Mentira {
+        fn nueva(carpeta: &str) -> Self {
+            Self(Arc::new(Estado {
+                carpeta: carpeta.into(),
+                bases: Mutex::default(),
+                diario: Mutex::default(),
+                lecturas: Mutex::default(),
+                fallos: Mutex::new(json!({})),
+                pausa: Mutex::default(),
+            }))
+        }
+        fn ruta(&self, n: &str) -> String {
+            format!("{}/{n}", self.0.carpeta)
+        }
+        fn anotar(&self, que: String) {
+            cerrar(&self.0.diario).push(que);
+        }
+        fn fallo(&self, k: &str) -> Option<u64> {
+            cerrar(&self.0.fallos)[k].as_u64()
+        }
+        fn fallar(&self, v: Value) {
+            *cerrar(&self.0.fallos) = v;
+        }
+        fn almacen(&self) -> Almacen {
+            let mut a = Almacen::sobre(Arc::new(self.clone()), "vdi", Some((7, 8)));
+            a.plazo = Duration::from_millis(100);
+            a
+        }
+    }
+    impl Pozo for Mentira {
+        fn xml(&self) -> Res<String> {
+            let c = escapar(&self.0.carpeta);
+            Ok(format!("<pool><target><path>{c}</path></target></pool>"))
+        }
+        fn nombres(&self) -> Res<Vec<String>> {
+            let l = std::fs::read_dir(&self.0.carpeta)?;
+            l.map(|x| Ok(x?.file_name().into_string().map_err(|_| "Nombre raro.")?))
+                .collect()
+        }
+        fn fichas(&self) -> Res<Vec<String>> {
+            self.nombres()?.iter().map(|n| self.ficha(n)).collect()
+        }
+        fn ficha(&self, n: &str) -> Res<String> {
+            if cerrar(&self.0.fallos)["ilegible"] == n {
+                return Err("mentira: ilegible".into());
+            }
+            let f = File::open(self.ruta(n)).map_err(|_| "mentira: no está")?;
+            let (m, mut c) = (f.metadata()?, [0; 32]);
+            let leido = f.read_at(&mut c, 0)?;
+            let qcow2 = leido == 32 && c.starts_with(b"QFI\xfb");
+            let tam = if qcow2 {
+                u64::from_be_bytes(c[24..].try_into()?)
+            } else {
+                m.len()
+            };
+            let base = cerrar(&self.0.bases).get(n).map_or(String::new(), |b| {
+                format!("<backingStore><path>{}</path></backingStore>", escapar(b))
+            });
+            let largo = m.len() - self.fallo("encoge").unwrap_or(0);
+            Ok(format!(
+                "<volume><name>{}</name><capacity unit='bytes'>{tam}</capacity><allocation unit='bytes'>{}</allocation>\
+                 <physical unit='bytes'>{largo}</physical><target><path>{}</path><timestamps><mtime>{}.{:09}</mtime>\
+                 <ctime>{}.{:09}</ctime></timestamps></target>{base}</volume>",
+                escapar(n),
+                m.blocks() * 512,
+                escapar(&self.ruta(n)),
+                m.mtime(),
+                m.mtime_nsec(),
+                m.ctime(),
+                m.ctime_nsec()
+            ))
+        }
+        fn crear(&self, xml: &str, de: Option<&str>) -> Res<()> {
+            self.anotar(format!("crear {xml} {}", de.unwrap_or("-")));
+            let x = Element::parse(xml.as_bytes())?;
+            let nombre = texto(&x, "name").ok_or("Sin nombre.")?;
+            let ruta = self.ruta(&nombre);
+            if std::fs::exists(&ruta)? {
+                return Err("mentira: ya existe".into());
+            }
+            let tipo = &x
+                .get_child("target")
+                .and_then(|t| t.get_child("format"))
+                .ok_or("Sin tipo.")?
+                .attributes["type"];
+            if let Some(o) = de {
+                qemu_img(&["convert", "-O", tipo, &self.ruta(o), &ruta])?;
+                return Ok(());
+            }
+            let gib = x
+                .get_child("capacity")
+                .is_some_and(|c| c.attributes["unit"] == "GiB");
+            let tam = texto(&x, "capacity").ok_or("Sin tamaño.")? + if gib { "G" } else { "" };
+            let base = texto(&x, "backingStore/path");
+            if tipo == "raw" {
+                // Como libvirt, a su medida justa: qemu-img redondea a sectores.
+                return Ok(File::create_new(ruta)?.set_len(tam.parse()?)?);
+            }
+            let mut o = vec!["create", "-q", "-f", tipo];
+            if let Some(b) = &base {
+                o.extend(["-F", "qcow2", "-b", b]);
+                cerrar(&self.0.bases).insert(nombre, b.clone());
+            }
+            o.extend([ruta.as_str(), &tam]);
+            qemu_img(&o)?;
+            Ok(())
+        }
+        fn borrar(&self, n: &str) -> Res<()> {
+            self.anotar(format!("borrar {n}"));
+            if self.fallo("no_borra").is_some() {
+                return Err("mentira: no se borra".into());
+            }
+            cerrar(&self.0.bases).remove(n);
+            Ok(std::fs::remove_file(self.ruta(n))?)
+        }
+        fn ampliar(&self, n: &str, bytes: u64) -> Res<()> {
+            self.anotar(format!("ampliar {n} {bytes}"));
+            qemu_img(&[
+                "resize",
+                "-q",
+                "-f",
+                "qcow2",
+                &self.ruta(n),
+                &bytes.to_string(),
+            ])?;
+            Ok(())
+        }
+        fn refrescar(&self) -> Res<()> {
+            self.anotar("refrescar".into());
+            if let Some(n) = self.fallo("rechaza").filter(|n| *n > 0) {
+                cerrar(&self.0.fallos)["rechaza"] = json!(n - 1);
+                return Err("mentira: ocupado".into());
+            }
+            let mut bases = BTreeMap::new();
+            for n in self.nombres()? {
+                let v: Value = serde_json::from_slice(&qemu_img(&[
+                    "info",
+                    "-U",
+                    "--output=json",
+                    &self.ruta(&n),
+                ])?)?;
+                if let Some(b) = v["full-backing-filename"].as_str() {
+                    bases.insert(n, b.to_owned());
+                }
+            }
+            if self.fallo("sin_base").is_none() {
+                *cerrar(&self.0.bases) = bases;
+            }
+            Ok(())
+        }
+        fn bajar(&self, n: &str) -> Res<Box<dyn Flujo>> {
+            self.abrir(n, false)
+        }
+        fn subir(&self, n: &str) -> Res<Box<dyn Flujo>> {
+            self.anotar(format!("subir {n}"));
+            self.abrir(n, true)
+        }
+    }
+    struct Corriente {
+        m: Mentira,
+        f: File,
+        por: u64,
+        sube: bool,
+    }
+    impl Mentira {
+        fn abrir(&self, n: &str, sube: bool) -> Res<Box<dyn Flujo>> {
+            let f = File::options().read(true).write(true).open(self.ruta(n));
+            let f = f.map_err(|_| "mentira: no está")?;
+            let m = self.clone();
+            Ok(Box::new(Corriente { m, f, por: 0, sube }))
+        }
+    }
+    impl Corriente {
+        fn anotar(&self, que: String) {
+            let e = &self.m.0;
+            cerrar(if self.sube { &e.diario } else { &e.lecturas }).push(que);
+        }
+    }
+    impl Flujo for Corriente {
+        fn recibir(&mut self, b: &mut [u8]) -> Res<usize> {
+            if self.m.fallo("corte_bajada").is_some_and(|n| self.por >= n) {
+                return Err("mentira: corte al bajar".into());
+            }
+            if self.por > 0 && self.m.fallo("cambia").is_some() {
+                // Una máquina escribe en su último bloque sin cambiar el tamaño.
+                let fin = self.f.metadata()?.len() - 1;
+                self.f.write_at(b"\x99", fin)?;
+            }
+            let n = self.f.read_at(b, self.por)?;
+            self.por += n as u64;
+            Ok(n)
+        }
+        fn mandar(&mut self, b: &[u8]) -> Res<usize> {
+            let pausa = cerrar(&self.m.0.pausa).take();
+            if let Some(p) = pausa {
+                p.wait();
+                p.wait();
+            }
+            self.anotar(format!("manda {}", b.len()));
+            if self.m.fallo("corte_subida").is_some_and(|n| self.por >= n) {
+                return Err("mentira: corte al subir".into());
+            }
+            let n = b
+                .len()
+                .min(self.m.fallo("parte").unwrap_or(u64::MAX) as usize);
+            self.f.write_all_at(&b[..n], self.por)?;
+            self.por += n as u64;
+            Ok(n)
+        }
+        fn hueco(&mut self, n: usize) -> Res<()> {
+            self.anotar(format!("hueco {n}"));
+            self.por += n as u64;
+            if self.f.metadata()?.len() < self.por {
+                self.f.set_len(self.por)?;
+            }
+            Ok(())
+        }
+        fn acabar(self: Box<Self>) -> Res<()> {
+            self.anotar("acabar".into());
+            let k = if self.sube {
+                "no_acaba_subida"
+            } else {
+                "no_acaba_bajada"
+            };
+            match self.m.fallo(k) {
+                Some(_) => Err("mentira: no acaba".into()),
+                None => Ok(()),
+            }
+        }
+        fn abortar(self: Box<Self>) {
+            self.anotar("abortar".into());
+        }
+    }
+
+    /// Lo arranca `tests/almacen_libvirt.py` con las mismas órdenes que da a `vdi/motor.py`.
+    #[test]
+    #[ignore = "Lo llama la comparación con Python."]
+    fn piloto() -> Res<()> {
+        let g: Value = serde_json::from_slice(&std::fs::read(std::env::var("PUPITRE_GUION")?)?)?;
+        let m = Mentira::nueva(g["carpeta"].as_str().ok_or("Falta la carpeta.")?);
+        m.refrescar()?;
+        cerrar(&m.0.diario).clear();
+        let mut a = m.almacen();
+        let mut salida = Vec::new();
+        for o in g["ordenes"].as_array().ok_or("Faltan las órdenes.")? {
+            let o = o.as_array().ok_or("Orden no válida.")?;
+            if o[0] == "fallos" {
+                a.plazo = Duration::from_millis(o[1]["plazo"].as_u64().unwrap_or(100));
+                m.fallar(o[1].clone());
+                continue;
+            }
+            let r = responder(ordenar(&a, o));
+            let diario = std::mem::take(&mut *cerrar(&m.0.diario));
+            let lecturas = std::mem::take(&mut *cerrar(&m.0.lecturas));
+            salida.push(json!({"r":r,"diario":diario,"lecturas":lecturas,"nombres":m.nombres()?}));
+        }
+        Ok(std::fs::write(
+            std::env::var("PUPITRE_SALIDA")?,
+            json!(salida).to_string(),
+        )?)
+    }
+    #[test]
+    fn comparar_contenido_con_python() -> Res<()> {
+        let r = Command::new("python3")
+            .args(["-B", "tests/almacen_libvirt.py", "mentira"])
+            .arg(std::env::current_exe()?)
+            .status()?;
+        assert!(r.success());
+        Ok(())
+    }
+
+    fn preparar() -> Res<(tempfile::TempDir, Mentira, Almacen)> {
+        let t = tempfile::tempdir()?;
+        let m = Mentira::nueva(t.path().to_str().ok_or("Ruta rara.")?);
+        let a = m.almacen();
+        a.disco_vacio("vdi-plantilla-a", 1)?;
+        a.disco_desde("vdi-plantilla-a", "vdi-uno", 0)?;
+        // Más de un trozo, con ceros y datos detrás.
+        let f = File::options().write(true).open(m.ruta("vdi-uno"))?;
+        f.write_all_at(&[0x5a; 4096], 3 << 20)?;
+        cerrar(&m.0.diario).clear();
+        Ok((t, m, a))
+    }
+    fn iguales(m: &Mentira, a: &str, b: &str) -> Res<bool> {
+        Ok(std::fs::read(m.ruta(a))? == std::fs::read(m.ruta(b))?)
+    }
+    fn en_uso<T>(r: Res<T>) -> bool {
+        r.is_err_and(|e| e.is::<EnUso>())
+    }
+
+    #[test]
+    fn una_copia_larga_no_bloquea() -> Res<()> {
+        let (_t, m, a) = preparar()?;
+        a.disco_vacio("vdi-otro", 1)?;
+        let p = Arc::new(Barrier::new(2));
+        *cerrar(&m.0.pausa) = Some(p.clone());
+        thread::scope(|s| {
+            let copia = s.spawn(|| a.copiar_capa("vdi-uno", "vdi-copia"));
+            p.wait();
+            // Si algo de aquí esperase a la copia, la prueba no acabaría: se limita la espera.
+            let (tx, rx) = std::sync::mpsc::channel();
+            let b = a.clone();
+            thread::spawn(move || {
+                let hacer = || -> Res<()> {
+                    b.disco_vacio("vdi-nuevo", 1)?;
+                    b.disco_desde("vdi-plantilla-a", "vdi-dos", 0)?;
+                    b.borrar_disco("vdi-otro", false)?;
+                    b.copiar_capa("vdi-uno", "vdi-copia-2")?;
+                    // A medias no existe, no se usa, no se borra y no se escribe dos veces.
+                    assert!(!b.existe_disco("vdi-copia")?);
+                    assert!(!b.inventario(&BTreeSet::new())?.contains_key("vdi-copia"));
+                    assert!(en_uso(b.disco_desde("vdi-copia", "vdi-x", 0)));
+                    assert!(en_uso(b.disco_desde("vdi-plantilla-a", "vdi-copia", 0)));
+                    assert!(en_uso(b.disco_vacio("vdi-copia", 1)));
+                    assert!(en_uso(b.copiar_disco("vdi-copia", "vdi-x")));
+                    assert!(en_uso(b.copiar_capa("vdi-uno", "vdi-copia")));
+                    assert!(en_uso(b.leer_disco("vdi-copia")));
+                    assert!(en_uso(b.borrar_disco("vdi-copia", false)));
+                    b.descartar("vdi-copia");
+                    // Libvirt aún no ve la base de la copia, pero ya cuenta.
+                    for n in ["vdi-uno", "vdi-dos", "vdi-copia-2"] {
+                        b.borrar_disco(n, false)?;
+                    }
+                    assert!(en_uso(b.borrar_disco("vdi-plantilla-a", false)));
+                    Ok(())
+                };
+                let _ = tx.send(hacer().map_err(|e| e.to_string()));
+            });
+            let r = rx.recv_timeout(Duration::from_secs(20));
+            p.wait();
+            r??;
+            // El origen se ha borrado entretanto: la copia tampoco vale.
+            assert!(copia.join().map_err(|_| "La copia ha fallado.")?.is_err());
+            Ok::<_, Error>(())
+        })?;
+        assert!(!m.nombres()?.contains(&"vdi-copia".to_owned()));
+        a.borrar_disco("vdi-plantilla-a", false)
+    }
+    #[test]
+    fn varias_copias_a_la_vez() -> Res<()> {
+        let (_t, m, a) = preparar()?;
+        thread::scope(|s| {
+            let copias: Vec<_> = ["vdi-c1", "vdi-c2", "vdi-c3"]
+                .map(|n| s.spawn(|| a.copiar_capa("vdi-uno", n)))
+                .into();
+            copias
+                .into_iter()
+                .try_for_each(|h| h.join().map_err(|_| "Ha fallado.")?)
+        })?;
+        for n in ["vdi-c1", "vdi-c2", "vdi-c3"] {
+            assert!(iguales(&m, "vdi-uno", n)?);
+            assert_eq!(
+                a.contenido(n)?.and_then(|c| c.base).as_deref(),
+                Some("vdi-plantilla-a")
+            );
+        }
+        // Mismo destino a la vez: solo gana una, y la que pierde no se lleva por delante el disco.
+        let bien = thread::scope(|s| {
+            let c = [0; 4].map(|_| s.spawn(|| a.copiar_capa("vdi-uno", "vdi-c4").is_ok()));
+            c.into_iter()
+                .filter_map(|h| h.join().ok())
+                .filter(|x| *x)
+                .count()
+        });
+        assert_eq!(bien, 1);
+        assert!(iguales(&m, "vdi-uno", "vdi-c4")?);
+        Ok(())
+    }
+    #[test]
+    fn recibir_incorporar_y_descartar() -> Res<()> {
+        let (_t, m, a) = preparar()?;
+        let base = Some("vdi-plantilla-a");
+        let recibir = |n: &str, b| a.recibir(n, &mut File::open(m.ruta("vdi-uno"))?, b);
+        assert!(recibir("vdi-r", None).is_err());
+        assert!(recibir("vdi-r", Some("vdi-otra")).is_err());
+        assert!(a.recibir("vdi-r", &mut io::empty(), None).is_err());
+        assert!(
+            cerrar(&m.0.diario).is_empty(),
+            "no se crea nada antes de mirar la cabecera"
+        );
+        recibir("vdi-r", base)?;
+        assert!(!a.existe_disco("vdi-r")?);
+        assert!(en_uso(a.borrar_disco("vdi-r", false)));
+        assert!(en_uso(recibir("vdi-r", base)));
+        assert!(a.incorporar("vdi-r", 2 * GIB, base).is_err());
+        assert!(a.incorporar("vdi-r", GIB, None).is_err());
+        assert!(a.incorporar("vdi-uno", GIB, base).is_err());
+        a.descartar("vdi-uno");
+        assert!(a.existe_disco("vdi-uno")?);
+        a.descartar("vdi-r");
+        assert!(!m.nombres()?.contains(&"vdi-r".to_owned()));
+        recibir("vdi-r", base)?;
+        // Una réplica del motor ve lo mismo.
+        a.clone().incorporar("vdi-r", GIB, base)?;
+        a.descartar("vdi-r");
+        assert!(a.existe_disco("vdi-r")? && iguales(&m, "vdi-uno", "vdi-r")?);
+        assert!(recibir("vdi-r", base).is_err());
+        assert!(
+            iguales(&m, "vdi-uno", "vdi-r")?,
+            "el que ya estaba no se toca"
+        );
+        // Si no se puede quitar, se dice.
+        m.fallar(json!({"no_acaba_subida":1,"no_borra":1}));
+        let e = recibir("vdi-s", base).unwrap_err().to_string();
+        assert!(
+            e.contains("no acaba") && e.contains("Ha quedado a medias vdi-s."),
+            "{e}"
+        );
+        assert!(a.borrar_disco("vdi-s", false).is_err());
+        m.fallar(json!({"no_borra":1}));
+        recibir("vdi-t", base)?;
+        a.descartar("vdi-t");
+        m.fallar(json!({}));
+        for n in ["vdi-s", "vdi-t"] {
+            assert!(m.nombres()?.contains(&n.to_owned()));
+            assert!(!a.existe_disco(n)?, "un disco a medias no existe");
+            assert!(en_uso(recibir(n, base)) && en_uso(a.disco_vacio(n, 1)));
+            a.borrar_disco(n, false)?;
+            assert!(!m.nombres()?.contains(&n.to_owned()));
+            a.disco_vacio(n, 1)?;
+            assert!(a.existe_disco(n)?);
+        }
+        Ok(())
+    }
+    #[test]
+    fn permisos_y_tipo_de_lo_recibido() -> Res<()> {
+        let (_t, m, mut a) = preparar()?;
+        let (vacio, capa) = (
+            std::fs::read(m.ruta("vdi-plantilla-a"))?,
+            std::fs::read(m.ruta("vdi-uno"))?,
+        );
+        let base = Some("vdi-plantilla-a");
+        for (n, datos, b, modo, tipo) in [
+            ("vdi-plantilla-b", &vacio, None, "0400", "qcow2"),
+            ("vdi-dos", &vacio, None, "0600", "qcow2"),
+            ("base-debian", &vacio, None, "0400", "qcow2"),
+            ("vdi-plantilla-c", &capa, base, "0600", "qcow2"),
+            // Un medio nunca depende de otro disco, aunque su contenido lo diga.
+            ("vdi-medio-a", &capa, None, "0400", "raw"),
+        ] {
+            cerrar(&m.0.diario).clear();
+            a.recibir(n, &mut &datos[..], b)?;
+            let d = cerrar(&m.0.diario)[0].clone();
+            assert!(
+                d.contains(modo) && d.contains(&format!("type='{tipo}'")),
+                "{d}"
+            );
+            assert_eq!(&std::fs::read(m.ruta(n))?, datos);
+        }
+        a.cuentas = None;
+        assert!(a.recibir("vdi-plantilla-d", &mut &vacio[..], None).is_err());
+        assert!(!m.nombres()?.contains(&"vdi-plantilla-d".to_owned()));
+        Ok(())
+    }
+    #[test]
+    fn leer_a_medias_no_parece_un_final() -> Res<()> {
+        let (_t, m, a) = preparar()?;
+        for f in [
+            json!({"corte_bajada":300_000}),
+            json!({"no_acaba_bajada":1}),
+        ] {
+            m.fallar(f);
+            let mut l = a.leer_disco("vdi-uno")?;
+            assert!(io::copy(&mut l, &mut io::sink()).is_err());
+            assert!(l.read(&mut [0; 9]).is_err());
+        }
+        m.fallar(json!({}));
+        cerrar(&m.0.lecturas).clear();
+        let mut l = a.leer_disco("vdi-uno")?;
+        assert_eq!(l.read(&mut [])?, 0);
+        assert_eq!(l.read(&mut [0; 9])?, 9);
+        drop(l);
+        assert_eq!(*cerrar(&m.0.lecturas), ["abortar"]);
+        cerrar(&m.0.lecturas).clear();
+        let mut l = a.leer_disco("vdi-uno")?;
+        io::copy(&mut l, &mut io::sink())?;
+        assert_eq!(l.read(&mut [0; 9])?, 0);
+        drop(l);
+        assert_eq!(*cerrar(&m.0.lecturas), ["acabar"]);
+        Ok(())
+    }
+    #[test]
+    fn sin_ver_todos_los_discos_no_se_borra() -> Res<()> {
+        let (_t, m, a) = preparar()?;
+        m.fallar(json!({"ilegible":"vdi-uno"}));
+        assert!(a.borrar_disco("vdi-plantilla-a", false).is_err());
+        assert!(a.inventario(&BTreeSet::new()).is_err());
+        assert!(m.nombres()?.contains(&"vdi-plantilla-a".to_owned()));
+        Ok(())
+    }
+}

@@ -1,4 +1,5 @@
 //! Diagnóstico local. Nunca se usa la conexión predeterminada del equipo.
+mod almacen;
 mod libvirt;
 use super::Error;
 use serde_json::{Value, json};
@@ -143,11 +144,16 @@ fn consultar_estado(
 }
 
 pub fn consultar(args: Vec<String>) -> Result<(), Error> {
+    if let [orden, resto @ ..] = args.as_slice()
+        && orden == "discos"
+    {
+        return almacen::diagnostico(resto);
+    }
     let segundos = match args.as_slice() {
         [] => 0,
         [s] => s.parse::<u16>()?,
         [op, _] if op == "pantalla" => 0,
-        _ => return Err("Uso: pupitre motor [segundos] o pupitre motor pantalla UUID".into()),
+        _ => return Err("Uso: pupitre motor [segundos], pupitre motor pantalla UUID o pupitre motor discos [uid gid]".into()),
     };
     let prefijo = std::env::var("VDI_PREFIJO").unwrap_or_else(|_| "vdi".into());
     libvirt::preparar()?;

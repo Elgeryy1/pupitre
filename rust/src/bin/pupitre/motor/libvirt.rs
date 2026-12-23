@@ -4,7 +4,7 @@ use super::{Aviso, Datos, Error};
 use std::ffi::{CStr, c_void};
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::{ptr, sync::mpsc};
-use virt::{connect::Connect, domain::Domain, error::Error as Fallo, sys};
+use virt::{connect::Connect, domain::Domain, error::Error as Fallo, stream::Stream, sys};
 
 fn comprobar(n: i32) -> Result<i32, Fallo> {
     if n < 0 {
@@ -32,6 +32,13 @@ pub fn pantalla(d: &Domain, indice: u32) -> Result<OwnedFd, Error> {
     let fd = d.open_graphics_fd(indice, sys::VIR_DOMAIN_OPEN_GRAPHICS_SKIPAUTH)?;
     // Libvirt entrega un descriptor nuevo. Solo OwnedFd lo cierra.
     Ok(unsafe { OwnedFd::from_raw_fd(fd.try_into()?) })
+}
+
+/// Avanza sin mandar los ceros. El paquete `virt` no ofrece esta llamada.
+pub fn hueco(s: &Stream, largo: i64) -> Result<(), Fallo> {
+    // El flujo vive durante la llamada y C no guarda nada.
+    unsafe { comprobar(sys::virStreamSendHole(s.as_ptr(), largo, 0))? };
+    Ok(())
 }
 
 // El callback y las estadísticas prestan el dominio. Tomamos una referencia

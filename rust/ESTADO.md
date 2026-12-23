@@ -157,6 +157,7 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 |---|---|
 | Acceso externo (OIDC, LDAP y SAML) | En marcha, `solo/` |
 | Entradas web, RDP y SSH | En marcha, `solo/` y `tunel/` |
+| Máquinas y agente con libvirt | En marcha, `motor/` |
 
 **Unida con las otras dos ramas.** Incluye `t/rust` hasta `139750c` y `g/rust-solo` hasta `36506fe`. En total atiende 239 de 346 rutas.
 
@@ -184,6 +185,7 @@ Esta tabla solo tiene lo hecho por Claude de Gerard.
 | [Repartir y recoger tareas](tests/reparto_solo.py) | 0 | Órdenes al agente, su orden, contenidos, tablas y avisos iguales que en Python. Guiones de sh ejecutados de verdad y los de PowerShell imitados. Nombres hostiles, respuestas atrasadas, topes, cuatro copias a la vez y, solo en Rust, apagar, restaurar, cambiar de dueño, eliminar y caída del portal a mitad | Canal de libvirt (`Canal` en `solo/invitado.rs`) y prueba real con Linux y Windows. Sin la carpeta `agentes`, lo pedido queda en espera |
 | [Cuentas desactivadas](tests/horarios_solo.py) | 0 | Lo que tengan en marcha se para solo, igual que en Python. Lo demás sigue | Prueba con máquinas reales |
 | [Clase, recursos y almacenaje en `GET /api/estado`](tests/estado_partes.py) | 0 | Respuesta entera de diez personas con los cuatro roles, codocencia, otra categoría, examen, «ver como», sin sesión y HEAD, más tres tandas aleatorias de 90 órdenes. También con clave de API. Trece errores de alcance metidos a propósito, todos detectados | `en_uso` y medir el almacén real antes de coger el estado, cuando haya consolas y libvirt |
+| [Discos con libvirt](src/bin/pupitre/motor/almacen.rs) | 0 | Inventario, medida, crear, copiar, ampliar, leer, recibir y borrar con la API de volúmenes. [Comparados con Python](tests/almacen_libvirt.py) sobre `test:///default` y, el contenido, con discos qcow2 de verdad en una carpeta. Copias largas y simultáneas, fallos a medias y permisos. No borra una base en uso ni nada si no puede leer algún disco | Conectarlo al portal y probarlo con un almacén y un libvirt reales |
 
 En `solo`, la limpieza de reservas y recados caducados va con la revisión de bajas, cada 30 segundos. Los horarios y el fin de las reservas se miran cada 5 segundos en `solo/horarios.rs`, que incluye también los festivos.
 

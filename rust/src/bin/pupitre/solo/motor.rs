@@ -40,7 +40,7 @@ pub struct Contenido {
     pub sello: String,
 }
 /// Nombre de la base que lleva escrita la cabecera de un qcow2.
-fn base_escrita(primero: &[u8]) -> Option<String> {
+pub(crate) fn base_escrita(primero: &[u8]) -> Option<String> {
     let numero = |r: std::ops::Range<usize>| {
         primero
             .get(r)
