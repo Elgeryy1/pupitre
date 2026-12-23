@@ -1,6 +1,7 @@
 """El parche se aplica solo a una copia temporal. Redes abre y vigila ambos procesos."""
 import importlib.util
 import os
+import random
 from pathlib import Path
 import shutil
 import socket
@@ -21,6 +22,8 @@ with tempfile.TemporaryDirectory(dir=rust/"target") as carpeta:
     spec = importlib.util.spec_from_file_location("vdi.redes_prueba", copia/"redes.py")
     redes = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(redes)
+    # Otra prueba a la vez cogería el mismo primer puerto libre justo al reiniciar el proceso
+    redes.PUERTOS = random.sample(redes.PUERTOS, 100)
     os.environ["PYTHONPATH"] = str(rust.parent)
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     a = Almacen(":memory:")
