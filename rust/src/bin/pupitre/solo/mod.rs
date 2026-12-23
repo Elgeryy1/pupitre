@@ -71,6 +71,7 @@ mod reparto_externo;
 mod reservas;
 mod retirar_categoria;
 mod saml_metadatos;
+mod saml_peticion;
 mod secretos;
 mod suplencias;
 mod temporales;

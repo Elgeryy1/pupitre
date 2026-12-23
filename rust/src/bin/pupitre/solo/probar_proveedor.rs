@@ -44,8 +44,38 @@ impl PortalSolo {
         match proveedor.tipo.as_str() {
             "oidc" | "google" => self.probar_oidc(huella, id, proveedor),
             "ldap" => self.probar_ldap(huella, id, proveedor, &datos),
+            "saml" => self.probar_saml(id, proveedor),
             _ => Ok(pendiente()),
         }
+    }
+
+    fn probar_saml(&self, id: &str, proveedor: Proveedor) -> Result<Respuesta, Error> {
+        let estado = self.estado()?;
+        let bd = &estado.bd.0;
+        if guardar_proveedor::anterior(bd, id)?.as_ref() != Some(&proveedor) {
+            return Ok(proveedor_cambiado());
+        }
+        let direccion = sesion::ajuste(bd, "direccion")?;
+        let Some(base) = direccion.as_str().filter(|s| !s.is_empty()) else {
+            return Ok(error(
+                StatusCode::CONFLICT,
+                "Falta poner la dirección del portal en «Acceso».",
+            ));
+        };
+        let secreto = configuracion_acceso::secreto(bd, &format!("saml:{id}"))?;
+        drop(estado);
+        let cfg = serde_json::from_str(&proveedor.ajustes)?;
+        let vuelta = format!("{base}/api/acceso/saml/{id}");
+        let uri = saml_peticion::ida(&cfg, &vuelta, "prueba", secreto.as_deref())?;
+        let host = uri.host().ok_or("Falta el nombre del proveedor SAML.")?;
+        let host = match host {
+            url::Host::Ipv6(ip) => ip.to_string(),
+            otro => otro.to_string(),
+        };
+        Ok(sesion::json_respuesta(
+            StatusCode::OK,
+            json!({"bien":format!("Configuración correcta. Se entra en {host}.")}),
+        ))
     }
 
     fn probar_ldap(
