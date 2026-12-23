@@ -264,6 +264,8 @@ Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y
 - La práctica exportada lleva los mismos datos con las claves en otro orden.
 - Una corrección mira cada 2 segundos si el escritorio ya está listo. Python se entera al momento.
 
+**Pendiente de otra pieza.** Si un escritorio consta encendido y su máquina no está en marcha, Python lo pasa a apagado en un segundo (`conciliar`) y `solo` lo deja encendido. Por eso `tests/recursos.py` puede fallar con el equipo cargado: su escritorio `f` consta encendido sin máquina, y si la prueba tarda más de un segundo cambia la memoria en uso. Pasa también sin las prácticas.
+
 **Pendiente de otra pieza.** Python apaga cada pocos segundos lo que tenga en marcha una cuenta desactivada (`personas.parar_inactivas`), por ejemplo si se le pasa un escritorio encendido. En `solo` no lo hace nadie todavía.
 - Si se agota el plazo total de una copia de tarea, queda una carpeta `.pupitre-*` en el escritorio.
 
