@@ -56,3 +56,42 @@ pub(super) fn inscripciones(bd: &Connection, p: &Persona, ahora: f64) -> Result<
     }
     Ok(Value::Array(salida))
 }
+
+pub(crate) fn entrada(bd: &Connection) -> Result<Respuesta, Error> {
+    let t = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
+    let mut proveedores = filas(
+        bd,
+        "SELECT id,nombre,tipo FROM proveedores WHERE activo ORDER BY creado,id",
+        [],
+    )?;
+    let local = ajuste(bd, "solo_externos")? != true;
+    let formulario = local || proveedores.iter().any(|v| v["tipo"] == "ldap");
+    proveedores.retain(|v| v["tipo"] != "ldap");
+    let registro: bool = bd.query_row(
+        "SELECT EXISTS(SELECT 1 FROM inscripciones WHERE caduca>? AND usos<maximo)",
+        [t],
+        |r| r.get(0),
+    )?;
+    let mensajes = filas(
+        bd,
+        "SELECT id,titulo,texto,tono,enlace FROM avisos WHERE donde='entrada' AND (desde IS NULL OR desde<=?1) AND (hasta IS NULL OR hasta>?1) ORDER BY id DESC LIMIT 50",
+        [t],
+    )?;
+    let m = ajuste(bd, "mantenimiento")?;
+    let aviso = (m["global"] == true).then(|| {
+        m["texto"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Pupitre está en mantenimiento. Ahora solo entra administración.")
+    });
+    let recuperar = ajuste(bd, "correo")?["servidor"]
+        .as_str()
+        .is_some_and(|s| !s.is_empty())
+        && ajuste(bd, "direccion")?
+            .as_str()
+            .is_some_and(|s| !s.is_empty());
+    Ok(ok(
+        json!({"local":local,"formulario":formulario,"proveedores":proveedores,"registro":registro,
+        "recuperar":recuperar,"mensajes":mensajes,"mantenimiento":aviso,"raiz":false}),
+    ))
+}

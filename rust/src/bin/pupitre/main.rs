@@ -56,7 +56,7 @@ async fn atender(r: Peticion, ip: SocketAddr, p: &Portal) -> Result<Respuesta, I
         return Ok(res);
     }
     let (python, base) = match &p.modo {
-        Modo::Solo(s) => return Ok(s.atender(r).await),
+        Modo::Solo(s) => return Ok(s.atender(r, ip.ip()).await),
         Modo::Delante { python, base } => (*python, base),
     };
     if let Some(base) = base

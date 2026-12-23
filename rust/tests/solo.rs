@@ -1,19 +1,24 @@
 use std::process::Command;
 
-#[test]
-fn portal_sin_python() -> std::io::Result<()> {
+fn probar(archivo: &str) -> std::io::Result<()> {
     let salida = Command::new("python3")
-        .args(["-B", "tests/solo.py", env!("CARGO_BIN_EXE_pupitre")])
+        .args(["-B", archivo, env!("CARGO_BIN_EXE_pupitre")])
         .status()?;
     assert!(salida.success());
     Ok(())
 }
 
 #[test]
+fn portal_sin_python() -> std::io::Result<()> {
+    probar("tests/solo.py")
+}
+
+#[test]
 fn copia_sin_sesiones() -> std::io::Result<()> {
-    let salida = Command::new("python3")
-        .args(["-B", "tests/autonomo.py", env!("CARGO_BIN_EXE_pupitre")])
-        .status()?;
-    assert!(salida.success());
-    Ok(())
+    probar("tests/autonomo.py")
+}
+
+#[test]
+fn entrada_local() -> std::io::Result<()> {
+    probar("tests/entrada.py")
 }

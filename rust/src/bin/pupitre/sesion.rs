@@ -86,7 +86,7 @@ pub async fn atender(r: &Peticion, base: &Path) -> Option<Respuesta> {
         .ok()?
 }
 
-fn ajuste(bd: &Connection, clave: &str) -> Result<Value, Error> {
+pub(super) fn ajuste(bd: &Connection, clave: &str) -> Result<Value, Error> {
     let s: Option<String> = bd
         .query_row("SELECT valor FROM ajustes WHERE clave=?", [clave], |f| {
             f.get(0)
@@ -163,19 +163,24 @@ fn leer(ruta: &Path, huella: &str, consulta: Consulta) -> Result<Option<Respuest
 
 fn bloqueo(bd: &Connection, c: &Cuenta) -> Result<Option<String>, Error> {
     let p = &c.persona;
-    if !c.suplente && p.rol != Rol::Admin {
-        let m = ajuste(bd, "mantenimiento")?;
-        if m["global"] == true
-            || m["categorias"]
-                .as_array()
-                .is_some_and(|l| l.iter().any(|g| g == &p.categoria))
-        {
-            let texto = m["texto"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .unwrap_or("Pupitre está en mantenimiento. Vuelve a intentarlo más tarde.");
-            return Ok(Some(texto.to_owned()));
-        }
+    if c.suplente || p.rol == Rol::Admin {
+        return Ok(None);
+    }
+    mantenimiento(bd, &p.categoria)
+}
+
+pub(super) fn mantenimiento(bd: &Connection, categoria: &str) -> Result<Option<String>, Error> {
+    let m = ajuste(bd, "mantenimiento")?;
+    if m["global"] == true
+        || m["categorias"]
+            .as_array()
+            .is_some_and(|l| l.iter().any(|g| g == categoria))
+    {
+        let texto = m["texto"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Pupitre está en mantenimiento. Vuelve a intentarlo más tarde.");
+        return Ok(Some(texto.to_owned()));
     }
     Ok(None)
 }

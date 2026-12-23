@@ -167,7 +167,7 @@ fn propia(x: &Value) -> bool {
     x.as_object().is_some_and(|o| !o.is_empty())
 }
 
-fn politica(bd: &Connection, c: &str, rol: Option<&str>) -> Result<Value, Error> {
+pub(crate) fn politica(bd: &Connection, c: &str, rol: Option<&str>) -> Result<Value, Error> {
     let mut x = json!({"largo":10,"minuscula":0,"mayuscula":0,"numero":0,"simbolo":0,"sin_usuario":true,"dias":0,"ultimas":0});
     let mut ajustes = ajuste(bd, &format!("politica:{c}"))?;
     if let Some(rol) = rol {

@@ -2,12 +2,13 @@ use super::*;
 use pupitre::{limites, permisos};
 use rusqlite::{Params, params_from_iter, types::ValueRef};
 mod acceso;
+pub(crate) use acceso::entrada;
 mod clase;
 mod cuotas;
 mod entregas;
 mod historial;
 mod personas;
-pub(crate) use personas::yo;
+pub(crate) use personas::{politica, yo};
 type Parametros = std::collections::BTreeMap<String, String>;
 fn parametros(uri: &hyper::Uri) -> Option<Parametros> {
     let mut res = Parametros::new();

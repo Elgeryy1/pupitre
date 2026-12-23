@@ -7,6 +7,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from yarl import URL
 
 import aiohttp
 from solo_base import Falso, MARCA, rust, web
@@ -47,14 +48,32 @@ async def consumir(respuesta):
     await respuesta.read()
 
 
+class Cliente:
+    def __init__(self, sesion):
+        self.session = sesion
+        self.get = sesion.get
+        self.request = sesion.request
+
+
 class Autonomo(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         raiz = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.dir, self.rutas = await preparar(raiz)
         self.base = await self.enterAsyncContext(rust(self.dir))
-        self.admin = await self.enterAsyncContext(aiohttp.ClientSession(
-            base_url=self.base, raise_for_status=consumir, headers={"Origin": self.base}, cookie_jar=aiohttp.CookieJar(unsafe=True)))
+        self.srv = self
+        self.admin = await self.cliente()
 
+    def make_url(self, ruta):
+        return URL(self.base + ruta)
+
+    async def cliente(self):
+        return Cliente(await self.enterAsyncContext(aiohttp.ClientSession(
+            base_url=self.base, raise_for_status=consumir, cookie_jar=aiohttp.CookieJar(unsafe=True))))
+
+    ped = Caso.ped
+    configurar = Caso.configurar
+    test_primer_acceso = Caso.test_primer_acceso
+    test_freno_y_claves = Caso.test_freno_y_claves
     test_cabeceras_y_estaticos = Caso.test_cabeceras_y_estaticos
 
     test_lo_estatico_se_comprueba_siempre = Reinicio.test_lo_estatico_se_comprueba_siempre
@@ -62,26 +81,27 @@ class Autonomo(unittest.IsolatedAsyncioTestCase):
     async def test_rutas(self):
         pendientes = defaultdict(list)
         atendidas = defaultdict(list)
-        valores = dict(cid="general", rol="docente", pid="1", id="abcdef123456")
+        valores = dict(que="sesion", cid="general", rol="docente", pid="1", id="abcdef123456")
         for parte, (metodo, ruta) in self.rutas:
             camino = re.sub(r"{(\w+)}", lambda m: valores.get(m[1], "1"), ruta)
             async with self.admin.request(metodo, camino, json={} if metodo == "POST" else None,
-                                          allow_redirects=False) as r:
+                                          headers={"Origin": self.base}, allow_redirects=False) as r:
                 self.assertEqual(r.headers["Cache-Control"], "no-store")
                 if r.status == 501:
                     self.assertIn("modo solo", (await r.json())["error"])
                     pendientes[parte].append(f"{metodo} {ruta}")
                 else:
-                    publica = ruta in ("/api/yo", "/api/salir")
-                    self.assertEqual(r.status, 200 if publica else 401, (metodo, ruta))
+                    publica = ruta in ("/api/yo", "/api/salir", "/api/acceso/entrada")
+                    esperado = 403 if ruta == "/api/configurar" else 200 if publica else 401
+                    self.assertEqual(r.status, esperado, (metodo, ruta))
                     atendidas[parte].append(f"{metodo} {ruta}")
         for parte in sorted(pendientes.keys() | atendidas.keys()):
             print(parte, len(atendidas[parte]), "atendidas,", len(pendientes[parte]), "pendientes")
             if "--detalle" in sys.argv:
                 print(*pendientes[parte], sep="\n")
         self.assertIn("POST /api/festivos", atendidas["recursos"])
-        self.assertEqual(set(atendidas["portal"]), {"GET /api/yo", "POST /api/salir"})
-        self.assertEqual(sum(map(len, atendidas.values())), 29)
+        self.assertEqual(set(atendidas["portal"]), {"GET /api/yo", "POST /api/salir", "POST /api/configurar", "POST /api/entrar"})
+        self.assertEqual(sum(map(len, atendidas.values())), 36)
 
 
 if __name__ == "__main__":

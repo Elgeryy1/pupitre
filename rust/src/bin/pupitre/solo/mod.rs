@@ -11,17 +11,24 @@ use std::{
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
+mod acceso;
+mod claves;
+mod entrada;
 mod festivos;
+mod freno;
 pub mod motor;
 use motor::{Motor, Simulado};
 
 struct Estado {
     bd: Escritor,
     motor: Simulado,
+    freno: freno::Freno,
+    instalacion: Option<entrada::Instalacion>,
 }
 pub(super) struct PortalSolo {
     estado: Mutex<Estado>,
     _llave: File,
+    cifrado: tokio::sync::Semaphore,
 }
 
 pub struct Contexto<'a> {
@@ -75,7 +82,7 @@ impl Ruta {
 }
 
 fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
-    festivos::ruta(metodo, camino)
+    festivos::ruta(metodo, camino).or_else(|| acceso::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -155,7 +162,7 @@ impl PortalSolo {
         llave.try_lock().map_err(
             |_| "Ya hay otro portal en marcha con estos datos. Para ese antes de iniciar este.",
         )?;
-        let bd = Escritor::conectar(
+        let mut bd = Escritor::conectar(
             base,
             &[
                 "ajustes",
@@ -164,6 +171,7 @@ impl PortalSolo {
                 "suplencias",
                 "plazos",
                 "accesos",
+                "personas",
             ],
             true,
         )?;
@@ -172,13 +180,32 @@ impl PortalSolo {
                 .query_map([], |r| r.get(0))?
                 .collect::<rusqlite::Result<Vec<String>>>()?;
         let motor = Simulado::nuevo(discos);
+        bd.a_la_vez(|bd| {
+            acceso::retomar(
+                bd,
+                SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64(),
+            )
+        })?;
+        let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;
         Ok(Self {
-            estado: Mutex::new(Estado { bd, motor }),
+            cifrado: tokio::sync::Semaphore::new(2),
+            estado: Mutex::new(Estado {
+                bd,
+                motor,
+                instalacion,
+                freno: Default::default(),
+            }),
             _llave: llave,
         })
     }
 
-    pub(super) async fn atender(self: &Arc<Self>, r: Peticion) -> Respuesta {
+    fn estado(&self) -> Result<std::sync::MutexGuard<'_, Estado>, Error> {
+        self.estado
+            .lock()
+            .map_err(|_| "El portal necesita reiniciarse.".into())
+    }
+
+    pub(super) async fn atender(self: &Arc<Self>, r: Peticion, ip: std::net::IpAddr) -> Respuesta {
         let metodo = r.method().clone();
         let uri = r.uri().clone();
         let Some(api) = uri.path().strip_prefix("/api/") else {
@@ -195,9 +222,13 @@ impl PortalSolo {
             None
         };
         let cambio = ruta(&metodo, &camino);
-        let yo = lectura && api == "yo";
-        let salir = metodo == Method::POST && api == "salir";
-        if !yo && !salir && consulta.is_none() && cambio.is_none()
+        let publica = matches!(
+            (&metodo, api),
+            (&Method::GET | &Method::HEAD, "yo" | "acceso/entrada")
+                | (&Method::POST, "entrar" | "configurar" | "salir")
+        );
+        let seguir = metodo == Method::POST && api == "acceso/sesion/seguir";
+        if !publica && !seguir && consulta.is_none() && cambio.is_none()
             || r.headers().contains_key(header::UPGRADE)
             || r.headers().contains_key(header::AUTHORIZATION)
         {
@@ -216,13 +247,13 @@ impl PortalSolo {
         {
             return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Petición no válida.");
         }
-        let cabeceras = yo.then(|| r.headers().clone());
+        let cabeceras = (publica || seguir).then(|| r.headers().clone());
         let huella = match sesion::ficha(r.headers()) {
             Some(f) => sesion::sha256(f),
-            None if yo || salir => String::new(),
+            None if publica => String::new(),
             None => return error(StatusCode::UNAUTHORIZED, "Entra con tu cuenta."),
         };
-        let datos = if metodo == Method::POST && !salir {
+        let datos = if metodo == Method::POST && api != "salir" {
             let cuerpo = http_body_util::Limited::new(r.into_body(), 256 * 1024);
             match tokio::time::timeout(Duration::from_secs(30), cuerpo.collect()).await {
                 Ok(Ok(b)) => serde_json::from_slice::<Value>(&b.to_bytes())
@@ -246,16 +277,11 @@ impl PortalSolo {
         };
         let portal = self.clone();
         let resultado = tokio::task::spawn_blocking(move || -> Result<Respuesta, Error> {
-            let mut estado = portal
-                .estado
-                .lock()
-                .map_err(|_| "El portal necesita reiniciarse.")?;
             if let Some(h) = cabeceras {
-                return Ok(sesion::consultas::yo(&estado.bd.0, &h)?.unwrap_or_else(pendiente));
+                return portal.identificacion(uri.path(), &h, &huella, datos, ip);
             }
-            if salir {
-                return estado.bd.a_la_vez(|bd| cerrar(bd, &huella));
-            }
+            let mut estado = portal.estado()?;
+            let previa = uri.path() == "/api/acceso/condiciones";
             if let Some(q) = consulta {
                 return Ok(sesion::consultar(&estado.bd.0, &huella, q)?.unwrap_or_else(pendiente));
             }
@@ -268,7 +294,7 @@ impl PortalSolo {
             let resultado = estado.bd.a_la_vez(|bd| {
                 let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
                 let cuenta =
-                    match sesion::autorizar(bd, &huella, ahora, ruta.rol, false, ruta.personal)? {
+                    match sesion::autorizar(bd, &huella, ahora, ruta.rol, previa, ruta.personal)? {
                         Ok((c, _)) => c,
                         Err(r) => return Ok(r.unwrap_or_else(pendiente)),
                     };
