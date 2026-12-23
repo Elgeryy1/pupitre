@@ -17,6 +17,7 @@ mod bloque;
 mod claves;
 mod cuotas;
 mod despedir;
+mod discos;
 mod editar;
 mod encendido;
 mod entrada;
@@ -278,6 +279,10 @@ impl PortalSolo {
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
+        discos::retomar(&mut bd, &mut motor, ahora)?;
+        if discos::revisar(&mut bd, &mut motor, ahora).is_err() {
+            eprintln!("No se han podido revisar los puntos de recuperación.");
+        }
         bd.a_la_vez(|bd| temporales::revisar(bd, &motor, ahora, temporales::Paso::Arranque))?;
         bajas::retomar(&mut bd, &mut motor, ahora)?;
         let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;

@@ -76,6 +76,30 @@ impl Drop for Prueba {
 }
 
 impl Motor for Prueba {
+    fn prefijo(&self) -> &str {
+        "vditest"
+    }
+    fn copiar_capa(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
+        if !self.existe_disco(origen)
+            || !self.propio(nuevo)
+            || self.existe_disco(nuevo)
+            || self.maquina.is_some()
+        {
+            return Err("Revisa los discos.".into());
+        }
+        let info: Value =
+            serde_json::from_slice(&self.imagen(&["info", "--output=json", origen])?)?;
+        let mut args = vec!["convert", "-f", "qcow2", "-O", "qcow2"];
+        if let Some(base) = info["backing-filename"].as_str() {
+            if !self.existe_disco(base) {
+                return Err("La base no es de la prueba.".into());
+            }
+            args.extend(["-b", base, "-F", "qcow2"]);
+        }
+        args.extend([origen, nuevo]);
+        self.imagen(&args)?;
+        Ok(())
+    }
     fn propio(&self, n: &str) -> bool {
         propio("vditest", n)
     }
@@ -312,5 +336,71 @@ fn temporal_kvm() -> Result<(), Error> {
     m.imagen(&["check", disco])?;
     m.encender("u", disco)?;
     m.apagar("u")?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "Requiere KVM, QEMU, qemu-io y qemu-img con convert -b."]
+fn puntos_kvm() -> Result<(), Error> {
+    let mut m = Prueba {
+        maquina: None,
+        carpeta: tempfile::tempdir()?,
+    };
+    let datos = m.carpeta.path().join("datos");
+    std::fs::create_dir(&datos)?;
+    assert!(
+        Command::new("python3")
+            .args(["-B", "tests/esquema.py"])
+            .arg(&datos)
+            .status()?
+            .success()
+    );
+    let base = "vditest-base.qcow2";
+    let disco = "vditest-e.qcow2";
+    let ruta = datos.join("portal.db");
+    let mut bd = rusqlite::Connection::open(&ruta)?;
+    bd.pragma_update(None, "application_id", 0x50555054)?;
+    bd.execute("UPDATE plantillas SET volumen=? WHERE id='base'", [base])?;
+    bd.execute(
+        "UPDATE escritorios SET volumen=?,estado='listo',tocado=1 WHERE id='e'",
+        [disco],
+    )?;
+    m.imagen(&["create", "-f", "qcow2", base, "16M"])?;
+    m.disco_desde(base, disco)?;
+    assert!(
+        Command::new("timeout")
+            .args([
+                "10",
+                "qemu-io",
+                "-f",
+                "qcow2",
+                "-c",
+                "write -P 0x7c 2M 8k",
+                disco
+            ])
+            .current_dir(m.carpeta.path())
+            .status()?
+            .success()
+    );
+    m.encender("u", disco)?;
+    for (volver, referencia) in [(false, base), (true, disco)] {
+        let t = bd.transaction()?;
+        crate::solo::discos::restaurar_prueba(&t, &mut m, volver)?;
+        t.commit()?;
+        let nuevo: String =
+            bd.query_row("SELECT volumen FROM escritorios WHERE id='e'", [], |r| {
+                r.get(0)
+            })?;
+        assert_ne!(nuevo, referencia);
+        m.imagen(&["check", &nuevo])?;
+        m.imagen(&["compare", &nuevo, referencia])?;
+        m.encender("u", &nuevo)?;
+    }
+    m.apagar("u")?;
+    assert_eq!(
+        bd.query_row("SELECT generacion FROM escritorios WHERE id='e'", [], |r| r
+            .get::<_, i64>(0))?,
+        3
+    );
     Ok(())
 }

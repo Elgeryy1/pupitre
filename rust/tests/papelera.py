@@ -102,7 +102,7 @@ async def definitiva(cliente):
     def inicio(a):
         preparar(a)
         a.ajustar("papelera",dict(horas=0,categorias=dict(otra=5)))
-        a.hacer("UPDATE escritorios SET estado='copiando' WHERE id='f'")
+        a.hacer("UPDATE escritorios SET estado='borrando',volumen='ajeno' WHERE id='f'")
     async with portales(inicio) as (a,original,datos,sesiones):
         async with rust(datos) as base:
             await igual(cliente,original,base,sesiones,"gestor","DELETE","escritorios/f",estado=409)
@@ -122,7 +122,7 @@ async def definitiva(cliente):
             else:
                 raise AssertionError("No se ha vaciado la papelera")
         with closing(sqlite3.connect(datos/"portal.db")) as db:
-            assert db.execute("SELECT id,estado FROM escritorios").fetchall()==[("f","copiando")]
+            assert db.execute("SELECT id,estado FROM escritorios").fetchall()==[("f","borrando")]
 
 
 async def principal():

@@ -5,13 +5,17 @@ use rusqlite::OptionalExtension;
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     match (m, camino) {
-        (&Method::DELETE, ["escritorios", id])
+        (&Method::GET | &Method::HEAD, ["discos", id])
+        | (&Method::POST, ["discos", id, "puntos" | "automaticos"])
+        | (&Method::DELETE, ["discos", id, "puntos", _])
+        | (&Method::POST, ["discos", id, "puntos", _, "volver"])
+        | (&Method::DELETE, ["escritorios", id])
         | (
             &Method::POST,
             [
                 "escritorios",
                 id,
-                "apagar" | "forzar" | "reiniciar" | "reset" | "encender",
+                "apagar" | "forzar" | "reiniciar" | "reset" | "encender" | "restaurar",
             ],
         ) if !id.is_empty() => Some(Ruta::nueva(Rol::Alumno, gestionar)),
         _ => None,
@@ -19,10 +23,15 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
 }
 
 pub(super) fn examen(c: &Contexto<'_>, id: &str) -> Result<Option<Cambio>, Error> {
-    limite_examen(c, id, true)
+    limite_examen(c, id, true, false)
 }
 
-fn limite_examen(c: &Contexto<'_>, id: &str, cambia: bool) -> Result<Option<Cambio>, Error> {
+fn limite_examen(
+    c: &Contexto<'_>,
+    id: &str,
+    cambia: bool,
+    ver: bool,
+) -> Result<Option<Cambio>, Error> {
     let puesto =
         c.bd.query_row(
             "SELECT x.titulo,u.fase FROM examen_puestos u JOIN examenes x ON x.id=u.examen
@@ -32,7 +41,7 @@ fn limite_examen(c: &Contexto<'_>, id: &str, cambia: bool) -> Result<Option<Camb
         )
         .optional()?;
     if let Some((titulo,fase))=puesto{
-        if c.persona.rol==Rol::Alumno && fase!="dentro" {
+        if !ver && c.persona.rol==Rol::Alumno && fase!="dentro" {
             let fin=if fase=="cerrando"{"Se está guardando tu trabajo."}else{"Podrás volver a entrar cuando tu docente desbloquee el escritorio."};
             return Ok(Some(conflicto(&format!("El examen «{titulo}» ha terminado. {fin}"))));
         }
@@ -48,7 +57,16 @@ fn limite_examen(c: &Contexto<'_>, id: &str, cambia: bool) -> Result<Option<Camb
 fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let id = c.camino[1];
     let p = c.persona;
-    let accion = c.camino.get(2).copied().unwrap_or("borrar");
+    let disco = c.camino[0] == "discos";
+    let accion = if disco {
+        match c.camino.len() {
+            2 => "ver",
+            5 => "restaurar",
+            _ => "cambiar",
+        }
+    } else {
+        c.camino.get(2).copied().unwrap_or("borrar")
+    };
     let oculto = || Cambio::fallo(StatusCode::NOT_FOUND, "Ese escritorio no existe.");
     let dado = || {
         Cambio::fallo(
@@ -64,18 +82,27 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         return Ok(oculto());
     }
     if dueno==p.id && !despliegue.is_empty() && !docente && p.rol!=Rol::Admin
-        && let Some((visible,local))=c.bd.query_row("SELECT d.visible AND NOT EXISTS(SELECT 1 FROM despliegue_ocultos o WHERE o.pieza=e.pieza AND o.persona=e.dueno),
-        d.categoria=?2 AND NOT EXISTS(SELECT 1 FROM escritorios b JOIN personas q ON q.id=b.dueno WHERE b.despliegue=d.id AND q.categoria<>?2)
-        FROM escritorios e JOIN despliegues d ON d.id=e.despliegue WHERE e.id=?1",params![id,p.categoria],|r|Ok((r.get::<_,bool>(0)?,r.get::<_,bool>(1)?))).optional()?
+        && let Some((visible,local,restaurable))=c.bd.query_row("SELECT d.visible AND NOT EXISTS(SELECT 1 FROM despliegue_ocultos o WHERE o.pieza=e.pieza AND o.persona=e.dueno),
+        d.categoria=?2 AND NOT EXISTS(SELECT 1 FROM escritorios b JOIN personas q ON q.id=b.dueno WHERE b.despliegue=d.id AND q.categoria<>?2),d.restaurable
+        FROM escritorios e JOIN despliegues d ON d.id=e.despliegue WHERE e.id=?1",params![id,p.categoria],|r|Ok((r.get::<_,bool>(0)?,r.get::<_,bool>(1)?,r.get::<_,bool>(2)?))).optional()?
         && !(p.rol==Rol::Gestor && local){
         if !visible{return Ok(oculto())}
         if accion=="borrar"{return Ok(dado())}
+        if accion=="restaurar" && !restaurable{return Ok(Cambio::fallo(StatusCode::FORBIDDEN,"Tu docente no permite restaurar este escritorio."))}
     }
-    if let Some(fallo) = limite_examen(c, id, accion == "borrar")? {
+    if let Some(fallo) = limite_examen(
+        c,
+        id,
+        matches!(accion, "borrar" | "restaurar" | "cambiar"),
+        accion == "ver",
+    )? {
         return Ok(fallo);
     }
     if accion == "borrar" && p.rol == Rol::Alumno && creador != Some(p.id) {
         return Ok(dado());
+    }
+    if disco || accion == "restaurar" {
+        return discos::gestionar(c, &estado, &nombre, &usuario);
     }
     if let Some(fallo) = ocupado(&estado) {
         return Ok(fallo);
@@ -131,7 +158,7 @@ pub(super) fn ocupado(estado: &str) -> Option<Cambio> {
     .then(|| conflicto("El escritorio está ocupado. Espera a que termine."))
 }
 
-fn ordenar(
+pub(super) fn ordenar(
     c: &mut Contexto<'_>,
     accion: &str,
     estado: &str,

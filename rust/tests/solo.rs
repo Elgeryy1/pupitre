@@ -87,3 +87,8 @@ fn temporales() -> std::io::Result<()> {
 fn ordenes_de_escritorios() -> std::io::Result<()> {
     probar("tests/ordenes.py")
 }
+
+#[test]
+fn discos_y_puntos() -> std::io::Result<()> {
+    probar("tests/discos.py")
+}

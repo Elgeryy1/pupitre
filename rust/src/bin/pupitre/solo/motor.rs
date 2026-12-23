@@ -19,6 +19,8 @@ pub(super) fn propio(prefijo: &str, nombre: &str) -> bool {
 }
 
 pub trait Motor {
+    fn prefijo(&self) -> &str;
+    fn copiar_capa(&mut self, origen: &str, nuevo: &str) -> Result<(), Error>;
     fn propio(&self, nombre: &str) -> bool;
     fn existe_disco(&self, nombre: &str) -> bool;
     fn disco_desde(&mut self, base: &str, nuevo: &str) -> Result<(), Error>;
@@ -91,6 +93,24 @@ impl Simulado {
     }
 }
 impl Motor for Simulado {
+    fn prefijo(&self) -> &str {
+        &self.prefijo
+    }
+    fn copiar_capa(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
+        if self.existe_disco(nuevo)
+            || !self.propio(nuevo)
+            || self.vivos.values().any(|v| v == origen)
+        {
+            return Err("Revisa los discos.".into());
+        }
+        let base = self
+            .bases
+            .get(origen)
+            .ok_or("Falta el disco de origen.")?
+            .clone();
+        self.bases.insert(nuevo.into(), base);
+        Ok(())
+    }
     fn propio(&self, nombre: &str) -> bool {
         propio(&self.prefijo, nombre)
     }

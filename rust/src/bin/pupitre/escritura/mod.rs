@@ -1,7 +1,6 @@
 //! Un solo escritor. Python sigue siendo el único que crea y migra bases.
 use super::{Error, sesion::ESQUEMA};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-#[cfg(test)]
 use rusqlite::params;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::path::Path;
@@ -117,25 +116,36 @@ impl Escritor {
         ademas: Operacion,
     ) -> Result<(), Error> {
         self.a_la_vez(|t| {
-            if let Some(guardar) = guardar {
-                guardar(t)?;
-            } else {
-                t.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", [viejo])?;
-            }
-            t.execute("DELETE FROM sobrantes WHERE volumen=?", [nuevo])?;
-            let n = t.execute(
-                "UPDATE escritorios SET volumen=?,generacion=? WHERE id=? AND volumen=?",
-                params![nuevo, generacion, id, viejo],
-            )?;
-            if n != 1 {
-                return Err("El disco del escritorio ha cambiado.".into());
-            }
+            Self::cambiar_disco_en(t, id, viejo, nuevo, generacion, guardar)?;
             ademas(t)
         })
     }
+
+    pub(super) fn cambiar_disco_en(
+        t: &Transaction<'_>,
+        id: &str,
+        viejo: &str,
+        nuevo: &str,
+        generacion: i64,
+        guardar: Option<Operacion>,
+    ) -> Result<(), Error> {
+        if let Some(guardar) = guardar {
+            guardar(t)?;
+        } else {
+            t.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", [viejo])?;
+        }
+        t.execute("DELETE FROM sobrantes WHERE volumen=?", [nuevo])?;
+        let n = t.execute(
+                "UPDATE escritorios SET volumen=?,generacion=? WHERE id=? AND volumen=? AND generacion=?",
+                params![nuevo, generacion, id, viejo, generacion-1],
+            )?;
+        if n != 1 {
+            return Err("El disco del escritorio ha cambiado.".into());
+        }
+        Ok(())
+    }
 }
 
-#[cfg(test)]
 type Operacion<'a> = &'a dyn Fn(&Transaction<'_>) -> Result<(), Error>;
 #[cfg(test)]
 mod pruebas;

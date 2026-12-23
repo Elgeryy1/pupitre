@@ -1,0 +1,377 @@
+//! Se prepara otra capa antes de cambiar la referencia del escritorio.
+use super::*;
+use personas::{conflicto, mal};
+use rusqlite::{OptionalExtension, Transaction};
+use sesion::consultas::filas;
+
+fn clave() -> String {
+    format!("{:012x}", rand::random::<u64>() >> 16)
+}
+
+fn ver(c: &Contexto<'_>, id: &str, estado: &str) -> Result<Cambio, Error> {
+    let puntos = filas(
+        c.bd,
+        "SELECT id,nombre,creado,tipo,caduca,0 ocupado,(?1 OR quien IS NULL OR quien=?2) mio FROM puntos WHERE escritorio=?3 ORDER BY creado DESC",
+        params![c.persona.rol != Rol::Alumno, c.persona.id, id],
+    )?;
+    let puntos: Vec<_> = puntos
+        .into_iter()
+        .map(|mut p| {
+            p["mio"] = json!(p["mio"] == 1);
+            p
+        })
+        .collect();
+    let (aviso, auto): (String, Option<String>) = c.bd.query_row(
+        "SELECT aviso,puntos_auto FROM escritorios WHERE id=?",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let aj = sesion::ajuste(c.bd, "puntos")?;
+    Ok(Cambio::json(
+        StatusCode::OK,
+        json!({"ocupado":0,"capacidad":0,"puntos":puntos,"maximo":aj["maximo"].as_u64().unwrap_or(5),"estado":estado,"aviso":aviso,"auto":auto,
+        "auto_general":aj["auto"].as_str().unwrap_or(""),"disco_maximo":sesion::ajuste(c.bd,"disco_maximo")?.as_u64().unwrap_or(200)}),
+        None,
+    ))
+}
+
+fn parar(
+    bd: &Connection,
+    m: &mut dyn Motor,
+    id: &str,
+    ahora: f64,
+    forzar: bool,
+) -> Result<(), Error> {
+    let uuid: String = bd.query_row("SELECT uuid FROM escritorios WHERE id=?", [id], |r| {
+        r.get(0)
+    })?;
+    if forzar {
+        m.forzar(&uuid)?
+    } else {
+        m.apagar(&uuid)?
+    }
+    if m.en_marcha().contains(&uuid) {
+        return Err("El escritorio no se ha parado a tiempo.".into());
+    }
+    bd.execute(
+        "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",
+        params![ahora, id],
+    )?;
+    bd.execute(
+        "UPDATE escritorios SET estado='apagado',aviso='',encendido=NULL WHERE id=?",
+        [id],
+    )?;
+    Ok(())
+}
+
+fn guardar(
+    bd: &Connection,
+    m: &mut dyn Motor,
+    id: &str,
+    nombre: &str,
+    quien: Option<i64>,
+    ahora: f64,
+) -> Result<(), Error> {
+    let punto = clave();
+    let nuevo = format!("{}-{id}-p{punto}.qcow2", m.prefijo());
+    let volumen: String =
+        bd.query_row("SELECT volumen FROM escritorios WHERE id=?", [id], |r| {
+            r.get(0)
+        })?;
+    m.copiar_capa(&volumen, &nuevo)?;
+    bd.execute(
+        "INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo,version,disco,quien)
+        SELECT ?1,id,?2,?3,?4,?5,version,disco,?6 FROM escritorios WHERE id=?7",
+        params![
+            punto,
+            nombre,
+            nuevo,
+            ahora,
+            if quien.is_some() { "mano" } else { "auto" },
+            quien,
+            id
+        ],
+    )?;
+    Ok(())
+}
+
+struct Punto {
+    nombre: String,
+    volumen: String,
+    version: i64,
+    disco: i64,
+    quien: Option<i64>,
+}
+
+fn cambiar(
+    bd: &Transaction<'_>,
+    m: &mut dyn Motor,
+    id: &str,
+    punto: Option<&Punto>,
+    ahora: f64,
+) -> Result<(), Error> {
+    let (viejo,generacion,base,version,categoria,tocado,nvram):(String,i64,String,i64,String,bool,String)=bd.query_row(
+        "SELECT e.volumen,e.generacion,t.volumen,t.version,p.categoria,coalesce(e.tocado,0)<>0,coalesce(e.nvram,'')
+         FROM escritorios e JOIN plantillas t ON t.id=e.plantilla JOIN personas p ON p.id=e.dueno WHERE e.id=?",[id],
+        |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?)))?;
+    let siguiente = generacion.checked_add(1).ok_or("Generación no válida.")?;
+    let nuevo = format!("{}-{id}-g{siguiente}.qcow2", m.prefijo());
+    if !m.propio(&nuevo)
+        || bd
+            .prepare(&format!(
+                "SELECT 1 FROM ({}) WHERE volumen=?",
+                motor::REFERENCIAS
+            ))?
+            .exists([&nuevo])?
+    {
+        return Err("El volumen de destino no está disponible.".into());
+    }
+    if bd
+        .prepare("SELECT 1 FROM sobrantes WHERE volumen=?")?
+        .exists([&nuevo])?
+    {
+        m.borrar_disco(&nuevo)?;
+    }
+    let motivo = if let Some(p) = punto {
+        m.copiar_capa(&p.volumen, &nuevo)?;
+        format!("Antes de volver a «{}»", p.nombre)
+    } else {
+        m.disco_desde(&base, &nuevo)?;
+        "Antes de restaurar".to_owned()
+    };
+    let h = papelera::horas(bd, &categoria)?;
+    let conservar = |t: &Transaction<'_>| -> Result<(), Error> {
+        t.execute(
+            "INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo,version,disco,caduca)
+            SELECT ?1,id,?2,volumen,?3,'red',version,disco,?4 FROM escritorios WHERE id=?5",
+            params![
+                clave(),
+                motivo.chars().take(80).collect::<String>(),
+                ahora,
+                ahora + 3600. * h as f64,
+                id
+            ],
+        )?;
+        Ok(())
+    };
+    Escritor::cambiar_disco_en(
+        bd,
+        id,
+        &viejo,
+        &nuevo,
+        siguiente,
+        if tocado && h > 0 {
+            Some(&conservar)
+        } else {
+            None
+        },
+    )?;
+    if let Some(p) = punto {
+        bd.execute(
+            "UPDATE escritorios SET version=?,disco=?,tocado=creado WHERE id=?",
+            params![p.version, p.disco, id],
+        )?;
+    } else {
+        bd.execute(
+            "UPDATE escritorios SET version=?,tocado=NULL WHERE id=?",
+            params![version, id],
+        )?;
+        if !nvram.is_empty() {
+            let vars = format!("{}-{id}-{}-vars.fd", m.prefijo(), &clave()[..8]);
+            if !m.propio(&vars) || m.existe_disco(&vars) {
+                return Err("Nombre de variables UEFI no disponible.".into());
+            }
+            bd.execute(
+                "UPDATE escritorios SET nvram=? WHERE id=?",
+                params![vars, id],
+            )?;
+            bd.execute("INSERT OR IGNORE INTO sobrantes SELECT ?1 WHERE NOT EXISTS(SELECT 1 FROM plantillas WHERE nvram=?1 UNION ALL SELECT 1 FROM escritorios WHERE nvram=?1)",[nvram])?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn gestionar(
+    c: &mut Contexto<'_>,
+    estado: &str,
+    nombre: &str,
+    usuario: &str,
+) -> Result<Cambio, Error> {
+    let id = c.camino[1];
+    let bd = c.bd;
+    let vivo = !matches!(estado, "apagado" | "error");
+    let (codigo, mensaje) = match c.camino {
+        ["discos", _] => return ver(c, id, estado),
+        ["discos", _, "automaticos"] => {
+            let cada = &c.datos["cada"];
+            if !cada.is_null() && !matches!(cada.as_str(), Some("" | "dia" | "semana")) {
+                return Ok(mal("Elige cada cuánto se guardan."));
+            }
+            bd.execute(
+                "UPDATE escritorios SET puntos_auto=? WHERE id=?",
+                params![cada.as_str(), id],
+            )?;
+            return Ok(Cambio::json(StatusCode::OK, json!({"ok":true}), None));
+        }
+        ["discos", _, "puntos"] => {
+            let titulo = match claves::texto(c.datos, "nombre", "el nombre del punto", 60) {
+                Ok(s) => s,
+                Err(m) => return Ok(mal(&m)),
+            };
+            if let Some(f) = escritorios::ocupado(estado) {
+                return Ok(f);
+            }
+            if vivo && c.datos["parar"] != true {
+                return Ok(conflicto("Para el escritorio antes de guardar un punto."));
+            }
+            let max = sesion::ajuste(bd, "puntos")?["maximo"]
+                .as_i64()
+                .unwrap_or(5);
+            if max == 0 {
+                return Ok(conflicto("Los puntos de recuperación están desactivados."));
+            }
+            if bd.query_row(
+                "SELECT count(*) FROM puntos WHERE escritorio=? AND tipo='mano'",
+                [id],
+                |r| r.get::<_, i64>(0),
+            )? >= max
+            {
+                return Ok(conflicto(&format!(
+                    "Ya hay {max} puntos guardados. Borra uno antes."
+                )));
+            }
+            parar(bd, c.motor, id, c.ahora, false)?;
+            guardar(bd, c.motor, id, &titulo, Some(c.persona.id), c.ahora)?;
+            (
+                StatusCode::ACCEPTED,
+                format!("Guarda el punto «{titulo}» de «{nombre}» de {usuario}"),
+            )
+        }
+        ["discos", _, "puntos", pid, ..] => {
+            let Some(p)=bd.query_row("SELECT nombre,volumen,version,disco,quien FROM puntos WHERE id=? AND escritorio=?",params![pid,id],|r|Ok(Punto{nombre:r.get(0)?,volumen:r.get(1)?,version:r.get(2)?,disco:r.get(3)?,quien:r.get(4)?})).optional()? else{return Ok(Cambio::fallo(StatusCode::NOT_FOUND,"Ese punto ya no existe."))};
+            if c.camino.len() == 4 {
+                if c.persona.rol == Rol::Alumno && p.quien.is_some_and(|q| q != c.persona.id) {
+                    return Ok(Cambio::fallo(
+                        StatusCode::FORBIDDEN,
+                        "Ese punto lo guardó tu docente. Solo se puede borrar desde su cuenta.",
+                    ));
+                }
+                if let Some(f) = escritorios::ocupado(estado) {
+                    return Ok(f);
+                }
+                soltar(bd, pid)?;
+                return Ok(Cambio::bien(&format!(
+                    "Borra el punto «{}» de «{nombre}» de {usuario}",
+                    p.nombre
+                )));
+            }
+            if let Some(f) = escritorios::ocupado(estado) {
+                return Ok(f);
+            }
+            parar(bd, c.motor, id, c.ahora, false)?;
+            cambiar(bd, c.motor, id, Some(&p), c.ahora)?;
+            (
+                StatusCode::ACCEPTED,
+                format!("Devuelve «{nombre}» de {usuario} al punto «{}»", p.nombre),
+            )
+        }
+        _ => {
+            if let Some(f) = escritorios::ocupado(estado) {
+                return Ok(f);
+            }
+            if bd
+                .prepare("SELECT 1 FROM escritorios WHERE id=? AND plantilla='sin-plantilla'")?
+                .exists([id])?
+            {
+                return Ok(conflicto(
+                    "Este escritorio no sale de una plantilla: no hay nada a lo que volver.",
+                ));
+            }
+            parar(bd, c.motor, id, c.ahora, true)?;
+            cambiar(bd, c.motor, id, None, c.ahora)?;
+            (StatusCode::OK, format!("Restaura «{nombre}» de {usuario}"))
+        }
+    };
+    if vivo && (estado != "apagando" || codigo == StatusCode::ACCEPTED) {
+        let res = escritorios::ordenar(c, "encender", "apagado", nombre, usuario)?;
+        if !res.respuesta.status().is_success() {
+            bd.execute("UPDATE escritorios SET aviso='No se ha podido volver a iniciar el escritorio.' WHERE id=?",[id])?;
+        }
+    }
+    Ok(Cambio::json(codigo, json!({"ok":true}), Some(mensaje)))
+}
+
+fn soltar(bd: &Connection, pid: &str) -> Result<(), Error> {
+    bd.execute(
+        "INSERT OR IGNORE INTO sobrantes SELECT volumen FROM puntos WHERE id=?",
+        [pid],
+    )?;
+    bd.execute("DELETE FROM puntos WHERE id=?", [pid])?;
+    Ok(())
+}
+
+pub(super) fn retomar(bd: &mut Escritor, m: &mut Simulado, ahora: f64) -> Result<(), Error> {
+    bd.a_la_vez(|t|{
+        t.execute("UPDATE escritorios SET estado='apagado',encendido=NULL,aviso='Se interrumpió la copia del disco. No se ha perdido nada: mira sus puntos de recuperación.' WHERE estado='copiando'",[])?;
+        Ok(())
+    })?;
+    reintentar(bd, m, ahora)
+}
+
+pub(super) fn reintentar(bd: &mut Escritor, m: &mut Simulado, ahora: f64) -> Result<(), Error> {
+    let ids =
+        bd.0.prepare("SELECT id FROM escritorios WHERE estado='restaurando'")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+    for id in ids {
+        let mut copia = m.clone();
+        if bd
+            .a_la_vez(|t| {
+                parar(t, &mut copia, &id, ahora, true)?;
+                cambiar(t, &mut copia, &id, None, ahora)
+            })
+            .is_ok()
+        {
+            *m = copia
+        } else {
+            bd.a_la_vez(|t|{
+                t.execute("UPDATE escritorios SET aviso='No se ha podido restaurar. Se volverá a intentar.' WHERE id=?",[&id])?;
+                Ok(())
+            })?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn revisar(bd: &mut Escritor, m: &mut Simulado, ahora: f64) -> Result<(), Error> {
+    let mut copia = m.clone();
+    bd.a_la_vez(|t|{
+        let ids=t.prepare("SELECT id FROM (SELECT id,tipo,caduca,row_number() OVER(PARTITION BY escritorio,tipo ORDER BY creado DESC,rowid DESC) n FROM puntos WHERE tipo IN('auto','red'))
+            WHERE caduca<=? OR n>CASE tipo WHEN 'auto' THEN 3 ELSE 2 END")?.query_map([ahora],|r|r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
+        for id in ids{soltar(t,&id)?}
+        let aj=sesion::ajuste(t,"puntos")?;
+        let auto=aj["auto"].as_str().unwrap_or("");
+        let id=t.query_row("SELECT id FROM (SELECT e.id,e.tocado,coalesce(e.puntos_auto,?1) cada,coalesce((SELECT max(creado) FROM puntos WHERE escritorio=e.id AND tipo<>'red'),0) ultimo
+            FROM escritorios e WHERE estado='apagado' AND tocado IS NOT NULL AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=e.id AND fase<>'hecho'))
+            WHERE tocado>ultimo AND ?2-ultimo>CASE cada WHEN 'dia' THEN 72000 WHEN 'semana' THEN 561600 END ORDER BY tocado LIMIT 1",params![auto,ahora],|r|r.get::<_,String>(0)).optional()?;
+        if let Some(id)=id{guardar(t,&mut copia,&id,"Automático",None,ahora)?}
+        Ok(())
+    })?;
+    *m = copia;
+    Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn restaurar_prueba(
+    bd: &Transaction<'_>,
+    m: &mut dyn Motor,
+    volver: bool,
+) -> Result<(), Error> {
+    parar(bd, m, "e", 20., true)?;
+    let punto = if volver {
+        Some(bd.query_row("SELECT nombre,volumen,version,disco,quien FROM puntos WHERE tipo='red' AND escritorio='e'",[],|r|Ok(Punto{nombre:r.get(0)?,volumen:r.get(1)?,version:r.get(2)?,disco:r.get(3)?,quien:r.get(4)?}))?)
+    } else {
+        None
+    };
+    cambiar(bd, m, "e", punto.as_ref(), 20.)
+}

@@ -26,6 +26,8 @@ impl PortalSolo {
                     if bd.0.prepare("SELECT 1 FROM bajas UNION ALL SELECT 1 FROM escritorios WHERE estado='borrando' UNION ALL SELECT 1 FROM papelera WHERE caduca<=? LIMIT 1")?.exists([ahora])?{
                         retomar(bd,motor,ahora)?;
                     }
+                    discos::reintentar(bd,motor,ahora)?;
+                    discos::revisar(bd,motor,ahora)?;
                     Ok(repetir)
                 }).await;
                 esperando = matches!(resultado, Ok(Ok(true)));
