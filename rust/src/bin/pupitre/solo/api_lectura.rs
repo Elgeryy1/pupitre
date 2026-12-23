@@ -285,7 +285,8 @@ impl PortalSolo {
             | ["discos", _]
             | ["plantillas", _, "detalle"]
             | ["medios", _]
-            | ["papelera"] => ruta(metodo, &camino),
+            | ["papelera"]
+            | ["visores", _] => ruta(metodo, &camino),
             _ => None,
         };
         let (rol, personal) = if let Some(q) = consulta.as_ref() {

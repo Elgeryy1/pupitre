@@ -48,6 +48,7 @@ mod escritorios;
 mod espacio;
 mod estado_partes;
 mod estado_portal;
+mod examen;
 mod fichas_entradas;
 mod freno;
 mod grupos;
@@ -92,6 +93,7 @@ mod suplencias;
 mod tareas;
 mod temporales;
 mod uso;
+mod visores;
 use equipo::apagado::Equipos;
 use motor::{Motor, Simulado};
 
@@ -266,6 +268,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| tareas::ruta(metodo, camino))
         .or_else(|| despliegues::ruta(metodo, camino))
         .or_else(|| servidor::ruta(metodo, camino))
+        .or_else(|| visores::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -690,7 +693,7 @@ impl PortalSolo {
         let uri = r.uri().clone();
         let Some(api) = uri.path().strip_prefix("/api/") else {
             return match uri.path() {
-                "/enlace" | "/moodle/entrar" => pendiente(),
+                "/moodle/entrar" => pendiente(),
                 _ => error(StatusCode::NOT_FOUND, "No se encuentra la página."),
             };
         };
@@ -761,6 +764,9 @@ impl PortalSolo {
                     | "acceso/correo/confirmar"
                     | "acceso/recuperar"
                     | "acceso/recuperar/poner"
+                    | "enlace/ver"
+                    | "enlace/encender"
+                    | "enlace/reiniciar"
             )
         ) || metadatos.is_some();
         let mudanza = metodo == Method::POST
@@ -929,6 +935,11 @@ impl PortalSolo {
             }
             if let Some(id) = probar_proveedor {
                 return portal.probar_proveedor(&huella, &id, datos);
+            }
+            if let Some(orden @ ("enlace/ver" | "enlace/encender" | "enlace/reiniciar")) =
+                uri.path().strip_prefix("/api/")
+            {
+                return portal.enlace_directo(orden, datos);
             }
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip, raiz);

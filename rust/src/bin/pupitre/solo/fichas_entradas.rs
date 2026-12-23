@@ -75,7 +75,7 @@ fn comprobar(c: &Contexto<'_>, ver: bool) -> Result<Option<Cambio>, Error> {
             "Ese escritorio no existe.",
         )));
     }
-    escritorios::limite_examen(c, id, !ver, ver)
+    escritorios::limite_examen(c, id, if ver { "ver" } else { "cambiar" })
 }
 
 fn ficha(c: &mut Contexto<'_>) -> Result<Cambio, Error> {

@@ -304,7 +304,7 @@ fn el_de_la_ruta(c: &Contexto<'_>) -> Res<Result<Escritorio, Cambio>> {
     let e = alcanzado(c, c.camino[2])?;
     let cambia = c.camino.len() > 3;
     Ok(
-        match escritorios::limite_examen(c, &e.id, cambia, !cambia)? {
+        match escritorios::limite_examen(c, &e.id, if cambia { "cambiar" } else { "ver" })? {
             Some(no) => Err(no),
             None => Ok(e),
         },

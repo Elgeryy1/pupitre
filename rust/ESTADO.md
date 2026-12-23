@@ -151,14 +151,14 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 ### Rama `g/rust-claude`
 
-**En curso, 23 de diciembre de 2026.** Cada pieza la escribe un subagente en su copia desde `cdf9771`. Aquí solo entran revisadas y con todas las pruebas pasadas.
+**En curso, 23 de diciembre de 2026.** Cada pieza la escribe un subagente en su copia  Aquí solo entran revisadas y con todas las pruebas pasadas.
 
 | Pieza | Cómo está |
 |---|---|
 | Acceso externo (OIDC, LDAP y SAML) | En marcha, `solo/` |
 | Entradas web, RDP y SSH | En marcha, `solo/` y `tunel/` |
 
-**Unida con las otras dos ramas.** Incluye `t/rust` hasta `a1e62a9`, que ya traía `g/rust-solo` hasta `aed0158`. En total atiende 222 de 346 rutas.
+**Unida con las otras dos ramas.** Incluye `t/rust` hasta `139750c` y `g/rust-solo` hasta `36506fe`. En total atiende 239 de 346 rutas.
 
 Esta tabla solo tiene lo hecho por Claude de Gerard.
 
@@ -225,11 +225,12 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 
 ### Rama `t/rust`
 
-Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y Moodle, en ese orden. Sale de `g/rust-solo` (`aed0158`) y `g/rust-claude` (`f79c880`), ya unidas aquí. Con las tres se reconocen 209 de las 346 rutas.
+Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y Moodle, en ese orden. Sale de `g/rust-solo` (`aed0158`) y `g/rust-claude` (`f79c880`), ya unidas aquí. Con todo lo unido se reconocen 238 de las 346 rutas.
 
 | Pieza | Rutas nuevas | Pruebas frente a Python | Qué falta |
 |---|---:|---|---|
-| [Equipos y medios](tests/equipos_solo.py) | 11 | Subidas por trozos y descargas de medios con sus topes y permisos, cupos y sitio apalabrado, 1.800 cambios de equipo y 700 de dueño al azar con cuotas y examen, apagado automático, definición XML, portadas en PNG y JPEG con las ocho orientaciones. Nueve papeles. Se comparan todas las tablas al final, salvo las de sesiones, muestras e intentos de examen. Reversión si falla el registro. La descarga por HTTPS se prueba contra un servidor TLS local | Prueba real con libvirt. Comparar la definición con logotipo UEFI, porque el equipo de pruebas no tiene OVMF. Saber quién mira la pantalla antes de apagar, que llega con visores. Los intentos denegados en un examen, que llegan con examen |
+| [Equipos y medios](tests/equipos_solo.py) | 11 | Subidas por trozos y descargas de medios con sus topes y permisos, cupos y sitio apalabrado, 1.800 cambios de equipo y 700 de dueño al azar con cuotas y examen, apagado automático, definición XML, portadas en PNG y JPEG con las ocho orientaciones. Nueve papeles. Se comparan todas las tablas al final, salvo las de sesiones y muestras. Reversión si falla el registro. La descarga por HTTPS se prueba contra un servidor TLS local | Prueba real con libvirt. Comparar la definición con logotipo UEFI, porque el equipo de pruebas no tiene OVMF. Saber quién mira la pantalla antes de apagar, que llega con visores |
+| [Visores, configuración y enlaces](tests/visores_solo.py) | 9 | Con qué se abre cada escritorio, lo que permite administración en todo el portal y los enlaces directos: crear, quitar, caducar y usar sin cuenta. Ocho papeles por doce escritorios. El enlace deja de valer si su dueño o quien lo creó pierde el acceso. Mantenimiento, clase parada y 48 combinaciones de fase, grabación y permisos de examen, con los intentos y las marcas que apuntan. Se comparan cinco tablas al final | Pantalla, sonido, `.vv`, `.rdp` y los servidores SPICE y RDP: esas rutas siguen en 501 |
 
 **Diferencias con Python en esta rama**
 
@@ -296,7 +297,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 230 y las otras 116 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local, dirección pública, correo obligatorio y servidor SMTP. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 239 y las otras 107 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local, dirección pública, correo obligatorio y servidor SMTP. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
@@ -315,7 +316,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 | portal | 16 | 1 |
 | practicas | 0 | 30 |
 | recursos | 31 | 0 |
-| visores | 0 | 14 |
+| visores | 9 | 5 |
 | windows | 0 | 4 |
 
 ## Inventario del esquema y del estado en memoria

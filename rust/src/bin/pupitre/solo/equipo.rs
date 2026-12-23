@@ -25,7 +25,7 @@ const OPCIONES: [Opciones; 4] = [
     ("arranque", &["disco", "cd"], "el orden de arranque"),
 ];
 
-fn visores(d: &Value) -> Result<String, &'static str> {
+pub(super) fn visores(d: &Value) -> Result<String, &'static str> {
     let error = "Revisa los visores.";
     let mut x =
         json!({"navegador":true,"programa":true,"rdp":false,"pantallas":1,"rdp_usuario":""});

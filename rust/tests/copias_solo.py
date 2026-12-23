@@ -88,7 +88,7 @@ class Lado:
         for _ in range(1500):
             v=await self.ver()
             if not v["trabajo"]:
-                return v
+                return await self.ver()         # Python lee lo comprobado antes de mirar si ha acabado
             await asyncio.sleep(.02)
         raise AssertionError("La tarea no acaba")
 

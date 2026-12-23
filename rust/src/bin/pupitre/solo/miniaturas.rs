@@ -65,7 +65,7 @@ fn miniatura(c: &Contexto<'_>, ver: bool) -> Result<Cambio, Error> {
             "Ese escritorio no existe.",
         ));
     }
-    if let Some(fallo) = escritorios::limite_examen(c, id, !ver, ver)? {
+    if let Some(fallo) = escritorios::limite_examen(c, id, if ver { "ver" } else { "cambiar" })? {
         return Ok(fallo);
     }
     let estado: String =

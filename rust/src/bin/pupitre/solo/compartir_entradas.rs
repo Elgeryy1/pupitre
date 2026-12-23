@@ -39,7 +39,7 @@ fn compartir(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
                 "Ese escritorio no existe.",
             ));
         }
-        if let Some(fallo) = escritorios::limite_examen(c, id, false, true)? {
+        if let Some(fallo) = escritorios::limite_examen(c, id, "ver")? {
             return Ok(fallo);
         }
     }

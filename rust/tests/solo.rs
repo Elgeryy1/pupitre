@@ -250,6 +250,11 @@ fn aula_en_directo() -> std::io::Result<()> {
 }
 
 #[test]
+fn visores_y_enlaces() -> std::io::Result<()> {
+    probar("tests/visores_solo.py")
+}
+
+#[test]
 fn direccion_publica_de_acceso() -> std::io::Result<()> {
     probar("tests/direccion_acceso.py")
 }

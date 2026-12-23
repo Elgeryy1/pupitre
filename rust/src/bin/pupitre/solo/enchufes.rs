@@ -340,10 +340,19 @@ impl DerefMut for Turno<'_> {
 }
 impl Drop for Turno<'_> {
     fn drop(&mut self) {
-        let Estado { bd, conmutador, .. } = &mut *self.0;
-        if !thread::panicking()
-            && let Err(e) = conmutador.sincronizar(&bd.0)
-        {
+        if thread::panicking() {
+            return;
+        }
+        let Estado {
+            bd,
+            conmutador,
+            aula,
+            ..
+        } = &mut *self.0;
+        if let Err(e) = aula.intentos.guardar(bd) {
+            eprintln!("No se ha podido apuntar lo intentado en un examen: {e}");
+        }
+        if let Err(e) = conmutador.sincronizar(&bd.0) {
             eprintln!("No se ha podido preparar la configuración del conmutador: {e}");
         }
     }

@@ -73,6 +73,7 @@ pub(super) fn ver(
             "categorias": m["categorias"].as_array().cloned().unwrap_or_default(),
         });
     }
+    visores::estado(bd, partes.aula, &mut res)?;
     partes.poner(bd, p, &mut res)?;
     Ok(res)
 }

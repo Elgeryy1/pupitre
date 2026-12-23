@@ -161,12 +161,14 @@ fn limpieza_de_restos() -> Result<(), Error> {
         "INSERT INTO sobrantes VALUES('vdi-suelto'),('vdi-usado');
         INSERT INTO tpm_sobrantes VALUES('u1');
         UPDATE escritorios SET disco2='vdi-usado';
+        INSERT INTO plantillas(id,nombre,volumen,estado,creado,portada) VALUES('conportada','P','vdi-p','lista',0,7);
         INSERT INTO medios(id,nombre,tipo,volumen,estado,creado,tocado) VALUES
         ('viejo','V','iso','vdi-viejo','subiendo',0,1000),('nuevo','N','iso','vdi-nuevo','subiendo',0,1001),('activo','A','iso','vdi-activo','subiendo',0,1);",
     )?;
     let carpeta = t.path().join("portadas");
     std::fs::create_dir_all(&carpeta)?;
-    for f in ["e.jpg", "borrado.jpg", "e.nueva"] {
+    std::fs::create_dir_all(carpeta.join(".provisionales"))?;
+    for f in ["e.jpg", "conportada.jpg", "borrado.jpg", "e.nueva"] {
         std::fs::write(carpeta.join(f), "x")?;
     }
     let mut e = p.estado()?;
@@ -197,7 +199,7 @@ fn limpieza_de_restos() -> Result<(), Error> {
     let quedan = std::fs::read_dir(carpeta)?
         .filter(|f| !f.as_ref().is_ok_and(|f| f.path().is_dir()))
         .map(|f| f.map(|f| f.file_name()))
-        .collect::<Result<Vec<_>, _>>()?;
-    assert_eq!(quedan, ["e.jpg"]);
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    assert!(quedan.iter().eq(["conportada.jpg", "e.jpg"]));
     Ok(())
 }
