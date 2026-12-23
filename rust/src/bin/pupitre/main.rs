@@ -30,7 +30,7 @@ type Peticion = Request<Incoming>;
 struct Portal {
     web: PathBuf,
     modo: Modo,
-    tls: Option<tls_externo::TlsExterno>,
+    tls: Option<Arc<tls_externo::TlsExterno>>,
 }
 enum Modo {
     Delante { python: u16, base: Option<PathBuf> },
@@ -87,12 +87,12 @@ async fn responder(r: Peticion, ip: SocketAddr, p: &Portal) -> Respuesta {
     if let Some(res) = archivos::servir(&r, &p.web).await {
         return res;
     }
-    let raiz = p.tls.as_ref().and_then(|tls| tls.raiz.as_deref());
+    let raiz = p.tls.as_ref().and_then(|tls| tls.raiz());
     if r.uri().path() == "/raiz.crt"
         && matches!(*r.method(), hyper::Method::GET | hyper::Method::HEAD)
         && (p.tls.is_some() || matches!(&p.modo, Modo::Solo(_)))
     {
-        return respuesta_raiz(r.method(), raiz);
+        return respuesta_raiz(r.method(), raiz.as_deref());
     }
     let (python, base) = match &p.modo {
         Modo::Solo(s) => return s.atender(r, ip.ip(), p.tls.is_some(), raiz.is_some()).await,
@@ -117,7 +117,7 @@ async fn atender(r: Peticion, ip: SocketAddr, p: &Portal) -> Result<Respuesta, I
     let mut res = responder(r, ip, p).await;
     if let Some(tls) = &p.tls {
         let h = res.headers_mut();
-        if tls.hsts {
+        if tls.hsts() {
             h.insert(
                 header::STRICT_TRANSPORT_SECURITY,
                 HeaderValue::from_static("max-age=2592000"),
@@ -180,7 +180,8 @@ async fn main() -> Result<(), Error> {
     let base = env::var_os("VDI_DATOS")
         .filter(|p| !p.is_empty())
         .map(|p| PathBuf::from(p).join("portal.db"));
-    let tls = tls_externo::cargar(base.as_deref().and_then(std::path::Path::parent))?;
+    let tls = tls_externo::cargar(base.as_deref().and_then(std::path::Path::parent), &escucha)?
+        .map(Arc::new);
     let modo = match env::var_os("PUPITRE_MODO").as_deref().map(|s| s.to_str()) {
         None | Some(Some("delante")) => Modo::Delante {
             python: env::var("PUPITRE_PUERTO_PYTHON")
@@ -197,7 +198,7 @@ async fn main() -> Result<(), Error> {
             }
             Modo::Solo(Arc::new(solo::PortalSolo::abrir(
                 &base.ok_or("Falta VDI_DATOS para el modo solo.")?,
-                tls.as_ref().map(tls_externo::TlsExterno::ficha),
+                tls.clone(),
             )?))
         }
         _ => return Err("PUPITRE_MODO debe ser delante o solo.".into()),
@@ -217,6 +218,9 @@ async fn main() -> Result<(), Error> {
         solo.vigilar_aula();
         solo.vigilar_copias();
         solo.vigilar_reparto();
+    }
+    if let Some(tls) = &tls {
+        tls.vigilar();
     }
     let paso = if tls.is_some()
         && let Ok(puerto) = env::var("VDI_PUERTO_HTTP")
@@ -249,11 +253,12 @@ async fn servir_paso(servidor: TcpListener, portal: Arc<Portal>, puerto: u16) ->
         tokio::spawn(async move {
             let Some(tls) = &portal.tls else { return };
             let servicio = service_fn(|r| async move {
+                let (nombres, raiz) = tls.paso();
                 Ok::<_, Infallible>(paso_https::responder(
                     &r,
-                    &tls.certificado.nombres,
+                    &nombres,
                     puerto,
-                    tls.raiz.as_deref(),
+                    raiz.as_deref(),
                 ))
             });
             let _ = http1::Builder::new()
@@ -271,9 +276,9 @@ async fn servir_portal(servidor: TcpListener, portal: Arc<Portal>) -> Result<(),
         let p = portal.clone();
         tokio::spawn(async move {
             if let Some(tls) = &p.tls {
+                let aceptador = tls.aceptador();
                 if let Ok(Ok(seguro)) =
-                    tokio::time::timeout(Duration::from_secs(15), tls.aceptador.accept(cliente))
-                        .await
+                    tokio::time::timeout(Duration::from_secs(15), aceptador.accept(cliente)).await
                 {
                     servir(seguro, ip, &p).await;
                 }
