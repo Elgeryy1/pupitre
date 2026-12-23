@@ -1,4 +1,5 @@
 //! Entrada HTTP de Pupitre.
+mod actualizar_cli;
 mod archivos;
 mod copias_cli;
 mod escritura;
@@ -173,6 +174,13 @@ async fn main() -> Result<(), Error> {
                 }
             },
             "copias" => match copias_cli::ejecutar(env::args().skip(2).collect()) {
+                Ok(()) => Ok(()),
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            },
+            "actualizar" => match actualizar_cli::ejecutar(env::args().skip(2).collect()) {
                 Ok(()) => Ok(()),
                 Err(e) => {
                     eprintln!("{e}");

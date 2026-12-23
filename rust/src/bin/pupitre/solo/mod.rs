@@ -1072,7 +1072,7 @@ impl PortalSolo {
                 let ahora = entrada::ahora()?;
                 let datos =
                     match portal.autorizar(&bd, &huella, ahora, Rol::Alumno, false, false)? {
-                        Ok((c, _)) => estado_portal::ver(&bd, &c.persona, partes)?,
+                        Ok((c, _)) => estado_portal::ver(&bd, &c.persona, c.es_suplente(), partes)?,
                         Err(r) => return Ok(r.unwrap_or_else(pendiente)),
                     };
                 drop(bd);

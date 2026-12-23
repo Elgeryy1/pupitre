@@ -31,7 +31,7 @@ class Motor(directo_solo.ConPantalla):
 directo_solo.ConPantalla=Motor
 
 # Lo que Python añade desde partes que el portal autónomo aún no tiene. Todo lo demás se compara, y lo que sobre también falla.
-AJENAS=dict(portal={"asistente","bienvenida","examen","examenes","grabaciones","moodle","peticiones_ia","permisos_ia","practicas","proximos"},
+AJENAS=dict(portal={"asistente","examen","examenes","grabaciones","moodle","peticiones_ia","permisos_ia","practicas","proximos"},
             escritorios={"examen","no_abre"})
 # Horas que cada portal toma de su reloj
 HORAS={"creado","cuando","desde","visto"}

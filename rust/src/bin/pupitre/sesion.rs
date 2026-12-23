@@ -115,6 +115,12 @@ pub(super) struct Cuenta {
     fin: Option<f64>,
 }
 
+impl Cuenta {
+    pub(super) fn es_suplente(&self) -> bool {
+        self.suplente
+    }
+}
+
 fn cuenta(bd: &Connection, huella: &str, ahora: f64) -> Result<Option<Cuenta>, Error> {
     let sql="SELECT p.id,p.rol,p.categoria,p.cambiar AND COALESCE(z.proveedor,'')='' AND x.huella IS NULL,
         p.clave='externa$$',x.huella IS NOT NULL,p.condiciones,p.mudar,

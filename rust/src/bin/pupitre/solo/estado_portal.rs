@@ -15,6 +15,7 @@ const SISTEMAS: [(&str, &str, &str, i64); 4] = [
 pub(super) fn ver(
     bd: &Connection,
     p: &Persona,
+    suplente: bool,
     partes: estado_partes::Partes<'_>,
 ) -> Result<Value, Error> {
     let docente = p.al_menos(Rol::Docente);
@@ -37,6 +38,10 @@ pub(super) fn ver(
         "avisos": avisos::pendientes(bd, p, entrada::ahora()?)?,
         // El proceso local todavía no escucha en los puertos de entradas.
         "entradas": {"ssh": false, "web": false},
+        "bienvenida": !suplente
+            && !bd
+                .prepare("SELECT 1 FROM bienvenidas WHERE persona=?")?
+                .exists([p.id])?,
     });
     if docente {
         res["personas"] = json!(personas(bd, p)?);

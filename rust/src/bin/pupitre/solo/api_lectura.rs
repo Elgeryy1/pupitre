@@ -310,7 +310,7 @@ impl PortalSolo {
         let p = &k.persona;
         if camino == ["estado"] {
             let (bd, partes) = estado.partes(copiando)?;
-            let datos = estado_portal::ver(&bd, p, partes)?;
+            let datos = estado_portal::ver(&bd, p, false, partes)?;
             return Ok(sesion::json_respuesta(StatusCode::OK, datos));
         }
         let Estado {

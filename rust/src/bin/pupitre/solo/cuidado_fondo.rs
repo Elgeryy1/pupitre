@@ -1081,7 +1081,7 @@ impl PortalSolo {
                 windows,
                 copiando,
             };
-            estado_portal::ver(&tx, p, partes)?;
+            estado_portal::ver(&tx, p, false, partes)?;
         }
         Ok(())
     }
