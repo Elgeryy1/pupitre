@@ -28,7 +28,7 @@ function situacion(u) {
   if (u.conectado) return h("span", { class: "chapa listo" }, "Dentro");
   return u.entro ? h("span", { class: "chapa error" }, `Sin conexión desde las ${hora(u.salio || u.entro)}`) : h("span", { class: "chapa" }, "No ha entrado");
 }
-const cortada = (u) => u.video?.va === "cortada" && `Grabación cortada desde las ${hora(u.video.desde)}. ${u.video.por} Se sigue intentando.`;
+const cortada = (u) => u.video?.va === "cortada" && `Sin grabar desde las ${hora(u.video.desde)}. ${u.video.por} El examen sigue y se vuelve a intentar.`;
 function grabacion(u) {
   const v = u.video; if (!v) return false;
   if (v.va === "cortada") return h("div", { class: "apura" }, cortada(u));

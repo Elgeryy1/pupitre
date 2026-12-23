@@ -25,9 +25,9 @@ Orden decidido por Gerard el 23 de diciembre de 2026:
 | `servidor` | G | Terminar y probar «recuperar un escritorio de la última copia». Hasta entonces, apagado de fábrica | `vdi/partes/cuidado.py`, `vdi/autocomprobacion.py`, `actualizar.sh` | Pendiente |
 | `entradas` | G | Escritorio remoto en el navegador contra un Windows real | `vdi/partes/entradas.py`, `vdi/rdp_web.py`, `vdi/webs.py`, `vdi/entrada_ssh.py` | Pendiente |
 | `windows` | G | Repetir la prueba real, ya con todo junto | `vdi/windows/`, `vdi/partes/windows.py`, `web/partes/windows*` | Pendiente |
-| `examen` | T | Tope de grabaciones a la vez y de espacio; caducidad de fábrica; que al llegar al tope el examen siga y el docente lo sepa. Cada grabación gasta unos 134 MB de memoria | `vdi/grabacion.py`, `vdi/partes/examen*.py`, `web/partes/examen*` | Pendiente |
-| `moodle` (plugin y tema) | T | Pasar `comprobar.sh` y el codechecker sin avisos; mirar catalán y móvil en `post.scss` | `moodle/` (la carpeta, no `vdi/partes/moodle.py`) | Pendiente |
-| `manual` | T | Repasar cada guía contra la pantalla real; teclado, zoom y lector de pantalla | `ayuda/`, `vdi/partes/manual.py`, `web/partes/manual*` | Pendiente |
+| `examen` | G | Hecho el tope de grabaciones a la vez (32), de espacio (20 GB) y la caducidad (30 días): al llegar, el examen sigue y el docente lo ve. Falta la prueba real | `vdi/grabacion.py`, `vdi/partes/examen*.py`, `web/partes/examen*` | Pendiente |
+| `moodle` (plugin y tema) | G | Pasar `comprobar.sh` y el codechecker sin avisos; mirar catalán y móvil en `post.scss` | `moodle/` (la carpeta, no `vdi/partes/moodle.py`) | Pendiente |
+| `manual` | G | Repasar cada guía contra la pantalla real; teclado, zoom y lector de pantalla | `ayuda/`, `vdi/partes/manual.py`, `web/partes/manual*` | Pendiente |
 | JavaScript en GitHub | T | Una prueba de navegador con el motor simulado | `.github/`, `pruebas/eslint.config.mjs` | Pendiente |
 
 ### Tablón: di qué vas a hacer antes de hacerlo

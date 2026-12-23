@@ -62,6 +62,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
   - Necesita el paquete `ffmpeg` en el servidor. Sin él, la opción sale desactivada.
   - No se puede grabar con Escritorio remoto ni con enlace directo. Con el programa de escritorio y varias pantallas, solo se graba la primera, y el aviso va en el título de la ventana.
   - Si el portal se reinicia se pierden unos segundos, que quedan marcados. Si se acaba el sitio reservado (20 GB de fábrica) o quedan menos de 5 GB libres, deja de grabar y avisa.
+  - Se graban como mucho 32 pantallas a la vez (de 1 a 200, en «Exámenes», «Grabaciones»), y no se empieza otra si queda menos de 1 GB de memoria. El examen sigue, y el docente ve a quién no se está grabando. Quien espera empieza a grabarse en cuanto hay hueco.
 - La persona que usa un escritorio es administradora dentro de él.
 
 ### Cuánto gasta grabar

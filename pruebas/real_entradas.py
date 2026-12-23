@@ -140,6 +140,8 @@ def probar_ssh(a, ana, i):
     a("ajustes/entradas", {"quien": {"ssh": [grupo]}})
     p = dentro(); a(f"personas/{ana.id}", {"activa": False}); r = cae(p); ok("cerrar la cuenta corta", *r); ok("y no deja entrar", ssh(k, "mi-debian", "id")[0] == 255); a(f"personas/{ana.id}", {"activa": True})
     ana.galleta = None; ana("entrar", {"usuario": "ana", "clave": (DATOS / "clave-ana").read_text()})
+    ok("al cerrar la cuenta se paran sus escritorios", espera(lambda: next(e for e in a("estado")[1]["escritorios"] if e["id"] == i)["estado"] == "apagado", 90))
+    a(f"escritorios/{i}/encender", {}); C.esperar(a, i, "listo"); espera(lambda: ssh(k, "mi-debian", "true")[0] == 0, 60)
     p = dentro(); ana(f"claves-ssh/{ana('claves-ssh')[1][0]['id']}", metodo="DELETE"); ok("quitar la clave corta", *cae(p))
     ana("claves-ssh", {"clave": k.with_suffix(".pub").read_text(), "nombre": "Portátil"})
     p = dentro(); s, d = a("aula/bloquear", {"ambito": {"tipo": "grupo", "valor": "general/SMX 1A"}}); ok("parar la clase corta", *cae(p)); r = ssh(k, "mi-debian", "id"); ok("y mientras dure no se entra, y se dice por qué", r[0] == 1 and "parado la clase" in r[2], r[2])
