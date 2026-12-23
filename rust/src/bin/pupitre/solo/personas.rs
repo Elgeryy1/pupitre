@@ -228,8 +228,20 @@ pub(super) fn insertar(
     guardada: &str,
     ahora: f64,
 ) -> Result<i64, Error> {
-    let temporal = alta.is_some();
-    let (grupo, rol, cat) = alta.unwrap_or(("", Rol::Admin, "general"));
+    let datos = alta.unwrap_or(("", Rol::Admin, "general"));
+    insertar_con(bd, usuario, nombre, datos, guardada, ahora, alta.is_some())
+}
+
+/// «temporal»: tendrá que cambiar la contraseña al entrar.
+pub(super) fn insertar_con(
+    bd: &Connection,
+    usuario: &str,
+    nombre: &str,
+    (grupo, rol, cat): (&str, Rol, &str),
+    guardada: &str,
+    ahora: f64,
+    temporal: bool,
+) -> Result<i64, Error> {
     bd.execute("INSERT INTO personas(id,usuario,nombre,grupo,rol,clave,cambiar,creado,categoria)
         VALUES(1+MAX((SELECT COALESCE(MAX(id),0) FROM personas),
         (SELECT COALESCE(MAX(CAST(valor AS INTEGER)),0) FROM ajustes WHERE clave='ultima_persona')),?,?,?,?,?,?,?,?)",

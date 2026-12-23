@@ -132,3 +132,8 @@ fn horarios_y_fin_de_reservas() -> std::io::Result<()> {
 fn avisos_y_limites() -> std::io::Result<()> {
     probar("tests/avisos.py")
 }
+
+#[test]
+fn inscripciones_y_claves() -> std::io::Result<()> {
+    probar("tests/inscripciones.py")
+}

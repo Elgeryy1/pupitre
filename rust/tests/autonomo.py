@@ -154,7 +154,7 @@ class Autonomo(Base):
                     pendientes[parte].append(f"{metodo} {ruta}")
                 else:
                     publica = pagina or ruta in ("/api/yo", "/api/salir", "/api/acceso/entrada")
-                    esperado = 403 if ruta == "/api/configurar" else 200 if publica else 401
+                    esperado = 403 if ruta == "/api/configurar" else 404 if ruta.startswith("/api/acceso/registro") else 200 if publica else 401
                     self.assertEqual(r.status, esperado, (metodo, ruta))
                     atendidas[parte].append(f"{metodo} {ruta}")
         for parte in sorted(pendientes.keys() | atendidas.keys()):
@@ -164,7 +164,7 @@ class Autonomo(Base):
         self.assertIn("POST /api/festivos", atendidas["recursos"])
         self.assertEqual(set(atendidas["portal"]), {"GET /api/yo", "POST /api/salir", "POST /api/configurar", "POST /api/entrar","POST /api/clave","POST /api/personas","POST /api/personas/{pid}/clave","DELETE /api/personas/{pid}","DELETE /api/escritorios/{id}","POST /api/escritorios/{id}/{accion}","POST /api/escritorios"})
         self.assertEqual(len(atendidas["personas"]),35)
-        self.assertEqual(sum(map(len, atendidas.values())), 123)
+        self.assertEqual(sum(map(len, atendidas.values())), 131)
 
 
 if __name__ == "__main__":
