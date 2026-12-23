@@ -563,7 +563,7 @@ impl PortalSolo {
                 .unwrap_or_else(pendiente));
             }
             r if r.starts_with("/api/acceso/mudanza/") => {
-                return self.mudar(&r[20..], datos, huella, &ip.to_string());
+                return self.mudar(&r[20..], datos, huella, &ip.to_string(), &mut turno);
             }
             "/api/salir" => {
                 return self.estado()?.bd.a_la_vez(|bd| {
@@ -575,11 +575,6 @@ impl PortalSolo {
                 });
             }
             _ => {}
-        }
-        if let Some(que @ ("salida" | "mirar" | "entrada" | "anterior")) =
-            ruta.strip_prefix("/api/acceso/mudanza/")
-        {
-            return self.mudar(que, datos, huella, &ip.to_string());
         }
         let Some(d) = datos else {
             return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));

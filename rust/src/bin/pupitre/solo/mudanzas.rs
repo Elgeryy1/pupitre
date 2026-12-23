@@ -2,6 +2,7 @@
 use super::*;
 use base64ct::{Base64UrlUnpadded, Encoding};
 use claves::vacio;
+use reconocer::Externo;
 use rusqlite::{OptionalExtension, Transaction};
 use sesion::consultas::{cuota_guardada, cuota_personal, filas, uso_cuota};
 
@@ -128,6 +129,16 @@ pub(super) fn quien(
     }
 }
 
+/// De quién son un usuario y una contraseña de antes.
+enum Antes {
+    Local,
+    /// Quien ha reconocido un directorio, con su identificador fijo.
+    Directorio(Externo, String),
+    Nadie,
+    /// Un directorio no contesta bien: no se sabe si existe.
+    Fallo(Respuesta),
+}
+
 pub(super) fn contestar(r: Res<Respuesta>) -> Result<Respuesta, Error> {
     match r {
         Ok(r) => Ok(r),
@@ -143,10 +154,11 @@ impl PortalSolo {
         d: Option<Value>,
         huella: &str,
         ip: &str,
+        turno: &mut Option<Turno>,
     ) -> Result<Respuesta, Error> {
         let r = match que {
             "salida" => self.salida(d, huella),
-            "anterior" => self.anterior(d, huella, ip),
+            "anterior" => self.anterior(d, huella, ip, turno),
             _ => self.con_codigo(d, huella, que == "entrada"),
         };
         contestar(r)
@@ -306,8 +318,72 @@ impl PortalSolo {
         })
     }
 
+    /// Primero la contraseña de aquí y después los directorios, en orden. Ni crea ni pone al día nada.
+    /// Como en Python, uno caído corta la búsqueda: la cuenta podría ser suya.
+    fn la_de_antes(
+        &self,
+        usuario: &str,
+        clave: &str,
+        guardada: &str,
+        turno: &mut Option<Turno>,
+    ) -> Result<Antes, Error> {
+        if usuario.is_empty() || clave.is_empty() {
+            return Ok(Antes::Nadie);
+        }
+        if claves::coincide(clave, guardada)? {
+            return Ok(Antes::Local);
+        }
+        if let Some(t) = turno {
+            t.soltar_cifrado(); // lo que falta es esperar al directorio
+        }
+        let directorios = {
+            let e = self.estado()?;
+            let bd = &e.bd.0;
+            bd.prepare(
+                "SELECT id FROM proveedores WHERE activo=1 AND tipo='ldap' ORDER BY creado,id",
+            )?
+            .query_map([], |f| f.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?
+            .into_iter()
+            .filter_map(|id| Externo::activo(bd, &id).transpose())
+            .map(|v| {
+                let v = v?;
+                let secreto = configuracion_acceso::secreto(bd, &v.id)?;
+                Ok((v, secreto))
+            })
+            .collect::<Result<Vec<_>, Error>>()?
+        };
+        for (v, secreto) in directorios {
+            let hay = {
+                let _turno =
+                    tokio::runtime::Handle::current().block_on(self.turno_ldap.acquire())?;
+                ldap_leer::autenticar(&v.cfg, secreto.as_deref(), usuario, clave)
+            };
+            match hay {
+                Ok(Some(ident)) => {
+                    let externo = ident["externo"]
+                        .as_str()
+                        .ok_or("Falta el identificador externo.")?;
+                    return Ok(Antes::Directorio(v, externo.to_owned()));
+                }
+                Ok(None) => {}
+                Err(r) => {
+                    eprintln!("Directorio «{}» sin respuesta válida.", v.proveedor.nombre);
+                    return Ok(Antes::Fallo(r));
+                }
+            }
+        }
+        Ok(Antes::Nadie)
+    }
+
     /// Al cambiar de forma de entrar, a la cuenta nueva se le pregunta por la de antes hasta que conteste.
-    fn anterior(&self, d: Option<Value>, huella: &str, ip: &str) -> Res<Respuesta> {
+    fn anterior(
+        &self,
+        d: Option<Value>,
+        huella: &str,
+        ip: &str,
+        turno: &mut Option<Turno>,
+    ) -> Res<Respuesta> {
         let ya =
             || conflicto("Tu cuenta ya no espera nada de otra. Para traer algo, usa «Mi cuenta».");
         let (usuario, clave, guardada, marcas, yo) = {
@@ -366,12 +442,7 @@ impl PortalSolo {
             }
             (usuario, clave, guardada, marcas, a.p.id)
         };
-        let completa = !usuario.is_empty() && !clave.is_empty();
-        let valida = if completa {
-            claves::coincide(&clave, &guardada)
-        } else {
-            Ok(false)
-        };
+        let hallada = self.la_de_antes(&usuario, &clave, &guardada, turno);
         let mut e = self.estado()?;
         let Estado {
             bd,
@@ -380,25 +451,44 @@ impl PortalSolo {
             ..
         } = &mut *e;
         preguntando.remove(&yo);
-        let valida = valida?;
+        let hallada = hallada?;
         escribir(bd, |bd| {
             let t = entrada::ahora()?;
             let a = quien(self, bd, huella, t, true)?;
             if a.mudar == 0. {
                 return ya();
             }
-            // La cuenta puede haber cambiado mientras se calculaba scrypt.
-            let de = fila(bd, "usuario", &usuario)?.filter(|x| valida && x.clave == guardada);
-            let Some(de) = de else {
-                freno.fallo(&marcas.each_ref().map(String::as_str));
-                // Python pregunta después a los directorios. Aquí todavía no se puede, y no se dice que no exista.
-                if completa
-                    && bd
-                        .prepare("SELECT 1 FROM proveedores WHERE activo AND tipo='ldap'")?
-                        .exists([])?
-                {
-                    return Err(Fallo::Aviso(Box::new(pendiente())));
+            let marcas = marcas.each_ref().map(String::as_str);
+            // Las cuentas y el proveedor pueden haber cambiado mientras se comprobaba la contraseña.
+            let de = match hallada {
+                Antes::Local => fila(bd, "usuario", &usuario)?.filter(|x| x.clave == guardada),
+                Antes::Directorio(v, externo) => {
+                    if !v.sigue(bd)? {
+                        return conflicto("El proveedor ha cambiado. Inténtalo de nuevo.");
+                    }
+                    let persona = bd
+                        .query_row(
+                            "SELECT persona FROM identidades WHERE proveedor=? AND externo=?",
+                            [&v.id, &externo],
+                            |r| r.get::<_, i64>(0),
+                        )
+                        .optional()?;
+                    // Desactivada y conocida por un directorio, Python no la distingue de una que no existe.
+                    match persona {
+                        Some(i) => fila(bd, "id", i)?.filter(|x| x.activa),
+                        None => None,
+                    }
                 }
+                Antes::Nadie => None,
+                // Como en la entrada, cuenta como fallo pero no frena a toda el aula:
+                // si no, con el directorio caído se probarían sin límite contraseñas de aquí.
+                Antes::Fallo(r) => {
+                    freno.fallo(&marcas[..2]);
+                    return Err(Fallo::Aviso(Box::new(r)));
+                }
+            };
+            let Some(de) = de else {
+                freno.fallo(&marcas);
                 return no(
                     StatusCode::FORBIDDEN,
                     "Ese usuario y esa contraseña no son de ninguna cuenta de antes.",
