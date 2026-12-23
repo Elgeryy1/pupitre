@@ -1,5 +1,5 @@
 //! `vdi/historial.py`: conservación del registro y latido de las horas de uso.
-use super::*;
+use super::{motor::Motor, *};
 use rusqlite::OptionalExtension;
 use std::collections::BTreeSet;
 
@@ -78,6 +78,47 @@ pub(super) fn retomar(bd: &Connection, vivos: &BTreeSet<String>, ahora: f64) -> 
         )?;
     }
     latido(bd, ahora)
+}
+
+impl PortalSolo {
+    /// Al volver se cierra lo que se apagó; después, latido cada minuto y limpieza cada hora.
+    pub(crate) fn vigilar_historial(self: &Arc<Self>) {
+        // Solo al compilar para desarrollo: las comparaciones con Python, que aquí no tiene tareas de fondo, la apagan.
+        let prueba = std::env::var("VDI_PRUEBA_HISTORIAL_MS")
+            .ok()
+            .filter(|_| cfg!(debug_assertions));
+        let vuelta = match prueba.as_deref().map(str::parse::<u64>) {
+            Some(Ok(0)) => return,
+            Some(Ok(ms)) => Duration::from_millis(ms),
+            _ => Duration::from_secs(60),
+        };
+        let al_volver = self.estado().and_then(|e| {
+            let ahora = segundos()?;
+            retomar(&e.bd.0, &e.motor.en_marcha()?, ahora)?;
+            repasar(&e.bd.0, ahora)
+        });
+        if al_volver.is_err() {
+            eprintln!("No se ha podido retomar el historial.");
+        }
+        let portal = Arc::downgrade(self);
+        std::thread::spawn(move || {
+            for n in 1u64.. {
+                std::thread::sleep(vuelta);
+                let Some(p) = portal.upgrade() else { break };
+                let hecho = p.estado().and_then(|e| {
+                    let ahora = segundos()?;
+                    latido(&e.bd.0, ahora)?;
+                    if n % 60 == 0 {
+                        repasar(&e.bd.0, ahora)?;
+                    }
+                    Ok(())
+                });
+                if hecho.is_err() {
+                    eprintln!("No se ha podido apuntar el historial.");
+                }
+            }
+        });
+    }
 }
 
 #[cfg(test)]

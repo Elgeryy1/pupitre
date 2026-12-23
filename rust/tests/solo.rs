@@ -60,6 +60,11 @@ fn windows_por_su_cuenta() -> std::io::Result<()> {
 }
 
 #[test]
+fn historial_al_volver() -> std::io::Result<()> {
+    probar("tests/historial_fondo.py")
+}
+
+#[test]
 fn entrada_local() -> std::io::Result<()> {
     probar("tests/entrada.py")
 }
