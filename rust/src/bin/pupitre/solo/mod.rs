@@ -21,6 +21,7 @@ mod bloque;
 mod claves;
 mod compartir_entradas;
 mod configuracion_acceso;
+mod correo_smtp;
 mod crear;
 mod cuenta;
 mod cuotas;
@@ -71,6 +72,7 @@ pub(super) struct PortalSolo {
     _llave: File,
     cifrado: Arc<tokio::sync::Semaphore>,
     cola: Arc<tokio::sync::Semaphore>,
+    prueba_smtp: Mutex<()>,
     intentos: Arc<freno::Intentos>,
     revisar: Arc<tokio::sync::Notify>,
 }
@@ -356,6 +358,7 @@ impl PortalSolo {
         bajas::retomar(&mut bd, &mut motor, ahora)?;
         let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;
         Ok(Self {
+            prueba_smtp: Mutex::new(()),
             cifrado: Arc::new(tokio::sync::Semaphore::new(2)),
             cola: Arc::new(tokio::sync::Semaphore::new(80)),
             intentos: Default::default(),
@@ -375,6 +378,38 @@ impl PortalSolo {
         self.estado
             .lock()
             .map_err(|_| "El portal necesita reiniciarse.".into())
+    }
+
+    fn probar_correo(&self, huella: &str, datos: Option<Value>) -> Result<Respuesta, Error> {
+        let prueba = {
+            let estado = self.estado()?;
+            let bd = &estado.bd.0;
+            if let Err(r) =
+                sesion::autorizar(bd, huella, entrada::ahora()?, Rol::Admin, false, true)?
+            {
+                return Ok(r.unwrap_or_else(pendiente));
+            }
+            let Some(datos) = datos else {
+                return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
+            };
+            match correo_smtp::preparar(bd, &datos, |bd| {
+                configuracion_acceso::secreto(bd, "correo")
+            })? {
+                Ok(p) => p,
+                Err(r) => return Ok(r),
+            }
+        };
+        let Ok(_turno) = self.prueba_smtp.try_lock() else {
+            return Ok(error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Ya se está probando el servidor de correo.",
+            ));
+        };
+        if let Err(r) = prueba.enviar() {
+            return Ok(r);
+        }
+        self.estado()?.bd.a_la_vez(|bd| prueba.guardar(bd))?;
+        Ok(sesion::json_respuesta(StatusCode::OK, json!({"ok":true})))
     }
 
     pub(super) async fn atender(self: &Arc<Self>, r: Peticion, ip: std::net::IpAddr) -> Respuesta {
@@ -401,6 +436,7 @@ impl PortalSolo {
             None
         };
         let cambio = ruta(&metodo, &camino);
+        let prueba_correo = metodo == Method::POST && api == "acceso/correo/probar";
         let publica = matches!(
             (&metodo, api),
             (&Method::GET | &Method::HEAD, "yo" | "acceso/entrada")
@@ -427,7 +463,12 @@ impl PortalSolo {
         let confirmar = mudanza
             || metodo == Method::POST
                 && matches!(api, "acceso/sesion/seguir" | "acceso/claves" | "clave");
-        if !publica && !confirmar && !estado_web && consulta.is_none() && cambio.is_none()
+        if !publica
+            && !confirmar
+            && !estado_web
+            && !prueba_correo
+            && consulta.is_none()
+            && cambio.is_none()
             || r.headers().contains_key(header::UPGRADE)
             || r.headers().contains_key(header::AUTHORIZATION)
         {
@@ -522,6 +563,9 @@ impl PortalSolo {
         let portal = self.clone();
         let resultado = tokio::task::spawn_blocking(move || -> Result<Respuesta, Error> {
             let _turno = turno;
+            if prueba_correo {
+                return portal.probar_correo(&huella, datos);
+            }
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip);
             }

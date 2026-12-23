@@ -2,7 +2,11 @@
 use super::*;
 use rustix::fs::{Mode, OFlags, open, openat};
 use sesion::{ajuste, consultas::filas};
-use std::{collections::BTreeSet, io::Read, os::unix::fs::MetadataExt};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::Read,
+    os::unix::fs::MetadataExt,
+};
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     matches!(
@@ -12,7 +16,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     .then(|| Ruta::nueva(Rol::Admin, ver))
 }
 
-fn secretos(bd: &Connection) -> Result<BTreeSet<String>, Error> {
+fn leer_secretos(bd: &Connection) -> Result<BTreeMap<String, String>, Error> {
     const MAXIMO: u64 = 1024 * 1024;
     let fallo = "No se puede leer el archivo de credenciales.";
     let carpeta = bd
@@ -28,7 +32,7 @@ fn secretos(bd: &Connection) -> Result<BTreeSet<String>, Error> {
         flags | OFlags::NONBLOCK,
         Mode::empty(),
     ) {
-        Err(rustix::io::Errno::NOENT) => return Ok(BTreeSet::new()),
+        Err(rustix::io::Errno::NOENT) => return Ok(BTreeMap::new()),
         Err(_) => return Err(fallo.into()),
         Ok(fd) => File::from(fd),
     };
@@ -44,13 +48,18 @@ fn secretos(bd: &Connection) -> Result<BTreeSet<String>, Error> {
     if bytes.len() as u64 > MAXIMO {
         return Err(fallo.into());
     }
-    Ok(
-        serde_json::from_slice::<std::collections::BTreeMap<String, String>>(&bytes)
-            .map_err(|_| fallo)?
-            .into_iter()
-            .filter_map(|(clave, valor)| (!valor.is_empty()).then_some(clave))
-            .collect(),
-    )
+    Ok(serde_json::from_slice(&bytes).map_err(|_| fallo)?)
+}
+
+pub(super) fn secreto(bd: &Connection, clave: &str) -> Result<Option<String>, Error> {
+    Ok(leer_secretos(bd)?.remove(clave).filter(|v| !v.is_empty()))
+}
+
+fn secretos(bd: &Connection) -> Result<BTreeSet<String>, Error> {
+    Ok(leer_secretos(bd)?
+        .into_iter()
+        .filter_map(|(clave, valor)| (!valor.is_empty()).then_some(clave))
+        .collect())
 }
 
 fn proveedores(

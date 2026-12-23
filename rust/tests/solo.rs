@@ -202,3 +202,8 @@ fn alta_inicial_de_plantilla() -> std::io::Result<()> {
 fn recuperar_clave_con_ficha() -> std::io::Result<()> {
     probar("tests/recuperar_clave.py")
 }
+
+#[test]
+fn prueba_de_correo_smtp() -> std::io::Result<()> {
+    probar("tests/correo_smtp.py")
+}
