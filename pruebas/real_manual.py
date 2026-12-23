@@ -39,7 +39,7 @@ def espera(f, s=60):
 # Lo que se llama así y se ve ahora mismo, primero en el diálogo de encima.
 BUSCA = r"""(t) => {
   const re = new RegExp("^" + t.split("…").map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".+") + "$"), llano = (x) => (x || "").replace(/\s+/g, " ").trim();
-  const mira = (raiz) => [...raiz.querySelectorAll("*")].filter((e) => e.checkVisibility({ visibilityProperty: true }) && (re.test(llano(e.getAttribute("aria-label"))) || re.test(llano(e.innerText)) || re.test(llano([...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join(""))) || e.matches("select") && [...e.options].some((o) => re.test(llano(o.text)))));
+  const mira = (raiz) => [...raiz.querySelectorAll("*")].filter((e) => e.checkVisibility({ visibilityProperty: true }) && (re.test(llano(e.getAttribute("aria-label"))) || e.matches("input:placeholder-shown") && re.test(llano(e.placeholder)) || re.test(llano(e.innerText)) || re.test(llano([...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join(""))) || e.matches("select") && [...e.options].some((o) => re.test(llano(o.text)))));
   const d = [...document.querySelectorAll("dialog[open]")].at(-1), l = mira(d || document.body).filter((e) => !e.closest(".ayuda-pag"));
   return l.find((e) => e.matches("button,summary,a,select") && !e.disabled) || l.find((e) => e.matches("button")) || l.find((e) => e.closest("button,summary,a"))?.closest("button,summary,a") || l.at(-1) || null; }"""
 
@@ -167,7 +167,7 @@ with sync_playwright() as pw:
 
     with tramo("Docente: ver a la clase"):
         va(d); pulsa(d, "ver-clase", "Ver su pantalla"); expect(d.locator("#estado")).to_have_text("Conectado", timeout=40000); d.locator("#volver").click(); d.wait_for_timeout(1200); pulsa(d, "ver-clase", "Atendida")
-        va(d, "aula"); d.wait_for_timeout(1500); s = d.locator(".elige select"); s.select_option(label=next(t for t in s.locator("option").all_inner_texts() if t.startswith("Taller"))); d.wait_for_timeout(500); ve(d, "ver-clase", "Mirar", "Controlar", "Mostrar mi pantalla", "Mostrar a la clase"); foto(d, "15-aula"); pulsa(d, "ver-clase", "Atención"); d.wait_for_timeout(500); foto(d, "15-atencion")
+        va(d, "aula"); d.wait_for_timeout(1500); s = d.locator(".elige select"); s.select_option(label=next(t for t in s.locator("option").all_inner_texts() if t.startswith("Taller"))); d.wait_for_timeout(500); ve(d, "ver-clase", "Mirar", "Controlar", "Mostrar mi pantalla", "Mostrar a la clase"); foto(d, "15-aula"); ve(d, "ver-clase", "Buscar"); pulsa(d, "ver-clase", "Filtros"); ve(d, "ver-clase", "Piden ayuda", "En marcha, sin abrir"); d.keyboard.press("Escape"); pulsa(d, "ver-clase", "Atención"); d.wait_for_timeout(500); foto(d, "15-atencion")
         if d.locator("dialog[open]").count(): d.locator("dialog[open] .pie button").last.click()
         pulsa(d, "ver-clase", "Soltar"); va(d, "asistencia"); pulsa(d, "ver-clase", "Ver asistencia"); expect(d.get_by_role("cell", name="Ana Gil")).to_be_visible()
 
@@ -178,7 +178,7 @@ with sync_playwright() as pw:
         foto(A, "18-entregar"); pulsa(A, "entregar", "Entregar"); ve(A, "entregar", "Entregada", "Volver a entregar", s=60); expect(A.get_by_text("Entregaste 1 archivo")).to_be_visible(); ok("la entrega llega con su archivo", True)
 
     with tramo("Alumna: volver atrás"):
-        va(A); pulsa(A, "entrar", "Parar"); ve(A, "entrar", "Parado", "Iniciar", s=90); ve(A, "roto", "Parado"); pulsa(A, "roto", "Más opciones"); ve(A, "roto", "Restaurar"); pulsa(A, "roto", "Puntos de recuperación"); A.locator("dialog[open] input").first.fill("Antes de la práctica"); pulsa(A, "roto", "Guardar punto")
+        va(A); pulsa(A, "entrar", "Parar"); ve(A, "entrar", "Parado", "Iniciar", "Iniciar y abrir", s=90); ve(A, "roto", "Parado"); pulsa(A, "roto", "Más opciones"); ve(A, "roto", "Restaurar"); pulsa(A, "roto", "Puntos de recuperación"); A.locator("dialog[open] input").first.fill("Antes de la práctica"); pulsa(A, "roto", "Guardar punto")
         ve(A, "roto", "Volver", s=60); foto(A, "19-volver"); pulsa(A, "roto", "Volver"); pulsa(A, "roto", "Volver a este punto"); A.wait_for_timeout(1500); ok("vuelve al punto guardado", bool(espera(lambda: estado(U[ANA]["id"]) == "apagado", 60))); cierra(A)
 
     with tramo("Docente: lo demás, paso a paso"):
@@ -213,7 +213,7 @@ with sync_playwright() as pw:
 
     with tramo("Disco, papelera y uno que no arranca"):
         va(a, "almacenamiento"); ve(a, "disco", "Buscar discos sueltos", "Ajustes"); pulsa(a, "disco", "Gestionar"); a.wait_for_timeout(700); foto(a, "35-gestionar"); cierra(a); ok("se guarda lo eliminado", pide(a, "almacenaje/ajustes", {"categorias": {}, "horas": 24, "puntos": {"auto": "", "maximo": 5}, "disco_maximo": 200})[0] == 200)
-        va(d); d.wait_for_timeout(1500); tarjeta(d, "Modelo").locator("summary").first.click(); d.get_by_role("button", name="Eliminar", exact=True).click(); q.get_by_role("button", name="Eliminar").click(); d.wait_for_timeout(2500); va(d, "papelera"); ve(d, "disco", "Borrar del todo"); ve(d, "roto", "Recuperar"); foto(d, "36-papelera")
+        va(d); d.wait_for_timeout(1500); ve(d, "disco", "Marcar varios"); tarjeta(d, "Modelo").locator("summary").first.click(); d.get_by_role("button", name="Eliminar", exact=True).click(); q.get_by_role("button", name="Eliminar").click(); d.wait_for_timeout(2500); va(d, "papelera"); ve(d, "disco", "Borrar del todo"); ve(d, "roto", "Recuperar"); foto(d, "36-papelera")
         pide(d, f"escritorios/{U[BRU]['id']}/encender", {}); espera(lambda: estado(U[BRU]["id"]) == "listo", 150); va(d); d.wait_for_timeout(1500); d.locator(".tarjeta", has=d.locator(".chapa.listo")).first.locator("summary").first.click(); ve(d, "no-arranca", "Más opciones", "Forzar parada", "Puntos de recuperación"); ve(d, "visores", "Más opciones", "Formas de abrirlo", "Abrir"); pulsa(d, "no-arranca", "Puntos de recuperación"); ve(d, "disco", "Liberar espacio borrado"); cierra(d)
     with tramo("Con otra forma de abrirlo activada sale la flecha"):
         pide(a, "ajustes/visores", {"programa": True}); pide(a, f"visores/{U[BRU]['id']}", {"navegador": True, "programa": True, "rdp": False, "pantallas": 1, "rdp_usuario": ""}); d.wait_for_timeout(3500); hay = d.evaluate_handle(BUSCA, "Abrir de otra forma").as_element(); foto(d, "37-otra-forma")

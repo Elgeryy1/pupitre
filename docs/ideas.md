@@ -44,7 +44,8 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 
 **Escritorios**
 - ⬜ Más memoria y procesadores por escritorio, según la cuota
-- ⬜ Editar, parar o borrar varios escritorios marcados
+- ✅ Iniciar, parar o eliminar varios escritorios marcados
+- ⬜ Editar varios escritorios marcados
 - ⬜ Aviso dentro del escritorio antes de apagarlo
 - ⬜ Apagado automático por tipo de cuenta, grupo y persona
 - ⬜ Traer un disco ya hecho, por ejemplo de VirtualBox
@@ -157,11 +158,11 @@ Solo propone: decide siempre una persona.
 - ⬜ Rúbricas y prórrogas de Moodle
 
 ### Más fácil de usar
-- ⬜ «Iniciar y abrir» en un solo clic
+- ✅ «Iniciar y abrir» en un solo clic
 - ⬜ Calidad de imagen automática y aviso de si falla la red o el escritorio
 - ⬜ Botón «¿por qué no me va?», que prueba la conexión
 - ⬜ Actualizar solo lo que cambia en la pantalla, sin cerrar menús
-- ⬜ Buscador, filtros y pasar de pantalla con las flechas en el aula
+- ✅ Buscador, filtros y pasar de pantalla con las flechas en el aula
 - ⬜ Deshacer en vez de preguntar
 - ⬜ No perder lo escrito en ningún formulario
 - ⬜ Lista de los últimos avisos y errores, con un número para pedir ayuda
