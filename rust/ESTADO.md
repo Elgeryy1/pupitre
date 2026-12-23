@@ -2,6 +2,43 @@
 
 La referencia de Python es `b6b4f4dd7459c0e2eec2b7395d69d5651eaeee8d`. El arranque de pruebas combina Rust y Python. La instalación habitual sigue en Python. Falta probar el portal con libvirt real. Hay ensayos aislados de baja y caída con QEMU y KVM.
 
+## Relevo del carril `g/antigravity-neon` (23 de diciembre, parado para seguir en el NAS)
+
+Todo está subido. No hay subagentes en marcha. Sin uniones, sin PR, sin pruebas con KVM.
+
+**Cerrado en esta rama**, con prueba dirigida en el otro PC:
+- SPICE: un fallo de la VNC secundaria cortaba el canal principal (`2ee4aad`; `tests/spice.rs`, 5 pruebas).
+- `copias_cli.rs` usaba el almacén `pupitre` en vez de `vdi` (`8bf6ae9`). `g/rust-claude` tiene el mismo error: se arregla al unir.
+- Revisado `tunel/` frente a `tunel.py`: sin fallos.
+
+**A medias**, en ramas aparte; ningún commit «A MEDIAS» está repasado ni probado entero:
+
+| Rama | Qué es |
+|---|---|
+| `g/neon-wip-xml` | Auditoría de `xml/` (sin tocar `ficha.rs` ni `redes.rs`) |
+| `g/neon-wip-personas` | `solo/{bajas,despedir,retirar_categoria,editar,bloque,orden_grupo,cambiar_correo,obligar_correo}.rs` |
+| `g/neon-wip-altas` | `solo/{importar,crear,alta_plantilla,portadas,reconocer,escritorios,limites}.rs` |
+| `g/neon-wip-correo` | `solo/{ajustes_correo,correo_smtp,enviar_recuperacion,plazos_correo,avisos,secretos}.rs` |
+| `g/neon-wip-perimetro` | `proxy`, `paso_https`, `tls_externo`, `archivos` |
+| `g/neon-wip-cli` | `rescate`, `actualizar_cli`, `copias_cli` |
+| `g/neon-wip-sesion` | `sesion*` y `escritura/` |
+| `g/neon-wip-lecturas` | Estado y lecturas de `solo/`, `encendido`, `enchufes` |
+| `g/neon-wip-clippy` | Los 5 errores de Clippy, `pedir_el_estado_conserva_la_clase_parada` y no copiar dos veces las entregas de Moodle |
+| `g/neon-wip-servidor` | Cifras de «Servidor» y carpeta `.pupitre-*` huérfana |
+| `g/seguridad-volver` | Desde `siguiente`: `actualizar --volver` no puede borrar discos con trabajo reciente |
+| `g/seguridad-cuentas` | Desde `siguiente`: hecha la mudanza con código (`3b789c7`); el resto, a medias |
+
+**Fallos de Python y web** (vistos leyendo el código, sin reproducir), que cubren las dos ramas de seguridad:
+1. `--volver` con la base antigua y los discos de hoy puede borrar trabajo.
+2. La mudanza con código pasaba las claves SSH y la entrada desde Moodle a quien la acepta.
+3. Añadir una clave SSH no pide la contraseña, y cambiarla no borra las claves.
+4. La mudanza no exige «cambios» por escritorio: puede mover un puesto de examen en curso.
+5. El portapapeles automático funciona con enlace directo (`consola.js`) y en RDP de un escritorio ajeno (`rdp.js`).
+
+**Antes de publicar el repositorio** (revisado, sin tocar nada): no se han visto credenciales reales, pero no conviene abrir este. Los runners propios ejecutarían código de cualquier fork, falta elegir licencia y hay historial con datos de la infraestructura. Mejor un repositorio nuevo con una copia limpia y sin runners propios.
+
+**Pendiente además:** `cargo fmt --check` falla en `cuidado_fondo.rs`, `escritorios.rs`, `tls_propio.rs`, `descarga/pruebas.rs` y `tests/csvs.rs`.
+
 ## Relevo de Antigravity (Neon → Helium) · `g/antigravity-neon`
 
 Rama sincronizada con `origin/g/rust-claude` (`53921b2`, runners self-hosted). Inventario de esta rama: **262 de 346 rutas** (`entregas` 12/12, `cuidado` 6/6 con segundo plano completo, `acceso` 52/52 con TLS propio y recarga) más los dos subcomandos de consola (`rescate` y `copias`).
