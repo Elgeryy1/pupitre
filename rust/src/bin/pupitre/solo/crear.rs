@@ -1,5 +1,8 @@
 //! Alta completa dentro de la transacción del portal de pruebas.
-use super::*;
+use super::{
+    central::{Encargo, Que},
+    *,
+};
 pub(super) mod entregas;
 use personas::{conflicto, mal};
 use rusqlite::OptionalExtension;
@@ -333,9 +336,14 @@ pub(super) fn poner(
     {
         return Ok(Err(f));
     }
-    preparar(bd, c.motor, &id, false)?;
-    if encender {
-        encendido::intentar(c, &id)?
+    if c.motor.tarda() {
+        let que = Que::Estado;
+        c.motor.encargar(&id, Encargo { que, encender });
+    } else {
+        preparar(bd, c.motor, &id, false)?;
+        if encender {
+            encendido::intentar(c, &id)?
+        }
     }
     Ok(Ok((id, usuario)))
 }
@@ -350,7 +358,7 @@ pub(super) fn preparar(
     if !m.propio(&volumen) {
         return Err("Volumen ajeno.".into());
     }
-    if !retomar || !m.existe_disco(&volumen) {
+    if !retomar || !m.existe_disco(&volumen)? {
         if plantilla == "sin-plantilla" {
             m.disco_vacio(&volumen, gb)?
         } else {
@@ -364,37 +372,38 @@ pub(super) fn preparar(
     Ok(())
 }
 
-pub(super) fn retomar(bd: &mut Escritor, m: &mut Simulado) -> Result<(), Error> {
+/// Acaba de crear uno que se quedó a medias.
+pub(super) fn terminar(t: &Connection, m: &mut dyn Motor, id: &str) -> Result<(), Error> {
+    let (vol, entrega): (String, String) = t.query_row(
+        "SELECT volumen,entrega FROM escritorios WHERE id=? AND estado='creando'",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let sql = format!(
+        "SELECT count(*) FROM ({}) WHERE volumen=?",
+        motor::REFERENCIAS
+    );
+    if t.query_row(&sql, [&vol], |r| r.get::<_, i64>(0))? != 1 {
+        return Err("Volumen compartido.".into());
+    }
+    if entrega.is_empty() {
+        preparar(t, m, id, true)
+    } else {
+        entregas::copiar(t, m, id, true)
+    }
+}
+
+pub(super) fn retomar(bd: &mut Escritor, m: &mut Central) -> Result<(), Error> {
+    if m.tarda() {
+        return Ok(()); // lo hacen las faenas
+    }
     let ids =
-        bd.0.prepare("SELECT id,volumen,entrega FROM escritorios WHERE estado='creando'")?
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-    for (id, vol, entrega) in ids {
+        bd.0.prepare("SELECT id FROM escritorios WHERE estado='creando'")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+    for id in ids {
         let mut copia = m.clone();
-        let res = bd.a_la_vez(|t| {
-            if t.query_row(
-                &format!(
-                    "SELECT count(*) FROM ({}) WHERE volumen=?",
-                    motor::REFERENCIAS
-                ),
-                [&vol],
-                |r| r.get::<_, i64>(0),
-            )? != 1
-            {
-                return Err("Volumen compartido.".into());
-            }
-            if entrega.is_empty() {
-                preparar(t, &mut copia, &id, true)
-            } else {
-                entregas::copiar(t, &mut copia, &id, true)
-            }
-        });
+        let res = bd.a_la_vez(|t| terminar(t, &mut copia, &id));
         if res.is_ok() {
             *m = copia
         } else {

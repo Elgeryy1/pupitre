@@ -515,3 +515,23 @@ fn claves_de_api_abiertas() -> std::io::Result<()> {
 fn practicas() -> std::io::Result<()> {
     probar("tests/practicas_solo.py")
 }
+
+#[test]
+fn claves_de_api_caducadas() -> std::io::Result<()> {
+    partes("tests/api_claves.py", &["limpieza"])
+}
+
+#[test]
+fn motor_ordenes() -> std::io::Result<()> {
+    partes("tests/motor_solo.py", &["ordenes"])
+}
+
+#[test]
+fn motor_caida() -> std::io::Result<()> {
+    partes("tests/motor_solo.py", &["caida"])
+}
+
+#[test]
+fn motor_altas() -> std::io::Result<()> {
+    partes("tests/motor_solo.py", &["altas"])
+}

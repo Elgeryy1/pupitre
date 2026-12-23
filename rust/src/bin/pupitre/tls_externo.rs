@@ -38,9 +38,40 @@ pub(super) struct EstadoTls {
     pub(super) visto: Visto,
 }
 
+/// Cadena, clave y autoridad propia en DER, si la hay.
+type Leido = (
+    Vec<CertificateDer<'static>>,
+    PrivateKeyDer<'static>,
+    Option<Vec<u8>>,
+);
+
+impl EstadoTls {
+    /// La marca se toma antes de leer: lo que cambie a partir de ahí se vuelve a cargar en la vuelta siguiente.
+    pub(super) fn leer(
+        primero: &Path,
+        segundo: &Path,
+        leer: impl FnOnce() -> Result<Leido, Error>,
+    ) -> Result<Self, Error> {
+        let visto = visto(primero, segundo)?;
+        let (cadena, privada, raiz) = leer()?;
+        Ok(Self {
+            certificado: certificado(&cadena)?,
+            aceptador: aceptador(cadena, privada)?,
+            raiz,
+            visto,
+        })
+    }
+}
+
 enum Fuente {
-    Externo { cert: PathBuf, clave: PathBuf },
-    Propio { propia: super::tls_propio::Propia },
+    Externo {
+        cert: PathBuf,
+        clave: PathBuf,
+    },
+    Propio {
+        propia: super::tls_propio::Propia,
+        _llave: fs::File,
+    },
 }
 
 pub(super) struct TlsExterno {
@@ -102,7 +133,7 @@ impl TlsExterno {
     pub(super) fn renovar(&self) -> Result<bool, Error> {
         let anterior = self.leer_estado().visto;
         let nuevo = match &self.fuente {
-            Fuente::Propio { propia } => {
+            Fuente::Propio { propia, .. } => {
                 let cambio = propia.poner_al_dia()?;
                 let actual = visto(&propia.ruta("raiz.pem"), &propia.ruta("servidor.pem"))?;
                 if !cambio && actual == anterior {
@@ -167,6 +198,7 @@ pub(super) fn visto(primero: &Path, segundo: &Path) -> Result<Visto, Error> {
     })
 }
 
+/// Puede crear o renovar la autoridad propia: llámala con los datos ya reservados.
 pub(super) fn cargar(datos: Option<&Path>, escucha: &str) -> Result<Option<TlsExterno>, Error> {
     let modo = match env::var("VDI_TLS") {
         Ok(modo) => modo,
@@ -186,11 +218,15 @@ pub(super) fn cargar(datos: Option<&Path>, escucha: &str) -> Result<Option<TlsEx
                 datos.ok_or("Falta VDI_DATOS para HTTPS propio.")?,
                 escucha,
             )?;
+            let llave = propia.reservar()?;
             propia.poner_al_dia()?;
             let estado = propia.cargar_estado()?;
             return Ok(Some(TlsExterno {
                 hsts: super::tls_propio::Propia::hsts(),
-                fuente: Fuente::Propio { propia },
+                fuente: Fuente::Propio {
+                    propia,
+                    _llave: llave,
+                },
                 estado: RwLock::new(estado),
             }));
         }
@@ -216,19 +252,22 @@ fn cargar_externo(cert: &Path, clave: &Path) -> Result<EstadoTls, Error> {
     if metadatos.mode() & 0o077 != 0 {
         eprintln!("Otras cuentas del servidor pueden leer la clave HTTPS.");
     }
+    EstadoTls::leer(cert, clave, || {
+        let (cadena, privada) = leer_pareja(cert, clave)?;
+        Ok((cadena, privada, None))
+    })
+}
+
+pub(super) fn leer_pareja(
+    cert: &Path,
+    clave: &Path,
+) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>), Error> {
     let cadena = CertificateDer::pem_file_iter(cert)
         .and_then(|certificados| certificados.collect::<Result<Vec<_>, _>>())
         .map_err(|_| "No se puede leer la cadena de certificados HTTPS.")?;
     let privada =
         PrivateKeyDer::from_pem_file(clave).map_err(|_| "No se puede leer la clave HTTPS.")?;
-    let certificado = certificado(&cadena)?;
-    let visto = visto(cert, clave)?;
-    Ok(EstadoTls {
-        aceptador: aceptador(cadena, privada)?,
-        raiz: None,
-        certificado,
-        visto,
-    })
+    Ok((cadena, privada))
 }
 
 pub(super) fn certificado(cadena: &[CertificateDer<'static>]) -> Result<Certificado, Error> {
@@ -329,6 +368,38 @@ mod pruebas {
         let tmp_clave = tmp.path().join("clave.tmp");
         fs::copy(b.ruta("servidor.pem"), &tmp_clave)?;
         fs::rename(&tmp_clave, &clave)?;
+        assert!(tls.renovar()?);
+        assert_eq!(tls.ficha()["nombres"], json!(["dos.test"]));
+        assert!(!tls.renovar()?);
+        Ok(())
+    }
+
+    #[test]
+    fn vuelve_a_cargar_lo_que_cambia_mientras_se_lee() -> Result<(), Error> {
+        let tmp = tempfile::tempdir()?;
+        let a = Propia::nueva(tmp.path().join("a"), &["uno.test".into()])?;
+        let b = Propia::nueva(tmp.path().join("b"), &["dos.test".into()])?;
+        a.poner_al_dia()?;
+        b.poner_al_dia()?;
+        let par = tmp.path().join("par.pem");
+        fs::copy(a.ruta("servidor.pem"), &par)?;
+        // Otro proceso sustituye el archivo justo después de leerlo.
+        let estado = EstadoTls::leer(&par, &par, || {
+            let (cadena, privada) = leer_pareja(&par, &par)?;
+            let nuevo = tmp.path().join("nuevo");
+            fs::copy(b.ruta("servidor.pem"), &nuevo)?;
+            fs::rename(&nuevo, &par)?;
+            Ok((cadena, privada, None))
+        })?;
+        let tls = TlsExterno {
+            hsts: false,
+            fuente: Fuente::Externo {
+                cert: par.clone(),
+                clave: par,
+            },
+            estado: RwLock::new(estado),
+        };
+        assert_eq!(tls.ficha()["nombres"], json!(["uno.test"]));
         assert!(tls.renovar()?);
         assert_eq!(tls.ficha()["nombres"], json!(["dos.test"]));
         assert!(!tls.renovar()?);

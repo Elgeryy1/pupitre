@@ -69,6 +69,16 @@ class Python(motor.Motor):
             with open(a[1], "xb") as f:
                 self.bajar(a[0], f.write, lambda: None)
                 return f.tell()
+        if op in ("crudo", "leer_tramo", "escribir"):
+            from vdi.hardware import Taller
+            t = Taller(self)
+            if op == "crudo":
+                return t.crudo(*a)
+            if op == "leer_tramo":
+                return list(t.leer(*a))
+            v = t.volcar(a[0], a[1], a[2])
+            v.escribir(bytes([a[3]]) * a[2])
+            return v.cerrar()
         if op == "subir":
             with open(a[1], "rb") as f:
                 return self.subir(a[0], iter(lambda: f.read(TROZO), b""), a[3], a[4])
@@ -235,21 +245,29 @@ class Volumen:
         self.m.diario.append(f"ampliar {self.n} {n}")
         qemu_img("resize", "-q", "-f", "qcow2", self.ruta, n)
 
-    def download(self, s, *_):
-        s.empezar(self, self.m.lecturas, "bajada")
+    def download(self, s, desde, largo, modo=0):
+        assert modo == 0
+        if largo:
+            self.m.lecturas.append(f"bajar {self.n} {desde} {largo}")
+        s.empezar(self, self.m.lecturas, "bajada", desde, largo)
 
-    def upload(self, s, _desde, _largo, modo):
-        assert modo == libvirt.VIR_STORAGE_VOL_UPLOAD_SPARSE_STREAM
-        self.m.diario.append(f"subir {self.n}")
-        s.empezar(self, self.m.diario, "subida")
+    def upload(self, s, desde, largo, modo=0):
+        assert modo == (0 if largo else libvirt.VIR_STORAGE_VOL_UPLOAD_SPARSE_STREAM)
+        self.m.diario.append(f"subir {self.n} {desde} {largo}" if largo else f"subir {self.n}")
+        s.empezar(self, self.m.diario, "subida", desde, largo)
 
 
 class Corriente:
     def __init__(self, m):
         self.m = m
 
-    def empezar(self, v, diario, clase):
-        self.f, self.por, self.diario, self.clase = open(v.ruta, "r+b", buffering=0), 0, diario, clase
+    def empezar(self, v, diario, clase, desde=0, largo=0):
+        self.f, self.por, self.diario, self.clase = open(v.ruta, "r+b", buffering=0), desde, diario, clase
+        self.fin = desde + largo if largo else 2**62
+
+    def recvAll(self, f, con):
+        while dato := self.recv(TROZO):
+            f(self, dato, con)
 
     def corte(self):
         if self.por >= self.m.fallos.get(f"corte_{self.clase}", 2**60):
@@ -259,14 +277,18 @@ class Corriente:
         self.corte()
         if self.por and self.m.fallos.get("cambia"):
             os.pwrite(self.f.fileno(), b"\x99", os.fstat(self.f.fileno()).st_size - 1)
-        dato = os.pread(self.f.fileno(), n, self.por)
+        dato = os.pread(self.f.fileno(), min(n, self.fin - self.por), self.por)
         self.por += len(dato)
         return dato
 
     def send(self, dato):
+        dato = dato[:TROZO]     # como libvirt: no cabe más en un mensaje
         self.diario.append(f"manda {len(dato)}")
         self.corte()
         n = min(len(dato), self.m.fallos.get("parte", 2**60))
+        if self.por >= self.m.fallos.get("lleno", 2**60):
+            raise libvirt.libvirtError("mentira: No space left on device")
+        assert self.por + n <= self.fin
         assert os.pwrite(self.f.fileno(), dato[:n], self.por) == n
         self.por += n
         return n
@@ -316,7 +338,13 @@ def preparar(raiz):
 
 
 BASE, CAPA = "vdi-plantilla-a", "vdi-capa&1"
+MEDIO = "vdi-1-medio-2.iso"
 CASOS = {
+    "medios": [["crudo", MEDIO, 700_001, True], ["crudo", MEDIO, 5, True], ["crudo", "vdi-vars", 4096, False], ["escribir", MEDIO, 0, TROZO, 65], ["escribir", MEDIO, TROZO, 99_999, 66], ["escribir", MEDIO, 700_000, 1, 67],
+               ["leer_tramo", MEDIO, TROZO - 2, 5], ["leer_tramo", MEDIO, 699_998, 3], ["leer_tramo", MEDIO, 0, 700_001], ["leer_tramo", "no-está", 0, 1], ["escribir", "no-está", 0, 1, 1], ["contenido", MEDIO],
+               ["fallos", {"parte": 40_000}], ["escribir", MEDIO, 7, 300_000, 68], ["fallos", {}], ["leer_tramo", MEDIO, 0, 400_000]]
+    + [x for f in ({"lleno": 0}, {"lleno": 100_000, "parte": 50_000}, {"corte_subida": 90_000, "parte": 60_000}, {"no_acaba_subida": 1}) for x in (["fallos", f], ["escribir", MEDIO, 9, 200_000, 69])]
+    + [x for f in ({"corte_bajada": 0}, {"corte_bajada": TROZO}, {"no_acaba_bajada": 1}) for x in (["fallos", f], ["leer_tramo", MEDIO, 0, 700_001])] + [["fallos", {}], ["leer_tramo", MEDIO, 0, 700_001], ["inventario"]],
     "copiar": [["copiar_capa", CAPA, "vdi-<nueva>"], ["contenido", "vdi-<nueva>"], ["copiar_capa", CAPA, "vdi-<nueva>"], ["copiar_capa", "vdi-suelto", "vdi-otro"], ["copiar_capa", "vdi-<nueva>", "vdi-tercera"],
                ["copiar_capa", "no-está", "vdi-x"], ["borrar", BASE], ["inventario"]],
     "por partes": [["fallos", {"parte": 99_999}], ["copiar_capa", CAPA, "vdi-n"], ["subir", "vdi-m", "crudo", None, 700 + 2 * MIB + 4 * TROZO, False]],
@@ -376,6 +404,8 @@ def comparar(caso, pruebas):
                 if nuevo not in habia and nuevo in mentira.listVolumes():
                     assert de_rust.pop() == f"borrar {nuevo}", (caso, o, de_rust)
                     m.borrar_disco(nuevo)
+            if o[0] == "escribir":      # cada uno parte lo suyo a su manera, y Rust siempre cierra el flujo
+                de_python, de_rust = ([x for x in d if x[:5] not in ("manda", "abort")] for d in (de_python, de_rust))
             if o[0] == "copiar_capa" and mentira.fallos.get("no_acaba_bajada"):
                 de_python.pop(-2)       # si la lectura acaba mal, Rust ya no manda el último trozo, que está incompleto
             if o[0] == "espacio":
@@ -390,7 +420,9 @@ def comparar(caso, pruebas):
                         y.pop("ocupado", None)
             assert p == r["r"], (caso, o, p, r["r"])
             assert de_python == de_rust, (caso, o, de_python, de_rust)
-            if o[0] == "bajar":
+            if o[0] in ("bajar", "leer_tramo"):
+                if "mal" in p and r["lecturas"][-1:] == ["abortar"] != mentira.lecturas[-1:]:
+                    r["lecturas"].pop()
                 assert mentira.lecturas == r["lecturas"], (caso, o, mentira.lecturas, r["lecturas"])
             mentira.diario.clear(), mentira.lecturas.clear()
             assert sorted(mentira.listVolumes()) == sorted(r["nombres"]), (caso, o)

@@ -1,6 +1,6 @@
 //! El agente de dentro de cada máquina, por libvirt. Lo que contesta lo decide quien manda en ella: no es de fiar.
 use super::maquinas::{Maquinas, Res, codigo};
-use crate::solo::invitado::{Canal, Falla, MAX_RESPUESTA, Res as Dentro};
+use crate::solo::invitado::{CONSOLA, Canal, Falla, MAX_RESPUESTA, Res as Dentro};
 use base64ct::{Base64, Encoding};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -47,9 +47,37 @@ impl Maquinas {
         let r = self.guion(uuid, LISTO, 5).ok().flatten();
         r.is_some_and(|(cod, sale)| cod == 0 && sale.trim_ascii() == b"listo")
     }
+    /// El agente contesta y Windows no está a mitad de ponerse a punto, que es lo que hace un clon la primera vez.
+    pub fn listo_windows(&self, uuid: &str) -> bool {
+        let args = ["query", r"HKLM\SYSTEM\Setup"];
+        let r = self.orden(
+            uuid,
+            "C:/Windows/System32/reg.exe",
+            &args,
+            Duration::from_secs(5),
+        );
+        let Some((0, sale)) = r.ok().flatten() else {
+            return false;
+        };
+        let sale = String::from_utf8_lossy(&sale);
+        let mut en_curso = sale.lines().filter_map(|l| {
+            let mut x = l.split_ascii_whitespace();
+            let n = x.next()?;
+            let suyo = n.ends_with("SystemSetupInProgress") || n.ends_with("OOBEInProgress");
+            let valor = (suyo && x.next()? == "REG_DWORD").then(|| x.next())??;
+            u32::from_str_radix(valor.strip_prefix("0x")?, 16).ok()
+        });
+        en_curso.next().is_some_and(|x| x == 0) && en_curso.all(|x| x == 0)
+    }
     /// El invitado dice qué bloques ya no usa y el servidor recupera ese espacio.
-    pub fn vaciar_huecos(&self, uuid: &str) -> Res<bool> {
-        let r = self.guion(uuid, "fstrim -a", 120)?;
+    pub fn vaciar_huecos(&self, uuid: &str, windows: bool) -> Res<bool> {
+        let r = if windows {
+            let guion = "Optimize-Volume -DriveLetter C -ReTrim";
+            let args = ["-NoProfile", "-NonInteractive", "-Command", guion];
+            self.orden(uuid, CONSOLA, &args, Duration::from_secs(300))?
+        } else {
+            self.guion(uuid, "fstrim -a", 120)?
+        };
         Ok(r.is_some_and(|(cod, _)| cod == 0))
     }
     /// Camino hasta el agente para el reparto y la recogida de archivos.

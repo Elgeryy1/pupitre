@@ -9,6 +9,9 @@ pub(super) struct Tarjeta {
     pub red: u32,
     pub orden: usize,
     pub mac: Option<String>,
+    /// El suyo en este servidor. Cero en una vista previa.
+    #[serde(default)]
+    pub puerto: u16,
 }
 
 pub(crate) struct Configuracion {
@@ -136,7 +139,10 @@ impl Equipo {
         );
         poner(
             &mut fuente,
-            nodo("local", &[("address", "127.0.0.1"), ("port", "0")]),
+            nodo(
+                "local",
+                &[("address", "127.0.0.1"), ("port", &x.puerto.to_string())],
+            ),
         );
         poner(&mut t, fuente);
         poner(&mut t, nodo("model", &[("type", &self.tarjeta_red)]));

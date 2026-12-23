@@ -672,7 +672,7 @@ function Recta($p){while($p -and $p.Length -gt $h.Length){$i=Get-Item -LiteralPa
 "##
     };
 }
-const CONSOLA: &str = "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
+pub(crate) const CONSOLA: &str = "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
 /// Delante de cada guion de PowerShell. Dentro, «$a» es la lista de datos.
 const ENTRADA: &str = r##"$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false;$a=ConvertFrom-Json ([Console]::In.ReadToEnd())
 "##;

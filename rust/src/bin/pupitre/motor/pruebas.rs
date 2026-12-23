@@ -84,11 +84,13 @@ fn consulta_sin_cambios() -> Result<(), Error> {
 }
 
 // Un libvirt de mentira que apunta las llamadas y falla cuando se le dice. El de Python está en `tests/maquinas_libvirt.py`.
-use super::almacen::{Almacen, cerrar, pruebas::Mentira, responder};
-use super::kvm::{Definiciones, Kvm, de_lista, ordenar};
+use super::almacen::{Almacen, Flujo, Pozo, cerrar, pruebas::Mentira, responder};
+use super::kvm::{Definiciones, Kvm, de_archivo, de_lista, ordenar};
 use super::maquinas::{Conexion, Maquina, Maquinas, Recurso, Reloj, Res};
+use super::taller::Taller;
 use crate::{solo::motor::Motor, xml::redes::Configuracion};
 use std::{
+    io::{Read, Write},
     os::fd::OwnedFd,
     sync::mpsc,
     thread::{self, sleep},
@@ -278,10 +280,58 @@ impl Maquina for Una {
     }
     fn pantalla(&self) -> Res<OwnedFd> {
         self.simple("pantalla")?;
-        Ok(std::fs::File::open("/dev/null")?.into())
+        // Con un archivo, manda lo que diría la pantalla. Si está vacío, no dice nada ni se cierra.
+        match cerrar(&self.0.0).estado["vnc"].as_str() {
+            None => Ok(std::fs::File::open("/dev/null")?.into()),
+            Some(ruta) => servir(std::fs::read(ruta)?),
+        }
+    }
+    fn captura(&self) -> Res<Box<dyn Flujo>> {
+        self.simple("captura")?;
+        let foto = cerrar(&self.0.0).estado["foto"].clone();
+        let dato = match foto.as_str() {
+            Some(ruta) => std::fs::read(ruta)?,
+            None => vec![],
+        };
+        Ok(Box::new(Foto(self.0.clone(), std::io::Cursor::new(dato))))
+    }
+}
+fn servir(dato: Vec<u8>) -> Res<OwnedFd> {
+    let (mut a, b) = std::os::unix::net::UnixStream::pair()?;
+    thread::spawn(move || {
+        let _ = a.write_all(&dato);
+        if !dato.is_empty() {
+            let _ = a.shutdown(std::net::Shutdown::Write);
+        }
+        let _ = std::io::copy(&mut a, &mut std::io::sink());
+    });
+    Ok(b.into())
+}
+struct Foto(Falso, std::io::Cursor<Vec<u8>>);
+impl Flujo for Foto {
+    fn recibir(&mut self, b: &mut [u8]) -> Res<usize> {
+        self.0.simple("recibir", Value::Null)?;
+        Ok(self.1.read(b)?)
+    }
+    fn mandar(&mut self, _: &[u8]) -> Res<usize> {
+        Err("Solo se lee.".into())
+    }
+    fn hueco(&mut self, _: usize) -> Res<()> {
+        Err("Solo se lee.".into())
+    }
+    fn acabar(self: Box<Self>) -> Res<()> {
+        self.0.simple("acabar", Value::Null)
+    }
+    fn abortar(self: Box<Self>) {
+        let _ = self.0.simple("dejar", Value::Null);
     }
 }
 impl Conexion for Falso {
+    fn todas(&self) -> Res<Vec<Box<dyn Maquina>>> {
+        self.simple("todas", Value::Null)?;
+        let l = self.claves("maquinas").into_iter();
+        Ok(l.map(|u| Box::new(Una(self.clone(), u)) as _).collect())
+    }
     fn viva(&self) -> bool {
         self.hacer("viva", Value::Null, json!(true), |_| {})
             .is_ok_and(|v| v == true)
@@ -400,7 +450,17 @@ fn piloto() -> Res<()> {
         let (f, discos) = (Falso::default(), Mentira::nueva(carpeta));
         let (finales, defs) = (Arc::default(), Definiciones::default());
         let a: Almacen = discos.almacen();
-        let mut k = Kvm::nuevo(maquinas(&f, &finales, carpeta)?, a, de_lista(&defs))?;
+        let taller = Taller::nuevo(maquinas(&f, &finales, carpeta)?, a);
+        let definir = match caso["base"].as_str() {
+            Some(ruta) => taller.clone().definir(de_archivo(ruta)?),
+            None => de_lista(&defs),
+        };
+        let mut k = Kvm::nuevo(taller, definir);
+        k.en_marcha()?; // abre la conexión
+        if caso["base"].is_string() {
+            Pozo::refrescar(&discos)?; // de quién es capa cada disco
+            discos.apuntado();
+        }
         f.poner(caso["estado"].clone(), json!({}));
         for paso in caso["pasos"].as_array().ok_or("Faltan los pasos.")? {
             {
@@ -408,6 +468,7 @@ fn piloto() -> Res<()> {
                 (m.ms, m.fallos) = (0, paso["fallos"].clone());
                 m.diario.clear();
             }
+            discos.fallar(paso.get("discos").cloned().unwrap_or(json!({})));
             let o = paso["orden"].as_array().ok_or("Falta la orden.")?;
             let t = |i: usize| o[i].as_str().unwrap_or_default().to_owned();
             let r = if o[0] == "aviso" {
@@ -443,6 +504,74 @@ fn comparar_maquinas_con_python() -> Res<()> {
     Ok(())
 }
 
+fn taller_con_python(que: &str) -> Res<()> {
+    let r = std::process::Command::new("python3")
+        .args(["-B", "tests/taller_libvirt.py", que])
+        .arg(std::env::current_exe()?)
+        .status()?;
+    assert!(r.success());
+    Ok(())
+}
+#[test]
+fn comparar_definiciones_con_python() -> Res<()> {
+    taller_con_python("definir")
+}
+#[test]
+fn comparar_miniaturas_con_python() -> Res<()> {
+    taller_con_python("miniaturas")
+}
+#[test]
+fn una_pantalla_colgada_no_para_a_las_demas() -> Res<()> {
+    let (f, t) = (Falso::default(), tempfile::tempdir()?);
+    let ruta = |n: &str| t.path().join(n).to_str().map(str::to_owned);
+    std::fs::write(t.path().join("nada"), b"")?;
+    let una = |n: &str| json!({"nombre":n,"xml":"<domain/>","estado":[1,1]});
+    let estado = json!({"maquinas":{"a":una("vdi-a"),"b":una("vdi-b")},"vnc":ruta("nada")});
+    f.poner(estado, json!({"captura":[{"mal":[1,"con 3D"]}]}));
+    let mut m = maquinas(&f, &Arc::default(), "/x")?;
+    m.fotos.limite = Duration::from_millis(100);
+    let mal = |r: Res<Option<Vec<u8>>>| r.err().map(|e| e.to_string());
+    let texto = "El escritorio no manda su imagen. Espera un momento.";
+    assert_eq!(mal(m.miniatura("a", 560)).as_deref(), Some(texto));
+    m.fotos.limite = Duration::from_secs(9);
+    let inicio = Instant::now();
+    assert_eq!(mal(m.miniatura("a", 560)).as_deref(), Some(texto));
+    std::fs::write(t.path().join("nada"), b"P6 1 1 255\nabc")?;
+    cerrar(&f.0).estado["foto"] = json!(ruta("nada"));
+    assert!(
+        m.miniatura("b", 560)?
+            .is_some_and(|b| b.starts_with(b"\xff\xd8"))
+    );
+    assert!(inicio.elapsed() < Duration::from_secs(4));
+    Ok(())
+}
+/// Entre leer la base y encender se prepara todo sin tenerla cogida.
+#[test]
+fn si_cambia_mientras_se_prepara_no_se_enciende() -> Res<()> {
+    let (f, t) = (Falso::default(), tempfile::tempdir()?);
+    let carpeta = t.path().to_str().ok_or("Ruta rara.")?;
+    let discos = Mentira::nueva(carpeta);
+    let taller = Taller::nuevo(maquinas(&f, &Arc::default(), carpeta)?, discos.almacen());
+    taller.a.disco_vacio("vdi-a", 1)?;
+    let bd = rusqlite::Connection::open_in_memory()?;
+    bd.execute_batch("CREATE TABLE plantillas(id,nvram); INSERT INTO plantillas VALUES('p','');
+        CREATE TABLE escritorios(id,uuid,plantilla,volumen,disco2,disco2_gb,firmware,nvram,tpm); INSERT INTO escritorios VALUES('a','u','p','vdi-a','vdi-a-2',1,'bios','',0);")?;
+    let (bd, veces) = (Mutex::new(bd), Mutex::new(0));
+    let definir = taller.definir(Arc::new(move |hacer| {
+        let bd = bd.try_lock().map_err(|_| "La base sigue cogida.")?;
+        *cerrar(&veces) += 1;
+        if *cerrar(&veces) == 2 {
+            bd.execute("UPDATE escritorios SET disco2='vdi-a-3'", [])?;
+        }
+        hacer(&bd)
+    }));
+    let mal = |u: &str| definir(u).err().map(|e| e.to_string());
+    let texto = "El escritorio ha cambiado mientras se preparaba.";
+    assert_eq!(mal("u").as_deref(), Some(texto));
+    assert!(mal("otro").is_some());
+    Ok(())
+}
+
 #[test]
 fn libvirt_colgado() -> Res<()> {
     let (suelta, espera) = mpsc::channel::<()>();
@@ -472,11 +601,9 @@ fn libvirt_colgado() -> Res<()> {
     assert_eq!(queja(e.c()).as_deref(), Some(texto));
     assert!(antes.elapsed() < Duration::from_secs(5));
     cerrar(&m).estado = Value::Null;
-    suelta.send(())?;
+    drop(suelta); // a partir de aquí ninguna apertura espera
     while e.c().is_err() {
         assert!(antes.elapsed() < Duration::from_secs(9));
-        // La siguiente apertura también espera permiso.
-        let _ = suelta.send(());
         sleep(Duration::from_millis(2));
     }
     Ok(())
@@ -496,7 +623,8 @@ fn sin_respuesta_nada_se_da_por_parado() -> Res<()> {
         "b":{"nombre":"otra","xml":disco("vdi-b"),"estado":[1,1]}}});
     f.poner(estado.clone(), json!({}));
     let m = maquinas(&f, &Arc::default(), carpeta)?;
-    let mut k = Kvm::nuevo(m.clone(), discos.almacen(), de_lista(&Arc::default()))?;
+    let taller = Taller::nuevo(m, discos.almacen());
+    let mut k = Kvm::nuevo(taller, de_lista(&Arc::default()));
     for n in ["vdi-a", "vdi-b", "vdi-c"] {
         k.disco_vacio(n, 1)?;
     }
@@ -507,16 +635,16 @@ fn sin_respuesta_nada_se_da_por_parado() -> Res<()> {
         assert!(k.copiar_disco(n, "vdi-x").is_err() && k.copiar_capa(n, "vdi-x").is_err());
     }
     let rota = json!({"mal":[38,"mentira: cortada"]});
+    let rota_otra = rota.clone();
     let siempre = json!(vec![rota.clone(); 40]);
     f.poner(
         estado.clone(),
         json!({"lista":siempre,"viva":[rota.clone()],"abrir":[]}),
     );
-    assert_eq!(k.en_marcha().len(), 2, "se queda con lo último que supo");
-    // Sin saber qué está abierto, tampoco se toca nada.
+    assert!(k.en_marcha().is_err());
+    // Sin saber qué está abierto, no se toca nada.
     assert!(k.borrar_disco("vdi-c").is_err() && k.ampliar("vdi-c", 9).is_err());
     assert!(k.inventario().is_err());
-    assert!(Kvm::nuevo(m, discos.almacen(), de_lista(&Arc::default())).is_err());
     f.poner(estado.clone(), json!({"xml":[rota]}));
     assert!(k.borrar_disco("vdi-c").is_err());
     assert!(discos.apuntado().is_empty());
@@ -526,8 +654,41 @@ fn sin_respuesta_nada_se_da_por_parado() -> Res<()> {
     assert!(i["vdi-a"].en_uso && i["vdi-b"].en_uso && !i["vdi-c"].en_uso);
     k.borrar_disco("vdi-c")?;
     f.poner(json!({"maquinas":{}}), json!({}));
-    assert!(k.clone().en_marcha().is_empty() && k.en_marcha().is_empty());
-    k.borrar_disco("vdi-a")
+    assert!(k.en_marcha()?.is_empty());
+    k.borrar_disco("vdi-a")?;
+    // Las plantillas de fábrica, solo si nadie las usa. Y los medios, solo los nuestros.
+    for n in ["base-debian", "base-vieja", "base-uefi-x"] {
+        discos.almacen().disco_vacio(n, 1)?;
+    }
+    discos.almacen().disco_desde("base-debian", "vdi-capa", 0)?;
+    f.poner(
+        json!({"maquinas":{"b":{"nombre":"otra","xml":disco("base-vieja"),"estado":[1,1]}}}),
+        json!({}),
+    );
+    discos.apuntado();
+    for n in [
+        "base-debian",
+        "base-vieja",
+        "base-uefi-x",
+        "vdi-capa",
+        "otra",
+    ] {
+        assert!(k.borrar_base(n).is_err(), "{n}");
+    }
+    for n in ["vdi-capa", "otro-medio-a", "vdi2-1-medio-a", "base-debian"] {
+        assert!(
+            k.crudo(n, 9).is_err() && k.escribir(n, 0, b"x").is_err() && k.leer(n, 0, 1).is_err()
+        );
+    }
+    assert!(discos.apuntado().is_empty());
+    k.crudo("vdi-1-medio-a", 9)?;
+    k.escribir("vdi-1-medio-a", 3, b"abc")?;
+    assert_eq!(k.leer("vdi-1-medio-a", 2, 5)?, b"\0abc\0");
+    f.poner(json!({"maquinas":{}}), json!({"lista":[rota_otra]}));
+    assert!(k.borrar_base("base-vieja").is_err());
+    k.borrar_base("base-vieja")?;
+    assert!(k.existe_disco("base-debian")? && !k.existe_disco("base-vieja")?);
+    Ok(())
 }
 
 /// Los avisos y la reconexión, con la biblioteca de verdad y su controlador de pruebas.

@@ -1,0 +1,778 @@
+//! Lo que tarda con el motor real: se hace en segundo plano y con la base suelta. Traduce `Servicio.lanzar`, `retomar` y `conciliar`.
+//! El estado del escritorio dice siempre qué falta, así que una caída del portal no deja nada a medias.
+use super::{
+    central::{Central, Encargo, Obra, Que, Real},
+    *,
+};
+use crate::motor::real::Kvm;
+use pupitre::horarios::Orden;
+use rusqlite::{OptionalExtension, Transaction};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    sync::{Condvar, PoisonError, Weak},
+    thread,
+    time::Instant,
+};
+
+const FALLO: &str = "No se ha podido completar la operación.";
+const CONGELADO: &str =
+    "En pausa: el servidor se ha quedado sin disco. No lo pares. Seguirá solo cuando haya sitio.";
+const TARDA: &str = "Tarda más de lo normal. Puedes abrirlo para ver qué ocurre.";
+const OBREROS: usize = 6;
+/// Copiar discos no hace esperar a quien enciende.
+const FAENAS: usize = 3;
+/// Lo que ha fallado no se repite al momento.
+const DESCANSO: Duration = Duration::from_secs(30);
+
+/// Órdenes ya confirmadas en SQLite. Las de una misma máquina o disco salen por orden; las demás, a la vez.
+#[derive(Default)]
+pub(super) struct Cola {
+    dentro: Mutex<(VecDeque<Obra>, BTreeSet<String>)>,
+    hay: Condvar,
+}
+impl Cola {
+    fn poner(&self, l: Vec<Obra>) {
+        let mut d = self.dentro.lock().unwrap_or_else(PoisonError::into_inner);
+        d.0.extend(l);
+        self.hay.notify_all();
+    }
+    fn sacar(&self) -> Option<Obra> {
+        let mut d = self.dentro.lock().unwrap_or_else(PoisonError::into_inner);
+        let fin = Instant::now() + Duration::from_secs(1);
+        loop {
+            let (cola, en_curso) = &mut *d;
+            let mut antes = en_curso.clone();
+            // `insert` devuelve falso si esa clave ya tiene algo delante.
+            if let Some(n) = cola.iter().position(|o| antes.insert(o.de().to_owned())) {
+                let o = cola.remove(n)?;
+                en_curso.insert(o.de().to_owned());
+                return Some(o);
+            }
+            let queda = fin.checked_duration_since(Instant::now())?;
+            let r = self.hay.wait_timeout(d, queda);
+            d = r.unwrap_or_else(PoisonError::into_inner).0;
+        }
+    }
+    fn hecha(&self, o: &Obra) {
+        let mut d = self.dentro.lock().unwrap_or_else(PoisonError::into_inner);
+        d.1.remove(o.de());
+        self.hay.notify_all();
+    }
+}
+
+/// Segundos de apagado ordenado. Un sistema instalado a mano se toma más tiempo.
+fn paciencia(so: &str) -> Duration {
+    Duration::from_secs(if so.is_empty() { 60 } else { 240 })
+}
+
+/// Una orden a libvirt. Puede tardar: nunca con la base ni el estado cogidos.
+fn hacer(k: &mut Kvm, o: &Obra, espera: Duration) -> Result<(), Error> {
+    match o {
+        Obra::Encender { uuid, volumen } => {
+            if !k.existe_disco(volumen)? {
+                return Err("Falta el disco del escritorio. Recupéralo de una copia de seguridad o restáuralo para volver a empezar.".into());
+            }
+            k.encender(uuid, volumen)
+        }
+        Obra::Apagar(u) => k.apagar(u),
+        Obra::Forzar(u) => k.forzar(u),
+        Obra::Reiniciar { uuid, forzar } => k.reiniciar(uuid, *forzar),
+        Obra::Tpm(u) => k.olvidar_tpm(u),
+        Obra::Borrar(v) => k.borrar_disco(v),
+        Obra::BorrarBase(v) => k.borrar_base(v),
+        Obra::Parar { uuid, forzar } => {
+            if *forzar {
+                k.forzar(uuid)?;
+            }
+            let (fin, mut otra) = (Instant::now() + espera, Instant::now());
+            while k.en_marcha()?.contains(uuid) {
+                let ahora = Instant::now();
+                if ahora > fin {
+                    return Err(
+                        "El escritorio no se ha parado a tiempo. No se ha tocado nada.".into(),
+                    );
+                }
+                // Un sistema que está arrancando puede no hacer caso a la primera.
+                if !forzar && ahora >= otra {
+                    otra = ahora + Duration::from_secs(10);
+                    let _ = k.apagar(uuid);
+                }
+                thread::sleep(Duration::from_millis(500));
+            }
+            Ok(())
+        }
+        Obra::Resto(v) => {
+            if k.existe_disco(v)? {
+                k.borrar_disco(v)?;
+            }
+            Ok(())
+        }
+        Obra::Vacio(v, gib) => k.disco_vacio(v, *gib),
+        Obra::Desde(b, v) => k.disco_desde(b, v),
+        Obra::Capa(o, v) => k.copiar_capa(o, v),
+        Obra::Copia(o, v) => k.copiar_disco(o, v),
+        Obra::Ampliar(v, gib) => k.ampliar(v, *gib),
+    }
+}
+
+/// Reserva una máquina o un disco mientras dure.
+struct Reserva(Box<Real>, String);
+impl Reserva {
+    fn nueva(r: &Real, clave: &str) -> Self {
+        r.ocupar(clave);
+        Self(Box::new(r.clone()), clave.into())
+    }
+}
+impl Drop for Reserva {
+    fn drop(&mut self) {
+        self.0.soltar(&self.1);
+    }
+}
+
+/// Un escritorio que se ha parado, o que no ha llegado a arrancar.
+fn parado(bd: &Connection, id: &str, estado: &str, aviso: &str, ahora: f64) -> Result<(), Error> {
+    bd.execute(
+        "UPDATE escritorios SET estado=?,aviso=? WHERE id=?",
+        [estado, aviso, id],
+    )?;
+    bd.execute(
+        "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",
+        params![ahora, id],
+    )?;
+    enchufes::soltar(bd, id)
+}
+
+/// Al soltar el estado: lo que ya está confirmado sale hacia libvirt.
+pub(super) fn despachar(bd: &Connection, motor: &mut Central) {
+    let Some(r) = motor.real_mut() else { return };
+    if r.despues.is_empty() {
+        return;
+    }
+    if let Err(e) = r.apuntar(bd) {
+        eprintln!("No se han podido apuntar los discos que sobran: {e}");
+    }
+    let l = std::mem::take(&mut r.despues);
+    for o in &l {
+        r.ocupar(o.de());
+    }
+    r.cola.poner(l);
+}
+
+/// Se conecta a libvirt y mira qué hay. Si no contesta, el portal no arranca: sin saber qué está en marcha no se puede decidir nada.
+pub(super) fn abrir(
+    uri: &str,
+    yo: &Arc<std::sync::OnceLock<Weak<PortalSolo>>>,
+    bd: &Connection,
+) -> Result<Central, Error> {
+    let (pozo, carpeta) = if uri.starts_with("test:") {
+        ("default-pool", "/default-pool")
+    } else {
+        ("vdi", "/var/lib/libvirt/images/vdi")
+    };
+    let yo = yo.clone();
+    let base: crate::motor::real::ConBase = Arc::new(move |f| {
+        let p = yo.get().and_then(Weak::upgrade);
+        let p = p.ok_or("El portal aún no está listo.")?;
+        let mut e = p.estado()?;
+        e.bd.a_la_vez(|bd| f(bd))
+    });
+    let mut k = Kvm::abrir(uri, pozo, carpeta, base)?;
+    if cfg!(debug_assertions) && uri.starts_with("test:") {
+        // El controlador de pruebas empieza vacío cada vez y no tiene filtros: se ponen los discos que dice la base.
+        let sql = format!(
+            "SELECT DISTINCT volumen FROM ({}) WHERE volumen<>''",
+            motor::REFERENCIAS
+        );
+        for v in bd.prepare(&sql)?.query_map([], |f| f.get::<_, String>(0))? {
+            let v = v?;
+            if k.propio(&v) {
+                k.disco_vacio(&v, 1)?;
+            }
+        }
+    } else {
+        k.preparar()?;
+    }
+    Ok(Central::Real(Box::new(Real::nuevo(k)?)))
+}
+
+struct Fila {
+    id: String,
+    uuid: String,
+    estado: String,
+    generacion: i64,
+    aviso: String,
+    so: String,
+    windows: String,
+    temporal: bool,
+}
+/// Lo que recuerda la vigilancia de cada escritorio.
+struct Visto {
+    estado: String,
+    desde: Instant,
+    pedidos: u32,
+    seguido: Option<Instant>,
+}
+enum Paso {
+    Marcar(&'static str, String),
+    Avisar(&'static str),
+    Forzar,
+    Temporal,
+}
+
+impl PortalSolo {
+    fn real(&self) -> Result<Real, Error> {
+        let e = self.estado()?;
+        Ok(e.motor.real().ok_or("El motor es simulado.")?.clone())
+    }
+    /// Hace una orden y deja apuntado lo que ha cambiado, antes de que nadie más la pueda dar por hecha o por pendiente.
+    fn aplicar(&self, k: &mut Kvm, o: &Obra, espera: Duration) -> Result<(), Error> {
+        let hecho = hacer(k, o, espera);
+        // Aunque falle puede haber cambiado algo: se mira.
+        let vivos = k.en_marcha();
+        let disco = match o {
+            Obra::Encender { .. }
+            | Obra::Apagar(_)
+            | Obra::Forzar(_)
+            | Obra::Reiniciar { .. }
+            | Obra::Parar { .. }
+            | Obra::Tpm(_) => None,
+            _ => Some((o.de(), k.disco(o.de()))),
+        };
+        let mut e = self.estado()?;
+        let r = e.motor.real_mut().ok_or("El motor es simulado.")?;
+        r.cambios += 1;
+        let v = Arc::make_mut(&mut r.vista);
+        if let Ok(vivos) = vivos {
+            v.vivos = vivos;
+        }
+        match disco {
+            Some((n, Ok(Some(d)))) => {
+                v.discos.insert(n.into(), d);
+            }
+            Some((n, Ok(None))) => {
+                v.discos.remove(n);
+            }
+            _ => {}
+        }
+        hecho
+    }
+
+    /// Una transacción que necesita cambios en libvirt antes de confirmarse. Se repite entera, con lo ya hecho apuntado, hasta que no pide
+    /// nada más: si entretanto ha cambiado algo en la base, no llega a confirmarse. Los discos que sobren quedan en «sobrantes».
+    pub(super) fn obrar<T>(
+        &self,
+        espera: Duration,
+        mut f: impl FnMut(&Transaction<'_>, &mut dyn Motor) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let mut k = self.real()?.kvm;
+        let (mut hechas, mut reservas) = (vec![], vec![]);
+        for _ in 0..20 {
+            let falta = {
+                let mut e = self.estado()?;
+                let Estado { bd, motor, .. } = &mut *e;
+                let r = motor.real().ok_or("El motor es simulado.")?;
+                let mut copia = r.para_faena(&hechas);
+                let hecho = bd.a_la_vez(|bd| {
+                    let x = f(bd, &mut copia)?;
+                    copia.apuntar(bd)?;
+                    Ok(x)
+                });
+                match hecho {
+                    Ok(x) => {
+                        *motor = Central::Real(Box::new(copia.confirmada()));
+                        return Ok(x);
+                    }
+                    Err(fallo) => {
+                        let falta: Obra = copia.falta.take().ok_or(fallo)?;
+                        reservas.push(Reserva::nueva(r, falta.de()));
+                        if let Some(v) = falta.nuevo() {
+                            bd.0.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", [v])?;
+                        }
+                        falta
+                    }
+                }
+            };
+            self.aplicar(&mut k, &falta, espera)?;
+            hechas.push(falta);
+        }
+        Err("La operación no termina de prepararse.".into())
+    }
+
+    /// Una orden que ya estaba confirmada. Si falla, se ve en el escritorio.
+    fn cumplir(&self, o: &Obra) -> Result<(), Error> {
+        let mut k = self.real()?.kvm;
+        let hecho = self
+            .aplicar(&mut k, o, Duration::from_secs(60))
+            .and_then(|()| {
+                let Obra::Reiniciar { uuid, .. } = o else {
+                    return Ok(());
+                };
+                let e = self.estado()?;
+                let (so, windows): (String, String) = e.bd.0.query_row(
+                    "SELECT coalesce(so,''),coalesce(windows,'') FROM escritorios WHERE uuid=?",
+                    [uuid],
+                    |f| Ok((f.get(0)?, f.get(1)?)),
+                )?;
+                drop(e);
+                // Sin agente no hay forma de saber si ha hecho caso: queda «Forzar reinicio».
+                let avisa = matches!(windows.as_str(), "probando" | "preparado");
+                if !so.is_empty() && !avisa {
+                    return Ok(());
+                }
+                // El «listo» de antes del reinicio no cuenta.
+                for _ in 0..if avisa { 360 } else { 60 } {
+                    thread::sleep(Duration::from_millis(500));
+                    if !k.listo(uuid, avisa) {
+                        return Ok(());
+                    }
+                }
+                Err("El escritorio no ha respondido a la orden de reinicio.".into())
+            });
+        let mut e = self.estado()?;
+        let ahora = segundos()?;
+        match (o, &hecho) {
+            (Obra::Borrar(v) | Obra::BorrarBase(v), Ok(())) => {
+                e.bd.0
+                    .execute("DELETE FROM sobrantes WHERE volumen=?", [v])?;
+            }
+            (Obra::Tpm(u), Ok(())) => {
+                e.bd.0
+                    .execute("DELETE FROM tpm_sobrantes WHERE uuid=?", [u])?;
+            }
+            (
+                Obra::Encender { uuid, .. }
+                | Obra::Apagar(uuid)
+                | Obra::Forzar(uuid)
+                | Obra::Reiniciar { uuid, .. },
+                Err(fallo),
+            ) => {
+                let texto = fallo.to_string();
+                let texto = if texto.starts_with("Falta el disco del escritorio.")
+                    || texto.starts_with("El escritorio no ha respondido")
+                {
+                    texto.as_str()
+                } else {
+                    FALLO
+                };
+                e.bd.a_la_vez(|bd| {
+                    let id: Option<String> = bd
+                        .query_row(
+                            "SELECT id FROM escritorios WHERE uuid=? AND estado IN('arrancando','apagando')",
+                            [uuid],
+                            |f| f.get(0),
+                        )
+                        .optional()?;
+                    if let Some(id) = id {
+                        // Si sigue en marcha, la vigilancia lo devolverá a «arrancando» sin perder el porqué.
+                        parado(bd, &id, "error", texto, ahora)?;
+                    }
+                    Ok(())
+                })?;
+            }
+            _ => {}
+        }
+        hecho
+    }
+
+    /// Termina lo que dice el estado del escritorio.
+    fn faena(&self, id: &str, estado: &str, so: &str, e: &Encargo) -> Result<(), Error> {
+        let ahora = segundos()?;
+        let espera = paciencia(so);
+        match (estado, &e.que) {
+            ("creando", _) => self.obrar(espera, |bd, m| crear::terminar(bd, m, id)),
+            ("restaurando", _) => {
+                self.obrar(espera, |bd, m| discos::restaurar(bd, m, id, None, ahora))
+            }
+            ("borrando", _) => self.obrar(espera, |bd, m| bajas::eliminar(bd, m, id, ahora)),
+            ("copiando", Que::Guardar(punto, nombre, quien)) => self.obrar(espera, |bd, m| {
+                discos::parar(bd, m, id, ahora, false)?;
+                discos::guardar(bd, m, id, punto, nombre, *quien, ahora)
+            }),
+            ("copiando", Que::Volver(punto)) => self.obrar(espera, |bd, m| {
+                discos::restaurar(bd, m, id, Some(punto), ahora)
+            }),
+            // No se sabe qué se estaba copiando: el portal se cerró a la mitad.
+            _ => Err("Se interrumpió la copia del disco. No se ha perdido nada: mira sus puntos de recuperación.".into()),
+        }?;
+        if !e.encender {
+            return Ok(());
+        }
+        let mut estado = self.estado()?;
+        let Estado { bd, motor, .. } = &mut *estado;
+        let mut copia = motor.clone();
+        bd.a_la_vez(|bd| {
+            let mut reloj = horarios::Reloj {
+                bd,
+                motor: &mut copia,
+                ahora,
+            };
+            if let Some(aviso) = reloj.hacer(id, Orden::Encender)? {
+                bd.execute("UPDATE escritorios SET aviso=? WHERE id=?", [&aviso, id])?;
+            }
+            Ok(())
+        })?;
+        *motor = copia;
+        Ok(())
+    }
+    /// Qué se dice cuando no sale. Restaurar y borrar se vuelven a intentar.
+    fn faena_fallida(&self, id: &str, estado: &str, fallo: &str) -> Result<(), Error> {
+        let publico = ["El escritorio no se ha parado", "Se interrumpió la copia"];
+        let publico = publico.iter().any(|x| fallo.starts_with(x));
+        let (nuevo, aviso) = match estado {
+            "creando" => ("error", FALLO),
+            "restaurando" => (estado, "No se ha podido restaurar. Se volverá a intentar."),
+            "borrando" => (estado, "No se ha podido eliminar. Se volverá a intentar."),
+            _ if publico => ("apagado", fallo),
+            _ => (
+                "apagado",
+                "No se ha podido copiar el disco. No se ha perdido nada.",
+            ),
+        };
+        // Si sigue en marcha, la vigilancia lo pone como está.
+        self.estado()?.bd.0.execute(
+            "UPDATE escritorios SET estado=?,aviso=? WHERE id=? AND estado=?",
+            [nuevo, aviso, id, estado],
+        )?;
+        Ok(())
+    }
+    fn empezar_faenas(
+        self: &Arc<Self>,
+        fallidas: &Arc<Mutex<BTreeMap<String, Instant>>>,
+        turno: &Arc<Mutex<usize>>,
+    ) -> Result<(), Error> {
+        let mut e = self.estado()?;
+        let Estado { bd, motor, .. } = &mut *e;
+        let Some(r) = motor.real_mut() else {
+            return Ok(());
+        };
+        let filas = bd
+            .0
+            .prepare("SELECT id,uuid,estado,coalesce(so,'') FROM escritorios WHERE estado IN('creando','restaurando','borrando','copiando') ORDER BY rowid")?
+            .query_map([], |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?, f.get(3)?)))?
+            .collect::<rusqlite::Result<Vec<(String, String, String, String)>>>()?;
+        r.encargos.retain(|id, _| filas.iter().any(|f| f.0 == *id));
+        let cerrar = |m: &Mutex<usize>, n: isize| -> bool {
+            let mut t = m.lock().unwrap_or_else(PoisonError::into_inner);
+            let cabe = n < 0 || *t < FAENAS;
+            if cabe {
+                *t = t.saturating_add_signed(n);
+            }
+            cabe
+        };
+        for (id, uuid, estado, so) in filas {
+            let espera = |i: &Instant| i.elapsed() < DESCANSO;
+            let mut l = fallidas.lock().unwrap_or_else(PoisonError::into_inner);
+            if r.ocupado(&uuid) || l.get(&id).is_some_and(espera) {
+                continue;
+            }
+            l.remove(&id);
+            drop(l);
+            if !cerrar(turno, 1) {
+                break;
+            }
+            let reserva = Reserva::nueva(r, &uuid);
+            let encargo = r.encargos.get(&id).cloned().unwrap_or_default();
+            let (p, fallidas, turno) = (self.clone(), fallidas.clone(), turno.clone());
+            thread::spawn(move || {
+                let hecho = p.faena(&id, &estado, &so, &encargo);
+                if let Err(f) = &hecho {
+                    eprintln!("Escritorio {id} ({estado}): {f}");
+                    if let Err(e) = p.faena_fallida(&id, &estado, &f.to_string()) {
+                        eprintln!("No se ha podido avisar de un fallo: {e}");
+                    }
+                    let mut l = fallidas.lock().unwrap_or_else(PoisonError::into_inner);
+                    l.insert(id, Instant::now());
+                }
+                drop(reserva);
+                cerrar(&turno, -1);
+                p.revisar.notify_one(); // quizá era lo último de una cuenta o de un despliegue
+            });
+        }
+        Ok(())
+    }
+
+    /// Contrasta la base con libvirt, una vez por segundo.
+    fn conciliar(&self, memoria: &mut BTreeMap<String, Visto>, todo: bool) -> Result<(), Error> {
+        // La foto de la base va primero: lo que empiece después no se juzga con datos viejos.
+        let (r, filas) = {
+            let e = self.estado()?;
+            let r = e.motor.real().ok_or("El motor es simulado.")?.clone();
+            let filas =
+                e.bd.0
+                    .prepare("SELECT id,uuid,estado,generacion,coalesce(aviso,''),coalesce(so,''),coalesce(windows,''),temporal FROM escritorios
+                        WHERE estado NOT IN('creando','restaurando','borrando','guardando','copiando','desechando')")?
+                    .query_map([], |f| {
+                        Ok(Fila {
+                            id: f.get(0)?,
+                            uuid: f.get(1)?,
+                            estado: f.get(2)?,
+                            generacion: f.get(3)?,
+                            aviso: f.get(4)?,
+                            so: f.get(5)?,
+                            windows: f.get(6)?,
+                            temporal: f.get(7)?,
+                        })
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+            let filas: Vec<_> = filas.into_iter().filter(|f| !r.ocupado(&f.uuid)).collect();
+            (r, filas)
+        };
+        let mut k = r.kvm.clone();
+        let (vivos, congeladas) = (k.en_marcha()?, k.congeladas()?);
+        let discos = if todo {
+            Some((k.inventario()?, k.espacio()?))
+        } else {
+            None
+        };
+        memoria.retain(|id, _| filas.iter().any(|f| f.id == *id));
+        // Preguntar a cada agente puede tardar segundos: todos a la vez.
+        let listos: BTreeSet<String> = thread::scope(|s| {
+            let pregunta = |f: &Fila| {
+                f.estado == "arrancando" && vivos.contains(&f.uuid) && !congeladas.contains(&f.uuid)
+            };
+            let hilos: Vec<_> = filas
+                .iter()
+                .filter(|f| pregunta(f))
+                .map(|f| {
+                    let avisa = matches!(f.windows.as_str(), "probando" | "preparado");
+                    let lleva = memoria.get(&f.id).filter(|v| v.estado == f.estado);
+                    let harto = lleva.is_some_and(|v| v.desde.elapsed().as_secs() > 900);
+                    let k = k.clone();
+                    s.spawn(move || {
+                        let si = !f.so.is_empty() && !avisa || harto && avisa;
+                        (si || k.listo(&f.uuid, avisa)).then(|| f.id.clone())
+                    })
+                })
+                .collect();
+            hilos
+                .into_iter()
+                .filter_map(|h| h.join().ok().flatten())
+                .collect()
+        });
+        let mut pasos = vec![];
+        for f in &filas {
+            let ahora = Instant::now();
+            let v = memoria.entry(f.id.clone()).or_insert_with(|| Visto {
+                estado: f.estado.clone(),
+                desde: ahora,
+                pedidos: 1,
+                seguido: None,
+            });
+            if v.estado != f.estado {
+                (v.estado, v.desde, v.pedidos) = (f.estado.clone(), ahora, 1);
+            }
+            let vivo = vivos.contains(&f.uuid);
+            if vivo
+                && congeladas.contains(&f.uuid)
+                && matches!(f.estado.as_str(), "arrancando" | "listo" | "apagando")
+            {
+                v.desde = ahora; // en pausa no puede ni arrancar ni apagarse: el plazo empieza cuando siga
+                if f.aviso != CONGELADO {
+                    pasos.push((f, Paso::Avisar(CONGELADO)));
+                }
+                let hace = v.seguido.is_none_or(|s| s.elapsed().as_secs() > 30);
+                if hace && k.espacio().is_ok_and(|(_, libre)| libre > 2 * motor::GIB) {
+                    v.seguido = Some(ahora);
+                    let _ = k.seguir(&f.uuid);
+                }
+                continue;
+            }
+            let lleva = v.desde.elapsed();
+            let aviso = if f.aviso == CONGELADO { "" } else { &f.aviso };
+            let paso = match (f.estado.as_str(), vivo) {
+                ("listo" | "arrancando" | "apagando", false) if f.temporal => Some(Paso::Temporal),
+                ("arrancando", false) => Some(Paso::Marcar(
+                    "error",
+                    "El escritorio se apagó mientras arrancaba.".into(),
+                )),
+                ("arrancando", true) if listos.contains(&f.id) => {
+                    let aviso = if aviso == TARDA { "" } else { aviso };
+                    Some(Paso::Marcar("listo", aviso.into()))
+                }
+                ("arrancando", true)
+                    if aviso.is_empty()
+                        && lleva.as_secs() > if f.windows.is_empty() { 180 } else { 480 } =>
+                {
+                    Some(Paso::Avisar(TARDA))
+                }
+                ("listo" | "apagando", false) => Some(Paso::Marcar("apagado", String::new())),
+                ("apagando", true) => {
+                    let tope = if f.so.starts_with("win") { 240 } else { 45 };
+                    if lleva.as_secs() > tope {
+                        Some(Paso::Forzar)
+                    } else {
+                        if lleva.as_secs() > 10 * u64::from(v.pedidos) {
+                            v.pedidos += 1;
+                            let _ = k.apagar(&f.uuid);
+                        }
+                        None
+                    }
+                }
+                ("papelera", true) => Some(Paso::Forzar),
+                // Algo ha fallado sin llegar a pararla: que no se pierda el porqué.
+                ("apagado" | "error", true) => Some(Paso::Marcar("arrancando", aviso.into())),
+                _ => None,
+            };
+            match paso {
+                Some(p) => pasos.push((f, p)),
+                None if f.aviso == CONGELADO => pasos.push((f, Paso::Avisar(""))),
+                None => {}
+            }
+        }
+        let mut e = self.estado()?;
+        let ahora = segundos()?;
+        let Estado { bd, motor, .. } = &mut *e;
+        let real = motor.real_mut().ok_or("El motor es simulado.")?;
+        // Si algo ha terminado mientras se miraba, esta foto ya es vieja.
+        if real.cambios == r.cambios {
+            let v = Arc::make_mut(&mut real.vista);
+            v.vivos = vivos;
+            if let Some((discos, espacio)) = discos {
+                (v.discos, v.espacio) = (discos, espacio);
+            }
+        }
+        let mut copia = real.clone();
+        bd.a_la_vez(|bd| {
+            let mut temporal = false;
+            for (f, paso) in pasos {
+                let sigue = "SELECT 1 FROM escritorios WHERE id=? AND estado=? AND generacion=?";
+                // Solo si nadie ha actuado mientras se comprobaba.
+                if copia.ocupado(&f.uuid)
+                    || !bd
+                        .prepare(sigue)?
+                        .exists(params![f.id, f.estado, f.generacion])?
+                {
+                    continue;
+                }
+                match paso {
+                    Paso::Marcar(nuevo @ ("apagado" | "error"), aviso) => {
+                        parado(bd, &f.id, nuevo, &aviso, ahora)?;
+                    }
+                    Paso::Marcar(nuevo, aviso) => {
+                        bd.execute(
+                            "UPDATE escritorios SET estado=?,aviso=?,encendido=coalesce(encendido,?) WHERE id=?",
+                            params![nuevo, aviso, ahora, f.id],
+                        )?;
+                        encendido::abrir_uso(bd, &f.id, ahora)?;
+                    }
+                    Paso::Avisar(aviso) => {
+                        bd.execute("UPDATE escritorios SET aviso=? WHERE id=?", [aviso, &f.id])?;
+                    }
+                    Paso::Forzar => copia.forzar(&f.uuid)?,
+                    Paso::Temporal => {
+                        temporal = true;
+                        bd.execute(
+                            "UPDATE escritorios SET estado='apagando' WHERE id=? AND estado='arrancando'",
+                            [&f.id],
+                        )?;
+                    }
+                }
+            }
+            if temporal && temporales::revisar(bd, &copia, ahora, temporales::Paso::Aviso)? {
+                self.revisar.notify_one();
+            }
+            Ok(())
+        })?;
+        *real = copia;
+        Ok(())
+    }
+
+    /// Solo con el motor real: quien cumple las órdenes, quien termina las faenas y quien vigila.
+    pub(crate) fn vigilar_motor(self: &Arc<Self>) -> Result<(), Error> {
+        let _ = self.yo.set(Arc::downgrade(self));
+        let Ok(r) = self.real() else { return Ok(()) };
+        let bucle = |f: Box<dyn Fn(Arc<Self>) + Send>| {
+            let portal: Weak<Self> = Arc::downgrade(self);
+            thread::spawn(move || {
+                while let Some(p) = portal.upgrade() {
+                    f(p);
+                }
+            });
+        };
+        for _ in 0..OBREROS {
+            let r = r.clone();
+            bucle(Box::new(move |p| {
+                let Some(o) = r.cola.sacar() else { return };
+                if let Err(e) = p.cumplir(&o) {
+                    eprintln!("Motor: {} no ha salido bien: {e}", o.de());
+                }
+                r.cola.hecha(&o);
+                r.soltar(o.de());
+            }));
+        }
+        let (fallidas, turno) = Default::default();
+        bucle(Box::new(move |p| {
+            if let Err(e) = p.empezar_faenas(&fallidas, &turno) {
+                eprintln!("No se ha podido seguir con lo pendiente: {e}");
+            }
+            drop(p);
+            thread::sleep(Duration::from_millis(300));
+        }));
+        let memoria = Mutex::new((BTreeMap::new(), 0u32));
+        bucle(Box::new(move |p| {
+            let mut m = memoria.lock().unwrap_or_else(PoisonError::into_inner);
+            m.1 = m.1.wrapping_add(1);
+            let todo = m.1 % 10 == 1;
+            if let Err(e) = p.conciliar(&mut m.0, todo) {
+                eprintln!("No se ha podido mirar qué está en marcha: {e}");
+            }
+            drop(p);
+            thread::sleep(Duration::from_secs(1));
+        }));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn la_cola_guarda_el_orden_de_cada_maquina() -> Result<(), Error> {
+        let (c, u) = (Cola::default(), String::from);
+        let uno = Obra::Encender {
+            uuid: u("a"),
+            volumen: u("vdi-a"),
+        };
+        c.poner(vec![
+            uno.clone(),
+            Obra::Forzar(u("a")),
+            Obra::Borrar(u("vdi-b")),
+        ]);
+        assert_eq!(c.sacar(), Some(uno.clone()));
+        // Lo segundo de «a» espera. Lo de «b» pasa delante.
+        assert_eq!(c.sacar(), Some(Obra::Borrar(u("vdi-b"))));
+        assert_eq!(c.sacar(), None);
+        c.hecha(&uno);
+        assert_eq!(c.sacar(), Some(Obra::Forzar(u("a"))));
+        // Seis a la vez no cambian el orden de ninguna.
+        let (c, hechas) = (Cola::default(), Mutex::new(Vec::<(String, usize)>::new()));
+        for n in 0..20 {
+            for m in ["x", "y", "z"] {
+                c.poner(vec![Obra::Reiniciar {
+                    uuid: u(m),
+                    forzar: n % 2 == 0,
+                }]);
+            }
+        }
+        thread::scope(|s| {
+            for _ in 0..OBREROS {
+                s.spawn(|| {
+                    while let Some(o) = c.sacar() {
+                        let forzar = matches!(o, Obra::Reiniciar { forzar: true, .. });
+                        let mut l = hechas.lock().unwrap_or_else(PoisonError::into_inner);
+                        l.push((o.de().into(), usize::from(!forzar)));
+                        drop(l);
+                        c.hecha(&o);
+                    }
+                });
+            }
+        });
+        let l = hechas.into_inner()?;
+        for m in ["x", "y", "z"] {
+            let de: Vec<_> = l.iter().filter(|x| x.0 == m).map(|x| x.1).collect();
+            assert_eq!(de, (0..20).map(|n| n % 2).collect::<Vec<_>>());
+        }
+        Ok(())
+    }
+}

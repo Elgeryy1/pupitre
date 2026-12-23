@@ -189,7 +189,15 @@ pub(super) fn iniciar(c: &mut Contexto<'_>, id: &str) -> Result<Option<String>, 
         enchufes::soltar(c.bd, id)?; // un horario sigue con los demás y confirma
         return Err(e);
     }
-    c.bd.execute("UPDATE escritorios SET estado='listo',aviso='',encendido=?1,tocado=?1,prorroga=0 WHERE id=?2",params![c.ahora,id])?;
+    let estado = if c.motor.tarda() {
+        "arrancando"
+    } else {
+        "listo"
+    };
+    c.bd.execute(
+        "UPDATE escritorios SET estado=?3,aviso='',encendido=?1,tocado=?1,prorroga=0 WHERE id=?2",
+        params![c.ahora, id, estado],
+    )?;
     abrir_uso(c.bd, id, c.ahora)?;
     Ok(None)
 }

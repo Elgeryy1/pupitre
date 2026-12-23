@@ -358,7 +358,41 @@ async def abiertas(cliente):
         assert [f["llave"] for f in x.a.todos("SELECT llave FROM registro WHERE que LIKE 'Abre la pantalla%' ORDER BY rowid")]==["breve (…reve)","revocada (…cada)","degradada (…dada)","cuenta (…enta)","sana (…sana)"]
 
 
-PARTES=(matriz,cuentas,efectos,abiertas)
+async def limpieza(cliente):
+    """Las claves caducadas hace más de un mes y las fichas caducadas se van solas, como en Python."""
+    dia=86400
+    def preparar(a):
+        a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado) VALUES('p','P','vdi-p','lista',0)")
+        for nombre,caduca in (("vale",dia),("reciente",-29*dia),("vieja",-31*dia)):
+            poner(a,nombre,3,"todo",caduca)
+        for nombre,caduca in (("vale",dia),("vieja",-1)):
+            a.hacer("INSERT INTO fichas VALUES(?,'clave',4,'{}',?)",nombre,time.time()+caduca)
+    async with portales(preparar) as (a,_,datos,sesiones):
+        a.hacer("DELETE FROM fichas WHERE caduca<?",time.time())        # lo que hace `tarea` de vdi/partes/acceso.py
+        a.hacer("DELETE FROM claves_api WHERE caduca<?",time.time()-30*dia)
+        quedan=["SELECT nombre FROM claves_api ORDER BY 1","SELECT huella FROM fichas ORDER BY 1"]
+        py=[[f[0] for f in a.db.execute(q)] for q in quedan]
+        assert py==[["reciente","vale"],["vale"]],py
+        async with rust(datos) as base:
+            # Eliminar algo adelanta el repaso, que si no pasa cada medio minuto.
+            async with cliente.delete(base+"/api/plantillas/p",headers={"Origin":base,"Cookie":"vdi_sesion="+sesiones["admin"]}) as r:
+                assert r.status==200,await r.text()
+            limite=time.monotonic()+40
+            while True:
+                _,l,_=await pedir(cliente,base,None,"GET","acceso/claves",Cookie="vdi_sesion="+sesiones["docente"])
+                l=l["claves"] if isinstance(l,dict) else l
+                if sorted(k["nombre"] for k in l)==py[0]:
+                    break
+                assert time.monotonic()<limite,l
+                await asyncio.sleep(.1)
+        db=sqlite3.connect(datos/"portal.db")          # la de Rust se lee una vez parado
+        try:
+            assert [[f[0] for f in db.execute(q)] for q in quedan]==py
+        finally:
+            db.close()
+
+
+PARTES=(matriz,cuentas,efectos,abiertas,limpieza)
 
 
 async def principal():

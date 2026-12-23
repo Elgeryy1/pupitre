@@ -527,7 +527,8 @@ impl PortalSolo {
         }
         let sigue = AtomicBool::new(false);
         let abrir = || {
-            let vivos = self.estado().map_err(Falla::Interno)?.motor.en_marcha();
+            let vivos = self.estado().and_then(|e| e.motor.en_marcha());
+            let vivos = vivos.map_err(Falla::Interno)?;
             if !vivos.contains(&x.maquina.uuid) {
                 return Err(Falla::Mudo("El escritorio está parado."));
             }
