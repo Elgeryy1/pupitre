@@ -60,6 +60,11 @@ fn como_servicio() -> std::io::Result<()> {
 }
 
 #[test]
+fn mudanzas_con_directorio() -> std::io::Result<()> {
+    probar("tests/mudanzas_ldap.py")
+}
+
+#[test]
 fn entrada_local() -> std::io::Result<()> {
     probar("tests/entrada.py")
 }
