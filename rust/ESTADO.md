@@ -69,6 +69,8 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Ficha administrativa HTTPS.** En modo solo, `/api/acceso/ajustes` indica si la autoridad es propia, los nombres DNS e IP, la caducidad, HSTS y la huella de la raíz, si procede. [Paridad local](tests/https_ficha.py) de HTTP, certificados propio y externo, GET y HEAD, sesión y clave de API, y acceso denegado sin permiso.
 
+**Metadatos SAML.** El descriptor público usa la dirección configurada y el certificado público del proveedor guardado. [Paridad local](tests/saml_metadatos.py) de GET y HEAD, proveedor inactivo, firma requerida u opcional, certificado, destinos y errores. Quedan la autenticación SAML y la gestión de proveedores.
+
 **Emisión de enlaces de recuperación.** Respuesta pública uniforme con freno. La búsqueda y el correo se hacen en segundo plano y el envío no retiene SQLite. Las fichas caducan a los 30 minutos y una nueva sustituye la anterior. [Paridad con SMTP ficticio](tests/enviar_recuperacion.py) de respuesta, unicidad, caducidad, límite, freno y concurrencia.
 
 **Cambiar el correo propio.** Se comprueba la identidad, se emite una ficha de confirmación de un uso y se envía el enlace fuera del bloqueo de SQLite. [Paridad](tests/cambiar_correo.py) con SMTP ficticio de permisos, suplencia, sesión externa reciente, freno, fallos y baja de la dirección. Un fallo de SQLite conserva la ficha anterior. Mi cuenta muestra si se puede enviar correo y el plazo aplicable.

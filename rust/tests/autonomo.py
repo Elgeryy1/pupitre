@@ -155,7 +155,8 @@ class Autonomo(Base):
                     pendientes[parte].append(f"{metodo} {ruta}")
                 else:
                     publica = pagina or ruta in ("/api/yo", "/api/salir", "/api/acceso/entrada", "/api/manual/entrada")
-                    if ruta in ("/api/acceso/registro", "/api/acceso/registro/mirar", "/raiz.crt"):
+                    if ruta in ("/api/acceso/registro", "/api/acceso/registro/mirar", "/raiz.crt",
+                                "/api/acceso/saml/{prov}/metadatos"):
                         esperado = 404
                     elif ruta in ("/api/acceso/correo/confirmar", "/api/acceso/recuperar/poner"):
                         esperado = 410

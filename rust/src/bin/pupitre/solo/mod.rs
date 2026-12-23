@@ -68,6 +68,7 @@ mod redes;
 mod referencia_api;
 mod reservas;
 mod retirar_categoria;
+mod saml_metadatos;
 mod servidor;
 mod suplencias;
 mod tareas;
@@ -250,6 +251,16 @@ fn averia() -> Respuesta {
         StatusCode::INTERNAL_SERVER_ERROR,
         "Algo ha fallado en el servidor. Inténtalo de nuevo.",
     )
+}
+fn proveedor_metadatos(camino: &[&str]) -> Option<String> {
+    let ["acceso", "saml", id, "metadatos"] = camino else {
+        return None;
+    };
+    (!id.is_empty()).then(|| {
+        percent_encoding::percent_decode_str(id)
+            .decode_utf8_lossy()
+            .into_owned()
+    })
 }
 fn origen(r: &Peticion, seguro: bool) -> bool {
     let h = r.headers();
@@ -626,6 +637,7 @@ impl PortalSolo {
         };
         let mut cambio = ruta(&metodo, &camino);
         let prueba_correo = metodo == Method::POST && api == "acceso/correo/probar";
+        let metadatos = lectura.then(|| proveedor_metadatos(&camino)).flatten();
         let copias = copias::ruta(&metodo, &camino);
         let publica = matches!(
             (&metodo, api),
@@ -643,7 +655,7 @@ impl PortalSolo {
                     | "acceso/recuperar"
                     | "acceso/recuperar/poner"
             )
-        );
+        ) || metadatos.is_some();
         let mudanza = metodo == Method::POST
             && matches!(
                 camino.as_slice(),
@@ -783,6 +795,9 @@ impl PortalSolo {
         let portal = self.clone();
         let resultado = tokio::task::spawn_blocking(move || -> Result<Respuesta, Error> {
             let _turno = turno;
+            if let Some(id) = metadatos {
+                return saml_metadatos::ver(&portal.estado()?.bd.0, &id);
+            }
             if uri.path() == "/api/acceso/recuperar" {
                 return portal.solicitar_recuperacion(datos, ip);
             }
