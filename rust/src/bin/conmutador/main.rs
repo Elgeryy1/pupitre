@@ -25,6 +25,14 @@ fn servir(socket: UdpSocket, estado: Arc<Mutex<Conmutador>>) {
     }
 }
 
+// La entrada puede quedarse bloqueada para siempre. Si deja de circular tráfico,
+// hay que avisar al supervisor con el código de salida, sin esperar otra orden.
+fn vigilar(servicio: impl FnOnce() + std::panic::UnwindSafe) -> ! {
+    let _ = std::panic::catch_unwind(servicio);
+    eprintln!("Se ha parado el conmutador.");
+    std::process::exit(1)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let puerto: u16 = std::env::args().nth(1).ok_or("Falta el puerto.")?.parse()?;
     let socket = UdpSocket::bind((LOCAL, puerto)).or_else(|_| UdpSocket::bind((LOCAL, 0)))?;
@@ -37,7 +45,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let estado = Arc::new(Mutex::new(Conmutador::default()));
     let copia = Arc::clone(&estado);
-    std::thread::spawn(move || servir(socket, copia));
+    std::thread::spawn(move || vigilar(|| servir(socket, copia)));
     for linea in io::stdin().lock().lines() {
         let orden: Orden = serde_json::from_str(&linea?)?;
         let mut c = estado.lock().map_err(|_| "Se ha parado el conmutador.")?;
@@ -53,3 +61,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod pruebas;

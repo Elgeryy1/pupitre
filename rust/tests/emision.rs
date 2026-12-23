@@ -139,6 +139,16 @@ async fn mensajes_y_recortes() -> io::Result<()> {
 }
 
 #[tokio::test]
+async fn fin_si_falla_el_productor() -> io::Result<()> {
+    let mut emisiones = Emisiones::default();
+    let mut uno = emisiones.ver("a", || panic!("Fallo de captura"), || None);
+    assert!(timeout(ESPERA, uno.siguiente(|| true)).await??.is_none());
+    let mut dos = emisiones.ver("a", || Ok(None), || None);
+    assert!(timeout(ESPERA, dos.siguiente(|| true)).await??.is_none());
+    Ok(())
+}
+
+#[tokio::test]
 async fn rechazos() -> io::Result<()> {
     for d in [
         saludo(0, 1),

@@ -69,6 +69,15 @@ async def probar_sonido(base, p, c, nativo):
             assert int.from_bytes(orden[-4:]) == bandera | vnc.TEXTO
         escribe.write(b"\x02")
         assert await asyncio.wait_for(anext(x.sucesos()), 4) == ("timbre", None)
+        # El otro extremo deja de leer pero no cierra su escritura.
+        escribe.get_extra_info("socket").shutdown(socket.SHUT_RD)
+        x.pedir_texto()
+        try:
+            await asyncio.wait_for(anext(x.sucesos()), 4)
+        except ConnectionError:
+            pass
+        else:
+            raise AssertionError("El lector no detectó la caída del escritor")
     finally:
         x.cerrar()
         escribe.close()

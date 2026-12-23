@@ -129,13 +129,15 @@ impl Rfb {
             .cliente
             .clone()
             .ok_or_else(|| PyConnectionError::new_err("Pantalla cerrada."))?;
+        let cola = self.cola.clone();
         future_into_py(py, async move {
-            let suceso = cliente
-                .lock()
-                .await
-                .suceso()
-                .await
-                .map_err(|e| PyConnectionError::new_err(e.to_string()))?;
+            let mut cliente = cliente.lock().await;
+            // Si muere el escritor, no esperamos indefinidamente una respuesta.
+            let suceso = tokio::select! {
+                _ = cola.closed() => return Err(PyConnectionError::new_err("Se ha cerrado la escritura de la pantalla.")),
+                dato = cliente.suceso() => dato.map_err(|e| PyConnectionError::new_err(e.to_string()))?,
+            };
+            drop(cliente);
             Python::attach(|py| match suceso {
                 Suceso::Empieza => ("empieza", py.None()).into_py_any(py),
                 Suceso::Para => ("para", py.None()).into_py_any(py),
