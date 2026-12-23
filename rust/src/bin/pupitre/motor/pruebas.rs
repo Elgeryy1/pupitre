@@ -238,6 +238,9 @@ impl Maquina for Una {
     fn reset(&self) -> Res<()> {
         self.simple("reset")
     }
+    fn tecla(&self, codigo: u32, ms: u32) -> Res<()> {
+        self.0.simple("tecla", json!([codigo, ms]))
+    }
     fn destruir(&self) -> Res<()> {
         self.quitar("destruir")
     }

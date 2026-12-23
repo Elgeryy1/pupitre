@@ -2,6 +2,7 @@
 
 `libvirt BINARIO` usa solo `test:///default`, en la memoria de cada proceso. `mentira PRUEBAS` pone a los dos sobre el mismo libvirt de
 mentira y compara cada llamada, con su XML y sus esperas: aquel controlador no tiene agente, TPM ni copias."""
+import base64
 import contextlib
 import json
 import os
@@ -16,6 +17,7 @@ import xml.etree.ElementTree as ET
 
 import almacen_libvirt as discos      # deja `libvirt.open` atado al controlador de pruebas
 from almacen_libvirt import libvirt, motor
+from vdi import windows
 
 A, B, OTRA, NADIE = (f"0a0b0c0d-1111-4222-8333-00000000000{i}" for i in range(4))
 DE_FABRICA = "6695eb01-f6a4-8304-79aa-97f2502e193f"
@@ -77,6 +79,9 @@ class Python(motor.Motor):
         if op == "vaciar_windows":
             from vdi import windows
             return windows.vaciar_huecos(self, *a)
+        if op in ("tecla", "marca", "generalizar"):
+            from vdi import windows
+            return getattr(windows, op)(self, *a)
         if op == "sin_identidad":
             return self.limpiar_identidad(*a)
         if op == "olvidar_tpm":
@@ -301,6 +306,7 @@ class Una:
         self.setTime = lambda t: m.hacer("hora", [t["seconds"], t["nseconds"]])
         self.shutdownFlags = lambda modo: m.hacer("apagar", modo)
         self.reboot, self.reset = lambda _: m.hacer("reiniciar", u), lambda _: m.hacer("reset", u)
+        self.sendKey = lambda juego, ms, teclas, n, _: m.hacer("tecla", [teclas[0], ms])
         self.destroy = lambda: quitar("destruir")
         self.destroyFlags = lambda modo: quitar({libvirt.VIR_DOMAIN_DESTROY_GRACEFUL: "destruir con cuidado"}[modo])
         self.undefineFlags = lambda modo: quitar({libvirt.VIR_DOMAIN_UNDEFINE_TPM: "olvidar"}[modo])
@@ -349,6 +355,12 @@ def maquinas(carpeta):
             OTRA: una(OTRA, "otra", "", (3, 1))}
 
 
+ABRE, CIERRA = bien({"return": 4}), bien({"return": {}})
+leido = lambda texto: dice(buf_b64=base64.b64encode(texto.encode()).decode())
+MARCA = '{"version":1,"disco":true,"remoto":true,"usuario":"Profe Ñ"}'
+SIN_AGENTE = "Este Windows no contesta. Comprueba que está preparado y que ha terminado de arrancar."
+
+
 def casos(carpeta):
     """{caso: [(fallos, orden)]} para los dos y {caso: [(fallos, orden, resultado, llamadas)]} para lo que en Rust es distinto a propósito."""
     todas = lambda u: [({}, [op, u]) for op in SOBRE if op != "listo"]
@@ -380,6 +392,10 @@ def casos(carpeta):
                                             [PID, bien("[" * 9000)], [PID, bien('{"return":null}')])]
         + [({"agente": [PID, acaba(c)]}, ["vaciar_huecos", A]) for c in (0, 1)] + [({"agente": [PID, acaba(c)]}, ["vaciar_windows", A]) for c in (0, 1)] + [({"agente": [PID] + [dice(exited=False)] * 1300}, ["vaciar_huecos", A]), ({"agente": [mal(86)]}, ["vaciar_huecos", A])]
         + [({"agente": x}, ["sin_identidad", A]) for x in ([PID, acaba(0)], [PID, acaba(1)], [PID] + [dice(exited=False)] * 500, [mal(86)], [PID, mal(86)])] + [({}, ["sin_identidad", NADIE])],
+        "tecla": [({}, ["tecla", A]), ({}, ["tecla", NADIE]), ({"tecla": [mal(OPERACION)]}, ["tecla", A])],
+        "marca": [({"agente": x}, ["marca", A]) for x in ([ABRE, leido(MARCA), CIERRA], [ABRE, leido('\ufeff{"version":1,"cifrado":"quitando","usuario":"a;b"}'), CIERRA], [ABRE, leido('{"version":2}'), CIERRA],
+                                                        [ABRE, leido("[]"), CIERRA], [ABRE, leido("no"), CIERRA], [ABRE, mal(86), CIERRA], [ABRE, leido(MARCA), mal(86)], [mal(86)], [bien("{}")])]
+        + [({}, ["marca", NADIE])],
         "tpm": [({}, ["olvidar_tpm", NADIE]), ({}, ["olvidar_tpm", A]), ({"definir": [mal(1)]}, ["olvidar_tpm", NADIE]), ({"buscar": [mal(CORTADA)]}, ["olvidar_tpm", NADIE])],
         "pantalla": [({"pantalla": [mal(86)]}, ["pantalla", A])],
         "copia": [({"ocupada": [bien(5), bien(5)]}, copia), ({"congelar": [bien(0)]}, [*copia[:2], "vdi-2"]), ({"congelar": [mal(86)], "descongelar": [mal(86)] * 3}, [*copia[:2], "vdi-3"]),
@@ -408,6 +424,10 @@ def casos(carpeta):
                          ({}, ["en_marcha"], {"bien": [A, B, OTRA]}, ["lista"])],
         "cable": [({"cambiar": [None, mal(38, "no")]}, ["seguir", A], {"bien": None}, ["buscar", "reanudar", "hora", "xml", "cambiar", "dormir", "cambiar", "dormir", "cambiar", "cambiar", "dormir", "cambiar"]),
                   ({"cambiar": [None] + [mal(38, "no")] * 3}, ["seguir", A], {"codigo": 38, "mal": "no"}, ["buscar", "reanudar", "hora", "xml", "cambiar", "dormir"] + ["cambiar", "dormir"] * 2 + ["cambiar"])],
+        # Aquí la máquina se busca antes de cada orden; Python la busca una vez.
+        "generalizar": [({"agente": [PID, acaba(c)]}, ["generalizar", A], {"bien": None} if c == 0 else {"en_uso": False, "mal": str(windows.FALLOS.get(c, windows.FALLOS[12]))}, ["buscar", "agente"] * 2) for c in (0, 10, 11, 12, 77)]
+        + [({"agente": [mal(86)]}, ["generalizar", A], {"en_uso": False, "mal": SIN_AGENTE}, ["buscar", "agente"]), ({}, ["generalizar", NADIE], {"en_uso": False, "mal": SIN_AGENTE}, ["buscar"])],
+        "marca ajena": [({}, ["marca", OTRA], {"bien": None}, ["buscar"]), ({}, ["tecla", OTRA], {"en_uso": False, "mal": AJENA}, ["buscar"])],
         "canal": [({"agente": [dice(pid=1)]}, ["canal", A, "{}"], {"bien": '{"return":{"pid":1}}'}, ["buscar", "agente"]), ({}, ["canal", A, "{}", 0], {"bien": {"mudo": "El escritorio no responde."}}, []),
                   ({}, ["canal", A, "{}", 15, 0], {"bien": "cancelado"}, []), ({}, ["canal", NADIE, "{}"], {"bien": {"mudo": "El escritorio está parado."}}, ["buscar"]),
                   ({"buscar": [mal(38)]}, ["canal", A, "{}"], {"bien": {"mudo": "El escritorio no responde."}}, ["buscar"]), ({}, ["canal", OTRA, "{}"], {"en_uso": False, "mal": AJENA}, ["buscar"]),

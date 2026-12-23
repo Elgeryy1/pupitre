@@ -5,6 +5,7 @@ use super::{
     almacen::{self, Almacen, cerrar, es_medio, sin_carpeta},
     maquinas::{Maquinas, Res, aparatos, dato},
     taller::{ConBase, Taller},
+    windows::Marca,
 };
 use crate::{
     solo::{
@@ -79,6 +80,12 @@ impl Kvm {
         } else {
             self.m.listo(uuid)
         }
+    }
+    pub fn tecla(&self, uuid: &str) -> Res<()> {
+        self.m.tecla(uuid)
+    }
+    pub fn marca(&self, uuid: &str) -> Option<Marca> {
+        self.m.marca(uuid)
     }
     /// `None` si no está. Falla si no se puede saber.
     pub fn disco(&self, nombre: &str) -> Res<Option<Disco>> {
@@ -155,10 +162,9 @@ impl Motor for Kvm {
         self.parado(origen)?;
         self.a.copiar_disco(origen, nuevo)
     }
-    /// Falta el guion de Windows. Sin él no se guarda ninguna plantilla: llevaría la identidad del original.
     fn sin_identidad(&mut self, uuid: &str, windows: bool) -> Res<()> {
         if windows {
-            return Err("Este motor aún no prepara escritorios Windows para copiarlos.".into());
+            return self.m.generalizar(uuid);
         }
         self.m.limpiar_identidad(uuid)
     }
@@ -325,6 +331,12 @@ pub(super) fn ordenar(k: &mut Kvm, defs: &Definiciones, o: &[Value]) -> Res<Valu
         }
         "listo" => k.m.listo(t(1)?).into(),
         "sin_identidad" => nada(k.sin_identidad(t(1)?, false)?),
+        "tecla" => nada(k.tecla(t(1)?)?),
+        "marca" => k.marca(t(1)?).map_or(
+            Value::Null,
+            |m| json!({"disco":m.disco,"remoto":m.remoto,"cifrado":m.cifrado,"usuario":m.usuario}),
+        ),
+        "generalizar" => nada(k.sin_identidad(t(1)?, true)?),
         "vaciar_huecos" => k.liberar(t(1)?, false)?.into(),
         "vaciar_windows" => k.liberar(t(1)?, true)?.into(),
         // Con un archivo, deja allí la imagen.

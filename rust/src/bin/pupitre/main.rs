@@ -242,6 +242,7 @@ async fn main() -> Result<(), Error> {
     }
     if let Modo::Solo(solo) = &modo {
         solo.vigilar_motor()?;
+        solo.vigilar_windows();
         solo.vigilar_conmutador();
         solo.vigilar_bajas();
         solo.vigilar_metadatos();
@@ -256,6 +257,7 @@ async fn main() -> Result<(), Error> {
         solo.vigilar_entradas();
         solo.abrir_entradas(&web).await;
         solo.vigilar_cuidado();
+        solo.vigilar_historial();
     }
     if let Some(tls) = &tls {
         tls.vigilar();

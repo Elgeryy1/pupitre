@@ -480,3 +480,12 @@ Falta medir el portal completo con 1, 8 y 16 escritorios reales. Estas cifras so
 **Terminado**, en `g/rust-mcp` (`380dbe9`): `pupitre-mcp` en `rust/asistente/`. 85 comparaciones iguales con `pupitre_mcp.py` y 0 distintas. Falta compilarlo y probarlo en Windows. Su base, `d796aa1`, no compila el portal: el paquete es aparte y se puede llevar su único commit sobre cualquier punta.
 
 **Instalar como servicio** (NAS A, `g/nas-servicio`): `VDI_PROXY`, negativa a simular sobre una instalación y [la unidad de systemd](instalar/LEEME.md). Falta una orden que instale y la prueba con systemd y un proxy de verdad.
+## Relevo: motor de Windows e historial (`g/rust-ciclos`)
+
+**Hecho.** [`motor/windows.rs`](src/bin/pupitre/motor/windows.rs): `tecla`, `marca` y `generalizar`, y `Kvm::sin_identidad(uuid, true)` ya llama ahí. [`solo/historial_fondo.rs`](src/bin/pupitre/solo/historial_fondo.rs): `limpiar` (ya la usa `POST /api/conservacion`), `repasar`, `latido` y `retomar`. Se copia de `g/rust-claude` el arreglo de compilación de `40e0826`, porque `d796aa1` no compilaba.
+
+**Pasado en el otro PC:** `--bin pupitre` 106 (6 omitidas), `--test solo` 116, `--test maquinas` y la comparación `maquinas_libvirt.py mentira`. `clippy` solo avisa de `rescate.rs:177`, que no es de esta rama. Sin probar con un Windows real.
+
+**Ciclo de Windows** (NAS A, `g/nas-windows-ciclo`): [`solo/windows_ciclo.rs`](src/bin/pupitre/solo/windows_ciclo.rs) pulsa la tecla del CD y hace el paso a `virtio` y la vuelta, solo con el motor de libvirt. [Prueba](tests/windows_ciclo.py) con agente fingido; la tecla no está probada (el libvirt de pruebas no tiene discos) y falta un Windows real. `Real::sin_identidad` sigue respondiendo que aún no se puede: es de la pieza de plantillas.
+
+**Historial** (NAS A, `g/nas-historial`): al arrancar cierra las horas de uso de lo que se apagó, y después latido cada minuto y limpieza cada hora ([prueba](tests/historial_fondo.py)). No hay latido al parar el portal: se pierde como mucho un minuto.

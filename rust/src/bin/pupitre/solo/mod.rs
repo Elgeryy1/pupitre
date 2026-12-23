@@ -62,6 +62,9 @@ mod freno;
 mod grupos;
 mod guardar_proveedor;
 mod guardar_saml;
+// Falta enganchar el repaso al arrancar y el periódico: ver ESTADO.md.
+#[allow(dead_code)]
+mod historial_fondo;
 mod horarios;
 mod http_proveedor;
 mod identidades_acceso;
@@ -108,6 +111,7 @@ mod temporales;
 mod uso;
 mod visores;
 mod windows;
+mod windows_ciclo;
 mod xml_firma;
 use central::Central;
 use equipo::apagado::Equipos;

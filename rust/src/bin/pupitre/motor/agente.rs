@@ -56,6 +56,9 @@ impl Maquinas {
     }
     /// El agente contesta y Windows no está a mitad de ponerse a punto, que es lo que hace un clon la primera vez.
     pub fn listo_windows(&self, uuid: &str) -> bool {
+        if let Some(x) = super::windows::fingido(uuid) {
+            return x["listo"] == true;
+        }
         let args = ["query", r"HKLM\SYSTEM\Setup"];
         let r = self.orden(
             uuid,
