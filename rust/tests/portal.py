@@ -114,6 +114,15 @@ async def probar(datos):
             assert r.cookies["vdi_sesion"]["httponly"] and r.cookies["vdi_sesion"]["samesite"] == "Strict"
             quien = await (await c.get(base+"/api/yo")).json()
             assert quien["persona"]["usuario"] == "jefa"
+            for camino in ("/api/personas/csv", "/api/personas/csv/cambios"):
+                for valor in ("\ufeff", "\ufeff\ufeff \r\n", None, 7):
+                    res = await c.post(base+camino, headers=origen, json={"texto":valor})
+                    assert res.status == 400 and await res.json() == {"error":"El archivo está vacío."}
+                assert (await c.post(base+camino, json={"texto":"\ufeff"})).status == 403
+            res = await c.post(base+"/api/personas/csv", headers=origen, json={"texto":"\ufeffNombre;extra\nElena;1"})
+            datos_csv = await res.json()
+            assert res.status == 200 and datos_csv["ignoradas"] == ["extra"]
+            assert datos_csv["filas"][0]["nombre"] == "Elena"
             from sesiones import comparar
             await comparar(base, srv, app[portal.PORTAL], c)
             from pantalla import pantalla

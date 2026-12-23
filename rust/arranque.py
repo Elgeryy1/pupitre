@@ -15,7 +15,8 @@ def enviar(canal, fd):
 
 
 def conectar(ruta):
-    from vdi import emision, rfb, vnc
+    from vdi import csvs, emision, rfb, vnc
+    from vdi.almacen import Problema
 
     spec = importlib.util.spec_from_file_location("consolas", ruta)
     nativo = importlib.util.module_from_spec(spec)
@@ -57,6 +58,16 @@ def conectar(ruta):
                 elif isinstance(dato, str):
                     await ws.send_str(dato)
 
+    def leer(texto, obligatorias, maximo=200):
+        try:
+            return nativo.leer(texto if isinstance(texto, str) else None, obligatorias, maximo)
+        except UnicodeError as err:
+            raise Problema("El archivo no es válido o es demasiado grande.") from err
+        except ValueError as err:
+            raise Problema(*err.args) from err
+
+    csvs.leer = leer
+    csvs.ignoradas = nativo.ignoradas
     emision.Emisiones = Emisiones
     vnc.Rfb = Rfb
     rfb.Filtro = Filtro

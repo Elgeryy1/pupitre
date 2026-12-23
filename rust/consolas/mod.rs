@@ -1,4 +1,5 @@
 //! Adaptador de Python para los canales que todavía abre el motor original.
+mod csvs;
 mod emision;
 mod vnc;
 use pupitre::rfb;
@@ -41,6 +42,8 @@ impl Filtro {
 
 #[pymodule]
 fn consolas(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(csvs::leer, m)?)?;
+    m.add_function(wrap_pyfunction!(csvs::ignoradas, m)?)?;
     m.add_class::<Filtro>()?;
     m.add_class::<vnc::Rfb>()?;
     m.add_class::<emision::Emisiones>()

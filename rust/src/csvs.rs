@@ -108,11 +108,7 @@ impl<'a> Lector<'a> {
     fn nuevo(t: &'a str) -> Result<Self, Problema> {
         let t = t.trim_start_matches('\u{feff}').trim_start_matches(espacio);
         if t.is_empty() {
-            // El portal de referencia devuelve este error si solo queda la marca inicial.
-            return Err(Problema(
-                "Algo ha fallado en el servidor. Inténtalo de nuevo.".into(),
-                500,
-            ));
+            return Err(error("El archivo está vacío."));
         }
         let primera = t
             .split([

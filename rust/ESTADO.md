@@ -1,6 +1,6 @@
 # Paso del servidor a Rust
 
-La referencia de Python es `c9c44ef36e55b9b8675e9c9f4f2b340b3ca758b7`. La instalación sigue usando Python. Todo lo que depende de libvirt está **sin probar con máquinas reales**.
+La referencia de Python es `c9c44ef36e55b9b8675e9c9f4f2b340b3ca758b7`. El arranque de pruebas combina Rust y Python. La instalación habitual sigue en Python. Todo lo que depende de libvirt está **sin probar con máquinas reales**.
 
 | Pieza | Commit de Python | Pruebas que pasa en Ubuntu (WSL) | Qué falta |
 |---|---|---|---|
@@ -11,20 +11,21 @@ La referencia de Python es `c9c44ef36e55b9b8675e9c9f4f2b340b3ca758b7`. La instal
 | Servidor HTTP y WebSocket | `c9c44ef` | Prueba de extremo a extremo con el portal Python y motor simulado. Cinco archivos con caché, rangos y CSP, configuración, sesión, origen, IP, cookies, límite de 256 KiB, WebSocket de texto y binario, descarga de 16 MiB, subida por trozos, caída y recuperación | [Arranque de prueba](LEEME.md). Solo HTTP. Python mantiene las rutas dinámicas, sus límites y las excepciones de seguridad. Falta TLS y prueba con máquinas reales |
 | Horarios | `c9c44ef` | 5 pruebas de permisos, medianoche, reinicio, aviso, festivos, ocupación y 14 entradas frente a Python. Al reintentar se vuelve a exigir permiso para parar, diferencia avisada en el tablón | Conectar recursos, el alcance ampliado del portal y el servicio real |
 | ISO 9660 y Joliet | `c9c44ef` | 3 pruebas con lectura de ambas raíces, nombres no válidos y dos imágenes idénticas byte a byte a Python | Integrar el CD de preparación y probar su lectura en Windows |
-| CSV | `c9c44ef` | 4 pruebas, 1.500 lecturas comparadas con Python, exportación, límites y protección de fórmulas | Integrar personas y prácticas. Se conserva el error 500 de la referencia cuando solo hay BOM, avisado en el tablón |
+| CSV | `c9c44ef` | 4 pruebas, 1.500 lecturas comparadas con Python, exportación, límites y protección de fórmulas | La lectura se integra en las altas y cambios de personas con `PUPITRE_CONSOLAS`. Falta conectar la exportación de personas y prácticas |
 | Límites | `c9c44ef` | 3 pruebas con SQLite, XML y dominio simulado, 84 entradas comparadas con Python. Repetidas con la biblioteca libvirt instalada | Conectar el motor, probar en caliente con libvirt y validar la ruta de recursos |
 | Plazos | `c9c44ef` | 2 pruebas de éxito, error, tiempo agotado, rechazo inmediato y recuperación sin otro hilo | Conectar las llamadas de motor y copias |
-| Permisos | `c9c44ef` | 4 pruebas con SQLite en memoria. Matriz de 8 personas, 96 cambios frente a Python, grupos secundarios y reversión al fallar la escritura | Integrar rutas y comprobar las respuestas HTTP con las sesiones del portal |
+| Permisos | `c9c44ef` | 4 pruebas con SQLite en memoria. Matriz de 8 personas, 96 cambios frente a Python, grupos secundarios y reversión al fallar la escritura | Comprobadas sesión y lista de docentes. Pendientes las demás rutas protegidas |
 | Túnel SSH | `c9c44ef` | 5 pruebas, servidor SSH local con clave admitida y rechazada, reutilización, caducidad y 300 comparaciones de puertos | Conectar el motor y el paso local de visores. El guion del invitado se ha comparado con Python sin ejecutarlo en una máquina |
 | Foto VNC | `c9c44ef` | 3 pruebas con sockets. Píxeles BGRX y órdenes idénticos a Python, límites, plazo y rechazo | Motor y captura real con 3D. Si se solapan rectángulos se cuenta su área dos veces, como en Python. Avisado en el tablón |
-| Emisión | `c9c44ef` | 3 pruebas con pantalla simulada. Dos espectadores, recortes, cursor, cierre y JPEG decodificado con Pillow | WebSocket, permisos de aula, grabación e integración real |
+| Emisión | `c9c44ef` | 3 pruebas con pantalla simulada. Dos espectadores, recortes, cursor, cierre y JPEG decodificado con Pillow | Grabación y prueba con un aula real |
 | Canales SPICE | `c9c44ef` | 5 pruebas de teclado, ratón, USB, agente, límites y canales locales con comparación de texto y tamaño | Integración con visores, cliente gráfico y USB físico |
-| Cliente VNC | `c9c44ef` | 5 pruebas con pares de sockets, comparación de órdenes con Python y 50 millones de bytes comprimidos con límite de salida | Conectar a visores y probar sonido y texto en una máquina |
-| Filtro RFB | `c9c44ef` | 5 pruebas de clase y examen, 512 comparaciones con Python, fragmentación y límite de teclas | Conectar al WebSocket del portal y probar en clase |
+| Cliente VNC | `c9c44ef` | 5 pruebas con pares de sockets, comparación de órdenes con Python y 50 millones de bytes comprimidos con límite de salida | Probar sonido y texto en una máquina |
+| Filtro RFB | `c9c44ef` | 5 pruebas de clase y examen, 512 comparaciones con Python, fragmentación y límite de teclas | Probar en una clase real |
 | Conmutador | `c9c44ef` | 5 unitarias y comparación de procesos con 1.684 tramas UDP, incluidas tramas rotas. Selección y reinicio desde Redes sobre una copia temporal | [Parche opcional](conmutador.patch) sin aplicar. Prueba real de recursos, caída y recuperación |
 
 ## Diferencias intencionadas
 
+- Un CSV con solo BOM o con BOM seguido de espacios devuelve 400 y «El archivo está vacío.» en las dos rutas de importación con el adaptador de Rust. Python solo responde 500 en ese caso.
 - Los reintentos de horarios vuelven a comprobar si se permite parar el escritorio.
 - El adaptador VNC acepta hasta 16 órdenes de escritura pendientes. Si el otro extremo se atasca, comunica un error de conexión para no acumular mensajes.
 - La entrada HTTP descarta la información de reenvío enviada por el cliente y rechaza con 400 las cabeceras ambiguas. Si el proceso local no responde, devuelve un 502 con aviso en español. Las conexiones abiertas no se repiten.

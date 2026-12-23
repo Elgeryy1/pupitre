@@ -87,10 +87,16 @@ fn topes() {
     ] {
         assert_eq!(leer(&d, &["nombre"], 200).unwrap_err().1, 400);
     }
-    assert_eq!(
-        leer(&json!("\u{feff}"), &["nombre"], 200).unwrap_err().1,
-        500
-    );
+    for s in ["\u{feff}", "\u{feff}\r\n  ", "\u{feff}\u{feff}\t"] {
+        assert_eq!(
+            leer(&json!(s), &["nombre"], 200).unwrap_err(),
+            Problema("El archivo está vacío.".into(), 400)
+        );
+        assert_eq!(
+            ignoradas(s).unwrap_err(),
+            Problema("El archivo está vacío.".into(), 400)
+        );
+    }
     let muchas = format!("nombre;{};{}\nAna\n", "ñ".repeat(70), "x;".repeat(30));
     let columnas = ignoradas(&muchas).unwrap();
     assert_eq!((columnas.len(), columnas[0].chars().count()), (20, 40));

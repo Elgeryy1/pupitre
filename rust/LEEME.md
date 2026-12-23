@@ -23,7 +23,7 @@ Solo en una instancia de pruebas aislada, con sus propios datos, prefijo y puert
 En la primera terminal, desde `rust/` y con el entorno de esa instancia.
 
 ```bash
-PUPITRE_PUERTO_PYTHON=8089 bash python-local.sh
+PUPITRE_CONSOLAS="$PWD/target/release/examples/libconsolas.so" PUPITRE_PUERTO_PYTHON=8089 bash python-local.sh
 ```
 
 En otra terminal, desde `rust/`, exporta el mismo `VDI_DATOS` absoluto que usa Python si quieres que Rust lea las sesiones. Si no está definido, delega también esas consultas.
@@ -32,7 +32,7 @@ En otra terminal, desde `rust/`, exporta el mismo `VDI_DATOS` absoluto que usa P
 VDI_ESCUCHA=127.0.0.1 VDI_PUERTO=8088 PUPITRE_PUERTO_PYTHON=8089 PUPITRE_WEB="$PWD/../web" target/release/pupitre
 ```
 
-Abre `http://127.0.0.1:8088/`. Debe aparecer la web habitual. Las rutas dinámicas van a Python. Si se para Python, la web sigue disponible y la API devuelve 502. Al arrancarlo de nuevo, la siguiente petición vuelve a pasar sin reiniciar Rust. Las conexiones WebSocket interrumpidas se tienen que abrir de nuevo.
+Abre `http://127.0.0.1:8088/`. Debe aparecer la web habitual. Si se para Python, la web sigue disponible y las rutas delegadas devuelven 502. Al arrancarlo de nuevo, la siguiente petición vuelve a pasar sin reiniciar Rust. Las conexiones WebSocket interrumpidas se tienen que abrir de nuevo.
 
 La entrada es HTTP. No la expongas a una red sin cifrar. El puerto interno es de confianza local, solo para el proxy. Python escucha en la dirección de bucle local y acepta la IP que le pasa Rust desde ahí. Rust descarta las cabeceras de reenvío del cliente y conserva el origen y el host de la petición. El portal sigue aplicando los controles de sesión, origen y tamaño a las rutas delegadas, incluidas las excepciones para proveedores externos y subidas por trozos.
 
@@ -45,6 +45,10 @@ El proceso de Python conserva la autorización de cada conexión, el límite de 
 Con la misma variable, el cliente VNC de Rust recibe el canal de sonido del navegador y las órdenes de tamaño y portapapeles del visor. Al retirar la cuenta se corta el sonido en la siguiente comprobación de permisos. Los descriptores de pantalla se transfieren por un par de sockets locales sin abrir un puerto adicional.
 
 En el aula, dos personas que miran el mismo escritorio comparten una conexión de imagen. El portal sigue revisando el permiso aunque la pantalla esté quieta. Al salir la última persona se cierra el canal.
+
+## CSV de personas
+
+El adaptador activado con `PUPITRE_CONSOLAS` también conecta el lector CSV de Rust a las altas y cambios. Un archivo que solo contenga la marca de codificación devuelve 400 y «El archivo está vacío.». Python conserva las comprobaciones de permisos y guarda los cambios. Sin el adaptador se usa el lector original.
 
 ## Sesiones en lectura
 
