@@ -2,6 +2,7 @@
 mod agente;
 pub(crate) mod almacen;
 mod firmware;
+mod instalar;
 mod kvm;
 mod libvirt;
 mod limites;
@@ -9,6 +10,7 @@ mod maquinas;
 mod miniatura;
 mod taller;
 mod windows;
+pub use instalar::orden as instalar;
 /// Lo que usa el portal.
 pub(crate) mod real {
     #[cfg(test)]

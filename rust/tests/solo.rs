@@ -672,3 +672,8 @@ fn servidor_nuevo_negativas() -> std::io::Result<()> {
 fn servidor_nuevo_interrumpido() -> std::io::Result<()> {
     partes("tests/puesta_solo.py", &["cortes"])
 }
+
+#[test]
+fn ordenes_de_instalacion() -> std::io::Result<()> {
+    probar("tests/instalar_cli.py")
+}

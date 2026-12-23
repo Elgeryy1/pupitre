@@ -203,6 +203,7 @@ async fn arrancar() -> Result<(), Error> {
             "motor" => motor::consultar(env::args().skip(2).collect()),
             "rescate" => consola(rescate::ejecutar).await,
             "copias" => consola(copias_cli::ejecutar).await,
+            "instalar" => consola(motor::instalar).await,
             "actualizar" => consola(actualizar_cli::ejecutar).await,
             _ => Err("Orden no válida.".into()),
         };
