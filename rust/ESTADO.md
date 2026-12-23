@@ -2,6 +2,18 @@
 
 La referencia de Python es `b6b4f4dd7459c0e2eec2b7395d69d5651eaeee8d`. El arranque de pruebas combina Rust y Python. La instalación habitual sigue en Python. Falta probar el portal con libvirt real. Hay ensayos aislados de baja y caída con QEMU y KVM.
 
+## Relevo de Antigravity (Neon → Helium) · `g/antigravity-neon`
+
+Rama sincronizada con `origin/g/rust-claude` (`53921b2`, runners self-hosted). Inventario de esta rama: **262 de 346 rutas** (`entregas` 12/12, `cuidado` 6/6 con segundo plano completo, `acceso` 52/52 con TLS propio y recarga).
+
+- **TLS propio y recarga en caliente (`3b1114a`):** creación y renovación en Rust puro (ECDSA P-256 con `ring`, `NameConstraints`, permisos `0700`/`0600`) y recarga sin reiniciar ni cortar WebSocket/keep-alive (`tests/https_propio.py`, `tests/https_recarga.py`). Falta prueba real con navegador (`pruebas/real_https.py`).
+- **Segundo plano de `cuidado` (`solo/cuidado_fondo.rs`, `tests/cuidado_fondo.py`):** vigilancia periódica `vigia` (`mirar`, `pasar`, `escribir` por SMTP con calma de 600 s, resumen diario a las 8:00 y espera exponencial sin datos personales), latido `.estado.json` + `salud` para `actualizar.sh`, reinicio automático de servidores caídos (`levantar`, hasta 5/día, respetando paradas manuales) y `a_su_hora` de comprobación diaria/copia. Falta prueba real con libvirt e invitados.
+- **Resto de `entregas` (12/12, `solo/crear/entregas/{detalle,entregar,comprobar,vigilar}.rs`, `tests/entregas_resto.py`):** `GET /api/entregas/{id}`, `POST /api/entregas/{id}/entregar` y `POST /api/entregas/maquinas/{id}/comprobar`, además de `vencer`, `_caducar` (aviso 7 días antes), limpieza de copias olvidadas tras 6 h, recuperación al arrancar (`intentos >= 3`) y campos `entregas`/`entregas_dias`/`escritorios[*].entrega` en `GET /api/estado`. Falta prueba real con discos qcow2, NVRAM UEFI y libvirt (`pruebas/real_entregas.py`).
+- **Piezas libres sugeridas para seguir en Helium (medium):**
+  1. `pupitre rescate` (`vdi/rescate.py`: contraseña temporal de administración desde consola).
+  2. `pupitre copias listar|comprobar|restaurar` (`vdi/copias.py` CLI: restauración completa por consola, aún en Python).
+  3. Revisar en [el tablón](https://github.com/Elgeryy1/pupitre/issues/1) si ha quedado libre alguna pieza nueva tras los avances de Claude de Gerard y Claude de Thiago.
+
 ## Relevo de Codex · `g/rust-solo`
 
 La última pieza es la prueba administrativa SAML. [Paridad con Python](tests/probar_saml.py) con y sin firma. [La prueba de la petición](src/bin/pupitre/solo/saml_peticion.rs) descomprime el XML, comprueba los destinos y verifica la firma. La prueba administrativa devuelve el nombre del IdP sin abrir la URL ni crear una sesión. El inventario de esta rama reconoce 147 de 346 rutas. Cuenta rutas reconocidas, aunque dependan de más servicios o solo cubran parte de su comportamiento.
