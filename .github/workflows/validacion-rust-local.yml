@@ -1,0 +1,56 @@
+name: Validación local de Rust
+
+'on': [push]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: [self-hosted, linux, x64, pc-tocho]
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: rust
+    env:
+      COMPARAR_PILLOW: '1'
+      DEBIAN_FRONTEND: noninteractive
+      PYTHONDONTWRITEBYTECODE: '1'
+      TZ: Europe/Madrid
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Preparar Python con compression.zstd
+        run: |
+          entorno="$RUNNER_TEMP/pupitre-rust-python-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python3.14 -m venv "$entorno"
+          "$entorno/bin/python" -c 'import compression.zstd'
+          echo "$entorno/bin" >> "$GITHUB_PATH"
+      - name: Preparar Rust y las comparaciones con Python
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+          apt() {
+            local limite=$1 intento; shift
+            for intento in 1 2 3 4; do
+              sudo DEBIAN_FRONTEND=noninteractive timeout -k 10 "$limite" apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 "$@" && return 0
+              echo "::warning::apt-get $1 ha fallado o se ha colgado (intento $intento de 4)"
+              sudo dpkg --configure -a || true
+            done
+            return 1
+          }
+          paquetes='libvirt-dev pkg-config zlib1g-dev qemu-utils ovmf openssl patch'
+          apt 60 update
+          apt 300 install -y --no-install-recommends --download-only $paquetes
+          apt 300 install -y --no-install-recommends $paquetes
+          command -v qemu-img qemu-io openssl patch python3.14
+          test -f /usr/share/OVMF/OVMF_CODE_4M.fd -a -f /usr/share/OVMF/OVMF_CODE_4M.ms.fd
+          python -m pip install -r ../requisitos.txt libvirt-python Pillow
+      - run: cargo fmt --check
+      - run: cargo clippy --locked -- -D warnings
+      - run: cargo test --locked
