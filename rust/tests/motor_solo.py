@@ -187,13 +187,10 @@ async def altas(cliente):
             async def orden(i, que):
                 async with cliente.post(f"{base}/api/escritorios/{i}/{que}", json={}, headers={"Origin": base, "Cookie": "vdi_sesion=" + sesiones["admin"]}) as r:
                     return r.status
-            encendiendo = False
-            for _ in range(8):
-                # Mientras un «encender» aceptado va de camino a libvirt, contesta que está ocupado, como Python.
-                r = await orden(dos, "forzar")
-                assert r == 200 or r == 409 and encendiendo, r
-                encendiendo = r != 200
-                encendiendo |= await orden(dos, "encender") == 200
+            for vuelta in range(8):
+                # Mientras una orden aceptada va de camino a libvirt, la siguiente puede encontrarlo ocupado.
+                assert await orden(dos, "forzar") in ((200, 409) if vuelta else (200,))
+                assert await orden(dos, "encender") in (200, 409)
             for _ in range(100):
                 if await orden(dos, "forzar") == 200:
                     break
