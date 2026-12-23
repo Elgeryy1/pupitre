@@ -383,6 +383,7 @@ pub(super) fn procesar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let mut pendientes = vec![];
     let mut fallos = vec![];
     let mut ya = 0;
+    let con_clave = sesion::permiso(c.bd, c.huella)?.is_some();
     for (linea, d) in entrada {
         let (f, pone) = if altas {
             (
@@ -394,6 +395,14 @@ pub(super) fn procesar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             let pone = revision.cambio(c, &d, &mut f)?;
             (f, pone)
         };
+        let mut f = f;
+        if con_clave && f["error"] == "" && f["ya"] != true {
+            // Con `cambio` solo cuenta si el tipo es nuevo: a quien ya mandaba se le puede cambiar lo demás.
+            let rol = if altas { &f["rol"] } else { &pone["rol"] };
+            if matches!(rol.as_str(), Some("gestor" | "admin")) {
+                f["error"] = json!(personas::SIN_MANDO);
+            }
+        }
         if f["error"] != "" {
             fallos.push(json!({"linea":linea,"error":f["error"]}))
         } else if f["ya"] == true {

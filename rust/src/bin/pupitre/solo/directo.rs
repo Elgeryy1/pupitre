@@ -13,11 +13,12 @@ mod canales;
 mod consolas;
 mod enchufe;
 mod pantalla;
+mod programas;
+pub use programas::Pasos;
 #[cfg(test)]
 mod pruebas;
-pub(super) use canales::directo;
 use canales::hora;
-pub(super) use canales::pantalla_de;
+pub(super) use canales::{directo, mirando, pantalla_de};
 use consolas::Abiertas;
 pub(super) use consolas::Sitio;
 pub(super) use enchufe::{aceptar, clave};
@@ -85,6 +86,7 @@ pub struct Aula {
     pub(super) intentos: examen::Intentos,
     pub(super) examenes: examen::Memoria,
     pub(super) puertas: Arc<visores::Puertas>,
+    pub(super) permitidos: asistente::Permitidos,
 }
 impl Default for Aula {
     fn default() -> Self {
@@ -99,6 +101,7 @@ impl Default for Aula {
             intentos: Default::default(),
             examenes: Default::default(),
             puertas: Default::default(),
+            permitidos: Default::default(),
         }
     }
 }

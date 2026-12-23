@@ -369,6 +369,25 @@ pub(super) fn al_usar(c: &Contexto<'_>, id: &str, que: &str) -> Result<Option<St
     }
 }
 
+/// Abrirlo fuera del navegador durante un examen. Si no se puede, por qué.
+pub(super) fn con_programa(
+    c: &Contexto<'_>,
+    id: &str,
+    visor: &'static str,
+) -> Result<Option<String>, Error> {
+    let x = dentro(c.bd, id)?.filter(|x| c.persona.rol == Rol::Alumno && x.fase == "dentro");
+    match x {
+        None => Ok(None),
+        Some(x) if x.sin_leer().is_some() => Ok(x.sin_leer()),
+        Some(x) => x.negar(c, visor),
+    }
+}
+/// Lo que debe ver siempre quien lo abre con un programa: va en el título de su ventana.
+pub(super) fn rotulo(bd: &Connection, id: &str) -> Result<Option<&'static str>, Error> {
+    let x = dentro(bd, id)?.filter(|x| x.grabar && x.fase == "dentro");
+    Ok(x.map(|_| "Este examen graba tu pantalla"))
+}
+
 /// Para quien entra sin abrir su pantalla. `cuenta`: lo acaba de pedir; al repasar lo que ya estaba abierto no se apunta.
 pub(super) fn antes_de_ver(
     c: &Contexto<'_>,
