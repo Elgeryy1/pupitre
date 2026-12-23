@@ -201,6 +201,7 @@ pub(super) fn llevar(
         "UPDATE escritorios SET estado='papelera',encendido=NULL,aviso='' WHERE id=?",
         [id],
     )?;
+    enchufes::soltar(bd, id)?;
     Ok(())
 }
 
@@ -263,6 +264,7 @@ pub(super) fn ordenar(
                         "UPDATE escritorios SET estado='apagado',aviso='' WHERE id=?",
                         [id],
                     )?;
+                    enchufes::soltar(c.bd, id)?;
                     c.bd.execute(
                         "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",
                         params![c.ahora, id],

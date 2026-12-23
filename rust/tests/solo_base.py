@@ -1,8 +1,10 @@
 """Dos bases aisladas que se comparan por HTTP. La de Rust se lee una vez parado."""
 from contextlib import asynccontextmanager, closing
 import asyncio
+import json
 import os
 from pathlib import Path
+import socket
 import sqlite3
 import sys
 import tempfile
@@ -37,6 +39,17 @@ async def rust(datos):
             proceso.terminate()
         await proceso.wait()
 
+def otro_puerto(db):
+    """El conmutador de Python sigue con el suyo. En una instalación de verdad no están los dos a la vez."""
+    ya=db.execute("SELECT valor FROM ajustes WHERE clave='conmutador'").fetchone()
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
+        try:
+            s.bind(("127.0.0.1",json.loads(ya[0]) if ya else 0))
+        except OSError:
+            s.bind(("127.0.0.1",0))
+            with db:
+                db.execute("UPDATE ajustes SET valor=? WHERE clave='conmutador'",(str(s.getsockname()[1]),))
+
 @asynccontextmanager
 async def portales(preparar=None,motor=None):
     with tempfile.TemporaryDirectory() as t:
@@ -56,6 +69,7 @@ async def portales(preparar=None,motor=None):
             with closing(sqlite3.connect(datos/"portal.db")) as db:
                 a.db.backup(db)
                 db.execute(f"PRAGMA application_id={MARCA}")
+                otro_puerto(db)
             yield a,str(srv.make_url("/")).rstrip("/"),datos,sesiones
         finally:
             await srv.close()

@@ -62,6 +62,7 @@ pub(super) fn parar(
         "UPDATE escritorios SET estado='apagado',aviso='',encendido=NULL WHERE id=?",
         [id],
     )?;
+    enchufes::soltar(bd, id)?;
     Ok(())
 }
 
@@ -318,6 +319,7 @@ fn soltar(bd: &Connection, pid: &str) -> Result<(), Error> {
 
 pub(super) fn retomar(bd: &mut Escritor, m: &mut Simulado, ahora: f64) -> Result<(), Error> {
     bd.a_la_vez(|t|{
+        t.execute("DELETE FROM enchufes WHERE escritorio IN(SELECT id FROM escritorios WHERE estado='copiando')",[])?;
         t.execute("UPDATE escritorios SET estado='apagado',encendido=NULL,aviso='Se interrumpió la copia del disco. No se ha perdido nada: mira sus puntos de recuperación.' WHERE estado='copiando'",[])?;
         Ok(())
     })?;

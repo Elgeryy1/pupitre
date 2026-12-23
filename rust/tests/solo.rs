@@ -167,3 +167,8 @@ fn archivos_de_las_tareas() -> std::io::Result<()> {
 fn aula_en_directo() -> std::io::Result<()> {
     probar("tests/directo_solo.py")
 }
+
+#[test]
+fn conmutador_y_enchufes() -> std::io::Result<()> {
+    probar("tests/enchufes_solo.py")
+}

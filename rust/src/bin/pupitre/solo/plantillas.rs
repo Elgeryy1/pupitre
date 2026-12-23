@@ -538,6 +538,7 @@ pub(super) fn retomar(bd: &Connection, m: &dyn Motor, ahora: f64) -> Result<(), 
             params![vivo, ahora, e["id"].as_str()],
         )?;
         if !vivo {
+            enchufes::soltar(bd, e["id"].as_str().unwrap_or_default())?;
             bd.execute(
                 "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",
                 params![ahora, e["id"].as_str()],

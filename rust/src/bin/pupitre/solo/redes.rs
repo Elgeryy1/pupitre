@@ -51,7 +51,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
 
 // Rangos
 #[derive(Clone, Copy)]
-struct Rango {
+pub(super) struct Rango {
     base: u32,
     bits: u32,
 }
@@ -73,13 +73,16 @@ impl Rango {
         let n = Self { base, bits };
         (base & !n.mascara() == 0).then_some(n)
     }
-    fn guardado(s: &str) -> Result<Self, Error> {
+    pub(super) fn guardado(s: &str) -> Result<Self, Error> {
         Self::leer(s).ok_or_else(|| "Rango guardado no válido.".into())
     }
     fn mascara(self) -> u32 {
         u32::MAX.checked_shl(32 - self.bits).unwrap_or(0)
     }
-    fn direcciones(self) -> i64 {
+    pub(super) fn bits(self) -> u32 {
+        self.bits
+    }
+    pub(super) fn direcciones(self) -> i64 {
         1 << (32 - self.bits)
     }
     /// Las direcciones bajas quedan libres para ponerlas a mano.
@@ -96,7 +99,7 @@ impl Rango {
             .filter_map(|x| Self::leer(x))
             .any(|x| self.coincide(x))
     }
-    fn ip(self, numero: i64) -> Result<String, Error> {
+    pub(super) fn ip(self, numero: i64) -> Result<String, Error> {
         if !(0..self.direcciones()).contains(&numero) {
             return Err("Dirección fuera de su red.".into());
         }
@@ -513,7 +516,7 @@ fn chocan<'a>(bd: &Connection, ids: impl Iterator<Item = &'a str>) -> Result<Str
 fn publica(c: &Contexto<'_>, r: &Red) -> Result<Value, Error> {
     let (bd, p) = (c.bd, c.persona);
     let (mut en, mut total) = (vec![], 0);
-    let mut consulta = bd.prepare("SELECT e.id,e.nombre,e.estado,e.dueno,p.nombre,t.numero,n.puerto FROM tarjetas t JOIN escritorios e ON e.id=t.escritorio JOIN personas p ON p.id=e.dueno
+    let mut consulta = bd.prepare("SELECT e.id,e.nombre,e.estado,e.dueno,p.nombre,t.numero,n.puerto,octetos(n.puerto) FROM tarjetas t JOIN escritorios e ON e.id=t.escritorio JOIN personas p ON p.id=e.dueno
         LEFT JOIN enchufes n ON n.escritorio=e.id AND n.red=t.red WHERE t.red=? AND e.estado NOT IN('papelera','desechando') ORDER BY p.nombre,e.nombre")?;
     let mut filas = consulta.query([r.id])?;
     while let Some(f) = filas.next()? {
@@ -526,9 +529,8 @@ fn publica(c: &Contexto<'_>, r: &Red) -> Result<Value, Error> {
         } else {
             String::new()
         };
-        // Lo que ha pasado por cada tarjeta lo cuenta el conmutador, que aquí aún no está.
         en.push(json!({"id":f.get::<_,String>(0)?,"nombre":f.get::<_,String>(1)?,"dueno":f.get::<_,String>(4)?,
-            "estado":f.get::<_,String>(2)?,"ip":ip,"unido":f.get::<_,Option<i64>>(6)?.is_some(),"octetos":0}));
+            "estado":f.get::<_,String>(2)?,"ip":ip,"unido":f.get::<_,Option<i64>>(6)?.is_some(),"octetos":f.get::<_,i64>(7)?}));
     }
     let mia = r.la_gobierna(bd, p)?;
     let de = bd

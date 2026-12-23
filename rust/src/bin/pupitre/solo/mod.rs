@@ -26,6 +26,7 @@ mod directo;
 mod discos;
 mod editar;
 mod encendido;
+mod enchufes;
 mod entrada;
 mod equipo;
 mod escritorios;
@@ -61,6 +62,7 @@ struct Estado {
     freno: freno::Freno,
     preguntando: std::collections::HashSet<i64>,
     instalacion: Option<entrada::Instalacion>,
+    conmutador: enchufes::Conmutador,
 }
 pub(super) struct PortalSolo {
     estado: Mutex<Estado>,
@@ -356,6 +358,7 @@ impl PortalSolo {
         bajas::retomar(&mut bd, &mut motor, ahora)?;
         despliegues::seguir(&mut bd, &mut motor, ahora)?;
         let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;
+        let conmutador = enchufes::Conmutador::nuevo(&bd.0)?;
         Ok(Self {
             cifrado: Arc::new(tokio::sync::Semaphore::new(2)),
             cola: Arc::new(tokio::sync::Semaphore::new(80)),
@@ -369,6 +372,7 @@ impl PortalSolo {
                 aula: Default::default(),
                 insistir: Default::default(),
                 instalacion,
+                conmutador,
                 freno: Default::default(),
                 preguntando: Default::default(),
             }),
@@ -376,9 +380,10 @@ impl PortalSolo {
         })
     }
 
-    fn estado(&self) -> Result<std::sync::MutexGuard<'_, Estado>, Error> {
+    fn estado(&self) -> Result<enchufes::Turno<'_>, Error> {
         self.estado
             .lock()
+            .map(enchufes::Turno)
             .map_err(|_| "El portal necesita reiniciarse.".into())
     }
 
@@ -549,6 +554,10 @@ impl PortalSolo {
             let temporales = (0..cantidad)
                 .map(|_| personas::Temporal::nueva())
                 .collect::<Result<Vec<_>, _>>()?;
+            if lectura && uri.path() == "/api/redes" {
+                portal.estado()?.conmutador.contar();
+                std::thread::sleep(Duration::from_millis(50)); // lo que tarda en contestar
+            }
             let mut estado = portal.estado()?;
             let previa = uri.path() == "/api/acceso/condiciones";
             if let Some(q) = consulta {
