@@ -4,6 +4,7 @@ La referencia de Python es `c9c44ef36e55b9b8675e9c9f4f2b340b3ca758b7`. La instal
 
 | Pieza | Commit de Python | Pruebas que pasa en Ubuntu (WSL) | Qué falta |
 |---|---|---|---|
+| VNC y sonido por WebSocket | `c9c44ef` | Canal de sonido del portal. Comprueba origen, negociación de audio, bytes de la muestra y cierre al desactivar la cuenta. El adaptador también envía tamaño y portapapeles por un par de sockets | Activar `PUPITRE_CONSOLAS` y probar un invitado real con audio y texto |
 | Pantalla RFB por WebSocket | `c9c44ef` | Prueba del binario, el portal, el filtro nativo y una pantalla simulada. Origen, rechazo sin sesión, mensajes partidos, cursor, botones, teclado, bloqueo, portapapeles y cierre por mensaje roto | [Activar el adaptador](LEEME.md) con `PUPITRE_CONSOLAS`. Python conserva el motor y la vigilancia de permisos. Falta prueba real |
 | Sesiones y permisos HTTP | `c9c44ef` | Dos consultas reales sobre SQLite de Python en solo lectura. Comparación de cookies duplicadas, marca, caducidad, cuenta desactivada, suplencia, mantenimiento, condiciones, cambio de contraseña, rol y categoría. La prueba detecta si Rust delega por error | Exportar el mismo `VDI_DATOS` en los dos procesos. Python migra, escribe y resuelve las claves de API, el estado del correo y esquemas distintos del 5 |
 | Servidor HTTP y WebSocket | `c9c44ef` | Prueba de extremo a extremo con el portal Python y motor simulado. Cinco archivos con caché, rangos y CSP, configuración, sesión, origen, IP, cookies, límite de 256 KiB, WebSocket de texto y binario, descarga de 16 MiB, subida por trozos, caída y recuperación | [Arranque de prueba](LEEME.md). Solo HTTP. Python mantiene las rutas dinámicas, sus límites y las excepciones de seguridad. Falta TLS y prueba con máquinas reales |
@@ -24,6 +25,7 @@ La referencia de Python es `c9c44ef36e55b9b8675e9c9f4f2b340b3ca758b7`. La instal
 ## Diferencias intencionadas
 
 - Los reintentos de horarios vuelven a comprobar si se permite parar el escritorio.
+- El adaptador VNC acepta hasta 16 órdenes de escritura pendientes. Si el otro extremo se atasca, comunica un error de conexión para no acumular mensajes.
 - La entrada HTTP descarta la información de reenvío enviada por el cliente y rechaza con 400 las cabeceras ambiguas. Si el proceso local no responde, devuelve un 502 con aviso en español. Las conexiones abiertas no se repiten.
 
 ## Probar

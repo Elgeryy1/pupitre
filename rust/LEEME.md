@@ -42,6 +42,8 @@ El adaptador se compila aparte para que el servidor HTTP pueda funcionar sin car
 
 El proceso de Python conserva la autorización de cada conexión, el límite de espectadores y la revisión de permisos en directo. Carga el filtro RFB de Rust antes de importar el portal y el examen. Si el docente retira el control, se sueltan las teclas y los botones pulsados. La petición de imagen sigue pasando.
 
+Con la misma variable, el cliente VNC de Rust recibe el canal de sonido del navegador y las órdenes de tamaño y portapapeles del visor. Al retirar la cuenta se corta el sonido en la siguiente comprobación de permisos. Los descriptores de pantalla se transfieren por un par de sockets locales sin abrir un puerto adicional.
+
 ## Sesiones en lectura
 
 Con `VDI_DATOS` compartido, Rust atiende GET y HEAD de `/api/acceso/sesion` y `/api/docentes` con la cookie `vdi_sesion` y la marca del navegador. La consulta de docentes exige como mínimo el rol docente y respeta la categoría. Abre `portal.db` en modo de solo lectura y solo para el esquema 5. No prolonga sesiones. Python conserva las migraciones, las escrituras, las claves de API y los casos que requieren el estado del servicio de correo. Si la base no está disponible o cambia de versión, se vuelve a consultar a Python.

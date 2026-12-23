@@ -1,4 +1,5 @@
 //! Adaptador de Python para los canales que todavía abre el motor original.
+mod vnc;
 use pupitre::rfb;
 use pyo3::{exceptions::PyValueError, prelude::*};
 
@@ -39,5 +40,6 @@ impl Filtro {
 
 #[pymodule]
 fn consolas(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<Filtro>()
+    m.add_class::<Filtro>()?;
+    m.add_class::<vnc::Rfb>()
 }
