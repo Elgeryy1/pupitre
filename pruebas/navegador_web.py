@@ -99,6 +99,37 @@ class Navegador(Clase):
         await p.set_viewport_size(dict(width=900, height=800)); await p.keyboard.press("ArrowDown"); lejos = await foco(); self.assertIn(lejos, ("Marta", "Noe")); await p.keyboard.press("ArrowUp"); self.assertEqual(await foco(), "Ana")
         await p.wait_for_timeout(3500); self.assertEqual(await foco(), "Ana"); await p.keyboard.press("Enter"); await p.wait_for_url(f"**/consola?id={ids[0]}"); self.assertEqual(self.errores, [])
 
+    async def test_refrescar_no_molesta(self):
+        """La página se repinta cada pocos segundos: no puede quedarse parada, tragarse una pulsación ni mover lo que se está mirando."""
+        ids = [await self.uno(a, nombre="Aula de un nombre bastante largo") for _, a in self.gente]; p = await self.pagina("doc", 700, 800); puestos = p.locator(".puesto")
+        nombre = lambda n, x: self.p.a.hacer("UPDATE personas SET nombre=? WHERE id=?", x, self.gente[n][1])
+        # Elegir grupo en el aula no la congela.
+        await p.evaluate("location.hash = 'aula'"); await p.get_by_label("Grupo o despliegue").select_option("grupo:general/G"); await p.get_by_label("Grupo o despliegue").focus(); nombre(0, "Ariadna"); await expect(puestos.locator(".quien", has_text="Ariadna")).to_have_count(1)
+        # Mientras se elige en un desplegable no se le quita; al elegir, se pone al día.
+        await p.evaluate("window.antes = document.querySelector('[data-k=ambito]')"); await p.keyboard.press("Alt+ArrowDown"); nombre(4, "Paula"); await p.wait_for_timeout(4000); self.assertTrue(await p.evaluate("window.antes.isConnected"))
+        await p.keyboard.press("Escape"); await expect(puestos.locator(".quien", has_text="Paula")).to_have_count(1, timeout=20000)        # el navegador no avisa de ese Escape: lo suelta el tope
+        # Si no cambia nada, no se repinta.
+        await p.wait_for_timeout(3500); await p.evaluate("window.antes = document.querySelector('main')"); await p.wait_for_timeout(4000); self.assertTrue(await p.evaluate("window.antes.isConnected"))
+        # Con el botón del ratón apretado no se cambia lo que hay debajo; al soltarlo, se actualiza.
+        await p.evaluate("location.hash = ''"); b = p.locator(f'[data-k="e{ids[1]}"]'); await b.scroll_into_view_if_needed(); c = await b.bounding_box(); await p.mouse.move(c["x"] + 20, c["y"] + 15); await p.mouse.down(); nombre(2, "Martina"); await p.wait_for_timeout(4000)
+        await p.mouse.up(); await self.hasta(ids[1], "listo"); await expect(p.locator(".tarjeta", has_text="Martina")).to_have_count(1)
+        # La tabla se queda donde estaba, y el menú abierto también.
+        await p.get_by_role("button", name="Ver como tabla").click(); await p.evaluate("document.querySelector('.tabla').scrollLeft = 120"); await p.locator("tr", has_text="Martina").locator("details.menu summary").evaluate("x => x.click()"); nombre(3, "Noelia"); await expect(p.locator("tr", has_text="Noelia")).to_have_count(1)
+        self.assertEqual(await p.evaluate("document.querySelector('.tabla').scrollLeft"), 120); await expect(p.locator("tr", has_text="Martina").locator("details.menu[open]")).to_have_count(1); self.assertEqual(self.errores, [])
+
+    async def test_aviso_de_ayuda(self):
+        ids = [await self.uno(x, encender=True) for _, x in self.gente[:3]]; pide = lambda n, si=True: self.ok(self.gente[n][0], "POST", "ayuda", dict(escritorio=ids[n], pedir=si))
+        await pide(0); p = await self.pagina("doc", permissions=["notifications"])
+        await p.evaluate("""() => { window.salen = []; const F = function (t, o) { salen.push([t, o.body]); window.ultima = this; this.close = () => {}; }; F.permission = 'default'; F.requestPermission = async () => (F.permission = 'granted'); window.Notification = F;
+          window.oculta = false; Object.defineProperty(document, 'hidden', { get: () => window.oculta }); window.refresca = (x) => { window.oculta = false; document.dispatchEvent(new Event('visibilitychange')); window.oculta = x; }; }""")
+        titulo = lambda t: p.wait_for_function("t => document.title.startsWith(t)", arg=t, timeout=20000); salen = lambda: p.evaluate("salen")
+        await titulo("(1) "); await p.evaluate("refresca(true)"); await pide(1); await titulo("(2) "); self.assertEqual(await salen(), [])        # sin activarlo no sale nada
+        await p.evaluate("refresca(false)"); await p.get_by_title("Mi cuenta").click(); d = p.get_by_role("dialog"); await d.get_by_label("Avisarme cuando alguien pida ayuda").check(); await self.foto(p, "cuenta"); await d.get_by_role("button", name="Cerrar", exact=True).last.click()
+        await pide(1, False); await titulo("(1) "); await pide(1); await titulo("(2) "); self.assertEqual(await salen(), [])                    # con Pupitre a la vista, tampoco
+        await p.evaluate("refresca(true)"); await pide(2); await titulo("(3) "); self.assertEqual(await salen(), [["Marta pide ayuda", "Hay 3 en la cola."]])
+        await p.evaluate("ultima.onclick()"); await expect(p.get_by_role("heading", name="Aula en vivo")).to_be_visible(); self.assertEqual(self.errores, [])
+        q = await self.pagina("ana"); await q.get_by_title("Mi cuenta").click(); await expect(q.get_by_role("dialog")).to_be_visible(); await expect(q.get_by_label("Avisarme cuando alguien pida ayuda")).to_have_count(0); self.assertFalse((await q.title()).startswith("("))
+
     async def test_aula_movil(self):
         for _, a in self.gente[:2]: await self.uno(a, nombre="Aula")
         p = await self.pagina("doc", 390, 800, has_touch=True); await p.evaluate("location.hash = 'aula'"); await expect(p.locator(".puesto")).to_have_count(2); await p.locator(".filtros summary").click(); await self.foto(p, "aula-movil"); await self.cabe(p); self.assertEqual(self.errores, [])

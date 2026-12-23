@@ -2,7 +2,8 @@ import { icono, portada } from "./dibujos.js";
 import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, errores, fijar, formulario, ganchos, gb, guarda, h, iniciales, intentar, junta, llano, logo, menuDe, nombreGrupo, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, salir, sesion, verErrores, yo } from "./nucleo.js";
 import "./partes/indice.js";
 import { avisoApagado, nuevoEscritorio, puedeCrear } from "./partes/equipos.js";
-let huella = "", reloj = 0, enMenu = "";
+let huella = "", pintado = 0, reloj = 0, enMenu = "";
+let apretado = false, eligiendo = 0;       // con el botón del ratón (o el dedo) apoyado, y hasta cuándo se espera a quien abre un desplegable
 let vista = localStorage.getItem("vista") === "tabla" ? "tabla" : "tarjetas", texto = "", orden = ["", 1];
 const PAGINA = 60;                         // tarjetas que se pintan de una vez; el resto, al acercarse al final
 let tope = PAGINA;
@@ -209,33 +210,36 @@ function miCuenta() {
 }
 function repintar(forzar) {
   const v = vistaActual(), ruta = v.id, nueva = JSON.stringify([location.hash, datos, yo]);
-  if (!forzar && nueva === huella) return;
-  if (!forzar && document.activeElement?.matches?.("main select, main input[type=date], main input[type=time], main input[type=datetime-local]")) return;      // no quitarle de las manos lo que está eligiendo: se pinta en la siguiente vuelta
-  huella = nueva;
+  if (!forzar && nueva === huella && Date.now() - pintado < 20000) return;      // sin cambios basta con poner al día los «hace 3 min»
+  // No quitarle de las manos lo que está pulsando o eligiendo: se pinta en la siguiente vuelta.
+  if (!forzar && (apretado || Date.now() < eligiendo || document.activeElement?.matches?.("main input[type=date], main input[type=time], main input[type=datetime-local]"))) return;
+  huella = nueva; pintado = Date.now(); eligiendo = 0;
   const abiertos = [...app.querySelectorAll("details[open]")].map((d) => d.dataset.k), activo = document.activeElement?.closest?.("[data-k]"), foco = activo?.dataset.k, cursor = activo?.selectionStart, r = datos.recursos;
-  document.title = v.titulo + " · Pupitre";
+  document.title = (alMenos("docente") && datos.ayudas?.length ? `(${datos.ayudas.length}) ` : "") + v.titulo + " · Pupitre";
   const lado = h("div", { class: "lado" }, h("div", { class: "entre" }, logo(), h("button", { class: "limpio", "aria-label": "Plegar el menú", title: "Plegar el menú", "data-k": "pliega", onclick: () => { const c = app.querySelector(".marco").classList.toggle("corto"); localStorage.setItem("corto", c ? "1" : ""); } }, icono("pliega"))),
     h("nav", { "aria-label": "Secciones" }, SECCIONES.map((s) => { const l = vistas().filter((x) => x.seccion === s); return l.length > 0 && [s && h("div", { class: "seccion" }, s), l.map((x) => h("a", { href: "#" + x.id, title: x.titulo, "aria-current": x.id === ruta ? "page" : null }, icono(x.icono), h("span", {}, x.titulo)))]; })),
     h("div", { class: "pie-lado" }, r && h("div", { class: "medida" }, h("div", {}, h("span", {}, "Memoria"), h("span", {}, `${gb(r.ram_uso)} de ${gb(r.ram_max)}`)), h("progress", { max: r.ram_max, value: r.ram_uso, "aria-label": "Memoria en uso" })),
       h("div", { class: "yo" }, h("button", { class: "limpio cuenta-yo", title: "Mi cuenta", onclick: miCuenta }, h("span", { class: "avatar" }, iniciales(yo.nombre)), h("span", {}, h("strong", {}, yo.nombre), h("small", {}, yo.rol === "alumno" && yo.grupo || ROL[yo.rol]))),
         h("button", { class: "limpio", "aria-label": "Cambiar entre claro y oscuro", title: "Claro u oscuro", "data-k": "tema", onclick: () => ponerTema(document.documentElement.dataset.tema === "oscuro" ? "claro" : "oscuro") }, icono("luna")),
         h("button", { class: "limpio", "aria-label": "Salir", title: "Salir", onclick: salir }, icono("salir")))));
-  const cuerpo = h("main", { class: "pag" }, junta("encima"), v.ver());
+  const lados = enMenu === ruta ? [...app.querySelectorAll("main .tabla")].map((x) => x.scrollLeft) : [], cuerpo = h("main", { class: "pag" }, junta("encima"), v.ver());
   // El marco se conserva: si se cambiara, se saldría de la pantalla completa.
   const marco = app.querySelector(".marco"), menu = () => [...app.querySelectorAll(".lado, .lado nav")], donde = menu().map((x) => [x.scrollLeft, x.scrollTop]);
   if (marco) marco.replaceChildren(lado, cuerpo); else app.replaceChildren(h("div", { class: "marco" + (localStorage.getItem("corto") ? " corto" : "") }, lado, cuerpo));
   menu().forEach((x, n) => { if (donde[n]) [x.scrollLeft, x.scrollTop] = donde[n]; });
   if (enMenu !== ruta || !marco) { enMenu = ruta; const a = app.querySelector("nav [aria-current]"), n = a?.parentElement; if (a) for (const x of [n, n.closest(".lado")]) { const c = x.getBoundingClientRect(), y = a.getBoundingClientRect(); if (y.left < c.left || y.right > c.right) x.scrollLeft += y.left - c.left - 40; if (y.top < c.top || y.bottom > c.bottom) x.scrollTop += y.top - c.top - 80; } }
+  if (lados.some(Boolean)) app.querySelectorAll("main .tabla").forEach((x, n) => { if (lados[n]) x.scrollLeft = lados[n]; });
   vigia.disconnect(); const mas = app.querySelector("[data-k=mas]"); if (mas) vigia.observe(mas);
   for (const k of abiertos) { const d = app.querySelector(`details[data-k="${k}"]`); if (d) d.open = true; }
   if (foco) { const d = app.querySelector(`[data-k="${foco}"]`), x = d?.querySelector("summary") || d; x?.focus({ preventScroll: true }); if (cursor != null && x?.setSelectionRange) x.setSelectionRange(cursor, cursor); }
 }
-async function actualizar() {
+// Lo que pide una persona se pinta siempre; el refresco solo, únicamente si algo cambia y no molesta.
+async function actualizar(forzar = false) {
   clearTimeout(reloj);
   if (!yo || yo.cambiar) return;
-  try { const d = await api("estado"); if (!yo) return; fijar({ datos: d }); junta("datos"); pintar(); } catch (e) { if (!yo) return; if (!datos) avisar(e.message, true); }
+  try { const d = await api("estado"); if (!yo) return; fijar({ datos: d }); junta("datos"); pintar(forzar); } catch (e) { if (!yo) return; if (!datos) avisar(e.message, true); }
   const paso = datos?.escritorios.some((e) => !["listo", "apagado", "error"].includes(e.estado));
-  reloj = setTimeout(actualizar, document.hidden ? 15000 : paso ? 1000 : 3000);
+  reloj = setTimeout(() => actualizar(), document.hidden ? 15000 : paso ? 1000 : 3000);
 }
 async function verFotos() {
   if (datos && yo && !document.hidden && ["", "aula"].includes(rutaActual())) {
@@ -256,9 +260,13 @@ async function verFotos() {
   }
   setTimeout(verFotos, 3000);
 }
-conectar({ refrescar: actualizar, pintar: repintar, caducar: iniciar });
+conectar({ refrescar: () => actualizar(true), pintar: repintar, caducar: iniciar });
 addEventListener("hashchange", () => { tope = PAGINA; marcando = false; marcados.clear(); if (!yo) return; vistaActual().al_entrar?.(); if (yo && datos) { pintar(true); scrollTo(0, 0); } });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refrescar(); });
+addEventListener("pointerdown", () => { apretado = true; }, true);
+for (const x of ["pointerup", "pointercancel", "blur", "dragend"]) addEventListener(x, (ev) => { if (x !== "blur" || ev.target === window) setTimeout(() => { apretado = false; }); }, true);       // después del «click»
+for (const x of ["pointerdown", "keydown"]) document.addEventListener(x, (ev) => { if (ev.target.matches?.("main select")) eligiendo = ["Escape", "Tab"].includes(ev.key) ? 0 : Date.now() + 15000; });      // cerrarlo sin cambiar nada no avisa: de ahí el tope
+for (const x of ["change", "focusout"]) document.addEventListener(x, (ev) => { if (ev.target.matches?.("main select")) eligiendo = 0; });
 document.addEventListener("click", (ev) => { for (const d of document.querySelectorAll("details.menu[open]")) if (!d.contains(ev.target)) d.open = false;
   const m = ev.target.closest?.("details.menu > summary")?.parentElement;        // que un menú largo no quede cortado al pie
   if (m) requestAnimationFrame(() => m.open && m.querySelector(":scope > div")?.scrollIntoView({ block: "nearest" }));
