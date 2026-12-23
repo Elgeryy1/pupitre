@@ -161,7 +161,7 @@ Solo propone: decide siempre una persona.
 - ✅ «Iniciar y abrir» en un solo clic
 - ⬜ Calidad de imagen automática y aviso de si falla la red o el escritorio
 - ⬜ Botón «¿por qué no me va?», que prueba la conexión
-- ⬜ Actualizar solo lo que cambia en la pantalla, sin cerrar menús
+- ⬜ Actualizar solo lo que cambia en la pantalla, sin cerrar menús (hecho: no repinta sin cambios ni mientras se pulsa o se elige)
 - ✅ Buscador, filtros y pasar de pantalla con las flechas en el aula
 - ⬜ Deshacer en vez de preguntar
 - ⬜ No perder lo escrito en ningún formulario
@@ -173,7 +173,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Mover y estirar reservas con el ratón
 - ⬜ «Iniciar ahora» reservando el hueco
 - ⬜ Buscar y mandar órdenes con el teclado
-- ⬜ Avisos del navegador: «Marta pide ayuda»
+- ✅ Avisos del navegador: «Marta pide ayuda»
 - ⬜ Vista de móvil para pasear por el aula
 - ⬜ Recordar los filtros de cada persona
 

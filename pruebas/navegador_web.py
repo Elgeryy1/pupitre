@@ -111,6 +111,19 @@ class Navegador(Clase):
         await p.get_by_role("button", name="Ver como tabla").click(); await p.evaluate("document.querySelector('.tabla').scrollLeft = 120"); await p.locator("tr", has_text="Martina").locator("details.menu summary").evaluate("x => x.click()"); nombre(3, "Noelia"); await expect(p.locator("tr", has_text="Noelia")).to_have_count(1)
         self.assertEqual(await p.evaluate("document.querySelector('.tabla').scrollLeft"), 120); await expect(p.locator("tr", has_text="Martina").locator("details.menu[open]")).to_have_count(1); self.assertEqual(self.errores, [])
 
+    async def test_aviso_de_ayuda(self):
+        ids = [await self.uno(x, encender=True) for _, x in self.gente[:3]]; pide = lambda n, si=True: self.ok(self.gente[n][0], "POST", "ayuda", dict(escritorio=ids[n], pedir=si))
+        await pide(0); p = await self.pagina("doc", permissions=["notifications"])
+        await p.evaluate("""() => { window.salen = []; const F = function (t, o) { salen.push([t, o.body]); window.ultima = this; this.close = () => {}; }; F.permission = 'default'; F.requestPermission = async () => (F.permission = 'granted'); window.Notification = F;
+          window.oculta = false; Object.defineProperty(document, 'hidden', { get: () => window.oculta }); window.refresca = (x) => { window.oculta = false; document.dispatchEvent(new Event('visibilitychange')); window.oculta = x; }; }""")
+        titulo = lambda t: p.wait_for_function("t => document.title.startsWith(t)", arg=t, timeout=20000); salen = lambda: p.evaluate("salen")
+        await titulo("(1) "); await p.evaluate("refresca(true)"); await pide(1); await titulo("(2) "); self.assertEqual(await salen(), [])        # sin activarlo no sale nada
+        await p.evaluate("refresca(false)"); await p.get_by_title("Mi cuenta").click(); d = p.get_by_role("dialog"); await d.get_by_label("Avisarme cuando alguien pida ayuda").check(); await self.foto(p, "cuenta"); await d.get_by_role("button", name="Cerrar", exact=True).last.click()
+        await pide(1, False); await titulo("(1) "); await pide(1); await titulo("(2) "); self.assertEqual(await salen(), [])                    # con Pupitre a la vista, tampoco
+        await p.evaluate("refresca(true)"); await pide(2); await titulo("(3) "); self.assertEqual(await salen(), [["Marta pide ayuda", "Hay 3 en la cola."]])
+        await p.evaluate("ultima.onclick()"); await expect(p.get_by_role("heading", name="Aula en vivo")).to_be_visible(); self.assertEqual(self.errores, [])
+        q = await self.pagina("ana"); await q.get_by_title("Mi cuenta").click(); await expect(q.get_by_role("dialog")).to_be_visible(); await expect(q.get_by_label("Avisarme cuando alguien pida ayuda")).to_have_count(0); self.assertFalse((await q.title()).startswith("("))
+
     async def test_aula_movil(self):
         for _, a in self.gente[:2]: await self.uno(a, nombre="Aula")
         p = await self.pagina("doc", 390, 800, has_touch=True); await p.evaluate("location.hash = 'aula'"); await expect(p.locator(".puesto")).to_have_count(2); await p.locator(".filtros summary").click(); await self.foto(p, "aula-movil"); await self.cabe(p); self.assertEqual(self.errores, [])
