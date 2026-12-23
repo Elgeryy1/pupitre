@@ -9,7 +9,7 @@ mod entregas;
 mod historial;
 mod personas;
 pub(crate) use cuotas::leer as cuota_guardada;
-pub(crate) use historial::{adjunto_csv, fecha_csv};
+pub(crate) use historial::{adjunto_csv, conservar, fecha_csv, fechas};
 pub(crate) use personas::{cuentas, explicar, nombres, politica, yo};
 type Parametros = std::collections::BTreeMap<String, String>;
 pub(crate) fn parametros(uri: &hyper::Uri) -> Option<Parametros> {
@@ -136,7 +136,7 @@ impl Consulta {
 }
 
 // Las consultas eligen las columnas públicas. No se convierte un BLOB a texto.
-fn filas(bd: &Connection, sql: &str, args: impl Params) -> Result<Vec<Value>, Error> {
+pub(crate) fn filas(bd: &Connection, sql: &str, args: impl Params) -> Result<Vec<Value>, Error> {
     let mut s = bd.prepare(sql)?;
     let mut lista = Vec::new();
     let mut cursor = s.query(args)?;

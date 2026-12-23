@@ -47,3 +47,8 @@ fn ver_como_otra_persona() -> std::io::Result<()> {
 fn importar_cuentas() -> std::io::Result<()> {
     probar("tests/importar.py")
 }
+
+#[test]
+fn horas_de_uso() -> std::io::Result<()> {
+    probar("tests/uso.py")
+}

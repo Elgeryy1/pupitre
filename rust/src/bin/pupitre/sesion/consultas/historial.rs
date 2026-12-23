@@ -3,14 +3,14 @@ use chrono::{Datelike, Days, Local, NaiveDate, TimeZone};
 use rusqlite::{functions::FunctionFlags, types::Value as Dato};
 use unicode_normalization::{UnicodeNormalization, char::canonical_combining_class};
 
-pub(super) fn conservar(bd: &Connection) -> Result<Value, Error> {
+pub(crate) fn conservar(bd: &Connection) -> Result<Value, Error> {
     mezclar(
         json!({"acciones":365,"entradas":180,"uso":365}),
         ajuste(bd, "conservacion")?,
     )
 }
 
-fn fechas(desde: &str, hasta: &str) -> Option<(i64, i64)> {
+pub(crate) fn fechas(desde: &str, hasta: &str, dias: u64, maximo: i64) -> Option<(i64, i64)> {
     let fecha = |s: &str| {
         ["%Y-%m-%d", "%Y%m%d", "%G-W%V-%u", "%GW%V%u"]
             .into_iter()
@@ -22,11 +22,11 @@ fn fechas(desde: &str, hasta: &str) -> Option<(i64, i64)> {
         fecha(hasta)?
     };
     let ini = if desde.is_empty() {
-        fin.checked_sub_days(Days::new(2999))?
+        fin.checked_sub_days(Days::new(dias - 1))?
     } else {
         fecha(desde)?
     };
-    if ini.year() < 2000 || fin.year() > 2200 || !(0..3660).contains(&(fin - ini).num_days()) {
+    if ini.year() < 2000 || fin.year() > 2200 || !(0..maximo).contains(&(fin - ini).num_days()) {
         return None;
     }
     let medianoche = |d: NaiveDate| {
@@ -179,7 +179,7 @@ pub(super) fn consultar(
         args.push(campo("grupo").to_owned().into());
     }
     if !campo("desde").is_empty() || !campo("hasta").is_empty() {
-        let Some((a, b)) = fechas(campo("desde"), campo("hasta")) else {
+        let Some((a, b)) = fechas(campo("desde"), campo("hasta"), 3000, 3660) else {
             return Ok(error(StatusCode::BAD_REQUEST, "Revisa las fechas."));
         };
         sql.push_str(&format!(" AND {cuando}>=? AND {cuando}<?"));

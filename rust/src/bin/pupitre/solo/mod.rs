@@ -24,6 +24,7 @@ mod importar;
 pub mod motor;
 mod personas;
 mod suplencias;
+mod uso;
 use motor::{Motor, Simulado};
 
 struct Estado {
