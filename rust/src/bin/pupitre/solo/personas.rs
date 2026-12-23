@@ -530,21 +530,7 @@ fn conservar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         return Ok(mal("Pon entre 7 y 3650 días en cada apartado."));
     };
     c.bd.execute("INSERT INTO ajustes(clave,valor) VALUES('conservacion',?) ON CONFLICT(clave) DO UPDATE SET valor=excluded.valor",[d.to_string()])?;
-    c.bd.execute("DELETE FROM sesiones WHERE caduca<?", [c.ahora])?;
-    for (tabla, id, condicion, plazo) in [
-        ("registro", "id", "cuando<?", acciones),
-        ("accesos", "n", "desde<? AND huella IS NULL", entradas),
-        ("usos", "n", "hasta<? AND abierto=0", uso),
-    ] {
-        c.bd.execute(
-            &format!("DELETE FROM {tabla} WHERE {condicion}"),
-            [c.ahora - (plazo * 86400) as f64],
-        )?;
-        c.bd.execute(
-            &format!("DELETE FROM {tabla} WHERE {id}<=(SELECT MAX({id}) FROM {tabla})-300000"),
-            [],
-        )?;
-    }
+    historial_fondo::limpiar(c.bd, c.ahora, [acciones, entradas, uso])?;
     Ok(Cambio::bien(&format!(
         "Conserva las acciones {acciones} días, las entradas {entradas} y el uso {uso}"
     )))
