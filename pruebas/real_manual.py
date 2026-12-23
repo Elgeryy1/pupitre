@@ -91,7 +91,14 @@ with sync_playwright() as pw:
     def va(p, seccion=""): p.goto(f"{URL}/#{seccion}"); p.wait_for_timeout(700)
 
     def cierra(p):
-        while p.locator("dialog[open]").count(): p.keyboard.press("Escape"); p.wait_for_timeout(200)
+        """Con algo escrito, Escape pregunta antes de tirarlo."""
+        for _ in range(20):
+            if not p.locator("dialog[open]").count(): return
+            tirar = p.get_by_role("button", name="Descartar", exact=True)
+            if tirar.count(): tirar.click()
+            else: p.keyboard.press("Escape")
+            p.wait_for_timeout(200)
+        raise AssertionError("un cuadro no se cierra")
 
     def entra(usuario, temporal):
         p = persona(); p.goto(URL); ve(p, "entrar", "Usuario", "Contraseña"); p.get_by_label("Usuario").fill(usuario); p.get_by_label("Contraseña", exact=True).fill(temporal); p.locator("form button").click(); VISTOS["entrar"].add("Entrar")
@@ -218,7 +225,7 @@ with sync_playwright() as pw:
             if foco.startswith("#ayuda/"): break
         A.keyboard.press("Enter"); expect(A.locator("#ayuda-titulo")).to_be_focused(); ok("se busca y se abre solo con el teclado", foco == "#ayuda/lento", foco)
         ok("encabezados en orden", A.locator("main :is(h1,h2,h3)").evaluate_all("l => l.map((x) => +x.tagName[1])")[:4] == [1, 2, 3, 3])
-        va(d, "ayuda"); foto(d, "42-ayuda-docente", full_page=True); ok("lo suyo primero", d.locator(".grupo-ayuda h2").all_inner_texts() == ["Para ti", "Lo que ve el alumnado"]); va(a, "ayuda"); foto(a, "43-ayuda-admin", full_page=True); ok("administración: lo suyo y lo de todos", a.locator(".grupo-ayuda h2").all_inner_texts() == ["Para ti", "Docente", "Lo que ve el alumnado"] and a.locator(".grupo-ayuda").first.locator("li").count() == 7, a.locator(".grupo-ayuda h2").all_inner_texts())
+        va(d, "ayuda"); foto(d, "42-ayuda-docente", full_page=True); ok("lo suyo primero", d.locator(".grupo-ayuda h2").all_inner_texts() == ["Para ti", "Lo que ve el alumnado"]); va(a, "ayuda"); foto(a, "43-ayuda-admin", full_page=True); ok("administración: lo suyo y lo de todos", a.locator(".grupo-ayuda h2").all_inner_texts() == ["Para ti", "Docente", "Lo que ve el alumnado"] and a.locator(".grupo-ayuda").first.locator("li").count() == sum(p["para"] == "admin" for p in pide(a, "manual")[1]["paginas"]) >= 7, (a.locator(".grupo-ayuda h2").all_inner_texts(), a.locator(".grupo-ayuda").first.locator("li").count()))
         ok("la alumna no recibe las de administración", {p["para"] for p in pide(A, "manual")[1]["paginas"]} == {"alumno"})
 
     with tramo("Todas las páginas y todos los «?», en claro, oscuro y móvil"):

@@ -541,7 +541,11 @@ def probar_rdp(a, ana, ben, i):
                 if s == 200: return d["billete"]
                 time.sleep(1)
             raise AssertionError((s, d))
+        s, d = a(f"entradas/{i}/rdp", {})
+        ok("quien da la clase no entra sin tomar antes el control", s == 409 and "Controlar" in d["error"], d)
+        a("aula/modo", {"escritorio": i, "modo": "controlar"})
         billete, del_docente = pide_billete(ana), pide_billete(a)
+        a("aula/modo", {"escritorio": i, "modo": "mirar"})
         ok("canal: sin billete, con uno inventado o con el de otra persona, no", [canal_rdp(p, i, x) for x in ("-", "x" * 32, del_docente)] == ["cerrado"] * 3)
         ok("canal: el suyo vale una vez", [canal_rdp(p, i, billete) for _ in range(2)] == [0x30, "cerrado"])
         t = time.time()
