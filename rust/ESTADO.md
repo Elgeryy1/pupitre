@@ -457,3 +457,13 @@ Las pruebas de `test_recursos.Conmuta` y el límite de tramas mínimas de `test_
 | 16 | Rust | 2792 | 41,49 | 66,14 | 180,46 | 425,41 |
 
 Falta medir el portal completo con 1, 8 y 16 escritorios reales. Estas cifras solo describen el ensayo local.
+
+## Relevo: motor de Windows e historial (`g/rust-ciclos`)
+
+**Hecho.** [`motor/windows.rs`](src/bin/pupitre/motor/windows.rs): `tecla`, `marca` y `generalizar`, y `Kvm::sin_identidad(uuid, true)` ya llama ahí. [`solo/historial_fondo.rs`](src/bin/pupitre/solo/historial_fondo.rs): `limpiar` (ya la usa `POST /api/conservacion`), `repasar`, `latido` y `retomar`. Se copia de `g/rust-claude` el arreglo de compilación de `40e0826`, porque `d796aa1` no compilaba.
+
+**Pasado en el otro PC:** `--bin pupitre` 106 (6 omitidas), `--test solo` 116, `--test maquinas` y la comparación `maquinas_libvirt.py mentira`. `clippy` solo avisa de `rescate.rs:177`, que no es de esta rama. Sin probar con un Windows real.
+
+**Queda del ciclo de Windows:** `solo/windows_ciclo.rs` entero (apartado «Falta en el portal» del relevo de `g/rust-windows-ciclo`). `Real::sin_identidad` sigue respondiendo que aún no se puede.
+
+**Queda del historial:** llamar a `retomar` al arrancar, y a `latido` (cada minuto) y `repasar` (cada hora) desde `vigilar_bajas`; `latido` también al parar, en `main.rs`. Al engancharlo así fallaron seis pruebas de `--test solo`: comparan la base con la de Python sin tareas de fondo y esperan que no cambie. Sin enganchar pasan todas. Hay que decidir cómo apagar el fondo en esas pruebas, sin rebajarlas.
