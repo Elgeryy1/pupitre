@@ -17,7 +17,7 @@ pub(super) fn huella_disco(m: &dyn Motor, nombre: &str) -> Result<String, Error>
             }
         }
         Err(err) => {
-            if !m.existe_disco(nombre) || m.contenido(nombre)?.is_some() {
+            if !m.existe_disco(nombre)? || m.contenido(nombre)?.is_some() {
                 return Err(err);
             }
         }

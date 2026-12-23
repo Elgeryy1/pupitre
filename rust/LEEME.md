@@ -14,7 +14,7 @@ La prueba abre puertos locales libres y una base temporal, usa el motor simulado
 
 Desde `rust/`, ejecuta `cargo test --locked --test solo`. Las pruebas crean sus propias copias temporales en bucle local y las eliminan al terminar. Nunca marques una base real. La prueba de primer acceso usa el código privado de la copia. Al crear la primera cuenta, el código queda invalidado y se quita el archivo. Si falla el registro, la cuenta no se crea y se puede reintentar.
 
-El modo `solo` usa el motor simulado. Sirve para probar por HTTP lo que ya está traducido. La interfaz completa aún necesita el modo `delante`. Consulta el [inventario de rutas](ESTADO.md#para-seguir).
+El modo `solo` usa el motor simulado si no se indica `PUPITRE_LIBVIRT`. Para pruebas vale `test:///default`; nunca apuntes al libvirt de una instalación en uso. Sirve para probar por HTTP lo que ya está traducido. La interfaz completa aún necesita el modo `delante`. Consulta el [inventario de rutas](ESTADO.md#para-seguir).
 
 ## Conmutador opcional
 

@@ -86,8 +86,7 @@ fn libre_en_ruta(ruta: &Path) -> i64 {
 }
 
 fn comprobar_libvirt(motor: &dyn Motor) -> bool {
-    let _ = motor.en_marcha();
-    true
+    motor.en_marcha().is_ok()
 }
 
 fn fecha_hora_local(unix: f64) -> Option<DateTime<Local>> {
@@ -442,7 +441,7 @@ impl Fondo {
     pub(super) fn levantar(
         &mut self,
         bd: &mut Escritor,
-        motor: &mut Simulado,
+        motor: &mut (impl Motor + Clone),
         ahora: f64,
     ) -> Result<(), Error> {
         self.observar_servidores(&bd.0, motor, ahora)?;
@@ -1744,7 +1743,7 @@ mod pruebas {
             )?,
             "000"
         );
-        assert!(motor.en_marcha().is_empty() && fondo.caidos.contains_key("srv"));
+        assert!(motor.en_marcha()?.is_empty() && fondo.caidos.contains_key("srv"));
         // Con el disco otra vez en su sitio, a la siguiente arranca.
         motor = Simulado::nuevo(["vdi-srv".into()]);
         fondo.levantar(&mut bd, &mut motor, 1_800_000_000. + 130.)?;

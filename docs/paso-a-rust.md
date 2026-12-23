@@ -28,12 +28,11 @@ El detalle técnico está en [rust/ESTADO.md](../rust/ESTADO.md). El programa ti
 
 ### Las funciones que faltan
 
-**Sin traducir.** Rust reconoce 272 de las 346 rutas del portal. Las otras 74 contestan que la función no está disponible:
+**Sin traducir.** Rust reconoce 275 de las 346 rutas del portal. Las otras 71 contestan que la función no está disponible:
 
 - Prácticas: 30 rutas, todas.
 - Moodle: 27 rutas, todas. Tampoco se puede entrar desde Moodle.
 - Exámenes: 14 rutas, todas, con su grabación.
-- Entregas: 3 rutas. Falta ver el detalle, entregar la máquina y comprobarla.
 
 Que una ruta se reconozca no significa que haga todo lo que hace en Python.
 
@@ -46,7 +45,7 @@ Que una ruta se reconozca no significa que haga todo lo que hace en Python.
 - Guardar y publicar plantillas, subir o descargar medios, y ampliar o liberar discos.
 - La comprobación diaria, los avisos automáticos por correo y volver a iniciar un servidor que se cae.
 
-**Ojo con las plantillas.** Con libvirt, publicar una versión nueva desde un escritorio Debian de fábrica borra dentro su identidad, sus claves de servidor SSH, sus historiales y sus registros, y después falla porque la copia no está conectada. Al guardar una plantilla por primera vez pasa lo contrario: Rust no tiene escrita esa limpieza, y cada copia saldría con la identidad del original. Hay que corregir las dos cosas antes de probarlo con un escritorio que importe.
+**Ojo con las plantillas.** Con libvirt, publicar una versión nueva se rechaza antes de tocar el escritorio, porque la copia no está conectada. Al guardar una plantilla por primera vez, Rust todavía no borra la identidad del original, y cada copia saldría con ella. Hay que corregirlo antes de probarlo con un escritorio que importe.
 
 ## Qué cambia para el centro
 
@@ -349,7 +348,7 @@ No se tira todo para empezar de cero. En cada paso tiene que haber un Pupitre co
 | 2. Las consolas | Escritas y probadas con máquinas simuladas. Falta conectarlas con libvirt. |
 | 3. La puerta de entrada: sesiones, permisos, archivos web y paso a Python del resto | Escrita, en los dos modos. Falta la prueba real. |
 | 4. La base de datos y el motor de máquinas. Desde aquí, un solo programa escribe en cada tabla | Base escrita. El motor está conectado a medias y sin probar con máquinas. |
-| 5. Cada parte, de una en una: equipos, almacenaje, personas, recursos, clase, entregas, prácticas, visores, Moodle, asistente y acceso | Faltan prácticas, Moodle, exámenes y parte de entregas. |
+| 5. Cada parte, de una en una: equipos, almacenaje, personas, recursos, clase, entregas, prácticas, visores, Moodle, asistente y acceso | Faltan prácticas, Moodle y exámenes. |
 | 6. Quitar Python e instalar un solo portal | Sin empezar. |
 
 La web se queda en JavaScript. Las pruebas que hablan con el portal desde fuera se aprovechan, con los cambios de arriba. Las que importan módulos de Python se rehacen.
