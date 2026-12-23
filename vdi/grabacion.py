@@ -154,7 +154,7 @@ class Grabadora(Emision):
             x.proc.stdin.write(dato)
             async with asyncio.timeout(60):
                 await x.proc.stdin.drain()
-        except (OSError, TimeoutError) as err:
+        except (OSError, TimeoutError, ValueError) as err:       # ValueError: asyncio ya había cerrado la tubería
             self.fallo = "El programa que graba se ha parado."
             raise OSError("ffmpeg") from err
         # Lo que tarda en tragar cada imagen dice si da abasto. Dos seguidas tarde: la mitad de imágenes, y queda anotado en el trozo.

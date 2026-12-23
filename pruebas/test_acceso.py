@@ -780,6 +780,8 @@ class Avisos(Caso):
         await self.bien(self.admin, "POST", "acceso/ajustes/mantenimiento", {"global": True, "texto": "Volvemos a las 10"})
         self.assertEqual((await self.mal(401, c, "GET", "estado"))["error"], "Volvemos a las 10")
         self.assertIsNone(await self.quien(c))
+        ficha = next(x.value for x in c.session.cookie_jar if x.key.startswith("vdi")); r = await (await c.get("/api/yo", headers={web.MARCA: web.marca(ficha)})).json()
+        self.assertNotIn("otra", r)         # si se le ofreciera seguir, la página se quedaría dando vueltas
         self.assertEqual((await self.entrar("ana", "mi clave propia"))[0], 503)
         self.assertEqual((await self.entrar("ana", "mal"))[0], 401)
         await self.mal(503, self.admin, "POST", f"escritorios/{i}/encender", {})

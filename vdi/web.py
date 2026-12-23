@@ -236,7 +236,8 @@ class Portal:
     async def yo(self, r):
         p = r[PERSONA]
         res = {"configurado": self.a.hay_admin(), "persona": publica(p) if p else None, "pendiente": self.pendiente(p) if p else None}
-        if not r[API] and (f := ficha_de(r) if p else next((f for f in reversed(fichas(r)) if self.a.de_sesion(f)), None)):
+        # A quien no se le deja entrar ahora, como en mantenimiento, no se le ofrece seguir con su sesión: la página lo intentaría sin fin.
+        if not r[API] and not r[MOTIVO] and (f := ficha_de(r) if p else next((f for f in reversed(fichas(r)) if self.a.de_sesion(f)), None)):
             if p:
                 res["marca"] = marca(f)
             elif r.headers.get(MARCA):          # hay una sesión, pero no es la que abrió esta página: que lo decida la persona
