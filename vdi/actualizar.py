@@ -21,6 +21,10 @@ CONSERVAR, MIB, SIN_NUMERO = 3, 2**20, "sin número"
 NO_COPIAR = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "fotos", "datos", "*.qcow2", "*.iso")
 
 
+PIERDE = ("Vuelven las cuentas y los ajustes de ese día. Se pierde lo hecho en el portal desde entonces: cuentas, plantillas y tareas nuevas, archivos entregados y grabaciones de examen. "
+          "Los escritorios que ya existían siguen como están ahora, con su disco, sus puntos y lo que haya en la papelera.")
+
+
 class Alto(Exception):
     """No se sigue. El texto se enseña tal cual."""
 
@@ -120,6 +124,70 @@ def copiar_base(origen, destino):
             raise Alto("La base de datos del portal está dañada. Antes de actualizar, recupera una copia de seguridad.")
     with open(destino, "rb") as f:
         os.fsync(f.fileno())
+
+
+# Al volver con la base antigua, los discos son los de ahora: lo que los describe se toma de la base de ahora.
+AL_DIA = ("plantillas", "escritorios", "medios", "maquinas_pedidas")        # cada fila que siga existiendo
+ENTERAS = {"sobrantes": "1", "tpm_sobrantes": "1", "bajas": "1", "puntos": "escritorio IN(SELECT id FROM main.escritorios)",
+           "papelera": "tipo='escritorio' AND objeto IN(SELECT id FROM main.escritorios) OR tipo='plantilla' AND objeto IN(SELECT id FROM main.plantillas)",
+           "maquinas_entregadas": "pedida IN(SELECT id FROM main.maquinas_pedidas)", "maquinas_turno": "pedida IN(SELECT id FROM main.maquinas_pedidas)",
+           "escritorio_medios": "escritorio IN(SELECT id FROM main.escritorios) AND medio IN(SELECT id FROM main.medios)",
+           **dict.fromkeys(("tarjetas", "enchufes"), "escritorio IN(SELECT id FROM main.escritorios) AND red IN(SELECT id FROM main.redes)")}
+DE_QUIEN = {"dueno": "personas", "autor": "personas", "creador": "personas", "plantilla": "plantillas", "despliegue": "despliegues", "pieza": "despliegue_piezas"}
+DISCOS = {"id", "uuid", "volumen", "generacion", "estado", "disco", "disco2", "nvram", "objeto", "caduca", "escritorio", "borrada"}
+
+
+def casar(vieja, ahora, destino):
+    """Copia de la base «vieja» que cuadra con los discos de «ahora». Tal cual, la limpieza del portal borraría discos en uso: lo que entonces estaba en la papelera
+    o sobraba puede ser hoy el trabajo de alguien. Devuelve los nombres de los escritorios «nuevos» (ella no los conoce) y «sin_disco» (borrados desde entonces)."""
+    copiar_base(vieja, destino)
+    with contextlib.closing(sqlite3.connect(destino, uri=True, isolation_level=None)) as db:
+        db.execute("ATTACH ? AS ahora", (f"file:{urllib.request.pathname2url(str(ahora))}?mode=ro",))
+        db.execute("BEGIN")
+
+        def columnas(tabla, de="main"):
+            return [c[1] for c in db.execute(f"PRAGMA {de}.table_info({tabla})")]
+
+        def nombres(sql):
+            return [f"«{x}»" for (x,) in db.execute(sql)]
+        tablas = [t for t in (*AL_DIA, *ENTERAS) if columnas(t)]
+        if raras := [t for t in tablas if DISCOS & set(columnas(t)) - set(columnas(t, "ahora"))]:
+            raise Alto(f"La versión de ahora guarda de otra forma lo que dice de quién es cada disco ({', '.join(raras)}). Volver podría borrar trabajo. No se ha cambiado nada.")
+        if "papelera" not in tablas and columnas("papelera", "ahora") and (l := nombres("SELECT nombre FROM ahora.papelera ORDER BY nombre")):
+            raise Alto(f"La versión anterior no tiene papelera. Recupera o borra antes lo que hay en ella: {', '.join(l)}. No se ha cambiado nada.")
+        rotas = set(db.execute("PRAGMA main.foreign_key_check"))
+        try:
+            for t in tablas:
+                suyas = set(columnas(t, "ahora"))
+                son = [c for c in columnas(t) if c in suyas]
+                if t in AL_DIA:
+                    # Si el dueño de ahora no existía entonces, sigue el de entonces. De un despliegue, ninguno: el de entonces se podía estar borrando con todo lo suyo.
+                    valen = [f"CASE WHEN h.{c} IN(SELECT id FROM main.{DE_QUIEN[c]}) THEN h.{c} ELSE {'NULL' if c in ('despliegue', 'pieza') else f'{t}.{c}'} END" if c in DE_QUIEN else f"h.{c}" for c in son]
+                    db.execute(f"UPDATE main.{t} SET ({','.join(son)})=(SELECT {','.join(valen)} FROM ahora.{t} h WHERE h.id={t}.id) WHERE id IN(SELECT id FROM ahora.{t})")
+                else:
+                    db.execute(f"DELETE FROM main.{t}")
+                    db.execute(f"INSERT INTO main.{t}({','.join(son)}) SELECT {','.join(son)} FROM ahora.{t} WHERE {ENTERAS[t]}")
+            res = {"nuevos": nombres("SELECT nombre FROM ahora.escritorios WHERE id NOT IN(SELECT id FROM main.escritorios) ORDER BY nombre"),
+                   "sin_disco": nombres("SELECT nombre FROM main.escritorios WHERE id NOT IN(SELECT id FROM ahora.escritorios) ORDER BY nombre")}
+            # Aquí no se borra nada: lo que ya no existe se queda a la vista, sin poder usarse, para que alguien decida.
+            db.execute("UPDATE main.escritorios SET estado='error', aviso='Se borró del todo antes de volver a esta versión: su disco ya no existe. Restáuralo para empezar de cero, o elimínalo.' "
+                       "WHERE id NOT IN(SELECT id FROM ahora.escritorios)")
+            if "activa" in columnas("plantillas"):
+                db.execute("UPDATE main.plantillas SET estado='lista', activa=0 WHERE id NOT IN(SELECT id FROM ahora.plantillas)")
+            if "medios" in tablas:
+                db.execute("DELETE FROM main.medios WHERE id NOT IN(SELECT id FROM ahora.medios)")
+            if "papelera" in tablas:
+                for tipo, t in (("escritorio", "escritorios"), ("plantilla", "plantillas")):
+                    db.execute(f"UPDATE main.papelera SET dueno=(SELECT dueno FROM main.{t} WHERE id=objeto) WHERE tipo=?", (tipo,))
+            if columnas("ajustes") and columnas("personas"):        # el número de una cuenta de después no se da a otra: heredaría lo que aún lo nombra
+                db.execute("INSERT OR REPLACE INTO main.ajustes(clave,valor) SELECT 'ultima_persona', MAX(n) FROM (SELECT MAX(id) n FROM main.personas UNION ALL SELECT MAX(id) FROM ahora.personas "
+                           "UNION ALL SELECT CAST(valor AS INTEGER) FROM ahora.ajustes WHERE clave='ultima_persona') HAVING MAX(n) IS NOT NULL")
+        except sqlite3.Error as err:
+            raise Alto(f"Los datos de entonces no cuadran con los discos de ahora ({err}). Volver podría borrar trabajo. No se ha cambiado nada.") from err
+        if mal := set(db.execute("PRAGMA main.foreign_key_check")) - rotas:
+            raise Alto(f"Los datos de entonces no cuadran con los discos de ahora ({', '.join(sorted({f[0] for f in mal}))}). Volver podría borrar trabajo. No se ha cambiado nada.")
+        db.execute("COMMIT")
+    return res
 
 
 class Cambio:
@@ -305,6 +373,9 @@ class Cambio:
             guarda.mkdir(mode=0o700)
             if self.base.exists():
                 copiar_base(self.base, guarda / "portal.db")
+                if base:            # con el portal ya parado: desde la pregunta ha podido cambiar algo
+                    casar(base, guarda / "portal.db", self.obra / "portal.db")
+                    base = self.obra / "portal.db"
             if (self.datos / "secretos.json").exists():
                 shutil.copy2(self.datos / "secretos.json", guarda / "secretos.json")
             if previo is not None:
@@ -368,18 +439,28 @@ class Cambio:
             self.base.with_name("portal.db" + x).unlink(missing_ok=True)
         os.replace(tmp, self.base)
 
-    def deshacer(self, m):
-        """Devuelve a su sitio lo que haya llegado a cambiar. Se puede repetir: si se va la luz aquí, la próxima vez se termina."""
+    def deshacer(self, m, tarde=False):
+        """Devuelve a su sitio lo que haya llegado a cambiar. Se puede repetir: si se va la luz aquí, la próxima vez se termina.
+        tarde: ha podido haber gente trabajando desde entonces, y la base de antes se casa con los discos de ahora."""
         guarda = self.versiones / m["guarda"]
+        base = guarda / "portal.db"
         self.sc("stop", self.servicio)
+        if tarde and base.exists() and self.numero() >= consulta(base, "PRAGMA user_version")[0]["user_version"]:
+            self.obra.mkdir(mode=0o700, exist_ok=True)
+            try:
+                casar(base, self.base, self.obra / "portal.db")
+            except Alto:
+                self.sc("start", self.servicio)
+                raise
+            base = self.obra / "portal.db"
         for sitio, n in ((self.portal, "portal"), (self.venv, "venv")):
             if m[n] and sitio.lstat().st_ino != m[n]:
                 canjear(next(d for d in (guarda / n, self.obra / n) if d.exists() and d.lstat().st_ino == m[n]), sitio)
         if (guarda / "servicio").exists():
             self.unidad.write_text((guarda / "servicio").read_text("utf-8"), "utf-8")
             self.sc("daemon-reload")
-        if (guarda / "portal.db").exists():
-            self.poner_base(guarda / "portal.db")
+        if base.exists():
+            self.poner_base(base)
         if (guarda / "secretos.json").exists():
             shutil.copy2(guarda / "secretos.json", self.datos / "secretos.json")
         self.sc("start", self.servicio)
@@ -448,11 +529,12 @@ class Cambio:
             (self.versiones / ".en-curso.json").unlink()
             return self.historial(m["de"], m["a"], True, "")
         di(f"La actualización de la {m['de']} a la {m['a']} se quedó a medias el {fecha(m['cuando'])}. Hay que volver a la {m['de']} y a los datos de ese momento.")
-        if time.time() - m["cuando"] > 1800 and not self.perder:       # puede haber trabajo hecho desde entonces
+        tarde = time.time() - m["cuando"] > 1800       # puede haber trabajo hecho desde entonces
+        if tarde and not self.perder:
             if self.si:
-                raise Alto("Se perdería lo hecho en el portal desde entonces. Para aceptarlo, añade --perder-lo-nuevo.")
-            self.pregunta("Se pierde lo hecho en el portal desde entonces.")
-        bien = self.deshacer(m)
+                raise Alto(f"{PIERDE} Para aceptarlo, añade --perder-lo-nuevo.")
+            self.pregunta(PIERDE)
+        bien = self.deshacer(m, tarde)
         self.historial(m["de"], m["a"], False, "Se cortó a la mitad.")
         if not bien:
             raise Alto(f"Se ha puesto otra vez la {m['de']}, pero el portal no contesta. Mira: journalctl --user -u {self.servicio}")
@@ -478,15 +560,20 @@ class Cambio:
         f = leer(d / "ficha.json")
         a, vieja = f["version"], self.numero() > f["esquema"]           # si entiende los datos de ahora, no hace falta perder nada
         di(f"Instalada: {de}. Se volvería a la {a}, que estuvo puesta hasta el {fecha(f['hasta'])}.")
+        self.cabe(d / "portal", False)
         if vieja:
-            nuevos = {e["id"] for e in consulta(self.base, "SELECT id FROM escritorios")} - {e["id"] for e in consulta(d / "portal.db", "SELECT id FROM escritorios")}
-            di(f"OJO: la {a} no entiende los datos de ahora. Volverían las cuentas, los escritorios y los ajustes de ese día y se perdería lo hecho en el portal desde entonces"
-               + (f", también los {len(nuevos)} escritorios creados después" if nuevos else "") + ". Lo de ahora se guarda, por si te arrepientes. Los archivos de dentro de los escritorios no cambian.")
+            self.obra.mkdir(mode=0o700, exist_ok=True)
+            x = casar(d / "portal.db", self.base, self.obra / "portal.db")
+            di(f"OJO: la {a} no entiende los datos de ahora. {PIERDE}")
+            if x["nuevos"]:
+                di(f"Creados después, dejan de verse: {', '.join(x['nuevos'])}. Sus discos no se borran y quedan en «Discos sueltos». Páralos antes: el portal ya no podrá.")
+            if x["sin_disco"]:
+                di(f"Borrados del todo después, vuelven a la lista pero ya no tienen disco: {', '.join(x['sin_disco'])}.")
+            di(f"Una copia de los datos de ahora queda en {self.versiones}. Volver a actualizar no los recupera solos.")
             if self.si and not self.perder:
                 raise Alto("Para aceptarlo sin preguntar, añade --perder-lo-nuevo. No se ha cambiado nada.")
         else:
             di("Se conservan las cuentas, los escritorios y los ajustes de ahora.")
-        self.cabe(d / "portal", False)
         self.sin_molestar()
         self.pregunta("¿Volver?")
         shutil.rmtree(self.obra, ignore_errors=True)

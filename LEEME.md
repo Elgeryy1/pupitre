@@ -149,7 +149,12 @@ bash ~/vdi/portal/actualizar.sh --lista       # las guardadas y lo que se ha hec
 ```
 
 - Se guardan las tres últimas en `~/vdi/versiones`. Contienen las cuentas y las contraseñas cifradas: son privadas, como los datos.
-- Al volver a mano se conserva lo creado después, si las dos versiones entienden los mismos datos. Si no, dice qué se perdería y pide permiso.
+- Al volver a mano se conserva lo creado después, si las dos versiones entienden los mismos datos. Si no, dice qué se perdería y pide permiso:
+  - Vuelven las cuentas y los ajustes de ese día. Se pierde lo hecho en el portal desde entonces: cuentas, plantillas y tareas nuevas, archivos entregados y grabaciones de examen.
+  - Los escritorios que ya existían siguen como están ahora, con su disco, sus puntos y lo que haya en la papelera. No se pierde el trabajo de dentro.
+  - Los escritorios creados después dejan de verse. Páralos antes. Sus discos no se borran: quedan en «Discos sueltos».
+  - Los borrados del todo después vuelven a la lista en error, porque su disco ya no existe.
+  - Si los datos de ese día no cuadran con los discos de ahora, no cambia nada y dice por qué.
 - Si se corta la luz a la mitad, vuelve a ejecutar `actualizar.sh`: deshace lo que quedó a medias.
 - La versión puesta se ve en «Servidor». El portal no busca versiones por internet.
 - La primera vez, desde una versión sin número, ejecuta el `actualizar.sh` de la carpeta nueva.

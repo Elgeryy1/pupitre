@@ -43,9 +43,16 @@ class Servicio:
             raise Problema("Ese escritorio ya no existe.", 404)
         return e
 
-    def siguiente_disco(self, e):
-        """Nombre para su siguiente disco."""
-        return f"{self.m.prefijo}-{e['id']}-g{e['generacion'] + 1}.qcow2"
+    async def siguiente_disco(self, e):
+        """(generación, nombre) de su siguiente disco. Un resto apuntado se quita. Cualquier otro que ya exista se salta: puede ser trabajo que la base no conoce."""
+        g = e["generacion"] + 1
+        while True:
+            n = f"{self.m.prefijo}-{e['id']}-g{g}.qcow2"
+            if self.a.uno("SELECT 1 FROM sobrantes WHERE volumen=?", n):
+                await asyncio.to_thread(self.m.borrar_disco, n)
+            if not await asyncio.to_thread(self.m.existe_disco, n):
+                return g, n
+            g += 1
 
     def sin(self, i):
         """Lo que un escritorio no tiene ahora mismo, y por qué: {qué: texto}."""
@@ -267,11 +274,14 @@ class Servicio:
     async def _restaurar(self, i, encender=False):
         e = self.pedir(i)
         await asyncio.to_thread(self.m.forzar, e["uuid"])
-        nuevo = self.siguiente_disco(e)
-        if self.a.uno("SELECT 1 FROM sobrantes WHERE volumen=?", nuevo):        # resto a medias de un intento anterior: no vale
-            await asyncio.to_thread(self.m.borrar_disco, nuevo)
-        await self.capa_nueva(e, nuevo)
-        self.a.cambiar_disco(i, e["volumen"], nuevo, e["generacion"] + 1, guardar=self.conservar(e, "Antes de restaurar"))
+        g, nuevo = await self.siguiente_disco(e)
+        self.en_obra.add(nuevo)
+        try:
+            self.a.hacer("INSERT OR IGNORE INTO sobrantes VALUES(?)", nuevo)        # si el portal se cae aquí, al repetirlo se sabe que es un resto
+            await self.capa_nueva(e, nuevo)
+            self.a.cambiar_disco(i, e["volumen"], nuevo, g, guardar=self.conservar(e, "Antes de restaurar"))
+        finally:
+            self.en_obra.discard(nuevo)
         for x in self.partes:
             x.al_restaurar(self.a.escritorio(i))
         self.marcar(i, "apagado")

@@ -770,11 +770,11 @@ class Copias:
                 if aviso:
                     raise Problema(aviso, 409)
             else:
-                nuevo = f"{self.m.prefijo}-{x['id']}-g{fila['generacion'] + 1}.qcow2"
+                g, nuevo = await self.s.siguiente_disco(fila)
                 await pila.enter_async_context(self.parte.obra(nuevo))
                 await en_hilo(traer, nuevo)
                 dueno = self.a.uno("SELECT id FROM personas WHERE usuario=?", x["usuario"]) or persona
-                fila.update(volumen=nuevo, generacion=fila["generacion"] + 1, dueno=dueno["id"], creador=persona["id"], estado="apagado", aviso="Recuperado de una copia de seguridad.", edita="")
+                fila.update(volumen=nuevo, generacion=g, dueno=dueno["id"], creador=persona["id"], estado="apagado", aviso="Recuperado de una copia de seguridad.", edita="")
                 for campo in ("disco2", "nvram"):       # su segundo disco y sus variables de arranque
                     v, q = fila.get(campo), next((q for q in m["discos"] if q["volumen"] == fila.get(campo)), None)
                     if campo == "disco2" and v and not q and not await en_hilo(self.m.existe_disco, v):

@@ -452,12 +452,13 @@ CREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDAT
 
     def poner_disco(self, e, traer, version, disco, motivo, queja, de=None):
         """Cambia el disco de un escritorio por otro que trae «traer(nombre)» en otro hilo, copia de «de» si está en el almacén. El de antes queda como punto."""
-        i, nuevo = e["id"], self.s.siguiente_disco(e)
+        i = e["id"]
 
         async def cambiar():
+            g, nuevo = await self.s.siguiente_disco(e)
             async with self.hueco(de) if de else contextlib.nullcontext(), self.obra(nuevo):
                 await asyncio.to_thread(traer, nuevo)
-                self.a.cambiar_disco(i, e["volumen"], nuevo, e["generacion"] + 1, ("UPDATE escritorios SET version=?, disco=?, tocado=creado WHERE id=?", version, disco, i),
+                self.a.cambiar_disco(i, e["volumen"], nuevo, g, ("UPDATE escritorios SET version=?, disco=?, tocado=creado WHERE id=?", version, disco, i),
                                      guardar=self.conservar(self.a.escritorio(i), motivo))
             self.s.olvidar(i)
             await self.s.recoger()
