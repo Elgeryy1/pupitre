@@ -103,7 +103,7 @@ def redes():
     vm(b, f"ip link set enp1s0 address {suya}; networkctl reconfigure enp1s0; sleep 6")
     ok("con su MAC de siempre vuelve a su dirección", vm(a, ping(ib)) == "si", vm(b, "ip -4 -o addr show enp1s0 | awk '{print $4}' | tr '\\n' ' '"))
     # El proceso muere, y el portal se reinicia
-    pid = subprocess.run(["pgrep", "-f", f"vdi.conmutador {json.loads(bd('SELECT valor FROM ajustes WHERE clave=?', 'conmutador')[0]['valor'])}"], capture_output=True, text=True).stdout.split()
+    pid = subprocess.run(["pgrep", "-f", f"conmutador {json.loads(bd('SELECT valor FROM ajustes WHERE clave=?', 'conmutador')[0]['valor'])}"], capture_output=True, text=True).stdout.split()
     ok("un solo proceso une las redes", len(pid) == 1, pid); subprocess.run(["kill", "-9", *pid]); time.sleep(8)
     ok("si cae, vuelve solo", vm(a, ping(ib)) == "si", subprocess.run(["pgrep", "-af", "vdi.conmutador"], capture_output=True, text=True).stdout.split("\n"))
     subprocess.run(["systemctl", "--user", "restart", f"vdi-{INST}"]) ; time.sleep(4)
