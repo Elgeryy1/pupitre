@@ -1,0 +1,16 @@
+--- a/vdi/redes.py
++++ b/vdi/redes.py
+@@ -3,3 +3,3 @@
+ La tarjeta de internet sigue siendo cosa de escritorios.red y de motor.xml_red/xml_filtro; aquí solo se guarda su sitio en el orden."""
+-import hashlib, ipaddress, itertools, json, logging, pathlib, socket, subprocess, sys, threading, time
++import hashlib, ipaddress, itertools, json, logging, os, pathlib, socket, subprocess, sys, threading, time
+ from xml.etree import ElementTree
+@@ -255,3 +255,7 @@
+             quiere = self.a.ajuste("conmutador", 0) or next(p for p in PUERTOS if self._libre(p))
+-            self.proceso = subprocess.Popen([sys.executable, "-m", "vdi.conmutador", str(quiere)], cwd=pathlib.Path(__file__).resolve().parents[1],
++            ruta = os.environ.get("VDI_CONMUTADOR")
++            if ruta and not pathlib.Path(ruta).is_absolute():
++                raise ValueError("VDI_CONMUTADOR debe ser la ruta completa del programa.")
++            orden = [ruta] if ruta else [sys.executable, "-m", "vdi.conmutador"]
++            self.proceso = subprocess.Popen([*orden, str(quiere)], cwd=pathlib.Path(__file__).resolve().parents[1],
+                                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, close_fds=True)
