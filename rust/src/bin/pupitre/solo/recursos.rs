@@ -144,7 +144,7 @@ fn instante(d: NaiveDateTime) -> Res<f64> {
 }
 
 // Recursos
-struct Recurso {
+pub(super) struct Recurso {
     id: String,
     nombre: String,
     unidades: i64,
@@ -165,7 +165,7 @@ fn capacidad(id: &str, unidades: i64) -> Result<i64, Error> {
 }
 
 /// Con `persona`, solo si puede usarlo.
-fn buscar(bd: &Connection, id: &str, persona: Option<&Persona>) -> Res<Recurso> {
+pub(super) fn buscar(bd: &Connection, id: &str, persona: Option<&Persona>) -> Res<Recurso> {
     let r = bd
         .query_row(
             "SELECT id,nombre,unidades,activo FROM recursos WHERE id=?",
@@ -195,7 +195,7 @@ fn buscar(bd: &Connection, id: &str, persona: Option<&Persona>) -> Res<Recurso> 
 }
 
 /// Hay un nodo 3D que se puede compartir. Las NVIDIA no sirven para esto.
-fn grafica() -> bool {
+pub(super) fn grafica() -> bool {
     use std::os::unix::ffi::OsStrExt;
     if let Some(fijo) = std::env::var_os("VDI_GRAFICA") {
         return fijo.as_bytes().starts_with(b"/dev/dri/renderD") && Path::new(&fijo).exists();
@@ -236,7 +236,7 @@ fn lista(c: &mut Contexto<'_>) -> Res<Cambio> {
     ))
 }
 
-fn compartir(c: &Contexto<'_>, tipo: &str, id: &str) -> Res<()> {
+pub(super) fn compartir(c: &Contexto<'_>, tipo: &str, id: &str) -> Res<()> {
     let Some(con) = c.datos.get("con") else {
         return Ok(());
     };

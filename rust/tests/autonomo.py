@@ -144,6 +144,7 @@ class Autonomo(Base):
         for parte, (metodo, ruta) in self.rutas:
             valores["accion"] = "editar" if ruta == "/api/medios/{id}/{accion}" else "apagar"
             valores["id"] = "1" if re.match("/api/(redes|reservas|recados|reglas|horarios|acceso/avisos)/", ruta) else "abcdef123456"
+            valores["que"] = "redes" if ruta.startswith("/api/recursos/") else "sesion"
             camino = re.sub(r"{(\w+)}", lambda m: valores.get(m[1], "1"), ruta)
             async with self.admin.request(metodo, camino, json={} if metodo == "POST" else None,
                                           headers={"Origin": self.base}, allow_redirects=False) as r:
@@ -153,7 +154,7 @@ class Autonomo(Base):
                     self.assertIn("modo solo", (await r.json())["error"])
                     pendientes[parte].append(f"{metodo} {ruta}")
                 else:
-                    publica = pagina or ruta in ("/api/yo", "/api/salir", "/api/acceso/entrada")
+                    publica = pagina or ruta in ("/api/yo", "/api/salir", "/api/acceso/entrada", "/api/manual/entrada")
                     esperado = 403 if ruta == "/api/configurar" else 404 if ruta.startswith("/api/acceso/registro") else 200 if publica else 401
                     self.assertEqual(r.status, esperado, (metodo, ruta))
                     atendidas[parte].append(f"{metodo} {ruta}")
@@ -164,7 +165,7 @@ class Autonomo(Base):
         self.assertIn("POST /api/festivos", atendidas["recursos"])
         self.assertEqual(set(atendidas["portal"]), {"GET /api/yo", "POST /api/salir", "POST /api/configurar", "POST /api/entrar","POST /api/clave","POST /api/personas","POST /api/personas/{pid}/clave","DELETE /api/personas/{pid}","DELETE /api/escritorios/{id}","POST /api/escritorios/{id}/{accion}","POST /api/escritorios"})
         self.assertEqual(len(atendidas["personas"]),35)
-        self.assertEqual(sum(map(len, atendidas.values())), 155)
+        self.assertEqual(sum(map(len, atendidas.values())), 194)
 
 
 if __name__ == "__main__":

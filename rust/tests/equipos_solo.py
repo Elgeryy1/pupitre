@@ -174,8 +174,13 @@ class abiertos:
             await self.p.__aexit__(None,None,None)
 
 
+def sin_borrar(a):
+    inicio(a)
+    a.hacer("DELETE FROM despliegues WHERE borrando=1")     # Rust lo termina de eliminar al abrir
+
+
 async def medios(cliente):
-    async with abiertos(cliente,inicio) as pide:
+    async with abiertos(cliente,sin_borrar) as pide:
         base=dict(nombre="Debian",tipo="iso",tam=len(ISO),archivo="d.iso")
         malos=[dict(nombre=x) for x in ("",None,5,"a"*61,"a\u0007")]+[dict(detalle=x) for x in ("a"*256,5,[],None,"ok")]+[dict(tipo=x) for x in (None,"cd",[],5)]
         malos+=[dict(tam=x) for x in (0,-1,None,"5",True,1.5,40959,40960,2**33*2,12*2**30+1,2**63)]+[dict(tipo="disquete",tam=x) for x in (1474560,1474561,40960)]
@@ -257,7 +262,7 @@ async def medios(cliente):
 async def cupo(cliente):
     """Lo que ya está apalabrado cuenta, y las cuotas también."""
     def pocos(a):
-        inicio(a)
+        sin_borrar(a)
         a.hacer("UPDATE medios SET tam=70000000000 WHERE id='sube'")
         a.hacer("INSERT INTO cuotas VALUES('persona','3',?)",'{"medios":10}')
     async with abiertos(cliente,pocos) as pide:

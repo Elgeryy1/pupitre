@@ -1,4 +1,4 @@
-//! Gestión de una plantilla y de los escritorios que se eliminan con ella.
+//! Plantillas, sus versiones y los escritorios que salen de ellas o se eliminan con ellas.
 use super::*;
 use personas::{conflicto, mal};
 use pupitre::permisos;
@@ -14,10 +14,32 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         {
             Rol::Docente
         }
+        (&Method::POST, ["plantillas", id, "convertir" | "abrir"]) if !id.is_empty() => {
+            Rol::Docente
+        }
+        (&Method::POST, ["plantillas", id, "duplicar"]) if !id.is_empty() => {
+            return Some(Ruta::nueva(Rol::Docente, duplicar));
+        }
+        (&Method::POST, ["discos", id, "publicar"]) if !id.is_empty() => {
+            return Some(Ruta::nueva(Rol::Docente, publicar));
+        }
         (&Method::POST, ["plantillas", id, "dueno"]) if !id.is_empty() => Rol::Gestor,
         _ => return None,
     };
     Some(Ruta::nueva(rol, gestionar))
+}
+
+/// Editar, compartir o borrar: quien la hizo, administración o la gestión de su categoría.
+pub(super) fn gobierna(
+    bd: &Connection,
+    p: &Persona,
+    id: &str,
+    dueno: Option<i64>,
+) -> Result<bool, Error> {
+    Ok(id != "sin-plantilla"
+        && (p.rol == Rol::Admin
+            || p.rol >= Rol::Docente && dueno == Some(p.id)
+            || p.rol == Rol::Gestor && dueno.map_or(Ok(false), |d| p.alcanza(bd, d))?))
 }
 
 fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
@@ -26,13 +48,7 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let oculta = || Cambio::fallo(StatusCode::NOT_FOUND, "Esa plantilla no está disponible.");
     let Some(t)=filas(c.bd,"SELECT t.id,t.nombre,t.detalle,t.activa,t.dueno,t.estado,t.volumen,p.nombre dueno_nombre,p.categoria
         FROM plantillas t LEFT JOIN personas p ON p.id=t.dueno WHERE t.id=? AND t.id<>'sin-plantilla' AND t.estado NOT IN('papelera','convertida')",[id])?.pop() else{return Ok(oculta())};
-    let dueno = t["dueno"].as_i64();
-    if p.rol != Rol::Admin
-        && dueno != Some(p.id)
-        && !(p.rol == Rol::Gestor
-            && dueno.is_some()
-            && p.alcanza(c.bd, dueno.unwrap_or_default())?)
-    {
+    if !gobierna(c.bd, p, id, t["dueno"].as_i64())? {
         return Ok(oculta());
     }
     let accion = c.camino.get(2).copied().unwrap_or("borrar");
@@ -45,6 +61,7 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     match accion {
         "editar" => editar(c, &t),
         "dueno" => traspasar(c, &t, nombre),
+        "convertir" | "abrir" => escritorio(c, nombre, accion == "abrir"),
         "compartir" => match permisos::compartir_en(c.bd, p, "plantilla", id, &c.datos["lista"]) {
             Ok(()) => Ok(Cambio::bien(&format!(
                 "Cambia con quién se comparte la plantilla «{nombre}»"
@@ -142,6 +159,44 @@ fn despliegues(c: &Contexto<'_>) -> Result<(Vec<String>, usize), Error> {
     Ok((nombres, otros))
 }
 
+/// Un despliegue sin su plantilla no puede dar más escritorios. vistos: de cuántos se ha avisado ya. Sin él, no vale con avisar.
+fn sin_despliegues((lista, ajenos): (&[String], usize), vistos: Option<u64>) -> Option<Cambio> {
+    if ajenos > 0 {
+        return Some(conflicto(&if ajenos == 1 {
+            "La necesita 1 despliegue de otra persona. Puedes ocultarla.".into()
+        } else {
+            format!("La necesitan {ajenos} despliegues de otras personas. Puedes ocultarla.")
+        }));
+    }
+    if lista.len() as u64 == vistos.unwrap_or(0) {
+        return None;
+    }
+    if lista.is_empty() {
+        return Some(conflicto(
+            "Ya no la usa ningún despliegue. Vuelve a intentarlo.",
+        ));
+    }
+    let sujeto = if lista.len() == 1 {
+        "La usa el despliegue"
+    } else {
+        "La usan los despliegues"
+    };
+    let nombres = lista
+        .iter()
+        .take(5)
+        .map(|s| format!("«{s}»"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let fin = if vistos.is_none() {
+        "Quítala antes de ahí."
+    } else {
+        "Revisa cuáles y vuelve a intentarlo."
+    };
+    Some(conflicto(&format!(
+        "{sujeto} {nombres}: sin ella no podrán dar más escritorios. {fin}"
+    )))
+}
+
 fn usos(c: &mut Contexto<'_>, t: &Value, nombre: &str, detalle: bool) -> Result<Cambio, Error> {
     let id = c.camino[1];
     if !detalle && id == "debian13xfce" {
@@ -192,48 +247,21 @@ fn usos(c: &mut Contexto<'_>, t: &Value, nombre: &str, detalle: bool) -> Result<
         )));
     }
     let n = visibles.len();
-    let confirmado = |campo: &str, n: usize| {
-        c.datos
-            .get(campo)
-            .map_or(n == 0, |v| v.as_u64() == Some(n as u64))
-    };
-    if !confirmado("arrastrar", n) {
+    if c.datos
+        .get("arrastrar")
+        .map_or(n != 0, |v| v.as_u64() != Some(n as u64))
+    {
         return Ok(conflicto(
             "Hay escritorios que usan esta plantilla. Revisa cuáles y vuelve a intentarlo.",
         ));
     }
-    if ajenos > 0 {
-        return Ok(conflicto(&if ajenos == 1 {
-            "La necesita 1 despliegue de otra persona. Puedes ocultarla.".into()
-        } else {
-            format!("La necesitan {ajenos} despliegues de otras personas. Puedes ocultarla.")
-        }));
-    }
-    if !confirmado("despliegues", lista.len()) {
-        if lista.is_empty() {
-            return Ok(conflicto(
-                "Ya no la usa ningún despliegue. Vuelve a intentarlo.",
-            ));
-        }
-        let sujeto = if lista.len() == 1 {
-            "La usa el despliegue"
-        } else {
-            "La usan los despliegues"
-        };
-        let nombres = lista
-            .iter()
-            .take(5)
-            .map(|s| format!("«{s}»"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let fin = if c.datos.get("despliegues") == Some(&Value::Null) {
-            "Quítala antes de ahí."
-        } else {
-            "Revisa cuáles y vuelve a intentarlo."
-        };
-        return Ok(conflicto(&format!(
-            "{sujeto} {nombres}: sin ella no podrán dar más escritorios. {fin}"
-        )));
+    let vistos = match c.datos.get("despliegues") {
+        None => Some(0),
+        Some(v) if v.is_null() => None,
+        Some(v) => Some(v.as_u64().unwrap_or(u64::MAX)),
+    };
+    if let Some(f) = sin_despliegues((&lista, ajenos), vistos) {
+        return Ok(f);
     }
     for e in &visibles {
         if let Some(f) = escritorios::ocupado(e["estado"].as_str().ok_or("Falta estado")?) {
@@ -272,4 +300,265 @@ fn usos(c: &mut Contexto<'_>, t: &Value, nombre: &str, detalle: bool) -> Result<
     Ok(Cambio::bien(&format!(
         "Elimina la plantilla «{nombre}»{mas}"
     )))
+}
+
+/// Comparten el disco, que no cambia nunca: publicar una versión en una de las dos crea otro.
+fn duplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    let (bd, p, id) = (c.bd, c.persona, c.camino[1]);
+    let ficha = bd
+        .query_row(
+            "SELECT nombre,dueno FROM plantillas WHERE id=? AND estado='lista' AND activa=1",
+            [id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?)),
+        )
+        .optional()?;
+    let Some((antes, dueno)) = ficha else {
+        return Ok(mal("Elige una plantilla disponible."));
+    };
+    if !p.accesible(bd, "plantilla", id, dueno)? {
+        return Ok(mal("Elige una plantilla disponible."));
+    }
+    let nombre = match claves::texto(c.datos, "nombre", "el nombre de la plantilla", 40) {
+        Ok(s) => s,
+        Err(m) => return Ok(mal(&m)),
+    };
+    if p.rol != Rol::Admin {
+        let grupo: String = bd.query_row("SELECT grupo FROM personas WHERE id=?", [p.id], |r| {
+            r.get(0)
+        })?;
+        for (quien, lim, uso, _) in crear::topes(c, p, &grupo, true)? {
+            let clase = ("plantillas", "plantilla", "plantillas");
+            if let Some(f) = crear::agotado(c, p, (quien.as_deref(), &lim, &uso), clase)? {
+                return Ok(f);
+            }
+        }
+    }
+    let nueva = crear::clave();
+    bd.execute(
+        "INSERT INTO plantillas(id,nombre,detalle,volumen,estado,creado,dueno,equipo,nvram,windows)
+        SELECT ?1,?2,detalle,volumen,'lista',?3,?4,equipo,nvram,windows FROM plantillas WHERE id=?5",
+        params![nueva, nombre, c.ahora, p.id, id],
+    )?;
+    Ok(Cambio::json(
+        StatusCode::CREATED,
+        json!({"id":nueva}),
+        Some(format!("Duplica la plantilla «{antes}» como «{nombre}»")),
+    ))
+}
+
+/// «Abrir» da un escritorio para preparar otra versión. «Convertir» deja el disco de la plantilla debajo del nuevo, escondido.
+fn escritorio(c: &mut Contexto<'_>, nombre: &str, abrir: bool) -> Result<Cambio, Error> {
+    let (bd, d, id) = (c.bd, c.datos, c.camino[1]);
+    let numero = |k: &str, serie: i64| d.get(k).map_or(Some(serie), Value::as_i64);
+    let (Some(ram @ (1024 | 1536 | 2048 | 3072 | 4096 | 6144 | 8192)), Some(cpu @ 1..=4)) =
+        (numero("ram", 2048), numero("cpu", 2))
+    else {
+        return Ok(mal("Revisa la memoria y los procesadores."));
+    };
+    if abrir {
+        if bd.prepare("SELECT 1 FROM escritorios WHERE edita=? AND dueno=? AND estado NOT IN('papelera','desechando')")?.exists(params![id, c.persona.id])? {
+            return Ok(conflicto("Ya tienes un escritorio para cambiar esta plantilla. Está en «Escritorios»."));
+        }
+    } else {
+        if id == "debian13xfce" {
+            return Ok(conflicto("La plantilla de fábrica no se puede convertir."));
+        }
+        if bd
+            .prepare("SELECT 1 FROM escritorios WHERE plantilla=?")?
+            .exists([id])?
+        {
+            return Ok(conflicto(
+                "Hay escritorios que usan esta plantilla, quizá en la papelera. No se puede convertir.",
+            ));
+        }
+        let (lista, ajenos) = despliegues(c)?;
+        if let Some(f) = sin_despliegues((&lista, ajenos), None) {
+            return Ok(f);
+        }
+    }
+    let titulo = if abrir {
+        format!("Cambios: {nombre}").chars().take(40).collect()
+    } else {
+        nombre.to_owned()
+    };
+    let titulo = match claves::texto(
+        &json!({"nombre":titulo}),
+        "nombre",
+        "el nombre del escritorio",
+        40,
+    ) {
+        Ok(s) => s,
+        Err(m) => return Ok(mal(&m)),
+    };
+    let nuevo = crear::Nuevo {
+        nombre: &titulo,
+        dueno: c.persona.id,
+        plantilla: id,
+        ram,
+        cpu,
+        red: "internet",
+        // Python cuenta aquí el tamaño pedido aunque el disco salga de la plantilla.
+        gb: if d["so"].as_str().is_some_and(|s| !s.is_empty()) {
+            d["disco_gb"].as_i64().unwrap_or(0)
+        } else {
+            0
+        },
+        encender: abrir,
+    };
+    let (e, _) = match crear::poner(c, &nuevo)? {
+        Ok(x) => x,
+        Err(f) => return Ok(f),
+    };
+    let que = if abrir {
+        bd.execute("UPDATE escritorios SET edita=? WHERE id=?", [id, &e])?;
+        format!("Abre la plantilla «{nombre}» para cambiarla")
+    } else {
+        bd.execute("UPDATE plantillas SET estado='convertida' WHERE id=?", [id])?;
+        format!("Convierte la plantilla «{nombre}» en escritorio")
+    };
+    Ok(Cambio::json(
+        StatusCode::CREATED,
+        json!({"id":e}),
+        Some(que),
+    ))
+}
+
+const SIN_PREPARAR: &str = "Antes de guardarlo como plantilla hay que preparar este Windows: ábrelo y haz doble clic en «Preparar este Windows», en el CD.";
+
+/// Lo del escritorio pasa a un disco completo y la plantilla cambia a él de una vez. Lo ya creado sigue en la versión anterior.
+fn publicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    let (bd, id) = (c.bd, c.camino[1]);
+    let e = match escritorios::suyo(c, id, "cambiar")? {
+        Ok(e) => e,
+        Err(f) => return Ok(f),
+    };
+    let x = filas(bd, "SELECT t.id,t.nombre,t.dueno,t.volumen antes,coalesce(t.nvram,'') nvram_antes,e.uuid,e.volumen,e.so,e.firmware,e.tpm,e.disco_bus,
+        e.tarjeta_red,e.video,coalesce(e.nvram,'') nvram,coalesce(e.windows,'') windows,coalesce(e.visores,'') visores
+        FROM escritorios e JOIN plantillas t ON t.id=e.edita AND t.estado='lista' WHERE e.id=?", [id])?.pop();
+    let campo = |x: &Value, k: &str| x[k].as_str().unwrap_or_default().to_owned();
+    let Some(x) = x else {
+        return Ok(sin_plantilla());
+    };
+    let t = campo(&x, "id");
+    if !gobierna(bd, c.persona, &t, x["dueno"].as_i64())? {
+        return Ok(sin_plantilla());
+    }
+    if let Some(f) = escritorios::ocupado(&e.estado) {
+        return Ok(f);
+    }
+    if e.estado != "listo" {
+        return Ok(conflicto(
+            "Inicia el escritorio antes de publicar los cambios.",
+        ));
+    }
+    let hecho = Cambio::json(
+        StatusCode::ACCEPTED,
+        json!({"ok":true}),
+        Some(format!(
+            "Publica una versión nueva de la plantilla «{}»",
+            campo(&x, "nombre")
+        )),
+    );
+    let (so, uuid) = (campo(&x, "so"), campo(&x, "uuid"));
+    let windows = so.starts_with("win");
+    if windows && x["windows"] != "preparado" {
+        // Se acepta y falla después: el escritorio sigue encendido y dice por qué.
+        bd.execute(
+            "UPDATE escritorios SET aviso=?,tocado=? WHERE id=?",
+            params![SIN_PREPARAR, c.ahora, id],
+        )?;
+        // Mientras se guardaba no contaba como encendido: es otro uso.
+        bd.execute(
+            "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",
+            params![c.ahora, id],
+        )?;
+        encendido::abrir_uso(bd, id, c.ahora)?;
+        return Ok(hecho);
+    }
+    if windows || so.is_empty() {
+        c.motor.sin_identidad(&uuid, windows)?;
+    }
+    discos::parar(bd, c.motor, id, c.ahora, false)?;
+    let prefijo = c.motor.prefijo().to_owned();
+    let nombre = |fin: &str| format!("{prefijo}-plantilla-{t}-{:08x}{fin}", rand::random::<u32>());
+    let nuevo = nombre(".qcow2");
+    c.motor.copiar_disco(&campo(&x, "volumen"), &nuevo)?;
+    let nvram = if x["nvram"] == "" {
+        String::new()
+    } else {
+        nombre("-vars.fd")
+    };
+    let mut equipo = json!({});
+    for k in ["so", "firmware", "tpm", "disco_bus", "tarjeta_red", "video"] {
+        equipo[k] = x[k].clone();
+    }
+    let visores = match (windows, campo(&x, "visores")) {
+        (false, _) => String::new(),
+        (_, v) if v.is_empty() => {
+            json!({"navegador":true,"programa":true,"rdp":false,"pantallas":1,"rdp_usuario":""})
+                .to_string()
+        }
+        (_, v) => v,
+    };
+    bd.execute(
+        "UPDATE plantillas SET volumen=?,version=version+1,equipo=?,nvram=?,windows=? WHERE id=?",
+        params![nuevo, equipo.to_string(), nvram, visores, t],
+    )?;
+    papelera::soltar_nvram(bd, &campo(&x, "nvram_antes"))?;
+    // La anterior espera en la cola hasta que no quede ningún escritorio ni punto encima.
+    let antes = campo(&x, "antes");
+    if c.motor.propio(&antes) {
+        bd.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", [antes])?;
+    }
+    bd.execute("UPDATE escritorios SET tocado=NULL WHERE id=?", [id])?;
+    Ok(hecho)
+}
+
+fn sin_plantilla() -> Cambio {
+    Cambio::fallo(
+        StatusCode::NOT_FOUND,
+        "La plantilla que se iba a cambiar ya no está disponible.",
+    )
+}
+
+/// Una caída a mitad de guardar: la plantilla sin terminar se quita y el escritorio vuelve a estar disponible.
+/// El disco a medias ya estaba en la cola de sobrantes.
+pub(super) fn retomar(bd: &Connection, m: &dyn Motor, ahora: f64) -> Result<(), Error> {
+    quitar(bd, m, "'guardando','borrando'")?;
+    let vivos = m.en_marcha();
+    for e in filas(
+        bd,
+        "SELECT id,uuid FROM escritorios WHERE estado='guardando'",
+        [],
+    )? {
+        let vivo = e["uuid"].as_str().is_some_and(|u| vivos.contains(u));
+        bd.execute(
+            "UPDATE escritorios SET estado=CASE WHEN ?1 THEN 'listo' ELSE 'apagado' END,tocado=CASE WHEN ?1 THEN ?2 ELSE tocado END,
+            encendido=CASE WHEN ?1 THEN ?2 END,aviso='Se interrumpió el guardado de la plantilla.' WHERE id=?3",
+            params![vivo, ahora, e["id"].as_str()],
+        )?;
+        if !vivo {
+            bd.execute(
+                "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",
+                params![ahora, e["id"].as_str()],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Una plantilla convertida se va cuando ya no queda ningún escritorio hecho con ella.
+pub(super) fn convertidas(bd: &Connection, m: &dyn Motor) -> Result<(), Error> {
+    quitar(bd, m, "'convertida'")
+}
+
+fn quitar(bd: &Connection, m: &dyn Motor, estados: &'static str) -> Result<(), Error> {
+    let sql = format!(
+        "SELECT id,volumen,coalesce(nvram,'') nvram FROM plantillas t WHERE estado IN({estados}) AND NOT EXISTS(SELECT 1 FROM escritorios WHERE plantilla=t.id)"
+    );
+    for t in filas(bd, &sql, [])? {
+        let campo = |k: &str| t[k].as_str().unwrap_or_default();
+        papelera::quitar_plantilla(bd, m, campo("id"), campo("volumen"), campo("nvram"))?;
+    }
+    Ok(())
 }

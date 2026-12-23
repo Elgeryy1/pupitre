@@ -28,13 +28,27 @@ pub struct Medida {
     pub ocupado: i64,
 }
 
+pub struct Disco {
+    pub medida: Medida,
+    pub base: Option<String>,
+    pub en_uso: bool,
+}
+
 pub trait Motor {
+    /// Todos los discos del almacén, sean o no del portal.
+    fn inventario(&self) -> Result<BTreeMap<String, Disco>, Error>;
+    /// Bytes del almacén: total y libre.
+    fn espacio(&self) -> Result<(i64, i64), Error>;
     fn medida(&self, nombre: &str) -> Result<Medida, Error>;
     fn ampliar(&mut self, nombre: &str, gib: i64) -> Result<(), Error>;
     fn liberar(&mut self, uuid: &str) -> Result<bool, Error>;
     fn prefijo(&self) -> &str;
     fn disco_vacio(&mut self, nombre: &str, gib: i64) -> Result<(), Error>;
     fn copiar_capa(&mut self, origen: &str, nuevo: &str) -> Result<(), Error>;
+    /// Copia completa, sin base debajo: el disco de una versión de plantilla.
+    fn copiar_disco(&mut self, origen: &str, nuevo: &str) -> Result<(), Error>;
+    /// Quita del sistema encendido lo que no se puede repetir en otras máquinas.
+    fn sin_identidad(&mut self, uuid: &str, windows: bool) -> Result<(), Error>;
     fn propio(&self, nombre: &str) -> bool;
     fn existe_disco(&self, nombre: &str) -> bool;
     fn disco_desde(&mut self, base: &str, nuevo: &str) -> Result<(), Error>;
@@ -55,10 +69,6 @@ pub trait Motor {
     }
     fn leer(&self, _nombre: &str, _desde: i64, _largo: i64) -> Result<Vec<u8>, Error> {
         Err("Este motor no guarda medios.".into())
-    }
-    /// Lo que queda libre en el almacén.
-    fn espacio(&self) -> Result<i64, Error> {
-        Err("Este motor no mide el almacén.".into())
     }
     fn olvidar_tpm(&mut self, _uuid: &str) -> Result<(), Error> {
         Err("Este motor no guarda TPM.".into())
@@ -136,6 +146,23 @@ impl Simulado {
     }
 }
 impl Motor for Simulado {
+    fn inventario(&self) -> Result<BTreeMap<String, Disco>, Error> {
+        self.bases
+            .iter()
+            .map(|(n, base)| {
+                let disco = Disco {
+                    medida: self.medida(n)?,
+                    base: (!base.is_empty()).then(|| base.clone()),
+                    en_uso: self.vivos.values().any(|v| v == n),
+                };
+                Ok((n.clone(), disco))
+            })
+            .collect()
+    }
+    // Lo mismo que el motor de mentira de Python.
+    fn espacio(&self) -> Result<(i64, i64), Error> {
+        Ok((1_000_000_000_000, 100_000_000_000))
+    }
     fn medida(&self, nombre: &str) -> Result<Medida, Error> {
         if !self.existe_disco(nombre) {
             return Err("Falta el disco.".into());
@@ -191,6 +218,17 @@ impl Motor for Simulado {
         self.tamanos
             .insert(nuevo.into(), self.medida(origen)?.capacidad / GIB);
         self.bases.insert(nuevo.into(), base);
+        Ok(())
+    }
+    fn copiar_disco(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
+        self.copiar_capa(origen, nuevo)?;
+        self.bases.insert(nuevo.into(), String::new());
+        Ok(())
+    }
+    fn sin_identidad(&mut self, uuid: &str, _windows: bool) -> Result<(), Error> {
+        if !self.vivos.contains_key(uuid) {
+            return Err("El escritorio no está encendido.".into());
+        }
         Ok(())
     }
     fn propio(&self, nombre: &str) -> bool {
@@ -252,9 +290,6 @@ impl Motor for Simulado {
         let c = self.crudos.get(nombre).ok_or("Falta el archivo.")?;
         Ok(c.iter().skip(desde).take(largo).copied().collect())
     }
-    fn espacio(&self) -> Result<i64, Error> {
-        Ok(100_000_000_000)
-    }
     fn olvidar_tpm(&mut self, _uuid: &str) -> Result<(), Error> {
         Ok(())
     }
@@ -308,7 +343,12 @@ fn respeta_bases_y_discos_abiertos() -> Result<(), Error> {
     assert!(m.en_marcha().contains("a"));
     assert!(m.encender("b", "vdi-uno").is_err());
     assert!(m.borrar_disco("vdi-uno").is_err());
+    assert!(m.copiar_disco("vdi-uno", "vdi-dos").is_err());
     m.apagar("a")?;
+    assert!(m.sin_identidad("a", false).is_err());
+    m.copiar_disco("vdi-uno", "vdi-dos")?;
+    assert!(m.copiar_disco("vdi-uno", "vdi-dos").is_err());
+    assert_eq!(m.bases["vdi-dos"], "");
     assert!(m.borrar_disco("vdi-base").is_err());
     m.borrar_disco("vdi-uno")?;
     m.borrar_disco("vdi-base")?;

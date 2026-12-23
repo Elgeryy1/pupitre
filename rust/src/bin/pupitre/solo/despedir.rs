@@ -32,7 +32,9 @@ pub(super) fn cuenta(c: &Contexto<'_>, p: Persona, usuario: String) -> Result<Ca
             return Ok(invalido());
         }
         if n > 0 {
-            if let Some(f) = caben(c, &p, id)? {
+            // Quien los da a su propia cuenta los cuenta como suyos. A otra persona no le gastan cuota.
+            let propios = if id == c.persona.id { "1" } else { "0" };
+            if let Some(f) = caben(bd, &p, id, propios)? {
                 return Ok(f);
             }
             let examen:Option<String>=bd.query_row("SELECT x.titulo FROM examen_puestos u JOIN examenes x ON x.id=u.examen JOIN escritorios e ON e.id=u.escritorio WHERE e.dueno=? AND u.fase<>'hecho' LIMIT 1",[p.id],|r|r.get(0)).optional()?;
@@ -64,8 +66,13 @@ pub(super) fn cuenta(c: &Contexto<'_>, p: Persona, usuario: String) -> Result<Ca
     ))
 }
 
-fn caben(c: &Contexto<'_>, de: &Persona, id: i64) -> Result<Option<Cambio>, Error> {
-    let bd = c.bd;
+/// ¿Caben los escritorios de «de», todos o ninguno, en la cuenta `id`? `propios` es la condición SQL de los que gastan su cuota.
+pub(super) fn caben(
+    bd: &Connection,
+    de: &Persona,
+    id: i64,
+    propios: &'static str,
+) -> Result<Option<Cambio>, Error> {
     let (rol, categoria, g, nombre): (String, String, String, String) = bd.query_row(
         "SELECT rol,categoria,grupo,nombre FROM personas WHERE id=?",
         [id],
@@ -74,9 +81,12 @@ fn caben(c: &Contexto<'_>, de: &Persona, id: i64) -> Result<Option<Cambio>, Erro
     if rol == "admin" {
         return Ok(None);
     }
-    let (n,t,gb):(i64,i64,i64)=bd.query_row("SELECT COUNT(*),SUM(temporal),SUM(MAX(disco,disco_gb)+disco2_gb) FROM escritorios WHERE dueno=?",[de.id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+    let contar = |donde: &str| {
+        bd.query_row(&format!("SELECT COUNT(*),COALESCE(SUM(temporal),0),COALESCE(SUM(MAX(disco,disco_gb)+disco2_gb),0) FROM escritorios WHERE dueno=? AND {donde}"),[de.id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?)))
+    };
+    let (todos, suyos) = (contar("1")?, contar(propios)?);
     let mut limites = Vec::new();
-    if id == c.persona.id {
+    if suyos.0 > 0 {
         let p = Persona {
             id,
             categoria: categoria.clone(),
@@ -88,6 +98,7 @@ fn caben(c: &Contexto<'_>, de: &Persona, id: i64) -> Result<Option<Cambio>, Erro
             v["cuota"].take(),
             v["uso"].take(),
             v["aparte"] == true,
+            suyos,
         ));
     }
     let antiguo: String = bd.query_row("SELECT grupo FROM personas WHERE id=?", [de.id], |r| {
@@ -120,9 +131,10 @@ fn caben(c: &Contexto<'_>, de: &Persona, id: i64) -> Result<Option<Cambio>, Erro
             lim,
             uso_cuota(bd, None, &categoria, grupo, aparte)?,
             aparte,
+            todos,
         ));
     }
-    for (nombre, lim, uso, aparte) in limites {
+    for (nombre, lim, uso, aparte, (n, t, gb)) in limites {
         for (k, suma) in [
             ("escritorios", if aparte { n - t } else { n }),
             ("temporales", if aparte { t } else { 0 }),

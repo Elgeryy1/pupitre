@@ -2,7 +2,7 @@
 use super::{Error, Motor, propio};
 use crate::solo::bajas;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::process::{Child, Command, Stdio};
@@ -86,6 +86,27 @@ impl Drop for Prueba {
 }
 
 impl Motor for Prueba {
+    fn inventario(&self) -> Result<BTreeMap<String, super::Disco>, Error> {
+        let mut res = BTreeMap::new();
+        for e in std::fs::read_dir(self.carpeta.path())? {
+            let nombre = e?.file_name();
+            let n = nombre.to_str().ok_or("Nombre no válido.")?;
+            if self.existe_disco(n) {
+                let info: Value =
+                    serde_json::from_slice(&self.imagen(&["info", "--output=json", n])?)?;
+                let disco = super::Disco {
+                    medida: self.medida(n)?,
+                    base: info["backing-filename"].as_str().map(str::to_owned),
+                    en_uso: false, // con la máquina en marcha ya ha fallado la medida
+                };
+                res.insert(n.to_owned(), disco);
+            }
+        }
+        Ok(res)
+    }
+    fn espacio(&self) -> Result<(i64, i64), Error> {
+        Err("El ensayo no mide el almacén.".into())
+    }
     fn medida(&self, nombre: &str) -> Result<super::Medida, Error> {
         if !self.existe_disco(nombre) || self.maquina.is_some() {
             return Err("Disco ajeno o en uso.".into());
@@ -137,6 +158,20 @@ impl Motor for Prueba {
         args.extend([origen, nuevo]);
         self.imagen(&args)?;
         Ok(())
+    }
+    fn copiar_disco(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
+        if !self.existe_disco(origen)
+            || !self.propio(nuevo)
+            || self.existe_disco(nuevo)
+            || self.maquina.is_some()
+        {
+            return Err("Revisa los discos.".into());
+        }
+        self.imagen(&["convert", "-f", "qcow2", "-O", "qcow2", origen, nuevo])?;
+        Ok(())
+    }
+    fn sin_identidad(&mut self, _uuid: &str, _windows: bool) -> Result<(), Error> {
+        Err("La máquina de ensayo no tiene agente.".into())
     }
     fn propio(&self, n: &str) -> bool {
         propio("vditest", n)
@@ -451,6 +486,7 @@ fn ampliar_vacio(bd: &mut rusqlite::Connection, m: &mut Prueba) -> Result<(), Er
         ip: "127.0.0.1".parse()?,
         motor: m,
         equipos: &mut Default::default(),
+        aula: &mut Default::default(),
         temporales: &[],
     };
     let cambio = discos::gestionar(&mut c, "apagado", "E", "ana")?;

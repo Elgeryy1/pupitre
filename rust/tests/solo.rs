@@ -162,3 +162,43 @@ fn ayuda_mensajes_y_asistencia() -> std::io::Result<()> {
 fn tareas() -> std::io::Result<()> {
     probar("tests/tareas_solo.py")
 }
+
+#[test]
+fn redes_y_ficha_del_escritorio() -> std::io::Result<()> {
+    probar("tests/redes_solo.py")
+}
+
+#[test]
+fn despliegues() -> std::io::Result<()> {
+    probar("tests/despliegues.py")
+}
+
+#[test]
+fn mudanzas_de_cuentas() -> std::io::Result<()> {
+    probar("tests/mudanzas.py")
+}
+
+#[test]
+fn manual_y_bienvenida() -> std::io::Result<()> {
+    probar("tests/manual.py")
+}
+
+#[test]
+fn versiones_y_espacio() -> std::io::Result<()> {
+    probar("tests/plantillas_solo.py")
+}
+
+#[test]
+fn estado_del_servidor() -> std::io::Result<()> {
+    probar("tests/servidor_solo.py")
+}
+
+#[test]
+fn archivos_de_las_tareas() -> std::io::Result<()> {
+    probar("tests/tareas_archivos.py")
+}
+
+#[test]
+fn aula_en_directo() -> std::io::Result<()> {
+    probar("tests/directo_solo.py")
+}

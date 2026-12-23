@@ -3,12 +3,22 @@ use pupitre::horarios::{self, Horarios};
 
 // Si el despliegue ya no existe, la entrega se rige por su autor y categoría.
 pub(crate) fn gobierna(bd: &Connection, p: &Persona, id: &str) -> Result<Option<bool>, Error> {
+    gobierna_como(bd, p, id, false)
+}
+
+/// `principal`: borrar, cambiar de dueño y elegir codocentes. Los codocentes no pueden.
+pub(crate) fn gobierna_como(
+    bd: &Connection,
+    p: &Persona,
+    id: &str,
+    principal: bool,
+) -> Result<Option<bool>, Error> {
     Ok(bd.query_row("SELECT ?1='admin' OR
         (?1='gestor' AND categoria=?2 AND NOT EXISTS(
             SELECT 1 FROM escritorios e JOIN personas q ON q.id=e.dueno WHERE e.despliegue=d.id AND q.categoria<>?2))
-        OR (?1<>'alumno' AND (coalesce(dueno=?3,0) OR EXISTS(
+        OR (?1<>'alumno' AND (coalesce(dueno=?3,0) OR NOT ?5 AND EXISTS(
             SELECT 1 FROM codocentes WHERE despliegue=d.id AND persona=?3)))
-        FROM despliegues d WHERE id=?4",params![p.rol.nombre(),p.categoria,p.id,id],|r|r.get(0)).optional()?)
+        FROM despliegues d WHERE id=?4",params![p.rol.nombre(),p.categoria,p.id,id,principal],|r|r.get(0)).optional()?)
 }
 
 pub(super) fn tarea(bd: &Connection, p: &Persona, id: &str) -> Result<Respuesta, Error> {

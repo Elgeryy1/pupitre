@@ -176,6 +176,10 @@ async def peticiones(cliente):
         for i in ("d","oculto","baja"):
             a.hacer("INSERT INTO despliegues(id,nombre,dueno,categoria,creado,borrando) VALUES(?,?,2,'general',1,?)",i,i,int(i=="baja"))
         a.hacer("INSERT INTO codocentes VALUES('d',3)")
+        # Con alguien dentro de un examen, «baja» no se termina de eliminar mientras se prueba
+        a.hacer("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado,despliegue) VALUES('enexamen','X',4,'sin-plantilla','enexamen','vdi-enexamen',1024,1,'aislada','apagado',1,'baja')")
+        a.hacer("INSERT INTO examenes(id,titulo,autor,autor_nombre,tipo,valor,nombre,empieza,minutos,permite,al_acabar,estado,creado) VALUES('q','Final',3,'D','grupo','general/A','A',1,60,'{}','{}','curso',1)")
+        a.hacer("INSERT INTO examen_puestos(examen,escritorio,persona,nombre,fin,fase) VALUES('q','enexamen',4,'E',?,'dentro')",time.time()+9*86400)
         a.hacer("UPDATE maquinas_pedidas SET cerrada=1,limite=10 WHERE id='000000000001'")
         a.hacer("UPDATE maquinas_entregadas SET avisada=20 WHERE pedida='000000000001'")
         a.hacer("INSERT INTO maquinas_turno(pedida,persona,escritorio,por,solicitada,aviso) VALUES('000000000001',4,'e','alumno',1,'fallo')")

@@ -97,6 +97,64 @@ pub(super) fn limite_examen(
     Ok(None)
 }
 
+fn dado() -> Cambio {
+    Cambio::fallo(
+        StatusCode::FORBIDDEN,
+        "Este escritorio te lo ha dado tu docente: solo se puede eliminar desde su cuenta.",
+    )
+}
+
+pub(super) struct Ficha {
+    pub nombre: String,
+    pub dueno: i64,
+    pub creador: Option<i64>,
+    pub estado: String,
+    pub usuario: String,
+    pub categoria: String,
+}
+
+/// El escritorio, si esa persona puede hacer «accion» con él.
+pub(super) fn suyo(
+    c: &Contexto<'_>,
+    id: &str,
+    accion: &str,
+) -> Result<Result<Ficha, Cambio>, Error> {
+    let p = c.persona;
+    let oculto = || Cambio::fallo(StatusCode::NOT_FOUND, "Ese escritorio no existe.");
+    let Some((nombre,dueno,creador,estado,usuario,categoria,despliegue))=c.bd.query_row(
+        "SELECT e.nombre,e.dueno,e.creador,e.estado,p.usuario,p.categoria,coalesce(e.despliegue,'') FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=? AND e.estado<>'papelera'",[id],
+        |r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,Option<i64>>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,String>(6)?))).optional()? else{return Ok(Err(oculto()))};
+    let docente=p.rol>=Rol::Docente && !despliegue.is_empty() && c.bd.prepare("SELECT 1 FROM despliegues WHERE id=?1 AND dueno=?2 UNION ALL SELECT 1 FROM codocentes WHERE despliegue=?1 AND persona=?2")?.exists(params![despliegue,p.id])?;
+    if !(p.alcanza(c.bd, dueno)? || p.rol == Rol::Docente && docente) {
+        return Ok(Err(oculto()));
+    }
+    if dueno==p.id && !despliegue.is_empty() && !docente && p.rol!=Rol::Admin
+        && let Some((visible,local,restaurable))=c.bd.query_row("SELECT d.visible AND NOT EXISTS(SELECT 1 FROM despliegue_ocultos o WHERE o.pieza=e.pieza AND o.persona=e.dueno),
+        d.categoria=?2 AND NOT EXISTS(SELECT 1 FROM escritorios b JOIN personas q ON q.id=b.dueno WHERE b.despliegue=d.id AND q.categoria<>?2),d.restaurable
+        FROM escritorios e JOIN despliegues d ON d.id=e.despliegue WHERE e.id=?1",params![id,p.categoria],|r|Ok((r.get::<_,bool>(0)?,r.get::<_,bool>(1)?,r.get::<_,bool>(2)?))).optional()?
+        && !(p.rol==Rol::Gestor && local){
+        if !visible{return Ok(Err(oculto()))}
+        if accion=="borrar"{return Ok(Err(dado()))}
+        if accion=="restaurar" && !restaurable{return Ok(Err(Cambio::fallo(StatusCode::FORBIDDEN,"Tu docente no permite restaurar este escritorio.")))}
+    }
+    if let Some(fallo) = limite_examen(
+        c,
+        id,
+        matches!(accion, "borrar" | "restaurar" | "cambiar"),
+        accion == "ver",
+    )? {
+        return Ok(Err(fallo));
+    }
+    Ok(Ok(Ficha {
+        nombre,
+        dueno,
+        creador,
+        estado,
+        usuario,
+        categoria,
+    }))
+}
+
 fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let id = c.camino[1];
     let p = c.persona;
@@ -110,37 +168,17 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     } else {
         c.camino.get(2).copied().unwrap_or("borrar")
     };
-    let oculto = || Cambio::fallo(StatusCode::NOT_FOUND, "Ese escritorio no existe.");
-    let dado = || {
-        Cambio::fallo(
-            StatusCode::FORBIDDEN,
-            "Este escritorio te lo ha dado tu docente: solo se puede eliminar desde su cuenta.",
-        )
+    let Ficha {
+        nombre,
+        dueno,
+        creador,
+        estado,
+        usuario,
+        categoria,
+    } = match suyo(c, id, accion)? {
+        Ok(x) => x,
+        Err(f) => return Ok(f),
     };
-    let Some((nombre,dueno,creador,estado,usuario,categoria,despliegue))=c.bd.query_row(
-        "SELECT e.nombre,e.dueno,e.creador,e.estado,p.usuario,p.categoria,coalesce(e.despliegue,'') FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=? AND e.estado<>'papelera'",[id],
-        |r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,Option<i64>>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,String>(6)?))).optional()? else{return Ok(oculto())};
-    let docente=p.rol>=Rol::Docente && !despliegue.is_empty() && c.bd.prepare("SELECT 1 FROM despliegues WHERE id=?1 AND dueno=?2 UNION ALL SELECT 1 FROM codocentes WHERE despliegue=?1 AND persona=?2")?.exists(params![despliegue,p.id])?;
-    if !(p.alcanza(c.bd, dueno)? || p.rol == Rol::Docente && docente) {
-        return Ok(oculto());
-    }
-    if dueno==p.id && !despliegue.is_empty() && !docente && p.rol!=Rol::Admin
-        && let Some((visible,local,restaurable))=c.bd.query_row("SELECT d.visible AND NOT EXISTS(SELECT 1 FROM despliegue_ocultos o WHERE o.pieza=e.pieza AND o.persona=e.dueno),
-        d.categoria=?2 AND NOT EXISTS(SELECT 1 FROM escritorios b JOIN personas q ON q.id=b.dueno WHERE b.despliegue=d.id AND q.categoria<>?2),d.restaurable
-        FROM escritorios e JOIN despliegues d ON d.id=e.despliegue WHERE e.id=?1",params![id,p.categoria],|r|Ok((r.get::<_,bool>(0)?,r.get::<_,bool>(1)?,r.get::<_,bool>(2)?))).optional()?
-        && !(p.rol==Rol::Gestor && local){
-        if !visible{return Ok(oculto())}
-        if accion=="borrar"{return Ok(dado())}
-        if accion=="restaurar" && !restaurable{return Ok(Cambio::fallo(StatusCode::FORBIDDEN,"Tu docente no permite restaurar este escritorio."))}
-    }
-    if let Some(fallo) = limite_examen(
-        c,
-        id,
-        matches!(accion, "borrar" | "restaurar" | "cambiar"),
-        accion == "ver",
-    )? {
-        return Ok(fallo);
-    }
     if accion == "borrar" && p.rol == Rol::Alumno && creador != Some(p.id) {
         return Ok(dado());
     }
@@ -153,12 +191,24 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     if accion != "borrar" {
         return ordenar(c, accion, &estado, &nombre, &usuario);
     }
+    borrar(c, id, &nombre, dueno, &categoria)?;
+    Ok(Cambio::bien(&format!("Elimina «{nombre}» de {usuario}")))
+}
+
+/// A la papelera, si en su categoría se conserva algo. Si no, para siempre.
+pub(super) fn borrar(
+    c: &mut Contexto<'_>,
+    id: &str,
+    nombre: &str,
+    dueno: i64,
+    categoria: &str,
+) -> Result<(), Error> {
     if papelera::tirar(
         c,
         id,
-        &nombre,
+        nombre,
         Some(dueno),
-        &categoria,
+        categoria,
         papelera::Baja::Escritorio,
     )? {
         llevar(c.bd, c.motor, id, c.ahora)?;
@@ -168,7 +218,7 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             [id],
         )?;
     }
-    Ok(Cambio::bien(&format!("Elimina «{nombre}» de {usuario}")))
+    Ok(())
 }
 
 pub(super) fn llevar(

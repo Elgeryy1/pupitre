@@ -1,5 +1,6 @@
 //! Tareas y su reparto. Sin el agente de las máquinas no se copia nada: lo pedido se queda en espera.
 use super::*;
+pub(super) mod archivos;
 use aula::{alcanza, el_despliegue, es_suyo, puede};
 use pupitre::permisos::valor;
 use recursos::{Res, conflicto, falta, mal, resolver, vacio};
@@ -14,6 +15,15 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         (&Method::POST, ["tareas"]) => Ruta::nueva(Rol::Docente, |c| resolver(nueva(c))),
         (&Method::DELETE, ["tareas", i]) if !i.is_empty() => {
             Ruta::nueva(Rol::Docente, |c| resolver(borrar(c)))
+        }
+        (&Method::PUT, ["tareas", i, "archivos"]) if !i.is_empty() => {
+            Ruta::con_archivo(Rol::Docente, &archivos::SUBIDA)
+        }
+        (&Method::GET, ["tareas", i, "entregas.zip"]) if !i.is_empty() => {
+            Ruta::nueva(Rol::Docente, |c| resolver(archivos::descargar(c, true)))
+        }
+        (&Method::HEAD, ["tareas", i, "entregas.zip"]) if !i.is_empty() => {
+            Ruta::nueva(Rol::Docente, |c| resolver(archivos::descargar(c, false)))
         }
         (&Method::POST, ["tareas", i, "entregar"]) if !i.is_empty() => {
             Ruta::nueva(Rol::Alumno, |c| resolver(entregar(c))).en_persona()
@@ -88,7 +98,7 @@ fn limite(c: &Contexto<'_>) -> Result<Option<f64>, String> {
 }
 const SOLO_SI_RECOGE: &str = "La fecha límite solo sirve si se recogen entregas.";
 
-/// Un nombre que valga en Linux, Windows y dentro de un zip. Vacío si no queda nada. Es `archivos.limpio` sin carpetas.
+/// Un nombre que valga en Linux, Windows y dentro de un zip. Vacío si no queda nada. Las carpetas las separa `archivos::ruta_limpia`.
 fn limpio(nombre: &str) -> String {
     let t = nombre
         .nfc()
@@ -127,13 +137,14 @@ fn limpio(nombre: &str) -> String {
     t
 }
 
-/// Windows no distingue mayúsculas: dos tareas no pueden compartir carpeta.
+/// Windows no distingue mayúsculas: ni dos tareas pueden compartir carpeta ni dos archivos, nombre. Los usados van en minúsculas.
 fn sin_repetir(base: String, usados: &HashSet<String>) -> String {
     let (mut res, mut n) = (base.clone(), 1);
     while usados.contains(&res.to_lowercase()) {
         n += 1;
-        res = match base.rsplit_once('.').filter(|(raiz, _)| !raiz.is_empty()) {
-            Some((raiz, ext)) => format!("{raiz} ({n}).{ext}"),
+        let (carpeta, nombre) = base.split_at(base.rfind('/').map_or(0, |i| i + 1));
+        res = match nombre.rsplit_once('.').filter(|(raiz, _)| !raiz.is_empty()) {
+            Some((raiz, ext)) => format!("{carpeta}{raiz} ({n}).{ext}"),
             None => format!("{base} ({n})"),
         };
     }
@@ -367,11 +378,13 @@ pub(super) fn retomar(bd: &Connection) -> Result<(), Error> {
     ] {
         bd.execute(sql, [])?;
     }
-    Ok(())
+    archivos::retomar(bd)
 }
 
 /// Vence los plazos, descarta borradores olvidados y vuelve a poner en espera lo repartido a un disco que ya no está.
 pub(super) fn revisar(bd: &Connection, ahora: f64) -> Result<(), Error> {
+    // Antes de descartar nada: la carpeta de lo que se descarte ahora se retira en el próximo repaso, ya confirmado.
+    archivos::sueltas(bd)?;
     bd.execute(
         "UPDATE tarea_para SET reparto='pendiente' WHERE reparto='hecho' AND reparto_generacion<>(SELECT generacion FROM escritorios WHERE id=escritorio)",
         [],

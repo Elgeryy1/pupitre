@@ -112,6 +112,11 @@ fn restaurar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             "UPDATE escritorios SET estado='apagado',encendido=NULL,aviso='' WHERE id=?",
             [id],
         )?;
+        // Recupera su sitio en el despliegue, salvo que ya no exista o lo ocupe otro.
+        bd.execute("UPDATE escritorios AS e SET despliegue=NULL,pieza=NULL WHERE id=? AND despliegue IS NOT NULL AND (
+            NOT EXISTS(SELECT 1 FROM despliegue_piezas z JOIN despliegues d ON d.id=z.despliegue WHERE z.id=e.pieza AND d.borrando=0)
+            OR EXISTS(SELECT 1 FROM despliegue_para WHERE despliegue=e.despliegue AND con='sin' AND valor=CAST(e.dueno AS TEXT))
+            OR EXISTS(SELECT 1 FROM escritorios o WHERE o.dueno=e.dueno AND o.pieza=e.pieza AND o.id<>e.id AND o.estado NOT IN('papelera','desechando')))",[id])?;
     }
     Ok(Cambio::json(
         StatusCode::OK,
@@ -261,21 +266,37 @@ pub(super) fn plantillas(bd: &Connection, m: &dyn Motor, ahora: f64) -> Result<(
         WHERE t.estado='papelera' AND x.caduca<=? AND NOT EXISTS(SELECT 1 FROM escritorios WHERE plantilla=t.id)")?
         .query_map([ahora],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
     for (id, vol, nvram) in filas {
-        bd.execute(
-            "DELETE FROM compartido WHERE tipo='plantilla' AND objeto=?",
-            [&id],
-        )?;
-        bd.execute("DELETE FROM plantillas WHERE id=?", [&id])?;
-        bd.execute(
-            "DELETE FROM papelera WHERE tipo='plantilla' AND objeto=?",
-            [id],
-        )?;
-        if m.propio(&vol) {
-            bd.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", [vol])?;
-        }
-        if !nvram.is_empty() {
-            bd.execute("INSERT OR IGNORE INTO sobrantes SELECT ?1 WHERE NOT EXISTS(SELECT 1 FROM plantillas WHERE nvram=?1 UNION ALL SELECT 1 FROM escritorios WHERE nvram=?1)",[nvram])?;
-        }
+        quitar_plantilla(bd, m, &id, &vol, &nvram)?;
+    }
+    Ok(())
+}
+
+/// Su disco puede servir todavía a un duplicado o a un escritorio antiguo: queda en la cola de sobrantes.
+pub(super) fn quitar_plantilla(
+    bd: &Connection,
+    m: &dyn Motor,
+    id: &str,
+    vol: &str,
+    nvram: &str,
+) -> Result<(), Error> {
+    bd.execute(
+        "DELETE FROM compartido WHERE tipo='plantilla' AND objeto=?",
+        [id],
+    )?;
+    bd.execute("DELETE FROM plantillas WHERE id=?", [id])?;
+    bd.execute(
+        "DELETE FROM papelera WHERE tipo='plantilla' AND objeto=?",
+        [id],
+    )?;
+    if m.propio(vol) {
+        bd.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", [vol])?;
+    }
+    soltar_nvram(bd, nvram)
+}
+
+pub(super) fn soltar_nvram(bd: &Connection, nvram: &str) -> Result<(), Error> {
+    if !nvram.is_empty() {
+        bd.execute("INSERT OR IGNORE INTO sobrantes SELECT ?1 WHERE NOT EXISTS(SELECT 1 FROM plantillas WHERE nvram=?1 UNION ALL SELECT 1 FROM escritorios WHERE nvram=?1)",[nvram])?;
     }
     Ok(())
 }
@@ -315,6 +336,6 @@ pub(super) fn tirar(
         c.ahora + h as f64 * 3600.
     };
     c.bd.execute("INSERT OR REPLACE INTO papelera(tipo,objeto,nombre,dueno,quien,quien_nombre,cuando,caduca,lote)
-        SELECT ?1,?2,?3,?4,id,nombre,?5,?6,?7 FROM personas WHERE id=?8",params![tipo,id,nombre,dueno,c.ahora,caduca,lote,c.persona.id])?;
+        SELECT ?1,?2,?3,?4,id,coalesce(nombre,'El portal'),?5,?6,?7 FROM (SELECT 1) LEFT JOIN personas ON id=?8",params![tipo,id,nombre,dueno,c.ahora,caduca,lote,c.persona.id])?;
     Ok(true)
 }

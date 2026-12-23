@@ -59,6 +59,7 @@ def examen(a,archivos=False):
     a.hacer("INSERT INTO examenes(id,titulo,autor,autor_nombre,tipo,valor,nombre,empieza,minutos,permite,al_acabar,estado,creado) VALUES('q','Final',3,'D','grupo','general/A','A',1,60,?,'{}','curso',1)",
             json.dumps({**dict.fromkeys(PERMISOS,False),"archivos":archivos,"red":"todo"}))
     a.hacer("INSERT INTO examen_puestos(examen,escritorio,persona,nombre,fin,fase) VALUES('q','x',10,'E',?,'dentro')",time.time()+9*DIA)
+    a.hacer("UPDATE escritorios SET despliegue='d3' WHERE id='x'")        # mientras dure, d3 no se termina de eliminar
     a.examenes.cargar()
 
 
