@@ -48,6 +48,7 @@ xml = "1.4"
 ldap3 = { version = "0.12.1", default-features = false, features = ["sync", "tls-rustls", "tls-rustls-ring"] }
 caseless = "0.2"
 lzma-rust2 = { version = "=0.26.1", default-features = false, features = ["std", "encoder"] }
+bzip2 = "0.6"
 
 [dev-dependencies]
 tempfile = "3"

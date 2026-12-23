@@ -3,6 +3,7 @@ use super::*;
 use binario::{Hueco, Provisional, Subida, crear_carpeta, por_trozos};
 use chrono::{Datelike, Local, TimeZone, Timelike};
 use flate2::{Compression, Crc, Decompress, FlushDecompress, Status, write};
+use lzma_rust2::LzmaReader;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use std::{
     io::{self, Read, Write},
@@ -150,7 +151,7 @@ fn confirmar(c: &mut Contexto<'_>, nuevos: &[Provisional]) -> Res<Cambio> {
     Ok(Cambio::json(StatusCode::CREATED, res, None))
 }
 
-// Lectura de ZIP. Acepta y rechaza lo mismo que zipfile de Python, salvo bzip2, LZMA y Zstandard, que aquí no se abren.
+// Lectura de ZIP. Acepta y rechaza lo mismo que zipfile de Python: guardado, deflate, bzip2, LZMA y Zstandard.
 struct Roto;
 impl From<io::Error> for Roto {
     fn from(_: io::Error) -> Self {
@@ -349,12 +350,76 @@ fn fichas(f: &File) -> Zip<Vec<Ficha>> {
     Ok(res)
 }
 
+/// Los octetos comprimidos de una entrada, tal como están en el zip.
+struct Comprimido<'a> {
+    f: &'a File,
+    sitio: u64,
+    queda: u64,
+}
+impl Read for Comprimido<'_> {
+    fn read(&mut self, d: &mut [u8]) -> io::Result<usize> {
+        let n = d
+            .len()
+            .min(usize::try_from(self.queda).unwrap_or(usize::MAX));
+        let k = self.f.read_at(&mut d[..n], self.sitio)?;
+        if k == 0 && n > 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        self.sitio += k as u64;
+        self.queda -= k as u64;
+        Ok(k)
+    }
+}
+
+/// Memoria máxima de LZMA, en KiB. El diccionario de un zip normal ocupa 8 MiB.
+const MAX_LZMA: u32 = 128 << 10;
+
+type Otro<'a> = Box<dyn Read + Send + 'a>;
+
+/// Bzip2, LZMA y Zstandard descomprimen solos a partir de lo que hay en el zip.
+fn otro<'a>(f: &'a File, x: &Ficha, sitio: i128) -> Zip<Option<Otro<'a>>> {
+    let mut datos = Comprimido {
+        f,
+        sitio: u64::try_from(sitio).map_err(|_| Roto)?,
+        queda: x.comprimido,
+    };
+    Ok(match x.metodo {
+        0 | 8 => None,
+        12 => Some(Box::new(bzip2::read::BzDecoder::new(datos))),
+        14 => {
+            // Versión, largo de las propiedades y propiedades: un byte y el diccionario.
+            let mut cabeza = [0; 4];
+            datos.read_exact(&mut cabeza)?;
+            let mut props = vec![0; usize::from(u16::from_le_bytes([cabeza[2], cabeza[3]]))];
+            datos.read_exact(&mut props)?;
+            let [modo, a, b, c, d]: [u8; 5] = props.try_into().map_err(|_| Roto)?;
+            // Un diccionario mayor que lo que sale no sirve de nada.
+            let diccionario = u64::from(u32::from_le_bytes([a, b, c, d]))
+                .min(x.tamano.max(4096))
+                .min(u64::from(u32::MAX)) as u32;
+            let tamano = if x.marcas & 2 != 0 {
+                u64::MAX
+            } else {
+                x.tamano
+            };
+            let mut inicio = vec![modo];
+            inicio.extend(diccionario.to_le_bytes());
+            inicio.extend(tamano.to_le_bytes());
+            let flujo = io::Cursor::new(inicio).chain(datos);
+            Some(Box::new(LzmaReader::new_mem_limit(flujo, MAX_LZMA, None)?))
+        }
+        93 => Some(Box::new(zstd::stream::read::Decoder::new(datos)?)),
+        _ => return Err(Roto),
+    })
+}
+
 struct Lector<'a> {
     f: &'a File,
     sitio: i128,
     comprimido: u64,
     queda: u64,
     inflar: Option<Decompress>,
+    otro: Option<Otro<'a>>,
     cola: Vec<u8>,
     crc: Crc,
     esperado: u64,
@@ -380,11 +445,8 @@ impl<'a> Lector<'a> {
             sitio,
             comprimido: x.comprimido,
             queda: x.tamano,
-            inflar: match x.metodo {
-                0 => None,
-                8 => Some(Decompress::new(false)),
-                _ => return Err(Roto),
-            },
+            inflar: (x.metodo == 8).then(|| Decompress::new(false)),
+            otro: otro(f, x, sitio)?,
             cola: vec![],
             crc: Crc::new(),
             esperado: x.crc,
@@ -407,10 +469,15 @@ impl<'a> Lector<'a> {
     /// Un paso de lectura, con el tamaño y la suma de control que dice el zip.
     fn paso(&mut self, n: usize) -> Zip<()> {
         let mut d = std::mem::take(&mut self.cola);
-        if n > d.len() {
+        if self.otro.is_none() && n > d.len() {
             d.extend(self.mas(n - d.len())?);
         }
-        if let Some(z) = &mut self.inflar {
+        if let Some(z) = &mut self.otro {
+            d = vec![0; n.max(4096)];
+            let k = z.read(&mut d)?;
+            d.truncate(k);
+            self.fin = k == 0;
+        } else if let Some(z) = &mut self.inflar {
             let mut sale = vec![0; n.max(4096)];
             let (lee, da) = (z.total_in(), z.total_out());
             let estado = z.decompress(&d, &mut sale, FlushDecompress::Sync)?;
