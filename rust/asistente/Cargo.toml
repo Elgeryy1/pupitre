@@ -1,0 +1,25 @@
+# El programa del asistente: corre en el equipo del docente. Paquete aparte para que no arrastre libvirt y compile en Windows.
+[workspace]
+
+[package]
+name = "pupitre-mcp"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+reqwest = { version = "0.12.28", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
+url = "2.5.9"
+ring = "0.17"
+base64ct = { version = "1", features = ["alloc"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+unicode-normalization = "0.1"
+unicode-general-category = "1"
+caseless = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+
+[lints.rust]
+unsafe_code = "forbid"
