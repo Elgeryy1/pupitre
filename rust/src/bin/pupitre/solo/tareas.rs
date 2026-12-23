@@ -226,12 +226,12 @@ fn accion(c: &mut Contexto<'_>) -> Res<Cambio> {
         }
         "editar" => {
             let detalle = detalle(c)?;
-            // Se puede conservar un plazo que ya ha vencido. Al leer el JSON puede bailar el último decimal.
-            let igual = match (c.datos["limite"].as_f64(), t.limite) {
-                (Some(a), Some(b)) => (a - b).abs() < 1e-6,
-                _ => false,
+            // Se puede conservar un plazo que ya ha vencido.
+            let limite = if t.limite.is_some() && c.datos["limite"].as_f64() == t.limite {
+                t.limite
+            } else {
+                limite(c)?
             };
-            let limite = if igual { t.limite } else { limite(c)? };
             if limite.is_some() && !t.recoge {
                 return mal(SOLO_SI_RECOGE);
             }
