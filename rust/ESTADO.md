@@ -4,6 +4,7 @@ La referencia de partida es `a21374949d8f921fbcebc0c24b6c4bf640ce35c0`. La insta
 
 | Pieza | Commit de Python | Pruebas que pasa en Ubuntu (WSL) | Qué falta |
 |---|---|---|---|
+| Emisión | `a213749` | 3 pruebas con pantalla simulada. Dos espectadores, recortes, cursor, cierre y JPEG decodificado con Pillow | WebSocket, permisos de aula, grabación e integración real |
 | Canales SPICE | `a213749` | 5 pruebas de teclado, ratón, USB, agente, límites y canales locales con comparación de texto y tamaño | Integración con visores, cliente gráfico y USB físico |
 | Cliente VNC | `a213749` | 5 pruebas con pares de sockets, comparación de órdenes con Python y 50 millones de bytes comprimidos con límite de salida | Conectar a visores y probar sonido y texto en una máquina |
 | Filtro RFB | `a213749` | 5 pruebas de clase y examen, 512 comparaciones con Python, fragmentación y límite de teclas | Conectar al WebSocket del portal y probar en clase |
@@ -12,6 +13,8 @@ La referencia de partida es `a21374949d8f921fbcebc0c24b6c4bf640ce35c0`. La insta
 ## Probar
 
 Desde `rust/`, con Rust estable y Python 3.14 en Linux, ejecuta `cargo fmt --check`, `cargo clippy -- -D warnings` y `cargo test`. Las pruebas de comparación leen los módulos de Python del mismo árbol.
+
+Con Pillow instalado, `COMPARAR_PILLOW=1 cargo test --test emision` compara además el paquete inicial de 4 × 2 píxeles de ambos programas. Aquí se usó Pillow 13.0.0 con `PYTHONPATH=$PWD/target/pillow`. La cabecera coincidió y la diferencia máxima por canal tras decodificar fue cero para ese color uniforme. El codificador JPEG es distinto y los bytes comprimidos pueden variar.
 
 ### Red de prácticas
 

@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+jpeg-encoder = "0.7"
 flate2 = { version = "1", default-features = false, features = ["zlib"] }
 tokio = { version = "1", features = ["io-util", "net", "rt", "time", "sync", "macros"] }
 serde = { version = "1", features = ["derive"] }
