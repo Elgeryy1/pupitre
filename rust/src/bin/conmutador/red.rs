@@ -229,19 +229,12 @@ impl Conmutador {
         destino.copy_from_slice(&trama[..6]);
         let difusion = destino[0] & 1 != 0;
         let id = t.red;
+        let distinta = origen != t.mac;
         let falsear = self.redes[&id].falsear;
-        if origen != t.mac {
-            if !falsear || origen[0] & 1 != 0 {
-                t.tiradas += 1;
-                return;
-            }
-            self.aprender(puerto, id, origen, ahora);
-        } else if falsear {
-            self.olvidar(id, origen);
-        }
-        let Some(t) = self.tarjetas.get_mut(&puerto) else {
+        if distinta && (!falsear || origen[0] & 1 != 0) {
+            t.tiradas += 1;
             return;
-        };
+        }
         if !t.pasa(trama.len(), difusion, ahora) {
             return;
         }
@@ -250,9 +243,16 @@ impl Conmutador {
             t.tiradas += 1;
             return;
         }
-        if let (Some(servidor), Some(ip)) = (red.servidor, t.ip)
+        let ip = t.ip;
+        let (servidor, prefijo) = (red.servidor, red.prefijo);
+        if distinta {
+            self.aprender(puerto, id, origen, ahora);
+        } else if falsear {
+            self.olvidar(id, origen);
+        }
+        if let (Some(servidor), Some(ip)) = (servidor, ip)
             && let Some(r) =
-                arp(trama, servidor).or_else(|| dhcp(trama, ip, servidor, red.prefijo, &[]))
+                arp(trama, servidor).or_else(|| dhcp(trama, ip, servidor, prefijo, &[]))
         {
             return enviar(&r, puerto);
         }

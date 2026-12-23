@@ -215,6 +215,8 @@ pub fn crear(
     if archivos.is_empty()
         || archivos.iter().any(|a| {
             a.nombre.is_empty()
+                || a.nombre == "."
+                || a.nombre == ".."
                 || a.nombre.chars().count() > 64
                 || a.nombre.contains(['*', '/', ':', ';', '?', '\\', '\0'])
                 || !vistos.insert(a.nombre)

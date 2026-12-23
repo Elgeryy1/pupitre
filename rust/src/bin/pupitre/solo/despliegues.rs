@@ -402,6 +402,21 @@ fn dar(c: &mut Contexto<'_>, id: &str, q: &Alguien, x: &Pieza) -> Res<String> {
     Ok(nuevo)
 }
 
+fn anotar_fallo_encendido(
+    fallos: &mut Vec<String>,
+    nombre: &str,
+    res: Res<()>,
+) -> Res<Option<String>> {
+    match res {
+        Ok(()) => Ok(None),
+        Err(Fallo::Aviso(_, m)) => {
+            fallos.push(format!("{nombre}: {m}"));
+            Ok(Some(m))
+        }
+        Err(e) => Err(e),
+    }
+}
+
 fn crear_faltan(
     c: &mut Contexto<'_>,
     id: &str,
@@ -448,16 +463,11 @@ fn crear_faltan(
     }
     if encender {
         for (i, nombre) in &nuevos {
-            match self::encender(c, i) {
-                Ok(()) => {}
-                Err(Fallo::Aviso(_, m)) => {
-                    c.bd.execute(
-                        "UPDATE escritorios SET aviso=? WHERE id=?",
-                        [m.as_str(), i.as_str()],
-                    )?;
-                    fallos.push(format!("{nombre}: {m}"));
-                }
-                Err(e) => return Err(e),
+            if let Some(m) = anotar_fallo_encendido(&mut fallos, nombre, self::encender(c, i))? {
+                c.bd.execute(
+                    "UPDATE escritorios SET aviso=? WHERE id=?",
+                    [m.as_str(), i.as_str()],
+                )?;
             }
         }
     }
@@ -1224,4 +1234,38 @@ fn mide_como_python() {
         largo(&v),
         r#"{"a": [1, true, null], "\u00f1": "\u007f\"\ud83d\ude00\n", "b": {}, "c": []}"#.len()
     );
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn anotar_fallo_encendido_agrega_motivo() {
+        let mut fallos = vec![];
+        assert!(matches!(
+            anotar_fallo_encendido(&mut fallos, "Ana", Ok(())),
+            Ok(None)
+        ));
+        assert!(fallos.is_empty());
+
+        let aviso = match anotar_fallo_encendido(
+            &mut fallos,
+            "Ana",
+            Err(Fallo::Aviso(StatusCode::CONFLICT, "sin memoria".into())),
+        ) {
+            Ok(v) => v,
+            Err(_) => panic!("se esperaba Ok"),
+        };
+        assert_eq!(aviso.as_deref(), Some("sin memoria"));
+        assert_eq!(fallos, vec!["Ana: sin memoria"]);
+
+        let interno = anotar_fallo_encendido(
+            &mut fallos,
+            "Luis",
+            Err(Fallo::Interno("fallo interno".into())),
+        );
+        assert!(matches!(interno, Err(Fallo::Interno(_))));
+        assert_eq!(fallos, vec!["Ana: sin memoria"]);
+    }
 }

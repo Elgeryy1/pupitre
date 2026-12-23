@@ -54,6 +54,18 @@ fn limites_y_permisos() -> Result<(), Error> {
     Ok(())
 }
 
+#[test]
+fn categoria_nula_devuelve_por_defecto() -> Result<(), Error> {
+    let bd = Connection::open_in_memory()?;
+    bd.execute_batch(
+        "CREATE TABLE ajustes(clave TEXT PRIMARY KEY,valor TEXT NOT NULL);
+        CREATE TABLE personas(id INTEGER PRIMARY KEY,categoria TEXT);
+        INSERT INTO personas VALUES(1,NULL);",
+    )?;
+    assert_eq!(de(&bd, 1, "")?, fabrica());
+    Ok(())
+}
+
 #[derive(Default)]
 struct Maquina {
     redes: Vec<(String, Valores)>,

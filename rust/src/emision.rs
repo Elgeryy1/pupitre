@@ -278,7 +278,7 @@ async fn correr(
 
 type Cursor = Option<(u32, u32)>;
 struct Emision {
-    tarea: JoinHandle<io::Result<()>>,
+    tarea: JoinHandle<()>,
     ultimo: watch::Receiver<Ultimo>,
     cursor: Box<dyn Fn() -> Cursor + Send + Sync>,
 }
@@ -308,6 +308,10 @@ pub enum Paso {
     Fin,
 }
 
+fn mensaje_fin_emision(res: io::Result<()>) -> Option<String> {
+    res.err().map(|e| format!("La emisión se ha parado: {e}"))
+}
+
 impl Emisiones {
     pub fn ver(
         &mut self,
@@ -324,7 +328,11 @@ impl Emisiones {
             .unwrap_or_else(|| {
                 let (tx, ultimo) = watch::channel(None);
                 let e = Arc::new(Emision {
-                    tarea: tokio::spawn(correr(abrir, tx)),
+                    tarea: tokio::spawn(async move {
+                        if let Some(m) = mensaje_fin_emision(correr(abrir, tx).await) {
+                            eprintln!("{m}");
+                        }
+                    }),
                     ultimo,
                     cursor: Box::new(cursor),
                 });
@@ -381,5 +389,40 @@ impl Espectador {
             return Ok(Paso::Fin);
         }
         Ok(Paso::Revisar)
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn mensaje_fin_emision_conserva_el_error() {
+        assert_eq!(mensaje_fin_emision(Ok(())), None);
+        assert_eq!(
+            mensaje_fin_emision(Err(io::Error::other("socket caído"))),
+            Some("La emisión se ha parado: socket caído".to_owned())
+        );
+    }
+
+    #[tokio::test]
+    async fn fallo_en_correr_cierra_canal_y_termina_limpio() {
+        let mut emisiones = Emisiones::default();
+        let mut espectador =
+            emisiones.ver("esc-1", || Err(io::Error::other("fallo al abrir")), || None);
+        assert!(espectador.cambios.changed().await.is_err());
+        assert!(matches!(espectador.paso().await.unwrap(), Paso::Fin));
+        timeout(Duration::from_secs(1), async {
+            while !espectador.emision.tarea.is_finished() {
+                sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .unwrap();
+        drop(espectador);
+        let mut otro = emisiones.ver("esc-2", || Ok(None), || None);
+        assert!(!emisiones.0.contains_key("esc-1"));
+        assert!(otro.cambios.changed().await.is_err());
+        assert!(matches!(otro.paso().await.unwrap(), Paso::Fin));
     }
 }

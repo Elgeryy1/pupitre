@@ -175,7 +175,8 @@ pub fn suplanta(t: &[u8], mia: Option<Ipv4Addr>, dadas: &HashSet<Ipv4Addr>) -> b
         [8, 0, ip @ ..] if ip.len() >= 20 => {
             let u = (ip[0] & 15) as usize * 4;
             ajena(&ip[12..16])
-                || (ip[9] == 17
+                || (u >= 20
+                    && ip[9] == 17
                     && ip.get(u + 2..u + 4) == Some(&[0, 68])
                     && ip[6] & 31 == 0
                     && ip[7] == 0)

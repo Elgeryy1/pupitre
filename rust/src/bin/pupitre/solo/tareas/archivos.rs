@@ -658,6 +658,10 @@ fn como(cuando: f64, pedida: Option<f64>, encendido: f64, por: &str, limite: Opt
     }
 }
 
+fn registro_descarga(con_cuerpo: bool, titulo: &str) -> Option<String> {
+    con_cuerpo.then(|| format!("Descarga las entregas de «{titulo}»"))
+}
+
 /// Las entregas en ZIP, con una carpeta por persona. En la dirección, escritorio para una sola.
 pub(super) fn descargar(c: &mut Contexto<'_>, con_cuerpo: bool) -> Res<Cambio> {
     const LIBRES: &AsciiSet = &NON_ALPHANUMERIC
@@ -748,7 +752,7 @@ pub(super) fn descargar(c: &mut Contexto<'_>, con_cuerpo: bool) -> Res<Cambio> {
     }
     Ok(Cambio {
         respuesta: res,
-        registro: con_cuerpo.then(|| format!("Descarga las entregas de «{}»", t.titulo)),
+        registro: registro_descarga(con_cuerpo, &t.titulo),
     })
 }
 
@@ -795,4 +799,129 @@ pub(super) fn retomar(bd: &Connection) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct ArchivoTemp(PathBuf);
+    impl ArchivoTemp {
+        fn con(datos: &[u8]) -> (Self, File) {
+            static N: AtomicU64 = AtomicU64::new(0);
+            let ruta = std::env::temp_dir().join(format!(
+                "pupitre_archivos_test_{}_{}",
+                std::process::id(),
+                N.fetch_add(1, Ordering::Relaxed)
+            ));
+            let mut f = File::options()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(&ruta)
+                .expect("crear archivo temporal");
+            f.write_all(datos).expect("escribir archivo temporal");
+            (Self(ruta), f)
+        }
+    }
+    impl Drop for ArchivoTemp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    fn comprimir(datos: &[u8]) -> (Vec<u8>, u32) {
+        let mut crc = Crc::new();
+        crc.update(datos);
+        let mut z = write::DeflateEncoder::new(Vec::new(), Compression::default());
+        z.write_all(datos).expect("comprimir datos");
+        (z.finish().expect("cerrar deflate"), crc.sum())
+    }
+
+    fn crear_lector<'a>(
+        f: &'a File,
+        comprimido: &'a [u8],
+        queda: u64,
+        esperado: u32,
+    ) -> Lector<'a> {
+        Lector {
+            f,
+            sitio: 0,
+            comprimido: comprimido.len() as u64,
+            queda,
+            inflar: Some(Decompress::new(false)),
+            cola: vec![],
+            crc: Crc::new(),
+            esperado: u64::from(esperado),
+            fin: false,
+            sobra: vec![],
+        }
+    }
+
+    #[test]
+    fn lector_paso_acota_descompresion_final() {
+        const TOTAL_CERO: usize = 64 * 1024;
+        const QUEDA: u64 = 5000;
+        const PASO: usize = 4096;
+
+        let original = vec![0u8; TOTAL_CERO];
+        let (comprimido, _) = comprimir(&original);
+        let mut crc_prefijo = Crc::new();
+        crc_prefijo.update(&original[..QUEDA as usize]);
+
+        let (_tmp, f) = ArchivoTemp::con(&comprimido);
+        let mut lector = crear_lector(&f, &comprimido, QUEDA, crc_prefijo.sum());
+
+        let mut pasos = 0;
+        while !lector.fin {
+            let antes = lector.sobra.len();
+            let tope = usize::try_from(lector.queda)
+                .unwrap_or(usize::MAX)
+                .min(PASO);
+            assert!(lector.paso(PASO).is_ok(), "paso válido");
+            let anadido = lector.sobra.len() - antes;
+            assert!(anadido <= tope, "añadió {anadido} > tope {tope}");
+            assert!(lector.sobra.len() as u64 <= QUEDA);
+            pasos += 1;
+            assert!(pasos <= 10, "demasiados pasos");
+        }
+        assert_eq!(lector.sobra.len() as u64, QUEDA);
+        assert_eq!(lector.queda, 0);
+        assert!(lector.fin);
+    }
+
+    #[test]
+    fn lector_paso_no_corta_flujo_legitimo() {
+        const TAMANO: usize = 20 * 1024;
+        const PASO: usize = 4096;
+
+        let original: Vec<u8> = (0..TAMANO).map(|i| ((i * 31 + 7) % 251) as u8).collect();
+        let (comprimido, crc) = comprimir(&original);
+
+        let (_tmp, f) = ArchivoTemp::con(&comprimido);
+        let mut lector = crear_lector(&f, &comprimido, original.len() as u64, crc);
+
+        let mut pasos = 0;
+        while !lector.fin {
+            let antes = lector.sobra.len();
+            assert!(lector.paso(PASO).is_ok(), "paso válido");
+            assert!(lector.sobra.len() - antes <= PASO);
+            pasos += 1;
+            assert!(pasos < 100, "demasiados pasos");
+        }
+        assert!(pasos > 1, "se esperaban varios pasos");
+        assert_eq!(lector.sobra, original);
+        assert_eq!(lector.queda, 0);
+        assert!(lector.fin);
+    }
+
+    #[test]
+    fn registro_descarga_solo_con_cuerpo() {
+        assert_eq!(registro_descarga(false, "Práctica 1"), None);
+        assert_eq!(
+            registro_descarga(true, "Práctica 1"),
+            Some("Descarga las entregas de «Práctica 1»".to_owned())
+        );
+    }
 }

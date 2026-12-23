@@ -160,3 +160,68 @@ async fn datos_rotos() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn saludo_truncado_y_largo() -> io::Result<()> {
+    let tipos_truncados = [&[0; 12][..], b"\x02\x01"].concat();
+    let nombre_truncado = [
+        &[0; 12][..],
+        b"\x01\x01",
+        &[0; 4],
+        &[0; 20],
+        &5u32.to_be_bytes(),
+        b"ab",
+    ]
+    .concat();
+    let largo_excesivo = [
+        &[0; 12][..],
+        b"\x01\x01",
+        &[0; 4],
+        &[0; 20],
+        &u32::MAX.to_be_bytes(),
+    ]
+    .concat();
+    for bytes in [
+        b"RFB 00".as_slice(),
+        tipos_truncados.as_slice(),
+        nombre_truncado.as_slice(),
+        largo_excesivo.as_slice(),
+    ] {
+        let (a, b) = Socket::pair()?;
+        let mut s = conectar(b.into())?;
+        s.write_all(bytes).await?;
+        s.shutdown().await?;
+        assert!(Rfb::abrir(a.into(), &[]).await.is_err());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn portapapeles_excesivo_y_truncado() -> io::Result<()> {
+    let grande_pos = (2 * MAX_TEXTO + 1) as i32;
+    let grande_neg = -grande_pos;
+    for largo in [grande_pos, grande_neg] {
+        let (mut x, mut s) = abrir().await?;
+        s.write_all(&[3, 0, 0, 0]).await?;
+        s.write_i32(largo).await?;
+        s.shutdown().await?;
+        assert_eq!(
+            siguiente(&mut x).await.unwrap_err().to_string(),
+            "portapapeles demasiado grande"
+        );
+    }
+    let truncado_neg = [
+        &[3, 0, 0, 0][..],
+        &(-10i32).to_be_bytes(),
+        &0x10000001u32.to_be_bytes(),
+        &[1, 2],
+    ]
+    .concat();
+    for bytes in [&[3, 0, 0, 0, 0, 0][..], truncado_neg.as_slice()] {
+        let (mut x, mut s) = abrir().await?;
+        s.write_all(bytes).await?;
+        s.shutdown().await?;
+        assert!(siguiente(&mut x).await.is_err());
+    }
+    Ok(())
+}
