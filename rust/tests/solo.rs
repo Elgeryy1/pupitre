@@ -102,3 +102,8 @@ fn crear_escritorios() -> std::io::Result<()> {
 fn recursos_y_reservas() -> std::io::Result<()> {
     probar("tests/recursos.py")
 }
+
+#[test]
+fn horarios_y_fin_de_reservas() -> std::io::Result<()> {
+    probar("tests/horarios_solo.py")
+}

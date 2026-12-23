@@ -1,6 +1,6 @@
 //! Recursos que no llegan para todos, sus reglas y las reservas que los apartan.
 use super::*;
-use chrono::{Days, Local, NaiveDate, NaiveDateTime, TimeDelta};
+use chrono::{Days, NaiveDate, NaiveDateTime, TimeDelta};
 use pupitre::permisos::{self, en_grupo};
 use rusqlite::OptionalExtension;
 use sesion::consultas::{filas, parametros};
@@ -135,16 +135,9 @@ fn momento(fecha: &Value, reloj: &Value) -> Res<NaiveDateTime> {
     leer().map_or_else(|| mal("Revisa el día y las horas."), Ok)
 }
 
-/// Como `datetime.timestamp()`: de una hora repetida vale la primera, y una que se salta
-/// se cuenta con el desfase anterior. En la repetida, chrono no garantiza el orden de las dos.
 fn instante(d: NaiveDateTime) -> Res<f64> {
-    let primera = |d: NaiveDateTime| {
-        let t = d.and_local_timezone(Local);
-        Some(t.earliest()?.timestamp().min(t.latest()?.timestamp()))
-    };
-    let salto = TimeDelta::hours(3);
-    let t = primera(d).or_else(|| Some(primera(d - salto)? + salto.num_seconds()));
-    t.map_or_else(|| mal("Revisa el día y las horas."), |t| Ok(t as f64))
+    pupitre::horarios::instante(d)
+        .map_or_else(|| mal("Revisa el día y las horas."), |t| Ok(t as f64))
 }
 
 // Recursos

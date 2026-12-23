@@ -58,6 +58,27 @@ fn libre() -> Result<i64, Error> {
     Ok(kib.parse::<i64>()? / 1024)
 }
 
+/// Por qué no se inicia nada de esa cuenta mientras dura el mantenimiento.
+pub(super) fn mantenimiento(bd: &Connection, dueno: i64) -> Result<Option<String>, Error> {
+    let m = sesion::ajuste(bd, "mantenimiento")?;
+    if m["global"] == true {
+        return Ok(Some(
+            "Pupitre está en mantenimiento: ahora no se pueden iniciar escritorios.".into(),
+        ));
+    }
+    let (rol, categoria): (String, String) = bd.query_row(
+        "SELECT rol,categoria FROM personas WHERE id=?",
+        [dueno],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let parada = m["categorias"]
+        .as_array()
+        .is_some_and(|l| l.iter().any(|c| *c == *categoria));
+    Ok((rol != "admin" && parada).then(|| {
+        "Su categoría está en mantenimiento: ahora no se pueden iniciar sus escritorios.".into()
+    }))
+}
+
 /// MiB que se reparten entre todos los escritorios.
 pub(super) fn memoria() -> Result<i64, Error> {
     Ok(std::env::var("VDI_RAM_MAX")

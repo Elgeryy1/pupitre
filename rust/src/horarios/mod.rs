@@ -112,10 +112,12 @@ fn persona(f: &Row) -> rusqlite::Result<(Persona, String)> {
     ))
 }
 
+pub type Insistir = BTreeMap<(String, Orden), Instant>;
 pub struct Horarios<'a> {
     bd: &'a Connection,
     pub alcance: fn(&Persona) -> (String, Vec<Dato>),
-    insistir: BTreeMap<(String, Orden), Instant>,
+    /// Lo que estaba ocupado a su hora, y hasta cuándo se vuelve a intentar.
+    pub insistir: Insistir,
 }
 impl<'a> Horarios<'a> {
     pub fn nuevo(bd: &'a Connection) -> Self {
@@ -450,6 +452,17 @@ impl<'a> Horarios<'a> {
         self.bd.execute("INSERT INTO ajustes VALUES('festivos',?) ON CONFLICT(clave) DO UPDATE SET valor=excluded.valor",[serde_json::to_string(&dias)?])?;
         Ok(())
     }
+}
+
+/// Como `datetime.timestamp()`: de una hora repetida vale la primera, y una que se salta
+/// se cuenta con el desfase anterior. En la repetida, chrono no garantiza el orden de las dos.
+pub fn instante(d: NaiveDateTime) -> Option<i64> {
+    let primera = |d: NaiveDateTime| {
+        let t = d.and_local_timezone(Local);
+        Some(t.earliest()?.timestamp().min(t.latest()?.timestamp()))
+    };
+    let salto = TimeDelta::hours(3);
+    primera(d).or_else(|| Some(primera(d.checked_sub_signed(salto)?)? + salto.num_seconds()))
 }
 
 fn ahora() -> f64 {

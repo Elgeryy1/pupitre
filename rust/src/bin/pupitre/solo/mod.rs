@@ -24,9 +24,9 @@ mod encendido;
 mod entrada;
 mod equipo;
 mod escritorios;
-mod festivos;
 mod freno;
 mod grupos;
+mod horarios;
 mod importar;
 pub mod motor;
 mod papelera;
@@ -43,6 +43,7 @@ use motor::{Motor, Simulado};
 struct Estado {
     bd: Escritor,
     motor: Simulado,
+    insistir: pupitre::horarios::Insistir,
     freno: freno::Freno,
     instalacion: Option<entrada::Instalacion>,
 }
@@ -115,7 +116,7 @@ impl Ruta {
 }
 
 fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
-    festivos::ruta(metodo, camino)
+    horarios::ruta(metodo, camino)
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))
@@ -302,6 +303,7 @@ impl PortalSolo {
             estado: Mutex::new(Estado {
                 bd,
                 motor,
+                insistir: Default::default(),
                 instalacion,
                 freno: Default::default(),
             }),

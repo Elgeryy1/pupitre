@@ -4,6 +4,7 @@ use rusqlite::{Params, params_from_iter, types::ValueRef};
 mod acceso;
 pub(crate) use acceso::entrada;
 mod clase;
+pub(crate) use clase::horarios_de;
 mod cuotas;
 mod entregas;
 mod historial;

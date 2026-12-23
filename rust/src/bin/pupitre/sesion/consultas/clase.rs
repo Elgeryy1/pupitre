@@ -49,7 +49,8 @@ pub(super) fn tarea(bd: &Connection, p: &Persona, id: &str) -> Result<Respuesta,
     Ok(ok(t))
 }
 
-pub(super) fn horarios(bd: &Connection, p: &Persona) -> Result<Value, horarios::Error> {
+/// Con el alcance del portal: un docente llega también a los escritorios de sus despliegues.
+pub(crate) fn horarios_de(bd: &Connection) -> Horarios<'_> {
     let mut h = Horarios::nuevo(bd);
     h.alcance = |p| {
         let (mut donde, mut args) = p.alcance("p");
@@ -61,6 +62,11 @@ pub(super) fn horarios(bd: &Connection, p: &Persona) -> Result<Value, horarios::
         }
         (donde, args)
     };
+    h
+}
+
+pub(super) fn horarios(bd: &Connection, p: &Persona) -> Result<Value, horarios::Error> {
+    let h = horarios_de(bd);
     let mut lista = vec![];
     for x in h.lista(p)? {
         lista.push(json!({"id":x.id,"nombre":x.nombre,"ambito":x.ambito,"objeto":x.objeto,"dias":x.dias,

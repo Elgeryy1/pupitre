@@ -181,19 +181,10 @@ impl Horarios<'_> {
                 && x.hecho_apagar != hoy.date().to_string()
                 && self.toca(&x, hoy.date())?
             {
-                let instante = t
-                    .and_local_timezone(Local)
-                    .earliest()
-                    // Si se adelanta el reloj, se usa el desfase anterior como en datetime.
-                    .or_else(|| {
-                        hoy.and_local_timezone(Local)
-                            .earliest()?
-                            .checked_add_signed(t - hoy)
-                    })
-                    .ok_or_else(horas_invalidas)?;
+                let instante = instante(t).ok_or_else(horas_invalidas)?;
                 for e in self.escritorios(&x)? {
                     if s.sin_paradas(&e.id).is_none() {
-                        res.insert(e.id, (instante.timestamp(), x.id));
+                        res.insert(e.id, (instante, x.id));
                     }
                 }
             }
