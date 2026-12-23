@@ -124,6 +124,11 @@ fn ordenes_de_escritorios() -> std::io::Result<()> {
 }
 
 #[test]
+fn ordenes_por_grupo() -> std::io::Result<()> {
+    probar("tests/orden_grupo.py")
+}
+
+#[test]
 fn discos_y_puntos() -> std::io::Result<()> {
     probar("tests/discos.py")
 }

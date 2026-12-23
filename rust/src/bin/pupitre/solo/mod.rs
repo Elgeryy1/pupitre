@@ -34,6 +34,7 @@ mod grupos;
 mod importar;
 mod lista_entradas;
 pub mod motor;
+mod orden_grupo;
 mod papelera;
 mod personas;
 mod plantillas;
@@ -77,6 +78,9 @@ pub struct Cambio {
     pub respuesta: Respuesta,
     pub registro: Option<String>,
 }
+#[derive(Clone)]
+struct MotivoCambio(String);
+
 impl Cambio {
     pub fn bien(mensaje: &str) -> Self {
         Self::json(StatusCode::OK, json!({"ok":true}), Some(mensaje.to_owned()))
@@ -88,8 +92,12 @@ impl Cambio {
         }
     }
     pub fn fallo(estado: StatusCode, mensaje: &str) -> Self {
+        let mut respuesta = error(estado, mensaje);
+        respuesta
+            .extensions_mut()
+            .insert(MotivoCambio(mensaje.to_owned()));
         Self {
-            respuesta: error(estado, mensaje),
+            respuesta,
             registro: None,
         }
     }
@@ -133,6 +141,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| referencia_api::ruta(metodo, camino))
         .or_else(|| fichas_entradas::ruta(metodo, camino))
         .or_else(|| lista_entradas::ruta(metodo, camino))
+        .or_else(|| orden_grupo::ruta(metodo, camino))
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))
         .or_else(|| plantillas::ruta(metodo, camino))
@@ -534,6 +543,7 @@ impl PortalSolo {
                         | ["personas", "bloque"]
                         | ["escritorios", _]
                         | ["escritorios", _, "apagar" | "forzar"]
+                        | ["grupo"]
                         | ["grupos", "borrar" | "vaciar"]
                 )
             {

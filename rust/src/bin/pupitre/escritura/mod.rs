@@ -48,7 +48,12 @@ impl Escritor {
                 Insert { table_name } | Delete { table_name } | Update { table_name, .. } => {
                     ctx.database_name == Some("main") && tablas.contains(&table_name)
                 }
-                Read { .. } | Select | Transaction { .. } | Function { .. } | Recursive => true,
+                Read { .. }
+                | Select
+                | Transaction { .. }
+                | Savepoint { .. }
+                | Function { .. }
+                | Recursive => true,
                 Pragma {
                     pragma_name: "user_version",
                     pragma_value: None,
