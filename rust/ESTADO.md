@@ -2,6 +2,16 @@
 
 La referencia de Python es `b6b4f4dd7459c0e2eec2b7395d69d5651eaeee8d`. El arranque de pruebas combina Rust y Python. La instalación habitual sigue en Python. Falta probar el portal con libvirt real. Hay ensayos aislados de baja y caída con QEMU y KVM.
 
+## Relevo de Codex · `g/rust-solo`
+
+La última pieza es la prueba administrativa SAML. [Paridad con Python](tests/probar_saml.py) con y sin firma. [La prueba de la petición](src/bin/pupitre/solo/saml_peticion.rs) descomprime el XML, comprueba los destinos y verifica la firma. La prueba administrativa devuelve el nombre del IdP sin abrir la URL ni crear una sesión. El inventario de esta rama reconoce 147 de 346 rutas. Cuenta rutas reconocidas, aunque dependan de más servicios o solo cubran parte de su comportamiento.
+
+- **Acceso · 46 de 52.** Quedan `GET /api/acceso/ir/{prov}`, `GET /api/acceso/vuelta/{prov}`, `GET /api/acceso/fin`, `POST /api/acceso/saml/{prov}`, `GET /api/acceso/saml/{prov}/salida` y `POST /api/acceso/vincular/{prov}`. También faltan la entrada LDAP de la persona en `/api/entrar`, el reconocimiento y alta de identidades externas y el cierre de sesión en el proveedor. Ya están los ajustes, metadatos y pruebas administrativas. Reutilizar [descubrimiento OIDC](src/bin/pupitre/solo/oidc_descubrir.rs), [consulta LDAP](src/bin/pupitre/solo/ldap_leer.rs) y [petición SAML](src/bin/pupitre/solo/saml_peticion.rs). La referencia para las fichas de un uso, la galleta de vuelta, las cuotas y la conservación de roles y docencia está en [Acceso de Python](../vdi/partes/acceso.py). HTTPS propio reutiliza los PEM existentes. Quedan su generación y renovación, además de recargar certificados sin reiniciar. Bearer en modo solo cubre las lecturas migradas. Quedan las escrituras y WebSocket con clave de API.
+- **Entradas · 13 de 16.** Quedan `POST /api/entradas/{id}/web`, `POST /api/entradas/{id}/rdp` y `GET /api/entradas/{id}/rdp`. El portal autónomo aún debe conectar los servicios SSH, web y RDP al motor. La activación desde ajustes devuelve 409 y las fichas se han probado con la escucha apagada. Revisar las comparticiones activas, la retirada de acceso durante conexiones abiertas y las pruebas con invitados Linux y Windows. Referencias en [Entradas de Python](../vdi/partes/entradas.py), [las pruebas reales](../pruebas/real_entradas.py) y [el túnel Rust](src/tunel/mod.rs).
+- **Portal · 16 de 17.** Queda `GET /api/escritorios/{id}/pantalla` en esta rama. Thiago con Claude la anunció en `t/rust` junto a Visores. Recoger su implementación del puente con permisos y control de teclado al integrar. La consulta de estado ya migra los campos de su prueba. Los resúmenes de Aula, Tareas, Despliegues, Recursos y Almacenaje corresponden al trabajo anunciado en `g/rust-claude`. Los indicadores de conexiones corresponden a Visores.
+
+El trabajo y las verificaciones de este relevo están en [el tablón](https://github.com/Elgeryy1/pupitre/issues/1). La instalación habitual sigue en Python. Los ensayos de este tramo se hicieron con servicios locales, bases desechables y motor simulado. Falta prueba real con KVM e invitados.
+
 | Pieza | Commit de Python | Pruebas que pasa en Ubuntu (WSL) | Qué falta |
 |---|---|---|---|
 | GET de clase | `b6b4f4d` | Horarios, tareas con plazos y codocencia, entregas y recibos, con y sin permiso, cuatro roles frente a Python | El detalle completo de la entrega mide discos en Python |
@@ -84,6 +94,10 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 **Alta y edición de proveedores LDAP, Google y OIDC.** [Paridad local](tests/guardar_proveedor.py) de permisos, tipos, reglas de reparto, topes, direcciones y sustitución de secretos cuando cambia el destino. Los patrones se validan con `fancy-regex` (MIT) y los emisores con `url` (MIT o Apache-2.0).
 
 **Alta y edición SAML.** Rust comprueba los metadatos pegados o descargados con `reqwest`. Para altas usa OpenSSL para generar la clave RSA y el certificado del portal. Al editar conserva el par guardado y la clave queda en el archivo privado. [Paridad local](tests/guardar_saml.py) de ambas entradas de metadatos, rechazo de XML y direcciones inválidas, redirección denegada, certificado publicado y conservación de la clave. Para identificar al proveedor se requieren certificados de firma. Quedan las pruebas de conexión y los flujos de entrada externa.
+
+**Prueba de proveedores OIDC y Google.** Consulta el documento de descubrimiento sin credenciales, exige el emisor exacto y valida sus direcciones. Conserva durante una hora una comprobación válida de la configuración guardada. [Paridad local](tests/probar_oidc.py) de permisos, emisor y direcciones incorrectos, errores del proveedor y reutilización del resultado.
+
+**Prueba de proveedores LDAP.** Consulta el directorio con la cuenta de servicio y muestra la identidad y el reparto que correspondería. Usa `ldap3` 0.12 (MIT o Apache-2.0) y comprueba LDAPS y StartTLS con la CA configurada. [Paridad local](tests/probar_ldap.py) de cifrado, búsqueda, atributos, reparto y denegaciones. Se verificó aparte IPv6 con certificado válido y con nombre ajeno.
 
 **Motor y almacenaje en modo solo.** Tras las bajas, la papelera, las órdenes, los puntos y las altas, se han probado [ampliación y liberación](tests/discos.py) con sesión frente a Python. Un disco de 20 GiB admite 40 con cuota de 40 y conserva esa capacidad tras restaurar y reiniciar el portal. Se rechazan el alumno al ampliar, la reducción, 41 GiB y la ampliación en marcha. Liberar exige el escritorio encendido. El simulador devuelve cero bytes liberados.
 
@@ -208,7 +222,7 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 
 ### Rama `t/rust`
 
-Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y Moodle, en ese orden. Sale de `g/rust-solo` (`aed0158`) y `g/rust-claude` (`f79c880`), ya unidas aquí. Con todo lo unido se reconocen 238 de las 346 rutas.
+Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y Moodle, en ese orden. Sale de `g/rust-solo` (`aed0158`) y `g/rust-claude` (`f79c880`), ya unidas aquí. Con todo lo unido se reconocen 239 de las 346 rutas.
 
 | Pieza | Rutas nuevas | Pruebas frente a Python | Qué falta |
 |---|---:|---|---|
@@ -280,11 +294,11 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 238 y las otras 108 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local, dirección pública, correo obligatorio y servidor SMTP. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 239 y las otras 107 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local, dirección pública, correo obligatorio y servidor SMTP. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
-| acceso | 45 | 7 |
+| acceso | 46 | 6 |
 | almacenaje | 39 | 0 |
 | asistente | 0 | 8 |
 | clase | 23 | 0 |

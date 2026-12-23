@@ -16,6 +16,7 @@ mod ajustes_correo;
 mod ajustes_entradas;
 mod alta_plantilla;
 mod api_lectura;
+mod atribuir_externo;
 mod aula;
 mod avisos;
 mod baja_proveedor;
@@ -58,6 +59,7 @@ mod identidades_acceso;
 mod importar;
 mod inscripciones;
 mod invitado;
+mod ldap_leer;
 mod leer_saml;
 mod limites;
 mod lista_entradas;
@@ -66,6 +68,7 @@ mod miniaturas;
 pub mod motor;
 mod mudanzas;
 mod obligar_correo;
+mod oidc_descubrir;
 mod orden_grupo;
 mod papelera;
 mod personas;
@@ -73,6 +76,7 @@ mod plantillas;
 mod plazos_correo;
 mod portadas;
 mod preparar_clase;
+mod probar_proveedor;
 mod recuperar_clave;
 mod recursos;
 mod redes;
@@ -81,6 +85,7 @@ mod reparto_externo;
 mod reservas;
 mod retirar_categoria;
 mod saml_metadatos;
+mod saml_peticion;
 mod secretos;
 mod servidor;
 mod suplencias;
@@ -113,6 +118,8 @@ pub(super) struct PortalSolo {
     turno_recuperacion: Arc<tokio::sync::Semaphore>,
     prueba_smtp: Mutex<()>,
     preparando_saml: Mutex<()>,
+    oidc_probados: Mutex<probar_proveedor::OidcProbados>,
+    pruebas_ldap: tokio::sync::Semaphore,
     ultimo_fallo_correo: std::sync::atomic::AtomicU64,
     intentos: Arc<freno::Intentos>,
     revisar: Arc<tokio::sync::Notify>,
@@ -564,6 +571,8 @@ impl PortalSolo {
             turno_recuperacion: Arc::new(tokio::sync::Semaphore::new(2)),
             prueba_smtp: Mutex::new(()),
             preparando_saml: Mutex::new(()),
+            oidc_probados: Default::default(),
+            pruebas_ldap: tokio::sync::Semaphore::new(4),
             ultimo_fallo_correo: Default::default(),
             cifrado: Arc::new(tokio::sync::Semaphore::new(2)),
             cola: Arc::new(tokio::sync::Semaphore::new(80)),
@@ -728,6 +737,14 @@ impl PortalSolo {
             )),
             _ => None,
         };
+        let probar_proveedor = match (&metodo, camino.as_slice()) {
+            (&Method::POST, ["acceso", "proveedores", id, "probar"]) if !id.is_empty() => Some(
+                percent_encoding::percent_decode_str(id)
+                    .decode_utf8_lossy()
+                    .into_owned(),
+            ),
+            _ => None,
+        };
         let metadatos = lectura.then(|| proveedor_metadatos(&camino)).flatten();
         let publica = matches!(
             (&metodo, api),
@@ -772,6 +789,7 @@ impl PortalSolo {
             && !ajustes_correo
             && baja_proveedor.is_none()
             && guardar_proveedor.is_none()
+            && probar_proveedor.is_none()
             && consulta.is_none()
             && cambio.is_none()
             && copias.is_none()
@@ -916,6 +934,9 @@ impl PortalSolo {
                 uri.path().strip_prefix("/api/")
             {
                 return portal.enlace_directo(orden, datos);
+            }
+            if let Some(id) = probar_proveedor {
+                return portal.probar_proveedor(&huella, &id, datos);
             }
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip, raiz);

@@ -369,6 +369,21 @@ fn acceso_guardar_saml() -> std::io::Result<()> {
 }
 
 #[test]
+fn acceso_probar_oidc() -> std::io::Result<()> {
+    probar("tests/probar_oidc.py")
+}
+
+#[test]
+fn acceso_probar_ldap() -> std::io::Result<()> {
+    probar("tests/probar_ldap.py")
+}
+
+#[test]
+fn acceso_probar_saml() -> std::io::Result<()> {
+    probar("tests/probar_saml.py")
+}
+
+#[test]
 fn envio_de_recuperacion() -> std::io::Result<()> {
     probar("tests/enviar_recuperacion.py")
 }
