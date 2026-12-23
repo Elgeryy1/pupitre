@@ -39,7 +39,11 @@ El modo «Solo» se niega a abrir una base sin marcar, de otra versión o en uso
 1. **Base común:** entrada, sesiones, permisos y una escritura completa con su registro.
 2. **Las piezas, repartidas sin compartir archivos:** personas y cuentas; motor, escritorios y discos; aula, consolas y exámenes. Al final, Moodle, asistente, copias y actualización.
 3. **Ensayo:** todas las pruebas pasan en modo solo con una copia de los datos, también con máquinas reales.
-4. **El cambio:** se para Python, se hace una copia, arranca Rust y se comprueba. Si algo falla, se para Rust y se vuelve a Python con esa copia: se perdería lo hecho desde el cambio, así que se hace sin clase y con aviso.
+4. **El cambio**, sin clase y con aviso:
+   - Se para Python y se guardan una copia de la base y la lista de máquinas, discos y redes de libvirt.
+   - Rust arranca primero **sin cambiar nada**: compara la base con libvirt y enseña las diferencias. Si algo no cuadra, se vuelve a Python sin haber perdido nada.
+   - Se abre a las personas. Durante los primeros días Rust no borra ningún disco: lo aparta.
+   - Si hay que volver, se para Rust, se recupera la copia y se compara con la lista. Lo que Rust apartó vuelve a su sitio. Lo que creó se deja aparte, sin borrarlo, hasta decidir. **Se pierde lo que la base apuntó desde el cambio, y lo escrito dentro de los discos que ya existían se conserva.** Esta vuelta atrás se ensaya antes, en el paso 3.
 5. **Quitar Python** e instalar un solo programa, cuando el cambio lleve un tiempo sin problemas.
 
 ## Cuándo se da por buena una pieza
