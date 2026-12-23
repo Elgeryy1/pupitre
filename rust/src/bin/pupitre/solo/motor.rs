@@ -2,17 +2,35 @@
 use super::Error;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg(test)]
+#[path = "motor_kvm.rs"]
+mod kvm;
+
+pub(super) fn propio(prefijo: &str, nombre: &str) -> bool {
+    !prefijo.is_empty()
+        && nombre
+            .strip_prefix(prefijo)
+            .and_then(|s| s.strip_prefix('-'))
+            .is_some_and(|s| !s.is_empty())
+        && nombre.len() <= 255
+        && nombre
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+}
+
 pub trait Motor {
+    fn propio(&self, nombre: &str) -> bool;
     fn existe_disco(&self, nombre: &str) -> bool;
     fn disco_desde(&mut self, base: &str, nuevo: &str) -> Result<(), Error>;
     fn borrar_disco(&mut self, nombre: &str) -> Result<(), Error>;
     fn encender(&mut self, uuid: &str, volumen: &str) -> Result<(), Error>;
-    fn apagar(&mut self, uuid: &str);
+    fn apagar(&mut self, uuid: &str) -> Result<(), Error>;
     fn en_marcha(&self) -> BTreeSet<String>;
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Simulado {
+    prefijo: String,
     bases: BTreeMap<String, String>,
     vivos: BTreeMap<String, String>,
 }
@@ -35,6 +53,7 @@ impl Simulado {
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<Vec<String>>>()?;
         let mut motor = Self::nuevo(discos);
+        motor.prefijo = std::env::var("VDI_PREFIJO").unwrap_or_else(|_| "vdi".into());
         let mut s=bd.prepare("SELECT e.volumen,p.volumen,e.uuid,e.estado FROM escritorios e JOIN plantillas p ON e.plantilla=p.id")?;
         let mut filas = s.query([])?;
         while let Some(r) = filas.next()? {
@@ -56,22 +75,29 @@ impl Simulado {
     pub fn nuevo(discos: impl IntoIterator<Item = String>) -> Self {
         Self {
             bases: discos.into_iter().map(|n| (n, String::new())).collect(),
-            ..Self::default()
+            prefijo: "vdi".into(),
+            vivos: BTreeMap::new(),
         }
     }
 }
 impl Motor for Simulado {
+    fn propio(&self, nombre: &str) -> bool {
+        propio(&self.prefijo, nombre)
+    }
     fn existe_disco(&self, nombre: &str) -> bool {
         self.bases.contains_key(nombre)
     }
     fn disco_desde(&mut self, base: &str, nuevo: &str) -> Result<(), Error> {
-        if !self.existe_disco(base) || nuevo.is_empty() || self.existe_disco(nuevo) {
+        if !self.existe_disco(base) || !self.propio(nuevo) || self.existe_disco(nuevo) {
             return Err("Revisa el disco de origen y el de destino.".into());
         }
         self.bases.insert(nuevo.into(), base.into());
         Ok(())
     }
     fn borrar_disco(&mut self, nombre: &str) -> Result<(), Error> {
+        if !self.propio(nombre) {
+            return Err("Volumen ajeno.".into());
+        }
         if self
             .vivos
             .values()
@@ -91,8 +117,9 @@ impl Motor for Simulado {
         self.vivos.insert(uuid.into(), volumen.into());
         Ok(())
     }
-    fn apagar(&mut self, uuid: &str) {
+    fn apagar(&mut self, uuid: &str) -> Result<(), Error> {
         self.vivos.remove(uuid);
+        Ok(())
     }
     fn en_marcha(&self) -> BTreeSet<String> {
         self.vivos.keys().cloned().collect()
@@ -101,16 +128,26 @@ impl Motor for Simulado {
 
 #[test]
 fn respeta_bases_y_discos_abiertos() -> Result<(), Error> {
-    let mut m = Simulado::nuevo(["base".into()]);
-    m.disco_desde("base", "uno")?;
-    m.encender("a", "uno")?;
+    let mut m = Simulado::nuevo(["vdi-base".into()]);
+    for nombre in [
+        "otro-disco",
+        "vdi-",
+        "vdi-/ruta",
+        "vdi-../otro",
+        r"vdi-uno\dos",
+    ] {
+        assert!(m.borrar_disco(nombre).is_err());
+        assert!(m.disco_desde("vdi-base", nombre).is_err());
+    }
+    m.disco_desde("vdi-base", "vdi-uno")?;
+    m.encender("a", "vdi-uno")?;
     assert!(m.en_marcha().contains("a"));
-    assert!(m.encender("b", "uno").is_err());
-    assert!(m.borrar_disco("uno").is_err());
-    m.apagar("a");
-    assert!(m.borrar_disco("base").is_err());
-    m.borrar_disco("uno")?;
-    m.borrar_disco("base")?;
-    assert!(m.encender("a", "uno").is_err());
+    assert!(m.encender("b", "vdi-uno").is_err());
+    assert!(m.borrar_disco("vdi-uno").is_err());
+    m.apagar("a")?;
+    assert!(m.borrar_disco("vdi-base").is_err());
+    m.borrar_disco("vdi-uno")?;
+    m.borrar_disco("vdi-base")?;
+    assert!(m.encender("a", "vdi-uno").is_err());
     Ok(())
 }

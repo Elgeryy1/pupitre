@@ -22,7 +22,7 @@ def datos_base(a):
 def escritorios(a):
     datos_base(a)
     for i in ("e","f"):
-        a.hacer("INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado,despliegue) VALUES(?,?,4,4,'base',?,?,1024,1,'aislada','listo',0,'d')",i,i,i,i)
+        a.hacer("INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado,despliegue) VALUES(?,?,4,4,'base',?,?,1024,1,'aislada','listo',0,'d')",i,i,i,"vdi-"+i)
         a.hacer("INSERT INTO enlaces VALUES(?,?,0,NULL,1)",i,i)
         a.hacer("INSERT INTO usos(escritorio,titulo,persona,usuario,nombre,rol,grupo,categoria,ram,cpu,desde,hasta) VALUES(?,?,4,'alumno','Alumno','alumno','A','general',1024,1,1,1)",i,i)
 

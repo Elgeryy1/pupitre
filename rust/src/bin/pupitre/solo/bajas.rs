@@ -76,10 +76,10 @@ pub(super) fn eliminar(
         "SELECT count(*) FROM ({}) WHERE volumen=?",
         motor::REFERENCIAS
     );
-    if volumen.is_empty() || bd.query_row(&sql, [&volumen], |r| r.get::<_, i64>(0))? != 1 {
+    if !m.propio(&volumen) || bd.query_row(&sql, [&volumen], |r| r.get::<_, i64>(0))? != 1 {
         return Err("El disco tiene otras referencias.".into());
     }
-    m.apagar(&uuid);
+    m.apagar(&uuid)?;
     m.borrar_disco(&volumen)?;
     grupos::avisar(bd, "escritorio", id, "el escritorio se ha eliminado", ahora)?;
     bd.execute(

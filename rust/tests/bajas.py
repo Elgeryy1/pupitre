@@ -7,8 +7,8 @@ from solo_base import portales, rust
 
 
 def preparar(a):
-    a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado) VALUES('base','Base','base','lista',0)")
-    for i,disco,estado in (("e","uno","borrando"),("f","dos","listo"),("g","base","borrando"),("h","dos","borrando")):
+    a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado) VALUES('base','Base','vdi-base','lista',0)")
+    for i,disco,estado in (("e","vdi-uno","borrando"),("f","vdi-dos","listo"),("g","vdi-base","borrando"),("h","vdi-dos","borrando"),("i","otra-copia","borrando")):
         a.hacer("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado) VALUES(?,?,4,'base',?,?,1024,1,'aislada',?,0)",i,i,i,disco,estado)
     a.hacer("UPDATE escritorios SET disco2='segundo',nvram='nv',tpm=1 WHERE id='e'")
     a.hacer("INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo) VALUES('p','e','Prueba','punto',1,'manual')")
@@ -27,7 +27,7 @@ async def prueba():
         async with rust(datos):
             pass
         with closing(sqlite3.connect(ruta)) as db:
-            assert db.execute("SELECT COUNT(*) FROM escritorios").fetchone()==(4,)
+            assert db.execute("SELECT COUNT(*) FROM escritorios").fetchone()==(5,)
             for tabla in ("puntos","enlaces","web_compartida","usa","ayudas","reservas"):
                 assert db.execute(f"SELECT COUNT(*) FROM {tabla}").fetchone()==(1,),tabla
             for tabla in ("sobrantes","recados","tpm_sobrantes"):
@@ -38,9 +38,9 @@ async def prueba():
                 pass
             with closing(sqlite3.connect(ruta)) as db:
                 filas=db.execute("SELECT id,estado,aviso FROM escritorios ORDER BY id").fetchall()
-                assert [r[0] for r in filas]==["f","g","h"],filas
+                assert [r[0] for r in filas]==["f","g","h","i"],filas
                 assert filas[0][1]=="listo" and all(r[2] for r in filas[1:])
-                assert db.execute("SELECT volumen FROM plantillas WHERE id='base'").fetchone()==("base",)
+                assert db.execute("SELECT volumen FROM plantillas WHERE id='base'").fetchone()==("vdi-base",)
                 assert db.execute("SELECT volumen FROM sobrantes ORDER BY volumen").fetchall()==[("nv",),("punto",),("segundo",)]
                 assert db.execute("SELECT uuid FROM tpm_sobrantes").fetchall()==[("e",)]
                 assert db.execute("SELECT COUNT(*) FROM recados").fetchone()==(1,)

@@ -1,0 +1,214 @@
+//! Ensayo manual del contrato de baja en una carpeta nueva. Sin red ni libvirt.
+use super::{Error, Motor, propio};
+use crate::solo::bajas;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+use tempfile::TempDir;
+
+struct Prueba {
+    maquina: Option<Child>,
+    carpeta: TempDir,
+}
+
+impl Prueba {
+    fn imagen(&self, args: &[&str]) -> Result<Vec<u8>, Error> {
+        let res = Command::new("timeout")
+            .args(["15", "qemu-img"])
+            .args(args)
+            .current_dir(self.carpeta.path())
+            .output()?;
+        if !res.status.success() {
+            return Err(String::from_utf8_lossy(&res.stderr).into_owned().into());
+        }
+        Ok(res.stdout)
+    }
+    fn comprobar(&self) -> Result<(), Error> {
+        let inicio = Instant::now();
+        let mut socket = loop {
+            match UnixStream::connect(self.carpeta.path().join("monitor")) {
+                Ok(s) => break s,
+                Err(_) if inicio.elapsed() < Duration::from_secs(8) => {
+                    std::thread::sleep(Duration::from_millis(50))
+                }
+                Err(e) => return Err(e.into()),
+            }
+        };
+        socket.set_read_timeout(Some(Duration::from_secs(5)))?;
+        let mut lector = BufReader::new(socket.try_clone()?);
+        let mut linea = String::new();
+        lector.read_line(&mut linea)?;
+        assert!(serde_json::from_str::<Value>(&linea)?["QMP"].is_object());
+        for orden in ["qmp_capabilities", "query-kvm", "query-status"] {
+            writeln!(socket, "{}", json!({"execute":orden}))?;
+            loop {
+                linea.clear();
+                lector.read_line(&mut linea)?;
+                let r: Value = serde_json::from_str(&linea)?;
+                if r.get("event").is_some() {
+                    continue;
+                }
+                let valor = r.get("return").ok_or("QEMU ha rechazado la consulta.")?;
+                match orden {
+                    "query-kvm" => assert_eq!(valor["enabled"], true),
+                    "query-status" => assert_eq!(valor["running"], true),
+                    _ => {}
+                }
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Prueba {
+    fn drop(&mut self) {
+        let _ = self.apagar("u");
+    }
+}
+
+impl Motor for Prueba {
+    fn propio(&self, n: &str) -> bool {
+        propio("vditest", n)
+    }
+    fn existe_disco(&self, n: &str) -> bool {
+        self.propio(n) && self.carpeta.path().join(n).is_file()
+    }
+    fn disco_desde(&mut self, base: &str, n: &str) -> Result<(), Error> {
+        if !self.existe_disco(base) || !self.propio(n) || self.existe_disco(n) {
+            return Err("Revisa los discos.".into());
+        }
+        self.imagen(&["create", "-f", "qcow2", "-F", "qcow2", "-b", base, n])?;
+        Ok(())
+    }
+    fn borrar_disco(&mut self, n: &str) -> Result<(), Error> {
+        if !self.propio(n) || self.maquina.is_some() {
+            return Err("Disco ajeno o en uso.".into());
+        }
+        if !self.existe_disco(n) {
+            return Ok(());
+        }
+        for e in std::fs::read_dir(self.carpeta.path())? {
+            let nombre = e?.file_name();
+            let otro = nombre.to_str().ok_or("Nombre no válido.")?;
+            if !self.existe_disco(otro) || otro == n {
+                continue;
+            }
+            let info: Value =
+                serde_json::from_slice(&self.imagen(&["info", "--output=json", otro])?)?;
+            if info["backing-filename"] == n {
+                return Err("El disco es una base en uso.".into());
+            }
+        }
+        // Apartar hasta que se confirme SQLite. El ensayo solo opera en su propio directorio.
+        std::fs::rename(
+            self.carpeta.path().join(n),
+            self.carpeta.path().join(format!("apartado-{n}")),
+        )?;
+        Ok(())
+    }
+    fn encender(&mut self, id: &str, v: &str) -> Result<(), Error> {
+        if id != "u" || self.maquina.is_some() || !self.existe_disco(v) {
+            return Err("Revisa la máquina.".into());
+        }
+        self.maquina = Some(
+            Command::new("qemu-system-x86_64")
+                .current_dir(self.carpeta.path())
+                .args([
+                    "-machine",
+                    "pc,accel=kvm",
+                    "-m",
+                    "64",
+                    "-smp",
+                    "1",
+                    "-nodefaults",
+                    "-display",
+                    "none",
+                    "-nic",
+                    "none",
+                    "-qmp",
+                    "unix:monitor,server=on,wait=off",
+                    "-drive",
+                    &format!("file={v},format=qcow2,if=ide"),
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .spawn()?,
+        );
+        self.comprobar()
+    }
+    fn apagar(&mut self, id: &str) -> Result<(), Error> {
+        if id != "u" {
+            return Err("Máquina ajena.".into());
+        }
+        if let Some(mut q) = self.maquina.take() {
+            q.kill()?;
+            q.wait()?;
+        }
+        Ok(())
+    }
+    fn en_marcha(&self) -> BTreeSet<String> {
+        if self.maquina.is_some() {
+            BTreeSet::from(["u".to_owned()])
+        } else {
+            BTreeSet::new()
+        }
+    }
+}
+
+#[test]
+#[ignore = "Requiere KVM y QEMU. Solo en una máquina de pruebas."]
+fn baja_kvm() -> Result<(), Error> {
+    let mut m = Prueba {
+        maquina: None,
+        carpeta: tempfile::tempdir()?,
+    };
+    let base = "vditest-base.qcow2";
+    let disco = "vditest-uno.qcow2";
+    let datos = m.carpeta.path().join("datos");
+    std::fs::create_dir(&datos)?;
+    assert!(
+        Command::new("python3")
+            .args(["-B", "tests/esquema.py"])
+            .arg(&datos)
+            .status()?
+            .success()
+    );
+    let mut bd = rusqlite::Connection::open(datos.join("portal.db"))?;
+    bd.execute("UPDATE plantillas SET volumen=? WHERE id='base'", [base])?;
+    bd.execute(
+        "UPDATE escritorios SET volumen=?,estado='borrando' WHERE id='e'",
+        [disco],
+    )?;
+    m.imagen(&["create", "-f", "qcow2", base, "16M"])?;
+    m.disco_desde(base, disco)?;
+    assert!(m.borrar_disco("otra-instancia").is_err());
+    assert!(m.borrar_disco(base).is_err());
+    m.encender("u", disco)?;
+    assert!(m.borrar_disco(disco).is_err());
+    assert!(m.en_marcha().contains("u"));
+    bd.execute_batch("CREATE TRIGGER rechazo BEFORE DELETE ON escritorios BEGIN SELECT RAISE(ABORT,'fallo'); END;")?;
+    {
+        let t = bd.transaction()?;
+        assert!(bajas::eliminar(&t, &mut m, "e", 1.).is_err());
+    }
+    assert!(m.en_marcha().is_empty());
+    assert!(
+        bd.prepare("SELECT 1 FROM escritorios WHERE estado='borrando'")?
+            .exists([])?
+    );
+    assert!(m.carpeta.path().join(format!("apartado-{disco}")).is_file());
+    drop(bd);
+    let mut bd = rusqlite::Connection::open(datos.join("portal.db"))?;
+    bd.execute_batch("DROP TRIGGER rechazo")?;
+    let t = bd.transaction()?;
+    bajas::eliminar(&t, &mut m, "e", 2.)?;
+    t.commit()?;
+    assert!(!bd.prepare("SELECT 1 FROM escritorios")?.exists([])?);
+    assert!(m.existe_disco(base) && !m.existe_disco(disco));
+    m.imagen(&["check", base])?;
+    Ok(())
+}
