@@ -281,7 +281,8 @@ class nav_de:
         p = self.p = c.new_page(); p.set_default_timeout(15000); p.errores = []
         p.on("pageerror", lambda e: p.errores.append(str(e))); p.on("console", lambda x: p.errores.append(x.text) if x.type == "error" and "Failed to load resource" not in x.text else None)
         p.goto(URL); p.wait_for_selector(".marco"); return p
-    def __exit__(self, *_):
+    def __exit__(self, mal, *_):
+        if mal: self.p.screenshot(path=FOTOS / "fallo.png"); print("    ", self.p.url, self.p.locator("#estado").all_inner_texts())
         ok("sin errores de JavaScript", not self.p.errores, self.p.errores[:4]); self.n.close()
 
 def quiere(x): return not SOLO or x in SOLO

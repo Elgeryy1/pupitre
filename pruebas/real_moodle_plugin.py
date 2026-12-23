@@ -39,6 +39,16 @@ def conecta(a):
     r = subprocess.run(["bash", str(AULA_SH), "orden", "/opt/pupitre/configurar.php"], env={**os.environ, "PUPITRE_URL": f"http://{PUENTE}:{PUERTO}", "PUPITRE_URL_PUBLICA": URL}, capture_output=True, text=True); assert r.returncode == 0, r.stderr[-400:]
 
 
+def con_agente(i, orden):
+    """Recién arrancado, el agente de dentro tarda un poco en contestar."""
+    for _ in range(60):
+        try:
+            if (r := vm(i, orden)) is not None: return r
+        except Exception: pass
+        time.sleep(2)
+    raise AssertionError("el agente no contesta")
+
+
 def main(pw):
     a = admin(); puente(); conecta(a); ok("Moodle conectado con este Pupitre", True)
     chrome = str(next((pathlib.Path.home() / ".cache/ms-playwright").glob("chromium-*/chrome-linux64/chrome"))); nav = pw.chromium.launch(executable_path=chrome, args=["--no-sandbox"])
@@ -51,7 +61,9 @@ def main(pw):
     def abre(p, enlace, nombre):
         """Del enlace de Moodle a la pantalla del escritorio. Devuelve la ventana y el identificador del escritorio."""
         with p.expect_popup() as v: enlace.click()
-        z = v.value; z.get_by_role("button", name="Entrar como " + nombre).click(); z.wait_for_url(re.compile("/consola"), timeout=30000); expect(z.locator("#estado")).to_have_text("Conectado", timeout=180000); return z, z.url.split("id=")[1].split("&")[0]
+        z = v.value; z.get_by_role("button", name="Entrar como " + nombre).click(); z.wait_for_url(re.compile("/consola"), timeout=30000); expect(z.locator("#estado")).to_have_text(re.compile("Parado|Conectado"), timeout=60000)
+        if z.locator("#estado").inner_text() == "Parado": z.get_by_role("button", name="Iniciar", exact=True).click()
+        expect(z.locator("#estado")).to_have_text("Conectado", timeout=180000); return z, z.url.split("id=")[1].split("&")[0]
     try:
         d = entra("docente", "AULA_CLAVE_DOCENTE"); tarea(d); num = re.search(r"id=(\d+)", d.url)[1]; d.goto(f"{MOODLE}/course/modedit.php?update={num}"); s = d.locator("#id_assignsubmission_pupitre_template")
         ok("los ajustes de la tarea enseñan las plantillas de Pupitre", "debian13xfce" in s.locator("option").evaluate_all("l => l.map(o => o.value)"), s.locator("option").all_inner_texts()); s.evaluate("e => { for (let x = e; x; x = x.parentElement) if (x.classList?.contains('collapse')) x.classList.add('show'); }")
@@ -60,7 +72,8 @@ def main(pw):
         z, mio = abre(al, al.get_by_role("link", name="Abrir mi escritorio").first, "Jan Serra"); ok("y lo abre sin otra contraseña", True); z.screenshot(path=str(FOTOS / "2-escritorio.png")); C.esperar(a, mio, "listo")
         vm(mio, f"echo 'lo que entrego' > {NOTA}; sync"); tarea(al); al.get_by_role("button", name=re.compile("ntregar mi máquina")).first.click(); al.wait_for_url("**action=editsubmission**"); al.get_by_role("button", name="Entregar mi máquina").click()
         expect(al.get_by_text("Máquina entregada").first).to_be_visible(timeout=240000); al.screenshot(path=str(FOTOS / "3-entregada.png"), full_page=True); ok("entrega la máquina y Moodle enseña el recibo", al.locator(".assignsubmission_pupitre-receipt").count() > 0)
-        vm(mio, f"echo 'lo cambio después' > {NOTA}; sync"); z.close()
+        a(f"escritorios/{mio}/encender", {}); ok("su escritorio sigue siendo suyo", C.esperar(a, mio, "listo", 180), C.fila(mio)["estado"]); con_agente(mio, "true")      # al entregar se apaga
+        con_agente(mio, f"echo 'lo cambio después' > {NOTA}; sync"); z.close()
         a(f"escritorios/{mio}/forzar", {}); C.esperar(a, mio, "apagado")
         tarea(d); d.goto(d.url + "&action=grading"); f = d.locator("tr", has_text="Jan Serra"); z, copia = abre(d, f.get_by_role("link", name="Abrir la máquina"), "Marta Vidal")
         ok("el docente abre una copia, no la del alumno", copia != mio); C.esperar(a, copia, "listo"); r = None
