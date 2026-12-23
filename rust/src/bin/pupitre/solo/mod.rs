@@ -18,6 +18,7 @@ mod avisos;
 mod bajas;
 mod bloque;
 mod claves;
+mod configuracion_acceso;
 mod crear;
 mod cuenta;
 mod cuotas;
@@ -28,6 +29,7 @@ mod encendido;
 mod entrada;
 mod equipo;
 mod escritorios;
+mod fichas_entradas;
 mod freno;
 mod grupos;
 mod horarios;
@@ -136,7 +138,9 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
     horarios::ruta(metodo, camino)
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| ajustes_entradas::ruta(metodo, camino))
+        .or_else(|| configuracion_acceso::ruta(metodo, camino))
         .or_else(|| referencia_api::ruta(metodo, camino))
+        .or_else(|| fichas_entradas::ruta(metodo, camino))
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))
         .or_else(|| plantillas::ruta(metodo, camino))

@@ -29,6 +29,11 @@ fn ajustes_de_entradas() -> std::io::Result<()> {
 }
 
 #[test]
+fn fichas_de_entradas() -> std::io::Result<()> {
+    probar("tests/fichas_entradas.py")
+}
+
+#[test]
 fn entrada_local() -> std::io::Result<()> {
     probar("tests/entrada.py")
 }
@@ -41,6 +46,11 @@ fn mi_cuenta() -> std::io::Result<()> {
 #[test]
 fn referencia_api_y_openapi() -> std::io::Result<()> {
     probar("tests/referencia_api.py")
+}
+
+#[test]
+fn configuracion_de_acceso() -> std::io::Result<()> {
+    probar("tests/configuracion_acceso.py")
 }
 
 #[test]
