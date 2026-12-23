@@ -4,8 +4,8 @@ use super::*;
 use estancia::Estancia;
 use permisos::{Modo, Que, Viva, con, contexto, de_numero, exigir, permite};
 use russh::{
-    Channel, ChannelId, ChannelMsg, ChannelOpenFailure, Disconnect, MethodKind, MethodSet, Pty,
-    SshId,
+    Channel, ChannelId, ChannelMsg, ChannelOpenFailure, ChannelReadHalf, ChannelWriteHalf,
+    Disconnect, MethodKind, MethodSet, Pty, Sig, SshId,
     keys::{Algorithm, HashAlg, PrivateKey, PublicKey, ssh_key::LineEnding},
     server::{
         self, Auth, ChannelOpenHandle, Handle, Msg, PublicKeyOffer, Session, VerifiedPublicKey,
@@ -26,6 +26,8 @@ const POR_PERSONA: usize = 20;
 const CANALES: usize = 60;
 const SESIONES: usize = 20;
 const FALLOS: usize = 60;
+/// Órdenes, variables y demás de un canal, que esperan en memoria a que la máquina conteste. La ventana solo mide los datos.
+const PEDIDO: usize = 512 * 1024;
 const MINUTO: Duration = Duration::from_secs(60);
 const IDENTIFICARSE: Duration = Duration::from_secs(20);
 const NO_CONTESTA: &str = "El escritorio no contesta. Vuelve a probar en un momento.";
@@ -170,7 +172,7 @@ impl Puerta {
         let entrada = Entrada {
             c: c.clone(),
             puerta: self.clone(),
-            empezados: HashSet::new(),
+            canales: HashMap::new(),
         };
         let vida = async {
             let abre = server::start_stream(ajustes, cliente, entrada);
@@ -338,12 +340,17 @@ impl Conexion {
     }
 }
 
+#[derive(Default)]
+struct Pedido {
+    empezado: bool,
+    bytes: usize,
+}
 /// Lo que llega de una conexión. Solo contesta aquí lo inmediato: lo que tarda va en su propia tarea.
 struct Entrada {
     c: Arc<Conexion>,
     puerta: Arc<Puerta>,
-    /// Canales en los que ya se ha pedido algo.
-    empezados: HashSet<ChannelId>,
+    /// Lo que ha pedido cada canal.
+    canales: HashMap<ChannelId, Pedido>,
 }
 impl Entrada {
     /// (persona, clave), si esa clave es de alguien que ahora mismo puede entrar así.
@@ -376,13 +383,23 @@ impl Entrada {
         }
         r
     }
+    /// Pasarse corta la conexión.
+    fn gasta(&mut self, canal: ChannelId, n: usize) -> Result<(), russh::Error> {
+        let p = self.canales.entry(canal).or_default();
+        p.bytes += n;
+        if p.bytes > PEDIDO {
+            return Err(russh::Error::Inconsistent);
+        }
+        Ok(())
+    }
     fn empezar(
         &mut self,
         canal: ChannelId,
         vale: bool,
         s: &mut Session,
     ) -> Result<(), russh::Error> {
-        if vale && self.empezados.insert(canal) {
+        let p = self.canales.entry(canal).or_default();
+        if vale && !std::mem::replace(&mut p.empezado, true) {
             s.channel_success(canal)
         } else {
             s.channel_failure(canal)
@@ -480,41 +497,55 @@ impl server::Handler for Entrada {
         canal: ChannelId,
         _: &mut Session,
     ) -> Result<(), Self::Error> {
-        self.empezados.remove(&canal);
+        self.canales.remove(&canal);
         Ok(())
     }
 
     async fn pty_request(
         &mut self,
         canal: ChannelId,
-        _: &str,
+        tipo: &str,
         _: u32,
         _: u32,
         _: u32,
         _: u32,
-        _: &[(Pty, u32)],
+        modos: &[(Pty, u32)],
         s: &mut Session,
     ) -> Result<(), Self::Error> {
+        self.gasta(canal, tipo.len() + size_of_val(modos))?;
         s.channel_success(canal)
     }
     async fn env_request(
         &mut self,
         canal: ChannelId,
-        _: &str,
-        _: &str,
+        k: &str,
+        v: &str,
         s: &mut Session,
     ) -> Result<(), Self::Error> {
+        self.gasta(canal, k.len() + v.len())?;
         s.channel_success(canal)
+    }
+    async fn signal(
+        &mut self,
+        canal: ChannelId,
+        que: Sig,
+        _: &mut Session,
+    ) -> Result<(), Self::Error> {
+        match que {
+            Sig::Custom(t) => self.gasta(canal, t.len()),
+            _ => Ok(()),
+        }
     }
     async fn x11_request(
         &mut self,
         canal: ChannelId,
         _: bool,
-        _: &str,
-        _: &str,
+        a: &str,
+        b: &str,
         _: u32,
         s: &mut Session,
     ) -> Result<(), Self::Error> {
+        self.gasta(canal, a.len() + b.len())?;
         s.channel_failure(canal)
     }
     async fn shell_request(
@@ -527,9 +558,10 @@ impl server::Handler for Entrada {
     async fn exec_request(
         &mut self,
         canal: ChannelId,
-        _: &[u8],
+        que: &[u8],
         s: &mut Session,
     ) -> Result<(), Self::Error> {
+        self.gasta(canal, que.len())?;
         self.empezar(canal, true, s)
     }
     async fn subsystem_request(
@@ -538,6 +570,7 @@ impl server::Handler for Entrada {
         que: &str,
         s: &mut Session,
     ) -> Result<(), Self::Error> {
+        self.gasta(canal, que.len())?;
         self.empezar(canal, que == "sftp", s)
     }
 }
@@ -545,6 +578,25 @@ impl server::Handler for Entrada {
 /// Prohibido, con un texto que el programa enseña.
 fn motivo(reason: String) -> ChannelOpenFailure {
     ChannelOpenFailure::Other { code: 1, reason }
+}
+
+/// Acaba cuando ese lado cierra del todo. Quien solo deja de enviar puede seguir escuchando.
+async fn cruzar<S>(oye: &mut ChannelReadHalf, habla: &ChannelWriteHalf<S>)
+where
+    S: From<(ChannelId, ChannelMsg)> + Send + Sync + 'static,
+{
+    while let Some(m) = oye.wait().await {
+        let hecho = match m {
+            ChannelMsg::Data { data } => habla.data_bytes(data).await,
+            ChannelMsg::Eof => habla.eof().await,
+            ChannelMsg::Close => return,
+            _ => Ok(()),
+        };
+        if hecho.is_err() {
+            // El otro ya no escucha. Lo que quede por llegar de él lo dice su lado.
+            std::future::pending::<()>().await;
+        }
+    }
 }
 
 async fn tunel(
@@ -564,8 +616,13 @@ async fn tunel(
             return r.reject(ChannelOpenFailure::ConnectFailed).await;
         };
         r.accept().await;
-        let (mut a, mut b) = (canal.into_stream(), otro.into_stream());
-        let _ = tokio::io::copy_bidirectional(&mut a, &mut b).await;
+        let ((mut oye, habla), (mut oye_dentro, habla_dentro)) = (canal.split(), otro.split());
+        tokio::select! {
+            () = cruzar(&mut oye, &habla_dentro) => (),
+            () = cruzar(&mut oye_dentro, &habla) => (),
+        }
+        let _ = habla_dentro.close().await;
+        let _ = habla.close().await;
     };
     tokio::select! {
         () = c.fin.cancelled() => (),

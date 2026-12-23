@@ -535,3 +535,23 @@ fn motor_altas() -> std::io::Result<()> {
 fn almacenaje_sin_sitio() -> std::io::Result<()> {
     probar("tests/regresion_almacenaje.py")
 }
+
+#[test]
+fn regresion_entradas_web() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["web", "cabeceras"])
+}
+
+#[test]
+fn regresion_entradas_ssh() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["tuneles", "memoria"])
+}
+
+#[test]
+fn regresion_entradas_vigia() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["preguntas", "vigia"])
+}
+
+#[test]
+fn regresion_entradas_remoto() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["remoto"])
+}

@@ -8,7 +8,7 @@ use std::{
     path::PathBuf,
     sync::{
         OnceLock, Weak,
-        atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst},
     },
     time::Instant,
 };
@@ -165,6 +165,8 @@ pub(super) struct Entradas {
     turno: tokio::sync::Mutex<()>,
     /// Preguntas a la vez a las máquinas: una que no contesta no puede gastar los hilos del portal.
     preguntas: Semaphore,
+    /// Las de cada escritorio, para que uno que no contesta no gaste el sitio de los demás.
+    preguntando: Mutex<HashMap<String, usize>>,
 }
 
 fn coger<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -191,6 +193,7 @@ impl Entradas {
             vivas: Default::default(),
             turno: Default::default(),
             preguntas: Semaphore::new(12),
+            preguntando: Default::default(),
         }
     }
     fn apuntar(&self, v: &Arc<permisos::Viva>) {

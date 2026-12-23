@@ -235,6 +235,8 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 
 **Entradas, diferencias con Python.** Una respuesta con longitud y a trozos a la vez se rehace. Un 204 con cuerpo sale sin cuerpo. Las cabeceras raras se rechazan antes. Si falla un canal SSH el texto es fijo. Al apagar el portal se corta también el escritorio remoto. En Python, volver a mirar una entrada ya abierta puede sumar un intento de examen que la persona no ha hecho; en Rust solo cuenta lo que se pide.
 
+**Entradas, repaso de seguridad a medias.** Los arreglos (vigía que no se para, tope de galletas y de memoria por canal SSH, túneles que se sueltan, 60 peticiones que no se ponen a cero, preguntas por escritorio, plazo al escritorio remoto, retos `Negotiate` y destinos con «ñ») y `tests/regresion_entradas.py` están escritos, pero **sin compilar ni probar**. No unir hasta pasarlos.
+
 **Claves de API, diferencias con Python.** Cambiar la contraseña propia o ver como otra persona da 403. Salir con una clave no cierra la sesión de la cookie que llegue al lado. Sin cuerpo y con un objeto que no existe, algunas rutas dan 400 donde Python da 404.
 
 **Corregido en Python y en Rust.** Gerard lo aprobó el 23 de diciembre.
