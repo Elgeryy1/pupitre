@@ -86,6 +86,10 @@ pub trait Motor {
     }
     fn reiniciar(&mut self, uuid: &str, forzar: bool) -> Result<(), Error>;
     fn en_marcha(&self) -> BTreeSet<String>;
+    /// Deja sin cable las tarjetas de esos tipos (`network`, `udp`) y lo devuelve a las demás.
+    fn desenchufar(&mut self, _uuid: &str, _fuera: &[&str]) -> Result<(), Error> {
+        Ok(())
+    }
     /// Archivo sin formato para un medio. Se escribe seguido y se lee para reconocerlo.
     fn crudo(&mut self, _nombre: &str, _tam: i64) -> Result<(), Error> {
         Err("Este motor no guarda medios.".into())

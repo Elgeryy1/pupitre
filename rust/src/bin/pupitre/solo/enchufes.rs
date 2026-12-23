@@ -352,6 +352,9 @@ impl Drop for Turno<'_> {
         if let Err(e) = aula.intentos.guardar(bd) {
             eprintln!("No se ha podido apuntar lo intentado en un examen: {e}");
         }
+        if let Err(e) = examen::al_cambiar(bd, &mut aula.examenes) {
+            eprintln!("No se ha podido apuntar cómo está un escritorio en examen: {e}");
+        }
         entradas::cambio(&bd.0);
         if let Err(e) = conmutador.sincronizar(&bd.0) {
             eprintln!("No se ha podido preparar la configuración del conmutador: {e}");

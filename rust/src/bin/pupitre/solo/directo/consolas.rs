@@ -21,6 +21,8 @@ pub(super) struct Consola {
     pub propia: bool,
     pub suplente: bool,
     pub enlace: bool,
+    /// Con qué se abre, tal como lo nombran los límites de un examen.
+    pub visor: &'static str,
     pub deja: watch::Sender<Deja>,
     /// Por dónde va el ratón de quien manda.
     pub raton: AtomicU32,
@@ -117,7 +119,7 @@ impl Sitio {
         c: &Contexto<'_>,
         id: &str,
         dueno: i64,
-        que: &str,
+        (que, visor): (&str, &'static str),
     ) -> Result<Option<Self>, Error> {
         if c.aula.mirando(id)? >= TOPE {
             return Ok(None);
@@ -131,6 +133,7 @@ impl Sitio {
             propia,
             suplente: false,
             enlace: false,
+            visor,
             // Si deja de mandar, se le corta.
             deja: watch::channel(Deja {
                 manda: true,

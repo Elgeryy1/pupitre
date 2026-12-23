@@ -66,12 +66,13 @@ pub(super) fn parar(
     Ok(())
 }
 
-fn guardar(
+pub(super) fn guardar(
     bd: &Connection,
     m: &mut dyn Motor,
     id: &str,
     nombre: &str,
     quien: Option<i64>,
+    tipo: &str,
     ahora: f64,
 ) -> Result<(), Error> {
     let punto = clave();
@@ -84,15 +85,7 @@ fn guardar(
     bd.execute(
         "INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo,version,disco,quien)
         SELECT ?1,id,?2,?3,?4,?5,version,max(disco,disco_gb),?6 FROM escritorios WHERE id=?7",
-        params![
-            punto,
-            nombre,
-            nuevo,
-            ahora,
-            if quien.is_some() { "mano" } else { "auto" },
-            quien,
-            id
-        ],
+        params![punto, nombre, nuevo, ahora, tipo, quien, id],
     )?;
     Ok(())
 }
@@ -251,7 +244,15 @@ pub(super) fn gestionar(
                 )));
             }
             parar(bd, c.motor, id, c.ahora, false)?;
-            guardar(bd, c.motor, id, &titulo, Some(c.persona.id), c.ahora)?;
+            guardar(
+                bd,
+                c.motor,
+                id,
+                &titulo,
+                Some(c.persona.id),
+                "mano",
+                c.ahora,
+            )?;
             (
                 StatusCode::ACCEPTED,
                 format!("Guarda el punto «{titulo}» de «{nombre}» de {usuario}"),
@@ -362,7 +363,7 @@ pub(super) fn revisar(bd: &mut Escritor, m: &mut Simulado, ahora: f64) -> Result
         let id=t.query_row("SELECT id FROM (SELECT e.id,e.tocado,coalesce(e.puntos_auto,?1) cada,coalesce((SELECT max(creado) FROM puntos WHERE escritorio=e.id AND tipo<>'red'),0) ultimo
             FROM escritorios e WHERE estado='apagado' AND tocado IS NOT NULL AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=e.id AND fase<>'hecho'))
             WHERE tocado>ultimo AND ?2-ultimo>CASE cada WHEN 'dia' THEN 72000 WHEN 'semana' THEN 561600 END ORDER BY tocado LIMIT 1",params![auto,ahora],|r|r.get::<_,String>(0)).optional()?;
-        if let Some(id)=id{guardar(t,&mut copia,&id,"Automático",None,ahora)?}
+        if let Some(id)=id{guardar(t,&mut copia,&id,"Automático",None,"auto",ahora)?}
         Ok(())
     })?;
     *m = copia;

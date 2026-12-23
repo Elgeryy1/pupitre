@@ -55,6 +55,11 @@ fn abrir_pantalla(carpeta: &Path, uuid: &str, tipo: &str) -> io::Result<Option<O
     }
 }
 
+/// La pantalla normal de una máquina, para grabarla.
+pub(in crate::solo) fn pantalla_de(carpeta: &Path, uuid: &str) -> io::Result<Option<OwnedFd>> {
+    abrir_pantalla(carpeta, uuid, "")
+}
+
 /// Una conexión con la máquina, o por qué no se puede. De la pantalla basta con saber que está; de lo demás se dice qué falta.
 /// `tipo`: vacío para la pantalla normal, o con qué acaba el nombre de las otras.
 pub(super) fn abrir_grafico(

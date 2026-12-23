@@ -331,7 +331,8 @@ impl PortalSolo {
             | ["cuidado"]
             | ["asistente"]
             | ["asistente", "pupitre_mcp.py"]
-            | ["asistente", "peticiones", _] => ruta(metodo, &camino),
+            | ["asistente", "peticiones", _]
+            | ["examenes", ..] => ruta(metodo, &camino),
             _ => None,
         };
         let (rol, personal) = if let Some(q) = consulta.as_ref() {
@@ -416,6 +417,14 @@ impl PortalSolo {
             aula: &mut aula.clone(),
             equipos,
         };
-        Ok((r.ejecutar)(&mut c)?.respuesta)
+        let hecho = (r.ejecutar)(&mut c)?;
+        // Ver una grabación queda en Actividad.
+        if camino[0] == "examenes"
+            && let Some(que) = hecho.registro
+        {
+            apuntar_con_llave(&bd, ahora, "", p.id, &que, Some(&k.etiqueta()))?;
+            bd.commit()?;
+        }
+        Ok(hecho.respuesta)
     }
 }
