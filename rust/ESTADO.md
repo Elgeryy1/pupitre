@@ -280,7 +280,6 @@ Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y
 - Si alguien acaba el examen antes de hora, Python apunta que su último trozo de vídeo acabó en 1970 (`min(time.time(), self.limite())` con límite 0 en `vdi/grabacion.py`) y la siguiente limpieza lo borra, salvo que se conserve. Rust apunta la hora real. **Es un fallo de Python que pierde grabaciones.**
 - Al cortar la red, si una tarjeta falla Rust sigue con las demás. Python lo deja en la primera y las otras siguen con red hasta el siguiente repaso.
 - Con libvirt, la red se repasa cada 2 segundos aparte del reloj del examen. El motor simulado no tiene cables.
-- Con libvirt, mientras se copia el disco de un examen se espera lo que haga falta. Python se rinde a los 300 segundos.
 - Los archivos de una grabación se borran cuando la base ya está confirmada. La limpieza pasa cada 30 segundos y tras cada cambio. En Python, cada hora.
 - La descarga unida de una grabación se envía entera: no admite `Range`.
 - Al apagar el portal no se descuenta el corte a quien estaba dentro. Queda apuntado al volver a arrancar.
