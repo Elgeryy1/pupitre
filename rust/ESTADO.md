@@ -255,6 +255,10 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 - Con `VDI_WEB_NOMBRE` fijo, sin `*`, las webs de escritorios distintos comparten galletas.
 - Dos portales con la misma carpeta de copias: al arrancar uno, borra la copia que el otro tenga a medias.
 
+### Prueba con navegador · a medias
+
+`tests/navegador.py` está escrito, pero **no se ha ejecutado nunca**: se paró en la cola por orden de Gerard. No está registrado en `tests/solo.rs`, así que `cargo test` no lo lanza. Recorre la web con Chromium contra Python y Rust a la vez y compara. Para seguir: `python3 -B tests/navegador.py target/debug/pupitre ordenador`, después `movil`, y registrarlo con `#[ignore]` si falta Chromium. Necesita Playwright; usa el Chromium que haya en `~/.cache/ms-playwright`. La consola queda fuera porque noVNC no está en el árbol. No hay «dos pasos» que probar: no aparece en `vdi/` ni en `web/`.
+
 ### Rama `t/rust`
 
 Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y Moodle, y por su Gemini: windows, cuidado y asistente. Sale de `g/rust-solo` (`aed0158`) y `g/rust-claude` (`f79c880`), ya unidas aquí. Con todo lo unido se reconocen 272 de las 346 rutas. Con una dirección del portal que no vale, Python apunta la apertura en el registro y crea la ficha antes de rechazarla. Rust la rechaza antes y no apunta nada.
