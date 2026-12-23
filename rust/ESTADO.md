@@ -479,9 +479,4 @@ Falta medir el portal completo con 1, 8 y 16 escritorios reales. Estas cifras so
 
 **Terminado**, en `g/rust-mcp` (`380dbe9`): `pupitre-mcp` en `rust/asistente/`. 85 comparaciones iguales con `pupitre_mcp.py` y 0 distintas. Falta compilarlo y probarlo en Windows. Su base, `d796aa1`, no compila el portal: el paquete es aparte y se puede llevar su único commit sobre cualquier punta.
 
-**A medias**, en `g/rust-servicio` (sobre `40e0826`): instalar como servicio. **Sin compilar, sin formatear y sin ejecutar ninguna prueba.**
-
-- Escrito: `src/bin/pupitre/servicio.rs` (`VDI_PROXY`, `X-Forwarded-Proto` y negarse a simular si junto a la carpeta de datos hay `portal.conf`, con código 78), su enlace en `main.rs`, `tests/servicio_solo.py` y la entrada `como_servicio` en `tests/solo.rs`.
-- Falta: `cargo fmt`, `cargo clippy --locked -- -D warnings`, `cargo test --locked --bin pupitre servicio` y `cargo test --locked --test solo como_servicio`.
-- Falta: la unidad de systemd en `rust/instalar/`. Que use `PUPITRE_MODO=solo`, `PUPITRE_LIBVIRT=qemu:///system`, `PUPITRE_WEB` (con `ayuda` al lado), `UMask=0077`, `RestartPreventExitStatus=78` y una configuración propia que no se llame `portal.conf`. El modo solo sigue escuchando solo en bucle local, así que necesita un proxy delante.
-- Al unir con `g/relevo-arranque`: allí `main` devuelve códigos con `NoArranca`; conviene que la negativa a simular lo use en lugar de `exit(78)`.
+**Instalar como servicio** (NAS A, `g/nas-servicio`): `VDI_PROXY`, negativa a simular sobre una instalación y [la unidad de systemd](instalar/LEEME.md). Falta una orden que instale y la prueba con systemd y un proxy de verdad.

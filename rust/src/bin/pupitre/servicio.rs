@@ -11,8 +11,18 @@ pub(crate) struct Red {
 impl Red {
     fn tiene(&self, otra: IpAddr) -> bool {
         match (self.ip, otra) {
-            (IpAddr::V4(a), IpAddr::V4(b)) => (u32::from(a) ^ u32::from(b)).checked_shr(32 - self.bits).unwrap_or(0) == 0,
-            (IpAddr::V6(a), IpAddr::V6(b)) => (u128::from(a) ^ u128::from(b)).checked_shr(128 - self.bits).unwrap_or(0) == 0,
+            (IpAddr::V4(a), IpAddr::V4(b)) => {
+                (u32::from(a) ^ u32::from(b))
+                    .checked_shr(32 - self.bits)
+                    .unwrap_or(0)
+                    == 0
+            }
+            (IpAddr::V6(a), IpAddr::V6(b)) => {
+                (u128::from(a) ^ u128::from(b))
+                    .checked_shr(128 - self.bits)
+                    .unwrap_or(0)
+                    == 0
+            }
             _ => false,
         }
     }
@@ -29,7 +39,11 @@ pub(crate) fn proxys(t: &str) -> Result<Vec<Red>, String> {
             let ip: IpAddr = ip.parse().map_err(|_| mal(x))?;
             let todo = if ip.is_ipv4() { 32 } else { 128 };
             let bits = match bits {
-                Some(b) => b.parse().ok().filter(|b| *b <= todo).ok_or_else(|| mal(x))?,
+                Some(b) => b
+                    .parse()
+                    .ok()
+                    .filter(|b| *b <= todo)
+                    .ok_or_else(|| mal(x))?,
                 None => todo,
             };
             Ok(Red { ip, bits })
@@ -42,7 +56,11 @@ pub(crate) fn direccion(llega: IpAddr, h: &HeaderMap, proxys: &[Red]) -> IpAddr 
     let mut ip = llega;
     let mut antes = Vec::new();
     for v in h.get_all("x-forwarded-for") {
-        antes.extend(String::from_utf8_lossy(v.as_bytes()).split(',').map(|x| x.trim().to_string()));
+        antes.extend(
+            String::from_utf8_lossy(v.as_bytes())
+                .split(',')
+                .map(|x| x.trim().to_string()),
+        );
     }
     for otra in antes.iter().rev() {
         if !proxys.iter().any(|p| p.tiene(ip)) {
@@ -65,9 +83,17 @@ pub(crate) fn no_simular(base: &Path) {
     if std::env::var_os("PUPITRE_LIBVIRT").is_some_and(|v| !v.is_empty()) {
         return;
     }
-    let Ok(base) = std::path::absolute(base) else { return };
-    if base.parent().and_then(Path::parent).is_some_and(|d| d.join("portal.conf").exists()) {
-        eprintln!("Estos datos son de un Pupitre instalado y no se pueden abrir con el motor simulado. Pon PUPITRE_LIBVIRT=qemu:///system.");
+    let Ok(base) = std::path::absolute(base) else {
+        return;
+    };
+    if base
+        .parent()
+        .and_then(Path::parent)
+        .is_some_and(|d| d.join("portal.conf").exists())
+    {
+        eprintln!(
+            "Estos datos son de un Pupitre instalado y no se pueden abrir con el motor simulado. Pon PUPITRE_LIBVIRT=qemu:///system."
+        );
         // Reintentarlo no lo arregla: la unidad de systemd no insiste con este código.
         std::process::exit(78);
     }
@@ -99,7 +125,11 @@ mod pruebas {
             ("fd00::2", &["2001:db8::1"], "2001:db8::1"),
             ("11.0.0.1", &["1.2.3.4"], "11.0.0.1"),
         ] {
-            assert_eq!(direccion(llega.parse().unwrap(), &cabeceras(xff), &p), sale.parse::<IpAddr>().unwrap(), "{llega} {xff:?}");
+            assert_eq!(
+                direccion(llega.parse().unwrap(), &cabeceras(xff), &p),
+                sale.parse::<IpAddr>().unwrap(),
+                "{llega} {xff:?}"
+            );
         }
         assert!(proxys("").unwrap().is_empty());
         for mal in ["nada", "1.2.3.4/33", "::/129", "1.2.3.4/"] {
