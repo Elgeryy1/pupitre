@@ -29,6 +29,11 @@ fn entrada_local() -> std::io::Result<()> {
 }
 
 #[test]
+fn mi_cuenta() -> std::io::Result<()> {
+    probar("tests/cuenta_solo.py")
+}
+
+#[test]
 fn cuentas_y_contrasenas() -> std::io::Result<()> {
     probar("tests/personas.py")
 }

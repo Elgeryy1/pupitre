@@ -65,6 +65,8 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Páginas de entradas.** Rust sirve `/ver` y `/rdp` desde los mismos archivos que Python. La política de RDP admite WebAssembly y conexiones `data:` solo en esa página. [Paridad HTTP](tests/paginas_entradas.py) con GET, HEAD, rangos, caché y método denegado. Quedan los servicios que conectan con los escritorios.
 
+**Mi cuenta.** `GET /api/acceso/cuenta` muestra el correo, la confirmación pendiente y los proveedores vinculados o disponibles. [La comparación](tests/cuenta_solo.py) cubre los cuatro roles, la falta de sesión, el cambio de contraseña exigido y el acceso previo a aceptar condiciones. El modo solo aún indica que no envía correo y deja vacío el plazo.
+
 **Verificación local de discos.** Desde `rust/`, con Python de `~/vdi/venv` y Rust 1.93.1, pasan `cargo fmt --check`, `cargo clippy --locked -- -D warnings`, las 18 pruebas de `cargo test --locked --test solo` y las 87 de `cargo test --locked`. Tras `cargo build --locked --bin pupitre`, pasan los cuatro ensayos de `PUPITRE_BIN=target/debug/pupitre cargo test --locked --bin pupitre _kvm -- --ignored --test-threads=1`. Requieren QEMU, KVM, qemu-img y qemu-io.
 
 **Pendiente de prueba real.** El portal experimental usa el motor simulado en bucle local. La instalación habitual sigue en Python. Falta integrar libvirt y un invitado con agente para liberar espacio de verdad. El adaptador KVM devuelve que el invitado no ha respondido. Trabajar solo con copias marcadas por las pruebas. Restaurar sustituye el disco de la copia y las bajas pueden retirar sus datos.
@@ -122,11 +124,11 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 97 y las otras 249 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 98 y las otras 248 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
-| acceso | 11 | 41 |
+| acceso | 12 | 40 |
 | almacenaje | 19 | 20 |
 | asistente | 0 | 8 |
 | clase | 2 | 21 |

@@ -223,6 +223,25 @@ pub(super) fn identificar(
     Ok(Ok(c))
 }
 
+pub(super) fn identificar_sin_cambio(
+    bd: &Connection,
+    huella: &str,
+    ahora: f64,
+    personal: bool,
+) -> Result<Result<Cuenta, Respuesta>, Error> {
+    let c = match identificar(bd, huella, ahora, personal)? {
+        Ok(c) => c,
+        Err(r) => return Ok(Err(r)),
+    };
+    if c.cambiar {
+        return Ok(Err(error(
+            StatusCode::FORBIDDEN,
+            "Cambia antes tu contraseña.",
+        )));
+    }
+    Ok(Ok(c))
+}
+
 pub(super) fn autorizar(
     bd: &Connection,
     huella: &str,
@@ -231,18 +250,12 @@ pub(super) fn autorizar(
     previa: bool,
     personal: bool,
 ) -> Result<Result<(Cuenta, bool), Option<Respuesta>>, Error> {
-    let c = match identificar(bd, huella, ahora, personal)? {
+    let c = match identificar_sin_cambio(bd, huella, ahora, personal)? {
         Ok(c) => c,
         Err(r) => return Ok(Err(Some(r))),
     };
     let p = &c.persona;
     let revisar = !c.suplente && p.rol != Rol::Admin;
-    if c.cambiar {
-        return Ok(Err(Some(error(
-            StatusCode::FORBIDDEN,
-            "Cambia antes tu contraseña.",
-        ))));
-    }
     let mut falta = false;
     if revisar || previa && p.rol != Rol::Admin {
         let Some(pendiente) = pendiente(bd, &c, ahora)? else {

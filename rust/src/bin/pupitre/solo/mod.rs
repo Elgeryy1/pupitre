@@ -16,6 +16,7 @@ mod bajas;
 mod bloque;
 mod claves;
 mod crear;
+mod cuenta;
 mod cuotas;
 mod despedir;
 mod discos;
@@ -114,6 +115,12 @@ impl Ruta {
 }
 
 fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
+    if matches!(
+        (metodo, camino),
+        (&Method::GET | &Method::HEAD, ["acceso", "cuenta"])
+    ) {
+        return Some(Ruta::nueva(Rol::Alumno, cuenta::ver));
+    }
     festivos::ruta(metodo, camino)
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| personas::ruta(metodo, camino))
@@ -459,11 +466,17 @@ impl PortalSolo {
             let mut rechazo = None;
             let resultado = estado.bd.a_la_vez(|bd| {
                 let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
-                let cuenta =
+                let cuenta = if camino == ["acceso", "cuenta"] {
+                    match sesion::identificar_sin_cambio(bd, &huella, ahora, false)? {
+                        Ok(c) => c,
+                        Err(r) => return Ok(r),
+                    }
+                } else {
                     match sesion::autorizar(bd, &huella, ahora, ruta.rol, previa, ruta.personal)? {
                         Ok((c, _)) => c,
                         Err(r) => return Ok(r.unwrap_or_else(pendiente)),
-                    };
+                    }
+                };
                 let Some(datos) = datos else {
                     return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
                 };
