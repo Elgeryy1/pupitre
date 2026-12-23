@@ -269,17 +269,22 @@ fn pieza(c: &Contexto<'_>, x: &Value) -> Res<Pieza> {
 }
 
 // Quién tiene y a quién le falta
-fn gente(bd: &Connection, id: &str) -> Res<Vec<Alguien>> {
+
+/// A quién va dirigido, según el despliegue `x.despliegue`.
+pub(super) fn sql_gente(donde: &str) -> String {
     // Estar en un grupo secundario cuenta igual que en el principal.
-    let sql = format!(
-        "SELECT DISTINCT p.id,p.nombre,p.grupo FROM despliegue_para x JOIN personas p ON p.activa=1 AND
+    format!(
+        "SELECT DISTINCT p.id,p.nombre,p.grupo,p.usuario,x.despliegue FROM despliegue_para x JOIN personas p ON p.activa=1 AND
         (x.con='persona' AND CAST(p.id AS TEXT)=x.valor OR x.con='grupo' AND p.rol='alumno' AND {})
         WHERE NOT EXISTS(SELECT 1 FROM despliegue_para s WHERE s.despliegue=x.despliegue AND s.con='sin' AND s.valor=CAST(p.id AS TEXT))
-        AND x.despliegue=? ORDER BY p.grupo,p.nombre",
+        AND x.despliegue {donde} ORDER BY p.grupo,p.nombre",
         en_grupo("x.valor", "p")
-    );
+    )
+}
+
+fn gente(bd: &Connection, id: &str) -> Res<Vec<Alguien>> {
     let lista = bd
-        .prepare(&sql)?
+        .prepare(&sql_gente("=?"))?
         .query_map([id], |r| {
             Ok(Alguien {
                 id: r.get(0)?,
@@ -1052,15 +1057,17 @@ fn quitar_pieza(c: &mut Contexto<'_>, x: &Despliegue, _: &str) -> Hecho {
     bien(format!("quita «{}» a cada persona", z.nombre))
 }
 
+/// Si el portal admite enlaces directos.
+pub(super) fn con_enlaces(bd: &Connection) -> Result<bool, Error> {
+    let visores = sesion::ajuste(bd, "visores")?;
+    Ok(visores.get("enlaces").is_none_or(|v| !vacio(v)))
+}
+
 /// Un enlace nuevo por escritorio. Con «nuevos», solo a los que no tienen uno en vigor.
 /// Se guarda la huella: la ficha no se puede volver a leer.
 fn enlaces(c: &mut Contexto<'_>, x: &Despliegue, _: &str) -> Hecho {
     let (d, bd) = (c.datos, c.bd);
-    if vacio(
-        sesion::ajuste(bd, "visores")?
-            .get("enlaces")
-            .unwrap_or(&json!(true)),
-    ) {
+    if !con_enlaces(bd)? {
         return no(
             StatusCode::NOT_IMPLEMENTED,
             "Este portal no tiene enlaces directos.",

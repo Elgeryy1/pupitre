@@ -6,7 +6,10 @@ use pupitre::permisos::valor;
 use recursos::{Fallo, Res, conflicto, resolver};
 use rusqlite::{OptionalExtension, params_from_iter};
 use sesion::consultas::filas;
-use std::{collections::HashMap, time::Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Instant,
+};
 use tokio::sync::watch;
 
 mod canales;
@@ -21,11 +24,12 @@ const AUSENTE: Duration = Duration::from_secs(100);
 const MANDO: Duration = Duration::from_secs(20);
 
 #[derive(Clone)]
-struct Puesto {
-    id: String,
-    persona: i64,
-    de: String,
-    ambito: Ambito,
+pub(super) struct Puesto {
+    pub id: String,
+    pub persona: i64,
+    pub de: String,
+    pub ambito: Ambito,
+    pub desde: f64,
 }
 impl Puesto {
     fn nuevo(c: &Contexto<'_>, ambito: Ambito) -> Result<Self, Error> {
@@ -34,18 +38,19 @@ impl Puesto {
             persona: c.persona.id,
             de: nombre(c.bd, c.persona.id)?,
             ambito,
+            desde: c.ahora,
         })
     }
 }
 #[derive(Clone)]
-struct Muestra {
-    puesto: Puesto,
-    escritorio: String,
-    titular: String,
-    ajena: bool,
+pub(super) struct Muestra {
+    pub puesto: Puesto,
+    pub escritorio: String,
+    pub titular: String,
+    pub ajena: bool,
 }
 impl Muestra {
-    fn json(&self) -> Value {
+    pub fn json(&self) -> Value {
         json!({"escritorio":self.escritorio,"de":self.puesto.de,"titular":self.titular,"ajena":self.ajena})
     }
 }
@@ -65,8 +70,8 @@ type Mirones = Arc<Mutex<Vec<Arc<Dentro>>>>;
 #[derive(Clone)]
 pub struct Aula {
     vistos: HashMap<i64, Instant>,
-    bloqueos: Vec<Puesto>,
-    muestras: Vec<Muestra>,
+    pub(super) bloqueos: Vec<Puesto>,
+    pub(super) muestras: Vec<Muestra>,
     modos: HashMap<(i64, String), Instant>,
     mirones: Mirones,
     pulso: Arc<watch::Sender<()>>,
@@ -146,7 +151,11 @@ impl Aula {
     }
 
     /// La pantalla que se está enseñando a esa persona, si alguna.
-    fn muestra_de(&self, bd: &Connection, p: &Persona) -> Result<Option<&Muestra>, Error> {
+    pub(super) fn muestra_de(
+        &self,
+        bd: &Connection,
+        p: &Persona,
+    ) -> Result<Option<&Muestra>, Error> {
         if p.rol != Rol::Alumno {
             return Ok(None);
         }
@@ -156,6 +165,20 @@ impl Aula {
             }
         }
         Ok(None)
+    }
+
+    /// Esa persona sigue ahí: conserva lo que haya parado o esté enseñando. No se guarda en la base.
+    pub(super) fn visto(&mut self, persona: i64) {
+        self.vistos.insert(persona, Instant::now());
+    }
+
+    /// Los escritorios con alguien dentro.
+    pub(super) fn mirados(&self) -> Result<HashSet<String>, Error> {
+        let l = self
+            .mirones
+            .lock()
+            .map_err(|_| "Fallo al mirar quién está.")?;
+        Ok(l.iter().map(|x| x.escritorio.clone()).collect())
     }
 
     fn cuantas(&self, id: &str, persona: i64) -> Result<usize, Error> {
@@ -182,8 +205,8 @@ impl Aula {
         })
     }
 
-    /// `[{nombre, modo}]` de quienes están dentro, sin repetir personas.
-    fn quien_mira(&self, id: &str, menos: i64) -> Result<Value, Error> {
+    /// `[{nombre, modo}]` de quienes están dentro, sin repetir personas ni contar a `menos` (0: a todas).
+    pub(super) fn quien_mira(&self, id: &str, menos: i64) -> Result<Value, Error> {
         let l = self
             .mirones
             .lock()
@@ -260,17 +283,12 @@ impl Aula {
         res["bloqueo"] = self
             .bloqueo_de(bd, p, id)?
             .map_or(Value::Null, |b| json!({"de":b.de}));
-        res["mensajes"] = filas(
-            bd,
-            "SELECT id,de,texto,cuando FROM mensajes WHERE persona=? AND leido IS NULL ORDER BY id DESC LIMIT 10",
-            [p.id],
-        )?
-        .into();
+        res["mensajes"] = mensajes_de(bd, p.id)?.into();
         res["muestra"] = self
             .muestra_de(bd, p)?
             .filter(|m| m.escritorio != id)
             .map_or(Value::Null, Muestra::json);
-        res["tareas"] = tareas_de(bd, p.id, id)?.into();
+        res["tareas"] = tareas_de(bd, p.id, Some(id))?.into();
         res["recogiendo"] = bd
             .query_row(
                 "SELECT t.titulo FROM tarea_para x JOIN tareas t ON t.id=x.tarea WHERE x.escritorio=? AND x.entrega='copiando' LIMIT 1",
@@ -333,13 +351,25 @@ impl Aula {
     }
 }
 
-/// Las del alumnado en ese escritorio, con lo que falta por entregar primero.
-fn tareas_de(bd: &Connection, persona: i64, escritorio: &str) -> Result<Vec<Value>, Error> {
+pub(super) fn mensajes_de(bd: &Connection, persona: i64) -> Result<Vec<Value>, Error> {
+    filas(
+        bd,
+        "SELECT id,de,texto,cuando FROM mensajes WHERE persona=? AND leido IS NULL ORDER BY id DESC LIMIT 10",
+        [persona],
+    )
+}
+
+/// Las del alumnado, todas o las de un escritorio, con lo que falta por entregar primero.
+pub(super) fn tareas_de(
+    bd: &Connection,
+    persona: i64,
+    escritorio: Option<&str>,
+) -> Result<Vec<Value>, Error> {
     let mut l = filas(
         bd,
         "SELECT t.id,t.titulo,t.detalle,t.carpeta,t.limite,t.recoge,t.creado,q.nombre de,x.escritorio,x.reparto,x.entrega,x.entrega_aviso,x.entrega_cuando,x.entrega_por,x.n
         FROM tarea_para x JOIN tareas t ON t.id=x.tarea LEFT JOIN personas q ON q.id=t.autor
-        WHERE x.persona=? AND t.estado='activa' AND x.reparto<>'sin' AND x.escritorio=? ORDER BY t.creado DESC LIMIT 50",
+        WHERE x.persona=?1 AND t.estado='activa' AND x.reparto<>'sin' AND (?2 IS NULL OR x.escritorio=?2) ORDER BY t.creado DESC LIMIT 50",
         params![persona, escritorio],
     )?;
     let hecha = |x: &Value| recursos::vacio(&x["recoge"]) || x["entrega"] == "hecho";
@@ -401,7 +431,7 @@ fn bloquear(c: &mut Contexto<'_>) -> Res<Cambio> {
     );
     let nuevo = Puesto::nuevo(c, ambito)?;
     c.aula.bloqueos.push(nuevo);
-    c.aula.vistos.insert(yo, Instant::now());
+    c.aula.visto(yo);
     c.aula.cambio();
     hecho(Some(registro))
 }
@@ -412,7 +442,7 @@ fn mio<'a>(c: &Contexto<'_>, mut lista: impl Iterator<Item = &'a Puesto>) -> Res
         return Ok(None);
     };
     if x.persona != c.persona.id {
-        x.ambito.gobierna(c)?;
+        x.ambito.gobierna(c.bd, c.persona)?;
     }
     Ok(Some(x.clone()))
 }
@@ -443,7 +473,7 @@ fn mostrar(c: &mut Contexto<'_>) -> Res<Cambio> {
         .muestras
         .retain(|m| m.puesto.ambito.valor != nueva.puesto.ambito.valor);
     c.aula.muestras.push(nueva);
-    c.aula.vistos.insert(c.persona.id, Instant::now());
+    c.aula.visto(c.persona.id);
     c.aula.cambio();
     hecho(Some(registro))
 }

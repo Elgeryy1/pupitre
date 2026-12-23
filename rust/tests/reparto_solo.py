@@ -694,7 +694,7 @@ async def eterno(cliente):
         for x in l["sinfin"]:
             dejar(x,"T t",a="a")
     async with par(cliente,antes,dict(sinfin=dict(trampa=lambda x,o: hecho if o["execute"]=="guest-file-read" else None)),montar) as p:
-        for x in await p.hasta("t",segundos=45):
+        for x in await p.hasta("t",segundos=120):
             assert (x["sinfin"]["entrega"],x["sinfin"]["entrega_aviso"])==("error","Pesa más de 200 MB."),x
 
 

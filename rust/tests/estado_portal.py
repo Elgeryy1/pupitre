@@ -101,6 +101,12 @@ async def principal():
                     assert await pedir(original, rol, "HEAD") == await pedir(base, rol, "HEAD")
                     x = rs[2]
                     assert {"escritorios", "plantillas", "medios", "sistemas", "rams", "cpus", "entradas", "papelera", "avisos"} <= x.keys()
+                    # Lo de clase, recursos y almacenaje. Cómo cambia con cada orden está en estado_partes.py.
+                    assert {"tareas", "reservables", "recados", "redes_usables"} <= x.keys()
+                    assert all({"redes", "recursos", "fin"} <= e.keys() for e in x["escritorios"])
+                    de_docente, de_alumno = {"despliegues", "enlaces", "ayudas", "bloqueos", "muestras"}, {"mensajes", "muestra"}
+                    assert x.keys() & (de_docente | de_alumno) == (de_alumno if rol == "alumno" else de_docente)
+                    assert ("copias" in x) == (rol == "admin")
                     assert [aviso["id"] for aviso in x["avisos"]] == ([3, 2] if rol == "alumno" else [3, 1])
                     assert "sin-plantilla" not in {t["id"] for t in x["plantillas"]}
                     assert not any({"uuid", "volumen", "disco2", "nvram"} & e.keys() for e in x["escritorios"])
@@ -115,7 +121,7 @@ async def principal():
                         assert medio["id"] == "publico" and not medio["mio"] and "archivo" not in medio
                     else:
                         assert {"personas", "categorias", "docencia", "grupos", "recursos"} <= x.keys()
-                        assert x["recursos"]["ram_uso"] == 1024 and "disco_libre" not in x["recursos"]
+                        assert x["recursos"]["ram_uso"] == 1024 and x["recursos"]["disco_libre"] == py[2]["recursos"]["disco_libre"] > 0
                         assert not any({"clave", "correo"} & p.keys() for p in x["personas"])
                         assert {"alumno", "oculto", "vecino", "docente"} <= ids
                         assert ("ajeno" in ids) == (rol == "admin")

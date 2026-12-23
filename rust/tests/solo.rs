@@ -392,3 +392,8 @@ fn cambiar_correo_propio() -> std::io::Result<()> {
 fn reparto_y_recogida() -> std::io::Result<()> {
     probar("tests/reparto_solo.py")
 }
+
+#[test]
+fn partes_del_estado() -> std::io::Result<()> {
+    probar("tests/estado_partes.py")
+}

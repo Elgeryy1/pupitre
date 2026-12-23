@@ -208,7 +208,7 @@ fn hora() -> Res<f64> {
     let t = SystemTime::now().duration_since(UNIX_EPOCH);
     Ok(t.map_err(|e| Fallo::Interno(e.into()))?.as_secs_f64())
 }
-fn ajustes(bd: &Connection) -> Result<Value, Error> {
+pub(super) fn ajustes(bd: &Connection) -> Result<Value, Error> {
     let mut aj =
         json!({"carpeta":"","activa":false,"cada":"dia","dia":0,"hora":"03:00","conservar":7});
     if let (Some(o), Value::Object(propios)) = (aj.as_object_mut(), ajuste(bd, "copias")?) {
@@ -257,6 +257,9 @@ impl Copias {
             bd.a_la_vez(|t| apuntar_fallo(t, "Se cortó al cerrarse el portal.", ahora))?;
         }
         Ok(c)
+    }
+    pub(super) fn trabajando(&self) -> bool {
+        tomar(&self.trabajo).is_some()
     }
     fn por_defecto(&self) -> PathBuf {
         if let Some(c) = std::env::var_os("VDI_COPIAS").filter(|c| !c.is_empty()) {

@@ -6,6 +6,13 @@ pub(crate) fn gobierna(bd: &Connection, p: &Persona, id: &str) -> Result<Option<
     gobierna_como(bd, p, id, false)
 }
 
+/// Si el rol ?1 de la categoría ?2 con el número ?3 gobierna el despliegue `d`. ?4 es `principal`.
+pub(crate) const GOBIERNA: &str = "(?1='admin' OR
+        (?1='gestor' AND d.categoria=?2 AND NOT EXISTS(
+            SELECT 1 FROM escritorios e JOIN personas q ON q.id=e.dueno WHERE e.despliegue=d.id AND q.categoria<>?2))
+        OR (?1<>'alumno' AND (coalesce(d.dueno=?3,0) OR NOT ?4 AND EXISTS(
+            SELECT 1 FROM codocentes WHERE despliegue=d.id AND persona=?3))))";
+
 /// `principal`: borrar, cambiar de dueño y elegir codocentes. Los codocentes no pueden.
 pub(crate) fn gobierna_como(
     bd: &Connection,
@@ -13,12 +20,13 @@ pub(crate) fn gobierna_como(
     id: &str,
     principal: bool,
 ) -> Result<Option<bool>, Error> {
-    Ok(bd.query_row("SELECT ?1='admin' OR
-        (?1='gestor' AND categoria=?2 AND NOT EXISTS(
-            SELECT 1 FROM escritorios e JOIN personas q ON q.id=e.dueno WHERE e.despliegue=d.id AND q.categoria<>?2))
-        OR (?1<>'alumno' AND (coalesce(dueno=?3,0) OR NOT ?5 AND EXISTS(
-            SELECT 1 FROM codocentes WHERE despliegue=d.id AND persona=?3)))
-        FROM despliegues d WHERE id=?4",params![p.rol.nombre(),p.categoria,p.id,id,principal],|r|r.get(0)).optional()?)
+    Ok(bd
+        .query_row(
+            &format!("SELECT {GOBIERNA} FROM despliegues d WHERE d.id=?5"),
+            params![p.rol.nombre(), p.categoria, p.id, principal, id],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 pub(super) fn tarea(bd: &Connection, p: &Persona, id: &str) -> Result<Respuesta, Error> {

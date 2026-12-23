@@ -46,6 +46,7 @@ mod enviar_recuperacion;
 mod equipo;
 mod escritorios;
 mod espacio;
+mod estado_partes;
 mod estado_portal;
 mod fichas_entradas;
 mod freno;
@@ -99,6 +100,7 @@ struct Estado {
     motor: Simulado,
     equipos: Equipos,
     aula: directo::Aula,
+    finales: estado_partes::Finales,
     insistir: pupitre::horarios::Insistir,
     freno: freno::Freno,
     preguntando: std::collections::HashSet<i64>,
@@ -586,6 +588,7 @@ impl PortalSolo {
                 motor,
                 equipos,
                 aula: Default::default(),
+                finales: Default::default(),
                 insistir: Default::default(),
                 instalacion,
                 conmutador,
@@ -964,18 +967,23 @@ impl PortalSolo {
             let temporales = (0..cantidad)
                 .map(|_| personas::Temporal::nueva())
                 .collect::<Result<Vec<_>, _>>()?;
+            let copiando = estado_web && portal.copias.trabajando();
             if lectura && uri.path() == "/api/redes" {
                 portal.estado()?.conmutador.contar();
                 std::thread::sleep(Duration::from_millis(50)); // lo que tarda en contestar
             }
             let mut estado = portal.estado()?;
             if estado_web {
-                let bd = estado.bd.0.transaction()?;
+                let (bd, partes) = estado.partes(copiando)?;
                 let ahora = entrada::ahora()?;
-                return match portal.autorizar(&bd, &huella, ahora, Rol::Alumno, false, false)? {
-                    Ok((c, _)) => estado_portal::ver(&bd, &c.persona),
-                    Err(r) => Ok(r.unwrap_or_else(pendiente)),
-                };
+                let datos =
+                    match portal.autorizar(&bd, &huella, ahora, Rol::Alumno, false, false)? {
+                        Ok((c, _)) => estado_portal::ver(&bd, &c.persona, partes)?,
+                        Err(r) => return Ok(r.unwrap_or_else(pendiente)),
+                    };
+                drop(bd);
+                drop(estado); // pasarlo a texto no necesita la base
+                return Ok(sesion::json_respuesta(StatusCode::OK, datos));
             }
             if let Some(q) = consulta {
                 return Ok(sesion::consultar(

@@ -234,6 +234,7 @@ impl PortalSolo {
     ) -> Result<Respuesta, Error> {
         use sesion::consultas::{self, Consulta};
 
+        let copiando = self.copias.trabajando();
         let mut estado = self.estado()?;
         let ahora = entrada::ahora()?;
         let titular = estado.bd.a_la_vez(|bd| resolver(bd, ficha, ahora))?;
@@ -303,6 +304,11 @@ impl PortalSolo {
         }
         let k = titular.ok_or("Falta la persona autorizada.")?;
         let p = &k.persona;
+        if camino == ["estado"] {
+            let (bd, partes) = estado.partes(copiando)?;
+            let datos = estado_portal::ver(&bd, p, partes)?;
+            return Ok(sesion::json_respuesta(StatusCode::OK, datos));
+        }
         let Estado {
             bd,
             motor,
@@ -320,14 +326,10 @@ impl PortalSolo {
             }
             return sesion::consultar_persona(&bd, p, k.pendiente(&bd)?, ahora, q);
         }
-        match camino.as_slice() {
-            ["estado"] => return estado_portal::ver(&bd, p),
-            ["acceso", "rutas" | "openapi.json"] => {
-                return referencia_api::consultar(&bd, p, camino[1] == "rutas", |permiso| {
-                    Permiso::de(permiso).is_some_and(|minimo| k.permiso >= minimo)
-                });
-            }
-            _ => {}
+        if let ["acceso", "rutas" | "openapi.json"] = camino.as_slice() {
+            return referencia_api::consultar(&bd, p, camino[1] == "rutas", |permiso| {
+                Permiso::de(permiso).is_some_and(|minimo| k.permiso >= minimo)
+            });
         }
         let r = cambio.ok_or("Falta la consulta autorizada.")?;
         let mut motor = motor.clone();

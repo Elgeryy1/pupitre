@@ -128,11 +128,11 @@ pub(super) fn es_suyo(c: &Contexto<'_>, id: &str) -> Result<bool, Error> {
 }
 
 /// Un despliegue que gobierna y no se está eliminando: su nombre.
-pub(super) fn el_despliegue(c: &Contexto<'_>, id: &str) -> Res<String> {
-    if gobierna(c.bd, c.persona, id)? != Some(true) {
+pub(super) fn el_despliegue(bd: &Connection, p: &Persona, id: &str) -> Res<String> {
+    if gobierna(bd, p, id)? != Some(true) {
         return falta("Ese despliegue no existe.");
     }
-    let (nombre, borrando): (String, bool) = c.bd.query_row(
+    let (nombre, borrando): (String, bool) = bd.query_row(
         "SELECT nombre,borrando FROM despliegues WHERE id=?",
         [id],
         |f| Ok((f.get(0)?, f.get(1)?)),
@@ -145,7 +145,7 @@ pub(super) fn el_despliegue(c: &Contexto<'_>, id: &str) -> Res<String> {
 
 #[derive(Clone)]
 pub(super) struct Ambito {
-    despliegue: bool,
+    pub despliegue: bool,
     pub valor: String,
     pub nombre: String,
     /// Quien lo eligió: en un grupo decide a quién se llega.
@@ -153,14 +153,14 @@ pub(super) struct Ambito {
 }
 impl Ambito {
     pub fn leer(c: &Contexto<'_>, x: &Value) -> Res<Self> {
+        Self::elegir(c.bd, c.persona, x)
+    }
+    fn elegir(bd: &Connection, p: &Persona, x: &Value) -> Res<Self> {
         let valor = valor(x.get("valor"));
         let despliegue = x["tipo"] == "despliegue";
         let nombre = if despliegue {
-            el_despliegue(c, &valor)?
-        } else if x["tipo"] == "grupo"
-            && !valor.ends_with('/')
-            && c.persona.lleva_grupo(c.bd, &valor)?
-        {
+            el_despliegue(bd, p, &valor)?
+        } else if x["tipo"] == "grupo" && !valor.ends_with('/') && p.lleva_grupo(bd, &valor)? {
             valor.split_once('/').map_or("", |x| x.1).to_owned()
         } else {
             return mal("Elige un grupo o un despliegue.");
@@ -169,16 +169,18 @@ impl Ambito {
             despliegue,
             valor,
             nombre,
-            de: c.persona.id,
+            de: p.id,
         })
     }
-    pub fn gobierna(&self, c: &Contexto<'_>) -> Res<()> {
-        let tipo = if self.despliegue {
+    pub fn tipo(&self) -> &'static str {
+        if self.despliegue {
             "despliegue"
         } else {
             "grupo"
-        };
-        Self::leer(c, &json!({"tipo":tipo,"valor":self.valor})).map(|_| ())
+        }
+    }
+    pub fn gobierna(&self, bd: &Connection, p: &Persona) -> Res<()> {
+        Self::elegir(bd, p, &json!({"tipo":self.tipo(),"valor":self.valor})).map(|_| ())
     }
     /// Condición sobre «e» y «p». De un grupo, también quien lo tiene como adicional si quien pregunta llega a esa persona.
     pub fn dentro(&self, p: Option<&Persona>) -> (String, Vec<Dato>) {

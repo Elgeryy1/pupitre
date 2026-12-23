@@ -1,4 +1,4 @@
-//! Lo que no se ve por HTTP: `GET /api/estado`, que da los números para soltar, aún no está en `solo`.
+//! Lo que no se ve por HTTP, o tardaría minutos en verse.
 use super::*;
 
 const BASE: &str = "
@@ -225,5 +225,83 @@ fn quien_esta_dentro() -> Result<(), Error> {
     assert_eq!(b.aula.quien_mira("l", 4)?, json!([]));
     assert_eq!(b.situacion(4, "e", 4)?["recogiendo"], "Memoria");
     assert_eq!(b.situacion(5, "l", 5)?["recogiendo"], Value::Null);
+    Ok(())
+}
+
+/// Lo que lee `GET /api/estado` de las demás partes.
+const PARTES: &str = "
+ALTER TABLE personas ADD activa INTEGER DEFAULT 1;
+ALTER TABLE despliegues ADD detalle TEXT;
+ALTER TABLE despliegues ADD restaurable INTEGER;
+ALTER TABLE despliegues ADD creado REAL;
+ALTER TABLE tareas ADD despliegue TEXT;
+ALTER TABLE tarea_para ADD lote TEXT;
+CREATE TABLE tarea_archivos(tarea TEXT);
+CREATE TABLE plantillas(id TEXT,nombre TEXT);
+CREATE TABLE ajustes(clave TEXT,valor TEXT);
+CREATE TABLE compartido(tipo TEXT,objeto TEXT,con TEXT,valor TEXT);
+CREATE TABLE despliegue_piezas(id TEXT,despliegue TEXT,nombre TEXT,plantilla TEXT,ram INTEGER,cpu INTEGER,red TEXT,creado REAL);
+CREATE TABLE despliegue_para(despliegue TEXT,con TEXT,valor TEXT);
+CREATE TABLE redes(id INTEGER,nombre TEXT,clase TEXT,dueno INTEGER);
+CREATE TABLE tarjetas(escritorio TEXT,red INTEGER,orden INTEGER);
+CREATE TABLE recursos(id TEXT,nombre TEXT,activo INTEGER,obligatoria INTEGER,creado REAL);
+CREATE TABLE usa(escritorio TEXT,recurso TEXT,hasta REAL);
+CREATE TABLE recados(id INTEGER,persona INTEGER,texto TEXT);
+CREATE TABLE reservas(id INTEGER,recurso TEXT,persona INTEGER,ambito TEXT,objeto TEXT,inicio REAL,fin REAL,unidades INTEGER,sitio INTEGER);
+CREATE TABLE horarios(id INTEGER,activo INTEGER);";
+
+impl Banco {
+    fn estado(&mut self, quien: i64) -> Result<Value, Error> {
+        let p = self.persona(quien)?;
+        let mut res = json!({"escritorios":[],"recursos":{}});
+        let partes = estado_partes::Partes {
+            aula: &mut self.aula,
+            finales: &mut Default::default(),
+            motor: &self.motor,
+            copiando: false,
+        };
+        partes.poner(&self.bd.0, &p, &mut res)?;
+        Ok(res)
+    }
+}
+
+#[test]
+fn pedir_el_estado_conserva_la_clase_parada() -> Result<(), Error> {
+    let mut b = Banco::nuevo()?;
+    b.bd.0.execute_batch(PARTES)?;
+    b.pide(3, "bloquear", grupo())?;
+    b.pide(3, "mostrar", grupo())?;
+    let escrito = |b: &Banco| -> Result<i64, Error> {
+        Ok(b.bd
+            .0
+            .query_row("SELECT total_changes()", [], |f| f.get(0))?)
+    };
+    let antes = escrito(&b)?;
+    // Lleva rato sin decir nada y no tiene ningún canal abierto.
+    let hace = |s| Instant::now().checked_sub(Duration::from_secs(s));
+    for _ in 0..3 {
+        b.aula
+            .vistos
+            .insert(3, hace(95).ok_or("Falta tiempo en marcha.")?);
+        let e = b.estado(3)?;
+        assert_eq!(
+            (&e["bloqueos"][0]["de"], &e["muestras"][0]["escritorio"]),
+            (&json!("Doc"), &json!("e"))
+        );
+        let luego = Instant::now() + Duration::from_secs(95);
+        revisar(&mut b.bd, &mut b.aula, luego)?;
+        assert_eq!((b.aula.bloqueos.len(), b.aula.muestras.len()), (1, 1));
+    }
+    assert_eq!(escrito(&b)?, antes);
+    // Que lo pida otra persona no cuenta. Codo ni lo ve, porque no lleva el grupo.
+    let luego = Instant::now() + Duration::from_secs(101);
+    for (quien, n) in [(9, 1), (7, 0), (1, 1)] {
+        let e = b.estado(quien)?;
+        assert_eq!(e["bloqueos"].as_array().map(Vec::len), Some(n), "{quien}");
+    }
+    assert!(b.estado(4)?.get("bloqueos").is_none());
+    revisar(&mut b.bd, &mut b.aula, luego)?;
+    assert_eq!((b.aula.bloqueos.len(), b.aula.muestras.len()), (0, 0));
+    assert_eq!(b.estado(3)?["bloqueos"], json!([]));
     Ok(())
 }

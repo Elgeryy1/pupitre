@@ -235,11 +235,21 @@ pub(super) fn estorban(
     t: f64,
     protegido: impl Fn(&str) -> bool,
 ) -> Result<Vec<String>, Error> {
-    let cuando: Option<f64> = bd.query_row("SELECT min(inicio) FROM reservas WHERE recurso='memoria' AND sitio=1 AND inicio<=? AND fin>?",[t+MARGEN,t],|r|r.get(0))?;
+    let (cuando, sobran) = sobran(bd, t, protegido)?;
     // Aún no ha empezado: se avisa, pero no se para nada.
-    if cuando.is_none_or(|c| c > t) {
-        return Ok(vec![]);
-    }
+    Ok(if cuando > t { vec![] } else { sobran })
+}
+
+/// Lo que no cabrá cuando empiece una clase que ha pedido sitio, y a qué hora empieza.
+pub(super) fn sobran(
+    bd: &Connection,
+    t: f64,
+    protegido: impl Fn(&str) -> bool,
+) -> Result<(f64, Vec<String>), Error> {
+    let cuando: Option<f64> = bd.query_row("SELECT min(inicio) FROM reservas WHERE recurso='memoria' AND sitio=1 AND inicio<=? AND fin>?",[t+MARGEN,t],|r|r.get(0))?;
+    let Some(cuando) = cuando else {
+        return Ok((t, vec![]));
+    };
     let mut reservas = leer(bd, "memoria", t, t + MARGEN + 1.)?;
     let mut activas = reservas
         .iter_mut()
@@ -269,5 +279,5 @@ pub(super) fn estorban(
             falta -= ram;
         }
     }
-    Ok(res)
+    Ok((cuando, res))
 }

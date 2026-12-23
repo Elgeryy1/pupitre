@@ -97,7 +97,7 @@ fn aviso(portal: &PortalSolo, huella: &str, id: &str) -> Result<Option<String>, 
     };
     let dato = mirando(portal, huella, &p, |c| {
         let e = puede(c, id, false)?;
-        c.aula.vistos.insert(p.id, Instant::now());
+        c.aula.visto(p.id);
         Ok(c.aula.situacion(c.bd, &p, id, e.dueno)?)
     });
     match dato {

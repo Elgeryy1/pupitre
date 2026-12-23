@@ -12,7 +12,11 @@ const SISTEMAS: [(&str, &str, &str, i64); 4] = [
     ("winserver", "Windows Server", "uefi", 0),
 ];
 
-pub(super) fn ver(bd: &Connection, p: &Persona) -> Result<Respuesta, Error> {
+pub(super) fn ver(
+    bd: &Connection,
+    p: &Persona,
+    partes: estado_partes::Partes<'_>,
+) -> Result<Value, Error> {
     let docente = p.al_menos(Rol::Docente);
     let categorias = if docente {
         filas(
@@ -69,7 +73,8 @@ pub(super) fn ver(bd: &Connection, p: &Persona) -> Result<Respuesta, Error> {
             "categorias": m["categorias"].as_array().cloned().unwrap_or_default(),
         });
     }
-    Ok(sesion::json_respuesta(StatusCode::OK, res))
+    partes.poner(bd, p, &mut res)?;
+    Ok(res)
 }
 
 fn escritorios(bd: &Connection, p: &Persona) -> Result<Vec<Value>, Error> {

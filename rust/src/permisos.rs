@@ -121,10 +121,37 @@ impl Persona {
         if self.rol == Rol::Admin || dueno == Some(self.id) {
             return Ok(true);
         }
-        let grupo = en_grupo("valor", "p");
-        bd.prepare(&format!("SELECT 1 FROM compartido WHERE tipo=? AND objeto=? AND (con='todos' OR con='rol' AND valor=? OR con='categoria' AND valor=?
-            OR con='grupo' AND EXISTS(SELECT 1 FROM personas p WHERE p.id=? AND {grupo}) OR con='persona' AND valor=?)"))?
-            .exists(params![tipo,objeto,self.rol.nombre(),self.categoria,self.id,self.id.to_string()])
+        bd.prepare(&format!(
+            "SELECT 1 FROM compartido WHERE {} AND objeto=?6",
+            compartido_con_ella()
+        ))?
+        .exists(params![
+            tipo,
+            self.rol.nombre(),
+            self.categoria,
+            self.id,
+            self.id.to_string(),
+            objeto
+        ])
+    }
+
+    /// Todo lo de ese tipo que se ha compartido con ella. No cuenta lo suyo ni lo que ve administración.
+    pub fn compartidos(&self, bd: &Connection, tipo: &str) -> rusqlite::Result<BTreeSet<String>> {
+        bd.prepare(&format!(
+            "SELECT objeto FROM compartido WHERE {}",
+            compartido_con_ella()
+        ))?
+        .query_map(
+            params![
+                tipo,
+                self.rol.nombre(),
+                self.categoria,
+                self.id,
+                self.id.to_string()
+            ],
+            |f| f.get(0),
+        )?
+        .collect()
     }
 }
 
@@ -134,6 +161,15 @@ pub struct Grupo {
     pub nombre: String,
     pub categoria: String,
     pub alumnado: Vec<i64>,
+}
+
+/// Compartido del tipo ?1 con quien tiene el rol ?2, la categoría ?3 y el número ?4, que en texto es ?5.
+fn compartido_con_ella() -> String {
+    let grupo = en_grupo("valor", "p");
+    format!(
+        "tipo=?1 AND (con='todos' OR con='rol' AND valor=?2 OR con='categoria' AND valor=?3
+        OR con='grupo' AND EXISTS(SELECT 1 FROM personas p WHERE p.id=?4 AND {grupo}) OR con='persona' AND valor=?5)"
+    )
 }
 
 // Los fragmentos SQL solo proceden del código. Los datos se pasan aparte.
