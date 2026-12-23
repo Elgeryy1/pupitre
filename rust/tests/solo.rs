@@ -27,3 +27,8 @@ fn entrada_local() -> std::io::Result<()> {
 fn cuentas_y_contrasenas() -> std::io::Result<()> {
     probar("tests/personas.py")
 }
+
+#[test]
+fn categorias_y_grupos() -> std::io::Result<()> {
+    probar("tests/grupos.py")
+}

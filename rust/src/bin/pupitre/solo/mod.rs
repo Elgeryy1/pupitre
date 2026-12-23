@@ -16,6 +16,7 @@ mod claves;
 mod entrada;
 mod festivos;
 mod freno;
+mod grupos;
 pub mod motor;
 mod personas;
 use motor::{Motor, Simulado};
@@ -95,6 +96,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
     festivos::ruta(metodo, camino)
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| personas::ruta(metodo, camino))
+        .or_else(|| grupos::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -184,6 +186,25 @@ impl PortalSolo {
                 "plazos",
                 "accesos",
                 "personas",
+                "categorias",
+                "grupos",
+                "docencia",
+                "secundarios",
+                "docencia_externa",
+                "cuotas",
+                "compartido",
+                "usos",
+                "inscripciones",
+                "proveedores",
+                "lti_cursos",
+                "lti_puestos",
+                "redes",
+                "reservas",
+                "horarios",
+                "examenes",
+                "despliegues",
+                "despliegue_para",
+                "maquinas_pedidas",
                 "claves_antes",
                 "claves_api",
                 "fichas",

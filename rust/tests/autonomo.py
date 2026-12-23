@@ -14,6 +14,7 @@ from solo_base import Falso, MARCA, rust, web
 from pruebas.test_portal import Caso
 from pruebas.test_base_entrada import Reinicio
 from pruebas.test_cuentas import Claves, CLAVE
+from pruebas.test_personas import Personas
 
 
 def inventario(app):
@@ -56,7 +57,7 @@ class Cliente:
         self.request = sesion.request
 
 
-class Autonomo(unittest.IsolatedAsyncioTestCase):
+class Base(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         raiz = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.dir, self.rutas = await preparar(raiz)
@@ -73,6 +74,26 @@ class Autonomo(unittest.IsolatedAsyncioTestCase):
 
     ped = Caso.ped
     configurar = Caso.configurar
+
+class Categorias(Base):
+    bien = Personas.bien
+    mal = Personas.mal
+    ve = Personas.ve
+    test_categorias = Personas.test_categorias
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.assertEqual((await self.configurar())[0], 200)
+
+    async def entra(self, usuario, rol):
+        alta = await self.bien(self.admin, "personas", dict(nombre=usuario.title(), usuario=usuario, rol=rol))
+        c = await self.cliente()
+        await self.bien(c, "entrar", dict(usuario=usuario, clave=alta["clave"]))
+        await self.bien(c, "clave", dict(actual=alta["clave"], nueva=CLAVE))
+        return c, alta["id"]
+
+
+class Autonomo(Base):
     test_primer_acceso = Caso.test_primer_acceso
     test_freno_y_claves = Caso.test_freno_y_claves
     test_cabeceras_y_estaticos = Caso.test_cabeceras_y_estaticos
@@ -139,8 +160,8 @@ class Autonomo(unittest.IsolatedAsyncioTestCase):
                 print(*pendientes[parte], sep="\n")
         self.assertIn("POST /api/festivos", atendidas["recursos"])
         self.assertEqual(set(atendidas["portal"]), {"GET /api/yo", "POST /api/salir", "POST /api/configurar", "POST /api/entrar","POST /api/clave","POST /api/personas","POST /api/personas/{pid}/clave"})
-        self.assertEqual(sum(map(len, atendidas.values())), 41)
+        self.assertEqual(sum(map(len, atendidas.values())), 47)
 
 
 if __name__ == "__main__":
-    unittest.main(argv=[sys.argv[0]], defaultTest="Autonomo")
+    unittest.main(argv=[sys.argv[0]], defaultTest=["Autonomo", "Categorias"])

@@ -1,5 +1,5 @@
 use super::*;
-use pupitre::csvs::llano;
+
 use rusqlite::OptionalExtension;
 use sesion::consultas::{cuota_guardada, nombres};
 
@@ -54,18 +54,24 @@ impl Temporal {
     }
 }
 
-fn mal(m: &str) -> Cambio {
+pub(super) fn mal(m: &str) -> Cambio {
     Cambio::fallo(StatusCode::BAD_REQUEST, m)
 }
-fn conflicto(m: &str) -> Cambio {
+pub(super) fn conflicto(m: &str) -> Cambio {
     Cambio::fallo(StatusCode::CONFLICT, m)
 }
-fn baja(bd: &Connection, cat: &str) -> rusqlite::Result<bool> {
+pub(super) fn baja(bd: &Connection, cat: &str) -> rusqlite::Result<bool> {
     bd.prepare("SELECT 1 FROM bajas WHERE tipo='categoria' AND clave=?")?
         .exists([cat])
 }
 
-fn cupo(bd: &Connection, cat: &str, grupo: &str) -> Result<Option<Cambio>, Error> {
+pub(super) fn cupo(
+    bd: &Connection,
+    cat: &str,
+    grupo: &str,
+    cantidad: i64,
+    solo_grupo: bool,
+) -> Result<Option<Cambio>, Error> {
     for (ambito, clave, nombre, g) in [
         (
             "limite-grupo",
@@ -80,7 +86,7 @@ fn cupo(bd: &Connection, cat: &str, grupo: &str) -> Result<Option<Cambio>, Error
             None,
         ),
     ] {
-        if g == Some("") {
+        if g == Some("") || solo_grupo && g.is_none() {
             continue;
         }
         if let Some(max) = cuota_guardada(bd, ambito, &clave)?["personas"].as_i64() {
@@ -89,7 +95,7 @@ fn cupo(bd: &Connection, cat: &str, grupo: &str) -> Result<Option<Cambio>, Error
                 params![cat, g],
                 |r| r.get(0),
             )?;
-            if n >= max {
+            if n + cantidad > max {
                 return Ok(Some(conflicto(&format!(
                     "No caben más cuentas: {nombre} tiene un máximo de {max}."
                 ))));
@@ -133,18 +139,12 @@ fn alta(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             }
         };
     if !grupo.is_empty() {
-        let grupos = nombres(c.bd, cat)?;
-        let plano = llano(&grupo);
-        if !grupos.contains(&grupo)
-            && let Some(g) = grupos.into_iter().find(|g| llano(g) == plano)
-        {
-            grupo = g
-        }
+        grupo = grupos::existente(&nombres(c.bd, cat)?, grupo);
     }
     if baja(c.bd, cat)? {
         return Ok(conflicto("Esa categoría se está eliminando."));
     }
-    if let Some(f) = cupo(c.bd, cat, &grupo)? {
+    if let Some(f) = cupo(c.bd, cat, &grupo, 1, false)? {
         return Ok(f);
     }
     if let Some(v) = d.get("parar_solo")
