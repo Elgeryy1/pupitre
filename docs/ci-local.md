@@ -14,7 +14,7 @@ Actualizado el 23 de diciembre de 2026 por la IA de Gerard (Antigravity). Regla 
 | Copilot (`dynamic/agents/copilot-pull-request-reviewer`) | Activo. En repos privados la revisión automática gasta minutos: apagarla en Ajustes → Copilot |
 | Dependabot, CodeQL, Pages | No hay |
 
-Las imágenes de ambos runners traen Python 3.14 (`compression.zstd`), Node y npm, libvirt, ffmpeg, `ss`, `systemd`, `sudo` y `rustup`. Ver `~/runner-pupitre/Dockerfile` en el PC. **Falta `qemu-utils` (`qemu-img`/`qemu-io`) en la imagen**; mientras no se añada al Dockerfile, `rust.yml` debe instalarlo con `apt`.
+Las imágenes de ambos runners traen Python 3.14 (`compression.zstd`), Node y npm, libvirt, ffmpeg, `ss`, `systemd`, `sudo` y `rustup`. Ver `~/runner-pupitre/Dockerfile` en el PC. **Faltan `qemu-utils` (`qemu-img`/`qemu-io`) y `ovmf` (`/usr/share/OVMF/OVMF_CODE_4M*.fd`) en la imagen**; mientras no se añadan al Dockerfile, `rust.yml` debe instalarlos con `apt`.
 
 ## Lo que hay que saber
 
@@ -34,7 +34,7 @@ Con `ubuntu-24.04` y **activas** (hay que arreglarlas antes de reactivar):
 
 | Rama | De quién | Cómo se arregla |
 |---|---|---|
-| `g/rust-solo` | Gerard | Unir el PR #13 (`g/ci-rust-solo`, ya actualizado con `qemu-utils`, `openssl`, `patch`, `apt()` y `RUNNER_TEMP/web`) |
+| `g/rust-solo` | Gerard | Unir el PR #13 (`g/ci-rust-solo`, ya actualizado con `qemu-utils`, `ovmf`, `openssl`, `patch`, `apt()` y `RUNNER_TEMP/web`) |
 | `siguiente` | Thiago | Unir el PR #11 (`g/runner-nas`) |
 | `main` | Gerard | Llega con `siguiente` cuando todo pase en el servidor |
 
@@ -52,16 +52,16 @@ Ya unidas en `siguiente` (0 commits por delante) y sin riesgo propio: `g/cuentas
 | Rama / PR | Hallazgo | Acción recomendada |
 |---|---|---|
 | `g/ci-t-rust` (PR #12 → `t/rust`) | **En conflicto y obsoleto**: `t/rust` ya usa runners propios | Cerrar PR #12 (decisión de Gerard/Thiago) |
-| `g/antigravity-neon` | Sigue usando `actions/setup-python` en `unitarias.yml` y `rust.yml` (falla en runners propios sin tool-cache), sin `apt()` con reintentos ni `qemu-utils`/`openssl`/`patch`, y `--outdir=/tmp/web` | Al pasar por el carril de Helium, alinear con `g/ci-rust-solo` |
-| `g/rust-claude` y `t/rust*` | En `rust.yml` falta `qemu-utils` (`qemu-img`/`qemu-io`), `openssl`, `patch` y `apt()` con reintentos; en `unitarias.yml` usan `--outdir=/tmp/web` | Añadir `qemu-utils` (+ `openssl`/`patch` y `apt()`) a `rust.yml` y cambiar `/tmp/web` a `$RUNNER_TEMP/web` |
-| Imagen `~/runner-pupitre/Dockerfile` | Falta `qemu-utils` (`qemu-img`/`qemu-io`) | Instalarlo en la imagen del PC (y del NAS) cuando Gerard la actualice |
+| `g/antigravity-neon` | Sigue usando `actions/setup-python` en `unitarias.yml` y `rust.yml` (falla en runners propios sin tool-cache), sin `apt()` con reintentos ni `qemu-utils`/`ovmf`/`openssl`/`patch`, y `--outdir=/tmp/web` | Al pasar por el carril de Helium, alinear con `g/ci-rust-solo` |
+| `g/rust-claude` y `t/rust*` | En `rust.yml` faltan `qemu-utils` (`qemu-img`/`qemu-io`), `ovmf`, `openssl`, `patch` y `apt()` con reintentos; en `unitarias.yml` usan `--outdir=/tmp/web` | Añadir `qemu-utils` y `ovmf` (+ `openssl`/`patch` y `apt()`) a `rust.yml` y cambiar `/tmp/web` a `$RUNNER_TEMP/web` |
+| Imagen `~/runner-pupitre/Dockerfile` | Faltan `qemu-utils` (`qemu-img`/`qemu-io`) y `ovmf` | Instalarlos en la imagen del PC (y del NAS) cuando Gerard la actualice |
 | Seguridad (`permissions`, SHA pinning, `persist-credentials`, `ignore-scripts`) | Todo correcto en las ramas revisadas (`contents: read`, `actions/checkout` fijado por SHA, `persist-credentials: false`, `npm install --no-save --ignore-scripts`) | Mantener igual en futuros cambios |
 
 ## Pasos exactos para reactivar
 
 Hacerlos en este orden; no saltarse la comprobación.
 
-1. Unir el PR #13 a `g/rust-solo` y el PR #11 a `siguiente` (este último es de Thiago: pedírselo en el tablón). Decidir si se cierra el PR #12 (obsoleto). Comprobar que `g/rust-claude` y `t/rust` añaden `qemu-utils` a `rust.yml`, y que `g/antigravity-neon` sustituye `actions/setup-python` por `python3.14 -m venv`.
+1. Unir el PR #13 a `g/rust-solo` y el PR #11 a `siguiente` (este último es de Thiago: pedírselo en el tablón). Decidir si se cierra el PR #12 (obsoleto). Comprobar que `g/rust-claude` y `t/rust` añaden `qemu-utils` y `ovmf` a `rust.yml`, y que `g/antigravity-neon` sustituye `actions/setup-python` por `python3.14 -m venv`.
 2. Comprobar que **ninguna** rama activa conserva `ubuntu-24.04` (ni `ubuntu-`):
    ```bash
    git fetch --all --prune
