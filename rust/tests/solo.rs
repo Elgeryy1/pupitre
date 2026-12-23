@@ -187,3 +187,8 @@ fn mudanzas_de_cuentas() -> std::io::Result<()> {
 fn direccion_publica_de_acceso() -> std::io::Result<()> {
     probar("tests/direccion_acceso.py")
 }
+
+#[test]
+fn preparar_clase_del_portal() -> std::io::Result<()> {
+    probar("tests/preparar_clase.py")
+}

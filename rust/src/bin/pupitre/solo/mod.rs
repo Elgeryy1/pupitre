@@ -48,6 +48,7 @@ mod papelera;
 mod personas;
 mod plantillas;
 mod plazos_correo;
+mod preparar_clase;
 mod referencia_api;
 mod reservas;
 mod retirar_categoria;
@@ -160,6 +161,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| lista_entradas::ruta(metodo, camino))
         .or_else(|| compartir_entradas::ruta(metodo, camino))
         .or_else(|| orden_grupo::ruta(metodo, camino))
+        .or_else(|| preparar_clase::ruta(metodo, camino))
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))
         .or_else(|| plantillas::ruta(metodo, camino))
@@ -470,8 +472,10 @@ impl PortalSolo {
         let lote =
             api == "personas/bloque" && datos.as_ref().is_some_and(|d| d["accion"] == "claves");
         let altas = api == "personas/csv" && datos.as_ref().is_some_and(|d| d["crear"] == true);
+        let clase = metodo == Method::POST && api == "clase";
         let cifrar = lote
             || altas
+            || clase
             || confirmar
             || cambio.as_ref().is_some_and(|r| r.temporal)
             || (metodo == Method::POST
@@ -513,7 +517,9 @@ impl PortalSolo {
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip);
             }
-            let cantidad = if let Some(r) = cambio.as_ref().filter(|r| r.temporal || lote || altas)
+            let cantidad = if let Some(r) = cambio
+                .as_ref()
+                .filter(|r| r.temporal || lote || altas || clase)
             {
                 let t = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
                 let estado = portal.estado()?;
@@ -522,7 +528,13 @@ impl PortalSolo {
                     Ok((c, _)) => c,
                     Err(res) => return Ok(res.unwrap_or_else(pendiente)),
                 };
-                if altas {
+                if clase {
+                    preparar_clase::cantidad(
+                        bd,
+                        &cuenta.persona,
+                        datos.as_ref().ok_or("Faltan datos.")?,
+                    )?
+                } else if altas {
                     importar::cantidad(bd, &cuenta.persona, datos.as_ref().ok_or("Faltan datos.")?)?
                 } else if lote {
                     bloque::cantidad(bd, &cuenta.persona, datos.as_ref().ok_or("Faltan datos.")?)?
