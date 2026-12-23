@@ -10,7 +10,7 @@ mod historial;
 mod personas;
 pub(crate) use cuotas::{leer as cuota_guardada, mia as cuota_personal, uso as uso_cuota};
 pub(crate) use historial::{adjunto_csv, conservar, fecha_csv, fechas};
-pub(crate) use personas::{cuentas, explicar, nombres, politica, yo};
+pub(crate) use personas::{arrastre, cuentas, explicar, nombres, politica, yo};
 type Parametros = std::collections::BTreeMap<String, String>;
 pub(crate) fn parametros(uri: &hyper::Uri) -> Option<Parametros> {
     let mut res = Parametros::new();

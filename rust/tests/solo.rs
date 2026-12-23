@@ -62,3 +62,8 @@ fn recuperar_borrado() -> std::io::Result<()> {
 fn bajas_de_cuentas() -> std::io::Result<()> {
     probar("tests/despedir.py")
 }
+
+#[test]
+fn baja_de_categoria() -> std::io::Result<()> {
+    probar("tests/retirar_categoria.py")
+}

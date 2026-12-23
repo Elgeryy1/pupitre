@@ -3,7 +3,7 @@ use personas::{conflicto, cupo, mal};
 use rusqlite::OptionalExtension;
 use sesion::consultas::nombres;
 
-fn trasladar(bd: &Connection, p: &Persona, nueva: &str) -> Result<(), Error> {
+pub(super) fn trasladar(bd: &Connection, p: &Persona, nueva: &str) -> Result<(), Error> {
     let id = p.id;
     let cat = &p.categoria;
     for tabla in ["secundarios", "docencia", "docencia_externa"] {

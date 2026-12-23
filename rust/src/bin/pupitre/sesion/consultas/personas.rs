@@ -290,6 +290,9 @@ pub(super) fn categoria(
         }
         return Ok(ok(politica(bd, c, rol.as_deref())?));
     }
+    Ok(ok(arrastre(bd, c)?))
+}
+pub(crate) fn arrastre(bd: &Connection, c: &str) -> Result<Value, Error> {
     let mut x = json!({"grupos":nombres(bd,c)?.len()});
     for (k, origen) in [
         ("personas", "personas p"),
@@ -315,7 +318,7 @@ pub(super) fn categoria(
         [c],
         |r| r.get::<_, i64>(0)
     )?);
-    Ok(ok(x))
+    Ok(x)
 }
 
 pub(crate) fn yo(bd: &Connection, h: &HeaderMap) -> Result<Option<Respuesta>, Error> {

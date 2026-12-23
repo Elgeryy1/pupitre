@@ -25,6 +25,7 @@ mod grupos;
 mod importar;
 pub mod motor;
 mod personas;
+mod retirar_categoria;
 mod suplencias;
 mod uso;
 use motor::{Motor, Simulado};
@@ -41,6 +42,7 @@ pub(super) struct PortalSolo {
     cifrado: Arc<tokio::sync::Semaphore>,
     cola: Arc<tokio::sync::Semaphore>,
     intentos: Arc<freno::Intentos>,
+    revisar: Arc<tokio::sync::Notify>,
 }
 
 pub struct Contexto<'a> {
@@ -255,6 +257,8 @@ impl PortalSolo {
                 "lti_notas",
                 "claves_ssh",
                 "bienvenidas",
+                "lti_plataformas",
+                "apagados",
                 "claves_antes",
                 "claves_api",
                 "fichas",
@@ -270,6 +274,7 @@ impl PortalSolo {
             cifrado: Arc::new(tokio::sync::Semaphore::new(2)),
             cola: Arc::new(tokio::sync::Semaphore::new(80)),
             intentos: Default::default(),
+            revisar: Default::default(),
             estado: Mutex::new(Estado {
                 bd,
                 motor,
@@ -467,13 +472,14 @@ impl PortalSolo {
             }
             let r = resultado?;
             estado.motor = motor;
-            if r.status().is_success()
+            if r.status().is_success() && matches!(camino.as_slice(), ["categorias", _, "borrar"]) {
+                portal.revisar.notify_one();
+            } else if r.status().is_success()
                 && matches!(
                     camino.as_slice(),
                     ["personas", _, "borrar"]
                         | ["personas", "bloque"]
                         | ["grupos", "borrar" | "vaciar"]
-                        | ["categorias", _, "borrar"]
                 )
             {
                 let Estado { bd, motor, .. } = &mut *estado;

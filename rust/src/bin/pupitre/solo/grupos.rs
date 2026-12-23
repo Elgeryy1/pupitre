@@ -11,13 +11,17 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     }
     Some(match camino {
         ["categorias"] => Ruta::nueva(Rol::Admin, categoria),
-        ["categorias", id]
+        ["categorias", id] | ["categorias", id, "borrar"]
             if (1..=40).contains(&id.len())
                 && id
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') =>
         {
-            Ruta::nueva(Rol::Admin, categoria)
+            if camino.len() == 3 {
+                Ruta::nueva(Rol::Admin, retirar_categoria::solicitar)
+            } else {
+                Ruta::nueva(Rol::Admin, categoria)
+            }
         }
         ["grupos"]
         | [

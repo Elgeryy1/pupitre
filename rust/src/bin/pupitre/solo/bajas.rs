@@ -4,9 +4,16 @@ use super::*;
 impl PortalSolo {
     pub(crate) fn vigilar_bajas(self: &Arc<Self>) {
         let portal = Arc::downgrade(self);
+        let revisar = self.revisar.clone();
         tokio::spawn(async move {
             loop {
-                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                use std::time::Duration;
+                if tokio::time::timeout(Duration::from_secs(30), revisar.notified())
+                    .await
+                    .is_ok()
+                {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
                 let Some(p) = portal.upgrade() else { break };
                 let resultado=tokio::task::spawn_blocking(move || -> Result<(),Error>{
                     let mut estado=p.estado()?;
@@ -50,7 +57,8 @@ pub(super) fn retomar(bd: &mut Escritor, motor: &mut Simulado, ahora: f64) -> Re
             })?;
         }
     }
-    despedir::pendientes(bd, ahora)
+    despedir::pendientes(bd, ahora)?;
+    retirar_categoria::pendientes(bd)
 }
 
 pub(super) fn eliminar(

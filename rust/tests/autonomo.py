@@ -160,7 +160,8 @@ class Autonomo(Base):
                 print(*pendientes[parte], sep="\n")
         self.assertIn("POST /api/festivos", atendidas["recursos"])
         self.assertEqual(set(atendidas["portal"]), {"GET /api/yo", "POST /api/salir", "POST /api/configurar", "POST /api/entrar","POST /api/clave","POST /api/personas","POST /api/personas/{pid}/clave"})
-        self.assertEqual(sum(map(len, atendidas.values())), 62)
+        self.assertEqual(len(atendidas["personas"]),35)
+        self.assertEqual(sum(map(len, atendidas.values())), 63)
 
 
 if __name__ == "__main__":
