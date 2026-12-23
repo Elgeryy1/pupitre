@@ -5,9 +5,9 @@ use rusqlite::OptionalExtension;
 use sesion::consultas::filas;
 use std::path::{Path, PathBuf};
 
-const VERSION: &str = "0.9.0";
+pub(super) const VERSION: &str = "0.9.0";
 const FECHA: &str = "2026-12-22";
-const ESQUEMA: i64 = 5;
+pub(super) const ESQUEMA: i64 = 5;
 const RAM: i64 = 1024;
 const HOLGURA: i64 = 2048;
 const RESERVA_DEFECTO: i64 = 3072;
@@ -16,6 +16,7 @@ const FABRICA: &str = "debian13xfce";
 #[derive(Default)]
 pub(super) struct Cuidado {
     pub(super) marcha: Option<Marcha>,
+    pub(super) fondo: cuidado_fondo::Fondo,
 }
 
 #[derive(Clone)]
@@ -114,7 +115,7 @@ fn ver_version(_c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     Ok(Cambio::json(StatusCode::OK, ficha_version(), None))
 }
 
-fn ajustes_comprobacion(bd: &Connection) -> Result<Value, Error> {
+pub(super) fn ajustes_comprobacion(bd: &Connection) -> Result<Value, Error> {
     let mut base = json!({"activa": true, "hora": "06:30", "copia": true});
     if let Value::Object(extra) = sesion::ajuste(bd, "comprobacion")?
         && let Some(obj) = base.as_object_mut()
@@ -126,7 +127,7 @@ fn ajustes_comprobacion(bd: &Connection) -> Result<Value, Error> {
     Ok(base)
 }
 
-fn vigentes(bd: &Connection, ahora: f64) -> Result<Vec<Value>, Error> {
+pub(super) fn vigentes(bd: &Connection, ahora: f64) -> Result<Vec<Value>, Error> {
     filas(
         bd,
         "SELECT clave, nivel, texto, hacer, desde FROM problemas
@@ -136,12 +137,12 @@ fn vigentes(bd: &Connection, ahora: f64) -> Result<Vec<Value>, Error> {
     )
 }
 
-fn tiene_servidor(bd: &Connection) -> Result<bool, Error> {
+pub(super) fn tiene_servidor(bd: &Connection) -> Result<bool, Error> {
     let c = sesion::ajuste(bd, "correo")?;
     Ok(!vacio(&c["servidor"]))
 }
 
-fn destinatarios(bd: &Connection) -> Result<Vec<String>, Error> {
+pub(super) fn destinatarios(bd: &Connection) -> Result<Vec<String>, Error> {
     let mut st = bd.prepare(
         "SELECT DISTINCT correo FROM personas
          WHERE rol='admin' AND activa=1 AND correo<>'' AND avisos=1
@@ -224,7 +225,7 @@ pub(super) fn ficha_cuidado(
     }))
 }
 
-fn guardar_ajuste(bd: &Connection, clave: &str, valor: &Value) -> Result<(), Error> {
+pub(super) fn guardar_ajuste(bd: &Connection, clave: &str, valor: &Value) -> Result<(), Error> {
     bd.execute(
         "INSERT INTO ajustes(clave,valor) VALUES(?,?)
          ON CONFLICT(clave) DO UPDATE SET valor=excluded.valor",
@@ -293,19 +294,7 @@ fn comprobacion(c: &mut Contexto<'_>) -> Res<Cambio> {
     Ok(Cambio::bien("Cambia la comprobación diaria del servidor"))
 }
 
-fn memoria_libre_mib() -> i64 {
-    let Ok(texto) = std::fs::read_to_string("/proc/meminfo") else {
-        return 65536;
-    };
-    texto
-        .lines()
-        .find_map(|l| l.strip_prefix("MemAvailable:"))
-        .and_then(|l| l.split_whitespace().next())
-        .and_then(|s| s.parse::<i64>().ok())
-        .map_or(65536, |kib| kib / 1024)
-}
-
-fn pega(bd: &Connection, motor: &dyn Motor) -> Result<Option<&'static str>, Error> {
+pub(super) fn pega(bd: &Connection, motor: &dyn Motor) -> Result<Option<&'static str>, Error> {
     let ram_max = env::var("VDI_RAM_MAX")
         .ok()
         .and_then(|v| v.parse::<i64>().ok())
@@ -325,7 +314,7 @@ fn pega(bd: &Connection, motor: &dyn Motor) -> Result<Option<&'static str>, Erro
         [],
         |r| r.get(0),
     )?;
-    let sobra = memoria_libre_mib() - arrancando - ram_reserva;
+    let sobra = encendido::libre().unwrap_or(65536) - arrancando - ram_reserva;
     if usada + RAM + if usada > 0 { HOLGURA } else { 0 } > ram_max || sobra < RAM + HOLGURA {
         return Ok(Some("No había memoria de sobra."));
     }
@@ -344,7 +333,7 @@ fn pega(bd: &Connection, motor: &dyn Motor) -> Result<Option<&'static str>, Erro
     Ok(None)
 }
 
-fn apuntar_comprobacion(
+pub(super) fn apuntar_comprobacion(
     bd: &Connection,
     ahora: f64,
     resultado: &str,
@@ -586,7 +575,7 @@ impl PortalSolo {
         ))
     }
 
-    fn probar_escritorio(&self) -> (&'static str, String) {
+    pub(super) fn probar_escritorio(&self) -> (&'static str, String) {
         let Ok(mut estado) = self.estado() else {
             return (
                 "mal",
@@ -673,7 +662,7 @@ impl PortalSolo {
         }
     }
 
-    fn probar_copia(&self) -> (&'static str, String) {
+    pub(super) fn probar_copia(&self) -> (&'static str, String) {
         if self.copias.hay_trabajo() {
             return ("luego", "Hay una tarea de copias en marcha.".into());
         }

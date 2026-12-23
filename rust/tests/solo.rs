@@ -457,3 +457,8 @@ fn windows_y_controladores() -> std::io::Result<()> {
 fn cuidado_del_servidor() -> std::io::Result<()> {
     probar("tests/cuidado_solo.py")
 }
+
+#[test]
+fn cuidado_segundo_plano() -> std::io::Result<()> {
+    probar("tests/cuidado_fondo.py")
+}

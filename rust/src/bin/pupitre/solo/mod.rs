@@ -35,6 +35,7 @@ mod correo_smtp;
 mod crear;
 mod cuenta;
 mod cuidado;
+mod cuidado_fondo;
 mod cuotas;
 mod despedir;
 mod despliegues;
@@ -604,6 +605,8 @@ impl PortalSolo {
         let copias = copias::Copias::abrir(datos, &mut bd)?;
         windows::preparar(&mut bd, &mut motor, datos, ahora)?;
         cuidado::preparar(&mut bd, &mut motor, datos)?;
+        let mut cuidado = cuidado::Cuidado::default();
+        cuidado.fondo.iniciar_servidores(&bd.0)?;
         Ok(Self {
             datos: datos.to_path_buf(),
             cola_recuperacion: Arc::new(tokio::sync::Semaphore::new(32)),
@@ -639,7 +642,7 @@ impl PortalSolo {
                 freno: Default::default(),
                 preguntando: Default::default(),
                 windows: Default::default(),
-                cuidado: Default::default(),
+                cuidado,
             }),
             _llave: llave,
             tls,
@@ -1155,6 +1158,9 @@ impl PortalSolo {
                         | ["despliegues", ..]
                 )
             {
+                if let ["escritorios", id, "apagar" | "forzar"] = camino.as_slice() {
+                    estado.cuidado.fondo.apagado_manual(id);
+                }
                 let Estado { bd, motor, .. } = &mut *estado;
                 let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
                 bajas::retomar(bd, motor, ahora)?;
