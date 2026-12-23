@@ -25,6 +25,7 @@ mod bajas;
 mod binario;
 mod bloque;
 mod cambiar_correo;
+mod candado;
 mod central;
 mod claves;
 mod claves_firma;
@@ -726,10 +727,12 @@ impl PortalSolo {
         self.tls.as_ref().map(|tls| tls.ficha())
     }
 
+    #[track_caller]
     fn estado(&self) -> Result<enchufes::Turno<'_>, Error> {
+        let medida = candado::Medida::pedir();
         self.estado
             .lock()
-            .map(enchufes::Turno)
+            .map(|e| enchufes::Turno(e, medida.cogido()))
             .map_err(|_| "El portal necesita reiniciarse.".into())
     }
 

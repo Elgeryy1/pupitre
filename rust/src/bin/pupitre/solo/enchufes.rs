@@ -332,7 +332,10 @@ impl Conmutador {
 }
 
 /// El estado mientras se usa. Al soltarlo, lo que haya cambiado en redes, tarjetas o límites llega al conmutador.
-pub(super) struct Turno<'a>(pub(super) MutexGuard<'a, Estado>);
+pub(super) struct Turno<'a>(
+    pub(super) MutexGuard<'a, Estado>,
+    pub(super) candado::Medida,
+);
 impl Deref for Turno<'_> {
     type Target = Estado;
     fn deref(&self) -> &Estado {

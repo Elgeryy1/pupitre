@@ -158,6 +158,7 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 | [Motor de libvirt en el portal](src/bin/pupitre/solo/faenas.rs) | Primera parte hecha: crear, iniciar, apagar, reiniciar, restaurar, puntos, papelera, temporales y borrar |
 | Motor de libvirt en el portal, segunda parte | Falta: ampliar y liberar discos, guardar plantillas, medios, copias de seguridad, comprobación automática, miniaturas, pantalla, canal del agente y entradas. Hasta entonces responden con un error y no tocan nada |
 | Cuidado de fondo, entregas completas y consola (`g/antigravity-neon`) | Se está revisando y uniendo |
+| Carga de un centro entero | A medias, sin compilar ni probar: [conexiones y apagado](src/bin/pupitre/conexiones.rs), [medidor del estado](src/bin/pupitre/solo/candado.rs) y [prueba](tests/regresion_carga.py), que nunca se ha ejecutado y no está en `solo.rs`. Falta actualizar `Cargo.lock` (`signal` de tokio): con `--locked` no compila |
 
 **Unida con las otras dos ramas.** Incluye `t/rust` hasta `f166eb3`, `g/rust-solo` hasta `36506fe` y los certificados de `g/antigravity-neon` (`3b1114a`). En total atiende 272 de 346 rutas. Última batería, en el otro PC: 243 pasan y 6 omitidas (4 de KVM, sin ejecutar).
 

@@ -1,5 +1,6 @@
 //! Entrada HTTP de Pupitre.
 mod archivos;
+mod conexiones;
 mod escritura;
 mod motor;
 mod paso_https;
@@ -21,6 +22,7 @@ use hyper::{
 use hyper_util::rt::{TokioIo, TokioTimer};
 use std::{convert::Infallible, env, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 type Cuerpo = UnsyncBoxBody<Bytes, Error>;
@@ -147,18 +149,33 @@ async fn servir(
     cliente: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
     ip: SocketAddr,
     p: &Portal,
+    cierre: &CancellationToken,
 ) {
     let servicio = service_fn(|r| atender(r, ip, p));
-    let _ = http1::Builder::new()
+    let conexion = http1::Builder::new()
         .timer(TokioTimer::new())
-        .header_read_timeout(Duration::from_secs(30))
+        .header_read_timeout(conexiones::CABECERA)
         .serve_connection(TokioIo::new(cliente), servicio)
-        .with_upgrades()
-        .await;
+        .with_upgrades();
+    tokio::pin!(conexion);
+    tokio::select! {
+        _ = conexion.as_mut() => return,
+        () = cierre.cancelled() => conexion.as_mut().graceful_shutdown(),
+    }
+    let _ = conexion.await; // termina lo que estaba contestando
 }
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<(), Error> {
+fn main() -> Result<(), Error> {
+    let hilos = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let salida = hilos.block_on(principal());
+    // Lo que siga a medias se retoma al arrancar. Al soltar el último, el portal cierra la base.
+    hilos.shutdown_timeout(Duration::from_secs(3));
+    salida
+}
+
+async fn principal() -> Result<(), Error> {
     if let Some(orden) = env::args().nth(1) {
         return match orden.as_str() {
             "xml" => xml::procesar(),
@@ -206,6 +223,9 @@ async fn main() -> Result<(), Error> {
         }
         _ => return Err("PUPITRE_MODO debe ser delante o solo.".into()),
     };
+    // Desde aquí, una orden de parar cierra bien aunque llegue a mitad del arranque.
+    let parar = conexiones::parar()?;
+    let plazas = Arc::new(conexiones::Plazas::preparar()?);
     let servidor = TcpListener::bind((escucha.as_str(), puerto)).await?;
     if let Modo::Delante { python, .. } = modo
         && (python == 0 || python == servidor.local_addr()?.port())
@@ -241,51 +261,78 @@ async fn main() -> Result<(), Error> {
     let puerto = servidor.local_addr()?.port();
     println!("Pupitre en {esquema}://{}", servidor.local_addr()?);
     let portal = Arc::new(Portal { web, modo, tls });
+    let cierre = CancellationToken::new();
     if let Some(paso) = paso {
         println!("Pupitre en http://{}", paso.local_addr()?);
-        tokio::try_join!(
-            servir_portal(servidor, portal.clone()),
-            servir_paso(paso, portal, puerto)
-        )?;
-        Ok(())
-    } else {
-        servir_portal(servidor, portal).await
+        tokio::spawn(servir_paso(
+            paso,
+            portal.clone(),
+            puerto,
+            plazas.clone(),
+            cierre.clone(),
+        ));
     }
+    tokio::spawn(servir_portal(
+        servidor,
+        portal,
+        plazas.clone(),
+        cierre.clone(),
+    ));
+    parar.await;
+    cierre.cancel();
+    plazas.vaciar(conexiones::DESPEDIDA).await;
+    Ok(())
 }
 
-async fn servir_paso(servidor: TcpListener, portal: Arc<Portal>, puerto: u16) -> Result<(), Error> {
-    loop {
-        let (cliente, _) = servidor.accept().await?;
-        let portal = portal.clone();
+async fn servir_paso(
+    servidor: TcpListener,
+    portal: Arc<Portal>,
+    puerto: u16,
+    plazas: Arc<conexiones::Plazas>,
+    cierre: CancellationToken,
+) {
+    while let Some((cliente, _, plaza)) = plazas.recibir(&servidor, &cierre).await {
+        let (portal, cierre) = (portal.clone(), cierre.clone());
         tokio::spawn(async move {
+            let _plaza = plaza;
             let Some(tls) = &portal.tls else { return };
             let servicio = service_fn(|r| async move {
                 let (nombres, raiz) = tls.paso();
                 Ok::<_, Infallible>(paso_https::responder(&r, &nombres, puerto, raiz.as_deref()))
             });
-            let _ = http1::Builder::new()
+            let conexion = http1::Builder::new()
                 .timer(TokioTimer::new())
-                .header_read_timeout(Duration::from_secs(30))
-                .serve_connection(TokioIo::new(cliente), servicio)
-                .await;
+                .header_read_timeout(conexiones::CABECERA)
+                .serve_connection(TokioIo::new(cliente), servicio);
+            tokio::select! {
+                _ = conexion => (),
+                () = cierre.cancelled() => (),
+            }
         });
     }
 }
 
-async fn servir_portal(servidor: TcpListener, portal: Arc<Portal>) -> Result<(), Error> {
-    loop {
-        let (cliente, ip) = servidor.accept().await?;
-        let p = portal.clone();
+async fn servir_portal(
+    servidor: TcpListener,
+    portal: Arc<Portal>,
+    plazas: Arc<conexiones::Plazas>,
+    cierre: CancellationToken,
+) {
+    while let Some((cliente, ip, plaza)) = plazas.recibir(&servidor, &cierre).await {
+        let (p, cierre) = (portal.clone(), cierre.clone());
         tokio::spawn(async move {
-            if let Some(tls) = &p.tls {
-                let aceptador = tls.aceptador();
-                if let Ok(Ok(seguro)) =
-                    tokio::time::timeout(Duration::from_secs(15), aceptador.accept(cliente)).await
-                {
-                    servir(seguro, ip, &p).await;
-                }
-            } else {
-                servir(cliente, ip, &p).await;
+            let _plaza = plaza;
+            let Some(tls) = &p.tls else {
+                return servir(cliente, ip, &p, &cierre).await;
+            };
+            let aceptador = tls.aceptador();
+            let saludo = tokio::time::timeout(Duration::from_secs(15), aceptador.accept(cliente));
+            let seguro = tokio::select! {
+                x = saludo => x,
+                () = cierre.cancelled() => return,
+            };
+            if let Ok(Ok(seguro)) = seguro {
+                servir(seguro, ip, &p, &cierre).await;
             }
         });
     }
