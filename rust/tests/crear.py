@@ -124,8 +124,48 @@ async def fallo(cliente):
                 assert not db.execute("SELECT * FROM "+tabla).fetchall(),tabla
 
 
+async def medios(cliente):
+    def usados(a):
+        from papelera import preparar as escritorios
+        escritorios(a)
+        preparar(a)
+        a.hacer("UPDATE medios SET dueno=3,origen='https://ejemplo.invalid/privado',archivo='cd.iso'")
+        for i in ("e","g"):
+            a.hacer("INSERT INTO escritorio_medios VALUES(?,'iso',1)",i)
+        for i,dueno,estado in (("otra",5,"listo"),("sin",None,"error"),("baja",3,"borrando")):
+            a.hacer("INSERT INTO medios(id,nombre,tipo,volumen,estado,dueno,creado,tocado) VALUES(?,?,'iso',?,?,?,1,1)",i,i,"vdi-"+i,estado,dueno)
+    async with portales(usados) as (a,original,datos,sesiones):
+        async def ver(rol,i="iso",cod=200):
+            return await igual(cliente,original,base,sesiones,rol,"GET","medios/"+i,estado=cod)
+        async def cambiar(d,cod=200,accion="editar",rol="docente"):
+            return await igual(cliente,original,base,sesiones,rol,"POST","medios/iso/"+accion,d,cod)
+        async with rust(datos) as base:
+            await ver("alumno",cod=403)
+            await ver("admin","baja",404)
+            await ver("gestor","otra",404)
+            await ver("docente","otra",404)
+            await ver("gestor","sin",404)
+            assert (await ver("admin","sin"))["dueno_nombre"]=="Cuenta eliminada"
+            for rol,otros in (("admin",0),("gestor",1),("docente",2)):
+                x=await ver(rol)
+                assert x["usos"]==2 and x["otros"]==otros and "volumen" not in x and "origen" not in x,x
+            await cambiar({},403,rol="alumno")
+            for d in ({},dict(nombre=" "),dict(nombre="x"*61),dict(nombre="M",detalle="x"*256),dict(nombre="M",detalle=True)):
+                await cambiar(d,400)
+            await cambiar(dict(nombre=" CD   uno ",detalle=False))
+            await cambiar(dict(nombre=" CD   dos ",detalle="  Para   clase "))
+            await cambiar(dict(lista=[dict(con="todos")]),403,"compartir")
+            await cambiar(dict(lista=[dict(con="persona",valor="3")]),200,"compartir","admin")
+        async with rust(datos) as base:
+            x=await ver("docente")
+            assert x["nombre"]=="CD dos" and x["detalle"]=="Para clase" and x["compartido"],x
+        with closing(sqlite3.connect(datos/"portal.db")) as db:
+            assert registro(db)==registro(a.db),(registro(db),registro(a.db))
+
+
 async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
+        await medios(cliente)
         await comparar(cliente)
         await ciclo(cliente)
         await fallo(cliente)

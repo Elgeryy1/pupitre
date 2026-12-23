@@ -140,8 +140,9 @@ class Autonomo(Base):
     async def test_rutas(self):
         pendientes = defaultdict(list)
         atendidas = defaultdict(list)
-        valores = dict(accion="apagar", que="sesion", cid="general", rol="docente", pid="1", id="abcdef123456")
+        valores = dict(que="sesion", cid="general", rol="docente", pid="1", id="abcdef123456")
         for parte, (metodo, ruta) in self.rutas:
+            valores["accion"] = "editar" if ruta == "/api/medios/{id}/{accion}" else "apagar"
             camino = re.sub(r"{(\w+)}", lambda m: valores.get(m[1], "1"), ruta)
             async with self.admin.request(metodo, camino, json={} if metodo == "POST" else None,
                                           headers={"Origin": self.base}, allow_redirects=False) as r:
@@ -161,7 +162,7 @@ class Autonomo(Base):
         self.assertIn("POST /api/festivos", atendidas["recursos"])
         self.assertEqual(set(atendidas["portal"]), {"GET /api/yo", "POST /api/salir", "POST /api/configurar", "POST /api/entrar","POST /api/clave","POST /api/personas","POST /api/personas/{pid}/clave","DELETE /api/personas/{pid}","DELETE /api/escritorios/{id}","POST /api/escritorios/{id}/{accion}","POST /api/escritorios"})
         self.assertEqual(len(atendidas["personas"]),35)
-        self.assertEqual(sum(map(len, atendidas.values())), 85)
+        self.assertEqual(sum(map(len, atendidas.values())), 87)
 
 
 if __name__ == "__main__":

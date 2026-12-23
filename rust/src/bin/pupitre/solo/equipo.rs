@@ -1,4 +1,5 @@
 //! Perfil de la plantilla o del sistema que se instalará desde un medio.
+pub(super) mod medios;
 use super::*;
 use personas::mal;
 use rusqlite::OptionalExtension;
