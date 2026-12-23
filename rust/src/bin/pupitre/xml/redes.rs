@@ -11,11 +11,13 @@ pub(super) struct Tarjeta {
     pub mac: Option<String>,
 }
 
-pub(super) struct Configuracion {
+pub(crate) struct Configuracion {
     pub prefijo: String,
-    red: String,
-    filtro: String,
-    atar: bool,
+    pub red: String,
+    /// Nombre del filtro sin la huella de sus reglas.
+    pub familia: String,
+    pub filtro: String,
+    pub atar: bool,
 }
 impl Configuracion {
     pub fn leer() -> Result<Self, Error> {
@@ -29,14 +31,28 @@ impl Configuracion {
             prefijo: valor("VDI_PREFIJO", "vdi"),
             red: valor("VDI_RED", "vdi"),
             filtro: nombre_filtro(&filtro, atar),
+            familia: filtro,
             atar,
+        })
+    }
+    pub fn xml_filtro(&self) -> String {
+        xml_filtro(&self.familia, self.atar).replacen(
+            &format!("'{}'", self.familia),
+            &format!("'{}'", self.filtro),
+            1,
+        )
+    }
+    /// Un filtro de esta instalación, de esta versión o de otra.
+    pub fn filtro_propio(&self, nombre: &str) -> bool {
+        nombre.strip_prefix(&self.familia).is_some_and(|r| {
+            let huella = r.strip_prefix('-');
+            let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+            r.is_empty() || huella.is_some_and(|h| h.len() == 8 && h.bytes().all(hex))
         })
     }
 }
 
-// El UUID de versión 5 se calcula sobre los mismos bytes que usa Python.
-// Esta cadena solo identifica las reglas, nunca se envía al hipervisor.
-fn nombre_filtro(nombre: &str, atar: bool) -> String {
+fn xml_filtro(nombre: &str, atar: bool) -> String {
     let mut reglas = String::from("<filter name='");
     reglas.push_str(nombre);
     reglas.push_str("' chain='root'><filterref filter='no-mac-spoofing'/><filterref filter='no-arp-mac-spoofing'/>");
@@ -64,7 +80,11 @@ fn nombre_filtro(nombre: &str, atar: bool) -> String {
         reglas.push_str(&format!("<rule action='drop' direction='out' priority='200'><ip dstipaddr='{r}' dstipmask='{m}'/></rule>"));
     }
     reglas.push_str("<rule action='drop' direction='inout' priority='210'><mac protocolid='ipv6'/></rule></filter>");
-    let id = Uuid::new_v5(&Uuid::NAMESPACE_URL, reglas.as_bytes());
+    reglas
+}
+// El UUID de versión 5 se calcula sobre los mismos bytes que usa Python.
+fn nombre_filtro(nombre: &str, atar: bool) -> String {
+    let id = Uuid::new_v5(&Uuid::NAMESPACE_URL, xml_filtro(nombre, atar).as_bytes());
     format!("{nombre}-{}", &id.simple().to_string()[..8])
 }
 

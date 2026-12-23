@@ -24,7 +24,7 @@ pub(super) const MAX_ENTREGA: u64 = 200 << 20;
 const MAX_RECOGER: usize = 500;
 const MAX_LISTA: usize = 500_000;
 /// Una respuesta más larga no es de ninguna de estas órdenes.
-const MAX_RESPUESTA: usize = 8 << 20;
+pub(crate) const MAX_RESPUESTA: usize = 8 << 20;
 const PESA: &str = "Pesa más de 200 MB.";
 const NO_CABE: &str = "No cabe en el disco del escritorio.";
 
@@ -42,7 +42,7 @@ pub(super) fn plazo(segundos: f64) -> Duration {
     Duration::from_secs_f64(segundos / prisa)
 }
 
-pub(super) enum Falla {
+pub(crate) enum Falla {
     /// El escritorio no contesta: se reintenta. Un problema, no.
     Mudo(&'static str),
     Problema(String),
@@ -55,7 +55,7 @@ impl From<std::io::Error> for Falla {
         Self::Interno(e.into())
     }
 }
-type Res<T> = Result<T, Falla>;
+pub(crate) type Res<T> = Result<T, Falla>;
 fn mudo<T>() -> Res<T> {
     Err(Falla::Mudo("El escritorio no responde."))
 }
@@ -64,7 +64,7 @@ fn problema<T>(m: impl Into<String>) -> Res<T> {
 }
 
 /// El camino hasta el agente de una máquina. Con libvirt será virDomainQemuAgentCommand, que ya empareja cada orden con su respuesta.
-pub(super) trait Canal: Send {
+pub(crate) trait Canal: Send {
     /// Envía una orden y espera su respuesta, sin interpretarla. Si falla, se puede volver a intentar con otra.
     fn pedir(&mut self, orden: &str, hasta: Instant, sigue: &dyn Fn() -> bool) -> Res<Vec<u8>>;
 }

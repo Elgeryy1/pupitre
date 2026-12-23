@@ -62,7 +62,7 @@ mod http_proveedor;
 mod identidades_acceso;
 mod importar;
 mod inscripciones;
-mod invitado;
+pub(crate) mod invitado;
 mod ldap_leer;
 mod leer_saml;
 mod limites;

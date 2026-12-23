@@ -13,7 +13,7 @@ use std::{
 #[path = "motor_kvm.rs"]
 mod kvm;
 
-pub(super) fn propio(prefijo: &str, nombre: &str) -> bool {
+pub(crate) fn propio(prefijo: &str, nombre: &str) -> bool {
     !prefijo.is_empty()
         && nombre
             .strip_prefix(prefijo)

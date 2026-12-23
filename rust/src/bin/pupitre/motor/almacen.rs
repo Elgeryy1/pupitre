@@ -1,6 +1,6 @@
 //! Discos del almacén de libvirt. Traduce esa mitad de `vdi/motor.py` con las firmas del trait `Motor`.
 //! Aún no está conectado al portal: solo lo usa `pupitre motor discos`, siempre sobre `test:///default`.
-use super::{Error, libvirt as c_libvirt};
+use super::{Enlace, Error, libvirt as c_libvirt};
 use crate::solo::motor::{Contenido, Disco, GIB, Medida, base_escrita};
 use serde_json::{Value, json};
 use std::{
@@ -58,24 +58,16 @@ pub trait Flujo: Send {
 pub struct Libvirt {
     uri: String,
     pozo: String,
-    c: Mutex<Option<Connect>>,
+    enlace: Enlace<Connect>,
 }
 impl Libvirt {
     fn abrir(&self) -> Res<Connect> {
         virt::error::clear_error_callback();
         Ok(Connect::open(Some(&self.uri))?)
     }
-    /// El cerrojo solo se retiene al comprobar o abrir. Libvirt reparte después las llamadas de cada hilo.
+    /// Libvirt reparte las llamadas de cada hilo.
     fn pozo(&self) -> Res<StoragePool> {
-        let mut guardada = cerrar(&self.c);
-        let viva =
-            |c: &Connect| c.is_alive().is_ok_and(|si| si) && c.lib_version().is_ok_and(|v| v > 0);
-        let c = match guardada.take().filter(viva) {
-            Some(c) => c,
-            None => self.abrir()?,
-        };
-        *guardada = Some(c.clone());
-        drop(guardada);
+        let c = self.enlace.c()?;
         Ok(c.lookup_storage_pool_by_name(&self.pozo)?)
     }
     fn volumen(&self, nombre: &str) -> Res<StorageVol> {
@@ -226,7 +218,7 @@ fn texto(x: &Element, camino: &str) -> Option<String> {
 fn es_medio(nombre: &str) -> bool {
     nombre.contains("-medio-")
 }
-fn sin_carpeta(ruta: &str) -> &str {
+pub(super) fn sin_carpeta(ruta: &str) -> &str {
     ruta.rsplit('/').next().unwrap_or(ruta)
 }
 impl Ficha {
@@ -261,7 +253,7 @@ impl Ficha {
     }
 }
 
-fn escapar(t: &str) -> String {
+pub(super) fn escapar(t: &str) -> String {
     t.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -290,7 +282,7 @@ fn cuentas() -> Option<(u32, u32)> {
         buscar("/etc/group", "kvm")?,
     ))
 }
-fn cerrar<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn cerrar<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 /// Llena el trozo salvo que se acabe el origen: así los huecos no dependen de cómo lleguen los datos.
@@ -337,7 +329,13 @@ impl Almacen {
         let pozo = Libvirt {
             uri: uri.into(),
             pozo: pozo.into(),
-            c: Mutex::new(None),
+            enlace: Enlace::nuevo(
+                {
+                    let uri = uri.to_owned();
+                    move || c_libvirt::conectar(&uri)
+                },
+                super::viva,
+            ),
         };
         Self::sobre(Arc::new(pozo), prefijo, cuentas())
     }
@@ -645,6 +643,30 @@ impl Almacen {
             std::thread::sleep(Duration::from_millis(300).min(self.plazo));
         }
     }
+    /// Disco nuevo del tamaño de `nombre`, para que lo escriba la máquina que lo usa. Si `llenar` falla, se quita.
+    pub fn para_copia_viva<T>(
+        &self,
+        nombre: &str,
+        nuevo: &str,
+        llenar: impl FnOnce() -> Res<T>,
+    ) -> Res<T> {
+        let permisos = self.permisos_plantilla()?.replace("0400", "0600");
+        let tam = self.ficha(nombre)?.capacidad;
+        let x = xml(nuevo, "bytes", tam, "qcow2", &permisos, "");
+        let mut res = None;
+        self.en_obra(nuevo, None, false, || {
+            self.pozo.crear(&x, None)?;
+            let hecho = llenar().map_err(|e| {
+                if self.quitar(&mut cerrar(&self.capas), nuevo) {
+                    return e;
+                }
+                format!("{e} Ha quedado a medias {nuevo}.").into()
+            })?;
+            res = Some(hecho);
+            Ok(())
+        })?;
+        Ok(res.ok_or("La copia no ha terminado.")?)
+    }
     /// Copia exacta, byte a byte, de un disco parado: conserva su base. Clonar no sirve: metería también la base entera.
     pub fn copiar_capa(&self, origen: &str, nuevo: &str) -> Res<()> {
         let antes = self.ficha(origen)?;
@@ -696,7 +718,7 @@ impl Almacen {
 }
 
 /// Una orden por línea, en JSON: `["disco_vacio","vdi-uno",20]`. Solo sirve para comparar con Python.
-fn ordenar(a: &Almacen, o: &[Value]) -> Res<Value> {
+pub(super) fn ordenar(a: &Almacen, o: &[Value]) -> Res<Value> {
     let t = |i: usize| o.get(i).and_then(Value::as_str).ok_or("Falta un texto.");
     let op = |i: usize| o.get(i).and_then(Value::as_str);
     let n = |i: usize| o.get(i).and_then(Value::as_i64).ok_or("Falta un número.");
@@ -751,11 +773,14 @@ fn ordenar(a: &Almacen, o: &[Value]) -> Res<Value> {
         _ => return Err("Orden no válida.".into()),
     })
 }
-fn responder(r: Res<Value>) -> Value {
+pub(super) fn responder(r: Res<Value>) -> Value {
     match r {
         Ok(v) => json!({"bien":v}),
-        Err(e) => match e.downcast_ref::<Fallo>() {
-            Some(f) => json!({"codigo":f.code().to_raw(),"mal":f.message()}),
+        Err(e) => match super::maquinas::codigo(&e) {
+            Some(c) => {
+                let texto = e.downcast_ref::<Fallo>().map(|f| f.message().to_owned());
+                json!({"codigo":c,"mal":texto.unwrap_or_else(|| e.to_string())})
+            }
             None => json!({"en_uso":e.is::<EnUso>(),"mal":e.to_string()}),
         },
     }
@@ -777,7 +802,7 @@ pub fn diagnostico(args: &[String]) -> Res<()> {
 }
 
 #[cfg(test)]
-mod pruebas {
+pub(super) mod pruebas {
     //! Un libvirt de mentira sobre una carpeta temporal y `qemu-img`. El de Python está en `tests/almacen_libvirt.py`.
     use super::*;
     use std::os::unix::fs::{FileExt, MetadataExt};
@@ -796,7 +821,7 @@ mod pruebas {
         pausa: Mutex<Option<Arc<Barrier>>>,
     }
     #[derive(Clone)]
-    struct Mentira(Arc<Estado>);
+    pub struct Mentira(Arc<Estado>);
     fn qemu_img(args: &[&str]) -> Res<Vec<u8>> {
         let r = Command::new("qemu-img").args(args).output()?;
         if !r.status.success() {
@@ -805,7 +830,7 @@ mod pruebas {
         Ok(r.stdout)
     }
     impl Mentira {
-        fn nueva(carpeta: &str) -> Self {
+        pub fn nueva(carpeta: &str) -> Self {
             Self(Arc::new(Estado {
                 carpeta: carpeta.into(),
                 bases: Mutex::default(),
@@ -827,7 +852,11 @@ mod pruebas {
         fn fallar(&self, v: Value) {
             *cerrar(&self.0.fallos) = v;
         }
-        fn almacen(&self) -> Almacen {
+        /// Lo apuntado desde la última vez.
+        pub fn apuntado(&self) -> Vec<String> {
+            std::mem::take(&mut *cerrar(&self.0.diario))
+        }
+        pub fn almacen(&self) -> Almacen {
             let mut a = Almacen::sobre(Arc::new(self.clone()), "vdi", Some((7, 8)));
             a.plazo = Duration::from_millis(100);
             a

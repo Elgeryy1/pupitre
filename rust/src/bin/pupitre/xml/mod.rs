@@ -1,7 +1,7 @@
 //! Vista previa sin abrir discos, reservar puertos ni conectar a libvirt.
 mod discos;
 pub(crate) mod ficha;
-mod redes;
+pub(crate) mod redes;
 mod visores;
 use super::Error;
 use pupitre::limites;
