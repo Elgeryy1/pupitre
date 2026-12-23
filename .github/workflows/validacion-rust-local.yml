@@ -1,0 +1,38 @@
+name: Validación local de Rust
+
+'on': [push]
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: [self-hosted, linux, x64, pc-tocho]
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: rust
+    env:
+      COMPARAR_PILLOW: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      TZ: Europe/Madrid
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Preparar Python con compression.zstd
+        run: |
+          entorno="$RUNNER_TEMP/pupitre-rust-python-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python3.14 -m venv "$entorno"
+          "$entorno/bin/python" -c 'import compression.zstd'
+          echo "$entorno/bin" >> "$GITHUB_PATH"
+      - name: Preparar Rust y las comparaciones con Python
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvirt-dev pkg-config zlib1g-dev
+          python -m pip install -r ../requisitos.txt libvirt-python Pillow
+      - run: cargo fmt --check
+      - run: cargo clippy --locked -- -D warnings
+      - run: cargo test --locked
