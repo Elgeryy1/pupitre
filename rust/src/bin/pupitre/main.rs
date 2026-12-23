@@ -219,6 +219,7 @@ async fn main() -> Result<(), Error> {
         solo.vigilar_copias();
         solo.vigilar_reparto();
         solo.vigilar_entradas();
+        solo.vigilar_moodle();
         solo.abrir_entradas(&web).await;
     }
     if let Some(tls) = &tls {

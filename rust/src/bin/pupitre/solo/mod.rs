@@ -72,6 +72,7 @@ mod limites;
 mod lista_entradas;
 mod manual;
 mod miniaturas;
+mod moodle;
 pub mod motor;
 mod mudanzas;
 mod obligar_correo;
@@ -152,6 +153,7 @@ pub(super) struct PortalSolo {
     agentes: std::path::PathBuf,
     repartir: Arc<tokio::sync::Notify>,
     entradas: entradas::Entradas,
+    moodle: moodle::Moodle,
 }
 
 /// Lo que ocupa una petición mientras se calculan contraseñas.
@@ -576,6 +578,8 @@ impl PortalSolo {
                 "conexiones",
                 "mensajes",
                 "lti_recursos",
+                "lti_actividades",
+                "lti_usados",
                 "lti_notas",
                 "claves_ssh",
                 "bienvenidas",
@@ -642,6 +646,7 @@ impl PortalSolo {
             agentes: base.with_file_name("agentes"),
             repartir: Default::default(),
             entradas: entradas::Entradas::nuevas(datos),
+            moodle: Default::default(),
             estado: Mutex::new(Estado {
                 bd,
                 motor,
@@ -785,6 +790,9 @@ impl PortalSolo {
         }
         if let Some(paso) = acceso_externo::paso(&metodo, &camino) {
             return self.externo(r, paso, ip, seguro).await;
+        }
+        if let Some(paso) = moodle::paso(&metodo, &camino) {
+            return self.moodle(r, paso, ip, seguro).await;
         }
         let es_asistente = asistente::es_ruta_asistente(&metodo, &camino);
         let ficha_asistente = if es_asistente && !r.headers().contains_key(header::UPGRADE) {

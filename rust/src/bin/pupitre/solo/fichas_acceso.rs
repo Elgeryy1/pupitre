@@ -66,6 +66,25 @@ pub(super) fn usar(
     Ok(Some((persona, serde_json::from_str(&datos)?)))
 }
 
+/// Sus datos, sin gastarla.
+pub(super) fn ver(bd: &Connection, tipo: &str, ficha: &str) -> Result<Option<Value>, Error> {
+    if ficha.chars().count() >= 200 {
+        return Ok(None);
+    }
+    let datos = bd
+        .query_row(
+            "SELECT datos FROM fichas WHERE huella=? AND tipo=? AND caduca>?",
+            params![
+                sesion::sha256(&format!("{tipo}:{ficha}")),
+                tipo,
+                segundos()?
+            ],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?;
+    Ok(datos.map(|d| serde_json::from_str(&d)).transpose()?)
+}
+
 pub(super) fn leer_galleta<'a>(h: &'a hyper::HeaderMap, nombre: &str) -> &'a str {
     h.get_all(header::COOKIE)
         .iter()
