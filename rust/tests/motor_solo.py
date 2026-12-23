@@ -135,7 +135,7 @@ async def caida(cliente):
         medias(a)
         for n, (i, estado) in enumerate((("h", "listo"), ("i", "arrancando"), ("j", "apagando"), ("k", "copiando"), ("l", "guardando"))):
             a.hacer("INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado,so) VALUES(?,?,4,4,'base',?,?,1024,1,'aislada',?,0,'linux')", i, i, f"{UUID[:-1]}1{n}", "vdi-" + i, estado)
-        a.hacer("INSERT INTO plantillas(id,nombre,volumen,ram,cpu,creado,estado) VALUES('medias','A medias','vdi-plantilla-medias.qcow2',1024,1,0,'guardando')")
+        a.hacer("INSERT INTO plantillas(id,nombre,volumen,creado,estado) VALUES('medias','A medias','vdi-plantilla-medias.qcow2',0,'guardando')")
         with closing(sqlite3.connect(datos / "portal.db")) as db:
             a.db.backup(db)
             db.execute("PRAGMA application_id=1347768404")
