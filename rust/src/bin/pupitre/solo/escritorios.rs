@@ -30,7 +30,7 @@ pub(super) fn examen(c: &Contexto<'_>, id: &str) -> Result<Option<Cambio>, Error
     limite_examen(c, id, true, false)
 }
 
-fn limite_examen(
+pub(super) fn limite_examen(
     c: &Contexto<'_>,
     id: &str,
     cambia: bool,

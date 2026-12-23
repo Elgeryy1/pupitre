@@ -10,6 +10,8 @@ const DIA: f64 = 86400.;
 
 pub(super) enum Fallo {
     Aviso(StatusCode, String),
+    /// Una negativa ya escrita por otra pieza.
+    Hecho(Cambio),
     Interno(Error),
 }
 impl From<Error> for Fallo {
@@ -28,20 +30,21 @@ impl From<String> for Fallo {
         Self::Aviso(StatusCode::BAD_REQUEST, m)
     }
 }
-type Res<T> = Result<T, Fallo>;
-fn mal<T>(m: &str) -> Res<T> {
+pub(super) type Res<T> = Result<T, Fallo>;
+pub(super) fn mal<T>(m: &str) -> Res<T> {
     Err(m.to_owned().into())
 }
-fn conflicto<T>(m: String) -> Res<T> {
+pub(super) fn conflicto<T>(m: String) -> Res<T> {
     Err(Fallo::Aviso(StatusCode::CONFLICT, m))
 }
-fn falta<T>(m: &str) -> Res<T> {
+pub(super) fn falta<T>(m: &str) -> Res<T> {
     Err(Fallo::Aviso(StatusCode::NOT_FOUND, m.into()))
 }
-fn resolver(r: Res<Cambio>) -> Result<Cambio, Error> {
+pub(super) fn resolver(r: Res<Cambio>) -> Result<Cambio, Error> {
     match r {
         Ok(c) => Ok(c),
         Err(Fallo::Aviso(s, m)) => Ok(Cambio::fallo(s, &m)),
+        Err(Fallo::Hecho(c)) => Ok(c),
         Err(Fallo::Interno(e)) => Err(e),
     }
 }

@@ -2,7 +2,7 @@ use super::*;
 use pupitre::horarios::{self, Horarios};
 
 // Si el despliegue ya no existe, la entrega se rige por su autor y categoría.
-pub(super) fn gobierna(bd: &Connection, p: &Persona, id: &str) -> Result<Option<bool>, Error> {
+pub(crate) fn gobierna(bd: &Connection, p: &Persona, id: &str) -> Result<Option<bool>, Error> {
     Ok(bd.query_row("SELECT ?1='admin' OR
         (?1='gestor' AND categoria=?2 AND NOT EXISTS(
             SELECT 1 FROM escritorios e JOIN personas q ON q.id=e.dueno WHERE e.despliegue=d.id AND q.categoria<>?2))

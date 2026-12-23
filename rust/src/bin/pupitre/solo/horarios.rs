@@ -209,6 +209,7 @@ fn turno(estado: &mut Estado) -> Result<(), Error> {
 
 pub(super) fn limpiar(bd: &Connection, ahora: f64) -> Result<(), Error> {
     recursos::limpiar(bd, ahora)?;
+    aula::limpiar(bd, ahora)?;
     Horarios::nuevo(bd)
         .limpiar()
         .map_err(|_| "No se han podido limpiar los horarios.".into())
