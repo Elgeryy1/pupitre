@@ -13,6 +13,7 @@ use std::{
 };
 mod acceso;
 mod ajustes_entradas;
+mod api_lectura;
 mod avisos;
 mod bajas;
 mod bloque;
@@ -363,6 +364,12 @@ impl PortalSolo {
         };
         let camino = api.split('/').collect::<Vec<_>>();
         let lectura = matches!(metodo, Method::GET | Method::HEAD);
+        if lectura
+            && !r.headers().contains_key(header::UPGRADE)
+            && let Some(ficha) = api_lectura::ficha(r.headers())
+        {
+            return self.leer_api(uri, metodo, ficha.to_owned(), ip).await;
+        }
         let estado_web = lectura && api == "estado";
         let consulta = if lectura {
             sesion::consultas::ruta(&uri)

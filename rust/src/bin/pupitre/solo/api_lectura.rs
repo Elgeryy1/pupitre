@@ -198,3 +198,134 @@ fn esquema_bearer() {
         assert_eq!(ficha(&h), esperada);
     }
 }
+
+impl PortalSolo {
+    pub(super) async fn leer_api(
+        self: &Arc<Self>,
+        uri: hyper::Uri,
+        metodo: Method,
+        ficha: String,
+        ip: std::net::IpAddr,
+    ) -> Respuesta {
+        let portal = self.clone();
+        match tokio::task::spawn_blocking(move || portal.consulta_api(&uri, &metodo, &ficha, ip))
+            .await
+        {
+            Ok(Ok(res)) => res,
+            _ => error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Algo ha fallado en el servidor. Inténtalo de nuevo.",
+            ),
+        }
+    }
+
+    fn consulta_api(
+        &self,
+        uri: &hyper::Uri,
+        metodo: &Method,
+        ficha: &str,
+        ip: std::net::IpAddr,
+    ) -> Result<Respuesta, Error> {
+        use sesion::consultas::{self, Consulta};
+
+        let mut estado = self.estado()?;
+        let ahora = entrada::ahora()?;
+        let titular = estado.bd.a_la_vez(|bd| resolver(bd, ficha, ahora))?;
+        let titular = titular.as_ref();
+        let bd = &estado.bd.0;
+        if uri.path() == "/api/yo" {
+            return yo(bd, titular);
+        }
+        let camino = uri.path().split('/').skip(2).collect::<Vec<_>>();
+        let consulta = consultas::ruta(uri);
+        let previa = matches!(
+            camino.as_slice(),
+            ["acceso", "cuenta"] | ["acceso", "condiciones"]
+        );
+        let minimo = match (consulta.as_ref(), camino.as_slice()) {
+            (Some(Consulta::Tarea(_)), _)
+            | (_, ["estado"] | ["acceso", "rutas" | "openapi.json"] | ["discos", _])
+            | (_, ["escritorios", _, "miniatura"] | ["plantillas", _, "detalle"]) => {
+                Permiso::Lectura
+            }
+            (_, ["entradas", id]) if *id != "companeros" => Permiso::Lectura,
+            _ => Permiso::Todo,
+        };
+        let cambio = match camino.as_slice() {
+            ["acceso", "cuenta" | "ajustes"]
+            | ["ajustes", "entradas"]
+            | ["entradas", _]
+            | ["entradas", _, "puertos"]
+            | ["entradas", "clase", _]
+            | ["escritorios", _, "miniatura"]
+            | ["discos", _]
+            | ["plantillas", _, "detalle"]
+            | ["medios", _]
+            | ["papelera"] => ruta(metodo, &camino),
+            _ => None,
+        };
+        let (rol, personal) = if let Some(q) = consulta.as_ref() {
+            (q.rol(), false)
+        } else if let Some(r) = cambio.as_ref() {
+            (r.rol, r.personal)
+        } else {
+            match camino.as_slice() {
+                ["estado"] => (Rol::Alumno, false),
+                ["acceso", "rutas" | "openapi.json"] => (Rol::Docente, false),
+                ["acceso", "entrada"] => {
+                    if let Some(k) = titular
+                        && k.permiso < Permiso::Todo
+                        && k.bloqueo(bd)?.is_none()
+                    {
+                        return Ok(error(
+                            StatusCode::FORBIDDEN,
+                            "Esta clave de API no permite hacer eso. Hazlo en el portal o usa una clave con más permiso.",
+                        ));
+                    }
+                    return consultas::entrada(bd);
+                }
+                _ => return Ok(pendiente()),
+            }
+        };
+        if let Some(rechazo) = autorizar(bd, titular, rol, minimo, previa, personal)? {
+            return Ok(rechazo);
+        }
+        let k = titular.ok_or("Falta la persona autorizada.")?;
+        let p = &k.persona;
+        let Estado { bd, motor, .. } = &mut *estado;
+        let bd = bd.0.transaction()?;
+        if let Some(q) = consulta {
+            if matches!(q, Consulta::Sesion) {
+                return Ok(error(
+                    StatusCode::CONFLICT,
+                    "Una clave de API no tiene sesión que alargar.",
+                ));
+            }
+            return sesion::consultar_persona(&bd, p, k.pendiente(&bd)?, ahora, q);
+        }
+        match camino.as_slice() {
+            ["estado"] => return estado_portal::ver(&bd, p),
+            ["acceso", "rutas" | "openapi.json"] => {
+                return referencia_api::consultar(&bd, p, camino[1] == "rutas", |permiso| {
+                    Permiso::de(permiso).is_some_and(|minimo| k.permiso >= minimo)
+                });
+            }
+            _ => {}
+        }
+        let r = cambio.ok_or("Falta la consulta autorizada.")?;
+        let mut motor = motor.clone();
+        let mut c = Contexto {
+            bd: &bd,
+            persona: p,
+            datos: &Value::Null,
+            uri,
+            camino: &camino,
+            ahora,
+            huella: "",
+            ip,
+            motor: &mut motor,
+            temporales: &[],
+        };
+        Ok((r.ejecutar)(&mut c)?.respuesta)
+    }
+}

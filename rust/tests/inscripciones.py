@@ -232,10 +232,11 @@ async def paridad(cliente):
             await ssh(pide)
             fichas=await api(pide,datos)
             await altas(pide,cliente,original,base,datos)
-            # Con una clave de API, el modo solo aún no atiende
-            async with cliente.get(base+"/api/claves-ssh",headers={"Authorization":"Bearer "+fichas[1]}) as r:
-                assert r.status==501
         comparar(a,datos)
+        async with rust(datos) as base:
+            # La clave de lectura se reconoce, pero no puede listar las claves SSH.
+            async with cliente.get(base+"/api/claves-ssh",headers={"Authorization":"Bearer "+fichas[1]}) as r:
+                assert r.status==403 and "Esta clave de API no permite" in (await r.json())["error"]
         with closing(sqlite3.connect(datos/"portal.db")) as db:
             volcado="\n".join(db.iterdump())
             assert not [f for f in fichas if f in volcado or f[4:] in volcado] and CLAVE not in volcado

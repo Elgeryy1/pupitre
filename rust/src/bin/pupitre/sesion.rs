@@ -295,14 +295,24 @@ pub(super) fn consultar(
         Ok(v) => v,
         Err(r) => return Ok(r),
     };
-    let p = &c.persona;
+    if matches!(consulta, Consulta::Sesion) {
+        let minutos = ajuste(bd, "sesion")?["inactiva"].as_u64().unwrap_or(120);
+        let fin = c.fin.filter(|&t| t != 0.);
+        let dato = json!({"quedan":(c.caduca-ahora) as u64,"fin":(fin.unwrap_or(c.caduca)-ahora) as u64,
+            "inactiva":if fin.is_some(){minutos.saturating_mul(60)}else{0},"renovable":fin.is_some() && !c.externa});
+        return Ok(Some(json_respuesta(StatusCode::OK, dato)));
+    }
+    consultar_persona(bd, &c.persona, falta, ahora, consulta).map(Some)
+}
+
+pub(super) fn consultar_persona(
+    bd: &Connection,
+    p: &Persona,
+    falta: bool,
+    ahora: f64,
+    consulta: Consulta,
+) -> Result<Respuesta, Error> {
     let dato = match consulta {
-        Consulta::Sesion => {
-            let minutos = ajuste(bd, "sesion")?["inactiva"].as_u64().unwrap_or(120);
-            let fin = c.fin.filter(|&t| t != 0.);
-            json!({"quedan":(c.caduca-ahora) as u64,"fin":(fin.unwrap_or(c.caduca)-ahora) as u64,
-                "inactiva":if fin.is_some(){minutos.saturating_mul(60)}else{0},"renovable":fin.is_some() && !c.externa})
-        }
         Consulta::Condiciones => {
             let x = ajuste(bd, "condiciones")?;
             let texto = if x["activas"] == true {
@@ -312,7 +322,7 @@ pub(super) fn consultar(
             };
             json!({"texto":texto,"version":x["version"].as_i64().unwrap_or_default(),"pendiente":falta})
         }
-        otra => return consultas::responder(bd, p, otra, ahora).map(Some),
+        otra => return consultas::responder(bd, p, otra, ahora),
     };
-    Ok(Some(json_respuesta(StatusCode::OK, dato)))
+    Ok(json_respuesta(StatusCode::OK, dato))
 }

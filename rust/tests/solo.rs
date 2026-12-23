@@ -172,3 +172,8 @@ fn crear_escritorios() -> std::io::Result<()> {
 fn estado_del_portal() -> std::io::Result<()> {
     probar("tests/estado_portal.py")
 }
+
+#[test]
+fn consultas_con_clave_api() -> std::io::Result<()> {
+    probar("tests/api_lectura.py")
+}
