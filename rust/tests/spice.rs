@@ -228,3 +228,51 @@ for t,b in [(4,struct.pack('<II',0,1)+'hola ñ'.encode()),(2,struct.pack('<7I',1
     assert_eq!(error.to_string(), "mensaje SPICE desmedido");
     Ok(())
 }
+
+#[tokio::test]
+async fn vnc_rota_no_corta_el_principal() -> io::Result<()> {
+    let (a, b) = std::os::unix::net::UnixStream::pair()?;
+    let sordo = b.try_clone()?;
+    let mut v = vnc::conectar(b.into())?;
+    v.write_all(b"RFB 003.008\n\x01\x01").await?;
+    v.write_all(&[0; 28]).await?;
+    let rfb = Rfb::abrir(a.into(), &[]).await?;
+    let agente_vnc = Agente {
+        abrir: Box::pin(async move { Ok(rfb) }),
+        al_medir: None,
+        comparte: Box::new(|| true),
+    };
+    let (mut cliente, cl) = duplex(8192);
+    let (mut equipo, eq) = duplex(8192);
+    let s = enlace(&mut saludo(1, 6).as_slice(), 4096).await?;
+    let tarea =
+        tokio::spawn(async move { unir(cl, eq, s, &Control::nuevo(true), Some(agente_vnc)).await });
+    equipo.write_all(&saludo(1, 166)).await?;
+    recibir(&mut equipo, &saludo(1, 6)).await?;
+    recibir(&mut cliente, &saludo(1, 166)).await?;
+    cliente.write_all(&[0; 132]).await?;
+    recibir(&mut equipo, &[0; 132]).await?;
+    cliente.write_all(&m(106, &[])).await?;
+    recibir(
+        &mut cliente,
+        &m(109, &agente(6, &[1, 0, 0, 0, 230, 33, 0, 0])),
+    )
+    .await?;
+    // La pantalla deja de leer pero sigue abierta: solo falla lo que se le escribe.
+    sordo.shutdown(std::net::Shutdown::Read)?;
+    let monitores = [1u32, 0, 900, 1440, 32, 0, 0]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect::<Vec<_>>();
+    cliente.write_all(&m(107, &agente(2, &monitores))).await?;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    if tarea.is_finished() {
+        panic!("cortado: {:?}", tarea.await);
+    }
+    recibir(&mut cliente, &m(110, &[1, 0, 0, 0])).await?;
+    recibir(&mut cliente, &m(109, &agente(3, &[2, 0, 0, 0, 1, 0, 0, 0]))).await?;
+    cliente.write_all(&m(3, b"latido")).await?;
+    recibir(&mut equipo, &m(3, b"latido")).await?;
+    assert!(!tarea.is_finished());
+    Ok(())
+}
