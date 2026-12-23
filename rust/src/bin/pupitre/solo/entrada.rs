@@ -421,7 +421,7 @@ impl PortalSolo {
     }
 }
 
-fn galleta(res: &mut Respuesta, ficha: &str, duracion: u64) -> Result<(), Error> {
+pub(super) fn galleta(res: &mut Respuesta, ficha: &str, duracion: u64) -> Result<(), Error> {
     res.headers_mut().append(
         header::SET_COOKIE,
         format!("vdi_sesion={ficha}; HttpOnly; Max-Age={duracion}; Path=/; SameSite=Strict")

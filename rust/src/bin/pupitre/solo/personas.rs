@@ -3,6 +3,10 @@ use super::*;
 use rusqlite::OptionalExtension;
 use sesion::consultas::{cuota_guardada, nombres};
 
+fn identificador(id: &str) -> bool {
+    (1..=12).contains(&id.len()) && id.bytes().all(|x| x.is_ascii_digit())
+}
+
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     if m != Method::POST {
         return None;
@@ -11,15 +15,13 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         ["personas"] => Ruta::nueva(Rol::Gestor, alta).temporal(),
         ["personas", "claves"] => Ruta::nueva(Rol::Docente, pedir).en_persona(),
         ["cuotas"] => Ruta::nueva(Rol::Gestor, cuotas::guardar),
-        ["conservacion"] => Ruta::nueva(Rol::Admin, conservar),
-        ["personas", id]
-            if (1..=12).contains(&id.len()) && id.bytes().all(|x| x.is_ascii_digit()) =>
-        {
-            Ruta::nueva(Rol::Gestor, gestionar)
+        ["volver"] => Ruta::nueva(Rol::Alumno, suplencias::volver),
+        ["personas", id, "ver-como"] if identificador(id) => {
+            Ruta::nueva(Rol::Admin, gestionar).en_persona()
         }
-        ["personas", id, "clave" | "sesiones"]
-            if (1..=12).contains(&id.len()) && id.bytes().all(|x| x.is_ascii_digit()) =>
-        {
+        ["conservacion"] => Ruta::nueva(Rol::Admin, conservar),
+        ["personas", id] if identificador(id) => Ruta::nueva(Rol::Gestor, gestionar),
+        ["personas", id, "clave" | "sesiones"] if identificador(id) => {
             let ruta = Ruta::nueva(Rol::Docente, gestionar);
             if camino[2] == "clave" {
                 ruta.en_persona().temporal()
@@ -252,6 +254,9 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     }
     if c.camino.len() == 2 {
         return editar::cuenta(c, otra, usuario, nombre);
+    }
+    if c.camino[2] == "ver-como" {
+        return suplencias::ver(c, otra, usuario);
     }
     if c.camino[2] == "sesiones" {
         let n = c.bd.execute("DELETE FROM sesiones WHERE persona=?", [id])?;

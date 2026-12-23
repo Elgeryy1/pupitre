@@ -21,6 +21,7 @@ mod freno;
 mod grupos;
 pub mod motor;
 mod personas;
+mod suplencias;
 use motor::{Motor, Simulado};
 
 struct Estado {
@@ -44,6 +45,7 @@ pub struct Contexto<'a> {
     pub camino: &'a [&'a str],
     pub ahora: f64,
     pub huella: &'a str,
+    ip: std::net::IpAddr,
     pub motor: &'a mut dyn Motor,
     temporal: Option<&'a personas::Temporal>,
 }
@@ -392,6 +394,7 @@ impl PortalSolo {
                     camino: &camino,
                     ahora,
                     huella: &huella,
+                    ip,
                     motor: &mut motor,
                     temporal: temporal.as_ref(),
                 };

@@ -37,3 +37,8 @@ fn categorias_y_grupos() -> std::io::Result<()> {
 fn sesiones_y_cuotas() -> std::io::Result<()> {
     probar("tests/gestion.py")
 }
+
+#[test]
+fn ver_como_otra_persona() -> std::io::Result<()> {
+    probar("tests/suplencias.py")
+}
