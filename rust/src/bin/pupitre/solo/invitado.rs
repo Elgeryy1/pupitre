@@ -243,6 +243,8 @@ pub(super) struct Invitado<'a> {
     limpiando: bool,
     fin: Instant,
 }
+/// Código y lo que ha escrito.
+type Salida = (i64, Vec<u8>);
 impl<'a> Invitado<'a> {
     pub fn nuevo(canal: Box<dyn Canal>, windows: bool, cancelado: &'a AtomicBool) -> Self {
         Self {
@@ -311,7 +313,7 @@ impl<'a> Invitado<'a> {
         args: &[String],
         fuera: i64,
         tiempo: i64,
-    ) -> Res<Result<(i64, Vec<u8>), Vec<u8>>> {
+    ) -> Res<Result<Salida, Vec<u8>>> {
         let raro = |_| Falla::Interno("El agente ha contestado algo raro.".into());
         let espera = fuera as f64 + 5.;
         self.fin = Instant::now() + plazo(espera + 60.);

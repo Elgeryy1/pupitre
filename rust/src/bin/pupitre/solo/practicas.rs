@@ -142,7 +142,7 @@ fn alcanza(c: &Contexto<'_>, autor: &Value) -> Result<bool, Error> {
         })
 }
 /// La fila y sus criterios.
-fn la_practica(c: &Contexto<'_>, id: &str) -> Res<(Value, Vec<Value>)> {
+fn la_practica(c: &Contexto<'_>, id: &str) -> Res<Practica> {
     let x = uno(c.bd, "SELECT * FROM practicas WHERE id=?", [id])?;
     match x {
         Some(x) if alcanza(c, &x["autor"])? => {
@@ -523,8 +523,10 @@ fn proponer_criterios(c: &mut Contexto<'_>) -> Res<Cambio> {
     proponer(c, &json!({"criterios":l}), Some(t(&x, "id")), None, None)
 }
 
+/// La fila de una práctica y sus criterios.
+type Practica = (Value, Vec<Value>);
 /// La propuesta y, si es de una práctica, la práctica.
-fn la_propuesta(c: &Contexto<'_>) -> Res<(Value, Option<(Value, Vec<Value>)>)> {
+fn la_propuesta(c: &Contexto<'_>) -> Res<(Value, Option<Practica>)> {
     let no = "Esa propuesta no existe.";
     let sql = "SELECT * FROM practica_propuestas WHERE id=?";
     let Some(s) = uno(c.bd, sql, [c.camino[1]])? else {

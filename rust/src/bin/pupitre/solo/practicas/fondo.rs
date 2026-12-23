@@ -555,7 +555,7 @@ impl PortalSolo {
             Que::Propia => m.propias.remove(&x.clave),
             Que::Prueba(_) => false,
         };
-        let r = r.as_ref().map(Vec::clone).map_err(|m| &**m);
+        let r = r.as_ref().cloned().map_err(|m| m.as_str());
         estado.como_portal(|c| terminar(c, x, r)).or_else(|e| {
             estado.como_portal(|c| terminar(c, x, Err(mal)))?;
             Err(e)
