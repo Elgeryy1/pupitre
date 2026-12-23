@@ -8,8 +8,10 @@ import http.server
 import json
 import os
 from pathlib import Path
+import random
 import re
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -31,7 +33,20 @@ if RAPIDO:
     comprobaciones.time=reloj
 HORAS={"creado","cambiado","cuando","aprobada","comprobada","ms"}
 EN_MARCHA={"encender","encendiendo","espera","corrigiendo"}
-PUERTO=28417
+
+
+def libre():
+    """Por debajo de los que el sistema reparte: si no, otra prueba podría cogerlo antes."""
+    while True:
+        n=random.randrange(12000,32000)
+        try:
+            socket.create_server(("127.0.0.1",n)).close()
+            return n
+        except OSError:
+            continue
+
+
+PUERTO=libre()
 ROLES=("admin","gestor","docente","alumno","codo","ajena","libre","suelto","vecino","examinada")
 
 
