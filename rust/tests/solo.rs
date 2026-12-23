@@ -177,3 +177,8 @@ fn estado_del_portal() -> std::io::Result<()> {
 fn consultas_con_clave_api() -> std::io::Result<()> {
     probar("tests/api_lectura.py")
 }
+
+#[test]
+fn mudanzas_de_cuentas() -> std::io::Result<()> {
+    probar("tests/mudanzas.py")
+}

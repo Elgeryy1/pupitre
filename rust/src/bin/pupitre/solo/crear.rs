@@ -410,7 +410,7 @@ fn mac(uuid: &str, red: &str) -> String {
     format!("52:54:01:{}:{}:{}", &h[..2], &h[2..4], &h[4..6])
 }
 
-fn conectar(
+pub(super) fn conectar(
     bd: &Connection,
     id: &str,
     uuid: &str,

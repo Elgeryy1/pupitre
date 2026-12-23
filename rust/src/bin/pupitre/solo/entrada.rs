@@ -457,6 +457,11 @@ impl PortalSolo {
             "/api/salir" => return self.estado()?.bd.a_la_vez(|bd| cerrar(bd, huella)),
             _ => {}
         }
+        if let Some(que @ ("salida" | "mirar" | "entrada" | "anterior")) =
+            ruta.strip_prefix("/api/acceso/mudanza/")
+        {
+            return self.mudar(que, datos, huella, &ip.to_string());
+        }
         let Some(d) = datos else {
             return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
         };

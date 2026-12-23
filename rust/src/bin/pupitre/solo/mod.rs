@@ -41,6 +41,7 @@ mod inscripciones;
 mod lista_entradas;
 mod miniaturas;
 pub mod motor;
+mod mudanzas;
 mod orden_grupo;
 mod papelera;
 mod personas;
@@ -58,6 +59,7 @@ struct Estado {
     bd: Escritor,
     motor: Simulado,
     freno: freno::Freno,
+    preguntando: std::collections::HashSet<i64>,
     instalacion: Option<entrada::Instalacion>,
 }
 pub(super) struct PortalSolo {
@@ -149,6 +151,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| configuracion_acceso::ruta(metodo, camino))
         .or_else(|| identidades_acceso::ruta(metodo, camino))
         .or_else(|| inscripciones::ruta(metodo, camino))
+        .or_else(|| mudanzas::ruta(metodo, camino))
         .or_else(|| plazos_correo::ruta(metodo, camino))
         .or_else(|| referencia_api::ruta(metodo, camino))
         .or_else(|| fichas_entradas::ruta(metodo, camino))
@@ -211,10 +214,20 @@ fn cerrar(bd: &Connection, huella: &str) -> Result<Respuesta, Error> {
 }
 
 fn anotar(c: &Contexto<'_>, mensaje: &str) -> Result<(), Error> {
-    let n=c.bd.execute("INSERT INTO registro(cuando,quien,que,persona,rol,categoria)
+    apuntar(c.bd, c.ahora, c.huella, c.persona.id, mensaje)
+}
+
+fn apuntar(
+    bd: &Connection,
+    ahora: f64,
+    huella: &str,
+    persona: i64,
+    mensaje: &str,
+) -> Result<(), Error> {
+    let n=bd.execute("INSERT INTO registro(cuando,quien,que,persona,rol,categoria)
         SELECT ?1,p.usuario,?2 || CASE WHEN s.huella IS NULL THEN '' ELSE ' (viendo como '||q.usuario||')' END,p.id,p.rol,p.categoria
         FROM personas q LEFT JOIN suplencias s ON s.huella=?3 JOIN personas p ON p.id=coalesce(s.admin,q.id)
-        WHERE q.id=?4",params![c.ahora,mensaje,c.huella,c.persona.id])?;
+        WHERE q.id=?4",params![ahora,mensaje,huella,persona])?;
     if n != 1 {
         return Err("No se pudo anotar la operación.".into());
     }
@@ -317,6 +330,8 @@ impl PortalSolo {
                 "claves_antes",
                 "claves_api",
                 "fichas",
+                "mudanzas",
+                "practica_alumnos",
             ],
             true,
         )?;
@@ -342,6 +357,7 @@ impl PortalSolo {
                 motor,
                 instalacion,
                 freno: Default::default(),
+                preguntando: Default::default(),
             }),
             _llave: llave,
         })
@@ -390,8 +406,18 @@ impl PortalSolo {
                         | "acceso/correo/confirmar"
                 )
         );
-        let confirmar = metodo == Method::POST
-            && matches!(api, "acceso/sesion/seguir" | "acceso/claves" | "clave");
+        let mudanza = metodo == Method::POST
+            && matches!(
+                camino.as_slice(),
+                [
+                    "acceso",
+                    "mudanza",
+                    "salida" | "mirar" | "entrada" | "anterior"
+                ]
+            );
+        let confirmar = mudanza
+            || metodo == Method::POST
+                && matches!(api, "acceso/sesion/seguir" | "acceso/claves" | "clave");
         if !publica && !confirmar && !estado_web && consulta.is_none() && cambio.is_none()
             || r.headers().contains_key(header::UPGRADE)
             || r.headers().contains_key(header::AUTHORIZATION)
@@ -458,9 +484,11 @@ impl PortalSolo {
             let Ok(plaza) = self.cola.clone().try_acquire_owned() else {
                 return ocupado();
             };
-            let intento = if matches!(api, "entrar" | "acceso/registro") {
+            let intento = if matches!(api, "entrar" | "acceso/registro") || mudanza {
                 let mut usuario = datos.as_ref().map(entrada::usuario).unwrap_or_default();
-                if api == "acceso/registro" {
+                if mudanza {
+                    usuario = format!("mudanza:{huella}");
+                } else if api == "acceso/registro" {
                     usuario.insert_str(0, "registro:");
                 }
                 let Some(i) = self.intentos.reservar(ip, usuario) else {
