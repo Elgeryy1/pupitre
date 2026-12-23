@@ -53,6 +53,8 @@ pub trait Pozo: Send + Sync {
     /// para libvirt sería hasta el final.
     fn bajar(&self, nombre: &str, tramo: Option<Tramo>) -> Res<Box<dyn Flujo>>;
     fn subir(&self, nombre: &str, tramo: Option<Tramo>) -> Res<Box<dyn Flujo>>;
+    /// Como un tramo de `subir`, pero abierto mucho rato: va por una conexión propia, que se corta si libvirt deja de contestar.
+    fn verter(&self, nombre: &str, tramo: Tramo) -> Res<Box<dyn Flujo>>;
 }
 pub trait Flujo: Send {
     fn recibir(&mut self, b: &mut [u8]) -> Res<usize>;
@@ -83,14 +85,10 @@ impl Libvirt {
     fn flujo(
         &self,
         nombre: &str,
-        propia: bool,
+        propia: Option<Connect>,
         empezar: impl FnOnce(&StorageVol, &Stream) -> Result<(), Fallo>,
     ) -> Res<Box<dyn Flujo>> {
-        let c = if propia {
-            self.abrir()?
-        } else {
-            self.enlace.c()?
-        };
+        let c = propia.map_or_else(|| self.enlace.c(), Ok)?;
         let v = c
             .lookup_storage_pool_by_name(&self.pozo)?
             .lookup_storage_vol_by_name(nombre)?;
@@ -139,9 +137,8 @@ impl Pozo for Libvirt {
     }
     fn bajar(&self, nombre: &str, tramo: Option<Tramo>) -> Res<Box<dyn Flujo>> {
         let (desde, largo) = tramo.unwrap_or_default();
-        self.flujo(nombre, tramo.is_none(), |v, s| {
-            v.download(s, desde, largo, 0)
-        })
+        let propia = tramo.is_none().then(|| self.abrir()).transpose()?;
+        self.flujo(nombre, propia, |v, s| v.download(s, desde, largo, 0))
     }
     fn subir(&self, nombre: &str, tramo: Option<Tramo>) -> Res<Box<dyn Flujo>> {
         let (desde, largo) = tramo.unwrap_or_default();
@@ -149,9 +146,12 @@ impl Pozo for Libvirt {
             None => sys::VIR_STORAGE_VOL_UPLOAD_SPARSE_STREAM,
             Some(_) => 0,
         };
-        self.flujo(nombre, tramo.is_none(), |v, s| {
-            v.upload(s, desde, largo, modo)
-        })
+        let propia = tramo.is_none().then(|| self.abrir()).transpose()?;
+        self.flujo(nombre, propia, |v, s| v.upload(s, desde, largo, modo))
+    }
+    fn verter(&self, nombre: &str, (desde, largo): Tramo) -> Res<Box<dyn Flujo>> {
+        let propia = Some(c_libvirt::conectar(&self.uri)?);
+        self.flujo(nombre, propia, |v, s| v.upload(s, desde, largo, 0))
     }
 }
 // El flujo guarda su propia referencia a la conexión.
@@ -781,6 +781,23 @@ impl Almacen {
         enviar(cauce.flujo()?.as_mut(), dato)?;
         cauce.acabar()
     }
+    /// Una sola transferencia para muchos trozos seguidos.
+    pub fn volcado(&self, nombre: &str, desde: i64, largo: i64) -> Res<Volcado> {
+        Self::sin_obras(&cerrar(&self.capas), &[nombre])?;
+        // Para libvirt, un largo de cero es hasta el final.
+        let queda = usize::try_from(largo).ok().filter(|n| *n > 0);
+        let queda = queda.ok_or("Revisa el tamaño del trozo.")?;
+        let cauce = self.con_plazo(nombre, move |a, n| {
+            let tramo = a.tramo(n, desde, queda)?;
+            Ok(Cauce(Some(a.pozo.verter(n, tramo)?)))
+        })?;
+        Ok(Volcado {
+            a: self.clone(),
+            nombre: nombre.into(),
+            cauce: Some(cauce),
+            queda,
+        })
+    }
     /// Archivo nuevo con ese contenido, o ninguno. El principio se escribe al final: si el servidor se cae, se nota que está a medias.
     pub fn crudo_con(&self, nombre: &str, dato: &[u8], comun: bool) -> Res<()> {
         let dato = dato.to_vec();
@@ -858,6 +875,33 @@ impl Almacen {
         if entero && self.quitar(&mut obras, nombre) {
             obras.remove(nombre);
         }
+    }
+}
+
+/// Un tramo de un medio que se escribe seguido. Nada cuenta como guardado hasta que `cerrar` vuelve bien; si se suelta antes, se aborta.
+/// Cada paso tiene plazo. Uno que falla deja el volcado inservible.
+pub struct Volcado {
+    a: Almacen,
+    nombre: String,
+    cauce: Option<Cauce>,
+    queda: usize,
+}
+impl Volcado {
+    fn paso(&mut self, f: impl FnOnce(&mut Cauce) -> Res<()> + Send + 'static) -> Res<()> {
+        let suyo = self.cauce.take();
+        let mut cauce = suyo.ok_or("El archivo se ha dejado a medias.")?;
+        let hacer = move |_: &Almacen, _: &str| f(&mut cauce).map(|()| cauce);
+        self.cauce = Some(self.a.con_plazo(&self.nombre, hacer)?);
+        Ok(())
+    }
+    pub fn escribir(&mut self, dato: Vec<u8>) -> Res<()> {
+        let queda = self.queda.checked_sub(dato.len());
+        self.queda = queda.ok_or("Esa parte no es del archivo.")?;
+        self.paso(move |c| enviar(c.flujo()?.as_mut(), &dato))
+    }
+    /// También con menos de lo anunciado: vale lo que se ha escrito.
+    pub fn cerrar(mut self) -> Res<()> {
+        self.paso(Cauce::acabar)
     }
 }
 
@@ -991,7 +1035,7 @@ pub(super) mod pruebas {
                 pausa: Mutex::default(),
             }))
         }
-        fn ruta(&self, n: &str) -> String {
+        pub fn ruta(&self, n: &str) -> String {
             format!("{}/{n}", self.0.carpeta)
         }
         fn anotar(&self, que: String) {
@@ -1011,6 +1055,13 @@ pub(super) mod pruebas {
             let mut a = Almacen::sobre(Arc::new(self.clone()), "vdi", Some((7, 8)));
             a.plazo = Duration::from_millis(100);
             a
+        }
+        /// Para probar el portal entero, donde un plazo corto fallaría solo porque el equipo va cargado.
+        pub fn almacen_paciente(&self) -> Almacen {
+            Almacen {
+                plazo: Duration::from_secs(20),
+                ..self.almacen()
+            }
         }
     }
     impl Pozo for Mentira {
@@ -1146,6 +1197,9 @@ pub(super) mod pruebas {
                 Some((desde, largo)) => format!("subir {n} {desde} {largo}"),
             });
             self.abrir(n, true, tramo)
+        }
+        fn verter(&self, n: &str, tramo: Tramo) -> Res<Box<dyn Flujo>> {
+            self.subir(n, Some(tramo))
         }
     }
     struct Corriente {
@@ -1542,6 +1596,63 @@ pub(super) mod pruebas {
         assert!(a.leer(n, 0, 1001).is_err() && a.escribir(n, 1000, &[1]).is_err());
         assert_eq!(a.leer(n, 0, 1000)?, falso);
         assert_eq!(std::fs::metadata(m.ruta(n))?.len(), 1000);
+        Ok(())
+    }
+    #[test]
+    fn un_volcado_es_una_sola_transferencia() -> Res<()> {
+        let (_t, m, a) = preparar()?;
+        let n = "vdi-1-medio-v.iso";
+        let dato: Vec<_> = (0..900_000u32).map(|i| (i % 251) as u8).collect();
+        let leer = || Ok::<_, Error>(std::fs::read(m.ruta(n))?);
+        let nuevo = || -> Res<()> {
+            a.borrar_disco(n, false)?;
+            a.crudo(n, 900_000, true)?;
+            cerrar(&m.0.diario).clear();
+            Ok(())
+        };
+        nuevo()?;
+        // Aunque el almacén admita solo una parte cada vez, no falta ni se mueve nada.
+        m.fallar(json!({"parte":70_001}));
+        let mut v = a.volcado(n, 0, 600_000)?;
+        for t in dato[..600_000].chunks(130_000) {
+            v.escribir(t.to_vec())?;
+        }
+        assert!(v.escribir(vec![1]).is_err(), "no se sale de su tramo");
+        v.cerrar()?;
+        let mut v = a.volcado(n, 600_000, 300_000)?;
+        v.escribir(dato[600_000..].to_vec())?;
+        v.cerrar()?;
+        assert!(leer()? == dato);
+        let diario = m.apuntado();
+        let de = |x: &str| diario.iter().filter(|d| d.starts_with(x)).count();
+        assert_eq!((de("subir"), de("acabar"), de("abortar")), (2, 2, 0));
+        for (desde, largo) in [(0, 0), (0, -1), (-1, 5), (0, 900_001), (900_000, 1)] {
+            assert!(a.volcado(n, desde, largo).is_err(), "{desde} {largo}");
+        }
+        assert!(m.apuntado().is_empty());
+        // Un corte de quien sube: vale lo que ha llegado.
+        nuevo()?;
+        m.fallar(json!({}));
+        let mut v = a.volcado(n, 0, 900_000)?;
+        v.escribir(dato[..5000].to_vec())?;
+        v.cerrar()?;
+        assert!(leer()?[..5000] == dato[..5000]);
+        // Lleno, cortado o sin confirmar: no hay final bueno y tampoco se puede seguir.
+        for f in [json!({"lleno":300_000}), json!({"corte_subida":300_000})] {
+            m.fallar(f);
+            let mut v = a.volcado(n, 0, 900_000)?;
+            assert!(v.escribir(dato.clone()).is_err());
+            assert!(v.escribir(vec![]).is_err() && v.cerrar().is_err());
+            assert_eq!(m.apuntado().last().map(String::as_str), Some("abortar"));
+        }
+        m.fallar(json!({"no_acaba_subida":1}));
+        let mut v = a.volcado(n, 0, 900_000)?;
+        v.escribir(dato.clone())?;
+        assert!(v.cerrar().is_err());
+        m.fallar(json!({}));
+        m.apuntado();
+        drop(a.volcado(n, 0, 9)?);
+        assert_eq!(m.apuntado().last().map(String::as_str), Some("abortar"));
         Ok(())
     }
     #[test]

@@ -124,13 +124,24 @@ fn hacer(k: &mut Kvm, obra: &Obra, espera: Duration) -> Result<(), Error> {
             }
         }
         Obra::Ampliar(v, gib) => k.ampliar(v, *gib),
+        Obra::Liberar {
+            uuid,
+            volumen,
+            windows,
+        } => {
+            if !k.liberar(uuid, volumen, *windows)? {
+                return Err("El escritorio no ha respondido.".into());
+            }
+            Ok(())
+        }
+        Obra::Medio(v, tam) => k.renovar_medio(v, *tam),
     }
 }
 
 /// Reserva una máquina o un disco mientras dure.
-struct Reserva(Box<Real>, String);
+pub(super) struct Reserva(Box<Real>, String);
 impl Reserva {
-    fn nueva(r: &Real, clave: &str) -> Self {
+    pub fn nueva(r: &Real, clave: &str) -> Self {
         r.ocupar(clave);
         Self(Box::new(r.clone()), clave.into())
     }
@@ -232,12 +243,12 @@ enum Paso {
 }
 
 impl PortalSolo {
-    fn real(&self) -> Result<Real, Error> {
+    pub(super) fn real(&self) -> Result<Real, Error> {
         let e = self.estado()?;
         Ok(e.motor.real().ok_or("El motor es simulado.")?.clone())
     }
     /// Hace una orden y deja apuntado lo que ha cambiado, antes de que nadie más la pueda dar por hecha o por pendiente.
-    fn aplicar(&self, k: &mut Kvm, o: &Obra, espera: Duration) -> Result<(), Error> {
+    pub(super) fn aplicar(&self, k: &mut Kvm, o: &Obra, espera: Duration) -> Result<(), Error> {
         let hecho = hacer(k, o, espera);
         // Aunque falle puede haber cambiado algo: se mira.
         let vivos = k.en_marcha();
@@ -697,6 +708,7 @@ impl PortalSolo {
     pub(crate) fn vigilar_motor(self: &Arc<Self>) -> Result<(), Error> {
         let _ = self.yo.set(Arc::downgrade(self));
         let Ok(r) = self.real() else { return Ok(()) };
+        self.renovar_cd();
         let bucle = |f: Box<dyn Fn(Arc<Self>) + Send>| {
             let portal: Weak<Self> = Arc::downgrade(self);
             thread::spawn(move || {

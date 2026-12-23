@@ -127,7 +127,7 @@ impl Motor for Prueba {
         self.imagen(&["resize", "-f", "qcow2", nombre, &format!("{gib}G")])?;
         Ok(())
     }
-    fn liberar(&mut self, _uuid: &str, _windows: bool) -> Result<bool, Error> {
+    fn liberar(&mut self, _uuid: &str, _volumen: &str, _windows: bool) -> Result<bool, Error> {
         Ok(false)
     }
 

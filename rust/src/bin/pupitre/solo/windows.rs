@@ -1,5 +1,6 @@
 //! Controladores de Windows, CD «Preparar este Windows» y estado de preparación.
 use super::*;
+use equipo::vertido;
 use http_body_util::BodyExt;
 use hyper::body::Body;
 use pupitre::{
@@ -346,6 +347,19 @@ pub(super) fn estado(
     Ok(())
 }
 
+/// Un CD que el motor real ya ha escrito. Mientras no lo nombre ningún medio está en «sobrantes».
+struct Cd {
+    id: String,
+    _reserva: faenas::Reserva,
+}
+fn volumen_cd(m: &dyn Motor, id: &str) -> String {
+    format!("{}-medio-{id}.iso", m.prefijo())
+}
+fn al_dia(bd: &Connection, huella: &str) -> Result<bool, Error> {
+    let suya = sesion::ajuste(bd, "windows_cd")?["huella"].as_str() == Some(huella);
+    Ok(suya && cd_id(bd)?.is_some())
+}
+
 fn montar_en_tx(
     bd: &Connection,
     motor: &mut dyn Motor,
@@ -353,28 +367,28 @@ fn montar_en_tx(
     huella: &str,
     persona: Option<i64>,
     ahora: f64,
+    escrito: Option<&Cd>,
 ) -> Result<(), Error> {
-    let antes = sesion::ajuste(bd, "windows_cd")?;
-    let viejo_id = antes["medio"].as_str().unwrap_or("");
-    let viejo: Option<(String, String, Option<i64>)> = bd
-        .query_row(
-            "SELECT id,estado,dueno FROM medios WHERE id=?",
-            [viejo_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .optional()?;
-    if let Some((_, estado, _)) = &viejo
-        && estado == "listo"
-        && antes["huella"].as_str() == Some(huella)
-    {
+    if al_dia(bd, huella)? {
         return Ok(());
     }
-    let id = crear::clave();
-    let volumen = format!("{}-medio-{id}.iso", motor.prefijo());
+    let antes = sesion::ajuste(bd, "windows_cd")?;
+    let viejo_id = antes["medio"].as_str().unwrap_or("");
+    let viejo: Option<(String, Option<i64>)> = bd
+        .query_row("SELECT id,dueno FROM medios WHERE id=?", [viejo_id], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .optional()?;
+    let id = escrito.map_or_else(crear::clave, |c| c.id.clone());
+    let volumen = volumen_cd(motor, &id);
     let tam = i64::try_from(dato.len())?;
-    let dueno = persona.or_else(|| viejo.as_ref().and_then(|v| v.2));
-    motor.crudo(&volumen, tam)?;
-    motor.escribir(&volumen, 0, dato)?;
+    let dueno = persona.or_else(|| viejo.as_ref().and_then(|v| v.1));
+    if escrito.is_some() {
+        bd.execute("DELETE FROM sobrantes WHERE volumen=?", [&volumen])?;
+    } else {
+        motor.crudo(&volumen, tam)?;
+        motor.escribir(&volumen, 0, dato)?;
+    }
     bd.execute(
         "INSERT INTO medios(id,nombre,detalle,tipo,volumen,tam,recibido,estado,origen,archivo,dueno,creado,tocado) VALUES(?1,?2,?3,'iso',?4,?5,?5,'listo','','preparar-windows.iso',?6,?7,?7)",
         params![
@@ -396,7 +410,7 @@ fn montar_en_tx(
         "INSERT INTO ajustes(clave,valor) VALUES('windows_cd',?) ON CONFLICT(clave) DO UPDATE SET valor=excluded.valor",
         [ajuste],
     )?;
-    if let Some((viejo_id, _, _)) = viejo {
+    if let Some((viejo_id, _)) = viejo {
         bd.execute(
             "UPDATE escritorio_medios SET medio=? WHERE medio=?",
             params![id, viejo_id],
@@ -406,6 +420,17 @@ fn montar_en_tx(
     Ok(())
 }
 
+/// El CD que toca con los controladores que hay guardados, y su huella.
+fn imagen_guardada(datos: &Path) -> Result<Option<(Vec<u8>, String)>, Error> {
+    let ruta = datos.join("windows").join(Config::actual().archivo);
+    if !ruta.is_file() {
+        return Ok(None);
+    }
+    let iso = imagen(&std::fs::read(&ruta)?)?;
+    let huella = sha256_bytes(&iso);
+    Ok(Some((iso, huella)))
+}
+
 /// Si el archivo de controladores ya está en disco al arrancar, asegura que el CD esté actualizado.
 pub(super) fn preparar(
     bd: &mut Escritor,
@@ -413,16 +438,14 @@ pub(super) fn preparar(
     datos: &Path,
     ahora: f64,
 ) -> Result<(), Error> {
-    let cfg = Config::actual();
-    let ruta = datos.join("windows").join(&cfg.archivo);
-    if !ruta.is_file() {
-        return Ok(());
+    if motor.tarda() {
+        return Ok(()); // lo hace «renovar_cd», sin retrasar el arranque
     }
-    let bytes = std::fs::read(&ruta)?;
-    let iso = imagen(&bytes)?;
-    let huella = sha256_bytes(&iso);
+    let Some((iso, huella)) = imagen_guardada(datos)? else {
+        return Ok(());
+    };
     let mut copia = motor.clone();
-    bd.a_la_vez(|tx| montar_en_tx(tx, &mut copia, &iso, &huella, None, ahora))?;
+    bd.a_la_vez(|tx| montar_en_tx(tx, &mut copia, &iso, &huella, None, ahora, None))?;
     *motor = copia;
     Ok(())
 }
@@ -450,6 +473,59 @@ impl Drop for Paso {
 }
 
 impl PortalSolo {
+    /// Con el motor real, escribe el CD con la base suelta. Si algo falla, la limpieza borra lo que haya.
+    fn escribir_cd(&self, iso: &[u8], huella: &str) -> Result<Option<Cd>, Error> {
+        let (id, volumen, aparte) = {
+            let e = self.estado()?;
+            let id = crear::clave();
+            let volumen = volumen_cd(&e.motor, &id);
+            let Some(aparte) = vertido::apartar(&e, &volumen) else {
+                return Ok(None);
+            };
+            if al_dia(&e.bd.0, huella)? {
+                return Ok(None);
+            }
+            let sql = "INSERT OR IGNORE INTO sobrantes VALUES(?)";
+            e.bd.0.execute(sql, [&volumen])?;
+            (id, volumen, aparte)
+        };
+        let _reserva = faenas::Reserva::nueva(&self.real()?, &volumen);
+        let tam = i64::try_from(iso.len())?;
+        let mut v = vertido::Abierto::abrir(self, aparte, &volumen, (0, tam), Some(tam))?;
+        for t in iso.chunks(vertido::JUNTO) {
+            v.escribir(t.to_vec())?;
+        }
+        v.cerrar()?;
+        Ok(Some(Cd { id, _reserva }))
+    }
+    pub(super) fn montar_cd(
+        &self,
+        iso: &[u8],
+        huella: &str,
+        persona: Option<i64>,
+    ) -> Result<(), Error> {
+        let cd = self.escribir_cd(iso, huella)?;
+        let mut estado = self.estado()?;
+        let mut motor = estado.motor.clone();
+        let ahora = segundos()?;
+        estado.bd.a_la_vez(|bd| {
+            montar_en_tx(bd, &mut motor, iso, huella, persona, ahora, cd.as_ref())
+        })?;
+        estado.motor = motor;
+        Ok(())
+    }
+    /// Al abrir con el motor real: el CD lleva guiones de esta versión y, si han cambiado, se rehace. Va aparte, como en Python.
+    pub(super) fn renovar_cd(self: &Arc<Self>) {
+        let p = self.clone();
+        std::thread::spawn(move || {
+            let hecho = imagen_guardada(&p.datos)
+                .and_then(|x| x.map_or(Ok(()), |(iso, huella)| p.montar_cd(&iso, &huella, None)));
+            if let Err(e) = hecho {
+                eprintln!("No se ha podido poner al día el CD de Windows: {e}");
+            }
+        });
+    }
+
     pub(super) async fn recibir_windows(
         self: Arc<Self>,
         r: Peticion,
@@ -526,6 +602,7 @@ impl PortalSolo {
             let bytes = std::fs::read(&destino)?;
             let iso = imagen(&bytes)?;
             let huella_iso = sha256_bytes(&iso);
+            let cd = p.escribir_cd(&iso, &huella_iso)?;
             let mut estado = p.estado()?;
             let mut motor = estado.motor.clone();
             let res = estado.bd.a_la_vez(|bd| {
@@ -541,6 +618,7 @@ impl PortalSolo {
                     &huella_iso,
                     Some(cuenta.persona.id),
                     ahora,
+                    cd.as_ref(),
                 )?;
                 apuntar(
                     bd,
@@ -618,7 +696,7 @@ impl PortalSolo {
         ))
     }
 
-    async fn tarea_windows(&self, persona_id: i64) -> Result<(), String> {
+    async fn tarea_windows(self: &Arc<Self>, persona_id: i64) -> Result<(), String> {
         let cfg = Config::actual();
         let destino = self.datos.join("windows").join(&cfg.archivo);
         if !destino.is_file() {
@@ -678,30 +756,16 @@ impl PortalSolo {
             })?;
         }
 
-        let destino_iso = destino.clone();
-        let (iso, huella_iso) =
-            tokio::task::spawn_blocking(move || -> Result<(Vec<u8>, String), Error> {
-                let bytes = std::fs::read(&destino_iso)?;
-                let iso = imagen(&bytes)?;
-                let huella = sha256_bytes(&iso);
-                Ok((iso, huella))
-            })
-            .await
-            .map_err(|_| "No se han podido preparar.".to_owned())?
-            .map_err(|_| "No se han podido preparar.".to_owned())?;
-
-        let portal_estado = self
-            .estado()
-            .map_err(|_| "No se han podido preparar.".to_owned())?;
-        let mut estado = portal_estado;
-        let mut motor = estado.motor.clone();
-        let ahora = segundos().map_err(|_| "No se han podido preparar.".to_owned())?;
-        estado
-            .bd
-            .a_la_vez(|bd| montar_en_tx(bd, &mut motor, &iso, &huella_iso, Some(persona_id), ahora))
-            .map_err(|_| "No se han podido preparar.".to_owned())?;
-        estado.motor = motor;
-        Ok(())
+        let p = self.clone();
+        let hecho = tokio::task::spawn_blocking(move || {
+            let hay = imagen_guardada(&p.datos)?;
+            let (iso, huella) = hay.ok_or("Faltan los controladores.")?;
+            p.montar_cd(&iso, &huella, Some(persona_id))
+        });
+        match hecho.await {
+            Ok(Ok(())) => Ok(()),
+            _ => Err("No se han podido preparar.".into()),
+        }
     }
 }
 

@@ -174,8 +174,9 @@ fn apuntar(p: &Arc<PortalSolo>, ruta: &str) -> Result<Tarea, Error> {
 fn empezada(p: &Arc<PortalSolo>, e: &mut Estado, id: String) -> Result<Tarea, Error> {
     e.equipos.vez += 1;
     let vez = e.equipos.vez;
+    let corte = CancellationToken::new();
     let nueva = Bajada {
-        corte: CancellationToken::new(),
+        corte: corte.clone(),
         progreso: None,
         vez,
     };
@@ -184,6 +185,7 @@ fn empezada(p: &Arc<PortalSolo>, e: &mut Estado, id: String) -> Result<Tarea, Er
         portal: p.clone(),
         id,
         vez,
+        corte,
     })
 }
 async fn acabar(t: &Tarea, salida: &Salida) -> Result<(String, String, i64), Error> {
@@ -203,8 +205,20 @@ fn como(t: &Tarea) -> Result<(String, String, i64), Error> {
 
 #[tokio::test]
 async fn descargas() -> Result<(), Error> {
+    probar(false).await
+}
+#[tokio::test]
+async fn descargas_con_libvirt() -> Result<(), Error> {
+    probar(true).await
+}
+async fn probar(real: bool) -> Result<(), Error> {
     let t = tempfile::tempdir()?;
     let p = Arc::new(portal_de_prueba(t.path(), "")?);
+    let discos = if real {
+        Some(con_libvirt(&p, t.path())?.1)
+    } else {
+        None
+    };
     let vistos = Pedidos::default();
     let salida = servidor(t.path(), vistos.clone()).await?;
     let largo = iso().len() as i64;
@@ -254,11 +268,11 @@ async fn descargas() -> Result<(), Error> {
         assert_eq!(recibido, queda, "{ruta}");
         if estado == "listo" {
             let v = format!("vdi-medio-{}.iso", ruta.trim_end_matches(".iso"));
-            assert_eq!(
-                p.estado()?.motor.leer(&v, 0, 40960)?,
-                iso()[..40960],
-                "{ruta}"
-            );
+            let leido = vertido::leer(&p, &v, 0, 40960).await?;
+            assert_eq!(leido, iso()[..40960], "{ruta}");
+            if let Some(d) = &discos {
+                assert!(std::fs::read(d.ruta(&v))? == iso(), "{ruta}");
+            }
         }
     }
     let v = vistos.lock().map_err(|_| "vistos")?.clone();
@@ -269,21 +283,51 @@ async fn descargas() -> Result<(), Error> {
 
     // Detener y quitar mientras baja
     let t = apuntar(&p, "lenta.iso")?;
-    let sigue = tokio::time::timeout(Duration::from_millis(700), t.descargar(&salida)).await;
+    let baja = t.descargar(&salida);
+    tokio::pin!(baja);
+    let sigue = tokio::time::timeout(Duration::from_millis(1500), &mut baja).await;
     assert!(sigue.is_err());
     t.portal.estado()?.equipos.bajadas[&t.id].corte.cancel();
     assert!(t.hacer(|t, e| t.mia(e).map(|_| ())).await.is_err());
-    t.hacer(|t, e| t.cerrar(e, Err(Fin::Aviso("Descarga detenida.".into(), true))))
-        .await?;
-    let (estado, aviso, _) = como(&t)?;
+    let fin = baja.await;
+    assert!(matches!(fin, Err(Fin::Detenida)));
+    t.hacer(|t, e| t.cerrar(e, fin)).await?;
+    // Lo que había llegado se aprovecha.
+    let (estado, aviso, recibido) = como(&t)?;
     assert_eq!(
-        (estado.as_str(), aviso.as_str()),
-        ("error", "Descarga detenida.")
+        (estado.as_str(), aviso.as_str(), recibido),
+        ("error", "Descarga detenida.", 50000)
     );
     // La anterior ya no puede tocar nada de la nueva.
     let nueva = empezada(&p, &mut *p.estado()?, t.id.clone())?;
     t.hacer(|t, e| t.cerrar(e, Ok(()))).await?;
     assert!(p.estado()?.equipos.bajadas.contains_key(&nueva.id));
     assert!(t.hacer(|t, e| t.mia(e).map(|_| ())).await.is_err());
+    let Some(d) = discos else { return Ok(()) };
+    // Sin sitio, cortado o sin confirmar: no se da por recibido lo que no lo está, y al reintentar sale entero.
+    for (n, f) in [
+        json!({"lleno":0}),
+        json!({"corte_subida":0}),
+        json!({"no_acaba_subida":1}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        d.fallar(f);
+        let t = apuntar(&p, "bueno.iso")?;
+        let (estado, aviso, recibido) = acabar(&t, &salida).await?;
+        assert_eq!((estado.as_str(), recibido), ("error", 0), "{n} {aviso}");
+        assert!(aviso.contains("Reintentar"), "{aviso}");
+        d.fallar(json!({}));
+        let t = apuntar(&p, "bueno.iso")?;
+        assert_eq!(acabar(&t, &salida).await?.0, "listo");
+        assert!(std::fs::read(d.ruta("vdi-medio-bueno.iso"))? == iso());
+    }
+    // Una sola transferencia por descarga.
+    d.apuntado();
+    acabar(&apuntar(&p, "bueno.iso")?, &salida).await?;
+    let hecho = d.apuntado();
+    let de = |x: &str| hecho.iter().filter(|h| h.starts_with(x)).count();
+    assert_eq!((de("subir"), de("abortar")), (1, 0), "{hecho:?}");
     Ok(())
 }

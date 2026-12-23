@@ -632,3 +632,8 @@ fn regresion_recursos_persona() -> std::io::Result<()> {
 fn regresion_acceso() -> std::io::Result<()> {
     probar("tests/regresion_acceso.py")
 }
+
+#[test]
+fn motor_medios() -> std::io::Result<()> {
+    partes("tests/motor_medios.py", &["discos", "medios", "caida"])
+}

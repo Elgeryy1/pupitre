@@ -5,8 +5,7 @@ use pupitre::descarga::{Error as Fallo, Salida};
 use recursos::Fallo as Negativa;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
-
-const JUNTO: usize = 1 << 20;
+use vertido::{JUNTO, Vertido, apartar};
 
 pub(in crate::solo) struct Bajada {
     pub corte: CancellationToken,
@@ -41,12 +40,10 @@ impl PortalSolo {
                 portal: self.clone(),
                 id,
                 vez,
+                corte,
             };
             tokio::spawn(async move {
-                let res = tokio::select! {
-                    r = t.salir() => r,
-                    () = corte.cancelled() => Err(Fin::Aviso("Descarga detenida.".into(), true)),
-                };
+                let res = t.salir().await;
                 if t.hacer(move |t, e| t.cerrar(e, res)).await.is_err() {
                     eprintln!("No se ha podido cerrar la descarga de un medio.");
                 }
@@ -56,16 +53,18 @@ impl PortalSolo {
     }
 }
 
+type Aparte = Option<(crate::motor::real::Kvm, faenas::Reserva)>;
 enum Fin {
-    /// Qué se le dice a la persona y si vale lo que ha llegado hasta ahora.
-    Aviso(String, bool),
+    /// Qué se le dice a la persona. Lo que ha llegado no vale.
+    Aviso(String),
+    Detenida,
     Red,
     Interno,
 }
 impl From<Fallo> for Fin {
     fn from(e: Fallo) -> Self {
         match e {
-            Fallo::Aviso(m) => Self::Aviso(m, false),
+            Fallo::Aviso(m) => Self::Aviso(m),
             Fallo::Red(_) => Self::Red,
         }
     }
@@ -76,7 +75,7 @@ impl From<Error> for Fin {
     }
 }
 fn no(m: &str) -> Fin {
-    Fin::Aviso(m.into(), false)
+    Fin::Aviso(m.into())
 }
 
 #[derive(Clone)]
@@ -84,6 +83,7 @@ struct Tarea {
     portal: Arc<PortalSolo>,
     id: String,
     vez: u64,
+    corte: CancellationToken,
 }
 impl Tarea {
     async fn hacer<T: Send + 'static>(
@@ -102,31 +102,29 @@ impl Tarea {
             .ok_or_else(|| "La descarga ya no está en marcha.".into())
     }
 
-    fn guardar(&self, e: &mut Estado) -> Result<(), Error> {
-        if let Some((hecho, _)) = e
-            .equipos
-            .bajadas
-            .get(&self.id)
-            .filter(|b| b.vez == self.vez)
-            .and_then(|b| b.progreso)
-        {
-            e.bd.0.execute(
-                "UPDATE medios SET recibido=? WHERE id=? AND estado='bajando'",
-                params![hecho, self.id],
-            )?;
+    /// Lo que ya está escrito y confirmado.
+    fn guardar(&self, e: &mut Estado, hecho: i64, tam: i64) -> Result<(), Error> {
+        let suya = e.equipos.bajadas.get(&self.id);
+        if suya.is_some_and(|b| b.vez == self.vez) {
+            e.bd.0.execute("UPDATE medios SET recibido=?1,estado=iif(?2,'listo',estado),aviso=iif(?2,'',aviso),tocado=iif(?2,?3,tocado) WHERE id=?4 AND estado='bajando'",
+                params![hecho, hecho == tam, segundos()?, self.id])?;
         }
         Ok(())
+    }
+    /// Se deja de esperar en cuanto se detiene la descarga.
+    async fn salvo_corte<T>(&self, f: impl Future<Output = T>) -> Result<T, Fin> {
+        tokio::select! {
+            biased;
+            () = self.corte.cancelled() => Err(Fin::Detenida),
+            r = f => Ok(r),
+        }
     }
 
     fn cerrar(&self, e: &mut Estado, res: Result<(), Fin>) -> Result<(), Error> {
         let aviso = match res {
             Ok(()) => None,
-            Err(Fin::Aviso(m, vale)) => {
-                if vale {
-                    self.guardar(e)?;
-                }
-                Some(m)
-            }
+            Err(Fin::Aviso(m)) => Some(m),
+            Err(Fin::Detenida) => Some("Descarga detenida.".into()),
             Err(_) => Some(
                 "No se ha podido descargar. Comprueba la dirección y pulsa «Reintentar».".into(),
             ),
@@ -149,17 +147,20 @@ impl Tarea {
 
     async fn salir(&self) -> Result<(), Fin> {
         // Lee los certificados del sistema.
-        let salida = tokio::task::spawn_blocking(Salida::internet)
-            .await
+        let salida = tokio::task::spawn_blocking(Salida::internet);
+        let salida = self
+            .salvo_corte(salida)
+            .await?
             .map_err(|_| Fin::Interno)??;
         self.descargar(&salida).await
     }
 
     async fn descargar(&self, salida: &Salida) -> Result<(), Fin> {
         for vuelta in 0..4 {
-            tokio::time::sleep(Duration::from_secs(3 * vuelta)).await;
+            let espera = tokio::time::sleep(Duration::from_secs(3 * vuelta));
+            self.salvo_corte(espera).await?;
             match self.tramo(salida).await {
-                Err(Fin::Red) => self.hacer(Self::guardar).await?,
+                Err(Fin::Red) => {}
                 r => return r,
             }
         }
@@ -184,15 +185,23 @@ impl Tarea {
                 )?)
             })
             .await?;
-        let mut r = salida.abrir(&origen, recibido).await?;
+        let abierta = self.salvo_corte(salida.abrir(&origen, recibido)).await?;
+        let mut r = abierta?;
         let (desde, tam) = (r.desde, r.tam);
-        self.hacer(move |t, e| t.empezar(e, desde, tam)).await??;
-        let (mut hecho, mut principio, mut junto) = (desde, Vec::new(), Vec::new());
-        loop {
-            let dato = r.trozo().await;
+        let aparte = self.hacer(move |t, e| t.empezar(e, desde, tam)).await??;
+        let nuevo = (desde == 0).then_some(tam);
+        let parte = (desde, tam - desde);
+        let mut v = Vertido::abrir(&self.portal, &volumen, parte, nuevo, aparte).await?;
+        let (mut principio, mut junto) = (Vec::new(), Vec::new());
+        // Detenida o cortada, lo que ha llegado se aprovecha. Si no es lo que dice ser, no.
+        let fin = loop {
+            let dato = match self.salvo_corte(r.trozo()).await {
+                Ok(d) => d.map_err(Fin::from),
+                Err(f) => Err(f),
+            };
             let sigue = matches!(dato, Ok(Some(_)));
             if let Ok(Some(d)) = &dato {
-                if hecho + (junto.len() + d.len()) as i64 > tam {
+                if v.por() + (junto.len() + d.len()) as i64 > tam {
                     return Err(no("Ese servidor envía más datos de los anunciados."));
                 }
                 // Con el principio se sabe si es lo que dice ser. Nunca se guarda más que eso sin mirarlo.
@@ -201,8 +210,7 @@ impl Tarea {
                     if principio.len() as i64 >= CABEZA.min(tam) - desde {
                         let mut cabeza = principio.clone();
                         if desde > 0 {
-                            let v = volumen.clone();
-                            cabeza = self.hacer(move |_, e| e.motor.leer(&v, 0, desde)).await?;
+                            cabeza = vertido::leer(&self.portal, &volumen, 0, desde).await?;
                             cabeza.extend_from_slice(&principio);
                         }
                         principio.resize(CABEZA as usize, 0);
@@ -214,36 +222,31 @@ impl Tarea {
                 junto.extend_from_slice(d);
             }
             if junto.len() >= JUNTO || !sigue && !junto.is_empty() {
-                let (d, v, n) = (std::mem::take(&mut junto), volumen.clone(), hecho);
-                hecho += d.len() as i64;
+                v.escribir(std::mem::take(&mut junto)).await?;
+                let hecho = v.por();
                 self.hacer(move |t, e| {
-                    t.mia(e)?;
-                    e.motor.escribir(&v, n, &d)?;
-                    t.mia(e)?.progreso = Some((n + d.len() as i64, tam));
+                    if let Ok(b) = t.mia(e) {
+                        b.progreso = Some((hecho, tam));
+                    }
                     Ok(())
                 })
                 .await?;
             }
             if !sigue {
-                dato?;
-                break;
+                break dato.err();
             }
-        }
+        };
+        let hecho = v.por();
+        v.cerrar().await?;
+        self.hacer(move |t, e| t.guardar(e, hecho, tam)).await?;
         if hecho < tam {
-            return Err(Fin::Red);
+            return Err(fin.unwrap_or(Fin::Red));
         }
-        self.hacer(move |t, e| {
-            t.mia(e)?;
-            e.bd.0.execute("UPDATE medios SET recibido=?1,estado='listo',aviso='',tocado=?2 WHERE id=?3 AND estado='bajando'",
-                params![tam, segundos()?, t.id])?;
-            Ok(())
-        })
-        .await?;
         Ok(())
     }
 
-    /// Ya se sabe cuánto ocupa: se comprueba que cabe y se prepara su sitio.
-    fn empezar(&self, e: &mut Estado, desde: i64, tam: i64) -> Result<Result<(), Fin>, Error> {
+    /// Ya se sabe cuánto ocupa: se comprueba que cabe y se aparta su archivo.
+    fn empezar(&self, e: &mut Estado, desde: i64, tam: i64) -> Result<Result<Aparte, Fin>, Error> {
         self.mia(e)?;
         let (tipo, volumen, antes, recibido): (String, String, i64, i64) = e.bd.0.query_row(
             "SELECT tipo,volumen,tam,recibido FROM medios WHERE id=?",
@@ -264,7 +267,7 @@ impl Tarea {
                     "El archivo ha cambiado en su servidor. Pulsa «Reintentar» para empezar de nuevo.",
                 )));
             }
-            return Ok(Ok(()));
+            return Ok(Ok(apartar(e, &volumen)));
         }
         if let Some(m) = reconocer(&tipo, b"", tam) {
             return Ok(Err(no(m)));
@@ -275,10 +278,13 @@ impl Tarea {
             Err(Negativa::Interno(f)) => return Err(f),
             Err(Negativa::Hecho(_)) => return Err("Respuesta inesperada.".into()),
         }
-        e.motor.borrar_disco(&volumen)?;
-        e.motor.crudo(&volumen, tam)?;
+        // Primero se olvida lo de antes: si el portal cae al rehacer el archivo, no se da por recibido lo que ya no está.
         poner(e, tam)?;
-        Ok(Ok(()))
+        if !e.motor.tarda() {
+            e.motor.borrar_disco(&volumen)?;
+            e.motor.crudo(&volumen, tam)?;
+        }
+        Ok(Ok(apartar(e, &volumen)))
     }
 }
 

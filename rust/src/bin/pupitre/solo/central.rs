@@ -45,6 +45,13 @@ pub(super) enum Obra {
     Capa(String, String),
     Copia(String, String),
     Ampliar(String, i64),
+    Liberar {
+        uuid: String,
+        volumen: String,
+        windows: bool,
+    },
+    /// El archivo de un medio, a cero y con ese tamaño.
+    Medio(String, i64),
 }
 impl Obra {
     /// La máquina o el disco que ocupa mientras se hace.
@@ -63,7 +70,9 @@ impl Obra {
             | Self::Desde(_, n)
             | Self::Capa(_, n)
             | Self::Copia(_, n)
-            | Self::Ampliar(n, _) => n,
+            | Self::Ampliar(n, _)
+            | Self::Liberar { volumen: n, .. }
+            | Self::Medio(n, _) => n,
         }
     }
     /// El disco que crea.
@@ -266,8 +275,15 @@ impl Motor for Real {
         self.nuestro(nombre)?;
         self.antes(Obra::Ampliar(nombre.into(), gib))
     }
-    fn liberar(&mut self, _uuid: &str, _windows: bool) -> Result<bool, Error> {
-        Err(AUN_NO.into())
+    /// Lo hace `PortalSolo::operar_con_obra`, que también mide. No hay nada que confirmar después.
+    fn liberar(&mut self, uuid: &str, volumen: &str, windows: bool) -> Result<bool, Error> {
+        let (uuid, volumen) = (uuid.into(), volumen.into());
+        self.antes(Obra::Liberar {
+            uuid,
+            volumen,
+            windows,
+        })?;
+        Ok(true)
     }
     fn prefijo(&self) -> &str {
         self.kvm.prefijo()
@@ -399,7 +415,7 @@ reparte! {
     fn espacio(&;) -> Res<(i64, i64)>;
     fn medida(&; nombre: &str) -> Res<Medida>;
     fn ampliar(&mut; nombre: &str, gib: i64) -> Res<()>;
-    fn liberar(&mut; uuid: &str, windows: bool) -> Res<bool>;
+    fn liberar(&mut; uuid: &str, volumen: &str, windows: bool) -> Res<bool>;
     fn disco_vacio(&mut; nombre: &str, gib: i64) -> Res<()>;
     fn copiar_capa(&mut; origen: &str, nuevo: &str) -> Res<()>;
     fn copiar_disco(&mut; origen: &str, nuevo: &str) -> Res<()>;

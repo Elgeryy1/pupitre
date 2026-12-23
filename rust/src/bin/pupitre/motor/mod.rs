@@ -9,7 +9,12 @@ mod miniatura;
 mod taller;
 /// Lo que usa el portal.
 pub(crate) mod real {
-    pub use super::{kvm::Kvm, taller::ConBase};
+    pub use super::{almacen::Volcado, kvm::Kvm, taller::ConBase};
+    #[cfg(test)]
+    pub use super::{
+        almacen::pruebas::Mentira,
+        pruebas::{Falso, de_prueba},
+    };
 }
 use super::Error;
 use pupitre::plazos::{self, Plazo};
