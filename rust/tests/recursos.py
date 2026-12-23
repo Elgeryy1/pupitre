@@ -11,7 +11,7 @@ os.environ["TZ"]="Europe/Madrid"
 time.tzset()
 import aiohttp
 from papelera import preparar
-from solo_base import portales, registro, rust
+from solo_base import Falso, portales, registro, rust
 
 DIA=86400
 
@@ -26,6 +26,13 @@ def inicio(a):
         a.hacer("INSERT INTO compartido VALUES('recurso',?,?,?)",r,con,valor)
     a.hacer("INSERT INTO usa(escritorio,recurso) VALUES('e','lic')")
     a.hacer("UPDATE escritorios SET estado='listo' WHERE id='f'")
+
+
+def con_f():
+    """La máquina de «f» está en marcha. Si no, Python la da por apagada al segundo y deja de contar su memoria."""
+    m=Falso()
+    m.vivos.add("f")
+    return m
 
 
 def iguales(x,y):
@@ -86,7 +93,7 @@ def pedido(**k):
 
 
 async def recursos_y_reglas(cliente):
-    async with portales(inicio) as (a,original,datos,sesiones):
+    async with portales(inicio,con_f()) as (a,original,datos,sesiones):
         async with rust(datos) as base:
             p=Pareja(cliente,original,base,sesiones)
             for rol in sesiones:
@@ -128,7 +135,7 @@ async def recursos_y_reglas(cliente):
 
 
 async def reservas(cliente):
-    async with portales(inicio) as (a,original,datos,sesiones):
+    async with portales(inicio,con_f()) as (a,original,datos,sesiones):
         async with rust(datos) as base:
             p=Pareja(cliente,original,base,sesiones)
             async def reserva(rol,estado=200,**k):
@@ -203,7 +210,7 @@ async def reservas(cliente):
 
 
 async def cambio_de_hora(cliente):
-    async with portales(inicio) as (a,original,datos,sesiones):
+    async with portales(inicio,con_f()) as (a,original,datos,sesiones):
         a.hacer("UPDATE personas SET categoria=categoria")
         async with rust(datos) as base:
             p=Pareja(cliente,original,base,sesiones)
