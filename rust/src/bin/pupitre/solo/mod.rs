@@ -316,6 +316,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| windows::ruta(metodo, camino))
         .or_else(|| cuidado::ruta(metodo, camino))
         .or_else(|| asistente::ruta(metodo, camino))
+        .or_else(|| examen::ruta(metodo, camino))
         .or_else(|| practicas::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
@@ -683,7 +684,8 @@ impl PortalSolo {
         let copias = copias::Copias::abrir(datos, &mut bd)?;
         windows::preparar(&mut bd, &mut motor, datos, ahora)?;
         cuidado::preparar(&mut bd, &mut motor, datos)?;
-        let aula = directo::Aula::default();
+        let mut aula = directo::Aula::default();
+        aula.examenes = examen::preparar(&mut bd, datos, ahora)?;
         Ok(Self {
             yo,
             datos: datos.to_path_buf(),
@@ -847,6 +849,21 @@ impl PortalSolo {
     }
 
     pub(super) async fn atender(
+        self: &Arc<Self>,
+        r: Peticion,
+        ip: std::net::IpAddr,
+        seguro: bool,
+        raiz: bool,
+    ) -> Respuesta {
+        let video = examen::pide(&r);
+        let res = self.contestar(r, ip, seguro, raiz).await;
+        match video {
+            Some(pide) => examen::servir(res, pide).await,
+            None => res,
+        }
+    }
+
+    async fn contestar(
         self: &Arc<Self>,
         r: Peticion,
         ip: std::net::IpAddr,
@@ -1341,6 +1358,13 @@ impl PortalSolo {
                 if metodo == Method::DELETE && camino[0] == "despliegues" {
                     let _ = despliegues::seguir(bd, motor, ahora);
                 }
+            }
+            if !lectura
+                && r.status().is_success()
+                && camino[0] == "examenes"
+                && let Err(e) = examen::tras_cambio(&portal, &mut estado)
+            {
+                eprintln!("No se ha podido aplicar todo lo de un examen: {e}");
             }
             // Ya está guardado. Si esto falla, se repite en la siguiente vuelta.
             let Estado { bd, aula, .. } = &mut *estado;

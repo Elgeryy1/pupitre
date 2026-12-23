@@ -59,6 +59,9 @@ class Python(motor.Motor):
         if op == "orden":
             r = self.orden(a[0], a[2], a[3:], a[1])
             return r and [r[0], r[1].decode(errors="replace")]
+        if op == "desenchufar":
+            from vdi.partes.examen import enchufar
+            return enchufar(self, a[0], a[1:])
         if op == "pantalla":
             fd = self.pantalla(a[0])
             if fd is not None:
@@ -368,6 +371,9 @@ def casos(carpeta):
         "forzar": [({"destruir con cuidado": [{"nada": 1}]}, ["forzar", A]), ({"destruir con cuidado": [mal(42)]}, ["forzar", A]), ({"destruir con cuidado": [mal(OPERACION, hace=1)]}, ["forzar", A]),
                    ({"destruir con cuidado": [mal(38)], "destruir": [mal(38)]}, ["forzar", B]), ({"destruir con cuidado": [mal(38)]}, ["forzar", B])],
         "seguir": [({}, ["seguir", A]), ({"hora": [mal(86)]}, ["seguir", A]), ({"reanudar": [mal(OPERACION)]}, ["seguir", A]), ({"cambiar": [mal(38)]}, ["seguir", A]), ({"xml": [mal(38)]}, ["seguir", A])],
+        # Lo de `vdi/partes/examen.py`.
+        "examen": [({}, ["desenchufar", u, *fuera]) for u in (A, B, NADIE) for fuera in ((), ("network",), ("network", "udp"))]
+        + [({"xml": [mal(38)]}, ["desenchufar", A, "network"]), ({"buscar": [mal(CORTADA)]}, ["desenchufar", A, "network"])],
         "avisos": [x for que, detalle in ((5, 0), (5, 1), (5, 2), (5, 5), (3, 0), (2, 0), (5, 1)) for x in ((({}, ["aviso", A, "vdi-a-g1", que, detalle])), ({}, ["final", A]))]
         + [x for n in ("vdi2-a", "otra", "vdi") for x in (({}, ["aviso", OTRA, n, 5, 0]), ({}, ["final", OTRA]))],
         "agente": [({"agente": [PID, dice(exited=False), dice(), acaba(3, "aG9sYQ==")]}, ["orden", A, 5, "/bin/ls", "-l", "ñ \"'"]), ({"agente": [PID, acaba(0, "QUFB" * 3000)]}, ["orden", A, 5, "/bin/ls"]),
@@ -403,6 +409,9 @@ def casos(carpeta):
         "discos sin saber": [({"xml": [mal(38, "rota")]}, ["discos_en_marcha"], {"codigo": 38, "mal": "rota"}, ["lista", "xml"])],
         "tpm a medias": [({"olvidar": [mal(38, "no")]}, ["olvidar_tpm", NADIE], {"codigo": 38, "mal": "no"}, ["buscar", "definir", "olvidar"]), ({}, ["olvidar_tpm", NADIE.upper()], {"bien": None}, ["buscar", "olvidar"]),
                          ({}, ["en_marcha"], {"bien": [A, B, OTRA]}, ["lista"])],
+        # Python lo deja en la primera que falla: las demás tarjetas seguirían con red.
+        "examen a medias": [({"cambiar": [mal(38, "no")]}, ["desenchufar", A, "network", "udp"], {"codigo": 38, "mal": "no"}, ["buscar", "xml"] + ["cambiar"] * 3),
+                            ({}, ["desenchufar", OTRA, "network"], {"en_uso": False, "mal": AJENA}, ["buscar"])],
         "cable": [({"cambiar": [None, mal(38, "no")]}, ["seguir", A], {"bien": None}, ["buscar", "reanudar", "hora", "xml", "cambiar", "dormir", "cambiar", "dormir", "cambiar", "cambiar", "dormir", "cambiar"]),
                   ({"cambiar": [None] + [mal(38, "no")] * 3}, ["seguir", A], {"codigo": 38, "mal": "no"}, ["buscar", "reanudar", "hora", "xml", "cambiar", "dormir"] + ["cambiar", "dormir"] * 2 + ["cambiar"])],
         "canal": [({"agente": [dice(pid=1)]}, ["canal", A, "{}"], {"bien": '{"return":{"pid":1}}'}, ["buscar", "agente"]), ({}, ["canal", A, "{}", 0], {"bien": {"mudo": "El escritorio no responde."}}, []),

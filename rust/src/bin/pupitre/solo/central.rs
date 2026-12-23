@@ -90,13 +90,21 @@ pub struct Encargo {
     /// Estaba en marcha, o se pidió iniciarlo.
     pub encender: bool,
 }
+/// Un punto de recuperación que se va a guardar.
+#[derive(Clone)]
+pub struct Nuevo {
+    pub id: String,
+    pub nombre: String,
+    pub quien: Option<i64>,
+    /// `mano`, `auto` o `examen`.
+    pub tipo: &'static str,
+}
 #[derive(Clone, Default)]
 pub enum Que {
     /// Lo que diga su estado.
     #[default]
     Estado,
-    /// Un punto de recuperación nuevo: su número, su nombre y quién lo guarda.
-    Guardar(String, String, Option<i64>),
+    Guardar(Nuevo),
     Volver(String),
 }
 
@@ -413,6 +421,7 @@ reparte! {
     fn apagar(&mut; uuid: &str) -> Res<()>;
     fn forzar(&mut; uuid: &str) -> Res<()>;
     fn reiniciar(&mut; uuid: &str, forzar: bool) -> Res<()>;
+    fn desenchufar(&mut; uuid: &str, fuera: &[&str]) -> Res<()>;
     fn en_marcha(&;) -> Res<BTreeSet<String>>;
     fn miniatura(&; uuid: &str) -> Res<Option<Vec<u8>>>;
     fn crudo(&mut; nombre: &str, tam: i64) -> Res<()>;

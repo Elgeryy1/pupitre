@@ -384,9 +384,9 @@ impl PortalSolo {
                 self.obrar(espera, |bd, m| discos::restaurar(bd, m, id, None, ahora))
             }
             ("borrando", _) => self.obrar(espera, |bd, m| bajas::eliminar(bd, m, id, ahora)),
-            ("copiando", Que::Guardar(punto, nombre, quien)) => self.obrar(espera, |bd, m| {
+            ("copiando", Que::Guardar(punto)) => self.obrar(espera, |bd, m| {
                 discos::parar(bd, m, id, ahora, false)?;
-                discos::guardar(bd, m, id, punto, nombre, *quien, ahora)
+                discos::guardar(bd, m, id, punto, ahora)
             }),
             ("copiando", Que::Volver(punto)) => self.obrar(espera, |bd, m| {
                 discos::restaurar(bd, m, id, Some(punto), ahora)

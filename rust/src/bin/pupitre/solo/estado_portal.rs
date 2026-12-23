@@ -92,6 +92,7 @@ pub(super) fn ver(
     }
     let ahora = entrada::ahora()?;
     partes.aula.estado(bd, p, &mut res)?;
+    examen::estado(bd, p, partes.aula, ahora, &mut res)?;
     visores::estado(bd, partes.aula, &mut res)?;
     windows::estado(bd, p, partes.windows, &mut res)?;
     cuidado::estado(bd, p, ahora, &mut res)?;
