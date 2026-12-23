@@ -233,7 +233,7 @@ pub(super) fn vencidos(bd: &Connection, t: f64) -> Result<Vec<(String, String)>,
 pub(super) fn estorban(
     bd: &Connection,
     t: f64,
-    protegido: impl Fn(&str) -> bool,
+    protegido: impl Fn(&str) -> Result<bool, Error>,
 ) -> Result<Vec<String>, Error> {
     let cuando: Option<f64> = bd.query_row("SELECT min(inicio) FROM reservas WHERE recurso='memoria' AND sitio=1 AND inicio<=? AND fin>?",[t+MARGEN,t],|r|r.get(0))?;
     // Aún no ha empezado: se avisa, pero no se para nada.
@@ -264,7 +264,7 @@ pub(super) fn estorban(
         }
         let (id, ram, dueno): (String, i64, i64) = (r.get(0)?, r.get(1)?, r.get(2)?);
         let grupos = grupos_de(bd, dueno)?;
-        if !protegido(&id) && !activas.iter().any(|x| x.cubre(&id, dueno, &grupos)) {
+        if !protegido(&id)? && !activas.iter().any(|x| x.cubre(&id, dueno, &grupos)) {
             res.push(id);
             falta -= ram;
         }

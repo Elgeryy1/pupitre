@@ -10,10 +10,14 @@ use std::{collections::HashMap, time::Instant};
 use tokio::sync::watch;
 
 mod canales;
+mod consolas;
 mod enchufe;
+mod pantalla;
 #[cfg(test)]
 mod pruebas;
 pub(super) use canales::directo;
+use canales::hora;
+use consolas::Abiertas;
 
 /// Sin noticias del docente, se suelta la clase. Un navegador oculto pregunta cada minuto.
 const AUSENTE: Duration = Duration::from_secs(100);
@@ -26,6 +30,7 @@ struct Puesto {
     persona: i64,
     de: String,
     ambito: Ambito,
+    desde: f64,
 }
 impl Puesto {
     fn nuevo(c: &Contexto<'_>, ambito: Ambito) -> Result<Self, Error> {
@@ -34,7 +39,11 @@ impl Puesto {
             persona: c.persona.id,
             de: nombre(c.bd, c.persona.id)?,
             ambito,
+            desde: c.ahora,
         })
+    }
+    fn json(&self) -> Value {
+        json!({"id":self.id,"persona":self.persona,"de":self.de,"ambito":self.ambito.json(),"desde":self.desde})
     }
 }
 #[derive(Clone)]
@@ -50,13 +59,12 @@ impl Muestra {
     }
 }
 
-/// Quien está dentro de un escritorio. Hoy solo las emisiones; las consolas se añadirán aquí con `manda`.
+/// Quien mira un escritorio sin abrir su pantalla.
 struct Dentro {
     escritorio: String,
     persona: i64,
     nombre: String,
     suplente: bool,
-    manda: bool,
 }
 type Mirones = Arc<Mutex<Vec<Arc<Dentro>>>>;
 
@@ -69,6 +77,7 @@ pub struct Aula {
     muestras: Vec<Muestra>,
     modos: HashMap<(i64, String), Instant>,
     mirones: Mirones,
+    abiertas: Arc<Abiertas>,
     pulso: Arc<watch::Sender<()>>,
     pub(super) intentos: examen::Intentos,
     pub(super) puertas: Arc<visores::Puertas>,
@@ -81,6 +90,7 @@ impl Default for Aula {
             muestras: vec![],
             modos: HashMap::new(),
             mirones: Default::default(),
+            abiertas: Default::default(),
             pulso: Arc::new(watch::channel(()).0),
             intentos: Default::default(),
             puertas: Default::default(),
@@ -170,9 +180,93 @@ impl Aula {
         })
     }
 
-    /// Cuántas consolas hay abiertas.
-    pub(super) fn mirando(&self, _: &str) -> Result<usize, Error> {
-        Ok(0)
+    /// Cuántas pantallas de ese escritorio hay abiertas.
+    pub(super) fn mirando(&self, id: &str) -> Result<usize, Error> {
+        self.abiertas.cuantas(id)
+    }
+
+    /// Las filas de asistencia de quienes siguen dentro.
+    pub(super) fn conexiones(&self) -> Result<Vec<i64>, Error> {
+        let l = self.abiertas.lista()?;
+        Ok(l.iter().filter_map(|c| c.conexion).collect())
+    }
+
+    /// Lo del aula que se ve en la página principal.
+    pub(super) fn estado(
+        &mut self,
+        bd: &Connection,
+        p: &Persona,
+        res: &mut Value,
+    ) -> Result<(), Error> {
+        self.vistos.insert(p.id, Instant::now());
+        let docente = p.al_menos(Rol::Docente);
+        for e in res["escritorios"]
+            .as_array_mut()
+            .ok_or("Faltan los escritorios.")?
+        {
+            let id = e["id"].as_str().ok_or("Falta el escritorio.")?.to_owned();
+            let (mut n, mut en_uso) = (0, false);
+            for c in self.abiertas.lista()?.iter().filter(|c| c.escritorio == id) {
+                n += 1;
+                en_uso |= c.propia;
+            }
+            e["mirando"] = n.into();
+            let mirones = {
+                let l = self
+                    .mirones
+                    .lock()
+                    .map_err(|_| "Fallo al mirar quién está.")?;
+                l.iter().any(|x| x.escritorio == id)
+            };
+            if docente && (n > 0 || mirones) {
+                e["dentro"] = self.quien_mira(&id, None)?;
+                e["en_uso"] = en_uso.into();
+            }
+        }
+        if !docente {
+            res["mensajes"] = mensajes_de(bd, p.id)?.into();
+            res["muestra"] = self.muestra_de(bd, p)?.map_or(Value::Null, Muestra::json);
+            return Ok(());
+        }
+        let (donde, mut args) = p.alcance("p");
+        args.insert(0, p.id.into());
+        res["ayudas"] = filas(
+            bd,
+            &format!(
+                "SELECT a.id,a.cuando,a.escritorio,p.nombre,p.grupo,e.estado FROM ayudas a JOIN escritorios e ON e.id=a.escritorio
+                JOIN personas p ON p.id=a.persona WHERE a.atendida IS NULL AND a.persona<>? AND {donde} ORDER BY a.cuando"
+            ),
+            params_from_iter(args),
+        )?
+        .into();
+        let ve = |x: &Puesto| {
+            if x.persona == p.id {
+                return Ok(true);
+            }
+            match x.ambito.gobierna(bd, p) {
+                Ok(()) => Ok(true),
+                Err(Fallo::Interno(e)) => Err(e),
+                Err(_) => Ok(false),
+            }
+        };
+        let (mut bloqueos, mut muestras) = (vec![], vec![]);
+        for b in &self.bloqueos {
+            if ve(b)? {
+                bloqueos.push(b.json());
+            }
+        }
+        for m in &self.muestras {
+            if ve(&m.puesto)? {
+                let mut x = m.puesto.json();
+                x["escritorio"] = m.escritorio.as_str().into();
+                x["titular"] = m.titular.as_str().into();
+                x["ajena"] = m.ajena.into();
+                muestras.push(x);
+            }
+        }
+        res["bloqueos"] = bloqueos.into();
+        res["muestras"] = muestras.into();
+        Ok(())
     }
 
     /// La pantalla que se está enseñando a esa persona, si alguna.
@@ -213,29 +307,43 @@ impl Aula {
     }
 
     /// `[{nombre, modo}]` de quienes están dentro, sin repetir personas.
-    fn quien_mira(&self, id: &str, menos: i64) -> Result<Value, Error> {
+    fn quien_mira(&self, id: &str, menos: Option<i64>) -> Result<Value, Error> {
+        let mut res: Vec<(Option<i64>, String, bool)> = vec![];
+        let mut pon = |persona: Option<i64>, nombre: &str, suplente, manda| match res
+            .iter_mut()
+            .find(|y| y.0 == persona)
+        {
+            Some(y) => y.2 |= manda,
+            None => {
+                let nombre = if suplente { "Administración" } else { nombre };
+                res.push((persona, nombre.into(), manda))
+            }
+        };
+        let otra = |persona, suplente| Some(persona) != menos || suplente;
+        for c in self.abiertas.lista()?.iter().filter(|c| c.escritorio == id) {
+            if c.enlace {
+                // Sin cuenta no se sabe quién es, pero sí que hay alguien.
+                pon(None, "Alguien con el enlace directo", false, true);
+            } else if !c.propia && otra(c.persona, c.suplente) {
+                pon(
+                    Some(c.persona),
+                    &c.nombre,
+                    c.suplente,
+                    c.deja.borrow().manda,
+                );
+            }
+        }
         let l = self
             .mirones
             .lock()
             .map_err(|_| "Fallo al mirar quién está.")?;
-        let mut res: Vec<(i64, &str, bool)> = vec![];
         for x in l
             .iter()
-            .filter(|x| x.escritorio == id && (x.persona != menos || x.suplente))
+            .filter(|x| x.escritorio == id && otra(x.persona, x.suplente))
         {
-            match res.iter_mut().find(|y| y.0 == x.persona) {
-                Some(y) => y.2 |= x.manda,
-                None => {
-                    let nombre = if x.suplente {
-                        "Administración"
-                    } else {
-                        &x.nombre
-                    };
-                    res.push((x.persona, nombre, x.manda))
-                }
-            }
+            pon(Some(x.persona), &x.nombre, x.suplente, false);
         }
-        res.sort_by_key(|x| x.1);
+        res.sort_by(|a, b| a.1.cmp(&b.1));
         Ok(res
             .into_iter()
             .map(|(_, n, manda)| json!({"nombre":n,"modo":if manda{"controlar"}else{"mirar"}}))
@@ -260,7 +368,7 @@ impl Aula {
             .optional()?;
         let mostrada = self.muestras.iter().find(|m| m.escritorio == id);
         let mut res = json!({"propia":propia,"vigilada":propia && p.rol==Rol::Alumno,
-            "mostrada":mostrada.map(|m|&m.puesto.ambito.nombre),"dentro":self.quien_mira(id,p.id)?,
+            "mostrada":mostrada.map(|m|&m.puesto.ambito.nombre),"dentro":self.quien_mira(id,Some(p.id))?,
             "ayuda":ayuda.map(|(id,cuando)|json!({"id":id,"cuando":cuando}))});
         if !propia {
             let mut parada = false;
@@ -290,12 +398,7 @@ impl Aula {
         res["bloqueo"] = self
             .bloqueo_de(bd, p, id)?
             .map_or(Value::Null, |b| json!({"de":b.de}));
-        res["mensajes"] = filas(
-            bd,
-            "SELECT id,de,texto,cuando FROM mensajes WHERE persona=? AND leido IS NULL ORDER BY id DESC LIMIT 10",
-            [p.id],
-        )?
-        .into();
+        res["mensajes"] = mensajes_de(bd, p.id)?.into();
         res["muestra"] = self
             .muestra_de(bd, p)?
             .filter(|m| m.escritorio != id)
@@ -363,6 +466,15 @@ impl Aula {
     }
 }
 
+/// Los que aún no ha leído.
+fn mensajes_de(bd: &Connection, persona: i64) -> Result<Vec<Value>, Error> {
+    filas(
+        bd,
+        "SELECT id,de,texto,cuando FROM mensajes WHERE persona=? AND leido IS NULL ORDER BY id DESC LIMIT 10",
+        [persona],
+    )
+}
+
 /// Las del alumnado en ese escritorio, con lo que falta por entregar primero.
 fn tareas_de(bd: &Connection, persona: i64, escritorio: &str) -> Result<Vec<Value>, Error> {
     let mut l = filas(
@@ -416,7 +528,7 @@ fn modo(c: &mut Contexto<'_>) -> Res<Cambio> {
 }
 
 fn bloquear(c: &mut Contexto<'_>) -> Res<Cambio> {
-    let ambito = Ambito::leer(c, &c.datos["ambito"])?;
+    let ambito = Ambito::leer(c.bd, c.persona, &c.datos["ambito"])?;
     let yo = c.persona.id;
     if c.aula
         .bloqueos
@@ -442,7 +554,7 @@ fn mio<'a>(c: &Contexto<'_>, mut lista: impl Iterator<Item = &'a Puesto>) -> Res
         return Ok(None);
     };
     if x.persona != c.persona.id {
-        x.ambito.gobierna(c)?;
+        x.ambito.gobierna(c.bd, c.persona)?;
     }
     Ok(Some(x.clone()))
 }
@@ -457,7 +569,7 @@ fn soltar(c: &mut Contexto<'_>) -> Res<Cambio> {
 }
 
 fn mostrar(c: &mut Contexto<'_>) -> Res<Cambio> {
-    let ambito = Ambito::leer(c, &c.datos["ambito"])?;
+    let ambito = Ambito::leer(c.bd, c.persona, &c.datos["ambito"])?;
     let e = puede(c, &valor(c.datos.get("escritorio")), false)?;
     if e.estado != "listo" {
         return conflicto("Enciende antes ese escritorio.".into());
@@ -516,12 +628,15 @@ impl PortalSolo {
     pub(crate) fn vigilar_aula(self: &Arc<Self>) {
         let portal = Arc::downgrade(self);
         tokio::spawn(async move {
-            loop {
+            for vez in 1u64.. {
                 tokio::time::sleep(Duration::from_secs(2)).await;
                 let Some(p) = portal.upgrade() else { break };
                 let hecho = tokio::task::spawn_blocking(move || {
                     let mut estado = p.estado()?;
                     let Estado { bd, aula, .. } = &mut *estado;
+                    if vez % 15 == 0 {
+                        consolas::alargar(bd, aula)?;
+                    }
                     revisar(bd, aula, Instant::now())
                 })
                 .await;

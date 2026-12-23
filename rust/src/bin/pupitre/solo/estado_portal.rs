@@ -12,7 +12,11 @@ const SISTEMAS: [(&str, &str, &str, i64); 4] = [
     ("winserver", "Windows Server", "uefi", 0),
 ];
 
-pub(super) fn ver(bd: &Connection, p: &Persona, aula: &directo::Aula) -> Result<Respuesta, Error> {
+pub(super) fn ver(
+    bd: &Connection,
+    p: &Persona,
+    aula: &mut directo::Aula,
+) -> Result<Respuesta, Error> {
     let docente = p.al_menos(Rol::Docente);
     let categorias = if docente {
         filas(
@@ -69,6 +73,7 @@ pub(super) fn ver(bd: &Connection, p: &Persona, aula: &directo::Aula) -> Result<
             "categorias": m["categorias"].as_array().cloned().unwrap_or_default(),
         });
     }
+    aula.estado(bd, p, &mut res)?;
     visores::estado(bd, aula, &mut res)?;
     Ok(sesion::json_respuesta(StatusCode::OK, res))
 }
@@ -81,7 +86,7 @@ fn escritorios(bd: &Connection, p: &Persona) -> Result<Vec<Value>, Error> {
     let sql = format!(
         "SELECT e.id,e.nombre,e.dueno,p.nombre dueno_nombre,p.grupo,p.categoria,e.plantilla,
          t.nombre plantilla_nombre,e.ram,e.cpu,e.red,e.estado,e.aviso,e.creado,e.visto,e.creador,
-         e.version,e.disco,e.edita,0 mirando,e.detalle,e.so,e.firmware,e.tpm,e.disco_bus,
+         e.version,e.disco,e.edita,e.detalle,e.so,e.firmware,e.tpm,e.disco_bus,
          e.tarjeta_red,e.video,e.arranque,e.disco_gb,e.disco2_gb,e.temporal,e.servidor,
          e.apagar_tras,e.apagar_inactivo,e.portada,d.id despliegue,e.pieza,d.nombre despliegue_nombre,
          (d.visible=0 OR EXISTS(SELECT 1 FROM despliegue_ocultos o WHERE o.pieza=e.pieza AND o.persona=e.dueno)) oculto,

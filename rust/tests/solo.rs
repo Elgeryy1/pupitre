@@ -255,6 +255,11 @@ fn visores_y_enlaces() -> std::io::Result<()> {
 }
 
 #[test]
+fn pantalla_y_sonido() -> std::io::Result<()> {
+    probar("tests/pantalla_solo.py")
+}
+
+#[test]
 fn direccion_publica_de_acceso() -> std::io::Result<()> {
     probar("tests/direccion_acceso.py")
 }

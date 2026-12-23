@@ -192,7 +192,7 @@ fn nueva(c: &mut Contexto<'_>) -> Res<Cambio> {
         None
     } else {
         let d = d.as_str().unwrap_or_default();
-        el_despliegue(c, d)?;
+        el_despliegue(c.bd, c.persona, d)?;
         Some(d)
     };
     let usados =

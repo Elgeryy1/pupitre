@@ -144,11 +144,13 @@ impl Reloj<'_> {
     }
 
     /// Para lo que se ha quedado sin reserva o estorba a una clase que la tiene.
-    fn terminar(&mut self) -> Result<(), Error> {
+    /// Donde hay alguien, no se para.
+    fn terminar(&mut self, aula: &directo::Aula) -> Result<(), Error> {
         for (id, nombre) in reservas::vencidos(self.bd, self.ahora)? {
             self.parar(&id, &format!("Ha terminado la reserva de «{nombre}»."))?;
         }
-        for id in reservas::estorban(self.bd, self.ahora, |id| self.sin_paradas(id).is_some())? {
+        let protegido = |id: &str| Ok(aula.mirando(id)? > 0 || self.sin_paradas(id).is_some());
+        for id in reservas::estorban(self.bd, self.ahora, protegido)? {
             self.parar(
                 &id,
                 "Se ha parado para dejar memoria a una clase con reserva.",
@@ -189,6 +191,7 @@ fn turno(estado: &mut Estado) -> Result<(), Error> {
         bd,
         motor,
         insistir,
+        aula,
         ..
     } = estado;
     let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
@@ -204,7 +207,7 @@ fn turno(estado: &mut Estado) -> Result<(), Error> {
         h.insistir = insistir.clone();
         h.pasar(&mut s, Local::now().naive_local())
             .map_err(|_| "No se han podido aplicar los horarios.")?;
-        s.terminar()?;
+        s.terminar(aula)?;
         Ok(h.insistir)
     })?;
     *motor = copia;

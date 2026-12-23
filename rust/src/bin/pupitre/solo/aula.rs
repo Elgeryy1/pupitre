@@ -121,11 +121,11 @@ pub(super) fn es_suyo(c: &Contexto<'_>, id: &str) -> Result<bool, Error> {
 }
 
 /// Un despliegue que gobierna y no se está eliminando: su nombre.
-pub(super) fn el_despliegue(c: &Contexto<'_>, id: &str) -> Res<String> {
-    if gobierna(c.bd, c.persona, id)? != Some(true) {
+pub(super) fn el_despliegue(bd: &Connection, p: &Persona, id: &str) -> Res<String> {
+    if gobierna(bd, p, id)? != Some(true) {
         return falta("Ese despliegue no existe.");
     }
-    let (nombre, borrando): (String, bool) = c.bd.query_row(
+    let (nombre, borrando): (String, bool) = bd.query_row(
         "SELECT nombre,borrando FROM despliegues WHERE id=?",
         [id],
         |f| Ok((f.get(0)?, f.get(1)?)),
@@ -145,15 +145,12 @@ pub(super) struct Ambito {
     pub de: i64,
 }
 impl Ambito {
-    pub fn leer(c: &Contexto<'_>, x: &Value) -> Res<Self> {
+    pub fn leer(bd: &Connection, p: &Persona, x: &Value) -> Res<Self> {
         let valor = valor(x.get("valor"));
         let despliegue = x["tipo"] == "despliegue";
         let nombre = if despliegue {
-            el_despliegue(c, &valor)?
-        } else if x["tipo"] == "grupo"
-            && !valor.ends_with('/')
-            && c.persona.lleva_grupo(c.bd, &valor)?
-        {
+            el_despliegue(bd, p, &valor)?
+        } else if x["tipo"] == "grupo" && !valor.ends_with('/') && p.lleva_grupo(bd, &valor)? {
             valor.split_once('/').map_or("", |x| x.1).to_owned()
         } else {
             return mal("Elige un grupo o un despliegue.");
@@ -162,16 +159,17 @@ impl Ambito {
             despliegue,
             valor,
             nombre,
-            de: c.persona.id,
+            de: p.id,
         })
     }
-    pub fn gobierna(&self, c: &Contexto<'_>) -> Res<()> {
-        let tipo = if self.despliegue {
-            "despliegue"
-        } else {
-            "grupo"
-        };
-        Self::leer(c, &json!({"tipo":tipo,"valor":self.valor})).map(|_| ())
+    pub fn json(&self) -> Value {
+        if self.despliegue {
+            return json!({"tipo":"despliegue","valor":self.valor,"nombre":self.nombre});
+        }
+        json!({"tipo":"grupo","valor":self.valor,"nombre":self.nombre,"de":self.de})
+    }
+    pub fn gobierna(&self, bd: &Connection, p: &Persona) -> Res<()> {
+        Self::leer(bd, p, &self.json()).map(|_| ())
     }
     /// Condición sobre «e» y «p». De un grupo, también quien lo tiene como adicional si quien pregunta llega a esa persona.
     pub fn dentro(&self, p: Option<&Persona>) -> (String, Vec<Dato>) {
@@ -247,7 +245,7 @@ fn mensaje(c: &mut Contexto<'_>) -> Res<Cambio> {
         let e = puede(c, &valor(c.datos.get("escritorio")), false)?;
         (vec![e.dueno], e.usuario)
     } else {
-        let a = Ambito::leer(c, &c.datos["ambito"])?;
+        let a = Ambito::leer(c.bd, c.persona, &c.datos["ambito"])?;
         let (donde, args) = a.dentro(Some(c.persona));
         let para = c
             .bd
@@ -292,7 +290,7 @@ fn leidos(c: &mut Contexto<'_>) -> Res<Cambio> {
     hecho(None)
 }
 
-/// Las pantallas abiertas alargan su tramo hasta ahora. En `solo` no hay ninguna: cuenta lo guardado.
+/// Las pantallas abiertas alargan su tramo hasta ahora.
 fn asistencia(c: &mut Contexto<'_>) -> Res<Cambio> {
     let q = parametros(c.uri).unwrap_or_default();
     let hora = |k: &str| q.get(k)?.trim().parse::<f64>().ok();
@@ -302,7 +300,11 @@ fn asistencia(c: &mut Contexto<'_>) -> Res<Cambio> {
     if !(0. < desde && desde < hasta && hasta <= desde + 366. * 86400.) {
         return mal("La hora de fin tiene que ser posterior a la de inicio.");
     }
-    let a = Ambito::leer(c, &json!({"tipo":q.get("tipo"),"valor":q.get("valor")}))?;
+    let a = Ambito::leer(
+        c.bd,
+        c.persona,
+        &json!({"tipo":q.get("tipo"),"valor":q.get("valor")}),
+    )?;
     let mut gente = if a.despliegue {
         filas(
             c.bd,
@@ -325,16 +327,19 @@ fn asistencia(c: &mut Contexto<'_>) -> Res<Cambio> {
             params_from_iter(args),
         )?
     };
+    let vivas = c.aula.conexiones()?;
     let mut tramos: HashMap<i64, Vec<(f64, f64)>> = HashMap::new();
     let mut s = c.bd.prepare(
-        "SELECT persona,inicio,fin FROM conexiones WHERE fin>=? AND inicio<=? ORDER BY inicio",
+        "SELECT persona,inicio,fin,id FROM conexiones WHERE fin>=? AND inicio<=? ORDER BY inicio",
     )?;
     let mut lista = s.query([desde, hasta])?;
     while let Some(f) = lista.next()? {
-        let tramo = (
-            desde.max(f.get::<_, f64>(1)?),
-            hasta.min(f.get::<_, f64>(2)?),
-        );
+        let fin = if vivas.contains(&f.get(3)?) {
+            c.ahora
+        } else {
+            f.get(2)?
+        };
+        let tramo = (desde.max(f.get::<_, f64>(1)?), hasta.min(fin));
         tramos.entry(f.get(0)?).or_default().push(tramo);
     }
     for x in &mut gente {

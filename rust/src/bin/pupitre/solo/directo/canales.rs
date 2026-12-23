@@ -16,6 +16,10 @@ const EMISIONES: usize = 4;
 pub enum Directo {
     Avisos,
     Emision,
+    Pantalla,
+    Sonido,
+    LibrePantalla,
+    LibreSonido,
 }
 pub fn directo(m: &Method, camino: &[&str]) -> Option<Directo> {
     match (m, camino) {
@@ -23,6 +27,10 @@ pub fn directo(m: &Method, camino: &[&str]) -> Option<Directo> {
         (&Method::GET | &Method::HEAD, ["escritorios", _, "emision", "pantalla"]) => {
             Some(Directo::Emision)
         }
+        (&Method::GET | &Method::HEAD, ["escritorios", _, "pantalla"]) => Some(Directo::Pantalla),
+        (&Method::GET | &Method::HEAD, ["escritorios", _, "sonido"]) => Some(Directo::Sonido),
+        (&Method::GET | &Method::HEAD, ["enlace", "pantalla"]) => Some(Directo::LibrePantalla),
+        (&Method::GET | &Method::HEAD, ["enlace", "sonido"]) => Some(Directo::LibreSonido),
         _ => None,
     }
 }
@@ -36,23 +44,43 @@ struct Vista {
 
 /// La pantalla de la máquina, o nada si no hay. El motor de pruebas no tiene: vale el enchufe que
 /// alguien haya dejado en la carpeta `pantallas` de la copia. Con libvirt, aquí irá su descriptor.
-fn abrir_pantalla(carpeta: &Path, uuid: &str) -> io::Result<Option<OwnedFd>> {
+fn abrir_pantalla(carpeta: &Path, uuid: &str, tipo: &str) -> io::Result<Option<OwnedFd>> {
     if uuid.is_empty() || !uuid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
         return Ok(None);
     }
-    match std::os::unix::net::UnixStream::connect(carpeta.join(uuid)) {
+    match std::os::unix::net::UnixStream::connect(carpeta.join(format!("{uuid}{tipo}"))) {
         Ok(s) => Ok(Some(s.into())),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
 }
 
-fn hora() -> Result<f64, Error> {
+/// Una conexión con la máquina, o por qué no se puede. De la pantalla basta con saber que está; de lo demás se dice qué falta.
+/// `tipo`: vacío para la pantalla normal, o con qué acaba el nombre de las otras.
+pub(super) fn abrir_grafico(
+    carpeta: &Path,
+    uuid: &str,
+    vivo: Option<bool>,
+    tipo: &str,
+) -> io::Result<Result<OwnedFd, &'static str>> {
+    const APAGADO: &str = "El escritorio está apagado.";
+    if vivo == Some(false) {
+        return Ok(Err(APAGADO));
+    }
+    let falta = if vivo.is_none() {
+        APAGADO
+    } else {
+        "Para el escritorio y vuelve a iniciarlo para poder abrirlo así."
+    };
+    Ok(abrir_pantalla(carpeta, uuid, tipo)?.ok_or(falta))
+}
+
+pub(super) fn hora() -> Result<f64, Error> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64())
 }
 
 /// Lo mismo que una petición de lectura, con la base y el aula tal como están ahora.
-fn mirando<T>(
+pub(super) fn mirando<T>(
     portal: &PortalSolo,
     huella: &str,
     persona: &Persona,
@@ -83,7 +111,7 @@ fn mirando<T>(
 }
 
 /// Quién sigue ahí: nadie si la sesión se ha cerrado o ha caducado, o si no se le deja entrar ahora.
-fn sigue(portal: &PortalSolo, huella: &str) -> Result<Option<Persona>, Error> {
+pub(super) fn sigue(portal: &PortalSolo, huella: &str) -> Result<Option<Persona>, Error> {
     let estado = portal.estado()?;
     Ok(sesion::identificar(&estado.bd.0, huella, hora()?, false)?
         .ok()
@@ -172,7 +200,6 @@ fn preparar(c: &Contexto<'_>, id: &str, entra: bool) -> Res<Vista> {
             persona: c.persona.id,
             nombre: nombre(c.bd, c.persona.id)?,
             suplente,
-            manda: false,
         })?)
     } else {
         None
@@ -246,7 +273,7 @@ impl Abierta {
                     "Origen no permitido.".into(),
                 )),
                 Directo::Avisos => puede(&c, &self.id, false).map(|_| None),
-                Directo::Emision => preparar(&c, &self.id, ws).map(Some),
+                _ => preparar(&c, &self.id, ws).map(Some),
             };
             match res {
                 Ok(v) => Ok(v),
@@ -286,13 +313,20 @@ impl Abierta {
 
     async fn emitir(self: Arc<Self>, ws: &mut Enchufe, v: &Vista) -> Result<(), Error> {
         let (carpeta, uuid) = (self.portal.pantallas.clone(), v.uuid.clone());
-        // El puntero lo sabrá la consola de quien mande, cuando las haya.
+        // El puntero lo sabe la consola de quien manda.
+        let (abiertas, id) = self
+            .consultar(|x| Ok((x.portal.estado()?.aula.abiertas.clone(), x.id.clone())))
+            .await?;
         let mut espectador = self
             .portal
             .emisiones
             .lock()
             .map_err(|_| "Fallo al abrir la emisión.")?
-            .ver(&self.id, move || abrir_pantalla(&carpeta, &uuid), || None);
+            .ver(
+                &self.id,
+                move || abrir_pantalla(&carpeta, &uuid, ""),
+                move || abiertas.puntero(&id),
+            );
         let mut ultima = Hora::now();
         loop {
             if ultima.elapsed() > PERMISO {
@@ -339,6 +373,9 @@ impl PortalSolo {
         if !origen(&r, seguro) {
             return mal_origen();
         }
+        if !matches!(que, Directo::Avisos | Directo::Emision) {
+            return self.abrir_pantalla(r, que, id, seguro).await;
+        }
         let Some(ficha) = sesion::ficha(r.headers()) else {
             return error(StatusCode::UNAUTHORIZED, "Entra con tu cuenta.");
         };
@@ -362,7 +399,7 @@ impl PortalSolo {
                 );
             }
         };
-        let Some(Ok(respuesta)) = clave.as_deref().map(aceptar) else {
+        let Some(Ok(respuesta)) = clave.as_deref().map(|c| aceptar(c, None)) else {
             return error(StatusCode::BAD_REQUEST, "Petición no válida.");
         };
         let cliente = upgrade::on(&mut r);
