@@ -332,7 +332,7 @@ fn valor_sql(v: ValueRef<'_>) -> Value {
 
 fn leer_filas(bd: &Connection, sql: &str) -> rusqlite::Result<Vec<Value>> {
     let mut st = bd.prepare(sql)?;
-    let nombres: Vec<String> = st.column_names().into_iter().map(str::to_owned).collect();
+    let nombres: Vec<String> = st.column_names().map(str::to_owned).collect();
     let filas = st.query_map([], |fila| {
         let mut obj = Map::with_capacity(nombres.len());
         for (i, nombre) in nombres.iter().enumerate() {

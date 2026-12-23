@@ -267,6 +267,12 @@ ALTER TABLE despliegues ADD restaurable INTEGER;
 ALTER TABLE despliegues ADD creado REAL;
 ALTER TABLE tareas ADD despliegue TEXT;
 ALTER TABLE tarea_para ADD lote TEXT;
+ALTER TABLE escritorios ADD entrega TEXT NOT NULL DEFAULT '';
+CREATE TABLE maquinas_pedidas(id TEXT,titulo TEXT,detalle TEXT,autor INTEGER,tipo TEXT,valor TEXT,para TEXT,categoria TEXT,creado REAL,limite REAL,
+  tardias INTEGER,repetir INTEGER,recoger INTEGER,conservar REAL);
+CREATE TABLE maquinas_entregadas(id TEXT,pedida TEXT,persona INTEGER,por TEXT,solicitada REAL,congelada REAL,viva INTEGER,corregida INTEGER,bytes INTEGER,
+  avisada REAL,borrada REAL);
+CREATE TABLE maquinas_turno(pedida TEXT,persona INTEGER,aviso TEXT);
 CREATE TABLE tarea_archivos(tarea TEXT);
 CREATE TABLE plantillas(id TEXT,nombre TEXT);
 CREATE TABLE ajustes(clave TEXT,valor TEXT);

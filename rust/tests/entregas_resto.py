@@ -509,12 +509,56 @@ async def caducidad_y_caidas(cliente):
             assert any("Acaba el tiempo que se guarda «Vieja»: borra 1 máquinas entregadas" in r for r in regs), regs
 
 
+async def moodle_aparte(cliente):
+    """Lo que se entrega desde Moodle lo guarda su propia parte: aquí ni se copia ni se toca."""
+    motor = Falso()
+    sesiones_extra = {}
+
+    def preparar(a):
+        sembrar_clase(a, sesiones_extra, motor)
+        a.hacer("UPDATE escritorios SET estado='apagado',disco2='',disco2_gb=0,nvram='',firmware='bios',tpm=0")
+        motor.vivos.clear()
+        a.hacer(
+            """INSERT INTO maquinas_pedidas(id,titulo,autor,tipo,valor,para,categoria,creado,repetir)
+               VALUES('000000000030','Tarea',NULL,'moodle','p','Aula','general',1,0),
+                     ('000000000031','De clase',3,'grupo','general/A','A','general',1,1)"""
+        )
+        # La de Moodle va primero: cuando esté la otra, ya le habría tocado
+        a.hacer(
+            """INSERT INTO maquinas_turno(pedida,persona,escritorio,por,solicitada)
+               VALUES('000000000030',4,'e','alumno',100),('000000000031',5,'e2','alumno',101)"""
+        )
+
+    async with portales(preparar, motor) as (_, _, datos, sesiones):
+        sesiones.update(sesiones_extra)
+        escribir_discos(datos, {"vdi-e-g1.qcow2": b"ana", "vdi-e2-g1.qcow2": b"luis"})
+        async with rust(datos) as base:
+            for _ in range(80):
+                st, det = await pedir_json(cliente, base, sesiones, "docente", "GET", "entregas/000000000031")
+                assert st == 200
+                if next(x for x in det["personas"] if x["persona"] == 5)["entrega"]:
+                    break
+                await asyncio.sleep(0.1)
+            else:
+                raise AssertionError(det)
+            # Mientras espera, el escritorio sigue sin poder encenderse
+            st, r = await pedir_json(cliente, base, sesiones, "alumno", "POST", "escritorios/e/encender", {})
+            assert st == 409 and "Se está guardando" in r["error"], (st, r)
+        with closing(sqlite3.connect(datos / "portal.db")) as db:
+            turnos = db.execute("SELECT pedida,viva,intentos,aviso FROM maquinas_turno").fetchall()
+            assert turnos == [("000000000030", None, 0, "")], turnos
+            assert db.execute("SELECT pedida FROM maquinas_entregadas").fetchall() == [("000000000031",)]
+            assert db.execute("SELECT estado FROM escritorios WHERE id='e'").fetchone() == ("apagado",)
+        assert not list((datos / "discos-de-prueba").glob("vdi-e-e*"))
+
+
 async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
         await entregar_ver_y_comprobar(cliente)
         await plazos_sustitucion_y_reabierta(cliente)
         await vencimiento_automatico(cliente)
         await caducidad_y_caidas(cliente)
+        await moodle_aparte(cliente)
 
 
 if __name__ == "__main__":

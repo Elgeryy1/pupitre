@@ -99,10 +99,10 @@ fn es_root() -> bool {
         return false;
     };
     for linea in texto.lines() {
-        if let Some(resto) = linea.strip_prefix("Uid:") {
-            if let Some(euid) = resto.split_whitespace().nth(1) {
-                return euid == "0";
-            }
+        if let Some(resto) = linea.strip_prefix("Uid:")
+            && let Some(euid) = resto.split_whitespace().nth(1)
+        {
+            return euid == "0";
         }
     }
     false

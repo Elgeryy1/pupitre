@@ -107,14 +107,13 @@ pub(in crate::solo) fn vencer(bd: &Connection, ahora: f64) -> Result<(), Error> 
     Ok(())
 }
 
-/// Procesa todos los turnos pendientes en `maquinas_turno`.
-pub(in crate::solo) fn procesar(estado: &mut Estado) -> Result<(), Error> {
-    let turnos = estado
-        .bd
-        .0
+/// Los turnos pendientes, por orden de petición. Los de Moodle los guarda su propia parte.
+fn turnos(bd: &Connection) -> Result<Vec<Turno>, Error> {
+    Ok(bd
         .prepare(
             "SELECT pedida,persona,escritorio,por,solicitada,corregida,viva
-             FROM maquinas_turno WHERE aviso='' ORDER BY solicitada",
+             FROM maquinas_turno WHERE aviso='' AND pedida NOT IN(SELECT id FROM maquinas_pedidas WHERE tipo='moodle')
+             ORDER BY solicitada",
         )?
         .query_map([], |r| {
             Ok(Turno {
@@ -127,8 +126,12 @@ pub(in crate::solo) fn procesar(estado: &mut Estado) -> Result<(), Error> {
                 viva: r.get(6)?,
             })
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    for t in turnos {
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// Guarda las máquinas de los turnos pendientes.
+pub(in crate::solo) fn procesar(estado: &mut Estado) -> Result<(), Error> {
+    for t in turnos(&estado.bd.0)? {
         let ahora = segundos()?;
         congelar(estado, &t, ahora)?;
     }
@@ -167,10 +170,6 @@ fn leer_escritorio(bd: &Connection, id: &str) -> Result<Option<Escritorio>, Erro
 }
 
 fn congelar(estado: &mut Estado, t: &Turno, ahora: f64) -> Result<(), Error> {
-    enum Paso {
-        Listo(Escritorio, i64),
-        Saltar,
-    }
     let paso = estado.bd.a_la_vez(|bd| {
         let Some(e) = leer_escritorio(bd, &t.escritorio)? else {
             bd.execute(
@@ -179,7 +178,7 @@ fn congelar(estado: &mut Estado, t: &Turno, ahora: f64) -> Result<(), Error> {
                  WHERE pedida=? AND persona=?",
                 params![t.pedida, t.persona],
             )?;
-            return Ok(Paso::Saltar);
+            return Ok(None);
         };
         if e.dueno != t.persona || matches!(e.estado.as_str(), "papelera" | "desechando" | "borrando")
         {
@@ -189,10 +188,10 @@ fn congelar(estado: &mut Estado, t: &Turno, ahora: f64) -> Result<(), Error> {
                  WHERE pedida=? AND persona=?",
                 params![t.pedida, t.persona],
             )?;
-            return Ok(Paso::Saltar);
+            return Ok(None);
         }
         if escritorios::ocupado(&e.estado).is_some() {
-            return Ok(Paso::Saltar);
+            return Ok(None);
         }
         let viva = t
             .viva
@@ -205,9 +204,9 @@ fn congelar(estado: &mut Estado, t: &Turno, ahora: f64) -> Result<(), Error> {
             "UPDATE escritorios SET estado='copiando',aviso='' WHERE id=?",
             [&e.id],
         )?;
-        Ok(Paso::Listo(e, viva))
+        Ok(Some((e, viva)))
     })?;
-    let Paso::Listo(e, viva) = paso else {
+    let Some((e, viva)) = paso else {
         return Ok(());
     };
     let resultado = guardar(estado, t, &e, viva, ahora);
@@ -588,6 +587,27 @@ impl PortalSolo {
 mod pruebas {
     use super::*;
     use sesion::consultas::entregas::{COLA, como, pega};
+
+    #[test]
+    fn los_turnos_de_moodle_no_son_suyos() -> Result<(), Error> {
+        // Sin ninguna tabla lti_*: como una base en la que Moodle aún no existe.
+        let bd = Connection::open_in_memory()?;
+        bd.execute_batch(
+            "CREATE TABLE maquinas_pedidas(id TEXT PRIMARY KEY,tipo TEXT NOT NULL);
+             CREATE TABLE maquinas_turno(pedida TEXT NOT NULL REFERENCES maquinas_pedidas(id) ON DELETE CASCADE,persona INTEGER NOT NULL,
+               escritorio TEXT NOT NULL,por TEXT NOT NULL,solicitada REAL NOT NULL,corregida INTEGER NOT NULL DEFAULT 0,viva INTEGER,
+               intentos INTEGER NOT NULL DEFAULT 0,aviso TEXT NOT NULL DEFAULT '',PRIMARY KEY(pedida,persona));
+             INSERT INTO maquinas_pedidas VALUES('m','moodle'),('g','grupo'),('d','despliegue');
+             INSERT INTO maquinas_turno(pedida,persona,escritorio,por,solicitada,aviso) VALUES
+               ('m',4,'e','alumno',1,''),('g',4,'e','alumno',3,''),('d',5,'l','limite',2,''),('g',5,'l','alumno',0,'Falló.');",
+        )?;
+        let l: Vec<_> = turnos(&bd)?
+            .into_iter()
+            .map(|t| (t.pedida, t.persona))
+            .collect();
+        assert_eq!(l, [("d".into(), 5), ("g".into(), 4)]);
+        Ok(())
+    }
 
     #[test]
     fn clasifica_como_y_pega() {

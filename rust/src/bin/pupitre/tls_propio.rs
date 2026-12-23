@@ -700,10 +700,10 @@ fn sha1(datos: &[u8]) -> [u8; 20] {
         msg.push(0);
     }
     msg.extend_from_slice(&((datos.len() as u64) * 8).to_be_bytes());
-    for bloque in msg.chunks_exact(64) {
+    for bloque in msg.as_chunks::<64>().0 {
         let mut w = [0u32; 80];
-        for (i, c) in bloque.chunks_exact(4).enumerate() {
-            w[i] = u32::from_be_bytes([c[0], c[1], c[2], c[3]]);
+        for (i, c) in bloque.as_chunks::<4>().0.iter().enumerate() {
+            w[i] = u32::from_be_bytes(*c);
         }
         for i in 16..80 {
             w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);

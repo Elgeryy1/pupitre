@@ -174,7 +174,9 @@ mod tests {
         let grupos_ok = grupos.iter().all(|g| {
             g.len() == 6
                 && g.as_bytes()
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .all(|p| CONSONANTES.contains(&p[0]) && VOCALES.contains(&p[1]))
         });
         grupos_ok
