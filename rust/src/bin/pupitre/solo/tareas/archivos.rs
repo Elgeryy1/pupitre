@@ -658,6 +658,10 @@ fn como(cuando: f64, pedida: Option<f64>, encendido: f64, por: &str, limite: Opt
     }
 }
 
+fn registro_descarga(con_cuerpo: bool, titulo: &str) -> Option<String> {
+    con_cuerpo.then(|| format!("Descarga las entregas de «{titulo}»"))
+}
+
 /// Las entregas en ZIP, con una carpeta por persona. En la dirección, escritorio para una sola.
 pub(super) fn descargar(c: &mut Contexto<'_>, con_cuerpo: bool) -> Res<Cambio> {
     const LIBRES: &AsciiSet = &NON_ALPHANUMERIC
@@ -748,7 +752,7 @@ pub(super) fn descargar(c: &mut Contexto<'_>, con_cuerpo: bool) -> Res<Cambio> {
     }
     Ok(Cambio {
         respuesta: res,
-        registro: con_cuerpo.then(|| format!("Descarga las entregas de «{}»", t.titulo)),
+        registro: registro_descarga(con_cuerpo, &t.titulo),
     })
 }
 
@@ -910,5 +914,14 @@ mod pruebas {
         assert_eq!(lector.sobra, original);
         assert_eq!(lector.queda, 0);
         assert!(lector.fin);
+    }
+
+    #[test]
+    fn registro_descarga_solo_con_cuerpo() {
+        assert_eq!(registro_descarga(false, "Práctica 1"), None);
+        assert_eq!(
+            registro_descarga(true, "Práctica 1"),
+            Some("Descarga las entregas de «Práctica 1»".to_owned())
+        );
     }
 }
