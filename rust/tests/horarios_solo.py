@@ -175,13 +175,14 @@ async def examen_y_corte(cliente):
         escritorio(a,"f",4)
         reloj=f"{datetime.datetime.now()-datetime.timedelta(minutes=3):%H:%M}"
         a.hacer("INSERT INTO horarios(nombre,persona,ambito,objeto,dias,apagar,creado) VALUES('Fin',3,'grupo','general/A','0123456',?,0)",reloj)
+        # De otro grupo: si fuera del suyo, el reloj del examen metería también a «f»
         columnas={f["name"]:f for f in a.db.execute("PRAGMA table_info(examenes)")}
-        valores=dict(id="x1",titulo="Final",autor=3,estado="marcha",tipo="grupo",valor="general/A",permite=json.dumps(dict.fromkeys(PERMISOS,False)|{"red":"todo"}))
+        valores=dict(id="x1",titulo="Final",autor=3,estado="marcha",tipo="grupo",valor="general/Z",empieza=time.time(),minutos=60,permite=json.dumps(dict.fromkeys(PERMISOS,False)|{"red":"todo"}))
         faltan={c:0 for c,f in columnas.items() if f["notnull"] and f["dflt_value"] is None and c not in valores}
         valores={c:v for c,v in {**faltan,**valores}.items() if c in columnas}
         a.hacer(f"INSERT INTO examenes({','.join(valores)}) VALUES({','.join('?'*len(valores))})",*valores.values())
         columnas={f["name"]:f for f in a.db.execute("PRAGMA table_info(examen_puestos)")}
-        valores=dict(examen="x1",escritorio="e",persona=4,fase="dentro")
+        valores=dict(examen="x1",escritorio="e",persona=4,fase="dentro",fin=time.time()+3600)
         faltan={c:0 for c,f in columnas.items() if f["notnull"] and f["dflt_value"] is None and c not in valores}
         valores={**faltan,**valores}
         a.hacer(f"INSERT INTO examen_puestos({','.join(valores)}) VALUES({','.join('?'*len(valores))})",*valores.values())
