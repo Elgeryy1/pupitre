@@ -535,3 +535,16 @@ fn motor_altas() -> std::io::Result<()> {
 fn almacenaje_sin_sitio() -> std::io::Result<()> {
     probar("tests/regresion_almacenaje.py")
 }
+
+/// Mata el portal a mitad de muchas órdenes. Cada parte es una prueba para que vayan a la vez.
+#[test]
+#[ignore = "a medias: no se ha ejecutado nunca"]
+fn caida_con_el_motor_simulado() -> std::io::Result<()> {
+    partes("tests/regresion_caida.py", &["simulado"])
+}
+
+#[test]
+#[ignore = "a medias: no se ha ejecutado nunca"]
+fn caida_con_faenas() -> std::io::Result<()> {
+    partes("tests/regresion_caida.py", &["libvirt"])
+}
