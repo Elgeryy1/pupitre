@@ -84,6 +84,7 @@ mod personas;
 mod plantillas;
 mod plazos_correo;
 mod portadas;
+mod practicas;
 mod preparar_clase;
 mod probar_proveedor;
 mod reconocer;
@@ -152,6 +153,7 @@ pub(super) struct PortalSolo {
     agentes: std::path::PathBuf,
     repartir: Arc<tokio::sync::Notify>,
     entradas: entradas::Entradas,
+    practicas: practicas::Turnos,
 }
 
 /// Lo que ocupa una petición mientras se calculan contraseñas.
@@ -307,6 +309,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| windows::ruta(metodo, camino))
         .or_else(|| cuidado::ruta(metodo, camino))
         .or_else(|| asistente::ruta(metodo, camino))
+        .or_else(|| practicas::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -419,24 +422,61 @@ impl Estado {
         temporales: &[personas::Temporal],
         f: impl FnOnce(&mut Contexto<'_>) -> Result<Cambio, Error>,
     ) -> Result<Respuesta, Error> {
-        let (camino, huella) = (q.camino(), q.huella.as_str());
+        self.operar_con(portal, q, (rol, personal), datos, temporales, None, f)
+    }
+
+    /// Con `llave`, quien pide es el titular de esa clave de API y no una sesión.
+    #[allow(clippy::too_many_arguments)]
+    fn operar_con(
+        &mut self,
+        portal: &PortalSolo,
+        q: &Quien,
+        (rol, personal): (Rol, bool),
+        datos: Option<Value>,
+        temporales: &[personas::Temporal],
+        llave: Option<&str>,
+        f: impl FnOnce(&mut Contexto<'_>) -> Result<Cambio, Error>,
+    ) -> Result<Respuesta, Error> {
+        let camino = q.camino();
+        let huella = if llave.is_some() { "" } else { &q.huella };
+        let portador = match llave {
+            Some(k) => {
+                let ahora = segundos()?;
+                self.bd.a_la_vez(|bd| api_lectura::resolver(bd, k, ahora))?
+            }
+            None => None,
+        };
         let previa = camino == ["acceso", "condiciones"];
         let (mut motor, mut aula) = (self.motor.clone(), self.aula.clone());
         let equipos = &mut self.equipos;
         let mut rechazo = None;
         let resultado = self.bd.a_la_vez(|bd| {
             let ahora = segundos()?;
-            let cuenta = if matches!(
+            let cuenta;
+            let persona = if llave.is_some() {
+                let todo = api_lectura::Permiso::Todo;
+                let k = portador.as_ref();
+                if let Some(r) = api_lectura::autorizar(bd, k, rol, todo, false, personal)? {
+                    return Ok(r);
+                }
+                &k.ok_or("Falta la persona autorizada.")?.persona
+            } else if matches!(
                 camino.as_slice(),
                 ["acceso", "cuenta"] | ["acceso", "cuenta", "correo", "luego"]
             ) {
                 match sesion::identificar_sin_cambio(bd, huella, ahora, personal)? {
-                    Ok(c) => c,
+                    Ok(c) => {
+                        cuenta = c;
+                        &cuenta.persona
+                    }
                     Err(r) => return Ok(r),
                 }
             } else {
                 match portal.autorizar(bd, huella, ahora, rol, previa, personal)? {
-                    Ok((c, _)) => c,
+                    Ok((c, _)) => {
+                        cuenta = c;
+                        &cuenta.persona
+                    }
                     Err(r) => return Ok(r.unwrap_or_else(pendiente)),
                 }
             };
@@ -446,7 +486,7 @@ impl Estado {
             let ficha_https = portal.ficha_https();
             let mut c = Contexto {
                 bd,
-                persona: &cuenta.persona,
+                persona,
                 datos: &datos,
                 uri: &q.uri,
                 camino: &camino,
@@ -467,7 +507,8 @@ impl Estado {
                 return Err("Operación denegada.".into());
             }
             if let Some(m) = cambio.registro {
-                anotar(&c, &m)?
+                let llave = portador.as_ref().map(|k| k.etiqueta());
+                apuntar_con_llave(bd, ahora, huella, persona.id, &m, llave.as_deref())?;
             }
             Ok(cambio.respuesta)
         });
@@ -586,6 +627,7 @@ impl PortalSolo {
                 "fichas",
                 "mudanzas",
                 "practica_alumnos",
+                "practica_propuestas",
                 "maquinas_entregadas",
                 "lti_entregas",
                 "muestras",
@@ -600,6 +642,7 @@ impl PortalSolo {
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| tareas::retomar(bd))?;
+        bd.a_la_vez(|bd| practicas::retomar(bd))?;
         bd.a_la_vez(|bd| equipo::subida::retomar(bd))?;
         bd.a_la_vez(|bd| manual::preparar(bd, ahora))?;
         bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
@@ -642,6 +685,7 @@ impl PortalSolo {
             agentes: base.with_file_name("agentes"),
             repartir: Default::default(),
             entradas: entradas::Entradas::nuevas(datos),
+            practicas: Default::default(),
             estado: Mutex::new(Estado {
                 bd,
                 motor,
@@ -787,7 +831,8 @@ impl PortalSolo {
             return self.externo(r, paso, ip, seguro).await;
         }
         let es_asistente = asistente::es_ruta_asistente(&metodo, &camino);
-        let ficha_asistente = if es_asistente && !r.headers().contains_key(header::UPGRADE) {
+        let con_llave = es_asistente || practicas::es_ruta(&camino);
+        let ficha_asistente = if con_llave && !r.headers().contains_key(header::UPGRADE) {
             api_lectura::ficha(r.headers()).map(str::to_owned)
         } else {
             None
@@ -1147,14 +1192,20 @@ impl PortalSolo {
                 seguro,
             };
             let camino = quien.camino();
-            let r = estado.operar(
+            let r = estado.operar_con(
                 &portal,
                 &quien,
                 (ruta.rol, ruta.personal),
                 datos,
                 &temporales,
+                ficha_asistente.as_deref(),
                 ruta.ejecutar,
             )?;
+            if r.status().is_success() && !lectura && practicas::es_ruta(&camino) {
+                // Ya está guardado. Si esto falla, se repite en la siguiente vuelta.
+                let _ = practicas::despachar(&mut estado);
+                portal.practicas.aviso.notify_one();
+            }
             if r.status().is_success()
                 && matches!(camino.as_slice(), ["medios"] | ["medios", _, "reintentar"])
             {

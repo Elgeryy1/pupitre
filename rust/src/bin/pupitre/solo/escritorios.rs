@@ -240,7 +240,7 @@ pub(super) fn ocupado(estado: &str) -> Option<Cambio> {
 }
 
 // En mantenimiento por categoría cuenta el dueño, no quien pulsa «Iniciar».
-fn mantenimiento(bd: &Connection, id: &str) -> Result<Option<&'static str>, Error> {
+pub(super) fn mantenimiento(bd: &Connection, id: &str) -> Result<Option<&'static str>, Error> {
     let ajuste = sesion::ajuste(bd, "mantenimiento")?;
     if ajuste["global"] == true {
         return Ok(Some(

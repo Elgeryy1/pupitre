@@ -196,6 +196,9 @@ struct Final {
     #[serde(default)]
     exited: bool,
     exitcode: Option<i64>,
+    /// Con qué señal ha acabado, si no ha salido por su pie.
+    #[serde(default)]
+    signal: i64,
     out_data: Option<String>,
 }
 #[derive(Deserialize)]
@@ -263,20 +266,79 @@ impl<'a> Invitado<'a> {
 
     fn guion(&mut self, g: &Guion, args: &[&str]) -> Res<(i64, Vec<u8>)> {
         let orden = if self.windows {
-            let guion = [ENTRADA, g.windows].concat();
-            let guion = guion
-                .encode_utf16()
-                .flat_map(u16::to_le_bytes)
-                .collect::<Vec<_>>();
-            json!({"path":CONSOLA,"arg":["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-EncodedCommand",Base64::encode_string(&guion)],
-                "input-data":Base64::encode_string(lista_ascii(args).as_bytes()),"capture-output":true})
+            de_powershell(g.windows, args)
         } else {
             let mut arg = vec!["-c", g.linux, "sh"];
             arg.extend(args);
             json!({"path":"/bin/sh","arg":arg,"capture-output":true})
         };
+        self.ejecutar(orden, 60.)
+    }
+
+    pub fn windows(&self) -> bool {
+        self.windows
+    }
+
+    /// Un guion de PowerShell con sus datos. El plazo es solo el suyo.
+    pub fn powershell(&mut self, guion: &str, args: &[String], espera: f64) -> Res<(i64, Vec<u8>)> {
+        self.fin = Instant::now() + plazo(espera + 60.);
+        let args = args.iter().map(|x| &**x).collect::<Vec<_>>();
+        self.ejecutar(de_powershell(guion, &args), espera)
+    }
+
+    /// Un guion de sh que se corta dentro a los `fuera` segundos. Si pasa de los `tiempo` que se le dan, lo que haya escrito.
+    pub fn sh_con_tope(
+        &mut self,
+        guion: &str,
+        args: &[String],
+        fuera: i64,
+        tiempo: i64,
+    ) -> Res<Result<(i64, Vec<u8>), Vec<u8>>> {
+        let raro = |_| Falla::Interno("El agente ha contestado algo raro.".into());
+        let espera = fuera as f64 + 5.;
+        self.fin = Instant::now() + plazo(espera + 60.);
+        let fuera = fuera.to_string();
+        let mut arg = vec![
+            "-c",
+            r#"exec timeout -k 2 "$@""#,
+            "sh",
+            &fuera,
+            "/bin/sh",
+            "-c",
+            guion,
+            "sh",
+        ];
+        arg.extend(args.iter().map(|x| &**x));
+        let orden = json!({"path":"/bin/sh","arg":arg,"capture-output":true});
+        let r: Value = self.ga("guest-exec", orden)?;
+        let Proceso { pid } = serde_json::from_value(r).map_err(raro)?;
+        let (t, mut pausa) = (Instant::now(), 0.03);
+        while t.elapsed() < plazo(espera) {
+            let r: Value = self.ga("guest-exec-status", json!({"pid":pid}))?;
+            let r: Final = serde_json::from_value(r).map_err(raro)?;
+            if r.exited {
+                let codigo = r.exitcode.unwrap_or(r.signal.saturating_add(128));
+                let sale = Base64::decode_vec(&r.out_data.unwrap_or_default());
+                let (0..=255, Ok(mut sale)) = (codigo, sale) else {
+                    return Err(Falla::Interno("Una salida que no se entiende.".into()));
+                };
+                sale.truncate((256 << 10) + 1);
+                let tarda = t.elapsed() > plazo(tiempo as f64 - 0.5);
+                return Ok(if tarda && matches!(codigo, 124 | 137) {
+                    Err(sale)
+                } else {
+                    Ok((codigo, sale))
+                });
+            }
+            std::thread::sleep(Duration::from_secs_f64(pausa));
+            pausa = f64::min(0.3, pausa * 1.5);
+        }
+        Ok(Err(vec![]))
+    }
+
+    fn ejecutar(&mut self, orden: Value, espera: f64) -> Res<(i64, Vec<u8>)> {
         let Proceso { pid } = self.ga("guest-exec", orden)?;
-        let (fin, mut pausa) = (Instant::now() + plazo(60.), 0.02);
+        let (fin, mut pausa) = (Instant::now() + plazo(espera), 0.02);
         while Instant::now() < fin {
             let r: Final = self.ga("guest-exec-status", json!({"pid":pid}))?;
             if r.exited {
@@ -528,6 +590,17 @@ fn renglon(x: &[u8]) -> Option<(u64, &str)> {
     let (tamano, ruta) = str::from_utf8(x).ok()?.split_once(' ')?;
     let cifras = !tamano.is_empty() && tamano.bytes().all(|b| b.is_ascii_digit());
     cifras.then(|| (tamano.parse().unwrap_or(u64::MAX), ruta))
+}
+
+/// Como lo quiere `-EncodedCommand`.
+pub(super) fn codificado(guion: &str) -> String {
+    let b = guion.encode_utf16().flat_map(u16::to_le_bytes);
+    Base64::encode_string(&b.collect::<Vec<_>>())
+}
+fn de_powershell(guion: &str, args: &[&str]) -> Value {
+    let guion = codificado(&[ENTRADA, guion].concat());
+    json!({"path":CONSOLA,"arg":["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-EncodedCommand",guion],
+        "input-data":Base64::encode_string(lista_ascii(args).as_bytes()),"capture-output":true})
 }
 
 /// Una lista en JSON sin nada fuera de ASCII, como la escribe json.dumps de Python: PowerShell 5 la lee igual con cualquier página de códigos.

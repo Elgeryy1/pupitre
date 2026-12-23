@@ -20,7 +20,7 @@ fn no<T>(estado: StatusCode, m: &str) -> Res<T> {
     Err(Fallo::Aviso(estado, m.into()))
 }
 /// La respuesta de otra orden: sus datos o el motivo por el que no se ha hecho.
-fn pasa(c: Cambio) -> Res<Value> {
+pub(super) fn pasa(c: Cambio) -> Res<Value> {
     let leer = |r: Respuesta| -> Result<Value, Error> {
         let b = r.into_body().collect().now_or_never();
         Ok(serde_json::from_slice(
@@ -37,7 +37,7 @@ fn pasa(c: Cambio) -> Res<Value> {
 fn exige(f: Option<Cambio>) -> Res<()> {
     f.map_or(Ok(()), |c| pasa(c).map(|_| ()))
 }
-fn plural(n: usize) -> String {
+pub(super) fn plural(n: usize) -> String {
     format!("{n} escritorio{}", if n == 1 { "" } else { "s" })
 }
 
@@ -78,7 +78,11 @@ struct Alguien {
 }
 
 /// Otra orden dentro de la misma petición, con sus propios datos.
-fn con<'b>(c: &'b mut Contexto<'_>, datos: &'b Value, camino: &'b [&'b str]) -> Contexto<'b> {
+pub(super) fn con<'b>(
+    c: &'b mut Contexto<'_>,
+    datos: &'b Value,
+    camino: &'b [&'b str],
+) -> Contexto<'b> {
     Contexto {
         bd: c.bd,
         persona: c.persona,
@@ -193,7 +197,7 @@ fn destinatarios(c: &Contexto<'_>, d: &Value) -> Res<BTreeSet<(String, String)>>
 }
 
 /// Lo que ocupa escrito por Python, que separa con espacios y escapa lo que no es ASCII.
-fn largo(v: &Value) -> usize {
+pub(super) fn largo(v: &Value) -> usize {
     let texto = |s: &str| {
         2 + s
             .chars()
@@ -519,7 +523,7 @@ fn apuntar_pieza(bd: &Connection, id: &str, x: &Pieza, cuando: f64) -> Res<()> {
 }
 
 // Peticiones
-fn crear(c: &mut Contexto<'_>) -> Res<Cambio> {
+pub(super) fn crear(c: &mut Contexto<'_>) -> Res<Cambio> {
     let (d, bd, p) = (c.datos, c.bd, c.persona);
     let (nombre, detalle) = (nombre(d)?, detalle(d)?);
     let para = destinatarios(c, d)?;

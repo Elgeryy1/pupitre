@@ -83,6 +83,7 @@ pub struct Aula {
     pulso: Arc<watch::Sender<()>>,
     pub(super) intentos: examen::Intentos,
     pub(super) puertas: Arc<visores::Puertas>,
+    pub(super) practicas: practicas::Memoria,
 }
 impl Default for Aula {
     fn default() -> Self {
@@ -96,6 +97,7 @@ impl Default for Aula {
             pulso: Arc::new(watch::channel(()).0),
             intentos: Default::default(),
             puertas: Default::default(),
+            practicas: Default::default(),
         }
     }
 }
