@@ -1,6 +1,6 @@
 # Pasar Pupitre a Rust
 
-**Decidido el 22 de diciembre de 2026: se hace cuanto antes.** Rust es el lenguaje elegido por el autor. Todavía no hay nada escrito.
+**Decidido el 22 de diciembre de 2026: se hace cuanto antes.** Rust es el lenguaje elegido por el autor. El código está en la rama `g/rust`. Lo hecho, lo probado y lo que falta se apunta allí, en `rust/ESTADO.md`.
 
 **Orden acordado el 23 de diciembre:** primero se termina en Python lo que ya está escrito, después se pasa todo el servidor a Rust y por último se hacen las ideas pendientes, ya en Rust. El reparto de tareas está en [AGENTS.md](../AGENTS.md).
 
@@ -23,26 +23,33 @@
 | Web (`web/`) | 3.805 | Se queda en JavaScript |
 | Pruebas | 10.909 | Las que hablan con el portal desde fuera se aprovechan. Las que importan módulos de Python se rehacen |
 
-## Cómo, sin quedarse sin portal
+## Cómo: un solo cambio
 
-No se tira todo para empezar de cero. El portal en Rust se pone delante y pasa a Python lo que aún no tenga. En cada paso hay un Pupitre completo que funciona.
+**En cada base de datos escribe un único programa.** Se descartó pasar las tablas de una en una: con Python y Rust escribiendo a la vez, cada uno guarda en memoria cosas que el otro cambia (sesiones, colas, exámenes en marcha) y una caída a medias no tendría arreglo claro.
 
-0. **Preparar.** Unir las ocho ramas y congelar Python: solo arreglos, ninguna función nueva. Medir memoria, procesador y tiempos con 1, 8 y 16 escritorios.
-1. **La red de prácticas** (`conmutador.py`, 200 líneas). Es pequeña, está aislada y trata cada paquete. Sirve para comprobar si Rust compensa aquí.
-2. **Las consolas** (`rfb.py`, `vnc.py`, `spice.py`, unas 480 líneas). Reciben datos que no son de fiar.
-3. **La puerta de entrada:** sesiones, permisos, archivos web y paso a Python del resto.
-4. **La base de datos y el motor de máquinas.** Desde aquí, un solo programa escribe en cada tabla.
-5. **Cada parte, de una en una:** equipos, almacenaje, personas, recursos, clase, entregas, prácticas, visores, Moodle, asistente y acceso.
-6. **Quitar Python** e instalar un solo programa.
+Hasta el cambio, el portal que se usa es el de Python, entero. Rust se escribe por piezas, pero se estrena completo y de una vez.
 
-## Cuándo se da por bueno un paso
+| Modo de Rust | Para qué | Quién escribe |
+|---|---|---|
+| Delante | Comparar con Python: Rust responde las consultas que ya tiene y pasa el resto | Solo Python |
+| Solo | Desarrollar y probar sin Python, con una copia de pruebas marcada. Lo no traducido responde 501 | Solo Rust |
+
+El modo «Solo» se niega a abrir una base sin marcar, de otra versión o en uso. **Nunca se marcan datos reales.** Cambiar las tablas sigue siendo cosa de Python, con el otro programa parado, hasta que Python se quite.
+
+1. **Base común:** entrada, sesiones, permisos y una escritura completa con su registro.
+2. **Las piezas, repartidas sin compartir archivos:** personas y cuentas; motor, escritorios y discos; aula, consolas y exámenes. Al final, Moodle, asistente, copias y actualización.
+3. **Ensayo:** todas las pruebas pasan en modo solo con una copia de los datos, también con máquinas reales.
+4. **El cambio:** se para Python, se hace una copia, arranca Rust y se comprueba. Si algo falla, se para Rust y se vuelve a Python con esa copia: se perdería lo hecho desde el cambio, así que se hace sin clase y con aviso.
+5. **Quitar Python** e instalar un solo programa, cuando el cambio lleve un tiempo sin problemas.
+
+## Cuándo se da por buena una pieza
 
 - Pasan las mismas pruebas con máquinas reales contra las dos versiones.
 - Mismas rutas, respuestas, permisos y base de datos. La web no nota el cambio.
-- Se puede volver a la versión anterior sin perder datos.
+- Si falla a mitad de una escritura, no queda nada a medias.
 - Las medidas se publican, también si salen peor.
 
-Si el paso 1 no mejora nada, se para y se habla antes de seguir.
+Una pieza que solo ha pasado con el motor simulado no está terminada: se apunta «falta prueba real».
 
 ## Normas
 
