@@ -35,9 +35,12 @@ fn ficha(h: &HeaderMap) -> Option<&str> {
     let mut ultima = None;
     for cab in h.get_all(header::COOKIE) {
         for trozo in cab.to_str().ok()?.split(';') {
-            let Some(("vdi_sesion", valor)) = trozo.trim().split_once('=') else {
+            // Como partition en Python, una cookie sin «=» tiene el valor vacío.
+            let trozo = trozo.trim();
+            let (nombre, valor) = trozo.split_once('=').unwrap_or((trozo, ""));
+            if nombre != "vdi_sesion" {
                 continue;
-            };
+            }
             let valor = valor.trim_matches('"');
             if marca.is_empty() {
                 ultima = Some(valor)

@@ -44,6 +44,10 @@ async def comparar(base, srv, p, admin):
         await igual(docentes, ana, 403)
         dos = f'"{ficha}"; vdi_sesion={ana}'
         await igual(docentes, dos, 403)
+        incompleta = f"{ficha}; vdi_sesion"
+        await igual(docentes, incompleta, 401)
+        await igual(docentes, incompleta, 200, **{web.MARCA:web.marca(ficha)})
+        await igual(cuenta, f"{ficha}; vdi_sesion=", 401)
         await igual(docentes, dos, 200, **{web.MARCA:web.marca(ficha)})
         assert a.todos("SELECT * FROM sesiones ORDER BY huella") == antes
         a.ajustar("condiciones", {"activas":True, "version":3, "texto":"Lee esto"})
