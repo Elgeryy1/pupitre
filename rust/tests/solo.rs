@@ -510,3 +510,21 @@ fn claves_de_api() -> std::io::Result<()> {
 fn claves_de_api_abiertas() -> std::io::Result<()> {
     partes("tests/api_claves.py", &["abiertas"])
 }
+
+#[test]
+fn examen_rutas() -> std::io::Result<()> {
+    partes(
+        "tests/examen_solo.py",
+        &["permisos", "datos", "gestion", "sin_apuntar"],
+    )
+}
+
+#[test]
+fn examen_ciclo() -> std::io::Result<()> {
+    partes("tests/examen_solo.py", &["ciclo", "abiertas"])
+}
+
+#[test]
+fn examen_grabacion() -> std::io::Result<()> {
+    partes("tests/examen_solo.py", &["video", "graba"])
+}

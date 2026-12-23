@@ -641,8 +641,7 @@ pub(in crate::solo) async fn servir(
             res
         }
     };
-    res.headers_mut()
-        .insert("cache-control", HeaderValue::from_static("no-store"));
+    crate::archivos::cabeceras(&mut res, "no-store");
     res
 }
 /// Prepara un solo vídeo, de uno en uno. El archivo ya no tiene nombre cuando se devuelve: desaparece al cerrarlo.

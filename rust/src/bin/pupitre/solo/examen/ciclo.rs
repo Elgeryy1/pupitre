@@ -37,10 +37,7 @@ pub(super) struct Entran<'a, 'b> {
     pub ahora: f64,
 }
 impl<'a, 'b> Entran<'a, 'b> {
-    pub fn de<'c: 'a>(c: &'a mut Contexto<'c>) -> Entran<'a, 'c>
-    where
-        'c: 'b,
-    {
+    pub fn de(c: &'a mut Contexto<'b>) -> Self {
         Entran {
             bd: c.bd,
             motor: &mut *c.motor,
@@ -470,6 +467,11 @@ fn vuelta(estado: &mut Estado) -> Result<(), Error> {
     cables(bd, motor, &mut aula.examenes)
 }
 
+/// Solo al compilar para desarrollo: donde Python tiene parados sus repasos, aquí también.
+fn quietos() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("VDI_PRUEBA_SIN_REPASOS").is_some()
+}
+
 /// Al arrancar: nadie sigue conectado, y queda apuntado por qué se cortó.
 pub(in crate::solo) fn preparar(
     bd: &mut Escritor,
@@ -479,6 +481,9 @@ pub(in crate::solo) fn preparar(
     let video = Arc::new(video::Videos::abrir(datos)?);
     bd.a_la_vez(|bd| {
         bd.execute("UPDATE examen_puestos SET salio=? WHERE fase='dentro' AND entro IS NOT NULL AND salio IS NULL", [ahora])?;
+        if quietos() {
+            return Ok(());
+        }
         for x in puestos(bd, "u.fase='dentro' AND x.grabar=1 AND coalesce(u.visto,0)<>0", &[])? {
             marcar(bd, &x.examen, &x.escritorio, ahora, "portal", "Pupitre se reinició")?;
         }
@@ -492,6 +497,9 @@ pub(in crate::solo) fn preparar(
 
 impl PortalSolo {
     pub(crate) fn vigilar_examenes(self: &Arc<Self>) {
+        if quietos() {
+            return;
+        }
         let portal = Arc::downgrade(self);
         tokio::spawn(async move {
             if let Some(p) = portal.upgrade() {

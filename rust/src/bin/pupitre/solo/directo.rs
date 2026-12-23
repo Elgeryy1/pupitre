@@ -205,7 +205,7 @@ impl Aula {
 
     /// Si esa persona tiene abierto ese escritorio.
     pub(super) fn conectado(&self, id: &str, persona: i64) -> Result<bool, Error> {
-        self.abiertas.tiene(id, persona)
+        Ok(!self.con_que(id, persona)?.is_empty())
     }
     /// Con qué lo tiene abierto, sin contar a quien solo está viendo como esa persona.
     pub(super) fn con_que(&self, id: &str, persona: i64) -> Result<Vec<&'static str>, Error> {
