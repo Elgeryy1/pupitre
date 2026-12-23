@@ -83,6 +83,12 @@ class Grabador(unittest.IsolatedAsyncioTestCase):
             x = grabacion.Grabadora(self.v.abrir, self.g, 10, lambda: time.time() + 9); await asyncio.wait_for(x.correr(), 8)
         self.assertIn("se ha parado", x.fallo)
 
+    async def test_ffmpeg_que_se_cae_antes_de_la_primera_imagen(self):
+        """Con el servidor cargado ya se ha ido cuando se va a preparar su tubo."""
+        crear = asyncio.create_subprocess_exec
+        async def despacio(*a, **k): p = await crear(*a, **k); await asyncio.sleep(.3); return p
+        with mock.patch.object(asyncio, "create_subprocess_exec", despacio): await self.test_ffmpeg_que_se_cae()
+
     async def test_trozo_cortado_se_recupera(self):
         await self.graba(4, [(.2, (k * 9, k * 7, 40, 30, 10 * k)) for k in range(15)]); r = self.g.l[0].ruta; todo = r.read_bytes(); r.write_bytes(todo[:len(todo) * 6 // 10])
         s, _ = await asyncio.to_thread(self.dura, r); self.assertGreater(s, .5); r.write_bytes(os.urandom(5000)); self.assertIsNone(await asyncio.to_thread(self.dura, r))

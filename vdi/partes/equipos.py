@@ -85,7 +85,7 @@ class Modulo(Parte):
         self.t, self.inicio = Taller(self.m), time.time()
         self.escribiendo, self.bajadas, self.progreso = set(), {}, {}
         self.mirado, self.avisados, self.pendientes = {}, {}, set()
-        self.caidos = {}                    # {servidor que se ha parado sin que nadie lo pida: cuándo volver a iniciarlo}
+        self.caidos = {}                    # {servidor que no ha podido arrancar con el portal: cuándo volver a probar}. De los que se caen después se ocupa «cuidado»
         self.pincel = asyncio.Semaphore(1)
         self.portadas = portal.datos / "portadas"
         self.portadas.mkdir(mode=0o700, exist_ok=True)
@@ -264,9 +264,7 @@ class Modulo(Parte):
         if e["estado"] != "listo":
             self.avisados.pop(i, None)
             self.mirado.pop(i, None)
-        if e["servidor"] and e["estado"] in QUIETO and antes in ("listo", "arrancando"):
-            self.caidos.setdefault(i, time.monotonic() + 60)    # no al momento: puede estar apagándose el equipo entero
-        elif e["estado"] in ("apagando", "listo"):
+        if e["estado"] in ("apagando", "listo"):
             self.caidos.pop(i, None)
         if e["estado"] == "apagado" and antes in VIVO and e["temporal"]:
             asyncio.get_running_loop().call_soon(self._quitar_temporal, i, self.s.tras_caida)
