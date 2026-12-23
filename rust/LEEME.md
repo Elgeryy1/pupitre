@@ -44,6 +44,8 @@ El proceso de Python conserva la autorización de cada conexión, el límite de 
 
 Con la misma variable, el cliente VNC de Rust recibe el canal de sonido del navegador y las órdenes de tamaño y portapapeles del visor. Al retirar la cuenta se corta el sonido en la siguiente comprobación de permisos. Los descriptores de pantalla se transfieren por un par de sockets locales sin abrir un puerto adicional.
 
+En el aula, dos personas que miran el mismo escritorio comparten una conexión de imagen. El portal sigue revisando el permiso aunque la pantalla esté quieta. Al salir la última persona se cierra el canal.
+
 ## Sesiones en lectura
 
 Con `VDI_DATOS` compartido, Rust atiende GET y HEAD de `/api/acceso/sesion` y `/api/docentes` con la cookie `vdi_sesion` y la marca del navegador. La consulta de docentes exige como mínimo el rol docente y respeta la categoría. Abre `portal.db` en modo de solo lectura y solo para el esquema 5. No prolonga sesiones. Python conserva las migraciones, las escrituras, las claves de API y los casos que requieren el estado del servicio de correo. Si la base no está disponible o cambia de versión, se vuelve a consultar a Python.

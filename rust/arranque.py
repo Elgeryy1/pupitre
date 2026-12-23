@@ -15,7 +15,7 @@ def enviar(canal, fd):
 
 
 def conectar(ruta):
-    from vdi import rfb, vnc
+    from vdi import emision, rfb, vnc
 
     spec = importlib.util.spec_from_file_location("consolas", ruta)
     nativo = importlib.util.module_from_spec(spec)
@@ -42,6 +42,22 @@ def conectar(ruta):
             while True:
                 yield await self.cliente.suceso()
 
+    class Emisiones:
+        def __init__(self):
+            self.canales = nativo.Emisiones()
+
+        async def ver(self, clave, abrir, cursor, ws, sigue):
+            espectador = self.canales.ver(clave, lambda canal: enviar(canal, abrir()), cursor)
+            while not ws.closed and sigue():
+                dato = await espectador.paso()
+                if dato is False:
+                    break
+                if isinstance(dato, bytes):
+                    await ws.send_bytes(dato)
+                elif isinstance(dato, str):
+                    await ws.send_str(dato)
+
+    emision.Emisiones = Emisiones
     vnc.Rfb = Rfb
     rfb.Filtro = Filtro
     return nativo

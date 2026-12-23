@@ -120,6 +120,8 @@ async def probar(datos):
             await pantalla(base, app[portal.PORTAL], c, nativo)
             from sonido import probar_sonido
             await probar_sonido(base, app[portal.PORTAL], c, nativo)
+            from aula import probar_emision
+            await probar_emision(base, app[portal.PORTAL], c, nativo)
             assert (await c.get(base+"/api/estado")).status == 200
             assert (await c.get(base+"/api/eco", headers={"Upgrade":"websocket","Connection":"Upgrade","Origin":"http://otro.test"})).status == 403
             async with c.ws_connect(base+"/api/eco", origin=base, protocols=["binary"]) as ws:

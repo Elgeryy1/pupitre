@@ -302,6 +302,12 @@ pub enum Mensaje {
     Cursor(serde_json::Value),
 }
 
+pub enum Paso {
+    Enviar(Mensaje),
+    Revisar,
+    Fin,
+}
+
 impl Emisiones {
     pub fn ver(
         &mut self,
@@ -339,28 +345,41 @@ impl Espectador {
         &mut self,
         mut sigue: impl FnMut() -> bool,
     ) -> io::Result<Option<Mensaje>> {
-        while !self.emision.tarea.is_finished() && sigue() {
-            let actual = self.cambios.borrow_and_update().clone();
-            if let Some(c) = actual
-                && self.vista != c.version
-            {
-                let foto = c.para(self.vista).await?;
-                self.vista = c.version;
-                return Ok(Some(Mensaje::Imagen(foto)));
-            }
-            let cursor = (self.emision.cursor)();
-            if cursor != self.raton {
-                self.raton = cursor;
-                let dato = match cursor {
-                    Some((x, y)) => serde_json::json!({"x":x,"y":y}),
-                    None => serde_json::json!({}),
-                };
-                return Ok(Some(Mensaje::Cursor(dato)));
-            }
-            if let Ok(Err(_)) = timeout(Duration::from_millis(150), self.cambios.changed()).await {
-                break;
+        while sigue() {
+            match self.paso().await? {
+                Paso::Enviar(m) => return Ok(Some(m)),
+                Paso::Fin => break,
+                Paso::Revisar => continue,
             }
         }
         Ok(None)
+    }
+
+    // El portal revisa la sesión incluso si la imagen no cambia.
+    pub async fn paso(&mut self) -> io::Result<Paso> {
+        if self.emision.tarea.is_finished() {
+            return Ok(Paso::Fin);
+        }
+        let actual = self.cambios.borrow_and_update().clone();
+        if let Some(c) = actual
+            && self.vista != c.version
+        {
+            let foto = c.para(self.vista).await?;
+            self.vista = c.version;
+            return Ok(Paso::Enviar(Mensaje::Imagen(foto)));
+        }
+        let cursor = (self.emision.cursor)();
+        if cursor != self.raton {
+            self.raton = cursor;
+            let dato = match cursor {
+                Some((x, y)) => serde_json::json!({"x":x,"y":y}),
+                None => serde_json::json!({}),
+            };
+            return Ok(Paso::Enviar(Mensaje::Cursor(dato)));
+        }
+        if let Ok(Err(_)) = timeout(Duration::from_millis(150), self.cambios.changed()).await {
+            return Ok(Paso::Fin);
+        }
+        Ok(Paso::Revisar)
     }
 }
