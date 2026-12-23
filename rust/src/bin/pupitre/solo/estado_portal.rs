@@ -1,7 +1,9 @@
 //! Información pública de la página principal en el modo autónomo.
 use super::*;
+use entradas::permisos::{Modo, companeros, permite};
 use rusqlite::params_from_iter;
 use sesion::consultas::filas;
+use std::collections::HashMap;
 
 const RAMS: [i64; 7] = [1024, 1536, 2048, 3072, 4096, 6144, 8192];
 const CPUS: [i64; 4] = [1, 2, 3, 4];
@@ -15,6 +17,8 @@ const SISTEMAS: [(&str, &str, &str, i64); 4] = [
 pub(super) fn ver(
     bd: &Connection,
     p: &Persona,
+    suplente: bool,
+    con_llave: bool,
     partes: estado_partes::Partes<'_>,
 ) -> Result<Value, Error> {
     let docente = p.al_menos(Rol::Docente);
@@ -35,9 +39,22 @@ pub(super) fn ver(
         "sistemas": sistemas(),
         "papelera": papelera(bd, p, &categorias)?,
         "avisos": avisos::pendientes(bd, p, entrada::ahora()?)?,
-        // El proceso local todavía no escucha en los puertos de entradas.
-        "entradas": {"ssh": false, "web": false},
+        "entradas": {"ssh": permite(bd, p, Modo::Ssh)?, "web": permite(bd, p, Modo::Web)?},
     });
+    if res["entradas"]["web"] == true {
+        if p.rol == Rol::Alumno {
+            res["entradas"]["companeros"] = json!(companeros(bd, p)?.len());
+        }
+        let vistas = bd
+            .prepare("SELECT escritorio,puerto FROM web_compartida")?
+            .query_map([], |f| Ok((f.get(0)?, f.get(1)?)))?
+            .collect::<rusqlite::Result<HashMap<String, i64>>>()?;
+        for e in res["escritorios"].as_array_mut().into_iter().flatten() {
+            if let Some(puerto) = e["id"].as_str().and_then(|id| vistas.get(id)) {
+                e["web_compartida"] = json!(puerto);
+            }
+        }
+    }
     if docente {
         res["personas"] = json!(personas(bd, p)?);
         res["categorias"] = json!(categorias);
@@ -73,10 +90,20 @@ pub(super) fn ver(
             "categorias": m["categorias"].as_array().cloned().unwrap_or_default(),
         });
     }
+    let ahora = entrada::ahora()?;
     partes.aula.estado(bd, p, &mut res)?;
     visores::estado(bd, partes.aula, &mut res)?;
     windows::estado(bd, p, partes.windows, &mut res)?;
-    cuidado::estado(bd, p, entrada::ahora()?, &mut res)?;
+    cuidado::estado(bd, p, ahora, &mut res)?;
+    asistente::estado(
+        bd,
+        p,
+        suplente,
+        con_llave,
+        partes.asistente,
+        ahora,
+        &mut res,
+    )?;
     partes.poner(bd, p, &mut res)?;
     Ok(res)
 }

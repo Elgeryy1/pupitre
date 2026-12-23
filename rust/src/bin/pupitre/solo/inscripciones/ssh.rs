@@ -191,7 +191,7 @@ pub(super) fn nueva(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     ))
 }
 
-// El modo solo aún no tiene la entrada por SSH: no hay conexiones que cortar.
+// Lo que estuviera abierto con ella lo corta `entradas::vigia` en cuanto se guarda.
 pub(super) fn borrar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let id: i64 = c.camino[1].parse()?;
     let nombre: Option<String> =

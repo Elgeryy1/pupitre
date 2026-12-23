@@ -49,6 +49,9 @@ impl Paso {
             quitar: Some(Box::new(quitar)),
         }
     }
+    pub fn puerto(&self) -> u16 {
+        self.puerto
+    }
 }
 
 impl Drop for Paso {
@@ -234,6 +237,8 @@ impl<M: Motor> Tuneles<M> {
         let mut config = client::Config::default();
         config.keepalive_interval = Some(Duration::from_secs(20));
         config.keepalive_max = 3;
+        // Muchos trozos pequeños no deben parar la conexión entera: quien limita es la ventana de cada canal.
+        config.channel_buffer_size = 4096;
         let conectar = client::connect(
             Arc::new(config),
             ("127.0.0.1", paso.puerto),
@@ -306,6 +311,31 @@ impl<M: Motor> Tuneles<M> {
         if let Some(entrada) = entrada
             && let Some(c) = entrada.lock().await.take()
         {
+            c.cerrar().await;
+        }
+    }
+
+    pub async fn vacios(&self) -> bool {
+        self.entradas.lock().await.is_empty()
+    }
+
+    /// Cierra los de escritorios que ya no están como cuando se abrieron. El que se está abriendo se mira en la siguiente vuelta.
+    pub async fn conservar(&self, vale: impl Fn(&Escritorio) -> bool) {
+        let mut entradas = self.entradas.lock().await;
+        let mut fuera = vec![];
+        entradas.retain(|_, entrada| {
+            let Ok(mut actual) = entrada.try_lock() else {
+                return true;
+            };
+            if let Some(c) = actual.take_if(|c| c.conexion.is_closed() || !vale(&c.de)) {
+                fuera.push(c);
+            }
+            let vacia = actual.is_none();
+            drop(actual);
+            !vacia || Arc::strong_count(entrada) > 1
+        });
+        drop(entradas);
+        for c in fuera {
             c.cerrar().await;
         }
     }

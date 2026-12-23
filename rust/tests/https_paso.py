@@ -120,7 +120,13 @@ async def probar():
         externa, _ = certificados(datos / "externa")
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as cliente:
             await normal(cliente, datos)
-            await saltos(cliente, datos, tls, {"VDI_TLS": "propio", "VDI_HSTS": "1"}, alcanza_ipv6=True)
+            await saltos(
+                cliente,
+                datos,
+                tls,
+                {"VDI_TLS": "propio", "VDI_NOMBRES": "localhost,127.0.0.1,::1", "VDI_HSTS": "1"},
+                alcanza_ipv6=True,
+            )
             await saltos(cliente, datos, Tls(externa["VDI_CERT"], externa["VDI_CLAVE_CERT"]), externa)
             solo_comodin(externa)
             tls = Tls(externa["VDI_CERT"], externa["VDI_CLAVE_CERT"])

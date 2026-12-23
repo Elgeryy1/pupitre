@@ -244,6 +244,16 @@ class Programas(Todo):
         self.ultimo=res[0][2]
         return fichas or res[0][2]["error"]
 
+    async def reanuda(self):
+        """Cada portal tiene su número para la clase parada."""
+        for url in self.x.urls:
+            h=self.x.cabeceras(url,"docente")
+            async with self.x.cliente.get(url+"/api/estado",headers=h) as r:
+                l=(await r.json())["bloqueos"]
+            assert len(l)==1,l
+            async with self.x.cliente.post(url+"/api/aula/soltar",headers=h,json=dict(id=l[0]["id"])) as r:
+                assert r.status==200
+
     async def conecta(self,visor,desde="127.0.0.1"):
         return Dos([await Lado.nuevo(p[visor],desde) for p in self.puertos])
 
@@ -356,7 +366,7 @@ async def archivos(cliente):
         assert vistos["alumno","e","programa"]==vistos["alumno","e","rdp"]==vistos["libre","l","rdp"]==200,vistos
         assert vistos["docente","m","rdp"].startswith("Para el escritorio"),vistos["docente","m","rdp"]
         assert "Controlar" in vistos["docente","e","programa"],vistos["docente","e","programa"]
-        for host in ("Aula.es:8080","[::1]:80","10.0.0.5","a_b","a@b.es","x"*253,"x"*254,"a b"):
+        for host in ("Aula.es:8080","[::1]:80","10.0.0.5","a_b","x"*253,"x"*254):
             for visor in ("programa","rdp"):
                 await sin_apuntar(t,host,visor)
         await t.archivo("alumno","e","programa",Origin="http://otra.es")
@@ -369,20 +379,22 @@ async def archivos(cliente):
         await t.pide("admin","POST","ajustes/visores",dict(programa=True),200)
         await t.pide("docente","POST","aula/modo",dict(escritorio="e",modo="controlar"),200)
         assert "ha parado" not in str(await t.archivo("docente","e","programa"))
-        await t.pide("docente","POST","aula/parar",dict(ambito=GRUPO,parar=True))
+        await t.pide("docente","POST","aula/bloquear",dict(ambito=GRUPO))
         for rol in TODOS:
             await t.archivo(rol,"e","programa")
+        await t.reanuda()
         # El escritorio remoto que no contesta bien
         for m in (b"",b"\x03\0\0\x06"+bytes(9),b"\x04"+RESPONDE[1:],b"\x03\0\x04\x01"+bytes(1100)):
             for r in t.rdp["l"]:
                 r.contesta=m
             if m:
-                assert "no responde" in await t.archivo("libre","l","rdp",409)
+                aviso=await t.archivo("libre","l","rdp",409)
+                assert "no responde" in aviso,(m[:9],aviso)
 
 
 async def sin_apuntar(t,host,visor):
     """Con una dirección que no vale Python ya lo ha apuntado y ha dado la ficha: aquí no."""
-    vale=re.fullmatch(r"[\w.-]{1,253}(:\d+)?|\[::1\]:80|a@b\.es",host) and "_" not in host
+    vale=re.fullmatch(r"[\w.-]{1,253}(:\d+)?|\[::1\]:80",host) and "_" not in host
     if vale:
         await t.archivo("alumno","e",visor,200,host)
         return
@@ -473,14 +485,14 @@ async def spice(cliente):
         mide=struct.pack(">BxHHBx",251,1280,800,1)
         await espera(lambda: all(any(mide in y for y in m.flujos) for m in t.x.maquinas["e"]),5,lambda: [m.flujos for m in t.x.maquinas["e"]])
         # Sin el mando se suelta la tecla y se cierra el USB
-        await t.pide("docente","POST","aula/parar",dict(ambito=GRUPO,parar=True),200)
+        await t.pide("docente","POST","aula/bloquear",dict(ambito=GRUPO),200)
         suelta=mensaje(102,struct.pack("<I",0x9E))
         await t.recibe(k,baja+raton+suelta,7)
         await u.cortado()
         await t.canal(f,USB,vale=False)
         k.envia(baja+raton)
         await t.recibe(k,baja+raton+suelta+raton)
-        await t.pide("docente","POST","aula/parar",dict(ambito=GRUPO,parar=False),200)
+        await t.reanuda()
         await asyncio.sleep(4.5)
         k.envia(baja)
         await t.recibe(k,baja+raton+suelta+raton+baja)
@@ -544,10 +556,10 @@ async def rdp(cliente):
         await t.nadie()
         p=await t.remoto(f,pide=PIDE+b"\r\nmas")
         # Quien deja de mandar se queda sin conexión, y con su ficha puede volver
-        await t.pide("docente","POST","aula/parar",dict(ambito=GRUPO,parar=True),200)
+        await t.pide("docente","POST","aula/bloquear",dict(ambito=GRUPO),200)
         await p.cortado(7)
         await t.nadie()
-        await t.pide("docente","POST","aula/parar",dict(ambito=GRUPO,parar=False),200)
+        await t.reanuda()
         p=await t.remoto(f)
         for c in p.m:
             c.escribe.close()

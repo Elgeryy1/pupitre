@@ -1,5 +1,9 @@
 //! Consulta de las entradas de un grupo o un despliegue.
 use super::*;
+use entradas::{
+    Pide,
+    permisos::{Modo, maquina, permite},
+};
 use pupitre::permisos;
 use sesion::consultas::{filas, gobierna, parametros};
 use std::collections::BTreeMap;
@@ -19,26 +23,45 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     }
 }
 
-fn escucha(_: &mut Contexto<'_>) -> Result<Cambio, Error> {
-    Ok(Cambio::fallo(
-        StatusCode::FORBIDDEN,
-        "Aquí no se puede entrar así.",
-    ))
+fn escucha(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    if !permite(c.bd, c.persona, Modo::Web)? {
+        return Ok(Cambio::fallo(
+            StatusCode::FORBIDDEN,
+            "Aquí no se puede entrar así.",
+        ));
+    }
+    let Some(puerto) = c.camino[2].parse::<u16>().ok().filter(|n| *n != 0) else {
+        return Ok(personas::mal("El puerto es un número entre 1 y 65535."));
+    };
+    let l = match filas_clase(c)? {
+        Ok(l) => l,
+        Err(no) => return Ok(no),
+    };
+    let mut maquinas = vec![];
+    for e in l.iter().filter(|e| e["estado"] == "listo") {
+        let id = e["id"].as_str().ok_or("Falta el escritorio.")?;
+        maquinas.extend(maquina(c.bd, id)?.filter(|m| !m.windows()));
+    }
+    Ok(Pide::Clase(maquinas, puerto).cambio())
 }
 
-fn nombre_ssh(e: &Value) -> Result<String, Error> {
-    let nombre = e["nombre"].as_str().ok_or("Falta el nombre.")?;
-    let usuario = e["usuario"].as_str().ok_or("Falta el usuario.")?;
+/// El nombre de un escritorio como se escribe en una orden: «Mi web (1)» es mi-web-1.
+pub(super) fn sencillo(nombre: &str) -> String {
     let ascii: String = nombre
         .to_lowercase()
         .nfkd()
         .filter(char::is_ascii)
         .collect();
-    let sencillo = ascii
+    ascii
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
-        .join("-");
+        .join("-")
+}
+pub(super) fn nombre_ssh(e: &Value) -> Result<String, Error> {
+    let nombre = e["nombre"].as_str().ok_or("Falta el nombre.")?;
+    let usuario = e["usuario"].as_str().ok_or("Falta el usuario.")?;
+    let sencillo = sencillo(nombre);
     let sufijo = if sencillo.is_empty() {
         e["id"].as_str().ok_or("Falta el escritorio.")?
     } else {
@@ -48,40 +71,10 @@ fn nombre_ssh(e: &Value) -> Result<String, Error> {
 }
 
 fn lista(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
-    let invalida = || personas::mal("Elige un grupo o un despliegue.");
-    let Some(q) = parametros(c.uri) else {
-        return Ok(invalida());
+    let mut escritorios = match filas_clase(c)? {
+        Ok(l) => l,
+        Err(no) => return Ok(no),
     };
-    let valor = q.get("valor").map(String::as_str).unwrap_or_default();
-    let filtro = match q.get("tipo").map(String::as_str) {
-        Some("grupo") => format!("{} AND p.rol='alumno'", permisos::en_grupo("?", "p")),
-        Some("despliegue") => {
-            if gobierna(c.bd, c.persona, valor)? != Some(true) {
-                return Ok(Cambio::fallo(
-                    StatusCode::NOT_FOUND,
-                    "Ese despliegue no existe.",
-                ));
-            }
-            if c.bd.query_row(
-                "SELECT borrando FROM despliegues WHERE id=?",
-                [valor],
-                |r| r.get::<_, bool>(0),
-            )? {
-                return Ok(personas::conflicto("Ese despliegue se está eliminando."));
-            }
-            "e.despliegue=?".into()
-        }
-        _ => return Ok(invalida()),
-    };
-    let (alcance, args) = fichas_entradas::alcance(c);
-    let argumentos = std::iter::once(rusqlite::types::Value::Text(valor.to_owned())).chain(args);
-    let mut escritorios = filas(
-        c.bd,
-        &format!("SELECT e.id,e.nombre,p.nombre persona,p.usuario,p.grupo,e.estado,w.puerto compartida,e.so
-        FROM escritorios e JOIN personas p ON p.id=e.dueno LEFT JOIN web_compartida w ON w.escritorio=e.id
-        WHERE e.estado<>'papelera' AND {filtro} AND {alcance} ORDER BY p.nombre,e.nombre LIMIT 400"),
-        rusqlite::params_from_iter(argumentos),
-    )?;
     let nombres = escritorios
         .iter()
         .map(nombre_ssh)
@@ -104,9 +97,54 @@ fn lista(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         };
         datos.insert("ssh".into(), nombre);
     }
+    let ssh = match permite(c.bd, c.persona, Modo::Ssh)? {
+        true => json!(entradas::config().ssh),
+        false => json!(false),
+    };
+    let web = permite(c.bd, c.persona, Modo::Web)?;
     Ok(Cambio::json(
         StatusCode::OK,
-        json!({"ssh":false,"web":false,"escritorios":escritorios}),
+        json!({"ssh":ssh,"web":web,"escritorios":escritorios}),
         None,
     ))
+}
+
+/// Los de un grupo o de un despliegue, o por qué no se pueden ver.
+fn filas_clase(c: &Contexto<'_>) -> Result<Result<Vec<Value>, Cambio>, Error> {
+    let invalida = || personas::mal("Elige un grupo o un despliegue.");
+    let Some(q) = parametros(c.uri) else {
+        return Ok(Err(invalida()));
+    };
+    let valor = q.get("valor").map(String::as_str).unwrap_or_default();
+    let filtro = match q.get("tipo").map(String::as_str) {
+        Some("grupo") => format!("{} AND p.rol='alumno'", permisos::en_grupo("?", "p")),
+        Some("despliegue") => {
+            if gobierna(c.bd, c.persona, valor)? != Some(true) {
+                return Ok(Err(Cambio::fallo(
+                    StatusCode::NOT_FOUND,
+                    "Ese despliegue no existe.",
+                )));
+            }
+            if c.bd.query_row(
+                "SELECT borrando FROM despliegues WHERE id=?",
+                [valor],
+                |r| r.get::<_, bool>(0),
+            )? {
+                return Ok(Err(personas::conflicto(
+                    "Ese despliegue se está eliminando.",
+                )));
+            }
+            "e.despliegue=?".into()
+        }
+        _ => return Ok(Err(invalida())),
+    };
+    let (alcance, args) = fichas_entradas::alcance(c);
+    let argumentos = std::iter::once(rusqlite::types::Value::Text(valor.to_owned())).chain(args);
+    Ok(Ok(filas(
+        c.bd,
+        &format!("SELECT e.id,e.nombre,p.nombre persona,p.usuario,p.grupo,e.estado,w.puerto compartida,e.so
+        FROM escritorios e JOIN personas p ON p.id=e.dueno LEFT JOIN web_compartida w ON w.escritorio=e.id
+        WHERE e.estado<>'papelera' AND {filtro} AND {alcance} ORDER BY p.nombre,e.nombre LIMIT 400"),
+        rusqlite::params_from_iter(argumentos),
+    )?))
 }

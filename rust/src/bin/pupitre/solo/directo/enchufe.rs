@@ -27,7 +27,7 @@ const ENVIO: Duration = Duration::from_secs(30);
 const TOPE: usize = 1023;
 
 /// Lo que hay que responder a la clave del navegador, o nada si la petición no es de WebSocket.
-pub(super) fn clave(r: &Peticion) -> Option<String> {
+pub(in crate::solo) fn clave(r: &Peticion) -> Option<String> {
     let h = r.headers();
     h.get(header::UPGRADE)?; // `proxy::valida` ya ha comprobado que pide un WebSocket
     let version = h.get(header::SEC_WEBSOCKET_VERSION)?.to_str().ok()?;
@@ -41,7 +41,10 @@ pub(super) fn clave(r: &Peticion) -> Option<String> {
 }
 
 /// `protocolo`: el que se elige de los que ofrece el navegador.
-pub(super) fn aceptar(clave: &str, protocolo: Option<&'static str>) -> Result<Respuesta, Error> {
+pub(in crate::solo) fn aceptar(
+    clave: &str,
+    protocolo: Option<&'static str>,
+) -> Result<Respuesta, Error> {
     let mut res = texto(
         StatusCode::SWITCHING_PROTOCOLS,
         "application/octet-stream",

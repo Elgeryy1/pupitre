@@ -310,6 +310,77 @@ impl<'a> Invitado<'a> {
         mudo()
     }
 
+    /// Ejecuta una orden suelta dentro del escritorio (Linux sh o Windows PowerShell).
+    pub fn ejecutar_orden(
+        &mut self,
+        guion_linux: &str,
+        orden: &str,
+        segundos: i64,
+        root: bool,
+    ) -> Res<(i64, Vec<u8>)> {
+        let espera = if self.windows {
+            segundos as f64 + 12.
+        } else {
+            segundos as f64 + 8.
+        };
+        self.fin = Instant::now() + plazo(espera);
+        let req = if self.windows {
+            const ORDEN_WIN: &str = r#"$i=New-Object Diagnostics.ProcessStartInfo 'powershell.exe',("-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand "+$a[0])
+$i.UseShellExecute=$false;$i.CreateNoWindow=$true;$i.WorkingDirectory=$env:SystemDrive+'\';$i.RedirectStandardInput=$true;$i.RedirectStandardOutput=$true;$i.RedirectStandardError=$true;$i.StandardOutputEncoding=[Text.Encoding]::UTF8
+$p=[Diagnostics.Process]::Start($i);$p.StandardInput.Close();$s=$p.StandardOutput.ReadToEndAsync();$e=$p.StandardError.ReadToEndAsync()
+if($p.WaitForExit([int]$a[1]*1000)){$c=$p.ExitCode}else{taskkill /T /F /PID $p.Id 2>&1|Out-Null;$c=124}
+if($s.Wait(2000)){$t=$s.Result;[Console]::Write($t.Substring(0,[Math]::Min($t.Length,[int]$a[2])))}
+if($c -lt 0 -or $c -gt 255){$c=1};exit $c"#;
+            let dentro = format!(
+                "[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false;$ProgressPreference='SilentlyContinue';$global:fin=1\n& {{\n{orden}\n$global:fin=if($?){{0}}elseif($LASTEXITCODE){{$LASTEXITCODE}}else{{1}}\n}} 2>&1|Out-String -Width 400\nexit $global:fin\n"
+            );
+            let dentro_b64 = Base64::encode_string(
+                &dentro
+                    .encode_utf16()
+                    .flat_map(u16::to_le_bytes)
+                    .collect::<Vec<_>>(),
+            );
+            let guion = [ENTRADA, ORDEN_WIN].concat();
+            let guion_b64 = Base64::encode_string(
+                &guion
+                    .encode_utf16()
+                    .flat_map(u16::to_le_bytes)
+                    .collect::<Vec<_>>(),
+            );
+            let s = segundos.to_string();
+            let args = [&dentro_b64[..], &s, "16000"];
+            json!({
+                "path": CONSOLA,
+                "arg": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", guion_b64],
+                "input-data": Base64::encode_string(lista_ascii(&args).as_bytes()),
+                "capture-output": true
+            })
+        } else {
+            let s = segundos.to_string();
+            let r = if root { "root" } else { "" };
+            json!({
+                "path": "/bin/sh",
+                "arg": ["-c", guion_linux, "sh", s, orden, r],
+                "capture-output": true
+            })
+        };
+        let Proceso { pid } = self.ga("guest-exec", req)?;
+        let mut pausa = 0.02;
+        while Instant::now() < self.fin {
+            let r: Final = self.ga("guest-exec-status", json!({"pid": pid}))?;
+            if r.exited {
+                let Ok(mut sale) = Base64::decode_vec(&r.out_data.unwrap_or_default()) else {
+                    return mudo();
+                };
+                sale.truncate(MAX_LISTA);
+                return Ok((r.exitcode.unwrap_or(-1), sale));
+            }
+            std::thread::sleep(Duration::from_secs_f64(pausa));
+            pausa = f64::min(0.3, pausa * 1.5);
+        }
+        mudo()
+    }
+
     /// Se copian pocas a la vez: una máquina que contesta con cuentagotas no puede quedarse el turno de las demás.
     fn dar_plazo(&mut self, octetos: u64) {
         self.fin = Instant::now() + plazo(120. + octetos as f64 / 524_288.);

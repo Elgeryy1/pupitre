@@ -1,5 +1,11 @@
-//! Fichas y permisos de las entradas cuando no hay servicios de invitado.
+//! Cómo se entra en un escritorio sin abrir su pantalla, y las peticiones que abren una entrada.
 use super::*;
+use aula::{Uso, usar};
+use entradas::{
+    Pide,
+    permisos::{self, Modo, permite},
+};
+use recursos::{Res, resolver};
 use rusqlite::{OptionalExtension, params_from_iter, types::Value as Dato};
 use sesion::consultas::gobierna;
 
@@ -16,6 +22,19 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         }
         (&Method::HEAD, ["entradas", id, "puertos"]) if !id.is_empty() => {
             Some(Ruta::nueva(Rol::Alumno, puertos_head))
+        }
+        (&Method::POST, ["entradas", id, "web"]) if !id.is_empty() => {
+            Some(Ruta::nueva(Rol::Alumno, web).en_persona())
+        }
+        (&Method::POST, ["entradas", id, "rdp"]) if !id.is_empty() => {
+            Some(Ruta::nueva(Rol::Alumno, rdp).en_persona())
+        }
+        // Si es un WebSocket no llega aquí: lo atiende `entradas::canal`.
+        (&Method::GET, ["entradas", id, "rdp"]) if !id.is_empty() => {
+            Some(Ruta::nueva(Rol::Alumno, |c| canal_sin_ws(c, Uso::Ver)).en_persona())
+        }
+        (&Method::HEAD, ["entradas", id, "rdp"]) if !id.is_empty() => {
+            Some(Ruta::nueva(Rol::Alumno, |c| canal_sin_ws(c, Uso::Cambiar)).en_persona())
         }
         _ => None,
     }
@@ -67,65 +86,131 @@ pub(super) fn visible(c: &Contexto<'_>, id: &str) -> Result<bool, Error> {
     Ok(true)
 }
 
-fn comprobar(c: &Contexto<'_>, ver: bool) -> Result<Option<Cambio>, Error> {
-    let id = c.camino[1];
-    if !visible(c, id)? {
-        return Ok(Some(Cambio::fallo(
-            StatusCode::NOT_FOUND,
-            "Ese escritorio no existe.",
-        )));
-    }
-    escritorios::limite_examen(c, id, if ver { "ver" } else { "cambiar" })
-}
-
-fn ficha(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
-    if let Some(fallo) = comprobar(c, true)? {
-        return Ok(fallo);
-    }
-    let (nombre, persona, dueno, estado, compartida, suplente) = c.bd.query_row(
-        "SELECT e.nombre,p.nombre,e.dueno,e.estado,w.puerto,
-         EXISTS(SELECT 1 FROM suplencias WHERE huella=?2)
-         FROM escritorios e JOIN personas p ON p.id=e.dueno
-         LEFT JOIN web_compartida w ON w.escritorio=e.id WHERE e.id=?1",
-        params![c.camino[1], c.huella],
-        |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, i64>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, Option<i64>>(4)?,
-                r.get::<_, bool>(5)?,
-            ))
-        },
-    )?;
-    Ok(Cambio::json(
-        StatusCode::OK,
-        json!({
-            "nombre": nombre, "persona": persona, "propio": dueno == c.persona.id && !suplente,
-            "estado": estado, "web": false, "compartida": compartida
-        }),
-        None,
-    ))
-}
-
-fn puertos(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
-    puertos_con_permiso(c, true)
-}
-
-fn puertos_head(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
-    puertos_con_permiso(c, false)
-}
-
-fn puertos_con_permiso(c: &Contexto<'_>, ver: bool) -> Result<Cambio, Error> {
-    Ok(comprobar(c, ver)?.unwrap_or_else(|| {
-        Cambio::fallo(
-            StatusCode::FORBIDDEN,
-            "Aquí no se puede entrar así. Pídeselo a tu docente.",
-        )
+/// Un problema de las entradas, como respuesta que deshace la petición.
+fn negar<T>(r: Result<T, entradas::Problema>) -> Result<Result<T, Cambio>, Error> {
+    Ok(r.map_err(|p| Cambio {
+        respuesta: p.responder(),
+        registro: None,
     }))
 }
 
-fn companeros(_: &mut Contexto<'_>) -> Result<Cambio, Error> {
-    Ok(Cambio::json(StatusCode::OK, json!([]), None))
+fn ficha(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    resolver(ver_ficha(c))
+}
+fn ver_ficha(c: &mut Contexto<'_>) -> Res<Cambio> {
+    let (id, p) = (c.camino[1], c.persona);
+    let mio = match usar(c, id, Uso::Ver) {
+        Ok(_) => true,
+        // También la puede ver su clase, si su docente lo permite.
+        Err(e) if !permisos::compartida(c.bd, p, id, None)? || !permite(c.bd, p, Modo::Web)? => {
+            return Err(e);
+        }
+        Err(_) => false,
+    };
+    let e = permisos::maquina(c.bd, id)?.ok_or_else(|| Error::from("Falta el escritorio."))?;
+    let (compartida, suplente, claves) = c.bd.query_row(
+        "SELECT (SELECT puerto FROM web_compartida WHERE escritorio=?1),
+         EXISTS(SELECT 1 FROM suplencias WHERE huella=?2),(SELECT count(*) FROM claves_ssh WHERE persona=?3)",
+        params![id, c.huella, p.id],
+        |r| {
+            Ok((
+                r.get::<_, Option<i64>>(0)?,
+                r.get::<_, bool>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        },
+    )?;
+    let mut res = json!({
+        "nombre": e.nombre, "persona": e.persona, "propio": e.dueno == p.id && !suplente,
+        "estado": e.estado, "web": permite(c.bd, p, Modo::Web)?, "compartida": compartida
+    });
+    if mio && permite(c.bd, p, Modo::Ssh)? {
+        use lista_entradas::sencillo;
+        let nombres =
+            c.bd.prepare("SELECT nombre FROM escritorios WHERE dueno=? AND estado<>'papelera'")?
+                .query_map([e.dueno], |f| f.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+        let corto = sencillo(&e.nombre);
+        let iguales = nombres.iter().filter(|n| sencillo(n) == corto).count();
+        let nombre = if corto.is_empty() || iguales != 1 {
+            e.id
+        } else if e.dueno == p.id {
+            corto
+        } else {
+            format!("{}.{corto}", e.usuario)
+        };
+        res["ssh"] = json!({"puerto": entradas::config().ssh, "huella": entradas::huella(), "claves": claves, "nombre": nombre});
+    }
+    Ok(Cambio::json(StatusCode::OK, res, None))
+}
+
+fn puertos(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    resolver(puertos_de(c, Uso::Ver))
+}
+fn puertos_head(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    resolver(puertos_de(c, Uso::Cambiar))
+}
+fn puertos_de(c: &Contexto<'_>, uso: Uso) -> Res<Cambio> {
+    usar(c, c.camino[1], uso)?;
+    let m =
+        permisos::maquina(c.bd, c.camino[1])?.ok_or_else(|| Error::from("Falta el escritorio."))?;
+    Ok(match negar(permisos::exigir(c, &m, Modo::Web, true))? {
+        Ok(()) => Pide::Puertos(Box::new(m)).cambio(),
+        Err(no) => no,
+    })
+}
+
+fn companeros(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    let l = permisos::companeros(c.bd, c.persona)?;
+    Ok(Cambio::json(StatusCode::OK, json!(l), None))
+}
+
+/// Billete de un solo uso para ver la web de un escritorio.
+fn web(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    let puerto = c.datos["puerto"].as_u64().and_then(|n| n.try_into().ok());
+    let Some(puerto) = puerto.filter(|n| *n != 0) else {
+        return Ok(personas::mal("El puerto es un número entre 1 y 65535."));
+    };
+    Ok(
+        match negar(permisos::que_vea(c, c.camino[1], puerto, true))? {
+            Ok(m) => Pide::Web {
+                maquina: Box::new(m),
+                puerto,
+                huella: c.huella.to_owned(),
+            }
+            .cambio(),
+            Err(no) => no,
+        },
+    )
+}
+
+fn para_rdp(c: &mut Contexto<'_>, uso: Uso) -> Res<Result<permisos::Maquina, Cambio>> {
+    usar(c, c.camino[1], uso)?;
+    if let Err(no) = negar(entradas::instalado())? {
+        return Ok(Err(no));
+    }
+    let m =
+        permisos::maquina(c.bd, c.camino[1])?.ok_or_else(|| Error::from("Falta el escritorio."))?;
+    Ok(negar(permisos::exigir_rdp(c, &m, true))?.map(|()| m))
+}
+/// ¿Se puede abrir con escritorio remoto en el navegador?
+fn rdp(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    let hecho = para_rdp(c, Uso::Cambiar);
+    let huella = c.huella.to_owned();
+    resolver(hecho.map(|r| {
+        match r {
+            Ok(m) => Pide::Rdp {
+                maquina: Box::new(m),
+                huella,
+            }
+            .cambio(),
+            Err(no) => no,
+        }
+    }))
+}
+fn canal_sin_ws(c: &mut Contexto<'_>, uso: Uso) -> Result<Cambio, Error> {
+    resolver(para_rdp(c, uso).map(|r| match r {
+        Ok(_) => personas::mal("Petición no válida."),
+        Err(no) => no,
+    }))
 }

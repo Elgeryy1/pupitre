@@ -1,5 +1,6 @@
-//! Ajustes de SSH y webs. El modo solo aún no abre sus puertos.
+//! Ajustes de SSH y webs: qué está activado y para quién. Los puertos los abre y los cierra `entradas::ajustes`.
 use super::*;
+use entradas::permisos::{disponible, general};
 use pupitre::permisos;
 
 const ENTRADAS: [(&str, &str); 2] = [
@@ -17,32 +18,23 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     }
 }
 
-fn general(bd: &Connection) -> Result<Value, Error> {
-    let mut res = json!({"ssh":false,"web":false});
-    if let Value::Object(datos) = sesion::ajuste(bd, "entradas")? {
-        for (k, v) in datos {
-            res[k] = v;
-        }
-    }
-    Ok(res)
-}
-
 fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let g = general(c.bd)?;
     let mut res = json!({
-        "puerto_ssh": 0, "puertos_web": null, "cifrado": c.seguro, "delante": false,
-        "nombre": env::var("VDI_WEB_NOMBRE").unwrap_or_default().trim()
+        "puerto_ssh": entradas::config().ssh,
+        "puertos_web": entradas::config().web.first().zip(entradas::config().web.last()),
+        "cifrado": c.seguro, "delante": false, "nombre": entradas::config().nombre
     });
     for (q, _) in ENTRADAS {
         res[q] = json!({
-            "activa": g[q], "puede": false,
+            "activa": g[q], "puede": disponible(q),
             "quien": permisos::compartido_con(c.bd, "entradas", q)?
         });
     }
     Ok(Cambio::json(StatusCode::OK, res, None))
 }
 
-fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+pub(super) fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let d = c.datos.as_object().ok_or("Faltan los ajustes.")?;
     let vacio = json!({});
     let quien = d.get("quien").unwrap_or(&vacio);
@@ -56,7 +48,7 @@ fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     }
     if ENTRADAS
         .iter()
-        .any(|(q, _)| d.get(*q) == Some(&Value::Bool(true)))
+        .any(|(q, _)| d.get(*q) == Some(&Value::Bool(true)) && !disponible(q))
     {
         return Ok(Cambio::fallo(
             StatusCode::CONFLICT,
@@ -78,7 +70,8 @@ fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     for (q, nombre) in ENTRADAS {
         if let Some(v) = d.get(q) {
             if g[q] != *v {
-                anotar(c, &format!("Desactiva {nombre}"))?;
+                let que = if *v == true { "Activa" } else { "Desactiva" };
+                anotar(c, &format!("{que} {nombre}"))?;
             }
             g[q] = v.clone();
         }

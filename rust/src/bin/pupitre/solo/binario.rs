@@ -149,6 +149,7 @@ impl PortalSolo {
         let r = bd.a_la_vez(|bd| {
             let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
             let ruta = &q.ruta;
+            let ficha_https = self.ficha_https();
             let hecho =
                 match self.autorizar(bd, &q.huella, ahora, ruta.rol, false, ruta.personal)? {
                     Ok((cuenta, _)) => f(&mut Contexto {
@@ -161,7 +162,7 @@ impl PortalSolo {
                         huella: &q.huella,
                         ip: q.ip,
                         seguro: q.seguro,
-                        ficha_https: self.ficha_https.as_ref(),
+                        ficha_https: ficha_https.as_ref(),
                         fallo_correo: self.fallo_correo(),
                         motor: &mut motor,
                         aula: &mut aula,

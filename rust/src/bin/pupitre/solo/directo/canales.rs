@@ -357,7 +357,9 @@ impl Abierta {
 }
 
 impl PortalSolo {
-    async fn estado_pulso(self: &Arc<Self>) -> Result<watch::Receiver<()>, Error> {
+    pub(in crate::solo) async fn estado_pulso(
+        self: &Arc<Self>,
+    ) -> Result<watch::Receiver<()>, Error> {
         let p = self.clone();
         tokio::task::spawn_blocking(move || Ok(p.estado()?.aula.pulso.subscribe())).await?
     }

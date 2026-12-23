@@ -94,6 +94,7 @@ pub(super) struct Partes<'a> {
     pub finales: &'a mut Finales,
     pub motor: &'a Simulado,
     pub windows: &'a windows::Windows,
+    pub asistente: &'a mut asistente::Asistente,
     /// Si hay una copia de seguridad en marcha.
     pub copiando: bool,
 }
@@ -107,6 +108,7 @@ impl Estado {
             finales: &mut self.finales,
             motor: &self.motor,
             windows: &self.windows,
+            asistente: &mut self.asistente,
             copiando,
         };
         Ok((self.bd.0.transaction()?, partes))

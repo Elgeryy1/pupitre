@@ -99,26 +99,38 @@ pub(super) fn suyo(
     id: &str,
     accion: &str,
 ) -> Result<Result<Ficha, Cambio>, Error> {
-    let p = c.persona;
+    let e = alcanzado(c.bd, c.persona, id, accion)?;
+    if e.is_ok()
+        && let Some(fallo) = limite_examen(c, id, accion)?
+    {
+        return Ok(Err(fallo));
+    }
+    Ok(e)
+}
+
+/// Lo mismo sin mirar los exámenes.
+pub(super) fn alcanzado(
+    bd: &Connection,
+    p: &Persona,
+    id: &str,
+    accion: &str,
+) -> Result<Result<Ficha, Cambio>, Error> {
     let oculto = || Cambio::fallo(StatusCode::NOT_FOUND, "Ese escritorio no existe.");
-    let Some((nombre,dueno,creador,estado,usuario,categoria,despliegue))=c.bd.query_row(
+    let Some((nombre,dueno,creador,estado,usuario,categoria,despliegue))=bd.query_row(
         "SELECT e.nombre,e.dueno,e.creador,e.estado,p.usuario,p.categoria,coalesce(e.despliegue,'') FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=? AND e.estado<>'papelera'",[id],
         |r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,Option<i64>>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,String>(6)?))).optional()? else{return Ok(Err(oculto()))};
-    let docente=p.rol>=Rol::Docente && !despliegue.is_empty() && c.bd.prepare("SELECT 1 FROM despliegues WHERE id=?1 AND dueno=?2 UNION ALL SELECT 1 FROM codocentes WHERE despliegue=?1 AND persona=?2")?.exists(params![despliegue,p.id])?;
-    if !(p.alcanza(c.bd, dueno)? || p.rol == Rol::Docente && docente) {
+    let docente=p.rol>=Rol::Docente && !despliegue.is_empty() && bd.prepare("SELECT 1 FROM despliegues WHERE id=?1 AND dueno=?2 UNION ALL SELECT 1 FROM codocentes WHERE despliegue=?1 AND persona=?2")?.exists(params![despliegue,p.id])?;
+    if !(p.alcanza(bd, dueno)? || p.rol == Rol::Docente && docente) {
         return Ok(Err(oculto()));
     }
     if dueno==p.id && !despliegue.is_empty() && !docente && p.rol!=Rol::Admin
-        && let Some((visible,local,restaurable))=c.bd.query_row("SELECT d.visible AND NOT EXISTS(SELECT 1 FROM despliegue_ocultos o WHERE o.pieza=e.pieza AND o.persona=e.dueno),
+        && let Some((visible,local,restaurable))=bd.query_row("SELECT d.visible AND NOT EXISTS(SELECT 1 FROM despliegue_ocultos o WHERE o.pieza=e.pieza AND o.persona=e.dueno),
         d.categoria=?2 AND NOT EXISTS(SELECT 1 FROM escritorios b JOIN personas q ON q.id=b.dueno WHERE b.despliegue=d.id AND q.categoria<>?2),d.restaurable
         FROM escritorios e JOIN despliegues d ON d.id=e.despliegue WHERE e.id=?1",params![id,p.categoria],|r|Ok((r.get::<_,bool>(0)?,r.get::<_,bool>(1)?,r.get::<_,bool>(2)?))).optional()?
         && !(p.rol==Rol::Gestor && local){
         if !visible{return Ok(Err(oculto()))}
         if accion=="borrar"{return Ok(Err(dado()))}
         if accion=="restaurar" && !restaurable{return Ok(Err(Cambio::fallo(StatusCode::FORBIDDEN,"Tu docente no permite restaurar este escritorio.")))}
-    }
-    if let Some(fallo) = limite_examen(c, id, accion)? {
-        return Ok(Err(fallo));
     }
     Ok(Ok(Ficha {
         nombre,

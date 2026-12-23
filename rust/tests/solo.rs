@@ -339,6 +339,11 @@ fn https_ficha_administrativa() -> std::io::Result<()> {
 }
 
 #[test]
+fn https_recarga_en_caliente() -> std::io::Result<()> {
+    probar("tests/https_recarga.py")
+}
+
+#[test]
 fn acceso_metadatos_saml() -> std::io::Result<()> {
     probar("tests/saml_metadatos.py")
 }
@@ -439,6 +444,11 @@ fn acceso_carreras_externas() -> std::io::Result<()> {
 }
 
 #[test]
+fn programas_de_escritorio() -> std::io::Result<()> {
+    probar("tests/programas_solo.py")
+}
+
+#[test]
 fn pantalla_y_sonido() -> std::io::Result<()> {
     probar("tests/pantalla_solo.py")
 }
@@ -451,4 +461,42 @@ fn windows_y_controladores() -> std::io::Result<()> {
 #[test]
 fn cuidado_del_servidor() -> std::io::Result<()> {
     probar("tests/cuidado_solo.py")
+}
+
+#[test]
+fn asistente_ia() -> std::io::Result<()> {
+    probar("tests/asistente_solo.py")
+}
+
+#[test]
+fn entradas_web() -> std::io::Result<()> {
+    probar("tests/entradas_web.py")
+}
+
+#[test]
+fn entradas_rdp() -> std::io::Result<()> {
+    probar("tests/entradas_rdp.py")
+}
+
+#[test]
+fn entradas_ssh() -> std::io::Result<()> {
+    partes(
+        "tests/entradas_ssh.py",
+        &["quien", "dentro", "nombres", "topes"],
+    )
+}
+
+#[test]
+fn entradas_corte() -> std::io::Result<()> {
+    probar("tests/entradas_corte.py")
+}
+
+#[test]
+fn entradas_ssh_calla() -> std::io::Result<()> {
+    partes("tests/entradas_ssh.py", &["calla"])
+}
+
+#[test]
+fn entradas_examen() -> std::io::Result<()> {
+    probar("tests/entradas_examen.py")
 }

@@ -17,6 +17,7 @@ mod ajustes_correo;
 mod ajustes_entradas;
 mod alta_plantilla;
 mod api_lectura;
+mod asistente;
 mod atribuir_externo;
 mod aula;
 mod avisos;
@@ -45,6 +46,7 @@ mod editar;
 mod encendido;
 mod enchufes;
 mod entrada;
+mod entradas;
 mod enviar_recuperacion;
 mod equipo;
 mod escritorios;
@@ -122,12 +124,13 @@ struct Estado {
     turnos: tareas::reparto::Turnos,
     windows: windows::Windows,
     cuidado: cuidado::Cuidado,
+    asistente: asistente::Asistente,
 }
 pub(super) struct PortalSolo {
     estado: Mutex<Estado>,
     datos: std::path::PathBuf,
     _llave: File,
-    ficha_https: Option<Value>,
+    tls: Option<Arc<crate::tls_externo::TlsExterno>>,
     cifrado: Arc<tokio::sync::Semaphore>,
     cola: Arc<tokio::sync::Semaphore>,
     cola_recuperacion: Arc<tokio::sync::Semaphore>,
@@ -149,6 +152,7 @@ pub(super) struct PortalSolo {
     copias: copias::Copias,
     agentes: std::path::PathBuf,
     repartir: Arc<tokio::sync::Notify>,
+    entradas: entradas::Entradas,
 }
 
 /// Lo que ocupa una petición mientras se calculan contraseñas.
@@ -303,6 +307,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| visores::ruta(metodo, camino))
         .or_else(|| windows::ruta(metodo, camino))
         .or_else(|| cuidado::ruta(metodo, camino))
+        .or_else(|| asistente::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -378,10 +383,20 @@ fn apuntar(
     persona: i64,
     mensaje: &str,
 ) -> Result<(), Error> {
-    let n=bd.execute("INSERT INTO registro(cuando,quien,que,persona,rol,categoria)
-        SELECT ?1,p.usuario,?2 || CASE WHEN s.huella IS NULL THEN '' ELSE ' (viendo como '||q.usuario||')' END,p.id,p.rol,p.categoria
+    apuntar_con_llave(bd, ahora, huella, persona, mensaje, None)
+}
+pub(super) fn apuntar_con_llave(
+    bd: &Connection,
+    ahora: f64,
+    huella: &str,
+    persona: i64,
+    mensaje: &str,
+    llave: Option<&str>,
+) -> Result<(), Error> {
+    let n=bd.execute("INSERT INTO registro(cuando,quien,que,persona,rol,categoria,llave)
+        SELECT ?1,p.usuario,?2 || CASE WHEN s.huella IS NULL THEN '' ELSE ' (viendo como '||q.usuario||')' END,p.id,p.rol,p.categoria,?5
         FROM personas q LEFT JOIN suplencias s ON s.huella=?3 JOIN personas p ON p.id=coalesce(s.admin,q.id)
-        WHERE q.id=?4",params![ahora,mensaje,huella,persona])?;
+        WHERE q.id=?4",params![ahora,mensaje,huella,persona,llave])?;
     if n != 1 {
         return Err("No se pudo anotar la operación.".into());
     }
@@ -429,6 +444,7 @@ impl Estado {
             let Some(datos) = datos else {
                 return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
             };
+            let ficha_https = portal.ficha_https();
             let mut c = Contexto {
                 bd,
                 persona: &cuenta.persona,
@@ -439,7 +455,7 @@ impl Estado {
                 huella,
                 ip: q.ip,
                 seguro: q.seguro,
-                ficha_https: portal.ficha_https.as_ref(),
+                ficha_https: ficha_https.as_ref(),
                 fallo_correo: portal.fallo_correo(),
                 motor: &mut motor,
                 equipos,
@@ -467,7 +483,10 @@ impl Estado {
 }
 
 impl PortalSolo {
-    pub(super) fn abrir(base: &Path, ficha_https: Option<Value>) -> Result<Self, Error> {
+    pub(super) fn abrir(
+        base: &Path,
+        tls: Option<Arc<crate::tls_externo::TlsExterno>>,
+    ) -> Result<Self, Error> {
         use std::os::unix::fs::MetadataExt;
         let meta = base
             .symlink_metadata()
@@ -624,6 +643,7 @@ impl PortalSolo {
             copias,
             agentes: base.with_file_name("agentes"),
             repartir: Default::default(),
+            entradas: entradas::Entradas::nuevas(datos),
             estado: Mutex::new(Estado {
                 bd,
                 motor,
@@ -638,10 +658,15 @@ impl PortalSolo {
                 preguntando: Default::default(),
                 windows: Default::default(),
                 cuidado: Default::default(),
+                asistente: Default::default(),
             }),
             _llave: llave,
-            ficha_https,
+            tls,
         })
+    }
+
+    fn ficha_https(&self) -> Option<Value> {
+        self.tls.as_ref().map(|tls| tls.ficha())
     }
 
     fn estado(&self) -> Result<enchufes::Turno<'_>, Error> {
@@ -743,6 +768,14 @@ impl PortalSolo {
         {
             return self.abrir_directo(r, que, camino[1], seguro).await;
         }
+        if entradas::es_canal(&metodo, &camino)
+            && r.headers().contains_key(header::UPGRADE)
+            && !r.headers().contains_key(header::AUTHORIZATION)
+        {
+            return entradas::canal(self, r, camino[1], seguro).await;
+        }
+        let host = r.headers().get(header::HOST).and_then(|v| v.to_str().ok());
+        let host = host.unwrap_or_default().to_owned();
         let lectura = matches!(metodo, Method::GET | Method::HEAD);
         if lectura
             && !r.headers().contains_key(header::UPGRADE)
@@ -755,6 +788,12 @@ impl PortalSolo {
         if let Some(paso) = acceso_externo::paso(&metodo, &camino) {
             return self.externo(r, paso, ip, seguro).await;
         }
+        let es_asistente = asistente::es_ruta_asistente(&metodo, &camino);
+        let ficha_asistente = if es_asistente && !r.headers().contains_key(header::UPGRADE) {
+            api_lectura::ficha(r.headers()).map(str::to_owned)
+        } else {
+            None
+        };
         let estado_web = lectura && api == "estado";
         let consulta = if lectura {
             sesion::consultas::ruta(&uri)
@@ -767,8 +806,8 @@ impl PortalSolo {
             (&Method::POST, ["visores", id, "rdp"]) if !id.is_empty() => Some("rdp"),
             _ => None,
         };
-        let host = r.headers().get(header::HOST).and_then(|h| h.to_str().ok());
-        let host = visor.and(host).map(str::to_owned);
+        let host_visor = r.headers().get(header::HOST).and_then(|h| h.to_str().ok());
+        let host_visor = visor.and(host_visor).map(str::to_owned);
         let copias = copias::ruta(&metodo, &camino);
         let prueba_correo = metodo == Method::POST && api == "acceso/correo/probar";
         let obligar_correo = metodo == Method::POST && api == "acceso/ajustes/correo_obligatorio";
@@ -856,11 +895,11 @@ impl PortalSolo {
             && cambio.is_none()
             && copias.is_none()
             || r.headers().contains_key(header::UPGRADE)
-            || r.headers().contains_key(header::AUTHORIZATION)
+            || (r.headers().contains_key(header::AUTHORIZATION) && ficha_asistente.is_none())
         {
             return pendiente();
         }
-        if !origen(&r, seguro) {
+        if ficha_asistente.is_none() && !origen(&r, seguro) {
             return error(StatusCode::FORBIDDEN, "Origen no permitido.");
         }
         if lectura && api == "manual/entrada" {
@@ -879,7 +918,7 @@ impl PortalSolo {
         let cabeceras = (publica || confirmar).then(|| r.headers().clone());
         let huella = match sesion::ficha(r.headers()) {
             Some(f) => sesion::sha256(f),
-            None if publica => String::new(),
+            None if publica || ficha_asistente.is_some() => String::new(),
             None => return error(StatusCode::UNAUTHORIZED, "Entra con tu cuenta."),
         };
         if let Some(fases) = cambio.as_ref().and_then(|r| r.subida)
@@ -928,6 +967,15 @@ impl PortalSolo {
         let lote =
             api == "personas/bloque" && datos.as_ref().is_some_and(|d| d["accion"] == "claves");
         let altas = api == "personas/csv" && datos.as_ref().is_some_and(|d| d["crear"] == true);
+        if metodo == Method::POST && api == "ajustes/entradas" {
+            let quien = Quien {
+                uri,
+                huella,
+                ip,
+                seguro,
+            };
+            return entradas::ajustes(self, quien, datos).await;
+        }
         let clase = metodo == Method::POST && api == "clase";
         let cifrar = lote
             || altas
@@ -1019,7 +1067,7 @@ impl PortalSolo {
                     ip,
                     seguro,
                 };
-                return portal.archivo_visor(&quien, visor, host.as_deref());
+                return portal.archivo_visor(&quien, visor, host_visor.as_deref());
             }
             if let Some(o) = copias {
                 return portal.atender_copias(o, &huella, datos); // usa carpetas que pueden tardar: no retiene la base
@@ -1035,6 +1083,17 @@ impl PortalSolo {
             }
             if metodo == Method::POST && uri.path() == "/api/cuidado/comprobar" {
                 return portal.comprobar_servidor(&huella, datos);
+            }
+            if es_asistente {
+                return portal.atender_asistente(
+                    &metodo,
+                    &uri,
+                    ficha_asistente,
+                    huella,
+                    datos,
+                    ip,
+                    seguro,
+                );
             }
             let cantidad = if let Some(r) = cambio
                 .as_ref()
@@ -1078,7 +1137,9 @@ impl PortalSolo {
                 let ahora = entrada::ahora()?;
                 let datos =
                     match portal.autorizar(&bd, &huella, ahora, Rol::Alumno, false, false)? {
-                        Ok((c, _)) => estado_portal::ver(&bd, &c.persona, partes)?,
+                        Ok((c, _)) => {
+                            estado_portal::ver(&bd, &c.persona, c.suplente, false, partes)?
+                        }
                         Err(r) => return Ok(r.unwrap_or_else(pendiente)),
                     };
                 drop(bd);
@@ -1180,7 +1241,7 @@ impl PortalSolo {
         })
         .await;
         match resultado {
-            Ok(Ok(r)) => r,
+            Ok(Ok(r)) => entradas::pedir(self, r, &host, seguro).await,
             _ => averia(),
         }
     }

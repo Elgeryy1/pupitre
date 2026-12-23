@@ -224,7 +224,8 @@ impl Toma {
                 let enlace = matches!(self.llave, Llave::Enlace(_));
                 let suplente = !enlace && suplente(c)?;
                 let propia = c.persona.id == e.dueno && !suplente;
-                let conexion = apuntar(c, id, &e, (propia, suplente, enlace))?;
+                let que = format!("Abre la pantalla de {}", e.usuario);
+                let conexion = apuntar(c, id, &que, (propia, suplente, enlace))?;
                 Ok(Consola {
                     escritorio: id.into(),
                     persona: c.persona.id,

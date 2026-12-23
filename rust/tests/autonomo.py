@@ -176,7 +176,11 @@ class Autonomo(Base):
         self.assertIn("POST /api/festivos", atendidas["recursos"])
         self.assertEqual(set(atendidas["portal"]), {"GET /api/yo", "POST /api/salir", "POST /api/configurar", "POST /api/entrar","POST /api/clave","POST /api/personas","POST /api/personas/{pid}/clave","DELETE /api/personas/{pid}","DELETE /api/escritorios/{id}","POST /api/escritorios/{id}/{accion}","POST /api/escritorios","POST /api/grupo","GET /api/escritorios/{id}/miniatura","GET /api/escritorios/{id}/pantalla","GET /api/estado","POST /api/clase","POST /api/plantillas"})
         self.assertEqual(len(atendidas["personas"]),35)
-        self.assertEqual(sum(map(len, atendidas.values())), 259)
+        self.assertEqual(len(atendidas["windows"]), 4)
+        self.assertEqual(len(atendidas["cuidado"]), 6)
+        self.assertEqual(len(atendidas["asistente"]), 8)
+        self.assertEqual(sum(map(len, atendidas.values())), 272)
+        self.assertEqual(pendientes["entradas"], [])
 
 
 if __name__ == "__main__":

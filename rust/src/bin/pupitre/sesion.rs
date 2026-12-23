@@ -107,7 +107,7 @@ pub(super) struct Cuenta {
     pub(super) persona: Persona,
     cambiar: bool,
     externa: bool,
-    suplente: bool,
+    pub(super) suplente: bool,
     condiciones: i64,
     mudar: f64,
     comprobar_correo: bool,
@@ -149,6 +149,50 @@ fn cuenta(bd: &Connection, huella: &str, ahora: f64) -> Result<Option<Cuenta>, E
             })
         })
         .optional()?)
+}
+
+/// La persona, si ahora mismo puede usar el portal. Para lo que no depende de una sesión.
+pub(super) fn por_numero(
+    bd: &Connection,
+    id: i64,
+    ahora: f64,
+    fallo_correo: f64,
+) -> Result<Option<Persona>, Error> {
+    let sql = "SELECT p.rol,p.categoria,p.condiciones,p.mudar,p.correo='' AND COALESCE(p.correo_pedido,0)<>0 AND p.correo_luego<?1
+        FROM personas p WHERE p.id=?2 AND p.activa=1 AND p.cambiar=0";
+    let Some((rol, categoria, condiciones, mudar, comprobar_correo)) = bd
+        .query_row(sql, params![ahora, id], |f| {
+            Ok((
+                f.get::<_, String>(0)?,
+                f.get(1)?,
+                f.get(2)?,
+                f.get(3)?,
+                f.get(4)?,
+            ))
+        })
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let c = Cuenta {
+        persona: Persona {
+            id,
+            rol: serde_json::from_value(json!(rol))?,
+            categoria,
+        },
+        cambiar: false,
+        externa: false,
+        suplente: false,
+        condiciones,
+        mudar,
+        comprobar_correo,
+        caduca: 0.,
+        fin: None,
+    };
+    let puede = bloqueo(bd, &c)?.is_none()
+        && (c.persona.rol == Rol::Admin
+            || pendiente(bd, &c, ahora, Some(fallo_correo))? == Some(""));
+    Ok(puede.then_some(c.persona))
 }
 
 fn leer(ruta: &Path, huella: &str, consulta: Consulta) -> Result<Option<Respuesta>, Error> {

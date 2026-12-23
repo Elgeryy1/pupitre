@@ -37,6 +37,10 @@ struct Caido {
     encendido: Option<f64>,
 }
 impl Equipos {
+    /// Alguien lo está usando: no se para por falta de uso.
+    pub(in crate::solo) fn mirar(&mut self, id: &str, ahora: f64) {
+        self.mirado.insert(id.to_owned(), ahora);
+    }
     pub(in crate::solo) fn abrir(
         bd: &Connection,
         inicio: f64,
