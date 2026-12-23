@@ -48,11 +48,12 @@ jobs:
             done
             return 1
           }
-          paquetes='libvirt-dev pkg-config zlib1g-dev qemu-utils openssl patch'
+          paquetes='libvirt-dev pkg-config zlib1g-dev qemu-utils ovmf openssl patch'
           apt 60 update
           apt 300 install -y --no-install-recommends --download-only $paquetes
           apt 300 install -y --no-install-recommends $paquetes
           command -v qemu-img qemu-io openssl patch python3.14
+          test -f /usr/share/OVMF/OVMF_CODE_4M.fd -a -f /usr/share/OVMF/OVMF_CODE_4M.ms.fd
           python -m pip install -r ../requisitos.txt libvirt-python Pillow
       - run: cargo fmt --check
       - run: cargo clippy --locked -- -D warnings
