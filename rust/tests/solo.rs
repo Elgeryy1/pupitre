@@ -535,3 +535,8 @@ fn motor_altas() -> std::io::Result<()> {
 fn almacenaje_sin_sitio() -> std::io::Result<()> {
     probar("tests/regresion_almacenaje.py")
 }
+
+#[test]
+fn https_y_correo() -> std::io::Result<()> {
+    probar("tests/regresion_https_correo.py")
+}

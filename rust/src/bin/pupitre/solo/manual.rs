@@ -5,6 +5,7 @@ use recursos::vacio;
 use sesion::{ajuste, consultas::parametros};
 use std::{
     collections::{BTreeMap, HashMap},
+    io::Read,
     path::PathBuf,
     sync::{
         OnceLock,
@@ -15,6 +16,7 @@ use std::{
 
 const BASE: &str = "es";
 const FABRICA: &str = "debian13xfce";
+const SENAL: u64 = 4096;
 static PAGINAS: OnceLock<BTreeMap<String, Vec<Pagina>>> = OnceLock::new();
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
@@ -310,7 +312,15 @@ fn mirar(aj: &Value) -> Result<bool, Error> {
         Some(c) => {
             let c = PathBuf::from(c);
             // Sin montar, la carpeta de un disco externo es una carpeta vacía de este. Por eso lleva dentro una señal.
-            let aqui = std::fs::read_to_string(c.join(".copias-de-pupitre"))?;
+            // La carpeta es de fuera: la señal tiene que ser un archivo, que una tubería no acaba de abrirse, y pequeño.
+            let senal = c.join(".copias-de-pupitre");
+            if !std::fs::symlink_metadata(&senal)?.is_file() {
+                return Ok(false);
+            }
+            let mut aqui = String::new();
+            std::fs::File::open(senal)?
+                .take(SENAL)
+                .read_to_string(&mut aqui)?;
             if aj["senal"].as_str().is_some_and(|s| !aqui.contains(s))
                 || !vacio(&aj["red"]) && !de_red(&c.canonicalize()?)?
             {

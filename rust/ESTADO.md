@@ -244,6 +244,13 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 
 **HTTPS propio, diferencias con Python.** Si la autoridad está dañada, incompleta o perdida, el portal no arranca, dice cómo recuperarla y no toca nada. Python crea otra encima y los equipos que confiaban en la de antes dejan de entrar. Los certificados se preparan con los datos ya reservados: un segundo portal se va sin cambiarlos. Lo que cambie mientras se leen se vuelve a cargar. En Python siguen los tres fallos.
 
+**Auditoría de HTTPS y correo, A MEDIAS.** Escrita y sin compilar ni probar: falta pasar [su prueba](tests/regresion_https_correo.py) con y sin los arreglos, y el repaso entero.
+
+- Correo: con autoridad propia solo se acepta esa, como en Python; el envío entero tiene 45 segundos y hay 16 a la vez como mucho; se envía a direcciones como «a..b@centro.es»; el fallo se apunta en el registro sin datos privados.
+- `tls/raiz.pem` vuelve a 0600 si otras cuentas podían leerlo. La señal de la carpeta de copias se lee con tope en la ayuda.
+- Pendiente, fuera de esos archivos: `solo/entrada.rs:605` retiene uno de los dos turnos de contraseñas mientras se envía el correo, y `main.rs:258` y `main.rs:277` cierran el portal si falla `accept`, por ejemplo sin descriptores libres.
+- Los tres fallos de HTTPS de Python tienen un [parche propuesto](propuesta_https_python.patch), sin probar ni aplicar. Lo decide Gerard.
+
 **Fallos de Python que Rust copia por paridad.** Falta decidir si se corrigen en los dos.
 
 - Dar la red personal a un grupo cambia las redes de los escritorios que están en un examen. Conectarlos a una red de grupo sí se impide.

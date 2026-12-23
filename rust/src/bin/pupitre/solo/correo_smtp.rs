@@ -2,14 +2,23 @@
 use super::*;
 use lettre::{
     Address, Message, SmtpTransport, Transport,
+    address::Envelope,
     message::{Mailbox, header},
     transport::smtp::{
         authentication::Credentials,
-        client::{Certificate, Tls, TlsParameters},
+        client::{Certificate, CertificateStore, Tls, TlsParameters},
     },
 };
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    mpsc,
+};
 
+/// Lo que se espera a cada respuesta, y al envío entero: un servidor que contesta a gotas no agota nunca el primero.
 const PLAZO: Duration = Duration::from_secs(15);
+const TOTAL: Duration = Duration::from_secs(45);
+/// Envíos a la vez, contando los que siguen presos de un servidor que no acaba.
+const ENVIOS: usize = 16;
 const CONEXION: &str = "no responde, o su certificado no es válido";
 
 fn fallo(motivo: &str) -> Respuesta {
@@ -23,9 +32,55 @@ fn parametros(servidor: &str, ca: &str) -> Result<TlsParameters, Respuesta> {
     let mut tls = TlsParameters::builder(servidor.to_owned());
     if !ca.trim().is_empty() {
         let cert = Certificate::from_pem(ca.as_bytes()).map_err(|_| fallo(CONEXION))?;
-        tls = tls.add_root_certificate(cert);
+        // Con autoridad propia solo vale esa: ninguna pública puede hacerse pasar por el servidor del centro.
+        tls = tls
+            .certificate_store(CertificateStore::None)
+            .add_root_certificate(cert);
     }
     tls.build_rustls().map_err(|_| fallo(CONEXION))
+}
+
+fn total() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("VDI_PRUEBA_CORREO_PLAZO")
+        .ok()
+        .and_then(|s| s.parse().ok())
+    {
+        return Duration::from_millis(ms);
+    }
+    TOTAL
+}
+
+/// Las que admite el portal. `lettre` es más estricto y rechazaría algunas ya guardadas, como «a..b@centro.es».
+fn direccion(v: &Value) -> Option<Address> {
+    let (local, dominio) = identidades_acceso::correo(v)?.split_once('@')?;
+    Some(Address::new_dangerous(local, dominio))
+}
+
+/// Envía en otro hilo, para poder dejar de esperar.
+fn con_plazo(transporte: SmtpTransport, correo: Message) -> Result<(), Option<u16>> {
+    static EN_MARCHA: AtomicUsize = AtomicUsize::new(0);
+    struct Plaza;
+    impl Drop for Plaza {
+        fn drop(&mut self) {
+            EN_MARCHA.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+    let ocupadas = EN_MARCHA.fetch_add(1, Ordering::AcqRel);
+    let plaza = Plaza;
+    if ocupadas >= ENVIOS {
+        return Err(None);
+    }
+    let (dar, tomar) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("correo".into())
+        .spawn(move || {
+            let _plaza = plaza;
+            let res = transporte.send(&correo);
+            let _ = dar.send(res.map(|_| ()).map_err(|e| e.status().map(u16::from)));
+        })
+        .map_err(|_| None)?;
+    tomar.recv_timeout(total()).unwrap_or(Err(None))
 }
 
 pub(super) fn enviar(
@@ -62,14 +117,13 @@ pub(super) fn enviar(
             clave.unwrap_or_default().to_owned(),
         ));
     }
-    let remitente: Address = cfg["remitente"]
-        .as_str()
-        .unwrap_or_default()
-        .parse()
+    let remitente = direccion(&cfg["remitente"]).ok_or_else(|| fallo(CONEXION))?;
+    let para = direccion(&json!(para)).ok_or_else(|| fallo(CONEXION))?;
+    let sobre = Envelope::new(Some(remitente.clone()), vec![para.clone()])
         .map_err(|_| fallo(CONEXION))?;
-    let para: Address = para.parse().map_err(|_| fallo(CONEXION))?;
     let id = format!("<{:032x}@{}>", rand::random::<u128>(), remitente.domain());
     let correo = Message::builder()
+        .envelope(sobre)
         .from(Mailbox::new(Some("Pupitre".into()), remitente))
         .to(Mailbox::new(None, para))
         .subject(asunto)
@@ -80,15 +134,16 @@ pub(super) fn enviar(
         ))
         .singlepart(lettre::message::SinglePart::plain(format!("{texto}\n")))
         .map_err(|_| fallo(CONEXION))?;
-    transporte.build().send(&correo).map_err(|e| {
-        let motivo = match e.status().map(u16::from) {
+    con_plazo(transporte.build(), correo).map_err(|codigo| {
+        let motivo = match codigo {
             Some(534 | 535) if !usuario.is_empty() => "no acepta el usuario o la contraseña",
             Some(_) => "no ha aceptado el mensaje",
             None => CONEXION,
         };
+        // Ni el destino ni lo que conteste el servidor, que puede repetir la contraseña.
+        eprintln!("correo por {servidor}: {motivo}");
         fallo(motivo)
-    })?;
-    Ok(())
+    })
 }
 
 pub(super) struct Prueba {

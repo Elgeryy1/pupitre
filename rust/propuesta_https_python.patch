@@ -1,0 +1,91 @@
+diff --git a/vdi/__main__.py b/vdi/__main__.py
+index ddc612f..68fbeea 100644
+--- a/vdi/__main__.py
++++ b/vdi/__main__.py
+@@ -1,23 +1,25 @@
+-import logging, os, sys
++import logging, os, pathlib, sys
+ from aiohttp import web
+ from . import tls
+ from .almacen import NoArranca
+ from .motor import Motor
+ from .version import VERSION
+-from .web import con_hilos, montar, proxys
++from .web import con_hilos, en_uso, montar, proxys
+ 
+ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
+ os.umask(0o077)
+ e = os.environ.get
+ datos, escucha = e("VDI_DATOS", os.path.expanduser("~/vdi/datos")), e("VDI_ESCUCHA", "127.0.0.1")
+-cifrado = tls.desde_entorno(e, datos, escucha)
+ 
+ async def app():
+     con_hilos()
+-    return montar(datos, Motor(e("VDI_PREFIJO", "vdi")), ram_max=int(e("VDI_RAM_MAX", "16384")), tls=cifrado, proxys=proxys(e("VDI_PROXY", "")))
++    return montar(datos, Motor(e("VDI_PREFIJO", "vdi")), ram_max=int(e("VDI_RAM_MAX", "16384")), tls=cifrado, llave=llave, proxys=proxys(e("VDI_PROXY", "")))
+ 
+ logging.getLogger("vdi").info("Pupitre %s", VERSION)
+ try:
++    pathlib.Path(datos).mkdir(mode=0o700, parents=True, exist_ok=True)
++    llave = en_uso(pathlib.Path(datos))     # antes de crear o renovar certificados: un segundo portal se va sin tocarlos
++    cifrado = tls.desde_entorno(e, datos, escucha)
+     web.run_app(app(), host=escucha, port=int(e("VDI_PUERTO", "8088")), ssl_context=cifrado and cifrado.ctx, access_log=None, shutdown_timeout=5)
+ except NoArranca as err:
+     print(err, file=sys.stderr, flush=True)
+diff --git a/vdi/tls.py b/vdi/tls.py
+index 3ca7979..665aed5 100644
+--- a/vdi/tls.py
++++ b/vdi/tls.py
+@@ -88,6 +88,13 @@ class Propia:
+         from cryptography.hazmat.primitives.asymmetric import ec
+         ahora, cambio = datetime.datetime.now(datetime.UTC).replace(microsecond=0), False
+         raiz = self._cert("raiz.pem")
++        if raiz:
++            try:
++                raiz.verify_directly_issued_by(raiz)
++            except Exception:       # dañado, pero aún se deja leer
++                raiz = None
++        if not raiz and any(os.path.lexists(self.ruta(n)) for n in ("raiz.pem", "servidor.pem")):
++            raise ValueError("La autoridad propia de HTTPS falta o está dañada. No se ha cambiado nada. Recupera tls/raiz.pem de una copia. Si no la tienes, aparta la carpeta tls: se creará otra y habrá que instalarla en los equipos.")
+         if not raiz or raiz.not_valid_after_utc < ahora + 60 * DIA or not self.permitidos(raiz):
+             if raiz:
+                 log.warning("Autoridad propia nueva: hay que volver a instalar su raíz en los equipos.")
+@@ -125,15 +132,19 @@ class Tls:
+         self.ctx.set_alpn_protocols(["http/1.1"])
+         self._cargar()
+ 
++    def _marca(self):
++        return [(x.st_mtime_ns, x.st_size, x.st_ino) for x in (self.cert.stat(), self.clave.stat())]
++
+     def _cargar(self):
++        visto = self._marca()       # antes de leer: lo que cambie a partir de aquí se carga en el repaso siguiente
+         # Primero en uno de usar y tirar: si la pareja no casa, cargarla dejaría al portal sin el certificado que tenía.
+         ssl.create_default_context(ssl.Purpose.CLIENT_AUTH).load_cert_chain(self.cert, self.clave)
+         self.ctx.load_cert_chain(self.cert, self.clave)
+-        self.visto = self.cert.stat().st_mtime_ns
++        self.visto = visto
+ 
+     def renovar(self):
+         """Se llama a diario: renueva el propio o vuelve a leer el dado si lo han cambiado. Las conexiones abiertas siguen."""
+-        if (self.propia and self.propia.poner_al_dia()) or self.cert.stat().st_mtime_ns != self.visto:
++        if (self.propia and self.propia.poner_al_dia()) or self._marca() != self.visto:
+             self._cargar()
+             log.info("certificado del portal actualizado")
+ 
+diff --git a/vdi/web.py b/vdi/web.py
+index a2d01fc..7e20f20 100644
+--- a/vdi/web.py
++++ b/vdi/web.py
+@@ -765,10 +765,10 @@ def en_uso(datos):
+     return llave
+ 
+ 
+-def montar(datos, motor=None, tls=None, proxys=(), **opciones):
++def montar(datos, motor=None, tls=None, proxys=(), llave=None, **opciones):
+     datos = pathlib.Path(datos)
+     datos.mkdir(mode=0o700, parents=True, exist_ok=True)
+-    llave = en_uso(datos)
++    llave = llave or en_uso(datos)
+     s = Servicio(Almacen(str(datos / "portal.db")), motor or Motor(), **opciones)
+     p = Portal(datos, s)
+     p.tls, p.proxys = tls, list(proxys)

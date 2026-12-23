@@ -183,6 +183,7 @@ impl Propia {
         }) {
             return Err(fallo("El certificado de la autoridad propia está dañado."));
         }
+        cerrar(&ruta);
         Ok(Some((cert, der, clave)))
     }
 
@@ -517,6 +518,18 @@ fn guardar_pareja(ruta: &Path, clave_der: &[u8], cert_der: &[u8]) -> Result<(), 
     let mut contenido = pem("PRIVATE KEY", clave_der);
     contenido.push_str(&pem("CERTIFICATE", cert_der));
     escribir(ruta, contenido.as_bytes())
+}
+
+/// Una copia recuperada a mano suele quedar a la vista de otras cuentas, y con esa clave se suplanta el portal.
+fn cerrar(ruta: &Path) {
+    if fs::metadata(ruta).is_ok_and(|m| m.permissions().mode() & 0o077 != 0) {
+        eprintln!(
+            "Otras cuentas del servidor podían leer la clave de la autoridad propia (tls/raiz.pem)."
+        );
+        if fs::set_permissions(ruta, fs::Permissions::from_mode(0o600)).is_err() {
+            eprintln!("No se han podido quitar esos permisos. Quítalos con chmod 600.");
+        }
+    }
 }
 
 fn escribir(ruta: &Path, contenido: &[u8]) -> Result<(), Error> {
