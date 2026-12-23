@@ -521,8 +521,10 @@ class Modulo(Parte):
         x = self.el_examen(r)
         if x["estado"] in ("marcha", "cerrando"):
             raise Problema("Está en marcha. Termínalo o anúlalo antes.", 409)
-        if self.a.uno("SELECT 1 FROM examen_puestos WHERE examen=? AND (bloqueado=1 OR cortada=1)", x["id"]):
+        if self.a.uno("SELECT 1 FROM examen_puestos WHERE examen=? AND bloqueado=1", x["id"]):
             raise Problema("Todavía hay escritorios bloqueados. Desbloquéalos antes.", 409)
+        if self.a.uno("SELECT 1 FROM examen_puestos WHERE examen=? AND cortada=1", x["id"]):
+            raise Problema("Se está devolviendo la red a los escritorios. Espera un momento.", 409)
         if self.a.uno("SELECT 1 FROM examen_videos WHERE examen=?", x["id"]) and not self.video.ve(r[PERSONA], x):
             raise Problema("Tiene grabaciones: solo lo puede quitar quien lo puso o quien administra el portal.", 403)
         self.a.hacer("DELETE FROM examenes WHERE id=?", x["id"])
