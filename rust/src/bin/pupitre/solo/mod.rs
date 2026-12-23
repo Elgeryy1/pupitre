@@ -34,6 +34,7 @@ pub mod motor;
 mod papelera;
 mod personas;
 mod plantillas;
+mod referencia_api;
 mod reservas;
 mod retirar_categoria;
 mod suplencias;
@@ -125,6 +126,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
     festivos::ruta(metodo, camino)
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| ajustes_entradas::ruta(metodo, camino))
+        .or_else(|| referencia_api::ruta(metodo, camino))
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))
         .or_else(|| plantillas::ruta(metodo, camino))

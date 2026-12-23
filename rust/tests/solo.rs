@@ -39,6 +39,11 @@ fn mi_cuenta() -> std::io::Result<()> {
 }
 
 #[test]
+fn referencia_api_y_openapi() -> std::io::Result<()> {
+    probar("tests/referencia_api.py")
+}
+
+#[test]
 fn cuentas_y_contrasenas() -> std::io::Result<()> {
     probar("tests/personas.py")
 }
