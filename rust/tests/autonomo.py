@@ -13,6 +13,7 @@ import aiohttp
 from solo_base import Falso, MARCA, rust, web
 from pruebas.test_portal import Caso
 from pruebas.test_base_entrada import Reinicio
+from pruebas.test_cuentas import Claves, CLAVE
 
 
 def inventario(app):
@@ -78,6 +79,43 @@ class Autonomo(unittest.IsolatedAsyncioTestCase):
 
     test_lo_estatico_se_comprueba_siempre = Reinicio.test_lo_estatico_se_comprueba_siempre
 
+    alumno = Caso.alumno
+    bien = Claves.bien
+    mal = Claves.mal
+    ver = Claves.ver
+    cambia = Claves.cambia
+    NORMAS = Claves.NORMAS
+    normas = Claves.normas
+    test_cuantos_de_cada_clase = Claves.test_cuantos_de_cada_clase
+
+    async def alguien(self, usuario):
+        # El original prepara las cuentas directamente en SQLite. Aquí se usa HTTP.
+        self.assertEqual((await self.configurar())[0], 200)
+        c, alta = await self.alumno(usuario)
+        await self.cambia(c, alta["clave"], CLAVE)
+        return c, alta["id"]
+
+    async def test_temporal(self):
+        self.assertEqual((await self.configurar())[0], 200)
+        c, alta = await self.alumno("ana")
+        self.assertEqual((await self.ver(c, "yo"))["persona"]["cambiar"], 1)
+        await self.mal(403, c, "GET", "cuota")
+        await self.cambia(c, alta["clave"], "corta", 400)
+        await self.cambia(c, alta["clave"], CLAVE)
+        await self.ver(c, "cuota")
+        await self.normas("alumno", ultimas=3)
+        await self.cambia(c, CLAVE, "Otra contraseña larga")
+        await self.cambia(c, "Otra contraseña larga", CLAVE, 400)
+        ruta = f"personas/{alta['id']}/clave"
+        await self.mal(403, c, "POST", ruta, {})
+        nueva = await self.bien(self.admin, "POST", ruta)
+        await self.mal(401, c, "GET", "cuota")
+        await self.bien(c, "POST", "entrar", dict(usuario="ana", clave=nueva["clave"]))
+        await self.cambia(c, nueva["clave"], "Otra contraseña larga", 400)
+        await self.cambia(c, nueva["clave"], "Contraseña diferente")
+        await self.normas("alumno", propia=False)
+        await self.cambia(c, "Contraseña diferente", CLAVE)
+
     async def test_rutas(self):
         pendientes = defaultdict(list)
         atendidas = defaultdict(list)
@@ -100,8 +138,8 @@ class Autonomo(unittest.IsolatedAsyncioTestCase):
             if "--detalle" in sys.argv:
                 print(*pendientes[parte], sep="\n")
         self.assertIn("POST /api/festivos", atendidas["recursos"])
-        self.assertEqual(set(atendidas["portal"]), {"GET /api/yo", "POST /api/salir", "POST /api/configurar", "POST /api/entrar"})
-        self.assertEqual(sum(map(len, atendidas.values())), 36)
+        self.assertEqual(set(atendidas["portal"]), {"GET /api/yo", "POST /api/salir", "POST /api/configurar", "POST /api/entrar","POST /api/clave","POST /api/personas","POST /api/personas/{pid}/clave"})
+        self.assertEqual(sum(map(len, atendidas.values())), 41)
 
 
 if __name__ == "__main__":

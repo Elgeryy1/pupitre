@@ -96,7 +96,7 @@ pub(super) fn otra(
     Ok(ok(json!({"escritorios":n-t,"papelera":t,"pasan":pasan})))
 }
 
-pub(super) fn nombres(bd: &Connection, c: &str) -> Result<Vec<String>, Error> {
+pub(crate) fn nombres(bd: &Connection, c: &str) -> Result<Vec<String>, Error> {
     Ok(lista(bd,"SELECT nombre FROM grupos WHERE categoria=?1 UNION SELECT grupo FROM personas WHERE categoria=?1 AND grupo<>''
         UNION SELECT grupo FROM docencia WHERE persona IN (SELECT id FROM personas WHERE categoria=?1)
         UNION SELECT grupo FROM secundarios WHERE persona IN (SELECT id FROM personas WHERE categoria=?1) ORDER BY 1",[c])?)
@@ -200,7 +200,7 @@ pub(crate) fn politica(bd: &Connection, c: &str, rol: Option<&str>) -> Result<Va
     Ok(x)
 }
 
-fn explicar(x: &Value) -> String {
+pub(crate) fn explicar(x: &Value) -> String {
     let mut texto = format!("Al menos {} caracteres", x["largo"]);
     let mut clases = Vec::new();
     for (k, uno, varios) in [

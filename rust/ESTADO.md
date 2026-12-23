@@ -56,15 +56,15 @@ Trabajo retomado en Ubuntu 26.04. La última pieza integrada en `g/rust` es `196
 
 La [solicitud 6](https://github.com/Elgeryy1/pupitre/pull/6) sigue abierta. Cuando se una, traer `siguiente` por merge y actualizar la referencia. No se han creado otras ramas ni directorios de trabajo para los agentes.
 
-**Siguiente paso en Ubuntu.** Cambio de contraseña propia y temporal, alta de personas y renovación por su docente. Respetar las normas por categoría y rol, el historial y la revocación de sesiones, fichas y claves de API. Sigue pendiente el estado completo de la página, la identificación por proveedores, el correo y el reparto de archivos.
+**Siguiente paso en Ubuntu.** Completar categorías y grupos, incluida la docencia. Sigue pendiente el estado completo de la página, la identificación por proveedores, el correo y el reparto de archivos. [Cuentas](tests/personas.py) ya prueba altas, permisos, cupos, renovación y reversión de sesiones, claves de API y fichas. Se han traducido también las normas por categoría y rol y el cambio de contraseña propia.
 
 El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo` requiere una IP de bucle local, `VDI_DATOS`, la marca SQLite `application_id=0x50555054`, esquema 5, WAL, el bloqueo de Python `.en-uso` y la conexión exclusiva. No arranca Python ni delega peticiones. Solo Python migra. Nunca marcar datos reales.
 
-**Pruebas de la rama.** Desde `rust/`, ejecutar `cargo test --locked --test solo`. [La prueba de arranque](tests/autonomo.py) crea una base desechable y marca únicamente la copia sin sesiones. Cierra el portal original antes de abrir Rust. Pasan cuatro métodos originales sin cambios, `Caso.test_primer_acceso`, `Caso.test_freno_y_claves`, `Caso.test_cabeceras_y_estaticos` y `Reinicio.test_lo_estatico_se_comprueba_siempre`. El resto de la batería HTTP original no se ha medido.
+**Pruebas de la rama.** Desde `rust/`, ejecutar `cargo test --locked --test solo`. [La prueba de arranque](tests/autonomo.py) crea una base desechable y marca únicamente la copia sin sesiones. Cierra el portal original antes de abrir Rust. Pasan cinco métodos originales sin cambios, `Caso.test_primer_acceso`, `Caso.test_freno_y_claves`, `Caso.test_cabeceras_y_estaticos`, `Reinicio.test_lo_estatico_se_comprueba_siempre` y `Claves.test_cuantos_de_cada_clase`. En este último se prepara la cuenta por HTTP porque Rust mantiene la base en exclusiva. El resto de la batería HTTP original no se ha medido.
 
-[La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. El ensayo limita el cálculo a dos contraseñas simultáneas. Si ambas están ocupadas responde 429, mientras que Python también permite esperar turno. Falta medir la entrada de una clase entera.
+[La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos. En una copia sin configurar se reconocen 36 y las otras 310 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos. En una copia sin configurar se reconocen 41 y las otras 305 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
@@ -79,8 +79,8 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 | examen | 0 | 14 |
 | manual | 0 | 4 |
 | moodle | 0 | 27 |
-| personas | 11 | 24 |
-| portal | 4 | 13 |
+| personas | 13 | 22 |
+| portal | 7 | 10 |
 | practicas | 0 | 30 |
 | recursos | 4 | 27 |
 | visores | 0 | 14 |

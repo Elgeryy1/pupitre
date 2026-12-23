@@ -14,7 +14,7 @@ const CAMPOS: [&str; 11] = [
     "gente_despliegue",
 ];
 
-fn leer(bd: &Connection, ambito: &str, clave: &str) -> Result<Value, Error> {
+pub(crate) fn leer(bd: &Connection, ambito: &str, clave: &str) -> Result<Value, Error> {
     let s: Option<String> = bd
         .query_row(
             "SELECT datos FROM cuotas WHERE ambito=? AND clave=?",

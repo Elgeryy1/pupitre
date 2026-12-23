@@ -101,3 +101,77 @@ mod pruebas {
         assert!(f.espera(&["ip:aula"]) > 0);
     }
 }
+
+// Se cuenta también a quien espera turno. Si el cliente se desconecta durante
+// el cálculo, el turno sigue ocupado hasta que termina el hilo.
+use std::{
+    net::IpAddr,
+    sync::{Arc, Mutex},
+};
+
+#[derive(Default)]
+pub(super) struct Intentos(Mutex<HashMap<(IpAddr, String), usize>>);
+
+pub(super) struct Reserva {
+    intentos: Arc<Intentos>,
+    clave: (IpAddr, String),
+}
+
+impl Intentos {
+    pub fn reservar(self: &Arc<Self>, ip: IpAddr, usuario: String) -> Option<Reserva> {
+        let mut actuales = self.0.lock().ok()?;
+        let mut red = 0;
+        let mut cuenta = 0;
+        for ((addr, u), n) in actuales.iter() {
+            if addr == &ip {
+                red += n
+            }
+            if u == &usuario {
+                cuenta += n
+            }
+        }
+        if red >= 40 || cuenta >= 3 {
+            return None;
+        }
+        let clave = (ip, usuario);
+        *actuales.entry(clave.clone()).or_default() += 1;
+        Some(Reserva {
+            intentos: self.clone(),
+            clave,
+        })
+    }
+}
+
+impl Drop for Reserva {
+    fn drop(&mut self) {
+        if let Ok(mut actuales) = self.intentos.0.lock()
+            && let Some(n) = actuales.get_mut(&self.clave)
+        {
+            *n -= 1;
+            if *n == 0 {
+                actuales.remove(&self.clave);
+            }
+        }
+    }
+}
+
+#[test]
+fn intentos_a_la_vez() {
+    let intentos = Arc::new(Intentos::default());
+    let ip = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+    let mut aula = Vec::new();
+    for i in 0..40 {
+        let nombre = if i < 3 {
+            "ana".to_owned()
+        } else {
+            i.to_string()
+        };
+        aula.push(intentos.reservar(ip, nombre).expect("Debe caber"));
+        if i == 2 {
+            assert!(intentos.reservar(ip, "ana".into()).is_none());
+        }
+    }
+    assert!(intentos.reservar(ip, "otro".into()).is_none());
+    aula.clear();
+    assert!(intentos.reservar(ip, "ana".into()).is_some());
+}

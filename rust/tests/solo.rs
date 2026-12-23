@@ -22,3 +22,8 @@ fn copia_sin_sesiones() -> std::io::Result<()> {
 fn entrada_local() -> std::io::Result<()> {
     probar("tests/entrada.py")
 }
+
+#[test]
+fn cuentas_y_contrasenas() -> std::io::Result<()> {
+    probar("tests/personas.py")
+}

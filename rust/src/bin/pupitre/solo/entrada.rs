@@ -72,7 +72,7 @@ fn incorrecta() -> Respuesta {
         "Usuario o contraseña incorrectos.",
     )
 }
-fn ahora() -> Result<f64, Error> {
+pub(super) fn ahora() -> Result<f64, Error> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64())
 }
 
@@ -115,36 +115,33 @@ impl PortalSolo {
                 "La contraseña debe tener al menos 10 caracteres.",
             ));
         }
-        let u = match claves::texto(d, "usuario", "el usuario", 32) {
-            Ok(x) => x.to_lowercase(),
+        let u = match claves::usuario(d) {
+            Ok(u) => u,
             Err(m) => return Ok(error(StatusCode::BAD_REQUEST, &m)),
         };
-        if u.len() < 2
-            || !u
-                .bytes()
-                .enumerate()
-                .all(|(i, b)| b.is_ascii_alphanumeric() || i > 0 && b"._-".contains(&b))
-        {
-            return Ok(error(
-                StatusCode::BAD_REQUEST,
-                "El usuario solo admite letras sin tilde, números, punto, guion y guion bajo (2 a 32).",
-            ));
-        }
         let nombre = match claves::texto(d, "nombre", "el nombre", 60) {
             Ok(x) => x,
             Err(m) => return Ok(error(StatusCode::BAD_REQUEST, &m)),
         };
         let guardada = claves::cifrar(clave)?;
         let mut e = self.estado()?;
-        let res=e.bd.a_la_vez(|bd|{
-            if configurado(bd)? {return Ok(ya_configurado())}
-            if bd.query_row("SELECT EXISTS(SELECT 1 FROM personas WHERE usuario=?)",[&u],|r|r.get::<_,bool>(0))?{
-                return Ok(error(StatusCode::CONFLICT,&format!("Ya existe el usuario «{u}».")))
+        let res = e.bd.a_la_vez(|bd| {
+            if configurado(bd)? {
+                return Ok(ya_configurado());
             }
-            let t=ahora()?;
-            bd.execute("INSERT INTO personas(id,usuario,nombre,grupo,rol,clave,cambiar,creado,categoria)
-             VALUES(1+MAX((SELECT COALESCE(MAX(id),0) FROM personas),(SELECT COALESCE(MAX(CAST(valor AS INTEGER)),0) FROM ajustes WHERE clave='ultima_persona')),?,?,'','admin',?,0,?,'general')",params![u,nombre,guardada,t])?;
-            abrir(bd,bd.last_insert_rowid(),anterior,ip,t,true)
+            if bd.query_row(
+                "SELECT EXISTS(SELECT 1 FROM personas WHERE usuario=?)",
+                [&u],
+                |r| r.get::<_, bool>(0),
+            )? {
+                return Ok(error(
+                    StatusCode::CONFLICT,
+                    &format!("Ya existe el usuario «{u}»."),
+                ));
+            }
+            let t = ahora()?;
+            let id = personas::insertar(bd, &u, &nombre, None, &guardada, t)?;
+            abrir(bd, id, anterior, ip, t, Motivo::Configurar)
         })?;
         if res.status().is_success()
             && let Some(inst) = e.instalacion.take()
@@ -162,14 +159,7 @@ impl PortalSolo {
         ip: &str,
         galleta: &str,
     ) -> Result<Respuesta, Error> {
-        let u = d["usuario"]
-            .as_str()
-            .unwrap_or("")
-            .trim()
-            .to_lowercase()
-            .chars()
-            .take(64)
-            .collect::<String>();
+        let u = usuario(d);
         let clave = d["clave"]
             .as_str()
             .filter(|s| s.chars().count() <= 1024)
@@ -258,7 +248,7 @@ impl PortalSolo {
             let t=ahora()?;
             bd.execute("UPDATE personas SET cambiar=1,motivo_clave=CASE WHEN motivo_clave='pedida' THEN 'pedida' ELSE 'caducada' END
                 WHERE id=? AND cambiar=0 AND (motivo_clave='pedida' OR (? > 0 AND COALESCE(NULLIF(clave_desde,0),creado) < ?))",params![id,dias,t-dias as f64*86400.])?;
-            abrir(bd,id,anterior,ip,t,false)
+            abrir(bd,id,anterior,ip,t,Motivo::Entrar)
         })
     }
 }
@@ -300,22 +290,28 @@ pub(super) fn plazos(bd: &Connection) -> Result<(u64, u64), Error> {
     ))
 }
 
-fn abrir(
+pub(super) enum Motivo {
+    Configurar,
+    Entrar,
+    Clave,
+}
+
+pub(super) fn abrir(
     bd: &Connection,
     id: i64,
     anterior: &str,
     ip: &str,
     t: f64,
-    primera: bool,
+    motivo: Motivo,
 ) -> Result<Respuesta, Error> {
     let (duracion, inactiva) = plazos(bd)?;
     let ficha = Base64UrlUnpadded::encode_string(&rand::random::<[u8; 32]>());
     let h = sesion::sha256(&ficha);
     let marca = sesion::sha256(&format!("marca:{ficha}"));
-    let mensaje = if primera {
-        "Configura el portal"
-    } else {
-        "Entra"
+    let mensaje = match motivo {
+        Motivo::Configurar => "Configura el portal",
+        Motivo::Entrar => "Entra",
+        Motivo::Clave => "Cambia su contraseña",
     };
     bd.execute("INSERT INTO registro(cuando,quien,que,persona,rol,categoria) SELECT ?,usuario,?,id,rol,categoria FROM personas WHERE id=?",params![t,mensaje,id])?;
     bd.execute(
@@ -336,7 +332,7 @@ fn abrir(
     )?;
     let mut res = sesion::json_respuesta(StatusCode::OK, json!({"ok":true,"marca":&marca[..24]}));
     galleta(&mut res, &ficha, duracion)?;
-    if !primera {
+    if matches!(motivo, Motivo::Entrar) {
         let sello = match ajuste(bd, "sello_equipos")?
             .as_str()
             .filter(|s| !s.is_empty())
@@ -456,13 +452,8 @@ impl PortalSolo {
         let Some(d) = datos else {
             return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
         };
-        let Ok(_turno) = self.cifrado.try_acquire() else {
-            return Ok(error(
-                StatusCode::TOO_MANY_REQUESTS,
-                "Demasiados intentos a la vez. Espera un momento.",
-            ));
-        };
         match ruta {
+            "/api/clave" => self.cambiar_clave(&d, huella, &ip.to_string()),
             "/api/entrar" => {
                 let equipo = h
                     .get_all(header::COOKIE)
@@ -481,4 +472,15 @@ impl PortalSolo {
             _ => Ok(pendiente()),
         }
     }
+}
+
+pub(super) fn usuario(d: &Value) -> String {
+    d["usuario"]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .to_lowercase()
+        .chars()
+        .take(64)
+        .collect::<String>()
 }

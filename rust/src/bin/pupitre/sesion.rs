@@ -202,6 +202,27 @@ fn pendiente(bd: &Connection, c: &Cuenta, ahora: f64) -> Result<Option<&'static 
     Ok(Some(pendiente))
 }
 
+pub(super) fn identificar(
+    bd: &Connection,
+    huella: &str,
+    ahora: f64,
+    personal: bool,
+) -> Result<Result<Cuenta, Respuesta>, Error> {
+    let Some(c) = cuenta(bd, huella, ahora)? else {
+        return Ok(Err(error(StatusCode::UNAUTHORIZED, "Entra con tu cuenta.")));
+    };
+    if let Some(texto) = bloqueo(bd, &c)? {
+        return Ok(Err(error(StatusCode::UNAUTHORIZED, &texto)));
+    }
+    if personal && c.suplente {
+        return Ok(Err(error(
+            StatusCode::FORBIDDEN,
+            "Estás viendo el portal como otra persona. Vuelve a tu cuenta para hacer esto.",
+        )));
+    }
+    Ok(Ok(c))
+}
+
 pub(super) fn autorizar(
     bd: &Connection,
     huella: &str,
@@ -210,23 +231,12 @@ pub(super) fn autorizar(
     previa: bool,
     personal: bool,
 ) -> Result<Result<(Cuenta, bool), Option<Respuesta>>, Error> {
-    let Some(c) = cuenta(bd, huella, ahora)? else {
-        return Ok(Err(Some(error(
-            StatusCode::UNAUTHORIZED,
-            "Entra con tu cuenta.",
-        ))));
+    let c = match identificar(bd, huella, ahora, personal)? {
+        Ok(c) => c,
+        Err(r) => return Ok(Err(Some(r))),
     };
     let p = &c.persona;
     let revisar = !c.suplente && p.rol != Rol::Admin;
-    if let Some(texto) = bloqueo(bd, &c)? {
-        return Ok(Err(Some(error(StatusCode::UNAUTHORIZED, &texto))));
-    }
-    if personal && c.suplente {
-        return Ok(Err(Some(error(
-            StatusCode::FORBIDDEN,
-            "Estás viendo el portal como otra persona. Vuelve a tu cuenta para hacer esto.",
-        ))));
-    }
     if c.cambiar {
         return Ok(Err(Some(error(
             StatusCode::FORBIDDEN,

@@ -17,6 +17,7 @@ mod entrada;
 mod festivos;
 mod freno;
 pub mod motor;
+mod personas;
 use motor::{Motor, Simulado};
 
 struct Estado {
@@ -28,7 +29,9 @@ struct Estado {
 pub(super) struct PortalSolo {
     estado: Mutex<Estado>,
     _llave: File,
-    cifrado: tokio::sync::Semaphore,
+    cifrado: Arc<tokio::sync::Semaphore>,
+    cola: Arc<tokio::sync::Semaphore>,
+    intentos: Arc<freno::Intentos>,
 }
 
 pub struct Contexto<'a> {
@@ -39,6 +42,7 @@ pub struct Contexto<'a> {
     pub ahora: f64,
     pub huella: &'a str,
     pub motor: &'a mut dyn Motor,
+    temporal: Option<&'a personas::Temporal>,
 }
 
 pub struct Cambio {
@@ -65,6 +69,7 @@ impl Cambio {
 pub struct Ruta {
     rol: Rol,
     personal: bool,
+    temporal: bool,
     ejecutar: fn(&mut Contexto<'_>) -> Result<Cambio, Error>,
 }
 impl Ruta {
@@ -72,8 +77,13 @@ impl Ruta {
         Self {
             rol,
             personal: false,
+            temporal: false,
             ejecutar,
         }
+    }
+    fn temporal(mut self) -> Self {
+        self.temporal = true;
+        self
     }
     pub fn en_persona(mut self) -> Self {
         self.personal = true;
@@ -82,7 +92,9 @@ impl Ruta {
 }
 
 fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
-    festivos::ruta(metodo, camino).or_else(|| acceso::ruta(metodo, camino))
+    festivos::ruta(metodo, camino)
+        .or_else(|| acceso::ruta(metodo, camino))
+        .or_else(|| personas::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -172,6 +184,9 @@ impl PortalSolo {
                 "plazos",
                 "accesos",
                 "personas",
+                "claves_antes",
+                "claves_api",
+                "fichas",
             ],
             true,
         )?;
@@ -188,7 +203,9 @@ impl PortalSolo {
         })?;
         let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;
         Ok(Self {
-            cifrado: tokio::sync::Semaphore::new(2),
+            cifrado: Arc::new(tokio::sync::Semaphore::new(2)),
+            cola: Arc::new(tokio::sync::Semaphore::new(80)),
+            intentos: Default::default(),
             estado: Mutex::new(Estado {
                 bd,
                 motor,
@@ -227,8 +244,8 @@ impl PortalSolo {
             (&Method::GET | &Method::HEAD, "yo" | "acceso/entrada")
                 | (&Method::POST, "entrar" | "configurar" | "salir")
         );
-        let seguir = metodo == Method::POST && api == "acceso/sesion/seguir";
-        if !publica && !seguir && consulta.is_none() && cambio.is_none()
+        let confirmar = metodo == Method::POST && matches!(api, "acceso/sesion/seguir" | "clave");
+        if !publica && !confirmar && consulta.is_none() && cambio.is_none()
             || r.headers().contains_key(header::UPGRADE)
             || r.headers().contains_key(header::AUTHORIZATION)
         {
@@ -247,7 +264,7 @@ impl PortalSolo {
         {
             return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Petición no válida.");
         }
-        let cabeceras = (publica || seguir).then(|| r.headers().clone());
+        let cabeceras = (publica || confirmar).then(|| r.headers().clone());
         let huella = match sesion::ficha(r.headers()) {
             Some(f) => sesion::sha256(f),
             None if publica => String::new(),
@@ -275,11 +292,52 @@ impl PortalSolo {
         } else {
             Some(json!({}))
         };
+        let cifrar = confirmar
+            || cambio.as_ref().is_some_and(|r| r.temporal)
+            || (metodo == Method::POST && matches!(api, "entrar" | "configurar"));
+        let turno = if cifrar {
+            let ocupado = || {
+                error(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "Demasiados intentos a la vez. Espera un momento.",
+                )
+            };
+            let Ok(plaza) = self.cola.clone().try_acquire_owned() else {
+                return ocupado();
+            };
+            let intento = if api == "entrar" {
+                let usuario = datos.as_ref().map(entrada::usuario).unwrap_or_default();
+                let Some(i) = self.intentos.reservar(ip, usuario) else {
+                    return ocupado();
+                };
+                Some(i)
+            } else {
+                None
+            };
+            let Ok(permiso) = self.cifrado.clone().acquire_owned().await else {
+                return ocupado();
+            };
+            Some((plaza, intento, permiso))
+        } else {
+            None
+        };
         let portal = self.clone();
         let resultado = tokio::task::spawn_blocking(move || -> Result<Respuesta, Error> {
+            let _turno = turno;
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip);
             }
+            let temporal = if let Some(r) = cambio.as_ref().filter(|r| r.temporal) {
+                let t = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
+                if let Err(res) =
+                    sesion::autorizar(&portal.estado()?.bd.0, &huella, t, r.rol, false, r.personal)?
+                {
+                    return Ok(res.unwrap_or_else(pendiente));
+                }
+                Some(personas::Temporal::nueva()?)
+            } else {
+                None
+            };
             let mut estado = portal.estado()?;
             let previa = uri.path() == "/api/acceso/condiciones";
             if let Some(q) = consulta {
@@ -309,6 +367,7 @@ impl PortalSolo {
                     ahora,
                     huella: &huella,
                     motor: &mut motor,
+                    temporal: temporal.as_ref(),
                 };
                 let cambio = (ruta.ejecutar)(&mut c)?;
                 if !cambio.respuesta.status().is_success() {

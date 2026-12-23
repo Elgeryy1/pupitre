@@ -126,10 +126,28 @@ async def acceso(cliente):
             await pedir(cliente,base,"acceso/sesion/seguir",dict(clave=CLAVE),401,ficha)
 
 
+async def aula(cliente):
+    def preparar_aula(a):
+        guardada=cifrar(CLAVE)
+        for i in range(16):
+            a.crear_persona(f"persona{i}",f"Persona {i}","A","alumno",cifrada=guardada)
+    async with portales(preparar_aula) as (_,_,datos,_):
+        async with rust(datos) as base:
+            for n in (1,8,16):
+                inicio=time.monotonic()
+                respuestas=await asyncio.gather(*(pedir(cliente,base,"entrar",dict(usuario=f"persona{i}",clave=CLAVE),200)
+                                                 for i in range(n)))
+                assert len({g["vdi_sesion"].value for g,_ in respuestas})==n
+                print(f"{n} entradas simultáneas en {time.monotonic()-inicio:.2f} s")
+        with closing(sqlite3.connect(datos/"portal.db")) as db:
+            assert db.execute("SELECT COUNT(*) FROM registro WHERE que='Entra'").fetchone()==(25,)
+
+
 async def probar():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
         await instalar(cliente)
         await acceso(cliente)
+        await aula(cliente)
 
 
 asyncio.run(probar())
