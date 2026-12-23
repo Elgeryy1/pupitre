@@ -87,6 +87,7 @@ mod plazos_correo;
 mod portadas;
 mod preparar_clase;
 mod probar_proveedor;
+mod puente;
 mod reconocer;
 mod recuperar_clave;
 mod recursos;
@@ -151,10 +152,10 @@ pub(super) struct PortalSolo {
     revisar: Arc<tokio::sync::Notify>,
     pincel: Arc<tokio::sync::Semaphore>,
     emisiones: Mutex<pupitre::emision::Emisiones>,
-    pantallas: std::path::PathBuf,
+    puente: puente::Puente,
+    camara: Arc<miniaturas::Camara>,
     pasos: directo::Pasos,
     copias: copias::Copias,
-    agentes: std::path::PathBuf,
     repartir: Arc<tokio::sync::Notify>,
     entradas: entradas::Entradas,
 }
@@ -676,6 +677,7 @@ impl PortalSolo {
         windows::preparar(&mut bd, &mut motor, datos, ahora)?;
         cuidado::preparar(&mut bd, &mut motor, datos)?;
         let aula = directo::Aula::default();
+        let puente = puente::Puente::nuevo(&motor, datos);
         Ok(Self {
             yo,
             datos: datos.to_path_buf(),
@@ -695,12 +697,12 @@ impl PortalSolo {
             revisar: Default::default(),
             pincel: Arc::new(tokio::sync::Semaphore::new(1)),
             emisiones: Default::default(),
-            pantallas: base.with_file_name("pantallas"),
+            camara: Default::default(),
             pasos: Default::default(),
             copias,
-            agentes: base.with_file_name("agentes"),
             repartir: Default::default(),
-            entradas: entradas::Entradas::nuevas(datos),
+            entradas: entradas::Entradas::nuevas(&puente),
+            puente,
             estado: Mutex::new(Estado {
                 asistente: asistente::Asistente::nuevo(aula.permitidos.clone()),
                 bd,
@@ -1335,7 +1337,10 @@ impl PortalSolo {
         })
         .await;
         match resultado {
-            Ok(Ok(r)) => entradas::pedir(self, r, &host, seguro).await,
+            Ok(Ok(r)) => {
+                let r = miniaturas::pedir(self, r).await;
+                entradas::pedir(self, r, &host, seguro).await
+            }
             _ => averia(),
         }
     }

@@ -331,7 +331,7 @@ fn sueltos(bd: &Connection, turnos: &Turnos) -> Result<(), Error> {
 impl PortalSolo {
     /// Vence los plazos, deja a medias lo que ya no vale y elige lo siguiente. Sin agentes con los que hablar, todo queda en espera.
     fn despachar(&self) -> Result<Vec<Arc<Trabajo>>, Error> {
-        if !self.agentes.is_dir() {
+        if !self.puente.hay_agentes() {
             return Ok(vec![]);
         }
         let mut estado = self.estado()?;
@@ -374,7 +374,7 @@ impl PortalSolo {
             if !t.viva {
                 return Err(Falla::Mudo("El escritorio está parado."));
             }
-            let canal = invitado::abrir(&self.agentes, &t.foto.uuid)?;
+            let canal = self.puente.agente(&t.foto.uuid)?;
             Ok(Invitado::nuevo(canal, t.windows, &t.cancelado))
         };
         if t.que == Que::Reparto {
@@ -382,7 +382,7 @@ impl PortalSolo {
             invitado()?.repartir(&t.carpeta, &t.archivos, dentro)?;
             return Ok(Hecho::Repartido);
         }
-        let base = self.agentes.with_file_name("tareas");
+        let base = self.datos.join("tareas");
         if libre(&base).map_err(Falla::Interno)? < archivos::RESERVA + MAX_ENTREGA {
             return Err(Falla::Problema(
                 "Queda poco disco en el servidor. Elimina tareas antiguas e inténtalo de nuevo."

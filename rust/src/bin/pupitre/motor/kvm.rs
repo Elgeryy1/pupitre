@@ -67,6 +67,9 @@ impl Kvm {
         }
         Ok(())
     }
+    pub fn maquinas(&self) -> &Maquinas {
+        &self.m
+    }
     pub fn congeladas(&self) -> Res<BTreeSet<String>> {
         self.m.congeladas()
     }

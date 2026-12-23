@@ -70,7 +70,7 @@ impl Puerta {
             let t = format!("No se puede usar el puerto {puerto}: lo ocupa otro programa.");
             Problema::nuevo(409, t)
         })?;
-        let ruta = portal.pantallas.with_file_name("clave-ssh");
+        let ruta = portal.datos.join("clave-ssh");
         let clave = tokio::task::spawn_blocking(move || clave_propia(&ruta)).await??;
         *coger(&HUELLA) = Some(clave.public_key().fingerprint(HashAlg::Sha256).to_string());
         let mut ajustes = server::Config::default();

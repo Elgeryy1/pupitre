@@ -1,10 +1,10 @@
 //! Los archivos .vv y .rdp y los dos puertos por los que entran los programas de escritorio.
 //! El archivo lleva una ficha: sirve un rato para empezar y, después, solo mientras dure esa sesión.
-use super::canales::abrir_grafico;
 use super::pantalla::{Llave, Toma};
 use super::*;
 use pupitre::{
     spice::{self, Agente, Control, Monitor, copiar},
+    tunel::Problema,
     vnc::{PORTAPAPELES, Rfb, TAMANO, conectar},
 };
 use std::{
@@ -17,6 +17,7 @@ use tokio::{
     net::{TcpListener, TcpStream, UnixStream},
     time::timeout,
 };
+use tokio_util::either::Either;
 use unicode_general_category::{GeneralCategory as Clase, get_general_category};
 
 /// Cuánto vale un archivo descargado, y cuánto se espera a quien ha cortado para volver a entrar.
@@ -378,16 +379,18 @@ impl PortalSolo {
             return Ok(r);
         };
         // La máquina lo admite: mejor saberlo ahora que al abrir el archivo.
-        let tipo = if rdp { "-rdp" } else { "-spice" };
-        let fd = match abrir_grafico(&self.pantallas, &datos.uuid, Some(datos.vivo), tipo)? {
-            Ok(fd) => fd,
-            Err(m) => return Ok(error(StatusCode::CONFLICT, m)),
+        let hay = if rdp {
+            let saluda = self.remoto(&datos, &[1, 0, 8, 0, 3, 0, 0, 0]);
+            let r = tokio::runtime::Handle::current().block_on(saluda)?;
+            r.map(drop)
+        } else {
+            let r = self
+                .puente
+                .grafico(&datos.uuid, Some(datos.vivo), "-spice")?;
+            r.map(drop).map_err(|m| error(StatusCode::CONFLICT, m))
         };
-        if rdp {
-            let saluda = async { saludar_rdp(conectar(fd)?, &[1, 0, 8, 0, 3, 0, 0, 0]).await };
-            if tokio::runtime::Handle::current().block_on(saluda).is_err() {
-                return Ok(error(StatusCode::CONFLICT, SIN_RDP));
-            }
+        if let Err(r) = hay {
+            return Ok(r);
         }
         let Some(servidor) = host.and_then(servidor) else {
             return Ok(error(
@@ -576,7 +579,7 @@ impl PortalSolo {
             return Ok(());
         };
         let medidor = if paso.toma.consultar(|t| t.varias()).await? {
-            Some(Medidor::nuevo(self.agentes.clone(), datos.uuid.clone()))
+            Some(Medidor::nuevo(self.puente.clone(), datos.uuid.clone()))
         } else {
             None
         };
@@ -627,14 +630,15 @@ impl PortalSolo {
             .windows(2)
             .position(|x| x == b"\r\n")
             .map_or(&[][..], |n| &d[13 + n..]);
-        let maquina = conectar(self.grafico(&datos, "-rdp").await?)?;
-        let (mut maquina, respuesta) = saludar_rdp(maquina, pide).await?;
+        let Ok((maquina, respuesta)) = self.remoto(&datos, pide).await? else {
+            return Ok(());
+        };
         let Some(mut corte) = canal.empezar(None)? else {
             return Ok(());
         };
         cliente.write_all(&respuesta).await?;
         let (mut cl, mut ce) = cliente.split();
-        let (mut ml, mut me) = maquina.split();
+        let (mut ml, mut me) = tokio::io::split(maquina);
         let une = async {
             tokio::select! {
                 _ = copiar(&mut cl, &mut me, None) => (),
@@ -663,11 +667,47 @@ impl PortalSolo {
     }
 
     async fn grafico(&self, d: &Datos, tipo: &'static str) -> Result<OwnedFd, Error> {
-        let (carpeta, uuid, vivo) = (self.pantallas.clone(), d.uuid.clone(), d.vivo);
-        let abre = move || abrir_grafico(&carpeta, &uuid, Some(vivo), tipo);
+        let (puente, uuid, vivo) = (self.puente.clone(), d.uuid.clone(), d.vivo);
+        let abre = move || puente.grafico(&uuid, Some(vivo), tipo);
         Ok(tokio::task::spawn_blocking(abre).await???)
     }
+    /// Su escritorio remoto, que ya ha contestado al saludo. Con libvirt es su puerto 3389, por un paso que se quita al momento.
+    async fn remoto(
+        &self,
+        d: &Datos,
+        pide: &[u8],
+    ) -> Result<Result<(Remoto, Vec<u8>), Respuesta>, Error> {
+        let no = |m| Ok(Err(error(StatusCode::CONFLICT, m)));
+        let mut paso = None;
+        let s = if self.puente.real().is_none() {
+            let (puente, uuid, vivo) = (self.puente.clone(), d.uuid.clone(), d.vivo);
+            let abre = move || puente.grafico(&uuid, Some(vivo), "-rdp");
+            match tokio::task::spawn_blocking(abre).await?? {
+                Ok(fd) => Either::Left(conectar(fd)?),
+                Err(m) => return no(m),
+            }
+        } else {
+            let p = match self.puente.paso(&d.uuid, 3389).await {
+                Ok(p) => paso.insert(p).puerto(),
+                Err(Problema(m, codigo)) => {
+                    return Ok(Err(error(StatusCode::from_u16(codigo)?, m)));
+                }
+            };
+            match timeout(SALUDO_RDP, TcpStream::connect(("127.0.0.1", p))).await {
+                Ok(Ok(s)) => {
+                    s.set_nodelay(true)?;
+                    Either::Right(s)
+                }
+                _ => return no(SIN_RDP),
+            }
+        };
+        let r = saludar_rdp(s, pide).await;
+        drop(paso);
+        r.map_or_else(|_| no(SIN_RDP), |x| Ok(Ok(x)))
+    }
 }
+
+type Remoto = Either<UnixStream, TcpStream>;
 
 impl Toma {
     fn con_visor(&self, visor: &str) -> bool {
@@ -725,17 +765,18 @@ fn medidas(l: &[Option<Monitor>]) -> Medidas {
 /// Al soltarlo se apagan: el navegador solo enseña la primera, y no pueden quedar ventanas en las otras.
 struct Medidor(watch::Sender<Medidas>);
 impl Medidor {
-    fn nuevo(agentes: std::path::PathBuf, uuid: String) -> Self {
+    fn nuevo(puente: puente::Puente, uuid: String) -> Self {
         let (pone, mut mide) = watch::channel([0; 16]);
         tokio::spawn(async move {
             while mide.changed().await.is_ok() {
                 while let Ok(Ok(())) = timeout(CALMA, mide.changed()).await {}
                 let v = mide.borrow_and_update().map(|n| n.to_string());
-                let (agentes, uuid) = (agentes.clone(), uuid.clone());
+                let (puente, uuid) = (puente.clone(), uuid.clone());
                 // Sin agente dentro, se queda como está.
                 let _ = tokio::task::spawn_blocking(move || {
                     let args = v.iter().map(String::as_str).collect::<Vec<_>>();
-                    let _ = invitado::ejecutar(&agentes, &uuid, MAS_PANTALLAS, &args, 10.);
+                    let canal = puente.agente(&uuid);
+                    let _ = canal.and_then(|c| invitado::ejecutar(c, MAS_PANTALLAS, &args, 10.));
                 })
                 .await;
             }
@@ -816,7 +857,7 @@ async fn leer_tpkt(lee: &mut (impl AsyncRead + Unpin), minimo: usize) -> io::Res
     Ok(d)
 }
 /// Saluda al escritorio remoto. Devuelve la conexión y la primera respuesta.
-async fn saludar_rdp(mut s: UnixStream, pide: &[u8]) -> io::Result<(UnixStream, Vec<u8>)> {
+async fn saludar_rdp(mut s: Remoto, pide: &[u8]) -> io::Result<(Remoto, Vec<u8>)> {
     let n = u8::try_from(6 + pide.len()).map_err(io::Error::other)?;
     let [alto, bajo] = (u16::from(n) + 5).to_be_bytes();
     let mut d = vec![3, 0, alto, bajo, n, 0xe0, 0, 0, 0, 0, 0];
@@ -851,4 +892,75 @@ fn nombres_y_direcciones() {
     let r = format!("....pupitre-0 pupitre-{f}\r\n");
     assert_eq!(ficha_rdp(r.as_bytes()), Some(f.as_str()));
     assert_eq!(ficha_rdp(b"....pupitre-"), None);
+}
+
+#[test]
+fn escritorio_remoto_con_libvirt() -> Result<(), Error> {
+    use crate::motor::pruebas::{de_mentira, tres};
+    use std::io::{Read, Write};
+    let t = tempfile::tempdir()?;
+    let mut portal = equipo::portal_de_prueba(t.path(), "")?;
+    // Contesta al saludo y devuelve lo que le digan. La segunda vez corta a medias.
+    let oye = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    let puerto = oye.local_addr()?.port();
+    let maquina = std::thread::spawn(move || -> io::Result<()> {
+        let mut d = [0; 19];
+        let mut s = oye.accept()?.0;
+        s.read_exact(&mut d)?;
+        s.write_all(&[3, 0, 0, 11, 6, 0xd0, 0, 0, 0, 0, 0])?;
+        s.read_exact(&mut d[..4])?;
+        s.write_all(&d[..4])?;
+        let mut s = oye.accept()?.0;
+        s.read_exact(&mut d)?;
+        s.write_all(&[3, 0, 0, 11, 6])
+    });
+    let (f, m) = de_mentira(tres(json!({"puerto":puerto})), json!({}))?;
+    portal.puente = puente::Puente::Real(m);
+    let quitados = || {
+        let l = f.diario("monitor").into_iter();
+        l.filter(|x| x[1].to_string().contains("hostfwd_remove"))
+            .count()
+    };
+    let espera = async |n| {
+        let fin = Instant::now() + Duration::from_secs(8);
+        while quitados() < n {
+            assert!(Instant::now() < fin, "el paso sigue abierto");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let de = |uuid: &str| Datos {
+        uuid: uuid.into(),
+        vivo: true,
+    };
+    let pide = [1, 0, 8, 0, 3, 0, 0, 0];
+    let hilo = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    hilo.block_on(async {
+        let Ok((mut s, r)) = portal.remoto(&de("a"), &pide).await? else {
+            return Err("No ha contestado.".into());
+        };
+        assert_eq!((r.len(), r[5]), (11, 0xd0));
+        espera(1).await;
+        // Lo ya conectado sigue aunque el paso se haya quitado.
+        s.write_all(b"hola").await?;
+        let mut d = [0; 4];
+        timeout(SALUDO, s.read_exact(&mut d)).await??;
+        assert_eq!(&d, b"hola");
+        let codigo = async |u| -> Result<Option<u16>, Error> {
+            let r = portal.remoto(&de(u), &pide).await?;
+            Ok(r.err().map(|r| r.status().as_u16()))
+        };
+        assert_eq!(codigo("a").await?, Some(409));
+        espera(2).await;
+        // Nadie escucha ya en la máquina.
+        assert_eq!(codigo("a").await?, Some(409));
+        espera(3).await;
+        assert_eq!(codigo("nada").await?, Some(409));
+        assert_eq!(codigo("c").await?, Some(504));
+        assert_eq!(f.diario("monitor").len(), 6);
+        Ok::<_, Error>(())
+    })?;
+    maquina.join().map_err(|_| "La máquina ha fallado.")??;
+    Ok(())
 }

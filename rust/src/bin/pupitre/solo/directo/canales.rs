@@ -4,7 +4,6 @@ use super::*;
 use enchufe::{Enchufe, aceptar, clave};
 use hyper::upgrade;
 use pupitre::emision::{Mensaje, Paso};
-use std::{io, os::fd::OwnedFd};
 use tokio::time::{Instant as Hora, timeout_at};
 use tokio_tungstenite::tungstenite::Message;
 
@@ -40,39 +39,6 @@ struct Vista {
     uuid: String,
     publica: bool,
     _plaza: Option<Plaza>,
-}
-
-/// La pantalla de la máquina, o nada si no hay. El motor de pruebas no tiene: vale el enchufe que
-/// alguien haya dejado en la carpeta `pantallas` de la copia. Con libvirt, aquí irá su descriptor.
-fn abrir_pantalla(carpeta: &Path, uuid: &str, tipo: &str) -> io::Result<Option<OwnedFd>> {
-    if uuid.is_empty() || !uuid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
-        return Ok(None);
-    }
-    match std::os::unix::net::UnixStream::connect(carpeta.join(format!("{uuid}{tipo}"))) {
-        Ok(s) => Ok(Some(s.into())),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
-    }
-}
-
-/// Una conexión con la máquina, o por qué no se puede. De la pantalla basta con saber que está; de lo demás se dice qué falta.
-/// `tipo`: vacío para la pantalla normal, o con qué acaba el nombre de las otras.
-pub(super) fn abrir_grafico(
-    carpeta: &Path,
-    uuid: &str,
-    vivo: Option<bool>,
-    tipo: &str,
-) -> io::Result<Result<OwnedFd, &'static str>> {
-    const APAGADO: &str = "El escritorio está apagado.";
-    if vivo == Some(false) {
-        return Ok(Err(APAGADO));
-    }
-    let falta = if vivo.is_none() {
-        APAGADO
-    } else {
-        "Para el escritorio y vuelve a iniciarlo para poder abrirlo así."
-    };
-    Ok(abrir_pantalla(carpeta, uuid, tipo)?.ok_or(falta))
 }
 
 pub(super) fn hora() -> Result<f64, Error> {
@@ -313,7 +279,7 @@ impl Abierta {
     }
 
     async fn emitir(self: Arc<Self>, ws: &mut Enchufe, v: &Vista) -> Result<(), Error> {
-        let (carpeta, uuid) = (self.portal.pantallas.clone(), v.uuid.clone());
+        let (puente, uuid) = (self.portal.puente.clone(), v.uuid.clone());
         // El puntero lo sabe la consola de quien manda.
         let (abiertas, id) = self
             .consultar(|x| Ok((x.portal.estado()?.aula.abiertas.clone(), x.id.clone())))
@@ -325,7 +291,7 @@ impl Abierta {
             .map_err(|_| "Fallo al abrir la emisión.")?
             .ver(
                 &self.id,
-                move || abrir_pantalla(&carpeta, &uuid, ""),
+                move || Ok(puente.grafico(&uuid, None, "")?.ok()),
                 move || abiertas.puntero(&id),
             );
         let mut ultima = Hora::now();

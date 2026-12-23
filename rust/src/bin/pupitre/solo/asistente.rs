@@ -544,6 +544,23 @@ impl Identidad {
 }
 
 impl PortalSolo {
+    /// Con la captura ya hecha: de quién es ese escritorio si aún se puede mirar.
+    pub(super) fn sigue_viendo(
+        &self,
+        huella: &str,
+        id: &str,
+    ) -> Result<Result<i64, Respuesta>, Error> {
+        let e = self.estado()?;
+        let bd = &e.bd.0;
+        let quien = match self.identificar_asistente(bd, huella, segundos()?, false)? {
+            Ok(q) => q,
+            Err(r) => return Ok(Err(r)),
+        };
+        match alcanzar_escritorio(bd, quien.persona(), id, "ver") {
+            Ok((_, _, dueno, ..)) => Ok(Ok(dueno)),
+            Err(f) => negado(f).map(Err),
+        }
+    }
     /// Si a la clave le llega el permiso ya lo ha mirado `con_clave`.
     fn identificar_asistente(
         &self,
@@ -600,6 +617,7 @@ impl PortalSolo {
                     bd,
                     aula,
                     asistente,
+                    motor,
                     ..
                 } = &mut *estado;
                 bd.a_la_vez(|tx| {
@@ -607,7 +625,7 @@ impl PortalSolo {
                         Ok(i) => i,
                         Err(r) => return Ok(r),
                     };
-                    captura(
+                    let r = captura(
                         tx,
                         aula,
                         asistente,
@@ -615,7 +633,12 @@ impl PortalSolo {
                         (&huella, id.llave()),
                         eid,
                         ahora,
-                    )
+                    )?;
+                    if r.status().is_success() && motor.tarda() {
+                        // La máquina contesta después, con la base suelta.
+                        return miniaturas::de_asistente(tx, eid, &huella, metodo == Method::GET);
+                    }
+                    Ok(r)
                 })
             }
             (&Method::GET | &Method::HEAD, ["asistente", "peticiones", n]) => {
@@ -797,7 +820,7 @@ impl PortalSolo {
         };
 
         let cancelado = AtomicBool::new(false);
-        let ejecucion = invitado::abrir(&self.agentes, &prep.uuid).and_then(|canal| {
+        let ejecucion = self.puente.agente(&prep.uuid).and_then(|canal| {
             let mut inv = invitado::Invitado::nuevo(canal, prep.windows, &cancelado);
             inv.ejecutar_orden(GUION, &prep.orden, prep.segundos, prep.root)
         });

@@ -6,10 +6,11 @@ mod kvm;
 mod libvirt;
 mod maquinas;
 mod miniatura;
+mod pasos;
 mod taller;
 /// Lo que usa el portal.
 pub(crate) mod real {
-    pub use super::{kvm::Kvm, taller::ConBase};
+    pub use super::{kvm::Kvm, maquinas::Maquinas, pasos::Falta, taller::ConBase};
 }
 use super::Error;
 use pupitre::plazos::{self, Plazo};
@@ -285,4 +286,4 @@ pub fn consultar(args: Vec<String>) -> Result<(), Error> {
 }
 
 #[cfg(test)]
-mod pruebas;
+pub(crate) mod pruebas;

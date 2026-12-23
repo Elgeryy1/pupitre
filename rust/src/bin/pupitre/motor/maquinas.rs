@@ -4,6 +4,7 @@ use super::{
     Enlace, Error, Finales, Plazos,
     almacen::{Almacen, Flujo, cerrar, escapar, sin_carpeta, vaciar},
     anotar, libvirt as c_libvirt, miniatura,
+    pasos::Pasos,
 };
 use crate::xml::redes::Configuracion;
 use pupitre::foto_vnc::fotografiar;
@@ -74,7 +75,10 @@ pub trait Maquina: Send {
     fn ocupada(&self) -> Res<bool>;
     fn copia_bien(&self) -> Res<bool>;
     fn abortar(&self) -> Res<()>;
-    fn pantalla(&self) -> Res<OwnedFd>;
+    /// La pantalla que ocupa ese sitio entre las que tiene.
+    fn pantalla(&self, indice: u32) -> Res<OwnedFd>;
+    /// Una orden al monitor de QEMU. Vacío si no tiene nada que decir.
+    fn monitor(&self, orden: &str) -> Res<String>;
     /// Imagen de la primera pantalla. El formato lo elige libvirt.
     fn captura(&self) -> Res<Box<dyn Flujo>>;
 }
@@ -254,8 +258,11 @@ impl Maquina for Domain {
     fn abortar(&self) -> Res<()> {
         Ok(c_libvirt::abortar(self)?)
     }
-    fn pantalla(&self) -> Res<OwnedFd> {
-        c_libvirt::pantalla(self, 0)
+    fn pantalla(&self, indice: u32) -> Res<OwnedFd> {
+        c_libvirt::pantalla(self, indice)
+    }
+    fn monitor(&self, orden: &str) -> Res<String> {
+        c_libvirt::monitor(self, orden)
     }
     fn captura(&self) -> Res<Box<dyn Flujo>> {
         let s = Stream::new(&self.connect()?, 0)?;
@@ -326,6 +333,7 @@ pub struct Maquinas {
     pozo: String,
     carpeta: String,
     pub(super) fotos: Plazos,
+    pub(super) pasos: Arc<Pasos>,
 }
 impl Maquinas {
     pub fn nuevas(uri: &str, pozo: &str, carpeta: &str, red: Configuracion) -> Self {
@@ -357,6 +365,7 @@ impl Maquinas {
             pozo: pozo.into(),
             carpeta: carpeta.into(),
             fotos: Plazos::nuevos("El escritorio no manda su imagen. Espera un momento.", 20),
+            pasos: Arc::default(),
         }
     }
     pub fn prefijo(&self) -> &str {
@@ -368,10 +377,10 @@ impl Maquinas {
     pub fn ruta(&self, disco: &str) -> String {
         format!("{}/{disco}", self.carpeta)
     }
-    fn c(&self) -> Res<Arc<dyn Conexion>> {
+    pub(super) fn c(&self) -> Res<Arc<dyn Conexion>> {
         self.enlace.c()
     }
-    fn nuestro(&self, nombre: &str) -> bool {
+    pub(super) fn nuestro(&self, nombre: &str) -> bool {
         nombre
             .strip_prefix(self.prefijo())
             .is_some_and(|r| r.starts_with('-'))
@@ -631,7 +640,7 @@ impl Maquinas {
     }
     /// La primera pantalla, sin contraseña.
     pub fn pantalla(&self, uuid: &str) -> Res<Option<OwnedFd>> {
-        self.propia(uuid)?.map(|d| d.pantalla()).transpose()
+        self.propia(uuid)?.map(|d| d.pantalla(0)).transpose()
     }
     /// La primera pantalla en JPEG, dentro de un cuadrado de `lado`. `None` si está parada.
     pub fn miniatura(&self, uuid: &str, lado: u32) -> Res<Option<Vec<u8>>> {

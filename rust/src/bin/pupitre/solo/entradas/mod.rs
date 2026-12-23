@@ -180,8 +180,8 @@ fn ficha() -> Result<String, Error> {
 }
 
 impl Entradas {
-    pub(super) fn nuevas(datos: &Path) -> Self {
-        let camino = Arc::new(paso::Camino::nuevo(datos));
+    pub(super) fn nuevas(puente: &puente::Puente) -> Self {
+        let camino = Arc::new(paso::Camino(puente.clone()));
         Self {
             tuneles: pupitre::tunel::Tuneles::nuevos(camino.clone()),
             camino,
