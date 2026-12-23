@@ -3,12 +3,12 @@ use super::*;
 use rusqlite::OptionalExtension;
 use std::collections::BTreeMap;
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Proveedor {
     pub(super) tipo: String,
     pub(super) activo: bool,
     pub(super) ajustes: String,
-    nombre: String,
+    pub(super) nombre: String,
 }
 
 pub(super) fn anterior(bd: &Connection, id: &str) -> Result<Option<Proveedor>, Error> {

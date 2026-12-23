@@ -1,4 +1,4 @@
-//! Consulta de prueba del directorio con la cuenta de servicio.
+//! Consulta el directorio con la cuenta de servicio y comprueba contraseñas identificándose como cada persona.
 use super::{
     Respuesta, StatusCode, Value,
     ajustes_correo::{imprimible, servidor},
@@ -298,7 +298,7 @@ fn buscar_con(
     cuenta: &str,
     secreto: &str,
     usuario: &str,
-) -> Result<Option<Value>, Respuesta> {
+) -> Result<Option<(Entrada, Vec<String>)>, Respuesta> {
     let r = c
         .with_timeout(ESPERA)
         .simple_bind(cuenta, secreto)
@@ -335,7 +335,7 @@ fn buscar_con(
         &campos,
         2,
     )?;
-    let [persona] = hay.as_slice() else {
+    let Ok([persona]) = <[Entrada; 1]>::try_from(hay) else {
         return Ok(None);
     };
     if persona.dn.is_empty() {
@@ -351,6 +351,23 @@ fn buscar_con(
                 .map(|entrada| entrada.dn),
         );
     }
+    Ok(Some((persona, grupos)))
+}
+
+fn identidad(
+    cfg: &Value,
+    usuario: &str,
+    (persona, grupos): (Entrada, Vec<String>),
+) -> Result<Value, Respuesta> {
+    let [id, uid, nombre, correo, categoria, grupo] = [
+        "atributo_id",
+        "atributo_usuario",
+        "atributo_nombre",
+        "atributo_correo",
+        "categoria_atributo",
+        "grupo_atributo",
+    ]
+    .map(|clave| texto(cfg, clave));
     let ident = persona.valores(id);
     let [externo] = ident.as_slice() else {
         return Err(sin_identificador(id));
@@ -371,10 +388,10 @@ fn buscar_con(
         .filter(|n| !n.is_empty())
         .map(|n| (n, persona.valores(n)))
         .collect::<BTreeMap<_, _>>();
-    Ok(Some(
+    Ok(
         json!({"externo":externo, "usuario":if uid.is_empty() { usuario } else { &uid },
         "nombre":uno(nombre), "correo":uno(correo), "correo_fiable":true, "grupos":grupos, "atributos":atributos}),
-    ))
+    )
 }
 
 fn sin_identificador(id: &str) -> Respuesta {
@@ -386,11 +403,11 @@ fn sin_identificador(id: &str) -> Respuesta {
     )
 }
 
-pub(super) fn buscar(
+fn consultar(
     cfg: &Value,
     secreto: Option<&str>,
     usuario: &str,
-) -> Result<Option<Value>, Respuesta> {
+) -> Result<Option<(Entrada, Vec<String>)>, Respuesta> {
     if usuario.is_empty()
         || usuario.chars().take(129).count() > 128
         || !usuario.chars().all(imprimible)
@@ -407,4 +424,38 @@ pub(super) fn buscar(
     let res = buscar_con(&mut c, cfg, cuenta, secreto, usuario);
     let _ = c.with_timeout(ESPERA).unbind();
     res
+}
+
+pub(super) fn buscar(
+    cfg: &Value,
+    secreto: Option<&str>,
+    usuario: &str,
+) -> Result<Option<Value>, Respuesta> {
+    consultar(cfg, secreto, usuario)?
+        .map(|hay| identidad(cfg, usuario, hay))
+        .transpose()
+}
+
+/// None si no existe, hay más de una o la contraseña no vale.
+pub(super) fn autenticar(
+    cfg: &Value,
+    secreto: Option<&str>,
+    usuario: &str,
+    clave: &str,
+) -> Result<Option<Value>, Respuesta> {
+    // Con la contraseña vacía casi todos los directorios contestan «correcto» a cualquiera (RFC 4513, 5.1.2).
+    if clave.is_empty() || clave.contains('\0') {
+        return Ok(None);
+    }
+    let Some(hay) = consultar(cfg, secreto, usuario)? else {
+        return Ok(None);
+    };
+    let mut c = conectar(cfg)?;
+    let suya = c.with_timeout(ESPERA).simple_bind(&hay.0.dn, clave);
+    let _ = c.with_timeout(ESPERA).unbind();
+    // Solo vale un «correcto»: una remisión a otro servidor no lo es.
+    if suya.map_err(|_| sin_conexion())?.rc != 0 {
+        return Ok(None);
+    }
+    identidad(cfg, usuario, hay).map(Some)
 }

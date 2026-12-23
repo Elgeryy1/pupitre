@@ -22,7 +22,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     })
 }
 
-enum Fallo {
+pub(super) enum Fallo {
     Aviso(Box<Respuesta>),
     Interno(Error),
 }
@@ -36,17 +36,17 @@ impl From<rusqlite::Error> for Fallo {
         Self::Interno(e.into())
     }
 }
-type Res<T> = Result<T, Fallo>;
-fn no<T>(estado: StatusCode, m: &str) -> Res<T> {
+pub(super) type Res<T> = Result<T, Fallo>;
+pub(super) fn no<T>(estado: StatusCode, m: &str) -> Res<T> {
     Err(Fallo::Aviso(Box::new(error(estado, m))))
 }
-fn conflicto<T>(m: &str) -> Res<T> {
+pub(super) fn conflicto<T>(m: &str) -> Res<T> {
     no(StatusCode::CONFLICT, m)
 }
 fn permitir(cambio: Option<Cambio>) -> Res<()> {
     cambio.map_or(Ok(()), |c| Err(Fallo::Aviso(Box::new(c.respuesta))))
 }
-fn frenar(freno: &freno::Freno, marcas: &[&str]) -> Res<()> {
+pub(super) fn frenar(freno: &freno::Freno, marcas: &[&str]) -> Res<()> {
     match freno.espera(marcas) {
         0 => Ok(()),
         n => no(
@@ -56,7 +56,7 @@ fn frenar(freno: &freno::Freno, marcas: &[&str]) -> Res<()> {
     }
 }
 /// Un aviso revierte todo lo escrito.
-fn escribir(
+pub(super) fn escribir(
     bd: &mut Escritor,
     f: impl FnOnce(&Transaction<'_>) -> Res<Respuesta>,
 ) -> Res<Respuesta> {
@@ -76,12 +76,12 @@ fn escribir(
     }
 }
 
-struct Fila {
-    p: Persona,
+pub(super) struct Fila {
+    pub(super) p: Persona,
     usuario: String,
     nombre: String,
     grupo: String,
-    clave: String,
+    pub(super) clave: String,
     activa: bool,
     mudar: f64,
 }
@@ -113,7 +113,7 @@ fn fila(bd: &Connection, donde: &str, valor: impl rusqlite::ToSql) -> Result<Opt
     Ok(Some(x))
 }
 /// Quien pide, comprobado otra vez en cada paso: la cuenta puede cambiar mientras se calcula la contraseña.
-fn quien(
+pub(super) fn quien(
     portal: &PortalSolo,
     bd: &Connection,
     huella: &str,
@@ -125,6 +125,14 @@ fn quien(
             fila(bd, "id", c.persona.id)?.ok_or_else(|| Fallo::Interno("Falta la persona.".into()))
         }
         Err(r) => Err(Fallo::Aviso(Box::new(r.unwrap_or_else(pendiente)))),
+    }
+}
+
+pub(super) fn contestar(r: Res<Respuesta>) -> Result<Respuesta, Error> {
+    match r {
+        Ok(r) => Ok(r),
+        Err(Fallo::Aviso(r)) => Ok(*r),
+        Err(Fallo::Interno(e)) => Err(e),
     }
 }
 
@@ -141,21 +149,16 @@ impl PortalSolo {
             "anterior" => self.anterior(d, huella, ip),
             _ => self.con_codigo(d, huella, que == "entrada"),
         };
-        match r {
-            Ok(r) => Ok(r),
-            Err(Fallo::Aviso(r)) => Ok(*r),
-            Err(Fallo::Interno(e)) => Err(e),
-        }
+        contestar(r)
     }
 
-    /// Código de una hora, tras demostrar quién se es.
-    fn salida(&self, d: Option<Value>, huella: &str) -> Res<Respuesta> {
-        let (yo, marca, d) = {
+    /// Antes de cambiar cómo se entra en la cuenta, la contraseña otra vez. Quien no la tiene acaba de entrar.
+    pub(super) fn demostrar(&self, d: &Value, huella: &str) -> Res<Fila> {
+        let (yo, marca) = {
             let e = self.estado()?;
             let bd = &e.bd.0;
             let t = entrada::ahora()?;
             let yo = quien(self, bd, huella, t, false)?;
-            let d = datos(d)?;
             let marca = format!("clave:{}", yo.usuario);
             if yo.clave == "externa$$" {
                 let abierta = bd
@@ -173,7 +176,7 @@ impl PortalSolo {
             } else {
                 frenar(&e.freno, &[&marca])?;
             }
-            (yo, marca, d)
+            (yo, marca)
         };
         if yo.clave != "externa$$" {
             let valida = match d["clave"].as_str() {
@@ -187,6 +190,13 @@ impl PortalSolo {
             }
             freno.olvidar(&marca);
         }
+        Ok(yo)
+    }
+
+    /// Código de una hora, tras demostrar quién se es.
+    fn salida(&self, d: Option<Value>, huella: &str) -> Res<Respuesta> {
+        quien(self, &self.estado()?.bd.0, huella, entrada::ahora()?, false)?;
+        let yo = self.demostrar(&datos(d)?, huella)?;
         escribir(&mut self.estado()?.bd, |bd| {
             let t = entrada::ahora()?;
             let vigente = quien(self, bd, huella, t, false)?;
@@ -423,7 +433,7 @@ impl PortalSolo {
     }
 }
 
-fn datos(d: Option<Value>) -> Res<Value> {
+pub(super) fn datos(d: Option<Value>) -> Res<Value> {
     d.map_or_else(|| no(StatusCode::BAD_REQUEST, "Petición no válida."), Ok)
 }
 

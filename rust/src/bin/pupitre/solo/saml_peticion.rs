@@ -1,5 +1,8 @@
-//! Petición de entrada SAML 2.0 para el enlace HTTP-Redirect.
-use super::{Error, Value, http_proveedor};
+//! Mensajes SAML 2.0 que salen del portal por el enlace HTTP-Redirect.
+use super::{
+    Error, Value, http_proveedor,
+    saml_respuesta::{ASERCION, BIEN, PROTOCOLO},
+};
 use base64ct::{Base64, Encoding};
 use chrono::Utc;
 use flate2::{Compression, write::DeflateEncoder};
@@ -12,52 +15,46 @@ use url::{Url, form_urlencoded};
 use x509_cert::{Certificate, der::Decode};
 use xmltree::{Element, Namespace, XMLNode};
 
-const PROTOCOLO: &str = "urn:oasis:names:tc:SAML:2.0:protocol";
-const ASERCION: &str = "urn:oasis:names:tc:SAML:2.0:assertion";
 const POST: &str = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST";
 const NOMBRE: &str = "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified";
+const ENTIDAD: &str = "urn:oasis:names:tc:SAML:2.0:nameid-format:entity";
 const ALGORITMO: &str = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
 
-fn solicitud(destino: &str, vuelta: &str) -> Result<String, Error> {
-    let mut xml = Element::new("AuthnRequest");
-    xml.prefix = Some("samlp".into());
+/// Lo común a todos, y su identificador. Un ID de XML no puede empezar por una cifra.
+fn mensaje(nombre: &str, destino: &str, entidad: &str) -> (Element, String) {
+    let id = format!(
+        "pupitre_{}",
+        base16ct::lower::encode_string(&rand::random::<[u8; 20]>())
+    );
+    let mut xml = elemento("samlp", nombre, &[], "");
     let mut ns = Namespace::empty();
     ns.put("samlp", PROTOCOLO);
     ns.put("saml", ASERCION);
     xml.namespaces = Some(ns);
     xml.attributes.extend([
-        (
-            "ID".into(),
-            format!(
-                "pupitre_{}",
-                base16ct::lower::encode_string(&rand::random::<[u8; 20]>())
-            ),
-        ),
+        ("ID".into(), id.clone()),
         ("Version".into(), "2.0".into()),
         (
             "IssueInstant".into(),
             Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
         ),
         ("Destination".into(), destino.into()),
-        ("AssertionConsumerServiceURL".into(), vuelta.into()),
-        ("ProtocolBinding".into(), POST.into()),
     ]);
-    let mut emisor = Element::new("Issuer");
-    emisor.prefix = Some("saml".into());
-    emisor
-        .children
-        .push(XMLNode::Text(format!("{vuelta}/metadatos")));
-    let mut politica = Element::new("NameIDPolicy");
-    politica.prefix = Some("samlp".into());
-    politica.attributes.insert("Format".into(), NOMBRE.into());
-    politica
-        .attributes
-        .insert("AllowCreate".into(), "true".into());
     xml.children
-        .extend([emisor, politica].map(XMLNode::Element));
-    let mut datos = DeflateEncoder::new(Vec::new(), Compression::default());
-    xml.write(&mut datos)?;
-    Ok(Base64::encode_string(&datos.finish()?))
+        .push(XMLNode::Element(elemento("saml", "Issuer", &[], entidad)));
+    (xml, id)
+}
+
+fn elemento(prefijo: &str, nombre: &str, atributos: &[(&str, &str)], texto: &str) -> Element {
+    let mut e = Element::new(nombre);
+    e.prefix = Some(prefijo.into());
+    for (k, v) in atributos {
+        e.attributes.insert((*k).into(), (*v).into());
+    }
+    if !texto.is_empty() {
+        e.children.push(XMLNode::Text(texto.into()));
+    }
+    e
 }
 
 fn pareja(cert: &str, pem: &str) -> Result<RsaKeyPair, Error> {
@@ -91,50 +88,144 @@ fn firmar(consulta: &str, par: &RsaKeyPair) -> Result<String, Error> {
     Ok(Base64::encode_string(&firma))
 }
 
-pub(super) fn ida(
-    ajustes: &Value,
-    vuelta: &str,
-    estado: &str,
-    secreto: Option<&str>,
-) -> Result<Url, Error> {
-    let cert = ajustes["cert"]
-        .as_str()
-        .ok_or("Falta el certificado del portal para SAML.")?;
-    let par = pareja(cert, secreto.ok_or("Falta la clave del proveedor SAML.")?)?;
-    let destino = ajustes["idp"]["url"]
-        .as_str()
-        .ok_or("Falta la dirección de entrada SAML.")?;
-    http_proveedor::direccion(destino, "La dirección de entrada del proveedor")?;
-    let mut url = Url::parse(destino)?;
-    if url.query_pairs().any(|(k, _)| {
-        matches!(
-            k.as_ref(),
-            "SAMLRequest" | "RelayState" | "SigAlg" | "Signature"
+/// Con qué se presenta y firma el portal ante un proveedor.
+pub(super) struct Portal<'a> {
+    pub ajustes: &'a Value,
+    pub vuelta: &'a str,
+    pub secreto: Option<&'a str>,
+}
+
+impl Portal<'_> {
+    fn pareja(&self) -> Result<RsaKeyPair, Error> {
+        let cert = self.ajustes["cert"]
+            .as_str()
+            .ok_or("Falta el certificado del portal para SAML.")?;
+        pareja(
+            cert,
+            self.secreto.ok_or("Falta la clave del proveedor SAML.")?,
         )
-    }) {
-        return Err("La dirección de entrada incluye campos reservados de SAML.".into());
     }
-    let mut serial = form_urlencoded::Serializer::new(String::new());
-    serial
-        .append_pair("SAMLRequest", &solicitud(destino, vuelta)?)
-        .append_pair("RelayState", estado);
-    let firmada = ajustes["firmar"] == true;
-    if firmada {
-        serial.append_pair("SigAlg", ALGORITMO);
+
+    /// Dirección con el mensaje dentro. Se firma tal como queda escrita.
+    fn enviar(
+        &self,
+        destino: &str,
+        (campo, xml): (&str, &Element),
+        estado: Option<&str>,
+        firmada: bool,
+    ) -> Result<Url, Error> {
+        let par = self.pareja()?;
+        http_proveedor::direccion(destino, "La dirección del proveedor")?;
+        let mut url = Url::parse(destino)?;
+        if url.query_pairs().any(|(k, _)| {
+            matches!(
+                k.as_ref(),
+                "SAMLRequest" | "SAMLResponse" | "RelayState" | "SigAlg" | "Signature"
+            )
+        }) {
+            return Err("La dirección del proveedor incluye campos reservados de SAML.".into());
+        }
+        let mut datos = DeflateEncoder::new(Vec::new(), Compression::default());
+        xml.write(&mut datos)?;
+        let mut serial = form_urlencoded::Serializer::new(String::new());
+        serial.append_pair(campo, &Base64::encode_string(&datos.finish()?));
+        if let Some(estado) = estado {
+            serial.append_pair("RelayState", estado);
+        }
+        if firmada {
+            serial.append_pair("SigAlg", ALGORITMO);
+        }
+        let mut consulta = serial.finish();
+        if firmada {
+            let firma = firmar(&consulta, &par)?;
+            let mut serial = form_urlencoded::Serializer::for_suffix(consulta, 0);
+            serial.append_pair("Signature", &firma);
+            consulta = serial.finish();
+        }
+        let completa = match url.query().filter(|q| !q.is_empty()) {
+            Some(q) => format!("{q}&{consulta}"),
+            None => consulta,
+        };
+        url.set_query(Some(&completa));
+        Ok(url)
     }
-    let mut consulta = serial.finish();
-    if firmada {
-        let firma = firmar(&consulta, &par)?;
-        let mut serial = form_urlencoded::Serializer::for_suffix(consulta, 0);
-        serial.append_pair("Signature", &firma);
-        consulta = serial.finish();
+
+    fn entidad(&self) -> String {
+        format!("{}/metadatos", self.vuelta)
     }
-    let completa = match url.query().filter(|q| !q.is_empty()) {
-        Some(q) => format!("{q}&{consulta}"),
-        None => consulta,
-    };
-    url.set_query(Some(&completa));
-    Ok(url)
+
+    /// La dirección para entrar y el identificador de la petición, al que tendrá que contestar la respuesta.
+    pub(super) fn ida(&self, estado: &str) -> Result<(Url, String), Error> {
+        let destino = self.ajustes["idp"]["url"]
+            .as_str()
+            .ok_or("Falta la dirección de entrada SAML.")?;
+        let (mut xml, id) = mensaje("AuthnRequest", destino, &self.entidad());
+        xml.attributes.extend([
+            ("AssertionConsumerServiceURL".into(), self.vuelta.into()),
+            ("ProtocolBinding".into(), POST.into()),
+        ]);
+        xml.children.push(XMLNode::Element(elemento(
+            "samlp",
+            "NameIDPolicy",
+            &[("Format", NOMBRE), ("AllowCreate", "true")],
+            "",
+        )));
+        let firmada = self.ajustes["firmar"] == true;
+        Ok((
+            self.enviar(destino, ("SAMLRequest", &xml), Some(estado), firmada)?,
+            id,
+        ))
+    }
+
+    fn destino_salida(&self) -> Result<&str, Error> {
+        self.ajustes["idp"]["salida"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "El proveedor no sabe cerrar sesiones.".into())
+    }
+
+    /// La dirección que cierra en el proveedor esa misma sesión. `s` es lo que se guardó al entrar.
+    pub(super) fn salir(&self, s: &Value) -> Result<Url, Error> {
+        let destino = self.destino_salida()?;
+        let (mut xml, _) = mensaje("LogoutRequest", destino, &self.entidad());
+        let campo = |k: &str| s[k].as_str().filter(|v| !v.is_empty());
+        let formato = campo("f");
+        let calificado = formato != Some(ENTIDAD); // con ese formato no pueden ir los otros dos
+        let atributos: Vec<_> = [
+            ("Format", formato.filter(|f| *f != NOMBRE)),
+            ("NameQualifier", campo("q").filter(|_| calificado)),
+            ("SPNameQualifier", campo("s").filter(|_| calificado)),
+        ]
+        .into_iter()
+        .filter_map(|(k, v)| Some((k, v?)))
+        .collect();
+        let nombre = campo("n").ok_or("Falta el nombre de la sesión SAML.")?;
+        xml.children.push(XMLNode::Element(elemento(
+            "saml", "NameID", &atributos, nombre,
+        )));
+        if let Some(i) = campo("i") {
+            let indice = elemento("samlp", "SessionIndex", &[], i);
+            xml.children.push(XMLNode::Element(indice));
+        }
+        self.enviar(destino, ("SAMLRequest", &xml), Some("salir"), true)
+    }
+
+    /// Contesta al proveedor que ya está cerrada la sesión que pidió cerrar.
+    pub(super) fn cerrada(&self, peticion: &str, estado: Option<&str>) -> Result<Url, Error> {
+        let destino = self.destino_salida()?;
+        let (mut xml, _) = mensaje("LogoutResponse", destino, &self.entidad());
+        xml.attributes
+            .insert("InResponseTo".into(), peticion.into());
+        let mut fin = elemento("samlp", "Status", &[], "");
+        fin.children.push(XMLNode::Element(elemento(
+            "samlp",
+            "StatusCode",
+            &[("Value", BIEN)],
+            "",
+        )));
+        xml.children.push(XMLNode::Element(fin));
+        self.enviar(destino, ("SAMLResponse", &xml), estado, true)
+    }
 }
 
 #[test]
@@ -149,7 +240,12 @@ fn peticion_y_firma_redirect() -> Result<(), Error> {
     let mut cfg = serde_json::json!({"idp":{"url":destino},"cert":cert,"firmar":false});
     for firmada in [false, true] {
         cfg["firmar"] = serde_json::json!(firmada);
-        let url = ida(&cfg, vuelta, "prueba", Some(&clave))?;
+        let portal = Portal {
+            ajustes: &cfg,
+            vuelta,
+            secreto: Some(&clave),
+        };
+        let (url, id) = portal.ida("prueba")?;
         let valores = url
             .query_pairs()
             .collect::<std::collections::BTreeMap<_, _>>();
@@ -163,7 +259,8 @@ fn peticion_y_firma_redirect() -> Result<(), Error> {
         assert_eq!(peticion.attributes["AssertionConsumerServiceURL"], vuelta);
         assert_eq!(peticion.attributes["Destination"], destino);
         assert_eq!(peticion.attributes["ProtocolBinding"], POST);
-        assert!(peticion.attributes["ID"].starts_with("pupitre_"));
+        assert!(id.starts_with("pupitre_"));
+        assert_eq!(peticion.attributes["ID"], id);
         assert_eq!(
             peticion.get_child("Issuer").unwrap().get_text().unwrap(),
             format!("{vuelta}/metadatos")

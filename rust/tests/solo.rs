@@ -402,3 +402,38 @@ fn reparto_y_recogida() -> std::io::Result<()> {
 fn partes_del_estado() -> std::io::Result<()> {
     probar("tests/estado_partes.py")
 }
+
+#[test]
+fn acceso_entrar_oidc() -> std::io::Result<()> {
+    probar("tests/entrar_oidc.py")
+}
+
+#[test]
+fn acceso_entrar_saml() -> std::io::Result<()> {
+    probar("tests/entrar_saml.py")
+}
+
+#[test]
+fn acceso_ataques_saml() -> std::io::Result<()> {
+    probar("tests/ataques_saml.py")
+}
+
+#[test]
+fn acceso_salir_saml() -> std::io::Result<()> {
+    probar("tests/salir_saml.py")
+}
+
+#[test]
+fn acceso_entrar_ldap() -> std::io::Result<()> {
+    probar("tests/entrar_ldap.py")
+}
+
+#[test]
+fn acceso_variantes_firma() -> std::io::Result<()> {
+    probar("tests/variantes_firma.py")
+}
+
+#[test]
+fn acceso_carreras_externas() -> std::io::Result<()> {
+    probar("tests/carreras_externas.py")
+}

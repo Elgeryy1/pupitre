@@ -1,6 +1,11 @@
-//! Descarga de documentos públicos de un proveedor de acceso.
+//! Consultas web a un proveedor de acceso, sin redirecciones ni intermediarios y con tope de tiempo y tamaño.
 use super::{Respuesta, StatusCode, ajustes_correo::imprimible, error};
-use reqwest::{Certificate, blocking::Client, redirect::Policy};
+use reqwest::{
+    Certificate,
+    blocking::Client,
+    header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderValue},
+    redirect::Policy,
+};
 use std::{
     io::Read,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
@@ -52,7 +57,14 @@ pub(super) fn direccion(valor: &str, que: &str) -> Result<(), String> {
     analizar(valor, que).map(|_| ())
 }
 
-fn descargar(valor: &str, ca: &str) -> Result<String, &'static str> {
+/// Lo que acompaña a una consulta. Con formulario, es POST. No se escribe en ningún registro.
+#[derive(Default)]
+pub(super) struct Envio {
+    pub formulario: Option<String>,
+    pub autorizacion: Option<String>,
+}
+
+fn descargar(valor: &str, ca: &str, envio: &Envio) -> Result<String, &'static str> {
     let url = analizar(valor, "La dirección").map_err(|_| SIN_CONEXION)?;
     let mut cliente = Client::builder().no_proxy().redirect(Policy::none());
     if url.scheme() == "https" && !ca.is_empty() {
@@ -74,13 +86,21 @@ fn descargar(valor: &str, ca: &str) -> Result<String, &'static str> {
             ],
         );
     }
-    let res = cliente
-        .build()
-        .map_err(|_| SIN_CONEXION)?
-        .get(url)
-        .timeout(PLAZO)
-        .send()
-        .map_err(|_| SIN_CONEXION)?;
+    let cliente = cliente.build().map_err(|_| SIN_CONEXION)?;
+    let mut peticion = match &envio.formulario {
+        Some(datos) => cliente
+            .post(url)
+            .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(ACCEPT, "application/json")
+            .body(datos.clone()),
+        None => cliente.get(url),
+    };
+    if let Some(valor) = &envio.autorizacion {
+        let mut valor = HeaderValue::from_str(valor).map_err(|_| MALA_RESPUESTA)?;
+        valor.set_sensitive(true);
+        peticion = peticion.header(AUTHORIZATION, valor);
+    }
+    let res = peticion.timeout(PLAZO).send().map_err(|_| SIN_CONEXION)?;
     if res.status() != StatusCode::OK || res.content_length().is_some_and(|n| n > TOPE) {
         return Err(MALA_RESPUESTA);
     }
@@ -96,5 +116,9 @@ fn descargar(valor: &str, ca: &str) -> Result<String, &'static str> {
 
 // El guardado del proveedor invoca esta descarga dentro de spawn_blocking.
 pub(super) fn bajar(url: &str, ca: &str) -> Result<String, Respuesta> {
-    descargar(url, ca).map_err(|mensaje| error(StatusCode::BAD_GATEWAY, mensaje))
+    pedir(url, ca, &Envio::default())
+}
+
+pub(super) fn pedir(url: &str, ca: &str, envio: &Envio) -> Result<String, Respuesta> {
+    descargar(url, ca, envio).map_err(|mensaje| error(StatusCode::BAD_GATEWAY, mensaje))
 }

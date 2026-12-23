@@ -72,7 +72,7 @@ pub(super) fn volver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     c.bd.execute("INSERT INTO registro(cuando,quien,que,persona,rol,categoria)
         SELECT ?,a.usuario,'Deja de ver el portal como '||p.usuario,a.id,a.rol,a.categoria FROM personas a JOIN personas p ON p.id=? WHERE a.id=?",params![c.ahora,c.persona.id,id])?;
     // El disparador cierra también la sesión original. Nunca se reutiliza su ficha.
-    let salida = cerrar(c.bd, c.huella)?;
+    let salida = cerrar(c.bd, c.huella, None)?;
     match fin.filter(|t| *t > c.ahora) {
         Some(fin) => Ok(abrir(c, id, fin, false)?.1),
         None => Ok(Cambio {

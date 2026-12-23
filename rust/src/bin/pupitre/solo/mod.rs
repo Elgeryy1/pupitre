@@ -12,6 +12,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 mod acceso;
+mod acceso_externo;
 mod ajustes_correo;
 mod ajustes_entradas;
 mod alta_plantilla;
@@ -25,6 +26,7 @@ mod binario;
 mod bloque;
 mod cambiar_correo;
 mod claves;
+mod claves_firma;
 mod compartir_entradas;
 mod config_proveedor;
 mod configuracion_acceso;
@@ -49,6 +51,7 @@ mod espacio;
 mod estado_partes;
 mod estado_portal;
 mod examen;
+mod fichas_acceso;
 mod fichas_entradas;
 mod freno;
 mod grupos;
@@ -69,7 +72,9 @@ mod miniaturas;
 pub mod motor;
 mod mudanzas;
 mod obligar_correo;
+mod oidc_canje;
 mod oidc_descubrir;
+mod oidc_ficha;
 mod orden_grupo;
 mod papelera;
 mod personas;
@@ -78,6 +83,7 @@ mod plazos_correo;
 mod portadas;
 mod preparar_clase;
 mod probar_proveedor;
+mod reconocer;
 mod recuperar_clave;
 mod recursos;
 mod redes;
@@ -87,6 +93,8 @@ mod reservas;
 mod retirar_categoria;
 mod saml_metadatos;
 mod saml_peticion;
+mod saml_respuesta;
+mod saml_salida;
 mod secretos;
 mod servidor;
 mod suplencias;
@@ -94,6 +102,7 @@ mod tareas;
 mod temporales;
 mod uso;
 mod visores;
+mod xml_firma;
 use equipo::apagado::Equipos;
 use motor::{Motor, Simulado};
 
@@ -122,6 +131,9 @@ pub(super) struct PortalSolo {
     preparando_saml: Mutex<()>,
     oidc_probados: Mutex<probar_proveedor::OidcProbados>,
     pruebas_ldap: tokio::sync::Semaphore,
+    oidc_vivos: Mutex<oidc_canje::OidcVivos>,
+    turno_ldap: tokio::sync::Semaphore,
+    externos: Arc<tokio::sync::Semaphore>,
     ultimo_fallo_correo: std::sync::atomic::AtomicU64,
     intentos: Arc<freno::Intentos>,
     revisar: Arc<tokio::sync::Notify>,
@@ -131,6 +143,20 @@ pub(super) struct PortalSolo {
     copias: copias::Copias,
     agentes: std::path::PathBuf,
     repartir: Arc<tokio::sync::Notify>,
+}
+
+/// Lo que ocupa una petición mientras se calculan contraseñas.
+struct Turno {
+    _plaza: tokio::sync::OwnedSemaphorePermit,
+    _intento: Option<freno::Reserva>,
+    cifrado: Option<tokio::sync::OwnedSemaphorePermit>,
+}
+
+impl Turno {
+    /// Quien pasa a esperar a la red deja sitio a las contraseñas de los demás.
+    fn soltar_cifrado(&mut self) {
+        self.cifrado = None;
+    }
 }
 
 /// Quién hace la petición y qué pide.
@@ -317,19 +343,14 @@ fn mismo_origen(r: &Peticion, seguro: bool) -> bool {
     cab("origin") == Some(format!("{esquema}://{host}").as_str())
 }
 
-fn cerrar(bd: &Connection, huella: &str) -> Result<Respuesta, Error> {
-    if !huella.is_empty() {
-        let externa: bool = bd.query_row(
-            "SELECT EXISTS(SELECT 1 FROM plazos WHERE huella=? AND salida IS NOT NULL)",
-            [huella],
-            |r| r.get(0),
-        )?;
-        if externa {
-            return Ok(pendiente());
-        }
-        bd.execute("DELETE FROM sesiones WHERE huella=?", [huella])?;
+/// `ir`: adónde llevar el navegador para salir también del proveedor de acceso.
+fn cerrar(bd: &Connection, huella: &str, ir: Option<String>) -> Result<Respuesta, Error> {
+    bd.execute("DELETE FROM sesiones WHERE huella=?", [huella])?;
+    let mut dato = json!({"ok":true});
+    if let Some(url) = ir {
+        dato["ir"] = json!(url);
     }
-    let mut res = sesion::json_respuesta(StatusCode::OK, json!({"ok":true}));
+    let mut res = sesion::json_respuesta(StatusCode::OK, dato);
     res.headers_mut().insert(
         header::SET_COOKIE,
         HeaderValue::from_static(
@@ -575,6 +596,9 @@ impl PortalSolo {
             preparando_saml: Mutex::new(()),
             oidc_probados: Default::default(),
             pruebas_ldap: tokio::sync::Semaphore::new(4),
+            oidc_vivos: Default::default(),
+            turno_ldap: tokio::sync::Semaphore::new(4),
+            externos: Arc::new(tokio::sync::Semaphore::new(16)),
             ultimo_fallo_correo: Default::default(),
             cifrado: Arc::new(tokio::sync::Semaphore::new(2)),
             cola: Arc::new(tokio::sync::Semaphore::new(80)),
@@ -712,6 +736,9 @@ impl PortalSolo {
                 .leer_api(uri, metodo, ficha.to_owned(), ip, seguro, raiz)
                 .await;
         }
+        if let Some(paso) = acceso_externo::paso(&metodo, &camino) {
+            return self.externo(r, paso, ip, seguro).await;
+        }
         let estado_web = lectura && api == "estado";
         let consulta = if lectura {
             sesion::consultas::ruta(&uri)
@@ -778,7 +805,16 @@ impl PortalSolo {
                     "salida" | "mirar" | "entrada" | "anterior"
                 ]
             );
+        let vincular = match (&metodo, camino.as_slice()) {
+            (&Method::POST, ["acceso", "vincular", id]) if !id.is_empty() => Some(
+                percent_encoding::percent_decode_str(id)
+                    .decode_utf8_lossy()
+                    .into_owned(),
+            ),
+            _ => None,
+        };
         let confirmar = mudanza
+            || vincular.is_some()
             || metodo == Method::POST
                 && matches!(
                     api,
@@ -905,13 +941,17 @@ impl PortalSolo {
             let Ok(permiso) = self.cifrado.clone().acquire_owned().await else {
                 return ocupado();
             };
-            Some((plaza, intento, permiso))
+            Some(Turno {
+                _plaza: plaza,
+                _intento: intento,
+                cifrado: Some(permiso),
+            })
         } else {
             None
         };
         let portal = self.clone();
         let resultado = tokio::task::spawn_blocking(move || -> Result<Respuesta, Error> {
-            let _turno = turno;
+            let mut turno = turno;
             if let Some(id) = metadatos {
                 return saml_metadatos::ver(&portal.estado()?.bd.0, &id);
             }
@@ -941,8 +981,11 @@ impl PortalSolo {
             {
                 return portal.enlace_directo(orden, datos);
             }
+            if let (Some(id), Some(turno)) = (vincular, &mut turno) {
+                return portal.vincular(&id, datos, &huella, turno);
+            }
             if let Some(h) = cabeceras {
-                return portal.identificacion(uri.path(), &h, &huella, datos, ip, raiz);
+                return portal.identificacion(uri.path(), &h, &huella, datos, ip, (raiz, turno));
             }
             if let Some(o) = copias {
                 return portal.atender_copias(o, &huella, datos); // usa carpetas que pueden tardar: no retiene la base
@@ -1088,6 +1131,77 @@ impl PortalSolo {
             let Estado { bd, aula, .. } = &mut *estado;
             let _ = aula.retirar_paradas(&bd.0);
             Ok(r)
+        })
+        .await;
+        match resultado {
+            Ok(Ok(r)) => r,
+            _ => averia(),
+        }
+    }
+
+    /// Pasos de la entrada con un proveedor de fuera. Contestan al navegador con otra dirección, no con datos.
+    async fn externo(
+        self: &Arc<Self>,
+        r: Peticion,
+        paso: acceso_externo::Paso,
+        ip: std::net::IpAddr,
+        seguro: bool,
+    ) -> Respuesta {
+        if r.headers().contains_key(header::UPGRADE)
+            || r.headers().contains_key(header::AUTHORIZATION)
+        {
+            return pendiente();
+        }
+        // La respuesta SAML es lo único que llega de otra web: la protegen la firma y la petición de un solo uso.
+        let formulario = matches!(paso, acceso_externo::Paso::Respuesta(_));
+        if !formulario && !origen(&r, seguro) {
+            return error(StatusCode::FORBIDDEN, "Origen no permitido.");
+        }
+        let cabeceras = r.headers().clone();
+        let mut llega = acceso_externo::Llega {
+            consulta: r.uri().query().unwrap_or_default().to_owned(),
+            formulario: Vec::new(),
+            sesion: sesion::ficha(&cabeceras)
+                .map(sesion::sha256)
+                .unwrap_or_default(),
+            ip: ip.to_string(),
+            cabeceras,
+        };
+        let con_campos = llega
+            .cabeceras
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(';').next())
+            .is_some_and(|s| {
+                s.trim()
+                    .eq_ignore_ascii_case("application/x-www-form-urlencoded")
+            });
+        if formulario && con_campos {
+            let cuerpo = http_body_util::Limited::new(r.into_body(), 256 * 1024);
+            match tokio::time::timeout(Duration::from_secs(30), cuerpo.collect()).await {
+                Ok(Ok(b)) => llega.formulario = b.to_bytes().to_vec(),
+                Ok(Err(_)) => {
+                    return error(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        "La petición es demasiado grande.",
+                    );
+                }
+                Err(_) => {
+                    return error(
+                        StatusCode::REQUEST_TIMEOUT,
+                        "La petición ha tardado demasiado.",
+                    );
+                }
+            }
+        }
+        // Con tope: un proveedor lento no debe ocupar todos los hilos.
+        let Ok(turno) = self.externos.clone().acquire_owned().await else {
+            return averia();
+        };
+        let portal = self.clone();
+        let resultado = tokio::task::spawn_blocking(move || {
+            let _turno = turno;
+            portal.atender_externo(&paso, &llega)
         })
         .await;
         match resultado {

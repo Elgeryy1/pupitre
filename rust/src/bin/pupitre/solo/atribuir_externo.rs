@@ -1,7 +1,10 @@
 //! Calcula la cuenta que correspondería a una identidad externa.
-use super::{Connection, Error, Rol, Value, editar, json};
+use super::{
+    Connection, Error, Rol, Value, editar, grupos::existente, json, sesion::consultas::nombres,
+};
 use caseless::default_case_fold_str;
 use fancy_regex::{Regex, RegexBuilder};
+use pupitre::csvs::llano;
 use std::{borrow::Cow, collections::HashSet};
 use unicode_general_category::{GeneralCategory::*, get_general_category};
 
@@ -197,17 +200,41 @@ fn limpiar_grupo(nombre: &str) -> String {
         .to_owned()
 }
 
+/// La cuenta que le toca a una identidad. `docencia` son los grupos en los que da clase.
+pub(super) struct Reparto {
+    pub categoria: String,
+    pub grupo: String,
+    pub rol: Rol,
+    pub docencia: Vec<String>,
+}
+
 pub(super) fn atribuir(
     bd: &Connection,
     cfg: &Value,
     ident: &Value,
 ) -> Result<Option<Value>, Error> {
-    if let Some(dominios) = cfg["dominios"].as_array().filter(|d| !d.is_empty()) {
-        let correo = ident["correo"].as_str().unwrap_or_default();
-        let dominio = correo.rsplit('@').next().unwrap_or_default().to_lowercase();
-        if ident["correo_fiable"] != true || !dominios.iter().any(|d| d == &dominio) {
-            return Ok(None);
-        }
+    Ok(repartir(bd, cfg, ident)?
+        .map(|r| json!({"categoria":r.categoria, "grupo":r.grupo, "rol":r.rol.nombre()})))
+}
+
+/// Si el proveedor solo admite unos dominios, el correo tiene que ser de uno de ellos y de fiar.
+pub(super) fn dominio(cfg: &Value, ident: &Value) -> bool {
+    let Some(dominios) = cfg["dominios"].as_array().filter(|d| !d.is_empty()) else {
+        return true;
+    };
+    let correo = ident["correo"].as_str().unwrap_or_default();
+    let dominio = correo.rsplit('@').next().unwrap_or_default().to_lowercase();
+    ident["correo_fiable"] == true && dominios.iter().any(|d| d == &dominio)
+}
+
+/// None si no le toca nada: es mejor no entrar que entrar de más.
+pub(super) fn repartir(
+    bd: &Connection,
+    cfg: &Value,
+    ident: &Value,
+) -> Result<Option<Reparto>, Error> {
+    if !dominio(cfg, ident) {
+        return Ok(None);
     }
     let Some(categoria) = categoria(bd, cfg, ident)? else {
         return Ok(None);
@@ -235,21 +262,35 @@ pub(super) fn atribuir(
         },
         None => Vec::new(),
     };
-    let grupo = grupos
+    // «1A» y «1a» son el mismo grupo: queda el primero.
+    let mut vistos = HashSet::new();
+    let grupos: Vec<_> = grupos
         .iter()
         .map(Cow::as_ref)
         .chain(reglas.iter().filter_map(|r| r["grupo"].as_str()))
         .map(limpiar_grupo)
-        .find(|g| !g.is_empty())
-        .map_or_else(|| cfg["grupo"].clone(), Value::String);
-    let existentes = bd
-        .prepare("SELECT DISTINCT grupo FROM personas WHERE categoria=? AND grupo<>''")?
-        .query_map([&categoria], |r| r.get(0))?
-        .collect::<rusqlite::Result<Vec<String>>>()?;
-    let Ok(grupo) = editar::grupo(&grupo, true, &existentes) else {
+        .filter(|g| !g.is_empty() && vistos.insert(llano(g)))
+        .collect();
+    let existentes = nombres(bd, &categoria)?;
+    let elegido = grupos
+        .first()
+        .map_or_else(|| cfg["grupo"].clone(), |g| Value::String(g.clone()));
+    let Ok(grupo) = editar::grupo(&elegido, true, &existentes) else {
         return Ok(None);
     };
-    Ok(Some(
-        json!({"categoria":categoria, "grupo":grupo, "rol":rol_elegido.min(tope).nombre()}),
-    ))
+    let rol = rol_elegido.min(tope);
+    let docencia = if rol == Rol::Docente {
+        grupos
+            .into_iter()
+            .map(|g| existente(&existentes, g))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Ok(Some(Reparto {
+        categoria,
+        grupo,
+        rol,
+        docencia,
+    }))
 }

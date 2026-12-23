@@ -158,6 +158,7 @@ impl PortalSolo {
         anterior: &str,
         ip: &str,
         galleta: &str,
+        turno: &mut Option<Turno>,
     ) -> Result<Respuesta, Error> {
         let u = usuario(d);
         let clave = d["clave"]
@@ -222,21 +223,45 @@ impl PortalSolo {
             )
             .optional()?;
         let externos = ajuste(bd, "solo_externos")? == true;
-        let Some((id, activa, rol, cat)) =
-            persona.filter(|p| valida && (!externos || p.2 == "admin"))
-        else {
-            e.freno.fallo(&[&local, &total, &red, &suyos]);
-            if let Some((_, k)) = equipo {
-                e.freno.fallo(&[&k]);
+        // Con la contraseña bien, o el directorio caído, también cuenta, pero no frena a toda el aula.
+        let mia = [&local, &total];
+        let suya = equipo.as_ref().map(|(_, k)| k);
+        let (id, rol, cat) = match persona.filter(|_| valida) {
+            Some((_, false, ..)) => {
+                e.freno.fallo(&marcas(&mia, suya));
+                return Ok(desactivada());
             }
-            return Ok(incorrecta());
+            Some((id, _, rol, cat)) if !externos || rol == "admin" => (id, rol, cat),
+            _ => {
+                drop(e);
+                if let Some(t) = turno {
+                    t.soltar_cifrado(); // lo que falta es esperar al directorio
+                }
+                let hay = self.identificar_ldap(&u, clave)?;
+                let mut e = self.estado()?;
+                let (v, ident) = match hay {
+                    Ok(Some(x)) => x,
+                    Ok(None) => {
+                        e.freno
+                            .fallo(&marcas(&[&local, &total, &red, &suyos], suya));
+                        return Ok(incorrecta());
+                    }
+                    Err(r) => {
+                        e.freno.fallo(&marcas(&mia, suya));
+                        return Ok(r);
+                    }
+                };
+                // Lo apuntado al negar la entrada se conserva: todo sale por Ok.
+                let (acierto, res) =
+                    e.bd.a_la_vez(|bd| con_directorio(bd, &v, &ident, anterior, ip))?;
+                if acierto {
+                    e.freno.acierto(&claves[..2], &suyos, &red);
+                } else {
+                    e.freno.fallo(&marcas(&mia, suya));
+                }
+                return Ok(res);
+            }
         };
-        if !activa {
-            return Ok(error(
-                StatusCode::UNAUTHORIZED,
-                "Tu cuenta está desactivada. Pregunta a tu docente o a quien gestiona las cuentas.",
-            ));
-        }
         e.freno.acierto(&claves[..2], &suyos, &red);
         e.bd.a_la_vez(|bd|{
             if rol!="admin" && let Some(m)=sesion::mantenimiento(bd,&cat)? {
@@ -249,6 +274,60 @@ impl PortalSolo {
             abrir(bd,id,anterior,ip,t,Motivo::Entrar)
         })
     }
+}
+
+fn marcas<'a>(l: &[&'a String], equipo: Option<&'a String>) -> Vec<&'a str> {
+    l.iter()
+        .copied()
+        .chain(equipo)
+        .map(String::as_str)
+        .collect()
+}
+
+fn desactivada() -> Respuesta {
+    error(
+        StatusCode::UNAUTHORIZED,
+        "Tu cuenta está desactivada. Pregunta a tu docente o a quien gestiona las cuentas.",
+    )
+}
+
+/// Alguien a quien ha reconocido un directorio. Dice también si cuenta como acierto.
+fn con_directorio(
+    bd: &Connection,
+    v: &reconocer::Externo,
+    ident: &Value,
+    anterior: &str,
+    ip: &str,
+) -> Result<(bool, Respuesta), Error> {
+    if !v.sigue(bd)? {
+        return Ok((
+            false,
+            error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "No se puede consultar el directorio del centro. Inténtalo dentro de un momento.",
+            ),
+        ));
+    }
+    let t = ahora()?;
+    let cuenta = match reconocer::reconocer(bd, v, ident, t)? {
+        Ok(Some(c)) if !c.activa => return Ok((false, desactivada())),
+        Ok(Some(c)) => c,
+        Ok(None) => {
+            return Ok((
+                false,
+                error(
+                    StatusCode::FORBIDDEN,
+                    "Tu contraseña es correcta, pero aún no tienes cuenta aquí. Pídela a administración.",
+                ),
+            ));
+        }
+        Err(r) => return Ok((false, r)),
+    };
+    if let Some(m) = cuenta.bloqueo(bd)? {
+        return Ok((true, error(StatusCode::SERVICE_UNAVAILABLE, &m)));
+    }
+    let motivo = Motivo::Directorio(v.id.clone());
+    Ok((true, abrir(bd, cuenta.persona.id, anterior, ip, t, motivo)?))
 }
 
 fn firma(sello: &str, id: i64) -> String {
@@ -291,6 +370,14 @@ pub(super) fn plazos(bd: &Connection) -> Result<(u64, u64), Error> {
 pub(super) enum Motivo {
     Configurar,
     Entrar,
+    /// Con un directorio, que además queda como proveedor de la sesión.
+    Directorio(String),
+    /// Con otra web. En `salida`, lo que hace falta para cerrar allí la misma sesión.
+    Web {
+        proveedor: String,
+        nombre: String,
+        salida: Option<String>,
+    },
     Clave,
     Registro(String),
 }
@@ -315,9 +402,17 @@ pub(super) fn abrir(
     let marca = sesion::sha256(&format!("marca:{ficha}"));
     let mensaje = match &motivo {
         Motivo::Configurar => "Configura el portal",
-        Motivo::Entrar => "Entra",
+        Motivo::Entrar | Motivo::Directorio(_) => "Entra",
+        Motivo::Web { nombre, .. } => &format!("Entra con {nombre}"),
         Motivo::Clave => "Cambia su contraseña",
         Motivo::Registro(m) => m,
+    };
+    let (proveedor, salida) = match &motivo {
+        Motivo::Directorio(p) => (Some(p), None),
+        Motivo::Web {
+            proveedor, salida, ..
+        } => (Some(proveedor), salida.as_ref()),
+        _ => (None, None),
     };
     apuntar(bd, id, t, mensaje)?;
     bd.execute(
@@ -329,8 +424,8 @@ pub(super) fn abrir(
         params![h, id, t + duracion.min(inactiva) as f64],
     )?;
     bd.execute(
-        "INSERT INTO plazos(huella,fin,abierta) VALUES(?,?,?)",
-        params![h, t + duracion as f64, t],
+        "INSERT INTO plazos(huella,fin,abierta,proveedor,salida) VALUES(?,?,?,?,?)",
+        params![h, t + duracion as f64, t, proveedor, salida],
     )?;
     bd.execute(
         "UPDATE accesos SET direccion=? WHERE huella=?",
@@ -343,9 +438,13 @@ pub(super) fn abrir(
             params![t, id, ajuste(bd, "correo_obligatorio")?.to_string()],
         )?;
     }
-    let mut res = sesion::json_respuesta(StatusCode::OK, json!({"ok":true,"marca":&marca[..24]}));
+    let mut res = if matches!(motivo, Motivo::Web { .. }) {
+        fichas_acceso::salta("/")?
+    } else {
+        sesion::json_respuesta(StatusCode::OK, json!({"ok":true,"marca":&marca[..24]}))
+    };
     galleta(&mut res, &ficha, duracion)?;
-    if matches!(motivo, Motivo::Entrar) {
+    if matches!(motivo, Motivo::Entrar | Motivo::Directorio(_)) {
         let sello = match ajuste(bd, "sello_equipos")?
             .as_str()
             .filter(|s| !s.is_empty())
@@ -451,7 +550,7 @@ impl PortalSolo {
         huella: &str,
         datos: Option<Value>,
         ip: std::net::IpAddr,
-        raiz: bool,
+        (raiz, mut turno): (bool, Option<Turno>),
     ) -> Result<Respuesta, Error> {
         match ruta {
             "/api/acceso/entrada" => return sesion::consultas::entrada(&self.estado()?.bd.0, raiz),
@@ -466,7 +565,15 @@ impl PortalSolo {
             r if r.starts_with("/api/acceso/mudanza/") => {
                 return self.mudar(&r[20..], datos, huella, &ip.to_string());
             }
-            "/api/salir" => return self.estado()?.bd.a_la_vez(|bd| cerrar(bd, huella)),
+            "/api/salir" => {
+                return self.estado()?.bd.a_la_vez(|bd| {
+                    let ir = self.salida_de(bd, huella).unwrap_or_else(|_| {
+                        eprintln!("No se ha podido preparar la salida del proveedor de acceso.");
+                        None
+                    });
+                    cerrar(bd, huella, ir)
+                });
+            }
             _ => {}
         }
         if let Some(que @ ("salida" | "mirar" | "entrada" | "anterior")) =
@@ -488,7 +595,7 @@ impl PortalSolo {
                     .filter_map(|v| v.trim().strip_prefix("vdi_equipo="))
                     .next_back()
                     .unwrap_or("");
-                self.entrar(&d, huella, &ip.to_string(), equipo)
+                self.entrar(&d, huella, &ip.to_string(), equipo, &mut turno)
             }
             "/api/configurar" => self.configurar(&d, huella, &ip.to_string()),
             "/api/acceso/claves" => self.clave_api(&d, huella),

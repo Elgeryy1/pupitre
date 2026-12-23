@@ -148,7 +148,7 @@ pub(super) fn cantidad(bd: &Connection, p: &Persona, d: &Value) -> Result<usize,
     p.nuevas(bd, &p.alumnos(bd)?)
 }
 
-fn usuario(bd: &Connection, nombre: &str) -> Result<String, Error> {
+pub(super) fn usuario(bd: &Connection, nombre: &str) -> Result<String, Error> {
     let plano: String = nombre.nfkd().filter(char::is_ascii).collect();
     let mut base = plano
         .to_ascii_lowercase()
@@ -159,7 +159,11 @@ fn usuario(bd: &Connection, nombre: &str) -> Result<String, Error> {
         .join(".");
     base.truncate(26);
     let base = base.trim_matches('.');
-    let base = if base.len() < 2 { "alumno" } else { base };
+    libre(bd, if base.len() < 2 { "alumno" } else { base })
+}
+
+/// Ese usuario, o con un número detrás si ya lo tiene alguien.
+pub(super) fn libre(bd: &Connection, base: &str) -> Result<String, Error> {
     let mut existe = bd.prepare("SELECT 1 FROM personas WHERE usuario=?")?;
     let mut candidato = base.to_owned();
     let mut n = 1;

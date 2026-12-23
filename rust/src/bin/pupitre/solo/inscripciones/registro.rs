@@ -8,8 +8,19 @@ struct Alta {
     rol: Rol,
     categoria: String,
     autor: String,
-    usuario: String,
-    nombre: String,
+    quien: Alguien,
+}
+
+enum Alguien {
+    Local {
+        usuario: String,
+        nombre: String,
+    },
+    /// Ya identificado por un proveedor. `ficha` es la que se gasta al crear la cuenta.
+    Externo {
+        ficha: String,
+        alta: Value,
+    },
 }
 
 fn gastada() -> Respuesta {
@@ -77,7 +88,17 @@ fn comprobar(
                 .prepare("SELECT 1 FROM proveedores WHERE id=? AND activo=1")?
                 .exists([alta["prov"].as_str().unwrap_or_default()])?
             {
-                return Ok(Err(pendiente()));
+                return Ok(Ok(Alta {
+                    clave: x["clave"].as_i64().ok_or("Clave no válida.")?,
+                    autor: campo("autor")?,
+                    grupo,
+                    rol,
+                    categoria,
+                    quien: Alguien::Externo {
+                        ficha: huella,
+                        alta,
+                    },
+                }));
             }
             bd.execute("DELETE FROM fichas WHERE huella=?", [huella])?;
         }
@@ -120,8 +141,7 @@ fn comprobar(
         grupo,
         rol,
         categoria,
-        usuario,
-        nombre,
+        quien: Alguien::Local { usuario, nombre },
     }))
 }
 
@@ -171,7 +191,12 @@ impl PortalSolo {
                 return Ok(r);
             }
         }
-        let guardada = claves::cifrar(d["nueva"].as_str().ok_or("Falta la contraseña.")?)?;
+        let guardada = if d["externo"] == true {
+            None // no tendrá contraseña propia
+        } else {
+            let nueva = d["nueva"].as_str().ok_or("Falta la contraseña.")?;
+            Some(claves::cifrar(nueva)?)
+        };
         self.estado()?.bd.a_la_vez(|bd| {
             let t = entrada::ahora()?;
             // Mientras se cifraba, otra persona puede haber gastado el último uso o el usuario.
@@ -186,15 +211,18 @@ impl PortalSolo {
                 "UPDATE inscripciones SET usos=usos+1 WHERE id=?",
                 [a.clave],
             )?;
-            let id = personas::insertar_con(
-                bd,
-                &a.usuario,
-                &a.nombre,
-                (&a.grupo, a.rol, &a.categoria),
-                &guardada,
-                t,
-                false,
-            )?;
+            let lugar = (a.grupo.as_str(), a.rol, a.categoria.as_str());
+            let id = match &a.quien {
+                Alguien::Local { usuario, nombre } => {
+                    let clave = guardada.as_deref().ok_or("Falta la contraseña.")?;
+                    personas::insertar_con(bd, usuario, nombre, lugar, clave, t, false)?
+                }
+                Alguien::Externo { ficha, alta } => {
+                    bd.execute("DELETE FROM fichas WHERE huella=?", [ficha])?;
+                    let prov = alta["prov"].as_str().ok_or("Falta el proveedor.")?;
+                    reconocer::crear(bd, prov, &alta["ident"], lugar, &escrito(&d["nombre"]), t)?
+                }
+            };
             if a.rol == Rol::Docente {
                 bd.execute(
                     "INSERT OR IGNORE INTO docencia VALUES(?,?)",

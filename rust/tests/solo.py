@@ -111,7 +111,7 @@ async def fallo_salida():
             """)
         async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
             async with rust(datos) as base:
-                for rol,estado in (("admin",500),("docente",501)):
+                for rol,estado in (("admin",500),("docente",500)):
                     h={"Origin":base,"Cookie":"vdi_sesion="+sesiones[rol]}
                     async with cliente.post(base+"/api/salir",headers=h,json={}) as r:
                         assert r.status==estado and "Set-Cookie" not in r.headers

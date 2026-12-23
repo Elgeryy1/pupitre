@@ -315,8 +315,11 @@ async def externos(cliente):
             await pide(None,"POST","acceso/registro",d,409)
             for ficha in ("parada","vieja",""):
                 await pide(None,"POST","acceso/registro",{**d,"externo":True},409,galleta="vdi_alta="+ficha)
-            async with cliente.post(base+"/api/acceso/registro",json={**d,"externo":True},headers={"Origin":base,"Cookie":"vdi_alta=viva"}) as r:
-                assert r.status==501             # las cuentas externas aún son de Python, y la ficha no se gasta
+            for estado in (200,409):         # la ficha solo vale una vez
+                for url in (original,base):
+                    async with cliente.post(url+"/api/acceso/registro",json={**d,"externo":True},headers={"Origin":url,"Cookie":"vdi_alta=viva"}) as r:
+                        assert r.status==estado,(url,await r.text())
+                        assert estado!=200 or r.cookies["vdi_sesion"].value and not r.cookies["vdi_alta"].value
         comparar(a,datos)
 
 

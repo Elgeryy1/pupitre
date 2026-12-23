@@ -64,9 +64,14 @@ impl PortalSolo {
         };
         let secreto = configuracion_acceso::secreto(bd, &format!("saml:{id}"))?;
         drop(estado);
-        let cfg = serde_json::from_str(&proveedor.ajustes)?;
+        let cfg: Value = serde_json::from_str(&proveedor.ajustes)?;
         let vuelta = format!("{base}/api/acceso/saml/{id}");
-        let uri = saml_peticion::ida(&cfg, &vuelta, "prueba", secreto.as_deref())?;
+        let portal = saml_peticion::Portal {
+            ajustes: &cfg,
+            vuelta: &vuelta,
+            secreto: secreto.as_deref(),
+        };
+        let (uri, _) = portal.ida("prueba")?;
         let host = uri.host().ok_or("Falta el nombre del proveedor SAML.")?;
         let host = match host {
             url::Host::Ipv6(ip) => ip.to_string(),
