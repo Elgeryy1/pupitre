@@ -255,6 +255,8 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 - Con `VDI_WEB_NOMBRE` fijo, sin `*`, las webs de escritorios distintos comparten galletas.
 - Dos portales con la misma carpeta de copias: al arrancar uno, borra la copia que el otro tenga a medias.
 
+**A medias: comparador al azar.** [`tests/regresion_azar.py`](tests/regresion_azar.py) está escrito y **no se ha ejecutado nunca**: no está en `tests/solo.rs`, puede tener errores propios y no ha encontrado nada todavía. Se dejó así el 23 de diciembre para traducir primero; las comprobaciones van al final.
+
 ### Rama `t/rust`
 
 Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y Moodle, y por su Gemini: windows, cuidado y asistente. Sale de `g/rust-solo` (`aed0158`) y `g/rust-claude` (`f79c880`), ya unidas aquí. Con todo lo unido se reconocen 272 de las 346 rutas. Con una dirección del portal que no vale, Python apunta la apertura en el registro y crea la ficha antes de rechazarla. Rust la rechaza antes y no apunta nada.
