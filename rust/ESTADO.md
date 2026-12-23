@@ -4,6 +4,7 @@ La referencia de Python es `c9c44ef36e55b9b8675e9c9f4f2b340b3ca758b7`. El arranq
 
 | Pieza | Commit de Python | Pruebas que pasa en Ubuntu (WSL) | Qué falta |
 |---|---|---|---|
+| Escritura SQLite desconectada | `c9c44ef` | Inventario del esquema real, permisos directos e indirectos, ajuste, registro, disco, lector concurrente, reversión y caída antes de confirmar | Propuesta pendiente de aprobación. Sin escrituras en el portal |
 | XML de máquinas en `pupitre xml` | `c9c44ef` | 15.120 árboles de definición y otros 50 con filtro y red personalizados frente a Python. Siete rechazos adicionales | Vista previa sin crear máquinas. Falta resolver datos de la instancia y reservar puertos al arrancar |
 | Motor de consulta en `pupitre motor` | `c9c44ef` | Estado y uso frente a Python con `test:///default`, búsqueda por UUID, consulta de pantallas, apertura denegada, registro de avisos y ciclo de vida simulado, CPU tras reinicio y dos consultas seguidas | Sin probar con máquinas reales. Python conserva el motor del portal |
 | Emisión del aula por WebSocket | `c9c44ef` | Dos espectadores comparten una conexión VNC simulada, reciben el mismo JPEG y el cursor. Rechazo 404 para otro alumno y cierre por pérdida de acceso incluso sin imágenes nuevas | Activar `PUPITRE_CONSOLAS`. La grabación sigue en Python. Falta prueba real |
@@ -24,6 +25,36 @@ La referencia de Python es `c9c44ef36e55b9b8675e9c9f4f2b340b3ca758b7`. El arranq
 | Cliente VNC | `c9c44ef` | 5 pruebas con pares de sockets, comparación de órdenes con Python y 50 millones de bytes comprimidos con límite de salida | Probar sonido y texto en una máquina |
 | Filtro RFB | `c9c44ef` | 5 pruebas de clase y examen, 512 comparaciones con Python, fragmentación y límite de teclas | Probar en una clase real |
 | Conmutador | `c9c44ef` | 6 unitarias, incluidas las dos caídas con entrada abierta, y comparación de procesos con 1.684 tramas UDP, incluidas tramas rotas. Selección y reinicio desde Redes sobre una copia temporal | [Parche opcional](conmutador.patch) sin aplicar. Prueba real de recursos, caída y recuperación |
+
+## Propuesta de escritura pendiente de revisión
+
+**Hoy Python escribe todas las tablas de la aplicación y es el único que migra.** Rust abre el portal en lectura. La capa de escritura de `pupitre` solo se compila para las pruebas. No hay variable ni ruta para habilitarla. El autorizador de SQLite comprueba la lista cerrada de tablas y también las escrituras indirectas de disparadores y claves ajenas. La lista vacía rechaza todo cambio. Se exige el diario WAL ya existente, sincronización FULL, claves ajenas activas y esquema 5 bajo BEGIN IMMEDIATE. No se crea ninguna base ni se ejecutan migraciones.
+
+La tabla describe quién leería y escribiría **después de traspasar cada grupo**. Hasta su turno conserva la escritura Python. Ambos pueden seguir leyendo con los permisos de cada ruta. Cada paso exige haber trasladado todos los productores, incluido el mantenimiento, o que Python pida la operación completa al único escritor. Antes de activar la primera tabla hay que instalar también el bloqueo inverso en Python. El control de Rust por sí solo no impide que otro proceso escriba.
+
+<!-- tablas -->
+| Paso y tablas | Leen | Escribe tras el paso | Estado de Python que hay que renovar o retirar |
+|---|---|---|---|
+| 1 · `muestras` | Python y Rust | Rust | Parar el muestreo y la purga de Python. Reiniciar los contadores anteriores de CPU y las muestras por máquina. Evitar dos relojes para la misma gráfica |
+| 2 · `comprobaciones`, `problemas` | Python y Rust | Rust | Vaciar la cola de comprobaciones y avisos, esperar al correo en curso y recalcular la siguiente revisión |
+| 3 · `registro`, `usos` | Python y Rust | Rust | Pasar también la retención del historial, cerrar o retomar intervalos abiertos. Conservar el rol y la categoría del instante del registro. Si forman parte de otra transacción, esperar al paso 6 |
+| 4 · `examenes`, `examen_extra`, `examen_puestos`, `examen_marcas`, `examen_intentos`, `examen_videos` | Python y Rust | Rust | Esperar a que terminen exámenes y grabaciones. Reconstruir los índices de personas y puestos, los cortes, los límites y los trozos de vídeo en curso antes de admitir conexiones |
+| 5 · `maquinas_pedidas`, `maquinas_entregadas`, `maquinas_turno`, `lti_entregas` | Python y Rust | Rust | Vaciar las colas de entrega y devolución, los turnos y los envíos pendientes. Mantener el enlace con la entrega externa en la misma transacción |
+| 6a · `personas`, `categorias`, `grupos`, `docencia`, `docencia_externa`, `secundarios`, `bajas`, `cuotas`, `compartido`, `ajustes` | Python y Rust | Rust | Reconstruir permisos, categorías, políticas y reintentos de bajas. Detener los cambios de configuración en todos los módulos y renovar las conexiones que dependen de ellos |
+| 6b · `sesiones`, `plazos`, `suplencias`, `accesos`, `claves_antes`, `claves_api`, `claves_ssh`, `fichas`, `proveedores`, `identidades`, `inscripciones`, `mudanzas` | Python y Rust | Rust | Retirar sesiones revocadas, invalidar accesos externos en curso, revisar WebSocket y claves SSH. No perder el freno de intentos ni los plazos del correo. Mantener secretos fuera de SQLite |
+| 6c · `avisos`, `avisos_vistos`, `bienvenidas`, `conexiones`, `ayudas`, `mensajes` | Python y Rust | Rust | Cerrar y reabrir conexiones de aula y asistencia, reconstruir control de teclado y espectadores, volver a consultar avisos pendientes |
+| 6d · `plantillas`, `escritorios`, `medios`, `escritorio_medios`, `apagados`, `papelera`, `puntos`, `sobrantes`, `tpm_sobrantes` | Python y Rust | Rust | Detener creación, recuperación, recogida y copias. Conciliar con el motor, reconstruir discos en obra, generaciones y plazos, vaciar miniaturas y reanudar la preparación de Windows |
+| 6e · `redes`, `tarjetas`, `enchufes`, `enlaces`, `web_compartida`, `web_puertos` | Python y Rust | Rust | Volver a enviar la configuración al conmutador, reconstruir puertos, túneles, enlaces vivos y conexiones de visores antes de aceptar tráfico |
+| 6f · `recursos`, `usa`, `reglas`, `reservas`, `recados`, `horarios` | Python y Rust | Rust | Recalcular finales de reserva, avisos y horarios en espera. Conciliar ocupación y límites en caliente |
+| 6g · `despliegues`, `despliegue_para`, `despliegue_piezas`, `despliegue_ocultos`, `codocentes`, `tareas`, `tarea_para`, `tarea_archivos`, `entregas` | Python y Rust | Rust | Drenar repartos y recogidas, rehacer las colas interrumpidas sin duplicar archivos y revisar los permisos de docentes |
+| 6h · `practicas`, `practica_repartos`, `practica_alumnos`, `practica_propuestas` | Python y Rust | Rust | Esperar a las comprobaciones y recuperar las prácticas en curso antes de volver a aceptar resultados |
+| 6i · `lti_plataformas`, `lti_cursos`, `lti_actividades`, `lti_recursos`, `lti_identidades`, `lti_miembros`, `lti_notas`, `lti_puestos`, `lti_usados` | Python y Rust | Rust | Cerrar lanzamientos pendientes, invalidar cachés de plataformas y reconstruir envíos y notas pendientes. Respetar los identificadores ya usados |
+| Interna · `sqlite_sequence` | SQLite | SQLite | La mantiene SQLite dentro de cada inserción. No editarla directamente |
+<!-- tablas -->
+
+**El paso 6 se activa junto.** Las letras sirven para repartir la revisión. El borrado de una persona alcanza por cascada o SET NULL sesiones, aula, contenidos y cuentas externas. Sus disparadores también actualizan papelera y puntos. Cambiar una clave toca el historial, fichas y claves de API. Al abrir o cerrar una sesión cambian los accesos y la suplencia cierra dos sesiones. Los cambios de dueño afectan a papelera. No se divide una transacción por tabla. Si una operación cruza dos pasos se aplaza el grupo anterior o se agrupan los dos.
+
+En cada traspaso se detienen los productores y las peticiones de cambio, se espera a las transacciones y se comprueba la base en una copia. Se activa el bloqueo en el escritor que sale antes de admitir al nuevo. Se cotejan las lecturas, la recuperación tras una interrupción y las claves ajenas. Para volver atrás se para primero el nuevo escritor, se comprueba que Python entiende la misma versión y se reconstruyen sus datos en memoria. Las migraciones seguirán siendo exclusivas de Python con ambos servidores parados.
 
 ## XML de las máquinas
 
@@ -47,6 +78,8 @@ Se usa [virt 0.5](https://docs.rs/virt/0.5.0/virt/connect/struct.Connect.html) p
 El conmutador sale con código 1 si termina el hilo UDP por pánico o cerrojo envenenado. Redes puede volver a arrancarlo. En VNC se despierta al lector si muere el escritor, incluso con la pantalla quieta. En emisión se cierra el canal al perder al productor. En el servidor la escucha sigue en la tarea principal. Cada tarea de conexión es independiente y al terminar suelta sus sockets. Se probaron las dos caídas del conmutador, el fallo de escritura VNC, la pérdida del productor y la recuperación del proxy tras una caída de Python.
 
 ## Diferencias intencionadas
+
+- La escritura desconectada rechaza el cambio de disco si ya no está el volumen esperado. Así se revierte también el cambio de sobrantes.
 
 - Un CSV con solo BOM o con BOM seguido de espacios devuelve 400 y «El archivo está vacío.» en las dos rutas de importación con el adaptador de Rust. La referencia devuelve 500 en ese caso.
 - La captura VNC cuenta una vez cada píxel y comprueba el plazo entre bloques de lectura. Repetir un rectángulo no completa las zonas sin recibir. La referencia puede devolverlas en negro.

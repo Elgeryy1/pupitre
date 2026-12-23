@@ -10,7 +10,7 @@ uuid = { version = "1", features = ["v5"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 unicode-normalization = "0.1"
 xmltree = "0.12"
-rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "hooks"] }
 russh = { version = "0.67", default-features = false, features = ["ring", "cipher-aes-gcm"] }
 rand = "0.10"
 jpeg-encoder = "0.7"
@@ -30,6 +30,7 @@ socket2 = "0.6"
 unicode-general-category = "1"
 
 [dev-dependencies]
+tempfile = "3"
 pyo3-async-runtimes = { version = "0.30", features = ["tokio-runtime"] }
 rustix = { version = "1", features = ["net"] }
 pyo3 = { version = "0.30", features = ["extension-module"] }

@@ -1,5 +1,8 @@
 //! Entrada HTTP de Pupitre. El destino siempre es el proceso local de Python.
 mod archivos;
+// Hasta aprobar el reparto de tablas, la escritura solo se compila en pruebas.
+#[cfg(test)]
+mod escritura;
 mod motor;
 mod proxy;
 mod sesion;

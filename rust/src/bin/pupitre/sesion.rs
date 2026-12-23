@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const ESQUEMA: i64 = 5;
+pub(super) const ESQUEMA: i64 = 5;
 
 #[derive(Clone, Copy)]
 enum Consulta {

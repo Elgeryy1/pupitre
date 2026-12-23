@@ -1,0 +1,112 @@
+//! Escrituras transaccionales. El portal todavía no incluye este módulo.
+use super::{Error, sesion::ESQUEMA};
+use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, params};
+use std::path::Path;
+use std::time::Duration;
+
+struct Escritor(Connection);
+
+impl Escritor {
+    fn abrir(ruta: &Path, tablas: &'static [&'static str]) -> Result<Self, Error> {
+        // Nunca crear una base vacía, migrarla ni cambiar el modo de diario.
+        let mut bd = Connection::open_with_flags(ruta, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        bd.busy_timeout(Duration::from_secs(5))?;
+        let modo: String = bd.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
+        if modo != "wal" {
+            return Err("La base necesita el diario WAL.".into());
+        }
+        bd.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;")?;
+        // SQLite también consulta al autorizador al preparar los disparadores
+        // y las acciones en cascada. Una tabla desconocida queda denegada.
+        bd.authorizer(Some(move |ctx: AuthContext<'_>| {
+            use AuthAction::*;
+            let vale = match ctx.action {
+                Insert { table_name } | Delete { table_name } | Update { table_name, .. } => {
+                    ctx.database_name == Some("main") && tablas.contains(&table_name)
+                }
+                Read { .. } | Select | Transaction { .. } | Function { .. } => true,
+                Pragma {
+                    pragma_name: "user_version",
+                    pragma_value: None,
+                } => true,
+                _ => false,
+            };
+            if vale {
+                Authorization::Allow
+            } else {
+                Authorization::Deny
+            }
+        }))?;
+        Ok(Self(bd))
+    }
+
+    fn a_la_vez<T>(
+        &mut self,
+        operacion: impl FnOnce(&Transaction<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let t = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // La migración no puede intercalarse entre la comprobación y el cambio.
+        if t.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? != ESQUEMA {
+            return Err("La versión de la base no coincide.".into());
+        }
+        let salida = operacion(&t)?;
+        t.commit()?;
+        Ok(salida)
+    }
+
+    fn ajustar(&mut self, clave: &str, valor: &serde_json::Value) -> Result<(), Error> {
+        let texto = serde_json::to_string(valor)?;
+        self.a_la_vez(|t|{
+            t.execute("INSERT INTO ajustes(clave,valor) VALUES(?,?) ON CONFLICT(clave) DO UPDATE SET valor=excluded.valor",params![clave,texto])?;
+            Ok(())
+        })
+    }
+
+    fn anotar(
+        &mut self,
+        cuando: f64,
+        quien: &str,
+        que: &str,
+        llave: Option<&str>,
+    ) -> Result<(), Error> {
+        self.a_la_vez(|t|{
+            t.execute("INSERT INTO registro(cuando,quien,que,persona,rol,categoria,llave)
+                SELECT ?1,?2,?3,p.id,p.rol,p.categoria,?4 FROM (SELECT 1) LEFT JOIN personas p ON p.usuario=?2",
+                params![cuando,quien,que,llave])?;
+            Ok(())
+        })
+    }
+
+    fn cambiar_disco(
+        &mut self,
+        id: &str,
+        viejo: &str,
+        nuevo: &str,
+        generacion: i64,
+        guardar: Option<Operacion>,
+        ademas: Operacion,
+    ) -> Result<(), Error> {
+        self.a_la_vez(|t| {
+            if let Some(guardar) = guardar {
+                guardar(t)?;
+            } else {
+                t.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", [viejo])?;
+            }
+            t.execute("DELETE FROM sobrantes WHERE volumen=?", [nuevo])?;
+            let n = t.execute(
+                "UPDATE escritorios SET volumen=?,generacion=? WHERE id=? AND volumen=?",
+                params![nuevo, generacion, id, viejo],
+            )?;
+            if n != 1 {
+                return Err("El disco del escritorio ha cambiado.".into());
+            }
+            ademas(t)
+        })
+    }
+}
+
+type Operacion<'a> = &'a dyn Fn(&Transaction<'_>) -> Result<(), Error>;
+mod pruebas;
