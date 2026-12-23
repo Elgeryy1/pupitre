@@ -425,21 +425,13 @@ impl PortalSolo {
         r: Peticion,
         ip: std::net::IpAddr,
         seguro: bool,
+        raiz: bool,
     ) -> Respuesta {
         let metodo = r.method().clone();
         let uri = r.uri().clone();
         let Some(api) = uri.path().strip_prefix("/api/") else {
             return match uri.path() {
-                "/raiz.crt" if seguro => {
-                    let mut r = texto(
-                        StatusCode::NOT_FOUND,
-                        "text/plain; charset=utf-8",
-                        "404: Not Found",
-                    );
-                    archivos::cabeceras(&mut r, "no-cache");
-                    r
-                }
-                "/raiz.crt" | "/enlace" | "/moodle/entrar" => pendiente(),
+                "/enlace" | "/moodle/entrar" => pendiente(),
                 _ => error(StatusCode::NOT_FOUND, "No se encuentra la página."),
             };
         };
@@ -450,7 +442,7 @@ impl PortalSolo {
             && let Some(ficha) = api_lectura::ficha(r.headers())
         {
             return self
-                .leer_api(uri, metodo, ficha.to_owned(), ip, seguro)
+                .leer_api(uri, metodo, ficha.to_owned(), ip, seguro, raiz)
                 .await;
         }
         let estado_web = lectura && api == "estado";
@@ -598,7 +590,7 @@ impl PortalSolo {
                 return portal.probar_correo(&huella, datos);
             }
             if let Some(h) = cabeceras {
-                return portal.identificacion(uri.path(), &h, &huella, datos, ip);
+                return portal.identificacion(uri.path(), &h, &huella, datos, ip, raiz);
             }
             let cantidad = if let Some(r) = cambio
                 .as_ref()

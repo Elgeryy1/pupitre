@@ -446,9 +446,10 @@ impl PortalSolo {
         huella: &str,
         datos: Option<Value>,
         ip: std::net::IpAddr,
+        raiz: bool,
     ) -> Result<Respuesta, Error> {
         match ruta {
-            "/api/acceso/entrada" => return sesion::consultas::entrada(&self.estado()?.bd.0),
+            "/api/acceso/entrada" => return sesion::consultas::entrada(&self.estado()?.bd.0, raiz),
             "/api/yo" => {
                 return Ok(
                     sesion::consultas::yo(&self.estado()?.bd.0, h)?.unwrap_or_else(pendiente)

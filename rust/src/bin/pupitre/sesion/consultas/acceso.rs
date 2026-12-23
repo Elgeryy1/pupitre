@@ -77,7 +77,7 @@ pub(super) fn inscripciones(bd: &Connection, p: &Persona, ahora: f64) -> Result<
     Ok(Value::Array(salida))
 }
 
-pub(crate) fn entrada(bd: &Connection) -> Result<Respuesta, Error> {
+pub(crate) fn entrada(bd: &Connection, raiz: bool) -> Result<Respuesta, Error> {
     let t = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
     let mut proveedores = filas(
         bd,
@@ -107,6 +107,6 @@ pub(crate) fn entrada(bd: &Connection) -> Result<Respuesta, Error> {
     let recuperar = hay_correo(bd)?;
     Ok(ok(
         json!({"local":local,"formulario":formulario,"proveedores":proveedores,"registro":registro,
-        "recuperar":recuperar,"mensajes":mensajes,"mantenimiento":aviso,"raiz":false}),
+        "recuperar":recuperar,"mensajes":mensajes,"mantenimiento":aviso,"raiz":raiz}),
     ))
 }

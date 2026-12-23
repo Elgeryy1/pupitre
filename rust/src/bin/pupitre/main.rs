@@ -6,6 +6,7 @@ mod proxy;
 mod sesion;
 pub mod solo;
 mod tls_externo;
+mod tls_propio;
 mod xml;
 
 use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
@@ -57,8 +58,39 @@ async fn responder(r: Peticion, ip: SocketAddr, p: &Portal) -> Respuesta {
     if let Some(res) = archivos::servir(&r, &p.web).await {
         return res;
     }
+    let raiz = p.tls.as_ref().and_then(|tls| tls.raiz.as_deref());
+    if r.uri().path() == "/raiz.crt"
+        && matches!(*r.method(), hyper::Method::GET | hyper::Method::HEAD)
+        && (p.tls.is_some() || matches!(&p.modo, Modo::Solo(_)))
+    {
+        let mut res = if let Some(der) = raiz {
+            let mut r = texto(
+                StatusCode::OK,
+                "application/x-x509-ca-cert",
+                if r.method() == hyper::Method::HEAD {
+                    Vec::new()
+                } else {
+                    der.to_vec()
+                },
+            );
+            r.headers_mut().insert("content-length", der.len().into());
+            r.headers_mut().insert(
+                "content-disposition",
+                HeaderValue::from_static("attachment; filename=\"pupitre-raiz.crt\""),
+            );
+            r
+        } else {
+            texto(
+                StatusCode::NOT_FOUND,
+                "text/plain; charset=utf-8",
+                "404: Not Found",
+            )
+        };
+        archivos::cabeceras(&mut res, "no-cache");
+        return res;
+    }
     let (python, base) = match &p.modo {
-        Modo::Solo(s) => return s.atender(r, ip.ip(), p.tls.is_some()).await,
+        Modo::Solo(s) => return s.atender(r, ip.ip(), p.tls.is_some(), raiz.is_some()).await,
         Modo::Delante { python, base } => (*python, base),
     };
     if let Some(base) = base
@@ -140,10 +172,10 @@ async fn main() -> Result<(), Error> {
     if !web.join("index.html").is_file() {
         return Err("No se encuentra la web de Pupitre.".into());
     }
-    let tls = tls_externo::cargar()?;
     let base = env::var_os("VDI_DATOS")
         .filter(|p| !p.is_empty())
         .map(|p| PathBuf::from(p).join("portal.db"));
+    let tls = tls_externo::cargar(base.as_deref().and_then(std::path::Path::parent))?;
     let modo = match env::var_os("PUPITRE_MODO").as_deref().map(|s| s.to_str()) {
         None | Some(Some("delante")) => Modo::Delante {
             python: env::var("PUPITRE_PUERTO_PYTHON")
