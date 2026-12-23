@@ -7,6 +7,7 @@ import sqlite3
 import uuid
 
 import aiohttp
+from devolver import devolver
 from entregas import copia, peticiones, retirar, uefi
 from solo_base import Falso, igual, portales, registro, rust
 
@@ -226,6 +227,7 @@ async def principal():
         await uefi(cliente)
         await retirar(cliente)
         await peticiones(cliente)
+        await devolver(cliente)
         await comparar(cliente)
         await ciclo(cliente)
         await fallo(cliente)

@@ -1,5 +1,6 @@
 //! La copia temporal pertenece a quien revisa. Los discos entregados se conservan.
 use super::*;
+pub(in crate::solo) mod devolver;
 pub(in crate::solo) mod peticiones;
 use sesion::consultas::{filas, ve_entrega};
 
