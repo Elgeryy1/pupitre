@@ -18,7 +18,7 @@ pub use programas::Pasos;
 #[cfg(test)]
 mod pruebas;
 use canales::hora;
-pub(super) use canales::{directo, mirando};
+pub(super) use canales::{directo, mirando, pantalla_de};
 use consolas::Abiertas;
 pub(super) use consolas::Sitio;
 pub(super) use enchufe::{aceptar, clave};
@@ -84,6 +84,7 @@ pub struct Aula {
     abiertas: Arc<Abiertas>,
     pulso: Arc<watch::Sender<()>>,
     pub(super) intentos: examen::Intentos,
+    pub(super) examenes: examen::Memoria,
     pub(super) puertas: Arc<visores::Puertas>,
     pub(super) practicas: practicas::Memoria,
     pub(super) permitidos: asistente::Permitidos,
@@ -99,6 +100,7 @@ impl Default for Aula {
             abiertas: Default::default(),
             pulso: Arc::new(watch::channel(()).0),
             intentos: Default::default(),
+            examenes: Default::default(),
             puertas: Default::default(),
             practicas: Default::default(),
             permitidos: Default::default(),
@@ -206,6 +208,19 @@ impl Aula {
     /// Total de pantallas abiertas en todo el portal.
     pub(super) fn pantallas_abiertas(&self) -> Result<usize, Error> {
         Ok(self.abiertas.lista()?.len())
+    }
+
+    /// Si esa persona tiene abierto ese escritorio.
+    pub(super) fn conectado(&self, id: &str, persona: i64) -> Result<bool, Error> {
+        Ok(!self.con_que(id, persona)?.is_empty())
+    }
+    /// Con qué lo tiene abierto, sin contar a quien solo está viendo como esa persona.
+    pub(super) fn con_que(&self, id: &str, persona: i64) -> Result<Vec<&'static str>, Error> {
+        let l = self.abiertas.lista()?;
+        let suyas = l
+            .iter()
+            .filter(|c| c.escritorio == id && c.persona == persona && !c.suplente);
+        Ok(suyas.map(|c| c.visor).collect())
     }
 
     /// Las filas de asistencia de quienes siguen dentro.

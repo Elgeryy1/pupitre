@@ -220,6 +220,7 @@ fn quien_esta_dentro() -> Result<(), Error> {
             propia: persona == 4,
             suplente: false,
             enlace,
+            visor: "navegador",
             deja: watch::channel(deja).0,
             raton: Default::default(),
             conexion: None,

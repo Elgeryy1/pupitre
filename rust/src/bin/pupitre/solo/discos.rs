@@ -123,7 +123,7 @@ pub(super) fn guardar(
     id: &str,
     punto: &str,
     nombre: &str,
-    quien: Option<i64>,
+    (quien, tipo): (Option<i64>, &str),
     ahora: f64,
 ) -> Result<(), Error> {
     let nuevo = format!("{}-{id}-p{punto}.qcow2", m.prefijo());
@@ -135,15 +135,7 @@ pub(super) fn guardar(
     bd.execute(
         "INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo,version,disco,quien)
         SELECT ?1,id,?2,?3,?4,?5,version,max(disco,disco_gb),?6 FROM escritorios WHERE id=?7",
-        params![
-            punto,
-            nombre,
-            nuevo,
-            ahora,
-            if quien.is_some() { "mano" } else { "auto" },
-            quien,
-            id
-        ],
+        params![punto, nombre, nuevo, ahora, tipo, quien, id],
     )?;
     Ok(())
 }
@@ -354,7 +346,7 @@ pub(super) fn gestionar(
                 return encargar(c, "copiando", que, vivo, (StatusCode::ACCEPTED, mensaje));
             }
             parar(bd, c.motor, id, c.ahora, false)?;
-            let quien = Some(c.persona.id);
+            let quien = (Some(c.persona.id), "mano");
             guardar(bd, c.motor, id, &clave(), &titulo, quien, c.ahora)?;
             (StatusCode::ACCEPTED, mensaje)
         }
@@ -490,7 +482,7 @@ pub(super) fn revisar(bd: &mut Escritor, m: &mut Central, ahora: f64) -> Result<
             if copia.tarda(){
                 t.execute("UPDATE escritorios SET estado='copiando',aviso='' WHERE id=?",[&id])?;
                 copia.encargar(&id,Encargo{que:Que::Guardar(clave(),"Automático".into(),None),encender:false});
-            }else{guardar(t,&mut copia,&id,&clave(),"Automático",None,ahora)?}
+            }else{guardar(t,&mut copia,&id,&clave(),"Automático",(None,"auto"),ahora)?}
         }
         Ok(())
     })?;

@@ -637,3 +637,21 @@ fn regresion_recursos_cadena() -> std::io::Result<()> {
 fn regresion_recursos_persona() -> std::io::Result<()> {
     partes("tests/regresion_recursos.py", &["persona"])
 }
+
+#[test]
+fn examen_rutas() -> std::io::Result<()> {
+    partes(
+        "tests/examen_solo.py",
+        &["permisos", "datos", "gestion", "sin_apuntar"],
+    )
+}
+
+#[test]
+fn examen_ciclo() -> std::io::Result<()> {
+    partes("tests/examen_solo.py", &["ciclo", "sin_punto", "abiertas"])
+}
+
+#[test]
+fn examen_grabacion() -> std::io::Result<()> {
+    partes("tests/examen_solo.py", &["video", "graba"])
+}

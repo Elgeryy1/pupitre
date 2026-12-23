@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import closing
 import json
+import os
 import random
 import sqlite3
 import time
@@ -29,6 +30,7 @@ def apuntar(parte,nombre):
     parte.__init__,parte.tarea=nuevo,quieta
 
 
+os.environ["VDI_PRUEBA_SIN_REPASOS"]="1"          # los de exámenes, tampoco en Rust
 TAREA=clase.Modulo.tarea
 apuntar(clase.Modulo,"clase")
 apuntar(examenes.Modulo,"examenes")

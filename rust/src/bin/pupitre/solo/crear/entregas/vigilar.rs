@@ -43,7 +43,7 @@ pub(in crate::solo) struct Pendiente {
     congelada: f64,
     /// Qué disco es, de dónde sale y adónde va.
     discos: Vec<(&'static str, String, String)>,
-    motor: Simulado,
+    motor: Central,
     _obra: discos::Reserva,
 }
 
@@ -261,7 +261,7 @@ fn empezar(
             ("nvram", &e.nvram, "-vars.fd"),
         ] {
             // Los dos últimos nacen con el primer encendido.
-            if origen.is_empty() || k != "disco" && !motor.existe_disco(origen) {
+            if origen.is_empty() || k != "disco" && !motor.existe_disco(origen)? {
                 continue;
             }
             let destino = format!("{raiz}{fin}");

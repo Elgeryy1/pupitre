@@ -337,6 +337,13 @@ impl Motor for Real {
     fn en_marcha(&self) -> Result<BTreeSet<String>, Error> {
         Ok(self.vista.vivos.clone())
     }
+    /// Aún no se sabe hacer: que el examen diga que no se ha podido cortar la red.
+    fn desenchufar(&mut self, _uuid: &str, fuera: &[&str]) -> Result<(), Error> {
+        if fuera.is_empty() {
+            return Ok(());
+        }
+        Err(AUN_NO.into())
+    }
     fn olvidar_tpm(&mut self, uuid: &str) -> Result<(), Error> {
         self.luego(Obra::Tpm(uuid.into()))
     }
@@ -419,6 +426,7 @@ reparte! {
     fn escribir(&mut; nombre: &str, desde: i64, dato: &[u8]) -> Res<()>;
     fn leer(&; nombre: &str, desde: i64, largo: i64) -> Res<Vec<u8>>;
     fn olvidar_tpm(&mut; uuid: &str) -> Res<()>;
+    fn desenchufar(&mut; uuid: &str, fuera: &[&str]) -> Res<()>;
     fn apagado_limpio(&; uuid: &str) -> Option<bool>;
     fn contenido(&; nombre: &str) -> Res<Option<motor::Contenido>>;
     fn leer_disco(&; nombre: &str) -> Res<Box<dyn Read + Send>>;

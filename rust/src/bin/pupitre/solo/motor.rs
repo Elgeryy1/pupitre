@@ -118,6 +118,10 @@ pub trait Motor {
     fn miniatura(&self, _uuid: &str) -> Result<Option<Vec<u8>>, Error> {
         Ok(None)
     }
+    /// Deja sin cable las tarjetas de esos tipos (`network`, `udp`) y lo devuelve a las demás.
+    fn desenchufar(&mut self, _uuid: &str, _fuera: &[&str]) -> Result<(), Error> {
+        Err("Este motor no puede desenchufar tarjetas.".into())
+    }
     /// Archivo sin formato para un medio. Se escribe seguido y se lee para reconocerlo.
     fn crudo(&mut self, _nombre: &str, _tam: i64) -> Result<(), Error> {
         Err("Este motor no guarda medios.".into())
@@ -368,6 +372,10 @@ impl Motor for Simulado {
     }
     fn propio(&self, nombre: &str) -> bool {
         propio(&self.prefijo, nombre)
+    }
+    /// Los exámenes de prueba no tienen cables que quitar.
+    fn desenchufar(&mut self, _uuid: &str, _fuera: &[&str]) -> Result<(), Error> {
+        Ok(())
     }
     fn existe_disco(&self, nombre: &str) -> Result<bool, Error> {
         Ok(self.esta(nombre))
