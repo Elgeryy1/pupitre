@@ -128,6 +128,20 @@ impl Motor for Prueba {
         self.imagen(&args)?;
         Ok(())
     }
+    fn copiar_disco(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
+        if !self.existe_disco(origen)
+            || !self.propio(nuevo)
+            || self.existe_disco(nuevo)
+            || self.maquina.is_some()
+        {
+            return Err("Revisa los discos.".into());
+        }
+        self.imagen(&["convert", "-f", "qcow2", "-O", "qcow2", origen, nuevo])?;
+        Ok(())
+    }
+    fn sin_identidad(&mut self, _uuid: &str, _windows: bool) -> Result<(), Error> {
+        Err("La máquina de ensayo no tiene agente.".into())
+    }
     fn propio(&self, n: &str) -> bool {
         propio("vditest", n)
     }

@@ -13,18 +13,14 @@ pub(super) fn clave() -> String {
     format!("{:012x}", rand::random::<u64>() >> 16)
 }
 
-pub(super) fn limites(
+/// Máximos de la cuenta, su grupo y su categoría: a quién nombra, límites, uso y si los temporales van aparte.
+type Tope = (Option<String>, Value, Value, bool);
+pub(super) fn topes(
     c: &Contexto<'_>,
     p: &Persona,
     grupo: &str,
-    nombre: &str,
-    gb: i64,
     propio: bool,
-    alta: bool,
-) -> Result<Option<Cambio>, Error> {
-    if p.rol == Rol::Admin {
-        return Ok(None);
-    }
+) -> Result<Vec<Tope>, Error> {
     let mut topes = vec![];
     if propio {
         let mut mia = cuota_personal(c.bd, p)?;
@@ -64,6 +60,65 @@ pub(super) fn limites(
             aparte,
         ));
     }
+    Ok(topes)
+}
+
+/// Por qué no cabe otro de esa clase. Lo que está en la papelera también cuenta.
+pub(super) fn agotado(
+    c: &Contexto<'_>,
+    p: &Persona,
+    (ambito, lim, uso): (Option<&str>, &Value, &Value),
+    (k, uno, varios): (&str, &str, &str),
+) -> Result<Option<Cambio>, Error> {
+    let Some(n) = lim[k].as_i64() else {
+        return Ok(None);
+    };
+    if uso[k].as_i64().unwrap_or_default() < n {
+        return Ok(None);
+    }
+    if let Some(quien) = ambito {
+        return Ok(Some(conflicto(&format!(
+            "No caben más {varios}: {quien} ha llegado a su máximo de {n}."
+        ))));
+    }
+    if n == 0 {
+        return Ok(Some(conflicto(&format!(
+            "Tu cuenta no puede crear {varios}. Si lo necesitas, pídelo a quien gestiona las cuentas."
+        ))));
+    }
+    let sql = match k {
+        "escritorios" => {
+            "SELECT count(*) FROM escritorios WHERE dueno=? AND creador IS dueno AND estado IN('papelera','desechando')"
+        }
+        "plantillas" => {
+            "SELECT count(*) FROM plantillas WHERE dueno=? AND estado IN('papelera','desechando')"
+        }
+        _ => "SELECT 0 WHERE ? IS NOT NULL",
+    };
+    let fin = match c.bd.query_row(sql, [p.id], |r| r.get::<_, i64>(0))? {
+        0 => "Elimina alguno o pide más a quien gestiona las cuentas.".to_owned(),
+        1 => "Uno está en la papelera, que también cuenta: vacíala.".to_owned(),
+        t => format!("{t} están en la papelera, que también cuenta: vacíala."),
+    };
+    Ok(Some(conflicto(&format!(
+        "Has llegado a tu máximo de {n} {}. {fin}",
+        if n == 1 { uno } else { varios }
+    ))))
+}
+
+pub(super) fn limites(
+    c: &Contexto<'_>,
+    p: &Persona,
+    grupo: &str,
+    nombre: &str,
+    gb: i64,
+    propio: bool,
+    alta: bool,
+) -> Result<Option<Cambio>, Error> {
+    if p.rol == Rol::Admin {
+        return Ok(None);
+    }
+    let topes = topes(c, p, grupo, propio)?;
     for (ambito, lim, uso, aparte) in topes.iter().filter(|_| alta) {
         let (k, uno, varios) = if c.datos["temporal"] == true && *aparte {
             (
@@ -74,34 +129,9 @@ pub(super) fn limites(
         } else {
             ("escritorios", "escritorio", "escritorios")
         };
-        let Some(n) = lim[k].as_i64() else { continue };
-        if uso[k].as_i64().unwrap_or_default() < n {
-            continue;
+        if let Some(f) = agotado(c, p, (ambito.as_deref(), lim, uso), (k, uno, varios))? {
+            return Ok(Some(f));
         }
-        if let Some(quien) = ambito {
-            return Ok(Some(conflicto(&format!(
-                "No caben más {varios}: {quien} ha llegado a su máximo de {n}."
-            ))));
-        }
-        if n == 0 {
-            return Ok(Some(conflicto(&format!(
-                "Tu cuenta no puede crear {varios}. Si lo necesitas, pídelo a quien gestiona las cuentas."
-            ))));
-        }
-        let tirados = if k == "escritorios" {
-            c.bd.query_row("SELECT count(*) FROM escritorios WHERE dueno=? AND creador IS dueno AND estado IN('papelera','desechando')",[p.id],|r|r.get::<_,i64>(0))?
-        } else {
-            0
-        };
-        let fin = match tirados {
-            0 => "Elimina alguno o pide más a quien gestiona las cuentas.".to_owned(),
-            1 => "Uno está en la papelera, que también cuenta: vacíala.".to_owned(),
-            _ => format!("{tirados} están en la papelera, que también cuenta: vacíala."),
-        };
-        return Ok(Some(conflicto(&format!(
-            "Has llegado a tu máximo de {n} {}. {fin}",
-            if n == 1 { uno } else { varios }
-        ))));
     }
     for (ambito, lim, uso, _) in &topes {
         if gb > 0
@@ -170,6 +200,63 @@ pub(super) fn nuevo(c: &mut Contexto<'_>, dueno: i64, plantilla: &str) -> Result
         ) => (r, n, s),
         _ => return Ok(mal("Revisa la memoria, los procesadores y la red.")),
     };
+    let gb = if plantilla == "sin-plantilla" {
+        let max = sesion::ajuste(bd, "disco_maximo")?.as_i64().unwrap_or(200);
+        d["disco_gb"]
+            .as_i64()
+            .unwrap_or_else(|| max.min(if d["so"] == "linux" { 20 } else { 64 }))
+    } else {
+        0
+    };
+    let nuevo = Nuevo {
+        nombre: &nombre,
+        dueno,
+        plantilla,
+        ram,
+        cpu,
+        red,
+        gb,
+        encender: d["encender"] == true,
+    };
+    let (id, usuario) = match poner(c, &nuevo)? {
+        Ok(x) => x,
+        Err(f) => return Ok(f),
+    };
+    Ok(Cambio::json(
+        StatusCode::CREATED,
+        json!({"id":id}),
+        Some(format!("Crea «{nombre}» para {usuario}")),
+    ))
+}
+
+/// Un escritorio con los datos ya revisados. El equipo, los visores y la red salen de la petición.
+pub(super) struct Nuevo<'a> {
+    pub nombre: &'a str,
+    pub dueno: i64,
+    pub plantilla: &'a str,
+    pub ram: i64,
+    pub cpu: i64,
+    pub red: &'a str,
+    pub gb: i64,
+    pub encender: bool,
+}
+
+/// Devuelve su número y el usuario de quien lo recibe, o por qué no se puede.
+pub(super) fn poner(
+    c: &mut Contexto<'_>,
+    n: &Nuevo<'_>,
+) -> Result<Result<(String, String), Cambio>, Error> {
+    let (d, bd) = (c.datos, c.bd);
+    let Nuevo {
+        nombre,
+        dueno,
+        plantilla,
+        ram,
+        cpu,
+        red,
+        gb,
+        encender,
+    } = *n;
     let (usuario, persona, categoria, rol, grupo): (String, String, String, String, String) = bd
         .query_row(
             "SELECT usuario,nombre,categoria,rol,grupo FROM personas WHERE id=?",
@@ -180,28 +267,20 @@ pub(super) fn nuevo(c: &mut Contexto<'_>, dueno: i64, plantilla: &str) -> Result
         .prepare("SELECT 1 FROM bajas WHERE tipo='persona' AND clave=?")?
         .exists([dueno.to_string()])?
     {
-        return Ok(conflicto(&format!(
+        return Ok(Err(conflicto(&format!(
             "La cuenta de {persona} se está eliminando. Espera un momento."
-        )));
+        ))));
     }
     let p = Persona {
         id: dueno,
         categoria,
         rol: serde_json::from_value(json!(rol))?,
     };
-    let gb = if plantilla == "sin-plantilla" {
-        let max = sesion::ajuste(bd, "disco_maximo")?.as_i64().unwrap_or(200);
-        d["disco_gb"]
-            .as_i64()
-            .unwrap_or_else(|| max.min(if d["so"] == "linux" { 20 } else { 64 }))
-    } else {
-        0
-    };
     if let Some(f) = limites(c, &p, &grupo, &persona, gb, p.id == c.persona.id, true)? {
-        return Ok(f);
+        return Ok(Err(f));
     }
     if c.persona.rol==Rol::Alumno && let Some(titulo)=bd.query_row("SELECT x.titulo FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.persona=? AND u.fase<>'hecho' AND NOT coalesce(json_extract(x.permite,'$.otros'),0) LIMIT 1",[c.persona.id],|r|r.get::<_,String>(0)).optional()?{
-        return Ok(conflicto(&format!("Durante el examen «{titulo}» no puedes crear escritorios.")))
+        return Ok(Err(conflicto(&format!("Durante el examen «{titulo}» no puedes crear escritorios."))))
     }
     let id = clave();
     let mut u = uuid();
@@ -212,10 +291,10 @@ pub(super) fn nuevo(c: &mut Contexto<'_>, dueno: i64, plantilla: &str) -> Result
     let volumen = format!("{}-{id}-g1.qcow2", c.motor.prefijo());
     bd.execute("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado,creador) VALUES(?,?,?,?,?,?,?,?,?,'creando',?,?)",params![id,nombre,dueno,plantilla,u,volumen,ram,cpu,red,c.ahora,c.persona.id])?;
     if let Some(f) = equipo::configurar(c, &id, plantilla)? {
-        return Ok(f);
+        return Ok(Err(f));
     }
     if let Some(f) = asignar(c, &id, &u, &p)? {
-        return Ok(f);
+        return Ok(Err(f));
     }
     if d["nombres"].is_array()
         && c.persona.rol >= Rol::Docente
@@ -223,17 +302,13 @@ pub(super) fn nuevo(c: &mut Contexto<'_>, dueno: i64, plantilla: &str) -> Result
         && !grupo.is_empty()
         && let Some(f) = clase(c, &id, &p, &grupo, plantilla)?
     {
-        return Ok(f);
+        return Ok(Err(f));
     }
     preparar(bd, c.motor, &id, false)?;
-    if d["encender"] == true {
+    if encender {
         encendido::intentar(c, &id)?
     }
-    Ok(Cambio::json(
-        StatusCode::CREATED,
-        json!({"id":id}),
-        Some(format!("Crea «{nombre}» para {usuario}")),
-    ))
+    Ok(Ok((id, usuario)))
 }
 
 pub(super) fn preparar(

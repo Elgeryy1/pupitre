@@ -178,11 +178,15 @@ pub(super) fn iniciar(c: &mut Contexto<'_>, id: &str) -> Result<Option<String>, 
     )?;
     c.motor.encender(&uuid, &volumen)?;
     c.bd.execute("UPDATE escritorios SET estado='listo',aviso='',encendido=?1,tocado=?1,prorroga=0 WHERE id=?2",params![c.ahora,id])?;
-    c.bd.execute("INSERT INTO usos(escritorio,titulo,persona,usuario,nombre,rol,grupo,categoria,ram,cpu,desde,hasta)
-                    SELECT e.id,e.nombre,p.id,p.usuario,p.nombre,p.rol,p.grupo,p.categoria,e.ram,e.cpu,?1,?1
-                    FROM escritorios e JOIN personas p ON e.dueno=p.id WHERE e.id=?2 AND NOT EXISTS(SELECT 1 FROM usos WHERE escritorio=?2 AND abierto=1)",params![c.ahora,id])?;
-
+    abrir_uso(c.bd, id, c.ahora)?;
     Ok(None)
+}
+/// Empieza a contar horas, si no se estaban contando ya.
+pub(super) fn abrir_uso(bd: &Connection, id: &str, ahora: f64) -> Result<(), Error> {
+    bd.execute("INSERT INTO usos(escritorio,titulo,persona,usuario,nombre,rol,grupo,categoria,ram,cpu,desde,hasta)
+                    SELECT e.id,e.nombre,p.id,p.usuario,p.nombre,p.rol,p.grupo,p.categoria,e.ram,e.cpu,?1,?1
+                    FROM escritorios e JOIN personas p ON e.dueno=p.id WHERE e.id=?2 AND NOT EXISTS(SELECT 1 FROM usos WHERE escritorio=?2 AND abierto=1)",params![ahora,id])?;
+    Ok(())
 }
 pub(super) fn intentar(c: &mut Contexto<'_>, id: &str) -> Result<(), Error> {
     if let Some(m) = iniciar(c, id)? {

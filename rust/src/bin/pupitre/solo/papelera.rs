@@ -266,21 +266,37 @@ pub(super) fn plantillas(bd: &Connection, m: &dyn Motor, ahora: f64) -> Result<(
         WHERE t.estado='papelera' AND x.caduca<=? AND NOT EXISTS(SELECT 1 FROM escritorios WHERE plantilla=t.id)")?
         .query_map([ahora],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
     for (id, vol, nvram) in filas {
-        bd.execute(
-            "DELETE FROM compartido WHERE tipo='plantilla' AND objeto=?",
-            [&id],
-        )?;
-        bd.execute("DELETE FROM plantillas WHERE id=?", [&id])?;
-        bd.execute(
-            "DELETE FROM papelera WHERE tipo='plantilla' AND objeto=?",
-            [id],
-        )?;
-        if m.propio(&vol) {
-            bd.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", [vol])?;
-        }
-        if !nvram.is_empty() {
-            bd.execute("INSERT OR IGNORE INTO sobrantes SELECT ?1 WHERE NOT EXISTS(SELECT 1 FROM plantillas WHERE nvram=?1 UNION ALL SELECT 1 FROM escritorios WHERE nvram=?1)",[nvram])?;
-        }
+        quitar_plantilla(bd, m, &id, &vol, &nvram)?;
+    }
+    Ok(())
+}
+
+/// Su disco puede servir todavía a un duplicado o a un escritorio antiguo: queda en la cola de sobrantes.
+pub(super) fn quitar_plantilla(
+    bd: &Connection,
+    m: &dyn Motor,
+    id: &str,
+    vol: &str,
+    nvram: &str,
+) -> Result<(), Error> {
+    bd.execute(
+        "DELETE FROM compartido WHERE tipo='plantilla' AND objeto=?",
+        [id],
+    )?;
+    bd.execute("DELETE FROM plantillas WHERE id=?", [id])?;
+    bd.execute(
+        "DELETE FROM papelera WHERE tipo='plantilla' AND objeto=?",
+        [id],
+    )?;
+    if m.propio(vol) {
+        bd.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", [vol])?;
+    }
+    soltar_nvram(bd, nvram)
+}
+
+pub(super) fn soltar_nvram(bd: &Connection, nvram: &str) -> Result<(), Error> {
+    if !nvram.is_empty() {
+        bd.execute("INSERT OR IGNORE INTO sobrantes SELECT ?1 WHERE NOT EXISTS(SELECT 1 FROM plantillas WHERE nvram=?1 UNION ALL SELECT 1 FROM escritorios WHERE nvram=?1)",[nvram])?;
     }
     Ok(())
 }

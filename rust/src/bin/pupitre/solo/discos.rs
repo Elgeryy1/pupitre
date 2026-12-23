@@ -36,7 +36,7 @@ fn ver(c: &Contexto<'_>, id: &str, estado: &str) -> Result<Cambio, Error> {
     ))
 }
 
-fn parar(
+pub(super) fn parar(
     bd: &Connection,
     m: &mut dyn Motor,
     id: &str,

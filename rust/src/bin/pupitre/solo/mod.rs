@@ -324,6 +324,7 @@ impl PortalSolo {
         bd.a_la_vez(|bd| manual::preparar(bd, ahora))?;
         bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
         crear::retomar(&mut bd, &mut motor)?;
+        bd.a_la_vez(|bd| plantillas::retomar(bd, &motor, ahora))?;
         discos::retomar(&mut bd, &mut motor, ahora)?;
         if discos::revisar(&mut bd, &mut motor, ahora).is_err() {
             eprintln!("No se han podido revisar los puntos de recuperación.");

@@ -32,6 +32,10 @@ pub trait Motor {
     fn prefijo(&self) -> &str;
     fn disco_vacio(&mut self, nombre: &str, gib: i64) -> Result<(), Error>;
     fn copiar_capa(&mut self, origen: &str, nuevo: &str) -> Result<(), Error>;
+    /// Copia completa, sin base debajo: el disco de una versión de plantilla.
+    fn copiar_disco(&mut self, origen: &str, nuevo: &str) -> Result<(), Error>;
+    /// Quita del sistema encendido lo que no se puede repetir en otras máquinas.
+    fn sin_identidad(&mut self, uuid: &str, windows: bool) -> Result<(), Error>;
     fn propio(&self, nombre: &str) -> bool;
     fn existe_disco(&self, nombre: &str) -> bool;
     fn disco_desde(&mut self, base: &str, nuevo: &str) -> Result<(), Error>;
@@ -169,6 +173,17 @@ impl Motor for Simulado {
         self.bases.insert(nuevo.into(), base);
         Ok(())
     }
+    fn copiar_disco(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
+        self.copiar_capa(origen, nuevo)?;
+        self.bases.insert(nuevo.into(), String::new());
+        Ok(())
+    }
+    fn sin_identidad(&mut self, uuid: &str, _windows: bool) -> Result<(), Error> {
+        if !self.vivos.contains_key(uuid) {
+            return Err("El escritorio no está encendido.".into());
+        }
+        Ok(())
+    }
     fn propio(&self, nombre: &str) -> bool {
         propio(&self.prefijo, nombre)
     }
@@ -250,7 +265,12 @@ fn respeta_bases_y_discos_abiertos() -> Result<(), Error> {
     assert!(m.en_marcha().contains("a"));
     assert!(m.encender("b", "vdi-uno").is_err());
     assert!(m.borrar_disco("vdi-uno").is_err());
+    assert!(m.copiar_disco("vdi-uno", "vdi-dos").is_err());
     m.apagar("a")?;
+    assert!(m.sin_identidad("a", false).is_err());
+    m.copiar_disco("vdi-uno", "vdi-dos")?;
+    assert!(m.copiar_disco("vdi-uno", "vdi-dos").is_err());
+    assert_eq!(m.bases["vdi-dos"], "");
     assert!(m.borrar_disco("vdi-base").is_err());
     m.borrar_disco("vdi-uno")?;
     m.borrar_disco("vdi-base")?;

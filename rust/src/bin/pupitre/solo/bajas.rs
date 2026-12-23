@@ -68,6 +68,7 @@ pub(super) fn retomar(bd: &mut Escritor, motor: &mut Simulado, ahora: f64) -> Re
         }
     }
     bd.a_la_vez(|bd| papelera::plantillas(bd, motor, ahora))?;
+    bd.a_la_vez(|bd| plantillas::convertidas(bd, motor))?;
     despedir::pendientes(bd, ahora)?;
     retirar_categoria::pendientes(bd)
 }

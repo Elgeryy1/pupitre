@@ -147,3 +147,8 @@ fn mudanzas_de_cuentas() -> std::io::Result<()> {
 fn manual_y_bienvenida() -> std::io::Result<()> {
     probar("tests/manual.py")
 }
+
+#[test]
+fn versiones_y_espacio() -> std::io::Result<()> {
+    probar("tests/plantillas_solo.py")
+}
