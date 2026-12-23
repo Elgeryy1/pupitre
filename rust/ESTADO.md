@@ -71,7 +71,7 @@ Trabajo de Claude en paralelo con `g/rust-solo`, desde `78e183f`. Las cuentas de
 | [Despliegues](tests/despliegues.py) | 3 | Crear, las doce acciones y eliminar con los cuatro roles, codocencia y otra categoría. Cupos, mantenimiento, examen, plantilla oculta y docente que ya no lleva el grupo. Tablas comparadas, reversión y borrado a medias que se termina al arrancar. Lo que vuelve de la papelera recupera su sitio o queda suelto igual que en Python | Abrir los enlaces directos, que se crean pero no se atienden en `solo`. Prueba real |
 | [Mudanzas entre cuentas](tests/mudanzas.py) | 6 | Cuatro roles, código caducado o anulado, freno con peticiones simultáneas, 150 combinaciones de límites, tablas comparadas y reversión. Cinco errores metidos a propósito, todos detectados | Lo retoma acceso: preguntar al directorio LDAP y confirmar el correo siguen en 501. Espacio libre al recibir plantillas |
 | [Manual y bienvenida](tests/manual.py) | 4 | Páginas por rol e idioma, ayuda sin cuenta, bienvenida y lista de lo que falta por preparar | La sigue Antigravity. Prueba con navegador y lector de pantalla |
-| [Versiones de plantillas y espacio](tests/plantillas_solo.py) | 7 | Publicar, duplicar, convertir y abrir con los cuatro roles, despliegues propios y ajenos, límites y Windows sin preparar. Publicación interrumpida. Espacio por escritorio, plantilla y entrega. Un disco nombrado en cualquier tabla, en marcha o con otro encima no se borra nunca | Medir discos de verdad: la simulación devuelve cero. Quitar la identidad del sistema y copiar el disco con KVM. Portadas |
+| [Versiones de plantillas y espacio](tests/plantillas_solo.py) | 7 | Publicar, duplicar, convertir y abrir con los cuatro roles, despliegues propios y ajenos, límites y Windows sin preparar. Publicación interrumpida. Espacio por escritorio, plantilla y entrega. Un disco nombrado en cualquier tabla, en marcha o con otro encima no se borra nunca | Con libvirt: medir los discos y el sitio libre antes de copiar, copiar las variables UEFI, quitar la identidad del sistema con el agente, vaciar los sobrantes y borrar los discos sin dueño solo después de confirmar la base, porque eso no se puede revertir. Portadas |
 | [Estado del servidor](tests/servidor_solo.py) | 1 | Cuatro roles y sin sesión, campos fijos exactos y los vivos con tolerancia, historial con huecos, muestras viejas y futuras. Limpieza de redes sin dueño con sus tarjetas, enchufes y reparto. Umbrales de los avisos | Con libvirt: uso real por máquina, versiones y máquinas ajenas, que ahora van vacíos. Ver la pantalla en un navegador |
 
 En `solo`, la limpieza de reservas y recados caducados va con la revisión de bajas, cada 30 segundos. Los horarios y el fin de las reservas se miran cada 5 segundos en `solo/horarios.rs`, que incluye también los festivos.
@@ -91,6 +91,8 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 - Mudanzas: 3 peticiones a la vez por sesión y 40 por dirección, con 429 por encima. Si la contraseña cambia mientras se pide el código, 409.
 - El portal no arranca si falta la carpeta `ayuda`, que se busca junto a la de la web. Hay que incluirla al empaquetar. «Lo que falta por preparar» espera 2 segundos a la carpeta de copias, y 15 en Python.
 - Las redes sin dueño se limpian cada 30 segundos, y cada 10 minutos en Python. Si no existe la carpeta de los escritorios, se mide el disco donde se crearía.
+- Publicar una plantilla: si falla el motor, Rust responde 500 y lo revierte todo. Python responde 202 y deja el escritorio en `error`. La versión anterior espera en la cola de sobrantes, que Python vacía enseguida.
+- «Abrir» y «convertir» cuentan en la cuota el `disco_gb` pedido aunque el disco salga de la plantilla, como en Python. El alta normal en Rust no lo cuenta.
 
 **Fallos de Python que Rust copia por paridad.** Falta decidir si se corrigen en los dos.
 
@@ -98,6 +100,7 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 - Con internet y cuatro redes no se puede cambiar internet por una quinta red.
 - Al cambiar el rango se calcula una dirección de menos: una red /27 llena no puede pasar a otra /27.
 - Al traer plantillas de otra cuenta de la misma categoría o grupo se cuentan otra vez en el máximo conjunto, y la mudanza puede rechazarse aunque el total no cambie. Con los escritorios sí se descuenta.
+- Una plantilla convertida en escritorio sigue gastando cuota de plantillas hasta que se borra su último escritorio.
 
 ### Contexto del proyecto
 
