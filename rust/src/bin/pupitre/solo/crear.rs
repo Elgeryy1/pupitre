@@ -13,18 +13,20 @@ fn clave() -> String {
     format!("{:012x}", rand::random::<u64>() >> 16)
 }
 
-fn limites(
+pub(super) fn limites(
     c: &Contexto<'_>,
     p: &Persona,
     grupo: &str,
     nombre: &str,
     gb: i64,
+    propio: bool,
+    alta: bool,
 ) -> Result<Option<Cambio>, Error> {
     if p.rol == Rol::Admin {
         return Ok(None);
     }
     let mut topes = vec![];
-    if p.id == c.persona.id {
+    if propio {
         let mut mia = cuota_personal(c.bd, p)?;
         topes.push((
             None,
@@ -62,7 +64,7 @@ fn limites(
             aparte,
         ));
     }
-    for (ambito, lim, uso, aparte) in &topes {
+    for (ambito, lim, uso, aparte) in topes.iter().filter(|_| alta) {
         let (k, uno, varios) = if c.datos["temporal"] == true && *aparte {
             (
                 "temporales",
@@ -188,7 +190,7 @@ pub(super) fn alta(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     } else {
         0
     };
-    if let Some(f) = limites(c, &p, &grupo, &persona, gb)? {
+    if let Some(f) = limites(c, &p, &grupo, &persona, gb, p.id == c.persona.id, true)? {
         return Ok(f);
     }
     if c.persona.rol==Rol::Alumno && let Some(titulo)=bd.query_row("SELECT x.titulo FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.persona=? AND u.fase<>'hecho' AND NOT coalesce(json_extract(x.permite,'$.otros'),0) LIMIT 1",[c.persona.id],|r|r.get::<_,String>(0)).optional()?{

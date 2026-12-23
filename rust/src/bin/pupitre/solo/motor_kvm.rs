@@ -76,6 +76,27 @@ impl Drop for Prueba {
 }
 
 impl Motor for Prueba {
+    fn medida(&self, nombre: &str) -> Result<super::Medida, Error> {
+        if !self.existe_disco(nombre) || self.maquina.is_some() {
+            return Err("Disco ajeno o en uso.".into());
+        }
+        let v: Value = serde_json::from_slice(&self.imagen(&["info", "--output=json", nombre])?)?;
+        Ok(super::Medida {
+            capacidad: v["virtual-size"].as_i64().ok_or("Falta la capacidad.")?,
+            ocupado: v["actual-size"].as_i64().ok_or("Falta la ocupación.")?,
+        })
+    }
+    fn ampliar(&mut self, nombre: &str, gib: i64) -> Result<(), Error> {
+        if !(1..=2048).contains(&gib) || self.medida(nombre)?.capacidad >= gib * super::GIB {
+            return Err("No se puede ampliar el disco.".into());
+        }
+        self.imagen(&["resize", "-f", "qcow2", nombre, &format!("{gib}G")])?;
+        Ok(())
+    }
+    fn liberar(&mut self, _uuid: &str) -> Result<bool, Error> {
+        Ok(false)
+    }
+
     fn disco_vacio(&mut self, nombre: &str, gib: i64) -> Result<(), Error> {
         if !self.propio(nombre) || self.existe_disco(nombre) || !(1..=2048).contains(&gib) {
             return Err("Revisa el disco de destino.".into());

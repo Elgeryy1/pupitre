@@ -18,7 +18,17 @@ pub(super) fn propio(prefijo: &str, nombre: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
 }
 
+pub const GIB: i64 = 1 << 30;
+
+pub struct Medida {
+    pub capacidad: i64,
+    pub ocupado: i64,
+}
+
 pub trait Motor {
+    fn medida(&self, nombre: &str) -> Result<Medida, Error>;
+    fn ampliar(&mut self, nombre: &str, gib: i64) -> Result<(), Error>;
+    fn liberar(&mut self, uuid: &str) -> Result<bool, Error>;
     fn prefijo(&self) -> &str;
     fn disco_vacio(&mut self, nombre: &str, gib: i64) -> Result<(), Error>;
     fn copiar_capa(&mut self, origen: &str, nuevo: &str) -> Result<(), Error>;
@@ -43,6 +53,7 @@ pub trait Motor {
 pub struct Simulado {
     prefijo: String,
     bases: BTreeMap<String, String>,
+    tamanos: BTreeMap<String, i64>,
     vivos: BTreeMap<String, String>,
     apagados: BTreeSet<String>,
 }
@@ -81,6 +92,12 @@ impl Simulado {
                 motor.vivos.insert(r.get(2)?, v);
             }
         }
+        let mut s=bd.prepare("SELECT volumen,CASE WHEN disco_gb>0 THEN max(disco,disco_gb) ELSE max(disco,20) END FROM escritorios
+            UNION ALL SELECT disco2,disco2_gb FROM escritorios WHERE disco2<>'' UNION ALL SELECT volumen,max(20,disco) FROM puntos")?;
+        for fila in s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))? {
+            let (nombre, gib) = fila?;
+            motor.tamanos.insert(nombre, gib);
+        }
         Ok(motor)
     }
 
@@ -89,16 +106,47 @@ impl Simulado {
             bases: discos.into_iter().map(|n| (n, String::new())).collect(),
             prefijo: "vdi".into(),
             vivos: BTreeMap::new(),
+            tamanos: BTreeMap::new(),
             apagados: BTreeSet::new(),
         }
     }
 }
 impl Motor for Simulado {
+    fn medida(&self, nombre: &str) -> Result<Medida, Error> {
+        if !self.existe_disco(nombre) {
+            return Err("Falta el disco.".into());
+        }
+        let gib = self.tamanos.get(nombre).copied().unwrap_or(20);
+        Ok(Medida {
+            capacidad: gib.checked_mul(GIB).ok_or("Capacidad no válida.")?,
+            ocupado: 0,
+        })
+    }
+    fn ampliar(&mut self, nombre: &str, gib: i64) -> Result<(), Error> {
+        if !self.propio(nombre)
+            || !(1..=2048).contains(&gib)
+            || self.medida(nombre)?.capacidad >= gib * GIB
+            || self
+                .vivos
+                .values()
+                .chain(self.bases.values())
+                .any(|v| v == nombre)
+        {
+            return Err("No se puede ampliar el disco.".into());
+        }
+        self.tamanos.insert(nombre.to_string(), gib);
+        Ok(())
+    }
+    fn liberar(&mut self, uuid: &str) -> Result<bool, Error> {
+        Ok(self.vivos.contains_key(uuid))
+    }
+
     fn disco_vacio(&mut self, nombre: &str, gib: i64) -> Result<(), Error> {
         if !self.propio(nombre) || self.existe_disco(nombre) || !(1..=2048).contains(&gib) {
             return Err("Revisa el disco de destino.".into());
         }
         self.bases.insert(nombre.into(), String::new());
+        self.tamanos.insert(nombre.into(), gib);
         Ok(())
     }
     fn prefijo(&self) -> &str {
@@ -116,6 +164,8 @@ impl Motor for Simulado {
             .get(origen)
             .ok_or("Falta el disco de origen.")?
             .clone();
+        self.tamanos
+            .insert(nuevo.into(), self.medida(origen)?.capacidad / GIB);
         self.bases.insert(nuevo.into(), base);
         Ok(())
     }
@@ -129,6 +179,8 @@ impl Motor for Simulado {
         if !self.existe_disco(base) || !self.propio(nuevo) || self.existe_disco(nuevo) {
             return Err("Revisa el disco de origen y el de destino.".into());
         }
+        self.tamanos
+            .insert(nuevo.into(), self.medida(base)?.capacidad / GIB);
         self.bases.insert(nuevo.into(), base.into());
         Ok(())
     }
@@ -145,6 +197,7 @@ impl Motor for Simulado {
             return Err("El disco está en uso.".into());
         }
         self.bases.remove(nombre);
+        self.tamanos.remove(nombre);
         Ok(())
     }
     fn encender(&mut self, uuid: &str, volumen: &str) -> Result<(), Error> {

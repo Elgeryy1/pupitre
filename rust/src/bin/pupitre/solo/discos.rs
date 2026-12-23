@@ -21,15 +21,16 @@ fn ver(c: &Contexto<'_>, id: &str, estado: &str) -> Result<Cambio, Error> {
             p
         })
         .collect();
-    let (aviso, auto): (String, Option<String>) = c.bd.query_row(
-        "SELECT aviso,puntos_auto FROM escritorios WHERE id=?",
+    let (aviso, auto, volumen): (String, Option<String>, String) = c.bd.query_row(
+        "SELECT aviso,puntos_auto,volumen FROM escritorios WHERE id=?",
         [id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
+    let medida = c.motor.medida(&volumen)?;
     let aj = sesion::ajuste(c.bd, "puntos")?;
     Ok(Cambio::json(
         StatusCode::OK,
-        json!({"ocupado":0,"capacidad":0,"puntos":puntos,"maximo":aj["maximo"].as_u64().unwrap_or(5),"estado":estado,"aviso":aviso,"auto":auto,
+        json!({"ocupado":medida.ocupado,"capacidad":medida.capacidad,"puntos":puntos,"maximo":aj["maximo"].as_u64().unwrap_or(5),"estado":estado,"aviso":aviso,"auto":auto,
         "auto_general":aj["auto"].as_str().unwrap_or(""),"disco_maximo":sesion::ajuste(c.bd,"disco_maximo")?.as_u64().unwrap_or(200)}),
         None,
     ))
@@ -137,6 +138,12 @@ fn cambiar(
         format!("Antes de volver a «{}»", p.nombre)
     } else {
         m.disco_desde(&base, &nuevo)?;
+        let gib: i64 = bd.query_row("SELECT disco FROM escritorios WHERE id=?", [id], |r| {
+            r.get(0)
+        })?;
+        if (1..=2048).contains(&gib) && gib * motor::GIB > m.medida(&nuevo)?.capacidad {
+            m.ampliar(&nuevo, gib)?;
+        }
         "Antes de restaurar".to_owned()
     };
     let h = papelera::horas(bd, &categoria)?;
@@ -202,6 +209,8 @@ pub(super) fn gestionar(
     let vivo = !matches!(estado, "apagado" | "error");
     let (codigo, mensaje) = match c.camino {
         ["discos", _] => return ver(c, id, estado),
+        ["discos", _, "ampliar"] => return ampliar(c, estado, nombre, usuario),
+        ["discos", _, "liberar"] => return liberar(c, estado),
         ["discos", _, "automaticos"] => {
             let cada = &c.datos["cada"];
             if !cada.is_null() && !matches!(cada.as_str(), Some("" | "dia" | "semana")) {
@@ -371,4 +380,85 @@ pub(super) fn restaurar_prueba(
         None
     };
     cambiar(bd, m, "e", punto.as_ref(), 20.)
+}
+
+fn ampliar(
+    c: &mut Contexto<'_>,
+    estado: &str,
+    nombre: &str,
+    usuario: &str,
+) -> Result<Cambio, Error> {
+    let id = c.camino[1];
+    let tope = sesion::ajuste(c.bd, "disco_maximo")?
+        .as_i64()
+        .unwrap_or(200);
+    let Some(gib) = c.datos["gib"].as_i64().filter(|n| (1..=tope).contains(n)) else {
+        return Ok(mal(&format!("El disco puede llegar hasta {tope} GB.")));
+    };
+    if let Some(f) = escritorios::ocupado(estado) {
+        return Ok(f);
+    }
+    if !matches!(estado, "apagado" | "error") {
+        return Ok(conflicto("Para el escritorio antes de ampliar su disco."));
+    }
+    let (volumen,anterior,propio,dueno,rol,categoria,grupo,persona):(String,i64,bool,i64,String,String,String,String)=c.bd.query_row(
+        "SELECT e.volumen,max(e.disco,e.disco_gb),e.creador IS e.dueno,p.id,p.rol,p.categoria,p.grupo,p.nombre FROM escritorios e JOIN personas p ON e.dueno=p.id WHERE e.id=?",[id],
+        |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?)))?;
+    let actual = c.motor.medida(&volumen)?.capacidad;
+    if gib.checked_mul(motor::GIB).ok_or("Tamaño no válido.")? <= actual {
+        return Ok(mal(&format!(
+            "El disco ya tiene {} GB. Solo se puede hacer más grande.",
+            actual / motor::GIB
+        )));
+    }
+    let p = Persona {
+        id: dueno,
+        categoria,
+        rol: serde_json::from_value(json!(rol))?,
+    };
+    if let Some(f) = crear::limites(c, &p, &grupo, &persona, gib - anterior, propio, false)? {
+        return Ok(f);
+    }
+    if !c.motor.propio(&volumen)
+        || c.bd.query_row(
+            &format!(
+                "SELECT count(*) FROM ({}) WHERE volumen=?",
+                motor::REFERENCIAS
+            ),
+            [&volumen],
+            |r| r.get::<_, i64>(0),
+        )? != 1
+    {
+        return Ok(conflicto("El disco tiene otras referencias."));
+    }
+    c.motor.ampliar(&volumen, gib)?;
+    c.bd.execute("UPDATE escritorios SET disco=?1,disco_gb=CASE disco_gb WHEN 0 THEN 0 ELSE ?1 END WHERE id=?2",params![gib,id])?;
+    Ok(Cambio::bien(&format!(
+        "Amplía el disco de «{nombre}» de {usuario} a {gib} GB"
+    )))
+}
+
+fn liberar(c: &mut Contexto<'_>, estado: &str) -> Result<Cambio, Error> {
+    if estado != "listo" {
+        return Ok(conflicto(
+            "Inicia el escritorio: es él quien dice qué espacio ya no usa.",
+        ));
+    }
+    let (uuid, volumen): (String, String) = c.bd.query_row(
+        "SELECT uuid,volumen FROM escritorios WHERE id=?",
+        [c.camino[1]],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let antes = c.motor.medida(&volumen)?.ocupado;
+    if !c.motor.liberar(&uuid).unwrap_or(false) {
+        return Ok(conflicto(
+            "El escritorio no ha respondido. Inténtalo de nuevo en un momento.",
+        ));
+    }
+    let liberado = (antes - c.motor.medida(&volumen)?.ocupado).max(0);
+    Ok(Cambio::json(
+        StatusCode::OK,
+        json!({"liberado":liberado}),
+        None,
+    ))
 }
