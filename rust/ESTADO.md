@@ -81,6 +81,8 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Órdenes por grupo.** `POST /api/grupo` inicia, para o restaura en orden por nombre. Los grupos homónimos de categorías distintas requieren elegir una categoría. [Paridad](tests/orden_grupo.py) de alcance, mantenimiento, límites y resultados parciales. Se revierte la reserva de un escritorio cuya orden se deniega. Un fallo de registro revierte el lote y el motor simulado.
 
+**Miniaturas.** Se sirven capturas guardadas en los datos de pruebas tras comprobar el alcance del escritorio. [Comparación GET y HEAD](tests/miniaturas.py) de contenido, permisos, exámenes y ausencia de captura. Solo se abren archivos regulares de hasta 5 MiB. Capturar en directo requiere integrar el motor.
+
 **Verificación local de discos.** Desde `rust/`, con Python de `~/vdi/venv` y Rust 1.93.1, pasan `cargo fmt --check`, `cargo clippy --locked -- -D warnings`, las 18 pruebas de `cargo test --locked --test solo` y las 87 de `cargo test --locked`. Tras `cargo build --locked --bin pupitre`, pasan los cuatro ensayos de `PUPITRE_BIN=target/debug/pupitre cargo test --locked --bin pupitre _kvm -- --ignored --test-threads=1`. Requieren QEMU, KVM, qemu-img y qemu-io.
 
 **Pendiente de prueba real.** El portal experimental usa el motor simulado en bucle local. La instalación habitual sigue en Python. Falta integrar libvirt y un invitado con agente para liberar espacio de verdad. El adaptador KVM devuelve que el invitado no ha respondido. Trabajar solo con copias marcadas por las pruebas. Restaurar sustituye el disco de la copia y las bajas pueden retirar sus datos.
@@ -138,7 +140,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 112 y las otras 234 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 113 y las otras 233 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
@@ -154,7 +156,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 | manual | 0 | 4 |
 | moodle | 0 | 27 |
 | personas | 35 | 0 |
-| portal | 12 | 5 |
+| portal | 13 | 4 |
 | practicas | 0 | 30 |
 | recursos | 4 | 27 |
 | visores | 0 | 14 |

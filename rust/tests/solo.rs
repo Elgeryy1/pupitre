@@ -134,6 +134,11 @@ fn ordenes_por_grupo() -> std::io::Result<()> {
 }
 
 #[test]
+fn miniaturas_de_escritorios() -> std::io::Result<()> {
+    probar("tests/miniaturas.py")
+}
+
+#[test]
 fn discos_y_puntos() -> std::io::Result<()> {
     probar("tests/discos.py")
 }

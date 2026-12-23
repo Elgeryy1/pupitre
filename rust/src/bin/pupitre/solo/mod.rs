@@ -34,6 +34,7 @@ mod grupos;
 mod identidades_acceso;
 mod importar;
 mod lista_entradas;
+mod miniaturas;
 pub mod motor;
 mod orden_grupo;
 mod papelera;
@@ -148,6 +149,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| grupos::ruta(metodo, camino))
         .or_else(|| plantillas::ruta(metodo, camino))
         .or_else(|| escritorios::ruta(metodo, camino))
+        .or_else(|| miniaturas::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
