@@ -216,8 +216,8 @@ unsafe extern "C" fn soltar(dato: *mut c_void) {
 }
 extern "C" fn despertar(_: i32, _: *mut c_void) {}
 
-pub struct Escucha<'a> {
-    c: &'a Connect,
+pub struct Escucha {
+    _suscrita: Suscrita,
     reloj: i32,
     pub avisos: mpsc::Receiver<Aviso>,
 }
@@ -253,37 +253,73 @@ fn girar() -> Result<(), Error> {
     }
     Ok(())
 }
-/// Cada cuántos segundos se comprueba que libvirt sigue ahí. A los tres sin respuesta se corta y todo lo pendiente falla.
+/// Cada cuántos segundos se comprueba que libvirt sigue ahí. Tras varios sin respuesta se corta y todo lo pendiente falla.
 const SALUDO: i32 = 5;
-pub fn conectar(uri: &str) -> Result<Connect, Error> {
+pub const SALUDOS: u32 = 3;
+/// Al mover un disco entero, un almacén lento puede tenerlo callado un buen rato.
+pub const SALUDOS_LARGA: u32 = 24;
+/// Abrirla no tiene límite: hay que llamar con plazo.
+pub fn conectar(uri: &str, saludos: u32) -> Result<Connect, Error> {
     girar()?;
     virt::error::clear_error_callback();
     let c = Connect::open(Some(uri))?;
-    match c.set_keep_alive(SALUDO, 3) {
+    match c.set_keep_alive(SALUDO, saludos) {
         // El controlador de pruebas vive en este proceso: no hay a quién saludar.
         Err(e) if e.code().to_raw() != sys::VIR_ERR_NO_SUPPORT => Err(e.into()),
         _ => Ok(c),
     }
 }
-/// Llama a `buzon` con cada aviso mientras dure la conexión.
-pub fn suscribir(c: &Connect, buzon: Buzon) -> Result<(), Fallo> {
-    // Al registrarlo con éxito, el buzón pasa a ser de libvirt, que lo suelta al cerrar.
+/// Una conexión que recibe avisos. El registro guarda otra referencia a la conexión: si no se quita, cortada o no, no se cierra nunca.
+pub struct Suscrita {
+    c: Connect,
+    registro: i32,
+}
+impl std::ops::Deref for Suscrita {
+    type Target = Connect;
+    fn deref(&self) -> &Connect {
+        &self.c
+    }
+}
+impl Drop for Suscrita {
+    fn drop(&mut self) {
+        // La conexión sigue viva hasta después de esto. Aunque esté cortada, el registro se quita aquí y libvirt suelta el buzón.
+        unsafe { sys::virConnectDomainEventDeregisterAny(self.c.as_ptr(), self.registro) };
+    }
+}
+/// Llama a `buzon` con cada aviso mientras dure lo que devuelve.
+pub fn suscribir(c: Connect, buzon: Buzon) -> Result<Suscrita, Fallo> {
+    type Ciclo = unsafe extern "C" fn(
+        sys::virConnectPtr,
+        sys::virDomainPtr,
+        i32,
+        i32,
+        *mut c_void,
+    ) -> i32;
+    type Cualquiera =
+        unsafe extern "C" fn(sys::virConnectPtr, sys::virDomainPtr, *mut c_void);
+    // Al registrarlo con éxito, el buzón pasa a ser de libvirt, que lo suelta al quitar el registro.
     unsafe {
+        // Libvirt pide un puntero genérico y, con esta clase de aviso, lo llama con la firma de `aviso`.
+        let llamar = std::mem::transmute::<Ciclo, Cualquiera>(aviso);
         let dato = Box::into_raw(Box::new(buzon)).cast();
-        if let Err(e) = comprobar(sys::virConnectDomainEventRegister(
+        match comprobar(sys::virConnectDomainEventRegisterAny(
             c.as_ptr(),
-            Some(aviso),
+            ptr::null_mut(),
+            sys::VIR_DOMAIN_EVENT_ID_LIFECYCLE as i32,
+            Some(llamar),
             dato,
             Some(soltar),
         )) {
-            soltar(dato);
-            return Err(e);
+            Ok(registro) => Ok(Suscrita { c, registro }),
+            Err(e) => {
+                soltar(dato);
+                Err(e)
+            }
         }
     }
-    Ok(())
 }
 
-pub fn escuchar(c: &Connect) -> Result<Escucha<'_>, Fallo> {
+pub fn escuchar(c: &Connect) -> Result<Escucha, Fallo> {
     let (tx, avisos) = mpsc::channel::<Aviso>();
     let buzon: Buzon = Box::new(move |a| drop(tx.send(a)));
     // El temporizador limita la espera incluso sin cambios.
@@ -294,11 +330,17 @@ pub fn escuchar(c: &Connect) -> Result<Escucha<'_>, Fallo> {
             ptr::null_mut(),
             None,
         ))?;
-        if let Err(e) = suscribir(c, buzon) {
-            sys::virEventRemoveTimeout(reloj);
-            return Err(e);
+        match suscribir(c.clone(), buzon) {
+            Ok(_suscrita) => Ok(Escucha {
+                _suscrita,
+                reloj,
+                avisos,
+            }),
+            Err(e) => {
+                sys::virEventRemoveTimeout(reloj);
+                Err(e)
+            }
         }
-        Ok(Escucha { c, reloj, avisos })
     }
 }
 #[cfg(test)]
@@ -320,7 +362,7 @@ pub fn simular_aviso(d: &Domain) -> Result<Aviso, Error> {
     Ok(rx.try_recv()?)
 }
 
-impl Escucha<'_> {
+impl Escucha {
     pub fn esperar(&self) -> Result<(), Fallo> {
         // Solo se ejecuta en el hilo de la orden motor.
         unsafe {
@@ -329,12 +371,9 @@ impl Escucha<'_> {
         Ok(())
     }
 }
-impl Drop for Escucha<'_> {
+impl Drop for Escucha {
     fn drop(&mut self) {
-        // La conexión sigue viva mientras exista Escucha.
-        unsafe {
-            sys::virConnectDomainEventDeregister(self.c.as_ptr(), Some(aviso));
-            sys::virEventRemoveTimeout(self.reloj);
-        }
+        // El reloj no lleva ningún dato.
+        unsafe { sys::virEventRemoveTimeout(self.reloj) };
     }
 }

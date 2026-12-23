@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use virt::{
-    connect::Connect, domain::Domain, error::Error as Fallo, network::Network,
+    domain::Domain, error::Error as Fallo, network::Network,
     storage_pool::StoragePool, stream::Stream, sys,
 };
 use xmltree::{Element, EmitterConfig, XMLNode};
@@ -50,6 +50,8 @@ pub trait Recurso {
     fn iniciar(&self) -> Res<()>;
 }
 pub trait Maquina: Send {
+    /// La misma, con su propia referencia.
+    fn otra(&self) -> Una;
     fn uuid(&self) -> Res<String>;
     fn nombre(&self) -> Res<String>;
     fn xml(&self) -> Res<String>;
@@ -101,7 +103,7 @@ fn si_esta<T>(r: Result<T, Fallo>) -> Res<Option<T>> {
         Err(e) => Err(e.into()),
     }
 }
-impl Conexion for Connect {
+impl Conexion for c_libvirt::Suscrita {
     fn viva(&self) -> bool {
         super::viva(self)
     }
@@ -189,6 +191,9 @@ impl Recurso for Network {
     }
 }
 impl Maquina for Domain {
+    fn otra(&self) -> Una {
+        Box::new(self.clone())
+    }
     fn uuid(&self) -> Res<String> {
         Ok(self.uuid_string()?)
     }
@@ -285,6 +290,8 @@ pub struct Uso {
     pub lectura: bool,
 }
 const AJENA: &str = "Esa máquina no es de este portal.";
+/// Segundos que se espera al agente. Sin decirlo, libvirt espera sin fin a uno que no conteste.
+const AGENTE: i32 = 10;
 
 fn a_texto(x: &Element) -> Res<String> {
     let mut b = Vec::new();
@@ -332,11 +339,10 @@ impl Maquinas {
         let finales: Arc<Mutex<Finales>> = Arc::default();
         let (uri, prefijo, de_aviso) = (uri.to_owned(), red.prefijo.clone(), finales.clone());
         let abrir = move || {
-            let c = c_libvirt::conectar(&uri)?;
+            let c = c_libvirt::conectar(&uri, c_libvirt::SALUDOS)?;
             let (prefijo, finales) = (prefijo.clone(), de_aviso.clone());
             let buzon = move |a| anotar(&mut cerrar(&finales), &prefijo, a);
-            c_libvirt::suscribir(&c, Box::new(buzon))?;
-            Ok(Arc::new(c) as _)
+            Ok(Arc::new(c_libvirt::suscribir(c, Box::new(buzon))?) as _)
         };
         let enlace = Enlace::nuevo(abrir, |c: &Arc<dyn Conexion>| c.viva());
         let reloj = Arc::new(Pared(Instant::now()));
@@ -381,10 +387,21 @@ impl Maquinas {
     }
     /// `None` si no está. Si no es nuestra, falla.
     pub fn propia(&self, uuid: &str) -> Res<Option<Una>> {
-        match self.c()?.maquina(uuid)? {
+        self.propia_de(self.c()?.as_ref(), uuid)
+    }
+    fn propia_de(&self, c: &dyn Conexion, uuid: &str) -> Res<Option<Una>> {
+        match c.maquina(uuid)? {
             Some(d) if !self.nuestro(&d.nombre()?) => Err(AJENA.into()),
+            Some(d) if self.de_olvido(d.as_ref())? => Ok(None),
             d => Ok(d),
         }
+    }
+    fn para_olvidar(&self, id: &str) -> String {
+        format!("{}-olvidar-{id}", self.prefijo())
+    }
+    /// La que se define para olvidar un TPM. Si se quedó a medias tiene el mismo UUID, pero no es el escritorio ni está en marcha.
+    fn de_olvido(&self, d: &dyn Maquina) -> Res<bool> {
+        Ok(d.nombre()? == self.para_olvidar(&d.uuid()?))
     }
 
     /// Cómo acabó la última vez: `true`, la apagaron desde dentro o desde aquí; `false`, se cayó; `None`, no se sabe.
@@ -453,22 +470,47 @@ impl Maquinas {
     pub fn congeladas(&self) -> Res<BTreeSet<String>> {
         let l = self.c()?.lista(true)?;
         let por_disco = (sys::VIR_DOMAIN_PAUSED, sys::VIR_DOMAIN_PAUSED_IOERROR);
-        Ok(l.iter()
-            .filter(|d| d.estado().is_ok_and(|e| e == por_disco))
-            .filter_map(|d| d.uuid().ok())
-            .collect())
+        let mut res = BTreeSet::new();
+        for d in l {
+            match d.estado() {
+                Ok(e) if e == por_disco => drop(res.insert(d.uuid()?)),
+                Ok(_) => {}
+                Err(e) if codigo(&e) == Some(sys::VIR_ERR_NO_DOMAIN) => {}
+                // Si no se sabe, no se puede decir que ya siga.
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(res)
+    }
+    /// Lo que usa cada máquina encendida, sea o no del portal.
+    fn encendidas(&self) -> Res<Vec<(String, Element)>> {
+        let mut res = vec![];
+        for d in self.c()?.lista(false)? {
+            match d.uuid().and_then(|u| Ok((u, d.xml()?))) {
+                Ok((u, x)) => res.push((u, Element::parse(x.as_bytes())?)),
+                Err(e) if codigo(&e) == Some(sys::VIR_ERR_NO_DOMAIN) => {}
+                // Si no se sabe qué discos usa, no se puede decir que estén libres.
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(res)
+    }
+    /// Si lo tiene abierto alguna, como disco o como variables UEFI.
+    pub fn en_uso(&self, nombre: &str) -> Res<bool> {
+        let ruta = self.ruta(nombre);
+        Ok(self.encendidas()?.iter().any(|(_, x)| {
+            let vars = x.get_child("os").is_some_and(|os| {
+                let otra = os.get_child("nvram").and_then(|n| dato(n, "source", "file"));
+                texto(os, "nvram") == ruta || otra == Some(&ruta)
+            });
+            vars || aparatos(x, "disk").any(|d| dato(d, "source", "file") == Some(&ruta))
+        }))
     }
     /// Los discos del almacén que tiene abiertos cualquier máquina encendida, sea o no del portal.
     pub fn discos_en_marcha(&self) -> Res<BTreeMap<String, Uso>> {
         let mut res = BTreeMap::new();
-        for d in self.c()?.lista(false)? {
-            let (uuid, xml) = match d.uuid().and_then(|u| Ok((u, d.xml()?))) {
-                Ok(x) => x,
-                Err(e) if codigo(&e) == Some(sys::VIR_ERR_NO_DOMAIN) => continue,
-                // Si no se sabe qué discos usa, no se puede decir que estén libres.
-                Err(e) => return Err(e),
-            };
-            for x in aparatos(&Element::parse(xml.as_bytes())?, "disk") {
+        for (uuid, raiz) in self.encendidas()? {
+            for x in aparatos(&raiz, "disk") {
                 let ruta = dato(x, "source", "file").unwrap_or_default();
                 let nombre = sin_carpeta(ruta);
                 if ruta != format!("{}/{nombre}", self.carpeta) {
@@ -505,8 +547,11 @@ impl Maquinas {
     /// `definir` da el XML en cada intento. Puede tardar: hay que llamar aquí sin tener cogida la base.
     pub fn encender(&self, uuid: &str, definir: &dyn Fn() -> Res<String>) -> Res<()> {
         for quedan in (0..3).rev() {
-            if self.propia(uuid)?.is_some() {
-                return Ok(());
+            match self.c()?.maquina(uuid)? {
+                Some(d) if self.de_olvido(d.as_ref())? => d.olvidar()?,
+                Some(d) if !self.nuestro(&d.nombre()?) => return Err(AJENA.into()),
+                Some(_) => return Ok(()),
+                None => {}
             }
             let xml = definir()?;
             let x = Element::parse(xml.as_bytes())?;
@@ -547,14 +592,19 @@ impl Maquinas {
     }
     /// Al volver, la máquina ya no está.
     pub fn forzar(&self, uuid: &str) -> Res<()> {
-        if let Some(d) = self.propia(uuid)?
-            && let Err(e) = d.destruir_con_cuidado()
-            && !matches!(
-                codigo(&e),
+        // Puede acabar sola entre una orden y otra.
+        let ya = |e: &Error| {
+            matches!(
+                codigo(e),
                 Some(sys::VIR_ERR_NO_DOMAIN | sys::VIR_ERR_OPERATION_INVALID)
             )
+        };
+        if let Some(d) = self.propia(uuid)?
+            && d.destruir_con_cuidado().is_err_and(|e| !ya(&e))
+            && let Err(e) = d.destruir()
+            && !ya(&e)
         {
-            d.destruir()?;
+            return Err(e);
         }
         for _ in 0..100 {
             if self.propia(uuid)?.is_none() {
@@ -570,7 +620,9 @@ impl Maquinas {
         };
         d.reanudar()?;
         // Su reloj se quedó parado con ella. Sin «hwclock» dentro, como en Debian 13, el agente da error pero la hora ya está puesta.
-        let _ = d.poner_hora(self.reloj.hora());
+        let _ = d
+            .tope_agente(AGENTE)
+            .and_then(|()| d.poner_hora(self.reloj.hora()));
         if self.red.atar {
             self.reenchufar(d.as_ref())?;
         }
@@ -616,7 +668,7 @@ impl Maquinas {
     pub fn olvidar_tpm(&self, uuid: &str) -> Res<()> {
         let id = uuid::Uuid::parse_str(uuid)?.hyphenated().to_string();
         let c = self.c()?;
-        let nombre = format!("{}-olvidar-{id}", self.prefijo());
+        let nombre = self.para_olvidar(&id);
         let d = match c.maquina(&id)? {
             // Se quedó a medias la otra vez. Mientras siga ahí, el escritorio no puede arrancar.
             Some(d) if d.nombre()? == nombre => d,
@@ -658,16 +710,25 @@ impl Maquinas {
     }
 
     // Copias de un disco en uso
-    fn descongelar(&self, d: &dyn Maquina) {
-        let mut fallo = String::new();
-        for _ in 0..3 {
-            match d.descongelar() {
-                Ok(()) => return,
-                Err(e) => fallo = e.to_string(),
-            }
+    /// Congelado no puede escribir nada: si se ha cortado la conexión, se insiste con otra durante un minuto.
+    fn descongelar(&self, uuid: &str, mut c: Arc<dyn Conexion>, mut d: Una) {
+        let (fin, mut veces) = (self.reloj.ahora() + Duration::from_secs(60), 0);
+        while let Err(fallo) = d.descongelar() {
             self.dormir(500);
+            let viva = c.viva();
+            veces += u8::from(viva);
+            if veces == 3 || self.reloj.ahora() > fin {
+                eprintln!("No se ha podido descongelar un escritorio: {fallo}");
+                return;
+            }
+            if !viva && let Ok(otra) = self.c() {
+                match self.propia_de(otra.as_ref(), uuid) {
+                    Ok(Some(x)) => (c, d) = (otra, x),
+                    Ok(None) => return,
+                    Err(_) => {}
+                }
+            }
         }
-        eprintln!("No se ha podido descongelar un escritorio: {fallo}");
     }
     /// Lo que se le pide a libvirt: solo ese disco, sobre uno que ya existe.
     fn orden_de_copia(&self, d: &dyn Maquina, destino: &str, nuevo: &str) -> Res<String> {
@@ -704,12 +765,13 @@ impl Maquinas {
             return Err("Volumen ajeno.".into());
         }
         let uso = self.discos_en_marcha()?.remove(nombre).ok_or(parada)?;
-        let d = self.propia(&uso.uuid)?.ok_or(parada)?;
+        let c = self.c()?;
+        let d = self.propia_de(c.as_ref(), &uso.uuid)?.ok_or(parada)?;
         a.para_copia_viva(nombre, nuevo, || {
             let orden = self.orden_de_copia(d.as_ref(), &uso.destino, nuevo)?;
-            let congelado = d.tope_agente(10).and_then(|()| d.congelar());
+            let congelado = d.tope_agente(AGENTE).and_then(|()| d.congelar());
             let empezada = d.copiar(&orden);
-            self.descongelar(d.as_ref());
+            self.descongelar(&uso.uuid, c.clone(), d.otra());
             empezada?;
             let acabar = || -> Res<()> {
                 while d.ocupada()? {
@@ -727,17 +789,24 @@ impl Maquinas {
     }
     /// El portal se cayó con una copia en marcha: se cancela y se descongela, por si fue justo en ese momento.
     pub fn soltar_copias<'a>(&self, uuids: impl IntoIterator<Item = &'a str>) -> Res<()> {
-        let c = self.c()?;
-        for u in uuids {
-            let Some(d) = c.maquina(u)? else { continue };
+        let soltar = |u: &str| -> Res<()> {
+            let c = self.c()?;
+            let Some(d) = c.maquina(u)? else {
+                return Ok(());
+            };
             if !self.nuestro(&d.nombre()?) {
-                continue;
+                return Ok(());
             }
             if d.ocupada().unwrap_or(false) {
                 let _ = d.abortar();
             }
-            self.descongelar(d.as_ref());
-        }
-        Ok(())
+            let _ = d.tope_agente(AGENTE);
+            self.descongelar(u, c, d);
+            Ok(())
+        };
+        // Que falle una no deja congeladas a las demás.
+        uuids
+            .into_iter()
+            .fold(Ok(()), |res, u| res.and(soltar(u)))
     }
 }
