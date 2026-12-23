@@ -26,7 +26,7 @@ jobs:
         run: npx eslint --config pruebas/eslint.config.mjs web
 
       - name: Que exista todo lo que se importa
-        run: npx esbuild web/app.js web/consola.js --bundle --format=esm --outdir=/tmp/web "--external:./novnc/*" "--external:/web/ironrdp/*"
+        run: npx esbuild web/app.js web/consola.js --bundle --format=esm "--outdir=$RUNNER_TEMP/web" "--external:./novnc/*" "--external:/web/ironrdp/*"
 
   unitarias:
     runs-on: [self-hosted, linux, x64, nas]
@@ -36,6 +36,7 @@ jobs:
       matrix:
         parte: [0, 1, 2, 3, 4, 5]        # si cambias cuántas son, cambia también el 6 de abajo
     env:
+      DEBIAN_FRONTEND: noninteractive
       TZ: Europe/Madrid
     steps:
       - name: Obtener el código
@@ -57,7 +58,7 @@ jobs:
           apt() {
             local limite=$1 intento; shift
             for intento in 1 2 3 4; do
-              sudo timeout -k 10 "$limite" apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 "$@" && return 0
+              sudo DEBIAN_FRONTEND=noninteractive timeout -k 10 "$limite" apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 "$@" && return 0
               echo "::warning::apt-get $1 ha fallado o se ha colgado (intento $intento de 4)"
               sudo dpkg --configure -a || true
             done
