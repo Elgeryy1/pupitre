@@ -359,16 +359,6 @@ pub(super) fn avisar(
     motivo: &str,
     ahora: f64,
 ) -> Result<(), Error> {
-    use chrono::{Datelike, Local, TimeZone};
-    let dias = [
-        "lunes",
-        "martes",
-        "miércoles",
-        "jueves",
-        "viernes",
-        "sábado",
-        "domingo",
-    ];
     let mut s=bd.prepare("SELECT persona,titulo,inicio,COUNT(*) OVER(PARTITION BY serie),serie FROM reservas WHERE fin>? AND ambito=? AND objeto=? ORDER BY inicio,id")?;
     let mut filas = s.query(params![ahora, ambito, clave])?;
     let mut vistas = std::collections::HashSet::new();
@@ -378,20 +368,14 @@ pub(super) fn avisar(
         }
         let persona: i64 = r.get(0)?;
         let titulo: String = r.get(1)?;
-        let inicio = Local
-            .timestamp_opt(r.get::<_, f64>(2)?.floor() as i64, 0)
-            .single()
-            .ok_or("Fecha no válida.")?;
-        let dia = dias[inicio.weekday().num_days_from_monday() as usize];
-        let cuando = inicio.format("%-d/%-m a las %H:%M");
+        let cuando = reservas::dia_hora(r.get(2)?)?;
         let n = r.get::<_, i64>(3)? - 1;
         let mas = if n > 0 {
             format!(" y {n} más")
         } else {
             String::new()
         };
-        let texto =
-            format!("Se ha anulado tu reserva «{titulo}» del {dia} {cuando}{mas}: {motivo}.");
+        let texto = format!("Se ha anulado tu reserva «{titulo}» del {cuando}{mas}: {motivo}.");
         bd.execute(
             "INSERT INTO recados(persona,cuando,texto) VALUES(?,?,?)",
             params![persona, ahora, texto],

@@ -66,6 +66,8 @@ La [solicitud 6](https://github.com/Elgeryy1/pupitre/pull/6) ya está integrada 
 
 **Motor simulado.** Al abrir la copia se inventarían discos, puntos, medios y entregas. [La recuperación de bajas](tests/bajas.py) reintenta los escritorios en «borrando». Si falla la transacción conserva las referencias y deja un aviso. Las bases compartidas se respetan. Los discos auxiliares y TPM quedan en las colas de sobrantes. El inventario simulado no conoce la cadena real de discos qcow2. Falta prueba real.
 
+**[Órdenes](tests/ordenes.py).** En la ruta de acciones de escritorio se prueban inicio, parada, parada forzada y los dos reinicios. El ejemplo del inventario es `apagar`. La restauración sigue pendiente. Se comprueban alcance, memoria, cuotas de persona, grupo y categoría, reservas incluidas las de grupos secundarios y exclusión al disputar una plaza. El motor simulado cambia de estado al momento. Quedan los plazos del invitado, el espacio físico, las miniaturas y los eventos reales. En el ensayo KVM se comprueba también el reinicio forzado por QMP.
+
 **[Temporales](tests/temporales.py).** Tras un apagado confirmado se elimina la copia. Si se desconoce el motivo se esperan dos segundos para recibir el aviso y después se aplica el plazo de papelera de la categoría. Con cero horas se pierde la copia. La recuperación limpia la marca de encendido para que otro reinicio no vuelva a retirarla.
 
 **Caída con KVM.** Desde `rust/`, ejecutar `cargo build --locked --bin pupitre` y `PUPITRE_BIN=target/debug/pupitre cargo test --locked --bin pupitre temporal_kvm -- --ignored --nocapture`. Requiere además qemu-io. Se escribe una marca de 4096 bytes en el disco temporal, se interrumpe el QEMU de prueba y se ejecuta la comprobación del portal con el plazo adelantado. Tras recuperar por HTTP y reiniciar el portal se comprueban la marca, el disco y un nuevo arranque de QEMU. El ensayo inyecta el estado del proceso en la comprobación. Falta recibir los eventos de libvirt en el servicio.
@@ -88,7 +90,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos. En una copia sin configurar se reconocen 76 y las otras 270 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos. En una copia sin configurar se reconocen 77 y las otras 269 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
@@ -104,7 +106,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 | manual | 0 | 4 |
 | moodle | 0 | 27 |
 | personas | 35 | 0 |
-| portal | 9 | 8 |
+| portal | 10 | 7 |
 | practicas | 0 | 30 |
 | recursos | 4 | 27 |
 | visores | 0 | 14 |

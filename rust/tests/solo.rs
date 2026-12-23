@@ -82,3 +82,8 @@ fn plantillas() -> std::io::Result<()> {
 fn temporales() -> std::io::Result<()> {
     probar("tests/temporales.py")
 }
+
+#[test]
+fn ordenes_de_escritorios() -> std::io::Result<()> {
+    probar("tests/ordenes.py")
+}

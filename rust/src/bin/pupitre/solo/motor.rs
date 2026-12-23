@@ -25,6 +25,10 @@ pub trait Motor {
     fn borrar_disco(&mut self, nombre: &str) -> Result<(), Error>;
     fn encender(&mut self, uuid: &str, volumen: &str) -> Result<(), Error>;
     fn apagar(&mut self, uuid: &str) -> Result<(), Error>;
+    fn forzar(&mut self, uuid: &str) -> Result<(), Error> {
+        self.apagar(uuid)
+    }
+    fn reiniciar(&mut self, uuid: &str, forzar: bool) -> Result<(), Error>;
     fn en_marcha(&self) -> BTreeSet<String>;
     // Ningún aviso de apagado equivale a un final desconocido.
     fn apagado_limpio(&self, _uuid: &str) -> Option<bool> {
@@ -69,7 +73,7 @@ impl Simulado {
             }
             if matches!(
                 r.get::<_, String>(3)?.as_str(),
-                "listo" | "apagando" | "guardando"
+                "listo" | "apagando" | "guardando" | "arrancando"
             ) {
                 motor.vivos.insert(r.get(2)?, v);
             }
@@ -129,6 +133,15 @@ impl Motor for Simulado {
             self.apagados.insert(uuid.into());
         }
         Ok(())
+    }
+    fn reiniciar(&mut self, uuid: &str, _forzar: bool) -> Result<(), Error> {
+        let volumen = self
+            .vivos
+            .get(uuid)
+            .ok_or("El escritorio no está encendido.")?
+            .clone();
+        self.apagar(uuid)?;
+        self.encender(uuid, &volumen)
     }
     fn apagado_limpio(&self, uuid: &str) -> Option<bool> {
         self.apagados.contains(uuid).then_some(true)

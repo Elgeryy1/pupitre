@@ -38,9 +38,9 @@ async def rust(datos):
         await proceso.wait()
 
 @asynccontextmanager
-async def portales(preparar=None):
+async def portales(preparar=None,motor=None):
     with tempfile.TemporaryDirectory() as t:
-        app=web.montar(Path(t)/"python",Falso())
+        app=web.montar(Path(t)/"python",motor or Falso())
         a=app[web.PORTAL].a
         srv=TestServer(app,host="127.0.0.1")
         try:

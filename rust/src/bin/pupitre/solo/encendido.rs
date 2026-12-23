@@ -1,0 +1,144 @@
+//! Límites del servidor y del dueño. Quien pulsa el botón puede ser otra persona.
+use super::*;
+use personas::conflicto;
+use rusqlite::OptionalExtension;
+use sesion::consultas::{cuota_guardada, cuota_personal, uso_cuota};
+
+pub(super) fn gb(mib: i64) -> String {
+    format!(
+        "{} GB",
+        format!("{:.1}", mib as f64 / 1024.)
+            .trim_end_matches(".0")
+            .replace('.', ",")
+    )
+}
+
+fn cuota(nombre: &str, lim: &Value, uso: &Value, cpu: i64, ram: i64) -> Option<Cambio> {
+    for (campo, gasto) in [("marcha", 1), ("cpu", cpu), ("ram", ram)] {
+        let Some(max) = lim[campo].as_i64() else {
+            continue;
+        };
+        if uso[campo].as_i64().unwrap_or_default() + gasto <= max {
+            continue;
+        }
+        let mensaje = match campo {
+            "marcha" => format!(
+                "{max} {} en marcha a la vez. Para alguno e inténtalo de nuevo.",
+                if max == 1 {
+                    "escritorio"
+                } else {
+                    "escritorios"
+                }
+            ),
+            "cpu" => format!(
+                "{max} {} en marcha. Para algún escritorio e inténtalo de nuevo.",
+                if max == 1 {
+                    "procesador"
+                } else {
+                    "procesadores"
+                }
+            ),
+            _ => format!(
+                "{} de memoria en marcha. Para algún escritorio e inténtalo de nuevo.",
+                gb(max)
+            ),
+        };
+        return Some(conflicto(&format!(
+            "El máximo para {nombre} es de {mensaje}"
+        )));
+    }
+    None
+}
+
+fn libre() -> Result<i64, Error> {
+    let s = std::fs::read_to_string("/proc/meminfo")?;
+    let kib = s
+        .lines()
+        .find_map(|l| l.strip_prefix("MemAvailable:"))
+        .and_then(|l| l.split_whitespace().next())
+        .ok_or("Falta la memoria disponible.")?;
+    Ok(kib.parse::<i64>()? / 1024)
+}
+
+pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<Cambio>, Error> {
+    let bd = c.bd;
+    let (p,nombre,grupo,activa,cpu,ram)=bd.query_row("SELECT p.id,p.categoria,p.rol,p.nombre,p.grupo,p.activa,e.cpu,e.ram FROM personas p JOIN escritorios e ON e.dueno=p.id WHERE e.id=?",[id],|r|{
+        Ok(((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?),r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,bool>(5)?,r.get::<_,i64>(6)?,r.get::<_,i64>(7)?))
+    })?;
+    let p = Persona {
+        id: p.0,
+        categoria: p.1,
+        rol: serde_json::from_value(json!(p.2))?,
+    };
+    let max = std::env::var("VDI_RAM_MAX")
+        .unwrap_or_else(|_| "16384".into())
+        .parse::<i64>()?;
+    let (usada,pendiente):(i64,i64)=bd.query_row("SELECT coalesce(sum(ram),0),coalesce(sum(ram) FILTER(WHERE estado='arrancando'),0) FROM escritorios WHERE estado IN ('arrancando','listo','apagando','guardando')",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    if usada + ram > max {
+        return Ok(Some(conflicto(
+            "No queda memoria para otro escritorio. Para alguno e inténtalo de nuevo.",
+        )));
+    }
+    if libre()? - pendiente - ram < 3072 {
+        return Ok(Some(conflicto(
+            "El servidor va justo de memoria ahora mismo. Apaga algún escritorio.",
+        )));
+    }
+    if !activa {
+        return Ok(Some(conflicto(&format!(
+            "La cuenta de {nombre} está desactivada. Actívala para iniciar sus escritorios."
+        ))));
+    }
+    if p.rol != Rol::Admin {
+        let mia = cuota_personal(bd, &p)?;
+        if let Some(f) = cuota(&nombre, &mia["cuota"], &mia["uso"], cpu, ram) {
+            return Ok(Some(f));
+        }
+        for (ambito, clave, g, nombre) in [
+            (
+                "limite-grupo",
+                format!("{}/{grupo}", p.categoria),
+                Some(grupo.as_str()),
+                format!("el grupo {grupo}"),
+            ),
+            (
+                "limite-categoria",
+                p.categoria.clone(),
+                None,
+                "la categoría".into(),
+            ),
+        ] {
+            if g == Some("") {
+                continue;
+            }
+            let lim = cuota_guardada(bd, ambito, &clave)?;
+            if ["marcha", "cpu", "ram"].iter().all(|k| lim[*k].is_null()) {
+                continue;
+            }
+            if let Some(f) = cuota(
+                &nombre,
+                &lim,
+                &uso_cuota(bd, None, &p.categoria, g, false)?,
+                cpu,
+                ram,
+            ) {
+                return Ok(Some(f));
+            }
+        }
+    }
+    if let Some(f) = reservas::permitir(c, id, p.id, ram, max)? {
+        return Ok(Some(f));
+    }
+    if let Some(titulo)=bd.query_row("SELECT q.titulo FROM maquinas_turno t JOIN maquinas_pedidas q ON q.id=t.pedida WHERE t.escritorio=? AND t.aviso=''",[id],|r|r.get::<_,String>(0)).optional()?{
+        return Ok(Some(conflicto(&format!("Se está guardando para la entrega «{titulo}». Podrás iniciarlo en un momento."))))
+    }
+    if bd
+        .prepare("SELECT 1 FROM examen_puestos WHERE escritorio=? AND fase='cerrando'")?
+        .exists([id])?
+    {
+        return Ok(Some(conflicto(
+            "El examen ha terminado y se está guardando. Espera un momento.",
+        )));
+    }
+    Ok(None)
+}

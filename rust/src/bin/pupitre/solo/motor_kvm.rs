@@ -26,7 +26,7 @@ impl Prueba {
         }
         Ok(res.stdout)
     }
-    fn comprobar(&self) -> Result<(), Error> {
+    fn comprobar(&self, reinicio: bool) -> Result<(), Error> {
         let inicio = Instant::now();
         let mut socket = loop {
             match UnixStream::connect(self.carpeta.path().join("monitor")) {
@@ -42,7 +42,12 @@ impl Prueba {
         let mut linea = String::new();
         lector.read_line(&mut linea)?;
         assert!(serde_json::from_str::<Value>(&linea)?["QMP"].is_object());
-        for orden in ["qmp_capabilities", "query-kvm", "query-status"] {
+        let mut ordenes = vec!["qmp_capabilities", "query-kvm"];
+        if reinicio {
+            ordenes.push("system_reset");
+        }
+        ordenes.push("query-status");
+        for orden in ordenes {
             writeln!(socket, "{}", json!({"execute":orden}))?;
             loop {
                 linea.clear();
@@ -138,7 +143,13 @@ impl Motor for Prueba {
                 .stdout(Stdio::null())
                 .spawn()?,
         );
-        self.comprobar()
+        self.comprobar(false)
+    }
+    fn reiniciar(&mut self, id: &str, forzar: bool) -> Result<(), Error> {
+        if id != "u" || !forzar || self.maquina.is_none() {
+            return Err("Solo se prueba el reinicio forzado de la máquina de ensayo.".into());
+        }
+        self.comprobar(true)
     }
     fn apagar(&mut self, id: &str) -> Result<(), Error> {
         if id != "u" {
@@ -190,6 +201,7 @@ fn baja_kvm() -> Result<(), Error> {
     m.encender("u", disco)?;
     assert!(m.borrar_disco(disco).is_err());
     assert!(m.en_marcha().contains("u"));
+    m.reiniciar("u", true)?;
     bd.execute_batch("CREATE TRIGGER rechazo BEFORE DELETE ON escritorios BEGIN SELECT RAISE(ABORT,'fallo'); END;")?;
     {
         let t = bd.transaction()?;

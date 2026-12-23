@@ -5,7 +5,6 @@ use rusqlite::params_from_iter;
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     let f = match (m, camino) {
-        (&Method::DELETE, ["escritorios", id]) if !id.is_empty() => escritorios::borrar,
         (&Method::GET | &Method::HEAD, ["papelera"]) => ver,
         (&Method::POST, ["papelera", "vaciar"]) => vaciar,
         (&Method::DELETE, ["papelera", id]) if identificador(id) => eliminar,

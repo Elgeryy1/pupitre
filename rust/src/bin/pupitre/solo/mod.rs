@@ -18,6 +18,7 @@ mod claves;
 mod cuotas;
 mod despedir;
 mod editar;
+mod encendido;
 mod entrada;
 mod escritorios;
 mod festivos;
@@ -28,6 +29,7 @@ pub mod motor;
 mod papelera;
 mod personas;
 mod plantillas;
+mod reservas;
 mod retirar_categoria;
 mod suplencias;
 mod temporales;
@@ -114,6 +116,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))
         .or_else(|| plantillas::ruta(metodo, camino))
+        .or_else(|| escritorios::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
@@ -496,6 +499,7 @@ impl PortalSolo {
                     ["personas", _, "borrar"]
                         | ["personas", "bloque"]
                         | ["escritorios", _]
+                        | ["escritorios", _, "apagar" | "forzar"]
                         | ["grupos", "borrar" | "vaciar"]
                 )
             {

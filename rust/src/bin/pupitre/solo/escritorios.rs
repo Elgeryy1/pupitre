@@ -3,7 +3,26 @@ use super::*;
 use personas::conflicto;
 use rusqlite::OptionalExtension;
 
+pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
+    match (m, camino) {
+        (&Method::DELETE, ["escritorios", id])
+        | (
+            &Method::POST,
+            [
+                "escritorios",
+                id,
+                "apagar" | "forzar" | "reiniciar" | "reset" | "encender",
+            ],
+        ) if !id.is_empty() => Some(Ruta::nueva(Rol::Alumno, gestionar)),
+        _ => None,
+    }
+}
+
 pub(super) fn examen(c: &Contexto<'_>, id: &str) -> Result<Option<Cambio>, Error> {
+    limite_examen(c, id, true)
+}
+
+fn limite_examen(c: &Contexto<'_>, id: &str, cambia: bool) -> Result<Option<Cambio>, Error> {
     let puesto =
         c.bd.query_row(
             "SELECT x.titulo,u.fase FROM examen_puestos u JOIN examenes x ON x.id=u.examen
@@ -17,7 +36,7 @@ pub(super) fn examen(c: &Contexto<'_>, id: &str) -> Result<Option<Cambio>, Error
             let fin=if fase=="cerrando"{"Se está guardando tu trabajo."}else{"Podrás volver a entrar cuando tu docente desbloquee el escritorio."};
             return Ok(Some(conflicto(&format!("El examen «{titulo}» ha terminado. {fin}"))));
         }
-        if fase!="hecho" {
+        if cambia && fase!="hecho" {
             return Ok(Some(conflicto(&format!("Este escritorio está en el examen «{titulo}». Se podrá cambiar cuando acabe."))));
         }
     }else if c.persona.rol==Rol::Alumno && let Some(titulo)=c.bd.query_row("SELECT x.titulo FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.persona=? AND u.fase<>'hecho' AND NOT coalesce(json_extract(x.permite,'$.otros'),0) LIMIT 1",[c.persona.id],|r|r.get::<_,String>(0)).optional()?{
@@ -26,9 +45,10 @@ pub(super) fn examen(c: &Contexto<'_>, id: &str) -> Result<Option<Cambio>, Error
     Ok(None)
 }
 
-pub(super) fn borrar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let id = c.camino[1];
     let p = c.persona;
+    let accion = c.camino.get(2).copied().unwrap_or("borrar");
     let oculto = || Cambio::fallo(StatusCode::NOT_FOUND, "Ese escritorio no existe.");
     let dado = || {
         Cambio::fallo(
@@ -48,16 +68,20 @@ pub(super) fn borrar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         d.categoria=?2 AND NOT EXISTS(SELECT 1 FROM escritorios b JOIN personas q ON q.id=b.dueno WHERE b.despliegue=d.id AND q.categoria<>?2)
         FROM escritorios e JOIN despliegues d ON d.id=e.despliegue WHERE e.id=?1",params![id,p.categoria],|r|Ok((r.get::<_,bool>(0)?,r.get::<_,bool>(1)?))).optional()?
         && !(p.rol==Rol::Gestor && local){
-        return Ok(if visible {dado()}else{oculto()});
+        if !visible{return Ok(oculto())}
+        if accion=="borrar"{return Ok(dado())}
     }
-    if let Some(fallo) = examen(c, id)? {
+    if let Some(fallo) = limite_examen(c, id, accion == "borrar")? {
         return Ok(fallo);
     }
-    if p.rol == Rol::Alumno && creador != Some(p.id) {
+    if accion == "borrar" && p.rol == Rol::Alumno && creador != Some(p.id) {
         return Ok(dado());
     }
     if let Some(fallo) = ocupado(&estado) {
         return Ok(fallo);
+    }
+    if accion != "borrar" {
+        return ordenar(c, accion, &estado, &nombre, &usuario);
     }
     if papelera::tirar(
         c,
@@ -105,4 +129,94 @@ pub(super) fn ocupado(estado: &str) -> Option<Cambio> {
         "creando" | "restaurando" | "borrando" | "guardando" | "copiando" | "desechando"
     )
     .then(|| conflicto("El escritorio está ocupado. Espera a que termine."))
+}
+
+fn ordenar(
+    c: &mut Contexto<'_>,
+    accion: &str,
+    estado: &str,
+    nombre: &str,
+    usuario: &str,
+) -> Result<Cambio, Error> {
+    let id = c.camino[1];
+    let (uuid, volumen, temporal): (String, String, bool) = c.bd.query_row(
+        "SELECT uuid,volumen,temporal FROM escritorios WHERE id=?",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    let verbo = match accion {
+        "encender" => {
+            if estado == "apagando" {
+                return Ok(conflicto(
+                    "El escritorio se está parando. Espera a que termine para iniciarlo.",
+                ));
+            }
+            if !matches!(estado, "listo" | "arrancando") {
+                if let Some(fallo) = encendido::permitir(c, id)? {
+                    return Ok(fallo);
+                }
+                c.motor.encender(&uuid, &volumen)?;
+                c.bd.execute("UPDATE escritorios SET estado='listo',aviso='',encendido=?1,tocado=?1,prorroga=0 WHERE id=?2",params![c.ahora,id])?;
+                c.bd.execute("INSERT INTO usos(escritorio,titulo,persona,usuario,nombre,rol,grupo,categoria,ram,cpu,desde,hasta)
+                    SELECT e.id,e.nombre,p.id,p.usuario,p.nombre,p.rol,p.grupo,p.categoria,e.ram,e.cpu,?1,?1
+                    FROM escritorios e JOIN personas p ON e.dueno=p.id WHERE e.id=?2 AND NOT EXISTS(SELECT 1 FROM usos WHERE escritorio=?2 AND abierto=1)",params![c.ahora,id])?;
+            }
+            "Inicia"
+        }
+        "apagar" | "forzar" => {
+            let forzar = accion == "forzar";
+            if estado != "apagado" {
+                if forzar {
+                    c.motor.forzar(&uuid)?
+                } else {
+                    c.motor.apagar(&uuid)?
+                }
+                if temporal {
+                    c.bd.execute(
+                        "UPDATE escritorios SET estado='apagando',aviso='' WHERE id=?",
+                        [id],
+                    )?;
+                    temporales::revisar(c.bd, c.motor, c.ahora, temporales::Paso::Aviso)?;
+                } else if c.motor.en_marcha().contains(&uuid) {
+                    c.bd.execute(
+                        "UPDATE escritorios SET estado='apagando',aviso='' WHERE id=?",
+                        [id],
+                    )?;
+                } else {
+                    c.bd.execute(
+                        "UPDATE escritorios SET estado='apagado',aviso='' WHERE id=?",
+                        [id],
+                    )?;
+                    c.bd.execute(
+                        "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",
+                        params![c.ahora, id],
+                    )?;
+                }
+            }
+            if forzar {
+                "Fuerza la parada de"
+            } else {
+                "Para"
+            }
+        }
+        "reiniciar" | "reset" => {
+            if estado != "listo" {
+                return Ok(conflicto(
+                    "Solo se puede reiniciar un escritorio encendido.",
+                ));
+            }
+            c.motor.reiniciar(&uuid, accion == "reset")?;
+            c.bd.execute(
+                "UPDATE escritorios SET aviso='',tocado=? WHERE id=?",
+                params![c.ahora, id],
+            )?;
+            if accion == "reset" {
+                "Fuerza el reinicio de"
+            } else {
+                "Reinicia"
+            }
+        }
+        _ => return Ok(Cambio::fallo(StatusCode::NOT_FOUND, "Acción desconocida.")),
+    };
+    Ok(Cambio::bien(&format!("{verbo} «{nombre}» de {usuario}")))
 }
