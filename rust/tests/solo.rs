@@ -39,6 +39,11 @@ fn lista_de_entradas() -> std::io::Result<()> {
 }
 
 #[test]
+fn compartir_webs_de_entradas() -> std::io::Result<()> {
+    probar("tests/compartir_entradas.py")
+}
+
+#[test]
 fn entrada_local() -> std::io::Result<()> {
     probar("tests/entrada.py")
 }

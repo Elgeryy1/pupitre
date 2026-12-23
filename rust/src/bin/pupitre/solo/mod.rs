@@ -16,6 +16,7 @@ mod ajustes_entradas;
 mod bajas;
 mod bloque;
 mod claves;
+mod compartir_entradas;
 mod configuracion_acceso;
 mod crear;
 mod cuenta;
@@ -146,6 +147,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| referencia_api::ruta(metodo, camino))
         .or_else(|| fichas_entradas::ruta(metodo, camino))
         .or_else(|| lista_entradas::ruta(metodo, camino))
+        .or_else(|| compartir_entradas::ruta(metodo, camino))
         .or_else(|| orden_grupo::ruta(metodo, camino))
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))
