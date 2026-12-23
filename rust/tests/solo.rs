@@ -24,8 +24,23 @@ fn paginas_de_entradas() -> std::io::Result<()> {
 }
 
 #[test]
+fn ajustes_de_entradas() -> std::io::Result<()> {
+    probar("tests/ajustes_entradas.py")
+}
+
+#[test]
 fn entrada_local() -> std::io::Result<()> {
     probar("tests/entrada.py")
+}
+
+#[test]
+fn mi_cuenta() -> std::io::Result<()> {
+    probar("tests/cuenta_solo.py")
+}
+
+#[test]
+fn referencia_api_y_openapi() -> std::io::Result<()> {
+    probar("tests/referencia_api.py")
 }
 
 #[test]
