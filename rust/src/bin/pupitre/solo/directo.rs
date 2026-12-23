@@ -70,6 +70,8 @@ pub struct Aula {
     modos: HashMap<(i64, String), Instant>,
     mirones: Mirones,
     pulso: Arc<watch::Sender<()>>,
+    pub(super) intentos: examen::Intentos,
+    pub(super) puertas: Arc<visores::Puertas>,
 }
 impl Default for Aula {
     fn default() -> Self {
@@ -80,6 +82,8 @@ impl Default for Aula {
             modos: HashMap::new(),
             mirones: Default::default(),
             pulso: Arc::new(watch::channel(()).0),
+            intentos: Default::default(),
+            puertas: Default::default(),
         }
     }
 }
@@ -102,7 +106,7 @@ impl Drop for Plaza {
 fn nombre(bd: &Connection, id: i64) -> Result<String, Error> {
     Ok(bd.query_row("SELECT nombre FROM personas WHERE id=?", [id], |f| f.get(0))?)
 }
-fn persona(bd: &Connection, id: i64) -> Result<Option<Persona>, Error> {
+pub(super) fn persona(bd: &Connection, id: i64) -> Result<Option<Persona>, Error> {
     let Some((rol, categoria)) = bd
         .query_row("SELECT rol,categoria FROM personas WHERE id=?", [id], |f| {
             Ok((f.get::<_, String>(0)?, f.get(1)?))
@@ -143,6 +147,32 @@ impl Aula {
             }
         }
         Ok(None)
+    }
+
+    /// Si llegan a la máquina su teclado y su ratón. Preguntarlo mantiene el modo «controlar».
+    pub(super) fn deja_teclear(
+        &mut self,
+        bd: &Connection,
+        p: &Persona,
+        suplente: bool,
+        id: &str,
+        dueno: i64,
+    ) -> Result<bool, Error> {
+        if p.id == dueno && !suplente {
+            return Ok(self.bloqueo_de(bd, p, id)?.is_none());
+        }
+        Ok(match self.modos.get_mut(&(p.id, id.to_owned())) {
+            Some(t) => {
+                *t = Instant::now();
+                true
+            }
+            None => false,
+        })
+    }
+
+    /// Cuántas consolas hay abiertas.
+    pub(super) fn mirando(&self, _: &str) -> Result<usize, Error> {
+        Ok(0)
     }
 
     /// La pantalla que se está enseñando a esa persona, si alguna.

@@ -66,35 +66,15 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
 }
 
 pub(super) fn examen(c: &Contexto<'_>, id: &str) -> Result<Option<Cambio>, Error> {
-    limite_examen(c, id, true, false)
+    limite_examen(c, id, "cambiar")
 }
 
 pub(super) fn limite_examen(
     c: &Contexto<'_>,
     id: &str,
-    cambia: bool,
-    ver: bool,
+    que: &str,
 ) -> Result<Option<Cambio>, Error> {
-    let puesto =
-        c.bd.query_row(
-            "SELECT x.titulo,u.fase FROM examen_puestos u JOIN examenes x ON x.id=u.examen
-      WHERE u.escritorio=? AND (u.fase<>'hecho' OR u.bloqueado=1) ORDER BY u.fase='hecho' LIMIT 1",
-            [id],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-        )
-        .optional()?;
-    if let Some((titulo,fase))=puesto{
-        if !ver && c.persona.rol==Rol::Alumno && fase!="dentro" {
-            let fin=if fase=="cerrando"{"Se está guardando tu trabajo."}else{"Podrás volver a entrar cuando tu docente desbloquee el escritorio."};
-            return Ok(Some(conflicto(&format!("El examen «{titulo}» ha terminado. {fin}"))));
-        }
-        if cambia && fase!="hecho" {
-            return Ok(Some(conflicto(&format!("Este escritorio está en el examen «{titulo}». Se podrá cambiar cuando acabe."))));
-        }
-    }else if c.persona.rol==Rol::Alumno && let Some(titulo)=c.bd.query_row("SELECT x.titulo FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.persona=? AND u.fase<>'hecho' AND NOT coalesce(json_extract(x.permite,'$.otros'),0) LIMIT 1",[c.persona.id],|r|r.get::<_,String>(0)).optional()?{
-        return Ok(Some(conflicto(&format!("Durante el examen «{titulo}» solo puedes usar el escritorio del examen."))));
-    }
-    Ok(None)
+    Ok(examen::al_usar(c, id, que)?.map(|m| conflicto(&m)))
 }
 
 fn dado() -> Cambio {
@@ -137,12 +117,7 @@ pub(super) fn suyo(
         if accion=="borrar"{return Ok(Err(dado()))}
         if accion=="restaurar" && !restaurable{return Ok(Err(Cambio::fallo(StatusCode::FORBIDDEN,"Tu docente no permite restaurar este escritorio.")))}
     }
-    if let Some(fallo) = limite_examen(
-        c,
-        id,
-        matches!(accion, "borrar" | "restaurar" | "cambiar"),
-        accion == "ver",
-    )? {
+    if let Some(fallo) = limite_examen(c, id, accion)? {
         return Ok(Err(fallo));
     }
     Ok(Ok(Ficha {

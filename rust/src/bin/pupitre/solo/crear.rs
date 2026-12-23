@@ -301,8 +301,8 @@ pub(super) fn poner(
     )? {
         return Ok(Err(f));
     }
-    if c.persona.rol==Rol::Alumno && let Some(titulo)=bd.query_row("SELECT x.titulo FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.persona=? AND u.fase<>'hecho' AND NOT coalesce(json_extract(x.permite,'$.otros'),0) LIMIT 1",[c.persona.id],|r|r.get::<_,String>(0)).optional()?{
-        return Ok(Err(conflicto(&format!("Durante el examen «{titulo}» no puedes crear escritorios."))))
+    if let Some(m) = examen::antes_de_crear(c)? {
+        return Ok(Err(conflicto(&m)));
     }
     let id = clave();
     let mut u = uuid();

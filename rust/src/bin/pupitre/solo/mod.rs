@@ -46,6 +46,7 @@ mod equipo;
 mod escritorios;
 mod espacio;
 mod estado_portal;
+mod examen;
 mod fichas_entradas;
 mod freno;
 mod grupos;
@@ -82,6 +83,7 @@ mod suplencias;
 mod tareas;
 mod temporales;
 mod uso;
+mod visores;
 use equipo::apagado::Equipos;
 use motor::{Motor, Simulado};
 
@@ -249,6 +251,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| tareas::ruta(metodo, camino))
         .or_else(|| despliegues::ruta(metodo, camino))
         .or_else(|| servidor::ruta(metodo, camino))
+        .or_else(|| visores::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -666,7 +669,7 @@ impl PortalSolo {
         let uri = r.uri().clone();
         let Some(api) = uri.path().strip_prefix("/api/") else {
             return match uri.path() {
-                "/enlace" | "/moodle/entrar" => pendiente(),
+                "/moodle/entrar" => pendiente(),
                 _ => error(StatusCode::NOT_FOUND, "No se encuentra la página."),
             };
         };
@@ -729,6 +732,9 @@ impl PortalSolo {
                     | "acceso/correo/confirmar"
                     | "acceso/recuperar"
                     | "acceso/recuperar/poner"
+                    | "enlace/ver"
+                    | "enlace/encender"
+                    | "enlace/reiniciar"
             )
         ) || metadatos.is_some();
         let mudanza = metodo == Method::POST
@@ -894,6 +900,11 @@ impl PortalSolo {
             if let Some(id) = guardar_proveedor {
                 return portal.guardar_proveedor(&huella, id.as_deref(), datos);
             }
+            if let Some(orden @ ("enlace/ver" | "enlace/encender" | "enlace/reiniciar")) =
+                uri.path().strip_prefix("/api/")
+            {
+                return portal.enlace_directo(orden, datos);
+            }
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip, raiz);
             }
@@ -937,10 +948,11 @@ impl PortalSolo {
             }
             let mut estado = portal.estado()?;
             if estado_web {
-                let bd = estado.bd.0.transaction()?;
+                let Estado { bd, aula, .. } = &mut *estado;
+                let bd = bd.0.transaction()?;
                 let ahora = entrada::ahora()?;
                 return match portal.autorizar(&bd, &huella, ahora, Rol::Alumno, false, false)? {
-                    Ok((c, _)) => estado_portal::ver(&bd, &c.persona),
+                    Ok((c, _)) => estado_portal::ver(&bd, &c.persona, aula),
                     Err(r) => Ok(r.unwrap_or_else(pendiente)),
                 };
             }

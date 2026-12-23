@@ -284,7 +284,8 @@ impl PortalSolo {
             | ["discos", _]
             | ["plantillas", _, "detalle"]
             | ["medios", _]
-            | ["papelera"] => ruta(metodo, &camino),
+            | ["papelera"]
+            | ["visores", _] => ruta(metodo, &camino),
             _ => None,
         };
         let (rol, personal) = if let Some(q) = consulta.as_ref() {
@@ -321,7 +322,7 @@ impl PortalSolo {
             return sesion::consultar_persona(&bd, p, k.pendiente(&bd)?, ahora, q);
         }
         match camino.as_slice() {
-            ["estado"] => return estado_portal::ver(&bd, p),
+            ["estado"] => return estado_portal::ver(&bd, p, aula),
             ["acceso", "rutas" | "openapi.json"] => {
                 return referencia_api::consultar(&bd, p, camino[1] == "rutas", |permiso| {
                     Permiso::de(permiso).is_some_and(|minimo| k.permiso >= minimo)

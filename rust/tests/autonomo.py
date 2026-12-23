@@ -148,7 +148,7 @@ class Autonomo(Base):
             camino = re.sub(r"{(\w+)}", lambda m: valores.get(m[1], "1"), ruta)
             async with self.admin.request(metodo, camino, json={} if metodo == "POST" else None,
                                           headers={"Origin": self.base}, allow_redirects=False) as r:
-                pagina = ruta in ("/ver", "/rdp", "/raiz.crt")
+                pagina = ruta in ("/ver", "/rdp", "/enlace", "/raiz.crt")
                 self.assertEqual(r.headers["Cache-Control"], "no-cache" if pagina else "no-store")
                 if r.status == 501:
                     self.assertIn("modo solo", (await r.json())["error"])
@@ -156,7 +156,8 @@ class Autonomo(Base):
                 else:
                     publica = pagina or ruta in ("/api/yo", "/api/salir", "/api/acceso/entrada", "/api/manual/entrada")
                     if ruta in ("/api/acceso/registro", "/api/acceso/registro/mirar", "/raiz.crt",
-                                "/api/acceso/saml/{prov}/metadatos"):
+                                "/api/acceso/saml/{prov}/metadatos",
+                                "/api/enlace/ver", "/api/enlace/encender", "/api/enlace/reiniciar"):
                         esperado = 404
                     elif ruta in ("/api/acceso/correo/confirmar", "/api/acceso/recuperar/poner"):
                         esperado = 410
@@ -173,7 +174,7 @@ class Autonomo(Base):
         self.assertIn("POST /api/festivos", atendidas["recursos"])
         self.assertEqual(set(atendidas["portal"]), {"GET /api/yo", "POST /api/salir", "POST /api/configurar", "POST /api/entrar","POST /api/clave","POST /api/personas","POST /api/personas/{pid}/clave","DELETE /api/personas/{pid}","DELETE /api/escritorios/{id}","POST /api/escritorios/{id}/{accion}","POST /api/escritorios","POST /api/grupo","GET /api/escritorios/{id}/miniatura","GET /api/estado","POST /api/clase","POST /api/plantillas"})
         self.assertEqual(len(atendidas["personas"]),35)
-        self.assertEqual(sum(map(len, atendidas.values())), 229)
+        self.assertEqual(sum(map(len, atendidas.values())), 238)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,329 @@
+//! Los límites de un examen y lo que se intenta hacer durante uno.
+use super::*;
+use std::{collections::HashMap, time::Instant};
+
+const FUERA: [(&str, &str); 7] = [
+    ("portapapeles", "copiar y pegar con el equipo de fuera"),
+    ("archivos", "recibir ni entregar archivos"),
+    ("sonido", "el sonido"),
+    ("usb", "conectar aparatos USB"),
+    ("programa", "abrirlo con el programa de escritorio"),
+    ("rdp", "abrirlo con escritorio remoto"),
+    ("enlace", "entrar con un enlace directo"),
+];
+/// Una página abierta insiste sola: lo mismo en estos segundos cuenta una vez.
+const REPITE: Duration = Duration::from_secs(30);
+const MARCAS: i64 = 500;
+const AVISO: &str = "Este examen graba tu pantalla. Antes de entrar, lee el aviso y confírmalo.";
+
+fn intentado(que: &str) -> &str {
+    match que {
+        "cambiar" => "cambiar el escritorio",
+        "restaurar" => "restaurar el escritorio",
+        "borrar" => "eliminar el escritorio",
+        "otro" => "usar otro escritorio",
+        "crear" => "crear otro escritorio",
+        "programa" => "abrirlo con el programa de escritorio",
+        "rdp" => "abrirlo con escritorio remoto",
+        "enlace" => "entrar con un enlace directo",
+        "archivos" => "entregar archivos",
+        "ssh" => "entrar por SSH",
+        "web" => "ver la web de un escritorio",
+        _ => que,
+    }
+}
+
+enum Apunte {
+    Intento { persona: i64, que: &'static str },
+    Marca { tipo: &'static str, texto: String },
+}
+#[derive(Default)]
+struct Cola {
+    contado: HashMap<(String, i64, &'static str), Instant>,
+    /// Examen, escritorio, hora y qué.
+    pendientes: Vec<(String, String, f64, Apunte)>,
+}
+/// Lo que se niega también se apunta, y su transacción se deshace: espera aquí a que acabe la petición.
+#[derive(Clone, Default)]
+pub struct Intentos(Arc<Mutex<Cola>>);
+impl Intentos {
+    fn cola(&self) -> Result<std::sync::MutexGuard<'_, Cola>, Error> {
+        Ok(self.0.lock().map_err(|_| "Fallo al apuntar el examen.")?)
+    }
+    pub fn guardar(&self, bd: &mut Escritor) -> Result<(), Error> {
+        let l = std::mem::take(&mut self.cola()?.pendientes);
+        if l.is_empty() {
+            return Ok(());
+        }
+        bd.a_la_vez(|bd| {
+            for (examen, escritorio, cuando, x) in &l {
+                match x {
+                    Apunte::Intento { persona, que } => {
+                        bd.execute(
+                            "INSERT INTO examen_intentos(examen,persona,que,ultimo) SELECT id,?,?,? FROM examenes WHERE id=?
+                            ON CONFLICT DO UPDATE SET veces=veces+1,ultimo=excluded.ultimo",
+                            params![persona, que, cuando, examen],
+                        )?;
+                    }
+                    Apunte::Marca { tipo, texto } => marcar(bd, examen, escritorio, *cuando, tipo, texto)?,
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+fn marcar(
+    bd: &Connection,
+    examen: &str,
+    escritorio: &str,
+    cuando: f64,
+    tipo: &str,
+    texto: &str,
+) -> Result<(), Error> {
+    bd.execute(
+        "INSERT INTO examen_marcas SELECT id,?2,?3,?4,?5 FROM examenes WHERE id=?1
+        AND (SELECT count(*) FROM examen_marcas WHERE examen=?1 AND escritorio=?2)<?6",
+        params![examen, escritorio, cuando, tipo, texto, MARCAS],
+    )?;
+    Ok(())
+}
+
+pub(super) struct Puesto {
+    examen: String,
+    escritorio: String,
+    pub persona: i64,
+    titulo: String,
+    fase: String,
+    grabar: bool,
+    visto: bool,
+    permite: Value,
+}
+/// Los que cumplen la condición, primero los que no han acabado.
+fn puestos(
+    bd: &Connection,
+    donde: &str,
+    clave: &[&dyn rusqlite::ToSql],
+) -> Result<Vec<Puesto>, Error> {
+    let filas = bd
+        .prepare(
+            &format!(
+                "SELECT u.examen,u.escritorio,u.persona,x.titulo,u.fase,x.grabar,coalesce(u.visto,0)<>0,x.permite
+                FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE {donde} ORDER BY u.fase='hecho'"
+            ))?.query_map(clave,
+            |f| {
+                Ok((
+                    Puesto {
+                        examen: f.get(0)?,
+                        escritorio: f.get(1)?,
+                        persona: f.get(2)?,
+                        titulo: f.get(3)?,
+                        fase: f.get(4)?,
+                        grabar: f.get(5)?,
+                        visto: f.get(6)?,
+                        permite: Value::Null,
+                    },
+                    f.get::<_, String>(7)?,
+                ))
+            },
+        )?.collect::<rusqlite::Result<Vec<_>>>()?;
+    filas
+        .into_iter()
+        .map(|(p, permite)| {
+            Ok(Puesto {
+                permite: serde_json::from_str(&permite)?,
+                ..p
+            })
+        })
+        .collect()
+}
+/// El puesto de ese escritorio, mientras tiene límites o sigue bloqueado.
+fn dentro(bd: &Connection, id: &str) -> Result<Option<Puesto>, Error> {
+    let donde = "u.escritorio=? AND (u.fase<>'hecho' OR u.bloqueado=1)";
+    Ok(puestos(bd, donde, &[&id])?.into_iter().next())
+}
+/// El examen que está haciendo, si no deja usar otros escritorios.
+fn solo_este(bd: &Connection, persona: i64) -> Result<Option<Puesto>, Error> {
+    let donde =
+        "u.persona=? AND u.fase<>'hecho' AND NOT coalesce(json_extract(x.permite,'$.otros'),0)";
+    Ok(puestos(bd, donde, &[&persona])?.into_iter().next())
+}
+
+impl Puesto {
+    fn deja(&self, que: &str) -> bool {
+        self.permite[que] == true
+    }
+    /// Por qué no se puede, si no se puede.
+    fn quita(&self, que: &str) -> Option<String> {
+        if self.fase == "hecho" {
+            return None;
+        }
+        let t = &self.titulo;
+        let no = |v: &str| Some(format!("Durante el examen «{t}» no se permite {v}."));
+        match que {
+            // Por SSH y por la web pasa de todo, y no sale en la grabación.
+            "ssh" | "web"
+                if self.grabar
+                    || self.permite["red"] != "todo"
+                    || !self.deja("portapapeles")
+                    || !self.deja("archivos") =>
+            {
+                no(if que == "ssh" {
+                    "entrar por SSH"
+                } else {
+                    "ver webs de los escritorios"
+                })
+            }
+            "cambios" => Some(format!(
+                "Este escritorio está en el examen «{t}». Se podrá cambiar cuando acabe."
+            )),
+            _ => FUERA
+                .iter()
+                .find(|f| f.0 == que && !self.deja(que))
+                .and_then(|f| no(f.1)),
+        }
+    }
+    fn acabado(&self) -> String {
+        let fin = if self.fase == "cerrando" {
+            "Se está guardando tu trabajo."
+        } else {
+            "Podrás volver a entrar cuando tu docente desbloquee el escritorio."
+        };
+        format!("El examen «{}» ha terminado. {fin}", self.titulo)
+    }
+    fn sin_leer(&self) -> Option<String> {
+        (self.grabar && !self.visto).then(|| AVISO.into())
+    }
+    fn marca(&self, c: &Contexto<'_>, tipo: &'static str, texto: String) -> Result<(), Error> {
+        if self.grabar {
+            c.aula.intentos.cola()?.pendientes.push((
+                self.examen.clone(),
+                self.escritorio.clone(),
+                c.ahora,
+                Apunte::Marca { tipo, texto },
+            ));
+        }
+        Ok(())
+    }
+    fn intento(&self, c: &Contexto<'_>, que: &'static str) -> Result<(), Error> {
+        let ya = {
+            let mut cola = c.aula.intentos.cola()?;
+            let t = Instant::now();
+            cola.contado.retain(|_, x| t.duration_since(*x) < REPITE);
+            let ya = cola
+                .contado
+                .insert((self.examen.clone(), self.persona, que), t)
+                .is_some();
+            if !ya {
+                cola.pendientes.push((
+                    self.examen.clone(),
+                    self.escritorio.clone(),
+                    c.ahora,
+                    Apunte::Intento {
+                        persona: self.persona,
+                        que,
+                    },
+                ));
+            }
+            ya
+        };
+        if ya {
+            return Ok(());
+        }
+        self.marca(c, "intento", format!("Intentó: {}", intentado(que)))
+    }
+    fn negar(&self, c: &Contexto<'_>, que: &'static str) -> Result<Option<String>, Error> {
+        let por = self.quita(que);
+        if por.is_some() {
+            self.intento(c, que)?;
+        }
+        Ok(por)
+    }
+}
+
+/// Lo que ese escritorio no tiene ahora mismo, y por qué.
+pub(super) struct Sin(Option<Puesto>);
+impl Sin {
+    pub fn por(&self, que: &str) -> Option<String> {
+        self.0.as_ref()?.quita(que)
+    }
+    pub fn tiene(&self, que: &str) -> bool {
+        self.por(que).is_none()
+    }
+}
+pub(super) fn sin(bd: &Connection, id: &str) -> Result<Sin, Error> {
+    Ok(Sin(dentro(bd, id)?))
+}
+
+/// Los de todos los escritorios que tienen límites.
+pub(super) fn todos(bd: &Connection) -> Result<HashMap<String, Sin>, Error> {
+    let mut res = HashMap::new();
+    for x in puestos(bd, "u.fase<>'hecho'", &[])? {
+        res.entry(x.escritorio.clone()).or_insert(Sin(Some(x)));
+    }
+    Ok(res)
+}
+
+/// Si esa persona no puede hacer eso con el escritorio por un examen, por qué.
+pub(super) fn al_usar(c: &Contexto<'_>, id: &str, que: &str) -> Result<Option<String>, Error> {
+    let tocar = ["cambiar", "restaurar", "borrar"]
+        .into_iter()
+        .find(|x| *x == que);
+    let x = dentro(c.bd, id)?;
+    if c.persona.rol != Rol::Alumno {
+        return Ok(x
+            .filter(|_| tocar.is_some())
+            .and_then(|x| x.quita("cambios")));
+    }
+    let Some(x) = x else {
+        let Some(y) = solo_este(c.bd, c.persona.id)? else {
+            return Ok(None);
+        };
+        if !matches!(que, "ver" | "seguir") {
+            y.intento(c, "otro")?;
+        }
+        return Ok(Some(format!(
+            "Durante el examen «{}» solo puedes usar el escritorio del examen.",
+            y.titulo
+        )));
+    };
+    if x.fase != "dentro" {
+        return Ok((que != "ver").then(|| x.acabado()));
+    }
+    if let Some(que) = tocar {
+        x.intento(c, que)?;
+        return Ok(x.quita("cambios"));
+    }
+    match que {
+        "enlace" | "entregar" => {
+            let por = x.negar(
+                c,
+                if que == "enlace" {
+                    "enlace"
+                } else {
+                    "archivos"
+                },
+            )?;
+            if por.is_none() {
+                x.marca(c, "entrega", "Entregó archivos".into())?;
+            }
+            Ok(por)
+        }
+        "abrir" | "seguir" => Ok(x.sin_leer()),
+        _ => Ok(None),
+    }
+}
+
+pub(super) fn antes_de_crear(c: &Contexto<'_>) -> Result<Option<String>, Error> {
+    if c.persona.rol != Rol::Alumno {
+        return Ok(None);
+    }
+    let Some(x) = solo_este(c.bd, c.persona.id)? else {
+        return Ok(None);
+    };
+    x.intento(c, "crear")?;
+    Ok(Some(format!(
+        "Durante el examen «{}» no puedes crear escritorios.",
+        x.titulo
+    )))
+}

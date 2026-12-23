@@ -59,8 +59,9 @@ pub(super) fn alcanza(bd: &Connection, p: &Persona, id: &str) -> Result<Option<E
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Uso {
     Ver,
-    /// Estar dentro, o entregar.
+    /// Estar dentro.
     Seguir,
+    Entregar,
     Cambiar,
     Borrar,
 }
@@ -95,8 +96,13 @@ pub(super) fn usar(c: &Contexto<'_>, id: &str, uso: Uso) -> Res<Escritorio> {
     if let Some(no) = escritorios::limite_examen(
         c,
         id,
-        matches!(uso, Uso::Cambiar | Uso::Borrar),
-        uso == Uso::Ver,
+        match uso {
+            Uso::Ver => "ver",
+            Uso::Seguir => "seguir",
+            Uso::Entregar => "entregar",
+            Uso::Cambiar => "cambiar",
+            Uso::Borrar => "borrar",
+        },
     )? {
         return Err(recursos::Fallo::Hecho(no));
     }
@@ -105,20 +111,7 @@ pub(super) fn usar(c: &Contexto<'_>, id: &str, uso: Uso) -> Res<Escritorio> {
 
 /// Como `Portal.puede`, para ver o para entregar.
 pub(super) fn puede(c: &Contexto<'_>, id: &str, entregar: bool) -> Res<Escritorio> {
-    let e = usar(c, id, if entregar { Uso::Seguir } else { Uso::Ver })?;
-    if entregar && c.persona.rol == Rol::Alumno {
-        let examen: Option<String> = c.bd.query_row(
-            "SELECT x.titulo FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.escritorio=? AND u.fase='dentro' AND NOT coalesce(json_extract(x.permite,'$.archivos'),0)",
-            [id],
-            |f| f.get(0),
-        ).optional()?;
-        if let Some(t) = examen {
-            return recursos::conflicto(format!(
-                "Durante el examen «{t}» no se permite recibir ni entregar archivos."
-            ));
-        }
-    }
-    Ok(e)
+    usar(c, id, if entregar { Uso::Entregar } else { Uso::Ver })
 }
 
 pub(super) fn es_suyo(c: &Contexto<'_>, id: &str) -> Result<bool, Error> {

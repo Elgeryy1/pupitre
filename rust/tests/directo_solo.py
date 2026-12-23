@@ -77,9 +77,9 @@ class Maquina:
 
 
 @asynccontextmanager
-async def aulas(cliente,preparar=gente,maquinas=()):
+async def aulas(cliente,preparar=gente,maquinas=(),motor=None):
     """Los dos portales y una máquina de mentira por lado y por escritorio pedido."""
-    motor,extra,caja=ConPantalla(),{},{}
+    motor,extra,caja=motor or ConPantalla(),{},{}
     def inicio(a):
         preparar(a)
         a.crear_persona("vecino","Vecino","","docente",categoria="otra",cifrada="externa$$")
@@ -97,8 +97,9 @@ async def aulas(cliente,preparar=gente,maquinas=()):
                 m=caja[lado,i]=Maquina()
                 servidores.append(await asyncio.start_unix_server(m.atender,carpeta/i))
         try:
-            async with rust(datos) as base:
-                yield Aulas(cliente,a,original,base,datos,sesiones,{i:(caja[original,i],caja["rust",i]) for i in maquinas})
+            x=Aulas(cliente,a,original,None,datos,sesiones,{i:(caja[original,i],caja["rust",i]) for i in maquinas})
+            async with x.arrancado():
+                yield x
         finally:
             for s in servidores:
                 s.close()
@@ -109,6 +110,33 @@ class Aulas:
     def __init__(self,cliente,a,original,base,datos,sesiones,maquinas):
         self.cliente,self.a,self.datos,self.maquinas=cliente,a,datos,maquinas
         self.urls,self.sesiones,self.propias=(original,base),sesiones,{original:{},base:{}}
+
+    @asynccontextmanager
+    async def arrancado(self):
+        """El portal en Rust, que se puede parar un momento: mientras funciona, la base es solo suya."""
+        self.proceso=rust(self.datos)
+        await self.enciende()
+        try:
+            yield
+        finally:
+            await self.proceso.__aexit__(None,None,None)
+
+    async def enciende(self):
+        self.urls=(self.urls[0],await self.proceso.__aenter__())
+        self.propias={u:self.propias.get(u,{}) for u in self.urls}
+
+    async def ambos(self,*ordenes):
+        """Cambia las dos bases por debajo. El aula de Python también empieza de nuevo."""
+        await self.proceso.__aexit__(None,None,None)
+        with closing(sqlite3.connect(self.datos/"portal.db")) as db, db:
+            for sql,*args in ordenes:
+                self.a.hacer(sql,*args)
+                db.execute(sql,args)
+        self.a.examenes.cargar()
+        for x in (self.a.examenes.contado,self.a.clase.bloqueos,self.a.clase.muestras,self.a.clase.modos):
+            x.clear()
+        self.proceso=rust(self.datos)
+        await self.enciende()
 
     async def pide(self,rol,metodo,ruta,datos=None,estado=None):
         return await igual(self.cliente,*self.urls,self.sesiones,rol,metodo,ruta,datos,estado)

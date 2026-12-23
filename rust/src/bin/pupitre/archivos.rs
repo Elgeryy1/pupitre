@@ -58,7 +58,7 @@ fn tipo(ruta: &Path) -> &'static str {
 pub async fn servir(r: &Peticion, web: &Path) -> Option<Respuesta> {
     let pagina = r.uri().path();
     if !matches!(*r.method(), Method::GET | Method::HEAD) {
-        if matches!(pagina, "/ver" | "/rdp") {
+        if matches!(pagina, "/ver" | "/rdp" | "/enlace") {
             let mut res = texto(
                 StatusCode::METHOD_NOT_ALLOWED,
                 "text/plain; charset=utf-8",
@@ -73,7 +73,7 @@ pub async fn servir(r: &Peticion, web: &Path) -> Option<Respuesta> {
     }
     let ruta = match pagina {
         "/" => "index.html",
-        "/consola" => "consola.html",
+        "/consola" | "/enlace" => "consola.html",
         "/ver" => "ver.html",
         "/rdp" => "rdp.html",
         s => s.strip_prefix("/web/")?,
