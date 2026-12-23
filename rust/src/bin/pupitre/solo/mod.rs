@@ -20,6 +20,7 @@ mod entrada;
 mod festivos;
 mod freno;
 mod grupos;
+mod importar;
 pub mod motor;
 mod personas;
 mod suplencias;
@@ -324,7 +325,9 @@ impl PortalSolo {
         };
         let lote =
             api == "personas/bloque" && datos.as_ref().is_some_and(|d| d["accion"] == "claves");
+        let altas = api == "personas/csv" && datos.as_ref().is_some_and(|d| d["crear"] == true);
         let cifrar = lote
+            || altas
             || confirmar
             || cambio.as_ref().is_some_and(|r| r.temporal)
             || (metodo == Method::POST && matches!(api, "entrar" | "configurar"));
@@ -360,7 +363,8 @@ impl PortalSolo {
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip);
             }
-            let cantidad = if let Some(r) = cambio.as_ref().filter(|r| r.temporal || lote) {
+            let cantidad = if let Some(r) = cambio.as_ref().filter(|r| r.temporal || lote || altas)
+            {
                 let t = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
                 let estado = portal.estado()?;
                 let bd = &estado.bd.0;
@@ -368,7 +372,9 @@ impl PortalSolo {
                     Ok((c, _)) => c,
                     Err(res) => return Ok(res.unwrap_or_else(pendiente)),
                 };
-                if lote {
+                if altas {
+                    importar::cantidad(bd, &cuenta.persona, datos.as_ref().ok_or("Faltan datos.")?)?
+                } else if lote {
                     bloque::cantidad(bd, &cuenta.persona, datos.as_ref().ok_or("Faltan datos.")?)?
                 } else {
                     1

@@ -16,6 +16,9 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     }
     Some(match camino {
         ["personas"] => Ruta::nueva(Rol::Gestor, alta).temporal(),
+        ["personas", "csv"] | ["personas", "csv", "cambios"] => {
+            Ruta::nueva(Rol::Gestor, importar::procesar)
+        }
         ["personas", "bloque"] => Ruta::nueva(Rol::Docente, bloque::aplicar),
         ["personas", "claves"] => Ruta::nueva(Rol::Docente, pedir).en_persona(),
         ["cuotas"] => Ruta::nueva(Rol::Gestor, cuotas::guardar),
