@@ -23,7 +23,10 @@ use hyper::{
     service::service_fn,
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
-use std::{convert::Infallible, env, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    convert::Infallible, env, net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc,
+    time::Duration,
+};
 use tokio::net::TcpListener;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -180,8 +183,20 @@ async fn consola(orden: fn(Vec<String>) -> Result<(), Error>) -> Result<(), Erro
     Ok(())
 }
 
+fn main() -> ExitCode {
+    // Lo que crea el portal es solo de su cuenta.
+    rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077));
+    match arrancar() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::from(solo::puesta::codigo(&e))
+        }
+    }
+}
+
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<(), Error> {
+async fn arrancar() -> Result<(), Error> {
     if let Some(orden) = env::args().nth(1) {
         return match orden.as_str() {
             "xml" => xml::procesar(),
@@ -199,7 +214,10 @@ async fn main() -> Result<(), Error> {
     let web = env::var_os("PUPITRE_WEB")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../web"))
-        .canonicalize()?;
+        .canonicalize()
+        .map_err(|e| {
+            format!("No se encuentra la web de Pupitre. Pon su carpeta en PUPITRE_WEB: {e}")
+        })?;
     if !web.join("index.html").is_file() {
         return Err("No se encuentra la web de Pupitre.".into());
     }
@@ -228,6 +246,7 @@ async fn main() -> Result<(), Error> {
             }
             let ruta = base.as_ref().ok_or("Falta VDI_DATOS para el modo solo.")?;
             servicio::no_simular(ruta);
+            solo::puesta::programa(&web)?;
             let portal = solo::PortalSolo::abrir(ruta, cargar_tls)?;
             let tls = portal.tls();
             (Modo::Solo(Arc::new(portal)), tls)

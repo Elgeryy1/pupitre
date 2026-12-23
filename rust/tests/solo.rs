@@ -652,3 +652,23 @@ fn regresion_recursos_persona() -> std::io::Result<()> {
 fn regresion_acceso() -> std::io::Result<()> {
     probar("tests/regresion_acceso.py")
 }
+
+#[test]
+fn servidor_nuevo() -> std::io::Result<()> {
+    partes("tests/puesta_solo.py", &["nueva"])
+}
+
+#[test]
+fn servidor_nuevo_con_libvirt() -> std::io::Result<()> {
+    partes("tests/puesta_solo.py", &["libvirt"])
+}
+
+#[test]
+fn servidor_nuevo_negativas() -> std::io::Result<()> {
+    partes("tests/puesta_solo.py", &["negativas"])
+}
+
+#[test]
+fn servidor_nuevo_interrumpido() -> std::io::Result<()> {
+    partes("tests/puesta_solo.py", &["cortes"])
+}

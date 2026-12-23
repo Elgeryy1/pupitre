@@ -30,21 +30,23 @@ fn activo(v: &Value, k: &str, de_serie: bool) -> bool {
     v.get(k).map_or(de_serie, |v| v == true)
 }
 
+/// Van dentro del programa. El guion de Python solo cuenta para el nombre: así los dos usan el mismo volumen.
+const LOGO: &[u8] = include_bytes!("../../../../../vdi/arranque.bmp");
+const GUION: &[u8] = include_bytes!("../../../../../vdi/firmware.py");
+
 /// OVMF con nuestro logotipo. Si falta algún archivo se arranca con el de Ubuntu.
 pub(crate) fn firmware(clase: &str) -> Option<Firmware> {
     let original = fs::read(ovmf(clase, "CODE")).ok()?;
-    let vdi = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vdi");
     let mut h = Sha256::new();
-    let logo = fs::read(vdi.join("arranque.bmp")).ok()?;
     h.update(Sha256::digest(&original));
-    h.update(Sha256::digest(&logo));
-    h.update(fs::read(vdi.join("firmware.py")).ok()?);
+    h.update(Sha256::digest(LOGO));
+    h.update(GUION);
     let huella = base16ct::lower::encode_string(&h.finalize());
     let nombre = format!("base-uefi-{clase}-{}.fd", &huella[..16]);
     Some(Firmware {
         nombre,
         original,
-        logo,
+        logo: LOGO.to_vec(),
     })
 }
 
