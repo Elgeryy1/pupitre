@@ -16,7 +16,6 @@ mod acceso_externo;
 mod ajustes_correo;
 mod ajustes_entradas;
 mod alta_plantilla;
-mod api_lectura;
 mod asistente;
 mod atribuir_externo;
 mod aula;
@@ -149,6 +148,7 @@ pub(super) struct PortalSolo {
     pincel: Arc<tokio::sync::Semaphore>,
     emisiones: Mutex<pupitre::emision::Emisiones>,
     pantallas: std::path::PathBuf,
+    pasos: directo::Pasos,
     copias: copias::Copias,
     agentes: std::path::PathBuf,
     repartir: Arc<tokio::sync::Notify>,
@@ -177,6 +177,8 @@ struct Quien {
     huella: String,
     ip: std::net::IpAddr,
     seguro: bool,
+    /// Llega con una clave limitada, que aquí solo vale para sus escritorios.
+    propio: bool,
 }
 
 fn segundos() -> Result<f64, Error> {
@@ -332,8 +334,34 @@ fn proveedor_metadatos(camino: &[&str]) -> Option<String> {
             .into_owned()
     })
 }
+/// Lo que no mira los datos que le lleguen: con una clave de API es normal pedirlo sin nada.
+fn sin_datos(camino: &[&str]) -> bool {
+    matches!(
+        camino,
+        [
+            "escritorios",
+            _,
+            "encender" | "apagar" | "forzar" | "reiniciar" | "reset" | "restaurar"
+        ] | ["visores", _, "programa" | "rdp"]
+            | ["equipos", _, "seguir"]
+            | ["personas", _, "clave" | "sesiones" | "ver-como"]
+            | ["acceso", "sesion"]
+            | ["acceso", "avisos", _, "visto"]
+            | ["acceso", "cuenta", "correo", "luego"]
+            | ["ayuda", _, "atendida"]
+            | ["manual", "bienvenida"]
+            | ["examenes", "escritorio", _, "enterado"]
+            | ["volver"]
+            | ["windows", "controladores"]
+            | ["cuidado", "comprobar"]
+            | ["cuidado", "avisos", "probar"]
+    )
+}
 fn origen(r: &Peticion, seguro: bool) -> bool {
     let h = r.headers();
+    if sesion::portador(h).is_some() {
+        return true; // no la manda el navegador por su cuenta: no hay petición cruzada que temer
+    }
     let cab = |k: &str| h.get(k)?.to_str().ok();
     if matches!(cab("sec-fetch-site"), Some("same-site" | "cross-site"))
         && cab("sec-fetch-mode") != Some("navigate")
@@ -386,7 +414,8 @@ fn apuntar(
 ) -> Result<(), Error> {
     apuntar_con_llave(bd, ahora, huella, persona, mensaje, None)
 }
-pub(super) fn apuntar_con_llave(
+/// De la clave de API se apunta su nombre y cómo acaba, nunca la clave. `llave`: la que lo pidió, si quien lo hace ahora es una persona.
+fn apuntar_con_llave(
     bd: &Connection,
     ahora: f64,
     huella: &str,
@@ -395,7 +424,8 @@ pub(super) fn apuntar_con_llave(
     llave: Option<&str>,
 ) -> Result<(), Error> {
     let n=bd.execute("INSERT INTO registro(cuando,quien,que,persona,rol,categoria,llave)
-        SELECT ?1,p.usuario,?2 || CASE WHEN s.huella IS NULL THEN '' ELSE ' (viendo como '||q.usuario||')' END,p.id,p.rol,p.categoria,?5
+        SELECT ?1,p.usuario,?2 || CASE WHEN s.huella IS NULL THEN '' ELSE ' (viendo como '||q.usuario||')' END,p.id,p.rol,p.categoria,
+        coalesce(?5,(SELECT nombre||' (…'||final||')' FROM claves_api WHERE huella=substr(?3,5)))
         FROM personas q LEFT JOIN suplencias s ON s.huella=?3 JOIN personas p ON p.id=coalesce(s.admin,q.id)
         WHERE q.id=?4",params![ahora,mensaje,huella,persona,llave])?;
     if n != 1 {
@@ -433,7 +463,10 @@ impl Estado {
                 ["acceso", "cuenta"] | ["acceso", "cuenta", "correo", "luego"]
             ) {
                 match sesion::identificar_sin_cambio(bd, huella, ahora, personal)? {
-                    Ok(c) => c,
+                    Ok(c) => match c.solo_portal(personal) {
+                        Some(r) => return Ok(r),
+                        None => c,
+                    },
                     Err(r) => return Ok(r),
                 }
             } else {
@@ -442,9 +475,8 @@ impl Estado {
                     Err(r) => return Ok(r.unwrap_or_else(pendiente)),
                 }
             };
-            let Some(datos) = datos else {
-                return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
-            };
+            let bien = datos.is_some();
+            let datos = datos.unwrap_or_else(|| json!({}));
             let ficha_https = portal.ficha_https();
             let mut c = Contexto {
                 bd,
@@ -463,7 +495,16 @@ impl Estado {
                 aula: &mut aula,
                 temporales,
             };
-            let cambio = f(&mut c)?;
+            let ajeno = if q.propio {
+                referencia_api::ajeno(&c, camino.get(1).copied().unwrap_or_default())?
+            } else {
+                None
+            };
+            let cambio = match ajeno {
+                Some(x) => x,
+                None if bien => f(&mut c)?,
+                None => return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida.")),
+            };
             if !cambio.respuesta.status().is_success() {
                 rechazo = Some(cambio.respuesta);
                 return Err("Operación denegada.".into());
@@ -623,6 +664,7 @@ impl PortalSolo {
         let copias = copias::Copias::abrir(datos, &mut bd)?;
         windows::preparar(&mut bd, &mut motor, datos, ahora)?;
         cuidado::preparar(&mut bd, &mut motor, datos)?;
+        let aula = directo::Aula::default();
         Ok(Self {
             datos: datos.to_path_buf(),
             cola_recuperacion: Arc::new(tokio::sync::Semaphore::new(32)),
@@ -642,16 +684,18 @@ impl PortalSolo {
             pincel: Arc::new(tokio::sync::Semaphore::new(1)),
             emisiones: Default::default(),
             pantallas: base.with_file_name("pantallas"),
+            pasos: Default::default(),
             copias,
             agentes: base.with_file_name("agentes"),
             repartir: Default::default(),
             entradas: entradas::Entradas::nuevas(datos),
             moodle: Default::default(),
             estado: Mutex::new(Estado {
+                asistente: asistente::Asistente::nuevo(aula.permitidos.clone()),
                 bd,
                 motor,
                 equipos,
-                aula: Default::default(),
+                aula,
                 finales: Default::default(),
                 insistir: Default::default(),
                 instalacion,
@@ -661,7 +705,6 @@ impl PortalSolo {
                 preguntando: Default::default(),
                 windows: Default::default(),
                 cuidado: Default::default(),
-                asistente: Default::default(),
             }),
             _llave: llave,
             tls,
@@ -716,6 +759,39 @@ impl PortalSolo {
         )
     }
 
+    /// Lo primero con una clave de API: apunta que se usa y mira si le llega el permiso, antes que nada más.
+    /// Si no vale, sigue como quien no tiene cuenta.
+    fn con_clave(
+        &self,
+        metodo: &Method,
+        uri: &hyper::Uri,
+        huella: &str,
+    ) -> Result<Result<bool, Respuesta>, Error> {
+        let camino = uri.path().split('/').skip(2).collect::<Vec<_>>();
+        let cuenta = self.estado()?.bd.a_la_vez(|bd| {
+            let ahora = segundos()?;
+            sesion::usada(bd, huella, ahora)?;
+            Ok(match sesion::cuenta(bd, huella, ahora)? {
+                Some(c) if sesion::bloqueo(bd, &c)?.is_none() => Some(c),
+                _ => None,
+            })
+        })?;
+        let Some(c) = cuenta else {
+            return Ok(Ok(false));
+        };
+        let propio = referencia_api::limitar(metodo, &camino, c.llave.ok_or("Falta el permiso.")?)?;
+        if let Ok(true) = propio {
+            let ajeno = directo::mirando(self, huella, &c.persona, |c| {
+                Ok(referencia_api::ajeno(c, camino[1])?)
+            });
+            // Se vuelve a mirar al hacerlo, por si cambia de manos entre medias.
+            if let Some(x) = ajeno.map_err(|_| "No se ha podido mirar de quién es.")? {
+                return Ok(Err(x.respuesta));
+            }
+        }
+        Ok(propio)
+    }
+
     fn probar_correo(&self, huella: &str, datos: Option<Value>) -> Result<Respuesta, Error> {
         let prueba = {
             let estado = self.estado()?;
@@ -761,33 +837,34 @@ impl PortalSolo {
         let uri = r.uri().clone();
         let Some(api) = uri.path().strip_prefix("/api/") else {
             return match uri.path() {
-                "/moodle/entrar" => pendiente(),
+                "/moodle/entrar" if matches!(metodo, Method::GET | Method::HEAD) => {
+                    moodle::llega(&uri).unwrap_or_else(|_| averia())
+                }
                 _ => error(StatusCode::NOT_FOUND, "No se encuentra la página."),
             };
         };
         let camino = api.split('/').collect::<Vec<_>>();
-        if let Some(que) = directo::directo(&metodo, &camino)
-            && !r.headers().contains_key(header::AUTHORIZATION)
-        {
+        let con_clave = sesion::portador(r.headers()).is_some();
+        let mut propio = false;
+        if con_clave && let Some(h) = sesion::huella(r.headers()) {
+            let (portal, metodo, uri) = (self.clone(), metodo.clone(), uri.clone());
+            let hecho =
+                tokio::task::spawn_blocking(move || portal.con_clave(&metodo, &uri, &h)).await;
+            match hecho {
+                Ok(Ok(Ok(si))) => propio = si,
+                Ok(Ok(Err(r))) => return r,
+                _ => return averia(),
+            }
+        }
+        if let Some(que) = directo::directo(&metodo, &camino) {
             return self.abrir_directo(r, que, camino[1], seguro).await;
         }
-        if entradas::es_canal(&metodo, &camino)
-            && r.headers().contains_key(header::UPGRADE)
-            && !r.headers().contains_key(header::AUTHORIZATION)
-        {
+        if entradas::es_canal(&metodo, &camino) && r.headers().contains_key(header::UPGRADE) {
             return entradas::canal(self, r, camino[1], seguro).await;
         }
         let host = r.headers().get(header::HOST).and_then(|v| v.to_str().ok());
         let host = host.unwrap_or_default().to_owned();
         let lectura = matches!(metodo, Method::GET | Method::HEAD);
-        if lectura
-            && !r.headers().contains_key(header::UPGRADE)
-            && let Some(ficha) = api_lectura::ficha(r.headers())
-        {
-            return self
-                .leer_api(uri, metodo, ficha.to_owned(), ip, seguro, raiz)
-                .await;
-        }
         if let Some(paso) = acceso_externo::paso(&metodo, &camino) {
             return self.externo(r, paso, ip, seguro).await;
         }
@@ -795,11 +872,6 @@ impl PortalSolo {
             return self.moodle(r, paso, ip, seguro).await;
         }
         let es_asistente = asistente::es_ruta_asistente(&metodo, &camino);
-        let ficha_asistente = if es_asistente && !r.headers().contains_key(header::UPGRADE) {
-            api_lectura::ficha(r.headers()).map(str::to_owned)
-        } else {
-            None
-        };
         let estado_web = lectura && api == "estado";
         let consulta = if lectura {
             sesion::consultas::ruta(&uri)
@@ -807,6 +879,20 @@ impl PortalSolo {
             None
         };
         let mut cambio = ruta(&metodo, &camino);
+        let visor = match (&metodo, camino.as_slice()) {
+            (&Method::POST, ["visores", id, "programa"]) if !id.is_empty() => Some("programa"),
+            (&Method::POST, ["visores", id, "rdp"]) if !id.is_empty() => Some("rdp"),
+            _ => None,
+        };
+        let host_visor = r.headers().get(header::HOST).and_then(|h| h.to_str().ok());
+        let host_visor = visor.and(host_visor).map(str::to_owned);
+        if con_clave && let Some(r) = cambio.as_mut().filter(|r| r.personal) {
+            // Algunas solo están vedadas a quien ve el portal como otra persona. Con una clave no pasa.
+            match referencia_api::con_clave(&metodo, &camino) {
+                Ok(si) => r.personal = !si,
+                Err(_) => return averia(),
+            }
+        }
         let copias = copias::ruta(&metodo, &camino);
         let prueba_correo = metodo == Method::POST && api == "acceso/correo/probar";
         let obligar_correo = metodo == Method::POST && api == "acceso/ajustes/correo_obligatorio";
@@ -894,17 +980,17 @@ impl PortalSolo {
             && cambio.is_none()
             && copias.is_none()
             || r.headers().contains_key(header::UPGRADE)
-            || (r.headers().contains_key(header::AUTHORIZATION) && ficha_asistente.is_none())
         {
             return pendiente();
         }
-        if ficha_asistente.is_none() && !origen(&r, seguro) {
+        if !origen(&r, seguro) {
             return error(StatusCode::FORBIDDEN, "Origen no permitido.");
         }
         if lectura && api == "manual/entrada" {
             return manual::entrada(&uri);
         }
         if metodo == Method::POST
+            && !con_clave
             && !r
                 .headers()
                 .get(header::CONTENT_TYPE)
@@ -915,9 +1001,9 @@ impl PortalSolo {
             return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Petición no válida.");
         }
         let cabeceras = (publica || confirmar).then(|| r.headers().clone());
-        let huella = match sesion::ficha(r.headers()) {
-            Some(f) => sesion::sha256(f),
-            None if publica || ficha_asistente.is_some() => String::new(),
+        let huella = match sesion::huella(r.headers()) {
+            Some(h) => h,
+            None if publica => String::new(),
             None => return error(StatusCode::UNAUTHORIZED, "Entra con tu cuenta."),
         };
         if let Some(fases) = cambio.as_ref().and_then(|r| r.subida)
@@ -931,6 +1017,7 @@ impl PortalSolo {
                 huella,
                 ip,
                 seguro,
+                propio,
             };
             let hecho = if quien.uri.path().ends_with("/portada") {
                 equipo::portada::recibir(self.clone(), r, quien).await
@@ -963,6 +1050,9 @@ impl PortalSolo {
         } else {
             Some(json!({}))
         };
+        // Con una clave, las de confirmar dicen que no antes de mirar los datos.
+        let sobran = con_clave && confirmar || sin_datos(&camino);
+        let datos = datos.or_else(|| sobran.then(|| json!({})));
         let lote =
             api == "personas/bloque" && datos.as_ref().is_some_and(|d| d["accion"] == "claves");
         let altas = api == "personas/csv" && datos.as_ref().is_some_and(|d| d["crear"] == true);
@@ -972,6 +1062,7 @@ impl PortalSolo {
                 huella,
                 ip,
                 seguro,
+                propio,
             };
             return entradas::ajustes(self, quien, datos).await;
         }
@@ -1059,6 +1150,16 @@ impl PortalSolo {
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip, (raiz, turno));
             }
+            if let Some(visor) = visor {
+                let quien = Quien {
+                    uri,
+                    huella,
+                    ip,
+                    seguro,
+                    propio,
+                };
+                return portal.archivo_visor(&quien, !con_clave, visor, host_visor.as_deref());
+            }
             if let Some(o) = copias {
                 return portal.atender_copias(o, &huella, datos); // usa carpetas que pueden tardar: no retiene la base
             }
@@ -1075,15 +1176,7 @@ impl PortalSolo {
                 return portal.comprobar_servidor(&huella, datos);
             }
             if es_asistente {
-                return portal.atender_asistente(
-                    &metodo,
-                    &uri,
-                    ficha_asistente,
-                    huella,
-                    datos,
-                    ip,
-                    seguro,
-                );
+                return portal.atender_asistente(&metodo, &uri, huella, datos, ip, seguro);
             }
             let cantidad = if let Some(r) = cambio
                 .as_ref()
@@ -1100,12 +1193,12 @@ impl PortalSolo {
                     preparar_clase::cantidad(
                         bd,
                         &cuenta.persona,
-                        datos.as_ref().ok_or("Faltan datos.")?,
+                        datos.as_ref().unwrap_or(&Value::Null),
                     )?
                 } else if altas {
-                    importar::cantidad(bd, &cuenta.persona, datos.as_ref().ok_or("Faltan datos.")?)?
+                    importar::cantidad(bd, &cuenta.persona, datos.as_ref().unwrap_or(&Value::Null))?
                 } else if lote {
-                    bloque::cantidad(bd, &cuenta.persona, datos.as_ref().ok_or("Faltan datos.")?)?
+                    bloque::cantidad(bd, &cuenta.persona, datos.as_ref().unwrap_or(&Value::Null))?
                 } else {
                     1
                 }
@@ -1127,9 +1220,13 @@ impl PortalSolo {
                 let ahora = entrada::ahora()?;
                 let datos =
                     match portal.autorizar(&bd, &huella, ahora, Rol::Alumno, false, false)? {
-                        Ok((c, _)) => {
-                            estado_portal::ver(&bd, &c.persona, c.suplente, false, partes)?
-                        }
+                        Ok((c, _)) => estado_portal::ver(
+                            &bd,
+                            &c.persona,
+                            c.suplente,
+                            c.llave.is_some(),
+                            partes,
+                        )?,
                         Err(r) => return Ok(r.unwrap_or_else(pendiente)),
                     };
                 drop(bd);
@@ -1153,6 +1250,7 @@ impl PortalSolo {
                 huella,
                 ip,
                 seguro,
+                propio,
             };
             let camino = quien.camino();
             let r = estado.operar(
@@ -1244,9 +1342,7 @@ impl PortalSolo {
         ip: std::net::IpAddr,
         seguro: bool,
     ) -> Respuesta {
-        if r.headers().contains_key(header::UPGRADE)
-            || r.headers().contains_key(header::AUTHORIZATION)
-        {
+        if r.headers().contains_key(header::UPGRADE) {
             return pendiente();
         }
         // La respuesta SAML es lo único que llega de otra web: la protegen la firma y la petición de un solo uso.

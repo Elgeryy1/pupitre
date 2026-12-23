@@ -610,7 +610,7 @@ impl PortalSolo {
             "/api/acceso/cuenta/correo" => self.cambiar_correo(&d, huella),
             "/api/acceso/recuperar/poner" => self.recuperar_poner(&d, ip),
             "/api/acceso/sesion/seguir" => {
-                self.seguir(&d, huella, sesion::ficha(h).ok_or("Falta la sesión.")?)
+                self.seguir(&d, huella, sesion::ficha(h).unwrap_or_default())
             }
             _ => Ok(pendiente()),
         }

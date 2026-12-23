@@ -62,6 +62,11 @@ fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     {
         return Ok(fallo);
     }
+    if sesion::permiso(c.bd, c.huella)? == Some(sesion::Permiso::Asistente)
+        && let Some(fallo) = referencia_api::ajeno(c, id)?
+    {
+        return Ok(fallo);
+    }
     let windows = e["so"].as_str().is_some_and(|s| s.starts_with("win"));
     if windows && e["windows"] != "preparado" {
         return Ok(conflicto(

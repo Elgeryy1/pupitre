@@ -6,7 +6,7 @@ use despliegues as desp;
 const VENTANA: &str =
     "Ha pasado demasiado tiempo. Cierra esta ventana y vuelve a pulsar «Seleccionar contenido».";
 
-const OCULTO: &str = "(EXISTS(SELECT 1 FROM despliegues d WHERE d.id=e.despliegue AND d.visible=0) OR EXISTS(SELECT 1 FROM despliegue_ocultos o WHERE o.pieza=e.pieza AND o.persona=e.dueno))";
+pub(super) const OCULTO: &str = "(EXISTS(SELECT 1 FROM despliegues d WHERE d.id=e.despliegue AND d.visible=0) OR EXISTS(SELECT 1 FROM despliegue_ocultos o WHERE o.pieza=e.pieza AND o.persona=e.dueno))";
 
 pub(super) struct Actividad {
     pub id: i64,
@@ -394,7 +394,7 @@ impl PortalSolo {
         let titulo = if vacio(&d["titulo"]) { y } else { &d };
         let titulo = claves::texto(titulo, "titulo", "el título", 100).or_else(|m| no(400, m))?;
         let (tipo, objeto) = (texto_de(y, "tipo"), texto_de(y, "id"));
-        self.como(l, &q.p, |cx| {
+        self.como((l.q.ip, l.q.seguro), &q.p, |cx| {
             let mut datos = json!({});
             // El despliegue se crea con la primera entrada: si se cancela en Moodle, no queda nada.
             if matches!(tipo, "plantilla" | "practica") {

@@ -80,7 +80,7 @@ pub(super) fn hora() -> Result<f64, Error> {
 }
 
 /// Lo mismo que una petición de lectura, con la base y el aula tal como están ahora.
-pub(super) fn mirando<T>(
+pub(in crate::solo) fn mirando<T>(
     portal: &PortalSolo,
     huella: &str,
     persona: &Persona,
@@ -112,8 +112,9 @@ pub(super) fn mirando<T>(
 
 /// Quién sigue ahí: nadie si la sesión se ha cerrado o ha caducado, o si no se le deja entrar ahora.
 pub(super) fn sigue(portal: &PortalSolo, huella: &str) -> Result<Option<Persona>, Error> {
-    let estado = portal.estado()?;
-    Ok(sesion::identificar(&estado.bd.0, huella, hora()?, false)?
+    let (estado, ahora) = (portal.estado()?, hora()?);
+    sesion::usada(&estado.bd.0, huella, ahora)?;
+    Ok(sesion::identificar(&estado.bd.0, huella, ahora, false)?
         .ok()
         .map(|c| c.persona))
 }
@@ -378,12 +379,12 @@ impl PortalSolo {
         if !matches!(que, Directo::Avisos | Directo::Emision) {
             return self.abrir_pantalla(r, que, id, seguro).await;
         }
-        let Some(ficha) = sesion::ficha(r.headers()) else {
+        let Some(huella) = sesion::huella(r.headers()) else {
             return error(StatusCode::UNAUTHORIZED, "Entra con tu cuenta.");
         };
         let abierta = Arc::new(Abierta {
             portal: self.clone(),
-            huella: sesion::sha256(ficha),
+            huella,
             id: id.to_owned(),
         });
         let (clave, propio) = (clave(&r), mismo_origen(&r, seguro));

@@ -119,7 +119,10 @@ struct Historial {
 
 fn historial(bd: &Connection, huella: &str) -> Result<Result<Historial, Respuesta>, Error> {
     let p = match sesion::identificar(bd, huella, entrada::ahora()?, true)? {
-        Ok(c) => c.persona,
+        Ok(c) => match c.solo_portal(true) {
+            Some(r) => return Ok(Err(r)),
+            None => c.persona,
+        },
         Err(r) => return Ok(Err(r)),
     };
     let (usuario, guardada): (String, String) = bd.query_row(

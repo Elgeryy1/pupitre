@@ -44,7 +44,7 @@ impl Cuenta {
 }
 
 /// El techo de la conexión. Se mira en cada entrada: a una cuenta unida pueden haberla ascendido después.
-fn admite(v: &Aula, p: &Persona) -> Bien<()> {
+pub(super) fn admite(v: &Aula, p: &Persona) -> Bien<()> {
     if p.al_menos(Rol::Gestor) {
         return no(
             403,
@@ -406,7 +406,9 @@ impl PortalSolo {
         let act = self.apuntar_moodle(|bd| Actividad::apuntar(bd, v, q.p.id, x, segundos()?))?;
         let q = Cuenta::segura(&self.estado()?.bd.0, q.p.id)?;
         q.exigir(&self.estado()?.bd.0)?;
-        let donde = self.como(l, &q.p, |c| contenido::abrir(c, &act, texto_de(x, "rol")))?;
+        let donde = self.como((l.q.ip, l.q.seguro), &q.p, |c| {
+            contenido::abrir(c, &act, texto_de(x, "rol"))
+        })?;
         let donde = donde.unwrap_or_else(|m| format!("/#moodle-fallo/{m}"));
         let dentro = self.apuntar_moodle(|bd| {
             Ok(entrada::abrir(

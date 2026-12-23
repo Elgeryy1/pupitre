@@ -151,6 +151,9 @@ fn identificar(
         Ok(c) => c,
         Err(r) => return Ok(Err(r)),
     };
+    if let Some(r) = cuenta.solo_portal(true) {
+        return Ok(Err(r));
+    }
     let persona = cuenta.persona.id;
     Ok(Ok(bd.query_row(
         "SELECT usuario,clave,(SELECT abierta FROM plazos WHERE huella=?) FROM personas WHERE id=?",

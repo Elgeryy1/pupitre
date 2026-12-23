@@ -81,7 +81,7 @@ fn como(x: &Value, q: &Value) -> &'static str {
     }
 }
 
-fn fin(x: &Value, q: &Value, dias: f64, ahora: f64) -> Option<f64> {
+pub(crate) fn fin(x: &Value, q: &Value, dias: f64, ahora: f64) -> Option<f64> {
     if numero(&x["borrada"]) != 0.0 {
         return None;
     }

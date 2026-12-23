@@ -444,6 +444,11 @@ fn acceso_carreras_externas() -> std::io::Result<()> {
 }
 
 #[test]
+fn programas_de_escritorio() -> std::io::Result<()> {
+    probar("tests/programas_solo.py")
+}
+
+#[test]
 fn pantalla_y_sonido() -> std::io::Result<()> {
     probar("tests/pantalla_solo.py")
 }
@@ -494,4 +499,14 @@ fn entradas_ssh_calla() -> std::io::Result<()> {
 #[test]
 fn entradas_examen() -> std::io::Result<()> {
     probar("tests/entradas_examen.py")
+}
+
+#[test]
+fn claves_de_api() -> std::io::Result<()> {
+    partes("tests/api_claves.py", &["matriz", "cuentas", "efectos"])
+}
+
+#[test]
+fn claves_de_api_abiertas() -> std::io::Result<()> {
+    partes("tests/api_claves.py", &["abiertas"])
 }

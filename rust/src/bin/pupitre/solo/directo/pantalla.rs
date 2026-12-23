@@ -8,6 +8,7 @@ use escritorios::Ficha;
 use hyper::upgrade;
 use pupitre::{
     rfb::Filtro,
+    spice::Control,
     vnc::{Rfb, SONIDO, Suceso, conectar},
 };
 use std::{io, os::fd::OwnedFd, sync::atomic::AtomicU32};
@@ -31,17 +32,19 @@ const COLA: usize = 15;
 const CALLADO: usize = 50;
 
 /// Con qué entra quien abre.
-enum Llave {
+pub(super) enum Llave {
     /// La huella de su sesión.
     Cuenta(String),
     Enlace(Value),
 }
-struct Toma {
-    portal: Arc<PortalSolo>,
-    llave: Llave,
+pub(super) struct Toma {
+    pub portal: Arc<PortalSolo>,
+    pub llave: Llave,
     /// Vacío hasta saber de qué escritorio es el enlace.
-    id: String,
-    sonido: bool,
+    pub id: String,
+    pub sonido: bool,
+    /// Con qué programa se entra, si no es con el navegador, y lo que aplica en él quién manda.
+    pub visor: Option<(&'static str, Arc<Control>)>,
 }
 /// Lo que hace falta para llegar a la máquina.
 struct Grafico {
@@ -50,7 +53,7 @@ struct Grafico {
     vivo: bool,
     oyente: Option<Oyente>,
 }
-type Hecho<T> = Result<Result<T, Respuesta>, Error>;
+pub(super) type Hecho<T> = Result<Result<T, Respuesta>, Error>;
 
 fn demasiadas<T>() -> Res<T> {
     Err(Fallo::Aviso(
@@ -72,7 +75,7 @@ fn en_navegador(c: &Contexto<'_>, id: &str) -> Result<bool, Error> {
 }
 
 impl Toma {
-    async fn consultar<T: Send + 'static>(
+    pub(super) async fn consultar<T: Send + 'static>(
         self: &Arc<Self>,
         f: impl FnOnce(&Self) -> Result<T, Error> + Send + 'static,
     ) -> Result<T, Error> {
@@ -132,7 +135,11 @@ impl Toma {
                 equipos: &mut Default::default(),
                 temporales: &[],
             };
-            let que = if self.sonido { "seguir" } else { "abrir" };
+            let que = if self.sonido || self.visor.is_some() {
+                "seguir"
+            } else {
+                "abrir"
+            };
             match visores::el_suyo(&c, &self.id, que).and_then(|e| f(&mut c, &self.id, e)) {
                 Ok(x) => Ok(x),
                 Err(Fallo::Interno(e)) => Err(e),
@@ -151,7 +158,11 @@ impl Toma {
     /// Si ahora mismo puede abrirla.
     fn permite(&self, c: &Contexto<'_>, id: &str, e: &Ficha) -> Res<()> {
         let libre = matches!(self.llave, Llave::Enlace(_));
-        if !libre {
+        if self.visor.is_some() {
+            if !self.vale(c, e)? {
+                return visores::prohibido("Este escritorio no se puede abrir de esa forma.");
+            }
+        } else if !libre {
             visores::antes_de_ver(c, id, e, "navegador")?;
         } else if !en_navegador(c, id)? {
             return visores::prohibido("Este escritorio no se puede abrir en el navegador.");
@@ -203,7 +214,7 @@ impl Toma {
     }
 
     /// Mientras se conectaba con la máquina ha podido cambiar algo: se vuelve a mirar todo antes de apuntarla.
-    fn entrar(&self) -> Hecho<(Sitio, watch::Receiver<()>)> {
+    pub(super) fn entrar(&self) -> Hecho<(Sitio, watch::Receiver<()>)> {
         self.con(
             |c, id, e| {
                 if id != self.id {
@@ -225,6 +236,7 @@ impl Toma {
                     enlace,
                     deja: watch::channel(deja(c, id, e.dueno, suplente)?).0,
                     raton: AtomicU32::new(0),
+                    control: self.visor.as_ref().map(|v| v.1.clone()),
                     conexion,
                 })
             },
@@ -237,7 +249,10 @@ impl Toma {
     }
 
     /// Lo mismo que al abrir, sin apuntar nada, o nada si hay que cortar.
-    fn repasar<T>(&self, f: impl FnOnce(&mut Contexto<'_>, &Ficha) -> Res<T>) -> Res<Option<T>> {
+    pub(super) fn repasar<T>(
+        &self,
+        f: impl FnOnce(&mut Contexto<'_>, &Ficha) -> Res<T>,
+    ) -> Res<Option<T>> {
         match &self.llave {
             Llave::Cuenta(huella) => {
                 let Some(p) = sigue(&self.portal, huella)? else {
@@ -267,7 +282,7 @@ impl Toma {
     }
 
     /// Vuelve cuando hay que cortar: cerrar la sesión o perder la cuenta corta también la pantalla.
-    async fn vigilar(
+    pub(super) async fn vigilar(
         self: &Arc<Self>,
         x: &Arc<Consola>,
         mut pulso: watch::Receiver<()>,
@@ -279,7 +294,7 @@ impl Toma {
             let sigue = self
                 .consultar(move |yo| {
                     let nuevo = yo.repasar(|c, e| {
-                        if e.dueno != x.dueno {
+                        if e.dueno != x.dueno || !yo.vale(c, e)? {
                             return Ok(None);
                         }
                         let nuevo = deja(c, &yo.id, e.dueno, x.suplente)?;
@@ -526,10 +541,10 @@ impl PortalSolo {
             let ficha = ofrece.iter().find_map(|x| x.strip_prefix("ficha."));
             Llave::Enlace(ficha.unwrap_or("").into())
         } else {
-            let Some(ficha) = sesion::ficha(r.headers()) else {
+            let Some(huella) = sesion::huella(r.headers()) else {
                 return Ok(error(StatusCode::UNAUTHORIZED, "Entra con tu cuenta."));
             };
-            Llave::Cuenta(sesion::sha256(ficha))
+            Llave::Cuenta(huella)
         };
         if (libre || sonido) && !mismo_origen(&r, seguro) {
             // Con cuenta, antes de decir nada se mira si la tiene.
@@ -552,6 +567,7 @@ impl PortalSolo {
             llave,
             id: id.into(),
             sonido,
+            visor: None,
         };
         let (g, yo) =
             tokio::task::spawn_blocking(move || Ok::<_, Error>((toma.mirar()?, toma))).await??;

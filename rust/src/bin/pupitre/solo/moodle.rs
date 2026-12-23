@@ -19,11 +19,14 @@ use url::{Url, form_urlencoded};
 mod contenido;
 mod cuentas;
 mod cursos;
+mod guardado;
 mod notas;
 mod plataformas;
+mod plugin;
 mod protocolo;
 
 pub(super) use notas::estado;
+pub(super) use plugin::llega;
 
 const TARDE: &str = "Ha pasado demasiado tiempo, o esta página ya se había usado. Vuelve a abrir la actividad desde tu aula virtual.";
 
@@ -34,6 +37,8 @@ pub(super) struct Moodle {
     firma: Mutex<Option<Arc<Firma>>>,
     /// Una sola cola a la vez.
     mandando: Mutex<()>,
+    /// Hay una máquina entregada por guardar.
+    guardar: tokio::sync::Notify,
 }
 
 #[derive(Clone, PartialEq)]
@@ -41,11 +46,14 @@ pub(super) enum Paso {
     // Las hace el navegador o el aula virtual, sin sesión.
     Entrar,
     Vuelta,
+    Plugin(String),
     Fin,
     Claves,
     Hueco(String),
     AltaVer,
     Alta,
+    PaseVer,
+    Pase,
     // Con sesión.
     Enlazar,
     Actividades,
@@ -64,13 +72,22 @@ pub(super) enum Paso {
 }
 
 pub(super) fn paso(m: &Method, camino: &[&str]) -> Option<Paso> {
-    let ["lti", camino @ ..] = camino else {
-        return None;
-    };
     let id = |s: &str| {
         percent_encoding::percent_decode_str(s)
             .decode_utf8_lossy()
             .into_owned()
+    };
+    let camino = match camino {
+        ["lti", resto @ ..] => resto,
+        ["moodle", resto @ ..] if m == Method::POST => {
+            return match resto {
+                ["v1", que] if !que.is_empty() => Some(Paso::Plugin(id(que))),
+                ["pase"] => Some(Paso::Pase),
+                ["pase", "ver"] => Some(Paso::PaseVer),
+                _ => None,
+            };
+        }
+        _ => return None,
     };
     let n = |s: &str| {
         let vale = (1..=12).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
@@ -109,13 +126,19 @@ pub(super) fn paso(m: &Method, camino: &[&str]) -> Option<Paso> {
 impl Paso {
     /// Llega como formulario desde otra web, o firmado de servidor a servidor.
     fn de_fuera(&self) -> bool {
-        matches!(self, Self::Entrar | Self::Vuelta)
+        matches!(self, Self::Entrar | Self::Vuelta | Self::Plugin(_))
     }
     fn publico(&self) -> bool {
         self.de_fuera()
             || matches!(
                 self,
-                Self::Fin | Self::Claves | Self::Hueco(_) | Self::AltaVer | Self::Alta
+                Self::Fin
+                    | Self::Claves
+                    | Self::Hueco(_)
+                    | Self::AltaVer
+                    | Self::Alta
+                    | Self::PaseVer
+                    | Self::Pase
             )
     }
 }
@@ -325,10 +348,11 @@ impl PortalSolo {
         seguro: bool,
     ) -> Respuesta {
         let cab = r.headers();
-        if cab.contains_key(header::UPGRADE) || cab.contains_key(header::AUTHORIZATION) {
+        if cab.contains_key(header::UPGRADE) {
             return pendiente();
         }
         let post = r.method() == Method::POST;
+        let con_clave = sesion::portador(cab).is_some();
         let clase = cab.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok());
         let clase = clase.unwrap_or_default().split(';').next();
         let clase = clase.unwrap_or_default().trim().to_ascii_lowercase();
@@ -336,12 +360,12 @@ impl PortalSolo {
             if !origen(&r, seguro) {
                 return error(StatusCode::FORBIDDEN, "Origen no permitido.");
             }
-            if post && clase != "application/json" {
+            if post && !con_clave && clase != "application/json" {
                 return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Petición no válida.");
             }
         }
-        let huella = match sesion::ficha(cab) {
-            Some(f) => sesion::sha256(f),
+        let huella = match sesion::huella(cab) {
+            Some(h) => h,
             None if paso.publico() => String::new(),
             None => return error(StatusCode::UNAUTHORIZED, "Entra con tu cuenta."),
         };
@@ -354,6 +378,7 @@ impl PortalSolo {
                 huella,
                 ip,
                 seguro,
+                propio: false,
             },
         };
         let formulario = matches!(paso, Paso::Entrar | Paso::Vuelta);
@@ -421,6 +446,9 @@ impl PortalSolo {
         match paso {
             Paso::Entrar => self.lti_entrar(l),
             Paso::Vuelta => self.lti_vuelta(l),
+            Paso::Plugin(que) => self.atender_plugin(l, que),
+            Paso::PaseVer => self.pase_ver(l),
+            Paso::Pase => self.pase_usar(l),
             Paso::Fin => self.lti_fin(l),
             Paso::Claves => {
                 let jwk = self.firma_moodle(&self.estado()?.bd.0)?.jwk.clone();
@@ -512,7 +540,7 @@ impl PortalSolo {
     /// Lo que se hace en nombre de una persona sin que sea ella quien lo pide.
     fn como<T>(
         &self,
-        l: &Llega,
+        (ip, seguro): (std::net::IpAddr, bool),
         persona: &Persona,
         f: impl FnOnce(&mut Contexto<'_>) -> Bien<T>,
     ) -> Bien<T> {
@@ -532,8 +560,8 @@ impl PortalSolo {
                 camino: &[],
                 ahora: segundos()?,
                 huella: "",
-                ip: l.q.ip,
-                seguro: l.q.seguro,
+                ip,
+                seguro,
                 ficha_https: ficha_https.as_ref(),
                 fallo_correo: self.fallo_correo(),
                 motor: &mut motor,

@@ -363,6 +363,9 @@ impl PortalSolo {
             .0
             .execute("DELETE FROM lti_usados WHERE caduca<?", [segundos()?])?;
         self.enviar_notas()?;
+        if let Err(Mal::Interno(e)) = self.apuntar_moodle(|bd| plugin::barrer(bd)) {
+            return Err(e);
+        }
         let c = {
             let e = self.estado()?;
             let id: Option<i64> = e.bd.0.query_row(
@@ -385,6 +388,27 @@ impl PortalSolo {
 
     pub(crate) fn vigilar_moodle(self: &Arc<Self>) {
         let portal = Arc::downgrade(self);
+        let este = portal.clone();
+        tokio::spawn(async move {
+            let mut primera = true;
+            while let Some(portal) = este.upgrade() {
+                let copia = portal.clone();
+                let r = tokio::task::spawn_blocking(move || {
+                    if primera {
+                        copia.repasar_guardados()?;
+                    }
+                    copia.guardar_entregas()
+                });
+                if !matches!(r.await, Ok(Ok(()))) {
+                    eprintln!("No se han podido guardar las máquinas entregadas.");
+                }
+                primera = false;
+                // Lo que estaba ocupado se intenta otra vez cada poco.
+                let _ =
+                    tokio::time::timeout(Duration::from_secs(2), portal.moodle.guardar.notified())
+                        .await;
+            }
+        });
         tokio::spawn(async move {
             let mut reloj = tokio::time::interval(Duration::from_secs(10));
             reloj.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

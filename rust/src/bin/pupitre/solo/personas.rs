@@ -3,6 +3,10 @@ use super::*;
 use rusqlite::OptionalExtension;
 use sesion::consultas::{cuota_guardada, nombres};
 
+/// Quien se haga con una clave de API no debe poder dejarse hecha una cuenta que mande: ni creándola ni ascendiendo otra.
+pub(super) const SIN_MANDO: &str =
+    "Con una clave de API solo se crean cuentas de alumnado y docentes.";
+
 pub(super) fn identificador(id: &str) -> bool {
     (1..=12).contains(&id.len()) && id.bytes().all(|x| x.is_ascii_digit())
 }
@@ -146,6 +150,9 @@ fn alta(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             "No puedes crear ese tipo de cuenta.",
         ));
     };
+    if rol >= Rol::Gestor && sesion::permiso(c.bd, c.huella)?.is_some() {
+        return Ok(Cambio::fallo(StatusCode::FORBIDDEN, SIN_MANDO));
+    }
     let cat = if p.rol != Rol::Admin || d["categoria"].is_null() || d["categoria"] == "" {
         &p.categoria
     } else {
