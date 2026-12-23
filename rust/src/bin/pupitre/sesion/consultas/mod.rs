@@ -6,6 +6,7 @@ pub(crate) use acceso::entrada;
 mod clase;
 mod cuotas;
 mod entregas;
+pub(crate) use entregas::ve as ve_entrega;
 mod historial;
 mod personas;
 pub(crate) use cuotas::{leer as cuota_guardada, mia as cuota_personal, uso as uso_cuota};
@@ -61,6 +62,12 @@ pub(crate) enum Consulta {
 }
 use Consulta::*;
 
+pub(crate) fn codigo(s: &str) -> bool {
+    s.len() == 12
+        && s.bytes()
+            .all(|n| n.is_ascii_digit() || (b'a'..=b'f').contains(&n))
+}
+
 pub(crate) fn ruta(uri: &hyper::Uri) -> Option<Consulta> {
     let camino = uri.path();
     let id = |s: &str| {
@@ -74,11 +81,6 @@ pub(crate) fn ruta(uri: &hyper::Uri) -> Option<Consulta> {
         (1..=40).contains(&s.len())
             && s.bytes()
                 .all(|n| n.is_ascii_lowercase() || n.is_ascii_digit() || n == b'-')
-    };
-    let codigo = |s: &str| {
-        s.len() == 12
-            && s.bytes()
-                .all(|n| n.is_ascii_digit() || (b'a'..=b'f').contains(&n))
     };
     Some(match camino {
         "/api/entregas" => Entregas,

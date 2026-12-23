@@ -7,6 +7,7 @@ import sqlite3
 import uuid
 
 import aiohttp
+from entregas import copia, uefi
 from solo_base import Falso, igual, portales, registro, rust
 
 
@@ -221,6 +222,8 @@ async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
         await medios(cliente)
         await baja_medio(cliente)
+        await copia(cliente)
+        await uefi(cliente)
         await comparar(cliente)
         await ciclo(cliente)
         await fallo(cliente)

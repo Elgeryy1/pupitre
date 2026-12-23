@@ -7,7 +7,7 @@ fn texto<'a>(v: &'a Value, campo: &str) -> Result<&'a str, Error> {
         .ok_or_else(|| "Falta un campo de la entrega.".into())
 }
 
-fn ve(bd: &Connection, p: &Persona, q: &Value) -> Result<bool, Error> {
+pub(crate) fn ve(bd: &Connection, p: &Persona, q: &Value) -> Result<bool, Error> {
     if p.rol == Rol::Admin {
         return Ok(true);
     }

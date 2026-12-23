@@ -1,0 +1,182 @@
+//! La copia temporal pertenece a quien revisa. Los discos entregados se conservan.
+use super::*;
+use sesion::consultas::{filas, ve_entrega};
+
+#[derive(serde::Deserialize)]
+struct Equipo {
+    ram: i64,
+    cpu: i64,
+    so: String,
+    firmware: String,
+    tpm: i64,
+    disco_bus: String,
+    tarjeta_red: String,
+    video: String,
+    disco2_gb: i64,
+}
+
+pub(in crate::solo) fn abrir(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    let id = c.camino[2];
+    let bd = c.bd;
+    let p = c.persona;
+    let Some(x) = filas(
+        bd,
+        "SELECT pedida,nombre,borrada,equipo FROM maquinas_entregadas WHERE id=?",
+        [id],
+    )?
+    .pop() else {
+        return Ok(Cambio::fallo(
+            StatusCode::NOT_FOUND,
+            "Esa entrega no existe. Puede que se haya sustituido por otra más nueva.",
+        ));
+    };
+    let q = filas(
+        bd,
+        "SELECT titulo,tipo,valor,autor,categoria FROM maquinas_pedidas WHERE id=?",
+        [x["pedida"].as_str()],
+    )?
+    .pop()
+    .ok_or("Falta la petición de entrega.")?;
+    if !ve_entrega(bd, p, &q)? {
+        return Ok(Cambio::fallo(
+            StatusCode::NOT_FOUND,
+            "Esa entrega no existe.",
+        ));
+    }
+    if !x["borrada"].is_null() {
+        return Ok(conflicto(
+            "Esta máquina ya se ha borrado. Solo queda el recibo.",
+        ));
+    }
+    let eq: Equipo = serde_json::from_str(x["equipo"].as_str().ok_or("Falta el equipo.")?)?;
+    let red = c
+        .datos
+        .get("red")
+        .map_or("aislada", |v| v.as_str().unwrap_or_default());
+    if !matches!(red, "internet" | "aislada")
+        || !matches!(eq.ram, 1024 | 1536 | 2048 | 3072 | 4096 | 6144 | 8192)
+        || !(1..=4).contains(&eq.cpu)
+    {
+        return Ok(mal("Revisa la memoria, los procesadores y la red."));
+    }
+    let autor = x["nombre"].as_str().ok_or("Falta el nombre.")?;
+    let titulo = q["titulo"].as_str().ok_or("Falta el título.")?;
+    let nota = if red == "internet" {
+        ", con internet"
+    } else {
+        ""
+    };
+    let respuesta = |n: &str| {
+        Cambio::json(
+            StatusCode::ACCEPTED,
+            json!({"id":n}),
+            Some(format!(
+                "Abre una copia de la entrega de {autor} en «{titulo}»{nota}"
+            )),
+        )
+    };
+    if let Some((n,r))=bd.query_row("SELECT id,red FROM escritorios WHERE entrega=? AND dueno=? AND estado NOT IN('papelera','desechando','borrando')",params![id,p.id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?{
+        return Ok(if r==red{respuesta(&n)}else{conflicto("Ya tienes abierta una copia con otra red. Ciérrala antes.")});
+    }
+    if let Some(mensaje) = memoria(bd, eq.ram)? {
+        return Ok(conflicto(mensaje));
+    }
+    let (nombre, grupo): (String, String) = bd.query_row(
+        "SELECT nombre,grupo FROM personas WHERE id=?",
+        [p.id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if bd
+        .prepare("SELECT 1 FROM bajas WHERE tipo='persona' AND clave=?")?
+        .exists([p.id.to_string()])?
+    {
+        return Ok(conflicto(&format!(
+            "La cuenta de {nombre} se está eliminando. Espera un momento."
+        )));
+    }
+    if let Some(f) = limites(c, p, &grupo, &nombre, 0, true, Alta::Entrega)? {
+        return Ok(f);
+    }
+    let n = clave();
+    let prefijo = format!("{}-{n}", c.motor.prefijo());
+    let segundo = if eq.disco2_gb > 0 {
+        format!("{prefijo}-d2.qcow2")
+    } else {
+        String::new()
+    };
+    let vars = if eq.firmware == "bios" {
+        String::new()
+    } else {
+        format!("{prefijo}-{}-vars.fd", &clave()[..8])
+    };
+    let titulo: String = format!("Entrega de {autor}").chars().take(40).collect();
+    bd.execute("INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado,entrega,temporal,apagar_inactivo,so,firmware,tpm,disco_bus,tarjeta_red,video,disco2,disco2_gb,nvram,detalle)
+      VALUES(?,?,?,?,'sin-plantilla',?,?,?,?,?,'creando',?,?,1,60,?,?,?,?,?,?,?,?,?,'Copia de una entrega. Al pararla se borra; la entrega no cambia.')",
+      params![n,titulo,p.id,p.id,uuid(),format!("{prefijo}-g1.qcow2"),eq.ram,eq.cpu,red,c.ahora,id,eq.so,eq.firmware,eq.tpm,eq.disco_bus,eq.tarjeta_red,eq.video,segundo,eq.disco2_gb,vars])?;
+    copiar(bd, c.motor, &n, false)?;
+    encendido::intentar(c, &n)?;
+    Ok(respuesta(&n))
+}
+
+// La apertura se rechaza antes del alta si no hay memoria para la copia.
+fn memoria(bd: &Connection, ram: i64) -> Result<Option<&'static str>, Error> {
+    let maximo = std::env::var("VDI_RAM_MAX")
+        .unwrap_or_else(|_| "16384".into())
+        .parse::<i64>()?;
+    let (usada, pendiente): (i64, i64) = bd.query_row(
+        "SELECT coalesce(sum(ram),0),coalesce(sum(ram) FILTER(WHERE estado='arrancando'),0)
+         FROM escritorios WHERE estado IN ('arrancando','listo','apagando','guardando')",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if usada + ram > maximo {
+        return Ok(Some(
+            "No queda memoria para otro escritorio. Para alguno e inténtalo de nuevo.",
+        ));
+    }
+    let info = std::fs::read_to_string("/proc/meminfo")?;
+    let libre = info
+        .lines()
+        .find_map(|s| s.strip_prefix("MemAvailable:"))
+        .and_then(|s| s.split_whitespace().next())
+        .ok_or("Falta la memoria disponible.")?
+        .parse::<i64>()?
+        / 1024;
+    Ok((libre - pendiente - ram < 3072)
+        .then_some("El servidor va justo de memoria ahora mismo. Apaga algún escritorio."))
+}
+
+pub(super) fn copiar(
+    bd: &Connection,
+    m: &mut dyn Motor,
+    id: &str,
+    retomar: bool,
+) -> Result<(), Error> {
+    let pares=bd.query_row("SELECT x.disco,e.volumen,x.disco2,e.disco2,x.nvram,e.nvram FROM escritorios e JOIN maquinas_entregadas x ON x.id=e.entrega WHERE e.id=? AND x.borrada IS NULL AND e.estado='creando' AND e.temporal=1",
+        [id],|r|Ok([(r.get::<_,String>(0)?,r.get::<_,String>(1)?),(r.get(2)?,r.get(3)?),(r.get(4)?,r.get(5)?)]))?;
+    let mut referencias = bd.prepare(&format!(
+        "SELECT count(*) FROM ({}) WHERE volumen=?",
+        motor::REFERENCIAS
+    ))?;
+    for (i, (origen, destino)) in pares.iter().enumerate() {
+        if i > 0 && origen.is_empty() && destino.is_empty() {
+            continue;
+        }
+        if !m.propio(origen)
+            || !m.propio(destino)
+            || !destino.starts_with(&format!("{}-{id}-", m.prefijo()))
+            || referencias.query_row([destino], |r| r.get::<_, i64>(0))? != 1
+        {
+            return Err("Disco de entrega no disponible.".into());
+        }
+        if retomar {
+            m.borrar_disco(destino)?
+        }
+        m.copiar_capa(origen, destino)?;
+    }
+    bd.execute(
+        "UPDATE escritorios SET estado='apagado',aviso='' WHERE id=?",
+        [id],
+    )?;
+    Ok(())
+}

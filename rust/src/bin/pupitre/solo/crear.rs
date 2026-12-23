@@ -1,5 +1,6 @@
 //! Alta completa dentro de la transacción del portal de pruebas.
 use super::*;
+pub(super) mod entregas;
 use personas::{conflicto, mal};
 use rusqlite::OptionalExtension;
 use sesion::consultas::{cuota_guardada, cuota_personal, uso_cuota};
@@ -15,6 +16,7 @@ fn clave() -> String {
 
 pub(super) enum Alta {
     Escritorio,
+    Entrega,
     Medio,
     Ampliacion,
 }
@@ -73,7 +75,7 @@ pub(super) fn limites(
     for (ambito, lim, uso, aparte) in topes.iter().filter(|_| !matches!(alta, Alta::Ampliacion)) {
         let (k, uno, varios) = if matches!(alta, Alta::Medio) {
             ("medios", "medio", "medios")
-        } else if c.datos["temporal"] == true && *aparte {
+        } else if matches!(alta, Alta::Escritorio) && c.datos["temporal"] == true && *aparte {
             (
                 "temporales",
                 "escritorio de usar y tirar",
@@ -271,10 +273,16 @@ pub(super) fn preparar(
 
 pub(super) fn retomar(bd: &mut Escritor, m: &mut Simulado) -> Result<(), Error> {
     let ids =
-        bd.0.prepare("SELECT id,volumen FROM escritorios WHERE estado='creando' AND entrega=''")?
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        bd.0.prepare("SELECT id,volumen,entrega FROM escritorios WHERE estado='creando'")?
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-    for (id, vol) in ids {
+    for (id, vol, entrega) in ids {
         let mut copia = m.clone();
         let res = bd.a_la_vez(|t| {
             if t.query_row(
@@ -288,7 +296,11 @@ pub(super) fn retomar(bd: &mut Escritor, m: &mut Simulado) -> Result<(), Error> 
             {
                 return Err("Volumen compartido.".into());
             }
-            preparar(t, &mut copia, &id, true)
+            if entrega.is_empty() {
+                preparar(t, &mut copia, &id, true)
+            } else {
+                entregas::copiar(t, &mut copia, &id, true)
+            }
         });
         if res.is_ok() {
             *m = copia
