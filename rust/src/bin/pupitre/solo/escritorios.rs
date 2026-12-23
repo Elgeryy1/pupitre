@@ -3,7 +3,7 @@ use super::*;
 use personas::conflicto;
 use rusqlite::OptionalExtension;
 
-fn examen(c: &Contexto<'_>, id: &str) -> Result<Option<Cambio>, Error> {
+pub(super) fn examen(c: &Contexto<'_>, id: &str) -> Result<Option<Cambio>, Error> {
     let puesto =
         c.bd.query_row(
             "SELECT x.titulo,u.fase FROM examen_puestos u JOIN examenes x ON x.id=u.examen
@@ -56,27 +56,23 @@ pub(super) fn borrar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     if p.rol == Rol::Alumno && creador != Some(p.id) {
         return Ok(dado());
     }
-    if matches!(
-        estado.as_str(),
-        "creando" | "restaurando" | "borrando" | "guardando" | "copiando" | "desechando"
-    ) {
-        return Ok(conflicto(
-            "El escritorio está ocupado. Espera a que termine.",
-        ));
+    if let Some(fallo) = ocupado(&estado) {
+        return Ok(fallo);
     }
-    let aj = sesion::ajuste(c.bd, "papelera")?;
-    let horas = aj["categorias"][&categoria]
-        .as_u64()
-        .or_else(|| aj["horas"].as_u64())
-        .unwrap_or(168);
-    if horas == 0 {
+    if papelera::tirar(
+        c,
+        id,
+        &nombre,
+        Some(dueno),
+        &categoria,
+        papelera::Baja::Escritorio,
+    )? {
+        llevar(c.bd, c.motor, id, c.ahora)?;
+    } else {
         c.bd.execute(
             "UPDATE escritorios SET estado='borrando',aviso='' WHERE id=?",
             [id],
         )?;
-    } else {
-        c.bd.execute("INSERT OR REPLACE INTO papelera(tipo,objeto,nombre,dueno,quien,quien_nombre,cuando,caduca) SELECT 'escritorio',?1,?2,?3,id,nombre,?4,?5 FROM personas WHERE id=?6",params![id,nombre,dueno,c.ahora,c.ahora+horas as f64*3600.,p.id])?;
-        llevar(c.bd, c.motor, id, c.ahora)?;
     }
     Ok(Cambio::bien(&format!("Elimina «{nombre}» de {usuario}")))
 }
@@ -100,4 +96,12 @@ pub(super) fn llevar(
         [id],
     )?;
     Ok(())
+}
+
+pub(super) fn ocupado(estado: &str) -> Option<Cambio> {
+    matches!(
+        estado,
+        "creando" | "restaurando" | "borrando" | "guardando" | "copiando" | "desechando"
+    )
+    .then(|| conflicto("El escritorio está ocupado. Espera a que termine."))
 }

@@ -43,6 +43,10 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 ## Para seguir
 
+**Alcance.** Las 17 entradas del [apartado 2](../docs/ideas.md#2-lo-que-ya-está-escrito) son la referencia funcional de la reescritura. Incluye la parte de servidor de prácticas y entregas, Moodle, asistente, aula, despliegues, tareas, asistencia, redes, reservas, horarios, almacenaje, examen, Windows, entradas, ayuda, mantenimiento y cuentas. Hay que conservar también las correcciones y la recuperación tras cortes. La web sigue en JavaScript y el tema y el complemento de Moodle se prueban contra el nuevo servidor. Falta probar en máquinas reales la caída del escritorio de usar y tirar. El inventario HTTP no mide los trabajos de fondo, los protocolos ni las pruebas reales.
+
+**[Plantillas](tests/plantillas.py).** El modo solo comprueba detalle, edición, cambio de dueño, permisos compartidos y baja con confirmación de los escritorios y despliegues afectados. La baja de la plantilla y sus escritorios forma un lote recuperable. La capacidad y el espacio ocupado siguen pendientes de medición real.
+
 Trabajo retomado en Ubuntu 26.04. La última pieza del portal integrada en `g/rust` antes del merge es `1965908` (horarios, tareas, entregas y recibos). Las 65 pruebas de Cargo, formato y clippy pasaron en Ubuntu WSL y el flujo Rust de GitHub quedó en verde. Las 26 consultas por sesión incluyen las de sesión y docentes. No se ha usado el servidor ni se han probado máquinas reales.
 
 | Responsable | Rama | Estado al parar |
@@ -80,12 +84,12 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos. En una copia sin configurar se reconocen 70 y las otras 276 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos. En una copia sin configurar se reconocen 76 y las otras 270 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
 | acceso | 11 | 41 |
-| almacenaje | 6 | 33 |
+| almacenaje | 12 | 27 |
 | asistente | 0 | 8 |
 | clase | 2 | 21 |
 | cuidado | 0 | 6 |

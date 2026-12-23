@@ -197,9 +197,31 @@ pub fn compartir(
     objeto: &str,
     lista: &Value,
 ) -> Result<(), Error> {
-    let lista = lista.as_array().filter(|l| l.len() <= 500).ok_or(REVISA)?;
     let cambio = bd.savepoint()?;
-    let ya = compartido_con(&cambio, tipo, objeto)?;
+    sustituir(&cambio, p, tipo, objeto, lista)?;
+    cambio.commit()?;
+    Ok(())
+}
+
+pub fn compartir_en(
+    cambio: &rusqlite::Transaction<'_>,
+    p: &Persona,
+    tipo: &str,
+    objeto: &str,
+    lista: &Value,
+) -> Result<(), Error> {
+    sustituir(cambio, p, tipo, objeto, lista)
+}
+
+fn sustituir(
+    cambio: &Connection,
+    p: &Persona,
+    tipo: &str,
+    objeto: &str,
+    lista: &Value,
+) -> Result<(), Error> {
+    let lista = lista.as_array().filter(|l| l.len() <= 500).ok_or(REVISA)?;
+    let ya = compartido_con(cambio, tipo, objeto)?;
     let mut filas = BTreeSet::new();
     for x in lista {
         let con = x.get("con").and_then(Value::as_str).ok_or(REVISA)?;
@@ -245,7 +267,6 @@ pub fn compartir(
             params![tipo, objeto, d.con, d.valor],
         )?;
     }
-    cambio.commit()?;
     Ok(())
 }
 

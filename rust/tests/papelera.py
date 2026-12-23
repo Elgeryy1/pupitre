@@ -133,4 +133,5 @@ async def principal():
         await definitiva(cliente)
 
 
-asyncio.run(principal())
+if __name__=="__main__":
+    asyncio.run(principal())

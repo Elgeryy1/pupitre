@@ -27,6 +27,7 @@ mod importar;
 pub mod motor;
 mod papelera;
 mod personas;
+mod plantillas;
 mod retirar_categoria;
 mod suplencias;
 mod uso;
@@ -48,7 +49,7 @@ pub(super) struct PortalSolo {
 }
 
 pub struct Contexto<'a> {
-    pub bd: &'a Connection,
+    pub bd: &'a rusqlite::Transaction<'a>,
     pub persona: &'a Persona,
     pub datos: &'a Value,
     uri: &'a hyper::Uri,
@@ -111,6 +112,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))
+        .or_else(|| plantillas::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
@@ -479,7 +481,10 @@ impl PortalSolo {
             if r.status().is_success()
                 && matches!(
                     camino.as_slice(),
-                    ["categorias", _, "borrar"] | ["papelera", _]
+                    ["categorias", _, "borrar"]
+                        | ["papelera", _]
+                        | ["plantillas", _]
+                        | ["plantillas", _, "borrar"]
                 )
             {
                 portal.revisar.notify_one();

@@ -72,3 +72,8 @@ fn baja_de_categoria() -> std::io::Result<()> {
 fn papelera() -> std::io::Result<()> {
     probar("tests/papelera.py")
 }
+
+#[test]
+fn plantillas() -> std::io::Result<()> {
+    probar("tests/plantillas.py")
+}

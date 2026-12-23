@@ -280,3 +280,42 @@ pub(super) fn plantillas(bd: &Connection, m: &dyn Motor, ahora: f64) -> Result<(
     }
     Ok(())
 }
+
+pub(super) fn horas(bd: &Connection, categoria: &str) -> Result<u64, Error> {
+    let aj = sesion::ajuste(bd, "papelera")?;
+    Ok(aj["categorias"][categoria]
+        .as_u64()
+        .or_else(|| aj["horas"].as_u64())
+        .unwrap_or(168))
+}
+
+pub(super) enum Baja<'a> {
+    Escritorio,
+    Plantilla,
+    ConPlantilla(&'a str),
+}
+
+pub(super) fn tirar(
+    c: &Contexto<'_>,
+    id: &str,
+    nombre: &str,
+    dueno: Option<i64>,
+    categoria: &str,
+    baja: Baja<'_>,
+) -> Result<bool, Error> {
+    let h = horas(c.bd, categoria)?;
+    let (tipo, lote) = match baja {
+        Baja::Escritorio if h == 0 => return Ok(false),
+        Baja::Escritorio => ("escritorio", ""),
+        Baja::Plantilla => ("plantilla", ""),
+        Baja::ConPlantilla(id) => ("escritorio", id),
+    };
+    let caduca = if h == 0 {
+        0.
+    } else {
+        c.ahora + h as f64 * 3600.
+    };
+    c.bd.execute("INSERT OR REPLACE INTO papelera(tipo,objeto,nombre,dueno,quien,quien_nombre,cuando,caduca,lote)
+        SELECT ?1,?2,?3,?4,id,nombre,?5,?6,?7 FROM personas WHERE id=?8",params![tipo,id,nombre,dueno,c.ahora,caduca,lote,c.persona.id])?;
+    Ok(true)
+}
