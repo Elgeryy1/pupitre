@@ -5,6 +5,7 @@ use rusqlite::OptionalExtension;
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     match (m, camino) {
+        (&Method::POST, ["escritorios"]) => Some(Ruta::nueva(Rol::Alumno, crear::alta)),
         (&Method::GET | &Method::HEAD, ["discos", id])
         | (&Method::POST, ["discos", id, "puntos" | "automaticos"])
         | (&Method::DELETE, ["discos", id, "puntos", _])
@@ -166,10 +167,10 @@ pub(super) fn ordenar(
     usuario: &str,
 ) -> Result<Cambio, Error> {
     let id = c.camino[1];
-    let (uuid, volumen, temporal): (String, String, bool) = c.bd.query_row(
-        "SELECT uuid,volumen,temporal FROM escritorios WHERE id=?",
+    let (uuid, temporal): (String, bool) = c.bd.query_row(
+        "SELECT uuid,temporal FROM escritorios WHERE id=?",
         [id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     let verbo = match accion {
         "encender" => {
@@ -178,15 +179,10 @@ pub(super) fn ordenar(
                     "El escritorio se está parando. Espera a que termine para iniciarlo.",
                 ));
             }
-            if !matches!(estado, "listo" | "arrancando") {
-                if let Some(fallo) = encendido::permitir(c, id)? {
-                    return Ok(fallo);
-                }
-                c.motor.encender(&uuid, &volumen)?;
-                c.bd.execute("UPDATE escritorios SET estado='listo',aviso='',encendido=?1,tocado=?1,prorroga=0 WHERE id=?2",params![c.ahora,id])?;
-                c.bd.execute("INSERT INTO usos(escritorio,titulo,persona,usuario,nombre,rol,grupo,categoria,ram,cpu,desde,hasta)
-                    SELECT e.id,e.nombre,p.id,p.usuario,p.nombre,p.rol,p.grupo,p.categoria,e.ram,e.cpu,?1,?1
-                    FROM escritorios e JOIN personas p ON e.dueno=p.id WHERE e.id=?2 AND NOT EXISTS(SELECT 1 FROM usos WHERE escritorio=?2 AND abierto=1)",params![c.ahora,id])?;
+            if !matches!(estado, "listo" | "arrancando")
+                && let Some(m) = encendido::iniciar(c, id)?
+            {
+                return Ok(conflicto(&m));
             }
             "Inicia"
         }

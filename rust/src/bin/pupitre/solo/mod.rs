@@ -15,12 +15,14 @@ mod acceso;
 mod bajas;
 mod bloque;
 mod claves;
+mod crear;
 mod cuotas;
 mod despedir;
 mod discos;
 mod editar;
 mod encendido;
 mod entrada;
+mod equipo;
 mod escritorios;
 mod festivos;
 mod freno;
@@ -237,6 +239,7 @@ impl PortalSolo {
                 "codocentes",
                 "tareas",
                 "despliegues",
+                "despliegue_piezas",
                 "despliegue_para",
                 "maquinas_pedidas",
                 "maquinas_turno",
@@ -279,6 +282,7 @@ impl PortalSolo {
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
+        crear::retomar(&mut bd, &mut motor)?;
         discos::retomar(&mut bd, &mut motor, ahora)?;
         if discos::revisar(&mut bd, &mut motor, ahora).is_err() {
             eprintln!("No se han podido revisar los puntos de recuperación.");

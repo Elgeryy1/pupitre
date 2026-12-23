@@ -293,10 +293,7 @@ pub(super) fn gestionar(
         }
     };
     if vivo && (estado != "apagando" || codigo == StatusCode::ACCEPTED) {
-        let res = escritorios::ordenar(c, "encender", "apagado", nombre, usuario)?;
-        if !res.respuesta.status().is_success() {
-            bd.execute("UPDATE escritorios SET aviso='No se ha podido volver a iniciar el escritorio.' WHERE id=?",[id])?;
-        }
+        encendido::intentar(c, id)?;
     }
     Ok(Cambio::json(codigo, json!({"ok":true}), Some(mensaje)))
 }

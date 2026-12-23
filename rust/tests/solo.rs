@@ -92,3 +92,8 @@ fn ordenes_de_escritorios() -> std::io::Result<()> {
 fn discos_y_puntos() -> std::io::Result<()> {
     probar("tests/discos.py")
 }
+
+#[test]
+fn crear_escritorios() -> std::io::Result<()> {
+    probar("tests/crear.py")
+}

@@ -76,6 +76,13 @@ impl Drop for Prueba {
 }
 
 impl Motor for Prueba {
+    fn disco_vacio(&mut self, nombre: &str, gib: i64) -> Result<(), Error> {
+        if !self.propio(nombre) || self.existe_disco(nombre) || !(1..=2048).contains(&gib) {
+            return Err("Revisa el disco de destino.".into());
+        }
+        self.imagen(&["create", "-f", "qcow2", nombre, &format!("{gib}G")])?;
+        Ok(())
+    }
     fn prefijo(&self) -> &str {
         "vditest"
     }
@@ -402,5 +409,57 @@ fn puntos_kvm() -> Result<(), Error> {
             .get::<_, i64>(0))?,
         3
     );
+    Ok(())
+}
+
+#[test]
+#[ignore = "Requiere KVM y QEMU. Solo en una máquina de pruebas."]
+fn crear_kvm() -> Result<(), Error> {
+    let mut m = Prueba {
+        maquina: None,
+        carpeta: tempfile::tempdir()?,
+    };
+    let datos = m.carpeta.path().join("datos");
+    std::fs::create_dir(&datos)?;
+    assert!(
+        Command::new("python3")
+            .args(["-B", "tests/esquema.py"])
+            .arg(&datos)
+            .status()?
+            .success()
+    );
+    let base = "vditest-base.qcow2";
+    let ruta = datos.join("portal.db");
+    let mut bd = rusqlite::Connection::open(&ruta)?;
+    bd.pragma_update(None, "application_id", 0x50555054)?;
+    bd.execute("UPDATE plantillas SET volumen=? WHERE id='base'", [base])?;
+    m.imagen(&["create", "-f", "qcow2", base, "16M"])?;
+    for (plantilla, volumen) in [
+        ("base", "vditest-uno.qcow2"),
+        ("sin-plantilla", "vditest-dos.qcow2"),
+    ] {
+        bd.execute(
+            "UPDATE escritorios SET volumen=?,estado='creando',plantilla=?,disco_gb=1 WHERE id='e'",
+            [volumen, plantilla],
+        )?;
+        let t = bd.transaction()?;
+        crate::solo::crear::preparar(&t, &mut m, "e", false)?;
+        t.commit()?;
+        let info: Value =
+            serde_json::from_slice(&m.imagen(&["info", "--output=json", volumen])?)?;
+        if plantilla == "base" {
+            assert_eq!(info["backing-filename"], base)
+        } else {
+            assert!(info.get("backing-filename").is_none());
+            assert_eq!(info["virtual-size"], 1 << 30);
+        }
+        m.encender("u", volumen)?;
+        m.apagar("u")?;
+        let antes = m.imagen(&["info", "--output=json", volumen])?;
+        bd.execute("UPDATE escritorios SET estado='creando' WHERE id='e'", [])?;
+        crate::solo::crear::preparar(&bd, &mut m, "e", true)?;
+        assert_eq!(antes, m.imagen(&["info", "--output=json", volumen])?);
+        m.imagen(&["check", volumen])?;
+    }
     Ok(())
 }

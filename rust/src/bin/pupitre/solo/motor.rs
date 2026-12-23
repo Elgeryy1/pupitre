@@ -20,6 +20,7 @@ pub(super) fn propio(prefijo: &str, nombre: &str) -> bool {
 
 pub trait Motor {
     fn prefijo(&self) -> &str;
+    fn disco_vacio(&mut self, nombre: &str, gib: i64) -> Result<(), Error>;
     fn copiar_capa(&mut self, origen: &str, nuevo: &str) -> Result<(), Error>;
     fn propio(&self, nombre: &str) -> bool;
     fn existe_disco(&self, nombre: &str) -> bool;
@@ -93,6 +94,13 @@ impl Simulado {
     }
 }
 impl Motor for Simulado {
+    fn disco_vacio(&mut self, nombre: &str, gib: i64) -> Result<(), Error> {
+        if !self.propio(nombre) || self.existe_disco(nombre) || !(1..=2048).contains(&gib) {
+            return Err("Revisa el disco de destino.".into());
+        }
+        self.bases.insert(nombre.into(), String::new());
+        Ok(())
+    }
     fn prefijo(&self) -> &str {
         &self.prefijo
     }

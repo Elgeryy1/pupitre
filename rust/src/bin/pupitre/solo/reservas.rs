@@ -1,7 +1,7 @@
 //! Al iniciar, una asignación individual se descuenta antes que la del grupo.
 use super::*;
 use chrono::{Datelike, Local, TimeZone};
-use personas::conflicto;
+
 use pupitre::permisos::grupos_de;
 use std::collections::BTreeSet;
 
@@ -93,7 +93,7 @@ pub(super) fn permitir(
     dueno: i64,
     ram: i64,
     max: i64,
-) -> Result<Option<Cambio>, Error> {
+) -> Result<Option<String>, Error> {
     let bd = c.bd;
     let t = c.ahora;
     let grupos = grupos_de(bd, dueno)?;
@@ -104,9 +104,9 @@ pub(super) fn permitir(
         let recurso: String = r.get(0)?;
         let nombre: String = r.get(1)?;
         if !r.get::<_, bool>(2)? {
-            return Ok(Some(conflicto(&format!(
+            return Ok(Some(format!(
                 "«{nombre}» está desactivado en este servidor. Quítalo del escritorio para poder iniciarlo."
-            ))));
+            )));
         }
         let memoria = recurso == "memoria";
         let (gasto, capacidad, margen) = if memoria {
@@ -148,9 +148,9 @@ pub(super) fn permitir(
                 } else {
                     "Hazla en «Reservas».".to_owned()
                 };
-                return Ok(Some(conflicto(&format!(
+                return Ok(Some(format!(
                     "Este escritorio necesita una reserva de «{nombre}». {siguiente}"
-                ))));
+                )));
             }
             let apartado: i64 = activas.iter().map(|x| x.queda).sum();
             let libre = (capacidad - total - apartado).max(0);
@@ -164,14 +164,12 @@ pub(super) fn permitir(
                     } else {
                         format!("{libre} unidades")
                     };
-                    return Ok(Some(conflicto(&format!(
+                    return Ok(Some(format!(
                         "«{nombre}» está con reserva hasta las {}. Para lo demás quedan {cuanto}.",
                         hora.format("%H:%M")
-                    ))));
+                    )));
                 }
-                return Ok(Some(conflicto(&format!(
-                    "No queda sitio de «{nombre}» ahora mismo."
-                ))));
+                return Ok(Some(format!("No queda sitio de «{nombre}» ahora mismo.")));
             }
             0.
         };

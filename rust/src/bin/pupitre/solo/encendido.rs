@@ -1,6 +1,6 @@
 //! Límites del servidor y del dueño. Quien pulsa el botón puede ser otra persona.
 use super::*;
-use personas::conflicto;
+
 use rusqlite::OptionalExtension;
 use sesion::consultas::{cuota_guardada, cuota_personal, uso_cuota};
 
@@ -13,7 +13,7 @@ pub(super) fn gb(mib: i64) -> String {
     )
 }
 
-fn cuota(nombre: &str, lim: &Value, uso: &Value, cpu: i64, ram: i64) -> Option<Cambio> {
+fn cuota(nombre: &str, lim: &Value, uso: &Value, cpu: i64, ram: i64) -> Option<String> {
     for (campo, gasto) in [("marcha", 1), ("cpu", cpu), ("ram", ram)] {
         let Some(max) = lim[campo].as_i64() else {
             continue;
@@ -43,9 +43,7 @@ fn cuota(nombre: &str, lim: &Value, uso: &Value, cpu: i64, ram: i64) -> Option<C
                 gb(max)
             ),
         };
-        return Some(conflicto(&format!(
-            "El máximo para {nombre} es de {mensaje}"
-        )));
+        return Some(format!("El máximo para {nombre} es de {mensaje}"));
     }
     None
 }
@@ -60,7 +58,7 @@ fn libre() -> Result<i64, Error> {
     Ok(kib.parse::<i64>()? / 1024)
 }
 
-pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<Cambio>, Error> {
+pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Error> {
     let bd = c.bd;
     let (p,nombre,grupo,activa,cpu,ram)=bd.query_row("SELECT p.id,p.categoria,p.rol,p.nombre,p.grupo,p.activa,e.cpu,e.ram FROM personas p JOIN escritorios e ON e.dueno=p.id WHERE e.id=?",[id],|r|{
         Ok(((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?),r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,bool>(5)?,r.get::<_,i64>(6)?,r.get::<_,i64>(7)?))
@@ -75,19 +73,19 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<Cambio>, Err
         .parse::<i64>()?;
     let (usada,pendiente):(i64,i64)=bd.query_row("SELECT coalesce(sum(ram),0),coalesce(sum(ram) FILTER(WHERE estado='arrancando'),0) FROM escritorios WHERE estado IN ('arrancando','listo','apagando','guardando')",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
     if usada + ram > max {
-        return Ok(Some(conflicto(
+        return Ok(Some(String::from(
             "No queda memoria para otro escritorio. Para alguno e inténtalo de nuevo.",
         )));
     }
     if libre()? - pendiente - ram < 3072 {
-        return Ok(Some(conflicto(
+        return Ok(Some(String::from(
             "El servidor va justo de memoria ahora mismo. Apaga algún escritorio.",
         )));
     }
     if !activa {
-        return Ok(Some(conflicto(&format!(
+        return Ok(Some(format!(
             "La cuenta de {nombre} está desactivada. Actívala para iniciar sus escritorios."
-        ))));
+        )));
     }
     if p.rol != Rol::Admin {
         let mia = cuota_personal(bd, &p)?;
@@ -130,15 +128,39 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<Cambio>, Err
         return Ok(Some(f));
     }
     if let Some(titulo)=bd.query_row("SELECT q.titulo FROM maquinas_turno t JOIN maquinas_pedidas q ON q.id=t.pedida WHERE t.escritorio=? AND t.aviso=''",[id],|r|r.get::<_,String>(0)).optional()?{
-        return Ok(Some(conflicto(&format!("Se está guardando para la entrega «{titulo}». Podrás iniciarlo en un momento."))))
+        return Ok(Some(format!("Se está guardando para la entrega «{titulo}». Podrás iniciarlo en un momento.")))
     }
     if bd
         .prepare("SELECT 1 FROM examen_puestos WHERE escritorio=? AND fase='cerrando'")?
         .exists([id])?
     {
-        return Ok(Some(conflicto(
+        return Ok(Some(String::from(
             "El examen ha terminado y se está guardando. Espera un momento.",
         )));
     }
     Ok(None)
+}
+
+pub(super) fn iniciar(c: &mut Contexto<'_>, id: &str) -> Result<Option<String>, Error> {
+    if let Some(m) = permitir(c, id)? {
+        return Ok(Some(m));
+    }
+    let (uuid, volumen): (String, String) = c.bd.query_row(
+        "SELECT uuid,volumen FROM escritorios WHERE id=?",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    c.motor.encender(&uuid, &volumen)?;
+    c.bd.execute("UPDATE escritorios SET estado='listo',aviso='',encendido=?1,tocado=?1,prorroga=0 WHERE id=?2",params![c.ahora,id])?;
+    c.bd.execute("INSERT INTO usos(escritorio,titulo,persona,usuario,nombre,rol,grupo,categoria,ram,cpu,desde,hasta)
+                    SELECT e.id,e.nombre,p.id,p.usuario,p.nombre,p.rol,p.grupo,p.categoria,e.ram,e.cpu,?1,?1
+                    FROM escritorios e JOIN personas p ON e.dueno=p.id WHERE e.id=?2 AND NOT EXISTS(SELECT 1 FROM usos WHERE escritorio=?2 AND abierto=1)",params![c.ahora,id])?;
+
+    Ok(None)
+}
+pub(super) fn intentar(c: &mut Contexto<'_>, id: &str) -> Result<(), Error> {
+    if let Some(m) = iniciar(c, id)? {
+        c.bd.execute("UPDATE escritorios SET aviso=? WHERE id=?", params![m, id])?;
+    }
+    Ok(())
 }

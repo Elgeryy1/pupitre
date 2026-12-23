@@ -1,0 +1,509 @@
+//! Alta completa dentro de la transacción del portal de pruebas.
+use super::*;
+use personas::{conflicto, mal};
+use rusqlite::OptionalExtension;
+use sesion::consultas::{cuota_guardada, cuota_personal, uso_cuota};
+
+fn uuid() -> String {
+    uuid::Builder::from_random_bytes(rand::random())
+        .into_uuid()
+        .to_string()
+}
+fn clave() -> String {
+    format!("{:012x}", rand::random::<u64>() >> 16)
+}
+
+fn limites(
+    c: &Contexto<'_>,
+    p: &Persona,
+    grupo: &str,
+    nombre: &str,
+    gb: i64,
+) -> Result<Option<Cambio>, Error> {
+    if p.rol == Rol::Admin {
+        return Ok(None);
+    }
+    let mut topes = vec![];
+    if p.id == c.persona.id {
+        let mut mia = cuota_personal(c.bd, p)?;
+        topes.push((
+            None,
+            mia["cuota"].take(),
+            mia["uso"].take(),
+            mia["aparte"] == true,
+        ));
+    }
+    for (ambito, clave, g, quien) in [
+        (
+            "limite-grupo",
+            format!("{}/{grupo}", p.categoria),
+            Some(grupo),
+            format!("el grupo {grupo}"),
+        ),
+        (
+            "limite-categoria",
+            p.categoria.clone(),
+            None,
+            "la categoría".into(),
+        ),
+    ] {
+        if g == Some("") {
+            continue;
+        }
+        let lim = cuota_guardada(c.bd, ambito, &clave)?;
+        if lim.as_object().is_none_or(|v| v.is_empty()) {
+            continue;
+        }
+        let aparte = lim.get("temporales").is_some();
+        topes.push((
+            Some(quien),
+            lim,
+            uso_cuota(c.bd, None, &p.categoria, g, aparte)?,
+            aparte,
+        ));
+    }
+    for (ambito, lim, uso, aparte) in &topes {
+        let (k, uno, varios) = if c.datos["temporal"] == true && *aparte {
+            (
+                "temporales",
+                "escritorio de usar y tirar",
+                "escritorios de usar y tirar",
+            )
+        } else {
+            ("escritorios", "escritorio", "escritorios")
+        };
+        let Some(n) = lim[k].as_i64() else { continue };
+        if uso[k].as_i64().unwrap_or_default() < n {
+            continue;
+        }
+        if let Some(quien) = ambito {
+            return Ok(Some(conflicto(&format!(
+                "No caben más {varios}: {quien} ha llegado a su máximo de {n}."
+            ))));
+        }
+        if n == 0 {
+            return Ok(Some(conflicto(&format!(
+                "Tu cuenta no puede crear {varios}. Si lo necesitas, pídelo a quien gestiona las cuentas."
+            ))));
+        }
+        let tirados = if k == "escritorios" {
+            c.bd.query_row("SELECT count(*) FROM escritorios WHERE dueno=? AND creador IS dueno AND estado IN('papelera','desechando')",[p.id],|r|r.get::<_,i64>(0))?
+        } else {
+            0
+        };
+        let fin = match tirados {
+            0 => "Elimina alguno o pide más a quien gestiona las cuentas.".to_owned(),
+            1 => "Uno está en la papelera, que también cuenta: vacíala.".to_owned(),
+            _ => format!("{tirados} están en la papelera, que también cuenta: vacíala."),
+        };
+        return Ok(Some(conflicto(&format!(
+            "Has llegado a tu máximo de {n} {}. {fin}",
+            if n == 1 { uno } else { varios }
+        ))));
+    }
+    for (ambito, lim, uso, _) in &topes {
+        if gb > 0
+            && let Some(n) = lim["disco"].as_i64()
+            && uso["disco"].as_i64().unwrap_or_default().saturating_add(gb) > n
+        {
+            let m = if let Some(quien) = ambito {
+                format!("No cabe más disco: {quien} tiene un máximo de {n} GB.")
+            } else {
+                format!(
+                    "El máximo de disco para {nombre} es de {n} GB entre todos sus escritorios."
+                )
+            };
+            return Ok(Some(conflicto(&m)));
+        }
+    }
+    Ok(None)
+}
+
+pub(super) fn alta(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    let d = c.datos;
+    let bd = c.bd;
+    let invalido = || mal("Elige a quién pertenece.");
+    let Some(dueno) = d.get("dueno").map_or(Some(c.persona.id), Value::as_i64) else {
+        return Ok(invalido());
+    };
+    if dueno <= 0 || !c.persona.alcanza(bd, dueno)? {
+        return Ok(invalido());
+    }
+    let plantilla = if !d["medio"].is_null() {
+        "sin-plantilla"
+    } else {
+        let t = d["plantilla"].as_str().unwrap_or("");
+        let propietario = bd
+            .query_row(
+                "SELECT dueno FROM plantillas WHERE id=? AND estado='lista' AND activa=1",
+                [t],
+                |r| r.get::<_, Option<i64>>(0),
+            )
+            .optional()?;
+        if propietario.is_none()
+            || !c
+                .persona
+                .accesible(bd, "plantilla", t, propietario.flatten())?
+        {
+            return Ok(mal("Elige una plantilla disponible."));
+        }
+        t
+    };
+    let nombre = match claves::texto(d, "nombre", "el nombre del escritorio", 40) {
+        Ok(s) => s,
+        Err(m) => return Ok(mal(&m)),
+    };
+    let (ram, cpu, red) = match (d["ram"].as_i64(), d["cpu"].as_i64(), d["red"].as_str()) {
+        (
+            Some(r @ (1024 | 1536 | 2048 | 3072 | 4096 | 6144 | 8192)),
+            Some(n @ 1..=4),
+            Some(s @ ("aislada" | "internet")),
+        ) => (r, n, s),
+        _ => return Ok(mal("Revisa la memoria, los procesadores y la red.")),
+    };
+    let (usuario, persona, categoria, rol, grupo): (String, String, String, String, String) = bd
+        .query_row(
+            "SELECT usuario,nombre,categoria,rol,grupo FROM personas WHERE id=?",
+            [dueno],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )?;
+    if bd
+        .prepare("SELECT 1 FROM bajas WHERE tipo='persona' AND clave=?")?
+        .exists([dueno.to_string()])?
+    {
+        return Ok(conflicto(&format!(
+            "La cuenta de {persona} se está eliminando. Espera un momento."
+        )));
+    }
+    let p = Persona {
+        id: dueno,
+        categoria,
+        rol: serde_json::from_value(json!(rol))?,
+    };
+    let gb = if plantilla == "sin-plantilla" {
+        let max = sesion::ajuste(bd, "disco_maximo")?.as_i64().unwrap_or(200);
+        d["disco_gb"]
+            .as_i64()
+            .unwrap_or_else(|| max.min(if d["so"] == "linux" { 20 } else { 64 }))
+    } else {
+        0
+    };
+    if let Some(f) = limites(c, &p, &grupo, &persona, gb)? {
+        return Ok(f);
+    }
+    if c.persona.rol==Rol::Alumno && let Some(titulo)=bd.query_row("SELECT x.titulo FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.persona=? AND u.fase<>'hecho' AND NOT coalesce(json_extract(x.permite,'$.otros'),0) LIMIT 1",[c.persona.id],|r|r.get::<_,String>(0)).optional()?{
+        return Ok(conflicto(&format!("Durante el examen «{titulo}» no puedes crear escritorios.")))
+    }
+    let id = clave();
+    let mut u = uuid();
+    let mut ocupado = bd.prepare("SELECT 1 FROM escritorios WHERE substr(uuid,1,6)=?")?;
+    while ocupado.exists([&u[..6]])? {
+        u = uuid()
+    }
+    let volumen = format!("{}-{id}-g1.qcow2", c.motor.prefijo());
+    bd.execute("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado,creador) VALUES(?,?,?,?,?,?,?,?,?,'creando',?,?)",params![id,nombre,dueno,plantilla,u,volumen,ram,cpu,red,c.ahora,c.persona.id])?;
+    if let Some(f) = equipo::configurar(c, &id, plantilla)? {
+        return Ok(f);
+    }
+    if let Some(f) = asignar(c, &id, &u, &p)? {
+        return Ok(f);
+    }
+    if d["nombres"].is_array()
+        && c.persona.rol >= Rol::Docente
+        && p.rol == Rol::Alumno
+        && !grupo.is_empty()
+        && let Some(f) = clase(c, &id, &p, &grupo, plantilla)?
+    {
+        return Ok(f);
+    }
+    preparar(bd, c.motor, &id, false)?;
+    if d["encender"] == true {
+        encendido::intentar(c, &id)?
+    }
+    Ok(Cambio::json(
+        StatusCode::CREATED,
+        json!({"id":id}),
+        Some(format!("Crea «{nombre}» para {usuario}")),
+    ))
+}
+
+pub(super) fn preparar(
+    bd: &Connection,
+    m: &mut dyn Motor,
+    id: &str,
+    retomar: bool,
+) -> Result<(), Error> {
+    let (volumen,plantilla,gb,base,version):(String,String,i64,String,i64)=bd.query_row("SELECT e.volumen,e.plantilla,e.disco_gb,t.volumen,t.version FROM escritorios e JOIN plantillas t ON t.id=e.plantilla WHERE e.id=?",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
+    if !m.propio(&volumen) {
+        return Err("Volumen ajeno.".into());
+    }
+    if !retomar || !m.existe_disco(&volumen) {
+        if plantilla == "sin-plantilla" {
+            m.disco_vacio(&volumen, gb)?
+        } else {
+            m.disco_desde(&base, &volumen)?
+        }
+    }
+    bd.execute(
+        "UPDATE escritorios SET estado='apagado',aviso='',version=? WHERE id=?",
+        params![version, id],
+    )?;
+    Ok(())
+}
+
+pub(super) fn retomar(bd: &mut Escritor, m: &mut Simulado) -> Result<(), Error> {
+    let ids =
+        bd.0.prepare("SELECT id,volumen FROM escritorios WHERE estado='creando' AND entrega=''")?
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (id, vol) in ids {
+        let mut copia = m.clone();
+        let res = bd.a_la_vez(|t| {
+            if t.query_row(
+                &format!(
+                    "SELECT count(*) FROM ({}) WHERE volumen=?",
+                    motor::REFERENCIAS
+                ),
+                [&vol],
+                |r| r.get::<_, i64>(0),
+            )? != 1
+            {
+                return Err("Volumen compartido.".into());
+            }
+            preparar(t, &mut copia, &id, true)
+        });
+        if res.is_ok() {
+            *m = copia
+        } else {
+            bd.a_la_vez(|t|{t.execute("UPDATE escritorios SET estado='error',aviso='No se ha podido completar la operación.' WHERE id=?",[id])?;Ok(())})?;
+        }
+    }
+    Ok(())
+}
+
+fn asignar(c: &Contexto<'_>, id: &str, uuid: &str, p: &Persona) -> Result<Option<Cambio>, Error> {
+    let bd = c.bd;
+    let r = &c.datos["red_practicas"];
+    if r == "personal" {
+        let red = match bd
+            .query_row(
+                "SELECT id FROM redes WHERE clase='personal' AND dueno=?",
+                [p.id],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()?
+        {
+            Some(n) => n,
+            None => {
+                bd.execute("INSERT INTO redes(nombre,clase,dueno,categoria,rango,creado) VALUES('Red personal','personal',?,?,'',?)",params![p.id,p.categoria,c.ahora])?;
+                let n = bd.last_insert_rowid();
+                bd.execute(
+                    "UPDATE redes SET rango=? WHERE id=?",
+                    params![
+                        format!("10.{}.{}.0/24", 100 + n / 250 % 100, n % 250 + 1),
+                        n
+                    ],
+                )?;
+                n
+            }
+        };
+        if let Some(f) = conectar(bd, id, uuid, red, "/24")? {
+            return Ok(Some(f));
+        }
+    } else if !r.is_null() && r != "" && r != false && r != 0 {
+        let red = r
+            .as_i64()
+            .or_else(|| r.as_str()?.parse().ok())
+            .unwrap_or(-1);
+        let oculta = || Cambio::fallo(StatusCode::NOT_FOUND, "Esa red no existe.");
+        let Some((dueno, clase, rango)) = bd
+            .query_row(
+                "SELECT dueno,clase,rango FROM redes WHERE id=?",
+                [red],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                },
+            )
+            .optional()?
+        else {
+            return Ok(Some(oculta()));
+        };
+        if !(c
+            .persona
+            .accesible(bd, "red", &red.to_string(), Some(dueno))?
+            || c.persona.rol >= Rol::Docente && c.persona.alcanza(bd, dueno)?)
+        {
+            return Ok(Some(oculta()));
+        }
+        if clase == "personal" && dueno != p.id {
+            return Ok(Some(mal(
+                "Una red personal solo sirve para los escritorios de su dueño.",
+            )));
+        }
+        if let Some(f) = conectar(bd, id, uuid, red, &rango)? {
+            return Ok(Some(f));
+        }
+    }
+    let recurso = &c.datos["recurso"];
+    if !recurso.is_null() && recurso != "" && recurso != false && recurso != 0 {
+        let Some(k) = recurso.as_str() else {
+            return Ok(Some(mal("Revisa los recursos.")));
+        };
+        let activo = bd
+            .query_row("SELECT activo FROM recursos WHERE id=?", [k], |r| {
+                r.get::<_, bool>(0)
+            })
+            .optional()?;
+        if activo.is_none()
+            || c.persona.rol != Rol::Admin
+                && !(activo == Some(true) && c.persona.accesible(bd, "recurso", k, None)?)
+        {
+            return Ok(Some(Cambio::fallo(
+                StatusCode::NOT_FOUND,
+                "Ese recurso no existe.",
+            )));
+        }
+        if k == "memoria" {
+            return Ok(Some(mal("La memoria no hace falta marcarla.")));
+        }
+        bd.execute("INSERT INTO usa(escritorio,recurso) VALUES(?,?)", [id, k])?;
+    }
+    Ok(None)
+}
+
+fn mac(uuid: &str, red: &str) -> String {
+    let h = sesion::sha256(&format!("{uuid}/{red}"));
+    format!("52:54:01:{}:{}:{}", &h[..2], &h[2..4], &h[4..6])
+}
+
+fn conectar(
+    bd: &Connection,
+    id: &str,
+    uuid: &str,
+    red: i64,
+    rango: &str,
+) -> Result<Option<Cambio>, Error> {
+    use std::collections::BTreeSet;
+    let bits = rango
+        .rsplit_once('/')
+        .ok_or("Rango no válido.")?
+        .1
+        .parse::<u32>()?;
+    let n = 1i64
+        .checked_shl(32u32.checked_sub(bits).ok_or("Máscara no válida.")?)
+        .ok_or("Máscara no válida.")?;
+    let red_texto = red.to_string();
+    let mut numeros = BTreeSet::new();
+    let mut usadas = BTreeSet::from(["52:54:01:00:00:01".to_string()]);
+    let mut consulta=bd.prepare("SELECT t.numero,t.mac,e.uuid FROM tarjetas t JOIN escritorios e ON e.id=t.escritorio WHERE t.red=?")?;
+    let mut filas = consulta.query([red])?;
+    while let Some(r) = filas.next()? {
+        numeros.insert(r.get::<_, i64>(0)?);
+        let m: String = r.get(1)?;
+        usadas.insert(if m.is_empty() {
+            mac(&r.get::<_, String>(2)?, &red_texto)
+        } else {
+            m
+        });
+    }
+    let Some(numero) = ((n / 3).min(100)..n - 2).find(|i| !numeros.contains(i)) else {
+        return Ok(Some(conflicto("No quedan direcciones en esa red.")));
+    };
+    let mut otra = String::new();
+    if usadas.contains(&mac(uuid, &red_texto)) {
+        for k in 1.. {
+            otra = mac(uuid, &format!("{red}/{k}"));
+            if !usadas.contains(&otra) {
+                break;
+            }
+        }
+    }
+    bd.execute(
+        "INSERT INTO tarjetas(escritorio,red,orden,numero,mac) VALUES(?,?,1,?,?)",
+        params![id, red, numero, otra],
+    )?;
+    Ok(None)
+}
+
+fn clase(
+    c: &Contexto<'_>,
+    id: &str,
+    p: &Persona,
+    grupo: &str,
+    plantilla: &str,
+) -> Result<Option<Cambio>, Error> {
+    let bd = c.bd;
+    let destino = format!("{}/{grupo}", p.categoria);
+    let clase = format!("{destino}/{plantilla}");
+    let autor = c.persona.id;
+    let (n,g,ya):(i64,i64,bool)=bd.query_row("SELECT count(*),count(DISTINCT e.dueno),coalesce(max(e.dueno=?),0) FROM escritorios e JOIN despliegues d ON d.id=e.despliegue WHERE d.clase=? AND d.dueno=? AND d.borrando=0 AND e.estado NOT IN('papelera','desechando')",params![p.id,clase,autor],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+    let topes = cuota_personal(bd, c.persona)?;
+    for (k, v, uno, varios) in [
+        ("en_despliegue", n + 1, "escritorio", "escritorios"),
+        (
+            "gente_despliegue",
+            g + i64::from(!ya),
+            "persona",
+            "personas",
+        ),
+    ] {
+        if let Some(max) = topes["cuota"][k].as_i64()
+            && v > max
+        {
+            return Ok(Some(conflicto(&format!(
+                "Serían {v} {} y tu máximo en cada despliegue es de {max}. Reparte menos o pide más a quien gestiona las cuentas.",
+                if v == 1 { uno } else { varios }
+            ))));
+        }
+    }
+    let despliegue = if let Some(i) = bd
+        .query_row(
+            "SELECT id FROM despliegues WHERE clase=? AND dueno=? AND borrando=0",
+            params![clase, autor],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+    {
+        bd.execute(
+            "DELETE FROM despliegue_para WHERE despliegue=? AND con='sin' AND valor=?",
+            params![i, p.id.to_string()],
+        )?;
+        i
+    } else {
+        let i = clave();
+        bd.execute(
+            "INSERT INTO despliegues(id,nombre,dueno,categoria,creado,clase) VALUES(?,?,?,?,?,?)",
+            params![i, grupo, autor, p.categoria, c.ahora, clase],
+        )?;
+        bd.execute(
+            "INSERT INTO despliegue_para VALUES(?,'grupo',?)",
+            [&i, &destino],
+        )?;
+        let mut d = c.datos.clone();
+        if let Some(obj) = d.as_object_mut() {
+            obj.retain(|k, _| {
+                !matches!(
+                    k.as_str(),
+                    "nombres"
+                        | "lista"
+                        | "grupo"
+                        | "nombre"
+                        | "plantilla"
+                        | "ram"
+                        | "cpu"
+                        | "red"
+                        | "encender"
+                        | "dueno"
+                )
+            });
+        }
+        bd.execute("INSERT INTO despliegue_piezas(id,despliegue,nombre,plantilla,ram,cpu,red,datos,creado) SELECT ?,?,nombre,plantilla,ram,cpu,red,?,? FROM escritorios WHERE id=?",params![clave(),i,d.to_string(),c.ahora,id])?;
+        i
+    };
+    bd.execute("UPDATE escritorios SET despliegue=?1,pieza=(SELECT id FROM despliegue_piezas WHERE despliegue=?1 ORDER BY creado LIMIT 1) WHERE id=?2",params![despliegue,id])?;
+    Ok(None)
+}
