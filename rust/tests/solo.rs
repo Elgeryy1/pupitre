@@ -130,6 +130,11 @@ fn recuperar_borrado() -> std::io::Result<()> {
 }
 
 #[test]
+fn baja_con_escritorios_en_marcha() -> std::io::Result<()> {
+    probar("tests/bajas_en_marcha.py")
+}
+
+#[test]
 fn bajas_de_cuentas() -> std::io::Result<()> {
     probar("tests/despedir.py")
 }

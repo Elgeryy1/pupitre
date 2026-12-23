@@ -134,3 +134,95 @@ pub(super) fn soltar_reservas(bd: &Connection, id: &str, ahora: f64) -> Result<(
     )?;
     Ok(())
 }
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::solo::motor::{Disco, Medida};
+    use std::collections::{BTreeMap, BTreeSet};
+
+    /// Como un invitado de verdad que no atiende la petición de apagado. Solo cede si se fuerza.
+    struct Terco(Simulado);
+    impl Motor for Terco {
+        fn apagar(&mut self, _: &str) -> Result<(), Error> {
+            Ok(())
+        }
+        fn forzar(&mut self, uuid: &str) -> Result<(), Error> {
+            self.0.apagar(uuid)
+        }
+        fn borrar_disco(&mut self, n: &str) -> Result<(), Error> {
+            self.0.borrar_disco(n)
+        }
+        fn encender(&mut self, uuid: &str, v: &str) -> Result<(), Error> {
+            self.0.encender(uuid, v)
+        }
+        fn propio(&self, n: &str) -> bool {
+            self.0.propio(n)
+        }
+        fn existe_disco(&self, n: &str) -> bool {
+            self.0.existe_disco(n)
+        }
+        fn en_marcha(&self) -> BTreeSet<String> {
+            self.0.en_marcha()
+        }
+        fn prefijo(&self) -> &str {
+            self.0.prefijo()
+        }
+        fn inventario(&self) -> Result<BTreeMap<String, Disco>, Error> {
+            unreachable!()
+        }
+        fn espacio(&self) -> Result<(i64, i64), Error> {
+            unreachable!()
+        }
+        fn medida(&self, _: &str) -> Result<Medida, Error> {
+            unreachable!()
+        }
+        fn ampliar(&mut self, _: &str, _: i64) -> Result<(), Error> {
+            unreachable!()
+        }
+        fn liberar(&mut self, _: &str) -> Result<bool, Error> {
+            unreachable!()
+        }
+        fn disco_vacio(&mut self, _: &str, _: i64) -> Result<(), Error> {
+            unreachable!()
+        }
+        fn copiar_capa(&mut self, _: &str, _: &str) -> Result<(), Error> {
+            unreachable!()
+        }
+        fn copiar_disco(&mut self, _: &str, _: &str) -> Result<(), Error> {
+            unreachable!()
+        }
+        fn sin_identidad(&mut self, _: &str, _: bool) -> Result<(), Error> {
+            unreachable!()
+        }
+        fn disco_desde(&mut self, _: &str, _: &str) -> Result<(), Error> {
+            unreachable!()
+        }
+        fn reiniciar(&mut self, _: &str, _: bool) -> Result<(), Error> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn fuerza_la_parada_antes_de_borrar_el_disco() -> Result<(), Error> {
+        let datos = tempfile::tempdir()?;
+        assert!(
+            std::process::Command::new("python3")
+                .args(["-B", "tests/esquema.py"])
+                .arg(datos.path())
+                .status()?
+                .success()
+        );
+        let bd = Connection::open(datos.path().join("portal.db"))?;
+        bd.execute(
+            "UPDATE escritorios SET volumen='vdi-uno',estado='borrando' WHERE id='e'",
+            [],
+        )?;
+        let mut m = Terco(Simulado::nuevo(["vdi-uno".into()]));
+        m.encender("u", "vdi-uno")?;
+        eliminar(&bd, &mut m, "e", 1.)?;
+        assert!(m.en_marcha().is_empty() && !m.existe_disco("vdi-uno"));
+        assert!(!bd.prepare("SELECT 1 FROM escritorios")?.exists([])?);
+        Ok(())
+    }
+}
