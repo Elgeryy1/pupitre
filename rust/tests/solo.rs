@@ -160,6 +160,11 @@ fn ordenes_de_escritorios() -> std::io::Result<()> {
 }
 
 #[test]
+fn limites_del_encendido() -> std::io::Result<()> {
+    probar("tests/encendido.py")
+}
+
+#[test]
 fn ordenes_por_grupo() -> std::io::Result<()> {
     probar("tests/orden_grupo.py")
 }

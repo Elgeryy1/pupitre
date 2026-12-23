@@ -64,6 +64,15 @@ pub(super) fn libre() -> Result<i64, Error> {
     Ok(kib.parse::<i64>()? / 1024)
 }
 
+/// Bytes libres para los discos.
+fn disco_libre(c: &Contexto<'_>) -> Result<i64, Error> {
+    #[cfg(debug_assertions)]
+    if let Ok(n) = std::env::var("VDI_PRUEBA_DISCO") {
+        return Ok(n.parse()?);
+    }
+    Ok(c.motor.espacio()?.1)
+}
+
 /// Por qué no se inicia nada de esa cuenta mientras dura el mantenimiento.
 pub(super) fn mantenimiento(bd: &Connection, dueno: i64) -> Result<Option<String>, Error> {
     let m = sesion::ajuste(bd, "mantenimiento")?;
@@ -156,6 +165,12 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Err
             }
         }
     }
+    // Los discos crecen al usarse: sin sitio, las máquinas encendidas se congelan a la vez.
+    if disco_libre(c)? < 5 * motor::GIB {
+        return Ok(Some(String::from(
+            "El servidor se ha quedado sin sitio en el disco. Avisa a quien lo administra: hay que vaciar la papelera o borrar algo.",
+        )));
+    }
     if let Some(f) = reservas::permitir(c, id, p.id, ram, max)? {
         return Ok(Some(f));
     }
@@ -202,7 +217,16 @@ pub(super) fn abrir_uso(bd: &Connection, id: &str, ahora: f64) -> Result<(), Err
     Ok(())
 }
 pub(super) fn intentar(c: &mut Contexto<'_>, id: &str) -> Result<(), Error> {
-    if let Some(m) = iniciar(c, id)? {
+    let dueno =
+        c.bd.query_row("SELECT dueno FROM escritorios WHERE id=?", [id], |r| {
+            r.get(0)
+        })?;
+    // Al crear con «Iniciar» nadie ha mirado antes el mantenimiento.
+    let aviso = match mantenimiento(c.bd, dueno)? {
+        Some(m) => Some(permitir(c, id)?.unwrap_or(m)),
+        None => iniciar(c, id)?,
+    };
+    if let Some(m) = aviso {
         c.bd.execute("UPDATE escritorios SET aviso=? WHERE id=?", params![m, id])?;
     }
     Ok(())
