@@ -13,6 +13,12 @@ fn clave() -> String {
     format!("{:012x}", rand::random::<u64>() >> 16)
 }
 
+pub(super) enum Alta {
+    Escritorio,
+    Medio,
+    Ampliacion,
+}
+
 pub(super) fn limites(
     c: &Contexto<'_>,
     p: &Persona,
@@ -20,7 +26,7 @@ pub(super) fn limites(
     nombre: &str,
     gb: i64,
     propio: bool,
-    alta: bool,
+    alta: Alta,
 ) -> Result<Option<Cambio>, Error> {
     if p.rol == Rol::Admin {
         return Ok(None);
@@ -64,8 +70,10 @@ pub(super) fn limites(
             aparte,
         ));
     }
-    for (ambito, lim, uso, aparte) in topes.iter().filter(|_| alta) {
-        let (k, uno, varios) = if c.datos["temporal"] == true && *aparte {
+    for (ambito, lim, uso, aparte) in topes.iter().filter(|_| !matches!(alta, Alta::Ampliacion)) {
+        let (k, uno, varios) = if matches!(alta, Alta::Medio) {
+            ("medios", "medio", "medios")
+        } else if c.datos["temporal"] == true && *aparte {
             (
                 "temporales",
                 "escritorio de usar y tirar",
@@ -190,7 +198,15 @@ pub(super) fn alta(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     } else {
         0
     };
-    if let Some(f) = limites(c, &p, &grupo, &persona, gb, p.id == c.persona.id, true)? {
+    if let Some(f) = limites(
+        c,
+        &p,
+        &grupo,
+        &persona,
+        gb,
+        p.id == c.persona.id,
+        Alta::Escritorio,
+    )? {
         return Ok(f);
     }
     if c.persona.rol==Rol::Alumno && let Some(titulo)=bd.query_row("SELECT x.titulo FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.persona=? AND u.fase<>'hecho' AND NOT coalesce(json_extract(x.permite,'$.otros'),0) LIMIT 1",[c.persona.id],|r|r.get::<_,String>(0)).optional()?{

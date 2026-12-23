@@ -431,7 +431,15 @@ fn ampliar(
         categoria,
         rol: serde_json::from_value(json!(rol))?,
     };
-    if let Some(f) = crear::limites(c, &p, &grupo, &persona, gib - anterior, propio, false)? {
+    if let Some(f) = crear::limites(
+        c,
+        &p,
+        &grupo,
+        &persona,
+        gib - anterior,
+        propio,
+        crear::Alta::Ampliacion,
+    )? {
         return Ok(f);
     }
     if !c.motor.propio(&volumen)
