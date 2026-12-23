@@ -18,6 +18,7 @@ mod api_lectura;
 mod avisos;
 mod bajas;
 mod bloque;
+mod cambiar_correo;
 mod claves;
 mod compartir_entradas;
 mod configuracion_acceso;
@@ -486,7 +487,10 @@ impl PortalSolo {
             );
         let confirmar = mudanza
             || metodo == Method::POST
-                && matches!(api, "acceso/sesion/seguir" | "acceso/claves" | "clave");
+                && matches!(
+                    api,
+                    "acceso/sesion/seguir" | "acceso/claves" | "acceso/cuenta/correo" | "clave"
+                );
         if !publica
             && !confirmar
             && !estado_web
