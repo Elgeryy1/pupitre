@@ -9,7 +9,7 @@ use unicode_general_category::{GeneralCategory::*, get_general_category};
 
 const DESTINO: [&str; 4] = ["servidor", "puerto", "cifrado", "ca"];
 
-fn imprimible(c: char) -> bool {
+pub(super) fn imprimible(c: char) -> bool {
     c == ' '
         || !matches!(
             get_general_category(c),
@@ -23,7 +23,7 @@ fn imprimible(c: char) -> bool {
         )
 }
 
-fn servidor(nombre: &str) -> bool {
+pub(super) fn servidor(nombre: &str) -> bool {
     let nombre = nombre.trim_end_matches('.');
     nombre.parse::<IpAddr>().is_ok()
         || nombre.len() <= 250
@@ -37,7 +37,7 @@ fn servidor(nombre: &str) -> bool {
             })
 }
 
-fn autoridad_certificada(pem: &str) -> bool {
+pub(super) fn autoridad_certificada(pem: &str) -> bool {
     let mut raices = RootCertStore::empty();
     pem.contains("BEGIN CERTIFICATE")
         && CertificateDer::pem_slice_iter(pem.as_bytes())
@@ -103,30 +103,12 @@ fn clave(
     if config["servidor"].is_null() {
         return Ok(None);
     }
-    let campo = &datos["clave"];
-    let nueva = match campo {
-        Value::Null => "",
-        Value::String(s) if s.chars().take(2001).count() <= 2000 && s.chars().all(imprimible) => s,
-        _ => {
-            return Err(error(
-                StatusCode::BAD_REQUEST,
-                "Revisa la contraseña o el secreto.",
-            ));
-        }
-    };
-    if !nueva.is_empty() {
-        return Ok(Some(nueva.to_owned()));
-    }
-    if datos["quitar_clave"] == true {
-        return Ok(None);
-    }
-    if anterior.is_some() && DESTINO.iter().any(|k| antes[k] != config[k]) {
-        return Err(error(
-            StatusCode::CONFLICT,
-            "Has cambiado el servidor o su comprobación. Escribe otra vez la contraseña o el secreto.",
-        ));
-    }
-    Ok(anterior.map(str::to_owned))
+    secretos::peticion(
+        datos,
+        "clave",
+        anterior,
+        DESTINO.iter().any(|k| antes[k] != config[k]),
+    )
 }
 
 impl PortalSolo {

@@ -23,6 +23,7 @@ mod bloque;
 mod cambiar_correo;
 mod claves;
 mod compartir_entradas;
+mod config_proveedor;
 mod configuracion_acceso;
 mod correo_smtp;
 mod crear;
@@ -42,6 +43,7 @@ mod festivos;
 mod fichas_entradas;
 mod freno;
 mod grupos;
+mod guardar_proveedor;
 mod identidades_acceso;
 mod importar;
 mod inscripciones;
@@ -58,6 +60,7 @@ mod plazos_correo;
 mod preparar_clase;
 mod recuperar_clave;
 mod referencia_api;
+mod reparto_externo;
 mod reservas;
 mod retirar_categoria;
 mod saml_metadatos;
@@ -523,6 +526,15 @@ impl PortalSolo {
             ),
             _ => None,
         };
+        let guardar_proveedor = match (&metodo, camino.as_slice()) {
+            (&Method::POST, ["acceso", "proveedores"]) => Some(None),
+            (&Method::POST, ["acceso", "proveedores", id]) if !id.is_empty() => Some(Some(
+                percent_encoding::percent_decode_str(id)
+                    .decode_utf8_lossy()
+                    .into_owned(),
+            )),
+            _ => None,
+        };
         let metadatos = lectura.then(|| proveedor_metadatos(&camino)).flatten();
         let publica = matches!(
             (&metodo, api),
@@ -561,6 +573,7 @@ impl PortalSolo {
             && !obligar_correo
             && !ajustes_correo
             && baja_proveedor.is_none()
+            && guardar_proveedor.is_none()
             && consulta.is_none()
             && cambio.is_none()
             || r.headers().contains_key(header::UPGRADE)
@@ -674,6 +687,9 @@ impl PortalSolo {
             }
             if let Some(id) = baja_proveedor {
                 return portal.borrar_proveedor(&huella, &id);
+            }
+            if let Some(id) = guardar_proveedor {
+                return portal.guardar_proveedor(&huella, id.as_deref(), datos);
             }
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip, raiz);

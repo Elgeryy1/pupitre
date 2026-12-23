@@ -1,5 +1,5 @@
 //! Archivo privado de credenciales, compatible con el portal de Python.
-use super::{Connection, Error};
+use super::{Connection, Error, Respuesta, StatusCode, Value, ajustes_correo::imprimible, error};
 use rustix::{
     fd::OwnedFd,
     fs::{AtFlags, Mode, OFlags, fchmod, fsync, open, openat, renameat, unlinkat},
@@ -18,6 +18,37 @@ const MAXIMO: usize = 1024 * 1024;
 const LECTURA: &str = "No se puede leer el archivo de credenciales.";
 const ESCRITURA: &str = "No se puede guardar el archivo de credenciales.";
 const FLAGS: OFlags = OFlags::CLOEXEC.union(OFlags::NOFOLLOW);
+
+pub(super) fn peticion(
+    datos: &Value,
+    campo: &str,
+    anterior: Option<&str>,
+    cambia_destino: bool,
+) -> Result<Option<String>, Respuesta> {
+    let nueva = match &datos[campo] {
+        Value::Null => "",
+        Value::String(s) if s.chars().take(2001).count() <= 2000 && s.chars().all(imprimible) => s,
+        _ => {
+            return Err(error(
+                StatusCode::BAD_REQUEST,
+                "Revisa la contraseña o el secreto.",
+            ));
+        }
+    };
+    if !nueva.is_empty() {
+        return Ok(Some(nueva.to_owned()));
+    }
+    if datos[format!("quitar_{campo}")] == true {
+        return Ok(None);
+    }
+    if anterior.is_some() && cambia_destino {
+        return Err(error(
+            StatusCode::CONFLICT,
+            "Has cambiado el servidor o su comprobación. Escribe otra vez la contraseña o el secreto.",
+        ));
+    }
+    Ok(anterior.map(str::to_owned))
+}
 
 fn directorio(bd: &Connection, fallo: &'static str) -> Result<OwnedFd, Error> {
     let carpeta = bd

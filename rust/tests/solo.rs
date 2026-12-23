@@ -249,6 +249,11 @@ fn acceso_baja_de_proveedor() -> std::io::Result<()> {
 }
 
 #[test]
+fn acceso_guardar_proveedores() -> std::io::Result<()> {
+    probar("tests/guardar_proveedor.py")
+}
+
+#[test]
 fn envio_de_recuperacion() -> std::io::Result<()> {
     probar("tests/enviar_recuperacion.py")
 }
