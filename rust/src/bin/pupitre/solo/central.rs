@@ -30,6 +30,8 @@ pub(super) enum Obra {
         forzar: bool,
     },
     Tpm(String),
+    /// Los límites se leen al cumplirla: con dos cambios seguidos queda el último.
+    Limites(String),
     Borrar(String),
     BorrarBase(String),
     // Antes de confirmar
@@ -55,6 +57,7 @@ impl Obra {
             | Self::Forzar(uuid)
             | Self::Reiniciar { uuid, .. }
             | Self::Parar { uuid, .. }
+            | Self::Limites(uuid)
             | Self::Tpm(uuid) => uuid,
             Self::Borrar(n)
             | Self::BorrarBase(n)
@@ -65,6 +68,10 @@ impl Obra {
             | Self::Copia(_, n)
             | Self::Ampliar(n, _) => n,
         }
+    }
+    /// Cambiar los límites no impide dar otras órdenes: solo guarda su turno.
+    pub fn ocupa(&self) -> bool {
+        !matches!(self, Self::Limites(_))
     }
     /// El disco que crea.
     pub fn nuevo(&self) -> Option<&str> {
@@ -335,6 +342,9 @@ impl Motor for Real {
         let uuid = uuid.into();
         self.luego(Obra::Reiniciar { uuid, forzar })
     }
+    fn limitar(&mut self, uuid: &str) -> Result<(), Error> {
+        self.luego(Obra::Limites(uuid.into()))
+    }
     fn en_marcha(&self) -> Result<BTreeSet<String>, Error> {
         Ok(self.vista.vivos.clone())
     }
@@ -414,6 +424,7 @@ reparte! {
     fn apagar(&mut; uuid: &str) -> Res<()>;
     fn forzar(&mut; uuid: &str) -> Res<()>;
     fn reiniciar(&mut; uuid: &str, forzar: bool) -> Res<()>;
+    fn limitar(&mut; uuid: &str) -> Res<()>;
     fn en_marcha(&;) -> Res<BTreeSet<String>>;
     fn miniatura(&; uuid: &str) -> Res<Option<Vec<u8>>>;
     fn crudo(&mut; nombre: &str, tam: i64) -> Res<()>;

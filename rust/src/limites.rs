@@ -28,7 +28,18 @@ pub enum Error {
     Problema(&'static str, u16),
     Base(rusqlite::Error),
     Datos(serde_json::Error),
-    Motor(String),
+    Motor(Box<dyn std::error::Error + Send + Sync>),
+}
+impl Error {
+    /// Para el registro del proceso. Conserva el fallo de libvirt con su código.
+    pub fn interno(self) -> Box<dyn std::error::Error + Send + Sync> {
+        match self {
+            Self::Problema(t, _) => t.into(),
+            Self::Base(e) => e.into(),
+            Self::Datos(e) => e.into(),
+            Self::Motor(e) => e,
+        }
+    }
 }
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
@@ -266,12 +277,12 @@ fn atributo<'a>(n: &'a Element, hijo: &str, clave: &str) -> Result<&'a str, Erro
     n.get_child(hijo)
         .and_then(|x| x.attributes.get(clave))
         .map(String::as_str)
-        .ok_or_else(|| Error::Motor(format!("Falta {hijo}/{clave}.")))
+        .ok_or_else(|| Error::Motor(format!("Falta {hijo}/{clave}.").into()))
 }
 
 pub fn aplicar(x: &Valores, d: Option<&mut dyn Dominio>) -> Result<(), Error> {
     let Some(d) = d else { return Ok(()) };
-    let raiz = Element::parse(d.xml()?.as_bytes()).map_err(|e| Error::Motor(e.to_string()))?;
+    let raiz = Element::parse(d.xml()?.as_bytes()).map_err(|e| Error::Motor(e.into()))?;
     let aparatos = raiz
         .children
         .iter()
