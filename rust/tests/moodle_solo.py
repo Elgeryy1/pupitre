@@ -653,6 +653,16 @@ async def notas(cliente):
                     x.iguales([y.get("moodle") for y in l],(rol,"estado"))
                 else:
                     await x.api(rol,m,ruta,d)
+        # Administración viendo el portal como otra persona: puede lo de esa persona y nada más
+        for p in (x.id("20"),i,x.id("22")):
+            c=Navegador()
+            for n in (0,1):
+                c.g[n]["vdi_sesion"]=x.x.sesiones["admin"]
+            await x.api(c,"POST",f"personas/{p}/ver-como",{},200)
+            assert c.g[0]["vdi_sesion"]!=x.x.sesiones["admin"]
+            for m,ruta,d in (("GET","lti/actividades",None),("GET",r,None),("POST",r+"/notas",dict(notas=[dict(persona=i,nota=2)])),("POST",r+"/reintentar",{}),("GET","lti/plataformas",None),("POST","lti/plataformas",{}),("POST","lti/enlazar",dict(clave="x")),("GET","estado",None)):
+                l=[await x.cruda(n,c,m,"/api/"+ruta,**({} if d is None else dict(json=d))) for n in (0,1)]
+                x.iguales([(y[0],y[2].get("moodle")) if ruta=="estado" else y for y in l],("ver como",p,m,ruta))
         for l in ([],None,"x",[5],[{}],[dict(persona=True,nota=1)],[dict(persona=4,nota=1)],[dict(persona=x.id("20"),nota=1)],*([dict(persona=i,nota=v)] for v in (-1,10.01,"5",True,None)),[dict(persona=i,nota=5,comentario="a"*5001)],[dict(persona=i,nota=5,comentario="a\0")],[dict(persona=i,nota=5,comentario=5)],[dict(persona=i,nota=5)]*501):
             for publicar in (True,False):
                 await x.api(pau,"POST",r+"/notas",dict(publicar=publicar,notas=l))
@@ -689,6 +699,13 @@ async def notas(cliente):
         await pon(5,estado=409)
         await x.api(pau,"POST",r+"/reintentar",{},409)
         await pon(5,publicar=False)
+        # Llegar desde Moodle mientras se ve el portal como otra persona cierra las dos sesiones
+        for n in (0,1):
+            c.g[n]["vdi_sesion"]=x.x.sesiones["admin"]
+        await x.api(c,"POST",f"personas/{i}/ver-como",{},200)
+        await x.llegar(c,sub="11",nombre="Berta",enlace="77")
+        await x.api(c,"GET","yo",estado=200)
+        await x.api("admin","GET","yo")
         await x.tablas(salvo=("usados",))
 
 
