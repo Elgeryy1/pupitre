@@ -212,3 +212,93 @@ fn baja_kvm() -> Result<(), Error> {
     m.imagen(&["check", base])?;
     Ok(())
 }
+
+#[test]
+#[ignore = "Requiere KVM, QEMU, qemu-io y el binario de pruebas en PUPITRE_BIN."]
+fn temporal_kvm() -> Result<(), Error> {
+    use crate::solo::{
+        PortalSolo,
+        temporales::{Paso, revisar},
+    };
+    let bin = std::env::var("PUPITRE_BIN")?;
+    let mut m = Prueba {
+        maquina: None,
+        carpeta: tempfile::tempdir()?,
+    };
+    let datos = m.carpeta.path().join("datos");
+    std::fs::create_dir(&datos)?;
+    assert!(
+        Command::new("python3")
+            .args(["-B", "tests/esquema.py"])
+            .arg(&datos)
+            .status()?
+            .success()
+    );
+    let base = "vditest-base.qcow2";
+    let disco = "vditest-temporal.qcow2";
+    let ruta = datos.join("portal.db");
+    {
+        let bd = rusqlite::Connection::open(&ruta)?;
+        bd.pragma_update(None, "application_id", 0x50555054)?;
+        bd.execute("UPDATE plantillas SET volumen=? WHERE id='base'", [base])?;
+        bd.execute(
+            "UPDATE escritorios SET volumen=?,estado='listo',temporal=1,encendido=1 WHERE id='e'",
+            [disco],
+        )?;
+    }
+    m.imagen(&["create", "-f", "qcow2", base, "16M"])?;
+    m.disco_desde(base, disco)?;
+    let marca = |orden: &str| -> Result<(), Error> {
+        assert!(
+            Command::new("timeout")
+                .args(["10", "qemu-io", "-f", "qcow2", "-c", orden, disco])
+                .current_dir(datos.parent().unwrap())
+                .status()?
+                .success()
+        );
+        Ok(())
+    };
+    marca("write -P 0x5a 1M 4k")?;
+    m.encender("u", disco)?;
+    let portal = PortalSolo::abrir(&ruta)?;
+    {
+        let mut estado = portal.estado()?;
+        let bd = &mut estado.bd;
+        let ahora = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs_f64();
+        assert!(!bd.a_la_vez(|t| revisar(t, &m, ahora, Paso::Aviso))?);
+        assert!(
+            bd.0.prepare("SELECT 1 FROM escritorios WHERE estado='listo'")?
+                .exists([])?
+        );
+        // Caída del proceso de esta prueba, sin evento de apagado limpio.
+        let q = m.maquina.as_mut().unwrap();
+        q.kill()?;
+        assert!(!q.wait()?.success());
+        m.maquina = None;
+        assert!(bd.a_la_vez(|t| revisar(t, &m, ahora, Paso::Aviso))?);
+        assert!(
+            bd.0.prepare("SELECT 1 FROM escritorios WHERE estado='apagado'")?
+                .exists([])?
+        );
+        assert!(!bd.a_la_vez(|t| revisar(t, &m, ahora + 2., Paso::Plazo))?);
+        assert!(
+            bd.0.prepare("SELECT 1 FROM escritorios WHERE estado='papelera'")?
+                .exists([])?
+        );
+    }
+    drop(portal);
+    assert!(
+        Command::new("python3")
+            .args(["-B", "tests/temporales.py", &bin])
+            .arg(&datos)
+            .status()?
+            .success()
+    );
+    marca("read -P 0x5a 1M 4k")?;
+    m.imagen(&["check", disco])?;
+    m.encender("u", disco)?;
+    m.apagar("u")?;
+    Ok(())
+}

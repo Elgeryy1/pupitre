@@ -110,7 +110,7 @@ fn restaurar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             [id],
         )?;
         bd.execute(
-            "UPDATE escritorios SET estado='apagado',aviso='' WHERE id=?",
+            "UPDATE escritorios SET estado='apagado',encendido=NULL,aviso='' WHERE id=?",
             [id],
         )?;
     }

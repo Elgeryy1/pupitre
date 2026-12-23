@@ -77,3 +77,8 @@ fn papelera() -> std::io::Result<()> {
 fn plantillas() -> std::io::Result<()> {
     probar("tests/plantillas.py")
 }
+
+#[test]
+fn temporales() -> std::io::Result<()> {
+    probar("tests/temporales.py")
+}

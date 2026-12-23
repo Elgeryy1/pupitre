@@ -26,6 +26,10 @@ pub trait Motor {
     fn encender(&mut self, uuid: &str, volumen: &str) -> Result<(), Error>;
     fn apagar(&mut self, uuid: &str) -> Result<(), Error>;
     fn en_marcha(&self) -> BTreeSet<String>;
+    // Ningún aviso de apagado equivale a un final desconocido.
+    fn apagado_limpio(&self, _uuid: &str) -> Option<bool> {
+        None
+    }
 }
 
 #[derive(Clone)]
@@ -33,6 +37,7 @@ pub struct Simulado {
     prefijo: String,
     bases: BTreeMap<String, String>,
     vivos: BTreeMap<String, String>,
+    apagados: BTreeSet<String>,
 }
 // En una copia marcada, el inventario representa los discos de la simulación.
 // No se deduce de él la cadena qcow2 real ni se abre ningún fichero.
@@ -77,6 +82,7 @@ impl Simulado {
             bases: discos.into_iter().map(|n| (n, String::new())).collect(),
             prefijo: "vdi".into(),
             vivos: BTreeMap::new(),
+            apagados: BTreeSet::new(),
         }
     }
 }
@@ -114,12 +120,18 @@ impl Motor for Simulado {
         {
             return Err("Disco no disponible.".into());
         }
+        self.apagados.remove(uuid);
         self.vivos.insert(uuid.into(), volumen.into());
         Ok(())
     }
     fn apagar(&mut self, uuid: &str) -> Result<(), Error> {
-        self.vivos.remove(uuid);
+        if self.vivos.remove(uuid).is_some() {
+            self.apagados.insert(uuid.into());
+        }
         Ok(())
+    }
+    fn apagado_limpio(&self, uuid: &str) -> Option<bool> {
+        self.apagados.contains(uuid).then_some(true)
     }
     fn en_marcha(&self) -> BTreeSet<String> {
         self.vivos.keys().cloned().collect()

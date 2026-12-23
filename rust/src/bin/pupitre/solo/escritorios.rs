@@ -87,12 +87,13 @@ pub(super) fn llevar(
         r.get(0)
     })?;
     m.apagar(&uuid)?;
+    bajas::soltar_reservas(bd, id, ahora)?;
     bd.execute(
         "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",
         params![ahora, id],
     )?;
     bd.execute(
-        "UPDATE escritorios SET estado='papelera',aviso='' WHERE id=?",
+        "UPDATE escritorios SET estado='papelera',encendido=NULL,aviso='' WHERE id=?",
         [id],
     )?;
     Ok(())

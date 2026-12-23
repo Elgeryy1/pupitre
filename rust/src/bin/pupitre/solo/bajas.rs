@@ -6,25 +6,30 @@ impl PortalSolo {
         let portal = Arc::downgrade(self);
         let revisar = self.revisar.clone();
         tokio::spawn(async move {
+            let mut esperando = false;
             loop {
                 use std::time::Duration;
-                if tokio::time::timeout(Duration::from_secs(30), revisar.notified())
-                    .await
-                    .is_ok()
+                if esperando
+                    || tokio::time::timeout(Duration::from_secs(30), revisar.notified())
+                        .await
+                        .is_ok()
                 {
                     tokio::time::sleep(Duration::from_secs(2)).await;
                 }
                 let Some(p) = portal.upgrade() else { break };
-                let resultado=tokio::task::spawn_blocking(move || -> Result<(),Error>{
+                let resultado=tokio::task::spawn_blocking(move || -> Result<bool,Error>{
                     let mut estado=p.estado()?;
                     let Estado{bd,motor,..}=&mut *estado;
                     let ahora=SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
+                    let paso=if esperando{temporales::Paso::Plazo}else{temporales::Paso::Aviso};
+                    let repetir=bd.a_la_vez(|bd|temporales::revisar(bd,motor,ahora,paso))?;
                     if bd.0.prepare("SELECT 1 FROM bajas UNION ALL SELECT 1 FROM escritorios WHERE estado='borrando' UNION ALL SELECT 1 FROM papelera WHERE caduca<=? LIMIT 1")?.exists([ahora])?{
                         retomar(bd,motor,ahora)?;
                     }
-                    Ok(())
+                    Ok(repetir)
                 }).await;
-                if !matches!(resultado, Ok(Ok(()))) {
+                esperando = matches!(resultado, Ok(Ok(true)));
+                if !matches!(resultado, Ok(Ok(_))) {
                     eprintln!("No se han podido revisar las bajas pendientes.")
                 }
             }
@@ -84,15 +89,7 @@ pub(super) fn eliminar(
     }
     m.apagar(&uuid)?;
     m.borrar_disco(&volumen)?;
-    grupos::avisar(bd, "escritorio", id, "el escritorio se ha eliminado", ahora)?;
-    bd.execute(
-        "DELETE FROM reservas WHERE ambito='escritorio' AND objeto=? AND inicio>=?",
-        params![id, ahora],
-    )?;
-    bd.execute(
-        "UPDATE reservas SET fin=?1 WHERE ambito='escritorio' AND objeto=?2 AND fin>?1",
-        params![ahora, id],
-    )?;
+    soltar_reservas(bd, id, ahora)?;
     bd.execute(
         "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",
         params![ahora, id],
@@ -117,5 +114,18 @@ pub(super) fn eliminar(
         bd.execute(sql, [id])?;
     }
     bd.execute("DELETE FROM sobrantes WHERE volumen=?", [volumen])?;
+    Ok(())
+}
+
+pub(super) fn soltar_reservas(bd: &Connection, id: &str, ahora: f64) -> Result<(), Error> {
+    grupos::avisar(bd, "escritorio", id, "el escritorio se ha eliminado", ahora)?;
+    bd.execute(
+        "DELETE FROM reservas WHERE ambito='escritorio' AND objeto=? AND inicio>=?",
+        params![id, ahora],
+    )?;
+    bd.execute(
+        "UPDATE reservas SET fin=?1 WHERE ambito='escritorio' AND objeto=?2 AND fin>?1",
+        params![ahora, id],
+    )?;
     Ok(())
 }
