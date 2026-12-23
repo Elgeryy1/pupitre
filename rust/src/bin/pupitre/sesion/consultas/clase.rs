@@ -1,0 +1,71 @@
+use super::*;
+use pupitre::horarios::{self, Horarios};
+
+// Si el despliegue ya no existe, la entrega se rige por su autor y categoría.
+pub(super) fn gobierna(bd: &Connection, p: &Persona, id: &str) -> Result<Option<bool>, Error> {
+    Ok(bd.query_row("SELECT ?1='admin' OR
+        (?1='gestor' AND categoria=?2 AND NOT EXISTS(
+            SELECT 1 FROM escritorios e JOIN personas q ON q.id=e.dueno WHERE e.despliegue=d.id AND q.categoria<>?2))
+        OR (?1<>'alumno' AND (coalesce(dueno=?3,0) OR EXISTS(
+            SELECT 1 FROM codocentes WHERE despliegue=d.id AND persona=?3)))
+        FROM despliegues d WHERE id=?4",params![p.rol.nombre(),p.categoria,p.id,id],|r|r.get(0)).optional()?)
+}
+
+pub(super) fn tarea(bd: &Connection, p: &Persona, id: &str) -> Result<Respuesta, Error> {
+    let falta = || inexistente("Esa tarea no existe.");
+    let Some(mut t)=filas(bd,"SELECT id,titulo,detalle,carpeta,creado,limite,recoge,estado,cerrada,despliegue,autor FROM tareas WHERE id=?",[id])?.pop() else{return Ok(falta())};
+    let autor = t
+        .as_object_mut()
+        .and_then(|x| x.remove("autor"))
+        .and_then(|v| v.as_i64());
+    if p.rol != Rol::Admin
+        && !autor
+            .map(|i| p.alcanza(bd, i))
+            .transpose()?
+            .unwrap_or(false)
+    {
+        let d = t["despliegue"].as_str().unwrap_or_default();
+        if d.is_empty() || gobierna(bd, p, d)? != Some(true) {
+            return Ok(falta());
+        }
+    }
+    t["archivos"] = Value::Array(filas(
+        bd,
+        "SELECT ruta,tamano FROM tarea_archivos WHERE tarea=? ORDER BY ruta",
+        [id],
+    )?);
+    // Solo se respeta la hora solicitada si se recogió enseguida y sin reiniciar.
+    t["personas"]=Value::Array(filas(bd,"WITH entregada AS (
+        SELECT x.*, t.limite, x.entrega_pedida<>0 AND x.entrega_cuando-x.entrega_pedida<=300
+        AND coalesce(x.entrega_encendido,0)<=x.entrega_pedida AS fiel
+        FROM tarea_para x JOIN tareas t ON t.id=x.tarea WHERE x.tarea=?)
+        SELECT x.escritorio,x.persona,x.nombre,x.usuario,x.grupo,x.reparto,x.reparto_aviso,x.reparto_cuando,
+        x.entrega,x.entrega_aviso,x.entrega_cuando,x.entrega_por,x.n,x.bytes,e.estado,
+        CASE WHEN coalesce(x.lote,'')='' THEN ''
+          WHEN x.entrega_por='limite' THEN CASE WHEN fiel THEN 'al_acabar' ELSE 'tras_plazo' END
+          WHEN coalesce(x.limite,0)=0 OR (CASE WHEN fiel THEN x.entrega_pedida ELSE x.entrega_cuando END)<=x.limite THEN 'a_tiempo'
+          WHEN x.entrega_por='alumno' THEN 'tarde' ELSE 'tras_plazo' END AS como
+        FROM entregada x LEFT JOIN escritorios e ON e.id=x.escritorio ORDER BY x.grupo,x.nombre",[id])?);
+    Ok(ok(t))
+}
+
+pub(super) fn horarios(bd: &Connection, p: &Persona) -> Result<Value, horarios::Error> {
+    let mut h = Horarios::nuevo(bd);
+    h.alcance = |p| {
+        let (mut donde, mut args) = p.alcance("p");
+        if p.rol == Rol::Docente {
+            donde = format!(
+                "({donde} OR e.despliegue IN (SELECT id FROM despliegues WHERE dueno=? UNION SELECT despliegue FROM codocentes WHERE persona=?))"
+            );
+            args.extend([rusqlite::types::Value::Integer(p.id), p.id.into()]);
+        }
+        (donde, args)
+    };
+    let mut lista = vec![];
+    for x in h.lista(p)? {
+        lista.push(json!({"id":x.id,"nombre":x.nombre,"ambito":x.ambito,"objeto":x.objeto,"dias":x.dias,
+            "encender":x.encender,"apagar":x.apagar,"activo":i64::from(x.activo),"saltar":x.saltar,"resultado":x.resultado,
+            "cuantos":h.escritorios(&x)?.len(),"pausa":h.pausa(&x)?,"de":h.responsable(&x)?.map(|(_,n)|n).unwrap_or_default()}));
+    }
+    Ok(json!({"horarios":lista,"festivos":h.festivos()?}))
+}

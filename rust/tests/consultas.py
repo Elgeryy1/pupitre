@@ -40,10 +40,27 @@ async def comprobar(base, srv, p):
     a.anotar("gestion","Abre el salón","Prueba")
     a.anotar("fuera","Cambia la clase")
     a.anotar("docencia","Abre el aula")
+    a.hacer("INSERT INTO horarios(nombre,persona,ambito,objeto,dias,encender,creado) VALUES('Aula',?,'grupo','general/A','02','08:50',1)",docente)
+    a.hacer("INSERT INTO despliegues(id,nombre,dueno,categoria,creado) VALUES('d','Clase',?,'otra',1)",admin)
+    a.hacer("INSERT INTO codocentes VALUES('d',?)",docente)
+    a.hacer("INSERT INTO tareas(id,titulo,carpeta,autor,despliegue,creado,limite,recoge) VALUES('t','Título','Carpeta',?,'d',4000000000,100,1)",admin)
+    a.hacer("INSERT INTO tarea_archivos VALUES('t','oculto','A',12)")
+    for n,(quien,pedida,cuando,encendido) in enumerate([('alumno',99,130,0),('limite',98,500,0),('alumno',99,130,110),('limite',100,150,0)]):
+        a.hacer("""INSERT INTO tarea_para(tarea,escritorio,persona,nombre,usuario,grupo,entrega_por,entrega_pedida,entrega_cuando,entrega_encendido,lote)
+                   VALUES('t',?,?,'A','a','A',?,?,?,?,'oculto')""",str(n),alumno,quien,pedida,cuando,encendido)
+    for i,tipo,valor in [('q','grupo','general/A'),('r','despliegue','d'),('s','grupo','otra/A')]:
+        a.hacer("""INSERT INTO maquinas_pedidas(id,titulo,autor,tipo,valor,para,categoria,creado,limite)
+                   VALUES(?,'Primera',?,?,?,'grupo','general',1,20)""",i,docente,tipo,valor)
+    for n,persona in enumerate([alumno,fuera]):
+        a.hacer("""INSERT INTO maquinas_entregadas(id,pedida,persona,nombre,usuario,grupo,escritorio,escritorio_nombre,disco,equipo,por,
+                   solicitada,congelada,viva,huella,huellas,bytes,avisada,borrada) VALUES(?,'q',?,'Nombre','u','A','e','PC','oculto',
+                   '{"plantilla":"P","cpu":2,"ram":4096,"tpm":1}','limite',20,?,1,'huella','{"nvram":"1","disco":"2"}',500,4000000000,?)""",
+                   f"{n:012}",persona,30+n*700,5000 if n else None)
     rutas=["docentes","acceso/condiciones","claves-ssh","acceso/claves","acceso/inscripciones",
            "acceso/avisos","personas","categorias","grupos","almacenaje/ajustes","reglas","limites",
            "categorias/general/arrastre","categorias/general/politica","categorias/general/politica/docente",
            "categorias/general/politica/otro","categorias/otra/politica","categorias/baja/politica","categorias/falta/politica"]
+    rutas.extend(["horarios","tareas/t","tareas/ausente","entregas",*(f"entregas/maquinas/{n:012}" for n in range(3))])
     rutas.extend(["cuota","cuotas","cuotas?ambito=categoria&clave=general","cuotas?ambito=grupo&clave=general%2FA",
         "cuotas?ambito=grupo&clave=general%2Ffalta","cuotas?ambito=rol&clave=alumno","cuotas?ambito=rol&clave=admin",
         "registro","registro?texto=SALON&quien=gesti%C3%B3n","registro?accion=Abre&antes=20000000",
@@ -79,6 +96,10 @@ async def comprobar(base, srv, p):
         await igual(gestor,f"acceso/personas/{fuera}",404)
         await igual(docente,f"acceso/personas/{alumno}",200)
         await igual(alumno,"personas",403)
+        await igual(alumno,"entregas/maquinas/000000000000",200)
+        await igual(fuera,"entregas/maquinas/000000000000",404)
+        await igual(gestor,"tareas/t",404)
+        await igual(docente,"tareas/t",200)
         a.ajustar("condiciones",dict(activas=True,texto="Confirmar",version=9))
         await igual(alumno,"acceso/condiciones",200)
         await igual(alumno,"claves-ssh",403)

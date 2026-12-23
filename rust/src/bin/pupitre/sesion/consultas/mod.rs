@@ -2,7 +2,9 @@ use super::*;
 use pupitre::{limites, permisos};
 use rusqlite::{Params, params_from_iter, types::ValueRef};
 mod acceso;
+mod clase;
 mod cuotas;
+mod entregas;
 mod historial;
 mod personas;
 type Parametros = std::collections::BTreeMap<String, String>;
@@ -27,6 +29,10 @@ fn parametros(uri: &hyper::Uri) -> Option<Parametros> {
 }
 
 pub(super) enum Consulta {
+    Tarea(String),
+    Entregas,
+    Recibo(String),
+    Horarios,
     Cuota,
     Cuotas(Parametros),
     Registro(Parametros),
@@ -65,7 +71,14 @@ pub(super) fn ruta(uri: &hyper::Uri) -> Option<Consulta> {
             && s.bytes()
                 .all(|n| n.is_ascii_lowercase() || n.is_ascii_digit() || n == b'-')
     };
+    let codigo = |s: &str| {
+        s.len() == 12
+            && s.bytes()
+                .all(|n| n.is_ascii_digit() || (b'a'..=b'f').contains(&n))
+    };
     Some(match camino {
+        "/api/entregas" => Entregas,
+        "/api/horarios" => Horarios,
         "/api/acceso/sesion" => Sesion,
         "/api/acceso/condiciones" => Condiciones,
         "/api/docentes" => Docentes,
@@ -89,6 +102,8 @@ pub(super) fn ruta(uri: &hyper::Uri) -> Option<Consulta> {
             .collect::<Vec<_>>()
             .as_slice()
         {
+            ["tareas", t] if !t.is_empty() && !t.contains('%') => Tarea(t.to_string()),
+            ["entregas", "maquinas", i] if codigo(i) => Recibo(i.to_string()),
             ["acceso", "personas", n] => Identidades(id(n)?),
             ["personas", n, "borrar"] => Borrar(id(n)?),
             ["categorias", c, "arrastre"] if categoria(c) => Arrastre(c.to_string()),
@@ -106,8 +121,9 @@ pub(super) fn ruta(uri: &hyper::Uri) -> Option<Consulta> {
 impl Consulta {
     pub(super) fn rol(&self) -> Rol {
         match self {
-            Cuota | Sesion | Condiciones | Ssh => Rol::Alumno,
-            Docentes | Claves | Inscripciones | Avisos | Identidades(_) | Personas => Rol::Docente,
+            Recibo(_) | Cuota | Sesion | Condiciones | Ssh => Rol::Alumno,
+            Tarea(_) | Entregas | Horarios | Docentes | Claves | Inscripciones | Avisos
+            | Identidades(_) | Personas => Rol::Docente,
             Cuotas(_) | Registro(_) | Entradas(_) | Categorias | Grupos | Politica(..)
             | Borrar(_) | Almacenaje => Rol::Gestor,
             Reglas | Limites | Arrastre(_) => Rol::Admin,
@@ -179,6 +195,10 @@ pub(super) fn responder(
     ahora: f64,
 ) -> Result<Respuesta, Error> {
     let v = match c {
+        Tarea(t) => return clase::tarea(bd, p, &t),
+        Entregas => entregas::resumen(bd, p, ahora)?,
+        Recibo(i) => return entregas::recibo(bd, p, &i, ahora),
+        Horarios => clase::horarios(bd, p).map_err(|_| "Horario no disponible.")?,
         Docentes => Value::Array(filas(
             bd,
             "SELECT id,nombre,grupo FROM personas WHERE rol<>'alumno' AND activa=1 AND id<>? AND (? OR categoria=?) ORDER BY nombre",
