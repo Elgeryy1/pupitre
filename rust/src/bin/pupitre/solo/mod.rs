@@ -32,6 +32,7 @@ mod fichas_entradas;
 mod freno;
 mod grupos;
 mod importar;
+mod lista_entradas;
 pub mod motor;
 mod papelera;
 mod personas;
@@ -131,6 +132,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| configuracion_acceso::ruta(metodo, camino))
         .or_else(|| referencia_api::ruta(metodo, camino))
         .or_else(|| fichas_entradas::ruta(metodo, camino))
+        .or_else(|| lista_entradas::ruta(metodo, camino))
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))
         .or_else(|| plantillas::ruta(metodo, camino))
