@@ -402,3 +402,8 @@ fn cambiar_correo_propio() -> std::io::Result<()> {
 fn reparto_y_recogida() -> std::io::Result<()> {
     probar("tests/reparto_solo.py")
 }
+
+#[test]
+fn windows_y_controladores() -> std::io::Result<()> {
+    probar("tests/windows_solo.py")
+}

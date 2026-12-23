@@ -16,6 +16,7 @@ pub(super) fn ver(
     bd: &Connection,
     p: &Persona,
     aula: &mut directo::Aula,
+    windows: &windows::Windows,
 ) -> Result<Respuesta, Error> {
     let docente = p.al_menos(Rol::Docente);
     let categorias = if docente {
@@ -75,6 +76,7 @@ pub(super) fn ver(
     }
     aula.estado(bd, p, &mut res)?;
     visores::estado(bd, aula, &mut res)?;
+    windows::estado(bd, p, windows, &mut res)?;
     Ok(sesion::json_respuesta(StatusCode::OK, res))
 }
 
