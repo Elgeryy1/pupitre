@@ -194,6 +194,40 @@ pub(super) fn ocupado(estado: &str) -> Option<Cambio> {
     .then(|| conflicto("El escritorio está ocupado. Espera a que termine."))
 }
 
+// En mantenimiento por categoría cuenta el dueño, no quien pulsa «Iniciar».
+fn mantenimiento(bd: &Connection, id: &str) -> Result<Option<&'static str>, Error> {
+    let ajuste = sesion::ajuste(bd, "mantenimiento")?;
+    if ajuste["global"] == true {
+        return Ok(Some(
+            "Pupitre está en mantenimiento: ahora no se pueden iniciar escritorios.",
+        ));
+    }
+    if let Some(categorias) = ajuste["categorias"].as_array().filter(|v| !v.is_empty()) {
+        let (admin,categoria):(bool,String)=bd.query_row(
+            "SELECT p.rol='admin',p.categoria FROM escritorios e JOIN personas p ON e.dueno=p.id WHERE e.id=?",
+            [id],|r|Ok((r.get(0)?,r.get(1)?)))?;
+        if !admin && categorias.iter().any(|v| v == &categoria) {
+            return Ok(Some(
+                "Su categoría está en mantenimiento: ahora no se pueden iniciar sus escritorios.",
+            ));
+        }
+    }
+    Ok(None)
+}
+
+pub(super) fn intentar(c: &mut Contexto<'_>, id: &str) -> Result<(), Error> {
+    if let Some(aviso) = mantenimiento(c.bd, id)? {
+        let mensaje = encendido::permitir(c, id)?.unwrap_or_else(|| aviso.to_owned());
+        c.bd.execute(
+            "UPDATE escritorios SET aviso=? WHERE id=?",
+            params![mensaje, id],
+        )?;
+        Ok(())
+    } else {
+        encendido::intentar(c, id)
+    }
+}
+
 pub(super) fn ordenar(
     c: &mut Contexto<'_>,
     accion: &str,
@@ -214,10 +248,16 @@ pub(super) fn ordenar(
                     "El escritorio se está parando. Espera a que termine para iniciarlo.",
                 ));
             }
-            if !matches!(estado, "listo" | "arrancando")
-                && let Some(m) = encendido::iniciar(c, id)?
-            {
-                return Ok(conflicto(&m));
+            if !matches!(estado, "listo" | "arrancando") {
+                if let Some(aviso) = mantenimiento(c.bd, id)? {
+                    if let Some(m) = encendido::permitir(c, id)? {
+                        return Ok(conflicto(&m));
+                    }
+                    return Ok(Cambio::fallo(StatusCode::SERVICE_UNAVAILABLE, aviso));
+                }
+                if let Some(m) = encendido::iniciar(c, id)? {
+                    return Ok(conflicto(&m));
+                }
             }
             "Inicia"
         }

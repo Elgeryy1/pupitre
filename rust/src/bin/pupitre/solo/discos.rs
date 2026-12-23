@@ -302,7 +302,7 @@ pub(super) fn gestionar(
         }
     };
     if vivo && (estado != "apagando" || codigo == StatusCode::ACCEPTED) {
-        encendido::intentar(c, id)?;
+        escritorios::intentar(c, id)?;
     }
     Ok(Cambio::json(codigo, json!({"ok":true}), Some(mensaje)))
 }

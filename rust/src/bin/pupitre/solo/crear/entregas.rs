@@ -121,7 +121,7 @@ pub(in crate::solo) fn maquina(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
       VALUES(?,?,?,?,'sin-plantilla',?,?,?,?,?,'creando',?,?,1,60,?,?,?,?,?,?,?,?,?,'Copia de una entrega. Al pararla se borra; la entrega no cambia.')",
       params![n,titulo,p.id,p.id,uuid(),format!("{prefijo}-g1.qcow2"),eq.ram,eq.cpu,red,c.ahora,id,eq.so,eq.firmware,eq.tpm,eq.disco_bus,eq.tarjeta_red,eq.video,segundo,eq.disco2_gb,vars])?;
     copiar(bd, c.motor, &n, false)?;
-    encendido::intentar(c, &n)?;
+    escritorios::intentar(c, &n)?;
     Ok(respuesta(&n))
 }
 

@@ -151,8 +151,47 @@ async def fallo(cliente):
             assert not db.execute("SELECT * FROM usos").fetchall()
 
 
+async def mantenimiento(cliente):
+    def configurar(a):
+        inicio(a)
+        a.hacer("UPDATE escritorios SET dueno=1,creador=1 WHERE id='f'")
+    async with portales(configurar,Motor()) as (a,original,datos,sesiones):
+        async with rust(datos) as base:
+            async def post(ruta,d,cod=200):
+                if cod!=503:
+                    return await igual(cliente,original,base,sesiones,"admin","POST",ruta,d,cod)
+                # igual rechaza todos los 5xx. Aquí se espera expresamente un 503.
+                respuestas=[]
+                for url in (original,base):
+                    h={"Origin":url,"Cookie":"vdi_sesion="+sesiones["admin"]}
+                    async with cliente.post(url+"/api/"+ruta,headers=h,json=d) as r:
+                        assert r.status==503,(ruta,r.status)
+                        respuestas.append(await r.json())
+                assert respuestas[0]==respuestas[1],respuestas
+            ajuste="acceso/ajustes/mantenimiento"
+            await post(ajuste,{"global":True,"texto":"Volvemos mañana"})
+            for i in ("e","f"):
+                await post(f"escritorios/{i}/encender",{},503)
+            await post("escritorios/g/encender",{},409)
+            await post(ajuste,dict(categorias=["general"]))
+            await post("escritorios/e/encender",{},503)
+            await post("escritorios/f/encender",{})
+            await esperar(a,"f","listo")
+            await post(ajuste,{"global":True})
+            await post("escritorios/f/encender",{})
+            await post("escritorios/f/apagar",{})
+            await esperar(a,"f","apagado")
+            await post(ajuste,dict(categorias=["otra"]))
+            await post("escritorios/e/encender",{})
+            await esperar(a,"e","listo")
+        with closing(sqlite3.connect(datos/"portal.db")) as db:
+            assert registro(db)==registro(a.db),(registro(db),registro(a.db))
+            assert db.execute("SELECT escritorio FROM usos ORDER BY rowid").fetchall()==[("f",),("e",)]
+
+
 async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
+        await mantenimiento(cliente)
         await ordenes(cliente)
         await limites(cliente)
         await licencias(cliente)

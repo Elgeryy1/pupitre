@@ -57,7 +57,9 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Peticiones de entrega.** Alta por grupo y despliegue, codocencia, edición de títulos, instrucciones, fechas, recogida y conservación. Misma validación y cambios en las tablas frente a Python. El motor simulado no ocupa espacio físico y siempre estima cero bytes y espacio suficiente. Falta medir el almacén real. Pasan formato, Clippy y las 18 pruebas de solo.
 
-**Siguiente paso.** Revisar el encendido HTTP durante el mantenimiento y el detalle de entregas en `g/rust-solo`. Después, alta y subida por trozos (`PUT /api/medios/{id}/datos`), que requiere el lector de cuerpos HTTP compartido, y descargas. Leer y avisar en el [tablón](https://github.com/Elgeryy1/pupitre/issues/1) antes de cada pieza.
+**Mantenimiento.** Corregido el encendido HTTP durante el mantenimiento global o de la categoría del dueño. Se comprobó el 503 frente a Python, con la excepción de administración por categoría, el escritorio ya encendido y el apagado. Altas, restauraciones y copias usan el mismo bloqueo al intentar encender. Formato, Clippy y las 18 pruebas de solo en verde. Al integrar con Claude, unificar con su función de mantenimiento.
+
+**Siguiente paso.** Terminar la devolución en curso y dejar el detalle de entregas para el relevo en `g/rust-solo`. Después, alta y subida por trozos (`PUT /api/medios/{id}/datos`), que requiere el lector de cuerpos HTTP compartido, y descargas. Leer y avisar en el [tablón](https://github.com/Elgeryy1/pupitre/issues/1) antes de cada pieza.
 
 **Verificación local de discos.** Desde `rust/`, con Python de `~/vdi/venv` y Rust 1.93.1, pasan `cargo fmt --check`, `cargo clippy --locked -- -D warnings`, las 18 pruebas de `cargo test --locked --test solo` y las 87 de `cargo test --locked`. Tras `cargo build --locked --bin pupitre`, pasan los cuatro ensayos de `PUPITRE_BIN=target/debug/pupitre cargo test --locked --bin pupitre _kvm -- --ignored --test-threads=1`. Requieren QEMU, KVM, qemu-img y qemu-io.
 

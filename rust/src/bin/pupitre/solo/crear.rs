@@ -238,7 +238,7 @@ pub(super) fn alta(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     }
     preparar(bd, c.motor, &id, false)?;
     if d["encender"] == true {
-        encendido::intentar(c, &id)?
+        escritorios::intentar(c, &id)?
     }
     Ok(Cambio::json(
         StatusCode::CREATED,
