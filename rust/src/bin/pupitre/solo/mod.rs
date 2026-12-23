@@ -321,6 +321,7 @@ impl PortalSolo {
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| tareas::retomar(bd))?;
+        bd.a_la_vez(|bd| manual::preparar(bd, ahora))?;
         bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
         crear::retomar(&mut bd, &mut motor)?;
         discos::retomar(&mut bd, &mut motor, ahora)?;
@@ -373,11 +374,13 @@ impl PortalSolo {
         let cambio = ruta(&metodo, &camino);
         let publica = matches!(
             (&metodo, api),
-            (&Method::GET | &Method::HEAD, "yo" | "acceso/entrada")
-                | (
-                    &Method::POST,
-                    "entrar" | "configurar" | "salir" | "acceso/registro" | "acceso/registro/mirar"
-                )
+            (
+                &Method::GET | &Method::HEAD,
+                "yo" | "acceso/entrada" | "manual/entrada"
+            ) | (
+                &Method::POST,
+                "entrar" | "configurar" | "salir" | "acceso/registro" | "acceso/registro/mirar"
+            )
         );
         let mudanza = metodo == Method::POST
             && matches!(
@@ -398,6 +401,9 @@ impl PortalSolo {
         }
         if !origen(&r) {
             return error(StatusCode::FORBIDDEN, "Origen no permitido.");
+        }
+        if lectura && api == "manual/entrada" {
+            return manual::entrada(&uri);
         }
         if metodo == Method::POST
             && !r

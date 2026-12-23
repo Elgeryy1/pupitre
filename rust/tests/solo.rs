@@ -142,3 +142,8 @@ fn despliegues() -> std::io::Result<()> {
 fn mudanzas_de_cuentas() -> std::io::Result<()> {
     probar("tests/mudanzas.py")
 }
+
+#[test]
+fn manual_y_bienvenida() -> std::io::Result<()> {
+    probar("tests/manual.py")
+}
