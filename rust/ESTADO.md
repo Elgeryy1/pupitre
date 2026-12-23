@@ -4,6 +4,7 @@ La referencia de partida es `a21374949d8f921fbcebc0c24b6c4bf640ce35c0`. La insta
 
 | Pieza | Commit de Python | Pruebas que pasa en Ubuntu (WSL) | Qué falta |
 |---|---|---|---|
+| Cliente VNC | `a213749` | 5 pruebas con pares de sockets, comparación de órdenes con Python y 50 millones de bytes comprimidos con límite de salida | Conectar a visores y probar sonido y texto en una máquina |
 | Filtro RFB | `a213749` | 5 pruebas de clase y examen, 512 comparaciones con Python, fragmentación y límite de teclas | Conectar al WebSocket del portal y probar en clase |
 | Conmutador | `a213749` | 5 unitarias y comparación de procesos con 1.684 tramas UDP, incluidas tramas rotas | Integración al traducir redes y prueba real de recursos, caída y recuperación |
 
