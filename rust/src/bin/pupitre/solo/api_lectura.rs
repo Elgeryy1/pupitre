@@ -20,16 +20,31 @@ impl Permiso {
             _ => None,
         }
     }
+
+    pub(super) fn nombre(self) -> &'static str {
+        match self {
+            Self::Lectura => "lectura",
+            Self::Asistente => "asistente",
+            Self::Todo => "todo",
+        }
+    }
 }
 
 pub(super) struct Portador {
     pub(super) persona: Persona,
     pub(super) permiso: Permiso,
+    pub(super) llave_id: i64,
+    pub(super) llave_nombre: String,
+    pub(super) llave_final: String,
     cambiar: i64,
     condiciones: i64,
 }
 
 impl Portador {
+    pub(super) fn etiqueta(&self) -> String {
+        format!("{} (…{})", self.llave_nombre, self.llave_final)
+    }
+
     pub(super) fn pendiente(&self, bd: &Connection) -> Result<bool, Error> {
         if self.persona.rol == Rol::Admin {
             return Ok(false);
@@ -64,9 +79,19 @@ pub(super) fn resolver(
         return Ok(None);
     }
     let huella = sesion::sha256(&format!("api:{ficha}"));
-    let Some((id, permiso, persona, rol, categoria, cambiar, condiciones)) = bd
+    let Some((
+        id,
+        llave_nombre,
+        llave_final,
+        permiso,
+        persona,
+        rol,
+        categoria,
+        cambiar,
+        condiciones,
+    )) = bd
         .query_row(
-            "SELECT k.id,k.permiso,p.id,p.rol,p.categoria,p.cambiar,p.condiciones
+            "SELECT k.id,k.nombre,k.final,k.permiso,p.id,p.rol,p.categoria,p.cambiar,p.condiciones
              FROM claves_api k JOIN personas p ON p.id=k.persona
              WHERE k.huella=? AND k.caduca>? AND p.activa=1
              AND p.rol IN ('docente','gestor','admin')",
@@ -75,11 +100,13 @@ pub(super) fn resolver(
                 Ok((
                     r.get::<_, i64>(0)?,
                     r.get::<_, String>(1)?,
-                    r.get(2)?,
+                    r.get::<_, String>(2)?,
                     r.get::<_, String>(3)?,
                     r.get(4)?,
-                    r.get(5)?,
+                    r.get::<_, String>(5)?,
                     r.get(6)?,
+                    r.get(7)?,
+                    r.get(8)?,
                 ))
             },
         )
@@ -102,6 +129,9 @@ pub(super) fn resolver(
     Ok(Some(Portador {
         persona,
         permiso,
+        llave_id: id,
+        llave_nombre,
+        llave_final,
         cambiar,
         condiciones,
     }))
@@ -268,10 +298,18 @@ impl PortalSolo {
         );
         let minimo = match (consulta.as_ref(), camino.as_slice()) {
             (Some(Consulta::Tarea(_)), _)
-            | (_, ["estado"] | ["acceso", "rutas" | "openapi.json"] | ["discos", _])
+            | (
+                _,
+                ["estado"]
+                | ["acceso", "rutas" | "openapi.json"]
+                | ["discos", _]
+                | ["asistente"]
+                | ["escritorios", _, "captura"],
+            )
             | (_, ["escritorios", _, "miniatura"] | ["plantillas", _, "detalle"]) => {
                 Permiso::Lectura
             }
+            (_, ["asistente", "peticiones", _]) => Permiso::Asistente,
             (_, ["entradas", id]) if *id != "companeros" => Permiso::Lectura,
             _ => Permiso::Todo,
         };
@@ -282,6 +320,7 @@ impl PortalSolo {
             | ["entradas", _, "puertos"]
             | ["entradas", "clase", _]
             | ["escritorios", _, "miniatura"]
+            | ["escritorios", _, "captura"]
             | ["discos", _]
             | ["plantillas", _, "detalle"]
             | ["medios", _]
@@ -289,7 +328,10 @@ impl PortalSolo {
             | ["visores", _]
             | ["windows", _]
             | ["version"]
-            | ["cuidado"] => ruta(metodo, &camino),
+            | ["cuidado"]
+            | ["asistente"]
+            | ["asistente", "pupitre_mcp.py"]
+            | ["asistente", "peticiones", _] => ruta(metodo, &camino),
             _ => None,
         };
         let (rol, personal) = if let Some(q) = consulta.as_ref() {
@@ -310,7 +352,7 @@ impl PortalSolo {
         let p = &k.persona;
         if camino == ["estado"] {
             let (bd, partes) = estado.partes(copiando)?;
-            let datos = estado_portal::ver(&bd, p, partes)?;
+            let datos = estado_portal::ver(&bd, p, false, true, partes)?;
             return Ok(sesion::json_respuesta(StatusCode::OK, datos));
         }
         let Estado {
@@ -319,6 +361,7 @@ impl PortalSolo {
             aula,
             equipos,
             cuidado,
+            asistente,
             ..
         } = &mut *estado;
         let bd = bd.0.transaction()?;
@@ -331,14 +374,27 @@ impl PortalSolo {
             }
             return sesion::consultar_persona(&bd, p, k.pendiente(&bd)?, ahora, q);
         }
-        if camino == ["cuidado"] {
-            let ficha = cuidado::ficha_cuidado(&bd, ahora, cuidado.marcha.as_ref())?;
-            return Ok(sesion::json_respuesta(StatusCode::OK, ficha));
-        }
-        if let ["acceso", "rutas" | "openapi.json"] = camino.as_slice() {
-            return referencia_api::consultar(&bd, p, camino[1] == "rutas", |permiso| {
-                Permiso::de(permiso).is_some_and(|minimo| k.permiso >= minimo)
-            });
+        match camino.as_slice() {
+            ["cuidado"] => {
+                let ficha = cuidado::ficha_cuidado(&bd, ahora, cuidado.marcha.as_ref())?;
+                return Ok(sesion::json_respuesta(StatusCode::OK, ficha));
+            }
+            ["asistente"] => return asistente::ficha(&bd, p, Some(k)),
+            ["asistente", "pupitre_mcp.py"] => return Ok(asistente::programa()),
+            ["asistente", "peticiones", n] => {
+                return asistente::ver_peticion(&bd, asistente, p, Some(k), n, ahora);
+            }
+            ["escritorios", id, "captura"] => {
+                let res = asistente::captura(&bd, aula, asistente, p, Some(k), id, ahora)?;
+                bd.commit()?;
+                return Ok(res);
+            }
+            ["acceso", "rutas" | "openapi.json"] => {
+                return referencia_api::consultar(&bd, p, camino[1] == "rutas", |permiso| {
+                    Permiso::de(permiso).is_some_and(|minimo| k.permiso >= minimo)
+                });
+            }
+            _ => {}
         }
         let r = cambio.ok_or("Falta la consulta autorizada.")?;
         let mut motor = motor.clone();

@@ -107,7 +107,7 @@ pub(super) struct Cuenta {
     pub(super) persona: Persona,
     cambiar: bool,
     externa: bool,
-    suplente: bool,
+    pub(super) suplente: bool,
     condiciones: i64,
     mudar: f64,
     comprobar_correo: bool,

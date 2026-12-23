@@ -192,7 +192,7 @@ fn anotar_fallo(
     Ok(())
 }
 
-fn preparar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+pub(super) fn preparar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let mut p = match plan(c.bd, c.persona, c.datos)? {
         Ok(p) => p,
         Err(f) => return Ok(f),

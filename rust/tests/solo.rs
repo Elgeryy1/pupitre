@@ -452,3 +452,8 @@ fn windows_y_controladores() -> std::io::Result<()> {
 fn cuidado_del_servidor() -> std::io::Result<()> {
     probar("tests/cuidado_solo.py")
 }
+
+#[test]
+fn asistente_ia() -> std::io::Result<()> {
+    probar("tests/asistente_solo.py")
+}

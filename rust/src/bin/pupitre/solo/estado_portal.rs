@@ -15,6 +15,8 @@ const SISTEMAS: [(&str, &str, &str, i64); 4] = [
 pub(super) fn ver(
     bd: &Connection,
     p: &Persona,
+    suplente: bool,
+    con_llave: bool,
     partes: estado_partes::Partes<'_>,
 ) -> Result<Value, Error> {
     let docente = p.al_menos(Rol::Docente);
@@ -73,10 +75,20 @@ pub(super) fn ver(
             "categorias": m["categorias"].as_array().cloned().unwrap_or_default(),
         });
     }
+    let ahora = entrada::ahora()?;
     partes.aula.estado(bd, p, &mut res)?;
     visores::estado(bd, partes.aula, &mut res)?;
     windows::estado(bd, p, partes.windows, &mut res)?;
-    cuidado::estado(bd, p, entrada::ahora()?, &mut res)?;
+    cuidado::estado(bd, p, ahora, &mut res)?;
+    asistente::estado(
+        bd,
+        p,
+        suplente,
+        con_llave,
+        partes.asistente,
+        ahora,
+        &mut res,
+    )?;
     partes.poner(bd, p, &mut res)?;
     Ok(res)
 }
