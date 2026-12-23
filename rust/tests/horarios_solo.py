@@ -207,10 +207,30 @@ async def examen_y_corte(cliente):
         assert len(leer("SELECT 1 FROM registro WHERE quien='horario'"))==1
 
 
+async def inactivas(cliente):
+    """Lo de una cuenta desactivada se para solo. Lo demás sigue, y lo de una baja lo lleva la baja."""
+    motor=Motor()
+    def inicio(a):
+        gente(a)
+        for i,dueno,estado in (("i",4,"listo"),("j",4,"arrancando"),("k",4,"apagado"),("d",3,"listo"),("b",2,"error")):
+            escritorio(a,i,dueno)
+            a.hacer("UPDATE escritorios SET estado=? WHERE id=?",estado,i)
+            motor.nuevo("vdi-"+i,"vdi-base")
+            if estado in ("listo","arrancando"):
+                motor.vivos.add(i)
+        a.hacer("UPDATE personas SET activa=0 WHERE id IN(2,4)")
+    async with portales(inicio,motor) as (a,_,datos,_):
+        async with rust(datos):
+            await asyncio.sleep(8)
+        with closing(sqlite3.connect(datos/"portal.db")) as db:
+            comparar(a,db,ESTADOS)
+            assert dict(f[:2] for f in db.execute(ESTADOS))==dict(i="apagado",j="apagado",k="apagado",d="listo",b="error"),db.execute(ESTADOS).fetchall()
+
+
 async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
         await http(cliente)
-        await asyncio.gather(a_su_hora(cliente),fin_de_reservas(cliente),examen_y_corte(cliente))
+        await asyncio.gather(a_su_hora(cliente),fin_de_reservas(cliente),examen_y_corte(cliente),inactivas(cliente))
 
 
 asyncio.run(principal())

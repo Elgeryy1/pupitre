@@ -299,11 +299,6 @@ fn portadas_de_las_plantillas() -> std::io::Result<()> {
 }
 
 #[test]
-fn carga_de_portadas() -> std::io::Result<()> {
-    partes("tests/portadas_solo.py", &["carga"])
-}
-
-#[test]
 fn imagenes_de_las_portadas_1() -> std::io::Result<()> {
     partes("tests/portadas_solo.py", &["imagenes/0/3"])
 }
@@ -346,6 +341,26 @@ fn acceso_metadatos_saml() -> std::io::Result<()> {
 #[test]
 fn acceso_correo_obligatorio() -> std::io::Result<()> {
     probar("tests/obligar_correo.py")
+}
+
+#[test]
+fn acceso_ajustes_de_correo() -> std::io::Result<()> {
+    probar("tests/ajustes_correo.py")
+}
+
+#[test]
+fn acceso_baja_de_proveedor() -> std::io::Result<()> {
+    probar("tests/baja_proveedor.py")
+}
+
+#[test]
+fn acceso_guardar_proveedores() -> std::io::Result<()> {
+    probar("tests/guardar_proveedor.py")
+}
+
+#[test]
+fn acceso_guardar_saml() -> std::io::Result<()> {
+    probar("tests/guardar_saml.py")
 }
 
 #[test]

@@ -222,6 +222,31 @@ pub(super) fn limpiar(bd: &Connection, ahora: f64) -> Result<(), Error> {
         .map_err(|_| "No se han podido limpiar los horarios.".into())
 }
 
+/// Para lo que tenga en marcha una cuenta desactivada. De las bajas se ocupa `bajas`.
+fn parar_inactivas(Estado { bd, motor, .. }: &mut Estado) -> Result<(), Error> {
+    let l = bd
+        .0
+        .prepare(
+            "SELECT e.id FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE p.activa=0 AND e.estado IN('listo','arrancando')
+            AND NOT EXISTS(SELECT 1 FROM bajas WHERE tipo='persona' AND clave=CAST(p.id AS TEXT))",
+        )?
+        .query_map([], |f| f.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    if l.is_empty() {
+        return Ok(());
+    }
+    let ahora = segundos()?;
+    let mut copia = motor.clone();
+    bd.a_la_vez(|bd| {
+        let motor = &mut copia;
+        let mut s = Reloj { bd, motor, ahora };
+        l.iter()
+            .try_for_each(|id| s.hacer(id, Orden::Apagar).map(|_| ()))
+    })?;
+    *motor = copia;
+    Ok(())
+}
+
 impl PortalSolo {
     pub(crate) fn vigilar_reloj(self: &Arc<Self>) {
         let portal = Arc::downgrade(self);
@@ -231,7 +256,7 @@ impl PortalSolo {
                 let Some(p) = portal.upgrade() else { break };
                 let hecho = tokio::task::spawn_blocking(move || {
                     let mut estado = p.estado()?;
-                    let hecho = turno(&mut estado);
+                    let hecho = turno(&mut estado).and(parar_inactivas(&mut estado));
                     servidor::pasar(&mut estado.bd);
                     hecho
                 })
