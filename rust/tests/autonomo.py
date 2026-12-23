@@ -187,7 +187,7 @@ class Autonomo(Base):
         self.assertEqual(len(atendidas["asistente"]), 8)
         self.assertEqual(len(atendidas["moodle"]), 27)
         self.assertEqual(len(atendidas["practicas"]), 30)
-        self.assertEqual(sum(map(len, atendidas.values())), 329)
+        self.assertEqual(sum(map(len, atendidas.values())), 343)
         self.assertEqual(pendientes["entradas"], [])
 
 

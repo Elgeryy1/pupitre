@@ -112,6 +112,10 @@ pub trait Motor {
         self.apagar(uuid)
     }
     fn reiniciar(&mut self, uuid: &str, forzar: bool) -> Result<(), Error>;
+    /// Deja sin cable las tarjetas de esos tipos (`network`, `udp`) y lo devuelve a las demás. Quien no pueda hacerlo tiene que decirlo.
+    fn desenchufar(&mut self, _uuid: &str, _fuera: &[&str]) -> Result<(), Error> {
+        Err("Este motor no puede cortar la red.".into())
+    }
     /// Falla si no se puede saber. Un fallo nunca significa que estén paradas.
     fn en_marcha(&self) -> Result<BTreeSet<String>, Error>;
     /// La pantalla en pequeño, en JPEG. `None` si está parada o no hay imagen. Puede tardar: se llama sin retener el portal.
@@ -270,6 +274,10 @@ impl Simulado {
     }
 }
 impl Motor for Simulado {
+    /// No tiene cables.
+    fn desenchufar(&mut self, _uuid: &str, _fuera: &[&str]) -> Result<(), Error> {
+        Ok(())
+    }
     fn inventario(&self) -> Result<BTreeMap<String, Disco>, Error> {
         self.bases
             .iter()

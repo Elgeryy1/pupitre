@@ -148,6 +148,9 @@ impl Pantalla {
     pub fn imagen(&self) -> &Imagen {
         &self.imagen
     }
+    pub fn copia(&self) -> Arc<Imagen> {
+        self.imagen.clone()
+    }
 
     pub async fn pedir(&mut self, parcial: bool) -> io::Result<()> {
         let mut pide = vec![3, u8::from(parcial), 0, 0, 0, 0];
