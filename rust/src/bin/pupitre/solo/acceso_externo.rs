@@ -65,9 +65,44 @@ struct Ida {
 }
 
 struct Vuelve {
-    persona: Option<i64>,
+    persona: Option<Vincula>,
     datos: Value,
     p: Result<Preparado, Respuesta>,
+}
+
+/// Quien vincula, con la contraseña que tenía al gastar la ficha. Si cambia antes de acabar, ya no se vincula:
+/// el disparador que anula las fichas no alcanza a una gastada.
+struct Vincula {
+    persona: i64,
+    clave: String,
+}
+
+impl Vincula {
+    fn de(bd: &Connection, persona: Option<i64>) -> Result<Option<Self>, Error> {
+        let Some(persona) = persona else {
+            return Ok(None);
+        };
+        let clave = bd.query_row("SELECT clave FROM personas WHERE id=?", [persona], |f| {
+            f.get(0)
+        })?;
+        Ok(Some(Self { persona, clave }))
+    }
+
+    /// Por qué no puede seguir, si no puede.
+    fn impide(&self, bd: &Connection) -> Result<Option<&'static str>, Error> {
+        let fila = bd
+            .query_row(
+                "SELECT activa,clave FROM personas WHERE id=?",
+                [self.persona],
+                |f| Ok((f.get(0)?, f.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        Ok(match fila {
+            Some((true, clave)) if clave == self.clave => None,
+            Some((true, _)) => Some("caducado"),
+            _ => Some("inactiva"),
+        })
+    }
 }
 
 fn entrada_con(motivo: &str) -> Result<Respuesta, Error> {
@@ -144,6 +179,7 @@ fn vuelve(
     let Some(v) = Externo::activo(bd, suyo)? else {
         return Ok(None);
     };
+    let persona = Vincula::de(bd, persona)?;
     let p = preparar(bd, v)?;
     Ok(Some(Vuelve { persona, datos, p }))
 }
@@ -275,7 +311,7 @@ impl PortalSolo {
             let v = Externo::activo(bd, id)?.filter(|v| v.proveedor.tipo == "saml");
             Ok(match (f, v) {
                 (Some((persona, datos)), Some(v)) if datos["prov"] == v.id.as_str() => {
-                    Some((persona, datos, preparar(bd, v)?))
+                    Some((Vincula::de(bd, persona)?, datos, preparar(bd, v)?))
                 }
                 _ => None,
             })
@@ -299,7 +335,11 @@ impl PortalSolo {
             if !p.v.sigue(bd)? {
                 return entrada_con("proveedor");
             }
+            if let Some(motivo) = persona.as_ref().map_or(Ok(None), |p| p.impide(bd))? {
+                return entrada_con(motivo);
+            }
             let ficha = azar();
+            let persona = persona.as_ref().map(|p| p.persona);
             nueva(bd, "llegada", &datos, 120., persona, &ficha)?;
             salta(&format!("/api/acceso/fin?f={ficha}"))
         })
@@ -327,7 +367,7 @@ impl PortalSolo {
     fn llegada(
         &self,
         v: &Externo,
-        persona: Option<i64>,
+        persona: Option<Vincula>,
         ident: Result<Value, Respuesta>,
         r: &Llega,
     ) -> Result<Respuesta, Error> {
@@ -342,15 +382,10 @@ impl PortalSolo {
             }
             let t = segundos()?;
             if let Some(persona) = persona {
-                let activa = bd
-                    .query_row("SELECT activa FROM personas WHERE id=?", [persona], |f| {
-                        f.get::<_, bool>(0)
-                    })
-                    .optional()?;
-                if activa != Some(true) {
-                    return entrada_con("inactiva");
+                if let Some(motivo) = persona.impide(bd)? {
+                    return entrada_con(motivo);
                 }
-                return match enlazar(bd, v, &ident, persona, t)? {
+                return match enlazar(bd, v, &ident, persona.persona, t)? {
                     None => salta("/#vinculada"),
                     Some(r) => fallida(v, &r),
                 };
@@ -526,22 +561,24 @@ impl PortalSolo {
             });
         }
         let marca = format!("vincular:{}", yo.p.id);
-        let secreto = {
-            let e = self.estado()?;
-            frenar(&e.freno, &[&marca])?;
-            configuracion_acceso::secreto(&e.bd.0, &v.id)?
-        };
         let texto = |k: &str| d[k].as_str().unwrap_or_default();
-        let ident = self
-            .preguntar_ldap(
-                &v,
-                secreto.as_deref(),
-                texto("usuario").trim(),
-                texto("clave_externa"),
-            )?
-            .map_err(aviso)?;
+        let ident = {
+            let _turno = self.turno_directorio()?;
+            // Con el turno ya cogido: quien esperaba cuenta los fallos de los de delante.
+            let secreto = {
+                let e = self.estado()?;
+                frenar(&e.freno, &[&marca])?;
+                configuracion_acceso::secreto(&e.bd.0, &v.id)?
+            };
+            let (usuario, clave) = (texto("usuario").trim(), texto("clave_externa"));
+            let ident =
+                ldap_leer::autenticar(&v.cfg, secreto.as_deref(), usuario, clave).map_err(aviso)?;
+            if ident.is_none() {
+                self.estado()?.freno.fallo(&[&marca]);
+            }
+            ident
+        };
         let Some(ident) = ident else {
-            self.estado()?.freno.fallo(&[&marca]);
             return no(
                 StatusCode::FORBIDDEN,
                 "El usuario o la contraseña de esa cuenta no son correctos.",
@@ -557,6 +594,10 @@ impl PortalSolo {
     }
 
     /// Espera turno sin la base: pocas consultas a la vez para no ahogar al directorio.
+    fn turno_directorio(&self) -> Result<tokio::sync::SemaphorePermit<'_>, Error> {
+        Ok(tokio::runtime::Handle::current().block_on(self.turno_ldap.acquire())?)
+    }
+
     fn preguntar_ldap(
         &self,
         v: &Externo,
@@ -564,7 +605,7 @@ impl PortalSolo {
         usuario: &str,
         clave: &str,
     ) -> Result<Result<Option<Value>, Respuesta>, Error> {
-        let _turno = tokio::runtime::Handle::current().block_on(self.turno_ldap.acquire())?;
+        let _turno = self.turno_directorio()?;
         Ok(ldap_leer::autenticar(&v.cfg, secreto, usuario, clave))
     }
 

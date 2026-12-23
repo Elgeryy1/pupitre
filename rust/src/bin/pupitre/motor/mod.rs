@@ -1,6 +1,6 @@
 //! Diagnóstico local. Nunca se usa la conexión predeterminada del equipo.
 mod agente;
-mod almacen;
+pub(crate) mod almacen;
 mod firmware;
 mod kvm;
 mod libvirt;

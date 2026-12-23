@@ -6,7 +6,7 @@ pub(crate) use acceso::{entrada, hay_correo, puede as puede_inscribir, vigente};
 mod clase;
 pub(crate) use clase::{GOBIERNA, gobierna, gobierna_como, horarios_de};
 mod cuotas;
-mod entregas;
+pub(crate) mod entregas;
 pub(crate) use entregas::{fin as fin_entrega, gente as gente_entrega, ve as ve_entrega};
 mod historial;
 mod personas;

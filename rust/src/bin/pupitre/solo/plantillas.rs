@@ -233,10 +233,15 @@ fn usos(c: &mut Contexto<'_>, t: &Value, nombre: &str, detalle: bool) -> Result<
             .prepare("SELECT nombre FROM plantillas WHERE volumen=? AND id<>? AND estado='lista'")?
             .query_map(params![t["volumen"].as_str(), id], |r| r.get(0))?
             .collect::<rusqlite::Result<Vec<String>>>()?;
+        let discos = c.motor.inventario()?;
+        let medida = t["volumen"]
+            .as_str()
+            .and_then(|v| discos.get(v))
+            .map(|d| &d.medida);
         return Ok(Cambio::json(
             StatusCode::OK,
             json!({"compartido":permisos::compartido_con(c.bd,"plantilla",id)?,"escritorios":visibles,
-            "otros":otros,"papelera":tirados,"despliegues":lista,"despliegues_otros":ajenos,"iguales":iguales,"ocupado":0,"capacidad":0,
+            "otros":otros,"papelera":tirados,"despliegues":lista,"despliegues_otros":ajenos,"iguales":iguales,"ocupado":medida.map_or(0,|m|m.ocupado),"capacidad":medida.map_or(0,|m|m.capacidad),
             "dueno_nombre":t["dueno_nombre"],"horas":papelera::horas(c.bd,categoria)?}),
             None,
         ));
@@ -332,6 +337,12 @@ fn duplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
                 return Ok(f);
             }
         }
+    }
+    if espacio::lleno(c.motor)? {
+        return Ok(Cambio::fallo(
+            StatusCode::INSUFFICIENT_STORAGE,
+            espacio::LLENO,
+        ));
     }
     let nueva = crear::clave();
     bd.execute(
@@ -442,6 +453,10 @@ fn publicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let t = campo(&x, "id");
     if !gobierna(bd, c.persona, &t, x["dueno"].as_i64())? {
         return Ok(sin_plantilla());
+    }
+    // La versión nueva es un disco completo.
+    if !espacio::cabe(c.motor, &campo(&x, "volumen"), true)? {
+        return Ok(conflicto(espacio::NO_QUEDA));
     }
     if let Some(f) = escritorios::ocupado(&e.estado) {
         return Ok(f);

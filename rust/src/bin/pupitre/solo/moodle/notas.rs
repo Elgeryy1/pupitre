@@ -402,7 +402,7 @@ impl PortalSolo {
                     if primera {
                         copia.repasar_guardados()?;
                     }
-                    copia.guardar_entregas()
+                    copia.guardar_de_moodle()
                 });
                 if !matches!(r.await, Ok(Ok(()))) {
                     eprintln!("No se han podido guardar las máquinas entregadas.");

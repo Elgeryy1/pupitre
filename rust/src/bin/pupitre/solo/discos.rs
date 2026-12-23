@@ -14,13 +14,23 @@ pub(super) fn clave() -> String {
 fn ver(c: &Contexto<'_>, id: &str, estado: &str) -> Result<Cambio, Error> {
     let puntos = filas(
         c.bd,
-        "SELECT id,nombre,creado,tipo,caduca,0 ocupado,(?1 OR quien IS NULL OR quien=?2) mio FROM puntos WHERE escritorio=?3 ORDER BY creado DESC",
+        "SELECT id,nombre,creado,tipo,caduca,volumen,(?1 OR quien IS NULL OR quien=?2) mio FROM puntos WHERE escritorio=?3 ORDER BY creado DESC",
         params![c.persona.rol != Rol::Alumno, c.persona.id, id],
     )?;
+    let discos = c.motor.inventario()?;
+    let mide = |v: Option<Value>| {
+        let disco = v
+            .as_ref()
+            .and_then(Value::as_str)
+            .and_then(|v| discos.get(v));
+        disco.map_or(0, |d| d.medida.ocupado)
+    };
     let puntos: Vec<_> = puntos
         .into_iter()
         .map(|mut p| {
             p["mio"] = json!(p["mio"] == 1);
+            let volumen = p.as_object_mut().and_then(|p| p.remove("volumen"));
+            p["ocupado"] = json!(mide(volumen));
             p
         })
         .collect();
@@ -37,6 +47,44 @@ fn ver(c: &Contexto<'_>, id: &str, estado: &str) -> Result<Cambio, Error> {
         "auto_general":aj["auto"].as_str().unwrap_or(""),"disco_maximo":sesion::ajuste(c.bd,"disco_maximo")?.as_u64().unwrap_or(200)}),
         None,
     ))
+}
+
+/// Discos que se copian o se leen sin retener el portal: la limpieza no los toca.
+#[derive(Clone, Default)]
+pub(super) struct EnObra(Arc<Mutex<std::collections::BTreeMap<String, usize>>>);
+/// Al soltarse, los discos dejan de estar en obra.
+pub(super) struct Reserva(EnObra, Vec<String>);
+impl EnObra {
+    fn lista(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<String, usize>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+    pub(super) fn reservar(&self, discos: impl IntoIterator<Item = String>) -> Reserva {
+        let discos = discos.into_iter().collect::<Vec<_>>();
+        let mut l = self.lista();
+        for d in &discos {
+            *l.entry(d.clone()).or_default() += 1;
+        }
+        drop(l);
+        Reserva(self.clone(), discos)
+    }
+    pub(super) fn tiene(&self, disco: &str) -> bool {
+        self.lista().contains_key(disco)
+    }
+}
+impl Drop for Reserva {
+    fn drop(&mut self) {
+        let mut l = self.0.lista();
+        for d in &self.1 {
+            if let Some(n) = l.get_mut(d) {
+                *n -= 1;
+                if *n == 0 {
+                    l.remove(d);
+                }
+            }
+        }
+    }
 }
 
 pub(super) fn parar(
@@ -291,6 +339,13 @@ pub(super) fn gestionar(
                     "Ya hay {max} puntos guardados. Borra uno antes."
                 )));
             }
+            let actual: String =
+                bd.query_row("SELECT volumen FROM escritorios WHERE id=?", [id], |r| {
+                    r.get(0)
+                })?;
+            if !espacio::cabe(c.motor, &actual, false)? {
+                return Ok(conflicto(espacio::NO_QUEDA));
+            }
             let mensaje = format!("Guarda el punto «{titulo}» de «{nombre}» de {usuario}");
             let punto = Nuevo {
                 id: clave(),
@@ -339,6 +394,9 @@ pub(super) fn gestionar(
             }
             if let Some(f) = escritorios::ocupado(estado) {
                 return Ok(f);
+            }
+            if !espacio::cabe(c.motor, &p.volumen, false)? {
+                return Ok(conflicto(espacio::NO_QUEDA));
             }
             let mensaje = format!("Devuelve «{nombre}» de {usuario} al punto «{}»", p.nombre);
             if c.motor.tarda() {
@@ -435,7 +493,8 @@ pub(super) fn revisar(bd: &mut Escritor, m: &mut Central, ahora: f64) -> Result<
         let id=t.query_row("SELECT id FROM (SELECT e.id,e.tocado,coalesce(e.puntos_auto,?1) cada,coalesce((SELECT max(creado) FROM puntos WHERE escritorio=e.id AND tipo<>'red'),0) ultimo
             FROM escritorios e WHERE estado='apagado' AND tocado IS NOT NULL AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=e.id AND fase<>'hecho'))
             WHERE tocado>ultimo AND ?2-ultimo>CASE cada WHEN 'dia' THEN 72000 WHEN 'semana' THEN 561600 END ORDER BY tocado LIMIT 1",params![auto,ahora],|r|r.get::<_,String>(0)).optional()?;
-        if let Some(id)=id{
+        // Sin sitio, ya se guardará.
+        if let Some(id)=id.filter(|_|!espacio::lleno(&copia).unwrap_or(true)){
             let punto=Nuevo{id:clave(),nombre:"Automático".into(),quien:None,tipo:"auto"};
             if copia.tarda(){
                 t.execute("UPDATE escritorios SET estado='copiando',aviso='' WHERE id=?",[&id])?;
@@ -506,6 +565,9 @@ fn ampliar(
             "El disco ya tiene {} GB. Solo se puede hacer más grande.",
             actual / motor::GIB
         )));
+    }
+    if espacio::lleno(c.motor)? {
+        return Ok(conflicto("No queda sitio en el servidor."));
     }
     let p = Persona {
         id: dueno,

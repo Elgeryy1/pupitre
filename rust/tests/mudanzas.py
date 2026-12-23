@@ -160,7 +160,7 @@ def lleno(a):
     poner(a,"practicas",id="pra",autor=vieja)
     poner(a,"maquinas_entregadas",id="q2v",pedida="q2",persona=vieja,devuelta=1.0,borrada=1.0)
     poner(a,"examen_puestos",examen="xv",escritorio="m1",persona=vieja,fase="hecho")
-    poner(a,"examen_videos",examen="xv",escritorio="m1",persona=vieja,archivo="a",cerrado=1)
+    poner(a,"examen_videos",examen="xv",escritorio="m1",persona=vieja,archivo="a",cerrado=1,hasta=time.time())  # reciente: la limpieza de grabaciones no se la lleva a mitad
 
 
 async def codigos(cliente):

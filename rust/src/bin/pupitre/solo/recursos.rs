@@ -493,7 +493,8 @@ fn destino(c: &Contexto<'_>, r: &Recurso) -> Res<(bool, String, i64)> {
         let Some((dueno, ram)) = e else {
             return falta("Ese escritorio no existe.");
         };
-        if !c.persona.alcanza(bd, dueno)? {
+        // Ni en la papelera ni oculto por su despliegue. Python solo mira el alcance.
+        if !c.persona.alcanza(bd, dueno)? || !fichas_entradas::visible(c, objeto)? {
             return falta("Ese escritorio no existe.");
         }
         if !memoria

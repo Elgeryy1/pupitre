@@ -156,9 +156,13 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Err
             }
         }
     }
+    if espacio::lleno(c.motor)? {
+        return Ok(Some(espacio::LLENO.into()));
+    }
     if let Some(f) = reservas::permitir(c, id, p.id, ram, max)? {
         return Ok(Some(f));
     }
+    crear::entregas::vigilar::vencer(bd, c.ahora)?;
     if let Some(titulo)=bd.query_row("SELECT q.titulo FROM maquinas_turno t JOIN maquinas_pedidas q ON q.id=t.pedida WHERE t.escritorio=? AND t.aviso=''",[id],|r|r.get::<_,String>(0)).optional()?{
         return Ok(Some(format!("Se está guardando para la entrega «{titulo}». Podrás iniciarlo en un momento.")))
     }
@@ -173,6 +177,14 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Err
     Ok(None)
 }
 
+/// El código con el que se niega.
+pub(super) fn codigo(motivo: &str) -> StatusCode {
+    if motivo == espacio::LLENO {
+        StatusCode::INSUFFICIENT_STORAGE
+    } else {
+        StatusCode::CONFLICT
+    }
+}
 pub(super) fn iniciar(c: &mut Contexto<'_>, id: &str) -> Result<Option<String>, Error> {
     if let Some(m) = permitir(c, id)? {
         return Ok(Some(m));

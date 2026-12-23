@@ -218,6 +218,11 @@ impl Aula {
         Ok(suyas.map(|c| c.visor).collect())
     }
 
+    /// Total de pantallas abiertas en todo el portal.
+    pub(super) fn pantallas_abiertas(&self) -> Result<usize, Error> {
+        Ok(self.abiertas.lista()?.len())
+    }
+
     /// Las filas de asistencia de quienes siguen dentro.
     pub(super) fn conexiones(&self) -> Result<Vec<i64>, Error> {
         let l = self.abiertas.lista()?;

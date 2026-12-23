@@ -158,7 +158,7 @@ fn limpieza_de_restos() -> Result<(), Error> {
     let t = tempfile::tempdir()?;
     let p = portal_de_prueba(
         t.path(),
-        "INSERT INTO sobrantes VALUES('vdi-suelto'),('vdi-usado');
+        "INSERT INTO sobrantes VALUES('vdi-suelto'),('vdi-usado'),('vdi-copia');
         INSERT INTO tpm_sobrantes VALUES('u1');
         UPDATE escritorios SET disco2='vdi-usado';
         INSERT INTO plantillas(id,nombre,volumen,estado,creado,portada) VALUES('conportada','P','vdi-p','lista',0,7);
@@ -176,6 +176,7 @@ fn limpieza_de_restos() -> Result<(), Error> {
     e.equipos.escribiendo.insert("activo".into());
     let Estado { bd, equipos, .. } = &mut *e;
     bd.a_la_vez(|bd| subida::olvidadas(bd, equipos, 1000.5 + 48. * 3600.))?;
+    let obra = e.en_obra.reservar(["vdi-copia".to_owned()]);
     limpiar(e)?;
     let lista = |sql: &str| -> Result<Vec<String>, Error> {
         Ok(e.bd
@@ -188,11 +189,9 @@ fn limpieza_de_restos() -> Result<(), Error> {
         lista("SELECT id FROM medios ORDER BY id")?,
         ["activo", "nuevo"]
     );
-    // «nuevo» no es nuestro y «vdi-usado» aún lo tiene un escritorio.
-    assert_eq!(
-        lista("SELECT volumen FROM sobrantes ORDER BY 1")?,
-        ["nuevo", "vdi-usado"]
-    );
+    // «nuevo» no es nuestro, «vdi-usado» aún lo tiene un escritorio y «vdi-copia» se está escribiendo.
+    let sobran = "SELECT volumen FROM sobrantes ORDER BY 1";
+    assert_eq!(lista(sobran)?, ["nuevo", "vdi-copia", "vdi-usado"]);
     assert!(lista("SELECT uuid FROM tpm_sobrantes")?.is_empty());
     assert!(!e.motor.existe_disco("vdi-suelto")? && !e.motor.existe_disco("vdi-viejo")?);
     // La carpeta «.provisionales» es de las portadas de las plantillas.
@@ -201,5 +200,15 @@ fn limpieza_de_restos() -> Result<(), Error> {
         .map(|f| f.map(|f| f.file_name()))
         .collect::<Result<BTreeSet<_>, _>>()?;
     assert!(quedan.iter().eq(["conportada.jpg", "e.jpg"]));
+    drop(obra);
+    limpiar(e)?;
+    assert_eq!(
+        e.bd.0.query_row(
+            "SELECT count(*) FROM sobrantes WHERE volumen='vdi-copia'",
+            [],
+            |f| f.get::<_, i64>(0)
+        )?,
+        0
+    );
     Ok(())
 }

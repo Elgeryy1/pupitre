@@ -120,6 +120,12 @@ class Conexion:
             self.escribe.write(dato)
 
 
+def sin_mando(rol):
+    """Con una clave de API no se crea ni se asciende a quien manda: una robada daría una cuenta que sigue ahí al retirarla."""
+    if permisos.al_menos({"rol": rol}, "gestor"):
+        raise Problema("Con una clave de API solo se crean cuentas de alumnado y docentes.", 403)
+
+
 class Portal:
     def __init__(self, datos, servicio):
         self.datos, self.s, self.a, self.m, self.tls = datos, servicio, servicio.a, servicio.m, None
@@ -446,8 +452,8 @@ class Portal:
         d, yo = await cuerpo(r), r[PERSONA]
         if d.get("rol") not in permisos.ROLES or yo["rol"] != "admin" and permisos.nivel(d["rol"]) >= permisos.nivel(yo["rol"]):
             raise Problema("No puedes crear ese tipo de cuenta.", 403)
-        if r[API] and permisos.al_menos({"rol": d["rol"]}, "gestor"):
-            raise Problema("Con una clave de API solo se crean cuentas de alumnado y docentes.", 403)
+        if r[API]:
+            sin_mando(d["rol"])
         categoria = d.get("categoria") or yo["categoria"] if yo["rol"] == "admin" else yo["categoria"]
         if not isinstance(categoria, str) or not self.a.uno("SELECT 1 FROM categorias WHERE id=?", categoria):
             raise Problema("Revisa el tipo de cuenta y la categoría.")

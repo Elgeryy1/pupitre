@@ -304,6 +304,12 @@ pub(super) fn poner(
     )? {
         return Ok(Err(f));
     }
+    if espacio::lleno(c.motor)? {
+        return Ok(Err(Cambio::fallo(
+            StatusCode::INSUFFICIENT_STORAGE,
+            espacio::LLENO,
+        )));
+    }
     if p.id != c.persona.id && sesion::permiso(c.bd, c.huella)? == Some(sesion::Permiso::Asistente)
     {
         return Ok(Err(Cambio::fallo(

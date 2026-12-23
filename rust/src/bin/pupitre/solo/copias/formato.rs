@@ -15,9 +15,9 @@ use std::{
 const TROZO: usize = 1 << 20;
 
 /// Lo que se avisa mientras dura un trabajo, y cuándo hay que dejarlo.
-pub(super) struct Marcha<'a> {
-    pub(super) corte: &'a AtomicBool,
-    pub(super) sigue: &'a (dyn Fn(u64) + Sync),
+pub(crate) struct Marcha<'a> {
+    pub(crate) corte: &'a AtomicBool,
+    pub(crate) sigue: &'a (dyn Fn(u64) + Sync),
 }
 impl Marcha<'_> {
     pub(super) fn cortar(&self) -> Res<()> {
@@ -31,7 +31,7 @@ impl Marcha<'_> {
 fn hexadecimal(h: Sha256) -> String {
     base16ct::lower::encode_string(&h.finalize())
 }
-pub(super) fn crear(ruta: &Path) -> io::Result<File> {
+pub(crate) fn crear(ruta: &Path) -> io::Result<File> {
     OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -64,7 +64,7 @@ pub(super) fn abrir(ruta: &Path) -> io::Result<File> {
 
 // JSON como el de Python
 /// El mismo texto que `json.dumps(v, sort_keys=True, ensure_ascii=ascii)`: de él sale la firma.
-pub(super) fn volcar(v: &Value, ascii: bool) -> String {
+pub(crate) fn volcar(v: &Value, ascii: bool) -> String {
     let mut s = String::new();
     escribir(v, ascii, &mut s);
     s
@@ -129,7 +129,7 @@ fn decimal(n: f64) -> String {
     let signo = if exp < 0 { '-' } else { '+' };
     format!("{cifras}e{signo}{:02}", exp.abs())
 }
-pub(super) fn firma(m: &Value) -> String {
+pub(crate) fn firma(m: &Value) -> String {
     let mut m = m.clone();
     if let Some(o) = m.as_object_mut() {
         o.remove("firma");
@@ -139,12 +139,12 @@ pub(super) fn firma(m: &Value) -> String {
 
 // Archivos comprimidos
 #[derive(Clone, Serialize, Deserialize)]
-pub(super) struct Archivo {
-    pub(super) archivo: String,
+pub(crate) struct Archivo {
+    pub(crate) archivo: String,
     pub(super) bytes: u64,
     pub(super) sha256: String,
-    pub(super) largo: u64,
-    pub(super) sha256_dentro: String,
+    pub(crate) largo: u64,
+    pub(crate) sha256_dentro: String,
 }
 struct Cuenta<W> {
     f: W,
@@ -163,12 +163,12 @@ impl<W: Write> Write for Cuenta<W> {
     }
 }
 /// Comprime en un archivo nuevo y apunta la huella de lo que entra y la de lo que sale.
-pub(super) struct Escribe {
+pub(crate) struct Escribe {
     nombre: String,
     dentro: Cuenta<zstd::stream::write::Encoder<'static, Cuenta<File>>>,
 }
 impl Escribe {
-    pub(super) fn nuevo(carpeta: &Path, nombre: String) -> io::Result<Self> {
+    pub(crate) fn nuevo(carpeta: &Path, nombre: String) -> io::Result<Self> {
         let cuenta = |f| Cuenta {
             f,
             h: Sha256::new(),
@@ -185,7 +185,7 @@ impl Escribe {
             },
         })
     }
-    pub(super) fn cerrar(self) -> io::Result<Archivo> {
+    pub(crate) fn cerrar(self) -> io::Result<Archivo> {
         let fuera = self.dentro.f.finish()?;
         fuera.f.sync_all()?;
         // Se suelta de la memoria para que la comprobación lo lea del disco de verdad.
@@ -208,7 +208,7 @@ impl Write for Escribe {
     }
 }
 /// Contenido descomprimido. El final solo llega si la huella coincide: quien lo use no debe dar nada por bueno hasta agotarlo.
-pub(super) struct Lee<'a> {
+pub(crate) struct Lee<'a> {
     z: zstd::stream::read::Decoder<'static, io::BufReader<File>>,
     ficha: &'a Archivo,
     marcha: &'a Marcha<'a>,
@@ -216,7 +216,7 @@ pub(super) struct Lee<'a> {
     n: u64,
 }
 impl<'a> Lee<'a> {
-    pub(super) fn nuevo(
+    pub(crate) fn nuevo(
         carpeta: &Path,
         ficha: &'a Archivo,
         marcha: &'a Marcha<'a>,
@@ -278,23 +278,23 @@ pub(super) fn sano(carpeta: &Path, ficha: &Archivo, marcha: &Marcha<'_>) -> Res<
 
 // Manifiesto
 #[derive(Clone, Serialize, Deserialize)]
-pub(super) struct Disco {
-    pub(super) volumen: String,
-    pub(super) nombre: String,
+pub(crate) struct Disco {
+    pub(crate) volumen: String,
+    pub(crate) nombre: String,
     pub(super) como: String,
-    pub(super) capacidad: i64,
-    pub(super) base: Option<String>,
+    pub(crate) capacidad: i64,
+    pub(crate) base: Option<String>,
     pub(super) sello: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) congelado: Option<bool>,
     #[serde(flatten)]
-    pub(super) archivo: Archivo,
+    pub(crate) archivo: Archivo,
 }
 #[derive(Clone, Serialize, Deserialize)]
-pub(super) struct Saltado {
+pub(crate) struct Saltado {
     pub(super) volumen: String,
-    pub(super) nombre: String,
-    pub(super) motivo: String,
+    pub(crate) nombre: String,
+    pub(crate) motivo: String,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Escritorio {
@@ -306,19 +306,19 @@ pub(super) struct Escritorio {
     pub(super) volumen: String,
 }
 #[derive(Clone, Serialize, Deserialize)]
-pub(super) struct Manifiesto {
+pub(crate) struct Manifiesto {
     pub(super) formato: i64,
     pub(super) cuando: f64,
     pub(super) quien: String,
-    pub(super) prefijo: String,
-    pub(super) discos: Vec<Disco>,
-    pub(super) saltados: Vec<Saltado>,
+    pub(crate) prefijo: String,
+    pub(crate) discos: Vec<Disco>,
+    pub(crate) saltados: Vec<Saltado>,
     pub(super) escritorios: Vec<Escritorio>,
-    pub(super) base: Archivo,
-    pub(super) datos: Archivo,
+    pub(crate) base: Archivo,
+    pub(crate) datos: Archivo,
 }
 impl Manifiesto {
-    pub(super) fn archivos(&self) -> impl Iterator<Item = &Archivo> {
+    pub(crate) fn archivos(&self) -> impl Iterator<Item = &Archivo> {
         [&self.base, &self.datos]
             .into_iter()
             .chain(self.discos.iter().map(|d| &d.archivo))
@@ -334,7 +334,7 @@ impl Manifiesto {
         f.sync_all()?;
         Ok(())
     }
-    pub(super) fn leer(carpeta: &Path) -> Res<Self> {
+    pub(crate) fn leer(carpeta: &Path) -> Res<Self> {
         Self::entender(carpeta).ok_or_else(|| {
             Fallo::conflicto(format!(
                 "La copia {} está dañada: no se entiende su manifiesto.",
@@ -360,7 +360,7 @@ impl Manifiesto {
         .then_some(m)
     }
 }
-pub(super) fn nombre(ruta: &Path) -> String {
+pub(crate) fn nombre(ruta: &Path) -> String {
     ruta.file_name()
         .unwrap_or_default()
         .to_string_lossy()
@@ -393,7 +393,7 @@ pub(super) fn a_medias(carpeta: &Path, copia: &str) -> PathBuf {
     carpeta.join(format!(".{copia}.a-medias"))
 }
 /// Las copias de una carpeta, primero la última.
-pub(super) fn todas(carpeta: &Path) -> io::Result<Vec<PathBuf>> {
+pub(crate) fn todas(carpeta: &Path) -> io::Result<Vec<PathBuf>> {
     let mut l = Vec::new();
     for x in carpeta.read_dir()? {
         let x = x?;
@@ -406,7 +406,7 @@ pub(super) fn todas(carpeta: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(l)
 }
 /// (lo que hay dentro, lo que se recuperaría al borrarla): lo enlazado con otras copias no se recupera.
-pub(super) fn tamano(carpeta: &Path, m: &Manifiesto) -> (u64, u64) {
+pub(crate) fn tamano(carpeta: &Path, m: &Manifiesto) -> (u64, u64) {
     let (mut total, mut propio) = (0, 0);
     for a in m.archivos() {
         if let Ok(x) = normal(&carpeta.join(&a.archivo)) {
@@ -422,7 +422,7 @@ pub(super) fn entera(carpeta: &Path, m: &Manifiesto) -> bool {
         .all(|a| normal(&carpeta.join(&a.archivo)).is_ok_and(|x| x.len() == a.bytes))
 }
 /// Relee la copia y compara huellas. Devuelve los archivos que están mal.
-pub(super) fn comprobar<'a>(
+pub(crate) fn comprobar<'a>(
     carpeta: &Path,
     archivos: impl Iterator<Item = &'a Archivo>,
     marcha: &Marcha<'_>,

@@ -187,14 +187,15 @@ async def altas(cliente):
             async def orden(i, que):
                 async with cliente.post(f"{base}/api/escritorios/{i}/{que}", json={}, headers={"Origin": base, "Cookie": "vdi_sesion=" + sesiones["admin"]}) as r:
                     return r.status
-            for vuelta in range(8):
-                # Mientras una orden aceptada va de camino a libvirt, la siguiente puede encontrarlo ocupado.
-                assert await orden(dos, "forzar") in ((200, 409) if vuelta else (200,))
+            async def hasta(i, que, s=10):
+                fin = time.monotonic() + s
+                while (r := await orden(i, que)) == 409 and time.monotonic() < fin:
+                    await asyncio.sleep(.02)
+                return r
+            for _ in range(8):          # con la anterior aún en marcha contesta 409, como Python
+                assert await hasta(dos, "forzar") == 200
                 assert await orden(dos, "encender") in (200, 409)
-            for _ in range(100):
-                if await orden(dos, "forzar") == 200:
-                    break
-                await asyncio.sleep(.05)
+            assert await hasta(dos, "forzar") == 200
             assert not (await llega(dos, "apagado"))["aviso"]
             await asyncio.sleep(2)
             assert (await p.ver(dos))["estado"] == "apagado"

@@ -292,8 +292,9 @@ impl Motor for Real {
         self.nuestro(nuevo)?;
         self.antes(Obra::Copia(origen.into(), nuevo.into()))
     }
-    fn sin_identidad(&mut self, uuid: &str, windows: bool) -> Result<(), Error> {
-        self.kvm.sin_identidad(uuid, windows)
+    // Hasta que se pueda copiar el disco, no se limpia nada: el escritorio se quedaría sin sus claves para nada.
+    fn sin_identidad(&mut self, _uuid: &str, _windows: bool) -> Result<(), Error> {
+        Err(AUN_NO.into())
     }
     fn propio(&self, nombre: &str) -> bool {
         self.kvm.propio(nombre)

@@ -610,7 +610,7 @@ async def denegados(cliente):
                 (datos/f).write_bytes(b"intacto")
             p=Par(cliente,a,original,base,datos,{**sesiones,"caducada":"x"*43})
             def disco():
-                return sorted((str(x.relative_to(datos)),x.stat().st_mtime_ns,x.stat().st_ino) for x in [datos,*datos.rglob("*")] if not x.name.startswith("portal.db") and x!=datos)
+                return sorted((str(x.relative_to(datos)),x.stat().st_mtime_ns,x.stat().st_ino) for x in [datos,*datos.rglob("*")] if not x.name.startswith(("portal.db",".estado.json")) and x!=datos)      # el latido se escribe solo
             antes=disco()
             for metodo in ("GET","PUT","DELETE"):
                 for rol in ("alumno","caducada","docente"):

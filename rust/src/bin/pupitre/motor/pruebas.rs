@@ -450,7 +450,9 @@ fn piloto() -> Res<()> {
         let (f, discos) = (Falso::default(), Mentira::nueva(carpeta));
         let (finales, defs) = (Arc::default(), Definiciones::default());
         let a: Almacen = discos.almacen();
-        let taller = Taller::nuevo(maquinas(&f, &finales, carpeta)?, a);
+        let mut m = maquinas(&f, &finales, carpeta)?;
+        m.fotos.limite = Duration::from_secs(120); // sin optimizar y con el equipo cargado, la de 8K tarda
+        let taller = Taller::nuevo(m, a);
         let definir = match caso["base"].as_str() {
             Some(ruta) => taller.clone().definir(de_archivo(ruta)?),
             None => de_lista(&defs),

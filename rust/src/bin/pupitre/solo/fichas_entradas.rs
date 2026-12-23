@@ -195,7 +195,7 @@ fn para_rdp(c: &mut Contexto<'_>, uso: Uso) -> Res<Result<permisos::Maquina, Cam
 }
 /// ¿Se puede abrir con escritorio remoto en el navegador?
 fn rdp(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
-    let hecho = para_rdp(c, Uso::Cambiar);
+    let hecho = para_rdp(c, Uso::Abrir);
     let huella = c.huella.to_owned();
     resolver(hecho.map(|r| {
         match r {

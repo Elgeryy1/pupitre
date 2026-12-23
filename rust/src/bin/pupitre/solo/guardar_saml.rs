@@ -3,7 +3,7 @@ use super::{
     guardar_proveedor::{self, Proveedor},
     *,
 };
-use std::process::Command;
+use std::{process::Command, time::Duration};
 
 struct Solicitud {
     nombre: String,
@@ -137,6 +137,66 @@ pub(super) fn pareja() -> Result<(String, String), Error> {
 }
 
 impl PortalSolo {
+    /// Los metadatos con dirección se leen otra vez cada día: el proveedor puede cambiar de certificado o retirarlo.
+    pub(crate) fn vigilar_metadatos(self: &Arc<Self>) {
+        let portal = Arc::downgrade(self);
+        tokio::spawn(async move {
+            while let Some(p) = portal.upgrade() {
+                let hecho = tokio::task::spawn_blocking(move || p.renovar_metadatos()).await;
+                if !matches!(hecho, Ok(Ok(()))) {
+                    eprintln!("No se han podido revisar los metadatos SAML.");
+                }
+                tokio::time::sleep(Duration::from_secs(3600)).await;
+            }
+        });
+    }
+
+    fn renovar_metadatos(&self) -> Result<(), Error> {
+        let viejos = {
+            let e = self.estado()?;
+            let bd = &e.bd.0;
+            let ids = bd
+                .prepare("SELECT id FROM proveedores WHERE activo=1 AND tipo='saml'")?
+                .query_map([], |f| f.get(0))?
+                .collect::<rusqlite::Result<Vec<String>>>()?;
+            let limite = entrada::ahora()? - 86_400.;
+            let mut l = Vec::new();
+            for id in ids {
+                l.extend(reconocer::Externo::activo(bd, &id)?.filter(|v| {
+                    !claves::vacio(&v.cfg["metadatos_url"])
+                        && v.cfg["idp_cuando"].as_f64().unwrap_or(0.) < limite
+                }));
+            }
+            l
+        };
+        for v in viejos {
+            let texto = |k: &str| v.cfg[k].as_str().unwrap_or_default();
+            let leido = http_proveedor::bajar(texto("metadatos_url"), texto("ca"))
+                .and_then(|xml| leer_saml::leer(&xml));
+            // De certificado puede cambiar; de nombre, no.
+            let Some(idp) = leido
+                .ok()
+                .filter(|i| i["entityId"] == v.cfg["idp"]["entityId"])
+            else {
+                eprintln!("Metadatos de «{}» sin renovar.", v.proveedor.nombre);
+                continue;
+            };
+            let mut cfg = v.cfg.clone();
+            cfg["idp"] = idp;
+            self.estado()?.bd.a_la_vez(|bd| {
+                if v.sigue(bd)? {
+                    cfg["idp_cuando"] = json!(entrada::ahora()?);
+                    bd.execute(
+                        "UPDATE proveedores SET ajustes=? WHERE id=?",
+                        params![cfg.to_string(), v.id],
+                    )?;
+                }
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
     pub(super) fn guardar_saml(
         &self,
         huella: &str,

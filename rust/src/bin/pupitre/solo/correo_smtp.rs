@@ -12,45 +12,42 @@ use lettre::{
 const PLAZO: Duration = Duration::from_secs(15);
 const CONEXION: &str = "no responde, o su certificado no es válido";
 
-fn fallo(motivo: &str) -> Respuesta {
-    error(
-        StatusCode::BAD_GATEWAY,
-        &format!("El servidor de correo {motivo}."),
-    )
+fn texto_fallo(motivo: &str) -> String {
+    format!("El servidor de correo {motivo}.")
 }
 
-fn parametros(servidor: &str, ca: &str) -> Result<TlsParameters, Respuesta> {
+fn parametros(servidor: &str, ca: &str) -> Result<TlsParameters, String> {
     let mut tls = TlsParameters::builder(servidor.to_owned());
     if !ca.trim().is_empty() {
-        let cert = Certificate::from_pem(ca.as_bytes()).map_err(|_| fallo(CONEXION))?;
+        let cert = Certificate::from_pem(ca.as_bytes()).map_err(|_| texto_fallo(CONEXION))?;
         tls = tls.add_root_certificate(cert);
     }
-    tls.build_rustls().map_err(|_| fallo(CONEXION))
+    tls.build_rustls().map_err(|_| texto_fallo(CONEXION))
 }
 
-pub(super) fn enviar(
+pub(super) fn enviar_motivo(
     cfg: &Value,
     clave: Option<&str>,
     para: &str,
     asunto: &str,
     texto: &str,
-) -> Result<(), Respuesta> {
+) -> Result<(), String> {
     let servidor = cfg["servidor"]
         .as_str()
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| fallo(CONEXION))?;
+        .ok_or_else(|| texto_fallo(CONEXION))?;
     let puerto = cfg["puerto"]
         .as_u64()
         .and_then(|n| u16::try_from(n).ok())
         .filter(|&n| n != 0)
-        .ok_or_else(|| fallo(CONEXION))?;
+        .ok_or_else(|| texto_fallo(CONEXION))?;
     let usuario = cfg["usuario"].as_str().unwrap_or_default();
     let ca = cfg["ca"].as_str().unwrap_or_default();
     let tls = match cfg["cifrado"].as_str() {
         Some("tls") => Tls::Wrapper(parametros(servidor, ca)?),
         Some("starttls") => Tls::Required(parametros(servidor, ca)?),
         Some("no") if usuario.is_empty() => Tls::None,
-        _ => return Err(fallo(CONEXION)),
+        _ => return Err(texto_fallo(CONEXION)),
     };
     let mut transporte = SmtpTransport::builder_dangerous(servidor)
         .tls(tls)
@@ -66,8 +63,8 @@ pub(super) fn enviar(
         .as_str()
         .unwrap_or_default()
         .parse()
-        .map_err(|_| fallo(CONEXION))?;
-    let para: Address = para.parse().map_err(|_| fallo(CONEXION))?;
+        .map_err(|_| texto_fallo(CONEXION))?;
+    let para: Address = para.parse().map_err(|_| texto_fallo(CONEXION))?;
     let id = format!("<{:032x}@{}>", rand::random::<u128>(), remitente.domain());
     let correo = Message::builder()
         .from(Mailbox::new(Some("Pupitre".into()), remitente))
@@ -79,16 +76,26 @@ pub(super) fn enviar(
             "auto-generated".into(),
         ))
         .singlepart(lettre::message::SinglePart::plain(format!("{texto}\n")))
-        .map_err(|_| fallo(CONEXION))?;
+        .map_err(|_| texto_fallo(CONEXION))?;
     transporte.build().send(&correo).map_err(|e| {
         let motivo = match e.status().map(u16::from) {
             Some(534 | 535) if !usuario.is_empty() => "no acepta el usuario o la contraseña",
             Some(_) => "no ha aceptado el mensaje",
             None => CONEXION,
         };
-        fallo(motivo)
+        texto_fallo(motivo)
     })?;
     Ok(())
+}
+
+pub(super) fn enviar(
+    cfg: &Value,
+    clave: Option<&str>,
+    para: &str,
+    asunto: &str,
+    texto: &str,
+) -> Result<(), Respuesta> {
+    enviar_motivo(cfg, clave, para, asunto, texto).map_err(|m| error(StatusCode::BAD_GATEWAY, &m))
 }
 
 pub(super) struct Prueba {

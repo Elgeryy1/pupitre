@@ -104,7 +104,7 @@ impl PortalSolo {
     }
 
     /// Solo hay una a la vez: la llama siempre la misma tarea.
-    pub(super) fn guardar_entregas(&self) -> Result<(), Error> {
+    pub(super) fn guardar_de_moodle(&self) -> Result<(), Error> {
         let l = self
             .estado()?
             .bd

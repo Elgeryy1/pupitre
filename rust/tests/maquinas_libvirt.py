@@ -80,6 +80,8 @@ class Python(motor.Motor):
         if op == "vaciar_windows":
             from vdi import windows
             return windows.vaciar_huecos(self, *a)
+        if op == "sin_identidad":
+            return self.limpiar_identidad(*a)
         if op == "olvidar_tpm":
             from vdi.hardware import Taller
             return Taller(self).olvidar_tpm(*a)
@@ -131,7 +133,7 @@ SOBRE = ("apagar", "forzar", "reiniciar", "reset", "seguir", "xml", "listo", "va
 def ordenes_libvirt():
     una, dos = definicion(A, mas=RED), definicion(B, "vdi-b-g3", "/default-pool/vdi-b", "<graphics type='vnc' port='5999'/>")
     o = [["en_marcha"], ["congeladas"], ["discos_en_marcha"], ["encender", A, "vdi-a", una], ["encender", A, "vdi-a", una], ["encender", B, "vdi-b", dos], ["en_marcha"], ["discos_en_marcha"],
-         ["congeladas"], ["final", A], ["xml", A], ["listo", A], ["orden", A, 5, "/bin/true"], ["vaciar_huecos", A], ["pantalla", A], ["seguir", A], ["reset", A], ["en_marcha"],
+         ["congeladas"], ["final", A], ["xml", A], ["listo", A], ["orden", A, 5, "/bin/true"], ["vaciar_huecos", A], ["sin_identidad", A], ["pantalla", A], ["seguir", A], ["reset", A], ["en_marcha"],
          ["apagar", A], ["esperar_final", A], ["en_marcha"], ["final", B], ["encender", A, "vdi-a", una], ["en_marcha"], ["forzar", A], ["esperar_final", A], ["forzar", A],
          ["encender", A, "vdi-a", una], ["reiniciar", A], ["en_marcha"], ["soltar_copias", A, NADIE, B], ["forzar", B], ["esperar_final", B], ["discos_en_marcha"],
          ["encender", B, "vdi-b", dos.replace("vdi-b-g3", "vdi-a-g1")], ["encender", B, "vdi-b", dos.replace("'test'", "'kvm'")], ["en_marcha"], ["final", B]]
@@ -167,7 +169,7 @@ def con_libvirt(binario):
     r = r[len(ajenas):]
     assert r[0] == {"bien": False} and r[1] == {"bien": None} and r[2]["mal"] == "La máquina sigue en marcha." and "mal" in r[3], r
     assert r[4]["mal"] == r[5]["mal"] == "La definición no es de este escritorio." and "no lleva el disco" in r[6]["mal"], r
-    assert "mal" in r[7] and "aún no prepara" in r[8]["mal"] and DE_FABRICA in r[9]["bien"] and OTRA not in r[9]["bien"], r
+    assert "mal" in r[7] and r[8]["mal"] == "el escritorio no responde" and DE_FABRICA in r[9]["bien"] and OTRA not in r[9]["bien"], r
     # Este controlador manda siempre el mismo PNG.
     m.responder(["encender", A, "vdi-a", definicion(A)])
     assert r[10] == {"en_uso": False, "mal": AJENA} and r[11] == {"bien": None} and r[13] == {"bien": True}, r
@@ -382,7 +384,8 @@ def casos(carpeta):
         + [({"agente": x}, ["orden", A, 5, "/bin/ls"]) for x in ([bien("no es json")], [bien("[]")], [bien("{}")], [dice()], [PID, bien("5")], [PID, bien("[" * 9000)])]
         + [({"agente": x}, listo) for x in ([PID, acaba(0, B64["listo"])], [PID, acaba(0, B64["no"])], [PID, acaba(1, B64["listo"])], [PID] + [dice(exited=False)] * 60, [mal(86)], [bien("[]")], [bien("7")], [PID, acaba(sale=5)],
                                             [PID, bien("[" * 9000)], [PID, bien('{"return":null}')])]
-        + [({"agente": [PID, acaba(c)]}, ["vaciar_huecos", A]) for c in (0, 1)] + [({"agente": [PID, acaba(c)]}, ["vaciar_windows", A]) for c in (0, 1)] + [({"agente": [PID] + [dice(exited=False)] * 1300}, ["vaciar_huecos", A]), ({"agente": [mal(86)]}, ["vaciar_huecos", A])],
+        + [({"agente": [PID, acaba(c)]}, ["vaciar_huecos", A]) for c in (0, 1)] + [({"agente": [PID, acaba(c)]}, ["vaciar_windows", A]) for c in (0, 1)] + [({"agente": [PID] + [dice(exited=False)] * 1300}, ["vaciar_huecos", A]), ({"agente": [mal(86)]}, ["vaciar_huecos", A])]
+        + [({"agente": x}, ["sin_identidad", A]) for x in ([PID, acaba(0)], [PID, acaba(1)], [PID] + [dice(exited=False)] * 500, [mal(86)], [PID, mal(86)])] + [({}, ["sin_identidad", NADIE])],
         "tpm": [({}, ["olvidar_tpm", NADIE]), ({}, ["olvidar_tpm", A]), ({"definir": [mal(1)]}, ["olvidar_tpm", NADIE]), ({"buscar": [mal(CORTADA)]}, ["olvidar_tpm", NADIE])],
         "pantalla": [({"pantalla": [mal(86)]}, ["pantalla", A])],
         "copia": [({"ocupada": [bien(5), bien(5)]}, copia), ({"congelar": [bien(0)]}, [*copia[:2], "vdi-2"]), ({"congelar": [mal(86)], "descongelar": [mal(86)] * 3}, [*copia[:2], "vdi-3"]),
@@ -395,7 +398,7 @@ def casos(carpeta):
     solo = {
         # El último final no puede venir del arranque anterior: con él se borran los temporales.
         "final viejo": [({}, ["aviso", NADIE, "vdi-n-g1", 5, 1], None, []), ({}, ["final", NADIE], {"bien": True}, []), ({}, enciende, {"bien": None}, ["buscar", "crear"]), ({}, ["final", NADIE], {"bien": None}, [])],
-        "sin permiso": [({}, [op, OTRA], {"en_uso": False, "mal": AJENA}, ["buscar"]) for op in ("apagar", "forzar", "reiniciar", "reset", "seguir", "xml", "vaciar_huecos", "pantalla")]
+        "sin permiso": [({}, [op, OTRA], {"en_uso": False, "mal": AJENA}, ["buscar"]) for op in ("apagar", "forzar", "reiniciar", "reset", "seguir", "xml", "vaciar_huecos", "sin_identidad", "pantalla")]
         + [({}, ["listo", OTRA], {"bien": False}, ["buscar"]), ({}, ["soltar_copias", OTRA, B], {"bien": None}, ["buscar", "buscar", "ocupada", "descongelar"]),
            ({}, ["orden", OTRA, 5, "/bin/ls"], {"en_uso": False, "mal": AJENA}, ["buscar"]), ({}, ["copia_viva", "vdi-<otra>", "vdi-z"], {"en_uso": False, "mal": AJENA}, ["lista", "xml", "xml", "xml", "buscar"]),
            ({}, ["copia_viva", "vdi-<vdi-a-g1>", "otro-z"], {"en_uso": False, "mal": "Volumen ajeno."}, []), ({}, ["encender", OTRA, "vdi-a", definicion(OTRA)], {"en_uso": False, "mal": AJENA}, ["buscar"]),

@@ -74,7 +74,11 @@ fn confirmar(bd: &Connection, huella: &str, ahora: f64) -> Result<bool, Error> {
     else {
         return Ok(false);
     };
-    bd.execute("DELETE FROM fichas WHERE huella=?", [huella])?;
+    // Con el correo nuevo, lo enviado al de antes para recuperar la contraseña deja de valer.
+    bd.execute(
+        "DELETE FROM fichas WHERE huella=? OR persona=? AND tipo='clave'",
+        params![huella, persona],
+    )?;
     bd.execute(
         "UPDATE personas SET correo=? WHERE id=?",
         params![correo, persona],

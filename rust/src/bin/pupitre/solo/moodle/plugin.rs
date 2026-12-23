@@ -189,9 +189,9 @@ fn recibo(bd: &Connection, pedida: &str, persona: i64) -> Bien<Value> {
             "estado": if x["borrada"].is_null() { "guardada" } else { "borrada" },
             "congelada": entero(&x["congelada"]), "bytes": x["bytes"], "huella": x["huella"],
         });
-        let dias = sesion::ajuste(bd, "entregas")?["dias"].as_f64();
+        let dias = sesion::ajuste(bd, "entregas")?["dias"].as_i64();
         let q = q.ok_or_else(|| Error::from("Falta la entrega."))?;
-        if let Some(f) = sesion::consultas::fin_entrega(&x, &q, dias.unwrap_or(90.), segundos()?) {
+        if let Some(f) = sesion::consultas::fin_entrega(&x, &q, dias.unwrap_or(90), segundos()?) {
             r["se_borra"] = json!(f as i64);
         }
         return Ok(r);

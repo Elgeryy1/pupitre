@@ -7,6 +7,13 @@ use std::time::{Duration, Instant};
 
 /// Con tarjeta de internet (52:54:00), listo es también tener ruta, salvo si está desenchufada (carrier 0). A los 60 s se deja entrar igualmente.
 const LISTO: &str = r#"/usr/local/bin/vdi-listo | grep -qx listo || exit 1; for n in /sys/class/net/*; do grep -q ^52:54:00 $n/address && [ "$(cat $n/carrier 2>/dev/null)" != 0 ] && red=1; done; [ -n "$red" ] || exec echo listo; ip -4 route show default | grep -q . || [ $(cut -d. -f1 /proc/uptime) -gt 60 ] || exit 1; echo listo"#;
+/// De una plantilla sale una clase entera: lo que se tecleó o se instaló al prepararla contaría la solución de la práctica.
+/// Un terminal abierto escribe su historial al cerrarse, así que primero se cierran sin avisar.
+const SIN_RASTRO: &str = r#"for x in bash zsh fish ksh; do pkill -KILL -x $x; done
+for h in /root /home/*; do for x in .bash_history .zsh_history .histfile .python_history .lesshst .viminfo .mysql_history .local/share/fish/fish_history; do rm -f "$h/$x"; done; done
+rm -f /var/log/apt/*.log* /var/log/apt/*.xz /var/log/dpkg.log* /var/log/auth.log* /var/log/syslog*
+journalctl --rotate >/dev/null 2>&1; journalctl --vacuum-time=1s >/dev/null 2>&1
+rm -f /var/lib/dbus/machine-id /etc/ssh/ssh_host_*; : > /etc/machine-id; sync"#;
 const RARO: &str = "El agente del escritorio ha contestado algo que no vale.";
 type Salida = Option<(i64, Vec<u8>)>;
 
@@ -68,6 +75,13 @@ impl Maquinas {
             u32::from_str_radix(valor.strip_prefix("0x")?, 16).ok()
         });
         en_curso.next().is_some_and(|x| x == 0) && en_curso.all(|x| x == 0)
+    }
+    /// Lo que hace única a la máquina, y el rastro de quien la preparó. Cada copia se pone lo suyo al arrancar.
+    pub fn limpiar_identidad(&self, uuid: &str) -> Res<()> {
+        match self.guion(uuid, SIN_RASTRO, 40)? {
+            Some((0, _)) => Ok(()),
+            _ => Err("el escritorio no responde".into()),
+        }
     }
     /// El invitado dice qué bloques ya no usa y el servidor recupera ese espacio.
     pub fn vaciar_huecos(&self, uuid: &str, windows: bool) -> Res<bool> {

@@ -90,12 +90,13 @@ async def nada(cliente):
     res,bd=await con(cliente,(),0,None)
     assert res["ssh","x"][0]==1 and "no se permite entrar por SSH" in res["ssh","x"][1] and res["canal","x"]==409,res
     assert "solo puedes usar el escritorio del examen" in res["ssh","y"][1],res
-    assert {i[2] for i in bd["intentos"]}>={"ssh","web","rdp"} and not bd["marcas"] and bd["puestos"][0][1:4]==(None,1,0),bd
+    assert {i[2] for i in bd["intentos"]}=={"ssh","web","rdp","otro"} and "cambiar" not in str(bd["intentos"]) and not bd["marcas"] and bd["puestos"][0][1:4]==(None,1,0),bd
 
 
 async def todo(cliente):
     res,bd=await con(cliente,PERMISOS,0,None)
     assert res["ssh","x"]==(0,"") and res["canal","x"]==101 and "url" in res["web","x"],res
+    assert "billete" in res["rdp","x"] and "billete" in res["rdp","y"] and not bd["intentos"],(res,bd["intentos"])
     assert bd["puestos"][0][1:4]==(1,0,2) and "ssh" not in {i[2] for i in bd["intentos"]},bd
 
 

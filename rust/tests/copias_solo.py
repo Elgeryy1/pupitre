@@ -604,9 +604,39 @@ async def programada(cliente):
             assert [(s["volumen"],s["nombre"]) for s in x["saltados"]]==[("vdi-f","«f» de Alumno")] and not copias.comprobar(r.c/x["id"])
 
 
+async def que_sirva(cliente):
+    """«Comprobar la última copia» de Cuidado: lee enteros los discos de un escritorio cada vez, el que hace más que no se mira."""
+    async with solo(cliente) as (abrir,datos):
+        async with abrir() as r:
+            async def prueba():
+                await r("POST","cuidado/comprobar",{"copia":True},202)
+                for _ in range(500):
+                    x=await r("GET","cuidado")
+                    if x["comprobando"] is None:
+                        return x["historial"][0]["resultado"],x["historial"][0]["texto"]
+                    await asyncio.sleep(.02)
+                raise AssertionError("No acaba de comprobar la copia")
+            c=envejecer(await r.copia(),1)
+            antes=foto(datos/"discos-de-prueba")
+            for _ in range(2):
+                que,texto=await prueba()
+                assert que=="bien" and texto.endswith("se leen bien. No se ha encendido."),(que,texto)
+            assert foto(datos/"discos-de-prueba")==antes
+            # Cortada: el tamaño y la huella ya no cuadran. Se cuenta como mal, no como «luego».
+            f=c/"vdi-base.zst"
+            f.write_bytes(f.read_bytes()[:-20])
+            que,texto=await prueba()
+            assert que=="mal" and "no se ha podido recuperar" in texto,(que,texto)
+            (c/copias.manifiesto(c)["base"]["archivo"]).write_bytes(b"nada")
+            que,texto=await prueba()
+            assert que=="mal" and "no se pueden leer sus cuentas" in texto,(que,texto)
+        probada=json.loads(filas(datos/"portal.db","SELECT valor FROM ajustes WHERE clave='copia_probada'")[0][0])
+        assert len(probada)==len(set(probada))==3,(probada,"cada vez, otro")
+
+
 async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
-        await asyncio.gather(*(f(cliente) for f in (rutas,ida_y_vuelta,borrado,danos,sin_sitio,cortes,senal,retencion,programada)))
+        await asyncio.gather(*(f(cliente) for f in (rutas,ida_y_vuelta,borrado,danos,sin_sitio,cortes,senal,retencion,programada,que_sirva)))
 
 
 if __name__=="__main__":

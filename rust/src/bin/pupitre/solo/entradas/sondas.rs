@@ -187,7 +187,7 @@ async fn rdp(portal: &Arc<PortalSolo>, m: Maquina, huella: String) -> Res<Value>
         con(&mut estado, |bd, aula, _, ahora| {
             let persona = de_sesion(&p, bd, &huella, ahora)?;
             contexto(&p, bd, aula, &persona, &huella, ahora, |c| {
-                aula::usar(c, &m.id, aula::Uso::Cambiar)?;
+                aula::usar(c, &m.id, aula::Uso::Abrir)?;
                 let y = permisos::existe(c.bd, &m.id)?;
                 if !y.misma(&m) {
                     return no(409, "Inicia antes el escritorio.");

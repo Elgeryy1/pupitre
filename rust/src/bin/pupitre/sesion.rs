@@ -215,6 +215,7 @@ const CON_CLAVE: &str = "SELECT p.id,p.rol,p.categoria,p.cambiar,p.clave='extern
     FROM claves_api k JOIN personas p ON p.id=k.persona WHERE k.huella=?2 AND k.caduca>?1 AND p.activa=1
     AND p.rol IN('docente','gestor','admin') AND k.permiso IN('lectura','asistente','todo')";
 
+/// Ver como otra persona dura lo que la sesión de administración que lo abrió: si se cierra, por ejemplo al cambiar su contraseña, se acaba.
 pub(super) fn cuenta(bd: &Connection, huella: &str, ahora: f64) -> Result<Option<Cuenta>, Error> {
     let sql="SELECT p.id,p.rol,p.categoria,p.cambiar AND COALESCE(z.proveedor,'')='' AND x.huella IS NULL,
         p.clave='externa$$',x.huella IS NOT NULL,p.condiciones,p.mudar,
@@ -222,7 +223,7 @@ pub(super) fn cuenta(bd: &Connection, huella: &str, ahora: f64) -> Result<Option
         FROM sesiones s JOIN personas p ON p.id=s.persona
         LEFT JOIN plazos z ON z.huella=s.huella LEFT JOIN suplencias x ON x.huella=s.huella
         LEFT JOIN personas a ON a.id=x.admin WHERE s.huella=?2 AND s.caduca>?1 AND p.activa=1
-        AND (x.huella IS NULL OR a.activa=1 AND a.rol='admin')";
+        AND (x.huella IS NULL OR a.activa=1 AND a.rol='admin' AND EXISTS(SELECT 1 FROM sesiones WHERE huella=x.volver))";
     let (sql, huella) = match huella.strip_prefix(API) {
         Some(h) => (CON_CLAVE, h),
         None => (sql, huella),

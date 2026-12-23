@@ -5,9 +5,9 @@ use rusqlite::OptionalExtension;
 use sesion::consultas::filas;
 use std::path::{Path, PathBuf};
 
-const VERSION: &str = "0.9.0";
+pub(super) const VERSION: &str = "0.9.0";
 const FECHA: &str = "2026-12-22";
-const ESQUEMA: i64 = 5;
+pub(super) const ESQUEMA: i64 = 5;
 const RAM: i64 = 1024;
 const HOLGURA: i64 = 2048;
 const RESERVA_DEFECTO: i64 = 3072;
@@ -16,6 +16,7 @@ const FABRICA: &str = "debian13xfce";
 #[derive(Default)]
 pub(super) struct Cuidado {
     pub(super) marcha: Option<Marcha>,
+    pub(super) fondo: cuidado_fondo::Fondo,
 }
 
 #[derive(Clone)]
@@ -114,7 +115,7 @@ fn ver_version(_c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     Ok(Cambio::json(StatusCode::OK, ficha_version(), None))
 }
 
-fn ajustes_comprobacion(bd: &Connection) -> Result<Value, Error> {
+pub(super) fn ajustes_comprobacion(bd: &Connection) -> Result<Value, Error> {
     let mut base = json!({"activa": true, "hora": "06:30", "copia": true});
     if let Value::Object(extra) = sesion::ajuste(bd, "comprobacion")?
         && let Some(obj) = base.as_object_mut()
@@ -126,7 +127,7 @@ fn ajustes_comprobacion(bd: &Connection) -> Result<Value, Error> {
     Ok(base)
 }
 
-fn vigentes(bd: &Connection, ahora: f64) -> Result<Vec<Value>, Error> {
+pub(super) fn vigentes(bd: &Connection, ahora: f64) -> Result<Vec<Value>, Error> {
     filas(
         bd,
         "SELECT clave, nivel, texto, hacer, desde FROM problemas
@@ -136,12 +137,12 @@ fn vigentes(bd: &Connection, ahora: f64) -> Result<Vec<Value>, Error> {
     )
 }
 
-fn tiene_servidor(bd: &Connection) -> Result<bool, Error> {
+pub(super) fn tiene_servidor(bd: &Connection) -> Result<bool, Error> {
     let c = sesion::ajuste(bd, "correo")?;
     Ok(!vacio(&c["servidor"]))
 }
 
-fn destinatarios(bd: &Connection) -> Result<Vec<String>, Error> {
+pub(super) fn destinatarios(bd: &Connection) -> Result<Vec<String>, Error> {
     let mut st = bd.prepare(
         "SELECT DISTINCT correo FROM personas
          WHERE rol='admin' AND activa=1 AND correo<>'' AND avisos=1
@@ -224,7 +225,7 @@ pub(super) fn ficha_cuidado(
     }))
 }
 
-fn guardar_ajuste(bd: &Connection, clave: &str, valor: &Value) -> Result<(), Error> {
+pub(super) fn guardar_ajuste(bd: &Connection, clave: &str, valor: &Value) -> Result<(), Error> {
     bd.execute(
         "INSERT INTO ajustes(clave,valor) VALUES(?,?)
          ON CONFLICT(clave) DO UPDATE SET valor=excluded.valor",
@@ -293,19 +294,7 @@ fn comprobacion(c: &mut Contexto<'_>) -> Res<Cambio> {
     Ok(Cambio::bien("Cambia la comprobación diaria del servidor"))
 }
 
-fn memoria_libre_mib() -> i64 {
-    let Ok(texto) = std::fs::read_to_string("/proc/meminfo") else {
-        return 65536;
-    };
-    texto
-        .lines()
-        .find_map(|l| l.strip_prefix("MemAvailable:"))
-        .and_then(|l| l.split_whitespace().next())
-        .and_then(|s| s.parse::<i64>().ok())
-        .map_or(65536, |kib| kib / 1024)
-}
-
-fn pega(bd: &Connection, motor: &dyn Motor) -> Result<Option<&'static str>, Error> {
+pub(super) fn pega(bd: &Connection, motor: &dyn Motor) -> Result<Option<&'static str>, Error> {
     let ram_max = env::var("VDI_RAM_MAX")
         .ok()
         .and_then(|v| v.parse::<i64>().ok())
@@ -325,7 +314,7 @@ fn pega(bd: &Connection, motor: &dyn Motor) -> Result<Option<&'static str>, Erro
         [],
         |r| r.get(0),
     )?;
-    let sobra = memoria_libre_mib() - arrancando - ram_reserva;
+    let sobra = encendido::libre().unwrap_or(65536) - arrancando - ram_reserva;
     if usada + RAM + if usada > 0 { HOLGURA } else { 0 } > ram_max || sobra < RAM + HOLGURA {
         return Ok(Some("No había memoria de sobra."));
     }
@@ -344,7 +333,7 @@ fn pega(bd: &Connection, motor: &dyn Motor) -> Result<Option<&'static str>, Erro
     Ok(None)
 }
 
-fn apuntar_comprobacion(
+pub(super) fn apuntar_comprobacion(
     bd: &Connection,
     ahora: f64,
     resultado: &str,
@@ -411,6 +400,14 @@ pub(super) fn preparar(bd: &mut Escritor, motor: &mut Central, datos: &Path) -> 
         *motor = copia;
     }
     Ok(())
+}
+
+fn rota() -> (&'static str, String) {
+    (
+        "mal",
+        "No se ha podido terminar la comprobación. El detalle está en el registro del servicio."
+            .into(),
+    )
 }
 
 impl PortalSolo {
@@ -520,7 +517,7 @@ impl PortalSolo {
         let copia = datos
             .as_ref()
             .is_some_and(|d| d.get("copia") == Some(&Value::Bool(true)));
-        let (quien, ahora) = {
+        let quien = {
             let mut estado = self.estado()?;
             let en_marcha = estado.cuidado.marcha.is_some();
             let ahora = segundos()?;
@@ -558,7 +555,7 @@ impl PortalSolo {
                         paso: "Creando un escritorio…".into(),
                         desde: ahora,
                     });
-                    (usuario, ahora)
+                    usuario
                 }
                 Err(r) => return Ok(r),
             }
@@ -567,18 +564,8 @@ impl PortalSolo {
         let portal = self.clone();
         let que = if copia { "copia" } else { "escritorio" };
         tokio::task::spawn_blocking(move || {
-            let t0 = std::time::Instant::now();
-            let (resultado, texto) = if copia {
-                portal.probar_copia()
-            } else {
-                portal.probar_escritorio()
-            };
-            let duracion = t0.elapsed().as_secs_f64();
+            portal.comprobar_y_apuntar(que, &quien);
             if let Ok(mut e) = portal.estado() {
-                let fin = segundos().unwrap_or(ahora);
-                let _ = e.bd.a_la_vez(|tx| {
-                    apuntar_comprobacion(tx, fin, resultado, &texto, duracion, &quien, que)
-                });
                 e.cuidado.marcha = None;
             }
         });
@@ -589,13 +576,31 @@ impl PortalSolo {
         ))
     }
 
+    /// Hace una comprobación y la apunta. Aunque se rompa, siempre vuelve y queda escrito.
+    pub(super) fn comprobar_y_apuntar(&self, que: &str, quien: &str) -> &'static str {
+        let t = std::time::Instant::now();
+        let hacer = || match que {
+            "copia" => self.probar_copia(),
+            _ => self.probar_escritorio(),
+        };
+        let (resultado, texto) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(hacer))
+            .unwrap_or_else(|_| rota());
+        let apuntado = self.estado().and_then(|mut e| {
+            let ahora = segundos()?;
+            let tardado = t.elapsed().as_secs_f64();
+            e.bd.a_la_vez(|tx| {
+                apuntar_comprobacion(tx, ahora, resultado, &texto, tardado, quien, que)
+            })
+        });
+        if apuntado.is_err() {
+            eprintln!("No se ha podido apuntar la comprobación del servidor.");
+        }
+        resultado
+    }
+
     fn probar_escritorio(&self) -> (&'static str, String) {
         let Ok(mut estado) = self.estado() else {
-            return (
-                "mal",
-                "No se ha podido terminar la comprobación. El detalle está en el registro del servicio."
-                    .into(),
-            );
+            return rota();
         };
         let base: Option<String> = estado
             .bd
@@ -634,7 +639,8 @@ impl PortalSolo {
             .into_uuid()
             .to_string();
         let volumen = format!("{}-{id}-g1.qcow2", estado.motor.prefijo());
-        let _ = estado.bd.a_la_vez(|tx| {
+        // Apuntado antes de crearlo. Si no se puede, no se crea nada.
+        let apuntado = estado.bd.a_la_vez(|tx| {
             guardar_ajuste(
                 tx,
                 "comprobacion_marcha",
@@ -643,6 +649,9 @@ impl PortalSolo {
             tx.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", [&volumen])?;
             Ok(())
         });
+        if apuntado.is_err() {
+            return rota();
+        }
 
         let fallo = if estado.motor.disco_desde(&base, &volumen).is_err() {
             Some("No se ha podido crear el disco de un escritorio.")
@@ -671,91 +680,16 @@ impl PortalSolo {
         } else {
             (
                 "bien",
-                "Crear, encender, ver la pantalla y borrar: todo funciona.".into(),
+                "Crear, encender y borrar: todo funciona. La pantalla no se ha mirado.".into(),
             )
         }
     }
 
+    /// Lee de verdad lo que haría falta para recuperar un escritorio de la última copia.
     fn probar_copia(&self) -> (&'static str, String) {
-        if self.copias.hay_trabajo() {
-            return ("luego", "Hay una tarea de copias en marcha.".into());
-        }
-        let Ok(estado) = self.estado() else {
-            return (
-                "mal",
-                "No se ha podido terminar la comprobación. El detalle está en el registro del servicio."
-                    .into(),
-            );
-        };
-        let carpeta = sesion::ajuste(&estado.bd.0, "copias")
-            .ok()
-            .and_then(|v| {
-                v["carpeta"]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .map(PathBuf::from)
-            })
-            .unwrap_or_else(|| {
-                std::env::var_os("VDI_COPIAS")
-                    .filter(|c| !c.is_empty())
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| {
-                        let mut nombre = self.datos.file_name().unwrap_or_default().to_os_string();
-                        if nombre == "datos" {
-                            nombre = "copias".into();
-                        } else {
-                            nombre.push("-copias");
-                        }
-                        self.datos.with_file_name(nombre)
-                    })
-            });
-        let ultima = std::fs::read_dir(&carpeta).ok().and_then(|rd| {
-            let mut l: Vec<PathBuf> = rd
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| {
-                    p.is_dir()
-                        && p.file_name()
-                            .and_then(|n| n.to_str())
-                            .is_some_and(|n| n.starts_with("copia-"))
-                })
-                .collect();
-            l.sort();
-            l.pop()
-        });
-        let Some(de) = ultima else {
-            return ("luego", "Todavía no hay ninguna copia de seguridad.".into());
-        };
-        let Ok(raw) = std::fs::read_to_string(de.join("manifiesto.json")) else {
-            return (
-                "mal",
-                "La última copia está dañada: no se pueden leer sus cuentas. Haz otra.".into(),
-            );
-        };
-        let Ok(m) = serde_json::from_str::<Value>(&raw) else {
-            return (
-                "mal",
-                "La última copia está dañada: no se pueden leer sus cuentas. Haz otra.".into(),
-            );
-        };
-        let Some(cuando) = m["cuando"].as_f64() else {
-            return (
-                "mal",
-                "La última copia está dañada: no se pueden leer sus cuentas. Haz otra.".into(),
-            );
-        };
-        let dia = chrono::DateTime::from_timestamp(cuando as i64, 0)
-            .map(|dt| {
-                dt.with_timezone(&chrono::Local)
-                    .format("%d/%m/%Y")
-                    .to_string()
-            })
-            .unwrap_or_default();
-        (
-            "bien",
-            format!(
-                "Copia del {dia}: se ha recuperado un escritorio en una máquina aparte y arranca."
-            ),
-        )
+        self.copia_sirve().unwrap_or_else(|e| match e {
+            copias::Fallo::Problema(_, m) => ("luego", m),
+            _ => rota(),
+        })
     }
 }
