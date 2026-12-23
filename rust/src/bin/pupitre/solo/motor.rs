@@ -1,5 +1,5 @@
 //! Motor de pruebas. Nunca abre una conexión con el hipervisor.
-use super::Error;
+use super::{Error, central::Encargo};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::File,
@@ -32,6 +32,7 @@ pub(crate) fn de_fabrica(nombre: &str) -> bool {
 
 pub const GIB: i64 = 1 << 30;
 
+#[derive(Clone)]
 pub struct Medida {
     pub capacidad: i64,
     pub ocupado: i64,
@@ -59,6 +60,7 @@ pub(crate) fn base_escrita(primero: &[u8]) -> Option<String> {
     ruta.rsplit('/').next().map(str::to_owned)
 }
 
+#[derive(Clone)]
 pub struct Disco {
     pub medida: Medida,
     pub base: Option<String>,
@@ -66,6 +68,20 @@ pub struct Disco {
 }
 
 pub trait Motor {
+    /// Si no, cada orden ya está hecha al volver. Si tarda, se deja encargada y el estado dice qué falta.
+    fn tarda(&self) -> bool {
+        false
+    }
+    /// Tiene una orden o una copia a medias.
+    fn ocupado(&self, _clave: &str) -> bool {
+        false
+    }
+    /// Qué hacer con un escritorio que se ha dejado a medias en esta transacción.
+    fn encargar(&mut self, _id: &str, _e: Encargo) {}
+    /// Lo que un intento anterior dejó con ese nombre.
+    fn borrar_resto(&mut self, nombre: &str) -> Result<(), Error> {
+        self.borrar_disco(nombre)
+    }
     /// Todos los discos del almacén, sean o no del portal.
     fn inventario(&self) -> Result<BTreeMap<String, Disco>, Error>;
     /// Bytes del almacén: total y libre.

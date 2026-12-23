@@ -351,13 +351,14 @@ pub(super) fn limpiar(e: &mut Estado) -> Result<(), Error> {
         } else {
             e.motor.borrar_disco(&v)
         };
-        if hecho.is_ok() {
+        // Con el motor real aún no se ha borrado: se quita de la lista al terminar.
+        if hecho.is_ok() && !e.motor.tarda() {
             e.bd.0
                 .execute("DELETE FROM sobrantes WHERE volumen=?", [v])?;
         }
     }
     for u in lista(e, "SELECT uuid FROM tpm_sobrantes")? {
-        if e.motor.olvidar_tpm(&u).is_ok() {
+        if e.motor.olvidar_tpm(&u).is_ok() && !e.motor.tarda() {
             e.bd.0
                 .execute("DELETE FROM tpm_sobrantes WHERE uuid=?", [u])?;
         }
@@ -383,6 +384,8 @@ impl PortalSolo {
         let portal = Arc::downgrade(self);
         tokio::spawn(async move {
             let mut limpieza = 0.;
+            let prisa = cfg!(debug_assertions) && std::env::var_os("VDI_PRUEBA_PRISA").is_some();
+            let cada = if prisa { 1. } else { 60. };
             loop {
                 let Some(p) = portal.upgrade() else { break };
                 let hecho = tokio::task::spawn_blocking(move || -> Result<_, Error> {
@@ -395,18 +398,18 @@ impl PortalSolo {
                     let Estado { bd, equipos, .. } = &mut *e;
                     bd.a_la_vez(|bd| subida::olvidadas(bd, equipos, ahora))?;
                     if limpieza == 0. {
-                        limpieza = ahora + 60.; // al abrir hay cosas más urgentes
+                        limpieza = ahora + cada; // al abrir hay cosas más urgentes
                     } else if limpieza <= ahora {
-                        limpieza = ahora + 60.;
+                        limpieza = ahora + cada;
                         limpiar(&mut e)?;
                     }
                     Ok((limpieza, e.equipos.caidos.is_empty()))
                 })
                 .await;
-                let mut espera = 10;
+                let mut espera = if prisa { 1 } else { 10 };
                 if let Ok(Ok((l, sin_caidos))) = hecho {
                     limpieza = l;
-                    if !sin_caidos {
+                    if !sin_caidos && !prisa {
                         espera = 3;
                     }
                 } else {

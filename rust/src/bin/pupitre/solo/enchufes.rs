@@ -91,7 +91,10 @@ fn soltar_paradas(bd: &Connection, m: &dyn Motor) -> Result<(), Error> {
         .prepare("SELECT DISTINCT e.id,e.uuid FROM enchufes n JOIN escritorios e ON e.id=n.escritorio WHERE e.estado IN('arrancando','listo','apagando')")?
         .query_map([], |f| Ok((f.get(0)?, f.get(1)?)))?
         .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
-    for (id, _) in l.iter().filter(|(_, uuid)| !vivos.contains(uuid)) {
+    for (id, _) in l
+        .iter()
+        .filter(|(_, uuid)| !vivos.contains(uuid) && !m.ocupado(uuid))
+    {
         soltar(bd, id)?;
     }
     Ok(())
@@ -350,8 +353,10 @@ impl Drop for Turno<'_> {
             bd,
             conmutador,
             aula,
+            motor,
             ..
         } = &mut *self.0;
+        faenas::despachar(&bd.0, motor);
         if let Err(e) = aula.intentos.guardar(bd) {
             eprintln!("No se ha podido apuntar lo intentado en un examen: {e}");
         }

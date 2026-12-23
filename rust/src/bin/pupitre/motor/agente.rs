@@ -47,6 +47,28 @@ impl Maquinas {
         let r = self.guion(uuid, LISTO, 5).ok().flatten();
         r.is_some_and(|(cod, sale)| cod == 0 && sale.trim_ascii() == b"listo")
     }
+    /// El agente contesta y Windows no está a mitad de ponerse a punto, que es lo que hace un clon la primera vez.
+    pub fn listo_windows(&self, uuid: &str) -> bool {
+        let args = ["query", r"HKLM\SYSTEM\Setup"];
+        let r = self.orden(
+            uuid,
+            "C:/Windows/System32/reg.exe",
+            &args,
+            Duration::from_secs(5),
+        );
+        let Some((0, sale)) = r.ok().flatten() else {
+            return false;
+        };
+        let sale = String::from_utf8_lossy(&sale);
+        let mut en_curso = sale.lines().filter_map(|l| {
+            let mut x = l.split_ascii_whitespace();
+            let n = x.next()?;
+            let suyo = n.ends_with("SystemSetupInProgress") || n.ends_with("OOBEInProgress");
+            let valor = (suyo && x.next()? == "REG_DWORD").then(|| x.next())??;
+            u32::from_str_radix(valor.strip_prefix("0x")?, 16).ok()
+        });
+        en_curso.next().is_some_and(|x| x == 0) && en_curso.all(|x| x == 0)
+    }
     /// El invitado dice qué bloques ya no usa y el servidor recupera ese espacio.
     pub fn vaciar_huecos(&self, uuid: &str, windows: bool) -> Res<bool> {
         let r = if windows {

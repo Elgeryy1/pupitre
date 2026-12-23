@@ -25,6 +25,7 @@ mod bajas;
 mod binario;
 mod bloque;
 mod cambiar_correo;
+mod central;
 mod claves;
 mod claves_firma;
 mod compartir_entradas;
@@ -53,6 +54,7 @@ mod espacio;
 mod estado_partes;
 mod estado_portal;
 mod examen;
+mod faenas;
 mod fichas_acceso;
 mod fichas_entradas;
 mod freno;
@@ -106,12 +108,13 @@ mod uso;
 mod visores;
 mod windows;
 mod xml_firma;
+use central::Central;
 use equipo::apagado::Equipos;
 use motor::{Motor, Simulado};
 
 struct Estado {
     bd: Escritor,
-    motor: Simulado,
+    motor: Central,
     equipos: Equipos,
     aula: directo::Aula,
     finales: estado_partes::Finales,
@@ -127,6 +130,8 @@ struct Estado {
 }
 pub(super) struct PortalSolo {
     estado: Mutex<Estado>,
+    /// Para el motor real, que necesita la base al encender.
+    yo: Arc<std::sync::OnceLock<std::sync::Weak<PortalSolo>>>,
     datos: std::path::PathBuf,
     _llave: File,
     tls: Option<Arc<crate::tls_externo::TlsExterno>>,
@@ -642,7 +647,11 @@ impl PortalSolo {
         let tls = tls()?;
         servidor::medir(true)?; // el uso del procesador sale de comparar con la lectura anterior
         let datos = base.parent().ok_or("Falta la carpeta de datos.")?;
-        let mut motor = Simulado::desde_base(&bd.0)?.con_discos(datos);
+        let yo = Arc::default();
+        let mut motor = match std::env::var("PUPITRE_LIBVIRT") {
+            Ok(uri) if !uri.is_empty() => faenas::abrir(&uri, &yo, &bd.0)?,
+            _ => Central::Simulado(Simulado::desde_base(&bd.0)?.con_discos(datos)),
+        };
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| tareas::retomar(bd))?;
@@ -667,6 +676,7 @@ impl PortalSolo {
         cuidado::preparar(&mut bd, &mut motor, datos)?;
         let aula = directo::Aula::default();
         Ok(Self {
+            yo,
             datos: datos.to_path_buf(),
             cola_recuperacion: Arc::new(tokio::sync::Semaphore::new(32)),
             turno_recuperacion: Arc::new(tokio::sync::Semaphore::new(2)),

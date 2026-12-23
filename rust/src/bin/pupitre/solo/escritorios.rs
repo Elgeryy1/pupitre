@@ -3,6 +3,8 @@ use super::*;
 use personas::conflicto;
 use rusqlite::OptionalExtension;
 
+const OCUPADO: &str = "El escritorio está ocupado. Espera a que termine.";
+
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     match (m, camino) {
         (&Method::POST, ["entregas", "maquinas", id, "devolver"])
@@ -169,6 +171,15 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     if accion == "borrar" && p.rol == Rol::Alumno && creador != Some(p.id) {
         return Ok(dado());
     }
+    if (c.motor.tarda() && accion != "ver") && {
+        let uuid: String =
+            c.bd.query_row("SELECT uuid FROM escritorios WHERE id=?", [id], |r| {
+                r.get(0)
+            })?;
+        c.motor.ocupado(&uuid)
+    } {
+        return Ok(conflicto(OCUPADO));
+    }
     if disco || accion == "restaurar" {
         return discos::gestionar(c, &estado, &nombre, &usuario);
     }
@@ -217,7 +228,7 @@ pub(super) fn llevar(
     let uuid: String = bd.query_row("SELECT uuid FROM escritorios WHERE id=?", [id], |r| {
         r.get(0)
     })?;
-    m.apagar(&uuid)?;
+    m.forzar(&uuid)?;
     bajas::soltar_reservas(bd, id, ahora)?;
     bd.execute(
         "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",
@@ -236,7 +247,7 @@ pub(super) fn ocupado(estado: &str) -> Option<Cambio> {
         estado,
         "creando" | "restaurando" | "borrando" | "guardando" | "copiando" | "desechando"
     )
-    .then(|| conflicto("El escritorio está ocupado. Espera a que termine."))
+    .then(|| conflicto(OCUPADO))
 }
 
 // En mantenimiento por categoría cuenta el dueño, no quien pulsa «Iniciar».
@@ -314,7 +325,12 @@ pub(super) fn ordenar(
                 } else {
                     c.motor.apagar(&uuid)?
                 }
-                if temporal {
+                if c.motor.tarda() {
+                    c.bd.execute(
+                        "UPDATE escritorios SET estado='apagando',aviso='' WHERE id=?",
+                        [id],
+                    )?;
+                } else if temporal {
                     c.bd.execute(
                         "UPDATE escritorios SET estado='apagando',aviso='' WHERE id=?",
                         [id],
@@ -352,8 +368,8 @@ pub(super) fn ordenar(
             }
             c.motor.reiniciar(&uuid, accion == "reset")?;
             c.bd.execute(
-                "UPDATE escritorios SET aviso='',tocado=? WHERE id=?",
-                params![c.ahora, id],
+                "UPDATE escritorios SET aviso='',tocado=?,estado=iif(?,'arrancando',estado) WHERE id=?",
+                params![c.ahora, c.motor.tarda(), id],
             )?;
             if accion == "reset" {
                 "Fuerza el reinicio de"

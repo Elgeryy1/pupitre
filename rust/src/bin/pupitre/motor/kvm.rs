@@ -32,8 +32,58 @@ pub struct Kvm {
     a: Almacen,
     pub(super) taller: Taller,
     definir: Definir,
+    /// La carpeta del controlador de pruebas de libvirt no existe: no se puede medir.
+    de_mentira: bool,
 }
 impl Kvm {
+    /// El de un portal. `uri` nunca se deduce: la da quien lo arranca.
+    pub fn abrir(uri: &str, pozo: &str, carpeta: &str, base: ConBase) -> Res<Self> {
+        let red = Configuracion::leer()?;
+        let a = Almacen::nuevo(uri, pozo, &red.prefijo);
+        let taller = Taller::nuevo(Maquinas::nuevas(uri, pozo, carpeta, red), a);
+        let mut definir = taller.clone().definir(base);
+        // El controlador de pruebas de libvirt solo admite máquinas suyas.
+        let de_mentira = cfg!(debug_assertions) && uri.starts_with("test:");
+        if de_mentira {
+            let real = definir;
+            definir = Arc::new(move |uuid| {
+                let mut x = Element::parse(real(uuid)?.as_bytes())?;
+                x.attributes.insert("type".into(), "test".into());
+                let mut b = vec![];
+                x.write(&mut b)?;
+                Ok(String::from_utf8(b)?)
+            });
+        }
+        Ok(Self {
+            de_mentira,
+            ..Self::nuevo(taller, definir)
+        })
+    }
+    /// Lo que hay que dejar hecho antes de atender a nadie.
+    pub fn preparar(&self) -> Res<()> {
+        self.m.preparar()?;
+        if let Err(e) = self.taller.renovar_firmware() {
+            eprintln!("No se han podido renovar los firmwares con logotipo: {e}");
+        }
+        Ok(())
+    }
+    pub fn congeladas(&self) -> Res<BTreeSet<String>> {
+        self.m.congeladas()
+    }
+    pub fn seguir(&self, uuid: &str) -> Res<()> {
+        self.m.seguir(uuid)
+    }
+    pub fn listo(&self, uuid: &str, windows: bool) -> bool {
+        if windows {
+            self.m.listo_windows(uuid)
+        } else {
+            self.m.listo(uuid)
+        }
+    }
+    /// `None` si no está. Falla si no se puede saber.
+    pub fn disco(&self, nombre: &str) -> Res<Option<Disco>> {
+        Ok(self.inventario()?.remove(nombre))
+    }
     pub fn nuevo(taller: Taller, definir: Definir) -> Self {
         let (m, a) = (taller.m.clone(), taller.a.clone());
         Self {
@@ -41,6 +91,7 @@ impl Kvm {
             a,
             taller,
             definir,
+            de_mentira: false,
         }
     }
     /// Con el disco abierto por una máquina, tocarlo lo estropearía. Libvirt no lo comprueba.
@@ -71,6 +122,9 @@ impl Motor for Kvm {
         self.a.inventario(&usados)
     }
     fn espacio(&self) -> Res<(i64, i64)> {
+        if self.de_mentira {
+            return Ok((100 << 30, 50 << 30));
+        }
         self.a.espacio()
     }
     fn medida(&self, nombre: &str) -> Res<Medida> {

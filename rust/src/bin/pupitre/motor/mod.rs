@@ -7,6 +7,10 @@ mod libvirt;
 mod maquinas;
 mod miniatura;
 mod taller;
+/// Lo que usa el portal.
+pub(crate) mod real {
+    pub use super::{kvm::Kvm, taller::ConBase};
+}
 use super::Error;
 use pupitre::plazos::{self, Plazo};
 use serde_json::{Value, json};
