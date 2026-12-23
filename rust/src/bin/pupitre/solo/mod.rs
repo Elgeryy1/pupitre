@@ -19,11 +19,13 @@ mod cuotas;
 mod despedir;
 mod editar;
 mod entrada;
+mod escritorios;
 mod festivos;
 mod freno;
 mod grupos;
 mod importar;
 pub mod motor;
+mod papelera;
 mod personas;
 mod retirar_categoria;
 mod suplencias;
@@ -109,6 +111,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))
+        .or_else(|| papelera::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -268,6 +271,7 @@ impl PortalSolo {
         let mut motor = Simulado::desde_base(&bd.0)?;
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
+        bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
         bajas::retomar(&mut bd, &mut motor, ahora)?;
         let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;
         Ok(Self {
@@ -472,13 +476,19 @@ impl PortalSolo {
             }
             let r = resultado?;
             estado.motor = motor;
-            if r.status().is_success() && matches!(camino.as_slice(), ["categorias", _, "borrar"]) {
+            if r.status().is_success()
+                && matches!(
+                    camino.as_slice(),
+                    ["categorias", _, "borrar"] | ["papelera", _]
+                )
+            {
                 portal.revisar.notify_one();
             } else if r.status().is_success()
                 && matches!(
                     camino.as_slice(),
                     ["personas", _, "borrar"]
                         | ["personas", "bloque"]
+                        | ["escritorios", _]
                         | ["grupos", "borrar" | "vaciar"]
                 )
             {

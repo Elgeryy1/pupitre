@@ -18,8 +18,9 @@ impl PortalSolo {
                 let resultado=tokio::task::spawn_blocking(move || -> Result<(),Error>{
                     let mut estado=p.estado()?;
                     let Estado{bd,motor,..}=&mut *estado;
-                    if bd.0.prepare("SELECT 1 FROM bajas UNION ALL SELECT 1 FROM escritorios WHERE estado='borrando' LIMIT 1")?.exists([])?{
-                        retomar(bd,motor,SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64())?;
+                    let ahora=SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
+                    if bd.0.prepare("SELECT 1 FROM bajas UNION ALL SELECT 1 FROM escritorios WHERE estado='borrando' UNION ALL SELECT 1 FROM papelera WHERE caduca<=? LIMIT 1")?.exists([ahora])?{
+                        retomar(bd,motor,ahora)?;
                     }
                     Ok(())
                 }).await;
@@ -33,6 +34,7 @@ impl PortalSolo {
 
 pub(super) fn retomar(bd: &mut Escritor, motor: &mut Simulado, ahora: f64) -> Result<(), Error> {
     bd.a_la_vez(|bd|{
+        papelera::caducar(bd,ahora)?;
         bd.execute("UPDATE escritorios SET estado='borrando' WHERE estado IN ('listo','apagado','papelera','error','guardado')
             AND dueno IN(SELECT CAST(clave AS INTEGER) FROM bajas WHERE tipo='persona')
             AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=escritorios.id AND fase<>'hecho')",[])?;
@@ -57,6 +59,7 @@ pub(super) fn retomar(bd: &mut Escritor, motor: &mut Simulado, ahora: f64) -> Re
             })?;
         }
     }
+    bd.a_la_vez(|bd| papelera::plantillas(bd, motor, ahora))?;
     despedir::pendientes(bd, ahora)?;
     retirar_categoria::pendientes(bd)
 }

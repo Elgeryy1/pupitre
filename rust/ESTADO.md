@@ -58,6 +58,8 @@ La [solicitud 6](https://github.com/Elgeryy1/pupitre/pull/6) ya está integrada 
 
 **Siguiente paso en Ubuntu.** Continuar con el motor, los discos y los escritorios. Las 35 rutas de Personas ya se reconocen en modo solo. [Bajas](tests/despedir.py) comprueba cuentas, lotes y grupos. Se desactiva la cuenta y se invalidan sus sesiones. Los escritorios se trasladan juntos o se retiran con el motor simulado. [Categorías](tests/retirar_categoria.py) comprueba el traslado de administración a General y la limpieza tras una interrupción. Se revisan las bajas al arrancar, al solicitarlas y cada 30 segundos. Faltan la retirada de archivos físicos y las pruebas reales.
 
+**[Papelera](tests/papelera.py).** La baja directa de una cuenta exige que no le queden escritorios, tampoco en la papelera. Se comprueban los plazos por categoría, el alcance, el vaciado por selección y la recuperación de lotes de plantillas al arrancar. La simulación informa de cero bytes ocupados. Quedan la medición real, el registro de intentos en exámenes y la recogida física de sobrantes.
+
 **Motor simulado.** Al abrir la copia se inventarían discos, puntos, medios y entregas. [La recuperación de bajas](tests/bajas.py) reintenta los escritorios en «borrando». Si falla la transacción conserva las referencias y deja un aviso. Las bases compartidas se respetan. Los discos auxiliares y TPM quedan en las colas de sobrantes. El inventario simulado no conoce la cadena real de discos qcow2. Falta prueba real.
 
 **Prueba de discos con KVM.** Desde `rust/`, ejecutar `cargo test --locked --bin pupitre baja_kvm -- --ignored --nocapture` solo en un equipo de pruebas con KVM, QEMU, qemu-img y timeout. [El ensayo](src/bin/pupitre/solo/motor_kvm.rs) crea una máquina sin red y dos discos en una carpeta temporal que se elimina al terminar. Comprueba KVM por QMP, rechaza volúmenes ajenos y bases en uso, aparta la copia, provoca un fallo de SQLite, reabre y reintenta. La base pasa `qemu-img check`. No arranca un sistema invitado ni usa el servicio libvirt del equipo. El portal sigue usando el simulador y solo retira discos del prefijo configurado.
@@ -78,12 +80,12 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos. En una copia sin configurar se reconocen 63 y las otras 283 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos. En una copia sin configurar se reconocen 70 y las otras 276 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento y entrada local. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
 | acceso | 11 | 41 |
-| almacenaje | 1 | 38 |
+| almacenaje | 6 | 33 |
 | asistente | 0 | 8 |
 | clase | 2 | 21 |
 | cuidado | 0 | 6 |
@@ -94,7 +96,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 | manual | 0 | 4 |
 | moodle | 0 | 27 |
 | personas | 35 | 0 |
-| portal | 7 | 10 |
+| portal | 9 | 8 |
 | practicas | 0 | 30 |
 | recursos | 4 | 27 |
 | visores | 0 | 14 |

@@ -67,3 +67,8 @@ fn bajas_de_cuentas() -> std::io::Result<()> {
 fn baja_de_categoria() -> std::io::Result<()> {
     probar("tests/retirar_categoria.py")
 }
+
+#[test]
+fn papelera() -> std::io::Result<()> {
+    probar("tests/papelera.py")
+}

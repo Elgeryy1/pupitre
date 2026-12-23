@@ -3,7 +3,7 @@ use super::*;
 use rusqlite::OptionalExtension;
 use sesion::consultas::{cuota_guardada, nombres};
 
-fn identificador(id: &str) -> bool {
+pub(super) fn identificador(id: &str) -> bool {
     (1..=12).contains(&id.len()) && id.bytes().all(|x| x.is_ascii_digit())
 }
 
@@ -13,6 +13,9 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     }
     if matches!(*m, Method::GET | Method::HEAD) && camino == ["personas", "csv"] {
         return Some(Ruta::nueva(Rol::Gestor, exportar));
+    }
+    if m == Method::DELETE && matches!(camino, ["personas", id] if identificador(id)) {
+        return Some(Ruta::nueva(Rol::Gestor, |c| operar(c, true)));
     }
     if m != Method::POST {
         return None;
@@ -235,6 +238,10 @@ pub(super) fn insertar(
 }
 
 fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    operar(c, false)
+}
+
+fn operar(c: &mut Contexto<'_>, eliminar: bool) -> Result<Cambio, Error> {
     let id = c.camino[1].parse::<i64>()?;
     let oculta = || Cambio::fallo(StatusCode::NOT_FOUND, "Esa cuenta no existe.");
     if id == c.persona.id {
@@ -265,6 +272,9 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     };
     if !c.persona.manda_sobre(c.bd, &otra)? {
         return Ok(oculta());
+    }
+    if eliminar {
+        return despedir::sin_escritorios(c, id, &usuario, &nombre);
     }
     if c.camino.len() == 2 {
         return editar::cuenta(c, otra, usuario, nombre);

@@ -325,3 +325,25 @@ fn retirar(
     bd.execute("DELETE FROM personas WHERE id=?", [id])?;
     Ok(())
 }
+
+pub(super) fn sin_escritorios(
+    c: &Contexto<'_>,
+    id: i64,
+    usuario: &str,
+    nombre: &str,
+) -> Result<Cambio, Error> {
+    let activos: Option<bool> = c.bd.query_row(
+        "SELECT max(estado NOT IN('papelera','desechando')) FROM escritorios WHERE dueno=?",
+        [id],
+        |r| r.get(0),
+    )?;
+    if let Some(activos) = activos {
+        return Ok(personas::conflicto(if activos {
+            "Tiene escritorios. Elimínalos antes de borrar a la persona."
+        } else {
+            "Tiene escritorios en la papelera. Bórralos del todo antes de eliminar la cuenta."
+        }));
+    }
+    retirar(c.bd, id, nombre, Some(c.persona.id), c.ahora)?;
+    Ok(Cambio::bien(&format!("Elimina la cuenta {usuario}")))
+}
