@@ -3,7 +3,8 @@
 Desde `rust/`, en Linux con Rust estable y el entorno de Python 3.14 de Pupitre activado. Para las comparaciones hacen falta `../requisitos.txt`, libvirt-python y Pillow. La preparación de Ubuntu está en [el flujo de Rust](../.github/workflows/rust.yml).
 
 ```bash
-cargo build --release --bin pupitre
+cargo build --release --bin pupitre --example consolas
+cargo build --example consolas
 cargo test --test portal
 ```
 
@@ -34,6 +35,12 @@ VDI_ESCUCHA=127.0.0.1 VDI_PUERTO=8088 PUPITRE_PUERTO_PYTHON=8089 PUPITRE_WEB="$P
 Abre `http://127.0.0.1:8088/`. Debe aparecer la web habitual. Las rutas dinámicas van a Python. Si se para Python, la web sigue disponible y la API devuelve 502. Al arrancarlo de nuevo, la siguiente petición vuelve a pasar sin reiniciar Rust. Las conexiones WebSocket interrumpidas se tienen que abrir de nuevo.
 
 La entrada es HTTP. No la expongas a una red sin cifrar. El puerto interno es de confianza local, solo para el proxy. Python escucha en la dirección de bucle local y acepta la IP que le pasa Rust desde ahí. Rust descarta las cabeceras de reenvío del cliente y conserva el origen y el host de la petición. El portal sigue aplicando los controles de sesión, origen y tamaño a las rutas delegadas, incluidas las excepciones para proveedores externos y subidas por trozos.
+
+## Consolas por WebSocket
+
+El adaptador se compila aparte para que el servidor HTTP pueda funcionar sin cargar Python. Cargo deja la biblioteca de Linux en `target/release/examples/libconsolas.so`. Compílala con el mismo Python del portal. En la primera terminal, antes de arrancar la instancia de prueba, ejecuta `export PUPITRE_CONSOLAS="$PWD/target/release/examples/libconsolas.so"`. Sin esa variable siguen las consolas de Python.
+
+El proceso de Python conserva la autorización de cada conexión, el límite de espectadores y la revisión de permisos en directo. Carga el filtro RFB de Rust antes de importar el portal y el examen. Si el docente retira el control, se sueltan las teclas y los botones pulsados. La petición de imagen sigue pasando.
 
 ## Sesiones en lectura
 

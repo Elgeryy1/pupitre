@@ -14,6 +14,9 @@ import aiohttp
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 from yarl import URL
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from arranque import conectar
+nativo = conectar(Path(sys.argv[1]).parent/"examples/libconsolas.so")
 from pruebas.test_portal import Falso
 from vdi import web as portal
 
@@ -113,6 +116,8 @@ async def probar(datos):
             assert quien["persona"]["usuario"] == "jefa"
             from sesiones import comparar
             await comparar(base, srv, app[portal.PORTAL], c)
+            from pantalla import pantalla
+            await pantalla(base, app[portal.PORTAL], c, nativo)
             assert (await c.get(base+"/api/estado")).status == 200
             assert (await c.get(base+"/api/eco", headers={"Upgrade":"websocket","Connection":"Upgrade","Origin":"http://otro.test"})).status == 403
             async with c.ws_connect(base+"/api/eco", origin=base, protocols=["binary"]) as ws:

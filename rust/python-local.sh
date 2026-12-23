@@ -8,4 +8,7 @@ if [[ -n "${VDI_CERT:-}${VDI_CLAVE_CERT:-}" || "${VDI_TLS:-}" == propio ]]; then
     echo "La conexión interna con Python necesita HTTP local. Revisa la configuración de TLS." >&2
     exit 1
 fi
+if [[ -n "${PUPITRE_CONSOLAS:-}" ]]; then
+    exec python3 rust/arranque.py "$PUPITRE_CONSOLAS"
+fi
 exec python3 -m vdi
