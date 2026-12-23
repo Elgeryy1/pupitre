@@ -1,0 +1,77 @@
+name: Validación local de unitarias
+
+'on': [push]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  web:
+    runs-on: [self-hosted, linux, x64, nas]
+    timeout-minutes: 10
+    steps:
+      - name: Obtener el código
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Instalar los comprobadores de JavaScript
+        run: npm install --no-save --ignore-scripts eslint@9.39.5 globals@17.15.1 esbuild@0.28.2
+
+      - name: Nombres sin definir y errores claros
+        run: npx eslint --config pruebas/eslint.config.mjs web
+
+      - name: Que exista todo lo que se importa
+        run: npx esbuild web/app.js web/consola.js --bundle --format=esm --outdir=/tmp/web "--external:./novnc/*" "--external:/web/ironrdp/*"
+
+  unitarias:
+    runs-on: [self-hosted, linux, x64, nas]
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [0, 1, 2, 3, 4, 5]        # si cambias cuántas son, cambia también el 6 de abajo
+    env:
+      TZ: Europe/Madrid
+    steps:
+      - name: Obtener el código
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Preparar Python con compression.zstd
+        run: |
+          entorno="$RUNNER_TEMP/pupitre-python-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-${{ matrix.parte }}"
+          python3.14 -m venv "$entorno"
+          "$entorno/bin/python" -c 'import compression.zstd'
+          echo "$entorno/bin" >> "$GITHUB_PATH"
+
+      - name: Instalar las dependencias del portal y de las pruebas
+        run: |
+          # apt-get se ha llegado a colgar 20 minutos: cada intento tiene límite y se repite.
+          # Lo ya descargado se conserva, así que un servidor lento avanza entre intentos.
+          apt() {
+            local limite=$1 intento; shift
+            for intento in 1 2 3 4; do
+              sudo timeout -k 10 "$limite" apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 "$@" && return 0
+              echo "::warning::apt-get $1 ha fallado o se ha colgado (intento $intento de 4)"
+              sudo dpkg --configure -a || true
+            done
+            return 1
+          }
+          paquetes='gcc pkg-config libvirt-dev openssl ffmpeg'
+          apt 60 update
+          apt 300 install -y --no-install-recommends --download-only $paquetes
+          apt 300 install -y --no-install-recommends $paquetes
+          python -m pip install -r requisitos.txt libvirt-python Pillow
+
+      - name: Ejecutar las unitarias con el motor simulado
+        run: |
+          l=$(ls pruebas/test_*.py | awk 'NR % 6 == ${{ matrix.parte }}')
+          test -n "$l"
+          echo "$l"
+          python -m unittest $l
