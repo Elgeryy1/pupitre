@@ -17,6 +17,7 @@ mod ajustes_entradas;
 mod alta_plantilla;
 mod api_lectura;
 mod avisos;
+mod baja_proveedor;
 mod bajas;
 mod bloque;
 mod cambiar_correo;
@@ -514,6 +515,14 @@ impl PortalSolo {
         let prueba_correo = metodo == Method::POST && api == "acceso/correo/probar";
         let obligar_correo = metodo == Method::POST && api == "acceso/ajustes/correo_obligatorio";
         let ajustes_correo = metodo == Method::POST && api == "acceso/ajustes/correo";
+        let baja_proveedor = match (&metodo, camino.as_slice()) {
+            (&Method::DELETE, ["acceso", "proveedores", id]) if !id.is_empty() => Some(
+                percent_encoding::percent_decode_str(id)
+                    .decode_utf8_lossy()
+                    .into_owned(),
+            ),
+            _ => None,
+        };
         let metadatos = lectura.then(|| proveedor_metadatos(&camino)).flatten();
         let publica = matches!(
             (&metodo, api),
@@ -551,6 +560,7 @@ impl PortalSolo {
             && !prueba_correo
             && !obligar_correo
             && !ajustes_correo
+            && baja_proveedor.is_none()
             && consulta.is_none()
             && cambio.is_none()
             || r.headers().contains_key(header::UPGRADE)
@@ -661,6 +671,9 @@ impl PortalSolo {
             }
             if ajustes_correo {
                 return portal.cambiar_ajustes_correo(&huella, datos);
+            }
+            if let Some(id) = baja_proveedor {
+                return portal.borrar_proveedor(&huella, &id);
             }
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip, raiz);

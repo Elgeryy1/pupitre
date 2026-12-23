@@ -244,6 +244,11 @@ fn acceso_ajustes_de_correo() -> std::io::Result<()> {
 }
 
 #[test]
+fn acceso_baja_de_proveedor() -> std::io::Result<()> {
+    probar("tests/baja_proveedor.py")
+}
+
+#[test]
 fn envio_de_recuperacion() -> std::io::Result<()> {
     probar("tests/enviar_recuperacion.py")
 }

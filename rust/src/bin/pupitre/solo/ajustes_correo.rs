@@ -174,7 +174,7 @@ impl PortalSolo {
                 let mut mapa = secretos_antes.clone();
                 if mapa.remove("correo").is_some() && antes != config {
                     // Si se interrumpe el cambio, ningún destino recibe la credencial del otro.
-                    retirado = Some(secretos_antes);
+                    retirado = Some((antes, secretos_antes));
                     secretos::guardar(bd, &mapa)?;
                     if nueva.is_some() {
                         publicar = Some(con_secreto(mapa, nueva));
@@ -189,7 +189,10 @@ impl PortalSolo {
             if let Some(mapa) = publicar {
                 secretos::guardar(&estado.bd.0, &mapa)?;
             }
-        } else if let Some(mapa) = retirado {
+        } else if let Some((antes, mapa)) = retirado
+            && estado.bd.0.is_autocommit()
+            && sesion::ajuste(&estado.bd.0, "correo")? == antes
+        {
             secretos::guardar(&estado.bd.0, &mapa)?;
         }
         resultado
