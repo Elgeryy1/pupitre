@@ -733,3 +733,5 @@ fn avisos_de_varios_hilos() -> Res<()> {
     drop(guardada);
     Ok(())
 }
+
+mod instalar;

@@ -457,3 +457,22 @@ Las pruebas de `test_recursos.Conmuta` y el límite de tramas mínimas de `test_
 | 16 | Rust | 2792 | 41,49 | 66,14 | 180,46 | 425,41 |
 
 Falta medir el portal completo con 1, 8 y 16 escritorios reales. Estas cifras solo describen el ensayo local.
+
+## Relevo: órdenes de instalación (`g/rust-instalar-cli`)
+
+Escrito por Claude Opus y cerrado el 23 de diciembre de 2026 por orden de Gerard. Lo sigue Sonnet. [Código](src/bin/pupitre/motor/instalar.rs), [pruebas con libvirt simulado](src/bin/pupitre/motor/pruebas/instalar.rs) y [de la orden](tests/instalar_cli.py).
+
+| Orden | Sustituye a |
+|---|---|
+| `pupitre instalar preparar` | `Motor().preparar()` |
+| `pupitre instalar plantilla <archivo.qcow2>` | `Motor().importar_plantilla()`. Sube el disco, lo relee entero y lo compara |
+| `pupitre instalar firmware` | `Taller(Motor()).renovar_firmware()` |
+| `pupitre instalar olvidar-tpm <prefijo> <portal.db>` | `python -m vdi.hardware <prefijo> <base>` |
+
+La conexión se da en `PUPITRE_LIBVIRT` y nunca se deduce. Una plantilla que ya está no se toca. Si es más corta que el archivo, la orden falla y lo dice, sin borrarla.
+
+- **La rama no compila sola.** Su base, `d796aa1`, da cuatro errores en `solo/crear/entregas/{comprobar,vigilar}.rs` y `solo/cuidado_fondo.rs`. El arreglo está en `g/relevo-ensayo-union`. Aquí no se ha incluido, porque esos archivos son de otro carril.
+- **Probado** en el otro PC con ese arreglo puesto solo para la prueba: las dos pruebas de `motor::pruebas::instalar`, las de `motor::almacen` (una omitida, la que llama la comparación con Python), `ordenes_de_instalacion` y `cargo fmt --check`. Clippy pasa sin contar un aviso `chunks_exact_to_as_chunks` de `rescate.rs:177`, que ya estaba.
+- **Sin probar:** la batería completa y libvirt real. `preparar` no tiene prueba de la orden que salga bien, solo las de `Maquinas::preparar`. El firmware solo se ha visto fallar y caer al de Ubuntu.
+- **Falta:** unir la rama cuando su base compile, pasar el repaso completo y la prueba real. `instalar.sh` y `desinstalar.sh` siguen llamando a Python y no se han tocado.
+- **Error en otro carril, sin arreglar:** `copias_cli.rs:27-28` usa el almacén `pupitre` y `/var/lib/libvirt/images/pupitre`. El portal y Python usan `vdi` y `/var/lib/libvirt/images/vdi`, así que `pupitre copias restaurar` dejaría los discos donde el portal no los busca.

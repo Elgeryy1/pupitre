@@ -627,3 +627,8 @@ fn regresion_recursos_cadena() -> std::io::Result<()> {
 fn regresion_recursos_persona() -> std::io::Result<()> {
     partes("tests/regresion_recursos.py", &["persona"])
 }
+
+#[test]
+fn ordenes_de_instalacion() -> std::io::Result<()> {
+    probar("tests/instalar_cli.py")
+}
