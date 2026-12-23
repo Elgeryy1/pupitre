@@ -474,3 +474,12 @@ Las pruebas de `test_recursos.Conmuta` y el límite de tramas mínimas de `test_
 | 16 | Rust | 2792 | 41,49 | 66,14 | 180,46 | 425,41 |
 
 Falta medir el portal completo con 1, 8 y 16 escritorios reales. Estas cifras solo describen el ensayo local.
+
+## Relevo de Sonnet 1 · `g/rust-huecos` y `g/rust-migrar`
+
+Las dos salen de `40e0826`, están subidas y sin unir. No queda nada a medias en este carril.
+
+- **`g/rust-huecos`:** los ZIP de tareas se abren también con bzip2, LZMA y Zstandard. Pasan `archivos_de_las_tareas` y Clippy.
+- **`g/rust-migrar`:** el modo solo pone al día al arrancar las bases de versiones anteriores, en una sola transacción, y no toca las más nuevas. [`esquema.json`](src/bin/pupitre/escritura/esquema.json) sale de Python: si cambian las tablas, `python3 tests/migrar.py x --generar`. Pasan `bases_anteriores`, las unitarias de `escritura` y Clippy.
+
+**Falta:** unirlas, el repaso entero y probarlo con una base real de un centro (copiada). La prueba parte de `pruebas/esquema_primero.sql`, con las tablas vacías.

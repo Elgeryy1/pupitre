@@ -1,10 +1,12 @@
-//! Un solo escritor. Python sigue siendo el único que crea y migra bases.
+//! Un solo escritor. Python sigue siendo quien crea las bases; las anteriores se ponen al día al arrancar.
 use super::{Error, sesion::ESQUEMA};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::params;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::path::Path;
 use std::time::Duration;
+
+mod migrar;
 
 pub(super) struct Escritor(pub(super) Connection);
 
@@ -29,11 +31,8 @@ impl Escritor {
             if bd.query_row("PRAGMA application_id", [], |r| r.get::<_, i64>(0))? != 0x50555054 {
                 return Err("Falta la marca de pruebas de Pupitre en la base.".into());
             }
-            if bd.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? != ESQUEMA {
-                return Err(
-                    "El esquema de la base no coincide. Migra con Python antes de arrancar.".into(),
-                );
-            }
+            let version = bd.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?;
+            migrar::poner_al_dia(&mut bd, version, ESQUEMA)?;
         }
         let modo: String = bd.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
         if modo != "wal" {
