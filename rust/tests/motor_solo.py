@@ -186,6 +186,7 @@ async def altas(cliente):
             # Órdenes seguidas y contrarias, sin esperar a ninguna: salen en el orden en que se pidieron.
             async def orden(i, que):
                 async with cliente.post(f"{base}/api/escritorios/{i}/{que}", json={}, headers={"Origin": base, "Cookie": "vdi_sesion=" + sesiones["admin"]}) as r:
+                    if r.status!=200 and que=="forzar": print("DIAG",que,r.status,await r.text(),file=sys.stderr,flush=True)
                     return r.status
             for _ in range(8):
                 assert await orden(dos, "forzar") == 200

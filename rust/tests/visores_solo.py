@@ -60,6 +60,7 @@ class Portales:
         """nombre: el de una ficha guardada, o lo que se manda tal cual."""
         f=self.fichas.get(nombre) if isinstance(nombre,str) else None
         py,rs=await self.cada(None,"POST","/api/enlace/"+que,lambda n: {"ficha":f[n] if f else nombre})
+        if py!=rs: print("DIAG",que,nombre,py[0],rs[0],py[2],rs[2],{k:(v,rs[1][k]) for k,v in py[1].items() if v!=rs[1][k]},file=sys.stderr,flush=True)
         assert py==rs and py[0]<500 or py==rs and py[0]==503,(que,nombre,py,rs)
         assert not estado or py[0]==estado,(que,nombre,py)
         if que!="ver" and py[0]==200:        # el motor simulado de Rust arranca al momento

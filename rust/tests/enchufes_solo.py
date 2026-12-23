@@ -449,6 +449,7 @@ async def atascado(cliente):
     async with portales(inicio,Motor()) as (_,_,datos,sesiones), carpeta("#!{python}\nimport sys\nsys.stdin.read()\n") as donde:
         t=time.monotonic()
         async with portal(donde,datos) as p:
+            print("DIAG tardo",time.monotonic()-t,repr(p.errores.read_text()),file=sys.stderr,flush=True)
             assert time.monotonic()-t<12 and "No ha dicho su puerto" in p.errores.read_text()
             (donde/"conmutador").unlink()
             os.link(BIN.with_name("conmutador"),donde/"conmutador")
