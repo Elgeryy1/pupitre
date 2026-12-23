@@ -15,7 +15,7 @@ struct Equipo {
     disco2_gb: i64,
 }
 
-pub(in crate::solo) fn abrir(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+pub(in crate::solo) fn maquina(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let id = c.camino[2];
     let bd = c.bd;
     let p = c.persona;
@@ -30,23 +30,31 @@ pub(in crate::solo) fn abrir(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             "Esa entrega no existe. Puede que se haya sustituido por otra más nueva.",
         ));
     };
-    let q = filas(
-        bd,
-        "SELECT titulo,tipo,valor,autor,categoria FROM maquinas_pedidas WHERE id=?",
-        [x["pedida"].as_str()],
+    let Some(q) = peticion(
+        c,
+        x["pedida"]
+            .as_str()
+            .ok_or("Falta la petición de entrega.")?,
     )?
-    .pop()
-    .ok_or("Falta la petición de entrega.")?;
-    if !ve_entrega(bd, p, &q)? {
-        return Ok(Cambio::fallo(
-            StatusCode::NOT_FOUND,
-            "Esa entrega no existe.",
-        ));
-    }
+    else {
+        return Ok(oculta());
+    };
     if !x["borrada"].is_null() {
         return Ok(conflicto(
             "Esta máquina ya se ha borrado. Solo queda el recibo.",
         ));
+    }
+    let autor = x["nombre"].as_str().ok_or("Falta el nombre.")?;
+    let titulo = q["titulo"].as_str().ok_or("Falta el título.")?;
+    if c.camino.len() == 3 {
+        soltar(bd, id)?;
+        bd.execute(
+            "UPDATE maquinas_entregadas SET disco='',disco2='',nvram='',borrada=? WHERE id=?",
+            params![c.ahora, id],
+        )?;
+        return Ok(Cambio::bien(&format!(
+            "Borra la máquina entregada por {autor} en «{titulo}»"
+        )));
     }
     let eq: Equipo = serde_json::from_str(x["equipo"].as_str().ok_or("Falta el equipo.")?)?;
     let red = c
@@ -59,8 +67,6 @@ pub(in crate::solo) fn abrir(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     {
         return Ok(mal("Revisa la memoria, los procesadores y la red."));
     }
-    let autor = x["nombre"].as_str().ok_or("Falta el nombre.")?;
-    let titulo = q["titulo"].as_str().ok_or("Falta el título.")?;
     let nota = if red == "internet" {
         ", con internet"
     } else {
@@ -179,4 +185,85 @@ pub(super) fn copiar(
         [id],
     )?;
     Ok(())
+}
+
+fn peticion(c: &Contexto<'_>, id: &str) -> Result<Option<Value>, Error> {
+    let q = filas(
+        c.bd,
+        "SELECT titulo,tipo,valor,autor,categoria FROM maquinas_pedidas WHERE id=?",
+        [id],
+    )?
+    .pop();
+    if let Some(q) = q
+        && ve_entrega(c.bd, c.persona, &q)?
+    {
+        return Ok(Some(q));
+    }
+    Ok(None)
+}
+
+fn oculta() -> Cambio {
+    Cambio::fallo(StatusCode::NOT_FOUND, "Esa entrega no existe.")
+}
+
+fn soltar(bd: &Connection, id: &str) -> Result<(), Error> {
+    bd.execute(
+        "INSERT OR IGNORE INTO sobrantes(volumen)
+        SELECT disco FROM maquinas_entregadas WHERE id=?1 AND disco<>''
+        UNION ALL SELECT disco2 FROM maquinas_entregadas WHERE id=?1 AND disco2<>''
+        UNION ALL SELECT nvram FROM maquinas_entregadas WHERE id=?1 AND nvram<>''",
+        [id],
+    )?;
+    Ok(())
+}
+
+pub(in crate::solo) fn quitar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    let id = c.camino[1];
+    let bd = c.bd;
+    let Some(q) = peticion(c, id)? else {
+        return Ok(oculta());
+    };
+    if bd
+        .prepare("SELECT 1 FROM maquinas_turno WHERE pedida=? AND aviso=''")?
+        .exists([id])?
+    {
+        return Ok(conflicto(
+            "Se está guardando alguna máquina. Espera un momento.",
+        ));
+    }
+    let vivas = bd
+        .prepare("SELECT id FROM maquinas_entregadas WHERE pedida=? AND borrada IS NULL")?
+        .query_map([id], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let n = vivas.len();
+    if n > 0
+        && sesion::consultas::parametros(c.uri)
+            .is_none_or(|p| p.get("maquinas").is_none_or(|v| v != "1"))
+    {
+        return Ok(conflicto(&format!(
+            "Se borrarían {n} máquinas entregadas. Confirma que ya no hacen falta."
+        )));
+    }
+    for i in vivas {
+        soltar(bd, &i)?
+    }
+    bd.execute("DELETE FROM maquinas_entregadas WHERE pedida=?", [id])?;
+    bd.execute("DELETE FROM maquinas_pedidas WHERE id=?", [id])?;
+    let titulo = q["titulo"].as_str().ok_or("Falta el título.")?;
+    Ok(Cambio::bien(&format!(
+        "Elimina la entrega «{titulo}» y sus {n} máquinas"
+    )))
+}
+
+pub(in crate::solo) fn ajustes(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    let Some(dias @ 7..=1095) = c.datos["dias"].as_i64() else {
+        return Ok(mal("Elige entre 7 días y 3 años."));
+    };
+    c.bd.execute(
+        "INSERT OR REPLACE INTO ajustes(clave,valor) VALUES('entregas',?)",
+        [json!({"dias":dias}).to_string()],
+    )?;
+    Ok(Cambio::bien(&format!(
+        "Guarda las máquinas entregadas {dias} días"
+    )))
 }

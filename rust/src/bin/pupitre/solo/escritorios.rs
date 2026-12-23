@@ -5,8 +5,17 @@ use rusqlite::OptionalExtension;
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     match (m, camino) {
-        (&Method::POST, ["entregas", "maquinas", id, "abrir"]) if sesion::consultas::codigo(id) => {
-            Some(Ruta::nueva(Rol::Docente, crear::entregas::abrir))
+        (&Method::POST, ["entregas", "ajustes"]) => {
+            Some(Ruta::nueva(Rol::Admin, crear::entregas::ajustes))
+        }
+        (&Method::DELETE, ["entregas", id]) if sesion::consultas::codigo(id) => {
+            Some(Ruta::nueva(Rol::Docente, crear::entregas::quitar))
+        }
+        (&Method::DELETE, ["entregas", "maquinas", id])
+        | (&Method::POST, ["entregas", "maquinas", id, "abrir"])
+            if sesion::consultas::codigo(id) =>
+        {
+            Some(Ruta::nueva(Rol::Docente, crear::entregas::maquina))
         }
         (&Method::GET | &Method::HEAD, ["medios", id])
         | (&Method::POST, ["medios", id, "editar" | "compartir" | "dueno"])

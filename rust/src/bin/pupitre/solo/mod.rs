@@ -242,6 +242,8 @@ impl PortalSolo {
                 "despliegue_piezas",
                 "despliegue_para",
                 "maquinas_pedidas",
+                "maquinas_entregadas",
+                "lti_entregas",
                 "maquinas_turno",
                 "ayudas",
                 "tarea_para",
