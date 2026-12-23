@@ -8,8 +8,10 @@ import html
 import json
 import os
 import re
+import random
 import secrets
 import shutil
+import socket
 import sqlite3
 import sys
 import time
@@ -309,6 +311,21 @@ class Dos:
         (self.x.datos/"discos-de-prueba"/vol(l[1])).write_bytes(disco(dentro,"vdi-base"))
 
 
+def libres():
+    """Principio de doscientos puertos sin usar, para que la prueba pueda correr más de una vez a la vez."""
+    while True:
+        n=random.randrange(12000,32000,200)
+        try:
+            for k in range(0,200,10):
+                for m in (0,1):
+                    with socket.socket() as s:
+                        s.bind(("127.0.0.1",n+k+m))
+            return n
+        except OSError:
+            pass
+PUERTO=libres()
+
+
 @asynccontextmanager
 async def dos(cliente,puerto,mas=lambda a:None,**plat):
     motor=directo_solo.ConPantalla()
@@ -342,7 +359,7 @@ async def dos(cliente,puerto,mas=lambda a:None,**plat):
 
 async def plataformas(cliente):
     """Conectar, cambiar, probar y quitar. Solo administración, y nunca con lo que no toca."""
-    async with dos(cliente,18100) as x:
+    async with dos(cliente,PUERTO) as x:
         ruta=lambda n,m="":f"/api/lti/plataformas/{x.plat[n]}{m}"
         for rol in (None,*TODOS):
             await x.api(rol,"GET","lti/plataformas")
@@ -401,7 +418,7 @@ async def plataformas(cliente):
 
 async def ataques(cliente):
     """Nada de esto abre una sesión ni crea una cuenta."""
-    async with dos(cliente,18110) as x:
+    async with dos(cliente,PUERTO+10) as x:
         c=Navegador()
         for d in (dict(iss="https://malo.test"),dict(iss=None),dict(login_hint=None),dict(client_id="otro"),dict(client_id=None),dict(lti_deployment_id="9"),dict(lti_deployment_id=None),dict(target_link_uri="https://malo.test/"),dict(target_link_uri=FUERA+"@malo.test/"),
                   dict(target_link_uri=None),dict(login_hint="a"*4097),dict(lti_message_hint=None),dict(login_hint="ñ&=<b>")):
@@ -455,7 +472,7 @@ async def cuentas(cliente):
     def inicio(a):
         a.hacer("INSERT INTO docencia VALUES(3,'SMX 5')")        # ese grupo ya existe: el curso no lo gana
         a.hacer("UPDATE personas SET clave=? WHERE id IN(1,2,3,5,6)",almacen.cifrar("clave-larga-1"))
-    async with dos(cliente,18120,inicio) as x:
+    async with dos(cliente,PUERTO+20,inicio) as x:
         c,_,_=await x.llegar(acaba="/#moodle-alta",nombre="")
         await x.api(c,"GET","lti/alta",estado=200)
         for d in (dict(nombre="a"*61),dict(nombre=5),[]):
@@ -521,7 +538,7 @@ async def cuentas(cliente):
 
 async def cursos(cliente):
     """La lista del curso: bajas, cambios de papel y quién la puede revisar."""
-    async with dos(cliente,18130) as x:
+    async with dos(cliente,PUERTO+30) as x:
         pau,_=await x.alta(sub="20",rol=DOCENTE,nombre="Pau Docente")
         for s in "abcdefg":
             await x.alta(sub=s,nombre="Persona "+s.upper())
@@ -557,7 +574,7 @@ async def cursos(cliente):
 
 async def repaso(cliente):
     """La revisión de cada día y la limpieza, sin que nadie las pida."""
-    async with dos(cliente,18140) as x:
+    async with dos(cliente,PUERTO+40) as x:
         await x.alta(sub="20",rol=DOCENTE,nombre="Pau Docente")
         for s in "abcdefghij":
             await x.alta(sub=s,nombre="Persona "+s.upper())
@@ -568,6 +585,15 @@ async def repaso(cliente):
             await TAREA(x.mod)
             for _ in range(150):
                 if x.o[1].pedidas==x.o[0].pedidas:
+                    break
+                await asyncio.sleep(.1)
+            # Haber pedido la lista no es haberla aplicado. Se espera a eso; lo que se compara es lo mismo.
+            async def como(n):
+                d=(await x.cruda(n,"admin","GET","/api/lti/plataformas"))[2]["plataformas"][0]
+                return [(c["fallo"],c["personas"]) for c in d["cursos"]],[(c["usuario"],bool(c["baja"])) for c in d["cuentas"]]
+            toca=await como(0)
+            for _ in range(200):
+                if await como(1)==toca:
                     break
                 await asyncio.sleep(.1)
             await asyncio.sleep(.3)
@@ -584,7 +610,7 @@ async def contenido(cliente):
         t=time.time()
         a.hacer("INSERT INTO practicas(id,titulo,plantilla,criterios,autor,creado,cambiado) VALUES('pr','Grupos','base',?,3,?,?)",json.dumps([dict(id="c1",texto="Hay grupo",puntos=5,comprobacion=dict(tipo="grupo",grupo="dos"))]),t,t)
         a.hacer("INSERT INTO practicas(id,titulo,plantilla,criterios,autor,creado,cambiado) VALUES('sin','Vacía','base','[]',3,?,?)",t,t)
-    async with dos(cliente,18150,inicio) as x:
+    async with dos(cliente,PUERTO+50,inicio) as x:
         _,f=await x.hueco()
         await x.del_hueco(f,"ver",200)
         await x.del_hueco(f,"elegir",400,tipo="plantilla",id="base")
@@ -629,7 +655,7 @@ async def notas(cliente):
     """Lo que se publica llega una vez, y solo cuando se publica."""
     def inicio(a):
         examen(a)
-    async with dos(cliente,18160,inicio) as x:
+    async with dos(cliente,PUERTO+60,inicio) as x:
         pau,_=await x.alta(sub="20",rol=DOCENTE,nombre="Pau Docente",enlace="77")
         ana,_=await x.alta(enlace="77")
         await x.alta(sub="11",nombre="Berta",enlace="77")
@@ -727,7 +753,7 @@ yo=lambda i="10",rol="alumno",**x:dict(persona=dict(id=i,rol=rol,nombre="Ana Gil
 
 async def plugin(cliente):
     """Lo que pide Moodle de servidor a servidor, y los pases con que abre los escritorios."""
-    async with dos(cliente,18170) as x:
+    async with dos(cliente,PUERTO+70) as x:
         await x.conecta_plugin()
         await x.pide("estado",estado=200)
         await x.pide("plantillas",estado=200)
@@ -790,7 +816,7 @@ async def plugin(cliente):
 
 async def firmas(cliente):
     """Sin una firma buena, reciente y sin usar no se contesta nada, y no se dice por qué."""
-    async with dos(cliente,18180) as x:
+    async with dos(cliente,PUERTO+80) as x:
         await x.conecta_plugin()
         u=secrets.token_hex(16)
         await x.pide("estado",estado=200,unica=u)
@@ -823,7 +849,7 @@ async def firmas(cliente):
 
 async def entregar(cliente):
     """La máquina entregada: su recibo, la copia para corregirla, y cuándo se borra."""
-    async with dos(cliente,18190) as x:
+    async with dos(cliente,PUERTO+90) as x:
         await x.conecta_plugin()
         for s in ("10","11"):
             await x.pide("preparar",yo(s,plantilla="base"),200)
@@ -902,7 +928,7 @@ async def entregar(cliente):
 
 async def interrumpida(cliente):
     """Lo que quedó a medias al caer el portal se acaba al volver, y con tres caídas se deja. Si falla el apunte, no queda nada."""
-    async with dos(cliente,18200) as x:
+    async with dos(cliente,PUERTO+100) as x:
         await x.conecta_plugin()
         await x.pide("preparar",yo(plantilla="base"),200)
         l=[d["escritorios"][0]["id"] for d in await x.pide("escritorios",yo(),200)]
@@ -959,7 +985,7 @@ async def practica(cliente):
         crit=json.dumps([dict(id="c1",texto="Hay grupo",puntos=5,pista="",oculto=False,comprobacion=dict(tipo="grupo",grupo="dos"))])
         for i in ("pr","otra"):
             a.hacer("INSERT INTO practicas(id,titulo,plantilla,criterios,autor,creado,cambiado) VALUES(?,'Grupos','base',?,3,?,?)",i,crit,t,t)
-    async with dos(cliente,18210,inicio) as x:
+    async with dos(cliente,PUERTO+110,inicio) as x:
         await x.alta(sub="20",rol=DOCENTE,nombre="Pau Docente")
         await x.ambos(("UPDATE practicas SET autor=?",x.id("20")))
         pr=await x.enlaza("practica","pr")
@@ -1011,7 +1037,7 @@ async def practica(cliente):
 async def real(cliente):
     """Con libvirt de verdad y su controlador de pruebas, que no sabe copiar discos: la máquina se para, no se entrega nada a medias y vuelve a como estaba."""
     os.environ["PUPITRE_LIBVIRT"],os.environ["VDI_PRUEBA_PRISA"]="test:///default","1"
-    async with dos(cliente,18220) as x:
+    async with dos(cliente,PUERTO+120) as x:
         await x.conecta_plugin()
         async def pide(que,d):
             return await x.cruda_plugin(1,que,d)
