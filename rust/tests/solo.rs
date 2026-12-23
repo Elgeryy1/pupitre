@@ -212,3 +212,8 @@ fn prueba_de_correo_smtp() -> std::io::Result<()> {
 fn https_con_certificado_externo() -> std::io::Result<()> {
     probar("tests/https_externo.py")
 }
+
+#[test]
+fn envio_de_recuperacion() -> std::io::Result<()> {
+    probar("tests/enviar_recuperacion.py")
+}

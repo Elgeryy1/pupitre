@@ -31,6 +31,7 @@ mod discos;
 mod editar;
 mod encendido;
 mod entrada;
+mod enviar_recuperacion;
 mod equipo;
 mod escritorios;
 mod estado_portal;
@@ -72,6 +73,8 @@ pub(super) struct PortalSolo {
     _llave: File,
     cifrado: Arc<tokio::sync::Semaphore>,
     cola: Arc<tokio::sync::Semaphore>,
+    cola_recuperacion: Arc<tokio::sync::Semaphore>,
+    turno_recuperacion: Arc<tokio::sync::Semaphore>,
     prueba_smtp: Mutex<()>,
     intentos: Arc<freno::Intentos>,
     revisar: Arc<tokio::sync::Notify>,
@@ -360,6 +363,8 @@ impl PortalSolo {
         bajas::retomar(&mut bd, &mut motor, ahora)?;
         let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;
         Ok(Self {
+            cola_recuperacion: Arc::new(tokio::sync::Semaphore::new(32)),
+            turno_recuperacion: Arc::new(tokio::sync::Semaphore::new(2)),
             prueba_smtp: Mutex::new(()),
             cifrado: Arc::new(tokio::sync::Semaphore::new(2)),
             cola: Arc::new(tokio::sync::Semaphore::new(80)),
@@ -466,6 +471,7 @@ impl PortalSolo {
                         | "acceso/registro"
                         | "acceso/registro/mirar"
                         | "acceso/correo/confirmar"
+                        | "acceso/recuperar"
                         | "acceso/recuperar/poner"
                 )
         );
@@ -581,6 +587,9 @@ impl PortalSolo {
         let portal = self.clone();
         let resultado = tokio::task::spawn_blocking(move || -> Result<Respuesta, Error> {
             let _turno = turno;
+            if uri.path() == "/api/acceso/recuperar" {
+                return portal.solicitar_recuperacion(datos, ip);
+            }
             if prueba_correo {
                 return portal.probar_correo(&huella, datos);
             }
