@@ -59,6 +59,11 @@ fn configuracion_de_acceso() -> std::io::Result<()> {
 }
 
 #[test]
+fn identidades_de_acceso() -> std::io::Result<()> {
+    probar("tests/identidades_acceso.py")
+}
+
+#[test]
 fn cuentas_y_contrasenas() -> std::io::Result<()> {
     probar("tests/personas.py")
 }
