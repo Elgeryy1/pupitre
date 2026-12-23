@@ -4,6 +4,8 @@ La referencia de Python es `b6b4f4dd7459c0e2eec2b7395d69d5651eaeee8d`. El arranq
 
 ## Relevo nocturno · `g/rust-solo`
 
+**Parada por orden de Gerard.** Claude y Antigravity recogen la verificación. El PC de cómputo respondió por SSH y tiene KVM accesible, Chromium y el entorno de paridad. Se preparó una copia aislada de `408d530` de `g/rust-claude`. Se canceló el proceso mientras esperaba el turno de compilación. Quedan por ejecutar los casos de acceso externo, HTTPS, pantalla y Entradas, y la prueba con navegador e invitados reales. En esa revisión, el portal en modo solo aún usa el motor simulado. Los dos runners propios figuraban en línea. Las Actions de Rust y unitarias estaban desactivadas y esta rama aún indica `ubuntu-24.04`. Mantener `[skip ci]` hasta incorporar el workflow local coordinado por Terra.
+
 La referencia de ejecución de esta rama es `36506fe`. Las cifras de su inventario son 147 de 346 rutas. Para continuar, consultar también las ramas publicadas y el [tablón del issue 1](https://github.com/Elgeryy1/pupitre/issues/1).
 
 | Frente | Estado entre ramas |
