@@ -32,6 +32,7 @@ mod copias;
 mod correo_smtp;
 mod crear;
 mod cuenta;
+mod cuidado;
 mod cuotas;
 mod despedir;
 mod despliegues;
@@ -109,6 +110,7 @@ struct Estado {
     conmutador: enchufes::Conmutador,
     turnos: tareas::reparto::Turnos,
     windows: windows::Windows,
+    cuidado: cuidado::Cuidado,
 }
 pub(super) struct PortalSolo {
     estado: Mutex<Estado>,
@@ -271,6 +273,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| servidor::ruta(metodo, camino))
         .or_else(|| visores::ruta(metodo, camino))
         .or_else(|| windows::ruta(metodo, camino))
+        .or_else(|| cuidado::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -544,6 +547,8 @@ impl PortalSolo {
                 "maquinas_entregadas",
                 "lti_entregas",
                 "muestras",
+                "problemas",
+                "comprobaciones",
             ],
             true,
         )?;
@@ -571,6 +576,7 @@ impl PortalSolo {
         let conmutador = enchufes::Conmutador::nuevo(&bd.0)?;
         let copias = copias::Copias::abrir(datos, &mut bd)?;
         windows::preparar(&mut bd, &mut motor, datos, ahora)?;
+        cuidado::preparar(&mut bd, &mut motor, datos)?;
         Ok(Self {
             datos: datos.to_path_buf(),
             cola_recuperacion: Arc::new(tokio::sync::Semaphore::new(32)),
@@ -602,6 +608,7 @@ impl PortalSolo {
                 freno: Default::default(),
                 preguntando: Default::default(),
                 windows: Default::default(),
+                cuidado: Default::default(),
             }),
             _llave: llave,
             ficha_https,
@@ -955,6 +962,15 @@ impl PortalSolo {
             }
             if metodo == Method::POST && uri.path() == "/api/windows/controladores" {
                 return portal.descargar_windows(&huella, datos);
+            }
+            if lectura && uri.path() == "/api/cuidado" {
+                return portal.ver_cuidado(&huella);
+            }
+            if metodo == Method::POST && uri.path() == "/api/cuidado/avisos/probar" {
+                return portal.probar_avisos_cuidado(&huella, datos);
+            }
+            if metodo == Method::POST && uri.path() == "/api/cuidado/comprobar" {
+                return portal.comprobar_servidor(&huella, datos);
             }
             let cantidad = if let Some(r) = cambio
                 .as_ref()

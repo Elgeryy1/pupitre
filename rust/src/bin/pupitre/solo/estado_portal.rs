@@ -77,6 +77,7 @@ pub(super) fn ver(
     aula.estado(bd, p, &mut res)?;
     visores::estado(bd, aula, &mut res)?;
     windows::estado(bd, p, windows, &mut res)?;
+    cuidado::estado(bd, p, entrada::ahora()?, &mut res)?;
     Ok(sesion::json_respuesta(StatusCode::OK, res))
 }
 
