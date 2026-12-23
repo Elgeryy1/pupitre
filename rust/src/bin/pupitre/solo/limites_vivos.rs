@@ -132,7 +132,10 @@ mod pruebas {
         let p = Arc::new(PortalSolo::abrir(&base, || Ok(None))?);
         let xml = "<domain><devices><interface type='network'><mac address='52:54:00:00:00:01'/></interface><disk device='disk'><target dev='vda'/></disk></devices></domain>";
         let una = |n: &str| json!({"nombre":n,"xml":xml,"estado":[1,1]});
-        let carpeta = t.path().to_str().ok_or("Ruta rara.")?;
+        // El almacén falso va aparte: la carpeta de datos tiene subcarpetas.
+        let discos = t.path().join("discos");
+        std::fs::create_dir(&discos)?;
+        let carpeta = discos.to_str().ok_or("Ruta rara.")?;
         let (k, ver) = crate::motor::real::de_mentira(
             carpeta,
             json!({"maquinas":{"a":una("vdi-a-g1"),"z":una("otra")}}),
