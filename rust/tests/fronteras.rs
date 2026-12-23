@@ -27,3 +27,18 @@ fn paso_rechaza_destinos_sin_camino() {
 fn proxy_sin_contrabando() {
     probar("proxy");
 }
+
+#[test]
+fn websocket_cortado_no_se_queda() {
+    probar("mudo");
+}
+
+#[test]
+fn sin_descriptores_no_se_muere() {
+    probar("lleno");
+}
+
+#[test]
+fn detras_de_un_proxy_como_python() {
+    probar("tras_proxy");
+}
