@@ -61,6 +61,8 @@ pub trait Maquina: Send {
     fn apagar(&self, modo: u32) -> Res<()>;
     fn reiniciar(&self) -> Res<()>;
     fn reset(&self) -> Res<()>;
+    /// Pulsa una tecla, con su código de Linux.
+    fn tecla(&self, codigo: u32, ms: u32) -> Res<()>;
     fn destruir(&self) -> Res<()>;
     /// Solo si QEMU acaba a tiempo por las buenas.
     fn destruir_con_cuidado(&self) -> Res<()>;
@@ -219,6 +221,9 @@ impl Maquina for Domain {
     }
     fn reset(&self) -> Res<()> {
         Ok(Domain::reset(self)?)
+    }
+    fn tecla(&self, mut codigo: u32, ms: u32) -> Res<()> {
+        Ok(self.send_key(sys::VIR_KEYCODE_SET_LINUX, ms, &mut codigo, 1, 0)?)
     }
     fn destruir(&self) -> Res<()> {
         Ok(self.destroy()?)

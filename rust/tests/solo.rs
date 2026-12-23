@@ -55,6 +55,11 @@ fn compartir_webs_de_entradas() -> std::io::Result<()> {
 }
 
 #[test]
+fn windows_por_su_cuenta() -> std::io::Result<()> {
+    probar("tests/windows_ciclo.py")
+}
+
+#[test]
 fn entrada_local() -> std::io::Result<()> {
     probar("tests/entrada.py")
 }
