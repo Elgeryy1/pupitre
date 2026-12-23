@@ -2,11 +2,13 @@
 mod agente;
 pub(crate) mod almacen;
 mod firmware;
+mod instalar;
 mod kvm;
 mod libvirt;
 mod maquinas;
 mod miniatura;
 mod taller;
+pub use instalar::orden as instalar;
 /// Lo que usa el portal.
 pub(crate) mod real {
     pub use super::{kvm::Kvm, taller::ConBase};

@@ -632,3 +632,8 @@ fn regresion_recursos_persona() -> std::io::Result<()> {
 fn regresion_acceso() -> std::io::Result<()> {
     probar("tests/regresion_acceso.py")
 }
+
+#[test]
+fn ordenes_de_instalacion() -> std::io::Result<()> {
+    probar("tests/instalar_cli.py")
+}
