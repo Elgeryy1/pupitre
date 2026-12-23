@@ -179,7 +179,8 @@ impl From<rusqlite::Error> for Error {
 
 const REVISA: Error = Error::Problema("Revisa con quién se comparte.", 400);
 
-fn valor(v: Option<&Value>) -> String {
+/// Como `str(x.get(clave, ""))` en Python.
+pub fn valor(v: Option<&Value>) -> String {
     match v {
         None => String::new(),
         Some(Value::String(s)) => s.clone(),

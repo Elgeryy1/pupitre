@@ -147,3 +147,13 @@ fn avisos_y_limites() -> std::io::Result<()> {
 fn inscripciones_y_claves() -> std::io::Result<()> {
     probar("tests/inscripciones.py")
 }
+
+#[test]
+fn ayuda_mensajes_y_asistencia() -> std::io::Result<()> {
+    probar("tests/aula_solo.py")
+}
+
+#[test]
+fn tareas() -> std::io::Result<()> {
+    probar("tests/tareas_solo.py")
+}

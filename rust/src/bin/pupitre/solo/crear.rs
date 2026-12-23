@@ -10,7 +10,7 @@ fn uuid() -> String {
         .into_uuid()
         .to_string()
 }
-fn clave() -> String {
+pub(super) fn clave() -> String {
     format!("{:012x}", rand::random::<u64>() >> 16)
 }
 
