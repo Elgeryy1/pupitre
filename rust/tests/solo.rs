@@ -627,3 +627,8 @@ fn regresion_recursos_cadena() -> std::io::Result<()> {
 fn regresion_recursos_persona() -> std::io::Result<()> {
     partes("tests/regresion_recursos.py", &["persona"])
 }
+
+#[test]
+fn regresion_acceso() -> std::io::Result<()> {
+    probar("tests/regresion_acceso.py")
+}

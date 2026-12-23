@@ -84,6 +84,16 @@ fn comprobar(
     }
     if d["externo"] == true {
         if let Some((huella, alta)) = externa(bd, h, t)? {
+            let dato = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+            if bd
+                .prepare("SELECT 1 FROM identidades WHERE proveedor=? AND externo=?")?
+                .exists([dato(&alta["prov"]), dato(&alta["ident"]["externo"])])?
+            {
+                return no(
+                    choca,
+                    "Esa cuenta externa ya está registrada. Entra con ella.",
+                );
+            }
             if bd
                 .prepare("SELECT 1 FROM proveedores WHERE id=? AND activo=1")?
                 .exists([alta["prov"].as_str().unwrap_or_default()])?

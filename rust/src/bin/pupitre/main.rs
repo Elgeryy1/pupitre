@@ -234,6 +234,7 @@ async fn main() -> Result<(), Error> {
         solo.vigilar_motor()?;
         solo.vigilar_conmutador();
         solo.vigilar_bajas();
+        solo.vigilar_metadatos();
         solo.vigilar_reloj();
         solo.vigilar_equipos();
         solo.vigilar_despliegues();

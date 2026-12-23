@@ -29,7 +29,7 @@ def preparar(a):
         ("concurrente", "correo", contenido, 4, ahora + DIA),
         ("despues-del-freno", "correo", contenido, 3, ahora + DIA),
         ("caducada", "correo", contenido, 4, ahora - DIA),
-        ("tipo-distinto", "clave", "{}", 4, ahora + DIA),
+        ("tipo-distinto", "clave", "{}", 2, ahora + DIA),
         ("sin-persona", "correo", contenido, None, ahora + DIA),
         ("cuenta-borrada", "correo", contenido, borrada, ahora + DIA),
     ):

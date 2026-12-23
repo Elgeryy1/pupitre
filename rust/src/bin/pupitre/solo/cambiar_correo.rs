@@ -96,6 +96,8 @@ impl PortalSolo {
                 let id = actual.persona;
                 if nuevo.is_empty() {
                     bd.execute("UPDATE personas SET correo='' WHERE id=?", [id])?;
+                    // Lo enviado al buzón de antes deja de valer.
+                    bd.execute("DELETE FROM fichas WHERE persona=? AND tipo IN ('clave','correo')", [id])?;
                     apuntar(bd, ahora, huella, id, "Quita su correo")?;
                     return Ok(Err(respuesta(false)));
                 }
