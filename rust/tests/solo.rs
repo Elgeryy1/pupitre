@@ -9,6 +9,11 @@ fn probar(archivo: &str) -> std::io::Result<()> {
 }
 
 #[test]
+fn equipos_y_medios() -> std::io::Result<()> {
+    probar("tests/equipos_solo.py")
+}
+
+#[test]
 fn portal_sin_python() -> std::io::Result<()> {
     probar("tests/solo.py")
 }
@@ -19,8 +24,68 @@ fn copia_sin_sesiones() -> std::io::Result<()> {
 }
 
 #[test]
+fn paginas_de_entradas() -> std::io::Result<()> {
+    probar("tests/paginas_entradas.py")
+}
+
+#[test]
+fn ajustes_de_entradas() -> std::io::Result<()> {
+    probar("tests/ajustes_entradas.py")
+}
+
+#[test]
+fn fichas_de_entradas() -> std::io::Result<()> {
+    probar("tests/fichas_entradas.py")
+}
+
+#[test]
+fn lista_de_entradas() -> std::io::Result<()> {
+    probar("tests/lista_entradas.py")
+}
+
+#[test]
+fn compartir_webs_de_entradas() -> std::io::Result<()> {
+    probar("tests/compartir_entradas.py")
+}
+
+#[test]
 fn entrada_local() -> std::io::Result<()> {
     probar("tests/entrada.py")
+}
+
+#[test]
+fn mi_cuenta() -> std::io::Result<()> {
+    probar("tests/cuenta_solo.py")
+}
+
+#[test]
+fn referencia_api_y_openapi() -> std::io::Result<()> {
+    probar("tests/referencia_api.py")
+}
+
+#[test]
+fn configuracion_de_acceso() -> std::io::Result<()> {
+    probar("tests/configuracion_acceso.py")
+}
+
+#[test]
+fn identidades_de_acceso() -> std::io::Result<()> {
+    probar("tests/identidades_acceso.py")
+}
+
+#[test]
+fn plazos_y_confirmacion_de_correo() -> std::io::Result<()> {
+    probar("tests/plazos_correo.py")
+}
+
+#[test]
+fn avisos_del_portal() -> std::io::Result<()> {
+    probar("tests/avisos.py")
+}
+
+#[test]
+fn inscripciones_y_claves() -> std::io::Result<()> {
+    probar("tests/inscripciones.py")
 }
 
 #[test]
@@ -89,6 +154,16 @@ fn ordenes_de_escritorios() -> std::io::Result<()> {
 }
 
 #[test]
+fn ordenes_por_grupo() -> std::io::Result<()> {
+    probar("tests/orden_grupo.py")
+}
+
+#[test]
+fn miniaturas_de_escritorios() -> std::io::Result<()> {
+    probar("tests/miniaturas.py")
+}
+
+#[test]
 fn discos_y_puntos() -> std::io::Result<()> {
     probar("tests/discos.py")
 }
@@ -109,16 +184,6 @@ fn horarios_y_fin_de_reservas() -> std::io::Result<()> {
 }
 
 #[test]
-fn avisos_y_limites() -> std::io::Result<()> {
-    probar("tests/avisos.py")
-}
-
-#[test]
-fn inscripciones_y_claves() -> std::io::Result<()> {
-    probar("tests/inscripciones.py")
-}
-
-#[test]
 fn ayuda_mensajes_y_asistencia() -> std::io::Result<()> {
     probar("tests/aula_solo.py")
 }
@@ -136,6 +201,16 @@ fn redes_y_ficha_del_escritorio() -> std::io::Result<()> {
 #[test]
 fn despliegues() -> std::io::Result<()> {
     probar("tests/despliegues.py")
+}
+
+#[test]
+fn estado_del_portal() -> std::io::Result<()> {
+    probar("tests/estado_portal.py")
+}
+
+#[test]
+fn consultas_con_clave_api() -> std::io::Result<()> {
+    probar("tests/api_lectura.py")
 }
 
 #[test]
@@ -166,6 +241,36 @@ fn archivos_de_las_tareas() -> std::io::Result<()> {
 #[test]
 fn aula_en_directo() -> std::io::Result<()> {
     probar("tests/directo_solo.py")
+}
+
+#[test]
+fn direccion_publica_de_acceso() -> std::io::Result<()> {
+    probar("tests/direccion_acceso.py")
+}
+
+#[test]
+fn preparar_clase_del_portal() -> std::io::Result<()> {
+    probar("tests/preparar_clase.py")
+}
+
+#[test]
+fn alta_inicial_de_plantilla() -> std::io::Result<()> {
+    probar("tests/alta_plantilla.py")
+}
+
+#[test]
+fn recuperar_clave_con_ficha() -> std::io::Result<()> {
+    probar("tests/recuperar_clave.py")
+}
+
+#[test]
+fn prueba_de_correo_smtp() -> std::io::Result<()> {
+    probar("tests/correo_smtp.py")
+}
+
+#[test]
+fn avisos_y_limites() -> std::io::Result<()> {
+    probar("tests/avisos.py")
 }
 
 #[test]

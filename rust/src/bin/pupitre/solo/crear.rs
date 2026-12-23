@@ -1,5 +1,6 @@
 //! Alta completa dentro de la transacción del portal de pruebas.
 use super::*;
+pub(super) mod entregas;
 use personas::{conflicto, mal};
 use rusqlite::OptionalExtension;
 use sesion::consultas::{cuota_guardada, cuota_personal, uso_cuota};
@@ -11,6 +12,15 @@ fn uuid() -> String {
 }
 pub(super) fn clave() -> String {
     format!("{:012x}", rand::random::<u64>() >> 16)
+}
+
+#[derive(PartialEq, Eq, Clone, Copy)]
+pub(super) enum Alta {
+    Escritorio,
+    Entrega,
+    Medio,
+    Plantilla,
+    Ampliacion,
 }
 
 /// Máximos de la cuenta, su grupo y su categoría: a quién nombra, límites, uso y si los temporales van aparte.
@@ -113,14 +123,18 @@ pub(super) fn limites(
     nombre: &str,
     gb: i64,
     propio: bool,
-    alta: bool,
+    alta: Alta,
 ) -> Result<Option<Cambio>, Error> {
     if p.rol == Rol::Admin {
         return Ok(None);
     }
     let topes = topes(c, p, grupo, propio)?;
-    for (ambito, lim, uso, aparte) in topes.iter().filter(|_| alta) {
-        let (k, uno, varios) = if c.datos["temporal"] == true && *aparte {
+    for (ambito, lim, uso, aparte) in topes.iter().filter(|_| alta != Alta::Ampliacion) {
+        let (k, uno, varios) = if alta == Alta::Medio {
+            ("medios", "medio", "medios")
+        } else if alta == Alta::Plantilla {
+            ("plantillas", "plantilla", "plantillas")
+        } else if alta == Alta::Escritorio && c.datos["temporal"] == true && *aparte {
             (
                 "temporales",
                 "escritorio de usar y tirar",
@@ -276,7 +290,15 @@ pub(super) fn poner(
         categoria,
         rol: serde_json::from_value(json!(rol))?,
     };
-    if let Some(f) = limites(c, &p, &grupo, &persona, gb, p.id == c.persona.id, true)? {
+    if let Some(f) = limites(
+        c,
+        &p,
+        &grupo,
+        &persona,
+        gb,
+        p.id == c.persona.id,
+        Alta::Escritorio,
+    )? {
         return Ok(Err(f));
     }
     if c.persona.rol==Rol::Alumno && let Some(titulo)=bd.query_row("SELECT x.titulo FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.persona=? AND u.fase<>'hecho' AND NOT coalesce(json_extract(x.permite,'$.otros'),0) LIMIT 1",[c.persona.id],|r|r.get::<_,String>(0)).optional()?{
@@ -337,10 +359,16 @@ pub(super) fn preparar(
 
 pub(super) fn retomar(bd: &mut Escritor, m: &mut Simulado) -> Result<(), Error> {
     let ids =
-        bd.0.prepare("SELECT id,volumen FROM escritorios WHERE estado='creando' AND entrega=''")?
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        bd.0.prepare("SELECT id,volumen,entrega FROM escritorios WHERE estado='creando'")?
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-    for (id, vol) in ids {
+    for (id, vol, entrega) in ids {
         let mut copia = m.clone();
         let res = bd.a_la_vez(|t| {
             if t.query_row(
@@ -354,7 +382,11 @@ pub(super) fn retomar(bd: &mut Escritor, m: &mut Simulado) -> Result<(), Error> 
             {
                 return Err("Volumen compartido.".into());
             }
-            preparar(t, &mut copia, &id, true)
+            if entrega.is_empty() {
+                preparar(t, &mut copia, &id, true)
+            } else {
+                entregas::copiar(t, &mut copia, &id, true)
+            }
         });
         if res.is_ok() {
             *m = copia

@@ -169,7 +169,7 @@ fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         }
     };
     let enlace = match &d["enlace"] {
-        v if recursos::vacio(v) => "",
+        v if claves::vacio(v) => "",
         Value::String(s) if direccion(s) => s,
         _ => return mal("El enlace debe empezar por https://"),
     };
@@ -262,12 +262,8 @@ fn borrar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     Ok(Cambio::bien(&format!("Elimina el aviso «{titulo}»")))
 }
 
-/// Los que tiene por leer, del más nuevo al más antiguo.
-fn por_leer(bd: &Connection, p: &Persona, ahora: f64) -> Result<Vec<i64>, Error> {
-    let ids = bd
-        .prepare("SELECT id FROM avisos WHERE donde='portal' AND (desde IS NULL OR desde<=?1) AND (hasta IS NULL OR hasta>?1) ORDER BY id DESC LIMIT 50")?
-        .query_map([ahora], |f| f.get::<_, i64>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
+/// Los avisos que tiene por leer. Primero se acota la lista de avisos vigentes.
+pub(super) fn pendientes(bd: &Connection, p: &Persona, ahora: f64) -> Result<Vec<Value>, Error> {
     let grupo = pupitre::permisos::en_grupo("c.valor", "p");
     // Administración también recibe solo lo que va dirigido a ella. Un aviso para el rol admin no le llega, igual que en Python.
     let rol = if p.rol == Rol::Admin {
@@ -275,23 +271,32 @@ fn por_leer(bd: &Connection, p: &Persona, ahora: f64) -> Result<Vec<i64>, Error>
     } else {
         p.rol.nombre()
     };
-    let mut toca = bd.prepare(&format!(
-        "SELECT 1 FROM compartido c WHERE c.tipo='aviso' AND c.objeto=?1 AND (c.con='todos' OR c.con='rol' AND c.valor=?2
-        OR c.con='categoria' AND c.valor=?3 OR c.con='grupo' AND EXISTS(SELECT 1 FROM personas p WHERE p.id=?4 AND {grupo}) OR c.con='persona' AND c.valor=CAST(?4 AS TEXT))
-        AND NOT EXISTS(SELECT 1 FROM avisos_vistos v WHERE v.aviso=?5 AND v.persona=?4)"
-    ))?;
-    let mut res = vec![];
-    for id in ids {
-        if toca.exists(params![id.to_string(), rol, p.categoria, p.id, id])? {
-            res.push(id);
-        }
-    }
-    Ok(res)
+    sesion::consultas::filas(
+        bd,
+        &format!(
+            "WITH vigentes AS (
+                SELECT id,titulo,texto,tono,enlace FROM avisos
+                WHERE donde='portal' AND (desde IS NULL OR desde<=?1) AND (hasta IS NULL OR hasta>?1)
+                ORDER BY id DESC LIMIT 50
+            )
+            SELECT a.id,a.titulo,a.texto,a.tono,a.enlace FROM vigentes a
+            WHERE NOT EXISTS(SELECT 1 FROM avisos_vistos v WHERE v.aviso=a.id AND v.persona=?4)
+              AND EXISTS(SELECT 1 FROM compartido c WHERE c.tipo='aviso' AND c.objeto=CAST(a.id AS TEXT)
+                AND (c.con='todos' OR c.con='rol' AND c.valor=?2 OR c.con='categoria' AND c.valor=?3
+                     OR c.con='grupo' AND EXISTS(SELECT 1 FROM personas p WHERE p.id=?4 AND {grupo})
+                     OR c.con='persona' AND c.valor=CAST(?4 AS TEXT)))
+            ORDER BY a.id DESC"
+        ),
+        params![ahora, rol, p.categoria, p.id],
+    )
 }
 
 fn visto(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let id = c.camino[2].parse::<i64>()?;
-    if por_leer(c.bd, c.persona, c.ahora)?.contains(&id) {
+    if pendientes(c.bd, c.persona, c.ahora)?
+        .iter()
+        .any(|a| a["id"] == id)
+    {
         c.bd.execute(
             "INSERT OR IGNORE INTO avisos_vistos VALUES(?,?)",
             [id, c.persona.id],

@@ -56,12 +56,26 @@ fn tipo(ruta: &Path) -> &'static str {
 }
 
 pub async fn servir(r: &Peticion, web: &Path) -> Option<Respuesta> {
+    let pagina = r.uri().path();
     if !matches!(*r.method(), Method::GET | Method::HEAD) {
+        if matches!(pagina, "/ver" | "/rdp") {
+            let mut res = texto(
+                StatusCode::METHOD_NOT_ALLOWED,
+                "text/plain; charset=utf-8",
+                "405: Method Not Allowed",
+            );
+            res.headers_mut()
+                .insert("allow", HeaderValue::from_static("GET,HEAD"));
+            cabeceras(&mut res, "no-cache");
+            return Some(res);
+        }
         return None;
     }
-    let ruta = match r.uri().path() {
+    let ruta = match pagina {
         "/" => "index.html",
         "/consola" => "consola.html",
+        "/ver" => "ver.html",
+        "/rdp" => "rdp.html",
         s => s.strip_prefix("/web/")?,
     };
     let mut res = match archivo(r, web, ruta).await {
@@ -73,6 +87,15 @@ pub async fn servir(r: &Peticion, web: &Path) -> Option<Respuesta> {
         ),
     };
     cabeceras(&mut res, "no-cache");
+    if pagina == "/rdp" {
+        let csp = CSP
+            .replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'")
+            .replace("connect-src 'self'", "connect-src 'self' data:");
+        res.headers_mut().insert(
+            "content-security-policy",
+            HeaderValue::from_str(&csp).expect("La CSP de RDP es una cabecera constante"),
+        );
+    }
     Some(res)
 }
 

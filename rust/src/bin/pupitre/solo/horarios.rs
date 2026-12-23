@@ -86,13 +86,13 @@ fn pasar_a(c: &mut Contexto<'_>) -> Result<Cambio, Fallo> {
 }
 
 /// El portal actúa por su cuenta: los límites son los del dueño del escritorio.
-struct Reloj<'a> {
-    bd: &'a rusqlite::Transaction<'a>,
-    motor: &'a mut dyn Motor,
-    ahora: f64,
+pub(super) struct Reloj<'a> {
+    pub bd: &'a rusqlite::Transaction<'a>,
+    pub motor: &'a mut dyn Motor,
+    pub ahora: f64,
 }
 impl Reloj<'_> {
-    fn hacer(&mut self, id: &str, orden: Orden) -> Result<Option<String>, Error> {
+    pub(super) fn hacer(&mut self, id: &str, orden: Orden) -> Result<Option<String>, Error> {
         let (estado, dueno): (String, i64) = self.bd.query_row(
             "SELECT estado,dueno FROM escritorios WHERE id=?",
             [id],
@@ -118,6 +118,7 @@ impl Reloj<'_> {
             huella: "",
             ip: std::net::Ipv4Addr::LOCALHOST.into(),
             motor: &mut *self.motor,
+            equipos: &mut Equipos::default(),
             aula: &mut Default::default(),
             temporales: &[],
         };
@@ -128,7 +129,7 @@ impl Reloj<'_> {
         Ok(None)
     }
 
-    fn parar(&mut self, id: &str, motivo: &str) -> Result<(), Error> {
+    pub(super) fn parar(&mut self, id: &str, motivo: &str) -> Result<(), Error> {
         if self.sin_paradas(id).is_none() {
             self.hacer(id, Orden::Apagar)?;
             self.bd.execute(

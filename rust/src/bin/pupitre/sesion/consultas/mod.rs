@@ -63,6 +63,12 @@ pub(crate) enum Consulta {
 }
 use Consulta::*;
 
+pub(crate) fn codigo(s: &str) -> bool {
+    s.len() == 12
+        && s.bytes()
+            .all(|n| n.is_ascii_digit() || (b'a'..=b'f').contains(&n))
+}
+
 pub(crate) fn ruta(uri: &hyper::Uri) -> Option<Consulta> {
     let camino = uri.path();
     let id = |s: &str| {
@@ -76,11 +82,6 @@ pub(crate) fn ruta(uri: &hyper::Uri) -> Option<Consulta> {
         (1..=40).contains(&s.len())
             && s.bytes()
                 .all(|n| n.is_ascii_lowercase() || n.is_ascii_digit() || n == b'-')
-    };
-    let codigo = |s: &str| {
-        s.len() == 12
-            && s.bytes()
-                .all(|n| n.is_ascii_digit() || (b'a'..=b'f').contains(&n))
     };
     Some(match camino {
         "/api/entregas" => Entregas,
@@ -125,7 +126,7 @@ pub(crate) fn ruta(uri: &hyper::Uri) -> Option<Consulta> {
 }
 
 impl Consulta {
-    pub(super) fn rol(&self) -> Rol {
+    pub(crate) fn rol(&self) -> Rol {
         match self {
             Recibo(_) | Cuota | Sesion | Condiciones | Ssh => Rol::Alumno,
             Tarea(_) | Entregas | Horarios | Docentes | Claves | Inscripciones | Avisos

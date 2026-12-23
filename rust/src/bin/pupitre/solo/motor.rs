@@ -6,6 +6,7 @@ use std::{
     io::{Read, Seek},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 #[cfg(test)]
@@ -85,6 +86,19 @@ pub trait Motor {
     }
     fn reiniciar(&mut self, uuid: &str, forzar: bool) -> Result<(), Error>;
     fn en_marcha(&self) -> BTreeSet<String>;
+    /// Archivo sin formato para un medio. Se escribe seguido y se lee para reconocerlo.
+    fn crudo(&mut self, _nombre: &str, _tam: i64) -> Result<(), Error> {
+        Err("Este motor no guarda medios.".into())
+    }
+    fn escribir(&mut self, _nombre: &str, _desde: i64, _dato: &[u8]) -> Result<(), Error> {
+        Err("Este motor no guarda medios.".into())
+    }
+    fn leer(&self, _nombre: &str, _desde: i64, _largo: i64) -> Result<Vec<u8>, Error> {
+        Err("Este motor no guarda medios.".into())
+    }
+    fn olvidar_tpm(&mut self, _uuid: &str) -> Result<(), Error> {
+        Err("Este motor no guarda TPM.".into())
+    }
     // Ningún aviso de apagado equivale a un final desconocido.
     fn apagado_limpio(&self, _uuid: &str) -> Option<bool> {
         None
@@ -94,7 +108,7 @@ pub trait Motor {
     fn contenido(&self, _nombre: &str) -> Result<Option<Contenido>, Error> {
         Ok(None)
     }
-    fn leer(&self, _nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+    fn leer_disco(&self, _nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
         Err("No se puede leer el disco.".into())
     }
     /// Guarda un disco nuevo entero o no deja nada. No está en el almacén hasta `incorporar`.
@@ -129,7 +143,10 @@ pub struct Simulado {
     tamanos: BTreeMap<String, i64>,
     vivos: BTreeMap<String, String>,
     apagados: BTreeSet<String>,
+    /// De cada medio, solo el principio: es lo único que se vuelve a leer.
+    crudos: BTreeMap<String, Arc<Vec<u8>>>,
 }
+const PRINCIPIO: usize = 40960;
 // En una copia marcada, el inventario representa los discos de la simulación.
 // No se deduce de él la cadena qcow2 real ni se abre ningún fichero.
 pub(super) const REFERENCIAS:&str="SELECT volumen FROM plantillas UNION ALL SELECT nvram FROM plantillas
@@ -166,7 +183,7 @@ impl Simulado {
             }
         }
         let mut s=bd.prepare("SELECT volumen,CASE WHEN disco_gb>0 THEN max(disco,disco_gb) ELSE max(disco,20) END FROM escritorios
-            UNION ALL SELECT disco2,disco2_gb FROM escritorios WHERE disco2<>'' UNION ALL SELECT volumen,max(20,disco) FROM puntos")?;
+            UNION ALL SELECT disco2,disco2_gb FROM escritorios WHERE disco2<>'' UNION ALL SELECT volumen,CASE WHEN disco>0 THEN disco ELSE 20 END FROM puntos")?;
         for fila in s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))? {
             let (nombre, gib) = fila?;
             motor.tamanos.insert(nombre, gib);
@@ -182,6 +199,7 @@ impl Simulado {
             vivos: BTreeMap::new(),
             tamanos: BTreeMap::new(),
             apagados: BTreeSet::new(),
+            crudos: BTreeMap::new(),
         }
     }
 
@@ -216,9 +234,9 @@ impl Motor for Simulado {
             })
             .collect()
     }
-    // La simulación no tiene disco que medir.
+    // Lo mismo que el motor de mentira de Python.
     fn espacio(&self) -> Result<(i64, i64), Error> {
-        Ok((0, 0))
+        Ok((1_000_000_000_000, 100_000_000_000))
     }
     fn medida(&self, nombre: &str) -> Result<Medida, Error> {
         if !self.existe_disco(nombre) {
@@ -317,6 +335,37 @@ impl Motor for Simulado {
         }
         self.bases.remove(nombre);
         self.tamanos.remove(nombre);
+        self.crudos.remove(nombre);
+        Ok(())
+    }
+    fn crudo(&mut self, nombre: &str, tam: i64) -> Result<(), Error> {
+        if !self.propio(nombre) || self.existe_disco(nombre) || tam <= 0 {
+            return Err("Revisa el archivo de destino.".into());
+        }
+        self.bases.insert(nombre.into(), String::new());
+        Ok(())
+    }
+    fn escribir(&mut self, nombre: &str, desde: i64, dato: &[u8]) -> Result<(), Error> {
+        if !self.propio(nombre) || !self.existe_disco(nombre) {
+            return Err("Falta el archivo.".into());
+        }
+        let desde = usize::try_from(desde)?;
+        if desde < PRINCIPIO {
+            let fin = PRINCIPIO.min(desde + dato.len());
+            let c = Arc::make_mut(self.crudos.entry(nombre.into()).or_default());
+            if c.len() < fin {
+                c.resize(fin, 0);
+            }
+            c[desde..fin].copy_from_slice(&dato[..fin - desde]);
+        }
+        Ok(())
+    }
+    fn leer(&self, nombre: &str, desde: i64, largo: i64) -> Result<Vec<u8>, Error> {
+        let (desde, largo) = (usize::try_from(desde)?, usize::try_from(largo)?);
+        let c = self.crudos.get(nombre).ok_or("Falta el archivo.")?;
+        Ok(c.iter().skip(desde).take(largo).copied().collect())
+    }
+    fn olvidar_tpm(&mut self, _uuid: &str) -> Result<(), Error> {
         Ok(())
     }
     fn encender(&mut self, uuid: &str, volumen: &str) -> Result<(), Error> {
@@ -373,7 +422,7 @@ impl Motor for Simulado {
             ),
         }))
     }
-    fn leer(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+    fn leer_disco(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
         let ruta = self.archivo(nombre).ok_or("No hay bytes de ese disco.")?;
         Ok(Box::new(File::open(ruta)?))
     }

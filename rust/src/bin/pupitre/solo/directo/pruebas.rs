@@ -62,6 +62,7 @@ impl Banco {
             ip: std::net::Ipv4Addr::LOCALHOST.into(),
             motor: &mut self.motor,
             aula: &mut self.aula,
+            equipos: &mut Default::default(),
             temporales: &[],
         })?;
         Ok((

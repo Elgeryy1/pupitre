@@ -83,7 +83,7 @@ fn guardar(
     m.copiar_capa(&volumen, &nuevo)?;
     bd.execute(
         "INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo,version,disco,quien)
-        SELECT ?1,id,?2,?3,?4,?5,version,disco,?6 FROM escritorios WHERE id=?7",
+        SELECT ?1,id,?2,?3,?4,?5,version,max(disco,disco_gb),?6 FROM escritorios WHERE id=?7",
         params![
             punto,
             nombre,
@@ -151,7 +151,7 @@ fn cambiar(
     let conservar = |t: &Transaction<'_>| -> Result<(), Error> {
         t.execute(
             "INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo,version,disco,caduca)
-            SELECT ?1,id,?2,volumen,?3,'red',version,disco,?4 FROM escritorios WHERE id=?5",
+            SELECT ?1,id,?2,volumen,?3,'red',version,max(disco,disco_gb),?4 FROM escritorios WHERE id=?5",
             params![
                 clave(),
                 motivo.chars().take(80).collect::<String>(),
@@ -176,7 +176,7 @@ fn cambiar(
     )?;
     if let Some(p) = punto {
         bd.execute(
-            "UPDATE escritorios SET version=?,disco=?,tocado=creado WHERE id=?",
+            "UPDATE escritorios SET version=?1,disco=?2,disco_gb=CASE WHEN disco_gb>0 AND ?2>0 THEN ?2 ELSE disco_gb END,tocado=creado WHERE id=?3",
             params![p.version, p.disco, id],
         )?;
     } else {
@@ -303,7 +303,7 @@ pub(super) fn gestionar(
         }
     };
     if vivo && (estado != "apagando" || codigo == StatusCode::ACCEPTED) {
-        encendido::intentar(c, id)?;
+        escritorios::intentar(c, id)?;
     }
     Ok(Cambio::json(codigo, json!({"ok":true}), Some(mensaje)))
 }
@@ -407,7 +407,22 @@ fn ampliar(
         "SELECT e.volumen,max(e.disco,e.disco_gb),e.creador IS e.dueno,p.id,p.rol,p.categoria,p.grupo,p.nombre FROM escritorios e JOIN personas p ON e.dueno=p.id WHERE e.id=?",[id],
         |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?)))?;
     let actual = c.motor.medida(&volumen)?.capacidad;
-    if gib.checked_mul(motor::GIB).ok_or("Tamaño no válido.")? <= actual {
+    let destino = gib.checked_mul(motor::GIB).ok_or("Tamaño no válido.")?;
+    // Si falló la transacción tras ampliar, el disco ya mide lo solicitado.
+    // Una plantilla sin ampliaciones no cuenta para la cuota.
+    let pendiente = if destino != actual || gib <= anterior {
+        false
+    } else if anterior > 0 {
+        true
+    } else {
+        let base: String = c.bd.query_row(
+            "SELECT p.volumen FROM escritorios e JOIN plantillas p ON e.plantilla=p.id WHERE e.id=?",
+            [id],
+            |r| r.get(0),
+        )?;
+        c.motor.medida(&base)?.capacidad < actual
+    };
+    if destino <= actual && !pendiente {
         return Ok(mal(&format!(
             "El disco ya tiene {} GB. Solo se puede hacer más grande.",
             actual / motor::GIB
@@ -418,7 +433,15 @@ fn ampliar(
         categoria,
         rol: serde_json::from_value(json!(rol))?,
     };
-    if let Some(f) = crear::limites(c, &p, &grupo, &persona, gib - anterior, propio, false)? {
+    if let Some(f) = crear::limites(
+        c,
+        &p,
+        &grupo,
+        &persona,
+        gib - anterior,
+        propio,
+        crear::Alta::Ampliacion,
+    )? {
         return Ok(f);
     }
     if !c.motor.propio(&volumen)
@@ -433,7 +456,9 @@ fn ampliar(
     {
         return Ok(conflicto("El disco tiene otras referencias."));
     }
-    c.motor.ampliar(&volumen, gib)?;
+    if !pendiente {
+        c.motor.ampliar(&volumen, gib)?;
+    }
     c.bd.execute("UPDATE escritorios SET disco=?1,disco_gb=CASE disco_gb WHEN 0 THEN 0 ELSE ?1 END WHERE id=?2",params![gib,id])?;
     Ok(Cambio::bien(&format!(
         "Amplía el disco de «{nombre}» de {usuario} a {gib} GB"

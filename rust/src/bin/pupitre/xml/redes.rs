@@ -6,9 +6,9 @@ use uuid::Uuid;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Tarjeta {
-    red: u32,
-    orden: usize,
-    mac: Option<String>,
+    pub red: u32,
+    pub orden: usize,
+    pub mac: Option<String>,
 }
 
 pub(super) struct Configuracion {

@@ -408,7 +408,7 @@ async def espacio(cliente):
                 for url in p.urls:
                     async with cliente.get(url+"/api/almacenaje",headers={"Cookie":"vdi_sesion="+sesiones[rol]}) as r:
                         vistas.append((r.status,r.headers["Content-Type"],r.headers["Cache-Control"],await r.json()))
-                assert vistas[0][3].pop("disco")=={"total":10**12,"libre":10**11} and vistas[1][3].pop("disco")=={"total":0,"libre":0}
+                assert vistas[0][3].pop("disco")=={"total":10**12,"libre":10**11}==vistas[1][3].pop("disco")
                 assert vistas[0]==vistas[1] and vistas[0][0]==200,(rol,vistas)
                 largos[rol]=[len(vistas[0][3][k]) for k in ("escritorios","plantillas","entregas")]
             assert set(vistas[0][3])=={"escritorios","plantillas","entregas","versiones","pupitre"}

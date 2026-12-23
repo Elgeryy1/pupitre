@@ -15,6 +15,16 @@ struct Prueba {
 }
 
 impl Prueba {
+    fn marca(&self, disco: &str, orden: &str) -> Result<(), Error> {
+        assert!(
+            Command::new("timeout")
+                .args(["10", "qemu-io", "-f", "qcow2", "-c", orden, disco])
+                .current_dir(self.carpeta.path())
+                .status()?
+                .success()
+        );
+        Ok(())
+    }
     fn imagen(&self, args: &[&str]) -> Result<Vec<u8>, Error> {
         let res = Command::new("timeout")
             .args(["15", "qemu-img"])
@@ -347,17 +357,7 @@ fn temporal_kvm() -> Result<(), Error> {
     }
     m.imagen(&["create", "-f", "qcow2", base, "16M"])?;
     m.disco_desde(base, disco)?;
-    let marca = |orden: &str| -> Result<(), Error> {
-        assert!(
-            Command::new("timeout")
-                .args(["10", "qemu-io", "-f", "qcow2", "-c", orden, disco])
-                .current_dir(datos.parent().unwrap())
-                .status()?
-                .success()
-        );
-        Ok(())
-    };
-    marca("write -P 0x5a 1M 4k")?;
+    m.marca(disco, "write -P 0x5a 1M 4k")?;
     m.encender("u", disco)?;
     let portal = PortalSolo::abrir(&ruta)?;
     {
@@ -395,7 +395,7 @@ fn temporal_kvm() -> Result<(), Error> {
             .status()?
             .success()
     );
-    marca("read -P 0x5a 1M 4k")?;
+    m.marca(disco, "read -P 0x5a 1M 4k")?;
     m.imagen(&["check", disco])?;
     m.encender("u", disco)?;
     m.apagar("u")?;
@@ -468,8 +468,35 @@ fn puntos_kvm() -> Result<(), Error> {
     Ok(())
 }
 
+fn ampliar_vacio(bd: &mut rusqlite::Connection, m: &mut Prueba) -> Result<(), Error> {
+    use crate::solo::{Contexto, Persona, Rol, discos};
+    let t = bd.transaction()?;
+    let mut c = Contexto {
+        bd: &t,
+        persona: &Persona {
+            id: 1,
+            categoria: "general".into(),
+            rol: Rol::Docente,
+        },
+        datos: &json!({"gib":2}),
+        uri: &"/api/discos/e/ampliar".parse()?,
+        camino: &["discos", "e", "ampliar"],
+        ahora: 1.,
+        huella: "",
+        ip: "127.0.0.1".parse()?,
+        motor: m,
+        equipos: &mut Default::default(),
+        aula: &mut Default::default(),
+        temporales: &[],
+    };
+    let cambio = discos::gestionar(&mut c, "apagado", "E", "ana")?;
+    assert!(cambio.respuesta.status().is_success());
+    t.commit()?;
+    Ok(())
+}
+
 #[test]
-#[ignore = "Requiere KVM y QEMU. Solo en una máquina de pruebas."]
+#[ignore = "Requiere KVM, QEMU y qemu-io. Solo en una máquina de pruebas."]
 fn crear_kvm() -> Result<(), Error> {
     let mut m = Prueba {
         maquina: None,
@@ -507,10 +534,31 @@ fn crear_kvm() -> Result<(), Error> {
             assert_eq!(info["backing-filename"], base)
         } else {
             assert!(info.get("backing-filename").is_none());
-            assert_eq!(info["virtual-size"], 1 << 30);
+            assert_eq!(info["virtual-size"], super::GIB);
+            bd.execute_batch("CREATE TRIGGER rechazo BEFORE UPDATE OF disco ON escritorios BEGIN SELECT RAISE(ABORT,'fallo'); END")?;
+            m.marca(volumen, "write -P 0x5a 1M 4k")?;
+            let fallo = ampliar_vacio(&mut bd, &mut m).unwrap_err();
+            assert_eq!(fallo.to_string(), "fallo");
+            assert_eq!(m.medida(volumen)?.capacidad, 2 * super::GIB);
+            let tamanos = |bd: &rusqlite::Connection| {
+                bd.query_row(
+                    "SELECT disco,disco_gb FROM escritorios WHERE id='e'",
+                    [],
+                    |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+                )
+            };
+            assert_eq!(tamanos(&bd)?, (0, 1));
+            bd.execute_batch("DROP TRIGGER rechazo")?;
+            ampliar_vacio(&mut bd, &mut m)?;
+            assert_eq!(tamanos(&bd)?, (2, 2));
+            m.marca(volumen, "read -P 0x5a 1M 4k")?;
         }
         m.encender("u", volumen)?;
+        assert!(m.ampliar(volumen, 3).is_err());
         m.apagar("u")?;
+        if plantilla == "sin-plantilla" {
+            assert_eq!(m.medida(volumen)?.capacidad, 2 * super::GIB);
+        }
         let antes = m.imagen(&["info", "--output=json", volumen])?;
         bd.execute("UPDATE escritorios SET estado='creando' WHERE id='e'", [])?;
         crate::solo::crear::preparar(&bd, &mut m, "e", true)?;

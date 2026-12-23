@@ -90,6 +90,7 @@ fn con<'b>(c: &'b mut Contexto<'_>, datos: &'b Value, camino: &'b [&'b str]) -> 
         ip: c.ip,
         motor: &mut *c.motor,
         aula: &mut *c.aula,
+        equipos: &mut *c.equipos,
         temporales: &[],
     }
 }
@@ -1113,6 +1114,7 @@ fn vaciar(
         ip: std::net::Ipv4Addr::LOCALHOST.into(),
         motor,
         aula: &mut Default::default(),
+        equipos: &mut Default::default(),
         temporales: &[],
     };
     let es = bd

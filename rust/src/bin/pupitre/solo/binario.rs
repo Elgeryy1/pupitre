@@ -144,7 +144,8 @@ impl PortalSolo {
         let mut aula = estado.aula.clone();
         let mut rechazo = None;
         let camino = q.uri.path().split('/').skip(2).collect::<Vec<_>>();
-        let r = estado.bd.a_la_vez(|bd| {
+        let Estado { bd, equipos, .. } = &mut *estado;
+        let r = bd.a_la_vez(|bd| {
             let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
             let ruta = &q.ruta;
             let hecho =
@@ -160,6 +161,7 @@ impl PortalSolo {
                         ip: q.ip,
                         motor: &mut motor,
                         aula: &mut aula,
+                        equipos,
                         temporales: &[],
                     }),
                     Err(r) => Err(Fallo::Hecho(Cambio {

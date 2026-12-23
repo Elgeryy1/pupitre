@@ -74,6 +74,7 @@ fn mirando<T>(
         ip: std::net::Ipv4Addr::LOCALHOST.into(),
         motor,
         aula,
+        equipos: &mut Default::default(),
         temporales: &[],
     })
 }
@@ -227,6 +228,7 @@ impl Abierta {
                 ip: std::net::Ipv4Addr::LOCALHOST.into(),
                 motor,
                 aula,
+                equipos: &mut Default::default(),
                 temporales: &[],
             };
             let res = match que {

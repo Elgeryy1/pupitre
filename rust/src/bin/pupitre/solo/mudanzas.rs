@@ -1,7 +1,7 @@
 //! Mudanzas: lo de una cuenta pasa a otra de la misma categoría, con un código o con el usuario y la contraseña de antes.
 use super::*;
 use base64ct::{Base64UrlUnpadded, Encoding};
-use recursos::vacio;
+use claves::vacio;
 use rusqlite::{OptionalExtension, Transaction};
 use sesion::consultas::{cuota_guardada, cuota_personal, filas, uso_cuota};
 

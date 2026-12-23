@@ -56,8 +56,17 @@ pub(super) fn alcanza(bd: &Connection, p: &Persona, id: &str) -> Result<Option<E
         .optional()?)
 }
 
-/// Como `Portal.puede`, para ver o para entregar.
-pub(super) fn puede(c: &Contexto<'_>, id: &str, entregar: bool) -> Res<Escritorio> {
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Uso {
+    Ver,
+    /// Estar dentro, o entregar.
+    Seguir,
+    Cambiar,
+    Borrar,
+}
+
+/// Como `Portal.puede`.
+pub(super) fn usar(c: &Contexto<'_>, id: &str, uso: Uso) -> Res<Escritorio> {
     let oculto = "Ese escritorio no existe.";
     let Some(e) = alcanza(c.bd, c.persona, id)? else {
         return falta(oculto);
@@ -69,15 +78,34 @@ pub(super) fn puede(c: &Contexto<'_>, id: &str, entregar: bool) -> Res<Escritori
             [id],
             |f| Ok((f.get(0)?, f.get(1)?)),
         ).optional()?;
-        if let Some((d, true)) = suyo
+        if let Some((d, escondido)) = suyo
+            && (escondido || uso == Uso::Borrar)
             && gobierna(c.bd, c.persona, &d)? != Some(true)
         {
-            return falta(oculto);
+            if escondido {
+                return falta(oculto);
+            }
+            return Err(recursos::Fallo::Aviso(
+                StatusCode::FORBIDDEN,
+                "Este escritorio te lo ha dado tu docente: solo se puede eliminar desde su cuenta."
+                    .into(),
+            ));
         }
     }
-    if let Some(no) = escritorios::limite_examen(c, id, false, !entregar)? {
+    if let Some(no) = escritorios::limite_examen(
+        c,
+        id,
+        matches!(uso, Uso::Cambiar | Uso::Borrar),
+        uso == Uso::Ver,
+    )? {
         return Err(recursos::Fallo::Hecho(no));
     }
+    Ok(e)
+}
+
+/// Como `Portal.puede`, para ver o para entregar.
+pub(super) fn puede(c: &Contexto<'_>, id: &str, entregar: bool) -> Res<Escritorio> {
+    let e = usar(c, id, if entregar { Uso::Seguir } else { Uso::Ver })?;
     if entregar && c.persona.rol == Rol::Alumno {
         let examen: Option<String> = c.bd.query_row(
             "SELECT x.titulo FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.escritorio=? AND u.fase='dentro' AND NOT coalesce(json_extract(x.permite,'$.archivos'),0)",

@@ -1,4 +1,15 @@
 use super::*;
+
+pub(super) fn vacio(v: &Value) -> bool {
+    match v {
+        Value::Null | Value::Bool(false) => true,
+        Value::Bool(true) => false,
+        Value::Number(n) => n.as_f64() == Some(0.),
+        Value::String(s) => s.is_empty(),
+        Value::Array(l) => l.is_empty(),
+        Value::Object(o) => o.is_empty(),
+    }
+}
 use base16ct::lower::{decode, encode_string};
 use subtle::ConstantTimeEq;
 
@@ -203,5 +214,21 @@ impl PortalSolo {
             personas::cambiar(bd, anterior.id, &guardada, t, false)?;
             entrada::abrir(bd, anterior.id, huella, ip, t, entrada::Motivo::Clave)
         })
+    }
+}
+
+pub(super) fn opcional(d: &Value, campo: &str, nombre: &str, max: usize) -> Result<String, String> {
+    let vacio = match &d[campo] {
+        Value::Null | Value::Bool(false) => true,
+        Value::Number(n) => n.as_f64() == Some(0.),
+        Value::String(s) => s.trim().is_empty(),
+        Value::Array(a) => a.is_empty(),
+        Value::Object(o) => o.is_empty(),
+        _ => false,
+    };
+    if vacio {
+        Ok(String::new())
+    } else {
+        texto(d, campo, nombre, max)
     }
 }

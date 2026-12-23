@@ -26,6 +26,70 @@ async def pedir(cliente,base,sesiones,ruta,d=None,estado=200,metodo="POST",rol="
         return res
 
 
+async def ampliar(cliente):
+    def cuota(a):
+        preparar(a)
+        a.hacer("INSERT INTO cuotas VALUES('persona','4',?)",'{"disco":40}')
+    motor=Falso()
+    motor.nuevo("vdi-base")
+    motor.nuevo("vdi-e","vdi-base")
+    async with portales(cuota,motor) as (a,original,datos,sesiones):
+        async def capacidad(gib,consultar_python=True):
+            # Python conserva unos segundos el inventario anterior a restaurar.
+            assert motor.volumen(a.escritorio("e")["volumen"])["capacidad"]==gib*2**30
+            for url in (original,base) if consultar_python else (base,):
+                x=await pedir(cliente,url,sesiones,"discos/e",metodo="GET")
+                assert x["capacidad"]==gib*2**30,x
+        async def post(ruta,cod=200,rol="alumno",**d):
+            return await igual(cliente,original,base,sesiones,rol,"POST",ruta,d,cod)
+        ruta="discos/e/ampliar"
+        async with rust(datos) as base:
+            await capacidad(20)
+            await post(ruta,403,gib=40)
+            for gib in (0,10,20,201,"30",True,None):
+                await post(ruta,400,"admin",gib=gib)
+            await post(ruta,409,"admin",gib=41)
+            await post("discos/e/liberar",409)
+            await capacidad(20)
+            await post(ruta,200,"admin",gib=40)
+            await capacidad(40,consultar_python=False)
+            await post("escritorios/e/restaurar")
+            await terminado(a)
+            await capacidad(40)
+        async with rust(datos) as base:
+            await capacidad(40)
+            await post("escritorios/e/encender")
+            await terminado(a,"listo")
+            await post(ruta,409,"admin",gib=50)
+            assert await post("discos/e/liberar")=={"liberado":0}
+            await capacidad(40)
+        with closing(sqlite3.connect(datos/"portal.db")) as db:
+            assert registro(db)==registro(a.db),(registro(db),registro(a.db))
+            assert db.execute("SELECT disco,disco_gb,generacion FROM escritorios WHERE id='e'").fetchone()==(40,0,2)
+
+
+async def pequeno(cliente):
+    def vacio(a):
+        preparar(a)
+        a.hacer("UPDATE escritorios SET plantilla='sin-plantilla',disco_gb=1 WHERE id='e'")
+    async with portales(vacio) as (_,_,datos,sesiones):
+        async def ver(gib):
+            x=await pedir(cliente,base,sesiones,"discos/e",metodo="GET")
+            assert x["capacidad"]==gib*2**30,x
+            return x
+        async with rust(datos) as base:
+            await pedir(cliente,base,sesiones,"discos/e/puntos",dict(nombre="Inicial"),202)
+            punto=(await ver(1))["puntos"][0]["id"]
+            await pedir(cliente,base,sesiones,"discos/e/ampliar",dict(gib=2),rol="admin")
+            await ver(2)
+        async with rust(datos) as base:
+            await ver(2)
+            await pedir(cliente,base,sesiones,f"discos/e/puntos/{punto}/volver",{},202)
+            await ver(1)
+        async with rust(datos) as base:
+            await ver(1)
+
+
 async def comparar(cliente):
     motor=Falso()
     motor.nuevo("vdi-base")
@@ -66,9 +130,10 @@ async def comparar(cliente):
             assert not db.execute("PRAGMA foreign_key_check").fetchall()
 
 
-async def terminado(a):
+async def terminado(a,estado="apagado"):
     for _ in range(250):
-        if a.escritorio("e")["estado"]=="apagado":
+        # En Python el escritorio sigue ocupado hasta que acaba su tarea, un poco después de cambiar de estado
+        if a.escritorio("e")["estado"]==estado and not any(t.get_coro().__name__=="envuelta" for t in asyncio.all_tasks()):
             return
         await asyncio.sleep(.02)
     raise AssertionError(a.escritorio("e"))
@@ -145,6 +210,8 @@ async def despliegue(cliente):
 
 async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
+        await ampliar(cliente)
+        await pequeno(cliente)
         await comparar(cliente)
         await caida(cliente)
         await automaticos(cliente)

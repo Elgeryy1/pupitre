@@ -1,0 +1,407 @@
+//! Apagado automático, servidores que arrancan con el portal y limpieza de lo que ya no usa nadie.
+use super::*;
+use horarios::Reloj;
+use pupitre::horarios::{Orden, Servicio};
+use recursos::{Fallo, Res, resolver};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    sync::Arc,
+};
+
+const AVISO: f64 = 300.;
+
+/// Lo que solo se sabe mientras el portal está en marcha.
+#[derive(Default)]
+pub(in crate::solo) struct Equipos {
+    pub inicio: f64,
+    pub portadas: PathBuf,
+    pub(super) avisados: BTreeMap<String, Aviso>,
+    mirado: BTreeMap<String, f64>,
+    /// Servidores que faltan por arrancar.
+    caidos: BTreeMap<String, Caido>,
+    pub(super) escribiendo: BTreeSet<String>,
+    pub(super) bajadas: BTreeMap<String, bajada::Bajada>,
+    pub(super) vez: u64,
+}
+pub(super) struct Aviso {
+    fin: f64,
+    tiempo: bool,
+    /// Si se ha vuelto a encender, este aviso era de la vez anterior.
+    encendido: Option<f64>,
+}
+#[derive(Clone, Copy)]
+struct Caido {
+    siguiente: f64,
+    intentos: u32,
+    encendido: Option<f64>,
+}
+impl Equipos {
+    pub(in crate::solo) fn abrir(
+        bd: &Connection,
+        inicio: f64,
+        portadas: PathBuf,
+    ) -> Result<Self, Error> {
+        let caidos = bd
+            .prepare("SELECT id,encendido FROM escritorios WHERE servidor=1 AND estado NOT IN('papelera','desechando')")?
+            .query_map([], |f| {
+                let c = Caido {
+                    siguiente: inicio + 3.,
+                    intentos: 0,
+                    encendido: f.get(1)?,
+                };
+                Ok((f.get(0)?, c))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(Self {
+            inicio,
+            portadas,
+            caidos,
+            ..Self::default()
+        })
+    }
+    /// Cuándo se apagará y si es por el tiempo máximo.
+    fn aviso(&self, bd: &Connection, id: &str) -> Result<Option<(f64, bool)>, Error> {
+        let Some(a) = self.avisados.get(id) else {
+            return Ok(None);
+        };
+        let vale = bd
+            .prepare("SELECT 1 FROM escritorios WHERE id=? AND estado IN('listo','arrancando') AND encendido IS ?")?
+            .exists(params![id, a.encendido])?;
+        Ok(vale.then_some((a.fin, a.tiempo)))
+    }
+}
+
+pub(in crate::solo) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
+    Some(match (m, camino) {
+        (&Method::POST, ["apagado"]) => Ruta::nueva(Rol::Gestor, |c| resolver(politica(c))),
+        (&Method::GET | &Method::HEAD, ["equipos", id, "aviso"]) if !id.is_empty() => {
+            Ruta::nueva(Rol::Alumno, |c| resolver(aviso(c)))
+        }
+        (&Method::POST, ["equipos", id, "seguir"]) if !id.is_empty() => {
+            Ruta::nueva(Rol::Alumno, |c| resolver(seguir(c)))
+        }
+        _ => return None,
+    })
+}
+
+fn politica(c: &mut Contexto<'_>) -> Res<Cambio> {
+    let id = c.datos["categoria"].as_str().unwrap_or("");
+    let nombre: Option<String> =
+        c.bd.query_row("SELECT nombre FROM categorias WHERE id=?", [id], |f| {
+            f.get(0)
+        })
+        .optional()?;
+    let Some(nombre) = nombre.filter(|_| c.persona.rol == Rol::Admin || c.persona.categoria == id)
+    else {
+        return recursos::falta("Esa categoría no existe.");
+    };
+    let (tras, inactivo) = (
+        editar::plazo(c.datos, "tras")?,
+        editar::plazo(c.datos, "inactivo")?,
+    );
+    c.bd.execute(
+        "INSERT OR REPLACE INTO apagados VALUES(?,?,?)",
+        params![id, tras, inactivo],
+    )?;
+    c.equipos.avisados.clear();
+    Ok(Cambio::bien(&format!(
+        "Cambia el apagado automático de «{nombre}»"
+    )))
+}
+
+fn aviso(c: &mut Contexto<'_>) -> Res<Cambio> {
+    let e = aula::usar(c, c.camino[1], Uso::Ver)?;
+    let v = match c.equipos.aviso(c.bd, &e.id)? {
+        None => json!({"apaga":null,"por":null,"puede":false}),
+        Some((fin, tiempo)) => json!({
+            "apaga":fin,
+            "por":if tiempo {"tiempo"} else {"inactividad"},
+            "puede":!tiempo || c.persona.al_menos(Rol::Docente)
+        }),
+    };
+    Ok(Cambio::json(StatusCode::OK, v, None))
+}
+
+fn seguir(c: &mut Contexto<'_>) -> Res<Cambio> {
+    let e = aula::usar(c, c.camino[1], Uso::Seguir)?;
+    let mut nota = None;
+    if let Some((fin, true)) = c.equipos.aviso(c.bd, &e.id)? {
+        if !c.persona.al_menos(Rol::Docente) {
+            return Err(Fallo::Aviso(
+                StatusCode::FORBIDDEN,
+                "Ha llegado al tiempo máximo. Pide más a tu docente.".into(),
+            ));
+        }
+        c.bd.execute(
+            "UPDATE escritorios SET prorroga=? WHERE id=?",
+            params![fin as i64 + 1800, e.id],
+        )?;
+        let nombre: String =
+            c.bd.query_row("SELECT nombre FROM escritorios WHERE id=?", [&e.id], |f| {
+                f.get(0)
+            })?;
+        nota = Some(format!("Da 30 minutos más a «{nombre}» de {}", e.usuario));
+    }
+    c.equipos.mirado.insert(e.id.clone(), c.ahora);
+    c.equipos.avisados.remove(&e.id);
+    Ok(Cambio::json(StatusCode::OK, json!({"ok":true}), nota))
+}
+
+/// El menor de los dos plazos, en segundos. Cero es no tener.
+fn menor(a: i64, b: i64) -> Option<f64> {
+    [a, b]
+        .into_iter()
+        .filter(|n| *n > 0)
+        .min()
+        .map(|n| n as f64 * 60.)
+}
+
+/// Avisa cinco minutos antes, pase lo que pase, y después para.
+fn apagados(e: &mut Estado, ahora: f64) -> Result<bool, Error> {
+    struct Fila {
+        id: String,
+        nombre: String,
+        usuario: String,
+        encendido: Option<f64>,
+        visto: f64,
+        prorroga: f64,
+        tras: Option<f64>,
+        quieto: Option<f64>,
+    }
+    let l = e.bd.0
+        .prepare("SELECT e.id,e.nombre,p.usuario,e.encendido,coalesce(e.visto,0),e.prorroga,e.apagar_tras,coalesce(g.tras,0),e.apagar_inactivo,coalesce(g.inactivo,0)
+            FROM escritorios e JOIN personas p ON p.id=e.dueno LEFT JOIN apagados g ON g.categoria=p.categoria
+            WHERE e.estado IN('listo','arrancando') AND e.servidor=0")?
+        .query_map([], |f| {
+            Ok(Fila {
+                id: f.get(0)?,
+                nombre: f.get(1)?,
+                usuario: f.get(2)?,
+                encendido: f.get(3)?,
+                visto: f.get(4)?,
+                prorroga: f.get(5)?,
+                tras: menor(f.get(6)?, f.get(7)?),
+                quieto: menor(f.get(8)?, f.get(9)?),
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let vivos: BTreeSet<_> = l.iter().map(|x| x.id.as_str()).collect();
+    let q = &mut e.equipos;
+    q.avisados.retain(|i, _| vivos.contains(i.as_str()));
+    q.mirado.retain(|i, _| vivos.contains(i.as_str()));
+    let mut parado = false;
+    for x in &l {
+        let q = &mut e.equipos;
+        // En un examen no se para solo. El rato sin uso vuelve a contar después.
+        if e.bd.a_la_vez(|bd| {
+            let r = Reloj {
+                bd,
+                motor: &mut e.motor,
+                ahora,
+            };
+            Ok(r.sin_paradas(&x.id).is_some())
+        })? {
+            q.mirado.insert(x.id.clone(), ahora);
+            q.avisados.remove(&x.id);
+            continue;
+        }
+        let desde = x.encendido.unwrap_or(q.inicio);
+        let mirado = q.mirado.get(&x.id).copied().unwrap_or(q.inicio);
+        // A la vez, manda la falta de uso.
+        let plazos = [
+            x.quieto
+                .map(|n| (mirado.max(desde).max(x.visto) + n, false)),
+            x.tras.map(|n| ((desde + n).max(x.prorroga), true)),
+        ];
+        let fin = plazos
+            .into_iter()
+            .flatten()
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((fin, tiempo)) = fin.filter(|f| f.0 - ahora <= AVISO) else {
+            q.avisados.remove(&x.id);
+            continue;
+        };
+        let antes = q
+            .avisados
+            .get(&x.id)
+            .filter(|a| a.tiempo == tiempo && a.encendido == x.encendido);
+        match antes {
+            None => {
+                let a = Aviso {
+                    fin: fin.max(ahora + AVISO),
+                    tiempo,
+                    encendido: x.encendido,
+                };
+                q.avisados.insert(x.id.clone(), a);
+            }
+            Some(a) if ahora >= a.fin => {
+                let (motivo, nota) = if tiempo {
+                    (
+                        "Se ha parado solo: llevaba encendido el tiempo máximo.",
+                        "tiempo máximo",
+                    )
+                } else {
+                    (
+                        "Se ha parado solo porque nadie lo estaba usando.",
+                        "sin uso",
+                    )
+                };
+                e.probar(|bd, motor| {
+                    Reloj { bd, motor, ahora }.parar(&x.id, motivo)?;
+                    bd.execute(
+                        "INSERT INTO registro(cuando,quien,que) VALUES(?,'portal',?)",
+                        params![
+                            ahora,
+                            format!("Para «{}» de {}: {nota}", x.nombre, x.usuario)
+                        ],
+                    )?;
+                    Ok(())
+                })?;
+                e.equipos.avisados.remove(&x.id);
+                parado = true;
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(parado)
+}
+
+/// Los marcados como servidor arrancan con el portal. Si aún no caben, se insiste.
+fn servidores(e: &mut Estado, ahora: f64) -> Result<(), Error> {
+    let tocan: Vec<_> = e
+        .equipos
+        .caidos
+        .iter()
+        .filter(|(_, c)| c.siguiente <= ahora)
+        .map(|(i, c)| (i.clone(), *c))
+        .collect();
+    for (id, c) in tocan {
+        let x: Option<(bool, String, String, Option<f64>)> =
+            e.bd.0
+                .query_row(
+                    "SELECT servidor,uuid,estado,encendido FROM escritorios WHERE id=?",
+                    [&id],
+                    |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?, f.get(3)?)),
+                )
+                .optional()?;
+        let falta = x.filter(|(servidor, uuid, _, encendido)| {
+            // Si alguien lo ha iniciado y parado entretanto, manda esa persona.
+            *servidor
+                && !e.motor.en_marcha().contains(uuid)
+                && (encendido.is_none() || *encendido == c.encendido)
+        });
+        let Some((_, _, estado, _)) = falta else {
+            e.equipos.caidos.remove(&id);
+            continue;
+        };
+        if matches!(estado.as_str(), "apagado" | "error") {
+            let hecho =
+                e.probar(|bd, motor| Reloj { bd, motor, ahora }.hacer(&id, Orden::Encender));
+            let aviso = match hecho {
+                Ok(None) => {
+                    e.equipos.caidos.remove(&id);
+                    continue;
+                }
+                Ok(Some(m)) => m,
+                Err(_) => "No se ha podido completar la operación.".into(),
+            };
+            e.bd.0.execute(
+                "UPDATE escritorios SET aviso=? WHERE id=?",
+                params![format!("No ha podido arrancar solo. {aviso}"), id],
+            )?;
+        }
+        let c = Caido {
+            siguiente: ahora + if c.intentos < 100 { 3. } else { 60. },
+            intentos: c.intentos + 1,
+            ..c
+        };
+        e.equipos.caidos.insert(id, c);
+    }
+    Ok(())
+}
+
+/// Discos, TPM y portadas que ya no son de nadie. Lo que siga en uso queda para otra vuelta.
+pub(super) fn limpiar(e: &mut Estado) -> Result<(), Error> {
+    let lista = |e: &Estado, sql: &str| -> Result<Vec<String>, Error> {
+        Ok(e.bd
+            .0
+            .prepare(sql)?
+            .query_map([], |f| f.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    };
+    let sobra = format!(
+        "SELECT volumen FROM sobrantes WHERE volumen NOT IN({})",
+        motor::REFERENCIAS
+    );
+    for v in lista(e, &sobra)? {
+        if e.motor.borrar_disco(&v).is_ok() {
+            e.bd.0
+                .execute("DELETE FROM sobrantes WHERE volumen=?", [v])?;
+        }
+    }
+    for u in lista(e, "SELECT uuid FROM tpm_sobrantes")? {
+        if e.motor.olvidar_tpm(&u).is_ok() {
+            e.bd.0
+                .execute("DELETE FROM tpm_sobrantes WHERE uuid=?", [u])?;
+        }
+    }
+    portadas::repasar(&e.bd.0) // también las de las plantillas, que están en la misma carpeta
+}
+
+impl Estado {
+    /// La copia del motor solo sustituye al original si se confirma SQLite.
+    fn probar<T>(
+        &mut self,
+        f: impl FnOnce(&rusqlite::Transaction<'_>, &mut dyn Motor) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let mut copia = self.motor.clone();
+        let r = self.bd.a_la_vez(|bd| f(bd, &mut copia))?;
+        self.motor = copia;
+        Ok(r)
+    }
+}
+
+impl PortalSolo {
+    pub(crate) fn vigilar_equipos(self: &Arc<Self>) {
+        let portal = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let mut limpieza = 0.;
+            loop {
+                let Some(p) = portal.upgrade() else { break };
+                let hecho = tokio::task::spawn_blocking(move || -> Result<_, Error> {
+                    let mut e = p.estado()?;
+                    let ahora = segundos()?;
+                    if apagados(&mut e, ahora)? {
+                        p.revisar.notify_one(); // un temporal parado se elimina
+                    }
+                    servidores(&mut e, ahora)?;
+                    let Estado { bd, equipos, .. } = &mut *e;
+                    bd.a_la_vez(|bd| subida::olvidadas(bd, equipos, ahora))?;
+                    if limpieza == 0. {
+                        limpieza = ahora + 60.; // al abrir hay cosas más urgentes
+                    } else if limpieza <= ahora {
+                        limpieza = ahora + 60.;
+                        limpiar(&mut e)?;
+                    }
+                    Ok((limpieza, e.equipos.caidos.is_empty()))
+                })
+                .await;
+                let mut espera = 10;
+                if let Ok(Ok((l, sin_caidos))) = hecho {
+                    limpieza = l;
+                    if !sin_caidos {
+                        espera = 3;
+                    }
+                } else {
+                    eprintln!("No se han podido revisar los equipos.");
+                }
+                tokio::time::sleep(Duration::from_secs(espera)).await;
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+#[path = "apagado/pruebas.rs"]
+mod pruebas;

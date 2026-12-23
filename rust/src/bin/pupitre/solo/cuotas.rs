@@ -104,9 +104,8 @@ pub(super) fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         }
         for (k, v) in campos {
             if !v.is_null()
-                && !v
-                    .as_u64()
-                    .is_some_and(|n| maximo(k, conjunto).is_some_and(|tope| n <= tope))
+                && v.as_u64()
+                    .is_none_or(|n| maximo(k, conjunto).is_none_or(|tope| n > tope))
             {
                 return Ok(mal("Cada máximo debe ser un número entero, sin pasarse."));
             }

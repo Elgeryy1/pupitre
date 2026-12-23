@@ -66,7 +66,7 @@ def meter(a,tabla,**valores):
 async def quieto(a):
     """Python termina después de responder."""
     for _ in range(600):
-        if not a.uno(f"SELECT 1 FROM escritorios WHERE estado IN{DE_PASO} UNION SELECT 1 FROM despliegues WHERE borrando=1"):
+        if not a.servicio.ocupados and not a.uno(f"SELECT 1 FROM escritorios WHERE estado IN{DE_PASO} UNION SELECT 1 FROM despliegues WHERE borrando=1"):
             return
         await asyncio.sleep(.02)
     raise AssertionError(a.todos("SELECT id,estado,aviso FROM escritorios"))

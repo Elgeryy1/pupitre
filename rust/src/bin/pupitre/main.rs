@@ -132,6 +132,7 @@ async fn main() -> Result<(), Error> {
         solo.vigilar_conmutador();
         solo.vigilar_bajas();
         solo.vigilar_reloj();
+        solo.vigilar_equipos();
         solo.vigilar_despliegues();
         solo.vigilar_aula();
         solo.vigilar_copias();

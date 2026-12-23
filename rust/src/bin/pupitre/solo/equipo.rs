@@ -1,7 +1,29 @@
 //! Perfil de la plantilla o del sistema que se instalará desde un medio.
+pub(super) mod apagado;
+pub(super) mod bajada;
+mod editar;
+pub(super) mod medios;
+pub(super) mod portada;
+pub(super) mod subida;
 use super::*;
+use aula::Uso;
 use personas::mal;
 use rusqlite::OptionalExtension;
+
+pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
+    editar::ruta(m, camino)
+        .or_else(|| apagado::ruta(m, camino))
+        .or_else(|| portada::ruta(m, camino))
+        .or_else(|| subida::ruta(m, camino))
+}
+
+type Opciones = (&'static str, &'static [&'static str], &'static str);
+const OPCIONES: [Opciones; 4] = [
+    ("disco_bus", &["virtio", "sata"], "la conexión del disco"),
+    ("tarjeta_red", &["virtio", "e1000e"], "la tarjeta de red"),
+    ("video", &["virtio", "vga", "qxl"], "la tarjeta gráfica"),
+    ("arranque", &["disco", "cd"], "el orden de arranque"),
+];
 
 fn visores(d: &Value) -> Result<String, &'static str> {
     let error = "Revisa los visores.";
@@ -79,11 +101,7 @@ fn medios(c: &Contexto<'_>, id: &str, windows: bool) -> Result<Option<Cambio>, E
         else {
             return Ok(Some(error()));
         };
-        if !(c.persona.accesible(c.bd, "medio", m, dueno)?
-            || c.persona.rol == Rol::Gestor
-                && dueno.is_some()
-                && c.persona.alcanza(c.bd, dueno.unwrap_or_default())?)
-        {
+        if !(c.persona.accesible(c.bd, "medio", m, dueno)? || medios::gobierna(c, dueno)?) {
             return Ok(Some(error()));
         }
         if tipo == "disquete" {
@@ -175,16 +193,7 @@ pub(super) fn configurar(
             }
         }
     }
-    for (k, opciones, nombre) in [
-        (
-            "disco_bus",
-            &["virtio", "sata"][..],
-            "la conexión del disco",
-        ),
-        ("tarjeta_red", &["virtio", "e1000e"], "la tarjeta de red"),
-        ("video", &["virtio", "vga", "qxl"], "la tarjeta gráfica"),
-        ("arranque", &["disco", "cd"], "el orden de arranque"),
-    ] {
+    for (k, opciones, nombre) in OPCIONES {
         if let Some(v) = d.get(k) {
             if !v.as_str().is_some_and(|s| opciones.contains(&s)) {
                 return Ok(Some(mal(&format!("Revisa {nombre}."))));
@@ -225,4 +234,20 @@ pub(super) fn configurar(
     c.bd.execute("UPDATE escritorios SET so=?,firmware=?,tpm=?,disco_bus=?,tarjeta_red=?,video=?,arranque=?,disco_gb=?,temporal=?,apagar_tras=?,apagar_inactivo=?,detalle=?,nvram=?,visores=coalesce(?,visores),windows=CASE WHEN ? THEN 'preparado' ELSE windows END WHERE id=?",
         params![x["so"].as_str(),x["firmware"].as_str(),x["tpm"].as_i64().unwrap_or_else(||i64::from(x["tpm"]==true)),x["disco_bus"].as_str(),x["tarjeta_red"].as_str(),x["video"].as_str(),x["arranque"].as_str(),gb,d["temporal"]==true,tras,inactivo,detalle,nvram,visor,preparado,id])?;
     Ok(None)
+}
+
+/// El portal de «esquema.py», con lo que añada cada prueba.
+#[cfg(test)]
+fn portal_de_prueba(carpeta: &std::path::Path, sql: &str) -> Result<PortalSolo, Error> {
+    let hecho = std::process::Command::new("python3")
+        .args(["-B", "tests/esquema.py"])
+        .arg(carpeta)
+        .status()?;
+    assert!(hecho.success());
+    let base = carpeta.join("portal.db");
+    let bd = Connection::open(&base)?;
+    bd.pragma_update(None, "application_id", 0x5055_5054)?;
+    bd.execute_batch(sql)?;
+    drop(bd);
+    PortalSolo::abrir(&base)
 }
