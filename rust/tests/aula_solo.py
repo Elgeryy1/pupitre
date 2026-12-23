@@ -172,7 +172,7 @@ async def aula(cliente):
 
 
 async def suplente(cliente):
-    """Administración, viendo el portal como otra persona, no pide ayuda ni marca mensajes por ella."""
+    """Administración, viendo el portal como otra persona, no pide ayuda, marca mensajes ni entrega por ella."""
     async with portales(inicio) as (_,original,datos,sesiones):
         async with rust(datos) as base:
             for url in (original,base):
@@ -180,7 +180,7 @@ async def suplente(cliente):
                 async with cliente.post(url+"/api/personas/4/ver-como",headers=h,json={}) as r:
                     assert r.status==200,await r.text()
                     h["Cookie"]="vdi_sesion="+r.cookies["vdi_sesion"].value
-                for ruta,d in (("ayuda",dict(escritorio="e")),("mensajes/leidos",dict(ids=[100]))):
+                for ruta,d in (("ayuda",dict(escritorio="e")),("mensajes/leidos",dict(ids=[100])),("tareas/t/entregar",dict(escritorio="e"))):
                     async with cliente.post(url+"/api/"+ruta,headers=h,json=d) as r:
                         assert r.status==403 and "como otra persona" in await r.text(),(url,ruta)
 

@@ -265,7 +265,9 @@ impl PortalSolo {
                 "maquinas_pedidas",
                 "maquinas_turno",
                 "ayudas",
+                "tarea_archivos",
                 "tarea_para",
+                "entregas",
                 "tarjetas",
                 "enchufes",
                 "usa",
@@ -302,6 +304,7 @@ impl PortalSolo {
         let mut motor = Simulado::desde_base(&bd.0)?;
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
+        bd.a_la_vez(|bd| tareas::retomar(bd))?;
         bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
         crear::retomar(&mut bd, &mut motor)?;
         discos::retomar(&mut bd, &mut motor, ahora)?;

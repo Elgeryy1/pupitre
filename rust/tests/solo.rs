@@ -122,3 +122,8 @@ fn inscripciones_y_claves() -> std::io::Result<()> {
 fn ayuda_mensajes_y_asistencia() -> std::io::Result<()> {
     probar("tests/aula_solo.py")
 }
+
+#[test]
+fn tareas() -> std::io::Result<()> {
+    probar("tests/tareas_solo.py")
+}
