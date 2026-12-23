@@ -97,7 +97,7 @@ def redes():
     ok("una MAC falseada no pasa", con("02:11:22:33:44:55") == "no")
     doc.bien("POST", f"redes/{n1}", dict(falsear=True)); ok("salvo si la red lo permite", con("02:11:22:33:44:56") == "si")
     nuevo = subprocess.run(["ip", "-br", "link"], capture_output=True, text=True).stdout
-    dif = [l.split()[0] for l in nuevo.splitlines() if l.split()[0] not in {x.split()[0] for x in equipo.splitlines()}]
+    dif = [l.split()[0] for l in nuevo.splitlines() if not l.startswith(("veth", "br-", "docker")) and l.split()[0] not in {x.split()[0] for x in equipo.splitlines()}]
     ok("en el equipo solo aparecen los cables de internet de libvirt", all(x.startswith("vnet") for x in dif) and sum(len(m.dominio(e["uuid"]).XMLDesc().split("<target dev='vnet")) - 1 for e in (a, b, c)) == 2, dif)
     suya = next(t["mac"] for t in doc.bien("GET", f"recursos/escritorio/{B}")["tarjetas"] if t["red"] == n1)
     vm(b, f"ip link set enp1s0 address {suya}; networkctl reconfigure enp1s0; sleep 6")

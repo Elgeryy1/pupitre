@@ -534,8 +534,14 @@ def probar_rdp(a, ana, ben, i):
         p.get_by_role("heading", name="No se puede abrir").wait_for(timeout=15000)
         ok("sin cifrar no se abre, y dice qué hacer", "security_layer=tls" in p.inner_text("#app"))
         vm(i, "sed -i 's/^security_layer=.*/security_layer=negotiate/' /etc/xrdp/xrdp.ini; systemctl restart xrdp; sleep 1")
-        billete = ana(f"entradas/{i}/rdp", {})[1]["billete"]
-        del_docente = a(f"entradas/{i}/rdp", {})[1]["billete"]
+        def pide_billete(quien):
+            """xrdp acaba de reiniciarse y puede no contestar a la primera."""
+            for _ in range(10):
+                s, d = quien(f"entradas/{i}/rdp", {})
+                if s == 200: return d["billete"]
+                time.sleep(1)
+            raise AssertionError((s, d))
+        billete, del_docente = pide_billete(ana), pide_billete(a)
         ok("canal: sin billete, con uno inventado o con el de otra persona, no", [canal_rdp(p, i, x) for x in ("-", "x" * 32, del_docente)] == ["cerrado"] * 3)
         ok("canal: el suyo vale una vez", [canal_rdp(p, i, billete) for _ in range(2)] == [0x30, "cerrado"])
         t = time.time()
