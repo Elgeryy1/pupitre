@@ -40,6 +40,10 @@ pub(super) fn ver(
         "papelera": papelera(bd, p, &categorias)?,
         "avisos": avisos::pendientes(bd, p, entrada::ahora()?)?,
         "entradas": {"ssh": permite(bd, p, Modo::Ssh)?, "web": permite(bd, p, Modo::Web)?},
+        "bienvenida": !suplente
+            && !bd
+                .prepare("SELECT 1 FROM bienvenidas WHERE persona=?")?
+                .exists([p.id])?,
     });
     if res["entradas"]["web"] == true {
         if p.rol == Rol::Alumno {

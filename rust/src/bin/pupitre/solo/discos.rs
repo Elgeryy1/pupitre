@@ -36,6 +36,44 @@ fn ver(c: &Contexto<'_>, id: &str, estado: &str) -> Result<Cambio, Error> {
     ))
 }
 
+/// Discos que se copian o se leen sin retener el portal: la limpieza no los toca.
+#[derive(Clone, Default)]
+pub(super) struct EnObra(Arc<Mutex<std::collections::BTreeMap<String, usize>>>);
+/// Al soltarse, los discos dejan de estar en obra.
+pub(super) struct Reserva(EnObra, Vec<String>);
+impl EnObra {
+    fn lista(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<String, usize>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+    pub(super) fn reservar(&self, discos: impl IntoIterator<Item = String>) -> Reserva {
+        let discos = discos.into_iter().collect::<Vec<_>>();
+        let mut l = self.lista();
+        for d in &discos {
+            *l.entry(d.clone()).or_default() += 1;
+        }
+        drop(l);
+        Reserva(self.clone(), discos)
+    }
+    pub(super) fn tiene(&self, disco: &str) -> bool {
+        self.lista().contains_key(disco)
+    }
+}
+impl Drop for Reserva {
+    fn drop(&mut self) {
+        let mut l = self.0.lista();
+        for d in &self.1 {
+            if let Some(n) = l.get_mut(d) {
+                *n -= 1;
+                if *n == 0 {
+                    l.remove(d);
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn parar(
     bd: &Connection,
     m: &mut dyn Motor,

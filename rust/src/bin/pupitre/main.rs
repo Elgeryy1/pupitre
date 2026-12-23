@@ -1,9 +1,12 @@
 //! Entrada HTTP de Pupitre.
+mod actualizar_cli;
 mod archivos;
+mod copias_cli;
 mod escritura;
 mod motor;
 mod paso_https;
 mod proxy;
+mod rescate;
 mod sesion;
 pub mod solo;
 mod tls_externo;
@@ -157,12 +160,27 @@ async fn servir(
         .await;
 }
 
+/// Una orden de consola, en su propio hilo porque bloquea. Lo que escribe es privado y el motivo de un fallo se enseña tal cual.
+async fn consola(orden: fn(Vec<String>) -> Result<(), Error>) -> Result<(), Error> {
+    rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077));
+    if let Err(e) =
+        tokio::task::spawn_blocking(move || orden(env::args().skip(2).collect())).await?
+    {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Error> {
     if let Some(orden) = env::args().nth(1) {
         return match orden.as_str() {
             "xml" => xml::procesar(),
             "motor" => motor::consultar(env::args().skip(2).collect()),
+            "rescate" => consola(rescate::ejecutar).await,
+            "copias" => consola(copias_cli::ejecutar).await,
+            "actualizar" => consola(actualizar_cli::ejecutar).await,
             _ => Err("Orden no válida.".into()),
         };
     }
@@ -215,11 +233,13 @@ async fn main() -> Result<(), Error> {
         solo.vigilar_reloj();
         solo.vigilar_equipos();
         solo.vigilar_despliegues();
+        solo.vigilar_entregas();
         solo.vigilar_aula();
         solo.vigilar_copias();
         solo.vigilar_reparto();
         solo.vigilar_entradas();
         solo.abrir_entradas(&web).await;
+        solo.vigilar_cuidado();
     }
     if let Some(tls) = &tls {
         tls.vigilar();

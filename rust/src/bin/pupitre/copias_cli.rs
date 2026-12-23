@@ -1,0 +1,1356 @@
+//! Órdenes de consola para copias de seguridad: `pupitre copias listar|comprobar|restaurar <ruta>`.
+//! Sigue a `vdi/copias.py` (`otro_nombre`, `cambiar_base`, `restaurar`, `huella_disco`, `main`).
+use crate::{
+    Error,
+    motor::almacen::Almacen,
+    solo::copias::formato::{self, Disco, Manifiesto, Marcha},
+};
+use rand::Rng;
+use rusqlite::{Connection, OptionalExtension};
+use rustix::fs::{FlockOperation, flock};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env,
+    fs::{self, DirBuilder, File, OpenOptions},
+    io::{self, Read, Write},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
+    path::{Component, Path, PathBuf},
+    sync::atomic::AtomicBool,
+    time::{Duration, UNIX_EPOCH},
+};
+
+const GIB: u64 = 1 << 30;
+const MARGEN: i64 = 5 * (1 << 30);
+const TROZO: usize = 1 << 20;
+const URI_KVM: &str = "qemu:///system";
+const POZO_KVM: &str = "pupitre";
+const CARPETA_KVM: &str = "/var/lib/libvirt/images/pupitre";
+
+const USO: &str = "\
+Uso: pupitre copias listar <carpeta>
+     pupitre copias comprobar <copia>
+     pupitre copias restaurar <copia>
+Restaurar usa VDI_DATOS y VDI_PREFIJO, igual que el portal, y necesita que esté parado y vacío.";
+
+/// Interfaz mínima del almacén de discos que usa la restauración completa.
+pub trait AlmacenCopias {
+    fn prefijo(&self) -> &str;
+    fn preparar(&self) -> Result<(), Error>;
+    fn volumenes(&self) -> Result<BTreeSet<String>, Error>;
+    fn espacio_libre(&self) -> Result<i64, Error>;
+    fn ruta_disco(&self, nombre: &str) -> Result<String, Error>;
+    fn borrar_disco(&self, nombre: &str, ajeno: bool) -> Result<(), Error>;
+    fn leer_disco(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error>;
+    fn subir(
+        &self,
+        nombre: &str,
+        datos: &mut dyn Read,
+        base: Option<&str>,
+        capacidad: i64,
+        plantilla: bool,
+    ) -> Result<(), Error>;
+}
+
+struct AlmacenLibvirt {
+    almacen: Almacen,
+    prefijo: String,
+}
+impl AlmacenLibvirt {
+    fn nuevo(prefijo: String) -> Self {
+        Self {
+            almacen: Almacen::nuevo(URI_KVM, POZO_KVM, &prefijo),
+            prefijo,
+        }
+    }
+}
+impl AlmacenCopias for AlmacenLibvirt {
+    fn prefijo(&self) -> &str {
+        &self.prefijo
+    }
+    fn preparar(&self) -> Result<(), Error> {
+        let c = virt::connect::Connect::open(Some(URI_KVM))?;
+        let existe = c
+            .list_all_storage_pools(0)?
+            .into_iter()
+            .any(|p| p.name().ok().as_deref() == Some(POZO_KVM));
+        if !existe {
+            let xml = format!(
+                "<pool type='dir'><name>{POZO_KVM}</name><target><path>{CARPETA_KVM}</path></target></pool>"
+            );
+            let p = c.define_storage_pool_xml(&xml, 0)?;
+            p.build(0)?;
+            p.set_autostart(true)?;
+        }
+        let p = c.lookup_storage_pool_by_name(POZO_KVM)?;
+        if !p.is_active()? {
+            p.create(0)?;
+        }
+        Ok(())
+    }
+    fn volumenes(&self) -> Result<BTreeSet<String>, Error> {
+        let vacio = BTreeSet::new();
+        Ok(self.almacen.inventario(&vacio)?.into_keys().collect())
+    }
+    fn espacio_libre(&self) -> Result<i64, Error> {
+        Ok(self.almacen.espacio()?.1)
+    }
+    fn ruta_disco(&self, nombre: &str) -> Result<String, Error> {
+        Ok(format!("{CARPETA_KVM}/{nombre}"))
+    }
+    fn borrar_disco(&self, nombre: &str, ajeno: bool) -> Result<(), Error> {
+        self.almacen.borrar_disco(nombre, ajeno)
+    }
+    fn leer_disco(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+        self.almacen.leer_disco(nombre)
+    }
+    fn subir(
+        &self,
+        nombre: &str,
+        datos: &mut dyn Read,
+        base: Option<&str>,
+        capacidad: i64,
+        plantilla: bool,
+    ) -> Result<(), Error> {
+        self.almacen
+            .subir(nombre, datos, base, Some(capacidad), plantilla)
+    }
+}
+
+/// Entrada de consola: `pupitre copias listar|comprobar|restaurar <ruta>`.
+pub fn ejecutar(args: Vec<String>) -> Result<(), Error> {
+    let [que, ruta_str] = args.as_slice() else {
+        return Err(USO.into());
+    };
+    let ruta = fs::canonicalize(ruta_str).unwrap_or_else(|_| PathBuf::from(ruta_str));
+    match que.as_str() {
+        "listar" => listar(&ruta),
+        "comprobar" => comprobar_cli(&ruta),
+        "restaurar" => restaurar_cli(&ruta),
+        _ => Err(USO.into()),
+    }
+}
+
+fn marcha_quieto<'a>(corte: &'a AtomicBool, sigue: &'a (dyn Fn(u64) + Sync)) -> Marcha<'a> {
+    Marcha { corte, sigue }
+}
+
+fn listar(carpeta: &Path) -> Result<(), Error> {
+    if !carpeta.is_dir() {
+        return Ok(());
+    }
+    for d in formato::todas(carpeta)? {
+        let m = Manifiesto::leer(&d)?;
+        let nombre = formato::nombre(&d);
+        let gb = formato::tamano(&d, &m).0 as f64 / GIB as f64;
+        let sin = if m.saltados.is_empty() {
+            String::new()
+        } else {
+            format!(", {} SIN COPIAR", m.saltados.len())
+        };
+        println!("{nombre}  {} discos, {gb:.1} GB{sin}", m.discos.len());
+    }
+    Ok(())
+}
+
+fn comprobar_copia(copia: &Path) -> Result<Vec<String>, Error> {
+    let m = Manifiesto::leer(copia)?;
+    let corte = AtomicBool::new(false);
+    let nada = |_: u64| {};
+    let marcha = marcha_quieto(&corte, &nada);
+    Ok(formato::comprobar(copia, m.archivos(), &marcha)?)
+}
+
+fn comprobar_cli(copia: &Path) -> Result<(), Error> {
+    let mal = comprobar_copia(copia)?;
+    if !mal.is_empty() {
+        return Err(format!("Dañada: {}", mal.join(", ")).into());
+    }
+    println!("La copia está bien.");
+    Ok(())
+}
+
+fn restaurar_cli(copia: &Path) -> Result<(), Error> {
+    let datos = env::var_os("VDI_DATOS")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(datos_por_defecto);
+    let prefijo = env::var("VDI_PREFIJO").unwrap_or_else(|_| "vdi".into());
+    let motor = AlmacenLibvirt::nuevo(prefijo);
+    let m = restaurar(copia, &datos, &motor, |linea| println!("{linea}"))?;
+    println!("Hecho. Ya puedes arrancar el portal.");
+    for x in m.saltados {
+        println!("OJO: la copia no incluye {}. {}", x.nombre, x.motivo);
+    }
+    Ok(())
+}
+
+fn datos_por_defecto() -> PathBuf {
+    env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("vdi/datos")
+}
+
+/// Cambia el prefijo del nombre de un disco si empieza por `antes-`.
+pub fn otro_nombre(v: &str, antes: &str, ahora: &str) -> String {
+    match v.strip_prefix(antes).and_then(|r| r.strip_prefix('-')) {
+        Some(resto) => format!("{ahora}-{resto}"),
+        None => v.to_owned(),
+    }
+}
+
+/// Reescribe la ruta de la base (backing file) en la cabecera del primer bloque qcow2.
+pub fn cambiar_base_bloque(bloque: &[u8], nueva: &str) -> Result<Vec<u8>, Error> {
+    const FALLO: &str = "No se puede cambiar la base de un disco de la copia.";
+    if bloque.len() < 24 || &bloque[..4] != b"QFI\xfb" {
+        return Err(FALLO.into());
+    }
+    let sitio = u64::from_be_bytes(bloque[8..16].try_into().map_err(|_| Error::from(FALLO))?);
+    let largo =
+        u32::from_be_bytes(bloque[16..20].try_into().map_err(|_| Error::from(FALLO))?) as usize;
+    let bits = u32::from_be_bytes(bloque[20..24].try_into().map_err(|_| Error::from(FALLO))?);
+    if sitio == 0 || bits >= usize::BITS - 1 {
+        return Err(FALLO.into());
+    }
+    let texto = nueva.as_bytes();
+    let nuevo_largo = u32::try_from(texto.len()).map_err(|_| Error::from(FALLO))?;
+    let sitio = usize::try_from(sitio).map_err(|_| Error::from(FALLO))?;
+    let max_largo = texto.len().max(largo);
+    let fin = sitio
+        .checked_add(max_largo)
+        .ok_or_else(|| Error::from(FALLO))?;
+    let cluster = 1usize.checked_shl(bits).ok_or_else(|| Error::from(FALLO))?;
+    if fin > bloque.len().min(cluster) {
+        return Err(FALLO.into());
+    }
+    if texto.len() > largo
+        && bloque[sitio + largo..sitio + texto.len()]
+            .iter()
+            .any(|&b| b != 0)
+    {
+        return Err(FALLO.into());
+    }
+    let mut salida = bloque.to_vec();
+    salida[sitio..sitio + max_largo].fill(0);
+    salida[sitio..sitio + texto.len()].copy_from_slice(texto);
+    salida[16..20].copy_from_slice(&nuevo_largo.to_be_bytes());
+    Ok(salida)
+}
+
+/// Flujo lector que reescribe la ruta de la base en el primer bloque de un qcow2.
+struct CambiarBase<R> {
+    interno: R,
+    cabecera: Vec<u8>,
+    pos: usize,
+}
+impl<R: Read> CambiarBase<R> {
+    fn nuevo(mut interno: R, nueva: &str) -> Result<Self, Error> {
+        let mut buf = Vec::with_capacity(64 << 10);
+        let mut trozo = [0u8; 16 << 10];
+        let objetivo = 64 << 10;
+        while buf.len() < objetivo {
+            let n = interno.read(&mut trozo)?;
+            if n == 0 {
+                break;
+            }
+            buf.extend_from_slice(&trozo[..n]);
+            if buf.len() >= 24 && &buf[..4] == b"QFI\xfb" {
+                let sitio = u64::from_be_bytes(buf[8..16].try_into().unwrap_or([0; 8]));
+                let largo = u32::from_be_bytes(buf[16..20].try_into().unwrap_or([0; 4])) as usize;
+                let necesario = (sitio as usize).saturating_add(largo.max(nueva.len()));
+                if buf.len() >= necesario && buf.len() >= 512 {
+                    break;
+                }
+            }
+        }
+        let cabecera = cambiar_base_bloque(&buf, nueva)?;
+        Ok(Self {
+            interno,
+            cabecera,
+            pos: 0,
+        })
+    }
+}
+impl<R: Read> Read for CambiarBase<R> {
+    fn read(&mut self, hueco: &mut [u8]) -> io::Result<usize> {
+        if self.pos < self.cabecera.len() {
+            let resto = &self.cabecera[self.pos..];
+            let n = resto.len().min(hueco.len());
+            hueco[..n].copy_from_slice(&resto[..n]);
+            self.pos += n;
+            return Ok(n);
+        }
+        self.interno.read(hueco)
+    }
+}
+
+/// Flujo lector que calcula SHA-256 de lo que pasa por él.
+struct Contar<'a, R> {
+    interno: R,
+    hasher: &'a mut Sha256,
+}
+impl<R: Read> Read for Contar<'_, R> {
+    fn read(&mut self, hueco: &mut [u8]) -> io::Result<usize> {
+        let n = self.interno.read(hueco)?;
+        self.hasher.update(&hueco[..n]);
+        Ok(n)
+    }
+}
+
+fn hex_sha256(h: Sha256) -> String {
+    base16ct::lower::encode_string(&h.finalize())
+}
+
+fn huella_disco(motor: &dyn AlmacenCopias, nombre: &str) -> Result<String, Error> {
+    let mut lector = motor.leer_disco(nombre)?;
+    let (mut h, mut b) = (Sha256::new(), vec![0u8; TROZO]);
+    loop {
+        let n = lector.read(&mut b)?;
+        if n == 0 {
+            return Ok(hex_sha256(h));
+        }
+        h.update(&b[..n]);
+    }
+}
+
+/// Plantillas y medios sin base, y lo que no es de este portal, los tiene que poder leer cualquier máquina.
+fn es_plantilla_o_ajeno(v: &str, base: Option<&str>, ahora: &str) -> bool {
+    base.is_none() && (v.contains("-plantilla-") || v.contains("-medio-"))
+        || !v.strip_prefix(ahora).is_some_and(|r| r.starts_with('-'))
+}
+
+fn quitar(ruta: &Path) -> io::Result<()> {
+    match fs::remove_file(ruta) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Escribe de golpe: si se va la luz queda lo de antes o lo nuevo, nunca un trozo.
+fn escribir(ruta: &Path, texto: &str) -> Result<(), Error> {
+    let tmp = ruta.with_extension("nuevo");
+    let mut f = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)?;
+    f.write_all(texto.as_bytes())?;
+    f.sync_all()?;
+    fs::rename(tmp, ruta)?;
+    Ok(())
+}
+
+/// ¿Tiene cuentas esta base? Si no se puede leer, error: una base dañada u ocupada no es una base vacía.
+fn con_cuentas(base: &Path) -> Result<bool, Error> {
+    let mirar = || -> rusqlite::Result<bool> {
+        let db = Connection::open(base)?;
+        let tabla = db
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE name='personas'",
+                [],
+                |_| Ok(()),
+            )
+            .optional()?;
+        Ok(tabla.is_some()
+            && db
+                .query_row("SELECT 1 FROM personas LIMIT 1", [], |_| Ok(()))
+                .optional()?
+                .is_some())
+    };
+    mirar().map_err(|e| {
+        format!(
+            "No se puede saber si {} tiene cuentas: {e}. No se ha cambiado nada.",
+            base.display()
+        )
+        .into()
+    })
+}
+
+/// Rehace un portal entero en una instancia vacía. La base de datos se pone al final.
+pub fn restaurar(
+    copia: &Path,
+    datos: &Path,
+    motor: &dyn AlmacenCopias,
+    mut di: impl FnMut(&str),
+) -> Result<Manifiesto, Error> {
+    let m = Manifiesto::leer(copia)?;
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(datos)?;
+    let llave = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(datos.join(".en-uso"))?;
+    if flock(&llave, FlockOperation::NonBlockingLockExclusive).is_err() {
+        return Err("El portal está en marcha con esos datos. Páralo antes.".into());
+    }
+
+    let (base, a_medias) = (datos.join("portal.db"), datos.join(".restaurando.json"));
+    if base.exists() && con_cuentas(&base)? {
+        return Err(format!(
+            "En {} ya hay un portal con cuentas. Restaura en una instancia vacía.",
+            datos.display()
+        )
+        .into());
+    }
+    let mut volumenes = BTreeSet::new();
+    if m.discos
+        .iter()
+        .any(|d| !volumenes.insert(d.volumen.as_str()))
+    {
+        return Err("La copia está dañada: tiene un disco repetido.".into());
+    }
+    if let Some(d) = m
+        .discos
+        .iter()
+        .find(|d| d.base.as_deref().is_some_and(|b| !volumenes.contains(b)))
+    {
+        return Err(format!("La copia está dañada: falta la base de {}.", d.nombre).into());
+    }
+
+    di("Comprobando la copia…");
+    let mal = comprobar_copia(copia)?;
+    if !mal.is_empty() {
+        return Err(format!("La copia está dañada: {}", mal.join(", ")).into());
+    }
+
+    motor.preparar()?;
+    let (antes, ahora) = (m.prefijo.as_str(), motor.prefijo());
+    if a_medias.exists() {
+        let texto = fs::read_to_string(&a_medias)?;
+        let previos: Vec<String> = serde_json::from_str(&texto).map_err(|_| {
+            format!(
+                "No se entiende {}, que dice qué discos dejó a medias el intento anterior. No se ha cambiado nada.",
+                a_medias.display()
+            )
+        })?;
+        for v in previos {
+            motor.borrar_disco(&v, true)?;
+        }
+    }
+
+    let hay = motor.volumenes()?;
+    let nombres: BTreeMap<String, String> = m
+        .discos
+        .iter()
+        .map(|d| (d.volumen.clone(), otro_nombre(&d.volumen, antes, ahora)))
+        .collect();
+    let prefijo_guion = format!("{ahora}-");
+    if let Some(usado) = nombres
+        .values()
+        .find(|n| hay.contains(*n) && n.starts_with(&prefijo_guion))
+    {
+        return Err(format!(
+            "El almacén ya tiene discos con esos nombres ({usado}…). Usa otro prefijo o bórralos."
+        )
+        .into());
+    }
+
+    let espacio_necesario: i64 = m
+        .discos
+        .iter()
+        .filter(|d| !hay.contains(&nombres[&d.volumen]))
+        .try_fold(0i64, |acc, d| {
+            let largo = i64::try_from(d.archivo.largo)
+                .map_err(|_| Error::from("Disco demasiado grande."))?;
+            acc.checked_add(largo)
+                .ok_or_else(|| Error::from("No caben los discos en el almacén."))
+        })?;
+    let necesario = espacio_necesario
+        .checked_add(MARGEN)
+        .ok_or("No caben los discos en el almacén.")?;
+    if motor.espacio_libre()? < necesario {
+        return Err("No caben los discos en el almacén.".into());
+    }
+
+    let mut ordenados: Vec<&Disco> = m.discos.iter().collect();
+    ordenados.sort_by_key(|d| d.base.is_some());
+    let total = ordenados.len();
+    let corte = AtomicBool::new(false);
+    let nada = |_: u64| {};
+    let marcha = marcha_quieto(&corte, &nada);
+    let mut mios: Vec<String> = Vec::new();
+
+    for (idx, d) in ordenados.into_iter().enumerate() {
+        let n = idx + 1;
+        let v = &nombres[&d.volumen];
+        if hay.contains(v) {
+            if huella_disco(motor, v)? != d.archivo.sha256_dentro {
+                return Err(format!("El disco {v} del servidor no es el de la copia.").into());
+            }
+            di(&format!("[{n}/{total}] {}: ya estaba", d.nombre));
+            continue;
+        }
+        mios.insert(0, v.clone());
+        escribir(&a_medias, &serde_json::to_string(&mios)?)?;
+
+        let lector = formato::Lee::nuevo(copia, &d.archivo, &marcha)?;
+        let nueva_base = match d.base.as_deref() {
+            Some(b) => {
+                let destino = &nombres[b];
+                if destino != b {
+                    Some(motor.ruta_disco(destino)?)
+                } else {
+                    None
+                }
+            }
+            None => None,
+        };
+        let base_subida = d
+            .base
+            .as_deref()
+            .and_then(|b| nombres.get(b).map(String::as_str));
+        let plantilla = es_plantilla_o_ajeno(v, d.base.as_deref(), ahora);
+
+        let mut h = Sha256::new();
+        if let Some(ruta_base) = nueva_base {
+            let mut flujo = Contar {
+                interno: CambiarBase::nuevo(lector, &ruta_base)?,
+                hasher: &mut h,
+            };
+            motor.subir(v, &mut flujo, base_subida, d.capacidad, plantilla)?;
+        } else {
+            let mut flujo = Contar {
+                interno: lector,
+                hasher: &mut h,
+            };
+            motor.subir(v, &mut flujo, base_subida, d.capacidad, plantilla)?;
+        }
+        if huella_disco(motor, v)? != hex_sha256(h) {
+            return Err(format!("El disco {v} no ha quedado bien escrito.").into());
+        }
+        di(&format!("[{n}/{total}] {}", d.nombre));
+    }
+
+    let mut lector_datos = formato::Lee::nuevo(copia, &m.datos, &marcha)?;
+    extraer_tar(&mut lector_datos, datos)?;
+
+    let tmp = datos.join(".portal.db.nueva");
+    quitar(&tmp)?;
+    {
+        let mut lector_bd = formato::Lee::nuevo(copia, &m.base, &marcha)?;
+        let mut f = formato::crear(&tmp)?;
+        io::copy(&mut lector_bd, &mut f)?;
+        f.sync_all()?;
+    }
+
+    reparar_bd(&tmp, antes, ahora, &nombres)?;
+
+    for x in ["portal.db-wal", "portal.db-shm"] {
+        quitar(&datos.join(x))?;
+    }
+    File::open(&tmp)?.sync_all()?;
+    fs::rename(&tmp, &base)?;
+    quitar(&a_medias)?;
+    Ok(m)
+}
+
+fn reparar_bd(
+    ruta_bd: &Path,
+    antes: &str,
+    ahora: &str,
+    nombres: &BTreeMap<String, String>,
+) -> Result<(), Error> {
+    let mut conexion = Connection::open(ruta_bd)?;
+    // Al renombrar, un disco y quien lo usa cambian en órdenes distintas. Abajo se comprueba que todo cuadre.
+    conexion.pragma_update(None, "foreign_keys", false)?;
+    let db = conexion.transaction()?;
+    db.execute("DELETE FROM sobrantes", [])?;
+    if antes != ahora {
+        let entre = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
+        for (tabla, col) in columnas(&db, &[])? {
+            let sql = format!(
+                "UPDATE {} SET {}=?1 WHERE {}=?2",
+                entre(&tabla),
+                entre(&col),
+                entre(&col)
+            );
+            let mut stmt = db.prepare(&sql)?;
+            for (viejo, nuevo) in nombres {
+                if viejo != nuevo {
+                    stmt.execute([nuevo, viejo])?;
+                }
+            }
+        }
+        let ids: Vec<String> = {
+            let mut stmt = db.prepare("SELECT id FROM escritorios")?;
+            let filas = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            filas.collect::<Result<Vec<_>, _>>()?
+        };
+        let mut usadas = BTreeSet::new();
+        for id in ids {
+            let u = loop {
+                let candidato = uuid_v4();
+                let corto = candidato[..6].to_owned();
+                if usadas.insert(corto) {
+                    break candidato;
+                }
+            };
+            db.execute("UPDATE escritorios SET uuid=?1 WHERE id=?2", [&u, &id])?;
+        }
+        db.execute(
+            "DELETE FROM ajustes WHERE clave IN('copias','copias_ultima','copias_aviso','copias_intento')",
+            [],
+        )?;
+    }
+    let de = apuntados(&db, ahora, &["registro", "sobrantes"])?;
+    let prefijo_guion = format!("{ahora}-");
+    let mut ins = db.prepare("INSERT INTO sobrantes VALUES(?1)")?;
+    for v in nombres.values() {
+        if v.starts_with(&prefijo_guion) && !de.contains(v) {
+            ins.execute([v])?;
+        }
+    }
+    let integridad: String = db.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+    let mut fk = db.prepare("PRAGMA foreign_key_check")?;
+    let hay_fk = fk.query([])?.next()?.is_some();
+    drop((ins, fk));
+    if integridad != "ok" || hay_fk {
+        return Err("La base de datos de la copia no está bien.".into());
+    }
+    db.commit()?;
+    Ok(())
+}
+
+fn uuid_v4() -> String {
+    let mut b = [0u8; 16];
+    rand::rng().fill_bytes(&mut b);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        b[0],
+        b[1],
+        b[2],
+        b[3],
+        b[4],
+        b[5],
+        b[6],
+        b[7],
+        b[8],
+        b[9],
+        b[10],
+        b[11],
+        b[12],
+        b[13],
+        b[14],
+        b[15]
+    )
+}
+
+fn columnas(db: &Connection, salvo: &[&str]) -> Result<Vec<(String, String)>, Error> {
+    let entre = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
+    let mut tablas_stmt = db.prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*'",
+    )?;
+    let tablas: Vec<String> = tablas_stmt
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut res = Vec::new();
+    for tabla in tablas {
+        if salvo.contains(&tabla.as_str()) {
+            continue;
+        }
+        let info = db.prepare(&format!("SELECT * FROM {} LIMIT 0", entre(&tabla)))?;
+        for col in info.column_names() {
+            res.push((tabla.clone(), col.to_owned()));
+        }
+    }
+    Ok(res)
+}
+
+fn apuntados(db: &Connection, prefijo: &str, salvo: &[&str]) -> Result<BTreeSet<String>, Error> {
+    let marca = format!("{prefijo}-");
+    let entre = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
+    let mut res = BTreeSet::new();
+    for (tabla, col) in columnas(db, salvo)? {
+        let sql = format!(
+            "SELECT {} FROM {} WHERE typeof({})='text' AND instr({},?1)>0",
+            entre(&col),
+            entre(&tabla),
+            entre(&col),
+            entre(&col)
+        );
+        let mut stmt = db.prepare(&sql)?;
+        let mut filas = stmt.query([&marca])?;
+        while let Some(f) = filas.next()? {
+            let texto = f.get_ref(0)?.as_str()?;
+            for trozo in texto.split(|c: char| !c.is_alphanumeric() && !"_.-".contains(c)) {
+                if let Some(i) = trozo.find(&marca) {
+                    res.insert(trozo[i..].to_owned());
+                }
+            }
+        }
+    }
+    Ok(res)
+}
+
+/// Extrae un tar POSIX de forma segura dentro de `destino` (sin rutas absolutas, `..`, enlaces ni archivos especiales).
+fn extraer_tar(lector: &mut dyn Read, destino: &Path) -> Result<(), Error> {
+    let mut cabecera = [0u8; 512];
+    let mut pax_path: Option<String> = None;
+    let mut pax_size: Option<u64> = None;
+    let mut gnu_longname: Option<String> = None;
+    // Un nombre o una cabecera no ocupan más: así una copia rara no agota la memoria.
+    const TOPE: u64 = 1 << 20;
+    let mal = || Error::from("Cabecera de archivo de datos no válida.");
+
+    loop {
+        if !leer_bloque(lector, &mut cabecera)? {
+            break;
+        }
+        if cabecera.iter().all(|&b| b == 0) {
+            break;
+        }
+        let tipo = cabecera[156];
+        let largo_cab = parsear_octal(&cabecera[124..136])?;
+        let especial = matches!(tipo, b'x' | b'g' | b'L');
+        let largo = if especial { None } else { pax_size.take() }.unwrap_or(largo_cab);
+
+        if tipo == b'x' || tipo == b'g' {
+            let mut datos =
+                vec![0u8; usize::try_from(Some(largo).filter(|n| *n <= TOPE).ok_or_else(mal)?)?];
+            lector.read_exact(&mut datos)?;
+            saltar_relleno(lector, largo)?;
+            if tipo == b'x' {
+                parsear_pax(&datos, &mut pax_path, &mut pax_size)?;
+            }
+            continue;
+        }
+        if tipo == b'L' {
+            let mut datos =
+                vec![0u8; usize::try_from(Some(largo).filter(|n| *n <= TOPE).ok_or_else(mal)?)?];
+            lector.read_exact(&mut datos)?;
+            saltar_relleno(lector, largo)?;
+            while datos.last() == Some(&0) {
+                datos.pop();
+            }
+            gnu_longname = Some(String::from_utf8(datos)?);
+            continue;
+        }
+
+        let nombre_crudo = match (pax_path.take(), gnu_longname.take()) {
+            (Some(p), _) => p,
+            (None, Some(l)) => l,
+            (None, None) => nombre_ustar(&cabecera)?,
+        };
+        let relativa = ruta_segura(&nombre_crudo)?;
+        let modo = parsear_octal(&cabecera[100..108])? as u32;
+        match tipo {
+            b'5' => {
+                if let Some(rel) = relativa {
+                    let ruta = destino.join(rel);
+                    DirBuilder::new()
+                        .recursive(true)
+                        .mode((modo & 0o700) | 0o700)
+                        .create(&ruta)?;
+                }
+                saltar_n(lector, largo)?;
+                saltar_relleno(lector, largo)?;
+            }
+            b'0' | 0 => {
+                let rel = relativa.ok_or("El archivo de datos contiene una ruta no válida.")?;
+                let ruta = destino.join(rel);
+                if let Some(padre) = ruta.parent() {
+                    DirBuilder::new()
+                        .recursive(true)
+                        .mode(0o700)
+                        .create(padre)?;
+                }
+                quitar(&ruta)?;
+                let mut f = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(&ruta)?;
+                let mut tomado = lector.take(largo);
+                io::copy(&mut tomado, &mut f)?;
+                if tomado.limit() != 0 {
+                    return Err("El archivo de datos está truncado.".into());
+                }
+                // Como el filtro «data» de Python: quien lo escribió siempre puede leerlo y cambiarlo.
+                f.set_permissions(fs::Permissions::from_mode((modo & 0o700) | 0o600))?;
+                let cuando = parsear_octal(&cabecera[136..148])?;
+                f.set_modified(UNIX_EPOCH + Duration::from_secs(cuando))?;
+                saltar_relleno(lector, largo)?;
+            }
+            _ => {
+                return Err(
+                    "El archivo de datos contiene un enlace o archivo especial no permitido."
+                        .into(),
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn leer_bloque(lector: &mut dyn Read, buf: &mut [u8; 512]) -> io::Result<bool> {
+    let mut leidos = 0;
+    while leidos < 512 {
+        let n = lector.read(&mut buf[leidos..])?;
+        if n == 0 {
+            if leidos == 0 {
+                return Ok(false);
+            }
+            return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+        }
+        leidos += n;
+    }
+    Ok(true)
+}
+
+fn parsear_octal(campo: &[u8]) -> Result<u64, Error> {
+    let s = campo
+        .iter()
+        .take_while(|&&b| b != 0)
+        .copied()
+        .collect::<Vec<_>>();
+    let t = std::str::from_utf8(&s)?.trim();
+    if t.is_empty() {
+        return Ok(0);
+    }
+    u64::from_str_radix(t, 8).map_err(|_| "Cabecera de archivo de datos no válida.".into())
+}
+
+fn nombre_ustar(cabecera: &[u8; 512]) -> Result<String, Error> {
+    fn hasta_nulo(s: &[u8]) -> &[u8] {
+        s.split(|&b| b == 0).next().unwrap_or(&[])
+    }
+    let nombre = std::str::from_utf8(hasta_nulo(&cabecera[..100]))?;
+    let prefijo = std::str::from_utf8(hasta_nulo(&cabecera[345..500]))?;
+    if prefijo.is_empty() {
+        Ok(nombre.to_owned())
+    } else {
+        Ok(format!("{prefijo}/{nombre}"))
+    }
+}
+
+fn parsear_pax(
+    datos: &[u8],
+    pax_path: &mut Option<String>,
+    pax_size: &mut Option<u64>,
+) -> Result<(), Error> {
+    let mut resto = datos;
+    while !resto.is_empty() {
+        let Some(esp) = resto.iter().position(|&b| b == b' ') else {
+            break;
+        };
+        let largo_reg: usize = std::str::from_utf8(&resto[..esp])?.parse()?;
+        if largo_reg <= esp + 1 || largo_reg > resto.len() {
+            return Err("Cabecera PAX no válida.".into());
+        }
+        let reg = &resto[esp + 1..largo_reg];
+        let reg = reg.strip_suffix(b"\n").unwrap_or(reg);
+        if let Some(eq) = reg.iter().position(|&b| b == b'=') {
+            let clave = std::str::from_utf8(&reg[..eq])?;
+            let valor = std::str::from_utf8(&reg[eq + 1..])?;
+            match clave {
+                "path" => *pax_path = Some(valor.to_owned()),
+                "size" => *pax_size = Some(valor.parse()?),
+                _ => {}
+            }
+        }
+        resto = &resto[largo_reg..];
+    }
+    Ok(())
+}
+
+fn ruta_segura(nombre: &str) -> Result<Option<PathBuf>, Error> {
+    if nombre.contains('\0') {
+        return Err("El archivo de datos contiene una ruta no válida.".into());
+    }
+    let limpia = nombre.trim_end_matches('/');
+    if limpia.is_empty() || limpia == "." {
+        return Ok(None);
+    }
+    let mut out = PathBuf::new();
+    for c in Path::new(limpia).components() {
+        match c {
+            Component::CurDir => {}
+            Component::Normal(seg) => out.push(seg),
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err("El archivo de datos contiene una ruta fuera de destino.".into());
+            }
+        }
+    }
+    Ok((!out.as_os_str().is_empty()).then_some(out))
+}
+
+fn saltar_n(lector: &mut dyn Read, n: u64) -> io::Result<()> {
+    let mut tomado = lector.take(n);
+    io::copy(&mut tomado, &mut io::sink())?;
+    Ok(())
+}
+
+fn saltar_relleno(lector: &mut dyn Read, largo: u64) -> io::Result<()> {
+    let falta = (512 - (largo % 512)) % 512;
+    if falta > 0 {
+        saltar_n(lector, falta)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::solo::copias::formato::{Archivo, Escribe};
+    use serde_json::Value;
+    use std::cell::{Cell, RefCell};
+
+    fn bloque_qcow2(sitio: u64, base: &[u8], bits: u32, extra: u8) -> Vec<u8> {
+        let mut b = vec![0u8; 4096];
+        b[..4].copy_from_slice(b"QFI\xfb");
+        b[8..16].copy_from_slice(&sitio.to_be_bytes());
+        b[16..20].copy_from_slice(&(base.len() as u32).to_be_bytes());
+        b[20..24].copy_from_slice(&bits.to_be_bytes());
+        let s = sitio as usize;
+        b[s..s + base.len()].copy_from_slice(base);
+        if extra != 0 {
+            b[s + base.len()] = extra;
+        }
+        b
+    }
+
+    fn crear_copia_prueba(
+        dir: &Path,
+        nombre: &str,
+        contenido: &[u8],
+        saltados: Vec<Value>,
+    ) -> PathBuf {
+        let d = dir.join(nombre);
+        fs::create_dir_all(&d).unwrap();
+        let escribir_zst = |archivo: &str, bytes: &[u8]| -> Archivo {
+            let mut e = Escribe::nuevo(&d, archivo.to_owned()).unwrap();
+            e.write_all(bytes).unwrap();
+            e.cerrar().unwrap()
+        };
+        let base = escribir_zst("base.db.zst", b"sqlite");
+        let datos = escribir_zst("datos.tar.zst", b"");
+        let disco = escribir_zst("disco-0.qcow2.zst", contenido);
+        let mut disco_json = serde_json::to_value(&disco).unwrap();
+        disco_json["volumen"] = "vdi-d1.qcow2".into();
+        disco_json["nombre"] = "Escritorio 1".into();
+        disco_json["como"] = "escritorio".into();
+        disco_json["capacidad"] = 1024i64.into();
+        disco_json["base"] = Value::Null;
+        disco_json["sello"] = "1/1".into();
+        let mut m = serde_json::json!({
+            "formato": 1,
+            "cuando": 1700000000.0,
+            "quien": "admin",
+            "prefijo": "vdi",
+            "discos": [disco_json],
+            "saltados": saltados,
+            "escritorios": [],
+            "base": base,
+            "datos": datos,
+        });
+        m["firma"] = formato::firma(&m).into();
+        fs::write(d.join("manifiesto.json"), formato::volcar(&m, false)).unwrap();
+        d
+    }
+
+    #[test]
+    fn prueba_otro_nombre() {
+        assert_eq!(
+            otro_nombre("vdi-abc.qcow2", "vdi", "otro"),
+            "otro-abc.qcow2"
+        );
+        assert_eq!(
+            otro_nombre("vdib-abc.qcow2", "vdi", "otro"),
+            "vdib-abc.qcow2"
+        );
+        assert_eq!(otro_nombre("debian.qcow2", "vdi", "otro"), "debian.qcow2");
+    }
+
+    #[test]
+    fn prueba_cambiar_base_valido_y_errores() {
+        let orig = b"/var/lib/libvirt/images/pupitre/vdi-base.qcow2";
+        let bloque = bloque_qcow2(104, orig, 16, 0);
+        let nueva = "/var/lib/libvirt/images/pupitre/otro-base.qcow2";
+        let res = cambiar_base_bloque(&bloque, nueva).unwrap();
+        let largo = u32::from_be_bytes(res[16..20].try_into().unwrap()) as usize;
+        assert_eq!(&res[104..104 + largo], nueva.as_bytes());
+
+        // Más corta: debe rellenar con ceros
+        let corta = "/tmp/a";
+        let res = cambiar_base_bloque(&bloque, corta).unwrap();
+        assert_eq!(&res[104..104 + corta.len()], corta.as_bytes());
+        assert!(
+            res[104 + corta.len()..104 + orig.len()]
+                .iter()
+                .all(|&b| b == 0)
+        );
+
+        // No qcow2
+        assert!(cambiar_base_bloque(&vec![0u8; 4096], corta).is_err());
+
+        // Sin espacio en el primer bloque
+        let pequeño = bloque_qcow2(4090, b"abc", 16, 0);
+        assert!(cambiar_base_bloque(&pequeño, "demasiado-larga").is_err());
+
+        // Bytes no nulos tras el nombre actual
+        let sucio = bloque_qcow2(104, b"abc", 16, b'X');
+        assert!(cambiar_base_bloque(&sucio, "abcdef").is_err());
+    }
+
+    #[test]
+    fn prueba_listar_y_comprobar() {
+        let tmp = tempfile::tempdir().unwrap();
+        let c1 = crear_copia_prueba(tmp.path(), "copia-20260101-100000", b"uno", vec![]);
+        let c2 = crear_copia_prueba(
+            tmp.path(),
+            "copia-20260102-100000",
+            b"dos",
+            vec![serde_json::json!({"volumen": "vdi-x", "nombre": "X", "motivo": "ocupado"})],
+        );
+        fs::create_dir_all(tmp.path().join("no-es-copia")).unwrap();
+
+        let encontradas = formato::todas(tmp.path()).unwrap();
+        assert_eq!(encontradas, vec![c2.clone(), c1.clone()]);
+        assert!(comprobar_copia(&c1).unwrap().is_empty());
+        assert!(comprobar_copia(&c2).unwrap().is_empty());
+        assert!(comprobar_cli(&c1).is_ok());
+        assert!(listar(tmp.path()).is_ok());
+
+        // Corromper un archivo de la copia
+        fs::write(c1.join("disco-0.qcow2.zst"), b"roto").unwrap();
+        assert_eq!(comprobar_copia(&c1).unwrap(), vec!["disco-0.qcow2.zst"]);
+        let err = comprobar_cli(&c1).unwrap_err().to_string();
+        assert_eq!(err, "Dañada: disco-0.qcow2.zst");
+    }
+
+    #[test]
+    fn prueba_ruta_segura_tar() {
+        assert!(ruta_segura("a/b/c").unwrap().is_some());
+        assert!(ruta_segura("./a/b").unwrap().is_some());
+        assert!(ruta_segura(".").unwrap().is_none());
+        assert!(ruta_segura("/etc/passwd").is_err());
+        assert!(ruta_segura("a/../b").is_err());
+        assert!(ruta_segura("../fuera").is_err());
+    }
+
+    /// Un almacén en memoria. `corta`: cuántos discos deja subir antes de que se vaya la luz.
+    struct Falso {
+        prefijo: &'static str,
+        discos: RefCell<BTreeMap<String, (Vec<u8>, bool)>>,
+        corta: Cell<usize>,
+    }
+    impl Falso {
+        fn nuevo(prefijo: &'static str) -> Self {
+            let fabrica = ("debian.qcow2".to_owned(), (b"fabrica".to_vec(), true));
+            Self {
+                prefijo,
+                discos: RefCell::new([fabrica].into()),
+                corta: Cell::new(usize::MAX),
+            }
+        }
+        fn nombres(&self) -> Vec<String> {
+            self.discos.borrow().keys().cloned().collect()
+        }
+    }
+    impl AlmacenCopias for Falso {
+        fn prefijo(&self) -> &str {
+            self.prefijo
+        }
+        fn preparar(&self) -> Result<(), Error> {
+            Ok(())
+        }
+        fn volumenes(&self) -> Result<BTreeSet<String>, Error> {
+            Ok(self.nombres().into_iter().collect())
+        }
+        fn espacio_libre(&self) -> Result<i64, Error> {
+            Ok(MARGEN * 2)
+        }
+        fn ruta_disco(&self, nombre: &str) -> Result<String, Error> {
+            Ok(format!("/p/{nombre}"))
+        }
+        fn borrar_disco(&self, nombre: &str, _: bool) -> Result<(), Error> {
+            self.discos.borrow_mut().remove(nombre);
+            Ok(())
+        }
+        fn leer_disco(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+            Ok(Box::new(io::Cursor::new(
+                self.discos.borrow()[nombre].0.clone(),
+            )))
+        }
+        fn subir(
+            &self,
+            nombre: &str,
+            datos: &mut dyn Read,
+            _: Option<&str>,
+            _: i64,
+            plantilla: bool,
+        ) -> Result<(), Error> {
+            let mut v = Vec::new();
+            datos.read_to_end(&mut v)?;
+            let quedan = self.corta.get();
+            if quedan == 0 {
+                v.truncate(9);
+            }
+            self.discos
+                .borrow_mut()
+                .insert(nombre.into(), (v, plantilla));
+            self.corta.set(quedan.checked_sub(1).ok_or("se va la luz")?);
+            Ok(())
+        }
+    }
+
+    fn entrada_tar(tipo: u8, nombre: &str, modo: u32, datos: &[u8]) -> Vec<u8> {
+        let mut b = vec![0u8; 512];
+        b[..nombre.len()].copy_from_slice(nombre.as_bytes());
+        b[100..107].copy_from_slice(format!("{modo:07o}").as_bytes());
+        b[124..135].copy_from_slice(format!("{:011o}", datos.len()).as_bytes());
+        b[136..147].copy_from_slice(format!("{:011o}", 1_600_000_000).as_bytes());
+        b[156] = tipo;
+        b.extend(datos);
+        b.resize(b.len().next_multiple_of(512), 0);
+        b
+    }
+
+    /// Una copia entera: plantilla propia, un escritorio encima, la de fábrica, base y datos.
+    fn copia_entera(dir: &Path, base_del_hijo: &str) -> PathBuf {
+        let bd = dir.join("origen.db");
+        let _ = fs::remove_file(&bd);
+        let db = Connection::open(&bd).unwrap();
+        db.execute_batch(
+            "CREATE TABLE personas(id TEXT); INSERT INTO personas VALUES('p1');
+             CREATE TABLE discos(nombre TEXT PRIMARY KEY); INSERT INTO discos VALUES('vdi-e1.qcow2');
+             CREATE TABLE escritorios(id TEXT PRIMARY KEY, uuid TEXT, disco TEXT REFERENCES discos(nombre));
+             INSERT INTO escritorios VALUES('e1','viejo','vdi-e1.qcow2');
+             CREATE TABLE sobrantes(disco TEXT); INSERT INTO sobrantes VALUES('vdi-resto.qcow2');
+             CREATE TABLE ajustes(clave TEXT, valor TEXT); INSERT INTO ajustes VALUES('copias','{}'),('otro','1');
+             CREATE TABLE registro(que TEXT);",
+        )
+        .unwrap();
+        drop(db);
+        let d = dir.join("copia-20260101-100000");
+        fs::create_dir_all(&d).unwrap();
+        let zst = |archivo: &str, bytes: &[u8]| {
+            let mut e = Escribe::nuevo(&d, archivo.to_owned()).unwrap();
+            e.write_all(bytes).unwrap();
+            serde_json::to_value(e.cerrar().unwrap()).unwrap()
+        };
+        let disco = |n: usize, volumen: &str, base: Value, bytes: &[u8]| {
+            let mut j = zst(&format!("disco-{n}.qcow2.zst"), bytes);
+            j["volumen"] = volumen.into();
+            j["nombre"] = format!("Disco {n}").into();
+            j["como"] = "escritorio".into();
+            j["capacidad"] = 4096.into();
+            j["base"] = base;
+            j["sello"] = "1/1".into();
+            j
+        };
+        let plantilla = "vdi-plantilla-a.qcow2";
+        let mut tar = entrada_tar(b'5', "fotos", 0o755, b"");
+        tar.extend(entrada_tar(b'0', "fotos/a.jpg", 0o644, b"foto"));
+        tar.extend(entrada_tar(b'0', "guion.sh", 0o500, b"sh"));
+        tar.extend([0; 1024]);
+        let discos = [
+            disco(
+                0,
+                "vdi-e1.qcow2",
+                base_del_hijo.into(),
+                &bloque_qcow2(104, format!("/p/{plantilla}").as_bytes(), 16, 0),
+            ),
+            disco(1, plantilla, Value::Null, b"plantilla"),
+            disco(2, "debian.qcow2", Value::Null, b"fabrica"),
+        ];
+        let mut m = serde_json::json!({
+            "formato": 1, "cuando": 1700000000.0, "quien": "admin", "prefijo": "vdi", "discos": discos,
+            "saltados": [], "escritorios": [], "base": zst("base.db.zst", &fs::read(&bd).unwrap()), "datos": zst("datos.tar.zst", &tar),
+        });
+        m["firma"] = formato::firma(&m).into();
+        fs::write(d.join("manifiesto.json"), formato::volcar(&m, false)).unwrap();
+        d
+    }
+
+    fn sale(copia: &Path, datos: &Path, motor: &Falso) -> Result<(), String> {
+        // Otra prueba que esté lanzando un programa hereda el cerrojo un instante.
+        for _ in 0..50 {
+            match restaurar(copia, datos, motor, |_| {}) {
+                Err(e) if e.to_string().contains("está en marcha") => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                r => return r.map(drop).map_err(|e| e.to_string()),
+            }
+        }
+        Err("El portal está en marcha".into())
+    }
+
+    #[test]
+    fn restaura_con_otro_prefijo_y_tras_un_corte() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (copia, datos) = (
+            copia_entera(tmp.path(), "vdi-plantilla-a.qcow2"),
+            tmp.path().join("datos"),
+        );
+        let motor = Falso::nuevo("otro");
+        motor.corta.set(1); // la plantilla llega; el escritorio, no
+        assert!(
+            sale(&copia, &datos, &motor)
+                .unwrap_err()
+                .contains("se va la luz")
+        );
+        assert!(!datos.join("portal.db").exists());
+        assert_eq!(
+            fs::read_to_string(datos.join(".restaurando.json")).unwrap(),
+            r#"["otro-e1.qcow2","otro-plantilla-a.qcow2"]"#
+        );
+        motor.corta.set(usize::MAX);
+        sale(&copia, &datos, &motor).unwrap();
+        assert!(!datos.join(".restaurando.json").exists());
+        assert_eq!(
+            motor.nombres(),
+            ["debian.qcow2", "otro-e1.qcow2", "otro-plantilla-a.qcow2"]
+        );
+        {
+            let discos = motor.discos.borrow();
+            assert!(
+                String::from_utf8_lossy(&discos["otro-e1.qcow2"].0)
+                    .contains("/p/otro-plantilla-a.qcow2")
+            );
+            assert!(!discos["otro-e1.qcow2"].1 && discos["otro-plantilla-a.qcow2"].1);
+        }
+        let db = Connection::open(datos.join("portal.db")).unwrap();
+        let (disco, uuid): (String, String) = db
+            .query_row(
+                "SELECT disco,uuid FROM escritorios JOIN discos ON nombre=disco",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(disco, "otro-e1.qcow2");
+        assert_ne!(uuid, "viejo");
+        // La plantilla no la nombra nadie en la base: se borrará sola cuando no haga falta. Las copias programadas no pasan al otro portal.
+        assert_eq!(
+            db.query_row("SELECT group_concat(disco) FROM sobrantes", [], |r| r
+                .get::<_, String>(0))
+                .unwrap(),
+            "otro-plantilla-a.qcow2"
+        );
+        assert_eq!(
+            db.query_row("SELECT group_concat(clave) FROM ajustes", [], |r| r
+                .get::<_, String>(0))
+                .unwrap(),
+            "otro"
+        );
+        drop(db);
+        let modo = |f: &str| fs::metadata(datos.join(f)).unwrap().permissions().mode() & 0o777;
+        assert_eq!(
+            (modo("portal.db"), modo("fotos/a.jpg"), modo("guion.sh")),
+            (0o600, 0o600, 0o700)
+        );
+        // Ya tiene cuentas: no se pisa.
+        let e = sale(&copia, &datos, &motor).unwrap_err();
+        assert!(e.contains("ya hay un portal con cuentas"), "{e}");
+    }
+
+    #[test]
+    fn restaurar_no_pisa_lo_que_no_entiende() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (copia, datos) = (
+            copia_entera(tmp.path(), "vdi-plantilla-a.qcow2"),
+            tmp.path().join("datos"),
+        );
+        fs::create_dir(&datos).unwrap();
+        let motor = Falso::nuevo("vdi");
+        let intacto = |motor: &Falso| motor.nombres() == ["debian.qcow2"];
+        // Una base que no se puede leer no es una base vacía.
+        fs::write(
+            datos.join("portal.db"),
+            b"esto no es una base de datos, pero puede ser lo unico que queda",
+        )
+        .unwrap();
+        assert!(
+            sale(&copia, &datos, &motor)
+                .unwrap_err()
+                .contains("No se puede saber")
+        );
+        assert!(
+            fs::read(datos.join("portal.db"))
+                .unwrap()
+                .starts_with(b"esto no es")
+                && intacto(&motor)
+        );
+        fs::remove_file(datos.join("portal.db")).unwrap();
+        // El portal en marcha tiene el cerrojo.
+        let llave = File::create(datos.join(".en-uso")).unwrap();
+        flock(&llave, FlockOperation::LockExclusive).unwrap();
+        assert!(
+            sale(&copia, &datos, &motor)
+                .unwrap_err()
+                .contains("está en marcha")
+        );
+        drop(llave);
+        // Lo que dejó a medias otro intento no se puede ignorar.
+        fs::write(datos.join(".restaurando.json"), "[\"vdi-").unwrap();
+        assert!(
+            sale(&copia, &datos, &motor)
+                .unwrap_err()
+                .contains("No se entiende")
+        );
+        fs::remove_file(datos.join(".restaurando.json")).unwrap();
+        // Un disco con ese nombre que ya estaba es de otro portal.
+        motor
+            .discos
+            .borrow_mut()
+            .insert("vdi-e1.qcow2".into(), (b"suyo".to_vec(), false));
+        assert!(
+            sale(&copia, &datos, &motor)
+                .unwrap_err()
+                .contains("ya tiene discos")
+        );
+        assert_eq!(
+            motor.discos.borrow_mut().remove("vdi-e1.qcow2").unwrap().0,
+            b"suyo"
+        );
+        // La plantilla de fábrica tiene que ser la misma.
+        motor
+            .discos
+            .borrow_mut()
+            .insert("debian.qcow2".into(), (b"otra".to_vec(), true));
+        assert!(
+            sale(&copia, &datos, &motor)
+                .unwrap_err()
+                .contains("no es el de la copia")
+        );
+        // Falta la base de un disco: se dice, sin caerse.
+        let motor = Falso::nuevo("vdi");
+        let otra = tempfile::tempdir().unwrap();
+        let coja = copia_entera(otra.path(), "vdi-plantilla-perdida.qcow2");
+        assert!(
+            sale(&coja, &datos, &motor)
+                .unwrap_err()
+                .contains("falta la base")
+        );
+        assert!(intacto(&motor) && !datos.join("portal.db").exists());
+    }
+
+    #[test]
+    fn datos_raros_en_el_tar() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sacar = |b: Vec<u8>| extraer_tar(&mut b.as_slice(), tmp.path()).is_ok();
+        assert!(sacar(entrada_tar(b'0', "bien", 0o600, b"x")));
+        for registro in ["3 ", "2 a\n", "0 a=b\n", "99 path=a\n"] {
+            assert!(
+                !sacar(entrada_tar(b'x', "pax", 0o600, registro.as_bytes())),
+                "{registro}"
+            );
+        }
+        assert!(!sacar(entrada_tar(b'0', "../fuera", 0o600, b"x")));
+        assert!(!sacar(entrada_tar(b'2', "enlace", 0o600, b"")));
+        let mut enorme = entrada_tar(b'L', "largo", 0o600, b"");
+        enorme[124..135].copy_from_slice(b"77777777777");
+        assert!(!sacar(enorme));
+        let mut corto = entrada_tar(b'0', "corto", 0o600, &[1; 600]);
+        corto.truncate(700);
+        assert!(!sacar(corto));
+    }
+}

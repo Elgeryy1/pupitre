@@ -15,7 +15,7 @@ use std::{
     },
     time::Instant,
 };
-mod formato;
+pub(crate) mod formato;
 mod hacer;
 mod recuperar;
 mod sitios;
@@ -28,7 +28,7 @@ const DESCONECTADA: &str = "La carpeta de copias no está conectada. Comprueba q
 
 /// `Problema` se enseña tal cual. Lo interno solo va al registro del servicio.
 #[derive(Debug)]
-enum Fallo {
+pub(crate) enum Fallo {
     Parada,
     Problema(StatusCode, String),
     Interno(Error),
@@ -264,6 +264,23 @@ impl Copias {
     }
     pub(super) fn trabajando(&self) -> bool {
         tomar(&self.trabajo).is_some()
+    }
+    /// Comprueba si la carpeta propia está conectada y si cae en el mismo disco que los escritorios.
+    pub(super) fn vigilar_carpeta(&self, aj: &Value) -> (bool, bool) {
+        let propia = aj["carpeta"].as_str().unwrap_or_default();
+        if !propia.is_empty() && self.carpeta(aj).is_err() {
+            return (true, false);
+        }
+        if aj["activa"] == true
+            && let Ok(c) = self.carpeta(aj)
+            && self
+                .plazo
+                .hacer(move || sitios::sitio(&c))
+                .is_ok_and(|(donde, _)| donde == "mismo")
+        {
+            return (false, true);
+        }
+        (false, false)
     }
     fn por_defecto(&self) -> PathBuf {
         if let Some(c) = std::env::var_os("VDI_COPIAS").filter(|c| !c.is_empty()) {
@@ -731,6 +748,9 @@ impl PortalSolo {
                 Some("Cambia los ajustes de las copias de seguridad".into()),
             ))
         })?;
+        if let Ok(mut e) = self.estado() {
+            e.cuidado.fondo.reiniciar_lentas();
+        }
         bien(StatusCode::OK)
     }
 

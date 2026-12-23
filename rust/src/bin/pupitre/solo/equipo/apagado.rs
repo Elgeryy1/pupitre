@@ -329,7 +329,7 @@ fn servidores(e: &mut Estado, ahora: f64) -> Result<(), Error> {
 }
 
 /// Discos, TPM y portadas que ya no son de nadie. Lo que siga en uso queda para otra vuelta.
-pub(super) fn limpiar(e: &mut Estado) -> Result<(), Error> {
+pub(in crate::solo) fn limpiar(e: &mut Estado) -> Result<(), Error> {
     let lista = |e: &Estado, sql: &str| -> Result<Vec<String>, Error> {
         Ok(e.bd
             .0
@@ -342,6 +342,9 @@ pub(super) fn limpiar(e: &mut Estado) -> Result<(), Error> {
         motor::REFERENCIAS
     );
     for v in lista(e, &sobra)? {
+        if e.en_obra.tiene(&v) {
+            continue; // se está copiando
+        }
         if e.motor.borrar_disco(&v).is_ok() {
             e.bd.0
                 .execute("DELETE FROM sobrantes WHERE volumen=?", [v])?;
@@ -358,7 +361,7 @@ pub(super) fn limpiar(e: &mut Estado) -> Result<(), Error> {
 
 impl Estado {
     /// La copia del motor solo sustituye al original si se confirma SQLite.
-    fn probar<T>(
+    pub(in crate::solo) fn probar<T>(
         &mut self,
         f: impl FnOnce(&rusqlite::Transaction<'_>, &mut dyn Motor) -> Result<T, Error>,
     ) -> Result<T, Error> {
