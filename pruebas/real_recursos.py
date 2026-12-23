@@ -221,7 +221,7 @@ def tresd(pw):
         p.goto(f"{URL}/consola?id={A}"); p.wait_for_selector("#pantalla canvas"); p.locator("#estado", has_text="Conectado").wait_for()
         vm(a, "DISPLAY=:0 XAUTHORITY=/home/alumno/.Xauthority setsid runuser -u alumno -- xfce4-terminal >/dev/null 2>&1 &"); p.wait_for_timeout(5000); p.screenshot(path=FOTOS / "3d-consola.png")
         an, al, dato = foto_vnc(a); ok("la pantalla por VNC no está en negro", len(set(dato[::4001])) > 5, f"{an}x{al}")
-        ok("avisa dentro de la pantalla", p.locator(".aviso-fin").is_visible(), p.locator(".aviso-fin").inner_text())
+        ok("avisa dentro de la pantalla", p.locator(".aviso-fin:visible").is_visible(), p.locator(".aviso-fin:visible").inner_text())
     i = next(x["id"] for x in bd("SELECT id FROM reservas WHERE recurso='grafica'")); doc.bien("DELETE", f"reservas/{i}")
     t = time.time(); e = esperar(A, "apagado", 200); ok("al terminar la reserva se para", "reserva" in e["aviso"], f"{time.time() - t:.0f} s: {e['aviso']}")
     for i in (A, B): doc.bien("POST", f"recursos/escritorio/{i}/usos", dict(usos=[]))

@@ -93,7 +93,7 @@ def espera_corte(f, s=12):
 
 def arrancar_portal():
     """La unidad de pruebas es de usar y tirar: al pararla se olvida, así que se vuelve a crear con el mismo entorno."""
-    subprocess.run(["systemd-run", "--user", "--quiet", "--unit=vdi-" + INST, "--collect", *ENTORNO, sys.executable.replace("venv-pruebas", "venv"), "-m", "vdi"], check=True)
+    subprocess.run(["systemd-run", "--user", "--quiet", "--unit=vdi-" + INST, "--collect", *ENTORNO, os.environ["VENV"] + "/bin/python" if "VENV" in os.environ else sys.executable.replace("venv-pruebas", "venv"), "-m", "vdi"], check=True)
 
 
 def prueba_consola(nav, a, i):
