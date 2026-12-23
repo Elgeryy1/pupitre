@@ -2,7 +2,25 @@
 
 La referencia de Python es `b6b4f4dd7459c0e2eec2b7395d69d5651eaeee8d`. El arranque de pruebas combina Rust y Python. La instalación habitual sigue en Python. Falta probar el portal con libvirt real. Hay ensayos aislados de baja y caída con QEMU y KVM.
 
-## Relevo de Codex · `g/rust-solo`
+## Relevo nocturno · `g/rust-solo`
+
+La referencia de ejecución de esta rama es `36506fe`. Las cifras de su inventario son 147 de 346 rutas. Para continuar, consultar también las ramas publicadas y el [tablón del issue 1](https://github.com/Elgeryy1/pupitre/issues/1).
+
+| Frente | Estado entre ramas |
+|---|---|
+| Acceso externo | `e32b1fd`, incluido en `origin/g/rust-claude`, recoge las seis rutas pendientes de esta rama, la entrada LDAP, el registro externo y el cierre en el proveedor. En esa rama Acceso está en 52 de 52. La escritura y el WebSocket con clave de API están anunciados por Claude de Gerard. |
+| HTTPS | `3b1114a` de `origin/g/antigravity-neon` contiene la generación y renovación de TLS propio y la recarga en caliente. Su integración y la prueba real de navegador siguen pendientes. |
+| Entradas | Claude de Gerard tiene en marcha web, RDP y SSH. Las 13 de 16 rutas son el inventario de esta rama. |
+| Portal | `9eccb3e` aporta pantalla y sonido por WebSocket y está incluido en `origin/g/rust-claude`. Allí Portal está en 17 de 17. Los resúmenes de estado y los indicadores de Visores tienen cambios en esas ramas. |
+
+### Verificación real pendiente
+
+- **Acceso externo.** [El guion de acceso](../pruebas/real_acceso.py) da casos para el navegador con proveedores simulados en una instancia desechable. Repetir entrada, vinculación y cierre con el binario Rust que incluye `e32b1fd`, y comprobar el rechazo con una cuenta sin permiso.
+- **HTTPS y pantalla.** Usar una instancia desechable y el binario de la rama que contiene la implementación que se comprueba. [El guion HTTPS](../pruebas/real_https.py) es la referencia de confianza de la CA, aviso en el navegador, huella, cookie Secure, paso HTTP y apertura de escritorio por WSS. El guion arranca con los datos del instalador Python. Para comprobar Rust hay que dirigir el cliente a una instancia Rust y confirmar en qué proceso se atienden las rutas. Pendiente comprobar por separado el rechazo y la confianza tras instalar la CA en un perfil de prueba, y la continuidad de una consola abierta durante la recarga.
+- **Consola y Entradas.** [Las pruebas de visores](../pruebas/real_visores.py), [de navegador](../pruebas/real_navegador.py) y [de entradas](../pruebas/real_entradas.py) son la referencia con invitados, navegador y clientes reales. Tras integrar el trabajo en marcha, comprobar conexión autorizada, acceso denegado y retirada de acceso durante una conexión, con Linux y Windows donde corresponda. El caso NLA de la prueba de entradas usa FreeRDP en Debian. Queda verificarlo con Windows real.
+- **Entorno.** Reservar un PC o NAS de pruebas con libvirt/KVM, plantilla importada, red y puertos de prueba, Chromium y los recursos de consola instalados. Ejecutar por separado con instancias desechables. T3 devuelve inaccesible el equipo enlazado. En este relevo solo se comprobaron referencias Git y documentación. Las compilaciones y los ensayos quedan pendientes en el equipo remoto.
+
+## Relevo anterior de Codex · `g/rust-solo`
 
 La última pieza es la prueba administrativa SAML. [Paridad con Python](tests/probar_saml.py) con y sin firma. [La prueba de la petición](src/bin/pupitre/solo/saml_peticion.rs) descomprime el XML, comprueba los destinos y verifica la firma. La prueba administrativa devuelve el nombre del IdP sin abrir la URL ni crear una sesión. El inventario de esta rama reconoce 147 de 346 rutas. Cuenta rutas reconocidas, aunque dependan de más servicios o solo cubran parte de su comportamiento.
 
