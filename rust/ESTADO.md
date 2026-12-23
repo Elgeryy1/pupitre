@@ -159,7 +159,7 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 | Motor de libvirt en el portal, segunda parte | Falta: ampliar y liberar discos, guardar plantillas, medios, copias de seguridad, comprobación automática, miniaturas, pantalla, canal del agente y entradas. Hasta entonces responden con un error y no tocan nada |
 | Cuidado de fondo, entregas completas y consola (`g/antigravity-neon`) | Se está revisando y uniendo |
 
-**Unida con las otras dos ramas.** Incluye `t/rust` hasta `f166eb3` y las prácticas, `g/rust-solo` hasta `36506fe` y los certificados de `g/antigravity-neon` (`3b1114a`). Con el examen y Moodle atiende 343 de 346 rutas. Última batería, en el PC de Thiago sobre `831b5a1`: 248 pasan, ninguna falla y 6 omitidas (4 de KVM, sin ejecutar).
+**Unida con las otras dos ramas.** Incluye `t/rust` hasta `f166eb3` y las prácticas, `g/rust-solo` hasta `36506fe` y los certificados de `g/antigravity-neon` (`3b1114a`). Con el examen y Moodle atiende 343 de 346 rutas. Última batería, en el PC de Thiago sobre `eb9f9e0`: 250 pasan, ninguna falla y 6 omitidas (4 de KVM, sin ejecutar).
 
 Al unir el asistente se ha corregido que una petición se saltara las reglas de exámenes y de despliegues ocultos o que no se pueden restaurar. Ahora coincide con Python, y las peticiones y permisos salen siempre en el mismo orden.
 
