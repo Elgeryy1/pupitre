@@ -27,6 +27,7 @@ mod encendido;
 mod entrada;
 mod equipo;
 mod escritorios;
+mod espacio;
 mod freno;
 mod grupos;
 mod horarios;
@@ -133,6 +134,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| plantillas::ruta(metodo, camino))
         .or_else(|| escritorios::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
+        .or_else(|| espacio::ruta(metodo, camino))
         .or_else(|| recursos::ruta(metodo, camino))
         .or_else(|| avisos::ruta(metodo, camino))
         .or_else(|| limites::ruta(metodo, camino))

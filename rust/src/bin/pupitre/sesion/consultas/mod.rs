@@ -7,6 +7,7 @@ mod clase;
 pub(crate) use clase::{gobierna, gobierna_como, horarios_de};
 mod cuotas;
 mod entregas;
+pub(crate) use entregas::ve as ve_entrega;
 mod historial;
 mod personas;
 pub(crate) use cuotas::{leer as cuota_guardada, mia as cuota_personal, uso as uso_cuota};

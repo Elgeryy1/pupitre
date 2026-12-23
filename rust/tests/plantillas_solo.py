@@ -1,4 +1,4 @@
-"""Versiones, copias y conversión de plantillas frente a Python."""
+"""Versiones, copias y conversión de plantillas frente a Python, y el espacio que ocupa cada cosa."""
 import asyncio
 from contextlib import asynccontextmanager, closing
 import json
@@ -315,8 +315,8 @@ async def fallo(cliente):
         plantilla(a,"nueva",3,"vdi-nueva")
     async with portales(nueva,Motor(DISCOS)) as (_,_,datos,sesiones):
         ruta=datos/"portal.db"
-        async def pedir(base,r,d):
-            async with cliente.post(base+"/api/"+r,headers={"Origin":base,"Cookie":"vdi_sesion="+sesiones["docente"]},json=d) as x:
+        async def pedir(base,r,d,rol="docente"):
+            async with cliente.post(base+"/api/"+r,headers={"Origin":base,"Cookie":"vdi_sesion="+sesiones[rol]},json=d) as x:
                 return x.status
         async with rust(datos):
             pass
@@ -326,6 +326,7 @@ async def fallo(cliente):
         async with rust(datos) as base:
             for r,d,_ in casos:
                 assert await pedir(base,r,d)==500,r
+            assert await pedir(base,"almacenaje/huerfanos",dict(volumenes=[]),"admin")==500
         assert todo(ruta)==antes
         with closing(sqlite3.connect(ruta)) as db:
             db.executescript("DROP TRIGGER rechazo")
@@ -377,9 +378,59 @@ async def caida(cliente):
             b.a.db.close()
 
 
+async def espacio(cliente):
+    """Rust no mide discos en la simulación: se comparan las listas, las capacidades y los permisos."""
+    def cosas(a):
+        inicio(a)
+        a.hacer("UPDATE escritorios SET disco2='vdi-e2',disco2_gb=30 WHERE id='e'")
+        for n in ("p1","p2"):
+            a.hacer("INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo,disco) VALUES(?,'e',?,?,1,'manual',20)",n,n,"vdi-"+n)
+        a.hacer("INSERT INTO sobrantes VALUES('vdi-vieja'),('vdi-win')")
+        for q,autor,tipo,valor,cat in (("q1",3,"grupo","general/A","general"),("q2",2,"grupo","","general"),("q3",7,"grupo","otra/B","otra"),("q4",3,"despliegue","d1","general"),("q5",3,"moodle","x","general")):
+            a.hacer("INSERT INTO maquinas_pedidas(id,titulo,autor,tipo,valor,para,categoria,creado) VALUES(?,?,?,?,?,'Alguien',?,1)",q,"Entrega "+q,autor,tipo,valor,cat)
+            for persona,borrada in ((4,None),(5,9)):
+                x=f"{q}-{persona}"
+                a.hacer("INSERT INTO maquinas_entregadas(id,pedida,persona,nombre,usuario,grupo,escritorio,escritorio_nombre,disco,disco2,equipo,por,solicitada,congelada,viva,huella,huellas,bytes,borrada) "
+                        "VALUES(?,?,?,'Nombre','u','A','e','e',?,?,'{}','persona',1,1,0,'','{}',5,?)",x,q,persona,"vdi-x"+x,"vdi-y"+x,borrada)
+    entregados=[f"vdi-{l}q{n}-4" for l in "xy" for n in range(1,6)]
+    motor=Motor([n for n in DISCOS if n!="vdi-obra"]+["vdi-e2","vdi-p1","vdi-p2","vdi-vieja",*entregados])
+    async with portales(cosas,motor) as (a,original,datos,sesiones):
+        async with rust(datos) as base:
+            p=Par(cliente,a,original,base,sesiones)
+            usados=["vdi-e","vdi-e2","vdi-g","vdi-t","vdi-tirada","vdi-p1","vdi-vieja","vdi-xq1-4","vdi-win",web.BASE,"otro","../x",""]
+            for rol in ("alumno","docente","gestor"):
+                await p(rol,"GET","almacenaje/huerfanos",cod=403)
+                await p(rol,"POST","almacenaje/huerfanos",dict(volumenes=usados),403)
+            await p("alumno","GET","almacenaje",cod=403)
+            largos={}
+            for rol in ("docente","gestor","admin"):
+                vistas=[]
+                for url in p.urls:
+                    async with cliente.get(url+"/api/almacenaje",headers={"Cookie":"vdi_sesion="+sesiones[rol]}) as r:
+                        vistas.append((r.status,r.headers["Content-Type"],r.headers["Cache-Control"],await r.json()))
+                assert vistas[0][3].pop("disco")=={"total":10**12,"libre":10**11} and vistas[1][3].pop("disco")=={"total":0,"libre":0}
+                assert vistas[0]==vistas[1] and vistas[0][0]==200,(rol,vistas)
+                largos[rol]=[len(vistas[0][3][k]) for k in ("escritorios","plantillas","entregas")]
+            assert set(vistas[0][3])=={"escritorios","plantillas","entregas","versiones","pupitre"}
+            e=next(x for x in vistas[0][3]["escritorios"] if x["id"]=="e")
+            assert e["puntos"]==2 and e["capacidad"]==20<<30
+            assert any(x["comparte"] for x in vistas[0][3]["plantillas"]) and any(x["papelera"] for x in vistas[0][3]["escritorios"])
+            assert largos["docente"]!=largos["gestor"]!=largos["admin"],largos
+            assert (await p("admin","GET","almacenaje/huerfanos"))[1]==[]
+            for v in (None,5,"vdi-e",{},{"a":1},[1],["vdi-e",None],[["vdi-e"]],[True]):
+                await p("admin","POST","almacenaje/huerfanos",dict(volumenes=v),400)
+            await p("admin","POST","almacenaje/huerfanos",{},400)
+            antes=set(motor.discos)
+            for v in ([],usados+usados):                  # nada de lo que se usa se puede borrar, aunque se pida
+                assert (await p("admin","POST","almacenaje/huerfanos",dict(volumenes=v)))[1]==dict(hechos=0,quedan=[])
+            assert motor.discos==antes
+        p.motor=motor
+        p.tablas(datos,ESCRITORIOS,PLANTILLAS,*OTRAS,"SELECT volumen FROM puntos","SELECT disco,disco2,borrada FROM maquinas_entregadas","SELECT volumen FROM sobrantes")
+
+
 async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
-        await asyncio.gather(versiones(cliente),cuotas(cliente),fallo(cliente),caida(cliente))
+        await asyncio.gather(versiones(cliente),cuotas(cliente),fallo(cliente),caida(cliente),espacio(cliente))
 
 
 if __name__=="__main__":

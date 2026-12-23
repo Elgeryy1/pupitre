@@ -25,7 +25,17 @@ pub struct Medida {
     pub ocupado: i64,
 }
 
+pub struct Disco {
+    pub medida: Medida,
+    pub base: Option<String>,
+    pub en_uso: bool,
+}
+
 pub trait Motor {
+    /// Todos los discos del almacén, sean o no del portal.
+    fn inventario(&self) -> Result<BTreeMap<String, Disco>, Error>;
+    /// Bytes del almacén: total y libre.
+    fn espacio(&self) -> Result<(i64, i64), Error>;
     fn medida(&self, nombre: &str) -> Result<Medida, Error>;
     fn ampliar(&mut self, nombre: &str, gib: i64) -> Result<(), Error>;
     fn liberar(&mut self, uuid: &str) -> Result<bool, Error>;
@@ -116,6 +126,23 @@ impl Simulado {
     }
 }
 impl Motor for Simulado {
+    fn inventario(&self) -> Result<BTreeMap<String, Disco>, Error> {
+        self.bases
+            .iter()
+            .map(|(n, base)| {
+                let disco = Disco {
+                    medida: self.medida(n)?,
+                    base: (!base.is_empty()).then(|| base.clone()),
+                    en_uso: self.vivos.values().any(|v| v == n),
+                };
+                Ok((n.clone(), disco))
+            })
+            .collect()
+    }
+    // La simulación no tiene disco que medir.
+    fn espacio(&self) -> Result<(i64, i64), Error> {
+        Ok((0, 0))
+    }
     fn medida(&self, nombre: &str) -> Result<Medida, Error> {
         if !self.existe_disco(nombre) {
             return Err("Falta el disco.".into());
