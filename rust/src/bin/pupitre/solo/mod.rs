@@ -12,6 +12,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 mod acceso;
+mod aula;
+mod avisos;
 mod bajas;
 mod bloque;
 mod claves;
@@ -24,17 +26,24 @@ mod encendido;
 mod entrada;
 mod equipo;
 mod escritorios;
-mod festivos;
 mod freno;
 mod grupos;
+mod horarios;
 mod importar;
+mod inscripciones;
+mod limites;
+mod manual;
 pub mod motor;
+mod mudanzas;
 mod papelera;
 mod personas;
 mod plantillas;
+mod recursos;
+mod redes;
 mod reservas;
 mod retirar_categoria;
 mod suplencias;
+mod tareas;
 mod temporales;
 mod uso;
 use motor::{Motor, Simulado};
@@ -42,6 +51,7 @@ use motor::{Motor, Simulado};
 struct Estado {
     bd: Escritor,
     motor: Simulado,
+    insistir: pupitre::horarios::Insistir,
     freno: freno::Freno,
     instalacion: Option<entrada::Instalacion>,
 }
@@ -114,13 +124,22 @@ impl Ruta {
 }
 
 fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
-    festivos::ruta(metodo, camino)
+    horarios::ruta(metodo, camino)
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))
         .or_else(|| plantillas::ruta(metodo, camino))
         .or_else(|| escritorios::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
+        .or_else(|| recursos::ruta(metodo, camino))
+        .or_else(|| avisos::ruta(metodo, camino))
+        .or_else(|| limites::ruta(metodo, camino))
+        .or_else(|| redes::ruta(metodo, camino))
+        .or_else(|| inscripciones::ruta(metodo, camino))
+        .or_else(|| mudanzas::ruta(metodo, camino))
+        .or_else(|| manual::ruta(metodo, camino))
+        .or_else(|| aula::ruta(metodo, camino))
+        .or_else(|| tareas::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -235,6 +254,8 @@ impl PortalSolo {
                 "examen_videos",
                 "examen_marcas",
                 "recados",
+                "recursos",
+                "reglas",
                 "escritorios",
                 "codocentes",
                 "tareas",
@@ -300,6 +321,7 @@ impl PortalSolo {
             estado: Mutex::new(Estado {
                 bd,
                 motor,
+                insistir: Default::default(),
                 instalacion,
                 freno: Default::default(),
             }),

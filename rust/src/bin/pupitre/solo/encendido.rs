@@ -58,6 +58,34 @@ fn libre() -> Result<i64, Error> {
     Ok(kib.parse::<i64>()? / 1024)
 }
 
+/// Por qué no se inicia nada de esa cuenta mientras dura el mantenimiento.
+pub(super) fn mantenimiento(bd: &Connection, dueno: i64) -> Result<Option<String>, Error> {
+    let m = sesion::ajuste(bd, "mantenimiento")?;
+    if m["global"] == true {
+        return Ok(Some(
+            "Pupitre está en mantenimiento: ahora no se pueden iniciar escritorios.".into(),
+        ));
+    }
+    let (rol, categoria): (String, String) = bd.query_row(
+        "SELECT rol,categoria FROM personas WHERE id=?",
+        [dueno],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let parada = m["categorias"]
+        .as_array()
+        .is_some_and(|l| l.iter().any(|c| *c == *categoria));
+    Ok((rol != "admin" && parada).then(|| {
+        "Su categoría está en mantenimiento: ahora no se pueden iniciar sus escritorios.".into()
+    }))
+}
+
+/// MiB que se reparten entre todos los escritorios.
+pub(super) fn memoria() -> Result<i64, Error> {
+    Ok(std::env::var("VDI_RAM_MAX")
+        .unwrap_or_else(|_| "16384".into())
+        .parse()?)
+}
+
 pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Error> {
     let bd = c.bd;
     let (p,nombre,grupo,activa,cpu,ram)=bd.query_row("SELECT p.id,p.categoria,p.rol,p.nombre,p.grupo,p.activa,e.cpu,e.ram FROM personas p JOIN escritorios e ON e.dueno=p.id WHERE e.id=?",[id],|r|{
@@ -68,9 +96,7 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Err
         categoria: p.1,
         rol: serde_json::from_value(json!(p.2))?,
     };
-    let max = std::env::var("VDI_RAM_MAX")
-        .unwrap_or_else(|_| "16384".into())
-        .parse::<i64>()?;
+    let max = memoria()?;
     let (usada,pendiente):(i64,i64)=bd.query_row("SELECT coalesce(sum(ram),0),coalesce(sum(ram) FILTER(WHERE estado='arrancando'),0) FROM escritorios WHERE estado IN ('arrancando','listo','apagando','guardando')",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
     if usada + ram > max {
         return Ok(Some(String::from(

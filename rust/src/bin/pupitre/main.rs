@@ -130,6 +130,7 @@ async fn main() -> Result<(), Error> {
     }
     if let Modo::Solo(solo) = &modo {
         solo.vigilar_bajas();
+        solo.vigilar_reloj();
     }
     let portal = Arc::new(Portal { web, modo });
     println!("Pupitre en http://{}", servidor.local_addr()?);

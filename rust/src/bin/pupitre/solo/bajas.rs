@@ -28,6 +28,7 @@ impl PortalSolo {
                     }
                     discos::reintentar(bd,motor,ahora)?;
                     discos::revisar(bd,motor,ahora)?;
+                    bd.a_la_vez(|bd|horarios::limpiar(bd,ahora))?;
                     Ok(repetir)
                 }).await;
                 esperando = matches!(resultado, Ok(Ok(true)));

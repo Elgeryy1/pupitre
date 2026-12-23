@@ -359,8 +359,20 @@ pub(super) fn avisar(
     motivo: &str,
     ahora: f64,
 ) -> Result<(), Error> {
-    let mut s=bd.prepare("SELECT persona,titulo,inicio,COUNT(*) OVER(PARTITION BY serie),serie FROM reservas WHERE fin>? AND ambito=? AND objeto=? ORDER BY inicio,id")?;
-    let mut filas = s.query(params![ahora, ambito, clave])?;
+    avisar_de(bd, "ambito=? AND objeto=?", [ambito, clave], motivo, ahora)
+}
+
+/// `donde` solo procede del código. Se avisa una vez por serie.
+pub(super) fn avisar_de(
+    bd: &Connection,
+    donde: &'static str,
+    args: impl rusqlite::Params,
+    motivo: &str,
+    ahora: f64,
+) -> Result<(), Error> {
+    // El instante es un número calculado aquí.
+    let mut s=bd.prepare(&format!("SELECT persona,titulo,inicio,COUNT(*) OVER(PARTITION BY serie),serie FROM reservas WHERE {donde} AND fin>{ahora:?} ORDER BY inicio,id"))?;
+    let mut filas = s.query(args)?;
     let mut vistas = std::collections::HashSet::new();
     while let Some(r) = filas.next()? {
         if !vistas.insert(r.get::<_, String>(4)?) {

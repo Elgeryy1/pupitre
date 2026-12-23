@@ -1,0 +1,231 @@
+//! Horarios de encendido y parada, y final de lo que se queda sin reserva.
+use super::*;
+use chrono::Local;
+use escritorios::ordenar;
+use pupitre::horarios::{Error as Fallo, Horarios, Orden, Servicio};
+use sesion::consultas::horarios_de;
+
+pub(super) fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
+    let numero = |s: &str| (1..=12).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
+    Some(match (metodo, camino) {
+        (&Method::POST, ["festivos"]) => Ruta::nueva(Rol::Admin, |c| resolver(festivos(c))),
+        (&Method::POST, ["horarios"]) => Ruta::nueva(Rol::Docente, |c| resolver(poner(c))),
+        (&Method::POST, ["horarios", n]) if numero(n) => {
+            Ruta::nueva(Rol::Docente, |c| resolver(poner(c)))
+        }
+        (&Method::DELETE, ["horarios", n]) if numero(n) => {
+            Ruta::nueva(Rol::Docente, |c| resolver(borrar(c)))
+        }
+        (&Method::POST, ["horarios", n, "saltar"]) if numero(n) => {
+            Ruta::nueva(Rol::Docente, |c| resolver(saltar(c)))
+        }
+        (&Method::POST, ["horarios", n, "dueno"]) if numero(n) => {
+            Ruta::nueva(Rol::Gestor, |c| resolver(pasar_a(c)))
+        }
+        _ => return None,
+    })
+}
+
+fn resolver(r: Result<Cambio, Fallo>) -> Result<Cambio, Error> {
+    match r {
+        Ok(c) => Ok(c),
+        Err(Fallo::Problema(m, codigo)) => Ok(Cambio::fallo(StatusCode::from_u16(codigo)?, &m)),
+        Err(Fallo::Base(e)) => Err(e.into()),
+        Err(Fallo::Datos(e)) => Err(e.into()),
+    }
+}
+/// Solo faltaría si la ruta no lo lleva. Ningún horario tiene el cero.
+fn numero(c: &Contexto<'_>) -> i64 {
+    c.camino.get(1).and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+fn festivos(c: &mut Contexto<'_>) -> Result<Cambio, Fallo> {
+    Horarios::nuevo(c.bd).poner_festivos(&c.datos["fechas"])?;
+    Ok(Cambio::bien("Cambia los días sin horarios"))
+}
+
+fn poner(c: &mut Contexto<'_>) -> Result<Cambio, Fallo> {
+    let id = (c.camino.len() > 1).then(|| numero(c));
+    horarios_de(c.bd).poner(c.persona, c.datos, id, Local::now().naive_local())?;
+    let nombre = c.datos["nombre"].as_str().unwrap_or_default();
+    Ok(Cambio::bien(&format!("Guarda el horario «{nombre}»")))
+}
+
+fn borrar(c: &mut Contexto<'_>) -> Result<Cambio, Fallo> {
+    let x = horarios_de(c.bd).ver(c.persona, numero(c))?;
+    c.bd.execute("DELETE FROM horarios WHERE id=?", [x.id])?;
+    Ok(Cambio::bien(&format!("Elimina el horario «{}»", x.nombre)))
+}
+
+fn saltar(c: &mut Contexto<'_>) -> Result<Cambio, Fallo> {
+    let x = horarios_de(c.bd).ver(c.persona, numero(c))?;
+    let (dia, texto) = if c.datos["saltar"] == false {
+        (String::new(), "hoy sí")
+    } else {
+        (Local::now().date_naive().to_string(), "hoy no")
+    };
+    c.bd.execute(
+        "UPDATE horarios SET saltar=? WHERE id=?",
+        params![dia, x.id],
+    )?;
+    Ok(Cambio::bien(&format!("Horario «{}»: {texto}", x.nombre)))
+}
+
+fn pasar_a(c: &mut Contexto<'_>) -> Result<Cambio, Fallo> {
+    let h = horarios_de(c.bd);
+    let x = h.ver(c.persona, numero(c))?;
+    let (q, _) = h.pasar_a(c.persona, x.id, &c.datos["persona"])?;
+    let usuario: String =
+        c.bd.query_row("SELECT usuario FROM personas WHERE id=?", [q.id], |r| {
+            r.get(0)
+        })?;
+    Ok(Cambio::bien(&format!(
+        "Pasa el horario «{}» a {usuario}",
+        x.nombre
+    )))
+}
+
+/// El portal actúa por su cuenta: los límites son los del dueño del escritorio.
+struct Reloj<'a> {
+    bd: &'a rusqlite::Transaction<'a>,
+    motor: &'a mut dyn Motor,
+    ahora: f64,
+}
+impl Reloj<'_> {
+    fn hacer(&mut self, id: &str, orden: Orden) -> Result<Option<String>, Error> {
+        let (estado, dueno): (String, i64) = self.bd.query_row(
+            "SELECT estado,dueno FROM escritorios WHERE id=?",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if orden == Orden::Encender
+            && let Some(m) = encendido::mantenimiento(self.bd, dueno)?
+        {
+            return Ok(Some(m));
+        }
+        let portal = Persona {
+            id: 0,
+            rol: Rol::Admin,
+            categoria: String::new(),
+        };
+        let mut c = Contexto {
+            bd: self.bd,
+            persona: &portal,
+            datos: &Value::Null,
+            uri: &hyper::Uri::default(),
+            camino: &["escritorios", id],
+            ahora: self.ahora,
+            huella: "",
+            ip: std::net::Ipv4Addr::LOCALHOST.into(),
+            motor: &mut *self.motor,
+            temporales: &[],
+        };
+        if orden == Orden::Encender {
+            return encendido::iniciar(&mut c, id);
+        }
+        ordenar(&mut c, "apagar", &estado, "", "")?;
+        Ok(None)
+    }
+
+    fn parar(&mut self, id: &str, motivo: &str) -> Result<(), Error> {
+        if self.sin_paradas(id).is_none() {
+            self.hacer(id, Orden::Apagar)?;
+            self.bd.execute(
+                "UPDATE escritorios SET aviso=? WHERE id=? AND estado IN('apagado','error')",
+                [motivo, id],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Para lo que se ha quedado sin reserva o estorba a una clase que la tiene.
+    fn terminar(&mut self) -> Result<(), Error> {
+        for (id, nombre) in reservas::vencidos(self.bd, self.ahora)? {
+            self.parar(&id, &format!("Ha terminado la reserva de «{nombre}»."))?;
+        }
+        for id in reservas::estorban(self.bd, self.ahora, |id| self.sin_paradas(id).is_some())? {
+            self.parar(
+                &id,
+                "Se ha parado para dejar memoria a una clase con reserva.",
+            )?;
+        }
+        Ok(())
+    }
+}
+impl Servicio for Reloj<'_> {
+    // Aquí cada orden termina antes de empezar la siguiente. Lo que está a medias lo dice su estado.
+    fn ocupado(&self, _: &str) -> bool {
+        false
+    }
+    fn sin_paradas(&self, id: &str) -> Option<String> {
+        use rusqlite::OptionalExtension;
+        self.bd
+            .query_row(
+                "SELECT x.titulo FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.escritorio=? AND u.fase<>'hecho'",
+                [id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            // Si no se puede saber, no se para.
+            .unwrap_or_else(|_| Some(String::new()))
+            .map(|t| format!("Está en el examen «{t}»."))
+    }
+    fn ejecutar(&mut self, id: &str, orden: Orden) -> Result<(), String> {
+        match self.hacer(id, orden) {
+            Ok(None) => Ok(()),
+            Ok(Some(m)) => Err(m),
+            Err(_) => Err("No se ha podido completar la operación.".into()),
+        }
+    }
+}
+
+fn turno(estado: &mut Estado) -> Result<(), Error> {
+    let Estado {
+        bd,
+        motor,
+        insistir,
+        ..
+    } = estado;
+    let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
+    // Las copias solo sustituyen a los originales si se confirma SQLite.
+    let mut copia = motor.clone();
+    let pendientes = bd.a_la_vez(|bd| {
+        let mut s = Reloj {
+            bd,
+            motor: &mut copia,
+            ahora,
+        };
+        let mut h = horarios_de(bd);
+        h.insistir = insistir.clone();
+        h.pasar(&mut s, Local::now().naive_local())
+            .map_err(|_| "No se han podido aplicar los horarios.")?;
+        s.terminar()?;
+        Ok(h.insistir)
+    })?;
+    *motor = copia;
+    *insistir = pendientes;
+    Ok(())
+}
+
+pub(super) fn limpiar(bd: &Connection, ahora: f64) -> Result<(), Error> {
+    recursos::limpiar(bd, ahora)?;
+    Horarios::nuevo(bd)
+        .limpiar()
+        .map_err(|_| "No se han podido limpiar los horarios.".into())
+}
+
+impl PortalSolo {
+    pub(crate) fn vigilar_reloj(self: &Arc<Self>) {
+        let portal = Arc::downgrade(self);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                let Some(p) = portal.upgrade() else { break };
+                let hecho = tokio::task::spawn_blocking(move || turno(&mut *p.estado()?)).await;
+                if !matches!(hecho, Ok(Ok(()))) {
+                    eprintln!("No se han podido revisar los horarios y las reservas.");
+                }
+            }
+        });
+    }
+}

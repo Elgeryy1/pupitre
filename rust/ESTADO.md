@@ -69,6 +69,24 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Pendiente de prueba real.** El portal experimental usa el motor simulado en bucle local. La instalación habitual sigue en Python. Falta integrar libvirt y un invitado con agente para liberar espacio de verdad. El adaptador KVM devuelve que el invitado no ha respondido. Trabajar solo con copias marcadas por las pruebas. Restaurar sustituye el disco de la copia y las bajas pueden retirar sus datos.
 
+### Rama `g/rust-claude`
+
+Trabajo de Claude en paralelo con `g/rust-solo`, desde `78e183f`. Las cuentas de rutas del resto del documento son de `g/rust-solo`. Aquí se suman las de esta tabla.
+
+| Pieza | Rutas nuevas | Pruebas frente a Python | Qué falta |
+|---|---:|---|---|
+| [Recursos, reglas, reservas y recados](tests/recursos.py) | 11 | Permisos por rol, valores no válidos, herencia de reglas, antelación, máximos, series semanales, los dos cambios de hora, sustitución por prioridad y avisos. Una tanda de 800 peticiones aleatorias con las tablas comparadas al final. Reversión si falla el registro y limpieza periódica | Redes y la ficha del escritorio |
+| [Horarios y fin de las reservas](tests/horarios_solo.py) | 5 | Guardar, borrar, saltar y cambiar de responsable con los cuatro roles. Iniciar y parar a su hora, avisos previos, fin de la reserva con su margen y hacer sitio a una clase. En un examen no se para nada. Si falla el registro, el horario no se da por hecho y se repite al reiniciar | Prueba real. Los avisos de fin de `GET /api/estado` y no parar a quien está mirando la pantalla, porque en `solo` aún no hay consolas |
+| [Avisos y límites de velocidad](tests/avisos.py) | 5 | Publicar, cambiar, eliminar y marcar como visto con los cuatro roles, destinos, enlaces, fechas y textos no válidos, 250 peticiones con varios datos mal a la vez y las tablas comparadas al final. Límites generales y por categoría, también tras reiniciar. Reversión si falla el registro | Enseñar los avisos en `GET /api/estado`. Aplicar los límites a las máquinas en marcha, que necesita libvirt |
+
+En `solo`, la limpieza de reservas y recados caducados va con la revisión de bajas, cada 30 segundos. Los horarios y el fin de las reservas se miran cada 5 segundos en `solo/horarios.rs`, que incluye también los festivos.
+
+**Diferencias con Python en esta rama**
+
+- Si falla el reparto al crear un recurso o una regla, no se crea nada. Python lo deja creado sin compartir.
+- Una reserva en el año 1 devuelve 400. Python devuelve 500.
+- Al acercarse una reserva de clase, Rust para lo que estorba. Python lo intenta, pero toma la hora antes de calcular a quién parar y con el reloj real no para nada. Con el reloj congelado hacen lo mismo. Falta decidir si se corrige en Python.
+
 ### Contexto del proyecto
 
 **Alcance.** Las 17 entradas del [apartado 2](../docs/ideas.md#2-lo-que-ya-está-escrito) son la referencia funcional de la reescritura. Incluye la parte de servidor de prácticas y entregas, Moodle, asistente, aula, despliegues, tareas, asistencia, redes, reservas, horarios, almacenaje, examen, Windows, entradas, ayuda, mantenimiento y cuentas. Hay que conservar también las correcciones y la recuperación tras cortes. La web sigue en JavaScript y el tema y el complemento de Moodle se prueban contra el nuevo servidor. Queda la prueba de caída con un sistema invitado y libvirt. El inventario HTTP no mide los trabajos de fondo, los protocolos ni las pruebas reales.

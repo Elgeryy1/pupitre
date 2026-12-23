@@ -5,6 +5,7 @@ mod acceso;
 pub(crate) use acceso::entrada;
 mod clase;
 pub(crate) use clase::gobierna;
+pub(crate) use clase::horarios_de;
 mod cuotas;
 mod entregas;
 pub(crate) use entregas::ve as ve_entrega;

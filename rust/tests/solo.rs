@@ -102,3 +102,18 @@ fn discos_y_puntos() -> std::io::Result<()> {
 fn crear_escritorios() -> std::io::Result<()> {
     probar("tests/crear.py")
 }
+
+#[test]
+fn recursos_y_reservas() -> std::io::Result<()> {
+    probar("tests/recursos.py")
+}
+
+#[test]
+fn horarios_y_fin_de_reservas() -> std::io::Result<()> {
+    probar("tests/horarios_solo.py")
+}
+
+#[test]
+fn avisos_y_limites() -> std::io::Result<()> {
+    probar("tests/avisos.py")
+}

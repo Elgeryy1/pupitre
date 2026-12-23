@@ -5,7 +5,11 @@ use chrono::{Datelike, Local, TimeZone};
 use pupitre::permisos::grupos_de;
 use std::collections::BTreeSet;
 
-struct Reserva {
+/// La memoria de una clase se aparta un poco antes, para que pueda ir arrancando.
+const MARGEN: f64 = 900.;
+const GRACIA: f64 = 90.;
+
+pub(super) struct Reserva {
     persona: i64,
     grupo: bool,
     objeto: String,
@@ -48,7 +52,7 @@ pub(super) fn dia_hora(t: f64) -> Result<String, Error> {
     ))
 }
 
-fn repartir(
+pub(super) fn repartir(
     bd: &Connection,
     recurso: &str,
     id: &str,
@@ -87,6 +91,23 @@ fn repartir(
     Ok(total)
 }
 
+fn leer(bd: &Connection, recurso: &str, t: f64, tope: f64) -> rusqlite::Result<Vec<Reserva>> {
+    bd.prepare("SELECT persona,ambito='grupo',objeto,inicio,fin,unidades FROM reservas WHERE recurso=? AND fin>? AND inicio<? ORDER BY inicio,id")?
+        .query_map(params![recurso,t,tope],|r|Ok(Reserva{persona:r.get(0)?,grupo:r.get(1)?,objeto:r.get(2)?,inicio:r.get(3)?,fin:r.get(4)?,queda:r.get(5)?}))?
+        .collect()
+}
+
+/// Hasta cuándo está cubierto el uso si se suman las reservas seguidas. Cero si no lo está.
+fn seguido(reservas: &[Reserva], t: f64, cubre: impl Fn(&Reserva) -> bool) -> f64 {
+    let mut fin: f64 = 0.;
+    for x in reservas {
+        if x.inicio < t + 2. * 86400. && x.inicio <= fin.max(t) + 60. && cubre(x) {
+            fin = fin.max(x.fin)
+        }
+    }
+    fin
+}
+
 pub(super) fn permitir(
     c: &Contexto<'_>,
     id: &str,
@@ -110,13 +131,11 @@ pub(super) fn permitir(
         }
         let memoria = recurso == "memoria";
         let (gasto, capacidad, margen) = if memoria {
-            (ram, max, 900.)
+            (ram, max, MARGEN)
         } else {
             (1, r.get::<_, i64>(4)?, 0.)
         };
-        let mut reservas=bd.prepare("SELECT persona,ambito='grupo',objeto,inicio,fin,unidades FROM reservas WHERE recurso=? AND fin>? AND inicio<? ORDER BY inicio,id")?
-            .query_map(params![recurso,t,t+366.*86400.],|r|Ok(Reserva{persona:r.get(0)?,grupo:r.get(1)?,objeto:r.get(2)?,inicio:r.get(3)?,fin:r.get(4)?,queda:r.get(5)?}))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut reservas = leer(bd, &recurso, t, t + 366. * 86400.)?;
         let cubre = |x: &Reserva| x.cubre(id, dueno, &grupos);
         let mut activas = reservas
             .iter_mut()
@@ -129,13 +148,7 @@ pub(super) fn permitir(
             .find(|x| x.queda >= gasto && cubre(x))
             .map(|x| x.fin);
         let hasta = if let Some(fin) = mia {
-            let mut seguido: f64 = 0.;
-            for x in &reservas {
-                if x.inicio < t + 2. * 86400. && x.inicio <= seguido.max(t) + 60. && cubre(x) {
-                    seguido = seguido.max(x.fin)
-                }
-            }
-            seguido.max(fin)
+            seguido(&reservas, t, cubre).max(fin)
         } else {
             if r.get::<_, bool>(3)?
                 && !bd
@@ -179,4 +192,82 @@ pub(super) fn permitir(
         )?;
     }
     Ok(None)
+}
+
+/// Actualiza el plazo de lo que se inició con reserva y devuelve lo que ya no la tiene.
+pub(super) fn vencidos(bd: &Connection, t: f64) -> Result<Vec<(String, String)>, Error> {
+    let mut consulta = bd.prepare(
+        "SELECT u.recurso,u.hasta,r.nombre,e.id,e.dueno FROM usa u JOIN recursos r ON r.id=u.recurso
+        JOIN escritorios e ON e.id=u.escritorio WHERE u.hasta>0 AND r.obligatoria=1 AND e.estado IN('arrancando','listo')",
+    )?;
+    let filas = consulta
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, f64>(1)?,
+                r.get(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, i64>(4)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut res = vec![];
+    for (recurso, hasta, nombre, id, dueno) in filas {
+        let grupos = grupos_de(bd, dueno)?;
+        let reservas = leer(bd, &recurso, t, t + 2. * 86400.)?;
+        let fin = seguido(&reservas, t, |x| x.cubre(&id, dueno, &grupos));
+        // La han alargado o la han anulado.
+        if fin > 0. && fin != hasta || fin == 0. && hasta > t {
+            bd.execute(
+                "UPDATE usa SET hasta=? WHERE escritorio=? AND recurso=?",
+                params![if fin > 0. { fin } else { t }, id, recurso],
+            )?;
+        } else if fin == 0. && t > hasta + GRACIA {
+            res.push((id, nombre));
+        }
+    }
+    Ok(res)
+}
+
+/// Lo que hay que parar ya para que quepa una clase que ha pedido sitio.
+pub(super) fn estorban(
+    bd: &Connection,
+    t: f64,
+    protegido: impl Fn(&str) -> bool,
+) -> Result<Vec<String>, Error> {
+    let cuando: Option<f64> = bd.query_row("SELECT min(inicio) FROM reservas WHERE recurso='memoria' AND sitio=1 AND inicio<=? AND fin>?",[t+MARGEN,t],|r|r.get(0))?;
+    // Aún no ha empezado: se avisa, pero no se para nada.
+    if cuando.is_none_or(|c| c > t) {
+        return Ok(vec![]);
+    }
+    let mut reservas = leer(bd, "memoria", t, t + MARGEN + 1.)?;
+    let mut activas = reservas
+        .iter_mut()
+        .filter(|x| x.inicio <= t + MARGEN)
+        .collect::<Vec<_>>();
+    activas.sort_by_key(|x| x.grupo);
+    let total = repartir(bd, "memoria", "", &mut activas)?;
+    // Lo que se está apagando o guardando ya va a dejar su sitio.
+    let yendose: i64 = bd.query_row(
+        "SELECT coalesce(sum(ram),0) FROM escritorios WHERE estado IN('apagando','guardando')",
+        [],
+        |r| r.get(0),
+    )?;
+    let mut falta =
+        total - yendose + activas.iter().map(|x| x.queda).sum::<i64>() - encendido::memoria()?;
+    let mut res = vec![];
+    let mut consulta = bd.prepare("SELECT id,ram,dueno FROM escritorios WHERE estado IN('listo','arrancando') ORDER BY coalesce(visto,0)")?;
+    let mut filas = consulta.query([])?;
+    while let Some(r) = filas.next()? {
+        if falta <= 0 {
+            break;
+        }
+        let (id, ram, dueno): (String, i64, i64) = (r.get(0)?, r.get(1)?, r.get(2)?);
+        let grupos = grupos_de(bd, dueno)?;
+        if !protegido(&id) && !activas.iter().any(|x| x.cubre(&id, dueno, &grupos)) {
+            res.push(id);
+            falta -= ram;
+        }
+    }
+    Ok(res)
 }
