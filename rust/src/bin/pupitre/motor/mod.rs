@@ -4,12 +4,15 @@ pub(crate) mod almacen;
 mod firmware;
 mod kvm;
 mod libvirt;
+mod limites;
 mod maquinas;
 mod miniatura;
 mod taller;
 mod windows;
 /// Lo que usa el portal.
 pub(crate) mod real {
+    #[cfg(test)]
+    pub use super::pruebas::de_mentira;
     pub use super::{kvm::Kvm, taller::ConBase};
 }
 use super::Error;

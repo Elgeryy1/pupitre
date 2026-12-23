@@ -89,6 +89,7 @@ use super::kvm::{Definiciones, Kvm, de_archivo, de_lista, ordenar};
 use super::maquinas::{Conexion, Maquina, Maquinas, Recurso, Reloj, Res};
 use super::taller::Taller;
 use crate::{solo::motor::Motor, xml::redes::Configuracion};
+use pupitre::limites::Valores;
 use std::{
     io::{Read, Write},
     os::fd::OwnedFd,
@@ -228,6 +229,12 @@ impl Maquina for Una {
     }
     fn cambiar(&self, xml: &str) -> Res<()> {
         self.0.simple("cambiar", json!(xml))
+    }
+    fn limitar_red(&self, mac: &str, x: &Valores) -> Res<()> {
+        self.0.simple("limitar red", json!([mac, x]))
+    }
+    fn limitar_disco(&self, disco: &str, x: &Valores) -> Res<()> {
+        self.0.simple("limitar disco", json!([disco, x]))
     }
     fn apagar(&self, modo: u32) -> Res<()> {
         self.0.simple("apagar", json!(modo))
@@ -440,6 +447,16 @@ fn maquinas(f: &Falso, finales: &Arc<Mutex<Finales>>, carpeta: &str) -> Res<Maqu
         red,
         ("vdi", carpeta),
     ))
+}
+
+/// Para probar el portal: ese motor sobre un libvirt de mentira, y algo que mira lo apuntado. Mientras mira, libvirt no contesta.
+pub type Mirar = Box<dyn Fn(&mut dyn FnMut(&[Value]))>;
+pub fn de_mentira(carpeta: &str, estado: Value) -> Res<(Kvm, Mirar)> {
+    let (f, discos) = (Falso::default(), Mentira::nueva(carpeta));
+    f.poner(estado, json!({}));
+    let taller = Taller::nuevo(maquinas(&f, &Arc::default(), carpeta)?, discos.almacen());
+    let k = Kvm::nuevo(taller, de_lista(&Arc::default()));
+    Ok((k, Box::new(move |ver| ver(&cerrar(&f.0).diario))))
 }
 
 /// Lo arranca `tests/maquinas_libvirt.py` con las mismas órdenes que da a `vdi/motor.py`.
