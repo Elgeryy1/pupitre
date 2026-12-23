@@ -1,6 +1,8 @@
 //! Alta completa dentro de la transacción del portal de pruebas.
 use super::*;
 pub(super) mod entregas;
+#[cfg(test)]
+mod pruebas_sitio;
 use personas::{conflicto, mal};
 use rusqlite::OptionalExtension;
 use sesion::consultas::{cuota_guardada, cuota_personal, uso_cuota};
