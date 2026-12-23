@@ -12,6 +12,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 mod acceso;
+mod aula;
 mod avisos;
 mod bajas;
 mod bloque;
@@ -29,15 +30,20 @@ mod freno;
 mod grupos;
 mod horarios;
 mod importar;
+mod inscripciones;
 mod limites;
+mod manual;
 pub mod motor;
+mod mudanzas;
 mod papelera;
 mod personas;
 mod plantillas;
 mod recursos;
+mod redes;
 mod reservas;
 mod retirar_categoria;
 mod suplencias;
+mod tareas;
 mod temporales;
 mod uso;
 use motor::{Motor, Simulado};
@@ -128,6 +134,12 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| recursos::ruta(metodo, camino))
         .or_else(|| avisos::ruta(metodo, camino))
         .or_else(|| limites::ruta(metodo, camino))
+        .or_else(|| redes::ruta(metodo, camino))
+        .or_else(|| inscripciones::ruta(metodo, camino))
+        .or_else(|| mudanzas::ruta(metodo, camino))
+        .or_else(|| manual::ruta(metodo, camino))
+        .or_else(|| aula::ruta(metodo, camino))
+        .or_else(|| tareas::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
