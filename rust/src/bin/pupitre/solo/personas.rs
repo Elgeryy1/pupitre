@@ -11,6 +11,11 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         ["personas"] => Ruta::nueva(Rol::Gestor, alta).temporal(),
         ["personas", "claves"] => Ruta::nueva(Rol::Docente, pedir).en_persona(),
         ["cuotas"] => Ruta::nueva(Rol::Gestor, cuotas::guardar),
+        ["personas", id]
+            if (1..=12).contains(&id.len()) && id.bytes().all(|x| x.is_ascii_digit()) =>
+        {
+            Ruta::nueva(Rol::Gestor, gestionar)
+        }
         ["personas", id, "clave" | "sesiones"]
             if (1..=12).contains(&id.len()) && id.bytes().all(|x| x.is_ascii_digit()) =>
         {
@@ -243,6 +248,9 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     };
     if !c.persona.manda_sobre(c.bd, &otra)? {
         return Ok(oculta());
+    }
+    if c.camino.len() == 2 {
+        return editar::cuenta(c, otra, usuario, nombre);
     }
     if c.camino[2] == "sesiones" {
         let n = c.bd.execute("DELETE FROM sesiones WHERE persona=?", [id])?;

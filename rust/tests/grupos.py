@@ -28,6 +28,11 @@ def preparar(a):
     a.hacer("INSERT INTO lti_plataformas(id,nombre,activa,emisor,cliente,ajustes,categoria,creado) VALUES('p','Centro',0,'emisor','cliente','{}','general',1)")
     a.hacer("INSERT INTO lti_cursos(plataforma,contexto,nombre,grupo) VALUES('p','1','Clase','A')")
     a.hacer("INSERT INTO lti_puestos VALUES('p',4,'secundarios','A')")
+    a.hacer("INSERT INTO lti_identidades(plataforma,sub,persona,creada,cuando) VALUES('p','alumna',4,1,1)")
+    a.hacer("INSERT INTO lti_miembros VALUES(1,4,'alumno')")
+    a.hacer("INSERT INTO redes(nombre,clase,dueno,categoria,grupo,rango,creado) VALUES('Red','grupo',4,'general','A','prueba',1)")
+    a.hacer("INSERT INTO horarios(nombre,persona,ambito,objeto,dias,creado,activo) VALUES('Grupo',4,'grupo','general/A','[]',1,0)")
+    a.hacer("INSERT INTO compartido VALUES('plantilla','otra','persona','4')")
     for i,atributo in enumerate(("", "varias")):
         ajustes=dict(categoria="general",categoria_atributo=atributo,grupo="a",reglas=[dict(grupo="Á"),dict(grupo="B")])
         a.hacer("INSERT INTO proveedores VALUES(?,'ldap','Prueba',0,?,1)",str(i),json.dumps(ajustes))
@@ -73,6 +78,34 @@ async def prueba(cliente):
             assert db.execute("PRAGMA foreign_key_check").fetchall()==[]
 
 
+async def editar(cliente):
+    async with portales(preparar) as (a,original,datos,sesiones):
+        async with rust(datos) as base:
+            async def cambiar(pid,d,cod=200,rol="gestor"):
+                await igual(cliente,original,base,sesiones,rol,"POST",f"personas/{pid}",d,cod)
+            await cambiar(4,{},403,"docente")
+            await cambiar(4,dict(nombre="  Ana  Gil ",rol="docente",docencia=["a","B","B"],secundarios=["A","Otra materia"]))
+            for pid,d,cod in [(1,{},404),(2,{},409),(5,{},404),(4,dict(rol="gestor"),403),
+                              (4,dict(categoria="otra"),403),(4,dict(clave="x"),400),(4,dict(activa="no"),400),
+                              (4,dict(rol=["admin"]),403),(4,dict(grupo=7),400),(4,dict(grupo="Lleno"),409),
+                              (4,dict(docencia=["x"]*31),400),(4,dict(secundarios=[""]),400)]:
+                await cambiar(pid,d,cod)
+            await cambiar(4,dict(categoria="otra",docencia=[""]),400,"admin")
+            await igual(cliente,original,base,sesiones,"admin","GET","personas",estado=200)
+            await cambiar(4,dict(categoria="otra",rol="alumno"),200,"admin")
+            await cambiar(4,{},404)
+            await cambiar(4,dict(activa=False),200,"admin")
+            await igual(cliente,original,base,sesiones,"alumno","GET","cuota",estado=401)
+            await cambiar(4,dict(activa=True,grupo="a"),200,"admin")
+        with closing(sqlite3.connect(datos/"portal.db")) as db:
+            assert registro(db)==registro(a.db),(registro(db),registro(a.db))
+            for tabla in ("personas","docencia","secundarios","compartido","redes","horarios","lti_miembros","lti_puestos","lti_identidades"):
+                sql=f"SELECT * FROM {tabla} ORDER BY 1,2"
+                assert db.execute(sql).fetchall()==[tuple(r) for r in a.db.execute(sql)],tabla
+            assert db.execute("SELECT dueno FROM redes").fetchone()==(2,)
+            assert db.execute("PRAGMA foreign_key_check").fetchall()==[]
+
+
 async def fallo(cliente):
     async with portales(preparar) as (a,original,datos,sesiones):
         with closing(sqlite3.connect(datos/"portal.db")) as db:
@@ -81,9 +114,15 @@ async def fallo(cliente):
             h={"Origin":base,"Cookie":"vdi_sesion="+sesiones["gestor"]}
             async with cliente.post(base+"/api/grupos/editar",headers=h,json=dict(nombre="A",nuevo="Otro")) as r:
                 assert r.status==500
+            h["Cookie"]="vdi_sesion="+sesiones["admin"]
+            async with cliente.post(base+"/api/personas/4",headers=h,json=dict(categoria="otra")) as r:
+                assert r.status==500
         async with rust(datos) as base:
             await igual(cliente,original,base,sesiones,"admin","GET","grupos",estado=200)
         with closing(sqlite3.connect(datos/"portal.db")) as db:
+            assert db.execute("SELECT dueno FROM redes").fetchone()==(4,)
+            assert db.execute("SELECT persona FROM lti_miembros").fetchone()==(4,)
+            assert db.execute("SELECT categoria FROM personas WHERE id=4").fetchone()==("general",)
             assert db.execute("SELECT clase FROM despliegues").fetchone()==("general/A/p",)
             assert db.execute("SELECT nombre FROM examenes").fetchone()==("A",)
             assert registro(db)==registro(a.db)
@@ -92,6 +131,7 @@ async def fallo(cliente):
 async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
         await prueba(cliente)
+        await editar(cliente)
         await fallo(cliente)
 
 

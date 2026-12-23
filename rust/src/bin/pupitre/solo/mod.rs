@@ -14,6 +14,7 @@ use std::{
 mod acceso;
 mod claves;
 mod cuotas;
+mod editar;
 mod entrada;
 mod festivos;
 mod freno;
@@ -199,6 +200,9 @@ impl PortalSolo {
                 "proveedores",
                 "lti_cursos",
                 "lti_puestos",
+                "lti_identidades",
+                "lti_miembros",
+                "practica_repartos",
                 "redes",
                 "reservas",
                 "horarios",
