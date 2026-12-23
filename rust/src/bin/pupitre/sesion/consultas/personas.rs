@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 const ROLES: [&str; 4] = ["alumno", "docente", "gestor", "admin"];
 
-pub(super) fn cuentas(bd: &Connection, p: &Persona) -> Result<Value, Error> {
+pub(crate) fn cuentas(bd: &Connection, p: &Persona) -> Result<Value, Error> {
     let (donde, args) = p.alcance("p");
     let mut personas=filas(bd,&format!("SELECT p.id,p.usuario,p.nombre,p.grupo,p.rol,p.cambiar,p.categoria,p.activa,p.creado,p.motivo_clave,
         (SELECT COUNT(*) FROM escritorios WHERE dueno=p.id AND estado NOT IN('papelera','desechando')) escritorios,

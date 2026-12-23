@@ -113,11 +113,42 @@ async def bloque(cliente):
                 assert db.execute(sql).fetchall()==[tuple(r) for r in a.db.execute(sql)]
 
 
+async def exportar(cliente):
+    def preparar_csv(a):
+        preparar(a)
+        a.hacer("INSERT INTO categorias VALUES('otra','Otra','')")
+        a.crear_persona("ajena","Ajena","A","alumno",categoria="otra",cifrada="externa$$")
+        a.hacer("UPDATE personas SET nombre='=SUM(1;2)',activa=0 WHERE id=4")
+        a.hacer("INSERT INTO secundarios VALUES(4,'Taller')")
+        a.hacer("INSERT INTO secundarios VALUES(4,'Álgebra')")
+    async with portales(preparar_csv) as (a,original,datos,sesiones):
+        async with rust(datos) as base:
+            await igual(cliente,original,base,sesiones,"docente","GET","personas/csv",estado=403)
+            for rol,filtro in (("gestor",""),("admin","?rol=alumno&categoria=otra"),
+                               ("gestor","?grupo=A&rol=alumno"),("gestor","?categoria=otra"),("admin","?grupo=")):
+                async def descargar(url):
+                    h={"Cookie":"vdi_sesion="+sesiones[rol]}
+                    async with cliente.get(url+"/api/personas/csv"+filtro,headers=h) as r:
+                        assert r.status==200,r.status
+                        return await r.read(),[r.headers[k] for k in ("Content-Disposition","Content-Type","Cache-Control")]
+                py,rs=await descargar(original),await descargar(base)
+                assert py==rs
+                assert b"scrypt" not in rs[0] and b"externa$$" not in rs[0]
+                if rol=="gestor":
+                    assert b"ajena" not in rs[0]
+                    if not filtro:
+                        assert b"'=SUM" in rs[0]
+        with closing(sqlite3.connect(datos/"portal.db")) as db:
+            assert registro(db)==registro(a.db)
+
+
 async def fallo(cliente):
     async with portales(preparar) as (_,_,datos,sesiones):
         with closing(sqlite3.connect(datos/"portal.db")) as db:
             db.executescript("CREATE TRIGGER rechazo BEFORE INSERT ON registro BEGIN SELECT RAISE(ABORT,'fallo'); END")
         async with rust(datos) as base:
+            async with cliente.get(base+"/api/personas/csv",headers={"Cookie":"vdi_sesion="+sesiones["admin"]}) as r:
+                assert r.status==500 and r.content_type=="application/json"
             for rol,ruta,d in (("admin","personas",ALTA),("admin","personas/bloque",dict(ids=[4,3],accion="claves")),("docente","personas/4/clave",{}),
                                ("alumno","clave",dict(actual=CLAVE,nueva="Otra de prueba"))):
                 await post(cliente,base,sesiones,rol,ruta,d,500)
@@ -137,6 +168,7 @@ async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
         await probar(cliente)
         await bloque(cliente)
+        await exportar(cliente)
         await fallo(cliente)
 
 

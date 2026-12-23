@@ -9,9 +9,10 @@ mod entregas;
 mod historial;
 mod personas;
 pub(crate) use cuotas::leer as cuota_guardada;
-pub(crate) use personas::{explicar, nombres, politica, yo};
+pub(crate) use historial::{adjunto_csv, fecha_csv};
+pub(crate) use personas::{cuentas, explicar, nombres, politica, yo};
 type Parametros = std::collections::BTreeMap<String, String>;
-fn parametros(uri: &hyper::Uri) -> Option<Parametros> {
+pub(crate) fn parametros(uri: &hyper::Uri) -> Option<Parametros> {
     let mut res = Parametros::new();
     let decodificar = |s: &str| {
         percent_encoding::percent_decode_str(&s.replace('+', " "))

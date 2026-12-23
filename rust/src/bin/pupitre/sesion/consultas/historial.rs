@@ -40,6 +40,20 @@ fn fechas(desde: &str, hasta: &str) -> Option<(i64, i64)> {
     Some((medianoche(ini)?, medianoche(fin.succ_opt()?)?))
 }
 
+pub(crate) fn fecha_csv(valor: &Value) -> Result<Option<String>, Error> {
+    Ok(match valor.as_f64().filter(|n| *n != 0.0) {
+        Some(t) => Some(
+            Local
+                .timestamp_opt(t.floor() as i64, 0)
+                .single()
+                .ok_or("Fecha no válida.")?
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string(),
+        ),
+        None => None,
+    })
+}
+
 fn descargar(filas: &[Value], acciones: bool) -> Result<Respuesta, Error> {
     let (nombre, columnas, cabecera) = if acciones {
         (
@@ -77,17 +91,7 @@ fn descargar(filas: &[Value], acciones: bool) -> Result<Respuesta, Error> {
         let mut fila = Vec::new();
         for k in &columnas {
             let valor = if matches!(*k, "cuando" | "desde" | "hasta") {
-                match x[k].as_f64().filter(|n| *n != 0.0) {
-                    Some(t) => Some(
-                        Local
-                            .timestamp_opt(t.floor() as i64, 0)
-                            .single()
-                            .ok_or("Fecha no válida.")?
-                            .format("%Y-%m-%d %H:%M:%S")
-                            .to_string(),
-                    ),
-                    None => None,
-                }
+                fecha_csv(&x[k])?
             } else {
                 x[k].as_str().map(str::to_owned)
             };
@@ -95,11 +99,19 @@ fn descargar(filas: &[Value], acciones: bool) -> Result<Respuesta, Error> {
         }
         datos.push(fila);
     }
-    let cab: Vec<_> = cabecera.into_iter().map(str::to_owned).collect();
+    adjunto_csv(nombre, &cabecera, &datos)
+}
+
+pub(crate) fn adjunto_csv(
+    nombre: &str,
+    cabecera: &[&str],
+    datos: &[Vec<Option<String>>],
+) -> Result<Respuesta, Error> {
+    let cab: Vec<_> = cabecera.iter().copied().map(str::to_owned).collect();
     let mut r = texto(
         StatusCode::OK,
         "text/csv; charset=utf-8",
-        pupitre::csvs::escribir(&cab, &datos),
+        pupitre::csvs::escribir(&cab, datos),
     );
     let adjunto = format!(
         "attachment; filename=\"{nombre}-{}.csv\"",

@@ -8,6 +8,9 @@ fn identificador(id: &str) -> bool {
 }
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
+    if matches!(*m, Method::GET | Method::HEAD) && camino == ["personas", "csv"] {
+        return Some(Ruta::nueva(Rol::Gestor, exportar));
+    }
     if m != Method::POST {
         return None;
     }
@@ -506,4 +509,65 @@ fn conservar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     Ok(Cambio::bien(&format!(
         "Conserva las acciones {acciones} días, las entradas {entradas} y el uso {uso}"
     )))
+}
+
+fn exportar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    use sesion::consultas::{adjunto_csv, cuentas, fecha_csv, parametros};
+    let Some(q) = parametros(c.uri) else {
+        return Ok(mal("Petición no válida."));
+    };
+    let categorias =
+        c.bd.prepare("SELECT id,nombre FROM categorias")?
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<std::collections::BTreeMap<_, _>>>()?;
+    let lista = cuentas(c.bd, c.persona)?;
+    let mut filas = Vec::new();
+    for p in lista.as_array().ok_or("Faltan las cuentas.")? {
+        if ["categoria", "grupo", "rol"]
+            .iter()
+            .any(|k| q.get(*k).is_some_and(|s| p[*k] != s.as_str()))
+        {
+            continue;
+        }
+        let campo = |k: &str| p[k].as_str().map(str::to_owned);
+        let secundarios = p["secundarios"]
+            .as_array()
+            .ok_or("Faltan los grupos.")?
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join("|");
+        filas.push(vec![
+            campo("usuario"),
+            campo("nombre"),
+            campo("grupo"),
+            Some(secundarios),
+            categorias
+                .get(p["categoria"].as_str().unwrap_or_default())
+                .cloned(),
+            campo("rol"),
+            Some(if p["activa"] == 1 { "sí" } else { "no" }.to_owned()),
+            fecha_csv(&p["entrada"])?,
+            fecha_csv(&p["creado"])?,
+        ]);
+    }
+    let n = filas.len();
+    let cab = [
+        "usuario",
+        "nombre",
+        "grupo",
+        "secundarios",
+        "categoria",
+        "rol",
+        "activa",
+        "ultimo_acceso",
+        "creada",
+    ];
+    Ok(Cambio {
+        respuesta: adjunto_csv("personas", &cab, &filas)?,
+        registro: Some(format!(
+            "Exporta {n} {}",
+            if n == 1 { "cuenta" } else { "cuentas" }
+        )),
+    })
 }
