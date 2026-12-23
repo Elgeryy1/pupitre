@@ -299,17 +299,23 @@ pub(super) fn todos(bd: &Connection) -> Result<HashMap<String, Sin>, Error> {
     Ok(res)
 }
 
+const TOCAR: [&str; 3] = ["cambiar", "restaurar", "borrar"];
+
+/// Por qué quien da la clase no puede hacer eso en un escritorio en examen.
+pub(super) fn sin_cambios(bd: &Connection, id: &str, que: &str) -> Result<Option<String>, Error> {
+    if !TOCAR.contains(&que) {
+        return Ok(None);
+    }
+    Ok(dentro(bd, id)?.and_then(|x| x.quita("cambios")))
+}
+
 /// Si esa persona no puede hacer eso con el escritorio por un examen, por qué.
 pub(super) fn al_usar(c: &Contexto<'_>, id: &str, que: &str) -> Result<Option<String>, Error> {
-    let tocar = ["cambiar", "restaurar", "borrar"]
-        .into_iter()
-        .find(|x| *x == que);
-    let x = dentro(c.bd, id)?;
+    let tocar = TOCAR.into_iter().find(|x| *x == que);
     if c.persona.rol != Rol::Alumno {
-        return Ok(x
-            .filter(|_| tocar.is_some())
-            .and_then(|x| x.quita("cambios")));
+        return sin_cambios(c.bd, id, que);
     }
+    let x = dentro(c.bd, id)?;
     let Some(x) = x else {
         let Some(y) = solo_este(c.bd, c.persona.id)? else {
             return Ok(None);

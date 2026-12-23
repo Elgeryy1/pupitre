@@ -24,7 +24,7 @@ fn id_seguro(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-fn guardada(bd: &Connection, id: &str) -> Option<Vec<u8>> {
+pub(super) fn guardada(bd: &Connection, id: &str) -> Option<Vec<u8>> {
     let datos = Path::new(bd.path()?).parent()?;
     let directorio = OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     let raiz = open(datos, directorio, Mode::empty()).ok()?;

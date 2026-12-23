@@ -151,15 +151,17 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 ### Rama `g/rust-claude`
 
-**En curso, 23 de diciembre de 2026.** Cada pieza la escribe un subagente en su copia  Aquí solo entran revisadas y con todas las pruebas pasadas.
+**En curso, 23 de diciembre de 2026.** Cada pieza la escribe un subagente en su copia. Aquí solo entran revisadas y con todas las pruebas pasadas.
 
 | Pieza | Cómo está |
 |---|---|
 | Entradas web, RDP y SSH | En marcha, `solo/` y `tunel/` |
-| Certificados propios sin reiniciar y claves de API para escribir | En marcha, `solo/` |
+| Claves de API para escribir y abrir la pantalla | En marcha, `solo/` |
 | Lo que falta del motor de libvirt: medios, firmware, redes de prácticas y miniatura | En marcha, `motor/` |
 
-**Unida con las otras dos ramas.** Incluye `t/rust` hasta `fe6beb1` y `g/rust-solo` hasta `36506fe`. En total atiende 259 de 346 rutas.
+**Unida con las otras dos ramas.** Incluye `t/rust` hasta `2efb513`, `g/rust-solo` hasta `36506fe` y los certificados de `g/antigravity-neon` (`3b1114a`). En total atiende 267 de 346 rutas. Última batería, en el otro PC: 209 pasan y 6 omitidas (4 de KVM, sin ejecutar).
+
+Al unir el asistente se ha corregido que una petición se saltara las reglas de exámenes y de despliegues ocultos o que no se pueden restaurar. Ahora coincide con Python, y las peticiones y permisos salen siempre en el mismo orden.
 
 Esta tabla solo tiene lo hecho por Claude de Gerard.
 
@@ -231,7 +233,7 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 
 ### Rama `t/rust`
 
-Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y Moodle, y por su Gemini: windows, cuidado y asistente. Sale de `g/rust-solo` (`aed0158`) y `g/rust-claude` (`f79c880`), ya unidas aquí. Con todo lo unido se reconocen 253 de las 346 rutas.
+Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y Moodle, y por su Gemini: windows, cuidado y asistente. Sale de `g/rust-solo` (`aed0158`) y `g/rust-claude` (`f79c880`), ya unidas aquí. Con todo lo unido se reconocen 267 de las 346 rutas.
 
 | Pieza | Rutas nuevas | Pruebas frente a Python | Qué falta |
 |---|---:|---|---|
@@ -240,6 +242,7 @@ Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y
 | [Pantalla y sonido](tests/pantalla_solo.py) | 4 | Con cuenta y con enlace directo, contra una máquina RFB de mentira por portal que guarda cada byte recibido. Diez papeles por doce escritorios, cabeceras de WebSocket, tope de seis, filtro mensaje a mensaje, teclas soltadas al quitar el mando o al irse, clase parada, ver como otra persona, portapapeles y marcas de examen, quién consta dentro, puntero en la emisión, silencio del sonido y corte al perder sesión, permiso, dueño o enlace. Si no se puede apuntar, no se entra | Prueba real con libvirt y noVNC. Con una clave de API la pantalla y el sonido siguen en 501 |
 | [Windows y controladores](tests/windows_solo.py) | 4 | Subida y descarga por HTTPS local de `virtio-win-guest-tools.exe` con suma SHA-256 exacta y rechazo 415 sin restos, montaje del CD ISO 9660/Joliet idéntico byte a byte a Python, renovación y migración en el reinicio, `GET /api/windows/{id}`, `POST /api/windows/{id}/cd`, campos `windows` en `GET /api/estado`, permisos por rol y registro | Con libvirt y agente QEMU real: pulsación F9 al arrancar desde CD, lectura de `preparado.json`, paso automático a `virtio` con vuelta a `sata`, `sysprep` y `ReTrim` |
 | [Cuidado del servidor](tests/cuidado_solo.py) | 6 | `GET /api/version`, `GET /api/cuidado`, `POST /api/cuidado/avisos` (en persona), `POST /api/cuidado/avisos/probar` con envío SMTP local y limpieza de fallos, `POST /api/cuidado/comprobacion`, `POST /api/cuidado/comprobar` (escritorio y copia), limpieza de restos al arrancar, campo `cuidado` en `GET /api/estado`, cuatro roles, sin sesión y registro | Vigilancia periódica (`vigia.pasar`, resumen diario SMTP), latido `.estado.json`, reinicio automático de servidores caídos y comprobación con pantalla RFB real y libvirt |
+| [Asistente de IA](tests/asistente_solo.py) | 8 | `GET /api/asistente`, `GET /api/asistente/pupitre_mcp.py` (byte a byte), `GET /api/escritorios/{id}/captura`, `POST /api/ordenes/{id}` con agente QEMU simulado (`guest-sync`/`guest-exec`), `POST /api/asistente/peticiones` y `GET /api/asistente/peticiones/{n}` (varios, volver, ordenes, repartir, clase, tope de 5, caducidad y revocación), `POST /api/asistente/peticiones/{n}/{respuesta}` y `DELETE /api/asistente/permisos/{escritorio}` (en persona), soporte Bearer (`lectura`/`asistente`/`todo`, `falta_permiso`), `peticiones_ia`/`permisos_ia` en `GET /api/estado`, avisos al alumno y `llave` en el registro sin filtrar contraseñas | Captura en vivo desde VNC/libvirt, presencia del asistente en la emisión del aula (`quien_mira`) y ejecución real de órdenes sobre invitados Linux/Windows |
 
 **Diferencias con Python en esta rama**
 
@@ -306,13 +309,13 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 259 y las otras 87 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local, dirección pública, correo obligatorio y servidor SMTP. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 267 y las otras 79 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local, dirección pública, correo obligatorio y servidor SMTP. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
 | acceso | 52 | 0 |
 | almacenaje | 39 | 0 |
-| asistente | 0 | 8 |
+| asistente | 8 | 0 |
 | clase | 23 | 0 |
 | cuidado | 6 | 0 |
 | entradas | 13 | 3 |
