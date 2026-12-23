@@ -35,17 +35,10 @@ No las reabras salvo que te lo pidan.
 | Rama | Qué lleva | Estado |
 |---|---|---|
 | `main` | Escritorios, aula, prácticas con nota propuesta, entregas, Moodle por LTI 1.3 y asistente por MCP | Pruebas unitarias completas pasadas |
-| `siguiente` | Lo de `main` y arreglos del motor | Pruebas parciales |
-| `examen` | Límites, tiempo extra y grabación | Sin revisar. La grabación gasta unos 134 MB por escritorio |
-| `windows` | Preparación de Windows 11, órdenes y prácticas | Sin revisar |
-| `entradas` | SSH, web de un escritorio y Escritorio remoto en el navegador | Sin revisar. El Escritorio remoto no se ha probado con Windows |
-| `manual` | Ayuda dentro del portal y primera clase en tres pasos | Sin revisar |
-| `servidor` | Actualizar con vuelta atrás, avisos, comprobación diaria y copias fuera | Sin revisar, con una parte a medias |
-| `cuentas` | Contraseñas, sesiones, cuotas y mudanzas | Sin revisar |
-| `redes` | Protección contra direcciones falsas y arreglos | Sin revisar |
-| `moodle` | Tema «Pupitre Aula» y plugin de entrega | Sin revisar, con una parte a medias |
+| `siguiente` | Lo de `main` y las ocho piezas: `examen`, `windows`, `entradas`, `manual`, `servidor`, `cuentas`, `redes` y `moodle` | Unidas y probadas juntas con máquinas reales el 23 de diciembre |
+| `g/rust` | El paso a Rust | Empezado. No se ha probado con máquinas |
 
-**Mira la rama antes de proponer algo:** puede que ya esté escrito.
+**Mira `siguiente` antes de proponer algo:** puede que ya esté escrito.
 
 ## Piezas que se pueden aprovechar
 
@@ -168,7 +161,7 @@ El resto de la base está en [ideas.md](ideas.md), apartado 3.
 
 ## Orden propuesto
 
-1. Unir y probar las ocho ramas, de una en una.
+1. ~~Unir y probar las ocho ramas~~: hecho.
 2. Pasar el servidor a Rust, según el [plan](paso-a-rust.md). Lo que solo toque la web puede avanzar a la vez.
 3. Base e interfaz: F4, F1, F7, F5, B1 y B2.
 4. C1 y C2: sirven cada semana y basta una máquina por persona.

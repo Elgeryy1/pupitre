@@ -97,7 +97,7 @@ def redes():
     ok("una MAC falseada no pasa", con("02:11:22:33:44:55") == "no")
     doc.bien("POST", f"redes/{n1}", dict(falsear=True)); ok("salvo si la red lo permite", con("02:11:22:33:44:56") == "si")
     nuevo = subprocess.run(["ip", "-br", "link"], capture_output=True, text=True).stdout
-    dif = [l.split()[0] for l in nuevo.splitlines() if l.split()[0] not in {x.split()[0] for x in equipo.splitlines()}]
+    dif = [l.split()[0] for l in nuevo.splitlines() if not l.startswith(("veth", "br-", "docker")) and l.split()[0] not in {x.split()[0] for x in equipo.splitlines()}]
     ok("en el equipo solo aparecen los cables de internet de libvirt", all(x.startswith("vnet") for x in dif) and sum(len(m.dominio(e["uuid"]).XMLDesc().split("<target dev='vnet")) - 1 for e in (a, b, c)) == 2, dif)
     suya = next(t["mac"] for t in doc.bien("GET", f"recursos/escritorio/{B}")["tarjetas"] if t["red"] == n1)
     vm(b, f"ip link set enp1s0 address {suya}; networkctl reconfigure enp1s0; sleep 6")
@@ -221,7 +221,7 @@ def tresd(pw):
         p.goto(f"{URL}/consola?id={A}"); p.wait_for_selector("#pantalla canvas"); p.locator("#estado", has_text="Conectado").wait_for()
         vm(a, "DISPLAY=:0 XAUTHORITY=/home/alumno/.Xauthority setsid runuser -u alumno -- xfce4-terminal >/dev/null 2>&1 &"); p.wait_for_timeout(5000); p.screenshot(path=FOTOS / "3d-consola.png")
         an, al, dato = foto_vnc(a); ok("la pantalla por VNC no está en negro", len(set(dato[::4001])) > 5, f"{an}x{al}")
-        ok("avisa dentro de la pantalla", p.locator(".aviso-fin").is_visible(), p.locator(".aviso-fin").inner_text())
+        ok("avisa dentro de la pantalla", p.locator(".aviso-fin:visible").is_visible(), p.locator(".aviso-fin:visible").inner_text())
     i = next(x["id"] for x in bd("SELECT id FROM reservas WHERE recurso='grafica'")); doc.bien("DELETE", f"reservas/{i}")
     t = time.time(); e = esperar(A, "apagado", 200); ok("al terminar la reserva se para", "reserva" in e["aviso"], f"{time.time() - t:.0f} s: {e['aviso']}")
     for i in (A, B): doc.bien("POST", f"recursos/escritorio/{i}/usos", dict(usos=[]))
@@ -281,7 +281,8 @@ class nav_de:
         p = self.p = c.new_page(); p.set_default_timeout(15000); p.errores = []
         p.on("pageerror", lambda e: p.errores.append(str(e))); p.on("console", lambda x: p.errores.append(x.text) if x.type == "error" and "Failed to load resource" not in x.text else None)
         p.goto(URL); p.wait_for_selector(".marco"); return p
-    def __exit__(self, *_):
+    def __exit__(self, mal, *_):
+        if mal: self.p.screenshot(path=FOTOS / "fallo.png"); print("    ", self.p.url, self.p.locator("#estado").all_inner_texts())
         ok("sin errores de JavaScript", not self.p.errores, self.p.errores[:4]); self.n.close()
 
 def quiere(x): return not SOLO or x in SOLO

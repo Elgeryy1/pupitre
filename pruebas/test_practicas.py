@@ -166,7 +166,7 @@ class Practicas(test_clase.Clase):
     async def tabla(self): return {x["usuario"]: x for x in (await self.ok(self.doc, "GET", f"repartos/{self.r}"))["personas"]}
 
     async def clave_api(self, cliente):
-        return (await self.ok(cliente, "POST", "acceso/claves", dict(nombre="agente", dias=30, clave=CLAVE)))["clave"]
+        return (await self.ok(cliente, "POST", "acceso/claves", dict(nombre="agente", dias=30, permiso="todo", clave=CLAVE)))["clave"]
 
     async def con_clave(self, k, metodo, ruta, cuerpo=None):
         s = await self.cliente(); r = await s.request(metodo, "/api/" + ruta, json=cuerpo if metodo == "POST" else None, headers={"Authorization": "Bearer " + k})

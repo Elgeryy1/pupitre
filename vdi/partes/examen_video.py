@@ -5,7 +5,7 @@ esa vez. No entran en las copias de seguridad (vdi/copias.py, FUERA)."""
 import asyncio, json, logging, os, re, secrets, shutil, sqlite3, time
 from urllib.parse import quote
 from aiohttp import web
-from .. import grabacion, permisos
+from .. import grabacion, motor, permisos
 from ..almacen import Problema, texto
 from ..web import PERSONA, cuerpo
 
@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS examen_marcas(examen TEXT NOT NULL REFERENCES examene
 CREATE INDEX IF NOT EXISTS examen_marcas_de ON examen_marcas(examen,escritorio,cuando);
 """
 GIB, LIBRE = 2**30, 5 * 2**30
-NORMAL, MAX_DIAS, MAX_TOPE = {"dias": 30, "tope": 20, "fps": 1}, 90, 500         # tope, en GB entre todas las grabaciones
+NORMAL, MAX_DIAS, MAX_TOPE = {"dias": 30, "tope": 20, "fps": 1, "juntas": 32}, 90, 500         # tope, en GB entre todas las grabaciones; juntas, pantallas a la vez
+MAX_JUNTAS, RAM_LIBRE = 200, 1024   # MB que se dejan libres: cada grabación gasta memoria, y sin ella se caen los escritorios
 MB_HORA = {1: 40, 2: 55}            # medido con alguien que trabaja sin parar; con pausas es bastante menos
 MARCAS, PASE = 500, 4 * 3600        # por persona y examen; s que vale abrir una grabación
 CORTADA = "Se cortó la grabación"
@@ -120,6 +121,8 @@ class Videos:
                 self.cae(k, self.lleno)
             elif not self.puede:
                 self.cae(k, "Falta ffmpeg en el servidor.")
+            elif por := self.sin_hueco():
+                self.cae(k, por)                    # el examen sigue; en cuanto acabe otra, empieza esta
             else:
                 self.arrancar(k, x, e)
         if self.vuelta_ % 1800 == 5:
@@ -180,10 +183,21 @@ class Videos:
             return "Queda poco disco en el servidor."
         return ""
 
+    def sin_hueco(self):
+        """Por qué no se puede empezar otra grabación ahora. Las que ya están en marcha no se cortan."""
+        juntas = self.ajustes()["juntas"]
+        if len(self.activas) >= juntas:
+            return f"Ya se {'graba 1 pantalla' if juntas == 1 else f'graban {juntas} pantallas'} a la vez, que es el límite."
+        if motor.memoria_libre() < RAM_LIBRE:
+            return "Queda poca memoria en el servidor."
+        return ""
+
     def previsto(self, x, extra, n):
         return (n * x["minutos"] + sum(extra.values())) / 60 * MB_HORA[self.ajustes()["fps"]] * 1e6
 
     def no_cabra(self, x, extra, n):
+        if n > (juntas := self.ajustes()["juntas"]):
+            return f"Solo se {'grabará 1 persona' if juntas == 1 else f'grabarán {juntas} personas'} de {n}: es el límite de pantallas a la vez. Las demás harán el examen igual. Pide a quien administra el portal que lo suba."
         b = self.previsto(x, extra, n)
         if por := self.sin_sitio(b):
             return f"La grabación puede cortarse: necesita unos {b / 1e9:.1f} GB. {por} Borra grabaciones antiguas o pide más sitio a quien administra el portal."
@@ -325,14 +339,14 @@ class Videos:
 
     async def ver_ajustes(self, r):
         """Cuánto se guardan las grabaciones de exámenes y cuánto pueden ocupar."""
-        return web.json_response({**self.ajustes(), "usado": self.usado(), "libre": shutil.disk_usage(self.p.datos).free, "max_dias": MAX_DIAS, "puede": self.puede})
+        return web.json_response({**self.ajustes(), "usado": self.usado(), "libre": shutil.disk_usage(self.p.datos).free, "max_dias": MAX_DIAS, "max_juntas": MAX_JUNTAS, "puede": self.puede})
 
     async def poner_ajustes(self, r):
         d = await cuerpo(r)
-        x = {k: d.get(k) for k in NORMAL}
-        if any(type(v) is not int for v in x.values()) or not 1 <= x["dias"] <= MAX_DIAS or not 1 <= x["tope"] <= MAX_TOPE or x["fps"] not in MB_HORA:
-            raise Problema(f"Revisa los datos: de 1 a {MAX_DIAS} días, de 1 a {MAX_TOPE} GB, y 1 o 2 imágenes por segundo.")
+        x = {k: d.get(k, v) for k, v in self.ajustes().items()}
+        if any(type(v) is not int for v in x.values()) or not 1 <= x["dias"] <= MAX_DIAS or not 1 <= x["tope"] <= MAX_TOPE or not 1 <= x["juntas"] <= MAX_JUNTAS or x["fps"] not in MB_HORA:
+            raise Problema(f"Revisa los datos: de 1 a {MAX_DIAS} días, de 1 a {MAX_TOPE} GB, de 1 a {MAX_JUNTAS} pantallas a la vez, y 1 o 2 imágenes por segundo.")
         self.a.ajustar("examen_video", x)
-        self.p.anotar(r, f"Grabaciones de exámenes: {x['dias']} días, {x['tope']} GB, {x['fps']} por segundo")
+        self.p.anotar(r, f"Grabaciones de exámenes: {x['dias']} días, {x['tope']} GB, {x['juntas']} pantallas a la vez, {x['fps']} por segundo")
         self.podar()
         return web.json_response({"ok": True})

@@ -1,23 +1,19 @@
 # Todas las ideas de Pupitre
 
-Lista única, a 22 de diciembre de 2026. Junta lo pedido, lo hecho y lo que ha salido de las investigaciones. Las repetidas van una sola vez.
+Lista única, a 23 de diciembre de 2026. Junta lo pedido, lo hecho y lo que ha salido de las investigaciones. Las repetidas van una sola vez.
 
-- ✅ **Hecho**: en el código, en `main` o en `siguiente`.
-- 🔀 **En su rama**: escrito y sin unir. Falta revisarlo, juntarlo con lo demás y probarlo.
+- ✅ **Hecho**: en el código, en `main` o en `siguiente`. Las ocho últimas piezas se han probado juntas, con máquinas de verdad, el 23 de diciembre.
 - ⬜ **Pendiente**.
 - 🔒 **Necesita algo**: permiso, equipo, dinero o una decisión.
 - ❌ **Descartado**, con el motivo.
 
-Nada de lo hecho hoy está todavía en el portal en uso.
+Nada de esas ocho piezas está todavía en el portal en uso.
 
 ## 1. Lo primero al volver
 
-1. Ver por qué el servidor dejó de aceptar conexiones y limpiar los restos de las pruebas.
-2. Unir las ocho ramas, de una en una y con sus pruebas: `redes`, `cuentas`, `servidor`, `manual`, `entradas`, `windows`, `examen` y `moodle`.
-3. Repetir las pruebas con máquinas reales de todo junto.
-4. Decidir qué se instala en el portal en uso.
-5. **Pasar el servidor a Rust, cuanto antes y por piezas.** [Plan](paso-a-rust.md). Mientras tanto, ninguna función nueva en Python.
-6. Seguir con la base que falta (apartado 3) antes que con las ideas nuevas.
+1. Decidir qué se instala en el portal en uso.
+2. **Pasar el servidor a Rust, cuanto antes y por piezas.** [Plan](paso-a-rust.md). Mientras tanto, ninguna función nueva en Python.
+3. Seguir con la base que falta (apartado 3) antes que con las ideas nuevas.
 
 ## 2. Lo que ya está escrito
 
@@ -30,14 +26,14 @@ Nada de lo hecho hoy está todavía en el portal en uso.
 - ✅ Papelera, puntos de recuperación, versiones de plantilla y copias de seguridad
 - ✅ 42 situaciones que podían fallar en la base, arregladas
 - ✅ Un escritorio de usar y tirar que se cae va a la papelera (falta probarlo con el portal y máquinas reales)
-- 🔀 Modo examen, con límites, tiempo extra y grabación de la pantalla (`examen`). La grabación gasta mucha memoria
-- 🔀 Windows 11: preparación, órdenes y prácticas (`windows`)
-- 🔀 SSH, web de un escritorio y Escritorio remoto en el navegador (`entradas`)
-- 🔀 Ayuda dentro del portal y primera clase en tres pasos (`manual`)
-- 🔀 Actualizar con vuelta atrás, avisos por correo, comprobación diaria y copias en otro equipo (`servidor`)
-- 🔀 Contraseñas, sesiones, cuotas, correo obligatorio y mudanza de cuentas (`cuentas`)
-- 🔀 Nadie puede usar la dirección de otro en la red (`redes`)
-- 🔀 «Pupitre Aula»: Moodle con tema propio y entrega de máquinas (`moodle`)
+- ✅ Modo examen, con límites, tiempo extra y grabación de la pantalla (`examen`). Graba 32 pantallas a la vez como mucho; se puede cambiar
+- ✅ Windows 11: preparación, órdenes y prácticas (`windows`)
+- ✅ SSH, web de un escritorio y Escritorio remoto en el navegador, con Linux y con Windows (`entradas`)
+- ✅ Ayuda dentro del portal y primera clase en tres pasos (`manual`)
+- ✅ Actualizar con vuelta atrás, avisos por correo, comprobación diaria y copias en otro equipo (`servidor`)
+- ✅ Contraseñas, sesiones, cuotas, correo obligatorio y mudanza de cuentas (`cuentas`)
+- ✅ Nadie puede usar la dirección de otro en la red (`redes`)
+- ✅ «Pupitre Aula»: Moodle con tema propio y entrega de máquinas (`moodle`)
 
 ## 3. Base que falta
 

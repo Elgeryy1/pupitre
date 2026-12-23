@@ -168,7 +168,8 @@ class Almacen:
     def hay_admin(self):
         return bool(self.uno("SELECT 1 FROM personas WHERE rol='admin'"))
 
-    def crear_persona(self, usuario, nombre, grupo, rol, clave=None, categoria="general"):
+    def crear_persona(self, usuario, nombre, grupo, rol, clave=None, categoria="general", cifrada=None):
+        """cifrada: lo que se guarda tal cual, ya calculado por quien llama. Cifrar tarda, y dentro de una transacción pararía a todo el portal."""
         usuario = texto(usuario, "el usuario", 32).lower()
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,31}", usuario):
             raise Problema("El usuario solo admite letras sin tilde, números, punto, guion y guion bajo (2 a 32).")
@@ -176,15 +177,18 @@ class Almacen:
         if rol not in ("admin", "gestor", "docente", "alumno") or not isinstance(categoria, str) or not self.uno("SELECT 1 FROM categorias WHERE id=?", categoria):
             raise Problema("Revisa el tipo de cuenta y la categoría.")
         temporal = None
-        if clave is None:
+        if cifrada:
+            pass
+        elif clave is None:
             clave = temporal = clave_temporal()
         else:
             validar_clave(clave)
+        cifrada = cifrada or cifrar(clave)
         try:
             # El número de una cuenta borrada no se repite: quien venga después no hereda nada suyo.
             cur = self.hacer("INSERT INTO personas(id,usuario,nombre,grupo,rol,clave,cambiar,creado,categoria) VALUES(1+MAX("
                              "(SELECT COALESCE(MAX(id),0) FROM personas),(SELECT COALESCE(MAX(CAST(valor AS INTEGER)),0) FROM ajustes WHERE clave='ultima_persona')),?,?,?,?,?,?,?,?)",
-                             usuario, nombre, grupo, rol, cifrar(clave), int(temporal is not None), time.time(), categoria)
+                             usuario, nombre, grupo, rol, cifrada, int(temporal is not None), time.time(), categoria)
         except sqlite3.IntegrityError:
             raise Problema(f"Ya existe el usuario «{usuario}».", 409)
         return cur.lastrowid, temporal

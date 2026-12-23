@@ -1,7 +1,7 @@
 """Grabación de exámenes: el grabador contra una pantalla de mentira con ffmpeg de verdad, y quién puede ver, conservar y borrar."""
 import asyncio, json, os, shutil, socket, stat, struct, tempfile, pathlib, time, unittest
 from unittest import mock
-from vdi import copias, grabacion
+from vdi import copias, grabacion, motor
 from pruebas import test_examen
 from pruebas.test_examen import NADA
 
@@ -83,6 +83,12 @@ class Grabador(unittest.IsolatedAsyncioTestCase):
             x = grabacion.Grabadora(self.v.abrir, self.g, 10, lambda: time.time() + 9); await asyncio.wait_for(x.correr(), 8)
         self.assertIn("se ha parado", x.fallo)
 
+    async def test_ffmpeg_que_se_cae_antes_de_la_primera_imagen(self):
+        """Con el servidor cargado ya se ha ido cuando se va a preparar su tubo."""
+        crear = asyncio.create_subprocess_exec
+        async def despacio(*a, **k): p = await crear(*a, **k); await asyncio.sleep(.3); return p
+        with mock.patch.object(asyncio, "create_subprocess_exec", despacio): await self.test_ffmpeg_que_se_cae()
+
     async def test_trozo_cortado_se_recupera(self):
         await self.graba(4, [(.2, (k * 9, k * 7, 40, 30, 10 * k)) for k in range(15)]); r = self.g.l[0].ruta; todo = r.read_bytes(); r.write_bytes(todo[:len(todo) * 6 // 10])
         s, _ = await asyncio.to_thread(self.dura, r); self.assertGreater(s, .5); r.write_bytes(os.urandom(5000)); self.assertIsNone(await asyncio.to_thread(self.dura, r))
@@ -145,6 +151,19 @@ class Permisos(test_examen.Examen):
         i = await self.con_video(); self.p.a.hacer("UPDATE examen_videos SET bytes=2000000000"); self.x.video.vuelta_ = 0; self.m.pantalla = lambda u: None; self.x.video.vuelta()
         v = next(x for x in (await self.ok(self.doc, "GET", "examenes")) if x["id"] == i)["puestos"][0]["video"]; self.assertEqual(v["va"], "cortada"); self.assertIn("1 GB", v["por"])
         await self.ok(self.doc, "POST", f"examenes/{i}/anular", {}); await asyncio.sleep(.1); d = await self.ok(self.doc, "POST", "examenes", self.datos(grabar=True, permite=SI)); self.assertIn("puede cortarse", d["avisos"][0])
+
+    async def test_limite_de_pantallas_a_la_vez(self):
+        """Al llegar al límite el examen sigue, el docente lo sabe y quien esperaba empieza en cuanto hay hueco."""
+        await self.aula(); await self.no(self.admin, "POST", "examenes/grabaciones", {"juntas": 0}, 400); await self.no(self.admin, "POST", "examenes/grabaciones", {"juntas": 201}, 400)
+        await self.ok(self.admin, "POST", "examenes/grabaciones", {"juntas": 1}); v = self.x.video; self.assertEqual((v.ajustes()["juntas"], v.ajustes()["dias"]), (1, 30)); v.puede = True; self.m.pantalla = lambda u: time.sleep(.2)
+        s = await self.ok(self.doc, "POST", "examenes", self.datos(grabar=True, permite=SI, empieza=time.time() + 9e4)); self.assertIn("Solo se grabará 1 persona de 2", s["avisos"][0]); self.p.a.hacer("DELETE FROM examenes")
+        i = await self.empieza(grabar=True, permite=SI)
+        for q, e in ((self.ana, self.ea), (self.luis, self.el)): await self.ok(q, "POST", f"examenes/escritorio/{e}/enterado", {})
+        v.vuelta(); self.assertEqual([k[1] for k in v.activas], [self.ea]); self.assertEqual(self.puesto(i, self.el)["fase"], "dentro")
+        p = {u["escritorio"]: u["video"] for u in next(x for x in (await self.ok(self.doc, "GET", "examenes")) if x["id"] == i)["puestos"]}; self.assertEqual(p[self.el]["va"], "cortada"); self.assertIn("es el límite", p[self.el]["por"]); self.assertNotEqual(p[self.ea]["va"], "cortada")
+        await self.ok(self.admin, "POST", "examenes/grabaciones", {"juntas": 2})
+        with mock.patch.object(motor, "memoria_libre", lambda: 500): v.vuelta(); self.assertNotIn((i, self.el), v.activas)
+        v.vuelta(); self.assertIn((i, self.el), v.activas)
 
     async def test_fuera_de_las_copias_y_marcas(self):
         self.assertIn("videos", copias.FUERA); await self.aula(); i = await self.con_video(); await self.no(self.ana, "DELETE", f"escritorios/{self.ea}"); await self.ok(self.doc, "POST", f"examenes/{i}/terminar", {})

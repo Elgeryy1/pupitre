@@ -31,12 +31,12 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 
 ## Límites
 
-- **Windows no se ha probado:** el perfil está preparado, pero hace falta su ISO.
+- **Windows:** probado con un solo Windows 11, instalado a mano y preparado con el CD de Pupitre: órdenes, tareas, prácticas, captura, liberar espacio y Escritorio remoto en el navegador. Windows 10 y Windows Server no se han probado.
 - En el navegador la imagen va por VNC: sirve para ofimática, web y programación, no para vídeo fluido ni juegos. No hay micrófono ni impresión.
 - SPICE y RDP se han probado hasta donde llega un cliente de pruebas, no con virt-viewer ni con el Escritorio remoto de Windows. Tampoco con un aparato USB físico.
 - La aceleración 3D (virgl) viene desactivada y reparte la gráfica del servidor. No hay gráfica dedicada por escritorio.
 - LDAP, OpenID Connect, SAML y el correo se han probado con servidores simulados. Prueba el de tu centro con una cuenta antes de quitar otra forma de entrar.
-- El Escritorio remoto dentro del navegador se ha probado con xrdp y con el servidor de FreeRDP (con NLA), no con Windows. No lleva sonido ni archivos.
+- El Escritorio remoto dentro del navegador se ha probado con Windows 11, con xrdp y con el servidor de FreeRDP. No lleva sonido ni archivos.
 - Un solo servidor. No hay VPN para entrar desde fuera, y las webs de los escritorios no se publican en internet.
 - Una entrega guarda los dos discos y las variables UEFI, pero no el TPM: un Windows con BitLocker no se abre en la copia si no se le quita antes el cifrado.
 - La huella del recibo demuestra que lo guardado es lo que se entregó. No demuestra quién hizo el trabajo, ni protege frente a quien administra el servidor.
@@ -62,6 +62,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
   - Necesita el paquete `ffmpeg` en el servidor. Sin él, la opción sale desactivada.
   - No se puede grabar con Escritorio remoto ni con enlace directo. Con el programa de escritorio y varias pantallas, solo se graba la primera, y el aviso va en el título de la ventana.
   - Si el portal se reinicia se pierden unos segundos, que quedan marcados. Si se acaba el sitio reservado (20 GB de fábrica) o quedan menos de 5 GB libres, deja de grabar y avisa.
+  - Se graban como mucho 32 pantallas a la vez (de 1 a 200, en «Exámenes», «Grabaciones»), y no se empieza otra si queda menos de 1 GB de memoria. El examen sigue, y el docente ve a quién no se está grabando. Quien espera empieza a grabarse en cuanto hay hueco.
 - La persona que usa un escritorio es administradora dentro de él.
 
 ### Cuánto gasta grabar
@@ -160,7 +161,7 @@ bash ~/vdi/portal/actualizar.sh --lista       # las guardadas y lo que se ha hec
 - **Comprobación diaria.** A las 6:30, o a la hora que elijas en «Servidor», crea un escritorio pequeño, lo enciende, mira que da imagen y lo borra. Si no sobra memoria lo deja para luego, y si alguien enciende un escritorio se aparta.
 - **Una copia que se prueba.** Una vez por semana, después de la comprobación diaria, recupera un escritorio de la última copia en una máquina aparte y sin red, mira que arranca y lo borra. El escritorio de verdad no se toca. También está el botón «Probar la última copia». Los de Windows no se prueban: de esos, «Comprobar» solo relee los archivos.
 - **Copias en un NAS o en otro disco.** «Copias de seguridad», «Guardarlas en otro equipo» da las órdenes exactas y prueba la carpeta. El portal deja en ella un archivo de señal: si el NAS se desconecta, la copia falla y avisa, en lugar de llenar el disco del servidor.
-- Un escritorio marcado como servidor que se para solo vuelve a iniciarse a los 5 minutos, hasta 5 veces al día.
+- Un escritorio marcado como servidor que se para solo vuelve a iniciarse al minuto, hasta 5 veces al día.
 - Si libvirt deja de contestar, el portal sigue abierto y las acciones fallan a los 30 segundos con un aviso.
 
 ## Acceso
@@ -197,7 +198,7 @@ Con autoridad propia, cada equipo tiene que confiar en ella: se descarga en `/ra
 
 **Si nadie de administración puede entrar:** `cd ~/vdi/portal && VDI_DATOS=~/vdi/datos ~/vdi/venv/bin/python -m vdi.rescate <usuario>` da una contraseña temporal.
 
-**API.** Cada docente crea sus claves en «API», donde está también la lista de peticiones. Cada clave lleva un permiso, que comprueba el servidor: «Solo mirar», «Asistente» (lo propio, sin borrar; lo del alumnado, mirar y encender) o «Todo» (lo mismo que su cuenta; así son las creadas antes de que hubiera permisos). En Actividad se ve qué se hizo con una clave y con cuál. «Descargar en OpenAPI» da la misma lista para otras herramientas; dice los nombres de los datos, no sus tipos.
+**API.** Cada docente crea sus claves en «API», donde está también la lista de peticiones. Cada clave lleva un permiso, que comprueba el servidor: «Solo mirar», «Asistente» (lo propio, sin borrar; lo del alumnado, mirar y encender) o «Todo» (lo mismo que su cuenta; así son las creadas antes de que hubiera permisos). En Actividad se ve qué se hizo con una clave y con cuál. «Descargar en OpenAPI» da la misma lista para otras herramientas; dice los nombres de los datos, no sus tipos. Si un programa crea la clave sin decir el permiso, nace en «Solo mirar». Quien entra con una cuenta externa tiene que haber entrado hace menos de diez minutos para crear claves, vincular cuentas o llevarse sus cosas a otra.
 
 ## Conectar un asistente de IA
 
@@ -319,7 +320,7 @@ bash pruebas/instancia.sh quitar prueba
 | Prueba | Qué comprueba |
 |---|---|
 | `real_menu` | Todas las secciones en ordenador y móvil, claro y oscuro |
-| `real_manual` | Sigue la ayuda paso a paso con los tres tipos de cuenta y comprueba que cada botón que nombra está en la pantalla. Con `RAM=2048 PAPELERA=no` |
+| `real_manual` | Sigue la ayuda paso a paso con los tres tipos de cuenta y comprueba que cada botón que nombra está en la pantalla. Su instancia, en la cabecera |
 | `real_navegador`, `real_personas` | Uso diario, cuentas, grupos y cuotas |
 | `real_cuentas` | Sesiones, normas de contraseña, cuotas, correo obligatorio, mudanzas y salida SAML, con proveedores y correo simulados |
 | `real_acceso`, `real_https` | Directorios, claves, avisos y cifrado |
@@ -329,11 +330,13 @@ bash pruebas/instancia.sh quitar prueba
 | `real_practicas` | Una práctica entera: probarla, repartirla, corregir a dos personas y publicar. Con `RAM=3072 PAPELERA=no` |
 | `real_entregas_web` | Pedir, entregar, abrir y devolver una máquina |
 | `real_lti` | Moodle de pruebas en el mismo equipo: conectar, enlazar, entrar, notas y entregas del plugin. Su instancia, en la cabecera |
+| `real_moodle_plugin` | «Pupitre Aula» con un Pupitre de verdad: el docente pide una máquina, el alumno la entrega, el docente abre la copia y la nota le llega. Necesita el Moodle de pruebas de `moodle/`; su entorno, en la cabecera |
 | `real_examen` | Examen con dos alumnos: red, portapapeles, tiempo extra, reinicio del portal a mitad y punto final |
 | `real_examen_video` | Grabación con dos alumnos: aviso, cortes, reinicio, reproductor, permisos y borrado |
 | `real_visores` | Sonido, SPICE, RDP y enlaces |
 | `real_actualizar` | Actualizar, versiones rotas que vuelven solas, corte a la mitad y volver a mano, con un escritorio en marcha. Crea su propia carpeta y su servicio |
 | `real_servidor` | Avisos por correo, comprobación diaria con una máquina y con un fallo provocado, y copias en una carpeta que se desconecta. Con `RAM=2048 PAPELERA=no` |
+| `real_windows_rdp` | Escritorio remoto en el navegador contra un Windows de verdad |
 | `real_caida` | Un escritorio marcado como servidor vuelve solo tras caerse |
 | `real_libvirt` | El portal no se queda mudo si libvirt deja de contestar |
 | `real_entradas` | SSH, scp, túneles y cortes; la web de un escritorio y los ataques de una web hostil en un navegador; Escritorio remoto en el navegador. Su instancia, en la cabecera |

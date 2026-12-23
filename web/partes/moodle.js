@@ -124,7 +124,7 @@ ganchos.datos.push(() => {      // la vista solo existe si hay algún curso enla
 });
 
 // Conectar un aula virtual, solo administración ----------------------------------------------------------------------
-const copia = (campo, valor) => h("div", { class: "copia" }, h("strong", {}, campo), h("code", {}, valor), h("button", { type: "button", class: "suave", "aria-label": "Copiar " + campo, onclick: async (ev) => {
+const copia = (campo, valor) => h("div", { class: "copia-lti" }, h("strong", {}, campo), h("code", {}, valor), h("button", { type: "button", class: "suave", "aria-label": "Copiar " + campo, onclick: async (ev) => {
   const b = ev.currentTarget;
   try { await navigator.clipboard.writeText(valor); b.textContent = "Copiado"; setTimeout(() => { b.textContent = "Copiar"; }, 1800); } catch { getSelection().selectAllChildren(b.previousSibling); avisar("Ya está seleccionado: cópialo con Ctrl+C."); }
 } }, "Copiar"));
@@ -158,7 +158,7 @@ async function probar(id) {
   } catch (e) { fin(h("p", { class: "nota mal" }, e.message)); }
 }
 function conectar(c) {
-  const d = dialogo("Conectar Moodle", h("p", { class: "tenue" }, "Hace falta entrar en Moodle como administrador del sitio. Deja las dos páginas abiertas."), h("div", { class: "pasos" },
+  const d = dialogo("Conectar Moodle", h("p", { class: "tenue" }, "Hace falta entrar en Moodle como administrador del sitio. Deja las dos páginas abiertas."), h("div", { class: "pasos-lti" },
     h("section", {}, h("h3", {}, "Crea la herramienta en Moodle"), h("p", {}, "Ve a «Administración del sitio», «Extensiones», «Herramienta externa», «Administrar herramientas». Pulsa «configurar la herramienta manualmente» y copia cada dato en su casilla:"),
       copia("Nombre de la herramienta", "Pupitre"), copia("URL de la herramienta", c.herramienta), h("ul", {}, elige("Versión LTI", "LTI 1.3"), elige("Tipo de clave pública", "Clave RSA")), copia("Clave pública", c.publica), copia("Iniciar URL de inicio de sesión", c.inicio), copia("URI(s) de redirección", c.vuelta)),
     h("section", {}, h("h3", {}, "Marca estas opciones en la misma página"), h("ul", {}, elige("Configuración del uso de la herramienta", "Mostrar en el selector de actividad como una herramienta preconfigurada"), elige("Contenedor de inicio por defecto", "Nueva ventana"), elige("Admite enlaces profundos", "marcado"),

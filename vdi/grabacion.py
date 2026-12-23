@@ -154,7 +154,7 @@ class Grabadora(Emision):
             x.proc.stdin.write(dato)
             async with asyncio.timeout(60):
                 await x.proc.stdin.drain()
-        except (OSError, TimeoutError) as err:
+        except (OSError, TimeoutError, ValueError) as err:       # ValueError: asyncio ya había cerrado la tubería
             self.fallo = "El programa que graba se ha parado."
             raise OSError("ffmpeg") from err
         # Lo que tarda en tragar cada imagen dice si da abasto. Dos seguidas tarde: la mitad de imágenes, y queda anotado en el trozo.
@@ -169,7 +169,7 @@ class Grabadora(Emision):
         x.proc = await asyncio.create_subprocess_exec(*orden(ancho, alto, x.ruta, self.codec), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=ENTORNO)
         self.vivos.add(x)
         x.proc.stdin.transport.set_write_buffer_limits(0)
-        with contextlib.suppress(OSError):          # el tubo normal es de 64 KB: una imagen son miles de idas y venidas
+        with contextlib.suppress(OSError, ValueError):          # ValueError: ffmpeg ya se ha ido. El tubo normal es de 64 KB: una imagen son miles de idas y venidas
             fcntl.fcntl(x.proc.stdin.transport.get_extra_info("pipe").fileno(), fcntl.F_SETPIPE_SZ, 2**20)
         self.trozo_ = x
         return x
@@ -186,7 +186,7 @@ class Grabadora(Emision):
             self.fps = min(self.quiere, self.fps * 2)
 
     async def _cerrar(self, x):
-        with contextlib.suppress(OSError, TimeoutError):
+        with contextlib.suppress(OSError, TimeoutError, ValueError):
             if x.proc.returncode is None and self.img.size == (x.ancho, x.alto):    # la última otra vez, para que el vídeo dure hasta el final
                 x.proc.stdin.write(await asyncio.to_thread(self.img.tobytes))
             x.proc.stdin.close()

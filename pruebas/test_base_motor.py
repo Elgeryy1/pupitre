@@ -167,13 +167,13 @@ class Instalados(Equipos):
         self.assertEqual((await self.ped(self.admin, "POST", f"equipos/{e}", dict(servidor=True)))[0], 200)
         await self.ped(self.admin, "POST", f"escritorios/{e}/encender", {}); await self.hasta(e, "listo")
         self.m.vivos.discard(u); await self.hasta(e, "apagado"); real, salto = time.monotonic, [0]
-        await q.tarea(); await self.hasta(e, "apagado")                             # no al momento: el equipo puede estar apagándose
+        v = self.p.por_nombre["cuidado"]; await q.tarea(); await v.levantar(); await self.hasta(e, "apagado")     # no al momento: el equipo puede estar apagándose
         with mock.patch.object(equipos.time, "monotonic", lambda: real() + salto[0]):
-            salto[0] = 90; await q.tarea()
+            salto[0] = 90; await q.tarea(); self.assertEqual(self.p.a.escritorio(e)["estado"], "apagado", "solo lo levanta uno, el que lleva la cuenta"); await v.levantar()
         await self.hasta(e, "listo")
         await self.ped(self.admin, "POST", f"escritorios/{e}/apagar", {}); await self.hasta(e, "apagado")
         with mock.patch.object(equipos.time, "monotonic", lambda: real() + salto[0]):
-            salto[0] = 300; await q.tarea()
+            salto[0] = 300; await q.tarea(); await v.levantar()
         self.assertEqual(self.p.a.escritorio(e)["estado"], "apagado")               # si lo para alguien, parado se queda
 
 

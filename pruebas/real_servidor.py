@@ -1,5 +1,5 @@
 """Avisos por correo, comprobación diaria con una máquina de verdad y con un fallo provocado, y el asistente de copias, en el navegador.
-Uso: RAM=2048 PAPELERA=no bash pruebas/instancia.sh nueva servidor 8151; VENV=<entorno del portal> ~/vdi/venv-pruebas/bin/python pruebas/real_servidor.py"""
+Uso: RAM=4096 PAPELERA=no bash pruebas/instancia.sh nueva servidor 8151; VENV=<entorno del portal> ~/vdi/venv-pruebas/bin/python pruebas/real_servidor.py"""
 import json, os, pathlib, secrets, shutil, sqlite3, subprocess, sys, time
 from playwright.sync_api import expect, sync_playwright
 
@@ -59,7 +59,7 @@ try:
         ok("no deja nada", discos() == antes and not maquinas() and not sql("SELECT * FROM sobrantes"), (discos(), maquinas()))
 
         print("Un encendido la retira"); r = api("cuidado/comprobar", "POST", {}); ok("empieza", r["s"] == 202, r); espera(maquinas)
-        r = api("escritorios", "POST", {"nombre": "Clase", "plantilla": "debian13xfce", "ram": 2048, "cpu": 1, "red": "internet", "encender": True}); ok("el escritorio se crea", r["s"] == 201, r); i = r["d"].get("id")
+        r = api("escritorios", "POST", {"nombre": "Clase", "plantilla": "debian13xfce", "ram": 4096, "cpu": 1, "red": "internet", "encender": True}); ok("el escritorio se crea", r["s"] == 201, r); i = r["d"].get("id")
         espera(lambda: api("cuidado")["d"]["comprobando"] is None, 60, 1); h = api("cuidado")["d"]["historial"][0]; ok("la comprobación se aparta", h["resultado"] == "luego", h); ok("solo queda el escritorio", len(maquinas()) == 1 and "-prueba-" not in maquinas()[0], maquinas())
         ok("y arranca", espera(lambda: api("estado")["d"]["escritorios"][0]["estado"] == "listo", 180, 2), api("estado")["d"]["escritorios"]); r = api("cuidado/comprobar", "POST", {}); ok("con la memoria ocupada no se comprueba", r["s"] == 409, r); print("    ", r["d"])
         api("escritorios/" + i, "DELETE"); espera(lambda: not api("estado")["d"]["escritorios"], 60, 1)
@@ -72,7 +72,7 @@ try:
         expect(p.get_by_text("Listo. Las copias se harán")).to_be_visible(); p.get_by_role("button", name="Hacer una copia ahora").last.click(); espera(lambda: api("copias")["d"]["trabajo"] is None and api("copias")["d"]["copias"], 600, 2); u = api("copias")["d"]; ok("la copia se hace en la carpeta elegida", u["ultima"]["ok"] and u["ruta"] == str(NAS) and len(list(NAS.glob("copia-*"))) == 1, u["ultima"]); print("    ", u["sitio"]); p.wait_for_timeout(3000); foto("6-copias-hecha")
 
         print("La copia se prueba de verdad"); r = api("escritorios", "POST", {"nombre": "Con apuntes", "plantilla": "debian13xfce", "ram": 1024, "cpu": 1, "red": "internet", "encender": True}); i = r["d"].get("id"); ok("escritorio", r["s"] == 201, r)
-        ok("listo", espera(lambda: api("estado")["d"]["escritorios"][0]["estado"] == "listo", 200, 2)); api("copias", "POST", {}); espera(lambda: api("copias")["d"]["trabajo"] is None and len(api("copias")["d"]["copias"]) == 2, 600, 2)
+        ok("listo", espera(lambda: api("estado")["d"]["escritorios"][0]["estado"] == "listo", 200, 2)); api(f"escritorios/{i}/apagar", "POST", {}); ok("parado, para que la copia guarde su disco y su base por separado", espera(lambda: api("estado")["d"]["escritorios"][0]["estado"] == "apagado", 90, 1)); api("copias", "POST", {}); espera(lambda: api("copias")["d"]["trabajo"] is None and len(api("copias")["d"]["copias"]) == 2, 600, 2)
         suyos, suya = discos(), maquinas(); ir("servidor"); p.get_by_role("button", name="Probar la última copia").click(); n = espera(lambda: next((m for m in maquinas() if "-prueba-" in m), None), 300)
         ok("arranca en una máquina aparte, con su base sacada de la copia", n and any("-g0" in d for d in discos()), discos()); x = sh("virsh", "dumpxml", n or "nada"); ok("sin red", x and "network='" not in x and "type='udp'" not in x)
         p.wait_for_timeout(1500); foto("10-probando-copia", ("claro", 1360, 900)); espera(lambda: api("cuidado")["d"]["comprobando"] is None, 420, 2); h = api("cuidado")["d"]["historial"][0]; ok("la copia sirve", h["resultado"] == "bien" and h["que"] == "copia", h); print("    ", h["texto"], round(h["segundos"]), "s")

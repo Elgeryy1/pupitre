@@ -1,4 +1,4 @@
-"""Un escritorio marcado como servidor se cae y vuelve solo a los 5 minutos; uno normal, no. Tarda unos 7 minutos.
+"""Un escritorio marcado como servidor se cae y vuelve solo al minuto; uno normal, no. Tarda unos 3 minutos.
 Uso: RAM=2048 PAPELERA=no bash pruebas/instancia.sh nueva servidor 8151; <entorno del portal>/bin/python pruebas/real_caida.py"""
 import asyncio, os, pathlib, sqlite3, subprocess, sys, time
 import aiohttp
@@ -39,7 +39,7 @@ async def main():
         for i in ids: virsh("destroy", maquina(i))
         t = time.monotonic()
         async def caidos(): return all([(await estado(i))["estado"] in ("apagado", "error") for i in ids])
-        ok("el portal ve que se han parado", await espera(caidos, 60)); await asyncio.sleep(max(0, 240 - (time.monotonic() - t))); ok("a los 4 minutos sigue parado", not maquina(a))
+        ok("el portal ve que se han parado", await espera(caidos, 60)); ok("no vuelve al momento", not maquina(a) and time.monotonic() - t < 60)
         async def vuelto(): return (await estado(a))["estado"] == "listo"
         ok("el servidor vuelve solo", await espera(vuelto, 330), await estado(a)); print(f"     a los {time.monotonic() - t:.0f} s"); ok("el normal, no", not maquina(b))
 

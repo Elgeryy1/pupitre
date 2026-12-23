@@ -7,7 +7,7 @@ from ..web import PERSONA, cuerpo, en_persona, solo
 from . import Parte
 
 log = logging.getLogger("vdi")
-CAIDO = 300             # lo que se espera antes de volver a encender un servidor que se ha caído
+CAIDO = 60              # lo que se espera antes de volver a encender un servidor que se ha caído: puede estar apagándose el equipo entero
 INTENTOS = 5            # al día
 
 

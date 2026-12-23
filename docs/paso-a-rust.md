@@ -19,7 +19,7 @@
 | Parte | Líneas | Qué se hace |
 |---|---:|---|
 | Servidor en `siguiente` (`vdi/`) | 16.925 | Se reescribe |
-| Ocho ramas sin unir | unas 6.400 más | Se reescriben |
+| Las ocho piezas, ya unidas | unas 6.400 más | Se reescriben |
 | Web (`web/`) | 3.805 | Se queda en JavaScript |
 | Pruebas | 10.909 | Las que hablan con el portal desde fuera se aprovechan. Las que importan módulos de Python se rehacen |
 

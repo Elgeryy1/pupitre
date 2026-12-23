@@ -1,11 +1,26 @@
 """Lo que solo puede fallar cuando las partes están juntas. Uso: python -m unittest pruebas.test_conjunto"""
-import asyncio, os, unittest, unittest.mock
+import asyncio, collections, os, pathlib, re, unittest, unittest.mock
 import aiohttp.web
 from vdi import copias
 from vdi.partes import visores
 from pruebas.test_clase import PIDE, SALUDO, Clase as BaseClase, qemu
 from pruebas.test_equipos import Equipos as BaseEquipos
 from pruebas.test_personas import CLAVE, PROPIO, Personas as Base
+
+
+class Estilos(unittest.TestCase):
+    IGUALES = {"aparte", "cifras", "enlace"}        # dos partes la definen casi igual y ninguna estorba a la otra
+
+    def test_cada_clase_es_de_una_parte(self):
+        """Todas las hojas se cargan juntas: si dos partes dan estilo a la misma clase, una descoloca a la otra."""
+        de = collections.defaultdict(set)
+        for f in (pathlib.Path(__file__).parents[1] / "web/partes").glob("*.css"):
+            t = re.sub(r"/\*.*?\*/|@media print\s*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", f.read_text("utf-8"), flags=re.S)
+            for selectores, _ in re.findall(r"([^{}@;]+)\{([^{}]*)\}", t):
+                for c in re.findall(r"(?:^|,)\s*\.([\w-]+)\s*(?=,|$)", selectores):
+                    de[c].add(f.name)
+        self.assertGreater(len(de), 80)
+        self.assertEqual({c: sorted(x) for c, x in de.items() if len(x) > 1 and c not in self.IGUALES}, {})
 
 
 class Conjunto(Base):
@@ -86,7 +101,7 @@ class Conjunto(Base):
         self.assertNotIn(c, self.p.a.ajuste("papelera", {}).get("categorias", {}))
 
     async def test_copias_no_se_tocan_con_clave_de_api(self):
-        k = await self.bien(self.admin, "acceso/claves", dict(nombre="k", dias=1, clave=CLAVE))
+        k = await self.bien(self.admin, "acceso/claves", dict(nombre="k", dias=1, permiso="todo", clave=CLAVE))
         c, cab = await self.cliente(), {"Authorization": "Bearer " + k["clave"]}
         self.assertEqual((await c.get("/api/copias", headers=cab)).status, 200)
         for ruta in ("copias/ajustes", "copias/x/recuperar"):
