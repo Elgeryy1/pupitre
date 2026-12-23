@@ -1,6 +1,7 @@
 //! Único contacto directo con la biblioteca C. Los punteros prestados no salen de aquí.
 #![allow(unsafe_code)]
 use super::{Aviso, Datos, Error};
+use pupitre::limites::Valores;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::{
@@ -130,6 +131,63 @@ pub fn tarea(d: &Domain, terminada: bool) -> Result<(i32, bool), Fallo> {
         }
     }
     Ok((tipo, bien != 0))
+}
+
+/// Los reserva libvirt. Se sueltan siempre, también si no se llegan a mandar.
+struct Parametros {
+    datos: sys::virTypedParameterPtr,
+    n: i32,
+    caben: i32,
+}
+impl Drop for Parametros {
+    fn drop(&mut self) {
+        unsafe { sys::virTypedParamsFree(self.datos, self.n) }
+    }
+}
+type Limitar = unsafe extern "C" fn(
+    sys::virDomainPtr,
+    *const c_char,
+    sys::virTypedParameterPtr,
+    i32,
+    u32,
+) -> i32;
+/// El paquete `virt` no ofrece ninguna de las dos. Libvirt pide enteros de 32 bits para la red y de 64 para el disco.
+fn limitar(d: &Domain, cual: &str, x: &Valores, f: Limitar, red: bool) -> Result<(), Error> {
+    let cual = CString::new(cual)?;
+    let mut p = Parametros {
+        datos: ptr::null_mut(),
+        n: 0,
+        caben: 0,
+    };
+    for (k, &v) in x {
+        let k = CString::new(k.as_str())?;
+        // C copia el nombre y amplía la lista, que solo es de `p`.
+        unsafe {
+            comprobar(if red {
+                let v = v.try_into()?;
+                sys::virTypedParamsAddUInt(&mut p.datos, &mut p.n, &mut p.caben, k.as_ptr(), v)
+            } else {
+                sys::virTypedParamsAddULLong(&mut p.datos, &mut p.n, &mut p.caben, k.as_ptr(), v)
+            })?
+        };
+    }
+    // El dominio y la lista viven durante la llamada y C no guarda nada.
+    unsafe {
+        comprobar(f(
+            d.as_ptr(),
+            cual.as_ptr(),
+            p.datos,
+            p.n,
+            sys::VIR_DOMAIN_AFFECT_LIVE,
+        ))?
+    };
+    Ok(())
+}
+pub fn limitar_red(d: &Domain, mac: &str, x: &Valores) -> Result<(), Error> {
+    limitar(d, mac, x, sys::virDomainSetInterfaceParameters, true)
+}
+pub fn limitar_disco(d: &Domain, disco: &str, x: &Valores) -> Result<(), Error> {
+    limitar(d, disco, x, sys::virDomainSetBlockIoTune, false)
 }
 
 // El callback y las estadísticas prestan el dominio. Tomamos una referencia

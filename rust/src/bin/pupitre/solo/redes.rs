@@ -786,7 +786,7 @@ impl From<limites::Error> for Fallo {
             ),
             limites::Error::Base(e) => e.into(),
             limites::Error::Datos(e) => Self::Interno(e.into()),
-            limites::Error::Motor(e) => Self::Interno(e.into()),
+            limites::Error::Motor(e) => Self::Interno(e),
         }
     }
 }
@@ -852,6 +852,7 @@ fn cambiar_ficha(c: &mut Contexto<'_>) -> Res<Cambio> {
         }
         _ => {
             limites::poner_escritorio(c.bd, c.persona.rol, &e.id, c.datos)?;
+            limites_vivos::encargar(c, Some(&e.id))?;
             "los límites"
         }
     };

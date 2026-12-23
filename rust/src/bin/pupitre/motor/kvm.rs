@@ -73,6 +73,9 @@ impl Kvm {
     pub fn seguir(&self, uuid: &str) -> Res<()> {
         self.m.seguir(uuid)
     }
+    pub fn limitar(&self, uuid: &str, x: &pupitre::limites::Valores) -> Res<()> {
+        self.m.limitar(uuid, x)
+    }
     pub fn listo(&self, uuid: &str, windows: bool) -> bool {
         if windows {
             self.m.listo_windows(uuid)
@@ -293,6 +296,10 @@ pub(super) fn ordenar(k: &mut Kvm, defs: &Definiciones, o: &[Value]) -> Res<Valu
         "reiniciar" => nada(k.reiniciar(t(1)?, false)?),
         "reset" => nada(k.reiniciar(t(1)?, true)?),
         "seguir" => nada(k.m.seguir(t(1)?)?),
+        "limitar" => {
+            let x = o.get(2).ok_or("Faltan los límites.")?;
+            nada(k.limitar(t(1)?, &serde_json::from_value(x.clone())?)?)
+        }
         "en_marcha" => json!(k.en_marcha()?),
         "congeladas" => json!(k.m.congeladas()?),
         "discos_en_marcha" => {

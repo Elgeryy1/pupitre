@@ -71,6 +71,7 @@ pub(crate) mod invitado;
 mod ldap_leer;
 mod leer_saml;
 mod limites;
+mod limites_vivos;
 mod lista_entradas;
 mod manual;
 mod miniaturas;
