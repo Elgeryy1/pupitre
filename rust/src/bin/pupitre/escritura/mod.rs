@@ -1,5 +1,9 @@
-//! Un solo escritor. Python sigue siendo el único que crea y migra bases.
-use super::{Error, sesion::ESQUEMA};
+//! Un solo escritor. Las bases las crean Python o `solo/puesta.rs`, y solo Python las migra.
+use super::{
+    Error,
+    sesion::ESQUEMA,
+    solo::puesta::{MARCA, no_arranca},
+};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::params;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
@@ -25,14 +29,27 @@ impl Escritor {
         if exclusiva {
             // Antes de la primera lectura de WAL. Conserva la exclusión incluso entre peticiones.
             bd.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;")
-                .map_err(|_|"No se pudo abrir la base en exclusiva. Comprueba si hay otro portal en marcha.")?;
-            if bd.query_row("PRAGMA application_id", [], |r| r.get::<_, i64>(0))? != 0x50555054 {
-                return Err("Falta la marca de pruebas de Pupitre en la base.".into());
+                .map_err(|_| no_arranca(75, "No se pudo abrir la base en exclusiva. Comprueba si hay otro portal en marcha."))?;
+            if bd.query_row("PRAGMA application_id", [], |r| r.get::<_, i64>(0))? != MARCA {
+                return Err(no_arranca(
+                    78,
+                    "Falta la marca de pruebas de Pupitre en la base.",
+                ));
             }
-            if bd.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? != ESQUEMA {
-                return Err(
-                    "El esquema de la base no coincide. Migra con Python antes de arrancar.".into(),
-                );
+            let n: i64 = bd.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+            if n > ESQUEMA {
+                return Err(no_arranca(
+                    78,
+                    format!(
+                        "Los datos son de una versión más nueva de Pupitre (esquema {n}) y esta usa el {ESQUEMA}. No se ha tocado nada. Instala la versión nueva."
+                    ),
+                ));
+            }
+            if n != ESQUEMA {
+                return Err(no_arranca(
+                    78,
+                    "El esquema de la base no coincide. Migra con Python antes de arrancar.",
+                ));
             }
         }
         let modo: String = bd.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;

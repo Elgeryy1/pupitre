@@ -88,6 +88,7 @@ mod plazos_correo;
 mod portadas;
 mod preparar_clase;
 mod probar_proveedor;
+pub(crate) mod puesta;
 mod reconocer;
 mod recuperar_clave;
 mod recursos;
@@ -543,23 +544,8 @@ impl PortalSolo {
         base: &Path,
         tls: impl FnOnce() -> Result<Option<Arc<crate::tls_externo::TlsExterno>>, Error>,
     ) -> Result<Self, Error> {
-        use std::os::unix::fs::MetadataExt;
-        let meta = base
-            .symlink_metadata()
-            .map_err(|_| "No se encuentra la base de pruebas portal.db.")?;
-        if !meta.is_file() || meta.nlink() != 1 {
-            return Err("La base debe ser un archivo de pruebas sin enlaces.".into());
-        }
-        let ruta = base.with_file_name(".en-uso");
-        // Es el mismo flock que usa web.en_uso. Se mantiene hasta cerrar la conexión.
-        let llave = File::options()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(ruta)?;
-        llave.try_lock().map_err(
-            |_| "Ya hay otro portal en marcha con estos datos. Para ese antes de iniciar este.",
-        )?;
+        // Se mantiene hasta cerrar la conexión.
+        let llave = puesta::reservar(base)?;
         let mut bd = Escritor::conectar(
             base,
             &[
@@ -656,10 +642,13 @@ impl PortalSolo {
         let datos = base.parent().ok_or("Falta la carpeta de datos.")?;
         let yo = Arc::default();
         let mut motor = match std::env::var("PUPITRE_LIBVIRT") {
-            Ok(uri) if !uri.is_empty() => faenas::abrir(&uri, &yo, &bd.0)?,
+            Ok(uri) if !uri.is_empty() => {
+                faenas::abrir(&uri, &yo, &bd.0).map_err(puesta::sin_libvirt)?
+            }
             _ => Central::Simulado(Simulado::desde_base(&bd.0)?.con_discos(datos)),
         };
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
+        bd.a_la_vez(|bd| puesta::sembrar(bd, &motor, ahora))?;
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| tareas::retomar(bd))?;
         bd.a_la_vez(|bd| crear::entregas::vigilar::retomar(bd))?;
@@ -678,6 +667,9 @@ impl PortalSolo {
         despliegues::seguir(&mut bd, &mut motor, ahora)?;
         portadas::retomar(&bd.0)?;
         let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;
+        if instalacion.is_none() {
+            puesta::olvidar_codigo(base)?;
+        }
         let conmutador = enchufes::Conmutador::nuevo(&bd.0)?;
         let copias = copias::Copias::abrir(datos, &mut bd)?;
         windows::preparar(&mut bd, &mut motor, datos, ahora)?;
