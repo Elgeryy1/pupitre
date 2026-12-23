@@ -17,6 +17,9 @@ use std::{
 };
 mod formato;
 mod hacer;
+mod probar;
+#[cfg(test)]
+mod reales;
 mod recuperar;
 mod sitios;
 mod tar;
@@ -299,9 +302,12 @@ impl Copias {
         Ok(())
     }
     fn dormir(&self, segundos: u64) -> Res<()> {
+        // Solo al compilar para desarrollo: las pruebas no esperan lo que tarda un servidor.
+        let prisa =
+            cfg!(test) || cfg!(debug_assertions) && std::env::var_os("VDI_PRUEBA_PRISA").is_some();
         for _ in 0..segundos * 10 {
             self.corta()?;
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(if prisa { 5 } else { 100 }));
         }
         Ok(())
     }
@@ -444,7 +450,7 @@ fn texto_llano(s: &str) -> bool {
 }
 
 /// ¿Toca hacer la copia? `u` es la última y `intento`, cuándo se empezó.
-fn toca(aj: &Value, u: &Value, intento: f64, ahora: NaiveDateTime) -> bool {
+pub(super) fn toca(aj: &Value, u: &Value, intento: f64, ahora: NaiveDateTime) -> bool {
     let unix = |t: NaiveDateTime| {
         // Una hora que no existe por el cambio de hora es la siguiente.
         let l = |t| Local.from_local_datetime(&t).earliest();
@@ -650,8 +656,10 @@ impl PortalSolo {
         }
         ausente("Esa copia ya no existe.")
     }
+    /// Una réplica con lo que hay ahora en el almacén. Con el motor real pregunta a libvirt, ya con el estado suelto.
     fn motor_de_copias(&self) -> Res<Central> {
-        Ok(self.estado()?.motor.clone())
+        let m = self.estado()?.motor.clone();
+        Ok(m.al_dia()?)
     }
 
     fn pedir_copia(self: &Arc<Self>, huella: &str) -> Res<Respuesta> {

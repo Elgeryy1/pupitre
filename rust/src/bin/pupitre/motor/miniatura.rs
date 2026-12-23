@@ -69,3 +69,15 @@ pub fn encoger(foto: &RgbImage, lado: u32) -> Result<Vec<u8>, Error> {
     )?;
     Ok(res)
 }
+/// Una pantalla toda del mismo color es la de un escritorio que no ha llegado a dibujar nada.
+pub fn se_ve_algo(jpg: &[u8]) -> bool {
+    let Ok(foto) = image::load_from_memory_with_format(jpg, ImageFormat::Jpeg) else {
+        return false;
+    };
+    let foto = foto.into_rgb8();
+    (0..3).any(|c| {
+        let canal = || foto.pixels().map(|p| p[c]);
+        let (bajo, alto) = (canal().min(), canal().max());
+        alto.zip(bajo).is_some_and(|(a, b)| a - b > 24)
+    })
+}

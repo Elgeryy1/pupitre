@@ -285,4 +285,4 @@ pub fn consultar(args: Vec<String>) -> Result<(), Error> {
 }
 
 #[cfg(test)]
-mod pruebas;
+pub(crate) mod pruebas;

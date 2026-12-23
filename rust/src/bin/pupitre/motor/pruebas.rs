@@ -84,7 +84,11 @@ fn consulta_sin_cambios() -> Result<(), Error> {
 }
 
 // Un libvirt de mentira que apunta las llamadas y falla cuando se le dice. El de Python está en `tests/maquinas_libvirt.py`.
-use super::almacen::{Almacen, Flujo, Pozo, cerrar, pruebas::Mentira, responder};
+use super::almacen::{
+    Almacen, Flujo, Pozo, cerrar,
+    pruebas::{Mentira, qemu_img},
+    responder,
+};
 use super::kvm::{Definiciones, Kvm, de_archivo, de_lista, ordenar};
 use super::maquinas::{Conexion, Maquina, Maquinas, Recurso, Reloj, Res};
 use super::taller::Taller;
@@ -264,7 +268,16 @@ impl Maquina for Una {
         self.simple("descongelar")
     }
     fn copiar(&self, xml: &str) -> Res<()> {
-        self.0.simple("copiar", json!(xml))
+        self.0.simple("copiar", json!(xml))?;
+        // Con un disco, deja en el nuevo lo que tiene, como QEMU.
+        if let Some(de) = cerrar(&self.0.0).estado["llenar"].as_str() {
+            let raiz = Element::parse(xml.as_bytes())?;
+            let discos = raiz.get_child("disks").ok_or("Sin discos.")?;
+            let mut l = discos.children.iter().filter_map(|x| x.as_element());
+            let nuevo = l.find_map(|d| d.get_child("target")?.attributes.get("file"));
+            qemu_img(&["convert", "-O", "qcow2", de, nuevo.ok_or("Sin destino.")?])?;
+        }
+        Ok(())
     }
     fn ocupada(&self) -> Res<bool> {
         Ok(self.0.hacer("ocupada", json!(self.1), json!(0), |_| {})? != 0)
@@ -437,6 +450,83 @@ fn maquinas(f: &Falso, finales: &Arc<Mutex<Finales>>, carpeta: &str) -> Res<Maqu
         red,
         ("vdi", carpeta),
     ))
+}
+
+/// Un motor entero para probar el portal: las máquinas son de mentira y los discos, archivos de una carpeta.
+pub(crate) struct Ensayo {
+    f: Falso,
+    discos: Mentira,
+    carpeta: String,
+}
+impl Ensayo {
+    pub fn nuevo(carpeta: &std::path::Path) -> Res<(Self, Kvm)> {
+        let carpeta = carpeta.to_str().ok_or("Ruta rara.")?.to_owned();
+        let (f, discos) = (Falso::default(), Mentira::nueva(&carpeta));
+        let taller = Taller::nuevo(maquinas(&f, &Arc::default(), &carpeta)?, discos.almacen());
+        let k = Kvm::nuevo(taller, de_lista(&Definiciones::default()));
+        f.poner(json!({"maquinas":{}}), json!({}));
+        Ok((Self { f, discos, carpeta }, k))
+    }
+    pub fn ruta(&self, n: &str) -> String {
+        format!("{}/{n}", self.carpeta)
+    }
+    /// Un qcow2 que contiene eso.
+    pub fn poner(&self, n: &str, dentro: &[u8], base: Option<&str>) -> Res<()> {
+        let crudo = tempfile::NamedTempFile::new()?;
+        std::fs::write(crudo.path(), dentro)?;
+        let (de, a) = (crudo.path().to_str().ok_or("Ruta rara.")?, self.ruta(n));
+        let base = base.map(|b| self.ruta(b));
+        let mut o = vec!["convert", "-f", "raw", "-O", "qcow2"];
+        if let Some(b) = &base {
+            o.extend(["-B", b, "-F", "qcow2"]);
+        }
+        o.extend([de, &a]);
+        qemu_img(&o)?;
+        Pozo::refrescar(&self.discos)
+    }
+    /// Lo que vería una máquina.
+    pub fn leer(&self, ruta: &str) -> Res<Vec<u8>> {
+        let crudo = tempfile::NamedTempFile::new()?;
+        let a = crudo.path().to_str().ok_or("Ruta rara.")?;
+        qemu_img(&["convert", "-O", "raw", ruta, a])?;
+        Ok(std::fs::read(crudo.path())?)
+    }
+    pub fn hay(&self) -> Res<Vec<String>> {
+        let mut l = self.discos.nombres()?;
+        l.sort();
+        Ok(l)
+    }
+    pub fn encendida(&self, uuid: &str, disco: &str) {
+        let xml = format!(
+            "<domain><devices><disk type='file'><source file='{}'/><target dev='vda'/></disk></devices></domain>",
+            self.ruta(disco)
+        );
+        cerrar(&self.f.0).estado["maquinas"][uuid] =
+            json!({"nombre":"vdi-x-g1","xml":xml,"estado":[1,1]});
+    }
+    pub fn vivas(&self) -> Vec<String> {
+        self.f.claves("maquinas")
+    }
+    pub fn estado(&self, clave: &str, v: Value) {
+        cerrar(&self.f.0).estado[clave] = v;
+    }
+    pub fn fallan(&self, maquinas: Value, discos: Value) {
+        cerrar(&self.f.0).fallos = maquinas;
+        self.discos.fallar(discos);
+    }
+    /// Cuántas veces se ha pedido eso a libvirt.
+    pub fn veces(&self, que: &str) -> usize {
+        let m = cerrar(&self.f.0);
+        m.diario.iter().filter(|x| x[0] == que).count()
+    }
+    /// Las respuestas del agente de una máquina que ya está lista.
+    pub fn lista() -> Value {
+        let uno = |v: Value| json!({"bien":json!({"return":v}).to_string()});
+        json!([
+            uno(json!({"pid":1})),
+            uno(json!({"exited":true,"exitcode":0,"out-data":"bGlzdG8K"}))
+        ])
+    }
 }
 
 /// Lo arranca `tests/maquinas_libvirt.py` con las mismas órdenes que da a `vdi/motor.py`.

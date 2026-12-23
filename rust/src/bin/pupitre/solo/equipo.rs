@@ -238,7 +238,7 @@ pub(super) fn configurar(
 
 /// El portal de «esquema.py», con lo que añada cada prueba.
 #[cfg(test)]
-fn portal_de_prueba(carpeta: &std::path::Path, sql: &str) -> Result<PortalSolo, Error> {
+pub(super) fn portal_de_prueba(carpeta: &std::path::Path, sql: &str) -> Result<PortalSolo, Error> {
     let hecho = std::process::Command::new("python3")
         .args(["-B", "tests/esquema.py"])
         .arg(carpeta)

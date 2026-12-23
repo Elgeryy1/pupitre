@@ -45,6 +45,8 @@ pub(super) enum Obra {
     Capa(String, String),
     Copia(String, String),
     Ampliar(String, i64),
+    /// Un disco recibido de una copia de seguridad: su nombre, su capacidad y su base.
+    Incorporar(String, i64, Option<String>),
 }
 impl Obra {
     /// La máquina o el disco que ocupa mientras se hace.
@@ -63,13 +65,18 @@ impl Obra {
             | Self::Desde(_, n)
             | Self::Capa(_, n)
             | Self::Copia(_, n)
-            | Self::Ampliar(n, _) => n,
+            | Self::Ampliar(n, _)
+            | Self::Incorporar(n, ..) => n,
         }
     }
     /// El disco que crea.
     pub fn nuevo(&self) -> Option<&str> {
         match self {
-            Self::Vacio(n, _) | Self::Desde(_, n) | Self::Capa(_, n) | Self::Copia(_, n) => Some(n),
+            Self::Vacio(n, _)
+            | Self::Desde(_, n)
+            | Self::Capa(_, n)
+            | Self::Copia(_, n)
+            | Self::Incorporar(n, ..) => Some(n),
             _ => None,
         }
     }
@@ -340,9 +347,25 @@ impl Motor for Real {
     fn olvidar_tpm(&mut self, uuid: &str) -> Result<(), Error> {
         self.luego(Obra::Tpm(uuid.into()))
     }
-    /// Una copia de seguridad sin discos parecería buena y podría desplazar a una que sí los tiene: que falle.
-    fn contenido(&self, _nombre: &str) -> Result<Option<motor::Contenido>, Error> {
-        Err(AUN_NO.into())
+    // Discos de las copias de seguridad: hablan con libvirt. Solo sobre una réplica, sin la base ni el estado.
+    fn contenido(&self, nombre: &str) -> Result<Option<motor::Contenido>, Error> {
+        self.kvm.contenido(nombre)
+    }
+    fn leer_disco(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+        self.kvm.leer_disco(nombre)
+    }
+    fn recibir(&self, nombre: &str, datos: &mut dyn Read, base: Option<&str>) -> Res<()> {
+        if !motor::de_fabrica(nombre) {
+            self.nuestro(nombre)?;
+        }
+        self.kvm.recibir(nombre, datos, base)
+    }
+    fn incorporar(&mut self, nombre: &str, capacidad: i64, base: Option<&str>) -> Res<()> {
+        let base = base.map(str::to_owned);
+        self.antes(Obra::Incorporar(nombre.into(), capacidad, base))
+    }
+    fn descartar(&self, nombre: &str) {
+        self.kvm.descartar(nombre);
     }
     /// Lo guarda el proceso: no pregunta a libvirt.
     fn apagado_limpio(&self, uuid: &str) -> Option<bool> {
@@ -361,6 +384,19 @@ impl Central {
             Self::Real(r) => Some(r),
             Self::Simulado(_) => None,
         }
+    }
+    /// Para lo que no se puede fiar de lo último que se vio: pregunta a libvirt, así que va sin la base ni el estado.
+    /// Aquí un disco solo está en uso si alguna máquina lo tiene abierto para escribir. Nunca vuelve al estado del portal.
+    pub fn al_dia(mut self) -> Result<Self, Error> {
+        if let Self::Real(r) = &mut self {
+            let mut v = r.mirar()?;
+            let escritos = r.kvm.escritos()?;
+            for (n, d) in &mut v.discos {
+                d.en_uso = escritos.contains(n);
+            }
+            r.vista = Arc::new(v);
+        }
+        Ok(self)
     }
     pub fn real_mut(&mut self) -> Option<&mut Real> {
         match self {

@@ -112,13 +112,14 @@ fn hacer(k: &mut Kvm, o: &Obra, espera: Duration) -> Result<(), Error> {
         Obra::Capa(o, v) => k.copiar_capa(o, v),
         Obra::Copia(o, v) => k.copiar_disco(o, v),
         Obra::Ampliar(v, gib) => k.ampliar(v, *gib),
+        Obra::Incorporar(v, capacidad, base) => k.incorporar(v, *capacidad, base.as_deref()),
     }
 }
 
 /// Reserva una máquina o un disco mientras dure.
-struct Reserva(Box<Real>, String);
+pub(super) struct Reserva(Box<Real>, String);
 impl Reserva {
-    fn nueva(r: &Real, clave: &str) -> Self {
+    pub fn nueva(r: &Real, clave: &str) -> Self {
         r.ocupar(clave);
         Self(Box::new(r.clone()), clave.into())
     }
@@ -192,7 +193,23 @@ pub(super) fn abrir(
     } else {
         k.preparar()?;
     }
+    soltar_copias(&k, bd)?;
     Ok(Central::Real(Box::new(Real::nuevo(k)?)))
+}
+/// El portal se cayó copiando un disco en marcha: sin soltarlo, su máquina no deja hacer otra copia.
+pub(super) fn soltar_copias(k: &Kvm, bd: &Connection) -> Result<(), Error> {
+    let marca = format!("{}-copia-", k.prefijo());
+    let quedan = "SELECT 1 FROM sobrantes WHERE substr(volumen,1,length(?1))=?1";
+    if bd.prepare(quedan)?.exists([&marca])? {
+        let uuids = bd
+            .prepare("SELECT uuid FROM escritorios")?
+            .query_map([], |f| f.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        if let Err(e) = k.soltar_copias(&uuids) {
+            eprintln!("No se han podido soltar las copias en marcha: {e}");
+        }
+    }
+    Ok(())
 }
 
 struct Fila {
@@ -220,12 +237,12 @@ enum Paso {
 }
 
 impl PortalSolo {
-    fn real(&self) -> Result<Real, Error> {
+    pub(super) fn real(&self) -> Result<Real, Error> {
         let e = self.estado()?;
         Ok(e.motor.real().ok_or("El motor es simulado.")?.clone())
     }
     /// Hace una orden y deja apuntado lo que ha cambiado, antes de que nadie más la pueda dar por hecha o por pendiente.
-    fn aplicar(&self, k: &mut Kvm, o: &Obra, espera: Duration) -> Result<(), Error> {
+    pub(super) fn aplicar(&self, k: &mut Kvm, o: &Obra, espera: Duration) -> Result<(), Error> {
         let hecho = hacer(k, o, espera);
         // Aunque falle puede haber cambiado algo: se mira.
         let vivos = k.en_marcha();

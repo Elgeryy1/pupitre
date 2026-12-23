@@ -1,19 +1,23 @@
 //! Recuperar un solo escritorio, exista todavía o no. Lo nuevo se baja y se comprueba aparte. El cambio va en una sola transacción.
 use super::*;
+use central::Real;
+use faenas::Reserva;
 use formato::{Disco, Escritorio, Lee};
 use rusqlite::{MAIN_DB, OptionalExtension, Transaction, params_from_iter, types::Value as Sql};
 use std::collections::BTreeMap;
 
+const OCUPADO: &str = "El escritorio está ocupado. Espera a que termine.";
+const ENCENDIDO: &str = "El escritorio se ha encendido mientras tanto. No se ha tocado nada.";
 const QUEJA: &str = "No se ha podido recuperar la copia. El escritorio está como estaba.";
 type Fila = BTreeMap<String, Sql>;
 type Guardar<'a> = &'a dyn Fn(&Transaction<'_>) -> Result<(), Error>;
 /// Qué se recupera, de dónde y quién lo pide.
-struct Pedido {
-    copia: PathBuf,
-    m: Manifiesto,
-    x: Escritorio,
-    disco: Disco,
-    persona: i64,
+pub(super) struct Pedido {
+    pub(super) copia: PathBuf,
+    pub(super) m: Manifiesto,
+    pub(super) x: Escritorio,
+    pub(super) disco: Disco,
+    pub(super) persona: i64,
 }
 
 /// Discos recibidos que aún no son de nadie. Están en «sobrantes» por si hay una caída. Si algo falla, se quitan.
@@ -21,10 +25,21 @@ struct Obra<'a> {
     p: &'a PortalSolo,
     nuevos: Vec<(String, i64, Option<String>)>,
     hecho: bool,
+    /// Con el motor real, los discos nuevos, las bases que usan y el escritorio: nadie más los toca mientras tanto.
+    reservas: Vec<Reserva>,
 }
 impl Drop for Obra<'_> {
     fn drop(&mut self) {
         if self.hecho {
+            return;
+        }
+        if self.p.real().is_ok() {
+            // Primero el escritorio y al final su base. Lo que no se pueda quitar sigue en «sobrantes».
+            for (n, ..) in self.nuevos.iter().rev() {
+                if let Err(e) = self.p.quitar_disco(n) {
+                    eprintln!("recuperación a medias, {n}: {e}");
+                }
+            }
             return;
         }
         let quitar = || -> Res<()> {
@@ -46,9 +61,60 @@ impl Drop for Obra<'_> {
     }
 }
 impl Obra<'_> {
+    /// Con el motor real, un disco que otro esté creando, copiando o borrando no se toca.
+    fn reservar(&mut self, clave: &str) -> Res<()> {
+        let e = self.p.estado()?;
+        let Some(r) = e.motor.real() else {
+            return Ok(());
+        };
+        if r.ocupado(clave) {
+            return conflicto(OCUPADO);
+        }
+        self.reservas.push(Reserva::nueva(r, clave));
+        Ok(())
+    }
+    /// Que las faenas y la vigilancia no lo toquen mientras está «copiando».
+    fn reservar_escritorio(&mut self, id: &str) -> Res<()> {
+        let uuid = {
+            let e = self.p.estado()?;
+            let fila =
+                e.bd.0
+                    .query_row("SELECT uuid FROM escritorios WHERE id=?", [id], |f| {
+                        f.get::<_, String>(0)
+                    });
+            let uuid = fila.optional()?;
+            let vivo = |r: &Real| uuid.as_ref().is_some_and(|u| r.vista.vivos.contains(u));
+            if e.motor.real().is_some_and(vivo) {
+                return conflicto(ENCENDIDO);
+            }
+            uuid
+        };
+        uuid.map_or(Ok(()), |u| self.reservar(&u))
+    }
+    /// Deja libre el nombre de un disco nuevo y lo apunta en «sobrantes» antes de crearlo.
+    fn sitio_en_real(&mut self, nuevo: &str) -> Res<()> {
+        self.reservar(nuevo)?;
+        // Lo último que se vio puede ser de hace unos segundos: antes de quitar un resto se pregunta.
+        let esta = self.p.motor_de_copias()?.existe_disco(nuevo)?;
+        let ocupado = "El volumen de destino no está disponible.";
+        Ok(self.p.obrar(Duration::ZERO, |t, m| {
+            let cola = "SELECT 1 FROM sobrantes WHERE volumen=?";
+            if usado(t, nuevo)? || esta && !t.prepare(cola)?.exists([nuevo])? {
+                return Err(ocupado.into());
+            }
+            if esta {
+                m.borrar_resto(nuevo)?;
+            }
+            t.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", [nuevo])?;
+            Ok(())
+        })?)
+    }
     /// Baja un disco de la copia. Si vuelve bien, está entero y su huella coincide.
     fn traer(&mut self, copia: &Path, d: &Disco, nuevo: &str, marcha: &Marcha<'_>) -> Res<()> {
-        let motor = {
+        let motor = if self.p.real().is_ok() {
+            self.sitio_en_real(nuevo)?;
+            self.p.motor_de_copias()?
+        } else {
             let Estado { bd, motor, .. } = &mut *self.p.estado()?;
             let mut m = motor.clone();
             bd.a_la_vez(|t| {
@@ -74,8 +140,18 @@ impl Obra<'_> {
         Ok(motor.recibir(nuevo, &mut datos, d.base.as_deref())?)
     }
     /// Todo a la vez: si falla el apunte, los discos no cuentan.
-    fn terminar(mut self, f: impl FnOnce(&Transaction<'_>, f64) -> Result<(), Error>) -> Res<()> {
-        {
+    fn terminar(
+        mut self,
+        mut f: impl FnMut(&Transaction<'_>, f64) -> Result<(), Error>,
+    ) -> Res<()> {
+        if self.p.real().is_ok() {
+            self.p.obrar(Duration::ZERO, |t, m| {
+                for (n, capacidad, base) in &self.nuevos {
+                    m.incorporar(n, *capacidad, base.as_deref())?;
+                }
+                f(t, segundos()?)
+            })?;
+        } else {
             let Estado { bd, motor, .. } = &mut *self.p.estado()?;
             let (mut m, ahora) = (motor.clone(), hora()?);
             for (n, capacidad, base) in &self.nuevos {
@@ -89,7 +165,7 @@ impl Obra<'_> {
     }
 }
 /// ¿Lo nombra ya algo que no sea la cola de borrado?
-fn usado(bd: &Connection, v: &str) -> Result<bool, Error> {
+pub(super) fn usado(bd: &Connection, v: &str) -> Result<bool, Error> {
     let sql = format!("SELECT 1 FROM ({}) WHERE volumen=?", motor::REFERENCIAS);
     Ok(bd.prepare(&sql)?.exists([v])?)
 }
@@ -107,7 +183,7 @@ fn libre(bd: &Connection, id: &str, encendido: &str) -> Res<Option<(String, i64)
         return conflicto("Ese escritorio está en la papelera. Restáuralo antes desde allí.");
     }
     if escritorios::ocupado(&estado).is_some() {
-        return conflicto("El escritorio está ocupado. Espera a que termine.");
+        return conflicto(OCUPADO);
     }
     let examen = bd.query_row(
         "SELECT x.titulo FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.escritorio=? AND u.fase<>'hecho' LIMIT 1",
@@ -220,7 +296,7 @@ impl PortalSolo {
         bien(StatusCode::ACCEPTED)
     }
 
-    fn traer_escritorio(&self, q: &Pedido) -> Res<()> {
+    pub(super) fn traer_escritorio(&self, q: &Pedido) -> Res<()> {
         let Pedido {
             copia: d,
             m,
@@ -259,6 +335,7 @@ impl PortalSolo {
             p: self,
             nuevos: vec![],
             hecho: false,
+            reservas: vec![],
         };
         // Su base puede haberse borrado ya. Si se trae, queda apuntada para desaparecer cuando no la use nadie.
         let mut bases = disco
@@ -270,7 +347,11 @@ impl PortalSolo {
         bases.dedup();
         for v in bases {
             let b = m.disco(v).filter(|b| b.base.is_none());
+            // Con el motor real, que nadie la borre mientras llega lo que va encima.
+            let suya = self.real().ok().map(|r| Reserva::nueva(&r, v));
+            let motor = self.motor_de_copias()?;
             if motor.existe_disco(v)? {
+                obra.reservas.extend(suya);
                 // Encima de otra base, el disco recuperado no serviría para nada.
                 let largo = motor.contenido(v)?.map(|x| x.largo);
                 if b.zip(largo).is_some_and(|(b, n)| b.archivo.largo != n) {
@@ -278,6 +359,7 @@ impl PortalSolo {
                 }
                 continue;
             }
+            drop(suya);
             let Some(b) = b else {
                 return conflicto("A la copia le falta la plantilla de ese escritorio.");
             };
@@ -296,13 +378,11 @@ impl PortalSolo {
             }
             Ok(())
         };
+        // Antes que el cambio de estado: si no, parecería una copia que se quedó a medias.
+        obra.reservar_escritorio(&x.id)?;
         // Ocupado desde aquí: nadie lo enciende ni lo cambia mientras llega su disco.
         let antes = self.apuntar(|t, _| {
-            let e = libre(
-                t,
-                &x.id,
-                "El escritorio se ha encendido mientras tanto. No se ha tocado nada.",
-            )?;
+            let e = libre(t, &x.id, ENCENDIDO)?;
             t.execute(
                 "UPDATE escritorios SET estado='copiando',aviso='',encendido=NULL WHERE id=?",
                 [&x.id],
@@ -313,6 +393,8 @@ impl PortalSolo {
             return self.rehacer(q, fila, obra, &volver, &marcha);
         };
         let nuevo = format!("{}-{}-g{}.qcow2", motor.prefijo(), x.id, generacion + 1);
+        // Se sueltan al salir, cuando el escritorio ya no está «copiando».
+        let _reservas = std::mem::take(&mut obra.reservas);
         let cambiar = || {
             obra.traer(d, disco, &nuevo, &marcha)?;
             obra.terminar(|t, ahora| {
@@ -440,7 +522,7 @@ impl PortalSolo {
 }
 
 /// La base de la copia, en memoria. No se escribe en ningún sitio.
-fn leer_base(d: &Path, m: &Manifiesto, marcha: &Marcha<'_>) -> Res<Connection> {
+pub(super) fn leer_base(d: &Path, m: &Manifiesto, marcha: &Marcha<'_>) -> Res<Connection> {
     let mut b = Vec::new();
     Lee::nuevo(d, &m.base, marcha)?.read_to_end(&mut b)?;
     if b.len() < 100 || !b.starts_with(b"SQLite format 3\0") {
