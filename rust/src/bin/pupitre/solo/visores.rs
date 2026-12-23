@@ -35,6 +35,14 @@ impl Puertas {
         }
         .load(Ordering::Relaxed)
     }
+    /// No se ha podido escuchar en él.
+    pub fn quitar(&self, visor: &str) {
+        match visor {
+            "programa" => &self.programa,
+            _ => &self.rdp,
+        }
+        .store(0, Ordering::Relaxed);
+    }
 }
 
 /// Lo que permite administración en todo el portal.
@@ -134,6 +142,9 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         }
         (&Method::POST, ["visores", id, "enlace"]) if !id.is_empty() => {
             Ruta::nueva(Rol::Alumno, |c| resolver(enlazar(c))).en_persona()
+        }
+        (&Method::POST, ["visores", id, "programa" | "rdp"]) if !id.is_empty() => {
+            Ruta::nueva(Rol::Alumno, |_| Err("Se atiende aparte.".into())).en_persona()
         }
         (&Method::DELETE, ["visores", id, "enlace"]) if !id.is_empty() => {
             Ruta::nueva(Rol::Alumno, |c| resolver(desenlazar(c)))

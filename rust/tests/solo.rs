@@ -444,6 +444,11 @@ fn acceso_carreras_externas() -> std::io::Result<()> {
 }
 
 #[test]
+fn programas_de_escritorio() -> std::io::Result<()> {
+    probar("tests/programas_solo.py")
+}
+
+#[test]
 fn pantalla_y_sonido() -> std::io::Result<()> {
     probar("tests/pantalla_solo.py")
 }

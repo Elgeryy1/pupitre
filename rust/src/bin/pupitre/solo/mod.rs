@@ -152,6 +152,7 @@ pub(super) struct PortalSolo {
     pincel: Arc<tokio::sync::Semaphore>,
     emisiones: Mutex<pupitre::emision::Emisiones>,
     pantallas: std::path::PathBuf,
+    pasos: directo::Pasos,
     copias: copias::Copias,
     agentes: std::path::PathBuf,
     repartir: Arc<tokio::sync::Notify>,
@@ -695,6 +696,7 @@ impl PortalSolo {
             pincel: Arc::new(tokio::sync::Semaphore::new(1)),
             emisiones: Default::default(),
             pantallas: base.with_file_name("pantallas"),
+            pasos: Default::default(),
             copias,
             agentes: base.with_file_name("agentes"),
             repartir: Default::default(),
@@ -883,6 +885,13 @@ impl PortalSolo {
             None
         };
         let mut cambio = ruta(&metodo, &camino);
+        let visor = match (&metodo, camino.as_slice()) {
+            (&Method::POST, ["visores", id, "programa"]) if !id.is_empty() => Some("programa"),
+            (&Method::POST, ["visores", id, "rdp"]) if !id.is_empty() => Some("rdp"),
+            _ => None,
+        };
+        let host_visor = r.headers().get(header::HOST).and_then(|h| h.to_str().ok());
+        let host_visor = visor.and(host_visor).map(str::to_owned);
         if con_clave && let Some(r) = cambio.as_mut().filter(|r| r.personal) {
             // Algunas solo están vedadas a quien ve el portal como otra persona. Con una clave no pasa.
             match referencia_api::con_clave(&metodo, &camino) {
@@ -1146,6 +1155,16 @@ impl PortalSolo {
             }
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip, (raiz, turno));
+            }
+            if let Some(visor) = visor {
+                let quien = Quien {
+                    uri,
+                    huella,
+                    ip,
+                    seguro,
+                    propio,
+                };
+                return portal.archivo_visor(&quien, !con_clave, visor, host_visor.as_deref());
             }
             if let Some(o) = copias {
                 return portal.atender_copias(o, &huella, datos); // usa carpetas que pueden tardar: no retiene la base

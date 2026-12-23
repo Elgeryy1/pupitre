@@ -1,5 +1,6 @@
 //! Las pantallas abiertas: de quién son, si su teclado llega a la máquina y lo que queda apuntado al abrirlas y al cerrarlas.
 use super::*;
+use pupitre::spice::Control;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Cuántas pantallas, o cuántos sonidos, caben a la vez en un escritorio.
@@ -24,10 +25,19 @@ pub(super) struct Consola {
     pub deja: watch::Sender<Deja>,
     /// Por dónde va el ratón de quien manda.
     pub raton: AtomicU32,
+    /// Con un programa, lo lleva su canal de teclado y ratón.
+    pub control: Option<Arc<Control>>,
     /// Su fila de asistencia.
     pub conexion: Option<i64>,
 }
 impl Consola {
+    fn puntero(&self) -> (u32, u32) {
+        if let Some(c) = &self.control {
+            return c.posicion();
+        }
+        let n = self.raton.load(Ordering::Relaxed);
+        (n >> 16, n & 0xffff)
+    }
     pub fn mover(&self, x: u16, y: u16) {
         self.raton
             .store(u32::from(x) << 16 | u32::from(y), Ordering::Relaxed);
@@ -61,9 +71,8 @@ impl Abiertas {
         let l = self.lista().ok()?;
         l.iter()
             .filter(|c| c.escritorio == id && c.deja.borrow().manda)
-            .map(|c| c.raton.load(Ordering::Relaxed))
-            .find(|n| *n != 0)
-            .map(|n| (n >> 16, n & 0xffff))
+            .map(|c| c.puntero())
+            .find(|p| *p != (0, 0))
     }
 }
 
@@ -138,6 +147,7 @@ impl Sitio {
             })
             .0,
             raton: AtomicU32::new(0),
+            control: None,
             conexion: apuntar(c, id, que, (propia, false, false))?,
         };
         Self::nuevo(portal, c.aula, consola).map(Some)

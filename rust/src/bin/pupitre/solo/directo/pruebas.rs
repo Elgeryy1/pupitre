@@ -212,6 +212,7 @@ fn quien_esta_dentro() -> Result<(), Error> {
             comparte: true,
         };
         let c = Arc::new(consolas::Consola {
+            control: None,
             escritorio: "e".into(),
             persona,
             nombre: nombre.into(),
