@@ -12,7 +12,7 @@ use std::{
 
 const MAX_ARCHIVO: u64 = 500 << 20; // por archivo y por tarea
 const MAX_REPARTIR: usize = 1000;
-const RESERVA: u64 = 5 << 30;
+pub(super) const RESERVA: u64 = 5 << 30;
 const PASA: &str = "Entre todos los archivos no se puede pasar de 500 MB.";
 const DANADO: &str = "No se ha podido abrir el zip. Comprueba que no está dañado.";
 
@@ -47,7 +47,7 @@ fn parametro(uri: &hyper::Uri, clave: &str) -> String {
 }
 
 /// Ruta relativa que vale en Linux, Windows y dentro de un zip. Vacía si no queda nada.
-fn ruta_limpia(ruta: &str) -> String {
+pub(in super::super) fn ruta_limpia(ruta: &str) -> String {
     let trozos = ruta.split(['/', '\\']).map(limpio);
     let trozos = trozos.filter(|t| !t.is_empty()).collect::<Vec<_>>();
     trozos[trozos.len().saturating_sub(8)..].join("/")

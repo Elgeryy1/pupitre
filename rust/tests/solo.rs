@@ -357,3 +357,8 @@ fn envio_de_recuperacion() -> std::io::Result<()> {
 fn cambiar_correo_propio() -> std::io::Result<()> {
     probar("tests/cambiar_correo.py")
 }
+
+#[test]
+fn reparto_y_recogida() -> std::io::Result<()> {
+    probar("tests/reparto_solo.py")
+}

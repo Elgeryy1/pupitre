@@ -50,6 +50,7 @@ mod horarios;
 mod identidades_acceso;
 mod importar;
 mod inscripciones;
+mod invitado;
 mod limites;
 mod lista_entradas;
 mod manual;
@@ -89,6 +90,7 @@ struct Estado {
     preguntando: std::collections::HashSet<i64>,
     instalacion: Option<entrada::Instalacion>,
     conmutador: enchufes::Conmutador,
+    turnos: tareas::reparto::Turnos,
 }
 pub(super) struct PortalSolo {
     estado: Mutex<Estado>,
@@ -106,6 +108,8 @@ pub(super) struct PortalSolo {
     emisiones: Mutex<pupitre::emision::Emisiones>,
     pantallas: std::path::PathBuf,
     copias: copias::Copias,
+    agentes: std::path::PathBuf,
+    repartir: Arc<tokio::sync::Notify>,
 }
 
 /// Quién hace la petición y qué pide.
@@ -555,6 +559,8 @@ impl PortalSolo {
             emisiones: Default::default(),
             pantallas: base.with_file_name("pantallas"),
             copias,
+            agentes: base.with_file_name("agentes"),
+            repartir: Default::default(),
             estado: Mutex::new(Estado {
                 bd,
                 motor,
@@ -563,6 +569,7 @@ impl PortalSolo {
                 insistir: Default::default(),
                 instalacion,
                 conmutador,
+                turnos: Default::default(),
                 freno: Default::default(),
                 preguntando: Default::default(),
             }),
@@ -939,6 +946,15 @@ impl PortalSolo {
                 && matches!(camino.as_slice(), ["medios"] | ["medios", _, "reintentar"])
             {
                 portal.lanzar_bajadas(&mut estado)?;
+            }
+            if r.status().is_success()
+                && let ["tareas", id, accion] = camino.as_slice()
+            {
+                // Quien entrega solo pide lo suyo.
+                if *accion != "entregar" {
+                    estado.turnos.olvidar(id);
+                }
+                portal.repartir.notify_one();
             }
             // Una petición denegada también llega aquí. Si ha salido bien, la tarea existía y su identificador es de fiar.
             if r.status().is_success()
