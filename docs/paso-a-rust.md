@@ -2,6 +2,8 @@
 
 **Decidido el 22 de diciembre de 2026: se hace cuanto antes.** Rust es el lenguaje elegido por el autor. Todavía no hay nada escrito.
 
+**Orden acordado el 23 de diciembre:** primero se termina en Python lo que ya está escrito, después se pasa todo el servidor a Rust y por último se hacen las ideas pendientes, ya en Rust. El reparto de tareas está en [AGENTS.md](../AGENTS.md).
+
 ## Por qué
 
 - Un solo programa para instalar, sin entorno de Python ni versiones que casar.

@@ -4,6 +4,46 @@ Lee [LEEME.md](LEEME.md) y la prueba de la parte afectada. Código compacto, nom
 
 Para ideas y decisiones tomadas, lee [docs/ideas-para-ia.md](docs/ideas-para-ia.md). El servidor va a pasar a Rust: antes de añadir una función en Python, mira el [plan](docs/paso-a-rust.md).
 
+## Faena: léelo antes de tocar nada
+
+Orden decidido por Gerard el 23 de diciembre de 2026:
+
+1. **Hoy: terminar lo que ya está escrito** (las ocho piezas de la tabla). Funcional, estable y probado. Nada nuevo.
+2. **Después: reescribir el servidor en Rust**, por piezas, según el [plan](docs/paso-a-rust.md). Lo terminado en el paso 1 es el modelo.
+3. **Al final: las ideas pendientes**, ya en Rust.
+
+### Quién hace qué
+
+**G** es la IA de Gerard, que tiene el servidor con KVM. **T** es Thiago y su IA.
+
+| Pieza | Quién | Qué falta | Archivos suyos | Estado |
+|---|---|---|---|---|
+| Unir las ocho ramas | T | Nada: hecho en `ensayo-union` y ya en `siguiente` | | Hecho |
+| Pruebas reales de todo junto | G | Pasarlas en el servidor y repartir los fallos | `pruebas/real_*.py` | En marcha |
+| `cuentas` | G | Volver a identificarse con cuenta externa antes de lo delicado; que una clave de API no nazca con «todo»; calcular la contraseña fuera de la transacción | `vdi/acceso*.py`, `vdi/almacen.py`, `vdi/partes/acceso.py`, `vdi/partes/moodle.py`, `vdi/partes/personas.py` | En marcha |
+| `redes` | G | Prueba real de direcciones falsas | `vdi/redes.py`, `vdi/conmutador.py`, `vdi/motor.py`, `vdi/servicio.py` | Pendiente |
+| `servidor` | G | Terminar y probar «recuperar un escritorio de la última copia». Hasta entonces, apagado de fábrica | `vdi/partes/cuidado.py`, `vdi/autocomprobacion.py`, `actualizar.sh` | Pendiente |
+| `entradas` | G | Escritorio remoto en el navegador contra un Windows real | `vdi/partes/entradas.py`, `vdi/rdp_web.py`, `vdi/webs.py`, `vdi/entrada_ssh.py` | Pendiente |
+| `windows` | G | Repetir la prueba real, ya con todo junto | `vdi/windows/`, `vdi/partes/windows.py`, `web/partes/windows*` | Pendiente |
+| `examen` | T | Tope de grabaciones a la vez y de espacio; caducidad de fábrica; que al llegar al tope el examen siga y el docente lo sepa. Cada grabación gasta unos 134 MB de memoria | `vdi/grabacion.py`, `vdi/partes/examen*.py`, `web/partes/examen*` | Pendiente |
+| `moodle` (plugin y tema) | T | Pasar `comprobar.sh` y el codechecker sin avisos; mirar catalán y móvil en `post.scss` | `moodle/` (la carpeta, no `vdi/partes/moodle.py`) | Pendiente |
+| `manual` | T | Repasar cada guía contra la pantalla real; teclado, zoom y lector de pantalla | `ayuda/`, `vdi/partes/manual.py`, `web/partes/manual*` | Pendiente |
+| JavaScript en GitHub | T | Una prueba de navegador con el motor simulado | `.github/`, `pruebas/eslint.config.mjs` | Pendiente |
+
+### Para no pisarnos
+
+- **Se parte de `siguiente`** y se vuelve a `siguiente`. `main` solo avanza cuando todo pase en el servidor. Haz `git fetch` antes de empezar y antes de subir.
+- Una rama corta por pieza, con tu letra delante: `g/redes`, `t/examen`. Se une con una solicitud de cambios y las pruebas de GitHub en verde.
+- Toca solo los archivos de tus piezas. Si necesitas uno del otro, pídelo en la solicitud de cambios.
+- No reescribas ni borres ramas ajenas. Nada de `push --force`.
+- Al empezar o acabar, cambia el estado en esta tabla dentro de la misma rama.
+- Si cambias tablas, avisa: `ESQUEMA` en `vdi/version.py` solo puede subirlo uno a la vez.
+- **Pieza terminada** significa: unitarias y prueba real pasadas, caso permitido y caso denegado, sin «a medias» y con LEEME y ayuda al día. Si no tienes servidor con KVM, escribe «falta prueba real» y la pasa G.
+
+### Hoy no
+
+Ideas nuevas, cambios de diseño, otras dependencias y código en Rust.
+
 ## Mapa del código
 
 - `vdi/__main__.py` arranca aiohttp. `vdi/web.py` controla sesiones, API y WebSocket. `vdi/permisos.py` define roles, alcance y acceso a recursos compartidos.
