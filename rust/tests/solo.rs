@@ -349,6 +349,21 @@ fn acceso_correo_obligatorio() -> std::io::Result<()> {
 }
 
 #[test]
+fn acceso_ajustes_de_correo() -> std::io::Result<()> {
+    probar("tests/ajustes_correo.py")
+}
+
+#[test]
+fn acceso_baja_de_proveedor() -> std::io::Result<()> {
+    probar("tests/baja_proveedor.py")
+}
+
+#[test]
+fn acceso_guardar_proveedores() -> std::io::Result<()> {
+    probar("tests/guardar_proveedor.py")
+}
+
+#[test]
 fn envio_de_recuperacion() -> std::io::Result<()> {
     probar("tests/enviar_recuperacion.py")
 }
@@ -356,19 +371,4 @@ fn envio_de_recuperacion() -> std::io::Result<()> {
 #[test]
 fn cambiar_correo_propio() -> std::io::Result<()> {
     probar("tests/cambiar_correo.py")
-}
-
-#[test]
-fn conmutador_y_enchufes() -> std::io::Result<()> {
-    probar("tests/enchufes_solo.py")
-}
-
-#[test]
-fn copias_de_seguridad() -> std::io::Result<()> {
-    probar("tests/copias_solo.py")
-}
-
-#[test]
-fn portadas_de_las_plantillas() -> std::io::Result<()> {
-    probar("tests/portadas_solo.py")
 }

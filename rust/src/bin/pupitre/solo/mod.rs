@@ -12,17 +12,20 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 mod acceso;
+mod ajustes_correo;
 mod ajustes_entradas;
 mod alta_plantilla;
 mod api_lectura;
 mod aula;
 mod avisos;
+mod baja_proveedor;
 mod bajas;
 mod binario;
 mod bloque;
 mod cambiar_correo;
 mod claves;
 mod compartir_entradas;
+mod config_proveedor;
 mod configuracion_acceso;
 mod copias;
 mod correo_smtp;
@@ -46,6 +49,7 @@ mod estado_portal;
 mod fichas_entradas;
 mod freno;
 mod grupos;
+mod guardar_proveedor;
 mod horarios;
 mod identidades_acceso;
 mod importar;
@@ -68,9 +72,11 @@ mod recuperar_clave;
 mod recursos;
 mod redes;
 mod referencia_api;
+mod reparto_externo;
 mod reservas;
 mod retirar_categoria;
 mod saml_metadatos;
+mod secretos;
 mod servidor;
 mod suplencias;
 mod tareas;
@@ -689,6 +695,24 @@ impl PortalSolo {
         let copias = copias::ruta(&metodo, &camino);
         let prueba_correo = metodo == Method::POST && api == "acceso/correo/probar";
         let obligar_correo = metodo == Method::POST && api == "acceso/ajustes/correo_obligatorio";
+        let ajustes_correo = metodo == Method::POST && api == "acceso/ajustes/correo";
+        let baja_proveedor = match (&metodo, camino.as_slice()) {
+            (&Method::DELETE, ["acceso", "proveedores", id]) if !id.is_empty() => Some(
+                percent_encoding::percent_decode_str(id)
+                    .decode_utf8_lossy()
+                    .into_owned(),
+            ),
+            _ => None,
+        };
+        let guardar_proveedor = match (&metodo, camino.as_slice()) {
+            (&Method::POST, ["acceso", "proveedores"]) => Some(None),
+            (&Method::POST, ["acceso", "proveedores", id]) if !id.is_empty() => Some(Some(
+                percent_encoding::percent_decode_str(id)
+                    .decode_utf8_lossy()
+                    .into_owned(),
+            )),
+            _ => None,
+        };
         let metadatos = lectura.then(|| proveedor_metadatos(&camino)).flatten();
         let publica = matches!(
             (&metodo, api),
@@ -727,6 +751,9 @@ impl PortalSolo {
             && !estado_web
             && !prueba_correo
             && !obligar_correo
+            && !ajustes_correo
+            && baja_proveedor.is_none()
+            && guardar_proveedor.is_none()
             && consulta.is_none()
             && cambio.is_none()
             && copias.is_none()
@@ -857,6 +884,15 @@ impl PortalSolo {
             }
             if obligar_correo {
                 return portal.cambiar_correo_obligatorio(&huella, datos);
+            }
+            if ajustes_correo {
+                return portal.cambiar_ajustes_correo(&huella, datos);
+            }
+            if let Some(id) = baja_proveedor {
+                return portal.borrar_proveedor(&huella, &id);
+            }
+            if let Some(id) = guardar_proveedor {
+                return portal.guardar_proveedor(&huella, id.as_deref(), datos);
             }
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip, raiz);

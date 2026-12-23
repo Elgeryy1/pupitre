@@ -1,12 +1,7 @@
 //! Configuración de acceso para administración. Las credenciales solo se indican por presencia.
 use super::*;
-use rustix::fs::{Mode, OFlags, open, openat};
 use sesion::{ajuste, consultas::filas};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    io::Read,
-    os::unix::fs::MetadataExt,
-};
+use std::collections::BTreeSet;
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     matches!(
@@ -16,47 +11,14 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     .then(|| Ruta::nueva(Rol::Admin, ver))
 }
 
-fn leer_secretos(bd: &Connection) -> Result<BTreeMap<String, String>, Error> {
-    const MAXIMO: u64 = 1024 * 1024;
-    let fallo = "No se puede leer el archivo de credenciales.";
-    let carpeta = bd
-        .path()
-        .map(Path::new)
-        .and_then(Path::parent)
-        .ok_or(fallo)?;
-    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
-    let dir = open(carpeta, flags | OFlags::DIRECTORY, Mode::empty()).map_err(|_| fallo)?;
-    let archivo = match openat(
-        dir,
-        "secretos.json",
-        flags | OFlags::NONBLOCK,
-        Mode::empty(),
-    ) {
-        Err(rustix::io::Errno::NOENT) => return Ok(BTreeMap::new()),
-        Err(_) => return Err(fallo.into()),
-        Ok(fd) => File::from(fd),
-    };
-    let meta = archivo.metadata().map_err(|_| fallo)?;
-    if !meta.is_file() || meta.nlink() != 1 || meta.mode() & 0o077 != 0 || meta.len() > MAXIMO {
-        return Err(fallo.into());
-    }
-    let mut bytes = vec![];
-    archivo
-        .take(MAXIMO + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| fallo)?;
-    if bytes.len() as u64 > MAXIMO {
-        return Err(fallo.into());
-    }
-    Ok(serde_json::from_slice(&bytes).map_err(|_| fallo)?)
-}
-
 pub(super) fn secreto(bd: &Connection, clave: &str) -> Result<Option<String>, Error> {
-    Ok(leer_secretos(bd)?.remove(clave).filter(|v| !v.is_empty()))
+    Ok(super::secretos::leer(bd)?
+        .remove(clave)
+        .filter(|v| !v.is_empty()))
 }
 
 fn secretos(bd: &Connection) -> Result<BTreeSet<String>, Error> {
-    Ok(leer_secretos(bd)?
+    Ok(super::secretos::leer(bd)?
         .into_iter()
         .filter_map(|(clave, valor)| (!valor.is_empty()).then_some(clave))
         .collect())

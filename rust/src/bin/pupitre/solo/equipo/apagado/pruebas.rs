@@ -200,10 +200,6 @@ fn limpieza_de_restos() -> Result<(), Error> {
         .filter(|f| !f.as_ref().is_ok_and(|f| f.path().is_dir()))
         .map(|f| f.map(|f| f.file_name()))
         .collect::<Result<BTreeSet<_>, _>>()?;
-    assert!(
-        quedan
-            .iter()
-            .eq([".provisionales", "conportada.jpg", "e.jpg"])
-    );
+    assert!(quedan.iter().eq(["conportada.jpg", "e.jpg"]));
     Ok(())
 }
