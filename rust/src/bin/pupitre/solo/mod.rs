@@ -356,7 +356,6 @@ fn sin_datos(camino: &[&str]) -> bool {
             | ["examenes", "escritorio", _, "enterado"]
             | ["volver"]
             | ["windows", "controladores"]
-            | ["cuidado", "comprobar"]
             | ["cuidado", "avisos", "probar"]
     )
 }
@@ -1032,9 +1031,17 @@ impl PortalSolo {
         let datos = if metodo == Method::POST && api != "salir" {
             let cuerpo = http_body_util::Limited::new(r.into_body(), 256 * 1024);
             match tokio::time::timeout(Duration::from_secs(30), cuerpo.collect()).await {
-                Ok(Ok(b)) => serde_json::from_slice::<Value>(&b.to_bytes())
-                    .ok()
-                    .filter(Value::is_object),
+                Ok(Ok(b)) => {
+                    let b = b.to_bytes();
+                    // Aquí el cuerpo es opcional, pero si viene tiene que ser válido.
+                    if b.is_empty() && api == "cuidado/comprobar" {
+                        Some(json!({}))
+                    } else {
+                        serde_json::from_slice::<Value>(&b)
+                            .ok()
+                            .filter(Value::is_object)
+                    }
+                }
                 Ok(Err(_)) => {
                     return error(
                         StatusCode::PAYLOAD_TOO_LARGE,
@@ -1161,7 +1168,7 @@ impl PortalSolo {
                 return portal.ver_cuidado(&huella);
             }
             if metodo == Method::POST && uri.path() == "/api/cuidado/avisos/probar" {
-                return portal.probar_avisos_cuidado(&huella, datos);
+                return portal.probar_avisos_cuidado(&huella);
             }
             if metodo == Method::POST && uri.path() == "/api/cuidado/comprobar" {
                 return portal.comprobar_servidor(&huella, datos);

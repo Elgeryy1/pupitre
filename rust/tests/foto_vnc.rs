@@ -1,8 +1,10 @@
 use pupitre::foto_vnc::fotografiar;
 use std::io::{self, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 fn saludo(an: u16, al: u16) -> Vec<u8> {
     let mut b = b"RFB 003.008\n\x01\x01\0\0\0\0".to_vec();
@@ -136,5 +138,32 @@ fn plazo_y_cierre() -> io::Result<()> {
         io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
     ));
     assert_eq!(b.read(&mut [0])?, 0);
+    Ok(())
+}
+
+#[test]
+fn plazo_total_contra_goteo_lento() -> io::Result<()> {
+    let escucha = TcpListener::bind("127.0.0.1:0")?;
+    let dir = escucha.local_addr()?;
+    let hilo = thread::spawn(move || {
+        let Ok((mut s, _)) = escucha.accept() else {
+            return;
+        };
+        for _ in 0..20 {
+            if s.write_all(&[b'R']).is_err() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(60));
+        }
+    });
+    let cliente = TcpStream::connect(dir)?;
+    let inicio = Instant::now();
+    let e = fotografiar(cliente.into(), Duration::from_millis(200)).unwrap_err();
+    assert!(matches!(
+        e.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    ));
+    assert!(inicio.elapsed() < Duration::from_millis(600));
+    let _ = hilo.join();
     Ok(())
 }

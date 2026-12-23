@@ -4,12 +4,12 @@ La referencia de Python es `b6b4f4dd7459c0e2eec2b7395d69d5651eaeee8d`. El arranq
 
 ## Entregas, cuidado y órdenes de consola
 
-Escrito por Antigravity en `g/antigravity-neon` (hasta `26255b6`) y revisado después contra Python. Se reconocen **273 de 346 rutas**. Última batería, en el otro PC: 259 pasan y 6 omitidas (4 de KVM, sin ejecutar). Todo con el motor simulado, y `systemd`, `virsh` y el portal de mentira en las órdenes de consola.
+Escrito por Antigravity en `g/antigravity-neon` (hasta `783fa27`) y revisado después contra Python. Se reconocen **273 de 346 rutas**. Última batería, en el otro PC: 259 pasan y 6 omitidas (4 de KVM, sin ejecutar). Todo con el motor simulado, y `systemd`, `virsh` y el portal de mentira en las órdenes de consola.
 
 - **Entregas de máquinas** ([código](src/bin/pupitre/solo/crear/entregas/vigilar.rs), [pruebas](tests/entregas_resto.py)): detalle, entregar, comprobar la huella, recogida al acabar el plazo, caducidad con aviso de una semana y copias olvidadas. El escritorio se para en una transacción corta y los discos se copian después, de uno en uno y sin parar el portal. Lo que se está copiando no lo borra la limpieza. Si se corta, se repite, y a la tercera se avisa. Falta prueba real (`pruebas/real_entregas.py`).
 - **Cuidado en segundo plano** ([código](src/bin/pupitre/solo/cuidado_fondo.rs), [pruebas](tests/cuidado_fondo.py)): avisos por correo con calma de diez minutos y resumen diario, `.estado.json` para `actualizar.sh`, servidores que vuelven a iniciarse hasta cinco veces al día y comprobación diaria. Falta prueba real con libvirt e invitados.
 - **`pupitre rescate <usuario>`** ([pruebas](tests/rescate_cli.py)): contraseña temporal de administración, igual que `python -m vdi.rescate`.
-- **`pupitre copias listar|comprobar|restaurar`** ([pruebas](tests/copias_cli.py) y las de `copias_cli.rs`): `restaurar` se niega con el portal en marcha, con cuentas, con una base que no se puede leer o con discos que ya están, y se puede repetir tras un corte. Usa `qemu:///system`, así que las pruebas van con un almacén en memoria. Falta prueba real. Rust no crea el filtro ni la red de libvirt, que los pone el portal al arrancar.
+- **`pupitre copias listar|comprobar|restaurar`** ([pruebas](tests/copias_cli.py), [copias dañadas](tests/restaurar_cli.py) y las de `copias_cli.rs`): `restaurar` se niega con el portal en marcha, con cuentas, con una base que no se puede leer o con discos que ya están, y se puede repetir tras un corte. Usa `qemu:///system`, así que las pruebas van con un almacén en memoria. Falta prueba real. Rust no crea el filtro ni la red de libvirt, que los pone el portal al arrancar.
 - **`pupitre actualizar`** ([cambio entero](tests/actualizar_cambio.py), [lista y errores](tests/actualizar_cli.py)): sigue actualizando la instalación de Python. Abre y revisa la versión nueva, y la ensaya, con Python. Si algo falla al volver atrás, no borra ni lo guardado ni lo apuntado, y se puede repetir. Falta prueba real con `systemd` y libvirt (`pruebas/real_actualizar.py`).
 
 **Diferencias con Python**
@@ -20,6 +20,10 @@ Escrito por Antigravity en `g/antigravity-neon` (hasta `26255b6`) y revisado des
 - «Probar la última copia» lee enteros los discos de un escritorio cada vez y lo dice. No lo enciende, porque el motor simulado no puede.
 - Con el motor simulado, un servidor que se apaga bien desde dentro cuenta como parado a propósito. Python lo volvería a iniciar. Con libvirt harán falta sus eventos.
 - Abrir una copia de una entrega todavía copia los discos con el portal retenido.
+- El conmutador aprende la dirección de un equipo solo si su trama pasa los filtros. En Python, una trama suplantada también cuenta.
+- Si un horario no puede parar un escritorio, lo apunta y sigue con los demás. Lo que falla no deja nada a medias en la base.
+
+**Sin unir:** `autocomprobacion.rs`, de Antigravity. Retiene la base mientras espera a la máquina y no está conectado al portal. Con el motor real, encender y mirar la pantalla tendrá que ir fuera de la transacción.
 
 ## Relevo de Codex · `g/rust-solo`
 

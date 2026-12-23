@@ -152,3 +152,21 @@ fn nombres_imposibles() {
     }
     assert!(crear("X", &[], None).is_err());
 }
+
+#[test]
+fn rechaza_punto_y_doble_punto() {
+    for nombre in [".", ".."] {
+        assert!(
+            crear(
+                "X",
+                &[Archivo {
+                    nombre,
+                    datos: &[],
+                    oculto: false
+                }],
+                None
+            )
+            .is_err()
+        );
+    }
+}

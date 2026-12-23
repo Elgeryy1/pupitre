@@ -92,7 +92,18 @@ pub(super) struct Reloj<'a> {
     pub ahora: f64,
 }
 impl Reloj<'_> {
+    /// Si falla, no deja nada a medias en la base: lo demás del turno puede seguir.
     pub(super) fn hacer(&mut self, id: &str, orden: Orden) -> Result<Option<String>, Error> {
+        self.bd.execute_batch("SAVEPOINT orden")?;
+        let r = self.dar(id, orden);
+        if r.is_err() {
+            self.bd.execute_batch("ROLLBACK TO orden")?;
+        }
+        self.bd.execute_batch("RELEASE orden")?;
+        r
+    }
+
+    fn dar(&mut self, id: &str, orden: Orden) -> Result<Option<String>, Error> {
         let (estado, dueno): (String, i64) = self.bd.query_row(
             "SELECT estado,dueno FROM escritorios WHERE id=?",
             [id],
@@ -134,7 +145,10 @@ impl Reloj<'_> {
 
     pub(super) fn parar(&mut self, id: &str, motivo: &str) -> Result<(), Error> {
         if self.sin_paradas(id).is_none() {
-            self.hacer(id, Orden::Apagar)?;
+            if let Err(e) = self.hacer(id, Orden::Apagar) {
+                eprintln!("No se ha podido parar el escritorio {id}: {e}");
+                return Ok(());
+            }
             self.bd.execute(
                 "UPDATE escritorios SET aviso=? WHERE id=? AND estado IN('apagado','error')",
                 [motivo, id],
@@ -243,8 +257,14 @@ fn parar_inactivas(Estado { bd, motor, .. }: &mut Estado) -> Result<(), Error> {
     bd.a_la_vez(|bd| {
         let motor = &mut copia;
         let mut s = Reloj { bd, motor, ahora };
-        l.iter()
-            .try_for_each(|id| s.hacer(id, Orden::Apagar).map(|_| ()))
+        for id in &l {
+            if let Err(e) = s.hacer(id, Orden::Apagar) {
+                eprintln!(
+                    "No se ha podido parar el escritorio {id} de una cuenta desactivada: {e}"
+                );
+            }
+        }
+        Ok(())
     })?;
     *motor = copia;
     Ok(())

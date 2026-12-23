@@ -212,8 +212,31 @@ async def principal():
                             assert db.execute("SELECT count(*) FROM sobrantes").fetchone()[0] >= 1
 
                     # 2. Probar POST /api/windows/controladores con descarga real por HTTPS local (error 404, conflicto 409 y descarga ok)
-                    async with portales(preparar, m) as (_, _, datos2, sesiones2):
+                    otra = {}
+
+                    def con_otra(a):
+                        preparar(a)
+                        otra["ficha"] = a.abrir_sesion(1)
+                    async with portales(con_otra, m) as (_, _, datos2, sesiones2):
                         async with rust(datos2) as base2:
+                            # Si la sesión se cierra mientras llega el archivo, no se guarda
+                            u = aiohttp.client.URL(base2)
+                            lee, escribe = await asyncio.open_connection(u.host, u.port)
+                            escribe.write(f"PUT /api/windows/controladores HTTP/1.1\r\nHost: {u.authority}\r\nOrigin: {base2}\r\nCookie: vdi_sesion={otra['ficha']}\r\nContent-Length: {len(EXE)}\r\n\r\n".encode() + EXE[:100])
+                            await escribe.drain()
+                            for _ in range(200):
+                                if any((datos2 / "windows").glob("*")):
+                                    break
+                                await asyncio.sleep(0.02)
+                            assert any((datos2 / "windows").glob("*"))
+                            async with cliente.post(base2 + "/api/salir", headers={"Origin": base2, "Cookie": "vdi_sesion=" + otra["ficha"]}, json={}) as r:
+                                assert r.status == 200
+                            escribe.write(EXE[100:])
+                            linea = await asyncio.wait_for(lee.readline(), 20)
+                            escribe.close()
+                            assert b" 401 " in linea, linea
+                            assert not list((datos2 / "windows").glob("*"))
+
                             # 2a. Servidor devuelve 404 -> fallo en GET /api/estado
                             servir["modo"] = "404"
                             async with cliente.post(base2 + "/api/windows/controladores", headers={"Origin": base2, "Cookie": "vdi_sesion=" + sesiones2["admin"]}, json={}) as r:

@@ -121,6 +121,52 @@ fn limites_y_mensajes_ocultos() -> Result<(), String> {
 }
 
 #[test]
+fn mandar_antes_de_abrir() -> Result<(), String> {
+    let mut f = Filtro::nuevo(false);
+    assert!(f.mandar(true).is_empty());
+    assert!(f.mandar(false).is_empty());
+    assert!(f.compartir(false).is_empty());
+    assert!(f.mandar(true).is_empty());
+    let mut f = Filtro::nuevo(true);
+    assert!(f.mandar(false).is_empty());
+    assert!(!f.manda());
+    assert_eq!(f.pasar(SALUDO)?, SALUDO);
+    assert_eq!(
+        f.pasar(&[TECLA, QEMU, RATON, TEXTO, MEDIDA, PIDE].concat())?,
+        [MEDIDA, PIDE].concat()
+    );
+    Ok(())
+}
+
+#[test]
+fn tramas_truncadas() -> Result<(), String> {
+    assert!(Filtro::nuevo(true).pasar(b"RFB 003")?.is_empty());
+    for truncado in [
+        &[0; 19][..],
+        &[2, 0, 0][..],
+        &[2, 0, 0, 2, 0, 0, 0][..],
+        &[3, 1, 0, 0, 0, 0, 0, 9, 0][..],
+        &[4, 1, 0][..],
+        &[5, 1, 0][..],
+        &[6, 0, 0, 0, 0, 0][..],
+        &[6, 0, 0, 0, 0, 0, 0, 5, 1, 2][..],
+        &[250, 0, 1][..],
+        &[251, 0, 0, 0, 0, 0][..],
+        &[251, 0, 0, 0, 0, 0, 1, 0, 1, 2][..],
+        &[255][..],
+        &[255, 0, 0, 0][..],
+        &[255, 1][..],
+        &[255, 1, 0][..],
+        &[255, 1, 0, 2, 0, 0][..],
+    ] {
+        let mut f = Filtro::nuevo(true);
+        assert_eq!(f.pasar(SALUDO)?, SALUDO);
+        assert!(f.pasar(truncado)?.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
 fn comparar_con_python() -> Result<(), Box<dyn std::error::Error>> {
     let salida = Command::new("python3")
         .current_dir("..")

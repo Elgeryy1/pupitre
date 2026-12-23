@@ -173,3 +173,48 @@ for u in sys.argv[1:]:
     }
     Ok(())
 }
+
+#[test]
+fn cabeceras_redireccion_y_largo() -> Result<(), Box<dyn std::error::Error>> {
+    use hyper::header::HeaderValue;
+    let base = Url::parse("https://deb.debian.org/dir/a.iso")?;
+
+    let mut cab = HeaderMap::new();
+    cab.insert(header::LOCATION, HeaderValue::from_bytes(b"/\xff")?);
+    assert_eq!(
+        destino_redireccion(&cab, &base),
+        Err("Esa dirección lleva a un sitio que no se puede abrir.")
+    );
+
+    cab.insert(header::LOCATION, HeaderValue::from_static("b.iso"));
+    assert_eq!(
+        destino_redireccion(&cab, &base)?.as_str(),
+        "https://deb.debian.org/dir/b.iso"
+    );
+
+    cab.insert(
+        header::LOCATION,
+        HeaderValue::from_static("https://mirror.example.org/c.iso"),
+    );
+    assert_eq!(
+        destino_redireccion(&cab, &base)?.as_str(),
+        "https://mirror.example.org/c.iso"
+    );
+
+    for (valor, espera) in [
+        ("+123", None),
+        ("-5", None),
+        ("", None),
+        ("12a", None),
+        ("١٢٣", None),
+        ("12345", Some(12345)),
+    ] {
+        let mut h = HeaderMap::new();
+        h.insert(
+            header::CONTENT_LENGTH,
+            HeaderValue::from_bytes(valor.as_bytes())?,
+        );
+        assert_eq!(largo_contenido(&h), espera, "{valor}");
+    }
+    Ok(())
+}

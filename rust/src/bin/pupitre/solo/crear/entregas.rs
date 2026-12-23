@@ -40,7 +40,7 @@ pub(in crate::solo) fn maquina(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let p = c.persona;
     let Some(x) = filas(
         bd,
-        "SELECT pedida,nombre,borrada,equipo FROM maquinas_entregadas WHERE id=?",
+        "SELECT pedida,nombre,borrada,equipo,disco,disco2 FROM maquinas_entregadas WHERE id=?",
         [id],
     )?
     .pop() else {
@@ -85,6 +85,13 @@ pub(in crate::solo) fn maquina(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         || !(1..=4).contains(&eq.cpu)
     {
         return Ok(mal("Revisa la memoria, los procesadores y la red."));
+    }
+    let disco = |k: &str| x[k].as_str().unwrap_or_default();
+    if !entregar::cabe(c.motor, disco("disco"), disco("disco2"))? {
+        return Ok(Cambio::fallo(
+            StatusCode::INSUFFICIENT_STORAGE,
+            entregar::SIN_SITIO,
+        ));
     }
     let nota = if red == "internet" {
         ", con internet"
@@ -177,7 +184,8 @@ pub(super) fn copiar(
         motor::REFERENCIAS
     ))?;
     for (i, (origen, destino)) in pares.iter().enumerate() {
-        if i > 0 && origen.is_empty() && destino.is_empty() {
+        // El segundo disco y las variables pueden no haber nacido al entregar.
+        if i > 0 && (origen.is_empty() || destino.is_empty()) {
             continue;
         }
         if !m.propio(origen)

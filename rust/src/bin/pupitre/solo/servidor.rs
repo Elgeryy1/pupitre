@@ -131,8 +131,8 @@ pub(super) fn espacio() -> Result<Espacio, Error> {
         .ok_or("Falta la carpeta de los escritorios.")?;
     let x = rustix::fs::statvfs(carpeta)?;
     Ok(Espacio {
-        total: (x.f_frsize * x.f_blocks) as i64,
-        libre: (x.f_frsize * x.f_bavail) as i64,
+        total: x.f_frsize.saturating_mul(x.f_blocks).min(i64::MAX as u64) as i64,
+        libre: x.f_frsize.saturating_mul(x.f_bavail).min(i64::MAX as u64) as i64,
     })
 }
 
@@ -333,8 +333,8 @@ pub(super) fn pasar(bd: &mut Escritor) {
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
         bd.a_la_vez(|bd| anotar(bd, &x, disco.libre, ahora))
     };
-    if hecho().is_err() {
-        eprintln!("No se ha podido anotar cómo va el servidor.");
+    if let Err(e) = hecho() {
+        eprintln!("No se ha podido anotar cómo va el servidor: {e}");
     }
 }
 

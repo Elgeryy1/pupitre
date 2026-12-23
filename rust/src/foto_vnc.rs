@@ -6,16 +6,27 @@ use std::time::{Duration, Instant};
 
 struct Pantalla(UnixStream, Instant);
 
+impl Read for Pantalla {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let restante = self
+            .1
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "Se ha agotado el plazo de la captura.",
+                )
+            })?;
+        self.0.set_read_timeout(Some(restante))?;
+        self.0.read(buf)
+    }
+}
+
 impl Pantalla {
     fn leer(&mut self, destino: &mut [u8]) -> io::Result<()> {
         for trozo in destino.chunks_mut(1 << 20) {
-            if Instant::now() >= self.1 {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "Se ha agotado el plazo de la captura.",
-                ));
-            }
-            self.0.read_exact(trozo).map_err(|e| {
+            self.read_exact(trozo).map_err(|e| {
                 if e.kind() == io::ErrorKind::UnexpectedEof {
                     io::Error::other("la pantalla se ha cerrado")
                 } else {
