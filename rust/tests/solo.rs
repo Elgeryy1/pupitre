@@ -224,6 +224,11 @@ fn https_desde_puerto_http() -> std::io::Result<()> {
 }
 
 #[test]
+fn https_ficha_administrativa() -> std::io::Result<()> {
+    probar("tests/https_ficha.py")
+}
+
+#[test]
 fn envio_de_recuperacion() -> std::io::Result<()> {
     probar("tests/enviar_recuperacion.py")
 }

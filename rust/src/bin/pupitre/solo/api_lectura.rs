@@ -330,6 +330,7 @@ impl PortalSolo {
             huella: "",
             ip,
             seguro,
+            ficha_https: self.ficha_https.as_ref(),
             motor: &mut motor,
             temporales: &[],
         };

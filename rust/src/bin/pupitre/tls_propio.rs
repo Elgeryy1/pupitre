@@ -15,7 +15,7 @@ pub(super) struct TlsPropio {
     pub(super) aceptador: TlsAcceptor,
     pub(super) hsts: bool,
     pub(super) raiz: Vec<u8>,
-    pub(super) nombres: Vec<String>,
+    pub(super) certificado: tls_externo::Certificado,
 }
 
 pub(super) fn cargar(datos: &Path) -> Result<TlsPropio, Error> {
@@ -37,12 +37,12 @@ pub(super) fn cargar(datos: &Path) -> Result<TlsPropio, Error> {
     comprobar(&raiz, &cadena)?;
     let privada = PrivateKeyDer::from_pem_file(servidor)
         .map_err(|_| "No se puede leer la clave del servidor HTTPS.")?;
-    let nombres = tls_externo::nombres(&cadena)?;
+    let certificado = tls_externo::certificado(&cadena)?;
     Ok(TlsPropio {
         aceptador: tls_externo::aceptador(cadena, privada)?,
         hsts: env::var_os("VDI_HSTS").is_some_and(|v| v == "1"),
         raiz: raiz.as_ref().to_vec(),
-        nombres,
+        certificado,
     })
 }
 

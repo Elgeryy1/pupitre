@@ -72,6 +72,7 @@ struct Estado {
 pub(super) struct PortalSolo {
     estado: Mutex<Estado>,
     _llave: File,
+    ficha_https: Option<Value>,
     cifrado: Arc<tokio::sync::Semaphore>,
     cola: Arc<tokio::sync::Semaphore>,
     cola_recuperacion: Arc<tokio::sync::Semaphore>,
@@ -91,6 +92,7 @@ pub struct Contexto<'a> {
     pub huella: &'a str,
     ip: std::net::IpAddr,
     seguro: bool,
+    ficha_https: Option<&'a Value>,
     pub motor: &'a mut dyn Motor,
     temporales: &'a [personas::Temporal],
 }
@@ -250,7 +252,7 @@ fn apuntar(
 }
 
 impl PortalSolo {
-    pub(super) fn abrir(base: &Path) -> Result<Self, Error> {
+    pub(super) fn abrir(base: &Path, ficha_https: Option<Value>) -> Result<Self, Error> {
         use std::os::unix::fs::MetadataExt;
         let meta = base
             .symlink_metadata()
@@ -379,6 +381,7 @@ impl PortalSolo {
                 preguntando: Default::default(),
             }),
             _llave: llave,
+            ficha_https,
         })
     }
 
@@ -671,6 +674,7 @@ impl PortalSolo {
                     huella: &huella,
                     ip,
                     seguro,
+                    ficha_https: portal.ficha_https.as_ref(),
                     motor: &mut motor,
                     temporales: &temporales,
                 };

@@ -197,6 +197,7 @@ async fn main() -> Result<(), Error> {
             }
             Modo::Solo(Arc::new(solo::PortalSolo::abrir(
                 &base.ok_or("Falta VDI_DATOS para el modo solo.")?,
+                tls.as_ref().map(tls_externo::TlsExterno::ficha),
             )?))
         }
         _ => return Err("PUPITRE_MODO debe ser delante o solo.".into()),
@@ -243,7 +244,7 @@ async fn servir_paso(servidor: TcpListener, portal: Arc<Portal>, puerto: u16) ->
             let servicio = service_fn(|r| async move {
                 Ok::<_, Infallible>(paso_https::responder(
                     &r,
-                    &tls.nombres,
+                    &tls.certificado.nombres,
                     puerto,
                     tls.raiz.as_deref(),
                 ))
