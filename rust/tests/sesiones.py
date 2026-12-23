@@ -36,6 +36,10 @@ async def comparar(base, srv, p, admin):
         assert (await igual(cuenta, ficha, 200))["renovable"]
         assert not (await igual(cuenta, ana, 200))["renovable"]
         await igual(cuenta, "falsa", 401)
+        await igual(cuenta, f"{ficha}; otra=ñ", 200)
+        await igual(cuenta, f"mala; otra=ñ; vdi_sesion={ficha}", 200)
+        await igual(cuenta, f"{ficha}; otra=ñ; vdi_sesion=ñ", 401)
+        print("TEMPORAL: galletas ajenas iguales en Python y Rust", flush=True)
         await igual(cuenta, ficha, 401, **{web.MARCA: "errónea"})
         await igual(cuenta, ficha, 403, **{"Sec-Fetch-Site":"cross-site"})
         await igual(cuenta, ficha, 401, python=True, Authorization="Bearer pup_invalida")

@@ -12,6 +12,8 @@ pub(super) const ESQUEMA: i64 = 5;
 
 pub(super) mod consultas;
 use consultas::Consulta;
+#[cfg(test)]
+mod pruebas;
 
 pub(super) fn sha256(texto: &str) -> String {
     use std::fmt::Write;
@@ -29,12 +31,6 @@ pub(super) fn ficha(h: &HeaderMap) -> Option<&str> {
         .transpose()
         .ok()?
         .unwrap_or_default();
-    if h.get_all(header::COOKIE)
-        .iter()
-        .any(|v| v.to_str().is_err())
-    {
-        return None;
-    }
     let mut todas = fichas(h);
     if marca.is_empty() {
         todas.next_back().filter(|v| !v.is_empty())
@@ -44,15 +40,19 @@ pub(super) fn ficha(h: &HeaderMap) -> Option<&str> {
     }
 }
 
+/// Se miran bytes: una galleta ajena puede traer cualquiera. Una ficha ilegible cuenta como vacía y conserva su sitio.
 fn fichas(h: &HeaderMap) -> impl DoubleEndedIterator<Item = &str> {
     h.get_all(header::COOKIE)
         .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|cab| cab.split(';'))
+        .flat_map(|v| v.as_bytes().split(|&b| b == b';'))
         .filter_map(|trozo| {
-            let trozo = trozo.trim();
-            let (nombre, valor) = trozo.split_once('=').unwrap_or((trozo, ""));
-            (nombre == "vdi_sesion").then(|| valor.trim_matches('"'))
+            let resto = trozo.trim_ascii().strip_prefix(b"vdi_sesion")?;
+            let valor = match resto.split_first() {
+                None => &[],
+                Some((b'=', valor)) => valor,
+                Some(_) => return None,
+            };
+            Some(std::str::from_utf8(valor).unwrap_or_default().trim_matches('"'))
         })
 }
 

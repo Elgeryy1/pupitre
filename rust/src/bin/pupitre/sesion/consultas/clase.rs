@@ -93,3 +93,20 @@ pub(super) fn horarios(bd: &Connection, p: &Persona) -> Result<Value, horarios::
     }
     Ok(json!({"horarios":lista,"festivos":h.festivos()?}))
 }
+#[test]
+fn temporal_despliegue_sin_dueno() {
+    let bd = Connection::open_in_memory().unwrap();
+    bd.execute_batch(horarios::ESQUEMA).unwrap();
+    bd.execute_batch("CREATE TABLE personas(id INTEGER,nombre TEXT,rol TEXT,categoria TEXT,grupo TEXT);
+        CREATE TABLE secundarios(persona,grupo);CREATE TABLE docencia(persona,grupo);CREATE TABLE codocentes(despliegue,persona);
+        CREATE TABLE despliegues(id TEXT,dueno INTEGER,categoria TEXT);CREATE TABLE despliegue_para(despliegue,con,valor);
+        CREATE TABLE escritorios(id TEXT,dueno INTEGER,despliegue TEXT,estado TEXT);CREATE TABLE ajustes(clave TEXT,valor TEXT);
+        INSERT INTO personas VALUES(1,'Jefa','admin','general',''),(2,'Leo','docente','otra','');
+        INSERT INTO despliegues VALUES('d',2,'general');
+        INSERT INTO horarios(nombre,persona,ambito,objeto,dias,creado) VALUES('h',2,'despliegue','d','0',0);").unwrap();
+    let p = Persona { id: 1, rol: Rol::Admin, categoria: "general".into() };
+    assert!(horarios(&bd, &p).is_ok(), "con dueño");
+    bd.execute_batch("UPDATE despliegues SET dueno=NULL").unwrap();
+    let r = horarios(&bd, &p);
+    assert!(r.is_ok(), "sin dueño: {r:?}");
+}

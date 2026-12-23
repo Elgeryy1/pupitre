@@ -12,7 +12,16 @@ pub(crate) fn conservar(bd: &Connection) -> Result<Value, Error> {
 
 pub(crate) fn fechas(desde: &str, hasta: &str, dias: u64, maximo: i64) -> Option<(i64, i64)> {
     let fecha = |s: &str| {
-        ["%Y-%m-%d", "%Y%m%d", "%G-W%V-%u", "%GW%V%u"]
+        // chrono admite signos, espacios y cifras de menos; Python, no.
+        if !s.bytes().all(|b| b.is_ascii_digit() || b"-W".contains(&b)) {
+            return None;
+        }
+        let formatos = match s.len() {
+            10 => ["%Y-%m-%d", "%G-W%V-%u"],
+            8 => ["%Y%m%d", "%GW%V%u"],
+            _ => return None,
+        };
+        formatos
             .into_iter()
             .find_map(|f| NaiveDate::parse_from_str(s, f).ok())
     };
@@ -203,4 +212,21 @@ pub(super) fn consultar(
             FROM (SELECT que,COALESCE(persona,0) id,COALESCE(rol,'admin') rol,COALESCE(categoria,'') categoria,'' grupo FROM registro ORDER BY id DESC LIMIT 20000) u WHERE {donde} ORDER BY 1"),params_from_iter(args))?);
     }
     Ok(ok(res))
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::fechas;
+
+    #[test]
+    fn solo_fechas_iso_enteras() {
+        let dia = fechas("2026-01-05", "2026-01-05", 1, 370);
+        assert!(dia.is_some());
+        for bien in ["20260105", "2026-W02-1", "2026W021"] {
+            assert_eq!(fechas(bien, bien, 1, 370), dia, "{bien}");
+        }
+        for mal in ["2026-1-5", "2026- 1- 5", " 2026-1-05", "+2026-01-05", "2026-W2-1"] {
+            assert_eq!(fechas(mal, mal, 1, 370), None, "{mal}");
+        }
+    }
 }
