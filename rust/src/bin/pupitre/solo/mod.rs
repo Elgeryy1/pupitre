@@ -522,9 +522,14 @@ impl Estado {
 }
 
 impl PortalSolo {
+    pub(super) fn tls(&self) -> Option<Arc<crate::tls_externo::TlsExterno>> {
+        self.tls.clone()
+    }
+
+    /// `tls` puede cambiar la autoridad de HTTPS: se llama con los datos ya reservados.
     pub(super) fn abrir(
         base: &Path,
-        tls: Option<Arc<crate::tls_externo::TlsExterno>>,
+        tls: impl FnOnce() -> Result<Option<Arc<crate::tls_externo::TlsExterno>>, Error>,
     ) -> Result<Self, Error> {
         use std::os::unix::fs::MetadataExt;
         let meta = base
@@ -634,6 +639,7 @@ impl PortalSolo {
             ],
             true,
         )?;
+        let tls = tls()?;
         servidor::medir(true)?; // el uso del procesador sale de comparar con la lectura anterior
         let datos = base.parent().ok_or("Falta la carpeta de datos.")?;
         let mut motor = Simulado::desde_base(&bd.0)?.con_discos(datos);

@@ -157,9 +157,8 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 |---|---|
 | Conectar el motor de libvirt al portal | En diseño: las órdenes salen después de confirmar la transacción |
 | Cuidado de fondo, entregas completas y consola (`g/antigravity-neon`) | Se está revisando y uniendo |
-| Fallos de los certificados y claves de API caducadas | En marcha |
 
-**Unida con las otras dos ramas.** Incluye `t/rust` hasta `2efb513`, `g/rust-solo` hasta `36506fe` y los certificados de `g/antigravity-neon` (`3b1114a`). En total atiende 270 de 346 rutas. Última batería, en el otro PC: 232 pasan y 6 omitidas (4 de KVM, sin ejecutar).
+**Unida con las otras dos ramas.** Incluye `t/rust` hasta `2efb513`, `g/rust-solo` hasta `36506fe` y los certificados de `g/antigravity-neon` (`3b1114a`). En total atiende 270 de 346 rutas. Última batería, en el otro PC: 237 pasan y 6 omitidas (4 de KVM, sin ejecutar).
 
 Al unir el asistente se ha corregido que una petición se saltara las reglas de exámenes y de despliegues ocultos o que no se pueden restaurar. Ahora coincide con Python, y las peticiones y permisos salen siempre en el mismo orden.
 
@@ -226,6 +225,8 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 **Entradas, diferencias con Python.** Una respuesta con longitud y a trozos a la vez se rehace. Un 204 con cuerpo sale sin cuerpo. Las cabeceras raras se rechazan antes. Si falla un canal SSH el texto es fijo. Al apagar el portal se corta también el escritorio remoto. En Python, volver a mirar una entrada ya abierta puede sumar un intento de examen que la persona no ha hecho; en Rust solo cuenta lo que se pide.
 
 **Claves de API, diferencias con Python.** Con una clave no se asciende a nadie a gestor ni a administración, tampoco por CSV: en Python, una clave de administración robada basta para crear un docente, recibir su contraseña y ascenderlo. Cambiar la contraseña propia o ver como otra persona da 403. Salir con una clave no cierra la sesión de la cookie que llegue al lado. Sin cuerpo y con un objeto que no existe, algunas rutas dan 400 donde Python da 404.
+
+**HTTPS propio, diferencias con Python.** Si la autoridad está dañada, incompleta o perdida, el portal no arranca, dice cómo recuperarla y no toca nada. Python crea otra encima y los equipos que confiaban en la de antes dejan de entrar. Los certificados se preparan con los datos ya reservados: un segundo portal se va sin cambiarlos. Lo que cambie mientras se leen se vuelve a cargar. En Python siguen los tres fallos.
 
 **Fallos de Python que Rust copia por paridad.** Falta decidir si se corrigen en los dos.
 

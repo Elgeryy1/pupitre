@@ -29,6 +29,7 @@ impl PortalSolo {
                     discos::reintentar(bd,motor,ahora)?;
                     discos::revisar(bd,motor,ahora)?;
                     bd.a_la_vez(|bd|horarios::limpiar(bd,ahora))?;
+                    acceso::limpiar(bd,ahora)?;
                     portadas::repasar(&bd.0)?;
                     Ok(repetir)
                 }).await;

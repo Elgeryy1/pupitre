@@ -350,7 +350,7 @@ fn temporal_kvm() -> Result<(), Error> {
     m.disco_desde(base, disco)?;
     m.marca(disco, "write -P 0x5a 1M 4k")?;
     m.encender("u", disco)?;
-    let portal = PortalSolo::abrir(&ruta, None)?;
+    let portal = PortalSolo::abrir(&ruta, || Ok(None))?;
     {
         let mut estado = portal.estado()?;
         let bd = &mut estado.bd;

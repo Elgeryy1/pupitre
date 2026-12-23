@@ -505,3 +505,8 @@ fn claves_de_api() -> std::io::Result<()> {
 fn claves_de_api_abiertas() -> std::io::Result<()> {
     partes("tests/api_claves.py", &["abiertas"])
 }
+
+#[test]
+fn claves_de_api_caducadas() -> std::io::Result<()> {
+    partes("tests/api_claves.py", &["limpieza"])
+}
