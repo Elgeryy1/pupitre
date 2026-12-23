@@ -342,6 +342,7 @@ impl PortalSolo {
             ip,
             seguro,
             ficha_https: self.ficha_https.as_ref(),
+            fallo_correo: self.fallo_correo(),
             motor: &mut motor,
             temporales: &[],
             aula: &mut aula.clone(),

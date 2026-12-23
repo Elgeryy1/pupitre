@@ -1,6 +1,7 @@
 """Portadas de las plantillas frente a Python: permisos, imágenes hostiles, topes, cortes, fallos de la base y limpieza."""
 import asyncio
 from contextlib import closing
+from functools import partial
 import io
 import json
 import os
@@ -304,7 +305,7 @@ async def cerrado(cliente):
     await con(cliente,antes,f)
 
 
-async def imagenes(cliente):
+async def imagenes(cliente,parte=0,de=1):
     a_la_vez=6
     casos=[(n,z,200,200) for n,z in buenas()]+[(n,z,400,400) for n,z in malas()]+list(distintas())
     casos+=[(f"diminuta {w}x{h} {F}",en(Image.new("RGB",(w,h),(200,30,40)),F),200,200) for w,h in ((1,1),(1,2),(1,900),(1,5000)) for F in FORMATOS]
@@ -321,6 +322,7 @@ async def imagenes(cliente):
             for _ in range(azar.choice((1,2,5))):
                 b[azar.randrange(len(b)) if k%2 else azar.randrange(400)]=azar.randrange(256)
             casos.append((f"azar {F} {k}",bytes(b),None,None))
+    casos=casos[parte::de]
     peor,cuenta=[],[0,0,0]
     def antes(a):
         for n in range(a_la_vez):
@@ -634,9 +636,10 @@ async def main(partes):
         async def pasa(f):
             t0=time.monotonic()
             await f(cliente)
-            print(f"{f.__name__}: bien, {time.monotonic()-t0:.1f} s",flush=True)
+            print(f"{getattr(f,'__name__','imagenes')}: bien, {time.monotonic()-t0:.1f} s",flush=True)
         if partes:
-            return await asyncio.gather(*(pasa(globals()[x]) for x in partes))
+            # «imagenes/0/3» es el primer tercio: así se reparten entre varios procesos
+            return await asyncio.gather(*(pasa(partial(globals()[f],parte=int(n[0]),de=int(n[1])) if n else globals()[f]) for f,*n in (x.split("/") for x in partes)))
         await pasa(carga)               # sola, porque mide tiempos
         await asyncio.gather(*map(pasa,(permisos,cerrado,topes,cortes,caida,limpieza,denegados,imagenes)))
 

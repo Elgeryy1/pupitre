@@ -150,7 +150,7 @@ impl PortalSolo {
             let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
             let ruta = &q.ruta;
             let hecho =
-                match sesion::autorizar(bd, &q.huella, ahora, ruta.rol, false, ruta.personal)? {
+                match self.autorizar(bd, &q.huella, ahora, ruta.rol, false, ruta.personal)? {
                     Ok((cuenta, _)) => f(&mut Contexto {
                         bd,
                         persona: &cuenta.persona,
@@ -161,7 +161,8 @@ impl PortalSolo {
                         huella: &q.huella,
                         ip: q.ip,
                         seguro: q.seguro,
-                        ficha_https: None,
+                        ficha_https: self.ficha_https.as_ref(),
+                        fallo_correo: self.fallo_correo(),
                         motor: &mut motor,
                         aula: &mut aula,
                         equipos,
@@ -193,7 +194,8 @@ impl PortalSolo {
     pub(super) async fn recibir(
         self: &Arc<Self>,
         r: Peticion,
-        (ip, seguro): (std::net::IpAddr, bool),
+        ip: std::net::IpAddr,
+        seguro: bool,
         huella: String,
         ruta: Ruta,
         fases: &'static Subida,

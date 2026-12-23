@@ -346,31 +346,7 @@ pub(super) fn limpiar(e: &mut Estado) -> Result<(), Error> {
                 .execute("DELETE FROM tpm_sobrantes WHERE uuid=?", [u])?;
         }
     }
-    let Ok(carpeta) = std::fs::read_dir(&e.equipos.portadas) else {
-        return Ok(()); // todavía no hay ninguna
-    };
-    // Las plantillas guardan aquí las suyas.
-    let quedan: BTreeSet<_> = lista(
-        e,
-        "SELECT id FROM escritorios UNION SELECT id FROM plantillas WHERE portada IS NOT NULL",
-    )?
-    .into_iter()
-    .collect();
-    for f in carpeta {
-        let f = f?;
-        if !f.file_type()?.is_file() {
-            continue;
-        }
-        let f = f.path();
-        let suya = f.extension().is_some_and(|x| x == "jpg")
-            && f.file_stem()
-                .and_then(|s| s.to_str())
-                .is_some_and(|s| quedan.contains(s));
-        if !suya {
-            std::fs::remove_file(f)?;
-        }
-    }
-    Ok(())
+    portadas::repasar(&e.bd.0) // también las de las plantillas, que están en la misma carpeta
 }
 
 impl Estado {

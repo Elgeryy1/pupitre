@@ -154,6 +154,17 @@ async def solo(cliente, datos, primera, segunda):
         async with cliente.post(base + "/api/acceso/sesion/seguir", ssl=confianza, headers=h,
                                 json={"clave": CLAVE}) as r:
             assert r.status == 200 and r.cookies["vdi_sesion"]["secure"]
+            h["Cookie"] = "vdi_sesion=" + r.cookies["vdi_sesion"].value
+        # El aula en directo exige el mismo origen, también con HTTPS.
+        aula = base + "/api/escritorios/e/aula"
+        async with cliente.ws_connect(aula, ssl=confianza, headers=h) as ws:
+            assert not ws.closed
+        for ajeno in (base.replace("https:", "http:"), "https://ajeno.test"):
+            try:
+                async with cliente.ws_connect(aula, ssl=confianza, headers={**h, "Origin": ajeno}):
+                    raise AssertionError("El aula ha aceptado otro origen.")
+            except aiohttp.WSServerHandshakeError as e:
+                assert e.status == 403, e.status
 
     async with portal(datos, "https", **otras, VDI_HSTS="0") as base:
         await no_confia(cliente, base, confianza)
@@ -189,6 +200,9 @@ async def delante(cliente, datos, opciones, confianza):
 async def probar():
     def preparar(a):
         a.hacer("UPDATE personas SET clave=? WHERE usuario='admin'", cifrar(CLAVE))
+        a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado) VALUES('base','Base','vdi-base','lista',0)")
+        a.hacer("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado) "
+                "VALUES('e','E',4,'base','e','vdi-e',1024,1,'aislada','apagado',0)")
 
     async with portales(preparar) as (_, _, datos, _):
         with tempfile.TemporaryDirectory() as t:

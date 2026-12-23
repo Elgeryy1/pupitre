@@ -56,6 +56,7 @@ async def portales(preparar=None,motor=None):
     with tempfile.TemporaryDirectory() as t:
         app=web.montar(Path(t)/"python",motor or Falso())
         a=app[web.PORTAL].a
+        a.servicio=app[web.PORTAL].s
         srv=TestServer(app,host="127.0.0.1")
         try:
             await srv.start_server()

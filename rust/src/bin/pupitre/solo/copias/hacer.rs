@@ -325,7 +325,7 @@ impl PortalSolo {
     /// `None` si no se puede leer el disco. Un fallo al escribir termina la copia.
     fn bajar(&self, m: &Simulado, v: &str, obra: &Path, nombre: &str) -> Res<Option<Archivo>> {
         let mut f = Escribe::nuevo(obra, nombre.into())?;
-        let Ok(mut disco) = m.leer(v) else {
+        let Ok(mut disco) = m.leer_disco(v) else {
             return Ok(None);
         };
         let mut b = vec![0; 256 << 10];

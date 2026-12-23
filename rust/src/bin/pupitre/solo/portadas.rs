@@ -246,8 +246,11 @@ pub(super) fn repasar(bd: &Connection) -> Result<(), Error> {
         "SELECT 1 FROM plantillas WHERE id=?1 AND portada IS NOT NULL UNION ALL SELECT 1 FROM escritorios WHERE id=?1",
     )?;
     for (ruta, nombre) in archivos(&raiz) {
-        if let Some(id) = nombre.strip_suffix(".jpg")
-            && !usada.exists([id])?
+        // «.nueva» es la de un escritorio que se quedó a medio guardar.
+        if nombre.ends_with(".nueva")
+            || nombre
+                .strip_suffix(".jpg")
+                .is_some_and(|id| !usada.exists([id]).unwrap_or(true))
         {
             let _ = std::fs::remove_file(ruta);
         }

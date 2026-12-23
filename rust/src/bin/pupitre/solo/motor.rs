@@ -108,7 +108,7 @@ pub trait Motor {
     fn contenido(&self, _nombre: &str) -> Result<Option<Contenido>, Error> {
         Ok(None)
     }
-    fn leer(&self, _nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+    fn leer_disco(&self, _nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
         Err("No se puede leer el disco.".into())
     }
     /// Guarda un disco nuevo entero o no deja nada. No está en el almacén hasta `incorporar`.
@@ -422,7 +422,7 @@ impl Motor for Simulado {
             ),
         }))
     }
-    fn leer(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+    fn leer_disco(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
         let ruta = self.archivo(nombre).ok_or("No hay bytes de ese disco.")?;
         Ok(Box::new(File::open(ruta)?))
     }

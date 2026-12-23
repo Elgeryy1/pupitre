@@ -61,7 +61,7 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Prueba de correo.** SMTP con Lettre, TLS verificado, STARTTLS obligatorio cuando se configura y CA propia. [Comparación](tests/correo_smtp.py) con un receptor local ficticio. Se comprueba el rechazo de credenciales en claro y se guarda el ajuste probado solo si sigue vigente. Un rechazo al destinatario conserva el 502 y usa un texto distinto del de Python.
 
-**HTTPS con certificado externo.** Rust carga `VDI_CERT` y `VDI_CLAVE_CERT` al arrancar. [Prueba local](tests/https_externo.py) de cadena, confianza, pareja inválida, origen, cookies Secure, HSTS, nueva pareja tras reinicio y WebSocket delante de Python. La ficha de acceso avisa de que la conexión va cifrada.
+**HTTPS con certificado externo.** Rust carga `VDI_CERT` y `VDI_CLAVE_CERT` al arrancar. [Prueba local](tests/https_externo.py) de cadena, confianza, pareja inválida, origen, cookies Secure, HSTS, nueva pareja tras reinicio y WebSocket delante de Python. El aula en directo del modo solo también exige el mismo origen por HTTPS. La ficha de acceso avisa de que la conexión va cifrada.
 
 **HTTPS con autoridad propia.** Con `VDI_TLS=propio`, Rust reutiliza `tls/raiz.pem` y `tls/servidor.pem` ya preparados por Python. Verifica la cadena y los nombres configurados, anuncia la raíz y sirve su DER en `/raiz.crt`. [Prueba local](tests/https_propio.py) de confianza, GET y HEAD, HSTS, conservación de los PEM y rechazo de archivos ausentes o ajenos. Quedan la creación y renovación de certificados.
 
@@ -74,6 +74,8 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 **Emisión de enlaces de recuperación.** Respuesta pública uniforme con freno. La búsqueda y el correo se hacen en segundo plano y el envío no retiene SQLite. Las fichas caducan a los 30 minutos y una nueva sustituye la anterior. [Paridad con SMTP ficticio](tests/enviar_recuperacion.py) de respuesta, unicidad, caducidad, límite, freno y concurrencia.
 
 **Cambiar el correo propio.** Se comprueba la identidad, se emite una ficha de confirmación de un uso y se envía el enlace fuera del bloqueo de SQLite. [Paridad](tests/cambiar_correo.py) con SMTP ficticio de permisos, suplencia, sesión externa reciente, freno, fallos y baja de la dirección. Un fallo de SQLite conserva la ficha anterior. Mi cuenta muestra si se puede enviar correo y el plazo aplicable.
+
+**Correo obligatorio por rol.** Administración activa el ajuste tras recibir un mensaje de prueba. El aviso empieza con la siguiente sesión, admite aplazamiento durante siete días y se suspende temporalmente si falla SMTP. [Paridad local](tests/obligar_correo.py) de permisos, caída y recuperación del correo, plazos y limpieza al desactivar el ajuste.
 
 **Motor y almacenaje en modo solo.** Tras las bajas, la papelera, las órdenes, los puntos y las altas, se han probado [ampliación y liberación](tests/discos.py) con sesión frente a Python. Un disco de 20 GiB admite 40 con cuota de 40 y conserva esa capacidad tras restaurar y reiniciar el portal. Se rechazan el alumno al ampliar, la reducción, 41 GiB y la ampliación en marcha. Liberar exige el escritorio encendido. El simulador devuelve cero bytes liberados.
 
@@ -132,10 +134,11 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 | Pieza | Cómo está |
 |---|---|
 | Repartir y recoger tareas con el agente | En curso: `solo/invitado.rs`, `solo/tareas/reparto.rs` y `tests/reparto_solo.py`, con un agente de mentira |
-| Traer `g/rust-solo` a esta rama | La siguiente. Hay 15 archivos en conflicto |
-| Aula, tareas, despliegues, recursos y almacenaje en `GET /api/estado` | Después de traer `g/rust-solo` |
+| Aula, tareas, despliegues, recursos y almacenaje en `GET /api/estado` | La siguiente, sobre `solo/estado_portal.rs` |
 
-Trabajo de Claude en paralelo con `g/rust-solo`, desde `78e183f`. Las cuentas de rutas del resto del documento son de `g/rust-solo`. Aquí se suman las de esta tabla.
+**Unida con las otras dos ramas.** Incluye `t/rust` hasta `a1e62a9`, que ya traía `g/rust-solo` hasta `aed0158`. En total atiende 222 de 346 rutas.
+
+Esta tabla solo tiene lo hecho por Claude de Gerard.
 
 | Pieza | Rutas nuevas | Pruebas frente a Python | Qué falta |
 |---|---:|---|---|
@@ -181,7 +184,7 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 - Redes de prácticas: Rust suelta los puertos al llevar un escritorio a la papelera y Python los guarda hasta que se recupera o se borra. Sin puertos libres, Rust responde 409 y Python responde 200 y deja el escritorio en `error`. Si el puerto guardado está ocupado, Rust espera hasta 2 segundos antes de coger otro.
 - Copias: la retención de Rust solo borra copias de este portal con el manifiesto en regla y todos sus archivos, y ordena por fecha. Python borra también las dañadas o las de otro portal que comparta carpeta. Si falla al quitar las antiguas, Rust avisa y da por buena la nueva, y Python la marca como fallida. Al recuperar, Rust se niega si la plantilla actual no mide lo mismo que la de la copia.
 - Portadas: Rust rechaza un PNG incompleto o con la suma mal, y rellena de negro un GIF cuyo primer cuadro es menor que el lienzo. Se descodifica una imagen cada vez y, con más de 8 en cola, responde 429. Con menos de 100 MB libres, 507. En Python los PNG grises de 16 bits salen casi blancos.
-- El repaso de portadas borra de `portadas/` los `.jpg` que no son de un escritorio ni de una plantilla con portada. La pieza de equipos debe contar con ello.
+- `portadas/` es de escritorios y plantillas, y `solo/portadas.rs` hace un único repaso para los dos.
 
 **Fallos de Python que Rust copia por paridad.** Falta decidir si se corrigen en los dos.
 
@@ -265,7 +268,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 226 y las otras 120 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local y dirección pública. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 226 y las otras 120 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local, dirección pública y correo obligatorio. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|

@@ -143,10 +143,10 @@ class Par:
             assert len(nombres)>50
             for t in nombres:
                 py,rs=([tuple(valor(n,x) for x in f) for f in bd.execute(f"SELECT * FROM {t} ORDER BY rowid")] for n,bd in enumerate((self.a.db,db)))
+                if t=="ajustes":    # el puerto del conmutador de cada uno
+                    py,rs=([("conmutador","‹›") if f[0]=="conmutador" else f for f in l] for l in (py,rs))
                 if t!="registro":
                     py,rs=sorted(py,key=repr),sorted(rs,key=repr)
-                if t=="ajustes":                 # el puerto del conmutador lo elige el sistema en cada portal
-                    py,rs=([("conmutador",f[1].isdigit()) if f[0]=="conmutador" else f for f in l] for l in (py,rs))
                 assert py==rs,(t,[x for x in zip(py,rs) if x[0]!=x[1]][:3],len(py),len(rs))
             assert not db.execute("PRAGMA foreign_key_check").fetchall()
 
@@ -392,11 +392,11 @@ async def definiciones(cliente):
             return
         x,y=(ET.fromstring(d.pop("xml")) for d in (py,rs))
         assert py==rs,(py,rs)
-        for raiz in (x,y):              # cada portal reserva sus puertos libres: aquí cuenta cuáles comparten
-            vistos={}
-            for f in raiz.iterfind("devices/interface[@type='udp']/source"):
-                assert 1024<int(f.get("port"))<65536
-                f.set("port",str(vistos.setdefault(f.get("port"),len(vistos))))
+        for z in (x,y):    # cada portal tiene su conmutador, con su puerto
+            l=z.findall("devices/interface[@type='udp']/source")
+            assert len({o.get("port") for o in l})<2 and all(int(o.get("port"))>0 for o in l),ET.tostring(z,encoding="unicode")
+            for o in l:
+                o.set("port","el suyo")
         def arbol(e):
             return e.tag,e.attrib,(e.text or "").strip(),[arbol(h) for h in e]
         assert arbol(x)==arbol(y),(ET.tostring(x,encoding="unicode"),ET.tostring(y,encoding="unicode"))

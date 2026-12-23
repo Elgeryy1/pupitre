@@ -195,7 +195,9 @@ fn limpieza_de_restos() -> Result<(), Error> {
     );
     assert!(lista("SELECT uuid FROM tpm_sobrantes")?.is_empty());
     assert!(!e.motor.existe_disco("vdi-suelto") && !e.motor.existe_disco("vdi-viejo"));
+    // La carpeta «.provisionales» es de las portadas de las plantillas.
     let quedan = std::fs::read_dir(carpeta)?
+        .filter(|f| !f.as_ref().is_ok_and(|f| f.path().is_dir()))
         .map(|f| f.map(|f| f.file_name()))
         .collect::<Result<BTreeSet<_>, _>>()?;
     assert!(

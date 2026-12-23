@@ -119,6 +119,7 @@ impl Reloj<'_> {
             ip: std::net::Ipv4Addr::LOCALHOST.into(),
             seguro: false,
             ficha_https: None,
+            fallo_correo: 0.,
             motor: &mut *self.motor,
             equipos: &mut Equipos::default(),
             aula: &mut Default::default(),

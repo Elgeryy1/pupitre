@@ -105,14 +105,15 @@ impl PortalSolo {
                 aviso
             };
             if let Some(aviso) = aviso {
-                correo_smtp::enviar(
+                let resultado = correo_smtp::enviar(
                     &aviso.correo,
                     aviso.clave.as_deref(),
                     &aviso.destino,
                     "Contraseña nueva en Pupitre",
                     &aviso.texto,
-                )
-                .map_err(|_| "No se ha podido enviar un correo de recuperación.")?;
+                );
+                self.resultado_correo(&resultado);
+                resultado.map_err(|_| "No se ha podido enviar un correo de recuperación.")?;
             }
         }
         Ok(())

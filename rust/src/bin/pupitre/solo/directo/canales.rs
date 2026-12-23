@@ -74,6 +74,7 @@ fn mirando<T>(
         ip: std::net::Ipv4Addr::LOCALHOST.into(),
         seguro: false,
         ficha_https: None,
+        fallo_correo: portal.fallo_correo(),
         motor,
         aula,
         equipos: &mut Default::default(),
@@ -212,7 +213,10 @@ impl Abierta {
         let vista = bd.a_la_vez(|bd| {
             let ahora = hora()?;
             let cuenta =
-                match sesion::autorizar(bd, &self.huella, ahora, Rol::Alumno, false, false)? {
+                match self
+                    .portal
+                    .autorizar(bd, &self.huella, ahora, Rol::Alumno, false, false)?
+                {
                     Ok((c, _)) => c,
                     Err(r) => {
                         rechazo = Some(r.unwrap_or_else(pendiente));
@@ -230,6 +234,7 @@ impl Abierta {
                 ip: std::net::Ipv4Addr::LOCALHOST.into(),
                 seguro: false,
                 ficha_https: None,
+                fallo_correo: self.portal.fallo_correo(),
                 motor,
                 aula,
                 equipos: &mut Default::default(),
@@ -326,9 +331,9 @@ impl PortalSolo {
     pub(in crate::solo) async fn abrir_directo(
         self: &Arc<Self>,
         mut r: Peticion,
-        seguro: bool,
         que: Directo,
         id: &str,
+        seguro: bool,
     ) -> Respuesta {
         let mal_origen = || error(StatusCode::FORBIDDEN, "Origen no permitido.");
         if !origen(&r, seguro) {

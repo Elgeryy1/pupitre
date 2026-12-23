@@ -14,7 +14,6 @@ rusqlite = { version = "0.44", default-features = false, features = ["bundled", 
 russh = { version = "0.67", default-features = false, features = ["ring", "cipher-aes-gcm"] }
 rand = "0.10"
 jpeg-encoder = "0.7"
-image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 flate2 = { version = "1", default-features = false, features = ["zlib"] }
 tokio = { version = "1", features = ["io-util", "net", "rt", "time", "sync", "macros", "fs"] }
 hyper = { version = "1", features = ["client", "server", "http1"] }
@@ -39,9 +38,10 @@ ring = "0.17"
 rustix = { version = "1", features = ["fs", "net"] }
 base16ct = { version = "1", features = ["alloc"] }
 base64ct = { version = "1", features = ["alloc"] }
+zstd = { version = "0.14", default-features = false, features = ["zstdmt"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "rustls-tls", "rustls-native-certs"] }
 x509-cert = { version = "0.3.2", default-features = false, features = ["std"] }
-zstd = { version = "0.14", default-features = false, features = ["zstdmt"] }
 
 [dev-dependencies]
 tempfile = "3"
