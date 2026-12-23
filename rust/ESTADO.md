@@ -195,7 +195,7 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 | Motor de libvirt en el portal, segunda parte | Falta: ampliar y liberar discos, guardar plantillas, medios, copias de seguridad, comprobación automática, miniaturas, pantalla, canal del agente y entradas. Hasta entonces responden con un error y no tocan nada. Publicar una plantilla rechazaba la copia después de limpiar el invitado: el motor real se niega ahora antes de limpiar |
 | Cuidado de fondo, entregas completas y consola (`g/antigravity-neon`) | Unido hasta `26255b6`. El resto, en `g/relevo-neon` |
 
-**Unida con las otras dos ramas.** Incluye `t/rust` hasta `00ea874` (prácticas, examen y Moodle), `g/rust-claude` hasta `40e0826`, `g/rust-solo` hasta `36506fe` y lo revisado de `g/antigravity-neon` hasta `26255b6` y sus certificados (`3b1114a`). Atiende las 346 rutas. Batería de la unión: pendiente.
+**Unida con las otras dos ramas.** Incluye `t/rust` hasta `00ea874` (prácticas, examen y Moodle), `g/rust-claude` hasta `40e0826`, `g/rust-solo` hasta `36506fe` y lo revisado de `g/antigravity-neon` hasta `26255b6` y sus certificados (`3b1114a`). Atiende las 346 rutas. Última batería, en el PC de Thiago sobre `e9ed28d`: 292 pasan, ninguna falla y 6 omitidas (4 de KVM, sin ejecutar). Las cuatro pruebas de «actualizar» se niegan a correr como root: hay que lanzarlas con otra cuenta.
 
 Al unir el asistente se ha corregido que una petición se saltara las reglas de exámenes y de despliegues ocultos o que no se pueden restaurar. Ahora coincide con Python, y las peticiones y permisos salen siempre en el mismo orden.
 
@@ -336,6 +336,8 @@ Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y
 - Guardar la máquina entregada: `solo/crear/entregas/vigilar.rs` (Gerard) y `solo/moodle/guardado.rs` (Thiago). Python lo hace en un solo sitio. Aquí el primero se salta las peticiones de tipo `moodle` y el segundo solo coge esas. El segundo ya pasa por `PortalSolo::obrar`, que es lo que pide el motor real. El primero no: con libvirt no puede copiar, según el relevo de `g/rust-entregas-real`. No se ha ejecutado con KVM ninguno de los dos.
 - La huella total de una entrega y el aviso de falta de sitio están escritos en los dos.
 - Discos apartados mientras se copian: `discos::EnObra`, que respeta la limpieza, y `faenas::Reserva`, solo del motor real. `copias::Obra` usa los dos.
+
+**Fallo conocido, de la cadena del motor.** Con libvirt, al apagar un escritorio temporal el borrado puede dar «El disco está en uso» y no se repite hasta 30 segundos después. Lo más probable es que `suelto`, en `solo/central.rs`, mire los discos de antes de la parada. Ya pasaba en `00ea874`. Con carga hace fallar a veces `motor_ordenes`. Sin arreglar.
 
 **Cuentas desactivadas.** Lo que tengan en marcha lo para `solo/horarios.rs`, como `personas.parar_inactivas` en Python.
 
