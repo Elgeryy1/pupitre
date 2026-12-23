@@ -23,8 +23,8 @@ const GIB: u64 = 1 << 30;
 const MARGEN: i64 = 5 * (1 << 30);
 const TROZO: usize = 1 << 20;
 const URI_KVM: &str = "qemu:///system";
-const POZO_KVM: &str = "pupitre";
-const CARPETA_KVM: &str = "/var/lib/libvirt/images/pupitre";
+const POZO_KVM: &str = "vdi";
+const CARPETA_KVM: &str = "/var/lib/libvirt/images/vdi";
 
 const USO: &str = "\
 Uso: pupitre copias listar <carpeta>
@@ -870,6 +870,13 @@ mod tests {
         m["firma"] = formato::firma(&m).into();
         fs::write(d.join("manifiesto.json"), formato::volcar(&m, false)).unwrap();
         d
+    }
+
+    #[test]
+    fn el_almacen_es_el_del_portal() {
+        let py = include_str!("../../../../vdi/motor.py");
+        assert!(py.contains(&format!("CARPETA = \"{CARPETA_KVM}\"")));
+        assert!(py.contains(&format!("POZO, RED, FILTRO = \"{POZO_KVM}\"")));
     }
 
     #[test]
