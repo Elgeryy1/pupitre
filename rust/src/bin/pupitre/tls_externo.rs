@@ -2,6 +2,7 @@
 use super::Error;
 use std::{
     env, fs,
+    net::{Ipv4Addr, Ipv6Addr},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     sync::Arc,
@@ -15,11 +16,17 @@ use tokio_rustls::{
         version::{TLS12, TLS13},
     },
 };
+use x509_cert::{
+    Certificate,
+    der::Decode,
+    ext::pkix::{SubjectAltName, name::GeneralName},
+};
 
 pub(super) struct TlsExterno {
     pub(super) aceptador: TlsAcceptor,
     pub(super) hsts: bool,
     pub(super) raiz: Option<Vec<u8>>,
+    pub(super) nombres: Vec<String>,
 }
 
 pub(super) fn cargar(datos: Option<&Path>) -> Result<Option<TlsExterno>, Error> {
@@ -43,6 +50,7 @@ pub(super) fn cargar(datos: Option<&Path>) -> Result<Option<TlsExterno>, Error> 
                 aceptador: propia.aceptador,
                 hsts: propia.hsts,
                 raiz: Some(propia.raiz),
+                nombres: propia.nombres,
             }));
         }
         (None, None) => return Ok(None),
@@ -63,11 +71,43 @@ pub(super) fn cargar(datos: Option<&Path>) -> Result<Option<TlsExterno>, Error> 
         .map_err(|_| "No se puede leer la cadena de certificados HTTPS.")?;
     let privada =
         PrivateKeyDer::from_pem_file(clave).map_err(|_| "No se puede leer la clave HTTPS.")?;
+    let nombres = nombres(&cadena)?;
     Ok(Some(TlsExterno {
         aceptador: aceptador(cadena, privada)?,
         hsts: env::var_os("VDI_HSTS").is_none_or(|v| v != "0"),
         raiz: None,
+        nombres,
     }))
+}
+
+pub(super) fn nombres(cadena: &[CertificateDer<'static>]) -> Result<Vec<String>, Error> {
+    let der = cadena.first().ok_or("Falta el certificado de servidor.")?;
+    let cert = Certificate::from_der(der.as_ref())
+        .map_err(|_| "No se puede leer el certificado HTTPS.")?;
+    let Some((_, SubjectAltName(nombres))) = cert
+        .tbs_certificate()
+        .get_extension::<SubjectAltName>()
+        .map_err(|_| "No se pueden leer los nombres del certificado HTTPS.")?
+    else {
+        return Ok(Vec::new());
+    };
+    Ok(nombres
+        .into_iter()
+        .filter_map(|nombre| match nombre {
+            GeneralName::DnsName(v) => Some(v.as_str().to_owned()),
+            GeneralName::IpAddress(v) => {
+                let ip = v.as_bytes();
+                if let Ok(octetos) = <[u8; 4]>::try_from(ip) {
+                    Some(Ipv4Addr::from(octetos).to_string())
+                } else {
+                    <[u8; 16]>::try_from(ip)
+                        .ok()
+                        .map(|octetos| Ipv6Addr::from(octetos).to_string())
+                }
+            }
+            _ => None,
+        })
+        .collect())
 }
 
 #[allow(

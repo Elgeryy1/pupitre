@@ -2,6 +2,7 @@
 mod archivos;
 mod escritura;
 mod motor;
+mod paso_https;
 mod proxy;
 mod sesion;
 pub mod solo;
@@ -51,6 +52,34 @@ fn error(estado: StatusCode, mensaje: &str) -> Respuesta {
     archivos::cabeceras(&mut r, "no-store");
     r
 }
+fn respuesta_raiz(metodo: &hyper::Method, raiz: Option<&[u8]>) -> Respuesta {
+    let mut res = if let Some(der) = raiz {
+        let mut r = texto(
+            StatusCode::OK,
+            "application/x-x509-ca-cert",
+            if *metodo == hyper::Method::HEAD {
+                Vec::new()
+            } else {
+                der.to_vec()
+            },
+        );
+        r.headers_mut().insert("content-length", der.len().into());
+        r.headers_mut().insert(
+            "content-disposition",
+            HeaderValue::from_static("attachment; filename=\"pupitre-raiz.crt\""),
+        );
+        r
+    } else {
+        texto(
+            StatusCode::NOT_FOUND,
+            "text/plain; charset=utf-8",
+            "404: Not Found",
+        )
+    };
+    archivos::cabeceras(&mut res, "no-cache");
+    res
+}
+
 async fn responder(r: Peticion, ip: SocketAddr, p: &Portal) -> Respuesta {
     if !proxy::valida(&r) {
         return error(StatusCode::BAD_REQUEST, "Petición no válida.");
@@ -63,31 +92,7 @@ async fn responder(r: Peticion, ip: SocketAddr, p: &Portal) -> Respuesta {
         && matches!(*r.method(), hyper::Method::GET | hyper::Method::HEAD)
         && (p.tls.is_some() || matches!(&p.modo, Modo::Solo(_)))
     {
-        let mut res = if let Some(der) = raiz {
-            let mut r = texto(
-                StatusCode::OK,
-                "application/x-x509-ca-cert",
-                if r.method() == hyper::Method::HEAD {
-                    Vec::new()
-                } else {
-                    der.to_vec()
-                },
-            );
-            r.headers_mut().insert("content-length", der.len().into());
-            r.headers_mut().insert(
-                "content-disposition",
-                HeaderValue::from_static("attachment; filename=\"pupitre-raiz.crt\""),
-            );
-            r
-        } else {
-            texto(
-                StatusCode::NOT_FOUND,
-                "text/plain; charset=utf-8",
-                "404: Not Found",
-            )
-        };
-        archivos::cabeceras(&mut res, "no-cache");
-        return res;
+        return respuesta_raiz(r.method(), raiz);
     }
     let (python, base) = match &p.modo {
         Modo::Solo(s) => return s.atender(r, ip.ip(), p.tls.is_some(), raiz.is_some()).await,
@@ -205,9 +210,54 @@ async fn main() -> Result<(), Error> {
     if let Modo::Solo(solo) = &modo {
         solo.vigilar_bajas();
     }
+    let paso = if tls.is_some()
+        && let Ok(puerto) = env::var("VDI_PUERTO_HTTP")
+        && !puerto.is_empty()
+    {
+        Some(TcpListener::bind((escucha.as_str(), puerto.parse::<u16>()?)).await?)
+    } else {
+        None
+    };
     let esquema = if tls.is_some() { "https" } else { "http" };
-    let portal = Arc::new(Portal { web, modo, tls });
+    let puerto = servidor.local_addr()?.port();
     println!("Pupitre en {esquema}://{}", servidor.local_addr()?);
+    let portal = Arc::new(Portal { web, modo, tls });
+    if let Some(paso) = paso {
+        println!("Pupitre en http://{}", paso.local_addr()?);
+        tokio::try_join!(
+            servir_portal(servidor, portal.clone()),
+            servir_paso(paso, portal, puerto)
+        )?;
+        Ok(())
+    } else {
+        servir_portal(servidor, portal).await
+    }
+}
+
+async fn servir_paso(servidor: TcpListener, portal: Arc<Portal>, puerto: u16) -> Result<(), Error> {
+    loop {
+        let (cliente, _) = servidor.accept().await?;
+        let portal = portal.clone();
+        tokio::spawn(async move {
+            let Some(tls) = &portal.tls else { return };
+            let servicio = service_fn(|r| async move {
+                Ok::<_, Infallible>(paso_https::responder(
+                    &r,
+                    &tls.nombres,
+                    puerto,
+                    tls.raiz.as_deref(),
+                ))
+            });
+            let _ = http1::Builder::new()
+                .timer(TokioTimer::new())
+                .header_read_timeout(Duration::from_secs(30))
+                .serve_connection(TokioIo::new(cliente), servicio)
+                .await;
+        });
+    }
+}
+
+async fn servir_portal(servidor: TcpListener, portal: Arc<Portal>) -> Result<(), Error> {
     loop {
         let (cliente, ip) = servidor.accept().await?;
         let p = portal.clone();

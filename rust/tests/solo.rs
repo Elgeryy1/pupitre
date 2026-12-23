@@ -219,6 +219,11 @@ fn https_con_autoridad_propia() -> std::io::Result<()> {
 }
 
 #[test]
+fn https_desde_puerto_http() -> std::io::Result<()> {
+    probar("tests/https_paso.py")
+}
+
+#[test]
 fn envio_de_recuperacion() -> std::io::Result<()> {
     probar("tests/enviar_recuperacion.py")
 }

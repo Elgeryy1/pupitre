@@ -63,7 +63,9 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **HTTPS con certificado externo.** Rust carga `VDI_CERT` y `VDI_CLAVE_CERT` al arrancar. [Prueba local](tests/https_externo.py) de cadena, confianza, pareja inválida, origen, cookies Secure, HSTS, nueva pareja tras reinicio y WebSocket delante de Python. La ficha de acceso avisa de que la conexión va cifrada.
 
-**HTTPS con autoridad propia.** Con `VDI_TLS=propio`, Rust reutiliza `tls/raiz.pem` y `tls/servidor.pem` ya preparados por Python. Verifica la cadena y los nombres configurados, anuncia la raíz y sirve su DER en `/raiz.crt`. [Prueba local](tests/https_propio.py) de confianza, GET y HEAD, HSTS, conservación de los PEM y rechazo de archivos ausentes o ajenos. Quedan la creación y renovación de certificados, la ficha administrativa y el puerto auxiliar HTTP.
+**HTTPS con autoridad propia.** Con `VDI_TLS=propio`, Rust reutiliza `tls/raiz.pem` y `tls/servidor.pem` ya preparados por Python. Verifica la cadena y los nombres configurados, anuncia la raíz y sirve su DER en `/raiz.crt`. [Prueba local](tests/https_propio.py) de confianza, GET y HEAD, HSTS, conservación de los PEM y rechazo de archivos ausentes o ajenos. Quedan la creación y renovación de certificados y la ficha administrativa.
+
+**Puerto HTTP auxiliar.** Con TLS y `VDI_PUERTO_HTTP`, Rust redirige GET al puerto HTTPS con un nombre DNS o una IP del certificado. Conserva el camino, descarta la consulta y también permite descargar la raíz propia. Usa `x509-cert` 0.3 (Apache-2.0 o MIT) para leer los nombres. [Paridad local](tests/https_paso.py) con Python para IPv4, IPv6, comodines, métodos denegados, descarga en DER y arranque sin TLS.
 
 **Emisión de enlaces de recuperación.** Respuesta pública uniforme con freno. La búsqueda y el correo se hacen en segundo plano y el envío no retiene SQLite. Las fichas caducan a los 30 minutos y una nueva sustituye la anterior. [Paridad con SMTP ficticio](tests/enviar_recuperacion.py) de respuesta, unicidad, caducidad, límite, freno y concurrencia.
 
