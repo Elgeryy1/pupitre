@@ -182,3 +182,8 @@ fn consultas_con_clave_api() -> std::io::Result<()> {
 fn mudanzas_de_cuentas() -> std::io::Result<()> {
     probar("tests/mudanzas.py")
 }
+
+#[test]
+fn direccion_publica_de_acceso() -> std::io::Result<()> {
+    probar("tests/direccion_acceso.py")
+}

@@ -24,6 +24,7 @@ mod crear;
 mod cuenta;
 mod cuotas;
 mod despedir;
+mod direccion_acceso;
 mod discos;
 mod editar;
 mod encendido;
@@ -149,6 +150,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| avisos::ruta(metodo, camino))
         .or_else(|| ajustes_entradas::ruta(metodo, camino))
         .or_else(|| configuracion_acceso::ruta(metodo, camino))
+        .or_else(|| direccion_acceso::ruta(metodo, camino))
         .or_else(|| identidades_acceso::ruta(metodo, camino))
         .or_else(|| inscripciones::ruta(metodo, camino))
         .or_else(|| mudanzas::ruta(metodo, camino))
