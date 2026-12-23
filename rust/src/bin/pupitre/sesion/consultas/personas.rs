@@ -321,7 +321,11 @@ pub(crate) fn arrastre(bd: &Connection, c: &str) -> Result<Value, Error> {
     Ok(x)
 }
 
-pub(crate) fn yo(bd: &Connection, h: &HeaderMap) -> Result<Option<Respuesta>, Error> {
+pub(crate) fn yo(
+    bd: &Connection,
+    h: &HeaderMap,
+    fallo_correo: Option<f64>,
+) -> Result<Option<Respuesta>, Error> {
     let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
     let configurado: bool = bd.query_row(
         "SELECT EXISTS(SELECT 1 FROM personas WHERE rol='admin')",
@@ -338,7 +342,7 @@ pub(crate) fn yo(bd: &Connection, h: &HeaderMap) -> Result<Option<Respuesta>, Er
             return Ok(Some(ok(res)));
         }
         if !c.suplente && c.persona.rol != Rol::Admin {
-            let Some(falta) = pendiente(bd, &c, ahora)? else {
+            let Some(falta) = pendiente(bd, &c, ahora, fallo_correo)? else {
                 return Ok(None);
             };
             if !falta.is_empty() {

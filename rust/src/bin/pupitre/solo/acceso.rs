@@ -33,8 +33,13 @@ fn aqui(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         WHERE caduca>?2 AND huella IN(SELECT huella FROM plazos) AND huella IN(?3,(SELECT volver FROM suplencias WHERE huella=?3))",
         params![c.ahora+inactiva as f64,c.ahora,c.huella])?;
     Ok(Cambio {
-        respuesta: sesion::consultar(c.bd, c.huella, sesion::consultas::Consulta::Sesion)?
-            .unwrap_or_else(pendiente),
+        respuesta: sesion::consultar(
+            c.bd,
+            c.huella,
+            sesion::consultas::Consulta::Sesion,
+            Some(c.fallo_correo),
+        )?
+        .unwrap_or_else(pendiente),
         registro: None,
     })
 }

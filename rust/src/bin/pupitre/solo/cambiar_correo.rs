@@ -116,13 +116,15 @@ impl PortalSolo {
                 Err(r) => return Ok(r),
             }
         };
-        if let Err(r) = correo_smtp::enviar(
+        let resultado = correo_smtp::enviar(
             &aviso.correo,
             aviso.clave.as_deref(),
             nuevo,
             "Confirma tu correo en Pupitre",
             &aviso.texto,
-        ) {
+        );
+        self.resultado_correo(&resultado);
+        if let Err(r) = resultado {
             self.estado()?.bd.0.execute(
                 "DELETE FROM fichas WHERE huella=? AND tipo='correo'",
                 [&aviso.huella],

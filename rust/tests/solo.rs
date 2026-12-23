@@ -234,6 +234,11 @@ fn acceso_metadatos_saml() -> std::io::Result<()> {
 }
 
 #[test]
+fn acceso_correo_obligatorio() -> std::io::Result<()> {
+    probar("tests/obligar_correo.py")
+}
+
+#[test]
 fn envio_de_recuperacion() -> std::io::Result<()> {
     probar("tests/enviar_recuperacion.py")
 }
