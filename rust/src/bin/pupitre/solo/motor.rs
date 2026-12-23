@@ -93,7 +93,7 @@ impl Simulado {
             }
         }
         let mut s=bd.prepare("SELECT volumen,CASE WHEN disco_gb>0 THEN max(disco,disco_gb) ELSE max(disco,20) END FROM escritorios
-            UNION ALL SELECT disco2,disco2_gb FROM escritorios WHERE disco2<>'' UNION ALL SELECT volumen,max(20,disco) FROM puntos")?;
+            UNION ALL SELECT disco2,disco2_gb FROM escritorios WHERE disco2<>'' UNION ALL SELECT volumen,CASE WHEN disco>0 THEN disco ELSE 20 END FROM puntos")?;
         for fila in s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))? {
             let (nombre, gib) = fila?;
             motor.tamanos.insert(nombre, gib);
