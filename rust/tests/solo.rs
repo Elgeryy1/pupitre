@@ -44,6 +44,11 @@ fn referencia_api_y_openapi() -> std::io::Result<()> {
 }
 
 #[test]
+fn configuracion_de_acceso() -> std::io::Result<()> {
+    probar("tests/configuracion_acceso.py")
+}
+
+#[test]
 fn cuentas_y_contrasenas() -> std::io::Result<()> {
     probar("tests/personas.py")
 }

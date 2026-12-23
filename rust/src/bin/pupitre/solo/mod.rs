@@ -16,6 +16,7 @@ mod ajustes_entradas;
 mod bajas;
 mod bloque;
 mod claves;
+mod configuracion_acceso;
 mod crear;
 mod cuenta;
 mod cuotas;
@@ -126,6 +127,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
     festivos::ruta(metodo, camino)
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| ajustes_entradas::ruta(metodo, camino))
+        .or_else(|| configuracion_acceso::ruta(metodo, camino))
         .or_else(|| referencia_api::ruta(metodo, camino))
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))

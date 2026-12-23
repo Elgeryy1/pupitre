@@ -31,13 +31,13 @@ unicode-general-category = "1"
 scrypt = { version = "0.12", features = ["alloc"] }
 subtle = "2"
 ring = "0.17"
+rustix = { version = "1", features = ["fs", "net"] }
 base16ct = { version = "1", features = ["alloc"] }
 base64ct = { version = "1", features = ["alloc"] }
 
 [dev-dependencies]
 tempfile = "3"
 pyo3-async-runtimes = { version = "0.30", features = ["tokio-runtime"] }
-rustix = { version = "1", features = ["net"] }
 pyo3 = { version = "0.30", features = ["extension-module"] }
 
 [[example]]
