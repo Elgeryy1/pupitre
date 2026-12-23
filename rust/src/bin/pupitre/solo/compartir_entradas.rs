@@ -1,5 +1,6 @@
-//! Retirada de las webs de aula mientras el modo solo no ofrece entradas web.
+//! Dejar, o dejar de dejar, que cada clase vea la web de sus compañeros.
 use super::*;
+use entradas::permisos::{Modo, permite};
 use std::collections::BTreeSet;
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
@@ -27,10 +28,12 @@ fn compartir(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         if !matches!(puerto.as_u64(), Some(1..=65535)) {
             return Ok(personas::mal("El puerto es un número entre 1 y 65535."));
         }
-        return Ok(Cambio::fallo(
-            StatusCode::FORBIDDEN,
-            "Aquí no se puede entrar así.",
-        ));
+        if !permite(c.bd, c.persona, Modo::Web)? {
+            return Ok(Cambio::fallo(
+                StatusCode::FORBIDDEN,
+                "Aquí no se puede entrar así.",
+            ));
+        }
     }
     for id in &ids {
         if !fichas_entradas::visible(c, id)? {
@@ -45,10 +48,21 @@ fn compartir(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     }
     for id in &ids {
         c.bd.execute("DELETE FROM web_compartida WHERE escritorio=?", [id])?;
+        if let Some(n) = puerto.as_u64() {
+            c.bd.execute(
+                "INSERT INTO web_compartida(escritorio,puerto,quien,cuando) VALUES(?,?,?,?)",
+                params![id, n as i64, c.persona.id, c.ahora],
+            )?;
+        }
     }
     let n = ids.len();
     let plural = if n == 1 { "" } else { "s" };
+    let que = if puerto.is_null() {
+        "Deja de enseñar"
+    } else {
+        "Permite ver"
+    };
     Ok(Cambio::bien(&format!(
-        "Deja de enseñar a la clase la web de {n} escritorio{plural}"
+        "{que} a la clase la web de {n} escritorio{plural}"
     )))
 }

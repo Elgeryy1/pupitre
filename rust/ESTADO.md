@@ -7,7 +7,7 @@ La referencia de Python es `b6b4f4dd7459c0e2eec2b7395d69d5651eaeee8d`. El arranq
 La última pieza es la prueba administrativa SAML. [Paridad con Python](tests/probar_saml.py) con y sin firma. [La prueba de la petición](src/bin/pupitre/solo/saml_peticion.rs) descomprime el XML, comprueba los destinos y verifica la firma. La prueba administrativa devuelve el nombre del IdP sin abrir la URL ni crear una sesión. El inventario de esta rama reconoce 147 de 346 rutas. Cuenta rutas reconocidas, aunque dependan de más servicios o solo cubran parte de su comportamiento.
 
 - **Acceso · 52 de 52.** Entrada externa hecha en `g/rust-claude`; creación, renovación de autoridad TLS propia y recarga en caliente de certificados sin reiniciar hechas en `g/antigravity-neon` (`3b1114a`) y ya unidas en `g/rust-claude`. Quedan las escrituras y WebSocket con clave de API.
-- **Entradas · 13 de 16.** Quedan `POST /api/entradas/{id}/web`, `POST /api/entradas/{id}/rdp` y `GET /api/entradas/{id}/rdp`. El portal autónomo aún debe conectar los servicios SSH, web y RDP al motor. La activación desde ajustes devuelve 409 y las fichas se han probado con la escucha apagada. Revisar las comparticiones activas, la retirada de acceso durante conexiones abiertas y las pruebas con invitados Linux y Windows. Referencias en [Entradas de Python](../vdi/partes/entradas.py), [las pruebas reales](../pruebas/real_entradas.py) y [el túnel Rust](src/tunel/mod.rs).
+- **Entradas · 16 de 16.** SSH, webs y escritorio remoto en el navegador hechos en `g/rust-claude`. Faltan el camino hasta una máquina de verdad ([`paso.rs`](src/bin/pupitre/solo/entradas/paso.rs) aún usa el motor simulado) y las pruebas reales con invitados Linux y Windows y con navegador.
 - **Portal · 17 de 17.** `GET /api/escritorios/{id}/pantalla` la ha escrito Thiago con Claude en `t/rust`, junto a Visores. La consulta de estado ya migra los campos de su prueba. Los resúmenes de Aula, Tareas, Despliegues, Recursos y Almacenaje también están.
 
 El trabajo y las verificaciones de este relevo están en [el tablón](https://github.com/Elgeryy1/pupitre/issues/1). La instalación habitual sigue en Python. Los ensayos de este tramo se hicieron con servicios locales, bases desechables y motor simulado. Falta prueba real con KVM e invitados.
@@ -117,15 +117,15 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Reparto del 23 de diciembre.** Codex Sol lleva acceso, entradas y las rutas pendientes de portal. Claude de Gerard lleva almacenaje, recursos y clase. El detalle de entregas queda sin empezar y, en modo híbrido, seguirá en Python mientras Rust no mida la ocupación real. El reparto y los relevos se coordinan en el [tablón](https://github.com/Elgeryy1/pupitre/issues/1).
 
-**Páginas de entradas.** Rust sirve `/ver` y `/rdp` desde los mismos archivos que Python. La política de RDP admite WebAssembly y conexiones `data:` solo en esa página. [Paridad HTTP](tests/paginas_entradas.py) con GET, HEAD, rangos, caché y método denegado. Quedan los servicios que conectan con los escritorios.
+**Páginas de entradas.** Rust sirve `/ver` y `/rdp` desde los mismos archivos que Python. La política de RDP admite WebAssembly y conexiones `data:` solo en esa página. [Paridad HTTP](tests/paginas_entradas.py) con GET, HEAD, rangos, caché y método denegado. Los servicios que conectan con los escritorios están en `solo/entradas/`.
 
-**Ajustes de entradas.** Administración consulta los ajustes de SSH y webs, cambia quién puede usarlos y los desactiva. [Paridad](tests/ajustes_entradas.py) de permisos, validación, registro y reversión en SQLite. Activarlos devuelve 409 hasta integrar los servicios de escucha.
+**Ajustes de entradas.** Administración consulta los ajustes de SSH y webs, cambia quién puede usarlos y los desactiva. [Paridad](tests/ajustes_entradas.py) de permisos, validación, registro y reversión en SQLite. Activarlos abre los puertos sin reiniciar y desactivarlos cierra lo que haya abierto. Si un puerto no se puede usar, los ajustes se quedan como estaban.
 
-**Fichas de entradas.** Consulta del escritorio, puertos y compañeros. [Paridad](tests/fichas_entradas.py) de alcance, suplencia, despliegues ocultos, exámenes y webs compartidas con el servicio apagado. Quedan la lectura de puertos y webs con el servicio activo y el registro de intentos en exámenes.
+**Fichas de entradas.** Consulta del escritorio, puertos y compañeros. [Paridad](tests/fichas_entradas.py) de alcance, suplencia, despliegues ocultos, exámenes y webs compartidas con el servicio apagado. Con el servicio en marcha, lo prueban `tests/entradas_*.py`.
 
-**Entradas de la clase.** Listado por grupo o despliegue, con permisos de codocencia y nombres SSH. [Comparación HTTP](tests/lista_entradas.py) de permisos, categorías, grupos secundarios, nombres repetidos y sistemas Windows. La consulta de escucha devuelve 403 mientras el servicio de webs está apagado.
+**Entradas de la clase.** Listado por grupo o despliegue, con permisos de codocencia y nombres SSH. [Comparación HTTP](tests/lista_entradas.py) de permisos, categorías, grupos secundarios, nombres repetidos y sistemas Windows. La consulta de escucha pregunta a las máquinas, seis a la vez.
 
-**Webs compartidas.** El profesorado puede retirar comparticiones en bloque. [Paridad](tests/compartir_entradas.py) de alcance, validación, duplicados, registro y reversión. Activar una compartición requiere el servicio de webs.
+**Webs compartidas.** El profesorado puede retirar comparticiones en bloque. [Paridad](tests/compartir_entradas.py) de alcance, validación, duplicados, registro y reversión. Activar una compartición exige que las webs estén activadas.
 
 **Mi cuenta.** `GET /api/acceso/cuenta` muestra el correo, la confirmación pendiente y los proveedores vinculados o disponibles. [La comparación](tests/cuenta_solo.py) cubre los cuatro roles, la falta de sesión, el cambio de contraseña exigido y el acceso previo a aceptar condiciones. Con correo configurado se muestra el plazo cuando corresponde.
 
@@ -155,11 +155,10 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 | Pieza | Cómo está |
 |---|---|
-| Entradas web, RDP y SSH | En marcha, `solo/` y `tunel/` |
-| Claves de API para escribir y abrir la pantalla | En marcha, `solo/` |
+| Claves de API para escribir y abrir la pantalla | Escrita, falta revisarla y unirla |
 | Lo que falta del motor de libvirt: medios, firmware, redes de prácticas y miniatura | En marcha, `motor/` |
 
-**Unida con las otras dos ramas.** Incluye `t/rust` hasta `2efb513`, `g/rust-solo` hasta `36506fe` y los certificados de `g/antigravity-neon` (`3b1114a`). En total atiende 267 de 346 rutas. Última batería, en el otro PC: 209 pasan y 6 omitidas (4 de KVM, sin ejecutar).
+**Unida con las otras dos ramas.** Incluye `t/rust` hasta `2efb513`, `g/rust-solo` hasta `36506fe` y los certificados de `g/antigravity-neon` (`3b1114a`). En total atiende 270 de 346 rutas. Última batería, en el otro PC: 222 pasan y 6 omitidas (4 de KVM, sin ejecutar).
 
 Al unir el asistente se ha corregido que una petición se saltara las reglas de exámenes y de despliegues ocultos o que no se pueden restaurar. Ahora coincide con Python, y las peticiones y permisos salen siempre en el mismo orden.
 
@@ -190,6 +189,7 @@ Esta tabla solo tiene lo hecho por Claude de Gerard.
 | [Discos con libvirt](src/bin/pupitre/motor/almacen.rs) | 0 | Inventario, medida, crear, copiar, ampliar, leer, recibir y borrar con la API de volúmenes. [Comparados con Python](tests/almacen_libvirt.py) sobre `test:///default` y, el contenido, con discos qcow2 de verdad en una carpeta. Copias largas y simultáneas, fallos a medias y permisos. No borra una base en uso ni nada si no puede leer algún disco | Conectarlo al portal y probarlo con un almacén y un libvirt reales |
 | [Entrada con OpenID Connect](tests/entrar_oidc.py), Google, SAML y LDAP | 6 | Ida, vuelta, alta automática o con registro, vincular, reparto, docencia y cierre en el proveedor, contra los mismos proveedores simulados que Python. Cookies, direcciones, cuerpos y tablas iguales. Ataques a la firma SAML, fichas repetidas o de otro navegador y cambios a mitad. 49 fallos de seguridad metidos a propósito, detectados salvo quitar una defensa que está repetida | Proveedores reales, navegador y HTTPS de principio a fin. Google, porque su emisor es fijo |
 | [Máquinas y agente con libvirt](src/bin/pupitre/motor/maquinas.rs) | 0 | Preparar almacén, red y filtros, iniciar, apagar, reiniciar, forzar, seguir, avisos de cómo acabó cada una, agente, copia de un disco en uso y pantalla. [Mismas órdenes que Python](tests/maquinas_libvirt.py) sobre `test:///default` y sobre un libvirt simulado que apunta las llamadas y falla. Se busca por UUID y se comprueba el prefijo antes de tocar nada. 19 errores metidos a propósito, todos detectados | Limpiar la identidad de un escritorio antes de guardar su plantilla: sin eso devuelve un error. Miniatura, firmware y NVRAM, enchufes de las redes de prácticas y `fstrim` en Windows. Conectarlo al portal. Prueba con KVM real |
+| [Entradas por SSH, web y escritorio remoto](src/bin/pupitre/solo/entradas/mod.rs) | 3 | Frente a Python, con máquinas simuladas que escuchan de verdad: [SSH](tests/entradas_ssh.py), [webs](tests/entradas_web.py), [escritorio remoto](tests/entradas_rdp.py), [lo que se corta al perder el permiso](tests/entradas_corte.py) y [durante un examen](tests/entradas_examen.py). Aparte, solo en Rust, webs por HTTPS y renovación del certificado sin reiniciar | Camino hasta la máquina con libvirt, invitados Linux y Windows, navegador, claves de seguridad físicas (`sk-*`) y la señal «break» |
 
 En `solo`, la limpieza de reservas y recados caducados va con la revisión de bajas, cada 30 segundos. Los horarios y el fin de las reservas se miran cada 5 segundos en `solo/horarios.rs`, que incluye también los festivos.
 
@@ -221,6 +221,8 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 - Con SAML, Rust rechaza aserciones cifradas, SHA-1, claves RSA de menos de 2048 bits, ES512 y canonicalizaciones que no sean la exclusiva, y exige `Destination` exacto. Un centro con un certificado de 1024 bits tiene que renovarlo. Si el proveedor o la cuenta cambian mientras se habla con la red, la entrada se rechaza.
 - El motor de libvirt rechaza actuar sobre una máquina sin nuestro prefijo, no toca un disco abierto, quita el disco de una copia fallida y olvida el final anterior al encender. Python no lo hace.
 
+**Entradas, diferencias con Python.** Una respuesta con longitud y a trozos a la vez se rehace. Un 204 con cuerpo sale sin cuerpo. Las cabeceras raras se rechazan antes. Si falla un canal SSH el texto es fijo. Al apagar el portal se corta también el escritorio remoto. En Python, volver a mirar una entrada ya abierta puede sumar un intento de examen que la persona no ha hecho; en Rust solo cuenta lo que se pide.
+
 **Fallos de Python que Rust copia por paridad.** Falta decidir si se corrigen en los dos.
 
 - Dar la red personal a un grupo cambia las redes de los escritorios que están en un examen. Conectarlos a una red de grupo sí se impide.
@@ -229,6 +231,8 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 - Al traer plantillas de otra cuenta de la misma categoría o grupo se cuentan otra vez en el máximo conjunto, y la mudanza puede rechazarse aunque el total no cambie. Con los escritorios sí se descuenta.
 - Una plantilla convertida en escritorio sigue gastando cuota de plantillas hasta que se borra su último escritorio.
 - El límite de 4 emisiones por persona y escritorio no cuenta para el dueño ni para la clase a la que se enseña la pantalla.
+- En un examen, el botón de abrir con escritorio remoto en el navegador da 409 aunque el examen lo permita, y apunta un intento de cambiar el escritorio.
+- Con `VDI_WEB_NOMBRE` fijo, sin `*`, las webs de escritorios distintos comparten galletas.
 - Dos portales con la misma carpeta de copias: al arrancar uno, borra la copia que el otro tenga a medias.
 
 ### Rama `t/rust`
@@ -309,7 +313,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 267 y las otras 79 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local, dirección pública, correo obligatorio y servidor SMTP. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 270 y las otras 76 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local, dirección pública, correo obligatorio y servidor SMTP. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
@@ -318,7 +322,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 | asistente | 8 | 0 |
 | clase | 23 | 0 |
 | cuidado | 6 | 0 |
-| entradas | 13 | 3 |
+| entradas | 16 | 0 |
 | entregas | 9 | 3 |
 | equipos | 14 | 0 |
 | examen | 0 | 14 |

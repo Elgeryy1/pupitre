@@ -46,6 +46,7 @@ mod editar;
 mod encendido;
 mod enchufes;
 mod entrada;
+mod entradas;
 mod enviar_recuperacion;
 mod equipo;
 mod escritorios;
@@ -150,6 +151,7 @@ pub(super) struct PortalSolo {
     copias: copias::Copias,
     agentes: std::path::PathBuf,
     repartir: Arc<tokio::sync::Notify>,
+    entradas: entradas::Entradas,
 }
 
 /// Lo que ocupa una petición mientras se calculan contraseñas.
@@ -639,6 +641,7 @@ impl PortalSolo {
             copias,
             agentes: base.with_file_name("agentes"),
             repartir: Default::default(),
+            entradas: entradas::Entradas::nuevas(datos),
             estado: Mutex::new(Estado {
                 bd,
                 motor,
@@ -763,6 +766,14 @@ impl PortalSolo {
         {
             return self.abrir_directo(r, que, camino[1], seguro).await;
         }
+        if entradas::es_canal(&metodo, &camino)
+            && r.headers().contains_key(header::UPGRADE)
+            && !r.headers().contains_key(header::AUTHORIZATION)
+        {
+            return entradas::canal(self, r, camino[1], seguro).await;
+        }
+        let host = r.headers().get(header::HOST).and_then(|v| v.to_str().ok());
+        let host = host.unwrap_or_default().to_owned();
         let lectura = matches!(metodo, Method::GET | Method::HEAD);
         if lectura
             && !r.headers().contains_key(header::UPGRADE)
@@ -947,6 +958,15 @@ impl PortalSolo {
         let lote =
             api == "personas/bloque" && datos.as_ref().is_some_and(|d| d["accion"] == "claves");
         let altas = api == "personas/csv" && datos.as_ref().is_some_and(|d| d["crear"] == true);
+        if metodo == Method::POST && api == "ajustes/entradas" {
+            let quien = Quien {
+                uri,
+                huella,
+                ip,
+                seguro,
+            };
+            return entradas::ajustes(self, quien, datos).await;
+        }
         let clase = metodo == Method::POST && api == "clase";
         let cifrar = lote
             || altas
@@ -1203,7 +1223,7 @@ impl PortalSolo {
         })
         .await;
         match resultado {
-            Ok(Ok(r)) => r,
+            Ok(Ok(r)) => entradas::pedir(self, r, &host, seguro).await,
             _ => averia(),
         }
     }

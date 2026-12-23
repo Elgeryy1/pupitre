@@ -11,7 +11,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 unicode-normalization = "0.1"
 xmltree = "0.12"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled", "hooks", "functions", "backup", "serialize"] }
-russh = { version = "0.67", default-features = false, features = ["ring", "cipher-aes-gcm"] }
+russh = { version = "0.67", default-features = false, features = ["ring", "cipher-aes-gcm", "key-rsa", "key-ecdsa"] }
 rand = "0.10"
 jpeg-encoder = "0.7"
 flate2 = { version = "1", default-features = false, features = ["zlib"] }

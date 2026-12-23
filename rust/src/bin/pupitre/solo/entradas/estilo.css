@@ -1,0 +1,2 @@
+:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:Canvas;color:CanvasText}
+main{max-width:34rem;padding:2rem}h1{font-size:1.4rem;margin:0 0 .5rem}code{overflow-wrap:anywhere;display:block;padding:.75rem;border:1px solid GrayText;border-radius:6px;margin:1rem 0}

@@ -462,3 +462,36 @@ fn cuidado_del_servidor() -> std::io::Result<()> {
 fn asistente_ia() -> std::io::Result<()> {
     probar("tests/asistente_solo.py")
 }
+
+#[test]
+fn entradas_web() -> std::io::Result<()> {
+    probar("tests/entradas_web.py")
+}
+
+#[test]
+fn entradas_rdp() -> std::io::Result<()> {
+    probar("tests/entradas_rdp.py")
+}
+
+#[test]
+fn entradas_ssh() -> std::io::Result<()> {
+    partes(
+        "tests/entradas_ssh.py",
+        &["quien", "dentro", "nombres", "topes"],
+    )
+}
+
+#[test]
+fn entradas_corte() -> std::io::Result<()> {
+    probar("tests/entradas_corte.py")
+}
+
+#[test]
+fn entradas_ssh_calla() -> std::io::Result<()> {
+    partes("tests/entradas_ssh.py", &["calla"])
+}
+
+#[test]
+fn entradas_examen() -> std::io::Result<()> {
+    probar("tests/entradas_examen.py")
+}

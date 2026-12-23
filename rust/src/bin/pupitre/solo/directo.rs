@@ -18,6 +18,8 @@ mod pruebas;
 pub(super) use canales::directo;
 use canales::hora;
 use consolas::Abiertas;
+pub(super) use consolas::Sitio;
+pub(super) use enchufe::{aceptar, clave};
 
 /// Sin noticias del docente, se suelta la clase. Un navegador oculto pregunta cada minuto.
 const AUSENTE: Duration = Duration::from_secs(100);
@@ -99,7 +101,7 @@ impl Default for Aula {
 }
 
 /// Mientras exista, esa persona cuenta como que está mirando.
-struct Plaza {
+pub(super) struct Plaza {
     quien: Arc<Dentro>,
     mirones: Mirones,
     pulso: Arc<watch::Sender<()>>,
@@ -178,6 +180,16 @@ impl Aula {
             }
             None => false,
         })
+    }
+
+    /// Si su docente ha parado la clase.
+    pub(super) fn parada_para(
+        &self,
+        bd: &Connection,
+        p: &Persona,
+        id: &str,
+    ) -> Result<bool, Error> {
+        Ok(self.bloqueo_de(bd, p, id)?.is_some())
     }
 
     /// Cuántas pantallas de ese escritorio hay abiertas.

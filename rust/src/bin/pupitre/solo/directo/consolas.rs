@@ -91,12 +91,16 @@ impl Drop for Oyente {
 }
 
 /// Mientras exista, la pantalla está abierta. Al soltarla queda apuntado que se ha cerrado.
-pub(super) struct Sitio {
+pub(in crate::solo) struct Sitio {
     portal: Arc<PortalSolo>,
-    pub consola: Arc<Consola>,
+    pub(super) consola: Arc<Consola>,
 }
 impl Sitio {
-    pub fn nuevo(portal: &Arc<PortalSolo>, aula: &Aula, consola: Consola) -> Result<Self, Error> {
+    pub(super) fn nuevo(
+        portal: &Arc<PortalSolo>,
+        aula: &Aula,
+        consola: Consola,
+    ) -> Result<Self, Error> {
         let consola = Arc::new(consola);
         aula.abiertas.lista()?.push(consola.clone());
         aula.cambio();
@@ -104,6 +108,39 @@ impl Sitio {
             portal: portal.clone(),
             consola,
         })
+    }
+}
+impl Sitio {
+    /// Quien entra por SSH o con escritorio remoto: cuenta como una pantalla más. Nada si ya no caben.
+    pub(in crate::solo) fn sin_pantalla(
+        portal: &Arc<PortalSolo>,
+        c: &Contexto<'_>,
+        id: &str,
+        dueno: i64,
+        que: &str,
+    ) -> Result<Option<Self>, Error> {
+        if c.aula.mirando(id)? >= TOPE {
+            return Ok(None);
+        }
+        let propia = c.persona.id == dueno;
+        let consola = Consola {
+            escritorio: id.into(),
+            persona: c.persona.id,
+            nombre: nombre(c.bd, c.persona.id)?,
+            dueno,
+            propia,
+            suplente: false,
+            enlace: false,
+            // Si deja de mandar, se le corta.
+            deja: watch::channel(Deja {
+                manda: true,
+                comparte: false,
+            })
+            .0,
+            raton: AtomicU32::new(0),
+            conexion: apuntar(c, id, que, (propia, false, false))?,
+        };
+        Self::nuevo(portal, c.aula, consola).map(Some)
     }
 }
 impl Drop for Sitio {
@@ -124,7 +161,7 @@ impl Drop for Sitio {
 pub(super) fn apuntar(
     c: &Contexto<'_>,
     id: &str,
-    e: &escritorios::Ficha,
+    que: &str,
     (propia, suplente, enlace): (bool, bool, bool),
 ) -> Result<Option<i64>, Error> {
     let (bd, yo) = (c.bd, c.persona.id);
@@ -134,9 +171,8 @@ pub(super) fn apuntar(
             params![c.ahora, id],
         )?;
     }
-    let que = format!("Abre la pantalla de {}", e.usuario);
     if enlace {
-        visores::sin_cuenta(bd, c.ahora, &que)?;
+        visores::sin_cuenta(bd, c.ahora, que)?;
     } else if !propia {
         bd.execute(
             "INSERT INTO registro(cuando,quien,que,persona,rol,categoria) SELECT ?,p.usuario,?,p.id,p.rol,p.categoria

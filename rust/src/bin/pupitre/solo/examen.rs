@@ -191,6 +191,12 @@ impl Puesto {
         };
         format!("El examen «{}» ha terminado. {fin}", self.titulo)
     }
+    fn solo_ese(&self) -> String {
+        format!(
+            "Durante el examen «{}» solo puedes usar el escritorio del examen.",
+            self.titulo
+        )
+    }
     fn sin_leer(&self) -> Option<String> {
         (self.grabar && !self.visto).then(|| AVISO.into())
     }
@@ -323,10 +329,7 @@ pub(super) fn al_usar(c: &Contexto<'_>, id: &str, que: &str) -> Result<Option<St
         if !matches!(que, "ver" | "seguir") {
             y.intento(c, "otro")?;
         }
-        return Ok(Some(format!(
-            "Durante el examen «{}» solo puedes usar el escritorio del examen.",
-            y.titulo
-        )));
+        return Ok(Some(y.solo_ese()));
     };
     if x.fase != "dentro" {
         return Ok((que != "ver").then(|| x.acabado()));
@@ -352,6 +355,42 @@ pub(super) fn al_usar(c: &Contexto<'_>, id: &str, que: &str) -> Result<Option<St
         }
         "abrir" | "seguir" => Ok(x.sin_leer()),
         _ => Ok(None),
+    }
+}
+
+/// Para quien entra sin abrir su pantalla. `cuenta`: lo acaba de pedir; al repasar lo que ya estaba abierto no se apunta.
+pub(super) fn antes_de_ver(
+    c: &Contexto<'_>,
+    id: &str,
+    visor: &'static str,
+    cuenta: bool,
+) -> Result<Option<String>, Error> {
+    if c.persona.rol != Rol::Alumno {
+        return Ok(None);
+    }
+    if visor != "rdp"
+        && let Some(y) = solo_este(c.bd, c.persona.id)?.filter(|y| y.escritorio != id)
+    {
+        if cuenta {
+            y.intento(c, visor)?;
+        }
+        return Ok(Some(y.solo_ese()));
+    }
+    let Some(x) = dentro(c.bd, id)? else {
+        return Ok(None);
+    };
+    if x.fase != "dentro" {
+        return Ok(Some(x.acabado()));
+    }
+    // En la web de otra persona manda su examen, pero ni el aviso ni el intento son de quien la mira.
+    let suyo = visor == "rdp" || x.persona == c.persona.id;
+    if suyo && let Some(aviso) = x.sin_leer() {
+        return Ok(Some(aviso));
+    }
+    if suyo && cuenta {
+        x.negar(c, visor)
+    } else {
+        Ok(x.quita(visor))
     }
 }
 

@@ -245,7 +245,7 @@ impl PortalSolo {
         })
         .await
         {
-            Ok(Ok(res)) => res,
+            Ok(Ok(res)) => entradas::pedir(self, res, "", seguro).await,
             _ => error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Algo ha fallado en el servidor. Inténtalo de nuevo.",
@@ -317,7 +317,7 @@ impl PortalSolo {
             ["acceso", "cuenta" | "ajustes"]
             | ["ajustes", "entradas"]
             | ["entradas", _]
-            | ["entradas", _, "puertos"]
+            | ["entradas", _, "puertos" | "rdp"]
             | ["entradas", "clase", _]
             | ["escritorios", _, "miniatura"]
             | ["escritorios", _, "captura"]
