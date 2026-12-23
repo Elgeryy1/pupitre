@@ -27,6 +27,23 @@ pub(super) fn retomar(bd: &Connection, ahora: f64) -> Result<(), Error> {
     Ok(())
 }
 
+/// Las claves de API caducadas se ven un mes más, para saber cuál hay que cambiar. Solo escribe si sobra algo.
+pub(super) fn limpiar(bd: &mut Escritor, ahora: f64) -> Result<(), Error> {
+    let mes = ahora - 30. * 86400.;
+    if !bd
+        .0
+        .prepare("SELECT 1 FROM fichas WHERE caduca<? UNION ALL SELECT 1 FROM claves_api WHERE caduca<? LIMIT 1")?
+        .exists([ahora, mes])?
+    {
+        return Ok(());
+    }
+    bd.a_la_vez(|bd| {
+        bd.execute("DELETE FROM fichas WHERE caduca<?", [ahora])?;
+        bd.execute("DELETE FROM claves_api WHERE caduca<?", [mes])?;
+        Ok(())
+    })
+}
+
 fn aqui(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let (_, inactiva) = entrada::plazos(c.bd)?;
     c.bd.execute("UPDATE sesiones SET caduca=MIN(?1,(SELECT fin FROM plazos z WHERE z.huella=sesiones.huella))
@@ -187,4 +204,52 @@ fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     };
     c.bd.execute("INSERT INTO ajustes(clave,valor) VALUES(?,?) ON CONFLICT(clave) DO UPDATE SET valor=excluded.valor",params![nombre,valor.to_string()])?;
     Ok(Cambio::bien(&format!("Cambia {mensaje}")))
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn limpia_lo_caducado_y_no_escribe_si_no_sobra_nada() -> Result<(), Error> {
+        let tmp = tempfile::tempdir()?;
+        let ruta = tmp.path().join("p.db");
+        let otra = Connection::open(&ruta)?;
+        otra.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE fichas(huella TEXT,caduca REAL NOT NULL); CREATE TABLE claves_api(huella TEXT,caduca REAL NOT NULL);")?;
+        otra.pragma_update(None, "user_version", sesion::ESQUEMA)?;
+        let mut bd = Escritor(Connection::open(&ruta)?);
+        bd.0.busy_timeout(std::time::Duration::ZERO)?;
+        let (dia, ahora) = (86400., 100. * 86400.);
+        let quedan = || -> Result<Vec<String>, Error> {
+            Ok(otra
+                .prepare("SELECT huella FROM fichas UNION ALL SELECT huella FROM claves_api")?
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?)
+        };
+        for (tabla, huella, caduca) in [
+            ("fichas", "f-vale", ahora + 1.),
+            ("fichas", "f-justa", ahora),
+            ("claves_api", "c-vale", ahora + dia),
+            ("claves_api", "c-reciente", ahora - 29. * dia),
+            ("claves_api", "c-justa", ahora - 30. * dia),
+        ] {
+            otra.execute(
+                &format!("INSERT INTO {tabla} VALUES(?,?)"),
+                params![huella, caduca],
+            )?;
+        }
+        let todas = quedan()?;
+        // Con la base tomada por otro, cualquier intento de escribir fallaría.
+        otra.execute_batch("BEGIN IMMEDIATE")?;
+        limpiar(&mut bd, ahora)?;
+        assert!(limpiar(&mut bd, ahora + 0.5).is_err());
+        otra.execute_batch("COMMIT")?;
+        assert_eq!(quedan()?, todas);
+        for (tabla, caduca) in [("fichas", ahora - 1.), ("claves_api", ahora - 31. * dia)] {
+            otra.execute(&format!("INSERT INTO {tabla} VALUES('vieja',?)"), [caduca])?;
+            limpiar(&mut bd, ahora)?;
+            assert_eq!(quedan()?, todas, "{tabla}");
+        }
+        Ok(())
+    }
 }

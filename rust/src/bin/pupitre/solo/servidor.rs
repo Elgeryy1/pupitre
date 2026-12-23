@@ -162,7 +162,7 @@ static FICHA: LazyLock<Value> = LazyLock::new(|| {
 
 /// Memoria de lo que está en marcha. Quien se guarda o se copia la ocupa hasta que su máquina se para.
 fn ram_en_uso(bd: &Connection, motor: &dyn Motor) -> Result<i64, Error> {
-    let vivos = motor.en_marcha();
+    let vivos = motor.en_marcha()?;
     let mut s = bd.prepare("SELECT ram,uuid,estado FROM escritorios")?;
     let mut l = s.query([])?;
     let mut suma = 0;
@@ -181,7 +181,7 @@ fn ram_en_uso(bd: &Connection, motor: &dyn Motor) -> Result<i64, Error> {
 
 /// Los escritorios que el motor tiene en marcha. Su uso real va vacío: solo lo sabe el hipervisor.
 fn maquinas(bd: &Connection, motor: &dyn Motor) -> Result<Vec<Value>, Error> {
-    let vivos = motor.en_marcha();
+    let vivos = motor.en_marcha()?;
     let l = filas(
         bd,
         "SELECT e.uuid,e.id,e.nombre,p.nombre dueno,p.grupo,e.ram,e.cpu cpus,NULL real,NULL cpu

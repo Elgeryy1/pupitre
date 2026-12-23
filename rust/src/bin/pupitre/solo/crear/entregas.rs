@@ -171,7 +171,7 @@ pub(super) fn copiar(
             return Err("Disco de entrega no disponible.".into());
         }
         if retomar {
-            m.borrar_disco(destino)?
+            m.borrar_resto(destino)?
         }
         m.copiar_capa(origen, destino)?;
     }

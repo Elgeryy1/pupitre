@@ -409,7 +409,7 @@ fn montar_en_tx(
 /// Si el archivo de controladores ya está en disco al arrancar, asegura que el CD esté actualizado.
 pub(super) fn preparar(
     bd: &mut Escritor,
-    motor: &mut Simulado,
+    motor: &mut Central,
     datos: &Path,
     ahora: f64,
 ) -> Result<(), Error> {

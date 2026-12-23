@@ -7,24 +7,45 @@ use std::{fs, path::Path};
 
 const CARPETA: &str = "/var/lib/libvirt/images/vdi";
 
-fn disco(nombre: &str) -> String {
-    format!("{CARPETA}/{nombre}")
+/// Lo que solo se sabe al ir a encenderlo.
+pub(crate) struct Real {
+    /// La del almacén.
+    pub carpeta: String,
+    pub disco: String,
+    /// La capa que tiene debajo, según el almacén: si no fuera esa, el disco se estropearía.
+    pub base: Option<String>,
+    pub codigo: Option<String>,
+}
+pub(crate) struct Firmware {
+    pub nombre: String,
+    pub original: Vec<u8>,
+    pub logo: Vec<u8>,
+}
+/// Archivo de Ubuntu, `CODE` o `VARS`.
+pub(crate) fn ovmf(clase: &str, parte: &str) -> String {
+    let marca = if clase == "segura" { ".ms" } else { "" };
+    format!("/usr/share/OVMF/OVMF_{parte}_4M{marca}.fd")
 }
 fn activo(v: &Value, k: &str, de_serie: bool) -> bool {
     v.get(k).map_or(de_serie, |v| v == true)
 }
 
 /// OVMF con nuestro logotipo. Si falta algún archivo se arranca con el de Ubuntu.
-fn codigo(clase: &str) -> Option<String> {
-    let marca = if clase == "segura" { ".ms" } else { "" };
-    let fd = fs::read(format!("/usr/share/OVMF/OVMF_CODE_4M{marca}.fd")).ok()?;
+pub(crate) fn firmware(clase: &str) -> Option<Firmware> {
+    let original = fs::read(ovmf(clase, "CODE")).ok()?;
     let vdi = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vdi");
     let mut h = Sha256::new();
-    h.update(Sha256::digest(fd));
-    h.update(Sha256::digest(fs::read(vdi.join("arranque.bmp")).ok()?));
+    let logo = fs::read(vdi.join("arranque.bmp")).ok()?;
+    h.update(Sha256::digest(&original));
+    h.update(Sha256::digest(&logo));
     h.update(fs::read(vdi.join("firmware.py")).ok()?);
     let huella = base16ct::lower::encode_string(&h.finalize());
-    Some(disco(&format!("base-uefi-{clase}-{}.fd", &huella[..16])))
+    let nombre = format!("base-uefi-{clase}-{}.fd", &huella[..16]);
+    Some(Firmware {
+        nombre,
+        original,
+        logo,
+    })
 }
 
 /// Nodo 3D que se puede compartir. Nunca una NVIDIA: suele ser de otra máquina.
@@ -50,7 +71,15 @@ fn grafica() -> Option<String> {
         .map(|n| format!("/dev/dri/{n}"))
 }
 
-pub(crate) fn definir(bd: &Connection, id: &str, prefijo: &str) -> Result<String, Error> {
+/// Sin `real` es una vista previa, que no crea ni reserva nada.
+pub(crate) fn definir(
+    bd: &Connection,
+    id: &str,
+    prefijo: &str,
+    real: Option<&Real>,
+) -> Result<String, Error> {
+    let carpeta = real.map_or(CARPETA, |r| &r.carpeta);
+    let disco = |nombre: &str| format!("{carpeta}/{nombre}");
     let ajuste = |k: &str| crate::sesion::ajuste(bd, k);
     let puerto =
         |k: &str| std::env::var(k).is_ok_and(|v| v.trim().parse::<u32>().is_ok_and(|n| n > 0));
@@ -106,7 +135,10 @@ pub(crate) fn definir(bd: &Connection, id: &str, prefijo: &str) -> Result<String
         e.base = Some(disco(&base.1));
     }
     if e.firmware != "bios" {
-        e.codigo = codigo(&e.firmware);
+        e.codigo = firmware(&e.firmware).map(|f| disco(&f.nombre));
+    }
+    if let Some(r) = real {
+        (e.disco, e.base, e.codigo) = (r.disco.clone(), r.base.clone(), r.codigo.clone());
     }
     let dueno = e.limites.as_i64().ok_or("Falta el dueño.")?;
     e.limites =
@@ -145,12 +177,13 @@ pub(crate) fn definir(bd: &Connection, id: &str, prefijo: &str) -> Result<String
     e.entradas = activo(&entradas, "ssh", false) || activo(&entradas, "web", false);
 
     e.tarjetas = bd
-        .prepare("SELECT red,orden,mac FROM tarjetas WHERE escritorio=? ORDER BY orden,red")?
+        .prepare("SELECT t.red,t.orden,t.mac,coalesce(n.puerto,0) FROM tarjetas t LEFT JOIN enchufes n ON n.escritorio=t.escritorio AND n.red=t.red WHERE t.escritorio=? ORDER BY t.orden,t.red")?
         .query_map([id], |f| {
             Ok(redes::Tarjeta {
                 red: f.get(0)?,
                 orden: f.get::<_, u32>(1)? as usize,
                 mac: f.get(2)?,
+                puerto: if real.is_some() { f.get(3)? } else { 0 },
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -158,6 +191,11 @@ pub(crate) fn definir(bd: &Connection, id: &str, prefijo: &str) -> Result<String
         .as_u64()
         .and_then(|n| n.try_into().ok())
         .unwrap_or(0);
+    if real.is_some()
+        && (e.tarjetas.iter().any(|t| t.puerto == 0) || !e.tarjetas.is_empty() && e.conmutador == 0)
+    {
+        return Err("Las redes de prácticas no están preparadas.".into());
+    }
     let permiso: Option<String> = bd
         .query_row(
             "SELECT json_extract(x.permite,'$.red') FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.escritorio=? AND u.fase<>'hecho'",

@@ -515,7 +515,7 @@ fn claves_de_api_abiertas() -> std::io::Result<()> {
 fn examen_rutas() -> std::io::Result<()> {
     partes(
         "tests/examen_solo.py",
-        &["permisos", "datos", "gestion", "sin_apuntar"],
+        &["permisos", "datos", "gestion", "practicas", "sin_apuntar"],
     )
 }
 
@@ -527,4 +527,34 @@ fn examen_ciclo() -> std::io::Result<()> {
 #[test]
 fn examen_grabacion() -> std::io::Result<()> {
     partes("tests/examen_solo.py", &["video", "graba"])
+}
+
+#[test]
+fn practicas() -> std::io::Result<()> {
+    probar("tests/practicas_solo.py")
+}
+
+#[test]
+fn claves_de_api_caducadas() -> std::io::Result<()> {
+    partes("tests/api_claves.py", &["limpieza"])
+}
+
+#[test]
+fn motor_ordenes() -> std::io::Result<()> {
+    partes("tests/motor_solo.py", &["ordenes"])
+}
+
+#[test]
+fn motor_caida() -> std::io::Result<()> {
+    partes("tests/motor_solo.py", &["caida"])
+}
+
+#[test]
+fn motor_examen() -> std::io::Result<()> {
+    partes("tests/motor_solo.py", &["examen"])
+}
+
+#[test]
+fn motor_altas() -> std::io::Result<()> {
+    partes("tests/motor_solo.py", &["altas"])
 }

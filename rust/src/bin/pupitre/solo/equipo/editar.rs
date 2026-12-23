@@ -471,7 +471,7 @@ fn pasar_a(c: &mut Contexto<'_>) -> Res<Cambio> {
 
 fn ver_xml(c: &mut Contexto<'_>) -> Res<Cambio> {
     let e = aula::usar(c, c.camino[1], Uso::Ver)?;
-    let Ok(xml) = crate::xml::ficha::definir(c.bd, &e.id, c.motor.prefijo()) else {
+    let Ok(xml) = crate::xml::ficha::definir(c.bd, &e.id, c.motor.prefijo(), None) else {
         return recursos::conflicto(
             "Ahora mismo no se puede leer. Puede que le falte el disco.".into(),
         );

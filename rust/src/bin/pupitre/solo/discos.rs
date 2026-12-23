@@ -1,10 +1,13 @@
 //! Se prepara otra capa antes de cambiar la referencia del escritorio.
-use super::*;
+use super::{
+    central::{Encargo, Nuevo, Que},
+    *,
+};
 use personas::{conflicto, mal};
 use rusqlite::{OptionalExtension, Transaction};
 use sesion::consultas::filas;
 
-fn clave() -> String {
+pub(super) fn clave() -> String {
     format!("{:012x}", rand::random::<u64>() >> 16)
 }
 
@@ -51,7 +54,7 @@ pub(super) fn parar(
     } else {
         m.apagar(&uuid)?
     }
-    if m.en_marcha().contains(&uuid) {
+    if m.en_marcha()?.contains(&uuid) {
         return Err("El escritorio no se ha parado a tiempo.".into());
     }
     bd.execute(
@@ -70,13 +73,10 @@ pub(super) fn guardar(
     bd: &Connection,
     m: &mut dyn Motor,
     id: &str,
-    nombre: &str,
-    quien: Option<i64>,
-    tipo: &str,
+    punto: &Nuevo,
     ahora: f64,
 ) -> Result<(), Error> {
-    let punto = clave();
-    let nuevo = format!("{}-{id}-p{punto}.qcow2", m.prefijo());
+    let nuevo = format!("{}-{id}-p{}.qcow2", m.prefijo(), punto.id);
     let volumen: String =
         bd.query_row("SELECT volumen FROM escritorios WHERE id=?", [id], |r| {
             r.get(0)
@@ -85,7 +85,15 @@ pub(super) fn guardar(
     bd.execute(
         "INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo,version,disco,quien)
         SELECT ?1,id,?2,?3,?4,?5,version,max(disco,disco_gb),?6 FROM escritorios WHERE id=?7",
-        params![punto, nombre, nuevo, ahora, tipo, quien, id],
+        params![
+            punto.id,
+            punto.nombre,
+            nuevo,
+            ahora,
+            punto.tipo,
+            punto.quien,
+            id
+        ],
     )?;
     Ok(())
 }
@@ -125,7 +133,7 @@ fn cambiar(
         .prepare("SELECT 1 FROM sobrantes WHERE volumen=?")?
         .exists([&nuevo])?
     {
-        m.borrar_disco(&nuevo)?;
+        m.borrar_resto(&nuevo)?;
     }
     let motivo = if let Some(p) = punto {
         m.copiar_capa(&p.volumen, &nuevo)?;
@@ -179,7 +187,7 @@ fn cambiar(
         )?;
         if !nvram.is_empty() {
             let vars = format!("{}-{id}-{}-vars.fd", m.prefijo(), &clave()[..8]);
-            if !m.propio(&vars) || m.existe_disco(&vars) {
+            if !m.propio(&vars) || m.existe_disco(&vars)? {
                 return Err("Nombre de variables UEFI no disponible.".into());
             }
             bd.execute(
@@ -190,6 +198,46 @@ fn cambiar(
         }
     }
     Ok(())
+}
+
+/// Con el motor real, el disco se cambia en segundo plano. El estado dice qué falta aunque el portal se caiga.
+fn encargar(
+    c: &mut Contexto<'_>,
+    estado: &str,
+    que: Que,
+    encender: bool,
+    (codigo, mensaje): (StatusCode, String),
+) -> Result<Cambio, Error> {
+    let id = c.camino[1];
+    c.bd.execute(
+        "UPDATE escritorios SET estado=?,aviso='' WHERE id=?",
+        [estado, id],
+    )?;
+    c.motor.encargar(id, Encargo { que, encender });
+    Ok(Cambio::json(codigo, json!({"ok":true}), Some(mensaje)))
+}
+/// Lo para y le pone el disco de un punto o el de su plantilla.
+pub(super) fn restaurar(
+    bd: &Transaction<'_>,
+    m: &mut dyn Motor,
+    id: &str,
+    punto: Option<&str>,
+    ahora: f64,
+) -> Result<(), Error> {
+    parar(bd, m, id, ahora, punto.is_none())?;
+    let p = punto.map(|x| bd.query_row(PUNTO, [x, id], leer_punto));
+    cambiar(bd, m, id, p.transpose()?.as_ref(), ahora)
+}
+const PUNTO: &str =
+    "SELECT nombre,volumen,version,disco,quien FROM puntos WHERE id=? AND escritorio=?";
+fn leer_punto(r: &rusqlite::Row<'_>) -> rusqlite::Result<Punto> {
+    Ok(Punto {
+        nombre: r.get(0)?,
+        volumen: r.get(1)?,
+        version: r.get(2)?,
+        disco: r.get(3)?,
+        quien: r.get(4)?,
+    })
 }
 
 pub(super) fn gestionar(
@@ -243,23 +291,36 @@ pub(super) fn gestionar(
                     "Ya hay {max} puntos guardados. Borra uno antes."
                 )));
             }
+            let mensaje = format!("Guarda el punto «{titulo}» de «{nombre}» de {usuario}");
+            let punto = Nuevo {
+                id: clave(),
+                nombre: titulo,
+                quien: Some(c.persona.id),
+                tipo: "mano",
+            };
+            if c.motor.tarda() {
+                return encargar(
+                    c,
+                    "copiando",
+                    Que::Guardar(punto),
+                    vivo,
+                    (StatusCode::ACCEPTED, mensaje),
+                );
+            }
             parar(bd, c.motor, id, c.ahora, false)?;
-            guardar(
-                bd,
-                c.motor,
-                id,
-                &titulo,
-                Some(c.persona.id),
-                "mano",
-                c.ahora,
-            )?;
-            (
-                StatusCode::ACCEPTED,
-                format!("Guarda el punto «{titulo}» de «{nombre}» de {usuario}"),
-            )
+            guardar(bd, c.motor, id, &punto, c.ahora)?;
+            (StatusCode::ACCEPTED, mensaje)
         }
         ["discos", _, "puntos", pid, ..] => {
-            let Some(p)=bd.query_row("SELECT nombre,volumen,version,disco,quien FROM puntos WHERE id=? AND escritorio=?",params![pid,id],|r|Ok(Punto{nombre:r.get(0)?,volumen:r.get(1)?,version:r.get(2)?,disco:r.get(3)?,quien:r.get(4)?})).optional()? else{return Ok(Cambio::fallo(StatusCode::NOT_FOUND,"Ese punto ya no existe."))};
+            let Some(p) = bd
+                .query_row(PUNTO, params![pid, id], leer_punto)
+                .optional()?
+            else {
+                return Ok(Cambio::fallo(
+                    StatusCode::NOT_FOUND,
+                    "Ese punto ya no existe.",
+                ));
+            };
             if c.camino.len() == 4 {
                 if c.persona.rol == Rol::Alumno && p.quien.is_some_and(|q| q != c.persona.id) {
                     return Ok(Cambio::fallo(
@@ -279,12 +340,14 @@ pub(super) fn gestionar(
             if let Some(f) = escritorios::ocupado(estado) {
                 return Ok(f);
             }
+            let mensaje = format!("Devuelve «{nombre}» de {usuario} al punto «{}»", p.nombre);
+            if c.motor.tarda() {
+                let que = Que::Volver((*pid).into());
+                return encargar(c, "copiando", que, vivo, (StatusCode::ACCEPTED, mensaje));
+            }
             parar(bd, c.motor, id, c.ahora, false)?;
             cambiar(bd, c.motor, id, Some(&p), c.ahora)?;
-            (
-                StatusCode::ACCEPTED,
-                format!("Devuelve «{nombre}» de {usuario} al punto «{}»", p.nombre),
-            )
+            (StatusCode::ACCEPTED, mensaje)
         }
         _ => {
             if let Some(f) = escritorios::ocupado(estado) {
@@ -298,9 +361,15 @@ pub(super) fn gestionar(
                     "Este escritorio no sale de una plantilla: no hay nada a lo que volver.",
                 ));
             }
+            let mensaje = format!("Restaura «{nombre}» de {usuario}");
+            if c.motor.tarda() {
+                let encender = vivo && estado != "apagando";
+                let sale = (StatusCode::OK, mensaje);
+                return encargar(c, "restaurando", Que::Estado, encender, sale);
+            }
             parar(bd, c.motor, id, c.ahora, true)?;
             cambiar(bd, c.motor, id, None, c.ahora)?;
-            (StatusCode::OK, format!("Restaura «{nombre}» de {usuario}"))
+            (StatusCode::OK, mensaje)
         }
     };
     if vivo && (estado != "apagando" || codigo == StatusCode::ACCEPTED) {
@@ -318,7 +387,7 @@ fn soltar(bd: &Connection, pid: &str) -> Result<(), Error> {
     Ok(())
 }
 
-pub(super) fn retomar(bd: &mut Escritor, m: &mut Simulado, ahora: f64) -> Result<(), Error> {
+pub(super) fn retomar(bd: &mut Escritor, m: &mut Central, ahora: f64) -> Result<(), Error> {
     bd.a_la_vez(|t|{
         t.execute("DELETE FROM enchufes WHERE escritorio IN(SELECT id FROM escritorios WHERE estado='copiando')",[])?;
         t.execute("UPDATE escritorios SET estado='apagado',encendido=NULL,aviso='Se interrumpió la copia del disco. No se ha perdido nada: mira sus puntos de recuperación.' WHERE estado='copiando'",[])?;
@@ -327,7 +396,10 @@ pub(super) fn retomar(bd: &mut Escritor, m: &mut Simulado, ahora: f64) -> Result
     reintentar(bd, m, ahora)
 }
 
-pub(super) fn reintentar(bd: &mut Escritor, m: &mut Simulado, ahora: f64) -> Result<(), Error> {
+pub(super) fn reintentar(bd: &mut Escritor, m: &mut Central, ahora: f64) -> Result<(), Error> {
+    if m.tarda() {
+        return Ok(()); // lo hacen las faenas
+    }
     let ids =
         bd.0.prepare("SELECT id FROM escritorios WHERE estado='restaurando'")?
             .query_map([], |r| r.get(0))?
@@ -352,7 +424,7 @@ pub(super) fn reintentar(bd: &mut Escritor, m: &mut Simulado, ahora: f64) -> Res
     Ok(())
 }
 
-pub(super) fn revisar(bd: &mut Escritor, m: &mut Simulado, ahora: f64) -> Result<(), Error> {
+pub(super) fn revisar(bd: &mut Escritor, m: &mut Central, ahora: f64) -> Result<(), Error> {
     let mut copia = m.clone();
     bd.a_la_vez(|t|{
         let ids=t.prepare("SELECT id FROM (SELECT id,tipo,caduca,row_number() OVER(PARTITION BY escritorio,tipo ORDER BY creado DESC,rowid DESC) n FROM puntos WHERE tipo IN('auto','red'))
@@ -363,7 +435,13 @@ pub(super) fn revisar(bd: &mut Escritor, m: &mut Simulado, ahora: f64) -> Result
         let id=t.query_row("SELECT id FROM (SELECT e.id,e.tocado,coalesce(e.puntos_auto,?1) cada,coalesce((SELECT max(creado) FROM puntos WHERE escritorio=e.id AND tipo<>'red'),0) ultimo
             FROM escritorios e WHERE estado='apagado' AND tocado IS NOT NULL AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=e.id AND fase<>'hecho'))
             WHERE tocado>ultimo AND ?2-ultimo>CASE cada WHEN 'dia' THEN 72000 WHEN 'semana' THEN 561600 END ORDER BY tocado LIMIT 1",params![auto,ahora],|r|r.get::<_,String>(0)).optional()?;
-        if let Some(id)=id{guardar(t,&mut copia,&id,"Automático",None,"auto",ahora)?}
+        if let Some(id)=id{
+            let punto=Nuevo{id:clave(),nombre:"Automático".into(),quien:None,tipo:"auto"};
+            if copia.tarda(){
+                t.execute("UPDATE escritorios SET estado='copiando',aviso='' WHERE id=?",[&id])?;
+                copia.encargar(&id,Encargo{que:Que::Guardar(punto),encender:false});
+            }else{guardar(t,&mut copia,&id,&punto,ahora)?}
+        }
         Ok(())
     })?;
     *m = copia;
@@ -472,13 +550,13 @@ fn liberar(c: &mut Contexto<'_>, estado: &str) -> Result<Cambio, Error> {
             "Inicia el escritorio: es él quien dice qué espacio ya no usa.",
         ));
     }
-    let (uuid, volumen): (String, String) = c.bd.query_row(
-        "SELECT uuid,volumen FROM escritorios WHERE id=?",
+    let (uuid, volumen, windows): (String, String, bool) = c.bd.query_row(
+        "SELECT uuid,volumen,coalesce(so,'') LIKE 'win%' FROM escritorios WHERE id=?",
         [c.camino[1]],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     let antes = c.motor.medida(&volumen)?.ocupado;
-    if !c.motor.liberar(&uuid).unwrap_or(false) {
+    if !c.motor.liberar(&uuid, windows).unwrap_or(false) {
         return Ok(conflicto(
             "El escritorio no ha respondido. Inténtalo de nuevo en un momento.",
         ));

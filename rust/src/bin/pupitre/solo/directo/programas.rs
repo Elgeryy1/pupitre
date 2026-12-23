@@ -272,7 +272,7 @@ fn maquina(c: &Contexto<'_>, id: &str) -> Result<Datos, Error> {
             f.get(0)
         })?;
     Ok(Datos {
-        vivo: c.motor.en_marcha().contains(&uuid),
+        vivo: c.motor.en_marcha()?.contains(&uuid),
         uuid,
     })
 }

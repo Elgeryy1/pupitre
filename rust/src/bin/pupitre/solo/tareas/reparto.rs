@@ -236,7 +236,7 @@ fn apuntar(bd: &Connection, t: &Trabajo, h: &Hecho, ahora: f64) -> Result<Option
 
 /// Lo que se puede poner en marcha ahora, ya marcado.
 fn elegir(bd: &Connection, m: &dyn Motor, turnos: &Turnos) -> Result<Vec<Trabajo>, Error> {
-    let (vivos, base, ahora) = (m.en_marcha(), archivos::carpeta(bd)?, Instant::now());
+    let (vivos, base, ahora) = (m.en_marcha()?, archivos::carpeta(bd)?, Instant::now());
     let mut res: Vec<Trabajo> = vec![];
     let mut sql = bd.prepare(&format!(
         "SELECT {FOTO},x.tarea,x.escritorio,x.reparto='pendiente',coalesce(e.so,'') LIKE 'win%',t.carpeta,t.titulo,t.recoge,t.autor,x.usuario,coalesce(x.pide,''),x.reparto_cuando IS NULL
@@ -343,7 +343,7 @@ impl PortalSolo {
             ..
         } = &mut *estado;
         turnos.espera.retain(|_, e| e.hasta.elapsed() < OLVIDO);
-        let vivos = motor.en_marcha();
+        let vivos = motor.en_marcha()?;
         for t in turnos.en_curso.values() {
             if !vivos.contains(&t.foto.uuid) || !matches!(ahora_mismo(&bd.0, t)?, Ahora::Igual) {
                 t.cancelado.store(true, Relaxed);
@@ -409,7 +409,8 @@ impl PortalSolo {
             turnos,
             ..
         } = &mut *estado;
-        let viva = motor.en_marcha().contains(&t.foto.uuid);
+        // Si no se sabe, vale lo que haya dicho la máquina.
+        let viva = motor.en_marcha().map_or(true, |v| v.contains(&t.foto.uuid));
         let mut espera = None;
         let mut hecho = bd.a_la_vez(|bd| {
             match ahora_mismo(bd, t)? {

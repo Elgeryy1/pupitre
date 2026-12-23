@@ -86,6 +86,7 @@ pub struct Aula {
     pub(super) intentos: examen::Intentos,
     pub(super) examenes: examen::Memoria,
     pub(super) puertas: Arc<visores::Puertas>,
+    pub(super) practicas: practicas::Memoria,
     pub(super) permitidos: asistente::Permitidos,
 }
 impl Default for Aula {
@@ -101,6 +102,7 @@ impl Default for Aula {
             intentos: Default::default(),
             examenes: Default::default(),
             puertas: Default::default(),
+            practicas: Default::default(),
             permitidos: Default::default(),
         }
     }

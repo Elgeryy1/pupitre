@@ -1,5 +1,6 @@
 //! El reloj de los exámenes: empezar, meter a quien falta, cerrar a su hora y guardar el trabajo.
 //! Manda la hora de la base: si el portal se reinicia, cada examen sigue por donde iba.
+use super::super::central::{Central, Encargo, Nuevo, Que};
 use super::{
     gestion::{Examen, examenes, extras, hora, repasar},
     *,
@@ -13,6 +14,7 @@ const TARDE: f64 = 1800.;
 /// Veces que se prueba a guardar el trabajo.
 const VECES: u32 = 3;
 const PLAZO: f64 = 300.;
+const SIGUE: &str = "El escritorio no se ha parado a tiempo.";
 const QUEJA: &str = "No se ha podido guardar el punto. El escritorio está como estaba.";
 
 pub(super) type Clave = (String, String);
@@ -24,6 +26,8 @@ pub struct Memoria {
     /// Escritorios a los que no se ha podido cortar o devolver la red.
     pub(super) sin_cortar: HashSet<String>,
     fallos: HashMap<Clave, (u32, Instant)>,
+    /// Con un motor que tarda: los que están guardando su punto en segundo plano.
+    guardando: HashSet<Clave>,
     /// Cómo estaba cada escritorio la última vez que se miró.
     estados: HashMap<Clave, String>,
     pub video: Arc<video::Videos>,
@@ -201,7 +205,7 @@ struct Pendiente {
 /// Para el escritorio, guarda su punto y lo bloquea si toca. Se puede repetir desde el principio: así sigue tras una caída del portal.
 fn guardar(
     bd: &mut Escritor,
-    motor: &mut Simulado,
+    motor: &mut Central,
     aula: &mut directo::Aula,
     x: &Pendiente,
     ahora: f64,
@@ -218,6 +222,16 @@ fn guardar(
             .prepare("SELECT 1 FROM puntos WHERE escritorio=? AND tipo='examen' AND creado>=?")?
             .exists(params![id, x.cerrado])?)
     };
+    let punto = || Nuevo {
+        id: discos::clave(),
+        nombre: format!("Examen: {}", x.titulo),
+        quien: x.autor,
+        tipo: "examen",
+    };
+    if x.estado.as_deref() == Some("copiando") && memoria.guardando.contains(&x.clave) {
+        return Ok(()); // copiar un disco grande puede tardar más que el plazo
+    }
+    let intentado = memoria.guardando.remove(&x.clave);
     let mut fallo = None;
     let mut aviso = String::new();
     match x.estado.as_deref() {
@@ -228,21 +242,51 @@ fn guardar(
             if ahora - x.cerrado < PLAZO {
                 return Ok(());
             }
-            fallo = Some("El escritorio no se ha parado a tiempo.");
+            fallo = Some(SIGUE);
+        }
+        // Parar y copiar lo hace una faena. Aquí solo se encarga y se mira cómo ha acabado.
+        Some(_) if motor.tarda() => {
+            if !hecho(&bd.0)? {
+                if !intentado {
+                    bd.a_la_vez(|bd| {
+                        bd.execute(
+                            "UPDATE escritorios SET estado='copiando',aviso='' WHERE id=?",
+                            [id],
+                        )?;
+                        Ok(())
+                    })?;
+                    let que = Que::Guardar(punto());
+                    motor.encargar(
+                        id,
+                        Encargo {
+                            que,
+                            encender: false,
+                        },
+                    );
+                    memoria.guardando.insert(x.clave.clone());
+                    return Ok(());
+                }
+                let sigue =
+                    "SELECT 1 FROM escritorios WHERE id=? AND substr(aviso,1,length(?2))=?2";
+                fallo = Some(if bd.0.prepare(sigue)?.exists([id, SIGUE])? {
+                    SIGUE
+                } else {
+                    QUEJA
+                });
+            }
         }
         Some(estado) => {
             if !matches!(estado, "apagado" | "error") {
                 let mut copia = motor.clone();
                 match bd.a_la_vez(|bd| discos::parar(bd, &mut copia, id, ahora, false)) {
                     Ok(()) => *motor = copia,
-                    Err(_) => fallo = Some("El escritorio no se ha parado a tiempo."),
+                    Err(_) => fallo = Some(SIGUE),
                 }
             }
             if fallo.is_none() && !hecho(&bd.0)? {
                 let mut copia = motor.clone();
-                let titulo = format!("Examen: {}", x.titulo);
                 let copiado = bd.a_la_vez(|bd| {
-                    discos::guardar(bd, &mut copia, id, &titulo, x.autor, "examen", ahora)?;
+                    discos::guardar(bd, &mut copia, id, &punto(), ahora)?;
                     bd.execute(
                         "UPDATE escritorios SET estado='apagado',aviso='' WHERE id=?",
                         [id],
@@ -300,53 +344,96 @@ fn corta(red: &Value) -> &'static [&'static str] {
     }
 }
 
-/// Deja la red de cada escritorio como manda su examen, o como estaba si ya ha acabado.
-pub(super) fn cables(
-    bd: &mut Escritor,
-    motor: &mut Simulado,
-    memoria: &mut Memoria,
-) -> Result<(), Error> {
-    type Cable = (String, String, bool, String, String);
+/// La red que le toca a un escritorio.
+struct Cable {
+    examen: String,
+    id: String,
+    uuid: String,
+    vivo: bool,
+    fuera: &'static [&'static str],
+    /// Ya no está en ningún examen: hay que devolvérsela.
+    libre: bool,
+}
+fn cortada(bd: &mut Escritor, examen: &str, id: &str, si: bool) -> Result<(), Error> {
+    bd.a_la_vez(|bd| {
+        bd.execute(
+            "UPDATE examen_puestos SET cortada=?1 WHERE examen=?2 AND escritorio=?3 AND (?1 OR fase='hecho')",
+            params![si, examen, id],
+        )?;
+        Ok(())
+    })
+}
+/// Deja la red de cada escritorio como manda su examen, o como estaba si ya ha acabado. Se repasa siempre: una tarjeta añadida en marcha
+/// también se corta.
+fn por_repasar(bd: &mut Escritor) -> Result<Vec<Cable>, Error> {
+    type Fila = (String, String, bool, String, String);
     let l = bd
         .0
         .prepare("SELECT u.examen,u.escritorio,u.cortada,e.uuid,e.estado FROM examen_puestos u JOIN escritorios e ON e.id=u.escritorio WHERE u.fase<>'hecho' OR u.cortada=1")?
         .query_map([], |f| {
             Ok((f.get(0)?, f.get(1)?, f.get(2)?, f.get(3)?, f.get(4)?))
         })?
-        .collect::<rusqlite::Result<Vec<Cable>>>()?;
-    let poner = |bd: &mut Escritor, examen: &str, id: &str, cortada: bool| {
-        bd.a_la_vez(|bd| {
-            bd.execute(
-                "UPDATE examen_puestos SET cortada=? WHERE examen=? AND escritorio=?",
-                params![cortada, examen, id],
-            )?;
-            Ok(())
-        })
-    };
-    for (examen, id, cortada, uuid, estado) in l {
+        .collect::<rusqlite::Result<Vec<Fila>>>()?;
+    let mut r = vec![];
+    for (examen, id, ya, uuid, estado) in l {
         let y = dentro(&bd.0, &id)?.filter(|y| y.fase != "hecho");
         if y.as_ref().is_some_and(|y| y.examen != examen) {
             // Ya está en otro examen: su red es cosa de ese.
-            if cortada {
-                poner(bd, &examen, &id, false)?;
+            if ya {
+                cortada(bd, &examen, &id, false)?;
             }
             continue;
         }
         let fuera = y.as_ref().map_or(&[][..], |y| corta(&y.permite["red"]));
         // Antes de cortar: si el portal cae, se sabe que hay que devolverla.
-        if !fuera.is_empty() && !cortada {
-            poner(bd, &examen, &id, true)?;
+        if !fuera.is_empty() && !ya {
+            cortada(bd, &examen, &id, true)?;
         }
-        let vivo = matches!(estado.as_str(), "listo" | "arrancando" | "apagando");
-        if vivo && let Err(e) = motor.desenchufar(&uuid, fuera) {
+        r.push(Cable {
+            examen,
+            id,
+            uuid,
+            vivo: matches!(estado.as_str(), "listo" | "arrancando" | "apagando"),
+            fuera,
+            libre: y.is_none(),
+        });
+    }
+    Ok(r)
+}
+/// Si no se ha podido, el panel lo dice y se vuelve a intentar.
+fn repasado(
+    bd: &mut Escritor,
+    memoria: &mut Memoria,
+    x: Cable,
+    hecho: Result<(), Error>,
+) -> Result<(), Error> {
+    if let Err(e) = hecho {
+        if memoria.sin_cortar.insert(x.id) {
             eprintln!("No se ha podido cambiar la red de un examen: {e}");
-            memoria.sin_cortar.insert(id);
-            continue;
         }
-        memoria.sin_cortar.remove(&id);
-        if y.is_none() {
-            poner(bd, &examen, &id, false)?;
-        }
+        return Ok(());
+    }
+    memoria.sin_cortar.remove(&x.id);
+    if x.libre {
+        cortada(bd, &x.examen, &x.id, false)?;
+    }
+    Ok(())
+}
+pub(super) fn cables(
+    bd: &mut Escritor,
+    motor: &mut Central,
+    memoria: &mut Memoria,
+) -> Result<(), Error> {
+    if motor.tarda() {
+        return Ok(()); // lo hace `cables_reales`
+    }
+    for x in por_repasar(bd)? {
+        let hecho = if x.vivo {
+            motor.desenchufar(&x.uuid, x.fuera)
+        } else {
+            Ok(())
+        };
+        repasado(bd, memoria, x, hecho)?;
     }
     Ok(())
 }
@@ -496,9 +583,42 @@ pub(in crate::solo) fn preparar(
 }
 
 impl PortalSolo {
+    /// Habla con libvirt sin tener cogida la base. Se le pregunta aunque conste parado: puede seguir en marcha.
+    fn cables_reales(&self) -> Result<(), Error> {
+        let (l, mut k) = {
+            let mut e = self.estado()?;
+            let Some(k) = e.motor.real().map(|r| r.kvm.clone()) else {
+                return Ok(());
+            };
+            (por_repasar(&mut e.bd)?, k)
+        };
+        for x in l {
+            let hecho = k.desenchufar(&x.uuid, x.fuera);
+            let mut e = self.estado()?;
+            let Estado { bd, aula, .. } = &mut *e;
+            repasado(bd, &mut aula.examenes, x, hecho)?;
+        }
+        Ok(())
+    }
+    /// Va aparte: un libvirt que no contesta no para el reloj de los exámenes.
+    fn vigilar_cables(self: &Arc<Self>) {
+        let portal = Arc::downgrade(self);
+        tokio::spawn(async move {
+            while let Some(p) = portal.upgrade() {
+                let hecho = tokio::task::spawn_blocking(move || p.cables_reales()).await;
+                if !matches!(hecho, Ok(Ok(()))) {
+                    eprintln!("No se ha podido repasar la red de los exámenes.");
+                }
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
+        });
+    }
     pub(crate) fn vigilar_examenes(self: &Arc<Self>) {
         if quietos() {
             return;
+        }
+        if self.estado().is_ok_and(|e| e.motor.tarda()) {
+            self.vigilar_cables();
         }
         let portal = Arc::downgrade(self);
         tokio::spawn(async move {

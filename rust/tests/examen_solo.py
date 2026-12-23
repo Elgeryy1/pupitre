@@ -47,6 +47,8 @@ def parecido(py,rs,donde=""):
         assert len(py)==len(rs),(donde,py,rs)
         for i,(a,b) in enumerate(zip(py,rs)):
             parecido(a,b,f"{donde}[{i}]")
+    elif donde.endswith(".libre"):
+        assert abs(py-rs)<1<<30,(donde,py,rs)       # el sitio del disco cambia de una petición a la siguiente
     elif type(py) in (int,float) and type(rs) in (int,float) and py>1e9 and rs>1e9 and py<1e10:
         assert abs(py-rs)<6,(donde,py,rs,py-rs)
     elif isinstance(py,str) and isinstance(rs,str) and py!=rs:
@@ -730,7 +732,35 @@ async def sin_apuntar(cliente):
         await p.otro()
 
 
-PARTES=(permisos,datos,gestion,ciclo,sin_punto,abiertas,video,graba,sin_apuntar)
+async def practicas(cliente):
+    """Lo repartido se sigue viendo durante un examen, y cada escritorio se prueba con los mismos límites que en Python."""
+    import practicas_solo as de
+    def con(a):
+        gente(a)
+        a.hacer("INSERT INTO despliegue_piezas(id,despliegue,nombre,plantilla,ram,cpu,red,creado) VALUES('zp','d1','Pieza','base',1024,1,'aislada',1)")
+        a.hacer("UPDATE escritorios SET despliegue='d1',pieza='zp' WHERE id='e'")
+        de.practica(a,"pr",3,[de.crit(1,"archivo",ruta="/etc/hosts")])
+        de.reparto(a,"r1","pr",pieza="zp")
+    async with dos(cliente,con) as p:
+        async def todo(dentro):
+            for rol in TODOS:
+                for r in ("practicas","practicas/pr","practicas/pr/prueba","repartos/mios","repartos/r1","repartos/r1/personas/4"):
+                    await p(rol,"GET",r)
+                for i in ("e","f","g","x"):
+                    await p(rol,"POST","practicas/pr/probar",dict(escritorio=i,pasada="nada"))
+                if rol not in ("alumno","examinada"):
+                    await p(rol,"POST","repartos/r1/comprobar",{})
+        await todo(False)
+        await p.nuevo("a")
+        # También quien da clase puede estar en uno. A su papel no se le cierran los demás.
+        await p.ambos(("UPDATE escritorios SET dueno=3 WHERE id IN('e','g')",),("UPDATE examen_puestos SET persona=3 WHERE escritorio='e'",))
+        await p("docente","POST","practicas/pr/probar",dict(escritorio="e",pasada="nada"),400)
+        await p("docente","POST","practicas/pr/probar",dict(escritorio="g",pasada="nada"),400)
+        await todo(True)
+        await p.tablas(menos=("puntos",))
+
+
+PARTES=(permisos,datos,gestion,ciclo,sin_punto,abiertas,video,graba,practicas,sin_apuntar)
 
 
 async def principal():

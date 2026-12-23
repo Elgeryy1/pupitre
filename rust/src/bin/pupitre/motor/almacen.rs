@@ -1,6 +1,6 @@
 //! Discos del almacén de libvirt. Traduce esa mitad de `vdi/motor.py` con las firmas del trait `Motor`.
 //! Aún no está conectado al portal: solo lo usa `pupitre motor discos`, siempre sobre `test:///default`.
-use super::{Enlace, Error, libvirt as c_libvirt};
+use super::{Enlace, Error, Plazos, libvirt as c_libvirt};
 use crate::solo::motor::{Contenido, Disco, GIB, Medida, base_escrita};
 use serde_json::{Value, json};
 use std::{
@@ -20,6 +20,10 @@ use xmltree::Element;
 type Res<T> = Result<T, Error>;
 const TROZO: usize = 262_120; // lo máximo que cabe en un mensaje de libvirt
 const CABECERA: u64 = 1 << 20;
+/// Un volumen sin formato tiene esto escrito solo si se acabó de llenar.
+pub const MARCA: usize = 64;
+/// Lo que se lee de una vez a la memoria: un firmware entero cabe de sobra.
+const TOPE_LECTURA: usize = 16 << 20;
 
 /// Otro disco es una capa sobre este, o aún se está escribiendo. Más adelante se podrá borrar.
 #[derive(Debug)]
@@ -31,6 +35,8 @@ impl fmt::Display for EnUso {
 }
 impl std::error::Error for EnUso {}
 
+/// Desde dónde y cuántos bytes.
+pub type Tramo = (u64, u64);
 /// Las pocas llamadas a libvirt que hacen falta. Las pruebas ponen aquí una carpeta.
 pub trait Pozo: Send + Sync {
     fn xml(&self) -> Res<String>;
@@ -43,9 +49,10 @@ pub trait Pozo: Send + Sync {
     fn borrar(&self, nombre: &str) -> Res<()>;
     fn ampliar(&self, nombre: &str, bytes: u64) -> Res<()>;
     fn refrescar(&self) -> Res<()>;
-    /// Los flujos van por una conexión propia: uno largo no ocupa la de los demás.
-    fn bajar(&self, nombre: &str) -> Res<Box<dyn Flujo>>;
-    fn subir(&self, nombre: &str) -> Res<Box<dyn Flujo>>;
+    /// Sin tramo, el volumen entero por una conexión propia: uno largo no ocupa la de los demás. El largo de un tramo nunca es cero:
+    /// para libvirt sería hasta el final.
+    fn bajar(&self, nombre: &str, tramo: Option<Tramo>) -> Res<Box<dyn Flujo>>;
+    fn subir(&self, nombre: &str, tramo: Option<Tramo>) -> Res<Box<dyn Flujo>>;
 }
 pub trait Flujo: Send {
     fn recibir(&mut self, b: &mut [u8]) -> Res<usize>;
@@ -76,9 +83,14 @@ impl Libvirt {
     fn flujo(
         &self,
         nombre: &str,
+        propia: bool,
         empezar: impl FnOnce(&StorageVol, &Stream) -> Result<(), Fallo>,
     ) -> Res<Box<dyn Flujo>> {
-        let c = self.abrir()?;
+        let c = if propia {
+            self.abrir()?
+        } else {
+            self.enlace.c()?
+        };
         let v = c
             .lookup_storage_pool_by_name(&self.pozo)?
             .lookup_storage_vol_by_name(nombre)?;
@@ -125,12 +137,21 @@ impl Pozo for Libvirt {
     fn refrescar(&self) -> Res<()> {
         Ok(self.pozo()?.refresh(0)?)
     }
-    fn bajar(&self, nombre: &str) -> Res<Box<dyn Flujo>> {
-        self.flujo(nombre, |v, s| v.download(s, 0, 0, 0))
+    fn bajar(&self, nombre: &str, tramo: Option<Tramo>) -> Res<Box<dyn Flujo>> {
+        let (desde, largo) = tramo.unwrap_or_default();
+        self.flujo(nombre, tramo.is_none(), |v, s| {
+            v.download(s, desde, largo, 0)
+        })
     }
-    fn subir(&self, nombre: &str) -> Res<Box<dyn Flujo>> {
-        let modo = sys::VIR_STORAGE_VOL_UPLOAD_SPARSE_STREAM;
-        self.flujo(nombre, |v, s| v.upload(s, 0, 0, modo))
+    fn subir(&self, nombre: &str, tramo: Option<Tramo>) -> Res<Box<dyn Flujo>> {
+        let (desde, largo) = tramo.unwrap_or_default();
+        let modo = match tramo {
+            None => sys::VIR_STORAGE_VOL_UPLOAD_SPARSE_STREAM,
+            Some(_) => 0,
+        };
+        self.flujo(nombre, tramo.is_none(), |v, s| {
+            v.upload(s, desde, largo, modo)
+        })
     }
 }
 // El flujo guarda su propia referencia a la conexión.
@@ -172,6 +193,30 @@ impl Drop for Cauce {
         }
     }
 }
+fn enviar(flujo: &mut dyn Flujo, mut dato: &[u8]) -> Res<()> {
+    while !dato.is_empty() {
+        match flujo.mandar(&dato[..dato.len().min(TROZO)])? {
+            0 => return Err("El almacén no admite más datos.".into()),
+            x => dato = dato.get(x..).ok_or("Respuesta del almacén no válida.")?,
+        }
+    }
+    Ok(())
+}
+/// Todo lo que mande el flujo. El tope se mira antes de guardar cada trozo.
+pub(super) fn vaciar(flujo: Box<dyn Flujo>, tope: usize, demasiado: &str) -> Res<Vec<u8>> {
+    let (mut cauce, mut b, mut res) = (Cauce(Some(flujo)), vec![0; TROZO], vec![]);
+    loop {
+        let n = cauce.flujo()?.recibir(&mut b)?;
+        if n == 0 {
+            cauce.acabar()?;
+            return Ok(res);
+        }
+        if res.len() + n > tope {
+            return Err(demasiado.into());
+        }
+        res.extend_from_slice(&b[..n]);
+    }
+}
 /// Lectura de un disco. Solo llega al final si libvirt confirma que lo ha mandado entero.
 struct Lector {
     cauce: Cauce,
@@ -198,13 +243,14 @@ impl Read for Lector {
     }
 }
 
-struct Ficha {
+pub(super) struct Ficha {
     nombre: String,
-    ruta: String,
-    capacidad: i64,
+    pub ruta: String,
+    pub capacidad: i64,
     ocupado: i64,
     largo: i64,
-    base: Option<String>,
+    /// La ruta entera de la capa de debajo.
+    pub base: Option<String>,
     sello: Option<String>,
 }
 fn texto(x: &Element, camino: &str) -> Option<String> {
@@ -215,7 +261,7 @@ fn texto(x: &Element, camino: &str) -> Option<String> {
     x.get_text().map(|t| t.into_owned())
 }
 /// Un ISO o un disquete no depende de nada, diga lo que diga su cabecera.
-fn es_medio(nombre: &str) -> bool {
+pub(super) fn es_medio(nombre: &str) -> bool {
     nombre.contains("-medio-")
 }
 pub(super) fn sin_carpeta(ruta: &str) -> &str {
@@ -242,7 +288,7 @@ impl Ficha {
             nombre,
         })
     }
-    fn base(&self) -> Option<&str> {
+    pub(super) fn base(&self) -> Option<&str> {
         self.base.as_deref().map(sin_carpeta)
     }
     fn sello(&self) -> Res<&str> {
@@ -323,6 +369,7 @@ pub struct Almacen {
     /// Crear una capa y borrar un disco no se cruzan: los dos retienen este cerrojo. Una copia larga solo lo toma para apuntarse.
     capas: Arc<Mutex<Obras>>,
     plazo: Duration,
+    tramos: Plazos,
 }
 impl Almacen {
     pub fn nuevo(uri: &str, pozo: &str, prefijo: &str) -> Self {
@@ -346,11 +393,12 @@ impl Almacen {
             cuentas,
             capas: Arc::default(),
             plazo: Duration::from_secs(300),
+            tramos: Plazos::nuevos("El almacén no contesta. Espera un momento.", 60),
         }
     }
 
     // Consultas
-    fn ficha(&self, nombre: &str) -> Res<Ficha> {
+    pub(super) fn ficha(&self, nombre: &str) -> Res<Ficha> {
         Ficha::leer(&self.pozo.ficha(nombre)?)
     }
     fn fichas(&self) -> Res<Vec<Ficha>> {
@@ -393,6 +441,10 @@ impl Almacen {
             base: x.base().map(str::to_owned),
             sello: x.sello()?.to_owned(),
         }))
+    }
+    /// Los nombres de todo lo que hay, también lo que está a medias.
+    pub(super) fn nombres(&self) -> Res<Vec<String>> {
+        self.pozo.nombres()
     }
     /// Un disco a medias aún no existe.
     pub fn existe_disco(&self, nombre: &str) -> Res<bool> {
@@ -508,7 +560,7 @@ impl Almacen {
     pub fn leer_disco(&self, nombre: &str) -> Res<Box<dyn Read + Send>> {
         Self::sin_obras(&cerrar(&self.capas), &[nombre])?;
         Ok(Box::new(Lector {
-            cauce: Cauce(Some(self.pozo.bajar(nombre)?)),
+            cauce: Cauce(Some(self.pozo.bajar(nombre, None)?)),
             entero: false,
         }))
     }
@@ -585,12 +637,7 @@ impl Almacen {
             self.volcar(nombre, datos, (b, n))
                 .and_then(|largo| self.reconocer(nombre, base, largo).map(|()| largo))
                 .and_then(comprobar)
-                .map_err(|e| {
-                    if self.quitar(&mut cerrar(&self.capas), nombre) {
-                        return e;
-                    }
-                    format!("{e} Ha quedado a medias {nombre}.").into()
-                })
+                .map_err(|e| self.deshacer(nombre, e))
         })
     }
     /// Si no se puede, el disco no vuelve a contar hasta que `borrar_disco` lo consiga.
@@ -601,13 +648,19 @@ impl Almacen {
         }
         bien
     }
+    fn deshacer(&self, nombre: &str, e: Error) -> Error {
+        if self.quitar(&mut cerrar(&self.capas), nombre) {
+            return e;
+        }
+        format!("{e} Ha quedado a medias {nombre}.").into()
+    }
     fn volcar(
         &self,
         nombre: &str,
         datos: &mut dyn Read,
         (mut b, mut n): (Vec<u8>, usize),
     ) -> Res<i64> {
-        let mut cauce = Cauce(Some(self.pozo.subir(nombre)?));
+        let mut cauce = Cauce(Some(self.pozo.subir(nombre, None)?));
         let mut largo = 0;
         while n > 0 {
             let flujo = cauce.flujo()?;
@@ -617,12 +670,7 @@ impl Almacen {
                 flujo.hueco(n)?;
                 dato = &[];
             }
-            while !dato.is_empty() {
-                match flujo.mandar(dato)? {
-                    0 => return Err("El almacén no admite más datos.".into()),
-                    x => dato = dato.get(x..).ok_or("Respuesta del almacén no válida.")?,
-                }
-            }
+            enviar(flujo.as_mut(), dato)?;
             largo += n as u64;
             n = llenar(datos, &mut b)?;
         }
@@ -656,16 +704,112 @@ impl Almacen {
         let mut res = None;
         self.en_obra(nuevo, None, false, || {
             self.pozo.crear(&x, None)?;
-            let hecho = llenar().map_err(|e| {
-                if self.quitar(&mut cerrar(&self.capas), nuevo) {
-                    return e;
-                }
-                format!("{e} Ha quedado a medias {nuevo}.").into()
-            })?;
-            res = Some(hecho);
+            res = Some(llenar().map_err(|e| self.deshacer(nuevo, e))?);
             Ok(())
         })?;
         Ok(res.ok_or("La copia no ha terminado.")?)
+    }
+
+    // Sin formato: medios, variables UEFI y firmware
+    /// Con `comun` lo abren varias máquinas a la vez: QEMU debe poder leerlo sin que libvirt le cambie el dueño.
+    pub fn crudo(&self, nombre: &str, tam: i64, comun: bool) -> Res<()> {
+        Self::sin_obras(&cerrar(&self.capas), &[nombre])?;
+        self.crear_crudo(nombre, tam, comun)
+    }
+    fn crear_crudo(&self, nombre: &str, tam: i64, comun: bool) -> Res<()> {
+        if tam <= 0 {
+            return Err("Revisa el archivo de destino.".into());
+        }
+        let permisos = if comun {
+            self.permisos_plantilla()?
+        } else {
+            PROPIO.into()
+        };
+        let x = xml(nombre, "bytes", tam, "raw", &permisos, "");
+        let x = x.replacen("<target>", "<allocation>0</allocation><target>", 1);
+        self.pozo.crear(&x, None)
+    }
+    /// Se mira el largo del archivo y no la capacidad: esa la dice su contenido, que puede ser de cualquiera.
+    fn tramo(&self, nombre: &str, desde: i64, largo: usize) -> Res<Tramo> {
+        let (desde, largo) = (u64::try_from(desde)?, u64::try_from(largo)?);
+        let tope = u64::try_from(self.ficha(nombre)?.largo)?;
+        if desde.checked_add(largo).is_none_or(|fin| fin > tope) {
+            return Err("Esa parte no es del archivo.".into());
+        }
+        Ok((desde, largo))
+    }
+    pub fn leer(&self, nombre: &str, desde: i64, largo: i64) -> Res<Vec<u8>> {
+        let largo = usize::try_from(largo)?;
+        if largo > TOPE_LECTURA {
+            return Err("Se pide demasiado de una vez.".into());
+        }
+        Self::sin_obras(&cerrar(&self.capas), &[nombre])?;
+        self.con_plazo(nombre, move |a, n| a.leer_tramo(n, desde, largo))
+    }
+    fn con_plazo<T: Send + 'static>(
+        &self,
+        nombre: &str,
+        f: impl FnOnce(&Self, &str) -> Res<T> + Send + 'static,
+    ) -> Res<T> {
+        let (a, n) = (self.clone(), nombre.to_owned());
+        self.tramos.hacer(nombre, move || f(&a, &n))
+    }
+    fn leer_tramo(&self, nombre: &str, desde: i64, largo: usize) -> Res<Vec<u8>> {
+        let tramo = self.tramo(nombre, desde, largo)?;
+        if largo == 0 {
+            return Ok(vec![]);
+        }
+        let mal = "El almacén no ha mandado lo que se le pedía.";
+        let dato = vaciar(self.pozo.bajar(nombre, Some(tramo))?, largo, mal)?;
+        if dato.len() < largo {
+            return Err(mal.into());
+        }
+        Ok(dato)
+    }
+    /// Nada cuenta como guardado hasta que vuelve bien.
+    pub fn escribir(&self, nombre: &str, desde: i64, dato: &[u8]) -> Res<()> {
+        Self::sin_obras(&cerrar(&self.capas), &[nombre])?;
+        let dato = dato.to_vec();
+        self.con_plazo(nombre, move |a, n| a.escribir_tramo(n, desde, &dato))
+    }
+    fn escribir_tramo(&self, nombre: &str, desde: i64, dato: &[u8]) -> Res<()> {
+        let tramo = self.tramo(nombre, desde, dato.len())?;
+        if dato.is_empty() {
+            return Ok(());
+        }
+        let mut cauce = Cauce(Some(self.pozo.subir(nombre, Some(tramo))?));
+        enviar(cauce.flujo()?.as_mut(), dato)?;
+        cauce.acabar()
+    }
+    /// Archivo nuevo con ese contenido, o ninguno. El principio se escribe al final: si el servidor se cae, se nota que está a medias.
+    pub fn crudo_con(&self, nombre: &str, dato: &[u8], comun: bool) -> Res<()> {
+        let dato = dato.to_vec();
+        self.en_obra(nombre, None, false, || {
+            self.crear_crudo(nombre, dato.len().try_into()?, comun)?;
+            let volcar = move |a: &Self, n: &str| {
+                let (cabeza, resto) = dato.split_at(MARCA.min(dato.len()));
+                a.escribir_tramo(n, cabeza.len().try_into()?, resto)?;
+                a.escribir_tramo(n, 0, cabeza)?;
+                if a.leer_tramo(n, 0, dato.len())? != dato {
+                    return Err("La copia no coincide.".into());
+                }
+                Ok(())
+            };
+            self.con_plazo(nombre, volcar)
+                .map_err(|e| self.deshacer(nombre, e))
+        })
+    }
+    pub fn copiar_crudo(&self, origen: &str, nuevo: &str) -> Res<()> {
+        Self::sin_obras(&cerrar(&self.capas), &[origen])?;
+        let x = xml(
+            nuevo,
+            "bytes",
+            self.ficha(origen)?.capacidad,
+            "raw",
+            PROPIO,
+            "",
+        );
+        self.en_obra(nuevo, None, false, || self.pozo.crear(&x, Some(origen)))
     }
     /// Copia exacta, byte a byte, de un disco parado: conserva su base. Clonar no sirve: metería también la base entera.
     pub fn copiar_capa(&self, origen: &str, nuevo: &str) -> Res<()> {
@@ -770,6 +914,13 @@ pub(super) fn ordenar(a: &Almacen, o: &[Value]) -> Res<Value> {
             a.descartar(t(1)?);
             Value::Null
         }
+        "crudo" => nada(a.crudo(t(1)?, n(2)?, si(3))?),
+        "leer_tramo" => json!(a.leer(t(1)?, n(2)?, n(3)?)?),
+        // Tantos bytes, todos iguales.
+        "escribir" => {
+            let dato = vec![n(4)?.try_into()?; n(3)?.try_into()?];
+            nada(a.escribir(t(1)?, n(2)?, &dato)?)
+        }
         _ => return Err("Orden no válida.".into()),
     })
 }
@@ -849,7 +1000,7 @@ pub(super) mod pruebas {
         fn fallo(&self, k: &str) -> Option<u64> {
             cerrar(&self.0.fallos)[k].as_u64()
         }
-        fn fallar(&self, v: Value) {
+        pub fn fallar(&self, v: Value) {
             *cerrar(&self.0.fallos) = v;
         }
         /// Lo apuntado desde la última vez.
@@ -983,29 +1134,50 @@ pub(super) mod pruebas {
             }
             Ok(())
         }
-        fn bajar(&self, n: &str) -> Res<Box<dyn Flujo>> {
-            self.abrir(n, false)
+        fn bajar(&self, n: &str, tramo: Option<Tramo>) -> Res<Box<dyn Flujo>> {
+            if let Some((desde, largo)) = tramo {
+                cerrar(&self.0.lecturas).push(format!("bajar {n} {desde} {largo}"));
+            }
+            self.abrir(n, false, tramo)
         }
-        fn subir(&self, n: &str) -> Res<Box<dyn Flujo>> {
-            self.anotar(format!("subir {n}"));
-            self.abrir(n, true)
+        fn subir(&self, n: &str, tramo: Option<Tramo>) -> Res<Box<dyn Flujo>> {
+            self.anotar(match tramo {
+                None => format!("subir {n}"),
+                Some((desde, largo)) => format!("subir {n} {desde} {largo}"),
+            });
+            self.abrir(n, true, tramo)
         }
     }
     struct Corriente {
         m: Mentira,
         f: File,
         por: u64,
+        /// Hasta dónde deja leer o escribir.
+        fin: u64,
         sube: bool,
     }
     impl Mentira {
-        fn abrir(&self, n: &str, sube: bool) -> Res<Box<dyn Flujo>> {
+        fn abrir(&self, n: &str, sube: bool, tramo: Option<Tramo>) -> Res<Box<dyn Flujo>> {
             let f = File::options().read(true).write(true).open(self.ruta(n));
             let f = f.map_err(|_| "mentira: no está")?;
             let m = self.clone();
-            Ok(Box::new(Corriente { m, f, por: 0, sube }))
+            let (por, largo) = tramo.unwrap_or_default();
+            // Como en libvirt, un tramo de largo cero no tiene fin.
+            let fin = if largo == 0 { u64::MAX } else { por + largo };
+            Ok(Box::new(Corriente {
+                m,
+                f,
+                por,
+                fin,
+                sube,
+            }))
         }
     }
     impl Corriente {
+        /// Una lectura que no vuelve hasta que se le deja.
+        fn colgado(&self) -> Option<Arc<Barrier>> {
+            cerrar(&self.m.0.pausa).take_if(|_| self.m.fallo("cuelga").is_some())
+        }
         fn anotar(&self, que: String) {
             let e = &self.m.0;
             cerrar(if self.sube { &e.diario } else { &e.lecturas }).push(que);
@@ -1021,7 +1193,11 @@ pub(super) mod pruebas {
                 let fin = self.f.metadata()?.len() - 1;
                 self.f.write_at(b"\x99", fin)?;
             }
-            let n = self.f.read_at(b, self.por)?;
+            if let Some(p) = self.colgado() {
+                p.wait();
+            }
+            let tope = b.len().min((self.fin - self.por) as usize);
+            let n = self.f.read_at(&mut b[..tope], self.por)?;
             self.por += n as u64;
             Ok(n)
         }
@@ -1038,6 +1214,12 @@ pub(super) mod pruebas {
             let n = b
                 .len()
                 .min(self.m.fallo("parte").unwrap_or(u64::MAX) as usize);
+            if self.m.fallo("lleno").is_some_and(|n| self.por >= n) {
+                return Err("mentira: No space left on device".into());
+            }
+            if self.por + n as u64 > self.fin {
+                return Err("mentira: fuera del tramo".into());
+            }
             self.f.write_all_at(&b[..n], self.por)?;
             self.por += n as u64;
             Ok(n)
@@ -1321,6 +1503,114 @@ pub(super) mod pruebas {
         assert!(a.borrar_disco("vdi-plantilla-a", false).is_err());
         assert!(a.inventario(&BTreeSet::new()).is_err());
         assert!(m.nombres()?.contains(&"vdi-plantilla-a".to_owned()));
+        Ok(())
+    }
+    /// Donde Python no mira o se queda a medias.
+    #[test]
+    fn un_medio_no_se_sale_de_su_archivo() -> Res<()> {
+        let (_t, m, a) = preparar()?;
+        let n = "vdi-1-medio-2.iso";
+        a.crudo(n, 1000, true)?;
+        assert!(a.crudo("vdi-otro", 0, true).is_err() && a.crudo("vdi-otro", -1, false).is_err());
+        a.escribir(n, 0, &[7; 1000])?;
+        cerrar(&m.0.diario).clear();
+        cerrar(&m.0.lecturas).clear();
+        for (desde, largo) in [
+            (0, 1001),
+            (1000, 1),
+            (999, 2),
+            (i64::MAX, 1),
+            (-1, 1),
+            (5, -1),
+        ] {
+            assert!(a.leer(n, desde, largo).is_err(), "{desde} {largo}");
+            if let Ok(largo) = usize::try_from(largo) {
+                assert!(a.escribir(n, desde, &vec![1; largo]).is_err());
+            }
+        }
+        assert!(a.leer(n, 0, 17 << 20).is_err());
+        // Para libvirt, un largo de cero es hasta el final.
+        assert!(a.leer(n, 3, 0)?.is_empty() && a.leer(n, 1000, 0)?.is_empty());
+        a.escribir(n, 3, &[])?;
+        assert!(cerrar(&m.0.diario).is_empty() && cerrar(&m.0.lecturas).is_empty());
+        // Su contenido dice que es un disco enorme sobre otro archivo del servidor.
+        let mut falso = vec![0; 1000];
+        falso[..4].copy_from_slice(b"QFI\xfb");
+        falso[24..32].copy_from_slice(&(1u64 << 40).to_be_bytes());
+        a.escribir(n, 0, &falso)?;
+        assert_eq!(a.medida(n)?.capacidad, 1 << 40);
+        assert!(a.leer(n, 0, 1001).is_err() && a.escribir(n, 1000, &[1]).is_err());
+        assert_eq!(a.leer(n, 0, 1000)?, falso);
+        assert_eq!(std::fs::metadata(m.ruta(n))?.len(), 1000);
+        Ok(())
+    }
+    #[test]
+    fn un_archivo_a_medias_no_se_queda() -> Res<()> {
+        let (_t, m, a) = preparar()?;
+        let dato: Vec<_> = (0..600_000u32).map(|i| i as u8 | 1).collect();
+        for f in [
+            json!({"lleno":0}),
+            json!({"lleno":300_000}),
+            json!({"corte_subida":300_000}),
+            json!({"no_acaba_subida":1}),
+            json!({"corte_bajada":0}),
+            json!({"no_acaba_bajada":1}),
+        ] {
+            m.fallar(f.clone());
+            assert!(a.crudo_con("vdi-vars", &dato, false).is_err(), "{f}");
+            assert!(!m.nombres()?.contains(&"vdi-vars".to_owned()), "{f}");
+        }
+        // Si no contesta, tampoco se queda esperando.
+        let (p, mut b) = (Arc::new(Barrier::new(2)), a.clone());
+        b.tramos.limite = Duration::from_millis(50);
+        *cerrar(&m.0.pausa) = Some(p.clone());
+        m.fallar(json!({}));
+        let e = b.crudo_con("vdi-lento", &dato, false).unwrap_err();
+        assert!(e.to_string().starts_with("El almacén no contesta."), "{e}");
+        assert!(!m.nombres()?.contains(&"vdi-lento".to_owned()));
+        p.wait();
+        p.wait();
+        // Si el portal muere a mitad, el principio sigue a cero.
+        m.fallar(json!({"lleno":300_000,"no_borra":1}));
+        assert!(a.crudo_con("vdi-vars", &dato, false).is_err());
+        assert_eq!(std::fs::read(m.ruta("vdi-vars"))?[..MARCA], [0; MARCA]);
+        assert!(!a.existe_disco("vdi-vars")? && en_uso(a.leer("vdi-vars", 0, 1)));
+        m.fallar(json!({}));
+        a.borrar_disco("vdi-vars", false)?;
+        a.crudo_con("vdi-vars", &dato, false)?;
+        a.copiar_crudo("vdi-vars", "vdi-vars-2")?;
+        assert_eq!(std::fs::read(m.ruta("vdi-vars"))?, dato);
+        // Los que ya estaban no se tocan.
+        assert!(a.crudo_con("vdi-vars", &[1; 90], false).is_err());
+        assert!(iguales(&m, "vdi-vars", "vdi-vars")? && std::fs::read(m.ruta("vdi-vars"))? == dato);
+        a.crudo_con("vdi-corto", b"abc", true)?;
+        assert_eq!(std::fs::read(m.ruta("vdi-corto"))?, b"abc");
+        Ok(())
+    }
+    #[test]
+    fn un_medio_colgado_no_para_a_los_demas() -> Res<()> {
+        let (_t, m, mut a) = preparar()?;
+        for n in ["vdi-1-medio-a", "vdi-1-medio-b"] {
+            a.crudo(n, 100, true)?;
+        }
+        a.tramos.limite = Duration::from_millis(50);
+        let p = Arc::new(Barrier::new(2));
+        *cerrar(&m.0.pausa) = Some(p.clone());
+        m.fallar(json!({"cuelga":1}));
+        let mal = |r: Res<Vec<u8>>| r.unwrap_err().to_string();
+        let texto = "El almacén no contesta. Espera un momento.";
+        assert_eq!(mal(a.leer("vdi-1-medio-a", 0, 9)), texto);
+        a.tramos.limite = Duration::from_secs(9);
+        let inicio = Instant::now();
+        assert_eq!(mal(a.leer("vdi-1-medio-a", 0, 9)), texto, "al momento");
+        assert_eq!(a.leer("vdi-1-medio-b", 0, 9)?, [0; 9]);
+        a.escribir("vdi-1-medio-b", 0, b"b")?;
+        assert!(inicio.elapsed() < Duration::from_secs(5));
+        p.wait();
+        while a.leer("vdi-1-medio-a", 0, 9).is_err() {
+            assert!(inicio.elapsed() < Duration::from_secs(9));
+            thread::sleep(Duration::from_millis(2));
+        }
         Ok(())
     }
 }

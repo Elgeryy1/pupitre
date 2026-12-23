@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -58,6 +59,9 @@ class Python(motor.Motor):
         if op == "orden":
             r = self.orden(a[0], a[2], a[3:], a[1])
             return r and [r[0], r[1].decode(errors="replace")]
+        if op == "desenchufar":
+            from vdi.partes.examen import enchufar
+            return enchufar(self, a[0], a[1:])
         if op == "pantalla":
             fd = self.pantalla(a[0])
             if fd is not None:
@@ -73,6 +77,9 @@ class Python(motor.Motor):
             return self.copia_viva(a[0], a[1], cortar)
         if op == "soltar_copias":
             return self.soltar_copias(a)
+        if op == "vaciar_windows":
+            from vdi import windows
+            return windows.vaciar_huecos(self, *a)
         if op == "olvidar_tpm":
             from vdi.hardware import Taller
             return Taller(self).olvidar_tpm(*a)
@@ -137,11 +144,11 @@ def con_libvirt(binario):
     motor.POZO, motor.CARPETA = "default-pool", "/default-pool"
     motor.girar()
     m, ordenes = Python(discos.abrir_prueba), ordenes_libvirt()
-    una = definicion(OTRA, "vdi-c-g1")
+    una, foto = definicion(OTRA, "vdi-c-g1"), str(Path(tempfile.mkdtemp(prefix="pupitre-foto-"), "foto"))
     # Python no mira de quién es la máquina. Aquí no se le pide nada a la de fábrica, que se llama «test».
     ajenas = [[op, DE_FABRICA] for op in ("apagar", "forzar", "reiniciar", "reset", "seguir", "xml", "pantalla", "vaciar_huecos")] + [["encender", DE_FABRICA, "vdi-a", definicion(DE_FABRICA)]]
     solo = [["listo", DE_FABRICA], ["soltar_copias", DE_FABRICA], ["olvidar_tpm", DE_FABRICA], ["olvidar_tpm", "'/><x>"], ["encender", OTRA, "vdi-a", definicion(OTRA, "vdi2-c-g1")],
-            ["encender", OTRA, "vdi-a", definicion(A)], ["encender", OTRA, "vdi-otro", una], ["encender", OTRA, "vdi-a", "<domain>"], ["sin_identidad", A], ["en_marcha"], ["vivos"]]
+            ["encender", OTRA, "vdi-a", definicion(A)], ["encender", OTRA, "vdi-otro", una], ["encender", OTRA, "vdi-a", "<domain>"], ["sin_identidad", A], ["en_marcha"], ["miniatura", DE_FABRICA], ["miniatura", OTRA], ["encender", A, "vdi-a", definicion(A)], ["miniatura", A, foto]]
     todas = ordenes + ajenas + solo
     sale = subprocess.run([binario, "motor", "maquinas"], input="".join(json.dumps(o) + "\n" for o in todas), stdout=subprocess.PIPE, text=True, timeout=50, check=True)
     lineas = [json.loads(x) for x in sale.stdout.splitlines()]
@@ -160,7 +167,15 @@ def con_libvirt(binario):
     r = r[len(ajenas):]
     assert r[0] == {"bien": False} and r[1] == {"bien": None} and r[2]["mal"] == "La máquina sigue en marcha." and "mal" in r[3], r
     assert r[4]["mal"] == r[5]["mal"] == "La definición no es de este escritorio." and "no lleva el disco" in r[6]["mal"], r
-    assert "mal" in r[7] and "aún no prepara" in r[8]["mal"] and r[9] == r[10] and DE_FABRICA in r[9]["bien"] and OTRA not in r[9]["bien"], r
+    assert "mal" in r[7] and "aún no prepara" in r[8]["mal"] and DE_FABRICA in r[9]["bien"] and OTRA not in r[9]["bien"], r
+    # Este controlador manda siempre el mismo PNG.
+    m.responder(["encender", A, "vdi-a", definicion(A)])
+    assert r[10] == {"en_uso": False, "mal": AJENA} and r[11] == {"bien": None} and r[13] == {"bien": True}, r
+    from PIL import Image
+    import io
+    with open(foto, "rb") as f:
+        assert Image.open(f).size == Image.open(io.BytesIO(m.miniatura(A))).size
+    shutil.rmtree(Path(foto).parent)
 
 
 # Con el libvirt de mentira. El de Rust está en `motor/pruebas.rs` y tiene que apuntar lo mismo.
@@ -356,6 +371,9 @@ def casos(carpeta):
         "forzar": [({"destruir con cuidado": [{"nada": 1}]}, ["forzar", A]), ({"destruir con cuidado": [mal(42)]}, ["forzar", A]), ({"destruir con cuidado": [mal(OPERACION, hace=1)]}, ["forzar", A]),
                    ({"destruir con cuidado": [mal(38)], "destruir": [mal(38)]}, ["forzar", B]), ({"destruir con cuidado": [mal(38)]}, ["forzar", B])],
         "seguir": [({}, ["seguir", A]), ({"hora": [mal(86)]}, ["seguir", A]), ({"reanudar": [mal(OPERACION)]}, ["seguir", A]), ({"cambiar": [mal(38)]}, ["seguir", A]), ({"xml": [mal(38)]}, ["seguir", A])],
+        # Lo de `vdi/partes/examen.py`.
+        "examen": [({}, ["desenchufar", u, *fuera]) for u in (A, B, NADIE) for fuera in ((), ("network",), ("network", "udp"))]
+        + [({"xml": [mal(38)]}, ["desenchufar", A, "network"]), ({"buscar": [mal(CORTADA)]}, ["desenchufar", A, "network"])],
         "avisos": [x for que, detalle in ((5, 0), (5, 1), (5, 2), (5, 5), (3, 0), (2, 0), (5, 1)) for x in ((({}, ["aviso", A, "vdi-a-g1", que, detalle])), ({}, ["final", A]))]
         + [x for n in ("vdi2-a", "otra", "vdi") for x in (({}, ["aviso", OTRA, n, 5, 0]), ({}, ["final", OTRA]))],
         "agente": [({"agente": [PID, dice(exited=False), dice(), acaba(3, "aG9sYQ==")]}, ["orden", A, 5, "/bin/ls", "-l", "ñ \"'"]), ({"agente": [PID, acaba(0, "QUFB" * 3000)]}, ["orden", A, 5, "/bin/ls"]),
@@ -364,7 +382,7 @@ def casos(carpeta):
         + [({"agente": x}, ["orden", A, 5, "/bin/ls"]) for x in ([bien("no es json")], [bien("[]")], [bien("{}")], [dice()], [PID, bien("5")], [PID, bien("[" * 9000)])]
         + [({"agente": x}, listo) for x in ([PID, acaba(0, B64["listo"])], [PID, acaba(0, B64["no"])], [PID, acaba(1, B64["listo"])], [PID] + [dice(exited=False)] * 60, [mal(86)], [bien("[]")], [bien("7")], [PID, acaba(sale=5)],
                                             [PID, bien("[" * 9000)], [PID, bien('{"return":null}')])]
-        + [({"agente": [PID, acaba(c)]}, ["vaciar_huecos", A]) for c in (0, 1)] + [({"agente": [PID] + [dice(exited=False)] * 1300}, ["vaciar_huecos", A]), ({"agente": [mal(86)]}, ["vaciar_huecos", A])],
+        + [({"agente": [PID, acaba(c)]}, ["vaciar_huecos", A]) for c in (0, 1)] + [({"agente": [PID, acaba(c)]}, ["vaciar_windows", A]) for c in (0, 1)] + [({"agente": [PID] + [dice(exited=False)] * 1300}, ["vaciar_huecos", A]), ({"agente": [mal(86)]}, ["vaciar_huecos", A])],
         "tpm": [({}, ["olvidar_tpm", NADIE]), ({}, ["olvidar_tpm", A]), ({"definir": [mal(1)]}, ["olvidar_tpm", NADIE]), ({"buscar": [mal(CORTADA)]}, ["olvidar_tpm", NADIE])],
         "pantalla": [({"pantalla": [mal(86)]}, ["pantalla", A])],
         "copia": [({"ocupada": [bien(5), bien(5)]}, copia), ({"congelar": [bien(0)]}, [*copia[:2], "vdi-2"]), ({"congelar": [mal(86)], "descongelar": [mal(86)] * 3}, [*copia[:2], "vdi-3"]),
@@ -386,9 +404,14 @@ def casos(carpeta):
            ({}, ["olvidar_tpm", OTRA], {"en_uso": False, "mal": "La máquina sigue en marcha."}, ["buscar"])],
         # Python se salta en silencio lo que no es Base64.
         "salida rota": [({"agente": [PID, acaba(sale="?")]}, ["orden", A, 5, "/bin/ls"], {"en_uso": False, "mal": "El agente del escritorio ha contestado algo que no vale."}, ["buscar", "agente", "agente"])],
+        # Python lo esconde y contesta que no.
+        "windows mudo": [({"agente": [mal(86, "no")]}, ["vaciar_windows", A], {"codigo": 86, "mal": "no"}, ["buscar", "agente"])],
         "discos sin saber": [({"xml": [mal(38, "rota")]}, ["discos_en_marcha"], {"codigo": 38, "mal": "rota"}, ["lista", "xml"])],
         "tpm a medias": [({"olvidar": [mal(38, "no")]}, ["olvidar_tpm", NADIE], {"codigo": 38, "mal": "no"}, ["buscar", "definir", "olvidar"]), ({}, ["olvidar_tpm", NADIE.upper()], {"bien": None}, ["buscar", "olvidar"]),
                          ({}, ["en_marcha"], {"bien": [A, B, OTRA]}, ["lista"])],
+        # Python lo deja en la primera que falla: las demás tarjetas seguirían con red.
+        "examen a medias": [({"cambiar": [mal(38, "no")]}, ["desenchufar", A, "network", "udp"], {"codigo": 38, "mal": "no"}, ["buscar", "xml"] + ["cambiar"] * 3),
+                            ({}, ["desenchufar", OTRA, "network"], {"en_uso": False, "mal": AJENA}, ["buscar"])],
         "cable": [({"cambiar": [None, mal(38, "no")]}, ["seguir", A], {"bien": None}, ["buscar", "reanudar", "hora", "xml", "cambiar", "dormir", "cambiar", "dormir", "cambiar", "cambiar", "dormir", "cambiar"]),
                   ({"cambiar": [None] + [mal(38, "no")] * 3}, ["seguir", A], {"codigo": 38, "mal": "no"}, ["buscar", "reanudar", "hora", "xml", "cambiar", "dormir"] + ["cambiar", "dormir"] * 2 + ["cambiar"])],
         "canal": [({"agente": [dice(pid=1)]}, ["canal", A, "{}"], {"bien": '{"return":{"pid":1}}'}, ["buscar", "agente"]), ({}, ["canal", A, "{}", 0], {"bien": {"mudo": "El escritorio no responde."}}, []),

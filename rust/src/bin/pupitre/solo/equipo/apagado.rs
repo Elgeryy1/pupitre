@@ -283,6 +283,11 @@ fn servidores(e: &mut Estado, ahora: f64) -> Result<(), Error> {
         .filter(|(_, c)| c.siguiente <= ahora)
         .map(|(i, c)| (i.clone(), *c))
         .collect();
+    let vivos = if tocan.is_empty() {
+        BTreeSet::new()
+    } else {
+        e.motor.en_marcha()?
+    };
     for (id, c) in tocan {
         let x: Option<(bool, String, String, Option<f64>)> =
             e.bd.0
@@ -294,9 +299,7 @@ fn servidores(e: &mut Estado, ahora: f64) -> Result<(), Error> {
                 .optional()?;
         let falta = x.filter(|(servidor, uuid, _, encendido)| {
             // Si alguien lo ha iniciado y parado entretanto, manda esa persona.
-            *servidor
-                && !e.motor.en_marcha().contains(uuid)
-                && (encendido.is_none() || *encendido == c.encendido)
+            *servidor && !vivos.contains(uuid) && (encendido.is_none() || *encendido == c.encendido)
         });
         let Some((_, _, estado, _)) = falta else {
             e.equipos.caidos.remove(&id);
@@ -342,13 +345,20 @@ pub(super) fn limpiar(e: &mut Estado) -> Result<(), Error> {
         motor::REFERENCIAS
     );
     for v in lista(e, &sobra)? {
-        if e.motor.borrar_disco(&v).is_ok() {
+        // Las plantillas de fábrica ya renovadas no llevan nuestro prefijo.
+        let hecho = if v.starts_with("base-") {
+            e.motor.borrar_base(&v)
+        } else {
+            e.motor.borrar_disco(&v)
+        };
+        // Con el motor real aún no se ha borrado: se quita de la lista al terminar.
+        if hecho.is_ok() && !e.motor.tarda() {
             e.bd.0
                 .execute("DELETE FROM sobrantes WHERE volumen=?", [v])?;
         }
     }
     for u in lista(e, "SELECT uuid FROM tpm_sobrantes")? {
-        if e.motor.olvidar_tpm(&u).is_ok() {
+        if e.motor.olvidar_tpm(&u).is_ok() && !e.motor.tarda() {
             e.bd.0
                 .execute("DELETE FROM tpm_sobrantes WHERE uuid=?", [u])?;
         }
@@ -374,6 +384,8 @@ impl PortalSolo {
         let portal = Arc::downgrade(self);
         tokio::spawn(async move {
             let mut limpieza = 0.;
+            let prisa = cfg!(debug_assertions) && std::env::var_os("VDI_PRUEBA_PRISA").is_some();
+            let cada = if prisa { 1. } else { 60. };
             loop {
                 let Some(p) = portal.upgrade() else { break };
                 let hecho = tokio::task::spawn_blocking(move || -> Result<_, Error> {
@@ -386,18 +398,18 @@ impl PortalSolo {
                     let Estado { bd, equipos, .. } = &mut *e;
                     bd.a_la_vez(|bd| subida::olvidadas(bd, equipos, ahora))?;
                     if limpieza == 0. {
-                        limpieza = ahora + 60.; // al abrir hay cosas más urgentes
+                        limpieza = ahora + cada; // al abrir hay cosas más urgentes
                     } else if limpieza <= ahora {
-                        limpieza = ahora + 60.;
+                        limpieza = ahora + cada;
                         limpiar(&mut e)?;
                     }
                     Ok((limpieza, e.equipos.caidos.is_empty()))
                 })
                 .await;
-                let mut espera = 10;
+                let mut espera = if prisa { 1 } else { 10 };
                 if let Ok(Ok((l, sin_caidos))) = hecho {
                     limpieza = l;
-                    if !sin_caidos {
+                    if !sin_caidos && !prisa {
                         espera = 3;
                     }
                 } else {

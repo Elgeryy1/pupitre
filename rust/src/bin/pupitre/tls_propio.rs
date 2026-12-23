@@ -4,7 +4,10 @@ use base64ct::{Base64, Encoding};
 use chrono::{DateTime, Datelike, TimeDelta, Utc};
 use ring::{
     rand::SystemRandom,
-    signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair},
+    signature::{
+        ECDSA_P256_SHA256_ASN1, ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair,
+        UnparsedPublicKey,
+    },
 };
 use std::{
     env, fs,
@@ -42,6 +45,8 @@ const OID_NAME_CONSTRAINTS: &[u8] = &[0x55, 0x1D, 0x1E];
 const OID_AKI: &[u8] = &[0x55, 0x1D, 0x23];
 const OID_EKU: &[u8] = &[0x55, 0x1D, 0x25];
 const OID_SERVER_AUTH: &[u8] = &[0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01];
+
+type Raiz = (Certificate, CertificateDer<'static>, EcdsaKeyPair);
 
 /// Autoridad del centro. Solo puede firmar para los nombres de este servidor.
 pub(super) struct Propia {
@@ -95,15 +100,14 @@ impl Propia {
         let ahora_s = ahora.timestamp() as f64;
         let mut cambio = false;
 
-        let raiz_actual = self.leer_raiz();
-        let (raiz_cert, raiz_der, raiz_clave) = match raiz_actual {
+        let (raiz_cert, raiz_der, raiz_clave) = match self.leer_raiz()? {
             Some((cert, der, clave))
                 if caducidad(&cert) >= ahora_s + RENOVAR_RAIZ && self.permitidos(&cert) =>
             {
                 (cert, der, clave)
             }
             otro => {
-                if otro.is_some() || self.ruta("raiz.pem").exists() {
+                if otro.is_some() {
                     eprintln!(
                         "Autoridad propia nueva: hay que volver a instalar su raíz en los equipos."
                     );
@@ -120,30 +124,75 @@ impl Propia {
         Ok(true)
     }
 
-    fn leer_raiz(&self) -> Option<(Certificate, CertificateDer<'static>, EcdsaKeyPair)> {
-        let bytes = fs::read(self.ruta("raiz.pem")).ok()?;
-        let der = CertificateDer::from_pem_slice(&bytes).ok()?;
-        let cert = Certificate::from_der(der.as_ref()).ok()?;
-        let privada = PrivateKeyDer::from_pem_slice(&bytes).ok()?;
-        let PrivateKeyDer::Pkcs8(pkcs8) = privada else {
-            return None;
+    /// `None` solo si nunca ha habido autoridad. Si la hay y no se puede usar, falla sin tocar nada:
+    /// con otra, los equipos que confiaban en la de antes dejarían de hacerlo.
+    fn leer_raiz(&self) -> Result<Option<Raiz>, Error> {
+        let ruta = self.ruta("raiz.pem");
+        let falta = |r: &Path| {
+            fs::symlink_metadata(r).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
         };
-        let rng = SystemRandom::new();
-        let clave = EcdsaKeyPair::from_pkcs8(
-            &ECDSA_P256_SHA256_ASN1_SIGNING,
-            pkcs8.secret_pkcs8_der(),
-            &rng,
-        )
-        .ok()?;
-        let publica_cert = cert
-            .tbs_certificate()
-            .subject_public_key_info()
-            .subject_public_key
-            .raw_bytes();
-        if clave.public_key().as_ref() != publica_cert {
-            return None;
+        let fallo = |que: &str| -> Error {
+            format!("{que} No se ha cambiado nada. Recupera tls/raiz.pem de una copia. Si no la tienes, aparta la carpeta tls: se creará otra autoridad y habrá que instalarla en los equipos.").into()
+        };
+        if falta(&ruta) {
+            return if falta(&self.ruta("servidor.pem")) {
+                Ok(None)
+            } else {
+                Err(fallo(
+                    "Falta la autoridad propia que firmó tls/servidor.pem.",
+                ))
+            };
         }
-        Some((cert, der, clave))
+        let bytes = fs::read(&ruta)
+            .map_err(|e| fallo(&format!("No se puede leer la autoridad propia ({e}).")))?;
+        let cert = CertificateDer::from_pem_slice(&bytes)
+            .ok()
+            .and_then(|der| Some((Certificate::from_der(der.as_ref()).ok()?, der)));
+        let Some((cert, der)) = cert else {
+            return Err(fallo(
+                "El certificado de la autoridad propia falta o está dañado.",
+            ));
+        };
+        let clave = match PrivateKeyDer::from_pem_slice(&bytes) {
+            Ok(PrivateKeyDer::Pkcs8(c)) => EcdsaKeyPair::from_pkcs8(
+                &ECDSA_P256_SHA256_ASN1_SIGNING,
+                c.secret_pkcs8_der(),
+                &SystemRandom::new(),
+            )
+            .ok(),
+            _ => None,
+        };
+        let Some(clave) = clave else {
+            return Err(fallo(
+                "La clave de la autoridad propia falta o está dañada.",
+            ));
+        };
+        let tbs = cert.tbs_certificate();
+        if clave.public_key().as_ref()
+            != tbs.subject_public_key_info().subject_public_key.raw_bytes()
+        {
+            return Err(fallo(
+                "La clave y el certificado de la autoridad propia no casan.",
+            ));
+        }
+        // Un certificado dañado puede leerse y parecer de otros nombres o caducado.
+        if !tbs.to_der().is_ok_and(|tbs| {
+            UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, clave.public_key().as_ref())
+                .verify(&tbs, cert.signature().raw_bytes())
+                .is_ok()
+        }) {
+            return Err(fallo("El certificado de la autoridad propia está dañado."));
+        }
+        Ok(Some((cert, der, clave)))
+    }
+
+    /// Un solo portal a la vez con esta autoridad, también en modo delante. Vale hasta cerrar el archivo.
+    pub(super) fn reservar(&self) -> Result<fs::File, Error> {
+        let llave = fs::File::open(&self.carpeta)?;
+        llave
+            .try_lock()
+            .map_err(|_| "Ya hay otro portal en marcha con esta autoridad de HTTPS. Para ese antes de iniciar este.")?;
+        Ok(llave)
     }
 
     fn permitidos(&self, raiz: &Certificate) -> bool {
@@ -231,10 +280,7 @@ impl Propia {
         tls_externo::aceptador(cadena, privada).is_ok()
     }
 
-    fn generar_raiz(
-        &self,
-        ahora: DateTime<Utc>,
-    ) -> Result<(Certificate, CertificateDer<'static>, EcdsaKeyPair), Error> {
+    fn generar_raiz(&self, ahora: DateTime<Utc>) -> Result<Raiz, Error> {
         let rng = SystemRandom::new();
         let doc = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng)
             .map_err(|_| "No se pudo crear la clave de la autoridad propia.")?;
@@ -338,20 +384,11 @@ impl Propia {
         if !meta_serv.is_file() || meta_serv.permissions().mode() & 0o077 != 0 {
             return Err("tls/servidor.pem debe ser un archivo privado.".into());
         }
-        let raiz = CertificateDer::from_pem_file(&ruta_raiz)
-            .map_err(|_| "No se puede leer el certificado público de la autoridad propia.")?;
-        let cadena = CertificateDer::pem_file_iter(&ruta_serv)
-            .and_then(|certificados| certificados.collect::<Result<Vec<_>, _>>())
-            .map_err(|_| "No se puede leer la cadena de HTTPS propio.")?;
-        let privada = PrivateKeyDer::from_pem_file(&ruta_serv)
-            .map_err(|_| "No se puede leer la clave del servidor HTTPS.")?;
-        let certificado = tls_externo::certificado(&cadena)?;
-        let visto = tls_externo::visto(&ruta_raiz, &ruta_serv)?;
-        Ok(tls_externo::EstadoTls {
-            aceptador: tls_externo::aceptador(cadena, privada)?,
-            raiz: Some(raiz.as_ref().to_vec()),
-            certificado,
-            visto,
+        tls_externo::EstadoTls::leer(&ruta_raiz, &ruta_serv, || {
+            let raiz = CertificateDer::from_pem_file(&ruta_raiz)
+                .map_err(|_| "No se puede leer el certificado público de la autoridad propia.")?;
+            let (cadena, privada) = tls_externo::leer_pareja(&ruta_serv, &ruta_serv)?;
+            Ok((cadena, privada, Some(raiz.as_ref().to_vec())))
         })
     }
 
@@ -831,10 +868,78 @@ mod pruebas {
             .ok_or("Falta NameConstraints")?;
         assert_eq!(nc.excluded_subtrees.as_ref().map(Vec::len), Some(2));
 
-        // Si raiz.pem queda a medias, se rehace sin impedir arrancar.
-        fs::write(p2.ruta("raiz.pem"), b"roto")?;
-        assert!(p2.poner_al_dia()?);
-        let _ = p2.cargar_estado()?;
         Ok(())
+    }
+
+    /// Con la autoridad a medias, dañada o sin poder leerla se avisa y no se toca ningún archivo.
+    #[test]
+    fn no_sustituye_una_autoridad_que_no_puede_usar() -> Result<(), Error> {
+        let tmp = tempfile::tempdir()?;
+        let p = Propia::nueva(tmp.path().join("a"), &["localhost".into()])?;
+        let otra = Propia::nueva(tmp.path().join("b"), &["localhost".into()])?;
+        assert!(p.poner_al_dia()? && otra.poner_al_dia()?);
+        let (raiz, serv) = (p.ruta("raiz.pem"), p.ruta("servidor.pem"));
+        let (buena, buen_serv) = (fs::read_to_string(&raiz)?, fs::read(&serv)?);
+        let ajena = fs::read_to_string(otra.ruta("raiz.pem"))?;
+        let corte = "-----BEGIN CERTIFICATE-----";
+        let partes = |t: &str| {
+            t.split_once(corte)
+                .map(|(k, c)| (k.to_owned(), format!("{corte}{c}")))
+                .ok_or("Falta el certificado")
+        };
+        let ((clave, cert), (_, cert_ajeno)) = (partes(&buena)?, partes(&ajena)?);
+        // Un nombre cambiado dentro del certificado: se lee bien, pero la firma ya no vale.
+        let mut der = CertificateDer::from_pem_slice(cert.as_bytes())?.to_vec();
+        let n = der
+            .windows(9)
+            .rposition(|v| v == b"localhost")
+            .ok_or("Falta el nombre")?;
+        der[n] = b'x';
+        for (malo, dice) in [
+            (String::new(), "certificado de la autoridad propia falta"),
+            ("roto".into(), "certificado de la autoridad propia falta"),
+            (clave.clone(), "certificado de la autoridad propia falta"),
+            (cert, "clave de la autoridad propia falta"),
+            (format!("{clave}{cert_ajeno}"), "no casan"),
+            (
+                format!("{clave}{}", pem("CERTIFICATE", &der)),
+                "está dañado",
+            ),
+        ] {
+            fs::write(&raiz, &malo)?;
+            let e = p.poner_al_dia().err().ok_or("Debía fallar")?.to_string();
+            assert!(e.contains(dice) && e.contains("tls/raiz.pem"), "{e}");
+            assert_eq!(fs::read_to_string(&raiz)?, malo);
+            assert_eq!(fs::read(&serv)?, buen_serv);
+        }
+
+        // Ni una carpeta en su sitio, ni un enlace que no lleva a nada, ni un servidor sin su autoridad.
+        fs::remove_file(&raiz)?;
+        assert!(p.poner_al_dia().is_err() && !raiz.exists());
+        fs::create_dir(&raiz)?;
+        assert!(p.poner_al_dia().is_err() && raiz.is_dir());
+        fs::remove_dir(&raiz)?;
+        std::os::unix::fs::symlink("nada", &raiz)?;
+        assert!(p.poner_al_dia().is_err() && raiz.is_symlink());
+        assert_eq!(fs::read(&serv)?, buen_serv);
+
+        // Al recuperarla sigue todo igual. Y sin servidor.pem se rehace solo ese.
+        fs::remove_file(&raiz)?;
+        fs::write(&raiz, &buena)?;
+        assert!(!p.poner_al_dia()?);
+        fs::remove_file(&serv)?;
+        assert!(p.poner_al_dia()?);
+        assert_eq!(fs::read_to_string(&raiz)?, buena);
+        Ok(())
+    }
+
+    #[test]
+    fn una_sola_reserva() -> Result<(), Error> {
+        let tmp = tempfile::tempdir()?;
+        let p = Propia::nueva(tmp.path().join("tls"), &["localhost".into()])?;
+        let llave = p.reservar()?;
+        assert!(p.reservar().is_err());
+        drop(llave);
+        p.reservar().map(|_| ())
     }
 }

@@ -46,7 +46,7 @@ fn libres(bd: &Connection) -> Result<impl Iterator<Item = u16> + use<>, Error> {
 
 // Encendido y parada, dentro de la transacción de quien los pide
 /// Da un puerto a cada tarjeta de prácticas. Devuelve el motivo si no quedan, sin haber tocado nada.
-pub(super) fn reservar(bd: &Connection, id: &str) -> Result<Option<String>, Error> {
+pub(crate) fn reservar(bd: &Connection, id: &str) -> Result<Option<String>, Error> {
     let tarjetas = bd
         .prepare("SELECT t.red,t.mac,e.uuid FROM tarjetas t JOIN redes r ON r.id=t.red JOIN escritorios e ON e.id=t.escritorio WHERE t.escritorio=? ORDER BY t.orden,t.red")?
         .query_map([id], |f| {
@@ -83,12 +83,18 @@ pub(super) fn soltar(bd: &Connection, id: &str) -> Result<(), Error> {
 }
 /// Los de máquinas que deberían estar en marcha y se han encontrado paradas.
 fn soltar_paradas(bd: &Connection, m: &dyn Motor) -> Result<(), Error> {
-    let vivos = m.en_marcha();
+    // Sin saber qué está en marcha no se suelta ninguno: se volverá a mirar.
+    let Ok(vivos) = m.en_marcha() else {
+        return Ok(());
+    };
     let l = bd
         .prepare("SELECT DISTINCT e.id,e.uuid FROM enchufes n JOIN escritorios e ON e.id=n.escritorio WHERE e.estado IN('arrancando','listo','apagando')")?
         .query_map([], |f| Ok((f.get(0)?, f.get(1)?)))?
         .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
-    for (id, _) in l.iter().filter(|(_, uuid)| !vivos.contains(uuid)) {
+    for (id, _) in l
+        .iter()
+        .filter(|(_, uuid)| !vivos.contains(uuid) && !m.ocupado(uuid))
+    {
         soltar(bd, id)?;
     }
     Ok(())
@@ -347,8 +353,10 @@ impl Drop for Turno<'_> {
             bd,
             conmutador,
             aula,
+            motor,
             ..
         } = &mut *self.0;
+        faenas::despachar(&bd.0, motor);
         if let Err(e) = aula.intentos.guardar(bd) {
             eprintln!("No se ha podido apuntar lo intentado en un examen: {e}");
         }

@@ -29,6 +29,7 @@ impl PortalSolo {
                     discos::reintentar(bd,motor,ahora)?;
                     discos::revisar(bd,motor,ahora)?;
                     bd.a_la_vez(|bd|horarios::limpiar(bd,ahora))?;
+                    acceso::limpiar(bd,ahora)?;
                     portadas::repasar(&bd.0)?;
                     Ok(repetir)
                 }).await;
@@ -41,7 +42,7 @@ impl PortalSolo {
     }
 }
 
-pub(super) fn retomar(bd: &mut Escritor, motor: &mut Simulado, ahora: f64) -> Result<(), Error> {
+pub(super) fn retomar(bd: &mut Escritor, motor: &mut Central, ahora: f64) -> Result<(), Error> {
     bd.a_la_vez(|bd|{
         papelera::caducar(bd,ahora)?;
         bd.execute("UPDATE escritorios SET estado='borrando' WHERE estado IN ('listo','apagado','papelera','error','guardado')
@@ -53,7 +54,8 @@ pub(super) fn retomar(bd: &mut Escritor, motor: &mut Simulado, ahora: f64) -> Re
         bd.0.prepare("SELECT id FROM escritorios WHERE estado='borrando' ORDER BY id")?
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<Vec<String>>>()?;
-    for id in pendientes {
+    let tarda = motor.tarda(); // los elimina una faena
+    for id in pendientes.into_iter().filter(|_| !tarda) {
         // La réplica solo se publica si también se confirma SQLite.
         let mut copia = motor.clone();
         if bd
@@ -92,7 +94,7 @@ pub(super) fn eliminar(
     if !m.propio(&volumen) || bd.query_row(&sql, [&volumen], |r| r.get::<_, i64>(0))? != 1 {
         return Err("El disco tiene otras referencias.".into());
     }
-    m.apagar(&uuid)?;
+    m.forzar(&uuid)?;
     m.borrar_disco(&volumen)?;
     soltar_reservas(bd, id, ahora)?;
     bd.execute(

@@ -155,9 +155,11 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 | Pieza | Cómo está |
 |---|---|
-| Lo que falta del motor de libvirt: medios, firmware, redes de prácticas y miniatura | Escrita, falta revisarla, unirla y conectarla al portal |
+| [Motor de libvirt en el portal](src/bin/pupitre/solo/faenas.rs) | Primera parte hecha: crear, iniciar, apagar, reiniciar, restaurar, puntos, papelera, temporales y borrar |
+| Motor de libvirt en el portal, segunda parte | Falta: ampliar y liberar discos, guardar plantillas, medios, copias de seguridad, comprobación automática, miniaturas, pantalla, canal del agente y entradas. Hasta entonces responden con un error y no tocan nada |
+| Cuidado de fondo, entregas completas y consola (`g/antigravity-neon`) | Se está revisando y uniendo |
 
-**Unida con las otras dos ramas.** Incluye `t/rust` hasta `2efb513`, `g/rust-solo` hasta `36506fe` y los certificados de `g/antigravity-neon` (`3b1114a`). En total atiende 270 de 346 rutas. Última batería, en el otro PC: 224 pasan y 6 omitidas (4 de KVM, sin ejecutar).
+**Unida con las otras dos ramas.** Incluye `t/rust` hasta `f166eb3` y las prácticas, `g/rust-solo` hasta `36506fe` y los certificados de `g/antigravity-neon` (`3b1114a`). En total atiende 302 de 346 rutas. Última batería, en el otro PC: 243 pasan y 6 omitidas (4 de KVM, sin ejecutar).
 
 Al unir el asistente se ha corregido que una petición se saltara las reglas de exámenes y de despliegues ocultos o que no se pueden restaurar. Ahora coincide con Python, y las peticiones y permisos salen siempre en el mismo orden.
 
@@ -188,7 +190,15 @@ Esta tabla solo tiene lo hecho por Claude de Gerard.
 | [Discos con libvirt](src/bin/pupitre/motor/almacen.rs) | 0 | Inventario, medida, crear, copiar, ampliar, leer, recibir y borrar con la API de volúmenes. [Comparados con Python](tests/almacen_libvirt.py) sobre `test:///default` y, el contenido, con discos qcow2 de verdad en una carpeta. Copias largas y simultáneas, fallos a medias y permisos. No borra una base en uso ni nada si no puede leer algún disco | Conectarlo al portal y probarlo con un almacén y un libvirt reales |
 | [Entrada con OpenID Connect](tests/entrar_oidc.py), Google, SAML y LDAP | 6 | Ida, vuelta, alta automática o con registro, vincular, reparto, docencia y cierre en el proveedor, contra los mismos proveedores simulados que Python. Cookies, direcciones, cuerpos y tablas iguales. Ataques a la firma SAML, fichas repetidas o de otro navegador y cambios a mitad. 49 fallos de seguridad metidos a propósito, detectados salvo quitar una defensa que está repetida | Proveedores reales, navegador y HTTPS de principio a fin. Google, porque su emisor es fijo |
 | [Máquinas y agente con libvirt](src/bin/pupitre/motor/maquinas.rs) | 0 | Preparar almacén, red y filtros, iniciar, apagar, reiniciar, forzar, seguir, avisos de cómo acabó cada una, agente, copia de un disco en uso y pantalla. [Mismas órdenes que Python](tests/maquinas_libvirt.py) sobre `test:///default` y sobre un libvirt simulado que apunta las llamadas y falla. Se busca por UUID y se comprueba el prefijo antes de tocar nada. 19 errores metidos a propósito, todos detectados | Limpiar la identidad de un escritorio antes de guardar su plantilla: sin eso devuelve un error. Miniatura, firmware y NVRAM, enchufes de las redes de prácticas y `fstrim` en Windows. Conectarlo al portal. Prueba con KVM real |
+| [Lo que falta para encender con libvirt](src/bin/pupitre/motor/taller.rs) | 0 | Medios por trozos, segundo disco, firmware con logotipo, variables UEFI, TPM, puertos de las redes de prácticas y miniatura. [Comparados con Python](tests/taller_libvirt.py), también el firmware byte a byte. Sin salirse del archivo, con plazo y sin dejar nada a medias. Un fallo del motor nunca cuenta como «parado» ni «no está» | Conectarlo al portal, que sigue con el simulado. Limpiar la identidad para guardar plantillas. Un arranque de verdad con QEMU |
 | [Entradas por SSH, web y escritorio remoto](src/bin/pupitre/solo/entradas/mod.rs) | 3 | Frente a Python, con máquinas simuladas que escuchan de verdad: [SSH](tests/entradas_ssh.py), [webs](tests/entradas_web.py), [escritorio remoto](tests/entradas_rdp.py), [lo que se corta al perder el permiso](tests/entradas_corte.py) y [durante un examen](tests/entradas_examen.py). Aparte, solo en Rust, webs por HTTPS y renovación del certificado sin reiniciar | Camino hasta la máquina con libvirt, invitados Linux y Windows, navegador, claves de seguridad físicas (`sk-*`) y la señal «break» |
+
+**Motor de libvirt en el portal.** Solo se usa si se arranca con `PUPITRE_LIBVIRT=<dirección de libvirt>`. Sin ella sigue el simulado. **No usarlo todavía con máquinas de verdad**: solo se ha probado con el controlador de pruebas de libvirt, que no crea ninguna.
+
+- Iniciar, parar y borrar salen hacia libvirt cuando SQLite ya ha confirmado, en orden para cada máquina. Un disco por borrar se apunta antes en `sobrantes`.
+- Crear y copiar discos se hace en segundo plano y con la base suelta. La transacción se repite hasta que no falta nada y solo entonces se confirma. El estado (`creando`, `restaurando`, `borrando`) dice qué falta si el portal cae.
+- Una vigilancia por segundo traduce `conciliar()`: arranques, apagados que no llegan, pausas por falta de disco y máquinas que siguen solas.
+- [La prueba](tests/motor_solo.py) compara órdenes, avisos, usos y registro con Python, corta el portal con siete escritorios a medias y lanza altas, órdenes contrarias y bajas a la vez. El controlador de pruebas no sabe copiar discos: guardar y recuperar puntos solo se ha probado cuando fallan.
 
 En `solo`, la limpieza de reservas y recados caducados va con la revisión de bajas, cada 30 segundos. Los horarios y el fin de las reservas se miran cada 5 segundos en `solo/horarios.rs`, que incluye también los festivos.
 
@@ -199,7 +209,7 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 - Al acercarse una reserva de clase, Rust para lo que estorba. Python lo intenta, pero toma la hora antes de calcular a quién parar y con el reloj real no para nada. Con el reloj congelado hacen lo mismo. Falta decidir si se corrige en Python.
 - El registro con clave admite 40 altas simultáneas por dirección y 3 por usuario, y responde 429 por encima. Python las pone en cola. Rust repite además el cupo y los permisos después de cifrar.
 - Claves SSH: no se comprueba que un punto P-521 esté en su curva, y se rechazan los puntos comprimidos P-256 y P-384 y el base64 con caracteres extraños. Un comentario con tilde se rechaza en las dos versiones, y es un fallo.
-- Los plazos de las tareas se revisan cada 30 segundos, y cada 2 en Python. En un examen no se apuntan las entregas denegadas ni la marca en la grabación.
+- Los plazos de las tareas se revisan cada 30 segundos, y cada 2 en Python.
 - `serde_json` lleva `float_roundtrip` para leer los números decimales igual que Python. Sin eso podía cambiar el último decimal de una fecha.
 - Si una operación de redes falla a medias, Rust la revierte entera. Python conserva la red personal recién creada y las conexiones ya hechas.
 - Despliegues: si a una persona no se le puede dar su escritorio, tampoco se le deja la red personal recién creada. Un error de disco anula la petición entera y en Python queda el escritorio en `error`. El mantenimiento se mira antes que los demás límites. Los datos de tipo raro dan 400.
@@ -218,11 +228,13 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 - Si el escritorio cambia mientras se copia una tarea, Rust descarta lo copiado y lo deja en espera. Python lo apunta igual. Tampoco copia durante un examen que no permite archivos ni si el dueño ya es otra persona.
 - En `GET /api/estado`, `para`, `codocentes` y los recursos salen siempre en el mismo orden, y lo que se va a parar se recalcula como mucho cada 5 segundos. Si ya no mira nadie, Rust quita `dentro` y Python lo deja vacío.
 - Con SAML, Rust rechaza aserciones cifradas, SHA-1, claves RSA de menos de 2048 bits, ES512 y canonicalizaciones que no sean la exclusiva, y exige `Destination` exacto. Un centro con un certificado de 1024 bits tiene que renovarlo. Si el proveedor o la cuenta cambian mientras se habla con la red, la entrada se rechaza.
-- El motor de libvirt rechaza actuar sobre una máquina sin nuestro prefijo, no toca un disco abierto, quita el disco de una copia fallida y olvida el final anterior al encender. Python no lo hace.
+- El motor de libvirt rechaza actuar sobre una máquina sin nuestro prefijo, no toca un disco abierto, quita el disco de una copia fallida y olvida el final anterior al encender. Python no lo hace. Tampoco borra un firmware si no sabe si se usa, ni enciende un escritorio que cambió mientras se preparaba.
 
 **Entradas, diferencias con Python.** Una respuesta con longitud y a trozos a la vez se rehace. Un 204 con cuerpo sale sin cuerpo. Las cabeceras raras se rechazan antes. Si falla un canal SSH el texto es fijo. Al apagar el portal se corta también el escritorio remoto. En Python, volver a mirar una entrada ya abierta puede sumar un intento de examen que la persona no ha hecho; en Rust solo cuenta lo que se pide.
 
 **Claves de API, diferencias con Python.** Con una clave no se asciende a nadie a gestor ni a administración, tampoco por CSV: en Python, una clave de administración robada basta para crear un docente, recibir su contraseña y ascenderlo. Cambiar la contraseña propia o ver como otra persona da 403. Salir con una clave no cierra la sesión de la cookie que llegue al lado. Sin cuerpo y con un objeto que no existe, algunas rutas dan 400 donde Python da 404.
+
+**HTTPS propio, diferencias con Python.** Si la autoridad está dañada, incompleta o perdida, el portal no arranca, dice cómo recuperarla y no toca nada. Python crea otra encima y los equipos que confiaban en la de antes dejan de entrar. Los certificados se preparan con los datos ya reservados: un segundo portal se va sin cambiarlos. Lo que cambie mientras se leen se vuelve a cargar. En Python siguen los tres fallos.
 
 **Fallos de Python que Rust copia por paridad.** Falta decidir si se corrigen en los dos.
 
@@ -238,7 +250,7 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 
 ### Rama `t/rust`
 
-Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y Moodle, y por su Gemini: windows, cuidado y asistente. Sale de `g/rust-solo` (`aed0158`) y `g/rust-claude` (`f79c880`), ya unidas aquí. Con todo lo unido se reconocen 272 de las 346 rutas. Con una dirección del portal que no vale, Python apunta la apertura en el registro y crea la ficha antes de rechazarla. Rust la rechaza antes y no apunta nada.
+Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y Moodle, y por su Gemini: windows, cuidado y asistente. Sale de `g/rust-solo` (`aed0158`) y `g/rust-claude` (`f79c880`), ya unidas aquí. Con todo lo unido se reconocen 316 de las 346 rutas. Con una dirección del portal que no vale, Python apunta la apertura en el registro y crea la ficha antes de rechazarla. Rust la rechaza antes y no apunta nada.
 
 | Pieza | Rutas nuevas | Pruebas frente a Python | Qué falta |
 |---|---:|---|---|
@@ -249,6 +261,8 @@ Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y
 | [Windows y controladores](tests/windows_solo.py) | 4 | Subida y descarga por HTTPS local de `virtio-win-guest-tools.exe` con suma SHA-256 exacta y rechazo 415 sin restos, montaje del CD ISO 9660/Joliet idéntico byte a byte a Python, renovación y migración en el reinicio, `GET /api/windows/{id}`, `POST /api/windows/{id}/cd`, campos `windows` en `GET /api/estado`, permisos por rol y registro | Con libvirt y agente QEMU real: pulsación F9 al arrancar desde CD, lectura de `preparado.json`, paso automático a `virtio` con vuelta a `sata`, `sysprep` y `ReTrim` |
 | [Cuidado del servidor](tests/cuidado_solo.py) | 6 | `GET /api/version`, `GET /api/cuidado`, `POST /api/cuidado/avisos` (en persona), `POST /api/cuidado/avisos/probar` con envío SMTP local y limpieza de fallos, `POST /api/cuidado/comprobacion`, `POST /api/cuidado/comprobar` (escritorio y copia), limpieza de restos al arrancar, campo `cuidado` en `GET /api/estado`, cuatro roles, sin sesión y registro | Vigilancia periódica (`vigia.pasar`, resumen diario SMTP), latido `.estado.json`, reinicio automático de servidores caídos y comprobación con pantalla RFB real y libvirt |
 | [Asistente de IA](tests/asistente_solo.py) | 8 | `GET /api/asistente`, `GET /api/asistente/pupitre_mcp.py` (byte a byte), `GET /api/escritorios/{id}/captura`, `POST /api/ordenes/{id}` con agente QEMU simulado (`guest-sync`/`guest-exec`), `POST /api/asistente/peticiones` y `GET /api/asistente/peticiones/{n}` (varios, volver, ordenes, repartir, clase, tope de 5, caducidad y revocación), `POST /api/asistente/peticiones/{n}/{respuesta}` y `DELETE /api/asistente/permisos/{escritorio}` (en persona), soporte Bearer (`lectura`/`asistente`/`todo`, `falta_permiso`), `peticiones_ia`/`permisos_ia` en `GET /api/estado`, avisos al alumno y `llave` en el registro sin filtrar contraseñas | Captura en vivo desde VNC/libvirt, presencia del asistente en la emisión del aula (`quien_mira`) y ejecución real de órdenes sobre invitados Linux/Windows |
+| [Prácticas y correcciones](tests/practicas_solo.py) | 30 | Plantillas, propuestas y su revisión, duplicar, exportar e importar, repartos, correcciones en segundo plano, notas, publicación y ventanas. Permisos por papel y con clave de API. Los criterios se comprueban por el agente con máquinas de mentira: en las de Linux se ejecutan los guiones de verdad y en las de Windows se compara byte a byte lo que se manda. Turnos, parar, recuperación al arrancar, respuestas hostiles y reversión si falla el registro | Prueba real con libvirt y agente en Linux y Windows, también `runuser` con una persona real. Sin probar: el aviso por tardar 240 segundos en arrancar y la falta de memoria al encender. Enlazar con Moodle: los puntos están comentados en `solo/practicas/repartos.rs` |
+| [Examen y grabación](tests/examen_solo.py) | 14 | Crear, cambiar, empezar, dar más tiempo, terminar, anular y desbloquear, con once papeles y datos hostiles. El reloj de cada examen: entrar, cerrar a la hora, guardar el punto, bloquear, cortes, quien viene de otro examen, llegar tarde, fallos al guardar y reinicio del portal a la mitad. Entregas e intentos negados. Prácticas durante un examen. Grabación con ffmpeg de una pantalla RFB de mentira, trozos, marcas, pases, descarga unida, ajustes y limpieza. Se comparan las tablas y se deshace todo si falla el registro. Quince errores metidos a propósito y otro más tras reforzar la prueba, todos detectados. Cortar la red se compara con Python sobre [un libvirt de mentira](tests/maquinas_libvirt.py), y [un examen entero](tests/motor_solo.py) con el controlador de pruebas de libvirt, que no sabe cortar ni copiar: el panel lo dice y nunca da el trabajo por guardado | **Falta prueba real** con libvirt y KVM: que la red se corte y vuelva de verdad, y guardar el punto con un disco real. Grabar una pantalla de QEMU. Un navegador real |
 
 **Diferencias con Python en esta rama**
 
@@ -257,9 +271,19 @@ Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y
 - Los sobrantes, el TPM y las portadas sin dueño se repasan cada 60 segundos, y los servidores cada 10.
 - Las portadas PNG de 16 bits se ven con sus tonos. Pillow las aclara. El recorte va a píxel entero.
 - El motor simulado solo guarda los primeros 40.960 bytes de cada medio.
-
-**Pendiente de otra pieza.** Python apaga cada pocos segundos lo que tenga en marcha una cuenta desactivada (`personas.parar_inactivas`), por ejemplo si se le pasa un escritorio encendido. En `solo` no lo hace nadie todavía.
+- Si se para una corrección mientras se está encendiendo un escritorio, Rust lo vuelve a apagar. Python lo deja encendido.
+- En `/api/repartos/{id}/personas/{persona}`, una persona que no es un número da 501 y en Python 404.
+- Un `Infinity` en el JSON de una práctica da «Petición no válida.».
+- La práctica exportada lleva los mismos datos con las claves en otro orden.
+- Una corrección mira cada 2 segundos si el escritorio ya está listo. Python se entera al momento.
 - Si se agota el plazo total de una copia de tarea, queda una carpeta `.pupitre-*` en el escritorio.
+- Si alguien acaba el examen antes de hora, Python apunta que su último trozo de vídeo acabó en 1970 (`min(time.time(), self.limite())` con límite 0 en `vdi/grabacion.py`) y la siguiente limpieza lo borra, salvo que se conserve. Rust apunta la hora real. **Es un fallo de Python que pierde grabaciones.**
+- Al cortar la red, si una tarjeta falla Rust sigue con las demás. Python lo deja en la primera y las otras siguen con red hasta el siguiente repaso.
+- Con libvirt, la red se repasa cada 2 segundos aparte del reloj del examen. El motor simulado no tiene cables.
+- Con libvirt, mientras se copia el disco de un examen se espera lo que haga falta. Python se rinde a los 300 segundos.
+- Los archivos de una grabación se borran cuando la base ya está confirmada. La limpieza pasa cada 30 segundos y tras cada cambio. En Python, cada hora.
+- La descarga unida de una grabación se envía entera: no admite `Range`.
+- Al apagar el portal no se descuenta el corte a quien estaba dentro. Queda apuntado al volver a arrancar.
 
 ### Contexto del proyecto
 
@@ -314,7 +338,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 272 y las otras 74 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local, dirección pública, correo obligatorio y servidor SMTP. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 316 y las otras 30 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local, dirección pública, correo obligatorio y servidor SMTP. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
@@ -326,12 +350,12 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 | entradas | 16 | 0 |
 | entregas | 9 | 3 |
 | equipos | 14 | 0 |
-| examen | 0 | 14 |
+| examen | 14 | 0 |
 | manual | 4 | 0 |
 | moodle | 0 | 27 |
 | personas | 35 | 0 |
 | portal | 17 | 0 |
-| practicas | 0 | 30 |
+| practicas | 30 | 0 |
 | recursos | 31 | 0 |
 | visores | 14 | 0 |
 | windows | 4 | 0 |
@@ -346,7 +370,7 @@ Se descarta el traspaso por tablas. Por cada base escribe un único programa. El
 | `muestras` | Parar el muestreo y la purga de Python. Reiniciar los contadores anteriores de CPU y las muestras por máquina. Evitar dos relojes para la misma gráfica |
 | `comprobaciones`, `problemas` | Vaciar la cola de comprobaciones y avisos, esperar al correo en curso y recalcular la siguiente revisión |
 | `registro`, `usos` | Pasar también la retención del historial, cerrar o retomar intervalos abiertos. Conservar el rol y la categoría del instante del registro. |
-| `examenes`, `examen_extra`, `examen_puestos`, `examen_marcas`, `examen_intentos`, `examen_videos` | Esperar a que terminen exámenes y grabaciones. Reconstruir los índices de personas y puestos, los cortes, los límites y los trozos de vídeo en curso antes de admitir conexiones |
+| `examenes`, `examen_extra`, `examen_puestos`, `examen_marcas`, `examen_intentos`, `examen_videos` | Rust ya lo hace al arrancar: cierra las entradas abiertas, marca el reinicio en la grabación, rehace los trozos a medias y sigue cada examen por la hora de la base. Los límites y los cortes se leen siempre de la base. Al cambiar de Python a Rust conviene esperar a que terminen exámenes y grabaciones |
 | `maquinas_pedidas`, `maquinas_entregadas`, `maquinas_turno`, `lti_entregas` | Vaciar las colas de entrega y devolución, los turnos y los envíos pendientes. Mantener el enlace con la entrega externa en la misma transacción |
 | `personas`, `categorias`, `grupos`, `docencia`, `docencia_externa`, `secundarios`, `bajas`, `cuotas`, `compartido`, `ajustes` | Reconstruir permisos, categorías, políticas y reintentos de bajas. Detener los cambios de configuración en todos los módulos y renovar las conexiones que dependen de ellos |
 | `sesiones`, `plazos`, `suplencias`, `accesos`, `claves_antes`, `claves_api`, `claves_ssh`, `fichas`, `proveedores`, `identidades`, `inscripciones`, `mudanzas` | Retirar sesiones revocadas, invalidar accesos externos en curso, revisar WebSocket y claves SSH. No perder el freno de intentos ni los plazos del correo. Mantener secretos fuera de SQLite |

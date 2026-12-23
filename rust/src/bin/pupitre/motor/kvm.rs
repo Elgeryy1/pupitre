@@ -1,16 +1,19 @@
 //! Discos y máquinas juntos: el trait `Motor` sobre libvirt. Aún no está conectado al portal.
+//! Casi todo puede tardar: hay que llamarlo sin tener cogida la base ni el estado del portal.
 use super::{
     Error,
-    almacen::{self, Almacen, cerrar, sin_carpeta},
+    almacen::{self, Almacen, cerrar, es_medio, sin_carpeta},
     maquinas::{Maquinas, Res, aparatos, dato},
+    taller::{ConBase, Taller},
 };
 use crate::{
     solo::{
         invitado::Falla,
-        motor::{Contenido, Disco, Medida, Motor, propio},
+        motor::{Contenido, Disco, Medida, Motor, de_fabrica, propio},
     },
     xml::redes::Configuracion,
 };
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -27,20 +30,69 @@ pub type Definir = Arc<dyn Fn(&str) -> Res<String> + Send + Sync>;
 pub struct Kvm {
     m: Maquinas,
     a: Almacen,
+    pub(super) taller: Taller,
     definir: Definir,
-    /// Lo último que se supo. Que libvirt no conteste no significa que se haya parado todo.
-    vivos: Arc<Mutex<BTreeSet<String>>>,
+    /// La carpeta del controlador de pruebas de libvirt no existe: no se puede medir.
+    de_mentira: bool,
 }
 impl Kvm {
-    /// Falla si no se puede saber qué hay en marcha.
-    pub fn nuevo(m: Maquinas, a: Almacen, definir: Definir) -> Res<Self> {
-        let vivos = Arc::new(Mutex::new(m.en_marcha()?));
+    /// El de un portal. `uri` nunca se deduce: la da quien lo arranca.
+    pub fn abrir(uri: &str, pozo: &str, carpeta: &str, base: ConBase) -> Res<Self> {
+        let red = Configuracion::leer()?;
+        let a = Almacen::nuevo(uri, pozo, &red.prefijo);
+        let taller = Taller::nuevo(Maquinas::nuevas(uri, pozo, carpeta, red), a);
+        let mut definir = taller.clone().definir(base);
+        // El controlador de pruebas de libvirt solo admite máquinas suyas.
+        let de_mentira = cfg!(debug_assertions) && uri.starts_with("test:");
+        if de_mentira {
+            let real = definir;
+            definir = Arc::new(move |uuid| {
+                let mut x = Element::parse(real(uuid)?.as_bytes())?;
+                x.attributes.insert("type".into(), "test".into());
+                let mut b = vec![];
+                x.write(&mut b)?;
+                Ok(String::from_utf8(b)?)
+            });
+        }
         Ok(Self {
+            de_mentira,
+            ..Self::nuevo(taller, definir)
+        })
+    }
+    /// Lo que hay que dejar hecho antes de atender a nadie.
+    pub fn preparar(&self) -> Res<()> {
+        self.m.preparar()?;
+        if let Err(e) = self.taller.renovar_firmware() {
+            eprintln!("No se han podido renovar los firmwares con logotipo: {e}");
+        }
+        Ok(())
+    }
+    pub fn congeladas(&self) -> Res<BTreeSet<String>> {
+        self.m.congeladas()
+    }
+    pub fn seguir(&self, uuid: &str) -> Res<()> {
+        self.m.seguir(uuid)
+    }
+    pub fn listo(&self, uuid: &str, windows: bool) -> bool {
+        if windows {
+            self.m.listo_windows(uuid)
+        } else {
+            self.m.listo(uuid)
+        }
+    }
+    /// `None` si no está. Falla si no se puede saber.
+    pub fn disco(&self, nombre: &str) -> Res<Option<Disco>> {
+        Ok(self.inventario()?.remove(nombre))
+    }
+    pub fn nuevo(taller: Taller, definir: Definir) -> Self {
+        let (m, a) = (taller.m.clone(), taller.a.clone());
+        Self {
             m,
             a,
+            taller,
             definir,
-            vivos,
-        })
+            de_mentira: false,
+        }
     }
     /// Con el disco abierto por una máquina, tocarlo lo estropearía. Libvirt no lo comprueba.
     fn parado(&self, disco: &str) -> Res<()> {
@@ -55,6 +107,14 @@ impl Kvm {
         }
         Ok(())
     }
+    /// Un ISO o un disquete nuestro. Un disco no se escribe por trozos.
+    fn medio(&self, nombre: &str) -> Res<()> {
+        self.nuestro(nombre)?;
+        if !es_medio(nombre) {
+            return Err("Ese volumen no es un medio.".into());
+        }
+        Ok(())
+    }
 }
 impl Motor for Kvm {
     fn inventario(&self) -> Res<BTreeMap<String, Disco>> {
@@ -62,6 +122,9 @@ impl Motor for Kvm {
         self.a.inventario(&usados)
     }
     fn espacio(&self) -> Res<(i64, i64)> {
+        if self.de_mentira {
+            return Ok((100 << 30, 50 << 30));
+        }
         self.a.espacio()
     }
     fn medida(&self, nombre: &str) -> Res<Medida> {
@@ -72,8 +135,8 @@ impl Motor for Kvm {
         self.parado(nombre)?;
         self.a.ampliar(nombre, gib)
     }
-    fn liberar(&mut self, uuid: &str) -> Res<bool> {
-        self.m.vaciar_huecos(uuid)
+    fn liberar(&mut self, uuid: &str, windows: bool) -> Res<bool> {
+        self.m.vaciar_huecos(uuid, windows)
     }
     fn prefijo(&self) -> &str {
         self.m.prefijo()
@@ -99,8 +162,8 @@ impl Motor for Kvm {
     fn propio(&self, nombre: &str) -> bool {
         propio(self.m.prefijo(), nombre)
     }
-    fn existe_disco(&self, nombre: &str) -> bool {
-        self.a.existe_disco(nombre).unwrap_or(false)
+    fn existe_disco(&self, nombre: &str) -> Res<bool> {
+        self.a.existe_disco(nombre)
     }
     fn disco_desde(&mut self, base: &str, nuevo: &str) -> Res<()> {
         self.nuestro(nuevo)?;
@@ -110,6 +173,26 @@ impl Motor for Kvm {
         self.nuestro(nombre)?;
         self.parado(nombre)?;
         self.a.borrar_disco(nombre, false)
+    }
+    fn borrar_base(&mut self, nombre: &str) -> Res<()> {
+        if !de_fabrica(nombre) {
+            return Err("Volumen ajeno.".into());
+        }
+        self.parado(nombre)?;
+        self.a.borrar_disco(nombre, true)
+    }
+    /// Lo podrán abrir varias máquinas a la vez.
+    fn crudo(&mut self, nombre: &str, tam: i64) -> Res<()> {
+        self.medio(nombre)?;
+        self.a.crudo(nombre, tam, true)
+    }
+    fn escribir(&mut self, nombre: &str, desde: i64, dato: &[u8]) -> Res<()> {
+        self.medio(nombre)?;
+        self.a.escribir(nombre, desde, dato)
+    }
+    fn leer(&self, nombre: &str, desde: i64, largo: i64) -> Res<Vec<u8>> {
+        self.medio(nombre)?;
+        self.a.leer(nombre, desde, largo)
     }
     fn encender(&mut self, uuid: &str, volumen: &str) -> Res<()> {
         self.m.encender(uuid, &|| {
@@ -136,14 +219,14 @@ impl Motor for Kvm {
             self.m.reiniciar(uuid)
         }
     }
-    fn en_marcha(&self) -> BTreeSet<String> {
-        let ahora = self.m.en_marcha();
-        let mut vivos = cerrar(&self.vivos);
-        match ahora {
-            Ok(v) => *vivos = v,
-            Err(e) => eprintln!("No se sabe qué hay en marcha: {e}"),
-        }
-        vivos.clone()
+    fn desenchufar(&mut self, uuid: &str, fuera: &[&str]) -> Res<()> {
+        self.m.desenchufar(uuid, fuera)
+    }
+    fn en_marcha(&self) -> Res<BTreeSet<String>> {
+        self.m.en_marcha()
+    }
+    fn miniatura(&self, uuid: &str) -> Res<Option<Vec<u8>>> {
+        self.m.miniatura(uuid, 560)
     }
     fn olvidar_tpm(&mut self, uuid: &str) -> Res<()> {
         self.m.olvidar_tpm(uuid)
@@ -182,6 +265,17 @@ pub(super) fn de_lista(l: &Definiciones) -> Definir {
         Ok(uno)
     })
 }
+/// Como el portal: una transacción cada vez, con la base cogida solo mientras tanto.
+pub(super) fn de_archivo(ruta: &str) -> Res<ConBase> {
+    let modo = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let bd = Mutex::new(Connection::open_with_flags(ruta, modo)?);
+    Ok(Arc::new(move |hacer| {
+        let mut bd = cerrar(&bd);
+        let t = bd.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        hacer(&t)?;
+        Ok(t.commit()?)
+    }))
+}
 /// Una orden, en JSON: `["forzar","uuid"]`. Solo sirve para comparar con Python.
 pub(super) fn ordenar(k: &mut Kvm, defs: &Definiciones, o: &[Value]) -> Res<Value> {
     let t = |i: usize| o.get(i).and_then(Value::as_str).ok_or("Falta un texto.");
@@ -198,9 +292,9 @@ pub(super) fn ordenar(k: &mut Kvm, defs: &Definiciones, o: &[Value]) -> Res<Valu
         "forzar" => nada(k.forzar(t(1)?)?),
         "reiniciar" => nada(k.reiniciar(t(1)?, false)?),
         "reset" => nada(k.reiniciar(t(1)?, true)?),
+        "desenchufar" => nada(k.desenchufar(t(1)?, &textos(2).collect::<Vec<_>>())?),
         "seguir" => nada(k.m.seguir(t(1)?)?),
-        "en_marcha" => json!(k.m.en_marcha()?),
-        "vivos" => json!(k.en_marcha()),
+        "en_marcha" => json!(k.en_marcha()?),
         "congeladas" => json!(k.m.congeladas()?),
         "discos_en_marcha" => {
             let l = k.m.discos_en_marcha()?.into_iter();
@@ -232,7 +326,22 @@ pub(super) fn ordenar(k: &mut Kvm, defs: &Definiciones, o: &[Value]) -> Res<Valu
         }
         "listo" => k.m.listo(t(1)?).into(),
         "sin_identidad" => nada(k.sin_identidad(t(1)?, false)?),
-        "vaciar_huecos" => k.liberar(t(1)?)?.into(),
+        "vaciar_huecos" => k.liberar(t(1)?, false)?.into(),
+        "vaciar_windows" => k.liberar(t(1)?, true)?.into(),
+        // Con un archivo, deja allí la imagen.
+        "miniatura" => match k.miniatura(t(1)?)? {
+            None => Value::Null,
+            Some(foto) => {
+                if let Ok(f) = t(2) {
+                    std::fs::write(f, &foto)?;
+                }
+                true.into()
+            }
+        },
+        // Lo que se haría al encenderlo, sin llegar a encenderlo.
+        "definir" => json!((k.definir)(t(1)?)?),
+        "firmware" => json!(k.taller.firmware(t(1)?)),
+        "renovar_firmware" => nada(k.taller.renovar_firmware()?),
         "pantalla" => json!(k.m.pantalla(t(1)?)?.is_some()),
         "canal" => {
             let hasta = Instant::now() + Duration::from_secs(n(3).unwrap_or(15));
@@ -272,18 +381,30 @@ pub(super) fn ordenar(k: &mut Kvm, defs: &Definiciones, o: &[Value]) -> Res<Valu
             "copiar_capa" => nada(k.copiar_capa(t(2)?, t(3)?)?),
             "disco_desde" => nada(k.disco_desde(t(2)?, t(3)?)?),
             "disco_vacio" => nada(k.disco_vacio(t(2)?, 1)?),
+            "borrar_base" => nada(k.borrar_base(t(2)?)?),
+            "existe" => k.existe_disco(t(2)?)?.into(),
+            "crudo" => nada(k.crudo(t(2)?, 9)?),
+            "escribir" => nada(k.escribir(t(2)?, 0, b"medio")?),
+            "leer" => json!(k.leer(t(2)?, 0, 9)?),
             _ => return Err("Orden no válida.".into()),
         },
         _ => almacen::ordenar(&k.a, o)?,
     })
 }
-/// `pupitre motor maquinas`: una orden por línea, siempre sobre `test:///default`.
-pub fn diagnostico() -> Result<(), Error> {
+/// `pupitre motor maquinas`: una orden por línea, siempre sobre `test:///default`. Con una base de datos, las definiciones
+/// salen de ella y no de la orden.
+pub fn diagnostico(args: &[String]) -> Result<(), Error> {
     let red = Configuracion::leer()?;
     let a = Almacen::nuevo(super::URI, "default-pool", &red.prefijo);
     let m = Maquinas::nuevas(super::URI, "default-pool", "/default-pool", red);
     let defs = Definiciones::default();
-    let mut k = Kvm::nuevo(m, a, de_lista(&defs))?;
+    let taller = Taller::nuevo(m, a);
+    let definir = match args {
+        [] => de_lista(&defs),
+        [ruta] => taller.clone().definir(de_archivo(ruta)?),
+        _ => return Err("Uso: pupitre motor maquinas [portal.db]".into()),
+    };
+    let mut k = Kvm::nuevo(taller, definir);
     for linea in io::stdin().lock().lines() {
         let o: Vec<Value> = serde_json::from_str(&linea?)?;
         let r = almacen::responder(ordenar(&mut k, &defs, &o));
