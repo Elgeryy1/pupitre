@@ -148,6 +148,10 @@ def puerto_de(pid):
     l=[x.split() for x in Path("/proc/net/udp").read_text().splitlines()[1:]]
     return next(int(x[1].split(":")[1],16) for x in l if f"socket:[{x[9]}]" in suyos)
 
+def apuntadas(donde):
+    """Líneas completas: la última puede estar escribiéndose."""
+    return (donde/"apuntes").read_text().split("\n")[:-1]
+
 async def hasta(cosa,plazo,que):
     fin=time.monotonic()+plazo
     while not (r:=cosa()):
@@ -178,7 +182,7 @@ async def paridad(cliente):
     motor=Motor()
     async with portales(inicio,motor) as (a,original,datos,sesiones), carpeta(ESPIA) as donde:
         redes=MODULOS[id(motor)].redes
-        lineas=lambda: (donde/"apuntes").read_text().splitlines()
+        lineas=lambda: apuntadas(donde)
         ultima=lambda: next((l for l in reversed(lineas()) if "redes" in l),None)
         async with portal(donde,datos) as p:
             async def misma(que=""):
@@ -289,8 +293,8 @@ async def reservado_de_verdad(cliente):
             for _ in range(5):
                 for i in ("f","h"):
                     await p.pedir(cliente,sesiones["admin"],"POST",f"escritorios/{i}/encender",{})
-                await hasta(lambda: len(json.loads((donde/"apuntes").read_text().splitlines()[-1])["tarjetas"])==3,5,"faltan")
-                l={x["mac"]:x["puerto"] for x in json.loads((donde/"apuntes").read_text().splitlines()[-1])["tarjetas"] if x["red"]==1}
+                await hasta(lambda: len(json.loads(apuntadas(donde)[-1])["tarjetas"])==3,5,"faltan")
+                l={x["mac"]:x["puerto"] for x in json.loads(apuntadas(donde)[-1])["tarjetas"] if x["red"]==1}
                 s={}
                 try:
                     for mac,puerto in l.items():
@@ -397,6 +401,7 @@ async def trafico(cliente):
             await pasan(fijo,3)
             # Se corta el cable sin parar la máquina
             await admin("POST","redes/1/conectar",dict(escritorios=["i"],quitar=True))
+            await asyncio.sleep(.3)    # el conmutador lo recibe justo después de la respuesta
             recoger(s["i"])
             await pasan(fijo)
             assert not recoger(s["i"])
@@ -480,7 +485,7 @@ async def fallos(cliente):
             await p.pedir(cliente,sesiones["admin"],"POST","escritorios/e/encender",{},500)
             await p.pedir(cliente,sesiones["admin"],"POST","redes/1",dict(dhcp=False),500)
         assert not leer(datos,"SELECT * FROM enchufes")
-        assert {l for l in (donde/"apuntes").read_text().splitlines()}=={'{"redes":[],"tarjetas":[]}'}
+        assert {l for l in apuntadas(donde)}=={'{"redes":[],"tarjetas":[]}'}
 
 
 async def sin_puertos(cliente):
