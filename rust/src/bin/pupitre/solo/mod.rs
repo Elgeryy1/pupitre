@@ -19,6 +19,7 @@ mod alta_plantilla;
 mod api_lectura;
 mod atribuir_externo;
 mod aula;
+mod autocomprobacion;
 mod avisos;
 mod baja_proveedor;
 mod bajas;

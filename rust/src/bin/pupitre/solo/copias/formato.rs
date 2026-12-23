@@ -138,11 +138,11 @@ pub(crate) fn firma(m: &Value) -> String {
 }
 
 // Archivos comprimidos
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Archivo {
     pub(crate) archivo: String,
-    pub(super) bytes: u64,
-    pub(super) sha256: String,
+    pub(crate) bytes: u64,
+    pub(crate) sha256: String,
     pub(crate) largo: u64,
     pub(crate) sha256_dentro: String,
 }
@@ -277,16 +277,16 @@ pub(super) fn sano(carpeta: &Path, ficha: &Archivo, marcha: &Marcha<'_>) -> Res<
 }
 
 // Manifiesto
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Disco {
     pub(crate) volumen: String,
     pub(crate) nombre: String,
-    pub(super) como: String,
+    pub(crate) como: String,
     pub(crate) capacidad: i64,
     pub(crate) base: Option<String>,
-    pub(super) sello: Option<String>,
+    pub(crate) sello: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) congelado: Option<bool>,
+    pub(crate) congelado: Option<bool>,
     #[serde(flatten)]
     pub(crate) archivo: Archivo,
 }
