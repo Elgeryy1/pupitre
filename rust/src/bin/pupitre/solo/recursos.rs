@@ -195,7 +195,7 @@ pub(super) fn buscar(bd: &Connection, id: &str, persona: Option<&Persona>) -> Re
 }
 
 /// Hay un nodo 3D que se puede compartir. Las NVIDIA no sirven para esto.
-fn grafica() -> bool {
+pub(super) fn grafica() -> bool {
     use std::os::unix::ffi::OsStrExt;
     if let Some(fijo) = std::env::var_os("VDI_GRAFICA") {
         return fijo.as_bytes().starts_with(b"/dev/dri/renderD") && Path::new(&fijo).exists();

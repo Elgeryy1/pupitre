@@ -684,6 +684,18 @@ fn borrar(c: &mut Contexto<'_>) -> Res<Cambio> {
     Ok(Cambio::bien(&format!("Elimina la red «{}»", r.nombre)))
 }
 
+/// Las redes de quien ya no está, con sus tarjetas.
+pub(super) fn limpiar(bd: &Connection) -> Result<(), Error> {
+    let l = bd
+        .prepare("SELECT id FROM redes WHERE NOT EXISTS(SELECT 1 FROM personas p WHERE p.id=redes.dueno)")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<i64>>>()?;
+    for id in l {
+        despedir::quitar_red(bd, id)?;
+    }
+    Ok(())
+}
+
 fn compartir(c: &mut Contexto<'_>) -> Res<Cambio> {
     let r = suya(c)?;
     if r.personal {

@@ -152,3 +152,8 @@ fn manual_y_bienvenida() -> std::io::Result<()> {
 fn versiones_y_espacio() -> std::io::Result<()> {
     probar("tests/plantillas_solo.py")
 }
+
+#[test]
+fn estado_del_servidor() -> std::io::Result<()> {
+    probar("tests/servidor_solo.py")
+}

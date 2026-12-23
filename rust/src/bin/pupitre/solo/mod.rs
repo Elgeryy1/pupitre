@@ -44,6 +44,7 @@ mod recursos;
 mod redes;
 mod reservas;
 mod retirar_categoria;
+mod servidor;
 mod suplencias;
 mod tareas;
 mod temporales;
@@ -145,6 +146,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| aula::ruta(metodo, camino))
         .or_else(|| tareas::ruta(metodo, camino))
         .or_else(|| despliegues::ruta(metodo, camino))
+        .or_else(|| servidor::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -316,9 +318,11 @@ impl PortalSolo {
                 "practica_alumnos",
                 "maquinas_entregadas",
                 "lti_entregas",
+                "muestras",
             ],
             true,
         )?;
+        servidor::medir(true)?; // el uso del procesador sale de comparar con la lectura anterior
         let mut motor = Simulado::desde_base(&bd.0)?;
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;

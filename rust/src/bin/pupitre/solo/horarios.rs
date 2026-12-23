@@ -208,6 +208,7 @@ fn turno(estado: &mut Estado) -> Result<(), Error> {
 }
 
 pub(super) fn limpiar(bd: &Connection, ahora: f64) -> Result<(), Error> {
+    redes::limpiar(bd)?;
     recursos::limpiar(bd, ahora)?;
     aula::limpiar(bd, ahora)?;
     tareas::revisar(bd, ahora)?;
@@ -223,7 +224,13 @@ impl PortalSolo {
             loop {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 let Some(p) = portal.upgrade() else { break };
-                let hecho = tokio::task::spawn_blocking(move || turno(&mut *p.estado()?)).await;
+                let hecho = tokio::task::spawn_blocking(move || {
+                    let mut estado = p.estado()?;
+                    let hecho = turno(&mut estado);
+                    servidor::pasar(&mut estado.bd);
+                    hecho
+                })
+                .await;
                 if !matches!(hecho, Ok(Ok(()))) {
                     eprintln!("No se han podido revisar los horarios y las reservas.");
                 }
