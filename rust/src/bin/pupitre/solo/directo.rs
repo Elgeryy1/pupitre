@@ -17,8 +17,8 @@ mod programas;
 pub use programas::Pasos;
 #[cfg(test)]
 mod pruebas;
-pub(super) use canales::directo;
 use canales::hora;
+pub(super) use canales::{directo, mirando};
 use consolas::Abiertas;
 pub(super) use consolas::Sitio;
 pub(super) use enchufe::{aceptar, clave};
@@ -85,6 +85,7 @@ pub struct Aula {
     pulso: Arc<watch::Sender<()>>,
     pub(super) intentos: examen::Intentos,
     pub(super) puertas: Arc<visores::Puertas>,
+    pub(super) permitidos: asistente::Permitidos,
 }
 impl Default for Aula {
     fn default() -> Self {
@@ -98,6 +99,7 @@ impl Default for Aula {
             pulso: Arc::new(watch::channel(()).0),
             intentos: Default::default(),
             puertas: Default::default(),
+            permitidos: Default::default(),
         }
     }
 }

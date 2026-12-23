@@ -350,9 +350,10 @@ impl PortalSolo {
     fn en_persona(
         &self,
         q: &Quien,
+        personal: bool,
         f: impl FnOnce(&mut Contexto<'_>) -> Res<Cambio>,
     ) -> Result<Respuesta, Error> {
-        let rol = (Rol::Alumno, true);
+        let rol = (Rol::Alumno, personal);
         self.estado()?
             .operar(self, q, rol, Some(json!({})), &[], |c| resolver(f(c)))
     }
@@ -361,13 +362,14 @@ impl PortalSolo {
     pub(in crate::solo) fn archivo_visor(
         self: &Arc<Self>,
         q: &Quien,
+        personal: bool,
         visor: &'static str,
         host: Option<&str>,
     ) -> Result<Respuesta, Error> {
         let rdp = visor == "rdp";
         let id = q.camino().get(1).copied().unwrap_or("").to_owned();
         let mut datos = None;
-        let r = self.en_persona(q, |c| {
+        let r = self.en_persona(q, personal, |c| {
             exigir(c, &id, visor)?;
             datos = Some(maquina(c, &id)?);
             Ok(Cambio::json(StatusCode::OK, json!({}), None))
@@ -394,7 +396,7 @@ impl PortalSolo {
             ));
         };
         let ficha = base16ct::lower::encode_string(&rand::random::<[u8; 24]>());
-        let r = self.en_persona(q, |c| {
+        let r = self.en_persona(q, personal, |c| {
             let e = exigir(c, &id, visor)?;
             if !self.pasos.hay_sitio()? {
                 return Err(Fallo::Aviso(

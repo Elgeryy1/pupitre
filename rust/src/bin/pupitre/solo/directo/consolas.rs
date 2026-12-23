@@ -185,8 +185,9 @@ pub(super) fn apuntar(
         visores::sin_cuenta(bd, c.ahora, que)?;
     } else if !propia {
         bd.execute(
-            "INSERT INTO registro(cuando,quien,que,persona,rol,categoria) SELECT ?,p.usuario,?,p.id,p.rol,p.categoria
-            FROM personas q LEFT JOIN suplencias s ON s.huella=? JOIN personas p ON p.id=coalesce(s.admin,q.id) WHERE q.id=?",
+            "INSERT INTO registro(cuando,quien,que,persona,rol,categoria,llave) SELECT ?1,p.usuario,?2,p.id,p.rol,p.categoria,
+            (SELECT nombre||' (…'||final||')' FROM claves_api WHERE huella=substr(?3,5))
+            FROM personas q LEFT JOIN suplencias s ON s.huella=?3 JOIN personas p ON p.id=coalesce(s.admin,q.id) WHERE q.id=?4",
             params![c.ahora, que, c.huella, yo],
         )?;
     }

@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 import json
 import os
+import random
 import re
 import socket
 import struct
@@ -13,6 +14,7 @@ import time
 
 import aiohttp
 import solo_base
+from api_claves import clave, poner
 from aula_solo import examen
 from directo_solo import GRUPO, TODOS, ConPantalla, espera, gente
 from pantalla_solo import IDS, TABLAS, Cruda, Todo, abiertas
@@ -26,14 +28,20 @@ RESPONDE=struct.pack(">BBHBBHHB",3,0,19,14,0xD0,0,0x1234,0)+struct.pack("<BBHI",
 REGISTRO="SELECT quien,que,persona,rol,categoria FROM registro ORDER BY rowid"
 RUST={}         # los puertos y las prisas de cada portal en Rust, por su carpeta
 prisa=ContextVar("prisa",default=None)
+puertos=ContextVar("puertos")      # los de Python: cada prueba, los suyos
 MODULOS={}
 
 
 def libres():
-    l=[socket.create_server(("127.0.0.1",0)) for _ in "sr"]
-    res=[s.getsockname()[1] for s in l]
-    for s in l:
-        s.close()
+    """Por debajo de los que el sistema reparte a las conexiones: si no, otra prueba podría cogerlos antes."""
+    res=[]
+    while len(res)<2:
+        n=random.randrange(12000,32000)
+        try:
+            socket.create_server(("127.0.0.1",n)).close()
+        except OSError:
+            continue
+        res.append(n)
     return dict(zip(("VDI_PUERTO_SPICE","VDI_PUERTO_RDP"),map(str,res)))
 
 
@@ -50,6 +58,7 @@ solo_base.arrancar=con_puertos
 
 de_fabrica=visores.Modulo.__init__
 def apuntado(self,portal):
+    os.environ.update(puertos.get())
     de_fabrica(self,portal)
     MODULOS[id(portal.a)]=self
 visores.Modulo.__init__=apuntado
@@ -123,6 +132,9 @@ class Conexion:
 class Qemu:
     """El lado SPICE de una máquina: saluda y guarda lo que le llega por cada canal."""
     def __init__(self): self.l=[]
+    def saludan(self):
+        """Al descargar el archivo se prueba la pantalla sin llegar a saludar: esas no cuentan."""
+        return [c for c in self.l if c.tipo is not None]
     async def atender(self,lee,escribe):
         c=Conexion(escribe)
         self.l.append(c)
@@ -267,13 +279,13 @@ class Programas(Todo):
 
     async def canal(self,fichas,tipo,i="e",mini=True,vale=True):
         """Un canal SPICE ya en marcha en los dos lados."""
-        n=[len(m.l) for m in self.spice[i]]
+        n=[len(m.saludan()) for m in self.spice[i]]
         par=await self.entra(fichas)
         par.envia(saludo(tipo,mini))
         bien=b"HTTP/1.0 200 OK\r\n\r\n"
         if not vale:
             assert await par.cortado()==bien
-            assert [len(m.l) for m in self.spice[i]]==n
+            assert [len(m.saludan()) for m in self.spice[i]]==n
             return None
         await par.lee(bien+SERVIDOR)
         par.envia(CLAVE)
@@ -281,8 +293,8 @@ class Programas(Todo):
         if tipo==PRINCIPAL:
             par.antes+=INICIO[:22]+struct.pack("<II",1,10)+INICIO[30:] if mini else INICIO
         await par.lee(par.antes)
-        par.m=[m.l[k] for m,k in zip(self.spice[i],n)]
-        assert [c.tipo for c in par.m]==[tipo]*2
+        par.m=[m.saludan()[k] for m,k in zip(self.spice[i],n)]
+        assert [c.tipo for c in par.m]==[tipo]*2,(tipo,n,[[c.tipo for c in m.l] for m in self.spice[i]])
         return par
 
     async def remoto(self,fichas,i="e",pide=PIDE,vale=True):
@@ -319,7 +331,7 @@ async def programas(cliente,preparar=gente,maquinas=("e",),remotos=None,tablas=(
     def inicio(a):
         preparar(a)
         a.hacer("UPDATE escritorios SET visores='{\"rdp\":true}' WHERE visores='' OR visores IS NULL")
-    os.environ.update(libres())         # el de Python los lee al montarse, antes de ceder el paso
+    puertos.set(libres())
     async with aulas_con(cliente,inicio,maquinas,motor,tablas) as x:
         l,caja=[],{"-spice":{},"-rdp":{}}
         carpetas=(motor.carpeta,x.datos/"pantallas")
@@ -595,6 +607,34 @@ async def cortes(cliente):
         await t.nadie()
 
 
+async def con_clave(cliente):
+    """Con una clave de API también se descarga, y al anularla se corta."""
+    def inicio(a):
+        gente(a)
+        poner(a,"doc",3)
+        poner(a,"mira",3,"lectura")
+    async with programas(cliente,inicio,("m",)) as t:
+        async def baja(nombre,visor):
+            fichas,res=[],[]
+            for n,url in enumerate(t.x.urls):
+                async with cliente.post(url+f"/api/visores/m/{visor}",headers={"Authorization":"Bearer "+clave(nombre)}) as r:
+                    d=await r.json()
+                    if r.status==200:
+                        fichas+=set(re.findall(r"pupitre-([0-9a-f]{48})",d["contenido"]))
+                        d["contenido"]=d["contenido"].replace(fichas[-1],"").replace(str(t.puertos[n][visor]),"")
+                    res.append((r.status,d))
+            assert res[0]==res[1],res
+            return fichas or res[0][0]
+        assert await baja("mira","programa")==await baja("mira","rdp")==403 and await baja("nada","rdp")==401
+        p,r=await t.canal(await baja("doc","programa"),PRINCIPAL,"m"),await t.remoto(await baja("doc","rdp"),"m")
+        otra=await baja("doc","programa")
+        await t.pide("docente","DELETE","acceso/claves/1",None,200)
+        await asyncio.gather(p.cortado(7),r.cortado(7))
+        par=await t.entra(otra)
+        assert await par.cortado()==b"HTTP/1.0 403 Forbidden\r\n\r\n"
+        await t.nadie()
+
+
 async def caducan(cliente):
     """Un archivo vale 90 segundos. En las pruebas, tres."""
     prisa.set(30)
@@ -657,9 +697,9 @@ async def en_examen(cliente):
 async def ocupado(cliente):
     """El puerto que no se puede usar se queda sin ofrecer, y el resto funciona."""
     with socket.create_server(("127.0.0.1",0)) as s:
-        os.environ.update(VDI_PUERTO_SPICE=str(s.getsockname()[1]),VDI_PUERTO_RDP="0")
+        puertos.set(dict(VDI_PUERTO_SPICE=str(s.getsockname()[1]),VDI_PUERTO_RDP="0"))
         async with solo_base.portales() as (a,original,datos,sesiones):
-            RUST[datos]=dict(VDI_PUERTO_SPICE=str(s.getsockname()[1]),VDI_PUERTO_RDP="0")
+            RUST[datos]=puertos.get()
             async with solo_base.rust(datos) as base:
                 l=[]
                 for url in (original,base):
@@ -668,7 +708,7 @@ async def ocupado(cliente):
                 assert l[0]==l[1] and l[1]["puede_programa"] is False and l[1]["puede_rdp"] is False,l
 
 
-PARTES=(archivos,rechazos,spice,canales,rdp,cortes,caducan,en_examen,ocupado)
+PARTES=(archivos,rechazos,spice,canales,rdp,cortes,con_clave,caducan,en_examen,ocupado)
 
 
 async def principal():

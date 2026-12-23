@@ -301,6 +301,13 @@ pub(super) fn poner(
     )? {
         return Ok(Err(f));
     }
+    if p.id != c.persona.id && sesion::permiso(c.bd, c.huella)? == Some(sesion::Permiso::Asistente)
+    {
+        return Ok(Err(Cambio::fallo(
+            StatusCode::FORBIDDEN,
+            "Con esta clave solo se crean escritorios propios. Para el alumnado, prepara la clase y apruébala en el portal.",
+        )));
+    }
     if let Some(m) = examen::antes_de_crear(c)? {
         return Ok(Err(conflicto(&m)));
     }
