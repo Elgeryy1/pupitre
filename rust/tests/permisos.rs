@@ -128,3 +128,51 @@ fn no_perder_lo_anterior() -> Result<(), Error> {
     assert_eq!(compartido_con(&bd, "medio", "x")?, guardado);
     Ok(())
 }
+
+#[test]
+fn compartir_con_digitos_unicode_y_dejar_multibyte() -> Result<(), Error> {
+    let (mut bd, p, _, _) = base();
+    assert!(matches!(
+        compartir(
+            &mut bd,
+            &p[1],
+            "medio",
+            "u",
+            &json!([{"con":"persona","valor":"١"}])
+        ),
+        Err(Error::Problema(_, 403))
+    ));
+    assert!(compartido_con(&bd, "medio", "u")?.is_empty());
+
+    let cat = "informática-ñandú";
+    let grupo = format!("{cat}/G1");
+    let otro = format!("{cat}2/G1");
+    bd.execute_batch("INSERT INTO plantillas(id,nombre,volumen,estado,creado,dueno) VALUES('mu','M','m','lista',0,2);")?;
+    bd.execute(
+        "INSERT INTO personas(id,usuario,nombre,grupo,rol,clave,creado,categoria) VALUES(9,'u9','U9','G1','alumno','',0,?1)",
+        [cat],
+    )?;
+    let lista = json!([
+        {"con":"categoria","valor":cat},
+        {"con":"grupo","valor":grupo},
+        {"con":"grupo","valor":otro},
+        {"con":"persona","valor":9},
+        {"con":"categoria","valor":"otra"}
+    ]);
+    compartir(&mut bd, &p[0], "plantilla", "mu", &lista)?;
+    dejar_de_compartir(&bd, "plantilla", "plantillas", 2, cat)?;
+    assert_eq!(
+        compartido_con(&bd, "plantilla", "mu")?,
+        vec![
+            Destino {
+                con: "categoria".into(),
+                valor: "otra".into(),
+            },
+            Destino {
+                con: "grupo".into(),
+                valor: otro,
+            },
+        ]
+    );
+    Ok(())
+}

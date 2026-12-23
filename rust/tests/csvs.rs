@@ -51,7 +51,17 @@ fn exportar_sin_formulas() -> Result<(), Problema> {
     assert!(t.contains("\"co\"\"mi;lla\""));
     let r = leer(&json!(t), &["nombre"], 200)?;
     assert_eq!(r[0].1["nombre"], "=1+1");
+    assert_eq!(r[1].1["nombre"], "+3");
+    assert_eq!(r[2].1["nombre"], "-3");
+    assert_eq!(r[3].1["nombre"], "@x");
+    assert_eq!(r[4].1["nombre"], "'\tx");
+    assert_eq!(r[7].1["nombre"], "'\nx");
+    assert_eq!(r[8].1["nombre"], "'\rx");
     assert_eq!(r[9].1["nombre"], "ana\ngil");
+    assert_eq!(
+        leer(&json!("nombre\n'hola\n"), &["nombre"], 200)?[0].1["nombre"],
+        "'hola"
+    );
     let py = Command::new("python3")
         .args([
             "-B",
@@ -136,4 +146,36 @@ print(json.dumps(salida))
         };
         assert_eq!(dato, esperado, "{s:?}");
     }
+}
+
+#[test]
+fn desempate_separadores_y_retornos() -> Result<(), Problema> {
+    let con_punto_coma = "nombre;grupo,rol\tactiva\nAna;1A,alumno\tsi\n";
+    let r = leer(&json!(con_punto_coma), &["nombre"], 200)?;
+    assert_eq!(r[0].1["nombre"], "Ana");
+    assert_eq!(ignoradas(con_punto_coma)?, ["grupo,rol\tactiva"]);
+
+    let con_coma = "nombre,grupo\trol\nAna,1A\talumno\n";
+    let r = leer(&json!(con_coma), &["nombre"], 200)?;
+    assert_eq!(r[0].1["nombre"], "Ana");
+    assert_eq!(ignoradas(con_coma)?, ["grupo\trol"]);
+
+    let r = leer(&json!("nombre\r\r\nAna\r\r\nEva\r\r"), &["nombre"], 200)?;
+    assert_eq!((r[0].0, r[0].1["nombre"].as_str()), (2, "Ana"));
+    assert_eq!((r[1].0, r[1].1["nombre"].as_str()), (3, "Eva"));
+    assert_eq!(
+        leer(&json!("nombre\rAna\n"), &["nombre"], 200)
+            .unwrap_err()
+            .1,
+        400
+    );
+
+    let r = leer(
+        &json!("nombre;apellidos\n;Gil\nAna;\n"),
+        &["nombre"],
+        200,
+    )?;
+    assert_eq!(r[0].1["nombre"], "");
+    assert_eq!(r[1].1["nombre"], "Ana");
+    Ok(())
 }
