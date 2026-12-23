@@ -176,7 +176,13 @@ pub(super) fn iniciar(c: &mut Contexto<'_>, id: &str) -> Result<Option<String>, 
         [id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    c.motor.encender(&uuid, &volumen)?;
+    if let Some(m) = enchufes::reservar(c.bd, id)? {
+        return Ok(Some(m));
+    }
+    if let Err(e) = c.motor.encender(&uuid, &volumen) {
+        enchufes::soltar(c.bd, id)?; // un horario sigue con los demás y confirma
+        return Err(e);
+    }
     c.bd.execute("UPDATE escritorios SET estado='listo',aviso='',encendido=?1,tocado=?1,prorroga=0 WHERE id=?2",params![c.ahora,id])?;
     abrir_uso(c.bd, id, c.ahora)?;
     Ok(None)

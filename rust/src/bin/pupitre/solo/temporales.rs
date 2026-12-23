@@ -55,6 +55,7 @@ pub(super) fn revisar(
         };
         if bd.execute("UPDATE escritorios SET estado=?1,aviso='',encendido=CASE WHEN ?1='apagado' THEN coalesce(encendido,?2) ELSE NULL END WHERE id=?3 AND estado=?4 AND generacion=?5 AND temporal=1",
             params![nuevo,ahora,id,estado,generacion])?==0{continue}
+        enchufes::soltar(bd, &id)?;
         bd.execute(
             "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",
             params![ahora, id],

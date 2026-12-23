@@ -261,7 +261,7 @@ fn terminar(e: &mut Estado, t: &Trozo, escrito: Result<i64, Error>) -> Result<Re
         let listo = recibido == tam;
         // Con el principio ya se sabe si es lo que dice ser: no se dejan subir varios gigas para nada.
         if t.desde < CABEZA && (CABEZA <= recibido || listo) {
-            let cabeza = motor.leer(&t.volumen, 0, CABEZA.min(tam))?;
+            let cabeza = motor.trozo(&t.volumen, 0, CABEZA.min(tam))?;
             if let Some(m) = reconocer(&tipo, &cabeza, tam) {
                 tirar(bd, &t.id)?;
                 return Ok(error(StatusCode::UNSUPPORTED_MEDIA_TYPE, m));

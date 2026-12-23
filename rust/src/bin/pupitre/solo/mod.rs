@@ -24,6 +24,7 @@ mod cambiar_correo;
 mod claves;
 mod compartir_entradas;
 mod configuracion_acceso;
+mod copias;
 mod correo_smtp;
 mod crear;
 mod cuenta;
@@ -35,6 +36,7 @@ mod directo;
 mod discos;
 mod editar;
 mod encendido;
+mod enchufes;
 mod entrada;
 mod enviar_recuperacion;
 mod equipo;
@@ -83,6 +85,7 @@ struct Estado {
     freno: freno::Freno,
     preguntando: std::collections::HashSet<i64>,
     instalacion: Option<entrada::Instalacion>,
+    conmutador: enchufes::Conmutador,
 }
 pub(super) struct PortalSolo {
     estado: Mutex<Estado>,
@@ -98,6 +101,7 @@ pub(super) struct PortalSolo {
     pincel: Arc<tokio::sync::Semaphore>,
     emisiones: Mutex<pupitre::emision::Emisiones>,
     pantallas: std::path::PathBuf,
+    copias: copias::Copias,
 }
 
 /// Quién hace la petición y qué pide.
@@ -496,7 +500,8 @@ impl PortalSolo {
             true,
         )?;
         servidor::medir(true)?; // el uso del procesador sale de comparar con la lectura anterior
-        let mut motor = Simulado::desde_base(&bd.0)?;
+        let datos = base.parent().ok_or("Falta la carpeta de datos.")?;
+        let mut motor = Simulado::desde_base(&bd.0)?.con_discos(datos);
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| tareas::retomar(bd))?;
@@ -514,6 +519,8 @@ impl PortalSolo {
         let equipos = Equipos::abrir(&bd.0, ahora, base.with_file_name("portadas"))?;
         despliegues::seguir(&mut bd, &mut motor, ahora)?;
         let instalacion = entrada::Instalacion::preparar(&bd.0, base)?;
+        let conmutador = enchufes::Conmutador::nuevo(&bd.0)?;
+        let copias = copias::Copias::abrir(datos, &mut bd)?;
         Ok(Self {
             cola_recuperacion: Arc::new(tokio::sync::Semaphore::new(32)),
             turno_recuperacion: Arc::new(tokio::sync::Semaphore::new(2)),
@@ -525,6 +532,7 @@ impl PortalSolo {
             pincel: Arc::new(tokio::sync::Semaphore::new(1)),
             emisiones: Default::default(),
             pantallas: base.with_file_name("pantallas"),
+            copias,
             estado: Mutex::new(Estado {
                 bd,
                 motor,
@@ -532,6 +540,7 @@ impl PortalSolo {
                 aula: Default::default(),
                 insistir: Default::default(),
                 instalacion,
+                conmutador,
                 freno: Default::default(),
                 preguntando: Default::default(),
             }),
@@ -540,9 +549,10 @@ impl PortalSolo {
         })
     }
 
-    fn estado(&self) -> Result<std::sync::MutexGuard<'_, Estado>, Error> {
+    fn estado(&self) -> Result<enchufes::Turno<'_>, Error> {
         self.estado
             .lock()
+            .map(enchufes::Turno)
             .map_err(|_| "El portal necesita reiniciarse.".into())
     }
 
@@ -616,6 +626,7 @@ impl PortalSolo {
         };
         let mut cambio = ruta(&metodo, &camino);
         let prueba_correo = metodo == Method::POST && api == "acceso/correo/probar";
+        let copias = copias::ruta(&metodo, &camino);
         let publica = matches!(
             (&metodo, api),
             (
@@ -654,6 +665,7 @@ impl PortalSolo {
             && !prueba_correo
             && consulta.is_none()
             && cambio.is_none()
+            && copias.is_none()
             || r.headers().contains_key(header::UPGRADE)
             || r.headers().contains_key(header::AUTHORIZATION)
         {
@@ -780,6 +792,9 @@ impl PortalSolo {
             if let Some(h) = cabeceras {
                 return portal.identificacion(uri.path(), &h, &huella, datos, ip, raiz);
             }
+            if let Some(o) = copias {
+                return portal.atender_copias(o, &huella, datos); // usa carpetas que pueden tardar: no retiene la base
+            }
             let cantidad = if let Some(r) = cambio
                 .as_ref()
                 .filter(|r| r.temporal || lote || altas || clase)
@@ -811,6 +826,10 @@ impl PortalSolo {
             let temporales = (0..cantidad)
                 .map(|_| personas::Temporal::nueva())
                 .collect::<Result<Vec<_>, _>>()?;
+            if lectura && uri.path() == "/api/redes" {
+                portal.estado()?.conmutador.contar();
+                std::thread::sleep(Duration::from_millis(50)); // lo que tarda en contestar
+            }
             let mut estado = portal.estado()?;
             if estado_web {
                 let bd = estado.bd.0.transaction()?;

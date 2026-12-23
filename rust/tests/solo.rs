@@ -297,3 +297,13 @@ fn envio_de_recuperacion() -> std::io::Result<()> {
 fn cambiar_correo_propio() -> std::io::Result<()> {
     probar("tests/cambiar_correo.py")
 }
+
+#[test]
+fn conmutador_y_enchufes() -> std::io::Result<()> {
+    probar("tests/enchufes_solo.py")
+}
+
+#[test]
+fn copias_de_seguridad() -> std::io::Result<()> {
+    probar("tests/copias_solo.py")
+}

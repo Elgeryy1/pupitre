@@ -209,11 +209,13 @@ async fn main() -> Result<(), Error> {
         return Err("Elige otro puerto para Python.".into());
     }
     if let Modo::Solo(solo) = &modo {
+        solo.vigilar_conmutador();
         solo.vigilar_bajas();
         solo.vigilar_reloj();
         solo.vigilar_equipos();
         solo.vigilar_despliegues();
         solo.vigilar_aula();
+        solo.vigilar_copias();
     }
     let paso = if tls.is_some()
         && let Ok(puerto) = env::var("VDI_PUERTO_HTTP")

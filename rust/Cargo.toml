@@ -10,7 +10,7 @@ uuid = { version = "1", features = ["v5"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 unicode-normalization = "0.1"
 xmltree = "0.12"
-rusqlite = { version = "0.44", default-features = false, features = ["bundled", "hooks", "functions"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "hooks", "functions", "backup", "serialize"] }
 russh = { version = "0.67", default-features = false, features = ["ring", "cipher-aes-gcm"] }
 rand = "0.10"
 jpeg-encoder = "0.7"
@@ -41,6 +41,7 @@ base16ct = { version = "1", features = ["alloc"] }
 base64ct = { version = "1", features = ["alloc"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "rustls-tls", "rustls-native-certs"] }
 x509-cert = { version = "0.3.2", default-features = false, features = ["std"] }
+zstd = { version = "0.14", default-features = false, features = ["zstdmt"] }
 
 [dev-dependencies]
 tempfile = "3"

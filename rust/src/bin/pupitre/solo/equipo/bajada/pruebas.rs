@@ -255,7 +255,7 @@ async fn descargas() -> Result<(), Error> {
         if estado == "listo" {
             let v = format!("vdi-medio-{}.iso", ruta.trim_end_matches(".iso"));
             assert_eq!(
-                p.estado()?.motor.leer(&v, 0, 40960)?,
+                p.estado()?.motor.trozo(&v, 0, 40960)?,
                 iso()[..40960],
                 "{ruta}"
             );
