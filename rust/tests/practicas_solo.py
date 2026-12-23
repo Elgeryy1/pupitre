@@ -59,7 +59,7 @@ def llano(x):
     """Sin horas ni lo que tarda: solo si hay."""
     if isinstance(x,dict):
         return {k: v is not None if k in HORAS and not isinstance(v,(dict,list)) else llano(v) for k,v in x.items()}
-    return [llano(v) for v in x] if isinstance(x,list) else re.sub(r"Espera \d+ segundos","Espera # segundos",x) if isinstance(x,str) else x
+    return [llano(v) for v in x] if isinstance(x,list) else re.sub(r"(Espera|after) \d+ (segundos|ms)",r"\1 # \2",x) if isinstance(x,str) else x
 
 
 class Casa(Agente):
