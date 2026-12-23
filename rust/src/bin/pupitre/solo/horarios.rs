@@ -134,11 +134,17 @@ impl Reloj<'_> {
 
     pub(super) fn parar(&mut self, id: &str, motivo: &str) -> Result<(), Error> {
         if self.sin_paradas(id).is_none() {
-            self.hacer(id, Orden::Apagar)?;
-            self.bd.execute(
-                "UPDATE escritorios SET aviso=? WHERE id=? AND estado IN('apagado','error')",
-                [motivo, id],
-            )?;
+            match self.hacer(id, Orden::Apagar) {
+                Ok(_) => {
+                    self.bd.execute(
+                        "UPDATE escritorios SET aviso=? WHERE id=? AND estado IN('apagado','error')",
+                        [motivo, id],
+                    )?;
+                }
+                Err(e) => {
+                    eprintln!("No se ha podido parar el escritorio {id}: {e}");
+                }
+            }
         }
         Ok(())
     }
@@ -243,8 +249,14 @@ fn parar_inactivas(Estado { bd, motor, .. }: &mut Estado) -> Result<(), Error> {
     bd.a_la_vez(|bd| {
         let motor = &mut copia;
         let mut s = Reloj { bd, motor, ahora };
-        l.iter()
-            .try_for_each(|id| s.hacer(id, Orden::Apagar).map(|_| ()))
+        for id in l {
+            if s.sin_paradas(&id).is_none()
+                && let Err(e) = s.hacer(&id, Orden::Apagar)
+            {
+                eprintln!("No se ha podido parar el escritorio {id} de cuenta inactiva: {e}");
+            }
+        }
+        Ok(())
     })?;
     *motor = copia;
     Ok(())
