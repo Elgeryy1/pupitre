@@ -12,7 +12,7 @@ La prueba abre puertos locales libres y una base temporal, usa el motor simulado
 
 ## Conmutador opcional
 
-El [parche](conmutador.patch) está preparado para la referencia `c9c44ef` y queda sin aplicar. Desde la raíz, `git apply --check rust/conmutador.patch` comprueba si encaja sin cambiar nada. Desde `rust/`, `cargo test --test conmutador` lo aplica solo a una copia temporal y prueba las dos opciones, incluida la recuperación del puerto tras una caída.
+El [parche](conmutador.patch) está preparado para la referencia `b6b4f4d` y queda sin aplicar. Desde la raíz, `git apply --check rust/conmutador.patch` comprueba si encaja sin cambiar nada. Desde `rust/`, `cargo test --test conmutador` lo aplica solo a una copia temporal y prueba las dos opciones, incluida la recuperación del puerto tras una caída.
 
 Para probarlo en una copia desechable que ya lleve el parche, compila desde `rust/` con `cargo build --release --bin conmutador`. En el entorno de la instancia de prueba, arranca Python con `VDI_CONMUTADOR="$PWD/target/release/conmutador" bash python-local.sh`. El valor debe ser una ruta absoluta. El conmutador se ocupa de la red de prácticas. Si se quita la variable y se reinicia la instancia, vuelve a arrancar la versión de Python.
 
