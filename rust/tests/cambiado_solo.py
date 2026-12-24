@@ -271,12 +271,14 @@ async def principal():
                 db.commit()
             async with rust(datos) as base:
                 # Quitar del todo una plantilla se lleva su foto
-                async def admin(metodo, ruta):
+                async def admin(metodo, ruta, d=None):
                     h = {"Origin": base, "Cookie": "vdi_sesion=" + sesiones["admin"]}
-                    async with cliente.request(metodo, f"{base}/api/{ruta}", headers=h, json={} if metodo == "POST" else None) as r:
+                    async with cliente.request(metodo, f"{base}/api/{ruta}", headers=h, json=d) as r:
                         assert r.status == 200, (ruta, r.status, await r.text())
+                        return await r.json()
                 await admin("DELETE", "plantillas/sobra")
-                await admin("DELETE", "papelera/sobra")
+                ids = [x["id"] for x in (await admin("GET", "papelera"))["elementos"]]
+                await admin("POST", "papelera/vaciar", {"ids": ids})
                 await pide("alumno", "deal/cambios", estado=409)
                 await pide("alumno", "raro/cambios", estado=409)
                 await pide("docente", "deal/cambios", estado=202)
