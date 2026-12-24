@@ -143,11 +143,12 @@ async def principal():
         def tablas():
             return sorted(n for n, in bd("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'guardia%'"))
 
+        # Sin usarla no hay tablas, y leer no las crea. La base solo se mira con el portal parado.
         async with rust(datos) as base:
-            # Sin usarla no hay tablas, y leer no las crea.
             assert (await pide("docente","GET","guardia"))["guiones"]==[]
             assert await pide("alumno","GET","guardia/mias")==[]
-            assert tablas()==[]
+        assert tablas()==[]
+        async with rust(datos) as base:
             for metodo,ruta in (("GET","guardia"),("GET","guardia/ejemplos"),("POST","guardia/guiones"),("GET","guardia/guiones/x"),
                                 ("GET","guardia/turnos/x"),("POST","guardia/turnos/x/terminar"),("GET","guardia/turnos/x/personas/4"),("POST","guardia/turnos/x/nota")):
                 await pide("alumno",metodo,ruta,estado=403)
@@ -166,7 +167,6 @@ async def principal():
                     r=subprocess.run(["sh","-n"],input=g.encode(),capture_output=True)
                     assert r.returncode==0,(r.stderr,g)
                 assert any(su["averia"] for su in e["sucesos"]) and {su["de"] for su in e["sucesos"]}=={"jefe","cliente"}
-            assert tablas()==["guardia_guiones","guardia_puestos","guardia_turnos"]
 
             for mal in ({"titulo":""},{"servicios":[]},{"sucesos":[]},{"desmontaje":""},{"servicios":[{"nombre":"x","comprobacion":{"tipo":"nada"}}]},
                         {"sucesos":[{**GUION["sucesos"][1],"resuelta":[]}]},{"sucesos":[{**GUION["sucesos"][1],"averia":{"romper":"x"}}]},
@@ -229,16 +229,6 @@ async def principal():
             x=await hasta(lambda x: any(m["id"]=="web" and m["comprobada"] for m in x[0]["bandeja"]))
             await pide("alumno","POST",t+"/incidencias/web",{"marca":"curso"},estado=409)
 
-            # El escritorio apagado: no se sabe nada y no cuenta como caída.
-            antes=(await pide("alumno","GET","guardia/mias"))[0]["servicios"]
-            bd("UPDATE escritorios SET estado='apagado' WHERE id='a1'")
-            x=await hasta(lambda x: x[0]["servicios"][0]["bien"] is None and x[0]["aviso"])
-            await asyncio.sleep(2)
-            ahora=(await pide("alumno","GET","guardia/mias"))[0]["servicios"]
-            assert ahora[0]["caido"]<=antes[0]["caido"]+2 and ahora[0]["vigilado"]<=antes[0]["vigilado"]+2,(antes,ahora)
-            bd("UPDATE escritorios SET estado='listo' WHERE id='a1'")
-            await hasta(lambda x: x[0]["servicios"][0]["bien"] is True and not x[0]["aviso"])
-
             # En pausa no corre el reloj ni se contesta.
             await pide("docente","POST",t+"/pausar")
             await pide("docente","POST",t+"/pausar",estado=409)
@@ -248,10 +238,18 @@ async def principal():
             await pide("alumno","POST",t+"/incidencias/hola",{"respuesta":"eh"},estado=409)
             await pide("docente","POST",t+"/seguir")
 
-        # El portal parado una hora: ese rato no cuenta.
+        # El portal parado una hora, y un escritorio apagado.
+        assert tablas()==["guardia_guiones","guardia_puestos","guardia_turnos"]
         uno,=bd("SELECT corrido FROM guardia_turnos")[0]
         bd("UPDATE guardia_turnos SET ultimo=ultimo-3600")
+        bd("UPDATE escritorios SET estado='apagado' WHERE id='a1'")
         async with rust(datos) as base:
+            # No se sabe nada de él y no cuenta como caída.
+            x=await hasta(lambda x: x[0]["servicios"][0]["bien"] is None and "parado" in x[0]["aviso"])
+            antes=x[0]["servicios"]
+            await asyncio.sleep(2)
+            ahora=(await pide("alumno","GET","guardia/mias"))[0]["servicios"]
+            assert ahora==antes,(antes,ahora)
             await asyncio.sleep(1)
             v=await pide("docente","GET",t)
             assert v["estado"]=="curso" and v["corrido"]<uno+30,(uno,v)
@@ -260,6 +258,9 @@ async def principal():
             x=await pide("libre","GET","guardia/mias")
             assert "Todo en verde" not in json.dumps(x),x
 
+        bd("UPDATE escritorios SET estado='listo' WHERE id='a1'")
+        async with rust(datos) as base:
+            await hasta(lambda x: x[0]["servicios"][0]["bien"] is True and not x[0]["aviso"])
             await pide("docente","POST",t+"/terminar")
             await pide("docente","POST",t+"/adelantar",{"suceso":"luego"},estado=409)
             await pide("alumno","POST",t+"/incidencias/hola",{"respuesta":"tarde"},estado=409)
@@ -297,7 +298,8 @@ async def principal():
             assert set(maquinas["a1"].guiones)=={"montaje"} and len(maquinas["a1"].guiones)<=3,maquinas["a1"].guiones
             await pide("docente","DELETE","guardia/turnos/"+otro)
             await pide("docente","DELETE","guardia/turnos/"+turno)
-            assert await pide("alumno","GET","guardia/mias")==[] and bd("SELECT COUNT(*) FROM guardia_puestos")==[(0,)]
+            assert await pide("alumno","GET","guardia/mias")==[]
+        assert bd("SELECT COUNT(*) FROM guardia_puestos")==[(0,)]
     print("Guardia: bien.")
 
 
