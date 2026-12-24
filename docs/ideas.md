@@ -47,7 +47,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ Editar, parar o borrar varios escritorios marcados
 - ⬜ Aviso dentro del escritorio antes de apagarlo
 - ⬜ Apagado automático por tipo de cuenta, grupo y persona
-- ⬜ Traer un disco ya hecho, por ejemplo de VirtualBox
+- ⬜ Traer un disco ya hecho, por ejemplo de VirtualBox (hecho en su rama `g/traer-disco`, sin unir)
 - ⬜ Imágenes para elegir en cada escritorio
 - ⬜ Arranque por red y orden de arranque
 - ⬜ Ver la dirección IP también en la red con internet
