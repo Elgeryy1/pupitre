@@ -128,7 +128,13 @@ impl Enlace {
             v
         } else {
             let f = self.carpeta.join(format!("{}.conocida", self.id));
-            fs::write(&f, format!("{}\n", self.clave)).map_err(sin)?;
+            let linea = format!("{}\n", self.clave);
+            // Varias órdenes a la vez usan este archivo: entero siempre, o `ssh` creería que el nodo es otro.
+            if fs::read_to_string(&f).ok().as_ref() != Some(&linea) {
+                let nueva = f.with_extension(format!("{:08x}", rand::random::<u32>()));
+                fs::write(&nueva, linea).map_err(sin)?;
+                fs::rename(nueva, &f).map_err(sin)?;
+            }
             f
         };
         let mut c = Command::new("ssh");
