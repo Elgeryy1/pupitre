@@ -181,9 +181,11 @@ async def recorrido(pide, ver, plan, que, aplica, equipos, esperar, cambia):
 
     # Mientras algo se está haciendo, no se aplica otra cosa encima
     await pide("alumno", "POST", f"escritorios/{nueva}/apagar", {})
+    await esperar(nueva, "apagado")
+    await cambia(("UPDATE escritorios SET estado='guardando' WHERE id=?", nueva))
     r = await aplica(maquina(memoria="2 GB"), archivo, cod=409, confirmo=True, espera=False)
     assert "Espera" in r["error"], r
-    await esperar(nueva, "apagado")
+    await cambia(("UPDATE escritorios SET estado='apagado' WHERE id=?", nueva))
 
     # Eliminar pide confirmación y va a la papelera
     r = await aplica(texto, archivo, cod=409)
