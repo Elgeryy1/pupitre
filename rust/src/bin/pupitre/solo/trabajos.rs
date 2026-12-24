@@ -249,7 +249,7 @@ pub(super) fn acabar_larga(
 /// Al arrancar: la tabla, y qué pasó con lo que estaba a medias cuando se cerró.
 pub(super) fn abrir(portal: &PortalSolo) -> Result<(), Error> {
     let mut e = portal.estado()?;
-    if e.motor.real().is_ok_and(|r| r.cola.apunta()) {
+    if e.motor.real().is_some_and(|r| r.cola.apunta()) {
         return Ok(());
     }
     e.bd.poner(TABLA)?;
