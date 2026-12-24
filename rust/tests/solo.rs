@@ -825,3 +825,8 @@ fn factura_de_mentira() -> std::io::Result<()> {
 fn arbol_de_plantillas() -> std::io::Result<()> {
     probar("tests/arbol_solo.py")
 }
+
+#[test]
+fn antes_de_repartir() -> std::io::Result<()> {
+    probar("tests/reparto_previo.py")
+}

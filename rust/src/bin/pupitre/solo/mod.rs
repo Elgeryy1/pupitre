@@ -112,6 +112,7 @@ mod recursos;
 mod redes;
 mod referencia_api;
 mod reparto_externo;
+mod reparto_previo;
 mod reservas;
 mod retirar_categoria;
 mod saml_metadatos;
@@ -343,6 +344,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| tareas::ruta(metodo, camino))
         .or_else(|| despliegues::ruta(metodo, camino))
         .or_else(|| trabajos::ruta(metodo, camino))
+        .or_else(|| reparto_previo::ruta(metodo, camino))
         .or_else(|| servidor::ruta(metodo, camino))
         .or_else(|| visores::ruta(metodo, camino))
         .or_else(|| windows::ruta(metodo, camino))

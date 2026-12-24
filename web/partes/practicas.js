@@ -1,7 +1,7 @@
 import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, dialogo, ganchos, h, intentar, menuDe, pedir, pintar, vacio, yo } from "../nucleo.js";
 import { icono } from "../dibujos.js";
 import { confirmarBorrado } from "./efecto.js";
-import { bloque, campos, destinatarios, envio, equipo, leer } from "./despliegues.js";
+import { bloque, campos, destinatarios, envio, equipo, leer, repartoEnDosPasos } from "./despliegues.js";
 import { cuantos } from "./tarea.js";
 import { num, practicaAlumno, puntos, senal } from "./practica.js";
 import { verAtascados } from "./atascados.js";
@@ -170,8 +170,9 @@ function repartir(x) {
   const mios = (datos.despliegues || []).filter((d) => !d.borrando), para = destinatarios(), nuevos = h("div", {}, h("h3", {}, "¿Para quién?"), para.nodo, h("h3", {}, "Escritorio de cada persona"), campos([...equipo({ plantilla: x.plantilla }), ["encender", "Iniciar los escritorios al terminar", { type: "checkbox" }]], "r"));
   const donde = campo(["despliegue", "¿Dónde la hacen?", { opciones: [["", "En escritorios nuevos, uno por persona"], ...mios.map((d) => [d.id, `En los del despliegue «${d.nombre}»`])] }]), extra = campos(opcionesDe(), "o");
   donde.querySelector("select").addEventListener("change", (ev) => { nuevos.hidden = !!ev.target.value; });
-  envio(`Repartir «${x.titulo}»`, [donde, nuevos, h("h3", {}, "Qué puede ver y hacer"), extra], "Repartir", async () => {
-    const v = donde.querySelector("select").value, o = leer(extra), r = await api(`practicas/${x.id}/repartir`, "POST", { ...(v ? { despliegue: v } : { ...leer(nuevos), para: para.leer() }), ver_criterios: o.ver_criterios, comprobar: o.comprobar, por_minuto: +o.por_minuto });
+  const elegido = () => donde.querySelector("select").value;
+  repartoEnDosPasos(`Repartir «${x.titulo}»`, [donde, nuevos, h("h3", {}, "Qué puede ver y hacer"), extra], "Repartir", () => { const v = elegido(), o = leer(extra); return { accion: v ? "" : "practica", id: x.id, datos: { ...(v ? { despliegue: v } : { ...leer(nuevos), para: para.leer() }), ver_criterios: o.ver_criterios, comprobar: o.comprobar, por_minuto: +o.por_minuto } }; }, async (cuerpo) => {
+    const v = cuerpo.despliegue, r = await api(`practicas/${x.id}/repartir`, "POST", cuerpo);
     location.hash = "practicas/" + r.id; if (v) avisar("Repartida."); else await bloque(async () => r, (n) => `Preparando ${cuantos(n, "escritorio", "escritorios")}.`);
   }, "ancho");
 }

@@ -139,7 +139,7 @@ fn opciones(d: &Value) -> Res<(bool, bool, i64)> {
 }
 
 // Enlazar una práctica en el aula virtual (`moodle/contenido.rs`) repite estas comprobaciones y este INSERT.
-pub(super) fn repartir(c: &mut Contexto<'_>) -> Res<Cambio> {
+pub(in crate::solo) fn repartir(c: &mut Contexto<'_>) -> Res<Cambio> {
     let (x, criterios) = la_practica(c, c.camino[1])?;
     if criterios.is_empty() {
         return conflicto("Añade antes algún criterio.".into());
@@ -176,7 +176,7 @@ pub(super) fn repartir(c: &mut Contexto<'_>) -> Res<Cambio> {
             return conflicto("Elige antes la plantilla de la práctica.".into());
         }
         let corto = |n| t(&x, "titulo").chars().take(n).collect::<String>();
-        let datos = json!({"nombre":corto(50),"para":d["para"],"restaurable":d["restaurable"]!=false,"encender":d["encender"]==true,
+        let datos = json!({"nombre":corto(50),"para":d["para"],"restaurable":d["restaurable"]!=false,"encender":d["encender"]==true,"sello":d["sello"],
             "piezas":[{"nombre":corto(40),"plantilla":x["plantilla"],"ram":d["ram"],"cpu":d["cpu"],"red":d["red"]}]});
         let hecho = despliegues::crear(&mut despliegues::con(c, &datos, &["despliegues"]))?;
         res = despliegues::pasa(hecho)?;

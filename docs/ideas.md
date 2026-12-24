@@ -72,6 +72,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ Árbol de lo que nace de cada plantilla y cuánto se libera al borrarla (hecho en la rama `g/arbol-plantillas`, sin unir)
 - ⬜ Pasar a la versión nueva solo los escritorios atrasados (hecho en la rama `g/version-atrasados`, sin unir)
 - ⬜ Enseñar cuántos se crearán, y quién no cabe, antes de empezar
+- ⬜ Enseñar cuántos se crearán, y quién no cabe, antes de empezar. Hecho en la rama `g/reparto-previo`, sin unir
 - ⬜ El docente decide si el alumnado puede restaurar, crear puntos o hacer enlaces
 - ⬜ Llevar una plantilla a otro Pupitre
 - 🔒 Catálogo de plantillas para descargar: quién lo aloja y lo mantiene

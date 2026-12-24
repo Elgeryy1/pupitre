@@ -256,6 +256,7 @@ fn pieza(c: &Contexto<'_>, x: &Value) -> Res<Pieza> {
                     | "nombres"
                     | "grupo"
                     | "encender"
+                    | "sello"
             )
         });
     }
@@ -280,15 +281,22 @@ fn pieza(c: &Contexto<'_>, x: &Value) -> Res<Pieza> {
 
 // Quién tiene y a quién le falta
 
-/// A quién va dirigido, según el despliegue `x.despliegue`.
-pub(super) fn sql_gente(donde: &str) -> String {
+/// Si la persona `p` está entre lo que nombra `x` (`con` y `valor`).
+pub(super) fn nombrada() -> String {
     // Estar en un grupo secundario cuenta igual que en el principal.
     format!(
-        "SELECT DISTINCT p.id,p.nombre,p.grupo,p.usuario,x.despliegue FROM despliegue_para x JOIN personas p ON p.activa=1 AND
-        (x.con='persona' AND CAST(p.id AS TEXT)=x.valor OR x.con='grupo' AND p.rol='alumno' AND {})
+        "(x.con='persona' AND CAST(p.id AS TEXT)=x.valor OR x.con='grupo' AND p.rol='alumno' AND {})",
+        en_grupo("x.valor", "p")
+    )
+}
+
+/// A quién va dirigido, según el despliegue `x.despliegue`.
+pub(super) fn sql_gente(donde: &str) -> String {
+    format!(
+        "SELECT DISTINCT p.id,p.nombre,p.grupo,p.usuario,x.despliegue FROM despliegue_para x JOIN personas p ON p.activa=1 AND {}
         WHERE NOT EXISTS(SELECT 1 FROM despliegue_para s WHERE s.despliegue=x.despliegue AND s.con='sin' AND s.valor=CAST(p.id AS TEXT))
         AND x.despliegue {donde} ORDER BY p.grupo,p.nombre",
-        en_grupo("x.valor", "p")
+        nombrada()
     )
 }
 
@@ -427,7 +435,7 @@ fn crear_faltan(
     for (q, _) in &lista {
         if vistas.insert(q.id) && !puede_dar(c, id, q.id, grupo)? {
             ajenas.insert(q.id);
-            fallos.push(format!("{}: ya no llevas su grupo. Pide a gestión que te lo asigne o que pase el despliegue a otro docente.",q.nombre));
+            fallos.push((q.clone(), "ya no llevas su grupo. Pide a gestión que te lo asigne o que pase el despliegue a otro docente.".to_owned()));
         }
     }
     let lista = lista
@@ -454,17 +462,45 @@ fn crear_faltan(
     let mut nuevos = vec![];
     for (q, x) in &lista {
         match dar(c, id, q, x) {
-            Ok(i) => nuevos.push(i),
-            Err(Fallo::Aviso(_, m)) => fallos.push(format!("{}: {m}", q.nombre)),
+            Ok(i) => nuevos.push((i, q, x)),
+            Err(Fallo::Aviso(_, m)) => fallos.push((q.clone(), m)),
             Err(e) => return Err(e),
         }
     }
     if encender {
-        for i in &nuevos {
+        for (i, ..) in &nuevos {
             encender_o_avisar(c, i)?;
         }
     }
-    Ok(json!({"hechos":nuevos.len(),"fallos":fallos}))
+    let textos = fallos
+        .iter()
+        .map(|(q, m)| format!("{}: {m}", q.nombre))
+        .collect::<Vec<_>>();
+    let mut res = json!({"hechos":nuevos.len(),"fallos":textos});
+    // Solo si se pide: con la vista previa, o al confirmar lo que se vio en ella.
+    if let Some(visto) = c.datos["sello"].as_str() {
+        let sello = sello(&nuevos, &fallos);
+        if !visto.is_empty() {
+            res["distinto"] = json!(visto != sello);
+        }
+        res["sello"] = json!(sello);
+        res["detalle"] = json!({
+            "hechos": nuevos.iter().map(|(i, q, x)| json!({"id":i,"persona":q.id,"escritorio":x.nombre})).collect::<Vec<_>>(),
+            "fallos": fallos.iter().map(|(q, m)| json!({"persona":q.id,"nombre":q.nombre,"motivo":m})).collect::<Vec<_>>(),
+        });
+    }
+    Ok(res)
+}
+
+/// Huella de quién recibe qué y quién no. No cuenta los números al azar de lo creado.
+fn sello(nuevos: &[(String, &Alguien, &Pieza)], fallos: &[(Alguien, String)]) -> String {
+    let mut l = nuevos
+        .iter()
+        .map(|(_, q, x)| json!([q.id, x.nombre, x.plantilla, x.ram, x.cpu, x.red]).to_string())
+        .chain(fallos.iter().map(|(q, m)| json!([q.id, m]).to_string()))
+        .collect::<Vec<_>>();
+    l.sort();
+    sesion::sha256(&l.join("\n"))
 }
 // Lo que se enlaza desde un aula virtual
 
@@ -624,7 +660,7 @@ pub(super) fn borrar(c: &mut Contexto<'_>) -> Res<Cambio> {
     ))
 }
 
-fn accion(c: &mut Contexto<'_>) -> Res<Cambio> {
+pub(super) fn accion(c: &mut Contexto<'_>) -> Res<Cambio> {
     let que = c.camino[2];
     let f: fn(&mut Contexto<'_>, &Despliegue, &str) -> Hecho = match que {
         "faltan" => poner_faltan,
