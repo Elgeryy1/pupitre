@@ -409,7 +409,11 @@ fn importar(c: &mut Contexto<'_>) -> Res<Cambio> {
 
 // Lo que viaja con una plantilla a otro Pupitre: solo lo que escribió quien enseña, nada de alumnado ni repartos.
 /// Las de esa persona sobre esa plantilla.
-pub(super) fn para_llevar(bd: &Connection, plantilla: &str, autor: i64) -> Result<Vec<Value>, Error> {
+pub(super) fn para_llevar(
+    bd: &Connection,
+    plantilla: &str,
+    autor: i64,
+) -> Result<Vec<Value>, Error> {
     let mut l = filas(
         bd,
         "SELECT titulo,enunciado,criterios FROM practicas WHERE plantilla=? AND autor=? ORDER BY creado LIMIT 50",

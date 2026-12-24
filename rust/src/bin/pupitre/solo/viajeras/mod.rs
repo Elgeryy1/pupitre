@@ -13,6 +13,7 @@ use super::*;
 use binario::{crear_carpeta, libre};
 use recursos::{Fallo, Res, conflicto, falta, mal, resolver};
 use rusqlite::OptionalExtension;
+pub(super) use sacar::{descargar, pedir};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -23,7 +24,6 @@ use std::{
         atomic::{AtomicBool, AtomicU8, Ordering},
     },
 };
-pub(super) use sacar::{descargar, pedir};
 pub(super) use subir::{guardar, recibir};
 
 const RESERVA: u64 = 5 * motor::GIB as u64;
@@ -236,9 +236,9 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         (&Method::GET | &Method::HEAD, ["viajeras"]) => docente(|c| resolver(ver(c))),
         (&Method::GET | &Method::HEAD, ["viajeras", id, "archivo"]) if !id.is_empty() => aparte(),
         (&Method::POST, ["viajeras"]) => docente(|c| resolver(subir::nueva(c))),
-        (&Method::POST, ["viajeras", "ajuste"]) => Some(Ruta::nueva(Rol::Admin, |c| {
-            resolver(ajustar(c))
-        })),
+        (&Method::POST, ["viajeras", "ajuste"]) => {
+            Some(Ruta::nueva(Rol::Admin, |c| resolver(ajustar(c))))
+        }
         (&Method::DELETE, ["viajeras", id]) if !id.is_empty() => docente(|c| resolver(borrar(c))),
         (&Method::PUT, ["viajeras", id, "datos"]) if !id.is_empty() => aparte(),
         (&Method::POST, ["viajeras", id, "guardar"]) if !id.is_empty() => aparte(),

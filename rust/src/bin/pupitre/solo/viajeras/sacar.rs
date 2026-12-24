@@ -51,10 +51,9 @@ fn solicitar(c: &mut Contexto<'_>) -> Res<(PathBuf, Ficha)> {
     ) else {
         return mal("Revisa la memoria y los procesadores.");
     };
-    if todas(&raiz(c.bd)?)
-        .iter()
-        .any(|x| x.1.sale && x.1.plantilla == id && x.1.dueno == c.persona.id && x.1.estado != "error")
-    {
+    if todas(&raiz(c.bd)?).iter().any(|x| {
+        x.1.sale && x.1.plantilla == id && x.1.dueno == c.persona.id && x.1.estado != "error"
+    }) {
         return conflicto("Ya tienes un archivo de esta plantilla. Descárgalo o quítalo.".into());
     }
     // La copia de las capas y el disco ya junto están a la vez.
@@ -375,7 +374,10 @@ fn preparar(
     }
     let d = serde_json::to_vec_pretty(&indice).map_err(|e| interno(e.into()))?;
     fs::write(carpeta.join(paquete::INDICE), &d).map_err(|e| interno(e.into()))?;
-    f.tam = paquete::componer(&d, vec![]).iter().map(Tramo::largo).sum::<u64>()
+    f.tam = paquete::componer(&d, vec![])
+        .iter()
+        .map(Tramo::largo)
+        .sum::<u64>()
         + indice
             .partes
             .iter()
@@ -467,11 +469,7 @@ pub(crate) async fn descargar(
     }
 }
 
-fn mandar(
-    d: Descarga,
-    metodo: &Method,
-    cabeceras: &hyper::HeaderMap,
-) -> Result<Respuesta, Error> {
+fn mandar(d: Descarga, metodo: &Method, cabeceras: &hyper::HeaderMap) -> Result<Respuesta, Error> {
     let total: u64 = d.tramos.iter().map(Tramo::largo).sum();
     let cab = |k: &str| cabeceras.get(k)?.to_str().ok();
     let mut res = texto(StatusCode::OK, "application/octet-stream", "");
@@ -497,7 +495,11 @@ fn mandar(
     let h = res.headers_mut();
     h.insert(
         header::CONTENT_DISPOSITION,
-        format!("attachment; filename*=UTF-8''{nombre}{}", paquete::EXTENSION).parse()?,
+        format!(
+            "attachment; filename*=UTF-8''{nombre}{}",
+            paquete::EXTENSION
+        )
+        .parse()?,
     );
     h.insert("etag", d.etiqueta.parse()?);
     h.insert("accept-ranges", HeaderValue::from_static("bytes"));

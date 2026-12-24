@@ -18,9 +18,8 @@ fn gib(n: i64) -> u64 {
 
 /// Lo que se sube acaba siendo una plantilla: quien no puede tener otra, tampoco esto.
 fn cabe_otra(c: &Contexto<'_>) -> Res<()> {
-    let grupo: String = c
-        .bd
-        .query_row(
+    let grupo: String =
+        c.bd.query_row(
             "SELECT grupo FROM personas WHERE id=?",
             [c.persona.id],
             |r| r.get(0),
@@ -141,11 +140,7 @@ fn reservar(c: &mut Contexto<'_>, largo: Option<u64>) -> Res<Trozo> {
     })
 }
 
-pub(crate) async fn recibir(
-    p: Arc<PortalSolo>,
-    r: Peticion,
-    q: Quien,
-) -> Result<Respuesta, Error> {
+pub(crate) async fn recibir(p: Arc<PortalSolo>, r: Peticion, q: Quien) -> Result<Respuesta, Error> {
     let largo = r
         .headers()
         .get(header::CONTENT_LENGTH)
@@ -423,9 +418,8 @@ fn anotar_nueva(c: &mut Contexto<'_>) -> Res<(Cambio, Plan)> {
         return sin_sitio();
     }
     let d = c.datos;
-    let pedido = |k: &str, serie: &str| {
-        json!({k: d.get(k).cloned().unwrap_or_else(|| serie.into())})
-    };
+    let pedido =
+        |k: &str, serie: &str| json!({k: d.get(k).cloned().unwrap_or_else(|| serie.into())});
     let nombre = claves::texto(
         &pedido("nombre", &info.nombre),
         "nombre",
@@ -589,9 +583,12 @@ fn meter(p: &PortalSolo, plan: &Plan) -> Result<(), Error> {
     // Ya apuntada, la portada a su sitio. Si no se puede, se queda sin ella.
     if portada.is_some() {
         let carpeta = p.datos.join("portadas");
-        if let Err(e) = crear_carpeta(&carpeta)
-            .and_then(|()| fs::copy(plan.carpeta.join(PORTADA), carpeta.join(format!("{id}.jpg"))))
-        {
+        if let Err(e) = crear_carpeta(&carpeta).and_then(|()| {
+            fs::copy(
+                plan.carpeta.join(PORTADA),
+                carpeta.join(format!("{id}.jpg")),
+            )
+        }) {
             eprintln!("No se ha podido poner la portada: {e}");
         }
     }

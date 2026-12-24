@@ -85,7 +85,9 @@ impl Indice {
 /// Lo más que puede ocupar cada parte. Lo que no está aquí no se admite.
 fn tope(nombre: &str, max_disco: u64) -> Option<u64> {
     Some(match nombre {
-        DISCO => max_disco.saturating_add(max_disco / 8).saturating_add(64 << 20),
+        DISCO => max_disco
+            .saturating_add(max_disco / 8)
+            .saturating_add(64 << 20),
         PORTADA => 5 << 20,
         VARIABLES => 16 << 20,
         PRACTICAS => 4 << 20,
