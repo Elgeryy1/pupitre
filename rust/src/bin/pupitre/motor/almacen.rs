@@ -397,6 +397,12 @@ impl Almacen {
         }
     }
 
+    /// Para los diagnósticos sobre `test:///default`: allí el dueño de un disco da igual y el equipo puede no tener esas cuentas.
+    pub(super) fn con_cuentas(&mut self, uid: &str, gid: &str) -> Res<()> {
+        self.cuentas = Some((uid.parse()?, gid.parse()?));
+        Ok(())
+    }
+
     // Consultas
     pub(super) fn ficha(&self, nombre: &str) -> Res<Ficha> {
         Ficha::leer(&self.pozo.ficha(nombre)?)
@@ -986,7 +992,7 @@ pub fn diagnostico(args: &[String]) -> Res<()> {
     let mut a = Almacen::nuevo(super::URI, "default-pool", "vdi");
     match args {
         [] => {}
-        [uid, gid] => a.cuentas = Some((uid.parse()?, gid.parse()?)),
+        [uid, gid] => a.con_cuentas(uid, gid)?,
         _ => return Err("Uso: pupitre motor discos [uid gid]".into()),
     }
     for linea in io::stdin().lock().lines() {

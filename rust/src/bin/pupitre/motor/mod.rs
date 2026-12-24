@@ -262,7 +262,7 @@ pub fn consultar(args: Vec<String>) -> Result<(), Error> {
         [] => 0,
         [s] => s.parse::<u16>()?,
         [op, _] if op == "pantalla" => 0,
-        _ => return Err("Uso: pupitre motor [segundos], pupitre motor pantalla UUID, pupitre motor discos [uid gid] o pupitre motor maquinas [portal.db]".into()),
+        _ => return Err("Uso: pupitre motor [segundos], pupitre motor pantalla UUID, pupitre motor discos [uid gid] o pupitre motor maquinas [portal.db [uid gid]]".into()),
     };
     let prefijo = std::env::var("VDI_PREFIJO").unwrap_or_else(|_| "vdi".into());
     libvirt::preparar()?;

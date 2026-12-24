@@ -496,18 +496,23 @@ pub(super) fn ordenar(k: &mut Kvm, defs: &Definiciones, o: &[Value]) -> Res<Valu
         _ => almacen::ordenar(&k.a, o)?,
     })
 }
-/// `pupitre motor maquinas`: una orden por línea, siempre sobre `test:///default`. Con una base de datos, las definiciones
+/// `pupitre motor maquinas [portal.db [uid gid]]`: una orden por línea, siempre sobre `test:///default`. Con una base de datos, las definiciones
 /// salen de ella y no de la orden.
 pub fn diagnostico(args: &[String]) -> Result<(), Error> {
     let red = Configuracion::leer()?;
-    let a = Almacen::nuevo(super::URI, "default-pool", &red.prefijo);
+    let mut a = Almacen::nuevo(super::URI, "default-pool", &red.prefijo);
+    let (base, cuentas) = args.split_at(args.len().min(1));
+    match cuentas {
+        [] => {}
+        [uid, gid] => a.con_cuentas(uid, gid)?,
+        _ => return Err("Uso: pupitre motor maquinas [portal.db [uid gid]]".into()),
+    }
     let m = Maquinas::nuevas(super::URI, "default-pool", "/default-pool", red);
     let defs = Definiciones::default();
     let taller = Taller::nuevo(m, a);
-    let definir = match args {
-        [] => de_lista(&defs),
-        [ruta] => taller.clone().definir(de_archivo(ruta)?),
-        _ => return Err("Uso: pupitre motor maquinas [portal.db]".into()),
+    let definir = match base.first() {
+        None => de_lista(&defs),
+        Some(ruta) => taller.clone().definir(de_archivo(ruta)?),
     };
     let mut k = Kvm::nuevo(taller, definir);
     for linea in io::stdin().lock().lines() {
