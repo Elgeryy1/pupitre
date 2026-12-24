@@ -64,6 +64,19 @@ impl Equipos {
             ..Self::default()
         })
     }
+    /// Los que va a parar por tiempo máximo o falta de uso: escritorio, hora y si es por el tiempo.
+    pub(in crate::solo) fn previstos(
+        &self,
+        bd: &Connection,
+    ) -> Result<Vec<(String, f64, bool)>, Error> {
+        let mut l = vec![];
+        for id in self.avisados.keys() {
+            if let Some((fin, tiempo)) = self.aviso(bd, id)? {
+                l.push((id.clone(), fin, tiempo));
+            }
+        }
+        Ok(l)
+    }
     /// Cuándo se apagará y si es por el tiempo máximo.
     fn aviso(&self, bd: &Connection, id: &str) -> Result<Option<(f64, bool)>, Error> {
         let Some(a) = self.avisados.get(id) else {

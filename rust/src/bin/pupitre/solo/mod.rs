@@ -19,6 +19,7 @@ mod alta_plantilla;
 mod asistente;
 mod atribuir_externo;
 mod aula;
+mod aviso_dentro;
 mod avisos;
 mod baja_proveedor;
 mod bajas;

@@ -27,6 +27,7 @@ fn avisa_y_para() -> Result<(), Error> {
     // Faltan cuatro minutos, pero el aviso siempre es de cinco.
     apagados(e, 1360.)?;
     assert_eq!(aviso_de(e)?, Some((1660., true)));
+    assert_eq!(e.equipos.previstos(&e.bd.0)?, [("e".into(), 1660., true)]);
     assert!(!apagados(e, 1659.)?);
     // Al dar más tiempo deja de avisar.
     e.bd.0.execute("UPDATE escritorios SET prorroga=3460", [])?;
