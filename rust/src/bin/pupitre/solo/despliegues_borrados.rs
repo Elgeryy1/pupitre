@@ -112,13 +112,22 @@ fn hay(bd: &Connection, sql: &str, args: impl rusqlite::Params) -> Result<bool, 
     Ok(bd.prepare(sql)?.exists(args)?)
 }
 
+/// Si esa cuenta ya existía al eliminarlo. El número de una baja se puede volver a dar a otra persona.
+fn estaba(bd: &Connection, persona: i64, cuando: f64) -> Result<bool, Error> {
+    hay(
+        bd,
+        "SELECT 1 FROM personas WHERE id=? AND creado<=?",
+        params![persona, cuando],
+    )
+}
+
 /// Lo que se puede ver y recuperar: lo mismo que se podía eliminar. Los codocentes no.
 fn puede(c: &Contexto<'_>, x: &Borrado) -> Result<bool, Error> {
     let p = c.persona;
     if p.rol == Rol::Admin {
         return Ok(true);
     }
-    if p.rol != Rol::Alumno && x.dueno == Some(p.id) {
+    if p.rol != Rol::Alumno && x.dueno == Some(p.id) && estaba(c.bd, p.id, x.cuando)? {
         return Ok(true);
     }
     if p.rol != Rol::Gestor || x.categoria != p.categoria {
@@ -190,8 +199,8 @@ fn plan(c: &mut Contexto<'_>, x: &Borrado) -> Result<Plan, Error> {
     let dueno = x.dueno.filter(|i| {
         hay(
             bd,
-            "SELECT 1 FROM personas WHERE id=? AND rol<>'alumno'",
-            [i],
+            "SELECT 1 FROM personas WHERE id=? AND rol<>'alumno' AND creado<=?",
+            params![i, x.cuando],
         )
         .unwrap_or(false)
     });
@@ -547,8 +556,8 @@ fn poner(c: &mut Contexto<'_>, x: &Borrado, p: &Plan) -> Result<(), Error> {
         } else {
             hay(
                 bd,
-                "SELECT 1 FROM personas WHERE CAST(id AS TEXT)=?",
-                [valor],
+                "SELECT 1 FROM personas WHERE CAST(id AS TEXT)=? AND creado<=?",
+                params![valor, x.cuando],
             )?
         };
         if sigue {
@@ -560,14 +569,14 @@ fn poner(c: &mut Contexto<'_>, x: &Borrado, p: &Plan) -> Result<(), Error> {
     }
     for q in lista(&d["codocentes"]) {
         bd.execute(
-            "INSERT OR IGNORE INTO codocentes SELECT ?1,id FROM personas WHERE id=?2 AND id<>?3 AND rol<>'alumno'",
-            params![x.id, q["persona"].as_i64(), p.dueno],
+            "INSERT OR IGNORE INTO codocentes SELECT ?1,id FROM personas WHERE id=?2 AND id<>?3 AND rol<>'alumno' AND creado<=?4",
+            params![x.id, q["persona"].as_i64(), p.dueno, x.cuando],
         )?;
     }
     for q in lista(&d["ocultos"]) {
         bd.execute(
-            "INSERT OR IGNORE INTO despliegue_ocultos SELECT ?1,id FROM personas WHERE id=?2",
-            params![texto(&q["pieza"]), q["persona"].as_i64()],
+            "INSERT OR IGNORE INTO despliegue_ocultos SELECT ?1,id FROM personas WHERE id=?2 AND creado<=?3",
+            params![texto(&q["pieza"]), q["persona"].as_i64(), x.cuando],
         )?;
     }
     // Se apuntan como ya hechos a su última hora: recuperar no enciende ni para nada de golpe.
@@ -595,7 +604,7 @@ fn poner(c: &mut Contexto<'_>, x: &Borrado, p: &Plan) -> Result<(), Error> {
         let (encender, apagar) = (texto(&h["encender"]), texto(&h["apagar"]));
         bd.execute(
             "INSERT INTO horarios(nombre,persona,ambito,objeto,dias,encender,apagar,activo,hecho_encender,hecho_apagar,creado)
-            VALUES(?1,coalesce((SELECT id FROM personas WHERE id=?2),?3),'despliegue',?4,?5,?6,?7,?8,?9,?10,?11)",
+            VALUES(?1,coalesce((SELECT id FROM personas WHERE id=?2 AND creado<=?12),?3),'despliegue',?4,?5,?6,?7,?8,?9,?10,?11)",
             params![
                 texto(&h["nombre"]),
                 h["persona"].as_i64(),
@@ -607,7 +616,8 @@ fn poner(c: &mut Contexto<'_>, x: &Borrado, p: &Plan) -> Result<(), Error> {
                 h["activo"].as_i64(),
                 hecho(encender),
                 hecho(apagar),
-                h["creado"].as_f64()
+                h["creado"].as_f64(),
+                x.cuando
             ],
         )?;
     }
