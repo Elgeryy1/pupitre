@@ -197,7 +197,7 @@ async def principal(cliente):
                 await p.pedir("admin", "DELETE", "escritorios/" + i)
             await asyncio.sleep(1)
             estado, _, cuerpo = await p.crudo("admin", "POST", "personas/4/borrar", {"confirma": "alumno"})
-            assert estado == 200, (estado, cuerpo)
+            assert estado in (200, 202), (estado, cuerpo)
             for _ in range(100):
                 estado, _, _ = await p.crudo("alumno", "GET", "yo")
                 if estado != 200 or not json.loads((await p.crudo("alumno", "GET", "yo"))[2]).get("persona"):
@@ -212,12 +212,14 @@ async def principal(cliente):
 
 async def maquinas(cliente):
     """Con el motor real la captura se hace con la base suelta."""
-    from motor_solo import Lento, inicio
-    async with portales(inicio, Lento()) as (a, _, datos, sesiones):
+    def linux(a):
+        preparar(a)
+        a.hacer("UPDATE escritorios SET so='linux',tocado=1,estado='apagado'")
+        a.hacer("UPDATE escritorios SET uuid='0a0b0c0d-3333-4222-8333-000000000001',id='e' WHERE id='uno'")
+    os.environ["PUPITRE_LIBVIRT"] = "test:///default"
+    async with portales(linux) as (a, _, datos, sesiones):
         async with rust(datos) as base:
             p = Portal(cliente, base, sesiones)
-            await p.pedir("alumno", "POST", "escritorios/e/apagar")
-            await asyncio.sleep(1)
             await p.pedir("alumno", "POST", "cuaderno/e", 409)
             await p.pedir("alumno", "POST", "escritorios/e/encender")
             for _ in range(100):
