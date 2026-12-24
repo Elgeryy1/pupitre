@@ -204,6 +204,7 @@ Solo propone: decide siempre una persona.
 - ❌ Aula en 3D o realidad virtual
 - ⬜ Vídeo más fluido (H.264 o WebRTC) y sonido comprimido: investigar, sin prometer
 - ⬜ Reparto de tarjetas gráficas por trozos, copa entre centros, insignias y museo de sistemas
+- ⬜ Abrir Pupitre con `docker compose up -d`, en partes que fallan por separado ([cómo](docker.md)). Está en su rama `g/contenedores`, sin unir
 
 ## 6. Para la presentación
 

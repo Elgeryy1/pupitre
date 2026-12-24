@@ -130,7 +130,7 @@ def main():
     compose("build")
     limpiar()
 
-    print("== Arrancar de cero")
+    print("== Arrancar de cero", flush=True)
     compose("up", "-d")
     comprobar("las cuatro partes quedan sanas", esperar("sanas", sanos), estados())
     web = Web()
@@ -166,6 +166,9 @@ def main():
     comprobar("el motor tiene dos máquinas en marcha", esperar("dos", lambda: len(maquinas()) == 2, 90), maquinas())
     antes = maquinas()
     nombres = dentro("motor", "virsh -q list --name").split()
+    if len(antes) != 2:
+        print([(e["nombre"], e["estado"], e.get("aviso")) for e in web.json("GET", "/api/estado")[1]["escritorios"]])
+        raise SystemExit(compose("logs", "--tail", "60", "motor", "portal").stdout)
 
     practicas = {}
     if ARG.plantilla:
