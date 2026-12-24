@@ -1,4 +1,4 @@
-import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, guarda, h, intentar, junta, menuDe, nombreGrupo, pedir, plazo, redondo, yo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, enviado, formulario, ganchos, gb, guarda, h, intentar, junta, menuDe, nombreGrupo, pedir, plazo, redondo, yo } from "../nucleo.js";
 import { QUIETO, VIVO, chapa, hacer, opciones } from "../app.js";
 import { colorDe, icono, portada } from "../dibujos.js";
 import { csv, escribir, fijarAmbito, mirar } from "./aula.js";
@@ -40,7 +40,7 @@ export function destinatarios(quitar = () => false) {
 // Diálogo con contenido propio y un botón que envía
 export function envio(titulo, contenido, texto, hacer, clase) {
   const error = h("p", { class: "nota mal", role: "alert", hidden: true }), b = h("button", { type: "submit" }, texto);
-  const f = h("form", { onsubmit: async (ev) => { ev.preventDefault(); b.disabled = true; error.hidden = true; try { await hacer(); d.close(); } catch (e) { error.textContent = e.message; error.hidden = false; error.scrollIntoView({ block: "nearest" }); } b.disabled = false; } }, contenido, error,
+  const f = h("form", { onsubmit: async (ev) => { ev.preventDefault(); b.disabled = true; error.hidden = true; try { await hacer(); enviado(f); d.close(); } catch (e) { error.textContent = e.message; error.hidden = false; error.scrollIntoView({ block: "nearest" }); } b.disabled = false; } }, contenido, error,
     h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"), b));
   const d = dialogo(titulo, f); if (clase) d.classList.add(clase); return d;
 }
@@ -50,10 +50,10 @@ export function nuevo() {
   const datosDe = campos([["nombre", "Nombre", { maxlength: 50, placeholder: "Por ejemplo, Práctica de redes" }], ["detalle", "Descripción", { maxlength: 200, required: false }]], "d");
   const otra = () => {
     const c = campos([["nombre", "Nombre del escritorio", { maxlength: 40, value: piezas.length ? "Escritorio " + (piezas.length + 1) : "Escritorio" }], ["plantilla", "Plantilla", { opciones: plantillas() }], ...equipo(), ...junta("campos", "clase")], ++n);
-    const caja = h("div", { class: "caja pieza" }, piezas.length > 0 && h("button", { type: "button", class: "limpio quita", "aria-label": "Quitar este escritorio", title: "Quitar", onclick: () => { piezas.splice(piezas.indexOf(c), 1); caja.remove(); mas.hidden = false; } }, icono("cierra")), c);
+    const caja = h("div", { class: "caja pieza" }, piezas.length > 0 && h("button", { type: "button", class: "limpio quita", "data-quita": true, "aria-label": "Quitar este escritorio", title: "Quitar", onclick: () => { piezas.splice(piezas.indexOf(c), 1); caja.remove(); mas.hidden = false; } }, icono("cierra")), c);
     piezas.push(c); lista.append(caja); mas.hidden = piezas.length >= 6;
   };
-  const mas = h("button", { type: "button", class: "suave", onclick: otra }, icono("mas"), "Añadir otro escritorio por persona");
+  const mas = h("button", { type: "button", class: "suave", "data-mas": ".caja.pieza", onclick: otra }, icono("mas"), "Añadir otro escritorio por persona");
   const extra = campos([["visible", "Visible para el alumnado desde ahora", { type: "checkbox", checked: true }], ["restaurable", "El alumnado puede restaurar su escritorio", { type: "checkbox", checked: true }], ["encender", "Iniciar los escritorios al terminar", { type: "checkbox" }]], "x");
   otra();
   envio("Nuevo despliegue", [h("p", { class: "tenue" }, "Los mismos escritorios para cada persona, manejados todos a la vez."), datosDe, h("h3", {}, "¿Para quién?"), para.nodo, h("h3", {}, "¿Qué tendrá cada persona?"), lista, mas, extra], "Crear despliegue", async () => {

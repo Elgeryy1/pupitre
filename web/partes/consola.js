@@ -1,5 +1,5 @@
 // Lo que el aula añade a la consola. El servidor cuenta la situación por un canal; aquí solo se pinta: quien manda se decide allí.
-import { cuidar, h } from "../nucleo.js";
+import { cuidar, enviado, h } from "../nucleo.js";
 import { icono } from "../dibujos.js";
 import { verEmision } from "./emision.js";
 import { tareaAlumno } from "./tarea.js";
@@ -8,7 +8,7 @@ export function preparar(c) {
   const senales = h("span", { class: "senales" }), botones = h("span", { class: "extras" }), capa = h("section", { class: "capa", hidden: true, "aria-live": "assertive" }), notas = h("div", { class: "notas", role: "log", "aria-label": "Mensajes" }), panel = h("section", { class: "panel-pp tareas-pp", hidden: true, "aria-label": "Tareas" });
   let s = null, ws, estrenada = false, muestra = null, pequena = false, manda = null;
   c.barra.prepend(senales, botones); document.body.append(capa, notas, panel);
-  const orden = async (ruta, cuerpo, bien) => { try { await c.api(ruta, "POST", cuerpo); if (bien) c.decir(bien); } catch (e) { nota(e.message); } c.rfb?.focus(); };
+  const orden = async (ruta, cuerpo, bien) => { try { await c.api(ruta, "POST", cuerpo); if (bien) c.decir(bien); return true; } catch (e) { nota(e.message); } c.rfb?.focus(); };
   const nota = (t) => { const n = h("div", { class: "nota mal", role: "alert" }, t); notas.append(n); setTimeout(() => n.remove(), 8000); };
   const chapa = (i, t, clase = "") => h("span", { class: "senal " + clase }, icono(i), t);
   const boton = (i, t, f, mas = {}) => h("button", { onclick: f, ...mas }, i && icono(i), t);
@@ -69,7 +69,7 @@ export function preparar(c) {
   const pintarNotas = () => notas.replaceChildren(...[...s.mensajes || []].reverse().map((m) => h("div", { class: "nota guia franjas" }, icono("mensaje"), h("span", { class: "hueco" }, h("strong", {}, m.de + ": "), m.texto), h("button", { class: "suave", onclick: () => orden("mensajes/leidos", { ids: [m.id] }) }, "Entendido"))));
   function escribir() {
     const campo = h("input", { maxlength: 300, required: true, "aria-label": "Mensaje", autocomplete: "off", placeholder: "Aparece encima de su escritorio" }), d = cuidar(h("dialog", { "aria-label": "Mensaje" }, h("h2", {}, "Mensaje para " + s.de),
-      h("form", { onsubmit: (ev) => { ev.preventDefault(); d.close(); orden("mensajes", { escritorio: c.id, texto: campo.value }, "Mensaje enviado."); } }, h("p", {}, campo), h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"), h("button", { type: "submit" }, "Enviar")))), () => c.rfb?.focus());
+      h("form", { onsubmit: async (ev) => { ev.preventDefault(); const f = ev.target; d.close(); if (await orden("mensajes", { escritorio: c.id, texto: campo.value }, "Mensaje enviado.")) enviado(f); } }, h("p", {}, campo), h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"), h("button", { type: "submit" }, "Enviar")))), () => c.rfb?.focus());
     document.body.append(d); d.showModal(); campo.focus();
   }
   function llega(x) {

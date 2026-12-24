@@ -63,7 +63,7 @@ function criterio(x, { quitar, mover }) {
   const poner = (v) => { suyos.replaceChildren(...tipo(select.value).campos.map((f) => unCampo(f, v))); unicos(suyos); sugerir(); };
   select.addEventListener("change", () => poner({})); suyos.addEventListener("input", sugerir);
   const caja = unicos(h("div", { class: "caja criterio" }, h("div", { class: "entre" }, h("strong", { class: "cual" }), h("div", { class: "botones-c" }, h("button", { type: "button", class: "suave", "aria-label": "Subir", title: "Subir", onclick: () => mover(caja, -1) }, "↑"), h("button", { type: "button", class: "suave", "aria-label": "Bajar", title: "Bajar", onclick: () => mover(caja, 1) }, "↓"),
-    h("button", { type: "button", class: "suave", "aria-label": "Quitar este criterio", title: "Quitar", onclick: () => quitar(caja) }, icono("cierra")))),
+    h("button", { type: "button", class: "suave", "data-quita": true, "aria-label": "Quitar este criterio", title: "Quitar", onclick: () => quitar(caja) }, icono("cierra")))),
   h("div", { class: "cabe" }, t, campo(["puntos", "Puntos", { type: "number", min: 0.01, max: 100, step: "any", value: x.puntos ?? 1 }])), suyos, dice,
   h("details", { class: "mas" }, h("summary", {}, "Pista, tiempo y ocultar"), campo(["pista", "Pista si no lo consigue", { maxlength: 300, required: false, value: x.pista || "", ayuda: "Sale al pulsar «Comprobar» cuando no se cumple." }]),
     campo(["tiempo", "Tiempo máximo, en segundos", { type: "number", min: 1, max: 60, value: x.tiempo || 10 }]), campo(["oculto", "Ocultarlo al alumnado", { type: "checkbox", checked: x.oculto }]))));
@@ -83,7 +83,7 @@ async function editar(id, desde) {
   const e = arriba.querySelector("textarea"); e.value = x.enunciado; e.required = false; e.maxLength = 20000;
   nodo.addEventListener("input", contar); x.criterios.forEach(pon);
   envio(id ? "Editar práctica" : "Nueva práctica", [arriba, h("h3", {}, "Qué se comprueba"), h("p", { class: "tenue" }, "Pupitre lo mira dentro de cada escritorio y propone una nota. El alumnado lee el texto, nunca la comprobación."), nodo,
-    h("div", { class: "fila" }, h("button", { type: "button", class: "suave", onclick: () => { const c = pon({}); c.caja.scrollIntoView({ block: "center" }); c.caja.querySelector("select").focus(); } }, icono("mas"), "Añadir criterio"), total)], "Guardar", async () => {
+    h("div", { class: "fila" }, h("button", { type: "button", class: "suave", "data-mas": ".caja.criterio", onclick: () => { const c = pon({}); c.caja.scrollIntoView({ block: "center" }); c.caja.querySelector("select").focus(); } }, icono("mas"), "Añadir criterio"), total)], "Guardar", async () => {
     const d = { titulo: arriba.querySelector('[name="titulo"]').value, plantilla: arriba.querySelector('[name="plantilla"]').value || null, enunciado: e.value, criterios: cajas.map((c) => c.leer()), cambiado: x.cambiado };
     await api("practicas" + (id ? "/" + id : ""), "POST", d); avisar(id ? "Guardada. Lo que ya está repartido no cambia hasta que lo actualices." : "Práctica creada. Pruébala antes de repartirla."); cargar();
   }, "ancho");

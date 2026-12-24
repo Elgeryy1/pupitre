@@ -1,6 +1,6 @@
 // Equipos: asistente de creación, edición, medios de instalación y apagado automático.
 import { colorDe, icono, portada } from "../dibujos.js";
-import { alMenos, api, avisar, boton, campo, cinta, compartir, confirmar, cuadro, datos, dialogo, equipo, ganchos, gb, h, intentar, junta, llano, menuDe, numeros, pedir, pintar, refrescar, vacio, yo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, campo, cinta, compartir, confirmar, cuadro, datos, dialogo, enviado, equipo, ganchos, gb, h, intentar, junta, llano, menuDe, numeros, pedir, pintar, refrescar, vacio, yo } from "../nucleo.js";
 
 const GB = 2 ** 30, MAX_MEDIOS = 4, QUIETO = ["apagado", "error"];
 const peso = (b) => b >= GB ? (b / GB).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB" : Math.max(1, Math.round(b / 2 ** 20)).toLocaleString("es-ES") + " MB";
@@ -25,7 +25,7 @@ function envio(texto, hacer, cerrar) {
     ev.preventDefault(); b.disabled = true; error.hidden = true;
     const f = ev.target, d = Object.fromEntries(new FormData(f));
     f.querySelectorAll("input[type=checkbox]").forEach((x) => { if (x.name) d[x.name] = x.checked; });
-    try { await hacer(d); cerrar(); refrescar(); } catch (e) { error.textContent = e.message; error.hidden = false; }
+    try { await hacer(d); enviado(f); cerrar(); refrescar(); } catch (e) { error.textContent = e.message; error.hidden = false; }
     b.disabled = false;
   };
   return [enviar, h("div", { class: "pie-fijo" }, error, h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: cerrar }, "Cancelar"), b))];
@@ -115,7 +115,7 @@ function editar(e) {
     !quieto && h("p", { class: "nota" }, "Está en marcha. Para cambiar el hardware y los medios, páralo primero."),
     h("fieldset", { disabled: !quieto }, h("legend", {}, "Equipo"), ...varios(equipo(e)), ...varios([[["video", "Tarjeta gráfica", { opciones: VIDEOS, value: e.video }], ["tarjeta_red", "Tarjeta de red", { opciones: TARJETAS, value: e.tarjeta_red }]]])),
     h("fieldset", { disabled: !quieto }, h("legend", {}, "Discos y medios"), h("div", { class: "etiqueta" }, "CD y disquetes conectados"), lista, ...varios([[["arranque", "Arranca desde", { opciones: ARRANQUES, value: e.arranque }], ["disco_bus", "Conexión de los discos", { opciones: BUSES, value: e.disco_bus }]]]),
-      e.disco2_gb ? casilla("quitar2", `Quitar el segundo disco (${e.disco2_gb} GB)`, false, "Se borra para siempre lo que contenga.") : campo(["disco2", "Añadir un segundo disco, en GB", { type: "number", min: 0, max: 1024, value: 0, required: false, ayuda: "Sale vacío: hay que darle formato dentro del escritorio. No se guarda en las plantillas ni en los puntos de recuperación, y no se borra al restaurar." }])),
+      e.disco2_gb ? casilla("quitar2", `Quitar el segundo disco (${e.disco2_gb} GB)`, false, "Se borra para siempre lo que contenga.", { "data-sin-borrador": true }) : campo(["disco2", "Añadir un segundo disco, en GB", { type: "number", min: 0, max: 1024, value: 0, required: false, ayuda: "Sale vacío: hay que darle formato dentro del escritorio. No se guarda en las plantillas ni en los puntos de recuperación, y no se borra al restaurar." }])),
     h("fieldset", {}, h("legend", {}, "Encendido y apagado"), ...varios([[["apagar_inactivo", "Pararlo si nadie lo mira durante", { opciones: tiempos(e.apagar_inactivo), value: String(e.apagar_inactivo) }], ["apagar_tras", "Tiempo máximo encendido", { opciones: tiempos(e.apagar_tras), value: String(e.apagar_tras) }]]]),
       casilla("temporal", "De usar y tirar", !!e.temporal, "Se elimina con todo su contenido en cuanto se para."), alMenos("gestor") && casilla("servidor", "Es un servidor", !!e.servidor, "Arranca solo con el portal, vuelve si se cae y no se para por tiempo ni por falta de uso.")), pie);
   const d = dialogo("Editar escritorio", f);

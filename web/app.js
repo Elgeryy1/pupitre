@@ -21,7 +21,7 @@ async function iniciar() {
   fijar({ yo: r.persona }); ponerPolitica(r.politica); if (yo && !yo.suplente) sesion.recordar(yo.usuario);
   if (!r.configurado) {
     return puerta("Primer acceso", "Crea la cuenta de administración. El código de instalación está guardado en el servidor.", formulario([
-      ["codigo", "Código de instalación", { autocomplete: "off", inputmode: "numeric", placeholder: "0000-0000-0000-0000" }],
+      ["codigo", "Código de instalación", { secreto: true, autocomplete: "off", inputmode: "numeric", placeholder: "0000-0000-0000-0000" }],
       ["nombre", "Tu nombre", { autocomplete: "name", maxlength: 60 }], ["usuario", "Usuario", { autocomplete: "username", maxlength: 32, autocapitalize: "none" }],
       ["clave", "Contraseña", nuevaClave()], ["otra", "Repite la contraseña", { type: "password", autocomplete: "new-password" }],
     ], "Crear cuenta y entrar", async (d) => { repetida(d, "clave", "otra"); await api("configurar", "POST", d); await iniciar(); }));

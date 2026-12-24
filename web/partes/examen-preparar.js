@@ -1,4 +1,4 @@
-import { api, avisar, datos, dialogo, h, refrescar } from "../nucleo.js";
+import { api, avisar, datos, dialogo, enviado, h, refrescar } from "../nucleo.js";
 import { ambitos } from "./aula.js";
 // Formulario para preparar un examen o cambiar uno que no ha empezado.
 const RED = [["nada", "Sin red: ni internet ni redes de prácticas"], ["practicas", "Sin internet, con las redes de prácticas"], ["todo", "Con internet, como siempre"]];
@@ -30,7 +30,7 @@ export function preparar(x, limite) {
   }
   const texto = () => x ? "Guardar cambios" : cuando.value === "ya" ? "Empezar el examen" : "Programar";
   const cuando = elegir("cuando", [["ya", "Ahora mismo"], ["hora", "A una hora"]], x ? "hora" : "ya", { onchange: () => { cajaHora.hidden = cuando.value === "ya"; enviar.textContent = texto(); }, disabled: !!x });
-  const cajaHora = linea("Día y hora", "empieza", h("input", { ...id("empieza"), type: "datetime-local", value: local(x ? new Date(x.empieza * 1000) : new Date(Math.ceil(Date.now() / 3600000) * 3600000)) }));
+  const cajaHora = linea("Día y hora", "empieza", h("input", { ...id("empieza"), "data-libre": !x, type: "datetime-local", value: local(x ? new Date(x.empieza * 1000) : new Date(Math.ceil(Date.now() / 3600000) * 3600000)) }));
   cajaHora.hidden = !x;
   const marca = {};
   for (const [k] of DEJA) marca[k] = h("input", { type: "checkbox", checked: v.permite[k], onchange: () => {
@@ -44,7 +44,7 @@ export function preparar(x, limite) {
     const e = f.elements, ya = cuando.value === "ya";
     const cuerpo = { titulo: e.titulo.value, detalle: e.detalle.value, ambito: partir(ambito.value), plantilla: plantilla.value, minutos: +e.minutos.value, extra: [...extra].map(([persona, minutos]) => ({ persona, minutos })), empieza: ya ? null : new Date(e.empieza.value).getTime() / 1000,
       permite: { red: e.red.value, ...Object.fromEntries(DEJA.map(([k]) => [k, marca[k].checked])) }, al_acabar: e.al_acabar.value, encender: e.encender.checked, grabar: graba.checked };
-    try { const r = await api("examenes" + (x ? "/" + x.id : ""), "POST", cuerpo); d.close(); avisar(x ? "Cambios guardados." : ya ? "El examen ha empezado." : "Examen programado."); r.avisos.forEach((t) => avisar(t)); refrescar(); } catch (err) { error.textContent = err.message; error.hidden = false; }
+    try { const r = await api("examenes" + (x ? "/" + x.id : ""), "POST", cuerpo); enviado(f); d.close(); avisar(x ? "Cambios guardados." : ya ? "El examen ha empezado." : "Examen programado."); r.avisos.forEach((t) => avisar(t)); refrescar(); } catch (err) { error.textContent = err.message; error.hidden = false; }
     enviar.disabled = false;
   } }, linea("Título", "titulo", h("input", { ...id("titulo"), required: true, maxlength: 50, autocomplete: "off", value: v.titulo })), linea("Instrucciones", "detalle", h("textarea", { ...id("detalle"), rows: 3, maxlength: 1000, value: v.detalle }), "Se ven durante todo el examen. Puedes dejarlo vacío."),
   linea("Para quién", "ambito", ambito), cajaPlantilla, h("div", { class: "dos" }, linea("Empieza", "cuando", cuando), linea("Duración en minutos", "minutos", h("input", { ...id("minutos"), type: "number", min: 1, max: 600, required: true, value: v.minutos }))), cajaHora,

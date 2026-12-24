@@ -26,7 +26,7 @@ const comoCrear = () => h("div", { class: "crear-clave" },
     h("li", {}, "Enseña la clave pública con esta orden y copia la línea entera que sale:", orden(WINDOWS ? "type $env:USERPROFILE\\.ssh\\id_ed25519.pub" : "cat ~/.ssh/id_ed25519.pub", "ver la clave pública")),
     h("li", {}, "Pégala aquí debajo.")));
 function nuevaClave(luego) {
-  const f = formulario([["clave", "Clave pública", { filas: 3, placeholder: "ssh-ed25519 AAAA…" }], ["nombre", "Nombre para reconocerla", { required: false, maxlength: 40, placeholder: "Portátil de casa", autocomplete: "off" }]], "Guardar clave",
+  const f = formulario([["clave", "Clave pública", { secreto: true, filas: 3, placeholder: "ssh-ed25519 AAAA…" }], ["nombre", "Nombre para reconocerla", { required: false, maxlength: 40, placeholder: "Portátil de casa", autocomplete: "off" }]], "Guardar clave",
     async (v) => { await api("claves-ssh", "POST", v); d.close(); avisar("Clave guardada."); luego?.(); }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"));
   const d = dialogo("Poner una clave SSH", comoCrear(), f);
 }

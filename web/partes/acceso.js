@@ -109,7 +109,7 @@ ganchos.puerta.push(async (r) => {
   if (yo && !yo.cambiar && r.pendiente === "condiciones") {
     const c = await api("acceso/condiciones");
     puerta("Condiciones de uso", "Léelas y acéptalas para seguir.", h("div", {}, h("div", { class: "condiciones", tabindex: "0", role: "region", "aria-label": "Condiciones de uso" }, lineas(c.texto)),
-      formulario([["leidas", "He leído las condiciones y las acepto", { type: "checkbox" }]], "Aceptar y continuar", async (d) => { if (!d.leidas) throw new Error("Marca la casilla para aceptarlas."); await api("acceso/condiciones", "POST", { version: c.version }); await reiniciar(); })),
+      formulario([["leidas", "He leído las condiciones y las acepto", { type: "checkbox", sinBorrador: true }]], "Aceptar y continuar", async (d) => { if (!d.leidas) throw new Error("Marca la casilla para aceptarlas."); await api("acceso/condiciones", "POST", { version: c.version }); await reiniciar(); })),
     h("div", { class: "entrada-mas" }, enlace("No las acepto: salir", salir)));
     return true;
   }
@@ -245,7 +245,7 @@ const llevar = (conClave) => ventana("Llevar lo mío a otra cuenta", "Se crea un
   const r = await api("acceso/mudanza/salida", "POST", v);
   setTimeout(() => { dialogoFijo("Ya lo he copiado", "Código para la otra cuenta", h("p", {}, largo(r.codigo)), h("p", { class: "tenue" }, "Cópialo y apaga tus escritorios. Después entra con la otra cuenta y pulsa «Traer» en «Mi cuenta»."), h("div", { class: "fila pie" })); }, 50);
 });
-const traer = () => ventana("Traer lo de otra cuenta", "Escribe el código que has creado desde la otra cuenta.", [["codigo", "Código", { autocomplete: "off", autocapitalize: "none", maxlength: 60 }]], "Seguir", async ({ codigo }) => {
+const traer = () => ventana("Traer lo de otra cuenta", "Escribe el código que has creado desde la otra cuenta.", [["codigo", "Código", { secreto: true, autocomplete: "off", autocapitalize: "none", maxlength: 60 }]], "Seguir", async ({ codigo }) => {
   const r = await api("acceso/mudanza/mirar", "POST", { codigo }), n = r.escritorios.length + r.plantillas.length;
   setTimeout(() => confirmar("Traer a esta cuenta", n ? `De ${r.nombre} (${r.usuario}) pasará a ser tuyo: ${[...r.escritorios, ...r.plantillas.map((p) => `plantilla ${p}`)].join(", ")}.` : `La cuenta de ${r.nombre} no tiene escritorios ni plantillas. Se pasará lo demás, si lo hay.`, "Traer", () => intentar(() => api("acceso/mudanza/entrada", "POST", { codigo }), "Hecho. Ya está en tu cuenta.")), 50);
 });
@@ -263,9 +263,9 @@ const secreto = (hay, etiqueta) => ["secreto", etiqueta, { type: "password", aut
 
 function reglas(actual) {
   const cuerpo = h("div", {}), fila = (r = {}) => { const x = h("div", { class: "regla" }, h("input", { "aria-label": "Grupo o valor en el directorio", placeholder: "Grupo del proveedor", value: r.valor || "" }), h("select", { "aria-label": "Tipo de cuenta" }, [["", "Sin cambiar el tipo"], ...POR_ROL].map(([v, t]) => h("option", { value: v, selected: v === (r.rol || "") }, t))),
-    h("input", { "aria-label": "Grupo en Pupitre", placeholder: "Grupo aquí (opcional)", maxlength: 30, value: r.grupo || "" }), h("button", { type: "button", class: "limpio", "aria-label": "Quitar la regla", title: "Quitar", onclick: () => x.remove() }, icono("cierra"))); cuerpo.append(x); };
+    h("input", { "aria-label": "Grupo en Pupitre", placeholder: "Grupo aquí (opcional)", maxlength: 30, value: r.grupo || "" }), h("button", { type: "button", class: "limpio", "aria-label": "Quitar la regla", "data-quita": true, title: "Quitar", onclick: () => x.remove() }, icono("cierra"))); cuerpo.append(x); };
   (actual || []).forEach(fila);
-  return { nodo: h("fieldset", {}, h("legend", {}, "Según su grupo en el proveedor"), h("p", { class: "tenue" }, "Si coinciden varias, gana el tipo de cuenta con más permisos."), cuerpo, boton("mas", "Añadir regla", "suave", () => fila(), { type: "button" })),
+  return { nodo: h("fieldset", {}, h("legend", {}, "Según su grupo en el proveedor"), h("p", { class: "tenue" }, "Si coinciden varias, gana el tipo de cuenta con más permisos."), cuerpo, boton("mas", "Añadir regla", "suave", () => fila(), { type: "button", "data-mas": ".regla" })),
     leer: () => [...cuerpo.children].map((x) => { const [v, r, g] = x.querySelectorAll("input,select"); return { valor: v.value.trim(), rol: r.value, grupo: g.value.trim() }; }).filter((x) => x.valor) };
 }
 function editarProveedor(tipo, p) {

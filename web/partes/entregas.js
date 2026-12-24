@@ -1,4 +1,4 @@
-import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, ganchos, h, intentar, menuDe, pedir, pintar, redondo, refrescar, vacio } from "../nucleo.js";
+import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, enviado, ganchos, h, intentar, menuDe, pedir, pintar, redondo, refrescar, vacio } from "../nucleo.js";
 import { abrir as irA } from "../app.js";
 import { ambitos, elegirAmbito } from "./aula.js";
 import { corta, cuantos, vencida } from "./tarea.js";
@@ -67,7 +67,7 @@ const plazoYMas = (q = {}) => {
 function formar(titulo, cuerpo, texto, enviar) {
   const error = h("p", { class: "nota mal", role: "alert", hidden: true }), b = h("button", { type: "submit" }, texto), f = h("form", { onsubmit: async (ev) => {
     ev.preventDefault(); b.disabled = true; error.hidden = true; const v = Object.fromEntries(new FormData(f)); f.querySelectorAll("input[type=checkbox]").forEach((i) => { v[i.name] = i.checked; });
-    try { await enviar(v); d.close(); refrescar(); cargar(); } catch (e) { error.textContent = e.message; error.hidden = false; } b.disabled = false;
+    try { await enviar(v); enviado(f); d.close(); refrescar(); cargar(); } catch (e) { error.textContent = e.message; error.hidden = false; } b.disabled = false;
   } }, cuerpo, error, h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"), b));
   const d = dialogo(titulo, f);
 }

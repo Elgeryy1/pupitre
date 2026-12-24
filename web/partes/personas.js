@@ -128,7 +128,7 @@ function barraBloque() {
 }
 // Confirmación escribiendo un texto: para lo que no tiene vuelta atrás.
 function escribir(titulo, texto, esperado, etiqueta, accion, hacer, ...mas) {
-  let d; const f = formulario([["confirma", etiqueta, { autocomplete: "off" }]], accion, async (v) => { if (v.confirma.trim() !== esperado) throw new Error("No coincide."); await hacer(v); d.close(); }, cerrarCon(() => d));
+  let d; const f = formulario([["confirma", etiqueta, { autocomplete: "off", sinBorrador: true }]], accion, async (v) => { if (v.confirma.trim() !== esperado) throw new Error("No coincide."); await hacer(v); d.close(); }, cerrarCon(() => d));
   f.querySelector("button[type=submit]").classList.add("fuerte"); f.prepend(...mas); d = dialogo(titulo, h("p", {}, texto), f);
 }
 
@@ -172,7 +172,7 @@ const leerArchivo = async (a) => {
   try { return new TextDecoder("utf-8", { fatal: true }).decode(b); } catch { return new TextDecoder("windows-1252").decode(b); }     // Excel guarda así muchos CSV
 };
 function dialogoCsv({ titulo, texto, ejemplo, nombre, extra = [], ruta, tabla, boton: t, hacer }) {
-  const zona = h("textarea", { rows: 6, "aria-label": "Contenido del CSV", placeholder: ejemplo[0].join(";"), spellcheck: "false" }), error = h("p", { class: "nota mal", role: "alert", hidden: true }), cuerpo = h("div");
+  const zona = h("textarea", { "data-secreto": true, rows: 6, "aria-label": "Contenido del CSV", placeholder: ejemplo[0].join(";"), spellcheck: "false" }), error = h("p", { class: "nota mal", role: "alert", hidden: true }), cuerpo = h("div");
   const mal = (e) => { error.textContent = e ? e.message : ""; error.hidden = !e; };
   const archivo = h("input", { type: "file", accept: ".csv,.txt,text/csv", "aria-label": "Archivo CSV", onchange: async () => { mal(); try { if (archivo.files[0]) zona.value = await leerArchivo(archivo.files[0]); } catch (e) { mal(e); } } });
   const d = dialogo(titulo, cuerpo, error); d.classList.add("ancho");

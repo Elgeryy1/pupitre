@@ -228,7 +228,7 @@ async def vistas(navegador, url, sesiones, ancho):
             dia = p.locator(".cal-dia:not(.pasado)").last
             await dia.scroll_into_view_if_needed()
             caja = await dia.bounding_box()
-            await dia.click(position={"x": caja["width"] / 2, "y": min(caja["height"] - 10, 500)})
+            await dia.click(position={"x": caja["width"] / 2, "y": caja["height"] - 10})     # lo más tarde del día: más arriba puede haber pasado ya
             await p.wait_for_selector("dialog[open] form")
             await p.keyboard.press("Escape")
         if "#servidor" in rutas:
