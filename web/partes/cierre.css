@@ -1,0 +1,5 @@
+.paso-cierre{margin-bottom:1.1rem;display:grid;gap:.8rem;min-width:0}.paso-cierre>*{margin:0;min-width:0}.paso-cierre h2{display:flex;align-items:center;gap:.6rem}
+.numero{display:inline-grid;place-items:center;width:1.9rem;height:1.9rem;flex:none;border-radius:50%;background:var(--suave);font-size:1rem}
+.grupo-cierre{margin:0;min-width:0}.grupo-cierre legend{overflow-wrap:anywhere}.grupo-cierre select,.grupo-cierre input:not([type]){width:auto;max-width:100%}.grupo-cierre .casilla{margin-top:.6rem}
+.paso-cierre .tabla{overflow-x:auto}.avance{width:100%;height:10px}
+@media print{body:has(.paso-cierre) .lado{display:none}body:has(.paso-cierre) .marco{display:block}}
