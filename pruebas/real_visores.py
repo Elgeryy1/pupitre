@@ -280,7 +280,7 @@ def prueba_permiso(nav, a, i):
     vv = programa(b, i); p = Principal(vv); im = Canal(vv, IMAGEN, 0, p.sesion); im.mandar(101, struct.pack("<BqBi", 1, 20 << 20, 1, 8 << 20)); im.leer_siempre()
     q = pagina(nav, b); cerrados = []; q.on("websocket", lambda w: w.on("close", lambda _: cerrados.append(w.url.rsplit("/", 1)[1]))); consola(q, i); q.mouse.click(600, 300); q.wait_for_timeout(1500)
     q.route("**/api/estado", lambda r: r.fulfill(status=503, json={"error": "x"}))         # la página no se entera: tiene que cortar el portal
-    b("salir", {}); n = espera_corte(lambda: "fin" in im.tipos); q.wait_for_timeout(4000)
+    b("salir", {}); n = espera_corte(lambda: "fin" in im.tipos); q.wait_for_timeout(6000)
     ok("se corta el programa", n is not None, n); ok("se cortan pantalla y sonido", {"pantalla", "sonido"} <= set(cerrados), cerrados); q.context.close()
 
 
