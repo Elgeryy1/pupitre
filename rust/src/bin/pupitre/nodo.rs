@@ -141,6 +141,89 @@ fn aqui() -> Result<Box<dyn Aqui>, Error> {
     )?)))
 }
 
+/// Este arranque de este equipo. El principal compara el suyo para no contarse dos veces.
+pub(crate) fn arranque() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
+        .map(|t| t.trim().to_owned())
+        .unwrap_or_default()
+}
+/// Donde el nodo guarda lo suyo.
+fn datos() -> Result<PathBuf, Error> {
+    #[cfg(debug_assertions)]
+    if let Some(c) = std::env::var_os("PUPITRE_NODO_PRUEBA") {
+        return Ok(c.into());
+    }
+    Ok(match std::env::var_os("PUPITRE_NODO_DATOS") {
+        Some(c) => c.into(),
+        None => PathBuf::from(std::env::var_os("HOME").ok_or("Falta HOME.")?).join(".pupitre-nodo"),
+    })
+}
+
+/// Los discos que ha puesto aquí el principal. En el mismo equipo puede haber otro Pupitre con los mismos nombres:
+/// lo que no está apuntado no se sustituye ni se borra.
+struct Mios(PathBuf);
+impl Mios {
+    fn abrir(datos: PathBuf) -> Result<Self, Error> {
+        std::fs::create_dir_all(datos.join("mios"))?;
+        Ok(Self(datos.join("mios")))
+    }
+    fn es(&self, nombre: &str) -> bool {
+        self.0.join(nombre).exists()
+    }
+    /// Antes de escribir el disco: si se corta a medias, el siguiente intento sabe que puede sustituirlo.
+    fn apuntar(&self, nombre: &str) -> io::Result<()> {
+        std::fs::File::create(self.0.join(nombre))?.sync_all()
+    }
+    fn olvidar(&self, nombre: &str) {
+        let _ = std::fs::remove_file(self.0.join(nombre));
+    }
+}
+pub(crate) const AJENO: &str = "no ha puesto este principal";
+
+/// Lo que llega por SSH. Si la red se corta, `ssh` puede no enterarse en horas: sin datos en este rato, se deja.
+struct ConPlazo {
+    llega: std::sync::mpsc::Receiver<io::Result<Vec<u8>>>,
+    trozo: io::Cursor<Vec<u8>>,
+    plazo: Duration,
+}
+impl ConPlazo {
+    fn nuevo(mut de: impl Read + Send + 'static, plazo: Duration) -> Self {
+        let (manda, llega) = std::sync::mpsc::sync_channel(4);
+        std::thread::spawn(move || {
+            loop {
+                let mut b = vec![0; 1 << 18];
+                let r = de.read(&mut b).map(|n| {
+                    b.truncate(n);
+                    b
+                });
+                let fin = r.as_ref().map_or(true, Vec::is_empty);
+                if manda.send(r).is_err() || fin {
+                    break;
+                }
+            }
+        });
+        Self {
+            llega,
+            trozo: io::Cursor::default(),
+            plazo,
+        }
+    }
+}
+impl Read for ConPlazo {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        if self.trozo.position() == self.trozo.get_ref().len() as u64 {
+            match self.llega.recv_timeout(self.plazo) {
+                Ok(t) => self.trozo = io::Cursor::new(t?),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    return Err(io::Error::other("La copia se ha parado."));
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(0),
+            }
+        }
+        self.trozo.read(b)
+    }
+}
+
 /// Un identificador que se crea una vez. Si cambia, el principal no se fía hasta que administración lo confirme.
 fn identidad() -> Result<String, Error> {
     #[cfg(debug_assertions)]
@@ -149,10 +232,7 @@ fn identidad() -> Result<String, Error> {
             .trim()
             .to_owned());
     }
-    let carpeta = match std::env::var_os("PUPITRE_NODO_DATOS") {
-        Some(c) => PathBuf::from(c),
-        None => PathBuf::from(std::env::var_os("HOME").ok_or("Falta HOME.")?).join(".pupitre-nodo"),
-    };
+    let carpeta = datos()?;
     let ruta = carpeta.join("identidad");
     if let Ok(t) = std::fs::read_to_string(&ruta) {
         return Ok(t.trim().to_owned());
@@ -218,6 +298,7 @@ fn huella(de: &mut dyn Read) -> io::Result<String> {
 
 fn recibir(
     m: &mut dyn Aqui,
+    mios: &Mios,
     nombre: &str,
     largo: u64,
     capacidad: i64,
@@ -232,16 +313,26 @@ fn recibir(
     };
     let discos = m.discos()?;
     if let Some(d) = discos.get(nombre) {
-        // Restos de un intento anterior. Si ya hay escritorios encima, solo vale que sea idéntico.
-        if d.en_uso || discos.values().any(|x| x.base.as_deref() == Some(nombre)) {
+        // Restos de un intento anterior. Si no es nuestro o ya hay escritorios encima, solo vale que sea idéntico.
+        let mio = mios.es(nombre);
+        if !mio || d.en_uso || discos.values().any(|x| x.base.as_deref() == Some(nombre)) {
             if huella(&mut datos)? != huella(&mut m.leer(nombre)?)? {
-                return Err("En el nodo hay otro disco con ese nombre y está en uso.".into());
+                return Err(if mio {
+                    "En el nodo hay otro disco con ese nombre y está en uso.".into()
+                } else {
+                    format!("En el nodo hay un disco «{nombre}» que {AJENO}. No se toca.").into()
+                });
             }
             return Ok(());
         }
         m.borrar(nombre)?;
     }
-    m.recibir(nombre, capacidad, base, &mut datos)
+    mios.apuntar(nombre)?;
+    let hecho = m.recibir(nombre, capacidad, base, &mut datos);
+    if hecho.is_err() && !m.discos()?.contains_key(nombre) {
+        mios.olvidar(nombre);
+    }
+    hecho
 }
 
 /// Une la pantalla de la máquina con la entrada y la salida: SSH las lleva hasta el principal.
@@ -277,6 +368,7 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let id = identidad()?;
     let mut m = aqui()?;
+    let mios = Mios::abrir(datos()?)?;
     #[cfg(debug_assertions)]
     prueba::antes(&args)?;
     let salida = |v: Value| -> Result<(), Error> {
@@ -294,8 +386,17 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
                 })
                 .collect();
             let ((total, libre), (ram, disponible)) = (m.espacio()?, m.memoria()?);
+            #[cfg(debug_assertions)]
+            let arranque = match std::env::var_os("PUPITRE_NODO_PRUEBA") {
+                Some(c) => std::fs::read_to_string(PathBuf::from(c).join("arranque"))
+                    .map(|t| t.trim().to_owned())
+                    .unwrap_or_default(),
+                None => arranque(),
+            };
+            #[cfg(not(debug_assertions))]
+            let arranque = arranque();
             salida(
-                json!({"identidad":id,"vivos":m.vivos()?,"discos":discos,"disco_total":total,"disco_libre":libre,
+                json!({"arranque":arranque,"identidad":id,"vivos":m.vivos()?,"discos":discos,"disco_total":total,"disco_libre":libre,
                 "ram_total":ram,"ram_libre":disponible,"cpus":std::thread::available_parallelism().map_or(1, usize::from)}),
             )
         }
@@ -306,9 +407,15 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
         }
         ["recibir", nombre, largo, capacidad, base] => {
             let base = (*base != "-").then_some(*base);
-            let mut entrada = io::stdin().lock();
+            // Una copia cortada puede seguir aquí un rato: no se escribe el mismo disco dos veces a la vez.
+            let cerrojo = std::fs::File::create(datos()?.join("cerrojo-copia"))?;
+            cerrojo
+                .try_lock()
+                .map_err(|_| "El nodo aún está con otra copia.")?;
+            let mut entrada = ConPlazo::nuevo(io::stdin(), Duration::from_secs(120));
             recibir(
                 m.as_mut(),
+                &mios,
                 nombre,
                 largo.parse()?,
                 capacidad.parse()?,
@@ -319,14 +426,19 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
         }
         ["crear", base, nuevo] => {
             if !m.discos()?.contains_key(*nuevo) {
+                mios.apuntar(nuevo)?;
                 m.crear(base, nuevo)?;
+            } else if !mios.es(nuevo) {
+                return Err(format!("En el nodo hay un disco «{nuevo}» que {AJENO}.").into());
             }
             salida(json!({"ok":true}))
         }
         ["borrar", nombre] => {
-            if m.discos()?.contains_key(*nombre) {
+            // Lo que no puso el principal se queda: para él ya no hay nada que borrar.
+            if mios.es(nombre) && m.discos()?.contains_key(*nombre) {
                 m.borrar(nombre)?;
             }
+            mios.olvidar(nombre);
             salida(json!({"ok":true}))
         }
         ["encender", uuid, volumen] => {
@@ -379,6 +491,15 @@ mod pruebas {
     fn solo_se_admiten_palabras_sencillas() {
         assert!(["estado", "vdi-a-g1.qcow2", "-"].iter().all(|a| palabra(a)));
         assert!(!["", "../x", "a b", "a;b", ".x"].iter().any(|a| palabra(a)));
+    }
+    #[test]
+    fn una_copia_parada_se_deja() {
+        let (_sigue_abierta, de) = UnixStream::pair().unwrap();
+        let mut c = ConPlazo::nuevo(de, Duration::from_millis(50));
+        assert!(c.read(&mut [0; 8]).is_err());
+        let mut todo = vec![];
+        let mut c = ConPlazo::nuevo(&b"disco"[..], Duration::from_secs(5));
+        assert!(c.read_to_end(&mut todo).is_ok() && todo == b"disco");
     }
     #[test]
     fn una_copia_cortada_o_cambiada_no_vale() {

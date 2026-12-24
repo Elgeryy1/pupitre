@@ -186,6 +186,11 @@ fn mirar(enlace: &Enlace, identidad: &str, antes: &Vista) -> Vista {
         }
         Ok(d) => d,
     };
+    let arranque = dicho["arranque"].as_str().unwrap_or_default();
+    if !arranque.is_empty() && arranque == crate::nodo::arranque() {
+        v.aviso = "Es el propio servidor principal: no se puede añadir como otro servidor.".into();
+        return v;
+    }
     let suya = dicho["identidad"].as_str().unwrap_or_default().to_owned();
     if suya.is_empty() {
         v.aviso = "No contesta como un nodo.".into();
@@ -475,19 +480,27 @@ fn crear(
     enlace: &Enlace,
     f: &Ficha,
 ) -> Result<(), Error> {
-    let (base, version, marcada) = {
+    let (base, version, marcada, buenas) = {
         let e = p.estado()?;
-        e.bd.0.query_row(
+        let buenas: BTreeSet<String> = {
+            let mut s =
+                e.bd.0
+                    .prepare("SELECT volumen FROM nodo_plantillas WHERE nodo=?")?;
+            let l = s.query_map([enlace.id], |r| r.get(0))?;
+            l.collect::<rusqlite::Result<_>>()?
+        };
+        let (base, version, marcada) = e.bd.0.query_row(
             "SELECT t.volumen,t.version,EXISTS(SELECT 1 FROM nodo_plantillas WHERE nodo=?1 AND volumen=t.volumen)
              FROM escritorios e JOIN plantillas t ON t.id=e.plantilla WHERE e.id=?2",
             params![enlace.id, f.id],
             |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, bool>(2)?)),
-        )?
+        )?;
+        (base, version, marcada, buenas)
     };
     let vista = red.vista(enlace.id);
     if !vista.discos.contains_key(&f.volumen) {
         if !marcada || !vista.discos.contains_key(&base) {
-            copiar(p, portal, red, enlace, &base)?;
+            copiar(p, portal, red, enlace, &base, buenas)?;
             let hecho = red
                 .dentro()
                 .copias
@@ -588,6 +601,7 @@ fn copiar(
     red: &Arc<Red>,
     enlace: &Enlace,
     base: &str,
+    buenas: BTreeSet<String>,
 ) -> Result<(), Error> {
     let clave = (enlace.id, base.to_owned());
     let copia = Copia {
@@ -605,10 +619,19 @@ fn copiar(
     let motor = p.estado()?.motor.clone();
     let (portal, red, enlace) = (portal.clone(), red.clone(), enlace.clone());
     thread::spawn(move || {
-        let hecho = enviar(&motor, &red, &enlace, &clave.1, &copia)
+        let hecho = enviar(&motor, &red, &enlace, &clave.1, &copia, &buenas)
             .and_then(|hechos| apuntar(&portal, enlace.id, &hechos));
         if let Err(e) = hecho {
             eprintln!("No se ha podido copiar una plantilla a un nodo: {e}");
+            // No se arregla reintentando: se dice en los escritorios que la esperan.
+            if e.to_string().contains(crate::nodo::AJENO) {
+                let dicho = portal
+                    .upgrade()
+                    .map(|p| rechazar(&p, enlace.id, &e.to_string()));
+                if let Some(Err(e)) = dicho {
+                    eprintln!("No se ha podido avisar de una copia rechazada: {e}");
+                }
+            }
             // Un descanso antes de volver a intentarlo.
             thread::sleep(Duration::from_secs(3));
         }
@@ -622,6 +645,7 @@ fn enviar(
     enlace: &Enlace,
     volumen: &str,
     copia: &Copia,
+    buenas: &BTreeSet<String>,
 ) -> Result<Vec<String>, Error> {
     let mut cadena = vec![(volumen.to_owned(), None)];
     // De abajo arriba: primero lo que haga de base.
@@ -644,7 +668,8 @@ fn enviar(
     let mut hechos = vec![];
     for (nombre, c) in cadena.into_iter().rev() {
         let c = c.ok_or("Falta un disco.")?;
-        if !red.vista(enlace.id).discos.contains_key(&nombre) {
+        // Estar allí no basta: un corte puede haber dejado medio disco. Solo se salta lo ya dado por bueno.
+        if !(buenas.contains(&nombre) && red.vista(enlace.id).discos.contains_key(&nombre)) {
             let de = Sellado {
                 de: motor.leer_disco(&nombre)?,
                 quedan: c.largo,
@@ -659,6 +684,17 @@ fn enviar(
         hechos.push(nombre);
     }
     Ok(hechos)
+}
+fn rechazar(p: &PortalSolo, nodo: i64, aviso: &str) -> Result<(), Error> {
+    let mut e = p.estado()?;
+    e.bd.a_la_vez(|bd| {
+        bd.execute(
+            "UPDATE escritorios SET estado='error',aviso=?2 WHERE estado='creando'
+             AND id IN (SELECT escritorio FROM nodo_escritorios WHERE nodo=?1)",
+            params![nodo, aviso],
+        )?;
+        Ok(())
+    })
 }
 /// Desde aquí la copia se da por buena.
 fn apuntar(portal: &Weak<PortalSolo>, nodo: i64, discos: &[String]) -> Result<(), Error> {

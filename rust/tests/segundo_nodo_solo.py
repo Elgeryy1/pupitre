@@ -345,6 +345,43 @@ async def probar():
                 await queda(p, cortado, "listo")
                 assert (tres.c / "discos" / volumen).read_bytes() == PLANTILLA
                 assert not list((tres.c / "discos").glob("*.parte"))
+
+                # El propio principal dado de alta como nodo: se reconoce por el arranque del equipo y no se usa.
+                mismo = Nodo(raiz, "mismo", 90000)
+                mismo.poner("arranque", Path("/proc/sys/kernel/random/boot_id").read_text())
+                _, r = await p("POST", "nodos", {"nombre": "mismo", "direccion": mismo.direccion}, estado=200)
+                await estado_de(p, "mismo", "sin-conexion")
+                visto = (await p.nodos())["mismo"]
+                assert "principal" in visto["aviso"], visto
+                await p("POST", f"nodos/{r['id']}/confirmar", {"huella": "id-mismo"}, estado=409)
+                await p.crear("A sí mismo", cod=409, nodo=r["id"])
+                await p("DELETE", f"nodos/{r['id']}", estado=200)
+
+                # Otro Pupitre en ese equipo: su disco del mismo nombre no se sustituye ni se borra.
+                ajeno = Nodo(raiz, "ajeno", 90000)
+                (ajeno.c / "discos").mkdir()
+                (ajeno.c / "discos" / volumen).write_bytes(b"de otro Pupitre")
+                ajeno.poner("estado.json", json.dumps({"discos": {volumen: {"capacidad": 1 << 30, "base": None}}}))
+                i4 = await alta(p, ajeno)
+                choca = await p.crear("Disco ajeno", nodo=i4)
+                await queda(p, choca, "error")
+                assert "no ha puesto este principal" in p.fila(choca)["aviso"], p.fila(choca)
+                assert (ajeno.c / "discos" / volumen).read_bytes() == b"de otro Pupitre"
+                p.sql("INSERT INTO nodo_borrar VALUES(?,?)", i4, volumen)
+                await hasta(lambda: not p.sql("SELECT 1 FROM nodo_borrar WHERE nodo=?", i4), "se olvida el borrado", 30)
+                assert (ajeno.c / "discos" / volumen).read_bytes() == b"de otro Pupitre"
+
+                # Medio disco nuestro que dejó un apagón del nodo: no se da por bueno, se copia otra vez.
+                medio = Nodo(raiz, "medio", 90000)
+                for carpeta in ("discos", "mios"):
+                    (medio.c / carpeta).mkdir()
+                (medio.c / "discos" / volumen).write_bytes(PLANTILLA[:1000])
+                (medio.c / "mios" / volumen).touch()
+                medio.poner("estado.json", json.dumps({"discos": {volumen: {"capacidad": 1 << 30, "base": None}}}))
+                i5 = await alta(p, medio)
+                entero = await p.crear("Tras el apagón", nodo=i5)
+                await queda(p, entero, "apagado")
+                assert (medio.c / "discos" / volumen).read_bytes() == PLANTILLA
                 assert p.sql("PRAGMA integrity_check") == [("ok",)] and not p.sql("PRAGMA foreign_key_check")
     print("segundo_nodo_solo: bien")
 
