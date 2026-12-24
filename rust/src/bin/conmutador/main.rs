@@ -1,5 +1,6 @@
 mod paquetes;
 mod red;
+mod trafico;
 
 use red::{Conmutador, Orden};
 use serde_json::json;
@@ -52,12 +53,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if orden.redes.is_some() {
             c.poner(&orden, Instant::now())?;
         }
-        if orden.cuenta == 1 || orden.cuenta == true {
-            let cuenta = c.cuenta();
-            drop(c);
+        let cuenta = (orden.cuenta == 1 || orden.cuenta == true).then(|| c.cuenta());
+        let trafico = orden.mirar.map(|redes| c.trafico(&redes, Instant::now()));
+        drop(c);
+        if let Some(cuenta) = cuenta {
             writeln!(salida, "{}", json!({"cuenta":cuenta}))?;
-            salida.flush()?;
         }
+        if let Some(trafico) = trafico {
+            writeln!(salida, "{}", json!({"trafico":trafico}))?;
+        }
+        salida.flush()?;
     }
     Ok(())
 }

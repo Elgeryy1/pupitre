@@ -100,6 +100,7 @@ pub(crate) mod puesta;
 mod reconocer;
 mod recuperar_clave;
 mod recursos;
+pub(crate) mod red_viva;
 mod redes;
 mod referencia_api;
 mod reparto_externo;
@@ -322,6 +323,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| recursos::ruta(metodo, camino))
         .or_else(|| limites::ruta(metodo, camino))
         .or_else(|| redes::ruta(metodo, camino))
+        .or_else(|| red_viva::ruta(metodo, camino))
         .or_else(|| manual::ruta(metodo, camino))
         .or_else(|| aula::ruta(metodo, camino))
         .or_else(|| directo::ruta(metodo, camino))
@@ -621,6 +623,7 @@ impl PortalSolo {
                 "entregas",
                 "tarjetas",
                 "enchufes",
+                "red_cortes",
                 "usa",
                 "enlaces",
                 "escritorio_medios",
@@ -696,11 +699,11 @@ impl PortalSolo {
         if instalacion.is_none() {
             puesta::olvidar_codigo(base)?;
         }
-        let conmutador = enchufes::Conmutador::nuevo(&bd.0)?;
         let copias = copias::Copias::abrir(datos, &mut bd)?;
         windows::preparar(&mut bd, &mut motor, datos, ahora)?;
         cuidado::preparar(&mut bd, &mut motor, datos)?;
         let mut aula = directo::Aula::default();
+        let conmutador = enchufes::Conmutador::nuevo(&bd.0, aula.red_viva.clone())?;
         aula.examenes = examen::preparar(&mut bd, datos, ahora)?;
         let mut cuidado = cuidado::Cuidado::default();
         cuidado.fondo.iniciar_servidores(&bd.0)?;

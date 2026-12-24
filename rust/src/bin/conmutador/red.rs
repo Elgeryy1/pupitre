@@ -1,4 +1,5 @@
 use super::paquetes::{arp, dhcp, suplanta};
+use super::trafico::{REDES, Recuento, Resumen, SERVICIO, TODOS};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::Ipv4Addr;
@@ -16,6 +17,8 @@ pub struct Orden {
     tarjetas: Option<Vec<Ficha>>,
     #[serde(default)]
     pub cuenta: serde_json::Value,
+    /// Redes cuyo tráfico se quiere saber. Se sigue contando unos segundos.
+    pub mirar: Option<Vec<u64>>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -38,6 +41,9 @@ struct Ficha {
     mac: String,
     ip: Option<Ipv4Addr>,
     mbps: f64,
+    /// Con el cable quitado desde el portal: ni manda ni recibe.
+    #[serde(default)]
+    cortada: bool,
 }
 
 fn leer_mac(texto: &str) -> Result<Mac, &'static str> {
@@ -66,6 +72,7 @@ struct Tarjeta {
     octetos: u64,
     tiradas: u64,
     aprendidas: VecDeque<Mac>,
+    cortada: bool,
 }
 
 impl Tarjeta {
@@ -84,6 +91,7 @@ impl Tarjeta {
             octetos: 0,
             tiradas: 0,
             aprendidas: VecDeque::new(),
+            cortada: false,
         }
     }
 
@@ -123,6 +131,26 @@ pub struct Conmutador {
     redes: HashMap<u64, Red>,
     sitio: HashMap<(u64, Mac), u16>,
     aprendidas: HashMap<(u64, Mac), (u16, Instant)>,
+    /// Vacío mientras nadie mira: entonces no se cuenta nada.
+    pub(super) mirado: HashMap<u64, Recuento>,
+}
+
+fn apuntar(
+    mirado: &mut HashMap<u64, Recuento>,
+    red: u64,
+    de: i32,
+    a: i32,
+    trama: &[u8],
+    ahora: Instant,
+) {
+    let Some(r) = mirado.get_mut(&red) else {
+        return;
+    };
+    if ahora < r.hasta {
+        r.apuntar(de, a, trama, ahora);
+    } else {
+        mirado.remove(&red);
+    }
 }
 
 impl Conmutador {
@@ -146,7 +174,9 @@ impl Conmutador {
             if !ritmo.is_finite() || ritmo < 0. {
                 return Err("Velocidad incorrecta.");
             }
-            red.puertos.push(f.puerto);
+            if !f.cortada {
+                red.puertos.push(f.puerto);
+            }
             fichas.push((f, mac, ritmo));
         }
         // Solo se cambia la configuración después de validar la orden entera.
@@ -164,9 +194,12 @@ impl Conmutador {
                 }
             }
             (t.red, t.mac, t.ip, t.ritmo) = (f.red, mac, f.ip, ritmo);
+            t.cortada = f.cortada;
             nuevo.sitio.insert((t.red, t.mac), f.puerto);
             nuevo.tarjetas.insert(f.puerto, t);
         }
+        nuevo.mirado = std::mem::take(&mut self.mirado);
+        nuevo.mirado.retain(|id, _| nuevo.redes.contains_key(id));
         *self = nuevo;
         Ok(())
     }
@@ -176,6 +209,24 @@ impl Conmutador {
             .iter()
             .map(|(&p, t)| (p, [t.tramas, t.octetos, t.tiradas]))
             .collect()
+    }
+
+    /// Lo contado de esas redes. Pedirlo hace que se siga contando.
+    pub fn trafico(&mut self, redes: &[u64], ahora: Instant) -> HashMap<u64, Resumen> {
+        self.mirado.retain(|_, r| ahora < r.hasta);
+        let mut res = HashMap::new();
+        for &id in redes {
+            let cabe = self.mirado.len() < REDES || self.mirado.contains_key(&id);
+            if cabe && self.redes.contains_key(&id) {
+                let r = self
+                    .mirado
+                    .entry(id)
+                    .or_insert_with(|| Recuento::nuevo(ahora));
+                r.renovar(ahora);
+                res.insert(id, r.resumen(ahora));
+            }
+        }
+        res
     }
 
     fn olvidar(&mut self, red: u64, mac: Mac) {
@@ -219,6 +270,9 @@ impl Conmutador {
         let Some(t) = self.tarjetas.get_mut(&puerto) else {
             return;
         };
+        if t.cortada {
+            return;
+        }
         // El límite también cuenta las tramas que luego se descartan por su origen.
         if !(14..=MAXIMO).contains(&trama.len()) || !t.admite(ahora) {
             return;
@@ -254,11 +308,20 @@ impl Conmutador {
             && let Some(r) =
                 arp(trama, servidor).or_else(|| dhcp(trama, ip, servidor, prefijo, &[]))
         {
+            if !self.mirado.is_empty() {
+                let yo = i32::from(puerto);
+                apuntar(&mut self.mirado, id, yo, SERVICIO, trama, ahora);
+                apuntar(&mut self.mirado, id, SERVICIO, yo, &r, ahora);
+            }
             return enviar(&r, puerto);
         }
         if !difusion {
             if let Some(p) = self.donde(id, destino, ahora) {
-                if p != puerto {
+                if p != puerto && !self.tarjetas.get(&p).is_some_and(|t| t.cortada) {
+                    if !self.mirado.is_empty() {
+                        let (de, a) = (i32::from(puerto), i32::from(p));
+                        apuntar(&mut self.mirado, id, de, a, trama, ahora);
+                    }
                     enviar(trama, p);
                 }
                 return;
@@ -266,6 +329,9 @@ impl Conmutador {
             if !falsear {
                 return;
             }
+        }
+        if !self.mirado.is_empty() {
+            apuntar(&mut self.mirado, id, i32::from(puerto), TODOS, trama, ahora);
         }
         for &p in &self.redes[&id].puertos {
             if p != puerto {

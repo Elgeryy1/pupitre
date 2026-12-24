@@ -253,5 +253,11 @@
   {"metodo": "PUT", "ruta": "/api/windows/controladores", "rol": "admin", "que": "Sube el instalador de controladores (virtio-win-guest-tools.exe), si el servidor no tiene internet", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/windows/{id}", "rol": "alumno", "que": "En qué punto está la preparación de un Windows, para quien puede cambiarlo", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/windows/{id}/cd", "rol": "alumno", "que": "Conecta el CD de preparación a un Windows parado", "permiso": "todo"},
-  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"}
+  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"},
+  {"metodo": "GET", "ruta": "/api/red-viva", "rol": "alumno", "que": "Las redes de prácticas cuyo mapa puedes ver", "permiso": "todo", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/red-viva/avisos", "rol": "alumno", "que": "Cables cortados a los que llegas y quién está mirando el tráfico de tus redes", "permiso": "todo", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/red-viva/escritorio/{id}", "rol": "alumno", "que": "Cables cortados de un escritorio y quién mira el tráfico de sus redes", "permiso": "todo", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/red-viva/{id}", "rol": "alumno", "que": "El mapa de una red: máquinas, encendidas, unidas y con el cable cortado", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/red-viva/{id}/cable", "rol": "alumno", "que": "Corta o conecta el cable de una máquina en esa red: escritorio y cortar", "permiso": "todo", "campos": {"escritorio": "", "cortar": ""}, "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/red-viva/{id}/trafico", "rol": "alumno", "que": "Resumen del tráfico de la red, solo cabeceras. Mientras se pide, quienes están en ella ven un aviso", "permiso": "todo", "solo_rust": true}
 ]
