@@ -39,6 +39,8 @@ pub(super) struct Maquina {
     windows: bool,
     preparado: bool,
     pub generacion: i64,
+    /// Cuándo se inició por última vez.
+    pub encendido: f64,
     pub dueno: Option<i64>,
     despliegue: Option<String>,
     pieza: Option<String>,
@@ -56,6 +58,7 @@ impl Maquina {
             windows: t(&e, "so").starts_with("win"),
             preparado: e["windows"] == "preparado",
             generacion: e["generacion"].as_i64().unwrap_or(0),
+            encendido: e["encendido"].as_f64().unwrap_or(0.),
             dueno: e["dueno"].as_i64(),
             despliegue: s(&e["despliegue"]),
             pieza: s(&e["pieza"]),

@@ -181,9 +181,10 @@ fn el_borrador(c: &Contexto<'_>) -> Res<(Value, Value, Vec<Value>)> {
     }
 }
 
-/// Cambia si cambia algo de lo que se ha validado: criterios, guiones, lo que se esperaba o el disco de la máquina.
+/// Cambia si cambia algo de lo que se ha validado: criterios, guiones, lo que se esperaba o la máquina. Volver a un punto o
+/// restaurarla obliga a pararla, así que cuenta también cuándo se inició.
 fn firma(criterios: &[Value], ficha: &Value, maquina: Option<&Maquina>) -> String {
-    let disco = maquina.map(|m| (m.id.clone(), m.generacion));
+    let disco = maquina.map(|m| (m.id.clone(), m.generacion, m.encendido));
     let todo = json!([criterios, ficha, disco]);
     sesion::sha256(&volcar(&todo, Modo::Firmar))[..16].to_owned()
 }

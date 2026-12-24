@@ -218,6 +218,13 @@ async def principal():
                 assert not x["validada"] and not x["vigente"]
                 await pide("docente", "POST", f"laboratorio/{i}/aprobar", estado=409)
 
+                # Si se ha vuelto a iniciar (volver a un punto obliga a pararla), ya no se sabe si sigue estropeada
+                assert (await valida(i))["validada"]
+                with closing(sqlite3.connect(datos / "portal.db")) as db, db:
+                    db.execute("UPDATE escritorios SET encendido=99 WHERE id='orig'")
+                assert not (await pide("docente", "GET", "laboratorio/" + i))["vigente"]
+                await pide("docente", "POST", f"laboratorio/{i}/aprobar", estado=409)
+
                 # Si algo no da lo que tenía que dar, no se aprueba
                 orig.falla = {"criterios": ""}
                 copia.falla = {"criterios": "4"}
