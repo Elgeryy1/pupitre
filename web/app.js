@@ -155,10 +155,27 @@ function barraMarcados(l) {
       fijo.length > 0 && h("p", { class: "nota mal" }, `${fijo.length === quitables.length ? "Se borran" : `Otros ${fijo.length} se borran`} para siempre, con todos sus archivos.`),
       h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cancelar"), h("button", { class: "fuerte", onclick: () => { d.close(); manda(quitables, "Eliminando", (e) => api("escritorios/" + e.id, "DELETE")); } }, "Eliminar")));
   };
+  // Cambiar el equipo de varios de una vez: lo hace el servidor, uno a uno y con los permisos de cada uno.
+  const editar = () => {
+    const ids = es.map((e) => e.id), igual = ["", "No cambiar"];
+    pedir(ids.length > 1 ? `Editar ${ids.length} escritorios` : "Editar 1 escritorio", "Solo se cambia lo que elijas. Para cambiar el equipo, el escritorio tiene que estar parado.",
+      [["ram", "Memoria", { opciones: [igual, ...datos.rams.map((r) => [String(r), gb(r)])] }], ["cpu", "Procesadores", { opciones: [igual, ...datos.cpus.map((c) => [String(c), String(c)])] }],
+        ["red", "Red", { opciones: [igual, ["internet", "Con internet, sin acceso a tu red local"], ["aislada", "Sin red"]] }]],
+      "Cambiar", async (v) => {
+        const x = Object.fromEntries(Object.entries(v).filter(([, y]) => y).map(([k, y]) => [k, k === "red" ? y : +y]));
+        if (!Object.keys(x).length) throw new Error("Elige qué cambiar.");
+        const r = await api("grupo", "POST", { accion: "marcados", orden: "editar", ids, ...x });
+        dejarDeMarcar();
+        if (r.hechos) avisar(`${r.hechos} ${r.hechos > 1 ? "escritorios cambiados" : "escritorio cambiado"}.`);
+        if (r.fallos.length) avisar("No se ha podido con: " + r.fallos.join(" "), true);
+        await refrescar();
+      });
+  };
   return h("div", { class: "marcados", role: "group", "aria-label": "Escritorios marcados" }, h("strong", { role: "status" }, es.length === 1 ? "1 marcado" : `${es.length} marcados`),
     es.length < l.length ? h("button", { class: "suave", "data-k": "todos", onclick: () => { for (const e of l) marcados.add(e.id); pintar(true); } }, `Marcar los ${l.length}`) : h("button", { class: "suave", "data-k": "todos", onclick: () => { marcados.clear(); pintar(true); } }, "Desmarcar"), h("span", { class: "hueco" }),
     parados.length > 0 && boton("iniciar", `Iniciar ${parados.length}`, "iniciar", () => manda(parados, "Iniciando", (e) => api(`escritorios/${e.id}/encender`, "POST"))),
     vivos.length > 0 && boton("parar", `Parar ${vivos.length}`, "parar", () => confirmar(vivos.length > 1 ? `Parar ${vivos.length} escritorios` : "Parar 1 escritorio", alParar(vivos), "Parar", () => manda(vivos, "Parando", (e) => api(`escritorios/${e.id}/apagar`, "POST")))),
+    es.length > 0 && boton("menu", "Editar", "suave", editar),
     quitables.length > 0 && boton("papelera", `Eliminar ${quitables.length}`, "peligro", eliminar), h("button", { class: "suave", "data-k": "dejar", onclick: dejarDeMarcar }, "Dejar de marcar"));
 }
 const porGrupo = (l) => { const g = new Map(); for (const e of l) { const k = e.categoria + "/" + e.grupo; g.set(k, [...(g.get(k) || []), e]); } return [...g]; };
