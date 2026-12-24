@@ -7,7 +7,7 @@ consigue: Que lo que instala un escritorio no lo tengan que bajar de internet lo
 
 1. Entra en {servidor}, busca [Almacén de paquetes] y pulsa [Cambiar].
 2. Marca [Usar el almacén], elige cuánto disco puede ocupar y pulsa [Guardar].
-3. No hay que tocar los escritorios: los de Debian y Ubuntu con internet lo usan solos.
+3. No hay que tocar los escritorios: los de Debian y Ubuntu con internet lo usan solos. Las firmas de los paquetes se siguen comprobando.
 4. En esa misma ficha ves cuánto se ha bajado de internet y cuánto se ha entregado.
 
 Si falla

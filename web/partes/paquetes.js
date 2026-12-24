@@ -10,7 +10,7 @@ async function leer() {
 const tam = (n) => (n >= 2 ** 30 ? [n / 2 ** 30, " GB"] : [n / 2 ** 20, " MB"]).reduce((v, u) => v.toLocaleString("es-ES", { maximumFractionDigits: 1 }) + u);
 const guardar = async (v) => { await api("almacen-paquetes", "POST", v); avisar("Guardado."); await leer(); };
 function cambiar() {
-  pedir("Almacén de paquetes", "Los escritorios Debian y Ubuntu con internet bajan sus paquetes por el servidor, que se los guarda para los demás. No da internet a los que no la tienen. Las firmas se siguen comprobando en cada escritorio; lo que va por https se baja directamente.",
+  pedir("Almacén de paquetes", "Los escritorios Debian y Ubuntu con internet bajan sus paquetes por el servidor, que se los guarda para los demás. No da internet a los que no la tienen. Mientras esté puesto, los repositorios de la lista que vayan por https pasan a http; la firma de los paquetes se sigue comprobando en cada escritorio.",
     [["activo", "Usar el almacén", { type: "checkbox", checked: x.activo }], ["tope_gb", "Disco como mucho (GB)", { type: "number", min: 1, max: 500, value: x.tope_gb, ayuda: "Al llegar, se borra lo que hace más que no se pide." }],
       ["sitios", "Repositorios, uno por línea", { filas: 6 }]],
     "Guardar", (v) => guardar({ activo: v.activo, tope_gb: +v.tope_gb, sitios: v.sitios.split(/\s+/).filter(Boolean) }));

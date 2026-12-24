@@ -174,10 +174,24 @@ fn con_regla(xml: &str, uuid: &str, regla: Option<&String>) -> Result<String, Er
 }
 
 /// Solo para Debian y Ubuntu. apt pregunta cada vez: si el almacén no contesta, va directo.
+/// La imagen de Debian trae los repositorios por https, que no se puede guardar: mientras esté puesto van por http
+/// (la firma se comprueba igual) y al quitarlo vuelven como estaban.
 const GUION: &str = r#"command -v apt-get >/dev/null 2>&1 || exit 0
 a=/etc/apt/apt.conf.d/95pupitre-almacen
 d=/usr/local/lib/pupitre-almacen
-if [ "$1" = quitar ]; then rm -f "$a" "$d"; exit; fi
+c=/var/lib/pupitre-almacen-https
+if [ "$1" = quitar ]; then
+  [ -f "$c" ] && while read -r f s; do [ -f "$f" ] && sed -i "s#http://$s/#https://$s/#g" "$f"; done <"$c"
+  rm -f "$a" "$d" "$c"
+  exit
+fi
+for s in $2; do
+  for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources /etc/apt/mirrors/*.list; do
+    if [ -f "$f" ] && grep -qF "https://$s/" "$f"; then
+      sed -i "s#https://$s/#http://$s/#g" "$f" && echo "$f $s" >>"$c"
+    fi
+  done
+done
 mkdir -p /usr/local/lib
 cat >"$d" <<FIN
 #!/bin/bash
