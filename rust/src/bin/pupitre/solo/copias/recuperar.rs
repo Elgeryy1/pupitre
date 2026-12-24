@@ -19,6 +19,7 @@ pub(super) struct Pedido {
     pub(super) x: Escritorio,
     pub(super) disco: Disco,
     pub(super) persona: i64,
+    pub(super) clave: Option<Clave>,
 }
 
 /// Discos recibidos que aún no son de nadie. Están en «sobrantes» por si hay una caída. Si algo falla, se quitan.
@@ -143,11 +144,18 @@ impl Obra<'_> {
         })
     }
     /// Baja un disco de la copia. Si vuelve bien, está entero y su huella coincide.
-    fn traer(&mut self, copia: &Path, d: &Disco, nuevo: &str, marcha: &Marcha<'_>) -> Res<()> {
+    fn traer(
+        &mut self,
+        copia: &Path,
+        d: &Disco,
+        nuevo: &str,
+        marcha: &Marcha<'_>,
+        clave: Option<&Clave>,
+    ) -> Res<()> {
         let motor = self.apartar(nuevo)?;
         self.nuevos
             .push((nuevo.into(), d.capacidad, d.base.clone()));
-        let mut datos = Lee::nuevo(copia, &d.archivo, marcha)?;
+        let mut datos = Lee::nuevo(copia, &d.archivo, marcha, clave)?;
         Ok(motor.recibir(nuevo, &mut datos, d.base.as_deref())?)
     }
     /// Todo a la vez: si falla el apunte, los discos no cuentan.
@@ -340,7 +348,9 @@ impl PortalSolo {
             );
             Ok(((turno, p.id), Some(que)))
         })?;
+        let clave = self.copias.clave_de(&m)?;
         let q = Pedido {
+            clave,
             copia: d,
             m,
             x,
@@ -361,6 +371,7 @@ impl PortalSolo {
             m,
             x,
             disco,
+            clave,
             ..
         } = q;
         let c = &self.copias;
@@ -374,7 +385,7 @@ impl PortalSolo {
             corte: &c.corte,
             sigue: &|n| c.sigue(n),
         };
-        let base = leer_base(d, m, &callada)?;
+        let base = leer_base(d, m, &callada, clave.as_ref())?;
         let fila = una(&base, "escritorios", &x.id)?;
         let mut plantilla = una(&base, "plantillas", texto(&fila, "plantilla"))?;
         drop(base);
@@ -417,7 +428,7 @@ impl PortalSolo {
             let Some(b) = b else {
                 return conflicto("A la copia le falta la plantilla de ese escritorio.");
             };
-            obra.traer(d, b, v, &callada)?;
+            obra.traer(d, b, v, &callada, clave.as_ref())?;
         }
         plantilla.insert("estado".into(), Sql::Text("convertida".into()));
         plantilla.insert("dueno".into(), Sql::Null);
@@ -450,7 +461,7 @@ impl PortalSolo {
         // Se sueltan al salir, cuando el escritorio ya no está «copiando».
         let _reservas = std::mem::take(&mut obra.reales);
         let cambiar = || {
-            obra.traer(d, disco, &nuevo, &marcha)?;
+            obra.traer(d, disco, &nuevo, &marcha, q.clave.as_ref())?;
             obra.terminar(|t, ahora| {
                 volver(t)?;
                 let (categoria, tocado): (String, bool) = t.query_row(
@@ -507,6 +518,7 @@ impl PortalSolo {
             x,
             disco,
             persona,
+            clave,
         } = q;
         let motor = self.motor_de_copias()?;
         let Some(Sql::Integer(antes)) = fila.get("generacion") else {
@@ -519,7 +531,7 @@ impl PortalSolo {
             generacion += 1;
         }
         let nuevo = nombre(generacion);
-        obra.traer(d, disco, &nuevo, marcha)?;
+        obra.traer(d, disco, &nuevo, marcha, clave.as_ref())?;
         let mut aviso = "Recuperado de una copia de seguridad.";
         let callada = Marcha {
             corte: marcha.corte,
@@ -532,7 +544,7 @@ impl PortalSolo {
                 continue;
             }
             match m.disco(v) {
-                Some(q) => obra.traer(d, q, v, &callada)?,
+                Some(q) => obra.traer(d, q, v, &callada, clave.as_ref())?,
                 None if campo == "disco2" => {
                     aviso = "Recuperado de una copia de seguridad que no tenía su segundo disco: estará vacío."
                 }
@@ -594,7 +606,8 @@ impl PortalSolo {
             sigue: &|_| (),
         };
         let leida = Manifiesto::leer(&d).and_then(|m| {
-            let bd = leer_base(&d, &m, &marcha)?;
+            let clave = self.copias.clave_de(&m)?;
+            let bd = leer_base(&d, &m, &marcha, clave.as_ref())?;
             let mut l = vec![];
             // Si no hay ningún escritorio en la copia, vale una plantilla.
             for tabla in ["escritorios", "plantillas"] {
@@ -628,6 +641,7 @@ impl PortalSolo {
                 ));
             }
         };
+        let clave = self.copias.clave_de(&m)?;
         let dia = chrono::DateTime::from_timestamp(m.cuando as i64, 0)
             .map(|t| {
                 t.with_timezone(&chrono::Local)
@@ -661,7 +675,10 @@ impl PortalSolo {
         self.apuntar(|t, _| ajustar(t, "copia_probada", probadas.into()))?;
         for a in b.into_iter().chain([q]).map(|x| &x.archivo) {
             let leer = || -> std::io::Result<u64> {
-                std::io::copy(&mut Lee::nuevo(&d, a, &marcha)?, &mut std::io::sink())
+                std::io::copy(
+                    &mut Lee::nuevo(&d, a, &marcha, clave.as_ref())?,
+                    &mut std::io::sink(),
+                )
             };
             if leer().is_err() {
                 marcha.cortar()?;
@@ -685,9 +702,14 @@ impl PortalSolo {
     }
 }
 
-pub(super) fn leer_base(d: &Path, m: &Manifiesto, marcha: &Marcha<'_>) -> Res<Connection> {
+pub(super) fn leer_base(
+    d: &Path,
+    m: &Manifiesto,
+    marcha: &Marcha<'_>,
+    clave: Option<&Clave>,
+) -> Res<Connection> {
     let mut b = Vec::new();
-    Lee::nuevo(d, &m.base, marcha)?.read_to_end(&mut b)?;
+    Lee::nuevo(d, &m.base, marcha, clave)?.read_to_end(&mut b)?;
     if b.len() < 100 || !b.starts_with(b"SQLite format 3\0") {
         return conflicto("La base de datos de la copia no está bien.");
     }

@@ -8,7 +8,8 @@ use sesion::consultas::filas;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Lo que no va en la copia. «videos» son las pantallas grabadas en los exámenes.
-const FUERA: [&str; 9] = [
+const FUERA: [&str; 10] = [
+    cifrado::ARCHIVO,
     "portal.db",
     "portal.db-wal",
     "portal.db-shm",
@@ -81,6 +82,7 @@ impl PortalSolo {
     pub(super) fn hacer_copia(&self, quien: &str) -> Res<()> {
         let aj = ajustes(&self.estado()?.bd.0)?;
         let c = self.copias.carpeta(&aj)?;
+        let clave = self.copias.clave_puesta(&aj)?;
         let (nombre, obra) = loop {
             let n = Local::now().format("copia-%Y%m%d-%H%M%S").to_string();
             let obra = formato::a_medias(&c, &n);
@@ -92,7 +94,7 @@ impl PortalSolo {
             self.copias.dormir(1)?;
         };
         self.copias.carpeta(&aj)?; // si se ha desconectado justo ahora, lo recién creado está en el disco local y se quita
-        let (cuando, saltados) = self.copiar(quien, &c, &obra.0)?;
+        let (cuando, saltados) = self.copiar(quien, &c, &obra.0, clave.as_ref())?;
         let destino = c.join(&nombre);
         self.copias.carpeta(&aj)?;
         if destino.symlink_metadata().is_ok() {
@@ -122,7 +124,13 @@ impl PortalSolo {
         Ok(())
     }
 
-    fn copiar(&self, quien: &str, c: &Path, obra: &Path) -> Res<(f64, usize)> {
+    fn copiar(
+        &self,
+        quien: &str,
+        c: &Path,
+        obra: &Path,
+        clave: Option<&Clave>,
+    ) -> Res<(f64, usize)> {
         let (cuando, copias) = (hora()?, &self.copias);
         let mut foto = self.fotografiar()?;
         let motor = self.motor_de_copias()?;
@@ -147,7 +155,7 @@ impl PortalSolo {
             discos.insert(n, v);
         }
         let (lista, mut saltados, mut es) = elegir(&foto, &prefijo, &discos)?;
-        let anterior = reutilizables(c, &prefijo)?;
+        let anterior = reutilizables(c, &prefijo, clave)?;
 
         // ¿Cabe? Se cuenta sin comprimir: mejor negarse que quedarse a medias.
         let igual = |v: &String| {
@@ -167,7 +175,7 @@ impl PortalSolo {
             let nombre = titulo(&foto, &v, &es)?;
             copias.va(format!("Copiando {nombre}"));
             let e = es.iter_mut().find(|e| e.volumen == v);
-            match self.un_disco(&v, e, obra, &anterior, &discos)? {
+            match self.un_disco(&v, e, obra, &anterior, &discos, clave)? {
                 Ok(d) => hechos.push(Disco { nombre, ..d }),
                 Err(motivo) => saltados.push(Saltado {
                     volumen: v,
@@ -191,13 +199,13 @@ impl PortalSolo {
             corte: &copias.corte,
             sigue: &|_| (),
         };
-        let m = Manifiesto {
+        let mut m = Manifiesto {
             formato: 1,
             cuando,
             quien: quien.into(),
             prefijo,
-            base: guardar_base(&mut foto, obra)?,
-            datos: self.guardar_datos(obra, &callada)?,
+            base: guardar_base(&mut foto, obra, clave)?,
+            datos: self.guardar_datos(obra, &callada, clave)?,
             escritorios: es
                 .into_iter()
                 .map(|e| Escritorio {
@@ -211,7 +219,11 @@ impl PortalSolo {
                 .collect(),
             discos: hechos,
             saltados,
+            cifrado: None,
         };
+        if let Some(c) = clave {
+            m.sellar(c)?;
+        }
         m.escribir(obra)?;
         copias.va("Comprobando lo copiado".into());
         let nuevos = || {
@@ -258,6 +270,7 @@ impl PortalSolo {
         obra: &Path,
         anterior: &Anterior,
         discos: &BTreeMap<String, Volumen>,
+        clave: Option<&Clave>,
     ) -> Res<Hecho> {
         let c = &self.copias;
         let (mut actual, mut motivo) = (v.to_owned(), "No se ha dejado copiar.");
@@ -311,7 +324,7 @@ impl PortalSolo {
             let nombre = format!("{actual}.zst");
             // La copia de un disco en uso la hace libvirt. Leerlo tal cual daría una copia estropeada.
             if vivo && let Some(r) = m.real() {
-                match self.en_vivo(r, &actual, obra, &nombre, discos)? {
+                match self.en_vivo(r, &actual, obra, &nombre, discos, clave)? {
                     Ok(d) => return Ok(Ok(d)),
                     Err(m) => motivo = m,
                 }
@@ -333,7 +346,7 @@ impl PortalSolo {
             if let Some(d) = self.repetir(&actual, &ficha, anterior, obra, &nombre)? {
                 return Ok(Ok(d));
             }
-            let leido = self.bajar(&m, &actual, obra, &nombre)?;
+            let leido = self.bajar(&m, &actual, obra, &nombre, clave)?;
             let despues = mirar().ok().filter(|x| !x.1).and_then(|x| x.0);
             match leido {
                 Some(archivo)
@@ -366,6 +379,7 @@ impl PortalSolo {
         obra: &Path,
         nombre: &str,
         discos: &BTreeMap<String, Volumen>,
+        clave: Option<&Clave>,
     ) -> Res<Result<Disco, &'static str>> {
         let c = &self.copias;
         let Some(medida) = r.vista.discos.get(v).map(|d| &d.medida) else {
@@ -388,7 +402,7 @@ impl PortalSolo {
                 return Ok(Err(ILEGIBLE));
             }
         };
-        let Some(archivo) = self.bajar(r, &foto.nombre, obra, nombre)? else {
+        let Some(archivo) = self.bajar(r, &foto.nombre, obra, nombre, clave)? else {
             return Ok(Err(ILEGIBLE));
         };
         Ok(Ok(Disco {
@@ -458,8 +472,15 @@ impl PortalSolo {
         Ok(Some(d))
     }
     /// `None` si no se puede leer el disco. Un fallo al escribir termina la copia.
-    fn bajar(&self, m: &dyn Motor, v: &str, obra: &Path, nombre: &str) -> Res<Option<Archivo>> {
-        let mut f = Escribe::nuevo(obra, nombre.into())?;
+    fn bajar(
+        &self,
+        m: &dyn Motor,
+        v: &str,
+        obra: &Path,
+        nombre: &str,
+        clave: Option<&Clave>,
+    ) -> Res<Option<Archivo>> {
+        let mut f = Escribe::nuevo(obra, nombre.into(), clave)?;
         let mut disco = match m.leer_disco(v) {
             Ok(d) => d,
             Err(e) => {
@@ -482,8 +503,13 @@ impl PortalSolo {
         }
     }
 
-    fn guardar_datos(&self, obra: &Path, marcha: &Marcha<'_>) -> Res<Archivo> {
-        let mut f = Escribe::nuevo(obra, "datos.tar.zst".into())?;
+    fn guardar_datos(
+        &self,
+        obra: &Path,
+        marcha: &Marcha<'_>,
+        clave: Option<&Clave>,
+    ) -> Res<Archivo> {
+        let mut f = Escribe::nuevo(obra, "datos.tar.zst".into(), clave)?;
         let mut l = self
             .copias
             .datos
@@ -555,19 +581,19 @@ fn cabe(libre: u64, falta: u64) -> Res<()> {
     }
     Ok(())
 }
-fn guardar_base(foto: &mut Connection, obra: &Path) -> Res<Archivo> {
+fn guardar_base(foto: &mut Connection, obra: &Path, clave: Option<&Clave>) -> Res<Archivo> {
     let datos = foto.serialize(MAIN_DB)?;
     let mut cabecera: [u8; 100] = datos
         .get(..100)
         .and_then(|b| b.try_into().ok())
         .ok_or_else(|| Fallo::Interno("La base copiada está vacía.".into()))?;
     cabecera[18..20].fill(1); // sin diario WAL: va en un solo archivo
-    let mut f = Escribe::nuevo(obra, "portal.db.zst".into())?;
+    let mut f = Escribe::nuevo(obra, "portal.db.zst".into(), clave)?;
     f.write_all(&cabecera)?;
     f.write_all(&datos[100..])?;
     Ok(f.cerrar()?)
 }
-fn reutilizables(c: &Path, prefijo: &str) -> Res<Anterior> {
+fn reutilizables(c: &Path, prefijo: &str, clave: Option<&Clave>) -> Res<Anterior> {
     let ultima = formato::todas(c)?.into_iter().find_map(|d| {
         Some((
             Manifiesto::leer(&d).ok().filter(|m| m.prefijo == prefijo)?,
@@ -577,6 +603,9 @@ fn reutilizables(c: &Path, prefijo: &str) -> Res<Anterior> {
     let Some((m, d)) = ultima else {
         return Ok(HashMap::new());
     };
+    if m.cifrado.as_ref().map(|c| c.id.clone()) != clave.map(Clave::id) {
+        return Ok(HashMap::new());
+    }
     let discos = m.discos.into_iter();
     Ok(discos
         .filter_map(|x| Some(((x.volumen.clone(), x.sello.clone()?), (d.clone(), x))))
