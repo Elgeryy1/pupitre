@@ -136,7 +136,7 @@ En `compose.yaml` está junto, en `x-red-del-motor` y `x-del-motor`. En el progr
 
 | Qué | Dónde | Cómo se quitaría |
 |---|---|---|
-| QEMU manda las tramas de las redes de prácticas a `127.0.0.1` | `xml/redes.rs:136` y `:144` | Red y motor siguen juntos en cada servidor. Para una red entre servidores, el conmutador necesita un enlace entre ellos (túnel) |
+| QEMU manda las tramas de las redes de prácticas a `127.0.0.1` | `xml/redes.rs:141` y `:149` | Red y motor siguen juntos en cada servidor. Para una red entre servidores, el conmutador necesita un enlace entre ellos (túnel) |
 | El portal reparte los puertos de esas tarjetas mirando si están libres en su `127.0.0.1` | `solo/enchufes.rs:22-29` | Puertos por servidor: que los reserve la parte `red` y conteste cuál |
 | El portal inicia el conmutador como hijo suyo (aquí, el enlace por un enchufe local) | `solo/enchufes.rs:198`, `src/bin/enlace-red` | El enlace por TCP con autenticación, uno por servidor; el portal tendría uno por nodo (`solo/mod.rs:136`, `:699`) |
 | Un solo libvirt, por enchufe local | `solo/mod.rs:669`, `solo/faenas.rs:189`, `motor/libvirt.rs:350` | Una conexión por nodo con `qemu+tls://` y saber en qué nodo está cada escritorio |
