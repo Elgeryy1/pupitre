@@ -123,6 +123,12 @@ El motor se actualiza aparte, con los escritorios parados: `docker compose build
 - `entrada`, `portal` y `red` tienen preferencia de procesador sobre el motor y un tope de procesos.
 - Los registros de Docker y lo que cada parte escribe en memoria tienen tope. Los discos no lo tienen aparte: son los de `datos/`.
 
+## Dirección de quien entra
+
+El portal apunta la dirección IPv4 de quien entra desde otro equipo, no la de Docker, y lo que ese equipo diga en
+`X-Forwarded-For` no cuenta. Comprobado con un cliente en otra máquina. No se ha probado con Docker sin root ni por IPv6:
+ahí Docker puede entregar la dirección de su pasarela.
+
 ## Lo que este paso no trae
 
 - Entrar por SSH, programa SPICE, Escritorio remoto y publicar puertos web de una máquina: habría que publicarlos por la entrada.
