@@ -276,7 +276,7 @@ async def principal():
                     async with cliente.request(metodo, f"{base}/api/{ruta}", headers=h, json={} if metodo == "POST" else None) as r:
                         assert r.status == 200, (ruta, r.status, await r.text())
                 await admin("DELETE", "plantillas/sobra")
-                await admin("POST", "papelera/vaciar")
+                await admin("DELETE", "papelera/sobra")
                 await pide("alumno", "deal/cambios", estado=409)
                 await pide("alumno", "raro/cambios", estado=409)
                 await pide("docente", "deal/cambios", estado=202)
