@@ -3,6 +3,7 @@ import { api, avisar, confirmar, cuadro, datos, descargar, dialogo, ganchos, h, 
 const PROTOCOLOS = [["", "Todas"], ["arp", "ARP"], ["icmp", "ICMP (ping)"], ["tcp", "TCP"], ["udp", "UDP"], ["dhcp", "DHCP"], ["dns", "DNS"], ["ipv4", "IPv4"], ["ipv6", "IPv6"]];
 const hora = (t, ms) => new Date(t * 1000).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", second: "2-digit", ...(ms && { fractionalSecondDigits: 3 }) });
 const tamano = (n) => n < 1 << 20 ? `${Math.ceil(n / 1024)} KB` : `${(n / (1 << 20)).toLocaleString("es-ES", { maximumFractionDigits: 1 })} MB`;
+const deslizable = (tabla) => (tabla.tabIndex = 0, tabla); // para moverla con las flechas
 const cuantas = (n) => `${n} ${n === 1 ? "trama" : "tramas"}`;
 
 async function bajar(id) {
@@ -30,10 +31,10 @@ export function capturar(red, nombre) {
       const firma = JSON.stringify([viendo, filtro, x.total, x.tramas.at(-1)?.hora]);
       if (tabla.dataset.firma === firma) return;
       tabla.dataset.firma = firma;
-      tabla.replaceChildren(x.tramas.length ? cuadro(["Hora", "Origen", "Destino", "Protocolo", "Resumen"], x.tramas.map((t) => [
-        hora(t.hora, true), h("span", {}, t.origen, t.maquina && h("small", { class: "tenue" }, t.maquina)), t.destino, t.protocolo.toUpperCase(), t.resumen]))
+      tabla.replaceChildren(x.tramas.length ? deslizable(cuadro(["Hora", "Origen", "Destino", "Protocolo", "Resumen"], x.tramas.map((t) => [
+        hora(t.hora, true), h("span", {}, t.origen, t.maquina && h("small", { class: "tenue" }, t.maquina)), t.destino, t.protocolo.toUpperCase(), t.resumen])))
         : h("p", { class: "tenue" }, x.total ? "Ninguna trama de ese protocolo." : "Todavía no hay tramas."),
-      h("p", { class: "tenue" }, `${cuantas(x.total)} en total. Aquí se ven las últimas ${x.tramas.length}, sin su contenido.`));
+      h("p", { class: "tenue" }, `${cuantas(x.total)} en total. Aquí se ${x.tramas.length === 1 ? "ve la última" : `ven las últimas ${x.tramas.length}`}, sin su contenido.`));
     } catch (e) { viendo = null; vista.hidden = true; avisar(e.message, true); }
   }
   function una(c) {

@@ -124,7 +124,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ **La factura:** cuánto habría costado y gastado cada máquina
 - ⬜ **Hora punta:** visitas falsas para ver qué aguanta una web
 - ⬜ **Maleta forense:** investigar un incidente fabricado
-- ⬜ **Captura para Wireshark** de una red de prácticas
+- ⬜ **Captura para Wireshark** de una red de prácticas: hecha en la rama `g/captura-red`, sin unir y sin probar con máquinas reales
 - ⬜ **Práctica guiada de VLAN**
 - ⬜ **Carrera en directo:** cuánta gente lleva cada punto, sin nombres
 - ⬜ **Laboratorio de timos:** abrir un correo falso sin peligro
