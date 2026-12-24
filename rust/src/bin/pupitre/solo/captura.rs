@@ -556,3 +556,6 @@ impl PortalSolo {
         }
     }
 }
+
+#[cfg(test)]
+mod pruebas;

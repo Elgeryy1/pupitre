@@ -6,6 +6,7 @@ import "./almacenaje.js";
 import "./visores.js";
 import "./clase.js";
 import "./recursos.js";
+import "./captura.js";
 import "./moodle.js";
 import "./practicas.js";
 import "./asistente.js";

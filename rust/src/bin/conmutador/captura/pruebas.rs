@@ -86,9 +86,9 @@ fn formato_byte_a_byte() {
     assert_eq!(cabecera(), cabeza);
     #[rustfmt::skip]
     let esperado = [
-        6, 0, 0, 0, 48, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0,
+        6, 0, 0, 0, 52, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0,
         5, 0, 0, 0, 5, 0, 0, 0, b'h', b'o', b'l', b'a', b'!', 0, 0, 0,
-        1, 0, 2, 0, b'P', b'C', 0, 0, 0, 0, 0, 0, 48, 0, 0, 0,
+        1, 0, 2, 0, b'P', b'C', 0, 0, 0, 0, 0, 0, 52, 0, 0, 0,
     ];
     assert_eq!(bloque(b"hola!", Some("PC"), (2 << 32) + 1), esperado);
     let grande = bloque(&[7; 3000], None, 0);

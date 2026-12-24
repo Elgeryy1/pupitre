@@ -2,6 +2,7 @@ import { alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, datos
 import { icono } from "../dibujos.js";
 import { grupos, reservar, saltar } from "./recursos-reservas.js";
 import { pedirTopes } from "./recursos-servidor.js";
+import { capturar } from "./captura.js";
 // Redes de prácticas y lo que cada escritorio enseña de sus recursos.
 let redes = null;
 const leer = async () => { try { redes = await api("redes"); pintar(true); } catch (e) { avisar(e.message, true); } };
@@ -25,6 +26,7 @@ const elegirGrupo = (titulo, texto, boton, ruta) => pedir(titulo, texto, [["grup
 function tarjetaRed(r, n) {
   const quitar = (e) => intentar(() => api(`redes/${r.id}/conectar`, "POST", { escritorios: [e.id], quitar: true }), "Desconectado.").then(leer);
   return h("section", { class: "caja franja red-p c" + n % 6 }, h("div", { class: "titular" }, h("div", {}, h("h2", {}, r.nombre + (r.clase === "personal" ? ` de ${r.de}` : "")), h("div", { class: "fila" }, r.grupo && h("span", { class: "chapa" }, r.grupo), h("code", {}, r.rango), h("span", { class: "tenue" }, r.dhcp ? "Direcciones automáticas" : "Direcciones a mano"), r.falsear && h("span", { class: "chapa paso" }, "MAC libre"), r.clase === "grupo" && r.dhcp && !r.proteger && h("span", { class: "chapa paso", title: "Un escritorio puede hacerse pasar por otro. Se cambia en «Editar»." }, "Sin proteger"))),
+    h("button", { class: "suave", "aria-label": `Capturar el tráfico de «${r.nombre}»`, onclick: () => capturar(r.id, r.nombre) }, "Capturar"),
     r.mia && r.clase === "grupo" && boton("mas", "Conectar un grupo", "suave", () => elegirGrupo(`Conectar a «${r.nombre}»`, "Se añade esta red a todos los escritorios del grupo.", "Conectar", `redes/${r.id}/conectar`)),
     menuDe("red" + r.id, r.mia && [["Editar", () => pedir("Editar la red", "Si cambias el rango, las direcciones nuevas llegan al renovar o reiniciar el escritorio.", camposRed(r), "Guardar", async (v) => { choca(await api("redes/" + r.id, "POST", { ...v, rango: v.rango || r.rango })); leer(); })],
       r.clase === "grupo" && ["Compartir", () => compartir(`Quién puede usar «${r.nombre}»`, r.compartida, async (con) => { await api(`redes/${r.id}/compartir`, "POST", { con }); leer(); })],

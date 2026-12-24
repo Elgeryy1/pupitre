@@ -1,0 +1,6 @@
+/* Capturas de las redes de prácticas */
+.cap-lista{display:grid;gap:.5rem;justify-items:stretch}.cap-lista>button{justify-self:start}
+.cap-una{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.6rem;background:var(--papel);border:1px solid var(--linea);border-radius:10px;padding:.55rem .8rem}.cap-una small{display:block;overflow-wrap:anywhere}
+.cap-tramas .tabla{max-height:40vh;overflow:auto;font-size:.85rem}.cap-tramas th,.cap-tramas td{padding:.35rem .5rem;white-space:nowrap}.cap-tramas small{display:block}
+section[aria-label="Últimas tramas"] .fila{margin-top:1rem;align-items:center}section[aria-label="Últimas tramas"] select{width:auto}
+.barra .cap-aviso{white-space:normal}.barra:has(.cap-aviso:not([hidden])){flex-wrap:wrap}@media(max-width:640px){.barra .cap-aviso{order:9;flex-basis:100%}}
