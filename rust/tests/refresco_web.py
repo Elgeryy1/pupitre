@@ -23,6 +23,11 @@ def preparar(a):
     for n in range(30):
         a.hacer("INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado) VALUES(?,?,3,3,'base',?,?,1024,1,'aislada','apagado',0)",
                 f"z{n}", f"Equipo {n:02}", f"z{n}", f"vdi-z{n}")
+    # Varias filas de plantillas: el menú de una tarjeta cae sobre las chapas de la de abajo.
+    for n in range(9):
+        a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado) VALUES(?,?,'vdi-base','lista',0)", f"p{n}", f"Plantilla {n}")
+    for n in range(3):
+        a.hacer("INSERT INTO redes(nombre,clase,dueno,categoria,grupo,rango,creado) VALUES(?,'grupo',3,'general','A',?,0)", f"Red {n}", f"10.9.{n}.0/24")
 
 
 async def nueva(navegador, url, sesion, cambios, ancho=1280):
@@ -100,6 +105,20 @@ async def injerto(p):
 # Las opciones del menú abierto que no se pueden pulsar porque algo se pinta encima.
 TAPADAS = """() => { const m = document.querySelector('details.menu[open] > div'); return [...m.querySelectorAll('button')].filter((b) => { b.scrollIntoView({ block: 'nearest' });
   const c = b.getBoundingClientRect(); return [0.1, 0.5, 0.9].some((f) => !m.contains(document.elementFromPoint(c.x + c.width * f, c.y + c.height / 2))); }).map((b) => b.textContent); }"""
+
+
+async def menus(p, donde):
+    """Abre uno a uno los menús de la vista: ninguna opción queda debajo de otra cosa."""
+    n = await p.evaluate("document.querySelectorAll('main details.menu').length")
+    for i in range(n):
+        if not await p.evaluate("(i) => { const d = document.querySelectorAll('main details.menu')[i]; if (!d.checkVisibility()) return false; d.querySelector('summary').scrollIntoView({ block: 'center' }); d.open = true; return true; }", i):
+            continue
+        tapadas = await p.evaluate(TAPADAS)
+        if tapadas:
+            await p.screenshot(path=FOTOS / "tapado.png")
+        assert not tapadas, (donde, i, "tapadas en el menú", tapadas)
+        await p.evaluate("(i) => { document.querySelectorAll('main details.menu')[i].open = false; }", i)
+    return n
 
 
 async def escritorios(navegador, url, sesion, ancho):
@@ -185,7 +204,8 @@ async def vistas(navegador, url, sesiones, ancho):
         await p.goto(url + "/")
         await p.wait_for_selector("nav a")
         rutas = await p.evaluate("[...document.querySelectorAll('.lado nav a')].map((a) => a.getAttribute('href'))")
-        for n, r in enumerate(rutas):
+        vistos = {}
+        for n, r in enumerate(rutas + (["#despliegues/d1"] if rol == "docente" else [])):
             await p.evaluate("(r) => { location.hash = r; }", r)
             await p.wait_for_timeout(350)
             await p.evaluate("window.cinta = document.querySelector('main .cinta')")
@@ -193,7 +213,11 @@ async def vistas(navegador, url, sesiones, ancho):
             await refresco(p)
             assert await p.evaluate("!cinta || cinta.isConnected"), (rol, r)
             assert await p.evaluate("document.documentElement.scrollWidth <= innerWidth"), (rol, r, "se sale a lo ancho")
-            await p.screenshot(path=FOTOS / f"vista-{rol}-{r.strip('#') or 'escritorios'}-{ancho}.png")
+            await p.screenshot(path=FOTOS / f"vista-{rol}-{r.strip('#').replace('/', '-') or 'escritorios'}-{ancho}.png")
+            vistos[r] = await menus(p, (rol, r, ancho))
+        print(rol, ancho, "menús", {r: n for r, n in vistos.items() if n})
+        if rol == "admin":
+            assert vistos.get("#plantillas", 0) >= 9 and vistos.get("#redes", 0) >= 3, vistos
         if "#reservas" in rutas and rol == "docente":
             await p.evaluate("location.hash = 'reservas'")
             await p.wait_for_selector(".cal-dia:not(.pasado)")
