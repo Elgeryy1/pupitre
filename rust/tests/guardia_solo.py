@@ -183,6 +183,10 @@ async def principal():
             await pide("admin","GET","guardia/guiones/"+g)
 
             orden={"despliegue":"d1","pieza":"z1","minutos":240}
+            clave=(await pide("docente","POST","claves",{"nombre":"x","permiso":"todo"},estado=201))["clave"]
+            for ruta,d in (("guardia/guiones",GUION),(f"guardia/guiones/{g}",GUION),(f"guardia/guiones/{g}/lanzar",orden)):
+                async with cliente.post(f"{base}/api/{ruta}",headers={"Authorization":"Bearer "+clave},json=d) as r:
+                    assert r.status==403,(ruta,r.status,await r.text())
             await pide("vecino","POST",f"guardia/guiones/{g}/lanzar",orden,estado=404)
             await pide("docente","POST",f"guardia/guiones/{g}/lanzar",{**orden,"minutos":1},estado=400)
             await pide("docente","POST",f"guardia/guiones/{g}/lanzar",{**orden,"pieza":"otra"},estado=400)
