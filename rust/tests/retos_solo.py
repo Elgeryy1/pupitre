@@ -71,6 +71,7 @@ async def principal(cliente):
     def antes(a):
         base_de_clase(a)
         a.crear_persona("vecino", "Vecino", "", "docente", categoria="otra", cifrada="externa$$")
+        a.hacer("UPDATE escritorios SET despliegue=NULL WHERE despliegue='d1'")
         for rol, persona in QUIENES.items():
             poner(a, "r" + rol, persona, so="debian13xfce", estado="apagado")
         a.hacer("UPDATE personas SET rol='alumno',nombre='Nombre '||usuario WHERE id IN(4,5,6,7,8,10)")
