@@ -58,6 +58,11 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         ));
     }
     let nombre = t["nombre"].as_str().ok_or("Plantilla sin nombre")?;
+    if matches!(accion, "convertir" | "abrir" | "borrar")
+        && let Some(f) = cuidar_discos::plantilla_ocupada(c.bd, id)?
+    {
+        return Ok(f);
+    }
     match accion {
         "editar" => editar(c, &t),
         "dueno" => traspasar(c, &t, nombre),
@@ -208,10 +213,15 @@ fn usos(c: &mut Contexto<'_>, t: &Value, nombre: &str, detalle: bool) -> Result<
     args.push(id.to_owned().into());
     let mut visibles = vec![];
     let (mut otros, mut tirados) = (0, 0);
+    // Los soltados salieron de ella pero no dependen: se quedan como están.
+    let sueltos = cuidar_discos::sueltos(c.bd, c.motor)?;
+    let mut aparte = 0;
     let sql=format!("SELECT e.id,e.nombre,e.dueno,e.estado,e.version,p.nombre dueno_nombre,p.grupo,p.categoria,({donde}) visible
         FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.plantilla=? ORDER BY p.grupo,p.nombre");
     for mut e in filas(c.bd, &sql, rusqlite::params_from_iter(args))? {
-        if matches!(e["estado"].as_str(), Some("papelera" | "desechando")) {
+        if e["id"].as_str().is_some_and(|i| sueltos.contains(i)) {
+            aparte += usize::from(e["visible"] == 1);
+        } else if matches!(e["estado"].as_str(), Some("papelera" | "desechando")) {
             tirados += 1
         } else if e["visible"] == 1 {
             if let Some(obj) = e.as_object_mut() {
@@ -238,13 +248,13 @@ fn usos(c: &mut Contexto<'_>, t: &Value, nombre: &str, detalle: bool) -> Result<
             .as_str()
             .and_then(|v| discos.get(v))
             .map(|d| &d.medida);
-        return Ok(Cambio::json(
-            StatusCode::OK,
-            json!({"compartido":permisos::compartido_con(c.bd,"plantilla",id)?,"escritorios":visibles,
+        let mut x = json!({"compartido":permisos::compartido_con(c.bd,"plantilla",id)?,"escritorios":visibles,
             "otros":otros,"papelera":tirados,"despliegues":lista,"despliegues_otros":ajenos,"iguales":iguales,"ocupado":medida.map_or(0,|m|m.ocupado),"capacidad":medida.map_or(0,|m|m.capacidad),
-            "dueno_nombre":t["dueno_nombre"],"horas":papelera::horas(c.bd,categoria)?}),
-            None,
-        ));
+            "dueno_nombre":t["dueno_nombre"],"horas":papelera::horas(c.bd,categoria)?});
+        if aparte > 0 {
+            x["sueltos"] = aparte.into();
+        }
+        return Ok(Cambio::json(StatusCode::OK, x, None));
     }
     if otros > 0 {
         return Ok(conflicto(&format!(
@@ -323,6 +333,9 @@ fn duplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     if !p.accesible(bd, "plantilla", id, dueno)? {
         return Ok(mal("Elige una plantilla disponible."));
     }
+    if let Some(f) = cuidar_discos::plantilla_ocupada(bd, id)? {
+        return Ok(f);
+    }
     let nombre = match claves::texto(c.datos, "nombre", "el nombre de la plantilla", 40) {
         Ok(s) => s,
         Err(m) => return Ok(mal(&m)),
@@ -374,9 +387,11 @@ fn escritorio(c: &mut Contexto<'_>, nombre: &str, abrir: bool) -> Result<Cambio,
         if id == "debian13xfce" {
             return Ok(conflicto("La plantilla de fábrica no se puede convertir."));
         }
-        if bd
-            .prepare("SELECT 1 FROM escritorios WHERE plantilla=?")?
-            .exists([id])?
+        let sueltos = cuidar_discos::sueltos(bd, c.motor)?;
+        let suyos = filas(bd, "SELECT id FROM escritorios WHERE plantilla=?", [id])?;
+        if suyos
+            .iter()
+            .any(|x| !x["id"].as_str().is_some_and(|i| sueltos.contains(i)))
         {
             return Ok(conflicto(
                 "Hay escritorios que usan esta plantilla, quizá en la papelera. No se puede convertir.",

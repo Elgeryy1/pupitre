@@ -1,5 +1,5 @@
 import { icono, portada } from "./dibujos.js";
-import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, errores, fijar, formulario, ganchos, gb, guarda, h, iniciales, intentar, junta, llano, logo, menuDe, nombreGrupo, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, salir, sesion, verErrores, yo } from "./nucleo.js";
+import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, errores, fijar, formulario, ganchos, gb, guarda, h, iniciales, intentar, junta, llano, logo, menuDe, nombreGrupo, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, salir, sesion, sueltosDe, verErrores, yo } from "./nucleo.js";
 import "./partes/indice.js";
 import { avisoApagado, nuevoEscritorio, puedeCrear } from "./partes/equipos.js";
 let huella = "", reloj = 0, enMenu = "";
@@ -70,7 +70,7 @@ function opciones(e) {
   if (vivo || e.estado === "apagando") l.push(["Forzar parada", () => confirmar("Forzar la parada", "Se corta la corriente al escritorio. Se puede perder lo que no esté guardado.", "Forzar", () => hacer(e, "forzar"))]);
   if (docente && e.estado === "listo") l.push(["Guardar como plantilla", () => pedir("Guardar como plantilla", "El escritorio se parará y su contenido completo servirá de punto de partida para otros. Antes, cierra sesión en webs y borra lo personal: todo se copia." + (e.disco2_gb ? " Su segundo disco no se guarda." : ""),
     [["nombre", "Nombre de la plantilla", { maxlength: 40 }], ["detalle", "Descripción", { maxlength: 140, required: false }]], "Guardar plantilla", (d) => api("plantillas", "POST", { ...d, escritorio: e.id }))]);
-  if ((vivo || quieto) && !e.sin_restaurar && !e.propio) l.push(["Restaurar", () => confirmar(`Restaurar «${e.nombre}»`, `El escritorio${ajena(e) ? ` de ${e.dueno_nombre}` : ""} vuelve al estado de la plantilla. ` + (guarda(e.categoria) ? `Lo que hay ahora se guarda ${plazo(guarda(e.categoria))} en sus puntos de recuperación.` : "Se borran para siempre todos sus archivos y programas."), guarda(e.categoria) ? "Restaurar" : "Borrar y restaurar", () => hacer(e, "restaurar")), 1]);
+  if ((vivo || quieto) && !e.sin_restaurar && !e.propio) l.push(["Restaurar", () => confirmar(`Restaurar «${e.nombre}»`, `El escritorio${ajena(e) ? ` de ${e.dueno_nombre}` : ""} vuelve al estado de la plantilla. ` + (e.suelto ? `Ahora está suelto: volverá a depender de «${e.plantilla_nombre}». Se pierde lo que le diferencia de ella. ` : "") + (guarda(e.categoria) ? `Lo que hay ahora se guarda ${plazo(guarda(e.categoria))} en sus puntos de recuperación.` : "Se borran para siempre todos sus archivos y programas."), guarda(e.categoria) ? "Restaurar" : "Borrar y restaurar", () => hacer(e, "restaurar")), 1]);
   l.push(...junta("opciones", e));
   if ((docente || e.creador === yo.id) && (vivo || quieto)) l.push(["Eliminar", () => confirmar(`Eliminar «${e.nombre}»`, guarda(e.categoria) ? `El escritorio de ${e.dueno_nombre} va a la papelera con todos sus archivos. Se puede recuperar durante ${plazo(guarda(e.categoria))}.` : `Se borra para siempre el escritorio de ${e.dueno_nombre} con todos sus archivos.`, "Eliminar", () => intentar(() => api("escritorios/" + e.id, "DELETE"))), 1]);
   return menuDe(e.id, l);
@@ -87,7 +87,7 @@ function mandos(e) {
 function informacion(e) {
   const dato = (k, v) => h("div", { class: "dato" }, h("dt", {}, k), h("dd", {}, v)), pieza = (i, x) => h("span", { class: "ficha" }, icono(i), x);
   const d = dialogo("Información", h("button", { class: "cerrar", "aria-label": "Cerrar", onclick: () => d.close() }, icono("cierra")), h("div", { class: "caja franja c" + color(e) }, h("div", { class: "entre" }, h("h3", {}, e.nombre), chapa(e)),
-    h("dl", {}, dato("De", e.dueno_nombre + (e.grupo ? ` · ${e.grupo}` : "")), dato("Plantilla", e.plantilla_nombre), dato("Creado", cuando(e.creado)), dato("Último acceso", cuando(e.visto))),
+    h("dl", {}, dato("De", e.dueno_nombre + (e.grupo ? ` · ${e.grupo}` : "")), dato("Plantilla", e.plantilla_nombre + (e.suelto ? " (suelto: ya no depende de ella)" : "")), dato("Creado", cuando(e.creado)), dato("Último acceso", cuando(e.visto))),
     h("div", { class: "fila" }, pieza("cpu", `${e.cpu} CPU`), pieza("ram", gb(e.ram)), pieza("red", e.red === "internet" ? "Con internet, sin red local" : "Sin red")), junta("informacion", e)));
 }
 function tarjeta(e) {
@@ -150,7 +150,7 @@ function verEscritorios() {
     const { grupo: g, categoria: c } = es[0], suyos = todos.filter((e) => e.grupo === g && e.categoria === c && e.dueno !== yo.id), nombre = g && nombreGrupo({ nombre: g, categoria: c });
     return h("section", { class: `grupo c${color(es[0])}` }, h("div", { class: "titular" }, h("div", {}, h("h2", {}, nombre || "Sin grupo"), h("span", { class: "tenue" }, `${suyos.filter((e) => e.estado === "listo").length} de ${suyos.length} en marcha`)),
       g && boton("iniciar", "Iniciar todos", "suave", () => grupo(g, c, "encender")), g && boton("parar", "Parar todos", "suave", () => grupo(g, c, "apagar")),
-      g && h("button", { class: "peligro", onclick: () => confirmar(`Restaurar todo ${nombre}`, `Los ${suyos.length} escritorios del grupo vuelven a la plantilla. ` + (guarda(c) ? `Lo que hay ahora en cada uno se guarda ${plazo(guarda(c))} en sus puntos de recuperación.` : "Se borran para siempre los archivos del alumnado."), guarda(c) ? "Restaurar todos" : "Borrar y restaurar", () => grupo(g, c, "restaurar")) }, "Restaurar todos")), pinta(es));
+      g && h("button", { class: "peligro", onclick: () => confirmar(`Restaurar todo ${nombre}`, `Los ${suyos.length} escritorios del grupo vuelven a la plantilla.${sueltosDe(suyos)} ` + (guarda(c) ? `Lo que hay ahora en cada uno se guarda ${plazo(guarda(c))} en sus puntos de recuperación.` : "Se borran para siempre los archivos del alumnado."), guarda(c) ? "Restaurar todos" : "Borrar y restaurar", () => grupo(g, c, "restaurar")) }, "Restaurar todos")), pinta(es));
   }), faltan > 0 && h("div", { class: "fila centro mas" }, h("button", { class: "suave", "data-k": "mas", onclick: mostrarMas }, `Mostrar más (quedan ${faltan})`))];
 }
 const mostrarMas = () => { tope += PAGINA; pintar(true); };

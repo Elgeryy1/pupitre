@@ -245,6 +245,20 @@ pub(super) fn datos(
     Ok(Some(total))
 }
 
+/// Lo que ocuparía un disco suelto con todo lo que hoy ve la máquina: los bloques escritos de toda la cadena, no su tamaño.
+pub(super) fn medir(
+    carpeta: &Path,
+    capas: &[PathBuf],
+    tope: Duration,
+    seguir: &mut Seguir<'_>,
+) -> Result<Option<u64>, Error> {
+    let origen = cadena(capas);
+    let args = ["measure", "--output=json", "-O", "qcow2", &origen];
+    let (codigo, texto) = correr(carpeta, &args, tope, seguir)?;
+    let x: Value = serde_json::from_slice(&texto).unwrap_or(Value::Null);
+    Ok(x["required"].as_u64().filter(|_| codigo == 0))
+}
+
 /// Repara esa copia. Solo vale si después sale limpia.
 pub(super) fn reparar(
     carpeta: &Path,

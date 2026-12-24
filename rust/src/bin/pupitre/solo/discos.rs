@@ -423,6 +423,14 @@ pub(super) fn gestionar(
                     "Este escritorio no sale de una plantilla: no hay nada a lo que volver.",
                 ));
             }
+            if bd
+                .prepare("SELECT 1 FROM escritorios e JOIN plantillas t ON t.id=e.plantilla WHERE e.id=? AND t.estado='papelera'")?
+                .exists([id])?
+            {
+                return Ok(conflicto(
+                    "Su plantilla está en la papelera. Restáurala antes.",
+                ));
+            }
             let mensaje = format!("Restaura «{nombre}» de {usuario}");
             if c.motor.tarda() {
                 let encender = vivo && estado != "apagando";
@@ -562,7 +570,8 @@ fn ampliar(
             [id],
             |r| r.get(0),
         )?;
-        c.motor.medida(&base)?.capacidad < actual
+        // El que se soltó de una plantilla ya eliminada no tiene con qué compararse.
+        base != "ninguno" && c.motor.medida(&base)?.capacidad < actual
     };
     if destino <= actual && !pendiente {
         return Ok(mal(&format!(

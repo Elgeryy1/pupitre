@@ -109,6 +109,7 @@ pub(super) fn ver(
         ahora,
         &mut res,
     )?;
+    cuidar_discos::marcar(bd, partes.motor, &mut res)?;
     partes.poner(bd, p, &mut res)?;
     Ok(res)
 }

@@ -5,4 +5,11 @@ CREATE TABLE IF NOT EXISTS cuidado_discos(
   generacion INTEGER NOT NULL, resultado TEXT NOT NULL DEFAULT '', nota TEXT NOT NULL DEFAULT '',
   comprobado REAL NOT NULL DEFAULT 0, compactado REAL NOT NULL DEFAULT 0, ganado INTEGER NOT NULL DEFAULT 0,
   pedido TEXT NOT NULL DEFAULT '', haciendo TEXT NOT NULL DEFAULT '', previsto INTEGER NOT NULL DEFAULT -1,
-  PRIMARY KEY(escritorio,cual));
+  suelto INTEGER NOT NULL DEFAULT 0, suelto_previsto INTEGER NOT NULL DEFAULT -1, PRIMARY KEY(escritorio,cual));
+-- Lo mismo para las plantillas; «generacion» es su versión.
+CREATE TABLE IF NOT EXISTS cuidado_plantillas(
+  plantilla TEXT NOT NULL REFERENCES plantillas(id) ON DELETE CASCADE, cual INTEGER NOT NULL,
+  generacion INTEGER NOT NULL, resultado TEXT NOT NULL DEFAULT '', nota TEXT NOT NULL DEFAULT '',
+  comprobado REAL NOT NULL DEFAULT 0, compactado REAL NOT NULL DEFAULT 0, ganado INTEGER NOT NULL DEFAULT 0,
+  pedido TEXT NOT NULL DEFAULT '', haciendo TEXT NOT NULL DEFAULT '', previsto INTEGER NOT NULL DEFAULT -1,
+  suelto INTEGER NOT NULL DEFAULT 0, suelto_previsto INTEGER NOT NULL DEFAULT -1, PRIMARY KEY(plantilla,cual));

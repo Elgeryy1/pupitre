@@ -82,11 +82,29 @@ struct Tarea {
     que: String,
     /// El repaso: cuándo acaba y si además compacta.
     noche: Option<(f64, bool)>,
+    /// El disco es de una plantilla y no de un escritorio.
+    plantilla: bool,
 }
 impl Tarea {
     /// Si mientras se hace no se puede usar el escritorio.
     fn cierra(&self) -> bool {
-        self.noche.is_none()
+        self.noche.is_none() && !self.plantilla
+    }
+    /// Dónde se apunta y con qué columna.
+    fn tabla(&self) -> (&'static str, &'static str) {
+        if self.plantilla {
+            ("cuidado_plantillas", "plantilla")
+        } else {
+            ("cuidado_discos", "escritorio")
+        }
+    }
+    /// Si en ese estado se puede trabajar con su disco.
+    fn quieto(&self, estado: &str) -> bool {
+        if self.plantilla {
+            estado == "lista"
+        } else {
+            matches!(estado, "apagado" | "error")
+        }
     }
 }
 
@@ -113,6 +131,7 @@ impl Drop for Apartado<'_> {
         let _ = std::fs::remove_dir_all(&self.carpeta);
         let hecho = self.p.estado().and_then(|mut e| {
             e.bd.a_la_vez(|bd| {
+                let (tabla, clave) = self.t.tabla();
                 if let Some(antes) = &self.antes {
                     bd.execute(
                         "UPDATE escritorios SET estado=? WHERE id=? AND estado='copiando'",
@@ -120,7 +139,7 @@ impl Drop for Apartado<'_> {
                     )?;
                 }
                 bd.execute(
-                    "UPDATE cuidado_discos SET haciendo='' WHERE escritorio=? AND cual=?",
+                    &format!("UPDATE {tabla} SET haciendo='' WHERE {clave}=? AND cual=?"),
                     params![self.t.id, self.t.cual],
                 )?;
                 Ok(())
@@ -133,22 +152,24 @@ impl Drop for Apartado<'_> {
 }
 
 fn ficha(bd: &Connection, t: &Tarea) -> Result<Option<Ficha>, Error> {
+    let sql = if t.plantilla {
+        "SELECT '',t.nombre,coalesce(p.nombre,'el portal'),t.estado,t.volumen,t.version
+         FROM plantillas t LEFT JOIN personas p ON p.id=t.dueno WHERE t.id=?1 AND ?2=1"
+    } else {
+        "SELECT e.uuid,e.nombre,p.nombre,e.estado,CASE ?2 WHEN 1 THEN e.volumen ELSE e.disco2 END,e.generacion
+         FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=?1"
+    };
     Ok(bd
-        .query_row(
-            "SELECT e.uuid,e.nombre,p.nombre,e.estado,CASE ?2 WHEN 1 THEN e.volumen ELSE e.disco2 END,e.generacion
-             FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=?1",
-            params![t.id, t.cual],
-            |r| {
-                Ok(Ficha {
-                    uuid: r.get(0)?,
-                    nombre: r.get(1)?,
-                    dueno: r.get(2)?,
-                    estado: r.get(3)?,
-                    volumen: r.get(4)?,
-                    generacion: r.get(5)?,
-                })
-            },
-        )
+        .query_row(sql, params![t.id, t.cual], |r| {
+            Ok(Ficha {
+                uuid: r.get(0)?,
+                nombre: r.get(1)?,
+                dueno: r.get(2)?,
+                estado: r.get(3)?,
+                volumen: r.get(4)?,
+                generacion: r.get(5)?,
+            })
+        })
         .optional()?)
 }
 /// Apunta cómo ha quedado. Con `resultado` vacío se conserva el que había.
@@ -160,11 +181,15 @@ fn apuntar_disco(
     nota: &str,
     comprobado: Option<f64>,
 ) -> Result<(), Error> {
+    let (tabla, clave) = t.tabla();
     bd.execute(
-        "INSERT INTO cuidado_discos(escritorio,cual,generacion,resultado,nota,comprobado) VALUES(?1,?2,?3,?4,?5,coalesce(?6,0))
-         ON CONFLICT(escritorio,cual) DO UPDATE SET nota=?5,comprobado=coalesce(?6,comprobado),
-         resultado=CASE WHEN ?4<>'' THEN ?4 WHEN generacion=?3 THEN resultado ELSE '' END,
-         previsto=CASE WHEN generacion=?3 THEN previsto ELSE -1 END,generacion=?3",
+        &format!(
+            "INSERT INTO {tabla}({clave},cual,generacion,resultado,nota,comprobado) VALUES(?1,?2,?3,?4,?5,coalesce(?6,0))
+             ON CONFLICT({clave},cual) DO UPDATE SET nota=?5,comprobado=coalesce(?6,comprobado),
+             resultado=CASE WHEN ?4<>'' THEN ?4 WHEN generacion=?3 THEN resultado ELSE '' END,
+             previsto=CASE WHEN generacion=?3 THEN previsto ELSE -1 END,
+             suelto_previsto=CASE WHEN generacion=?3 THEN suelto_previsto ELSE -1 END,generacion=?3"
+        ),
         params![t.id, t.cual, generacion, resultado, nota, comprobado],
     )?;
     Ok(())
@@ -176,7 +201,7 @@ fn anotar(bd: &Connection, ahora: f64, que: &str) -> Result<(), Error> {
     )?;
     Ok(())
 }
-fn referencias(bd: &Connection, volumen: &str) -> Result<i64, Error> {
+pub(super) fn referencias(bd: &Connection, volumen: &str) -> Result<i64, Error> {
     let sql = format!(
         "SELECT count(*) FROM ({}) WHERE volumen=?",
         motor::REFERENCIAS
@@ -223,10 +248,29 @@ impl PortalSolo {
                         cual: r.get(1)?,
                         que: r.get(2)?,
                         noche: None,
+                        plantilla: false,
                     })
                 },
             )
             .optional()?;
+        let pedido = match pedido {
+            Some(t) => Some(t),
+            None => bd
+                .query_row(
+                    "SELECT plantilla,pedido FROM cuidado_plantillas WHERE pedido<>'' ORDER BY rowid LIMIT 1",
+                    [],
+                    |r| {
+                        Ok(Tarea {
+                            id: r.get(0)?,
+                            cual: 1,
+                            que: r.get(1)?,
+                            noche: None,
+                            plantilla: true,
+                        })
+                    },
+                )
+                .optional()?,
+        };
         if pedido.is_some() || !noche || copiando || !qemu::disponible() {
             return Ok(pedido);
         }
@@ -253,6 +297,7 @@ impl PortalSolo {
                         cual: r.get(1)?,
                         que: "repaso".into(),
                         noche: Some((hasta, compacta)),
+                        plantilla: false,
                     })
                 },
             )
@@ -269,9 +314,7 @@ impl PortalSolo {
         let f = ficha(&bd.0, t)?;
         let pega = match &f {
             None => Some("Ese disco ya no existe."),
-            Some(f) if !matches!(f.estado.as_str(), "apagado" | "error") => {
-                Some("No se ha hecho: el escritorio estaba en uso.")
-            }
+            Some(f) if !t.quieto(&f.estado) => Some("No se ha hecho: el escritorio estaba en uso."),
             Some(f)
                 if motor.en_marcha()?.contains(&f.uuid)
                     || motor.ocupado(&f.uuid)
@@ -292,9 +335,10 @@ impl PortalSolo {
             Some(_) => None,
         };
         let generacion = f.as_ref().map(|f| f.generacion);
+        let (tabla, clave) = t.tabla();
         bd.a_la_vez(|bd| {
             bd.execute(
-                "UPDATE cuidado_discos SET pedido='' WHERE escritorio=? AND cual=?",
+                &format!("UPDATE {tabla} SET pedido='' WHERE {clave}=? AND cual=?"),
                 params![t.id, t.cual],
             )?;
             if let (Some(pega), Some(g)) = (pega, generacion) {
@@ -308,7 +352,7 @@ impl PortalSolo {
         bd.a_la_vez(|bd| {
             apuntar_disco(bd, t, f.generacion, "", "", None)?;
             bd.execute(
-                "UPDATE cuidado_discos SET haciendo='Copiando el disco (paso 1)' WHERE escritorio=? AND cual=?",
+                &format!("UPDATE {tabla} SET haciendo='Copiando el disco (paso 1)' WHERE {clave}=? AND cual=?"),
                 params![t.id, t.cual],
             )?;
             if t.cierra() {
@@ -344,7 +388,7 @@ impl PortalSolo {
         let vale = if t.cierra() {
             f.estado == "copiando"
         } else {
-            matches!(f.estado.as_str(), "apagado" | "error")
+            t.quieto(&f.estado)
         };
         if !vale || e.motor.en_marcha()?.contains(uuid) {
             return Err(dejado("uso"));
@@ -362,9 +406,10 @@ impl PortalSolo {
     }
 
     fn marcar_paso(&self, t: &Tarea, texto: &str) -> Result<(), Error> {
+        let (tabla, clave) = t.tabla();
         self.estado()?.bd.a_la_vez(|bd| {
             bd.execute(
-                "UPDATE cuidado_discos SET haciendo=? WHERE escritorio=? AND cual=?",
+                &format!("UPDATE {tabla} SET haciendo=? WHERE {clave}=? AND cual=?"),
                 params![texto, t.id, t.cual],
             )?;
             Ok(())
@@ -542,28 +587,55 @@ impl PortalSolo {
         if reparando && sale != Sale::Danado {
             return terminar(sale.clave(), "Ya no está dañado: no hacía falta reparar.");
         }
+        let apuntar_numero = |columna: &str, valor: i64| -> Result<(), Error> {
+            let (tabla, clave) = t.tabla();
+            self.estado()?.bd.a_la_vez(|bd| {
+                bd.execute(
+                    &format!("UPDATE {tabla} SET {columna}=? WHERE {clave}=? AND cual=?"),
+                    params![valor, t.id, t.cual],
+                )?;
+                Ok(())
+            })
+        };
+        // Lo que ocupará suelto: se miden los bloques escritos de toda la cadena. El repaso no baja las capas de debajo.
+        if t.que == "comprobar"
+            && t.noche.is_none()
+            && !t.plantilla
+            && t.cual == 1
+            && disco.base.is_some()
+            && sale != Sale::Danado
+            && libre >= pesan.saturating_add(HOLGURA)
+        {
+            let mut ficheros = vec![arriba.clone()];
+            for i in 1..capas.len() {
+                match bajar(i, seguir)? {
+                    Ok(r) => ficheros.push(r),
+                    Err(_) => break,
+                }
+            }
+            if ficheros.len() == capas.len()
+                && let Some(n) = qemu::medir(carpeta, &ficheros, TOPE, seguir)?
+            {
+                apuntar_numero("suelto_previsto", con_margen(n))?;
+            }
+        }
         // Lo que se ganaría al compactar: lo que ocupa de más sobre lo que tiene escrito esta capa.
         if t.cual == 1 && sale != Sale::Danado {
             let datos = qemu::datos(carpeta, &arriba, TOPE, seguir)?;
             let previsto = datos.map_or(-1, |d| {
                 i64::try_from(disco.ocupado.saturating_sub(d)).unwrap_or(-1)
             });
-            self.estado()?.bd.a_la_vez(|bd| {
-                bd.execute(
-                    "UPDATE cuidado_discos SET previsto=? WHERE escritorio=? AND cual=1",
-                    params![previsto, t.id],
-                )?;
-                Ok(())
-            })?;
+            apuntar_numero("previsto", previsto)?;
         }
         if !reparando && !compactando && !soltando {
             return terminar(sale.clave(), "");
         }
         // Desde aquí se prepara un disco nuevo. Uno del que cuelgan otros no se toca nunca.
-        let base_de_otros = motor
-            .inventario()?
-            .values()
-            .any(|d| d.base.as_deref() == Some(f.volumen.as_str()))
+        let base_de_otros = t.plantilla && de_fabrica(&f.volumen)
+            || motor
+                .inventario()?
+                .values()
+                .any(|d| d.base.as_deref() == Some(f.volumen.as_str()))
             || referencias(&self.estado()?.bd.0, &f.volumen)? != 1;
         let resultado = if reparando { "danado" } else { sale.clave() };
         if base_de_otros {
@@ -572,17 +644,11 @@ impl PortalSolo {
         if soltando && disco.base.is_none() {
             return terminar(resultado, "Ya no depende de ninguna plantilla.");
         }
-        // Al soltarlo, el disco nuevo lleva dentro las capas de debajo; la de fábrica va comprimida y crece.
-        let mut falta = pesan;
-        if soltando {
-            for (nombre, _) in &capas {
-                let largo = motor.contenido(nombre)?.map_or(0, |d| d.largo);
-                let veces = if nombre.starts_with("base-") { 4 } else { 1 };
-                falta = falta.saturating_add(largo.saturating_mul(veces));
-            }
-        }
-        if !espacio::cabe(&motor, &f.volumen, soltando)? || libre < falta.saturating_add(HOLGURA) {
-            return terminar(resultado, "No queda sitio para preparar el disco nuevo.");
+        const SIN_SITIO: &str = "No queda sitio para preparar el disco nuevo.";
+        // Al soltarlo, lo que hará falta se mide cuando están bajadas todas las capas.
+        let cabe = soltando || espacio::cabe(&motor, &f.volumen, false)?;
+        if !cabe || libre < pesan.saturating_add(HOLGURA) {
+            return terminar(resultado, SIN_SITIO);
         }
         let minimo = prueba("VDI_PRUEBA_DISCOS_GANANCIA").unwrap_or(GANANCIA);
         let ocupado = i64::try_from(disco.ocupado)?;
@@ -608,6 +674,19 @@ impl PortalSolo {
                 match bajar(i, seguir)? {
                     Ok(r) => ficheros.push(r),
                     Err((_, nota)) => return terminar(resultado, nota),
+                }
+            }
+            if soltando {
+                let Some(n) = qemu::medir(carpeta, &ficheros, TOPE, seguir)? else {
+                    return terminar(
+                        resultado,
+                        "No se ha podido calcular cuánto ocupará. El disco sigue como estaba.",
+                    );
+                };
+                let ocupara = con_margen(n);
+                let trabajo = pesan.saturating_add(u64::try_from(ocupara)?);
+                if !espacio::caben(&motor, ocupara)? || libre < trabajo.saturating_add(HOLGURA) {
+                    return terminar(resultado, SIN_SITIO);
                 }
             }
             let nuevo = carpeta.join("nuevo.qcow2");
@@ -650,8 +729,18 @@ impl PortalSolo {
         (reparado, ganado): (bool, i64),
         seguir: &mut Seguir<'_>,
     ) -> Result<(), Error> {
-        let siguiente = f.generacion.checked_add(1).ok_or("Generación no válida.")?;
-        let nombre = format!("{}-{}-g{siguiente}.qcow2", motor.prefijo(), t.id);
+        // Una plantilla no cambia de versión: su contenido es el mismo.
+        let siguiente = if t.plantilla {
+            f.generacion
+        } else {
+            f.generacion.checked_add(1).ok_or("Generación no válida.")?
+        };
+        let nombre = if t.plantilla {
+            let azar = rand::random::<u32>();
+            format!("{}-plantilla-{}-{azar:08x}.qcow2", motor.prefijo(), t.id)
+        } else {
+            format!("{}-{}-g{siguiente}.qcow2", motor.prefijo(), t.id)
+        };
         let soltado = t.que == "soltar";
         let base = disco.base.as_deref().filter(|_| !soltado);
         const SIN_GUARDAR: &str = "No se ha podido guardar el disco nuevo.";
@@ -672,6 +761,9 @@ impl PortalSolo {
         };
         obra.terminar(|bd: &Transaction<'_>, ahora| {
             let ya = ficha(bd, t)?.ok_or("El escritorio ya no existe.")?;
+            if t.plantilla {
+                return poner_plantilla(bd, t, f, (&ya, &nombre, ahora), (reparado, &ganancia, ganado));
+            }
             let libre = if cierra {
                 ya.estado == "copiando"
             } else {
@@ -722,6 +814,12 @@ impl PortalSolo {
                 "UPDATE cuidado_discos SET previsto=? WHERE escritorio=? AND cual=?",
                 params![previsto, t.id, t.cual],
             )?;
+            if soltado {
+                bd.execute(
+                    "UPDATE cuidado_discos SET suelto=1 WHERE escritorio=? AND cual=1",
+                    [&t.id],
+                )?;
+            }
             if !reparado && !soltado {
                 bd.execute(
                     "UPDATE cuidado_discos SET compactado=?,ganado=? WHERE escritorio=? AND cual=?",
@@ -751,9 +849,10 @@ impl PortalSolo {
     /// Un disco que no está bien. Si es nuevo que esté dañado, queda en Actividad.
     fn sale_mal(&self, t: &Tarea, f: &Ficha, resultado: &str, nota: &str) -> Result<(), Error> {
         let ahora = segundos()?;
+        let (tabla, clave) = t.tabla();
         self.estado()?.bd.a_la_vez(|bd| {
             let antes: bool = bd
-                .prepare("SELECT 1 FROM cuidado_discos WHERE escritorio=? AND cual=? AND generacion=? AND resultado='danado'")?
+                .prepare(&format!("SELECT 1 FROM {tabla} WHERE {clave}=? AND cual=? AND generacion=? AND resultado='danado'"))?
                 .exists(params![t.id, t.cual, f.generacion])?;
             apuntar_disco(bd, t, f.generacion, resultado, nota, Some(ahora))?;
             if resultado == "danado" && !antes {
@@ -766,6 +865,64 @@ impl PortalSolo {
             Ok(())
         })
     }
+}
+
+/// Con sitio para lo que se escriba entre la medida y la copia.
+fn con_margen(n: u64) -> i64 {
+    i64::try_from(n.saturating_add(n / 20).saturating_add(128 << 20)).unwrap_or(i64::MAX)
+}
+
+/// Cambia el disco de una plantilla de la que no depende nadie. Al reparar, el de antes queda en una plantilla oculta.
+fn poner_plantilla(
+    bd: &Transaction<'_>,
+    t: &Tarea,
+    f: &Ficha,
+    (ya, nombre, ahora): (&Ficha, &str, f64),
+    (reparado, ganancia, ganado): (bool, &str, i64),
+) -> Result<(), Error> {
+    let haciendose = bd
+        .prepare(
+            "SELECT 1 FROM escritorios WHERE plantilla=? AND estado IN('creando','restaurando')",
+        )?
+        .exists([&t.id])?;
+    if ya.estado != "lista"
+        || ya.volumen != f.volumen
+        || referencias(bd, &f.volumen)? != 1
+        || haciendose
+    {
+        return Err(dejado("uso"));
+    }
+    if reparado {
+        bd.execute(
+            "INSERT INTO plantillas(id,nombre,detalle,volumen,estado,creado,dueno,equipo,nvram,windows,activa)
+             SELECT ?1,substr('Antes de reparar: '||nombre,1,40),detalle,volumen,'lista',?2,dueno,equipo,nvram,windows,0
+             FROM plantillas WHERE id=?3",
+            params![discos::clave(), ahora, t.id],
+        )?;
+    } else {
+        bd.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", [&f.volumen])?;
+    }
+    bd.execute("DELETE FROM sobrantes WHERE volumen=?", [nombre])?;
+    bd.execute(
+        "UPDATE plantillas SET volumen=? WHERE id=?",
+        params![nombre, t.id],
+    )?;
+    let nota = if reparado {
+        "Reparado. El disco de antes queda en una plantilla oculta.".to_owned()
+    } else {
+        format!("Compactado: se han ganado {ganancia}.")
+    };
+    apuntar_disco(bd, t, f.generacion, "bien", &nota, Some(ahora))?;
+    bd.execute(
+        "UPDATE cuidado_plantillas SET previsto=0,compactado=?,ganado=? WHERE plantilla=?",
+        params![ahora, ganado, t.id],
+    )?;
+    let hecho = if reparado { "Repara" } else { "Compacta" };
+    anotar(
+        bd,
+        ahora,
+        &format!("{hecho} el disco de la plantilla «{}»", f.nombre),
+    )
 }
 
 #[test]

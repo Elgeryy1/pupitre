@@ -65,8 +65,19 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         "SELECT volumen FROM escritorios WHERE id=?1 UNION SELECT disco2 FROM escritorios WHERE id=?1 UNION SELECT volumen FROM puntos WHERE escritorio=?1",
     ]
     .map(|sql| c.bd.prepare(sql));
+    let sueltos = cuidar_discos::sueltos(c.bd, c.motor)?;
+    let mut de =
+        c.bd.prepare("SELECT id FROM escritorios WHERE plantilla=?")?;
     let mut lista = vec![];
     for mut x in visibles(c, None)? {
+        if x.plantilla && !sueltos.is_empty() {
+            let aparte = de
+                .query_map([&x.objeto], |f| f.get::<_, String>(0))?
+                .filter(|i| i.as_ref().is_ok_and(|i| sueltos.contains(i)))
+                .count();
+            let arrastra = x.ficha["arrastra"].as_u64().unwrap_or(0);
+            x.ficha["arrastra"] = json!(arrastra.saturating_sub(aparte as u64));
+        }
         let consulta = suyos[usize::from(!x.plantilla)].as_mut();
         let consulta = consulta.map_err(|e| e.to_string())?;
         let mut ocupado = 0;
@@ -110,11 +121,13 @@ fn restaurar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         bd.execute("DELETE FROM papelera WHERE id=?", [x.id])?;
         filas.into_iter().map(|(id, _)| id).collect()
     } else {
+        let suelto = cuidar_discos::sueltos(bd, c.motor)?.contains(&x.objeto);
         let (parado,tirada):(bool,bool)=bd.query_row("SELECT e.estado='papelera',t.estado='papelera' FROM escritorios e JOIN plantillas t ON t.id=e.plantilla WHERE e.id=?",[&x.objeto],|r|Ok((r.get(0)?,r.get(1)?)))?;
         if !parado {
             return Ok(conflicto("Todavía se está parando. Espera unos segundos."));
         }
-        if tirada {
+        // Uno suelto no necesita su plantilla para volver.
+        if tirada && !suelto {
             return Ok(conflicto(
                 "Su plantilla también está en la papelera. Restaura antes la plantilla.",
             ));
@@ -148,8 +161,15 @@ fn condenar(c: &Contexto<'_>, x: &Pieza) -> Result<Option<String>, Error> {
     if x.plantilla {
         let (donde, mut args) = c.persona.alcance("p");
         args.insert(0, x.objeto.clone().into());
-        if c.bd.prepare(&format!("SELECT 1 FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.plantilla=? AND NOT ({donde})"))?.exists(params_from_iter(args))?{
-            return Ok(Some(format!("«{}» arrastra escritorios de personas que no gestionas.",x.nombre)));
+        let sueltos = cuidar_discos::sueltos(c.bd, c.motor)?;
+        let ajenos = c.bd.prepare(&format!("SELECT e.id FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.plantilla=? AND NOT ({donde})"))?
+            .query_map(params_from_iter(args), |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if ajenos.iter().any(|i| !sueltos.contains(i)) {
+            return Ok(Some(format!(
+                "«{}» arrastra escritorios de personas que no gestionas.",
+                x.nombre
+            )));
         }
     }
     c.bd.execute("UPDATE papelera SET caduca=0 WHERE id=?", [x.id])?;
@@ -282,9 +302,27 @@ pub(super) fn caducar(bd: &Connection, ahora: f64) -> Result<(), Error> {
 
 pub(super) fn plantillas(bd: &Connection, m: &dyn Motor, ahora: f64) -> Result<(), Error> {
     let filas=bd.prepare("SELECT t.id,t.volumen,coalesce(t.nvram,'') FROM plantillas t JOIN papelera x ON x.tipo='plantilla' AND x.objeto=t.id
-        WHERE t.estado='papelera' AND x.caduca<=? AND NOT EXISTS(SELECT 1 FROM escritorios WHERE plantilla=t.id)")?
+        WHERE t.estado='papelera' AND x.caduca<=?")?
         .query_map([ahora],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    if filas.is_empty() {
+        return Ok(());
+    }
+    let sueltos = cuidar_discos::sueltos(bd, m)?;
+    let mut de = bd.prepare("SELECT id FROM escritorios WHERE plantilla=?")?;
     for (id, vol, nvram) in filas {
+        let suyos = de
+            .query_map([&id], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if suyos.iter().any(|i| !sueltos.contains(i)) {
+            continue;
+        }
+        // Los soltados se quedan sin plantilla: su disco no la necesita.
+        for i in &suyos {
+            bd.execute(
+                "UPDATE escritorios SET plantilla='sin-plantilla' WHERE id=?",
+                [i],
+            )?;
+        }
         quitar_plantilla(bd, m, &id, &vol, &nvram)?;
     }
     Ok(())
