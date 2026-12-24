@@ -162,7 +162,7 @@ async def permisos(e, t):
         await p.pide("otro", "DELETE", "traidos/" + i, estado=404)
         await p.pide("ajeno", "DELETE", "traidos/" + i, estado=404)
         for malo in ("..", "%2e%2e", "a" * 12, "AAAAAAAAAAAA/.."):
-            assert (await p.pide("admin", "DELETE", "traidos/" + malo))[0] in (400, 404, 405)
+            assert (await p.pide("admin", "DELETE", "traidos/" + malo))[0] in (400, 404, 405, 501) and p.carpeta(i).exists(), malo
         await p.borrar(i, "gestor")
         assert not p.carpeta(i).exists()
 
