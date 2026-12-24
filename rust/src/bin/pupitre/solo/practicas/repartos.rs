@@ -282,7 +282,9 @@ fn ultimo(f: &Value) -> Result<(Vec<Value>, Option<f64>), Error> {
         (f["cuando"].as_f64(), varios(&f["resultados"])?),
         (
             propia["cuando"].as_f64(),
-            suyas.map(|(id, pasa)| json!({"id":id,"pasa":pasa})).collect(),
+            suyas
+                .map(|(id, pasa)| json!({"id":id,"pasa":pasa}))
+                .collect(),
         ),
     ];
     fuentes.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
