@@ -147,10 +147,7 @@ pub(super) fn repasar(bd: &Connection, ahora: f64, cuotas: bool) -> Result<(), E
 }
 
 fn papelera(bd: &Connection, ahora: f64) -> Result<(), Error> {
-    bd.execute(
-        "UPDATE avisos_solos SET activo=0 WHERE tipo='papelera'",
-        [],
-    )?;
+    bd.execute("UPDATE avisos_solos SET activo=0 WHERE tipo='papelera'", [])?;
     // Se entera quien lo tiene y quien lo tiró. Lo que dura un día o menos ya se dijo al tirarlo.
     bd.execute(
         "INSERT INTO avisos_solos(persona,tipo,clave,datos,creado)
@@ -303,7 +300,12 @@ fn nota(filas: &[Fila], ahora: f64) -> Result<Value, Error> {
                 .map(|f| Ok(serde_json::from_str::<Value>(&f.datos)?))
                 .collect::<Result<Vec<_>, Error>>()?;
             let mut x = x;
-            x.sort_by(|a, b| a["caduca"].as_f64().partial_cmp(&b["caduca"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
+            x.sort_by(|a, b| {
+                a["caduca"]
+                    .as_f64()
+                    .partial_cmp(&b["caduca"].as_f64())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
             let mut texto = String::new();
             if x.len() > 1 {
                 let nombres = x
@@ -331,13 +333,17 @@ fn nota(filas: &[Fila], ahora: f64) -> Result<Value, Error> {
                 (
                     "ojo",
                     "Tienes la cuota de disco casi llena".to_owned(),
-                    format!("Usas {uso} de {max} GB. Elimina escritorios o puntos que no necesites y vacía la papelera, o pide más sitio a quien lleva el portal."),
+                    format!(
+                        "Usas {uso} de {max} GB. Elimina escritorios o puntos que no necesites y vacía la papelera, o pide más sitio a quien lleva el portal."
+                    ),
                 )
             } else {
                 (
                     "ojo",
                     "Tienes la cuota de escritorios casi llena".to_owned(),
-                    format!("Usas {uso} de {max}. Elimina alguno que no necesites o pide más a quien lleva el portal."),
+                    format!(
+                        "Usas {uso} de {max}. Elimina alguno que no necesites o pide más a quien lleva el portal."
+                    ),
                 )
             }
         }
@@ -471,7 +477,10 @@ pub(super) fn cartas(bd: &Connection, ahora: f64, sitio: &str) -> Result<Vec<Car
         };
         res.push(Carta {
             para,
-            cuerpo: format!("{}\n\nEntra en Pupitre para verlo. {sitio}\n{pie}", lineas.join("\n")),
+            cuerpo: format!(
+                "{}\n\nEntra en Pupitre para verlo. {sitio}\n{pie}",
+                lineas.join("\n")
+            ),
             ids: filas.iter().map(|f| f.id).collect(),
         });
     }

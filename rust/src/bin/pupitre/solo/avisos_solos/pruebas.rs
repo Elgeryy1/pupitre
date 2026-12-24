@@ -80,9 +80,19 @@ fn papelera_el_dia_antes_agrupada_y_una_sola_vez() -> Result<(), Error> {
         ana[0]["titulo"],
         "3 escritorios se borran para siempre mañana"
     );
-    assert!(ana[0]["texto"].as_str().unwrap_or_default().contains("docente"));
+    assert!(
+        ana[0]["texto"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("docente")
+    );
     let doc = ver(&bd, 3, Rol::Docente, ahora)?;
-    assert!(doc[0]["texto"].as_str().unwrap_or_default().contains("Recuperar"));
+    assert!(
+        doc[0]["texto"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Recuperar")
+    );
     // Recuperado antes de tiempo: ni siquiera hace falta otra vuelta.
     bd.execute("DELETE FROM papelera WHERE objeto='uno'", [])?;
     assert_eq!(
@@ -174,7 +184,10 @@ fn admins(bd: &Connection, id: i64, ahora: f64) -> Result<Vec<String>, Error> {
 #[test]
 fn administracion_por_cualquier_camino() -> Result<(), Error> {
     let bd = base()?;
-    assert!(admins(&bd, 1, HOY)?.is_empty(), "la primera no avisa a nadie");
+    assert!(
+        admins(&bd, 1, HOY)?.is_empty(),
+        "la primera no avisa a nadie"
+    );
     // Alta (a mano, CSV o API): la hace la jefa, así que a ella no.
     alta(&bd, 5, "eva", "admin")?;
     firmar(&bd, "jefa (jefa)", Some(1), HOY)?;
@@ -194,10 +207,7 @@ fn administracion_por_cualquier_camino() -> Result<(), Error> {
     repasar(&bd, HOY + H, false)?;
     let jefa = ver(&bd, 1, Rol::Admin, HOY + H)?;
     assert_eq!(jefa.len(), 1);
-    assert_eq!(
-        jefa[0]["titulo"],
-        "Hay 2 cuentas de administración nuevas"
-    );
+    assert_eq!(jefa[0]["titulo"], "Hay 2 cuentas de administración nuevas");
     // Quien lo hizo cierra lo suyo, no lo de los demás; y borrar la cuenta nueva no borra el aviso.
     cerrar(&bd, 5, HOY + H)?;
     bd.execute("DELETE FROM personas WHERE id=3", [])?;

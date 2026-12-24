@@ -1,8 +1,8 @@
 //! De una identidad externa a una cuenta de aquí. El enlace es siempre proveedor + identificador fijo, nunca el correo ni el nombre.
 use super::{
-    avisos_solos,
     ajustes_correo::imprimible,
     atribuir_externo::{Reparto, dominio, repartir},
+    avisos_solos,
     claves::vacio,
     guardar_proveedor::{Proveedor, anterior},
     *,
@@ -240,7 +240,12 @@ pub(super) fn reconocer(
                 return no(&m);
             }
             let id = crear(bd, &v.id, ident, (&r.grupo, r.rol, &r.categoria), "", t)?;
-            avisos_solos::firmar(bd, &format!("el acceso con «{}»", v.proveedor.nombre), None, t)?;
+            avisos_solos::firmar(
+                bd,
+                &format!("el acceso con «{}»", v.proveedor.nombre),
+                None,
+                t,
+            )?;
             docencia(bd, id, r.rol, &r.docencia)?;
             entrada::apuntar(
                 bd,
