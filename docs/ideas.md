@@ -114,7 +114,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ **Red viva:** mapa de máquinas donde se conecta, se corta y se ve el tráfico
 - ⬜ **Red paso a paso:** sale un paquete, se explica y se pulsa «Siguiente»
 - ⬜ **Sucesos en directo:** cable cortado, red lenta o un disco que muere
-- ⬜ **Empresa de guardia:** incidencias, un jefe con prisa y servicios que vigilar
+- ⬜ **Empresa de guardia:** incidencias, un jefe con prisa y servicios que vigilar. Está hecha en la rama `g/empresa-guardia`, sin unir: falta probarla con máquinas de verdad (`pruebas/real_guardia.py`).
 - ⬜ **El relevo:** heredas la máquina de un compañero y su documentación. Con alumnos, permiso del centro
 - ⬜ **Retos y duelo en red cerrada:** atacar y defender sin salir del aula. En clase, permiso del centro
 - ⬜ **¿Qué ha cambiado?** Archivos y programas distintos de la plantilla
