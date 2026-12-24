@@ -122,7 +122,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ **Tinta encima:** dibujar sobre la pantalla que se enseña
 - ⬜ **Nube de clase:** pedir máquinas con código
 - ⬜ **La factura:** cuánto habría costado y gastado cada máquina
-- ⬜ **Hora punta:** visitas falsas para ver qué aguanta una web
+- ⬜ **Hora punta:** visitas falsas para ver qué aguanta una web (hecha en Rust en la rama `g/hora-punta`, sin unir)
 - ⬜ **Maleta forense:** investigar un incidente fabricado
 - ⬜ **Captura para Wireshark** de una red de prácticas
 - ⬜ **Práctica guiada de VLAN**

@@ -210,7 +210,7 @@ impl Recurso for Network {
 }
 impl Maquina for Domain {
     fn consumo(&self) -> Res<Option<Consumo>> {
-        let i = self.get_info()?;
+        let i = self.info()?;
         // Sin un periodo, lo que dice el invitado de su memoria se queda como al arrancar.
         let _ = self.set_memory_stats_period(1, sys::VIR_DOMAIN_AFFECT_LIVE);
         let datos = self.memory_stats(0).unwrap_or_default();

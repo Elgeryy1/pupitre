@@ -1,0 +1,11 @@
+/* Hora punta */
+dialog.hp{width:min(760px,calc(100vw - 1rem))}
+.hp{--s0:#2a78d6;--s1:#eb6834}:root[data-tema=oscuro] .hp{--s0:#3987e5;--s1:#d95926}
+.hp-estado{font-weight:600}.hp-estado:empty{display:none}
+.hp-cifras{display:grid;grid-template-columns:repeat(auto-fit,minmax(6rem,1fr));gap:.6rem}.hp-cifras span{display:grid}.hp-cifras strong{font-size:1.3rem;font-variant-numeric:tabular-nums}
+.hp-graficas{display:grid;gap:.8rem}.hp-grafica{margin:0;min-width:0}.hp-grafica figcaption{display:flex;justify-content:space-between;gap:.5rem}
+.hp-grafica svg{display:block;width:100%;height:92px}.hp-grafica .eje{stroke:var(--linea);stroke-width:1;vector-effect:non-scaling-stroke}
+.hp-grafica .linea{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}.hp-grafica .linea.s0{stroke:var(--s0)}.hp-grafica .linea.s1{stroke:var(--s1);stroke-dasharray:5 3}
+.hp-leyenda{display:flex;flex-wrap:wrap;gap:.2rem 1rem;margin:.2rem 0 0;font-size:.85rem;color:var(--tenue)}.hp-leyenda i{display:inline-block;width:1.1rem;border-top:3px solid var(--s0);vertical-align:middle;margin-right:.35rem}.hp-leyenda i.s1{border-top:3px dashed var(--s1)}
+.hp-lista{list-style:none;padding:0;display:grid;gap:.35rem}.hp-lista button{width:100%;justify-content:flex-start;text-align:left;white-space:normal}
+.hp .tabla{overflow-x:auto}.hp summary{cursor:pointer;font-weight:600}

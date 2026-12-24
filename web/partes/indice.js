@@ -12,6 +12,7 @@ import "./asistente.js";
 import "./entregas.js";
 import "./examen.js";
 import "./entradas.js";
+import "./hora-punta.js";
 import "./windows.js";
 import "./manual.js";
 import "./cuidado.js";

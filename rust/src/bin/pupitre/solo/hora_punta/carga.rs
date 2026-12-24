@@ -125,7 +125,7 @@ pub struct Destino {
 impl Destino {
     pub fn nuevo(local: u16, puerto: u16, ruta: String) -> io::Result<Self> {
         let tls = if cifrado(puerto) {
-            let p = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
+            let p = pupitre::descarga::cifrado();
             let c = ClientConfig::builder_with_provider(p.clone())
                 .with_safe_default_protocol_versions()
                 .map_err(io::Error::other)?
