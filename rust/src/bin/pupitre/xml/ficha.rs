@@ -186,9 +186,29 @@ pub(crate) fn definir(
                 orden: f.get::<_, u32>(1)? as usize,
                 mac: f.get(2)?,
                 puerto: if real.is_some() { f.get(3)? } else { 0 },
+                puente: String::new(),
+                vlan: 0,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
+    // Las redes del centro unidas a un puente. Una base de Python no tiene esa tabla.
+    if bd
+        .prepare("SELECT 1 FROM sqlite_master WHERE name='redes_centro'")?
+        .exists([])?
+    {
+        for t in &mut e.tarjetas {
+            if let Some(x) = bd
+                .query_row(
+                    "SELECT puente,vlan FROM redes_centro WHERE red=? AND puente<>''",
+                    [t.red],
+                    |f| Ok((f.get(0)?, f.get(1)?)),
+                )
+                .optional()?
+            {
+                (t.puente, t.vlan) = x;
+            }
+        }
+    }
     e.conmutador = ajuste("conmutador")?
         .as_u64()
         .and_then(|n| n.try_into().ok())

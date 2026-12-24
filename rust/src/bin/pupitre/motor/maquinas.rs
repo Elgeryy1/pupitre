@@ -531,6 +531,15 @@ impl Maquinas {
         }
         Ok(hecho)
     }
+    /// El de las tarjetas que van a un puente del centro: se define la primera vez que una máquina lo pide.
+    pub fn filtro_puente(&self, xml: &str) -> Res<()> {
+        let (nombre, filtro) = crate::xml::redes::filtro_puente(&self.red.familia);
+        let c = self.c()?;
+        if xml.contains(&format!("\"{nombre}\"")) && !c.filtros()?.contains(&nombre) {
+            c.definir_filtro(&filtro)?;
+        }
+        Ok(())
+    }
     /// Los de versiones anteriores que ya no usa nadie. Libvirt no deja quitar uno que use una máquina encendida.
     pub fn quitar_filtros(&self, menos: Option<&str>) -> Res<()> {
         let c = self.c()?;

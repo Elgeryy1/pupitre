@@ -342,8 +342,9 @@ fn guardar(
 /// Las tarjetas que se desenchufan: la de internet y las de las redes de prácticas.
 fn corta(red: &Value) -> &'static [&'static str] {
     match red.as_str() {
-        Some("nada") => &["network", "udp"],
-        Some("practicas") => &["network"],
+        Some("nada") => &["network", "udp", "bridge"],
+        // Un puente del centro puede salir a internet.
+        Some("practicas") => &["network", "bridge"],
         _ => &[],
     }
 }

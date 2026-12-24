@@ -259,6 +259,7 @@ pub(super) fn quitar_red(bd: &Connection, id: i64) -> Result<(), Error> {
         [id.to_string()],
     )?;
     bd.execute("DELETE FROM redes WHERE id=?", [id])?;
+    redes_centro::olvidar(bd, id)?;
     Ok(())
 }
 

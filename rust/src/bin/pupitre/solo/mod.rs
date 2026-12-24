@@ -134,6 +134,7 @@ mod recuperar_clave;
 mod recursos;
 pub(crate) mod red_viva;
 mod redes;
+mod redes_centro;
 mod referencia_api;
 mod reparto_externo;
 mod reparto_previo;
@@ -384,6 +385,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| red_viva::ruta(metodo, camino))
         .or_else(|| paso_a_paso::ruta(metodo, camino))
         .or_else(|| sucesos::ruta(metodo, camino))
+        .or_else(|| redes_centro::ruta(metodo, camino))
         .or_else(|| manual::ruta(metodo, camino))
         .or_else(|| aula::ruta(metodo, camino))
         .or_else(|| directo::ruta(metodo, camino))
@@ -708,6 +710,9 @@ impl PortalSolo {
                 "reto_jugadores",
                 "reto_ajenos",
                 "redes",
+                "redes_centro",
+                "puentes_permitidos",
+                "plantilla_redes",
                 "reservas",
                 "horarios",
                 "examenes",

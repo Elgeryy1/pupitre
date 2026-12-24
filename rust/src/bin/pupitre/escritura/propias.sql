@@ -204,3 +204,8 @@ CREATE TABLE IF NOT EXISTS copiloto_despliegues(despliegue TEXT PRIMARY KEY);
 CREATE TRIGGER IF NOT EXISTS copiloto_despliegues_sin AFTER DELETE ON despliegues BEGIN DELETE FROM copiloto_despliegues WHERE despliegue=old.id; END;
 -- Correos sobre reservas por salir. Se apuntan con el cambio y se mandan después.
 CREATE TABLE IF NOT EXISTS correos_reservas(id INTEGER PRIMARY KEY AUTOINCREMENT, persona INTEGER NOT NULL, cuando REAL NOT NULL, texto TEXT NOT NULL);
+-- Redes del centro: su fila de «redes» (sin dueño ni grupo) y lo que la distingue. Con «puente» vacío es aislada.
+CREATE TABLE IF NOT EXISTS redes_centro(
+  red INTEGER PRIMARY KEY, detalle TEXT NOT NULL DEFAULT '', puente TEXT NOT NULL DEFAULT '', vlan INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS puentes_permitidos(puente TEXT NOT NULL, vlan INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(puente,vlan));
+CREATE TABLE IF NOT EXISTS plantilla_redes(plantilla TEXT PRIMARY KEY, red INTEGER NOT NULL);

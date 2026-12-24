@@ -15,3 +15,5 @@ Si falla
 - Dice que primero prepares una clase: el grupo aún no tiene a nadie. Mira @primera-clase.
 - Cada persona monta su cliente y su servidor: usa [Redes personales]. Así no se mezclan con las de los demás.
 - La práctica es montar el servidor de direcciones: quita la marca de [Dar direcciones automáticamente].
+- Una red con nombre para quien tú quieras: la crea administración en [Redes del centro]. Aislada, o unida a un puente o VLAN del servidor que haya permitido antes en [Puentes]. Se elige en [Redes] de cada escritorio, en [Otra red] al crearlo o en la plantilla.
+- No deja eliminar una red del centro: la usa un escritorio, una plantilla o un despliegue, y dice cuál.

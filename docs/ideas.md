@@ -24,6 +24,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ Prácticas de «arregla lo que está roto» preparadas por el asistente: estropea un escritorio suyo, el portal valida los criterios y el docente aprueba. Solo Linux. Está en la rama `g/laboratorio-ia`, sin unir
 - ✅ Aula en vivo: ver pantallas, bloquear, enseñar una pantalla y mandar mensajes
 - ✅ Despliegues, tareas, asistencia, redes de prácticas, reservas y horarios
+- ⬜ Redes del centro: con nombre, aisladas o unidas a un puente o VLAN permitido, compartidas por persona, grupo o rol (hecho en Rust en `g/catalogo-redes`, sin unir)
 - ✅ Papelera, puntos de recuperación, versiones de plantilla y copias de seguridad
 - ✅ 42 situaciones que podían fallar en la base, arregladas
 - ✅ Un escritorio de usar y tirar que se cae va a la papelera (falta probarlo con el portal y máquinas reales)

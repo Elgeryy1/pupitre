@@ -194,6 +194,7 @@ impl Taller {
                 xml = ficha::definir(bd, &pedido.id, self.m.prefijo(), Some(&real))?;
                 Ok(())
             })?;
+            self.m.filtro_puente(&xml)?;
             Ok(xml)
         })
     }

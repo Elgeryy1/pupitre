@@ -47,6 +47,7 @@ fn libres(bd: &Connection) -> Result<impl Iterator<Item = u16> + use<>, Error> {
 // Encendido y parada, dentro de la transacción de quien los pide
 /// Da un puerto a cada tarjeta de prácticas. Devuelve el motivo si no quedan, sin haber tocado nada.
 pub(crate) fn reservar(bd: &Connection, id: &str) -> Result<Option<String>, Error> {
+    redes_centro::retirar(bd, id)?;
     let tarjetas = bd
         .prepare("SELECT t.red,t.mac,e.uuid FROM tarjetas t JOIN redes r ON r.id=t.red JOIN escritorios e ON e.id=t.escritorio WHERE t.escritorio=? ORDER BY t.orden,t.red")?
         .query_map([id], |f| {
@@ -170,7 +171,8 @@ fn configuracion(bd: &Connection, capturas: &captura::Capturas) -> Result<String
         AND NOT EXISTS(SELECT 1 FROM examen_puestos u WHERE u.escritorio=n.escritorio AND u.fase='dentro'),
         coalesce((SELECT s.retardo*100+s.perdida FROM sucesos s WHERE s.escritorio=n.escritorio AND s.tipo='lenta' AND s.fase='puesto'
             AND NOT EXISTS(SELECT 1 FROM examen_puestos u WHERE u.escritorio=n.escritorio AND u.fase='dentro')),0)
-        FROM enchufes n JOIN redes r ON r.id=n.red JOIN tarjetas t ON t.red=n.red AND t.escritorio=n.escritorio")?;
+        FROM enchufes n JOIN redes r ON r.id=n.red JOIN tarjetas t ON t.red=n.red AND t.escritorio=n.escritorio
+        WHERE r.rango<>''")?;
     let mut filas = consulta.query([])?;
     while let Some(f) = filas.next()? {
         let (mac, red, dhcp): (String, i64, bool) = (f.get(1)?, f.get(3)?, f.get(5)?);

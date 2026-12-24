@@ -391,7 +391,11 @@ fn recursos(
         let (dueno, llega) = (sacar(r, "dueno"), sacar(r, "llega") == 1);
         admin || dueno == p.id || docente && llega || suyas.contains(&r["id"].to_string())
     });
+    let de_plantillas = redes_centro::para_estado(bd, &mut l)?;
     res["redes_usables"] = l.into();
+    if !de_plantillas.is_empty() {
+        res["redes_plantillas"] = de_plantillas.into();
+    }
     Ok(())
 }
 

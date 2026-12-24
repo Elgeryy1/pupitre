@@ -12,6 +12,21 @@ pub(super) struct Tarjeta {
     /// El suyo en este servidor. Cero en una vista previa.
     #[serde(default)]
     pub puerto: u16,
+    /// El puente del servidor al que va, si es una red del centro unida a uno, y su VLAN (cero, sin etiqueta).
+    #[serde(default)]
+    pub puente: String,
+    #[serde(default)]
+    pub vlan: u16,
+}
+
+/// El filtro de las tarjetas que van a un puente: ni suplantar la dirección física ni repartir direcciones en la red del centro.
+pub(crate) fn filtro_puente(familia: &str) -> (String, String) {
+    let nombre = format!("{familia}-puente");
+    let xml = format!(
+        "<filter name='{nombre}' chain='root'><filterref filter='no-mac-spoofing'/><filterref filter='no-arp-mac-spoofing'/>\
+         <rule action='drop' direction='out' priority='100'><udp srcportstart='67' srcportend='67'/></rule></filter>"
+    );
+    (nombre, xml)
 }
 
 pub(crate) struct Configuracion {
@@ -118,8 +133,9 @@ impl Equipo {
         t
     }
 
-    fn practica(&self, x: &Tarjeta) -> Result<Element, Error> {
-        let mut t = nodo("interface", &[("type", "udp")]);
+    fn practica(&self, x: &Tarjeta, familia: &str) -> Result<Element, Error> {
+        let tipo = if x.puente.is_empty() { "udp" } else { "bridge" };
+        let mut t = nodo("interface", &[("type", tipo)]);
         let mac = match x.mac.as_deref().filter(|s| !s.is_empty()) {
             Some(s)
                 if s.split(':').count() == 6
@@ -135,6 +151,18 @@ impl Equipo {
             }
         };
         poner(&mut t, nodo("mac", &[("address", &mac)]));
+        if !x.puente.is_empty() {
+            poner(&mut t, nodo("source", &[("bridge", &x.puente)]));
+            if x.vlan > 0 {
+                let mut v = nodo("vlan", &[]);
+                poner(&mut v, nodo("tag", &[("id", &x.vlan.to_string())]));
+                poner(&mut t, v);
+            }
+            poner(&mut t, nodo("model", &[("type", &self.tarjeta_red)]));
+            let filtro = filtro_puente(familia).0;
+            poner(&mut t, nodo("filterref", &[("filter", &filtro)]));
+            return Ok(t);
+        }
         let mut fuente = nodo(
             "source",
             &[
@@ -167,7 +195,7 @@ impl Equipo {
             if t.red == 0 || !ids.insert(t.red) {
                 return Err("Revisa las redes de prácticas.".into());
             }
-            lista.push((t.orden, t.red, self.practica(t)?));
+            lista.push((t.orden, t.red, self.practica(t, &c.familia)?));
         }
         lista.sort_by_key(|x| (x.0, x.1));
         Ok(lista
@@ -181,7 +209,9 @@ impl Equipo {
             if t.name == "interface"
                 && (self.examen == "nada"
                     || self.examen == "practicas"
-                        && t.attributes.get("type").is_some_and(|s| s == "network"))
+                        && t.attributes
+                            .get("type")
+                            .is_some_and(|s| s == "network" || s == "bridge"))
             {
                 poner(t, nodo("link", &[("state", "down")]));
             }
@@ -210,5 +240,46 @@ impl Equipo {
         }
         poner(r, linea);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn la_de_un_puente_va_con_su_etiqueta_y_su_filtro_y_el_examen_la_corta() {
+        let e: Equipo = serde_json::from_value(serde_json::json!({"id":"e","generacion":1,"nombre":"E",
+            "uuid":"6f9619ff-8b86-4011-b42d-00c04fc964ff","ram":1024,"cpu":1,"so":"linux","firmware":"bios","tpm":false,
+            "codigo":null,"nvram":null,"disco_bus":"virtio","disco":"d","base":null,"disco2":null,"arranque":"disco","medios":[],
+            "preparar":null,"video":"virtio","grafica":null,"programa":false,"usb":false,"sonido":false,"pantallas":1,"rdp":false,
+            "entradas":false,"tarjeta_red":"virtio","red":"aislada","red_sitio":0,"conmutador":20000,"examen":"practicas","limites":{},
+            "tarjetas":[{"red":3,"orden":1,"mac":"","puente":"br0","vlan":20},{"red":4,"orden":2,"mac":"","puerto":20001}]}))
+        .expect("ficha");
+        let c = Configuracion {
+            prefijo: "vdi".into(),
+            red: "vdi".into(),
+            familia: "vdi-alumno".into(),
+            filtro: "vdi-alumno".into(),
+            atar: true,
+        };
+        let mut d = nodo("devices", &[]);
+        d.children = e.interfaces(&c).expect("tarjetas");
+        e.examen(&mut d);
+        let mut x = Vec::new();
+        d.write(&mut x).expect("XML");
+        let x = String::from_utf8(x).expect("texto");
+        for trozo in [
+            "type=\"bridge\"",
+            "bridge=\"br0\"",
+            "<tag id=\"20\" />",
+            "vdi-alumno-puente",
+            "type=\"udp\"",
+        ] {
+            assert!(x.contains(trozo), "{trozo} en {x}");
+        }
+        // La del puente, sin cable; la aislada, con él.
+        assert_eq!(x.matches("state=\"down\"").count(), 1, "{x}");
+        assert!(filtro_puente("vdi-alumno").1.contains("srcportstart='67'"));
     }
 }
