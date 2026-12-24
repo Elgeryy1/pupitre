@@ -261,7 +261,6 @@ pub(super) struct Entrada {
 fn numero(b: &[u8]) -> Res<u64> {
     // Los que no caben en octal van en binario, con el primer bit puesto.
     if b.first().is_some_and(|x| x & 0x80 != 0) {
-        // El de la suma solo tiene ocho: en binario no cabe.
         if b.len() <= 8 || b[0] != 0x80 || b[1..b.len() - 8].iter().any(|&x| x != 0) {
             return Err(ROTO.into());
         }
@@ -722,12 +721,13 @@ mod pruebas {
             ]))
             .contains("repetidos")
         );
-        let mut suma = entrada("a", b"x", b'0');
-        suma[148] = 0x80;
-        assert!(mal(ova_de(&[suma])).contains("dañado"));
         let mut corto = entrada("a", &[1; 2000], b'0');
         corto.truncate(1024);
         assert!(mal(corto).contains("cortado"));
+        // Un resumen en binario no cabe en su campo de ocho: antes tumbaba el hilo.
+        let mut binario = entrada("a", b"1", b'0');
+        binario[148] = 0x80;
+        assert!(mal(binario).contains("cortado"));
         let muchos: Vec<_> = (0..40)
             .map(|n| entrada(&format!("f{n}"), b"", b'0'))
             .collect();

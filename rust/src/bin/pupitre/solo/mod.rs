@@ -133,6 +133,7 @@ mod suplencias;
 mod tareas;
 mod temporales;
 mod trabajos;
+mod traer;
 mod uso;
 mod viajeras;
 mod visores;
@@ -371,6 +372,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| cierre::ruta(metodo, camino))
         .or_else(|| factura::ruta(metodo, camino))
         .or_else(|| viajeras::ruta(metodo, camino))
+        .or_else(|| traer::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -740,6 +742,8 @@ impl PortalSolo {
         bd.a_la_vez(|bd| crear::entregas::vigilar::retomar(bd))?;
         bd.a_la_vez(|bd| equipo::subida::retomar(bd, &motor))?;
         bd.a_la_vez(|bd| viajeras::retomar(bd, ahora))?;
+        // Antes que los discos: lo que se estaba creando con un disco traído no tiene disco.
+        bd.a_la_vez(|bd| traer::retomar(bd, &mut motor, ahora))?;
         bd.a_la_vez(|bd| manual::preparar(bd, ahora))?;
         bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
         crear::retomar(&mut bd, &mut motor)?;
@@ -1192,6 +1196,8 @@ impl PortalSolo {
                 self.clone().recibir_windows(r, quien).await
             } else if quien.uri.path().starts_with("/api/viajeras/") {
                 viajeras::recibir(self.clone(), r, quien).await
+            } else if quien.uri.path().starts_with("/api/traidos/") {
+                traer::recibir(self.clone(), r, quien).await
             } else {
                 equipo::subida::recibir(self.clone(), r, quien).await
             };
@@ -1259,6 +1265,16 @@ impl PortalSolo {
             } else {
                 viajeras::guardar(self.clone(), quien, datos).await
             };
+        }
+        if let (&Method::POST, ["traidos", _, "crear"]) = (&metodo, camino.as_slice()) {
+            let quien = Quien {
+                uri,
+                huella,
+                ip,
+                seguro,
+                propio,
+            };
+            return traer::crear(self.clone(), quien, datos).await;
         }
         let clase = metodo == Method::POST && api == "clase";
         let cifrar = lote

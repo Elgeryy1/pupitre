@@ -134,6 +134,7 @@ fn resto(datos: &Path) -> Result<Option<&'static str>, Error> {
         "portadas",
         "tareas",
         "videos",
+        "traidos",
         "windows",
     ] {
         let ruta = datos.join(n);
