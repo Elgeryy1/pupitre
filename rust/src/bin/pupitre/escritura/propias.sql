@@ -130,3 +130,6 @@ CREATE TABLE IF NOT EXISTS maleta_alumnos(
   reintento REAL NOT NULL DEFAULT 0, respuestas TEXT NOT NULL DEFAULT '{}', sellos TEXT NOT NULL DEFAULT '[]',
   aviso_sello TEXT NOT NULL DEFAULT '', conclusiones TEXT NOT NULL DEFAULT '', pista TEXT NOT NULL DEFAULT '',
   empezada REAL, terminada REAL, PRIMARY KEY(reparto,persona));
+CREATE TABLE IF NOT EXISTS foto_plantilla(
+  plantilla TEXT NOT NULL REFERENCES plantillas(id) ON DELETE CASCADE, version INTEGER NOT NULL,
+  cuando REAL NOT NULL, persona INTEGER NOT NULL, datos BLOB NOT NULL, PRIMARY KEY(plantilla,version));

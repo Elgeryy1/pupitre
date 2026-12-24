@@ -29,6 +29,7 @@ mod bajas;
 mod binario;
 mod bloque;
 mod cabe;
+mod cambiado;
 mod cambiar_correo;
 mod captura;
 mod central;
@@ -351,6 +352,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| portadas::ruta(metodo, camino))
         .or_else(|| centro::ruta(metodo, camino))
         .or_else(|| equipo::ruta(metodo, camino))
+        .or_else(|| cambiado::ruta(metodo, camino))
         .or_else(|| escritorios::ruta(metodo, camino))
         .or_else(|| miniaturas::ruta(metodo, camino))
         .or_else(|| cuaderno::ruta(metodo, camino))
@@ -775,6 +777,7 @@ impl PortalSolo {
                 "practica_huecos",
                 "practica_reparto_huecos",
                 "practica_valores",
+                "foto_plantilla",
             ],
             true,
         )?;
@@ -1682,6 +1685,7 @@ impl PortalSolo {
             Ok(Ok(r)) => {
                 let r = miniaturas::pedir(self, r).await;
                 let r = cuaderno::pedir(self, r).await;
+                let r = cambiado::pedir(self, r);
                 entradas::pedir(self, r, &host, seguro).await
             }
             Ok(Err(e)) => averia_por(e),

@@ -121,7 +121,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ **Empresa de guardia:** incidencias, un jefe con prisa y servicios que vigilar. Está hecha en la rama `g/empresa-guardia`, sin unir: falta probarla con máquinas de verdad (`pruebas/real_guardia.py`).
 - ⬜ **El relevo:** heredas la máquina de un compañero y su documentación. Con alumnos, permiso del centro
 - ⬜ **Retos y duelo en red cerrada:** atacar y defender sin salir del aula. En clase, permiso del centro. Los retos individuales están en la rama `g/retos`, sin unir; el duelo por equipos no está hecho
-- ⬜ **¿Qué ha cambiado?** Archivos y programas distintos de la plantilla
+- ⬜ **¿Qué ha cambiado?** Archivos y programas distintos de la plantilla (hecho en la rama `g/que-ha-cambiado`, sin unir; solo Linux)
 - ⬜ **Conductor y copiloto:** dos personas en un escritorio, por turnos
 - ⬜ **Tinta encima:** dibujar sobre la pantalla que se enseña. Solo con el portal en Rust. Está en `g/tinta-encima`, sin unir ni probar en clase
 - ⬜ **Nube de clase:** pedir máquinas con código (hecha en la rama `g/nube-clase`, sin unir)

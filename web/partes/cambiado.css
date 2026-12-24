@@ -1,0 +1,9 @@
+/* ¿Qué ha cambiado? */
+.cambiado{overflow-wrap:anywhere}.cambiado-resumen{font-weight:700;font-size:1.05rem}
+.cambiado details{border:1px solid var(--linea);border-radius:10px;margin:.5rem 0;padding:0 .8rem}.cambiado summary{cursor:pointer;padding:.6rem 0;font-weight:700}
+.cambiado ul{list-style:none;margin:0 0 .6rem;padding:0;display:grid;gap:.45rem}.cambiado li button{min-height:32px;margin-left:.4rem}
+.cambiado-diff pre{margin:.4rem 0;padding:.6rem;max-height:18rem;overflow:auto;background:var(--papel);border:1px solid var(--linea);border-radius:8px;font-size:.85rem;white-space:pre-wrap}
+.cambiado-diff pre span{display:block;min-height:1.2em}.cambiado-diff .pone{background:var(--okf);color:var(--ok)}.cambiado-diff .quita{background:var(--malf);color:var(--malt)}
+
+/* Con el menú abierto, los botones de la tarjeta de debajo no lo tapan. */
+.esquina:has(details[open]){z-index:3}

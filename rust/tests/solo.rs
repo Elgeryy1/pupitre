@@ -940,3 +940,8 @@ fn retos_en_red_cerrada() -> std::io::Result<()> {
 fn maleta_forense() -> std::io::Result<()> {
     probar("tests/maleta_solo.py")
 }
+
+#[test]
+fn que_ha_cambiado() -> std::io::Result<()> {
+    probar("tests/cambiado_solo.py")
+}
