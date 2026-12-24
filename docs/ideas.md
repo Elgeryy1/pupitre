@@ -126,7 +126,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ **Maleta forense:** investigar un incidente fabricado
 - ⬜ **Captura para Wireshark** de una red de prácticas
 - ⬜ **Práctica guiada de VLAN**
-- ✅ **Carrera en directo:** cuánta gente lleva cada punto, sin nombres. Con menos de 6 personas no se cuenta. Falta probarlo en clase
+- ✅ **Carrera en directo:** cuánta gente lleva cada punto, sin nombres. Con menos de 6 personas no se cuenta. Está en `g/carrera-directo`, sin unir ni probar en clase
 - ⬜ **Laboratorio de timos:** abrir un correo falso sin peligro
 - 🔒 **Repetición por hitos:** ver qué hizo y cuándo. Son datos de menores
 - 🔒 **Fábrica en el navegador:** autómatas. Hace falta un docente del ciclo
