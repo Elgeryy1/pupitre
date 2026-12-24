@@ -20,11 +20,13 @@ pub(super) struct Tarjeta {
 }
 
 /// El filtro de las tarjetas que van a un puente: ni suplantar la dirección física ni repartir direcciones en la red del centro.
+/// Sin IPv6, como el resto de tarjetas del alumnado.
 pub(crate) fn filtro_puente(familia: &str) -> (String, String) {
     let nombre = format!("{familia}-puente");
     let xml = format!(
         "<filter name='{nombre}' chain='root'><filterref filter='no-mac-spoofing'/><filterref filter='no-arp-mac-spoofing'/>\
-         <rule action='drop' direction='out' priority='100'><udp srcportstart='67' srcportend='67'/></rule></filter>"
+         <rule action='drop' direction='out' priority='100'><udp srcportstart='67' srcportend='67'/></rule>\
+         <rule action='drop' direction='inout' priority='210'><mac protocolid='ipv6'/></rule></filter>"
     );
     (nombre, xml)
 }
@@ -276,5 +278,7 @@ mod pruebas {
         // La del puente, sin cable; la aislada, con él.
         assert_eq!(x.matches("state=\"down\"").count(), 1, "{x}");
         assert!(filtro_puente("vdi-alumno").1.contains("srcportstart='67'"));
+        // Con IPv6 un escritorio podría anunciarse como enrutador a toda la red del centro.
+        assert!(filtro_puente("vdi-alumno").1.contains("<mac protocolid='ipv6'/>"));
     }
 }
