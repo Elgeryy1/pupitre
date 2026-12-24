@@ -1,5 +1,6 @@
 import { alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, datos, dialogo, formulario, ganchos, gb, h, intentar, menuDe, nombreGrupo, pedir, pintar, refrescar, vacio, yo } from "../nucleo.js";
 import { colorDe } from "../dibujos.js";
+import { cabe, olvidar } from "./recursos-cabe.js";
 // Calendario de reservas, recursos, reglas y horarios.
 const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"], ALTO = 46;
 const mas = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
@@ -22,7 +23,7 @@ async function cargar(forzar) {
   pedida = clave;
   try { const [l, r] = await Promise.all([api(ruta), api("recursos")]); if (pedida === clave) { lista = l; info = r; pintar(true); } } catch (e) { avisar(e.message, true); }
 }
-const recargar = () => cargar(true);
+const recargar = () => { olvidar(); return cargar(true); };
 
 // Reservas que coinciden, una al lado de otra
 function carriles(l) {
@@ -87,7 +88,7 @@ export function reservar(previo = {}) {
   const fin = new Date(+i + 3600000), r = previo.recurso || recurso || datos.reservables[0].id;
   const enviar = async (v) => {
     const [t, ...o] = v.para.split(":"), c = { recurso: v.recurso, titulo: v.titulo || (t === "g" ? gs.find((g) => g[0] === o.join(":"))[1] : ""), ambito: t === "g" ? "grupo" : "escritorio", objeto: o.join(":"), fecha: v.fecha, desde: v.desde, hasta: v.hasta, semanas: +v.semanas, puestos: +v.puestos, ram: +v.ram, sitio: !!v.sitio };
-    const hecho = (x) => { d.close(); avisar(x.hechas > 1 ? `Reservado durante ${x.hechas} semanas.` : "Reserva hecha."); dia = new Date(v.fecha + "T00:00"); recurso = v.recurso; refrescar(); cargar(true); };
+    const hecho = (x) => { d.close(); avisar(x.hechas > 1 ? `Reservado durante ${x.hechas} semanas.` : "Reserva hecha."); dia = new Date(v.fecha + "T00:00"); recurso = v.recurso; refrescar(); recargar(); };
     const x = await api("reservas", "POST", c);
     if (!x.sustituye) return hecho(x);
     confirmar("Hay otras reservas a esa hora", `Para hacer sitio se anularía: ${x.sustituye.join("; ")}. Tienen menos prioridad que la tuya, y se avisará a quien las hizo.`, "Anular esas y reservar", async () => { try { hecho(await api("reservas", "POST", { ...c, sustituir: true })); } catch (e) { avisar(e.message, true); } });
@@ -119,9 +120,9 @@ function ver() {
   cargar();
   const actual = info?.recursos.find((x) => x.id === recurso), regla = info?.regla, i = modo === "dia" ? dia : lunes(dia);
   const cabeza = cinta("Reservas", "Aparta memoria o recursos para una clase a una hora");
-  if (!recurso) return [cabeza, vacio("No hay nada que reservar", alMenos("admin") ? "Activa un recurso para empezar." : "Quien administra el portal decide qué se puede reservar."), alMenos("admin") && h("div", { class: "fila centro" }, h("button", { class: "suave", onclick: verRecursos }, "Recursos"))];
+  if (!recurso) return [cabeza, alMenos("docente") && cabe(), vacio("No hay nada que reservar", alMenos("admin") ? "Activa un recurso para empezar." : "Quien administra el portal decide qué se puede reservar."), alMenos("admin") && h("div", { class: "fila centro" }, h("button", { class: "suave", onclick: verRecursos }, "Recursos"))];
   const paso = modo === "dia" ? 1 : 7;
-  return [cabeza, h("div", { class: "util" }, datos.reservables.length > 1 && h("select", { class: "cal-que", "aria-label": "Recurso", "data-k": "cal-que", onchange: (ev) => { recurso = ev.target.value; cargar(); } }, datos.reservables.map((x) => h("option", { value: x.id, selected: x.id === recurso }, x.nombre))),
+  return [cabeza, alMenos("docente") && cabe(), h("div", { class: "util" }, datos.reservables.length > 1 && h("select", { class: "cal-que", "aria-label": "Recurso", "data-k": "cal-que", onchange: (ev) => { recurso = ev.target.value; cargar(); } }, datos.reservables.map((x) => h("option", { value: x.id, selected: x.id === recurso }, x.nombre))),
     h("div", { class: "fila cal-mueve" }, h("button", { class: "suave", "data-k": "cal-antes", "aria-label": "Anterior", onclick: () => { dia = mas(dia, -paso); cargar(); } }, "‹"), h("button", { class: "suave", "data-k": "cal-hoy", onclick: () => { dia = hoy(); cargar(); } }, "Hoy"), h("button", { class: "suave", "data-k": "cal-sig", "aria-label": "Siguiente", onclick: () => { dia = mas(dia, paso); cargar(); } }, "›")),
     h("strong", { class: "cal-titulo" }, modo === "dia" ? corto(i, { weekday: "long", day: "numeric", month: "long" }) : `${corto(i)} – ${corto(mas(i, 6), { day: "numeric", month: "short", year: "numeric" })}`), h("span", { class: "hueco" }),
     h("div", { class: "fila cal-modo", role: "group", "aria-label": "Vista" }, [["semana", "Semana"], ["dia", "Día"]].map(([k, t]) => h("button", { class: modo === k ? null : "suave", "aria-pressed": String(modo === k), "data-k": "cal-" + k, onclick: () => { modo = k; cargar(); } }, t))),
@@ -201,7 +202,7 @@ function verHorarios() {
     }))];
 }
 
-const vista = { id: "reservas", titulo: "Reservas", icono: "reserva", rol: "alumno", seccion: "Docencia", orden: 40, ver, al_entrar: () => { pedida = ""; } };
+const vista = { id: "reservas", titulo: "Reservas", icono: "reserva", rol: "alumno", seccion: "Docencia", orden: 40, ver, al_entrar: () => { pedida = ""; olvidar(); } };
 // Al alumnado solo le sale si tiene algo que reservar.
 ganchos.datos.push(() => {
   const esta = ganchos.vistas.includes(vista), debe = alMenos("docente") || datos.reservables.length > 0;

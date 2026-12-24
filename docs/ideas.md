@@ -146,7 +146,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Tres preguntas sobre su propia configuración, para defenderla en persona
 - ⬜ Averías preparadas por IA
 - ⬜ Explicar un fallo y proponer arreglo a quien administra
-- ⬜ «Mañana no caben dos clases a las diez»
+- ⬜ «Mañana no caben dos clases a las diez» (el cálculo, sin IA, está en `g/cabe-manana`, sin unir)
 - ⬜ Escritorio aislado para un agente
 - ⬜ Pedir las cosas escribiendo: «prepara la clase de mañana para 1.º A»
 - 🔒 Elegir proveedor y gasto de la IA, y permiso del centro para datos de alumnos
@@ -183,7 +183,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Arranque de la clase por tandas y unos minutos antes
 - ⬜ Suspender en vez de apagar, sin perder lo abierto
 - ⬜ Escritorios ya encendidos, para entrar al momento
-- ⬜ «¿Cabe la clase de mañana?»
+- ⬜ «¿Cabe la clase de mañana?» (hecho en `g/cabe-manana`, sin unir)
 - ⬜ Cierre de curso con un asistente. En la rama `g/cierre-curso`, sin unir
 - ⬜ Ver a qué afecta un borrado antes de hacerlo (en la rama `g/efecto-borrado`, solo en el portal de Rust y sin unir: personas, grupos, plantillas, despliegues, medios, redes y prácticas)
 - ⬜ Despliegues sin docente: ofrecerlos a quien lleva ahora el grupo

@@ -42,7 +42,36 @@ impl Horarios<'_> {
             && !self.festivos()?.contains(&fecha)
             && self.pausa(x)?.is_empty())
     }
-    fn activos(&self) -> Resultado<Vec<Horario>> {
+    /// Cuándo tendrá en marcha lo suyo un horario que toque ese día o la víspera: de encender a la siguiente parada
+    /// que le toque. Sin ninguna en un día, se cuenta un día entero.
+    pub fn tramos(&self, x: &Horario, dia: NaiveDate) -> Resultado<Vec<(i64, i64)>> {
+        let mut res = vec![];
+        if x.encender.is_empty() {
+            return Ok(res);
+        }
+        for d in [dia.pred_opt(), Some(dia)].into_iter().flatten() {
+            if !self.toca(x, d)? {
+                continue;
+            }
+            let inicio = d.and_time(reloj(&x.encender)?);
+            let mut fin = inicio + TimeDelta::days(1);
+            if !x.apagar.is_empty() {
+                for p in [Some(d), d.succ_opt()].into_iter().flatten() {
+                    let t = p.and_time(reloj(&x.apagar)?);
+                    if t > inicio && self.toca(x, p)? {
+                        fin = fin.min(t);
+                        break;
+                    }
+                }
+            }
+            res.push((
+                instante(inicio).ok_or_else(horas_invalidas)?,
+                instante(fin).ok_or_else(horas_invalidas)?,
+            ));
+        }
+        Ok(res)
+    }
+    pub fn activos(&self) -> Resultado<Vec<Horario>> {
         let mut consulta = self.bd.prepare("SELECT * FROM horarios WHERE activo=1")?;
         Ok(consulta
             .query_map([], horario)?

@@ -810,3 +810,8 @@ fn maquinas_minimas() -> std::io::Result<()> {
 fn carrera_en_directo() -> std::io::Result<()> {
     probar("tests/carrera_solo.py")
 }
+
+#[test]
+fn cabe_la_clase() -> std::io::Result<()> {
+    probar("tests/cabe_solo.py")
+}
