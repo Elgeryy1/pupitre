@@ -2,11 +2,12 @@
 //! habla con él con el estado del portal cogido.
 use super::{
     super::{
-        horarios::{Orden, Reloj},
+        horarios::Reloj,
         *,
     },
     Copia, Enlace, Red, SIN_CONEXION, Vista, enlace::Falla,
 };
+use pupitre::horarios::Orden;
 use rusqlite::OptionalExtension;
 use sha2::{Digest, Sha256};
 use std::{

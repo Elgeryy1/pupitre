@@ -1,7 +1,6 @@
 //! La imagen de cada escritorio. En marcha se le pide a la máquina, con la base suelta; parado, vale la última que se guardó.
 //! El motor simulado no tiene pantallas: solo enseña las guardadas.
 use super::*;
-use crate::motor::real::Maquinas;
 use rustix::{
     fs::{AtFlags, Mode, OFlags, mkdirat, open, openat, renameat, unlinkat},
     io::Errno,
