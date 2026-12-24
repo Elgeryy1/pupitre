@@ -97,6 +97,11 @@ async def injerto(p):
     assert not r, r
 
 
+# Las opciones del menú abierto que no se pueden pulsar porque algo se pinta encima.
+TAPADAS = """() => { const m = document.querySelector('details.menu[open] > div'); return [...m.querySelectorAll('button')].filter((b) => { b.scrollIntoView({ block: 'nearest' });
+  const c = b.getBoundingClientRect(); return [0.1, 0.5, 0.9].some((f) => !m.contains(document.elementFromPoint(c.x + c.width * f, c.y + c.height / 2))); }).map((b) => b.textContent); }"""
+
+
 async def escritorios(navegador, url, sesion, ancho):
     cambios = []
     c, p = await nueva(navegador, url, sesion, cambios, ancho)
@@ -110,6 +115,9 @@ async def escritorios(navegador, url, sesion, ancho):
     # Un menú abierto, con el desplazamiento a medias; delante aparece otro escritorio y cambia el nombre de este.
     await tarjeta.locator("summary[aria-label='Más opciones']").click()
     await p.wait_for_timeout(200)
+    # Ninguna opción queda debajo de los botones de la tarjeta siguiente.
+    tapadas = await p.evaluate(TAPADAS)
+    assert not tapadas, ("tapadas en el menú", tapadas)
     await p.evaluate("""window.menu = document.querySelector('[data-id=z3] details.menu'); window.tarjeta = document.querySelector('[data-id=z3]');
       window.alto = scrollY""")
     antes = await p.evaluate("scrollY")
