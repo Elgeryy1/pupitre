@@ -196,7 +196,7 @@ async def hostiles(cliente):
 
             antes_discos = len(p.discos())
             v = await p.traer()
-            assert p.uno("SELECT COUNT(*) FROM plantillas WHERE nombre IN('vale','otra_suma')") == 1
+            assert p.uno("SELECT COUNT(*) FROM plantillas WHERE nombre IN('vale','otra_suma')") == 1, (v['obra'], v['lineas'])
             assert len(p.discos()) == antes_discos + 1, p.discos()
             assert p.uno("SELECT COUNT(*) FROM sobrantes") == 0
             x = next(x for x in v["lineas"] if x["nombre"] == "otra_suma")
