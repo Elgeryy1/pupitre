@@ -78,7 +78,7 @@ pub(crate) struct Dentro {
     pub reiniciar: HashMap<String, bool>,
     pub copias: HashMap<(i64, String), Copia>,
 }
-pub(crate) struct Red {
+pub struct Red {
     pub carpeta: PathBuf,
     dentro: Mutex<Dentro>,
     pub parar: AtomicBool,

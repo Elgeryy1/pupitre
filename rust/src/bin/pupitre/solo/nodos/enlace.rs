@@ -212,8 +212,7 @@ impl Enlace {
         let ultima = texto
             .lines()
             .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .next_back()
+            .rfind(|l| !l.is_empty())
             .unwrap_or("No contesta.")
             .chars()
             .take(200)
