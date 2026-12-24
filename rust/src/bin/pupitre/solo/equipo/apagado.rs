@@ -335,6 +335,13 @@ fn servidores(e: &mut Estado, ahora: f64) -> Result<(), Error> {
     Ok(())
 }
 
+fn sobrantes(bd: &rusqlite::Connection) -> Result<Vec<String>, Error> {
+    Ok(bd
+        .prepare("SELECT volumen FROM sobrantes ORDER BY 1")?
+        .query_map([], |f| f.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
 /// Discos, TPM y portadas que ya no son de nadie. Lo que siga en uso queda para otra vuelta.
 pub(in crate::solo) fn limpiar(e: &mut Estado) -> Result<(), Error> {
     let lista = |e: &Estado, sql: &str| -> Result<Vec<String>, Error> {
@@ -391,10 +398,12 @@ impl PortalSolo {
         let portal = Arc::downgrade(self);
         tokio::spawn(async move {
             let mut limpieza = 0.;
+            let mut sobraban = vec![];
             let prisa = cfg!(debug_assertions) && std::env::var_os("VDI_PRUEBA_PRISA").is_some();
             let cada = if prisa { 1. } else { 60. };
             loop {
                 let Some(p) = portal.upgrade() else { break };
+                let mut antes = std::mem::take(&mut sobraban);
                 let hecho = tokio::task::spawn_blocking(move || -> Result<_, Error> {
                     let mut e = p.estado()?;
                     let ahora = segundos()?;
@@ -404,18 +413,22 @@ impl PortalSolo {
                     servidores(&mut e, ahora)?;
                     let Estado { bd, equipos, .. } = &mut *e;
                     bd.a_la_vez(|bd| subida::olvidadas(bd, equipos, ahora))?;
+                    // Al borrarse un disco queda libre el de debajo: si la lista cambia no se espera al minuto.
+                    let sobran = sobrantes(&e.bd.0)?;
                     if limpieza == 0. {
                         limpieza = ahora + cada; // al abrir hay cosas más urgentes
-                    } else if limpieza <= ahora {
+                        antes = sobran;
+                    } else if limpieza <= ahora || sobran != antes {
                         limpieza = ahora + cada;
+                        antes = sobran;
                         limpiar(&mut e)?;
                     }
-                    Ok((limpieza, e.equipos.caidos.is_empty()))
+                    Ok((limpieza, antes, e.equipos.caidos.is_empty()))
                 })
                 .await;
                 let mut espera = if prisa { 1 } else { 10 };
-                if let Ok(Ok((l, sin_caidos))) = hecho {
-                    limpieza = l;
+                if let Ok(Ok((l, s, sin_caidos))) = hecho {
+                    (limpieza, sobraban) = (l, s);
                     if !sin_caidos && !prisa {
                         espera = 3;
                     }
