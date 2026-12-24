@@ -1066,7 +1066,7 @@ impl PortalSolo {
             return manual::entrada(&uri);
         }
         if lectura && matches!(api, "centro" | "centro/logo") {
-            return portal
+            return self
                 .estado()
                 .and_then(|e| centro::publico(&e.bd.0, api))
                 .unwrap_or_else(|_| averia());
