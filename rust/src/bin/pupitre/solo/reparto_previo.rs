@@ -4,7 +4,7 @@ use super::*;
 use motor::{Disco, Medida};
 use recursos::{Res, mal, resolver};
 use rusqlite::params_from_iter;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     matches!((m, camino), (&Method::POST, ["reparto", "previa"]))
@@ -167,6 +167,8 @@ struct Candidato {
     nombre: String,
     grupo: String,
     activa: bool,
+    /// Llega por un grupo que lleva quien pregunta: ya sabe que está en él.
+    suyo: bool,
 }
 
 /// A quién se ha nombrado, también a quien no le va a llegar.
@@ -195,9 +197,9 @@ fn candidatos(c: &Contexto<'_>, accion: &str, id: &str, datos: &Value) -> Res<Ve
     let mut consulta = c.bd.prepare(&format!(
         "SELECT p.id,p.nombre,p.grupo,p.activa FROM (SELECT ? con,? valor) x JOIN personas p ON {nombrada}"
     ))?;
-    let mut vistos = HashSet::new();
-    let mut res = vec![];
+    let mut res = BTreeMap::<i64, Candidato>::new();
     for (con, valor) in pedidos {
+        let suyo = con == "grupo" && c.persona.lleva_grupo(c.bd, &valor)?;
         let mut filas = consulta.query(params_from_iter([con, valor]))?;
         while let Some(r) = filas.next()? {
             let q = Candidato {
@@ -205,12 +207,12 @@ fn candidatos(c: &Contexto<'_>, accion: &str, id: &str, datos: &Value) -> Res<Ve
                 nombre: r.get(1)?,
                 grupo: r.get(2)?,
                 activa: r.get(3)?,
+                suyo,
             };
-            if vistos.insert(q.id) {
-                res.push(q);
-            }
+            res.entry(q.id).or_insert(q).suyo |= suyo;
         }
     }
+    let mut res = res.into_values().collect::<Vec<_>>();
     res.sort_by(|a, b| (&a.grupo, &a.nombre).cmp(&(&b.grupo, &b.nombre)));
     Ok(res)
 }
@@ -267,7 +269,7 @@ fn ausente(c: &Contexto<'_>, id: &str, q: &Candidato) -> Res<Option<&'static str
         &quien,
     )?;
     // De quien no lleva ni tiene nada en el despliegue no se cuenta nada.
-    if !tiene && !c.persona.alcanza(c.bd, q.id)? {
+    if !tiene && !q.suyo && !c.persona.alcanza(c.bd, q.id)? {
         return Ok(None);
     }
     Ok(Some(if !q.activa {
