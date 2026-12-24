@@ -77,7 +77,7 @@ pub(super) fn comprobar(c: &Contexto<'_>, id: &str) -> Result<Option<Cambio>, Er
     Ok(baja(c.bd, id)?.then(|| conflicto("Esa categoría se está eliminando.")))
 }
 
-fn identificador(nombre: &str) -> String {
+pub(super) fn identificador(nombre: &str) -> String {
     let mut base = String::new();
     for c in nombre.nfkd().filter(char::is_ascii) {
         if c.is_ascii_alphanumeric() {

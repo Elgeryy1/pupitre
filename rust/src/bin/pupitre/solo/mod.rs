@@ -79,6 +79,7 @@ mod lista_entradas;
 mod manual;
 mod miniaturas;
 mod moodle;
+mod mudanza_centro;
 pub mod motor;
 mod mudanzas;
 mod obligar_correo;
@@ -334,6 +335,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| asistente::ruta(metodo, camino))
         .or_else(|| examen::ruta(metodo, camino))
         .or_else(|| practicas::ruta(metodo, camino))
+        .or_else(|| mudanza_centro::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -659,6 +661,9 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "mudanza_origen",
+                "mudanza_obra",
+                "mudanza_linea",
             ],
             true,
         )?;
@@ -1147,6 +1152,16 @@ impl PortalSolo {
                 propio,
             };
             return entradas::ajustes(self, quien, datos).await;
+        }
+        if metodo == Method::POST && matches!(api, "mudanza-centro/traer" | "mudanza-centro/seguir") {
+            let quien = Quien {
+                uri,
+                huella,
+                ip,
+                seguro,
+                propio,
+            };
+            return mudanza_centro::arrancar(self, quien, datos).await;
         }
         let clase = metodo == Method::POST && api == "clase";
         let cifrar = lote

@@ -567,7 +567,7 @@ fn lista(c: &mut Contexto<'_>) -> Res<Cambio> {
     Ok(Cambio::json(StatusCode::OK, res.into(), None))
 }
 
-fn crear(c: &mut Contexto<'_>) -> Res<Cambio> {
+pub(super) fn crear(c: &mut Contexto<'_>) -> Res<Cambio> {
     let (bd, p, d) = (c.bd, c.persona, c.datos);
     // Un nombre con solo cifras puede llegar como número.
     let texto = |v: &Value| match v {

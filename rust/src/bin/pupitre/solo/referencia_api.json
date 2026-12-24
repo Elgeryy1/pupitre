@@ -253,5 +253,12 @@
   {"metodo": "PUT", "ruta": "/api/windows/controladores", "rol": "admin", "que": "Sube el instalador de controladores (virtio-win-guest-tools.exe), si el servidor no tiene internet", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/windows/{id}", "rol": "alumno", "que": "En qué punto está la preparación de un Windows, para quien puede cambiarlo", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/windows/{id}/cd", "rol": "alumno", "que": "Conecta el CD de preparación a un Windows parado", "permiso": "todo"},
-  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"}
+  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"},
+  {"metodo": "GET", "ruta": "/api/mudanza-centro", "rol": "admin", "que": "Cómo va la mudanza de un centro desde otro portal", "permiso": "todo", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/mudanza-centro/informe", "rol": "admin", "que": "Informe de la mudanza en CSV", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/mudanza-centro/ensayo", "rol": "admin", "que": "Lee la carpeta y dice qué se traería, sin tocar nada: solo (grupos, docentes), personas, proveedor", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/mudanza-centro/traer", "rol": "admin", "que": "Empieza a traer lo ensayado: huella, solo, personas, proveedor, tope (MB/s)", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/mudanza-centro/seguir", "rol": "admin", "que": "Sigue una mudanza pausada o interrumpida", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/mudanza-centro/parar", "rol": "admin", "que": "Pausa o cancela: accion (pausar o cancelar)", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/mudanza-centro/deshacer", "rol": "admin", "que": "Quita lo traído que nadie haya usado: confirma", "permiso": "todo", "solo_rust": true}
 ]
