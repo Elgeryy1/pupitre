@@ -117,6 +117,7 @@ try:
     arrancar()
     matar()
     a = Almacen(DATOS / "portal.db")
+    a.crear_persona("jefa", "Jefa", "", "admin", cifrada="externa$$")      # sin administración, «/» es el primer acceso
     docente = a.crear_persona("marta", "Marta", "", "docente", cifrada="externa$$")[0]
     a.hacer("INSERT INTO docencia VALUES(?,'A')", docente)
     gente = {n: a.crear_persona(n, n.title(), "A", "alumno", cifrada="externa$$")[0] for n in ("ana", "beto")}
