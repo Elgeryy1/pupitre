@@ -795,3 +795,8 @@ fn cierre_de_curso() -> std::io::Result<()> {
 fn efecto_de_los_borrados() -> std::io::Result<()> {
     probar("tests/efecto_solo.py")
 }
+
+#[test]
+fn maquinas_minimas() -> std::io::Result<()> {
+    probar("tests/minimas_solo.py")
+}

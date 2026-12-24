@@ -1,4 +1,4 @@
-import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, enviado, formulario, ganchos, gb, guarda, h, intentar, junta, menuDe, nombreGrupo, pedir, plazo, redondo, yo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, enviado, formulario, ganchos, gb, guarda, h, intentar, junta, menuDe, nombreGrupo, pedir, plazo, redondo, yo, equipo } from "../nucleo.js";
 import { QUIETO, VIVO, chapa, hacer, opciones } from "../app.js";
 import { colorDe, icono, portada } from "../dibujos.js";
 import { csv, escribir, fijarAmbito, mirar } from "./aula.js";
@@ -20,8 +20,7 @@ const destino = (es) => es.some((e) => !guarda(e.categoria)) ? "Se borra para si
 const de = (d) => datos.escritorios.filter((e) => e.despliegue === d.id);
 const faltan = (d) => { const hay = new Set(de(d).map((e) => e.dueno + "/" + e.pieza)); return d.gente.flatMap((q) => d.piezas.filter((z) => !hay.has(q.id + "/" + z.id))).length; };
 const plantillas = () => datos.plantillas.filter((p) => p.estado === "lista" && p.activa).map((p) => [p.id, p.nombre]);
-export const equipo = (z = {}) => [[["ram", "Memoria", { opciones: datos.rams.map((r) => [String(r), gb(r)]), value: String(z.ram || 2048) }], ["cpu", "Procesadores", { opciones: datos.cpus.map((c) => [String(c), String(c)]), value: String(z.cpu || 2) }]],
-  ["red", "Red", { opciones: [["internet", "Con internet, sin acceso a tu red local"], ["aislada", "Sin red"]], value: z.red }]];
+export { equipo };
 export const leer = (nodo) => { const d = {}; for (const c of nodo.querySelectorAll("[name]")) if (c.type !== "radio" || c.checked) d[c.name] = c.type === "checkbox" ? c.checked : c.value; return { ...d, ram: +d.ram, cpu: +d.cpu }; };
 // Los mismos campos se repiten por cada escritorio: sus identificadores no pueden coincidir.
 export function campos(l, n) {

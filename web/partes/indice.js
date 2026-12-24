@@ -19,3 +19,4 @@ import "./cuidado.js";
 import "./diagnostico.js";
 import "./informe.js";
 import "./cierre.js";
+import "./minimas.js";

@@ -210,11 +210,11 @@ pub(super) fn nuevo(c: &mut Contexto<'_>, dueno: i64, plantilla: &str) -> Result
         Err(m) => return Ok(mal(&m)),
     };
     let (ram, cpu, red) = match (d["ram"].as_i64(), d["cpu"].as_i64(), d["red"].as_str()) {
-        (
-            Some(r @ (1024 | 1536 | 2048 | 3072 | 4096 | 6144 | 8192)),
-            Some(n @ 1..=4),
-            Some(s @ ("aislada" | "internet")),
-        ) => (r, n, s),
+        (Some(r), Some(n @ 1..=4), Some(s @ ("aislada" | "internet")))
+            if minimas::vale(bd, plantilla, r)? =>
+        {
+            (r, n, s)
+        }
         _ => return Ok(mal("Revisa la memoria, los procesadores y la red.")),
     };
     let gb = if plantilla == "sin-plantilla" {

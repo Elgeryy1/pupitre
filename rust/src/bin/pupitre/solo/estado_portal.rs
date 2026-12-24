@@ -5,7 +5,6 @@ use rusqlite::params_from_iter;
 use sesion::consultas::filas;
 use std::collections::HashMap;
 
-const RAMS: [i64; 7] = [1024, 1536, 2048, 3072, 4096, 6144, 8192];
 const CPUS: [i64; 4] = [1, 2, 3, 4];
 const SISTEMAS: [(&str, &str, &str, i64); 4] = [
     ("linux", "Linux", "bios", 0),
@@ -34,7 +33,7 @@ pub(super) fn ver(
     let mut res = json!({
         "escritorios": escritorios(bd, p)?,
         "plantillas": plantillas(bd, p)?,
-        "rams": RAMS, "cpus": CPUS,
+        "rams": minimas::NORMALES, "cpus": CPUS,
         "medios": medios(bd, p)?,
         "sistemas": sistemas(),
         "papelera": papelera(bd, p, &categorias)?,
@@ -186,7 +185,13 @@ fn plantillas(bd: &Connection, p: &Persona) -> Result<Vec<Value>, Error> {
         let id = t["id"].as_str().ok_or("Falta la plantilla.")?;
         let dueno = t["dueno"].as_i64();
         if p.accesible(bd, "plantilla", id, dueno)? {
-            t["fabrica"] = json!(id == "debian13xfce");
+            let fabrica = id == "debian13xfce" || id == minimas::FABRICA;
+            let minima = minimas::es(bd, id)?;
+            t["fabrica"] = json!(fabrica);
+            // Solo se dice cuando lo es: Python no tiene mínimas.
+            if minima {
+                t["minima"] = json!(true);
+            }
             t["mia"] = json!(p.al_menos(Rol::Docente) && gobierna(bd, p, dueno)?);
             visibles.push(t);
         }
@@ -253,12 +258,15 @@ fn recursos(bd: &Connection) -> Result<Value, Error> {
         .parse::<i64>()?;
     // Los mismos estados que se cuentan antes de arrancar otro escritorio en el simulador.
     let ram_uso: i64 = bd.query_row(
-        "SELECT coalesce(sum(ram),0) FROM escritorios
-         WHERE estado IN ('arrancando','listo','apagando','guardando')",
+        &format!(
+            "SELECT coalesce(sum{},0) FROM escritorios
+             WHERE estado IN ('arrancando','listo','apagando','guardando')",
+            minimas::COSTE
+        ),
         [],
         |r| r.get(0),
     )?;
-    Ok(json!({"ram_uso": ram_uso, "ram_max": ram_max, "rams": RAMS, "cpus": CPUS}))
+    Ok(json!({"ram_uso": ram_uso, "ram_max": ram_max, "rams": minimas::NORMALES, "cpus": CPUS}))
 }
 
 fn papelera(bd: &Connection, p: &Persona, categorias: &[Value]) -> Result<Value, Error> {

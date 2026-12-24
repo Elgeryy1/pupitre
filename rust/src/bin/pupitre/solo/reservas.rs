@@ -60,7 +60,7 @@ pub(super) fn repartir(
 ) -> Result<i64, Error> {
     let memoria = recurso == "memoria";
     let sql = if memoria {
-        "SELECT id,dueno,ram FROM escritorios WHERE id<>?1 AND estado IN('arrancando','listo','apagando','guardando')"
+        "SELECT id,dueno,ram+iif(ram<1024,64,0) FROM escritorios WHERE id<>?1 AND estado IN('arrancando','listo','apagando','guardando')"
     } else {
         "SELECT e.id,e.dueno,1 FROM escritorios e JOIN usa u ON u.escritorio=e.id WHERE e.id<>?1 AND u.recurso=?2 AND e.estado IN('arrancando','listo','apagando')"
     };
@@ -259,7 +259,10 @@ pub(super) fn sobran(
     let total = repartir(bd, "memoria", "", &mut activas)?;
     // Lo que se está apagando o guardando ya va a dejar su sitio.
     let yendose: i64 = bd.query_row(
-        "SELECT coalesce(sum(ram),0) FROM escritorios WHERE estado IN('apagando','guardando')",
+        &format!(
+            "SELECT coalesce(sum{},0) FROM escritorios WHERE estado IN('apagando','guardando')",
+            minimas::COSTE
+        ),
         [],
         |r| r.get(0),
     )?;
@@ -276,7 +279,7 @@ pub(super) fn sobran(
         let grupos = grupos_de(bd, dueno)?;
         if !protegido(&id)? && !activas.iter().any(|x| x.cubre(&id, dueno, &grupos)) {
             res.push(id);
-            falta -= ram;
+            falta -= minimas::coste(ram);
         }
     }
     Ok((cuando, res))

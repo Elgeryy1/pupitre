@@ -406,7 +406,10 @@ fn leer(c: &Contexto<'_>, d: &Value, empieza: &Value, este: Option<&Examen>) -> 
     let cuanto = extra.iter().copied().collect();
     sin_choque(c.bd, &x, &cuanto, &gente, este.map_or("", |y| &y.id))?;
     x.id = este.map(|y| y.id.clone()).unwrap_or_default();
-    let (ram, max): (i64, i64) = (es.iter().map(|e| e.ram).sum(), encendido::memoria()?);
+    let (ram, max): (i64, i64) = (
+        es.iter().map(|e| minimas::coste(e.ram)).sum(),
+        encendido::memoria()?,
+    );
     let mut avisos = vec![];
     if ram > max {
         avisos.push(format!(

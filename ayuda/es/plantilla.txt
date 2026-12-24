@@ -12,6 +12,8 @@ consigue: Un ordenador modelo con los programas que necesitas. Cada persona reci
 5. Entra en {plantillas}. Con [Compartir] decides quién más puede usarla.
 6. Ya puedes elegirla al preparar una clase. Mira @primera-clase.
 
+Para redes y servicios puede haber una «Debian 13 mínima»: solo texto, y admite desde 256 MB de memoria. Si no sale, la pone quien administra el servidor.
+
 Si falla
 - No me sale [Guardar como plantilla]: el escritorio tiene que estar en marcha.
 - Me he olvidado un programa: en {plantillas}, abre [Más opciones|menu], elige [Cambiar el contenido] y [Abrir en un escritorio]. Instálalo y, en el menú de ese escritorio, [Publicar en la plantilla].

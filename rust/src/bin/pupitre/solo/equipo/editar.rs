@@ -175,14 +175,14 @@ fn editar(c: &mut Contexto<'_>) -> Res<Cambio> {
         }
         let v = |k| cambia(k).unwrap_or(&e[k]);
         if ["ram", "cpu", "red"].iter().any(|k| cambia(k).is_some()) {
+            let plantilla = e["plantilla"].as_str().unwrap_or_default();
             if !matches!(
-                (v("ram").as_i64(), v("cpu").as_i64(), v("red").as_str()),
-                (
-                    Some(1024 | 1536 | 2048 | 3072 | 4096 | 6144 | 8192),
-                    Some(1..=4),
-                    Some("aislada" | "internet")
-                )
-            ) {
+                (v("cpu").as_i64(), v("red").as_str()),
+                (Some(1..=4), Some("aislada" | "internet"))
+            ) || !v("ram")
+                .as_i64()
+                .map_or(Ok(false), |r| minimas::vale(bd, plantilla, r))?
+            {
                 return mal("Revisa la memoria, los procesadores y la red.");
             }
             n.extend(["ram", "cpu", "red"].map(|k| (k, v(k).clone())));

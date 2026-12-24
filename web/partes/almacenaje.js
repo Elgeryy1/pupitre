@@ -1,6 +1,6 @@
 import { colorDe, icono, portada } from "../dibujos.js";
 import { donde, otroEquipo } from "./copias-fuera.js";
-import { enviado, ROLES, alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, cuando, datos, dialogo, ganchos, gb, guarda, h, intentar, junta, menuDe, pedir, pintar, plazo, refrescar, vacio, yo } from "../nucleo.js";
+import { enviado, ROLES, alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, cuando, datos, dialogo, ganchos, gb, guarda, h, intentar, junta, menuDe, pedir, pintar, plazo, refrescar, vacio, yo, esMinima, rams } from "../nucleo.js";
 import { cambiado, loQuePasa, loQueSeBorra, visto } from "./efecto.js";
 // Papelera, puntos de recuperación, plantillas, espacio y copias de seguridad.
 
@@ -134,7 +134,7 @@ ganchos.informacion.push((e) => {
 
 // Plantillas
 const conDetalle = async (p, f) => { try { f(await api(`plantillas/${p.id}/detalle`)); } catch (e) { avisar(e.message, true); } };
-const pideEquipo = () => [["ram", "Memoria", { opciones: datos.rams.map((r) => [String(r), gb(r)]), value: "2048" }], ["cpu", "Procesadores", { opciones: datos.cpus.map((c) => [String(c), String(c)]), value: "2" }]];
+const pideEquipo = (p) => [["ram", "Memoria", { opciones: rams(p.id).map((r) => [String(r), gb(r)]), value: esMinima(p.id) ? "512" : "2048" }], ["cpu", "Procesadores", { opciones: datos.cpus.map((c) => [String(c), String(c)]), value: "2" }]];
 const deNumeros = (d) => ({ ram: +d.ram, cpu: +d.cpu });
 async function subirPortada(p, archivo) {
   if (!archivo?.size) throw new Error("Elige una imagen.");
@@ -164,11 +164,11 @@ const borrarPlantilla = (p) => conDetalle(p, async (x) => {
 function menuPlantilla(p) {
   const editar = () => pedir("Nombre y descripción", null, [["nombre", "Nombre", { maxlength: 40, value: p.nombre }], ["detalle", "Descripción", { maxlength: 140, value: p.detalle, required: false }]], "Guardar", (d) => api(`plantillas/${p.id}/editar`, "POST", d));
   const l = p.mia ? [
-    ["Cambiar el contenido", () => pedir(`Cambiar «${p.nombre}»`, "Se crea un escritorio con esta plantilla. Instala o quita lo que quieras y después elige «Publicar».", [pideEquipo()], "Abrir en un escritorio", async (d) => { await api(`plantillas/${p.id}/abrir`, "POST", deNumeros(d)); avisar("Lo tienes en «Escritorios»."); })],
+    ["Cambiar el contenido", () => pedir(`Cambiar «${p.nombre}»`, "Se crea un escritorio con esta plantilla. Instala o quita lo que quieras y después elige «Publicar».", [pideEquipo(p)], "Abrir en un escritorio", async (d) => { await api(`plantillas/${p.id}/abrir`, "POST", deNumeros(d)); avisar("Lo tienes en «Escritorios»."); })],
     ["Nombre y descripción", editar], [p.portada ? "Cambiar la portada" : "Poner una portada", () => pedir("Portada", "Se recorta a formato panorámico.", [["imagen", "Imagen", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif", ayuda: "PNG, JPG, WEBP o GIF, hasta 5 MB." }]], "Usar esta imagen", (d) => subirPortada(p, d.imagen))],
     p.portada && ["Quitar la portada", () => intentar(() => api(`plantillas/${p.id}/portada`, "DELETE"))], [p.activa ? "Ocultar" : "Mostrar", () => intentar(() => api(`plantillas/${p.id}/editar`, "POST", { activa: !p.activa }), p.activa ? "Oculta: ya no se puede elegir para escritorios nuevos." : "Ya se puede volver a elegir.")], ["Ver quién la usa", () => verUso(p)]] : [];
   l.push(["Duplicar", () => pedir("Duplicar plantilla", "La copia es tuya y puedes cambiarla sin tocar esta. No ocupa más disco hasta que la cambies.", [["nombre", "Nombre", { maxlength: 40, value: `Copia de ${p.nombre}`.slice(0, 40) }]], "Duplicar", (d) => api(`plantillas/${p.id}/duplicar`, "POST", d))]);
-  if (p.mia && !p.fabrica && !p.usos) l.push(["Convertir en escritorio", () => pedir(`Convertir «${p.nombre}»`, "Deja de ser una plantilla y pasa a ser un escritorio tuyo con todo su contenido.", [pideEquipo()], "Convertir", async (d) => { await api(`plantillas/${p.id}/convertir`, "POST", deNumeros(d)); avisar("Lo tienes en «Escritorios»."); })]);
+  if (p.mia && !p.fabrica && !p.usos) l.push(["Convertir en escritorio", () => pedir(`Convertir «${p.nombre}»`, "Deja de ser una plantilla y pasa a ser un escritorio tuyo con todo su contenido.", [pideEquipo(p)], "Convertir", async (d) => { await api(`plantillas/${p.id}/convertir`, "POST", deNumeros(d)); avisar("Lo tienes en «Escritorios»."); })]);
   const otros = datos.personas.filter((q) => ROLES.indexOf(q.rol) >= 1 && q.id !== p.dueno);
   if (p.mia && alMenos("gestor") && otros.length) l.push(["Cambiar de dueño", () => pedir("Cambiar de dueño", "Quien elijas podrá cambiarla, compartirla y eliminarla.", [["dueno", "Dueño nuevo", { opciones: otros.map((q) => [String(q.id), `${q.nombre} (${q.usuario})`]) }]], "Cambiar", (d) => api(`plantillas/${p.id}/dueno`, "POST", { dueno: +d.dueno }))]);
   l.push(...junta("plantilla", p));

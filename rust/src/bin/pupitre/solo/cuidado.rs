@@ -323,8 +323,11 @@ fn memoria(bd: &Connection) -> Result<Memoria, Error> {
         v.unwrap_or(serie)
     };
     let (usada, arrancando): (i64, i64) = bd.query_row(
-        "SELECT coalesce(sum(ram),0),coalesce(sum(ram) FILTER(WHERE estado='arrancando'),0) FROM escritorios
-         WHERE estado IN ('arrancando','listo','apagando','guardando')",
+        &format!(
+            "SELECT coalesce(sum{c},0),coalesce(sum{c} FILTER(WHERE estado='arrancando'),0) FROM escritorios
+             WHERE estado IN ('arrancando','listo','apagando','guardando')",
+            c = minimas::COSTE
+        ),
         [],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;

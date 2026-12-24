@@ -145,7 +145,7 @@ export async function intentar(f, bien) {
   try { const d = await f(); if (bien) avisar(bien); await refrescar(); return d; } catch (e) { avisar(e.message, true); }
 }
 export const nombreGrupo = (g) => datos.categorias.length > 1 ? `${g.nombre} (${datos.categorias.find((c) => c.id === g.categoria)?.nombre || g.categoria})` : g.nombre;
-export const gb = (mib) => (mib / 1024).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB";
+export const gb = (mib) => mib && mib < 1024 && Number.isInteger(mib) ? mib + " MB" : (mib / 1024).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB";
 export const logo = () => h("div", { class: "logo" }, marca(), "Pupitre");
 
 // Páginas fuera del portal: entrada, primer acceso, contraseña nueva…
@@ -235,7 +235,10 @@ export function credenciales(personas, fallos = []) {
 export const csv = (filas) => "\ufeff" + filas.map((f) => f.map((x) => `"${String(x ?? "").replace(/^[=+\-@\t\r\n]/, "'$&").replaceAll('"', '""')}"`).join(";")).join("\r\n") + "\r\n";
 
 // Memoria, procesadores y red: lo mismo al crear uno, al preparar una clase y al editar.
-export const equipo = (v = {}) => [[["ram", "Memoria", { opciones: datos.rams.map((r) => [String(r), gb(r)]), value: String(v.ram || 2048) }], ["cpu", "Procesadores", { opciones: datos.cpus.map((c) => [String(c), String(c)]), value: String(v.cpu || 2) }]],
+export const esMinima = (plantilla) => !!datos.plantillas?.find((p) => p.id === plantilla)?.minima;
+// Solo las plantillas mínimas admiten menos de 1 GB.
+export const rams = (plantilla) => esMinima(plantilla) ? [256, 384, 512, 768, ...datos.rams] : datos.rams;
+export const equipo = (v = {}) => [[["ram", "Memoria", { opciones: rams(v.plantilla).map((r) => [String(r), gb(r)]), value: String(v.ram || (esMinima(v.plantilla) ? 512 : 2048)) }], ["cpu", "Procesadores", { opciones: datos.cpus.map((c) => [String(c), String(c)]), value: String(v.cpu || 2) }]],
   ["red", "Red", { opciones: [["internet", "Con internet, sin acceso a tu red local"], ["aislada", "Sin red"]], value: v.red || "internet" }]];
 export const numeros = (d) => ({ ...d, ram: +d.ram, cpu: +d.cpu });
 
