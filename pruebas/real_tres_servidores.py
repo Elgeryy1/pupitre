@@ -6,6 +6,9 @@ El portal tiene que tener libvirt propio y sitio para un tercio de la clase (TOP
     PUPITRE_RAM=768       memoria de cada escritorio
     PUPITRE_CLASE=6       escritorios
     PUPITRE_ESPERA=150    segundos que se vigila cada caída
+    PUPITRE_SIN_VERIFICAR=1   certificado propio
+Con los nodos en contenedores (contenedores/nodos.sh): PUPITRE_VIRSH_NODO="docker exec pupitre-nodo1-motor-1 virsh -c qemu:///system",
+PUPITRE_CAER_APAGADO="nodos tirar 1", PUPITRE_CAER_RED="nodos cortar 1" y los VOLVER con "nodos volver 1".
     python3 pruebas/real_tres_servidores.py
 """
 import asyncio
@@ -56,7 +59,8 @@ async def main():
     principal, uno, dos = Servidor("PRINCIPAL"), Servidor(""), Servidor("2")
     principal.direccion, principal.virsh = "", os.environ["PUPITRE_VIRSH_PRINCIPAL"]
     nodos, todos = [uno, dos], [principal, uno, dos]
-    async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(force_close=True), cookie_jar=aiohttp.CookieJar(unsafe=True)) as s:
+    ssl = {"ssl": False} if os.environ.get("PUPITRE_SIN_VERIFICAR") else {}
+    async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(force_close=True, **ssl), cookie_jar=aiohttp.CookieJar(unsafe=True)) as s:
         async def pedir(metodo, ruta, datos=None, bien=(200, 201, 202)):
             async with s.request(metodo, f"{URL}/api/{ruta}", json=datos, headers={"Origin": URL}) as r:
                 x = await r.json()
