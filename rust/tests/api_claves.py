@@ -46,7 +46,7 @@ def rutas():
     with tempfile.TemporaryDirectory() as t:
         app=web.montar(t,Falso())
         try:
-            fichas=json.loads((FUERA.parent/"referencia_api.json").read_text())
+            fichas=[x for x in json.loads((FUERA.parent/"referencia_api.json").read_text()) if not x.get("solo_rust")]
             sabidas=[(x["metodo"],x["ruta"]) for x in fichas]+[tuple(x.split(" ")) for x in FUERA.read_text().splitlines()]
             de_python=[(x.method,x.resource.canonical) for x in app.router.routes() if x.resource and x.resource.canonical.startswith("/api/") and x.method!="HEAD"]
             assert sorted(sabidas)==sorted(set(de_python)),set(sabidas)^set(de_python)

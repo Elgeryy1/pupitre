@@ -105,6 +105,7 @@ mod referencia_api;
 mod reparto_externo;
 mod reservas;
 mod retirar_categoria;
+mod retos;
 mod saml_metadatos;
 mod saml_peticion;
 mod saml_respuesta;
@@ -334,6 +335,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| asistente::ruta(metodo, camino))
         .or_else(|| examen::ruta(metodo, camino))
         .or_else(|| practicas::ruta(metodo, camino))
+        .or_else(|| retos::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -380,6 +382,8 @@ fn sin_datos(camino: &[&str]) -> bool {
             | ["volver"]
             | ["windows", "controladores"]
             | ["cuidado", "avisos", "probar"]
+            | ["retos", "ejemplos"]
+            | ["retos", "partidas", _, "parar" | "colocar" | "normas" | "pista"]
     )
 }
 fn origen(r: &Peticion, seguro: bool) -> bool {
@@ -549,6 +553,12 @@ impl Estado {
         if let Some(r) = rechazo {
             return Ok(r);
         }
+        // Lo que un reto abierto no deja cambiar lo corta la base: se contesta con su aviso.
+        if let Err(e) = &resultado
+            && let Some(m) = retos::negado(e)
+        {
+            return Ok(error(StatusCode::CONFLICT, &m));
+        }
         let r = resultado?;
         self.motor = motor;
         self.aula = aula;
@@ -593,6 +603,13 @@ impl PortalSolo {
                 "lti_identidades",
                 "lti_miembros",
                 "practica_repartos",
+                "reto_ajustes",
+                "retos",
+                "reto_aperturas",
+                "reto_maquinas",
+                "reto_redes",
+                "reto_jugadores",
+                "reto_ajenos",
                 "redes",
                 "reservas",
                 "horarios",
