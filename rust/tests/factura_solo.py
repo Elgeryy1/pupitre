@@ -100,6 +100,10 @@ async def prueba(cliente):
             assert c["encendidos"] == ["Mesa e2"], c                           # el servidor no se aconseja parar
             assert c["milesimas_hora"] == 25 and c["largos"] == 1 and abs(c["ahorro"] - 45) <= 1, c
 
+            # Pedir la factura no toca el registro de horas.
+            with closing(sqlite3.connect(datos / "portal.db")) as db:
+                assert db.execute("SELECT COUNT(*) FROM usos WHERE abierto=1 AND hasta<?", (time.time() - 18 * 3600,)).fetchone()[0] == 2
+
             # Cada cual lo suyo, y de otras personas lo mismo que en «Horas de uso».
             await pedir(None, PERIODO, 401)
             for persona in ("1", "3", "5", "77", "999"):
@@ -137,8 +141,6 @@ async def prueba(cliente):
         with closing(sqlite3.connect(datos / "portal.db")) as db:
             assert json.loads(db.execute("SELECT valor FROM ajustes WHERE clave='precios_factura'").fetchone()[0]) == nuevos
             assert db.execute("SELECT COUNT(*) FROM registro WHERE que='Cambia los precios de la factura de mentira'").fetchone()[0] == 1
-            # Pedir la factura no toca el registro de horas.
-            assert db.execute("SELECT COUNT(*) FROM usos WHERE abierto=1 AND hasta<?", (time.time() - 18 * 3600,)).fetchone()[0] == 2
 
 
 async def principal():
