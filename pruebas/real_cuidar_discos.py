@@ -39,6 +39,12 @@ def disco(P, i):
     return next(d for d in P("GET", "cuidado/discos")["discos"] if d["id"] == i and d["cual"] == 1)
 
 
+def quiza(P, i):
+    """Lo mismo, o nada si el portal se está cayendo, que es lo que se busca."""
+    try: return disco(P, i)
+    except OSError: return None
+
+
 def acabado(P, i, limite=900):
     fin = time.time() + limite
     while time.time() < fin:
@@ -81,7 +87,13 @@ def main():
     for paso in ("bajado", "comprobado", "compactado", "subido"):
         (PASOS / f"{paso}.caida").touch()
         P("POST", f"cuidado/discos/{a}/compactar", {}, espera=202)
-        P.p.wait(900)
+        fin = time.time() + 900
+        while P.p.poll() is None:
+            d = quiza(P, a)
+            # Si acaba sin caerse no ha llegado a ese paso: se dice por qué en vez de esperar.
+            assert not d or d["pedido"] or d["haciendo"], f"no llega a «{paso}»: {d['resultado']} {d['nota']}"
+            assert time.time() < fin, f"no llega a «{paso}» a tiempo"
+            time.sleep(1)
         (PASOS / f"{paso}.caida").unlink()
         P.arrancar(); P("POST", "entrar", dict(usuario="jefa", clave=real.CLAVE))
         ok(f"caída en «{paso}»: sigue el disco de antes", P.e(a)["volumen"] == antes and P.e(a)["estado"] == "apagado")
