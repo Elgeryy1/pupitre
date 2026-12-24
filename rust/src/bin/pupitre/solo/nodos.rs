@@ -109,6 +109,10 @@ impl Red {
     pub(super) fn dentro(&self) -> MutexGuard<'_, Dentro> {
         self.dentro.lock().unwrap_or_else(PoisonError::into_inner)
     }
+    /// Si algún escritorio es de otro servidor.
+    pub(super) fn hay(&self) -> bool {
+        !self.dentro().de.is_empty()
+    }
     /// El nodo de un escritorio o de su disco. Nada: es del principal.
     pub(super) fn nodo(&self, clave: &str) -> Option<i64> {
         self.dentro().de.get(clave).copied()
@@ -760,4 +764,28 @@ fn quitar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     }
     c.bd.execute("DELETE FROM nodos WHERE id=?", [id])?;
     Ok(Cambio::bien(&format!("Quita el servidor «{nombre}»")))
+}
+
+#[test]
+fn la_memoria_asignada_se_cuenta_por_nodo() -> Result<(), Error> {
+    let bd = Connection::open_in_memory()?;
+    bd.execute_batch(
+        "CREATE TABLE escritorios(id TEXT PRIMARY KEY, ram INTEGER, estado TEXT);",
+    )?;
+    bd.execute_batch(include_str!("../escritura/propias.sql"))?;
+    bd.execute_batch(
+        "INSERT INTO nodos(id,nombre,direccion,creado) VALUES(1,'uno','a@b',1);
+         INSERT INTO escritorios VALUES('a',1024,'listo'),('b',2048,'apagado'),('c',4096,'apagado'),('d',8192,'papelera'),('e',512,'creando');
+         INSERT INTO nodo_escritorios(escritorio,nodo,uuid,volumen) VALUES('b',1,'u-b','v-b'),('c',1,'u-c','v-c'),('d',1,'u-d','v-d');",
+    )?;
+    let todo = asignada(&bd, "")?;
+    assert_eq!((todo.get(&0), todo.get(&1)), (Some(&1536), Some(&6144)));
+    assert_eq!(asignada(&bd, "c")?.get(&1), Some(&2048));
+    // Lo que estaba en marcha sigue contando como tal hasta que su nodo diga otra cosa.
+    bd.execute("UPDATE escritorios SET estado='listo' WHERE id='b'", [])?;
+    let red = Red::abrir(&bd, PathBuf::new())?;
+    assert_eq!((red.nodo("u-b"), red.nodo("v-c"), red.nodo("u-a")), (Some(1), Some(1), None));
+    assert_eq!(red.vista(1).vivos, BTreeSet::from(["u-b".to_owned()]));
+    assert!(matches!(red.enlace("u-b"), Some(Err(SIN_CONEXION))) && red.enlace("u-a").is_none());
+    Ok(())
 }

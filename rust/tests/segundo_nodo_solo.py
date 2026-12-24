@@ -2,11 +2,16 @@
 No hay libvirt ni red: que dos máquinas de verdad funcionen lo comprueba pruebas/real_segundo_nodo.py."""
 import asyncio
 from contextlib import closing
+import getpass
 import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
+import socket
 import sqlite3
+import subprocess
+import sys
 import time
 
 import aiohttp
@@ -176,6 +181,38 @@ async def probar():
                     c, r = await p("POST", ruta, datos_)
                     assert c == 409 and "otro servidor" in r["error"], (ruta, c, r)
 
+                # Miniatura y consola llegan al escritorio de un nodo como a uno del principal.
+                m1 = en1[3]
+                uuid = p.fila(m1)["uuid"]
+                (uno.c / f"foto-{uuid}").write_bytes(b"\xff\xd8foto del nodo")
+                h = {"Cookie": "vdi_sesion=" + sesiones["admin"], "Origin": url}
+                async with cliente.get(f"{url}/api/escritorios/{m1}/miniatura", headers=h) as r:
+                    assert r.status == 200 and await r.read() == b"\xff\xd8foto del nodo", r.status
+
+                async def pantalla(lector, escritor):
+                    escritor.write(b"RFB 003.008\n")
+                    escritor.write(await lector.read(64))
+                    await escritor.drain()
+                (uno.c / "pantallas").mkdir()
+                servidor = await asyncio.start_unix_server(pantalla, uno.c / "pantallas" / uuid)
+                async with cliente.ws_connect(f"{url}/api/escritorios/{m1}/pantalla", headers=h) as ws:
+                    assert (await ws.receive_bytes(timeout=10)) == b"RFB 003.008\n"
+                    await ws.send_bytes(b"hola nodo")
+                    assert (await ws.receive_bytes(timeout=10)) == b"hola nodo"
+                servidor.close()
+
+                # La memoria se cuenta por servidor, y una red añadida después no parte nada.
+                await p("POST", f"escritorios/{m1}/forzar", {}, estado=200)
+                await queda(p, m1, "apagado")
+                await p("POST", f"nodos/{i1}", {"ram": 1024}, estado=200)
+                c, r = await p("POST", f"escritorios/{m1}/encender", {})
+                assert c == 409 and "su servidor" in r["error"], (c, r)
+                await p("POST", f"nodos/{i1}", {"ram": 0}, estado=200)
+                p.sql("INSERT INTO tarjetas(escritorio,red,orden,numero) VALUES(?,999,0,9)", m1)
+                c, r = await p("POST", f"escritorios/{m1}/encender", {})
+                assert c == 409 and "principal" in r["error"], (c, r)
+                p.sql("DELETE FROM tarjetas WHERE escritorio=?", m1)
+
                 # Parar, iniciar y forzar.
                 a, b = en1[0], en1[1]
                 await p("POST", f"escritorios/{a}/apagar", {}, estado=200)
@@ -287,8 +324,101 @@ async def probar():
                 assert not uno.vivos() and volumen in uno.discos(), (uno.vivos(), uno.discos())
                 await p("DELETE", f"nodos/{i1}", estado=200)
                 assert "uno" not in await p.nodos()
+
+                # El portal se cae a mitad de copiar una plantilla: no queda nada a medias, y al volver se copia entera.
+                tres = Nodo(raiz, "tres", 90000)
+                i3 = await alta(p, tres)
+                tres.poner("lento", 3)
+                cortado = await p.crear("Copia cortada", nodo=i3, encender=True)
+                await hasta(lambda: tres.ordenes("recibir"), "empieza la copia")
+
+            assert volumen not in tres.discos() and not p.sql("SELECT 1 FROM nodo_plantillas WHERE nodo=?", i3)
+            tres.quitar("lento")
+            async with rust(datos) as url:
+                p = Portal(cliente, url, datos, sesiones)
+                await queda(p, cortado, "listo")
+                assert (tres.c / "discos" / volumen).read_bytes() == PLANTILLA
+                assert not list((tres.c / "discos").glob("*.parte"))
                 assert p.sql("PRAGMA integrity_check") == [("ok",)] and not p.sql("PRAGMA foreign_key_check")
     print("segundo_nodo_solo: bien")
 
 
+async def por_ssh():
+    """El transporte de verdad: un sshd propio, sin privilegios y solo en este equipo, con la orden fija que se documenta."""
+    if not shutil.which("ssh") or not Path("/usr/sbin/sshd").exists():
+        print("segundo_nodo_solo: sin sshd, el transporte por SSH no se prueba")
+        return
+    async with portales(preparar) as (_, _, datos, sesiones):
+        raiz = datos.parent
+        nodo = Nodo(raiz, "ssh", 30000)
+        for n in ("host", "otro"):
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", raiz / n], check=True)
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            puerto = s.getsockname()[1]
+        autorizadas = raiz / "autorizadas"
+        autorizadas.write_text("")
+
+        async def sshd(clave):
+            (raiz / "sshd_config").write_text(
+                f"Port {puerto}\nListenAddress 127.0.0.1\nHostKey {raiz / clave}\nAuthorizedKeysFile {autorizadas}\n"
+                "StrictModes no\nUsePAM no\nPasswordAuthentication no\nPidFile none\n")
+            p = await asyncio.create_subprocess_exec("/usr/sbin/sshd", "-D", "-e", "-f", raiz / "sshd_config",
+                                                     stderr=asyncio.subprocess.DEVNULL)
+            await asyncio.sleep(.5)
+            assert p.returncode is None, "sshd no arranca"
+            return p
+
+        servidor = await sshd("host")
+        try:
+            async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
+                async with rust(datos) as url:
+                    p = Portal(cliente, url, datos, sesiones)
+                    _, r = await p("POST", "nodos", {"nombre": "ssh", "direccion": f"{getpass.getuser()}@127.0.0.1:{puerto}"}, estado=200)
+                    _, x = await p("GET", "nodos", estado=200)
+                    assert x["clave"].startswith("ssh-ed25519 "), x
+                    orden = f"env PUPITRE_NODO_PRUEBA={nodo.c} {sys.argv[1]} nodo"
+                    autorizadas.write_text(f'restrict,command="{orden}" {x["clave"]}\n')
+                    await estado_de(p, "ssh", "por-confirmar")
+                    huella = (await p.nodos())["ssh"]["huella"]
+                    real = subprocess.run(["ssh-keygen", "-lf", raiz / "host.pub"], capture_output=True, text=True).stdout.split()[1]
+                    assert huella == real, (huella, real)
+                    await p("POST", f"nodos/{r['id']}/confirmar", {"huella": huella}, estado=200)
+                    await estado_de(p, "ssh", "conectado")
+                    with closing(sqlite3.connect(datos / "portal.db")) as db:
+                        volumen = db.execute("SELECT volumen FROM plantillas WHERE id='debian13xfce'").fetchone()[0]
+                    (datos / "discos-de-prueba").mkdir()
+                    (datos / "discos-de-prueba" / volumen).write_bytes(PLANTILLA)
+                    i = await p.crear("Por SSH", nodo=r["id"], encender=True)
+                    await queda(p, i, "listo")
+                    assert (nodo.c / "discos" / volumen).read_bytes() == PLANTILLA and p.fila(i)["uuid"] in nodo.vivos()
+                    # La clave del principal no sirve para nada más que las órdenes del nodo.
+                    ssh = ["ssh", "-i", str(datos / "nodos" / "clave"), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no",
+                           "-o", "UserKnownHostsFile=/dev/null", "-p", str(puerto), f"{getpass.getuser()}@127.0.0.1"]
+                    for orden in ("cat /etc/passwd", "borrar ../x", "estado; id"):
+                        f = await asyncio.create_subprocess_exec(*ssh, orden, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                        salida, _ = await asyncio.wait_for(f.communicate(), 20)
+                        assert f.returncode != 0 and not salida, (orden, salida)
+
+                    # Otra clave de servidor en la misma dirección: no se usa hasta que se confirme.
+                    servidor.terminate()
+                    await servidor.wait()
+                    await estado_de(p, "ssh", "sin-conexion")
+                    servidor = await sshd("otro")
+                    await estado_de(p, "ssh", "identidad")
+                    assert p.fila(i)["estado"] == "listo"
+                    antes = len(nodo.ordenes("apagar"))
+                    await p("POST", f"escritorios/{i}/apagar", {}, estado=409)
+                    assert len(nodo.ordenes("apagar")) == antes
+                    await p("POST", f"nodos/{r['id']}/confirmar", {"huella": (await p.nodos())["ssh"]["huella"]}, estado=200)
+                    await estado_de(p, "ssh", "conectado")
+                    await p("POST", f"escritorios/{i}/apagar", {}, estado=200)
+                    await queda(p, i, "apagado")
+        finally:
+            servidor.terminate()
+            await servidor.wait()
+    print("segundo_nodo_solo por SSH: bien")
+
+
 asyncio.run(probar())
+asyncio.run(por_ssh())

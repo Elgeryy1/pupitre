@@ -104,7 +104,7 @@ impl Puente {
         match self {
             Self::Real(_) => true,
             Self::Prueba(d) => d.join("agentes").is_dir(),
-            Self::Varios(aqui, _) => aqui.hay_agentes(),
+            Self::Varios(aqui, red) => aqui.hay_agentes() || red.hay(),
         }
     }
     pub fn agente(&self, uuid: &str) -> invitado::Res<Box<dyn invitado::Canal>> {
