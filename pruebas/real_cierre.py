@@ -173,7 +173,8 @@ try:
     hasta(lambda: not filas("SELECT 1 FROM despliegues WHERE nombre='Cierra'"), 180, "el despliegue no se va")
     tirados = [o for o, in filas("SELECT objeto FROM papelera WHERE tipo='escritorio'")]
     ok("los tres van a la papelera una sola vez", sorted(tirados) == sorted(tres), str(tirados))
-    ok("ninguno queda en marcha en libvirt", all(virsh("domstate", de[u][1]).strip() == "shut off" for u in ("p0", "p1", "p2")))
+    marcha = virsh("list", "--uuid").split()      # los que nunca se iniciaron no tienen dominio
+    ok("ninguno queda en marcha en libvirt", not {de[u][1] for u in ("p0", "p1", "p2")} & set(marcha), str(marcha))
     ok("los discos siguen para recuperarlos", {v for _, _, v in de.values()} <= volumenes())
     activas = dict(filas("SELECT usuario,activa FROM personas"))
     ok("de baja solo el grupo A", activas == dict(activas, p0=0, p1=0, p2=0, otra=1, jefa=1), str(activas))
