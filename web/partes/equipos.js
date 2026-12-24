@@ -1,6 +1,7 @@
 // Equipos: asistente de creación, edición, medios de instalación y apagado automático.
 import { colorDe, icono, portada } from "../dibujos.js";
 import { alMenos, api, avisar, boton, campo, cinta, compartir, confirmar, cuadro, datos, dialogo, equipo, ganchos, gb, h, intentar, junta, llano, menuDe, numeros, pedir, pintar, refrescar, vacio, yo } from "../nucleo.js";
+import { olvidarReglas, reglaDe, reglasApagado } from "./apagado-reglas.js";
 
 const GB = 2 ** 30, MAX_MEDIOS = 4, QUIETO = ["apagado", "error"];
 const peso = (b) => b >= GB ? (b / GB).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB" : Math.max(1, Math.round(b / 2 ** 20)).toLocaleString("es-ES") + " MB";
@@ -139,8 +140,8 @@ ganchos.chapas.push((e) => [e.temporal ? senal("reloj", "De usar y tirar: se eli
 ganchos.informacion.push((e) => {
   const so = datos.sistemas.find((s) => s.id === e.so), dato = (k, v) => h("div", { class: "dato" }, h("dt", {}, k), h("dd", {}, v));
   const l = [e.detalle && dato("Descripción", e.detalle), e.temporal && dato("Duración", "De usar y tirar: se elimina al pararlo"), e.servidor && dato("Servidor", "Arranca solo con el portal"), so && dato("Equipo", [so.nombre, FIRMWARES.find(([k]) => k === e.firmware)[1], e.tpm && "TPM 2.0"].filter(Boolean).join(" · ")), e.disco_gb > 0 && dato("Disco", `${e.disco_gb} GB`), e.disco2_gb > 0 && dato("Segundo disco", `${e.disco2_gb} GB`),
-    e.medios.length > 0 && dato("Medios", e.medios.map((i) => datos.medios.find((m) => m.id === i)?.nombre || "De otra persona").join(", ")), e.apagar_inactivo > 0 && dato("Sin uso", `Se para a los ${duracion(e.apagar_inactivo)}`.replace("a los 1 hora", "a la hora").replace("a los 1 día", "al día")), e.apagar_tras > 0 && dato("Tiempo máximo", duracion(e.apagar_tras))].filter(Boolean);
-  return l.length ? [h("dl", { class: "mas-datos" }, l)] : [];
+    e.medios.length > 0 && dato("Medios", e.medios.map((i) => datos.medios.find((m) => m.id === i)?.nombre || "De otra persona").join(", "))].filter(Boolean);
+  return [l.length > 0 && h("dl", { class: "mas-datos" }, l), reglaDe(e)].filter(Boolean);
 });
 ganchos.campos.push((para) => para === "clase" ? [["parar_solo", "Parar los escritorios si nadie los mira durante", { opciones: tiempos() }]] : []);
 
@@ -250,7 +251,7 @@ function verApagado() {
   const pon = (c, k, v) => { const a = { tras: 0, inactivo: 0, ...datos.apagados[c.id] }; intentar(() => api("apagado", "POST", { categoria: c.id, ...a, [k]: v }), "Guardado."); };
   const elige = (c, k, texto) => { const v = datos.apagados[c.id]?.[k] || 0; return h("select", { "aria-label": `${texto}, ${c.nombre}`, "data-k": k + c.id, onchange: (ev) => pon(c, k, +ev.target.value) }, tiempos(v).map(([n, t]) => h("option", { value: n, selected: +n === v }, t))); };
   return [cinta("Apagado automático", "Que nadie deje escritorios encendidos sin necesidad"), h("p", { class: "nota guia" }, "Cinco minutos antes sale un aviso en la tarjeta y en la pantalla del escritorio. Si un escritorio tiene su propio límite, vale el más corto. Los marcados como servidor no se paran."),
-    cuadro([datos.categorias.length > 1 ? "Categoría" : "Dónde", "Si nadie lo mira durante", "Tiempo máximo encendido"], datos.categorias.map((c) => [h("strong", {}, datos.categorias.length > 1 ? c.nombre : "Todos los escritorios"), elige(c, "inactivo", "Sin uso"), elige(c, "tras", "Tiempo máximo")]))];
+    cuadro([datos.categorias.length > 1 ? "Categoría" : "Dónde", "Si nadie lo mira durante", "Tiempo máximo encendido"], datos.categorias.map((c) => [h("strong", {}, datos.categorias.length > 1 ? c.nombre : "Todos los escritorios"), elige(c, "inactivo", "Sin uso"), elige(c, "tras", "Tiempo máximo")])), reglasApagado()];
 }
 ganchos.vistas.push({ id: "medios", titulo: "Medios", icono: "cd", rol: "docente", seccion: "Docencia", orden: 30, ver: verMedios },
-  { id: "apagado", titulo: "Apagado automático", icono: "reloj", rol: "gestor", seccion: "Gestión", orden: 60, ver: verApagado });
+  { id: "apagado", titulo: "Apagado automático", icono: "reloj", rol: "gestor", seccion: "Gestión", orden: 60, ver: verApagado, al_entrar: olvidarReglas });

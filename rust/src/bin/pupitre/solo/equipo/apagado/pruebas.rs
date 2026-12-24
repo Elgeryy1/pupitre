@@ -212,3 +212,136 @@ fn limpieza_de_restos() -> Result<(), Error> {
     );
     Ok(())
 }
+
+fn plazos(e: &Estado) -> Result<[(i64, String); 2], Error> {
+    let bd = &e.bd.0;
+    let d = bd.query_row(
+        "SELECT e.apagar_tras,coalesce(g.tras,0),e.apagar_inactivo,coalesce(g.inactivo,0),p.id,p.rol,p.categoria
+         FROM escritorios e JOIN personas p ON p.id=e.dueno LEFT JOIN apagados g ON g.categoria=p.categoria WHERE e.id='e'",
+        [],
+        |f| {
+            Ok(reglas::Dueno {
+                propio: [f.get(0)?, f.get(2)?],
+                tope: [f.get(1)?, f.get(3)?],
+                persona: f.get(4)?,
+                rol: f.get(5)?,
+                categoria: f.get(6)?,
+            })
+        },
+    )?;
+    Ok(reglas::Reglas::leer(bd)?.de(bd, &d)?.map(|p| {
+        let (n, de) = p.aplica();
+        (n, de.to_owned())
+    }))
+}
+
+#[test]
+fn manda_la_regla_mas_concreta_sin_pasar_del_tope() -> Result<(), Error> {
+    let t = tempfile::tempdir()?;
+    let p = portal_de_prueba(
+        t.path(),
+        "UPDATE personas SET grupo='A' WHERE usuario='ana';",
+    )?;
+    let e = p.estado()?;
+    let persona: i64 =
+        e.bd.0
+            .query_row("SELECT dueno FROM escritorios WHERE id='e'", [], |f| {
+                f.get(0)
+            })?;
+    let rol: String =
+        e.bd.0
+            .query_row("SELECT rol FROM personas WHERE id=?", [persona], |f| {
+                f.get(0)
+            })?;
+    let regla = |ambito: &str, clave: &str, tras: Option<i64>| -> Result<(), Error> {
+        e.bd.0.execute(
+            "INSERT OR REPLACE INTO apagado_reglas VALUES('general',?,?,?,NULL)",
+            params![ambito, clave, tras],
+        )?;
+        Ok(())
+    };
+    let tras = || -> Result<(i64, String), Error> { Ok(plazos(&e)?[0].clone()) };
+    assert_eq!(tras()?.0, 0);
+    regla("rol", &rol, Some(120))?;
+    assert_eq!(tras()?.0, 120);
+    // El grupo manda sobre el tipo de cuenta, aunque sea más largo.
+    regla("grupo", "A", Some(240))?;
+    assert_eq!(tras()?, (240, "regla del grupo A".into()));
+    // Con varios grupos vale la más corta, y sin límite es la más larga.
+    e.bd.0
+        .execute("INSERT INTO secundarios VALUES(?,'B')", [persona])?;
+    regla("grupo", "B", Some(60))?;
+    assert_eq!(tras()?, (60, "regla del grupo B".into()));
+    regla("grupo", "B", Some(0))?;
+    assert_eq!(tras()?.0, 240);
+    // La persona manda sobre todo lo anterior.
+    regla("persona", &persona.to_string(), Some(600))?;
+    assert_eq!(tras()?, (600, "regla de su cuenta".into()));
+    // El límite de la categoría no se supera, tampoco con «sin límite».
+    e.bd.0
+        .execute("INSERT INTO apagados VALUES('general',30,0)", [])?;
+    assert_eq!(tras()?, (30, "límite de la categoría".into()));
+    regla("persona", &persona.to_string(), Some(0))?;
+    assert_eq!(tras()?.0, 30);
+    // Y el ajuste del escritorio solo puede acortar.
+    e.bd.0
+        .execute("UPDATE escritorios SET apagar_tras=20", [])?;
+    assert_eq!(tras()?, (20, "ajuste de este escritorio".into()));
+    Ok(())
+}
+
+#[test]
+fn las_reglas_no_paran_lo_que_esta_en_uso_ni_lo_protegido() -> Result<(), Error> {
+    let t = tempfile::tempdir()?;
+    let p = portal_de_prueba(
+        t.path(),
+        "UPDATE escritorios SET estado='listo',encendido=1000;
+        INSERT INTO tareas(id,titulo,carpeta,creado,recoge) VALUES('t','T','T',1,1);
+        INSERT INTO tarea_para(tarea,escritorio,persona,nombre,usuario,grupo,entrega) VALUES('t','e',1,'E','ana','','pendiente');",
+    )?;
+    let mut e = p.estado()?;
+    let e = &mut *e;
+    e.equipos.inicio = 1000.;
+    e.bd.0.execute(
+        "INSERT INTO apagado_reglas VALUES('general','persona',(SELECT CAST(dueno AS TEXT) FROM escritorios),10,NULL)",
+        [],
+    )?;
+    // Con una entrega en curso no hay ni aviso.
+    apagados(e, 5000.)?;
+    assert_eq!(aviso_de(e)?, None);
+    e.bd.0
+        .execute("UPDATE tarea_para SET entrega='hecho'", [])?;
+    // Con una reserva ahora, tampoco.
+    e.bd.0.execute(
+        "INSERT INTO reservas(serie,recurso,titulo,persona,categoria,ambito,objeto,unidades,inicio,fin,prioridad,creado)
+         VALUES('s','memoria','R',1,'general','escritorio','e',1,4000,6000,1,1)",
+        [],
+    )?;
+    apagados(e, 5000.)?;
+    assert_eq!(aviso_de(e)?, None);
+    // En uso, la regla espera.
+    e.equipos.mirado.insert("e".into(), 6999.);
+    apagados(e, 7000.)?;
+    assert_eq!(aviso_de(e)?, None);
+    // Al dejar de usarlo avisa cinco minutos antes.
+    apagados(e, 7100.)?;
+    assert_eq!(aviso_de(e)?, Some((7400., true)));
+    // Un cambio de regla da un cuarto de hora a lo que ya estaba en marcha.
+    reglas::cambiado(&e.bd.0, 7200.)?;
+    e.equipos.avisados.clear();
+    apagados(e, 7300.)?;
+    assert_eq!(aviso_de(e)?, None);
+    apagados(e, 7800.)?;
+    assert_eq!(aviso_de(e)?, Some((8100., true)));
+    assert!(!apagados(e, 8099.)?);
+    assert!(apagados(e, 8100.)?);
+    // El tope de la categoría sí para lo que se está usando.
+    e.bd.0.execute_batch(
+        "UPDATE escritorios SET estado='listo',encendido=9000; INSERT INTO apagados VALUES('general',10,0);",
+    )?;
+    e.motor = Central::Simulado(Simulado::nuevo(["base".into()]));
+    e.equipos.mirado.insert("e".into(), 9700.);
+    apagados(e, 9700.)?;
+    assert_eq!(aviso_de(e)?, Some((10000., true)));
+    Ok(())
+}
