@@ -72,8 +72,8 @@ async def vuelta(navegador, url, sesiones, ancho, pasos):
     await d.locator("progress").scroll_into_view_if_needed()
     await foto("en-marcha")
     (pasos / "compactado.para").unlink()
-    await d.get_by_text("No depende del disco de ninguna plantilla.").wait_for()
-    await d.get_by_text("No depende del disco de ninguna plantilla.").scroll_into_view_if_needed()
+    await d.get_by_text("ya no depende del disco de").wait_for()
+    await d.get_by_text("ya no depende del disco de").scroll_into_view_if_needed()
     assert await d.get_by_role("button", name="Soltar de la plantilla").count() == 0
     await foto("suelto")
     await cerrar()
@@ -82,7 +82,7 @@ async def vuelta(navegador, url, sesiones, ancho, pasos):
     await tarjeta.get_by_text("Suelto", exact=True).wait_for()
     await tarjeta.scroll_into_view_if_needed()
     await foto("chapa-suelto")
-    await tarjeta.get_by_role("button", name="Más opciones").click()
+    await tarjeta.locator("details.menu > summary").click()
     await tarjeta.get_by_role("button", name="Restaurar").click()
     q = p.get_by_role("dialog")
     assert "volverá a depender de «Base»" in await q.inner_text()
@@ -98,7 +98,7 @@ async def vuelta(navegador, url, sesiones, ancho, pasos):
     await p.goto(url + "/#plantillas")
     for nombre, texto in (("Base", "su disco solo se puede comprobar."), ("Libre", "No depende de ella ningún escritorio.")):
         tarjeta = p.locator("article.tarjeta").filter(has=p.get_by_role("heading", name=nombre, exact=True))
-        await tarjeta.get_by_role("button", name="Más opciones").click()
+        await tarjeta.locator("details.menu > summary").click()
         await tarjeta.get_by_role("button", name="Cuidar el disco").click()
         d = p.get_by_role("dialog", name=f"Disco de «{nombre}»")
         await d.get_by_text(texto).wait_for()

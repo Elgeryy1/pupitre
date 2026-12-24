@@ -127,7 +127,7 @@ function cuidarDisco(e) {
       parado && !trabajando && vale && alCompactar(x),
       parado && !trabajando && x.base && x.sitio_suelto >= 0 && h("p", { class: "tenue" }, `Suelto ocuparía hasta ${peso(x.sitio_suelto)}.`),
       parado && !trabajando && (!x.comprobado || x.base && vale && x.sitio_suelto < 0) && h("p", { class: "tenue" }, "Compruébalo para saber cuánto se puede recuperar y cuánto ocuparía suelto."),
-      !x.base && h("p", { class: "tenue" }, "No depende del disco de ninguna plantilla."),
+      !x.base && !x.nota && h("p", { class: "tenue" }, "No depende del disco de ninguna plantilla."),
     ];
   });
   det.append(...p.nodos);
