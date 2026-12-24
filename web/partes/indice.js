@@ -15,3 +15,4 @@ import "./entradas.js";
 import "./windows.js";
 import "./manual.js";
 import "./cuidado.js";
+import "./viajeras.js";
