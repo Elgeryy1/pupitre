@@ -279,6 +279,10 @@ mod pruebas {
         assert_eq!(x.matches("state=\"down\"").count(), 1, "{x}");
         assert!(filtro_puente("vdi-alumno").1.contains("srcportstart='67'"));
         // Con IPv6 un escritorio podría anunciarse como enrutador a toda la red del centro.
-        assert!(filtro_puente("vdi-alumno").1.contains("<mac protocolid='ipv6'/>"));
+        assert!(
+            filtro_puente("vdi-alumno")
+                .1
+                .contains("<mac protocolid='ipv6'/>")
+        );
     }
 }
