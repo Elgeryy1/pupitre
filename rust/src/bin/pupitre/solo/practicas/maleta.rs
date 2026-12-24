@@ -73,6 +73,13 @@ fn el_caso(maleta: &Value, semilla: &str) -> Result<Caso, Error> {
     casos::montar(t(maleta, "caso"), semilla, dia).ok_or_else(|| "Ese caso no existe.".into())
 }
 
+/// «AAAA-MM-DD HH:MM:SS» como lo pide `touch -t`: es POSIX y en hora local en todas partes (con `-d`, algunas
+/// versiones leen la hora como universal).
+fn sello_touch(x: &str) -> String {
+    let d = x.chars().filter(char::is_ascii_digit).collect::<String>();
+    format!("{}.{}", &d[..12.min(d.len())], &d[12.min(d.len())..])
+}
+
 /// El guion que monta el caso. Va por la entrada del agente: en el diario de la máquina solo queda «sh -s».
 fn guion_de(caso: &Caso) -> String {
     use base64ct::{Base64, Encoding};
@@ -96,14 +103,15 @@ fn guion_de(caso: &Caso) -> String {
             g += &String::from_utf8_lossy(trozo);
             g.push('\n');
         }
-        g += &format!("FIN\ntouch -d '{}' \"$R/{}\"\n", a.cuando, a.ruta);
+        let t = sello_touch(&a.cuando);
+        g += &format!("FIN\ntouch -t {t} \"$R/{}\"\n", a.ruta);
     }
     // Las carpetas, de dentro afuera: crear algo en ellas les cambia la fecha.
     let ultima = carpetas.values().max().cloned().unwrap_or_default();
     for (d, fecha) in carpetas.iter().rev() {
-        g += &format!("touch -d '{fecha}' \"$R/{d}\"\n");
+        g += &format!("touch -t {} \"$R/{d}\"\n", sello_touch(fecha));
     }
-    g += &format!("touch -d '{ultima}' \"$R\"\n");
+    g += &format!("touch -t {} \"$R\"\n", sello_touch(&ultima));
     g += "if [ \"$R\" = /srv/maleta ]; then\nh=$(getent passwd 1000 | cut -d: -f6) || h=\nfor d in \"$h/Desktop\" \"$h/Escritorio\"; do if [ -n \"$h\" ] && [ -d \"$d\" ]; then ln -sfn \"$R\" \"$d/Maleta\" || true; fi; done\nfi\necho LISTO\n";
     g
 }
