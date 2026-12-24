@@ -183,7 +183,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Suspender en vez de apagar, sin perder lo abierto
 - ⬜ Escritorios ya encendidos, para entrar al momento
 - ⬜ «¿Cabe la clase de mañana?»
-- ⬜ Traer un centro entero desde otro portal, con ensayo previo. En la rama `g/mudanza-centro`, sin unir: se trae, y de otro Pupitre se saca con `pupitre centro sacar`; de otros productos falta quien lo saque (`docs/mudanza.md`)
+- ⬜ Traer un centro entero desde otro portal, con ensayo previo. En la rama `g/mudanza-centro`, sin unir; probado con libvirt entre dos portales: se trae, y de otro Pupitre se saca con `pupitre centro sacar`; de otros productos falta quien lo saque (`docs/mudanza.md`)
 - ⬜ Cierre de curso con un asistente
 - ⬜ Ver a qué afecta un borrado antes de hacerlo
 - ⬜ Despliegues sin docente: ofrecerlos a quien lleva ahora el grupo

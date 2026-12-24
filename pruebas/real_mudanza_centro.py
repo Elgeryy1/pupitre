@@ -10,6 +10,7 @@ En el primer portal monta un centro de mentira (personas, grupos, red, plantilla
 y en el segundo lo ensaya sin tocar nada, lo trae, mata el portal a media copia, sigue y comprueba que no queda nada repetido ni a
 medias. Al final enciende un escritorio de la plantilla traída y deshace.
 """
+import base64
 import hashlib
 import json
 import os
@@ -127,6 +128,20 @@ def discos(portal):
     return sorted(x.split()[0] for x in r.stdout.splitlines() if x.split() and x.split()[0].startswith(prefijo))
 
 
+def dentro(portal, i, guion):
+    """Ejecuta dentro del escritorio por su agente."""
+    dominio = mirar(portal, f"SELECT uuid FROM escritorios WHERE id='{i}'")[0][0]
+
+    def ga(orden, **a):
+        r = subprocess.run([*VIRSH, "qemu-agent-command", dominio, json.dumps({"execute": orden, "arguments": a})], capture_output=True, text=True)
+        return json.loads(r.stdout)["return"] if r.returncode == 0 else None
+
+    p = espera("el agente", lambda: ga("guest-exec", path="/bin/sh", arg=["-c", guion], **{"capture-output": True}), 120)
+    r = espera("la orden", lambda: (x := ga("guest-exec-status", pid=p["pid"])) and x["exited"] and x, 120)
+    assert r["exitcode"] == 0, (guion, r)
+    return base64.b64decode(r.get("out-data", "")).decode().strip()
+
+
 def centro(carpeta):
     """El de mentira con el que se llena el primer portal."""
     carpeta.mkdir(parents=True)
@@ -140,7 +155,7 @@ def centro(carpeta):
         "categorias": [{"id": "c", "nombre": "Informática"}],
         "grupos": [{"id": "g", "nombre": "SMX1", "categoria": "c", "docentes": ["d"]}],
         "personas": personas,
-        "plantillas": [{"id": "t", "nombre": "Redes SMX1", "dueno": "d", "so": "linux", "uefi": "no",
+        "plantillas": [{"id": "t", "nombre": "Redes SMX1", "dueno": "d", "so": "", "uefi": "no",
                         "compartida": [{"con": "grupo", "valor": "g"}],
                         "disco": {"archivo": "real.qcow2", "bytes": (carpeta / "real.qcow2").stat().st_size, "sha256": suma}}],
         "redes": [{"id": "r", "nombre": "Prácticas", "grupo": "g", "dueno": "d", "rango": "192.168.50.0/24"}],
@@ -172,8 +187,8 @@ def prueba(t):
     assert traer("A", tope=0)["resumen"]["no"] == 0
     # Otro despliegue con la de fábrica: también tiene que viajar, con su disco.
     grupo = mirar("A", "SELECT categoria||'/'||nombre FROM grupos WHERE nombre='SMX1'")[0][0]
-    pide("A", "POST", "despliegues", {"nombre": "Clase de fábrica", "para": [{"con": "grupo", "valor": grupo}],
-                                      "escritorios": [{"nombre": "Base", "plantilla": "debian13xfce", "ram": 2048, "cpu": 2, "red": "internet"}]})
+    pide("A", "POST", "despliegues", {"nombre": "Clase de fábrica", "para": [{"con": "grupo", "valor": grupo}], "detalle": "",
+                                      "piezas": [{"nombre": "Base", "plantilla": "debian13xfce", "ram": 2048, "cpu": 2, "red": "internet"}]})
     parar("A")
 
     print("== Sacarlo", flush=True)
@@ -190,12 +205,12 @@ def prueba(t):
     shutil.copytree(sacado, datos_de("B") / "mudanza")
     admin = {x["id"]: {"que": "emparejar"} for x in m["personas"] if x["usuario"] == "admin"}
     antes, habia = cuentas("B"), discos("B")
-    e = ensayar("B", personas=admin, tope=8)
+    e = ensayar("B", personas=admin, tope=40)
     assert e["resumen"]["no"] == 0 and e["resumen"]["conflicto"] == 0, e["resumen"]
     assert cuentas("B") == antes and discos("B") == habia, "el ensayo no toca nada"
 
     print("== Traer y matar el portal a media copia", flush=True)
-    pide("B", "POST", "mudanza-centro/traer", {"personas": admin, "tope": 8, "huella": e["huella"]})
+    pide("B", "POST", "mudanza-centro/traer", {"personas": admin, "tope": 40, "huella": e["huella"]})
     v = espera("la copia a medias", lambda: (x := pide("B", "GET", "mudanza-centro")["obra"])["disco"] >= 30 and x, 600)
     parar("B", signal.SIGKILL)
     a_medias = discos("B")
@@ -230,7 +245,8 @@ def prueba(t):
         return next((x for x in pide("B", "GET", "estado")["escritorios"] if x["id"] == e), None)
 
     espera("el encendido", lambda: (x := escritorio()) and x["estado"] == "listo", 900)
-    time.sleep(5)
+    assert dentro("B", e, "/usr/local/bin/vdi-listo") == "listo", "«listo» tiene que ser porque la sesión está pintada"
+    time.sleep(10)
     foto = FOTOS / "traido.jpg"
     foto.write_bytes(pide("B", "GET", f"escritorios/{e}/captura", crudo=True))
     print("    captura:", foto)
@@ -269,7 +285,7 @@ def main():
         for portal in PORTALES:
             arrancar(portal)
             entrar(portal)
-        with tempfile.TemporaryDirectory(dir=os.environ.get("TEMPORAL")) as t:
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEMPORAL", pathlib.Path.home() / "vdi")) as t:  # no en /tmp: no caben los discos
             prueba(pathlib.Path(t))
     finally:
         if not os.environ.get("DEJAR"):
