@@ -89,7 +89,11 @@ pub(super) fn limite_examen(
     id: &str,
     que: &str,
 ) -> Result<Option<Cambio>, Error> {
-    Ok(examen::al_usar(c, id, que)?.map(|m| conflicto(&m)))
+    let no = match examen::al_usar(c, id, que)? {
+        Some(m) => Some(m),
+        None => retos::al_usar(c, id, que)?,
+    };
+    Ok(no.map(|m| conflicto(&m)))
 }
 
 fn dado() -> Cambio {

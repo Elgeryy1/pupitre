@@ -396,6 +396,9 @@ pub(super) fn con_programa(
     id: &str,
     visor: &'static str,
 ) -> Result<Option<String>, Error> {
+    if let Some(m) = retos::cerrada(c.bd, id)? {
+        return Ok(Some(m));
+    }
     let x = dentro(c.bd, id)?.filter(|x| c.persona.rol == Rol::Alumno && x.fase == "dentro");
     match x {
         None => Ok(None),
@@ -416,6 +419,9 @@ pub(super) fn antes_de_ver(
     visor: &'static str,
     cuenta: bool,
 ) -> Result<Option<String>, Error> {
+    if let Some(m) = retos::cerrada(c.bd, id)? {
+        return Ok(Some(m));
+    }
     if c.persona.rol != Rol::Alumno {
         return Ok(None);
     }
@@ -443,6 +449,12 @@ pub(super) fn antes_de_ver(
     } else {
         Ok(x.quita(visor))
     }
+}
+
+/// Si esa persona tiene un examen sin acabar.
+pub(super) fn en_curso(bd: &Connection, persona: i64) -> Result<bool, Error> {
+    let donde = "u.persona=? AND u.fase<>'hecho'";
+    Ok(!puestos(bd, donde, &[&persona])?.is_empty())
 }
 
 pub(super) fn antes_de_crear(c: &Contexto<'_>) -> Result<Option<String>, Error> {

@@ -217,6 +217,9 @@ pub(super) fn iniciar(c: &mut Contexto<'_>, id: &str) -> Result<Option<String>, 
     if c.motor.ocupado(&volumen) {
         return Ok(Some(escritorios::OCUPADO.into()));
     }
+    if let Some(m) = retos::al_iniciar(c, id)? {
+        return Ok(Some(m));
+    }
     if let Some(m) = enchufes::reservar(c.bd, id)? {
         return Ok(Some(m));
     }

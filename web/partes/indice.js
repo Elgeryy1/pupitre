@@ -30,3 +30,4 @@ import "./viajeras.js";
 import "./traer.js";
 import "./cuaderno.js";
 import "./avisos-solos.js";
+import "./retos.js";

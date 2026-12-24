@@ -294,6 +294,7 @@ async fn arrancar() -> Result<(), Error> {
         solo.vigilar_copias();
         solo.vigilar_reparto();
         solo.vigilar_practicas();
+        solo.vigilar_retos();
         solo.abrir_visores(&escucha)?;
         solo.vigilar_entradas();
         solo.vigilar_moodle();

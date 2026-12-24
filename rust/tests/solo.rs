@@ -925,3 +925,8 @@ fn nube_de_clase() -> std::io::Result<()> {
 fn laboratorio() -> std::io::Result<()> {
     probar("tests/laboratorio_solo.py")
 }
+
+#[test]
+fn retos_en_red_cerrada() -> std::io::Result<()> {
+    probar("tests/retos_solo.py")
+}

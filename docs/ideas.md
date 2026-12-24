@@ -119,7 +119,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ **Sucesos en directo:** cable cortado, red lenta o un disco que muere (en la rama `g/sucesos-directo`, sin unir; el disco es uno aparte de 64 MB en memoria que da errores, así que no hace falta punto de recuperación)
 - ⬜ **Empresa de guardia:** incidencias, un jefe con prisa y servicios que vigilar
 - ⬜ **El relevo:** heredas la máquina de un compañero y su documentación. Con alumnos, permiso del centro
-- ⬜ **Retos y duelo en red cerrada:** atacar y defender sin salir del aula. En clase, permiso del centro
+- ⬜ **Retos y duelo en red cerrada:** atacar y defender sin salir del aula. En clase, permiso del centro. Los retos individuales están en la rama `g/retos`, sin unir; el duelo por equipos no está hecho
 - ⬜ **¿Qué ha cambiado?** Archivos y programas distintos de la plantilla
 - ⬜ **Conductor y copiloto:** dos personas en un escritorio, por turnos
 - ⬜ **Tinta encima:** dibujar sobre la pantalla que se enseña. Solo con el portal en Rust. Está en `g/tinta-encima`, sin unir ni probar en clase

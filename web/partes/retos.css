@@ -1,0 +1,6 @@
+/* Retos */
+.rejilla.retos{grid-template-columns:repeat(auto-fill,minmax(min(430px,100%),1fr))}
+.reto{display:grid;gap:.7rem;align-content:start}.reto h2,.reto h3,.reto p{margin:0}.reto>.entre{gap:.6rem;flex-wrap:wrap}.reto>.fila,.reto .fila{flex-wrap:wrap}
+.reto h2,.reto p{overflow-wrap:anywhere}.reto form>button{margin-top:.6rem}
+.pistas-reto{margin:0;padding-left:1.2rem;display:grid;gap:.4rem}
+.apunte-reto{color:var(--ojo);font-size:.92rem}
