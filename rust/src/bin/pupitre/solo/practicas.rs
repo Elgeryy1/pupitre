@@ -2,7 +2,7 @@
 //! criterios. La nota siempre es propuesta: la aprueba una persona, de una en una, y el alumnado solo ve la copia que se publicó.
 use super::*;
 use comprobaciones::{
-    Modo, linea, mismo, nada, o_vacio, parrafo, por, puntuar, redondo, revisar, suma, volcar,
+    Modo, linea, mismo, nada, o_vacio, parrafo, por, puntuar, redondo, suma, volcar,
 };
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use recursos::{Fallo, Res, conflicto, falta, mal, resolver};
