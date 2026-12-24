@@ -133,15 +133,16 @@ async def caida(cliente):
         a.hacer("UPDATE escritorios SET estado='borrando' WHERE id='g'")
     async with portales(None) as (a, _, datos, sesiones):
         medias(a)
-        for n, (i, estado) in enumerate((("h", "listo"), ("i", "arrancando"), ("j", "apagando"), ("k", "copiando"))):
+        for n, (i, estado) in enumerate((("h", "listo"), ("i", "arrancando"), ("j", "apagando"), ("k", "copiando"), ("l", "guardando"))):
             a.hacer("INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado,so) VALUES(?,?,4,4,'base',?,?,1024,1,'aislada',?,0,'linux')", i, i, f"{UUID[:-1]}1{n}", "vdi-" + i, estado)
+        a.hacer("INSERT INTO plantillas(id,nombre,volumen,creado,estado) VALUES('medias','A medias','vdi-plantilla-medias.qcow2',0,'guardando')")
         with closing(sqlite3.connect(datos / "portal.db")) as db:
             a.db.backup(db)
             db.execute("PRAGMA application_id=1347768404")
         for vuelta in range(2):
             async with rust(datos) as base:
                 p = Los(cliente, a, None, base, sesiones)
-                espera = {"e": "apagado", "f": "apagado", "g": None, "h": "apagado", "i": "error", "j": "apagado", "k": "apagado"}
+                espera = {"e": "apagado", "f": "apagado", "g": None, "h": "apagado", "i": "error", "j": "apagado", "k": "apagado", "l": "apagado"}
                 fin = time.monotonic() + 10
                 while True:
                     hay = {i: (await p.ver(i) or {}).get("estado") for i in espera}
@@ -150,8 +151,11 @@ async def caida(cliente):
                     assert time.monotonic() < fin, (vuelta, hay)
                     await asyncio.sleep(.1)
                 assert "se apagó mientras" in (await p.ver("i"))["aviso"] and "interrumpió la copia" in (await p.ver("k"))["aviso"]
+                assert (await p.ver("l"))["aviso"] == "Se interrumpió el guardado de la plantilla."
         with closing(sqlite3.connect(datos / "portal.db")) as db:
             assert db.execute("SELECT generacion,volumen FROM escritorios WHERE id='f'").fetchone() == (2, "vdi-f-g2.qcow2")
+            assert db.execute("SELECT id,volumen FROM plantillas").fetchall() == [tuple(x) for x in a.db.execute("SELECT id,volumen FROM plantillas WHERE id<>'medias'")]
+            assert db.execute("SELECT volumen FROM escritorios WHERE id='l'").fetchone() == ("vdi-l",)
             assert db.execute("SELECT count(*) FROM escritorios WHERE volumen NOT LIKE 'vdi-%'").fetchone() == (0,)
             assert not db.execute("SELECT * FROM sobrantes WHERE volumen IN(SELECT volumen FROM escritorios)").fetchall()
 
@@ -212,9 +216,63 @@ async def altas(cliente):
             assert not (sobran := db.execute("SELECT volumen FROM sobrantes").fetchall()), sobran
 
 
+class SinCopias(Lento):
+    """Tampoco sabe copiar discos: como el controlador de pruebas de libvirt."""
+    def copiar_disco(self, o, n):
+        raise RuntimeError("no se copia")
+
+
+GUARDADO = ("SELECT id,estado,volumen,aviso,generacion,encendido IS NULL FROM escritorios ORDER BY id", "SELECT escritorio,persona,abierto FROM usos ORDER BY n",
+            "SELECT id,nombre,volumen,estado,version,equipo,nvram FROM plantillas ORDER BY id", "SELECT * FROM compartido", "SELECT * FROM sobrantes")
+
+
+async def plantillas(cliente):
+    """Guardar y publicar van a la cola. El disco no se puede copiar: todo queda como en Python cuando falla."""
+    def mas(a):
+        inicio(a)
+        a.hacer("UPDATE plantillas SET dueno=3 WHERE id='base'")
+        a.hacer("INSERT INTO docencia VALUES(3,'A')")
+        a.hacer("UPDATE escritorios SET edita='base',firmware='uefi',nvram='vdi-e-vars.fd' WHERE id='e'")
+        a.hacer("UPDATE escritorios SET dueno=3,creador=3,edita='base' WHERE id='f'")
+    motor = SinCopias()
+    async with portales(mas, motor) as (a, original, datos, sesiones):
+        async with rust(datos) as base:
+            p = Los(cliente, a, original, base, sesiones)
+            guardar = {"escritorio": "e", "nombre": "Con GIMP"}
+            # Lo denegado, igual que siempre.
+            await p.pedir("POST", "plantillas", 403, guardar)
+            await p.pedir("POST", "plantillas", 409, guardar, "docente")
+            await p.pedir("POST", "plantillas", 404, {**guardar, "escritorio": "g"}, "docente")
+            await p.pedir("POST", "discos/e/publicar", 403)
+            await p.pedir("POST", "discos/f/publicar", 409, rol="docente")
+            await p.pedir("POST", "discos/g/publicar", 404, rol="docente")
+            for i, orden in (("e", ("plantillas", 202, guardar)), ("f", ("discos/f/publicar", 202, {}))):
+                await p.pedir("POST", f"escritorios/{i}/encender", rol="docente" if i == "f" else "alumno")
+                await p.esperar(i, "listo")
+                # Todo menos lo que miden los discos: los de pega del motor real no tienen el tamaño de los de Python.
+                py, rs = [await (await cliente.get(x + "/api/plantillas/base/detalle", headers={"Cookie": "vdi_sesion=" + sesiones["gestor"]})).json() for x in (original, base)]
+                for d in (py, rs):
+                    del d["ocupado"], d["capacidad"]
+                assert py == rs, (py, rs)
+                await p.pedir("POST", *orden, rol="docente")
+                await p.esperar(i, "error", "No se ha podido completar la operación.")
+                assert a.escritorio(i)["aviso"] == "No se ha podido completar la operación."
+            # Se puede volver a iniciar.
+            await p.suelto("f", "POST", "escritorios/f/encender", rol="docente")
+            await p.esperar("f", "listo")
+            await p.suelto("f", "POST", "escritorios/f/apagar", rol="docente")
+            await p.esperar("f", "apagado")
+            await asyncio.sleep(5)                        # lo que sobra se borra solo
+        with closing(sqlite3.connect(datos / "portal.db")) as db:
+            assert registro(db) == registro(a.db), (registro(db), registro(a.db))
+            for sql in GUARDADO:
+                py, rs = ([tuple(r) for r in x.execute(sql)] for x in (a.db, db))
+                assert py == rs, (sql, py, rs)
+
+
 async def principal():
     async with aiohttp.ClientSession() as c:
-        await {"ordenes": ordenes, "caida": caida, "altas": altas}[sys.argv[2]](c)
+        await {"ordenes": ordenes, "caida": caida, "altas": altas, "plantillas": plantillas}[sys.argv[2]](c)
 
 
 if __name__ == "__main__":

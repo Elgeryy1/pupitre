@@ -16,7 +16,7 @@ pub(crate) mod real {
     #[cfg(test)]
     pub use super::{
         almacen::pruebas::Mentira,
-        pruebas::{Falso, de_prueba},
+        pruebas::{Falso, Identidad, de_prueba},
     };
 }
 use super::Error;

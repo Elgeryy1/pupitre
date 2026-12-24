@@ -434,17 +434,144 @@ fn escritorio(c: &mut Contexto<'_>, nombre: &str, abrir: bool) -> Result<Cambio,
     ))
 }
 
-const SIN_PREPARAR: &str = "Antes de guardarlo como plantilla hay que preparar este Windows: ábrelo y haz doble clic en «Preparar este Windows», en el CD.";
+pub(super) const SIN_PREPARAR: &str = "Antes de guardarlo como plantilla hay que preparar este Windows: ábrelo y haz doble clic en «Preparar este Windows», en el CD.";
+pub(super) const INTERRUMPIDO: &str = "Se interrumpió el guardado de la plantilla.";
+pub(super) const NO_PARA: &str = "El escritorio no se ha apagado a tiempo.";
+pub(super) const ELIMINADA: &str =
+    "La plantilla se ha eliminado mientras tanto. La versión no se ha publicado.";
+
+/// Lo que falta para que un escritorio pase a ser una plantilla o una versión. Los nombres se eligen al pedirlo: cada intento usa los mismos.
+#[derive(Clone)]
+pub struct Guardado {
+    plantilla: String,
+    /// La fila se ha creado para esto, en «guardando».
+    nueva: bool,
+    volumen: String,
+    nvram: String,
+}
+impl Guardado {
+    pub(super) fn nuevo(m: &dyn Motor, plantilla: &str, nueva: bool, vars: bool) -> Self {
+        let de = format!("{}-plantilla-{plantilla}", m.prefijo());
+        let azar = || format!("{:08x}", rand::random::<u32>());
+        Self {
+            plantilla: plantilla.into(),
+            nueva,
+            volumen: if nueva {
+                format!("{de}.qcow2")
+            } else {
+                format!("{de}-{}.qcow2", azar())
+            },
+            nvram: if vars {
+                format!("{de}-{}-vars.fd", azar())
+            } else {
+                String::new()
+            },
+        }
+    }
+    pub(super) fn volumen(&self) -> &str {
+        &self.volumen
+    }
+    pub(super) fn no_para(&self) -> String {
+        let que = if self.nueva {
+            "La plantilla no se ha guardado."
+        } else {
+            "La versión no se ha publicado."
+        };
+        format!("{NO_PARA} {que}")
+    }
+    /// Una plantilla que no ha llegado a tener disco se va. Una versión no ha tocado la suya.
+    pub(super) fn deshacer(&self, bd: &Connection, m: &dyn Motor) -> Result<(), Error> {
+        let sigue = "SELECT 1 FROM plantillas WHERE id=? AND estado='guardando'";
+        if self.nueva && bd.prepare(sigue)?.exists([&self.plantilla])? {
+            papelera::quitar_plantilla(bd, m, &self.plantilla, &self.volumen, "")?;
+        }
+        Ok(())
+    }
+}
+
+/// Lo que se va a copiar: su disco y sus variables UEFI.
+pub(super) fn origen(bd: &Connection, id: &str) -> Result<(String, String), Error> {
+    Ok(bd.query_row(
+        "SELECT volumen,coalesce(nvram,'') FROM escritorios WHERE id=?",
+        [id],
+        |f| Ok((f.get(0)?, f.get(1)?)),
+    )?)
+}
+
+/// Con el motor simulado queda hecho al momento. Con el real lo hace una faena y el estado dice que falta.
+pub(super) fn guardar(c: &mut Contexto<'_>, id: &str, g: Guardado) -> Result<(), Error> {
+    if !c.motor.tarda() {
+        return terminar(c.bd, c.motor, id, &g, c.ahora);
+    }
+    c.bd.execute(
+        "UPDATE escritorios SET estado='guardando',aviso='',encendido=NULL WHERE id=?",
+        [id],
+    )?;
+    let (que, encender) = (central::Que::Plantilla(g), false);
+    c.motor.encargar(id, central::Encargo { que, encender });
+    Ok(())
+}
+
+/// Quita la identidad, para, copia y apunta. Con el motor real se repite entera hasta que está todo hecho.
+pub(super) fn terminar(
+    bd: &Connection,
+    m: &mut dyn Motor,
+    id: &str,
+    g: &Guardado,
+    ahora: f64,
+) -> Result<(), Error> {
+    let estado = if g.nueva { "guardando" } else { "lista" };
+    let x = filas(bd, "SELECT t.volumen antes,coalesce(t.nvram,'') nvram_antes,e.uuid,e.volumen,e.so,e.firmware,e.tpm,e.disco_bus,
+        e.tarjeta_red,e.video,coalesce(e.nvram,'') nvram,coalesce(e.visores,'') visores
+        FROM escritorios e JOIN plantillas t ON t.id=? AND t.estado=? WHERE e.id=?", [g.plantilla.as_str(), estado, id])?.pop();
+    let x = x.ok_or(ELIMINADA)?;
+    let campo = |k: &str| x[k].as_str().unwrap_or_default();
+    let windows = campo("so").starts_with("win");
+    if windows || campo("so").is_empty() {
+        m.sin_identidad(campo("uuid"), windows)?;
+    }
+    discos::parar(bd, m, id, ahora, false)?;
+    m.copiar_disco(campo("volumen"), &g.volumen)?;
+    if !g.nvram.is_empty() {
+        m.copiar_vars(campo("nvram"), &g.nvram)?;
+    }
+    let mut equipo = json!({});
+    for k in ["so", "firmware", "tpm", "disco_bus", "tarjeta_red", "video"] {
+        equipo[k] = x[k].clone();
+    }
+    let visores = match (windows, campo("visores")) {
+        (false, _) => "",
+        (_, "") => {
+            r#"{"navegador":true,"programa":true,"rdp":false,"pantallas":1,"rdp_usuario":""}"#
+        }
+        (_, v) => v,
+    };
+    bd.execute(
+        "UPDATE plantillas SET estado='lista',volumen=?,version=version+?,equipo=?,nvram=?,windows=? WHERE id=?",
+        params![g.volumen, !g.nueva, equipo.to_string(), g.nvram, visores, g.plantilla],
+    )?;
+    if !g.nueva {
+        papelera::soltar_nvram(bd, campo("nvram_antes"))?;
+        // La anterior espera en la cola hasta que no quede ningún escritorio ni punto encima.
+        if m.propio(campo("antes")) {
+            bd.execute(
+                "INSERT OR IGNORE INTO sobrantes VALUES(?)",
+                [campo("antes")],
+            )?;
+        }
+        bd.execute("UPDATE escritorios SET tocado=NULL WHERE id=?", [id])?;
+    }
+    Ok(())
+}
 
 /// Lo del escritorio pasa a un disco completo y la plantilla cambia a él de una vez. Lo ya creado sigue en la versión anterior.
-fn publicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+pub(super) fn publicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let (bd, id) = (c.bd, c.camino[1]);
     let e = match escritorios::suyo(c, id, "cambiar")? {
         Ok(e) => e,
         Err(f) => return Ok(f),
     };
-    let x = filas(bd, "SELECT t.id,t.nombre,t.dueno,t.volumen antes,coalesce(t.nvram,'') nvram_antes,e.uuid,e.volumen,e.so,e.firmware,e.tpm,e.disco_bus,
-        e.tarjeta_red,e.video,coalesce(e.nvram,'') nvram,coalesce(e.windows,'') windows,coalesce(e.visores,'') visores
+    let x = filas(bd, "SELECT t.id,t.nombre,t.dueno,e.uuid,e.volumen,coalesce(e.so,'') LIKE 'win%' es_windows,coalesce(e.nvram,'')<>'' vars,coalesce(e.windows,'') windows
         FROM escritorios e JOIN plantillas t ON t.id=e.edita AND t.estado='lista' WHERE e.id=?", [id])?.pop();
     let campo = |x: &Value, k: &str| x[k].as_str().unwrap_or_default().to_owned();
     let Some(x) = x else {
@@ -458,7 +585,7 @@ fn publicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     if !espacio::cabe(c.motor, &campo(&x, "volumen"), true)? {
         return Ok(conflicto(espacio::NO_QUEDA));
     }
-    if let Some(f) = escritorios::ocupado(&e.estado) {
+    if let Some(f) = en_obra(c, &e.estado, &campo(&x, "uuid")) {
         return Ok(f);
     }
     if e.estado != "listo" {
@@ -474,8 +601,7 @@ fn publicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             campo(&x, "nombre")
         )),
     );
-    let (so, uuid) = (campo(&x, "so"), campo(&x, "uuid"));
-    let windows = so.starts_with("win");
+    let windows = x["es_windows"] == 1;
     if windows && x["windows"] != "preparado" {
         // Se acepta y falla después: el escritorio sigue encendido y dice por qué.
         bd.execute(
@@ -490,43 +616,17 @@ fn publicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         encendido::abrir_uso(bd, id, c.ahora)?;
         return Ok(hecho);
     }
-    if windows || so.is_empty() {
-        c.motor.sin_identidad(&uuid, windows)?;
+    if windows && c.motor.tarda() {
+        return Ok(conflicto(central::SIN_WINDOWS));
     }
-    discos::parar(bd, c.motor, id, c.ahora, false)?;
-    let prefijo = c.motor.prefijo().to_owned();
-    let nombre = |fin: &str| format!("{prefijo}-plantilla-{t}-{:08x}{fin}", rand::random::<u32>());
-    let nuevo = nombre(".qcow2");
-    c.motor.copiar_disco(&campo(&x, "volumen"), &nuevo)?;
-    let nvram = if x["nvram"] == "" {
-        String::new()
-    } else {
-        nombre("-vars.fd")
-    };
-    let mut equipo = json!({});
-    for k in ["so", "firmware", "tpm", "disco_bus", "tarjeta_red", "video"] {
-        equipo[k] = x[k].clone();
-    }
-    let visores = match (windows, campo(&x, "visores")) {
-        (false, _) => String::new(),
-        (_, v) if v.is_empty() => {
-            json!({"navegador":true,"programa":true,"rdp":false,"pantallas":1,"rdp_usuario":""})
-                .to_string()
-        }
-        (_, v) => v,
-    };
-    bd.execute(
-        "UPDATE plantillas SET volumen=?,version=version+1,equipo=?,nvram=?,windows=? WHERE id=?",
-        params![nuevo, equipo.to_string(), nvram, visores, t],
-    )?;
-    papelera::soltar_nvram(bd, &campo(&x, "nvram_antes"))?;
-    // La anterior espera en la cola hasta que no quede ningún escritorio ni punto encima.
-    let antes = campo(&x, "antes");
-    if c.motor.propio(&antes) {
-        bd.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", [antes])?;
-    }
-    bd.execute("UPDATE escritorios SET tocado=NULL WHERE id=?", [id])?;
+    guardar(c, id, Guardado::nuevo(c.motor, &t, false, x["vars"] == 1))?;
     Ok(hecho)
+}
+
+/// A medias de algo, o con una orden que aún no ha salido hacia libvirt.
+pub(super) fn en_obra(c: &Contexto<'_>, estado: &str, uuid: &str) -> Option<Cambio> {
+    let ya = c.motor.tarda() && c.motor.ocupado(uuid);
+    escritorios::ocupado(if ya { "guardando" } else { estado })
 }
 
 fn sin_plantilla() -> Cambio {
@@ -549,8 +649,8 @@ pub(super) fn retomar(bd: &Connection, m: &dyn Motor, ahora: f64) -> Result<(), 
         let vivo = e["uuid"].as_str().is_some_and(|u| vivos.contains(u));
         bd.execute(
             "UPDATE escritorios SET estado=CASE WHEN ?1 THEN 'listo' ELSE 'apagado' END,tocado=CASE WHEN ?1 THEN ?2 ELSE tocado END,
-            encendido=CASE WHEN ?1 THEN ?2 END,aviso='Se interrumpió el guardado de la plantilla.' WHERE id=?3",
-            params![vivo, ahora, e["id"].as_str()],
+            encendido=CASE WHEN ?1 THEN ?2 END,aviso=?4 WHERE id=?3",
+            params![vivo, ahora, e["id"].as_str(), INTERRUMPIDO],
         )?;
         if !vivo {
             enchufes::soltar(bd, e["id"].as_str().unwrap_or_default())?;

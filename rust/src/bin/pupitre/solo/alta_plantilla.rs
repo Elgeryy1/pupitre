@@ -1,4 +1,4 @@
-//! Guarda la primera versión de una plantilla con el motor de pruebas.
+//! Guarda la primera versión de una plantilla. Con el motor real, el disco se copia en segundo plano.
 use super::*;
 use personas::{conflicto, mal};
 use sesion::consultas::filas;
@@ -8,14 +8,12 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         .then(|| Ruta::nueva(Rol::Docente, guardar))
 }
 
-fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+pub(super) fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let id = c.datos["escritorio"].as_str().unwrap_or_default();
     let oculta = || Cambio::fallo(StatusCode::NOT_FOUND, "Ese escritorio no existe.");
     let Some(e) = filas(
         c.bd,
-        "SELECT dueno,estado,uuid,volumen,nvram,so,windows,visores,
-         json_object('so',so,'firmware',firmware,'tpm',tpm,'disco_bus',disco_bus,
-         'tarjeta_red',tarjeta_red,'video',video) equipo FROM escritorios WHERE id=?",
+        "SELECT dueno,estado,uuid,volumen,coalesce(nvram,'')<>'' vars,so,windows FROM escritorios WHERE id=?",
         [id],
     )?
     .pop() else {
@@ -34,7 +32,7 @@ fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             "Ese escritorio está en la papelera.",
         ));
     }
-    if let Some(fallo) = escritorios::ocupado(estado) {
+    if let Some(fallo) = plantillas::en_obra(c, estado, e["uuid"].as_str().unwrap_or_default()) {
         return Ok(fallo);
     }
     if let Some(fallo) = escritorios::examen(c, id)? {
@@ -75,76 +73,25 @@ fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     }
     let windows = e["so"].as_str().is_some_and(|s| s.starts_with("win"));
     if windows && e["windows"] != "preparado" {
-        return Ok(conflicto(
-            "Antes de guardarlo como plantilla hay que preparar este Windows: ábrelo y haz doble clic en «Preparar este Windows», en el CD.",
-        ));
+        return Ok(conflicto(plantillas::SIN_PREPARAR));
     }
-    let visores = if windows {
-        e["visores"].as_str().filter(|s| !s.is_empty()).unwrap_or(
-            r#"{"navegador":true,"programa":true,"rdp":false,"pantallas":1,"rdp_usuario":""}"#,
-        )
-    } else {
-        ""
-    };
+    if windows && c.motor.tarda() {
+        return Ok(conflicto(central::SIN_WINDOWS));
+    }
     if !espacio::cabe(c.motor, e["volumen"].as_str().unwrap_or_default(), true)? {
         return Ok(conflicto(espacio::NO_QUEDA));
     }
     let t = format!("{:012x}", rand::random::<u64>() >> 16);
-    let prefijo = c.motor.prefijo();
-    let volumen = format!("{prefijo}-plantilla-{t}.qcow2");
-    let arranque = e["nvram"]
-        .as_str()
-        .ok_or("Faltan las variables de arranque.")?;
-    let nvram = if arranque.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "{prefijo}-plantilla-{t}-{:08x}-vars.fd",
-            rand::random::<u32>()
-        )
-    };
-    let uuid = e["uuid"].as_str().ok_or("Falta el UUID.")?;
-    let origen = e["volumen"].as_str().ok_or("Falta el disco de origen.")?;
-    let equipo = e["equipo"].as_str().ok_or("Falta el perfil del equipo.")?;
-
-    // El portal autónomo usa una copia del motor simulado que solo conserva si confirma SQLite.
-    c.motor.apagar(uuid)?;
-    c.motor.copiar_disco(origen, &volumen)?;
-    if !nvram.is_empty() {
-        c.motor.copiar_capa(arranque, &nvram)?;
-    }
+    let g = plantillas::Guardado::nuevo(c.motor, &t, true, e["vars"] == 1);
     c.bd.execute(
-        "INSERT INTO plantillas(id,nombre,detalle,volumen,estado,creado,dueno,equipo,nvram,windows)
-         VALUES(?,?,?,?,'lista',?,?,?,?,?)",
-        params![
-            t,
-            nombre,
-            detalle,
-            volumen,
-            c.ahora,
-            c.persona.id,
-            equipo,
-            nvram,
-            visores
-        ],
+        "INSERT INTO plantillas(id,nombre,detalle,volumen,estado,creado,dueno) VALUES(?,?,?,?,'guardando',?,?)",
+        params![t, nombre, detalle, g.volumen(), c.ahora, c.persona.id],
     )?;
-    c.bd.execute(
-        "UPDATE escritorios SET estado='apagado',aviso='',encendido=NULL WHERE id=?",
-        [id],
-    )?;
-    cerrar_uso(c.bd, id, c.ahora)?;
+    plantillas::guardar(c, id, g)?;
     let solicitado = c.datos["nombre"].as_str().unwrap_or(&nombre);
     Ok(Cambio::json(
         StatusCode::ACCEPTED,
         json!({"ok":true}),
         Some(format!("Guarda la plantilla «{solicitado}»")),
     ))
-}
-
-fn cerrar_uso(bd: &Connection, id: &str, ahora: f64) -> Result<(), Error> {
-    bd.execute(
-        "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",
-        params![ahora, id],
-    )?;
-    Ok(())
 }
