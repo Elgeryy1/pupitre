@@ -256,19 +256,21 @@ fn apagados(e: &mut Estado, ahora: f64) -> Result<bool, Error> {
                 q.avisados.insert(x.id.clone(), a);
             }
             Some(a) if ahora >= a.fin => {
-                let (motivo, nota) = if tiempo {
+                let (causa, motivo, nota) = if tiempo {
                     (
+                        "tiempo",
                         "Se ha parado solo: llevaba encendido el tiempo máximo.",
                         "tiempo máximo",
                     )
                 } else {
                     (
+                        "inactividad",
                         "Se ha parado solo porque nadie lo estaba usando.",
                         "sin uso",
                     )
                 };
                 let hecho = e.probar(|bd, motor| {
-                    if !(Reloj { bd, motor, ahora }.parar(&x.id, motivo)?) {
+                    if !(Reloj { bd, motor, ahora }.parar(&x.id, causa, motivo)?) {
                         return Ok(false);
                     }
                     bd.execute(

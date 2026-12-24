@@ -120,19 +120,16 @@ struct Aviso {
     que: u32,
     detalle: u32,
 }
-type Finales = BTreeMap<String, bool>;
+/// De cada máquina: si acabó bien y si fue ella quien se apagó.
+type Finales = BTreeMap<String, (bool, bool)>;
 fn anotar(finales: &mut Finales, prefijo: &str, a: Aviso) {
     if a.que == sys::VIR_DOMAIN_EVENT_STARTED {
         finales.remove(&a.uuid);
     } else if a.que == sys::VIR_DOMAIN_EVENT_STOPPED && a.nombre.starts_with(&format!("{prefijo}-"))
     {
-        finales.insert(
-            a.uuid,
-            matches!(
-                a.detalle,
-                sys::VIR_DOMAIN_EVENT_STOPPED_SHUTDOWN | sys::VIR_DOMAIN_EVENT_STOPPED_DESTROYED
-            ),
-        );
+        let dentro = a.detalle == sys::VIR_DOMAIN_EVENT_STOPPED_SHUTDOWN;
+        let limpio = dentro || a.detalle == sys::VIR_DOMAIN_EVENT_STOPPED_DESTROYED;
+        finales.insert(a.uuid, (limpio, dentro));
     }
 }
 
@@ -242,6 +239,7 @@ fn consultar_estado(
     }
     // El diagnóstico contiene solo los dominios del controlador de prueba.
     let uso = medidas.maquinas(libvirt::uso(c)?, ahora, &activas, prefijo);
+    let finales: BTreeMap<_, _> = finales.iter().map(|(u, f)| (u, f.0)).collect();
     Ok(
         json!({"dominios":estados,"en_marcha":activas,"congeladas":pausadas,"finales":finales,"uso":uso}),
     )

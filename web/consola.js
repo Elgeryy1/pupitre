@@ -6,7 +6,7 @@ import "./partes/windows-consola.js";
 import Deflator from "./novnc/core/deflator.js";
 import { icono } from "./dibujos.js";
 import { deQuien } from "./borrador.js";
-import { descargar, dialogo, h } from "./nucleo.js";
+import { descargar, dialogo, h, avisoAparte, porQue } from "./nucleo.js";
 import { preparar } from "./partes/consola.js";
 import { Sonido } from "./partes/sonido.js";
 import { apuntar } from "./partes/sesion.js";
@@ -69,7 +69,8 @@ async function conectar() {
   if (info.estado === "apagado" || info.estado === "error") {
     decir("Parado");
     espera = setTimeout(conectar, 5000);
-    return corte("El escritorio está parado", info.aviso || (libre ? "Puedes iniciarlo ahora." : info.temporal ? "Era de usar y tirar: se elimina al pararse." : "Tus archivos siguen guardados."), "Iniciar", async () => {
+    const sigue = avisoAparte(info) || (libre ? "Puedes iniciarlo ahora." : info.temporal ? "Era de usar y tirar: se elimina al pararse." : "Tus archivos siguen guardados.");
+    return corte("El escritorio está parado", [porQue(info.motivo_parada), sigue].filter(Boolean).join(" "), "Iniciar", async () => {
       $("corte-boton").disabled = true;
       try { await accion("encender"); conectar(); } catch (e) { $("corte-texto").textContent = e.message; }
       $("corte-boton").disabled = false;

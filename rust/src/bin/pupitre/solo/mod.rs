@@ -97,6 +97,7 @@ mod oidc_descubrir;
 mod oidc_ficha;
 mod orden_grupo;
 mod papelera;
+pub(crate) mod paradas;
 mod personas;
 mod plantillas;
 mod plazos_correo;
@@ -634,6 +635,7 @@ impl PortalSolo {
                 "recursos",
                 "reglas",
                 "escritorios",
+                "paradas",
                 "codocentes",
                 "tareas",
                 "despliegues",

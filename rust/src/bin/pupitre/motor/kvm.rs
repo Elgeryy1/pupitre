@@ -329,6 +329,9 @@ impl Motor for Kvm {
     fn apagado_limpio(&self, uuid: &str) -> Option<bool> {
         self.m.ultimo_final(uuid)
     }
+    fn apagado_dentro(&self, uuid: &str) -> bool {
+        self.m.apagado_dentro(uuid)
+    }
     fn contenido(&self, nombre: &str) -> Res<Option<Contenido>> {
         self.a.contenido(nombre)
     }

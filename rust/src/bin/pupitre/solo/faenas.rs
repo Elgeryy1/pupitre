@@ -809,6 +809,15 @@ impl PortalSolo {
                 }
                 match paso {
                     Paso::Marcar(nuevo @ ("apagado" | "error"), aviso) => {
+                        // Sin pasar por «apagando» no lo ha pedido nadie desde el portal.
+                        if f.estado == "listo" && nuevo == "apagado" {
+                            let como = match k.apagado_limpio(&f.uuid) {
+                                _ if k.apagado_dentro(&f.uuid) => "dentro",
+                                Some(false) => "caida",
+                                _ => "",
+                            };
+                            paradas::pedir(bd, &f.id, como, None, "")?;
+                        }
                         parado(bd, &f.id, nuevo, &aviso, ahora)?;
                         parados.push((f, nuevo, aviso));
                     }

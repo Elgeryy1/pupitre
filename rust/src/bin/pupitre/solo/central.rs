@@ -449,6 +449,9 @@ impl Motor for Real {
     fn apagado_limpio(&self, uuid: &str) -> Option<bool> {
         self.kvm.apagado_limpio(uuid)
     }
+    fn apagado_dentro(&self, uuid: &str) -> bool {
+        self.kvm.apagado_dentro(uuid)
+    }
 }
 
 #[derive(Clone)]
@@ -541,6 +544,7 @@ reparte! {
     fn leer(&; nombre: &str, desde: i64, largo: i64) -> Res<Vec<u8>>;
     fn olvidar_tpm(&mut; uuid: &str) -> Res<()>;
     fn apagado_limpio(&; uuid: &str) -> Option<bool>;
+    fn apagado_dentro(&; uuid: &str) -> bool;
     fn contenido(&; nombre: &str) -> Res<Option<motor::Contenido>>;
     fn leer_disco(&; nombre: &str) -> Res<Box<dyn Read + Send>>;
     fn recibir(&; nombre: &str, datos: &mut dyn Read, base: Option<&str>) -> Res<()>;

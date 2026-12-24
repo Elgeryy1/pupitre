@@ -306,6 +306,9 @@ impl PortalSolo {
             if !sigue {
                 return Ok(false);
             }
+            if c.forzar || c.orden == Some(Orden::Apagar) {
+                paradas::pedir(bd, &f.id, "preparacion", None, "")?;
+            }
             let datos = std::iter::once(&f.id).chain(&c.datos);
             bd.execute(c.sql, rusqlite::params_from_iter(datos))?;
             if c.forzar {

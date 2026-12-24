@@ -143,6 +143,10 @@ fn escritorios(bd: &Connection, p: &Persona) -> Result<Vec<Value>, Error> {
         }
         e["propio"] = json!(plantilla_propia);
         e["editable"] = json!(docente || e["creador"] == p.id);
+        let id = e["id"].as_str().ok_or("Falta el escritorio.")?.to_owned();
+        if let Some(parada) = paradas::leer(bd, Some(p), &id)? {
+            e["motivo_parada"] = parada;
+        }
         e["medios"] = serde_json::from_str(e["medios"].as_str().ok_or("Faltan los medios.")?)?;
         let e = e.as_object_mut().ok_or("Falta el escritorio.")?;
         let oculto = e.remove("oculto") == Some(json!(1));

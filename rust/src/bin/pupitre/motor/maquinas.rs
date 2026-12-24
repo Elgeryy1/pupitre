@@ -413,7 +413,12 @@ impl Maquinas {
     /// Cómo acabó la última vez: `true`, la apagaron desde dentro o desde aquí; `false`, se cayó; `None`, no se sabe.
     /// Las máquinas son de un solo arranque: al pararse, libvirt ya no guarda el motivo.
     pub fn ultimo_final(&self, uuid: &str) -> Option<bool> {
-        cerrar(&self.finales).get(uuid).copied()
+        cerrar(&self.finales).get(uuid).map(|f| f.0)
+    }
+
+    /// Se apagó desde dentro: ni se cayó ni la cortaron desde fuera.
+    pub fn apagado_dentro(&self, uuid: &str) -> bool {
+        cerrar(&self.finales).get(uuid).is_some_and(|f| f.1)
     }
 
     // Preparación: solo crea lo que falta y nunca cambia recursos ajenos

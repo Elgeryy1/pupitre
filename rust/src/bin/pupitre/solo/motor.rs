@@ -157,6 +157,10 @@ pub trait Motor {
         Err("Este motor no guarda TPM.".into())
     }
     // Ningún aviso de apagado equivale a un final desconocido.
+    /// Lo apagó su propio sistema.
+    fn apagado_dentro(&self, _uuid: &str) -> bool {
+        false
+    }
     fn apagado_limpio(&self, _uuid: &str) -> Option<bool> {
         None
     }

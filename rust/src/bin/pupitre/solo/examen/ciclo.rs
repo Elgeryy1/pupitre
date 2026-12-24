@@ -249,6 +249,7 @@ fn guardar(
             if !hecho(&bd.0)? {
                 if !intentado {
                     bd.a_la_vez(|bd| {
+                        paradas::pedir(bd, id, "examen", None, "")?;
                         bd.execute(
                             "UPDATE escritorios SET estado='copiando',aviso='' WHERE id=?",
                             [id],
@@ -278,7 +279,10 @@ fn guardar(
         Some(estado) => {
             if !matches!(estado, "apagado" | "error") {
                 let mut copia = motor.clone();
-                match bd.a_la_vez(|bd| discos::parar(bd, &mut copia, id, ahora, false)) {
+                match bd.a_la_vez(|bd| {
+                    paradas::pedir(bd, id, "examen", None, "")?;
+                    discos::parar(bd, &mut copia, id, ahora, false)
+                }) {
                     Ok(()) => *motor = copia,
                     Err(_) => fallo = Some(SIGUE),
                 }

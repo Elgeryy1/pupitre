@@ -248,6 +248,9 @@ export const boton = (ico, texto, clase, onclick, mas = {}) => h("button", { cla
 export const redondo = (i, texto, onclick) => h("button", { class: "redondo", "aria-label": texto, title: texto, onclick }, icono(i));
 export const cuando = (x) => x ? new Date(x * 1000).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "Nunca";
 export const iniciales = (n) => n.split(" ").slice(0, 2).map((x) => [...x][0]).join("").toUpperCase();
+// Por qué se paró un escritorio y cuándo. Si el aviso ya lo dice con las mismas palabras, sobra.
+export const porQue = (p) => p ? `${p.texto} (${cuando(p.cuando)})` : "";
+export const avisoAparte = (e) => e.aviso === e.motivo_parada?.texto ? "" : e.aviso;
 // Horas que se guarda lo eliminado en una categoría (0: nada) y cómo se dice.
 export const guarda = (categoria) => datos?.papelera?.categorias?.[categoria] ?? datos?.papelera?.horas ?? 0;
 export function plazo(horas) {

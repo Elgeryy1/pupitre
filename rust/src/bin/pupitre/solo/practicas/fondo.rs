@@ -205,6 +205,7 @@ pub(super) fn soltar(
     {
         let camino = ["escritorios", &*e.id];
         let mut c = despliegues::con(c, &Value::Null, &camino);
+        paradas::pedir(c.bd, &e.id, "correccion", None, "")?;
         // Si no se deja parar, se queda encendido: no estropea la corrección.
         if escritorios::ordenar(&mut c, "apagar", &e.estado, "", "").is_err() {
             eprintln!("No se ha podido parar un escritorio tras corregirlo.");

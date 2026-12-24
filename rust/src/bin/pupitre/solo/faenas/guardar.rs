@@ -471,3 +471,29 @@ fn limpia_cuando_python() -> Result<(), Error> {
     }
     Ok(())
 }
+
+/// Lo que se ve parado sin haberlo pedido nadie, y lo pedido, que pasa por «apagando».
+#[test]
+fn dice_por_que_se_paro() -> Result<(), Error> {
+    // El detalle del aviso de libvirt: 0 apagado desde dentro, 1 cortado, 5 fallo.
+    for (pedido, detalle, motivo) in [
+        (false, 0, "dentro"),
+        (false, 1, ""),
+        (false, 5, "caida"),
+        (true, 0, "persona"),
+    ] {
+        let x = Prueba::nueva(json!([]))?;
+        if pedido {
+            // Como lo deja `ordenar`; la orden entera se prueba en `motor_solo.py`.
+            paradas::pedir(&x.p.estado()?.bd.0, "e", "persona", Some(1), "")?;
+            x.sql("UPDATE escritorios SET estado='apagando' WHERE id='e'")?;
+        }
+        x.x.kvm.clone().forzar("u")?;
+        x.x.se_paro("u", detalle);
+        x.p.conciliar(&mut Default::default(), true)?;
+        assert_eq!(x.uno::<String>("estado FROM escritorios")?, "apagado");
+        let visto = x.uno::<String>("motivo FROM paradas WHERE cuando>0")?;
+        assert_eq!(visto, motivo);
+    }
+    Ok(())
+}

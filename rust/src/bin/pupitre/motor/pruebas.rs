@@ -22,7 +22,11 @@ fn ciclo_de_vida() {
                 detalle,
             },
         );
-        assert_eq!(f.get("u").copied(), esperado);
+        assert_eq!(f.get("u").map(|x| x.0), esperado);
+        assert_eq!(
+            f.get("u").is_some_and(|x| x.1),
+            esperado.is_some() && (que, detalle) == (5, 0)
+        );
     }
 }
 
@@ -619,6 +623,7 @@ pub fn de_mentira(estado: Value, fallos: Value) -> Res<(Falso, Maquinas)> {
 pub struct Identidad {
     f: Falso,
     discos: Mentira,
+    finales: Arc<Mutex<Finales>>,
     pub kvm: Kvm,
 }
 impl Identidad {
@@ -626,7 +631,8 @@ impl Identidad {
     pub fn nuevo(carpeta: &str, uuid: &str, disco: &str, responde: Value) -> Res<Self> {
         let (f, discos) = (Falso::default(), Mentira::nueva(carpeta));
         Pozo::refrescar(&discos)?;
-        let taller = Taller::nuevo(maquinas(&f, &Arc::default(), carpeta)?, discos.almacen());
+        let finales = Arc::default();
+        let taller = Taller::nuevo(maquinas(&f, &finales, carpeta)?, discos.almacen());
         let kvm = Kvm::nuevo(taller, de_lista(&Definiciones::default()));
         let xml = format!(
             "<domain><devices><disk type='file' device='disk'><source file='{carpeta}/{disco}'/><target dev='vda'/></disk></devices></domain>"
@@ -637,10 +643,25 @@ impl Identidad {
             json!({"agente":responde}),
         );
         discos.apuntado();
-        Ok(Self { f, discos, kvm })
+        Ok(Self {
+            f,
+            discos,
+            finales,
+            kvm,
+        })
     }
     pub fn sorda(&self) {
         cerrar(&self.f.0).estado["obedece"] = json!(false);
+    }
+    /// El aviso de libvirt al pararse una máquina, que la mentira no manda sola.
+    pub fn se_paro(&self, uuid: &str, detalle: u32) {
+        let a = Aviso {
+            uuid: uuid.into(),
+            nombre: "vdi-prueba".into(),
+            que: 5,
+            detalle,
+        };
+        anotar(&mut cerrar(&self.finales), "vdi", a);
     }
     pub fn fallar_discos(&self, v: Value) {
         self.discos.fallar(v);

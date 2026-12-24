@@ -144,9 +144,11 @@ impl Reloj<'_> {
     }
 
     /// Falso si se ha intentado y no ha salido: quien llama no lo da por parado.
-    pub(super) fn parar(&mut self, id: &str, motivo: &str) -> Result<bool, Error> {
+    pub(super) fn parar(&mut self, id: &str, causa: &str, motivo: &str) -> Result<bool, Error> {
         if self.sin_paradas(id).is_none() {
+            paradas::pedir(self.bd, id, causa, None, motivo)?;
             if let Err(e) = self.hacer(id, Orden::Apagar) {
+                paradas::olvidar(self.bd, id)?;
                 eprintln!("No se ha podido parar el escritorio {id}: {e}");
                 return Ok(false);
             }
@@ -162,12 +164,14 @@ impl Reloj<'_> {
     /// Donde hay alguien, no se para.
     fn terminar(&mut self, aula: &directo::Aula) -> Result<(), Error> {
         for (id, nombre) in reservas::vencidos(self.bd, self.ahora)? {
-            self.parar(&id, &format!("Ha terminado la reserva de «{nombre}»."))?;
+            let motivo = format!("Ha terminado la reserva de «{nombre}».");
+            self.parar(&id, "reserva", &motivo)?;
         }
         let protegido = |id: &str| Ok(aula.mirando(id)? > 0 || self.sin_paradas(id).is_some());
         for id in reservas::estorban(self.bd, self.ahora, protegido)? {
             self.parar(
                 &id,
+                "memoria",
                 "Se ha parado para dejar memoria a una clase con reserva.",
             )?;
         }
@@ -193,10 +197,19 @@ impl Servicio for Reloj<'_> {
             .map(|t| format!("Está en el examen «{t}»."))
     }
     fn ejecutar(&mut self, id: &str, orden: Orden) -> Result<(), String> {
+        if orden == Orden::Apagar && self.sin_paradas(id).is_none() {
+            paradas::pedir(self.bd, id, "horario", None, "")
+                .map_err(|_| "No se ha podido completar la operación.")?;
+        }
         match self.hacer(id, orden) {
             Ok(None) => Ok(()),
             Ok(Some(m)) => Err(m),
-            Err(_) => Err("No se ha podido completar la operación.".into()),
+            Err(_) => {
+                if orden == Orden::Apagar {
+                    let _ = paradas::olvidar(self.bd, id);
+                }
+                Err("No se ha podido completar la operación.".into())
+            }
         }
     }
 }
@@ -259,6 +272,7 @@ fn parar_inactivas(Estado { bd, motor, .. }: &mut Estado) -> Result<(), Error> {
         let motor = &mut copia;
         let mut s = Reloj { bd, motor, ahora };
         for id in &l {
+            paradas::pedir(s.bd, id, "cuenta", None, "")?;
             if let Err(e) = s.hacer(id, Orden::Apagar) {
                 eprintln!(
                     "No se ha podido parar el escritorio {id} de una cuenta desactivada: {e}"
