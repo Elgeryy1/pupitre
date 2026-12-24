@@ -79,6 +79,7 @@ mod guardar_proveedor;
 mod guardar_saml;
 mod guia;
 mod hora_punta;
+pub(crate) mod historia;
 // Falta enganchar el repaso al arrancar y el periódico: ver ESTADO.md.
 #[allow(dead_code)]
 mod historial_fondo;
@@ -359,6 +360,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| escritorios::ruta(metodo, camino))
         .or_else(|| miniaturas::ruta(metodo, camino))
         .or_else(|| cuaderno::ruta(metodo, camino))
+        .or_else(|| historia::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
         .or_else(|| espacio::ruta(metodo, camino))
         .or_else(|| cuidar_discos::ruta(metodo, camino))
@@ -605,6 +607,7 @@ impl Estado {
                 None
             };
             let consulta = q.uri.query().unwrap_or_default();
+            let apuntado = historia::marca(c.bd)?;
             let cambio = match ajeno {
                 Some(x) => x,
                 None if bien => match efecto::cambiado(&c, consulta)? {
@@ -618,6 +621,7 @@ impl Estado {
                 return Err("Operación denegada.".into());
             }
             if let Some(m) = cambio.registro {
+                historia::firmar(c.bd, apuntado, c.persona.id)?;
                 anotar(&c, &m)?
             }
             avisos_solos::firmar_operacion(&c)?;
@@ -789,6 +793,7 @@ impl PortalSolo {
                 "guias",
                 "guia_pasos",
                 "guia_publicada",
+                "historia",
             ],
             true,
         )?;

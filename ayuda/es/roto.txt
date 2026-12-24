@@ -17,3 +17,4 @@ Si falla
 - He eliminado un escritorio entero: mira en {papelera} y pulsa [Recuperar]. Si no está ahí, avisa a tu docente.
 - He eliminado un despliegue: quien lo llevaba lo ve entero en {papelera}. Al pulsar [Recuperar] se dice antes qué vuelve y qué no.
 - Solo he borrado un archivo: mira en la papelera de dentro del escritorio.
+- No sé qué le ha pasado: en [Más opciones|menu] elige [Historia]. Ahí están las fechas, sin lo que hiciste dentro.

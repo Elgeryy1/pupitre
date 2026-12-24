@@ -59,6 +59,8 @@ impl Escritor {
             // Antes del autorizador, que no deja crear tablas.
             bd.execute_batch(include_str!("propias.sql"))?;
             crate::solo::avisos_solos::crear(&bd, ruta)?;
+            // Antes del autorizador, que no deja crear tablas.
+            bd.execute_batch(include_str!("propias.sql"))?;
         }
         let modo: String = bd.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
         if modo != "wal" {
@@ -73,6 +75,9 @@ impl Escritor {
         }
         if tablas.contains(&"prevision_disco") {
             bd.execute_batch(super::solo::prevision::PREPARAR)?;
+        }
+        if tablas.contains(&"historia") {
+            bd.execute_batch(super::solo::historia::PREPARAR)?;
         }
         // SQLite también consulta al autorizador al preparar los disparadores
         // y las acciones en cascada. Una tabla desconocida queda denegada.

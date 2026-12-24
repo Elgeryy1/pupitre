@@ -192,7 +192,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Ver a qué afecta un borrado antes de hacerlo (en la rama `g/efecto-borrado`, solo en el portal de Rust y sin unir: personas, grupos, plantillas, despliegues, medios, redes y prácticas)
 - ⬜ Traer un centro entero desde otro portal, con ensayo previo. En la rama `g/mudanza-centro`, sin unir; probado con libvirt entre dos portales: se trae, y de otro Pupitre se saca con `pupitre centro sacar`; de otros productos falta quien lo saque (`docs/mudanza.md`)
 - ⬜ Despliegues sin docente: ofrecerlos a quien lleva ahora el grupo
-- ⬜ Todo lo que le ha pasado a un escritorio, en un sitio
+- ⬜ Todo lo que le ha pasado a un escritorio, en un sitio (hecho en la rama `g/historia-escritorio`, sin unir)
 - ⬜ Informe mensual para dirección. En la rama `g/informe-mensual`, sin unir
 - ⬜ Dejar llegar a una impresora o un servidor del centro por grupo
 - ⬜ Copia sin datos personales, para pedir ayuda
