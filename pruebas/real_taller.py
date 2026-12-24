@@ -53,7 +53,7 @@ ana, ida = alumno("ana"); luis, _ = alumno("luis")
 # Todo lo que hay en los sitios donde se instala o configura algo, con permisos, dueño y contenido. Se queda dentro: es largo y al agente no le cabe.
 # Fuera de la foto, lo que el escritorio XFCE escribe solo al abrir la sesión.
 TODO = r"""cd /; { find /etc /srv /opt /root /home /usr/local /run/systemd/system /run/systemd/system.control /run/systemd/transient /var/lib/pupitre-taller /var/lib/private /var/spool/cron -printf '%p %y %m %u:%g %l\n' 2>/dev/null
-find /etc /srv /opt /usr/local -type f -print0 | xargs -0 sha256sum; systemctl list-unit-files --no-legend --no-pager; systemctl list-units --all --no-legend --no-pager 'tablon*'; ss -Hltn | awk '{print $4}'; } | grep -v '^/home/alumno/\.\(cache\|local/state\|config/xfce4\)/' | sort"""
+find /etc /srv /opt /usr/local -type f -print0 | xargs -0 sha256sum; systemctl list-unit-files --no-legend --no-pager; systemctl list-units --all --no-legend --no-pager 'tablon*'; ss -Hltn | awk '{print $4}'; } | grep -v -e '^/home/alumno/\.config/pulse[/ ]' -e '^/home/alumno/\.\(cache\|local/state\|config/xfce4\)/' | sort"""
 # La avería, además con sus fechas: la misma cada vez
 HUELLA = r"""for f in /etc/systemd/system/tablon.service /etc/tablon.conf /usr/local/bin/tablon /srv/tablon /srv/tablon/index.html; do stat -c '%n %a %U:%G %s %Y' $f; [ ! -f $f ] || sha256sum <$f; done
 systemctl show tablon -p ActiveState,SubState,UnitFileState,Result,ExecMainStatus,LoadState,DropInPaths; ls /srv /etc/systemd/system; ss -Hltn sport = :8085"""
@@ -91,7 +91,7 @@ class Equipo:
 def arreglar(e):
     vm, crear, mirar = e.vm, e.crear, e.mirar
     s, d = crear(); ok("se crea", s == 200, d); primera = e.huella(); r = mirar(); ok("la huella dice algo", "failed" in primera and "CARPETA" not in primera and len(primera.splitlines()) > 20, primera)
-    ok("el guion no queda en el diario", vm("journalctl --no-pager | grep -c 'libre()'") == "0"); ok("recién creada no se cumple nada", (r["arreglada"], pasan(r), r["propuesta"]) == (False, [False] * 3, 0), r); ok("comprobar no cambia nada", e.huella() == primera)
+    ok("el guion no queda en el diario", vm("journalctl --no-pager | grep -c 'libre[(][)]'") == "0"); ok("recién creada no se cumple nada", (r["arreglada"], pasan(r), r["propuesta"]) == (False, [False] * 3, 0), r); ok("comprobar no cambia nada", e.huella() == primera)
     ok("el registro dice la causa", "no existe /srv/tablon-2024/index.html" in (vm("journalctl -u tablon --no-pager | tail -20") or ""))
     crear(); ok("al empezar de nuevo queda igual", e.huella() == primera, e.huella()); e.quitar(); crear(); ok("y también tras quitarla", e.huella() == primera)
     # Arreglos a medias
