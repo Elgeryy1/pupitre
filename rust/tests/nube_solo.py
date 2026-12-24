@@ -3,12 +3,15 @@ import asyncio
 from contextlib import closing
 import hashlib
 import json
+import os
 import sqlite3
 import time
 
 import aiohttp
 from solo_base import Falso, portales, rust
 
+# Para tocar la base por debajo con el portal en marcha.
+os.environ["VDI_PRUEBA_COMPARTIDA"] = "1"
 ADMIN, GESTOR, DOCENTE, ALUMNO = 1, 2, 3, 4
 CLAVES = {p: f"pup_nube_{p}" for p in ("lectura", "asistente", "todo")}
 
@@ -63,11 +66,16 @@ async def principal():
             def que(p):
                 return [(x["que"], x["nombre"], x["motivo"] is None) for x in p["acciones"]]
 
+            def cambia(*ordenes):
+                with closing(sqlite3.connect(datos / "portal.db", timeout=10)) as db, db:
+                    for sql, *args in ordenes:
+                        db.execute(sql, args)
+
             async def aplica(texto, archivo=None, rol="alumno", confirmo=False, huella=None, cod=200, espera=True, llave=None):
                 if huella is None:
                     huella = (await pide(rol, "POST", "nube/plan", {"archivo": archivo, "texto": texto}, llave=llave))["huella"]
                 if espera:
-                    await asyncio.sleep(5.1)          # el ritmo máximo
+                    cambia(("DELETE FROM nube_ritmo",))          # como si hubiera pasado el rato
                 cuerpo = {"archivo": archivo, "nombre": "Mi nube", "texto": texto, "huella": huella, "confirmo": confirmo}
                 return await pide(rol, "POST", "nube/aplicar", cuerpo, cod, llave=llave)
 
@@ -81,25 +89,8 @@ async def principal():
                     await asyncio.sleep(.02)
                 raise AssertionError((i, estado, (await equipos("admin")).get(i)))
 
-            proceso, base = None, None
-
-            async def arranca():
-                nonlocal proceso, base
-                proceso = rust(datos)
-                base = await proceso.__aenter__()
-
-            async def cambia(*ordenes):
-                await proceso.__aexit__(None, None, None)
-                with closing(sqlite3.connect(datos / "portal.db")) as db, db:
-                    res = [db.execute(sql, args).fetchall() for sql, *args in ordenes]
-                await arranca()
-                return res[-1]
-
-            await arranca()
-            try:
+            async with rust(datos) as base:
                 await recorrido(pide, ver, plan, que, aplica, equipos, esperar, cambia)
-            finally:
-                await proceso.__aexit__(None, None, None)
 
         with closing(sqlite3.connect(datos / "portal.db")) as db:
             lineas = [q for q, in db.execute("SELECT que FROM registro")]
@@ -182,10 +173,10 @@ async def recorrido(pide, ver, plan, que, aplica, equipos, esperar, cambia):
     # Mientras algo se está haciendo, no se aplica otra cosa encima
     await pide("alumno", "POST", f"escritorios/{nueva}/apagar", {})
     await esperar(nueva, "apagado")
-    await cambia(("UPDATE escritorios SET estado='restaurando' WHERE id=?", nueva))
+    cambia(("UPDATE escritorios SET estado='restaurando' WHERE id=?", nueva))
     r = await aplica(maquina(memoria="2 GB"), archivo, cod=409, confirmo=True, espera=False)
     assert "Espera" in r["error"], r
-    await cambia(("UPDATE escritorios SET estado='apagado' WHERE id=?", nueva))
+    cambia(("UPDATE escritorios SET estado='apagado' WHERE id=?", nueva))
 
     # Eliminar pide confirmación y va a la papelera
     r = await aplica(texto, archivo, cod=409)
@@ -199,7 +190,7 @@ async def recorrido(pide, ver, plan, que, aplica, equipos, esperar, cambia):
     p = await plan(maquina(plantilla="Debian", memoria="3 GB"), archivo)
     assert que(p) == [("rehacer", "web", False)] and "sitio para una más" in p["acciones"][0]["motivo"], p
     # (la de la papelera sigue contando: con sitio libre sí se puede)
-    await cambia(("INSERT OR REPLACE INTO cuotas VALUES('persona','4',?)", json.dumps({"escritorios": 9})))
+    cambia(("INSERT OR REPLACE INTO cuotas VALUES('persona','4',?)", json.dumps({"escritorios": 9})))
     r = await aplica(maquina(plantilla="Debian", memoria="3 GB"), archivo, confirmo=True)
     assert r["hechos"] == ["rehacer «web»"] and not r["fallos"], r
     nueva = next(i for i in await equipos() if i != "amano")
@@ -213,20 +204,20 @@ async def recorrido(pide, ver, plan, que, aplica, equipos, esperar, cambia):
 
     # En un examen no se toca
     texto = maquina(plantilla="Debian", memoria="3 GB")
-    await cambia(
+    cambia(
         ("INSERT INTO examenes(id,titulo,autor,autor_nombre,tipo,valor,nombre,empieza,minutos,permite,al_acabar,estado,creado) VALUES('ex1','Final',3,'D','grupo','general/A','A',1,600000,'{}','{}','curso',1)",),
         ("INSERT INTO examen_puestos(examen,escritorio,persona,nombre,fin,fase) VALUES('ex1',?,4,'E',?,'dentro')", nueva, time.time() + 9 * 86400))
     p = await plan("", archivo)
     assert que(p) == [("eliminar", "web", False)] and p["acciones"][0]["motivo"], p
     r = await aplica("", archivo, confirmo=True)
     assert r["hechos"] == [] and nueva in await equipos("admin"), r
-    await cambia(("DELETE FROM examen_puestos",), ("DELETE FROM examenes",))
+    cambia(("DELETE FROM examen_puestos",), ("DELETE FROM examenes",))
 
     # Si pasa a otra cuenta deja de ser del archivo
-    await cambia(("UPDATE escritorios SET dueno=2 WHERE id=?", nueva))
+    cambia(("UPDATE escritorios SET dueno=2 WHERE id=?", nueva))
     assert (await ver())["archivos"][0]["maquinas"] == []
     assert que(await plan("", archivo)) == []
-    await cambia(("UPDATE escritorios SET dueno=4 WHERE id=?", nueva))
+    cambia(("UPDATE escritorios SET dueno=4 WHERE id=?", nueva))
 
     # Quitar el archivo deja las máquinas como escritorios corrientes
     await pide("alumno", "DELETE", f"nube/{archivo}")
