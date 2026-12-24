@@ -37,22 +37,25 @@ class Servidor:
         self.sufijo = sufijo
         self.direccion = os.environ.get("PUPITRE_NODO" + sufijo, "")
         self.virsh = os.environ["PUPITRE_VIRSH_" + ("NODO" + sufijo if self.direccion else "PRINCIPAL")]
-        self.id = 0
+        self.id, self.apagado = 0, False
 
     async def libvirt(self, *args):
         return (await orden(f"{self.virsh} {shlex.join(args)}")).split()
 
     async def vivas(self):
-        return set(await self.libvirt("list", "--name"))
+        # Apagado de golpe no corre nada, ni hay a quién preguntar.
+        return set() if self.apagado else set(await self.libvirt("list", "--name"))
 
     async def numeros(self):
         return {m: (await self.libvirt("domid", m))[0] for m in await self.vivas()}
 
     async def caer(self, como):
         await orden(os.environ[f"PUPITRE_CAER_{como}{self.sufijo}"])
+        self.apagado = como == "APAGADO"
 
     async def volver(self, como):
         await orden(os.environ[f"PUPITRE_VOLVER_{como}{self.sufijo}"])
+        self.apagado = False
 
 
 async def main():
@@ -209,7 +212,7 @@ async def main():
                 try:
                     await entrar()
                     return await sin()
-                except aiohttp.ClientError:
+                except (aiohttp.ClientError, AssertionError):   # con la entrada delante, un portal parado da 502
                     return False
             await hasta(vuelve_portal, "el portal reiniciado los da sin conexión", 120)
             await rechaza()

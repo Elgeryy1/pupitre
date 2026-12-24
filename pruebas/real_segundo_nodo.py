@@ -215,7 +215,7 @@ async def main():
                                 try:
                                     await entrar()
                                     return await sin()
-                                except aiohttp.ClientError:
+                                except (aiohttp.ClientError, AssertionError):   # con la entrada delante, un portal parado da 502
                                     return False
                             await hasta(vuelve, "el portal reiniciado dice que sigue sin conexión", 120)
                             await rechaza()
