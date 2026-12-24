@@ -13,10 +13,12 @@ import time
 
 import aiohttp
 
-os.environ["VDI_PRUEBA_PRISA"]="20"                # se mira cada 0,75 s en lugar de cada 15
-os.environ["VDI_PRUEBA_SIN_REPASOS"]="1"
 from aula_solo import gente, sesiones_de
 from solo_base import portales, rust
+
+# Después de importar: solo_base quita las variables VDI_ que encuentra.
+os.environ["VDI_PRUEBA_PRISA"]="20"                # se mira cada 0,75 s en lugar de cada 15
+os.environ["VDI_PRUEBA_SIN_REPASOS"]="1"
 
 
 class Maquina:
@@ -129,7 +131,6 @@ async def principal():
 
         async def hasta(vale,rol="alumno",ruta="guardia/mias",segundos=20):
             fin=time.monotonic()+segundos
-            print("espera desde",round(time.monotonic()%1000,1),flush=True)
             while True:
                 x=await pide(rol,"GET",ruta)
                 if vale(x):
