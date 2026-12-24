@@ -660,6 +660,7 @@ fn mover(bd: &Connection, de: &Fila, a: &Fila, es: &[Escritorio], plantillas: us
             "UPDATE tareas SET autor=? WHERE autor=?",
             "UPDATE practicas SET autor=? WHERE autor=?",
             "UPDATE practica_repartos SET autor=? WHERE autor=?",
+            "UPDATE guias SET autor=? WHERE autor=?",
         ] {
             bd.execute(sql, [nuevo, viejo])?;
         }
