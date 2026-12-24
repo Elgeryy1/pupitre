@@ -773,9 +773,7 @@ fn quitar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
 #[test]
 fn la_memoria_asignada_se_cuenta_por_nodo() -> Result<(), Error> {
     let bd = Connection::open_in_memory()?;
-    bd.execute_batch(
-        "CREATE TABLE escritorios(id TEXT PRIMARY KEY, ram INTEGER, estado TEXT);",
-    )?;
+    bd.execute_batch("CREATE TABLE escritorios(id TEXT PRIMARY KEY, ram INTEGER, estado TEXT);")?;
     bd.execute_batch(include_str!("../escritura/propias.sql"))?;
     bd.execute_batch(
         "INSERT INTO nodos(id,nombre,direccion,creado) VALUES(1,'uno','a@b',1);
@@ -788,7 +786,10 @@ fn la_memoria_asignada_se_cuenta_por_nodo() -> Result<(), Error> {
     // Lo que estaba en marcha sigue contando como tal hasta que su nodo diga otra cosa.
     bd.execute("UPDATE escritorios SET estado='listo' WHERE id='b'", [])?;
     let red = Red::abrir(&bd, PathBuf::new())?;
-    assert_eq!((red.nodo("u-b"), red.nodo("v-c"), red.nodo("u-a")), (Some(1), Some(1), None));
+    assert_eq!(
+        (red.nodo("u-b"), red.nodo("v-c"), red.nodo("u-a")),
+        (Some(1), Some(1), None)
+    );
     assert_eq!(red.vista(1).vivos, BTreeSet::from(["u-b".to_owned()]));
     assert!(matches!(red.enlace("u-b"), Some(Err(SIN_CONEXION))) && red.enlace("u-a").is_none());
     Ok(())
