@@ -204,7 +204,12 @@ impl Servicio for Reloj<'_> {
         match self.hacer(id, orden) {
             Ok(None) => Ok(()),
             Ok(Some(m)) => Err(m),
-            Err(_) => Err("No se ha podido completar la operación.".into()),
+            Err(_) => {
+                if orden == Orden::Apagar {
+                    let _ = paradas::olvidar(self.bd, id);
+                }
+                Err("No se ha podido completar la operación.".into())
+            }
         }
     }
 }

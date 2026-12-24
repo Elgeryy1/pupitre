@@ -494,7 +494,10 @@ fn dice_por_que_se_paro() -> Result<(), Error> {
         }
         x.p.conciliar(&mut Default::default(), true)?;
         assert_eq!(x.uno::<String>("estado FROM escritorios")?, "apagado");
-        assert_eq!(x.uno::<String>("motivo FROM paradas WHERE cuando>0")?, motivo);
+        assert_eq!(
+            x.uno::<String>("motivo FROM paradas WHERE cuando>0")?,
+            motivo
+        );
     }
     Ok(())
 }
