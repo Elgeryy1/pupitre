@@ -14,4 +14,3 @@
 .muestra{border:1px solid var(--linea);border-radius:10px;padding:.7rem;display:flex;justify-content:center;align-items:center;min-height:80px}
 .muestra.claro{background:#fbf8ec;color:#1c2b2e;--tenue:#56676a}
 .muestra.oscuro{background:#0d1517;color:#efece4;--tenue:#aab5b3}
-@media(min-width:901px){.corto .muestra .logo.centro>span{display:flex}.corto .muestra .logo{font-size:1.4rem}}

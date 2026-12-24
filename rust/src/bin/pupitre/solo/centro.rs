@@ -116,5 +116,9 @@ fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         let con = if logo.is_null() { "sin" } else { "con" };
         format!("Pone el nombre del centro, {con} logotipo: {nombre}")
     };
-    Ok(Cambio::json(StatusCode::OK, json!({"ok":true}), Some(hecho)))
+    Ok(Cambio::json(
+        StatusCode::OK,
+        json!({"ok":true}),
+        Some(hecho),
+    ))
 }
