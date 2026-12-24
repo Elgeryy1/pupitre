@@ -348,7 +348,7 @@ mod pruebas {
 
     fn base() -> Result<Connection, Error> {
         let bd = Connection::open_in_memory()?;
-        bd.execute_batch("CREATE TABLE escritorios(ram INTEGER,uuid TEXT,estado TEXT,id TEXT);
+        bd.execute_batch("CREATE TABLE escritorios(ram INTEGER,uuid TEXT,estado TEXT,id TEXT PRIMARY KEY);
             CREATE TABLE muestras(cuando INTEGER PRIMARY KEY,cpu REAL NOT NULL,ram INTEGER NOT NULL,ram_total INTEGER NOT NULL,encendidos INTEGER NOT NULL,temp REAL,disco INTEGER NOT NULL);")?;
         bd.execute_batch(include_str!("../escritura/propias.sql"))?;
         Ok(bd)
