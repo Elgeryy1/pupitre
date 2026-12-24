@@ -15,11 +15,12 @@ os.environ["TZ"] = "Europe/Madrid"
 time.tzset()
 
 HOY = datetime.date.today()
-MES = (HOY.replace(day=1) - datetime.timedelta(1)).replace(day=1)     # el mes pasado, entero
-FIN = HOY.replace(day=1) - datetime.timedelta(1)
+# El antepenúltimo mes, entero: lo que sigue encendido no le llega ni a principios de mes.
+FIN = (HOY.replace(day=1) - datetime.timedelta(1)).replace(day=1) - datetime.timedelta(1)
+MES = FIN.replace(day=1)
 ANTES = MES - datetime.timedelta(1)
 INICIO = medianoche(MES)
-DIAS = round((medianoche(HOY.replace(day=1)) - INICIO) / 864)         # en centésimas
+DIAS = round((medianoche(FIN + datetime.timedelta(1)) - INICIO) / 864)         # en centésimas
 PERIODO = f"desde={MES}&hasta={FIN}"
 
 
