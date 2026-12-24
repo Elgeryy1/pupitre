@@ -11,7 +11,7 @@ pub(super) fn gobierna(c: &Contexto<'_>, dueno: Option<i64>) -> Result<bool, Err
         || p.rol == Rol::Gestor && dueno.is_some() && p.alcanza(c.bd, dueno.unwrap_or_default())?)
 }
 
-pub(super) fn propio(c: &Contexto<'_>, id: &str) -> Result<Option<Value>, Error> {
+pub(in crate::solo) fn propio(c: &Contexto<'_>, id: &str) -> Result<Option<Value>, Error> {
     let m = filas(
         c.bd,
         "SELECT m.id,m.nombre,m.detalle,m.tipo,m.tam,m.recibido,m.estado,m.aviso,m.dueno,m.creado,

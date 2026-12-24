@@ -407,6 +407,10 @@ pub(super) fn avisar_de(
     Ok(())
 }
 
+/// Las cuentas que se eliminan con su grupo.
+pub(super) const ALUMNADO: &str =
+    "SELECT id FROM personas WHERE categoria=? AND grupo=? AND rol='alumno'";
+
 fn quitar(c: &Contexto<'_>, cat: &str, g: &str) -> Result<Cambio, Error> {
     let bd = c.bd;
     let vaciar = c.camino[1] == "vaciar";
@@ -414,7 +418,7 @@ fn quitar(c: &Contexto<'_>, cat: &str, g: &str) -> Result<Cambio, Error> {
     let mut n = 0;
     if vaciar || c.datos["cuentas"] == true {
         let ids = bd
-            .prepare("SELECT id FROM personas WHERE categoria=? AND grupo=? AND rol='alumno'")?
+            .prepare(ALUMNADO)?
             .query_map([cat, g], |r| r.get(0))?
             .collect::<rusqlite::Result<Vec<i64>>>()?;
         n = ids.len();

@@ -141,6 +141,14 @@ fn alcanza(c: &Contexto<'_>, autor: &Value) -> Result<bool, Error> {
             None => false,
         })
 }
+/// ¿La puede eliminar quien pregunta?
+pub(super) fn alcanzada(c: &Contexto<'_>, id: &str) -> bool {
+    la_practica(c, id).is_ok()
+}
+pub(super) fn repartida(c: &Contexto<'_>, id: &str) -> bool {
+    repartos::el_reparto(c, id, false).is_ok()
+}
+
 /// La fila y sus criterios.
 fn la_practica(c: &Contexto<'_>, id: &str) -> Res<Practica> {
     let x = uno(c.bd, "SELECT * FROM practicas WHERE id=?", [id])?;

@@ -221,6 +221,11 @@ fn exige_gobierno(c: &Contexto<'_>, r: &Red) -> Res<()> {
     }
 }
 
+/// ¿La puede eliminar quien pregunta?
+pub(super) fn gobierna(c: &Contexto<'_>, id: i64) -> Result<bool, Error> {
+    Ok(ver(c, id).is_ok_and(|r| exige_gobierno(c, &r).is_ok()))
+}
+
 fn suya(c: &Contexto<'_>) -> Res<Red> {
     let r = pedida(c)?;
     exige_gobierno(c, &r)?;

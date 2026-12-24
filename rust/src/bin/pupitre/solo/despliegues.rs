@@ -1146,6 +1146,9 @@ fn enlaces(c: &mut Contexto<'_>, x: &Despliegue, _: &str) -> Hecho {
 
 // Borrado
 /// Lo que se puede tirar ahora. Lo ocupado se queda para la siguiente vuelta.
+/// Los escritorios que se lleva por delante eliminar un despliegue.
+pub(super) const VIVOS: &str = "estado NOT IN('papelera','borrando','desechando')";
+
 fn vaciar(
     bd: &Transaction<'_>,
     motor: &mut dyn Motor,
@@ -1176,7 +1179,9 @@ fn vaciar(
         temporales: &[],
     };
     let es = bd
-        .prepare("SELECT id FROM escritorios WHERE despliegue=? AND estado NOT IN('papelera','borrando','desechando')")?
+        .prepare(&format!(
+            "SELECT id FROM escritorios WHERE despliegue=? AND {VIVOS}"
+        ))?
         .query_map([id], |r| r.get(0))?
         .collect::<rusqlite::Result<Vec<String>>>()?;
     for e in es {

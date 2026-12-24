@@ -138,14 +138,14 @@ fn traspasar(c: &Contexto<'_>, t: &Value, nombre: &str) -> Result<Cambio, Error>
     )))
 }
 
-fn despliegues(c: &Contexto<'_>) -> Result<(Vec<String>, usize), Error> {
+pub(super) fn despliegues(c: &Contexto<'_>, id: &str) -> Result<(Vec<String>, usize), Error> {
     let p = c.persona;
     let mut nombres = vec![];
     let mut otros = 0;
     let mut consulta=c.bd.prepare("SELECT d.nombre,d.dueno=?2 OR EXISTS(SELECT 1 FROM codocentes WHERE despliegue=d.id AND persona=?2),
         d.categoria=?3 AND NOT EXISTS(SELECT 1 FROM escritorios e JOIN personas q ON q.id=e.dueno WHERE e.despliegue=d.id AND q.categoria<>?3)
         FROM despliegues d WHERE borrando=0 AND EXISTS(SELECT 1 FROM despliegue_piezas WHERE despliegue=d.id AND plantilla=?1) ORDER BY d.nombre")?;
-    let mut filas = consulta.query(params![c.camino[1], p.id, p.categoria])?;
+    let mut filas = consulta.query(params![id, p.id, p.categoria])?;
     while let Some(r) = filas.next()? {
         if p.rol == Rol::Admin
             || r.get::<_, Option<bool>>(1)?.unwrap_or(false)
@@ -225,7 +225,7 @@ fn usos(c: &mut Contexto<'_>, t: &Value, nombre: &str, detalle: bool) -> Result<
             otros += 1
         }
     }
-    let (lista, ajenos) = despliegues(c)?;
+    let (lista, ajenos) = despliegues(c, id)?;
     let categoria = t["categoria"].as_str().unwrap_or(&c.persona.categoria);
     if detalle {
         let iguales = c
@@ -382,7 +382,7 @@ fn escritorio(c: &mut Contexto<'_>, nombre: &str, abrir: bool) -> Result<Cambio,
                 "Hay escritorios que usan esta plantilla, quizá en la papelera. No se puede convertir.",
             ));
         }
-        let (lista, ajenos) = despliegues(c)?;
+        let (lista, ajenos) = despliegues(c, id)?;
         if let Some(f) = sin_despliegues((&lista, ajenos), None) {
             return Ok(f);
         }

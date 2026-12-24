@@ -3,7 +3,7 @@ use personas::{cupo, mal};
 use rusqlite::OptionalExtension;
 use sesion::consultas::nombres;
 
-fn ids(d: &Value) -> Option<Vec<i64>> {
+pub(super) fn ids(d: &Value) -> Option<Vec<i64>> {
     let mut vistos = std::collections::HashSet::new();
     Some(
         d["ids"]
