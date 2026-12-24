@@ -1,0 +1,18 @@
+titulo: Cerrar el curso
+para: admin
+orden: 2
+pantallas: cierre
+palabras: cierre; fin de curso; acabar el curso; pasar de curso; dar de baja; limpiar; hacer sitio; promocionar; junio
+consigue: Dejar el portal listo para el curso que viene sin borrar nada para siempre.
+
+1. Entra en {cierre}. Elige qué pasa con las cuentas y los escritorios de cada grupo.
+2. Pulsa [Ver qué va a pasar] y mira los números y lo que no se toca.
+3. Pulsa [Hacer una copia y comprobarla] y espera.
+4. Pulsa [Empezar el cierre].
+5. Si lo paras o lo dejas para otro día, vuelve a {cierre} y pulsa [Seguir].
+
+Si falla
+- Una cuenta sale en «No se toca»: ahí pone por qué. Suele ser una entrega o un examen sin terminar.
+- No deja empezar: falta una copia buena de las últimas 24 horas, o marcar que sigues sin ella.
+- Algo no tocaba: recupéralo de la {papelera} y activa la cuenta en {personas}.
+- Espera ver más sitio libre y no está: se libera cuando vence la {papelera}.

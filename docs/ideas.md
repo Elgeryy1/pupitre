@@ -184,7 +184,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Suspender en vez de apagar, sin perder lo abierto
 - ⬜ Escritorios ya encendidos, para entrar al momento
 - ⬜ «¿Cabe la clase de mañana?»
-- ⬜ Cierre de curso con un asistente
+- ⬜ Cierre de curso con un asistente. En la rama `g/cierre-curso`, sin unir
 - ⬜ Ver a qué afecta un borrado antes de hacerlo
 - ⬜ Despliegues sin docente: ofrecerlos a quien lleva ahora el grupo
 - ⬜ Todo lo que le ha pasado a un escritorio, en un sitio

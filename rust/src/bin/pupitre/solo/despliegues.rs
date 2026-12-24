@@ -604,7 +604,7 @@ pub(super) fn crear(c: &mut Contexto<'_>) -> Res<Cambio> {
     Ok(Cambio::json(StatusCode::CREATED, res, Some(nota)))
 }
 
-fn borrar(c: &mut Contexto<'_>) -> Res<Cambio> {
+pub(super) fn borrar(c: &mut Contexto<'_>) -> Res<Cambio> {
     let x = el_despliegue(c, true)?;
     c.bd.execute(
         "UPDATE despliegues SET borrando=1,borra=? WHERE id=?",

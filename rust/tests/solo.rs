@@ -785,3 +785,8 @@ fn por_que_no_me_va() -> std::io::Result<()> {
 fn informe_mensual() -> std::io::Result<()> {
     probar("tests/informe_solo.py")
 }
+
+#[test]
+fn cierre_de_curso() -> std::io::Result<()> {
+    probar("tests/cierre_solo.py")
+}

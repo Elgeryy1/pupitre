@@ -674,6 +674,10 @@ impl PortalSolo {
         }
         ausente("Esa copia ya no existe.")
     }
+    /// Si esa copia sigue en su carpeta.
+    pub(super) fn hay_copia(&self, nombre: &str) -> bool {
+        self.copia(nombre).is_ok()
+    }
     /// Una réplica con lo que hay ahora en el almacén. Con el motor real pregunta a libvirt, ya con el estado suelto.
     fn motor_de_copias(&self) -> Res<Central> {
         let m = self.estado()?.motor.clone();
