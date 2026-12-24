@@ -279,6 +279,11 @@ async def principal():
                 await admin("DELETE", "plantillas/sobra")
                 ids = [x["id"] for x in await admin("GET", "papelera")]
                 await admin("POST", "papelera/vaciar", {"ids": ids})
+                for _ in range(300):
+                    if not await admin("GET", "papelera"):
+                        break
+                    await asyncio.sleep(0.1)
+                assert not await admin("GET", "papelera")
                 await pide("alumno", "deal/cambios", estado=409)
                 await pide("alumno", "raro/cambios", estado=409)
                 await pide("docente", "deal/cambios", estado=202)
