@@ -985,3 +985,8 @@ fn segundo_disco_en_los_puntos() -> std::io::Result<()> {
 fn permisos_del_alumnado() -> std::io::Result<()> {
     probar("tests/permisos_alumnado_solo.py")
 }
+
+#[test]
+fn almacen_de_paquetes() -> std::io::Result<()> {
+    probar("tests/almacen_paquetes_solo.py")
+}

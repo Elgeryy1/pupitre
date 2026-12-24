@@ -36,3 +36,4 @@ import "./avisos-solos.js";
 import "./retos.js";
 import "./cambiado.js";
 import "./historia.js";
+import "./paquetes.js";

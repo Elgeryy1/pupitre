@@ -1,0 +1,16 @@
+titulo: Treinta instalaciones sin hundir internet
+para: admin
+orden: 8
+pantallas: servidor
+palabras: paquetes; almacen; apt; instalar programas; internet lento; descarga; repositorio; cache; debian; ubuntu
+consigue: Que lo que instala un escritorio no lo tengan que bajar de internet los demás.
+
+1. Entra en {servidor}, busca [Almacén de paquetes] y pulsa [Cambiar].
+2. Marca [Usar el almacén], elige cuánto disco puede ocupar y pulsa [Guardar].
+3. No hay que tocar los escritorios: los de Debian y Ubuntu con internet lo usan solos. Las firmas de los paquetes se siguen comprobando.
+4. En esa misma ficha ves cuánto se ha bajado de internet y cuánto se ha entregado.
+
+Si falla
+- Pone que aún no está en marcha: la red de los escritorios no existe todavía o el puerto está ocupado. Mira el registro del servicio.
+- Un repositorio no pasa por el almacén: añade su nombre a la lista. Sin estar en ella se baja directamente.
+- Ocupa demasiado: baja el tope o pulsa [Vaciar].

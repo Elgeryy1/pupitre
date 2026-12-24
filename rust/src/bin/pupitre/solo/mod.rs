@@ -15,6 +15,7 @@ mod acceso;
 mod acceso_externo;
 mod ajustes_correo;
 mod ajustes_entradas;
+mod almacen_paquetes;
 mod alta_plantilla;
 mod arbol;
 mod asistente;
@@ -334,7 +335,8 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
     if matches!((metodo, camino), (&Method::POST, ["efecto"])) {
         return Some(Ruta::nueva(Rol::Alumno, efecto::ver));
     }
-    horarios::ruta(metodo, camino)
+    almacen_paquetes::ruta(metodo, camino)
+        .or_else(|| horarios::ruta(metodo, camino))
         .or_else(|| tandas::ruta(metodo, camino))
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| averias::ruta(metodo, camino))
@@ -806,6 +808,7 @@ impl PortalSolo {
                 "arranques",
                 "tandas",
                 "tanda_puestos",
+                "almacen_paquetes",
             ],
             true,
         )?;

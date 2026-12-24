@@ -290,6 +290,7 @@ async fn arrancar() -> Result<(), Error> {
         solo.vigilar_entregas();
         solo.vigilar_aula();
         solo.vigilar_sucesos();
+        solo.almacen_paquetes();
         solo.vigilar_examenes();
         solo.vigilar_copias();
         solo.vigilar_reparto();
