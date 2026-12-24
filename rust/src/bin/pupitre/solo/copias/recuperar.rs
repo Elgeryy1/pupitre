@@ -116,7 +116,7 @@ impl Obra<'_> {
     fn apartar(&mut self, nuevo: &str) -> Res<Central> {
         if self.p.real().is_ok() {
             self.sitio_en_real(nuevo)?;
-            return Ok(self.p.motor_de_copias()?);
+            return self.p.motor_de_copias();
         }
         Ok({
             let Estado {
@@ -451,7 +451,7 @@ impl PortalSolo {
         let _reservas = std::mem::take(&mut obra.reales);
         let cambiar = || {
             obra.traer(d, disco, &nuevo, &marcha)?;
-            Ok(obra.terminar(|t, ahora| {
+            obra.terminar(|t, ahora| {
                 volver(t)?;
                 let (categoria, tocado): (String, bool) = t.query_row(
                     "SELECT p.categoria,coalesce(e.tocado,0)<>0 FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=?",
@@ -474,7 +474,7 @@ impl PortalSolo {
                     params![fila["version"], fila["disco"], x.id],
                 )?;
                 Ok(())
-            })?)
+            })
         };
         cambiar().or_else(|e: Fallo| {
             if let Fallo::Interno(e) = &e {
@@ -550,7 +550,7 @@ impl PortalSolo {
         ] {
             fila.insert(k.into(), v);
         }
-        Ok(obra.terminar(|t, _| {
+        obra.terminar(|t, _| {
             volver(t)?;
             let dueno = t.query_row("SELECT id FROM personas WHERE usuario=?", [&x.usuario], |r| r.get(0));
             fila.insert("dueno".into(), Sql::Integer(dueno.optional()?.unwrap_or(*persona)));
@@ -571,7 +571,7 @@ impl PortalSolo {
                 OR EXISTS(SELECT 1 FROM despliegue_para WHERE despliegue=e.despliegue AND con='sin' AND valor=CAST(e.dueno AS TEXT))
                 OR EXISTS(SELECT 1 FROM escritorios o WHERE o.dueno=e.dueno AND o.pieza=e.pieza AND o.id<>e.id AND o.estado NOT IN('papelera','desechando')))", [&x.id])?;
             Ok(())
-        })?)
+        })
     }
 }
 
