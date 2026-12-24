@@ -117,8 +117,8 @@ class Portal:
 
 def preparar(sesiones):
     def f(a):
-        for usuario, rol, categoria in (("otro", "docente", "A"), ("ajeno", "gestor", "B")):
-            i = a.crear_persona(usuario, usuario.title(), categoria, rol, cifrada="externa$$")[0]
+        for usuario, rol, categoria in (("otro", "docente", "general"), ("ajeno", "gestor", "otra")):
+            i = a.crear_persona(usuario, usuario.title(), "A", rol, categoria=categoria, cifrada="externa$$")[0]
             sesiones[usuario] = a.abrir_sesion(i)
     return f
 
