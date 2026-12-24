@@ -62,7 +62,7 @@ Se rechaza con un mensaje, o el escritorio se crea en el principal:
 
 ## Montarlo con dos equipos
 
-El **principal** es el portal de siempre (un PC). El **nodo** (por ejemplo, un portátil) necesita Linux con KVM y libvirt, un servidor SSH y el programa `pupitre`; no necesita portal, base ni web. Probado con dos servidores virtuales en un mismo PC, no con dos equipos físicos.
+El **principal** es el portal de siempre (un PC). El **nodo** (por ejemplo, un portátil) necesita Linux con KVM y libvirt, un servidor SSH y el programa `pupitre`; no necesita portal, base ni web. Probado con dos servidores virtuales en un mismo PC y, con contenedores, en dos equipos físicos.
 
 1. En los dos, la misma versión de Pupitre. En el principal, además, el cliente SSH (`ssh` y `ssh-keygen`).
 2. En el nodo: instala lo mismo que pide un portal para virtualizar (libvirt, QEMU) y `openssh-server`, crea un usuario para Pupitre en el grupo `libvirt`, copia el programa (por ejemplo a `/usr/local/bin/pupitre`) y, con ese usuario, ejecuta `pupitre nodo preparar`. Crea la red y el almacén de discos.
@@ -83,7 +83,7 @@ Para quitarlo: elimina sus escritorios (y vacía la papelera), «Quitar», y bor
 
 ## Sin probar
 
-Dos equipos físicos, un nodo en contenedores en otro equipo (`compose.nodo.fuera.yaml`) y restaurar entera una copia de seguridad con escritorios en nodos.
+Las caídas con los nodos en contenedores, reiniciar los equipos y restaurar entera una copia de seguridad con escritorios en nodos.
 
 ## Queda para después
 

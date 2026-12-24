@@ -45,6 +45,18 @@ Crea tres escritorios eligiendo servidor (principal, nodo1 y nodo2), enciéndelo
 | `tirar 2` | Apagón del nodo2 entero: motor, QEMU y SSH. Al volver, sus escritorios constan apagados y no se encienden solos |
 | `borrar` | Quita todo lo de Pupitre de la máquina (pide escribir «borrar») |
 
+## En dos equipos
+
+El principal en un equipo que esté siempre encendido y un nodo en otro. Las imágenes se construyen en uno y pasan al otro con `docker save … | ssh … docker load`: la misma versión en los dos.
+
+1. **Principal** (`.env`): nombre de proyecto, `PUPITRE_PUERTO`, `PUPITRE_NOMBRES` con su dirección y `PUPITRE_RAM_MAX`. `docker compose up -d`.
+2. **Nodo** (`.env`): `COMPOSE_FILE=compose.nodo.yaml:compose.nodo.fuera.yaml`, `PUPITRE_IP_NODO=auto`, `PUPITRE_PUERTO_NODO` libre y `PUPITRE_CPUS`. `docker network create` no hace falta. `docker compose up -d`.
+3. En la web, «Añadir servidor» con `nodo@dirección:puerto`. La clave del portal se deja en `portal.pub`, en la carpeta `nodo` de sus datos, y se reinicia el contenedor `nodo`. Compara la huella (`docker compose exec nodo ssh-keygen -lf /datos/nodo/maquina.pub`) y confirma.
+
+Si el nodo cambia de dirección (wifi), su SSH la sigue solo; en la web, «Cambiar», se escribe la nueva. Se le sigue exigiendo la misma clave e identidad. Lo mejor es reservarle la dirección en el router.
+
+El reparto manda cada escritorio nuevo al servidor con más memoria libre. Los de un nodo apagado no están disponibles hasta que vuelva: si el nodo es un portátil, ponlo «En mantenimiento» para que los nuevos se queden en el principal.
+
 ## Qué está probado y qué no
 
-PROBADO
+Probado en dos equipos físicos (principal por cable y nodo por wifi): plantilla copiada al nodo, un escritorio en cada uno, pantalla por la web, y un archivo que sigue tras apagar e iniciar. **Sin probar:** las caídas del nodo en contenedores, reiniciar los equipos, el guion `montar-nodos.sh` en una máquina limpia y cambiar la dirección en una instalación real. Las caídas de un nodo sin contenedores se probaron con máquinas virtuales ([nodos](nodos.md)).
