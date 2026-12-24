@@ -368,7 +368,14 @@ async def principal():
 
                 # Borrados: una persona, un escritorio y la maleta
                 beto = await persona("beto", lambda x: True)
-                await p("admin", "DELETE", f"personas/{beto['persona']}", estado=200)
+                await p("admin", "DELETE", f"personas/{beto['persona']}", estado=409)
+                for n in (1, 2, 3, 4):
+                    await p("admin", "DELETE", f"escritorios/beto{n}", estado=200)
+
+                async def borrada():
+                    async with cliente.delete(f"{base}/api/personas/{beto['persona']}", headers={"Origin": base, "Cookie": "vdi_sesion=" + sesiones["admin"]}) as r:
+                        return r.status == 200
+                await hasta(borrada)
                 assert all(x["usuario"] != "beto" for x in (await p("docente", "GET", "maletas/" + i))["personas"])
                 await p("docente", "DELETE", "escritorios/alumno1", estado=200)
                 assert all(x["id"] != i for x in await p("alumno", "GET", "maletas/mias", estado=200))
