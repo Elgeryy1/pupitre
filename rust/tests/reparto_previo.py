@@ -27,7 +27,7 @@ def montaje(a):
     a.hacer("UPDATE personas SET activa=0 WHERE id=5")
     escritorio(a,"uno",4,"d1","d1z")
     a.hacer("INSERT INTO despliegue_para VALUES('d1','sin','8')")
-    practica(a,"p1",3,TRES)
+    practica(a,"p1",3,TRES,"debian13xfce")
 
 
 def foto(datos):
