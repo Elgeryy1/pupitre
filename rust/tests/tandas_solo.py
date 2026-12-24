@@ -173,5 +173,6 @@ async def main():
             await parar()
 
 
-asyncio.run(main())
-print("Arranque por tandas: bien")
+if __name__ == "__main__":
+    asyncio.run(main())
+    print("Arranque por tandas: bien")

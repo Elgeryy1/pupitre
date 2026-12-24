@@ -359,7 +359,8 @@ fn iniciar(s: &mut Reloj<'_>, x: &Tanda, hueco: &mut i64) -> Result<(), Error> {
 fn cuenta(bd: &Connection, tanda: i64) -> rusqlite::Result<(i64, i64, i64, String)> {
     bd.query_row(
         "SELECT count(*),count(*) FILTER(WHERE t.hecho=1),count(*) FILTER(WHERE t.hecho=0),
-        coalesce((SELECT motivo FROM tanda_puestos WHERE tanda=?1 AND motivo<>'' ORDER BY hecho,escritorio LIMIT 1),'')
+        coalesce((SELECT q.nombre||': '||m.motivo FROM tanda_puestos m JOIN escritorios d ON d.id=m.escritorio JOIN personas q ON q.id=d.dueno
+            WHERE m.tanda=?1 AND m.motivo<>'' ORDER BY m.hecho,q.nombre LIMIT 1),'')
         FROM tanda_puestos t JOIN escritorios e ON e.id=t.escritorio WHERE t.tanda=?1",
         [tanda],
         |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?, f.get(3)?)),
