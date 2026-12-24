@@ -435,6 +435,10 @@ pub(super) fn para_estado(
     bd: &Connection,
     usables: &mut [Value],
 ) -> rusqlite::Result<serde_json::Map<String, Value>> {
+    // Delante de Python la base es la suya, sin esta tabla.
+    if !hay(bd)? {
+        return Ok(Default::default());
+    }
     let mut suyas = vec![];
     for r in usables.iter_mut() {
         let Some(id) = r["id"].as_i64() else { continue };
