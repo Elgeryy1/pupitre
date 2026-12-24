@@ -83,7 +83,7 @@ def comparar(a,datos):
         assert registro(db)==registro(a.db),(registro(db)[-3:],registro(a.db)[-3:])
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
         for t, in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall():
-            if t in ("sesiones","plazos","accesos","ajustes","registro","muestras"):     # «muestras» es la carga del equipo en cada minuto
+            if t in ("sesiones","plazos","accesos","ajustes","registro","muestras","red_cortes"):     # «muestras» es la carga del equipo en cada minuto; «red_cortes» solo está en Rust
                 continue
             if t=="cuotas":     # el JSON se guarda con otros espacios
                 q="SELECT ambito,clave,json(datos) FROM cuotas ORDER BY 1,2"
