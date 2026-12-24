@@ -47,8 +47,9 @@ namespaces = []
 remember_owner = 0
 FIN
 install -d /var/lib/libvirt/images /var/lib/libvirt/qemu /var/lib/libvirt/swtpm /var/log/libvirt/qemu /var/cache/libvirt/qemu /var/log/swtpm/libvirt/qemu /run/libvirt/common /run/libvirt/qemu /run/libvirt/network /run/libvirt/storage /run/libvirt/nwfilter
-# Restos de la vez anterior: nada de aquello sigue en marcha.
-rm -rf /run/libvirt/*.pid /run/libvirt/*sock* /run/libvirtd.pid /run/virtlogd.pid /run/libvirt/network/* /run/libvirt/qemu/*.pid /run/libvirt/qemu/*.xml
+# Restos de la vez anterior: en un servidor /run se vacía al arrancar, aquí es un volumen. Si quedan, las máquinas no encienden.
+find /run/libvirt -mindepth 1 -delete
+rm -f /run/libvirtd.pid /run/virtlogd.pid
 
 # La red de los escritorios. Con «nat», libvirt escribe en /proc/sys, que en un contenedor es de solo lectura: el puente,
 # el reparto de direcciones y la salida a internet se ponen aquí y a libvirt se le declara como puente ya hecho.

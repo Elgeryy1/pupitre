@@ -277,6 +277,14 @@ def main():
     web_estado = esperar("web", lambda: web_responde() == 200)
     comprobar("la web responde", web_estado)
 
+    def encender_todo(cuando):
+        for e in web.json("GET", "/api/estado")[1]["escritorios"]:
+            web.json("POST", f"/api/escritorios/{e['id']}/encender", {})
+        comprobar(f"las máquinas vuelven a encender ({cuando})", esperar("encendidas", lambda: len(maquinas()) == 2, 90),
+                  [(e["nombre"], e["estado"], e.get("aviso")) for e in web.json("GET", "/api/estado")[1]["escritorios"]])
+
+    encender_todo("tras caer el motor")
+
     print("== Parar el motor bien y recrear todo")
     compose("down", "--timeout", "30")
     compose("up", "-d")
@@ -285,6 +293,13 @@ def main():
     suyos = sorted(e["nombre"] for e in (r or {}).get("escritorios", []))
     comprobar("no se ha perdido nada: la sesión, la cuenta y los escritorios", estado == 200 and suyos == ["dos", "uno"], (estado, suyos))
     comprobar("y el certificado es el mismo", web_responde() == 200)
+    encender_todo("tras recrear los contenedores")
+    antes = maquinas()
+    for a in ([], ["volver"]):
+        r = orden("bash", "contenedores/actualizar.sh", *a, ok=False, env={**os.environ, "COMPOSE_ENV_FILES": ENV})
+        comprobar(f"actualizar.sh {''.join(a)} termina bien", r.returncode == 0 and esperar("sanas", sanos), r.stdout[-500:] + r.stderr[-1500:])
+        siguen(f"actualizar.sh {''.join(a)}")
+    comprobar("y queda la copia de la base", dentro("portal", "tar -tzf /datos/copias/antes-de-actualizar.tgz | grep -c portal.db") >= "1")
 
     print("== Sin KVM")
     r = orden("bash", "contenedores/comprobar.sh", ok=False,
