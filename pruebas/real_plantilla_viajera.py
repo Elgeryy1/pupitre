@@ -143,8 +143,14 @@ def prueba(t):
     suyo = identidad("A", origen)
     assert suyo[2], "el modelo tiene que tener claves SSH para poder comparar"
     nombre = "Viajera de prueba"
-    plantilla = pide("A", "POST", "plantillas", {"nombre": nombre, "detalle": "Con algo dentro", "escritorio": origen})["id"]
-    espera("el guardado", lambda: estado("A", "plantillas", plantilla)["estado"] == "lista")
+    pide("A", "POST", "plantillas", {"nombre": nombre, "detalle": "Con algo dentro", "escritorio": origen})
+
+    def guardada():
+        x = next(x for x in pide("A", "GET", "estado")["plantillas"] if x["nombre"] == nombre)
+        assert x["estado"] != "error", x
+        return x["estado"] == "lista" and x["id"]
+
+    plantilla = espera("el guardado", guardada)
 
     print("== Sacar", flush=True)
     i = pide("A", "POST", f"plantillas/{plantilla}/sacar", {"practicas": True})["id"]
@@ -216,7 +222,7 @@ def prueba(t):
 def main():
     preparar()
     try:
-        with tempfile.TemporaryDirectory(dir=os.environ.get("TEMPORAL")) as t:
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEMPORAL", pathlib.Path.home() / "vdi")) as t:  # no en /tmp: no caben los discos
             prueba(pathlib.Path(t))
     finally:
         if not os.environ.get("DEJAR"):
