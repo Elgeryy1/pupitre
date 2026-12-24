@@ -4,7 +4,7 @@ mod formato;
 mod pasos;
 use super::*;
 use pasos::{Marcha, Paso, Pedido, Plan, Salida};
-use recursos::{Fallo, Res, conflicto, mal, resolver};
+use recursos::{Res, conflicto, mal, resolver};
 use rusqlite::OptionalExtension;
 use sesion::consultas::{adjunto_csv, filas};
 use sha2::{Digest, Sha256};
@@ -206,10 +206,22 @@ fn ensayo(c: &mut Contexto<'_>) -> Res<Cambio> {
     primero_lo_raro(&mut res);
     res.truncate(VISIBLES);
     let libre = c.motor.espacio()?.1;
+    let elegibles = |tipo: &str| {
+        m.cosas
+            .iter()
+            .filter(|x| {
+                x.tipo == tipo && !x.de.is_empty() && !x.repetida && x.x["rol"] != "alumno"
+            })
+            .map(|x| {
+                let n = x.x["nombre"].as_str().unwrap_or_default();
+                json!({"de":x.de,"nombre":n.chars().take(80).collect::<String>()})
+            })
+            .collect::<Vec<_>>()
+    };
     Ok(Cambio::json(
         StatusCode::OK,
         json!({"huella":huella_de(&m, &p),"origen":m.origen,"resumen":resumen,"lineas":res,"total":total,
-            "bytes":t.apartado,"libre":libre}),
+            "bytes":t.apartado,"libre":libre,"grupos":elegibles("grupo"),"docentes":elegibles("persona")}),
         Some("Ensaya una mudanza desde otro portal".into()),
     ))
 }

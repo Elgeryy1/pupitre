@@ -1161,7 +1161,7 @@ impl PortalSolo {
                 seguro,
                 propio,
             };
-            return mudanza_centro::arrancar(self, quien, datos).await;
+            return mudanza_centro::arrancar(self.clone(), quien, datos).await;
         }
         let clase = metodo == Method::POST && api == "clase";
         let cifrar = lote

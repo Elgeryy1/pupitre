@@ -1,6 +1,7 @@
 // Personas, grupos, categorías, cuotas, actividad y horas de uso.
 import { ROL, ROLES, alMenos, api, avisar, boton, campo, cinta, confirmar, credenciales, csv, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, h, iniciales, intentar, junta, llano, menuDe, pedir, pintar, yo } from "../nucleo.js";
 import { icono } from "../dibujos.js";
+import { traerCentro } from "./mudanza-centro.js";
 import * as App from "../app.js";       // circular a propósito: solo se usa al pulsar
 
 const NS = "http://www.w3.org/2000/svg";
@@ -151,6 +152,7 @@ function verCuentas() {
     elige("est", "Estado", filtro.estado, [["", "Cualquier estado"], ["activa", "Activas"], ["desactivada", "Desactivadas"], ["dentro", "Dentro ahora"], ["nunca", "Nunca han entrado"]], cambia("estado")),
     h("span", { class: "hueco" }), App.clase && boton("clase", "Preparar una clase", "suave", () => App.clase()),
     gestor && h("details", { class: "menu", "data-k": "csv" }, h("summary", { class: "boton suave" }, icono("carga"), "CSV", icono("baja")), h("div", {}, [["Crear cuentas desde un CSV", altaCsv], ["Actualizar cuentas con un CSV", cambioCsv], ["Exportar las que se ven aquí", () => bajar("personas/csv?" + q)]].map(([t, f]) => h("button", { onclick: (ev) => { ev.currentTarget.closest("details").open = false; f(); } }, t)))),
+    alMenos("admin") && suave("Traer un centro", traerCentro),
     gestor && boton("mas", "Nueva cuenta", null, nueva)),
   elegidas.size > 0 && barraBloque(),
   l.length ? h("div", { class: "tabla personas" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", { class: "marca-fila" }, todasCaja), ["Nombre", "Grupo", "Tipo", "Escritorios", "Último acceso", ""].map((t) => h("th", {}, t)))),
