@@ -69,5 +69,5 @@ function formularioSuceso() {
     boton("campana", "Provocar", "fuerte", lanzar, { "data-k": "su-lanzar", ...(!pide.todos && !suyos.some((e) => pide.elegidos.has(e.id)) ? { disabled: true } : {}) }));
 }
 
-ganchos.vistas.push({ id: "sucesos", titulo: "Sucesos", icono: "campana", rol: ROLES[2], seccion: "Docencia", orden: 12, al_entrar: () => { pide.saltados = []; mirar(true); },
+ganchos.vistas.push({ id: "sucesos", titulo: "Sucesos", icono: "campana", rol: ROLES[1], seccion: "Docencia", orden: 12, al_entrar: () => { pide.saltados = []; mirar(true); },
   ver: () => [cinta("Sucesos en directo", "Provoca un fallo en clase, y deshazlo con un botón"), h("div", { class: "su" }, formularioSuceso(), (lista || []).map(suceso))] });
