@@ -28,7 +28,7 @@ class Portal:
 
     def arrancar(self):
         self.registro = open(CASA / f"{self.nombre}.log", "a")
-        self.p = subprocess.Popen([sys.executable, "-m", "vdi"], cwd=AQUI, env=self.env, stdout=self.registro, stderr=self.registro)
+        self.p = subprocess.Popen(["bash", str(AQUI / "pruebas/portal.sh"), sys.executable], cwd=AQUI, env=self.env, stdout=self.registro, stderr=self.registro)
         for _ in range(100):
             try: return self("GET", "yo")
             except OSError: time.sleep(0.2)

@@ -166,8 +166,8 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Err
         return Ok(Some(f));
     }
     crear::entregas::vigilar::vencer(bd, c.ahora)?;
-    if let Some(titulo)=bd.query_row("SELECT q.titulo FROM maquinas_turno t JOIN maquinas_pedidas q ON q.id=t.pedida WHERE t.escritorio=? AND t.aviso=''",[id],|r|r.get::<_,String>(0)).optional()?{
-        return Ok(Some(format!("Se está guardando para la entrega «{titulo}». Podrás iniciarlo en un momento.")))
+    if let Some(m) = entregandose(bd, id)? {
+        return Ok(Some(m));
     }
     if bd
         .prepare("SELECT 1 FROM examen_puestos WHERE escritorio=? AND fase='cerrando'")?
@@ -178,6 +178,20 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Err
         )));
     }
     Ok(None)
+}
+
+/// Por qué no se enciende uno que espera a guardarse para una entrega. Puede seguir en marcha: se para cuando le toca.
+pub(super) fn entregandose(bd: &Connection, id: &str) -> Result<Option<String>, Error> {
+    let titulo = bd
+        .query_row(
+            "SELECT q.titulo FROM maquinas_turno t JOIN maquinas_pedidas q ON q.id=t.pedida WHERE t.escritorio=? AND t.aviso=''",
+            [id],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?;
+    Ok(titulo.map(|t| {
+        format!("Se está guardando para la entrega «{t}». Podrás iniciarlo en un momento.")
+    }))
 }
 
 /// El código con el que se niega.

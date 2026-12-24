@@ -185,10 +185,10 @@ El caso A es lo que se espera por cómo están hechos los dos programas. **Falta
 
 ## Pruebas reales pendientes
 
-**Todas están pendientes para Rust.** Que pasen con Python no cuenta: estas órdenes arrancan hoy el portal de Python o usan directamente su motor. Antes hay que:
+**Todas están pendientes para Rust.** Que pasen con Python no cuenta: sin `VDI_PRUEBA_PORTAL`, estas órdenes arrancan el portal de Python o usan directamente su motor. Antes hay que:
 
-1. Hacer que `instancia.sh` y las pruebas que arrancan su propio portal puedan arrancar el de Rust con libvirt.
-2. Cambiar cómo miran los datos. Muchas pruebas leen `portal.db` con el portal en marcha, y `PAPELERA=no` escribe en ella. Rust tiene la base en exclusiva.
+1. Hecho: con `VDI_PRUEBA_PORTAL=$PWD/rust/target/debug/pupitre`, `instancia.sh` y las pruebas que arrancan su propio portal usan el de Rust con libvirt ([lanzador](../pruebas/portal.sh)). Falta `real_actualizar.py`.
+2. Hecho: ese programa, que tiene que ser de depuración, no guarda la base en exclusiva. Así las pruebas pueden leer `portal.db` y `PAPELERA=no` escribir en ella.
 3. Rehacer contra Rust `real_motor.py`, `real_reinicio.py` y `real_carga.py`, que no pasan por el portal.
 
 **Solo en un servidor desechable**, con KVM, la plantilla importada y sin variables `VDI_*` heredadas, desde la raíz y de una en una. `instancia.sh nueva` **borra la instancia que tenga ese nombre**, y las pruebas de almacenaje borran `almacenaje`, `almacenajeb` y sus copias. Comprueba antes que los nombres y los puertos están libres. Lee las condiciones en [AGENTS.md](../AGENTS.md#pruebas-desde-la-raíz-en-bash).

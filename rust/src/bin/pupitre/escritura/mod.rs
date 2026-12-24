@@ -29,8 +29,14 @@ impl Escritor {
         let mut bd = Connection::open_with_flags(ruta, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         bd.busy_timeout(Duration::from_millis(500))?;
         if exclusiva {
-            // Antes de la primera lectura de WAL. Conserva la exclusión incluso entre peticiones.
-            bd.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;")
+            // Las pruebas con máquinas de verdad miran y cambian la base desde fuera. Otro portal sigue sin poder abrirla: lo impide `.en-uso`.
+            if cfg!(debug_assertions) && std::env::var_os("VDI_PRUEBA_COMPARTIDA").is_some() {
+                bd.busy_timeout(Duration::from_secs(8))?;
+            } else {
+                // Antes de la primera lectura de WAL. Conserva la exclusión incluso entre peticiones.
+                bd.execute_batch("PRAGMA locking_mode=EXCLUSIVE;")?;
+            }
+            bd.execute_batch("BEGIN EXCLUSIVE; COMMIT;")
                 .map_err(|_| no_arranca(75, "No se pudo abrir la base en exclusiva. Comprueba si hay otro portal en marcha."))?;
             if bd.query_row("PRAGMA application_id", [], |r| r.get::<_, i64>(0))? != MARCA {
                 return Err(no_arranca(

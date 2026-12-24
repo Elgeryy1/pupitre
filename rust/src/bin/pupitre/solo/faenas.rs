@@ -751,8 +751,11 @@ impl PortalSolo {
         }
         let mut e = self.estado()?;
         let ahora = segundos()?;
-        let Estado { bd, motor, .. } = &mut *e;
+        let Estado {
+            bd, motor, cuidado, ..
+        } = &mut *e;
         let real = motor.real_mut().ok_or("El motor es simulado.")?;
+        let mut parados = vec![];
         // Si algo ha terminado mientras se miraba, esta foto ya es vieja.
         if real.cambios == r.cambios {
             let v = Arc::make_mut(&mut real.vista);
@@ -777,6 +780,7 @@ impl PortalSolo {
                 match paso {
                     Paso::Marcar(nuevo @ ("apagado" | "error"), aviso) => {
                         parado(bd, &f.id, nuevo, &aviso, ahora)?;
+                        parados.push((f, nuevo, aviso));
                     }
                     Paso::Marcar(nuevo, aviso) => {
                         bd.execute(
@@ -804,6 +808,10 @@ impl PortalSolo {
             Ok(())
         })?;
         *real = copia;
+        for (f, nuevo, aviso) in parados {
+            let visto = (&*f.id, &*f.estado, nuevo, &*aviso);
+            cuidado.fondo.visto_parar(&bd.0, real, visto, ahora)?;
+        }
         Ok(())
     }
 

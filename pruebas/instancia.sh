@@ -1,6 +1,6 @@
 #!/bin/bash
 # Instancia de pruebas aislada en 127.0.0.1, con prefijo, filtro y datos propios.
-# Uso: instancia.sh nueva|quitar [nombre] [puerto]. RAM=megas máximos. PAPELERA=no para que eliminar sea inmediato. Se ejecuta desde la copia del portal que se quiera probar.
+# Uso: instancia.sh nueva|quitar [nombre] [puerto]. RAM=megas máximos. PAPELERA=no para que eliminar sea inmediato. VDI_PRUEBA_PORTAL=programa de Rust (ver portal.sh). Se ejecuta desde la copia del portal que se quiera probar.
 set -uo pipefail
 N=${2:-prueba}; P=${3:-8089}; X=vdi$N; AQUI=$(cd "$(dirname "$0")/.." && pwd)
 [[ $N =~ ^[a-z]{3,12}$ ]] || { echo "nombre no válido"; exit 1; }
@@ -16,7 +16,7 @@ rm -rf "$HOME/vdi/instancias/$N" "$HOME/vdi/instancias/$N-copias"
 mkdir -p "$HOME/vdi/instancias"
 extra=(); while IFS= read -r l; do extra+=(-E "$l"); done < <(env | grep '^VDI_')
 systemd-run --user --quiet --unit="vdi-$N" --collect -p WorkingDirectory="$AQUI" -p NoNewPrivileges=yes -E PYTHONDONTWRITEBYTECODE=1 -E VDI_DATOS="$HOME/vdi/instancias/$N" -E VDI_PREFIJO="$X" \
-  -E VDI_FILTRO="$X-alumno" -E VDI_PUERTO="$P" -E VDI_RAM_MAX="${RAM:-4096}" "${extra[@]}" "${VENV:-$HOME/vdi/venv}/bin/python" -m vdi
+  -E VDI_FILTRO="$X-alumno" -E VDI_PUERTO="$P" -E VDI_RAM_MAX="${RAM:-4096}" "${extra[@]}" bash "$AQUI/pruebas/portal.sh" "${VENV:-$HOME/vdi/venv}/bin/python"
 for _ in $(seq 60); do { curl -sf "http://127.0.0.1:$P/api/yo" || curl -skf "https://127.0.0.1:$P/api/yo"; } >/dev/null && {
   [ "${PAPELERA:-}" = no ] && python3 -c "import sqlite3,sys; d=sqlite3.connect(sys.argv[1]); d.execute(\"INSERT OR REPLACE INTO ajustes VALUES('papelera','{\\\"horas\\\": 0}')\"); d.commit()" "$HOME/vdi/instancias/$N/portal.db"
   exit 0; }; sleep .25; done

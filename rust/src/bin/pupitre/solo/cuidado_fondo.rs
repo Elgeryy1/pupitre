@@ -161,6 +161,34 @@ impl Fondo {
         }
     }
 
+    /// Lo que se acaba de ver parado en libvirt. Se mira cada segundo: entre dos vueltas del reloj cabe una caída entera, y también
+    /// una parada pedida que ha habido que forzar, que no es una caída.
+    pub(super) fn visto_parar(
+        &mut self,
+        bd: &Connection,
+        motor: &dyn Motor,
+        (id, antes, estado, aviso): (&str, &str, &str, &str),
+        ahora: f64,
+    ) -> Result<(), Error> {
+        if antes == "apagando" {
+            self.apagado_manual(id);
+            return Ok(());
+        }
+        let fila = bd
+            .query_row(
+                "SELECT uuid,servidor FROM escritorios WHERE id=?",
+                [id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
+            )
+            .optional()?;
+        if let Some((uuid, true)) = fila
+            && !(estado == "apagado" && motor.apagado_limpio(&uuid) == Some(true))
+        {
+            self.registrar_cambio(id, true, antes, estado, aviso, ahora);
+        }
+        Ok(())
+    }
+
     /// Compara el estado actual de los servidores con la última observación.
     pub(super) fn observar_servidores(
         &mut self,
@@ -1717,6 +1745,41 @@ mod pruebas {
         assert_eq!(est, "apagado");
         assert!(aviso.contains("5 veces en un día"));
         assert!(fondo.caidos.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn una_caida_entre_dos_miradas_cuenta_y_una_parada_forzada_no() -> Result<(), Error> {
+        let mut bd = base_pruebas()?;
+        bd.0.execute(
+            "INSERT INTO escritorios(id,nombre,dueno,uuid,volumen,estado,servidor) VALUES
+             ('srv','Aula',1,'u-srv','vdi-srv','apagado',1),('otro','Otro',1,'u-otro','vdi-otro','apagado',0)",
+            [],
+        )?;
+        let mut motor = Simulado::nuevo(["vdi-srv".into(), "vdi-otro".into()]);
+        // Ha arrancado y se ha caído sin que el reloj llegue a verlo en marcha.
+        let mut fondo = Fondo::default();
+        let t = 1_800_000_000.;
+        for id in ["srv", "otro"] {
+            fondo.visto_parar(&bd.0, &motor, (id, "listo", "apagado", ""), t)?;
+        }
+        assert_eq!(fondo.caidos.keys().collect::<Vec<_>>(), ["srv"]);
+        for (pasan, estado) in [(30., "apagado"), (61., "listo")] {
+            fondo.levantar(&mut bd, &mut motor, t + pasan)?;
+            let e: String =
+                bd.0.query_row("SELECT estado FROM escritorios WHERE id='srv'", [], |r| {
+                    r.get(0)
+                })?;
+            assert_eq!(e, estado);
+        }
+        // Un horario lo para y hay que forzarlo: el reloj lo recordaba en marcha y no consta un apagado limpio.
+        motor = Simulado::nuevo(["vdi-srv".into(), "vdi-otro".into()]);
+        bd.0.execute("UPDATE escritorios SET estado='apagado'", [])?;
+        fondo.visto_parar(&bd.0, &motor, ("srv", "apagando", "apagado", ""), t + 90.)?;
+        for pasan in [91., 200.] {
+            fondo.levantar(&mut bd, &mut motor, t + pasan)?;
+        }
+        assert!(fondo.caidos.is_empty() && motor.en_marcha()?.is_empty());
         Ok(())
     }
 

@@ -108,7 +108,9 @@ impl Motor for Prueba {
         Ok(res)
     }
     fn espacio(&self) -> Result<(i64, i64), Error> {
-        Err("El ensayo no mide el almacén.".into())
+        let s = rustix::fs::statvfs(self.carpeta.path())?;
+        let en = |bloques: u64| i64::try_from(bloques * s.f_frsize);
+        Ok((en(s.f_blocks)?, en(s.f_bavail)?))
     }
     fn medida(&self, nombre: &str) -> Result<super::Medida, Error> {
         if !self.esta(nombre) || self.maquina.is_some() {

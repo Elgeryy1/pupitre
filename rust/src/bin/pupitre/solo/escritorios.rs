@@ -317,7 +317,12 @@ pub(super) fn ordenar(
                     "El escritorio se está parando. Espera a que termine para iniciarlo.",
                 ));
             }
-            if !matches!(estado, "listo" | "arrancando") {
+            if matches!(estado, "listo" | "arrancando") {
+                // Decir que sí sería mentira: se va a parar.
+                if let Some(m) = encendido::entregandose(c.bd, id)? {
+                    return Ok(conflicto(&m));
+                }
+            } else {
                 if let Some(aviso) = mantenimiento(c.bd, id)? {
                     if let Some(m) = encendido::permitir(c, id)? {
                         return Ok(Cambio::fallo(encendido::codigo(&m), &m));
