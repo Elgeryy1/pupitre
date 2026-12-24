@@ -215,7 +215,7 @@ impl Maquina for Domain {
         let _ = self.set_memory_stats_period(1, sys::VIR_DOMAIN_AFFECT_LIVE);
         let datos = self.memory_stats(0).unwrap_or_default();
         let de = |tag| {
-            let x = datos.iter().find(|x| x.tag == tag as u32);
+            let x = datos.iter().find(|x| x.tag == tag);
             x.map(|x| x.val as f64)
         };
         // Lo que puede usar el invitado; si no lo cuenta, lo que ocupa su proceso en el servidor.
