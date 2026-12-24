@@ -98,6 +98,11 @@ async def principal(cliente):
             await p.pide("POST", f"despliegues/{i}/codocentes", {"personas": [7]})
             await p.pide("POST", "horarios", {"nombre": "Mañanas", "ambito": "despliegue", "objeto": i, "dias": [0, 1, 2, 3, 4], "encender": "08:00", "apagar": "14:00"})
             await p.pide("POST", f"despliegues/{i}/ver", {"persona": 4, "visible": False})
+            await p.pide("POST", "redes", {"nombre": "Prácticas", "grupo": "A"})
+            red = p.uno("SELECT id FROM redes WHERE nombre='Prácticas'")
+            await p.pide("POST", f"redes/{red}/conectar", {"grupo": "general/A"})
+            tarjetas = p.sql("SELECT escritorio,red,orden,numero FROM tarjetas ORDER BY 1")
+            assert len(tarjetas) == 6, tarjetas
             antes = p.todo()
             assert len(antes[0]) == 6 and antes[4] and antes[6], antes
             await p.eliminar(i)
@@ -118,6 +123,7 @@ async def principal(cliente):
             r = await p.recuperar(i)
             assert r["escritorios"] == 6
             assert p.todo() == antes, (p.todo(), antes)
+            assert p.sql("SELECT escritorio,red,orden,numero FROM tarjetas ORDER BY 1") == tarjetas
             assert p.uno("SELECT count(*) FROM despliegues_borrados") == 0
             assert (await p.recuperar(i, visto="x"))["ya"] is True and p.todo() == antes, "repetirlo no duplica"
             await p.pide("POST", f"despliegues-borrados/{i}/recuperar", {}, "ajena", 404)
@@ -151,6 +157,9 @@ async def principal(cliente):
             p.sql("UPDATE despliegue_piezas SET plantilla='mia' WHERE id=?", servidor)
             p.sql("UPDATE escritorios SET plantilla='mia' WHERE pieza=? AND dueno=4", servidor)
             await p.eliminar(i)
+            await p.pide("DELETE", f"redes/{p.uno('SELECT id FROM redes')}")
+            (x,) = await p.borrados()
+            assert any("La red «Prácticas» ya no existe" in a for a in x["avisos"]), x
             de = lambda q: [x[0] for x in p.sql("SELECT id FROM escritorios WHERE dueno=? ORDER BY nombre", q)]
             vaciado = de(5)[0]
             fila = p.uno("SELECT id FROM papelera WHERE objeto=?", vaciado)

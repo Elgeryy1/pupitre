@@ -113,7 +113,8 @@ def lo_guardado():
     return {q: mirar(q) for q in (
         "SELECT id,dueno,despliegue,pieza,plantilla,volumen,uuid,red,ram FROM escritorios ORDER BY id", "SELECT * FROM despliegues",
         "SELECT * FROM despliegue_piezas ORDER BY id", "SELECT * FROM despliegue_para ORDER BY 1,2,3", "SELECT * FROM codocentes",
-        "SELECT nombre,ambito,objeto,dias,encender,apagar,activo FROM horarios")}
+        "SELECT nombre,ambito,objeto,dias,encender,apagar,activo FROM horarios",
+        "SELECT escritorio,red,orden,numero FROM tarjetas ORDER BY 1,2")}
 
 
 def estados():
@@ -141,14 +142,17 @@ def prueba():
         pide("POST", "personas", {"usuario": f"alumna{n}", "nombre": f"Alumna de prueba {n}", "rol": "alumno", "grupo": "SMX1"})
     pide("POST", "redes", {"nombre": "Prácticas", "grupo": "SMX1"})
     red = str(mirar("SELECT id FROM redes WHERE nombre='Prácticas'")[0][0])
-    pieza = {"plantilla": "debian13xfce", "ram": 1024, "cpu": 1}
+    pieza = {"plantilla": "debian13xfce", "ram": 1024, "cpu": 1, "red": "internet"}
     r = pide("POST", "despliegues", {"nombre": "Redes de primero", "detalle": "", "para": [{"con": "grupo", "valor": "general/SMX1"}],
-                                     "piezas": [{**pieza, "nombre": "Servidor", "red": red}, {**pieza, "nombre": "Cliente", "red": "internet"}]})
+                                     "piezas": [{**pieza, "nombre": "Servidor"}, {**pieza, "nombre": "Cliente"}]})
     assert r["hechos"] == 4 and not r["fallos"], r
     d = r["id"]
     pide("POST", f"despliegues/{d}/codocentes", {"personas": [profe]})
     pide("POST", "horarios", {"nombre": "Mañanas", "ambito": "despliegue", "objeto": d, "dias": [0, 1, 2, 3, 4], "encender": "03:00", "apagar": "03:30"})
     ids = [x[0] for x in mirar("SELECT id FROM escritorios ORDER BY id")]
+    servidores = [x[0] for x in mirar("SELECT e.id FROM escritorios e JOIN despliegue_piezas z ON z.id=e.pieza WHERE z.nombre='Servidor'")]
+    pide("POST", f"redes/{red}/conectar", {"escritorios": servidores})
+    assert len(mirar("SELECT 1 FROM tarjetas")) == 2
     marcas = {i: secrets.token_hex(8) for i in ids}
     encender(d, ids)(lambda i: f"echo {marcas[i]} > /home/marca && sync")
     antes, discos = lo_guardado(), volumenes()
@@ -195,8 +199,8 @@ def prueba():
     assert not mirar("SELECT 1 FROM papelera") and not mirar("SELECT 1 FROM sobrantes")
 
     print("== Encender los cuatro y mirar sus archivos", flush=True)
-    visto = encender(d, ids)(lambda i: "cat /home/marca")
-    assert visto == marcas, (visto, marcas)
+    visto = encender(d, ids)(lambda i: "cat /home/marca; ls /sys/class/net | grep -vc '^lo$'")
+    assert visto == {i: f"{marcas[i]}\n{2 if i in servidores else 1}" for i in ids}, (visto, marcas)
 
     print("== Eliminar, dejar vencer el plazo y comprobar que no queda nada", flush=True)
     pide("DELETE", f"despliegues/{d}")

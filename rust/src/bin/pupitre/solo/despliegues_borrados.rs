@@ -60,6 +60,7 @@ pub(super) fn guardar(c: &Contexto<'_>, id: &str) -> Result<(), Error> {
         "reservas": filas(bd,
             "SELECT count(*) n FROM reservas WHERE ambito='escritorio' AND fin>?2 AND objeto IN(SELECT id FROM escritorios WHERE despliegue=?1)",
             params![id, c.ahora])?[0]["n"],
+        "redes": de("SELECT DISTINCT r.id,r.nombre FROM tarjetas t JOIN redes r ON r.id=t.red JOIN escritorios e ON e.id=t.escritorio WHERE e.despliegue=?")?,
         "escritorios": escritorios,
     });
     bd.execute(
@@ -367,6 +368,18 @@ fn plan(c: &mut Contexto<'_>, x: &Borrado) -> Result<Plan, Error> {
             .filter_map(|e| e["dueno"].as_i64())
             .collect::<BTreeSet<_>>();
         bloqueo = topes(c, &suya, vuelven.len() as i64, personas.len() as i64)?;
+    }
+    // Borrar una red de prácticas quita sus tarjetas, también a lo que espera en la papelera.
+    for r in lista(&d["redes"]) {
+        if !bd
+            .prepare("SELECT 1 FROM redes WHERE id=?")?
+            .exists([r["id"].as_i64()])?
+        {
+            avisos.push(format!(
+                "La red «{}» ya no existe: los escritorios vuelven sin ella.",
+                r["nombre"].as_str().unwrap_or_default()
+            ));
+        }
     }
     if !lista(&d["horarios"]).is_empty() {
         avisos.push("Sus horarios vuelven como estaban.".into());

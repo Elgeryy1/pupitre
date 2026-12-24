@@ -112,7 +112,7 @@ const vuelta = (d) => {
   const horas = de(d).map((e) => guarda(e.categoria)), max = Math.max(guarda(d.categoria), ...horas), ya = horas.filter((x) => !x).length;
   if (!max) return `${horas.length ? "Se borra para siempre, con los archivos del alumnado. " : ""}No se podrá recuperar.`;
   const antes = Math.min(max, ...horas.filter(Boolean));
-  return `Se podrá recuperar entero desde la Papelera durante ${plazo(max)}: escritorios con sus archivos, a quién va dirigido, codocentes y horarios. Las reservas de sus escritorios se anulan y no vuelven.`
+  return `Se podrá recuperar entero desde la Papelera durante ${plazo(max)}: escritorios con sus archivos, sus redes de prácticas, a quién va dirigido, codocentes y horarios. Las reservas de sus escritorios se anulan y no vuelven.`
     + (ya ? ` ${ya === 1 ? "1 escritorio se borra" : `${ya} escritorios se borran`} para siempre ahora mismo, sin papelera en su categoría.` : "") + (antes < max ? ` Algunos escritorios solo se guardan ${plazo(antes)}.` : "");
 };
 const eliminar = (d) => { const n = de(d).length; confirmar(`Eliminar «${d.nombre}»`, `${n ? `También se ${n === 1 ? "elimina su escritorio" : `eliminan sus ${n} escritorios`}. ` : ""}${vuelta(d)} Las tareas y entregas guardadas en Pupitre se conservan.`, "Eliminar todo", async () => { if (await intentar(() => api("despliegues/" + d.id, "DELETE"), "Eliminando el despliegue.")) location.hash = "despliegues"; }); };
