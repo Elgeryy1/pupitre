@@ -237,3 +237,44 @@ impl Equipo {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn la_de_un_puente_va_con_su_etiqueta_y_su_filtro_y_el_examen_la_corta() {
+        let e: Equipo = serde_json::from_value(serde_json::json!({"id":"e","generacion":1,"nombre":"E",
+            "uuid":"6f9619ff-8b86-4011-b42d-00c04fc964ff","ram":1024,"cpu":1,"so":"linux","firmware":"bios","tpm":false,
+            "codigo":null,"nvram":null,"disco_bus":"virtio","disco":"d","base":null,"disco2":null,"arranque":"disco","medios":[],
+            "preparar":null,"video":"virtio","grafica":null,"programa":false,"usb":false,"sonido":false,"pantallas":1,"rdp":false,
+            "entradas":false,"tarjeta_red":"virtio","red":"aislada","red_sitio":0,"conmutador":20000,"examen":"practicas","limites":{},
+            "tarjetas":[{"red":3,"orden":1,"mac":"","puente":"br0","vlan":20},{"red":4,"orden":2,"mac":"","puerto":20001}]}))
+        .expect("ficha");
+        let c = Configuracion {
+            prefijo: "vdi".into(),
+            red: "vdi".into(),
+            familia: "vdi-alumno".into(),
+            filtro: "vdi-alumno".into(),
+            atar: true,
+        };
+        let mut d = nodo("devices", &[]);
+        d.children = e.interfaces(&c).expect("tarjetas");
+        e.examen(&mut d);
+        let mut x = Vec::new();
+        d.write(&mut x).expect("XML");
+        let x = String::from_utf8(x).expect("texto");
+        for trozo in [
+            "type=\"bridge\"",
+            "bridge=\"br0\"",
+            "<tag id=\"20\" />",
+            "vdi-alumno-puente",
+            "type=\"udp\"",
+        ] {
+            assert!(x.contains(trozo), "{trozo} en {x}");
+        }
+        // La del puente, sin cable; la aislada, con él.
+        assert_eq!(x.matches("state=\"down\"").count(), 1, "{x}");
+        assert!(filtro_puente("vdi-alumno").1.contains("srcportstart='67'"));
+    }
+}

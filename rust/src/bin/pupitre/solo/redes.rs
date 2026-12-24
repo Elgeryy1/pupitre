@@ -375,7 +375,7 @@ struct Tarjeta {
 
 fn tarjetas(bd: &Connection, e: &Escritorio) -> Result<Vec<Tarjeta>, Error> {
     let mut l = vec![];
-    let mut consulta = bd.prepare("SELECT t.red,r.nombre,r.clase,t.orden,r.rango,r.dhcp,t.numero,t.mac FROM tarjetas t JOIN redes r ON r.id=t.red WHERE t.escritorio=?")?;
+    let mut consulta = bd.prepare("SELECT t.red,r.nombre,iif(EXISTS(SELECT 1 FROM redes_centro c WHERE c.red=r.id),'centro',r.clase),t.orden,r.rango,r.dhcp,t.numero,t.mac FROM tarjetas t JOIN redes r ON r.id=t.red WHERE t.escritorio=?")?;
     let mut filas = consulta.query([&e.id])?;
     while let Some(f) = filas.next()? {
         let red: i64 = f.get(0)?;

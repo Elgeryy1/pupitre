@@ -225,6 +225,11 @@ fn tareas() -> std::io::Result<()> {
 }
 
 #[test]
+fn redes_del_centro() -> std::io::Result<()> {
+    probar("tests/redes_centro_solo.py")
+}
+
+#[test]
 fn redes_y_ficha_del_escritorio() -> std::io::Result<()> {
     probar("tests/redes_solo.py")
 }
