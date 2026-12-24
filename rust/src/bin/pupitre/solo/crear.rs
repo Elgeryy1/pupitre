@@ -342,7 +342,16 @@ pub(super) fn poner(
     {
         return Ok(Err(f));
     }
-    if c.motor.tarda() {
+    if let Some(f) = nodos::colocar(c, &id, &u, &volumen)? {
+        return Ok(Err(f));
+    }
+    if nodos::de(bd, &id)?.is_some() {
+        // El hilo de su servidor copia la plantilla, hace el disco y lo enciende.
+        bd.execute(
+            "UPDATE nodo_escritorios SET encender=? WHERE escritorio=?",
+            params![encender, id],
+        )?;
+    } else if c.motor.tarda() {
         let que = Que::Estado;
         c.motor.encargar(&id, Encargo { que, encender });
     } else {
@@ -404,7 +413,10 @@ pub(super) fn retomar(bd: &mut Escritor, m: &mut Central) -> Result<(), Error> {
         return Ok(()); // lo hacen las faenas
     }
     let ids =
-        bd.0.prepare("SELECT id FROM escritorios WHERE estado='creando'")?
+        bd.0.prepare(&format!(
+            "SELECT id FROM escritorios WHERE estado='creando' AND {}",
+            nodos::AQUI
+        ))?
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<Vec<String>>>()?;
     for id in ids {

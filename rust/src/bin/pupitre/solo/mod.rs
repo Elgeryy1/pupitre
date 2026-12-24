@@ -96,6 +96,7 @@ mod practicas;
 mod preparar_clase;
 mod probar_proveedor;
 mod puente;
+mod nodos;
 pub(crate) mod puesta;
 mod reconocer;
 mod recuperar_clave;
@@ -294,6 +295,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         return Some(Ruta::nueva(Rol::Alumno, cuenta::ver));
     }
     horarios::ruta(metodo, camino)
+        .or_else(|| nodos::ruta(metodo, camino))
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| avisos::ruta(metodo, camino))
         .or_else(|| ajustes_entradas::ruta(metodo, camino))
@@ -687,6 +689,9 @@ impl PortalSolo {
         bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
         crear::retomar(&mut bd, &mut motor)?;
         bd.a_la_vez(|bd| plantillas::retomar(bd, &motor, ahora))?;
+        // Antes de retomar nada: hay que saber qué es de cada servidor.
+        let red = nodos::Red::abrir(&bd.0, datos.join("nodos"))?;
+        let mut motor = central::Central::Varios(Box::new(nodos::Varios { aqui: motor, red }));
         discos::retomar(&mut bd, &mut motor, ahora)?;
         if discos::revisar(&mut bd, &mut motor, ahora).is_err() {
             eprintln!("No se han podido revisar los puntos de recuperación.");

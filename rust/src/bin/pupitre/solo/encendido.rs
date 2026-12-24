@@ -106,13 +106,19 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Err
         rol: serde_json::from_value(json!(p.2))?,
     };
     let max = memoria()?;
-    let (usada,pendiente):(i64,i64)=bd.query_row("SELECT coalesce(sum(ram),0),coalesce(sum(ram) FILTER(WHERE estado='arrancando'),0) FROM escritorios WHERE estado IN ('arrancando','listo','apagando','guardando')",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
-    if usada + ram > max {
+    // La memoria se cuenta en el servidor donde está.
+    let nodo = nodos::de(bd, id)?;
+    let (usada,pendiente):(i64,i64)=bd.query_row("SELECT coalesce(sum(e.ram),0),coalesce(sum(e.ram) FILTER(WHERE e.estado='arrancando'),0) FROM escritorios e LEFT JOIN nodo_escritorios n ON n.escritorio=e.id WHERE e.estado IN ('arrancando','listo','apagando','guardando') AND n.nodo IS ?",[nodo],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    if let Some(n) = nodo {
+        if let Some(m) = nodos::permitir(c, id, n, ram, usada, pendiente)? {
+            return Ok(Some(m));
+        }
+    } else if usada + ram > max {
         return Ok(Some(String::from(
             "No queda memoria para otro escritorio. Para alguno e inténtalo de nuevo.",
         )));
     }
-    if libre()? + PRESTADA.load(Ordering::SeqCst) - pendiente - ram < 3072 {
+    if nodo.is_none() && libre()? + PRESTADA.load(Ordering::SeqCst) - pendiente - ram < 3072 {
         return Ok(Some(String::from(
             "El servidor va justo de memoria ahora mismo. Apaga algún escritorio.",
         )));
@@ -159,7 +165,7 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Err
             }
         }
     }
-    if espacio::lleno(c.motor)? {
+    if nodo.is_none() && espacio::lleno(c.motor)? {
         return Ok(Some(espacio::LLENO.into()));
     }
     if let Some(f) = reservas::permitir(c, id, p.id, ram, max)? {
@@ -222,7 +228,7 @@ pub(super) fn iniciar(c: &mut Contexto<'_>, id: &str) -> Result<Option<String>, 
         enchufes::soltar(c.bd, id)?; // un horario sigue con los demás y confirma
         return Err(e);
     }
-    let estado = if c.motor.tarda() {
+    let estado = if c.motor.tarda_en(&uuid) {
         "arrancando"
     } else {
         "listo"

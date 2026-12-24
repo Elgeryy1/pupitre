@@ -1,0 +1,286 @@
+//! Cómo se habla con un nodo: un `ssh` por orden, con tope de tiempo. Nunca con la base ni el estado del portal cogidos.
+//! La dirección es `usuario@servidor` o `usuario@servidor:puerto`. Al compilar para desarrollo, `prueba:/carpeta` es un nodo simulado.
+use super::Error;
+use std::{
+    fs,
+    io::{self, Read, Write},
+    os::{
+        fd::OwnedFd,
+        unix::{fs::PermissionsExt, net::UnixStream},
+    },
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum Falla {
+    /// No contesta o la conexión se ha cortado. No se sabe si la orden se ha cumplido.
+    Sin(String),
+    /// La clave del servidor no es la que se confirmó.
+    Identidad,
+    /// El nodo ha contestado que no.
+    No(String),
+}
+impl std::fmt::Display for Falla {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Sin(t) | Self::No(t) => f.write_str(t),
+            Self::Identidad => f.write_str("La clave del servidor ha cambiado."),
+        }
+    }
+}
+impl std::error::Error for Falla {}
+
+#[derive(Clone)]
+pub(crate) struct Enlace {
+    pub direccion: String,
+    /// `datos/nodos`: la clave del principal y la de cada nodo.
+    pub carpeta: PathBuf,
+    pub id: i64,
+    /// La línea de `known_hosts` confirmada. Vacía si aún no se ha confirmado.
+    pub clave: String,
+}
+
+/// Usuario, servidor y puerto. Nada que `ssh` pueda tomar por una opción.
+pub(crate) fn partes(direccion: &str) -> Option<(&str, u16)> {
+    let (quien, puerto) = match direccion.rsplit_once(':') {
+        Some((q, p)) => (q, p.parse().ok().filter(|p| *p > 0)?),
+        None => (direccion, 22),
+    };
+    let (usuario, servidor) = quien.split_once('@')?;
+    let bueno = |t: &str| {
+        !t.is_empty()
+            && !t.starts_with('-')
+            && t.len() <= 128
+            && t.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    };
+    (bueno(usuario) && bueno(servidor)).then_some((quien, puerto))
+}
+pub(crate) fn vale(direccion: &str) -> bool {
+    if cfg!(debug_assertions)
+        && let Some(c) = direccion.strip_prefix("prueba:")
+    {
+        return c.starts_with('/');
+    }
+    partes(direccion).is_some()
+}
+
+/// La clave con la que el principal entra en los nodos. Se crea la primera vez. Devuelve la parte pública.
+pub(crate) fn clave_publica(carpeta: &Path) -> Result<String, Error> {
+    let privada = carpeta.join("clave");
+    if !privada.is_file() {
+        fs::create_dir_all(carpeta)?;
+        fs::set_permissions(carpeta, fs::Permissions::from_mode(0o700))?;
+        let bien = Command::new("ssh-keygen")
+            .args(["-q", "-t", "ed25519", "-N", "", "-C", "pupitre", "-f"])
+            .arg(&privada)
+            .stdin(Stdio::null())
+            .status()?
+            .success();
+        if !bien {
+            return Err("No se ha podido crear la clave para los nodos.".into());
+        }
+    }
+    Ok(fs::read_to_string(carpeta.join("clave.pub"))?
+        .trim()
+        .to_owned())
+}
+
+impl Enlace {
+    fn prueba(&self) -> Option<&str> {
+        self.direccion
+            .strip_prefix("prueba:")
+            .filter(|_| cfg!(debug_assertions))
+    }
+    /// Donde queda la clave que presenta un nodo sin confirmar.
+    fn visto(&self) -> PathBuf {
+        self.carpeta.join(format!("{}.visto", self.id))
+    }
+    pub fn clave_vista(&self) -> String {
+        fs::read_to_string(self.visto())
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    }
+    fn orden(&self, args: &[&str]) -> Result<Command, Falla> {
+        let sin = |e: io::Error| Falla::Sin(e.to_string());
+        if let Some(carpeta) = self.prueba() {
+            let mut c = Command::new(std::env::current_exe().map_err(sin)?);
+            c.arg("nodo")
+                .args(args)
+                .env("PUPITRE_NODO_PRUEBA", carpeta)
+                .env_remove("SSH_ORIGINAL_COMMAND");
+            return Ok(c);
+        }
+        let (quien, puerto) =
+            partes(&self.direccion).ok_or_else(|| Falla::Sin("Dirección no válida.".into()))?;
+        clave_publica(&self.carpeta).map_err(|e| Falla::Sin(e.to_string()))?;
+        let conocidas = if self.clave.is_empty() {
+            let v = self.visto();
+            let _ = fs::remove_file(&v);
+            v
+        } else {
+            let f = self.carpeta.join(format!("{}.conocida", self.id));
+            fs::write(&f, format!("{}\n", self.clave)).map_err(sin)?;
+            f
+        };
+        let mut c = Command::new("ssh");
+        for o in [
+            "BatchMode=yes",
+            "ConnectTimeout=5",
+            "ServerAliveInterval=5",
+            "ServerAliveCountMax=3",
+            "IdentitiesOnly=yes",
+            "ForwardAgent=no",
+            "GlobalKnownHostsFile=/dev/null",
+            if self.clave.is_empty() {
+                "StrictHostKeyChecking=accept-new"
+            } else {
+                "StrictHostKeyChecking=yes"
+            },
+        ] {
+            c.args(["-o", o]);
+        }
+        let mut opcion = std::ffi::OsString::from("UserKnownHostsFile=");
+        opcion.push(&conocidas);
+        c.arg("-o").arg(opcion).arg("-i").arg(self.carpeta.join("clave"));
+        c.args(["-T", "-p", &puerto.to_string(), "--", quien]).args(args);
+        Ok(c)
+    }
+
+    /// Manda una orden y devuelve lo que contesta. `plazo` cuenta desde la última vez que se ha movido algo.
+    pub fn pedir(
+        &self,
+        args: &[&str],
+        entrada: Option<Box<dyn Read + Send>>,
+        plazo: Duration,
+        llevo: &Arc<AtomicU64>,
+    ) -> Result<Vec<u8>, Falla> {
+        let sin = |e: io::Error| Falla::Sin(e.to_string());
+        let mut c = self.orden(args)?;
+        c.stdin(if entrada.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+        let mut hijo = c.spawn().map_err(sin)?;
+        if let (Some(mut de), Some(mut a)) = (entrada, hijo.stdin.take()) {
+            let llevo = llevo.clone();
+            thread::spawn(move || {
+                let mut b = vec![0; 1 << 18];
+                // Si el otro lado corta, escribir falla y se acaba.
+                while let Ok(n) = de.read(&mut b) {
+                    if n == 0 || a.write_all(&b[..n]).is_err() {
+                        break;
+                    }
+                    llevo.fetch_add(n as u64, Ordering::SeqCst);
+                }
+            });
+        }
+        let leer = |mut de: Box<dyn Read + Send>| {
+            thread::spawn(move || {
+                let mut todo = vec![];
+                let _ = (&mut de).take(32 << 20).read_to_end(&mut todo);
+                todo
+            })
+        };
+        let salida = hijo.stdout.take().map(|s| leer(Box::new(s)));
+        let errores = hijo.stderr.take().map(|s| leer(Box::new(s)));
+        let fin = esperar(&mut hijo, plazo, llevo)?;
+        let recoger = |h: Option<thread::JoinHandle<Vec<u8>>>| {
+            h.and_then(|h| h.join().ok()).unwrap_or_default()
+        };
+        let (salida, errores) = (recoger(salida), recoger(errores));
+        if fin.success() {
+            return Ok(salida);
+        }
+        let texto = String::from_utf8_lossy(&errores);
+        if texto.contains("Host key verification failed")
+            || texto.contains("REMOTE HOST IDENTIFICATION HAS CHANGED")
+        {
+            return Err(Falla::Identidad);
+        }
+        let ultima = texto
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .next_back()
+            .unwrap_or("No contesta.")
+            .chars()
+            .take(200)
+            .collect::<String>();
+        Err(match fin.code() {
+            Some(255) | None => Falla::Sin(ultima),
+            _ => Falla::No(ultima),
+        })
+    }
+
+    /// Una conexión que dura: lo que se escriba llega a la orden del nodo y al revés. Al cerrarla, acaba.
+    pub fn tubo(&self, args: &[&str]) -> io::Result<OwnedFd> {
+        let (mio, suyo) = UnixStream::pair()?;
+        let mut c = self.orden(args).map_err(io::Error::other)?;
+        let entra: OwnedFd = suyo.try_clone()?.into();
+        let sale: OwnedFd = suyo.into();
+        c.stdin(Stdio::from(entra))
+            .stdout(Stdio::from(sale))
+            .stderr(Stdio::null());
+        let mut hijo = c.spawn()?;
+        thread::spawn(move || {
+            let _ = hijo.wait();
+        });
+        Ok(mio.into())
+    }
+}
+
+fn esperar(
+    hijo: &mut Child,
+    plazo: Duration,
+    llevo: &AtomicU64,
+) -> Result<std::process::ExitStatus, Falla> {
+    let (mut visto, mut desde) = (llevo.load(Ordering::SeqCst), Instant::now());
+    let mut pausa = Duration::from_millis(2);
+    loop {
+        if let Some(fin) = hijo.try_wait().map_err(|e| Falla::Sin(e.to_string()))? {
+            return Ok(fin);
+        }
+        let ahora = llevo.load(Ordering::SeqCst);
+        if ahora != visto {
+            (visto, desde) = (ahora, Instant::now());
+        }
+        if desde.elapsed() > plazo {
+            let _ = hijo.kill();
+            let _ = hijo.wait();
+            return Err(Falla::Sin("El servidor tarda demasiado en contestar.".into()));
+        }
+        thread::sleep(pausa);
+        pausa = (pausa * 2).min(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn las_direcciones_no_pueden_ser_opciones() {
+    assert_eq!(partes("pupitre@10.0.0.2"), Some(("pupitre@10.0.0.2", 22)));
+    assert_eq!(partes("a@b:2222"), Some(("a@b", 2222)));
+    for mala in [
+        "10.0.0.2",
+        "-oProxyCommand=x@b",
+        "a@-b",
+        "a b@c",
+        "a@c:0",
+        "a@c:x",
+        "a@c;d",
+        "@c",
+        "",
+    ] {
+        assert_eq!(partes(mala), None, "{mala}");
+    }
+}

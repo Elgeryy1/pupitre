@@ -163,7 +163,10 @@ static FICHA: LazyLock<Value> = LazyLock::new(|| {
 /// Memoria de lo que está en marcha. Quien se guarda o se copia la ocupa hasta que su máquina se para.
 fn ram_en_uso(bd: &Connection, motor: &dyn Motor) -> Result<i64, Error> {
     let vivos = motor.en_marcha()?;
-    let mut s = bd.prepare("SELECT ram,uuid,estado FROM escritorios")?;
+    let mut s = bd.prepare(&format!(
+        "SELECT ram,uuid,estado FROM escritorios WHERE {}",
+        nodos::AQUI
+    ))?;
     let mut l = s.query([])?;
     let mut suma = 0;
     while let Some(e) = l.next()? {

@@ -29,8 +29,8 @@ impl PortalSolo {
             let bien = r.as_ref().is_ok_and(|r| r.status().is_success());
             let nuevo = std::mem::replace(&mut e.motor, antes);
             let Some(falta) = falta else {
-                if let (true, Central::Real(x)) = (bien, nuevo) {
-                    e.motor = Central::Real(Box::new(x.confirmada()));
+                if let (true, Central::Real(x), Some(r)) = (bien, nuevo, e.motor.real_mut()) {
+                    *r = x.confirmada();
                 }
                 return r;
             };

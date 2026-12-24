@@ -254,7 +254,8 @@ fn recursos(bd: &Connection) -> Result<Value, Error> {
     // Los mismos estados que se cuentan antes de arrancar otro escritorio en el simulador.
     let ram_uso: i64 = bd.query_row(
         "SELECT coalesce(sum(ram),0) FROM escritorios
-         WHERE estado IN ('arrancando','listo','apagando','guardando')",
+         WHERE estado IN ('arrancando','listo','apagando','guardando')
+         AND id NOT IN (SELECT escritorio FROM nodo_escritorios)",
         [],
         |r| r.get(0),
     )?;

@@ -72,6 +72,14 @@ pub trait Motor {
     fn tarda(&self) -> bool {
         false
     }
+    /// Si las órdenes para esa máquina se quedan encargadas. La de otro servidor, siempre.
+    fn tarda_en(&self, _uuid: &str) -> bool {
+        self.tarda()
+    }
+    /// Los demás servidores, si el motor los lleva.
+    fn red(&self) -> Option<&std::sync::Arc<super::nodos::Red>> {
+        None
+    }
     /// Tiene una orden o una copia a medias.
     fn ocupado(&self, _clave: &str) -> bool {
         false

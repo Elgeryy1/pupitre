@@ -193,6 +193,9 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     } {
         return Ok(conflicto(OCUPADO));
     }
+    if (disco || accion == "restaurar") && nodos::de(c.bd, id)?.is_some() {
+        return Ok(conflicto(nodos::AUN_NO));
+    }
     if disco || accion == "restaurar" {
         return discos::gestionar(c, &estado, &nombre, &usuario);
     }
@@ -310,6 +313,9 @@ pub(super) fn ordenar(
         [id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    if let Some(m) = nodos::sin_conexion(c.motor, &uuid) {
+        return Ok(conflicto(m));
+    }
     let verbo = match accion {
         "encender" => {
             if estado == "apagando" {
@@ -343,7 +349,7 @@ pub(super) fn ordenar(
                 } else {
                     c.motor.apagar(&uuid)?
                 }
-                if c.motor.tarda() {
+                if c.motor.tarda_en(&uuid) {
                     c.bd.execute(
                         "UPDATE escritorios SET estado='apagando',aviso='' WHERE id=?",
                         [id],
@@ -387,7 +393,7 @@ pub(super) fn ordenar(
             c.motor.reiniciar(&uuid, accion == "reset")?;
             c.bd.execute(
                 "UPDATE escritorios SET aviso='',tocado=?,estado=iif(?,'arrancando',estado) WHERE id=?",
-                params![c.ahora, c.motor.tarda(), id],
+                params![c.ahora, c.motor.tarda_en(&uuid), id],
             )?;
             if accion == "reset" {
                 "Fuerza el reinicio de"

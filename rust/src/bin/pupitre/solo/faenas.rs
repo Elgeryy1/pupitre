@@ -330,7 +330,9 @@ impl PortalSolo {
                 });
                 match hecho {
                     Ok(x) => {
-                        *motor = Central::Real(Box::new(copia.confirmada()));
+                        if let Some(r) = motor.real_mut() {
+                            *r = copia.confirmada();
+                        }
                         return Ok(x);
                     }
                     Err(fallo) => {
@@ -566,7 +568,7 @@ impl PortalSolo {
         };
         let filas = bd
             .0
-            .prepare("SELECT id,uuid,estado,coalesce(so,'') FROM escritorios WHERE estado IN('creando','restaurando','borrando','copiando','guardando') ORDER BY rowid")?
+            .prepare("SELECT id,uuid,estado,coalesce(so,'') FROM escritorios WHERE estado IN('creando','restaurando','borrando','copiando','guardando') AND id NOT IN (SELECT escritorio FROM nodo_escritorios) ORDER BY rowid")?
             .query_map([], |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?, f.get(3)?)))?
             .collect::<rusqlite::Result<Vec<(String, String, String, String)>>>()?;
         r.encargos.retain(|id, _| filas.iter().any(|f| f.0 == *id));
@@ -629,7 +631,7 @@ impl PortalSolo {
             let filas =
                 e.bd.0
                     .prepare("SELECT id,uuid,estado,generacion,coalesce(aviso,''),coalesce(so,''),coalesce(windows,''),temporal FROM escritorios
-                        WHERE estado NOT IN('creando','restaurando','borrando','guardando','copiando','desechando')")?
+                        WHERE estado NOT IN('creando','restaurando','borrando','guardando','copiando','desechando') AND id NOT IN (SELECT escritorio FROM nodo_escritorios)")?
                     .query_map([], |f| {
                         Ok(Fila {
                             id: f.get(0)?,

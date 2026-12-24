@@ -700,13 +700,21 @@ fn encender(c: &mut Contexto<'_>, id: &str) -> Res<()> {
             if let Some(m) = encendido::permitir(c, id)? {
                 return no(encendido::codigo(&m), &m);
             }
-            if c.motor.tarda() {
+            let nodo = nodos::de(c.bd, id)?.is_some();
+            if nodo || c.motor.tarda() {
                 c.bd.execute(
                     "UPDATE escritorios SET estado='creando',aviso='' WHERE id=?",
                     [id],
                 )?;
-                let (que, encender) = (central::Que::Estado, true);
-                c.motor.encargar(id, central::Encargo { que, encender });
+                if nodo {
+                    c.bd.execute(
+                        "UPDATE nodo_escritorios SET encender=1 WHERE escritorio=?",
+                        [id],
+                    )?;
+                } else {
+                    let (que, encender) = (central::Que::Estado, true);
+                    c.motor.encargar(id, central::Encargo { que, encender });
+                }
                 return Ok(());
             }
             crear::preparar(c.bd, c.motor, id, true)?;
@@ -717,6 +725,13 @@ fn encender(c: &mut Contexto<'_>, id: &str) -> Res<()> {
 /// Lo pidió con otra cosa ya hecha: si no se puede, queda parado con el motivo.
 fn encender_o_avisar(c: &mut Contexto<'_>, id: &str) -> Res<()> {
     // Con libvirt su disco todavía se está haciendo: se inicia al terminar, y entonces se mira si se puede.
+    if nodos::de(c.bd, id)?.is_some() && estado(c.bd, id)? == "creando" {
+        c.bd.execute(
+            "UPDATE nodo_escritorios SET encender=1 WHERE escritorio=?",
+            [id],
+        )?;
+        return Ok(());
+    }
     if c.motor.tarda() && matches!(estado(c.bd, id)?.as_str(), "creando" | "restaurando") {
         let (que, encender) = (central::Que::Estado, true);
         c.motor.encargar(id, central::Encargo { que, encender });

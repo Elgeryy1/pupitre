@@ -71,6 +71,9 @@ pub(super) fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     {
         return Ok(fallo);
     }
+    if nodos::de(c.bd, id)?.is_some() {
+        return Ok(conflicto(nodos::AUN_NO));
+    }
     let windows = e["so"].as_str().is_some_and(|s| s.starts_with("win"));
     if windows && e["windows"] != "preparado" {
         return Ok(conflicto(plantillas::SIN_PREPARAR));

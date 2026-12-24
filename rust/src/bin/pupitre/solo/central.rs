@@ -5,6 +5,7 @@
 use super::{
     Error,
     motor::{self, Disco, Medida, Motor, Simulado},
+    nodos::Varios,
 };
 use crate::motor::real::Kvm;
 use rusqlite::Connection;
@@ -430,17 +431,23 @@ impl Motor for Real {
 pub(super) enum Central {
     Simulado(Simulado),
     Real(Box<Real>),
+    /// Cualquiera de los anteriores, con los demás servidores al lado. Ver `nodos.rs`.
+    Varios(Box<Varios>),
 }
 impl Central {
     pub fn real(&self) -> Option<&Real> {
         match self {
             Self::Real(r) => Some(r),
             Self::Simulado(_) => None,
+            Self::Varios(v) => v.aqui.real(),
         }
     }
     /// Para lo que no se puede fiar de lo último que se vio: pregunta a libvirt, así que va sin la base ni el estado.
     /// Aquí un disco solo está en uso si alguna máquina lo tiene abierto para escribir. Nunca vuelve al estado del portal.
     pub fn al_dia(mut self) -> Result<Self, Error> {
+        if let Self::Varios(v) = &mut self {
+            v.aqui = v.aqui.clone().al_dia()?;
+        }
         if let Self::Real(r) = &mut self {
             let mut v = r.mirar()?;
             let escritos = r.kvm.escritos()?;
@@ -455,6 +462,7 @@ impl Central {
         match self {
             Self::Real(r) => Some(r),
             Self::Simulado(_) => None,
+            Self::Varios(v) => v.aqui.real_mut(),
         }
     }
 }
@@ -462,25 +470,27 @@ macro_rules! reparte {
     ($(fn $f:ident(&$($m:ident)? ; $($a:ident: $t:ty),*) $(-> $r:ty)?;)*) => {
         impl Motor for Central {
             fn prefijo(&self) -> &str {
-                match self { Self::Simulado(m) => m.prefijo(), Self::Real(m) => m.prefijo() }
+                match self { Self::Simulado(m) => m.prefijo(), Self::Real(m) => m.prefijo(), Self::Varios(m) => m.prefijo() }
             }
             $(reparte!(@ $f [$($m)?] ($($a: $t),*) $(-> $r)?);)*
         }
     };
     (@ $f:ident [] ($($a:ident: $t:ty),*) $(-> $r:ty)?) => {
         fn $f(&self, $($a: $t),*) $(-> $r)? {
-            match self { Self::Simulado(m) => m.$f($($a),*), Self::Real(m) => m.$f($($a),*) }
+            match self { Self::Simulado(m) => m.$f($($a),*), Self::Real(m) => m.$f($($a),*), Self::Varios(m) => m.$f($($a),*) }
         }
     };
     (@ $f:ident [mut] ($($a:ident: $t:ty),*) $(-> $r:ty)?) => {
         fn $f(&mut self, $($a: $t),*) $(-> $r)? {
-            match self { Self::Simulado(m) => m.$f($($a),*), Self::Real(m) => m.$f($($a),*) }
+            match self { Self::Simulado(m) => m.$f($($a),*), Self::Real(m) => m.$f($($a),*), Self::Varios(m) => m.$f($($a),*) }
         }
     };
 }
 type Res<T> = Result<T, Error>;
 reparte! {
     fn tarda(&;) -> bool;
+    fn tarda_en(&; uuid: &str) -> bool;
+    fn red(&;) -> Option<&Arc<super::nodos::Red>>;
     fn ocupado(&; clave: &str) -> bool;
     fn encargar(&mut; id: &str, e: Encargo);
     fn inventario(&;) -> Res<BTreeMap<String, Disco>>;
