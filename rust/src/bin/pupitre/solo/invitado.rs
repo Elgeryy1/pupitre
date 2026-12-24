@@ -377,6 +377,13 @@ impl<'a> Invitado<'a> {
         mudo()
     }
 
+    /// Un guion de sh que llega por la entrada: ni él ni sus datos quedan en la orden que el agente apunta.
+    pub fn sh_entrada(&mut self, guion: &str, espera: f64) -> Res<(i64, Vec<u8>)> {
+        self.fin = Instant::now() + plazo(espera + 60.);
+        let orden = json!({"path":"/bin/sh","arg":["-s"],"input-data":Base64::encode_string(guion.as_bytes()),"capture-output":true});
+        self.ejecutar(orden, espera)
+    }
+
     /// Ejecuta una orden suelta dentro del escritorio (Linux sh o Windows PowerShell).
     pub fn ejecutar_orden(
         &mut self,

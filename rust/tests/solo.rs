@@ -935,3 +935,8 @@ fn laboratorio() -> std::io::Result<()> {
 fn retos_en_red_cerrada() -> std::io::Result<()> {
     probar("tests/retos_solo.py")
 }
+
+#[test]
+fn maleta_forense() -> std::io::Result<()> {
+    probar("tests/maleta_solo.py")
+}

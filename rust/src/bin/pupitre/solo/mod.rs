@@ -751,6 +751,8 @@ impl PortalSolo {
                 "guardia_guiones",
                 "guardia_turnos",
                 "guardia_puestos",
+                "maletas",
+                "maleta_alumnos",
                 "maquinas_entregadas",
                 "lti_entregas",
                 "muestras",

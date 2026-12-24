@@ -16,6 +16,7 @@ mod guardia;
 mod guiones;
 pub(super) mod huecos;
 mod laboratorio;
+mod maleta;
 pub(super) mod repartos;
 pub(super) use fondo::{Memoria, Turnos, despachar, retomar};
 pub(super) use laboratorio::al_ordenar;
@@ -30,7 +31,10 @@ const EN_MARCHA: &str = "('encender','encendiendo','espera','corrigiendo')";
 pub(super) fn es_ruta(camino: &[&str]) -> bool {
     matches!(
         camino,
-        ["practicas" | "repartos" | "propuestas" | "laboratorio", ..]
+        [
+            "practicas" | "repartos" | "propuestas" | "laboratorio" | "maletas",
+            ..
+        ]
     )
 }
 
@@ -45,6 +49,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     match camino {
         ["laboratorio", ..] => laboratorio::ruta(m, camino),
         ["guardia", ..] => guardia::ruta(m, camino),
+        ["maletas", ..] => maleta::ruta(m, camino),
         ["practicas"] if lee => d(|c| resolver(lista(c))),
         ["practicas"] if pone => d(|c| resolver(nueva(c))),
         ["practicas", "tipos"] if lee => d(|_| {
