@@ -2,11 +2,11 @@
 """Pupitre en contenedores, de verdad: lo arranca de cero, crea la cuenta por HTTPS, enciende máquinas y tira cada
 contenedor a propósito. Necesita Docker, /dev/kvm y un puerto libre; solo toca el proyecto de Compose que se le diga.
 
-    python3 pruebas/real_contenedores.py CARPETA [--plantilla disco.qcow2] [--puerto 18443] [--conservar]
+    python3 pruebas/real_contenedores.py CARPETA [--plantilla disco.qcow2] [--ram 1536] [--puerto 18443] [--conservar]
 
 CARPETA es solo para esta prueba: se borra al empezar y al acabar. Sin --plantilla las máquinas arrancan un disco
 vacío y no se mira nada de dentro (ni direcciones ni ping)."""
-import argparse, base64, http.client, json, os, socket, ssl, subprocess, sys, time
+import argparse, base64, http.client, json, os, re, socket, ssl, subprocess, sys, time
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLAVE = "una contraseña de prueba"
@@ -15,6 +15,7 @@ PARTES = ("motor", "red", "portal", "entrada")
 ap = argparse.ArgumentParser()
 ap.add_argument("carpeta")
 ap.add_argument("--plantilla")
+ap.add_argument("--ram", type=int, default=1536)   # de cada máquina, con plantilla
 ap.add_argument("--puerto", type=int, default=18443)
 ap.add_argument("--proyecto", default="pupcont")
 ap.add_argument("--conservar", action="store_true")
@@ -132,6 +133,16 @@ def direcciones(dominio):
     return [a["ip-address"] for i in l if i["name"] != "lo" for a in i.get("ip-addresses", []) if a["ip-address-type"] == "ipv4"]
 
 
+def estado_de(web, nombre):
+    return next((e["estado"] for e in web.json("GET", "/api/estado")[1]["escritorios"] if e["nombre"] == nombre), None)
+
+
+def arrancado(web, nombre):
+    """El portal no deja encender la siguiente si la memoria va justa: primero termina de arrancar esta."""
+    if ARG.plantilla:
+        esperar(nombre, lambda: estado_de(web, nombre) == "listo", 240)
+
+
 def limpiar():
     compose("down", "-v", "--remove-orphans", "--timeout", "5", ok=False)
     # Lo de dentro es de otras cuentas: se borra desde un contenedor.
@@ -178,9 +189,10 @@ def main():
     compose("restart", "--no-deps", "portal")
     esperar("portal", lambda: sanos("portal"))
     for n in ("uno", "dos"):
-        estado, r = web.json("POST", "/api/escritorios", {"nombre": n, "plantilla": "debian13xfce", "ram": 1024 if not ARG.plantilla else 1536,
+        estado, r = web.json("POST", "/api/escritorios", {"nombre": n, "plantilla": "debian13xfce", "ram": 1024 if not ARG.plantilla else ARG.ram,
                                                           "cpu": 1, "red": "internet", "red_practicas": "personal", "encender": True})
         comprobar(f"se crea y enciende el escritorio «{n}»", estado == 201, (estado, r))
+        arrancado(web, n)
     comprobar("el motor tiene dos máquinas en marcha", esperar("dos", lambda: len(maquinas()) == 2, 90), maquinas())
     antes = maquinas()
     nombres = dentro("motor", "virsh -q list --name").split()
@@ -189,6 +201,18 @@ def main():
         raise SystemExit(compose("logs", "--tail", "60", "motor", "portal").stdout)
 
     comprobar("la pantalla de cada escritorio llega al navegador (WebSocket)", esperar("pantalla", lambda: pantalla(web), 40))
+
+    d = nombres[0]
+    estado, r = web.json("POST", "/api/limites", {"limites": {"lectura": 7, "escritura": 5}})
+    comprobar("el límite de disco llega a la máquina encendida",
+              estado == 200 and esperar("disco", lambda: re.search(r"read_bytes_sec\s*:\s*7000000\b", dentro("motor", f"virsh blkdeviotune {d} vda")), 30),
+              (estado, r, dentro("motor", f"virsh blkdeviotune {d} vda", ok=False)))
+    cuota = dentro("motor", f"virsh schedinfo {d}", ok=False)
+    comprobar("el reparto de procesador de cada máquina se aplica (grupos de control)", re.search(r"cpu_shares\s*:\s*512\b", cuota), cuota)
+    for parte in PARTES:
+        h = json.loads(orden("docker", "inspect", "-f", "{{json .HostConfig}}", f"{ARG.proyecto}-{parte}-1").stdout)
+        if parte != "motor":
+            comprobar(f"{parte} tiene tope de procesos y preferencia de procesador", h["PidsLimit"] and h["CpuShares"] == 2048, (h["PidsLimit"], h["CpuShares"]))
 
     practicas = {}
     if ARG.plantilla:
@@ -272,9 +296,15 @@ def main():
         time.sleep(1)
         comprobar(f"{programa} vuelve dentro del motor", esperar(programa, lambda: sanos("motor") and dentro(
             "motor", f"grep -lx {programa} /proc/[0-9]*/comm 2>/dev/null; true"), 40), estados())
-    estado, r = web.json("GET", "/api/estado")
-    comprobar("y el portal sigue viendo las máquinas", estado == 200 and all(e["estado"] in (("listo",) if ARG.plantilla else ("listo", "arrancando")) for e in r["escritorios"]),
-              (estado, [(e["nombre"], e["estado"]) for e in (r or {}).get("escritorios", [])]))
+    def vistas():
+        estado, r = web.json("GET", "/api/estado")
+        l = [(e["nombre"], e["estado"]) for e in (r or {}).get("escritorios", [])]
+        return estado, l, estado == 200 and len(l) == 2 and all(x in (("listo",) if ARG.plantilla else ("listo", "arrancando")) for _, x in l)
+    # Al volver libvirt el portal las da por «arrancando» hasta que el agente de dentro contesta.
+    desde = time.time()
+    esperar("vistas", lambda: vistas()[2], 120)
+    comprobar("y el portal sigue viendo las máquinas", vistas()[2], vistas()[:2])
+    print(f"      a los {time.time() - desde:.0f} s")
     siguen("tras las caídas")
 
     print("== Actualizar el portal")
@@ -301,6 +331,7 @@ def main():
     def encender_todo(cuando):
         for e in web.json("GET", "/api/estado")[1]["escritorios"]:
             web.json("POST", f"/api/escritorios/{e['id']}/encender", {})
+            arrancado(web, e["nombre"])
         comprobar(f"las máquinas vuelven a encender ({cuando})", esperar("encendidas", lambda: len(maquinas()) == 2, 90),
                   [(e["nombre"], e["estado"], e.get("aviso")) for e in web.json("GET", "/api/estado")[1]["escritorios"]])
 
