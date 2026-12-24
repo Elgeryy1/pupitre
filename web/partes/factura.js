@@ -63,7 +63,7 @@ export function verFactura(persona, periodo) {
   } }, PERIODOS.map(([v, t]) => h("option", { value: v, selected: v === cual }, t)));
   const cambia = () => { if (desde.value && hasta.value) { rango = { desde: desde.value, hasta: hasta.value }; cargar(); } };
   const desde = h("input", { type: "date", "aria-label": "Desde", value: rango.desde, onchange: cambia }), hasta = h("input", { type: "date", "aria-label": "Hasta", value: rango.hasta, onchange: cambia });
-  const libres = h("span", { class: "fila", hidden: cual !== "otro" }, desde, hasta);
+  const libres = h("span", { class: "fila fechas-fa", hidden: cual !== "otro" }, desde, hasta);
   async function cargar() {
     const mio = ++turno, q = new URLSearchParams(rango);
     if (persona) q.set("persona", persona);
