@@ -1,8 +1,10 @@
+import { contestado, deQuien, descartar, enviado, fallido, olvidarTodo, recordar } from "./borrador.js";
 import { adorno, icono, marca, portada } from "./dibujos.js";
+export { enviado };
 // Piezas comunes de la interfaz. Las usan app.js y todas las partes de web/partes/.
 export const app = document.getElementById("app"), avisos = document.getElementById("avisos");
 export let yo = null, datos = null;         // quien ha entrado y la última respuesta de /api/estado. Solo se leen; los cambia app.js
-export const fijar = (x) => { if ("yo" in x) yo = x.yo; if ("datos" in x) datos = x.datos; };
+export const fijar = (x) => { if ("yo" in x) { yo = x.yo; deQuien(yo); } if ("datos" in x) datos = x.datos; };
 export const ROLES = ["alumno", "docente", "gestor", "admin"], ROL = { alumno: "Alumnado", docente: "Docente", gestor: "Gestión", admin: "Administración" };
 export const alMenos = (rol) => !!yo && ROLES.indexOf(yo.rol) >= ROLES.indexOf(rol);
 
@@ -34,7 +36,7 @@ let alRefrescar = async () => {}, alPintar = () => {}, alCaducar = () => {};
 export const conectar = (x) => { alRefrescar = x.refrescar; alPintar = x.pintar; alCaducar = x.caducar; };
 export const refrescar = () => alRefrescar();
 export const reiniciar = () => alCaducar();     // vuelve a preguntar quién eres y pinta lo que toque
-export async function salir() { const d = await api("salir", "POST").catch(() => ({})); sesion.poner("-"); yo = null; junta("salir"); if (d.ir) location.href = d.ir; else await alCaducar(); }
+export async function salir() { const d = await api("salir", "POST").catch(() => ({})); sesion.poner("-"); olvidarTodo(); yo = null; deQuien(yo); junta("salir"); if (d.ir) location.href = d.ir; else await alCaducar(); }
 export const pintar = (forzar = true) => alPintar(forzar);
 // Los manejadores se apuntan en el nodo: así injertar() puede darle a un nodo que se conserva los de los datos nuevos.
 const oir = (ev) => ev.currentTarget._m?.[ev.type]?.call(ev.currentTarget, ev);
@@ -48,6 +50,7 @@ export function h(etiqueta, props = {}, ...hijos) {
     else e.setAttribute(k, v === true ? "" : v);
   }
   e.append(...hijos.flat(3).filter((x) => x != null && x !== false));
+  if (etiqueta === "form") queueMicrotask(() => e.isConnected && recordar(e));       // ya en la página y con sus valores puestos
   return e;
 }
 // Refresco fino: deja en «padre» lo que se ha vuelto a pintar tocando solo lo que ha cambiado. Lo demás son los mismos nodos, así que no
@@ -68,7 +71,7 @@ export function injertar(padre, hijos) {
   // Primero los idénticos: si entra una fila o un aviso delante de otros parecidos, cada cual conserva el suyo.
   for (const n of nuevos) { const l = libres.get(clave(n)), i = l ? l.findIndex((v) => v.isEqualNode(n)) : -1; if (i >= 0) pareja.set(n, l.splice(i, 1)[0]); }
   for (const n of nuevos) if (!pareja.has(n)) { const v = libres.get(clave(n))?.shift(); if (v) pareja.set(n, v); }
-  for (const l of libres.values()) for (const v of l) v.remove();
+  for (const l of libres.values()) for (const v of l) if (v.dataset?.propio === undefined) v.remove();      // «data-propio»: lo ha puesto la página, no la vista
   let sitio = padre.firstChild;
   for (const n of nuevos) {
     const v = pareja.get(n) || n;
@@ -128,10 +131,11 @@ export async function api(ruta, metodo = "GET", cuerpo) {
   let r;
   try {
     r = await fetch("/api/" + ruta, { method: metodo, headers: metodo === "GET" ? {} : { "Content-Type": "application/json" }, body: metodo === "POST" ? JSON.stringify(cuerpo || {}) : undefined });
-  } catch { throw new Error("No hay conexión con el portal."); }
+  } catch { throw Object.assign(new Error("No hay conexión con el portal."), { red: true }); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
-    if ((r.status === 401 || d.pendiente) && yo) { yo = null; alCaducar(); }
+    contestado();
+    if ((r.status === 401 || d.pendiente) && yo) { yo = null; deQuien(yo); alCaducar(); }
     throw new Error(d.error || "No se ha podido completar.");
   }
   if (d.marca) sesion.poner(d.marca);
@@ -154,13 +158,14 @@ export function repetida(d, a, b) { if (d[a] !== d[b]) throw new Error("Las dos 
 // Formularios: campo = [nombre, etiqueta, props o lista de opciones]
 export function campo([nombre, etiqueta, p = {}]) {
   if (p.type === "checkbox") {
-    const c = h("input", { name: nombre, type: "checkbox", checked: p.checked, "aria-describedby": p.ayuda ? `c-${nombre}-a` : null }), l = h("label", { class: "casilla" }, c, etiqueta);
+    const c = h("input", { name: nombre, type: "checkbox", checked: p.checked, "data-sin-borrador": p.sinBorrador, "aria-describedby": p.ayuda ? `c-${nombre}-a` : null }), l = h("label", { class: "casilla" }, c, etiqueta);
     return p.ayuda ? h("div", {}, l, h("div", { class: "tenue", id: `c-${nombre}-a` }, p.ayuda)) : l;
   }
   const id = "c-" + nombre;
-  const control = p.opciones ? h("select", { id, name: nombre }, p.opciones.map(([v, t]) => h("option", { value: v, selected: v === p.value }, t)))
-    : p.filas ? h("textarea", { id, name: nombre, rows: p.filas, placeholder: p.placeholder, required: true })
-      : h("input", { id, name: nombre, required: true, ...p, ayuda: null, "aria-describedby": p.ayuda ? id + "-a" : null });
+  const marcas = { "data-secreto": p.secreto, "data-sin-borrador": p.sinBorrador };     // lo que el borrador no guarda nunca
+  const control = p.opciones ? h("select", { id, name: nombre, ...marcas }, p.opciones.map(([v, t]) => h("option", { value: v, selected: v === p.value }, t)))
+    : p.filas ? h("textarea", { id, name: nombre, rows: p.filas, placeholder: p.placeholder, required: true, ...marcas })
+      : h("input", { id, name: nombre, required: true, ...p, ayuda: null, secreto: null, sinBorrador: null, ...marcas, "aria-describedby": p.ayuda ? id + "-a" : null });
   return h("div", {}, h("label", { for: id }, etiqueta), control, p.ayuda && h("div", { class: "tenue", id: id + "-a" }, p.ayuda));
 }
 export function formulario(campos, boton, enviar, extra) {
@@ -169,7 +174,7 @@ export function formulario(campos, boton, enviar, extra) {
     ev.preventDefault(); b.disabled = true; error.hidden = true;
     const d = Object.fromEntries(new FormData(f));
     f.querySelectorAll("input[type=checkbox][name]").forEach((x) => { d[x.name] = x.checked; });
-    try { await enviar(d); } catch (e) { error.textContent = e.message; error.hidden = false; }
+    try { await enviar(d); enviado(f); } catch (e) { fallido(f, e); error.textContent = e.message; error.hidden = false; }
     b.disabled = false;
   } }, campos.map((c) => Array.isArray(c[0]) ? h("div", { class: "dos" }, c.map(campo)) : campo(c)), error, extra ? h("div", { class: "fila pie" }, extra, b) : b);
   return f;
@@ -184,7 +189,7 @@ export function cuidar(d, alCerrar) {
   const pregunta = () => {
     if (preguntando || "fijo" in d.dataset) return;
     preguntando = true;
-    const x = dialogo("¿Descartar lo que has escrito?", h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => x.close() }, "Seguir escribiendo"), h("button", { class: "peligro", onclick: () => { x.close(); d.close(); } }, "Descartar")));
+    const x = dialogo("¿Descartar lo que has escrito?", h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => x.close() }, "Seguir escribiendo"), h("button", { class: "peligro", onclick: () => { descartar(d); x.close(); d.close(); } }, "Descartar")));
     x.addEventListener("close", () => { preguntando = false; });
   };
   const tecla = (ev) => {
@@ -265,13 +270,15 @@ export function compartir(titulo, actual, guardar) {
   const casilla = (con, valor, texto) => { const i = h("input", { type: "checkbox", checked: tiene(con, valor) }); marcas.push([i, con, String(valor)]); return h("label", { class: "casilla" }, i, texto); };
   const grupos = [...new Map([...datos.personas.filter((p) => p.grupo).map((p) => ({ clave: p.categoria + "/" + p.grupo, nombre: p.grupo, categoria: p.categoria })), ...datos.grupos].map((g) => [g.clave, g])).values()];
   const apartado = (t, l) => l.length > 0 && h("fieldset", {}, h("legend", {}, t), l), error = h("p", { class: "nota mal", role: "alert", hidden: true });
-  const d = dialogo(titulo, h("div", { class: "comparte" },
+  const caja = h("div", { class: "comparte" },
     yo.rol === "admin" && casilla("todos", "", "Todo el mundo"), yo.rol === "admin" && apartado("Por tipo de cuenta", ["gestor", "docente", "alumno"].map((r) => casilla("rol", r, ROL[r]))),
     apartado("Categorías", datos.categorias.map((c) => casilla("categoria", c.id, c.nombre))), apartado("Grupos", grupos.map((g) => casilla("grupo", g.clave, nombreGrupo(g)))),
-    apartado("Personas", datos.personas.filter((p) => p.id !== yo.id).map((p) => casilla("persona", p.id, `${p.nombre} (${p.usuario})`)))), error,
+    apartado("Personas", datos.personas.filter((p) => p.id !== yo.id).map((p) => casilla("persona", p.id, `${p.nombre} (${p.usuario})`))));
+  const d = dialogo(titulo, caja, error,
   h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cancelar"), h("button", { onclick: async (ev) => {
     ev.target.disabled = true;
     const ocultas = actual.filter((x) => !marcas.some(([, c, v]) => c === x.con && v === x.valor));   // lo que esta persona no ve, se conserva
-    try { await guardar([...marcas.filter(([i]) => i.checked).map(([, con, valor]) => ({ con, valor })), ...ocultas]); d.close(); refrescar(); } catch (e) { error.textContent = e.message; error.hidden = false; ev.target.disabled = false; }
+    try { await guardar([...marcas.filter(([i]) => i.checked).map(([, con, valor]) => ({ con, valor })), ...ocultas]); enviado(caja); d.close(); refrescar(); } catch (e) { error.textContent = e.message; error.hidden = false; ev.target.disabled = false; }
   } }, "Guardar")));
+  recordar(caja);
 }

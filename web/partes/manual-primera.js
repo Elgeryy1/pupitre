@@ -1,6 +1,6 @@
 // La primera vez: una bienvenida según quién entra, la primera clase en tres pasos y lo que falta para dejar listo el portal.
 import { icono } from "../dibujos.js";
-import { alMenos, api, avisar, boton, campo, credenciales, datos, dialogo, ganchos, gb, h, pintar, refrescar, yo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, campo, credenciales, datos, dialogo, enviado, ganchos, gb, h, pintar, refrescar, yo } from "../nucleo.js";
 
 const cuantas = (n) => `${n} ${n === 1 ? "persona" : "personas"}`;
 const cerrar = async () => { try { await api("manual/bienvenida", "POST"); await refrescar(); } catch (e) { avisar(e.message, true); } };
@@ -48,7 +48,7 @@ export function primeraClase() {
     atras.textContent = paso ? "Atrás" : "Cancelar"; sigue.textContent = paso < 2 ? "Siguiente" : "Empezar la clase"; sigue.disabled = paso === 1 && !modelos.length;
     if (d) titulo.focus();
   }
-  const f = h("form", { onsubmit: async (ev) => {
+  const f = h("form", { "data-pasos": true, onsubmit: async (ev) => {
     ev.preventDefault();
     if (paso === 0 && !v.quien && nombres().length > 40) { error.textContent = "Caben 40 nombres de una vez. Deja los demás para después."; error.hidden = false; return; }
     if (paso < 2) { paso++; return pinta(); }
@@ -57,7 +57,7 @@ export function primeraClase() {
     try {
       const nuevas = suyos() ? null : (await api("clase", "POST", { ...equipo, grupo: v.grupo, nombres: nombres(), encender })).personas;
       if (!nuevas) await api("despliegues", "POST", { nombre: `Clase de ${grupo()}`.slice(0, 50), detalle: "", visible: true, restaurable: true, encender, para: [{ con: "grupo", valor: v.quien }], piezas: [{ nombre: modelos.find((m) => m.id === v.modelo).nombre.slice(0, 40), ...equipo }] });
-      d.close(); api("manual/bienvenida", "POST").catch(() => {}).then(refrescar);
+      enviado(f); d.close(); api("manual/bienvenida", "POST").catch(() => {}).then(refrescar);
       if (nuevas?.some((p) => p.clave)) { credenciales(nuevas); [...document.querySelectorAll("dialog")].at(-1).addEventListener("close", () => despues(true)); } else despues(false);
     } catch (e) { error.textContent = e.message; error.hidden = false; sigue.disabled = false; }
   } }, titulo, cuerpo, error, h("div", { class: "fila pie" }, atras, sigue));

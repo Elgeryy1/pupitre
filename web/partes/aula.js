@@ -143,7 +143,7 @@ function verAsistencia() {
     lista = await api("asistencia?" + new URLSearchParams({ desde: t(pide.desde), hasta: t(pide.hasta), tipo, valor })); Object.assign(lista, { dia: pide.dia, desde: pide.desde, hasta: pide.hasta }); pintar(true);
   });
   const vinieron = lista?.filas.filter((f) => f.entrada).length;
-  return [cabeza, h("form", { class: "util franja-horaria", onsubmit: (ev) => { ev.preventDefault(); buscar(); } }, h("div", {}, h("label", {}, "Grupo o despliegue"), elegirAmbito(pide.ambito, (v) => { pide.ambito = v; })),
+  return [cabeza, h("form", { class: "util franja-horaria", "data-sin-borrador": true, onsubmit: (ev) => { ev.preventDefault(); buscar(); } }, h("div", {}, h("label", {}, "Grupo o despliegue"), elegirAmbito(pide.ambito, (v) => { pide.ambito = v; })),
     h("div", {}, h("label", { for: "a-dia" }, "Día"), h("input", { id: "a-dia", type: "date", required: true, ...dato("dia") })), h("div", {}, h("label", { for: "a-de" }, "Desde"), h("input", { id: "a-de", type: "time", required: true, ...dato("desde") })), h("div", {}, h("label", { for: "a-a" }, "Hasta"), h("input", { id: "a-a", type: "time", required: true, ...dato("hasta") })),
     h("button", { type: "submit" }, "Ver asistencia")),
   lista ? [h("div", { class: "titular" }, h("div", {}, h("h2", {}, lista.nombre), h("span", { class: "tenue" }, `${vinieron} de ${lista.filas.length} se conectaron el ${new Date(lista.dia + "T12:00").toLocaleDateString("es-ES")} de ${lista.desde} a ${lista.hasta}`)),

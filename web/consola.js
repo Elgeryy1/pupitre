@@ -5,6 +5,7 @@ import "./partes/practicas-consola.js";
 import "./partes/windows-consola.js";
 import Deflator from "./novnc/core/deflator.js";
 import { icono } from "./dibujos.js";
+import { deQuien } from "./borrador.js";
 import { descargar, dialogo, h } from "./nucleo.js";
 import { preparar } from "./partes/consola.js";
 import { Sonido } from "./partes/sonido.js";
@@ -39,7 +40,7 @@ async function consultar() {
     const d = await api("estado");
     info = d.escritorios.find((e) => e.id === id) || null;
     if (info) info.sonido = d.visores?.sonido !== false;
-    yo ||= (await api("yo")).persona;
+    if (!yo) { yo = (await api("yo")).persona; deQuien(yo); }
   }
   if (info) {
     $("titulo").textContent = info.nombre; document.title = info.nombre;

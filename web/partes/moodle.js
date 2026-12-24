@@ -1,5 +1,5 @@
 import { icono } from "../dibujos.js";
-import { ROL, alMenos, api, avisar, boton, cinta, confirmar, cuadro, cuando, datos, dialogo, dialogoFijo, formulario, ganchos, h, intentar, menuDe, pintar, puerta, reiniciar, vacio, yo } from "../nucleo.js";
+import { enviado, ROL, alMenos, api, avisar, boton, cinta, confirmar, cuadro, cuando, datos, dialogo, dialogoFijo, formulario, ganchos, h, intentar, menuDe, pintar, puerta, reiniciar, vacio, yo } from "../nucleo.js";
 
 const PENDIENTE = "moodle-alta", limpiarRuta = () => history.replaceState(null, "", "/");
 const num = (x) => x.toLocaleString("es-ES", { maximumFractionDigits: 2 });
@@ -76,7 +76,7 @@ function ponerNota(a, x) {
   const guarda = async (publicar) => {
     const { nota, comentario } = Object.fromEntries(new FormData(f)), n = nota.trim() === "" ? null : +nota.replace(",", ".");
     if (Number.isNaN(n)) throw new Error("Escribe la nota con números.");
-    await api(`lti/actividades/${a.id}/notas`, "POST", { publicar, notas: [{ persona: x.id, nota: n, comentario }] }); d.close(); olvida();
+    await api(`lti/actividades/${a.id}/notas`, "POST", { publicar, notas: [{ persona: x.id, nota: n, comentario }] }); enviado(f); d.close(); olvida();
   };
   const f = formulario([["nota", `Nota, de 0 a ${a.maximo}`, { inputmode: "decimal", value: x.nota != null ? num(x.nota) : "", autocomplete: "off", required: false }], ["comentario", "Comentario para el alumno", { filas: 5 }]], a.con_nota ? "Publicar en Moodle" : "Guardar", () => guarda(a.con_nota),
     [h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"), a.con_nota && h("button", { type: "button", class: "suave", onclick: () => guarda(false).catch((e) => avisar(e.message, true)) }, "Guardar sin publicar")]);

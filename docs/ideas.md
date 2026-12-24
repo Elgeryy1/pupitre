@@ -164,7 +164,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Actualizar solo lo que cambia en la pantalla, sin cerrar menús (hecho: no repinta sin cambios ni mientras se pulsa o se elige)
 - ✅ Buscador, filtros y pasar de pantalla con las flechas en el aula
 - ⬜ Deshacer en vez de preguntar
-- ⬜ No perder lo escrito en ningún formulario
+- ⬜ No perder lo escrito en ningún formulario (hecho en la rama `g/no-perder-lo-escrito`, sin unir: queda en el navegador unas horas, sin contraseñas, claves, códigos ni archivos)
 - ⬜ Lista de los últimos avisos y errores, con un número para pedir ayuda
 - ⬜ Decir siempre por qué algo no se puede
 - ⬜ Página propia para cada escritorio, para enlazarla

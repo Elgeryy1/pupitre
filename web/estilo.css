@@ -85,3 +85,4 @@ body.completa .barra{display:none}#pantalla{flex:1;min-height:0;position:relativ
 .seccion{font-size:.8rem;font-weight:700;color:var(--tenue);padding:.8rem .75rem .1rem}.corto .seccion{display:none}@media(max-width:900px){.seccion{display:none}}
 .entrada-mas{display:grid;gap:.6rem;margin-top:1rem}.otras{margin-left:-.35rem}.otras>summary{min-height:42px;padding:.3rem .5rem;border-radius:8px}
 .comparte{max-height:55vh;overflow:auto;padding-right:.3rem}fieldset{border:0;border-top:1px solid var(--linea);margin:.8rem 0 0;padding:.4rem 0 0}legend{font-weight:700;font-size:.93rem;padding-right:.6rem}.comparte .casilla{margin:.45rem 0}
+.borrador{margin:0 0 .8rem}.borrador p{margin:.3rem 0}.borrador ul{margin:.3rem 0;padding-left:1.2rem;overflow-wrap:anywhere;white-space:pre-wrap}.borrador .fila{margin-top:.5rem}

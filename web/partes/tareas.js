@@ -1,4 +1,4 @@
-import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, dialogo, ganchos, h, intentar, menuDe, pintar, redondo, yo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, dialogo, enviado, ganchos, h, intentar, menuDe, pintar, redondo, yo } from "../nucleo.js";
 import { icono } from "../dibujos.js";
 import { ambitos, dentro, elegirAmbito } from "./aula.js";
 import { corta, cuantos, tareaAlumno, vencida } from "./tarea.js";
@@ -56,7 +56,7 @@ export function nuevaTarea(ambito) {
       id = (await api("tareas", "POST", { titulo: d.titulo, detalle: d.detalle, recoge: pide, limite: pide && d.limite ? new Date(d.limite).getTime() / 1000 : null, escritorios: gente.leer(), despliegue: a.startsWith("despliegue:") ? a.slice(11) : null })).id;
       let hechos = 0; barra.hidden = !total;
       for (const [i, x] of archivos.entries()) { dice.textContent = `Subiendo ${i + 1} de ${archivos.length}…`; await subir(id, x.ruta, x.archivo, f.abrir.checked, (n) => { barra.value = (hechos + n) / total; }); hechos += x.archivo.size; }
-      await api(`tareas/${id}/repartir`, "POST"); caja.close(); avisar("Repartiendo. Quien tenga el escritorio parado lo recibirá al iniciarlo."); location.hash = "tareas/" + id;
+      await api(`tareas/${id}/repartir`, "POST"); enviado(f); caja.close(); avisar("Repartiendo. Quien tenga el escritorio parado lo recibirá al iniciarlo."); location.hash = "tareas/" + id;
     } catch (e) { error.textContent = e.message; error.hidden = false; barra.hidden = true; dice.textContent = ""; if (id) api("tareas/" + id, "DELETE").catch(() => {}); }
     b.disabled = false;
   } }, campo(["titulo", "Título", { maxlength: 60, placeholder: "Por ejemplo, Práctica 3", ayuda: "Será el nombre de la carpeta en su escritorio." }]), campo(["detalle", "Instrucciones", { maxlength: 500, required: false }]),
@@ -90,7 +90,7 @@ function verTarea() {
   if (t.error) return [cinta("Tarea", ""), h("div", { class: "caja vacio" }, h("h2", {}, t.error), vuelve)];
   const hechas = t.personas.filter((x) => x.entrega_cuando).length, fallos = t.personas.filter((x) => x.reparto === "error").length, orden = (que, d) => api(`tareas/${t.id}/${que}`, "POST", d);
   const cambiar = () => { const f = [["detalle", "Instrucciones", { maxlength: 500, required: false, value: t.detalle }], ...(t.recoge ? [["limite", "Fecha límite", { type: "datetime-local", required: false, value: t.limite ? aLocal(t.limite) : "" }]] : [])];
-    const c = h("form", { onsubmit: async (ev) => { ev.preventDefault(); const d = Object.fromEntries(new FormData(c)); const igual = d.limite === (t.limite ? aLocal(t.limite) : ""); try { await orden("editar", { detalle: d.detalle, limite: igual ? t.limite : d.limite ? new Date(d.limite).getTime() / 1000 : null }); x.close(); cargar(); } catch (e) { avisar(e.message, true); } } }, f.map(campo), h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => x.close() }, "Cancelar"), h("button", { type: "submit" }, "Guardar"))), x = dialogo("Cambiar la tarea", c); };
+    const c = h("form", { onsubmit: async (ev) => { ev.preventDefault(); const d = Object.fromEntries(new FormData(c)); const igual = d.limite === (t.limite ? aLocal(t.limite) : ""); try { await orden("editar", { detalle: d.detalle, limite: igual ? t.limite : d.limite ? new Date(d.limite).getTime() / 1000 : null }); enviado(c); x.close(); cargar(); } catch (e) { avisar(e.message, true); } } }, f.map(campo), h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => x.close() }, "Cancelar"), h("button", { type: "submit" }, "Guardar"))), x = dialogo("Cambiar la tarea", c); };
   const mas = () => { const g = personas((e) => t.personas.some((x) => x.persona === e.dueno)); let a = ambitos()[0]?.[0]; g.poner(a);
     const x = dialogo("Enviar a más personas", elegirAmbito(a, (v) => { a = v; g.poner(v); }), g.nodo, h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => x.close() }, "Cancelar"), h("button", { onclick: async () => { x.close(); await intentar(() => orden("anadir", { escritorios: g.leer() }), "Repartiendo."); } }, "Enviar"))); };
   return [cinta(t.titulo, t.detalle || (t.recoge ? "Tarea con entrega" : "Archivos repartidos")), h("div", { class: "util" }, vuelve, t.limite && h("span", { class: "chapa " + (vencida(t) ? "error" : "paso") }, (vencida(t) ? "Terminó: " : "Hasta: ") + corta(t.limite)), t.recoge && h("span", { class: "tenue" }, `${hechas} de ${t.personas.length} con entrega`), h("span", { class: "hueco" }),

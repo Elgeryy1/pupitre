@@ -1,4 +1,4 @@
-import { alMenos, api, avisar, boton, cinta, confirmar, cuadro, datos, dialogo, ganchos, h, intentar, menuDe, pintar, refrescar, vacio, yo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, cinta, confirmar, cuadro, datos, dialogo, enviado, ganchos, h, intentar, menuDe, pintar, refrescar, vacio, yo } from "../nucleo.js";
 import { VIVO, abrir } from "../app.js";
 import { icono } from "../dibujos.js";
 import { ambitos, mirar } from "./aula.js";
@@ -16,8 +16,8 @@ const nuevo = () => ambitos().length ? preparar(null, LIMITE) : avisar("Primero 
 function masTiempo(x, u) {
   const tenia = u ? u.extra : x.minutos, n = h("input", { type: "number", min: 1, max: 600, value: 10, required: true, "aria-label": "Minutos de más" }), error = h("p", { class: "nota mal", role: "alert", hidden: true });
   const d = dialogo(u ? `Más tiempo para ${u.nombre}` : "Más tiempo para todos", h("form", { onsubmit: async (ev) => {
-    ev.preventDefault();
-    try { await api(`examenes/${x.id}/tiempo`, "POST", { minutos: +n.value, tenia, ...(u ? { persona: u.persona } : {}) }); d.close(); } catch (e) { error.textContent = e.message; error.hidden = false; }
+    ev.preventDefault(); const f = ev.target;
+    try { await api(`examenes/${x.id}/tiempo`, "POST", { minutos: +n.value, tenia, ...(u ? { persona: u.persona } : {}) }); enviado(f); d.close(); } catch (e) { error.textContent = e.message; error.hidden = false; }
     refrescar();
   } }, h("p", { class: "tenue" }, !u ? "Se suma a lo que le queda a cada persona que sigue haciéndolo." : u.fase === "hecho" ? "Ya había acabado: se desbloquea su escritorio, vuelve a tener los límites y al final se guarda otro punto." : `Ahora acaba a las ${hora(u.fin)}. Los demás no lo ven.`),
   h("div", { class: "fila cuanto" }, [5, 10, 15, 30].map((m) => h("button", { type: "button", class: "suave corta", onclick: () => { n.value = m; } }, `${m} min`)), n), error, h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"), h("button", { type: "submit" }, "Dar más tiempo"))));

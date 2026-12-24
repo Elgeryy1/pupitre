@@ -1,6 +1,6 @@
 import { colorDe, icono, portada } from "../dibujos.js";
 import { donde, otroEquipo } from "./copias-fuera.js";
-import { ROLES, alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, cuando, datos, dialogo, ganchos, gb, guarda, h, intentar, junta, menuDe, pedir, pintar, plazo, refrescar, vacio, yo } from "../nucleo.js";
+import { enviado, ROLES, alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, cuando, datos, dialogo, ganchos, gb, guarda, h, intentar, junta, menuDe, pedir, pintar, plazo, refrescar, vacio, yo } from "../nucleo.js";
 // Papelera, puntos de recuperación, plantillas, espacio y copias de seguridad.
 
 const peso = (b) => b >= 2 ** 30 ? (b / 2 ** 30).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB" : Math.ceil(b / 2 ** 20).toLocaleString("es-ES") + " MB";
@@ -92,9 +92,9 @@ function disco(id) {
   function mostrar(x, paso) {
     const foco = document.activeElement?.closest?.("[data-k]")?.dataset.k, listo = x.estado === "listo", mano = x.puntos.filter((p) => p.tipo === "mano").length, lleno = mano >= x.maximo;
     const nuevo = h("form", { class: "punto-nuevo", onsubmit: (ev) => {
-      ev.preventDefault(); const poner = () => orden(async () => { await api(`discos/${id}/puntos`, "POST", { nombre: nombre.trim(), parar: listo }); nombre = ""; });
+      ev.preventDefault(); const poner = () => orden(async () => { await api(`discos/${id}/puntos`, "POST", { nombre: nombre.trim(), parar: listo }); enviado(nuevo); nombre = ""; });
       listo ? confirmar("Guardar un punto", "El escritorio se para un momento para copiar su disco y vuelve a iniciarse solo. Guarda antes lo que tengas abierto.", "Parar y guardar", poner) : poner();
-    } }, h("input", { "aria-label": "Nombre del punto", placeholder: "Por ejemplo, antes de la práctica 3", maxlength: 60, required: true, "data-k": "punto", value: nombre, oninput: (ev) => { nombre = ev.target.value; }, disabled: paso || lleno }), h("button", { type: "submit", disabled: paso || lleno }, "Guardar punto"));
+    } }, h("input", { "aria-label": "Nombre del punto", placeholder: "Por ejemplo, antes de la práctica 3", maxlength: 60, required: true, "data-k": "punto", "data-libre": true, value: nombre, oninput: (ev) => { nombre = ev.target.value; }, disabled: paso || lleno }), h("button", { type: "submit", disabled: paso || lleno }, "Guardar punto"));
     const volver = (p) => confirmar(`Volver a «${p.nombre}»`, "El disco vuelve a estar como entonces. " + (guarda(datos.escritorios.find((e) => e.id === id)?.categoria) ? "Lo que hay ahora se guarda en esta lista, por si te arrepientes." : "Lo que hay ahora se pierde."), "Volver a este punto", () => orden(() => api(`discos/${id}/puntos/${p.id}/volver`, "POST")));
     caja.replaceChildren(...[
       h("p", { class: "tenue" }, "Una copia del disco tal como está. Si algo se estropea, vuelves a ella."),
