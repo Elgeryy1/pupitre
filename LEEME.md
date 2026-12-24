@@ -13,7 +13,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Guarda un escritorio como plantilla para otros, la comparte y publica versiones nuevas. Lo que ya existe pasa a la nueva al restaurarse.
 - Lo eliminado va a una papelera y se borra solo a la semana. Se cambia por categoría, de nada a un año.
 - Guarda puntos de recuperación de cada disco, a mano o cada cierto tiempo. Restaurar deja uno.
-- Muestra todas las pantallas de la clase en «Aula en vivo». El alumnado ve un aviso de que su docente puede ver su pantalla, y otro si hay una segunda conexión. Desde ahí se bloquea el teclado, se enseña una pantalla a todo el grupo y se manda un mensaje.
+- Muestra todas las pantallas de la clase en «Aula en vivo». El alumnado ve un aviso de que su docente puede ver su pantalla, y otro si hay una segunda conexión. Desde ahí se bloquea el teclado, se enseña una pantalla a todo el grupo y se manda un mensaje. Se puede buscar y filtrar por estado y, al ver una pantalla, pasar a las demás con las flechas.
 - Reparte varios escritorios a un grupo de una vez («Despliegues»), manda archivos y recoge entregas («Tareas»).
 - Comprueba prácticas dentro de cada escritorio y propone una nota («Prácticas»).
 - Recoge la máquina entera («Entregas»): el alumnado pulsa «Entregar mi máquina», el escritorio se apaga un momento, se copia y vuelve. Su docente abre una copia de usar y tirar, sin red, y lo entregado no cambia. Se guardan 90 días desde el plazo, con aviso una semana antes.

@@ -161,7 +161,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Calidad de imagen automática y aviso de si falla la red o el escritorio
 - ⬜ Botón «¿por qué no me va?», que prueba la conexión
 - ⬜ Actualizar solo lo que cambia en la pantalla, sin cerrar menús
-- ⬜ Buscador, filtros y pasar de pantalla con las flechas en el aula
+- ⬜ Buscador, filtros y pasar de pantalla con las flechas en el aula (hecho en `g/aula-filtros`, sin unir)
 - ⬜ Deshacer en vez de preguntar
 - ⬜ No perder lo escrito en ningún formulario
 - ⬜ Lista de los últimos avisos y errores, con un número para pedir ayuda

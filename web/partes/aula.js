@@ -1,4 +1,4 @@
-import { alMenos, api, app, avisar, boton, cinta, confirmar, cuadro, datos, descargar, dialogo, ganchos, h, intentar, pedir, pintar, redondo, yo } from "../nucleo.js";
+import { alMenos, api, app, avisar, boton, cinta, confirmar, cuadro, datos, descargar, dialogo, ganchos, h, intentar, llano, pedir, pintar, redondo, yo } from "../nucleo.js";
 import { VIVO, abrir, chapa, clase, color, hacer, imagen } from "../app.js";
 import { icono } from "../dibujos.js";
 import { verEmision } from "./emision.js";
@@ -28,8 +28,42 @@ export const dentro = (a, e) => { const { tipo, valor } = partir(a); return !a |
 
 // Acciones sobre una pantalla
 export const mirar = (e) => { location.href = "/consola?id=" + encodeURIComponent(e.id); };
-const controlar = (e) => { location.href = "/consola?id=" + encodeURIComponent(e.id) + "#controlar"; };
 export const escribir = (a_quien, destino) => pedir("Mensaje para " + a_quien, "Aparece encima de su escritorio y al entrar en Pupitre.", [["texto", "Mensaje", { maxlength: 300, autocomplete: "off" }]], "Enviar", async (d) => { await api("mensajes", "POST", { ...destino, texto: d.texto }); avisar("Mensaje enviado."); });
+// Buscar y filtrar solo cambia lo que se ve. Se recuerda en esta pestaña, también al volver de una pantalla.
+const bloqueado = (e) => datos.bloqueos.some((b) => dentro(b.ambito.tipo + ":" + b.ambito.valor, e));
+const ESTADOS_AULA = [["", "Todos", () => true], ["marcha", "En marcha", (e) => VIVO.includes(e.estado)], ["parado", "Parados", (e) => !VIVO.includes(e.estado)],
+  ["ayuda", "Piden ayuda", (e) => datos.ayudas.some((x) => x.escritorio === e.id)], ["dentro", "Dentro", (e) => e.estado === "listo" && e.en_uso && !e.oculto],
+  ["sin", "Sin abrir", (e) => e.estado === "listo" && !e.en_uso && !e.oculto], ["bloqueo", "Bloqueados", bloqueado]];
+const filtro = { texto: "", estado: "" };
+try { const x = JSON.parse(sessionStorage.getItem("aula-filtro")); filtro.texto = String(x.texto || "").slice(0, 60); if (ESTADOS_AULA.some(([k]) => k === x.estado)) filtro.estado = x.estado; } catch { /* sin filtro guardado */ }
+function filtrar(x) {
+  Object.assign(filtro, x);
+  try { sessionStorage.setItem("aula-filtro", JSON.stringify(filtro)); } catch { /* sin almacenamiento, no se recuerda */ }
+  pintar(true);
+}
+ganchos.salir.push(() => { Object.assign(filtro, { texto: "", estado: "" }); sessionStorage.removeItem("aula-filtro"); });
+const filtrando = () => !!(filtro.texto.trim() || filtro.estado);
+const coincide = (e) => llano(e.dueno_nombre + " " + e.nombre).includes(llano(filtro.texto.trim()));
+
+// Lo que se ve ahora, en orden: es por donde se pasa con las flechas al verlo en grande.
+let enPantalla = [];
+function enGrande(e, ancla = "") {
+  try { sessionStorage.setItem("aula-recorrido", JSON.stringify(enPantalla.filter((x) => VIVO.includes(x.estado)).map((x) => [x.id, x.dueno_nombre]))); } catch { /* sin almacenamiento, no hay flechas */ }
+  location.href = "/consola?id=" + encodeURIComponent(e.id) + "&aula=1" + ancla;
+}
+// El mensaje a la clase va a todos, salvo que se marque lo contrario.
+function mensajeClase(ambito, vistos) {
+  const gente = [...new Map(vistos.map((e) => [e.dueno, e])).values()];
+  if (!filtrando() || !gente.length) return escribir("toda la clase", { ambito });
+  pedir("Mensaje a la clase", "Aparece encima de su escritorio y al entrar en Pupitre. Va a toda la clase, aunque haya un filtro puesto.", [["texto", "Mensaje", { maxlength: 300, autocomplete: "off" }],
+    ["solo", gente.length === 1 ? "Enviarlo solo a la persona del filtro" : `Enviarlo solo a las ${gente.length} personas del filtro`, { type: "checkbox" }]], "Enviar", async (d) => {
+    if (!d.solo) { await api("mensajes", "POST", { ambito, texto: d.texto }); return avisar("Mensaje enviado a toda la clase."); }
+    const r = await Promise.allSettled(gente.map((e) => api("mensajes", "POST", { escritorio: e.id, texto: d.texto }))), mal = r.filter((x) => x.status === "rejected");
+    if (mal.length === r.length) throw mal[0].reason;
+    avisar(`Mensaje enviado a ${r.length - mal.length} ${r.length - mal.length === 1 ? "persona" : "personas"}.`);
+    if (mal.length) avisar("No ha llegado a: " + gente.filter((_, n) => r[n].status === "rejected").map((e) => e.dueno_nombre).join(", "), true);
+  });
+}
 function mostrar(e, a) {
   const { tipo, valor } = partir(a), nombre = ambitos().find(([v]) => v === a)[1], ajena = e.dueno !== yo.id;
   const hazlo = () => intentar(() => api("aula/mostrar", "POST", { ambito: { tipo, valor }, escritorio: e.id }), ajena ? `Mostrando la pantalla de ${e.dueno_nombre}.` : "Mostrando tu pantalla. Ábrela y empieza cuando quieras.");
@@ -54,10 +88,10 @@ function puesto(e, a, fija) {
   const vivo = VIVO.includes(e.estado), listo = e.estado === "listo", ayuda = datos.ayudas.find((x) => x.escritorio === e.id), controla = e.dentro?.find((x) => ["controlar", "asistente"].includes(x.modo));
   const m = datos.muestras.find((x) => x.escritorio === e.id);
   return h("article", { class: `puesto c${color(e)}${ayuda ? " llama" : ""}${fija ? " fija" : ""}` },
-    h("div", { class: "visor" }, fija ? fijadas.get(e.id).nodo : imagen(e), vivo && h("button", { class: "toca", "aria-label": "Mirar la pantalla de " + e.dueno_nombre, title: "Mirar", onclick: () => mirar(e) }),
+    h("div", { class: "visor" }, fija ? fijadas.get(e.id).nodo : imagen(e), vivo && h("button", { class: "toca", "aria-label": "Mirar la pantalla de " + e.dueno_nombre, title: "Mirar", onclick: () => enGrande(e) }),
       (ayuda || m || controla) && h("div", { class: "senales" }, ayuda && h("span", { class: "senal" }, icono("mano"), "Pide ayuda"), m && h("span", { class: "senal" }, icono("mostrar"), "A la vista de todos"), controla && h("span", { class: "senal" }, icono("puntero"), controla.modo === "asistente" ? "IA de " + controla.nombre : controla.nombre))),
     h("div", { class: "nombre" }, h("span", { class: "quien" }, e.dueno_nombre), e.oculto ? h("span", { class: "chapa" }, "Oculto") : !listo ? chapa(e) : h("span", { class: "chapa" + (e.en_uso ? " listo" : ""), title: e.en_uso ? "Tiene su escritorio abierto" : "El escritorio está en marcha, pero no lo tiene abierto" }, e.en_uso ? "Dentro" : "Sin abrir")),
-    h("div", { class: "botones" }, vivo ? [redondo("ojo", "Mirar", () => mirar(e)), redondo("puntero", "Controlar", () => controlar(e))] : redondo("iniciar", "Iniciar", () => hacer(e, "encender")),
+    h("div", { class: "botones" }, vivo ? [redondo("ojo", "Mirar", () => enGrande(e)), redondo("puntero", "Controlar", () => enGrande(e, "#controlar"))] : redondo("iniciar", "Iniciar", () => hacer(e, "encender")),
       listo && [redondo("fijar", fija ? "Dejar de fijar" : "Fijar arriba, en directo", () => fijar(e)), redondo("mostrar", "Mostrar a la clase", () => a ? mostrar(e, a) : avisar("Elige antes un grupo o un despliegue.", true))],
       redondo("mensaje", "Enviar un mensaje", () => escribir(e.dueno_nombre, { escritorio: e.id }))));
 }
@@ -68,7 +102,9 @@ function verAula() {
   const cabeza = cinta("Aula en vivo", "Todas las pantallas de la clase a la vez");
   if (!todos.length) return [cabeza, h("div", { class: "caja vacio" }, h("h2", {}, "Aquí verás a toda la clase"), h("p", { class: "tenue" }, "Prepara una clase y aparecerán todas sus pantallas a la vez."), boton("clase", "Preparar una clase", null, clase))];
   const { tipo, valor } = a ? partir(a) : {}, bloqueo = datos.bloqueos.find((b) => b.ambito.valor === valor), mios = datos.escritorios.filter((e) => e.dueno === yo.id && e.estado === "listo");
-  const fijas = l.filter((e) => fijadas.has(e.id));
+  const buscados = l.filter(coincide), vistos = buscados.filter(ESTADOS_AULA.find(([k]) => k === filtro.estado)[2]);
+  const fijas = l.filter((e) => fijadas.has(e.id)), grupos = porGrupo(vistos.filter((e) => !fijadas.has(e.id)));
+  enPantalla = [...fijas, ...grupos.flatMap(([, es]) => es)];
   return [cabeza, h("div", { class: "util" }, h("div", { class: "elige" }, elegirAmbito(a, (v) => { fijarAmbito(v || "todo"); pintar(true); }, "Toda mi clase")),
     h("div", { class: "segmentos", role: "group", "aria-label": "Tamaño de las pantallas" }, [["s", "Pequeñas"], ["m", "Medianas"], ["l", "Grandes"]].map(([k, t]) => h("button", { "aria-pressed": String(k === tamano), "aria-label": "Pantallas " + t.toLowerCase(), title: t, "data-k": "t" + k, onclick: () => { tamano = k; localStorage.setItem("aula-tamano", k); pintar(true); } }, k.toUpperCase()))),
     h("span", { class: "tenue" }, `${n} de ${l.length} en marcha`), h("span", { class: "hueco" }),
@@ -76,11 +112,15 @@ function verAula() {
       : boton("candado", "Atención", "suave", () => intentar(() => api("aula/bloquear", "POST", { ambito: { tipo, valor } }), "Clase parada: el alumnado ve tu aviso y no puede teclear."), { "data-k": "bloquea", title: "Para el teclado y el ratón de toda la clase", ...sin }),
     mios.length > 1 && a ? h("details", { class: "menu", "data-k": "muestra" }, h("summary", { class: "boton suave" }, icono("mostrar"), "Mostrar mi pantalla", icono("baja")), h("div", {}, mios.map((e) => h("button", { onclick: () => mostrar(e, a) }, e.nombre))))
       : boton("mostrar", "Mostrar mi pantalla", "suave", () => mios[0] ? mostrar(mios[0], a) : avisar("Inicia antes un escritorio tuyo: es el que verá la clase.", true), sin || {}),
-    boton("mensaje", "Mensaje", "suave", () => escribir("toda la clase", { ambito: { tipo, valor } }), sin || {}),
+    boton("mensaje", "Mensaje", "suave", () => mensajeClase({ tipo, valor }, vistos), sin || {}),
     h("button", { class: "suave cuadro", "aria-label": "Pantalla completa", title: "Pantalla completa", onclick: () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen() }, icono("abrir"))),
+  h("div", { class: "util filtro-aula" }, h("div", { class: "busca" }, icono("buscar"), h("input", { type: "search", "aria-label": "Buscar por nombre de persona o de escritorio", placeholder: "Buscar", maxlength: 60, "data-k": "busca", value: filtro.texto, oninput: (ev) => filtrar({ texto: ev.target.value }) })),
+    h("div", { class: "estados", role: "group", "aria-label": "Filtrar por estado" }, ESTADOS_AULA.map(([k, t, f]) => (k !== "bloqueo" || datos.bloqueos.length || filtro.estado === k) && h("button", { "aria-pressed": String(k === filtro.estado), "data-k": "q" + k, onclick: () => filtrar({ estado: k }) }, t, " ", h("small", {}, String(buscados.filter(f).length)))))),
+  filtrando() && h("p", { class: "nota filtrado", role: "status" }, h("strong", {}, `${vistos.length === 1 ? "Se ve" : "Se ven"} ${vistos.length} de ${l.length}.`), " El filtro solo cambia lo que ves: Atención, Mensaje y Mostrar mi pantalla van a toda la clase. ", h("button", { class: "suave", onclick: () => filtrar({ texto: "", estado: "" }) }, "Quitar filtro")),
   h("p", { class: "nota guia" }, "Al entrar en una pantalla solo miras. El alumnado sabe siempre que puedes verla, y ve tu nombre mientras estás dentro."),
   fijas.length > 0 && h("section", { class: "grupo" }, h("div", { class: "titular" }, h("h2", { class: "llano" }, "Fijadas")), h("div", { class: "aula t-l" }, fijas.map((e) => puesto(e, a, true)))),
-  porGrupo(l).map(([g, es]) => h("section", { class: `grupo c${color(es[0])}` }, h("div", { class: "titular" }, h("h2", {}, g || "Sin grupo")), h("div", { class: "aula t-" + tamano }, es.filter((e) => !fijadas.has(e.id)).map((e) => puesto(e, a)))))];
+  !vistos.length && filtrando() && h("div", { class: "caja vacio" }, h("h2", {}, "Nada coincide"), h("p", { class: "tenue" }, "Prueba con otro nombre o quita el filtro.")),
+  grupos.map(([g, es]) => h("section", { class: `grupo c${color(es[0])}` }, h("div", { class: "titular" }, h("h2", {}, g || "Sin grupo")), h("div", { class: "aula t-" + tamano }, es.map((e) => puesto(e, a)))))];
 }
 
 // Encima de cualquier vista: lo que no se puede olvidar
