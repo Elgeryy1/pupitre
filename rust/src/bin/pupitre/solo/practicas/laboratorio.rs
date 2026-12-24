@@ -42,9 +42,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         ["laboratorio", _] if pone => d(|c| resolver(cambiar(c))),
         ["laboratorio", _, "validar"] if pone => d(|c| resolver(validar(c))),
         // Solo con la sesión del portal: una clave de API no aprueba nada.
-        ["laboratorio", _, "aprobar"] if pone => {
-            d(|c| resolver(aprobar(c))).map(Ruta::en_persona)
-        }
+        ["laboratorio", _, "aprobar"] if pone => d(|c| resolver(aprobar(c))).map(Ruta::en_persona),
         _ => None,
     }
 }
@@ -216,7 +214,10 @@ fn cuales(v: &Value, criterios: &[Value], antes: &Value, todos: bool) -> Res<Val
         }
         if todos {
             return Ok(json!(
-                criterios.iter().map(|x| x["id"].clone()).collect::<Vec<_>>()
+                criterios
+                    .iter()
+                    .map(|x| x["id"].clone())
+                    .collect::<Vec<_>>()
             ));
         }
     }
@@ -256,7 +257,11 @@ fn nuevo(c: &mut Contexto<'_>) -> Res<Cambio> {
     let escritorio = t(d, "escritorio");
     apto(c, escritorio)?;
     sin_solucion(c, escritorio)?;
-    let x = leer(c, &json!({"titulo":d["titulo"],"enunciado":d["enunciado"],"criterios":d["criterios"]}), None)?;
+    let x = leer(
+        c,
+        &json!({"titulo":d["titulo"],"enunciado":d["enunciado"],"criterios":d["criterios"]}),
+        None,
+    )?;
     if x.criterios.is_empty() {
         return mal("Escribe al menos un criterio.");
     }
@@ -269,7 +274,13 @@ fn nuevo(c: &mut Contexto<'_>) -> Res<Cambio> {
     c.bd.execute("UPDATE practicas SET revisar=1 WHERE id=?", [&id])?;
     c.bd.execute(
         "INSERT INTO laboratorio(practica,ficha,escritorio,clave,creado) VALUES(?,?,?,?,?)",
-        params![id, volcar(&ficha, Modo::Guardar), escritorio, nombre_clave(c)?, c.ahora],
+        params![
+            id,
+            volcar(&ficha, Modo::Guardar),
+            escritorio,
+            nombre_clave(c)?,
+            c.ahora
+        ],
     )?;
     let nota = format!("Deja en borrador la práctica «{}»", x.titulo);
     Ok(Cambio::json(
@@ -290,12 +301,7 @@ fn cambiar(c: &mut Contexto<'_>) -> Res<Cambio> {
         return conflicto("Se está validando. Espera a que termine.".into());
     }
     let d = c.datos;
-    let o = |k: &str, antes: &Value| {
-        d.get(k)
-            .filter(|v| !v.is_null())
-            .unwrap_or(antes)
-            .clone()
-    };
+    let o = |k: &str, antes: &Value| d.get(k).filter(|v| !v.is_null()).unwrap_or(antes).clone();
     let escritorio = o("escritorio", &b["escritorio"]);
     let escritorio = escritorio.as_str().unwrap_or_default();
     apto(c, escritorio)?;
@@ -318,11 +324,7 @@ fn cambiar(c: &mut Contexto<'_>) -> Res<Cambio> {
             .filter(|i| leida.criterios.iter().any(|y| y["id"] == **i))
             .cloned()
             .collect::<Vec<_>>();
-        if l.is_empty() {
-            Value::Null
-        } else {
-            json!(l)
-        }
+        if l.is_empty() { Value::Null } else { json!(l) }
     };
     let averia = o("averia", &antes["averia"]);
     let ficha = json!({"averia":linea(&o_vacio(&averia), "el nombre de la avería", 60, true)?,
@@ -331,7 +333,13 @@ fn cambiar(c: &mut Contexto<'_>) -> Res<Cambio> {
         "medias_fallan":cuales(&d["medias_fallan"], &leida.criterios, &quedan("medias_fallan"), false)?});
     c.bd.execute(
         "UPDATE practicas SET titulo=?, enunciado=?, criterios=?, cambiado=?, revisar=1 WHERE id=?",
-        params![leida.titulo, leida.enunciado, guardar(&leida.criterios), c.ahora, id],
+        params![
+            leida.titulo,
+            leida.enunciado,
+            guardar(&leida.criterios),
+            c.ahora,
+            id
+        ],
     )?;
     c.bd.execute(
         "UPDATE laboratorio SET ficha=?, escritorio=?, tocado=CASE WHEN escritorio=?2 THEN tocado END WHERE practica=?",
@@ -360,10 +368,10 @@ fn resumen(c: &Contexto<'_>, b: &Value, x: &Value) -> Result<Value, Error> {
     let (v, vigente) = vigente(c, b, &criterios)?;
     let id = t(x, "id");
     let lista_o_en_marcha = match x["plantilla"].as_str() {
-        Some(p) => c
-            .bd
-            .prepare("SELECT 1 FROM plantillas WHERE id=?")?
-            .exists([p])?,
+        Some(p) => {
+            c.bd.prepare("SELECT 1 FROM plantillas WHERE id=?")?
+                .exists([p])?
+        }
         None => false,
     };
     Ok(
@@ -389,11 +397,7 @@ fn lista(c: &mut Contexto<'_>) -> Res<Cambio> {
         )?;
         l.push(resumen(c, &b.unwrap_or_default(), &x)?);
     }
-    Ok(Cambio::json(
-        StatusCode::OK,
-        json!({"borradores":l}),
-        None,
-    ))
+    Ok(Cambio::json(StatusCode::OK, json!({"borradores":l}), None))
 }
 
 fn ver(c: &mut Contexto<'_>) -> Res<Cambio> {
@@ -481,7 +485,8 @@ fn validar(c: &mut Contexto<'_>) -> Res<Cambio> {
     let (fallan, medias) = (ids("fallan"), ids("medias_fallan"));
     if fallan.is_empty() || medias.is_empty() {
         return conflicto(
-            "Los criterios han cambiado: di otra vez cuáles tienen que fallar en cada pasada.".into(),
+            "Los criterios han cambiado: di otra vez cuáles tienen que fallar en cada pasada."
+                .into(),
         );
     }
     let nota = format!(
@@ -561,7 +566,10 @@ impl PortalSolo {
                 Ok((0, _)) => Ok(()),
                 Ok((codigo, b)) => {
                     let dice = String::from_utf8_lossy(&b[..b.len().min(400)]).into_owned();
-                    Err(format!("{de} ha salido con el código {codigo}. {}", dice.trim()))
+                    Err(format!(
+                        "{de} ha salido con el código {codigo}. {}",
+                        dice.trim()
+                    ))
                 }
                 Err(_) => Err(format!("{de} ha tardado más de {TIEMPO} segundos.")),
             }
@@ -601,12 +609,12 @@ fn aprobar(c: &mut Contexto<'_>) -> Res<Cambio> {
     }
     let (v, vale) = vigente(c, &b, &criterios)?;
     if !vale {
-        return conflicto(
-            "No hay una validación de lo que hay ahora. Vuelve a validarlo.".into(),
-        );
+        return conflicto("No hay una validación de lo que hay ahora. Vuelve a validarlo.".into());
     }
     if v["bien"] != true {
-        return conflicto("La validación no ha salido bien: corrígelo y vuelve a validarlo.".into());
+        return conflicto(
+            "La validación no ha salido bien: corrígelo y vuelve a validarlo.".into(),
+        );
     }
     let escritorio = t(&b, "escritorio");
     apto(c, escritorio)?;
@@ -635,4 +643,3 @@ fn aprobar(c: &mut Contexto<'_>) -> Res<Cambio> {
         "Aprueba la práctica «{titulo}» que preparó su asistente y guarda su plantilla"
     ))
 }
-
