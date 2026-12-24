@@ -78,9 +78,9 @@ async def vuelta(pw, ancho):
             c, p = await pagina("alumno", url)
             await p.goto(url + "/")
             await p.get_by_text("Ya lo has prorrogado 1 vez, que es lo que se puede.").wait_for(timeout=20000)
-            assert not await boton.count()
+            assert not await p.get_by_role("button", name="Seguir 30 minutos más").count()
             await foto(p, "gastada")
-            await p.goto(url + "/consola.html?id=e")
+            await p.goto(url + "/consola?id=e")
             banda = p.locator(".banda-apaga")
             await banda.get_by_text("Ya lo has prorrogado").wait_for(timeout=20000)
             await banda.get_by_role("button", name="Entendido").wait_for()
@@ -90,11 +90,12 @@ async def vuelta(pw, ancho):
 
         async with rust(datos) as url:
             c, p = await pagina("alumno", url)
-            await p.goto(url + "/consola.html?id=e")
+            await p.goto(url + "/consola?id=e")
             banda = p.locator(".banda-apaga")
             await banda.get_by_role("button", name="Seguir 30 minutos más").wait_for(timeout=20000)
             await foto(p, "consola-boton")
-            await banda.get_by_role("button", name="Seguir 30 minutos más").click()
+            # Con el motor de mentira el aviso de «sin pantalla» lo tapa en parte.
+            await banda.get_by_role("button", name="Seguir 30 minutos más").dispatch_event("click")
             await banda.wait_for(state="hidden", timeout=20000)
             await c.close()
         await navegador.close()

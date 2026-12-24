@@ -111,7 +111,7 @@ try:
     a.db.close()
     arrancar()
     d = api("despliegues", {"nombre": "Redes", "para": [{"con": "grupo", "valor": "general/A"}],
-                            "piezas": [{"plantilla": "debian13xfce", "ram": 768, "cpu": 1, "red": "aislada"}]})["id"]
+                            "piezas": [{"plantilla": "debian13xfce", "ram": 1024, "cpu": 1, "red": "aislada"}]})["id"]
     i = filas("SELECT id FROM escritorios")[0][0]
     hasta(lambda: estado(i) == "apagado", 180, "no se crea")
     api(f"despliegues/{d}/encender", {})
