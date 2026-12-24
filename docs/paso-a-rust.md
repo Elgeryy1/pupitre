@@ -1,6 +1,6 @@
 # Pasar Pupitre a Rust
 
-**¿Puede un centro pasar ya a Rust? No.** A 23 de diciembre de 2026, sigue con la versión de Python. El portal en Rust no se ha probado con libvirt real ni con un sistema invitado, le faltan funciones y se niega a abrir los datos de un centro. No lo fuerces.
+**¿Puede un centro pasar ya a Rust? No.** A 24 de diciembre de 2026, sigue con la versión de Python. El servidor está casi todo escrito en Rust, pero solo una parte se ha probado con máquinas de verdad, no tiene instalador y se niega a abrir los datos de un centro. No lo fuerces.
 
 - [Qué falta](#qué-falta-para-poder-pasar)
 - [Qué cambia para el centro](#qué-cambia-para-el-centro)
@@ -23,29 +23,15 @@ El detalle técnico está en [rust/ESTADO.md](../rust/ESTADO.md). El programa ti
 | Solo escucha en el propio servidor (`127.0.0.1` o `::1`). Con la dirección del centro en `VDI_ESCUCHA`, no arranca. | Permitir la dirección del centro cuando las pruebas reales estén pasadas. |
 | Solo abre bases con una marca de pruebas. **Nunca pongas esa marca en datos reales.** | Quitar ese requisito en una versión preparada para centros. |
 | Si no se indica `PUPITRE_LIBVIRT`, usa un motor simulado y no avisa. Con datos reales, apuntaría escritorios iniciados, parados o borrados sin tocar las máquinas. | Que no pueda arrancar así con datos de un centro. |
-| No hay instalador ni servicio. `instalar.sh` y `actualizar.sh` solo conocen la versión de Python. | Un paquete, un servicio y una actualización que sepa volver atrás. Rust tampoco escribe todavía `.estado.json`, el archivo que `actualizar.sh` consulta para dar por buena una versión. |
-| No lee `VDI_PROXY`. Detrás de un proxy, todo el centro parecería entrar desde la misma dirección. | Traducirlo, o dejar claro que no se admite un proxy. |
+| No hay instalador ni servicio. `instalar.sh`, `actualizar.sh` y `vdi-portal.service` arrancan Python. | Un paquete y un servicio. El actualizador ya está escrito en Rust, pero no se usa ni se ha probado en un servidor. |
 
 ### Las funciones que faltan
 
-**Sin traducir.** Rust reconoce 275 de las 346 rutas del portal. Las otras 71 contestan que la función no está disponible:
+Rust reconoce las 346 rutas del portal. Que una ruta se reconozca no significa que haga todo lo que hace en Python: los fallos encontrados el 24 de diciembre estaban en funciones ya escritas y solo se vieron con máquinas de verdad.
 
-- Prácticas: 30 rutas, todas.
-- Moodle: 27 rutas, todas. Tampoco se puede entrar desde Moodle.
-- Exámenes: 14 rutas, todas, con su grabación.
+**Probado con KVM real:** caída y vuelta de un servidor, base del motor, entregas, prácticas, examen con corte de red, grabación, y repartir y restaurar una clase. El resultado está en [rust/ESTADO.md](../rust/ESTADO.md).
 
-Que una ruta se reconozca no significa que haga todo lo que hace en Python.
-
-**Sin conectar con las máquinas.** Con libvirt, Rust ya tiene conectado crear, iniciar, parar, reiniciar, restaurar y borrar escritorios, la papelera, los temporales y los puntos de recuperación. Solo se ha probado con el controlador de pruebas de libvirt, que no crea máquinas y no sabe copiar discos. Falta conectar:
-
-- Abrir la pantalla en el navegador, el sonido, SPICE, el Escritorio remoto, SSH y las webs.
-- Las miniaturas y el aula en vivo.
-- Las tareas, las órdenes del asistente y la preparación de Windows, que hablan con el sistema de dentro.
-- **Las copias de seguridad.** Con libvirt fallan enteras.
-- Guardar y publicar plantillas, subir o descargar medios, y ampliar o liberar discos.
-- La comprobación diaria, los avisos automáticos por correo y volver a iniciar un servidor que se cae.
-
-**Ojo con las plantillas.** Con libvirt, publicar una versión nueva se rechaza antes de tocar el escritorio, porque la copia no está conectada. Al guardar una plantilla por primera vez, Rust todavía no borra la identidad del original, y cada copia saldría con ella. Hay que corregirlo antes de probarlo con un escritorio que importe.
+**Sin probar con KVM real:** todo lo demás de [esta lista](#pruebas-reales-pendientes). Lo más delicado: copias de seguridad, consolas, SSH y Escritorio remoto, redes de prácticas, Windows, Moodle y muchos escritorios a la vez.
 
 ## Qué cambia para el centro
 
@@ -185,7 +171,7 @@ El caso A es lo que se espera por cómo están hechos los dos programas. **Falta
 
 ## Pruebas reales pendientes
 
-**Todas están pendientes para Rust.** Que pasen con Python no cuenta: sin `VDI_PRUEBA_PORTAL`, estas órdenes arrancan el portal de Python o usan directamente su motor. Antes hay que:
+**Casi todas están pendientes para Rust.** Hechas el 24 de diciembre: `real_caida.py`, `real_base_motor.py`, `real_entregas.py`, `real_practicas.py`, `real_examen.py`, `real_examen_video.py` y `real_reparto.py`. Que pasen con Python no cuenta: sin `VDI_PRUEBA_PORTAL`, estas órdenes arrancan el portal de Python o usan directamente su motor. Antes hay que:
 
 1. Hecho: con `VDI_PRUEBA_PORTAL=$PWD/rust/target/debug/pupitre`, `instancia.sh` y las pruebas que arrancan su propio portal usan el de Rust con libvirt ([lanzador](../pruebas/portal.sh)). Falta `real_actualizar.py`.
 2. Hecho: ese programa, que tiene que ser de depuración, no guarda la base en exclusiva. Así las pruebas pueden leer `portal.db` y `PAPELERA=no` escribir en ella.
