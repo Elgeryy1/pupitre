@@ -182,7 +182,7 @@ async def recorrido(pide, ver, plan, que, aplica, equipos, esperar, cambia):
     # Mientras algo se está haciendo, no se aplica otra cosa encima
     await pide("alumno", "POST", f"escritorios/{nueva}/apagar", {})
     await esperar(nueva, "apagado")
-    await cambia(("UPDATE escritorios SET estado='apagando' WHERE id=?", nueva))
+    await cambia(("UPDATE escritorios SET estado='restaurando' WHERE id=?", nueva))
     r = await aplica(maquina(memoria="2 GB"), archivo, cod=409, confirmo=True, espera=False)
     assert "Espera" in r["error"], r
     await cambia(("UPDATE escritorios SET estado='apagado' WHERE id=?", nueva))
