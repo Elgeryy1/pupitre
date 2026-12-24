@@ -123,7 +123,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ **Nube de clase:** pedir máquinas con código
 - ⬜ **La factura:** cuánto habría costado y gastado cada máquina
 - ⬜ **Hora punta:** visitas falsas para ver qué aguanta una web
-- ⬜ **Maleta forense:** investigar un incidente fabricado
+- ⬜ **Maleta forense:** investigar un incidente fabricado (hecha en la rama `g/maleta-forense`, sin unir)
 - ⬜ **Captura para Wireshark** de una red de prácticas
 - ⬜ **Práctica guiada de VLAN**
 - ⬜ **Carrera en directo:** cuánta gente lleva cada punto, sin nombres

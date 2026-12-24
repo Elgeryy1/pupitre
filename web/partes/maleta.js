@@ -32,6 +32,7 @@ const sello = (s) => { const [c, t] = CUSTODIA[s.ahora] || ["duda", "Sin comprob
 
 function pregunta(x, p) {
   const id = `mf-${x.id}-${p.id}`, cerrada = p.bien === true || p.quedan <= 0 || !!x.solucion;
+  if (cerrada) borradores.delete(id);
   const entrada = escribe(id, h("input", { id, maxlength: 80, placeholder: p.ayuda, autocomplete: "off", autocapitalize: "none", spellcheck: "false", disabled: cerrada }), p.respuesta || "");
   const enviar = async (ev) => {
     ev.preventDefault();
