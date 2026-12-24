@@ -7,7 +7,7 @@ export const senal = (pasa, dice) => { const [t, c, etiqueta] = SENAL[pasa ?? nu
 
 export function practicaAlumno(x, comprobar) {
   const p = x.publicado, listo = x.escritorio_estado === "listo";
-  return h("article", { class: "caja practica" }, h("div", { class: "entre" }, h("div", {}, h("h3", {}, x.titulo), x.de && h("span", { class: "tenue" }, x.de)), p && h("span", { class: "notaza" }, h("small", {}, "Nota"), num(p.nota))),
+  return h("article", { class: "caja practica", "data-id": x.id }, h("div", { class: "entre" }, h("div", {}, h("h3", {}, x.titulo), x.de && h("span", { class: "tenue" }, x.de)), p && h("span", { class: "notaza" }, h("small", {}, "Nota"), num(p.nota))),
     p && h("div", { class: "nota guia" }, p.comentario ? h("p", { class: "escrito" }, p.comentario) : h("p", {}, "Tu docente ya la ha corregido."),
       p.criterios.length > 0 && h("details", { "data-k": "np" + x.id }, h("summary", {}, "Ver criterio a criterio"), h("ul", { class: "criterios" }, p.criterios.map((c) => h("li", {}, senal(c.pasa), h("span", { class: "hueco" }, c.texto), h("span", { class: "tenue" }, puntos(c.puntos)))),
         p.otros && h("li", {}, senal(p.otros.puntos === p.otros.maximo), h("span", { class: "hueco" }, "Otras comprobaciones"), h("span", { class: "tenue" }, `${num(p.otros.puntos)} de ${num(p.otros.maximo)}`))))),

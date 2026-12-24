@@ -41,8 +41,8 @@ function columna(d, h0, h1) {
   const a = d.getTime() / 1000, suyas = lista.reservas.filter((x) => x.fin > a && x.inicio < a + 86400), alto = (h1 - h0) * ALTO;
   const y = (t) => Math.min(alto, Math.max(0, (en(t).getHours() + en(t).getMinutes() / 60 - h0) * ALTO)), fin = (t) => t >= mas(d, 1).getTime() / 1000 ? alto : y(t);
   const capa = h("div", { class: "cal-dia" + (+d === +hoy() ? " hoy" : ""), onclick: (ev) => {
-    if (ev.target !== capa && !ev.target.classList.contains("cal-lleno")) return;
-    const m = Math.floor((ev.clientY - capa.getBoundingClientRect().top) / ALTO * 2) * 30 + h0 * 60, x = new Date(d); x.setMinutes(m);
+    if (ev.target !== ev.currentTarget && !ev.target.classList.contains("cal-lleno")) return;
+    const m = Math.floor((ev.clientY - ev.currentTarget.getBoundingClientRect().top) / ALTO * 2) * 30 + h0 * 60, x = new Date(d); x.setMinutes(m);
     if (x > new Date(Date.now() - 1800000)) reservar({ inicio: x });
   } });
   poner(capa, { height: alto + "px" });

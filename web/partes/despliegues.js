@@ -65,7 +65,7 @@ export function nuevo() {
 const visibilidad = (d) => d.borrando ? h("span", { class: "chapa paso" }, "Eliminando") : d.visible ? h("span", { class: "chapa listo" }, "Visible") : h("span", { class: "chapa" }, "Oculto");
 function tarjeta(d) {
   const es = de(d), f = faltan(d), vivos = es.filter((e) => VIVO.includes(e.estado)).length;
-  return h("article", { class: "tarjeta franja c" + colorDe(d.id) }, h("div", { class: "visor bajo" }, portada(d.id, colorDe(d.id)), h("div", { class: "velo" }), h("a", { class: "toca", href: "#despliegues/" + d.id, "aria-label": "Abrir " + d.nombre }), h("span", { class: "pestana" }, icono("despliegues")),
+  return h("article", { class: "tarjeta franja c" + colorDe(d.id), "data-id": d.id }, h("div", { class: "visor bajo" }, portada(d.id, colorDe(d.id)), h("div", { class: "velo" }), h("a", { class: "toca", href: "#despliegues/" + d.id, "aria-label": "Abrir " + d.nombre }), h("span", { class: "pestana" }, icono("despliegues")),
     h("div", { class: "rotulo" }, h("h3", {}, d.nombre), h("span", {}, `${cuantos(d.gente.length, "persona", "personas")} · ${d.piezas.map((z) => z.nombre).join(", ")}`))),
   h("div", { class: "esquina" }, f > 0 && h("span", { class: "chapa paso" }, f === 1 ? "Falta 1" : `Faltan ${f}`), sinDocente(d), visibilidad(d)),
   h("div", { class: "mando" }, h("span", { class: "tenue" }, `${vivos} de ${es.length} en marcha${d.dueno === yo.id ? "" : ` · de ${d.dueno_nombre || "nadie"}`}`), h("a", { class: "boton suave", href: "#despliegues/" + d.id }, "Gestionar")));

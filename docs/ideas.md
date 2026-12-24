@@ -160,7 +160,7 @@ Solo propone: decide siempre una persona.
 - ⬜ «Iniciar y abrir» en un solo clic
 - ⬜ Calidad de imagen automática y aviso de si falla la red o el escritorio
 - ⬜ Botón «¿por qué no me va?», que prueba la conexión
-- ⬜ Actualizar solo lo que cambia en la pantalla, sin cerrar menús
+- ⬜ Actualizar solo lo que cambia en la pantalla, sin cerrar menús (hecho en la rama `g/refresco-fino`, sin unir)
 - ⬜ Buscador, filtros y pasar de pantalla con las flechas en el aula
 - ⬜ Deshacer en vez de preguntar
 - ⬜ No perder lo escrito en ningún formulario

@@ -32,7 +32,8 @@ function grafica(titulo, clave, unidad, tope, limite) {
   g.addEventListener("pointerleave", reposo); g.addEventListener("blur", reposo);
   g.addEventListener("keydown", (ev) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[ev.key]; if (!d || !puntos.length) return; ev.preventDefault(); en = Math.max(0, Math.min(puntos.length - 1, (en < 0 ? puntos.length : en) + d)); marcar(puntos[en]); });
   reposo();
-  return h("figure", { class: "caja" }, h("figcaption", {}, h("h3", {}, titulo), dice), puntos.length ? g : h("p", { class: "tenue" }, "Los datos empiezan a verse a los pocos minutos."));
+  // Con sus propios manejadores: se cambia entera, y solo con datos nuevos.
+  return h("figure", { class: "caja", "data-id": clave, "data-entero": JSON.stringify([ultimo?.t, max, limite, puntos.map((p) => p[clave])]) }, h("figcaption", {}, h("h3", {}, titulo), dice), puntos.length ? g : h("p", { class: "tenue" }, "Los datos empiezan a verse a los pocos minutos."));
 }
 const tablaHistoria = () => { const d = dialogo("Últimas 24 horas", h("div", { class: "alto" }, cuadro(["Hora", "Procesador", "Memoria", "Escritorios", "Temperatura"], x.historia.filter((_, i) => i % 6 === 0).reverse().map((p) => [hora(p.t), num(p.cpu) + " %", num(p.ram) + " %", String(p.encendidos), p.temp ? num(p.temp) + " °C" : "–"]))), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar"))); };
 const dato = (titulo, valor, detalle, parte) => h("div", { class: "caja dato-s" }, h("span", { class: "tenue" }, titulo), h("strong", {}, valor), parte != null && h("progress", { max: 100, value: parte, "aria-label": titulo }), h("span", { class: "tenue" }, detalle));

@@ -154,7 +154,7 @@ function verCuentas() {
     gestor && boton("mas", "Nueva cuenta", null, nueva)),
   elegidas.size > 0 && barraBloque(),
   l.length ? h("div", { class: "tabla personas" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", { class: "marca-fila" }, todasCaja), ["Nombre", "Grupo", "Tipo", "Escritorios", "Último acceso", ""].map((t) => h("th", {}, t)))),
-    h("tbody", {}, l.slice(0, ver).map((p) => h("tr", { class: p.activa ? null : "apagada" },
+    h("tbody", {}, l.slice(0, ver).map((p) => h("tr", { class: p.activa ? null : "apagada", "data-id": p.id },
       h("td", { class: "marca-fila" }, p.mando && !p.baja && h("input", { type: "checkbox", "aria-label": `Elegir a ${p.nombre}`, "data-k": "e" + p.id, checked: elegidas.has(p.id), onchange: (ev) => { ev.target.checked ? elegidas.add(p.id) : elegidas.delete(p.id); pintar(true); } })),
       h("td", {}, h("div", { class: "fila" }, h("span", { class: "avatar" + (p.sesiones ? " dentro" : ""), title: p.sesiones ? "Tiene la sesión abierta" : null }, iniciales(p.nombre)), h("div", {}, h("strong", {}, p.nombre), h("div", { class: "tenue" }, p.usuario)))),
       h("td", {}, p.grupo || (p.rol === "docente" && p.docencia.length ? h("span", { class: "tenue" }, "Lleva " + p.docencia.join(", ")) : "–"), p.secundarios.length > 0 && h("div", { class: "tenue" }, "y " + p.secundarios.join(", ")), varias() && h("div", { class: "tenue" }, nombreCategoria(p.categoria))),
@@ -362,11 +362,11 @@ function grafica(dias) {
   l.forEach((b, i) => {
     const x = izq + i * ancho + (ancho - bar) / 2, alto = y(0) - y(b.x / 3600), r = Math.min(4, bar / 2, alto);
     const barra = s("path", { class: "barra-uso", d: alto > 0 ? `M${x} ${y(0)}v${-(alto - r)}q0 ${-r} ${r} ${-r}h${bar - 2 * r}q${r} 0 ${r} ${r}v${alto - r}z` : "" });
-    const encima = () => { dato.replaceChildren(h("strong", {}, b.x ? dura(b.x) : "Sin uso"), h("div", {}, nombre(b))); dato.hidden = false; const c = caja.getBoundingClientRect(), k = g.getBoundingClientRect().width / W; dato.style.left = Math.min(c.width - dato.offsetWidth, Math.max(0, (x + bar / 2) * k + 14 - dato.offsetWidth / 2)) + "px"; dato.style.top = Math.max(0, y(b.x / 3600) * k - dato.offsetHeight) + "px"; barra.classList.add("elegida"); };
+    const encima = () => { dato.replaceChildren(h("strong", {}, b.x ? dura(b.x) : "Sin uso"), h("div", {}, nombre(b))); dato.hidden = false; const c = g.closest(".grafica-caja").getBoundingClientRect(), k = g.getBoundingClientRect().width / W; dato.style.left = Math.min(c.width - dato.offsetWidth, Math.max(0, (x + bar / 2) * k + 14 - dato.offsetWidth / 2)) + "px"; dato.style.top = Math.max(0, y(b.x / 3600) * k - dato.offsetHeight) + "px"; barra.classList.add("elegida"); };
     g.append(barra, s("rect", { x: izq + i * ancho, y: 0, width: ancho, height: H - pie, fill: "transparent", onpointerenter: encima, onpointerleave: () => { dato.hidden = true; barra.classList.remove("elegida"); } }));
     if (i % cada === 0) g.append(s("text", { x: Math.min(x + bar / 2, W - 24), y: H - 6, "text-anchor": "middle" }, corto(b.de)));
   });
-  const caja = h("div", { class: "caja grafica-caja" }, h("h3", {}, `Horas de uso por ${l.length < dias.length ? "semana" : "día"}`), h("div", { class: "lamina" }, g, dato), h("details", { "data-k": "verdias" }, h("summary", { class: "enlace" }, "Ver los datos"), cuadro(["Fecha", "Tiempo"], l.map((b) => [nombre(b), b.x ? dura(b.x) : "–"]))));
+  const caja = h("div", { class: "caja grafica-caja" }, h("h3", {}, `Horas de uso por ${l.length < dias.length ? "semana" : "día"}`), h("div", { class: "lamina", "data-entero": JSON.stringify([W, l]) }, g, dato), h("details", { "data-k": "verdias" }, h("summary", { class: "enlace" }, "Ver los datos"), cuadro(["Fecha", "Tiempo"], l.map((b) => [nombre(b), b.x ? dura(b.x) : "–"]))));
   return caja;
 }
 function verUso() {
