@@ -76,7 +76,7 @@ export function traerCentro() {
     cuerpo.replaceChildren(
       h("p", { class: "tenue" }, "Copia en el servidor la carpeta sacada del otro portal, con «mudanza.json» y los discos, aquí:"),
       h("p", {}, h("code", {}, r.carpeta)),
-      !r.archivo && h("p", { class: "nota" }, "Todavía no está «mudanza.json»."),
+      r.archivo ? "" : h("p", { class: "nota" }, "Todavía no está «mudanza.json»."),
       h("p", { class: "nota guia" }, "No vienen las contraseñas ni los escritorios del alumnado. Las plantillas sí, y los despliegues llegan sin repartir."),
       acceso || "",
       h("div", { class: "fila" }, ensayar, boton("Mirar otra vez", () => estado()), r.traido > 0 && boton("Deshacer lo traído", () => deshacer(), "peligro")),
@@ -92,7 +92,7 @@ export function traerCentro() {
       () => intentar(async () => { await api("mudanza-centro/traer", "POST", { ...pedido(), huella: e.huella }); await estado(); }, ev.currentTarget)), "", { "data-traer": true, disabled: !(s.nuevo + s.emparejado) });
     en.replaceChildren(
       h("h3", {}, "Ensayo: todavía no se ha tocado nada"),
-      h("p", {}, `${n(s.nuevo)} nuevas, ${n(s.ya)} ya están, ${n(s.emparejado)} emparejadas, ${n(s.conflicto)} chocan, ${n(s.no)} no vienen y ${n(s.revisar)} hay que revisar. Discos: ${gigas(e.bytes)}; libre: ${gigas(e.libre)}.`),
+      h("p", {}, `Nuevas: ${n(s.nuevo)} · ya están: ${n(s.ya)} · emparejadas: ${n(s.emparejado)} · chocan: ${n(s.conflicto)} · no vienen: ${n(s.no)} · por revisar: ${n(s.revisar)}. Discos: ${gigas(e.bytes)}; libre: ${gigas(e.libre)}.`),
       h("p", { class: "tenue" }, "Para traer solo una parte, elige grupos o docentes y ensaya otra vez."),
       casillas("Grupos", e.grupos, elegido.grupos) || "", casillas("Docentes", e.docentes, elegido.docentes) || "",
       ...lineas(e.lineas, true),
@@ -118,7 +118,7 @@ export function traerCentro() {
     cuerpo.replaceChildren(
       h("h3", {}, `${ESTADOS[o.estado] || o.estado}: ${n(o.hecho)} de ${n(o.total)}`),
       o.aviso && h("p", { class: "nota mal", role: "alert" }, o.aviso) || "",
-      h("p", {}, `${n(s.nuevo)} traídas, ${n(s.emparejado)} emparejadas, ${n(s.ya)} ya estaban, ${n(s.conflicto)} chocaban, ${n(s.no)} no han venido y ${n(s.revisar)} hay que revisar.`),
+      h("p", {}, `Traídas: ${n(s.nuevo)} · emparejadas: ${n(s.emparejado)} · ya estaban: ${n(s.ya)} · chocaban: ${n(s.conflicto)} · no han venido: ${n(s.no)} · por revisar: ${n(s.revisar)}.`),
       !sigue ? h("div", { class: "nota guia" }, h("p", {}, "Las cuentas sin enlazar no tienen contraseña: elígelas en «Personas» y pulsa «Contraseñas nuevas». No se ha mandado ningún correo."),
         h("p", {}, "Cuando lo hayas revisado, borra la carpeta del servidor: tiene datos personales. Pupitre no la borra."), h("p", {}, h("code", {}, r.carpeta))) : "",
       h("div", { class: "fila" },
