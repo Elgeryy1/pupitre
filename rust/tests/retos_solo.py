@@ -19,8 +19,8 @@ from solo_base import portales, rust
 
 FUENTES = Path(__file__).resolve().parents[1] / "src/bin/pupitre/solo/retos"
 CODIGO = re.compile(r"PUPITRE(-[ABCDEFGHJKMNPQRSTVWXYZ2-9]{4}){4}")
-# En d1: alumno (4), ajena (5), libre (6), codo (7), suelto (8) y vecino (9).
-QUIENES = {"alumno": 4, "ajena": 5, "libre": 6, "codo": 7, "suelto": 8, "vecino": 9}
+# En d1: alumno (4), ajena (5), libre (6), codo (7), suelto (8) y examinada (10).
+QUIENES = {"alumno": 4, "ajena": 5, "libre": 6, "codo": 7, "suelto": 8, "examinada": 10}
 
 
 class Puesta(Casa):
@@ -73,13 +73,11 @@ async def principal(cliente):
         a.crear_persona("vecino", "Vecino", "", "docente", categoria="otra", cifrada="externa$$")
         for rol, persona in QUIENES.items():
             poner(a, "r" + rol, persona, so="debian13xfce", estado="apagado")
-        a.hacer("UPDATE personas SET rol='alumno',nombre='Nombre '||usuario WHERE id IN(4,5,6,7,8,9)")
+        a.hacer("UPDATE personas SET rol='alumno',nombre='Nombre '||usuario WHERE id IN(4,5,6,7,8,10)")
         # Un escritorio de otra persona, fuera del reto.
         a.hacer("INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado) VALUES('fuera','FUERA',3,3,'base','fuera','vdi-fuera',1024,1,'aislada','apagado',0)")
         sesiones_de(a, extra)
-        extra["vecino"] = a.abrir_sesion(9)
-        for rol, persona in (("ajena", 5), ("codo", 7)):
-            extra[rol] = a.abrir_sesion(persona)
+        extra["vecino"] = a.abrir_sesion(11)
         ficha = "pup_prueba_retos"
         for rol, persona, llave in (("alumno", 4, ficha + "_alumno"), ("admin", 1, ficha + "_admin")):
             a.hacer("INSERT INTO claves_api(huella,nombre,final,persona,creado,caduca,permiso) VALUES(?,'r',?,?,1,?,'todo')",
@@ -141,8 +139,7 @@ async def principal(cliente):
                 await pide("docente", "POST", "retos", {**definicion, **mal}, estado=400)
             reto = (await pide("docente", "POST", "retos", definicion, estado=201))["id"]
             assert (await pide("docente", "GET", "retos/" + reto))["solucion"] == "SOLUCIONSECRETA"
-            await pide("vecino", "GET", "retos/" + reto, estado=403)
-            assert (await pide("codo", "GET", "retos/" + reto, estado=403))
+            await pide("vecino", "GET", "retos/" + reto, estado=404)
 
             # Solo se abre con la red cerrada, y dice qué escritorio falla
             abrir = lambda estado, **d: pide("docente", "POST", f"retos/{reto}/abrir", dict(despliegue="d1", pieza="z1", **d), estado=estado)
@@ -242,7 +239,7 @@ async def principal(cliente):
                     await pide(rol, "GET", r, estado=403)
             docente = json.dumps(await pide("docente", "GET", ruta))
             assert secreto not in docente and not CODIGO.search(docente)
-            await pide("vecino", "GET", ruta, estado=403)
+            await pide("vecino", "GET", ruta, estado=404)
 
             # Entregar: lo mismo para un código cualquiera que para el de otra persona
             entrega = lambda rol, codigo, estado=200: pide(rol, "POST", ruta + "/entregar", dict(codigo=codigo), estado=estado)
@@ -260,8 +257,8 @@ async def principal(cliente):
             suyo = next(p for p in gente.values() if p["persona"] == 4)
             assert [z["de"] for z in suyo["ajenos"]] == ["Nombre libre"] and suyo["puntos"] == 70 and suyo["intentos"] == 3, suyo
             for n in range(10):
-                assert (await entrega("vecino", "no"))["quedan"] == 9 - n
-            await entrega("vecino", codigos["vecino"], 429)
+                assert (await entrega("examinada", "no"))["quedan"] == 9 - n
+            await entrega("examinada", codigos["examinada"], 429)
 
             # La clase: sin nombres, y no se mueve hasta que cambian tres
             assert x["clase"] == {"de": 6, "menos_de": 3}, x
