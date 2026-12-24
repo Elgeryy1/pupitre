@@ -315,8 +315,9 @@ impl Almacenes {
         let mut m = coger(&self.memoria);
         let hay: BTreeSet<_> = fichas.iter().map(|x| x.0.clone()).collect();
         let antes = m.discos.len();
+        // Lo que se está creando aún no sale en la lista y su apunte no se puede perder.
         m.discos
-            .retain(|n, a| a.almacen != almacen || hay.contains(n));
+            .retain(|n, a| a.almacen != almacen || hay.contains(n) || a.ficha.is_empty());
         let mut cambia = antes != m.discos.len();
         for (nombre, ficha, huella) in fichas {
             let creado = m.discos.get(&nombre).is_some_and(|a| a.creado);
