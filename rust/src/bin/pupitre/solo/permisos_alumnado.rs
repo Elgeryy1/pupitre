@@ -27,14 +27,20 @@ pub(super) fn deja_enlazar(bd: &Connection, escritorio: &str, persona: i64) -> R
     Ok(de_alumno(bd, escritorio, persona)?.is_some_and(|x| x.1))
 }
 
-/// Un enlace que creó el propio alumno y que su docente ya no permite.
+/// Un enlace que creó el propio alumno y que su docente ha dicho que no. Sin decisión, vale lo que había.
 pub(super) fn anulado(
     bd: &Connection,
     escritorio: &str,
     dueno: i64,
     quien: Option<i64>,
 ) -> Result<bool, Error> {
-    Ok(quien == Some(dueno) && de_alumno(bd, escritorio, dueno)?.is_some_and(|x| !x.1))
+    Ok(quien == Some(dueno)
+        && bd
+            .prepare(
+                "SELECT 1 FROM escritorios e JOIN despliegue_permisos x ON x.despliegue=e.despliegue
+                JOIN personas p ON p.id=e.dueno WHERE e.id=? AND e.dueno=? AND p.rol='alumno' AND x.enlaces=0",
+            )?
+            .exists(params![escritorio, dueno])?)
 }
 
 /// Guarda lo que venga en «puntos» y «enlaces»; lo que no venga se queda como está.
