@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 mod comprobaciones;
 mod fondo;
 mod guiones;
+mod maleta;
 mod repartos;
 pub(super) use fondo::{Memoria, Turnos, despachar, retomar};
 
@@ -22,7 +23,10 @@ const EN_MARCHA: &str = "('encender','encendiendo','espera','corrigiendo')";
 
 /// Lo que también se puede pedir con una clave de API, y después puede haber algo que corregir.
 pub(super) fn es_ruta(camino: &[&str]) -> bool {
-    matches!(camino, ["practicas" | "repartos" | "propuestas", ..])
+    matches!(
+        camino,
+        ["practicas" | "repartos" | "propuestas" | "maletas", ..]
+    )
 }
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
@@ -34,6 +38,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     let (pone, quita) = (*m == Method::POST, *m == Method::DELETE);
     let d = |f| Some(Ruta::nueva(Rol::Docente, f));
     match camino {
+        ["maletas", ..] => maleta::ruta(m, camino),
         ["practicas"] if lee => d(|c| resolver(lista(c))),
         ["practicas"] if pone => d(|c| resolver(nueva(c))),
         ["practicas", "tipos"] if lee => d(|_| {

@@ -36,9 +36,9 @@ pub(super) struct Maquina {
     uuid: String,
     pub estado: String,
     aviso: String,
-    windows: bool,
+    pub windows: bool,
     preparado: bool,
-    generacion: i64,
+    pub generacion: i64,
     pub dueno: Option<i64>,
     despliegue: Option<String>,
     pieza: Option<String>,
@@ -61,6 +61,16 @@ impl Maquina {
             pieza: s(&e["pieza"]),
         }))
     }
+    /// El camino hasta su agente. Con el portal suelto.
+    pub(super) fn abrir<'a>(&self, p: &PortalSolo) -> Result<Invitado<'a>, Falla> {
+        static SIGUE: AtomicBool = AtomicBool::new(false);
+        let vivos = p.estado().and_then(|e| e.motor.en_marcha());
+        if !vivos.map_err(Falla::Interno)?.contains(&self.uuid) {
+            return Err(Falla::Mudo("El escritorio está parado."));
+        }
+        let canal = p.puente.agente(&self.uuid)?;
+        Ok(Invitado::nuevo(canal, self.windows, &SIGUE))
+    }
     /// Por qué no se puede comprobar ahora.
     fn motivo(&self) -> Option<&'static str> {
         if self.estado != "listo" {
@@ -80,6 +90,7 @@ enum Que {
     Propia,
     /// Si lo hemos encendido nosotros.
     Corregir(bool),
+    Maleta(Arc<maleta::Encargo>),
 }
 #[derive(Clone)]
 struct Trabajo {
@@ -98,6 +109,8 @@ pub(in super::super) struct Memoria {
     propias: HashSet<Clave>,
     veces: HashMap<Clave, Vec<Instant>>,
     pendientes: Vec<Arc<Trabajo>>,
+    /// Lo de la maleta que está en marcha: si es un montaje.
+    maletas: HashMap<Clave, bool>,
 }
 impl Memoria {
     /// Falso si ya se estaba probando.
@@ -141,18 +154,7 @@ impl Memoria {
         if self.comprobando(&clave) {
             return conflicto("Ya se está comprobando.".into());
         }
-        let veces = self.veces.entry(clave.clone()).or_default();
-        veces.retain(|v| v.elapsed().as_secs_f64() < MINUTO);
-        if veces.len() >= tope
-            && let Some(v) = veces.first()
-        {
-            let quedan = (MINUTO - v.elapsed().as_secs_f64()) as i64 + 1;
-            return Err(Fallo::Aviso(
-                StatusCode::TOO_MANY_REQUESTS,
-                format!("Espera {quedan} segundos antes de volver a comprobar."),
-            ));
-        }
-        veces.push(Instant::now());
+        self.frenar(clave.clone(), tope, "comprobar")?;
         self.propias.insert(clave.clone());
         self.pendientes.push(Arc::new(Trabajo {
             que: Que::Propia,
@@ -161,6 +163,35 @@ impl Memoria {
             criterios,
         }));
         Ok(())
+    }
+    /// Tope de veces por minuto.
+    pub(super) fn frenar(&mut self, clave: Clave, tope: usize, que: &str) -> Res<()> {
+        let veces = self.veces.entry(clave).or_default();
+        veces.retain(|v| v.elapsed().as_secs_f64() < MINUTO);
+        if veces.len() >= tope
+            && let Some(v) = veces.first()
+        {
+            let quedan = (MINUTO - v.elapsed().as_secs_f64()) as i64 + 1;
+            return Err(Fallo::Aviso(
+                StatusCode::TOO_MANY_REQUESTS,
+                format!("Espera {quedan} segundos antes de volver a {que}."),
+            ));
+        }
+        veces.push(Instant::now());
+        Ok(())
+    }
+    pub(super) fn maleta_en(&self, clave: &Clave) -> Option<bool> {
+        self.maletas.get(clave).copied()
+    }
+    pub(super) fn maleta(&mut self, clave: Clave, maquina: Maquina, encargo: maleta::Encargo) {
+        let montar = matches!(encargo, maleta::Encargo::Montar(_));
+        self.maletas.insert(clave.clone(), montar);
+        self.pendientes.push(Arc::new(Trabajo {
+            que: Que::Maleta(Arc::new(encargo)),
+            clave,
+            maquina,
+            criterios: vec![],
+        }));
     }
     /// Vuelve a contar lo que tarda en arrancar.
     pub(super) fn de_nuevo(&mut self, clave: &Clave) {
@@ -423,13 +454,14 @@ fn terminar(
             }
             soltar(c, k, *nuestro, &e.id)?;
         }
+        Que::Maleta(e) => maleta::terminar(c, k, &x.maquina, e, hecho)?,
     }
     Ok(())
 }
 
 impl Estado {
     /// Lo que hace el portal por su cuenta, en una transacción. Lo demás solo cambia si se confirma.
-    fn como_portal<T>(
+    pub(super) fn como_portal<T>(
         &mut self,
         f: impl FnOnce(&mut Contexto<'_>) -> Result<T, Error>,
     ) -> Result<T, Error> {
@@ -490,6 +522,9 @@ impl PortalSolo {
     fn repasar_practicas(&self) -> Result<Vec<Arc<Trabajo>>, Error> {
         let mut estado = self.estado()?;
         let paso = despachar(&mut estado);
+        if let Err(e) = maleta::despachar(&mut estado) {
+            eprintln!("No se han podido montar las maletas: {e}");
+        }
         let m = &mut estado.aula.practicas;
         m.veces.retain(|_, l| {
             l.last()
@@ -505,6 +540,9 @@ impl PortalSolo {
     async fn comprobar_practica(self: Arc<Self>, x: Arc<Trabajo>) {
         let turnos = match x.que {
             Que::Propia => &self.practicas.alumno,
+            Que::Maleta(ref e) if !matches!(**e, maleta::Encargo::Montar(_)) => {
+                &self.practicas.alumno
+            }
             _ => &self.practicas.docente,
         };
         let turno = turnos.clone().acquire_owned().await;
@@ -525,16 +563,10 @@ impl PortalSolo {
         if let Some(m) = x.maquina.motivo() {
             return Ok(Err(m.into()));
         }
-        let sigue = AtomicBool::new(false);
-        let abrir = || {
-            let vivos = self.estado().and_then(|e| e.motor.en_marcha());
-            let vivos = vivos.map_err(Falla::Interno)?;
-            if !vivos.contains(&x.maquina.uuid) {
-                return Err(Falla::Mudo("El escritorio está parado."));
-            }
-            let canal = self.puente.agente(&x.maquina.uuid)?;
-            Ok(Invitado::nuevo(canal, x.maquina.windows, &sigue))
-        };
+        if let Que::Maleta(e) = &x.que {
+            return Ok(Ok(vec![self.hacer_maleta(&x.maquina, e)]));
+        }
+        let abrir = || x.maquina.abrir(self);
         Ok(Ok(comprobaciones::ejecutar(abrir, &x.criterios)))
     }
 
@@ -543,6 +575,7 @@ impl PortalSolo {
             Que::Prueba(_) => "No se ha podido probar.",
             Que::Propia => "No se ha podido comprobar. Inténtalo de nuevo.",
             Que::Corregir(_) => "No se ha podido corregir. Inténtalo de nuevo.",
+            Que::Maleta(_) => "No se ha podido hacer. Inténtalo de nuevo.",
         };
         let r = r.unwrap_or_else(|e| {
             eprintln!("Ha fallado una comprobación: {e}");
@@ -555,6 +588,7 @@ impl PortalSolo {
             Que::Corregir(_) => m.curso.remove(&x.clave),
             Que::Propia => m.propias.remove(&x.clave),
             Que::Prueba(_) => false,
+            Que::Maleta(_) => m.maletas.remove(&x.clave).is_some(),
         };
         let r = r.as_ref().cloned().map_err(|m| m.as_str());
         estado.como_portal(|c| terminar(c, x, r)).or_else(|e| {

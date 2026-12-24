@@ -253,5 +253,10 @@
   {"metodo": "PUT", "ruta": "/api/windows/controladores", "rol": "admin", "que": "Sube el instalador de controladores (virtio-win-guest-tools.exe), si el servidor no tiene internet", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/windows/{id}", "rol": "alumno", "que": "En qué punto está la preparación de un Windows, para quien puede cambiarlo", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/windows/{id}/cd", "rol": "alumno", "que": "Conecta el CD de preparación a un Windows parado", "permiso": "todo"},
-  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"}
+  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"},
+  {"metodo": "GET", "ruta": "/api/maletas", "rol": "docente", "que": "Las maletas forenses que has repartido", "permiso": "lectura", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/maletas", "rol": "docente", "que": "Reparte una maleta forense: un incidente inventado, con datos distintos por persona", "permiso": "todo", "campos": {"caso": "cuenta, portada o borrado", "plantilla": "de Debian o Ubuntu", "para": "a quién, como al crear un despliegue", "despliegue": "o uno que ya hay"}, "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/maletas/casos", "rol": "docente", "que": "Los casos que vienen con Pupitre", "permiso": "lectura", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/maletas/mias", "rol": "alumno", "que": "Las maletas que tienes que investigar y cómo vas", "permiso": "lectura", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/maletas/{maleta}", "rol": "docente", "que": "Cómo va cada persona en una maleta, con sus soluciones", "permiso": "lectura", "solo_rust": true}
 ]

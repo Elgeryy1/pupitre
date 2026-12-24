@@ -13,11 +13,14 @@ impl Reparto {
     fn id(&self) -> &str {
         t(&self.x, "id")
     }
-    fn titulo(&self) -> &str {
+    pub(super) fn titulo(&self) -> &str {
         t(&self.x, "titulo")
     }
+    pub(super) fn fila(&self) -> &Value {
+        &self.x
+    }
     /// El despliegue y su nombre, para enseñarlos.
-    fn para(&self) -> Value {
+    pub(super) fn para(&self) -> Value {
         match &self.d {
             Some(d) => json!({"despliegue":d["id"],"para":d["nombre"]}),
             None => json!({"despliegue":null,"para":""}),
@@ -60,7 +63,7 @@ fn destinos(bd: &Connection, x: &Value) -> Result<Vec<Value>, Error> {
 }
 
 /// Todo el mundo: con escritorio, sin él todavía, o con resultados de uno que ya no está.
-fn personas(bd: &Connection, x: &Value) -> Result<Vec<Value>, Error> {
+pub(super) fn personas(bd: &Connection, x: &Value) -> Result<Vec<Value>, Error> {
     let nadie = |id: &Value, nombre: &Value, f: &Value| {
         json!({"persona":id,"nombre":nombre,"usuario":f["usuario"],"grupo":f["grupo"],"estado":"","aviso":"","cuando":null,"resultados":null,
             "nota":null,"comentario":"","aprobada":null,"publicado":null,"propia":null,"intentos":0,"escritorio":null})
@@ -137,15 +140,14 @@ fn opciones(d: &Value) -> Res<(bool, bool, i64)> {
     Ok((ver, ver && d["comprobar"] == true, n))
 }
 
-// Enlazar una práctica en el aula virtual (`moodle/contenido.rs`) repite estas comprobaciones y este INSERT.
-pub(super) fn repartir(c: &mut Contexto<'_>) -> Res<Cambio> {
-    let (x, criterios) = la_practica(c, c.camino[1])?;
-    if criterios.is_empty() {
-        return conflicto("Añade antes algún criterio.".into());
-    }
-    sin_revisar(&x)?;
-    let (d, id) = (c.datos, t(&x, "id"));
-    let (ver, comprobar, por_minuto) = opciones(d)?;
+/// Los escritorios donde se hace: los de un despliegue que ya hay («despliegue» y «pieza») o unos nuevos («para»).
+/// Lo que se cuenta de ellos, el despliegue y la pieza.
+pub(super) fn destino(
+    c: &mut Contexto<'_>,
+    titulo: &str,
+    plantilla: Option<&str>,
+) -> Res<(Value, String, String)> {
+    let d = c.datos;
     let mut res = json!({"hechos":0,"fallos":[]});
     let (despliegue, pieza);
     if !nada(&d["despliegue"]) {
@@ -164,19 +166,13 @@ pub(super) fn repartir(c: &mut Contexto<'_>) -> Res<Cambio> {
             return mal("Elige uno de los escritorios de ese despliegue.");
         };
         pieza = t(z, "id").to_owned();
-        if c.bd
-            .prepare("SELECT 1 FROM practica_repartos WHERE practica=? AND pieza=?")?
-            .exists([id, &pieza])?
-        {
-            return conflicto("Esta práctica ya está repartida ahí.".into());
-        }
     } else {
-        if x["plantilla"].as_str().is_none_or(str::is_empty) {
+        let Some(plantilla) = plantilla else {
             return conflicto("Elige antes la plantilla de la práctica.".into());
-        }
-        let corto = |n| t(&x, "titulo").chars().take(n).collect::<String>();
+        };
+        let corto = |n| titulo.chars().take(n).collect::<String>();
         let datos = json!({"nombre":corto(50),"para":d["para"],"restaurable":d["restaurable"]!=false,"encender":d["encender"]==true,
-            "piezas":[{"nombre":corto(40),"plantilla":x["plantilla"],"ram":d["ram"],"cpu":d["cpu"],"red":d["red"]}]});
+            "piezas":[{"nombre":corto(40),"plantilla":plantilla,"ram":d["ram"],"cpu":d["cpu"],"red":d["red"]}]});
         let hecho = despliegues::crear(&mut despliegues::con(c, &datos, &["despliegues"]))?;
         res = despliegues::pasa(hecho)?;
         despliegue = t(&res, "id").to_owned();
@@ -185,6 +181,26 @@ pub(super) fn repartir(c: &mut Contexto<'_>) -> Res<Cambio> {
             [&despliegue],
             |r| r.get(0),
         )?;
+    }
+    Ok((res, despliegue, pieza))
+}
+
+// Enlazar una práctica en el aula virtual (`moodle/contenido.rs`) repite estas comprobaciones y este INSERT.
+pub(super) fn repartir(c: &mut Contexto<'_>) -> Res<Cambio> {
+    let (x, criterios) = la_practica(c, c.camino[1])?;
+    if criterios.is_empty() {
+        return conflicto("Añade antes algún criterio.".into());
+    }
+    sin_revisar(&x)?;
+    let (d, id) = (c.datos, t(&x, "id"));
+    let (ver, comprobar, por_minuto) = opciones(d)?;
+    let plantilla = x["plantilla"].as_str().filter(|x| !x.is_empty());
+    let (mut res, despliegue, pieza) = destino(c, t(&x, "titulo"), plantilla)?;
+    if c.bd
+        .prepare("SELECT 1 FROM practica_repartos WHERE practica=? AND pieza=?")?
+        .exists([id, &pieza])?
+    {
+        return conflicto("Esta práctica ya está repartida ahí.".into());
     }
     let n = crear::clave();
     c.bd.execute(
@@ -406,6 +422,7 @@ fn elegidas(d: &Value) -> Res<HashSet<i64>> {
 
 pub(super) fn corregir(c: &mut Contexto<'_>) -> Res<Cambio> {
     let r = el_reparto(c, c.camino[1], true)?;
+    maleta::no_se_corrige(c.bd, r.id())?;
     let estas = match &c.datos["personas"] {
         Value::Null => None,
         _ => Some(elegidas(c.datos)?),
@@ -734,7 +751,7 @@ pub(super) fn proponer(c: &mut Contexto<'_>) -> Res<Cambio> {
 
 // Alumnado
 /// Lo repartido en escritorios que esa persona tiene y puede ver ahora.
-fn suyos(c: &Contexto<'_>, id: Option<&str>) -> Result<Vec<Value>, Error> {
+pub(super) fn suyos(c: &Contexto<'_>, id: Option<&str>) -> Result<Vec<Value>, Error> {
     filas(
         c.bd,
         "SELECT x.*, e.id escritorio, e.estado escritorio_estado, q.nombre de FROM practica_repartos x JOIN escritorios e ON e.despliegue=x.despliegue AND e.pieza=x.pieza LEFT JOIN personas q ON q.id=x.autor
