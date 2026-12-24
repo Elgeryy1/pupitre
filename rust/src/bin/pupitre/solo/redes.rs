@@ -155,21 +155,21 @@ fn rango_libre(i: i64) -> String {
 }
 
 // Redes y permisos
-struct Red {
-    id: i64,
-    nombre: String,
-    personal: bool,
-    dueno: i64,
+pub(super) struct Red {
+    pub id: i64,
+    pub nombre: String,
+    pub personal: bool,
+    pub dueno: i64,
     categoria: String,
     grupo: String,
-    rango: String,
-    dhcp: bool,
+    pub rango: String,
+    pub dhcp: bool,
     falsear: bool,
     proteger: bool,
 }
-const RED: &str = "SELECT id,nombre,clase='personal',dueno,categoria,grupo,rango,dhcp,falsear,proteger FROM redes";
+pub(super) const RED: &str = "SELECT id,nombre,clase='personal',dueno,categoria,grupo,rango,dhcp,falsear,proteger FROM redes";
 
-fn leer_red(r: &Row<'_>) -> rusqlite::Result<Red> {
+pub(super) fn leer_red(r: &Row<'_>) -> rusqlite::Result<Red> {
     Ok(Red {
         id: r.get(0)?,
         nombre: r.get(1)?,
@@ -184,16 +184,16 @@ fn leer_red(r: &Row<'_>) -> rusqlite::Result<Red> {
     })
 }
 impl Red {
-    fn clase(&self) -> &'static str {
+    pub fn clase(&self) -> &'static str {
         if self.personal { "personal" } else { "grupo" }
     }
-    fn la_usa(&self, bd: &Connection, p: &Persona) -> rusqlite::Result<bool> {
+    pub fn la_usa(&self, bd: &Connection, p: &Persona) -> rusqlite::Result<bool> {
         Ok(
             p.accesible(bd, "red", &self.id.to_string(), Some(self.dueno))?
                 || p.al_menos(Rol::Docente) && p.alcanza(bd, self.dueno)?,
         )
     }
-    fn la_gobierna(&self, bd: &Connection, p: &Persona) -> rusqlite::Result<bool> {
+    pub fn la_gobierna(&self, bd: &Connection, p: &Persona) -> rusqlite::Result<bool> {
         Ok(self.dueno == p.id || p.al_menos(Rol::Gestor) && p.alcanza(bd, self.dueno)?)
     }
 }
@@ -227,7 +227,7 @@ fn suya(c: &Contexto<'_>) -> Res<Red> {
     Ok(r)
 }
 
-fn denegado<T>(m: &str) -> Res<T> {
+pub(super) fn denegado<T>(m: &str) -> Res<T> {
     Err(Fallo::Aviso(StatusCode::FORBIDDEN, m.into()))
 }
 
@@ -238,7 +238,7 @@ fn bien(datos: Value, registro: String) -> Cambio {
 }
 
 // Escritorios
-struct Escritorio {
+pub(super) struct Escritorio {
     id: String,
     nombre: String,
     dueno: i64,
@@ -271,7 +271,7 @@ impl Escritorio {
 }
 
 /// El escritorio, si lo alcanza y no se lo oculta el despliegue del que salió.
-fn alcanzado(c: &Contexto<'_>, id: &str) -> Res<Escritorio> {
+pub(super) fn alcanzado(c: &Contexto<'_>, id: &str) -> Res<Escritorio> {
     let p = c.persona;
     let (donde, mut args) = (horarios_de(c.bd).alcance)(p);
     args.insert(0, id.to_owned().into());
@@ -547,7 +547,7 @@ fn publica(c: &Contexto<'_>, r: &Red) -> Result<Value, Error> {
     Ok(x)
 }
 
-fn todas(bd: &Connection, resto: &str, args: impl rusqlite::Params) -> rusqlite::Result<Vec<Red>> {
+pub(super) fn todas(bd: &Connection, resto: &str, args: impl rusqlite::Params) -> rusqlite::Result<Vec<Red>> {
     bd.prepare(&format!("{RED} {resto}"))?
         .query_map(args, leer_red)?
         .collect()
@@ -818,11 +818,19 @@ fn ficha(c: &mut Contexto<'_>) -> Res<Cambio> {
         .prepare("SELECT red FROM enchufes WHERE escritorio=?")?
         .query_map([&e.id], |f| f.get(0))?
         .collect::<rusqlite::Result<BTreeSet<i64>>>()?;
+    let cortadas = bd
+        .prepare("SELECT red FROM red_cortes WHERE escritorio=?")?
+        .query_map([&e.id], |f| f.get(0))?
+        .collect::<rusqlite::Result<BTreeSet<i64>>>()?;
     let tarjetas = tarjetas(bd, &e)?
         .into_iter()
         .map(|x| {
-            json!({"red":x.red,"nombre":x.nombre,"clase":x.clase,"orden":x.orden,"ip":x.ip,"mac":x.mac,
-            "unida":unidas.contains(&x.red)})
+            let mut t = json!({"red":x.red,"nombre":x.nombre,"clase":x.clase,"orden":x.orden,"ip":x.ip,"mac":x.mac,
+                "unida":unidas.contains(&x.red)});
+            if cortadas.contains(&x.red) {
+                t["cortada"] = true.into();
+            }
+            t
         })
         .collect::<Vec<_>>();
     Ok(Cambio::json(

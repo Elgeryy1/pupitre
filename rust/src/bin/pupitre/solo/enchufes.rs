@@ -121,6 +121,8 @@ struct Tarjeta {
     mac: String,
     ip: Option<String>,
     mbps: u64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    cortada: bool,
 }
 
 /// Una sola mal escrita pararía el conmutador y dejaría sin red a todas.
@@ -149,7 +151,10 @@ fn configuracion(bd: &Connection) -> Result<String, Error> {
         tarjetas: vec![],
     };
     let mut vistas = BTreeSet::new();
-    let mut consulta = bd.prepare("SELECT n.puerto,n.mac,n.escritorio,r.id,r.rango,r.dhcp,r.falsear,r.proteger,t.numero
+    // En un examen manda el examen: un cable cortado desde el mapa espera a que acabe.
+    let mut consulta = bd.prepare("SELECT n.puerto,n.mac,n.escritorio,r.id,r.rango,r.dhcp,r.falsear,r.proteger,t.numero,
+        EXISTS(SELECT 1 FROM red_cortes c WHERE c.red=n.red AND c.escritorio=n.escritorio)
+        AND NOT EXISTS(SELECT 1 FROM examen_puestos u WHERE u.escritorio=n.escritorio AND u.fase='dentro')
         FROM enchufes n JOIN redes r ON r.id=n.red JOIN tarjetas t ON t.red=n.red AND t.escritorio=n.escritorio")?;
     let mut filas = consulta.query([])?;
     while let Some(f) = filas.next()? {
@@ -178,6 +183,7 @@ fn configuracion(bd: &Connection) -> Result<String, Error> {
             ip: dhcp.then(|| n.ip(f.get(8)?)).transpose()?,
             mbps: pupitre::limites::practicas(bd, &f.get::<_, String>(2)?)
                 .map_err(|_| "Límites guardados no válidos.")?,
+            cortada: f.get(9)?,
         });
     }
     Ok(serde_json::to_string(&c)?)
@@ -194,7 +200,7 @@ struct Proceso {
     visto: Option<u64>,
 }
 impl Proceso {
-    fn iniciar(puerto: u16, cuenta: Cuenta) -> Result<Self, Error> {
+    fn iniciar(puerto: u16, cuenta: Cuenta, viva: red_viva::Memoria) -> Result<Self, Error> {
         let mut hijo = Command::new(std::env::current_exe()?.with_file_name("conmutador"))
             .arg(puerto.to_string())
             .stdin(Stdio::piped())
@@ -212,7 +218,7 @@ impl Proceso {
         let (avisa, puerto) = channel();
         let (entrada, salida) = (entrada.ok_or("Sin entrada.")?, salida.ok_or("Sin salida.")?);
         thread::Builder::new().spawn(move || escribir(entrada, &cola))?;
-        thread::Builder::new().spawn(move || leer(salida, &avisa, &cuenta))?;
+        thread::Builder::new().spawn(move || leer(salida, &avisa, &cuenta, &viva))?;
         p.puerto = puerto
             .recv_timeout(PLAZO)
             .map_err(|_| "No ha dicho su puerto.")?;
@@ -256,7 +262,7 @@ fn escribir(mut entrada: ChildStdin, cola: &Receiver<String>) {
         }
     }
 }
-fn leer(salida: ChildStdout, puerto: &Sender<u16>, cuenta: &Cuenta) {
+fn leer(salida: ChildStdout, puerto: &Sender<u16>, cuenta: &Cuenta, viva: &red_viva::Memoria) {
     for linea in BufReader::new(salida).lines() {
         let Ok(linea) = linea else { return };
         let d = serde_json::from_str::<Value>(&linea).unwrap_or_default();
@@ -269,6 +275,8 @@ fn leer(salida: ChildStdout, puerto: &Sender<u16>, cuenta: &Cuenta) {
             if let Ok(mut c) = cuenta.lock() {
                 *c = l.collect();
             }
+        } else if let Some(x) = d["trafico"].as_object() {
+            viva.contado(x);
         } else {
             eprintln!("conmutador: {linea}");
         }
@@ -279,13 +287,17 @@ fn leer(salida: ChildStdout, puerto: &Sender<u16>, cuenta: &Cuenta) {
 pub(super) struct Conmutador {
     proceso: Option<Proceso>,
     cuenta: Cuenta,
+    viva: red_viva::Memoria,
     /// Ya se ha dicho que no arranca.
     avisado: bool,
 }
 impl Conmutador {
     /// Con la función `octetos(puerto)`, lo que ha pasado por cada tarjeta según la última cuenta.
-    pub(super) fn nuevo(bd: &Connection) -> Result<Self, Error> {
-        let c = Self::default();
+    pub(super) fn nuevo(bd: &Connection, viva: red_viva::Memoria) -> Result<Self, Error> {
+        let c = Self {
+            viva,
+            ..Self::default()
+        };
         let cuenta = c.cuenta.clone();
         bd.create_scalar_function("octetos", 1, FunctionFlags::SQLITE_UTF8, move |x| {
             let puerto = x.get::<Option<u16>>(0)?;
@@ -298,6 +310,14 @@ impl Conmutador {
     pub(super) fn contar(&self) {
         if let Some(cola) = self.proceso.as_ref().and_then(|p| p.ordenes.as_ref()) {
             let _ = cola.try_send(r#"{"cuenta":1}"#.into());
+        }
+    }
+    /// Pide lo contado de esas redes. La respuesta llega después: la recoge quien lee.
+    fn mirar(&self, redes: &[i64]) {
+        if let Some(cola) = self.proceso.as_ref().and_then(|p| p.ordenes.as_ref())
+            && !redes.is_empty()
+        {
+            let _ = cola.try_send(json!({ "mirar": redes }).to_string());
         }
     }
     fn sincronizar(&mut self, bd: &Connection) -> Result<(), Error> {
@@ -367,6 +387,7 @@ impl Drop for Turno<'_> {
         if let Err(e) = conmutador.sincronizar(&bd.0) {
             eprintln!("No se ha podido preparar la configuración del conmutador: {e}");
         }
+        conmutador.mirar(&aula.red_viva.pedidas());
     }
 }
 
@@ -383,7 +404,7 @@ fn recordar(bd: &Connection, puerto: u16) -> Result<(), Error> {
 impl PortalSolo {
     /// Lo inicia si no está. Espera al proceso sin retener el estado: el portal sigue atendiendo.
     fn unir_tarjetas(&self) -> Result<(), Error> {
-        let (antes, quiere, cuenta) = {
+        let (antes, quiere, (cuenta, viva)) = {
             let mut e = self.estado()?;
             let Estado {
                 bd,
@@ -399,7 +420,7 @@ impl PortalSolo {
                 Some(p) => p,
                 None => libres(&bd.0)?.next().unwrap_or(0),
             };
-            (antes, quiere, conmutador.cuenta.clone())
+            (antes, quiere, (conmutador.cuenta.clone(), conmutador.viva.clone()))
         };
         // Tras un reinicio, el de antes puede estar aún cerrándose. Con otro puerto habría que parar los escritorios.
         for _ in 0..20 {
@@ -408,7 +429,7 @@ impl PortalSolo {
             }
             thread::sleep(Duration::from_millis(100));
         }
-        let p = Proceso::iniciar(quiere, cuenta)?;
+        let p = Proceso::iniciar(quiere, cuenta, viva)?;
         let mut e = self.estado()?;
         let Estado {
             bd,

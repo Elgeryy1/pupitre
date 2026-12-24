@@ -205,3 +205,141 @@ fn no_reparte_con_cabecera_ip_imposible() {
     trama[26..30].copy_from_slice(&mia.octets());
     assert!(suplanta(&trama, Some(mia), &HashSet::from([mia])));
 }
+
+fn ipv4(protocolo: u8, origen: u16, destino: u16, secreto: &[u8]) -> Vec<u8> {
+    let mut ip = vec![8, 0, 0x45, 0, 0, 0, 0, 0, 0, 0, 64, protocolo, 0, 0];
+    ip.extend([10, 100, 1, 197, 10, 100, 1, 198]);
+    ip.extend(origen.to_be_bytes());
+    ip.extend(destino.to_be_bytes());
+    ip.extend(secreto);
+    ip
+}
+
+#[test]
+fn cable_cortado() -> Result<(), &'static str> {
+    let mut c = Conmutador::default();
+    let h = Instant::now();
+    let con = |cortada: bool| {
+        let mut o = orden(false, 100);
+        for t in o.tarjetas.iter_mut().flatten() {
+            t.cortada = cortada && t.puerto == 98;
+        }
+        o
+    };
+    c.poner(&con(false), h)?;
+    assert_eq!(envia(&mut c, h, 98, B, A, b"hola"), [97]);
+    c.poner(&con(true), h)?;
+    // Ni manda, ni le llega nada directo o a todos. Los demás siguen.
+    assert!(envia(&mut c, h, 98, B, A, b"hola").is_empty());
+    assert!(envia(&mut c, h, 97, A, B, b"hola").is_empty());
+    assert_eq!(envia(&mut c, h, 97, A, TODAS, b"hola"), [100]);
+    // Tampoco le contesta el que da las direcciones.
+    assert!(envia(&mut c, h, 98, B, TODAS, &arp_de(197, 254)).is_empty());
+    c.poner(&con(false), h)?;
+    assert_eq!(envia(&mut c, h, 97, A, B, b"hola"), [98]);
+    assert_eq!(envia(&mut c, h, 97, A, TODAS, b"hola"), [98, 100]);
+    Ok(())
+}
+
+fn arp_de(de: u8, pide: u8) -> Vec<u8> {
+    let mut t = vec![8, 6, 0, 1, 8, 0, 6, 4, 0, 1];
+    t.extend(B);
+    t.extend([10, 100, 1, de]);
+    t.extend([0; 6]);
+    t.extend([10, 100, 1, pide]);
+    t
+}
+
+#[test]
+fn trafico_solo_mientras_se_mira() -> Result<(), &'static str> {
+    let mut c = Conmutador::default();
+    let h = Instant::now();
+    let seg = Duration::from_secs;
+    c.poner(&orden(false, 100), h)?;
+    envia(&mut c, h, 97, A, B, &ipv4(6, 40000, 80, b"clave secreta"));
+    assert!(c.mirado.is_empty(), "nadie mira: no se cuenta nada");
+    assert_eq!(c.trafico(&[1, 99], h).len(), 1, "de una red que no hay no se cuenta");
+    for trama in [
+        ipv4(6, 40000, 80, b"clave secreta"),
+        ipv4(6, 80, 40000, b"otra"),
+        ipv4(17, 40000, 53, b"instituto.ejemplo"),
+        ipv4(17, 68, 67, b""),
+        ipv4(1, 0, 0, b""),
+        ipv4(17, 5000, 6000, b""),
+    ] {
+        envia(&mut c, h, 97, A, B, &trama);
+    }
+    envia(&mut c, h, 97, A, TODAS, b"\x08\x06resto");
+    // El que se descarta no cuenta.
+    envia(&mut c, h, 97, FALSA, B, &ipv4(6, 1, 2, b""));
+    let r = &c.trafico(&[1], h)[&1];
+    assert_eq!(r.ventana, 1);
+    let hay: Vec<_> = r.flujos.iter().map(|f| (f.de, f.a, f.tipo, f.puerto, f.tramas)).collect();
+    for x in [
+        (97, 98, "tcp", 80, 2),
+        (97, 98, "dns", 0, 1),
+        (97, 98, "dhcp", 0, 1),
+        (97, 98, "icmp", 0, 1),
+        (97, 98, "udp", 5000, 1),
+        (97, TODOS, "arp", 0, 1),
+    ] {
+        assert!(hay.contains(&x), "{x:?} en {hay:?}");
+    }
+    assert_eq!(hay.len(), 6);
+    let texto = serde_json::to_string(r).map_err(|_| "JSON")?;
+    assert!(!texto.contains("secret") && !texto.contains("instituto"), "{texto}");
+    // Cinco segundos después ya no entra, y sin preguntar se deja de contar.
+    assert!(c.trafico(&[1], h + seg(4))[&1].flujos.len() == 6);
+    assert!(c.trafico(&[1], h + seg(6))[&1].flujos.is_empty());
+    envia(&mut c, h + seg(20), 97, A, B, b"hola");
+    assert!(c.mirado.is_empty());
+    Ok(())
+}
+
+#[test]
+fn memoria_con_tope() -> Result<(), &'static str> {
+    let mut c = Conmutador::default();
+    let h = Instant::now();
+    c.poner(&orden(false, 1000), h)?;
+    c.trafico(&[1], h);
+    for puerto in 1..500 {
+        envia(&mut c, h, 97, A, B, &ipv4(6, puerto, 40000, b""));
+    }
+    let r = &c.trafico(&[1], h)[&1];
+    assert_eq!(r.flujos.len(), crate::trafico::FLUJOS + 1);
+    assert_eq!(r.flujos.iter().map(|f| f.tramas).sum::<u64>(), 499);
+    Ok(())
+}
+
+/// Lo que cuesta cada trama sin mirar y mirando. Con `--release --nocapture` da las cifras.
+#[test]
+fn coste_del_recuento() -> Result<(), &'static str> {
+    const TRAMAS: u32 = 200_000;
+    let trama = [&B[..], &A, &ipv4(6, 40000, 80, &[0; 1000])].concat();
+    let medir = |mirando: bool| -> Result<f64, &'static str> {
+        let mut c = Conmutador::default();
+        let h = Instant::now();
+        c.poner(&orden(false, 100_000_000), h)?;
+        if mirando {
+            c.trafico(&[1], h);
+        }
+        let mut llegan = 0;
+        let antes = Instant::now();
+        for i in 0..TRAMAS {
+            // El reloj de la trama avanza para que no la frene el límite de la tarjeta.
+            let t = h + Duration::from_micros(u64::from(i) * 30);
+            c.tratar(&trama, 97, t, |_, _| llegan += 1);
+        }
+        let ns = antes.elapsed().as_nanos() as f64 / f64::from(TRAMAS);
+        assert_eq!(llegan, TRAMAS);
+        assert_eq!(c.mirado.is_empty(), !mirando);
+        Ok(ns)
+    };
+    let mejor = |m: bool| -> Result<f64, &'static str> {
+        (0..5).try_fold(f64::MAX, |a, _| Ok(a.min(medir(m)?)))
+    };
+    let (sin, con) = (mejor(false)?, mejor(true)?);
+    println!("Por trama: {sin:.0} ns sin mirar, {con:.0} ns mirando.");
+    assert!(con < sin + 5000., "{sin} {con}");
+    Ok(())
+}
