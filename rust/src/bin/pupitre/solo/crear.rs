@@ -203,6 +203,16 @@ pub(super) fn alta(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
 
 /// Quién puede recibirlo y con qué plantilla se comprueba antes.
 pub(super) fn nuevo(c: &mut Contexto<'_>, dueno: i64, plantilla: &str) -> Result<Cambio, Error> {
+    nuevo_con(c, dueno, plantilla, None)
+}
+
+/// `traido`: el número que tendrá y lo que mide su disco, que llega hecho. No se crea ninguno vacío.
+pub(super) fn nuevo_con(
+    c: &mut Contexto<'_>,
+    dueno: i64,
+    plantilla: &str,
+    traido: Option<(&str, i64)>,
+) -> Result<Cambio, Error> {
     let d = c.datos;
     let bd = c.bd;
     let nombre = match claves::texto(d, "nombre", "el nombre del escritorio", 40) {
@@ -217,7 +227,9 @@ pub(super) fn nuevo(c: &mut Contexto<'_>, dueno: i64, plantilla: &str) -> Result
         ) => (r, n, s),
         _ => return Ok(mal("Revisa la memoria, los procesadores y la red.")),
     };
-    let gb = if plantilla == "sin-plantilla" {
+    let gb = if let Some((_, gb)) = traido {
+        gb
+    } else if plantilla == "sin-plantilla" {
         let max = sesion::ajuste(bd, "disco_maximo")?.as_i64().unwrap_or(200);
         d["disco_gb"]
             .as_i64()
@@ -235,7 +247,7 @@ pub(super) fn nuevo(c: &mut Contexto<'_>, dueno: i64, plantilla: &str) -> Result
         gb,
         encender: d["encender"] == true,
     };
-    let (id, usuario) = match poner(c, &nuevo)? {
+    let (id, usuario) = match poner_con(c, &nuevo, traido.map(|t| t.0))? {
         Ok(x) => x,
         Err(f) => return Ok(f),
     };
@@ -262,6 +274,15 @@ pub(super) struct Nuevo<'a> {
 pub(super) fn poner(
     c: &mut Contexto<'_>,
     n: &Nuevo<'_>,
+) -> Result<Result<(String, String), Cambio>, Error> {
+    poner_con(c, n, None)
+}
+
+/// Con `traido`, queda «copiando» y sin disco hasta que se lo ponga quien lo trae.
+fn poner_con(
+    c: &mut Contexto<'_>,
+    n: &Nuevo<'_>,
+    traido: Option<&str>,
 ) -> Result<Result<(String, String), Cambio>, Error> {
     let (d, bd) = (c.datos, c.bd);
     let Nuevo {
@@ -320,7 +341,7 @@ pub(super) fn poner(
     if let Some(m) = examen::antes_de_crear(c)? {
         return Ok(Err(conflicto(&m)));
     }
-    let id = clave();
+    let id = traido.map_or_else(clave, str::to_owned);
     let mut u = uuid();
     let mut ocupado = bd.prepare("SELECT 1 FROM escritorios WHERE substr(uuid,1,6)=?")?;
     while ocupado.exists([&u[..6]])? {
@@ -342,7 +363,12 @@ pub(super) fn poner(
     {
         return Ok(Err(f));
     }
-    if c.motor.tarda() {
+    if traido.is_some() {
+        c.bd.execute(
+            "UPDATE escritorios SET estado='copiando',volumen='',disco_gb=?,version=(SELECT version FROM plantillas WHERE id='sin-plantilla') WHERE id=?",
+            params![gb, id],
+        )?;
+    } else if c.motor.tarda() {
         let que = Que::Estado;
         c.motor.encargar(&id, Encargo { que, encender });
     } else {

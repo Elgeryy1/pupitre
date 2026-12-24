@@ -88,6 +88,9 @@ fn medios(c: &Contexto<'_>, id: &str, windows: bool) -> Result<Option<Cambio>, E
             ids.push(x)
         }
     }
+    if ids == [&Value::Null] {
+        ids.clear(); // un disco traído no necesita ningún medio
+    }
     let mut disquetes = 0;
     for (i, x) in ids.iter().enumerate() {
         let m = x.as_str().unwrap_or("");

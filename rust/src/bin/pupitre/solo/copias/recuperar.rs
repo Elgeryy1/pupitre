@@ -150,6 +150,17 @@ impl Obra<'_> {
         let mut datos = Lee::nuevo(copia, &d.archivo, marcha)?;
         Ok(motor.recibir(nuevo, &mut datos, d.base.as_deref())?)
     }
+    /// Un disco entero, sin base, que llega de fuera. Cuenta desde `terminar`.
+    pub(in crate::solo) fn meter(
+        &mut self,
+        nuevo: &str,
+        capacidad: i64,
+        datos: &mut dyn io::Read,
+    ) -> Res<()> {
+        let motor = self.apartar(nuevo)?;
+        self.nuevos.push((nuevo.into(), capacidad, None));
+        Ok(motor.recibir(nuevo, datos, None)?)
+    }
     /// Todo a la vez: si falla el apunte, los discos no cuentan.
     pub(in crate::solo) fn terminar(
         mut self,
