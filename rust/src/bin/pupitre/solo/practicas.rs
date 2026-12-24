@@ -12,11 +12,13 @@ use std::collections::{HashMap, HashSet};
 mod comprobaciones;
 mod fondo;
 mod guiones;
+pub(super) mod huecos;
 mod repartos;
 pub(super) use fondo::{Memoria, Turnos, despachar, retomar};
 
 const FORMATO: &str = "pupitre-practica";
 const VERSION: i64 = 1;
+const VERSION_HUECOS: i64 = 2;
 const MAX_PROPUESTAS: i64 = 20;
 const EN_MARCHA: &str = "('encender','encendiendo','espera','corrigiendo')";
 
@@ -39,6 +41,9 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         ["practicas", "tipos"] if lee => d(|_| {
             let t = comprobaciones::tipos().clone();
             Ok(Cambio::json(StatusCode::OK, t, None))
+        }),
+        ["practicas", "huecos"] if lee => d(|_| {
+            Ok(Cambio::json(StatusCode::OK, huecos::catalogo(), None))
         }),
         ["practicas", "importar"] if pone => d(|c| resolver(importar(c))),
         ["practicas", _] if lee => d(|c| resolver(ver(c))),
@@ -158,13 +163,24 @@ struct Leida {
     enunciado: String,
     plantilla: Option<String>,
     criterios: Vec<Value>,
+    huecos: Vec<Value>,
 }
 fn leer(c: &Contexto<'_>, d: &Value, antes: Option<&Value>) -> Res<Leida> {
     let titulo = linea(&d["titulo"], "el título", 60, false)?;
     let enunciado = parrafo(&o_vacio(&d["enunciado"]), "el enunciado", 20000, true)?;
+    // Quien no habla de huecos (una clave de API, un programa de antes) deja los que había.
+    let huecos = match (d.get("huecos"), antes) {
+        (Some(v), _) => huecos::definir(v)?,
+        (None, Some(a)) => huecos::de_practica(c.bd, t(a, "id"))?,
+        (None, None) => vec![],
+    };
+    if !huecos.is_empty() && titulo.contains("{{") {
+        return mal("En el título no se pueden poner huecos.");
+    }
+    huecos::revisar_texto(&enunciado, &huecos, "el enunciado")?;
     let criterios = match &d["criterios"] {
         v if nada(v) => vec![],
-        v => revisar(v)?,
+        v => huecos::revisar_con(v, &huecos)?,
     };
     let p = &d["plantilla"];
     let plantilla = if nada(p) {
@@ -197,6 +213,7 @@ fn leer(c: &Contexto<'_>, d: &Value, antes: Option<&Value>) -> Res<Leida> {
         enunciado,
         plantilla,
         criterios,
+        huecos,
     })
 }
 fn apuntar(c: &Contexto<'_>, x: &Leida, dudoso: bool) -> Res<String> {
@@ -205,6 +222,7 @@ fn apuntar(c: &Contexto<'_>, x: &Leida, dudoso: bool) -> Res<String> {
         "INSERT INTO practicas(id,titulo,enunciado,plantilla,criterios,autor,creado,cambiado,revisar) VALUES(?1,?2,?3,?4,?5,?6,?7,?7,?8)",
         params![id, x.titulo, x.enunciado, x.plantilla, guardar(&x.criterios), c.persona.id, c.ahora, dudoso && x.criterios.iter().any(es_orden)],
     )?;
+    huecos::guardar_de(c.bd, &id, &x.huecos)?;
     Ok(id)
 }
 
@@ -223,6 +241,10 @@ fn lista(c: &mut Contexto<'_>) -> Res<Cambio> {
         }
         let maximo = suma(cs.iter().map(|y| &y["puntos"]));
         junta(x, json!({"n":cs.len(),"maximo":maximo}));
+        let n = huecos::de_practica(c.bd, t(x, "id"))?.len();
+        if n > 0 {
+            x["huecos"] = json!(n);
+        }
     }
     Ok(Cambio::json(
         StatusCode::OK,
@@ -258,6 +280,11 @@ fn ver(c: &mut Contexto<'_>) -> Res<Cambio> {
         &mut res,
         json!({"pasadas":pasadas(&x, &cs)?,"propuestas":suyas,"criterios":cs}),
     );
+    let defs = huecos::de_practica(c.bd, t(&x, "id"))?;
+    if !defs.is_empty() {
+        res["ejemplo"] = Value::Object(huecos::ejemplo(&defs));
+        res["huecos"] = json!(defs);
+    }
     Ok(Cambio::json(StatusCode::OK, res, None))
 }
 
@@ -278,6 +305,14 @@ fn editar(c: &mut Contexto<'_>) -> Res<Cambio> {
         "UPDATE practicas SET titulo=?, enunciado=?, plantilla=?, criterios=?, cambiado=?, revisar=? WHERE id=?",
         params![x.titulo, x.enunciado, x.plantilla, guardar(&x.criterios), c.ahora, dudoso && ordenes().count() > 0, t(&antes, "id")],
     )?;
+    // Lo que se probó con otros datos de ejemplo ya no dice nada.
+    if huecos::de_practica(c.bd, t(&antes, "id"))? != x.huecos {
+        c.bd.execute(
+            "UPDATE practicas SET pasadas='{}' WHERE id=?",
+            [t(&antes, "id")],
+        )?;
+        huecos::guardar_de(c.bd, t(&antes, "id"), &x.huecos)?;
+    }
     bien(format!("Cambia la práctica «{}»", x.titulo))
 }
 
@@ -295,6 +330,7 @@ fn duplicar(c: &mut Contexto<'_>) -> Res<Cambio> {
         enunciado: t(&x, "enunciado").into(),
         plantilla: x["plantilla"].as_str().map(str::to_owned),
         criterios,
+        huecos: huecos::de_practica(c.bd, t(&x, "id"))?,
     };
     let id = apuntar(c, &copia, x["revisar"] != 0)?;
     let nota = format!("Crea la práctica «{}»", copia.titulo);
@@ -346,8 +382,14 @@ fn exportar(c: &mut Contexto<'_>) -> Res<Cambio> {
             o.remove("id");
         }
     }
-    let d = json!({"formato":FORMATO,"version":VERSION,"titulo":x["titulo"],"enunciado":x["enunciado"],
+    let mut d = json!({"formato":FORMATO,"version":VERSION,"titulo":x["titulo"],"enunciado":x["enunciado"],
         "plantilla":plantilla.map(|p| p["nombre"].clone()),"criterios":cs});
+    // Con huecos es otra versión: quien no los entiende la rechaza, en vez de enseñar `{{puerto}}` al alumnado.
+    let defs = huecos::de_practica(c.bd, t(&x, "id"))?;
+    if !defs.is_empty() {
+        d["version"] = json!(VERSION_HUECOS);
+        d["huecos"] = json!(defs);
+    }
     let respuesta = adjunto(
         "application/json; charset=utf-8",
         volcar(&d, Modo::Leer),
@@ -366,7 +408,8 @@ fn importar(c: &mut Contexto<'_>) -> Res<Cambio> {
         return mal("Ese archivo no es una práctica de Pupitre.");
     }
     let v = &d["version"];
-    if v.is_u64() && v.as_i64().is_none_or(|n| n > VERSION) {
+    let con_huecos = v.as_i64() == Some(VERSION_HUECOS) && !nada(&d["huecos"]);
+    if v.is_u64() && !con_huecos && v.as_i64().is_none_or(|n| n > VERSION) {
         return mal(
             "Esa práctica es de una versión más nueva de Pupitre. Actualiza Pupitre para importarla.",
         );
@@ -398,6 +441,9 @@ fn importar(c: &mut Contexto<'_>) -> Res<Cambio> {
     };
     let mut d = d.clone();
     d["plantilla"] = suya;
+    if !con_huecos && let Some(o) = d.as_object_mut() {
+        o.remove("huecos");
+    }
     let x = leer(c, &d, None)?;
     let id = apuntar(c, &x, true)?;
     Ok(Cambio::json(
@@ -450,8 +496,15 @@ fn probar(c: &mut Contexto<'_>) -> Res<Cambio> {
     }
     let clave = (t(&x, "id").to_owned(), c.persona.id);
     let base = json!({"pasada":pasada,"escritorio":id,"cuando":c.ahora});
+    let huellas = criterios.iter().map(huella).collect::<Vec<_>>();
+    let defs = huecos::de_practica(c.bd, t(&x, "id"))?;
+    let criterios = if defs.is_empty() {
+        criterios
+    } else {
+        huecos::rellenar(&criterios, &huecos::ejemplo(&defs))?
+    };
     let nota = format!("Prueba la práctica «{}» en «{}»", t(&x, "titulo"), e.nombre);
-    if !c.aula.practicas.probar(clave, base, e, criterios) {
+    if !c.aula.practicas.probar(clave, (base, huellas), e, criterios) {
         return conflicto("Ya se está probando.".into());
     }
     Ok(Cambio::json(
@@ -466,6 +519,10 @@ fn prueba(c: &mut Contexto<'_>) -> Res<Cambio> {
     let clave = (t(&x, "id").to_owned(), c.persona.id);
     let mut res = c.aula.practicas.prueba(&clave);
     junta(&mut res, json!({"pasadas":pasadas(&x, &cs)?}));
+    let defs = huecos::de_practica(c.bd, t(&x, "id"))?;
+    if !defs.is_empty() {
+        res["datos"] = Value::Object(huecos::ejemplo(&defs));
+    }
     Ok(Cambio::json(StatusCode::OK, res, None))
 }
 
@@ -516,7 +573,8 @@ fn proponer(
 }
 fn proponer_criterios(c: &mut Contexto<'_>) -> Res<Cambio> {
     let (x, _) = la_practica(c, c.camino[1])?;
-    let l = revisar(&c.datos["criterios"])?;
+    let defs = huecos::de_practica(c.bd, t(&x, "id"))?;
+    let l = huecos::revisar_con(&c.datos["criterios"], &defs)?;
     if l.is_empty() {
         return mal("Propón al menos un criterio.");
     }
@@ -557,10 +615,11 @@ fn aceptar(c: &mut Contexto<'_>) -> Res<Cambio> {
         y["id"] = Value::Null;
     }
     let n = nuevos.len();
+    let defs = huecos::de_practica(c.bd, t(&x, "id"))?;
     criterios.append(&mut nuevos);
     c.bd.execute(
         "UPDATE practicas SET criterios=?, cambiado=? WHERE id=?",
-        params![guardar(&revisar(&json!(criterios))?), c.ahora, t(&x, "id")],
+        params![guardar(&huecos::revisar_con(&json!(criterios), &defs)?), c.ahora, t(&x, "id")],
     )?;
     c.bd.execute("DELETE FROM practica_propuestas WHERE id=?", [t(&s, "id")])?;
     bien(format!(

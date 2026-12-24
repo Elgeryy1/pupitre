@@ -625,6 +625,10 @@ fn mover(bd: &Connection, de: &Fila, a: &Fila, es: &[Escritorio], plantillas: us
         bd.execute("INSERT OR IGNORE INTO despliegue_para SELECT DISTINCT despliegue,?,? FROM escritorios WHERE dueno=? AND despliegue IS NOT NULL",params![con,valor,nuevo])?;
     }
     red_personal(bd, viejo, nuevo)?;
+    bd.execute(
+        "UPDATE OR IGNORE practica_valores SET persona=? WHERE persona=?",
+        [nuevo, viejo],
+    )?;
     bd.execute("UPDATE OR IGNORE practica_alumnos SET persona=?,nombre=?,usuario=?,grupo=? WHERE persona=?",params![nuevo,a.nombre,a.usuario,a.grupo,viejo])?;
     bd.execute(
         "UPDATE examen_puestos SET persona=?,nombre=? WHERE persona=?",

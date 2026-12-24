@@ -1,6 +1,7 @@
 //! Lo repartido a una clase: corregir, aprobar y publicar, y lo que ve el alumnado.
 use super::*;
 use fondo::{Maquina, poner, soltar};
+use serde_json::Map;
 use std::collections::BTreeMap;
 
 /// La fila, sus criterios y su despliegue, si sigue existiendo.
@@ -97,6 +98,17 @@ fn personas(bd: &Connection, x: &Value) -> Result<Vec<Value>, Error> {
     Ok(l)
 }
 
+fn ids(l: &[Value]) -> Vec<i64> {
+    l.iter().filter_map(|f| f["persona"].as_i64()).collect()
+}
+/// Con los valores de la persona, si la práctica lleva huecos.
+fn con_datos(t: &Value, datos: Option<&Map<String, Value>>) -> Value {
+    match (t.as_str(), datos) {
+        (Some(t), Some(v)) => json!(huecos::poner(t, v)),
+        _ => t.clone(),
+    }
+}
+
 pub(super) fn lista(c: &Contexto<'_>) -> Res<Vec<Value>> {
     let mut res = vec![];
     for x in filas(
@@ -191,6 +203,18 @@ pub(super) fn repartir(c: &mut Contexto<'_>) -> Res<Cambio> {
         "INSERT INTO practica_repartos(id,practica,titulo,enunciado,criterios,despliegue,pieza,autor,creado,ver_criterios,comprobar,por_minuto) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         params![n, id, t(&x, "titulo"), t(&x, "enunciado"), guardar(&criterios), despliegue, pieza, c.persona.id, c.ahora, ver, comprobar, por_minuto],
     )?;
+    huecos::repartido(c.bd, &n, id)?;
+    if !huecos::de_reparto(c.bd, &n)?.0.is_empty() {
+        let fila = json!({"id":n,"despliegue":despliegue,"pieza":pieza});
+        let quienes = ids(&personas(c.bd, &fila)?);
+        // Se avisa antes de repartir: al rechazar, no queda nada de lo anterior.
+        if d["repetidos"] != true
+            && let Some(m) = huecos::faltan(c.bd, &n, quienes.len())?
+        {
+            return conflicto(m);
+        }
+        huecos::datos(c.bd, &n, &quienes)?;
+    }
     let mut nota = format!("Reparte la práctica «{}»", t(&x, "titulo"));
     if let Some(h) = res["hechos"].as_u64().filter(|h| *h > 0) {
         nota += &format!(", {}", despliegues::plural(h as usize));
@@ -211,6 +235,8 @@ pub(super) fn ver(c: &mut Contexto<'_>) -> Res<Cambio> {
             p["enunciado"] != r.x["enunciado"]
                 || p["titulo"] != r.x["titulo"]
                 || !mismo(&leido(&p["criterios"])?, &json!(r.criterios))
+                || huecos::de_practica(c.bd, t(&r.x, "practica"))?
+                    != huecos::de_reparto(c.bd, r.id())?.0
         }
         None => false,
     };
@@ -223,7 +249,10 @@ pub(super) fn ver(c: &mut Contexto<'_>) -> Res<Cambio> {
         *pend.entry(s["persona"].as_i64()).or_default() += 1;
     }
     let mut gente = vec![];
-    for f in personas(c.bd, &r.x)? {
+    let todas = personas(c.bd, &r.x)?;
+    let datos = huecos::datos(c.bd, r.id(), &ids(&todas))?;
+    for f in todas {
+        let suyos = f["persona"].as_i64().and_then(|p| datos.get(&p));
         let res = varios(&f["resultados"])?;
         let claves = [
             "persona", "nombre", "usuario", "grupo", "estado", "aviso", "cuando", "nota",
@@ -245,8 +274,11 @@ pub(super) fn ver(c: &mut Contexto<'_>) -> Res<Cambio> {
         junta(
             &mut y,
             json!({"escritorio":f["maquina"],"escritorio_estado":f["maquina_estado"],"pasa":pasa,"publicada":!nada(&f["publicado"]),
-                "sin_publicar":por_publicar(&r, &f)?,"propuestas":pend.get(&f["persona"].as_i64()).unwrap_or(&0)}),
+                "sin_publicar":por_publicar(&r, &f, suyos)?,"propuestas":pend.get(&f["persona"].as_i64()).unwrap_or(&0)}),
         );
+        if let Some(v) = suyos {
+            y["datos"] = json!(v);
+        }
         gente.push(y);
     }
     let claves = [
@@ -305,10 +337,27 @@ pub(super) fn ver_persona(c: &mut Contexto<'_>) -> Res<Cambio> {
         "reparto=? AND persona=?",
         params![r.id(), f["persona"].as_i64()],
     )?;
+    let todas = personas(c.bd, &r.x)?;
+    let datos = huecos::datos(c.bd, r.id(), &ids(&todas))?;
+    let mios = f["persona"].as_i64().and_then(|p| datos.get(&p));
+    if let Some(mios) = mios {
+        // Como la ve esa persona, con los ocultos: esto solo lo abre quien la corrige.
+        let criterios = huecos::rellenar(&r.criterios, mios)?;
+        let otros = todas
+            .iter()
+            .filter(|q| q["persona"] != f["persona"])
+            .filter_map(|q| Some((t(q, "nombre").to_owned(), datos.get(&q["persona"].as_i64()?)?)))
+            .collect::<Vec<_>>();
+        junta(
+            &mut y,
+            json!({"datos":mios,"como":{"enunciado":con_datos(&r.x["enunciado"], Some(mios)),"criterios":criterios},
+                "coincidencias":huecos::coincidencias(&r.criterios, &res, mios, &otros)}),
+        );
+    }
     junta(
         &mut y,
         json!({"escritorio":f["maquina"],"escritorio_estado":f["maquina_estado"],"resultados":res,"propia":leido(&f["propia"])?,
-            "publicado":leido(&f["publicado"])?,"sin_publicar":por_publicar(&r, &f)?,"propuestas":suyas}),
+            "publicado":leido(&f["publicado"])?,"sin_publicar":por_publicar(&r, &f, mios)?,"propuestas":suyas}),
     );
     Ok(Cambio::json(StatusCode::OK, y, None))
 }
@@ -350,6 +399,7 @@ pub(super) fn actualizar(c: &mut Contexto<'_>) -> Res<Cambio> {
     let r = el_reparto(c, c.camino[1], true)?;
     let (y, criterios) = la_practica(c, t(&r.x, "practica"))?;
     sin_revisar(&y)?;
+    let practica = t(&y, "id").to_owned();
     if criterios.is_empty() {
         return conflicto("La práctica se ha quedado sin criterios.".into());
     }
@@ -370,6 +420,7 @@ pub(super) fn actualizar(c: &mut Contexto<'_>) -> Res<Cambio> {
             r.id(),
         ],
     )?;
+    huecos::repartido(c.bd, r.id(), &practica)?;
     c.bd.execute(
         "UPDATE practica_alumnos SET estado='', aviso='', cuando=NULL, resultados=NULL, propia=NULL, aprobada=NULL WHERE reparto=?",
         [r.id()],
@@ -482,7 +533,11 @@ pub(super) fn parar(c: &mut Contexto<'_>) -> Res<Cambio> {
 
 // Notas
 /// Lo que verá el alumnado: sin órdenes, sin salidas y sin contar qué miran los criterios ocultos.
-fn publicable(r: &Reparto, f: &Value) -> Result<Value, Error> {
+fn publicable(
+    r: &Reparto,
+    f: &Value,
+    datos: Option<&Map<String, Value>>,
+) -> Result<Value, Error> {
     let res = varios(&f["resultados"])?;
     let (mut ver, mut otros) = (vec![], vec![]);
     if r.x["ver_criterios"] != 0 && !res.is_empty() {
@@ -493,7 +548,7 @@ fn publicable(r: &Reparto, f: &Value) -> Result<Value, Error> {
     }
     let suyos = ver
         .iter()
-        .map(|x| json!({"texto":x["texto"],"puntos":x["puntos"],"pasa":por(&res, x)}));
+        .map(|x| json!({"texto":con_datos(&x["texto"], datos),"puntos":x["puntos"],"pasa":por(&res, x)}));
     let suyos = suyos.collect::<Vec<_>>();
     let resto = (!otros.is_empty()).then(|| {
         let bien = otros.iter().filter(|x| *por(&res, x) == true);
@@ -502,7 +557,11 @@ fn publicable(r: &Reparto, f: &Value) -> Result<Value, Error> {
     Ok(json!({"nota":f["nota"],"comentario":f["comentario"],"criterios":suyos,"otros":resto}))
 }
 /// Aprobada y distinta de lo que ya ve el alumnado.
-fn por_publicar(r: &Reparto, f: &Value) -> Result<bool, Error> {
+fn por_publicar(
+    r: &Reparto,
+    f: &Value,
+    datos: Option<&Map<String, Value>>,
+) -> Result<bool, Error> {
     if f["aprobada"].is_null() {
         return Ok(false);
     }
@@ -510,7 +569,7 @@ fn por_publicar(r: &Reparto, f: &Value) -> Result<bool, Error> {
     if let Some(o) = ya.as_object_mut() {
         o.remove("cuando");
     }
-    Ok(!mismo(&ya, &publicable(r, f)?))
+    Ok(!mismo(&ya, &publicable(r, f, datos)?))
 }
 
 fn es_nota(v: &Value) -> bool {
@@ -567,16 +626,17 @@ fn al_aula(
 pub(super) fn publicar(c: &mut Contexto<'_>) -> Res<Cambio> {
     let r = el_reparto(c, c.camino[1], false)?;
     let (l, mut hechos) = (elegidas(c.datos)?, 0);
+    let datos = huecos::datos(c.bd, r.id(), &l.iter().copied().collect::<Vec<_>>())?;
     for f in filas(
         c.bd,
         "SELECT * FROM practica_alumnos WHERE reparto=?",
         [r.id()],
     )? {
         let persona = f["persona"].as_i64().unwrap_or(0);
-        if !l.contains(&persona) || !por_publicar(&r, &f)? {
+        if !l.contains(&persona) || !por_publicar(&r, &f, datos.get(&persona))? {
             continue;
         }
-        let mut y = publicable(&r, &f)?;
+        let mut y = publicable(&r, &f, datos.get(&persona))?;
         y["cuando"] = json!(c.ahora);
         c.bd.execute(
             "UPDATE practica_alumnos SET publicado=? WHERE reparto=? AND persona=?",
@@ -645,7 +705,10 @@ pub(super) fn notas(c: &mut Contexto<'_>) -> Res<Cambio> {
     let r = el_reparto(c, c.camino[1], false)?;
     let maximo = coma(&puntuar(&r.criterios, &[])["maximo"]);
     let mut l = vec![];
-    for f in personas(c.bd, &r.x)? {
+    let todas = personas(c.bd, &r.x)?;
+    let datos = huecos::datos(c.bd, r.id(), &ids(&todas))?;
+    let huecos = huecos::de_reparto(c.bd, r.id())?.0;
+    for f in todas {
         let res = varios(&f["resultados"])?;
         let cuando = f["cuando"].as_f64().filter(|n| *n != 0.);
         let q = cuando.map_or(Value::Null, |_| puntuar(&r.criterios, &res));
@@ -685,6 +748,11 @@ pub(super) fn notas(c: &mut Contexto<'_>) -> Res<Cambio> {
             };
             dice.to_owned()
         }));
+        let suyos = f["persona"].as_i64().and_then(|p| datos.get(&p));
+        fila.extend(huecos.iter().map(|d| {
+            let v = suyos.and_then(|v| v.get(t(d, "nombre"))?.as_str());
+            v.unwrap_or_default().to_owned()
+        }));
         l.push(fila.into_iter().map(Some).collect());
     }
     let mut cabecera = [
@@ -703,6 +771,7 @@ pub(super) fn notas(c: &mut Contexto<'_>) -> Res<Cambio> {
     .to_vec();
     let suyos = r.criterios.iter().enumerate();
     cabecera.extend(suyos.map(|(n, x)| format!("{}. {}", n + 1, t(x, "texto"))));
+    cabecera.extend(huecos.iter().map(|d| format!("Dato: {}", t(d, "nombre"))));
     let nombre = format!("Notas de {}", nombre_de(r.titulo(), "la práctica"));
     let respuesta = adjunto(
         "text/csv; charset=utf-8",
@@ -763,11 +832,15 @@ pub(super) fn mios(c: &mut Contexto<'_>) -> Res<Cambio> {
     for x in suyos(c, None)? {
         let id = t(&x, "id");
         let activo = x["comprobar"] != 0;
-        let ver = if x["ver_criterios"] != 0 {
+        let datos = huecos::datos(c.bd, id, &[c.persona.id])?.remove(&c.persona.id);
+        let mut ver = if x["ver_criterios"] != 0 {
             visibles(&x)?
         } else {
             vec![]
         };
+        if let Some(v) = &datos {
+            ver = huecos::rellenar(&ver, v)?;
+        }
         let propia = match por_id.get(id) {
             Some(f) if activo => leido(&f["propia"])?,
             _ => Value::Null,
@@ -796,6 +869,7 @@ pub(super) fn mios(c: &mut Contexto<'_>) -> Res<Cambio> {
                 "creado",
             ],
         );
+        y["enunciado"] = con_datos(&y["enunciado"], datos.as_ref());
         junta(
             &mut y,
             json!({"criterios":criterios,"comprobar":activo && !ver.is_empty(),"comprobando":c.aula.practicas.comprobando(&clave),
@@ -841,6 +915,7 @@ pub(super) fn comprobar(c: &mut Contexto<'_>) -> Res<Cambio> {
         return conflicto("Inicia tu escritorio para poder comprobarlo.".into());
     };
     let (id, tope) = (t(&x, "id"), x["por_minuto"].as_u64().unwrap_or(3));
+    let criterios = huecos::para(c.bd, id, c.persona.id, criterios)?;
     let clave = (id.to_owned(), c.persona.id);
     c.aula
         .practicas

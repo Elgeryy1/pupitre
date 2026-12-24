@@ -161,10 +161,12 @@ fn escritorio(
         (id, suya) = desp::enlazado(&mut a_nombre(c, &autor.p), &rec.titulo, &pieza)?;
         if let Some(x) = practica {
             // Lo mismo que «Repartir», con los criterios a la vista y la comprobación permitida.
+            let reparto = crear::clave();
             c.bd.execute(
                 "INSERT INTO practica_repartos(id,practica,titulo,enunciado,criterios,despliegue,pieza,autor,creado,ver_criterios,comprobar,por_minuto) VALUES(?,?,?,?,?,?,?,?,?,1,1,3)",
-                params![crear::clave(), texto_de(&x, "id"), texto_de(&x, "titulo"), texto_de(&x, "enunciado"), texto_de(&x, "criterios"), id, suya, autor.p.id, c.ahora],
+                params![reparto, texto_de(&x, "id"), texto_de(&x, "titulo"), texto_de(&x, "enunciado"), texto_de(&x, "criterios"), id, suya, autor.p.id, c.ahora],
             )?;
+            practicas::huecos::repartido(c.bd, &reparto, texto_de(&x, "id"))?;
         }
         c.bd.execute(
             "UPDATE lti_recursos SET tipo='despliegue',objeto=? WHERE id=?",
