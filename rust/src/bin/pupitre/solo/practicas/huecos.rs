@@ -26,7 +26,7 @@ const LISTAS: &[(&str, &str, &str)] = &[
         "animales",
         "Animales",
         "lobo zorro oso lince tejon nutria erizo ardilla ciervo corzo jabali liebre conejo buho lechuza halcon aguila \
-         milano cigueña grulla garza pato ganso cisne delfin ballena foca pulpo calamar tortuga lagarto salamandra \
+         milano grulla garza pato ganso cisne delfin ballena foca pulpo calamar tortuga lagarto salamandra \
          rana sapo trucha salmon atun mariposa abeja hormiga",
     ),
     (

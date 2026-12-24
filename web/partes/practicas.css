@@ -15,7 +15,7 @@ dialog .bloques{list-style:none;margin:1rem 0;padding:0;display:grid;gap:.6rem}d
 .orden-ver{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:.5rem .7rem;margin:.3rem 0}
 .guia-pp li{margin:.5rem 0}
 /* Huecos */
-.huecos-pp summary{cursor:pointer;font-weight:600}.hueco-pp{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr));gap:0 .8rem;align-items:end;border-top:1px solid var(--linea);padding:.5rem 0}.hueco-pp>button{justify-self:start}
+.huecos-pp summary{cursor:pointer;font-weight:600}.hueco-pp{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr));gap:0 .8rem;align-items:end;border-top:1px solid var(--linea);padding:.5rem 0}.hueco-pp>button{justify-self:start;margin-top:.5rem}
 .barra-pp{display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;margin:.4rem 0}.barra-pp[hidden]{display:none}.barra-pp button{min-height:34px;padding:.1rem .6rem;font-family:ui-monospace,Consolas,monospace;font-size:.85rem;overflow-wrap:anywhere}
 .datos-pp{overflow-wrap:anywhere}
 /* Tabla de la clase */
