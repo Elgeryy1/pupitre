@@ -7,11 +7,8 @@ export LIBVIRT_DEFAULT_URI=qemu:///system
 if [ "${1:-}" = salud ]; then
   [ -w /dev/kvm ] || { echo "No se puede usar /dev/kvm."; exit 1; }
   timeout 8 virsh -q list >/dev/null || { echo "libvirt no contesta."; exit 1; }
-  # La red de los escritorios la crea el portal la primera vez. Si existe, tiene que estar en marcha con su reparto de direcciones.
-  if timeout 5 virsh -q net-info vdi >/dev/null 2>&1; then
-    timeout 5 virsh -q net-info vdi | grep -qE '^Active:\s+yes' || { echo "La red «vdi» está parada."; exit 1; }
-    grep -qx dnsmasq /proc/[0-9]*/comm 2>/dev/null || { echo "No está dnsmasq: los escritorios no reciben dirección."; exit 1; }
-  fi
+  ip link show vdi0 2>/dev/null | grep -q '<[^>]*\bUP\b' || { echo "La red de los escritorios está parada."; exit 1; }
+  [ "$(cat /proc/"$(cat /run/dnsmasq.pid 2>/dev/null)"/comm 2>/dev/null)" = dnsmasq ] || { echo "No está dnsmasq: los escritorios no reciben dirección."; exit 1; }
   exit 0
 fi
 
@@ -51,6 +48,29 @@ install -d /var/lib/libvirt/images /var/lib/libvirt/qemu /var/lib/libvirt/swtpm 
 # Restos de la vez anterior: nada de aquello sigue en marcha.
 rm -rf /run/libvirt/*.pid /run/libvirt/*sock* /run/libvirtd.pid /run/virtlogd.pid /run/libvirt/network/* /run/libvirt/qemu/*.pid /run/libvirt/qemu/*.xml
 
+# La red de los escritorios. Con «nat», libvirt escribe en /proc/sys, que en un contenedor es de solo lectura: el puente,
+# el reparto de direcciones y la salida a internet se ponen aquí y a libvirt se le declara como puente ya hecho.
+if ! ip link show vdi0 >/dev/null 2>&1; then
+  ip link add vdi0 type bridge stp_state 1 forward_delay 0 && ip addr add 10.77.0.1/24 dev vdi0 && ip link set vdi0 up \
+    || { echo "No se puede crear la red de los escritorios."; exit 1; }
+fi
+nft -f - <<'FIN' || { echo "No se puede dar salida a la red de los escritorios."; exit 1; }
+table ip pupitre
+delete table ip pupitre
+table ip pupitre {
+  chain salida { type nat hook postrouting priority srcnat; ip saddr 10.77.0.0/24 ip daddr != 10.77.0.0/24 masquerade; }
+  chain paso { type filter hook forward priority filter; oifname "vdi0" iifname != "vdi0" ct state new drop; }
+}
+FIN
+mkdir -p /var/lib/libvirt/dnsmasq
+reparto() {
+  dnsmasq --keep-in-foreground --conf-file=/dev/null --interface=vdi0 --bind-interfaces --except-interface=lo \
+    --dhcp-range=10.77.0.10,10.77.0.250,30m --dhcp-authoritative --no-ping --dhcp-leasefile=/var/lib/libvirt/dnsmasq/vdi.leases \
+    --pid-file=/run/dnsmasq.pid &
+  REPARTO=$!
+}
+reparto
+
 virtlogd -d || { echo "No ha arrancado virtlogd."; exit 1; }
 libvirtd &
 DEMONIO=$!
@@ -65,28 +85,37 @@ parar() {
     for m in $vivas; do timeout 5 virsh shutdown "$m" >/dev/null 2>&1; done
     for _ in $(seq "${PUPITRE_ESPERA_APAGADO:-60}"); do [ -z "$(timeout 5 virsh -q list --name 2>/dev/null | grep . || true)" ] && break; sleep 1; done
   fi
-  kill "$DEMONIO" 2>/dev/null
+  kill "$DEMONIO" "$REPARTO" 2>/dev/null
 }
 trap parar TERM INT
 
 for _ in $(seq 100); do timeout 2 virsh -q list >/dev/null 2>&1 && break; sleep 0.2; done
 timeout 5 virsh -q list >/dev/null || { echo "libvirt no ha arrancado."; exit 1; }
-# Lo que tuviera marcado como arranque propio.
-for r in $(virsh -q net-list --inactive --name 2>/dev/null); do virsh net-start "$r" || true; done
+if ! virsh -q net-info vdi >/dev/null 2>&1; then
+  echo "<network><name>vdi</name><forward mode='bridge'/><bridge name='vdi0'/></network>" >/tmp/vdi.xml
+  virsh -q net-define /tmp/vdi.xml && virsh -q net-autostart vdi || exit 1
+fi
+virsh -q net-info vdi | grep -qE '^Active:\s+yes' || virsh -q net-start vdi || exit 1
 # Los demás contenedores comparten la red de este: con la marca saben que hay que volver a entrar en ella.
 cat /proc/sys/kernel/random/uuid >/run/marca/arranque
 echo "Motor en marcha."
 
 while true; do
-  wait "$DEMONIO"
+  wait -n
   [ -n "$PARAR" ] && break
-  kill -0 "$DEMONIO" 2>/dev/null && continue
-  # Las máquinas siguen aunque libvirt caiga: se vuelve a iniciar sin tocarlas.
-  echo "libvirt ha terminado. Se vuelve a iniciar."
-  sleep 2
-  rm -f /run/libvirtd.pid
-  libvirtd &
-  DEMONIO=$!
+  if ! kill -0 "$REPARTO" 2>/dev/null; then
+    echo "dnsmasq ha terminado. Se vuelve a iniciar."
+    sleep 2
+    reparto
+  fi
+  if ! kill -0 "$DEMONIO" 2>/dev/null; then
+    # Las máquinas siguen aunque libvirt caiga: se vuelve a iniciar sin tocarlas.
+    echo "libvirt ha terminado. Se vuelve a iniciar."
+    sleep 2
+    rm -f /run/libvirtd.pid
+    libvirtd &
+    DEMONIO=$!
+  fi
 done
 wait
 exit 0
