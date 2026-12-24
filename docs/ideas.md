@@ -23,6 +23,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ✅ Asistente de IA que puede manejar el portal, con permisos por clave y aprobación de una persona
 - ✅ Aula en vivo: ver pantallas, bloquear, enseñar una pantalla y mandar mensajes
 - ✅ Despliegues, tareas, asistencia, redes de prácticas, reservas y horarios
+- ⬜ Redes del centro: con nombre, aisladas o unidas a un puente o VLAN permitido, compartidas por persona, grupo o rol (hecho en Rust en `g/catalogo-redes`, sin unir)
 - ✅ Papelera, puntos de recuperación, versiones de plantilla y copias de seguridad
 - ✅ 42 situaciones que podían fallar en la base, arregladas
 - ✅ Un escritorio de usar y tirar que se cae va a la papelera (falta probarlo con el portal y máquinas reales)

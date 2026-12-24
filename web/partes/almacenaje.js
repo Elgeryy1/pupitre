@@ -1,6 +1,7 @@
 import { colorDe, icono, portada } from "../dibujos.js";
 import { donde, otroEquipo } from "./copias-fuera.js";
 import { ROLES, alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, cuando, datos, dialogo, ganchos, gb, guarda, h, intentar, junta, menuDe, pedir, pintar, plazo, refrescar, vacio, yo } from "../nucleo.js";
+import { campoPlantilla } from "./redes-centro.js";
 // Papelera, puntos de recuperación, plantillas, espacio y copias de seguridad.
 
 const peso = (b) => b >= 2 ** 30 ? (b / 2 ** 30).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB" : Math.ceil(b / 2 ** 20).toLocaleString("es-ES") + " MB";
@@ -155,7 +156,7 @@ const borrarPlantilla = (p) => conDetalle(p, (x) => {
   h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, no ? "Cerrar" : "Cancelar"), !no && h("button", { class: "fuerte", onclick: () => { d.close(); hacer(() => api(`plantillas/${p.id}/borrar`, "POST", { arrastrar: n, despliegues: dd }), x.horas ? "Está en la papelera." : "Plantilla eliminada."); } }, n ? `Eliminar la plantilla y ${varios(n, "escritorio", "escritorios")}` : "Eliminar")));
 });
 function menuPlantilla(p) {
-  const editar = () => pedir("Nombre y descripción", null, [["nombre", "Nombre", { maxlength: 40, value: p.nombre }], ["detalle", "Descripción", { maxlength: 140, value: p.detalle, required: false }]], "Guardar", (d) => api(`plantillas/${p.id}/editar`, "POST", d));
+  const editar = () => { const red = campoPlantilla(p); pedir("Nombre y descripción", null, [["nombre", "Nombre", { maxlength: 40, value: p.nombre }], ["detalle", "Descripción", { maxlength: 140, value: p.detalle, required: false }], ...red.campos], "Guardar", (d) => api(`plantillas/${p.id}/editar`, "POST", red.envio(d))); };
   const l = p.mia ? [
     ["Cambiar el contenido", () => pedir(`Cambiar «${p.nombre}»`, "Se crea un escritorio con esta plantilla. Instala o quita lo que quieras y después elige «Publicar».", [pideEquipo()], "Abrir en un escritorio", async (d) => { await api(`plantillas/${p.id}/abrir`, "POST", deNumeros(d)); avisar("Lo tienes en «Escritorios»."); })],
     ["Nombre y descripción", editar], [p.portada ? "Cambiar la portada" : "Poner una portada", () => pedir("Portada", "Se recorta a formato panorámico.", [["imagen", "Imagen", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif", ayuda: "PNG, JPG, WEBP o GIF, hasta 5 MB." }]], "Usar esta imagen", (d) => subirPortada(p, d.imagen))],

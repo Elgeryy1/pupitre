@@ -171,4 +171,5 @@ async def main():
         assert c in [r["id"] for r in x] and len(x) == len(hay) and 1 < len(hay) <= 61, (len(x), len(hay))
         print(f"Corte: {len(hay) - 1} de 60 redes creadas, ninguna a medias.")
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
