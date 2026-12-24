@@ -1,6 +1,6 @@
 // Varios almacenes de discos, dentro de Almacenamiento: cuánto queda en cada uno, para qué se usa y mover discos.
 // Qué carpetas hay lo decide la configuración del servidor: aquí solo se eligen por nombre.
-import { api, avisar, confirmar, cuadro, h, pedir } from "../nucleo.js";
+import { api, avisar, confirmar, h, pedir } from "../nucleo.js";
 
 const USOS = [["escritorios", "Escritorios"], ["plantillas", "Plantillas"], ["copias", "Copias de seguridad"]];
 let abierto = false;
@@ -30,11 +30,11 @@ export function verAlmacenes(r, { peso, barra, hacer }) {
   const mover = (c) => pedir(`Mover «${c.nombre}»`, "Se copia, se comprueba y después se quita el de antes. Mientras tanto no se puede iniciar.",
     [["almacen", "Mover a", { opciones: r.almacenes.filter((a) => a.nombre !== c.almacen && !a.aviso).map((a) => [a.nombre, `${a.nombre} (${peso(a.libre)} libres)`]) }]], "Mover",
     async (d) => { if (!d.almacen) return avisar("No hay otro almacén disponible.", true); await hacer(() => api("almacenes/mover", "POST", { tipo: c.tipo, id: c.id, almacen: d.almacen }), "Moviendo…"); });
-  const filas = r.cosas.map((c) => [
+  // En lista y no en tabla: así el botón no se sale en el móvil.
+  const fila = (c) => h("li", {},
     h("div", {}, h("strong", {}, c.nombre), h("div", { class: "tenue" }, c.tipo === "plantilla" ? "Plantilla" : c.quien, c.motivo ? ` · ${c.motivo}` : "")),
-    h("span", { class: "junto" }, c.almacen), h("span", { class: "junto" }, c.bytes ? peso(c.bytes) : "–"),
-    h("button", { class: "suave", disabled: moviendo || !!c.motivo, "data-k": "mover-" + c.id, "aria-label": `Mover ${c.nombre}`, onclick: () => mover(c) }, "Mover"),
-  ]);
+    h("span", { class: "tenue" }, c.almacen, c.bytes ? ` · ${peso(c.bytes)}` : ""),
+    h("button", { class: "suave", disabled: moviendo || !!c.motivo, "data-k": "mover-" + c.id, "aria-label": `Mover ${c.nombre}`, onclick: () => mover(c) }, "Mover"));
   return h("section", { class: "caja almacenes", "aria-labelledby": "almacenes-titulo" },
     h("h2", { id: "almacenes-titulo" }, "Almacenes"),
     h("ul", { class: "almacen-lista" }, r.almacenes.map(almacen)),
@@ -44,5 +44,5 @@ export function verAlmacenes(r, { peso, barra, hacer }) {
       moviendo && barra(t.hecho, t.total, "Progreso")),
     h("details", { open: abierto, ontoggle: (e) => { abierto = e.target.open; } },
       h("summary", { "data-k": "mover-discos" }, "Mover escritorios y plantillas"),
-      filas.length ? cuadro(["Qué", "Almacén", "Ocupa", ""], filas) : h("p", { class: "tenue" }, "Todavía no hay nada que mover.")));
+      r.cosas.length ? h("ul", { class: "almacen-cosas" }, r.cosas.map(fila)) : h("p", { class: "tenue" }, "Todavía no hay nada que mover.")));
 }
