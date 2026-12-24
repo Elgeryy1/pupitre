@@ -367,10 +367,8 @@ fn orden(
     let mut fin = None;
     loop {
         match recibe.recv_timeout(Duration::from_millis(100)) {
-            Ok(x) => {
-                oye(&x);
-                continue;
-            }
+            // Sin volver arriba: aunque no pare de escribir, hay que mirar si se cancela o se pasa de tiempo.
+            Ok(x) => oye(&x),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 std::thread::sleep(Duration::from_millis(20));

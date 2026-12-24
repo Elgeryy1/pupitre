@@ -375,6 +375,54 @@ fn mib(cantidad: &str, unidad: &str) -> Option<i64> {
     n.checked_mul(1 << potencia).map(|b| b >> 20)
 }
 
+/// Un OVF de verdad no llega a la docena.
+const MAX_HONDO: usize = 64;
+/// Si hay demasiadas etiquetas unas dentro de otras. Quien lee el XML se llama a sí mismo por cada una,
+/// y al acabarse la pila se cae el portal entero: hay que mirarlo antes.
+fn hondo(t: &str) -> bool {
+    let (mut resto, mut n) = (t, 0usize);
+    while let Some(i) = resto.find('<') {
+        resto = &resto[i..];
+        let fin = [("<!--", "-->"), ("<![CDATA[", "]]>"), ("<?", "?>")]
+            .iter()
+            .find(|x| resto.starts_with(x.0));
+        if let Some((abre, cierra)) = fin {
+            let Some(j) = resto[abre.len()..].find(cierra) else {
+                return false; // sin cerrar: el lector lo rechaza ahí mismo
+            };
+            resto = &resto[abre.len() + j + cierra.len()..];
+            continue;
+        }
+        let mut comilla = None;
+        let Some(j) = resto.find(|c| match comilla {
+            Some(x) => {
+                if c == x {
+                    comilla = None;
+                }
+                false
+            }
+            None if matches!(c, '"' | '\'') => {
+                comilla = Some(c);
+                false
+            }
+            None => c == '>',
+        }) else {
+            return false;
+        };
+        let etiqueta = &resto[..j];
+        if etiqueta.starts_with("</") {
+            n = n.saturating_sub(1);
+        } else if !etiqueta.ends_with('/') {
+            n += 1;
+            if n > MAX_HONDO {
+                return true;
+            }
+        }
+        resto = &resto[j + 1..];
+    }
+    false
+}
+
 pub(super) fn ovf(dato: &[u8]) -> Res<Maquina> {
     let mal = || "No se entiende la descripción de la máquina (OVF).".to_owned();
     let t = std::str::from_utf8(dato).map_err(|_| mal())?;
@@ -382,6 +430,9 @@ pub(super) fn ovf(dato: &[u8]) -> Res<Maquina> {
     let bajo = t.to_ascii_lowercase();
     if bajo.contains("<!doctype") || bajo.contains("<!entity") {
         return Err("La descripción de la máquina define entidades. No se admite.".into());
+    }
+    if hondo(t) {
+        return Err(mal());
     }
     let x = Element::parse(t.trim_start_matches('\u{feff}').as_bytes()).map_err(|_| mal())?;
     if x.name != "Envelope" || buscar(&x, "VirtualSystem").len() != 1 {
@@ -689,6 +740,20 @@ mod pruebas {
 </VirtualHardwareSection>
 <vbox:Machine OSType="Windows10_64"><Hardware><Firmware type="EFI"/></Hardware></vbox:Machine>
 </VirtualSystem></Envelope>"#;
+
+    #[test]
+    fn etiquetas_muy_metidas() {
+        assert!(!hondo(OVF));
+        assert!(!hondo(
+            "<a b='>/>'><!-- <a><a> --><![CDATA[<a><a>]]><?x <a> ?><c/></a>"
+        ));
+        assert!(hondo(&"<a>".repeat(MAX_HONDO + 1)));
+        // Lo que parece un cierre y no lo es no descuenta.
+        assert!(hondo(&"<a x='</a>'><!--</a>-->".repeat(MAX_HONDO + 1)));
+        let n = 100_000;
+        let d = "<a>".repeat(n) + &"</a>".repeat(n);
+        assert!(ovf(d.as_bytes()).is_err());
+    }
 
     #[test]
     fn descripcion_de_la_maquina() {
