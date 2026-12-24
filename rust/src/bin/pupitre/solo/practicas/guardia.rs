@@ -143,10 +143,6 @@ fn en_persona(c: &Contexto<'_>) -> Res<()> {
     Ok(())
 }
 
-fn preparar(bd: &Connection) -> Result<(), Error> {
-    Ok(bd.execute_batch(include_str!("guardia/tablas.sql"))?)
-}
-
 fn json_ok(v: Value) -> Res<Cambio> {
     Ok(Cambio::json(StatusCode::OK, v, None))
 }
@@ -174,7 +170,6 @@ fn el_guion(c: &Contexto<'_>) -> Res<(Value, Value)> {
 fn nuevo(c: &mut Contexto<'_>) -> Res<Cambio> {
     en_persona(c)?;
     let ficha = guion::leer(c.datos)?;
-    preparar(c.bd)?;
     let id = crear::clave();
     c.bd.execute(
         "INSERT INTO guardia_guiones(id,autor,ficha,creado,cambiado) VALUES(?1,?2,?3,?4,?4)",

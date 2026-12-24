@@ -110,3 +110,12 @@ BEGIN SELECT RAISE(ABORT,'reto: Esa red está en un reto abierto: no se cambia h
 CREATE TRIGGER IF NOT EXISTS retos_red_fuera BEFORE DELETE ON redes
 WHEN EXISTS(SELECT 1 FROM reto_redes r JOIN reto_aperturas a ON a.id=r.apertura WHERE a.abierta AND r.red=OLD.id)
 BEGIN SELECT RAISE(ABORT,'reto: Esa red está en un reto abierto: no se elimina hasta que se pare.'); END;
+-- Guiones y turnos de la guardia.
+CREATE TABLE IF NOT EXISTS guardia_guiones(
+  id TEXT PRIMARY KEY, autor INTEGER REFERENCES personas(id) ON DELETE SET NULL, ficha TEXT NOT NULL, creado REAL NOT NULL, cambiado REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS guardia_turnos(
+  id TEXT PRIMARY KEY, ficha TEXT NOT NULL, despliegue TEXT NOT NULL, pieza TEXT NOT NULL, autor INTEGER REFERENCES personas(id) ON DELETE SET NULL,
+  creado REAL NOT NULL, minutos INTEGER NOT NULL, estado TEXT NOT NULL, corrido REAL NOT NULL, ultimo REAL NOT NULL, adelantos TEXT NOT NULL, limpiar INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS guardia_puestos(
+  turno TEXT NOT NULL REFERENCES guardia_turnos(id) ON DELETE CASCADE, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,
+  escritorio TEXT NOT NULL, datos TEXT NOT NULL, mirado REAL NOT NULL, PRIMARY KEY(turno, persona));

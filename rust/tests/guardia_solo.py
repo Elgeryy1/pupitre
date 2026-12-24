@@ -148,11 +148,11 @@ async def principal():
         def tablas():
             return sorted(n for n, in bd("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'guardia%'"))
 
-        # Sin usarla no hay tablas, y leer no las crea. La base solo se mira con el portal parado.
+        # Las tablas van con las demás propias (propias.sql). La base solo se mira con el portal parado.
         async with rust(datos) as base:
             assert (await pide("docente","GET","guardia"))["guiones"]==[]
             assert await pide("alumno","GET","guardia/mias")==[]
-        assert tablas()==[]
+        assert tablas()==["guardia_guiones","guardia_puestos","guardia_turnos"]
         async with rust(datos) as base:
             for metodo,ruta in (("GET","guardia"),("GET","guardia/ejemplos"),("POST","guardia/guiones"),("GET","guardia/guiones/x"),
                                 ("GET","guardia/turnos/x"),("POST","guardia/turnos/x/terminar"),("GET","guardia/turnos/x/personas/4"),("POST","guardia/turnos/x/nota")):
