@@ -14,7 +14,7 @@ from xml.etree import ElementTree as ET
 import aiohttp
 from PIL import Image, ImageChops, ImageStat
 from aula_solo import apuntar, examen, gente, quieta, sesiones_de, sin_registro
-from solo_base import portales, rust
+from solo_base import PROPIAS, portales, rust
 from pruebas import test_equipos as doble
 from vdi import partes, web
 from vdi.motor import CARPETA, xml_dominio
@@ -139,7 +139,7 @@ class Par:
                 return "ahora"
             return re.sub(r"-d[0-9a-f]{6}\.qcow2","-d‹›.qcow2",self.quitar(lado,x)) if isinstance(x,str) else x
         with closing(sqlite3.connect(self.datos/"portal.db")) as db:
-            nombres=[f[0] for f in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN('sesiones','accesos','plazos','muestras') ORDER BY 1")]
+            nombres=[f[0] for f in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN('sesiones','accesos','plazos','muestras') ORDER BY 1") if f[0] not in PROPIAS]
             assert len(nombres)>50
             for t in nombres:
                 py,rs=([tuple(valor(n,x) for x in f) for f in bd.execute(f"SELECT * FROM {t} ORDER BY rowid")] for n,bd in enumerate((self.a.db,db)))
