@@ -123,7 +123,7 @@ def preparar(sesiones):
         for usuario, rol, categoria in (("otro", "docente", "general"), ("ajeno", "gestor", "otra")):
             i = a.crear_persona(usuario, usuario.title(), "A", rol, categoria=categoria, cifrada="externa$$")[0]
             sesiones[usuario] = a.abrir_sesion(i)
-        sesiones["_docente"] = a.uno("SELECT id FROM personas WHERE usuario='docente'")[0]
+        sesiones["_docente"] = a.uno("SELECT id FROM personas WHERE usuario='docente'")["id"]
     return f
 
 
