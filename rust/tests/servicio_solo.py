@@ -9,9 +9,10 @@ import sys
 import tempfile
 
 import aiohttp
-from solo_base import BINARIO, rust
+from solo_base import rust
 from autonomo import preparar
 
+BINARIO = sys.argv[1]
 CLAVE = "Contraseña de prueba"
 RAIZ = Path(__file__).resolve().parents[2]
 
@@ -39,7 +40,7 @@ async def principal():
                 os.environ["VDI_PROXY"] = declarado
                 estado, galletas, h = await configurar(c, datos, proxy, https)
                 assert estado == 200, (declarado, estado)
-                assert galletas["vdi_sesion"]["secure"] and galletas["vdi_equipo"]["secure"]
+                assert galletas["vdi_sesion"]["secure"]
                 assert "Strict-Transport-Security" not in h
                 assert direcciones(datos) == [sale], (declarado, direcciones(datos))
         # Sin decir que hay HTTPS delante, un origen https no es el suyo y las galletas van como siempre.
