@@ -130,10 +130,7 @@ struct Ficha {
 impl Ficha {
     fn clave(&self) -> String {
         let foto = self.foto.map_or(0., |f| f.0);
-        format!(
-            "{}|{}|{}|{foto}",
-            self.uuid, self.generacion, self.version
-        )
+        format!("{}|{}|{}|{foto}", self.uuid, self.generacion, self.version)
     }
 }
 
@@ -174,9 +171,8 @@ fn ficha(c: &Contexto<'_>) -> Res<Ficha> {
     {
         return conflicto("Durante un examen no se puede mirar qué ha cambiado.".into());
     }
-    f.foto = c
-        .bd
-        .query_row(
+    f.foto =
+        c.bd.query_row(
             "SELECT cuando,persona FROM foto_plantilla WHERE plantilla=? AND version=?",
             params![f.plantilla, f.version],
             |r| Ok((r.get(0)?, r.get(1)?)),
@@ -207,7 +203,10 @@ fn mirado(c: &Contexto<'_>, f: &Ficha, que: &str) -> Result<(), Error> {
     if f.dueno != c.persona.id {
         anotar(
             c,
-            &format!("{que} en el escritorio «{}» de {}", f.nombre, f.dueno_nombre),
+            &format!(
+                "{que} en el escritorio «{}» de {}",
+                f.nombre, f.dueno_nombre
+            ),
         )?;
     }
     Ok(())
@@ -320,7 +319,10 @@ fn fotografiar(c: &mut Contexto<'_>) -> Res<Cambio> {
         return conflicto("Se está mirando ese escritorio. Espera a que termine.".into());
     }
     cola(&l)?;
-    l.insert(f.id.clone(), nueva(f.clave(), HashSet::from([c.persona.id])));
+    l.insert(
+        f.id.clone(),
+        nueva(f.clave(), HashSet::from([c.persona.id])),
+    );
     anotar(
         c,
         &format!(
@@ -543,10 +545,10 @@ fn inventario(x: &mut Invitado<'_>, desde: &str) -> Result<Foto, String> {
     f.paquetes = lista(PAQUETES, &[], 40., "paquetes", 400_000)
         .map(|s| comparar::paquetes(&texto(s)))
         .filter(|l| !l.is_empty());
-    f.manuales = lista(MANUALES, &[], 40., "paquetes", 100_000)
-        .map(|s| comparar::manuales(&texto(s)));
-    f.servicios = lista(SERVICIOS, &[], 30., "servicios", 50_000)
-        .map(|s| comparar::servicios(&texto(s)));
+    f.manuales =
+        lista(MANUALES, &[], 40., "paquetes", 100_000).map(|s| comparar::manuales(&texto(s)));
+    f.servicios =
+        lista(SERVICIOS, &[], 30., "servicios", 50_000).map(|s| comparar::servicios(&texto(s)));
     f.sistema = lista(SISTEMA, &[], 60., "sistema", 450_000).map(|s| comparar::archivos(&s));
     f.personales =
         lista(PERSONALES, &[desde], 60., "personales", 450_000).map(|s| comparar::archivos(&s));
@@ -592,7 +594,10 @@ fn contenidos(x: &mut Invitado<'_>) -> Result<BTreeMap<String, String>, String> 
             if total > MAX_CONTENIDOS {
                 return Ok(res);
             }
-            res.insert(ruta.to_owned(), String::from_utf8_lossy(&dentro).into_owned());
+            res.insert(
+                ruta.to_owned(),
+                String::from_utf8_lossy(&dentro).into_owned(),
+            );
         }
         match sigue {
             Some(n) => desde = n,

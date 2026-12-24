@@ -100,11 +100,7 @@ pub(super) fn cuentas(t: &str) -> BTreeMap<String, String> {
             let uid: u32 = uid.parse().ok()?;
             palabra(n, 40, "_-.$").then(|| {
                 let entra = !sh.ends_with("nologin") && !sh.ends_with("false");
-                let entra = if entra {
-                    ", puede iniciar sesión"
-                } else {
-                    ""
-                };
+                let entra = if entra { ", puede iniciar sesión" } else { "" };
                 (n.to_owned(), format!("Número {uid}{entra}"))
             })
         })
@@ -323,16 +319,28 @@ fn delicada(ruta: &str, l: &str) -> bool {
     };
     let resto = &b[desde..];
     let resto = resto.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
-    let valor = resto
-        .trim_matches(|c: char| c.is_whitespace() || "=:\"';,".contains(c));
+    let valor = resto.trim_matches(|c: char| c.is_whitespace() || "=:\"';,".contains(c));
     !matches!(
         valor,
-        "" | "yes" | "no" | "true" | "false" | "on" | "off" | "none" | "0" | "1" | "prohibit-password"
+        "" | "yes"
+            | "no"
+            | "true"
+            | "false"
+            | "on"
+            | "off"
+            | "none"
+            | "0"
+            | "1"
+            | "prohibit-password"
     )
 }
 
 /// Las líneas que cambian, con tres de alrededor: «+», «-», « » y «…» delante.
-pub(super) fn diferencias(ruta: &str, antes: &str, ahora: &str) -> Result<Vec<String>, &'static str> {
+pub(super) fn diferencias(
+    ruta: &str,
+    antes: &str,
+    ahora: &str,
+) -> Result<Vec<String>, &'static str> {
     if antes.contains('\0') || ahora.contains('\0') {
         return Err("No es un archivo de texto.");
     }
@@ -347,7 +355,10 @@ pub(super) fn diferencias(ruta: &str, antes: &str, ahora: &str) -> Result<Vec<St
         .zip(b[principio..].iter().rev())
         .take_while(|(x, y)| x == y)
         .count();
-    let (x, y) = (&a[principio..a.len() - final_], &b[principio..b.len() - final_]);
+    let (x, y) = (
+        &a[principio..a.len() - final_],
+        &b[principio..b.len() - final_],
+    );
     if x.len() > MAX_LINEAS || y.len() > MAX_LINEAS {
         return Err("Han cambiado demasiadas líneas para enseñarlas aquí.");
     }
@@ -414,17 +425,14 @@ struct Grupo {
 }
 
 /// El informe y los archivos de configuración de los que se pueden pedir las diferencias.
-pub(super) fn informe(
-    foto: Option<&Foto>,
-    ahora: &Foto,
-    creado: f64,
-) -> (Value, BTreeSet<String>) {
+pub(super) fn informe(foto: Option<&Foto>, ahora: &Foto, creado: f64) -> (Value, BTreeSet<String>) {
     // Un margen: el reloj del escritorio y el del servidor no van a la par.
     let desde = creado as i64 - 5;
     let mut grupos: Vec<Grupo> = vec![];
     let mut falta: Vec<&str> = vec![];
     let mut diffables = BTreeSet::new();
-    let cortada = |k: &str| ahora.cortadas.contains(k) || foto.is_some_and(|f| f.cortadas.contains(k));
+    let cortada =
+        |k: &str| ahora.cortadas.contains(k) || foto.is_some_and(|f| f.cortadas.contains(k));
     let mut pon = |id, titulo, items: Vec<Value>, cortado| {
         if !items.is_empty() {
             grupos.push(Grupo {
@@ -463,7 +471,12 @@ pub(super) fn informe(
             let c = cortada("paquetes");
             pon("instalados", "Programas instalados", a_proposito, c);
             pon("quitados", "Programas quitados", fuera, c);
-            pon("dependencias", "Instalados porque otros los necesitan", dependencias, c);
+            pon(
+                "dependencias",
+                "Instalados porque otros los necesitan",
+                dependencias,
+                c,
+            );
             pon("actualizados", "Programas actualizados", cambiados, c);
         }
         _ => falta.push("los programas instalados o quitados"),
@@ -499,7 +512,11 @@ pub(super) fn informe(
                     .map(|(n, d)| uno(n, d.clone()))
                     .collect::<Vec<_>>()
             };
-            nuevas = hay.keys().filter(|n| !antes.contains_key(*n)).cloned().collect();
+            nuevas = hay
+                .keys()
+                .filter(|n| !antes.contains_key(*n))
+                .cloned()
+                .collect();
             pon("cuentas", "Cuentas nuevas", l(hay, antes), false);
             pon("sin_cuenta", "Cuentas quitadas", l(antes, hay), false);
         }
@@ -520,8 +537,10 @@ pub(super) fn informe(
     let mut config = 0;
     match &ahora.sistema {
         Some(hay) => {
-            let (mut c_cambia, mut c_nueva, mut c_fuera, mut c_desde) = (vec![], vec![], vec![], vec![]);
-            let (mut o_cambia, mut o_nuevo, mut o_fuera, mut o_desde) = (vec![], vec![], vec![], vec![]);
+            let (mut c_cambia, mut c_nueva, mut c_fuera, mut c_desde) =
+                (vec![], vec![], vec![], vec![]);
+            let (mut o_cambia, mut o_nuevo, mut o_fuera, mut o_desde) =
+                (vec![], vec![], vec![], vec![]);
             let huella = |f: Option<&Foto>, r: &str| f?.huellas.as_ref()?.get(r).cloned();
             for (r, a) in hay.iter().filter(|(r, _)| !ruido(r)) {
                 let etc = r.starts_with("/etc/");
@@ -542,7 +561,9 @@ pub(super) fn informe(
                         Some(v) => {
                             let distinto = match (huella(foto, r), huella(Some(ahora), r)) {
                                 (Some(x), Some(y)) => x != y,
-                                _ => v.bytes != a.bytes || a.cambiado >= desde && v.fecha != a.fecha,
+                                _ => {
+                                    v.bytes != a.bytes || a.cambiado >= desde && v.fecha != a.fecha
+                                }
                             };
                             if distinto {
                                 let puede = puede && copia;
@@ -561,21 +582,63 @@ pub(super) fn informe(
                 }
             }
             if let Some(antes) = antes.filter(|_| !cortada("sistema")) {
-                for (r, a) in antes.iter().filter(|(r, _)| !ruido(r) && !hay.contains_key(*r)) {
-                    if r.starts_with("/etc/") { &mut c_fuera } else { &mut o_fuera }
-                        .push(fila(r, a, false));
+                for (r, a) in antes
+                    .iter()
+                    .filter(|(r, _)| !ruido(r) && !hay.contains_key(*r))
+                {
+                    if r.starts_with("/etc/") {
+                        &mut c_fuera
+                    } else {
+                        &mut o_fuera
+                    }
+                    .push(fila(r, a, false));
                 }
             }
             config = c_cambia.len() + c_desde.len();
             let c = cortada("sistema");
             pon("config", "Archivos de configuración cambiados", c_cambia, c);
-            pon("config_nueva", "Archivos de configuración nuevos", c_nueva, c);
-            pon("config_fuera", "Archivos de configuración borrados", c_fuera, c);
-            pon("config_desde", "Configuración cambiada o creada desde que se creó el escritorio", c_desde, c);
-            pon("otros_cambia", "Otros archivos del sistema cambiados", o_cambia, c);
-            pon("otros_nuevo", "Otros archivos del sistema nuevos", o_nuevo, c);
-            pon("otros_fuera", "Otros archivos del sistema borrados", o_fuera, c);
-            pon("otros_desde", "Otros archivos del sistema cambiados o creados", o_desde, c);
+            pon(
+                "config_nueva",
+                "Archivos de configuración nuevos",
+                c_nueva,
+                c,
+            );
+            pon(
+                "config_fuera",
+                "Archivos de configuración borrados",
+                c_fuera,
+                c,
+            );
+            pon(
+                "config_desde",
+                "Configuración cambiada o creada desde que se creó el escritorio",
+                c_desde,
+                c,
+            );
+            pon(
+                "otros_cambia",
+                "Otros archivos del sistema cambiados",
+                o_cambia,
+                c,
+            );
+            pon(
+                "otros_nuevo",
+                "Otros archivos del sistema nuevos",
+                o_nuevo,
+                c,
+            );
+            pon(
+                "otros_fuera",
+                "Otros archivos del sistema borrados",
+                o_fuera,
+                c,
+            );
+            pon(
+                "otros_desde",
+                "Otros archivos del sistema cambiados o creados",
+                o_desde,
+                c,
+            );
         }
         None => falta.push("los archivos del sistema"),
     }
@@ -596,7 +659,12 @@ pub(super) fn informe(
                 .map(|(r, a)| fila(r, a, false))
                 .collect::<Vec<_>>();
             suyos = l.len();
-            pon("personales", "Archivos creados o cambiados en las carpetas personales", l, cortada("personales"));
+            pon(
+                "personales",
+                "Archivos creados o cambiados en las carpetas personales",
+                l,
+                cortada("personales"),
+            );
         }
         None => falta.push("las carpetas personales"),
     }
@@ -683,7 +751,10 @@ fn resumen(c: &Cuenta) -> String {
         l.push(format!("ha instalado {}", nombres(&c.instalados)));
     }
     if c.quitados > 0 {
-        l.push(format!("ha quitado {}", n(c.quitados, "programa", "programas")));
+        l.push(format!(
+            "ha quitado {}",
+            n(c.quitados, "programa", "programas")
+        ));
     }
     if !c.arrancan.is_empty() {
         l.push(format!("ahora arranca solo {}", nombres(&c.arrancan)));
