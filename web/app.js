@@ -2,11 +2,13 @@ import { icono, portada } from "./dibujos.js";
 import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, errores, fijar, formulario, ganchos, gb, guarda, h, iniciales, intentar, junta, llano, logo, menuDe, nombreGrupo, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, salir, sesion, verErrores, yo } from "./nucleo.js";
 import "./partes/indice.js";
 import { avisoApagado, nuevoEscritorio, puedeCrear } from "./partes/equipos.js";
-let huella = "", reloj = 0, enMenu = "";
+let huella = "", pintado = 0, reloj = 0, enMenu = "";
+let apretado = false, eligiendo = 0;       // con el botón del ratón (o el dedo) apoyado, y hasta cuándo se espera a quien abre un desplegable
 let vista = localStorage.getItem("vista") === "tabla" ? "tabla" : "tarjetas", texto = "", orden = ["", 1];
 const PAGINA = 60;                         // tarjetas que se pintan de una vez; el resto, al acercarse al final
 let tope = PAGINA;
-const filtros = new Set();
+const filtros = new Set(), marcados = new Set();
+let marcando = false;                      // con casillas, para dar la misma orden a varios
 const fotos = new Map();
 
 // Para las partes que pintan escritorios a su manera (el aula, los despliegues)
@@ -54,6 +56,14 @@ const ESTADOS = { creando: ["Preparando", "paso"], apagado: ["Parado", ""], arra
 const VIVO = ["listo", "arrancando"], QUIETO = ["apagado", "error"];
 const hacer = (e, que, bien) => intentar(() => api(`escritorios/${e.id}/${que}`, "POST"), bien);
 const abrir = (e) => { const f = junta("principal", e)[0]; if (f) f(); else location.href = "/consola?id=" + encodeURIComponent(e.id); };
+// La consola ya espera a que arranque. Un programa aparte se abre cuando el escritorio está en marcha, si no tarda demasiado.
+const porAbrir = new Map();
+async function iniciarYAbrir(e) {
+  if (!await hacer(e, "encender")) return;
+  if (!junta("principal", e).length) return abrir(e);
+  porAbrir.set(e.id, Date.now() + 180000); avisar("Se abrirá en cuanto arranque.");
+}
+ganchos.datos.push(() => { for (const [id, tope1] of porAbrir) { const e = datos.escritorios.find((x) => x.id === id); if (e?.estado === "arrancando" && Date.now() < tope1) continue; porAbrir.delete(id); if (e?.estado === "listo") abrir(e); } });
 const ajena = (e) => e.dueno !== yo.id;
 // Lo tuyo, siempre en turquesa. Cada grupo, su propio color en todas las vistas.
 const color = (e) => { if (e.dueno === yo.id) return 0; const g = [...new Set(datos.escritorios.filter(ajena).map((x) => x.grupo))].sort(); return 1 + g.indexOf(e.grupo) % 5; };
@@ -79,7 +89,7 @@ function opciones(e) {
 const otras = (e) => { const l = junta("abrir", e); return l.length ? [h("details", { class: "menu otras", "data-k": "v" + e.id }, h("summary", { class: "boton", "aria-label": "Abrir de otra forma", title: "Abrir de otra forma" }, icono("baja")), h("div", {}, l.map(([t, f]) => h("button", { onclick: (ev) => { ev.currentTarget.closest("details").open = false; f(); } }, t))))] : []; };
 function mandos(e) {
   if (e.no_abre) return [h("button", { class: "espera", disabled: true }, "Ahora no se puede abrir")];
-  if (QUIETO.includes(e.estado)) return [boton("iniciar", "Iniciar", "iniciar", () => hacer(e, "encender"), { "data-k": "e" + e.id })];
+  if (QUIETO.includes(e.estado)) return [boton("iniciar", "Iniciar", "iniciar", () => hacer(e, "encender"), { "data-k": "e" + e.id }), !ajena(e) && boton("abrir", "Iniciar y abrir", null, () => iniciarYAbrir(e), { "data-k": "y" + e.id })].filter(Boolean);
   if (e.estado === "listo") return [boton("parar", "Parar", "parar", () => hacer(e, "apagar"), { "data-k": "p" + e.id }), boton("abrir", "Abrir", null, () => abrir(e), { "data-k": "a" + e.id }), ...otras(e)];
   if (e.estado === "arrancando") return [boton("parar", "Parar", "parar", () => hacer(e, "apagar"), { "data-k": "p" + e.id }), h("button", { class: "espera", disabled: true }, "Arrancando…")];
   return [h("button", { class: "espera", disabled: true }, ESTADOS[e.estado][0] + "…")];
@@ -93,16 +103,17 @@ function informacion(e) {
 function tarjeta(e) {
   const m = mandos(e), t1 = ajena(e) ? e.dueno_nombre : e.nombre, t2 = ajena(e) ? e.nombre : e.plantilla_nombre;
   return h("article", { class: "tarjeta franja c" + color(e) },
-    h("div", { class: "visor" }, imagen(e), h("div", { class: "velo" }), VIVO.includes(e.estado) && !e.no_abre && h("button", { class: "toca", "aria-label": `Abrir ${e.nombre} de ${e.dueno_nombre}`, onclick: () => abrir(e) }),
+    h("div", { class: "visor" }, imagen(e), h("div", { class: "velo" }), marcando ? h("label", { class: "marca-caja" }, casilla(e)) : VIVO.includes(e.estado) && !e.no_abre && h("button", { class: "toca", "aria-label": `Abrir ${e.nombre} de ${e.dueno_nombre}`, onclick: () => abrir(e) }),
       h("span", { class: "pestana" }, icono(ajena(e) || yo.rol === "alumno" ? "clase" : "escritorios")), h("div", { class: "rotulo" }, h("h3", {}, t1), h("span", {}, t1 === t2 ? `${gb(e.ram)} · ${e.cpu} CPU` : t2))),
     h("div", { class: "esquina" }, chapa(e), junta("chapas", e), redondo("info", "Información", () => informacion(e)), opciones(e)),
     e.no_abre && h("p", { class: "nota" }, e.no_abre), e.aviso && h("p", { class: "nota" + (e.estado === "error" ? " mal" : "") }, e.aviso), avisoApagado(e), h("div", { class: "mando" + (m.length < 2 ? " solo" : "") }, m));
 }
+const casilla = (e) => h("input", { type: "checkbox", "data-k": "c" + e.id, "aria-label": `Marcar ${e.nombre} de ${e.dueno_nombre}`, checked: marcados.has(e.id), onchange: (ev) => { ev.target.checked ? marcados.add(e.id) : marcados.delete(e.id); pintar(true); } });
 const COLUMNAS = [["Nombre", (e) => ajena(e) ? e.dueno_nombre : e.nombre], ["Plantilla", (e) => e.plantilla_nombre], ["Estado", (e) => ESTADOS[e.estado][0]], ["Último acceso", (e) => e.visto || 0]];
 function tabla(es) {
   const f = COLUMNAS.find(([n]) => n === orden[0])?.[1], l = f ? [...es].sort((a, b) => orden[1] * (typeof f(a) === "number" ? f(a) - f(b) : f(a).localeCompare(f(b), "es"))) : es;
-  return h("div", { class: "tabla" }, h("table", {}, h("thead", {}, h("tr", {}, h("th"), COLUMNAS.map(([n]) => h("th", { "aria-sort": n === orden[0] ? (orden[1] > 0 ? "ascending" : "descending") : null }, h("button", { class: "orden", "data-k": "o" + n, onclick: () => { orden = [n, n === orden[0] ? -orden[1] : 1]; pintar(true); } }, n, icono("ordena")))), h("th", {}, "Acciones"), h("th"))),
-    h("tbody", {}, l.map((e) => h("tr", {}, h("td", {}, h("div", { class: "mini c" + color(e) }, imagen(e))), h("td", {}, h("strong", {}, ajena(e) ? e.dueno_nombre : e.nombre), ajena(e) && h("div", { class: "tenue" }, e.nombre)), h("td", {}, e.plantilla_nombre), h("td", {}, chapa(e), junta("chapas", e), e.no_abre && h("div", { class: "tenue" }, e.no_abre), e.aviso && h("div", { class: "tenue" }, e.aviso), avisoApagado(e)), h("td", { class: "tenue" }, cuando(e.visto)), h("td", {}, h("div", { class: "fila" }, mandos(e))), h("td", { class: "fin" }, h("div", { class: "fila" }, redondo("info", "Información", () => informacion(e)), opciones(e))))))),
+  return h("div", { class: "tabla" }, h("table", {}, h("thead", {}, h("tr", {}, marcando && h("th", {}, "Marcar"), h("th"), COLUMNAS.map(([n]) => h("th", { "aria-sort": n === orden[0] ? (orden[1] > 0 ? "ascending" : "descending") : null }, h("button", { class: "orden", "data-k": "o" + n, onclick: () => { orden = [n, n === orden[0] ? -orden[1] : 1]; pintar(true); } }, n, icono("ordena")))), h("th", {}, "Acciones"), h("th"))),
+    h("tbody", {}, l.map((e) => h("tr", {}, marcando && h("td", {}, casilla(e)), h("td", {}, h("div", { class: "mini c" + color(e) }, imagen(e))), h("td", {}, h("strong", {}, ajena(e) ? e.dueno_nombre : e.nombre), ajena(e) && h("div", { class: "tenue" }, e.nombre)), h("td", {}, e.plantilla_nombre), h("td", {}, chapa(e), junta("chapas", e), e.no_abre && h("div", { class: "tenue" }, e.no_abre), e.aviso && h("div", { class: "tenue" }, e.aviso), avisoApagado(e)), h("td", { class: "tenue" }, cuando(e.visto)), h("td", {}, h("div", { class: "fila" }, mandos(e))), h("td", { class: "fin" }, h("div", { class: "fila" }, redondo("info", "Información", () => informacion(e)), opciones(e))))))),
     h("div", { class: "tenue cuenta" }, l.length === 1 ? "1 fila" : `${l.length} filas`));
 }
 const pinta = (es) => vista === "tabla" ? tabla(es) : h("div", { class: "rejilla" }, es.map(tarjeta));
@@ -115,12 +126,41 @@ function clase() {
 }
 const HECHO = { encender: "iniciando", apagar: "parando", restaurar: "restaurándose" };
 const grupo = async (g, categoria, accion) => { const r = await intentar(() => api("grupo", "POST", { grupo: g, categoria, accion })); if (r) { avisar(r.hechos ? `${r.hechos} ${r.hechos > 1 ? "escritorios" : "escritorio"} ${HECHO[accion]}.` : "No había nada que hacer."); if (r.fallos.length) avisar("No se ha podido con: " + r.fallos.join(" "), true); } };
-const pararTodos = (es) => confirmar("Parar todos los escritorios", `Se ${es.length > 1 ? `van a parar ${es.length} escritorios` : "va a parar 1 escritorio"}. Los archivos guardados se conservan.`, "Parar", async () => {
-  const r = await Promise.allSettled(es.map((e) => api(`escritorios/${e.id}/apagar`, "POST"))), mal = r.flatMap((x, n) => x.status === "rejected" ? `«${es[n].nombre}»: ${x.reason.message}` : []), n = es.length - mal.length;
-  if (n) avisar(`Parando ${n} ${n > 1 ? "escritorios" : "escritorio"}.`);
+// Uno de usar y tirar se borra al pararse: hay que decirlo antes, con su nombre.
+function alParar(es) {
+  const t = es.filter((e) => e.temporal);
+  return (t.length < es.length ? "Los archivos guardados se conservan. Lo que esté a medias sin guardar se puede perder. " : "") + (t.length ? `Se borran para siempre, con todo lo que tienen, por ser de usar y tirar: ${t.slice(0, 5).map((e) => `«${e.nombre}»`).join(", ")}${t.length > 5 ? ` y ${t.length - 5} más` : ""}.` : "");
+}
+const pararTodos = (es) => confirmar("Parar todos los escritorios", `Se ${es.length > 1 ? `van a parar ${es.length} escritorios` : "va a parar 1 escritorio"}. ${alParar(es)}`, "Parar", () => aVarios(es, "Parando", (e) => api(`escritorios/${e.id}/apagar`, "POST")));
+// La misma orden a varios, de cuatro en cuatro. Al final dice con cuáles no se ha podido.
+async function aVarios(es, que, orden) {
+  const nombres = new Map(es.map((e) => [e.id, `«${e.nombre}»` + (ajena(e) ? ` de ${e.dueno_nombre}` : "")])), mal = [];
+  let n = 0;
+  for (let i = 0; i < es.length && yo; i += 4) await Promise.all(es.slice(i, i + 4).map((e) => orden(e).then(() => { n++; }, (x) => mal.push(`${nombres.get(e.id)}: ${x.message}`))));
+  if (!yo) return;                         // se ha cerrado la sesión a mitad: ya se está pidiendo entrar otra vez
+  if (n) avisar(`${que} ${n} ${n > 1 ? "escritorios" : "escritorio"}.`);
   if (mal.length) avisar("No se ha podido con: " + mal.join(" "), true);
   await refrescar();
-});
+}
+const dejarDeMarcar = () => { marcando = false; marcados.clear(); pintar(true); };
+// «l»: lo que deja ver el filtro. Lo marcado que no se ve no recibe órdenes.
+function barraMarcados(l) {
+  const es = l.filter((e) => marcados.has(e.id)), parados = es.filter((e) => QUIETO.includes(e.estado) && !e.no_abre), vivos = es.filter((e) => VIVO.includes(e.estado));
+  const quitables = es.filter((e) => (alMenos("docente") || e.creador === yo.id) && [...VIVO, ...QUIETO].includes(e.estado));
+  const manda = (lista, que, orden) => { dejarDeMarcar(); return aVarios(lista, que, orden); };
+  const eliminar = () => {
+    const fijo = quitables.filter((e) => !guarda(e.categoria)), otros = quitables.length - 10, uno = quitables.length === 1;
+    const d = dialogo(uno ? "Eliminar 1 escritorio" : `Eliminar ${quitables.length} escritorios`, h("ul", {}, quitables.slice(0, 10).map((e) => h("li", {}, `«${e.nombre}» de ${e.dueno_nombre}`)), otros > 0 && h("li", {}, `y ${otros} más`)),
+      quitables.length > fijo.length && h("p", {}, `${fijo.length ? `${quitables.length - fijo.length} de ellos van` : uno ? "Va" : "Van"} a la papelera con todos sus archivos. Se pueden recuperar durante ${plazo(Math.min(...quitables.map((e) => guarda(e.categoria)).filter(Boolean)))}.`),
+      fijo.length > 0 && h("p", { class: "nota mal" }, `${fijo.length === quitables.length ? "Se borran" : `Otros ${fijo.length} se borran`} para siempre, con todos sus archivos.`),
+      h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cancelar"), h("button", { class: "fuerte", onclick: () => { d.close(); manda(quitables, "Eliminando", (e) => api("escritorios/" + e.id, "DELETE")); } }, "Eliminar")));
+  };
+  return h("div", { class: "marcados", role: "group", "aria-label": "Escritorios marcados" }, h("strong", { role: "status" }, es.length === 1 ? "1 marcado" : `${es.length} marcados`),
+    es.length < l.length ? h("button", { class: "suave", "data-k": "todos", onclick: () => { for (const e of l) marcados.add(e.id); pintar(true); } }, `Marcar los ${l.length}`) : h("button", { class: "suave", "data-k": "todos", onclick: () => { marcados.clear(); pintar(true); } }, "Desmarcar"), h("span", { class: "hueco" }),
+    parados.length > 0 && boton("iniciar", `Iniciar ${parados.length}`, "iniciar", () => manda(parados, "Iniciando", (e) => api(`escritorios/${e.id}/encender`, "POST"))),
+    vivos.length > 0 && boton("parar", `Parar ${vivos.length}`, "parar", () => confirmar(vivos.length > 1 ? `Parar ${vivos.length} escritorios` : "Parar 1 escritorio", alParar(vivos), "Parar", () => manda(vivos, "Parando", (e) => api(`escritorios/${e.id}/apagar`, "POST")))),
+    quitables.length > 0 && boton("papelera", `Eliminar ${quitables.length}`, "peligro", eliminar), h("button", { class: "suave", "data-k": "dejar", onclick: dejarDeMarcar }, "Dejar de marcar"));
+}
 const porGrupo = (l) => { const g = new Map(); for (const e of l) { const k = e.categoria + "/" + e.grupo; g.set(k, [...(g.get(k) || []), e]); } return [...g]; };
 const FILTROS = { mio: ["Tipo", "Personales", "escritorios", (e) => e.dueno === yo.id], clase: ["Tipo", "De clase", "clase", (e) => e.dueno !== yo.id], vivo: ["Estado", "En marcha", "iniciar", (e) => VIVO.includes(e.estado)], quieto: ["Estado", "Parados", "parar", (e) => !VIVO.includes(e.estado)] };
 const pasa = (e) => ["Tipo", "Estado"].every((s) => { const a = [...filtros].filter((f) => FILTROS[f][0] === s); return !a.length || a.some((f) => FILTROS[f][3](e)); });
@@ -140,6 +180,7 @@ function verEscritorios() {
   if (!todos.length) return [cabeza, h("div", { class: "caja vacio" }, h("h2", {}, admin ? "Crea tu primer escritorio" : "Aún no tienes escritorios"), h("p", { class: "tenue" }, admin ? "Estará listo en unos segundos y se abre aquí mismo, en el navegador." : "Pídele uno a tu docente. Aparecerá aquí."), h("div", { class: "fila centro" }, altas))];
   return [cabeza, h("div", { class: "util" },
     h("button", { class: "suave cuadro", "aria-label": "Ver como " + otra, title: "Ver como " + otra, "data-k": "vista", onclick: () => { vista = otra; localStorage.setItem("vista", vista); pintar(true); } }, icono(otra)),
+    !marcando && todos.length > 1 && h("button", { class: "suave cuadro", "aria-label": "Marcar varios", title: "Marcar varios", "data-k": "marcar", onclick: () => { marcando = true; pintar(true); } }, icono("hecho")),
     h("div", { class: "busca" }, icono("buscar"), h("input", { type: "search", "aria-label": "Buscar escritorios", placeholder: "Buscar", "data-k": "busca", value: texto, oninput: (ev) => { texto = ev.target.value; tope = PAGINA; pintar(true); } }), !texto && h("kbd", { "aria-hidden": "true" }, "/")),
     menuFiltros(todos), h("span", { class: "hueco" }), parables.length > 0 && boton("parar", "Parar los míos", "parar", () => pararTodos(parables)), altas),
   admin && r.ram_uso / r.ram_max > 0.85 && h("p", { class: "nota" }, "Queda poca memoria. Para los escritorios que no se usen y podrás iniciar otros."),
@@ -151,7 +192,7 @@ function verEscritorios() {
     return h("section", { class: `grupo c${color(es[0])}` }, h("div", { class: "titular" }, h("div", {}, h("h2", {}, nombre || "Sin grupo"), h("span", { class: "tenue" }, `${suyos.filter((e) => e.estado === "listo").length} de ${suyos.length} en marcha`)),
       g && boton("iniciar", "Iniciar todos", "suave", () => grupo(g, c, "encender")), g && boton("parar", "Parar todos", "suave", () => grupo(g, c, "apagar")),
       g && h("button", { class: "peligro", onclick: () => confirmar(`Restaurar todo ${nombre}`, `Los ${suyos.length} escritorios del grupo vuelven a la plantilla. ` + (guarda(c) ? `Lo que hay ahora en cada uno se guarda ${plazo(guarda(c))} en sus puntos de recuperación.` : "Se borran para siempre los archivos del alumnado."), guarda(c) ? "Restaurar todos" : "Borrar y restaurar", () => grupo(g, c, "restaurar")) }, "Restaurar todos")), pinta(es));
-  }), faltan > 0 && h("div", { class: "fila centro mas" }, h("button", { class: "suave", "data-k": "mas", onclick: mostrarMas }, `Mostrar más (quedan ${faltan})`))];
+  }), faltan > 0 && h("div", { class: "fila centro mas" }, h("button", { class: "suave", "data-k": "mas", onclick: mostrarMas }, `Mostrar más (quedan ${faltan})`)), marcando && barraMarcados(l)];
 }
 const mostrarMas = () => { tope += PAGINA; pintar(true); };
 const vigia = new IntersectionObserver((l) => { if (l.some((x) => x.isIntersecting)) mostrarMas(); }, { rootMargin: "300px" });
@@ -169,33 +210,36 @@ function miCuenta() {
 }
 function repintar(forzar) {
   const v = vistaActual(), ruta = v.id, nueva = JSON.stringify([location.hash, datos, yo]);
-  if (!forzar && nueva === huella) return;
-  if (!forzar && document.activeElement?.matches?.("main select, main input[type=date], main input[type=time], main input[type=datetime-local]")) return;      // no quitarle de las manos lo que está eligiendo: se pinta en la siguiente vuelta
-  huella = nueva;
+  if (!forzar && nueva === huella && Date.now() - pintado < 20000) return;      // sin cambios basta con poner al día los «hace 3 min»
+  // No quitarle de las manos lo que está pulsando o eligiendo: se pinta en la siguiente vuelta.
+  if (!forzar && (apretado || Date.now() < eligiendo || document.activeElement?.matches?.("main input[type=date], main input[type=time], main input[type=datetime-local]"))) return;
+  huella = nueva; pintado = Date.now(); eligiendo = 0;
   const abiertos = [...app.querySelectorAll("details[open]")].map((d) => d.dataset.k), activo = document.activeElement?.closest?.("[data-k]"), foco = activo?.dataset.k, cursor = activo?.selectionStart, r = datos.recursos;
-  document.title = v.titulo + " · Pupitre";
+  document.title = (alMenos("docente") && datos.ayudas?.length ? `(${datos.ayudas.length}) ` : "") + v.titulo + " · Pupitre";
   const lado = h("div", { class: "lado" }, h("div", { class: "entre" }, logo(), h("button", { class: "limpio", "aria-label": "Plegar el menú", title: "Plegar el menú", "data-k": "pliega", onclick: () => { const c = app.querySelector(".marco").classList.toggle("corto"); localStorage.setItem("corto", c ? "1" : ""); } }, icono("pliega"))),
     h("nav", { "aria-label": "Secciones" }, SECCIONES.map((s) => { const l = vistas().filter((x) => x.seccion === s); return l.length > 0 && [s && h("div", { class: "seccion" }, s), l.map((x) => h("a", { href: "#" + x.id, title: x.titulo, "aria-current": x.id === ruta ? "page" : null }, icono(x.icono), h("span", {}, x.titulo)))]; })),
     h("div", { class: "pie-lado" }, r && h("div", { class: "medida" }, h("div", {}, h("span", {}, "Memoria"), h("span", {}, `${gb(r.ram_uso)} de ${gb(r.ram_max)}`)), h("progress", { max: r.ram_max, value: r.ram_uso, "aria-label": "Memoria en uso" })),
       h("div", { class: "yo" }, h("button", { class: "limpio cuenta-yo", title: "Mi cuenta", onclick: miCuenta }, h("span", { class: "avatar" }, iniciales(yo.nombre)), h("span", {}, h("strong", {}, yo.nombre), h("small", {}, yo.rol === "alumno" && yo.grupo || ROL[yo.rol]))),
         h("button", { class: "limpio", "aria-label": "Cambiar entre claro y oscuro", title: "Claro u oscuro", "data-k": "tema", onclick: () => ponerTema(document.documentElement.dataset.tema === "oscuro" ? "claro" : "oscuro") }, icono("luna")),
         h("button", { class: "limpio", "aria-label": "Salir", title: "Salir", onclick: salir }, icono("salir")))));
-  const cuerpo = h("main", { class: "pag" }, junta("encima"), v.ver());
+  const lados = enMenu === ruta ? [...app.querySelectorAll("main .tabla")].map((x) => x.scrollLeft) : [], cuerpo = h("main", { class: "pag" }, junta("encima"), v.ver());
   // El marco se conserva: si se cambiara, se saldría de la pantalla completa.
   const marco = app.querySelector(".marco"), menu = () => [...app.querySelectorAll(".lado, .lado nav")], donde = menu().map((x) => [x.scrollLeft, x.scrollTop]);
   if (marco) marco.replaceChildren(lado, cuerpo); else app.replaceChildren(h("div", { class: "marco" + (localStorage.getItem("corto") ? " corto" : "") }, lado, cuerpo));
   menu().forEach((x, n) => { if (donde[n]) [x.scrollLeft, x.scrollTop] = donde[n]; });
   if (enMenu !== ruta || !marco) { enMenu = ruta; const a = app.querySelector("nav [aria-current]"), n = a?.parentElement; if (a) for (const x of [n, n.closest(".lado")]) { const c = x.getBoundingClientRect(), y = a.getBoundingClientRect(); if (y.left < c.left || y.right > c.right) x.scrollLeft += y.left - c.left - 40; if (y.top < c.top || y.bottom > c.bottom) x.scrollTop += y.top - c.top - 80; } }
+  if (lados.some(Boolean)) app.querySelectorAll("main .tabla").forEach((x, n) => { if (lados[n]) x.scrollLeft = lados[n]; });
   vigia.disconnect(); const mas = app.querySelector("[data-k=mas]"); if (mas) vigia.observe(mas);
   for (const k of abiertos) { const d = app.querySelector(`details[data-k="${k}"]`); if (d) d.open = true; }
   if (foco) { const d = app.querySelector(`[data-k="${foco}"]`), x = d?.querySelector("summary") || d; x?.focus({ preventScroll: true }); if (cursor != null && x?.setSelectionRange) x.setSelectionRange(cursor, cursor); }
 }
-async function actualizar() {
+// Lo que pide una persona se pinta siempre; el refresco solo, únicamente si algo cambia y no molesta.
+async function actualizar(forzar = false) {
   clearTimeout(reloj);
   if (!yo || yo.cambiar) return;
-  try { const d = await api("estado"); if (!yo) return; fijar({ datos: d }); junta("datos"); pintar(); } catch (e) { if (!yo) return; if (!datos) avisar(e.message, true); }
+  try { const d = await api("estado"); if (!yo) return; fijar({ datos: d }); junta("datos"); pintar(forzar); } catch (e) { if (!yo) return; if (!datos) avisar(e.message, true); }
   const paso = datos?.escritorios.some((e) => !["listo", "apagado", "error"].includes(e.estado));
-  reloj = setTimeout(actualizar, document.hidden ? 15000 : paso ? 1000 : 3000);
+  reloj = setTimeout(() => actualizar(), document.hidden ? 15000 : paso ? 1000 : 3000);
 }
 async function verFotos() {
   if (datos && yo && !document.hidden && ["", "aula"].includes(rutaActual())) {
@@ -216,9 +260,13 @@ async function verFotos() {
   }
   setTimeout(verFotos, 3000);
 }
-conectar({ refrescar: actualizar, pintar: repintar, caducar: iniciar });
-addEventListener("hashchange", () => { tope = PAGINA; if (!yo) return; vistaActual().al_entrar?.(); if (yo && datos) { pintar(true); scrollTo(0, 0); } });
+conectar({ refrescar: () => actualizar(true), pintar: repintar, caducar: iniciar });
+addEventListener("hashchange", () => { tope = PAGINA; marcando = false; marcados.clear(); if (!yo) return; vistaActual().al_entrar?.(); if (yo && datos) { pintar(true); scrollTo(0, 0); } });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refrescar(); });
+addEventListener("pointerdown", () => { apretado = true; }, true);
+for (const x of ["pointerup", "pointercancel", "blur", "dragend"]) addEventListener(x, (ev) => { if (x !== "blur" || ev.target === window) setTimeout(() => { apretado = false; }); }, true);       // después del «click»
+for (const x of ["pointerdown", "keydown"]) document.addEventListener(x, (ev) => { if (ev.target.matches?.("main select")) eligiendo = ["Escape", "Tab"].includes(ev.key) ? 0 : Date.now() + 15000; });      // cerrarlo sin cambiar nada no avisa: de ahí el tope
+for (const x of ["change", "focusout"]) document.addEventListener(x, (ev) => { if (ev.target.matches?.("main select")) eligiendo = 0; });
 document.addEventListener("click", (ev) => { for (const d of document.querySelectorAll("details.menu[open]")) if (!d.contains(ev.target)) d.open = false;
   const m = ev.target.closest?.("details.menu > summary")?.parentElement;        // que un menú largo no quede cortado al pie
   if (m) requestAnimationFrame(() => m.open && m.querySelector(":scope > div")?.scrollIntoView({ block: "nearest" }));

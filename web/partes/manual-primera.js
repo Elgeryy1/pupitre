@@ -11,7 +11,7 @@ export function bienvenida() {
   const nombre = yo.nombre.split(" ")[0], mio = datos.escritorios.find((e) => e.dueno === yo.id);
   if (alMenos("docente")) return [h("section", { class: "caja bienvenida", "aria-labelledby": "bienvenida" }, h("div", { class: "hueco" }, h("h2", { id: "bienvenida" }, `Hola, ${nombre}. Empieza por tu primera clase`), h("p", {}, "Cada persona tendrá su propio ordenador, que se abre desde el navegador. Son tres pasos y lo demás ya está elegido.")),
     h("div", { class: "fila" }, boton("clase", "Preparar mi primera clase", null, primeraClase), quitar()))];
-  return [h("section", { class: "caja bienvenida", "aria-label": "Bienvenida" }, h("p", { class: "hueco" }, `Hola, ${nombre}. `, !mio ? "Aquí aparecerá tu ordenador de clase cuando te lo preparen." : mio.estado === "listo" ? "Este es tu ordenador de clase: pulsa «Abrir»." : "Este es tu ordenador de clase: pulsa «Iniciar» y, cuando esté en marcha, «Abrir»."), quitar())];
+  return [h("section", { class: "caja bienvenida", "aria-label": "Bienvenida" }, h("p", { class: "hueco" }, `Hola, ${nombre}. `, !mio ? "Aquí aparecerá tu ordenador de clase cuando te lo preparen." : mio.estado === "listo" ? "Este es tu ordenador de clase: pulsa «Abrir»." : "Este es tu ordenador de clase: pulsa «Iniciar y abrir» y espera a que arranque."), quitar())];
 }
 
 // Mi primera clase: a quién, con qué y empezar

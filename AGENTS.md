@@ -93,6 +93,12 @@ Las unitarias simulan el motor, pero importan libvirt. Usa Linux, Python 3.14 co
 ~/vdi/venv/bin/python -m unittest pruebas/test_*.py
 ```
 
+Si tocas la web, pasa también las de navegador con el motor simulado. No necesitan KVM, pero sí `~/vdi/venv-pruebas` con Playwright y Chromium.
+
+```bash
+~/vdi/venv-pruebas/bin/python -m unittest pruebas.navegador_web
+```
+
 **Pruebas reales solo en un servidor desechable** con KVM, plantilla importada y sin variables `VDI_*` heredadas. Algunas usan internet. Ejecútalas por separado porque comparten almacén y red. Reserva `vdiprueba` para las máquinas y deja libres `almacenaje` y `almacenajeb`. La prueba de almacenaje borra ambas instancias y sus copias.
 
 ```bash
