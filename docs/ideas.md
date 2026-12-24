@@ -157,7 +157,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Rúbricas y prórrogas de Moodle
 
 ### Más fácil de usar
-- ⬜ «Iniciar y abrir» en un solo clic
+- ⬜ «Iniciar y abrir» en un solo clic (hecho en la rama `g/iniciar-y-abrir`, sin unir; `siguiente` ya tiene una primera versión)
 - ⬜ Calidad de imagen automática y aviso de si falla la red o el escritorio
 - ⬜ Botón «¿por qué no me va?», que prueba la conexión
 - ⬜ Actualizar solo lo que cambia en la pantalla, sin cerrar menús

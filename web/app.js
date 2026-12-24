@@ -14,6 +14,7 @@ export { ESTADOS, QUIETO, VIVO, abrir, chapa, clase, color, hacer, imagen, opcio
 
 // Puerta de entrada
 async function iniciar() {
+  porAbrir = null;
   clearTimeout(reloj); fijar({ datos: null }); huella = "";
   quitarDialogos();
   let r;
@@ -52,8 +53,28 @@ async function cambiarClave(d) { repetida(d, "nueva", "otra"); await api("clave"
 // Escritorios
 const ESTADOS = { creando: ["Preparando", "paso"], apagado: ["Parado", ""], arrancando: ["Arrancando", "paso"], listo: ["En marcha", "listo"], apagando: ["Parando", "paso"], restaurando: ["Restaurando", "paso"], guardando: ["Guardando plantilla", "paso"], copiando: ["Copiando disco", "paso"], desechando: ["Eliminando", "paso"], borrando: ["Eliminando", "paso"], error: ["Error", "error"] };
 const VIVO = ["listo", "arrancando"], QUIETO = ["apagado", "error"];
-const hacer = (e, que, bien) => intentar(() => api(`escritorios/${e.id}/${que}`, "POST"), bien);
-const abrir = (e) => { const f = junta("principal", e)[0]; if (f) f(); else location.href = "/consola?id=" + encodeURIComponent(e.id); };
+const hacer = (e, que, bien) => { if (que !== "encender" && porAbrir?.id === e.id) porAbrir = null; return intentar(() => api(`escritorios/${e.id}/${que}`, "POST"), bien); };
+const abrir = (e) => { porAbrir = null; const f = junta("principal", e)[0]; if (f) f(); else location.href = "/consola?id=" + encodeURIComponent(e.id); };
+// «Iniciar y abrir»: la consola ya espera a que arranque. Un programa aparte se abre cuando el escritorio está en marcha.
+// Solo queda pendiente lo último que se pidió, y se olvida si la persona para, abre otro, cambia de sección o sale.
+let porAbrir = null;
+async function iniciarYAbrir(e) {
+  const p = porAbrir = { id: e.id };
+  if (!await hacer(e, "encender") || porAbrir !== p) { if (porAbrir === p) porAbrir = null; return; }       // el porqué ya se ha avisado
+  if (!junta("principal", e).length) return abrir(e);
+  p.hasta = Date.now() + 180000; abrirPendiente(); pintar(true);
+}
+function abrirPendiente() {
+  const p = porAbrir; if (!p?.hasta) return;
+  const e = datos.escritorios.find((x) => x.id === p.id);
+  if (e?.estado === "arrancando" && !e.no_abre && Date.now() < p.hasta) return;
+  porAbrir = null;
+  if (!e) return;
+  if (e.estado === "listo" && !e.no_abre) return abrir(e);
+  avisar(`«${e.nombre}» no se ha abierto: ${e.no_abre || e.aviso || (e.estado === "arrancando" ? "tarda demasiado. Ábrelo cuando esté en marcha." : "se ha parado antes de estar en marcha.")}`, true);
+}
+ganchos.datos.push(abrirPendiente);
+ganchos.salir.push(() => { porAbrir = null; });
 const ajena = (e) => e.dueno !== yo.id;
 // Lo tuyo, siempre en turquesa. Cada grupo, su propio color en todas las vistas.
 const color = (e) => { if (e.dueno === yo.id) return 0; const g = [...new Set(datos.escritorios.filter(ajena).map((x) => x.grupo))].sort(); return 1 + g.indexOf(e.grupo) % 5; };
@@ -79,9 +100,11 @@ function opciones(e) {
 const otras = (e) => { const l = junta("abrir", e); return l.length ? [h("details", { class: "menu otras", "data-k": "v" + e.id }, h("summary", { class: "boton", "aria-label": "Abrir de otra forma", title: "Abrir de otra forma" }, icono("baja")), h("div", {}, l.map(([t, f]) => h("button", { onclick: (ev) => { ev.currentTarget.closest("details").open = false; f(); } }, t))))] : []; };
 function mandos(e) {
   if (e.no_abre) return [h("button", { class: "espera", disabled: true }, "Ahora no se puede abrir")];
-  if (QUIETO.includes(e.estado)) return [boton("iniciar", "Iniciar", "iniciar", () => hacer(e, "encender"), { "data-k": "e" + e.id })];
+  if (QUIETO.includes(e.estado)) return [boton("iniciar", "Iniciar", "iniciar", () => hacer(e, "encender"), { "data-k": "e" + e.id }), !ajena(e) && boton("abrir", "Iniciar y abrir", null, () => iniciarYAbrir(e), { "data-k": "y" + e.id })].filter(Boolean);
   if (e.estado === "listo") return [boton("parar", "Parar", "parar", () => hacer(e, "apagar"), { "data-k": "p" + e.id }), boton("abrir", "Abrir", null, () => abrir(e), { "data-k": "a" + e.id }), ...otras(e)];
-  if (e.estado === "arrancando") return [boton("parar", "Parar", "parar", () => hacer(e, "apagar"), { "data-k": "p" + e.id }), h("button", { class: "espera", disabled: true }, "Arrancando…")];
+  if (e.estado === "arrancando") return [boton("parar", "Parar", "parar", () => hacer(e, "apagar"), { "data-k": "p" + e.id }), porAbrir?.id === e.id
+    ? h("button", { class: "suave", title: "Se abrirá en cuanto arranque. Púlsalo para que no se abra solo.", "data-k": "n" + e.id, onclick: () => { porAbrir = null; pintar(true); } }, "No abrir solo")
+    : h("button", { class: "espera", disabled: true }, "Arrancando…")];
   return [h("button", { class: "espera", disabled: true }, ESTADOS[e.estado][0] + "…")];
 }
 function informacion(e) {
@@ -116,6 +139,7 @@ function clase() {
 const HECHO = { encender: "iniciando", apagar: "parando", restaurar: "restaurándose" };
 const grupo = async (g, categoria, accion) => { const r = await intentar(() => api("grupo", "POST", { grupo: g, categoria, accion })); if (r) { avisar(r.hechos ? `${r.hechos} ${r.hechos > 1 ? "escritorios" : "escritorio"} ${HECHO[accion]}.` : "No había nada que hacer."); if (r.fallos.length) avisar("No se ha podido con: " + r.fallos.join(" "), true); } };
 const pararTodos = (es) => confirmar("Parar todos los escritorios", `Se ${es.length > 1 ? `van a parar ${es.length} escritorios` : "va a parar 1 escritorio"}. Los archivos guardados se conservan.`, "Parar", async () => {
+  porAbrir = null;
   const r = await Promise.allSettled(es.map((e) => api(`escritorios/${e.id}/apagar`, "POST"))), mal = r.flatMap((x, n) => x.status === "rejected" ? `«${es[n].nombre}»: ${x.reason.message}` : []), n = es.length - mal.length;
   if (n) avisar(`Parando ${n} ${n > 1 ? "escritorios" : "escritorio"}.`);
   if (mal.length) avisar("No se ha podido con: " + mal.join(" "), true);
@@ -217,7 +241,7 @@ async function verFotos() {
   setTimeout(verFotos, 3000);
 }
 conectar({ refrescar: actualizar, pintar: repintar, caducar: iniciar });
-addEventListener("hashchange", () => { tope = PAGINA; if (!yo) return; vistaActual().al_entrar?.(); if (yo && datos) { pintar(true); scrollTo(0, 0); } });
+addEventListener("hashchange", () => { tope = PAGINA; porAbrir = null; if (!yo) return; vistaActual().al_entrar?.(); if (yo && datos) { pintar(true); scrollTo(0, 0); } });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refrescar(); });
 document.addEventListener("click", (ev) => { for (const d of document.querySelectorAll("details.menu[open]")) if (!d.contains(ev.target)) d.open = false;
   const m = ev.target.closest?.("details.menu > summary")?.parentElement;        // que un menú largo no quede cortado al pie
