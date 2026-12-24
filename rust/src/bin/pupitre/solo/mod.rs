@@ -895,6 +895,12 @@ impl PortalSolo {
                 _ => return averia(),
             }
         }
+        // Antes de parar, para que la tarjeta enseñe cómo se dejó.
+        if let (&Method::POST, ["escritorios", id, "apagar"], Some(h)) =
+            (&metodo, camino.as_slice(), sesion::huella(r.headers()))
+        {
+            miniaturas::antes_de_apagar(self, id, h).await;
+        }
         if let Some(que) = directo::directo(&metodo, &camino) {
             return self.abrir_directo(r, que, camino[1], seguro).await;
         }

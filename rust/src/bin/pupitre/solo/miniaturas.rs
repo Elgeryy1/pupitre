@@ -222,6 +222,49 @@ pub(super) async fn pedir(portal: &Arc<PortalSolo>, mut r: Respuesta) -> Respues
         _ => averia(),
     }
 }
+/// La ficha para fotografiar un escritorio en marcha, solo si esa sesión puede pararlo.
+fn al_parar(portal: &PortalSolo, id: &str, huella: &str) -> Result<Option<Pedida>, Error> {
+    let e = portal.estado()?;
+    let cuenta = portal.autorizar(&e.bd.0, huella, segundos()?, Rol::Alumno, false, false)?;
+    let Ok((cuenta, _)) = cuenta else {
+        return Ok(None);
+    };
+    let en_marcha = "SELECT 1 FROM escritorios WHERE id=? AND estado='listo'";
+    if escritorios::alcanzado(&e.bd.0, &cuenta.persona, id, "apagar")?.is_err()
+        || !e.bd.0.prepare(en_marcha)?.exists([id])?
+    {
+        return Ok(None);
+    }
+    Ok(Some(Pedida::nueva(&e.bd.0, id, huella)?))
+}
+/// Guarda lo que se ve antes de parar. Si algo falla, se para igual.
+pub(super) async fn antes_de_apagar(portal: &Arc<PortalSolo>, id: &str, huella: String) {
+    let Some(m) = portal.puente.real() else {
+        return;
+    };
+    let (quien, id) = (portal.clone(), id.to_owned());
+    let pedida = tokio::task::spawn_blocking(move || al_parar(&quien, &id, &huella));
+    let Ok(Ok(Some(p))) = pedida.await else {
+        return;
+    };
+    let Some(foto) = portal.camara.hacer(m, &p).await else {
+        return;
+    };
+    let portal = portal.clone();
+    let hecho = tokio::task::spawn_blocking(move || -> Result<(), Error> {
+        let Some(ahora) = al_parar(&portal, &p.id, &p.huella)? else {
+            return Ok(());
+        };
+        if (ahora.uuid, ahora.generacion, ahora.dueno) == (p.uuid, p.generacion, p.dueno) {
+            let _estado = portal.estado()?; // que no se cruce con una restauración
+            guardar(&portal.datos, &p.id, &foto)?;
+        }
+        Ok(())
+    });
+    if !matches!(hecho.await, Ok(Ok(()))) {
+        eprintln!("No se ha podido guardar la imagen de un escritorio.");
+    }
+}
 fn de_vuelta(portal: &PortalSolo, p: &Pedida, foto: Option<Vec<u8>>) -> Result<Respuesta, Error> {
     let cuenta = {
         let e = portal.estado()?;

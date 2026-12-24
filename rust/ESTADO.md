@@ -175,7 +175,7 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 - **Pasan en el NAS**, con libvirt de mentira: `motor_medios`, `windows_y_controladores`, `motor_copias`, `motor_comprobacion`, `motor_caida_copiando` y `copias_de_seguridad`. Falta KVM real.
 - **22 pruebas fallan en el NAS igual con estos cambios que sobre `40e0826` sin ellos** (mismos nombres). Faltan OVMF y `systemctl`; el resto de causas no está mirado. No dar la batería por buena.
 - Diferencia con Python: con el motor real, una copia incompleta no quita ninguna antigua. Si un disco falta para siempre, se acumulan hasta que no caben. Falta decidirlo.
-- **Pantalla, miniaturas, agente y entradas** (`g/nas-motor-pantalla`): unida. Pasan `motor_medios`, `motor_copias`, `entradas_ssh`, `entradas_web` y `entradas_rdp`. `motor_imagenes` y `motor_caminos` **fallan en el NAS** tal como están: el libvirt de pruebas 9.0 no admite la redirección USB. Quitándola a mano pasan las dos. Falta verlas con un libvirt más nuevo y con KVM real.
+- **Pantalla, miniaturas, agente y entradas** (`g/nas-motor-pantalla`): unida. Pasan `motor_medios`, `motor_copias`, `entradas_ssh`, `entradas_web` y `entradas_rdp`. `motor_imagenes` y `motor_caminos` **fallan en el NAS** tal como están: el libvirt de pruebas 9.0 no admite la redirección USB. Quitándola a mano pasan las dos (en el NAS, además, con la imagen de ejemplo de libvirt en su sitio). Falta guardar la última imagen cuando quien para el escritorio es el asistente o un despliegue: hoy solo lo hace el botón «Parar». Falta verlas con un libvirt más nuevo y con KVM real.
 - **Siguen:** `g/relevo-motor-plantillas`, `-neon` y `-arranque`.
 
 ### Rama `g/rust-claude`

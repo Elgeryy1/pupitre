@@ -40,7 +40,7 @@ class Uno(Los):
         return 101
 
 
-async def con(cliente, prueba, antes=None):
+async def con(cliente, prueba, antes=None, despues=None):
     def todo(a):
         inicio(a)
         a.hacer("UPDATE escritorios SET visores='{\"rdp\":true}'")
@@ -52,6 +52,8 @@ async def con(cliente, prueba, antes=None):
         os.environ |= {"VDI_PUERTO_SPICE": spice, "VDI_PUERTO_RDP": rdp, "VDI_PUERTO_SSH": ssh, "VDI_PUERTOS_WEB": f"{web}-{web}"}
         async with rust(datos) as base:
             await prueba(Uno(cliente, a, original, base, sesiones), datos)
+        if despues:     # con el portal cerrado: mientras está en marcha, la base es solo suya
+            despues(datos)
 
 
 def medidas(b, lado):
@@ -85,17 +87,21 @@ async def imagenes(cliente):
         assert [(await p.rust("GET", captura, r))[0] for r in (None, "alumno", "docente")] == [401, 403, 404]
         assert (await p.rust("GET", "escritorios/nada/captura", "admin"))[0] == 404
         # Parado se enseña la guardada. Al restaurar, lo de antes no vale.
+        guardada.unlink()      # al parar se vuelve a mirar, aunque nadie haya pedido la imagen
         await p.suelto("e", "POST", "escritorios/e/apagar")
         await p.esperar("e", "apagado")
+        assert guardada.exists()
         s, _, otra = await p.rust("GET", mini)
         assert s == 200 and otra == guardada.read_bytes()
         assert (await p.rust("GET", captura, "admin"))[0] == 409
         await p.suelto("e", "POST", "escritorios/e/restaurar")
         await p.esperar("e", "apagado", None)
         assert not guardada.exists() and (await p.rust("GET", mini))[0] == 204
+
+    def apuntada(datos):
         with closing(sqlite3.connect(datos / "portal.db")) as db:
             assert db.execute("SELECT count(*) FROM registro WHERE que LIKE 'Mira la pantalla de % con una captura'").fetchone() == (1,)
-    await con(cliente, prueba)
+    await con(cliente, prueba, despues=apuntada)
 
 
 async def caminos(cliente):
