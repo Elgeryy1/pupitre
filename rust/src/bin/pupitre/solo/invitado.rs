@@ -63,22 +63,19 @@ fn problema<T>(m: impl Into<String>) -> Res<T> {
     Err(Falla::Problema(m.into()))
 }
 
-/// El camino hasta el agente de una máquina. Con libvirt será virDomainQemuAgentCommand, que ya empareja cada orden con su respuesta.
+/// El camino hasta el agente de una máquina. Con libvirt, virDomainQemuAgentCommand ya empareja cada orden con su respuesta.
 pub(crate) trait Canal: Send {
     /// Envía una orden y espera su respuesta, sin interpretarla. Si falla, se puede volver a intentar con otra.
     fn pedir(&mut self, orden: &str, hasta: Instant, sigue: &dyn Fn() -> bool) -> Res<Vec<u8>>;
 }
 
-/// El motor de pruebas no tiene máquinas: vale el enchufe que alguien haya dejado en la carpeta `agentes` de la copia.
-pub(super) fn abrir(carpeta: &Path, uuid: &str) -> Res<Box<dyn Canal>> {
-    if uuid.is_empty() || !uuid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
-        return mudo();
-    }
-    Ok(Box::new(Enchufe {
-        ruta: carpeta.join(uuid),
+/// Un agente que habla por un enchufe del servidor. Solo con el motor simulado.
+pub(super) fn enchufe(ruta: PathBuf) -> Box<dyn Canal> {
+    Box::new(Enchufe {
+        ruta,
         s: None,
         leido: vec![],
-    }))
+    })
 }
 
 struct Enchufe {
@@ -212,14 +209,13 @@ struct Leido {
 
 /// Un guion suelto en un escritorio Linux, sin mirar lo que conteste.
 pub(super) fn ejecutar(
-    carpeta: &Path,
-    uuid: &str,
+    canal: Box<dyn Canal>,
     linux: &'static str,
     args: &[&str],
     segundos: f64,
 ) -> Res<()> {
     let sigue = AtomicBool::new(false);
-    let mut x = Invitado::nuevo(abrir(carpeta, uuid)?, false, &sigue);
+    let mut x = Invitado::nuevo(canal, false, &sigue);
     x.fin += plazo(segundos);
     let guion = Guion { linux, windows: "" };
     x.ejecutar(&guion, args, segundos).map(|_| ())

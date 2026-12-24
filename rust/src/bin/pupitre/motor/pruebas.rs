@@ -111,7 +111,7 @@ impl std::fmt::Display for Rechazo {
 impl std::error::Error for Rechazo {}
 
 #[derive(Default)]
-struct Mundo {
+pub struct Mundo {
     /// Máquinas, almacenes, redes y filtros.
     estado: Value,
     /// De cada llamada, lo que irá pasando. `null` o nada, lo normal.
@@ -122,6 +122,12 @@ struct Mundo {
 #[derive(Clone, Default)]
 pub struct Falso(Arc<Mutex<Mundo>>);
 impl Falso {
+    /// Las veces que se ha hecho algo, y con qué.
+    pub fn diario(&self, que: &str) -> Vec<Value> {
+        let m = cerrar(&self.0);
+        let suyas = m.diario.iter().filter(|x| x[0] == que);
+        suyas.map(|x| x[1].clone()).collect()
+    }
     pub fn poner(&self, estado: Value, fallos: Value) {
         *cerrar(&self.0) = Mundo {
             estado,
@@ -291,8 +297,25 @@ impl Maquina for Una {
     fn abortar(&self) -> Res<()> {
         self.simple("abortar")
     }
-    fn pantalla(&self) -> Res<OwnedFd> {
-        self.simple("pantalla")?;
+    fn monitor(&self, orden: &str) -> Res<String> {
+        let con = json!([self.1, orden]);
+        let tarda = cerrar(&self.0.0).estado["tarda"].as_u64();
+        sleep(Duration::from_millis(tarda.unwrap_or(0)));
+        // Con un programa detrás, el puerto lleva de verdad a él mientras no se quite.
+        let puerto = |antes: &str| orden.strip_prefix(antes)?.split('-').next()?.parse().ok();
+        if let Some(p) = puerto("hostfwd_add rdp tcp:127.0.0.1:")
+            && let Some(dentro) = cerrar(&self.0.0).estado["puerto"].as_u64()
+        {
+            llevar(p, dentro as u16)?;
+        }
+        let r = self.0.hacer("monitor", con, json!(""), |_| {})?;
+        Ok(r.as_str().ok_or("No es un texto.")?.into())
+    }
+    fn pantalla(&self, indice: u32) -> Res<OwnedFd> {
+        match indice {
+            0 => self.simple("pantalla")?,
+            n => self.0.simple("pantalla", json!([self.1, n]))?,
+        }
         // Con un archivo, manda lo que diría la pantalla. Si está vacío, no dice nada ni se cierra.
         match cerrar(&self.0.0).estado["vnc"].as_str() {
             None => Ok(std::fs::File::open("/dev/null")?.into()),
@@ -308,6 +331,19 @@ impl Maquina for Una {
         };
         Ok(Box::new(Foto(self.0.clone(), std::io::Cursor::new(dato))))
     }
+}
+/// Atiende una sola conexión.
+fn llevar(puerto: u16, dentro: u16) -> Res<()> {
+    let oye = std::net::TcpListener::bind(("127.0.0.1", puerto))?;
+    thread::spawn(move || -> std::io::Result<()> {
+        let mut fuera = oye.accept()?.0;
+        let mut maquina = std::net::TcpStream::connect(("127.0.0.1", dentro))?;
+        let (mut a, mut b) = (fuera.try_clone()?, maquina.try_clone()?);
+        thread::spawn(move || std::io::copy(&mut a, &mut b));
+        std::io::copy(&mut maquina, &mut fuera)?;
+        fuera.shutdown(std::net::Shutdown::Both)
+    });
+    Ok(())
 }
 fn servir(dato: Vec<u8>) -> Res<OwnedFd> {
     let (mut a, b) = std::os::unix::net::UnixStream::pair()?;
@@ -540,6 +576,14 @@ impl Ensayo {
             uno(json!({"exited":true,"exitcode":0,"out-data":"bGlzdG8K"}))
         ])
     }
+}
+
+/// Unas máquinas de mentira para probar lo que las usa.
+pub fn de_mentira(estado: Value, fallos: Value) -> Res<(Falso, Maquinas)> {
+    let f = Falso::default();
+    f.poner(estado, fallos);
+    let m = maquinas(&f, &Arc::default(), "/x")?;
+    Ok((f, m))
 }
 
 /// Lo arranca `tests/maquinas_libvirt.py` con las mismas órdenes que da a `vdi/motor.py`.
@@ -834,5 +878,149 @@ fn avisos_de_varios_hilos() -> Res<()> {
             .try_for_each(|h| h.join().map_err(|_| "Un hilo ha fallado.")?)
     })?;
     drop(guardada);
+    Ok(())
+}
+
+use super::pasos::Falta;
+/// «a» y «b» son nuestras y «c» es ajena.
+pub fn tres(mas: Value) -> Value {
+    let xml = |g: &str| format!("<domain><devices><graphics type='vnc'/>{g}</devices></domain>");
+    let una = |n: &str, g| json!({"nombre":n,"xml":xml(g),"estado":[1,1]});
+    let mut e = json!({"maquinas":{"a":una("vdi-a","<graphics type='spice'/>"),"b":una("vdi-b",""),
+        "c":una("vdi2-c","<graphics type='spice'/>")}});
+    if let (Some(e), Some(mas)) = (e.as_object_mut(), mas.as_object()) {
+        e.extend(mas.clone());
+    }
+    e
+}
+/// Lo que se hace en otro hilo tarda un momento.
+fn pronto(f: impl Fn() -> bool) {
+    let inicio = Instant::now();
+    while !f() {
+        assert!(inicio.elapsed() < Duration::from_secs(8), "no llega");
+        sleep(Duration::from_millis(2));
+    }
+}
+#[test]
+fn cada_programa_abre_su_pantalla() -> Res<()> {
+    let sin_ella = json!({"mal":[42,"ya no está"]});
+    let parada = json!({"mal":[55,"no está en marcha"]});
+    let (f, m) = de_mentira(tres(json!({})), json!({}))?;
+    assert!(m.grafico("a", None)?.is_ok());
+    assert!(m.grafico("a", Some("spice"))?.is_ok());
+    assert_eq!(f.diario("pantalla"), [json!("a"), json!(["a", 1])]);
+    let falta = |u, t| -> Res<Option<Falta>> { Ok(m.grafico(u, t)?.err()) };
+    assert_eq!(falta("b", Some("spice"))?, Some(Falta::Aparato));
+    assert_eq!(falta("nada", None)?, Some(Falta::Apagado));
+    assert!(m.grafico("c", None).is_err() && m.grafico("c", Some("spice")).is_err());
+    // Se para justo mientras se abre. Un fallo de otra clase no se da por apagado.
+    f.poner(
+        tres(json!({})),
+        json!({"pantalla":[sin_ella, parada, {"mal":[1,"rota"]}],"xml":[{"mal":[42,""]}]}),
+    );
+    for _ in 0..2 {
+        assert_eq!(falta("a", None)?, Some(Falta::Apagado));
+    }
+    assert!(m.grafico("a", None).is_err());
+    assert_eq!(falta("a", Some("spice"))?, Some(Falta::Apagado));
+    Ok(())
+}
+#[test]
+fn un_paso_se_quita_siempre() -> Res<()> {
+    let ocupado = json!({"bien":"could not set up host forwarding rule 'x'"});
+    let (f, m) = de_mentira(
+        tres(json!({})),
+        json!({"monitor":[ocupado.clone(), ocupado.clone()]}),
+    )?;
+    // A la tercera hay puerto. Solo en 127.0.0.1, y quien lo tenga decide cuándo se quita.
+    let p = m.paso("a", 3389)?.map_err(|_| "Sin paso.")?;
+    let puesto = |p: u16| json!(["a", format!("hostfwd_add rdp tcp:127.0.0.1:{p}-:3389")]);
+    let quitado = |p: u16| json!(["a", format!("hostfwd_remove rdp tcp:127.0.0.1:{p}")]);
+    assert_eq!(f.diario("monitor").len(), 3);
+    assert_eq!(f.diario("monitor")[2], puesto(p.puerto()));
+    // El repaso no toca los que usa alguien ni los de otra tarjeta, y sí los del portal anterior. A «c», ajena, ni se le habla.
+    let n = p.puerto();
+    let tabla = format!(
+        "Hub -1 (otra):\r\n  Protocol[State]    FD  Source Address  Port   Dest. Address  Port RecvQ SendQ\r\n  TCP[HOST_FORWARD]  11       127.0.0.1  4001       10.0.2.15  3389     0     0\r\n\
+        Hub -1 (rdp):\r\n  Protocol[State]    FD  Source Address  Port   Dest. Address  Port RecvQ SendQ\r\n  TCP[HOST_FORWARD]  12       127.0.0.1  4002       10.0.2.15 10022     0     0\r\n\
+        \x20 TCP[HOST_FORWARD]  13       127.0.0.1 {n:5}       10.0.2.15  3389     0     0\r\n  TCP[ESTABLISHED]   14       127.0.0.1  4003       10.0.2.15  3389     0     0\r\n"
+    );
+    f.poner(tres(json!({})), json!({"monitor":[{"bien":tabla}]}));
+    m.repasar_pasos()?;
+    let info = |u: &str| json!([u, "info usernet"]);
+    assert_eq!(f.diario("monitor"), [info("a"), quitado(4002), info("b")]);
+    drop(p);
+    pronto(|| f.diario("monitor").contains(&quitado(n)));
+    // Si no se puede quitar, se vuelve a intentar hasta que sale.
+    let p = m.paso("a", 10022)?.map_err(|_| "Sin paso.")?;
+    let (n, rota) = (p.puerto(), json!({"mal":[38,"cortada"]}));
+    let suelto =
+        format!("Hub -1 (rdp):\n  TCP[HOST_FORWARD]  12 127.0.0.1 {n} 10.0.2.15 10022 0 0\n");
+    f.poner(
+        tres(json!({})),
+        json!({"monitor":[rota.clone(), rota.clone(), {"bien":suelto}]}),
+    );
+    drop(p);
+    pronto(|| f.diario("monitor").len() == 1);
+    pronto(|| m.repasar_pasos().is_err());
+    assert_eq!(f.diario("monitor"), [quitado(n), info("a")]);
+    m.repasar_pasos()?;
+    assert_eq!(f.diario("monitor")[2..], [info("a"), quitado(n)]);
+    // No queda nada pendiente: ya no se pregunta más.
+    m.repasar_pasos()?;
+    assert_eq!(f.diario("monitor").len(), 4);
+    // Si se corta al abrirlo, no se sabe si está: se repasa.
+    f.poner(tres(json!({})), json!({"monitor":[rota]}));
+    assert!(m.paso("a", 3389).is_err());
+    m.repasar_pasos()?;
+    assert_eq!(f.diario("monitor").last(), Some(&info("a")));
+    Ok(())
+}
+#[test]
+fn un_paso_que_no_se_abre() -> Res<()> {
+    let ocupado = json!({"bien":"could not set up host forwarding rule 'x'"});
+    let sin_tarjeta = json!({"bien":"unrecognized netdev id 'rdp'\r\n"});
+    let (f, m) = de_mentira(
+        tres(json!({})),
+        json!({"monitor":[ocupado.clone(), ocupado.clone(), ocupado, sin_tarjeta]}),
+    )?;
+    let falta = |u| -> Res<Option<Falta>> { Ok(m.paso(u, 3389)?.err()) };
+    assert_eq!(falta("a")?, Some(Falta::Aparato));
+    assert_eq!(falta("a")?, Some(Falta::Aparato));
+    assert_eq!(f.diario("monitor").len(), 4);
+    assert_eq!(falta("nada")?, Some(Falta::Apagado));
+    assert!(m.paso("c", 3389).is_err());
+    assert_eq!(f.diario("monitor").len(), 4, "a una ajena no se le habla");
+    f.poner(tres(json!({})), json!({"monitor":[{"mal":[55,"parada"]}]}));
+    assert_eq!(falta("a")?, Some(Falta::Apagado));
+    // QEMU tarda más de lo que se espera: se dice que no, y cuando por fin lo abre se quita.
+    f.poner(tres(json!({"tarda":150})), json!({}));
+    *cerrar(&m.pasos.limite) = Duration::from_millis(20);
+    let inicio = Instant::now();
+    assert!(m.paso("a", 3389).is_err() && inicio.elapsed() < Duration::from_millis(140));
+    let quitados = || {
+        let l = f.diario("monitor").into_iter();
+        l.filter(|x| {
+            x[1].as_str()
+                .is_some_and(|x| x.starts_with("hostfwd_remove"))
+        })
+        .count()
+    };
+    pronto(|| quitados() == 1);
+    Ok(())
+}
+#[test]
+fn una_maquina_colgada_no_gasta_todos_los_hilos() -> Res<()> {
+    let (f, m) = de_mentira(tres(json!({"tarda":600})), json!({}))?;
+    *cerrar(&m.pasos.limite) = Duration::from_millis(5);
+    for _ in 0..40 {
+        assert!(m.paso("a", 3389).is_err());
+    }
+    // Las que ya no caben ni se intentan; las de otra máquina, sí.
+    let a = f.diario("buscar").iter().filter(|u| **u == "a").count();
+    assert!(a <= 16, "{a}");
+    assert!(m.grafico("a", None).is_err());
+    *cerrar(&m.pasos.limite) = Duration::from_secs(9);
+    assert!(m.grafico("b", None)?.is_ok());
     Ok(())
 }

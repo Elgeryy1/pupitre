@@ -6,10 +6,13 @@ mod kvm;
 mod libvirt;
 mod maquinas;
 mod miniatura;
+mod pasos;
 mod taller;
 /// Lo que usa el portal.
 pub(crate) mod real {
-    pub use super::{almacen::Volcado, kvm::Kvm, taller::ConBase};
+    pub use super::{
+        almacen::Volcado, kvm::Kvm, maquinas::Maquinas, pasos::Falta, taller::ConBase,
+    };
     #[cfg(test)]
     pub use super::{
         almacen::pruebas::Mentira,

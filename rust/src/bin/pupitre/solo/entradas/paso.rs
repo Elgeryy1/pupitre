@@ -1,42 +1,10 @@
-//! El camino hasta la máquina. Es la costura con el motor: el destino lo calcula siempre el servidor.
-//!
-//! HUECO: falta libvirt. El motor de pruebas no tiene máquinas, así que se usa lo que alguien haya dejado en la copia:
-//! · `agentes/<uuid>`: el enchufe de su agente, el mismo que usa el reparto de tareas. Con libvirt, virDomainQemuAgentCommand.
-//! · `pasos/<uuid>`: `{"10022": puerto, "3389": puerto}`, puertos de 127.0.0.1 que hacen de los de la máquina. Con libvirt,
-//!   `hostfwd_add rdp tcp:127.0.0.1:P-:N` antes y `hostfwd_remove` al soltar el [`Paso`], y la tarjeta cerrada al definir el dominio.
+//! El camino hasta la máquina para las entradas. El destino lo calcula siempre el servidor; por dónde se llega lo sabe [`Puente`].
 use super::*;
+use puente::Puente;
 use pupitre::tunel::{Escritorio, Motor, Paso, Problema};
 use std::io;
 
-pub(super) struct Camino {
-    pasos: PathBuf,
-    agentes: PathBuf,
-}
-impl Camino {
-    pub fn nuevo(datos: &Path) -> Self {
-        Self {
-            pasos: datos.join("pasos"),
-            agentes: datos.join("agentes"),
-        }
-    }
-    fn puerto(&self, uuid: &str, dentro: u16) -> Result<u16, Problema> {
-        let apagado = Problema("El escritorio está apagado.", 409);
-        if uuid.is_empty() || !uuid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
-            return Err(apagado);
-        }
-        let Ok(texto) = std::fs::read(self.pasos.join(uuid)) else {
-            return Err(apagado);
-        };
-        serde_json::from_slice::<HashMap<String, u16>>(&texto)
-            .ok()
-            .and_then(|m| m.get(&dentro.to_string()).copied())
-            .filter(|p| *p != 0)
-            .ok_or(Problema(
-                "Para el escritorio y vuelve a iniciarlo para poder abrirlo así.",
-                409,
-            ))
-    }
-}
+pub(super) struct Camino(pub Puente);
 
 impl Motor for Camino {
     /// Ejecuta en la máquina y devuelve lo que escribe, o nada si no acaba a tiempo. No es de fiar.
@@ -48,9 +16,15 @@ impl Motor for Camino {
         espera: u64,
     ) -> io::Result<Option<Vec<u8>>> {
         use base64ct::{Base64, Encoding};
+        let espera = Duration::from_secs(espera);
+        if let Some(m) = self.0.real() {
+            let args: Vec<_> = args.iter().map(String::as_str).collect();
+            let r = m.orden(uuid, programa, &args, espera);
+            return Ok(r.map_err(io::Error::other)?.map(|(_, sale)| sale));
+        }
         let mudo = || io::Error::other("el agente no contesta");
-        let fin = Instant::now() + Duration::from_secs(espera);
-        let mut canal = invitado::abrir(&self.agentes, uuid).map_err(|_| mudo())?;
+        let fin = Instant::now() + espera;
+        let mut canal = self.0.agente(uuid).map_err(|_| mudo())?;
         let mut pedir = |orden: &str, datos: Value| -> io::Result<Value> {
             let texto = json!({"execute":orden,"arguments":datos}).to_string();
             let hasta = Instant::now() + Duration::from_secs(5);
@@ -78,28 +52,52 @@ impl Motor for Camino {
     }
 
     async fn paso_local(&self, e: &Escritorio, puerto: u16) -> Result<Paso, Problema> {
-        Ok(Paso::nuevo(self.puerto(&e.uuid, puerto)?, || ()))
+        self.0.paso(&e.uuid, puerto).await
     }
 }
 
 #[test]
-fn el_destino_no_sale_de_la_carpeta() -> io::Result<()> {
-    let t = tempfile::tempdir()?;
-    let c = Camino::nuevo(t.path());
-    std::fs::create_dir(t.path().join("pasos"))?;
-    std::fs::write(t.path().join("fuera"), r#"{"3389":22}"#)?;
-    std::fs::write(t.path().join("pasos/a-1"), r#"{"3389":4000,"22":0}"#)?;
-    std::fs::write(t.path().join("pasos/b"), r#"{"3389":"10.0.0.1:22"}"#)?;
-    assert_eq!(c.puerto("a-1", 3389), Ok(4000));
-    for (uuid, dentro) in [
-        ("../fuera", 3389),
-        ("", 3389),
-        ("no", 3389),
-        ("a-1", 22),
-        ("a-1", 80),
-        ("b", 3389),
-    ] {
-        assert_eq!(c.puerto(uuid, dentro).map_err(|p| p.1), Err(409), "{uuid}");
-    }
+fn con_libvirt() -> Result<(), Error> {
+    use crate::motor::pruebas::{de_mentira, tres};
+    let bien = |v: Value| json!({"bien":json!({"return":v}).to_string()});
+    let sale = json!({"exited":true,"exitcode":0,"out-data":"aG9sYQ=="});
+    let mudo = json!({"mal":[86,"el agente no contesta"]});
+    let fallos = json!({"agente":[bien(json!({"pid":7})), bien(sale), mudo, bien(json!([]))]});
+    let (f, m) = de_mentira(tres(json!({})), fallos)?;
+    let c = Camino(Puente::Real(m));
+    let orden = |u: &str| c.orden(u, "/bin/sh", &["-c".into(), "ss".into()], 5);
+    assert_eq!(orden("a")?.as_deref(), Some(&b"hola"[..]));
+    // Mudo o con una respuesta que no vale, falla: se puede reintentar. Parado, no hay nada que contestar.
+    assert!(orden("a").is_err() && orden("a").is_err());
+    assert_eq!(orden("nada")?, None);
+    assert!(orden("c").is_err(), "la máquina es ajena");
+    let hilo = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let e = |uuid: &str| Escritorio {
+        id: "e".into(),
+        uuid: uuid.into(),
+        generacion: 1,
+        encendido: None,
+        so: String::new(),
+    };
+    hilo.block_on(async {
+        assert!(c.paso_local(&e("a"), 10022).await.is_ok());
+        let codigo = async |u| c.paso_local(&e(u), 22).await.err().map(|p| p.1);
+        assert_eq!(codigo("nada").await, Some(409));
+        assert_eq!(codigo("c").await, Some(504));
+        // Quien lo pedía se va antes de tenerlo: se abre y se quita.
+        f.poner(tres(json!({"tarda":60})), json!({}));
+        let a = e("a");
+        let plazo = tokio::time::timeout(Duration::from_millis(15), c.paso_local(&a, 22));
+        assert!(plazo.await.is_err());
+        let inicio = Instant::now();
+        while f.diario("monitor").len() < 2 {
+            assert!(inicio.elapsed() < Duration::from_secs(8));
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let quita = f.diario("monitor")[1][1].to_string();
+        assert!(quita.contains("hostfwd_remove"), "{quita}");
+    });
     Ok(())
 }

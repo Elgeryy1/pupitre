@@ -652,3 +652,13 @@ fn motor_comprobacion() -> std::io::Result<()> {
 fn motor_caida_copiando() -> std::io::Result<()> {
     partes("tests/motor_copias.py", &["caida"])
 }
+
+#[test]
+fn motor_imagenes() -> std::io::Result<()> {
+    partes("tests/motor_pantalla.py", &["imagenes"])
+}
+
+#[test]
+fn motor_caminos() -> std::io::Result<()> {
+    partes("tests/motor_pantalla.py", &["caminos"])
+}

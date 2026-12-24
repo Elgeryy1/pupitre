@@ -1,6 +1,6 @@
 //! La pantalla y el sonido de una máquina en el navegador, con cuenta o con un enlace directo.
 //! Lo que llega del navegador se lee mensaje a mensaje: quien no manda, no teclea.
-use super::canales::{Directo, abrir_grafico, hora, mirando, sigue};
+use super::canales::{Directo, hora, mirando, sigue};
 use super::consolas::{Consola, Deja, Oyente, Sitio, TOPE, apuntar};
 use super::enchufe::{Boca, Oreja, aceptar, clave, partir};
 use super::*;
@@ -577,9 +577,9 @@ impl PortalSolo {
             Err(r) => return Ok(r),
         };
         toma.id = g.id;
-        let carpeta = self.pantallas.clone();
+        let puente = self.puente.clone();
         let fd = tokio::task::spawn_blocking(move || {
-            abrir_grafico(&carpeta, &g.uuid, sonido.then_some(g.vivo), "")
+            puente.grafico(&g.uuid, sonido.then_some(g.vivo), "")
         })
         .await??;
         let fd = match fd {

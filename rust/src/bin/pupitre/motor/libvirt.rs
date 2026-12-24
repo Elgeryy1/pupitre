@@ -66,6 +66,26 @@ pub fn agente(d: &Domain, orden: &str, segundos: i32) -> Result<String, Error> {
         Ok(texto)
     }
 }
+/// Orden al monitor de QEMU, como la escribiría una persona. Devuelve lo que sale en la pantalla.
+pub fn monitor(d: &Domain, orden: &str) -> Result<String, Error> {
+    let orden = CString::new(orden)?;
+    let mut r = ptr::null_mut();
+    // Libvirt devuelve una cadena nueva, que se copia y se suelta aquí.
+    unsafe {
+        comprobar(sys::virDomainQemuMonitorCommand(
+            d.as_ptr(),
+            orden.as_ptr(),
+            &mut r,
+            sys::VIR_DOMAIN_QEMU_MONITOR_COMMAND_HMP,
+        ))?;
+        if r.is_null() {
+            return Ok(String::new());
+        }
+        let texto = CStr::from_ptr(r).to_string_lossy().into_owned();
+        free(r.cast());
+        Ok(texto)
+    }
+}
 // En las cinco siguientes el dominio vive durante la llamada y C no guarda nada.
 pub fn tope_agente(d: &Domain, segundos: i32) -> Result<(), Fallo> {
     unsafe {

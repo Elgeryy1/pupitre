@@ -123,6 +123,9 @@ impl Kvm {
         let foto = self.miniatura(uuid)?;
         Ok(saludo == *b"RFB " && foto.is_some_and(|f| miniatura::se_ve_algo(&f)))
     }
+    pub fn maquinas(&self) -> &Maquinas {
+        &self.m
+    }
     pub fn congeladas(&self) -> Res<BTreeSet<String>> {
         self.m.congeladas()
     }

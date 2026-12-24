@@ -418,6 +418,9 @@ impl PortalSolo {
     fn faena(&self, id: &str, estado: &str, so: &str, e: &Encargo) -> Result<(), Error> {
         let ahora = segundos()?;
         let espera = paciencia(so);
+        if estado != "creando" && !matches!(e.que, Que::Guardar(..)) {
+            miniaturas::olvidar(&self.datos, id); // enseña lo que había en el disco de antes
+        }
         match (estado, &e.que) {
             ("creando", _) => self.obrar(espera, |bd, m| crear::terminar(bd, m, id)),
             ("restaurando", _) => {
@@ -752,6 +755,15 @@ impl PortalSolo {
             }
             drop(p);
             thread::sleep(Duration::from_millis(300));
+        }));
+        bucle(Box::new(move |p| {
+            if let Some(m) = p.puente.real()
+                && let Err(e) = m.repasar_pasos()
+            {
+                eprintln!("No se ha podido cerrar un paso hasta un escritorio: {e}");
+            }
+            drop(p);
+            thread::sleep(Duration::from_secs(5));
         }));
         let memoria = Mutex::new((BTreeMap::new(), 0u32));
         bucle(Box::new(move |p| {

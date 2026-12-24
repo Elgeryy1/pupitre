@@ -1,0 +1,140 @@
+//! Por dónde se llega a la máquina de un escritorio: su pantalla, su agente y sus puertos. Nunca con la base ni el estado cogidos.
+//! El motor simulado no tiene máquinas: vale lo que alguien haya dejado en los datos de la copia.
+//! · `pantallas/<uuid>`: el enchufe de su pantalla. Con «-spice» o «-rdp» detrás, los de los programas de escritorio.
+//! · `agentes/<uuid>`: el enchufe de su agente, el mismo para tareas, órdenes y entradas.
+//! · `pasos/<uuid>`: `{"10022": puerto, "3389": puerto}`, puertos de 127.0.0.1 que hacen de los de la máquina.
+use super::*;
+use crate::motor::real::{Falta, Maquinas};
+use pupitre::tunel::{Paso, Problema};
+use std::{collections::HashMap, io, os::fd::OwnedFd, os::unix::net::UnixStream, path::PathBuf};
+
+#[derive(Clone)]
+pub(super) enum Puente {
+    Prueba(PathBuf),
+    Real(Maquinas),
+}
+fn vale(uuid: &str) -> bool {
+    !uuid.is_empty() && uuid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+impl Puente {
+    pub fn nuevo(motor: &Central, datos: &Path) -> Self {
+        match motor.real() {
+            Some(r) => Self::Real(r.kvm.maquinas().clone()),
+            None => Self::Prueba(datos.into()),
+        }
+    }
+    pub fn real(&self) -> Option<&Maquinas> {
+        match self {
+            Self::Real(m) => Some(m),
+            Self::Prueba(_) => None,
+        }
+    }
+
+    /// Una conexión con una pantalla de la máquina, o por qué no se puede. De la normal basta con saber que está; de lo demás se dice
+    /// qué falta. `tipo`: vacío para la normal, o con qué acaba el nombre de las otras.
+    pub fn grafico(
+        &self,
+        uuid: &str,
+        vivo: Option<bool>,
+        tipo: &str,
+    ) -> io::Result<Result<OwnedFd, &'static str>> {
+        if vivo == Some(false) {
+            return Ok(Err(Falta::Apagado.texto()));
+        }
+        let datos = match self {
+            Self::Real(m) => {
+                let tipo = match tipo {
+                    "" => None,
+                    "-spice" => Some("spice"),
+                    _ => return Err(io::ErrorKind::Unsupported.into()),
+                };
+                let r = m.grafico(uuid, tipo).map_err(io::Error::other)?;
+                return Ok(r.map_err(Falta::texto));
+            }
+            Self::Prueba(d) => d,
+        };
+        let falta = if vivo.is_none() {
+            Falta::Apagado
+        } else {
+            Falta::Aparato
+        };
+        if !vale(uuid) {
+            return Ok(Err(falta.texto()));
+        }
+        match UnixStream::connect(datos.join("pantallas").join(format!("{uuid}{tipo}"))) {
+            Ok(s) => Ok(Ok(s.into())),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Err(falta.texto())),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Si hay agentes con los que hablar.
+    pub fn hay_agentes(&self) -> bool {
+        match self {
+            Self::Real(_) => true,
+            Self::Prueba(d) => d.join("agentes").is_dir(),
+        }
+    }
+    pub fn agente(&self, uuid: &str) -> invitado::Res<Box<dyn invitado::Canal>> {
+        match self {
+            Self::Real(m) => Ok(m.canal(uuid)),
+            Self::Prueba(d) if vale(uuid) => Ok(invitado::enchufe(d.join("agentes").join(uuid))),
+            Self::Prueba(_) => Err(invitado::Falla::Mudo("El escritorio no responde.")),
+        }
+    }
+
+    /// Mientras se tenga, un puerto de 127.0.0.1 lleva a ese puerto de la máquina.
+    pub async fn paso(&self, uuid: &str, dentro: u16) -> Result<Paso, Problema> {
+        let m = match self {
+            Self::Prueba(d) => return Ok(Paso::nuevo(puerto(d, uuid, dentro)?, || ())),
+            Self::Real(m) => m.clone(),
+        };
+        let uuid = uuid.to_owned();
+        // Si quien lo pide se va, el paso se suelta en cuanto esté.
+        match tokio::task::spawn_blocking(move || m.paso(&uuid, dentro)).await {
+            Ok(Ok(r)) => r.map_err(|f| Problema(f.texto(), 409)),
+            Ok(Err(e)) => {
+                eprintln!("No se ha podido abrir un paso hasta un escritorio: {e}");
+                Err(Problema(
+                    "El escritorio no contesta. Espera un momento.",
+                    504,
+                ))
+            }
+            Err(_) => Err(Problema("El portal ha fallado.", 500)),
+        }
+    }
+}
+fn puerto(datos: &Path, uuid: &str, dentro: u16) -> Result<u16, Problema> {
+    let mal = |f: Falta| Problema(f.texto(), 409);
+    let texto = vale(uuid).then(|| datos.join("pasos").join(uuid));
+    let texto = texto.and_then(|r| std::fs::read(r).ok());
+    serde_json::from_slice::<HashMap<String, u16>>(&texto.ok_or(mal(Falta::Apagado))?)
+        .ok()
+        .and_then(|m| m.get(&dentro.to_string()).copied())
+        .filter(|p| *p != 0)
+        .ok_or(mal(Falta::Aparato))
+}
+
+#[test]
+fn el_destino_no_sale_de_la_carpeta() -> io::Result<()> {
+    let t = tempfile::tempdir()?;
+    std::fs::create_dir(t.path().join("pasos"))?;
+    std::fs::write(t.path().join("fuera"), r#"{"3389":22}"#)?;
+    std::fs::write(t.path().join("pasos/a-1"), r#"{"3389":4000,"22":0}"#)?;
+    std::fs::write(t.path().join("pasos/b"), r#"{"3389":"10.0.0.1:22"}"#)?;
+    let puerto = |uuid: &str, dentro| puerto(t.path(), uuid, dentro);
+    assert_eq!(puerto("a-1", 3389), Ok(4000));
+    for (uuid, dentro) in [
+        ("../fuera", 3389),
+        ("", 3389),
+        ("no", 3389),
+        ("a-1", 22),
+        ("a-1", 80),
+        ("b", 3389),
+    ] {
+        assert_eq!(puerto(uuid, dentro).map_err(|p| p.1), Err(409), "{uuid}");
+    }
+    let p = Puente::Prueba(t.path().into());
+    assert!(p.agente("../fuera").is_err() && p.grafico("../fuera", None, "")?.is_err());
+    Ok(())
+}
