@@ -253,5 +253,7 @@
   {"metodo": "PUT", "ruta": "/api/windows/controladores", "rol": "admin", "que": "Sube el instalador de controladores (virtio-win-guest-tools.exe), si el servidor no tiene internet", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/windows/{id}", "rol": "alumno", "que": "En qué punto está la preparación de un Windows, para quien puede cambiarlo", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/windows/{id}/cd", "rol": "alumno", "que": "Conecta el CD de preparación a un Windows parado", "permiso": "todo"},
-  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"}
+  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"},
+  {"metodo": "GET", "ruta": "/api/factura", "rol": "alumno", "que": "La factura de mentira: lo que habrían costado tus escritorios con precios inventados. En la dirección: desde, hasta y persona (docentes y gestión, a quien ya ven en las horas de uso)", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/factura/precios", "rol": "admin", "que": "Precios inventados de la factura, en milésimas de euro: por procesador y hora, por GB de memoria y hora y por GB de disco y día", "permiso": "todo", "campos": {"cpu": "", "ram": "", "disco": ""}, "solo_rust": true}
 ]

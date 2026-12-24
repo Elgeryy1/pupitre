@@ -1,0 +1,7 @@
+/* La factura de mentira */
+dialog .zona-fa .cifras{margin-top:.8rem}.escritorio-fa{margin-bottom:.8rem}.escritorio-fa h3{margin:0;overflow-wrap:anywhere;min-width:0}.escritorio-fa .entre>strong{white-space:nowrap}
+.chapas-fa{display:flex;flex-wrap:wrap;gap:.4rem;margin:.4rem 0 0}.chapas-fa:empty{display:none}.chapas-fa .chapa{white-space:normal}
+.escritorio-fa ul{list-style:none;margin:.6rem 0;padding:0}.escritorio-fa li{display:grid;grid-template-columns:7.5rem minmax(0,1fr) auto;gap:.2rem .8rem;padding:.35rem 0;border-bottom:1px solid var(--linea)}
+.cuenta-fa,.importe{font-variant-numeric:tabular-nums}.importe{text-align:right;white-space:nowrap}
+.consejo-fa p{margin:.4rem 0 0}.zona-fa details{margin-top:1rem}.zona-fa details li{margin:.3rem 0}
+@media(max-width:640px){.escritorio-fa li{grid-template-columns:minmax(0,1fr) auto}.escritorio-fa .cuenta-fa{grid-row:2;grid-column:1/-1}}

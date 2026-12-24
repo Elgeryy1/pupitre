@@ -55,6 +55,7 @@ mod espacio;
 mod estado_partes;
 mod estado_portal;
 mod examen;
+mod factura;
 mod faenas;
 mod fichas_acceso;
 mod fichas_entradas;
@@ -334,6 +335,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| asistente::ruta(metodo, camino))
         .or_else(|| examen::ruta(metodo, camino))
         .or_else(|| practicas::ruta(metodo, camino))
+        .or_else(|| factura::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
