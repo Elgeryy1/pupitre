@@ -86,7 +86,7 @@ async def principal():
                 assert await pedir("apagar", ["a", "b", "j"]) == {"hechos": 1, "fallos": [oculto]}
                 await esperar("a", "apagado")
                 await mandar("admin", "acceso/ajustes/mantenimiento", {"global": True})
-                res = await pedir("encender", ["a", "b"], "gestor")
+                res = await pedir("encender", ["a", "b"], "admin")
                 assert res["hechos"] == 0 and len(res["fallos"]) == 2 and all("mantenimiento" in f for f in res["fallos"]), res
                 await mandar("admin", "acceso/ajustes/mantenimiento", {"global": False})
 
