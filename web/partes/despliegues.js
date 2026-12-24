@@ -50,11 +50,12 @@ export function envio(titulo, contenido, texto, hacer, clase) {
 const porMotivo = (l) => [...l.reduce((m, x) => m.set(x.motivo, (m.get(x.motivo) || new Set()).add(x.nombre)), new Map())]
   .map(([motivo, quienes]) => h("li", {}, h("strong", {}, motivo), " ", [...quienes].join(", ")));
 function vista(p) {
-  const n = p.escritorios, fuera = new Set(p.fuera.map((x) => x.nombre + "/" + x.grupo)).size, no = p.encender.no;
+  const n = p.escritorios, sin = p.fuera.filter((x) => !x.tiene), ya = p.fuera.filter((x) => x.tiene), fuera = new Set(sin.map((x) => x.nombre + "/" + x.grupo)).size, no = p.encender.no;
   return h("div", { class: "previa", tabindex: -1 },
     h("p", { role: "status" }, h("strong", {}, n ? `Se ${n === 1 ? "creará 1 escritorio" : `crearán ${n} escritorios`} para ${cuantos(p.personas, "persona", "personas")}.` : "No se creará ningún escritorio."),
       fuera > 0 && ` ${fuera === 1 ? "1 persona se queda sin alguno" : `${fuera} personas se quedan sin alguno`}.`),
-    fuera > 0 && [h("h3", {}, "A quién no se le crea"), h("ul", {}, porMotivo(p.fuera))],
+    fuera > 0 && [h("h3", {}, "A quién no se le crea"), h("ul", {}, porMotivo(sin))],
+    ya.length > 0 && h("details", { class: "mas" }, h("summary", {}, ya.length === 1 ? "1 persona ya tiene el suyo" : `${ya.length} personas ya tienen el suyo`), h("p", {}, ya.map((x) => x.nombre).join(", "))),
     n > 0 && (no.length ? [h("h3", {}, "Iniciarlos todos a la vez"), h("p", { class: "nota" }, `Se crean igual, pero ahora solo se podrían tener en marcha ${p.encender.pueden} de ${n} a la vez.`), h("ul", {}, porMotivo(no))]
       : h("p", { class: "tenue" }, `Ahora se podrían tener todos en marcha a la vez (${gb(p.ram)} de memoria).`)),
     p.reciben.length > 0 && h("details", { class: "mas", open: p.reciben.length <= 6 }, h("summary", {}, `Quién los recibe (${p.reciben.length})`),
@@ -159,7 +160,7 @@ function celda(e) {
 async function crearFaltan(d, encender) {
   const p = await intentar(() => previa("faltan", d.id, {}));
   if (!p) return;
-  if (!p.escritorios && !p.fuera.length) return avisar("No falta ninguno.");
+  if (!p.escritorios && p.fuera.every((x) => x.tiene)) return avisar("No falta ninguno.");
   const x = dialogo(p.escritorios === 1 ? "Crear el que falta" : "Crear los que faltan", h("p", {}, "También se vuelven a crear los que se hayan eliminado a mano, vacíos."), vista(p),
     h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => x.close() }, "Cancelar"), p.escritorios > 0 && h("button", { onclick: () => { x.close(); bloque(() => orden(d, "faltan", { encender, sello: p.sello }), (n) => `Preparando ${cuantos(n)}.`); } }, crearN(p.escritorios))));
 }

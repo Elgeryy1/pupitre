@@ -171,6 +171,7 @@ async def existentes(cliente):
         assert [x["nombre"] for x in v["reciben"]]==["Libre"],v
         assert dict(fuera(v))=={"Alumno":"Ya tiene el suyo.","Baja":"Su cuenta está desactivada.",
             "Sec":"Se quitó del despliegue: para dárselo, añádelo por su nombre."},v
+        assert [x["nombre"] for x in v["fuera"] if x["tiene"]]==["Alumno"],v
         x=await p.pedir("despliegues/d1/faltan",dict(sello=v["sello"]),s=200)
         assert x["distinto"] is False and x["hechos"]==1 and await p.creados("d1",antes)==[6],x
         v=await p.mirar("anadir",dict(para=[GRUPO]),"d1")

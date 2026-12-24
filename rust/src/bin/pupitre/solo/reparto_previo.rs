@@ -162,6 +162,8 @@ fn probar(
     Ok((res, no, ram))
 }
 
+const YA_TIENE: &str = "Ya tiene el suyo.";
+
 struct Candidato {
     id: i64,
     nombre: String,
@@ -251,7 +253,9 @@ fn quienes(
             motivos.push(m.into());
         }
         for m in motivos {
-            fuera.push(json!({"nombre":q.nombre,"grupo":q.grupo,"motivo":m}));
+            // Quien ya lo tiene no se queda sin nada: la pantalla lo cuenta aparte.
+            let tiene = m == YA_TIENE;
+            fuera.push(json!({"nombre":q.nombre,"grupo":q.grupo,"motivo":m,"tiene":tiene}));
         }
     }
     let personas = reciben.len();
@@ -275,7 +279,7 @@ fn ausente(c: &Contexto<'_>, id: &str, q: &Candidato) -> Res<Option<&'static str
     Ok(Some(if !q.activa {
         "Su cuenta está desactivada."
     } else if tiene {
-        "Ya tiene el suyo."
+        YA_TIENE
     } else if hay(
         "SELECT 1 FROM despliegue_para WHERE despliegue=? AND con='sin' AND valor=?",
         &quien,
