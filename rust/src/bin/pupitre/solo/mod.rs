@@ -24,6 +24,7 @@ mod baja_proveedor;
 mod bajas;
 mod binario;
 mod bloque;
+mod cambiado;
 mod cambiar_correo;
 mod central;
 mod claves;
@@ -315,6 +316,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| plantillas::ruta(metodo, camino))
         .or_else(|| portadas::ruta(metodo, camino))
         .or_else(|| equipo::ruta(metodo, camino))
+        .or_else(|| cambiado::ruta(metodo, camino))
         .or_else(|| escritorios::ruta(metodo, camino))
         .or_else(|| miniaturas::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
@@ -1455,6 +1457,7 @@ impl PortalSolo {
         match resultado {
             Ok(Ok(r)) => {
                 let r = miniaturas::pedir(self, r).await;
+                let r = cambiado::pedir(self, r);
                 entradas::pedir(self, r, &host, seguro).await
             }
             _ => averia(),

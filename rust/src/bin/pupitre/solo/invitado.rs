@@ -308,6 +308,17 @@ impl<'a> Invitado<'a> {
         self.ejecutar(orden, segundos)
     }
 
+    /// Un guion de sh de solo mirar, con su plazo. La salida se corta en `MAX_LISTA`.
+    pub fn mirar(
+        &mut self,
+        linux: &'static str,
+        args: &[&str],
+        segundos: f64,
+    ) -> Res<(i64, Vec<u8>)> {
+        self.fin = Instant::now() + plazo(segundos + 15.);
+        self.ejecutar_guion(&Guion { linux, windows: "" }, args, segundos)
+    }
+
     pub fn windows(&self) -> bool {
         self.windows
     }
