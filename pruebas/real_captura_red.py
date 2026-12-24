@@ -121,7 +121,7 @@ red = bd("SELECT red FROM tarjetas WHERE escritorio=?", A)[0]["red"]
 for i in (A, B): ana.bien("POST", f"escritorios/{i}/encender")
 a, b = esperar(A, "listo"), esperar(B, "listo")
 time.sleep(20)
-ips = [vm(e, "ip -4 -o addr | awk '$4 !~ /^(127|10\\.77)\\./{split($4,x,\"/\"); print x[1]}' | head -1") for e in (a, b)]
+ips = [vm(e, "ip -4 -o addr | awk '$4 !~ /^(127|10\\.7[67])\\./{split($4,x,\"/\"); print x[1]}' | head -1") for e in (a, b)]
 ok("las dos tienen dirección en la red de prácticas", all(ips), ips)
 ib = ips[1]
 ping = f"ping -c5 -i .2 -W1 {ib} >/dev/null 2>&1 && echo si || echo no"
@@ -131,13 +131,13 @@ ok("se ven", vm(a, ping) == "si")
 i = ana.bien("POST", f"redes/{red}/captura")["captura"]["id"]
 time.sleep(1)
 ok("con la captura en marcha siguen viéndose", vm(a, ping) == "si")
-vm(a, "curl -sS -m 10 -o /dev/null https://deb.debian.org/ || true")
+vm(a, "timeout 10 python3 -c 'import urllib.request as u; u.urlopen(\"https://deb.debian.org/\", timeout=9).read()' || true")
 time.sleep(1); ana.bien("POST", f"capturas/{i}/parar"); time.sleep(1)
 datos = archivo(ana, i)
 l = tramas(datos)
 ok("están las cinco peticiones de eco y sus respuestas", sum(eco(t, 8) for t, _ in l) >= 5 and sum(eco(t, 0) for t, _ in l) >= 5, len(l))
 ok("cada trama dice de qué máquina sale", {n for t, n in l if eco(t, 8)} == {a["nombre"]} and {n for t, n in l if eco(t, 0)} == {b["nombre"]}, {n for _, n in l})
-ok("nada de la tarjeta de internet", not any(t[12:14] == b"\x08\x00" and t[26:28] == b"\x0a\x4d" for t, _ in l))
+ok("nada de la tarjeta de internet", not any(t[12:14] == b"\x08\x00" and t[26:28] in (b"\x0a\x4c", b"\x0a\x4d") for t, _ in l))
 r = cuantas(datos, "capinfos", ["-c", "-M"]); ok("capinfos lo abre", r is None or int(r.split()[-1]) == len(l), r)
 r = cuantas(datos, "tshark", ["-Y", "icmp.type==8", "-r"]); ok("tshark ve los ping", r is None or len(r.splitlines()) >= 5, r)
 s, _ = doc.pedir("GET", f"capturas/{i}/archivo"); ok("quien da clase no descarga la de la alumna", s == 404, s)
@@ -146,7 +146,7 @@ s, _ = doc.pedir("GET", f"capturas/{i}/archivo"); ok("quien da clase no descarga
 vm(b, "cd /tmp; dd if=/dev/urandom of=g bs=1M count=60 2>/dev/null; sha256sum g | cut -c1-64 > h; setsid python3 -m http.server 8000 >/dev/null 2>&1 &", 60)
 time.sleep(3)
 suma = vm(b, "cat /tmp/h")
-bajar = f"curl -s -m120 -o /tmp/g -w '%{{speed_download}}' http://{ib}:8000/g; echo; sha256sum /tmp/g | cut -c1-64"
+bajar = f"""timeout 120 python3 -c 'import time, urllib.request as u; t = time.time(); print(u.urlretrieve("http://{ib}:8000/g", "/tmp/g") and int(60e6 / (time.time() - t)))'; sha256sum /tmp/g | cut -c1-64"""
 antes = vm(a, bajar, 150).split()
 i = ana.bien("POST", f"redes/{red}/captura")["captura"]["id"]
 durante = vm(a, bajar, 150).split()
