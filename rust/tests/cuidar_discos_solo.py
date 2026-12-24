@@ -141,8 +141,19 @@ async def permisos_y_estados(cliente, pasos, t):
             for rol, cod in (("gestor", 403), ("docente", 403), ("alumno", 403), (None, 401)):
                 await p("cuidado/discos", rol=rol, cod=cod)
                 await p("cuidado/discos", noche, rol=rol, cod=cod)
-                for accion in ("comprobar", "compactar", "reparar"):
-                    await p(f"cuidado/discos/e/{accion}", {"confirmar": True}, rol=rol, cod=cod)
+                # El de otra categoría no existe para quien no lo alcanza, tampoco para saber que hay un disco
+                fuera = cod if rol is None else 404
+                await p("cuidado/discos/g", rol=rol, cod=fuera)
+                for accion in ("comprobar", "compactar", "reparar", "soltar"):
+                    await p(f"cuidado/discos/g/{accion}", {"confirmar": True}, rol=rol, cod=fuera)
+            # Quien lo ve sin ser de gestión ni administración, tampoco puede
+            await p("cuidado/discos/e", rol="alumno", cod=403)
+            for accion in ("comprobar", "compactar", "reparar", "soltar"):
+                await p(f"cuidado/discos/e/{accion}", {"confirmar": True}, rol="alumno", cod=403)
+            x = await p("cuidado/discos/e", rol="gestor")
+            assert x["base"] and x["estado"] == "apagado" and x["previsto"] == -1 and x["comprobado"] == 0 and x["libre"] > 0, x
+            await p("cuidado/discos/e/borrar", {}, cod=404)
+            await p("cuidado/discos/no-existe", cod=404)
             x = await p("cuidado/discos")
             assert x["ajustes"] == dict(comprobar=True, compactar=False, hora="01:00", horas=4) and x["disponible"], x
             for malo in (dict(noche, hora="25:00"), dict(noche, horas=0), dict(noche, horas=13), dict(noche, compactar="si"), {}):
@@ -156,6 +167,8 @@ async def permisos_y_estados(cliente, pasos, t):
             assert (await p.hacer("g", "comprobar"))["resultado"] == "danado"
             assert {n: huella(c / n) for n in antes} == antes
             assert not (datos / "cuidado-discos").exists()
+            x = await p("cuidado/discos/e", rol="gestor")
+            assert x["resultado"] == "bien" and x["previsto"] > 4 * MB, x
             for _ in range(100):
                 claves = [x["clave"] for x in (await p("cuidado"))["problemas"]]
                 if "disco_danado" in claves:
@@ -186,6 +199,7 @@ async def permisos_y_estados(cliente, pasos, t):
             # Otra vez: ya no hay nada que ganar
             x = await p.hacer("e", "compactar")
             assert "No merece la pena" in x["nota"] and p.escritorio()[0] == "vdi-e-g2.qcow2", x
+            assert x["previsto"] < MB, x
             # Recuperar el sitio perdido
             x = await p.hacer("f", "compactar")
             assert x["resultado"] == "bien" and p.escritorio("f")[0] == "vdi-f-g2.qcow2", x
@@ -218,14 +232,16 @@ async def alguien_llega(cliente, pasos, t):
             (pasos / "bajado.para").unlink()
             x = await p.acabado("e")
             assert "Compactado" in x["nota"] and p.escritorio() == ("vdi-e-g2.qcow2", 2, "apagado"), x
-            # Comprobar no cierra el escritorio: si lo quieren iniciar, se deja
+            # Comprobar a mano también lo cierra, y se ve por qué paso va
             parar(pasos, "bajado")
             await p("cuidado/discos/f/comprobar", {}, cod=202)
             await llega(pasos, "bajado")
-            await p("escritorios/f/encender", {}, rol="alumno")
-            x = await p.acabado("f")
-            assert "alguien necesita" in x["nota"] and x["resultado"] == "", x
+            await p("escritorios/f/encender", {}, rol="alumno", cod=409)
+            x = await p("cuidado/discos/f", rol="gestor")
+            assert x["estado"] == "copiando" and "(paso 1 de 2)" in x["haciendo"], x
             (pasos / "bajado.para").unlink()
+            x = await p.acabado("f")
+            assert x["resultado"] == "sitio" and p.escritorio("f")[2] == "apagado", x
             # Cambia el original mientras se guarda el nuevo
             crear(c, "vdi-g")
             parar(pasos, "subido")
@@ -241,15 +257,56 @@ async def alguien_llega(cliente, pasos, t):
             assert not (c / "vdi-g-g2.qcow2").exists()
 
 
+def base_escrita(c, nombre):
+    return json.loads(qemu("qemu-img", "info", "--output=json", nombre, donde=c)).get("backing-filename")
+
+
+async def soltar(cliente, pasos, t):
+    async with portales(preparar) as (_, _, datos, sesiones):
+        c = llenar(datos)
+        vistos, base_antes = contenido(c, "vdi-e", t), huella(c / "vdi-base")
+        async with rust(datos) as base:
+            p = Portal(cliente, base, sesiones, datos)
+            parar(pasos, "compactado")
+            await p("cuidado/discos/e/soltar", {}, rol="gestor", cod=202)
+            await llega(pasos, "compactado")
+            x = await p("cuidado/discos/e", rol="gestor")
+            assert x["estado"] == "copiando" and "(paso 3 de 4)" in x["haciendo"], x
+            await p("escritorios/e/encender", {}, rol="alumno", cod=409)
+            await p("escritorios/e", rol="alumno", cod=409, metodo="DELETE")
+            await p("cuidado/discos/e/compactar", {}, cod=409)
+            (pasos / "compactado.para").unlink()
+            x = await p.acabado("e")
+            assert "Suelto" in x["nota"] and p.escritorio() == ("vdi-e-g2.qcow2", 2, "apagado"), x
+            assert base_escrita(c, "vdi-e-g2.qcow2") is None and base_escrita(c, "vdi-f") == "vdi-base"
+            assert contenido(c, "vdi-e-g2.qcow2", t) == vistos and huella(c / "vdi-base") == base_antes
+            qemu("qemu-img", "check", "vdi-e-g2.qcow2", donde=c)
+            assert p.fila("SELECT count(*) FROM registro WHERE que LIKE 'Suelta de su plantilla%'") == (1,)
+            x = await p("cuidado/discos/e", rol="gestor")
+            assert not x["base"], x
+            await p("cuidado/discos/e/soltar", {}, rol="gestor", cod=409)
+        # Al volver a arrancar sigue suelto
+        async with rust(datos) as base:
+            p = Portal(cliente, base, sesiones, datos)
+            assert not (await p("cuidado/discos/e"))["base"]
+            # Uno dañado no se suelta: se apunta que está dañado y sigue como estaba
+            x = await p.hacer("g", "soltar")
+            assert x["resultado"] == "danado" and p.escritorio("g") == ("vdi-g", 1, "apagado"), x
+            # Del que cuelgan otros, tampoco
+            p.cambiar("INSERT INTO plantillas(id,nombre,volumen,estado,creado,dueno) VALUES('dos','Dos','vdi-f','lista',0,2)")
+            x = await p.hacer("f", "soltar")
+            assert "cuelgan" in x["nota"] and p.escritorio("f") == ("vdi-f", 1, "apagado"), x
+
+
 async def cortes(cliente, pasos, t):
-    for paso in ("bajado", "comprobado", "compactado", "subido", "cambiado"):
+    for accion, paso in [("compactar", x) for x in ("bajado", "comprobado", "compactado", "subido", "cambiado")] + [("soltar", x) for x in ("compactado", "subido", "cambiado")]:
         async with portales(preparar) as (_, _, datos, sesiones):
             c = llenar(datos)
             vistos = contenido(c, "vdi-e", t)
             (pasos / f"{paso}.caida").touch()
             async with rust(datos) as base:
                 p = Portal(cliente, base, sesiones, datos)
-                await p("cuidado/discos/e/compactar", {}, cod=202)
+                await p(f"cuidado/discos/e/{accion}", {}, cod=202)
                 for _ in range(600):
                     try:
                         await p("cuidado/discos")
@@ -265,12 +322,15 @@ async def cortes(cliente, pasos, t):
                 assert estado == "apagado", (paso, estado)
                 assert volumen == ("vdi-e-g2.qcow2" if paso == "cambiado" else "vdi-e"), (paso, volumen)
                 assert contenido(c, volumen, t) == vistos, paso
+                assert base_escrita(c, volumen) == (None if (accion, paso) == ("soltar", "cambiado") else "vdi-base"), (accion, paso)
                 assert not (datos / "cuidado-discos").exists(), paso
                 x = await p.disco("e")
                 assert not x["pedido"] and not x["haciendo"], x
                 # Y se puede volver a pedir
                 x = await p.hacer("e", "compactar")
                 assert contenido(c, p.escritorio()[0], t) == vistos, (paso, x)
+                sobran = {f.name for f in c.iterdir()} - {"vdi-base", "vdi-e", "vdi-f", "vdi-g", p.escritorio()[0]}
+                assert all(p.fila("SELECT 1 FROM sobrantes WHERE volumen=?", n) for n in sobran), (accion, paso, sobran)
 
 
 async def sin_sitio(cliente, t):
@@ -350,6 +410,7 @@ async def principal():
         async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
             await permisos_y_estados(cliente, pasos, t)
             await alguien_llega(cliente, pasos, t)
+            await soltar(cliente, pasos, t)
             await cortes(cliente, pasos, t)
             await sin_sitio(cliente, t)
             await repaso(cliente, pasos, t)
