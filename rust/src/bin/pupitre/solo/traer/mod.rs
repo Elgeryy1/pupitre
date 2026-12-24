@@ -139,9 +139,8 @@ fn barrer(bd: &Connection, raiz: &Path, ahora: f64) -> Result<(), Error> {
 }
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
-    let docente = |f: fn(&mut Contexto<'_>) -> Res<Cambio>| {
-        Some(Ruta::nueva(Rol::Docente, move |c| resolver(f(c))))
-    };
+    let docente =
+        |f: fn(&mut Contexto<'_>) -> Result<Cambio, Error>| Some(Ruta::nueva(Rol::Docente, f));
     // El archivo lo atiende «recibir» y crear, «crear».
     let aparte = || {
         Some(Ruta::nueva(Rol::Docente, |_| {
@@ -149,9 +148,9 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         }))
     };
     match (m, camino) {
-        (&Method::GET | &Method::HEAD, ["traidos"]) => docente(ver),
-        (&Method::POST, ["traidos"]) => docente(nuevo),
-        (&Method::DELETE, ["traidos", id]) if !id.is_empty() => docente(borrar),
+        (&Method::GET | &Method::HEAD, ["traidos"]) => docente(|c| resolver(ver(c))),
+        (&Method::POST, ["traidos"]) => docente(|c| resolver(nuevo(c))),
+        (&Method::DELETE, ["traidos", id]) if !id.is_empty() => docente(|c| resolver(borrar(c))),
         (&Method::PUT, ["traidos", id, "datos"]) if !id.is_empty() => aparte(),
         (&Method::POST, ["traidos", id, "crear"]) if !id.is_empty() => aparte(),
         _ => None,
@@ -481,7 +480,7 @@ struct Plan {
 }
 
 /// El escritorio aparece ya, «copiando», con los límites de siempre. El disco se le pone después.
-fn pedir(c: &mut Contexto<'_>) -> Res<(Cambio, Plan)> {
+fn pedir(c: &mut Contexto<'_>, real: Option<&central::Real>) -> Res<(Cambio, Plan)> {
     let (carpeta, mut f) = gobernada(c)?;
     if f.dueno != c.persona.id {
         return conflicto("Solo puede crearlo quien lo ha subido.".into());
@@ -534,7 +533,7 @@ fn pedir(c: &mut Contexto<'_>) -> Res<(Cambio, Plan)> {
         capacidad,
         cortar,
         pct,
-        _reserva: c.motor.real().map(|r| Reserva::nueva(r, &uuid)),
+        _reserva: real.map(|r| Reserva::nueva(r, &uuid)),
     };
     Ok((cambio, plan))
 }
@@ -546,10 +545,11 @@ pub(super) async fn crear(
 ) -> Respuesta {
     let hecho = tokio::task::spawn_blocking(move || {
         let mut plan = None;
+        let real = p.real().ok();
         let res = p
             .estado()?
             .operar(&p, &q, (Rol::Docente, false), datos, &[], |c| {
-                resolver(pedir(c).map(|(cambio, x)| {
+                resolver(pedir(c, real.as_ref()).map(|(cambio, x)| {
                     plan = Some(x);
                     cambio
                 }))
