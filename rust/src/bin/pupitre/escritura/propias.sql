@@ -199,3 +199,6 @@ CREATE TABLE IF NOT EXISTS suspender_inactivos(escritorio TEXT PRIMARY KEY);
 -- Tablas que solo tiene el servidor en Rust: no entran en el esquema común con Python.
 CREATE TABLE IF NOT EXISTS almacen_paquetes(
   id INTEGER PRIMARY KEY CHECK(id=1), activo INTEGER NOT NULL, tope INTEGER NOT NULL, sitios TEXT NOT NULL);
+-- En qué despliegues deja el docente invitar a un copiloto.
+CREATE TABLE IF NOT EXISTS copiloto_despliegues(despliegue TEXT PRIMARY KEY);
+CREATE TRIGGER IF NOT EXISTS copiloto_despliegues_sin AFTER DELETE ON despliegues BEGIN DELETE FROM copiloto_despliegues WHERE despliegue=old.id; END;

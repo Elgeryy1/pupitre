@@ -91,14 +91,25 @@ fn aviso(portal: &PortalSolo, huella: &str, id: &str) -> Result<Option<String>, 
         return Ok(None);
     };
     let dato = mirando(portal, huella, &p, |c| {
-        let e = puede(c, id, false)?;
+        let dueno = dueno_para(c, id)?;
         c.aula.visto(p.id);
-        Ok(c.aula.situacion(c.bd, &p, id, e.dueno)?)
+        Ok(c.aula.situacion(c.bd, &p, id, dueno)?)
     });
     match dato {
         Ok(v) => Ok(Some(v.to_string())),
         Err(Fallo::Interno(e)) => Err(e),
         Err(_) => Ok(None),
+    }
+}
+
+/// De quién es el escritorio de una consola, para quien la puede tener abierta: también su copiloto.
+fn dueno_para(c: &Contexto<'_>, id: &str) -> Res<i64> {
+    match puede(c, id, false) {
+        Ok(e) => Ok(e.dueno),
+        Err(f) => match copiloto::aceptada(c.aula, id) {
+            Some(x) if copiloto::vale(c, id)? => Ok(x.dueno),
+            _ => Err(f),
+        },
     }
 }
 
@@ -239,7 +250,7 @@ impl Abierta {
                     StatusCode::FORBIDDEN,
                     "Origen no permitido.".into(),
                 )),
-                Directo::Avisos => puede(&c, &self.id, false).map(|_| None),
+                Directo::Avisos => dueno_para(&c, &self.id).map(|_| None),
                 _ => preparar(&c, &self.id, ws).map(Some),
             };
             match res {

@@ -43,6 +43,8 @@ fn largo(fase: &Fase, b: &[u8]) -> Result<usize, String> {
 
 pub struct Filtro {
     propia: bool,
+    /// De un copiloto solo pasan la imagen, las teclas y el ratón: ni sonido, ni tamaño, ni apagado.
+    solo_teclas: bool,
     manda: bool,
     texto: bool,
     fase: Fase,
@@ -57,6 +59,7 @@ pub struct Filtro {
 impl Filtro {
     pub fn nuevo(propia: bool) -> Self {
         Self {
+            solo_teclas: false,
             propia,
             manda: propia,
             texto: true,
@@ -67,6 +70,13 @@ impl Filtro {
             x: 0,
             y: 0,
             codificaciones: Vec::new(),
+        }
+    }
+
+    pub fn copiloto() -> Self {
+        Self {
+            solo_teclas: true,
+            ..Self::nuevo(false)
         }
     }
 
@@ -109,6 +119,9 @@ impl Filtro {
             Fase::Compartida => {
                 self.fase = Fase::Abierta;
                 salida.push(1);
+                return Ok(());
+            }
+            Fase::Abierta if self.solo_teclas && !matches!(m, [0 | 2..=5, ..] | [255, 0, ..]) => {
                 return Ok(());
             }
             Fase::Abierta => match m[0] {

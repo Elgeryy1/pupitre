@@ -140,7 +140,7 @@ impl Toma {
             } else {
                 "abrir"
             };
-            match visores::el_suyo(&c, &self.id, que).and_then(|e| f(&mut c, &self.id, e)) {
+            match self.ficha(&c, que).and_then(|e| f(&mut c, &self.id, e)) {
                 Ok(x) => Ok(x),
                 Err(Fallo::Interno(e)) => Err(e),
                 Err(e) => {
@@ -153,6 +153,33 @@ impl Toma {
             return Ok(Err(r));
         }
         Ok(Ok(despues(aula, hecho?)?))
+    }
+
+    /// El escritorio, si lo puede abrir: el que alcanza su cuenta o, solo para ver su pantalla en el navegador, aquel del que es copiloto.
+    fn ficha(&self, c: &Contexto<'_>, que: &str) -> Res<Ficha> {
+        match visores::el_suyo(c, &self.id, que) {
+            Err(f) if !self.sonido && self.visor.is_none() => {
+                if copiloto::vale(c, &self.id)? {
+                    Ok(c.bd.query_row(
+                        "SELECT e.nombre,e.dueno,e.creador,e.estado,p.usuario,p.categoria FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=?",
+                        [&self.id],
+                        |f| {
+                            Ok(Ficha {
+                                nombre: f.get(0)?,
+                                dueno: f.get(1)?,
+                                creador: f.get(2)?,
+                                estado: f.get(3)?,
+                                usuario: f.get(4)?,
+                                categoria: f.get(5)?,
+                            })
+                        },
+                    )?)
+                } else {
+                    Err(f)
+                }
+            }
+            r => r,
+        }
     }
 
     /// Si ahora mismo puede abrirla.
@@ -234,6 +261,7 @@ impl Toma {
                     propia,
                     suplente,
                     enlace,
+                    invitado: copiloto::es_copiloto(c.aula, id, c.persona.id),
                     visor: if enlace { "enlace" } else { "navegador" },
                     deja: watch::channel(deja(c, id, e.dueno, suplente)?).0,
                     raton: AtomicU32::new(0),
@@ -260,7 +288,7 @@ impl Toma {
                     return Ok(None);
                 };
                 mirando(&self.portal, huella, &p, |c| {
-                    let e = visores::el_suyo(c, &self.id, "seguir")?;
+                    let e = self.ficha(c, "seguir")?;
                     f(c, &e).map(Some)
                 })
             }
@@ -346,7 +374,11 @@ impl Toma {
             let mut maquina = Maquina {
                 escribe,
                 cola: BytesMut::new(),
-                filtro: Filtro::nuevo(sitio.consola.propia),
+                filtro: if sitio.consola.invitado {
+                    Filtro::copiloto()
+                } else {
+                    Filtro::nuevo(sitio.consola.propia)
+                },
             };
             tokio::select! {
                 _ = hacia_navegador(&mut lee, &mut boca) => (),
@@ -398,7 +430,9 @@ fn seguir(r: Res<Option<()>>) -> Result<bool, Error> {
 fn deja(c: &mut Contexto<'_>, id: &str, dueno: i64, suplente: bool) -> Result<Deja, Error> {
     Ok(Deja {
         manda: c.aula.deja_teclear(c.bd, c.persona, suplente, id, dueno)?,
-        comparte: examen::sin(c.bd, id)?.tiene("portapapeles"),
+        // Un copiloto no se lleva ni trae nada: ni el portapapeles.
+        comparte: !copiloto::es_copiloto(c.aula, id, c.persona.id)
+            && examen::sin(c.bd, id)?.tiene("portapapeles"),
     })
 }
 

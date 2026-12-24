@@ -4,6 +4,7 @@ import { icono } from "../dibujos.js";
 import { verEmision } from "./emision.js";
 import { tareaAlumno } from "./tarea.js";
 import { prepararDibujo } from "./tinta.js";
+import { botones as dePareja, chapas as parejas } from "./copiloto-consola.js";
 
 export function preparar(c) {
   const senales = h("span", { class: "senales" }), botones = h("span", { class: "extras" }), capa = h("section", { class: "capa", hidden: true, "aria-live": "assertive" }), notas = h("div", { class: "notas", role: "log", "aria-label": "Mensajes" }), panel = h("section", { class: "panel-pp tareas-pp", hidden: true, "aria-label": "Tareas" });
@@ -18,7 +19,7 @@ export function preparar(c) {
 
   function mandar() {
     if (!s) return;
-    const puede = s.propia ? !s.bloqueo : s.modo === "controlar";
+    const puede = s.copiloto ? !!s.pareja?.mando && !s.parada : s.propia ? !s.bloqueo && s.pareja?.turno !== "copiloto" : s.modo === "controlar";
     document.body.classList.toggle("controlando", !s.propia && puede);
     c.mandar(puede);
     if (!c.rfb) return;
@@ -36,18 +37,25 @@ export function preparar(c) {
       if (s.vigilada && !s.dentro.length) l.push(chapa("ojo", "Tu docente puede ver esta pantalla"));
     } else {
       l.push(chapa("ojo", "Pantalla de " + s.de));
-      for (const q of s.dentro) l.push(chapa(q.modo === "controlar" ? "puntero" : "ojo", q.modo.startsWith("asistente") ? `El asistente de IA de ${q.nombre}` : `También ${q.nombre}`));
+      for (const q of s.dentro) if (!s.copiloto) l.push(chapa(q.modo === "controlar" ? "puntero" : "ojo", q.modo.startsWith("asistente") ? `El asistente de IA de ${q.nombre}` : `También ${q.nombre}`));
       if (s.mostrada) l.push(chapa("mostrar", `A la vista de «${s.mostrada}»`, "viva"));
       if (s.parada) l.push(chapa("candado", "Clase parada"));
     }
+    l.push(...parejas(s, chapa));
     senales.replaceChildren(...l);
   }
+  let puestos = "";
   function pintarBotones() {
+    // Solo se repinta lo del copiloto cuando cambia: si no, el desplegable se cerraría solo.
+    const clave = JSON.stringify([s.pareja, s.invitar, s.propia, s.modo, s.ayuda, s.tareas, panel.hidden]);
+    if (clave === puestos) return;
+    puestos = clave;
+    if (s.copiloto) return botones.replaceChildren(...dePareja(c, s, orden));
     if (!s.propia) return botones.replaceChildren(h("span", { class: "segmentos", role: "group", "aria-label": "Qué puedes hacer en esta pantalla" }, boton("ojo", "Solo mirar", () => modo("mirar"), { "aria-pressed": String(s.modo === "mirar") }), boton("puntero", "Controlar", () => modo("controlar"), { "aria-pressed": String(s.modo === "controlar") })),
-      ...(s.ayuda ? [boton("mano", "Ayuda atendida", () => orden(`ayuda/${s.ayuda.id}/atendida`))] : []), boton("mensaje", "Mensaje", escribir));
-    if (!s.vigilada) return botones.replaceChildren();
+      ...(s.ayuda ? [boton("mano", "Ayuda atendida", () => orden(`ayuda/${s.ayuda.id}/atendida`))] : []), boton("mensaje", "Mensaje", escribir), ...dePareja(c, s, orden));
+    if (!s.vigilada) return botones.replaceChildren(...dePareja(c, s, orden));
     const faltan = s.tareas.filter((t) => t.recoge && !t.entrega_cuando).length;
-    botones.replaceChildren(boton("mano", s.ayuda ? `Ayuda pedida: ${s.ayuda.puesto === 1 ? "te toca" : `puesto ${s.ayuda.puesto}`}` : "Pedir ayuda", () => orden("ayuda", { escritorio: c.id, pedir: !s.ayuda }), { "aria-pressed": String(!!s.ayuda), title: s.ayuda ? "Pulsa para cancelar" : "Avisa a tu docente" }),
+    botones.replaceChildren(...dePareja(c, s, orden), boton("mano", s.ayuda ? `Ayuda pedida: ${s.ayuda.puesto === 1 ? "te toca" : `puesto ${s.ayuda.puesto}`}` : "Pedir ayuda", () => orden("ayuda", { escritorio: c.id, pedir: !s.ayuda }), { "aria-pressed": String(!!s.ayuda), title: s.ayuda ? "Pulsa para cancelar" : "Avisa a tu docente" }),
       ...(s.tareas.length ? [boton("tareas", faltan ? `Tareas (${faltan})` : "Tareas", () => { panel.hidden = !panel.hidden; pintarPanel(); }, { "aria-expanded": String(!panel.hidden) })] : []));
   }
   function pintarPanel() {
@@ -79,12 +87,14 @@ export function preparar(c) {
     if (!estrenada) {                                 // cada vez que se entra, se empieza mirando salvo que se haya pedido controlar
       estrenada = true;
       const quiere = location.hash === "#controlar" ? "controlar" : "mirar";
-      if (!s.propia && s.modo !== quiere) modo(quiere);
+      if (!s.propia && !s.copiloto && s.modo !== quiere) modo(quiere);
       history.replaceState(null, "", location.pathname + location.search);
     }
     mandar(); pintarSenales(); pintarBotones(); pintarPanel(); pintarCapa(); pintarNotas(); tinta.situacion(s);
   }
   function abrir() {                                  // solo si el escritorio existe para quien mira
+    // Cortado de copiloto: no se quedan sus chapas ni sus botones.
+    if (!c.info && s?.copiloto) { s = null; puestos = ""; senales.replaceChildren(); botones.replaceChildren(); ws?.close(); }
     if (ws || !c.info) return;
     ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/escritorios/${encodeURIComponent(c.id)}/aula`);
     ws.onmessage = (ev) => llega(JSON.parse(ev.data));

@@ -1,0 +1,16 @@
+titulo: Trabajar a medias en un escritorio
+para: alumno
+orden: 7
+pantallas: consola
+palabras: copiloto; conductor; en pareja; por parejas; dos personas; companero; compartir escritorio; turnos; pasar el teclado; invitar
+consigue: Que alguien de tu clase vea tu pantalla y os paséis el teclado y el ratón.
+
+1. Abre tu escritorio y pulsa [Copiloto]. Elige a quién y pulsa [Invitar].
+2. La otra persona pulsa [Aceptar] en su página. Arriba ves siempre quién está.
+3. El teclado lo tiene solo uno. Se pasa con [Ceder teclado] y se pide con [Pedir teclado].
+4. Para quitárselo, pulsa [Recuperar teclado]. Para que deje de ver, [Cortar].
+
+Si falla
+- No sale [Copiloto]: tu docente no lo ha permitido en ese escritorio.
+- No deja invitar: con un examen, o con el escritorio abierto con un programa, no se puede.
+- Quien tiene el teclado puede borrar archivos o apagar: invita solo a quien conozcas.

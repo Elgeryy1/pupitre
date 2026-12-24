@@ -380,5 +380,15 @@
   {"metodo": "POST", "ruta": "/api/escritorios/{id}/cambios/foto", "rol": "docente", "que": "Guarda un escritorio tuyo recién creado como referencia de su plantilla", "permiso": "todo", "solo_rust": true},
   {"metodo": "GET", "ruta": "/api/almacen-paquetes", "rol": "admin", "que": "Cómo está el almacén de paquetes y qué repositorios sirve", "permiso": "todo", "solo_rust": true},
   {"metodo": "POST", "ruta": "/api/almacen-paquetes", "rol": "admin", "que": "Activa o desactiva el almacén: activo, tope_gb, sitios", "permiso": "todo", "solo_rust": true},
-  {"metodo": "POST", "ruta": "/api/almacen-paquetes/vaciar", "rol": "admin", "que": "Borra los paquetes guardados", "permiso": "todo", "solo_rust": true}
+  {"metodo": "POST", "ruta": "/api/almacen-paquetes/vaciar", "rol": "admin", "que": "Borra los paquetes guardados", "permiso": "todo", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/escritorios/{id}/copiloto", "rol": "alumno", "que": "Compañeros a los que se puede invitar a un escritorio propio, o por qué no se puede", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/escritorios/{id}/copiloto", "rol": "alumno", "que": "Invita a un compañero de clase como copiloto: persona, cada (0, 2, 5 o 10 minutos)", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/copiloto/{id}/aceptar", "rol": "alumno", "que": "Acepta la invitación", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/copiloto/{id}/salir", "rol": "alumno", "que": "Rechaza la invitación o deja de ser copiloto", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/copiloto/{id}/pedir", "rol": "alumno", "que": "Pide el teclado y el ratón", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/copiloto/{id}/ceder", "rol": "alumno", "que": "Pasa el teclado y el ratón a la otra persona", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/copiloto/{id}/recuperar", "rol": "alumno", "que": "El dueño recupera el teclado y el ratón", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/copiloto/{id}/ritmo", "rol": "alumno", "que": "Cada cuánto cambia solo el turno: cada", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/copiloto/{id}/cortar", "rol": "alumno", "que": "Corta al copiloto: su dueño o quien lleve el despliegue", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/despliegues/{id}/copiloto", "rol": "docente", "que": "Permite o no el copiloto en un despliegue: permitir", "permiso": "todo", "solo_rust": true}
 ]

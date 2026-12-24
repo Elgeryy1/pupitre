@@ -43,6 +43,7 @@ mod compartir_entradas;
 mod config_proveedor;
 mod configuracion_acceso;
 pub(crate) mod copias;
+mod copiloto;
 mod correo_smtp;
 mod crear;
 mod cuaderno;
@@ -338,6 +339,8 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
     almacen_paquetes::ruta(metodo, camino)
         .or_else(|| horarios::ruta(metodo, camino))
         .or_else(|| tandas::ruta(metodo, camino))
+        // Antes que escritorios y despliegues, que recogen cualquier orden.
+        .or_else(|| copiloto::ruta(metodo, camino))
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| averias::ruta(metodo, camino))
         .or_else(|| avisos::ruta(metodo, camino))
@@ -809,6 +812,7 @@ impl PortalSolo {
                 "tandas",
                 "tanda_puestos",
                 "almacen_paquetes",
+                "copiloto_despliegues",
             ],
             true,
         )?;

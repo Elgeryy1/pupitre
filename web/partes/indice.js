@@ -37,3 +37,4 @@ import "./retos.js";
 import "./cambiado.js";
 import "./historia.js";
 import "./paquetes.js";
+import "./copiloto.js";

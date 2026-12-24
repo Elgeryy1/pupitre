@@ -4,6 +4,7 @@ import { colorDe, icono, portada } from "../dibujos.js";
 import { csv, escribir, fijarAmbito, mirar } from "./aula.js";
 import { nuevaTarea } from "./tareas.js";
 import { confirmarBorrado } from "./efecto.js";
+import { marca, permiso } from "./copiloto.js";
 
 const orden = (d, accion, cuerpo = {}) => api(`despliegues/${d.id}/${accion}`, "POST", cuerpo);
 const cuantos = (n, uno = "escritorio", varios = "escritorios") => `${n} ${n === 1 ? uno : varios}`;
@@ -177,7 +178,7 @@ const eliminar = (d) => { const n = de(d).length, queda = `${vuelta(d)} Las tare
 
 function celda(e) {
   if (!e) return h("span", { class: "tenue" }, "Falta");
-  return h("div", { class: "fila" }, chapa(e), e.oculto && h("span", { class: "chapa", title: "No lo ve su persona" }, icono("oculto"), "Oculto"), VIVO.includes(e.estado) && redondo("ojo", "Mirar su pantalla", () => mirar(e)),
+  return h("div", { class: "fila" }, chapa(e), e.oculto && h("span", { class: "chapa", title: "No lo ve su persona" }, icono("oculto"), "Oculto"), marca(e), VIVO.includes(e.estado) && redondo("ojo", "Mirar su pantalla", () => mirar(e)),
     QUIETO.includes(e.estado) ? redondo("iniciar", "Iniciar", () => hacer(e, "encender")) : VIVO.includes(e.estado) && redondo("parar", "Parar", () => hacer(e, "apagar")), opciones(e));
 }
 // Antes de crear los que faltan, cuáles son: puede haber alguno que se borró a propósito.
@@ -218,7 +219,7 @@ function detalle(d) {
     vivos > 0 && boton("parar", "Parar todos", "suave", () => confirmar("Parar todos los escritorios", `Se van a parar ${cuantos(vivos)}. Los archivos guardados se conservan.`, "Parar", () => bloque(() => orden(d, "apagar"), (n) => `Parando ${cuantos(n)}.`))),
     d.visible ? boton("oculto", "Ocultar", "suave", () => ocultar(d)) : boton("ojo", "Mostrar", "suave", () => mostrar(d)),
     boton("tareas", "Repartir archivos", "suave", () => nuevaTarea("despliegue:" + d.id)), boton("aula", "Ver en vivo", null, () => { fijarAmbito("despliegue:" + d.id); location.hash = "aula"; }),
-    menuDe("d" + d.id, [["Editar", () => editar(d)], ["Añadir personas", () => anadir(d)], d.piezas.length < 6 && ["Añadir otro escritorio por persona", () => pieza(d)], d.mio && ["Codocentes", () => codocentes(d)], d.mio && ["Cambiar de responsable", () => codocentes(d, true)],
+    menuDe("d" + d.id, [["Editar", () => editar(d)], permiso(d), ["Añadir personas", () => anadir(d)], d.piezas.length < 6 && ["Añadir otro escritorio por persona", () => pieza(d)], d.mio && ["Codocentes", () => codocentes(d)], d.mio && ["Cambiar de responsable", () => codocentes(d, true)],
       datos.enlaces && ["Enlaces directos en CSV", () => enlaces(d)], vivos > 0 && ["Forzar la parada de todos", () => confirmar("Forzar la parada", "Se corta la corriente a todos los escritorios. Se puede perder lo que no esté guardado.", "Forzar", () => bloque(() => orden(d, "forzar"), (n) => `Parando ${cuantos(n)}.`))],
       ["Pasar a la versión nueva", () => ponerAlDia(d)],
       ["Restaurar todos", () => confirmar(`Restaurar «${d.nombre}»`, `${cuantos(es.length)} ${es.length === 1 ? "vuelve" : "vuelven"} al estado de la plantilla. ${es.some((e) => e.disco2_gb) ? "Los segundos discos se quedan como están. " : ""}${es.some((e) => !guarda(e.categoria)) ? "Se borran para siempre los archivos del alumnado." : "Lo que hay ahora se guarda un tiempo como punto de recuperación."}`, es.some((e) => !guarda(e.categoria)) ? "Borrar y restaurar" : "Restaurar", () => bloque(() => orden(d, "restaurar"), (n) => `Restaurando ${cuantos(n)}.`)), 1], d.mio && ["Eliminar el despliegue", () => eliminar(d), 1]])),

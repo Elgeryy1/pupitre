@@ -22,6 +22,8 @@ pub(super) struct Consola {
     pub propia: bool,
     pub suplente: bool,
     pub enlace: bool,
+    /// Entra de copiloto: solo pantalla, teclado y ratón.
+    pub invitado: bool,
     /// Con qué se abre, tal como lo nombran los límites de un examen.
     pub visor: &'static str,
     pub deja: watch::Sender<Deja>,
@@ -142,6 +144,7 @@ impl Sitio {
             propia,
             suplente: false,
             enlace: false,
+            invitado: false,
             visor,
             // Si deja de mandar, se le corta.
             deja: watch::channel(Deja {

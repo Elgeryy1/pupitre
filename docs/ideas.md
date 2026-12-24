@@ -123,7 +123,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ **El relevo:** heredas la máquina de un compañero y su documentación. Con alumnos, permiso del centro
 - ⬜ **Retos y duelo en red cerrada:** atacar y defender sin salir del aula. En clase, permiso del centro. Los retos individuales están en la rama `g/retos`, sin unir; el duelo por equipos no está hecho
 - ⬜ **¿Qué ha cambiado?** Archivos y programas distintos de la plantilla (hecho en la rama `g/que-ha-cambiado`, sin unir; solo Linux)
-- ⬜ **Conductor y copiloto:** dos personas en un escritorio, por turnos
+- ⬜ **Conductor y copiloto:** dos personas en un escritorio, por turnos (hecho en la rama `g/copiloto`, sin unir)
 - ⬜ **Tinta encima:** dibujar sobre la pantalla que se enseña. Solo con el portal en Rust. Está en `g/tinta-encima`, sin unir ni probar en clase
 - ⬜ **Nube de clase:** pedir máquinas con código (hecha en la rama `g/nube-clase`, sin unir)
 - ⬜ **La factura:** cuánto habría costado y gastado cada máquina (hecha en la rama `g/factura`, sin unir)
