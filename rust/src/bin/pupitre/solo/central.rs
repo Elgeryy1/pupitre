@@ -114,6 +114,8 @@ pub(super) struct Vista {
     pub vivos: BTreeSet<String>,
     pub discos: BTreeMap<String, Disco>,
     pub espacio: (i64, i64),
+    /// El del almacén de siempre.
+    pub principal: (i64, i64),
 }
 
 /// Qué hacer con el disco de un escritorio que se queda «copiando», «creando» o «restaurando».
@@ -180,6 +182,7 @@ impl Real {
             vivos: self.kvm.en_marcha()?,
             discos: self.kvm.inventario()?,
             espacio: self.kvm.espacio()?,
+            principal: self.kvm.principal()?,
         })
     }
     fn lista(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, usize>> {
@@ -301,6 +304,32 @@ impl Motor for Real {
     fn espacio(&self) -> Result<(i64, i64), Error> {
         Ok(self.vista.espacio)
     }
+    fn espacio_de(&self, nombre: &str) -> Result<(i64, i64), Error> {
+        let reg = self.kvm.almacenes();
+        let a = if self.vista.discos.contains_key(nombre) {
+            reg.donde(nombre)
+        } else {
+            reg.categoria(nombre)
+        };
+        Ok(a.and_then(|a| reg.espacio(&a))
+            .unwrap_or(self.vista.principal))
+    }
+    fn espacio_principal(&self) -> Result<(i64, i64), Error> {
+        Ok(self.vista.principal)
+    }
+    fn espacio_minimo(&self) -> Result<(i64, i64), Error> {
+        Ok(self.kvm.almacenes().minimo(self.vista.principal))
+    }
+    fn averia(&self, nombre: &str) -> Option<String> {
+        let reg = self.kvm.almacenes();
+        let base = self
+            .vista
+            .discos
+            .get(nombre)
+            .and_then(|d| d.base.as_deref());
+        reg.averia(nombre)
+            .or_else(|| base.and_then(|b| reg.averia(b)))
+    }
     fn medida(&self, nombre: &str) -> Result<Medida, Error> {
         let d = self.vista.discos.get(nombre);
         Ok(d.ok_or("Falta el disco.")?.medida.clone())
@@ -376,6 +405,9 @@ impl Motor for Real {
         self.luego(Obra::BorrarBase(nombre.into()))
     }
     fn encender(&mut self, uuid: &str, volumen: &str) -> Result<(), Error> {
+        if let Some(e) = self.averia(volumen) {
+            return Err(e.into());
+        }
         self.luego(Obra::Encender {
             uuid: uuid.into(),
             volumen: volumen.into(),
@@ -419,6 +451,9 @@ impl Motor for Real {
     }
     fn descartar(&self, nombre: &str) {
         self.kvm.descartar(nombre);
+    }
+    fn releer(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+        self.kvm.releer(nombre)
     }
     /// Lo guarda el proceso: no pregunta a libvirt.
     fn apagado_limpio(&self, uuid: &str) -> Option<bool> {
@@ -485,6 +520,11 @@ reparte! {
     fn encargar(&mut; id: &str, e: Encargo);
     fn inventario(&;) -> Res<BTreeMap<String, Disco>>;
     fn espacio(&;) -> Res<(i64, i64)>;
+    fn espacio_de(&; nombre: &str) -> Res<(i64, i64)>;
+    fn espacio_principal(&;) -> Res<(i64, i64)>;
+    fn espacio_minimo(&;) -> Res<(i64, i64)>;
+    fn averia(&; nombre: &str) -> Option<String>;
+    fn releer(&; nombre: &str) -> Res<Box<dyn Read + Send>>;
     fn medida(&; nombre: &str) -> Res<Medida>;
     fn ampliar(&mut; nombre: &str, gib: i64) -> Res<()>;
     fn liberar(&mut; uuid: &str, volumen: &str, windows: bool) -> Res<bool>;

@@ -60,7 +60,8 @@ pub(super) fn cabe(bd: &Connection, m: &dyn Motor, tam: i64, menos: i64) -> Res<
         [],
         |f| f.get(0),
     )?;
-    if m.espacio()?.1 - (apalabrado - menos) - tam < RESERVA {
+    let medio = format!("{}-medio-nuevo.iso", m.prefijo());
+    if m.espacio_de(&medio)?.1 - (apalabrado - menos) - tam < RESERVA {
         return Err(Fallo::Aviso(
             StatusCode::INSUFFICIENT_STORAGE,
             "No queda sitio en el servidor para ese archivo. Borra algún medio, plantilla o escritorio.".into(),

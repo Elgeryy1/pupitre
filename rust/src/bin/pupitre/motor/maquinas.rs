@@ -346,6 +346,8 @@ pub struct Maquinas {
     red: Arc<Configuracion>,
     pozo: String,
     carpeta: String,
+    /// Las de los almacenes de más: sus discos también son del portal.
+    otras: Vec<String>,
     pub(super) fotos: Plazos,
     pub(super) pasos: Arc<Pasos>,
 }
@@ -378,12 +380,17 @@ impl Maquinas {
             red: Arc::new(red),
             pozo: pozo.into(),
             carpeta: carpeta.into(),
+            otras: vec![],
             fotos: Plazos::nuevos("El escritorio no manda su imagen. Espera un momento.", 20),
             pasos: Arc::default(),
         }
     }
     pub fn prefijo(&self) -> &str {
         &self.red.prefijo
+    }
+    pub fn con_carpetas(mut self, otras: Vec<String>) -> Self {
+        self.otras = otras;
+        self
     }
     pub fn carpeta(&self) -> &str {
         &self.carpeta
@@ -494,7 +501,8 @@ impl Maquinas {
             for x in aparatos(&Element::parse(xml.as_bytes())?, "disk") {
                 let ruta = dato(x, "source", "file").unwrap_or_default();
                 let nombre = sin_carpeta(ruta);
-                if ruta != format!("{}/{nombre}", self.carpeta) {
+                let en = |c: &String| ruta == format!("{c}/{nombre}");
+                if !en(&self.carpeta) && !self.otras.iter().any(en) {
                     continue;
                 }
                 let uso = Uso {
@@ -718,8 +726,8 @@ impl Maquinas {
         eprintln!("No se ha podido descongelar un escritorio: {fallo}");
     }
     /// Lo que se le pide a libvirt: solo ese disco, sobre uno que ya existe.
-    fn orden_de_copia(&self, d: &dyn Maquina, destino: &str, nuevo: &str) -> Res<String> {
-        let (ruta, mut discos) = (format!("{}/{nuevo}", self.carpeta), vec![]);
+    fn orden_de_copia(&self, d: &dyn Maquina, destino: &str, ruta: &str) -> Res<String> {
+        let mut discos = vec![];
         for x in aparatos(&Element::parse(d.xml()?.as_bytes())?, "disk") {
             let dev = dato(x, "target", "dev").ok_or("Hay un disco sin destino.")?;
             discos.push(if dev == destino {
@@ -728,7 +736,7 @@ impl Maquinas {
                 nodo(
                     "disk",
                     &como,
-                    vec![tipo, nodo("target", &[("file", &ruta)], vec![])],
+                    vec![tipo, nodo("target", &[("file", ruta)], vec![])],
                 )
             } else {
                 nodo("disk", &[("name", dev), ("backup", "no")], vec![])
@@ -754,7 +762,8 @@ impl Maquinas {
         let uso = self.discos_en_marcha()?.remove(nombre).ok_or(parada)?;
         let d = self.propia(&uso.uuid)?.ok_or(parada)?;
         a.para_copia_viva(nombre, nuevo, || {
-            let orden = self.orden_de_copia(d.as_ref(), &uso.destino, nuevo)?;
+            let ruta = a.ficha(nuevo)?.ruta;
+            let orden = self.orden_de_copia(d.as_ref(), &uso.destino, &ruta)?;
             let congelado = d.tope_agente(10).and_then(|()| d.congelar());
             let empezada = d.copiar(&orden);
             self.descongelar(d.as_ref());

@@ -166,7 +166,15 @@ impl Taller {
             codigo = Some(self.firmware(&p.firmware));
             self.variables(uuid, p)?;
         }
+        // Los que están en un almacén de más van con su ruta.
+        let mut sitios = std::collections::BTreeMap::new();
+        for v in [&p.volumen, &p.disco2] {
+            if !v.is_empty() && self.a.almacenes().donde(v).is_some() {
+                sitios.insert(v.clone(), self.a.ficha(v)?.ruta);
+            }
+        }
         Ok(Real {
+            sitios,
             carpeta: self.m.carpeta().into(),
             disco: disco.ruta,
             base: disco.base,

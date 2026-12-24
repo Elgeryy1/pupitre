@@ -1116,7 +1116,7 @@ impl PortalSolo {
                 activos,
                 copias::ajustes(&e.bd.0)?,
                 e.cuidado.fondo.toca_lentas(instante),
-                e.motor.espacio()?,
+                e.motor.espacio_minimo()?,
                 comprobar_libvirt(&e.motor),
             )
         };
