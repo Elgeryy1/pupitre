@@ -232,6 +232,8 @@
   {"metodo": "POST", "ruta": "/api/repartos/{id}/propuestas", "rol": "docente", "que": "Propone el comentario y, si quieres, la nota de una persona: de, motivo, persona, comentario y nota", "permiso": "todo", "campos": {"de": "", "motivo": "", "persona": "", "comentario": "", "nota": ""}},
   {"metodo": "GET", "ruta": "/api/reservas", "rol": "alumno", "que": "Reservas de un recurso. En la dirección: recurso, desde, hasta (hora Unix)", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/reservas", "rol": "alumno", "que": "Reserva: recurso, titulo, ambito, objeto, unidades, fecha, desde, hasta, semanas, sustituir", "permiso": "todo", "campos": {"recurso": "", "titulo": "", "ambito": "", "objeto": "", "unidades": "", "fecha": "", "desde": "", "hasta": "", "semanas": "", "sustituir": ""}},
+  {"metodo": "GET", "ruta": "/api/reservas/{id}", "rol": "alumno", "que": "Para quién es una reserva y cuánto aparta", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/reservas/{id}", "rol": "alumno", "que": "Cambia una reserva sin anularla: fecha, desde, hasta, titulo, puestos, ram, serie, sustituir, visto", "permiso": "todo", "campos": {"fecha": "", "desde": "", "hasta": "", "titulo": "", "puestos": "", "ram": "", "serie": "", "sustituir": "", "visto": ""}, "solo_rust": true},
   {"metodo": "DELETE", "ruta": "/api/reservas/{id}", "rol": "alumno", "que": "Anula una reserva. Con serie=1, todas las semanas", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/servidor", "rol": "admin", "que": "Procesador, memoria, discos y máquinas del servidor", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/tareas", "rol": "docente", "que": "Nace en borrador: se suben los archivos y después se reparte", "permiso": "asistente"},

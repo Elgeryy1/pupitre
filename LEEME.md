@@ -22,6 +22,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Se conecta a Moodle (LTI 1.3): el alumnado abre su escritorio desde el curso y las notas publicadas vuelven a Moodle.
 - Cuatro tipos de cuenta (alumnado, docente, gestión y administración), categorías, grupos, cuotas, altas por CSV y registro de actividad.
 - Redes de prácticas entre escritorios, reservas, horarios y límites de red y disco («Recursos»). La clase de un horario o una reserva puede arrancar por tandas, unos minutos antes, y se ve cuántos van.
+  - Una reserva se cambia sin anularla (con «Cambiar», arrastrándola con el ratón o con Mayús y las flechas; Alt y las flechas la alargan). También se puede reservar para un despliegue entero. Si otra persona te la cambia o te la anula, sale un aviso en el portal y, con el correo configurado, un mensaje.
 - En «Reservas», quien da clase ve si cabe la de mañana (u otro día): cruza reservas, horarios y despliegues y dice cuánta memoria falta y cuándo.
 - Hace exámenes («Exámenes») para un grupo o un despliegue: ahora o a una hora, con tiempo extra para quien lo necesite. Se elige si hay internet, portapapeles, archivos, sonido, USB, otros programas y otros escritorios. Los límites los pone el servidor y al acabar se guarda un punto de cada escritorio.
 - Puede grabar en vídeo la pantalla de cada escritorio durante un examen. Viene apagado. Cada persona lee el aviso y lo confirma antes de entrar, y lo ve todo el rato. La grabación se revisa en el portal, saltando lo quieto.

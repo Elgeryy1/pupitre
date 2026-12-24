@@ -202,3 +202,5 @@ CREATE TABLE IF NOT EXISTS almacen_paquetes(
 -- En qué despliegues deja el docente invitar a un copiloto.
 CREATE TABLE IF NOT EXISTS copiloto_despliegues(despliegue TEXT PRIMARY KEY);
 CREATE TRIGGER IF NOT EXISTS copiloto_despliegues_sin AFTER DELETE ON despliegues BEGIN DELETE FROM copiloto_despliegues WHERE despliegue=old.id; END;
+-- Correos sobre reservas por salir. Se apuntan con el cambio y se mandan después.
+CREATE TABLE IF NOT EXISTS correos_reservas(id INTEGER PRIMARY KEY AUTOINCREMENT, persona INTEGER NOT NULL, cuando REAL NOT NULL, texto TEXT NOT NULL);

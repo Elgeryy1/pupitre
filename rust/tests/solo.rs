@@ -995,3 +995,8 @@ fn permisos_del_alumnado() -> std::io::Result<()> {
 fn almacen_de_paquetes() -> std::io::Result<()> {
     probar("tests/almacen_paquetes_solo.py")
 }
+
+#[test]
+fn cambiar_reservas() -> std::io::Result<()> {
+    probar("tests/cambiar_reserva_solo.py")
+}

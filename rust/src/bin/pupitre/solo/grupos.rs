@@ -399,10 +399,7 @@ pub(super) fn avisar_de(
             String::new()
         };
         let texto = format!("Se ha anulado tu reserva «{titulo}» del {cuando}{mas}: {motivo}.");
-        bd.execute(
-            "INSERT INTO recados(persona,cuando,texto) VALUES(?,?,?)",
-            params![persona, ahora, texto],
-        )?;
+        correo_reservas::avisar(bd, persona, ahora, &texto)?;
     }
     Ok(())
 }

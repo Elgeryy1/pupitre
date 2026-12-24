@@ -652,6 +652,18 @@ pub(super) fn borrar(c: &mut Contexto<'_>) -> Res<Cambio> {
         "UPDATE despliegues SET borrando=1,borra=? WHERE id=?",
         params![c.persona.id, x.id],
     )?;
+    let apartado = format!("{}{}", reservas::DESPLIEGUE, x.id);
+    grupos::avisar_de(
+        c.bd,
+        "objeto=?",
+        [&apartado],
+        "se ha eliminado su despliegue",
+        c.ahora,
+    )?;
+    c.bd.execute(
+        "DELETE FROM reservas WHERE objeto=? AND fin>?",
+        params![apartado, c.ahora],
+    )?;
     Ok(Cambio::json(
         StatusCode::ACCEPTED,
         json!({"ok":true}),

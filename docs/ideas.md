@@ -89,7 +89,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - 🔒 Varios almacenes y mover discos entre ellos: hace falta otro disco
 
 **Reservas, uso y avisos**
-- ⬜ Cambiar una reserva, reservar para un despliegue y avisar por correo si se anula
+- ⬜ Cambiar una reserva, reservar para un despliegue y avisar por correo si se anula (hecho en `g/cambiar-reserva`, sin unir)
 - ⬜ Avisar a quien afecta quitar un recurso
 - ⬜ Uso por periodos y gráficas de meses
 - ⬜ Lista de trabajos con progreso, cancelar y reintentar (en la rama `g/trabajos`, sin unir; falta probarlo con KVM)
@@ -174,7 +174,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Página propia para cada escritorio, para enlazarla
 - ⬜ Progreso al preparar una clase: «18 de 30»
 - ⬜ Enseñar u ocultar por persona y por escritorio, a media clase
-- ⬜ Mover y estirar reservas con el ratón
+- ⬜ Mover y estirar reservas con el ratón (hecho en `g/cambiar-reserva`, sin unir)
 - ⬜ «Iniciar ahora» reservando el hueco
 - ⬜ Buscar y mandar órdenes con el teclado (hecho en la rama `g/ordenes-teclado`, sin unir)
 - ✅ Avisos del navegador: «Marta pide ayuda»

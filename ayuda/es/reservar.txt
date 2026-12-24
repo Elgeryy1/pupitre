@@ -10,6 +10,7 @@ consigue: Tener asegurado a una hora algo que no alcanza para todos a la vez.
 3. Elige el [Día] y las horas en [Desde] y [Hasta]. Pulsa [Reservar].
 4. Cuando llegue la hora, inicia tu escritorio como siempre.
 5. Si das clase, arriba tienes «¿Cabe la clase de mañana?»: dice si habrá memoria, cuánta falta y a qué hora.
+5. Para cambiarla, pulsa la reserva y [Cambiar]. No hace falta anularla: si el cambio no cabe, se queda como estaba.
 
 Si falla
 - No veo {reservas}: en tu centro no hay nada que reservar. Tu escritorio funciona sin eso.

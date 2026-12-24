@@ -44,6 +44,7 @@ mod config_proveedor;
 mod configuracion_acceso;
 pub(crate) mod copias;
 mod copiloto;
+mod correo_reservas;
 mod correo_smtp;
 mod crear;
 mod cuaderno;
@@ -813,6 +814,7 @@ impl PortalSolo {
                 "tanda_puestos",
                 "almacen_paquetes",
                 "copiloto_despliegues",
+                "correos_reservas",
             ],
             true,
         )?;
