@@ -232,25 +232,34 @@ fn turno(estado: &mut Estado) -> Result<(), Error> {
     let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
     // Las copias solo sustituyen a los originales si se confirma SQLite.
     let mut copia = motor.clone();
-    let pendientes = bd.a_la_vez(|bd| {
-        let mut s = Reloj {
-            bd,
-            motor: &mut copia,
-            ahora,
-        };
-        let mut h = horarios_de(bd);
-        h.insistir = insistir.clone();
-        let hoy = Local::now().naive_local();
-        // Antes, para que lo que va por tandas no se inicie además de golpe.
-        tandas::pasar(&mut s, hoy)?;
-        h.pasar(&mut s, hoy)
-            .map_err(|_| "No se han podido aplicar los horarios.")?;
-        s.terminar(aula)?;
-        Ok(h.insistir)
-    })?;
+    let pendientes = bd.a_la_vez(|bd| aplicar(bd, &mut copia, aula, insistir.clone(), ahora))?;
     *motor = copia;
     *insistir = pendientes;
     Ok(())
+}
+
+/// Todo lo que toca en ese instante: tandas, horarios y reservas.
+pub(super) fn aplicar(
+    bd: &rusqlite::Transaction<'_>,
+    motor: &mut dyn Motor,
+    aula: &directo::Aula,
+    insistir: pupitre::horarios::Insistir,
+    ahora: f64,
+) -> Result<pupitre::horarios::Insistir, Error> {
+    let hoy = chrono::TimeZone::timestamp_opt(&Local, ahora as i64, 0)
+        .earliest()
+        .ok_or("La hora del servidor no es válida.")?
+        .naive_local();
+    let mut s = Reloj { bd, motor, ahora };
+    let mut h = horarios_de(bd);
+    h.insistir = insistir;
+    // Antes, para que lo que va por tandas no se inicie además de golpe.
+    tandas::pasar(&mut s, hoy)?;
+    h.aparte = tandas::aparte(bd)?;
+    h.pasar(&mut s, hoy)
+        .map_err(|_| "No se han podido aplicar los horarios.")?;
+    s.terminar(aula)?;
+    Ok(h.insistir)
 }
 
 pub(super) fn limpiar(bd: &Connection, ahora: f64) -> Result<(), Error> {

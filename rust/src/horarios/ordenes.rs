@@ -5,11 +5,12 @@ const AVISO: i64 = 10;
 
 /// La hora de ese día en que toca iniciar, si desde `minutos` antes hasta media hora después es ahora.
 /// Se compara en instantes, así que aguanta la medianoche y el cambio de hora.
-pub fn ventana(ahora: NaiveDateTime, hora: &str, minutos: i64) -> Option<(NaiveDate, i64)> {
+/// `ya` es un instante y no la hora del reloj, que en octubre se repite.
+pub fn ventana(ya: i64, hora: &str, minutos: i64) -> Option<(NaiveDate, i64)> {
     let hora = NaiveTime::parse_from_str(hora, "%H:%M").ok()?;
-    let ya = instante(ahora)?;
+    let hoy = Local.timestamp_opt(ya, 0).earliest()?.date_naive();
     [-1, 0, 1].into_iter().find_map(|n| {
-        let dia = ahora.date().checked_add_signed(TimeDelta::days(n))?;
+        let dia = hoy.checked_add_signed(TimeDelta::days(n))?;
         let t = instante(dia.and_time(hora))?;
         (ya >= t - minutos * 60 && ya < t + (TARDE + 1) * 60).then_some((dia, t))
     })
@@ -109,7 +110,7 @@ impl Horarios<'_> {
                 ),
                 (Orden::Apagar, &x.apagar, &x.hecho_apagar, "hecho_apagar"),
             ] {
-                if h.is_empty() {
+                if h.is_empty() || orden == Orden::Encender && self.aparte.contains(&x.id) {
                     continue;
                 }
                 let t = ultima(hoy, h)?;

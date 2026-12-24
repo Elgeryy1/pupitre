@@ -1,7 +1,7 @@
 //! Arranque de la clase por tandas y unos minutos antes, para un horario o una reserva de grupo que lo pidan.
 //! No planifica nada por su cuenta: lo mueve el mismo turno que los horarios, y lo apuntado sobrevive a un reinicio.
 use super::*;
-use chrono::{Local, TimeZone};
+use chrono::Local;
 use horarios::Reloj;
 use pupitre::horarios::{Horario, Orden, ventana};
 use rusqlite::OptionalExtension;
@@ -124,13 +124,6 @@ fn horario(bd: &Connection, id: i64) -> Result<Option<Horario>, Error> {
         .find(|x| x.id == id))
 }
 
-fn local(t: f64) -> Option<chrono::NaiveDateTime> {
-    Local
-        .timestamp_opt(t as i64, 0)
-        .earliest()
-        .map(|d| d.naive_local())
-}
-
 /// Apunta un arranque con sus escritorios. Los que ya están en marcha cuentan como hechos.
 fn crear(
     bd: &Connection,
@@ -166,14 +159,14 @@ fn crear(
 }
 
 /// Los arranques cuya ventana se abre. Un horario con tandas se da por iniciado: no lo arranca además todo de golpe.
-fn abrir(bd: &Connection, hoy: chrono::NaiveDateTime, ahora: f64) -> Result<(), Error> {
+fn abrir(bd: &Connection, ahora: f64) -> Result<(), Error> {
     let h = horarios_de(bd);
     let fallo = |_| "No se han podido leer los horarios.";
     for x in h.activos().map_err(fallo)? {
         let Some(m) = pedido(bd, "horario", x.id)? else {
             continue;
         };
-        let Some((dia, t)) = ventana(hoy, &x.encender, m) else {
+        let Some((dia, t)) = ventana(ahora as i64, &x.encender, m) else {
             continue;
         };
         if !h.toca(&x, dia).map_err(fallo)? {
@@ -223,15 +216,13 @@ fn vigente(bd: &Connection, x: &Tanda) -> Result<bool, Error> {
     let Some(h) = horario(bd, x.de)? else {
         return Ok(false);
     };
-    let Some(cuando) = local(x.hora) else {
+    let Some((dia, hora)) = ventana(x.hora as i64, &h.encender, 0) else {
         return Ok(false);
     };
-    Ok(
-        ventana(cuando, &h.encender, 0).is_some_and(|v| v.1 as f64 == x.hora)
-            && horarios_de(bd)
-                .toca(&h, cuando.date())
-                .map_err(|_| "No se han podido leer los horarios.")?,
-    )
+    Ok(hora as f64 == x.hora
+        && horarios_de(bd)
+            .toca(&h, dia)
+            .map_err(|_| "No se han podido leer los horarios.")?)
 }
 
 fn apartar(bd: &Connection, tanda: i64, motivo: &str) -> rusqlite::Result<()> {
@@ -245,7 +236,7 @@ fn apartar(bd: &Connection, tanda: i64, motivo: &str) -> rusqlite::Result<()> {
 /// Un turno: abre lo que toca, inicia los siguientes y cierra lo terminado.
 pub(super) fn pasar(s: &mut Reloj<'_>, hoy: chrono::NaiveDateTime) -> Result<(), Error> {
     let (bd, ahora) = (s.bd, s.ahora);
-    abrir(bd, hoy, ahora)?;
+    abrir(bd, ahora)?;
     // Lo que se está iniciando, sea de quien sea, ocupa hueco: quien pulsa «Iniciar» no espera cola.
     let mut hueco: i64 = a_la_vez()
         - bd.query_row(
@@ -410,6 +401,13 @@ fn nombre(bd: &Connection, x: &Tanda) -> rusqlite::Result<String> {
         .unwrap_or_else(|| "Clase".into()))
 }
 
+/// Los horarios que inician por tandas: el turno normal no los inicia además de golpe.
+pub(super) fn aparte(bd: &Connection) -> rusqlite::Result<std::collections::BTreeSet<i64>> {
+    bd.prepare("SELECT de FROM arranques WHERE origen='horario'")?
+        .query_map([], |f| f.get(0))?
+        .collect()
+}
+
 /// Alguien ha parado ese escritorio: lo que le quedara por arrancar, ya no.
 pub(super) fn dejar(bd: &Connection, escritorio: &str) -> rusqlite::Result<()> {
     bd.execute(
@@ -506,3 +504,7 @@ fn parar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         Some(format!("Para el arranque por tandas de «{nombre}»")),
     ))
 }
+
+#[cfg(test)]
+#[path = "tandas_hora.rs"]
+mod cambio_de_hora;

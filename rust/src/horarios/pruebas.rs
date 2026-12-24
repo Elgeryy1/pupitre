@@ -296,10 +296,11 @@ print(json.dumps(res))
 #[test]
 fn la_ventana_de_las_tandas_cruza_la_medianoche() {
     let t = |s: &str| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
-    let dia = |s: &str| ventana(t(s), "00:05", 10).map(|x| x.0.to_string());
+    let ya = |s: &str| instante(t(s)).unwrap_or_default();
+    let dia = |s: &str| ventana(ya(s), "00:05", 10).map(|x| x.0.to_string());
     assert_eq!(dia("2026-06-01 23:54"), None);
     assert_eq!(dia("2026-06-01 23:55").as_deref(), Some("2026-06-02"));
     assert_eq!(dia("2026-06-02 00:35").as_deref(), Some("2026-06-02"));
     assert_eq!(dia("2026-06-02 00:36"), None);
-    assert!(ventana(t("2026-06-02 08:00"), "", 10).is_none());
+    assert!(ventana(ya("2026-06-02 08:00"), "", 10).is_none());
 }
