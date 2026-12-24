@@ -297,6 +297,188 @@ async def soltar(cliente, pasos, t):
             assert "cuelgan" in x["nota"] and p.escritorio("f") == ("vdi-f", 1, "apagado"), x
 
 
+def libre(a):
+    """Además, plantillas de las que no depende nadie: una sana, una dañada, una de fábrica y una de otra categoría."""
+    preparar(a)
+    for i, volumen, dueno in (("libre", "vdi-libre", 2), ("rota", "vdi-rota", 2), ("fabrica", "base-x", None), ("fuera", "vdi-fuera", 5)):
+        a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado,dueno) VALUES(?,?,?,'lista',0,?)", i, i.title(), volumen, dueno)
+
+
+def llenar_libres(datos):
+    c = llenar(datos)
+    for n in ("vdi-libre", "vdi-rota", "vdi-fuera", "base-x"):
+        crear(c, n, base=False)
+    romper(c / "vdi-rota")
+    return c
+
+
+async def plantilla_acabada(p, i):
+    for _ in range(600):
+        x = await p(f"cuidado/plantillas/{i}")
+        if not x["pedido"] and not x["haciendo"]:
+            return x
+        await asyncio.sleep(.05)
+    raise AssertionError(("no termina", x))
+
+
+def volumen_de(p, i):
+    return p.fila("SELECT volumen,version,estado FROM plantillas WHERE id=?", i)
+
+
+async def plantillas(cliente, pasos, t):
+    async with portales(libre) as (_, _, datos, sesiones):
+        c = llenar_libres(datos)
+        antes = {n: huella(c / n) for n in ("vdi-base", "vdi-libre", "vdi-rota", "base-x")}
+        vistos = contenido(c, "vdi-libre", t)
+        async with rust(datos) as base:
+            p = Portal(cliente, base, sesiones, datos)
+            for rol, cod in (("alumno", 404), ("docente", 404), (None, 401)):
+                await p("cuidado/plantillas/libre", rol=rol, cod=cod)
+                await p("cuidado/plantillas/libre/compactar", {}, rol=rol, cod=cod)
+            await p("cuidado/plantillas/fuera", rol="gestor", cod=404)
+            await p("cuidado/plantillas/fuera/comprobar", {}, rol="gestor", cod=404)
+            await p("cuidado/plantillas/no-existe", cod=404)
+            # Con escritorios que dependen: se dice cuántos y solo se comprueba
+            x = await p("cuidado/plantillas/base", rol="gestor")
+            assert x["dependen"] == 3 and x["resultado"] == "", x
+            for accion in ("compactar", "reparar"):
+                r = await p(f"cuidado/plantillas/base/{accion}", {"confirmar": True}, rol="gestor", cod=409)
+                assert "Dependen de ella 3" in r["error"], r
+            await p("cuidado/plantillas/base/comprobar", {}, rol="gestor", cod=202)
+            assert (await plantilla_acabada(p, "base"))["resultado"] == "bien"
+            # La de fábrica, solo comprobar
+            r = await p("cuidado/plantillas/fabrica/compactar", {}, cod=409)
+            assert "fábrica" in r["error"], r
+            assert {n: huella(c / n) for n in antes} == antes and volumen_de(p, "base")[0] == "vdi-base"
+            # Libre: mientras se compacta no se copia, convierte ni elimina
+            parar(pasos, "bajado")
+            await p("cuidado/plantillas/libre/compactar", {}, rol="gestor", cod=202)
+            await llega(pasos, "bajado")
+            await p("plantillas/libre/duplicar", {"nombre": "Otra"}, cod=409)
+            await p("plantillas/libre/convertir", {}, cod=409)
+            await p("plantillas/libre/borrar", {}, cod=409)
+            await p("cuidado/plantillas/libre/comprobar", {}, cod=409)
+            (pasos / "bajado.para").unlink()
+            x = await plantilla_acabada(p, "libre")
+            nuevo, version, estado = volumen_de(p, "libre")
+            assert "Compactado" in x["nota"] and nuevo.startswith("vdi-plantilla-libre-") and (version, estado) == (1, "lista"), (x, nuevo)
+            assert contenido(c, nuevo, t) == vistos and huella(c / "vdi-libre") == antes["vdi-libre"]
+            # Reparar deja el de antes en una plantilla oculta
+            await p("cuidado/plantillas/rota/comprobar", {}, cod=202)
+            assert (await plantilla_acabada(p, "rota"))["resultado"] == "danado"
+            await p("cuidado/plantillas/rota/reparar", {}, cod=409)
+            await p("cuidado/plantillas/rota/reparar", {"confirmar": True}, cod=202)
+            x = await plantilla_acabada(p, "rota")
+            assert x["resultado"] == "bien" and volumen_de(p, "rota")[0] != "vdi-rota", x
+            assert p.fila("SELECT nombre,activa FROM plantillas WHERE volumen='vdi-rota'") == ("Antes de reparar: Rota", 0)
+            assert huella(c / "vdi-rota") == antes["vdi-rota"]
+    # Cortes, y un escritorio que sale de la plantilla mientras se prepara su disco
+    for paso in ("compactado", "subido", "cambiado"):
+        async with portales(libre) as (_, _, datos, sesiones):
+            c = llenar_libres(datos)
+            vistos = contenido(c, "vdi-libre", t)
+            (pasos / f"{paso}.caida").touch()
+            async with rust(datos) as base:
+                p = Portal(cliente, base, sesiones, datos)
+                await p("cuidado/plantillas/libre/compactar", {}, cod=202)
+                for _ in range(600):
+                    try:
+                        await p("cuidado/discos")
+                    except aiohttp.ClientError:
+                        break
+                    await asyncio.sleep(.02)
+                else:
+                    raise AssertionError("no ha caído en " + paso)
+            (pasos / f"{paso}.caida").unlink()
+            async with rust(datos) as base:
+                p = Portal(cliente, base, sesiones, datos)
+                volumen, _, estado = volumen_de(p, "libre")
+                assert estado == "lista" and (volumen != "vdi-libre") == (paso == "cambiado"), (paso, volumen)
+                assert contenido(c, volumen, t) == vistos and not (datos / "cuidado-discos").exists(), paso
+                sobran = {f.name for f in c.glob("vdi-plantilla-*")} - {volumen}
+                assert all(p.fila("SELECT 1 FROM sobrantes WHERE volumen=?", n) for n in sobran), (paso, sobran)
+                x = await p("cuidado/plantillas/libre")
+                assert not x["pedido"] and not x["haciendo"], x
+    async with portales(libre) as (_, _, datos, sesiones):
+        llenar_libres(datos)
+        async with rust(datos) as base:
+            p = Portal(cliente, base, sesiones, datos)
+            parar(pasos, "subido")
+            await p("cuidado/plantillas/libre/compactar", {}, cod=202)
+            await llega(pasos, "subido")
+            await p("escritorios", {"nombre": "Nuevo", "dueno": 4, "plantilla": "libre", "ram": 1024, "cpu": 1, "red": "aislada", "encender": False}, cod=201)
+            (pasos / "subido.para").unlink()
+            x = await plantilla_acabada(p, "libre")
+            assert "Se ha dejado" in x["nota"] and x["dependen"] == 1 and volumen_de(p, "libre")[0] == "vdi-libre", x
+
+
+async def sueltos(cliente, t):
+    async def soltar(p, c, i):
+        await p.hacer(i, "comprobar")
+        x = await p(f"cuidado/discos/{i}")
+        previsto = x["sitio_suelto"]
+        x = await p.hacer(i, "soltar")
+        nuevo = p.escritorio(i)[0]
+        real = (c / nuevo).stat().st_blocks * 512
+        # No se queda corto, y el margen no lo dispara
+        assert real <= previsto <= real + 160 * MB, (real, previsto, x)
+        return nuevo
+
+    def estado_de(e, i):
+        return next(x for x in e["escritorios"] if x["id"] == i), next(x for x in e["plantillas"] if x["id"] == "base")
+
+    for camino in ("convertir", "borrar"):
+        async with portales(preparar) as (_, _, datos, sesiones):
+            c = llenar(datos)
+            crear(c, "vdi-g")
+            async with rust(datos) as base:
+                p = Portal(cliente, base, sesiones, datos)
+                x = await p("cuidado/discos/e")
+                assert x["sitio_suelto"] == -1, x
+                e, plantilla = estado_de(await p("estado"), "e")
+                assert "suelto" not in e and plantilla["usos"] == 3, (e, plantilla)
+                # El motor simulado no escribe los discos que restaura
+                crear(c, p.escritorio("e")[0])
+                nuevo = await soltar(p, c, "e")
+                e, plantilla = estado_de(await p("estado"), "e")
+                assert e["suelto"] is True and plantilla["usos"] == 2, (e, plantilla)
+                assert (await p("cuidado/plantillas/base"))["dependen"] == 2
+                await p("plantillas/base/convertir", {}, cod=409)
+                # Restaurar lo devuelve a la plantilla
+                await p("escritorios/e/restaurar", {}, rol="alumno")
+                e, plantilla = estado_de(await p("estado"), "e")
+                assert "suelto" not in e and plantilla["usos"] == 3, (e, plantilla)
+                # El motor simulado no escribe los discos que restaura
+                crear(c, p.escritorio("e")[0])
+                nuevo = await soltar(p, c, "e")
+                vistos = contenido(c, nuevo, t)
+                if camino == "convertir":
+                    for i in ("f", "g"):
+                        await soltar(p, c, i)
+                    assert estado_de(await p("estado"), "e")[1]["usos"] == 0
+                    assert (await p("cuidado/plantillas/base"))["dependen"] == 0
+                    await p("plantillas/base/convertir", {}, cod=201)
+                    assert volumen_de(p, "base")[2] == "convertida" and p.escritorio("e")[0] == nuevo
+                    continue
+                x = await p("plantillas/base/detalle")
+                assert x["sueltos"] == 1 and {d["id"] for d in x["escritorios"]} == {"f", "g"}, x
+                await p("plantillas/base/borrar", {"arrastrar": 2, "despliegues": 0})
+                assert p.escritorio("e")[2] == "apagado" and p.escritorio("f")[2] == "papelera"
+                lista = await p("papelera")
+                assert next(x for x in lista if x["tipo"] == "plantilla")["arrastra"] == 2, lista
+                r = await p("escritorios/e/restaurar", {}, rol="alumno", cod=409)
+                assert "papelera" in r["error"], r
+                await p("papelera/vaciar", {"ids": [x["id"] for x in lista]})
+                for _ in range(600):
+                    if not volumen_de(p, "base"):
+                        break
+                    await asyncio.sleep(.05)
+                assert not volumen_de(p, "base") and p.fila("SELECT plantilla,estado FROM escritorios WHERE id='e'") == ("sin-plantilla", "apagado")
+                assert contenido(c, p.escritorio("e")[0], t) == vistos and not p.escritorio("f")
+                await p("escritorios/e/restaurar", {}, rol="alumno", cod=409)
+                await p("escritorios/e/encender", {}, rol="alumno")
+
+
 async def cortes(cliente, pasos, t):
     for accion, paso in [("compactar", x) for x in ("bajado", "comprobado", "compactado", "subido", "cambiado")] + [("soltar", x) for x in ("compactado", "subido", "cambiado")]:
         async with portales(preparar) as (_, _, datos, sesiones):
@@ -418,6 +600,8 @@ async def principal():
             await permisos_y_estados(cliente, pasos, t)
             await alguien_llega(cliente, pasos, t)
             await soltar(cliente, pasos, t)
+            await plantillas(cliente, pasos, t)
+            await sueltos(cliente, t)
             await cortes(cliente, pasos, t)
             await sin_sitio(cliente, t)
             await repaso(cliente, pasos, t)

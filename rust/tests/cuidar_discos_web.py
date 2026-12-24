@@ -7,8 +7,7 @@ import os
 from pathlib import Path
 import tempfile
 
-from cuidar_discos_solo import MB, llenar, llega, parar
-from papelera import preparar
+from cuidar_discos_solo import MB, libre, llega, llenar_libres, parar
 from solo_base import portales, rust
 from playwright.async_api import async_playwright
 
@@ -50,7 +49,8 @@ async def vuelta(navegador, url, sesiones, ancho, pasos):
     await d.get_by_text("Cuidar el disco").click()
     await d.get_by_text("Sin comprobar").wait_for()
     assert await d.get_by_role("button", name="Compactar").count() == 0
-    await d.get_by_role("button", name="Soltar de la plantilla").scroll_into_view_if_needed()
+    assert await d.get_by_role("button", name="Soltar de la plantilla").count() == 0
+    await d.get_by_text("Compruébalo para saber").scroll_into_view_if_needed()
     await foto("sin-comprobar")
     await d.get_by_role("button", name="Comprobar").click()
     await d.get_by_text("Al compactar se espera recuperar").wait_for()
@@ -64,7 +64,7 @@ async def vuelta(navegador, url, sesiones, ancho, pasos):
     parar(pasos, "compactado")
     await d.get_by_role("button", name="Soltar de la plantilla").click()
     q = p.get_by_role("dialog", name="¿Soltar el disco de su plantilla?")
-    assert "«Base»" in await q.inner_text()
+    assert "«Base»" in await q.inner_text() and "ocupará hasta" in await q.inner_text()
     await foto("soltar")
     await q.get_by_role("button", name="Soltar").click()
     await llega(pasos, "compactado")
@@ -77,12 +77,39 @@ async def vuelta(navegador, url, sesiones, ancho, pasos):
     assert await d.get_by_role("button", name="Soltar de la plantilla").count() == 0
     await foto("suelto")
     await cerrar()
+    # La tarjeta lo dice, y antes de restaurar se avisa de que volverá a la plantilla.
+    tarjeta = p.locator("article.tarjeta").filter(has=p.get_by_text(await nombre_de(p, "e"), exact=True))
+    await tarjeta.get_by_text("Suelto", exact=True).wait_for()
+    await tarjeta.scroll_into_view_if_needed()
+    await foto("chapa-suelto")
+    await tarjeta.get_by_role("button", name="Más opciones").click()
+    await tarjeta.get_by_role("button", name="Restaurar").click()
+    q = p.get_by_role("dialog")
+    assert "volverá a depender de «Base»" in await q.inner_text()
+    await foto("restaurar")
+    await q.get_by_role("button", name="Cancelar").click()
     # El dañado ofrece repararlo, y ni compactar ni soltar.
     d = await informacion(p, await nombre_de(p, "f"))
     await d.get_by_text("Cuidar el disco").click()
     await d.get_by_role("button", name="Comprobar").click()
     await d.get_by_text("Con sitio perdido").wait_for()
     await cerrar()
+    # Plantillas: la que tiene escritorios solo se comprueba; la libre se puede compactar.
+    await p.goto(url + "/#plantillas")
+    for nombre, texto in (("Base", "su disco solo se puede comprobar."), ("Libre", "No depende de ella ningún escritorio.")):
+        tarjeta = p.locator("article.tarjeta").filter(has=p.get_by_role("heading", name=nombre, exact=True))
+        await tarjeta.get_by_role("button", name="Más opciones").click()
+        await tarjeta.get_by_role("button", name="Cuidar el disco").click()
+        d = p.get_by_role("dialog", name=f"Disco de «{nombre}»")
+        await d.get_by_text(texto).wait_for()
+        await d.get_by_role("button", name="Comprobar").click()
+        await d.get_by_text("Bien", exact=True).wait_for()
+        if nombre == "Libre":
+            await d.get_by_role("button", name="Compactar").wait_for()
+        else:
+            assert await d.get_by_role("button", name="Compactar").count() == 0
+        await foto("plantilla-" + nombre.lower())
+        await cerrar()
     await c.close()
     # Quien usa el escritorio no lo ve.
     c, p = await pagina(navegador, url, sesiones["alumno"], ancho)
@@ -112,8 +139,8 @@ async def main():
                           VDI_PRUEBA_DISCOS_GANANCIA=str(MB))
         async with async_playwright() as pw:
             for ancho in (1280, 390):
-                async with portales(preparar) as (_, _, datos, sesiones):
-                    llenar(datos)
+                async with portales(libre) as (_, _, datos, sesiones):
+                    llenar_libres(datos)
                     async with rust(datos) as url:
                         navegador = await pw.chromium.launch(executable_path=os.environ.get("NAV"))
                         await vuelta(navegador, url, sesiones, ancho, pasos)

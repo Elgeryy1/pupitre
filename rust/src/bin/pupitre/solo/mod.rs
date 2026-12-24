@@ -662,6 +662,7 @@ impl PortalSolo {
                 "problemas",
                 "comprobaciones",
                 "cuidado_discos",
+                "cuidado_plantillas",
             ],
             true,
         )?;

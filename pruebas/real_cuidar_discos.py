@@ -133,8 +133,10 @@ def main():
 
     print("— Soltar de la plantilla, con caídas")
     cuelga = lambda: "<backingStore>" in subprocess.run(["virsh", "-c", "qemu:///system", "vol-dumpxml", "--pool", "vdi", P.e(a)["volumen"]], check=True, capture_output=True, text=True).stdout
+    hacer(P, a, "comprobar")
     x = P("GET", f"cuidado/discos/{a}")
-    ok("antes cuelga de la plantilla", x["base"] and cuelga(), f"ocupa {x['ocupado'] >> 20} MB, suelto hasta {x['sitio_suelto'] >> 20} MB")
+    previsto = x["sitio_suelto"]
+    ok("antes cuelga de la plantilla", x["base"] and cuelga() and previsto > 0, f"ocupa {x['ocupado'] >> 20} MB, suelto hasta {previsto >> 20} MB")
     antes = P.e(a)["volumen"]
     for paso in ("compactado", "subido", "cambiado"):
         (PASOS / f"{paso}.caida").touch()
@@ -152,11 +154,37 @@ def main():
            (P.e(a)["volumen"] != antes) == nuevo and cuelga() != nuevo and P.e(a)["estado"] == "apagado")
     P.encender(a); ok("suelto arranca y conserva lo suyo", P.vm(a, "cat /home/alumno/nota") == "mio"); P.apagar(a)
     x = P("GET", f"cuidado/discos/{a}")
-    print(f"     suelto ocupa {x['ocupado'] >> 20} MB", flush=True)
+    ok("lo previsto no se queda corto ni se dispara", x["ocupado"] <= previsto <= x["ocupado"] * 1.25 + 256 * 2**20,
+       f"previsto {previsto >> 20} MB, ocupa {x['ocupado'] >> 20} MB")
+    ok("se ve que está suelto", next(e for e in P("GET", "estado")["escritorios"] if e["id"] == a).get("suelto") is True)
     P("POST", f"cuidado/discos/{a}/soltar", {}, espera=409)
     P.coherente("tras soltar")
     P("POST", f"escritorios/{a}/restaurar"); P.hasta(a, "apagado", limite=300)
     ok("restaurar lo devuelve a la plantilla", cuelga())
+    ok("y deja de estar suelto", not next(e for e in P("GET", "estado")["escritorios"] if e["id"] == a).get("suelto"))
+
+    print("— Disco de una plantilla")
+    q = P("POST", "plantillas", dict(nombre="Modelo", escritorio=a), espera=201)["id"]
+    ficha = lambda: P("GET", f"cuidado/plantillas/{q}")
+    lista = lambda: real.cuando(lambda: time.sleep(1) or ficha()["estado"] == "lista", 900)
+    quieta = lambda: real.cuando(lambda: time.sleep(1) or not (ficha()["pedido"] or ficha()["haciendo"]), 900)
+    def pedir(accion):
+        t = time.time(); P("POST", f"cuidado/plantillas/{q}/{accion}", {}, espera=202); quieta(); x = ficha()
+        print(f"     {accion}: {time.time() - t:.1f} s — {x['resultado']} {x['nota']}", flush=True)
+        return x
+    volumen = lambda: next(p for p in P("GET", "almacenaje")["plantillas"] if p["id"] == q)
+    ok("lista", lista())
+    ok("sin nadie que dependa", ficha()["dependen"] == 0)
+    ok("sana", pedir("comprobar")["resultado"] == "bien")
+    antes = ficha()["ocupado"]
+    x = pedir("compactar")
+    ok("compactada o no merece la pena", x["resultado"] == "bien", f"{antes >> 20} -> {x['ocupado'] >> 20} MB: {x['nota']}")
+    b = P.crear(dueno=ana, nombre="Hija", plantilla=q)
+    ok("con un escritorio encima solo se comprueba", ficha()["dependen"] == 1)
+    P("POST", f"cuidado/plantillas/{q}/compactar", {}, espera=409)
+    P("POST", f"cuidado/plantillas/{q}/reparar", dict(confirmar=True), espera=409)
+    ok("sana con uno encima", pedir("comprobar")["resultado"] == "bien")
+    P.encender(b); ok("el que cuelga de ella arranca y conserva lo suyo", P.vm(b, "cat /home/alumno/nota") == "mio"); P.apagar(b)
     P.coherente("al final"); P.matar(signal.SIGTERM)
 
 

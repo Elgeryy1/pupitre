@@ -752,6 +752,16 @@ impl PortalSolo {
         if motor.contenido(&f.volumen)?.ok_or("Falta el disco.")?.sello != disco.sello {
             return Err(dejado("uso"));
         }
+        // Si mientras tanto ha salido un escritorio de esa plantilla, su base ya está en uso.
+        if t.plantilla
+            && self
+                .motor_aparte()?
+                .inventario()?
+                .values()
+                .any(|d| d.base.as_deref() == Some(f.volumen.as_str()))
+        {
+            return Err(dejado("uso"));
+        }
         let cierra = t.cierra();
         let gigas = ganado as f64 / GIB as f64;
         let ganancia = if gigas >= 1. {
