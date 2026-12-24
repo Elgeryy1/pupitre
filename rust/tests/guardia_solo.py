@@ -129,6 +129,7 @@ async def principal():
 
         async def hasta(vale,rol="alumno",ruta="guardia/mias",segundos=20):
             fin=time.monotonic()+segundos
+            print("espera desde",round(time.monotonic()%1000,1),flush=True)
             while True:
                 x=await pide(rol,"GET",ruta)
                 if vale(x):
@@ -269,7 +270,7 @@ async def principal():
             web=next(i for i in x["parte"]["incidencias"] if i["averia"])
             assert web["comprobada"] and web["en_plazo"] and web["tarda"]>0,web
             assert x["parte"]["servicios"][0]["disponible"]<100,x["parte"]["servicios"]
-            nadie_ve_secretos(x)
+            assert "SECRETO" not in json.dumps(x) and "MUY-FUTURO" not in json.dumps(x),x
             y=await pide("docente","GET",t+"/personas/4")
             assert y["resueltas"]==2,y
             await pide("docente","GET",t+"/personas/5",estado=404)
