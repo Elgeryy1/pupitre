@@ -200,6 +200,11 @@ fn discos_y_puntos() -> std::io::Result<()> {
 }
 
 #[test]
+fn historia_de_un_escritorio() -> std::io::Result<()> {
+    probar("tests/historia_solo.py")
+}
+
+#[test]
 fn crear_escritorios() -> std::io::Result<()> {
     probar("tests/crear.py")
 }

@@ -12,9 +12,11 @@ pub(super) fn limpiar(bd: &Connection, ahora: f64, dias: [i64; 3]) -> Result<(),
         ("registro", "id", "cuando<?"),
         ("accesos", "n", "desde<? AND huella IS NULL"),
         ("usos", "n", "hasta<? AND abierto=0"),
+        // La historia de los escritorios dura lo que las acciones.
+        ("historia", "n", "cuando<?"),
     ]
     .into_iter()
-    .zip(dias)
+    .zip([dias[0], dias[1], dias[2], dias[0]])
     {
         bd.execute(
             &format!("DELETE FROM {tabla} WHERE {condicion}"),
@@ -132,6 +134,7 @@ mod pruebas {
             CREATE TABLE sesiones(caduca REAL);
             CREATE TABLE registro(id INTEGER PRIMARY KEY,cuando REAL);
             CREATE TABLE accesos(n INTEGER PRIMARY KEY,desde REAL,huella TEXT);
+            CREATE TABLE historia(n INTEGER PRIMARY KEY,cuando REAL);
             CREATE TABLE personas(id INTEGER PRIMARY KEY,usuario,nombre,rol,grupo,categoria);
             CREATE TABLE escritorios(id TEXT,uuid TEXT,nombre,ram,cpu,dueno,estado);
             CREATE TABLE usos(n INTEGER PRIMARY KEY,escritorio,titulo,persona,usuario,nombre,rol,grupo,categoria,ram,cpu,desde,hasta,abierto DEFAULT 1);
@@ -172,6 +175,7 @@ mod pruebas {
             "INSERT INTO sesiones VALUES(1),(1e12);
             INSERT INTO registro(cuando) VALUES(1),(1e12);
             INSERT INTO accesos(desde,huella) VALUES(1,NULL),(1,'viva');
+            INSERT INTO historia(cuando) VALUES(1),(1e12);
             UPDATE usos SET abierto=0 WHERE escritorio='e2';",
         )
         .unwrap();
@@ -183,8 +187,14 @@ mod pruebas {
             .unwrap()
         };
         assert_eq!(
-            (n("sesiones"), n("registro"), n("accesos"), n("usos")),
-            (1, 1, 1, 1)
+            (
+                n("sesiones"),
+                n("registro"),
+                n("accesos"),
+                n("usos"),
+                n("historia")
+            ),
+            (1, 1, 1, 1, 1)
         );
     }
 }

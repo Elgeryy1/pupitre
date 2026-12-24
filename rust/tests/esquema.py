@@ -19,6 +19,7 @@ try:
     reparto = Path("ESTADO.md").read_text().split("<!-- tablas -->")[1]
     propuestas = re.findall(r"`([a-z_]+)`", reparto)
     assert tablas == set(propuestas) and len(tablas)==len(propuestas), (tablas ^ set(propuestas),len(tablas),len(propuestas))
+    a.db.executescript(Path("src/bin/pupitre/escritura/propias.sql").read_text("utf-8"))
     persona,_ = a.crear_persona("ana","Ana","A","docente",cifrada="externa$$")
     a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado) VALUES('base','Base','base','lista',0)")
     a.hacer("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado) VALUES('e','E',?,'base','u','antes',1024,1,'aislada','apagado',0)",persona)

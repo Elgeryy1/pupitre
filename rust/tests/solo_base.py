@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import sqlite3
 import sys
@@ -18,6 +19,9 @@ import aiohttp
 from aiohttp.test_utils import TestServer
 from pruebas.test_portal import Falso
 from vdi import servicio, web
+
+# Las tablas que solo tiene Rust: en las comparaciones con Python no cuentan.
+PROPIAS = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)\(", (Path(__file__).resolve().parents[1]/"src/bin/pupitre/escritura/propias.sql").read_text("utf-8")))
 
 ROLES = ("admin","gestor","docente","alumno")
 MARCA = 0x50555054

@@ -54,12 +54,17 @@ impl Escritor {
                 ));
             }
             migrar::poner_al_dia(&mut bd, n, ESQUEMA)?;
+            // Antes del autorizador, que no deja crear tablas.
+            bd.execute_batch(include_str!("propias.sql"))?;
         }
         let modo: String = bd.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
         if modo != "wal" {
             return Err("La base necesita el diario WAL.".into());
         }
         bd.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;")?;
+        if tablas.contains(&"historia") {
+            bd.execute_batch(super::solo::historia::PREPARAR)?;
+        }
         // SQLite también consulta al autorizador al preparar los disparadores
         // y las acciones en cascada. Una tabla desconocida queda denegada.
         bd.authorizer(Some(move |ctx: AuthContext<'_>| {

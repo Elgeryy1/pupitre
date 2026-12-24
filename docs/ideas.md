@@ -186,7 +186,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Cierre de curso con un asistente
 - ⬜ Ver a qué afecta un borrado antes de hacerlo
 - ⬜ Despliegues sin docente: ofrecerlos a quien lleva ahora el grupo
-- ⬜ Todo lo que le ha pasado a un escritorio, en un sitio
+- ⬜ Todo lo que le ha pasado a un escritorio, en un sitio (hecho en la rama `g/historia-escritorio`, sin unir)
 - ⬜ Informe mensual para dirección
 - ⬜ Dejar llegar a una impresora o un servidor del centro por grupo
 - ⬜ Copia sin datos personales, para pedir ayuda

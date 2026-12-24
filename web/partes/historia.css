@@ -1,0 +1,3 @@
+.historia{list-style:none;margin:.8rem 0;padding:0}
+.historia li{display:grid;grid-template-columns:8.5rem minmax(0,1fr);gap:.6rem;padding:.4rem 0;border-top:1px solid var(--linea);overflow-wrap:anywhere}
+@media (max-width:520px){.historia li{grid-template-columns:1fr;gap:.1rem}}

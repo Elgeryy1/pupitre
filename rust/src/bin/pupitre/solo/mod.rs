@@ -62,6 +62,7 @@ mod freno;
 mod grupos;
 mod guardar_proveedor;
 mod guardar_saml;
+pub(crate) mod historia;
 // Falta enganchar el repaso al arrancar y el periódico: ver ESTADO.md.
 #[allow(dead_code)]
 mod historial_fondo;
@@ -317,6 +318,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| equipo::ruta(metodo, camino))
         .or_else(|| escritorios::ruta(metodo, camino))
         .or_else(|| miniaturas::ruta(metodo, camino))
+        .or_else(|| historia::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
         .or_else(|| espacio::ruta(metodo, camino))
         .or_else(|| recursos::ruta(metodo, camino))
@@ -525,6 +527,7 @@ impl Estado {
             } else {
                 None
             };
+            let apuntado = historia::marca(c.bd)?;
             let cambio = match ajeno {
                 Some(x) => x,
                 None if bien => f(&mut c)?,
@@ -535,6 +538,7 @@ impl Estado {
                 return Err("Operación denegada.".into());
             }
             if let Some(m) = cambio.registro {
+                historia::firmar(c.bd, apuntado, c.persona.id)?;
                 anotar(&c, &m)?
             }
             if let Some(r) = motor.real() {
@@ -659,6 +663,7 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "historia",
             ],
             true,
         )?;

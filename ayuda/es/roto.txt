@@ -16,3 +16,4 @@ Si falla
 - No me sale [Restaurar]: tu docente lo ha quitado. Pídele que lo haga.
 - He eliminado un escritorio entero: mira en {papelera} y pulsa [Recuperar]. Si no está ahí, avisa a tu docente.
 - Solo he borrado un archivo: mira en la papelera de dentro del escritorio.
+- No sé qué le ha pasado: en [Más opciones|menu] elige [Historia]. Ahí están las fechas, sin lo que hiciste dentro.
