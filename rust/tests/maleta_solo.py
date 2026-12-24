@@ -138,6 +138,9 @@ def casi(clave, buena):
     return f"  {buena.upper()}. " if clave in ("usuario", "nueva", "ip") else buena
 
 
+SESIONES = {}
+
+
 def preparar(a):
     a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado,dueno,equipo) VALUES('deb','Debian','base-deb.qcow2','lista',1,3,'{\"so\":\"linux\"}')")
     a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado,dueno,equipo) VALUES('win','Windows','base-win.qcow2','lista',1,3,'{\"so\":\"win11\"}')")
@@ -146,6 +149,8 @@ def preparar(a):
         ids[nombre] = a.crear_persona(nombre, nombre.title(), grupo, rol, cifrada="externa$$")[0]
     a.hacer("UPDATE personas SET grupo='A' WHERE usuario='alumno'")
     a.hacer("INSERT INTO docencia VALUES(?,'A')", ids["docente"])
+    for n in ("beto", "carla", "otro", "profe2"):
+        SESIONES[n] = a.abrir_sesion(ids[n])
     for n, (d, z) in enumerate((("d1", "z1"), ("d2", "z2"), ("d3", "z3"), ("d4", "z4")), 1):
         a.hacer("INSERT INTO despliegues(id,nombre,dueno,categoria,creado,visible,borrando) VALUES(?,?,?,'general',?,1,0)", d, "Taller " + d, ids["docente"], n)
         a.hacer("INSERT INTO despliegue_piezas(id,despliegue,nombre,plantilla,ram,cpu,red,creado) VALUES(?,?,'Equipo','deb',1024,1,'aislada',1)", z, d)
@@ -162,12 +167,7 @@ def preparar(a):
 async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
         async with portales(preparar, Falso()) as (a, _, datos, sesiones):
-            for n in ("beto", "carla", "otro", "profe2"):
-                sesiones[n] = a.abrir_sesion(a.uno("SELECT id FROM personas WHERE usuario=?", n)["id"])
-            with closing(sqlite3.connect(datos / "portal.db")) as db:
-                a.db.backup(db)
-                db.execute("PRAGMA application_id=1347768660")
-                db.commit()
+            sesiones.update(SESIONES)
             temporal = tempfile.TemporaryDirectory()
             raiz = Path(temporal.name)
             maquinas = {f"{p}{n}": Maquina(datos / "agentes" / f"{p}{n}", raiz / f"{p}{n}") for p in ALUMNOS for n in (1, 2, 3, 4)}
