@@ -418,6 +418,58 @@ fn importar(c: &mut Contexto<'_>) -> Res<Cambio> {
     ))
 }
 
+// Lo que viaja con una plantilla a otro Pupitre: solo lo que escribió quien enseña, nada de alumnado ni repartos.
+/// Las de esa persona sobre esa plantilla.
+pub(super) fn para_llevar(
+    bd: &Connection,
+    plantilla: &str,
+    autor: i64,
+) -> Result<Vec<Value>, Error> {
+    let mut l = filas(
+        bd,
+        "SELECT titulo,enunciado,criterios FROM practicas WHERE plantilla=? AND autor=? ORDER BY creado LIMIT 50",
+        params![plantilla, autor],
+    )?;
+    for x in &mut l {
+        let mut cs = varios(&x["criterios"])?;
+        for y in cs.iter_mut().filter_map(Value::as_object_mut) {
+            y.remove("id");
+        }
+        x["criterios"] = json!(cs);
+    }
+    Ok(l)
+}
+/// Una que llega en un archivo, con las mismas reglas que si se escribiera a mano. Los identificadores, nuevos.
+pub(super) fn de_fuera(x: &Value) -> Option<Value> {
+    let mut criterios = match &x["criterios"] {
+        Value::Array(l) => l.clone(),
+        _ => return None,
+    };
+    for y in criterios.iter_mut().filter_map(Value::as_object_mut) {
+        y.remove("id");
+    }
+    let titulo = linea(&x["titulo"], "el título", 60, false).ok()?;
+    let enunciado = parrafo(&o_vacio(&x["enunciado"]), "el enunciado", 20000, true).ok()?;
+    let criterios = revisar(&json!(criterios)).ok()?;
+    (despliegues::largo(&json!(criterios)) <= 120000)
+        .then(|| json!({"titulo":titulo,"enunciado":enunciado,"criterios":criterios}))
+}
+/// Con órdenes, queda pendiente de que alguien las lea antes de usarla.
+pub(super) fn poner(
+    bd: &Connection,
+    x: &Value,
+    plantilla: &str,
+    autor: i64,
+    ahora: f64,
+) -> Result<(), Error> {
+    let criterios = x["criterios"].as_array().cloned().unwrap_or_default();
+    bd.execute(
+        "INSERT INTO practicas(id,titulo,enunciado,plantilla,criterios,autor,creado,cambiado,revisar) VALUES(?1,?2,?3,?4,?5,?6,?7,?7,?8)",
+        params![crear::clave(), t(x, "titulo"), t(x, "enunciado"), plantilla, guardar(&criterios), autor, ahora, criterios.iter().any(es_orden)],
+    )?;
+    Ok(())
+}
+
 // Probar antes de repartir: recién creado el escritorio no debería cumplirse nada; resuelto, todo
 /// `{vacia|resuelta: {cuando, criterios: {id: pasa}}}`, sin lo que se probó con otra comprobación.
 fn pasadas(x: &Value, criterios: &[Value]) -> Result<Value, Error> {

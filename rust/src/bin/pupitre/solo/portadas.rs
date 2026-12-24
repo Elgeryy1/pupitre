@@ -191,7 +191,7 @@ pub(super) fn entera(d: &[u8], formato: ImageFormat) -> bool {
 }
 
 /// Recorta el centro a 16:9 y lo dibuja a 640 x 360. Como en Python, no se gira según el EXIF y la transparencia se descarta.
-fn dibujar(d: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn dibujar(d: &[u8]) -> Option<Vec<u8>> {
     let formato = image::guess_format(d).ok()?;
     use ImageFormat::{Gif, Jpeg, Png, WebP};
     if !matches!(formato, Png | Jpeg | WebP | Gif) || !entera(d, formato) {

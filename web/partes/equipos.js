@@ -156,9 +156,9 @@ export function avisoApagado(e) {
 // Medios
 const subidas = new Map();                  // id → { archivo, hecho, parada, xhr }. Vive mientras no se recargue la página
 addEventListener("beforeunload", (ev) => { if ([...subidas.values()].some((s) => !s.parada)) ev.preventDefault(); });
-const trozo = (id, dato, desde, s) => new Promise((bien, mal) => {
-  const x = new XMLHttpRequest(); s.xhr = x; x.open("PUT", `/api/medios/${id}/datos?desde=${desde}`); x.setRequestHeader("Content-Type", "application/octet-stream");
-  x.upload.onprogress = (ev) => { s.hecho = desde + ev.loaded; pintaSubida(id, s); };
+export const trozo = (url, dato, desde, s, avance) => new Promise((bien, mal) => {
+  const x = new XMLHttpRequest(); s.xhr = x; x.open("PUT", `${url}?desde=${desde}`); x.setRequestHeader("Content-Type", "application/octet-stream");
+  x.upload.onprogress = (ev) => { s.hecho = desde + ev.loaded; avance(); };
   x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch { /* respuesta de un intermediario */ } bien([x.status, d]); };
   x.onerror = x.onabort = () => mal(new Error("corte")); x.send(dato);
 });
@@ -171,7 +171,7 @@ async function subir(id, archivo, desde, tam) {
   subidas.set(id, s); pintar();
   while (!s.parada) {
     try {
-      const [estado, d] = await trozo(id, archivo.slice(desde, desde + tam), desde, s);
+      const [estado, d] = await trozo(`/api/medios/${id}/datos`, archivo.slice(desde, desde + tam), desde, s, () => pintaSubida(id, s));
       if (estado === 200 || (estado === 409 && Number.isInteger(d.recibido))) { if (d.recibido > desde) fallos = 0; desde = s.hecho = d.recibido; }
       else if (estado < 500 && estado !== 409) { subidas.delete(id); avisar(d.error || "No se ha podido subir.", true); break; }
       else throw new Error("corte");

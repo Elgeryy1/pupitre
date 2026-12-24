@@ -179,7 +179,7 @@ function menuPlantilla(p) {
 }
 function verPlantillas() {
   const l = datos.plantillas.filter((p) => p.activa || p.mia);
-  return [cinta("Plantillas", "Puntos de partida para nuevos escritorios"), h("p", { class: "nota guia" }, "Para crear una, inicia un escritorio, instala lo que necesites y elige «Guardar como plantilla» en su menú."),
+  return [cinta("Plantillas", "Puntos de partida para nuevos escritorios"), h("p", { class: "nota guia" }, "Para crear una, inicia un escritorio, instala lo que necesites y elige «Guardar como plantilla» en su menú."), ...junta("plantillas"),
     h("div", { class: "rejilla" }, l.map((p) => {
       const lista = p.estado === "lista", obra = datos.escritorios.find((e) => e.edita === p.id && e.dueno === yo.id && e.estado !== "desechando" && (e.sin_publicar || e.estado === "guardando")), de = datos.personas.find((q) => q.id === p.dueno);
       return h("article", { class: `tarjeta franja c${colorDe(p.id)}${p.activa ? "" : " oculta"}`, "data-id": p.id }, h("div", { class: "visor" }, p.portada ? h("img", { src: `/api/plantillas/${encodeURIComponent(p.id)}/portada?v=${p.portada}`, alt: "" }) : portada(p.id, colorDe(p.id)), h("div", { class: "velo" }),

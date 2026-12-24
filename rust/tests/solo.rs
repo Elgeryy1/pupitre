@@ -845,3 +845,8 @@ fn nombre_y_logotipo_del_centro() -> std::io::Result<()> {
 fn numeros_de_error() -> std::io::Result<()> {
     probar("tests/averias_solo.py")
 }
+
+#[test]
+fn plantillas_viajeras() -> std::io::Result<()> {
+    probar("tests/plantilla_viajera_solo.py")
+}

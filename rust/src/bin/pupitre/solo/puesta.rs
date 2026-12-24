@@ -130,6 +130,7 @@ fn resto(datos: &Path) -> Result<Option<&'static str>, Error> {
         ".restaurando.json",
         "secretos.json",
         "clave-ssh",
+        "viajeras",
         "portadas",
         "tareas",
         "videos",

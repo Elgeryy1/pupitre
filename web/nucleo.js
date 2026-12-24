@@ -22,6 +22,7 @@ export const ganchos = {
   servidor: [],   // () => nodos                         apartados de «Servidor», debajo de las cifras
   api: [],        // () => nodos                         apartados en la vista «API»
   plantilla: [],  // (p) => [[texto, hacer, peligro?]]   menú de una plantilla
+  plantillas: [], // () => nodos                         encima de las tarjetas de «Plantillas»
   persona: [],    // (p) => [[texto, hacer, peligro?]]   menú de una cuenta
   cuenta: [],     // () => nodos                         apartados de «Mi cuenta»
   puerta: [],     // async (respuesta de /api/yo) => true si ha pintado otra página en lugar de la entrada o del portal
