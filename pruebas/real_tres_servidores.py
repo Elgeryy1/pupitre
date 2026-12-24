@@ -1,7 +1,10 @@
 """Tres servidores de verdad: el portal y dos nodos, con una clase pequeña repartida entre los tres. Un nodo cae a mitad
 del reparto y luego caen los dos a la vez. Solo en máquinas desechables: las prepara pruebas/montar_segundo_nodo.sh
 con dos nodos, que deja las variables. Las mismas de real_segundo_nodo.py y, para el segundo nodo, acabadas en 2.
-El portal tiene que tener libvirt propio y sitio para un tercio de la clase (TOPE_PORTAL).
+El portal tiene que tener libvirt propio. Solo inicia escritorios si le quedan 3 GB libres además de lo que pide cada uno:
+con menos memoria pon PUPITRE_CLASE para que quepan en los nodos y el principal se quede sin ninguno.
+Cada paso tiene un plazo y, si se pasa, dice cómo está cada escritorio y cada servidor.
+    PUPITRE_CAER_MUDO / PUPITRE_VOLVER_MUDO   el primer nodo acepta la conexión y no contesta (su libvirt, en pausa)
 
     PUPITRE_RAM=768       memoria de cada escritorio
     PUPITRE_CLASE=6       escritorios
@@ -51,7 +54,7 @@ class Servidor:
 
     async def caer(self, como):
         await orden(os.environ[f"PUPITRE_CAER_{como}{self.sufijo}"])
-        self.apagado = como == "APAGADO"
+        self.apagado = como in ("APAGADO", "MUDO")
 
     async def volver(self, como):
         await orden(os.environ[f"PUPITRE_VOLVER_{como}{self.sufijo}"])
@@ -76,7 +79,10 @@ async def main():
                 r = await que()
                 if r:
                     return r
-                assert time.monotonic() < fin, "No ha pasado: " + mensaje
+                if time.monotonic() >= fin:
+                    e = [(x["nombre"], x["estado"], x.get("aviso")) for x in (await escritorios()).values()]
+                    n = [(x["nombre"], x["estado"], x["aviso"], x["copias"]) for x in (await lista()).values()]
+                    raise AssertionError(f"No ha pasado en {segundos} s: {mensaje}\nEscritorios: {e}\nServidores: {n}")
                 await asyncio.sleep(cada)
 
         async def entrar():
@@ -137,12 +143,12 @@ async def main():
             cuantos = [CLASE - donde[uno.direccion]["escritorios"] - donde[dos.direccion]["escritorios"],
                        donde[uno.direccion]["escritorios"], donde[dos.direccion]["escritorios"]]
             print(f"Reparto (principal, uno, dos): {cuantos}", flush=True)
-            assert all(cuantos), cuantos
+            assert cuantos[1] and cuantos[2], cuantos
 
             async def los_demas():
                 e, r = await escritorios(), await reparto()
                 return len(r[0]) == cuantos[0] and len(r[2]) == cuantos[2] and sum(e[i]["estado"] == "listo" for i in r[0] | r[2]) == CLASE - cuantos[1]
-            await hasta(los_demas, "los demás arrancan", 900)
+            await hasta(los_demas, "los demás arrancan", 240)
             print("Los de los otros dos servidores, listos.", flush=True)
 
             suyos = [i for i, e in (await escritorios()).items() if "no contesta" in (e["aviso"] or "")]
@@ -156,7 +162,7 @@ async def main():
                                                 "nodo": uno.id}, bien=(409,))
             antes = await reparto()
             while time.monotonic() < caido + ESPERA:
-                assert await principal.vivas() and await reparto() == antes, "Ha cambiado lo que corre"
+                assert await reparto() == antes, "Ha cambiado lo que corre"
                 assert {i: (await escritorios())[i]["estado"] for i in suyos} == estados
                 await asyncio.sleep(10)
             print(f"{time.monotonic() - caido:.0f} s: {len(suyos)} sin conexión ({sorted(set(estados.values()))}), nada creado ni arrancado dos veces.")
@@ -174,9 +180,29 @@ async def main():
                         await pedir("POST", f"escritorios/{i}/encender", {})
                 r = await reparto()
                 return all(e[i]["estado"] == "listo" for i in clase) and len(r[1]) == cuantos[1] and r
-            r = await hasta(terminado, "se termina lo pendiente", 900, 5)
+            r = await hasta(terminado, "se termina lo pendiente", 300, 5)
             assert [len(x) for x in r] == cuantos and r[0] | r[1] | r[2] == clase, r
             print("Vuelve y se termina lo pendiente: la clase entera en marcha, cada escritorio una vez.", flush=True)
+
+            if os.environ.get("PUPITRE_CAER_MUDO"):
+                await uno.caer("MUDO")
+                caidos.append((uno, "MUDO"))
+                t = time.monotonic()
+                await hasta(lambda: estan([uno], "sin-conexion"), "el que calla se ve sin conexión", 90)
+                print(f"Un nodo que acepta y no contesta se ve sin conexión a los {time.monotonic() - t:.0f} s.", flush=True)
+                otro = sorted(r[2])[0]
+                for que, fin in (("forzar", "apagado"), ("encender", "listo")):
+                    await pedir("POST", f"escritorios/{otro}/{que}", {})
+
+                    async def queda_otro():
+                        return (await escritorios())[otro]["estado"] == fin
+                    await hasta(queda_otro, f"{que} en el otro nodo", 60)
+                await uno.volver("MUDO")
+                caidos.pop()
+                await hasta(lambda: estan([uno], "conectado"), "vuelve el que callaba", 120)
+                r = await reparto()
+                assert [len(x) for x in r] == cuantos, r
+                print("El otro nodo ha seguido atendiendo; al volver, las mismas máquinas.", flush=True)
 
             # Caen los dos nodos a la vez, y el principal se reinicia con ambos caídos.
             numeros = [await x.numeros() for x in todos]
@@ -220,8 +246,8 @@ async def main():
                 await igual()
                 await asyncio.sleep(10)
             # Los del principal siguen atendiendo órdenes.
-            aqui = next(iter(numeros[0])).split("-")[1]
-            for que, fin in (("forzar", "apagado"), ("encender", "listo")):
+            aqui = next(iter(numeros[0]), "").split("-")[-2:][0]
+            for que, fin in (("forzar", "apagado"), ("encender", "listo")) if aqui else ():
                 await pedir("POST", f"escritorios/{aqui}/{que}", {})
 
                 async def queda():
