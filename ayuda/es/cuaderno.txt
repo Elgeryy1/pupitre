@@ -2,7 +2,7 @@ titulo: Guardar pruebas y montar la memoria
 para: alumno
 orden: 6
 pantallas: cuaderno
-palabras: cuaderno; captura; prueba; memoria; pantallazo; foto de la pantalla; nota; imprimir; pdf; informe
+palabras: cuaderno; captura; prueba; memoria; pantallazo; nota; imprimir; pdf; informe
 consigue: Ir guardando lo que haces y tener la memoria lista al final.
 
 1. Inicia tu escritorio y ábrelo.
