@@ -208,7 +208,7 @@ async def principal():
             assert llega(e,h)
             x=await paso("docente",1)
             assert not x["activa"] and "dejado de mirar" in x["motivo"],x
-            assert (await pedir("alumno","GET","red-viva/avisos"))["pasos"]==[]
+            assert "pasos" not in await pedir("alumno","GET","red-viva/avisos")
 
             # Salir suelta lo que espera
             await empezar("docente",1,tipos=("icmp",),entre=["e","h"])

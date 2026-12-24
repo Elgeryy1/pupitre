@@ -476,6 +476,14 @@ fn de_uno(
     Ok(())
 }
 
+/// Las redes paso a paso solo se nombran cuando las hay.
+fn avisado(mut x: Value, pasos: Vec<Value>) -> Cambio {
+    if !pasos.is_empty() {
+        x["pasos"] = pasos.into();
+    }
+    Cambio::json(StatusCode::OK, x, None)
+}
+
 /// Lo que hay que saber sin abrir el mapa: cables cortados a los que llega, quién mira sus redes y si tiene algún mapa.
 fn avisos(c: &mut Contexto<'_>) -> Res<Cambio> {
     let p = c.persona;
@@ -515,10 +523,9 @@ fn avisos(c: &mut Contexto<'_>) -> Res<Cambio> {
             mapas |= gobierna(c.bd, p, &r)?;
         }
     }
-    Ok(Cambio::json(
-        StatusCode::OK,
-        json!({"cortes":cortes,"miran":miran,"mapas":mapas,"pasos":pasos}),
-        None,
+    Ok(avisado(
+        json!({"cortes":cortes,"miran":miran,"mapas":mapas}),
+        pasos,
     ))
 }
 
@@ -528,9 +535,5 @@ fn de_escritorio(c: &mut Contexto<'_>) -> Res<Cambio> {
     redes::alcanzado(c, &id)?;
     let (mut cortes, mut miran, mut pasos) = (vec![], vec![], vec![]);
     de_uno(c, &id, &mut cortes, &mut miran, &mut pasos)?;
-    Ok(Cambio::json(
-        StatusCode::OK,
-        json!({"cortes":cortes,"miran":miran,"pasos":pasos}),
-        None,
-    ))
+    Ok(avisado(json!({"cortes":cortes,"miran":miran}), pasos))
 }
