@@ -220,8 +220,14 @@ async def principal():
 
                 # Si se ha vuelto a iniciar (volver a un punto obliga a pararla), ya no se sabe si sigue estropeada
                 assert (await valida(i))["validada"]
-                with closing(sqlite3.connect(datos / "portal.db")) as db, db:
-                    db.execute("UPDATE escritorios SET encendido=99 WHERE id='orig'")
+                for orden, final in (("forzar", "apagado"), ("encender", "listo")):
+                    await pide("docente", "POST", "escritorios/orig/" + orden, estado=200)
+                    for _ in range(100):
+                        suyo, = (e for e in (await pide("docente", "GET", "estado"))["escritorios"] if e["id"] == "orig")
+                        if suyo["estado"] == final:
+                            break
+                        await asyncio.sleep(0.1)
+                    assert suyo["estado"] == final, suyo
                 assert not (await pide("docente", "GET", "laboratorio/" + i))["vigente"]
                 await pide("docente", "POST", f"laboratorio/{i}/aprobar", estado=409)
 
