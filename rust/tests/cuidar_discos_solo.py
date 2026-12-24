@@ -341,7 +341,7 @@ async def principal():
         t = Path(temporal)
         pasos = t / "pasos"
         pasos.mkdir()
-        os.environ.update(VDI_PRUEBA_DISCOS_MS="3600000", VDI_PRUEBA_DISCOS_PASO=str(pasos),
+        os.environ.update(VDI_PRUEBA_COMPARTIDA="1", VDI_PRUEBA_DISCOS_MS="3600000", VDI_PRUEBA_DISCOS_PASO=str(pasos),
                           VDI_PRUEBA_DISCOS_GANANCIA=str(MB), VDI_PRUEBA_CUIDADO_MS="100")
         async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
             await permisos_y_estados(cliente, pasos, t)
