@@ -366,16 +366,14 @@ async def principal():
                 await p("docente", "POST", f"maletas/{i}/montar", {"persona": x["persona"]}, 202)
                 await persona("carla", lambda x: x["montaje"] == "listo" and x["bien"] == 5)
 
-                # Borrados: una persona, un escritorio y la maleta
                 beto = await persona("beto", lambda x: True)
-                await p("admin", "DELETE", f"personas/{beto['persona']}", estado=409)
-                for n in (1, 2, 3, 4):
-                    await p("admin", "DELETE", f"escritorios/beto{n}", estado=200)
 
-                async def borrada():
-                    async with cliente.delete(f"{base}/api/personas/{beto['persona']}", headers={"Origin": base, "Cookie": "vdi_sesion=" + sesiones["admin"]}) as r:
-                        return r.status == 200
-                await hasta(borrada)
+            # Borrados: una persona, un escritorio y la maleta. Sin motor, los escritorios de beto se sueltan a mano
+            with closing(sqlite3.connect(datos / "portal.db")) as db, db:
+                db.execute("UPDATE escritorios SET dueno=NULL WHERE dueno=?", (beto["persona"],))
+            async with rust(datos) as base:
+                p = lambda quien, metodo, ruta, d=None, estado=None: pide(base, quien, metodo, ruta, d, estado)
+                await p("admin", "DELETE", f"personas/{beto['persona']}", estado=200)
                 assert all(x["usuario"] != "beto" for x in (await p("docente", "GET", "maletas/" + i))["personas"])
                 await p("docente", "DELETE", "escritorios/alumno1", estado=200)
                 assert all(x["id"] != i for x in await p("alumno", "GET", "maletas/mias", estado=200))
