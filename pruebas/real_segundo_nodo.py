@@ -4,6 +4,7 @@ Crea un escritorio de prueba en el nodo, lo usa y lo elimina. No toca ningún ot
 
     PUPITRE_URL=https://portal   PUPITRE_USUARIO=...   PUPITRE_CLAVE=...   (una cuenta de administración de pruebas)
     PUPITRE_NODO=usuario@servidor    PUPITRE_HUELLA=SHA256:...   (la del servidor, solo para confirmarlo la primera vez)
+    PUPITRE_RAM=2048   (memoria del escritorio de prueba)
     PUPITRE_PLANTILLA=debian13xfce   (opcional)   PUPITRE_SIN_VERIFICAR=1   (certificado propio)
     python3 pruebas/real_segundo_nodo.py
 
@@ -28,6 +29,7 @@ URL = os.environ["PUPITRE_URL"].rstrip("/")
 NODO = os.environ["PUPITRE_NODO"]
 PLANTILLA = os.environ.get("PUPITRE_PLANTILLA", "debian13xfce")
 ESPERA = int(os.environ.get("PUPITRE_ESPERA", "180"))
+RAM = int(os.environ.get("PUPITRE_RAM", "2048"))
 CAIDAS = [c for c in ("APAGADO", "RED", "SSH") if os.environ.get("PUPITRE_CAER_" + c)]
 
 
@@ -101,7 +103,7 @@ async def main():
         antes_nodo, antes_principal = await nodo_v.todas(), await principal_v.todas()
         antes = time.monotonic()
         nombre = f"Prueba del segundo servidor {int(time.time())}"
-        r = await pedir("POST", "escritorios", {"nombre": nombre, "plantilla": PLANTILLA, "ram": 2048,
+        r = await pedir("POST", "escritorios", {"nombre": nombre, "plantilla": PLANTILLA, "ram": RAM,
                                                 "cpu": 2, "red": "internet", "nodo": n["id"], "encender": True})
         i = r["id"]
         maquina = None
@@ -186,7 +188,7 @@ async def main():
                     async def rechaza():
                         for metodo, ruta, datos in [("POST", f"escritorios/{i}/{o}", {}) for o in ("apagar", "forzar", "encender", "reiniciar")] + [
                                 ("DELETE", f"escritorios/{i}", None),
-                                ("POST", "escritorios", {"nombre": "Al caído", "plantilla": PLANTILLA, "ram": 2048, "cpu": 2,
+                                ("POST", "escritorios", {"nombre": "Al caído", "plantilla": PLANTILLA, "ram": RAM, "cpu": 2,
                                                          "red": "internet", "nodo": n["id"], "encender": True})]:
                             x = await pedir(metodo, ruta, datos, bien=(409,))
                             assert x.get("error"), x
