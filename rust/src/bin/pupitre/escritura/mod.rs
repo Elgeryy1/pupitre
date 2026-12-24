@@ -54,6 +54,7 @@ impl Escritor {
                 ));
             }
             migrar::poner_al_dia(&mut bd, n, ESQUEMA)?;
+            crate::solo::avisos_solos::crear(&bd, ruta)?;
         }
         let modo: String = bd.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
         if modo != "wal" {

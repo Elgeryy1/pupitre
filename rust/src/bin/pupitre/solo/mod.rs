@@ -20,6 +20,7 @@ mod asistente;
 mod atribuir_externo;
 mod aula;
 mod avisos;
+pub(crate) mod avisos_solos;
 mod baja_proveedor;
 mod bajas;
 mod binario;
@@ -296,6 +297,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
     horarios::ruta(metodo, camino)
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| avisos::ruta(metodo, camino))
+        .or_else(|| avisos_solos::ruta(metodo, camino))
         .or_else(|| ajustes_entradas::ruta(metodo, camino))
         .or_else(|| configuracion_acceso::ruta(metodo, camino))
         .or_else(|| direccion_acceso::ruta(metodo, camino))
@@ -370,6 +372,7 @@ fn sin_datos(camino: &[&str]) -> bool {
             | ["personas", _, "clave" | "sesiones" | "ver-como"]
             | ["acceso", "sesion"]
             | ["acceso", "avisos", _, "visto"]
+            | ["avisos", "solos", _, "visto"]
             | ["acceso", "cuenta", "correo", "luego"]
             | ["ayuda", _, "atendida"]
             | ["manual", "bienvenida"]
@@ -537,6 +540,7 @@ impl Estado {
             if let Some(m) = cambio.registro {
                 anotar(&c, &m)?
             }
+            avisos_solos::firmar_operacion(&c)?;
             if let Some(r) = motor.real() {
                 r.apuntar(bd)?;
             }
@@ -659,6 +663,7 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "avisos_solos",
             ],
             true,
         )?;

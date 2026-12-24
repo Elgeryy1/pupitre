@@ -546,6 +546,8 @@ pub fn restaurar(
     }
     File::open(&tmp)?.sync_all()?;
     fs::rename(&tmp, &base)?;
+    // Al arrancar se avisa a administración de quién administra en esta copia.
+    File::create(datos.join(".restaurado"))?;
     quitar(&a_medias)?;
     Ok(m)
 }

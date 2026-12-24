@@ -253,5 +253,7 @@
   {"metodo": "PUT", "ruta": "/api/windows/controladores", "rol": "admin", "que": "Sube el instalador de controladores (virtio-win-guest-tools.exe), si el servidor no tiene internet", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/windows/{id}", "rol": "alumno", "que": "En qué punto está la preparación de un Windows, para quien puede cambiarlo", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/windows/{id}/cd", "rol": "alumno", "que": "Conecta el CD de preparación a un Windows parado", "permiso": "todo"},
-  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"}
+  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"},
+  {"metodo": "POST", "ruta": "/api/avisos/solos/correo", "rol": "alumno", "que": "Recibir o no por correo los avisos que salen solos: recibe", "permiso": "todo", "campos": {"recibe": ""}, "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/avisos/solos/{id}/visto", "rol": "alumno", "que": "No volver a mostrarte un aviso que sale solo", "permiso": "todo", "solo_rust": true}
 ]

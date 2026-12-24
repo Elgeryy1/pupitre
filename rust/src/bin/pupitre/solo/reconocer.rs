@@ -1,5 +1,6 @@
 //! De una identidad externa a una cuenta de aquí. El enlace es siempre proveedor + identificador fijo, nunca el correo ni el nombre.
 use super::{
+    avisos_solos,
     ajustes_correo::imprimible,
     atribuir_externo::{Reparto, dominio, repartir},
     claves::vacio,
@@ -239,6 +240,7 @@ pub(super) fn reconocer(
                 return no(&m);
             }
             let id = crear(bd, &v.id, ident, (&r.grupo, r.rol, &r.categoria), "", t)?;
+            avisos_solos::firmar(bd, &format!("el acceso con «{}»", v.proveedor.nombre), None, t)?;
             docencia(bd, id, r.rol, &r.docencia)?;
             entrada::apuntar(
                 bd,
@@ -344,6 +346,7 @@ fn poner_al_dia(
             "DELETE FROM secundarios WHERE persona=? AND grupo=?",
             params![yo.id, grupo],
         )?;
+        avisos_solos::firmar(bd, &format!("el acceso con «{nombre}»"), None, t)?;
         entrada::apuntar(
             bd,
             yo.id,
