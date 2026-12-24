@@ -79,7 +79,9 @@ class Casa(Agente):
             self.procesos[n]=self.responde(base64.b64decode(arg[5]).decode("utf-16-le"),datos)
         else:
             assert path=="/bin/sh" and input_data is None
-            p=subprocess.Popen([path,*arg],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,stdin=subprocess.DEVNULL,cwd="/")
+            # Con SSH_CLIENT, bash lee .bashrc y ensucia la salida: el agente nunca viene de una sesión SSH.
+            entorno={k:x for k,x in os.environ.items() if not k.startswith("SSH_")}
+            p=subprocess.Popen([path,*arg],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,stdin=subprocess.DEVNULL,cwd="/",env=entorno)
             p.sale=b""
             def leer(): p.sale=p.stdout.read()
             p.hilo=threading.Thread(target=leer,daemon=True)
