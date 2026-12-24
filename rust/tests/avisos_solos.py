@@ -19,6 +19,7 @@ async def principal(cliente):
         i = a.crear_persona("otra", "Otra", "", "admin", cifrada="externa$$")[0]
         extra["otra"] = a.abrir_sesion(i)
         ahora = time.time()
+        a.hacer("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado) VALUES('x','Mates',4,'sin-plantilla','x','vdi-x',1024,1,'aislada','papelera',1)")
         a.hacer("INSERT INTO papelera(tipo,objeto,nombre,dueno,quien,quien_nombre,cuando,caduca) VALUES('escritorio','x','Mates',4,4,'A',?,?)",
                 ahora - 6 * 86400, ahora + 3600)
 
