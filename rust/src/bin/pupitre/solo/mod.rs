@@ -1431,6 +1431,14 @@ impl PortalSolo {
                 if let ["escritorios", id, "apagar" | "forzar"] = camino.as_slice() {
                     estado.cuidado.fondo.apagado_manual(id);
                 }
+                for id in r
+                    .extensions()
+                    .get::<orden_grupo::Parados>()
+                    .into_iter()
+                    .flat_map(|p| &p.0)
+                {
+                    estado.cuidado.fondo.apagado_manual(id);
+                }
                 let Estado { bd, motor, .. } = &mut *estado;
                 let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
                 bajas::retomar(bd, motor, ahora)?;

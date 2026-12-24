@@ -190,6 +190,11 @@ fn ordenes_por_grupo() -> std::io::Result<()> {
 }
 
 #[test]
+fn ordenes_a_los_marcados() -> std::io::Result<()> {
+    probar("tests/marcados.py")
+}
+
+#[test]
 fn miniaturas_de_escritorios() -> std::io::Result<()> {
     probar("tests/miniaturas.py")
 }

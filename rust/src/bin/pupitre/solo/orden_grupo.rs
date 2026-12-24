@@ -1,7 +1,13 @@
-//! Órdenes conjuntas sobre el grupo principal del alumnado.
+//! Órdenes conjuntas: sobre el grupo principal del alumnado o sobre los escritorios marcados en la lista.
 use super::*;
 use personas::{conflicto, mal};
 use rusqlite::{params_from_iter, types::Value as Dato};
+
+const TOPE: usize = 100;
+
+/// Los que se han parado a petición de alguien: que el repaso no los tome por caídos.
+#[derive(Clone)]
+pub(super) struct Parados(pub Vec<String>);
 
 struct Escritorio {
     id: String,
@@ -27,6 +33,10 @@ fn texto_grupo(v: &Value) -> String {
 }
 
 fn aplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    // No es un valor de «orden» suelto para que un servidor que no lo conozca lo rechace sin tocar ningún grupo.
+    if c.datos["accion"] == "marcados" {
+        return marcados(c);
+    }
     let Some(accion @ ("encender" | "apagar" | "restaurar")) = c.datos["accion"].as_str() else {
         return Ok(mal("Acción desconocida."));
     };
@@ -119,4 +129,107 @@ fn ordenar(c: &mut Contexto<'_>, accion: &str, e: &Escritorio) -> Result<Cambio,
         return discos::gestionar(c, &e.estado, &e.titulo, &e.usuario);
     }
     escritorios::ordenar(c, accion, &e.estado, &e.titulo, &e.usuario)
+}
+
+/// Cada marcado pasa por la misma ruta que si se pidiera solo: los mismos permisos, cuotas y mantenimiento.
+fn marcados(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    let Some(orden @ ("encender" | "apagar" | "editar" | "borrar")) = c.datos["orden"].as_str()
+    else {
+        return Ok(mal("Acción desconocida."));
+    };
+    let Some(lista) = c.datos["ids"].as_array().and_then(|l| {
+        l.iter()
+            .map(|v| v.as_str().filter(|s| !s.is_empty()))
+            .collect::<Option<Vec<_>>>()
+    }) else {
+        return Ok(mal("Petición no válida."));
+    };
+    let mut vistos = std::collections::HashSet::new();
+    let ids: Vec<&str> = lista.into_iter().filter(|id| vistos.insert(*id)).collect();
+    if ids.is_empty() {
+        return Ok(mal("Marca algún escritorio."));
+    }
+    if ids.len() > TOPE {
+        return Ok(mal(&format!("Marca {TOPE} escritorios como mucho.")));
+    }
+    let datos: Value = ["ram", "cpu", "red"]
+        .iter()
+        .filter_map(|k| Some(((*k).to_owned(), c.datos.get(*k)?.clone())))
+        .collect::<serde_json::Map<_, _>>()
+        .into();
+    if orden == "editar" && datos.as_object().is_none_or(serde_json::Map::is_empty) {
+        return Ok(mal("Elige qué cambiar."));
+    }
+
+    let (mut hechos, mut fallos, mut parados) = (0, Vec::new(), Vec::new());
+    for id in ids {
+        let e = match escritorios::alcanzado(c.bd, c.persona, id, "ver")? {
+            Ok(e) => e,
+            Err(_) => {
+                fallos.push("Uno de los marcados ya no existe o no lo alcanzas.".to_owned());
+                continue;
+            }
+        };
+        if matches!(
+            (orden, e.estado.as_str()),
+            ("encender", "listo" | "arrancando") | ("apagar", "apagado" | "apagando")
+        ) {
+            continue;
+        }
+        let (metodo, camino) = match orden {
+            "editar" => (Method::POST, vec!["equipos", id]),
+            "borrar" => (Method::DELETE, vec!["escritorios", id]),
+            _ => (Method::POST, vec!["escritorios", id, orden]),
+        };
+        let ruta = super::ruta(&metodo, &camino).ok_or("Falta la ruta de un escritorio.")?;
+        let quien = format!("«{}» de {}", e.nombre, e.usuario);
+        if !c.persona.al_menos(ruta.rol) {
+            fallos.push(format!("{quien}: No tienes permiso."));
+            continue;
+        }
+        let mut uno = Contexto {
+            camino: &camino,
+            datos: &datos,
+            motor: &mut *c.motor,
+            aula: &mut *c.aula,
+            equipos: &mut *c.equipos,
+            ..*c
+        };
+        uno.bd.execute_batch("SAVEPOINT marcado")?;
+        let resultado = (ruta.ejecutar)(&mut uno).and_then(|cambio| {
+            if !cambio.respuesta.status().is_success() {
+                let motivo = cambio.respuesta.extensions().get::<MotivoCambio>();
+                return Ok(Err(motivo.ok_or("Falta el motivo.")?.0.clone()));
+            }
+            if let Some(m) = &cambio.registro {
+                super::anotar(&uno, m)?;
+            }
+            Ok(Ok(()))
+        });
+        let motivo = match resultado {
+            Ok(Ok(())) => None,
+            Ok(Err(motivo)) => Some(motivo),
+            Err(fallo) => {
+                eprintln!("Escritorio {id} ({orden}, marcados): {fallo}");
+                Some("No se ha podido completar.".to_owned())
+            }
+        };
+        if let Some(motivo) = motivo {
+            uno.bd.execute_batch("ROLLBACK TO marcado")?;
+            fallos.push(format!("{quien}: {motivo}"));
+        } else {
+            hechos += 1;
+            if orden == "apagar" {
+                parados.push(id.to_owned());
+            }
+        }
+        c.bd.execute_batch("RELEASE marcado")?;
+    }
+    let mut cambio = Cambio::json(
+        StatusCode::OK,
+        json!({"hechos": hechos, "fallos": fallos}),
+        None,
+    );
+    cambio.respuesta.extensions_mut().insert(Parados(parados));
+    Ok(cambio)
 }

@@ -53,6 +53,10 @@ td .redondo{background:var(--papel);color:var(--tinta);border:1.5px solid var(--
 .caja{background:var(--papel);border:1px solid var(--linea);border-radius:12px;padding:1.1rem 1.2rem}.caja.franja{border-left:9px solid var(--c)}.vacio{text-align:center;padding:3rem 1.2rem}.vacio p{max-width:46ch;margin:.5rem auto 1.1rem}
 .grupo{margin-top:2rem}.grupo h2::before{content:"";display:inline-block;width:14px;height:14px;border-radius:4px;background:var(--c);margin-right:.55rem}
 dl{margin:1rem 0;display:grid;gap:.5rem;border-block:1px solid var(--linea);padding:.9rem 0}.dato{display:grid;grid-template-columns:8.5rem 1fr;gap:.6rem}dt{font-weight:700;color:var(--marca)}dd{margin:0;overflow-wrap:anywhere}.ficha{display:inline-flex;gap:.45rem;align-items:center;background:var(--gris);border-radius:7px;padding:.3rem .65rem;font-weight:600}
+/* Marcar varios */
+.marcados{position:sticky;top:.5rem;z-index:8;display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;background:var(--papel);border:2px solid var(--marca);border-radius:12px;padding:.6rem .8rem;margin-bottom:1.2rem;box-shadow:0 8px 24px #0002}
+.marca-de{margin:0;cursor:pointer}.marca-de input{width:24px;height:24px;display:block}.visor .marca-de{position:absolute;inset:0;z-index:1}.visor .marca-de input{margin:9px 0 0 10px;outline:2px solid #fff}.visor .marca-de input:focus-visible{outline:4px solid var(--foco)}
+.tarjeta.marcada{outline:3px solid var(--marca);outline-offset:1px}tr.marcada{background:var(--suave)}.fallos{max-height:50vh;overflow:auto;padding-left:1.2rem;overflow-wrap:anywhere}
 /* Aula en vivo */
 .aula{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.9rem}.puesto{border-radius:12px;overflow:hidden;background:var(--papel);border:1px solid var(--linea);border-top:7px solid var(--c)}.puesto .visor{border-radius:0;aspect-ratio:16/10}.puesto .visor img{object-fit:contain}.puesto .nombre{padding:.55rem .8rem;display:flex;justify-content:space-between;gap:.5rem;align-items:center;font-weight:600}
 :fullscreen .marco{grid-template-columns:1fr}:fullscreen .lado{display:none}
