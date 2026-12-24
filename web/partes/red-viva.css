@@ -1,0 +1,18 @@
+.rv{display:grid;grid-template-columns:minmax(0,1fr);gap:.8rem}.rv .util{margin:0}.rv .nota{margin:0}.rv h2{overflow-wrap:anywhere}
+.rv>.boton{justify-self:start}
+.rv-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:1rem}.rv-lista a{text-decoration:none;color:inherit}.rv-lista a:hover{background:var(--suave)}
+.rv-marco{overflow:auto;max-height:75vh;background:var(--papel);border:1px solid var(--linea);border-radius:12px}
+.rv-mapa{display:block;margin:0 auto;font-size:13px;user-select:none}
+.rv-mapa text{fill:var(--tinta);text-anchor:middle;font-weight:700}.rv-mapa text.menor{font-weight:500;font-size:11.5px;fill:var(--tenue)}
+.rv-mapa .centro rect{fill:var(--suave);stroke:var(--marca);stroke-width:2}
+.rv-mapa .nodo{cursor:grab;touch-action:none;outline:none}.rv-mapa .nodo rect{fill:var(--papel);stroke:var(--marca);stroke-width:2}
+.rv-mapa .nodo.apagado rect{fill:var(--gris);stroke:var(--tenue)}.rv-mapa .nodo.cortado rect{fill:var(--malf);stroke:var(--malt)}.rv-mapa .nodo.cortado text{fill:var(--malt)}
+.rv-mapa .nodo.elegido rect{stroke-width:4}.rv-mapa .nodo:focus-visible rect{stroke:var(--foco);stroke-width:5}
+.rv-mapa .enlace{stroke:var(--marca);stroke-width:2}.rv-mapa .enlace.apagado{stroke:var(--linea);stroke-dasharray:3 6}.rv-mapa .enlace.cortado{stroke:var(--malt);stroke-dasharray:14 10}
+.rv-mapa .aspa{stroke:var(--malt);stroke-width:4;stroke-linecap:round}
+.rv-mapa .v1,.rv-mapa .v2,.rv-mapa .v3{stroke:var(--acento);stroke-dasharray:10 6;animation:rv-pasa 1.6s linear infinite}
+.rv-mapa .v1{stroke-width:3}.rv-mapa .v2{stroke-width:5;animation-duration:.9s}.rv-mapa .v3{stroke-width:8;animation-duration:.45s}
+@keyframes rv-pasa{to{stroke-dashoffset:-32}}
+@media(prefers-reduced-motion:reduce){.rv-mapa .v1,.rv-mapa .v2,.rv-mapa .v3{animation:none;stroke-dasharray:none}}
+.rv-ficha{display:flex;gap:1rem;flex-wrap:wrap;align-items:center;justify-content:space-between}.rv-ficha p{margin:.2rem 0}
+.rv-trafico .tabla,.rv>.caja .tabla{overflow-x:auto;border:0}.rv button[aria-pressed=true].suave{background:var(--activo);border-color:var(--marca)}

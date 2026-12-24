@@ -253,7 +253,7 @@ fn mapa(c: &mut Contexto<'_>) -> Res<Cambio> {
     Ok(Cambio::json(
         StatusCode::OK,
         json!({"id":r.id,"nombre":r.nombre,"clase":r.clase(),"rango":r.rango,"dhcp":r.dhcp,"nodos":lista,"otros":otros,
-            "miran":miran,"prueba":c.motor.real().is_none()}),
+            "miran":miran,"prueba":!c.motor.tarda()}),
         None,
     ))
 }
@@ -361,7 +361,7 @@ fn trafico(c: &mut Contexto<'_>) -> Res<Cambio> {
         }
     }
     // Con el motor de pruebas no hay máquinas que hablen: se enseña un ejemplo, dicho bien claro.
-    let prueba = flujos.is_empty() && c.motor.real().is_none();
+    let prueba = flujos.is_empty() && !c.motor.tarda();
     if prueba {
         let vivas = l
             .iter()
