@@ -1,0 +1,60 @@
+# Pupitre con varios servidores
+
+Un servidor (el **principal**) tiene la web y la base de datos. Los demás (**nodos**) solo cargan máquinas virtuales. El alumnado entra siempre por el principal y no sabe dónde está su escritorio.
+
+## Qué daba por hecho que todo estaba en una máquina
+
+- **Motor** (`solo/central.rs`, `solo/faenas.rs`, `motor/`): una sola conexión a libvirt. Una sola foto de lo que está en marcha y de los discos.
+- **Discos**: rutas fijas en `/var/lib/libvirt/images/vdi` (`xml/ficha.rs`), medidos y copiados por el mismo libvirt.
+- **Red**: la red `vdi` y el conmutador de prácticas, que habla con QEMU por 127.0.0.1 (`solo/enchufes.rs`).
+- **Consola web**: `virDomainOpenGraphicsFD`, que solo funciona en la propia máquina (`motor/libvirt.rs`). La pantalla no escucha en ninguna red.
+- **Agente del invitado y miniaturas**: por el libvirt local (`solo/puente.rs`, `solo/miniaturas.rs`).
+- **Entradas web, RDP y SSH**: un `hostfwd` de QEMU en 127.0.0.1 (`motor/pasos.rs`).
+- **Copias de seguridad, puntos, plantillas y entregas**: leen y escriben los discos con el motor del principal.
+- **Memoria y espacio**: `/proc/meminfo` y `VDI_RAM_MAX` del principal, y la suma de todos los escritorios en marcha (`solo/encendido.rs`).
+
+## Diseño
+
+### Conexión: SSH y una orden fija en el nodo
+
+El principal llama a cada nodo con `ssh`. En el nodo, la única orden que admite esa clave es `pupitre nodo` (`command=` en `authorized_keys`, con `restrict`). Cifrado e identificación de los dos lados son los de SSH: el nodo solo admite la clave del principal y el principal solo admite la clave del nodo que administración confirmó. No se inventa nada y no se abre ningún puerto nuevo.
+
+No se usa libvirt remoto (por TLS o SSH) porque la consola no funciona así: el descriptor de la pantalla no viaja por la red, y haría falta un segundo canal igualmente. Con una orden en el nodo, allí se usa el mismo código de motor que ya usa el principal con su libvirt local.
+
+Cada orden es un proceso `ssh` con un tope de tiempo. Si no contesta, se corta. Cada nodo tiene su propio hilo, así que uno lento no frena al portal ni a los demás, y nunca se habla con un nodo con el estado del portal cogido.
+
+### Identidad
+
+Dos cosas se guardan al confirmar un nodo: la clave SSH del servidor y un identificador que el nodo genera una vez. Si cambia cualquiera (reinstalado o suplantado), el nodo no se usa hasta que administración lo confirme de nuevo. Sus copias de plantillas se dan por perdidas.
+
+### Quién manda
+
+La base del principal dice qué escritorios hay, en qué nodo está cada uno y qué se quiere de él (su estado). El hilo de cada nodo lee lo que hay de verdad allí y va cerrando la diferencia. Nada se apunta solo en memoria, así que reiniciar el portal no deja nada a medias.
+
+- Un escritorio es de un nodo para siempre. Solo ese nodo puede encenderlo.
+- Nodo sin conexión: sus escritorios se ven como «servidor sin conexión». No se dan por apagados ni borrados, no se limpia nada y no se admiten órdenes.
+- Al volver, lo que esté en marcha allí se da por encendido. No se apaga.
+
+### Discos y plantillas
+
+Discos locales en cada nodo. La plantilla se copia la primera vez que hace falta, una sola vez, con su largo y su huella SHA-256 comprobados al recibirla. No se usa hasta que queda apuntada como completa. Solo se borra en un nodo lo que el principal apuntó antes para borrar: un disco desconocido no se toca.
+
+### Reparto y cuentas
+
+Al crear un escritorio se elige el servidor con más memoria libre de la asignada, entre los que contestan y no están en mantenimiento. Administración puede elegirlo. La memoria se cuenta por servidor, tanto al repartir como al encender. Las cuotas por persona, grupo y categoría siguen siendo de todo Pupitre.
+
+## Primera versión: qué no vale en un nodo
+
+Se rechaza con un mensaje, o el escritorio se crea en el principal:
+
+- Redes de prácticas. Todos los escritorios con red de prácticas van al principal, así que cada red vive entera en un servidor.
+- Arranque UEFI, TPM, segundo disco, unidades ISO, instalar desde cero y aceleración 3D.
+- Puntos de recuperación, restaurar, ampliar disco y liberar espacio.
+- Crear una plantilla desde un escritorio, entregar la máquina y los exámenes con la red cortada.
+- Entradas por web, RDP y SSH, y los programas de escritorio (SPICE).
+- Copias de seguridad: **los discos de los nodos no entran**. La base sí.
+- Cambiar de servidor un escritorio.
+
+## Queda para después
+
+El conmutador de prácticas en cada nodo, mudar escritorios, copias de los discos de los nodos, y un reparto que mire el procesador y no solo la memoria y el sitio.
