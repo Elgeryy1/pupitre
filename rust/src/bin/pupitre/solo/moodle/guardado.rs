@@ -234,6 +234,7 @@ impl PortalSolo {
                 params![t.pedida, t.persona],
             )?;
             Ok(())
-        })
+        })?;
+        Ok(())
     }
 }
