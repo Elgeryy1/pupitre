@@ -117,7 +117,7 @@ paso("empezar", modo="paso", tipos=["dhcp", "tcp"])
 estado(lambda x: x["detener"])
 fondo(a, r"networkctl renew $(ip -o -4 addr | awk \"/192.168.10/{print \$2}\") || dhclient -v")
 m.orden(b["uuid"], "/bin/bash", ["-c", "cd /tmp; setsid python3 -m http.server 80 >/dev/null 2>&1 &"]); time.sleep(2)
-fondo(a, f"curl -s -m60 http://{ib}/ > /tmp/web.txt")
+fondo(a, rf"""timeout 60 python3 -c "import urllib.request as u; print(u.urlopen(\"http://{ib}/\", timeout=50).status)" > /tmp/web.txt""")
 vistos = seguir(20)
 ok("se ven DHCP y el saludo TCP", any(v[2] == "dhcp" for v in vistos) and any("paso 1" in v[3] for v in vistos) and any("paso 2" in v[3] for v in vistos), vistos)
 
