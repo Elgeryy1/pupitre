@@ -193,6 +193,16 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     } {
         return Ok(conflicto(OCUPADO));
     }
+    // Con su servidor sin conexión no se sabe qué hay: no se toca nada suyo.
+    if accion != "ver" {
+        let uuid: String =
+            c.bd.query_row("SELECT uuid FROM escritorios WHERE id=?", [id], |r| {
+                r.get(0)
+            })?;
+        if let Some(m) = nodos::sin_conexion(c.motor, &uuid) {
+            return Ok(conflicto(m));
+        }
+    }
     if (disco || accion == "restaurar") && nodos::de(c.bd, id)?.is_some() {
         return Ok(conflicto(nodos::AUN_NO));
     }
