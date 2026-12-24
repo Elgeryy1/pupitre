@@ -204,7 +204,7 @@ async def principal(cliente):
             await pide("alumno", "POST", ruta + "/entregar", dict(codigo="x"), estado=409)
             await pide("alumno", "POST", ruta + "/pista", estado=409)
             await pide("docente", "POST", ruta + "/normas", estado=404)
-            await pide(None, "POST", ruta + "/normas", estado=403, llave="pup_prueba_retos_alumno")
+            await pide(None, "POST", ruta + "/normas", estado=401, llave="pup_prueba_retos_alumno")
             for rol in QUIENES:
                 await pide(rol, "POST", ruta + "/normas", estado=200)
             assert (await cambia(("SELECT COUNT(*) FROM reto_jugadores WHERE normas IS NOT NULL",))) == [(6,)]
@@ -246,7 +246,7 @@ async def principal(cliente):
             entrega = lambda rol, codigo, estado=200: pide(rol, "POST", ruta + "/entregar", dict(codigo=codigo), estado=estado)
             assert await entrega("alumno", "PUPITRE-0000") == {"acertado": False, "quedan": 9}
             assert await entrega("alumno", codigos["libre"]) == {"acertado": False, "quedan": 8}
-            await pide(None, "POST", ruta + "/entregar", dict(codigo=codigos["alumno"]), estado=403, llave="pup_prueba_retos_alumno")
+            await pide(None, "POST", ruta + "/entregar", dict(codigo=codigos["alumno"]), estado=401, llave="pup_prueba_retos_alumno")
             await pide("alumno", "POST", ruta + "/pista", estado=200)
             await pide("alumno", "POST", ruta + "/pista", estado=409)
             assert (await mios())["retos"][0]["pistas"][0]["texto"] == "Está en tu carpeta"
