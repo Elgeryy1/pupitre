@@ -15,7 +15,7 @@ const categoria = (id) => datos.categorias.find((c) => c.id === id)?.nombre || i
 const nombre = (r) => r.ambito === "rol" ? TIPOS.find(([k]) => k === r.clave)?.[1] || r.clave : r.ambito === "grupo" ? `Grupo ${r.clave}` : r.persona || "Cuenta eliminada";
 function opciones(actual) {
   const l = [...TIEMPOS, ...(actual > 0 && !TIEMPOS.includes(actual) ? [actual] : [])].sort((a, b) => a - b);
-  return [["", "Lo que diga una regla más general"], ["0", "Sin límite propio"], ...l.map((m) => [String(m), duracion(m)])];
+  return [["", "Como la regla general"], ["0", "Sin límite propio"], ...l.map((m) => [String(m), duracion(m)])];
 }
 const enviar = (categoria, ambito, clave, inactivo, tras) => api("apagado/regla", "POST", { categoria, ambito, clave, inactivo, tras });
 const numero = (v) => v === "" ? null : +v;

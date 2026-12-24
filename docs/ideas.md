@@ -46,7 +46,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ Más memoria y procesadores por escritorio, según la cuota
 - ⬜ Editar, parar o borrar varios escritorios marcados
 - ⬜ Aviso dentro del escritorio antes de apagarlo
-- ⬜ Apagado automático por tipo de cuenta, grupo y persona
+- ⬜ Apagado automático por tipo de cuenta, grupo y persona (hecho en la rama `g/apagado-personas`, sin unir)
 - ⬜ Traer un disco ya hecho, por ejemplo de VirtualBox
 - ⬜ Imágenes para elegir en cada escritorio
 - ⬜ Arranque por red y orden de arranque
