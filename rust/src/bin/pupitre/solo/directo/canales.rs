@@ -281,8 +281,12 @@ impl Abierta {
     async fn emitir(self: Arc<Self>, ws: &mut Enchufe, v: &Vista) -> Result<(), Error> {
         let (puente, uuid) = (self.portal.puente.clone(), v.uuid.clone());
         // El puntero lo sabe la consola de quien manda.
-        let (abiertas, id) = self
-            .consultar(|x| Ok((x.portal.estado()?.aula.abiertas.clone(), x.id.clone())))
+        let (abiertas, id, mut lienzo) = self
+            .consultar(|x| {
+                let estado = x.portal.estado()?;
+                let tinta = estado.aula.tinta.ver(&x.id);
+                Ok((estado.aula.abiertas.clone(), x.id.clone(), tinta))
+            })
             .await?;
         let mut espectador = self
             .portal
@@ -306,10 +310,21 @@ impl Abierta {
                 }
                 ultima = Hora::now();
             }
-            let paso = tokio::select! {
-                biased;
-                _ = ws.oir(false) => return Ok(()),
-                p = espectador.paso() => p?,
+            // Un trazo sale sin esperar a que cambie la imagen, y sin cortar la que se está preparando.
+            let paso = {
+                let siguiente = espectador.paso();
+                tokio::pin!(siguiente);
+                loop {
+                    if let Some(trazos) = lienzo.novedad() {
+                        ws.enviar(Message::text(trazos)).await?;
+                    }
+                    tokio::select! {
+                        biased;
+                        _ = ws.oir(false) => return Ok(()),
+                        p = &mut siguiente => break p?,
+                        _ = lienzo.cambio() => (),
+                    }
+                }
             };
             match paso {
                 Paso::Enviar(Mensaje::Imagen(foto)) => {

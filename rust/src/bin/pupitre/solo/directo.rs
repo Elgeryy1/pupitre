@@ -14,6 +14,7 @@ mod consolas;
 mod enchufe;
 mod pantalla;
 mod programas;
+mod tinta;
 pub use programas::Pasos;
 #[cfg(test)]
 mod pruebas;
@@ -83,6 +84,7 @@ pub struct Aula {
     mirones: Mirones,
     abiertas: Arc<Abiertas>,
     pulso: Arc<watch::Sender<()>>,
+    tinta: Arc<tinta::Tinta>,
     pub(super) intentos: examen::Intentos,
     pub(super) examenes: examen::Memoria,
     pub(super) puertas: Arc<visores::Puertas>,
@@ -99,6 +101,7 @@ impl Default for Aula {
             mirones: Default::default(),
             abiertas: Default::default(),
             pulso: Arc::new(watch::channel(()).0),
+            tinta: Default::default(),
             intentos: Default::default(),
             examenes: Default::default(),
             puertas: Default::default(),
@@ -154,6 +157,7 @@ fn cumple(bd: &Connection, a: &Ambito, sql: &str, id: &dyn rusqlite::ToSql) -> R
 impl Aula {
     /// Algo ha cambiado: se avisa a las consolas abiertas. Quien despierte espera a que termine la petición en curso.
     pub fn cambio(&self) {
+        self.tinta.podar(&self.muestras);
         self.pulso.send_replace(());
     }
 
@@ -542,6 +546,9 @@ pub(super) fn tareas_de(
 }
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
+    if let Some(r) = tinta::ruta(m, camino) {
+        return Some(r);
+    }
     if m != Method::POST {
         return None;
     }
