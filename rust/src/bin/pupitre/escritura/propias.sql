@@ -209,3 +209,7 @@ CREATE TABLE IF NOT EXISTS redes_centro(
   red INTEGER PRIMARY KEY, detalle TEXT NOT NULL DEFAULT '', puente TEXT NOT NULL DEFAULT '', vlan INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS puentes_permitidos(puente TEXT NOT NULL, vlan INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(puente,vlan));
 CREATE TABLE IF NOT EXISTS plantilla_redes(plantilla TEXT PRIMARY KEY, red INTEGER NOT NULL);
+-- Qué escritorio tiene cada gráfica cedida. Se contrasta con su estado y con libvirt antes de darla por ocupada.
+-- «reserva»: se inició con reserva y se para al acabarla.
+CREATE TABLE IF NOT EXISTS graficas_puestas(
+  direccion TEXT PRIMARY KEY, escritorio TEXT NOT NULL UNIQUE, reserva INTEGER NOT NULL DEFAULT 0);

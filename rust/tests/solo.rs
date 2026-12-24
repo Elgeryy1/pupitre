@@ -1015,3 +1015,13 @@ fn uso_por_periodos() -> std::io::Result<()> {
 fn formas_de_abrir_que_responden() -> std::io::Result<()> {
     probar("tests/visor_listo_solo.py")
 }
+
+#[test]
+fn grafica_entera() -> std::io::Result<()> {
+    probar("tests/graficas_solo.py")
+}
+
+#[test]
+fn grafica_en_uso_no_se_toca() -> std::io::Result<()> {
+    probar("tests/graficas_traza.py")
+}

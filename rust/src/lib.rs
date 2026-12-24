@@ -10,5 +10,6 @@ pub mod permisos;
 pub mod plazos;
 pub mod rfb;
 pub mod spice;
+pub mod tarjetas;
 pub mod tunel;
 pub mod vnc;

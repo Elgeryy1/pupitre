@@ -72,8 +72,8 @@ async function redesDe(e) {
 }
 const marcables = () => datos.reservables.filter((r) => r.id !== "memoria");
 function usosDe(e) {
-  const l = [...marcables(), ...e.recursos.filter((r) => !marcables().some((x) => x.id === r.id))], marcas = l.map((r) => [r.id, h("input", { type: "checkbox", checked: e.recursos.some((x) => x.id === r.id) })]);
-  const d = dialogo(`Recursos de «${e.nombre}»`, h("p", { class: "tenue" }, "Lo que marques pasa a hacer falta para iniciarlo. Cuenta desde el siguiente inicio."), l.map((r, i) => h("label", { class: "casilla" }, marcas[i][1], r.nombre)),
+  const l = [...marcables(), ...e.recursos.filter((r) => !marcables().some((x) => x.id === r.id))], nombre = (r) => r.id === "tarjeta" ? "Necesita gráfica" : r.nombre, marcas = l.map((r) => [r.id, h("input", { type: "checkbox", checked: e.recursos.some((x) => x.id === r.id) })]);
+  const d = dialogo(`Recursos de «${e.nombre}»`, h("p", { class: "tenue" }, "Lo que marques pasa a hacer falta para iniciarlo. Cuenta desde el siguiente inicio."), l.map((r, i) => h("label", { class: "casilla" }, marcas[i][1], nombre(r))),
     h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cancelar"), h("button", { onclick: () => { d.close(); intentar(() => api(`recursos/escritorio/${e.id}/usos`, "POST", { usos: marcas.filter(([, i]) => i.checked).map(([id]) => id) }), "Recursos guardados."); } }, "Guardar")));
 }
 async function topesDe(e) {
@@ -84,10 +84,10 @@ async function topesDe(e) {
 ganchos.vistas.push({ id: "redes", titulo: "Redes de prácticas", icono: "enlace", rol: "docente", seccion: "Docencia", orden: 30, ver: verRedes, al_entrar: () => { redes = null; } });
 ganchos.opciones.push((e) => ["borrando", "creando"].includes(e.estado) ? [] : [["Redes", () => redesDe(e)], (marcables().length > 0 || e.recursos.length > 0) && ["Recursos reservables", () => usosDe(e)],
   datos.reservables.length > 0 && (alMenos("docente") || e.recursos.length > 0) && ["Reservar", () => reservar({ escritorio: e.id, recurso: e.recursos[0]?.id || datos.reservables[0].id })], alMenos("docente") && ["Límites de velocidad", () => topesDe(e)]].filter(Boolean));
-ganchos.chapas.push((e) => [e.fin && ["listo", "arrancando"].includes(e.estado) && h("span", { class: "chapa paso", title: "Se parará solo a esa hora" }, `Hasta las ${hora(e.fin.hora)}`), e.recursos.some((r) => r.id === "grafica") && h("span", { class: "chapa", title: "Aceleración 3D" }, "3D")].filter(Boolean));
+ganchos.chapas.push((e) => [e.fin && ["listo", "arrancando"].includes(e.estado) && h("span", { class: "chapa paso", title: "Se parará solo a esa hora" }, `Hasta las ${hora(e.fin.hora)}`), e.recursos.some((r) => r.id === "grafica") && h("span", { class: "chapa", title: "Aceleración 3D" }, "3D"), e.recursos.some((r) => r.id === "tarjeta") && h("span", { class: "chapa", title: "Necesita una tarjeta gráfica entera" }, "Gráfica")].filter(Boolean));
 ganchos.informacion.push((e) => [e.redes.length > 0 && h("p", { class: "fila" }, h("strong", {}, "Redes"), e.redes.map((r) => h("span", { class: "ficha" }, icono("enlace"), r.nombre))), e.recursos.length > 0 && h("p", { class: "fila" }, h("strong", {}, "Con reserva"), e.recursos.map((r) => h("span", { class: "ficha" }, icono("reserva"), r.nombre)))].filter(Boolean));
 ganchos.campos.push(() => [["red_practicas", delCentro().length ? "Otra red" : "Red de prácticas", { opciones: [...(datos.redes_plantillas ? [["", "La de la plantilla, si tiene"], ["ninguna", "Ninguna"]] : [["", "Ninguna"]]), ["personal", "La personal de cada persona"], ...datos.redes_usables.map((r) => [String(r.id), r.nombre])] }], ...(marcables().length ? [["recurso", "Recurso con reserva", { opciones: [["", "Ninguno"], ...marcables().map((r) => [r.id, r.nombre])] }]] : [])]);
-const PORQUE = { reserva: "termina la reserva", horario: "acaba el horario", sitio: "empieza una clase que necesita la memoria" };
+const PORQUE = { reserva: "termina la reserva", horario: "acaba el horario", sitio: "empieza una clase que necesita la memoria", grafica: "otra persona tiene reservada la gráfica" };
 ganchos.encima.push(() => {
   const mios = datos.escritorios.filter((e) => e.dueno === yo.id && e.fin && e.estado === "listo"), h1 = new Map();
   for (const e of datos.escritorios) if (e.fin?.horario) h1.set(e.fin.horario, [e.fin.hora, (h1.get(e.fin.horario)?.[1] || 0) + 1]);

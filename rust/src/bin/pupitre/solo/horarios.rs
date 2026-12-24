@@ -188,6 +188,9 @@ impl Reloj<'_> {
             let motivo = format!("Ha terminado la reserva de «{nombre}».");
             self.parar(&id, "reserva", &motivo)?;
         }
+        for (id, motivo) in reservas::vencidas(self.bd, self.ahora)? {
+            self.parar(&id, motivo)?;
+        }
         let protegido = |id: &str| Ok(aula.mirando(id)? > 0 || self.sin_paradas(id).is_some());
         for id in reservas::estorban(self.bd, self.ahora, protegido)? {
             self.parar(
@@ -277,6 +280,7 @@ pub(super) fn aplicar(
 
 pub(super) fn limpiar(bd: &Connection, ahora: f64) -> Result<(), Error> {
     redes::limpiar(bd)?;
+    graficas::limpiar(bd)?;
     recursos::limpiar(bd, ahora)?;
     aula::limpiar(bd, ahora)?;
     tareas::revisar(bd, ahora)?;

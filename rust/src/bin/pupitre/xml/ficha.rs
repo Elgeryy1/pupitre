@@ -112,6 +112,7 @@ pub(crate) fn definir(
                     preparar: None,
                     video: f.get("video")?,
                     grafica: None,
+                    pci: vec![],
                     programa: false,
                     usb: false,
                     sonido: false,
@@ -233,6 +234,25 @@ pub(crate) fn definir(
         .exists([id])?
     {
         e.grafica = Some(grafica().ok_or("Este servidor no tiene una gráfica que se pueda compartir. Quita la aceleración 3D del escritorio.")?);
+    }
+    // La vista previa no reserva nada. Al encender, la que se le ha asignado y solo si sigue reservada para máquinas.
+    if real.is_some()
+        && bd
+            .prepare("SELECT 1 FROM usa WHERE escritorio=? AND recurso='tarjeta'")?
+            .exists([id])?
+    {
+        let direccion: Option<String> = bd
+            .query_row(
+                "SELECT direccion FROM graficas_puestas WHERE escritorio=?",
+                [id],
+                |f| f.get(0),
+            )
+            .optional()?;
+        e.pci = pupitre::tarjetas::leer()
+            .into_iter()
+            .find(|t| t.motivo.is_none() && Some(&t.direccion) == direccion.as_ref())
+            .map(|t| t.van)
+            .ok_or("La gráfica de este escritorio ya no está reservada para máquinas. Míralo en Reservas › Gráficas.")?;
     }
     let mut red = redes::Configuracion::leer()?;
     red.prefijo = prefijo.into();

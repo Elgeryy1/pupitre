@@ -106,7 +106,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ Pruebas automáticas al subir cambios, también de permisos y accesibilidad
 - 🔒 Varios servidores y mover máquinas encendidas: hace falta el portátil. Hay base en HyperGery
 - 🔒 Encender y apagar servidores según el horario: después de lo anterior
-- 🔒 Tarjeta gráfica dedicada: la del servidor está en uso
+- ⬜ Gráfica entera para un escritorio, con reserva (rama `g/grafica-reservada`, sin unir; falta prueba con una tarjeta de verdad). Solo las apartadas en `vfio-pci` al encender el servidor
 - 🔒 Apagado ordenado con SAI: hace falta uno compatible
 
 ## 4. Ideas propias

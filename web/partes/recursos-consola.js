@@ -1,6 +1,6 @@
 // Dentro de la pantalla del escritorio: aviso antes de que se pare solo.
 const id = new URLSearchParams(location.search).get("id") || "", franja = document.createElement("p"), boton = document.createElement("button"), texto = document.createElement("span");
-const PORQUE = { reserva: "Termina la reserva", horario: "Acaba el horario", sitio: "Empieza una clase que necesita la memoria" };
+const PORQUE = { reserva: "Termina la reserva", horario: "Acaba el horario", sitio: "Empieza una clase que necesita la memoria", grafica: "Otra persona tiene reservada la gráfica" };
 franja.className = "aviso-fin"; franja.hidden = true; franja.setAttribute("role", "status");
 boton.textContent = "Entendido"; boton.onclick = () => { visto = nivel; franja.hidden = true; };
 franja.append(texto, boton); document.body.append(franja);

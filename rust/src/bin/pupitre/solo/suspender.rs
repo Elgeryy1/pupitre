@@ -47,6 +47,12 @@ pub(super) fn motivo(bd: &Connection, id: &str) -> Result<Option<String>, Error>
         return Ok(Some("Tiene TPM, y su memoria no se puede guardar.".into()));
     }
     let hay = |sql: &str| -> Result<bool, Error> { Ok(bd.prepare(sql)?.exists([id])?) };
+    // La que tiene puesta sigue suya aunque se le haya desmarcado en marcha.
+    if hay("SELECT 1 FROM graficas_puestas WHERE escritorio=?")? {
+        return Ok(Some(
+            "Tiene una tarjeta gráfica cedida, y con ella no se puede guardar la memoria.".into(),
+        ));
+    }
     let aparato: Option<String> = bd
         .query_row(
             "SELECT r.nombre FROM usa u JOIN recursos r ON r.id=u.recurso WHERE u.escritorio=? AND r.id<>'memoria' LIMIT 1",
@@ -304,4 +310,23 @@ pub(super) fn ordenar(
         Some((codigo, m)) => Cambio::fallo(codigo, &m),
         None => Cambio::bien(&format!("Suspende «{nombre}» de {usuario}")),
     })
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn con_una_grafica_cedida_no_se_suspende() -> Result<(), Error> {
+        let bd = Connection::open_in_memory()?;
+        bd.execute_batch(
+            "CREATE TABLE escritorios(id TEXT, temporal INTEGER, tpm INTEGER);CREATE TABLE usa(escritorio TEXT, recurso TEXT);
+            CREATE TABLE recursos(id TEXT, nombre TEXT);CREATE TABLE examen_puestos(escritorio TEXT, fase TEXT);
+            CREATE TABLE maquinas_turno(escritorio TEXT, aviso TEXT);CREATE TABLE graficas_puestas(direccion TEXT, escritorio TEXT);
+            INSERT INTO escritorios VALUES('a',0,0),('b',0,0);INSERT INTO graficas_puestas VALUES('0000:01:00.0','b');",
+        )?;
+        assert_eq!(motivo(&bd, "a")?, None);
+        assert!(motivo(&bd, "b")?.is_some_and(|m| m.contains("tarjeta gráfica")));
+        Ok(())
+    }
 }
