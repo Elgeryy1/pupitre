@@ -212,7 +212,21 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 - **Pruebas que dependían del equipo:** `una_foto_para_todos`, de los tiempos; `practicas`, de ser root y de no venir de una sesión SSH.
 - Repasado a mano que no se pierde código de ninguna de las dos ramas.
 
-Siguiente: que Thiago repase su parte, probar con KVM real el corte de red, la grabación y las prácticas, decidir lo de las copias incompletas, y CI.
+**Con KVM real.** En el PC, con un almacén, una red y unos puertos aparte. Seis pruebas `pruebas/real_*.py` contra el portal de Rust: @RES@
+
+Arreglado, porque solo se veía con máquinas de verdad:
+
+- Un servidor que se caía entre dos miradas del reloj (30 s), o al que mataban desde fuera, no volvía nunca. Ahora lo dice la vigilancia de libvirt, cada segundo (`visto_parar`).
+- Al revés: un servidor parado por un horario y forzado por no responder contaba como caída, y se volvía a iniciar.
+- Al repartir una clase o una práctica con «Iniciar al terminar», los escritorios se quedaban parados y sin aviso. Lo mismo al restaurar una clase entera con escritorios en marcha.
+- Mientras un escritorio esperaba a guardarse para una entrega, «Iniciar» decía que sí. Ahora dice que se está guardando.
+- Lo que sobra se borraba a razón de una capa por minuto. Ahora, en cuanto queda libre.
+
+**Cómo se repite:** `VDI_PRUEBA_PORTAL` con el programa de depuración ([lanzador](../pruebas/portal.sh)). El almacén `vdi` y su carpeta están fijos en el código: en un servidor con otro Pupitre en marcha hay que cambiarlos en una copia.
+
+**Sin probar con KVM real:** `real_motor.py`, `real_reinicio.py` y `real_carga.py`, que no pasan por el portal; el resto de `docs/paso-a-rust.md`; Windows; y la actualización con una copia de una base real. Restaurar una clase entera está arreglado, pero no probado.
+
+Siguiente: que Thiago repase su parte, decidir lo de las copias incompletas, y CI.
 
 ### Rama `g/portatil-union`: batería entera en el PC
 
