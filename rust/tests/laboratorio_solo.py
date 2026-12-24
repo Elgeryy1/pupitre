@@ -167,9 +167,10 @@ async def principal():
                 await pide("asistente", "POST", f"practicas/{i}/revisada", {}, 403)
                 for quien in ("todo", "docente"):
                     assert "borrador" in (await pide(quien, "POST", f"practicas/{i}/repartir", {}, 409))["error"]
-                    assert "Borradores" in (await pide(quien, "POST", f"practicas/{i}/revisada", {}, 409))["error"]
                     await pide(quien, "POST", f"practicas/{i}/duplicar", {}, 409)
                 assert "No hay una validación" in (await pide("docente", "POST", f"laboratorio/{i}/aprobar", estado=409))["error"]
+                await pide("todo", "POST", f"practicas/{i}/revisada", {}, 403)
+                assert "Borradores" in (await pide("docente", "POST", f"practicas/{i}/revisada", {}, 409))["error"]
                 # Editarlo desde el portal, sin órdenes que mirar, tampoco lo suelta
                 await pide("docente", "POST", "practicas/" + i, {"titulo": "Arregla la red", "enunciado": "No coge IP.", "plantilla": "", "criterios": [{"texto": "Hay algo", "puntos": 1, "comprobacion": {"tipo": "puerto", "puerto": 80, "protocolo": "tcp"}}]}, 200)
                 assert (await pide("docente", "GET", "practicas/" + i))["revisar"]
