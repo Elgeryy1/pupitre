@@ -659,6 +659,7 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "laboratorio",
             ],
             true,
         )?;

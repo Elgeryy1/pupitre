@@ -140,6 +140,7 @@ fn opciones(d: &Value) -> Res<(bool, bool, i64)> {
 // Enlazar una práctica en el aula virtual (`moodle/contenido.rs`) repite estas comprobaciones y este INSERT.
 pub(super) fn repartir(c: &mut Contexto<'_>) -> Res<Cambio> {
     let (x, criterios) = la_practica(c, c.camino[1])?;
+    laboratorio::repartible(c, t(&x, "id"))?;
     if criterios.is_empty() {
         return conflicto("Añade antes algún criterio.".into());
     }
@@ -349,6 +350,7 @@ pub(super) fn cambiar_opciones(c: &mut Contexto<'_>) -> Res<Cambio> {
 pub(super) fn actualizar(c: &mut Contexto<'_>) -> Res<Cambio> {
     let r = el_reparto(c, c.camino[1], true)?;
     let (y, criterios) = la_practica(c, t(&r.x, "practica"))?;
+    laboratorio::repartible(c, t(&y, "id"))?;
     sin_revisar(&y)?;
     if criterios.is_empty() {
         return conflicto("La práctica se ha quedado sin criterios.".into());
