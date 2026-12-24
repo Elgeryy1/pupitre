@@ -6,7 +6,7 @@ import json
 import sqlite3
 
 import aiohttp
-from practicas_solo import ROLES, hechos
+from practicas_solo import ROLES, base as base_de_clase, hechos
 from aula_solo import sesiones_de
 from solo_base import portales, rust
 
@@ -19,6 +19,8 @@ async def principal(cliente):
     extra = {}
 
     def antes(a):
+        base_de_clase(a)
+        a.crear_persona("vecino", "Vecino", "", "docente", categoria="otra", cifrada="externa$$")
         hechos(a)
         sesiones_de(a, extra)
         extra["vecino"] = a.abrir_sesion(11)
