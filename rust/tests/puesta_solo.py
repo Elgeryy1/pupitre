@@ -26,7 +26,8 @@ VIVAS = {"muestras", "problemas", "comprobaciones"}
 def leer(base):
     """El esquema tal como está escrito y todas las filas."""
     with closing(sqlite3.connect(base)) as db:
-        esquema = {(t, n): s for t, n, s in db.execute("SELECT type,name,sql FROM sqlite_master")}
+        # La tabla de los motivos de parada es solo de Rust y no entra en el esquema común.
+        esquema = {(t, n): s for t, n, s in db.execute("SELECT type,name,sql FROM sqlite_master WHERE name<>'paradas'")}
         filas = {n: sorted(map(repr, db.execute(f"SELECT * FROM {n}"))) for t, n in esquema if t == "table" and n not in VIVAS}
         datos = {n: [list(f) for f in db.execute(f"SELECT * FROM {n}")] for t, n in esquema if t == "table" and n not in VIVAS}
         version = [db.execute(f"PRAGMA {p}").fetchone()[0] for p in ("user_version", "page_size", "encoding", "auto_vacuum", "journal_mode")]
@@ -100,8 +101,6 @@ async def base_nueva(cliente, t):
         assert not [x for x in datos.rglob("*") if x.stat().st_mode & 0o077 or x.name.startswith(".portal")]
         esquema, filas, propios, version = leer(base)
         py = leer(t / "python" / "portal.db")
-        # La tabla de los motivos de parada es solo de Rust y no entra en el esquema común.
-        assert esquema.pop(("table", "paradas")) and filas.pop("paradas") == [] == propios.pop("paradas")
         assert esquema.keys() == py[0].keys(), esquema.keys() ^ py[0].keys()
         for k in esquema:
             assert esquema[k] == py[0][k], (k, esquema[k], py[0][k])

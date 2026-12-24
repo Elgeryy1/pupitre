@@ -41,7 +41,7 @@ def montar(datos):
 
 def forma(ruta):
     with closing(sqlite3.connect(ruta)) as db:
-        objetos = db.execute("SELECT type,name,CASE type WHEN 'table' THEN '' ELSE sql END FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY 1,2").fetchall()
+        objetos = db.execute("SELECT type,name,CASE type WHEN 'table' THEN '' ELSE sql END FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name<>'paradas' ORDER BY 1,2").fetchall()
         columnas = {n: sorted(f[1:] for f in db.execute(f"PRAGMA table_info({n})")) for t, n, _ in objetos if t == "table"}
         # Todas las tablas y por nombre de columna: el orden puede no ser el mismo.
         filas = {t: db.execute(f"SELECT {','.join(sorted(f[0] for f in columnas[t]))} FROM {t}").fetchall() for t in columnas}

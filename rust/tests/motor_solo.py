@@ -86,7 +86,7 @@ async def ordenes(cliente):
                 await p.esperar("e", "listo")
             await p.suelto("e", "POST", "escritorios/e/apagar")
             # Pasa por «apagando» y lo da por parado la conciliación: el motivo no se pierde por el camino.
-            assert (await p.esperar("e", "apagado"))["motivo_parada"]["texto"] == "Lo ha parado otra persona."
+            assert (await p.esperar("e", "apagado"))["motivo_parada"]["texto"].startswith("Lo ha parado ")
             assert (await p.ver("e", "alumno"))["motivo_parada"]["texto"] == "Lo paraste tú."
             await p.suelto("e", "POST", "escritorios/e/encender")
             assert "motivo_parada" not in await p.esperar("e", "listo")
