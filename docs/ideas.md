@@ -117,7 +117,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ **Empresa de guardia:** incidencias, un jefe con prisa y servicios que vigilar
 - ⬜ **El relevo:** heredas la máquina de un compañero y su documentación. Con alumnos, permiso del centro
 - ⬜ **Retos y duelo en red cerrada:** atacar y defender sin salir del aula. En clase, permiso del centro
-- ⬜ **¿Qué ha cambiado?** Archivos y programas distintos de la plantilla
+- ⬜ **¿Qué ha cambiado?** Archivos y programas distintos de la plantilla (hecho en la rama `g/que-ha-cambiado`, sin unir; solo Linux)
 - ⬜ **Conductor y copiloto:** dos personas en un escritorio, por turnos
 - ⬜ **Tinta encima:** dibujar sobre la pantalla que se enseña
 - ⬜ **Nube de clase:** pedir máquinas con código

@@ -253,5 +253,8 @@
   {"metodo": "PUT", "ruta": "/api/windows/controladores", "rol": "admin", "que": "Sube el instalador de controladores (virtio-win-guest-tools.exe), si el servidor no tiene internet", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/windows/{id}", "rol": "alumno", "que": "En qué punto está la preparación de un Windows, para quien puede cambiarlo", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/windows/{id}/cd", "rol": "alumno", "que": "Conecta el CD de preparación a un Windows parado", "permiso": "todo"},
-  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"}
+  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"},
+  {"metodo": "POST", "ruta": "/api/escritorios/{id}/cambios", "rol": "alumno", "que": "Qué ha cambiado en un escritorio en marcha respecto a su plantilla. Mientras contesta «mirando», se vuelve a pedir; con otra, se mira de nuevo", "permiso": "todo", "campos": {"otra": ""}, "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/escritorios/{id}/cambios/archivo", "rol": "alumno", "que": "Las líneas que han cambiado en uno de los archivos de configuración que han salido", "permiso": "todo", "campos": {"ruta": ""}, "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/escritorios/{id}/cambios/foto", "rol": "docente", "que": "Guarda un escritorio tuyo recién creado como referencia de su plantilla", "permiso": "todo", "solo_rust": true}
 ]
