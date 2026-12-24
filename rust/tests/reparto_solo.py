@@ -25,7 +25,9 @@ from aula_solo import DIA, TAREA, examen, gente, sesiones_de
 from solo_base import Falso, arrancar, portales, rust
 from vdi import archivos, tareas, windows
 
-PRISA=20                                # cuánto se acortan los plazos en el grupo «prisa»
+# Cuánto se acortan los plazos en el grupo «prisa». El agente de mentira ejecuta los guiones de verdad mientras el portal espera:
+# con 20, la orden tenía 0,75 s y la copia entera 6 s, y con el equipo cargado un escritorio sano salía como mudo o lento.
+PRISA=5
 RAPIDO=len(sys.argv)>2 and sys.argv[2]=="prisa"
 FACTOR=PRISA if RAPIDO else 1
 CALLA,CORTA=object(),object()
@@ -503,7 +505,7 @@ async def alumnado(cliente):
     def antes(a):
         examen(a,True)
         tarea(a,"t",archivos=dato)
-        tarea(a,"plazo",limite=time.time()+7,archivos=dato)
+        tarea(a,"plazo",archivos=dato)
         tarea(a,"huerfana",autor=None,archivos=dato)
         for t in ("t","plazo","huerfana"):
             for e in ("x","w"):
@@ -522,6 +524,8 @@ async def alumnado(cliente):
             (x.escritorio/"T t/Entregar/hecho.txt").write_text("v2")
         await p.pide("examinada","POST","tareas/t/entregar",dict(escritorio="x"),202)
         await p.hasta("t")
+        # El plazo se pone ahora: puesto de antemano, con el equipo cargado vencía antes de que hubiera nada que recoger.
+        await p.pide("docente","POST","tareas/plazo/editar",dict(limite=time.time()+2))
         for x in await p.hasta("plazo",lambda x: x["entrega"]=="hecho"):
             assert {(y["entrega_por"],y["como"]) for y in x.values()}=={("limite","al_acabar")},x
 
@@ -769,7 +773,9 @@ ENTREGA={
 
 async def hostiles(cliente):
     """Cada escritorio falla a su manera. Los dos portales acaban diciendo lo mismo y ninguno deja restos."""
-    maquinas={**{"r"+k:v[0] for k,v in REPARTO.items()},**{"c"+k:v[0] for k,v in ENTREGA.items()},"lento":dict(espera=.15),"vueltas":dict(trampa=en("guest-file-read",CORTA,2))}
+    # Un escritorio que no acaba nunca gasta sus seis intentos enteros: 6×60/PRISA y las pausas, unos 90 s.
+    ESPERA=200
+    maquinas={**{"r"+k:v[0] for k,v in REPARTO.items()},**{"c"+k:v[0] for k,v in ENTREGA.items()},"lento":dict(espera=.6),"vueltas":dict(trampa=en("guest-file-read",CORTA,2))}
     def antes(a):
         tarea(a,"r",archivos=[("a",b"a"*70000),("b/c",b"c"),("d",b"")])
         tarea(a,"c",archivos=[("a",b"a")])
@@ -789,22 +795,22 @@ async def hostiles(cliente):
             dejar(x,"T v",a="a",b="b")
     async with par(cliente,antes,maquinas,montar,menos=raros) as p:
         for t,casos,que in (("r",REPARTO,"reparto"),("k",REPARTO,"reparto"),("c",ENTREGA,"entrega")):
-            for i,x in enumerate(await p.hasta(t,segundos=50)):
+            for i,x in enumerate(await p.hasta(t,segundos=ESPERA)):
                 for u,y in x.items():
                     k=u[1:]
                     aviso=casos[k][1]
                     assert y[que+"_aviso"]==aviso,(i,k,y[que],y[que+"_aviso"],aviso)
                     assert (y[que]=="error")==(aviso not in ("","La carpeta «Entregar» está vacía.") and "fuera" not in aviso),(i,k,y)
-        for x in await p.hasta("l"):
+        for x in await p.hasta("l",segundos=ESPERA):
             assert x["lento"]["reparto_aviso"]=="El escritorio responde demasiado despacio.",x
-        for x in await p.hasta("v"):
+        for x in await p.hasta("v",segundos=ESPERA):
             assert (x["vueltas"]["entrega"],x["vueltas"]["n"])==("hecho",2),x
         # Volver a intentarlo empieza de cero
         for u in ("rcalla","rcallaescribe"):
             for x in p.maquinas[u]:
                 x.mudo,x.trampa=False,None
         await p.pide("docente","POST","tareas/k/reintentar")
-        await p.hasta("k",lambda x: x["reparto"]=="hecho")
+        await p.hasta("k",lambda x: x["reparto"]=="hecho",segundos=ESPERA)
 
 
 NORMALES=(completo,alumnado,muchos,cambios,caida,eterno)

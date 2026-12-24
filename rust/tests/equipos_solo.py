@@ -5,6 +5,7 @@ from contextlib import closing
 import importlib
 import io
 import json
+import mmap
 import random
 import re
 import os
@@ -48,6 +49,10 @@ class Almacen(doble.Almacen):
     def __init__(self,m,firmware):
         super().__init__(m)
         self.firmware=firmware
+    def crudo(self,n,tam,lectura=False):
+        # Sin ocupar lo que no se escribe: «cupo» apalabra varios discos de 1 GiB, y cada proceso llegaba a 4,5 GB de memoria.
+        self.v[n]=mmap.mmap(-1,tam,mmap.MAP_PRIVATE) if tam else bytearray()
+        self.m.discos.add(n)
 
 
 def inicio(a):

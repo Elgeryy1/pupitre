@@ -204,11 +204,12 @@ def definicion(de_rust, de_python):
     fila = ("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado) "
             "SELECT 'x','Aula <1> & Ñ',id,?,?,'vdi-x-g1.qcow2',2048,2,'internet','apagado',0 FROM personas", (FABRICA, UUID))
     cambiar(de_rust, fila)
-    r = subprocess.run([sys.argv[1], "motor", "maquinas", str(de_rust)], text=True, capture_output=True, check=True, timeout=30,
+    # Los dos con las cuentas de mentira: el dueño del disco no llega a la definición, y el equipo puede no tener «libvirt-qemu».
+    from almacen_libvirt import CUENTAS, abrir_prueba, motor
+    r = subprocess.run([sys.argv[1], "motor", "maquinas", str(de_rust), *map(str, CUENTAS)], text=True, capture_output=True, check=True, timeout=30,
                        input="".join(json.dumps(o) + "\n" for o in (["importar", web.BASE, 20], ["disco_desde", web.BASE, "vdi-x-g1.qcow2", 0], ["definir", UUID])))
     salida = [json.loads(l) for l in r.stdout.splitlines()]
     assert all("bien" in x for x in salida), salida
-    from almacen_libvirt import abrir_prueba, motor
     m = motor.Motor("vdi")
     m._conectar = abrir_prueba
     with patch.object(motor, "POZO", "default-pool"), tempfile.TemporaryDirectory() as t:
