@@ -5,12 +5,12 @@ use std::collections::BTreeMap;
 
 /// La fila, sus criterios y su despliegue, si sigue existiendo.
 pub(super) struct Reparto {
-    x: Value,
-    criterios: Vec<Value>,
+    pub(super) x: Value,
+    pub(super) criterios: Vec<Value>,
     d: Option<Value>,
 }
 impl Reparto {
-    fn id(&self) -> &str {
+    pub(super) fn id(&self) -> &str {
         t(&self.x, "id")
     }
     fn titulo(&self) -> &str {
@@ -60,7 +60,7 @@ fn destinos(bd: &Connection, x: &Value) -> Result<Vec<Value>, Error> {
 }
 
 /// Todo el mundo: con escritorio, sin él todavía, o con resultados de uno que ya no está.
-fn personas(bd: &Connection, x: &Value) -> Result<Vec<Value>, Error> {
+pub(super) fn personas(bd: &Connection, x: &Value) -> Result<Vec<Value>, Error> {
     let nadie = |id: &Value, nombre: &Value, f: &Value| {
         json!({"persona":id,"nombre":nombre,"usuario":f["usuario"],"grupo":f["grupo"],"estado":"","aviso":"","cuando":null,"resultados":null,
             "nota":null,"comentario":"","aprobada":null,"publicado":null,"propia":null,"intentos":0,"escritorio":null})
@@ -374,6 +374,8 @@ pub(super) fn actualizar(c: &mut Contexto<'_>) -> Res<Cambio> {
         "UPDATE practica_alumnos SET estado='', aviso='', cuando=NULL, resultados=NULL, propia=NULL, aprobada=NULL WHERE reparto=?",
         [r.id()],
     )?;
+    // Los criterios pueden ser otros: se vuelve a contar desde la próxima comprobación.
+    c.bd.execute("DELETE FROM practica_avances WHERE reparto=?", [r.id()])?;
     bien(format!(
         "Actualiza la práctica repartida «{}»",
         t(&y, "titulo")

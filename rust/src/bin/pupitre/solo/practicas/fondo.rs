@@ -378,6 +378,7 @@ fn terminar(
                     if l.iter().all(|r| r["pasa"].is_null()) {
                         res["aviso"] = json!("Tu escritorio no ha respondido. Inténtalo de nuevo.");
                     }
+                    atascados::apuntar(bd, k, &l, c.ahora)?;
                     for r in l {
                         res["pasa"][t(&r, "id")] = r["pasa"].clone();
                     }
@@ -408,6 +409,7 @@ fn terminar(
             match hecho {
                 Err(m) => poner(bd, k, "error", &m)?,
                 Ok(l) => {
+                    atascados::apuntar(bd, k, &l, c.ahora)?;
                     let sql =
                         "SELECT resultados FROM practica_alumnos WHERE reparto=? AND persona=?";
                     let igual = match uno(bd, sql, params![k.0, k.1])? {

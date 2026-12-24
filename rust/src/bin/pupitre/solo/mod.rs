@@ -654,6 +654,7 @@ impl PortalSolo {
                 "mudanzas",
                 "practica_alumnos",
                 "practica_propuestas",
+                "practica_avances",
                 "maquinas_entregadas",
                 "lti_entregas",
                 "muestras",

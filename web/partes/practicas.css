@@ -21,3 +21,6 @@ dialog .bloques{list-style:none;margin:1rem 0;padding:0;display:grid;gap:.6rem}d
 @media(min-width:900px){body.con-practica #pantalla{margin-right:400px}body.con-practica .panel-pp{right:calc(400px + .7rem)}}
 body.completa .practica-pp{top:0}
 @media(max-width:640px){.tabla.lista-pp td:first-child{min-width:12rem}.criterio .cabe{grid-template-columns:minmax(0,1fr)}.clase-pp .persona{min-width:7rem}}
+/* Atascados en este paso */
+.atascados-pp h2{margin:1.2rem 0 .6rem}.atascados-pp ul{list-style:none;margin:0;padding:0;display:grid;gap:.7rem;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr))}
+.atascados-pp li{display:grid;gap:.4rem;align-content:start;margin:0}.atascados-pp li p{margin:0;overflow-wrap:anywhere}.atascados-pp .quien{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}.atascados-pp .lleva b{font-size:1.5rem}.atascados-pp li>.boton{justify-self:start}

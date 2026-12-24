@@ -222,6 +222,7 @@
   {"metodo": "GET", "ruta": "/api/repartos/mios", "rol": "alumno", "que": "Tus prácticas: enunciado, criterios que tu docente deja ver, tus comprobaciones y tu nota si está publicada", "permiso": "todo"},
   {"metodo": "DELETE", "ruta": "/api/repartos/{id}", "rol": "docente", "que": "Quita una práctica repartida con sus resultados y notas. Los escritorios se quedan", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/repartos/{id}", "rol": "docente", "que": "La tabla de la clase: cada persona, sus criterios, la nota propuesta y la aprobada", "permiso": "todo"},
+  {"metodo": "GET", "ruta": "/api/repartos/{id}/atascados", "rol": "docente", "que": "A quién conviene acercarse durante una práctica: cuánto lleva cada persona en el mismo criterio según las comprobaciones", "permiso": "todo", "solo_rust": true},
   {"metodo": "POST", "ruta": "/api/repartos/{id}/actualizar", "rol": "docente", "que": "Lleva al reparto el enunciado y los criterios que tiene ahora la práctica. Hay que volver a corregir", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/repartos/{id}/comprobar", "rol": "alumno", "que": "Comprueba tu propio escritorio con los criterios que puedes ver", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/repartos/{id}/corregir", "rol": "docente", "que": "Corrige a toda la clase, o solo a personas [números]. encender: inicia los parados por turnos y los vuelve a parar", "permiso": "todo"},
