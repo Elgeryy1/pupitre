@@ -234,7 +234,11 @@ impl Toma {
                     propia,
                     suplente,
                     enlace,
-                    visor: if enlace { "enlace" } else { "navegador" },
+                    visor: match &self.visor {
+                        Some((visor, _)) => visor,
+                        None if enlace => "enlace",
+                        None => "navegador",
+                    },
                     deja: watch::channel(deja(c, id, e.dueno, suplente)?).0,
                     raton: AtomicU32::new(0),
                     control: self.visor.as_ref().map(|v| v.1.clone()),

@@ -302,6 +302,12 @@ impl Sin {
     pub fn tiene(&self, que: &str) -> bool {
         self.por(que).is_none()
     }
+    /// Si las sesiones abiertas con un programa tienen que volver a entrar: llevan juntas todas estas cosas.
+    pub fn sin_programas(&self) -> bool {
+        !["programa", "sonido", "usb", "portapapeles"]
+            .iter()
+            .all(|q| self.tiene(q))
+    }
 }
 pub(super) fn sin(bd: &Connection, id: &str) -> Result<Sin, Error> {
     Ok(Sin(dentro(bd, id)?))
