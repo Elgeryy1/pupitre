@@ -659,6 +659,10 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "nodos",
+                "nodo_escritorios",
+                "nodo_plantillas",
+                "nodo_borrar",
             ],
             true,
         )?;
