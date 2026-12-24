@@ -84,7 +84,7 @@ export async function api(ruta, metodo = "GET", cuerpo) {
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
     if ((r.status === 401 || d.pendiente) && yo) { yo = null; alCaducar(); }
-    throw new Error(d.error || "No se ha podido completar.");
+    throw Object.assign(new Error(d.error || "No se ha podido completar."), { estado: r.status });
   }
   if (d.marca) sesion.poner(d.marca);
   return d;

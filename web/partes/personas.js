@@ -1,6 +1,7 @@
 // Personas, grupos, categorías, cuotas, actividad y horas de uso.
 import { ROL, ROLES, alMenos, api, avisar, boton, campo, cinta, confirmar, credenciales, csv, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, h, iniciales, intentar, junta, llano, menuDe, pedir, pintar, yo } from "../nucleo.js";
 import { icono } from "../dibujos.js";
+import * as Uso from "./uso.js";
 import * as App from "../app.js";       // circular a propósito: solo se usa al pulsar
 
 const NS = "http://www.w3.org/2000/svg";
@@ -18,7 +19,7 @@ function traer(ruta) {
   if (!c.va && (c.viejo || !("d" in c || c.error))) {
     c.va = true; c.viejo = false;
     api(ruta).then((d) => { const igual = JSON.stringify(d) === JSON.stringify(c.d); c.d = d; c.error = null; c.va = false; if (!igual) pintar(true); })
-      .catch((e) => { const igual = c.error === e.message; c.error = e.message; c.va = false; if (!igual) pintar(true); });
+      .catch((e) => { const igual = c.error === e.message; c.error = e.message; c.estado = e.estado; c.va = false; if (!igual) pintar(true); });
   }
   return c.d;
 }
@@ -369,16 +370,28 @@ function grafica(dias) {
   const caja = h("div", { class: "caja grafica-caja" }, h("h3", {}, `Horas de uso por ${l.length < dias.length ? "semana" : "día"}`), h("div", { class: "lamina" }, g, dato), h("details", { "data-k": "verdias" }, h("summary", { class: "enlace" }, "Ver los datos"), cuadro(["Fecha", "Tiempo"], l.map((b) => [nombre(b), b.x ? dura(b.x) : "–"]))));
   return caja;
 }
-function verUso() {
+// El portal de Python no reparte por periodos: allí se ve como siempre.
+function verUsoPorDias() {
   const q = consulta(uso), ruta = "uso?" + q, r = traer(ruta), max = r?.filas[0]?.segundos || 1;
-  const grupos = [...new Map(datos.personas.filter((p) => p.grupo).map((p) => [p.categoria + "/" + p.grupo, p])).entries()].sort((a, b) => a[0].localeCompare(b[0], "es", { numeric: true })), dato = (t, v) => h("div", { class: "caja cifra" }, h("span", { class: "tenue" }, t), h("strong", {}, v));
-  const POR = { persona: ["Personas", "Persona"], grupo: ["Grupos", "Grupo"], escritorio: ["Escritorios", "Escritorio"] };
-  return [h("div", { class: "util" }, periodo(uso, "up"), grupos.length > 0 && elige("ug", "Grupo", uso.grupo, [["", "Todos los grupos"], ...grupos.map(([k, p]) => [k, varias() ? `${p.grupo} (${nombreCategoria(p.categoria)})` : p.grupo])], (v) => { uso.grupo = v; }),
-    elige("ur", "Reparto", uso.por, Object.entries(POR).map(([k, [t]]) => [k, "Por " + t.toLowerCase()]), (v) => { uso.por = v; }), h("span", { class: "hueco" }), boton("descarga", "Exportar", "suave", () => bajar("uso?csv=1&" + q))),
+  const grupos = gruposDeUso(), dato = (t, v) => h("div", { class: "caja cifra" }, h("span", { class: "tenue" }, t), h("strong", {}, v));
+  return [h("div", { class: "util" }, periodo(uso, "up"), filtrosDeUso(grupos), h("span", { class: "hueco" }), boton("descarga", "Exportar", "suave", () => bajar("uso?csv=1&" + q))),
   r ? r.arranques ? [h("div", { class: "cifras" }, dato("Horas de uso", horas(r.segundos)), dato("Personas", r.personas.toLocaleString("es-ES")), dato("Máximo a la vez", cuantos(r.pico, "escritorio", "escritorios")), dato("Veces iniciados", r.arranques.toLocaleString("es-ES"))), grafica(r.dias),
     cuadro([POR[uso.por][1], "Tiempo", "", "Veces", "Último uso"], r.filas.map((x) => [[h("strong", {}, x.nombre || "Sin grupo"), uso.por !== "grupo" ? h("div", { class: "tenue" }, x.detalle) : varias() && h("div", { class: "tenue" }, nombreCategoria(x.detalle))], h("td", { class: "numero" }, dura(x.segundos)), h("td", { class: "proporcion" }, s("svg", { viewBox: "0 0 100 8", preserveAspectRatio: "none", "aria-hidden": "true" }, s("rect", { width: Math.max(0.5, 100 * x.segundos / max), height: 8, class: "barra-uso" }))), x.veces.toLocaleString("es-ES"), h("td", { class: "tenue" }, cuando(x.ultimo))])),
     h("div", { class: "pie-lista tenue" }, h("span", {}, icono("reloj"), `Cuenta el tiempo con el escritorio encendido. Se borra solo a los ${r.conservar.uso} días.`))]
     : h("div", { class: "caja vacio" }, h("h2", {}, "Aún no hay horas de uso"), h("p", { class: "tenue" }, "Aparecerán cuando se enciendan escritorios en estas fechas.")) : espera(ruta)];
+}
+const POR = { persona: ["Personas", "Persona"], grupo: ["Grupos", "Grupo"], escritorio: ["Escritorios", "Escritorio"] };
+const gruposDeUso = () => [...new Map(datos.personas.filter((p) => p.grupo).map((p) => [p.categoria + "/" + p.grupo, p])).entries()].sort((a, b) => a[0].localeCompare(b[0], "es", { numeric: true }));
+const filtrosDeUso = (grupos) => [grupos.length > 0 && elige("ug", "Grupo", uso.grupo, [["", "Todos los grupos"], ...grupos.map(([k, p]) => [k, varias() ? `${p.grupo} (${nombreCategoria(p.categoria)})` : p.grupo])], (v) => { uso.grupo = v; }),
+  elige("ur", "Reparto", uso.por, Object.entries(POR).map(([k, [t]]) => [k, "Por " + t.toLowerCase()]), (v) => { uso.por = v; })];
+function verUso() {
+  const ruta = Uso.ruta(uso.grupo), r = traer(ruta);
+  if (guardado.get(ruta)?.estado === 404) return verUsoPorDias();
+  const q = r && Uso.rango(r);
+  if (q) { q.set("por", uso.por); if (uso.grupo) q.set("grupo", uso.grupo); }
+  const filas = q && traer("uso?" + q);
+  return [h("div", { class: "util" }, Uso.controles(r), filtrosDeUso(gruposDeUso()), h("span", { class: "hueco" }), q && boton("descarga", "Exportar", "suave", () => bajar("uso?csv=1&" + q))),
+    r ? Uso.vista(r, filas, { por: uso.por, varias, nombreCategoria, dura, horas }) : espera(ruta)];
 }
 async function conservacion() {
   let r; try { r = (await api("registro")).conservar; } catch (e) { return avisar(e.message, true); }

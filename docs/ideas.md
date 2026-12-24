@@ -88,7 +88,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 **Reservas, uso y avisos**
 - ⬜ Cambiar una reserva, reservar para un despliegue y avisar por correo si se anula
 - ⬜ Avisar a quien afecta quitar un recurso
-- ⬜ Uso por periodos y gráficas de meses
+- ⬜ Uso por periodos y gráficas de meses (hecho en `g/uso-periodos`, sin unir)
 - ⬜ Lista de trabajos con progreso, cancelar y reintentar
 - ⬜ Avisos que salen solos: «tu papelera se vacía mañana», «cuota casi llena»
 - ⬜ Aviso cuando se crea una cuenta de administración
