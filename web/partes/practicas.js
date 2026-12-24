@@ -3,8 +3,10 @@ import { icono } from "../dibujos.js";
 import { bloque, campos, destinatarios, envio, equipo, leer } from "./despliegues.js";
 import { cuantos } from "./tarea.js";
 import { num, practicaAlumno, puntos, senal } from "./practica.js";
+import { editarGuia } from "./guia-editor.js";
+import { guiaRepartida } from "./guia-pasos.js";
 
-let lista = null, mias = null, detalle = null, tipos = null, espera;
+let lista = null, mias = null, detalle = null, tipos = null, guias = [], espera;
 const ruta = () => location.hash.slice(1).split("/"), aqui = () => ruta()[0] === "practicas", idActual = () => aqui() ? ruta()[1] : null;
 const nuevoId = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => (b % 36).toString(36)).join("");
 const ojoSalida = "Lo que ha contestado su escritorio";
@@ -12,13 +14,13 @@ const ojoSalida = "Lo que ha contestado su escritorio";
 async function cargar() {
   clearTimeout(espera);
   if (!yo || !aqui()) return;
-  const id = idActual(), antes = JSON.stringify([lista, mias, detalle]);
+  const id = idActual(), antes = JSON.stringify([lista, mias, detalle, guias]);
   try {
     if (!alMenos("docente")) mias = await api("repartos/mios");
     else if (id) { const d = await api("repartos/" + encodeURIComponent(id)); if (idActual() !== id) return; detalle = d; }
-    else [lista, mias] = [await api("practicas"), (await api("repartos/mios")).filter((x) => x.escritorio)];
+    else [lista, mias, guias] = [await api("practicas"), (await api("repartos/mios")).filter((x) => x.escritorio), await api("guias").then((d) => d.guias, () => [])];      // como otra persona no se ven
   } catch (e) { if (id && idActual() === id && detalle?.id !== id) detalle = { id, error: e.message }; }
-  if (JSON.stringify([lista, mias, detalle]) !== antes) pintar(true);
+  if (JSON.stringify([lista, mias, detalle, guias]) !== antes) pintar(true);
   if (mias?.some((x) => x.comprobando) || detalle?.personas?.some((x) => EN_MARCHA[x.estado])) espera = setTimeout(cargar, 1200);
 }
 ganchos.datos.push(cargar);
@@ -203,12 +205,12 @@ function verReparto() {
   const marcha = t.personas.filter((x) => EN_MARCHA[x.estado]).length, listas = t.personas.filter((x) => x.sin_publicar).map((x) => x.persona);
   const opciones = () => pedir("Qué ve el alumnado", null, opcionesDe(t), "Guardar", async (d) => { await orden("opciones", { ...d, por_minuto: +d.por_minuto }); cargar(); });
   return [cinta(t.titulo, t.para ? `Repartida en «${t.para}»` : "Sus escritorios ya no existen"),
-    h("div", { class: "util" }, vuelve, h("span", { class: "hueco" }), t.despliegue && (marcha ? h("button", { class: "suave", "data-k": "corr", onclick: () => hacer(() => orden("parar"), "No se corrige a nadie más.") }, `Parar (${marcha} en marcha)`) : boton("practicas", "Corregir a toda la clase", null, () => corregir(), { "data-k": "corr" })),
+    h("div", { class: "util" }, vuelve, h("span", { class: "hueco" }), t.despliegue && (marcha ? h("button", { class: "suave", "data-k": "corr", onclick: () => hacer(() => orden("parar"), "No se corrige a nadie más.") }, `Parar (${marcha} en marcha)`) : t.criterios.length > 0 && boton("practicas", "Corregir a toda la clase", null, () => corregir(), { "data-k": "corr" })),
       listas.length > 0 && h("button", { class: "suave", onclick: () => publicar(listas) }, `Publicar las aprobadas (${listas.length})`), h("a", { class: "boton suave", href: `/api/repartos/${t.id}/notas.csv`, download: "" }, icono("bajar"), "Notas en CSV"),
       menuDe("pr" + t.id, [["Qué ve el alumnado", opciones], t.despliegue && ["Ver los escritorios", () => { location.hash = "despliegues/" + t.despliegue; }], ["Cómo se corrige", guia],
         ["Eliminar la práctica repartida", () => confirmar(`Eliminar «${t.titulo}»`, "Se borran sus resultados y sus notas, también las publicadas. Los escritorios se quedan.", "Eliminar", async () => { if (await intentar(() => api("repartos/" + t.id, "DELETE"), "Eliminada.")) location.hash = "practicas"; }), true]])),
-    ojoGuia(), t.atrasada && t.despliegue && h("div", { class: "nota franjas" }, h("span", { class: "hueco" }, "Has cambiado la práctica después de repartirla. Aquí sigue como estaba."), h("button", { class: "suave", onclick: () => confirmar("Actualizar la práctica repartida", "El alumnado verá el enunciado y los criterios nuevos. Se borra lo corregido y hay que volver a corregir; las notas publicadas siguen a la vista.", "Actualizar", () => hacer(() => orden("actualizar"), "Actualizada.")) }, "Actualizar")),
-    h("details", { class: "caja mas", "data-k": "enun" }, h("summary", {}, "Enunciado y criterios"), t.enunciado && h("p", { class: "escrito" }, t.enunciado), h("ul", { class: "criterios" }, t.criterios.map((c, i) => h("li", {}, h("span", { class: "senal-pp" }, i + 1), h("span", { class: "hueco" }, c.texto, c.oculto && h("span", { class: "tenue" }, " (oculto)")), h("span", { class: "tenue" }, puntos(c.puntos)))))),
+    t.criterios.length > 0 && ojoGuia(), t.atrasada && t.despliegue && h("div", { class: "nota franjas" }, h("span", { class: "hueco" }, "Has cambiado la práctica después de repartirla. Aquí sigue como estaba."), h("button", { class: "suave", onclick: () => confirmar("Actualizar la práctica repartida", "El alumnado verá el enunciado y los criterios nuevos. Se borra lo corregido y hay que volver a corregir; las notas publicadas siguen a la vista.", "Actualizar", () => hacer(() => orden("actualizar"), "Actualizada.")) }, "Actualizar")),
+    h("details", { class: "caja mas", "data-k": "enun" }, h("summary", {}, "Enunciado y criterios"), t.enunciado && h("p", { class: "escrito" }, t.enunciado), t.guia > 0 && guiaRepartida(t), h("ul", { class: "criterios" }, t.criterios.map((c, i) => h("li", {}, h("span", { class: "senal-pp" }, i + 1), h("span", { class: "hueco" }, c.texto, c.oculto && h("span", { class: "tenue" }, " (oculto)")), h("span", { class: "tenue" }, puntos(c.puntos)))))),
     h("div", { class: "tabla clase-pp" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", { class: "persona" }, "Persona"), t.criterios.map((c, i) => h("th", { class: "c", title: c.texto, "aria-label": c.texto }, i + 1)), ["Propuesta", "Aprobada", "Situación", ""].map((x) => h("th", {}, x)))),
       h("tbody", {}, t.personas.map((x) => h("tr", {}, h("td", { class: "persona" }, h("strong", {}, x.nombre), h("div", { class: "tenue" }, x.grupo)), t.criterios.map((c) => h("td", { class: "c" }, x.cuando ? senal(x.pasa[c.id]) : h("span", { class: "tenue" }, "–"))), h("td", { class: "num" }, num(x.propuesta), x.dudas > 0 && h("div", { class: "tenue" }, cuantos(x.dudas, "duda", "dudas"))), h("td", { class: "num" }, h("strong", {}, x.aprobada ? num(x.nota) : "–")),
         h("td", {}, h("span", { class: "chapa " + (EN_MARCHA[x.estado] ? "paso" : x.estado === "error" ? "error" : x.publicada && x.aprobada && !x.sin_publicar ? "listo" : "") }, EN_MARCHA[x.estado] || (x.estado === "error" ? "No se ha podido" : x.estado === "apagado" ? "Parado" : x.sin_publicar ? "Sin publicar" : x.publicada && x.aprobada ? "Publicada" : x.cuando ? "Por revisar" : x.escritorio ? "Sin corregir" : "Sin escritorio")),
@@ -217,24 +219,31 @@ function verReparto() {
 }
 
 const enlista = (...a) => { const t = cuadro(...a); t.classList.add("lista-pp"); return t; };
+const nPasos = (n) => cuantos(n, "paso", "pasos");
+// Los borradores de las guías grabadas desde la consola.
+const borradores = () => guias.length > 0 && [h("h2", { class: "titulo-pp" }, "Guías grabadas"), h("p", { class: "tenue" }, "Se graban desde la consola de tu escritorio, con «Grabar guía». Los borradores sin tocar en 30 días se eliminan solos."),
+  enlista(["Borrador", "Pasos", "Situación", ""], guias.map((g) => [h("div", {}, h("strong", {}, g.titulo), h("div", { class: "tenue" }, (g.autor === yo.id ? "" : `De ${g.autor_nombre}. `) + "Cambiada: " + cuando(g.cambiado))), g.pasos,
+    !g.publicada || !g.practica ? "Sin publicar" : g.cambiado > g.publicada ? "Con cambios sin publicar" : "Publicada en «" + g.practica_titulo + "»",
+    h("td", { class: "fin" }, h("button", { class: "suave", "data-k": "g" + g.id, "aria-label": "Revisar la guía " + g.titulo, onclick: () => editarGuia(g.id, cargar) }, "Revisar"))]))];
 function verDocente() {
   if (idActual()) return verReparto();
   const cabeza = cinta("Prácticas", "Se comprueban solas dentro de cada escritorio"), crear = boton("mas", "Nueva práctica", null, () => editar());
   if (!lista) return [cabeza, h("p", { class: "cargando" }, "Cargando…")];
   const { practicas: l, repartos: r } = lista;
   const suyas = mias?.length > 0 && [h("h2", { class: "titulo-pp" }, "Para ti"), h("div", { class: "rejilla practicas" }, mias.map((x) => practicaAlumno(x, comprobar)))];
-  if (!l.length && !r.length) return [cabeza, suyas, h("div", { class: "caja vacio" }, h("h2", {}, "Corrige a toda la clase de una vez"), h("p", { class: "tenue" }, "Escribe el enunciado y di qué hay que comprobar. Pupitre lo mira en cada escritorio y te propone una nota."), h("div", { class: "fila centro" }, crear, h("button", { class: "suave", onclick: () => editar(null, EJEMPLO) }, "Empezar con un ejemplo"), h("button", { class: "suave", onclick: importar }, "Importar")))];
+  if (!l.length && !r.length) return [cabeza, suyas, borradores(), h("div", { class: "caja vacio" }, h("h2", {}, "Corrige a toda la clase de una vez"), h("p", { class: "tenue" }, "Escribe el enunciado y di qué hay que comprobar. Pupitre lo mira en cada escritorio y te propone una nota."), h("div", { class: "fila centro" }, crear, h("button", { class: "suave", onclick: () => editar(null, EJEMPLO) }, "Empezar con un ejemplo"), h("button", { class: "suave", onclick: importar }, "Importar")))];
   return [cabeza, h("div", { class: "util" }, h("span", { class: "tenue" }, cuantos(l.length, "práctica", "prácticas")), h("span", { class: "hueco" }), h("button", { class: "suave", onclick: guia }, "Cómo se corrige"), boton("subir", "Importar", "suave", importar), crear), suyas,
     r.length > 0 && [h("h2", { class: "titulo-pp" }, "Repartidas"), enlista(["Práctica", "Corregidas", "Notas aprobadas", "Publicadas", ""], r.map((x) => [
       h("div", {}, h("a", { href: "#practicas/" + x.id }, h("strong", {}, x.titulo)), h("div", { class: "tenue" }, `${x.para || "Sin escritorios"} · ${cuando(x.creado)}`)), x.en_marcha ? h("span", { class: "chapa paso" }, "Corrigiendo") : `${x.corregidas} de ${x.personas}`,
       `${x.aprobadas} de ${x.personas}`, `${x.publicadas} de ${x.personas}`, h("td", { class: "fin" }, h("a", { class: "boton suave", href: "#practicas/" + x.id }, "Abrir"))]))],
-    l.length > 0 && [h("h2", { class: "titulo-pp" }, "Mis prácticas"), enlista(["Práctica", "Criterios", "Plantilla", ""], l.map((x) => [
+    borradores(), l.length > 0 && [h("h2", { class: "titulo-pp" }, "Mis prácticas"), enlista(["Práctica", "Criterios", "Plantilla", ""], l.map((x) => [
       h("div", {}, h("button", { class: "enlace", onclick: () => editar(x.id) }, x.titulo), h("div", { class: "tenue" }, x.autor === yo.id ? "Cambiada: " + cuando(x.cambiado) : `De ${x.autor_nombre || "nadie"}`),
         !!x.revisar && h("button", { class: "enlace apura", onclick: () => revisar(x.id) }, "Revisar sus órdenes"), x.propuestas > 0 && h("button", { class: "enlace apura", onclick: () => propuestas(x.id) }, cuantos(x.propuestas, "propuesta por ver", "propuestas por ver"))),
-      h("div", {}, x.n, h("div", { class: "tenue" }, puntos(x.maximo))), x.plantilla_nombre || h("span", { class: "tenue" }, "Sin elegir"),
-      h("td", { class: "fin" }, h("div", { class: "fila" }, h("button", { class: "suave", disabled: !x.n, onclick: () => probar(x.id) }, "Probar"), h("button", { disabled: !x.n, onclick: () => x.revisar ? revisar(x.id) : repartir(x) }, "Repartir"), menuDe("x" + x.id, [["Editar", () => editar(x.id)],
+      h("div", {}, x.n, h("div", { class: "tenue" }, puntos(x.maximo)), x.guia > 0 && h("div", { class: "tenue" }, "Guía de " + nPasos(x.guia))), x.plantilla_nombre || h("span", { class: "tenue" }, "Sin elegir"),
+      h("td", { class: "fin" }, h("div", { class: "fila" }, h("button", { class: "suave", disabled: !x.n, onclick: () => probar(x.id) }, "Probar"), h("button", { disabled: !x.n && !x.guia, onclick: () => x.revisar ? revisar(x.id) : repartir(x) }, "Repartir"), menuDe("x" + x.id, [["Editar", () => editar(x.id)],
         ["Duplicar", () => hacer(() => api(`practicas/${x.id}/duplicar`, "POST"), "Duplicada.")], ["Exportar para compartir", () => h("a", { href: `/api/practicas/${x.id}/exportar`, download: "" }).click()],
-        ["Eliminar", () => confirmar(`Eliminar «${x.titulo}»`, "Lo que ya está repartido se queda, con sus notas.", "Eliminar", () => hacer(() => api("practicas/" + x.id, "DELETE"), "Eliminada.")), true]])))]))]];
+        x.guia > 0 && ["Quitar la guía", () => confirmar(`Quitar la guía de «${x.titulo}»`, "Deja de verla también quien ya la tiene repartida. El borrador se queda.", "Quitar", () => hacer(() => api(`practicas/${x.id}/guia`, "DELETE"), "Guía quitada."))],
+        ["Eliminar", () => confirmar(`Eliminar «${x.titulo}»`, x.guia ? "Lo que ya está repartido se queda, con sus notas, pero sin la guía: se elimina con la práctica." : "Lo que ya está repartido se queda, con sus notas.", "Eliminar", () => hacer(() => api("practicas/" + x.id, "DELETE"), "Eliminada.")), true]])))]))]];
 }
 
 // ---- Alumnado

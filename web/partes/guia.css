@@ -1,0 +1,21 @@
+/* Guías grabadas */
+.guia-pasos,.guia-borrador{margin:.6rem 0;padding:0;list-style:none;display:grid;gap:.9rem;counter-reset:paso}
+.guia-pasos>li{counter-increment:paso;display:grid;gap:.35rem;min-width:0}.guia-pasos>li::before{content:"Paso " counter(paso);font-weight:700}
+.guia-pasos p{margin:0}.guia-pasos img,.guia-borrador img{display:block;max-width:100%;height:auto;border:1px solid var(--linea);border-radius:8px}
+.guia-foto,.guia-foto:hover{display:block;padding:0;border:0;background:none;width:fit-content;max-width:100%;cursor:zoom-in}
+.guia-ver summary{cursor:pointer;font-weight:600}
+.guia-grande{width:min(1600px,96vw);max-width:96vw}.guia-grande img{display:block;max-width:100%;height:auto;margin:auto}
+.guia-borrador>li{display:grid;gap:.5rem;min-width:0;margin:0}.guia-borrador textarea{width:100%}.guia-borrador img{max-height:45vh;width:auto}
+.guia-borrador .fila,.guia-editor>.fila{flex-wrap:wrap}.peligro-texto{color:var(--malt)}
+.guia-editor{min-width:0}.guia-editor input{width:100%}
+.tapar-mesa{position:relative;width:fit-content;max-width:100%;margin:auto;overflow:hidden;touch-action:none;cursor:crosshair}
+.tapar-mesa canvas{display:block;max-width:100%;max-height:60vh;width:auto;height:auto}
+.tapar-marco{position:absolute;border:2px solid #fff;outline:2px solid #d9480f;background:#d9480f33;pointer-events:none}
+/* En la barra de la consola: el aviso de que se graba */
+.guia-grabando{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}
+.guia-grabando strong{display:inline-flex;align-items:center;gap:.4rem;background:#b3261e;color:#fff;border-radius:8px;padding:.25rem .6rem;font-size:.92rem}
+.guia-grabando strong::before{content:"";width:.7rem;height:.7rem;border-radius:50%;background:#fff}
+.guia-grabando strong.en-pausa{background:#ffd595;color:#3a2200}.guia-grabando strong.en-pausa::before{background:#3a2200;border-radius:2px}
+.guia-grabando.flota{position:fixed;right:.5rem;top:3.2rem;z-index:6;max-width:calc(100vw - 1rem);background:#114955;color:#fff;border-radius:10px;padding:.35rem;box-shadow:0 10px 30px #0007}
+.guia-grabando.flota button{min-height:36px;padding:.2rem .7rem;background:#ffffff1f;border-color:transparent;color:#fff}
+body.grabando #pantalla::after{content:"";position:absolute;inset:0;border:3px solid #e0352b;pointer-events:none;z-index:2}
