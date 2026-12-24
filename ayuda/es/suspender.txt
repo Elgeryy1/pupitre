@@ -1,0 +1,16 @@
+titulo: Dejarlo como está y seguir luego
+para: alumno
+orden: 9
+pantallas: escritorios
+palabras: suspender; reanudar; guardar lo abierto; sin cerrar; seguir donde estaba; hibernar; memoria; descartar; arrancar normal
+consigue: Irte sin cerrar nada y encontrarlo todo igual al volver.
+
+1. En tu escritorio en marcha, abre el menú de la tarjeta y elige [Suspender].
+2. Mira cuánto disco puede ocupar y pulsa [Suspender]. Tarda un momento.
+3. Al volver, pulsa [Reanudar]. Sigue todo donde estaba, con la hora al día.
+
+Si falla
+- No deja suspender: el aviso dice por qué. Guarda tu trabajo y usa [Parar].
+- No se ha podido recuperar: puedes reintentarlo o pulsar [Arrancar normal]. Lo que no estaba guardado se pierde.
+- Quieres cambiarlo o restaurarlo: inícialo y páralo antes, o elige [Descartar lo abierto].
+- Se ha cortado una descarga o una videollamada: suspender las corta. Vuelve a empezarla.

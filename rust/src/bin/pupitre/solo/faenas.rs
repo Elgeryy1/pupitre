@@ -254,6 +254,22 @@ fn de_uuid(bd: &Connection, uuid: &str, estado: &str) -> Result<Option<String>, 
         )
         .optional()?)
 }
+/// Lo que se puede contar de un fallo. Lo de libvirt queda en el registro del servidor: a quien lo usa no le dice nada.
+fn causa(fallo: &Error, otra: &str) -> String {
+    let texto = fallo.to_string();
+    let nuestro = [
+        "El disco ha cambiado",
+        "Ha cambiado la red",
+        "La memoria guardada no es",
+        "Tiene un",
+        "Tiene una",
+    ];
+    if nuestro.iter().any(|p| texto.starts_with(p)) {
+        texto
+    } else {
+        otra.into()
+    }
+}
 /// Vuelve a «suspendido», con la memoria como estaba.
 fn no_recuperado(bd: &Connection, id: &str, texto: &str, ahora: f64) -> Result<(), Error> {
     bd.execute(
@@ -445,11 +461,8 @@ impl PortalSolo {
                             suspender::confirmar(bd, &id, &sello, bytes, ahora)?;
                         }
                         (fallo, _) => {
-                            let causa = fallo
-                                .as_ref()
-                                .err()
-                                .map(ToString::to_string)
-                                .unwrap_or_default();
+                            let causa =
+                                fallo.as_ref().err().map_or(String::new(), |e| causa(e, ""));
                             suspender::soltar(bd, &id)?;
                             bd.execute(
                                 "UPDATE escritorios SET estado='arrancando',aviso=? WHERE id=?",
@@ -474,7 +487,8 @@ impl PortalSolo {
             }
             (Obra::Reanudar { uuid, .. }, Err(fallo)) => {
                 let texto = format!(
-                    "No se ha podido recuperar lo que quedó abierto: {fallo} Sigue guardado: puedes reintentarlo o descartarlo e iniciar."
+                    "No se ha podido recuperar lo que quedó abierto. {} Sigue guardado: puedes reintentarlo o arrancar normal.",
+                    causa(fallo, "La memoria guardada no se puede cargar.")
                 );
                 let Estado { bd, .. } = &mut *e;
                 bd.a_la_vez(|bd| {

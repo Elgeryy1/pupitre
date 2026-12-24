@@ -180,7 +180,7 @@ Solo propone: decide siempre una persona.
 - ⬜ **Máquina mínima** de 256 MB: hasta cuatro veces más máquinas. Hay que medirlo, y abre muchas de las ideas de clase
 - ⬜ Almacén de paquetes en el servidor: 30 instalaciones sin hundir internet
 - ⬜ Arranque de la clase por tandas y unos minutos antes
-- ⬜ Suspender en vez de apagar, sin perder lo abierto
+- ⬜ Suspender en vez de apagar, sin perder lo abierto (hecho en la rama `g/suspender`, sin unir. Medido con Xfce y 2 GB en virtualización anidada: guardar 6 a 25 s, 1,5 a 1,8 GiB en disco, volver 2 a 8 s)
 - ⬜ Escritorios ya encendidos, para entrar al momento
 - ⬜ «¿Cabe la clase de mañana?»
 - ⬜ Cierre de curso con un asistente

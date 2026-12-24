@@ -29,8 +29,15 @@ def vm(uuid, orden, s=30):
 
 
 def filas(sql, *a):
-    db = sqlite3.connect(DATOS / "portal.db", timeout=20); db.row_factory = sqlite3.Row
-    return [dict(f) for f in db.execute(sql, a)]
+    for intento in range(20):
+        db = sqlite3.connect(DATOS / "portal.db", timeout=20); db.row_factory = sqlite3.Row
+        try:
+            return [dict(f) for f in db.execute(sql, a)]
+        except sqlite3.OperationalError as e:      # el portal está escribiendo su diario
+            if intento == 19: raise
+            print("     base:", e, flush=True); time.sleep(.5)
+        finally:
+            db.close()
 
 
 def espera(f, s=60):
@@ -78,8 +85,10 @@ with sync_playwright() as pw:
     vm(e["uuid"], ABRIR); time.sleep(40)
     antes = vm(e["uuid"], ABIERTOS); ok("hay navegador, documento y un proceso abiertos", antes and len(antes.split()) == 4, repr(antes))
     galletas = a.context.cookies()
+    nonlocal_antes = [antes]
 
     def suspender(p, donde=""):
+        nonlocal_antes[0] = vm(e["uuid"], ABIERTOS)
         t = time.time(); menu(p, "Trabajo", "Suspender"); q = p.get_by_role("dialog")
         expect(q).to_contain_text("Ocupa hasta 3 GB"); foto(p, f"01-preguntar{donde}"); ok(f"{donde}: el diálogo cabe", sobra(p) <= 0, sobra(p))
         t = time.time(); q.get_by_role("button", name="Suspender").click()
@@ -99,7 +108,8 @@ with sync_playwright() as pw:
         s, r = pide(p, f"escritorios/{i}/restaurar", metodo="POST"); ok("no se puede restaurar suspendido", s == 409 and "suspendido" in r["error"], (s, r))
         time.sleep(30)
         reanudar(p, str(ancho))
-        despues = espera(lambda: vm(e["uuid"], ABIERTOS), 30); ok("lo abierto sigue, con los mismos procesos", despues == antes, (antes, despues))
+        antes = nonlocal_antes[0]; despues = espera(lambda: vm(e["uuid"], ABIERTOS), 30)
+        ok("lo abierto sigue, con los mismos procesos", despues == antes, (antes, despues, vm(e["uuid"], "ps -o pid,lstart,args -C soffice.bin,oosplash")))
         dentro = vm(e["uuid"], "date +%s"); ok("la hora de dentro está bien", dentro and abs(int(dentro) - time.time()) < 5, dentro and int(dentro) - time.time())
         ok("lo guardado se borra", espera(lambda: not guardadas(), 90), guardadas())
         foto(p, f"03-reanudado-{ancho}"); p.context.close()
