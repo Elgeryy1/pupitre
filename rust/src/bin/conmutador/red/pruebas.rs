@@ -226,16 +226,16 @@ fn cable_cortado() -> Result<(), &'static str> {
         }
         o
     };
-    c.poner(&con(false), h)?;
+    c.poner(&mut con(false), h)?;
     assert_eq!(envia(&mut c, h, 98, B, A, b"hola"), [97]);
-    c.poner(&con(true), h)?;
+    c.poner(&mut con(true), h)?;
     // Ni manda, ni le llega nada directo o a todos. Los demás siguen.
     assert!(envia(&mut c, h, 98, B, A, b"hola").is_empty());
     assert!(envia(&mut c, h, 97, A, B, b"hola").is_empty());
     assert_eq!(envia(&mut c, h, 97, A, TODAS, b"hola"), [100]);
     // Tampoco le contesta el que da las direcciones.
     assert!(envia(&mut c, h, 98, B, TODAS, &arp_de(197, 254)).is_empty());
-    c.poner(&con(false), h)?;
+    c.poner(&mut con(false), h)?;
     assert_eq!(envia(&mut c, h, 97, A, B, b"hola"), [98]);
     assert_eq!(envia(&mut c, h, 97, A, TODAS, b"hola"), [98, 100]);
     Ok(())
@@ -255,7 +255,7 @@ fn trafico_solo_mientras_se_mira() -> Result<(), &'static str> {
     let mut c = Conmutador::default();
     let h = Instant::now();
     let seg = Duration::from_secs;
-    c.poner(&orden(false, 100), h)?;
+    c.poner(&mut orden(false, 100), h)?;
     envia(&mut c, h, 97, A, B, &ipv4(6, 40000, 80, b"clave secreta"));
     assert!(c.mirado.is_empty(), "nadie mira: no se cuenta nada");
     assert_eq!(
@@ -311,7 +311,7 @@ fn trafico_solo_mientras_se_mira() -> Result<(), &'static str> {
 fn memoria_con_tope() -> Result<(), &'static str> {
     let mut c = Conmutador::default();
     let h = Instant::now();
-    c.poner(&orden(false, 1000), h)?;
+    c.poner(&mut orden(false, 1000), h)?;
     c.trafico(&[1], h);
     for puerto in 1..500 {
         envia(&mut c, h, 97, A, B, &ipv4(6, puerto, 40000, b""));
@@ -330,7 +330,7 @@ fn coste_del_recuento() -> Result<(), &'static str> {
     let medir = |mirando: bool| -> Result<f64, &'static str> {
         let mut c = Conmutador::default();
         let h = Instant::now();
-        c.poner(&orden(false, 100_000_000), h)?;
+        c.poner(&mut orden(false, 100_000_000), h)?;
         if mirando {
             c.trafico(&[1], h);
         }
@@ -361,7 +361,7 @@ fn red_lenta() -> Result<(), &'static str> {
     let h = Instant::now();
     let mut o = orden(false, 100);
     assert!({
-        c.poner(&o, h)?;
+        c.poner(&mut o, h)?;
         c.lentas.is_empty()
     });
     for t in o.tarjetas.iter_mut().flatten() {
@@ -369,7 +369,7 @@ fn red_lenta() -> Result<(), &'static str> {
             (t.retardo, t.perdida) = (200, 10);
         }
     }
-    c.poner(&o, h)?;
+    c.poner(&mut o, h)?;
     let ms = |x| Some(Duration::from_millis(x));
     assert_eq!(demora(&c.lentas, 97, 100, || 0), ms(0));
     assert_eq!(demora(&c.lentas, 97, 98, || 10), ms(200));

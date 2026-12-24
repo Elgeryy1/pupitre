@@ -37,7 +37,7 @@ impl Banco {
     fn nuevo() -> Self {
         let mut c = Conmutador::default();
         let ahora = Instant::now();
-        c.poner(&orden(false), ahora).unwrap();
+        c.poner(&mut orden(false), ahora).unwrap();
         Self {
             c,
             ahora,
@@ -188,15 +188,15 @@ fn un_cable_cortado_sigue_cortado_y_lo_que_se_apaga_se_olvida() {
     let mut b = Banco::nuevo();
     b.paso(&pide("", 0, ""));
     b.manda(97, &ping(1));
-    b.c.poner(&orden(true), b.ahora).unwrap();
+    b.c.poner(&mut orden(true), b.ahora).unwrap();
     b.paso(&pide("siguiente", 1, ""));
     assert!(b.salido.is_empty());
-    b.c.poner(&orden(false), b.ahora).unwrap();
+    b.c.poner(&mut orden(false), b.ahora).unwrap();
     b.manda(97, &ping(2));
     let mut sin = orden(false);
     sin.redes.as_mut().unwrap().truncate(2);
     let mut v = serde_json::json!({"redes":[{"id":1,"falsear":false}],"tarjetas":[{"puerto":98,"red":1,"mac":"525401000062","mbps":1}]});
-    b.c.poner(&serde_json::from_value(v.take()).unwrap(), b.ahora)
+    b.c.poner(&mut serde_json::from_value(v.take()).unwrap(), b.ahora)
         .unwrap();
     assert_eq!(b.paso(&pide("", 0, "")).cola, 0);
 }
@@ -229,7 +229,7 @@ fn no_hay_mas_redes_de_las_que_caben() {
         .map(|i| json!({"id":i,"falsear":false}))
         .collect();
     c.poner(
-        &serde_json::from_value(json!({"redes":redes,"tarjetas":[]})).unwrap(),
+        &mut serde_json::from_value(json!({"redes":redes,"tarjetas":[]})).unwrap(),
         Instant::now(),
     )
     .unwrap();

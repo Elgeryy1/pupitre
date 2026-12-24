@@ -240,8 +240,7 @@ impl Proceso {
         let (avisa, puerto) = channel();
         let (entrada, salida) = (entrada.ok_or("Sin entrada.")?, salida.ok_or("Sin salida.")?);
         thread::Builder::new().spawn(move || escribir(entrada, &cola))?;
-        thread::Builder::new()
-            .spawn(move || leer(salida, &avisa, &cuenta, &viva, &capturas))?;
+        thread::Builder::new().spawn(move || leer(salida, &avisa, &cuenta, &viva, &capturas))?;
         p.puerto = puerto
             .recv_timeout(PLAZO)
             .map_err(|_| "No ha dicho su puerto.")?;
