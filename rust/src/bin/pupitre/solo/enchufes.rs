@@ -313,6 +313,9 @@ impl Conmutador {
     }
     /// Que diga cómo van las capturas.
     pub(super) fn contar_capturas(&self) {
+        if !self.capturas.alguna() {
+            return;
+        }
         if let Some(cola) = self.proceso.as_ref().and_then(|p| p.ordenes.as_ref()) {
             let _ = cola.try_send(r#"{"grabado":true}"#.into());
         }

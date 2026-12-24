@@ -192,6 +192,10 @@ impl Capturas {
         }
     }
 
+    pub fn alguna(&self) -> bool {
+        self.lista.iter().any(|c| c.acabada.is_none())
+    }
+
     /// Lo que debe estar capturando el conmutador.
     pub fn pedidas(&self, bd: &Connection) -> Result<Vec<Pedida>, Error> {
         let mut res = Vec::new();
