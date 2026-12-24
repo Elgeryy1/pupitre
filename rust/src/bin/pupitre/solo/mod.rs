@@ -25,6 +25,7 @@ mod bajas;
 mod binario;
 mod bloque;
 mod cambiar_correo;
+mod captura;
 mod central;
 mod claves;
 mod claves_firma;
@@ -696,7 +697,8 @@ impl PortalSolo {
         if instalacion.is_none() {
             puesta::olvidar_codigo(base)?;
         }
-        let conmutador = enchufes::Conmutador::nuevo(&bd.0)?;
+        let mut conmutador = enchufes::Conmutador::nuevo(&bd.0)?;
+        conmutador.capturas.abrir(datos)?;
         let copias = copias::Copias::abrir(datos, &mut bd)?;
         windows::preparar(&mut bd, &mut motor, datos, ahora)?;
         cuidado::preparar(&mut bd, &mut motor, datos)?;
@@ -968,6 +970,7 @@ impl PortalSolo {
             }
         }
         let copias = copias::ruta(&metodo, &camino);
+        let capturar = captura::ruta(&metodo, &camino);
         let prueba_correo = metodo == Method::POST && api == "acceso/correo/probar";
         let obligar_correo = metodo == Method::POST && api == "acceso/ajustes/correo_obligatorio";
         let ajustes_correo = metodo == Method::POST && api == "acceso/ajustes/correo";
@@ -1053,6 +1056,7 @@ impl PortalSolo {
             && consulta.is_none()
             && cambio.is_none()
             && copias.is_none()
+            && capturar.is_none()
             || r.headers().contains_key(header::UPGRADE)
         {
             return pendiente();
@@ -1245,6 +1249,9 @@ impl PortalSolo {
             if let Some(o) = copias {
                 return portal.atender_copias(o, &huella, datos); // usa carpetas que pueden tardar: no retiene la base
             }
+            if let Some(o) = capturar {
+                return portal.atender_captura(o, &huella, &uri);
+            }
             if metodo == Method::POST && uri.path() == "/api/windows/controladores" {
                 return portal.descargar_windows(&huella, datos);
             }
@@ -1313,7 +1320,7 @@ impl PortalSolo {
             if estado_web {
                 let (bd, partes) = estado.partes(copiando)?;
                 let ahora = entrada::ahora()?;
-                let datos =
+                let mut datos =
                     match portal.autorizar(&bd, &huella, ahora, Rol::Alumno, false, false)? {
                         Ok((c, _)) => estado_portal::ver(
                             &bd,
@@ -1325,6 +1332,7 @@ impl PortalSolo {
                         Err(r) => return Ok(r.unwrap_or_else(pendiente)),
                     };
                 drop(bd);
+                estado.conmutador.avisar_capturas(&estado.bd.0, &mut datos)?;
                 drop(estado); // pasarlo a texto no necesita la base
                 return Ok(sesion::json_respuesta(StatusCode::OK, datos));
             }

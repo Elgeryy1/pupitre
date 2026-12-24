@@ -1,8 +1,9 @@
+use super::captura::{A_LA_VEZ, Grabacion, Pedida};
 use super::paquetes::{arp, dhcp, suplanta};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::Ipv4Addr;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 type Mac = [u8; 6];
 const TRAMAS: f64 = 40000.;
@@ -16,6 +17,12 @@ pub struct Orden {
     tarjetas: Option<Vec<Ficha>>,
     #[serde(default)]
     pub cuenta: serde_json::Value,
+    /// Las capturas que deben estar en marcha. Las que no vengan se cierran.
+    #[serde(default)]
+    capturas: Vec<Pedida>,
+    /// Se quiere saber cómo van.
+    #[serde(default)]
+    pub grabado: bool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -123,10 +130,21 @@ pub struct Conmutador {
     redes: HashMap<u64, Red>,
     sitio: HashMap<(u64, Mac), u16>,
     aprendidas: HashMap<(u64, Mac), (u16, Instant)>,
+    /// Por red. Vacío mientras nadie captura.
+    pub(super) capturas: HashMap<u64, Grabacion>,
+}
+
+/// Solo lo que llega a alguien: se llama donde la trama se entrega.
+fn grabar(capturas: &mut HashMap<u64, Grabacion>, red: u64, de: Option<u16>, trama: &[u8]) {
+    if !capturas.is_empty()
+        && let Some(g) = capturas.get_mut(&red)
+    {
+        g.apuntar(de, trama, SystemTime::now());
+    }
 }
 
 impl Conmutador {
-    pub fn poner(&mut self, orden: &Orden, ahora: Instant) -> Result<(), &'static str> {
+    pub fn poner(&mut self, orden: &mut Orden, ahora: Instant) -> Result<(), &'static str> {
         let mut nuevo = Self::default();
         for r in orden.redes.as_ref().ok_or("Faltan las redes.")? {
             if r.prefijo > 32 {
@@ -167,6 +185,17 @@ impl Conmutador {
             nuevo.sitio.insert((t.red, t.mac), f.puerto);
             nuevo.tarjetas.insert(f.puerto, t);
         }
+        for p in std::mem::take(&mut orden.capturas).into_iter().take(A_LA_VEZ) {
+            let red = p.red;
+            let g = match self.capturas.remove(&red) {
+                Some(mut g) if g.id == p.id => {
+                    g.nombres = p.nombres;
+                    g
+                }
+                _ => Grabacion::nueva(p),
+            };
+            nuevo.capturas.insert(red, g);
+        }
         *self = nuevo;
         Ok(())
     }
@@ -175,6 +204,14 @@ impl Conmutador {
         self.tarjetas
             .iter()
             .map(|(&p, t)| (p, [t.tramas, t.octetos, t.tiradas]))
+            .collect()
+    }
+
+    /// De cada captura: tramas, perdidas, octetos y por qué ha parado.
+    pub fn grabado(&self) -> HashMap<&str, (u64, u64, u64, &str)> {
+        self.capturas
+            .values()
+            .map(|g| (g.id.as_str(), (g.tramas, g.perdidas, g.octetos, g.fin())))
             .collect()
     }
 
@@ -254,11 +291,14 @@ impl Conmutador {
             && let Some(r) =
                 arp(trama, servidor).or_else(|| dhcp(trama, ip, servidor, prefijo, &[]))
         {
+            grabar(&mut self.capturas, id, Some(puerto), trama);
+            grabar(&mut self.capturas, id, None, &r);
             return enviar(&r, puerto);
         }
         if !difusion {
             if let Some(p) = self.donde(id, destino, ahora) {
                 if p != puerto {
+                    grabar(&mut self.capturas, id, Some(puerto), trama);
                     enviar(trama, p);
                 }
                 return;
@@ -267,6 +307,7 @@ impl Conmutador {
                 return;
             }
         }
+        grabar(&mut self.capturas, id, Some(puerto), trama);
         for &p in &self.redes[&id].puertos {
             if p != puerto {
                 enviar(trama, p);

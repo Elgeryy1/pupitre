@@ -1,3 +1,4 @@
+mod captura;
 mod paquetes;
 mod red;
 
@@ -47,17 +48,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let copia = Arc::clone(&estado);
     std::thread::spawn(move || vigilar(|| servir(socket, copia)));
     for linea in io::stdin().lock().lines() {
-        let orden: Orden = serde_json::from_str(&linea?)?;
+        let mut orden: Orden = serde_json::from_str(&linea?)?;
         let mut c = estado.lock().map_err(|_| "Se ha parado el conmutador.")?;
         if orden.redes.is_some() {
-            c.poner(&orden, Instant::now())?;
+            c.poner(&mut orden, Instant::now())?;
         }
-        if orden.cuenta == 1 || orden.cuenta == true {
-            let cuenta = c.cuenta();
-            drop(c);
+        let cuenta = (orden.cuenta == 1 || orden.cuenta == true).then(|| c.cuenta());
+        let grabado = orden.grabado.then(|| json!({"grabado":c.grabado()}));
+        drop(c);
+        if let Some(cuenta) = cuenta {
             writeln!(salida, "{}", json!({"cuenta":cuenta}))?;
-            salida.flush()?;
         }
+        if let Some(grabado) = grabado {
+            writeln!(salida, "{grabado}")?;
+        }
+        salida.flush()?;
     }
     Ok(())
 }

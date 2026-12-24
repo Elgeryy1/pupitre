@@ -32,7 +32,7 @@ fn envia(c: &mut Conmutador, ahora: Instant, p: u16, de: Mac, a: Mac, carga: &[u
 fn aislamiento_y_cambios() -> Result<(), &'static str> {
     let mut c = Conmutador::default();
     let h = Instant::now();
-    c.poner(&orden(false, 100), h)?;
+    c.poner(&mut orden(false, 100), h)?;
     assert_eq!(envia(&mut c, h, 97, A, TODAS, b"hola"), [98, 100]);
     assert_eq!(envia(&mut c, h, 97, A, B, b"hola"), [98]);
     for (p, de, a) in [
@@ -45,13 +45,13 @@ fn aislamiento_y_cambios() -> Result<(), &'static str> {
         assert!(envia(&mut c, h, p, de, a, b"hola").is_empty());
     }
     let cuenta = c.cuenta();
-    c.poner(&orden(true, 100), h)?;
+    c.poner(&mut orden(true, 100), h)?;
     assert_eq!(cuenta, c.cuenta());
     assert!(envia(&mut c, h, 97, TODAS, B, b"hola").is_empty());
     assert_eq!(envia(&mut c, h, 97, FALSA, TODAS, b"hola"), [98, 100]);
-    c.poner(&orden(true, 100), h)?;
+    c.poner(&mut orden(true, 100), h)?;
     assert_eq!(envia(&mut c, h, 98, B, FALSA, b"hola"), [97]);
-    c.poner(&orden(false, 100), h)?;
+    c.poner(&mut orden(false, 100), h)?;
     assert!(c.aprendidas.is_empty());
     assert!(envia(&mut c, h, 98, B, FALSA, b"hola").is_empty());
     Ok(())
@@ -61,7 +61,7 @@ fn aislamiento_y_cambios() -> Result<(), &'static str> {
 fn caducidad_y_duena() -> Result<(), &'static str> {
     let mut c = Conmutador::default();
     let h = Instant::now();
-    c.poner(&orden(true, 100), h)?;
+    c.poner(&mut orden(true, 100), h)?;
     for i in 0..21000u32 {
         let [a, b, d, e] = i.to_be_bytes();
         c.aprender(97, 1, [2, 0, a, b, d, e], h);
@@ -83,7 +83,7 @@ fn caducidad_y_duena() -> Result<(), &'static str> {
 fn topes() -> Result<(), &'static str> {
     let mut c = Conmutador::default();
     let h = Instant::now();
-    c.poner(&orden(false, 1), h)?;
+    c.poner(&mut orden(false, 1), h)?;
     for _ in 0..60 {
         envia(&mut c, h, 97, A, B, &[0; 1402]);
     }
@@ -92,7 +92,7 @@ fn topes() -> Result<(), &'static str> {
         envia(&mut c, h, 100, D, TODAS, b"hola");
     }
     assert_eq!(c.cuenta()[&100], [400, 400 * 16, 200]);
-    c.poner(&orden(false, 1000), h)?;
+    c.poner(&mut orden(false, 1000), h)?;
     for i in 0..40000 {
         envia(&mut c, h + Duration::from_micros(i * 10), 98, B, A, &[8, 0]);
     }
@@ -105,7 +105,7 @@ fn topes() -> Result<(), &'static str> {
 fn direcciones_y_envolturas() -> Result<(), &'static str> {
     let mut c = Conmutador::default();
     let h = Instant::now();
-    c.poner(&orden(false, 100), h)?;
+    c.poner(&mut orden(false, 100), h)?;
     let mut ip = [0; 28];
     ip[0] = 0x45;
     ip[9] = 17;
@@ -153,7 +153,7 @@ fn direcciones_y_envolturas() -> Result<(), &'static str> {
 fn ofertas_y_renovaciones() -> Result<(), &'static str> {
     let mut c = Conmutador::default();
     let h = Instant::now();
-    c.poner(&orden(false, 100), h)?;
+    c.poner(&mut orden(false, 100), h)?;
     for (tipo, pide, esperada) in [(1, 0, 2), (3, 197, 5), (3, 5, 6)] {
         let mut t = [TODAS.as_slice(), &A, &[8, 0], &[0; 268]].concat();
         t[14] = 0x45;
@@ -184,7 +184,7 @@ fn ofertas_y_renovaciones() -> Result<(), &'static str> {
 fn no_aprende_mac_de_trama_suplantada() -> Result<(), &'static str> {
     let mut c = Conmutador::default();
     let h = Instant::now();
-    c.poner(&orden(true, 100), h)?;
+    c.poner(&mut orden(true, 100), h)?;
     let mut ip = [0; 20];
     ip[0] = 0x45;
     ip[12..16].copy_from_slice(&[10, 100, 1, 198]);
