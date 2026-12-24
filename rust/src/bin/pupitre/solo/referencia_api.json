@@ -109,6 +109,8 @@
   {"metodo": "GET", "ruta": "/api/escritorios/{id}/miniatura", "rol": "alumno", "que": "Última captura de la pantalla, en JPEG", "permiso": "lectura"},
   {"metodo": "GET", "ruta": "/api/escritorios/{id}/pantalla", "rol": "alumno", "que": "Pantalla en directo: VNC sobre WebSocket", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/escritorios/{id}/{accion}", "rol": "alumno", "que": "encender, apagar, forzar, reiniciar o restaurar", "permiso": "asistente"},
+  {"metodo": "GET", "ruta": "/api/escritorios/{id}/tinta", "rol": "docente", "que": "Si puedes dibujar sobre ese escritorio porque lo estás enseñando, y lo que llevas dibujado", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/escritorios/{id}/tinta", "rol": "docente", "que": "Dibuja sobre la pantalla que estás enseñando. que: trazo (n, color 0-3, grosor 0-1, puntos de 0 a 10000), deshacer o borrar", "permiso": "todo", "solo_rust": true},
   {"metodo": "GET", "ruta": "/api/estado", "rol": "alumno", "que": "Escritorios, plantillas, personas y recursos que alcanzas", "permiso": "lectura"},
   {"metodo": "GET", "ruta": "/api/examenes", "rol": "docente", "que": "Exámenes de tus grupos y despliegues, con cómo va cada persona", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/examenes", "rol": "docente", "que": "Prepara un examen: titulo, detalle, ambito {tipo, valor}, plantilla, empieza (hora Unix; sin ella, ya), minutos, extra [{persona, minutos}], permite {red, portapapeles…}, al_acabar, encender", "permiso": "todo"},

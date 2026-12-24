@@ -3,6 +3,7 @@ import { cuidar, enviado, h } from "../nucleo.js";
 import { icono } from "../dibujos.js";
 import { verEmision } from "./emision.js";
 import { tareaAlumno } from "./tarea.js";
+import { prepararDibujo } from "./tinta.js";
 
 export function preparar(c) {
   const senales = h("span", { class: "senales" }), botones = h("span", { class: "extras" }), capa = h("section", { class: "capa", hidden: true, "aria-live": "assertive" }), notas = h("div", { class: "notas", role: "log", "aria-label": "Mensajes" }), panel = h("section", { class: "panel-pp tareas-pp", hidden: true, "aria-label": "Tareas" });
@@ -10,6 +11,7 @@ export function preparar(c) {
   c.barra.prepend(senales, botones); document.body.append(capa, notas, panel);
   const orden = async (ruta, cuerpo, bien) => { try { await c.api(ruta, "POST", cuerpo); if (bien) c.decir(bien); return true; } catch (e) { nota(e.message); } c.rfb?.focus(); };
   const nota = (t) => { const n = h("div", { class: "nota mal", role: "alert" }, t); notas.append(n); setTimeout(() => n.remove(), 8000); };
+  const tinta = prepararDibujo(c, nota);
   const chapa = (i, t, clase = "") => h("span", { class: "senal " + clase }, icono(i), t);
   const boton = (i, t, f, mas = {}) => h("button", { onclick: f, ...mas }, i && icono(i), t);
   const modo = (m) => orden("aula/modo", { escritorio: c.id, modo: m });
@@ -80,7 +82,7 @@ export function preparar(c) {
       if (!s.propia && s.modo !== quiere) modo(quiere);
       history.replaceState(null, "", location.pathname + location.search);
     }
-    mandar(); pintarSenales(); pintarBotones(); pintarPanel(); pintarCapa(); pintarNotas();
+    mandar(); pintarSenales(); pintarBotones(); pintarPanel(); pintarCapa(); pintarNotas(); tinta.situacion(s);
   }
   function abrir() {                                  // solo si el escritorio existe para quien mira
     if (ws || !c.info) return;

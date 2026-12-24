@@ -280,6 +280,11 @@ fn aula_en_directo() -> std::io::Result<()> {
 }
 
 #[test]
+fn tinta_encima() -> std::io::Result<()> {
+    probar("tests/tinta_solo.py")
+}
+
+#[test]
 fn visores_y_enlaces() -> std::io::Result<()> {
     probar("tests/visores_solo.py")
 }
