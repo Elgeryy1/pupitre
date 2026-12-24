@@ -32,6 +32,14 @@ pub(super) fn peso(m: &dyn Motor, volumen: &str, entera: bool) -> Result<i64, Er
 pub(super) fn cabe(m: &dyn Motor, volumen: &str, entera: bool) -> Result<bool, Error> {
     Ok(m.espacio()?.1.saturating_sub(peso(m, volumen, entera)?) >= MARGEN)
 }
+/// Varios discos a la vez, sin lo que tengan debajo.
+pub(super) fn caben(m: &dyn Motor, volumenes: &[&str]) -> Result<bool, Error> {
+    let mut libre = m.espacio()?.1;
+    for v in volumenes.iter().filter(|v| !v.is_empty()) {
+        libre = libre.saturating_sub(peso(m, v, false)?);
+    }
+    Ok(libre >= MARGEN)
+}
 
 /// Sitio que ya se están llevando otras copias.
 #[derive(Default)]
@@ -83,10 +91,13 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             .map_or(0, |d| d.medida.ocupado)
     };
     let mut puntos: BTreeMap<String, (i64, i64)> = BTreeMap::new();
-    for x in filas(bd, "SELECT escritorio,volumen FROM puntos", [])? {
+    // El segundo disco de un punto ocupa, pero no es otro punto.
+    let sql = "SELECT escritorio,volumen,1 uno FROM puntos
+        UNION ALL SELECT p.escritorio,s.volumen,0 FROM puntos p JOIN puntos_disco2 s ON s.punto=p.id";
+    for x in filas(bd, sql, [])? {
         let de = x["escritorio"].as_str().ok_or("Falta el escritorio.")?;
         let suma = puntos.entry(de.to_owned()).or_default();
-        suma.0 += 1;
+        suma.0 += x["uno"].as_i64().unwrap_or(0);
         suma.1 += mide(&x["volumen"]);
     }
     let (donde, args) = p.alcance("p");

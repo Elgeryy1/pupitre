@@ -62,7 +62,7 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let mut suyos = [
         // El de una plantilla que comparte disco con otra no se recupera al vaciarla.
         "SELECT volumen FROM plantillas WHERE id=?1 AND volumen NOT IN(SELECT volumen FROM plantillas WHERE id<>?1)",
-        "SELECT volumen FROM escritorios WHERE id=?1 UNION SELECT disco2 FROM escritorios WHERE id=?1 UNION SELECT volumen FROM puntos WHERE escritorio=?1",
+        "SELECT volumen FROM escritorios WHERE id=?1 UNION SELECT disco2 FROM escritorios WHERE id=?1 UNION SELECT volumen FROM puntos WHERE escritorio=?1 UNION SELECT s.volumen FROM puntos p JOIN puntos_disco2 s ON s.punto=p.id WHERE p.escritorio=?1",
     ]
     .map(|sql| c.bd.prepare(sql));
     let mut lista = vec![];

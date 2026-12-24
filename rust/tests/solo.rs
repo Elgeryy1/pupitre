@@ -965,3 +965,8 @@ fn guias_grabadas() -> std::io::Result<()> {
 fn reglas_de_apagado() -> std::io::Result<()> {
     probar("tests/apagado_reglas_solo.py")
 }
+
+#[test]
+fn segundo_disco_en_los_puntos() -> std::io::Result<()> {
+    probar("tests/discos_segundo_solo.py")
+}

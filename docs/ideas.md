@@ -80,7 +80,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 
 **Discos y copias**
 - ⬜ Comprobar, reparar y compactar discos, con repaso nocturno (hecho en la rama `g/cuidar-discos`, sin unir)
-- ⬜ Meter el segundo disco en los puntos de recuperación
+- ⬜ Meter el segundo disco en los puntos de recuperación (hecho en la rama `g/disco-en-puntos`, sin unir)
 - ⬜ Mandar a la papelera lo que nadie usa, con aviso
 - ⬜ Previsión: «a este ritmo se llena en 18 días» (hecha en la rama `g/prevision-disco`, sin unir)
 - ⬜ Ensayo semanal: restaurar una copia y ver que arranca (empezado en `servidor`)

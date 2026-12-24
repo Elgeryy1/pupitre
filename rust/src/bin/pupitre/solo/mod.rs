@@ -56,6 +56,7 @@ mod despliegues_borrados;
 mod direccion_acceso;
 mod directo;
 mod discos;
+mod discos_segundo;
 mod editar;
 mod efecto;
 mod encendido;
@@ -794,6 +795,7 @@ impl PortalSolo {
                 "guia_pasos",
                 "guia_publicada",
                 "historia",
+                "puntos_disco2",
             ],
             true,
         )?;
