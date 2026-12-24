@@ -72,7 +72,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ Pasar a la versión nueva solo los escritorios atrasados
 - ⬜ Enseñar cuántos se crearán, y quién no cabe, antes de empezar
 - ⬜ El docente decide si el alumnado puede restaurar, crear puntos o hacer enlaces
-- ⬜ Llevar una plantilla a otro Pupitre (hecho en su rama `g/plantilla-viajera`, sin unir)
+- ⬜ Llevar una plantilla a otro Pupitre (hecho en su rama `g/plantilla-viajera`, probado entre dos portales con libvirt; sin unir)
 - 🔒 Catálogo de plantillas para descargar: quién lo aloja y lo mantiene
 
 **Discos y copias**
