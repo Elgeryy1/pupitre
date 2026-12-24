@@ -401,6 +401,9 @@ impl PortalSolo {
             let mut sobraban = vec![];
             let prisa = cfg!(debug_assertions) && std::env::var_os("VDI_PRUEBA_PRISA").is_some();
             let cada = if prisa { 1. } else { 60. };
+            // Las pruebas que comparan la cola de sobrantes la quieren quieta, como la de Python.
+            let escoba =
+                !(cfg!(debug_assertions) && std::env::var_os("VDI_PRUEBA_SIN_ESCOBA").is_some());
             loop {
                 let Some(p) = portal.upgrade() else { break };
                 let mut antes = std::mem::take(&mut sobraban);
@@ -418,7 +421,7 @@ impl PortalSolo {
                     if limpieza == 0. {
                         limpieza = ahora + cada; // al abrir hay cosas más urgentes
                         antes = sobran;
-                    } else if limpieza <= ahora || sobran != antes {
+                    } else if escoba && (limpieza <= ahora || sobran != antes) {
                         limpieza = ahora + cada;
                         antes = sobran;
                         limpiar(&mut e)?;

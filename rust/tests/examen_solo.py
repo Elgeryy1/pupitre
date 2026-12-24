@@ -317,7 +317,7 @@ async def datos(cliente):
             await prueba(datos_de(detalle=t))
         for t in ("a"*1000,"a"*1001,"a\r\nb\u2028c\x0bd\n\n","\n\n x\n","ñ"*999+"\n"):
             await prueba(datos_de(detalle=t))
-        for v in (*RAROS,time.time()-61,time.time()-30,time.time()+366*86400+99,time.time()+365*86400,int(luego)):
+        for v in (*RAROS,time.time()-61,time.time()+366*86400+99,time.time()+365*86400,int(luego)):
             await prueba(datos_de(empieza=v))
         for red in ("todo","practicas","nada","otra",None,5,[]):
             await prueba(datos_de(permite={**NADA,"red":red}))
@@ -349,6 +349,10 @@ async def datos(cliente):
             d=datos_de(empieza=luego+azar.randrange(9**5),minutos=azar.choice((1,30,600)),al_acabar=azar.choice(("bloquear","parar")),encender=azar.choice((True,False,1)),grabar=azar.random()<.3,ambito=azar.choice((GRUPO,TALLER)),
                        plantilla=azar.choice(("","base",None)),permite={**{k:azar.random()<.6 for k in PERMISOS},"red":azar.choice(("todo","practicas","nada"))})
             await prueba(d)
+        # Lo último: con la hora recién pasada empieza solo, y cada portal se entera en su repaso. Lo que se pidiera después
+        # recibiría «ya ha empezado» en uno y otra cosa en el otro.
+        await prueba(datos_de(empieza=time.time()-30))
+        await p.hasta(lambda l: any(x["estado"]=="marcha" for x in l))     # ha empezado en los dos
         await p.mira("docente","alumno","gestor")
         await p.tablas()
 
@@ -748,8 +752,9 @@ async def practicas(cliente):
                     await p(rol,"GET",r)
                 for i in ("e","f","g","x"):
                     await p(rol,"POST","practicas/pr/probar",dict(escritorio=i,pasada="nada"))
-                if rol not in ("alumno","examinada"):
-                    await p(rol,"POST","repartos/r1/comprobar",{})
+                # Se acepta y se comprueba después: sin esperar a los dos portales, uno ya cuenta el intento y el otro aún no.
+                if rol not in ("alumno","examinada") and await p(rol,"POST","repartos/r1/comprobar",{})=={"ok":True}:
+                    await p.hasta(lambda l: not any(x.get("comprobando") for x in l),rol,"repartos/mios")
         await todo(False)
         await p.nuevo("a")
         # También quien da clase puede estar en uno. A su papel no se le cierran los demás.

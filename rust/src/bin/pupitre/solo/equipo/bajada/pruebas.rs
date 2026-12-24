@@ -303,6 +303,13 @@ async fn probar(real: bool) -> Result<(), Error> {
     t.hacer(|t, e| t.cerrar(e, Ok(()))).await?;
     assert!(p.estado()?.equipos.bajadas.contains_key(&nueva.id));
     assert!(t.hacer(|t, e| t.mia(e).map(|_| ())).await.is_err());
+    // Detenida antes de que la tarea llegue a mirar la base: se corta por dentro, y sigue siendo «detenida».
+    let t = apuntar(&p, "lenta.iso")?;
+    t.portal.estado()?.equipos.bajadas[&t.id].corte.cancel();
+    let fin = t.tramo(&salida).await;
+    assert!(matches!(fin, Err(Fin::Interno)));
+    t.hacer(|t, e| t.cerrar(e, fin)).await?;
+    assert_eq!(como(&t)?.1, "Descarga detenida.");
     let Some(d) = discos else { return Ok(()) };
     // Sin sitio, cortado o sin confirmar: no se da por recibido lo que no lo está, y al reintentar sale entero.
     for (n, f) in [

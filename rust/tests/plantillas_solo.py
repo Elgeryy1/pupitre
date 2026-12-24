@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import asynccontextmanager, closing
 import json
+import os
 import random
 import re
 import sqlite3
@@ -12,6 +13,9 @@ from aiohttp.test_utils import TestServer
 from papelera import preparar
 from solo_base import Falso, portales, registro, rust, web
 from vdi import windows
+
+# Aquí se mira la cola de sobrantes: Rust la vacía a los 10 s si ha cambiado, o sea, con la máquina cargada.
+os.environ["VDI_PRUEBA_SIN_ESCOBA"]="1"
 
 # El agente de un Windows preparado contesta siempre
 windows.listo=lambda m,u:m.listo(u)

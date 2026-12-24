@@ -7,6 +7,7 @@ import io
 import json
 import random
 import re
+import os
 import sqlite3
 import time
 from xml.etree import ElementTree as ET
@@ -24,7 +25,9 @@ apuntar(equipos.Modulo,"equipos")
 # Lo que hacen por su cuenta las demás partes (apagar lo de quien está de baja, comprobaciones…) no es lo que se compara
 for n in partes.NOMBRES:
     importlib.import_module("vdi.partes."+n).Modulo.tarea=quieta
-equipos.Modulo._limpiar=quieta      # Rust limpia cada minuto: aquí se comparan los sobrantes
+equipos.Modulo._limpiar=quieta      # aquí se comparan los sobrantes: no limpia ninguno de los dos
+os.environ["VDI_PRUEBA_SIN_ESCOBA"]="1"     # Rust lo haría a los 10 s si la cola ha cambiado, o sea, con la máquina cargada
+os.environ["VDI_PRUEBA_CUIDADO_MS"]="86400000"  # y a los 30 s apuntaría «comprobacion» en los ajustes, que aquí se comparan
 TODOS=("alumno","docente","gestor","admin","codo","ajena","libre","suelto","examinada")
 CABECERAS=(*web.CABECERAS,"Content-Type","Cache-Control","Set-Cookie","Location")
 ISO=doble.ISO
