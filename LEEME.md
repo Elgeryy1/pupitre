@@ -262,6 +262,17 @@ Las prácticas se exportan a un archivo JSON con las órdenes dentro: no lo comp
 
 Un programa externo, con una clave de API de docente, puede leer los tipos (`GET /api/practicas/tipos`) y proponer criterios (`POST /api/practicas/{id}/propuestas`) o un comentario y una nota (`POST /api/repartos/{id}/propuestas`). Aceptar, aprobar y publicar solo se hace desde el portal.
 
+## Taller de averías
+
+En «Averías», cada persona estropea un escritorio suyo con Linux, busca el fallo, lo arregla y pulsa «Comprobar». De momento hay una: un servicio que no se inicia. Solo está en el portal en Rust.
+
+- **La avería es siempre la misma.** «Empezar de nuevo» quita lo anterior y la vuelve a poner desde cero. Si ya hay archivos ajenos donde va, no toca nada.
+- **La nota es una propuesta.** Se enseña y se olvida: no se guarda, no llega al docente y no hay clasificación. Tampoco se graba lo que se escribe. En Actividad solo queda que se ha puesto o quitado.
+- **Qué quita.** Sus archivos, su servicio y lo que use el puerto 8085. El registro del sistema conserva sus líneas y lo que se cambie en otro sitio solo se deshace con «Restaurar».
+- **No es infalible,** igual que las prácticas: quien usa el escritorio es administrador en él. No sirve de examen.
+
+Las averías están en `rust/src/bin/pupitre/solo/taller.rs`.
+
 ## Moodle
 
 Hace falta que el portal vaya cifrado (arriba, en «Acceso»): los navegadores no abren bien Pupitre desde Moodle sin HTTPS, y por ahí pasan sesiones y notas. Con autoridad propia, los equipos tienen que confiar en ella. Sin cifrar solo se admite `localhost`, para probar.
@@ -328,6 +339,7 @@ bash pruebas/instancia.sh quitar prueba
 | `real_equipos`, `real_equipos_web` | Medios, equipos y apagado automático. Necesitan `ISO=`, que se crea con `python3 pruebas/iso_minima.py <carpeta>` |
 | `real_clase`, `real_recursos` | Aula, despliegues, tareas, redes, reservas y límites |
 | `real_practicas` | Una práctica entera: probarla, repartirla, corregir a dos personas y publicar. Con `RAM=3072 PAPELERA=no` |
+| `real_taller` | La avería en una máquina de verdad, contra el portal en Rust: siempre igual, arreglos a medias, arreglada, reinicio del equipo y limpieza sin restos. Con `VDI_PRUEBA_PORTAL` y `RAM=4096 PAPELERA=no` |
 | `real_entregas_web` | Pedir, entregar, abrir y devolver una máquina |
 | `real_lti` | Moodle de pruebas en el mismo equipo: conectar, enlazar, entrar, notas y entregas del plugin. Su instancia, en la cabecera |
 | `real_moodle_plugin` | «Pupitre Aula» con un Pupitre de verdad: el docente pide una máquina, el alumno la entrega, el docente abre la copia y la nota le llega. Necesita el Moodle de pruebas de `moodle/`; su entorno, en la cabecera |

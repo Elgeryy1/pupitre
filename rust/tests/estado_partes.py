@@ -120,6 +120,7 @@ class Estados:
             self.ve={}
             for rol,py,rs in zip(roles,l[::2],l[1::2]):
                 assert py[:2]==rs[:2] and py[0]==200,(rol,py[:2],rs[:2])
+                assert rs[2].pop("taller") is True,rol          # solo lo tiene Rust
                 self.ve[rol]=rs[2]
                 mal+=[(rol,*d) for d in distintos(py[2],rs[2],self.ids)]
             if not mal:

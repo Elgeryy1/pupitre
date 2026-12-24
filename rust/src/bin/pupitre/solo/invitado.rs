@@ -308,6 +308,13 @@ impl<'a> Invitado<'a> {
         self.ejecutar(orden, segundos)
     }
 
+    /// Un guion de sh escrito en el portal, sin datos de nadie, con su plazo.
+    pub fn guion_libre(&mut self, texto: &str, segundos: f64) -> Res<(i64, Vec<u8>)> {
+        self.fin = Instant::now() + plazo(segundos + 60.);
+        let orden = json!({"path":"/bin/sh","arg":["-c",texto,"sh"],"capture-output":true});
+        self.ejecutar(orden, segundos)
+    }
+
     pub fn windows(&self) -> bool {
         self.windows
     }

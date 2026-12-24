@@ -1,0 +1,17 @@
+titulo: Practicar con una avería
+para: alumno
+orden: 8
+pantallas: taller
+palabras: averia; averias; taller; servicio parado; diagnosticar; tablon; systemctl
+consigue: Encontrar un fallo de verdad en un escritorio tuyo y arreglarlo.
+
+1. Inicia un escritorio tuyo con Linux. Mejor uno que no uses para otra cosa.
+2. Entra en {taller}, elige ese escritorio y pulsa [Crear la avería].
+3. Lee el enunciado, pulsa [Abrir] y busca el fallo desde un terminal.
+4. Pulsa [Comprobar]. Verás qué falta, con una pista, y una nota propuesta. No se guarda: la nota la decide tu docente.
+5. Para repetir, pulsa [Empezar de nuevo]. Al acabar, pulsa [Quitar la avería].
+
+Si falla
+- Dice que ya hay archivos donde va la avería: no se ha tocado nada. Usa otro escritorio.
+- Sale una interrogación: no se ha podido mirar. Espera un momento y repite.
+- He cambiado otras cosas y no sé volver: [Empezar de nuevo] solo deshace lo del ejercicio. Mira @roto.

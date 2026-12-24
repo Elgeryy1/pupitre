@@ -112,6 +112,7 @@ mod saml_salida;
 mod secretos;
 mod servidor;
 mod suplencias;
+mod taller;
 mod tareas;
 mod temporales;
 mod uso;
@@ -173,6 +174,7 @@ pub(super) struct PortalSolo {
     entradas: entradas::Entradas,
     moodle: moodle::Moodle,
     practicas: practicas::Turnos,
+    taller: taller::Taller,
     entregar: Arc<tokio::sync::Notify>,
     discos: Mutex<()>,
 }
@@ -334,6 +336,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| asistente::ruta(metodo, camino))
         .or_else(|| examen::ruta(metodo, camino))
         .or_else(|| practicas::ruta(metodo, camino))
+        .or_else(|| taller::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -376,6 +379,7 @@ fn sin_datos(camino: &[&str]) -> bool {
             | ["examenes", "escritorio", _, "enterado"]
             | ["practicas", _, "duplicar" | "revisada"]
             | ["repartos", _, "parar" | "actualizar" | "comprobar"]
+            | ["taller", _, _, "empezar" | "comprobar"]
             | ["propuestas", _, "aceptar" | "descartar"]
             | ["volver"]
             | ["windows", "controladores"]
@@ -731,6 +735,7 @@ impl PortalSolo {
             entradas: entradas::Entradas::nuevas(&puente),
             moodle: Default::default(),
             practicas: Default::default(),
+            taller: Default::default(),
             puente,
             entregar: Default::default(),
             discos: Default::default(),
@@ -958,6 +963,7 @@ impl PortalSolo {
             (&Method::POST, ["visores", id, "rdp"]) if !id.is_empty() => Some("rdp"),
             _ => None,
         };
+        let taller = taller::peticion(&metodo, &camino);
         let host_visor = r.headers().get(header::HOST).and_then(|h| h.to_str().ok());
         let host_visor = visor.and(host_visor).map(str::to_owned);
         if con_clave && let Some(r) = cambio.as_mut().filter(|r| r.personal) {
@@ -1241,6 +1247,16 @@ impl PortalSolo {
                     propio,
                 };
                 return portal.archivo_visor(&quien, !con_clave, visor, host_visor.as_deref());
+            }
+            if let Some(orden) = taller {
+                let quien = Quien {
+                    uri,
+                    huella,
+                    ip,
+                    seguro,
+                    propio,
+                };
+                return portal.atender_taller(&quien, false, orden); // habla con el escritorio sin retener la base
             }
             if let Some(o) = copias {
                 return portal.atender_copias(o, &huella, datos); // usa carpetas que pueden tardar: no retiene la base

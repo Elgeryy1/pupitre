@@ -94,6 +94,8 @@ async def principal():
                     py, rs = await pedir(original, rol), await pedir(base, rol)
                     assert py[:2] == rs[:2], (rol, py[:2], rs[:2])
                     assert (py[0], rs[0]) == ((200, 200) if rol else (401, 401))
+                    if rol:
+                        assert rs[2].pop("taller") is True     # solo lo tiene Rust
                     comparar(py[2], rs[2])
                     if not rol:
                         assert py[2] == rs[2]
