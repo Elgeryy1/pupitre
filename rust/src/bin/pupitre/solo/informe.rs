@@ -234,7 +234,10 @@ fn copias(c: &Contexto<'_>) -> Result<Value, Error> {
 fn conviene(c: &Contexto<'_>, sitio: &Value, inc: &Value, cop: &Value) -> Vec<Value> {
     let mut res = vec![];
     let mut di = |que: &str, porque: String| res.push(json!({"que":que,"porque":porque}));
-    let gb = |m: i64| format!("{:.0} GB", m as f64 / 1024.);
+    let gb = |m: i64| {
+        let t = format!("{:.1}", m as f64 / 1024.);
+        format!("{} GB", t.trim_end_matches(".0").replace('.', ","))
+    };
     if let (Some(pico), Some(limite)) = (sitio["pico_ram"].as_i64(), sitio["limite"].as_i64())
         && pico * 10 >= limite * 9
     {

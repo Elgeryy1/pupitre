@@ -187,7 +187,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Ver a qué afecta un borrado antes de hacerlo
 - ⬜ Despliegues sin docente: ofrecerlos a quien lleva ahora el grupo
 - ⬜ Todo lo que le ha pasado a un escritorio, en un sitio
-- ⬜ Informe mensual para dirección
+- ⬜ Informe mensual para dirección. En la rama `g/informe-mensual`, sin unir
 - ⬜ Dejar llegar a una impresora o un servidor del centro por grupo
 - ⬜ Copia sin datos personales, para pedir ayuda
 - ⬜ Puertas abiertas: un código QR y un escritorio de diez minutos
