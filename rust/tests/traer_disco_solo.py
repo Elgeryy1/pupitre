@@ -117,6 +117,7 @@ class Portal:
 
 def preparar(sesiones):
     def f(a):
+        a.hacer("INSERT INTO categorias(id,nombre) VALUES('otra','Otra')")
         for usuario, rol, categoria in (("otro", "docente", "general"), ("ajeno", "gestor", "otra")):
             i = a.crear_persona(usuario, usuario.title(), "A", rol, categoria=categoria, cifrada="externa$$")[0]
             sesiones[usuario] = a.abrir_sesion(i)
