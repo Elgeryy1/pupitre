@@ -193,6 +193,9 @@ async def principal(cliente):
             v = await p.pedir("alumno", "GET", "cuaderno/uno")
             assert not v["propio"] and len(v["pruebas"]) == 40
             assert b"Prueba 40" in await p.pedir("alumno", "GET", "cuaderno/uno/memoria")
+            for i in ("dos", "tres", "quieto"):
+                await p.pedir("admin", "DELETE", "escritorios/" + i)
+            await asyncio.sleep(1)
             estado, _, cuerpo = await p.crudo("admin", "POST", "personas/4/borrar", {"confirma": "alumno"})
             assert estado == 200, (estado, cuerpo)
             for _ in range(100):
