@@ -1,11 +1,36 @@
 """Grabar una guía con un escritorio de verdad y el portal ya en marcha. NO está pensada para la batería de pruebas.
 Usa la cuenta de un docente y un escritorio SUYO, encendido y de pruebas (se hace clic y se teclea en él).
 Lo que crea (un borrador y una práctica) lo elimina al acabar.
-Uso: PORTAL=<dirección> USUARIO=<docente> CLAVE=<contraseña> ESCRITORIO=<identificador> python pruebas/real_grabar_guia.py"""
+Uso: PORTAL=<dirección> USUARIO=<docente> CLAVE=<contraseña> ESCRITORIO=<identificador> python pruebas/real_grabar_guia.py
+O, en una instancia recién creada, solo INSTANCIA y PUERTO: se prepara todo."""
 import io, os, pathlib, secrets, sys, tempfile
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
+
+def alta():
+    """En una instancia recién creada (INSTANCIA y PUERTO): administración, una docente y su escritorio encendido."""
+    import http.cookiejar, json, sqlite3, time, urllib.request
+    datos, url = pathlib.Path.home() / "vdi/instancias" / os.environ["INSTANCIA"], "http://127.0.0.1:" + os.environ["PUERTO"]
+
+    def cliente():
+        o = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        return lambda ruta, d: json.load(o.open(urllib.request.Request(f"{url}/api/{ruta}", json.dumps(d).encode(), {"Origin": url, "Content-Type": "application/json"}), timeout=60))
+    adm, doc, clave = cliente(), cliente(), secrets.token_urlsafe(14)
+    adm("configurar", dict(codigo=(datos / "codigo-instalacion").read_text().strip(), usuario="admin", nombre="Administración", clave=secrets.token_urlsafe(14)))
+    d = adm("personas", dict(nombre="Marta Soler", usuario="marta", rol="docente", grupo=""))
+    doc("entrar", dict(usuario="marta", clave=d["clave"])); doc("clave", dict(actual=d["clave"], nueva=clave))
+    adm("escritorios", dict(nombre="Para la guía", plantilla="debian13xfce", dueno=d["id"], cpu=2, ram=2048, red="internet", encender=True))
+    for _ in range(300):
+        f = sqlite3.connect(datos / "portal.db", timeout=20).execute("SELECT id FROM escritorios WHERE dueno=? AND estado='listo'", (d["id"],)).fetchone()
+        if f: break
+        time.sleep(1)
+    time.sleep(20)
+    os.environ.update(PORTAL=url, USUARIO="marta", CLAVE=clave, ESCRITORIO=f[0])
+
+
+if "PORTAL" not in os.environ:
+    alta()
 URL, ESCRITORIO = os.environ["PORTAL"].rstrip("/"), os.environ["ESCRITORIO"]
 FOTOS = pathlib.Path(tempfile.mkdtemp(prefix="guia-"))
 TECLEADO, malos = "zz" + secrets.token_hex(5), 0

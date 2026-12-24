@@ -78,10 +78,11 @@ async function parar() {
   editarGuia(en, () => pantalla.querySelector("canvas")?.focus());
 }
 function deshacer() {
+  const en = guia;                                  // «Parar» puede llegar antes que su turno
   cola = cola.then(async () => {
     const p = pasos.at(-1);
     if (!p) return aviso("No hay ningún paso que deshacer.");
-    await api(`guias/${guia}/pasos/${p}`, "DELETE"); pasos.pop(); ultimo = null; pintar(); aviso("Último paso borrado.");
+    await api(`guias/${en}/pasos/${p}`, "DELETE"); pasos.pop(); ultimo = null; pintar(); aviso("Último paso borrado.");
   }).catch((e) => aviso(e.message, true));
 }
 
