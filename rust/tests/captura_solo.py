@@ -55,6 +55,8 @@ class Tarjeta:
     """Hace de la tarjeta de red de una máquina: manda y recibe tramas por su puerto."""
     def __init__(self,datos,escritorio,red):
         (puerto,mac),=bd(datos,"SELECT puerto,mac FROM enchufes WHERE escritorio=? AND red=?",escritorio,red)
+        (numero,),=bd(datos,"SELECT numero FROM tarjetas WHERE escritorio=? AND red=?",escritorio,red)
+        self.ip=bytes([10,100,red,numero])      # la suya: con otra, el conmutador no la deja pasar
         self.mac=bytes.fromhex(mac.replace(":",""))
         self.conmutador=int(json.loads(bd(datos,"SELECT valor FROM ajustes WHERE clave='conmutador'")[0][0]))
         self.s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
@@ -75,7 +77,7 @@ class Tarjeta:
 
 
 def ping(de,a,n,tipo=8):
-    ip=bytes([0x45,0,0,28,0,0,0,0,64,1,0,0,10,100,2,101,10,100,2,100])
+    ip=bytes([0x45,0,0,28,0,0,0,0,64,1,0,0])+de.ip+a.ip
     return a.mac+de.mac+b"\x08\x00"+ip+struct.pack("!BBHHH",tipo,0,0,1,n)
 
 
@@ -269,7 +271,7 @@ async def principal():
             assert (await mirar("gestor",1))["otra"]["por"]=="Docente"
             h,e1=Tarjeta(datos,"h",1),Tarjeta(datos,"e",1)
             await asyncio.sleep(.3)
-            suya=h.mac+e1.mac+b"\x08\x00solo en clase"
+            suya=h.mac+e1.mac+b"\x88\xb5solo en clase"
             e1.mandar(suya); assert h.s.recv(65535)==suya
             await asyncio.sleep(.3)
             assert suya in [x[1] for x in bloques(await archivo("docente",clase))]
