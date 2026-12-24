@@ -55,9 +55,9 @@ async def principal(cliente):
     async with portales(preparar) as (a, _, datos, sesiones):
         clave = "pup_" + secrets.token_urlsafe(24)
         with closing(sqlite3.connect(datos / "portal.db")) as db, db:
-            db.execute("INSERT INTO claves_api(huella,persona,nombre,final,creado,caduca) VALUES(?,4,'k','x',0,?)",
+            db.execute("INSERT INTO claves_api(huella,persona,nombre,final,creado,caduca) VALUES(?,3,'k','x',0,?)",
                        (hashlib.sha256(("api:" + clave).encode()).hexdigest(), time.time() + 3600))
-            # La administración entrando como el alumno.
+            # Una clave de API (solo las tiene el profesorado) y la administración entrando como el alumno.
             ficha = secrets.token_urlsafe(32)
             huella = hashlib.sha256(ficha.encode()).hexdigest()
             db.execute("INSERT INTO sesiones VALUES(?,4,?)", (huella, time.time() + 3600))
