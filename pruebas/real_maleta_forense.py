@@ -89,7 +89,11 @@ with sync_playwright() as pw:
         respuestas = {}
         for u, uuid in uuids.items():
             zona = vm(uuid, "timedatectl show -p Timezone --value") or "UTC"
-            paquete = vm(uuid, "tar -cz -C /srv maleta | base64 -w0")
+            # La ayuda del motor corta cada respuesta a 4 KB: se trae a trozos.
+            largo = int(vm(uuid, "tar -cz -C /srv maleta | base64 -w0 > /run/paquete; stat -c %s /run/paquete"))
+            paquete = "".join(vm(uuid, f"dd if=/run/paquete bs=4000 skip={i} count=1 2>/dev/null") or "" for i in range(largo // 4000 + 1))
+            assert len(paquete) == largo, (len(paquete), largo)
+            vm(uuid, "rm -f /run/paquete")
             with tempfile.TemporaryDirectory() as t:
                 tarfile.open(fileobj=io.BytesIO(base64.b64decode(paquete)), mode="r:gz").extractall(t, filter="data")
                 os.environ["TZ"] = zona; time.tzset()
