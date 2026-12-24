@@ -164,7 +164,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Buscador, filtros y pasar de pantalla con las flechas en el aula
 - ⬜ Deshacer en vez de preguntar
 - ⬜ No perder lo escrito en ningún formulario
-- ⬜ Lista de los últimos avisos y errores, con un número para pedir ayuda
+- ⬜ Lista de los últimos avisos y errores, con un número para pedir ayuda (hecho en `g/ultimos-avisos`, sin unir; el número, solo en la versión Rust)
 - ⬜ Decir siempre por qué algo no se puede
 - ⬜ Página propia para cada escritorio, para enlazarla
 - ⬜ Progreso al preparar una clase: «18 de 30»
