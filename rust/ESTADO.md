@@ -212,7 +212,9 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 - **Pruebas que dependían del equipo:** `una_foto_para_todos`, de los tiempos; `practicas`, de ser root y de no venir de una sesión SSH.
 - Repasado a mano que no se pierde código de ninguna de las dos ramas.
 
-**Con KVM real.** En el PC, con un almacén, una red y unos puertos aparte. Seis pruebas `pruebas/real_*.py` contra el portal de Rust: @RES@
+**Batería entera con los arreglos de KVM, sobre `2215e1b`: 367 pasan, 0 fallan, 6 omitidas.** Las líneas de arriba son de antes.
+
+**Con KVM real.** En el PC, con un almacén, una red y unos puertos aparte. Siete pruebas `pruebas/real_*.py` contra el portal de Rust, todas enteras: `caida` 6, `base_motor` 18, `entregas` 39, `practicas` 36, `examen` 61, `examen_video` 45 y `reparto` 3, que es nueva. `examen_video`, `base_motor` y `caida` no se han repetido con el último arreglo, el de los discos que sobran; `examen_video` tampoco con los demás.
 
 Arreglado, porque solo se veía con máquinas de verdad:
 
@@ -222,9 +224,11 @@ Arreglado, porque solo se veía con máquinas de verdad:
 - Mientras un escritorio esperaba a guardarse para una entrega, «Iniciar» decía que sí. Ahora dice que se está guardando.
 - Lo que sobra se borraba a razón de una capa por minuto. Ahora, en cuanto queda libre.
 
+**Pruebas que cambian:** `real_examen.py` buscaba «up» en el nombre de la red, y `real_practicas.py` contaba con el orden de las claves del JSON. La base solo se comparte con `VDI_PRUEBA_COMPARTIDA`, que pone el lanzador y solo existe en depuración.
+
 **Cómo se repite:** `VDI_PRUEBA_PORTAL` con el programa de depuración ([lanzador](../pruebas/portal.sh)). El almacén `vdi` y su carpeta están fijos en el código: en un servidor con otro Pupitre en marcha hay que cambiarlos en una copia.
 
-**Sin probar con KVM real:** `real_motor.py`, `real_reinicio.py` y `real_carga.py`, que no pasan por el portal; el resto de `docs/paso-a-rust.md`; Windows; y la actualización con una copia de una base real. Restaurar una clase entera está arreglado, pero no probado.
+**Sin probar con KVM real:** `real_motor.py`, `real_reinicio.py` y `real_carga.py`, que no pasan por el portal; el resto de `docs/paso-a-rust.md`; Windows; y la actualización con una copia de una base real.
 
 Siguiente: que Thiago repase su parte, decidir lo de las copias incompletas, y CI.
 
