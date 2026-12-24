@@ -532,6 +532,7 @@ impl PortalSolo {
             plantillas::NO_PARA,
             plantillas::ELIMINADA,
             central::SIN_WINDOWS,
+            "El almacén «",
         ];
         let publico = publico.iter().any(|x| fallo.starts_with(x));
         let (nuevo, aviso) = match estado {

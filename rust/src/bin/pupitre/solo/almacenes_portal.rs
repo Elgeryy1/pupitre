@@ -195,7 +195,7 @@ impl PortalSolo {
         };
         match res.map_err(Fallo::from) {
             Err(Fallo::Problema(c, s)) => Ok(error(c, &s)),
-            r => Ok(r?),
+            r => Ok(r.inspect_err(|e| eprintln!("almacenes: {e}"))?),
         }
     }
     /// Con los discos que sirven de base a otro.

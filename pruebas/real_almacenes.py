@@ -1,6 +1,6 @@
 """Varios almacenes con libvirt de verdad: crear, iniciar y mover entre discos, desmontar, lleno a mitad y corte a mitad.
 Solo en un servidor desechable con la plantilla importada y «sudo» sin contraseña: monta dos discos virtuales (archivos con ext4)
-en /mnt/pupitre-almacen-{a,b} y al acabar los desmonta y los borra. Ocupa hasta 30 GB.
+en /mnt/pupitre-almacen-{a,b} y al acabar los desmonta y los borra. Ocupa hasta 30 GB (los discos, de 32 GB, son dispersos).
 
     VDI_PRUEBA_PORTAL=/ruta/de/pupitre ~/vdi/venv/bin/python pruebas/real_almacenes.py
 
@@ -137,8 +137,8 @@ for d in (A, B):
     sudo("sh", "-c", f"mountpoint -q {d} && umount {d} || true")
     sudo("mkdir", "-p", d)
     sudo("truncate", "-s", "0", str(d) + ".img")
-    sudo("truncate", "-s", "16G", str(d) + ".img")
-    sudo("mkfs.ext4", "-q", "-F", str(d) + ".img")
+    sudo("truncate", "-s", "32G", str(d) + ".img")
+    sudo("mkfs.ext4", "-q", "-F", "-m", "0", str(d) + ".img")
     montar(d)
 DATOS.parent.mkdir(parents=True, exist_ok=True)
 try:
@@ -163,13 +163,17 @@ try:
     hasta(lambda: len(discos(A)) == 2 and escritorio(e)["estado"] == "apagado", 120, "no guarda el punto")
 
     t = mover("escritorio", e, "Rapido")
+    hasta(lambda: discos(A) == [], 90, "no quita lo de antes")     # libvirt borra un poco después
     ok("se mueve entre dos almacenes de más, con su punto", t["fase"] == "hecho" and len(discos(B)) == 2 and discos(A) == [], f"{t} {discos(A)} {discos(B)}")
     iniciar(e, "arranca después de moverlo")
     t = mover("escritorio", e, "Principal")
+    hasta(lambda: discos(B) == [], 90, "no quita lo de antes")
     ok("vuelve al principal", t["fase"] == "hecho" and len(principal()) == 2 and discos(B) == [], f"{t} {principal()}")
     iniciar(e, "arranca en el principal")
 
     api("almacenes", {"uso": "plantillas", "almacen": "Rapido"})
+    api(f"escritorios/{e}/encender", {})
+    hasta(lambda: escritorio(e)["estado"] == "listo", 420, "no se inicia para guardar la plantilla")
     api("plantillas", {"escritorio": e, "nombre": "Mía", "detalle": ""}, 202)
     p = hasta(lambda: next((t for t in api("estado")["plantillas"] if t["nombre"] == "Mía" and t["estado"] == "lista"), None), 600, "no guarda la plantilla")["id"]
     parado(e)
@@ -193,6 +197,8 @@ try:
     api("escritorios", {"nombre": "Tres", "plantilla": "debian13xfce", "ram": 1024, "cpu": 1, "red": "aislada"})
     time.sleep(5)
     ok("no escribe en el punto de montaje vacío", list(A.iterdir()) == [], str(list(A.iterdir())))
+    tres = next(x for x in api("estado")["escritorios"] if x["nombre"] == "Tres")
+    ok("y el que iba a nacer ahí dice por qué", "no está montado" in tres["aviso"], tres["aviso"])
     matar()
     montar(A)
     arrancar()
@@ -205,13 +211,13 @@ try:
     MANDO.write_text("lento")
     api("almacenes/mover", {"tipo": "escritorio", "id": e, "almacen": "Rapido"}, 202)
     time.sleep(2)
-    hueco = os.statvfs(B).f_bavail * os.statvfs(B).f_frsize
-    subprocess.run(["fallocate", "-l", str(hueco - 65536), B / "relleno"], check=True)
+    s = os.statvfs(B)          # sin bloques reservados (mkfs -m 0): lo libre es lo que hay
+    sudo("fallocate", "-l", s.f_bavail * s.f_frsize - (8 << 20), B / "relleno")
     MANDO.unlink()
     t = fin()
     ok("lleno a mitad: falla y lo dice", t["fase"] == "mal", str(t))
     hay = discos(B)
-    (B / "relleno").unlink()
+    sudo("rm", B / "relleno")
     hasta(lambda: len(discos(B)) == 1, 120, "quedan restos")
     ok("y todo sigue donde estaba, sin restos", ver(e)["almacen"] == "Principal" and principal() == antes and len(discos(B)) == 1, f"{hay} {discos(B)} {principal()}")
     iniciar(e, "el que no se pudo mover sigue arrancando")
