@@ -80,6 +80,12 @@ with sync_playwright() as pw:
     a.get_by_label("Código de instalación").fill((DATOS / "codigo-instalacion").read_text().strip()); a.get_by_label("Tu nombre").fill("Administración"); a.get_by_label("Usuario").fill("admin")
     a.get_by_label("Contraseña", exact=True).fill(CLAVE); a.get_by_label("Repite la contraseña").fill(CLAVE); a.get_by_role("button", name="Crear cuenta y entrar").click(); expect(a.locator(".lado")).to_be_visible()
     s, ana = pide(a, "personas", {"nombre": "Ana Gil", "usuario": "ana", "rol": "alumno", "grupo": "SMX 1A"}); assert s < 300, ana
+    # Sin esto el escritorio no tiene la tarjeta por la que se entra, y se dice.
+    s, r = pide(a, "escritorios", {"nombre": "Sin entrada", "plantilla": "debian13xfce", "dueno": 1, "cpu": 1, "ram": 1024, "red": "aislada", "encender": True}); assert s < 300, r
+    x = espera(lambda: (filas("SELECT * FROM escritorios WHERE nombre='Sin entrada' AND estado='listo'") or [None])[0], 300)
+    s, r = pide(a, "hora-punta/" + x["id"], {"nivel": "tranquilo", "puerto": 8000}); ok("sin las entradas activadas se dice qué activar", s == 409 and "Ver las webs" in r["error"], (s, r))
+    pide(a, f"escritorios/{x['id']}/apagar", {})
+    s, r = pide(a, "ajustes/entradas", {"web": True}); assert s < 300, r
     s, r = pide(a, "escritorios", {"nombre": "Mi web", "plantilla": "debian13xfce", "dueno": ana["id"], "cpu": 1, "ram": 1024, "red": "internet", "encender": True}); assert s < 300, r
     e = espera(lambda: (filas("SELECT * FROM escritorios WHERE dueno=? AND estado='listo'", ana["id"]) or [None])[0], 300); assert e, "no se ha creado el escritorio"
     assert espera(lambda: vm(e["uuid"], "echo si") == "si", 300), "el agente no contesta"

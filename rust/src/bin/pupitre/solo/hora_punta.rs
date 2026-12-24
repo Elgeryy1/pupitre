@@ -579,6 +579,12 @@ fn guardar(
     })
 }
 
+/// Las entradas por SSH y web están desactivadas en todo el portal.
+fn sin_entrada(portal: &PortalSolo) -> Result<bool, Error> {
+    let x = sesion::ajuste(&portal.estado()?.bd.0, "entradas")?;
+    Ok(x["ssh"] != true && x["web"] != true)
+}
+
 async fn empezar(portal: &Arc<PortalSolo>, p: Pedida) -> Result<(), Respuesta> {
     let no = |c: StatusCode, t: &str| Err(error(c, t));
     let (sitio, viva) = match coger_sitio(portal, &p) {
@@ -601,7 +607,15 @@ async fn empezar(portal: &Arc<PortalSolo>, p: Pedida) -> Result<(), Respuesta> {
     // El destino lo pone el servidor: un puerto de 127.0.0.1 que lleva a ese puerto de esa máquina.
     let paso = match portal.puente.paso(&p.maquina.uuid, p.puerto).await {
         Ok(x) => x,
-        Err(e) => return no(StatusCode::CONFLICT, e.0),
+        Err(e) => {
+            // La tarjeta por la que se entra solo se pone al arrancar con esto activado: reiniciar sin más no arregla nada.
+            let texto = if sin_entrada(portal).unwrap_or(false) {
+                "Para usar «Hora punta», administración tiene que activar «Ver las webs de los escritorios» en «SSH y webs». Después, para el escritorio y vuelve a iniciarlo."
+            } else {
+                e.0
+            };
+            return no(StatusCode::CONFLICT, texto);
+        }
     };
     let Ok(destino) = carga::Destino::nuevo(paso.puerto(), p.puerto, p.ruta.clone()) else {
         return Err(averia());
