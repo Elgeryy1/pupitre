@@ -61,7 +61,7 @@ async def principal(cliente):
             ficha = secrets.token_urlsafe(32)
             huella = hashlib.sha256(ficha.encode()).hexdigest()
             db.execute("INSERT INTO sesiones VALUES(?,4,?)", (huella, time.time() + 3600))
-            db.execute("INSERT INTO suplencias VALUES(?,1,'x')", (huella,))
+            db.execute("INSERT INTO suplencias VALUES(?,1,?)", (huella, hashlib.sha256(sesiones["admin"].encode()).hexdigest()))
         sesiones["suplente"] = ficha
 
         async with rust(datos) as base:

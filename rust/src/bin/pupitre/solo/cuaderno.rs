@@ -70,13 +70,20 @@ fn nota(d: &Value) -> Result<String, String> {
 }
 
 /// Por qué no cabe otra prueba. Al llegar al tope se avisa: nunca se borra nada solo.
-fn lleno(bd: &Connection, persona: i64, escritorio: &str, nueva: i64) -> Result<Option<String>, Error> {
+fn lleno(
+    bd: &Connection,
+    persona: i64,
+    escritorio: &str,
+    nueva: i64,
+) -> Result<Option<String>, Error> {
     let (aqui, suyas, ocupa): (i64, i64, i64) = bd.query_row(
         "SELECT coalesce(sum(escritorio=?2),0),count(*),coalesce(sum(bytes),0) FROM cuaderno WHERE persona=?1",
         params![persona, escritorio],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    let total: i64 = bd.query_row("SELECT coalesce(sum(bytes),0) FROM cuaderno", [], |r| r.get(0))?;
+    let total: i64 = bd.query_row("SELECT coalesce(sum(bytes),0) FROM cuaderno", [], |r| {
+        r.get(0)
+    })?;
     Ok(if aqui >= POR_CUADERNO {
         Some(format!(
             "Este cuaderno ya tiene {POR_CUADERNO} pruebas. Borra las que sobren para guardar más."
@@ -294,7 +301,9 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         .iter()
         .map(|(id, _, cuando, nota)| json!({"id":id,"cuando":cuando,"nota":nota}))
         .collect::<Vec<_>>();
-    hecho(json!({"nombre":nombre,"pruebas":lista,"propio":suyo.is_some(),"tope":POR_CUADERNO,"largo":LARGO_NOTA}))
+    hecho(
+        json!({"nombre":nombre,"pruebas":lista,"propio":suyo.is_some(),"tope":POR_CUADERNO,"largo":LARGO_NOTA}),
+    )
 }
 
 fn archivo(tipo: &'static str, cuerpo: Vec<u8>) -> Respuesta {
@@ -422,10 +431,11 @@ fn memoria(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let Some(nombre) = titulo(&l) else {
         return no(StatusCode::NOT_FOUND, "Este cuaderno está vacío.");
     };
-    let persona: String =
-        c.bd.query_row("SELECT nombre FROM personas WHERE id=?", [c.persona.id], |r| {
-            r.get(0)
-        })?;
+    let persona: String = c.bd.query_row(
+        "SELECT nombre FROM personas WHERE id=?",
+        [c.persona.id],
+        |r| r.get(0),
+    )?;
     let (nombre, persona) = (escapar(nombre), escapar(&persona));
     let mut html = format!(
         "<!doctype html>\n<html lang=\"es\"><head><meta charset=\"utf-8\">\
