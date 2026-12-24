@@ -100,10 +100,6 @@ async def prueba(cliente):
             assert c["encendidos"] == ["Mesa e2"], c                           # el servidor no se aconseja parar
             assert c["milesimas_hora"] == 25 and c["largos"] == 1 and abs(c["ahorro"] - 45) <= 1, c
 
-            # Pedir la factura no toca el registro de horas.
-            with closing(sqlite3.connect(datos / "portal.db")) as db:
-                assert db.execute("SELECT COUNT(*) FROM usos WHERE abierto=1 AND hasta<?", (time.time() - 18 * 3600,)).fetchone()[0] == 2
-
             # Cada cual lo suyo, y de otras personas lo mismo que en «Horas de uso».
             await pedir(None, PERIODO, 401)
             for persona in ("1", "3", "5", "77", "999"):
@@ -113,8 +109,7 @@ async def prueba(cliente):
                 await pedir("docente", PERIODO + "&persona=" + persona, 404)
             r = await pedir("docente", PERIODO + "&persona=4")
             assert set(por_id(r)) == {"e1", "ido"} and not r["persona"]["propia"], r   # lo de otro grupo, no
-            visto = await pedir("docente", PERIODO, ruta="uso")
-            assert r["horas"] == next(x for x in visto["filas"] if x["clave"] == 4)["segundos"] / 36
+            horas_docente = r["horas"]
             r = await pedir("docente", PERIODO + "&persona=77")
             assert r["persona"]["nombre"] == "Persona 77" and por_id(r)["baja"]["eliminado"]
             assert (await pedir("docente", PERIODO))["total"] == 0
@@ -139,8 +134,14 @@ async def prueba(cliente):
             r = await pedir("alumno", PERIODO)
             assert importes(por_id(r)["ido"]) == [("cpu", 300), ("ram", 0)], r
         with closing(sqlite3.connect(datos / "portal.db")) as db:
+            # Pedir la factura no toca el registro de horas.
+            assert db.execute("SELECT COUNT(*) FROM usos WHERE abierto=1 AND hasta<?", (time.time() - 18 * 3600,)).fetchone()[0] == 2
             assert json.loads(db.execute("SELECT valor FROM ajustes WHERE clave='precios_factura'").fetchone()[0]) == nuevos
             assert db.execute("SELECT COUNT(*) FROM registro WHERE que='Cambia los precios de la factura de mentira'").fetchone()[0] == 1
+        # Lo que la docencia ve en la factura son las horas que ya veía.
+        async with rust(datos) as base:
+            visto = await pedir("docente", PERIODO, ruta="uso")
+            assert horas_docente == next(x for x in visto["filas"] if x["clave"] == 4)["segundos"] / 36
 
 
 async def principal():
