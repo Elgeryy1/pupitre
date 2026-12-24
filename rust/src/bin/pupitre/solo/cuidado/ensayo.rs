@@ -221,6 +221,7 @@ impl PortalSolo {
             let real = k.de_prueba(&volumenes[0])?;
             let de = (id.as_str(), uuid.as_str(), volumenes[0].as_str());
             let xml = definicion(&mut self.estado()?.bd, k.prefijo(), de, red, equipo, &real)?;
+            encendido::PRESTADA.store(RAM, Ordering::SeqCst);
             k.encender_prueba(&uuid, &xml)?;
             paso.set("listo");
             self.paso_de_prueba("Esperando a que conteste…");
@@ -234,6 +235,7 @@ impl PortalSolo {
             .unwrap_or_else(|_| Err("La comprobación se ha roto.".into()));
         self.paso_de_prueba("Borrándolo…");
         let quitado = self.quitar_prueba(&uuid, &volumenes);
+        encendido::PRESTADA.store(0, Ordering::SeqCst);
         match hecho {
             Err(_) if cede.load(Ordering::SeqCst) => {
                 let cuando = if que == "escritorio" {

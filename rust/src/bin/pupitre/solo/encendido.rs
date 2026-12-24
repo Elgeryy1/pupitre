@@ -1,5 +1,6 @@
 //! Límites del servidor y del dueño. Quien pulsa el botón puede ser otra persona.
 use super::*;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 use rusqlite::OptionalExtension;
 use sesion::consultas::{cuota_guardada, cuota_personal, uso_cuota};
@@ -48,6 +49,8 @@ fn cuota(nombre: &str, lim: &Value, uso: &Value, cpu: i64, ram: i64) -> Option<S
     None
 }
 
+/// MiB de la comprobación del servidor, que se retira en cuanto alguien los necesita.
+pub(super) static PRESTADA: AtomicI64 = AtomicI64::new(0);
 /// Memoria disponible en el servidor, en MiB.
 pub(super) fn libre() -> Result<i64, Error> {
     // Solo al compilar para desarrollo: el resultado de las pruebas no puede depender de lo que haya abierto en el equipo.
@@ -109,7 +112,7 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Err
             "No queda memoria para otro escritorio. Para alguno e inténtalo de nuevo.",
         )));
     }
-    if libre()? - pendiente - ram < 3072 {
+    if libre()? + PRESTADA.load(Ordering::SeqCst) - pendiente - ram < 3072 {
         return Ok(Some(String::from(
             "El servidor va justo de memoria ahora mismo. Apaga algún escritorio.",
         )));

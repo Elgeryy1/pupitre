@@ -168,6 +168,15 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Pendiente de prueba real.** El portal experimental usa el motor simulado, salvo con `PUPITRE_LIBVIRT`, y solo escucha en bucle local. La instalación habitual sigue en Python. Falta integrar libvirt y un invitado con agente para liberar espacio de verdad. El adaptador KVM devuelve que el invitado no ha respondido. Trabajar solo con copias marcadas por las pruebas. Restaurar sustituye el disco de la copia y las bajas pueden retirar sus datos.
 
+### Rama `g/nas-motor-copias`
+
+24 de diciembre, Claude de Gerard en el NAS. Unidas sobre `40e0826`: `g/relevo-motor-medios` (también en `g/nas-motor`) y `g/relevo-motor-copias`. La comprobación diaria sigue en `cuidado_fondo`: se ha quitado el segundo reloj que traía la rama de copias.
+
+- **Pasan en el NAS**, con libvirt de mentira: `motor_medios`, `windows_y_controladores`, `motor_copias`, `motor_comprobacion`, `motor_caida_copiando` y `copias_de_seguridad`. Falta KVM real.
+- **22 pruebas fallan en el NAS igual con estos cambios que sobre `40e0826` sin ellos** (mismos nombres). Faltan OVMF y `systemctl`; el resto de causas no está mirado. No dar la batería por buena.
+- Diferencia con Python: con el motor real, una copia incompleta no quita ninguna antigua. Si un disco falta para siempre, se acumulan hasta que no caben. Falta decidirlo.
+- **Siguen:** `g/relevo-motor-pantalla`, `-motor-plantillas`, `-neon` y `-arranque`.
+
 ### Rama `g/rust-claude`
 
 **Relevo, 23 de diciembre de 2026.** Los agentes Opus paran por orden de Gerard y sigue Sonnet. En esta rama solo hay lo revisado. Lo que estaba a medias está en ramas `g/relevo-…`, cada una con un commit «A MEDIAS». **Ninguna ha pasado el repaso.** Para unir una: `git cherry-pick -n`, resolver, repaso entero y un commit por pieza.
