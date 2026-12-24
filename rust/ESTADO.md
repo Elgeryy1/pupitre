@@ -527,3 +527,17 @@ Las dos salen de `40e0826`, están subidas y sin unir. No queda nada a medias en
 - **`g/rust-migrar`:** el modo solo pone al día al arrancar las bases de versiones anteriores, en una sola transacción, y no toca las más nuevas. [`esquema.json`](src/bin/pupitre/escritura/esquema.json) sale de Python: si cambian las tablas, `python3 tests/migrar.py x --generar`. Pasan `bases_anteriores`, las unitarias de `escritura` y Clippy.
 
 **Falta:** unirlas, el repaso entero y probarlo con una base real de un centro (copiada). La prueba parte de `pruebas/esquema_primero.sql`, con las tablas vacías.
+
+## Relevo de la unión `g/nas-a-union` (NAS A, 24 de diciembre de 2026)
+
+**Nada de esto está en verde:** sin CI, sin KVM y sin la batería entera sobre la unión.
+
+**Contiene**, sobre `g/rust-claude` (`40e0826`): `g/nas-servicio`, `g/nas-mudanzas-ldap`, `g/nas-windows-ciclo`, `g/nas-historial`, `g/nas-limites`, `g/nas-arranque`, `g/nas-instalar-cli`, `g/nas-entregas-real` y `g/nas-union-migrar` (`g/rust-migrar` + `g/rust-huecos`). No contiene `g/nas-motor*`, `g/nas-neon` ni `t/*`. El árbol quedó limpio y subido; `main` y `siguiente`, sin tocar.
+
+**Inventario.** `tests/autonomo.py` sobre el binario de la unión (código de `ac6d92e`): 8 pruebas, OK; reconoce 275 de 346 rutas. Las 71 que faltan son de examen (14), Moodle (27) y prácticas (30), de Thiago, que no están unidas aquí. Las tareas de fondo de Python fuera de esas tres partes se han repasado leyendo el código y tienen equivalente en Rust. Contar rutas no prueba que respondan igual.
+
+**Pasado en el NAS:** compilar, fmt y Clippy (salvo el aviso previo de `rescate.rs`); unitarias de librería 15/15 y del conmutador 6/6; `solo.py`, `puesta_solo esquema`, `servicio_solo.py`, `https_externo.py`, `historial_fondo.py`, `entregas.py`, `motor_solo entrega` y `migrar.py`.
+
+**Fallado:** unitarias del portal, 108 pasan, 2 fallan y 6 omitidas. `comparar_definiciones_con_python` no encuentra el firmware OVMF en el NAS; `un_medio_colgado_no_para_a_los_demas` falló una vez y pasa sola.
+
+**Falta:** la batería entera sobre la unión (las de sus partes tuvieron fallos; muchos también salen en la base), CI, KVM (incluidas la copia real de entregas, los límites en marcha y la tecla de Windows), systemd y proxy de verdad, y la puesta al día con una copia de una base real. El arreglo de Clippy en la prueba de `limites_vivos.rs` solo está en la unión, no en `g/nas-limites`.
