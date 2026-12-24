@@ -12,14 +12,14 @@ function cambiar() {
     if (f && (!TIPOS.includes(f.type) || f.size > TOPE)) { archivo.value = ""; return fallo("Elige una imagen PNG, JPG o WEBP de hasta 150 KB."); }
     poner(f || undefined);
   } });
-  const muestras = h("div", { class: "muestras" }), error = h("p", { class: "nota mal", role: "alert", hidden: true });
+  const vistas = h("div", { class: "centro-vistas" }), error = h("p", { class: "nota mal", role: "alert", hidden: true });
   const quitar = h("button", { type: "button", class: "suave", onclick: () => { archivo.value = ""; poner(null); } }, "Quitar el logotipo");
   const fallo = (t) => { error.textContent = t; error.hidden = false; };
   const poner = (x) => { URL.revokeObjectURL(url); url = x ? URL.createObjectURL(x) : ""; elegido = x; ver(); };
   const ver = () => {
     const n = nombre.value.trim(), de = url || (elegido === undefined && centro.logo ? `/api/centro/logo?v=${centro.logo}` : "");
     quitar.hidden = !de;
-    muestras.replaceChildren(...["claro", "oscuro"].map((t) => h("figure", {}, h("div", { class: "muestra " + t }, h("div", { class: n ? "logo centro" : "logo" },
+    vistas.replaceChildren(...["claro", "oscuro"].map((t) => h("figure", {}, h("div", { class: "centro-vista " + t }, h("div", { class: n ? "logo centro" : "logo" },
       de ? h("img", { class: "logo-centro", src: de, alt: n }) : marca(), n ? h("span", {}, h("strong", {}, n), h("small", {}, "Pupitre")) : "Pupitre")), h("figcaption", { class: "tenue" }, "En " + t))));
   };
   const enviar = async (datos, b) => {
@@ -36,7 +36,7 @@ function cambiar() {
     h("p", { class: "tenue" }, "Se ven al entrar, en el menú y en el título de la página, también sin haber entrado."),
     h("div", {}, h("label", { for: "centro-nombre" }, "Nombre del centro"), nombre),
     h("div", {}, h("label", { for: "centro-logo" }, "Logotipo"), archivo, h("div", { class: "tenue", id: "centro-ayuda" }, "PNG, JPG o WEBP, de hasta 150 KB y 2000 píxeles de lado. SVG no.")),
-    muestras, error,
+    vistas, error,
     h("div", { class: "fila" }, quitar, centro.nombre && h("button", { type: "button", class: "suave", onclick: (ev) => enviar({ nombre: "", logo: null }, ev.currentTarget) }, "Volver al de Pupitre")),
     h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"), h("button", { type: "submit" }, "Guardar"))));
   d.addEventListener("close", () => URL.revokeObjectURL(url));

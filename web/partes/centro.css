@@ -9,8 +9,8 @@
 .puerta .logo.centro strong{font-size:1.3rem}
 .corto .logo.centro>span{display:none}
 .corto .logo-centro{max-width:46px}
-.muestras{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem}
-.muestras figure{margin:0;min-width:0;text-align:center}
-.muestra{border:1px solid var(--linea);border-radius:10px;padding:.7rem;display:flex;justify-content:center;align-items:center;min-height:80px}
-.muestra.claro{background:#fbf8ec;color:#1c2b2e;--tenue:#56676a}
-.muestra.oscuro{background:#0d1517;color:#efece4;--tenue:#aab5b3}
+.centro-vistas{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem}
+.centro-vistas figure{margin:0;min-width:0;text-align:center}
+.centro-vista{border:1px solid var(--linea);border-radius:10px;padding:.7rem;display:flex;justify-content:center;align-items:center;min-height:80px}
+.centro-vista.claro{background:#fbf8ec;color:#1c2b2e;--tenue:#56676a}
+.centro-vista.oscuro{background:#0d1517;color:#efece4;--tenue:#aab5b3}
