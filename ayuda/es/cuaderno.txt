@@ -1,0 +1,17 @@
+titulo: Guardar pruebas y montar la memoria
+para: alumno
+orden: 6
+pantallas: cuaderno
+palabras: cuaderno; captura; prueba; memoria; pantallazo; foto de la pantalla; nota; imprimir; pdf; informe
+consigue: Ir guardando lo que haces y tener la memoria lista al final.
+
+1. Inicia tu escritorio y ábrelo.
+2. Cuando quieras conservar lo que se ve, pulsa [Guardar prueba]. Escribe una nota si quieres y pulsa [Guardar nota].
+3. Entra en {cuaderno} y pulsa [Ver las pruebas]. Cambia las notas y el orden, y borra las que sobren.
+4. Pulsa [Descargar la memoria]. Abre el archivo y usa Imprimir para guardarlo en PDF.
+
+Si falla
+- No sale el botón [Guardar prueba]: solo está en tu propio escritorio y fuera de un examen.
+- Dice que está parado: pulsa [Iniciar] y vuelve a intentarlo.
+- Dice que está lleno: borra pruebas que sobren. Nunca se borra nada solo.
+- Quién lo ve: solo tú. Tu docente no ve tu cuaderno.
