@@ -12,6 +12,21 @@ pub(super) struct Tarjeta {
     /// El suyo en este servidor. Cero en una vista previa.
     #[serde(default)]
     pub puerto: u16,
+    /// El puente del servidor al que va, si es una red del centro unida a uno, y su VLAN (cero, sin etiqueta).
+    #[serde(default)]
+    pub puente: String,
+    #[serde(default)]
+    pub vlan: u16,
+}
+
+/// El filtro de las tarjetas que van a un puente: ni suplantar la dirección física ni repartir direcciones en la red del centro.
+pub(crate) fn filtro_puente(familia: &str) -> (String, String) {
+    let nombre = format!("{familia}-puente");
+    let xml = format!(
+        "<filter name='{nombre}' chain='root'><filterref filter='no-mac-spoofing'/><filterref filter='no-arp-mac-spoofing'/>\
+         <rule action='drop' direction='out' priority='100'><udp srcportstart='67' srcportend='67'/></rule></filter>"
+    );
+    (nombre, xml)
 }
 
 pub(crate) struct Configuracion {
@@ -113,8 +128,9 @@ impl Equipo {
         t
     }
 
-    fn practica(&self, x: &Tarjeta) -> Result<Element, Error> {
-        let mut t = nodo("interface", &[("type", "udp")]);
+    fn practica(&self, x: &Tarjeta, familia: &str) -> Result<Element, Error> {
+        let tipo = if x.puente.is_empty() { "udp" } else { "bridge" };
+        let mut t = nodo("interface", &[("type", tipo)]);
         let mac = match x.mac.as_deref().filter(|s| !s.is_empty()) {
             Some(s)
                 if s.split(':').count() == 6
@@ -130,6 +146,18 @@ impl Equipo {
             }
         };
         poner(&mut t, nodo("mac", &[("address", &mac)]));
+        if !x.puente.is_empty() {
+            poner(&mut t, nodo("source", &[("bridge", &x.puente)]));
+            if x.vlan > 0 {
+                let mut v = nodo("vlan", &[]);
+                poner(&mut v, nodo("tag", &[("id", &x.vlan.to_string())]));
+                poner(&mut t, v);
+            }
+            poner(&mut t, nodo("model", &[("type", &self.tarjeta_red)]));
+            let filtro = filtro_puente(familia).0;
+            poner(&mut t, nodo("filterref", &[("filter", &filtro)]));
+            return Ok(t);
+        }
         let mut fuente = nodo(
             "source",
             &[
@@ -162,7 +190,7 @@ impl Equipo {
             if t.red == 0 || !ids.insert(t.red) {
                 return Err("Revisa las redes de prácticas.".into());
             }
-            lista.push((t.orden, t.red, self.practica(t)?));
+            lista.push((t.orden, t.red, self.practica(t, &c.familia)?));
         }
         lista.sort_by_key(|x| (x.0, x.1));
         Ok(lista
@@ -176,7 +204,9 @@ impl Equipo {
             if t.name == "interface"
                 && (self.examen == "nada"
                     || self.examen == "practicas"
-                        && t.attributes.get("type").is_some_and(|s| s == "network"))
+                        && t.attributes
+                            .get("type")
+                            .is_some_and(|s| s == "network" || s == "bridge"))
             {
                 poner(t, nodo("link", &[("state", "down")]));
             }

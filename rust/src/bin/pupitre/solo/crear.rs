@@ -421,7 +421,14 @@ pub(super) fn retomar(bd: &mut Escritor, m: &mut Central) -> Result<(), Error> {
 
 fn asignar(c: &Contexto<'_>, id: &str, uuid: &str, p: &Persona) -> Result<Option<Cambio>, Error> {
     let bd = c.bd;
-    let r = &c.datos["red_practicas"];
+    let mut r = &c.datos["red_practicas"];
+    // Sin elegir ninguna, la del centro que lleve la plantilla.
+    if r.is_null() || r == "" {
+        redes_centro::de_plantilla(bd, id, uuid, p.id)?;
+    }
+    if r == "ninguna" {
+        r = &Value::Null;
+    }
     if r == "personal" {
         let red = match bd
             .query_row(
@@ -470,12 +477,18 @@ fn asignar(c: &Contexto<'_>, id: &str, uuid: &str, p: &Persona) -> Result<Option
         else {
             return Ok(Some(oculta()));
         };
+        let centro = redes_centro::es(bd, red)?;
         if !(c
             .persona
             .accesible(bd, "red", &red.to_string(), Some(dueno))?
-            || c.persona.rol >= Rol::Docente && c.persona.alcanza(bd, dueno)?)
+            || !centro && c.persona.rol >= Rol::Docente && c.persona.alcanza(bd, dueno)?)
         {
             return Ok(Some(oculta()));
+        }
+        if centro && !redes_centro::puede(bd, red, p.id)? {
+            let nombre: String =
+                bd.query_row("SELECT nombre FROM redes WHERE id=?", [red], |r| r.get(0))?;
+            return Ok(Some(mal(&redes_centro::sin_compartir(&nombre))));
         }
         if clase == "personal" && dueno != p.id {
             return Ok(Some(mal(
@@ -526,6 +539,14 @@ pub(super) fn conectar(
     rango: &str,
 ) -> Result<Option<Cambio>, Error> {
     use std::collections::BTreeSet;
+    // La de un puente no reparte direcciones.
+    if rango.is_empty() {
+        bd.execute(
+            "INSERT INTO tarjetas(escritorio,red,orden,numero,mac) VALUES(?,?,1,0,'')",
+            params![id, red],
+        )?;
+        return Ok(None);
+    }
     let bits = rango
         .rsplit_once('/')
         .ok_or("Rango no válido.")?

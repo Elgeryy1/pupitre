@@ -101,6 +101,7 @@ mod reconocer;
 mod recuperar_clave;
 mod recursos;
 mod redes;
+mod redes_centro;
 mod referencia_api;
 mod reparto_externo;
 mod reservas;
@@ -322,6 +323,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| recursos::ruta(metodo, camino))
         .or_else(|| limites::ruta(metodo, camino))
         .or_else(|| redes::ruta(metodo, camino))
+        .or_else(|| redes_centro::ruta(metodo, camino))
         .or_else(|| manual::ruta(metodo, camino))
         .or_else(|| aula::ruta(metodo, camino))
         .or_else(|| directo::ruta(metodo, camino))
@@ -594,6 +596,9 @@ impl PortalSolo {
                 "lti_miembros",
                 "practica_repartos",
                 "redes",
+                "redes_centro",
+                "puentes_permitidos",
+                "plantilla_redes",
                 "reservas",
                 "horarios",
                 "examenes",

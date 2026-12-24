@@ -214,6 +214,8 @@
   {"metodo": "POST", "ruta": "/api/redes/{id}", "rol": "alumno", "que": "Cambia una red de prácticas: nombre, rango, dhcp, falsear, proteger", "permiso": "todo", "campos": {"nombre": "", "rango": "", "dhcp": "", "falsear": "", "proteger": ""}},
   {"metodo": "POST", "ruta": "/api/redes/{id}/compartir", "rol": "docente", "que": "Con quién se comparte una red: con [{con, valor}]", "permiso": "todo", "campos": {"con": "[{con, valor}]"}},
   {"metodo": "POST", "ruta": "/api/redes/{id}/conectar", "rol": "docente", "que": "Conecta o quita de una vez los escritorios de un grupo, o los de la lista", "permiso": "todo"},
+  {"metodo": "GET", "ruta": "/api/redes-puentes", "rol": "admin", "que": "Los puentes del servidor y los que se pueden usar en redes del centro", "permiso": "lectura", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/redes-puentes", "rol": "admin", "que": "Permite un puente para las redes del centro o deja de permitirlo: puente, vlan, quitar", "permiso": "todo", "campos": {"puente": "", "vlan": "", "quitar": false}, "solo_rust": true},
   {"metodo": "GET", "ruta": "/api/registro", "rol": "gestor", "que": "Actividad reciente", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/reglas", "rol": "admin", "que": "Reglas de reserva", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/reglas", "rol": "admin", "que": "Guarda una regla de reserva: nombre, prioridad, antelacion, duracion (minutos), maximo, con [{con, valor}]", "permiso": "todo", "campos": {"nombre": "", "prioridad": "", "antelacion": "", "duracion": "minutos", "maximo": "", "con": "[{con, valor}]"}},

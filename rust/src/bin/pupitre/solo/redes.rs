@@ -129,7 +129,7 @@ fn es_ipv6(s: &str) -> bool {
         && u128::from(ip) & u128::MAX.checked_shr(bits).unwrap_or(0) == 0
 }
 
-fn rango(v: &Value) -> Res<Rango> {
+pub(super) fn rango(v: &Value) -> Res<Rango> {
     let s = v.as_str().unwrap_or_default().trim();
     let n = Rango::leer(s);
     if n.is_none() && !es_ipv6(s) {
@@ -150,7 +150,7 @@ fn rango(v: &Value) -> Res<Rango> {
     Ok(n)
 }
 
-fn rango_libre(i: i64) -> String {
+pub(super) fn rango_libre(i: i64) -> String {
     format!("10.{}.{}.0/24", 100 + i / 250 % 100, i % 250 + 1)
 }
 
@@ -166,8 +166,18 @@ struct Red {
     dhcp: bool,
     falsear: bool,
     proteger: bool,
+    /// Del centro: la crea administración y la usa aquel con quien la comparta.
+    centro: bool,
+    detalle: String,
+    puente: String,
+    vlan: i64,
 }
-const RED: &str = "SELECT id,nombre,clase='personal',dueno,categoria,grupo,rango,dhcp,falsear,proteger FROM redes";
+const RED: &str =
+    "SELECT id,nombre,clase='personal',dueno,categoria,grupo,rango,dhcp,falsear,proteger,
+    EXISTS(SELECT 1 FROM redes_centro c WHERE c.red=redes.id),
+    coalesce((SELECT detalle FROM redes_centro c WHERE c.red=redes.id),''),
+    coalesce((SELECT puente FROM redes_centro c WHERE c.red=redes.id),''),
+    coalesce((SELECT vlan FROM redes_centro c WHERE c.red=redes.id),0) FROM redes";
 
 fn leer_red(r: &Row<'_>) -> rusqlite::Result<Red> {
     Ok(Red {
@@ -181,19 +191,32 @@ fn leer_red(r: &Row<'_>) -> rusqlite::Result<Red> {
         dhcp: r.get(7)?,
         falsear: r.get(8)?,
         proteger: r.get(9)?,
+        centro: r.get(10)?,
+        detalle: r.get(11)?,
+        puente: r.get(12)?,
+        vlan: r.get(13)?,
     })
 }
 impl Red {
     fn clase(&self) -> &'static str {
-        if self.personal { "personal" } else { "grupo" }
+        if self.centro {
+            "centro"
+        } else if self.personal {
+            "personal"
+        } else {
+            "grupo"
+        }
     }
     fn la_usa(&self, bd: &Connection, p: &Persona) -> rusqlite::Result<bool> {
         Ok(
             p.accesible(bd, "red", &self.id.to_string(), Some(self.dueno))?
-                || p.al_menos(Rol::Docente) && p.alcanza(bd, self.dueno)?,
+                || !self.centro && p.al_menos(Rol::Docente) && p.alcanza(bd, self.dueno)?,
         )
     }
     fn la_gobierna(&self, bd: &Connection, p: &Persona) -> rusqlite::Result<bool> {
+        if self.centro {
+            return Ok(p.rol == Rol::Admin);
+        }
         Ok(self.dueno == p.id || p.al_menos(Rol::Gestor) && p.alcanza(bd, self.dueno)?)
     }
 }
@@ -422,14 +445,22 @@ fn conectar(bd: &Connection, e: &Escritorio, r: &Red) -> Res<bool> {
     if r.personal && r.dueno != e.dueno {
         return mal("Una red personal solo sirve para los escritorios de su dueño.");
     }
-    let n = Rango::guardado(&r.rango)?;
-    let usados = bd
-        .prepare("SELECT numero FROM tarjetas WHERE red=?")?
-        .query_map([r.id], |f| f.get(0))?
-        .collect::<rusqlite::Result<BTreeSet<i64>>>()?;
-    let Some(numero) = (n.primero()..n.direcciones() - 2).find(|k| !usados.contains(k)) else {
-        return conflicto("No quedan direcciones en esa red.".into());
-    };
+    if r.centro && !redes_centro::puede(bd, r.id, e.dueno)? {
+        return mal(&redes_centro::sin_compartir(&r.nombre));
+    }
+    // La de un puente no reparte direcciones.
+    let mut numero = 0;
+    if r.puente.is_empty() {
+        let n = Rango::guardado(&r.rango)?;
+        let usados = bd
+            .prepare("SELECT numero FROM tarjetas WHERE red=?")?
+            .query_map([r.id], |f| f.get(0))?
+            .collect::<rusqlite::Result<BTreeSet<i64>>>()?;
+        let Some(libre) = (n.primero()..n.direcciones() - 2).find(|k| !usados.contains(k)) else {
+            return conflicto("No quedan direcciones en esa red.".into());
+        };
+        numero = libre;
+    }
     let l = tarjetas(bd, e)?;
     if l.len() >= MAX_TARJETAS {
         return mal(&format!(
@@ -467,7 +498,16 @@ fn mac_libre(bd: &Connection, e: &Escritorio, red: i64) -> rusqlite::Result<Stri
         .unwrap_or_default())
 }
 
-fn desconectar(bd: &Connection, e: &Escritorio, red: i64) -> rusqlite::Result<()> {
+fn desconectar(bd: &Connection, e: &Escritorio, red: i64) -> Res<()> {
+    // Lo que va a un puente no se puede cortar con la máquina en marcha.
+    if e.estado != "apagado"
+        && e.estado != "error"
+        && bd
+            .prepare("SELECT 1 FROM enchufes n JOIN redes_centro c ON c.red=n.red WHERE n.escritorio=? AND n.red=? AND c.puente<>''")?
+            .exists(params![e.id, red])?
+    {
+        return conflicto(format!("Para «{}» antes de quitarle esa red.", e.nombre));
+    }
     for t in ["tarjetas", "enchufes"] {
         bd.execute(
             &format!("DELETE FROM {t} WHERE escritorio=? AND red=?"),
@@ -480,7 +520,7 @@ fn desconectar(bd: &Connection, e: &Escritorio, red: i64) -> rusqlite::Result<()
 /// Aviso si un escritorio tiene dos redes con las mismas direcciones: desde dentro, una de las dos parece rota.
 fn choque(bd: &Connection, id: &str) -> Result<Option<String>, Error> {
     let l = bd
-        .prepare("SELECT r.nombre,r.rango FROM tarjetas t JOIN redes r ON r.id=t.red WHERE t.escritorio=? ORDER BY t.orden")?
+        .prepare("SELECT r.nombre,r.rango FROM tarjetas t JOIN redes r ON r.id=t.red WHERE t.escritorio=? AND r.rango<>'' ORDER BY t.orden")?
         .query_map([id], |f| Ok((f.get::<_, String>(0)?, f.get::<_, String>(1)?)))?
         .map(|x| {
             let (nombre, rango) = x?;
@@ -544,6 +584,11 @@ fn publica(c: &Contexto<'_>, r: &Red) -> Result<Value, Error> {
     if mia && !r.personal {
         x["compartida"] = json!(permisos::compartido_con(bd, "red", &r.id.to_string())?);
     }
+    if r.centro {
+        x["detalle"] = r.detalle.clone().into();
+        x["puente"] = r.puente.clone().into();
+        x["vlan"] = r.vlan.into();
+    }
     Ok(x)
 }
 
@@ -568,6 +613,9 @@ fn lista(c: &mut Contexto<'_>) -> Res<Cambio> {
 }
 
 fn crear(c: &mut Contexto<'_>) -> Res<Cambio> {
+    if c.datos["centro"] == true {
+        return redes_centro::crear(c);
+    }
     let (bd, p, d) = (c.bd, c.persona, c.datos);
     // Un nombre con solo cifras puede llegar como número.
     let texto = |v: &Value| match v {
@@ -627,6 +675,16 @@ fn cambiar(c: &mut Contexto<'_>) -> Res<Cambio> {
         claves::texto(d, "nombre", "el nombre de la red", 40)?
     };
     // Un rango de antes puede estar ya reservado: solo se revisa si cambia.
+    if r.centro {
+        redes_centro::describir(bd, r.id, d)?;
+    }
+    if !r.puente.is_empty() {
+        bd.execute(
+            "UPDATE redes SET nombre=? WHERE id=?",
+            params![nombre, r.id],
+        )?;
+        return Ok(bien(json!({}), format!("Cambia la red «{}»", r.nombre)));
+    }
     let v = &d["rango"];
     let n = if v.is_null() || v == "" || *v == r.rango {
         Rango::guardado(&r.rango)?
@@ -682,6 +740,9 @@ fn cambiar(c: &mut Contexto<'_>) -> Res<Cambio> {
 
 fn borrar(c: &mut Contexto<'_>) -> Res<Cambio> {
     let r = suya(c)?;
+    if r.centro {
+        redes_centro::libre_para_borrar(c.bd, r.id)?;
+    }
     despedir::quitar_red(c.bd, r.id)?;
     Ok(Cambio::bien(&format!("Elimina la red «{}»", r.nombre)))
 }
@@ -689,7 +750,10 @@ fn borrar(c: &mut Contexto<'_>) -> Res<Cambio> {
 /// Las redes de quien ya no está, con sus tarjetas.
 pub(super) fn limpiar(bd: &Connection) -> Result<(), Error> {
     let l = bd
-        .prepare("SELECT id FROM redes WHERE NOT EXISTS(SELECT 1 FROM personas p WHERE p.id=redes.dueno)")?
+        .prepare(
+            "SELECT id FROM redes WHERE NOT EXISTS(SELECT 1 FROM personas p WHERE p.id=redes.dueno)
+            AND NOT EXISTS(SELECT 1 FROM redes_centro c WHERE c.red=redes.id)",
+        )?
         .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<Vec<i64>>>()?;
     for id in l {
@@ -707,7 +771,11 @@ fn compartir(c: &mut Contexto<'_>) -> Res<Cambio> {
         return mal("Revisa con quién se comparte.");
     }
     recursos::compartir(c, "red", &r.id.to_string())?;
-    Ok(Cambio::json(StatusCode::OK, json!({"ok":true}), None))
+    let mut x = json!({"ok":true});
+    if r.centro {
+        x["pierden"] = redes_centro::avisar_sin_permiso(c.bd, r.id, &r.nombre)?.into();
+    }
+    Ok(Cambio::json(StatusCode::OK, x, None))
 }
 
 /// Conecta o quita de una vez los escritorios de un grupo, o los de la lista.
@@ -715,7 +783,8 @@ fn conectar_varios(c: &mut Contexto<'_>) -> Res<Cambio> {
     let (bd, d) = (c.bd, c.datos);
     let r = pedida(c)?;
     let quitar = d["quitar"] == true;
-    if quitar {
+    // De una red del centro, cada cual quita los escritorios a los que llega.
+    if quitar && !r.centro {
         exige_gobierno(c, &r)?;
     }
     let es = if vacio(&d["grupo"]) {
@@ -811,7 +880,12 @@ fn ficha(c: &mut Contexto<'_>) -> Res<Cambio> {
     )? {
         if r.la_usa(bd, p)? {
             personal |= r.personal;
-            redes.push(json!({"id":r.id,"nombre":r.nombre,"clase":r.clase()}));
+            let mut x = json!({"id":r.id,"nombre":r.nombre,"clase":r.clase()});
+            if r.centro {
+                x["detalle"] = r.detalle.into();
+                x["puente"] = (!r.puente.is_empty()).into();
+            }
+            redes.push(x);
         }
     }
     let unidas = bd
@@ -821,10 +895,14 @@ fn ficha(c: &mut Contexto<'_>) -> Res<Cambio> {
     let tarjetas = tarjetas(bd, &e)?
         .into_iter()
         .map(|x| {
-            json!({"red":x.red,"nombre":x.nombre,"clase":x.clase,"orden":x.orden,"ip":x.ip,"mac":x.mac,
-            "unida":unidas.contains(&x.red)})
+            let mut t = json!({"red":x.red,"nombre":x.nombre,"clase":x.clase,"orden":x.orden,"ip":x.ip,"mac":x.mac,
+            "unida":unidas.contains(&x.red)});
+            if redes_centro::es(bd, x.red)? && !redes_centro::puede(bd, x.red, e.dueno)? {
+                t["sin_permiso"] = true.into();
+            }
+            Ok(t)
         })
-        .collect::<Vec<_>>();
+        .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(Cambio::json(
         StatusCode::OK,
         json!({"tarjetas":tarjetas,"redes":redes,"personal":personal,"maximo":MAX_TARJETAS,"choque":choque(bd,&e.id)?,

@@ -100,6 +100,9 @@ fn editar(c: &Contexto<'_>, t: &Value) -> Result<Cambio, Error> {
         Some(Value::Bool(b)) => *b,
         _ => return Ok(mal("Petición no válida.")),
     };
+    if let Some(f) = redes_centro::poner_plantilla(c, c.camino[1])? {
+        return Ok(f);
+    }
     c.bd.execute(
         "UPDATE plantillas SET nombre=?,detalle=?,activa=? WHERE id=?",
         params![nombre, detalle, activa, c.camino[1]],
