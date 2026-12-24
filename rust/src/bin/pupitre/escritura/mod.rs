@@ -67,6 +67,9 @@ impl Escritor {
         if tablas.contains(&"paradas") {
             bd.execute_batch(super::solo::paradas::PREPARAR)?;
         }
+        if tablas.contains(&"red_cortes") {
+            bd.execute_batch(super::solo::red_viva::PREPARAR)?;
+        }
         // SQLite también consulta al autorizador al preparar los disparadores
         // y las acciones en cascada. Una tabla desconocida queda denegada.
         bd.authorizer(Some(move |ctx: AuthContext<'_>| {

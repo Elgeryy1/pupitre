@@ -276,5 +276,11 @@
   {"metodo": "GET", "ruta": "/api/viajeras/{id}/archivo", "rol": "docente", "que": "Descarga el archivo preparado de una plantilla. Admite pedir trozos", "permiso": "todo", "solo_rust": true},
   {"metodo": "PUT", "ruta": "/api/viajeras/{id}/datos", "rol": "docente", "que": "Sube un trozo del archivo. En la dirección, desde: el byte en el que empieza", "permiso": "todo", "solo_rust": true},
   {"metodo": "POST", "ruta": "/api/viajeras/{id}/guardar", "rol": "docente", "que": "Guarda como plantilla propia lo subido y comprobado: nombre, detalle y practicas", "permiso": "todo", "solo_rust": true},
-  {"metodo": "POST", "ruta": "/api/plantillas/{id}/sacar", "rol": "docente", "que": "Prepara el archivo de una plantilla: practicas, ram y cpu aconsejados", "permiso": "todo", "solo_rust": true}
+  {"metodo": "POST", "ruta": "/api/plantillas/{id}/sacar", "rol": "docente", "que": "Prepara el archivo de una plantilla: practicas, ram y cpu aconsejados", "permiso": "todo", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/red-viva", "rol": "alumno", "que": "Las redes de prácticas cuyo mapa puedes ver", "permiso": "todo", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/red-viva/avisos", "rol": "alumno", "que": "Cables cortados a los que llegas y quién está mirando el tráfico de tus redes", "permiso": "todo", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/red-viva/escritorio/{id}", "rol": "alumno", "que": "Cables cortados de un escritorio y quién mira el tráfico de sus redes", "permiso": "todo", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/red-viva/{id}", "rol": "alumno", "que": "El mapa de una red: máquinas, encendidas, unidas y con el cable cortado", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/red-viva/{id}/cable", "rol": "alumno", "que": "Corta o conecta el cable de una máquina en esa red: escritorio y cortar", "permiso": "todo", "campos": {"escritorio": "", "cortar": ""}, "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/red-viva/{id}/trafico", "rol": "alumno", "que": "Resumen del tráfico de la red, solo cabeceras. Mientras se pide, quienes están en ella ven un aviso", "permiso": "todo", "solo_rust": true}
 ]

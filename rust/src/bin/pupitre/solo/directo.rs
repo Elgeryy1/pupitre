@@ -91,6 +91,7 @@ pub struct Aula {
     pub(super) puertas: Arc<visores::Puertas>,
     pub(super) practicas: practicas::Memoria,
     pub(super) permitidos: asistente::Permitidos,
+    pub(super) red_viva: red_viva::Memoria,
 }
 impl Default for Aula {
     fn default() -> Self {
@@ -108,6 +109,7 @@ impl Default for Aula {
             puertas: Default::default(),
             practicas: Default::default(),
             permitidos: Default::default(),
+            red_viva: Default::default(),
         }
     }
 }

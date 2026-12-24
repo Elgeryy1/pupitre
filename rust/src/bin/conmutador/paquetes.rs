@@ -155,7 +155,7 @@ pub fn dhcp(
 }
 
 // Algunas tarjetas quitan las etiquetas de VLAN 0 y la envoltura SNAP al recibir.
-fn carga(mut datos: &[u8]) -> &[u8] {
+pub(super) fn carga(mut datos: &[u8]) -> &[u8] {
     loop {
         datos = match datos {
             [0x81, 0, a, 0, resto @ ..] | [0x88, 0xa8, a, 0, resto @ ..] if a & 15 == 0 => resto,

@@ -855,3 +855,8 @@ fn plantillas_viajeras() -> std::io::Result<()> {
 fn despliegues_borrados() -> std::io::Result<()> {
     probar("tests/despliegues_borrados_solo.py")
 }
+
+#[test]
+fn red_viva() -> std::io::Result<()> {
+    probar("tests/red_viva_solo.py")
+}
