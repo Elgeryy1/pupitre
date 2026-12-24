@@ -112,11 +112,11 @@ function alFrente() {
 document.addEventListener("fullscreenchange", alFrente);
 // Los avisos de esta sesión, para releerlos: [hora, texto, error]. Aguantan una recarga de la pestaña y se borran al salir.
 let guardados = null;
-const deQuien = () => yo.usuario + (yo.suplente ? " (suplente)" : "");
+const quienAvisa = () => yo.usuario + (yo.suplente ? " (suplente)" : "");
 export function avisados() {
   if (!yo) return [];
   if (!guardados) try { guardados = JSON.parse(sessionStorage.getItem("avisos")); } catch { /* sin almacenamiento, solo en memoria */ }
-  if (guardados?.de !== deQuien() || !Array.isArray(guardados.l)) guardados = { de: deQuien(), l: [] };
+  if (guardados?.de !== quienAvisa() || !Array.isArray(guardados.l)) guardados = { de: quienAvisa(), l: [] };
   return guardados.l;
 }
 function apuntar(texto, mal) {
