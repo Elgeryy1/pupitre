@@ -120,7 +120,7 @@ async def principal(cliente):
             p.sql("INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo,version,disco) VALUES('viejo','e','Antiguo','vdi-viejo',1,'mano',1,0)")
             p.archivo("vdi-viejo").write_text("V1")
         async with abierto(cliente, datos, sesiones) as p:
-            assert [x["segundo"] for x in (await p.ver())["puntos"] if x["id"] == "viejo"] == [None]
+            assert ["segundo" in x for x in (await p.ver())["puntos"] if x["id"] == "viejo"] == [False]
             await p.volver("viejo")
             assert p.discos() == ("V1", "B2", 5), p.discos()
             p.guardados()
@@ -145,8 +145,9 @@ async def principal(cliente):
 
             # Sin segundo disco al guardar: al volver se quita, y antes se guarda el que hay.
             sin = await p.punto("Sin segundo")
-            assert [x["segundo"] for x in (await p.ver())["puntos"] if x["id"] == sin] == [0]
+            assert "segundo" not in await p.ver()
             await p.pide("POST", "equipos/e", {"disco2": 7})
+            assert [x["segundo"] for x in (await p.ver())["puntos"] if x["id"] == sin] == [0]
         async with abierto(cliente, datos, sesiones) as p:  # el motor simulado lo crea al arrancar
             p.escribir("C1", "C2")
             p.sql("DELETE FROM puntos WHERE tipo='red'")

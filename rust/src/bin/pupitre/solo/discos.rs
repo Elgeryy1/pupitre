@@ -24,6 +24,7 @@ fn ver(c: &Contexto<'_>, id: &str, estado: &str) -> Result<Cambio, Error> {
         params![c.persona.rol != Rol::Alumno, c.persona.id, id],
     )?;
     let discos = c.motor.inventario()?;
+    let actual = segundo::actual(c.bd, id)?.gb;
     let mide = |v: Option<Value>| {
         let disco = v
             .as_ref()
@@ -38,6 +39,12 @@ fn ver(c: &Contexto<'_>, id: &str, estado: &str) -> Result<Cambio, Error> {
             let mut quita = |k| p.as_object_mut().and_then(|p| p.remove(k));
             let ocupado = mide(quita("volumen")) + mide(quita("volumen2"));
             p["ocupado"] = json!(ocupado);
+            // Solo se dice cuando hay algún segundo disco del que hablar.
+            if p["segundo"].as_i64().is_none_or(|n| n == 0 && actual == 0)
+                && let Some(p) = p.as_object_mut()
+            {
+                p.remove("segundo");
+            }
             p
         })
         .collect();
@@ -48,12 +55,12 @@ fn ver(c: &Contexto<'_>, id: &str, estado: &str) -> Result<Cambio, Error> {
     )?;
     let medida = c.motor.medida(&volumen)?;
     let aj = sesion::ajuste(c.bd, "puntos")?;
-    Ok(Cambio::json(
-        StatusCode::OK,
-        json!({"ocupado":medida.ocupado,"capacidad":medida.capacidad,"segundo":segundo::actual(c.bd,id)?.gb,"puntos":puntos,"maximo":aj["maximo"].as_u64().unwrap_or(5),"estado":estado,"aviso":aviso,"auto":auto,
-        "auto_general":aj["auto"].as_str().unwrap_or(""),"disco_maximo":sesion::ajuste(c.bd,"disco_maximo")?.as_u64().unwrap_or(200)}),
-        None,
-    ))
+    let mut res = json!({"ocupado":medida.ocupado,"capacidad":medida.capacidad,"puntos":puntos,"maximo":aj["maximo"].as_u64().unwrap_or(5),"estado":estado,"aviso":aviso,"auto":auto,
+        "auto_general":aj["auto"].as_str().unwrap_or(""),"disco_maximo":sesion::ajuste(c.bd,"disco_maximo")?.as_u64().unwrap_or(200)});
+    if actual > 0 {
+        res["segundo"] = json!(actual);
+    }
+    Ok(Cambio::json(StatusCode::OK, res, None))
 }
 
 /// Discos que se copian o se leen sin retener el portal: la limpieza no los toca.
