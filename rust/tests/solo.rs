@@ -15,6 +15,11 @@ fn partes(archivo: &str, partes: &[&str]) -> std::io::Result<()> {
 }
 
 #[test]
+fn bases_anteriores() -> std::io::Result<()> {
+    probar("tests/migrar.py")
+}
+
+#[test]
 fn equipos_y_medios() -> std::io::Result<()> {
     probar("tests/equipos_solo.py")
 }

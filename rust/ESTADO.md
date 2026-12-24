@@ -265,7 +265,7 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 - Las redes sin dueño se limpian cada 30 segundos, y cada 10 minutos en Python. Si no existe la carpeta de los escritorios, se mide el disco donde se crearía.
 - Publicar una plantilla: si falla el motor, Rust responde 500 y lo revierte todo. Python responde 202 y deja el escritorio en `error`. La versión anterior espera en la cola de sobrantes, que Python vacía enseguida.
 - «Abrir» y «convertir» cuentan en la cuota el `disco_gb` pedido aunque el disco salga de la plantilla, como en Python. El alta normal en Rust no lo cuenta.
-- Archivos de las tareas: Rust no abre un ZIP comprimido con bzip2, LZMA o Zstandard. Admite 32 descargas de entregas a la vez y responde 429 por encima.
+- Archivos de las tareas: admite 32 descargas de entregas a la vez y responde 429 por encima.
 - Aula en directo: el canal de avisos no comprime y se corta si un envío queda parado 30 segundos. Los cambios de tareas y despliegues llegan en 2 segundos como mucho. «Fija la pantalla de…» se apunta antes de aceptar la conexión.
 - Redes de prácticas: Rust suelta los puertos al llevar un escritorio a la papelera y Python los guarda hasta que se recupera o se borra. Sin puertos libres, Rust responde 409 y Python responde 200 y deja el escritorio en `error`. Si el puerto guardado está ocupado, Rust espera hasta 2 segundos antes de coger otro.
 - Copias: la retención de Rust solo borra copias de este portal con el manifiesto en regla y todos sus archivos, y ordena por fecha. Python borra también las dañadas o las de otro portal que comparta carpeta. Si falla al quitar las antiguas, Rust avisa y da por buena la nueva, y Python la marca como fallida. Al recuperar, Rust se niega si la plantilla actual no mide lo mismo que la de la copia.
@@ -519,3 +519,11 @@ La conexión se da en `PUPITRE_LIBVIRT` y nunca se deduce. Una plantilla que ya 
 Con el motor real, parar y copiar pasan por `obrar`, sin el portal cogido, y la huella se calcula después. «Comprobar» una entrega lee el contenido del almacén (antes daba siempre un error con libvirt; sin prueba, porque el controlador de pruebas no deja leer discos). Un fallo deja el escritorio como estaba y lo copiado a medias en «sobrantes». Un servidor vuelto a iniciar se apunta con su estado de verdad.
 
 Probado con `test:///default`: entregar una máquina en marcha hasta el fallo de la copia, y denegar la de otro (`tests/motor_solo.py entrega`). Ese controlador no sabe copiar: **falta prueba real** del camino bueno, del apagado forzado al vencer y de un corte a mitad de copia. `vencimiento_automatico` de `tests/entregas_resto.py` falla igual sin este cambio en el NAS.
+## Relevo de Sonnet 1 · `g/rust-huecos` y `g/rust-migrar`
+
+Las dos salen de `40e0826`, están subidas y sin unir. No queda nada a medias en este carril.
+
+- **`g/rust-huecos`:** los ZIP de tareas se abren también con bzip2, LZMA y Zstandard. Pasan `archivos_de_las_tareas` y Clippy.
+- **`g/rust-migrar`:** el modo solo pone al día al arrancar las bases de versiones anteriores, en una sola transacción, y no toca las más nuevas. [`esquema.json`](src/bin/pupitre/escritura/esquema.json) sale de Python: si cambian las tablas, `python3 tests/migrar.py x --generar`. Pasan `bases_anteriores`, las unitarias de `escritura` y Clippy.
+
+**Falta:** unirlas, el repaso entero y probarlo con una base real de un centro (copiada). La prueba parte de `pruebas/esquema_primero.sql`, con las tablas vacías.

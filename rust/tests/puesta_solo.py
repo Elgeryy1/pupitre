@@ -252,7 +252,7 @@ async def negativas(t):
     base = datos / "portal.db"
     with web.en_uso(datos):
         await rechaza(datos, "otro portal", 75)
-    for sql, causa in (("PRAGMA user_version=6", "versión más nueva"), ("PRAGMA user_version=4", "Migra con Python"), ("PRAGMA user_version=5; PRAGMA application_id=0", "marca de pruebas")):
+    for sql, causa in (("PRAGMA user_version=6", "versión más nueva"), ("PRAGMA user_version=5; PRAGMA application_id=0", "marca de pruebas")):
         cambiar(base, sql)
         antes = base.read_bytes()
         await rechaza(datos, causa, 78)

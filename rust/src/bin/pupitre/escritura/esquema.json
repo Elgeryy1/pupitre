@@ -1,0 +1,424 @@
+[
+ {
+  "sql": "\nCREATE TABLE IF NOT EXISTS personas(\n  id INTEGER PRIMARY KEY, usuario TEXT UNIQUE NOT NULL COLLATE NOCASE, nombre TEXT NOT NULL,\n  grupo TEXT NOT NULL DEFAULT '', rol TEXT NOT NULL CHECK(rol IN('admin','gestor','docente','alumno')),\n  clave TEXT NOT NULL, cambiar INTEGER NOT NULL DEFAULT 0, creado REAL NOT NULL, categoria TEXT NOT NULL DEFAULT 'general',\n  activa INTEGER NOT NULL DEFAULT 1, clave_desde REAL);\nCREATE TABLE IF NOT EXISTS sesiones(\n  huella TEXT PRIMARY KEY, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, caduca REAL NOT NULL);\nCREATE TABLE IF NOT EXISTS suplencias(\n  huella TEXT PRIMARY KEY REFERENCES sesiones(huella) ON DELETE CASCADE, admin INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, volver TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS plazos(\n  huella TEXT PRIMARY KEY REFERENCES sesiones(huella) ON DELETE CASCADE, fin REAL NOT NULL, proveedor TEXT, salida TEXT);\nCREATE TABLE IF NOT EXISTS plantillas(\n  id TEXT PRIMARY KEY, nombre TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', volumen TEXT NOT NULL,\n  estado TEXT NOT NULL, creado REAL NOT NULL, dueno INTEGER, activa INTEGER NOT NULL DEFAULT 1);\nCREATE TABLE IF NOT EXISTS escritorios(\n  id TEXT PRIMARY KEY, nombre TEXT NOT NULL, dueno INTEGER NOT NULL REFERENCES personas(id),\n  plantilla TEXT NOT NULL REFERENCES plantillas(id), uuid TEXT UNIQUE NOT NULL, volumen TEXT NOT NULL,\n  ram INTEGER NOT NULL, cpu INTEGER NOT NULL, red TEXT NOT NULL,\n  estado TEXT NOT NULL, aviso TEXT NOT NULL DEFAULT '', generacion INTEGER NOT NULL DEFAULT 1, creado REAL NOT NULL, visto REAL, creador INTEGER);\nCREATE TABLE IF NOT EXISTS categorias(id TEXT PRIMARY KEY, nombre TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '');\nINSERT OR IGNORE INTO categorias VALUES('general','General','');\nCREATE TABLE IF NOT EXISTS docencia(persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, grupo TEXT NOT NULL, PRIMARY KEY(persona,grupo));\nCREATE TABLE IF NOT EXISTS secundarios(persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, grupo TEXT NOT NULL, PRIMARY KEY(persona,grupo));\nCREATE TABLE IF NOT EXISTS compartido(tipo TEXT NOT NULL, objeto TEXT NOT NULL, con TEXT NOT NULL, valor TEXT NOT NULL DEFAULT '', PRIMARY KEY(tipo,objeto,con,valor));\nCREATE TABLE IF NOT EXISTS ajustes(clave TEXT PRIMARY KEY, valor TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS sobrantes(volumen TEXT PRIMARY KEY);\nCREATE TABLE IF NOT EXISTS registro(id INTEGER PRIMARY KEY, cuando REAL NOT NULL, quien TEXT NOT NULL, que TEXT NOT NULL,\n  persona INTEGER, rol TEXT, categoria TEXT);\n",
+  "columnas": []
+ },
+ {
+  "sql": "\nCREATE TABLE IF NOT EXISTS accesos(\n  n INTEGER PRIMARY KEY, huella TEXT, persona INTEGER NOT NULL, usuario TEXT NOT NULL, nombre TEXT NOT NULL, rol TEXT NOT NULL, grupo TEXT NOT NULL,\n  categoria TEXT NOT NULL, desde REAL NOT NULL, hasta REAL, direccion TEXT NOT NULL DEFAULT '', suplente TEXT);\nCREATE INDEX IF NOT EXISTS accesos_huella ON accesos(huella);\nCREATE INDEX IF NOT EXISTS accesos_persona ON accesos(persona, desde);\nCREATE INDEX IF NOT EXISTS accesos_desde ON accesos(desde);\nCREATE TRIGGER IF NOT EXISTS sesion_abre AFTER INSERT ON sesiones BEGIN\n  INSERT INTO accesos(huella,persona,usuario,nombre,rol,grupo,categoria,desde)\n  SELECT NEW.huella,id,usuario,nombre,rol,grupo,categoria,unixepoch('now','subsec') FROM personas WHERE id=NEW.persona; END;\nCREATE TRIGGER IF NOT EXISTS sesion_cierra AFTER DELETE ON sesiones BEGIN\n  UPDATE accesos SET hasta=MIN(OLD.caduca,unixepoch('now','subsec')), huella=NULL WHERE huella=OLD.huella; END;\nCREATE TRIGGER IF NOT EXISTS suplencia_cierra AFTER DELETE ON suplencias BEGIN DELETE FROM sesiones WHERE huella IN(OLD.volver,OLD.huella); END;\nCREATE TABLE IF NOT EXISTS usos(\n  n INTEGER PRIMARY KEY, escritorio TEXT NOT NULL, titulo TEXT NOT NULL, persona INTEGER NOT NULL, usuario TEXT NOT NULL, nombre TEXT NOT NULL, rol TEXT NOT NULL,\n  grupo TEXT NOT NULL, categoria TEXT NOT NULL, ram INTEGER NOT NULL, cpu INTEGER NOT NULL, desde REAL NOT NULL, hasta REAL NOT NULL, abierto INTEGER NOT NULL DEFAULT 1);\nCREATE INDEX IF NOT EXISTS usos_abierto ON usos(escritorio) WHERE abierto=1;\nCREATE INDEX IF NOT EXISTS usos_hasta ON usos(hasta);\n\nCREATE TABLE IF NOT EXISTS cuotas(ambito TEXT NOT NULL, clave TEXT NOT NULL, datos TEXT NOT NULL, PRIMARY KEY(ambito,clave));\n\nCREATE TABLE IF NOT EXISTS grupos(categoria TEXT NOT NULL REFERENCES categorias(id) ON DELETE CASCADE, nombre TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', PRIMARY KEY(categoria,nombre));\nCREATE TABLE IF NOT EXISTS bajas(tipo TEXT NOT NULL, clave TEXT NOT NULL, quien INTEGER, aviso TEXT NOT NULL DEFAULT '', PRIMARY KEY(tipo,clave));\nCREATE TABLE IF NOT EXISTS claves_antes(n INTEGER PRIMARY KEY, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, clave TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS claves_antes_persona ON claves_antes(persona);\nCREATE TRIGGER IF NOT EXISTS clave_cambia AFTER UPDATE OF clave ON personas WHEN OLD.clave<>NEW.clave BEGIN\n  UPDATE personas SET motivo_clave='' WHERE id=NEW.id;\n  INSERT INTO claves_antes(persona,clave) SELECT NEW.id, OLD.clave WHERE OLD.clave<>'externa$$' AND EXISTS(SELECT 1 FROM ajustes WHERE clave LIKE 'politica:%' AND json_extract(valor,'$.ultimas')>0);\n  DELETE FROM claves_antes WHERE persona=NEW.id AND n NOT IN(SELECT n FROM claves_antes WHERE persona=NEW.id ORDER BY n DESC LIMIT 10); END;\n",
+  "columnas": [
+   [
+    "personas",
+    "clave_desde",
+    "REAL",
+    null
+   ],
+   [
+    "personas",
+    "motivo_clave",
+    "TEXT NOT NULL DEFAULT ''",
+    null
+   ],
+   [
+    "registro",
+    "persona",
+    "INTEGER",
+    null
+   ],
+   [
+    "registro",
+    "rol",
+    "TEXT",
+    null
+   ],
+   [
+    "registro",
+    "categoria",
+    "TEXT",
+    null
+   ],
+   [
+    "registro",
+    "llave",
+    "TEXT",
+    null
+   ]
+  ]
+ },
+ {
+  "sql": "\nCREATE TABLE IF NOT EXISTS avisos(\n  id INTEGER PRIMARY KEY, donde TEXT NOT NULL CHECK(donde IN('entrada','portal')), titulo TEXT NOT NULL, texto TEXT NOT NULL DEFAULT '', tono TEXT NOT NULL DEFAULT 'info',\n  enlace TEXT NOT NULL DEFAULT '', desde REAL, hasta REAL, autor INTEGER REFERENCES personas(id) ON DELETE SET NULL, creado REAL NOT NULL);\nCREATE TABLE IF NOT EXISTS avisos_vistos(aviso INTEGER NOT NULL REFERENCES avisos(id) ON DELETE CASCADE, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, PRIMARY KEY(aviso,persona));\n\nCREATE TABLE IF NOT EXISTS fichas(huella TEXT PRIMARY KEY, tipo TEXT NOT NULL, persona INTEGER REFERENCES personas(id) ON DELETE CASCADE, datos TEXT NOT NULL, caduca REAL NOT NULL);\nCREATE INDEX IF NOT EXISTS fichas_tipo ON fichas(tipo, caduca);\nCREATE TABLE IF NOT EXISTS claves_api(\n  id INTEGER PRIMARY KEY, huella TEXT UNIQUE NOT NULL, nombre TEXT NOT NULL, final TEXT NOT NULL, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,\n  creado REAL NOT NULL, caduca REAL NOT NULL, usada REAL);\nCREATE TRIGGER IF NOT EXISTS claves_api_fuera AFTER UPDATE OF clave ON personas BEGIN DELETE FROM claves_api WHERE persona=NEW.id; DELETE FROM fichas WHERE persona=NEW.id; END;\nCREATE TABLE IF NOT EXISTS inscripciones(\n  id INTEGER PRIMARY KEY, clave TEXT UNIQUE NOT NULL, categoria TEXT NOT NULL, grupo TEXT NOT NULL, rol TEXT NOT NULL CHECK(rol IN('alumno','docente')),\n  caduca REAL NOT NULL, maximo INTEGER NOT NULL, usos INTEGER NOT NULL DEFAULT 0, autor INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, creado REAL NOT NULL);\n\nCREATE TABLE IF NOT EXISTS mudanzas(\n  id INTEGER PRIMARY KEY, ficha TEXT, de TEXT NOT NULL, a TEXT NOT NULL DEFAULT '', estado TEXT NOT NULL, creado REAL NOT NULL, caduca REAL, hecha REAL, cuantos TEXT NOT NULL DEFAULT '');\n\nCREATE TABLE IF NOT EXISTS proveedores(id TEXT PRIMARY KEY, tipo TEXT NOT NULL, nombre TEXT NOT NULL, activo INTEGER NOT NULL DEFAULT 0, ajustes TEXT NOT NULL, creado REAL NOT NULL);\nCREATE TABLE IF NOT EXISTS identidades(\n  proveedor TEXT NOT NULL REFERENCES proveedores(id) ON DELETE CASCADE, externo TEXT NOT NULL, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,\n  cuando REAL NOT NULL, visto REAL, PRIMARY KEY(proveedor,externo), UNIQUE(proveedor,persona));\nCREATE TABLE IF NOT EXISTS docencia_externa(persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, grupo TEXT NOT NULL, PRIMARY KEY(persona,grupo));\n",
+  "columnas": [
+   [
+    "personas",
+    "correo",
+    "TEXT NOT NULL DEFAULT ''",
+    null
+   ],
+   [
+    "personas",
+    "condiciones",
+    "INTEGER NOT NULL DEFAULT 0",
+    null
+   ],
+   [
+    "personas",
+    "condiciones_cuando",
+    "REAL",
+    null
+   ],
+   [
+    "personas",
+    "correo_pedido",
+    "REAL",
+    null
+   ],
+   [
+    "personas",
+    "correo_luego",
+    "REAL NOT NULL DEFAULT 0",
+    null
+   ],
+   [
+    "personas",
+    "mudar",
+    "REAL NOT NULL DEFAULT 0",
+    null
+   ],
+   [
+    "claves_api",
+    "permiso",
+    "TEXT NOT NULL DEFAULT 'todo'",
+    null
+   ],
+   [
+    "plazos",
+    "abierta",
+    "REAL",
+    null
+   ]
+  ]
+ },
+ {
+  "sql": "\n    CREATE TABLE IF NOT EXISTS medios(\n      id TEXT PRIMARY KEY, nombre TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', tipo TEXT NOT NULL, volumen TEXT NOT NULL, tam INTEGER NOT NULL DEFAULT 0,\n      recibido INTEGER NOT NULL DEFAULT 0, estado TEXT NOT NULL, aviso TEXT NOT NULL DEFAULT '', origen TEXT NOT NULL DEFAULT '', archivo TEXT NOT NULL DEFAULT '',\n      dueno INTEGER REFERENCES personas(id) ON DELETE SET NULL, creado REAL NOT NULL, tocado REAL NOT NULL);\n    CREATE TABLE IF NOT EXISTS escritorio_medios(escritorio TEXT NOT NULL REFERENCES escritorios(id) ON DELETE CASCADE, medio TEXT NOT NULL REFERENCES medios(id) ON DELETE CASCADE,\n      orden INTEGER NOT NULL, PRIMARY KEY(escritorio, medio));\n    CREATE TABLE IF NOT EXISTS apagados(categoria TEXT PRIMARY KEY, tras INTEGER NOT NULL DEFAULT 0, inactivo INTEGER NOT NULL DEFAULT 0);\n    CREATE TABLE IF NOT EXISTS tpm_sobrantes(uuid TEXT PRIMARY KEY);\n    INSERT OR IGNORE INTO plantillas(id,nombre,detalle,volumen,estado,creado,activa) VALUES('sin-plantilla','Sin plantilla','','ninguno','lista',0,0);\n    ",
+  "columnas": [
+   [
+    "escritorios",
+    "detalle",
+    "TEXT NOT NULL DEFAULT ''",
+    null
+   ],
+   [
+    "escritorios",
+    "so",
+    "TEXT NOT NULL DEFAULT ''",
+    null
+   ],
+   [
+    "escritorios",
+    "firmware",
+    "TEXT NOT NULL DEFAULT 'bios'",
+    null
+   ],
+   [
+    "escritorios",
+    "tpm",
+    "INTEGER NOT NULL DEFAULT 0",
+    null
+   ],
+   [
+    "escritorios",
+    "disco_bus",
+    "TEXT NOT NULL DEFAULT 'virtio'",
+    null
+   ],
+   [
+    "escritorios",
+    "tarjeta_red",
+    "TEXT NOT NULL DEFAULT 'virtio'",
+    null
+   ],
+   [
+    "escritorios",
+    "video",
+    "TEXT NOT NULL DEFAULT 'virtio'",
+    null
+   ],
+   [
+    "escritorios",
+    "arranque",
+    "TEXT NOT NULL DEFAULT 'disco'",
+    null
+   ],
+   [
+    "escritorios",
+    "disco_gb",
+    "INTEGER NOT NULL DEFAULT 0",
+    null
+   ],
+   [
+    "escritorios",
+    "disco2",
+    "TEXT NOT NULL DEFAULT ''",
+    null
+   ],
+   [
+    "escritorios",
+    "disco2_gb",
+    "INTEGER NOT NULL DEFAULT 0",
+    null
+   ],
+   [
+    "escritorios",
+    "temporal",
+    "INTEGER NOT NULL DEFAULT 0",
+    null
+   ],
+   [
+    "escritorios",
+    "servidor",
+    "INTEGER NOT NULL DEFAULT 0",
+    null
+   ],
+   [
+    "escritorios",
+    "apagar_tras",
+    "INTEGER NOT NULL DEFAULT 0",
+    null
+   ],
+   [
+    "escritorios",
+    "apagar_inactivo",
+    "INTEGER NOT NULL DEFAULT 0",
+    null
+   ],
+   [
+    "escritorios",
+    "prorroga",
+    "INTEGER NOT NULL DEFAULT 0",
+    null
+   ],
+   [
+    "escritorios",
+    "encendido",
+    "REAL",
+    null
+   ],
+   [
+    "escritorios",
+    "portada",
+    "INTEGER NOT NULL DEFAULT 0",
+    null
+   ],
+   [
+    "escritorios",
+    "nvram",
+    "TEXT NOT NULL DEFAULT ''",
+    null
+   ],
+   [
+    "plantillas",
+    "equipo",
+    "TEXT NOT NULL DEFAULT '{}'",
+    null
+   ],
+   [
+    "plantillas",
+    "nvram",
+    "TEXT NOT NULL DEFAULT ''",
+    null
+   ]
+  ]
+ },
+ {
+  "sql": "\nCREATE TABLE IF NOT EXISTS papelera(\n  id INTEGER PRIMARY KEY, tipo TEXT NOT NULL, objeto TEXT NOT NULL, nombre TEXT NOT NULL, dueno INTEGER, quien INTEGER,\n  quien_nombre TEXT NOT NULL DEFAULT '', cuando REAL NOT NULL, caduca REAL NOT NULL, lote TEXT NOT NULL DEFAULT '', UNIQUE(tipo,objeto));\nCREATE TABLE IF NOT EXISTS puntos(\n  id TEXT PRIMARY KEY, escritorio TEXT NOT NULL, nombre TEXT NOT NULL, volumen TEXT UNIQUE NOT NULL, creado REAL NOT NULL,\n  tipo TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, disco INTEGER NOT NULL DEFAULT 0, quien INTEGER, caduca REAL);\nCREATE INDEX IF NOT EXISTS puntos_de ON puntos(escritorio);\nCREATE TRIGGER IF NOT EXISTS papelera_escritorio AFTER UPDATE OF dueno ON escritorios BEGIN UPDATE papelera SET dueno=NEW.dueno WHERE tipo='escritorio' AND objeto=NEW.id; END;\nCREATE TRIGGER IF NOT EXISTS papelera_plantilla AFTER UPDATE OF dueno ON plantillas BEGIN UPDATE papelera SET dueno=NEW.dueno WHERE tipo='plantilla' AND objeto=NEW.id; END;\nCREATE TRIGGER IF NOT EXISTS papelera_quien AFTER DELETE ON personas BEGIN UPDATE papelera SET quien=NULL WHERE quien=OLD.id; UPDATE puntos SET quien=NULL WHERE quien=OLD.id; END;\n",
+  "columnas": [
+   [
+    "escritorios",
+    "version",
+    "INTEGER NOT NULL DEFAULT 1",
+    null
+   ],
+   [
+    "escritorios",
+    "disco",
+    "INTEGER NOT NULL DEFAULT 0",
+    null
+   ],
+   [
+    "escritorios",
+    "edita",
+    "TEXT NOT NULL DEFAULT ''",
+    null
+   ],
+   [
+    "escritorios",
+    "tocado",
+    "REAL",
+    "UPDATE escritorios SET tocado=creado"
+   ],
+   [
+    "escritorios",
+    "puntos_auto",
+    "TEXT",
+    null
+   ],
+   [
+    "plantillas",
+    "version",
+    "INTEGER NOT NULL DEFAULT 1",
+    null
+   ],
+   [
+    "plantillas",
+    "portada",
+    "INTEGER",
+    null
+   ]
+  ]
+ },
+ {
+  "sql": "CREATE TABLE IF NOT EXISTS enlaces(escritorio TEXT PRIMARY KEY REFERENCES escritorios(id) ON DELETE CASCADE,\n      huella TEXT UNIQUE NOT NULL, creado REAL NOT NULL, caduca REAL, quien INTEGER);",
+  "columnas": [
+   [
+    "escritorios",
+    "visores",
+    "TEXT NOT NULL DEFAULT ''",
+    null
+   ]
+  ]
+ },
+ {
+  "sql": "\nCREATE TABLE IF NOT EXISTS despliegues(id TEXT PRIMARY KEY, nombre TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '',\n  dueno INTEGER REFERENCES personas(id) ON DELETE SET NULL, categoria TEXT NOT NULL, visible INTEGER NOT NULL DEFAULT 1,\n  restaurable INTEGER NOT NULL DEFAULT 1, creado REAL NOT NULL, borrando INTEGER NOT NULL DEFAULT 0, clase TEXT);\nCREATE TABLE IF NOT EXISTS despliegue_piezas(id TEXT PRIMARY KEY, despliegue TEXT NOT NULL REFERENCES despliegues(id) ON DELETE CASCADE,\n  nombre TEXT NOT NULL, plantilla TEXT NOT NULL, ram INTEGER NOT NULL, cpu INTEGER NOT NULL, red TEXT NOT NULL, datos TEXT NOT NULL DEFAULT '{}', creado REAL NOT NULL);\nCREATE TABLE IF NOT EXISTS despliegue_para(despliegue TEXT NOT NULL REFERENCES despliegues(id) ON DELETE CASCADE,\n  con TEXT NOT NULL CHECK(con IN('grupo','persona','sin')), valor TEXT NOT NULL, PRIMARY KEY(despliegue,con,valor));\nCREATE TABLE IF NOT EXISTS codocentes(despliegue TEXT NOT NULL REFERENCES despliegues(id) ON DELETE CASCADE,\n  persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, PRIMARY KEY(despliegue,persona));\nCREATE TABLE IF NOT EXISTS despliegue_ocultos(pieza TEXT NOT NULL REFERENCES despliegue_piezas(id) ON DELETE CASCADE,\n  persona INTEGER NOT NULL, PRIMARY KEY(pieza,persona));\n\nCREATE TABLE IF NOT EXISTS conexiones(id INTEGER PRIMARY KEY, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,\n  escritorio TEXT NOT NULL, inicio REAL NOT NULL, fin REAL NOT NULL);\nCREATE INDEX IF NOT EXISTS conexiones_fin ON conexiones(fin);\nCREATE TABLE IF NOT EXISTS ayudas(id INTEGER PRIMARY KEY, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,\n  escritorio TEXT NOT NULL, cuando REAL NOT NULL, atendida REAL, por TEXT);\nCREATE TABLE IF NOT EXISTS mensajes(id INTEGER PRIMARY KEY, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,\n  de TEXT NOT NULL, texto TEXT NOT NULL, cuando REAL NOT NULL, leido REAL);\n\nCREATE TABLE IF NOT EXISTS tareas(id TEXT PRIMARY KEY, titulo TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', carpeta TEXT NOT NULL,\n  autor INTEGER REFERENCES personas(id) ON DELETE SET NULL, despliegue TEXT, creado REAL NOT NULL, limite REAL, recoge INTEGER NOT NULL,\n  estado TEXT NOT NULL DEFAULT 'borrador', cerrada INTEGER NOT NULL DEFAULT 0);\nCREATE TABLE IF NOT EXISTS tarea_archivos(tarea TEXT NOT NULL REFERENCES tareas(id) ON DELETE CASCADE, archivo TEXT NOT NULL, ruta TEXT NOT NULL, tamano INTEGER NOT NULL);\nCREATE TABLE IF NOT EXISTS tarea_para(tarea TEXT NOT NULL REFERENCES tareas(id) ON DELETE CASCADE, escritorio TEXT NOT NULL, persona INTEGER NOT NULL,\n  nombre TEXT NOT NULL, usuario TEXT NOT NULL, grupo TEXT NOT NULL,\n  reparto TEXT NOT NULL DEFAULT 'pendiente', reparto_aviso TEXT NOT NULL DEFAULT '', reparto_cuando REAL,\n  entrega TEXT NOT NULL DEFAULT '', entrega_aviso TEXT NOT NULL DEFAULT '', entrega_cuando REAL, entrega_por TEXT, pide TEXT,\n  n INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0, lote TEXT, PRIMARY KEY(tarea,escritorio));\nCREATE INDEX IF NOT EXISTS tarea_para_escritorio ON tarea_para(escritorio);\nCREATE TABLE IF NOT EXISTS entregas(tarea TEXT NOT NULL, escritorio TEXT NOT NULL, archivo TEXT NOT NULL, ruta TEXT NOT NULL,\n  FOREIGN KEY(tarea,escritorio) REFERENCES tarea_para(tarea,escritorio) ON DELETE CASCADE);\nCREATE INDEX IF NOT EXISTS entregas_de ON entregas(tarea,escritorio);\n",
+  "columnas": [
+   [
+    "escritorios",
+    "despliegue",
+    "TEXT",
+    null
+   ],
+   [
+    "escritorios",
+    "pieza",
+    "TEXT",
+    null
+   ],
+   [
+    "despliegues",
+    "borra",
+    "INTEGER",
+    null
+   ],
+   [
+    "tarea_para",
+    "pedida",
+    "REAL",
+    null
+   ],
+   [
+    "tarea_para",
+    "entrega_pedida",
+    "REAL",
+    null
+   ],
+   [
+    "tarea_para",
+    "entrega_encendido",
+    "REAL",
+    null
+   ],
+   [
+    "tarea_para",
+    "reparto_generacion",
+    "INTEGER",
+    "UPDATE tarea_para SET reparto_generacion=(SELECT generacion FROM escritorios WHERE id=escritorio) WHERE reparto='hecho'"
+   ]
+  ]
+ },
+ {
+  "sql": "\nCREATE TABLE IF NOT EXISTS redes(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, clase TEXT NOT NULL CHECK(clase IN('grupo','personal')), dueno INTEGER NOT NULL,\n  categoria TEXT NOT NULL, grupo TEXT NOT NULL DEFAULT '', rango TEXT NOT NULL, dhcp INTEGER NOT NULL DEFAULT 1, falsear INTEGER NOT NULL DEFAULT 0, creado REAL NOT NULL);\nCREATE TABLE IF NOT EXISTS tarjetas(escritorio TEXT NOT NULL, red INTEGER NOT NULL, orden INTEGER NOT NULL, numero INTEGER NOT NULL, PRIMARY KEY(escritorio,red));\nCREATE TABLE IF NOT EXISTS enchufes(puerto INTEGER PRIMARY KEY, escritorio TEXT NOT NULL, red INTEGER NOT NULL, mac TEXT NOT NULL);\n\nCREATE TABLE IF NOT EXISTS recursos(id TEXT PRIMARY KEY, nombre TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', unidades INTEGER NOT NULL,\n  obligatoria INTEGER NOT NULL DEFAULT 1, activo INTEGER NOT NULL DEFAULT 1, creado REAL NOT NULL);\nCREATE TABLE IF NOT EXISTS usa(escritorio TEXT NOT NULL, recurso TEXT NOT NULL, hasta REAL NOT NULL DEFAULT 0, PRIMARY KEY(escritorio,recurso));\nCREATE TABLE IF NOT EXISTS reglas(id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, prioridad INTEGER NOT NULL, antelacion INTEGER NOT NULL,\n  duracion INTEGER NOT NULL, maximo INTEGER NOT NULL);\nCREATE TABLE IF NOT EXISTS reservas(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, serie TEXT NOT NULL, recurso TEXT NOT NULL, titulo TEXT NOT NULL, persona INTEGER NOT NULL, categoria TEXT NOT NULL,\n  ambito TEXT NOT NULL CHECK(ambito IN('escritorio','grupo')), objeto TEXT NOT NULL, unidades INTEGER NOT NULL, inicio REAL NOT NULL, fin REAL NOT NULL,\n  prioridad INTEGER NOT NULL, sitio INTEGER NOT NULL DEFAULT 0, creado REAL NOT NULL);\nCREATE INDEX IF NOT EXISTS reservas_cuando ON reservas(recurso, fin, inicio);\nCREATE TABLE IF NOT EXISTS recados(id INTEGER PRIMARY KEY AUTOINCREMENT, persona INTEGER NOT NULL, cuando REAL NOT NULL, texto TEXT NOT NULL);\n\nCREATE TABLE IF NOT EXISTS horarios(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, persona INTEGER NOT NULL, ambito TEXT NOT NULL, objeto TEXT NOT NULL,\n  dias TEXT NOT NULL, encender TEXT NOT NULL DEFAULT '', apagar TEXT NOT NULL DEFAULT '', activo INTEGER NOT NULL DEFAULT 1, saltar TEXT NOT NULL DEFAULT '',\n  hecho_encender TEXT NOT NULL DEFAULT '', hecho_apagar TEXT NOT NULL DEFAULT '', resultado TEXT NOT NULL DEFAULT '', creado REAL NOT NULL);\n\nCREATE TABLE IF NOT EXISTS muestras(cuando INTEGER PRIMARY KEY, cpu REAL NOT NULL, ram INTEGER NOT NULL, ram_total INTEGER NOT NULL, encendidos INTEGER NOT NULL, temp REAL, disco INTEGER NOT NULL);\n",
+  "columnas": [
+   [
+    "escritorios",
+    "red_sitio",
+    "INTEGER NOT NULL DEFAULT 0",
+    null
+   ],
+   [
+    "escritorios",
+    "limites",
+    "TEXT NOT NULL DEFAULT ''",
+    null
+   ],
+   [
+    "redes",
+    "proteger",
+    "INTEGER NOT NULL DEFAULT 0",
+    null
+   ],
+   [
+    "tarjetas",
+    "mac",
+    "TEXT NOT NULL DEFAULT ''",
+    null
+   ]
+  ]
+ },
+ {
+  "sql": "\nCREATE TABLE IF NOT EXISTS lti_plataformas(id TEXT PRIMARY KEY, nombre TEXT NOT NULL, activa INTEGER NOT NULL, emisor TEXT NOT NULL, cliente TEXT NOT NULL, ajustes TEXT NOT NULL,\n  categoria TEXT NOT NULL, docentes INTEGER NOT NULL DEFAULT 0, creado REAL NOT NULL, conexion TEXT UNIQUE, UNIQUE(emisor,cliente));\nCREATE TABLE IF NOT EXISTS lti_identidades(plataforma TEXT NOT NULL REFERENCES lti_plataformas(id) ON DELETE CASCADE, sub TEXT NOT NULL, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,\n  creada INTEGER NOT NULL, rol_dado INTEGER NOT NULL DEFAULT 0, baja INTEGER NOT NULL DEFAULT 0, cuando REAL NOT NULL, visto REAL, PRIMARY KEY(plataforma,sub), UNIQUE(plataforma,persona));\nCREATE TABLE IF NOT EXISTS lti_cursos(id INTEGER PRIMARY KEY, plataforma TEXT NOT NULL REFERENCES lti_plataformas(id) ON DELETE CASCADE, contexto TEXT NOT NULL, nombre TEXT NOT NULL, grupo TEXT NOT NULL,\n  lista TEXT, mirado REAL NOT NULL DEFAULT 0, fallo TEXT NOT NULL DEFAULT '', UNIQUE(plataforma,contexto));\nCREATE TABLE IF NOT EXISTS lti_miembros(curso INTEGER NOT NULL REFERENCES lti_cursos(id) ON DELETE CASCADE, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, rol TEXT NOT NULL, PRIMARY KEY(curso,persona));\nCREATE TABLE IF NOT EXISTS lti_puestos(plataforma TEXT NOT NULL REFERENCES lti_plataformas(id) ON DELETE CASCADE, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,\n  tabla TEXT NOT NULL, grupo TEXT NOT NULL, PRIMARY KEY(plataforma,persona,tabla,grupo));\nCREATE TABLE IF NOT EXISTS lti_recursos(id TEXT PRIMARY KEY, curso INTEGER NOT NULL REFERENCES lti_cursos(id) ON DELETE CASCADE, tipo TEXT NOT NULL, objeto TEXT NOT NULL, titulo TEXT NOT NULL,\n  datos TEXT NOT NULL DEFAULT '{}', autor INTEGER REFERENCES personas(id) ON DELETE SET NULL, creado REAL NOT NULL);\nCREATE TABLE IF NOT EXISTS lti_actividades(id INTEGER PRIMARY KEY, curso INTEGER NOT NULL REFERENCES lti_cursos(id) ON DELETE CASCADE, enlace TEXT NOT NULL, titulo TEXT NOT NULL,\n  recurso TEXT REFERENCES lti_recursos(id) ON DELETE SET NULL, columna TEXT, visto REAL NOT NULL, UNIQUE(curso,enlace));\nCREATE TABLE IF NOT EXISTS lti_notas(actividad INTEGER NOT NULL REFERENCES lti_actividades(id) ON DELETE CASCADE, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,\n  nota REAL, comentario TEXT NOT NULL DEFAULT '', pub_nota REAL, pub_maximo REAL, pub_comentario TEXT, sello INTEGER NOT NULL DEFAULT 0, estado TEXT NOT NULL DEFAULT '',\n  intentos INTEGER NOT NULL DEFAULT 0, proxima REAL NOT NULL DEFAULT 0, enviada REAL, error TEXT NOT NULL DEFAULT '', autor INTEGER REFERENCES personas(id) ON DELETE SET NULL, PRIMARY KEY(actividad,persona));\nCREATE INDEX IF NOT EXISTS lti_cola ON lti_notas(estado, proxima);\nCREATE TABLE IF NOT EXISTS lti_entregas(peticion TEXT NOT NULL, plataforma TEXT NOT NULL, pedida TEXT NOT NULL REFERENCES maquinas_pedidas(id) ON DELETE CASCADE, persona INTEGER NOT NULL,\n  sitio TEXT NOT NULL, creada REAL NOT NULL, soltada INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(plataforma,peticion));\nCREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NULL);\n",
+  "columnas": []
+ },
+ {
+  "sql": "\nCREATE TABLE IF NOT EXISTS practicas(id TEXT PRIMARY KEY, titulo TEXT NOT NULL, enunciado TEXT NOT NULL DEFAULT '', plantilla TEXT, criterios TEXT NOT NULL DEFAULT '[]',\n  autor INTEGER REFERENCES personas(id) ON DELETE SET NULL, creado REAL NOT NULL, cambiado REAL NOT NULL, revisar INTEGER NOT NULL DEFAULT 0, pasadas TEXT NOT NULL DEFAULT '{}');\nCREATE TABLE IF NOT EXISTS practica_repartos(id TEXT PRIMARY KEY, practica TEXT REFERENCES practicas(id) ON DELETE SET NULL, titulo TEXT NOT NULL, enunciado TEXT NOT NULL, criterios TEXT NOT NULL,\n  despliegue TEXT NOT NULL, pieza TEXT NOT NULL, autor INTEGER REFERENCES personas(id) ON DELETE SET NULL, creado REAL NOT NULL,\n  ver_criterios INTEGER NOT NULL DEFAULT 1, comprobar INTEGER NOT NULL DEFAULT 0, por_minuto INTEGER NOT NULL DEFAULT 3);\nCREATE INDEX IF NOT EXISTS practica_repartos_de ON practica_repartos(despliegue, pieza);\nCREATE TABLE IF NOT EXISTS practica_alumnos(reparto TEXT NOT NULL REFERENCES practica_repartos(id) ON DELETE CASCADE, persona INTEGER NOT NULL,\n  nombre TEXT NOT NULL, usuario TEXT NOT NULL, grupo TEXT NOT NULL, escritorio TEXT, estado TEXT NOT NULL DEFAULT '', aviso TEXT NOT NULL DEFAULT '', encendido INTEGER NOT NULL DEFAULT 0,\n  cuando REAL, resultados TEXT, nota REAL, comentario TEXT NOT NULL DEFAULT '', aprobada REAL, publicado TEXT, propia TEXT, intentos INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(reparto,persona));\nCREATE INDEX IF NOT EXISTS practica_alumnos_de ON practica_alumnos(persona);\nCREATE TABLE IF NOT EXISTS practica_propuestas(id TEXT PRIMARY KEY, practica TEXT REFERENCES practicas(id) ON DELETE CASCADE, reparto TEXT REFERENCES practica_repartos(id) ON DELETE CASCADE,\n  persona INTEGER, de TEXT NOT NULL, usuario TEXT NOT NULL, motivo TEXT NOT NULL DEFAULT '', datos TEXT NOT NULL, creado REAL NOT NULL);\n",
+  "columnas": []
+ },
+ {
+  "sql": "\nCREATE TABLE IF NOT EXISTS maquinas_pedidas(\n  id TEXT PRIMARY KEY, titulo TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', autor INTEGER, tipo TEXT NOT NULL, valor TEXT NOT NULL, para TEXT NOT NULL, categoria TEXT NOT NULL,\n  creado REAL NOT NULL, limite REAL, tardias INTEGER NOT NULL DEFAULT 0, repetir INTEGER NOT NULL DEFAULT 1, recoger INTEGER NOT NULL DEFAULT 0,\n  cerrada INTEGER NOT NULL DEFAULT 0, conservar REAL);\nCREATE TABLE IF NOT EXISTS maquinas_entregadas(\n  id TEXT PRIMARY KEY, pedida TEXT NOT NULL REFERENCES maquinas_pedidas(id), persona INTEGER NOT NULL, nombre TEXT NOT NULL, usuario TEXT NOT NULL, grupo TEXT NOT NULL,\n  escritorio TEXT NOT NULL, escritorio_nombre TEXT NOT NULL, disco TEXT NOT NULL, disco2 TEXT NOT NULL DEFAULT '', nvram TEXT NOT NULL DEFAULT '', equipo TEXT NOT NULL,\n  por TEXT NOT NULL, solicitada REAL NOT NULL, congelada REAL NOT NULL, viva INTEGER NOT NULL, forzada INTEGER NOT NULL DEFAULT 0, corregida INTEGER NOT NULL DEFAULT 0,\n  numero INTEGER NOT NULL DEFAULT 1, huella TEXT NOT NULL, huellas TEXT NOT NULL, bytes INTEGER NOT NULL,\n  comentario TEXT NOT NULL DEFAULT '', devuelta REAL, reabierta INTEGER NOT NULL DEFAULT 0, avisada REAL, borrada REAL, UNIQUE(pedida, persona));\nCREATE TABLE IF NOT EXISTS maquinas_turno(\n  pedida TEXT NOT NULL REFERENCES maquinas_pedidas(id) ON DELETE CASCADE, persona INTEGER NOT NULL, escritorio TEXT NOT NULL, por TEXT NOT NULL, solicitada REAL NOT NULL,\n  corregida INTEGER NOT NULL DEFAULT 0, viva INTEGER, intentos INTEGER NOT NULL DEFAULT 0, aviso TEXT NOT NULL DEFAULT '', PRIMARY KEY(pedida, persona));\nCREATE INDEX IF NOT EXISTS maquinas_turno_de ON maquinas_turno(escritorio);\n",
+  "columnas": [
+   [
+    "escritorios",
+    "entrega",
+    "TEXT NOT NULL DEFAULT ''",
+    null
+   ]
+  ]
+ },
+ {
+  "sql": "\nCREATE TABLE IF NOT EXISTS examenes(id TEXT PRIMARY KEY, titulo TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', autor INTEGER, autor_nombre TEXT NOT NULL,\n  tipo TEXT NOT NULL, valor TEXT NOT NULL, nombre TEXT NOT NULL, plantilla TEXT NOT NULL DEFAULT '', empieza REAL NOT NULL, minutos INTEGER NOT NULL,\n  permite TEXT NOT NULL, al_acabar TEXT NOT NULL, encender INTEGER NOT NULL DEFAULT 0, grabar INTEGER NOT NULL DEFAULT 0, estado TEXT NOT NULL DEFAULT 'programado',\n  aviso TEXT NOT NULL DEFAULT '', nota TEXT NOT NULL DEFAULT '', creado REAL NOT NULL, acabado REAL);\nCREATE TABLE IF NOT EXISTS examen_extra(examen TEXT NOT NULL REFERENCES examenes(id) ON DELETE CASCADE, persona INTEGER NOT NULL, minutos INTEGER NOT NULL, PRIMARY KEY(examen,persona));\nCREATE TABLE IF NOT EXISTS examen_puestos(examen TEXT NOT NULL REFERENCES examenes(id) ON DELETE CASCADE, escritorio TEXT NOT NULL, persona INTEGER NOT NULL,\n  nombre TEXT NOT NULL, fin REAL NOT NULL, fase TEXT NOT NULL DEFAULT 'dentro', bloqueado INTEGER NOT NULL DEFAULT 0, cortada INTEGER NOT NULL DEFAULT 0, guardado INTEGER NOT NULL DEFAULT 0,\n  aviso TEXT NOT NULL DEFAULT '', entro REAL, salio REAL, cortes INTEGER NOT NULL DEFAULT 0, cerrado REAL,\n  visto REAL, conservar TEXT NOT NULL DEFAULT '', conserva TEXT NOT NULL DEFAULT '', PRIMARY KEY(examen,escritorio));\nCREATE INDEX IF NOT EXISTS examen_puestos_de ON examen_puestos(persona);\nCREATE TABLE IF NOT EXISTS examen_intentos(examen TEXT NOT NULL REFERENCES examenes(id) ON DELETE CASCADE, persona INTEGER NOT NULL, que TEXT NOT NULL,\n  veces INTEGER NOT NULL DEFAULT 1, ultimo REAL NOT NULL, PRIMARY KEY(examen,persona,que));\n\nCREATE TABLE IF NOT EXISTS examen_videos(id INTEGER PRIMARY KEY, examen TEXT NOT NULL REFERENCES examenes(id) ON DELETE CASCADE, escritorio TEXT NOT NULL, persona INTEGER NOT NULL,\n  archivo TEXT NOT NULL UNIQUE, desde REAL NOT NULL, hasta REAL NOT NULL, bytes INTEGER NOT NULL DEFAULT 0, fps REAL NOT NULL, activo TEXT NOT NULL DEFAULT '[]', cerrado INTEGER NOT NULL DEFAULT 0);\nCREATE INDEX IF NOT EXISTS examen_videos_de ON examen_videos(examen,escritorio,desde);\nCREATE TABLE IF NOT EXISTS examen_marcas(examen TEXT NOT NULL REFERENCES examenes(id) ON DELETE CASCADE, escritorio TEXT NOT NULL, cuando REAL NOT NULL, tipo TEXT NOT NULL, texto TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS examen_marcas_de ON examen_marcas(examen,escritorio,cuando);\n",
+  "columnas": []
+ },
+ {
+  "sql": "CREATE TABLE IF NOT EXISTS claves_ssh(id INTEGER PRIMARY KEY, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,\n      nombre TEXT NOT NULL, clave TEXT NOT NULL, huella TEXT UNIQUE NOT NULL, creado REAL NOT NULL, usado REAL);\n    CREATE INDEX IF NOT EXISTS claves_ssh_de ON claves_ssh(persona);\n    CREATE TABLE IF NOT EXISTS web_puertos(escritorio TEXT NOT NULL REFERENCES escritorios(id) ON DELETE CASCADE, dentro INTEGER NOT NULL, fuera INTEGER UNIQUE NOT NULL,\n      sena TEXT NOT NULL, usado REAL NOT NULL, PRIMARY KEY(escritorio,dentro));\n    CREATE TABLE IF NOT EXISTS web_compartida(escritorio TEXT PRIMARY KEY REFERENCES escritorios(id) ON DELETE CASCADE, puerto INTEGER NOT NULL, quien INTEGER, cuando REAL NOT NULL);",
+  "columnas": []
+ },
+ {
+  "sql": "",
+  "columnas": [
+   [
+    "escritorios",
+    "windows",
+    "TEXT NOT NULL DEFAULT ''",
+    null
+   ],
+   [
+    "plantillas",
+    "windows",
+    "TEXT NOT NULL DEFAULT ''",
+    null
+   ]
+  ]
+ },
+ {
+  "sql": "CREATE TABLE IF NOT EXISTS bienvenidas(persona INTEGER PRIMARY KEY REFERENCES personas(id) ON DELETE CASCADE, cuando REAL NOT NULL);",
+  "columnas": []
+ },
+ {
+  "sql": "\nCREATE TABLE IF NOT EXISTS problemas(clave TEXT PRIMARY KEY, nivel TEXT NOT NULL, texto TEXT NOT NULL, hacer TEXT NOT NULL, espera INTEGER NOT NULL, correo INTEGER NOT NULL,\n  desde REAL NOT NULL, bien REAL, avisado REAL);\n\nCREATE TABLE IF NOT EXISTS comprobaciones(cuando REAL PRIMARY KEY, resultado TEXT NOT NULL CHECK(resultado IN('bien','mal','luego')), texto TEXT NOT NULL, segundos REAL NOT NULL, quien TEXT NOT NULL, que TEXT NOT NULL DEFAULT 'escritorio');\n",
+  "columnas": [
+   [
+    "personas",
+    "avisos",
+    "INTEGER NOT NULL DEFAULT 1",
+    null
+   ]
+  ]
+ }
+]

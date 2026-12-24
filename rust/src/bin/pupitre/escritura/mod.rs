@@ -1,4 +1,4 @@
-//! Un solo escritor. Las bases las crean Python o `solo/puesta.rs`, y solo Python las migra.
+//! Un solo escritor. Las bases las crean Python o `solo/puesta.rs`; las anteriores se ponen al día al arrancar.
 use super::{
     Error,
     sesion::ESQUEMA,
@@ -9,6 +9,8 @@ use rusqlite::params;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::path::Path;
 use std::time::Duration;
+
+mod migrar;
 
 pub(super) struct Escritor(pub(super) Connection);
 
@@ -45,12 +47,7 @@ impl Escritor {
                     ),
                 ));
             }
-            if n != ESQUEMA {
-                return Err(no_arranca(
-                    78,
-                    "El esquema de la base no coincide. Migra con Python antes de arrancar.",
-                ));
-            }
+            migrar::poner_al_dia(&mut bd, n, ESQUEMA)?;
         }
         let modo: String = bd.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
         if modo != "wal" {
