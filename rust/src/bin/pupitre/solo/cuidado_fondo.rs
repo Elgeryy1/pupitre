@@ -1277,7 +1277,7 @@ mod pruebas {
              CREATE TABLE escritorios(id TEXT PRIMARY KEY, nombre TEXT NOT NULL, dueno INTEGER NOT NULL,
                  plantilla TEXT NOT NULL DEFAULT 'debian13xfce', uuid TEXT NOT NULL, volumen TEXT NOT NULL,
                  ram INTEGER NOT NULL DEFAULT 1024, cpu INTEGER NOT NULL DEFAULT 1, red TEXT NOT NULL DEFAULT 'internet',
-                 estado TEXT NOT NULL, aviso TEXT NOT NULL DEFAULT '', encendido REAL, tocado REAL,
+                 estado TEXT NOT NULL, despliegue TEXT, aviso TEXT NOT NULL DEFAULT '', encendido REAL, tocado REAL,
                  prorroga INTEGER NOT NULL DEFAULT 0, servidor INTEGER NOT NULL DEFAULT 0,
                  temporal INTEGER NOT NULL DEFAULT 0, disco_gb INTEGER NOT NULL DEFAULT 20, disco2 TEXT NOT NULL DEFAULT '',
                  disco2_gb INTEGER NOT NULL DEFAULT 0, nvram TEXT NOT NULL DEFAULT '');

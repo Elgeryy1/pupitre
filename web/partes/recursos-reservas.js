@@ -1,5 +1,6 @@
 import { alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, datos, dialogo, formulario, ganchos, gb, h, intentar, menuDe, nombreGrupo, pedir, pintar, refrescar, vacio, yo } from "../nucleo.js";
 import { colorDe } from "../dibujos.js";
+import { editar, enganchar, guardado, pendiente, vista as vistaDe } from "./recursos-mover.js";
 // Calendario de reservas, recursos, reglas y horarios.
 const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"], ALTO = 46;
 const mas = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
@@ -23,6 +24,9 @@ async function cargar(forzar) {
   try { const [l, r] = await Promise.all([api(ruta), api("recursos")]); if (pedida === clave) { lista = l; info = r; pintar(true); } } catch (e) { avisar(e.message, true); }
 }
 const recargar = () => cargar(true);
+// Tras cambiar una, el calendario va a donde ha quedado.
+const irA = (f) => { if (f) dia = new Date(f + "T00:00"); cargar(true); };
+guardado(recargar);
 
 // Reservas que coinciden, una al lado de otra
 function carriles(l) {
@@ -38,7 +42,7 @@ function carriles(l) {
 const poner = (e, s) => { for (const [k, v] of Object.entries(s)) e.style.setProperty(k, v); return e; };      // la CSP no deja escribir style=""
 
 function columna(d, h0, h1) {
-  const a = d.getTime() / 1000, suyas = lista.reservas.filter((x) => x.fin > a && x.inicio < a + 86400), alto = (h1 - h0) * ALTO;
+  const a = d.getTime() / 1000, suyas = lista.reservas.map(vistaDe).filter((x) => x.fin > a && x.inicio < a + 86400), alto = (h1 - h0) * ALTO;
   const y = (t) => Math.min(alto, Math.max(0, (en(t).getHours() + en(t).getMinutes() / 60 - h0) * ALTO)), fin = (t) => t >= mas(d, 1).getTime() / 1000 ? alto : y(t);
   const capa = h("div", { class: "cal-dia" + (+d === +hoy() ? " hoy" : ""), onclick: (ev) => {
     if (ev.target !== capa && !ev.target.classList.contains("cal-lleno")) return;
@@ -46,6 +50,7 @@ function columna(d, h0, h1) {
     if (x > new Date(Date.now() - 1800000)) reservar({ inicio: x });
   } });
   poner(capa, { height: alto + "px" });
+  capa.dataset.horas = h1 - h0;
   if (d < hoy()) capa.classList.add("pasado");
   for (let m = h0 * 2; m < h1 * 2; m++) {           // tramos sin sitio
     const t = a + m * 1800, usado = suyas.filter((x) => x.inicio <= t && x.fin > t).reduce((s, x) => s + x.unidades, 0);
@@ -53,9 +58,9 @@ function columna(d, h0, h1) {
   }
   for (const x of carriles(suyas.map((r) => ({ r, i: Math.max(r.inicio, a), f: r.fin })))) {
     const arriba = r0(y(x.i)), largo = Math.max(20, fin(x.r.fin) - arriba - 2), r = x.r;
-    capa.append(poner(h("button", { class: `cal-reserva ${r.titulo === "Ocupado" && !r.puedo ? "ajena" : "c" + (r.mia ? 0 : colorDe(r.titulo + r.para))}`, "aria-label": `${r.titulo}, ${corto(en(r.inicio), { weekday: "long", day: "numeric", month: "long" })} de ${reloj(en(r.inicio))} a ${reloj(en(r.fin))}`, onclick: () => detalle(r) },
+    capa.append(enganchar(poner(h("button", { class: `cal-reserva ${r.titulo === "Ocupado" && !r.puedo ? "ajena" : "c" + (r.mia ? 0 : colorDe(r.titulo + r.para))}`, "data-k": "res-" + r.id, "aria-label": `${r.titulo}, ${corto(en(r.inicio), { weekday: "long", day: "numeric", month: "long" })} de ${reloj(en(r.inicio))} a ${reloj(en(r.fin))}`, onclick: () => detalle(r.original || r) },
       h("strong", {}, r.titulo), largo > 34 && h("span", {}, `${reloj(en(r.inicio))}–${reloj(en(r.fin))}`), largo > 56 && h("span", {}, r.para && r.para !== r.titulo ? `${r.para} · ${cantidad(recurso, r.unidades)}` : cantidad(recurso, r.unidades))),
-    { top: arriba + "px", height: largo + "px", left: `calc(${100 * x.carril / x.de}% + 2px)`, width: `calc(${100 / x.de}% - 4px)` }));
+    { top: arriba + "px", height: largo + "px", left: `calc(${100 * x.carril / x.de}% + 2px)`, width: `calc(${100 / x.de}% - 4px)` }), r, x.r.fin <= a + 86400));
   }
   if (+d === +hoy()) { const m = new Date(), p = (m.getHours() + m.getMinutes() / 60 - h0) * ALTO; if (p > 0 && p < alto) capa.append(poner(h("div", { class: "cal-ahora" }), { top: p + "px" })); }
   return capa;
@@ -76,17 +81,18 @@ function detalle(r) {
   const anular = (serie) => { d.close(); intentar(() => api(`reservas/${r.id}${serie ? "?serie=1" : ""}`, "DELETE"), "Reserva anulada.").then(recargar); };
   const d = dialogo(r.titulo, h("dl", {}, dato("Cuándo", `${corto(i, { weekday: "long", day: "numeric", month: "long" })}, de ${reloj(i)} a ${reloj(en(r.fin))}`), dato("Para", r.para), dato("La hizo", r.de), dato("Aparta", cantidad(recurso, r.unidades))),
     r.puedo && r.inicio * 1000 < Date.now() && r.fin * 1000 > Date.now() && h("p", { class: "nota" }, "Ya ha empezado. Si la anulas, lo que esté en marcha gracias a ella puede pararse."),
-    h("div", { class: "fila pie" }, r.puedo && r.fin * 1000 > Date.now() && [r.serie > 1 && h("button", { class: "peligro", onclick: () => anular(true) }, "Anular esta y las siguientes"), h("button", { class: "peligro", onclick: () => anular(false) }, "Anular la reserva")], h("button", { onclick: () => d.close() }, "Cerrar")));
+    h("div", { class: "fila pie" }, r.puedo && r.fin * 1000 > Date.now() && [h("button", { onclick: () => { d.close(); editar(r, irA); } }, "Cambiar"), r.serie > 1 && h("button", { class: "peligro", onclick: () => anular(true) }, "Anular esta y las siguientes"), h("button", { class: "peligro", onclick: () => anular(false) }, "Anular la reserva")], h("button", { class: "suave", onclick: () => d.close() }, "Cerrar")));
 }
 
 // Nueva reserva. «previo»: { inicio, escritorio, recurso }
 export function reservar(previo = {}) {
   const i = previo.inicio || new Date(Math.ceil(Date.now() / 1800000) * 1800000), gs = alMenos("docente") ? grupos() : [];
-  const para = [...gs.map(([k, t]) => ["g:" + k, "Grupo " + t]), ...datos.escritorios.map((e) => ["e:" + e.id, e.dueno === yo.id ? e.nombre : `${e.nombre}, de ${e.dueno_nombre}`])];
+  const despliegues = alMenos("docente") ? datos.despliegues || [] : [];
+  const para = [...gs.map(([k, t]) => ["g:" + k, "Grupo " + t]), ...despliegues.map((x) => ["d:" + x.id, "Despliegue " + x.nombre]), ...datos.escritorios.map((e) => ["e:" + e.id, e.dueno === yo.id ? e.nombre : `${e.nombre}, de ${e.dueno_nombre}`])];
   if (!para.length) return avisar("No tienes escritorios para los que reservar.", true);
   const fin = new Date(+i + 3600000), r = previo.recurso || recurso || datos.reservables[0].id;
   const enviar = async (v) => {
-    const [t, ...o] = v.para.split(":"), c = { recurso: v.recurso, titulo: v.titulo || (t === "g" ? gs.find((g) => g[0] === o.join(":"))[1] : ""), ambito: t === "g" ? "grupo" : "escritorio", objeto: o.join(":"), fecha: v.fecha, desde: v.desde, hasta: v.hasta, semanas: +v.semanas, puestos: +v.puestos, ram: +v.ram, sitio: !!v.sitio };
+    const [t, ...o] = v.para.split(":"), c = { recurso: v.recurso, titulo: v.titulo || (t === "g" ? gs.find((g) => g[0] === o.join(":"))[1] : t === "d" ? despliegues.find((x) => x.id === o.join(":")).nombre : ""), ambito: { g: "grupo", d: "despliegue", e: "escritorio" }[t], objeto: o.join(":"), fecha: v.fecha, desde: v.desde, hasta: v.hasta, semanas: +v.semanas, puestos: +v.puestos, ram: +v.ram, sitio: !!v.sitio };
     const hecho = (x) => { d.close(); avisar(x.hechas > 1 ? `Reservado durante ${x.hechas} semanas.` : "Reserva hecha."); dia = new Date(v.fecha + "T00:00"); recurso = v.recurso; refrescar(); cargar(true); };
     const x = await api("reservas", "POST", c);
     if (!x.sustituye) return hecho(x);
@@ -101,7 +107,7 @@ export function reservar(previo = {}) {
   const c = (n) => f.elements[n], caja = (n) => c(n).closest(".dos, .casilla, form > div");
   const ajustar = () => {
     const g = c("para").value.startsWith("g:"), memoria = c("recurso").value === "memoria";
-    caja("puestos").hidden = !g; c("puestos").required = g; c("ram").parentElement.hidden = !memoria; if (c("sitio")) caja("sitio").hidden = !memoria;
+    caja("puestos").hidden = !g; c("puestos").required = g; c("ram").parentElement.hidden = !memoria || c("para").value.startsWith("d:"); if (c("sitio")) caja("sitio").hidden = !memoria;
   };
   // Lo normal es que quepa la clase entera, con la memoria que tienen sus escritorios.
   const contar = () => {
@@ -128,7 +134,7 @@ function ver() {
     boton("mas", "Reservar", null, () => reservar()), alMenos("admin") && h("div", { class: "claro" }, menuDe("cal", [["Recursos", verRecursos], ["Reglas", verReglas]]))),
   actual && h("p", { class: "tenue cal-nota" }, `${actual.detalle} Hay ${cantidad(recurso, actual.unidades)} en total.`,
     regla && ` Puedes reservar ${regla.duracion ? `hasta ${minutos(regla.duracion)} seguidas` : "el tiempo que quieras"}${regla.antelacion ? `, con ${minutos(regla.antelacion)} de antelación` : ""}${regla.maximo ? ` y tener ${regla.maximo} pendientes` : ""}.`),
-  lista && pedida.startsWith(recurso + ",") ? calendario() : h("p", { class: "cargando" }, "Cargando…")];
+  pendiente(), lista && pedida.startsWith(recurso + ",") ? calendario() : h("p", { class: "cargando" }, "Cargando…")];
 }
 
 // Administración de recursos y reglas
