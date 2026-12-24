@@ -575,6 +575,11 @@ fn copias_por_consola() -> std::io::Result<()> {
 }
 
 #[test]
+fn restaurar_por_consola() -> std::io::Result<()> {
+    probar("tests/restaurar_cli.py")
+}
+
+#[test]
 fn actualizar_por_consola() -> std::io::Result<()> {
     probar("tests/actualizar_cli.py")
 }

@@ -547,10 +547,24 @@ impl PortalSolo {
         };
         let leida = Manifiesto::leer(&d).and_then(|m| {
             let bd = leer_base(&d, &m, &marcha)?;
-            let l = bd
-                .prepare("SELECT id,volumen FROM escritorios")?
-                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-                .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+            let mut l = vec![];
+            // Si no hay ningún escritorio en la copia, vale una plantilla.
+            for tabla in ["escritorios", "plantillas"] {
+                l = bd
+                    .prepare(&format!("SELECT id,volumen FROM {tabla}"))?
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+                // Como Python: sin su base en la copia no vale, y entonces se mira una plantilla.
+                l.retain(|(_, v)| {
+                    m.disco(v).is_some_and(|q| {
+                        let entera = |b: &String| m.disco(b).is_some_and(|b| b.base.is_none());
+                        q.base.as_ref().is_none_or(entera)
+                    })
+                });
+                if !l.is_empty() {
+                    break;
+                }
+            }
             Ok((m, l))
         });
         let (m, filas) = match leida {

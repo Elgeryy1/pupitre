@@ -3,6 +3,7 @@ import asyncio
 from contextlib import closing
 import json
 import re
+import resource
 import sqlite3
 
 from solo_base import retener, Falso, igual, portales, registro, rust
@@ -82,6 +83,40 @@ async def copia(cliente):
             assert db.execute("SELECT estado FROM escritorios WHERE dueno=2").fetchone()==("error",)
             assert db.execute("SELECT disco,disco2 FROM maquinas_entregadas WHERE pedida='000000000001'").fetchone()==("vdi-origen1","vdi-extra1")
             assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+async def sin_segundo_disco(cliente):
+    """El segundo disco nace con el primer encendido: puede no estar en la entrega. Y sin sitio no se copia nada."""
+    def inicio(a):
+        preparar(a)
+        a.hacer("UPDATE maquinas_entregadas SET disco2='' WHERE id='000000000001'")
+    async with portales(inicio) as (_,_,datos,sesiones):
+        discos=datos/"discos-de-prueba"
+        discos.mkdir()
+        (discos/"vdi-origen1").write_bytes(b"original")
+        async def abrir(base,rol="docente"):
+            async with cliente.post(base+"/api/"+RUTA,headers={"Origin":base,"Cookie":"vdi_sesion="+sesiones[rol]},json={}) as r:
+                return r.status,await r.json()
+        async with rust(datos) as base:
+            cod,x=await abrir(base)
+            assert cod==202,x
+        with closing(sqlite3.connect(datos/"portal.db")) as db:
+            assert db.execute("SELECT id,estado,disco2<>'' FROM escritorios WHERE entrega<>''").fetchall()==[(x["id"],"listo",1)]
+        (discos/"vdi-origen1").unlink()
+        with open(discos/"vdi-origen1","xb") as f:
+            f.truncate(98*10**9)        # hueco: no ocupa nada de verdad
+        # Si fallara lo que se prueba, el portal no podría escribir el hueco entero en el disco
+        antes=resource.getrlimit(resource.RLIMIT_FSIZE)
+        resource.setrlimit(resource.RLIMIT_FSIZE,(64*2**20,antes[1]))
+        try:
+            async with rust(datos) as base:
+                cod,x=await abrir(base,"gestor")
+                assert cod==507 and "No queda sitio" in x["error"],(cod,x)
+                assert (await abrir(base,"alumno"))[0]==403
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE,antes)
+        with closing(sqlite3.connect(datos/"portal.db")) as db:
+            assert not db.execute("SELECT 1 FROM escritorios WHERE entrega<>'' AND dueno=2").fetchall()
 
 
 async def uefi(cliente):

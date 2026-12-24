@@ -1,7 +1,7 @@
 //! Descarga de una dirección que escribe una persona. El servidor está dentro de la red del centro:
 //! solo se sale a internet, por https y sin rodeos.
 use http_body_util::Empty;
-use hyper::{Request, StatusCode, body::Bytes, body::Incoming, header};
+use hyper::{HeaderMap, Request, StatusCode, body::Bytes, body::Incoming, header};
 use hyper_util::rt::TokioIo;
 use std::{
     io,
@@ -236,9 +236,7 @@ impl Salida {
             let cab = |k| r.headers().get(k).map(|v| v.to_str().unwrap_or("?"));
             let estado = r.status();
             if matches!(estado.as_u16(), 301 | 302 | 303 | 307 | 308) {
-                let otra = u
-                    .join(cab(header::LOCATION).unwrap_or(""))
-                    .map_err(|_| "Esa dirección lleva a un sitio que no se puede abrir.")?;
+                let otra = destino_redireccion(r.headers(), &u)?;
                 u = revisar_con(otra.as_str(), self.vale)?;
                 continue;
             }
@@ -256,8 +254,7 @@ impl Salida {
                     _ => return Err("Ese servidor no deja continuar la descarga. Elimina el medio y empieza de nuevo.".into()),
                 }
             } else {
-                let n = cab(header::CONTENT_LENGTH).and_then(|v| v.parse().ok());
-                (0, n.unwrap_or(0))
+                (0, largo_contenido(r.headers()).unwrap_or(0))
             };
             if tam <= 0 {
                 return Err("Ese servidor no dice cuánto ocupa el archivo. Descárgalo y súbelo desde tu equipo.".into());
@@ -270,6 +267,24 @@ impl Salida {
         }
         Err("Esa dirección da demasiadas vueltas. Usa el enlace directo al archivo.".into())
     }
+}
+
+fn destino_redireccion(r: &HeaderMap, base: &Url) -> Result<Url, &'static str> {
+    let destino = r
+        .get(header::LOCATION)
+        .map(|v| v.to_str())
+        .transpose()
+        .map_err(|_| "Esa dirección lleva a un sitio que no se puede abrir.")?
+        .unwrap_or("");
+    base.join(destino)
+        .map_err(|_| "Esa dirección lleva a un sitio que no se puede abrir.")
+}
+
+fn largo_contenido(r: &HeaderMap) -> Option<i64> {
+    r.get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|v| v.parse::<i64>().ok())
 }
 
 /// «bytes 100-199/200»: desde dónde y cuánto ocupa entero.

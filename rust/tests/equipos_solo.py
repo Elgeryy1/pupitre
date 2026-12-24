@@ -228,6 +228,15 @@ async def medios(cliente):
         async def sin_largo():
             yield b"abc"
         await pide("docente","PUT","medios/‹p›/datos?desde=0",crudo=sin_largo,estado=413)
+        # Dos largos a la vez: el servidor HTTP quita el anunciado, así que cuenta como subida sin tamaño
+        i,url=pide.ids[1]["p"],pide.urls[1]
+        u=aiohttp.client.URL(url)
+        lee,escribe=await asyncio.open_connection(u.host,u.port)
+        escribe.write(f"PUT /api/medios/{i}/datos?desde=0 HTTP/1.1\r\nHost: {u.authority}\r\nOrigin: {url}\r\nCookie: vdi_sesion={pide.sesiones['docente']}\r\n"
+                      "Content-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\na\r\n0123456789\r\n0\r\n\r\n".encode())
+        linea=await asyncio.wait_for(lee.readline(),20)
+        escribe.close()
+        assert linea.split()[1]==b"413",linea
         await pide("docente","PUT","medios/‹p›/datos?desde=0",crudo=ISO[:70000],estado=200)
         await pide("gestor","PUT","medios/‹p›/datos?desde=0",crudo=ISO,estado=409)
         await pide("gestor","PUT","medios/‹p›/datos?desde=70000",crudo=ISO[70000:],estado=200)

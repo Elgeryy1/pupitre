@@ -175,8 +175,7 @@ fn reservar(c: &mut Contexto<'_>, largo: Option<i64>) -> Res<Trozo> {
             None,
         )));
     }
-    let vale = |n: &i64| *n > 0 && *n <= TROZO && recibido + n <= tam;
-    let Some(largo) = largo.filter(vale) else {
+    let Some(largo) = largo.filter(|&n| n > 0 && n <= TROZO && recibido + n <= tam) else {
         return Err(Fallo::Aviso(
             StatusCode::PAYLOAD_TOO_LARGE,
             "El trozo no tiene el tamaño esperado.".into(),
@@ -225,11 +224,7 @@ pub(in crate::solo) async fn recibir(
 }
 
 /// Lo que ha entrado y, si ya se puede reconocer, el principio del archivo.
-async fn copiar(
-    p: &Arc<PortalSolo>,
-    mut cuerpo: Incoming,
-    t: &Trozo,
-) -> Result<(i64, Vec<u8>), Error> {
+async fn copiar(p: &Arc<PortalSolo>, mut cuerpo: Incoming, t: &Trozo) -> Res<(i64, Vec<u8>)> {
     let aparte = vertido::apartar(&*p.estado()?, &t.volumen);
     // El motor real no crea el archivo hasta que llega el primer trozo: así una caída no deja ninguno sin dueño.
     let nuevo = (t.desde == 0).then_some(t.tam);
@@ -239,6 +234,10 @@ async fn copiar(
         match tokio::time::timeout(Duration::from_secs(60), cuerpo.frame()).await {
             Ok(Some(Ok(f))) => {
                 if let Ok(dato) = f.into_data() {
+                    let va = v.por() - t.desde + junto.len() as i64;
+                    if va.saturating_add(dato.len() as i64) > t.largo {
+                        return recursos::mal("Petición no válida.");
+                    }
                     junto.extend_from_slice(&dato);
                 }
             }
@@ -257,13 +256,14 @@ async fn copiar(
     Ok((recibido, cabeza))
 }
 
-fn terminar(
-    e: &mut Estado,
-    t: &Trozo,
-    escrito: Result<(i64, Vec<u8>), Error>,
-) -> Result<Respuesta, Error> {
+fn terminar(e: &mut Estado, t: &Trozo, escrito: Res<(i64, Vec<u8>)>) -> Result<Respuesta, Error> {
     e.equipos.escribiendo.remove(&t.id);
-    let (recibido, cabeza) = escrito?;
+    let (recibido, cabeza) = match escrito {
+        Ok(n) => n,
+        Err(Fallo::Aviso(s, m)) => return Ok(error(s, &m)),
+        Err(Fallo::Interno(err)) => return Err(err),
+        Err(Fallo::Hecho(_)) => return Err("Respuesta inesperada.".into()),
+    };
     let ahora = segundos()?;
     e.bd.a_la_vez(|bd| {
         let Some((tipo, tam)) = bd

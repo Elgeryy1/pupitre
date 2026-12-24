@@ -238,6 +238,13 @@ impl Tarea {
         };
         let hecho = v.por();
         v.cerrar().await?;
+        // Ya entero, se vuelve a mirar el principio de lo guardado antes de darlo por listo.
+        if hecho == tam {
+            let cabeza = vertido::leer(&self.portal, &volumen, 0, CABEZA.min(tam)).await?;
+            if let Some(m) = reconocer(&tipo, &cabeza, tam) {
+                return Err(no(m));
+            }
+        }
         self.hacer(move |t, e| t.guardar(e, hecho, tam)).await?;
         if hecho < tam {
             return Err(fin.unwrap_or(Fin::Red));

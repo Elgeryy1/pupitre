@@ -4,12 +4,12 @@ La referencia de Python es `b6b4f4dd7459c0e2eec2b7395d69d5651eaeee8d`. El arranq
 
 ## Entregas, cuidado y órdenes de consola
 
-Escrito por Antigravity en `g/antigravity-neon` (hasta `26255b6`) y revisado después contra Python. Se reconocen **273 de 346 rutas**. Última batería, en el otro PC: 259 pasan y 6 omitidas (4 de KVM, sin ejecutar). Todo con el motor simulado, y `systemd`, `virsh` y el portal de mentira en las órdenes de consola.
+Escrito por Antigravity en `g/antigravity-neon` (hasta `783fa27`) y revisado después contra Python. Se reconocen **273 de 346 rutas**. Última batería, en el otro PC: 259 pasan y 6 omitidas (4 de KVM, sin ejecutar). Todo con el motor simulado, y `systemd`, `virsh` y el portal de mentira en las órdenes de consola.
 
 - **Entregas de máquinas** ([código](src/bin/pupitre/solo/crear/entregas/vigilar.rs), [pruebas](tests/entregas_resto.py)): detalle, entregar, comprobar la huella, recogida al acabar el plazo, caducidad con aviso de una semana y copias olvidadas. El escritorio se para en una transacción corta y los discos se copian después, de uno en uno y sin parar el portal. Lo que se está copiando no lo borra la limpieza. Si se corta, se repite, y a la tercera se avisa. Falta prueba real (`pruebas/real_entregas.py`).
 - **Cuidado en segundo plano** ([código](src/bin/pupitre/solo/cuidado_fondo.rs), [pruebas](tests/cuidado_fondo.py)): avisos por correo con calma de diez minutos y resumen diario, `.estado.json` para `actualizar.sh`, servidores que vuelven a iniciarse hasta cinco veces al día y comprobación diaria. Falta prueba real con libvirt e invitados.
 - **`pupitre rescate <usuario>`** ([pruebas](tests/rescate_cli.py)): contraseña temporal de administración, igual que `python -m vdi.rescate`.
-- **`pupitre copias listar|comprobar|restaurar`** ([pruebas](tests/copias_cli.py) y las de `copias_cli.rs`): `restaurar` se niega con el portal en marcha, con cuentas, con una base que no se puede leer o con discos que ya están, y se puede repetir tras un corte. Usa `qemu:///system`, así que las pruebas van con un almacén en memoria. Falta prueba real. Rust no crea el filtro ni la red de libvirt, que los pone el portal al arrancar.
+- **`pupitre copias listar|comprobar|restaurar`** ([pruebas](tests/copias_cli.py), [copias dañadas](tests/restaurar_cli.py) y las de `copias_cli.rs`): `restaurar` se niega con el portal en marcha, con cuentas, con una base que no se puede leer o con discos que ya están, y se puede repetir tras un corte. Usa `qemu:///system`, así que las pruebas van con un almacén en memoria. Falta prueba real. Rust no crea el filtro ni la red de libvirt, que los pone el portal al arrancar.
 - **`pupitre actualizar`** ([cambio entero](tests/actualizar_cambio.py), [lista y errores](tests/actualizar_cli.py)): sigue actualizando la instalación de Python. Abre y revisa la versión nueva, y la ensaya, con Python. Si algo falla al volver atrás, no borra ni lo guardado ni lo apuntado, y se puede repetir. Falta prueba real con `systemd` y libvirt (`pruebas/real_actualizar.py`).
 
 **Diferencias con Python**
@@ -20,6 +20,10 @@ Escrito por Antigravity en `g/antigravity-neon` (hasta `26255b6`) y revisado des
 - «Probar la última copia» lee enteros los discos de un escritorio cada vez y lo dice. No lo enciende, porque el motor simulado no puede.
 - Con el motor simulado, un servidor que se apaga bien desde dentro cuenta como parado a propósito. Python lo volvería a iniciar. Con libvirt harán falta sus eventos.
 - Abrir una copia de una entrega todavía copia los discos con el portal retenido.
+- El conmutador aprende la dirección de un equipo solo si su trama pasa los filtros. En Python, una trama suplantada también cuenta.
+- Si un horario no puede parar un escritorio, lo apunta y sigue con los demás. Lo que falla no deja nada a medias en la base.
+
+**Sin unir:** `autocomprobacion.rs`, de Antigravity. Retiene la base mientras espera a la máquina y no está conectado al portal. Con el motor real, encender y mirar la pantalla tendrá que ir fuera de la transacción.
 
 ## Relevo de Codex · `g/rust-solo`
 
@@ -167,6 +171,13 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 **Verificación local de discos.** Desde `rust/`, con Python de `~/vdi/venv` y Rust 1.93.1, pasan `cargo fmt --check`, `cargo clippy --locked -- -D warnings`, las 18 pruebas de `cargo test --locked --test solo` y las 87 de `cargo test --locked`. Tras `cargo build --locked --bin pupitre`, pasan los cuatro ensayos de `PUPITRE_BIN=target/debug/pupitre cargo test --locked --bin pupitre _kvm -- --ignored --test-threads=1`. Requieren QEMU, KVM, qemu-img y qemu-io.
 
 **Pendiente de prueba real.** El portal experimental usa el motor simulado, salvo con `PUPITRE_LIBVIRT`, y solo escucha en bucle local. La instalación habitual sigue en Python. Falta integrar libvirt y un invitado con agente para liberar espacio de verdad. El adaptador KVM devuelve que el invitado no ha respondido. Trabajar solo con copias marcadas por las pruebas. Restaurar sustituye el disco de la copia y las bajas pueden retirar sus datos.
+
+### Rama `g/nas-neon`
+
+24 de diciembre, Claude de Gerard en el NAS. `g/relevo-neon` repasado y unido sobre `40e0826`. Arreglado en el repaso: el apagado automático ya no apunta como parado un escritorio que no se ha podido parar, y la prueba de la copia mira una plantilla si a ningún escritorio le llega su base, como Python.
+
+- Fallan en el NAS también sobre `40e0826`: `crear_escritorios`, `entregas_resto`, `equipos_y_medios` (`cupo`), `archivos_de_las_tareas`, `tareas` y `motor::pruebas::comparar_definiciones_con_python`. `tareas` y el aviso de apagado cambian de fallo según lo cargado que esté el NAS.
+- Sin arreglar: si falla la base al iniciar por horario, el motor real puede recibir la orden igualmente. El límite nuevo de `equipo/subida.rs` y la comprobación de `equipo/bajada.rs` no tienen prueba que los distinga.
 
 ### Rama `g/nas-motor-copias`
 
