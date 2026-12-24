@@ -68,7 +68,9 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     {
         let (mut nombres, mut ajenas) = (vec![], 0);
         for (otra, nombre, dueno) in &q.plantillas {
-            if plantillas::gobierna(bd, p, otra, *dueno)? || p.accesible(bd, "plantilla", otra, *dueno)? {
+            if plantillas::gobierna(bd, p, otra, *dueno)?
+                || p.accesible(bd, "plantilla", otra, *dueno)?
+            {
                 nombres.push(nombre.clone());
             } else {
                 ajenas += 1;
@@ -192,19 +194,37 @@ fn sin_red(
         }
     }
     // Mientras quede uno hecho con ella, la plantilla no se va, aunque su disco sea de otra versión.
-    for t in filas(bd, "SELECT e.id,e.estado IN('papelera','desechando') tirado,t.volumen FROM escritorios e JOIN plantillas t ON t.id=e.plantilla WHERE t.id=?", [id])? {
-        let quien = (t["id"].as_str().unwrap_or_default().to_owned(), t["tirado"] == 1);
-        de_cada.entry(t["volumen"].as_str().unwrap_or_default().to_owned()).or_default().insert(quien);
+    for t in filas(
+        bd,
+        "SELECT e.id,e.estado IN('papelera','desechando') tirado,t.volumen FROM escritorios e JOIN plantillas t ON t.id=e.plantilla WHERE t.id=?",
+        [id],
+    )? {
+        let quien = (
+            t["id"].as_str().unwrap_or_default().to_owned(),
+            t["tirado"] == 1,
+        );
+        de_cada
+            .entry(t["volumen"].as_str().unwrap_or_default().to_owned())
+            .or_default()
+            .insert(quien);
     }
     for (d, quienes) in de_cada {
         let s = sujetan.entry(d).or_default();
         s.escritorios = quienes.len();
         s.papelera = quienes.iter().filter(|q| q.1).count();
     }
-    for t in filas(bd, "SELECT id,nombre,dueno,volumen FROM plantillas WHERE id<>?", [id])? {
+    for t in filas(
+        bd,
+        "SELECT id,nombre,dueno,volumen FROM plantillas WHERE id<>?",
+        [id],
+    )? {
         let campo = |k: &str| t[k].as_str().unwrap_or_default().to_owned();
         for d in cadena(&campo("volumen")) {
-            sujetan.entry(d).or_default().plantillas.push((campo("id"), campo("nombre"), t["dueno"].as_i64()));
+            sujetan.entry(d).or_default().plantillas.push((
+                campo("id"),
+                campo("nombre"),
+                t["dueno"].as_i64(),
+            ));
         }
     }
     Ok(Ensayo {
@@ -302,7 +322,9 @@ mod pruebas {
         );
         for i in ["e1", "e2", "tirado"] {
             let estado = if i == "tirado" { "papelera" } else { "apagado" };
-            sql += &format!("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado) SELECT '{i}','{i}',dueno,'t','u-{i}','vdi-{i}',1024,1,'aislada','{estado}',0 FROM escritorios WHERE id='e';");
+            sql += &format!(
+                "INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado) SELECT '{i}','{i}',dueno,'t','u-{i}','vdi-{i}',1024,1,'aislada','{estado}',0 FROM escritorios WHERE id='e';"
+            );
         }
         sql += "INSERT INTO papelera(tipo,objeto,nombre,dueno,quien,cuando,caduca) SELECT 'escritorio','tirado','t',dueno,dueno,0,9e9 FROM escritorios WHERE id='e';";
         if otra {
@@ -346,7 +368,9 @@ mod pruebas {
         // Se vacía solo lo de esta plantilla, no lo que ya estaba tirado.
         let ids: Vec<i64> = {
             let e = p.estado()?;
-            let mut s = e.bd.0.prepare("SELECT id FROM papelera WHERE objeto<>'tirado'")?;
+            let mut s =
+                e.bd.0
+                    .prepare("SELECT id FROM papelera WHERE objeto<>'tirado'")?;
             s.query_map([], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?
         };
