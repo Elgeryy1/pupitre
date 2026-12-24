@@ -126,6 +126,7 @@ fn preparar(
     info.formato = formato.nombre().into();
     info.virtual_bytes = mirar(carpeta, &de, formato, cortar)?;
     tope(info.virtual_bytes, f.max_gb)?;
+    entero(carpeta, &de, formato, cortar)?;
     let pide = medir(carpeta, &de, formato, cortar)?;
     // El origen ya está: falta lo convertido, aquí y luego en el almacén.
     sitio(carpeta, pozo, pide)?;
@@ -148,8 +149,13 @@ fn preparar(
         de.as_os_str(),
         tmp.as_os_str(),
     ];
-    orden(carpeta, &args, limite, cortar, |p| {
-        pct.store(desde + (p * f64::from(99 - desde) / 100.) as u8, Ordering::SeqCst);
+    // El avance, «(12.34/100%)», va separado por retornos de carro.
+    orden(carpeta, &args, limite, cortar, b'\r', |x| {
+        let t = String::from_utf8_lossy(x);
+        let p = t.trim().strip_prefix('(').and_then(|t| t.split_once('/'));
+        if let Some(p) = p.and_then(|(n, _)| n.parse::<f64>().ok()) {
+            pct.store(desde + (p * f64::from(99 - desde) / 100.) as u8, Ordering::SeqCst);
+        }
     })?;
     // Lo que sale tampoco puede apuntar a nada.
     let Que::Disco(Formato::Qcow2, Some(v)) = disco::reconocer(&abrir(&tmp)?)? else {
@@ -163,8 +169,46 @@ fn preparar(
 }
 
 fn json_de(carpeta: &Path, args: &[&std::ffi::OsStr], cortar: &Arc<AtomicBool>) -> disco::Res<Value> {
-    let t = orden(carpeta, args, HOLGURA, cortar, |_| ())?;
-    serde_json::from_str(&t).map_err(|_| "No se ha podido leer el disco.".into())
+    let mut t = Vec::new();
+    orden(carpeta, args, HOLGURA, cortar, b'\n', |x| {
+        if t.len() < 1 << 20 {
+            t.extend_from_slice(x);
+        }
+    })?;
+    serde_json::from_slice(&t).map_err(|_| "No se ha podido leer el disco.".into())
+}
+
+/// `qemu-img` lee como ceros lo que falta: un disco cortado saldría «bien» y vacío. Se mira que
+/// todo lo que dice tener esté dentro del archivo. En VHDX no da las posiciones.
+fn entero(carpeta: &Path, de: &Path, formato: Formato, cortar: &Arc<AtomicBool>) -> disco::Res<()> {
+    if matches!(formato, Formato::Raw) {
+        return Ok(());
+    }
+    let tam = fs::metadata(de).map_err(|_| "Falta el disco.")?.len();
+    let args = [
+        "map".as_ref(),
+        "--output=json".as_ref(),
+        "-f".as_ref(),
+        formato.qemu().as_ref(),
+        "--".as_ref(),
+        de.as_os_str(),
+    ];
+    let mut cortado = false;
+    // Un trozo por línea: el total puede ser enorme.
+    orden(carpeta, &args, HOLGURA, cortar, b'\n', |x| {
+        let x = String::from_utf8_lossy(x);
+        let x = x.trim().trim_start_matches('[').trim_end_matches([',', ']']);
+        if let Ok(e) = serde_json::from_str::<Value>(x)
+            && e["data"] == true
+            && let (Some(a), Some(n)) = (e["offset"].as_u64(), e["length"].as_u64())
+        {
+            cortado |= a.saturating_add(n) > tam;
+        }
+    })?;
+    if cortado {
+        return Err("Al disco le falta un trozo: la copia o la subida se cortó. Vuelve a sacarlo.".into());
+    }
+    Ok(())
 }
 
 /// Segunda opinión de `qemu-img`, con el formato ya decidido: que no dependa de nada y lo que mide.
@@ -238,14 +282,15 @@ fn parar(mut h: Child) {
 }
 
 /// `qemu-img` sin intérprete de órdenes, sin entorno, con prioridad baja y con topes del núcleo.
-/// Devuelve lo que dice; `avance` recibe el porcentaje de `-p`.
+/// Lo que dice se entrega a `oye` a trozos, partido por `corte`.
 fn orden(
     carpeta: &Path,
     args: &[&std::ffi::OsStr],
     tam: u64,
     cortar: &Arc<AtomicBool>,
-    avance: impl Fn(f64),
-) -> disco::Res<String> {
+    corte: u8,
+    mut oye: impl FnMut(&[u8]),
+) -> disco::Res<()> {
     let mal = || "No se ha podido convertir: falta «qemu-img» o «prlimit» en el servidor.".to_owned();
     let mut h = Command::new("prlimit")
         .arg(format!("--as={MEMORIA}"))
@@ -268,24 +313,18 @@ fn orden(
     std::thread::spawn(move || {
         let mut r = BufReader::new(salida);
         let mut b = vec![];
-        // El avance va separado por retornos de carro.
-        while r.read_until(b'\r', &mut b).is_ok_and(|n| n > 0) {
+        while r.read_until(corte, &mut b).is_ok_and(|n| n > 0) {
             if envia.send(std::mem::take(&mut b)).is_err() {
                 break;
             }
         }
     });
     let (inicio, plazo) = (Instant::now(), plazo());
-    let (mut texto, mut fin) = (Vec::new(), None);
+    let mut fin = None;
     loop {
         match recibe.recv_timeout(Duration::from_millis(100)) {
             Ok(x) => {
-                let t = String::from_utf8_lossy(&x);
-                match t.trim().strip_prefix('(').and_then(|t| t.split_once('/')) {
-                    Some((n, _)) => n.parse().ok().into_iter().for_each(&avance),
-                    None if texto.len() < 1 << 20 => texto.extend(x),
-                    None => {}
-                }
+                oye(&x);
                 continue;
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
@@ -311,5 +350,5 @@ fn orden(
     if !fin.is_some_and(|x| x.success()) {
         return Err("No se ha podido leer el disco: está dañado, cortado o no es lo que parece.".into());
     }
-    Ok(String::from_utf8_lossy(&texto).into_owned())
+    Ok(())
 }
