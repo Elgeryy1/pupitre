@@ -50,6 +50,7 @@ def base(a):
     for usuario, rol, categoria in (("jefa", "docente", "otra"), ("gestora", "gestor", "otra")):
         IDS[usuario] = a.crear_persona(usuario, usuario, "", rol, categoria=categoria, cifrada="externa$$")[0]
         SESIONES[usuario] = a.abrir_sesion(IDS[usuario])
+    a.hacer("INSERT INTO docencia VALUES(?,'Secreto')", IDS["jefa"])
     for grupo, categoria, cuantos, ram in (("A", "general", 3, 2 * GB), ("B", "general", 3, 4 * GB), ("Secreto", "otra", 2, 4 * GB)):
         for n in range(cuantos):
             usuario = f"{grupo.lower()}{n}"
@@ -128,7 +129,11 @@ async def cuenta(b):
     b.sql("UPDATE reservas SET unidades=?", 2 * GB)
     t = (await b.pedir("admin"))["tramos"][0]
     assert t["total"] == 6 * GB and t["clases"][0]["programado"] == 4 * GB, t
-    # Un grupo que ya no tiene reserva suficiente ni días: saltado o festivo no cuenta
+    # El horario de quien ya no lleva el grupo está en pausa: no enciende nada
+    b.limpiar()
+    b.horario("general/B", "10:00", "11:00", de="docente")
+    assert not (await b.pedir("admin"))["tramos"]
+    # Saltado, en un día que no toca o festivo no cuenta
     b.limpiar()
     b.horario("general/B", "10:00", "11:00", saltar=str(MANANA))
     assert not (await b.pedir("admin"))["tramos"]
@@ -204,15 +209,15 @@ async def vistas(b):
     b.horario("otra/Secreto", "10:00", "11:00", de="jefa", nombre="Horario secreto")
     b.horario("general/B", "10:00", "11:00", de="admin", nombre="Horario de B")
     x = await b.pedir("docente")
-    assert x["resumen"] == "Mañana a las 10:00 no caben A y 2 clases: faltan 10 GB.".replace("A y 2 clases", "A y otras 2 clases"), x
+    assert x["resumen"] == "Mañana a las 10:00 no caben A y 2 clases: faltan 14 GB.".replace("A y 2 clases", "A y otras 2 clases"), x
     t = x["tramos"][0]
     assert [(c["nombre"], c["mia"]) for c in t["clases"]] == [("A", True)], t
     assert len(t["otras"]) == 2 and "Secreto" not in json.dumps(x) and "secreto" not in json.dumps(x), x
     x = await b.pedir("admin")
-    assert x["resumen"] == "Mañana a las 10:00 no caben A, B y Secreto (Otra): faltan 10 GB.", x
+    assert x["resumen"] == "Mañana a las 10:00 no caben A, B y Secreto (Otra): faltan 14 GB.", x
     assert not x["tramos"][0]["otras"], x
     x = await b.pedir("gestora")
-    assert [c["nombre"] for c in x["tramos"][0]["clases"]] == ["Secreto"] and "faltan 10 GB" in x["resumen"], x
+    assert [c["nombre"] for c in x["tramos"][0]["clases"]] == ["Secreto"] and "faltan 14 GB" in x["resumen"], x
     assert '"A"' not in json.dumps(x) and '"B"' not in json.dumps(x), x
     x = await b.pedir("jefa")
     assert [c["nombre"] for c in x["tramos"][0]["clases"]] == ["Secreto"] and x["tramos"][0]["clases"][0]["mia"] is True, x
@@ -236,4 +241,5 @@ async def principal():
                 await prueba(b)
                 print("bien:", prueba.__name__)
 
-asyncio.run(principal())
+if __name__ == "__main__":
+    asyncio.run(principal())
