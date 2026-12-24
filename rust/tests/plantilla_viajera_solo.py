@@ -23,7 +23,7 @@ GIB = 1 << 30
 APARTE = Path(tempfile.mkdtemp())
 LIBRE, LENTO, ORDEN = APARTE / "libre", APARTE / "lento", APARTE / "qemu-img"
 LIBRE.write_text(str(10**12))
-ORDEN.write_text(f'#!/bin/sh\nif [ -e "{LENTO}" ]; then exec sleep 60; fi\nexec "{QEMU}" "$@"\n')
+ORDEN.write_text(f'#!/bin/sh\nif [ -e "{LENTO}" ]; then n=$(cat "{LENTO}"); if [ -z "$n" ]; then exec sleep 60; fi; sleep $n; fi\nexec "{QEMU}" "$@"\n')
 ORDEN.chmod(0o755)
 os.environ["VDI_PRUEBA_LIBRE"] = str(LIBRE)
 os.environ["VDI_PRUEBA_QEMU_IMG"] = str(ORDEN)
@@ -460,6 +460,19 @@ async def arranques(cliente):
             assert t["estado"] == "listo" and "interrumpi" in t["aviso"], t
             assert "cccccccccccc" not in [x["id"] for x in await p.plantillas()]
         # Caduca solo, y se va con la cuenta.
+        # Borrada mientras se prepara: el archivo sale entero de lo ya copiado, o se dice que ha cambiado.
+        async with rust(datos) as url:
+            p = Portal(cliente, url, datos, sesiones)
+            LENTO.write_text("2")
+            k = await p.sacar("bbbbbbbbbbbb")
+            await asyncio.sleep(.5)
+            await p.pide("docente", "POST", "plantillas/bbbbbbbbbbbb/borrar", {"arrastrar": 0, "despliegues": 0}, estado=200)
+            t = await p.esperar(k)
+            LENTO.unlink()
+            assert t["estado"] == "listo" or "ha cambiado" in t["aviso"], t
+            assert not list(p.carpeta(k).glob("capa*"))
+            await p.borrar(k)
+            assert not p.carpeta(k).exists()
         x = json.loads(f.read_text())
         x["tocado"] -= 49 * 3600
         f.write_text(json.dumps(x))
