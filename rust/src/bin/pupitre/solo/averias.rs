@@ -208,7 +208,7 @@ mod pruebas {
     #[test]
     fn con_topes_y_caducidad() -> Result<(), Error> {
         let mut bd = Connection::open_in_memory()?;
-        bd.execute_batch("CREATE TABLE personas(id INTEGER PRIMARY KEY, usuario TEXT);CREATE TABLE escritorios(id TEXT, red TEXT, dueno INTEGER, estado TEXT)")?;
+        bd.execute_batch("CREATE TABLE personas(id INTEGER PRIMARY KEY, usuario TEXT);CREATE TABLE escritorios(id TEXT, red TEXT, dueno INTEGER, estado TEXT);CREATE TABLE tarjetas(escritorio TEXT, red TEXT);CREATE TABLE redes(id TEXT)")?;
         bd.execute_batch(include_str!("../escritura/propias.sql"))?;
         let t = bd.transaction()?;
         let filas = |q: &str| t.query_row(q, [], |r| r.get::<_, i64>(0));
