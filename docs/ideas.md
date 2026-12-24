@@ -113,7 +113,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ **Grabar una guía:** el docente hace la práctica una vez y salen los pasos
 - ⬜ **Red viva:** mapa de máquinas donde se conecta, se corta y se ve el tráfico (en la rama `g/red-viva`, sin unir: mapa, cortar y conectar y resumen del tráfico; faltan varias redes por persona)
 - ⬜ **Red paso a paso:** sale un paquete, se explica y se pulsa «Siguiente»
-- ⬜ **Sucesos en directo:** cable cortado, red lenta o un disco que muere
+- ⬜ **Sucesos en directo:** cable cortado, red lenta o un disco que muere (en la rama `g/sucesos-directo`, sin unir; el disco es uno aparte de 64 MB en memoria que da errores, así que no hace falta punto de recuperación)
 - ⬜ **Empresa de guardia:** incidencias, un jefe con prisa y servicios que vigilar
 - ⬜ **El relevo:** heredas la máquina de un compañero y su documentación. Con alumnos, permiso del centro
 - ⬜ **Retos y duelo en red cerrada:** atacar y defender sin salir del aula. En clase, permiso del centro
