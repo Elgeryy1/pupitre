@@ -21,3 +21,7 @@ dialog .bloques{list-style:none;margin:1rem 0;padding:0;display:grid;gap:.6rem}d
 @media(min-width:900px){body.con-practica #pantalla{margin-right:400px}body.con-practica .panel-pp{right:calc(400px + .7rem)}}
 body.completa .practica-pp{top:0}
 @media(max-width:640px){.tabla.lista-pp td:first-child{min-width:12rem}.criterio .cabe{grid-template-columns:minmax(0,1fr)}.clase-pp .persona{min-width:7rem}}
+/* Maleta forense */
+.maleta-mf section{display:grid;gap:.6rem}.maleta-mf h4{margin:0}.maleta-mf textarea,.maleta-mf input{width:100%;min-width:0}.maleta-mf textarea:disabled,.maleta-mf input:disabled{opacity:.7}
+.preguntas-mf{margin:0;padding-left:1.2rem;display:grid;gap:.8rem}.pregunta-mf{display:grid;gap:.3rem}.pregunta-mf .fila{flex-wrap:nowrap;align-items:center}.pregunta-mf input{flex:1}
+.sellar-mf{display:grid;gap:.35rem}.resumen-mf{display:block;overflow-wrap:anywhere;font-size:.85rem}.maleta-mf .criterios li>.hueco{display:grid;min-width:0}

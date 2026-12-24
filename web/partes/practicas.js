@@ -3,6 +3,7 @@ import { icono } from "../dibujos.js";
 import { bloque, campos, destinatarios, envio, equipo, leer } from "./despliegues.js";
 import { cuantos } from "./tarea.js";
 import { num, practicaAlumno, puntos, senal } from "./practica.js";
+import { botonMaleta, cargarMaletas, detalleMaleta, esMaleta, esperaMaletas, estadoMaletas, seccionMaletas, tarjetaMaleta } from "./maleta.js";
 
 let lista = null, mias = null, detalle = null, tipos = null, espera;
 const ruta = () => location.hash.slice(1).split("/"), aqui = () => ruta()[0] === "practicas", idActual = () => aqui() ? ruta()[1] : null;
@@ -12,14 +13,18 @@ const ojoSalida = "Lo que ha contestado su escritorio";
 async function cargar() {
   clearTimeout(espera);
   if (!yo || !aqui()) return;
-  const id = idActual(), antes = JSON.stringify([lista, mias, detalle]);
+  const id = idActual(), antes = JSON.stringify([lista, mias, detalle, estadoMaletas()]);
   try {
+    await cargarMaletas(alMenos("docente"), id, cargar);
     if (!alMenos("docente")) mias = await api("repartos/mios");
+    else if (id && esMaleta(id)) detalle = null;
     else if (id) { const d = await api("repartos/" + encodeURIComponent(id)); if (idActual() !== id) return; detalle = d; }
     else [lista, mias] = [await api("practicas"), (await api("repartos/mios")).filter((x) => x.escritorio)];
   } catch (e) { if (id && idActual() === id && detalle?.id !== id) detalle = { id, error: e.message }; }
-  if (JSON.stringify([lista, mias, detalle]) !== antes) pintar(true);
+  if (JSON.stringify([lista, mias, detalle, estadoMaletas()]) !== antes) pintar(true);
+  const otra = esperaMaletas();
   if (mias?.some((x) => x.comprobando) || detalle?.personas?.some((x) => EN_MARCHA[x.estado])) espera = setTimeout(cargar, 1200);
+  else if (otra) espera = setTimeout(cargar, otra);
 }
 ganchos.datos.push(cargar);
 addEventListener("hashchange", () => { detalle = null; cargar(); });
@@ -218,13 +223,13 @@ function verReparto() {
 
 const enlista = (...a) => { const t = cuadro(...a); t.classList.add("lista-pp"); return t; };
 function verDocente() {
-  if (idActual()) return verReparto();
+  if (idActual()) return esMaleta(idActual()) ? detalleMaleta(idActual()) : verReparto();
   const cabeza = cinta("Prácticas", "Se comprueban solas dentro de cada escritorio"), crear = boton("mas", "Nueva práctica", null, () => editar());
   if (!lista) return [cabeza, h("p", { class: "cargando" }, "Cargando…")];
-  const { practicas: l, repartos: r } = lista;
-  const suyas = mias?.length > 0 && [h("h2", { class: "titulo-pp" }, "Para ti"), h("div", { class: "rejilla practicas" }, mias.map((x) => practicaAlumno(x, comprobar)))];
-  if (!l.length && !r.length) return [cabeza, suyas, h("div", { class: "caja vacio" }, h("h2", {}, "Corrige a toda la clase de una vez"), h("p", { class: "tenue" }, "Escribe el enunciado y di qué hay que comprobar. Pupitre lo mira en cada escritorio y te propone una nota."), h("div", { class: "fila centro" }, crear, h("button", { class: "suave", onclick: () => editar(null, EJEMPLO) }, "Empezar con un ejemplo"), h("button", { class: "suave", onclick: importar }, "Importar")))];
-  return [cabeza, h("div", { class: "util" }, h("span", { class: "tenue" }, cuantos(l.length, "práctica", "prácticas")), h("span", { class: "hueco" }), h("button", { class: "suave", onclick: guia }, "Cómo se corrige"), boton("subir", "Importar", "suave", importar), crear), suyas,
+  const { practicas: l } = lista, r = lista.repartos.filter((x) => !esMaleta(x.id));
+  const suyas = mias?.length > 0 && [h("h2", { class: "titulo-pp" }, "Para ti"), h("div", { class: "rejilla practicas" }, mias.map(tarjeta))];
+  if (!l.length && !r.length) return [cabeza, seccionMaletas(), suyas, h("div", { class: "caja vacio" }, h("h2", {}, "Corrige a toda la clase de una vez"), h("p", { class: "tenue" }, "Escribe el enunciado y di qué hay que comprobar. Pupitre lo mira en cada escritorio y te propone una nota."), h("div", { class: "fila centro" }, crear, h("button", { class: "suave", onclick: () => editar(null, EJEMPLO) }, "Empezar con un ejemplo"), h("button", { class: "suave", onclick: importar }, "Importar"), botonMaleta()))];
+  return [cabeza, h("div", { class: "util" }, h("span", { class: "tenue" }, cuantos(l.length, "práctica", "prácticas")), h("span", { class: "hueco" }), h("button", { class: "suave", onclick: guia }, "Cómo se corrige"), boton("subir", "Importar", "suave", importar), botonMaleta(), crear), suyas, seccionMaletas(),
     r.length > 0 && [h("h2", { class: "titulo-pp" }, "Repartidas"), enlista(["Práctica", "Corregidas", "Notas aprobadas", "Publicadas", ""], r.map((x) => [
       h("div", {}, h("a", { href: "#practicas/" + x.id }, h("strong", {}, x.titulo)), h("div", { class: "tenue" }, `${x.para || "Sin escritorios"} · ${cuando(x.creado)}`)), x.en_marcha ? h("span", { class: "chapa paso" }, "Corrigiendo") : `${x.corregidas} de ${x.personas}`,
       `${x.aprobadas} de ${x.personas}`, `${x.publicadas} de ${x.personas}`, h("td", { class: "fin" }, h("a", { class: "boton suave", href: "#practicas/" + x.id }, "Abrir"))]))],
@@ -238,10 +243,11 @@ function verDocente() {
 }
 
 // ---- Alumnado
+const tarjeta = (x) => tarjetaMaleta(x.id) || practicaAlumno(x, comprobar);
 const comprobar = async (x) => { x.comprobando = true; pintar(true); await intentar(() => api(`repartos/${x.id}/comprobar`, "POST")); cargar(); };
 function verAlumnado() {
   const cabeza = cinta("Prácticas", "Lo que tienes que hacer y cómo vas");
   if (!mias) return [cabeza, h("p", { class: "cargando" }, "Cargando…")];
-  return [cabeza, mias.length ? h("div", { class: "rejilla practicas" }, mias.map((x) => practicaAlumno(x, comprobar))) : vacio("No tienes prácticas", "Cuando tu docente reparta una, saldrá aquí y al lado de tu escritorio.")];
+  return [cabeza, mias.length ? h("div", { class: "rejilla practicas" }, mias.map(tarjeta)) : vacio("No tienes prácticas", "Cuando tu docente reparta una, saldrá aquí y al lado de tu escritorio.")];
 }
 ganchos.vistas.push({ id: "practicas", titulo: "Prácticas", ver: () => alMenos("docente") ? verDocente() : verAlumnado(), icono: "practicas", rol: "alumno", seccion: "", orden: 6 });
