@@ -32,7 +32,11 @@ fn precios(bd: &Connection) -> Result<[i64; 3], Error> {
     let d: Value = guardado
         .and_then(|v| serde_json::from_str(&v).ok())
         .unwrap_or_default();
-    Ok(FABRICA.map(|(k, n)| d[k].as_i64().filter(|x| (0..=TOPE).contains(x)).unwrap_or(n)))
+    Ok(FABRICA.map(|(k, n)| {
+        d[k].as_i64()
+            .filter(|x| (0..=TOPE).contains(x))
+            .unwrap_or(n)
+    }))
 }
 
 fn cambiar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
@@ -217,10 +221,11 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             });
         }
     }
-    let existentes: std::collections::HashSet<String> = filas(c.bd, "SELECT id FROM escritorios", [])?
-        .into_iter()
-        .filter_map(|x| x["id"].as_str().map(str::to_owned))
-        .collect();
+    let existentes: std::collections::HashSet<String> =
+        filas(c.bd, "SELECT id FROM escritorios", [])?
+            .into_iter()
+            .filter_map(|x| x["id"].as_str().map(str::to_owned))
+            .collect();
     let [p_cpu, p_ram, p_disco] = precios(c.bd)?;
     let (mut total, mut horas_total, mut wh) = (0, 0, 0.0);
     let (mut largos, mut ahorro) = (0, 0);
@@ -232,12 +237,8 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         for (&(cpu, ram), &segundos) in &e.tamanos {
             let horas = centesimas_de_hora(segundos);
             let (a, b) = (cpu_cent(horas, cpu, p_cpu), ram_cent(horas, ram, p_ram));
-            lineas.push(
-                json!({"que":"cpu","horas":horas,"cpu":cpu,"precio":p_cpu,"centimos":a}),
-            );
-            lineas.push(
-                json!({"que":"ram","horas":horas,"mib":ram,"precio":p_ram,"centimos":b}),
-            );
+            lineas.push(json!({"que":"cpu","horas":horas,"cpu":cpu,"precio":p_cpu,"centimos":a}));
+            lineas.push(json!({"que":"ram","horas":horas,"mib":ram,"precio":p_ram,"centimos":b}));
             suma += a + b;
             horas_e += horas;
             wh_e += horas as f64 / 100.0 * (cpu as f64 * VATIOS.0 + ram as f64 / 1024.0 * VATIOS.1);
