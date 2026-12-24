@@ -2,6 +2,7 @@
 use super::*;
 use horarios::Reloj;
 use pupitre::horarios::Orden;
+use rusqlite::Transaction;
 use sesion::consultas::entregas::{AVISO, dias, fin, gente_lista, posibles, toca};
 use std::{collections::BTreeMap, time::Instant};
 
@@ -175,119 +176,216 @@ fn fallar(bd: &Connection, pedida: &str, persona: i64, aviso: &str) -> Result<()
     Ok(())
 }
 
-/// Para las máquinas que esperan y las deja en la cola de copia. Un turno que falla no frena a los demás.
-pub(in crate::solo) fn preparar(estado: &mut Estado) -> Result<(), Error> {
-    let turnos = estado
-        .bd
-        .0
+/// Quién hace la transacción: el motor simulado, aquí mismo; con libvirt, `obrar`, sin el portal cogido mientras para o copia.
+enum Quien<'a> {
+    Aqui(&'a mut Estado),
+    Obrando(&'a PortalSolo),
+}
+
+impl Quien<'_> {
+    fn con<T>(&mut self, f: impl FnOnce(&mut Estado) -> Result<T, Error>) -> Result<T, Error> {
+        match self {
+            Self::Aqui(e) => f(e),
+            Self::Obrando(p) => f(&mut *p.estado()?),
+        }
+    }
+
+    fn hacer<T>(
+        &mut self,
+        espera: Duration,
+        f: impl FnMut(&Transaction<'_>, &mut dyn Motor) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        match self {
+            Self::Aqui(e) => e.probar(f),
+            Self::Obrando(p) => p.obrar(espera, f),
+        }
+    }
+}
+
+fn turnos(bd: &Connection) -> Result<Vec<(String, i64)>, Error> {
+    Ok(bd
         .prepare("SELECT pedida,persona FROM maquinas_turno WHERE aviso='' ORDER BY solicitada")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<rusqlite::Result<Vec<(String, i64)>>>()?;
-    for (pedida, persona) in turnos {
-        let mut sin_parar = false;
-        match empezar(estado, &pedida, persona, &mut sin_parar) {
-            Ok(Some(p)) => estado.entregando.push_back(p),
-            Ok(None) => {}
-            Err(e) => {
-                eprintln!("No se ha podido empezar una entrega: {e}");
-                let aviso = if sin_parar {
-                    "Tu escritorio no se ha parado a tiempo y no se ha entregado nada. Apágalo desde dentro y vuelve a entregar."
-                } else {
-                    FALLO
-                };
-                // No se ha llegado a tocar: solo se explica.
-                estado.bd.a_la_vez(|bd| {
-                    bd.execute(
-                        "UPDATE escritorios SET aviso=? WHERE id=(SELECT escritorio FROM maquinas_turno WHERE pedida=? AND persona=?)",
-                        params![aviso, pedida, persona],
-                    )?;
-                    fallar(bd, &pedida, persona, aviso)
-                })?;
-            }
-        }
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// Para las máquinas que esperan y las deja en la cola de copia. Con libvirt parar tarda: lo hace `preparar_con_libvirt`.
+pub(in crate::solo) fn preparar(estado: &mut Estado) -> Result<(), Error> {
+    if estado.motor.tarda() {
+        return Ok(());
+    }
+    for (pedida, persona) in turnos(&estado.bd.0)? {
+        preparar_una(&mut Quien::Aqui(estado), &pedida, persona)?;
     }
     Ok(())
 }
 
+/// Un turno que falla no frena a los demás.
+fn preparar_una(quien: &mut Quien<'_>, pedida: &str, persona: i64) -> Result<(), Error> {
+    let mut sin_parar = false;
+    let e = match empezar(quien, pedida, persona, &mut sin_parar) {
+        Ok(Some(p)) => {
+            return quien.con(|e| {
+                e.entregando.push_back(p);
+                Ok(())
+            });
+        }
+        Ok(None) => return Ok(()),
+        Err(e) => e,
+    };
+    eprintln!("No se ha podido empezar una entrega: {e}");
+    let aviso = if sin_parar {
+        "Tu escritorio no se ha parado a tiempo y no se ha entregado nada. Apágalo desde dentro y vuelve a entregar."
+    } else {
+        FALLO
+    };
+    // No se ha llegado a tocar: solo se explica.
+    quien.con(|estado| {
+        estado.bd.a_la_vez(|bd| {
+            bd.execute(
+                "UPDATE escritorios SET aviso=? WHERE id=(SELECT escritorio FROM maquinas_turno WHERE pedida=? AND persona=?)",
+                params![aviso, pedida, persona],
+            )?;
+            fallar(bd, pedida, persona, aviso)
+        })
+    })
+}
+
+/// El turno, su escritorio, si estaba en marcha, si ha habido que forzar y los discos que se copian.
+type Listo = (
+    Turno,
+    Escritorio,
+    i64,
+    bool,
+    Vec<(&'static str, String, String)>,
+);
+
+/// Hasta dónde ha llegado un intento, para saber qué se le dice a la persona.
+#[derive(Default)]
+struct Paso {
+    parando: bool,
+    limite: bool,
+}
+
 fn empezar(
-    estado: &mut Estado,
+    quien: &mut Quien<'_>,
     pedida: &str,
     persona: i64,
     sin_parar: &mut bool,
 ) -> Result<Option<Pendiente>, Error> {
     let ahora = segundos()?;
     let id = clave();
-    let listo = estado.probar(|bd, motor| {
-        let Some(t) = leer_turno(bd, pedida, persona)? else {
-            return Ok(None);
-        };
-        let Some(e) = leer_escritorio(bd, &t.escritorio)?.filter(|e| {
-            e.dueno == persona
-                && !matches!(e.estado.as_str(), "papelera" | "desechando" | "borrando")
-        }) else {
-            fallar(bd, pedida, persona, ELIMINADO)?;
-            return Ok(None);
-        };
-        if escritorios::ocupado(&e.estado).is_some() {
-            return Ok(None);
-        }
-        // Tras una caída manda lo que había al empezar.
-        let viva = t
-            .viva
-            .unwrap_or_else(|| i64::from(!matches!(e.estado.as_str(), "apagado" | "error")));
-        bd.execute(
-            "UPDATE maquinas_turno SET viva=?,intentos=intentos+1 WHERE pedida=? AND persona=?",
-            params![viva, pedida, persona],
-        )?;
-        let mut forzada = false;
-        if let Err(err) = discos::parar(bd, motor, &e.id, ahora, false) {
-            if t.por != "limite" {
-                *sin_parar = true;
-                return Err(err);
-            }
-            // Negarse a apagar no puede servir para saltarse el plazo.
-            discos::parar(bd, motor, &e.id, ahora, true)?;
-            forzada = true;
-        }
-        bd.execute(
-            "UPDATE escritorios SET estado='copiando',aviso='' WHERE id=?",
-            [&e.id],
-        )?;
-        let raiz = format!("{}-{}-e{id}", motor.prefijo(), e.id);
-        let mut son = vec![];
-        for (k, origen, fin) in [
-            ("disco", &e.volumen, ".qcow2"),
-            ("disco2", &e.disco2, "b.qcow2"),
-            ("nvram", &e.nvram, "-vars.fd"),
-        ] {
-            // Los dos últimos nacen con el primer encendido.
-            if origen.is_empty() || k != "disco" && !motor.existe_disco(origen)? {
-                continue;
-            }
-            let destino = format!("{raiz}{fin}");
-            // Si el portal se cae a medias, de aquí se borra.
-            bd.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", [&destino])?;
-            son.push((k, origen.clone(), destino));
-        }
-        Ok(Some((t, e, viva, forzada, son)))
+    // Un sistema con agente puede tardar más en apagarse.
+    let so = quien.con(|e| {
+        Ok(e.bd
+            .0
+            .query_row(
+                "SELECT coalesce(e.so,'') FROM maquinas_turno t JOIN escritorios e ON e.id=t.escritorio WHERE t.pedida=? AND t.persona=?",
+                params![pedida, persona],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?)
     })?;
+    let espera = Duration::from_secs(if so.is_none_or(|s| s.is_empty()) {
+        60
+    } else {
+        240
+    });
+    let mut forzar = false;
+    let listo = loop {
+        let mut paso = Paso::default();
+        let r = quien.hacer(espera, |bd, motor| {
+            paso = Paso::default();
+            congelar(bd, motor, pedida, persona, &id, ahora, forzar, &mut paso)
+        });
+        match r {
+            Ok(x) => break x,
+            // Negarse a apagar no puede servir para saltarse el plazo.
+            Err(_) if paso.parando && paso.limite && !forzar => forzar = true,
+            Err(e) => {
+                *sin_parar = paso.parando && !paso.limite;
+                return Err(e);
+            }
+        }
+    };
     let Some((t, e, viva, forzada, discos)) = listo else {
         return Ok(None);
     };
-    let obra = estado
-        .en_obra
-        .reservar(discos.iter().flat_map(|(_, o, d)| [o.clone(), d.clone()]));
-    Ok(Some(Pendiente {
-        id,
-        t,
-        e,
-        viva,
-        forzada,
-        congelada: segundos()?,
-        discos,
-        motor: estado.motor.clone(),
-        _obra: obra,
-    }))
+    quien.con(|estado| {
+        let obra = estado
+            .en_obra
+            .reservar(discos.iter().flat_map(|(_, o, d)| [o.clone(), d.clone()]));
+        Ok(Some(Pendiente {
+            id,
+            t,
+            e,
+            viva,
+            forzada,
+            congelada: segundos()?,
+            discos,
+            motor: estado.motor.clone(),
+            _obra: obra,
+        }))
+    })
+}
+
+/// Lo de dentro de la transacción. Con libvirt se repite entero hasta que la máquina está parada.
+#[allow(clippy::too_many_arguments)]
+fn congelar(
+    bd: &Transaction<'_>,
+    motor: &mut dyn Motor,
+    pedida: &str,
+    persona: i64,
+    id: &str,
+    ahora: f64,
+    forzar: bool,
+    paso: &mut Paso,
+) -> Result<Option<Listo>, Error> {
+    let Some(t) = leer_turno(bd, pedida, persona)? else {
+        return Ok(None);
+    };
+    let Some(e) = leer_escritorio(bd, &t.escritorio)?.filter(|e| {
+        e.dueno == persona && !matches!(e.estado.as_str(), "papelera" | "desechando" | "borrando")
+    }) else {
+        fallar(bd, pedida, persona, ELIMINADO)?;
+        return Ok(None);
+    };
+    if escritorios::ocupado(&e.estado).is_some() {
+        return Ok(None);
+    }
+    // Tras una caída manda lo que había al empezar.
+    let viva = t
+        .viva
+        .unwrap_or_else(|| i64::from(!matches!(e.estado.as_str(), "apagado" | "error")));
+    bd.execute(
+        "UPDATE maquinas_turno SET viva=?,intentos=intentos+1 WHERE pedida=? AND persona=?",
+        params![viva, pedida, persona],
+    )?;
+    paso.limite = t.por == "limite";
+    paso.parando = true;
+    discos::parar(bd, motor, &e.id, ahora, forzar)?;
+    paso.parando = false;
+    bd.execute(
+        "UPDATE escritorios SET estado='copiando',aviso='' WHERE id=?",
+        [&e.id],
+    )?;
+    let raiz = format!("{}-{}-e{id}", motor.prefijo(), e.id);
+    let mut son = vec![];
+    for (k, origen, fin) in [
+        ("disco", &e.volumen, ".qcow2"),
+        ("disco2", &e.disco2, "b.qcow2"),
+        ("nvram", &e.nvram, "-vars.fd"),
+    ] {
+        // Los dos últimos nacen con el primer encendido.
+        if origen.is_empty() || k != "disco" && !motor.existe_disco(origen)? {
+            continue;
+        }
+        let destino = format!("{raiz}{fin}");
+        // Si el portal se cae a medias, de aquí se borra.
+        bd.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", [&destino])?;
+        son.push((k, origen.clone(), destino));
+    }
+    Ok(Some((t, e, viva, forzar, son)))
 }
 
 impl Pendiente {
@@ -316,6 +414,40 @@ impl Pendiente {
             .collect()
     }
 
+    /// Con libvirt: la copia es una faena y la huella se calcula después, sin el portal cogido.
+    fn copiar_con_libvirt(&mut self, portal: &PortalSolo) -> Result<Vec<Copiado>, String> {
+        let interno = |e: Error| {
+            eprintln!("No se ha podido copiar una entrega: {e}");
+            FALLO.to_owned()
+        };
+        if !entregar::cabe(&self.motor, &self.e.volumen, &self.e.disco2).map_err(interno)? {
+            return Err(entregar::SIN_SITIO.into());
+        }
+        portal
+            .obrar(Duration::from_secs(60), |_, m| {
+                for (_, origen, destino) in &self.discos {
+                    m.copiar_capa(origen, destino)?;
+                }
+                Ok(())
+            })
+            .map_err(interno)?;
+        self.motor = portal.estado().map_err(interno)?.motor.clone();
+        let kvm = self.motor.real().ok_or(FALLO)?.kvm.clone();
+        let uno = |destino: &str| -> Result<Copiado, Error> {
+            let m = &self.motor;
+            Ok(Copiado {
+                capacidad: m.medida(destino)?.capacidad,
+                base: m.inventario()?.remove(destino).and_then(|d| d.base),
+                ocupado: ocupado(m, destino),
+                huella: comprobar::huella(kvm.leer_disco(destino)?)?,
+            })
+        };
+        self.discos
+            .iter()
+            .map(|(_, _, d)| uno(d).map_err(interno))
+            .collect()
+    }
+
     /// Hasta aquí no hay entrega. Después, está entera. Dice si sustituye a otra.
     fn apuntar(&self, estado: &mut Estado, copiados: &[Copiado]) -> Result<bool, Error> {
         let Self { id, t, e, .. } = self;
@@ -323,8 +455,11 @@ impl Pendiente {
             if leer_turno(bd, &t.pedida, t.persona)?.is_none() {
                 return Err("La entrega ya no se esperaba.".into());
             }
-            for ((_, _, destino), c) in self.discos.iter().zip(copiados) {
-                motor.incorporar(destino, c.capacidad, c.base.as_deref())?;
+            // Con libvirt la copia ya está en el almacén.
+            if !motor.tarda() {
+                for ((_, _, destino), c) in self.discos.iter().zip(copiados) {
+                    motor.incorporar(destino, c.capacidad, c.base.as_deref())?;
+                }
             }
             let huellas: Vec<_> = self
                 .discos
@@ -537,6 +672,16 @@ impl PortalSolo {
                     let ahora = segundos()?;
                     estado.bd.a_la_vez(|bd| vencer(bd, ahora))?;
                     preparar(&mut estado)?;
+                    let con_libvirt = if estado.motor.tarda() {
+                        turnos(&estado.bd.0)?
+                    } else {
+                        vec![]
+                    };
+                    drop(estado);
+                    for (pedida, persona) in con_libvirt {
+                        preparar_una(&mut Quien::Obrando(&p), &pedida, persona)?;
+                    }
+                    let mut estado = p.estado()?;
                     p.entregar.notify_one();
                     if toca_barrido {
                         caducar(&mut estado, ahora)?;
@@ -572,8 +717,14 @@ impl PortalSolo {
             let copiados = {
                 let _turno = self.turno_discos();
                 // Pase lo que pase, el escritorio no se queda ocupado.
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.copiar()))
-                    .unwrap_or_else(|_| Err(FALLO.into()))
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    if p.motor.tarda() {
+                        p.copiar_con_libvirt(self)
+                    } else {
+                        p.copiar()
+                    }
+                }))
+                .unwrap_or_else(|_| Err(FALLO.into()))
             };
             let mut estado = self.estado()?;
             let hecho = copiados.and_then(|l| {
@@ -592,11 +743,17 @@ impl PortalSolo {
                 }
                 Ok(false) => {}
                 Err(aviso) => {
-                    for (_, _, d) in &p.discos {
-                        estado.motor.descartar(d);
+                    // Con libvirt lo copiado a medias se queda en «sobrantes» y lo recoge la limpieza.
+                    let simulado = !estado.motor.tarda();
+                    if simulado {
+                        for (_, _, d) in &p.discos {
+                            estado.motor.descartar(d);
+                        }
                     }
                     estado.bd.a_la_vez(|bd| {
-                        p.olvidar_copias(bd)?;
+                        if simulado {
+                            p.olvidar_copias(bd)?;
+                        }
                         bd.execute(
                             "UPDATE escritorios SET estado='apagado',aviso=? WHERE id=? AND estado='copiando'",
                             params![aviso, p.e.id],

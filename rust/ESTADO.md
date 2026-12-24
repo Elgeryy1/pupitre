@@ -514,3 +514,8 @@ La conexión se da en `PUPITRE_LIBVIRT` y nunca se deduce. Una plantilla que ya 
 - **Sin probar:** la batería completa y libvirt real. `preparar` no tiene prueba de la orden que salga bien, solo las de `Maquinas::preparar`. El firmware solo se ha visto fallar y caer al de Ubuntu.
 - **Falta:** unir la rama cuando su base compile, pasar el repaso completo y la prueba real. `instalar.sh` y `desinstalar.sh` siguen llamando a Python y no se han tocado.
 - **Error en otro carril, sin arreglar:** `copias_cli.rs:27-28` usa el almacén `pupitre` y `/var/lib/libvirt/images/pupitre`. El portal y Python usan `vdi` y `/var/lib/libvirt/images/vdi`, así que `pupitre copias restaurar` dejaría los discos donde el portal no los busca.
+## Recogida de entregas con libvirt (`g/nas-entregas-real`, 24 de diciembre de 2026)
+
+Con el motor real, parar y copiar pasan por `obrar`, sin el portal cogido, y la huella se calcula después. «Comprobar» una entrega lee el contenido del almacén (antes daba siempre un error con libvirt; sin prueba, porque el controlador de pruebas no deja leer discos). Un fallo deja el escritorio como estaba y lo copiado a medias en «sobrantes». Un servidor vuelto a iniciar se apunta con su estado de verdad.
+
+Probado con `test:///default`: entregar una máquina en marcha hasta el fallo de la copia, y denegar la de otro (`tests/motor_solo.py entrega`). Ese controlador no sabe copiar: **falta prueba real** del camino bueno, del apagado forzado al vencer y de un corte a mitad de copia. `vencimiento_automatico` de `tests/entregas_resto.py` falla igual sin este cambio en el NAS.
