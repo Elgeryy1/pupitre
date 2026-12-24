@@ -16,6 +16,14 @@ dialog .bloques{list-style:none;margin:1rem 0;padding:0;display:grid;gap:.6rem}d
 .guia-pp li{margin:.5rem 0}
 /* Tabla de la clase */
 .tabla.clase-pp{overflow-x:auto}.clase-pp th.c,.clase-pp td.c{text-align:center;padding-inline:.35rem}.clase-pp td.c .senal-pp{vertical-align:middle}.clase-pp .persona{position:sticky;left:0;background:var(--papel);z-index:1;min-width:9rem}.clase-pp td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+/* Carrera en directo: se lee desde el fondo de la clase. Lo que hay encima de las vistas puede llevar nombres. */
+main:has(>.carrera-pp)>:not(.cinta,.carrera-pp,.suplente){display:none}
+.carrera-pp ol{list-style:none;margin:0 0 1rem;padding:0;display:grid;gap:.8rem}.carrera-pp li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem 1.5rem;align-items:center}
+.carrera-pp .que{font-size:clamp(1.15rem,2.2vw,2rem);font-weight:700;line-height:1.3;overflow-wrap:anywhere}.carrera-pp .que small{display:block;font-size:.6em;color:var(--tenue)}
+.carrera-pp .cifra{font-size:clamp(1.8rem,4.5vw,4rem);font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums;color:var(--marca);text-align:right}.carrera-pp .cifra small{font-size:.45em;color:var(--tenue);white-space:nowrap}
+.carrera-pp progress{grid-column:1/-1;height:clamp(.8rem,1.6vw,1.5rem);margin:0}
+.carrera-pp progress::-webkit-progress-value{background:var(--marca)}.carrera-pp progress::-moz-progress-bar{background:var(--marca)}
+@media(max-width:640px){.carrera-pp li{grid-template-columns:minmax(0,1fr)}.carrera-pp .cifra{text-align:left}}
 /* Al lado del escritorio */
 .practica-pp{position:absolute;right:0;top:var(--alto-barra,50px);bottom:0;width:min(400px,100vw);z-index:3;background:var(--fondo);color:var(--tinta);overflow:auto;padding:1rem;display:grid;gap:.9rem;align-content:start}.practica-pp[hidden]{display:none}.practica-pp h2{margin:0}
 @media(min-width:900px){body.con-practica #pantalla{margin-right:400px}body.con-practica .panel-pp{right:calc(400px + .7rem)}}

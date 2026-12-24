@@ -268,6 +268,76 @@ pub(super) fn ver(c: &mut Contexto<'_>) -> Res<Cambio> {
     Ok(Cambio::json(StatusCode::OK, res, None))
 }
 
+// Carrera en directo. Se proyecta delante de la clase: solo cifras, y nunca de quién.
+/// Con menos gente no se cuenta nada: cualquier cifra diría algo de alguien.
+const CLASE_MINIMA: usize = 6;
+/// Ni «falta 1» ni «solo 1»: a menos de esto de ninguno o de todos, no se da la cifra exacta.
+const MARGEN: usize = 3;
+
+/// Lo último que se sabe de una persona, entre la corrección y lo que ha comprobado ella, y de cuándo es.
+fn ultimo(f: &Value) -> Result<(Vec<Value>, Option<f64>), Error> {
+    let propia = leido(&f["propia"])?;
+    let suyas = propia["pasa"].as_object().into_iter().flatten();
+    let mut fuentes = [
+        (f["cuando"].as_f64(), varios(&f["resultados"])?),
+        (
+            propia["cuando"].as_f64(),
+            suyas.map(|(id, pasa)| json!({"id":id,"pasa":pasa})).collect(),
+        ),
+    ];
+    fuentes.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let (mut todo, mut cuando) = (vec![], None);
+    for (hora, mut l) in fuentes {
+        // Lo que no se pudo comprobar no borra lo que ya se sabía.
+        l.retain(|x| !x["pasa"].is_null());
+        if !l.is_empty() {
+            cuando = hora;
+            todo.append(&mut l);
+        }
+    }
+    Ok((todo, cuando))
+}
+
+/// Con lo que ya hay: abrirla no comprueba nada en ningún escritorio.
+pub(super) fn carrera(c: &mut Contexto<'_>) -> Res<Cambio> {
+    let r = el_reparto(c, c.camino[1], false)?;
+    let gente = personas(c.bd, &r.x)?;
+    let total = gente.len();
+    let cuenta = total >= CLASE_MINIMA;
+    let mut hechos = vec![0; r.criterios.len()];
+    let mut horas = vec![];
+    for f in &gente {
+        let (res, cuando) = ultimo(f)?;
+        // Al minuto: con el segundo se sabría quién acaba de pulsar.
+        horas.extend(cuando.map(|s| (s / 60.).floor() as i64 * 60));
+        for (n, x) in hechos.iter_mut().zip(&r.criterios) {
+            *n += usize::from(*por(&res, x) == true);
+        }
+    }
+    let criterios = r.criterios.iter().zip(hechos).map(|(x, n)| {
+        let mut y = json!({});
+        // Ni el texto de los ocultos ni, si el alumnado no ve los criterios, el de ninguno.
+        if x["oculto"] != true && r.x["ver_criterios"] != 0 {
+            y["texto"] = x["texto"].clone();
+        }
+        if cuenta && !horas.is_empty() {
+            if n < MARGEN {
+                y["menos_de"] = json!(MARGEN);
+            } else if n > total - MARGEN {
+                y["al_menos"] = json!(total - MARGEN + 1);
+            } else {
+                y["hechos"] = json!(n);
+            }
+        }
+        y
+    });
+    let criterios = criterios.collect::<Vec<_>>();
+    let (desde, hasta) = (horas.iter().min(), horas.iter().max());
+    let res = json!({"titulo":r.x["titulo"],"minimo":CLASE_MINIMA,"personas":cuenta.then_some(total),
+        "desde":desde.filter(|_| cuenta),"hasta":hasta.filter(|_| cuenta),"criterios":criterios});
+    Ok(Cambio::json(StatusCode::OK, res, None))
+}
+
 fn de(bd: &Connection, r: &Reparto, persona: Option<i64>) -> Res<Value> {
     let l = personas(bd, &r.x)?.into_iter();
     let f = l

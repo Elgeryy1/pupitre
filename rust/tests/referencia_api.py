@@ -13,7 +13,27 @@ OPENAPI = "acceso/openapi.json"
 CATALOGO = Path(__file__).resolve().parents[1] / "src/bin/pupitre/solo/referencia_api.json"
 
 
+def solo_rust():
+    """Las que Python no tiene: van en el catálogo con «solo_rust»."""
+    return [x for x in json.loads(CATALOGO.read_text(encoding="utf-8")) if x.get("solo_rust")]
+
+
+def sin_nuevas(x):
+    """Quita de la lista, o del OpenAPI, las que solo tiene Rust."""
+    nuevas = {(f["metodo"], f["ruta"]) for f in solo_rust()}
+    if isinstance(x, list):
+        return [f for f in x if (f["metodo"], f["ruta"]) not in nuevas]
+    if "paths" in x:
+        for metodo, ruta in nuevas:
+            camino = x["paths"].get(ruta, {})
+            camino.pop(metodo.lower(), None)
+            if not set(camino) - {"parameters"}:
+                x["paths"].pop(ruta, None)
+    return x
+
+
 async def generar(cliente):
+    nuevas = solo_rust()
     async with portales() as (_, original, _, sesiones):
         cabeceras = {"Cookie": "vdi_sesion=" + sesiones["admin"]}
         async with cliente.get(original + "/api/" + RUTAS, headers=cabeceras) as r:
@@ -25,6 +45,7 @@ async def generar(cliente):
         if campos:
             f["campos"] = campos
         lineas.append("  " + json.dumps(f, ensure_ascii=False))
+    lineas += ["  " + json.dumps(f, ensure_ascii=False) for f in nuevas]
     CATALOGO.write_text("[\n" + ",\n".join(lineas) + "\n]\n", encoding="utf-8")
 
 
@@ -36,8 +57,8 @@ async def comparar(cliente, direccion):
         async with rust(datos) as base:
             for rol in (*ROLES, None):
                 cod = 200 if rol in ("admin", "gestor", "docente") else 403 if rol else 401
-                rutas = await igual(cliente, original, base, sesiones, rol, "GET", RUTAS, estado=cod)
-                api = await igual(cliente, original, base, sesiones, rol, "GET", OPENAPI, estado=cod)
+                rutas = await igual(cliente, original, base, sesiones, rol, "GET", RUTAS, estado=cod, sin=sin_nuevas)
+                api = await igual(cliente, original, base, sesiones, rol, "GET", OPENAPI, estado=cod, sin=sin_nuevas)
                 if cod == 200:
                     assert api["servers"] == [{"url": direccion or "/"}]
                     assert len(rutas) == sum(
