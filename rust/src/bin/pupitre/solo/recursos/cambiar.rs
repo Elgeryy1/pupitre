@@ -98,6 +98,12 @@ fn mover(c: &mut Contexto<'_>, x: Reserva, recurso: &str) -> Res<Cambio> {
     if x.grupo && de_despliegue.is_none() && x.persona == p.id && !p.lleva_grupo(bd, &x.objeto)? {
         return conflicto("Ya no llevas ese grupo.".into());
     }
+    if let Some(id) = de_despliegue
+        && x.persona == p.id
+        && gobierna_como(bd, p, id, false)? != Some(true)
+    {
+        return conflicto("Ya no llevas ese despliegue.".into());
+    }
     let i = momento(&d["fecha"], &d["desde"])?;
     let mut f = momento(&d["fecha"], &d["hasta"])?;
     if f <= i {
