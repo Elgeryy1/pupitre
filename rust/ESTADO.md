@@ -201,6 +201,19 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 - **`motor_plantillas` falla en el NAS tal como está:** el libvirt 9.0 de pruebas no deja leer las variables UEFI. Pasa entera poniendo ese equipo en BIOS a mano. Falta verla con un libvirt más nuevo y con KVM real.
 - `versiones_y_espacio` falla igual que sobre la base (`vdi-vieja` en `sobrantes`).
 
+### Rama `g/union-t-rust`: unión con `t/rust`
+
+24 de diciembre, Claude de Gerard. **Es la rama por la que seguir.** `g/portatil-union` (`442b8aa`) con `t/rust` (`2913b7a`): examen, aula virtual, prácticas y visores de Thiago sobre el motor unido. No se ha tocado `t/rust`. **Batería entera en el PC sobre `ae113dd`: 366 pasan, 0 fallan, 6 omitidas.** `cargo fmt` y `cargo clippy --locked -- -D warnings` limpios. Sin CI, sin KVM real y sin copia de una base real.
+
+- **Entregas:** la vigilancia de siempre no recoge los turnos del aula virtual; los guarda `moodle/guardado.rs`. No es un duplicado que quitar: cada uno lleva los suyos.
+- **Copias:** `Obra` sirve a la recuperación y al aula virtual, con el motor real y con el simulado.
+- **Abrir una entrega:** el sitio en disco se mira en `abrir_copia`, que también usa el aula virtual.
+- **Pasan por el puente:** la grabación del examen y las comprobaciones de prácticas abrían los canales de una forma que solo valía con el motor simulado. Con el real no está probado.
+- **Pruebas que dependían del equipo:** `una_foto_para_todos`, de los tiempos; `practicas`, de ser root y de no venir de una sesión SSH.
+- Repasado a mano que no se pierde código de ninguna de las dos ramas.
+
+Siguiente: que Thiago repase su parte, probar con KVM real el corte de red, la grabación y las prácticas, decidir lo de las copias incompletas, y CI.
+
 ### Rama `g/portatil-union`: batería entera en el PC
 
 24 de diciembre, Claude de Gerard desde Windows, compilando y probando en el PC con Ubuntu. **Batería entera: 359 pasan, 0 fallan, 6 omitidas.** `cargo fmt` y `cargo clippy --locked -- -D warnings` limpios. Sin CI, sin KVM real y sin copia de una base real.
@@ -210,11 +223,9 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 - `clippy --all-targets` avisa en `rescate.rs` y `tests/foto_vnc.rs`, sin tocar.
 - **Para repetirla en ese PC:** `bash ~/.cache/pupitre-rust/bateria-claude.sh` (copia en `ramas/claude-portatil-union`).
 
-Siguiente: unir con `t/rust` (Thiago), decidir lo de las copias incompletas, y CI y KVM.
-
 ### Rama `g/portatil-union`: relevo del portátil
 
-24 de diciembre, Claude de Gerard en el portátil. **Es la rama por la que seguir.** `g/nas-motor-union` con `g/nas-neon` y `g/nas-a-union` ya unidas: junta todas las ramas `g/nas-*`. Gerard pasa a trabajar en Windows. **Nada en verde, sin batería, sin CI y sin KVM.**
+24 de diciembre, Claude de Gerard en el portátil. Sigue en `g/union-t-rust`. `g/nas-motor-union` con `g/nas-neon` y `g/nas-a-union` ya unidas: junta todas las ramas `g/nas-*`. Gerard pasa a trabajar en Windows. **Nada en verde, sin batería, sin CI y sin KVM.**
 
 - **Comprobado tras el último cambio:** `cargo fmt` y `cargo clippy --locked -- -D warnings` (con la herramienta de `~/.cache/pupitre-rust`), `cargo build --all-targets` y `motor_ordenes`. Ninguna otra prueba se ha ejecutado sobre la unión.
 - **Arreglado, «El disco está en uso»:** la vigilancia solo miraba los discos cada 10 pasadas. Ahora los mira también cuando cambia lo que está en marcha y al cumplir una orden que para una máquina. `motor_ordenes` espera 11 s antes de apagar el temporal: así fallaba siempre y ahora pasa.
@@ -223,7 +234,7 @@ Siguiente: unir con `t/rust` (Thiago), decidir lo de las copias incompletas, y C
 Por hacer, por orden:
 
 1. Repetir los fallos de la tabla de abajo y después la batería entera.
-2. Unir con `t/rust` (Thiago): duplicado de `moodle/guardado.rs`.
+2. Hecho en `g/union-t-rust`: unir con `t/rust` (Thiago).
 3. Decidir si una copia incompleta debe quitar las antiguas, como en Python.
 4. CI, KVM real y puesta al día con una copia de una base real. Las auditorías, al final.
 
