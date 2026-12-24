@@ -53,7 +53,7 @@ function resumen(x) {
 }
 function enMarcha(x) {
   const us = x.puestos, van = us.filter((u) => u.fase === "dentro").length, bloqueados = us.filter((u) => u.bloqueado).length;
-  return h("section", { class: "caja examen" }, h("div", { class: "titular" }, h("div", {}, h("h2", {}, x.titulo), h("span", { class: "tenue" }, [x.ambito.nombre, `${x.minutos} min desde las ${hora(x.empieza)}`, resumen(x)].filter(Boolean).join(" · "))),
+  return h("section", { class: "caja examen", "data-id": x.id }, h("div", { class: "titular" }, h("div", {}, h("h2", {}, x.titulo), h("span", { class: "tenue" }, [x.ambito.nombre, `${x.minutos} min desde las ${hora(x.empieza)}`, resumen(x)].filter(Boolean).join(" · "))),
     x.estado === "marcha" && [boton("mas", "Más tiempo para todos", "suave", () => masTiempo(x), { "data-k": "xt" + x.id }),
       boton("parar", "Terminar", "fuerte", () => confirmar(`Terminar «${x.titulo}»`, `${van === 1 ? "Una persona sigue" : `${van} personas siguen`} haciéndolo. Se cierran sus escritorios y se guarda un punto de cada uno.`, "Terminar", () => orden(x, "terminar", {})), { "data-k": "xf" + x.id }),
       menuDe("a" + x.id, [["Anular", () => confirmar(`Anular «${x.titulo}»`, "Se quitan los límites y todo sigue como si no hubiera examen. No se para ni se guarda nada.", "Anular", () => orden(x, "anular", {}, "Examen anulado.")), 1]])],
@@ -62,7 +62,7 @@ function enMarcha(x) {
   x.aviso && h("p", { class: "nota" }, x.aviso), h("p", { class: "tenue" }, [...x.limites, x.grabar && "Se graba la pantalla"].filter(Boolean).join(" · ") || "Sin límites"), x.nota && h("p", { class: "tenue" }, x.nota),
   us.length > 0 && cuadro(["Persona", "Ahora", "Le queda", "Ha intentado", ""], us.map((u) => fila(x, u, us.length > x.total))));
 }
-const programado = (x) => h("section", { class: "caja examen" }, h("div", { class: "titular" }, h("div", {}, h("h2", {}, x.titulo), h("span", { class: "tenue" }, `${cuando(x.empieza)} · ${x.minutos} min · ${x.ambito.nombre}, ${personas(x.total)} · ${x.autor_nombre}`)),
+const programado = (x) => h("section", { class: "caja examen", "data-id": x.id }, h("div", { class: "titular" }, h("div", {}, h("h2", {}, x.titulo), h("span", { class: "tenue" }, `${cuando(x.empieza)} · ${x.minutos} min · ${x.ambito.nombre}, ${personas(x.total)} · ${x.autor_nombre}`)),
   boton("iniciar", "Empezar ya", "suave", () => confirmar(`Empezar «${x.titulo}»`, "Empieza ahora para todos, con el tiempo completo.", "Empezar", () => orden(x, "empezar", {})), { "data-k": "xe" + x.id }),
   x.aviso && h("span", { class: "chapa error", title: x.aviso }, "Poco disco"), menuDe("a" + x.id, [["Cambiar", () => preparar(x, LIMITE)], ["Eliminar", () => confirmar(`Eliminar «${x.titulo}»`, "Todavía no ha empezado. Solo se borra lo que has preparado.", "Eliminar", () => intentar(() => api("examenes/" + x.id, "DELETE"))), 1]])),
 h("p", { class: "tenue" }, [...x.limites, x.grabar && "Se graba la pantalla"].filter(Boolean).join(" · ") || "Sin límites", x.extra.length > 0 && ` · Con tiempo extra: ${personas(x.extra.length)}`));

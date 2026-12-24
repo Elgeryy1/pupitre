@@ -1,7 +1,7 @@
 import { h } from "../nucleo.js";
 // Una pantalla en directo, solo de ida: el servidor manda recortes JPEG y dónde está el puntero.
 export function verEmision(id) {
-  const lienzo = h("canvas"), puntero = h("div", { class: "puntero", hidden: true }), nodo = h("div", { class: "emision" }, lienzo, puntero, h("p", { class: "cargando" }, "Conectando…"));
+  const lienzo = h("canvas"), puntero = h("div", { class: "puntero", hidden: true }), nodo = h("div", { class: "emision", "data-id": "emision" + id }, lienzo, puntero, h("p", { class: "cargando" }, "Conectando…"));
   const ctx = lienzo.getContext("2d");
   let ws, reloj, fin = false, cola = Promise.resolve();
   async function pintar(dato) {

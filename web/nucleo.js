@@ -36,17 +36,65 @@ export const refrescar = () => alRefrescar();
 export const reiniciar = () => alCaducar();     // vuelve a preguntar quién eres y pinta lo que toque
 export async function salir() { const d = await api("salir", "POST").catch(() => ({})); sesion.poner("-"); yo = null; junta("salir"); if (d.ir) location.href = d.ir; else await alCaducar(); }
 export const pintar = (forzar = true) => alPintar(forzar);
+// Los manejadores se apuntan en el nodo: así injertar() puede darle a un nodo que se conserva los de los datos nuevos.
+const oir = (ev) => ev.currentTarget._m?.[ev.type]?.call(ev.currentTarget, ev);
 // Todo el texto entra como nodo de texto: nada de lo que escriba un usuario se interpreta como HTML.
 export function h(etiqueta, props = {}, ...hijos) {
   const e = document.createElement(etiqueta);
   for (const [k, v] of Object.entries(props)) {
     if (v === false || v == null) continue;
-    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
-    else if (k === "value") e.value = v;
+    if (k.startsWith("on")) { (e._m ||= {})[k.slice(2)] = v; e.addEventListener(k.slice(2), oir); }
+    else if (k === "value") e.value = e._v = v;
     else e.setAttribute(k, v === true ? "" : v);
   }
   e.append(...hijos.flat(3).filter((x) => x != null && x !== false));
   return e;
+}
+// Refresco fino: deja en «padre» lo que se ha vuelto a pintar tocando solo lo que ha cambiado. Lo demás son los mismos nodos, así que no
+// se cierran menús ni se pierde el foco, lo escrito, la selección, el sitio ni las imágenes ya cargadas.
+// Cada nodo se empareja con el que tenga su clave: «data-id», «data-k» o «id». Un botón es lo que dice: nunca pasa a hacer otra cosa.
+// Una vista no puede contar con que el nodo que acaba de crear sea el que está en la página: en un manejador, ev.currentTarget.
+// «data-entero» marca lo que no se puede mezclar (un dibujo con sus propios manejadores): se cambia entero, y solo si cambia su valor.
+function clave(n) {
+  if (n.nodeType !== 1) return n.nodeName;
+  const t = n.tagName, k = n.dataset.id || n.dataset.k || n.id;
+  if (k) return t + "#" + k;
+  const mas = t === "BUTTON" || t === "A" ? n.getAttribute("aria-label") || n.textContent : t === "INPUT" ? n.type + " " + n.name : t === "TR" ? n.cells[0]?.textContent + " " + n.cells[1]?.textContent : "";
+  return t + "." + (n.classList[0] || "") + ":" + mas;
+}
+export function injertar(padre, hijos) {
+  const nuevos = [...hijos], libres = new Map(), pareja = new Map();
+  for (const v of padre.childNodes) { const k = clave(v); if (!libres.has(k)) libres.set(k, []); libres.get(k).push(v); }
+  // Primero los idénticos: si entra una fila o un aviso delante de otros parecidos, cada cual conserva el suyo.
+  for (const n of nuevos) { const l = libres.get(clave(n)), i = l ? l.findIndex((v) => v.isEqualNode(n)) : -1; if (i >= 0) pareja.set(n, l.splice(i, 1)[0]); }
+  for (const n of nuevos) if (!pareja.has(n)) { const v = libres.get(clave(n))?.shift(); if (v) pareja.set(n, v); }
+  for (const l of libres.values()) for (const v of l) v.remove();
+  let sitio = padre.firstChild;
+  for (const n of nuevos) {
+    const v = pareja.get(n) || n;
+    if (v === sitio) sitio = sitio.nextSibling; else padre.insertBefore(v, sitio);
+    if (v !== n) igualar(v, n);
+  }
+}
+function igualar(v, n) {
+  if (v.nodeType !== 1) { if (v.nodeValue !== n.nodeValue) v.nodeValue = n.nodeValue; return; }
+  if ("entero" in n.dataset) { if (v.dataset.entero !== n.dataset.entero) v.replaceWith(n); return; }
+  const abre = v.tagName === "DETAILS";           // abierto o cerrado lo decide quien lo mira
+  for (const { name } of [...v.attributes]) if (!n.hasAttribute(name) && !(abre && name === "open")) v.removeAttribute(name);
+  for (const { name, value } of n.attributes) if (v.getAttribute(name) !== value && !(abre && name === "open")) {
+    if (name === "style") v.style.cssText = n.style.cssText; else v.setAttribute(name, value);       // la CSP no deja escribir style=""
+  }
+  for (const t of Object.keys(n._m || {})) v.addEventListener(t, oir);
+  v._m = n._m;
+  if (v.tagName !== "TEXTAREA") injertar(v, n.childNodes);
+  if (v.type === "checkbox" || v.type === "radio") { v.checked = n.checked; v.indeterminate = n.indeterminate; }
+  else if (v.tagName === "SELECT") { if (v.value !== n.value) v.value = n.value; }
+  else if ((v.tagName === "INPUT" && v.type !== "file") || v.tagName === "TEXTAREA") {
+    // Lo que se está escribiendo se respeta mientras los datos no cambien.
+    const antes = String(v._v ?? v.defaultValue), ahora = String(n._v ?? n.defaultValue);
+    if (antes !== ahora && v.value !== ahora) v.value = ahora;
+    v._v = n._v;
+  }
 }
 // Avisos. Van en la capa de arriba, sobre la pantalla completa, y dentro del diálogo abierto si lo hay: fuera de él, o de lo que esté a pantalla completa, no se podrían pulsar.
 function alFrente() {

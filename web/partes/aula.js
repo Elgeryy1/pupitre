@@ -53,7 +53,7 @@ addEventListener("hashchange", limpiar);
 function puesto(e, a, fija) {
   const vivo = VIVO.includes(e.estado), listo = e.estado === "listo", ayuda = datos.ayudas.find((x) => x.escritorio === e.id), controla = e.dentro?.find((x) => ["controlar", "asistente"].includes(x.modo));
   const m = datos.muestras.find((x) => x.escritorio === e.id);
-  return h("article", { class: `puesto c${color(e)}${ayuda ? " llama" : ""}${fija ? " fija" : ""}` },
+  return h("article", { class: `puesto c${color(e)}${ayuda ? " llama" : ""}${fija ? " fija" : ""}`, "data-id": e.id },
     h("div", { class: "visor" }, fija ? fijadas.get(e.id).nodo : imagen(e), vivo && h("button", { class: "toca", "data-k": "mira" + e.id, "aria-label": "Mirar la pantalla de " + e.dueno_nombre, title: "Mirar", onclick: () => mirar(e) }),
       (ayuda || m || controla) && h("div", { class: "senales" }, ayuda && h("span", { class: "senal" }, icono("mano"), "Pide ayuda"), m && h("span", { class: "senal" }, icono("mostrar"), "A la vista de todos"), controla && h("span", { class: "senal" }, icono("puntero"), controla.modo === "asistente" ? "IA de " + controla.nombre : controla.nombre))),
     h("div", { class: "nombre" }, h("span", { class: "quien" }, e.dueno_nombre), e.oculto ? h("span", { class: "chapa" }, "Oculto") : !listo ? chapa(e) : h("span", { class: "chapa" + (e.en_uso ? " listo" : ""), title: e.en_uso ? "Tiene su escritorio abierto" : "El escritorio está en marcha, pero no lo tiene abierto" }, e.en_uso ? "Dentro" : "Sin abrir")),
@@ -99,9 +99,9 @@ function verAula() {
     boton("mensaje", "Mensaje", "suave", () => escribir("toda la clase", { ambito: { tipo, valor } }), sin || {}),
     h("button", { class: "suave cuadro", "aria-label": "Pantalla completa", title: "Pantalla completa", onclick: () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen() }, icono("abrir"))),
   h("p", { class: "nota guia" }, "Al entrar en una pantalla solo miras. El alumnado sabe siempre que puedes verla, y ve tu nombre mientras estás dentro."),
-  fijas.length > 0 && h("section", { class: "grupo" }, h("div", { class: "titular" }, h("h2", { class: "llano" }, "Fijadas")), h("div", { class: "aula t-l" }, fijas.map((e) => puesto(e, a, true)))),
+  fijas.length > 0 && h("section", { class: "grupo", "data-id": "fijadas" }, h("div", { class: "titular" }, h("h2", { class: "llano" }, "Fijadas")), h("div", { class: "aula t-l" }, fijas.map((e) => puesto(e, a, true)))),
   l.length > 0 && !ven.length && h("div", { class: "caja vacio" }, h("h2", {}, filtro === "ayuda" && !busca ? "Nadie pide ayuda" : "Nada coincide"), h("button", { class: "suave", onclick: () => { texto = filtro = ""; pintar(true); } }, "Ver todas las pantallas")),
-  porGrupo(ven.filter((e) => !fijadas.has(e.id))).map(([g, es]) => h("section", { class: `grupo c${color(es[0])}` }, h("div", { class: "titular" }, h("h2", {}, g || "Sin grupo")), h("div", { class: "aula t-" + tamano }, es.map((e) => puesto(e, a)))))];
+  porGrupo(ven.filter((e) => !fijadas.has(e.id))).map(([g, es]) => h("section", { class: `grupo c${color(es[0])}`, "data-id": g }, h("div", { class: "titular" }, h("h2", {}, g || "Sin grupo")), h("div", { class: "aula t-" + tamano }, es.map((e) => puesto(e, a)))))];
 }
 
 // Encima de cualquier vista: lo que no se puede olvidar
@@ -109,11 +109,11 @@ const hace = (t) => { const m = Math.floor((Date.now() / 1000 - t) / 60); return
 ganchos.encima.push(() => {
   if (!alMenos("docente") || !datos.ayudas) return [];
   const quien = (x) => x.persona === yo.id ? "" : ` (${x.de})`;
-  return [datos.bloqueos.map((b) => h("div", { class: "nota franjas" }, icono("candado"), h("span", { class: "hueco" }, h("strong", {}, `«${b.ambito.nombre}» está parada`), `${quien(b)}: el alumnado no puede usar el teclado ni el ratón.`), h("button", { class: "suave", onclick: () => intentar(() => api("aula/soltar", "POST", { id: b.id })) }, "Soltar la clase"))),
-    datos.muestras.map((m) => h("div", { class: "nota franjas" }, icono("mostrar"), h("span", { class: "hueco" }, h("strong", {}, m.ajena ? `Se está mostrando la pantalla de ${m.titular}` : `Se está mostrando la pantalla de ${m.persona === yo.id ? "tu escritorio" : m.titular}`), ` a «${m.ambito.nombre}»${quien(m)}.`),
+  return [datos.bloqueos.map((b) => h("div", { class: "nota franjas", "data-id": "bloqueo" + b.id }, icono("candado"), h("span", { class: "hueco" }, h("strong", {}, `«${b.ambito.nombre}» está parada`), `${quien(b)}: el alumnado no puede usar el teclado ni el ratón.`), h("button", { class: "suave", onclick: () => intentar(() => api("aula/soltar", "POST", { id: b.id })) }, "Soltar la clase"))),
+    datos.muestras.map((m) => h("div", { class: "nota franjas", "data-id": "muestra" + m.id }, icono("mostrar"), h("span", { class: "hueco" }, h("strong", {}, m.ajena ? `Se está mostrando la pantalla de ${m.titular}` : `Se está mostrando la pantalla de ${m.persona === yo.id ? "tu escritorio" : m.titular}`), ` a «${m.ambito.nombre}»${quien(m)}.`),
       !m.ajena && m.persona === yo.id && h("button", { class: "suave", onclick: () => abrir({ id: m.escritorio }) }, "Abrir mi escritorio"), h("button", { class: "suave", onclick: () => intentar(() => api("aula/no-mostrar", "POST", { id: m.id })) }, "Dejar de mostrar"))),
     datos.ayudas.length > 0 && h("section", { class: "caja cola", "aria-label": "Peticiones de ayuda" }, h("h2", {}, icono("mano"), datos.ayudas.length === 1 ? "Una persona pide ayuda" : `${datos.ayudas.length} personas piden ayuda`),
-      h("ol", {}, datos.ayudas.map((x) => h("li", {}, h("strong", {}, x.nombre), h("span", { class: "tenue" }, [x.grupo, hace(x.cuando)].filter(Boolean).join(" · ")), h("span", { class: "hueco" }),
+      h("ol", {}, datos.ayudas.map((x) => h("li", { "data-id": x.id }, h("strong", {}, x.nombre), h("span", { class: "tenue" }, [x.grupo, hace(x.cuando)].filter(Boolean).join(" · ")), h("span", { class: "hueco" }),
         VIVO.includes(x.estado) && h("button", { onclick: () => mirar({ id: x.escritorio }) }, "Ver su pantalla"), h("button", { class: "suave", onclick: () => intentar(() => api(`ayuda/${x.id}/atendida`, "POST")) }, "Atendida")))))];
 });
 // Alumnado: mensajes y pantalla mostrada, también fuera de la consola
@@ -123,7 +123,7 @@ ganchos.encima.push(() => {
   return [m && h("div", { class: "nota franjas" }, icono("mostrar"), h("span", { class: "hueco" }, m.ajena ? `${m.de} está mostrando la pantalla de ${m.titular}.` : `${m.de} está mostrando su pantalla.`), h("button", { class: "suave", onclick: () => {
     const v = verEmision(m.escritorio), d = dialogo(m.ajena ? "Pantalla de " + m.titular : "Pantalla de " + m.de, h("div", { class: "ventana" }, v.nodo), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar")));
     d.classList.add("ancho"); d.addEventListener("close", () => v.parar());
-  } }, "Verla")), datos.mensajes.map((x) => h("div", { class: "nota guia franjas" }, icono("mensaje"), h("span", { class: "hueco" }, h("strong", {}, x.de + ": "), x.texto), h("button", { class: "suave", onclick: () => intentar(() => api("mensajes/leidos", "POST", { ids: [x.id] })) }, "Entendido")))];
+  } }, "Verla")), datos.mensajes.map((x) => h("div", { class: "nota guia franjas", "data-id": "mensaje" + x.id }, icono("mensaje"), h("span", { class: "hueco" }, h("strong", {}, x.de + ": "), x.texto), h("button", { class: "suave", onclick: () => intentar(() => api("mensajes/leidos", "POST", { ids: [x.id] })) }, "Entendido")))];
 });
 
 // Asistencia

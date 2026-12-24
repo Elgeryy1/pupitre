@@ -37,7 +37,7 @@ function entregar(q) {
 }
 function mia(q) {
   const x = q.entrega, falta = q.limite && !vencida(q) && !x ? (q.limite - Date.now() / 1000) / 3600 : null, [e, c] = q.en_curso ? ["Guardando", "paso"] : x ? COMO[x.como] : q.pega ? ["Plazo terminado", "error"] : ["Por entregar", "paso"];
-  return h("article", { class: "caja tarea" }, h("div", { class: "entre" }, h("h3", {}, q.titulo), h("span", { class: "chapa " + c }, e)), q.detalle && h("p", {}, q.detalle), q.limite && h("p", { class: falta != null && falta < 24 ? "apura" : "tenue" }, (vencida(q) ? "El plazo terminó el " : "Hasta el ") + corta(q.limite)),
+  return h("article", { class: "caja tarea", "data-id": q.id }, h("div", { class: "entre" }, h("h3", {}, q.titulo), h("span", { class: "chapa " + c }, e)), q.detalle && h("p", {}, q.detalle), q.limite && h("p", { class: falta != null && falta < 24 ? "apura" : "tenue" }, (vencida(q) ? "El plazo terminó el " : "Hasta el ") + corta(q.limite)),
     q.recoger && !x && !vencida(q) && h("p", { class: "tenue" }, "Si no entregas, al acabar el plazo se guarda tu escritorio como esté."), q.aviso && h("p", { class: "nota mal" }, q.aviso),
     x && h("p", { class: "tenue" }, x.por === "limite" ? `No entregaste: Pupitre guardó «${x.escritorio_nombre}» al acabar el plazo.` : `Entregaste «${x.escritorio_nombre}» el ${cuando(x.congelada)}. Es lo que verá tu docente, aunque sigas cambiando tu escritorio.`),
     x?.comentario && h("blockquote", { class: "comentario" }, h("p", {}, x.comentario), h("footer", { class: "tenue" }, [q.de, x.devuelta && cuando(x.devuelta)].filter(Boolean).join(", "))), x?.reabierta && h("p", { class: "nota" }, "Puedes volver a entregar."),
