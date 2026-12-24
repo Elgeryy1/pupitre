@@ -15,4 +15,5 @@ consigue: Que todo un grupo reciba el mismo escritorio y puedas manejarlos junto
 Si falla
 - Ha llegado alguien nuevo: en [Más opciones|menu] elige [Añadir personas].
 - Quiero que empiecen de cero: en [Más opciones|menu], [Restaurar todos]. Se quita lo que hayan hecho.
+- La plantilla tiene una versión nueva: en [Más opciones|menu], [Pasar a la versión nueva]. Antes dice qué pierde cada persona.
 - No se encienden todos: no queda memoria. Mira @encendido.

@@ -765,3 +765,8 @@ fn ordenes_de_instalacion() -> std::io::Result<()> {
 fn atascados_en_este_paso() -> std::io::Result<()> {
     probar("tests/atascados_solo.py")
 }
+
+#[test]
+fn atrasados() -> std::io::Result<()> {
+    probar("tests/atrasados_solo.py")
+}
