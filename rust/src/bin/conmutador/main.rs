@@ -1,4 +1,6 @@
+mod explica;
 mod paquetes;
+mod paso;
 mod red;
 mod trafico;
 
@@ -8,21 +10,27 @@ use socket2::SockRef;
 use std::io::{self, BufRead, Write};
 use std::net::{Ipv4Addr, UdpSocket};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
+
+fn mandar(socket: &UdpSocket) -> impl FnMut(&[u8], u16) {
+    |trama, puerto| {
+        // Si el escritorio ya está apagado, se pierde solo esta trama.
+        let _ = socket.send_to(trama, (LOCAL, puerto));
+    }
+}
 
 fn servir(socket: UdpSocket, estado: Arc<Mutex<Conmutador>>) {
     let mut datos = [0; 65535];
     loop {
-        let Ok((n, de)) = socket.recv_from(&mut datos) else {
-            continue;
-        };
+        // También sin tráfico hay que volver, por los topes de tiempo del paso a paso.
+        let llegada = socket.recv_from(&mut datos);
         let Ok(mut c) = estado.lock() else { return };
-        c.tratar(&datos[..n], de.port(), Instant::now(), |trama, puerto| {
-            // Si el escritorio ya está apagado, se pierde solo esta trama.
-            let _ = socket.send_to(trama, (LOCAL, puerto));
-        });
+        if let Ok((n, de)) = llegada {
+            c.tratar(&datos[..n], de.port(), Instant::now(), mandar(&socket));
+        }
+        c.vencer(Instant::now(), mandar(&socket));
     }
 }
 
@@ -44,6 +52,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     writeln!(salida, "{}", json!({"puerto":socket.local_addr()?.port()}))?;
     salida.flush()?;
 
+    socket.set_read_timeout(Some(Duration::from_millis(250)))?;
+    let envios = socket.try_clone()?;
     let estado = Arc::new(Mutex::new(Conmutador::default()));
     let copia = Arc::clone(&estado);
     std::thread::spawn(move || vigilar(|| servir(socket, copia)));
@@ -55,7 +65,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let cuenta = (orden.cuenta == 1 || orden.cuenta == true).then(|| c.cuenta());
         let trafico = orden.mirar.map(|redes| c.trafico(&redes, Instant::now()));
+        let paso = orden
+            .paso
+            .map(|p| (p.red, c.paso(&p, Instant::now(), mandar(&envios))));
         drop(c);
+        if let Some((red, paso)) = paso {
+            writeln!(salida, "{}", json!({"paso":{red.to_string():paso}}))?;
+        }
         if let Some(cuenta) = cuenta {
             writeln!(salida, "{}", json!({"cuenta":cuenta}))?;
         }
