@@ -385,6 +385,10 @@ async def hostiles(b, dato):
     disfraz = bytearray(fuera.read_bytes())
     disfraz[40:44] = b"_FVH"
     await rechazo(cambiar(dato, variables_fd=bytes(disfraz)), "UEFI")
+    # Ni otro formato de disco con la marca puesta en su sitio: las variables de verdad empiezan con ceros.
+    for marca in (b"KDMV", b"QED\0", b"conectix"):
+        otro = marca + bytes(40 - len(marca)) + b"_FVH" + bytes(2000)
+        await rechazo(cambiar(dato, variables_fd=otro), "UEFI")
     img("create", "-f", "qcow2", "-o", f"data_file={APARTE / 'datos.raw'}", APARTE / "conaparte.qcow2", "16M")
     await rechazo(cambiar(dato, disco_qcow2=(APARTE / "conaparte.qcow2").read_bytes()))
     await rechazo(cambiar(dato, disco_qcow2=secreto.read_bytes()))
