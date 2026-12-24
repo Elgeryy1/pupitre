@@ -44,8 +44,8 @@ impl Carril {
     }
 }
 
-/// Turnos entre quienes piden. Cada petición de alguien va una vuelta por detrás de su anterior, y quien llega entra en la vuelta que se está
-/// sirviendo. Así nadie espera más de una vuelta por los demás y nadie se queda sin que le toque.
+/// Turnos entre quienes piden. Cada petición de alguien va una vuelta por detrás de su anterior, y quien llega entra en la vuelta siguiente a
+/// la que se está sirviendo. Así quien pide uno solo no espera a toda una clase, y una riada de recién llegados no deja sin turno a la clase.
 #[derive(Default)]
 struct Turnos {
     ahora: u64,
@@ -56,7 +56,8 @@ impl Turnos {
         let v = self
             .ultima
             .get(&quien)
-            .map_or(self.ahora, |u| (u + 1).max(self.ahora));
+            .map_or(self.ahora, |u| (*u).max(self.ahora))
+            + 1;
         self.ultima.insert(quien, v);
         v
     }

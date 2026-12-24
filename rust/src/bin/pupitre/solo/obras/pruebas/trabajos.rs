@@ -18,7 +18,23 @@ async fn banco(n: usize) -> Result<Banco, Error> {
              VALUES('f{i}','F{i}',88,88,'base','00000000-0000-0000-0000-{i:012}','vdi-f{i}',64,1,'aislada','apagado',0,'linux');"
         ));
     }
-    let b = Banco::nuevo(&sql).await?;
+    let mut b = Banco::nuevo(&sql).await?;
+    let discos = b.carpeta.path().join("discos");
+    let discos = discos.to_str().ok_or("Ruta rara.")?;
+    let maquinas = (0..n)
+        .map(|i| {
+            let uuid = format!("00000000-0000-0000-0000-{i:012}");
+            let xml = format!(
+                "<domain><name>vdi-f{i}-g1</name><uuid>{uuid}</uuid><devices><disk type='file'>\
+                 <source file='{discos}/vdi-f{i}'/><target dev='vda'/></disk></devices></domain>"
+            );
+            (uuid, xml)
+        })
+        .collect();
+    let (k, maquinas, pozo) = crate::motor::real::de_prueba_definiendo(discos, maquinas)?;
+    b.portal.estado()?.motor = central::Central::Real(Box::new(central::Real::nuevo(k)?));
+    (b.maquinas, b.discos) = (maquinas, pozo);
+    b.discos.almacen_paciente().disco_vacio("vdi-base", 1)?;
     for i in 0..n {
         let disco = format!("vdi-f{i}");
         b.discos.almacen_paciente().disco_vacio(&disco, 1)?;
@@ -30,7 +46,11 @@ async fn banco(n: usize) -> Result<Banco, Error> {
 impl Banco {
     async fn orden(&self, quien: &str, id: &str, que: &str) -> Result<u16, Error> {
         let ruta = format!("escritorios/{id}/{que}");
-        Ok(self.pedir(quien, "POST", &ruta, json!({})).await?.0)
+        let (s, r) = self.pedir(quien, "POST", &ruta, json!({})).await?;
+        if s != 200 {
+            eprintln!("{quien} {que} {id}: {s} {r}");
+        }
+        Ok(s)
     }
     async fn lista(&self, quien: &str) -> Result<Vec<Value>, Error> {
         let (s, r) = self.pedir(quien, "GET", "trabajos", json!({})).await?;

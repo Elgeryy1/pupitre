@@ -56,7 +56,7 @@ pub struct Kvm {
     m: Maquinas,
     a: Almacen,
     pub(super) taller: Taller,
-    definir: Definir,
+    pub(super) definir: Definir,
     /// La carpeta del controlador de pruebas de libvirt no existe: no se puede medir.
     pub(super) de_mentira: bool,
 }

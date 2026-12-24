@@ -519,6 +519,17 @@ pub fn de_prueba(carpeta: &str) -> Res<(Kvm, Falso, Mentira)> {
     Ok((k, f, discos))
 }
 
+/// El mismo, sabiendo definir esas máquinas (uuid y XML), para poder encenderlas.
+pub fn de_prueba_definiendo(
+    carpeta: &str,
+    maquinas: Vec<(String, String)>,
+) -> Res<(Kvm, Falso, Mentira)> {
+    let (mut k, f, discos) = de_prueba(carpeta)?;
+    let l = maquinas.into_iter().map(|(u, x)| (u, [x].into()));
+    k.definir = de_lista(&Arc::new(Mutex::new(l.collect())));
+    Ok((k, f, discos))
+}
+
 /// Un motor entero para probar el portal: las máquinas son de mentira y los discos, archivos de una carpeta.
 pub(crate) struct Ensayo {
     f: Falso,

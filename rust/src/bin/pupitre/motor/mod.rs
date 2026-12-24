@@ -22,7 +22,7 @@ pub(crate) mod real {
     #[cfg(test)]
     pub use super::{
         almacen::pruebas::Mentira,
-        pruebas::{Falso, Identidad, de_prueba},
+        pruebas::{Falso, Identidad, de_prueba, de_prueba_definiendo},
     };
 }
 use super::Error;
