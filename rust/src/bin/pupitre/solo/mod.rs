@@ -114,6 +114,7 @@ mod servidor;
 mod suplencias;
 mod tareas;
 mod temporales;
+mod timos;
 mod uso;
 mod visores;
 mod windows;
@@ -296,6 +297,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
     horarios::ruta(metodo, camino)
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| avisos::ruta(metodo, camino))
+        .or_else(|| timos::ruta(metodo, camino))
         .or_else(|| ajustes_entradas::ruta(metodo, camino))
         .or_else(|| configuracion_acceso::ruta(metodo, camino))
         .or_else(|| direccion_acceso::ruta(metodo, camino))
@@ -654,6 +656,9 @@ impl PortalSolo {
                 "mudanzas",
                 "practica_alumnos",
                 "practica_propuestas",
+                "timos_sesiones",
+                "timos_alumnos",
+                "timos_respuestas",
                 "maquinas_entregadas",
                 "lti_entregas",
                 "muestras",

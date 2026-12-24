@@ -627,6 +627,18 @@ fn mover(bd: &Connection, de: &Fila, a: &Fila, es: &[Escritorio], plantillas: us
     red_personal(bd, viejo, nuevo)?;
     bd.execute("UPDATE OR IGNORE practica_alumnos SET persona=?,nombre=?,usuario=?,grupo=? WHERE persona=?",params![nuevo,a.nombre,a.usuario,a.grupo,viejo])?;
     bd.execute(
+        "UPDATE OR IGNORE timos_alumnos SET persona=? WHERE persona=?",
+        [nuevo, viejo],
+    )?;
+    bd.execute(
+        "UPDATE OR IGNORE timos_respuestas SET persona=? WHERE persona=?",
+        [nuevo, viejo],
+    )?;
+    bd.execute(
+        "UPDATE timos_sesiones SET creada_por=? WHERE creada_por=?",
+        [nuevo, viejo],
+    )?;
+    bd.execute(
         "UPDATE examen_puestos SET persona=?,nombre=? WHERE persona=?",
         params![nuevo, a.nombre, viejo],
     )?;

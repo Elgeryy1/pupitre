@@ -8,7 +8,7 @@ import time
 
 import aiohttp
 from papelera import preparar
-from solo_base import Falso, portales, registro, rust
+from solo_base import PROPIAS, Falso, portales, registro, rust
 from vdi.almacen import cifrar
 
 CLAVE="Contraseña de prueba 🐝"
@@ -83,7 +83,7 @@ def comparar(a,datos):
         assert registro(db)==registro(a.db),(registro(db)[-3:],registro(a.db)[-3:])
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
         for t, in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall():
-            if t in ("sesiones","plazos","accesos","ajustes","registro","muestras"):     # «muestras» es la carga del equipo en cada minuto
+            if t in ("sesiones","plazos","accesos","ajustes","registro","muestras",*PROPIAS):     # «muestras» es la carga del equipo en cada minuto
                 continue
             if t=="cuotas":     # el JSON se guarda con otros espacios
                 q="SELECT ambito,clave,json(datos) FROM cuotas ORDER BY 1,2"
