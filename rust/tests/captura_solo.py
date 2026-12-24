@@ -267,6 +267,7 @@ async def principal():
 
             # Dos a la vez, y quien gobierna una red con máquinas de otras personas
             dos=await empezar("alumno",2)
+            bd(datos,"UPDATE escritorios SET nombre='Debian de clase' WHERE id IN('e','h')")
             clase=await empezar("docente",1)
             assert await capturadas("alumno")=={"e":["Red personal","Clase de redes"],"f":["Red personal"]} or await capturadas("alumno")=={"e":["Clase de redes","Red personal"],"f":["Red personal"]}
             assert await capturadas("libre")=={"h":["Clase de redes"]}
@@ -278,6 +279,8 @@ async def principal():
             suya=h.mac+e1.mac+b"\x88\xb5solo en clase"
             e1.mandar(suya); assert h.s.recv(65535)==suya
             await asyncio.sleep(.3)
+            (dueno,),=bd(datos,"SELECT p.nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id='e'")
+            assert {x[3] for x in bloques(await archivo("docente",clase)) if x[1]==suya}=={f"Debian de clase ({dueno})"}
             assert suya in [x[1] for x in bloques(await archivo("docente",clase))]
             assert suya not in [x[1] for x in bloques(await archivo("alumno",dos))]
             await archivo("alumno",clase,404)

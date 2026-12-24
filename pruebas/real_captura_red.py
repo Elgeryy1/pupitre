@@ -98,7 +98,10 @@ def cuantas(datos, programa, orden):
     with open(DATOS / "captura-de-prueba.pcapng", "wb") as f: f.write(datos)
     if not shutil.which(programa):
         print("      sin", programa); return None
-    return subprocess.run([programa, *orden, str(DATOS / "captura-de-prueba.pcapng")], capture_output=True, text=True, check=True).stdout
+    # tshark lleva AppArmor y no lee en cualquier carpeta: a él se le da por la entrada.
+    ruta = DATOS / "captura-de-prueba.pcapng"
+    with open(ruta, "rb") as f:
+        return subprocess.run([programa, *orden, "-" if programa == "tshark" else str(ruta)], stdin=f, capture_output=True, text=True, check=True).stdout
 
 
 def estado(c, red, i): return next(x for x in c.bien("GET", f"redes/{red}/captura")["capturas"] if x["id"] == i)

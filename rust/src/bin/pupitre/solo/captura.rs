@@ -200,8 +200,10 @@ impl Capturas {
     pub fn pedidas(&self, bd: &Connection) -> Result<Vec<Pedida>, Error> {
         let mut res = Vec::new();
         for c in self.lista.iter().filter(|c| c.acabada.is_none()) {
+            // En una clase casi todos se llaman igual: entonces se dice además de quién es.
             let nombres = bd
-                .prepare("SELECT n.puerto,e.nombre FROM enchufes n JOIN escritorios e ON e.id=n.escritorio WHERE n.red=?")?
+                .prepare("SELECT n.puerto,CASE WHEN count(*) OVER (PARTITION BY e.nombre)>1 THEN e.nombre||' ('||p.nombre||')' ELSE e.nombre END
+                    FROM enchufes n JOIN escritorios e ON e.id=n.escritorio JOIN personas p ON p.id=e.dueno WHERE n.red=?")?
                 .query_map([c.red], |f| Ok((f.get(0)?, f.get(1)?)))?
                 .collect::<rusqlite::Result<_>>()?;
             res.push(Pedida {
