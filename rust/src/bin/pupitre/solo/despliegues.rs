@@ -852,6 +852,9 @@ fn bloque(c: &mut Contexto<'_>, x: &Despliegue, que: &str) -> Hecho {
         .collect::<rusqlite::Result<Vec<(String, String, String)>>>()?;
     let (mut hechos, mut fallos) = (0, vec![]);
     for (id, estado, nombre) in lista {
+        if matches!(que, "apagar" | "forzar") {
+            tandas::dejar(c.bd, &id)?;
+        }
         if matches!(
             (que, estado.as_str()),
             ("encender", "listo" | "arrancando")

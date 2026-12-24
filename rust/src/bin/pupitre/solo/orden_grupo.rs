@@ -78,6 +78,10 @@ fn aplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let mut hechos = 0;
     let mut fallos = Vec::new();
     for e in equipos {
+        // Parar a la clase anula también los turnos de arranque que queden.
+        if accion == "apagar" {
+            tandas::dejar(c.bd, &e.id)?;
+        }
         if matches!(
             (accion, e.estado.as_str()),
             ("encender", "listo" | "arrancando") | ("apagar", "apagado" | "apagando")

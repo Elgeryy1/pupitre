@@ -46,7 +46,13 @@ fn festivos(c: &mut Contexto<'_>) -> Result<Cambio, Fallo> {
 
 fn poner(c: &mut Contexto<'_>) -> Result<Cambio, Fallo> {
     let id = (c.camino.len() > 1).then(|| numero(c));
-    horarios_de(c.bd).poner(c.persona, c.datos, id, Local::now().naive_local())?;
+    let Ok(antes) = tandas::minutos(c.datos) else {
+        return Err(Fallo::Problema("Revisa cuándo se inician.".into(), 400));
+    };
+    let id = horarios_de(c.bd).poner(c.persona, c.datos, id, Local::now().naive_local())?;
+    if let Some(m) = antes {
+        tandas::pedir(c.bd, "horario", id, m)?;
+    }
     let nombre = c.datos["nombre"].as_str().unwrap_or_default();
     Ok(Cambio::bien(&format!("Guarda el horario «{nombre}»")))
 }
@@ -92,6 +98,21 @@ pub(super) struct Reloj<'a> {
     pub ahora: f64,
 }
 impl Reloj<'_> {
+    /// Por qué un examen no deja tocarlo, si está en uno.
+    pub(super) fn examen(&self, id: &str) -> Option<String> {
+        use rusqlite::OptionalExtension;
+        self
+            .bd
+            .query_row(
+                "SELECT x.titulo FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.escritorio=? AND u.fase<>'hecho'",
+                [id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            // Si no se puede saber, no se para.
+            .unwrap_or_else(|_| Some(String::new()))
+            .map(|t| format!("Está en el examen «{t}»."))
+    }
     /// Si falla, no deja nada a medias en la base: lo demás del turno puede seguir.
     pub(super) fn hacer(&mut self, id: &str, orden: Orden) -> Result<Option<String>, Error> {
         self.bd.execute_batch("SAVEPOINT orden")?;
@@ -184,17 +205,16 @@ impl Servicio for Reloj<'_> {
         false
     }
     fn sin_paradas(&self, id: &str) -> Option<String> {
-        use rusqlite::OptionalExtension;
-        self.bd
-            .query_row(
-                "SELECT x.titulo FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.escritorio=? AND u.fase<>'hecho'",
-                [id],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()
-            // Si no se puede saber, no se para.
-            .unwrap_or_else(|_| Some(String::new()))
-            .map(|t| format!("Está en el examen «{t}»."))
+        self.examen(id).or_else(|| {
+            // La clase que empieza por tandas no se para con el horario o la reserva de la anterior.
+            match tandas::protegidos(self.bd, self.ahora) {
+                Ok(l) => l
+                    .iter()
+                    .any(|x| x == id)
+                    .then(|| "Lo va a usar la clase que empieza.".into()),
+                Err(_) => Some("No se puede saber si lo va a usar otra clase.".into()),
+            }
+        })
     }
     fn ejecutar(&mut self, id: &str, orden: Orden) -> Result<(), String> {
         if orden == Orden::Apagar && self.sin_paradas(id).is_none() {
@@ -225,22 +245,34 @@ fn turno(estado: &mut Estado) -> Result<(), Error> {
     let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
     // Las copias solo sustituyen a los originales si se confirma SQLite.
     let mut copia = motor.clone();
-    let pendientes = bd.a_la_vez(|bd| {
-        let mut s = Reloj {
-            bd,
-            motor: &mut copia,
-            ahora,
-        };
-        let mut h = horarios_de(bd);
-        h.insistir = insistir.clone();
-        h.pasar(&mut s, Local::now().naive_local())
-            .map_err(|_| "No se han podido aplicar los horarios.")?;
-        s.terminar(aula)?;
-        Ok(h.insistir)
-    })?;
+    let pendientes = bd.a_la_vez(|bd| aplicar(bd, &mut copia, aula, insistir.clone(), ahora))?;
     *motor = copia;
     *insistir = pendientes;
     Ok(())
+}
+
+/// Todo lo que toca en ese instante: tandas, horarios y reservas.
+pub(super) fn aplicar(
+    bd: &rusqlite::Transaction<'_>,
+    motor: &mut dyn Motor,
+    aula: &directo::Aula,
+    insistir: pupitre::horarios::Insistir,
+    ahora: f64,
+) -> Result<pupitre::horarios::Insistir, Error> {
+    let hoy = chrono::TimeZone::timestamp_opt(&Local, ahora as i64, 0)
+        .earliest()
+        .ok_or("La hora del servidor no es válida.")?
+        .naive_local();
+    let mut s = Reloj { bd, motor, ahora };
+    let mut h = horarios_de(bd);
+    h.insistir = insistir;
+    // Antes, para que lo que va por tandas no se inicie además de golpe.
+    tandas::pasar(&mut s, hoy)?;
+    h.aparte = tandas::aparte(bd)?;
+    h.pasar(&mut s, hoy)
+        .map_err(|_| "No se han podido aplicar los horarios.")?;
+    s.terminar(aula)?;
+    Ok(h.insistir)
 }
 
 pub(super) fn limpiar(bd: &Connection, ahora: f64) -> Result<(), Error> {

@@ -346,6 +346,10 @@ pub(super) fn ordenar(
         }
         "apagar" | "forzar" => {
             let forzar = accion == "forzar";
+            // Lo para una persona: su turno de arranque, si aún espera, se anula.
+            if c.persona.id != 0 {
+                tandas::dejar(c.bd, id)?;
+            }
             if estado != "apagado" {
                 // Lo que para el portal lo apunta quien lo llama.
                 if c.persona.id != 0 {

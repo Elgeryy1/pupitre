@@ -80,6 +80,9 @@ function detalle(r) {
     h("div", { class: "fila pie" }, r.puedo && r.fin * 1000 > Date.now() && [r.serie > 1 && h("button", { class: "peligro", onclick: () => anular(true) }, "Anular esta y las siguientes"), h("button", { class: "peligro", onclick: () => anular(false) }, "Anular la reserva")], h("button", { onclick: () => d.close() }, "Cerrar")));
 }
 
+// Arranque por tandas: de pocos en pocos, para que no empiecen todos a la vez.
+const TANDAS = [["0", "Por tandas, a su hora"], ...[5, 10, 15].map((n) => [String(n), `Por tandas, ${n} minutos antes`])];
+
 // Nueva reserva. «previo»: { inicio, escritorio, recurso }
 export function reservar(previo = {}) {
   const i = previo.inicio || new Date(Math.ceil(Date.now() / 1800000) * 1800000), gs = alMenos("docente") ? grupos() : [];
@@ -88,6 +91,7 @@ export function reservar(previo = {}) {
   const fin = new Date(+i + 3600000), r = previo.recurso || recurso || datos.reservables[0].id;
   const enviar = async (v) => {
     const [t, ...o] = v.para.split(":"), c = { recurso: v.recurso, titulo: v.titulo || (t === "g" ? gs.find((g) => g[0] === o.join(":"))[1] : ""), ambito: t === "g" ? "grupo" : "escritorio", objeto: o.join(":"), fecha: v.fecha, desde: v.desde, hasta: v.hasta, semanas: +v.semanas, puestos: +v.puestos, ram: +v.ram, sitio: !!v.sitio };
+    if (t === "g" && v.recurso === "memoria" && v.antes !== "") c.antes = +v.antes;
     const hecho = (x) => { d.close(); avisar(x.hechas > 1 ? `Reservado durante ${x.hechas} semanas.` : "Reserva hecha."); dia = new Date(v.fecha + "T00:00"); recurso = v.recurso; refrescar(); recargar(); };
     const x = await api("reservas", "POST", c);
     if (!x.sustituye) return hecho(x);
@@ -97,12 +101,13 @@ export function reservar(previo = {}) {
     ["recurso", "Qué", { opciones: datos.reservables.map((x) => [x.id, x.nombre]), value: r }], ["para", "Para", { opciones: para, value: previo.escritorio ? "e:" + previo.escritorio : para[0][0] }],
     [["puestos", "Escritorios a la vez", { type: "number", min: 1, max: 500 }], ["ram", "Memoria de cada uno", { opciones: datos.rams.map((x) => [String(x), gb(x)]), value: "2048" }]],
     ["fecha", "Día", { type: "date", value: fecha(i), min: fecha(new Date()) }], [["desde", "Desde", { type: "time", value: reloj(i), step: 300 }], ["hasta", "Hasta", { type: "time", value: reloj(fin), step: 300 }]],
+    ["antes", "Iniciar los escritorios", { opciones: [["", "No iniciarlos"], ...TANDAS], required: false }],
     ["semanas", "Repetir", { opciones: [["1", "Solo ese día"], ...[2, 4, 8, 12, 20, 36].map((n) => [String(n), `Cada semana, ${n} semanas`])] }], ["titulo", "Título", { maxlength: 60, required: false, placeholder: "Por ejemplo, Redes con 1A" }],
     ...(alMenos("gestor") ? [["sitio", "Si falta memoria al empezar, parar escritorios de otros que nadie esté mirando", { type: "checkbox" }]] : [])], "Reservar", enviar, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"));
   const c = (n) => f.elements[n], caja = (n) => c(n).closest(".dos, .casilla, form > div");
   const ajustar = () => {
     const g = c("para").value.startsWith("g:"), memoria = c("recurso").value === "memoria";
-    caja("puestos").hidden = !g; c("puestos").required = g; c("ram").parentElement.hidden = !memoria; if (c("sitio")) caja("sitio").hidden = !memoria;
+    caja("puestos").hidden = !g; c("puestos").required = g; c("ram").parentElement.hidden = !memoria; caja("antes").hidden = !g || !memoria; if (c("sitio")) caja("sitio").hidden = !memoria;
   };
   // Lo normal es que quepa la clase entera, con la memoria que tienen sus escritorios.
   const contar = () => {
@@ -170,9 +175,9 @@ function editarHorario(x) {
   if (!para.length) return avisar("Primero hace falta un grupo o un escritorio.", true);
   const semana = h("fieldset", { class: "semana" }, h("legend", {}, "Días"), DIAS.map((t, n) => h("label", {}, h("input", { type: "checkbox", checked: (x ? x.dias : "01234").includes(n), "data-dia": n }), h("span", { title: t }, t.slice(0, 1) === "M" && n === 2 ? "X" : t.slice(0, 1)))));
   const f = formulario([["nombre", "Nombre", { maxlength: 40, value: x?.nombre || "", placeholder: "Por ejemplo, Clase de la mañana" }], ["para", "Para", { opciones: para, value: x ? x.ambito + ":" + x.objeto : para[0][0] }],
-    [["encender", "Iniciar a las", { type: "time", required: false, value: x?.encender || "" }], ["apagar", "Parar a las", { type: "time", required: false, value: x?.apagar || "" }]], ["activo", "Activado", { type: "checkbox", checked: x ? !!x.activo : true }]], "Guardar", async (v) => {
+    [["encender", "Iniciar a las", { type: "time", required: false, value: x?.encender || "" }], ["apagar", "Parar a las", { type: "time", required: false, value: x?.apagar || "" }]], ["antes", "Cómo se inician", { opciones: [["", "Todos a la vez, a su hora"], ...TANDAS], value: String(x?.antes ?? ""), required: false }], ["activo", "Activado", { type: "checkbox", checked: x ? !!x.activo : true }]], "Guardar", async (v) => {
     const [ambito, ...o] = v.para.split(":");
-    await api("horarios" + (x ? "/" + x.id : ""), "POST", { nombre: v.nombre, ambito, objeto: o.join(":"), dias: [...semana.querySelectorAll("input")].filter((i) => i.checked).map((i) => +i.dataset.dia), encender: v.encender, apagar: v.apagar, activo: v.activo });
+    await api("horarios" + (x ? "/" + x.id : ""), "POST", { nombre: v.nombre, ambito, objeto: o.join(":"), dias: [...semana.querySelectorAll("input")].filter((i) => i.checked).map((i) => +i.dataset.dia), encender: v.encender, apagar: v.apagar, antes: v.antes === "" ? null : +v.antes, activo: v.activo });
     d.close(); avisar("Horario guardado."); leerHorarios();
   }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"));
   f.children[1].after(semana);
@@ -196,13 +201,19 @@ function verHorarios() {
     : cuadro(["Horario", "Días", "Inicia", "Para", "Última vez", ""], l.map((x) => {
       const hoyNo = x.saltar === fecha(new Date());
       return [h("div", {}, h("strong", {}, x.nombre), h("div", { class: "tenue" }, `${deQuien(x)} · ${x.cuantos} ${x.cuantos === 1 ? "escritorio" : "escritorios"}`)), h("div", { class: "dias" }, DIAS.map((t, n) => h("span", { class: x.dias.includes(n) ? "si" : null, title: t }, n === 2 ? "X" : t[0]))),
-        x.encender || "–", x.apagar || "–", h("div", {}, !x.activo ? h("span", { class: "chapa" }, "Desactivado") : hoyNo && h("span", { class: "chapa paso" }, "Hoy no"), x.pausa && h("span", { class: "chapa paso" }, "En pausa"), h("div", { class: "tenue" }, x.pausa || x.resultado || "Aún no se ha usado")),
+        h("div", {}, x.encender || "–", x.encender && x.antes != null && h("div", { class: "tenue" }, x.antes ? `por tandas, ${x.antes} min antes` : "por tandas")), x.apagar || "–", h("div", {}, !x.activo ? h("span", { class: "chapa" }, "Desactivado") : hoyNo && h("span", { class: "chapa paso" }, "Hoy no"), x.pausa && h("span", { class: "chapa paso" }, "En pausa"), h("div", { class: "tenue" }, x.pausa || x.resultado || "Aún no se ha usado")),
         h("td", { class: "fin" }, h("div", { class: "fila" }, x.activo && !x.pausa && x.dias.includes((new Date().getDay() + 6) % 7) && h("button", { class: "suave", onclick: () => saltar(x.id, !hoyNo) }, hoyNo ? "Hoy sí" : "Hoy no"),
           menuDe("hor" + x.id, [["Editar", () => editarHorario(x)], alMenos("gestor") && ["Pasar a otro docente", () => pasarHorario(x)], ["Eliminar", () => confirmar(`Eliminar «${x.nombre}»`, "Los escritorios no se tocan.", "Eliminar", () => intentar(() => api("horarios/" + x.id, "DELETE")).then(leerHorarios)), 1]])))];
     }))];
 }
 
 const vista = { id: "reservas", titulo: "Reservas", icono: "reserva", rol: "alumno", seccion: "Docencia", orden: 40, ver, al_entrar: () => { pedida = ""; olvidar(); } };
+// Lo que va arrancando por tandas, a la vista de quien lo puede parar.
+const pararTanda = (t) => confirmar(`Parar lo que queda de «${t.nombre}»`, `${t.esperan === 1 ? "El escritorio que espera no se iniciará" : `Los ${t.esperan} escritorios que esperan no se iniciarán`}. Los que ya están en marcha siguen.`, "Parar", () => intentar(() => api(`tandas/${t.id}/parar`, "POST"), "Arranque parado.").then(refrescar));
+ganchos.encima.push(() => (datos.tandas || []).map((t) => h("div", { class: "nota guia arriba tanda", role: "status" },
+  h("span", {}, h("strong", {}, `«${t.nombre}»: ${t.hechos} de ${t.total}`), " iniciados.", !!t.esperan && ` ${t.esperan} en espera.`, t.parada && " Se ha parado el resto.", !t.parada && t.hechos < t.total && t.motivo && " " + t.motivo),
+  !!t.esperan && h("button", { class: "suave", "data-k": "tanda-" + t.id, onclick: () => pararTanda(t) }, "Parar lo que queda"))));
+
 // Al alumnado solo le sale si tiene algo que reservar.
 ganchos.datos.push(() => {
   const esta = ganchos.vistas.includes(vista), debe = alMenos("docente") || datos.reservables.length > 0;

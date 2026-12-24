@@ -264,6 +264,9 @@ fn quien_esta_dentro() -> Result<(), Error> {
 
 /// Lo que lee `GET /api/estado` de las demás partes.
 const PARTES: &str = "
+    CREATE TABLE arranques(origen TEXT,de INTEGER,minutos INTEGER);
+    CREATE TABLE tandas(id INTEGER PRIMARY KEY,origen TEXT,de INTEGER,hora REAL,creado REAL,parada INTEGER,cerrada INTEGER);
+    CREATE TABLE tanda_puestos(tanda INTEGER,escritorio TEXT,hecho INTEGER,motivo TEXT);
 ALTER TABLE personas ADD activa INTEGER DEFAULT 1;
 ALTER TABLE despliegues ADD detalle TEXT;
 ALTER TABLE despliegues ADD restaurable INTEGER;

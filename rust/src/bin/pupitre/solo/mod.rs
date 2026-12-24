@@ -144,6 +144,7 @@ mod secretos;
 mod servidor;
 mod sucesos;
 mod suplencias;
+mod tandas;
 mod tareas;
 mod temporales;
 mod trabajos;
@@ -333,6 +334,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         return Some(Ruta::nueva(Rol::Alumno, efecto::ver));
     }
     horarios::ruta(metodo, camino)
+        .or_else(|| tandas::ruta(metodo, camino))
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| averias::ruta(metodo, camino))
         .or_else(|| avisos::ruta(metodo, camino))
@@ -798,6 +800,9 @@ impl PortalSolo {
                 "historia",
                 "puntos_disco2",
                 "despliegue_permisos",
+                "arranques",
+                "tandas",
+                "tanda_puestos",
             ],
             true,
         )?;

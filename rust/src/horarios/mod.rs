@@ -1,6 +1,6 @@
 //! Horas locales del servidor. Se guarda la fecha de cada orden antes de enviarla.
 use crate::permisos::{Persona, Rol, en_grupo, grupos_de};
-use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
+use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, TimeZone};
 use rusqlite::{
     Connection, OptionalExtension, Row, params, params_from_iter, types::Value as Dato,
 };
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use unicode_general_category::{GeneralCategory, get_general_category};
 
 mod ordenes;
-pub use ordenes::{Orden, Servicio};
+pub use ordenes::{Orden, Servicio, ventana};
 #[cfg(test)]
 mod pruebas;
 
@@ -118,6 +118,8 @@ pub struct Horarios<'a> {
     pub alcance: fn(&Persona) -> (String, Vec<Dato>),
     /// Lo que estaba ocupado a su hora, y hasta cuándo se vuelve a intentar.
     pub insistir: Insistir,
+    /// Horarios cuyo inicio lleva otro (por tandas): aquí solo se paran.
+    pub aparte: BTreeSet<i64>,
 }
 impl<'a> Horarios<'a> {
     pub fn nuevo(bd: &'a Connection) -> Self {
@@ -125,6 +127,7 @@ impl<'a> Horarios<'a> {
             bd,
             alcance: |p| p.alcance("p"),
             insistir: BTreeMap::new(),
+            aparte: BTreeSet::new(),
         }
     }
     fn lleva(&self, p: &Persona, g: &str) -> Resultado<bool> {

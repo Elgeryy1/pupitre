@@ -184,7 +184,7 @@ Solo propone: decide siempre una persona.
 ### Para el centro
 - ⬜ **Máquina mínima** de 256 MB: medida, 256 MB bastan para servicios y red ([cifras](maquina-minima.md)). Está en su rama `g/maquina-minima`, sin unir
 - ⬜ Almacén de paquetes en el servidor: 30 instalaciones sin hundir internet
-- ⬜ Arranque de la clase por tandas y unos minutos antes
+- ⬜ Arranque de la clase por tandas y unos minutos antes (hecho en `g/arranque-tandas`, sin unir)
 - ⬜ Suspender en vez de apagar, sin perder lo abierto
 - ⬜ Escritorios ya encendidos, para entrar al momento
 - ⬜ «¿Cabe la clase de mañana?» (hecho en `g/cabe-manana`, sin unir)
