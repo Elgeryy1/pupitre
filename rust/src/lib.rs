@@ -5,6 +5,7 @@ pub mod foto_vnc;
 pub mod horarios;
 pub mod iso;
 pub mod limites;
+pub mod paquetes;
 pub mod permisos;
 pub mod plazos;
 pub mod rfb;
