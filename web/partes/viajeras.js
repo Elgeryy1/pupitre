@@ -139,7 +139,7 @@ function fila(t) {
       t.estado === "preparando" && barra(t.pct, 100, t.pct ? `Preparando: ${t.pct} %` : "Esperando turno…", null),
       t.estado === "comprobando" && barra(t.pct, 100, t.pct ? `Comprobando: ${t.pct} %` : "Comprobando el archivo…", null),
       t.estado === "guardando" && barra(t.pct, 100, `Guardando la plantilla: ${t.pct} %`, null),
-      t.estado === "listo" && h("p", {}, t.sale ? "Listo para descargar. Se borra solo al cabo de un día." : "Comprobado. Mira lo que trae antes de guardarlo."),
+      t.estado === "listo" && h("p", {}, t.sale ? `${t.mio ? "Listo para descargar" : "Listo: solo lo descarga quien lo ha pedido"}. Se borra solo al cabo de un día.` : "Comprobado. Mira lo que trae antes de guardarlo."),
       t.estado === "listo" && t.sale && t.info?.practicas.length > 0 && h("p", { class: "nota guia" }, "Lleva las soluciones de las prácticas: no se lo des al alumnado."),
       t.aviso && h("p", { class: "nota mal", role: t.estado === "error" ? "alert" : null }, t.aviso),
       sube && !activa && t.mio && h("p", { class: "nota" }, "Sin terminar. Continúa con el mismo archivo antes de dos días o se descartará.")),
@@ -157,7 +157,7 @@ function panel() {
     cargar();
   } }), "El profesorado puede sacar sus plantillas a un archivo");
   return [h("div", { class: "util" }, permiso, h("span", { class: "hueco" }), boton("subir", "Traer una plantilla", "suave", traer, { "data-k": "vn" })),
-    lista?.viajeras.length > 0 && h("div", { class: "medios" }, lista.viajeras.map(fila))];
+    lista?.viajeras.length > 0 && h("div", { class: "medios de-viaje" }, lista.viajeras.map(fila))];
 }
 
 ganchos.plantillas.push(panel);
