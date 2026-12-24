@@ -3,7 +3,6 @@
 use super::*;
 use formato::Bloque;
 use personas::{conflicto, mal};
-use rusqlite::OptionalExtension;
 use std::collections::{BTreeMap, HashSet};
 mod formato;
 
@@ -209,11 +208,14 @@ fn resumen(nombre: &str, ram: i64, cpu: i64, red: &str) -> String {
     format!("{nombre} · {} · {cpu} CPU · {}", gb(ram), red_dicha(red))
 }
 
-/// Los bloques del texto con su plantilla resuelta, o los errores con su línea.
+/// Un bloque con su plantilla resuelta: código y nombre.
+type Entendido = (Bloque, String, String);
+
+/// Los bloques del texto, o los errores con su línea.
 fn entender(
     c: &Contexto<'_>,
     texto: &str,
-) -> Result<Result<Vec<(Bloque, String, String)>, Vec<formato::Fallo>>, Error> {
+) -> Result<Result<Vec<Entendido>, Vec<formato::Fallo>>, Error> {
     let bloques = match formato::leer(texto) {
         Ok(b) => b,
         Err(f) => return Ok(Err(f)),
@@ -263,7 +265,7 @@ fn planear_de(
     c: &Contexto<'_>,
     archivo: Option<i64>,
     texto: &str,
-    bloques: &[(Bloque, String, String)],
+    bloques: &[Entendido],
 ) -> Result<Plan, Error> {
     let mut ya: BTreeMap<(String, i64), Maquina> = BTreeMap::new();
     let mut sobran = vec![];
