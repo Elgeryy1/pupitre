@@ -13,9 +13,9 @@ import subprocess
 import threading
 import time
 
+from solo_base import portales, registro, rust     # pone la raíz del proyecto en la ruta
 import aiohttp
 from pruebas.test_portal import Falso
-from solo_base import portales, registro, rust
 
 CLAVES = {"lectura": "pup_lectura_lab_00000000000", "asistente": "pup_asistente_lab_000000000", "todo": "pup_todo_lab_00000000000000"}
 
