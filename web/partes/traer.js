@@ -93,7 +93,7 @@ function reconocido(i) {
 function crear(t) {
   const i = t.info, windows = i.windows === true;
   const ram = cerca(i.ram || (windows ? 4096 : 2048), datos.rams), cpu = cerca(i.cpu || 2, datos.cpus);
-  const avisoWindows = h("p", { class: "nota guia" }, "Un Windows que viene de VirtualBox no trae los controladores virtio: deja el disco en SATA y la red en Intel, o no arrancará o se quedará sin red. Cuando esté dentro puedes instalar los controladores y cambiarlos. Puede que pida activarse de nuevo."),
+  const avisoWindows = h("p", { class: "nota guia" }, "Un Windows que viene de VirtualBox no trae los controladores virtio: deja el disco en SATA y la red en Intel, o no arrancará o se quedará sin red. Cuando esté dentro puedes instalar los controladores y cambiarlos. Puede que pida activarse de nuevo. Para hacerlo plantilla hay que prepararlo antes, como cualquier Windows."),
     avisoOnce = h("p", { class: "nota guia" }, "Windows 11 arranca siempre con UEFI, arranque seguro y TPM. Si se instaló con BIOS, no arrancará así: elige Windows 10."),
     avisoLinux = h("p", { class: "nota guia" }, "Si no arranca, deja el disco en SATA. La tarjeta de red cambia de nombre (ya no se llamará enp0s3): si se queda sin red, revisa su configuración.");
   const firmware = h("div", {}, campo(["firmware", "Arranque", { opciones: FIRMWARES, value: i.uefi ? "uefi" : "bios" }]));
@@ -103,7 +103,7 @@ function crear(t) {
     ev.preventDefault(); error.hidden = true; enviar.disabled = true;
     try {
       await api(`traidos/${t.id}/crear`, "POST", numeros(Object.fromEntries(new FormData(f))));
-      d.close(); await refrescar(); location.hash = ""; avisar("Se está creando el escritorio. Pruébalo y, cuando esté bien, guárdalo como plantilla desde su menú.");
+      d.close(); await refrescar(); location.hash = ""; avisar("Se está creando el escritorio. Enciéndelo para probarlo y, cuando esté bien, elige «Guardar como plantilla» en su menú.");
     } catch (e) { error.textContent = e.message; error.hidden = false; enviar.disabled = false; }
   } }, campo(["nombre", "Nombre", { value: nombreDe(t.archivo), maxlength: 40 }]),
     h("div", { class: "dos" }, campo(["so", "Sistema", { opciones: SISTEMAS, value: windows ? "win10" : "linux" }]), firmware),
