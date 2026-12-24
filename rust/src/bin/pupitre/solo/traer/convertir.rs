@@ -101,7 +101,10 @@ fn preparar(
         let mut en = fs::File::create(&sacado).map_err(|_| "No se ha podido sacar el disco.")?;
         let total = e.largo;
         disco::extraer(&a, &e, &mut en, &mut |n| {
-            pct.store((n.saturating_mul(20) / total.max(1)) as u8, Ordering::SeqCst);
+            pct.store(
+                (n.saturating_mul(20) / total.max(1)) as u8,
+                Ordering::SeqCst,
+            );
             !cortar.load(Ordering::SeqCst)
         })
         .map_err(|_| "No se ha podido sacar el disco del OVA.")?;
@@ -154,7 +157,10 @@ fn preparar(
         let t = String::from_utf8_lossy(x);
         let p = t.trim().strip_prefix('(').and_then(|t| t.split_once('/'));
         if let Some(p) = p.and_then(|(n, _)| n.parse::<f64>().ok()) {
-            pct.store(desde + (p * f64::from(99 - desde) / 100.) as u8, Ordering::SeqCst);
+            pct.store(
+                desde + (p * f64::from(99 - desde) / 100.) as u8,
+                Ordering::SeqCst,
+            );
         }
     })?)?;
     // Lo que sale tampoco puede apuntar a nada.
@@ -162,13 +168,19 @@ fn preparar(
         return Err("La conversión no ha salido bien.".into());
     };
     info.virtual_bytes = v;
-    info.ocupa = fs::metadata(&tmp).map_err(|_| "Falta lo convertido.")?.len();
+    info.ocupa = fs::metadata(&tmp)
+        .map_err(|_| "Falta lo convertido.")?
+        .len();
     fs::rename(&tmp, &salida).map_err(|_| "No se ha podido guardar lo convertido.")?;
     let _ = fs::remove_file(de);
     Ok(info)
 }
 
-fn json_de(carpeta: &Path, args: &[&std::ffi::OsStr], cortar: &Arc<AtomicBool>) -> disco::Res<Value> {
+fn json_de(
+    carpeta: &Path,
+    args: &[&std::ffi::OsStr],
+    cortar: &Arc<AtomicBool>,
+) -> disco::Res<Value> {
     let mut t = Vec::new();
     bien(orden(carpeta, args, HOLGURA, cortar, b'\n', |x| {
         if t.len() < 1 << 20 {
@@ -193,7 +205,10 @@ fn entero(carpeta: &Path, de: &Path, formato: Formato, cortar: &Arc<AtomicBool>)
         "--".as_ref(),
         de.as_os_str(),
     ];
-    let roto = || "Al disco le falta un trozo o está dañado: la copia o la subida se cortó. Vuelve a sacarlo.".to_owned();
+    let roto = || {
+        "Al disco le falta un trozo o está dañado: la copia o la subida se cortó. Vuelve a sacarlo."
+            .to_owned()
+    };
     // Si lo cortado es el índice, lo de abajo no lo ve: se pide además que se revise. El 3 es espacio perdido.
     if matches!(formato, Formato::Qcow2 | Formato::Vmdk) {
         let args = [
@@ -203,7 +218,10 @@ fn entero(carpeta: &Path, de: &Path, formato: Formato, cortar: &Arc<AtomicBool>)
             "--".as_ref(),
             de.as_os_str(),
         ];
-        if !matches!(orden(carpeta, &args, HOLGURA, cortar, b'\n', |_| ())?, 0 | 3) {
+        if !matches!(
+            orden(carpeta, &args, HOLGURA, cortar, b'\n', |_| ())?,
+            0 | 3
+        ) {
             return Err(roto());
         }
     }
@@ -211,7 +229,10 @@ fn entero(carpeta: &Path, de: &Path, formato: Formato, cortar: &Arc<AtomicBool>)
     // Un trozo por línea: el total puede ser enorme.
     let fin = orden(carpeta, &args, HOLGURA, cortar, b'\n', |x| {
         let x = String::from_utf8_lossy(x);
-        let x = x.trim().trim_start_matches('[').trim_end_matches([',', ']']);
+        let x = x
+            .trim()
+            .trim_start_matches('[')
+            .trim_end_matches([',', ']']);
         if let Ok(e) = serde_json::from_str::<Value>(x)
             && e["data"] == true
             && let (Some(a), Some(n)) = (e["offset"].as_u64(), e["length"].as_u64())
@@ -243,10 +264,7 @@ fn mirar(carpeta: &Path, de: &Path, formato: Formato, cortar: &Arc<AtomicBool>) 
         || x["format-specific"]["data"].get("data-file").is_some()
         || x["format-specific"]["data"]["extents"]
             .as_array()
-            .is_some_and(|l| {
-                l.iter()
-                    .any(|e| e["filename"].as_str() != de.to_str())
-            });
+            .is_some_and(|l| l.iter().any(|e| e["filename"].as_str() != de.to_str()));
     if ajeno || x["format"] != formato.qemu() {
         return Err("El disco apunta a otro archivo o no es lo que parece.".into());
     }
@@ -316,7 +334,8 @@ fn orden(
     corte: u8,
     mut oye: impl FnMut(&[u8]),
 ) -> disco::Res<i32> {
-    let mal = || "No se ha podido convertir: falta «qemu-img» o «prlimit» en el servidor.".to_owned();
+    let mal =
+        || "No se ha podido convertir: falta «qemu-img» o «prlimit» en el servidor.".to_owned();
     let mut h = Command::new("prlimit")
         .arg(format!("--as={MEMORIA}"))
         .arg(format!("--fsize={tam}"))

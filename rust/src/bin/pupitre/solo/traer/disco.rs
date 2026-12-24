@@ -292,7 +292,10 @@ pub(super) fn tar(f: &File) -> Res<Vec<Entrada>> {
             return Err("El OVA está dañado.".into());
         }
         if !matches!(c[156], b'0' | 0) {
-            return Err("El OVA lleva enlaces, carpetas u otras cosas que no son archivos. No se admite.".into());
+            return Err(
+                "El OVA lleva enlaces, carpetas u otras cosas que no son archivos. No se admite."
+                    .into(),
+            );
         }
         let trozo = |r: std::ops::Range<usize>| {
             let b = &c[r];
@@ -305,7 +308,9 @@ pub(super) fn tar(f: &File) -> Res<Vec<Entrada>> {
         }
         let mala = nombre.is_empty()
             || matches!(nombre.as_str(), "." | "..")
-            || nombre.chars().any(|x| x == '/' || x == '\\' || x.is_control());
+            || nombre
+                .chars()
+                .any(|x| x == '/' || x == '\\' || x.is_control());
         if mala {
             return Err("El OVA lleva rutas que no se admiten.".into());
         }
@@ -429,9 +434,13 @@ pub(super) fn ovf(dato: &[u8]) -> Res<Maquina> {
         .iter()
         .find_map(|m| m.attributes.get("OSType").cloned())
         .or_else(|| {
-            buscar(&x, "OperatingSystemSection")
-                .first()
-                .map(|s| format!("{} {}", texto(s, "Description"), s.attributes.get("osType").cloned().unwrap_or_default()))
+            buscar(&x, "OperatingSystemSection").first().map(|s| {
+                format!(
+                    "{} {}",
+                    texto(s, "Description"),
+                    s.attributes.get("osType").cloned().unwrap_or_default()
+                )
+            })
         })
         .unwrap_or_default()
         .to_ascii_lowercase();
@@ -528,7 +537,10 @@ mod pruebas {
 
     #[test]
     fn qcow2_que_apunta_fuera() {
-        assert_eq!(disco(&cabeza_qcow2(1 << 30, 0, 0)), Some((Formato::Qcow2, Some(1 << 30))));
+        assert_eq!(
+            disco(&cabeza_qcow2(1 << 30, 0, 0)),
+            Some((Formato::Qcow2, Some(1 << 30)))
+        );
         assert_eq!(error(&cabeza_qcow2(1 << 30, 200, 0)), AJENO);
         assert_eq!(error(&cabeza_qcow2(1 << 30, 0, 4)), AJENO);
         let mut extension = cabeza_qcow2(1 << 30, 0, 0);
@@ -539,7 +551,10 @@ mod pruebas {
         assert!(error(&cifrado).contains("cifrado"));
         assert_eq!(error(&cabeza_qcow2(1 << 30, 0, 0)[..60].repeat(10)), ROTO);
         // El tamaño inmenso se lee tal cual: el tope lo pone quien convierte.
-        assert_eq!(disco(&cabeza_qcow2(500 << 40, 0, 0)).unwrap().1, Some(500 << 40));
+        assert_eq!(
+            disco(&cabeza_qcow2(500 << 40, 0, 0)).unwrap().1,
+            Some(500 << 40)
+        );
     }
 
     fn cabeza_vmdk(capacidad: u64, descriptor: &str) -> Vec<u8> {
@@ -553,12 +568,26 @@ mod pruebas {
 
     #[test]
     fn vmdk_con_padre_o_sin_capacidad() {
-        let bueno = "# Disk DescriptorFile\nCID=1\nparentCID=ffffffff\ncreateType=\"monolithicSparse\"";
-        assert_eq!(disco(&cabeza_vmdk(2048, bueno)), Some((Formato::Vmdk, Some(1 << 20))));
+        let bueno =
+            "# Disk DescriptorFile\nCID=1\nparentCID=ffffffff\ncreateType=\"monolithicSparse\"";
+        assert_eq!(
+            disco(&cabeza_vmdk(2048, bueno)),
+            Some((Formato::Vmdk, Some(1 << 20)))
+        );
         assert_eq!(error(&cabeza_vmdk(0, bueno)), AJENO);
         assert_eq!(error(&cabeza_vmdk(2048, "parentCID=12345678\n")), AJENO);
-        assert_eq!(error(&cabeza_vmdk(2048, "parentFileNameHint=\"/etc/shadow\"")), AJENO);
-        assert!(error(b"# Disk DescriptorFile\nRW 1 FLAT \"/etc/passwd\" 0\n".repeat(20).as_slice()).contains("VMDK"));
+        assert_eq!(
+            error(&cabeza_vmdk(2048, "parentFileNameHint=\"/etc/shadow\"")),
+            AJENO
+        );
+        assert!(
+            error(
+                b"# Disk DescriptorFile\nRW 1 FLAT \"/etc/passwd\" 0\n"
+                    .repeat(20)
+                    .as_slice()
+            )
+            .contains("VMDK")
+        );
     }
 
     #[test]
@@ -616,18 +645,37 @@ mod pruebas {
     #[test]
     fn tar_hostil() {
         let mal = |d: Vec<u8>| tar(&archivo(&d)).err().unwrap_or_default();
-        assert_eq!(tar(&archivo(&ova_de(&[entrada("a.ovf", b"x", b'0')]))).unwrap().len(), 1);
+        assert_eq!(
+            tar(&archivo(&ova_de(&[entrada("a.ovf", b"x", b'0')])))
+                .unwrap()
+                .len(),
+            1
+        );
         for nombre in ["../a", "/etc/passwd", "a/b", ".."] {
-            assert!(mal(ova_de(&[entrada(nombre, b"x", b'0')])).contains("rutas"), "{nombre}");
+            assert!(
+                mal(ova_de(&[entrada(nombre, b"x", b'0')])).contains("rutas"),
+                "{nombre}"
+            );
         }
         for tipo in *b"125xgL" {
-            assert!(mal(ova_de(&[entrada("a", b"", tipo)])).contains("enlaces"), "{tipo}");
+            assert!(
+                mal(ova_de(&[entrada("a", b"", tipo)])).contains("enlaces"),
+                "{tipo}"
+            );
         }
-        assert!(mal(ova_de(&[entrada("a", b"1", b'0'), entrada("A", b"2", b'0')])).contains("repetidos"));
+        assert!(
+            mal(ova_de(&[
+                entrada("a", b"1", b'0'),
+                entrada("A", b"2", b'0')
+            ]))
+            .contains("repetidos")
+        );
         let mut corto = entrada("a", &[1; 2000], b'0');
         corto.truncate(1024);
         assert!(mal(corto).contains("cortado"));
-        let muchos: Vec<_> = (0..40).map(|n| entrada(&format!("f{n}"), b"", b'0')).collect();
+        let muchos: Vec<_> = (0..40)
+            .map(|n| entrada(&format!("f{n}"), b"", b'0'))
+            .collect();
         assert!(mal(ova_de(&muchos)).contains("demasiados"));
     }
 
@@ -647,15 +695,30 @@ mod pruebas {
         let m = ovf(OVF.as_bytes()).unwrap();
         assert_eq!(
             m,
-            Maquina { disco: "disco.vmdk".into(), ram: Some(2048), cpu: Some(2), uefi: Some(true), windows: Some(true) }
+            Maquina {
+                disco: "disco.vmdk".into(),
+                ram: Some(2048),
+                cpu: Some(2),
+                uefi: Some(true),
+                windows: Some(true)
+            }
         );
         let entidad = OVF.replace("<?xml version=\"1.0\"?>", "<?xml version=\"1.0\"?><!DOCTYPE Envelope [<!ENTITY a SYSTEM \"file:///etc/passwd\">]>");
         assert!(ovf(entidad.as_bytes()).unwrap_err().contains("entidades"));
-        let utf16: Vec<u8> = [0xff, 0xfe].into_iter().chain(OVF.encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        let utf16: Vec<u8> = [0xff, 0xfe]
+            .into_iter()
+            .chain(OVF.encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
         assert!(ovf(&utf16).is_err());
-        let dos = OVF.replace("<DiskSection>", "<DiskSection><Disk ovf:fileRef=\"file2\"/>");
+        let dos = OVF.replace(
+            "<DiskSection>",
+            "<DiskSection><Disk ovf:fileRef=\"file2\"/>",
+        );
         assert!(ovf(dos.as_bytes()).unwrap_err().contains("2 discos"));
-        let completo = ova_de(&[entrada("m.ovf", OVF.as_bytes(), b'0'), entrada("disco.vmdk", b"KDMVdatos", b'0')]);
+        let completo = ova_de(&[
+            entrada("m.ovf", OVF.as_bytes(), b'0'),
+            entrada("disco.vmdk", b"KDMVdatos", b'0'),
+        ]);
         let (_, e) = ova(&archivo(&completo)).unwrap();
         assert_eq!((e.nombre.as_str(), e.largo), ("disco.vmdk", 9));
         let sin = ova_de(&[entrada("m.ovf", OVF.as_bytes(), b'0')]);

@@ -26,7 +26,8 @@ const RESERVA: u64 = 5 * motor::GIB as u64;
 /// Cada uno ocupa varios gigas: no se dejan acumular.
 const PENDIENTES: usize = 3;
 const CADUCAN: f64 = 48. * 3600.;
-const GRANDE: &str = "No queda sitio en el servidor para ese disco. Borra algún medio, plantilla o escritorio.";
+const GRANDE: &str =
+    "No queda sitio en el servidor para ese disco. Borra algún medio, plantilla o escritorio.";
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 struct Ficha {
@@ -191,9 +192,8 @@ fn ver(c: &mut Contexto<'_>) -> Res<Cambio> {
         if !(p.rol == Rol::Admin || suya || p.rol == Rol::Gestor && p.alcanza(c.bd, f.dueno)?) {
             continue;
         }
-        let nombre: Option<String> = c
-            .bd
-            .query_row("SELECT nombre FROM personas WHERE id=?", [f.dueno], |r| {
+        let nombre: Option<String> =
+            c.bd.query_row("SELECT nombre FROM personas WHERE id=?", [f.dueno], |r| {
                 r.get(0)
             })
             .optional()
@@ -242,9 +242,8 @@ fn nuevo(c: &mut Contexto<'_>) -> Res<Cambio> {
             format!("El archivo ocupa demasiado: el máximo son {max} GB."),
         ));
     }
-    let (usuario, grupo): (String, String) = c
-        .bd
-        .query_row(
+    let (usuario, grupo): (String, String) =
+        c.bd.query_row(
             "SELECT usuario,grupo FROM personas WHERE id=?",
             [c.persona.id],
             |r| Ok((r.get(0)?, r.get(1)?)),
@@ -273,9 +272,7 @@ fn nuevo(c: &mut Contexto<'_>) -> Res<Cambio> {
     // El origen y lo convertido están a la vez.
     let hace_falta = tam.saturating_mul(2).saturating_add(RESERVA);
     let pozo = c.motor.espacio()?.1.max(0) as u64;
-    if libre(&raiz)?.saturating_sub(apalabrado) < hace_falta
-        || pozo < tam.saturating_add(RESERVA)
-    {
+    if libre(&raiz)?.saturating_sub(apalabrado) < hace_falta || pozo < tam.saturating_add(RESERVA) {
         return Err(Fallo::Aviso(
             StatusCode::INSUFFICIENT_STORAGE,
             GRANDE.into(),
@@ -376,11 +373,7 @@ fn reservar(c: &mut Contexto<'_>, largo: Option<u64>) -> Res<Trozo> {
     })
 }
 
-pub(super) async fn recibir(
-    p: Arc<PortalSolo>,
-    r: Peticion,
-    q: Quien,
-) -> Result<Respuesta, Error> {
+pub(super) async fn recibir(p: Arc<PortalSolo>, r: Peticion, q: Quien) -> Result<Respuesta, Error> {
     let largo = r
         .headers()
         .get(header::CONTENT_LENGTH)
@@ -507,9 +500,8 @@ fn pedir(c: &mut Contexto<'_>, real: Option<&central::Real>) -> Res<(Cambio, Pla
     if !cambio.respuesta.status().is_success() {
         return Err(Fallo::Hecho(cambio));
     }
-    let uuid: String = c
-        .bd
-        .query_row("SELECT uuid FROM escritorios WHERE id=?", [&id], |r| {
+    let uuid: String =
+        c.bd.query_row("SELECT uuid FROM escritorios WHERE id=?", [&id], |r| {
             r.get(0)
         })
         .map_err(Error::from)?;
@@ -538,11 +530,7 @@ fn pedir(c: &mut Contexto<'_>, real: Option<&central::Real>) -> Res<(Cambio, Pla
     Ok((cambio, plan))
 }
 
-pub(super) async fn crear(
-    p: Arc<PortalSolo>,
-    q: Quien,
-    datos: Option<Value>,
-) -> Respuesta {
+pub(super) async fn crear(p: Arc<PortalSolo>, q: Quien, datos: Option<Value>) -> Respuesta {
     let hecho = tokio::task::spawn_blocking(move || {
         let mut plan = None;
         let real = p.real().ok();
