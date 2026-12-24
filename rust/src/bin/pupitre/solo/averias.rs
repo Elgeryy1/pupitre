@@ -208,8 +208,18 @@ mod pruebas {
     #[test]
     fn con_topes_y_caducidad() -> Result<(), Error> {
         let mut bd = Connection::open_in_memory()?;
-        bd.execute_batch("CREATE TABLE personas(id INTEGER PRIMARY KEY, usuario TEXT, categoria TEXT);CREATE TABLE escritorios(id TEXT, red TEXT, dueno INTEGER, estado TEXT);CREATE TABLE tarjetas(escritorio TEXT, red TEXT);CREATE TABLE redes(id TEXT);CREATE TABLE grupos(categoria TEXT, nombre TEXT);CREATE TABLE categorias(id TEXT);CREATE TABLE horarios(id INTEGER);CREATE TABLE reservas(id INTEGER);CREATE TABLE puntos(id TEXT)")?;
-        bd.execute_batch(include_str!("../escritura/propias.sql"))?;
+        bd.execute_batch("CREATE TABLE personas(id INTEGER PRIMARY KEY, usuario TEXT)")?;
+        // Solo su tabla: el resto de propias.sql pone disparadores sobre tablas que aquí no hay.
+        let propias = include_str!("../escritura/propias.sql");
+        let desde = propias
+            .find("CREATE TABLE IF NOT EXISTS averias(")
+            .ok_or("Falta la tabla de averías.")?;
+        bd.execute_batch(
+            propias[desde..]
+                .split_inclusive(';')
+                .next()
+                .unwrap_or_default(),
+        )?;
         let t = bd.transaction()?;
         let filas = |q: &str| t.query_row(q, [], |r| r.get::<_, i64>(0));
         let pon = |persona, camino: &str, ahora| {
@@ -232,7 +242,7 @@ mod pruebas {
         }
         assert_eq!(filas("SELECT COUNT(*) FROM averias")?, POR_PERSONA);
         for p in 1..=40 {
-            t.execute("INSERT INTO personas(id,usuario) VALUES(?,'x')", [p])?;
+            t.execute("INSERT INTO personas VALUES(?,'x')", [p])?;
             for i in 0..25 {
                 pon(Some(p), &format!("/{i}"), 2000. + f64::from(i))?;
             }

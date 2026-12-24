@@ -13,7 +13,7 @@ const GRACIA: f64 = 90.;
 pub(super) const DESPLIEGUE: &str = "despliegue:/";
 
 /// Los grupos de quien lo tiene y, si es de un despliegue, el suyo.
-fn etiquetas(bd: &Connection, id: &str, dueno: i64) -> Result<BTreeSet<String>, Error> {
+fn etiquetas(bd: &Connection, id: &str, dueno: i64) -> rusqlite::Result<BTreeSet<String>> {
     let mut g = grupos_de(bd, dueno)?;
     let suyo: Option<String> = bd
         .query_row("SELECT despliegue FROM escritorios WHERE id=?", [id], |f| {
