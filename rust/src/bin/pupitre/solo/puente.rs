@@ -6,7 +6,9 @@
 use super::*;
 use crate::motor::real::{Falta, Maquinas};
 use pupitre::tunel::{Paso, Problema};
-use std::{collections::HashMap, io, os::fd::OwnedFd, os::unix::net::UnixStream, path::PathBuf, sync::Arc};
+use std::{
+    collections::HashMap, io, os::fd::OwnedFd, os::unix::net::UnixStream, path::PathBuf, sync::Arc,
+};
 
 #[derive(Clone)]
 pub(super) enum Puente {

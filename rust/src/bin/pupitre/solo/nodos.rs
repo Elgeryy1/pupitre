@@ -114,11 +114,7 @@ impl Red {
         self.dentro().de.get(clave).copied()
     }
     pub(super) fn vista(&self, nodo: i64) -> Vista {
-        self.dentro()
-            .vistas
-            .get(&nodo)
-            .cloned()
-            .unwrap_or_default()
+        self.dentro().vistas.get(&nodo).cloned().unwrap_or_default()
     }
     fn apuntar(&self, nodo: i64, uuid: &str, volumen: &str) {
         let mut d = self.dentro();
@@ -135,7 +131,10 @@ impl Red {
                 .ok_or(SIN_CONEXION),
         )
     }
-    pub(super) fn pantalla(&self, uuid: &str) -> Option<std::io::Result<Result<OwnedFd, &'static str>>> {
+    pub(super) fn pantalla(
+        &self,
+        uuid: &str,
+    ) -> Option<std::io::Result<Result<OwnedFd, &'static str>>> {
         Some(match self.enlace(uuid)? {
             Ok(e) => e.tubo(&["pantalla", uuid]).map(Ok),
             Err(m) => Ok(Err(m)),
@@ -564,7 +563,12 @@ fn huella(linea: &str) -> String {
         .split_whitespace()
         .nth(2)
         .and_then(|b| Base64::decode_vec(b).ok())
-        .map(|b| format!("SHA256:{}", Base64Unpadded::encode_string(&Sha256::digest(b))))
+        .map(|b| {
+            format!(
+                "SHA256:{}",
+                Base64Unpadded::encode_string(&Sha256::digest(b))
+            )
+        })
         .unwrap_or_default()
 }
 fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
@@ -615,8 +619,7 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             "ram_asignada":asignada.get(&id),"disco_total":v.disco_total,"disco_libre":v.disco_libre,"cpus":v.cpus,
             "escritorios":f.get::<_,i64>(6)?,"encendidos":v.vivos.len(),"copias":copias}));
     }
-    let clave =
-        std::fs::read_to_string(red.carpeta.join("clave.pub")).unwrap_or_default();
+    let clave = std::fs::read_to_string(red.carpeta.join("clave.pub")).unwrap_or_default();
     Ok(Cambio::json(
         StatusCode::OK,
         json!({"nodos":nodos,"clave":clave.trim(),"principal":{"ram":encendido::memoria()?,"ram_asignada":asignada.get(&0)}}),

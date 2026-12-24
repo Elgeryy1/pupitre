@@ -57,8 +57,8 @@ pub(super) fn retomar(bd: &mut Escritor, motor: &mut Central, ahora: f64) -> Res
             "SELECT id FROM escritorios WHERE estado='borrando' AND {} ORDER BY id",
             nodos::AQUI
         ))?
-            .query_map([], |r| r.get(0))?
-            .collect::<rusqlite::Result<Vec<String>>>()?;
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
     let tarda = motor.tarda(); // los elimina una faena
     for id in pendientes.into_iter().filter(|_| !tarda) {
         // La réplica solo se publica si también se confirma SQLite.

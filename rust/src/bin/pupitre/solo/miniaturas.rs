@@ -410,6 +410,7 @@ mod pruebas {
         std::fs::write(&ruta, b"P6 1 1 255\nabc")?;
         let estado = || tres(json!({"foto":ruta.to_str()}));
         let (f, m) = de_mentira(estado(), json!({}))?;
+        let m = puente::Puente::Real(m);
         let c = Camara::default();
         let hilo = tokio::runtime::Builder::new_current_thread()
             .enable_all()

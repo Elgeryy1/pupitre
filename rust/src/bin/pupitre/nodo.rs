@@ -193,7 +193,9 @@ impl<R: Read> Read for Comprobado<'_, R> {
             }
             return Ok(0);
         }
-        let tope = b.len().min(usize::try_from(self.quedan).unwrap_or(usize::MAX));
+        let tope = b
+            .len()
+            .min(usize::try_from(self.quedan).unwrap_or(usize::MAX));
         let n = self.de.read(&mut b[..tope])?;
         if n == 0 && tope > 0 {
             return Err(io::ErrorKind::UnexpectedEof.into());
@@ -292,8 +294,10 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
                 })
                 .collect();
             let ((total, libre), (ram, disponible)) = (m.espacio()?, m.memoria()?);
-            salida(json!({"identidad":id,"vivos":m.vivos()?,"discos":discos,"disco_total":total,"disco_libre":libre,
-                "ram_total":ram,"ram_libre":disponible,"cpus":std::thread::available_parallelism().map_or(1, usize::from)}))
+            salida(
+                json!({"identidad":id,"vivos":m.vivos()?,"discos":discos,"disco_total":total,"disco_libre":libre,
+                "ram_total":ram,"ram_libre":disponible,"cpus":std::thread::available_parallelism().map_or(1, usize::from)}),
+            )
         }
         ["preparar"] => {
             // Red, almacén y filtros de libvirt, como al arrancar un portal.
@@ -327,10 +331,7 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
         }
         ["encender", uuid, volumen] => {
             let mut xml = String::new();
-            io::stdin()
-                .lock()
-                .take(1 << 20)
-                .read_to_string(&mut xml)?;
+            io::stdin().lock().take(1 << 20).read_to_string(&mut xml)?;
             if !m.vivos()?.contains(*uuid) {
                 if !m.discos()?.contains_key(*volumen) {
                     return Err("Falta el disco del escritorio.".into());

@@ -150,8 +150,12 @@ impl Enlace {
         }
         let mut opcion = std::ffi::OsString::from("UserKnownHostsFile=");
         opcion.push(&conocidas);
-        c.arg("-o").arg(opcion).arg("-i").arg(self.carpeta.join("clave"));
-        c.args(["-T", "-p", &puerto.to_string(), "--", quien]).args(args);
+        c.arg("-o")
+            .arg(opcion)
+            .arg("-i")
+            .arg(self.carpeta.join("clave"));
+        c.args(["-T", "-p", &puerto.to_string(), "--", quien])
+            .args(args);
         Ok(c)
     }
 
@@ -258,7 +262,9 @@ fn esperar(
         if desde.elapsed() > plazo {
             let _ = hijo.kill();
             let _ = hijo.wait();
-            return Err(Falla::Sin("El servidor tarda demasiado en contestar.".into()));
+            return Err(Falla::Sin(
+                "El servidor tarda demasiado en contestar.".into(),
+            ));
         }
         thread::sleep(pausa);
         pausa = (pausa * 2).min(Duration::from_millis(50));

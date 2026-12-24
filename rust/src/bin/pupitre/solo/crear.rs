@@ -417,8 +417,8 @@ pub(super) fn retomar(bd: &mut Escritor, m: &mut Central) -> Result<(), Error> {
             "SELECT id FROM escritorios WHERE estado='creando' AND {}",
             nodos::AQUI
         ))?
-            .query_map([], |r| r.get(0))?
-            .collect::<rusqlite::Result<Vec<String>>>()?;
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
     for id in ids {
         let mut copia = m.clone();
         let res = bd.a_la_vez(|t| terminar(t, &mut copia, &id));

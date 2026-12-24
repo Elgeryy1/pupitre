@@ -1,11 +1,9 @@
 //! Un hilo por nodo: mira cómo está y hace que sus máquinas coincidan con la base. Un nodo lento solo se frena a sí mismo, y nunca
 //! habla con él con el estado del portal cogido.
 use super::{
-    super::{
-        horarios::Reloj,
-        *,
-    },
-    Copia, Enlace, Red, SIN_CONEXION, Vista, enlace::Falla,
+    super::{horarios::Reloj, *},
+    Copia, Enlace, Red, SIN_CONEXION, Vista,
+    enlace::Falla,
 };
 use pupitre::horarios::Orden;
 use rusqlite::OptionalExtension;
@@ -29,11 +27,7 @@ impl PortalSolo {
     /// Arranca un hilo por cada nodo dado de alta, y uno nuevo cuando se da de alta otro.
     pub fn vigilar_nodos(self: &Arc<Self>) {
         let portal = Arc::downgrade(self);
-        let Some(red) = self
-            .estado()
-            .ok()
-            .and_then(|e| e.motor.red().cloned())
-        else {
+        let Some(red) = self.estado().ok().and_then(|e| e.motor.red().cloned()) else {
             return;
         };
         thread::spawn(move || {
@@ -106,7 +100,13 @@ fn vuelta(
             .query_row(
                 "SELECT direccion,identidad,clave FROM nodos WHERE id=?",
                 [id],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)),
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                },
             )
             .optional()?
     };
@@ -121,7 +121,10 @@ fn vuelta(
     };
     let antes = red.vista(id);
     let vista = mirar(&enlace, &identidad, &antes);
-    let (conectado, cambia) = (vista.conectado, !antes.mirado || vista.conectado != antes.conectado);
+    let (conectado, cambia) = (
+        vista.conectado,
+        !antes.mirado || vista.conectado != antes.conectado,
+    );
     red.dentro().vistas.insert(id, vista);
     if cambia {
         avisar(p, id, conectado)?;
@@ -132,7 +135,10 @@ fn vuelta(
     for f in fichas(p, id)? {
         if let Err(e) = cumplir(p, portal, red, &enlace, &f, m) {
             // Sin conexión, el resto tampoco va a salir en esta vuelta.
-            if matches!(e.downcast_ref::<Falla>(), Some(Falla::Sin(_) | Falla::Identidad)) {
+            if matches!(
+                e.downcast_ref::<Falla>(),
+                Some(Falla::Sin(_) | Falla::Identidad)
+            ) {
                 break;
             }
             eprintln!("Un escritorio de un nodo no se ha podido atender: {e}");
@@ -333,7 +339,10 @@ fn cumplir(
         ("arrancando", true) => {
             m.enviados.remove(&f.uuid);
             cambiar(p, f, |bd| {
-                bd.execute("UPDATE escritorios SET estado='listo',aviso='' WHERE id=?", [&f.id])?;
+                bd.execute(
+                    "UPDATE escritorios SET estado='listo',aviso='' WHERE id=?",
+                    [&f.id],
+                )?;
                 Ok(())
             })?;
         }
@@ -360,7 +369,11 @@ fn cumplir(
         }
         ("apagando", true) => {
             let ahora = Instant::now();
-            let (desde, pedido) = m.apagando.get(&f.uuid).copied().unwrap_or((ahora, ahora - APAGAR_CADA));
+            let (desde, pedido) = m
+                .apagando
+                .get(&f.uuid)
+                .copied()
+                .unwrap_or((ahora, ahora - APAGAR_CADA));
             let tope = if f.windows { 2 * HARTO } else { HARTO };
             if forzar || desde.elapsed() > tope {
                 orden(enlace, &["forzar", &f.uuid], None)?;
@@ -408,7 +421,12 @@ fn encender(
             |r| r.get(0),
         )?;
         // La capa que tiene debajo, según el nodo: si la plantilla ha cambiado, no es la de ahora.
-        let debajo = red.vista(enlace.id).discos.get(&f.volumen).cloned().flatten();
+        let debajo = red
+            .vista(enlace.id)
+            .discos
+            .get(&f.volumen)
+            .cloned()
+            .flatten();
         let base = Some(debajo.unwrap_or(base));
         let real = crate::xml::ficha::Real {
             carpeta: crate::nodo::CARPETA.into(),
@@ -420,7 +438,11 @@ fn encender(
         bd.a_la_vez(|bd| crate::xml::ficha::definir(bd, &f.id, &prefijo, Some(&real)))
     };
     let dicho = match xml {
-        Ok(x) => orden(enlace, &["encender", &f.uuid, &f.volumen], Some(x.into_bytes())),
+        Ok(x) => orden(
+            enlace,
+            &["encender", &f.uuid, &f.volumen],
+            Some(x.into_bytes()),
+        ),
         Err(e) => Err(Falla::No(e.to_string()).into()),
     };
     match dicho {
@@ -431,7 +453,12 @@ fn encender(
         Err(e) if matches!(e.downcast_ref::<Falla>(), Some(Falla::No(_))) => {
             eprintln!("Un nodo no ha podido iniciar un escritorio: {e}");
             cambiar(p, f, |bd| {
-                parado(bd, &f.id, "error", "No se ha podido iniciar en su servidor.")
+                parado(
+                    bd,
+                    &f.id,
+                    "error",
+                    "No se ha podido iniciar en su servidor.",
+                )
             })?;
             Ok(())
         }
@@ -460,9 +487,13 @@ fn crear(
     if !vista.discos.contains_key(&f.volumen) {
         if !marcada || !vista.discos.contains_key(&base) {
             copiar(p, portal, red, enlace, &base)?;
-            let hecho = red.dentro().copias.get(&(enlace.id, base.clone())).map(|c| {
-                c.llevo.load(Ordering::SeqCst) * 100 / c.total.load(Ordering::SeqCst).max(1)
-            });
+            let hecho = red
+                .dentro()
+                .copias
+                .get(&(enlace.id, base.clone()))
+                .map(|c| {
+                    c.llevo.load(Ordering::SeqCst) * 100 / c.total.load(Ordering::SeqCst).max(1)
+                });
             if let Some(n) = hecho {
                 let aviso = format!("Copiando la plantilla a su servidor: {} %.", n.min(100));
                 cambiar(p, f, |bd| {
@@ -475,7 +506,12 @@ fn crear(
         if let Err(e) = orden(enlace, &["crear", &base, &f.volumen], None) {
             if matches!(e.downcast_ref::<Falla>(), Some(Falla::No(_))) {
                 cambiar(p, f, |bd| {
-                    parado(bd, &f.id, "error", "Su servidor no ha podido crear el disco.")
+                    parado(
+                        bd,
+                        &f.id,
+                        "error",
+                        "Su servidor no ha podido crear el disco.",
+                    )
                 })?;
             }
             return Err(e);
@@ -494,7 +530,10 @@ fn crear(
         let mut copia = motor.clone();
         let ahora = segundos()?;
         bd.a_la_vez(|bd| {
-            bd.execute("UPDATE nodo_escritorios SET encender=0 WHERE escritorio=?", [&f.id])?;
+            bd.execute(
+                "UPDATE nodo_escritorios SET encender=0 WHERE escritorio=?",
+                [&f.id],
+            )?;
             let mut reloj = Reloj {
                 bd,
                 motor: &mut copia,
@@ -520,7 +559,9 @@ struct Sellado {
 impl Read for Sellado {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
         if self.quedan > 0 {
-            let tope = b.len().min(usize::try_from(self.quedan).unwrap_or(usize::MAX));
+            let tope = b
+                .len()
+                .min(usize::try_from(self.quedan).unwrap_or(usize::MAX));
             let n = self.de.read(&mut b[..tope])?;
             if n == 0 && tope > 0 {
                 return Err(io::ErrorKind::UnexpectedEof.into());
@@ -636,7 +677,12 @@ fn apuntar(portal: &Weak<PortalSolo>, nodo: i64, discos: &[String]) -> Result<()
 /// Borra en el nodo lo apuntado, y apunta las plantillas que ya no usa nadie.
 fn limpiar(p: &PortalSolo, red: &Arc<Red>, enlace: &Enlace) -> Result<(), Error> {
     let vista = red.vista(enlace.id);
-    let en_uso: BTreeSet<&str> = vista.discos.values().flatten().map(String::as_str).collect();
+    let en_uso: BTreeSet<&str> = vista
+        .discos
+        .values()
+        .flatten()
+        .map(String::as_str)
+        .collect();
     let borrar: Vec<String> = {
         let mut e = p.estado()?;
         e.bd.a_la_vez(|bd| {
@@ -664,7 +710,10 @@ fn limpiar(p: &PortalSolo, red: &Arc<Red>, enlace: &Enlace) -> Result<(), Error>
             Ok(()) => {
                 let mut e = p.estado()?;
                 e.bd.a_la_vez(|bd| {
-                    bd.execute("DELETE FROM nodo_borrar WHERE nodo=? AND volumen=?", params![enlace.id, v])?;
+                    bd.execute(
+                        "DELETE FROM nodo_borrar WHERE nodo=? AND volumen=?",
+                        params![enlace.id, v],
+                    )?;
                     Ok(())
                 })?;
             }
