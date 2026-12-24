@@ -29,6 +29,7 @@ def preparar(a):
     a.crear_persona("lejos", "Otro Grupo", "B", "alumno", cifrada="externa$$")          # 5
     a.crear_persona("fuera", "Otra Categoría", "A", "alumno", categoria="otra", cifrada="externa$$")  # 6
     ahora = time.time()
+    a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado) VALUES('p','Base','vdi-p','lista',1)")
 
     def escritorio(i, dueno, creado, disco, servidor=0, estado="apagado"):
         a.hacer("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado,disco_gb,servidor) "
