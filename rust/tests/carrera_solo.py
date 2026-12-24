@@ -1,5 +1,4 @@
-"""Carrera en directo, que Python no tiene: quién la ve, que no lleve nada de nadie, los grupos pequeños y los criterios ocultos.
-Solo lee, así que se cambia la base por debajo con el portal en marcha."""
+"""Carrera en directo, que Python no tiene: quién la ve, que no lleve nada de nadie, los grupos pequeños y los criterios ocultos."""
 import asyncio
 from contextlib import closing
 import json
@@ -27,11 +26,23 @@ async def principal(cliente):
 
     async with portales(antes) as (a, _, datos, sesiones):
         sesiones.update(extra)
-        async with rust(datos) as base:
-            def cambia(sql, *args):
-                with closing(sqlite3.connect(datos / "portal.db")) as db, db:
-                    return db.execute(sql, args).fetchall()
+        proceso, base = None, None
 
+        async def arranca():
+            nonlocal proceso, base
+            proceso = rust(datos)
+            base = await proceso.__aenter__()
+
+        async def cambia(*ordenes):
+            """El portal se queda con la base: para tocarla por debajo se para y se vuelve a arrancar."""
+            await proceso.__aexit__(None, None, None)
+            with closing(sqlite3.connect(datos / "portal.db")) as db, db:
+                res = [db.execute(sql, args).fetchall() for sql, *args in ordenes]
+            await arranca()
+            return res[-1]
+
+        await arranca()
+        try:
             async def pide(rol, ruta, llave=None):
                 h = {"Authorization": "Bearer " + llave} if llave else {"Cookie": "vdi_sesion=" + sesiones[rol]} if rol else {}
                 async with cliente.get(base + "/api/" + ruta, headers=h) as r:
@@ -57,43 +68,46 @@ async def principal(cliente):
             assert (await pide(None, "repartos/rdoc/carrera", "pup_prueba_docente_lectura"))[0] == 403
 
             # Grupo pequeño: ni cifras, ni cuántos son, ni de cuándo
-            cambia("DELETE FROM practica_alumnos WHERE reparto='rnada'")
+            await cambia(("DELETE FROM practica_alumnos WHERE reparto='rnada'",))
             x = await carrera("rnada")
             total = len((await pide("docente", "repartos/rnada"))[1]["personas"])
             assert total < 6 and x["personas"] is x["desde"] is x["hasta"] is None, (total, x)
             assert x["criterios"] == [{"texto": "Criterio 1"}, {"texto": "Criterio 2"}, {}], x
 
             # Una clase de doce
-            cambia("DELETE FROM practica_alumnos WHERE reparto='rdoc'")
+            await cambia(("DELETE FROM practica_alumnos WHERE reparto='rdoc'",))
             quedan = 12 - len((await pide("docente", "repartos/rdoc"))[1]["personas"])
             assert 0 < quedan <= len(NOMBRES), quedan
+            altas = []
             for n in NOMBRES[:quedan]:
                 i = 100 + NOMBRES.index(n)
-                cambia("INSERT INTO personas(id,usuario,nombre,grupo,rol,clave,creado) VALUES(?,?,?,'A','alumno','externa$$',1)", i, n.lower() + "-u", n)
-                cambia("INSERT INTO practica_alumnos(reparto,persona,nombre,usuario,grupo) VALUES('rdoc',?,?,?,'A')", i, n, n.lower() + "-u")
+                altas.append(("INSERT INTO personas(id,usuario,nombre,grupo,rol,clave,creado) VALUES(?,?,?,'A','alumno','externa$$',1)", i, n.lower() + "-u", n))
+                altas.append(("INSERT INTO practica_alumnos(reparto,persona,nombre,usuario,grupo) VALUES('rdoc',?,?,?,'A')", i, n, n.lower() + "-u"))
+            await cambia(*altas)
             gente = (await pide("docente", "repartos/rdoc"))[1]["personas"]
             assert len(gente) == 12, gente
-            for q in gente:
-                cambia("INSERT OR IGNORE INTO practica_alumnos(reparto,persona,nombre,usuario,grupo) VALUES('rdoc',?,?,?,?)", q["persona"], q["nombre"], q["usuario"], q["grupo"])
+            await cambia(*(("INSERT OR IGNORE INTO practica_alumnos(reparto,persona,nombre,usuario,grupo) VALUES('rdoc',?,?,?,?)", q["persona"], q["nombre"], q["usuario"], q["grupo"]) for q in gente))
             ids = [q["persona"] for q in gente]
 
             x = await carrera()
             assert x["personas"] == 12 and x["desde"] is x["hasta"] is None and [set(c) - {"texto"} for c in x["criterios"]] == [set()] * 3, x
 
-            def corregidos(*cuantos):
+            async def corregidos(*cuantos):
                 """Que cada criterio lo lleven las primeras «n» personas."""
+                ordenes = []
                 for k, i in enumerate(ids):
                     res = [{"id": f"crit{c + 1:04}", "pasa": k < n, "salida": "SALIDA"} for c, n in enumerate(cuantos)]
-                    cambia("UPDATE practica_alumnos SET cuando=?, resultados=?, propia=NULL WHERE reparto='rdoc' AND persona=?", 6000.5 + k * 60, json.dumps(res), i)
+                    ordenes.append(("UPDATE practica_alumnos SET cuando=?, resultados=?, propia=NULL WHERE reparto='rdoc' AND persona=?", 6000.5 + k * 60, json.dumps(res), i))
+                await cambia(*ordenes)
 
             async def cifras():
                 return [{k: v for k, v in c.items() if k != "texto"} for c in (await carrera())["criterios"]]
 
             # Ni «falta 1» ni «solo 1»: a menos de tres de ninguno o de todos no se dice cuántos
             for n, dice in ((0, {"menos_de": 3}), (1, {"menos_de": 3}), (2, {"menos_de": 3}), (3, {"hechos": 3}), (9, {"hechos": 9}), (10, {"al_menos": 10}), (11, {"al_menos": 10}), (12, {"al_menos": 10})):
-                corregidos(n, n, n)
+                await corregidos(n, n, n)
                 assert await cifras() == [dice] * 3, (n, await cifras())
-            corregidos(5, 12, 1)
+            await corregidos(5, 12, 1)
             x = await carrera()
             assert (x["desde"], x["hasta"]) == (6000, 6660), x          # al minuto
 
@@ -109,21 +123,22 @@ async def principal(cliente):
             assert all("texto" not in c for c in (await carrera("rciego"))["criterios"])
 
             # Lo último que se sabe: lo que comprueba cada cual, si es posterior, y sin que un «no se sabe» borre nada
-            corregidos(3, 3, 3)
+            await corregidos(3, 3, 3)
             def propia(i, cuando, pasa):
-                cambia("UPDATE practica_alumnos SET propia=? WHERE reparto='rdoc' AND persona=?", json.dumps({"cuando": cuando, "pasa": pasa}), i)
-            for i in ids[3:6]:
-                propia(i, 99999.0, {"crit0001": True})
-            for i in ids[:3]:
-                propia(i, 1.0, {"crit0002": False})          # anterior a la corrección: no cuenta
-                propia(i, 99999.0, {"crit0001": None})
-            propia(ids[0], 99999.0, {"crit0002": False})
+                return ("UPDATE practica_alumnos SET propia=? WHERE reparto='rdoc' AND persona=?", json.dumps({"cuando": cuando, "pasa": pasa}), i)
+            await cambia(*(propia(i, 99999.0, {"crit0001": True}) for i in ids[3:6]),
+                         # La de antes de la corrección no cuenta, y la de quien no se sabe no borra nada
+                         *(propia(i, 1.0, {"crit0002": False}) for i in ids[1:3]),
+                         propia(ids[1], 99999.0, {"crit0001": None}),
+                         propia(ids[0], 99999.0, {"crit0002": False, "crit0001": None}))
             assert await cifras() == [{"hechos": 6}, {"menos_de": 3}, {"hechos": 3}], await cifras()
 
             # Abrirla no cambia nada
-            foto = cambia("SELECT * FROM practica_alumnos ORDER BY reparto,persona")
+            foto = await cambia(("SELECT * FROM practica_alumnos ORDER BY reparto,persona",))
             await carrera()
-            assert cambia("SELECT * FROM practica_alumnos ORDER BY reparto,persona") == foto
+            assert await cambia(("SELECT * FROM practica_alumnos ORDER BY reparto,persona",)) == foto
+        finally:
+            await proceso.__aexit__(None, None, None)
 
 
 async def main():
