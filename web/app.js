@@ -1,6 +1,7 @@
 import { icono, portada } from "./dibujos.js";
 import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, errores, fijar, formulario, ganchos, gb, guarda, h, iniciales, intentar, junta, llano, logo, menuDe, nombreGrupo, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, salir, sesion, verErrores, yo } from "./nucleo.js";
 import "./partes/indice.js";
+import { ayudaAlPie, barra, conVistas, migas } from "./partes/menu.js";
 import { avisoApagado, nuevoEscritorio, puedeCrear } from "./partes/equipos.js";
 let huella = "", reloj = 0, enMenu = "";
 let vista = localStorage.getItem("vista") === "tabla" ? "tabla" : "tarjetas", texto = "", orden = ["", 1];
@@ -44,6 +45,7 @@ async function iniciar() {
     return puerta("Elige tu contraseña", `Hola, ${yo.nombre}. ${yo.motivo || "La que te han dado es temporal."}`, formulario(camposClave(yo.motivo ? "Contraseña actual" : "Contraseña temporal"), "Guardar y continuar", cambiarClave));
   }
   const ir = /^#ir\/consola\/([\w-]{1,40})$/.exec(location.hash); if (ir) return location.replace("/consola?id=" + ir[1]);
+  if (!location.hash && yo.rol === "admin") history.replaceState(null, "", "#portada");     // quien administra empieza por «Inicio»
   await refrescar();
 }
 const camposClave = (t) => [["actual", t, { type: "password", autocomplete: "current-password" }], ["nueva", "Contraseña nueva", nuevaClave()], ["otra", "Repite la contraseña nueva", { type: "password", autocomplete: "new-password" }]];
@@ -162,6 +164,7 @@ const SECCIONES = ["", "Docencia", "Gestión", "Cuenta"];
 const vistas = () => ganchos.vistas.filter((v) => alMenos(v.rol) && (!v.si || v.si())).sort((a, b) => SECCIONES.indexOf(a.seccion) - SECCIONES.indexOf(b.seccion) || a.orden - b.orden);
 const vistaActual = () => { const l = vistas(); return l.find((v) => v.id === location.hash.slice(1).split("/")[0]) || l[0]; };
 const rutaActual = () => vistaActual().id;
+conVistas(vistas);
 function miCuenta() {
   const d = dialogo("Mi cuenta", h("p", {}, h("strong", {}, yo.nombre), ` (${yo.usuario}) · ${ROL[yo.rol]}${yo.grupo ? " · " + yo.grupo : ""}`),
     h("button", { class: "suave", onclick: () => { d.close(); pedir("Cambiar contraseña", null, camposClave("Contraseña actual"), "Cambiar", cambiarClave); } }, "Cambiar contraseña"), errores.length > 0 && h("button", { class: "suave", onclick: () => { d.close(); verErrores(); } }, `Últimos errores (${errores.length})`), junta("cuenta"),
@@ -175,17 +178,17 @@ function repintar(forzar) {
   const abiertos = [...app.querySelectorAll("details[open]")].map((d) => d.dataset.k), activo = document.activeElement?.closest?.("[data-k]"), foco = activo?.dataset.k, cursor = activo?.selectionStart, r = datos.recursos;
   document.title = v.titulo + " · Pupitre";
   const lado = h("div", { class: "lado" }, h("div", { class: "entre" }, logo(), h("button", { class: "limpio", "aria-label": "Plegar el menú", title: "Plegar el menú", "data-k": "pliega", onclick: () => { const c = app.querySelector(".marco").classList.toggle("corto"); localStorage.setItem("corto", c ? "1" : ""); } }, icono("pliega"))),
-    h("nav", { "aria-label": "Secciones" }, SECCIONES.map((s) => { const l = vistas().filter((x) => x.seccion === s); return l.length > 0 && [s && h("div", { class: "seccion" }, s), l.map((x) => h("a", { href: "#" + x.id, title: x.titulo, "aria-current": x.id === ruta ? "page" : null }, icono(x.icono), h("span", {}, x.titulo)))]; })),
-    h("div", { class: "pie-lado" }, r && h("div", { class: "medida" }, h("div", {}, h("span", {}, "Memoria"), h("span", {}, `${gb(r.ram_uso)} de ${gb(r.ram_max)}`)), h("progress", { max: r.ram_max, value: r.ram_uso, "aria-label": "Memoria en uso" })),
+    h("nav", { "aria-label": "Secciones", class: alMenos("docente") ? "puertas-menu" : null }, barra(vistas(), ruta, SECCIONES)),
+    h("div", { class: "pie-lado" }, ayudaAlPie(ruta), r && h("div", { class: "medida" }, h("div", {}, h("span", {}, "Memoria"), h("span", {}, `${gb(r.ram_uso)} de ${gb(r.ram_max)}`)), h("progress", { max: r.ram_max, value: r.ram_uso, "aria-label": "Memoria en uso" })),
       h("div", { class: "yo" }, h("button", { class: "limpio cuenta-yo", title: "Mi cuenta", onclick: miCuenta }, h("span", { class: "avatar" }, iniciales(yo.nombre)), h("span", {}, h("strong", {}, yo.nombre), h("small", {}, yo.rol === "alumno" && yo.grupo || ROL[yo.rol]))),
         h("button", { class: "limpio", "aria-label": "Cambiar entre claro y oscuro", title: "Claro u oscuro", "data-k": "tema", onclick: () => ponerTema(document.documentElement.dataset.tema === "oscuro" ? "claro" : "oscuro") }, icono("luna")),
         h("button", { class: "limpio", "aria-label": "Salir", title: "Salir", onclick: salir }, icono("salir")))));
-  const cuerpo = h("main", { class: "pag" }, junta("encima"), v.ver());
+  const cuerpo = h("main", { class: "pag" }, migas(vistas(), ruta), junta("encima"), v.ver());
   // El marco se conserva: si se cambiara, se saldría de la pantalla completa.
   const marco = app.querySelector(".marco"), menu = () => [...app.querySelectorAll(".lado, .lado nav")], donde = menu().map((x) => [x.scrollLeft, x.scrollTop]);
   if (marco) marco.replaceChildren(lado, cuerpo); else app.replaceChildren(h("div", { class: "marco" + (localStorage.getItem("corto") ? " corto" : "") }, lado, cuerpo));
   menu().forEach((x, n) => { if (donde[n]) [x.scrollLeft, x.scrollTop] = donde[n]; });
-  if (enMenu !== ruta || !marco) { enMenu = ruta; const a = app.querySelector("nav [aria-current]"), n = a?.parentElement; if (a) for (const x of [n, n.closest(".lado")]) { const c = x.getBoundingClientRect(), y = a.getBoundingClientRect(); if (y.left < c.left || y.right > c.right) x.scrollLeft += y.left - c.left - 40; if (y.top < c.top || y.bottom > c.bottom) x.scrollTop += y.top - c.top - 80; } }
+  if (enMenu !== ruta || !marco) { enMenu = ruta; const a = app.querySelector(".lado [aria-current]"), n = a?.parentElement; if (a) for (const x of [n, n.closest(".lado")]) { const c = x.getBoundingClientRect(), y = a.getBoundingClientRect(); if (y.left < c.left || y.right > c.right) x.scrollLeft += y.left - c.left - 40; if (y.top < c.top || y.bottom > c.bottom) x.scrollTop += y.top - c.top - 80; } }
   vigia.disconnect(); const mas = app.querySelector("[data-k=mas]"); if (mas) vigia.observe(mas);
   for (const k of abiertos) { const d = app.querySelector(`details[data-k="${k}"]`); if (d) d.open = true; }
   if (foco) { const d = app.querySelector(`[data-k="${foco}"]`), x = d?.querySelector("summary") || d; x?.focus({ preventScroll: true }); if (cursor != null && x?.setSelectionRange) x.setSelectionRange(cursor, cursor); }

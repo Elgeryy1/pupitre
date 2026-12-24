@@ -1,7 +1,7 @@
 titulo: Mi primera clase en 5 minutos
 para: docente
 orden: 1
-pantallas: inicio
+pantallas: inicio portada clases
 palabras: empezar; primera clase; clase nueva; crear clase; alumnos; dar de alta; como empiezo; preparar; grupo nuevo; repartir ordenadores; no se por donde empezar; cuentas
 consigue: Que cada persona de tu grupo tenga su ordenador y pueda abrirlo desde el navegador.
 

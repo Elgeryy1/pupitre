@@ -122,7 +122,7 @@ with sync_playwright() as pw:
         a = persona(); a.goto(URL)
         a.get_by_label("Código de instalación").fill((DATOS / "codigo-instalacion").read_text().strip()); a.get_by_label("Tu nombre").fill("Marta Jefa"); a.get_by_label("Usuario").fill("admin")
         a.get_by_label("Contraseña", exact=True).fill(CLAVE); a.get_by_label("Repite la contraseña").fill(CLAVE); a.get_by_role("button", name="Crear cuenta y entrar").click()
-        falta = a.locator(".pendientes"); expect(falta).to_be_visible(); expect(falta.locator(".hecha")).to_have_count(1); ok("administración ve lo que falta: solo la plantilla está hecha", True); foto(a, "01-admin-primera")
+        falta = a.locator(".pendientes"); expect(falta).to_be_visible(); expect(falta.locator(".hecha")).to_have_count(0); ok("administración empieza en «Inicio», con todo por hacer", True); foto(a, "01-admin-primera")
         PAGINAS.update({p["id"]: p for p in pide(a, "manual")[1]["paginas"]}); ok("hay páginas", len(PAGINAS) >= 16, len(PAGINAS))
         falta.locator("li", has_text="Cuentas del alumnado").get_by_role("link", name="Cómo se hace").click(); expect(a.get_by_role("heading", name="Dar de alta un curso entero")).to_be_focused(); foto(a, "02-pagina-admin")
 
@@ -139,12 +139,12 @@ with sync_playwright() as pw:
 
         va(a, "copias"); pulsa(a, "copias", "Ajustes"); ve(a, "copias", "Hacer copias automáticas", "Carpeta del servidor", "Copias que se conservan"); a.get_by_label("Hacer copias automáticas").check(); pulsa(a, "copias", "Guardar"); a.wait_for_timeout(800)
         pulsa(a, "copias", "Hacer una copia ahora"); ve(a, "copias", "Completa", s=400); pulsa(a, "copias", "Más opciones"); ve(a, "copias", "Comprobar que está bien", "Recuperar un escritorio", "Cómo rehacer el portal entero"); foto(a, "04-copias")
-        va(a); espera(lambda: a.wait_for_timeout(300) or falta.locator(".hecha").count() == 4, 15); ok("cuentas y copias se marcan solas; el correo no", falta.locator(".hecha").count() == 4 and falta.locator("li", has_text="Correo").get_by_role("link", name="Hacerlo").is_visible(), falta.locator(".hecha").count()); foto(a, "05-admin-casi")
+        va(a, "portada"); espera(lambda: a.wait_for_timeout(300) or falta.locator(".hecha").count() == 3, 15); ok("cuentas y copias se marcan solas; el correo no", falta.locator(".hecha").count() == 3 and falta.locator("li", has_text="Correo").get_by_role("link", name="Hacerlo").is_visible(), falta.locator(".hecha").count()); foto(a, "05-admin-casi")
 
         va(a, "acceso"); ve(a, "acceso", "Dirección y cifrado", "Correo", "Formas de entrar", "Añadir", "Mantenimiento", "Contraseña del portal", "Activa"); pulsa(a, "acceso", "Cambiar dirección"); ve(a, "acceso", "Guardar"); cierra(a)
         pulsa(a, "acceso", "Configurar"); q = a.get_by_role("dialog"); q.get_by_label("Servidor").fill("127.0.0.1"); q.get_by_label("Puerto").fill("9"); q.get_by_label("Conexión").select_option("no"); q.get_by_label("Remitente").fill("pupitre@centro.test"); pulsa(a, "acceso", "Guardar"); a.wait_for_timeout(800)
         pulsa(a, "acceso", "Probar"); q.get_by_label("Enviar una prueba a").fill("yo@centro.test"); pulsa(a, "acceso", "Enviar"); expect(q.get_by_role("alert")).to_be_visible(); cierra(a)
-        va(a); expect(falta.get_by_text("Está puesto. Envíate una prueba.")).to_be_visible(); ok("un correo que no llega sigue pendiente", True)
+        va(a, "portada"); expect(falta.get_by_text("Está puesto. Envíate una prueba.")).to_be_visible(); ok("un correo que no llega sigue pendiente", True)
         va(a, "visores"); ve(a, "visores", "Programa de escritorio (SPICE)", "Escritorio remoto (RDP)", "Enlaces directos"); va(a, "servidor"); foto(a, "05-servidor")
 
     with tramo("Docente: bienvenida y primera clase"):
@@ -201,7 +201,7 @@ with sync_playwright() as pw:
         va(d); pulsa(d, "plantilla", "Nuevo escritorio"); q.get_by_label("Nombre", exact=True).fill("Modelo"); foto(d, "30-nuevo"); pulsa(d, "plantilla", "Crear escritorio"); mio = espera(lambda: filas("SELECT * FROM escritorios WHERE nombre='Modelo'"), 20)[0]; ok("arranca el modelo", bool(espera(lambda: estado(mio["id"]) == "listo", 150)))
         d.wait_for_timeout(2500); tarjeta(d, "Modelo").locator("summary").first.click(); ve(d, "plantilla", "Más opciones"); pulsa(d, "plantilla", "Guardar como plantilla"); q.get_by_label("Nombre de la plantilla").fill("Clase de redes"); pulsa(d, "plantilla", "Guardar plantilla"); ok("la plantilla se guarda", bool(espera(lambda: filas("SELECT 1 FROM plantillas WHERE nombre='Clase de redes' AND estado='lista'"), 400)))
         va(d, "plantillas"); ve(d, "plantilla", "Compartir"); foto(d, "31-plantillas"); tarjeta(d, "Clase de redes").locator("summary").first.click(); ve(d, "plantilla", "Ocultar"); pulsa(d, "plantilla", "Cambiar el contenido"); ve(d, "plantilla", "Abrir en un escritorio"); cierra(d)
-        va(a); espera(lambda: a.wait_for_timeout(300) or falta.get_by_text("Hay 2.").count() > 0, 15); ok("la lista de administración cuenta la nueva", falta.get_by_text("Hay 2.").count() > 0)
+        va(a, "portada"); espera(lambda: a.wait_for_timeout(300) or falta.get_by_text("Preparar una plantilla").is_hidden(), 15); ok("con su plantilla hecha, ese paso ya no sale", falta.get_by_text("Preparar una plantilla").is_hidden())
 
     with tramo("Práctica que se corrige sola"):
         para_todo(); va(d, "practicas"); ve(d, "practica-corregida", "Nueva práctica"); pulsa(d, "practica-corregida", "Empezar con un ejemplo"); ve(d, "practica-corregida", "Título", "Enunciado", "Plantilla de los escritorios", "Añadir criterio"); q.get_by_label("Plantilla de los escritorios").select_option("debian13xfce"); pulsa(d, "practica-corregida", "Guardar"); ve(d, "practica-corregida", "Repartir", "Cómo se corrige")
@@ -259,7 +259,8 @@ with sync_playwright() as pw:
 
     with tramo("Todas las páginas y todos los «?», en claro, oscuro y móvil"):
         sin = []
-        for s in a.locator("nav a").evaluate_all("l => l.map(x => x.getAttribute('href').slice(1))"):
+        va(a, "administracion"); resto = a.locator(".puertas a").evaluate_all("l => l.map(x => x.getAttribute('href').slice(1))"); va(a, "clases"); resto += a.locator(".puertas a").evaluate_all("l => l.map(x => x.getAttribute('href').slice(1))")
+        for s in a.locator(".lado a").evaluate_all("l => l.map(x => x.getAttribute('href').slice(1))") + resto:
             va(a, s)
             if s == "ayuda": continue
             a.locator(".interroga").click(); a.wait_for_timeout(200)

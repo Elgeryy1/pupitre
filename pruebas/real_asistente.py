@@ -77,7 +77,7 @@ async def principal():
 
         async def docente(nombre, usuario):
             s, r = await pide(a, "personas", {"nombre": nombre, "usuario": usuario, "rol": "docente", "grupo": ""}); assert s < 300, r
-            p = await entra(usuario, r["clave"]); await p.get_by_role("link", name="API", exact=True).click(); await p.get_by_role("button", name="Nueva clave").click()
+            p = await entra(usuario, r["clave"]); await p.goto(URL + "/#api"); await p.get_by_role("button", name="Nueva clave").click()
             q = p.get_by_role("dialog"); await q.get_by_label("Para qué es").fill("Claude del portátil")
             if usuario == "marta": await foto(p, "01-nueva-clave")
             ok(f"«Asistente» es lo que se propone ({usuario})", await q.locator("select[name=permiso]").input_value() == "asistente")
@@ -197,12 +197,12 @@ systemctl daemon-reload && systemctl enable --now practica && sleep 1 && systemc
 
         # Lo que queda escrito
         q = filas("SELECT * FROM registro WHERE que LIKE 'Ejecuta en%' ORDER BY id"); ok("cada orden queda en Actividad con quién y con qué clave", len(q) >= 8 and all(x["quien"] == "marta" and x["llave"] == f"Claude del portátil (…{k[-4:]})" for x in q), q[:1])
-        await a.get_by_role("link", name="Actividad", exact=True).click(); await expect(a.locator(".con-llave").first).to_be_visible(); await foto(a, "10-actividad")
+        await a.goto(URL + "/#actividad"); await expect(a.locator(".con-llave").first).to_be_visible(); await foto(a, "10-actividad")
         diario = subprocess.run(["journalctl", "--user", "-u", f"vdi-{INST}", "--no-pager"], capture_output=True, text=True).stdout + "".join(todo) + json.dumps(filas("SELECT * FROM registro"))
         ok("las claves no están en registros, base de datos ni respuestas", not any(x in diario for x in (k, k_otro)) and not any(k.encode() in f.read_bytes() for f in DATOS.rglob("*") if f.is_file()))
 
         # Claro, oscuro y móvil
-        await d.get_by_role("link", name="API", exact=True).click()
+        await d.goto(URL + "/#api")
         await pide(d, "yo"); subprocess.run(["curl", "-s", "-o", "/dev/null", "-H", "@-", "-H", "Content-Type: application/json", "-d", json.dumps({"accion": "eliminar", "escritorios": [i]}), f"{URL}/api/asistente/peticiones"], input=f"Authorization: Bearer {k}", text=True)
         await expect(d.locator(".pide-ia")).to_be_visible(); await d.get_by_role("button", name="Cambiar entre claro y oscuro").click(); await foto(d, "11-api-oscuro", full_page=True)
         await d.set_viewport_size({"width": 390, "height": 844}); await foto(d, "12-api-movil", full_page=True); ok("en el móvil no se sale de ancho", await d.evaluate("document.documentElement.scrollWidth <= innerWidth"))

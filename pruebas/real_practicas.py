@@ -68,7 +68,7 @@ with sync_playwright() as pw:
     d = entra("marta", c["marta"]["clave"])
 
     # Crear la práctica del ejemplo
-    d.get_by_role("link", name="Prácticas", exact=True).click(); foto(d, "01-vacio"); d.get_by_role("button", name="Empezar con un ejemplo").click()
+    d.goto(URL + "/#practicas"); foto(d, "01-vacio"); d.get_by_role("button", name="Empezar con un ejemplo").click()
     q = d.get_by_role("dialog"); expect(q.locator(".criterio")).to_have_count(7); foto(d, "02-editor"); q.locator(".criterio").nth(6).scroll_into_view_if_needed(); foto(d, "03-editor-orden")
     q.get_by_role("button", name="Guardar").click(); expect(d.get_by_role("button", name="Repartir")).to_be_visible(); foto(d, "04-lista")
     pid = pide(d, "practicas")[1]["practicas"][0]["id"]

@@ -51,7 +51,7 @@ with sync_playwright() as pw:
     a.get_by_role("button", name="Crear cuenta y entrar").click()
     expect(a.get_by_role("alert")).to_contain_text("no coinciden"); ok("avisa si no coinciden", True)
     a.get_by_label("Repite la contraseña").fill(CLAVE); a.get_by_role("button", name="Crear cuenta y entrar").click()
-    expect(a.get_by_role("heading", name="Crea tu primer escritorio")).to_be_visible(); a.screenshot(path=FOTOS / "02-vacio.png"); ok("primer acceso", True)
+    expect(a.get_by_role("heading", name="Inicio", exact=True)).to_be_visible(); a.get_by_role("link", name="Escritorios", exact=True).click(); expect(a.get_by_role("heading", name="Crea tu primer escritorio")).to_be_visible(); a.screenshot(path=FOTOS / "02-vacio.png"); ok("primer acceso", True)
 
     a.get_by_role("button", name="Nuevo escritorio").first.click(); a.screenshot(path=FOTOS / "03-nuevo.png")
     t = time.time(); a.get_by_role("button", name="Crear escritorio").click()
@@ -88,7 +88,7 @@ with sync_playwright() as pw:
     a.locator(".esquina details.menu summary").first.click(); a.get_by_role("button", name="Guardar como plantilla").click()
     a.get_by_label("Nombre de la plantilla").fill("Clase con marca"); t = time.time(); a.get_by_role("button", name="Guardar plantilla").click()
     expect(a.locator(".chapa", has_text="Parado")).to_be_visible(timeout=180000); ok("plantilla guardada", True, f"{time.time()-t:.1f} s")
-    a.get_by_role("link", name="Plantillas").click(); expect(a.get_by_role("heading", name="Clase con marca")).to_be_visible(); a.screenshot(path=FOTOS / "07-plantillas.png")
+    a.goto(URL + "/#plantillas"); expect(a.get_by_role("heading", name="Clase con marca")).to_be_visible(); a.screenshot(path=FOTOS / "07-plantillas.png")
     a.get_by_role("link", name="Escritorios").click(); a.locator(".esquina details.menu summary").first.click(); a.get_by_role("button", name="Restaurar", exact=True).click()
     a.screenshot(path=FOTOS / "08-confirmar.png"); a.locator("dialog[open]").get_by_role("button", name="Restaurar", exact=True).click()
     expect(a.locator(".chapa", has_text="Parado")).to_be_visible(timeout=30000); a.get_by_role("button", name="Iniciar", exact=True).click(); expect(a.locator(".chapa.listo")).to_have_count(1, timeout=60000)
@@ -100,7 +100,7 @@ with sync_playwright() as pw:
     claves = {f.locator("code").nth(0).inner_text(): f.locator("code").nth(1).inner_text() for f in d.locator("tbody tr").all()}
     ok("tres cuentas", set(claves) == {"ana.gil", "jose.nunez", "eva.paz"}); d.get_by_role("button", name="Ya las he guardado").click()
     expect(a.locator(".chapa.listo")).to_have_count(4, timeout=90000); ok("clase de tres lista", True, f"{time.time()-t:.1f} s"); a.wait_for_timeout(6000); a.screenshot(path=FOTOS / "09-clase.png", full_page=True)
-    a.get_by_role("link", name="Aula en vivo").click(); expect(a.locator(".puesto img")).to_have_count(3); a.screenshot(path=FOTOS / "09b-aula.png"); a.get_by_role("link", name="Escritorios").click()
+    a.goto(URL + "/#aula"); expect(a.locator(".puesto img")).to_have_count(3); a.screenshot(path=FOTOS / "09b-aula.png"); a.get_by_role("link", name="Escritorios").click()
     a.get_by_role("button", name="Ver como tabla").click(); expect(a.locator("tbody tr")).to_have_count(4); a.screenshot(path=FOTOS / "09c-tabla.png"); a.locator("summary", has_text="Filtros").click(); a.get_by_label("De clase").check(); expect(a.locator("tbody tr")).to_have_count(3); ok("filtros", True); a.screenshot(path=FOTOS / "09d-filtros.png"); a.get_by_label("De clase").uncheck(); a.keyboard.press("Escape")
     a.get_by_role("button", name="Información").first.click(); a.screenshot(path=FOTOS / "09e-info.png"); a.get_by_role("button", name="Cerrar").click()
     a.get_by_role("button", name="Cambiar entre claro y oscuro").click(); a.screenshot(path=FOTOS / "09f-oscuro-tabla.png"); a.get_by_role("button", name="Ver como tarjetas").click(); a.get_by_role("button", name="Plegar el menú").click(); a.wait_for_timeout(300); a.screenshot(path=FOTOS / "09g-oscuro.png"); a.get_by_role("button", name="Plegar el menú").click(); a.get_by_role("button", name="Ver como tabla").click(); a.get_by_role("button", name="Cambiar entre claro y oscuro").click()

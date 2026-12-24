@@ -44,7 +44,7 @@ with sync_playwright() as pw:
         p = persona(); p.goto(URL); p.get_by_label("Usuario").fill(usuario); p.get_by_label("Contraseña").fill(temporal); p.get_by_role("button", name="Entrar").click()
         p.get_by_label("Contraseña temporal").fill(temporal); p.get_by_label("Contraseña nueva", exact=True).fill(CLAVE); p.get_by_label("Repite la contraseña nueva").fill(CLAVE); p.get_by_role("button", name="Guardar y continuar").click()
         expect(p.get_by_role("heading", name="Escritorios", exact=True)).to_be_visible(); return p
-    vista = lambda p, n: p.get_by_role("link", name=n, exact=True).click()
+    vista = lambda p, n: p.goto(URL + "/#" + {"Escritorios": "", "Despliegues": "despliegues", "Aula en vivo": "aula", "Tareas": "tareas", "Asistencia": "asistencia"}[n])
 
     a = persona(); a.goto(URL)
     a.get_by_label("Código de instalación").fill((DATOS / "codigo-instalacion").read_text().strip()); a.get_by_label("Tu nombre").fill("Administración"); a.get_by_label("Usuario").fill("admin")

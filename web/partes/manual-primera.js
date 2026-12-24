@@ -1,5 +1,4 @@
 // La primera vez: una bienvenida según quién entra, la primera clase en tres pasos y lo que falta para dejar listo el portal.
-import { icono } from "../dibujos.js";
 import { alMenos, api, avisar, boton, campo, credenciales, datos, dialogo, ganchos, gb, h, pintar, refrescar, yo } from "../nucleo.js";
 
 const cuantas = (n) => `${n} ${n === 1 ? "persona" : "personas"}`;
@@ -7,7 +6,8 @@ const cerrar = async () => { try { await api("manual/bienvenida", "POST"); await
 const quitar = () => h("button", { class: "suave", "data-k": "quita-bienvenida", onclick: cerrar }, "Quitar este mensaje");
 
 export function bienvenida() {
-  if (yo.rol === "admin") return [pendientes(quitar())].filter(Boolean);
+  // Quien administra tiene la lista entera en «Inicio»: en «Escritorios» basta con decir dónde está.
+  if (yo.rol === "admin") return [h("section", { class: "caja bienvenida", "aria-label": "Bienvenida" }, h("p", { class: "hueco" }, "Para saber por dónde empezar, mira «Inicio»."), h("div", { class: "fila" }, h("a", { class: "boton suave", href: "#portada" }, "Ir a Inicio"), quitar()))];
   const nombre = yo.nombre.split(" ")[0], mio = datos.escritorios.find((e) => e.dueno === yo.id);
   if (alMenos("docente")) return [h("section", { class: "caja bienvenida", "aria-labelledby": "bienvenida" }, h("div", { class: "hueco" }, h("h2", { id: "bienvenida" }, `Hola, ${nombre}. Empieza por tu primera clase`), h("p", {}, "Cada persona tendrá su propio ordenador, que se abre desde el navegador. Son tres pasos y lo demás ya está elegido.")),
     h("div", { class: "fila" }, boton("clase", "Preparar mi primera clase", null, primeraClase), quitar()))];
@@ -76,18 +76,22 @@ async function mirar() {
   try { falta = await api("manual/pendiente"); } catch { return; }
   const n = JSON.stringify(falta); if (n !== firma) { firma = n; pintar(true); }
 }
-const visible = () => yo?.rol === "admin" && (location.hash === "#ayuda" || datos?.bienvenida && ["", "#"].includes(location.hash));
+const visible = () => yo?.rol === "admin" && ["#ayuda", "#portada"].includes(location.hash);
 ganchos.datos.push(() => { if (visible() && Date.now() - mirado > 5000) mirar(); });
 addEventListener("hashchange", () => { if (visible()) mirar(); });
-export function pendientes(mas) {
+// Primero los tres primeros pasos; lo que ya está hecho deja de verse.
+export function pendientes() {
   if (!falta) { if (!mirado) mirar(); return null; }
-  const c = falta.copias, m = falta.correo;
-  const l = [[falta.docentes > 0, "Cuentas del profesorado", falta.docentes ? `Hay ${falta.docentes}.` : "Crea al menos una.", "personas", "alta-curso"],
-    [falta.alumnado > 0, "Cuentas del alumnado", falta.alumnado ? `Hay ${falta.alumnado}.` : "Todo un curso de una vez, con una lista.", "personas", "alta-curso"],
-    [falta.plantillas > 0, "Un ordenador modelo que repartir", falta.propias ? `Hay ${falta.plantillas}.` : falta.plantillas ? "Hay uno de fábrica. Puedes preparar el tuyo." : "Cada persona recibe una copia de él.", "plantillas", "plantilla"],
-    [c.activas && c.hecha && !c.fallo, "Copias de seguridad", c.fallo ? "La última ha fallado." : !c.activas ? "No se hacen solas todavía." : c.hecha ? "Se hacen solas y ya hay alguna." : "Se hacen solas, pero aún no hay ninguna.", "copias", "copias"],
-    [m.puesto && m.probado, "Correo", !m.puesto ? "Para que cada persona recupere su contraseña." : m.probado ? "Funciona." : "Está puesto. Envíate una prueba.", "acceso", "acceso"]], hechas = l.filter(([si]) => si).length;
-  return h("section", { class: "caja pendientes", "aria-labelledby": "pendientes" }, h("div", { class: "titular" }, h("div", {}, h("h2", { id: "pendientes" }, hechas === l.length ? "El portal está listo" : "Deja listo el portal"), h("span", { class: "tenue" }, `${hechas} de ${l.length} hechas. Se marcan solas.`)), mas),
-    h("ul", {}, l.map(([si, t, sub, vista, pagina], i) => h("li", { class: si ? "hecha" : null }, h("span", { class: "marca-p", role: "img", "aria-label": si ? "Hecho" : "Pendiente" }, si && icono("hecho")), h("div", { class: "hueco" }, h("strong", { id: "falta-" + i }, t), h("small", {}, sub)),
-      !si && h("a", { href: "#ayuda/" + pagina, "aria-describedby": "falta-" + i }, "Cómo se hace"), !si && h("a", { class: "boton suave", href: "#" + vista, "aria-describedby": "falta-" + i }, "Hacerlo")))));
+  const c = falta.copias, m = falta.correo, clase = !!datos.despliegues?.length || datos.escritorios.some((e) => e.dueno !== yo.id && e.grupo);
+  const l = [[falta.propias > 0 || clase, "Preparar una plantilla", falta.plantillas ? "Es el ordenador que se copia a cada persona. Hay uno de fábrica: puedes preparar el tuyo." : "Es el ordenador que se copia a cada persona.", "plantillas", "plantilla"],
+    [falta.alumnado > 0, "Cuentas del alumnado", "Todo un curso de una vez, con una lista.", "personas", "alta-curso"],
+    [clase, "Crear una clase", "Un escritorio para cada persona de un grupo.", null, "primera-clase"],
+    [falta.docentes > 0, "Cuentas del profesorado", "Crea al menos una.", "personas", "alta-curso"],
+    [c.activas && c.hecha && !c.fallo, "Copias de seguridad", c.fallo ? "La última ha fallado." : !c.activas ? "No se hacen solas todavía." : "Se hacen solas, pero aún no hay ninguna.", "copias", "copias"],
+    [m.puesto && m.probado, "Correo", !m.puesto ? "Para que cada persona recupere su contraseña." : "Está puesto. Envíate una prueba.", "acceso", "acceso"]], hechas = l.filter(([si]) => si).length;
+  return h("section", { class: "caja pendientes", "aria-labelledby": "pendientes" }, h("div", { class: "titular" }, h("div", {}, h("h2", { id: "pendientes" }, hechas === l.length ? "El portal está listo" : "Deja listo el portal"),
+    h("span", { class: "tenue" }, hechas === l.length ? "No queda nada pendiente." : `${l.length - hechas === 1 ? "Queda 1 paso" : `Quedan ${l.length - hechas} pasos`}. Cada uno desaparece al hacerlo.`))),
+    h("ul", {}, l.map(([si, t, sub, vista, pagina], i) => h("li", { class: si ? "hecha" : null, hidden: si }, h("span", { class: "marca-p", "aria-hidden": "true" }), h("div", { class: "hueco" }, h("strong", { id: "falta-" + i }, t), h("small", {}, sub)),
+      !si && h("a", { href: "#ayuda/" + pagina, "data-k": "como-" + i, "aria-describedby": "falta-" + i }, "Cómo se hace"),
+      !si && (vista ? h("a", { class: "boton suave", href: "#" + vista, "data-k": "hacer-" + i, "aria-describedby": "falta-" + i }, "Hacerlo") : h("button", { class: "suave", "data-k": "hacer-" + i, "aria-describedby": "falta-" + i, onclick: primeraClase }, "Hacerlo"))))));
 }

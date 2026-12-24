@@ -1,7 +1,7 @@
 titulo: Dar de alta un curso entero
 para: gestor admin
 orden: 1
-pantallas: personas
+pantallas: personas administracion
 palabras: alta; curso; alumnos; matricula; csv; excel; lista; crear cuentas; importar; grupo; docente; asignar; septiembre; usuarios
 consigue: Crear de una vez las cuentas de todo un curso, con su grupo y su docente.
 

@@ -38,7 +38,7 @@ with sync_playwright() as pw:
     a.get_by_role("button", name="Crear cuenta y entrar").click()
 
     # Medios: subir despacio, detener, continuar, recargar y continuar con el mismo archivo
-    a.get_by_role("link", name="Medios").click(); expect(a.get_by_role("heading", name="Instala cualquier sistema")).to_be_visible(); foto(a, "01-medios-vacio")
+    a.goto(URL + "/#medios"); expect(a.get_by_role("heading", name="Instala cualquier sistema")).to_be_visible(); foto(a, "01-medios-vacio")
     red = a.context.new_cdp_session(a); red.send("Network.enable")
     def freno(n): red.send("Network.emulateNetworkConditions", dict(offline=False, latency=0, downloadThroughput=-1, uploadThroughput=n))
     a.get_by_role("button", name="Añadir un medio").click(); foto(a, "02-medio-nuevo")
@@ -78,11 +78,11 @@ with sync_playwright() as pw:
     i = sql("SELECT id FROM escritorios WHERE nombre='De paso'")[0]["id"]; api(a, "POST", "equipos/" + i, dict(apagar_tras=10)); sql("UPDATE escritorios SET encendido=? WHERE id=?", time.time() - 700, i)
     expect(a.get_by_text("es su tiempo máximo")).to_be_visible(timeout=20000); foto(a, "18-aviso"); a.goto(f"{URL}/consola?id={i}"); expect(a.locator(".banda-apaga")).to_be_visible(timeout=20000); a.wait_for_timeout(3000); foto(a, "19-aviso-consola")
     a.get_by_role("button", name="Dar 30 minutos más").click(); expect(a.locator(".banda-apaga")).to_be_hidden(); ok("la prórroga quita el aviso", sql("SELECT prorroga FROM escritorios WHERE id=?", i)[0]["prorroga"] > time.time() + 1500)
-    a.goto(URL); a.locator(".tarjeta", has_text="De paso").get_by_role("button", name="Parar", exact=True).click(); expect(a.locator(".tarjeta", has_text="De paso")).to_have_count(0, timeout=60000); ok("el temporal se va al pararlo", True)
-    a.get_by_role("link", name="Apagado automático").click(); a.locator("tbody select").first.select_option("60"); expect(a.get_by_text("Guardado.")).to_be_visible(); foto(a, "20-apagado"); ok("límite por categoría", sql("SELECT inactivo FROM apagados")[0]["inactivo"] == 60)
+    a.goto(URL + "/#escritorios"); a.locator(".tarjeta", has_text="De paso").get_by_role("button", name="Parar", exact=True).click(); expect(a.locator(".tarjeta", has_text="De paso")).to_have_count(0, timeout=60000); ok("el temporal se va al pararlo", True)
+    a.goto(URL + "/#apagado"); a.locator("tbody select").first.select_option("60"); expect(a.get_by_text("Guardado.")).to_be_visible(); foto(a, "20-apagado"); ok("límite por categoría", sql("SELECT inactivo FROM apagados")[0]["inactivo"] == 60)
 
     # Medio en uso y alumnado
-    a.get_by_role("link", name="Medios").click(); menu(a, "Debian de prueba", "Eliminar"); expect(a.locator("dialog")).to_contain_text("«Instalado a mano»"); foto(a, "21-borrar-medio"); a.get_by_role("button", name="Cancelar").click()
+    a.goto(URL + "/#medios"); menu(a, "Debian de prueba", "Eliminar"); expect(a.locator("dialog")).to_contain_text("«Instalado a mano»"); foto(a, "21-borrar-medio"); a.get_by_role("button", name="Cancelar").click()
     s, d = api(a, "POST", "personas", dict(usuario="ana.gil", nombre="Ana Gil", grupo="SMX 1A", rol="alumno")); sql("INSERT OR IGNORE INTO compartido VALUES('plantilla','debian13xfce','todos','')"); al = persona(viewport={"width": 390, "height": 844}); al.goto(URL)
     clave = d["clave"]; al.get_by_label("Usuario").fill("ana.gil"); al.get_by_label("Contraseña").fill(clave); al.get_by_role("button", name="Entrar").click()
     al.get_by_label("Contraseña temporal").fill(clave); al.get_by_label("Contraseña nueva", exact=True).fill(CLAVE2); al.get_by_label("Repite la contraseña nueva").fill(CLAVE2); al.get_by_role("button", name="Guardar y continuar").click()
@@ -106,7 +106,7 @@ with sync_playwright() as pw:
 
     # Oscuro y móvil
     tema(a, "oscuro"); a.reload(); expect(a.locator(".tarjeta").first).to_be_visible(); foto(a, "30-oscuro"); a.get_by_role("button", name="Nuevo escritorio").first.click(); a.get_by_text("Instalar desde un CD").click(); a.locator("details.avanzado summary").click(); foto(a, "31-oscuro-nuevo"); a.keyboard.press("Escape")
-    menu(a, "Equipo editado", "Editar"); foto(a, "32-oscuro-editar"); a.keyboard.press("Escape"); a.get_by_role("link", name="Medios").click(); foto(a, "33-oscuro-medios")
+    menu(a, "Equipo editado", "Editar"); foto(a, "32-oscuro-editar"); a.keyboard.press("Escape"); a.goto(URL + "/#medios"); foto(a, "33-oscuro-medios")
     a.set_viewport_size({"width": 390, "height": 844}); foto(a, "34-movil-medios"); a.get_by_role("button", name="Añadir un medio").click(); foto(a, "35-movil-medio"); a.keyboard.press("Escape"); a.get_by_role("link", name="Escritorios").click(); menu(a, "Equipo editado", "Editar"); foto(a, "36-movil-editar"); a.keyboard.press("Escape")
     ok("nada se sale por el lado en el móvil", a.evaluate("document.documentElement.scrollWidth <= innerWidth"))
     for q in sql("SELECT id, estado FROM escritorios"):

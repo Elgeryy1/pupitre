@@ -34,7 +34,7 @@ try:
         p.on("pageerror", lambda e: errores.append(str(e))); p.on("console", lambda x: errores.append(x.text) if x.type == "error" else None)
         p.goto(URL); p.get_by_label("Código de instalación").fill((DATOS / "codigo-instalacion").read_text().strip())
         p.get_by_label("Tu nombre").fill("Marta Jefa"); p.get_by_label("Usuario").fill("jefa"); p.get_by_label("Contraseña", exact=True).fill(CLAVE); p.get_by_label("Repite la contraseña").fill(CLAVE)
-        p.get_by_role("button", name="Crear cuenta y entrar").click(); expect(p.get_by_role("heading", name="Crea tu primer escritorio")).to_be_visible(); errores.clear()
+        p.get_by_role("button", name="Crear cuenta y entrar").click(); expect(p.get_by_role("heading", name="Inicio", exact=True)).to_be_visible(); errores.clear()
         api = lambda ruta, m="GET", d=None: p.evaluate("async ([r, m, d]) => { const x = await fetch('/api/' + r, { method: m, headers: d ? { 'Content-Type': 'application/json' } : {}, body: d ? JSON.stringify(d) : undefined }); return { s: x.status, d: await x.json() }; }", [ruta, m, d])
         ir = lambda s: (p.evaluate("s => { location.hash = s; }", s), p.wait_for_timeout(900))
         def foto(n, *pantallas):
