@@ -112,6 +112,7 @@ mod saml_respuesta;
 mod saml_salida;
 mod secretos;
 mod servidor;
+mod sucesos;
 mod suplencias;
 mod tareas;
 mod temporales;
@@ -324,6 +325,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| limites::ruta(metodo, camino))
         .or_else(|| redes::ruta(metodo, camino))
         .or_else(|| red_viva::ruta(metodo, camino))
+        .or_else(|| sucesos::ruta(metodo, camino))
         .or_else(|| manual::ruta(metodo, camino))
         .or_else(|| aula::ruta(metodo, camino))
         .or_else(|| directo::ruta(metodo, camino))
@@ -624,6 +626,7 @@ impl PortalSolo {
                 "tarjetas",
                 "enchufes",
                 "red_cortes",
+                "sucesos",
                 "usa",
                 "enlaces",
                 "escritorio_medios",
@@ -678,6 +681,7 @@ impl PortalSolo {
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| puesta::sembrar(bd, &motor, ahora))?;
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
+        bd.a_la_vez(|bd| sucesos::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| tareas::retomar(bd))?;
         bd.a_la_vez(|bd| practicas::retomar(bd))?;
         bd.a_la_vez(|bd| crear::entregas::vigilar::retomar(bd))?;

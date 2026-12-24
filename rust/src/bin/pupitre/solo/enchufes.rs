@@ -123,6 +123,15 @@ struct Tarjeta {
     mbps: u64,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     cortada: bool,
+    /// Milisegundos de más y tramas perdidas de cada cien: un suceso de «red lenta».
+    #[serde(skip_serializing_if = "es_cero")]
+    retardo: u32,
+    #[serde(skip_serializing_if = "es_cero")]
+    perdida: u32,
+}
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn es_cero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Una sola mal escrita pararía el conmutador y dejaría sin red a todas.
@@ -153,8 +162,11 @@ fn configuracion(bd: &Connection) -> Result<String, Error> {
     let mut vistas = BTreeSet::new();
     // En un examen manda el examen: un cable cortado desde el mapa espera a que acabe.
     let mut consulta = bd.prepare("SELECT n.puerto,n.mac,n.escritorio,r.id,r.rango,r.dhcp,r.falsear,r.proteger,t.numero,
-        EXISTS(SELECT 1 FROM red_cortes c WHERE c.red=n.red AND c.escritorio=n.escritorio)
-        AND NOT EXISTS(SELECT 1 FROM examen_puestos u WHERE u.escritorio=n.escritorio AND u.fase='dentro')
+        (EXISTS(SELECT 1 FROM red_cortes c WHERE c.red=n.red AND c.escritorio=n.escritorio)
+            OR EXISTS(SELECT 1 FROM sucesos s WHERE s.escritorio=n.escritorio AND s.tipo='cable' AND s.fase='puesto'))
+        AND NOT EXISTS(SELECT 1 FROM examen_puestos u WHERE u.escritorio=n.escritorio AND u.fase='dentro'),
+        coalesce((SELECT s.retardo*100+s.perdida FROM sucesos s WHERE s.escritorio=n.escritorio AND s.tipo='lenta' AND s.fase='puesto'
+            AND NOT EXISTS(SELECT 1 FROM examen_puestos u WHERE u.escritorio=n.escritorio AND u.fase='dentro')),0)
         FROM enchufes n JOIN redes r ON r.id=n.red JOIN tarjetas t ON t.red=n.red AND t.escritorio=n.escritorio")?;
     let mut filas = consulta.query([])?;
     while let Some(f) = filas.next()? {
@@ -184,6 +196,8 @@ fn configuracion(bd: &Connection) -> Result<String, Error> {
             mbps: pupitre::limites::practicas(bd, &f.get::<_, String>(2)?)
                 .map_err(|_| "Límites guardados no válidos.")?,
             cortada: f.get(9)?,
+            retardo: f.get::<_, u32>(10)? / 100,
+            perdida: f.get::<_, u32>(10)? % 100,
         });
     }
     Ok(serde_json::to_string(&c)?)

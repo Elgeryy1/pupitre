@@ -259,5 +259,8 @@
   {"metodo": "GET", "ruta": "/api/red-viva/escritorio/{id}", "rol": "alumno", "que": "Cables cortados de un escritorio y quién mira el tráfico de sus redes", "permiso": "todo", "solo_rust": true},
   {"metodo": "GET", "ruta": "/api/red-viva/{id}", "rol": "alumno", "que": "El mapa de una red: máquinas, encendidas, unidas y con el cable cortado", "permiso": "todo", "solo_rust": true},
   {"metodo": "POST", "ruta": "/api/red-viva/{id}/cable", "rol": "alumno", "que": "Corta o conecta el cable de una máquina en esa red: escritorio y cortar", "permiso": "todo", "campos": {"escritorio": "", "cortar": ""}, "solo_rust": true},
-  {"metodo": "POST", "ruta": "/api/red-viva/{id}/trafico", "rol": "alumno", "que": "Resumen del tráfico de la red, solo cabeceras. Mientras se pide, quienes están en ella ven un aviso", "permiso": "todo", "solo_rust": true}
+  {"metodo": "POST", "ruta": "/api/red-viva/{id}/trafico", "rol": "alumno", "que": "Resumen del tráfico de la red, solo cabeceras. Mientras se pide, quienes están en ella ven un aviso", "permiso": "todo", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/sucesos", "rol": "alumno", "que": "Quien da clase ve los sucesos en marcha y preparados; el alumnado, solo si su clase puede tener alguno", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/sucesos", "rol": "docente", "que": "Provoca en una clase un cable cortado, una red lenta o un disco que da errores, ahora o dentro de unos minutos", "permiso": "todo", "campos": {"ambito": "", "tipo": "", "escritorios": "", "en": "", "minutos": "", "retardo": "", "perdida": ""}, "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/sucesos/{lote}/deshacer", "rol": "docente", "que": "Deshace un suceso, en marcha o preparado", "permiso": "todo", "solo_rust": true}
 ]

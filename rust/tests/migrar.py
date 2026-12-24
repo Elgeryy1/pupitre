@@ -19,6 +19,8 @@ from vdi import almacen, web
 
 ARCHIVO = RAIZ / "rust/src/bin/pupitre/escritura/esquema.json"
 MARCA = 0x50555054
+# Las tablas que solo tiene Rust no salen de Python.
+PROPIAS = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)\(", (RAIZ / "rust/src/bin/pupitre/escritura/propias.sql").read_text("utf-8")))
 
 
 def montar(datos):
@@ -41,8 +43,9 @@ def montar(datos):
 
 def forma(ruta):
     with closing(sqlite3.connect(ruta)) as db:
-        # La tabla de los cables cortados es solo de Rust y no entra en el esquema común.
+        # La tabla de los cables cortados y las de propias.sql son solo de Rust y no entran en el esquema común.
         objetos = db.execute("SELECT type,name,CASE type WHEN 'table' THEN '' ELSE sql END FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND tbl_name<>'red_cortes' ORDER BY 1,2").fetchall()
+        objetos = [o for o in objetos if o[1] not in PROPIAS and not any(o[1].startswith(p + "_") for p in PROPIAS)]
         columnas = {n: sorted(f[1:] for f in db.execute(f"PRAGMA table_info({n})")) for t, n, _ in objetos if t == "table"}
         # Todas las tablas y por nombre de columna: el orden puede no ser el mismo.
         filas = {t: db.execute(f"SELECT {','.join(sorted(f[0] for f in columnas[t]))} FROM {t}").fetchall() for t in columnas}

@@ -354,3 +354,27 @@ fn coste_del_recuento() -> Result<(), &'static str> {
     assert!(con < sin + 5000., "{sin} {con}");
     Ok(())
 }
+
+#[test]
+fn red_lenta() -> Result<(), &'static str> {
+    let mut c = Conmutador::default();
+    let h = Instant::now();
+    let mut o = orden(false, 100);
+    assert!({
+        c.poner(&o, h)?;
+        c.lentas.is_empty()
+    });
+    for t in o.tarjetas.iter_mut().flatten() {
+        if t.puerto == 98 {
+            (t.retardo, t.perdida) = (200, 10);
+        }
+    }
+    c.poner(&o, h)?;
+    let ms = |x| Some(Duration::from_millis(x));
+    assert_eq!(demora(&c.lentas, 97, 100, || 0), ms(0));
+    assert_eq!(demora(&c.lentas, 97, 98, || 10), ms(200));
+    assert_eq!(demora(&c.lentas, 98, 97, || 99), ms(200));
+    assert_eq!(demora(&c.lentas, 98, 98, || 99), ms(200));
+    assert_eq!(demora(&c.lentas, 97, 98, || 9), None);
+    Ok(())
+}

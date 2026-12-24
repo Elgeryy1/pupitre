@@ -3,6 +3,7 @@ use super::trafico::{REDES, Recuento, Resumen, SERVICIO, TODOS};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::Ipv4Addr;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 type Mac = [u8; 6];
@@ -44,6 +45,29 @@ struct Ficha {
     /// Con el cable quitado desde el portal: ni manda ni recibe.
     #[serde(default)]
     cortada: bool,
+    /// Red lenta a propósito: milisegundos de más y tramas perdidas de cada cien.
+    #[serde(default)]
+    retardo: u16,
+    #[serde(default)]
+    perdida: u8,
+}
+
+/// Puerto, y el retraso y la pérdida que se le han puesto.
+pub type Lentas = HashMap<u16, (u16, u8)>;
+
+/// Lo que tarda en llegar una trama de una tarjeta a otra, o nada si se pierde. `azar` da un número de 0 a 99.
+/// Con las dos lentas se suman. Lo que contesta el propio conmutador cuenta una vez.
+pub fn demora(lentas: &Lentas, de: u16, a: u16, mut azar: impl FnMut() -> u8) -> Option<Duration> {
+    let mut ms = 0;
+    for p in [Some(de), (a != de).then_some(a)].into_iter().flatten() {
+        if let Some(&(retardo, perdida)) = lentas.get(&p) {
+            if perdida > 0 && azar() < perdida {
+                return None;
+            }
+            ms += u64::from(retardo);
+        }
+    }
+    Some(Duration::from_millis(ms))
 }
 
 fn leer_mac(texto: &str) -> Result<Mac, &'static str> {
@@ -131,6 +155,8 @@ pub struct Conmutador {
     redes: HashMap<u64, Red>,
     sitio: HashMap<(u64, Mac), u16>,
     aprendidas: HashMap<(u64, Mac), (u16, Instant)>,
+    /// Vacío casi siempre. Compartido para que quien manda las tramas no lo copie.
+    pub lentas: Arc<Lentas>,
     /// Vacío mientras nadie mira: entonces no se cuenta nada.
     pub(super) mirado: HashMap<u64, Recuento>,
 }
@@ -164,6 +190,7 @@ impl Conmutador {
         }
         let mut fichas = Vec::new();
         let mut usados = HashSet::new();
+        let mut lentas = Lentas::new();
         for f in orden.tarjetas.as_ref().ok_or("Faltan las tarjetas.")? {
             let red = nuevo.redes.get_mut(&f.red).ok_or("Red desconocida.")?;
             if !usados.insert(f.puerto) || f.puerto == 0 {
@@ -176,6 +203,9 @@ impl Conmutador {
             }
             if !f.cortada {
                 red.puertos.push(f.puerto);
+            }
+            if f.retardo > 0 || f.perdida > 0 {
+                lentas.insert(f.puerto, (f.retardo.min(5000), f.perdida.min(100)));
             }
             fichas.push((f, mac, ritmo));
         }
@@ -198,6 +228,7 @@ impl Conmutador {
             nuevo.sitio.insert((t.red, t.mac), f.puerto);
             nuevo.tarjetas.insert(f.puerto, t);
         }
+        nuevo.lentas = Arc::new(lentas);
         nuevo.mirado = std::mem::take(&mut self.mirado);
         nuevo.mirado.retain(|id, _| nuevo.redes.contains_key(id));
         *self = nuevo;

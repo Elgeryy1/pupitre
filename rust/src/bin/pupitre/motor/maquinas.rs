@@ -87,6 +87,7 @@ pub trait Maquina: Send {
     /// Imagen de la primera pantalla. El formato lo elige libvirt.
     fn captura(&self) -> Res<Box<dyn Flujo>>;
 }
+const AVERIADO: &str = "pupitre-averiado";
 /// Las esperas también se cambian en las pruebas.
 pub trait Reloj: Send + Sync {
     fn ahora(&self) -> Duration;
@@ -623,6 +624,46 @@ impl Maquinas {
             hecho = hecho.and(d.cambiar(&a_texto(&x)?));
         }
         hecho
+    }
+    /// Un disco USB de 64 MB que da errores de lectura, escritura y vaciado. Es `null-co` con `blkdebug`: vive en la memoria de
+    /// QEMU, no toca ningún archivo del servidor ni los discos de la máquina, y se va al apagarla.
+    pub fn averiar_disco(&self, uuid: &str, poner: bool) -> Res<()> {
+        self.con_plazo(uuid, move |m, uuid| {
+            let Some(d) = m.propia(uuid)? else {
+                return if poner {
+                    Err("El escritorio no está encendido.".into())
+                } else {
+                    Ok(())
+                };
+            };
+            if !poner {
+                // Quitar el aparato suelta también el disco. Repetirlo no es un fallo.
+                let dicho = d.monitor(&format!("device_del {AVERIADO}-d"))?;
+                if !dicho.trim().is_empty() && !dicho.contains("not found") {
+                    return Err("No se ha podido quitar el disco.".into());
+                }
+                d.monitor(&format!("drive_del {AVERIADO}"))?;
+                return Ok(());
+            }
+            let fallos = ["read", "write", "flush"].iter().enumerate().map(|(i, x)| {
+                format!(",inject-error.{i}.event=none,inject-error.{i}.iotype={x},inject-error.{i}.errno=5")
+            });
+            let disco = format!(
+                "drive_add 0 if=none,id={AVERIADO},driver=blkdebug,image.driver=null-co,image.size=67108864,image.read-zeroes=on{}",
+                fallos.collect::<String>()
+            );
+            if !d.monitor(&disco)?.trim().starts_with("OK") {
+                return Err("Este servidor no puede preparar el disco que falla.".into());
+            }
+            let dicho = d.monitor(&format!(
+                "device_add usb-storage,drive={AVERIADO},id={AVERIADO}-d,removable=on"
+            ))?;
+            if !dicho.trim().is_empty() {
+                d.monitor(&format!("drive_del {AVERIADO}"))?;
+                return Err("El escritorio no admite el disco: le falta el USB.".into());
+            }
+            Ok(())
+        })
     }
     /// Tras una pausa larga su dirección ha caducado aquí y dentro no lo saben. Al quitar y poner el cable de internet la vuelven a pedir.
     fn reenchufar(&self, d: &dyn Maquina) -> Res<()> {

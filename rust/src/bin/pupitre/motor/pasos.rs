@@ -92,7 +92,7 @@ fn o_apagado<T>(r: Entrada<T>) -> Entrada<T> {
 
 impl Maquinas {
     /// En otro hilo y con plazo. Lo que llegue tarde se suelta, y con ello se cierra.
-    fn con_plazo<T: Send + 'static>(
+    pub(super) fn con_plazo<T: Send + 'static>(
         &self,
         uuid: &str,
         f: impl FnOnce(&Self, &str) -> Res<T> + Send + 'static,

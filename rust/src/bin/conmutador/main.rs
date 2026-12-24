@@ -1,8 +1,9 @@
 mod paquetes;
 mod red;
+mod retraso;
 mod trafico;
 
-use red::{Conmutador, Orden};
+use red::{Conmutador, Orden, demora};
 use serde_json::json;
 use socket2::SockRef;
 use std::io::{self, BufRead, Write};
@@ -14,12 +15,25 @@ const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
 
 fn servir(socket: UdpSocket, estado: Arc<Mutex<Conmutador>>) {
     let mut datos = [0; 65535];
+    let mut retrasadas = None;
     loop {
         let Ok((n, de)) = socket.recv_from(&mut datos) else {
             continue;
         };
         let Ok(mut c) = estado.lock() else { return };
+        let lentas = c.lentas.clone();
         c.tratar(&datos[..n], de.port(), Instant::now(), |trama, puerto| {
+            if !lentas.is_empty() {
+                match demora(&lentas, de.port(), puerto, || rand::random_range(0..100)) {
+                    None => return,
+                    Some(d) if !d.is_zero() => {
+                        return retrasadas
+                            .get_or_insert_with(|| retraso::iniciar(&socket))
+                            .dejar(trama, puerto, d);
+                    }
+                    Some(_) => {}
+                }
+            }
             // Si el escritorio ya está apagado, se pierde solo esta trama.
             let _ = socket.send_to(trama, (LOCAL, puerto));
         });

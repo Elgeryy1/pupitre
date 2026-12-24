@@ -54,6 +54,8 @@ impl Escritor {
                 ));
             }
             migrar::poner_al_dia(&mut bd, n, ESQUEMA)?;
+            // Antes del autorizador, que no deja crear tablas.
+            bd.execute_batch(include_str!("propias.sql"))?;
         }
         let modo: String = bd.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
         if modo != "wal" {
