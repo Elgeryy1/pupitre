@@ -318,8 +318,8 @@ fn en_texto(t: &str, defs: &[Value]) -> Vec<(usize, Result<String, String>)> {
             let suelto = format!("{{{nombre}}}");
             for (i, _) in linea.match_indices(&suelto) {
                 let antes = linea[..i].chars().next_back();
-                let doble = antes == Some('{') && linea[i + suelto.len()..].starts_with('}');
-                if !doble && antes != Some('$') {
+                // Con dos llaves delante ya lo ha mirado lo de arriba.
+                if !matches!(antes, Some('$' | '{')) {
                     res.push((n + 1, Err(format!("a «{suelto}» le falta una llave"))));
                 }
             }
