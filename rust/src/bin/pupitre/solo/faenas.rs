@@ -128,7 +128,13 @@ impl Drop for Reserva {
 }
 
 /// Un escritorio que se ha parado, o que no ha llegado a arrancar.
-pub(super) fn parado(bd: &Connection, id: &str, estado: &str, aviso: &str, ahora: f64) -> Result<(), Error> {
+pub(super) fn parado(
+    bd: &Connection,
+    id: &str,
+    estado: &str,
+    aviso: &str,
+    ahora: f64,
+) -> Result<(), Error> {
     bd.execute(
         "UPDATE escritorios SET estado=?,aviso=? WHERE id=?",
         [estado, aviso, id],

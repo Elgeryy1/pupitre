@@ -49,9 +49,7 @@ impl Banco {
         Ok(self.pedir(quien, "POST", &ruta, json!({})).await?.0)
     }
     fn estado_de(&self, id: &str) -> Result<String, Error> {
-        self.uno(&format!(
-            "SELECT estado FROM escritorios WHERE id='{id}'"
-        ))
+        self.uno(&format!("SELECT estado FROM escritorios WHERE id='{id}'"))
     }
     /// Un obrero que coge la primera orden de inicio y se queda con ella: así hay cola sin depender del tiempo.
     fn coger_un_inicio(&self) -> Result<(), Error> {
@@ -83,13 +81,20 @@ async fn cola_permisos_cancelar_y_reinicio() -> Result<(), Error> {
     assert_eq!(b.lista("otra").await?.len(), 3);
     assert_eq!(b.lista("ajeno").await?.len(), 0);
     let (uno, dos) = (b.trabajo("alu", "F0").await?, b.trabajo("alu", "F1").await?);
-    assert_eq!((uno["estado"].as_str(), dos["puesto"].as_i64()), (Some("marcha"), Some(1)));
+    assert_eq!(
+        (uno["estado"].as_str(), dos["puesto"].as_i64()),
+        (Some("marcha"), Some(1))
+    );
     assert_eq!(b.hacer("ajeno", &dos, "cancelar").await?, 404);
     assert_eq!(b.hacer("alu", &uno, "cancelar").await?, 409);
     assert_eq!(b.hacer("alu", &dos, "cancelar").await?, 200);
     assert_eq!(b.estado_de("f1")?, "apagado");
     assert_eq!(b.hacer("alu", &dos, "cancelar").await?, 409);
-    assert!(!b.portal.real()?.ocupado("00000000-0000-0000-0000-000000000001"));
+    assert!(
+        !b.portal
+            .real()?
+            .ocupado("00000000-0000-0000-0000-000000000001")
+    );
     // Lo que pide administración no lo cancela el alumnado.
     assert_eq!(b.orden("otra", "f1", "encender").await?, 200);
     let t = b.trabajo("alu", "F1").await?;
@@ -142,7 +147,10 @@ async fn restaurar_en_espera_se_cancela_sin_tocar_nada() -> Result<(), Error> {
     assert_eq!(b.orden("alu", "f0", "restaurar").await?, 200);
     assert_eq!(b.estado_de("f0")?, "restaurando");
     let t = b.trabajo("alu", "F0").await?;
-    assert_eq!((t["que"].as_str(), t["estado"].as_str()), (Some("Restaurar"), Some("espera")));
+    assert_eq!(
+        (t["que"].as_str(), t["estado"].as_str()),
+        (Some("Restaurar"), Some("espera"))
+    );
     assert_eq!(b.hacer("alu", &t, "cancelar").await?, 200);
     assert_eq!(b.estado_de("f0")?, "apagado");
     let volumen: String = b.uno("SELECT volumen FROM escritorios WHERE id='f0'")?;
@@ -180,7 +188,11 @@ async fn muchas_ordenes_a_la_vez_y_una_que_falla() -> Result<(), Error> {
         tokio::time::sleep(Duration::from_millis(50)).await;
         t = b.trabajo("alu", "F0").await?;
     }
-    assert_eq!((t["estado"].as_str(), t["reintentar"].as_bool()), (Some("fallo"), Some(true)), "{t}");
+    assert_eq!(
+        (t["estado"].as_str(), t["reintentar"].as_bool()),
+        (Some("fallo"), Some(true)),
+        "{t}"
+    );
     assert_eq!(b.hacer("alu", &t, "reintentar").await?, 200);
     // Treinta máquinas, con inicios, paradas y forzados mezclados.
     let mut pendientes = tokio::task::JoinSet::new();
@@ -211,7 +223,10 @@ async fn muchas_ordenes_a_la_vez_y_una_que_falla() -> Result<(), Error> {
                 .real()
                 .is_ok_and(|r| !r.ocupado(&format!("00000000-0000-0000-0000-{i:012}")))
         });
-        if quietos && libres && (0..30).all(|i| b.estado_de(&format!("f{i}")).is_ok_and(|e| e == "apagado")) {
+        if quietos
+            && libres
+            && (0..30).all(|i| b.estado_de(&format!("f{i}")).is_ok_and(|e| e == "apagado"))
+        {
             return Ok(());
         }
         tokio::time::sleep(Duration::from_millis(100)).await;

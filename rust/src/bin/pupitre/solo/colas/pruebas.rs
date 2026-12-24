@@ -164,7 +164,10 @@ fn muchas_a_la_vez_sin_bloquearse() -> Result<(), Box<dyn Error>> {
     }
     let limite = Instant::now() + Duration::from_secs(30);
     while hechas.lock().unwrap_or_else(PoisonError::into_inner).len() < MAQUINAS * VUELTAS {
-        assert!(Instant::now() < limite, "no terminan: algo se ha quedado esperando");
+        assert!(
+            Instant::now() < limite,
+            "no terminan: algo se ha quedado esperando"
+        );
         thread::sleep(Duration::from_millis(5));
     }
     fin.store(true, std::sync::atomic::Ordering::SeqCst);

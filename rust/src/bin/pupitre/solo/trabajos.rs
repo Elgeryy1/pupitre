@@ -451,7 +451,8 @@ fn la_fila(c: &Contexto<'_>) -> Result<Option<(i64, Fila)>, Error> {
 }
 
 const NO_ESTA: &str = "Ese trabajo no existe.";
-const YA: &str = "Ya está en marcha y no se puede cortar sin dejarlo a medias. Espera a que termine.";
+const YA: &str =
+    "Ya está en marcha y no se puede cortar sin dejarlo a medias. Espera a que termine.";
 const PASADO: &str = "Ese trabajo ya había terminado.";
 
 fn prohibido(m: &str) -> Cambio {
@@ -512,7 +513,11 @@ fn cancelar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     // Lo primero, quitarlo de la fila: si un obrero ya lo ha cogido, no se toca nada.
     let quitado = if f.larga {
         let encargo = c.motor.encargado(&f.escritorio);
-        if !c.motor.colas().is_some_and(|x| x.retirar_larga(&f.escritorio)) {
+        if !c
+            .motor
+            .colas()
+            .is_some_and(|x| x.retirar_larga(&f.escritorio))
+        {
             return Ok(conflicto(YA));
         }
         if f.que == "preparar" {
