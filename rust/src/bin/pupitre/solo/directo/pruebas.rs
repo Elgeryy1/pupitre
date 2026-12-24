@@ -2,6 +2,7 @@
 use super::*;
 
 const BASE: &str = "
+CREATE TABLE copiloto_despliegues(despliegue TEXT PRIMARY KEY);
 CREATE TABLE personas(id INTEGER PRIMARY KEY,usuario TEXT,nombre TEXT,grupo TEXT,rol TEXT,categoria TEXT);
 CREATE TABLE escritorios(id TEXT PRIMARY KEY,dueno INTEGER,estado TEXT,generacion INTEGER DEFAULT 1,despliegue TEXT,pieza TEXT);
 CREATE TABLE docencia(persona INTEGER,grupo TEXT);
@@ -221,6 +222,7 @@ fn quien_esta_dentro() -> Result<(), Error> {
             propia: persona == 4,
             suplente: false,
             enlace,
+            invitado: false,
             visor: "navegador",
             deja: watch::channel(deja).0,
             raton: Default::default(),
@@ -264,7 +266,6 @@ fn quien_esta_dentro() -> Result<(), Error> {
 
 /// Lo que lee `GET /api/estado` de las demás partes.
 const PARTES: &str = "
-    CREATE TABLE copiloto_despliegues(despliegue TEXT);
 ALTER TABLE personas ADD activa INTEGER DEFAULT 1;
 ALTER TABLE despliegues ADD detalle TEXT;
 ALTER TABLE despliegues ADD restaurable INTEGER;

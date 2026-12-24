@@ -254,7 +254,10 @@ pub(super) fn estado(
             .query_map([], |f| f.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         for d in l {
-            d["copiloto"] = d["id"].as_str().is_some_and(|x| si.contains(x)).into();
+            // Solo cuando lo permite: sin eso, la respuesta es la de siempre.
+            if d["id"].as_str().is_some_and(|x| si.contains(x)) {
+                d["copiloto"] = true.into();
+            }
         }
     }
     Ok(())
