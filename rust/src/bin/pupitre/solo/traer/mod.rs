@@ -1,7 +1,7 @@
 //! Traer un disco ya hecho, por ejemplo de VirtualBox: se sube, se convierte a qcow2 y sale un escritorio propio.
 //! No toca la base: cada uno es una carpeta con su ficha en `datos/traidos`, y su disco no llega al almacén hasta que se crea.
 mod convertir;
-mod disco;
+pub(super) mod disco;
 
 use super::*;
 use binario::{crear_carpeta, libre};

@@ -8,14 +8,14 @@ use std::{
 };
 use xmltree::{Element, XMLNode};
 
-pub(super) const MAX_DISCOS: usize = 32;
+pub(in crate::solo) const MAX_DISCOS: usize = 32;
 const MAX_OVF: u64 = 1 << 20;
 const CABEZA: usize = 1 << 16;
 
-pub(super) type Res<T> = Result<T, String>;
+pub(in crate::solo) type Res<T> = Result<T, String>;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Formato {
+pub(in crate::solo) enum Formato {
     Qcow2,
     Vdi,
     Vmdk,
@@ -47,7 +47,7 @@ impl Formato {
     }
 }
 
-pub(super) enum Que {
+pub(in crate::solo) enum Que {
     /// Con el tamaño que dice que tiene por dentro, si lo lleva a la vista.
     Disco(Formato, Option<u64>),
     Ova,
@@ -91,7 +91,7 @@ fn contiene(b: &[u8], x: &[u8]) -> bool {
     b.windows(x.len()).any(|v| v == x)
 }
 
-pub(super) fn reconocer(f: &File) -> Res<Que> {
+pub(in crate::solo) fn reconocer(f: &File) -> Res<Que> {
     let largo = f.metadata().map_err(|_| ROTO)?.len();
     if largo < 512 {
         return Err("El archivo es demasiado pequeño para ser un disco.".into());
@@ -252,7 +252,7 @@ fn vhd(p: &[u8]) -> Res<u64> {
 
 /// Un archivo dentro de un OVA.
 #[derive(Debug)]
-pub(super) struct Entrada {
+pub(in crate::solo) struct Entrada {
     pub nombre: String,
     pub desde: u64,
     pub largo: u64,
@@ -272,7 +272,7 @@ fn numero(b: &[u8]) -> Res<u64> {
 }
 
 /// Qué hay dentro. Solo archivos corrientes, sin carpetas, enlaces, nombres repetidos ni extensiones que cambien lo que dicen.
-pub(super) fn tar(f: &File) -> Res<Vec<Entrada>> {
+pub(in crate::solo) fn tar(f: &File) -> Res<Vec<Entrada>> {
     let total = f.metadata().map_err(|_| ROTO)?.len();
     let (mut res, mut vistos, mut i) = (vec![], HashSet::new(), 0u64);
     loop {
@@ -334,7 +334,7 @@ pub(super) fn tar(f: &File) -> Res<Vec<Entrada>> {
 
 /// Lo que se entiende de la descripción de una máquina exportada. Lo que no se entienda, se queda sin poner.
 #[derive(Default, Debug, PartialEq)]
-pub(super) struct Maquina {
+pub(in crate::solo) struct Maquina {
     pub disco: String,
     pub ram: Option<i64>,
     pub cpu: Option<i64>,
@@ -423,7 +423,7 @@ fn hondo(t: &str) -> bool {
     false
 }
 
-pub(super) fn ovf(dato: &[u8]) -> Res<Maquina> {
+pub(in crate::solo) fn ovf(dato: &[u8]) -> Res<Maquina> {
     let mal = || "No se entiende la descripción de la máquina (OVF).".to_owned();
     let t = std::str::from_utf8(dato).map_err(|_| mal())?;
     // Sin entidades no hay archivos de fuera ni textos que se multipliquen.
@@ -502,7 +502,7 @@ pub(super) fn ovf(dato: &[u8]) -> Res<Maquina> {
 }
 
 /// El OVA entero: su descripción y dónde está el disco que dice.
-pub(super) fn ova(f: &File) -> Res<(Maquina, Entrada)> {
+pub(in crate::solo) fn ova(f: &File) -> Res<(Maquina, Entrada)> {
     let mut entradas = tar(f)?;
     let ovfs: Vec<_> = entradas
         .iter()
@@ -523,7 +523,7 @@ pub(super) fn ova(f: &File) -> Res<(Maquina, Entrada)> {
 }
 
 /// Saca esa parte del OVA a su propio archivo.
-pub(super) fn extraer(
+pub(in crate::solo) fn extraer(
     f: &File,
     e: &Entrada,
     en: &mut File,

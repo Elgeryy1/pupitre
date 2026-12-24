@@ -4,11 +4,8 @@ mod paquete;
 mod qemu;
 mod sacar;
 mod subir;
-// El mismo de «traer un disco», copiado tal cual: al unir las dos ramas se usa el suyo.
-#[allow(dead_code)]
-#[path = "../traer/disco.rs"]
-mod disco;
 
+use super::traer::disco;
 use super::*;
 use binario::{crear_carpeta, libre};
 use recursos::{Fallo, Res, conflicto, falta, mal, resolver};
