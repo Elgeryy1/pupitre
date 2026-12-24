@@ -59,4 +59,10 @@ El reparto manda cada escritorio nuevo al servidor con más memoria libre. Los d
 
 ## Qué está probado y qué no
 
-Probado en dos equipos físicos (principal por cable y nodo por wifi): plantilla copiada al nodo, un escritorio en cada uno, pantalla por la web, y un archivo que sigue tras apagar e iniciar. **Sin probar:** las caídas del nodo en contenedores, reiniciar los equipos, el guion `montar-nodos.sh` en una máquina limpia y cambiar la dirección en una instalación real. Las caídas de un nodo sin contenedores se probaron con máquinas virtuales ([nodos](nodos.md)).
+**Probado en dos equipos físicos** (principal por cable y nodo por wifi): plantilla copiada al nodo, un escritorio en cada uno, pantalla por la web, un archivo que sigue tras apagar e iniciar, y el nodo que vuelve solo tras reiniciar su equipo.
+
+**Probado en el laboratorio** (cada servidor en una máquina virtual, con estos contenedores y `real_segundo_nodo.py`): nodo apagado de golpe, red cortada y SSH parado, cada uno con reinicio del portal: «sin conexión» en 3 a 6 s, órdenes rechazadas, ningún duplicado en 150 s y vuelta con el estado real. Además, reiniciar el principal y cambiar la dirección de un nodo.
+
+**Sin probar:** `montar-nodos.sh` y el apartado de una sola máquina (arriba), tres servidores hasta el final (`real_tres_servidores.py`), reiniciar el equipo principal de casa y caídas en los equipos de casa.
+
+Un nodo necesita libre la memoria del escritorio y 1 GB más: en uno de 2 GB no enciende ninguno.

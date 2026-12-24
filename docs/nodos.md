@@ -83,7 +83,7 @@ Para quitarlo: elimina sus escritorios (y vacía la papelera), «Quitar», y bor
 
 ## Sin probar
 
-Las caídas con los nodos en contenedores, reiniciar los equipos y restaurar entera una copia de seguridad con escritorios en nodos.
+Tres servidores hasta el final, caídas en dos equipos físicos y restaurar entera una copia de seguridad con escritorios en nodos.
 
 ## Queda para después
 
