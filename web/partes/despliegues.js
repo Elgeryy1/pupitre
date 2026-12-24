@@ -123,9 +123,24 @@ async function crearFaltan(d, encender) {
     h("div", { class: "previa" }, h("ul", {}, r.faltan.map((q) => h("li", {}, h("strong", {}, q.nombre), d.piezas.length > 1 && `: ${q.escritorio}`)))),
     h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => x.close() }, "Cancelar"), h("button", { onclick: () => { x.close(); bloque(() => orden(d, "faltan", { encender }), (n) => `Preparando ${cuantos(n)}.`); } }, "Crear")));
 }
+// Los que van con una versión vieja de su plantilla. La lista que vale la da el servidor.
+const viejo = (e) => { const p = datos.plantillas.find((x) => x.id === e.plantilla); return !!p && p.version > e.version && !e.edita; };
+const pierde = (a) => !a.tocado ? "No se pierde nada: no se ha usado desde que se preparó." : !a.horas ? "Se borran para siempre sus archivos, programas y ajustes." : `Sus archivos, programas y ajustes salen del escritorio y quedan ${plazo(a.horas)} como punto de recuperación.${a.suelta ? " Se borra el más antiguo de los que ya se guardaron antes de restaurar." : ""}`;
+async function ponerAlDia(d) {
+  const r = await intentar(() => orden(d, "atrasados", { ver: true }));
+  if (!r) return;
+  if (!r.atrasados.length) return avisar("Todos van con la versión actual.");
+  const van = r.atrasados.filter((a) => !a.salta), quedan = r.atrasados.filter((a) => a.salta), personas = new Set(van.map((a) => a.persona)).size;
+  const quien = (a) => [h("strong", {}, a.nombre), d.piezas.length > 1 && ` (${a.escritorio})`];
+  const x = dialogo("Pasar a la versión nueva", h("p", {}, van.length ? `${cuantos(van.length)} de ${cuantos(personas, "persona", "personas")} ${van.length === 1 ? "vuelve" : "vuelven"} a la plantilla de ahora.` : "Ahora no se puede pasar ninguno."),
+    van.length > 0 && h("div", { class: "previa" }, h("ul", {}, van.map((a) => h("li", {}, quien(a), `, versión ${a.version} a ${a.nueva}. ${pierde(a)}`)))),
+    quedan.length > 0 && [h("h3", {}, quedan.length === 1 ? "Uno se queda como está" : `${quedan.length} se quedan como están`), h("div", { class: "previa" }, h("ul", {}, quedan.map((a) => h("li", {}, quien(a), `: ${a.salta}`))))],
+    van.length > 0 && h("p", { class: "tenue" }, "Los puntos guardados a mano, los diarios o semanales y el disco de datos adicional no cambian."),
+    h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => x.close() }, van.length ? "Cancelar" : "Cerrar"), van.length > 0 && h("button", { onclick: () => { x.close(); bloque(() => orden(d, "atrasados", { escritorios: van.map((a) => ({ id: a.id, tocado: a.tocado })) }), (n) => `Pasando ${cuantos(n)} a la versión nueva.`); } }, van.some((a) => a.tocado && !a.horas) ? `Borrar y pasar ${van.length}` : `Pasar ${van.length}`)));
+}
 const sinDocente = (d) => d.sin_docente.length > 0 && h("span", { class: "chapa paso", title: `${d.dueno_nombre || "Su responsable"} ya no lleva ${d.sin_docente.join(", ")}` }, "Sin docente");
 function detalle(d) {
-  const es = de(d), f = faltan(d), vivos = es.filter((e) => VIVO.includes(e.estado)).length, quietos = es.filter((e) => QUIETO.includes(e.estado)).length;
+  const es = de(d), f = faltan(d), atras = es.filter(viejo).length, vivos = es.filter((e) => VIVO.includes(e.estado)).length, quietos = es.filter((e) => QUIETO.includes(e.estado)).length;
   // Quien ya no está en el grupo pero conserva escritorio también sale.
   const gente = [...d.gente, ...[...new Map(es.filter((e) => !d.gente.some((q) => q.id === e.dueno)).map((e) => [e.dueno, { id: e.dueno, nombre: e.dueno_nombre, grupo: e.grupo, fuera: true }])).values()]];
   return [cinta(d.nombre, d.detalle || "Despliegue"), h("div", { class: "util" }, h("a", { class: "boton suave", href: "#despliegues" }, "Volver"), visibilidad(d), h("span", { class: "tenue" }, `${vivos} de ${es.length} en marcha`), h("span", { class: "hueco" }),
@@ -135,10 +150,12 @@ function detalle(d) {
     boton("tareas", "Repartir archivos", "suave", () => nuevaTarea("despliegue:" + d.id)), boton("aula", "Ver en vivo", null, () => { fijarAmbito("despliegue:" + d.id); location.hash = "aula"; }),
     menuDe("d" + d.id, [["Editar", () => editar(d)], ["Añadir personas", () => anadir(d)], d.piezas.length < 6 && ["Añadir otro escritorio por persona", () => pieza(d)], d.mio && ["Codocentes", () => codocentes(d)], d.mio && ["Cambiar de responsable", () => codocentes(d, true)],
       datos.enlaces && ["Enlaces directos en CSV", () => enlaces(d)], vivos > 0 && ["Forzar la parada de todos", () => confirmar("Forzar la parada", "Se corta la corriente a todos los escritorios. Se puede perder lo que no esté guardado.", "Forzar", () => bloque(() => orden(d, "forzar"), (n) => `Parando ${cuantos(n)}.`))],
+      ["Pasar a la versión nueva", () => ponerAlDia(d)],
       ["Restaurar todos", () => confirmar(`Restaurar «${d.nombre}»`, `${cuantos(es.length)} ${es.length === 1 ? "vuelve" : "vuelven"} al estado de la plantilla. ${es.some((e) => !guarda(e.categoria)) ? "Se borran para siempre los archivos del alumnado." : "Lo que hay ahora se guarda un tiempo como punto de recuperación."}`, es.some((e) => !guarda(e.categoria)) ? "Borrar y restaurar" : "Restaurar", () => bloque(() => orden(d, "restaurar"), (n) => `Restaurando ${cuantos(n)}.`)), 1], d.mio && ["Eliminar el despliegue", () => eliminar(d), 1]])),
   d.sin_docente.length > 0 && h("div", { class: "nota franjas" }, icono("info"), h("span", { class: "hueco" }, `${d.dueno === yo.id ? "Ya no llevas" : `${d.dueno_nombre || "Nadie"} ${d.dueno_nombre ? "ya no lleva" : "lleva"}`} ${d.sin_docente.join(", ")}: no se crean más escritorios para ese alumnado. ${alMenos("gestor") ? "Puedes pasar el despliegue a otro docente." : "Gestión puede pasarlo a otro docente."} Los que ya existen siguen igual.`),
     alMenos("gestor") && d.mio && h("button", { class: "suave", onclick: () => codocentes(d, true) }, "Cambiar de responsable")),
   f > 0 && h("div", { class: "nota franjas" }, icono("info"), h("span", { class: "hueco" }, f === 1 ? "Falta un escritorio por crear." : `Faltan ${f} escritorios por crear.`), h("button", { class: "suave", onclick: () => crearFaltan(d, vivos > 0) }, f === 1 ? "Crear el que falta" : "Crear los que faltan")),
+  atras > 0 && h("div", { class: "nota franjas" }, icono("info"), h("span", { class: "hueco" }, atras === 1 ? "Un escritorio va con una versión vieja de la plantilla." : `${atras} escritorios van con una versión vieja de la plantilla.`), h("button", { class: "suave", onclick: () => ponerAlDia(d) }, "Pasar a la nueva")),
   h("div", { class: "resumen" }, h("div", {}, h("strong", {}, "Cada persona tiene"), d.piezas.map((z) => h("div", { class: "fila" }, h("span", {}, z.nombre === z.plantilla_nombre ? z.nombre : `${z.nombre}: ${z.plantilla_nombre || "plantilla eliminada"}`), h("span", { class: "ficha" }, icono("ram"), gb(z.ram)), h("span", { class: "ficha" }, icono("cpu"), `${z.cpu} CPU`), h("span", { class: "ficha" }, icono("red"), z.red === "internet" ? "Con internet" : "Sin red"),
     menuDe("z" + z.id, [["Cambiar el equipo", () => pieza(d, z)], d.piezas.length > 1 && ["Quitar a todas las personas", () => confirmar(`Quitar «${z.nombre}»`, "Se borra para siempre este escritorio de cada persona, con sus archivos.", "Quitar", () => intentar(() => orden(d, "quitar-pieza", { pieza: z.id }))), 1]])))),
     h("div", {}, h("strong", {}, "Responsable"), h("p", {}, d.dueno_nombre || "Sin responsable", d.codocentes.length > 0 && ` con ${d.codocentes.map((c) => c.nombre).join(", ")}`), h("p", { class: "tenue" }, `Creado el ${cuando(d.creado)}. El alumnado ${d.restaurable ? "puede" : "no puede"} restaurar.`))),

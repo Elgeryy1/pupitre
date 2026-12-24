@@ -9,6 +9,8 @@ use rusqlite::{OptionalExtension, Transaction};
 use sesion::consultas::{cuota_guardada, cuota_personal, filas, gobierna_como, uso_cuota};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+mod atrasados;
+
 const PIEZAS: usize = 6;
 const ESCRITORIOS: i64 = 200;
 const QUIETO: &str = "('papelera','desechando')";
@@ -623,6 +625,7 @@ fn accion(c: &mut Contexto<'_>) -> Res<Cambio> {
     let f: fn(&mut Contexto<'_>, &Despliegue, &str) -> Hecho = match que {
         "faltan" => poner_faltan,
         "encender" | "apagar" | "forzar" | "restaurar" => bloque,
+        "atrasados" => atrasados::atrasados,
         "ver" => ver,
         "editar" => editar,
         "anadir" => anadir,

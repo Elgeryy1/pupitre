@@ -10,7 +10,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Crea, inicia, para, reinicia, restaura y elimina escritorios Debian 13 en español con Firefox, LibreOffice, Geany y Python.
 - Los abre en el navegador, con teclado español, portapapeles de texto, pantalla completa y resolución ajustada a la ventana.
 - Prepara una clase entera a partir de una lista de nombres. Repetir la lista no duplica cuentas.
-- Guarda un escritorio como plantilla para otros, la comparte y publica versiones nuevas. Lo que ya existe pasa a la nueva al restaurarse.
+- Guarda un escritorio como plantilla para otros, la comparte y publica versiones nuevas. Lo que ya existe pasa a la nueva al restaurarse; en un despliegue, «Pasar a la versión nueva» restaura solo los atrasados y antes dice qué pierde cada uno.
 - Lo eliminado va a una papelera y se borra solo a la semana. Se cambia por categoría, de nada a un año.
 - Guarda puntos de recuperación de cada disco, a mano o cada cierto tiempo. Restaurar deja uno.
 - Muestra todas las pantallas de la clase en «Aula en vivo». El alumnado ve un aviso de que su docente puede ver su pantalla, y otro si hay una segunda conexión. Desde ahí se bloquea el teclado, se enseña una pantalla a todo el grupo y se manda un mensaje.
