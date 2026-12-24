@@ -44,7 +44,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 
 **Escritorios**
 - ⬜ Más memoria y procesadores por escritorio, según la cuota
-- ⬜ Editar, parar o borrar varios escritorios marcados
+- ✅ Iniciar, editar, parar o borrar varios escritorios marcados (`g/varios-escritorios`, aún sin unir; falta probarlo con máquinas reales)
 - ⬜ Aviso dentro del escritorio antes de apagarlo
 - ⬜ Apagado automático por tipo de cuenta, grupo y persona
 - ⬜ Traer un disco ya hecho, por ejemplo de VirtualBox
