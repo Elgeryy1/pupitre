@@ -213,7 +213,7 @@ async def formatos(e, t):
             f = await p.esperar(i)
             assert f["estado"] == "listo", (nombre, f)
             info = f["info"]
-            assert info["formato"].startswith({"qcow2": "QCOW2", "vdi": "VDI", "vmdk": "VMDK", "vpc": "VHD", "vhdx": "VHDX", "raw": "RAW", "ova": "VMDK"}[nombre]), info
+            assert info["formato"].startswith({"qcow2": "QCOW2", "vdi": "VDI", "vmdk": "VMDK", "vpc": "VHD", "vhdx": "VHDX", "raw": "imagen sin formato", "ova": "VMDK"}[nombre]), info
             assert info["virtual_bytes"] >= 3 << 20 and info["ocupa"] > 0, info
             assert sorted(x.name for x in p.carpeta(i).iterdir() if x.name != "ova.json") == ["ficha.json", "salida.qcow2"], nombre
             if nombre == "ova":
