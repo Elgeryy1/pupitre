@@ -26,6 +26,9 @@ def preparar(a):
     for ident, despliegue, dueno in (("par", "d", 4), ("suyo", None, 4), ("debeto", "d", QUIEN["beto"])):
         a.hacer("INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado,so,despliegue)"
                 " VALUES(?,?,?,3,'debian13xfce',?,?,1024,1,'aislada','listo',1,'linux',?)", ident, ident, dueno, "vdi-" + ident, ident, despliegue)
+    a.hacer("INSERT INTO despliegue_piezas(id,despliegue,nombre,plantilla,ram,cpu,red,creado) VALUES('z','d','Puesto','debian13xfce',1024,1,'aislada',1)")
+    a.hacer("INSERT INTO despliegue_para VALUES('d','grupo','general/A')")
+    a.hacer("UPDATE escritorios SET pieza='z' WHERE despliegue='d'")
 
 
 class Pantalla:

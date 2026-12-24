@@ -91,6 +91,8 @@ export function preparar(c) {
     mandar(); pintarSenales(); pintarBotones(); pintarPanel(); pintarCapa(); pintarNotas();
   }
   function abrir() {                                  // solo si el escritorio existe para quien mira
+    // Cortado de copiloto: no se quedan sus chapas ni sus botones.
+    if (!c.info && s?.copiloto) { s = null; puestos = ""; senales.replaceChildren(); botones.replaceChildren(); ws?.close(); }
     if (ws || !c.info) return;
     ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/escritorios/${encodeURIComponent(c.id)}/aula`);
     ws.onmessage = (ev) => llega(JSON.parse(ev.data));

@@ -30,4 +30,4 @@ form>progress{width:100%;height:10px;margin-top:1rem;accent-color:var(--marca)}.
 .tareas-pp{max-height:calc(100dvh - 70px);overflow:auto;width:min(440px,calc(100vw - 1.4rem));color:var(--tinta);display:grid;gap:.7rem}.tareas-pp button{margin-top:0}
 body.consola .barra{flex-wrap:wrap}
 @media(max-width:640px){.barra .senales{order:9;flex-basis:100%;flex-wrap:wrap}.capa.sola h1{font-size:1.7rem}.elige{flex:1 1 100%}.franja-horaria>div{flex:1 1 40%}}
-.barra select.turnos{width:auto;flex:0 1 auto;min-height:39px;padding:.2rem .5rem}
+.barra select.turnos{width:auto;flex:0 1 auto;min-height:36px;padding:.2rem .5rem;font-size:.92rem;background:#ffffff17;border-color:transparent;color:#fff}.barra select.turnos option{background:var(--papel);color:var(--tinta)}

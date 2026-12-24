@@ -19,8 +19,10 @@ async def pagina(navegador, url, sesion, ancho, quien):
     await c.add_cookies([{"name": "vdi_sesion", "value": sesion, "url": url}])
     p = await c.new_page()
     p.on("pageerror", lambda x: ERRORES.append(f"{quien}: {x}"))
+    # La consola pregunta por Windows en todos los escritorios, y en los de Linux contesta 403: ya pasaba antes.
+    p.on("response", lambda r: r.status == 403 and "/api/windows/" not in r.url and ERRORES.append(f"{quien}: 403 {r.url}"))
     # Cuando se corta al copiloto, su consola reintenta una vez y recibe 404: es lo previsto.
-    p.on("console", lambda m: m.type == "error" and "404" not in m.text and ERRORES.append(f"{quien}: {m.text}"))
+    p.on("console", lambda m: m.type == "error" and "404" not in m.text and "403" not in m.text and ERRORES.append(f"{quien}: {m.text}"))
     return p
 
 
@@ -83,6 +85,8 @@ async def vuelta(navegador, url, sesiones, ancho):
     await ana.get_by_text("Tienes el teclado").wait_for()
     await ana.get_by_role("button", name="Cortar").click()
     await beto.get_by_text("Ya no estás de copiloto").wait_for()
+    await beto.get_by_role("button", name="Pedir teclado").wait_for(state="detached")   # no se quedan sus botones
+    assert not await beto.get_by_text("Teclea Ana").count(), "se queda la chapa tras el corte"
     await foto(beto, "9-cortado", ancho)
     await ana.get_by_role("button", name="Copiloto").wait_for()
     await foto(ana, "10-solo", ancho)
