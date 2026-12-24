@@ -77,6 +77,7 @@ mod freno;
 mod grupos;
 mod guardar_proveedor;
 mod guardar_saml;
+mod guia;
 mod hora_punta;
 // Falta enganchar el repaso al arrancar y el periódico: ver ESTADO.md.
 #[allow(dead_code)]
@@ -383,6 +384,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| cuidado::ruta(metodo, camino))
         .or_else(|| asistente::ruta(metodo, camino))
         .or_else(|| examen::ruta(metodo, camino))
+        .or_else(|| guia::ruta(metodo, camino))
         .or_else(|| practicas::ruta(metodo, camino))
         .or_else(|| informe::ruta(metodo, camino))
         .or_else(|| cierre::ruta(metodo, camino))
@@ -782,6 +784,9 @@ impl PortalSolo {
                 "practica_valores",
                 "foto_plantilla",
                 "pruebas_carga",
+                "guias",
+                "guia_pasos",
+                "guia_publicada",
             ],
             true,
         )?;
@@ -802,6 +807,8 @@ impl PortalSolo {
         bd.a_la_vez(|bd| sucesos::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| tareas::retomar(bd))?;
         bd.a_la_vez(|bd| practicas::retomar(bd))?;
+        bd.a_la_vez(|bd| guia::barrer(bd, ahora))?;
+        guia::olvidar_provisionales(datos);
         bd.a_la_vez(|bd| crear::entregas::vigilar::retomar(bd))?;
         bd.a_la_vez(|bd| equipo::subida::retomar(bd, &motor))?;
         bd.a_la_vez(|bd| viajeras::retomar(bd, ahora))?;

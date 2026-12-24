@@ -65,11 +65,12 @@ function verComo(p) {
     try { await api(`personas/${p.id}/ver-como`, "POST"); location.hash = ""; location.reload(); } catch (e) { avisar(e.message, true); }
   });
 }
+const SIN_GUIAS = " También se eliminan sus borradores de guías; lo publicado se queda.";
 async function eliminar(p) {
   let n, tirados, pasan; try { const x = await api(`personas/${p.id}/borrar`); n = x.escritorios; tirados = x.papelera; pasan = Object.entries(x.pasan).filter(([, l]) => l.length); } catch (e) { return avisar(e.message, true); }     // los de ahora, no los de la última consulta
   const herencia = pasan.length ? ` Pasa a ser tuyo: ${pasan.map(([k, l]) => `${k} (${l.slice(0, 5).join(", ")}${l.length > 5 ? ` y ${l.length - 5} más` : ""})`).join(", ")}.` : "";
   const ruta = `personas/${p.id}/borrar`, borra = async (r, que) => { await api(r, "POST", que); avisar("Cuenta eliminada."); renovar(); };
-  if (!n) return confirmarBorrado(`Eliminar a ${p.nombre}`, ruta, {}, ["Se elimina su cuenta para siempre" + (tirados ? ", con lo que tiene en la papelera" : "") + "." + herencia], "Eliminar", (r) => borra(r, {}));
+  if (!n) return confirmarBorrado(`Eliminar a ${p.nombre}`, ruta, {}, ["Se elimina su cuenta para siempre" + (tirados ? ", con lo que tiene en la papelera" : "") + "." + (p.rol === "alumno" ? "" : SIN_GUIAS) + herencia], "Eliminar", (r) => borra(r, {}));
   const otras = datos.personas.filter((x) => x.id !== p.id && x.activa).sort((a, b) => (b.id === yo.id) - (a.id === yo.id));
   const elegido = () => f.elements.que.value ? { destino: +f.elements.que.value } : { escritorios: true };
   const zona = h("div");
@@ -86,7 +87,7 @@ async function eliminar(p) {
       try { await borra(visto(ruta, e), elegido()); d.close(); } catch (x) { if (cambiado(x)) await mirar(); throw x; }
     }, cerrarCon(() => d));
   f.querySelector("[role=alert]").before(zona); f.addEventListener("change", mirar);
-  d = dialogo(`Eliminar a ${p.nombre}`, h("p", { class: "tenue" }, `Tiene ${cuantos(n, "escritorio", "escritorios")}. Elige qué hacer.`), f); mirar();
+  d = dialogo(`Eliminar a ${p.nombre}`, h("p", { class: "tenue" }, `Tiene ${cuantos(n, "escritorio", "escritorios")}. Elige qué hacer.${p.rol === "alumno" ? "" : SIN_GUIAS}`), f); mirar();
 }
 const tipos = () => [["alumno", "Alumnado: usa sus escritorios"], ["docente", "Docente: lleva sus grupos"], ["gestor", "Gestión: lleva su categoría"], ["admin", "Administración: lo gestiona todo"]].filter(([r]) => yo.rol === "admin" || ROLES.indexOf(r) < ROLES.indexOf(yo.rol));
 const sugerencias = (grupos) => h("datalist", { id: "lista-grupos" }, [...new Set(grupos.map((g) => g.nombre))].map((g) => h("option", { value: g })));
@@ -131,7 +132,7 @@ async function enBloque(accion, valor, bien, ruta = "personas/bloque") {
 }
 async function borrarElegidas() {
   const n = elegidas.size, orden = "personas/bloque", e = await loQueSeBorra(orden, { ids: [...elegidas], accion: "borrar" });
-  escribir("Eliminar cuentas", e ? "No tiene vuelta atrás." : `Se borran para siempre ${cuantos(n, "cuenta", "cuentas")} con todos sus escritorios y archivos. Sus plantillas, despliegues, medios, redes de grupo y prácticas pasan a ser tuyos.`,
+  escribir("Eliminar cuentas", e ? "No tiene vuelta atrás. Sus borradores de guías se eliminan." : `Se borran para siempre ${cuantos(n, "cuenta", "cuentas")} con todos sus escritorios y archivos. Sus plantillas, despliegues, medios, redes de grupo y prácticas pasan a ser tuyos. Sus borradores de guías se eliminan.`,
     String(n), "Escribe el número de cuentas para confirmar", "Eliminar", () => enBloque("borrar", null, "Eliminándose", visto(orden, e)), ...(e ? [loQuePasa(e)] : []));
 }
 function barraBloque() {

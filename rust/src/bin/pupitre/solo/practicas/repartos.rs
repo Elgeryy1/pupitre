@@ -39,6 +39,15 @@ fn gobernado(c: &Contexto<'_>, x: &Value) -> Result<Option<Option<Value>>, Error
     Ok(alcanza(c, &x["autor"])?.then_some(None))
 }
 
+/// `guia`: cuántos pasos tiene la de su práctica. Solo si tiene.
+fn con_guia(bd: &Connection, y: &mut Value, practica: &str) -> Result<(), Error> {
+    let n = guia::pasos_publicados(bd, practica)?;
+    if n > 0 {
+        y["guia"] = json!(n);
+    }
+    Ok(())
+}
+
 /// `manda`: hace falta seguir mandando sobre sus escritorios, no solo haberlo repartido.
 pub(super) fn el_reparto(c: &Contexto<'_>, id: &str, manda: bool) -> Res<Reparto> {
     let no = "Esa práctica no existe.";
@@ -138,6 +147,7 @@ pub(super) fn lista(c: &Contexto<'_>) -> Res<Vec<Value>> {
             d,
         };
         junta(&mut y, r.para());
+        con_guia(c.bd, &mut y, t(&r.x, "practica"))?;
         res.push(y);
     }
     Ok(res)
@@ -202,7 +212,8 @@ pub(super) fn destino(
 pub(in crate::solo) fn repartir(c: &mut Contexto<'_>) -> Res<Cambio> {
     let (x, criterios) = la_practica(c, c.camino[1])?;
     laboratorio::repartible(c, t(&x, "id"))?;
-    if criterios.is_empty() {
+    // Una guía grabada se puede repartir sola, sin nada que corregir.
+    if criterios.is_empty() && guia::pasos_publicados(c.bd, t(&x, "id"))? == 0 {
         return conflicto("Añade antes algún criterio.".into());
     }
     sin_revisar(&x)?;
@@ -311,6 +322,7 @@ pub(super) fn ver(c: &mut Contexto<'_>) -> Res<Cambio> {
     ];
     let mut res = solo(&r.x, &claves);
     junta(&mut res, r.para());
+    con_guia(c.bd, &mut res, t(&r.x, "practica"))?;
     junta(
         &mut res,
         json!({"atrasada":atrasada,"maximo":puntuar(&r.criterios, &[])["maximo"],"personas":gente,"criterios":r.criterios}),
@@ -574,7 +586,7 @@ pub(super) fn actualizar(c: &mut Contexto<'_>) -> Res<Cambio> {
     laboratorio::repartible(c, t(&y, "id"))?;
     sin_revisar(&y)?;
     let practica = t(&y, "id").to_owned();
-    if criterios.is_empty() {
+    if criterios.is_empty() && guia::pasos_publicados(c.bd, t(&y, "id"))? == 0 {
         return conflicto("La práctica se ha quedado sin criterios.".into());
     }
     if c.bd
@@ -636,6 +648,9 @@ fn elegidas(d: &Value) -> Res<HashSet<i64>> {
 pub(super) fn corregir(c: &mut Contexto<'_>) -> Res<Cambio> {
     let r = el_reparto(c, c.camino[1], true)?;
     maleta::no_se_corrige(c.bd, r.id())?;
+    if r.criterios.is_empty() && guia::pasos_publicados(c.bd, t(&r.x, "practica"))? > 0 {
+        return conflicto("Esta práctica es solo una guía: no hay nada que corregir.".into());
+    }
     let estas = match &c.datos["personas"] {
         Value::Null => None,
         _ => Some(elegidas(c.datos)?),
@@ -1046,6 +1061,7 @@ pub(super) fn mios(c: &mut Contexto<'_>) -> Res<Cambio> {
             json!({"criterios":criterios,"comprobar":activo && !ver.is_empty(),"comprobando":c.aula.practicas.comprobando(&clave),
                 "comprobada":propia["cuando"],"aviso":t(&propia, "aviso")}),
         );
+        con_guia(c.bd, &mut y, t(&x, "practica"))?;
         // Dos escritorios del mismo reparto: cuenta el último, en el sitio del primero.
         match res.iter_mut().find(|z| z["id"] == y["id"]) {
             Some(z) => *z = y,

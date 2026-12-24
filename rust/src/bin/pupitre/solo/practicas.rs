@@ -104,6 +104,24 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     }
 }
 
+/// Título y práctica de un reparto, para quien lo tiene repartido o manda en él.
+pub(super) fn de_quien(c: &Contexto<'_>, reparto: &str) -> Res<(String, String)> {
+    let x = match repartos::suyos(c, Some(reparto))?.into_iter().next() {
+        Some(x) => x,
+        None if c.persona.rol >= Rol::Docente => {
+            repartos::el_reparto(c, reparto, false)?;
+            uno(
+                c.bd,
+                "SELECT * FROM practica_repartos WHERE id=?",
+                [reparto],
+            )?
+            .unwrap_or_default()
+        }
+        None => return falta("Esa práctica no existe."),
+    };
+    Ok((t(&x, "titulo").to_owned(), t(&x, "practica").to_owned()))
+}
+
 // Filas
 fn uno(bd: &Connection, sql: &str, args: impl Params) -> Result<Option<Value>, Error> {
     Ok(filas(bd, sql, args)?.into_iter().next())
@@ -269,6 +287,10 @@ fn lista(c: &mut Contexto<'_>) -> Res<Cambio> {
         if n > 0 {
             x["huecos"] = json!(n);
         }
+        let guia = guia::pasos_publicados(c.bd, t(x, "id"))?;
+        if guia > 0 {
+            x["guia"] = json!(guia);
+        }
     }
     Ok(Cambio::json(
         StatusCode::OK,
@@ -359,7 +381,9 @@ fn duplicar(c: &mut Contexto<'_>) -> Res<Cambio> {
         criterios,
         huecos: huecos::de_practica(c.bd, t(&x, "id"))?,
     };
+    guia::cabe_copia(c, t(&x, "id"))?;
     let id = apuntar(c, &copia, x["revisar"] != 0)?;
+    guia::copiar(c.bd, t(&x, "id"), &id)?;
     let nota = format!("Crea la práctica «{}»", copia.titulo);
     Ok(Cambio::json(
         StatusCode::CREATED,

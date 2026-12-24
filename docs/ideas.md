@@ -117,6 +117,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ **Red viva:** mapa de máquinas donde se conecta, se corta y se ve el tráfico (en la rama `g/red-viva`, sin unir: mapa, cortar y conectar y resumen del tráfico; faltan varias redes por persona)
 - ⬜ **Red paso a paso:** sale un paquete, se explica y se pulsa «Siguiente» (en la rama `g/red-paso-a-paso`, sin unir: detiene en el conmutador sin congelar máquinas, o graba y repasa; sin probar con máquinas reales)
 - ⬜ **Sucesos en directo:** cable cortado, red lenta o un disco que muere (en la rama `g/sucesos-directo`, sin unir; el disco es uno aparte de 64 MB en memoria que da errores, así que no hace falta punto de recuperación)
+- ⬜ **Grabar una guía:** el docente hace la práctica una vez y salen los pasos. Se graba desde la consola del navegador (no desde otros programas), se revisa y se publica en una práctica. Está en `g/grabar-guia`, probada con una máquina real (`pruebas/real_grabar_guia.py`), sin unir
 - ⬜ **Empresa de guardia:** incidencias, un jefe con prisa y servicios que vigilar
 - ⬜ **Empresa de guardia:** incidencias, un jefe con prisa y servicios que vigilar. Está hecha en la rama `g/empresa-guardia`, sin unir: falta probarla con máquinas de verdad (`pruebas/real_guardia.py`).
 - ⬜ **El relevo:** heredas la máquina de un compañero y su documentación. Con alumnos, permiso del centro

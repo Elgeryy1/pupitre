@@ -950,3 +950,8 @@ fn que_ha_cambiado() -> std::io::Result<()> {
 fn hora_punta() -> std::io::Result<()> {
     probar("tests/hora_punta_solo.py")
 }
+
+#[test]
+fn guias_grabadas() -> std::io::Result<()> {
+    probar("tests/grabar_guia_solo.py")
+}
