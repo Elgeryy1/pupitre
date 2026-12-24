@@ -128,7 +128,8 @@ async def recorrido(pide, ver, plan, que, aplica, equipos, esperar, cambia):
     await pide("docente", "POST", "nube/permiso", {"grupo": "general/A", "plantillas": ["base", "otra"]})
     g = (await ver("docente"))["grupos"]
     assert [x["clave"] for x in g] == ["general/A"], g
-    assert {p["id"]: (p["marcada"], p["compartida"]) for p in g[0]["plantillas"]} == {"base": (True, True), "otra": (True, True)}, g
+    suyas = {p["id"]: (p["marcada"], p["compartida"]) for p in g[0]["plantillas"] if p["id"] != "debian13xfce"}    # la de fábrica
+    assert suyas == {"base": (True, True), "otra": (True, True)}, g
     r = await ver()
     assert r["puede"] is True and [p["id"] for p in r["plantillas"]] == ["otra", "base"], r
 
