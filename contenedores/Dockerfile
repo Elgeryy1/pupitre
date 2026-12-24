@@ -19,7 +19,7 @@ FROM compilar AS web
 COPY web web
 COPY ayuda ayuda
 COPY instalar.sh .
-RUN chown -R nobody . && runuser -u nobody -- env D=/tmp HOME=/tmp bash instalar.sh --solo-novnc
+RUN chown -R nobody . && runuser -u nobody -- env PUPITRE=/tmp HOME=/tmp bash instalar.sh --solo-novnc
 
 # Las cuentas van antes que los paquetes: motor y portal tienen que dar el mismo número a cada una.
 FROM ${DEBIAN} AS comun
