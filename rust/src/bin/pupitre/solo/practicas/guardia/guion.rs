@@ -167,7 +167,7 @@ pub(super) fn leer(d: &Value) -> Res<Value> {
             &o_vacio(&x["quien"]),
             &format!("quién firma {donde}"),
             40,
-            callada,
+            true,
         )?;
         sucesos.push(json!({"id":clave(&x["id"], &sucesos),
             "minuto":entero(&x["minuto"], &format!("el minuto de {donde}"), 0, MAX_MINUTOS, 0)?,

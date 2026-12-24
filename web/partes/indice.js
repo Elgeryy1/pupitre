@@ -8,6 +8,7 @@ import "./clase.js";
 import "./recursos.js";
 import "./moodle.js";
 import "./practicas.js";
+import "./guardia.js";
 import "./asistente.js";
 import "./entregas.js";
 import "./examen.js";

@@ -1,0 +1,10 @@
+/* Empresa de guardia */
+.rejilla.guardia{grid-template-columns:repeat(auto-fill,minmax(min(430px,100%),1fr));align-items:start;margin-bottom:1.2rem}
+.turno-gd,.parte-gd{display:grid;gap:.7rem;align-content:start;min-width:0}.turno-gd p,.turno-gd h4,.parte-gd p,.parte-gd h4,.mensaje-gd p,.mensaje-gd h4{margin:0}
+.mensaje-gd{display:grid;gap:.45rem;overflow-wrap:anywhere}.mensaje-gd.hecha{background:var(--suave)}.mensaje-gd textarea{width:100%;margin-bottom:.4rem}
+.respuestas-gd,.bloques-gd{list-style:none;margin:0;padding:0;display:grid;gap:.5rem}.bloques-gd>li{border-top:1px solid var(--linea);padding-top:.5rem;overflow-wrap:anywhere}
+fieldset.caja{min-width:0;margin:.7rem 0}fieldset.caja legend{font-weight:700;padding:0 .3rem}.chequeo-gd{border-left:4px solid var(--linea);padding-left:.8rem;margin:.6rem 0}
+.codigo-gd{font-family:ui-monospace,Consolas,monospace;font-size:.9rem}
+.oculta-gd{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.guardia-pp>div{display:grid;gap:.9rem}
+@media(min-width:900px){body.con-guardia #pantalla{margin-right:400px}body.con-guardia .panel-pp{right:calc(400px + .7rem)}}

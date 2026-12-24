@@ -44,7 +44,7 @@ const EJEMPLO = {
 };
 
 // ---- Editor
-const unCampo = (f, c) => {
+export const unCampo = (f, c) => {
   const v = c[f.nombre] ?? f.defecto ?? "";
   if (f.clase === "si") return campo([f.nombre, f.etiqueta, { type: "checkbox", checked: c[f.nombre] === true }]);
   if (f.clase === "opcion") return campo([f.nombre, f.etiqueta, { opciones: f.opciones, value: v || f.opciones[0][0] }]);
@@ -53,7 +53,7 @@ const unCampo = (f, c) => {
 };
 let contador = 0;
 // Los mismos campos se repiten en cada criterio: sus identificadores no pueden coincidir.
-const unicos = (nodo) => { const n = "-c" + ++contador; for (const x of nodo.querySelectorAll("[id]")) x.id += n; for (const x of nodo.querySelectorAll("[for]")) x.htmlFor += n; for (const x of nodo.querySelectorAll("[aria-describedby]")) x.setAttribute("aria-describedby", x.getAttribute("aria-describedby") + n); return nodo; };
+export const unicos = (nodo) => { const n = "-c" + ++contador; for (const x of nodo.querySelectorAll("[id]")) x.id += n; for (const x of nodo.querySelectorAll("[for]")) x.htmlFor += n; for (const x of nodo.querySelectorAll("[aria-describedby]")) x.setAttribute("aria-describedby", x.getAttribute("aria-describedby") + n); return nodo; };
 
 function criterio(x, { quitar, mover }) {
   const c = x.comprobacion || { tipo: "paquete" }, suyos = h("div", {}), t = campo(["tipo", "Qué se comprueba", { opciones: tipos.map((y) => [y.tipo, y.titulo]), value: c.tipo }]), select = t.querySelector("select");
