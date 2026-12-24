@@ -4,8 +4,10 @@ use chrono::{Days, NaiveDate, NaiveDateTime, TimeDelta};
 pub(super) use claves::vacio;
 use pupitre::permisos::{self, en_grupo};
 use rusqlite::OptionalExtension;
-use sesion::consultas::{filas, parametros};
+use sesion::consultas::{filas, gobierna_como, parametros};
 use std::collections::HashSet;
+
+mod cambiar;
 
 const DIA: f64 = 86400.;
 
@@ -77,6 +79,12 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
             Ruta::nueva(Rol::Alumno, |c| resolver(calendario(c)))
         }
         (&Method::POST, ["reservas"]) => Ruta::nueva(Rol::Alumno, |c| resolver(reservar(c))),
+        (&Method::GET | &Method::HEAD, ["reservas", i]) if numero(i) => {
+            Ruta::nueva(Rol::Alumno, |c| resolver(cambiar::ver(c)))
+        }
+        (&Method::POST, ["reservas", i]) if numero(i) => {
+            Ruta::nueva(Rol::Alumno, |c| resolver(cambiar::cambiar(c)))
+        }
         (&Method::DELETE, ["reservas", i]) if numero(i) => {
             Ruta::nueva(Rol::Alumno, |c| resolver(anular(c)))
         }
@@ -469,12 +477,63 @@ fn gobierna(bd: &Connection, p: &Persona, x: &Reserva) -> rusqlite::Result<bool>
     Ok(x.persona == p.id || p.al_menos(Rol::Docente) && p.alcanza(bd, x.persona)?)
 }
 
-fn recado(bd: &Connection, persona: i64, ahora: f64, texto: &str) -> rusqlite::Result<()> {
-    bd.execute(
-        "INSERT INTO recados(persona,cuando,texto) VALUES(?,?,?)",
-        params![persona, ahora, texto],
-    )?;
+fn recado(bd: &Connection, persona: i64, ahora: f64, texto: &str) -> Result<(), Error> {
+    correo_reservas::avisar(bd, persona, ahora, texto)
+}
+
+/// Lo que habría que anular para hacer sitio, a falta de que lo confirme.
+fn sustituye(bd: &Connection, p: &Persona, quitar: &[Reserva]) -> Res<Cambio> {
+    let mut avisos = vec![];
+    for x in quitar {
+        let cuando = reservas::dia_hora(x.inicio)?;
+        avisos.push(if gobierna(bd, p, x)? {
+            format!("{}, {cuando}", x.titulo)
+        } else {
+            cuando
+        });
+    }
+    Ok(Cambio::json(
+        StatusCode::OK,
+        json!({"sustituye":avisos}),
+        None,
+    ))
+}
+
+fn desalojar(bd: &Connection, quitar: &[Reserva], ahora: f64) -> Res<()> {
+    for x in quitar {
+        bd.execute("DELETE FROM reservas WHERE id=?", [x.id])?;
+        recado(
+            bd,
+            x.persona,
+            ahora,
+            &format!(
+                "Se ha anulado tu reserva «{}» del {}: otra con más prioridad ocupa su sitio.",
+                x.titulo,
+                reservas::dia_hora(x.inicio)?
+            ),
+        )?;
+    }
     Ok(())
+}
+
+/// Lo que gasta un despliegue entero: la memoria de sus escritorios, o cuántos usan el recurso.
+fn gasto_despliegue(bd: &Connection, r: &Recurso, id: &str) -> Res<i64> {
+    let memoria = r.id == "memoria";
+    let n: i64 = bd.query_row(
+        "SELECT CASE WHEN ?2 THEN coalesce(sum(ram),0) ELSE count(*) END FROM escritorios e
+         WHERE despliegue=?1 AND estado NOT IN('papelera','desechando')
+         AND (?2 OR EXISTS(SELECT 1 FROM usa u WHERE u.escritorio=e.id AND u.recurso=?3))",
+        params![id, memoria, r.id],
+        |f| f.get(0),
+    )?;
+    match n {
+        0 if memoria => conflicto("Ese despliegue no tiene escritorios.".into()),
+        0 => conflicto(format!(
+            "Ningún escritorio de ese despliegue usa «{}».",
+            r.nombre
+        )),
+        n => Ok(n),
+    }
 }
 
 /// Para quién es: si es un grupo, su clave y cuántas unidades gasta.
@@ -508,6 +567,15 @@ fn destino(c: &Contexto<'_>, r: &Recurso) -> Res<(bool, String, i64)> {
             ));
         }
         return Ok((false, objeto.into(), if memoria { ram } else { 1 }));
+    }
+    if d["ambito"] == "despliegue" {
+        if !c.persona.al_menos(Rol::Docente)
+            || gobierna_como(bd, c.persona, objeto, false)? != Some(true)
+        {
+            return falta("Ese despliegue no existe.");
+        }
+        let gasto = gasto_despliegue(bd, r, objeto)?;
+        return Ok((true, format!("{}{objeto}", reservas::DESPLIEGUE), gasto));
     }
     if d["ambito"] == "grupo"
         && c.persona.lleva_grupo(bd, objeto)?
@@ -630,34 +698,9 @@ fn reservar(c: &mut Contexto<'_>) -> Res<Cambio> {
         nuevas.push((a, b));
     }
     if !quitar.is_empty() && d["sustituir"] != true {
-        let mut avisos = vec![];
-        for x in &quitar {
-            let cuando = reservas::dia_hora(x.inicio)?;
-            avisos.push(if gobierna(bd, p, x)? {
-                format!("{}, {cuando}", x.titulo)
-            } else {
-                cuando
-            });
-        }
-        return Ok(Cambio::json(
-            StatusCode::OK,
-            json!({"sustituye":avisos}),
-            None,
-        ));
+        return sustituye(bd, p, &quitar);
     }
-    for x in &quitar {
-        bd.execute("DELETE FROM reservas WHERE id=?", [x.id])?;
-        recado(
-            bd,
-            x.persona,
-            ahora,
-            &format!(
-                "Se ha anulado tu reserva «{}» del {}: otra con más prioridad ocupa su sitio.",
-                x.titulo,
-                reservas::dia_hora(x.inicio)?
-            ),
-        )?;
-    }
+    desalojar(bd, &quitar, ahora)?;
     let serie = format!("{:012x}", rand::random::<u64>() >> 16);
     let sitio = d["sitio"] == true && r.id == "memoria" && p.al_menos(Rol::Gestor);
     for (a, b) in &nuevas {
@@ -752,7 +795,11 @@ fn calendario(c: &mut Contexto<'_>) -> Res<Cambio> {
             y["de"] = texto("SELECT nombre FROM personas WHERE id=?", &x.persona)?
                 .unwrap_or_default()
                 .into();
-            y["para"] = if x.grupo {
+            y["para"] = if let Some(d) = x.objeto.strip_prefix(reservas::DESPLIEGUE) {
+                texto("SELECT nombre FROM despliegues WHERE id=?", &d)?
+                    .unwrap_or_default()
+                    .into()
+            } else if x.grupo {
                 x.objeto.split_once('/').map_or("", |g| g.1).into()
             } else {
                 texto("SELECT nombre FROM escritorios WHERE id=?", &x.objeto)?
@@ -789,6 +836,8 @@ pub(super) fn limpiar(bd: &Connection, ahora: f64) -> Result<(), Error> {
     bd.execute("DELETE FROM reservas WHERE fin<?", [ahora - 90. * DIA])?;
     bd.execute("DELETE FROM recados WHERE cuando<?", [ahora - 30. * DIA])?;
     bd.execute("DELETE FROM reservas WHERE NOT EXISTS(SELECT 1 FROM personas p WHERE p.id=reservas.persona)
-        OR ambito='escritorio' AND fin>? AND objeto NOT IN(SELECT id FROM escritorios)", [ahora])?;
+        OR ambito='escritorio' AND fin>?1 AND objeto NOT IN(SELECT id FROM escritorios)
+        OR ambito='grupo' AND fin>?1 AND substr(objeto,1,12)='despliegue:/'
+        AND substr(objeto,13) NOT IN(SELECT id FROM despliegues)", [ahora])?;
     Ok(())
 }

@@ -32,6 +32,7 @@ mod compartir_entradas;
 mod config_proveedor;
 mod configuracion_acceso;
 pub(crate) mod copias;
+mod correo_reservas;
 mod correo_smtp;
 mod crear;
 mod cuenta;
@@ -659,6 +660,7 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "correos_reservas",
             ],
             true,
         )?;

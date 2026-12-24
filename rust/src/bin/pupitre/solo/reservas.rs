@@ -1,6 +1,7 @@
 //! Al iniciar, una asignación individual se descuenta antes que la del grupo.
 use super::*;
 use chrono::{Datelike, Local, TimeZone};
+use rusqlite::OptionalExtension;
 
 use pupitre::permisos::grupos_de;
 use std::collections::BTreeSet;
@@ -8,6 +9,24 @@ use std::collections::BTreeSet;
 /// La memoria de una clase se aparta un poco antes, para que pueda ir arrancando.
 const MARGEN: f64 = 900.;
 const GRACIA: f64 = 90.;
+/// Una reserva para un despliegue es de grupo, con esto delante de su identificador. La barra la separa como un grupo.
+pub(super) const DESPLIEGUE: &str = "despliegue:/";
+
+/// Los grupos de quien lo tiene y, si es de un despliegue, el suyo.
+fn etiquetas(bd: &Connection, id: &str, dueno: i64) -> Result<BTreeSet<String>, Error> {
+    let mut g = grupos_de(bd, dueno)?;
+    let suyo: Option<String> = bd
+        .query_row("SELECT despliegue FROM escritorios WHERE id=?", [id], |f| {
+            f.get(0)
+        })
+        .optional()?
+        .flatten();
+    g.extend(
+        suyo.filter(|d| !d.is_empty())
+            .map(|d| format!("{DESPLIEGUE}{d}")),
+    );
+    Ok(g)
+}
 
 pub(super) struct Reserva {
     persona: i64,
@@ -21,7 +40,9 @@ pub(super) struct Reserva {
 impl Reserva {
     fn cubre(&self, id: &str, dueno: i64, grupos: &BTreeSet<String>) -> bool {
         if self.grupo {
-            self.persona == dueno || grupos.contains(&self.objeto)
+            // La de un grupo sirve también para los de quien la hizo; la de un despliegue, solo para él.
+            self.persona == dueno && !self.objeto.starts_with(DESPLIEGUE)
+                || grupos.contains(&self.objeto)
         } else {
             self.objeto == id
         }
@@ -79,7 +100,7 @@ pub(super) fn repartir(
         );
         total += gasto;
         if !activas.is_empty() {
-            let grupos = grupos_de(bd, p)?;
+            let grupos = etiquetas(bd, &e, p)?;
             if let Some(x) = activas
                 .iter_mut()
                 .find(|x| x.queda >= gasto && x.cubre(&e, p, &grupos))
@@ -117,7 +138,7 @@ pub(super) fn permitir(
 ) -> Result<Option<String>, Error> {
     let bd = c.bd;
     let t = c.ahora;
-    let grupos = grupos_de(bd, dueno)?;
+    let grupos = etiquetas(bd, id, dueno)?;
     let mut consulta=bd.prepare("SELECT r.id,r.nombre,r.activo,r.obligatoria,r.unidades FROM recursos r JOIN usa u ON u.recurso=r.id WHERE u.escritorio=?
         UNION ALL SELECT id,nombre,activo,obligatoria,unidades FROM recursos WHERE id='memoria' AND activo=1")?;
     let mut recursos = consulta.query([id])?;
@@ -213,7 +234,7 @@ pub(super) fn vencidos(bd: &Connection, t: f64) -> Result<Vec<(String, String)>,
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut res = vec![];
     for (recurso, hasta, nombre, id, dueno) in filas {
-        let grupos = grupos_de(bd, dueno)?;
+        let grupos = etiquetas(bd, &id, dueno)?;
         let reservas = leer(bd, &recurso, t, t + 2. * 86400.)?;
         let fin = seguido(&reservas, t, |x| x.cubre(&id, dueno, &grupos));
         // La han alargado o la han anulado.
@@ -273,7 +294,7 @@ pub(super) fn sobran(
             break;
         }
         let (id, ram, dueno): (String, i64, i64) = (r.get(0)?, r.get(1)?, r.get(2)?);
-        let grupos = grupos_de(bd, dueno)?;
+        let grupos = etiquetas(bd, &id, dueno)?;
         if !protegido(&id)? && !activas.iter().any(|x| x.cubre(&id, dueno, &grupos)) {
             res.push(id);
             falta -= ram;
