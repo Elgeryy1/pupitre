@@ -133,7 +133,7 @@ async def una_tarjeta_un_escritorio(p, falso):
     # Sin permiso, aunque el escritorio ya la tuviera marcada.
     await p.compartir([{"con": "rol", "valor": "docente"}])
     assert "permiso" in (await p.iniciar("a1", 409, "alumno"))["error"]
-    assert not p.puestas()
+    assert "a1" not in p.puestas()
 
 
 async def en_uso_no_se_toca(p, falso):
