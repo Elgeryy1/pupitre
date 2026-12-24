@@ -787,7 +787,7 @@ fn red(c: &mut Contexto<'_>, origen: &str, cosa: &Cosa, mut l: Linea) -> Res<Lin
     let (quien, ..) = dueno(c, origen, &x["dueno"], &mut l)?;
     let datos = json!({"nombre":x["nombre"],"categoria":categoria,"grupo":grupo,
         "rango":x["rango"],"dhcp":x["dhcp"] != false});
-    let id = despliegues::pasa(redes::crear(&mut como(c, &quien, &datos))?.into())?;
+    let id = despliegues::pasa(redes::crear(&mut como(c, &quien, &datos))?)?;
     apuntar(
         c,
         origen,

@@ -180,7 +180,7 @@ fn ensayo(c: &mut Contexto<'_>) -> Res<Cambio> {
     comprobar_proveedor(c.bd, c.datos)?;
     let p = pedido_de(c.datos)?;
     let carpeta = su_carpeta(c);
-    let m = formato::leer(&carpeta).or_else(|e| conflicto(e))?;
+    let m = formato::leer(&carpeta).or_else(conflicto)?;
     let mut t = Marcha {
         m: &m,
         p: &p,
@@ -234,7 +234,7 @@ fn preparar(c: &mut Contexto<'_>) -> Res<Cambio> {
     let seguir = c.camino[1] == "seguir";
     let antes = obra(c.bd)?;
     let carpeta = su_carpeta(c);
-    let m = formato::leer(&carpeta).or_else(|e| conflicto(e))?;
+    let m = formato::leer(&carpeta).or_else(conflicto)?;
     if seguir {
         let Some(o) = antes.filter(|o| o.estado != "acabada" && o.estado != "deshecha") else {
             return conflicto("No hay ninguna mudanza a medias.".into());
