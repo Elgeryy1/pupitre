@@ -92,11 +92,11 @@ async def principal():
             async with rust(datos) as base:
                 await recorrido(pide, ver, plan, que, aplica, equipos, esperar, cambia)
 
-        with closing(sqlite3.connect(datos / "portal.db")) as db:
-            lineas = [q for q, in db.execute("SELECT que FROM registro")]
-            for trozo in ("Crea «web» para alumno", "Elimina «web» de alumno", "Edita «web» de alumno", "Aplica un archivo de la nube de clase",
-                          "Cambia las plantillas de la nube de clase del grupo general/A: 2"):
-                assert any(trozo in q for q in lineas), (trozo, lineas)
+            with closing(sqlite3.connect(datos / "portal.db")) as db:
+                lineas = [q for q, in db.execute("SELECT que FROM registro")]
+                for trozo in ("Crea «web» para alumno", "Elimina «web» de alumno", "Edita «web» de alumno", "Aplica un archivo de la nube de clase",
+                              "Cambia las plantillas de la nube de clase del grupo general/A: 2"):
+                    assert any(trozo in q for q in lineas), (trozo, lineas)
     print("Nube de clase: todo bien.")
 
 
