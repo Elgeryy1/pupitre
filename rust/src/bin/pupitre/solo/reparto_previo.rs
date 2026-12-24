@@ -186,11 +186,11 @@ fn candidatos(c: &Contexto<'_>, accion: &str, id: &str, datos: &Value) -> Res<Ve
                 )
             })
             .collect::<Vec<_>>(),
-        _ => c
-            .bd
-            .prepare("SELECT con,valor FROM despliegue_para WHERE despliegue=? AND con<>'sin'")?
-            .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?,
+        _ => {
+            c.bd.prepare("SELECT con,valor FROM despliegue_para WHERE despliegue=? AND con<>'sin'")?
+                .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?
+        }
     };
     let mut consulta = c.bd.prepare(&format!(
         "SELECT p.id,p.nombre,p.grupo,p.activa FROM (SELECT ? con,? valor) x JOIN personas p ON {nombrada}"
