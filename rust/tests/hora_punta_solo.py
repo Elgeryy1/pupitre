@@ -34,8 +34,8 @@ class Web:
             ok = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nhola"
             if self.modo == "lento":
                 await asyncio.sleep(2.4)
-            elif self.modo == "satura" and self.activas > self.cabe:
-                await asyncio.sleep(2.4)
+            elif self.modo == "satura":
+                await asyncio.sleep(2.4 if self.activas > self.cabe else 1)
             elif self.modo == "fuera":
                 ok = f"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{self.fuera}/\r\nContent-Length: 0\r\n\r\n".encode()
             elif self.modo == "falta":
@@ -210,7 +210,7 @@ async def webs(p, web, fuera):
     await p.topes(segundos=10)
     web.de_cero("satura")
     r = await p.prueba(nivel="clase")
-    assert 2 <= r["aguanta"] <= 7 and "más de 2 segundos" in r["resumen"] and "procesador del escritorio está al 100 %" in r["resumen"], r
+    assert 3 <= r["aguanta"] <= 10 and "más de 2 segundos" in r["resumen"] and "procesador del escritorio está al 100 %" in r["resumen"], r
     p.uso("u-uno", cpu=20, ram=40)
     r2 = await p.prueba(nivel="clase")
     assert "no se puede saber la causa" in r2["resumen"], r2

@@ -382,14 +382,10 @@ impl Cuenta {
                 )
                 .replace('.', ",");
             }
+            // Las primeras lecturas desde que va mal: no hay una por cada escalón.
             let cerca = |f: fn(&Escalon) -> &Vec<f64>| {
-                media(
-                    &resto
-                        .iter()
-                        .take(3)
-                        .flat_map(|x| f(x.1).iter().copied())
-                        .collect::<Vec<_>>(),
-                )
+                let v = resto.iter().flat_map(|x| f(x.1).iter().copied());
+                media(&v.take(3).collect::<Vec<_>>())
             };
             let (cpu, ram) = (cerca(|e| &e.cpu), cerca(|e| &e.ram));
             if servidor_cargado {
@@ -409,7 +405,7 @@ impl Cuenta {
                 .iter()
                 .flat_map(|x| x.1.ms.iter().copied())
                 .collect::<Vec<_>>();
-            let p = percentil(&mut todas, 95).unwrap_or(0);
+            let p = percentil(&mut todas, 95).unwrap_or(0).max(1);
             frase = format!(
                 "Aguanta bien las {ultimo} visitas a la vez que se han llegado a probar: casi todas contestadas en menos de {p} ms."
             );
