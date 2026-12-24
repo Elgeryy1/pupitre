@@ -253,15 +253,21 @@ impl Capturas {
         }
     }
 
-    /// En `GET /api/estado`, los escritorios conectados a una red que se está capturando.
-    pub fn avisar(&self, bd: &Connection, datos: &mut Value) -> rusqlite::Result<()> {
-        let mut capturados: HashMap<String, Vec<&str>> = HashMap::new();
+    /// De cada escritorio conectado a una red que se está capturando, cuáles son.
+    pub fn escritorios(&self, bd: &Connection) -> rusqlite::Result<HashMap<String, Vec<String>>> {
+        let mut capturados: HashMap<String, Vec<String>> = HashMap::new();
         for c in self.lista.iter().filter(|c| c.acabada.is_none()) {
             let mut q = bd.prepare("SELECT escritorio FROM tarjetas WHERE red=?")?;
             for e in q.query_map([c.red], |f| f.get(0))? {
-                capturados.entry(e?).or_default().push(&c.red_nombre);
+                capturados.entry(e?).or_default().push(c.red_nombre.clone());
             }
         }
+        Ok(capturados)
+    }
+
+    /// En `GET /api/estado`, lo mismo en cada escritorio.
+    pub fn avisar(&self, bd: &Connection, datos: &mut Value) -> rusqlite::Result<()> {
+        let capturados = self.escritorios(bd)?;
         if capturados.is_empty() {
             return Ok(());
         }

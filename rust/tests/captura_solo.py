@@ -200,7 +200,11 @@ async def principal():
                     return False
             await hasta(pasa,que="el conmutador no une las tarjetas")
             assert await capturadas("alumno")=={}
+            # Con un enlace directo, sin cuenta, también se sabe
+            ficha=(await pedir("docente","POST","visores/f/enlace",cod=201))["ruta"].split("#")[1]
+            assert (await pedir(None,"POST","enlace/ver",{"ficha":ficha})).get("capturada") is None
             uno=await empezar("alumno",2)
+            assert (await pedir(None,"POST","enlace/ver",{"ficha":ficha}))["capturada"]==["Red personal"]
             assert (await empezar("alumno",2,409))["error"]=="Ya se está capturando esta red."
             assert await capturadas("alumno")=={"e":["Red personal"],"f":["Red personal"]}
             assert await capturadas("libre")=={}
