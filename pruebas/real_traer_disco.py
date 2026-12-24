@@ -1,7 +1,7 @@
 """Traer un disco de verdad y arrancarlo, contra una instancia con su libvirt. No se ha ejecutado al escribirlo.
 
-Crea antes la instancia (bash pruebas/instancia.sh nueva traer 8098), entra como administrador y saca una clave de la API
-en «Cuenta → API». Hace falta un disco pequeño que arranque (por ejemplo, una imagen de nube de Linux) y qemu-img.
+Crea antes la instancia (bash pruebas/instancia.sh nueva traer 8098). Recién creada, con INSTANCIA=traer se da de alta sola;
+si ya está en uso, entra como administrador y saca una clave de la API en «Cuenta → API». Hace falta un disco pequeño que arranque (por ejemplo, una imagen de nube de Linux) y qemu-img.
 
     CLAVE=vdi_… DISCO=/ruta/al/disco.qcow2 URL=http://127.0.0.1:8098 python3 pruebas/real_traer_disco.py
 
@@ -9,10 +9,12 @@ Convierte ese disco a VDI, VMDK, VHD, VHDX, QCOW2 y RAW, y monta un OVA; sube ca
 guarda una captura de la pantalla (hay que mirarla: debe verse el sistema arrancado) y lo elimina. Con FIRMWARE=uefi si
 el disco arranca con UEFI, y SO=win10 con un Windows.
 """
+import http.cookiejar
 import io
 import json
 import os
 import pathlib
+import secrets
 import subprocess
 import tarfile
 import tempfile
@@ -20,19 +22,20 @@ import time
 import urllib.error
 import urllib.request
 
-URL, CLAVE, DISCO = os.environ.get("URL", "http://127.0.0.1:8098"), os.environ["CLAVE"], pathlib.Path(os.environ["DISCO"])
+URL, CLAVE, DISCO = os.environ.get("URL", "http://127.0.0.1:8098"), os.environ.get("CLAVE"), pathlib.Path(os.environ["DISCO"])
 FIRMWARE, SO = os.environ.get("FIRMWARE", "bios"), os.environ.get("SO", "linux")
 FOTOS = pathlib.Path(os.environ.get("FOTOS", tempfile.mkdtemp(prefix="traer-fotos-")))
 FOTOS.mkdir(parents=True, exist_ok=True)
+WEB = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
 
 def pide(metodo, ruta, datos=None, cuerpo=None, crudo=False):
-    cabeceras = {"Authorization": "Bearer " + CLAVE, "Content-Type": "application/json" if cuerpo is None else "application/octet-stream"}
+    cabeceras = {**({"Authorization": "Bearer " + CLAVE} if CLAVE else {"Origin": URL}), "Content-Type": "application/json" if cuerpo is None else "application/octet-stream"}
     if datos is not None:
         cuerpo = json.dumps(datos).encode()
     r = urllib.request.Request(URL + "/api/" + ruta, data=cuerpo, method=metodo, headers=cabeceras)
     try:
-        with urllib.request.urlopen(r, timeout=300) as x:
+        with WEB.open(r, timeout=300) as x:
             return x.read() if crudo else json.load(x)
     except urllib.error.HTTPError as e:
         raise SystemExit(f"{metodo} {ruta}: {e.code} {e.read().decode(errors='replace')}")
@@ -77,7 +80,14 @@ OVF = """<?xml version="1.0"?>
 </VirtualHardwareSection></VirtualSystem></Envelope>"""
 
 
+def alta():
+    codigo = pathlib.Path.home() / "vdi/instancias" / os.environ["INSTANCIA"] / "codigo-instalacion"
+    pide("POST", "configurar", dict(codigo=codigo.read_text().strip(), usuario="admin", nombre="Administración", clave=secrets.token_urlsafe(14)))
+
+
 def main():
+    if not CLAVE:
+        alta()
     with tempfile.TemporaryDirectory() as t:
         t = pathlib.Path(t)
         entrada = json.loads(subprocess.check_output(["qemu-img", "info", "--output=json", str(DISCO)]))["format"]
