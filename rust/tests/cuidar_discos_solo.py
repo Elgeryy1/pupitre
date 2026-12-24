@@ -117,10 +117,14 @@ class Portal:
         return self.fila("SELECT volumen,generacion,estado FROM escritorios WHERE id=?", i)
 
 
+def parar(pasos, nombre):
+    (pasos / f"{nombre}.llega").unlink(missing_ok=True)
+    (pasos / f"{nombre}.para").touch()
+
+
 async def llega(pasos, nombre):
     for _ in range(600):
         if (pasos / f"{nombre}.llega").exists():
-            (pasos / f"{nombre}.llega").unlink()
             return
         await asyncio.sleep(.02)
     raise AssertionError("no llega a " + nombre)
@@ -202,7 +206,7 @@ async def alguien_llega(cliente, pasos, t):
         async with rust(datos) as base:
             p = Portal(cliente, base, sesiones, datos)
             # Mientras se compacta por encargo, no se puede iniciar, guardar, restaurar ni eliminar
-            (pasos / "bajado.para").touch()
+            parar(pasos, "bajado")
             await p("cuidado/discos/e/compactar", {}, cod=202)
             await llega(pasos, "bajado")
             assert p.escritorio()[2] == "copiando"
@@ -215,7 +219,7 @@ async def alguien_llega(cliente, pasos, t):
             x = await p.acabado("e")
             assert "Compactado" in x["nota"] and p.escritorio() == ("vdi-e-g2.qcow2", 2, "apagado"), x
             # Comprobar no cierra el escritorio: si lo quieren iniciar, se deja
-            (pasos / "bajado.para").touch()
+            parar(pasos, "bajado")
             await p("cuidado/discos/f/comprobar", {}, cod=202)
             await llega(pasos, "bajado")
             await p("escritorios/f/encender", {}, rol="alumno")
@@ -224,7 +228,7 @@ async def alguien_llega(cliente, pasos, t):
             (pasos / "bajado.para").unlink()
             # Cambia el original mientras se guarda el nuevo
             crear(c, "vdi-g")
-            (pasos / "subido.para").touch()
+            parar(pasos, "subido")
             await p("cuidado/discos/g/compactar", {}, cod=202)
             await llega(pasos, "subido")
             with open(c / "vdi-g", "r+b") as f:
@@ -301,7 +305,7 @@ async def repaso(cliente, pasos, t):
             p = Portal(cliente, base, sesiones, datos)
             await asyncio.sleep(1)
             assert not any(d["comprobado"] for d in (await p("cuidado/discos"))["discos"])
-            (pasos / "bajado.para").touch()
+            parar(pasos, "bajado")
             p.cambiar("DELETE FROM examenes")
             await llega(pasos, "bajado")
             primero = p.fila("SELECT escritorio FROM cuidado_discos WHERE haciendo<>''")[0]
