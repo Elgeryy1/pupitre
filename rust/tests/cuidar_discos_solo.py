@@ -106,7 +106,7 @@ class Portal:
         return await self.acabado(i)
 
     def fila(self, sql, *args):
-        with closing(sqlite3.connect(self.datos / "portal.db")) as db:
+        with closing(sqlite3.connect(self.datos / "portal.db", timeout=10)) as db:
             return db.execute(sql, args).fetchone()
 
     def cambiar(self, sql, *args):
