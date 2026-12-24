@@ -1,0 +1,88 @@
+"""Grabar una guía con un escritorio de verdad y el portal ya en marcha. NO está pensada para la batería de pruebas.
+Usa la cuenta de un docente y un escritorio SUYO, encendido y de pruebas (se hace clic y se teclea en él).
+Lo que crea (un borrador y una práctica) lo elimina al acabar.
+Uso: PORTAL=<dirección> USUARIO=<docente> CLAVE=<contraseña> ESCRITORIO=<identificador> python pruebas/real_grabar_guia.py"""
+import io, os, pathlib, secrets, sys, tempfile
+from PIL import Image
+from playwright.sync_api import sync_playwright
+
+URL, ESCRITORIO = os.environ["PORTAL"].rstrip("/"), os.environ["ESCRITORIO"]
+FOTOS = pathlib.Path(tempfile.mkdtemp(prefix="guia-"))
+TECLEADO, malos = "zz" + secrets.token_hex(5), 0
+
+
+def ok(que, v, dato=""):
+    global malos
+    malos += not v
+    print("OK   " if v else "FALLO", que, dato, flush=True)
+
+
+def api(p, metodo, ruta, datos=None):
+    r = p.request.fetch(f"{URL}/api/{ruta}", method=metodo, headers={"Origin": URL}, data=datos)
+    return r.status, (r.json() if "json" in r.headers.get("content-type", "") else r.body())
+
+
+def pasos(p, n):
+    for _ in range(150):
+        t = p.locator(".guia-grabando strong").text_content() or ""
+        if f": {n} paso" in t:
+            return True
+        p.wait_for_timeout(100)
+    return False
+
+
+with sync_playwright() as pw:
+    nav = pw.chromium.launch(executable_path=os.environ.get("NAVEGADOR"))
+    p = nav.new_context(viewport={"width": 1360, "height": 850}, locale="es-ES").new_page()
+    p.set_default_timeout(20000)
+    errores, guia, practica = [], None, None
+    p.on("pageerror", lambda e: errores.append(str(e)))
+    p.goto(URL)
+    p.get_by_label("Usuario").fill(os.environ["USUARIO"])
+    p.get_by_label("Contraseña", exact=True).fill(os.environ["CLAVE"])
+    p.get_by_role("button", name="Entrar", exact=True).click()
+    p.locator(".lado").wait_for()
+    antes = {g["id"] for g in api(p, "GET", "guias")[1]["guias"]}
+    try:
+        p.goto(f"{URL}/consola?id={ESCRITORIO}")
+        p.wait_for_selector("#pantalla canvas")
+        p.locator("#grabar-guia").click()
+        p.get_by_role("button", name="Empezar a grabar").click()
+        p.locator(".guia-grabando").wait_for()
+        p.wait_for_timeout(1500)
+        c = p.locator("#pantalla canvas").bounding_box()
+        p.mouse.click(c["x"] + c["width"] / 2, c["y"] + c["height"] / 2)
+        ok("un clic en la máquina es un paso", pasos(p, 1))
+        p.wait_for_timeout(1200)
+        p.keyboard.type(TECLEADO)
+        p.keyboard.press("Enter")
+        ok("Intro es otro paso", pasos(p, 2))
+        p.wait_for_timeout(1200)
+        p.screenshot(path=FOTOS / "1-grabando.png")
+        p.get_by_role("button", name="Parar").click()
+        p.locator(".guia-borrador li").first.wait_for()
+        guia = next(g["id"] for g in api(p, "GET", "guias")[1]["guias"] if g["id"] not in antes)
+        x = api(p, "GET", "guias/" + guia)[1]
+        ok("lo tecleado no está en ningún texto", TECLEADO not in str(x))
+        for i, paso in enumerate(x["pasos"], 1):
+            codigo, foto = api(p, "GET", f"guias/{guia}/pasos/{paso['id']}/imagen")
+            im = Image.open(io.BytesIO(foto)).convert("RGB")
+            im.save(FOTOS / f"paso-{i}.png")
+            ok(f"la captura {i} tiene imagen", codigo == 200 and len(im.getcolors(1 << 24)) > 2, f"{im.size}, {len(foto) // 1024} KiB")
+        for paso in x["pasos"]:
+            if not paso["texto"]:
+                api(p, "POST", f"guias/{guia}/pasos/{paso['id']}", {"texto": "Paso de prueba"})
+        codigo, r = api(p, "POST", f"guias/{guia}/publicar", {})
+        ok("se publica", codigo == 200, r)
+        practica = r.get("practica")
+        p.screenshot(path=FOTOS / "2-borrador.png")
+    finally:
+        if practica:
+            ok("se elimina la práctica de prueba", api(p, "DELETE", "practicas/" + practica)[0] == 200)
+        for g in api(p, "GET", "guias")[1]["guias"]:
+            if g["id"] not in antes:
+                ok("se elimina el borrador de prueba", api(p, "DELETE", "guias/" + g["id"])[0] == 200)
+        ok("sin errores en la página", not errores, errores)
+        nav.close()
+print(f"Fallos: {malos}. Capturas en {FOTOS}: míralas, comprueba la marca del clic y bórralas.")
+sys.exit(bool(malos))
