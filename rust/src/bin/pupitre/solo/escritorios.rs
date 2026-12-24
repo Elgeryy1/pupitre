@@ -157,7 +157,7 @@ pub(super) fn alcanzado(
     }))
 }
 
-fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+pub(super) fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let id = c.camino[1];
     let p = c.persona;
     let disco = c.camino[0] == "discos";
@@ -189,7 +189,12 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             c.bd.query_row("SELECT uuid FROM escritorios WHERE id=?", [id], |r| {
                 r.get(0)
             })?;
-        c.motor.ocupado(&uuid)
+        // Parar no espera: se pone detrás de lo que haya en la cola y lo que sobre se quita.
+        if matches!(accion, "apagar" | "forzar") {
+            c.motor.retenido(&uuid)
+        } else {
+            c.motor.ocupado(&uuid)
+        }
     } {
         return Ok(conflicto(OCUPADO));
     }

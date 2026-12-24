@@ -344,10 +344,12 @@ fn un_fallo_al_final_no_deja_restos() -> Result<(), Error> {
         // La limpieza de siempre vacía la cola.
         equipo::apagado::limpiar(&mut *x.p.estado()?)?;
         let r = x.p.real()?;
-        while let Some(o) = r.cola.sacar() {
-            x.p.cumplir(&o)?;
-            r.cola.hecha(&o);
-            r.soltar(o.de());
+        for carril in crate::solo::colas::Carril::TODOS {
+            while let Some(o) = r.cola.sacar(carril) {
+                x.p.cumplir(&o.obra)?;
+                r.cola.hecha(&o.obra);
+                r.soltar(o.obra.de());
+            }
         }
         assert_eq!(x.uno::<i64>("count(*) FROM sobrantes")?, 0);
         assert_eq!(std::fs::read_dir(x.ruta(""))?.count(), 3);

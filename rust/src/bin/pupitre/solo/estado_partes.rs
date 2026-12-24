@@ -128,10 +128,37 @@ fn sacar(x: &mut Value, campo: &str) -> Value {
         .unwrap_or_default()
 }
 
+/// «Vas el 7.º»: a quien espera turno se le dice su puesto, sin decir quién va delante.
+fn puestos(bd: &Connection, motor: &Central, res: &mut Value) -> Result<(), Error> {
+    let Some(cola) = motor.colas() else {
+        return Ok(());
+    };
+    // Si no hay nada en marcha, lo que espera sale ya: no hay cola que contar.
+    let inicios = if cola.iniciando() {
+        cola.puestos()
+    } else {
+        Default::default()
+    };
+    let largas = cola.puestos_largas();
+    if inicios.is_empty() && largas.is_empty() {
+        return Ok(());
+    }
+    let mut consulta = bd.prepare("SELECT uuid FROM escritorios WHERE id=?")?;
+    for e in lista(res, "escritorios")? {
+        let id = texto(e, "id")?.to_owned();
+        let uuid: String = consulta.query_row([&id], |f| f.get(0))?;
+        if let Some(n) = inicios.get(&uuid).or_else(|| largas.get(&id)) {
+            e["cola"] = json!(n);
+        }
+    }
+    Ok(())
+}
+
 impl Partes<'_> {
     /// `res` ya trae los escritorios que ve esa persona, sin los ocultos.
     pub(super) fn poner(self, bd: &Connection, p: &Persona, res: &mut Value) -> Result<(), Error> {
         let ahora = segundos()?;
+        puestos(bd, self.motor, res)?;
         if p.al_menos(Rol::Docente) {
             despliegues(bd, p, res)?;
             res["tareas"] = tareas(bd, p)?.into();

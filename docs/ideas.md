@@ -90,12 +90,12 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ Cambiar una reserva, reservar para un despliegue y avisar por correo si se anula
 - ⬜ Avisar a quien afecta quitar un recurso
 - ⬜ Uso por periodos y gráficas de meses
-- ⬜ Lista de trabajos con progreso, cancelar y reintentar
+- ⬜ Lista de trabajos con progreso, cancelar y reintentar (en la rama `g/trabajos`, sin unir; falta probarlo con KVM)
 - ⬜ Avisos que salen solos: «tu papelera se vacía mañana», «cuota casi llena»
 - ⬜ Aviso cuando se crea una cuenta de administración
 
 **Motor y servidor**
-- ⬜ Colas separadas: forzar, iniciar y apagar, con «vas el 7.º»
+- ⬜ Colas separadas: forzar, iniciar y apagar, con «vas el 7.º» (en la rama `g/trabajos`, sin unir; falta probarlo con KVM)
 - ⬜ Dar por perdida a tiempo una orden que no contesta (empezado en `servidor`)
 - ⬜ Decir siempre por qué se paró un escritorio
 - ⬜ Borrar una cuenta en un solo paso, sin que pueda quedar a medias
