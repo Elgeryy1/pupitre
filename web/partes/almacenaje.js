@@ -145,7 +145,7 @@ async function subirPortada(p, archivo) {
 const tablaUso = (p, l) => cuadro(["Escritorio", "De", "Versión"], l.map((e) => [e.nombre, e.dueno_nombre + (e.grupo ? ` · ${e.grupo}` : ""), e.version < p.version ? h("span", { class: "junto" }, `${e.version} (anterior)`) : String(e.version)]));
 const verUso = (p) => conDetalle(p, (x) => {
   const d = dialogo(`Quién usa «${p.nombre}»`, h("p", { class: "tenue" }, `Versión ${p.version}. Ocupa ${peso(x.ocupado)}${x.iguales.length ? `, que comparte con ${x.iguales.map((t) => `«${t}»`).join(", ")}` : ""}.${x.dueno_nombre ? ` Es de ${x.dueno_nombre}.` : ""}`),
-    h("div", { class: "corredera" }, conArbol(p.id, (a) => [arbol(p.nombre, a), ...cuanto(a)])),
+    conArbol(p.id, (a) => [arbol(p.nombre, a), ...cuanto(a)]),
     h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar")));
 });
 const borrarPlantilla = (p) => conDetalle(p, (x) => {
