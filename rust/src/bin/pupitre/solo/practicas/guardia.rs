@@ -437,13 +437,14 @@ fn bandeja(ficha: &Value, d: &Datos) -> Vec<Value> {
         );
         l.push(y);
     }
-    // Lo último que ha llegado, arriba.
-    l.sort_by(|a, b| {
-        b["entregada"]
-            .as_f64()
-            .partial_cmp(&a["entregada"].as_f64())
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    // Arriba lo que está sin resolver, y dentro de cada grupo lo último que ha llegado.
+    let orden = |x: &Value| {
+        (
+            !x["resuelta"].is_null(),
+            std::cmp::Reverse((x["entregada"].as_f64().unwrap_or(0.) * 1000.) as i64),
+        )
+    };
+    l.sort_by_key(orden);
     l
 }
 
