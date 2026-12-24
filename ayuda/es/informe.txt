@@ -1,0 +1,16 @@
+titulo: Preparar el informe mensual
+para: gestor
+orden: 3
+pantallas: informe
+palabras: informe; dirección; resumen; uso del aula; PDF; imprimir; horas punta; mensual
+consigue: Una página que dirección entiende, sin nombres de alumnos.
+
+1. Entra en {informe} y elige el mes.
+2. Lee «Qué conviene decidir» y, si sale, «Faltan datos».
+3. Pulsa [Imprimir o guardar en PDF].
+4. En la ventana que se abre, elige la impresora o «Guardar como PDF».
+
+Si falla
+- Sale «Faltan datos»: el mes no ha terminado, o el portal no tiene apuntado todo. No se rellena lo que falta.
+- Un grupo no aparece: lo usaron muy pocas personas y va con «Los demás grupos, juntos».
+- No salen cifras de uso: lo usaron muy pocas personas y podrían reconocerse.
