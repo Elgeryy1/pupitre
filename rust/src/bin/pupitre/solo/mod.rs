@@ -81,6 +81,7 @@ mod miniaturas;
 mod moodle;
 pub mod motor;
 mod mudanza_centro;
+pub(crate) use mudanza_centro::orden as sacar_centro;
 mod mudanzas;
 mod obligar_correo;
 mod obras;

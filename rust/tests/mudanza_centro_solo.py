@@ -10,6 +10,7 @@ import random
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -312,6 +313,7 @@ async def caida(cliente):
             await asyncio.sleep(.4)
             p.proceso.kill()
             await p.proceso.wait()
+        os.environ["VDI_PRUEBA_PRISA"] = "1"  # la limpieza, cada segundo y no cada minuto
         async with abierto(cliente, datos, sesiones) as p:
             v = await p.ver()
             assert v["obra"]["estado"] == "interrumpida", v["obra"]
@@ -325,9 +327,14 @@ async def caida(cliente):
             assert v["resumen"]["no"] == 0 and v["obra"]["hecho"] == v["obra"]["total"], (v["obra"], v["lineas"][:5])
             assert p.uno("SELECT COUNT(*) FROM plantillas WHERE nombre LIKE 'Plantilla %'") == 4
             assert len(p.discos()) == antes_discos + 4, p.discos()
-            # El disco a medias de la caída puede seguir en la cola de borrado, nunca uno de una plantilla.
+            # El disco a medias de la caída está en la cola de borrado y la limpieza se lo lleva: no se queda para siempre.
             assert p.uno("SELECT COUNT(*) FROM sobrantes WHERE volumen IN(SELECT volumen FROM plantillas)") == 0
+            fin = time.time() + 30
+            while p.uno("SELECT COUNT(*) FROM sobrantes") or list((datos / "discos-de-prueba").glob(".*a-medias")):
+                assert time.time() < fin, (p.sql("SELECT * FROM sobrantes"), list((datos / "discos-de-prueba").iterdir()))
+                await asyncio.sleep(.5)
             assert p.uno("SELECT COUNT(*) FROM personas WHERE usuario LIKE 'profe%'") == 18
+    os.environ.pop("VDI_PRUEBA_PRISA")
     print("caída, pausa y seguir: bien")
 
 
@@ -360,10 +367,65 @@ async def sin_sitio(cliente):
     print("falta de sitio: bien")
 
 
+async def sacar(datos, destino, origen="portal de prueba"):
+    env = {"PATH": os.environ["PATH"], "VDI_DATOS": str(datos)}
+    p = await asyncio.create_subprocess_exec(sys.argv[1], "centro", "sacar", str(destino), origen, env=env,
+                                             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    sale, error = await p.communicate()
+    return p.returncode, sale.decode() + error.decode()
+
+
+async def ida_y_vuelta(cliente):
+    """Lo que saca «pupitre centro sacar» de un portal se trae entero en otro, con la plantilla sin capas."""
+    with tempfile.TemporaryDirectory() as t:
+        carpeta = Path(t) / "sacado"
+        async with portales(preparar) as (a, _, datos, sesiones):
+            async with abierto(cliente, datos, sesiones) as p:
+                (datos / "mudanza").mkdir()
+                x = centro(datos / "mudanza", 2)
+                x["grupos"] = x["grupos"][:2]
+                x["personas"] = [y for y in x["personas"] if y["id"] in ("d0", "d1", "d8", "d9", "a0", "a1", "a8", "a9")]
+                x["despliegues"] = x["despliegues"][:2]
+                poner(datos / "mudanza", x)
+                await p.traer(proveedor="", tope=0)
+                # La primera plantilla pasa a colgar de una base, como las que se guardan desde un escritorio.
+                volumen = p.uno("SELECT volumen FROM plantillas WHERE nombre='Plantilla 0'")
+                d = datos / "discos-de-prueba"
+                (d / volumen).rename(d / "vdi-base-de-prueba.qcow2")
+                subprocess.run([QEMU, "create", "-q", "-f", "qcow2", "-b", "vdi-base-de-prueba.qcow2", "-F", "qcow2", volumen], check=True, cwd=d)
+                p.sql("UPDATE personas SET activa=0 WHERE usuario='al001'")
+                gente = p.sql("SELECT usuario,rol,grupo,correo FROM personas WHERE activa=1 AND usuario NOT IN('admin') ORDER BY usuario")
+                antes = sorted(f.read_bytes() for f in d.iterdir())
+            fallo, dice = await sacar(datos, carpeta)
+            assert fallo == 0 and "desactivadas" in dice, dice
+            assert sorted(f.read_bytes() for f in (datos / "discos-de-prueba").iterdir()) == antes, "de aquí solo se lee"
+            fallo, dice = await sacar(datos, carpeta)
+            assert fallo and "no está vacía" in dice, dice
+        m = json.loads((carpeta / "mudanza.json").read_text("utf-8"))
+        assert sorted(f.name for f in carpeta.iterdir()) == sorted(["mudanza.json", *(t["disco"]["archivo"] for t in m["plantillas"])])
+        texto = json.dumps(m)
+        assert "al001" not in texto and "externa$$" not in texto and "sin$$" not in texto
+        for t_ in m["plantillas"]:
+            info = json.loads(subprocess.check_output([QEMU, "info", "--output=json", carpeta / t_["disco"]["archivo"]]))
+            assert "backing-filename" not in info, info
+        async with portales(preparar) as (a, _, datos, sesiones):
+            async with abierto(cliente, datos, sesiones) as p:
+                shutil.copytree(carpeta, datos / "mudanza")
+                v = await p.traer(personas={y["id"]: {"que": "emparejar"} for y in m["personas"] if y["usuario"] in ("admin", "gestor", "docente", "alumno")}, tope=0)
+                assert v["resumen"]["no"] == 0 and v["resumen"]["conflicto"] == 0, (v["resumen"], v["lineas"][:8])
+                aqui = p.sql("SELECT usuario,rol,grupo,correo FROM personas WHERE activa=1 AND usuario NOT IN('admin') ORDER BY usuario")
+                assert [y for y in aqui] == gente, (aqui, gente)
+                assert p.uno("SELECT COUNT(*) FROM plantillas WHERE nombre LIKE 'Plantilla %'") == 2
+                assert p.uno("SELECT COUNT(*) FROM despliegues") == 2 and p.uno("SELECT COUNT(*) FROM redes WHERE nombre='Prácticas SMX1'") == 1
+                assert p.uno("SELECT COUNT(*) FROM compartido WHERE tipo='plantilla' AND con='grupo'") == 2
+                assert p.uno("SELECT COUNT(*) FROM docencia WHERE grupo LIKE 'SMX%'") == 4
+    print("sacar y traer: bien")
+
+
 async def main():
     assert QEMU, "hace falta qemu-img"
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
-        for prueba in (hostiles, entero, parte_y_enlace, caida, sin_sitio):
+        for prueba in (hostiles, entero, parte_y_enlace, caida, sin_sitio, ida_y_vuelta):
             await prueba(cliente)
 
 

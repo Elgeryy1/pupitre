@@ -279,6 +279,8 @@ impl Simulado {
         self.tamanos.remove(nombre);
         self.crudos.remove(nombre);
         if let Some(ruta) = self.archivo(nombre) {
+            // Y lo que dejó a medias una caída.
+            let _ = std::fs::remove_file(ruta.with_file_name(format!(".{nombre}.a-medias")));
             let _ = std::fs::remove_file(ruta);
         }
         Ok(())

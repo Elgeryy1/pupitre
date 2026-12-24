@@ -1,6 +1,20 @@
 # Traer un centro desde otro portal
 
-Pupitre lee una carpeta con un formato propio. El programa que la saca del otro portal va aparte.
+Pupitre lee una carpeta con un formato propio. Si el otro portal también es Pupitre, la saca él mismo; para otros
+productos hace falta un programa aparte que escriba ese formato.
+
+## Sacarla de otro Pupitre
+
+En el servidor de origen, con la cuenta del portal y sitio para todas las plantillas (dos veces la mayor de más):
+
+```sh
+VDI_DATOS=~/vdi/datos PUPITRE_LIBVIRT=qemu:///system pupitre centro sacar /ruta/vacia "nombre del centro"
+```
+
+- El portal de Rust tiene que estar parado; el de Python puede seguir. De la base y de los discos solo se lee. Hace falta `qemu-img`.
+- Cada plantilla sale en un solo disco, sin base. El nombre del final es el `origen`: si se saca otra vez, usa el mismo.
+- No salen las cuentas desactivadas, las plantillas desactivadas, los grupos secundarios ni las variables UEFI (lo dice al acabar),
+  ni las redes personales, las prácticas, los medios o los escritorios. La plantilla de fábrica solo si la usa un despliegue.
 
 ## Cómo se hace
 

@@ -2,10 +2,12 @@
 //! pausa, informe y deshacer. Solo administración.
 mod formato;
 mod pasos;
+mod sacar;
 use super::*;
 use pasos::{Marcha, Paso, Pedido, Plan, Salida};
 use recursos::{Res, conflicto, mal, resolver};
 use rusqlite::OptionalExtension;
+pub(crate) use sacar::orden;
 use sesion::consultas::{adjunto_csv, filas};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;

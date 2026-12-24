@@ -205,6 +205,7 @@ async fn arrancar() -> Result<(), Error> {
             "copias" => consola(copias_cli::ejecutar).await,
             "instalar" => consola(motor::instalar).await,
             "actualizar" => consola(actualizar_cli::ejecutar).await,
+            "centro" => consola(solo::sacar_centro).await,
             _ => Err("Orden no válida.".into()),
         };
     }
