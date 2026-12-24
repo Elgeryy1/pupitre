@@ -407,7 +407,9 @@ fn vencer(bd: &Connection, ahora: f64) -> Result<(), Error> {
         [],
     )?;
     let vencidas = bd
-        .prepare("SELECT id,titulo,autor,limite FROM tareas WHERE estado='activa' AND recoge=1 AND cerrada=0 AND limite<=?")?
+        // Con su despliegue eliminado pero recuperable, el plazo espera: no hay de dónde recoger.
+        .prepare("SELECT id,titulo,autor,limite FROM tareas WHERE estado='activa' AND recoge=1 AND cerrada=0 AND limite<=?
+            AND NOT EXISTS(SELECT 1 FROM despliegues_borrados b WHERE b.id=tareas.despliegue)")?
         .query_map([ahora], |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?, f.get(3)?)))?
         .collect::<rusqlite::Result<Vec<(String, String, Option<i64>, f64)>>>()?;
     for (id, titulo, autor, limite) in vencidas {

@@ -1300,7 +1300,8 @@ mod pruebas {
              CREATE TABLE enchufes(puerto INTEGER NOT NULL, escritorio TEXT NOT NULL, red INTEGER NOT NULL, mac TEXT NOT NULL);
              CREATE TABLE usa(escritorio TEXT NOT NULL, recurso TEXT NOT NULL, hasta REAL NOT NULL);
              CREATE TABLE maquinas_turno(pedida TEXT NOT NULL, escritorio TEXT NOT NULL, aviso TEXT NOT NULL DEFAULT '');
-             CREATE TABLE maquinas_pedidas(id TEXT PRIMARY KEY, titulo TEXT NOT NULL, recoger INTEGER NOT NULL DEFAULT 0, cerrada INTEGER NOT NULL DEFAULT 0, limite REAL);
+             CREATE TABLE maquinas_pedidas(id TEXT PRIMARY KEY, titulo TEXT NOT NULL, tipo TEXT NOT NULL DEFAULT '', valor TEXT NOT NULL DEFAULT '', recoger INTEGER NOT NULL DEFAULT 0, cerrada INTEGER NOT NULL DEFAULT 0, limite REAL);
+             CREATE TABLE despliegues_borrados(id TEXT PRIMARY KEY);
              CREATE TABLE examen_puestos(examen TEXT NOT NULL, escritorio TEXT NOT NULL, fase TEXT NOT NULL);
              CREATE TABLE reservas(id TEXT PRIMARY KEY, recurso TEXT NOT NULL, persona INTEGER NOT NULL, ambito TEXT NOT NULL,
                  objeto TEXT NOT NULL, inicio REAL NOT NULL, fin REAL NOT NULL, unidades INTEGER NOT NULL DEFAULT 1);

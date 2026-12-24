@@ -89,6 +89,37 @@ async def nuevo(p, nombre="Redes"):
     return r["id"]
 
 
+def enlazar(p, i):
+    """Cuelga del despliegue una tarea, una práctica corregida, unas máquinas pedidas y un enlace del aula virtual."""
+    pieza = p.uno("SELECT id FROM despliegue_piezas WHERE nombre='Servidor'")
+    p.sql("INSERT INTO tareas(id,titulo,detalle,carpeta,autor,despliegue,creado,recoge,estado,limite) VALUES('t','Práctica 1','','P1',3,?,1,1,'activa',4e9)", i)
+    p.sql("INSERT INTO tarea_para(tarea,escritorio,persona,nombre,usuario,grupo,reparto,reparto_cuando,reparto_generacion,entrega,n,bytes) "
+          "SELECT 't',id,dueno,'A','a','A','hecho',1,generacion,'hecho',1,3 FROM escritorios WHERE pieza=?", pieza)
+    p.sql("INSERT INTO entregas(tarea,escritorio,archivo,ruta) SELECT 't',escritorio,'0','nota.txt' FROM tarea_para")
+    p.sql("INSERT INTO practica_repartos(id,titulo,enunciado,criterios,despliegue,pieza,autor,creado) VALUES('r','Redes','E','[]',?,?,3,1)", i, pieza)
+    p.sql("INSERT INTO practica_alumnos(reparto,persona,nombre,usuario,grupo,escritorio,estado,cuando,resultados,nota,comentario,publicado) "
+          "SELECT 'r',dueno,'A','a','A',id,'hecha',1,'[]',7.5,'Bien','{\"nota\":7.5}' FROM escritorios WHERE pieza=?", pieza)
+    p.sql("INSERT INTO maquinas_pedidas(id,titulo,autor,tipo,valor,para,categoria,creado,limite,recoger) VALUES('m','Entrega',3,'despliegue',?,'Redes','general',1,4e9,1)", i)
+    p.sql("INSERT INTO lti_plataformas(id,nombre,activa,emisor,cliente,ajustes,categoria,creado) VALUES('l','Aula',1,'https://aula.invalid','c','{}','general',1)")
+    p.sql("INSERT INTO lti_cursos(id,plataforma,contexto,nombre,grupo) VALUES(1,'l','k','Curso','A')")
+    p.sql("INSERT INTO lti_recursos(id,curso,tipo,objeto,titulo,autor,creado) VALUES('e',1,'despliegue',?,'Enlace',3,1)", i)
+    p.sql("INSERT INTO lti_actividades(id,curso,enlace,titulo,recurso,visto) VALUES(1,1,'n','Actividad','e',1)")
+    p.sql("INSERT INTO lti_notas(actividad,persona,nota,comentario) VALUES(1,4,7.5,'Bien')")
+    return foto(p)
+
+
+def foto(p):
+    return tuple(p.sql(f"SELECT * FROM {t} ORDER BY 1,2") for t in ("tarea_para", "entregas", "practica_repartos", "practica_alumnos",
+                 "maquinas_pedidas", "lti_recursos", "lti_actividades", "lti_notas"))
+
+
+async def mirar(p, i):
+    """Lo que ve el docente por la web: la práctica repartida con sus personas, escritorios y notas."""
+    r = await p.pide("GET", "repartos/r")
+    assert r["despliegue"] == i and [(q["nota"], bool(q["escritorio"])) for q in r["personas"]] == [(7.5, True)] * 3, r
+    return r["despliegue"], [(q["persona"], q["escritorio"], q["nota"], q["publicada"]) for q in r["personas"]]
+
+
 async def principal(cliente):
     sesiones_extra = {}
     async with portales(lambda a: gente(a, sesiones_extra)) as (_, _, datos, sesiones):
@@ -105,7 +136,18 @@ async def principal(cliente):
             assert len(tarjetas) == 6, tarjetas
             antes = p.todo()
             assert len(antes[0]) == 6 and antes[4] and antes[6], antes
+            vinculos = enlazar(p, i)
+            vistas = await mirar(p, i)
             await p.eliminar(i)
+            # Ni el repaso de tareas, ni el de prácticas, ni el de entregas tocan lo que cuelga de él.
+            p.sql("UPDATE tareas SET limite=1")
+            p.sql("UPDATE maquinas_pedidas SET limite=1")
+            await asyncio.sleep(3)
+            await p.pide("GET", "estado", rol="admin")
+            # Una corrección a medias se queda sin escritorio; al recuperar deja de ser un error.
+            p.sql("UPDATE practica_alumnos SET estado='espera' WHERE persona=4")
+            await p.espera("que la corrección se quede sin escritorio", lambda: p.uno("SELECT estado FROM practica_alumnos WHERE persona=4") == "error")
+            assert p.sql("SELECT cerrada FROM tareas") == [(0,)] and p.sql("SELECT cerrada FROM maquinas_pedidas") == [(0,)]
             assert {x[4] for x in p.escritorios()} == {"papelera"} and p.uno("SELECT count(*) FROM despliegues_borrados") == 1
 
             # Quién puede: quien podía eliminarlo. Para el resto no existe.
@@ -117,6 +159,9 @@ async def principal(cliente):
             for rol in ("admin", "gestor", "docente"):
                 (x,) = await p.borrados(rol)
                 assert x["id"] == i and len(x["vuelven"]) == 6 and not x["no_vuelven"] and x["bloqueo"] is None and len(x["papelera"]) == 6, (rol, x)
+            assert any("Venció algún plazo" in a for a in x["avisos"]), x
+            p.sql("UPDATE tareas SET limite=4e9")
+            p.sql("UPDATE maquinas_pedidas SET limite=4e9")
             await p.recuperar(i, visto="otra", estado=409)
             assert {x[4] for x in p.escritorios()} == {"papelera"}
 
@@ -125,6 +170,9 @@ async def principal(cliente):
             assert p.todo() == antes, (p.todo(), antes)
             assert p.sql("SELECT escritorio,red,orden,numero FROM tarjetas ORDER BY 1") == tarjetas
             assert p.uno("SELECT count(*) FROM despliegues_borrados") == 0
+            # Tareas, práctica corregida con su nota, máquinas pedidas y enlaces del aula virtual vuelven a encontrarlo.
+            assert foto(p) == vinculos, (foto(p), vinculos)
+            assert await mirar(p, i) == vistas, (await mirar(p, i), vistas)
             assert (await p.recuperar(i, visto="x"))["ya"] is True and p.todo() == antes, "repetirlo no duplica"
             await p.pide("POST", f"despliegues-borrados/{i}/recuperar", {}, "ajena", 404)
 
@@ -154,11 +202,15 @@ async def principal(cliente):
             # Lo que puede haber cambiado, todo a la vez.
             p.sql("INSERT INTO plantillas(id,nombre,detalle,volumen,estado,creado,dueno) SELECT 'mia','Mía','',volumen,'lista',creado,3 FROM plantillas WHERE id='debian13xfce'")
             servidor = p.uno("SELECT id FROM despliegue_piezas WHERE nombre='Servidor'")
+            p.sql("INSERT INTO recursos(id,nombre,unidades,creado) VALUES('gpu2','Segunda tarjeta',1,0)")
+            p.sql("INSERT INTO usa(escritorio,recurso) SELECT id,'gpu2' FROM escritorios WHERE dueno=4")
             p.sql("UPDATE despliegue_piezas SET plantilla='mia' WHERE id=?", servidor)
             p.sql("UPDATE escritorios SET plantilla='mia' WHERE pieza=? AND dueno=4", servidor)
             await p.eliminar(i)
             await p.pide("DELETE", f"redes/{p.uno('SELECT id FROM redes')}")
+            await p.pide("DELETE", "recursos/gpu2", rol="admin")
             (x,) = await p.borrados()
+            assert any("El recurso «Segunda tarjeta» ya no existe" in a for a in x["avisos"]), x
             assert any("La red «Prácticas» ya no existe" in a for a in x["avisos"]), x
             de = lambda q: [x[0] for x in p.sql("SELECT id FROM escritorios WHERE dueno=? ORDER BY nombre", q)]
             vaciado = de(5)[0]

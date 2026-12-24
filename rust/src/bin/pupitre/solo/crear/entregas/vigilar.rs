@@ -71,7 +71,9 @@ pub(in crate::solo) fn retomar(bd: &Connection) -> Result<(), Error> {
 pub(in crate::solo) fn vencer(bd: &Connection, ahora: f64) -> Result<(), Error> {
     for q in filas(
         bd,
-        "SELECT * FROM maquinas_pedidas WHERE recoger=1 AND cerrada=0 AND limite<=?",
+        // Con su despliegue eliminado pero recuperable, el plazo espera.
+        "SELECT * FROM maquinas_pedidas WHERE recoger=1 AND cerrada=0 AND limite<=?
+            AND NOT (tipo='despliegue' AND EXISTS(SELECT 1 FROM despliegues_borrados b WHERE b.id=maquinas_pedidas.valor))",
         [ahora],
     )? {
         let qid = q["id"].as_str().ok_or("Falta la entrega.")?;

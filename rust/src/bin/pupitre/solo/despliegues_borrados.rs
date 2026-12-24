@@ -61,6 +61,7 @@ pub(super) fn guardar(c: &Contexto<'_>, id: &str) -> Result<(), Error> {
             "SELECT count(*) n FROM reservas WHERE ambito='escritorio' AND fin>?2 AND objeto IN(SELECT id FROM escritorios WHERE despliegue=?1)",
             params![id, c.ahora])?[0]["n"],
         "redes": de("SELECT DISTINCT r.id,r.nombre FROM tarjetas t JOIN redes r ON r.id=t.red JOIN escritorios e ON e.id=t.escritorio WHERE e.despliegue=?")?,
+        "recursos": de("SELECT DISTINCT r.id,r.nombre FROM usa u JOIN recursos r ON r.id=u.recurso JOIN escritorios e ON e.id=u.escritorio WHERE e.despliegue=?")?,
         "escritorios": escritorios,
     });
     bd.execute(
@@ -381,6 +382,27 @@ fn plan(c: &mut Contexto<'_>, x: &Borrado) -> Result<Plan, Error> {
             ));
         }
     }
+    // Lo mismo con un recurso reservable que se haya eliminado.
+    for r in lista(&d["recursos"]) {
+        if !hay(bd, "SELECT 1 FROM recursos WHERE id=?", [texto(&r["id"])])? {
+            avisos.push(format!(
+                "El recurso «{}» ya no existe: los escritorios vuelven sin él.",
+                texto(&r["nombre"])
+            ));
+        }
+    }
+    let vencidos: i64 = bd.query_row(
+        "SELECT (SELECT count(*) FROM tareas WHERE despliegue=?1 AND estado='activa' AND recoge=1 AND cerrada=0 AND limite<=?2)
+            +(SELECT count(*) FROM maquinas_pedidas WHERE tipo='despliegue' AND valor=?1 AND recoger=1 AND cerrada=0 AND limite<=?2)",
+        params![x.id, c.ahora],
+        |r| r.get(0),
+    )?;
+    if vencidos > 0 {
+        avisos.push(
+            "Venció algún plazo de entrega mientras estaba eliminado: se recogerá al recuperarlo."
+                .into(),
+        );
+    }
     if !lista(&d["horarios"]).is_empty() {
         avisos.push("Sus horarios vuelven como estaban.".into());
     }
@@ -611,6 +633,11 @@ fn poner(c: &mut Contexto<'_>, x: &Borrado, p: &Plan) -> Result<(), Error> {
             )?;
             enchufes::soltar(bd, id)?;
         }
+        // Lo que se quedó a medio corregir al irse el escritorio ya no es un error.
+        bd.execute(
+            "UPDATE practica_alumnos SET estado=iif(resultados IS NULL,'','hecha'),aviso='' WHERE escritorio=? AND estado='error' AND aviso='Su escritorio ya no está.'",
+            [id],
+        )?;
     }
     bd.execute("DELETE FROM despliegues_borrados WHERE id=?", [&x.id])?;
     Ok(())
