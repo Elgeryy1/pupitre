@@ -120,7 +120,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ **¿Qué ha cambiado?** Archivos y programas distintos de la plantilla
 - ⬜ **Conductor y copiloto:** dos personas en un escritorio, por turnos
 - ⬜ **Tinta encima:** dibujar sobre la pantalla que se enseña
-- ⬜ **Nube de clase:** pedir máquinas con código
+- ⬜ **Nube de clase:** pedir máquinas con código (hecha en la rama `g/nube-clase`, sin unir)
 - ⬜ **La factura:** cuánto habría costado y gastado cada máquina
 - ⬜ **Hora punta:** visitas falsas para ver qué aguanta una web
 - ⬜ **Maleta forense:** investigar un incidente fabricado

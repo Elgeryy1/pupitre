@@ -13,6 +13,6 @@
 .motivo-n{color:var(--malt);font-size:.92rem;flex-basis:100%}
 .maquinas-n li{display:flex;flex-wrap:wrap;gap:.4rem .8rem;align-items:center;overflow-wrap:anywhere}.maquinas-n button{min-height:34px;padding:.1rem .8rem}
 .ejemplos-n{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:.9rem}.ejemplos-n>div{min-width:0}
-.ejemplos-n pre{background:var(--gris);border-radius:8px;padding:.6rem .8rem;overflow:auto;font-size:.85rem}
+.ejemplos-n pre{background:var(--gris);color:var(--tinta);border-radius:8px;padding:.6rem .8rem;overflow:auto;font-size:.85rem}
 .nube-n+.caja,.nube-n+.caja~.caja{margin-bottom:.9rem}
 @media(max-width:900px){.nube-n{grid-template-columns:minmax(0,1fr)}.codigo-n textarea,.numeros-n{height:18rem}}
