@@ -97,7 +97,9 @@ El motor se actualiza aparte, con los escritorios parados: `docker compose build
 - `motor`: root **dentro del contenedor**, sin `privileged`, con `/dev/kvm`, `/dev/net/tun`, sus grupos de control
   (`writable-cgroups`) y las capacidades que `compose.yaml` justifica una a una.
 - Quien controle el portal controla libvirt, y con él el contenedor del motor y los discos. Es así también en la instalación normal.
-- **Diferencia con la instalación normal:** no hay un perfil AppArmor por máquina. Las separa el usuario sin privilegios de
+- **Diferencia con la instalación normal:** el aislamiento entre escritorios de la red de internet no lo pone libvirt
+  (necesita escribir en `/sys`), sino una regla de nftables del motor (`VDI_AISLAR_PUERTOS=0` en el portal).
+- **Otra diferencia:** no hay un perfil AppArmor por máquina. Las separa el usuario sin privilegios de
   QEMU, su filtro de llamadas y el contenedor.
 
 ## Lo que este paso no trae

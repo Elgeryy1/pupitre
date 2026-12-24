@@ -184,6 +184,8 @@ def main():
         def ping():
             return correr(a, f"ping -c 2 -W 2 {practicas[b]}")[0] == 0
         comprobar("una máquina llega a la otra por la red de prácticas", esperar("ping", ping, 60))
+        otra_de_b = next(x for x in direcciones(b) if x.startswith("10.77.0."))
+        comprobar("por la red de internet una máquina no llega a la otra", correr(a, f"ping -c 2 -W 2 {otra_de_b}")[0] != 0)
         comprobar("la máquina sale a internet (nombres y HTTP)", esperar("internet", lambda: correr(a, "getent hosts deb.debian.org")[0] == 0, 40))
 
     def siguen(cuando):

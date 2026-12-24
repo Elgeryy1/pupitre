@@ -9,6 +9,7 @@ if [ "${1:-}" = salud ]; then
   [ -w /dev/kvm ] || { echo "No se puede usar /dev/kvm."; exit 1; }
   timeout 8 virsh -q list >/dev/null || { echo "libvirt no contesta."; exit 1; }
   ip link show vdi0 2>/dev/null | grep -q '<[^>]*\bUP\b' || { echo "La red de los escritorios está parada."; exit 1; }
+  nft list table bridge pupitre >/dev/null 2>&1 || { echo "Falta la regla que aísla unos escritorios de otros."; exit 1; }
   [ "$(cat /proc/"$(cat /run/dnsmasq.pid 2>/dev/null)"/comm 2>/dev/null)" = dnsmasq ] || { echo "No está dnsmasq: los escritorios no reciben dirección."; exit 1; }
   exit 0
 fi
@@ -61,6 +62,12 @@ delete table ip pupitre
 table ip pupitre {
   chain salida { type nat hook postrouting priority srcnat; ip saddr 10.77.0.0/24 ip daddr != 10.77.0.0/24 masquerade; }
   chain paso { type filter hook forward priority filter; oifname "vdi0" iifname != "vdi0" ct state new drop; }
+}
+# Un escritorio no ve a otro por la red de internet. libvirt lo haría escribiendo en /sys, que aquí es de solo lectura.
+table bridge pupitre
+delete table bridge pupitre
+table bridge pupitre {
+  chain paso { type filter hook forward priority filter; iifname "vnet*" oifname "vnet*" drop; }
 }
 FIN
 mkdir -p /var/lib/libvirt/dnsmasq
