@@ -9,6 +9,7 @@ if [ "${1:-}" = salud ]; then
   [ -w /dev/kvm ] || { echo "No se puede usar /dev/kvm."; exit 1; }
   timeout 8 virsh -q list >/dev/null || { echo "libvirt no contesta."; exit 1; }
   ip link show vdi0 2>/dev/null | grep -q '<[^>]*\bUP\b' || { echo "La red de los escritorios está parada."; exit 1; }
+  nft list table bridge pupitre >/dev/null 2>&1 || { echo "Falta la regla que aísla unos escritorios de otros."; exit 1; }
   [ "$(cat /proc/"$(cat /run/dnsmasq.pid 2>/dev/null)"/comm 2>/dev/null)" = dnsmasq ] || { echo "No está dnsmasq: los escritorios no reciben dirección."; exit 1; }
   exit 0
 fi
@@ -46,8 +47,9 @@ namespaces = []
 remember_owner = 0
 FIN
 install -d /var/lib/libvirt/images /var/lib/libvirt/qemu /var/lib/libvirt/swtpm /var/log/libvirt/qemu /var/cache/libvirt/qemu /var/log/swtpm/libvirt/qemu /run/libvirt/common /run/libvirt/qemu /run/libvirt/network /run/libvirt/storage /run/libvirt/nwfilter
-# Restos de la vez anterior: nada de aquello sigue en marcha.
-rm -rf /run/libvirt/*.pid /run/libvirt/*sock* /run/libvirtd.pid /run/virtlogd.pid /run/libvirt/network/* /run/libvirt/qemu/*.pid /run/libvirt/qemu/*.xml
+# Restos de la vez anterior: en un servidor /run se vacía al arrancar, aquí es un volumen. Si quedan, las máquinas no encienden.
+find /run/libvirt -mindepth 1 -delete
+rm -f /run/libvirtd.pid /run/virtlogd.pid
 
 # La red de los escritorios. Con «nat», libvirt escribe en /proc/sys, que en un contenedor es de solo lectura: el puente,
 # el reparto de direcciones y la salida a internet se ponen aquí y a libvirt se le declara como puente ya hecho.
@@ -61,6 +63,12 @@ delete table ip pupitre
 table ip pupitre {
   chain salida { type nat hook postrouting priority srcnat; ip saddr 10.77.0.0/24 ip daddr != 10.77.0.0/24 masquerade; }
   chain paso { type filter hook forward priority filter; oifname "vdi0" iifname != "vdi0" ct state new drop; }
+}
+# Un escritorio no ve a otro por la red de internet. libvirt lo haría escribiendo en /sys, que aquí es de solo lectura.
+table bridge pupitre
+delete table bridge pupitre
+table bridge pupitre {
+  chain paso { type filter hook forward priority filter; iifname "vnet*" oifname "vnet*" drop; }
 }
 FIN
 mkdir -p /var/lib/libvirt/dnsmasq

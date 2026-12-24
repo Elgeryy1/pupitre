@@ -6,7 +6,7 @@ contenedor a propósito. Necesita Docker, /dev/kvm y un puerto libre; solo toca 
 
 CARPETA es solo para esta prueba: se borra al empezar y al acabar. Sin --plantilla las máquinas arrancan un disco
 vacío y no se mira nada de dentro (ni direcciones ni ping)."""
-import argparse, base64, http.client, json, os, shutil, ssl, subprocess, sys, time
+import argparse, base64, http.client, json, os, socket, ssl, subprocess, sys, time
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLAVE = "una contraseña de prueba"
@@ -91,6 +91,24 @@ class Web:
         return estado, json.loads(cuerpo or b"null")
 
 
+def pantalla(web):
+    """Abre la pantalla de cada escritorio como lo hace el navegador (WebSocket) y lee el saludo del visor."""
+    bien = []
+    for e in web.json("GET", "/api/estado")[1]["escritorios"]:
+        with socket.create_connection(("localhost", ARG.puerto), timeout=15) as s, web.contexto.wrap_socket(s, server_hostname="localhost") as t:
+            t.sendall((f"GET /api/escritorios/{e['id']}/pantalla HTTP/1.1\r\nHost: localhost:{ARG.puerto}\r\nOrigin: {web.base}\r\n"
+                       f"Cookie: {web.galleta}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
+                       f"Sec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\nSec-WebSocket-Protocol: binary\r\n\r\n").encode())
+            leido = b""
+            try:
+                while b"RFB 003." not in leido and (trozo := t.recv(4096)):
+                    leido += trozo
+            except OSError:
+                pass
+            bien.append(leido.startswith(b"HTTP/1.1 101") and b"RFB 003." in leido)
+    return len(bien) == 2 and all(bien)
+
+
 def maquinas():
     """UUID -> número de proceso de su QEMU. Si cambia, la máquina se ha apagado."""
     r = dentro("motor", "for f in /run/libvirt/qemu/*.pid; do [ -f $f ] && echo $(basename \"$f\" .pid) $(cat $f); done; true")
@@ -130,7 +148,7 @@ def main():
     compose("build")
     limpiar()
 
-    print("== Arrancar de cero")
+    print("== Arrancar de cero", flush=True)
     compose("up", "-d")
     comprobar("las cuatro partes quedan sanas", esperar("sanas", sanos), estados())
     web = Web()
@@ -166,6 +184,11 @@ def main():
     comprobar("el motor tiene dos máquinas en marcha", esperar("dos", lambda: len(maquinas()) == 2, 90), maquinas())
     antes = maquinas()
     nombres = dentro("motor", "virsh -q list --name").split()
+    if len(antes) != 2:
+        print([(e["nombre"], e["estado"], e.get("aviso")) for e in web.json("GET", "/api/estado")[1]["escritorios"]])
+        raise SystemExit(compose("logs", "--tail", "60", "motor", "portal").stdout)
+
+    comprobar("la pantalla de cada escritorio llega al navegador (WebSocket)", esperar("pantalla", lambda: pantalla(web), 40))
 
     practicas = {}
     if ARG.plantilla:
@@ -181,6 +204,8 @@ def main():
         def ping():
             return correr(a, f"ping -c 2 -W 2 {practicas[b]}")[0] == 0
         comprobar("una máquina llega a la otra por la red de prácticas", esperar("ping", ping, 60))
+        otra_de_b = next(x for x in direcciones(b) if x.startswith("10.77.0."))
+        comprobar("por la red de internet una máquina no llega a la otra", correr(a, f"ping -c 2 -W 2 {otra_de_b}")[0] != 0)
         comprobar("la máquina sale a internet (nombres y HTTP)", esperar("internet", lambda: correr(a, "getent hosts deb.debian.org")[0] == 0, 40))
 
     def siguen(cuando):
@@ -213,6 +238,7 @@ def main():
     compose("up", "-d")
     comprobar("vuelve con «up -d» y la sesión sigue valiendo", esperar("portal", lambda: sanos() and web_responde() == 200), estados())
     siguen("portal de vuelta")
+    comprobar("y las pantallas se vuelven a ver", esperar("pantalla", lambda: pantalla(web), 40))
 
     print("== Tirar la red")
     ultima = dentro("red", "cat /run/red/ultima")
@@ -241,6 +267,14 @@ def main():
         n = cuantas()
         dentro(parte, f"for p in /proc/[0-9]*; do [ \"$(cat $p/comm)\" = {programa} ] && kill -9 ${{p#/proc/}}; done; true", ok=False)
         comprobar(f"{parte} vuelve solo", esperar(parte, lambda: cuantas() > n and sanos(), 90), estados())
+    for programa in ("libvirtd", "dnsmasq"):
+        dentro("motor", f"for p in /proc/[0-9]*; do [ \"$(cat $p/comm)\" = {programa} ] && kill -9 ${{p#/proc/}}; done; true", ok=False)
+        time.sleep(1)
+        comprobar(f"{programa} vuelve dentro del motor", esperar(programa, lambda: sanos("motor") and dentro(
+            "motor", f"grep -lx {programa} /proc/[0-9]*/comm 2>/dev/null; true"), 40), estados())
+    estado, r = web.json("GET", "/api/estado")
+    comprobar("y el portal sigue viendo las máquinas", estado == 200 and all(e["estado"] in (("listo",) if ARG.plantilla else ("listo", "arrancando")) for e in r["escritorios"]),
+              (estado, [(e["nombre"], e["estado"]) for e in (r or {}).get("escritorios", [])]))
     siguen("tras las caídas")
 
     print("== Actualizar el portal")
@@ -264,6 +298,14 @@ def main():
     web_estado = esperar("web", lambda: web_responde() == 200)
     comprobar("la web responde", web_estado)
 
+    def encender_todo(cuando):
+        for e in web.json("GET", "/api/estado")[1]["escritorios"]:
+            web.json("POST", f"/api/escritorios/{e['id']}/encender", {})
+        comprobar(f"las máquinas vuelven a encender ({cuando})", esperar("encendidas", lambda: len(maquinas()) == 2, 90),
+                  [(e["nombre"], e["estado"], e.get("aviso")) for e in web.json("GET", "/api/estado")[1]["escritorios"]])
+
+    encender_todo("tras caer el motor")
+
     print("== Parar el motor bien y recrear todo")
     compose("down", "--timeout", "30")
     compose("up", "-d")
@@ -272,6 +314,44 @@ def main():
     suyos = sorted(e["nombre"] for e in (r or {}).get("escritorios", []))
     comprobar("no se ha perdido nada: la sesión, la cuenta y los escritorios", estado == 200 and suyos == ["dos", "uno"], (estado, suyos))
     comprobar("y el certificado es el mismo", web_responde() == 200)
+    encender_todo("tras recrear los contenedores")
+    antes = maquinas()
+    for a in ([], ["volver"]):
+        r = orden("bash", "contenedores/actualizar.sh", *a, ok=False, env={**os.environ, "COMPOSE_ENV_FILES": ENV})
+        comprobar(f"actualizar.sh {''.join(a)} termina bien", r.returncode == 0 and esperar("sanas", sanos), r.stdout[-500:] + r.stderr[-1500:])
+        siguen(f"actualizar.sh {''.join(a)}")
+    comprobar("y queda la copia de la base", dentro("portal", "tar -tzf /datos/copias/antes-de-actualizar.tgz | grep -c portal.db") >= "1")
+
+    print("== Certificado del centro")
+    propio = os.path.join(CARPETA, "centro")
+    os.makedirs(propio, exist_ok=True)
+    orden("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost",
+          "-addext", "subjectAltName=DNS:localhost", "-addext", "basicConstraints=critical,CA:FALSE",
+          "-keyout", f"{propio}/clave.pem", "-out", f"{propio}/cadena.pem")
+    orden("docker", "run", "--rm", "--name", f"{ARG.proyecto}-cert", "-v", f"{CARPETA}:/d", f"pupitre/preparar:{ARG.proyecto}",
+          "bash", "-c", "mkdir -p /d/datos/certificados/centro && cp /d/centro/*.pem /d/datos/certificados/centro/")
+    compose("up", "-d", "--force-recreate", "--no-deps", "preparar")
+    compose("up", "-d", "--force-recreate", "--no-deps", "entrada")
+    esperar("entrada", sanos)
+    with open(f"{propio}/cadena.pem") as f:
+        suyo = ssl.PEM_cert_to_DER_cert(f.read())
+    servido = ssl.PEM_cert_to_DER_cert(esperar("cert", lambda: ssl.get_server_certificate(("localhost", ARG.puerto))))
+    comprobar("se sirve el certificado del centro", servido == suyo, estados())
+
+    print("== Avisos de la comprobación previa")
+
+    def previa(**mas):
+        return orden("bash", "contenedores/comprobar.sh", ok=False,
+                     env={**os.environ, "PUPITRE_ENV": ENV, "PUPITRE_DATOS": f"{CARPETA}/datos", "PUPITRE_PUERTO": str(ARG.puerto), **mas})
+
+    compose("stop", "entrada")
+    ocupado = socket.socket()
+    ocupado.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    ocupado.bind(("127.0.0.1", ARG.puerto))
+    ocupado.listen()
+    r = previa()
+    ocupado.close()
+    comprobar("avisa del puerto ocupado", r.returncode == 1 and "ya lo usa otro programa" in r.stdout, r.stdout)
 
     print("== Sin KVM")
     r = orden("bash", "contenedores/comprobar.sh", ok=False,

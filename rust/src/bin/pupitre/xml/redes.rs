@@ -21,6 +21,8 @@ pub(crate) struct Configuracion {
     pub familia: String,
     pub filtro: String,
     pub atar: bool,
+    /// Que libvirt aísle el puerto de cada tarjeta. En contenedores no puede (escribe en /sys) y lo hace el motor con nftables.
+    pub aislar: bool,
 }
 impl Configuracion {
     pub fn leer() -> Result<Self, Error> {
@@ -36,6 +38,7 @@ impl Configuracion {
             filtro: nombre_filtro(&filtro, atar),
             familia: filtro,
             atar,
+            aislar: valor("VDI_AISLAR_PUERTOS", "1") != "0",
         })
     }
     pub fn xml_filtro(&self) -> String {
@@ -102,7 +105,9 @@ impl Equipo {
         poner(&mut t, nodo("source", &[("network", &c.red)]));
         poner(&mut t, nodo("mac", &[("address", &self.mac("52:54:00"))]));
         poner(&mut t, nodo("model", &[("type", &self.tarjeta_red)]));
-        poner(&mut t, nodo("port", &[("isolated", "yes")]));
+        if c.aislar {
+            poner(&mut t, nodo("port", &[("isolated", "yes")]));
+        }
         let mut f = nodo("filterref", &[("filter", &c.filtro)]);
         if c.atar {
             for (k, v) in [("CTRL_IP_LEARNING", "dhcp"), ("DHCPSERVER", "10.77.0.1")] {

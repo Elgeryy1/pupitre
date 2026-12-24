@@ -116,6 +116,8 @@ services:
       PUPITRE_RED_ENCHUFE: /run/red/red.sock
       # La gráfica del servidor no se comparte en contenedores.
       VDI_GRAFICA: "no"
+      # El aislamiento entre escritorios lo pone el motor con nftables (contenedores/motor.sh).
+      VDI_AISLAR_PUERTOS: "0"
       VDI_RAM_MAX: ${PUPITRE_RAM_MAX:-}
       TZ: ${PUPITRE_ZONA:-Europe/Madrid}
     volumes:
@@ -132,6 +134,7 @@ services:
     <<: *sin-escribir
     image: pupitre/entrada:${PUPITRE_VERSION:-local}
     build: {context: ., dockerfile: contenedores/Dockerfile, target: entrada}
+    init: true   # sin él el programa sería el proceso 1 y no atendería la orden de parar
     depends_on:
       portal: {condition: service_healthy}
     tmpfs: [/tmp]
