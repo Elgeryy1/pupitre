@@ -124,6 +124,13 @@ struct Bajada {
     archivo: Mutex<Option<Arc<File>>>,
 }
 
+struct Reserva<'a>(&'a AtomicU64, u64);
+impl Drop for Reserva<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(self.1, Relaxed);
+    }
+}
+
 #[derive(Default)]
 pub struct Cifras {
     /// Bytes traídos de internet y bytes entregados a los escritorios.
@@ -136,6 +143,8 @@ pub struct Almacen {
     carpeta: PathBuf,
     pub reglas: RwLock<Reglas>,
     bajando: Mutex<HashMap<String, Arc<Bajada>>>,
+    /// Lo que van a pesar las bajadas que aún se están guardando.
+    reservado: AtomicU64,
     pub cifras: Cifras,
     /// Solo en las pruebas: todos los sitios son este.
     ensayo: Option<SocketAddr>,
@@ -167,6 +176,7 @@ impl Almacen {
             carpeta: carpeta.to_owned(),
             reglas: Default::default(),
             bajando: Default::default(),
+            reservado: Default::default(),
             cifras: Default::default(),
             ensayo,
         }))
@@ -215,6 +225,14 @@ impl Almacen {
 
     fn libre(&self) -> u64 {
         rustix::fs::statvfs(&self.carpeta).map_or(0, |v| v.f_bavail.saturating_mul(v.f_frsize))
+    }
+
+    /// Aparta sitio para una bajada hasta que se suelte, si entre todas caben en el tope y en el disco.
+    fn reservar(&self, total: u64, tope: u64) -> Option<Reserva<'_>> {
+        let antes = self.reservado.fetch_add(total, Relaxed);
+        let reserva = Reserva(&self.reservado, total);
+        let juntas = antes.saturating_add(total);
+        (juntas <= tope && self.libre() >= MARGEN.saturating_add(juntas)).then_some(reserva)
     }
 
     /// Pide al repositorio. Los saltos a otro sitio solo se siguen si también está en la lista.
@@ -336,9 +354,13 @@ impl Almacen {
             .and_then(|v| v.to_str().ok()?.parse().ok())
             .ok_or(StatusCode::NOT_IMPLEMENTED)?;
         let tope = self.reglas().tope;
-        if total > tope / 4 || self.libre() < MARGEN.saturating_add(total) {
+        if total > tope / 4 {
             return Err(StatusCode::NOT_IMPLEMENTED); // no cabe: pasa sin guardar
         }
+        // Cuentan las que van a la vez: si no, pidiendo muchas juntas se llenaría el disco.
+        let Some(_reserva) = self.reservar(total, tope) else {
+            return Err(StatusCode::NOT_IMPLEMENTED);
+        };
         let mut f = fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -612,6 +634,45 @@ mod pruebas {
         ] {
             assert!(!se_guarda(r), "{r}");
         }
+    }
+
+    #[tokio::test]
+    async fn las_bajadas_en_marcha_cuentan_para_el_tope() -> Result<(), Error> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let fuera = TcpListener::bind("127.0.0.1:0").await?;
+        let d = tempfile::tempdir()?;
+        let a = Almacen::abrir(d.path(), Some(fuera.local_addr()?))?;
+        *a.reglas.write().unwrap_or_else(PoisonError::into_inner) = Reglas {
+            sitios: lista(),
+            tope: 1600,
+        };
+        // Un repositorio que dice lo que pesa y no acaba de mandarlo.
+        tokio::spawn(async move {
+            let mut abiertas = vec![];
+            while let Ok((mut t, _)) = fuera.accept().await {
+                let _ = t.read(&mut [0; 1024]).await;
+                let _ = t
+                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 400\r\n\r\n")
+                    .await;
+                abiertas.push(t);
+            }
+        });
+        let mut guardando = 0;
+        for i in 0..6 {
+            let ruta = format!("/debian/pool/{i}.deb");
+            let b = a.unirse("deb.debian.org", &ruta, &i.to_string());
+            let mut fase = b.fase.subscribe();
+            loop {
+                let ahora = *fase.borrow_and_update();
+                match ahora {
+                    Fase::Pidiendo => fase.changed().await?,
+                    Fase::Bajando(..) => break guardando += 1,
+                    _ => break,
+                }
+            }
+        }
+        assert_eq!(guardando, 4, "1600 de tope dan para cuatro de 400 a la vez");
+        Ok(())
     }
 
     #[test]
