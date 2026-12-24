@@ -17,10 +17,10 @@ AQUI = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(AQUI))
 from vdi.almacen import Almacen
 
-N, PUERTO, GENTE = "tandas", 8099, 6
+N, PUERTO, GENTE = "tandas", 8099, int(os.environ.get("TANDAS_GENTE", 6))
 URL, DATOS = f"http://127.0.0.1:{PUERTO}", pathlib.Path.home() / "vdi/instancias" / N
 ENTORNO = {**os.environ, "VDI_DATOS": str(DATOS), "VDI_PREFIJO": "vdi" + N, "VDI_FILTRO": f"vdi{N}-alumno",
-           "VDI_PUERTO": str(PUERTO), "VDI_RAM_MAX": "7168", "VDI_TANDA": "2", "LIBVIRT_DEFAULT_URI": "qemu:///system"}
+           "VDI_PUERTO": str(PUERTO), "VDI_RAM_MAX": "7168", "VDI_TANDA": "2", "VDI_PRUEBA_MEMORIA": os.environ.get("VDI_PRUEBA_MEMORIA", "12288"), "LIBVIRT_DEFAULT_URI": "qemu:///system"}
 malos, portal, sesion = 0, None, None
 
 
@@ -121,6 +121,7 @@ try:
     ok("empieza antes de la hora y de dos en dos", t["total"] == GENTE and t["hechos"] <= 2, str(t))
     # El último de la cola: uno lo para el docente mientras espera.
     api(f"escritorios/{orden[-1]}/apagar", {})
+    hasta(lambda: mirar() and encendidas(), 120, "no se inicia ninguna")
     matar()
     antes = encendidas()
     ok("el portal muere a mitad y las máquinas siguen", 0 < len(antes) <= 2, str(antes))
