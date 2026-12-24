@@ -257,4 +257,5 @@ async def principal():
     print("Guías grabadas: bien")
 
 
-asyncio.run(principal())
+if __name__ == "__main__":
+    asyncio.run(principal())
