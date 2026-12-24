@@ -252,6 +252,8 @@ async def hostiles(e, t):
     casos["tamaño virtual enorme"] = (t / "enorme.qcow2").read_bytes()
     img("convert", "-f", "raw", "-O", "qcow2", secreto, t / "entero.qcow2")
     casos["cortado"] = (t / "entero.qcow2").read_bytes()[:200_000]
+    casos["cortado por los datos"] = (t / "entero.qcow2").read_bytes()[:900_000]
+    casos["vmdk cortado"] = (t / "base.vmdk").read_bytes()[:600_000]
     img("convert", "-f", "raw", "-O", "vdi", secreto, t / "entero.vdi")
     casos["vdi cortado"] = (t / "entero.vdi").read_bytes()[:300_000]
     casos["texto que se llama qcow2"] = b"#!/bin/sh\necho hola\n" * 100

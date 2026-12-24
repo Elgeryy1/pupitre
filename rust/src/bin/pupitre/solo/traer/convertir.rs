@@ -150,13 +150,13 @@ fn preparar(
         tmp.as_os_str(),
     ];
     // El avance, «(12.34/100%)», va separado por retornos de carro.
-    orden(carpeta, &args, limite, cortar, b'\r', |x| {
+    bien(orden(carpeta, &args, limite, cortar, b'\r', |x| {
         let t = String::from_utf8_lossy(x);
         let p = t.trim().strip_prefix('(').and_then(|t| t.split_once('/'));
         if let Some(p) = p.and_then(|(n, _)| n.parse::<f64>().ok()) {
             pct.store(desde + (p * f64::from(99 - desde) / 100.) as u8, Ordering::SeqCst);
         }
-    })?;
+    })?)?;
     // Lo que sale tampoco puede apuntar a nada.
     let Que::Disco(Formato::Qcow2, Some(v)) = disco::reconocer(&abrir(&tmp)?)? else {
         return Err("La conversión no ha salido bien.".into());
@@ -170,11 +170,11 @@ fn preparar(
 
 fn json_de(carpeta: &Path, args: &[&std::ffi::OsStr], cortar: &Arc<AtomicBool>) -> disco::Res<Value> {
     let mut t = Vec::new();
-    orden(carpeta, args, HOLGURA, cortar, b'\n', |x| {
+    bien(orden(carpeta, args, HOLGURA, cortar, b'\n', |x| {
         if t.len() < 1 << 20 {
             t.extend_from_slice(x);
         }
-    })?;
+    })?)?;
     serde_json::from_slice(&t).map_err(|_| "No se ha podido leer el disco.".into())
 }
 
@@ -193,9 +193,23 @@ fn entero(carpeta: &Path, de: &Path, formato: Formato, cortar: &Arc<AtomicBool>)
         "--".as_ref(),
         de.as_os_str(),
     ];
+    let roto = || "Al disco le falta un trozo o está dañado: la copia o la subida se cortó. Vuelve a sacarlo.".to_owned();
+    // Si lo cortado es el índice, lo de abajo no lo ve: se pide además que se revise. El 3 es espacio perdido.
+    if matches!(formato, Formato::Qcow2 | Formato::Vmdk) {
+        let args = [
+            "check".as_ref(),
+            "-f".as_ref(),
+            formato.qemu().as_ref(),
+            "--".as_ref(),
+            de.as_os_str(),
+        ];
+        if !matches!(orden(carpeta, &args, HOLGURA, cortar, b'\n', |_| ())?, 0 | 3) {
+            return Err(roto());
+        }
+    }
     let mut cortado = false;
     // Un trozo por línea: el total puede ser enorme.
-    orden(carpeta, &args, HOLGURA, cortar, b'\n', |x| {
+    let fin = orden(carpeta, &args, HOLGURA, cortar, b'\n', |x| {
         let x = String::from_utf8_lossy(x);
         let x = x.trim().trim_start_matches('[').trim_end_matches([',', ']']);
         if let Ok(e) = serde_json::from_str::<Value>(x)
@@ -205,8 +219,9 @@ fn entero(carpeta: &Path, de: &Path, formato: Formato, cortar: &Arc<AtomicBool>)
             cortado |= a.saturating_add(n) > tam;
         }
     })?;
+    bien(fin)?;
     if cortado {
-        return Err("Al disco le falta un trozo: la copia o la subida se cortó. Vuelve a sacarlo.".into());
+        return Err(roto());
     }
     Ok(())
 }
@@ -282,7 +297,17 @@ fn parar(mut h: Child) {
 }
 
 /// `qemu-img` sin intérprete de órdenes, sin entorno, con prioridad baja y con topes del núcleo.
-/// Lo que dice se entrega a `oye` a trozos, partido por `corte`.
+const ILEGIBLE: &str = "No se ha podido leer el disco: está dañado, cortado o no es lo que parece.";
+
+fn bien(fin: i32) -> disco::Res<()> {
+    if fin == 0 {
+        Ok(())
+    } else {
+        Err(ILEGIBLE.into())
+    }
+}
+
+/// Lo que dice se entrega a `oye` a trozos, partido por `corte`. Devuelve cómo ha acabado.
 fn orden(
     carpeta: &Path,
     args: &[&std::ffi::OsStr],
@@ -290,7 +315,7 @@ fn orden(
     cortar: &Arc<AtomicBool>,
     corte: u8,
     mut oye: impl FnMut(&[u8]),
-) -> disco::Res<()> {
+) -> disco::Res<i32> {
     let mal = || "No se ha podido convertir: falta «qemu-img» o «prlimit» en el servidor.".to_owned();
     let mut h = Command::new("prlimit")
         .arg(format!("--as={MEMORIA}"))
@@ -347,8 +372,6 @@ fn orden(
             fin = h.try_wait().map_err(|_| mal())?;
         }
     }
-    if !fin.is_some_and(|x| x.success()) {
-        return Err("No se ha podido leer el disco: está dañado, cortado o no es lo que parece.".into());
-    }
-    Ok(())
+    // Sin código es que lo ha matado el núcleo al pasarse de un tope.
+    fin.and_then(|x| x.code()).ok_or_else(|| ILEGIBLE.into())
 }
