@@ -424,4 +424,5 @@ async def principal():
     print("Cuidado de discos: bien")
 
 
-asyncio.run(principal())
+if __name__ == "__main__":
+    asyncio.run(principal())

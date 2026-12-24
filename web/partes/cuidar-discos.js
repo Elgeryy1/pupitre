@@ -110,7 +110,7 @@ function cuidarDisco(e) {
         x.base && x.resultado !== "danado" && b("Soltar de la plantilla", "suave", () => confirmar("¿Soltar el disco de su plantilla?",
           `El disco de ${de} dejará de depender del de «${e.plantilla_nombre}». No se recupera sitio: ocupará hasta ${peso(x.sitio_suelto)} (hay ${peso(x.libre)} libres). «Restaurar» lo devolverá a la plantilla.` + cerrado,
           "Soltar", () => orden("soltar")))),
-      parado && !trabajando && ["bien", "sitio"].includes(x.resultado) && x.previsto >= 0 && h("p", { class: "tenue" }, "Al compactar: " + seEspera(x.previsto).toLowerCase()),
+      parado && !trabajando && ["bien", "sitio"].includes(x.resultado) && x.previsto >= 0 && h("p", { class: "tenue" }, seEspera(x.previsto).replace("Se espera", "Al compactar se espera")),
       parado && !trabajando && !x.comprobado && h("p", { class: "tenue" }, "Compruébalo para saber cuánto se puede recuperar."),
       !x.base && h("p", { class: "tenue" }, "No depende del disco de ninguna plantilla."),
     ].filter(Boolean));
