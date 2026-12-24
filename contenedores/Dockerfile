@@ -29,6 +29,7 @@ RUN groupadd -r -g 990 libvirt && groupadd -r -g 992 kvm && groupadd -r -g 64055
   && useradd -u 10001 -g pupitre -G libvirt -d /tmp -s /usr/sbin/nologin portal \
   && useradd -u 10002 -g pupitre -d /tmp -s /usr/sbin/nologin entrada \
   && useradd -u 10003 -g pupitre -d /tmp -s /usr/sbin/nologin red \
+  && useradd -u 10004 -g pupitre -G libvirt -d /datos/nodo -s /bin/sh -p '*' nodo \
   && install -d -o portal -g pupitre -m 0750 /run/portal \
   && install -d -o red -g pupitre -m 0770 /run/red \
   && install -d -m 0755 /run/marca && install -d -g libvirt -m 0755 /run/libvirt
@@ -83,6 +84,18 @@ COPY contenedores/entrada.sh /usr/local/bin/
 USER entrada
 CMD ["bash", "/usr/local/bin/entrada.sh"]
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 CMD ["bash", "/usr/local/bin/entrada.sh", "salud"]
+
+# Otro servidor de escritorios (docs/nodos.md): SSH con la orden fija «pupitre nodo» sobre el libvirt de su motor.
+FROM comun AS nodo
+# Las claves que crea el paquete se borran en el mismo paso: la de cada nodo se genera al arrancar, en su carpeta.
+RUN apt-get update && apt-get install -y --no-install-recommends libvirt0 openssh-server openssh-client \
+  && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_*
+COPY --from=compilar /fuente/rust/target/release/pupitre /usr/local/bin/pupitre
+COPY contenedores/nodo.sh /usr/local/bin/
+COPY contenedores/nodo.sshd_config /etc/ssh/nodo.conf
+USER nodo
+CMD ["bash", "/usr/local/bin/nodo.sh"]
+HEALTHCHECK --interval=10s --timeout=10s --start-period=30s --retries=3 CMD ["bash", "/usr/local/bin/nodo.sh", "salud"]
 
 # Una sola vez antes de arrancar: comprueba el servidor y deja las carpetas con su dueño.
 FROM comun AS preparar

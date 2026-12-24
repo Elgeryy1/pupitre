@@ -187,7 +187,12 @@ fn mirar(enlace: &Enlace, identidad: &str, antes: &Vista) -> Vista {
         Ok(d) => d,
     };
     let arranque = dicho["arranque"].as_str().unwrap_or_default();
-    if !arranque.is_empty() && arranque == crate::nodo::arranque() {
+    // El mismo equipo y el mismo libvirt. Con contenedores puede haber nodos en el mismo equipo, cada uno con el suyo.
+    let suyo = dicho["libvirt"].as_str().unwrap_or_default();
+    if !arranque.is_empty()
+        && arranque == crate::nodo::arranque()
+        && (suyo.is_empty() || suyo == crate::nodo::libvirt())
+    {
         v.aviso = "Es el propio servidor principal: no se puede añadir como otro servidor.".into();
         return v;
     }

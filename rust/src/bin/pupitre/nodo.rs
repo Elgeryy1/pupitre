@@ -147,6 +147,15 @@ pub(crate) fn arranque() -> String {
         .map(|t| t.trim().to_owned())
         .unwrap_or_default()
 }
+/// Qué libvirt ve este proceso: el archivo de su enchufe. En contenedores, varios libvirt comparten arranque.
+pub(crate) fn libvirt() -> String {
+    use std::os::unix::fs::MetadataExt;
+    ["/run/libvirt/libvirt-sock", "/run/libvirt/virtqemud-sock"]
+        .iter()
+        .find_map(|r| std::fs::metadata(r).ok())
+        .map(|m| format!("{}:{}", m.dev(), m.ino()))
+        .unwrap_or_default()
+}
 /// Donde el nodo guarda lo suyo.
 fn datos() -> Result<PathBuf, Error> {
     #[cfg(debug_assertions)]
@@ -395,8 +404,17 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
             };
             #[cfg(not(debug_assertions))]
             let arranque = arranque();
+            #[cfg(debug_assertions)]
+            let enchufe = match std::env::var_os("PUPITRE_NODO_PRUEBA") {
+                Some(c) => std::fs::read_to_string(PathBuf::from(c).join("libvirt"))
+                    .map(|t| t.trim().to_owned())
+                    .unwrap_or_default(),
+                None => libvirt(),
+            };
+            #[cfg(not(debug_assertions))]
+            let enchufe = libvirt();
             salida(
-                json!({"arranque":arranque,"identidad":id,"vivos":m.vivos()?,"discos":discos,"disco_total":total,"disco_libre":libre,
+                json!({"arranque":arranque,"libvirt":enchufe,"identidad":id,"vivos":m.vivos()?,"discos":discos,"disco_total":total,"disco_libre":libre,
                 "ram_total":ram,"ram_libre":disponible,"cpus":std::thread::available_parallelism().map_or(1, usize::from)}),
             )
         }

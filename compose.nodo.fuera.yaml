@@ -1,0 +1,7 @@
+# Para un nodo en OTRO equipo: publica su SSH (solo admite la clave del portal). En .env:
+#   COMPOSE_FILE=compose.nodo.yaml:compose.nodo.fuera.yaml
+#   PUPITRE_IP_NODO=dirección de la red entre servidores
+# Antes: docker network create pupitre_nodos. En el portal se añade como nodo@esa-dirección:2222.
+services:
+  nodo:
+    ports: ["${PUPITRE_IP_NODO:?falta PUPITRE_IP_NODO en .env}:${PUPITRE_PUERTO_NODO:-2222}:2222"]

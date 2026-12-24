@@ -359,6 +359,12 @@ async def probar():
                 await p.crear("A sí mismo", cod=409, nodo=r["id"])
                 await p("DELETE", f"nodos/{r['id']}", estado=200)
 
+                # Mismo arranque pero otro libvirt (un nodo en contenedores junto al portal): es otro servidor.
+                vecino = Nodo(raiz, "vecino", 90000)
+                vecino.poner("arranque", Path("/proc/sys/kernel/random/boot_id").read_text())
+                vecino.poner("libvirt", "0:0")
+                await alta(p, vecino)
+
                 # Otro Pupitre en ese equipo: su disco del mismo nombre no se sustituye ni se borra.
                 ajeno = Nodo(raiz, "ajeno", 90000)
                 (ajeno.c / "discos").mkdir()
