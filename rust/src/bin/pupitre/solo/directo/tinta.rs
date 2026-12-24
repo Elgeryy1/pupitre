@@ -379,11 +379,17 @@ mod pruebas {
         }
         assert_eq!(pone(&mut h, 1, trazo(999, 1), &mut t), lleno);
         for _ in 0..POR_SEGUNDO {
-            assert!(h.aplicar(1, Orden::Deshacer, t + Duration::from_secs(5)).is_ok());
+            assert!(
+                h.aplicar(1, Orden::Deshacer, t + Duration::from_secs(5))
+                    .is_ok()
+            );
         }
         let deprisa = h.aplicar(1, Orden::Deshacer, t + Duration::from_millis(5999));
         assert_eq!(deprisa.map_err(|e| e.0), Err(StatusCode::TOO_MANY_REQUESTS));
-        assert!(h.aplicar(1, Orden::Deshacer, t + Duration::from_secs(6)).is_ok());
+        assert!(
+            h.aplicar(1, Orden::Deshacer, t + Duration::from_secs(6))
+                .is_ok()
+        );
     }
 
     #[test]
