@@ -707,3 +707,5 @@ Si el portal tiene el certificado (`VDI_TLS=propio` o `VDI_CERT`), el `.vv` llev
 - La línea `CONNECT`, con la ficha, sigue en claro. La ficha se la queda el primero que la usa y después solo vale desde su dirección.
 
 Probado con KVM en WSL (`pruebas/real_spice_tls.py`, `remote-viewer` 11.0, `ebtables` fingido): con autoridad propia y con raíz e intermedia propias entran los canales y la imagen, por el cable no pasa SPICE en claro, y se rechazan otro nombre de certificado y un cliente sin cifrar. Sin la raíz en el servidor, vuelve a SPICE sin cifrar con su aviso. Falta: virt-viewer en Windows, un certificado público de verdad, USB físico y sonido oído por una persona.
+
+Batería entera sobre la rama: fmt y Clippy limpios; 135 pruebas de paridad bien y 4 mal. `equipos_y_medios` y `versiones_y_espacio` son las heredadas de arriba. `servidor_nuevo` también falló en la base y pasa sola (3 de 3). `servidor_nuevo_con_libvirt` falló porque la copia tenía `web/novnc` de las pruebas con KVM (la prueba espera el aviso de que falta); sin ella pasa 3 de 3. La batería entera no se ha repetido después de quitarla. `programas_solo.py` pasa sola.
