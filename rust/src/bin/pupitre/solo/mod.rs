@@ -40,6 +40,7 @@ mod cuidado_fondo;
 mod cuotas;
 mod despedir;
 mod despliegues;
+mod despliegues_borrados;
 mod direccion_acceso;
 mod directo;
 mod discos;
@@ -327,6 +328,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| directo::ruta(metodo, camino))
         .or_else(|| tareas::ruta(metodo, camino))
         .or_else(|| despliegues::ruta(metodo, camino))
+        .or_else(|| despliegues_borrados::ruta(metodo, camino))
         .or_else(|| servidor::ruta(metodo, camino))
         .or_else(|| visores::ruta(metodo, camino))
         .or_else(|| windows::ruta(metodo, camino))
@@ -659,6 +661,7 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "despliegues_borrados",
             ],
             true,
         )?;

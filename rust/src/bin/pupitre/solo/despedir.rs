@@ -283,13 +283,17 @@ fn retirar(
         "plantillas",
         "medios",
         "despliegues",
+        "despliegues_borrados",
         "tareas",
         "practicas",
         "practica_repartos",
         "examenes",
         "maquinas_pedidas",
     ] {
-        let campo = if matches!(tabla, "plantillas" | "medios" | "despliegues") {
+        let campo = if matches!(
+            tabla,
+            "plantillas" | "medios" | "despliegues" | "despliegues_borrados"
+        ) {
             "dueno"
         } else {
             "autor"

@@ -489,7 +489,7 @@ fn cuantos(res: &Value) -> String {
 }
 
 /// Cuántos despliegues puede tener esa persona, su grupo y su categoría.
-fn cupo(c: &Contexto<'_>) -> Res<()> {
+pub(super) fn cupo(c: &Contexto<'_>) -> Res<()> {
     let (bd, p) = (c.bd, c.persona);
     if p.rol == Rol::Admin {
         return Ok(());
@@ -604,6 +604,7 @@ pub(super) fn crear(c: &mut Contexto<'_>) -> Res<Cambio> {
 
 fn borrar(c: &mut Contexto<'_>) -> Res<Cambio> {
     let x = el_despliegue(c, true)?;
+    despliegues_borrados::guardar(c, &x.id)?;
     c.bd.execute(
         "UPDATE despliegues SET borrando=1,borra=? WHERE id=?",
         params![c.persona.id, x.id],

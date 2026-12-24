@@ -275,6 +275,7 @@ pub(super) fn retomar(bd: &Connection, m: &mut dyn Motor, ahora: f64) -> Result<
 }
 
 pub(super) fn caducar(bd: &Connection, ahora: f64) -> Result<(), Error> {
+    despliegues_borrados::caducar(bd, ahora)?;
     bd.execute("UPDATE papelera SET caduca=0 WHERE tipo='escritorio' AND caduca<>0 AND lote IN(SELECT objeto FROM papelera WHERE tipo='plantilla' AND caduca<=?)",[ahora])?;
     bd.execute("UPDATE escritorios SET estado='borrando',aviso='' WHERE estado='papelera' AND id IN(SELECT objeto FROM papelera WHERE tipo='escritorio' AND caduca<=?)",[ahora])?;
     Ok(())
