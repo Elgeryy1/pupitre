@@ -234,7 +234,7 @@ pub(crate) fn powershell(
     let mut x = Invitado::nuevo(canal, true, &sigue);
     x.fin += plazo(segundos);
     let guion = Guion { linux: "", windows };
-    x.ejecutar(&guion, &[], segundos)
+    x.ejecutar_guion(&guion, &[], segundos)
 }
 
 pub(crate) fn de_base64(t: &str) -> Option<Vec<u8>> {

@@ -79,19 +79,6 @@ pub(in crate::solo) fn maquina(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         .get("red")
         .map_or("aislada", |v| v.as_str().unwrap_or_default())
         .to_owned();
-    if !matches!(red, "internet" | "aislada")
-        || !matches!(eq.ram, 1024 | 1536 | 2048 | 3072 | 4096 | 6144 | 8192)
-        || !(1..=4).contains(&eq.cpu)
-    {
-        return Ok(mal("Revisa la memoria, los procesadores y la red."));
-    }
-    let disco = |k: &str| x[k].as_str().unwrap_or_default();
-    if !entregar::cabe(c.motor, disco("disco"), disco("disco2"))? {
-        return Ok(Cambio::fallo(
-            StatusCode::INSUFFICIENT_STORAGE,
-            entregar::SIN_SITIO,
-        ));
-    }
     let nota = if red == "internet" {
         ", con internet"
     } else {
@@ -128,6 +115,17 @@ pub(in crate::solo) fn abrir_copia(
         || !(1..=4).contains(&eq.cpu)
     {
         return Ok(Err(mal("Revisa la memoria, los procesadores y la red.")));
+    }
+    let (disco, disco2): (String, String) = bd.query_row(
+        "SELECT disco,disco2 FROM maquinas_entregadas WHERE id=?",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if !entregar::cabe(c.motor, &disco, &disco2)? {
+        return Ok(Err(Cambio::fallo(
+            StatusCode::INSUFFICIENT_STORAGE,
+            entregar::SIN_SITIO,
+        )));
     }
     if let Some((n,r))=bd.query_row("SELECT id,red FROM escritorios WHERE entrega=? AND dueno=? AND estado NOT IN('papelera','desechando','borrando')",params![id,p.id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?{
         return Ok(if r==red{Ok(n)}else{Err(conflicto("Ya tienes abierta una copia con otra red. Ciérrala antes."))});

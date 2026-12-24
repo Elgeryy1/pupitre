@@ -532,7 +532,7 @@ impl PortalSolo {
             if !vivos.contains(&x.maquina.uuid) {
                 return Err(Falla::Mudo("El escritorio está parado."));
             }
-            let canal = invitado::abrir(&self.agentes, &x.maquina.uuid)?;
+            let canal = self.puente.agente(&x.maquina.uuid)?;
             Ok(Invitado::nuevo(canal, x.maquina.windows, &sigue))
         };
         Ok(Ok(comprobaciones::ejecutar(abrir, &x.criterios)))
