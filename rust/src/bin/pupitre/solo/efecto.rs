@@ -254,7 +254,7 @@ fn calcular(c: &Contexto<'_>, camino: &[&str], d: &Value) -> Result<Option<Value
                 desconecta(
                     c,
                     &mut e,
-                    "SELECT escritorio FROM tarjetas WHERE red=?1 UNION SELECT escritorio FROM enchufes WHERE red=?1",
+                    "SELECT escritorio FROM (SELECT escritorio,red FROM tarjetas UNION SELECT escritorio,red FROM enchufes) WHERE CAST(red AS TEXT)=?",
                     &id.to_string(),
                 )?;
             }

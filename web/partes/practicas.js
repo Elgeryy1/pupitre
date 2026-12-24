@@ -1,5 +1,6 @@
 import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, dialogo, ganchos, h, intentar, menuDe, pedir, pintar, vacio, yo } from "../nucleo.js";
 import { icono } from "../dibujos.js";
+import { confirmarBorrado } from "./efecto.js";
 import { bloque, campos, destinatarios, envio, equipo, leer } from "./despliegues.js";
 import { cuantos } from "./tarea.js";
 import { num, practicaAlumno, puntos, senal } from "./practica.js";
@@ -206,7 +207,7 @@ function verReparto() {
     h("div", { class: "util" }, vuelve, h("span", { class: "hueco" }), t.despliegue && (marcha ? h("button", { class: "suave", "data-k": "corr", onclick: () => hacer(() => orden("parar"), "No se corrige a nadie más.") }, `Parar (${marcha} en marcha)`) : boton("practicas", "Corregir a toda la clase", null, () => corregir(), { "data-k": "corr" })),
       listas.length > 0 && h("button", { class: "suave", onclick: () => publicar(listas) }, `Publicar las aprobadas (${listas.length})`), h("a", { class: "boton suave", href: `/api/repartos/${t.id}/notas.csv`, download: "" }, icono("bajar"), "Notas en CSV"),
       menuDe("pr" + t.id, [["Qué ve el alumnado", opciones], t.despliegue && ["Ver los escritorios", () => { location.hash = "despliegues/" + t.despliegue; }], ["Cómo se corrige", guia],
-        ["Eliminar la práctica repartida", () => confirmar(`Eliminar «${t.titulo}»`, "Se borran sus resultados y sus notas, también las publicadas. Los escritorios se quedan.", "Eliminar", async () => { if (await intentar(() => api("repartos/" + t.id, "DELETE"), "Eliminada.")) location.hash = "practicas"; }), true]])),
+        ["Eliminar la práctica repartida", () => confirmarBorrado(`Eliminar «${t.titulo}»`, "repartos/" + t.id, {}, ["Se borran sus resultados y sus notas, también las publicadas. Los escritorios se quedan.", "Los escritorios se quedan."], "Eliminar", async (r) => { await api(r, "DELETE"); avisar("Eliminada."); location.hash = "practicas"; }), true]])),
     ojoGuia(), t.atrasada && t.despliegue && h("div", { class: "nota franjas" }, h("span", { class: "hueco" }, "Has cambiado la práctica después de repartirla. Aquí sigue como estaba."), h("button", { class: "suave", onclick: () => confirmar("Actualizar la práctica repartida", "El alumnado verá el enunciado y los criterios nuevos. Se borra lo corregido y hay que volver a corregir; las notas publicadas siguen a la vista.", "Actualizar", () => hacer(() => orden("actualizar"), "Actualizada.")) }, "Actualizar")),
     h("details", { class: "caja mas", "data-k": "enun" }, h("summary", {}, "Enunciado y criterios"), t.enunciado && h("p", { class: "escrito" }, t.enunciado), h("ul", { class: "criterios" }, t.criterios.map((c, i) => h("li", {}, h("span", { class: "senal-pp" }, i + 1), h("span", { class: "hueco" }, c.texto, c.oculto && h("span", { class: "tenue" }, " (oculto)")), h("span", { class: "tenue" }, puntos(c.puntos)))))),
     h("div", { class: "tabla clase-pp" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", { class: "persona" }, "Persona"), t.criterios.map((c, i) => h("th", { class: "c", title: c.texto, "aria-label": c.texto }, i + 1)), ["Propuesta", "Aprobada", "Situación", ""].map((x) => h("th", {}, x)))),
@@ -234,7 +235,7 @@ function verDocente() {
       h("div", {}, x.n, h("div", { class: "tenue" }, puntos(x.maximo))), x.plantilla_nombre || h("span", { class: "tenue" }, "Sin elegir"),
       h("td", { class: "fin" }, h("div", { class: "fila" }, h("button", { class: "suave", disabled: !x.n, onclick: () => probar(x.id) }, "Probar"), h("button", { disabled: !x.n, onclick: () => x.revisar ? revisar(x.id) : repartir(x) }, "Repartir"), menuDe("x" + x.id, [["Editar", () => editar(x.id)],
         ["Duplicar", () => hacer(() => api(`practicas/${x.id}/duplicar`, "POST"), "Duplicada.")], ["Exportar para compartir", () => h("a", { href: `/api/practicas/${x.id}/exportar`, download: "" }).click()],
-        ["Eliminar", () => confirmar(`Eliminar «${x.titulo}»`, "Lo que ya está repartido se queda, con sus notas.", "Eliminar", () => hacer(() => api("practicas/" + x.id, "DELETE"), "Eliminada.")), true]])))]))]];
+        ["Eliminar", () => confirmarBorrado(`Eliminar «${x.titulo}»`, "practicas/" + x.id, {}, ["Lo que ya está repartido se queda, con sus notas."], "Eliminar", async (r) => { await api(r, "DELETE"); avisar("Eliminada."); await cargar(); }), true]])))]))]];
 }
 
 // ---- Alumnado
