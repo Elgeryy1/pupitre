@@ -1,6 +1,5 @@
 // Cierre de curso: elegir, mirar qué va a pasar, copia de seguridad y hacerlo por tandas.
 import { api, avisar, boton, cinta, confirmar, cuadro, cuando, ganchos, h, pintar, plazo } from "../nucleo.js";
-import { icono } from "../dibujos.js";
 
 let v = null, mal = "", elegido = null, cambiando = false, sinCopia = false, corriendo = false, parar = false, copiando = "";
 const aqui = () => location.hash.startsWith("#cierre");
@@ -124,7 +123,7 @@ function marcha() {
 function ver() {
   const cabeza = cinta("Cierre de curso", "Dar de baja o pasar de curso, y recoger lo que sobra");
   if (!v) return [cabeza, mal ? h("p", { class: "nota mal" }, mal) : h("p", { class: "cargando" }, "Cargando…")];
-  return [cabeza, h("p", { class: "nota guia" }, icono("info"), " Aquí no se borra nada para siempre: los escritorios van a la papelera y las cuentas se desactivan. Nunca se tocan las cuentas de administración, la tuya ni lo que tenga un examen o una entrega sin terminar."),
+  return [cabeza, h("p", { class: "nota guia" }, "Aquí no se borra nada para siempre: los escritorios van a la papelera y las cuentas se desactivan. Nunca se tocan las cuentas de administración, la tuya ni lo que tenga un examen o una entrega sin terminar."),
     v.marcha ? marcha() : !v.plan || cambiando ? elegir() : [previa(), empezar()]];
 }
 

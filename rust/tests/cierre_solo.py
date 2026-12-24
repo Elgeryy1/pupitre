@@ -253,4 +253,5 @@ async def main():
         assert "Deja a medias el cierre de curso" in notas and any("sin una copia" in n for n in notas), notas
     print("Cierre de curso: bien")
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
