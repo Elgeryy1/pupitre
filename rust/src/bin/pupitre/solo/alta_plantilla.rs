@@ -91,6 +91,7 @@ pub(super) fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     if minimas::es(c.bd, e["plantilla"].as_str().unwrap_or_default())? {
         minimas::marcar(c.bd, &t)?;
     }
+    arbol::nacida(c.bd, &t, e["plantilla"].as_str().unwrap_or_default())?;
     plantillas::guardar(c, id, g)?;
     let solicitado = c.datos["nombre"].as_str().unwrap_or(&nombre);
     Ok(Cambio::json(

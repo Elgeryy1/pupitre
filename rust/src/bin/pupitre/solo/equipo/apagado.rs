@@ -356,6 +356,38 @@ fn sobrantes(bd: &rusqlite::Connection) -> Result<Vec<String>, Error> {
 }
 
 /// Discos, TPM y portadas que ya no son de nadie. Lo que siga en uso queda para otra vuelta.
+/// Lo de «sobrantes» que ya no nombra nada, salvo lo que se esté copiando.
+pub(in crate::solo) fn borrar_sueltos(
+    bd: &rusqlite::Connection,
+    m: &mut dyn Motor,
+    copiando: &dyn Fn(&str) -> bool,
+) -> Result<(), Error> {
+    let sobra = format!(
+        "SELECT volumen FROM sobrantes WHERE volumen NOT IN({})",
+        motor::REFERENCIAS
+    );
+    let lista: Vec<String> = bd
+        .prepare(&sobra)?
+        .query_map([], |f| f.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for v in lista {
+        if copiando(&v) {
+            continue;
+        }
+        // Las plantillas de fábrica ya renovadas no llevan nuestro prefijo.
+        let hecho = if v.starts_with("base-") {
+            m.borrar_base(&v)
+        } else {
+            m.borrar_disco(&v)
+        };
+        // Con el motor real aún no se ha borrado: se quita de la lista al terminar.
+        if hecho.is_ok() && !m.tarda() {
+            bd.execute("DELETE FROM sobrantes WHERE volumen=?", [v])?;
+        }
+    }
+    Ok(())
+}
+
 pub(in crate::solo) fn limpiar(e: &mut Estado) -> Result<(), Error> {
     let lista = |e: &Estado, sql: &str| -> Result<Vec<String>, Error> {
         Ok(e.bd
@@ -364,26 +396,8 @@ pub(in crate::solo) fn limpiar(e: &mut Estado) -> Result<(), Error> {
             .query_map([], |f| f.get(0))?
             .collect::<rusqlite::Result<_>>()?)
     };
-    let sobra = format!(
-        "SELECT volumen FROM sobrantes WHERE volumen NOT IN({})",
-        motor::REFERENCIAS
-    );
-    for v in lista(e, &sobra)? {
-        if e.en_obra.tiene(&v) {
-            continue; // se está copiando
-        }
-        // Las plantillas de fábrica ya renovadas no llevan nuestro prefijo.
-        let hecho = if v.starts_with("base-") {
-            e.motor.borrar_base(&v)
-        } else {
-            e.motor.borrar_disco(&v)
-        };
-        // Con el motor real aún no se ha borrado: se quita de la lista al terminar.
-        if hecho.is_ok() && !e.motor.tarda() {
-            e.bd.0
-                .execute("DELETE FROM sobrantes WHERE volumen=?", [v])?;
-        }
-    }
+    let en_obra = &e.en_obra;
+    borrar_sueltos(&e.bd.0, &mut e.motor, &|v| en_obra.tiene(v))?;
     for u in lista(e, "SELECT uuid FROM tpm_sobrantes")? {
         if e.motor.olvidar_tpm(&u).is_ok() && !e.motor.tarda() {
             e.bd.0

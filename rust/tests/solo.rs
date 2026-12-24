@@ -820,3 +820,8 @@ fn cabe_la_clase() -> std::io::Result<()> {
 fn factura_de_mentira() -> std::io::Result<()> {
     probar("tests/factura_solo.py")
 }
+
+#[test]
+fn arbol_de_plantillas() -> std::io::Result<()> {
+    probar("tests/arbol_solo.py")
+}

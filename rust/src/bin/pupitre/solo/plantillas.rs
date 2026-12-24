@@ -353,6 +353,7 @@ fn duplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     if minimas::es(bd, id)? {
         minimas::marcar(bd, &nueva)?;
     }
+    arbol::nacida(bd, &nueva, id)?;
     Ok(Cambio::json(
         StatusCode::CREATED,
         json!({"id":nueva}),

@@ -175,6 +175,7 @@
   {"metodo": "POST", "ruta": "/api/personas/{pid}/sesiones", "rol": "docente", "que": "Cierra las sesiones de una cuenta", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/plantillas", "rol": "docente", "que": "Guarda un escritorio como plantilla: escritorio, nombre, detalle", "permiso": "asistente", "campos": {"escritorio": "", "nombre": "", "detalle": ""}},
   {"metodo": "DELETE", "ruta": "/api/plantillas/{id}", "rol": "docente", "que": "Elimina una plantilla", "permiso": "todo"},
+  {"metodo": "GET", "ruta": "/api/plantillas/{id}/arbol", "rol": "docente", "que": "Lo que depende de una plantilla y cuánto sitio libera eliminarla", "permiso": "lectura", "solo_rust": true},
   {"metodo": "POST", "ruta": "/api/plantillas/{id}/abrir", "rol": "docente", "que": "Crea un escritorio para preparar otra versión de la plantilla: ram (MB), cpu", "permiso": "todo", "campos": {"ram": "MB", "cpu": ""}},
   {"metodo": "POST", "ruta": "/api/plantillas/{id}/borrar", "rol": "docente", "que": "Sin «arrastrar», solo si no la usa nadie. Con él van también sus escritorios, y tienen que ser tantos como se enseñaron. Igual con «despliegues»", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/plantillas/{id}/compartir", "rol": "docente", "que": "Con quién se comparte una plantilla: lista [{con, valor}]", "permiso": "todo", "campos": {"lista": "[{con, valor}]"}},
