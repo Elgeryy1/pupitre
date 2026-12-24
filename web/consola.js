@@ -4,6 +4,7 @@ import "./partes/captura-consola.js";
 import "./partes/equipos-consola.js";
 import "./partes/practicas-consola.js";
 import "./partes/red-viva-consola.js";
+import "./partes/guardia-consola.js";
 import "./partes/windows-consola.js";
 import "./partes/cuaderno-consola.js";
 import Deflator from "./novnc/core/deflator.js";

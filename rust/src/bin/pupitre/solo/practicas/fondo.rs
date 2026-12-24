@@ -531,6 +531,7 @@ impl Estado {
 
 impl PortalSolo {
     pub(crate) fn vigilar_practicas(self: &Arc<Self>) {
+        self.vigilar_guardia();
         let (portal, aviso) = (Arc::downgrade(self), self.practicas.aviso.clone());
         tokio::spawn(async move {
             loop {

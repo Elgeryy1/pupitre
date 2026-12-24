@@ -444,6 +444,11 @@ fn reparto_y_recogida() -> std::io::Result<()> {
 }
 
 #[test]
+fn guardia_de_empresa() -> std::io::Result<()> {
+    probar("tests/guardia_solo.py")
+}
+
+#[test]
 fn partes_del_estado() -> std::io::Result<()> {
     probar("tests/estado_partes.py")
 }

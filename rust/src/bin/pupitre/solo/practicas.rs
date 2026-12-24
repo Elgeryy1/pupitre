@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 mod atascados;
 mod comprobaciones;
 mod fondo;
+mod guardia;
 mod guiones;
 pub(super) mod huecos;
 mod laboratorio;
@@ -43,6 +44,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     let d = |f| Some(Ruta::nueva(Rol::Docente, f));
     match camino {
         ["laboratorio", ..] => laboratorio::ruta(m, camino),
+        ["guardia", ..] => guardia::ruta(m, camino),
         ["practicas"] if lee => d(|c| resolver(lista(c))),
         ["practicas"] if pone => d(|c| resolver(nueva(c))),
         ["practicas", "tipos"] if lee => d(|_| {
