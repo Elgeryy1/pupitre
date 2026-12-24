@@ -1,7 +1,7 @@
 //! Apagado automático, servidores que arrancan con el portal y limpieza de lo que ya no usa nadie.
 use super::*;
 use horarios::Reloj;
-use pupitre::horarios::{Orden, Servicio};
+use pupitre::horarios::Orden;
 use recursos::{Fallo, Res, resolver};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -9,7 +9,11 @@ use std::{
     sync::Arc,
 };
 
+mod reglas;
+
 const AVISO: f64 = 300.;
+/// Lo más que se para en cada vuelta: tras reiniciar no cae todo a la vez.
+const A_LA_VEZ: usize = 3;
 
 /// Lo que solo se sabe mientras el portal está en marcha.
 #[derive(Default)]
@@ -90,6 +94,9 @@ impl Equipos {
 }
 
 pub(in crate::solo) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
+    if let Some(r) = reglas::ruta(m, camino) {
+        return Some(r);
+    }
     Some(match (m, camino) {
         (&Method::POST, ["apagado"]) => Ruta::nueva(Rol::Gestor, |c| resolver(politica(c))),
         (&Method::GET | &Method::HEAD, ["equipos", id, "aviso"]) if !id.is_empty() => {
@@ -121,6 +128,7 @@ fn politica(c: &mut Contexto<'_>) -> Res<Cambio> {
         "INSERT OR REPLACE INTO apagados VALUES(?,?,?)",
         params![id, tras, inactivo],
     )?;
+    reglas::cambiado(c.bd, c.ahora)?;
     c.equipos.avisados.clear();
     Ok(Cambio::bien(&format!(
         "Cambia el apagado automático de «{nombre}»"
@@ -165,15 +173,6 @@ fn seguir(c: &mut Contexto<'_>) -> Res<Cambio> {
     Ok(Cambio::json(StatusCode::OK, json!({"ok":true}), nota))
 }
 
-/// El menor de los dos plazos, en segundos. Cero es no tener.
-fn menor(a: i64, b: i64) -> Option<f64> {
-    [a, b]
-        .into_iter()
-        .filter(|n| *n > 0)
-        .min()
-        .map(|n| n as f64 * 60.)
-}
-
 /// Avisa cinco minutos antes, pase lo que pase, y después para.
 fn apagados(e: &mut Estado, ahora: f64) -> Result<bool, Error> {
     struct Fila {
@@ -183,11 +182,10 @@ fn apagados(e: &mut Estado, ahora: f64) -> Result<bool, Error> {
         encendido: Option<f64>,
         visto: f64,
         prorroga: f64,
-        tras: Option<f64>,
-        quieto: Option<f64>,
+        dueno: reglas::Dueno,
     }
     let l = e.bd.0
-        .prepare("SELECT e.id,e.nombre,p.usuario,e.encendido,coalesce(e.visto,0),e.prorroga,e.apagar_tras,coalesce(g.tras,0),e.apagar_inactivo,coalesce(g.inactivo,0)
+        .prepare("SELECT e.id,e.nombre,p.usuario,e.encendido,coalesce(e.visto,0),e.prorroga,e.apagar_tras,coalesce(g.tras,0),e.apagar_inactivo,coalesce(g.inactivo,0),p.id,p.rol,p.categoria
             FROM escritorios e JOIN personas p ON p.id=e.dueno LEFT JOIN apagados g ON g.categoria=p.categoria
             WHERE e.estado IN('listo','arrancando') AND e.servidor=0")?
         .query_map([], |f| {
@@ -198,46 +196,53 @@ fn apagados(e: &mut Estado, ahora: f64) -> Result<bool, Error> {
                 encendido: f.get(3)?,
                 visto: f.get(4)?,
                 prorroga: f.get(5)?,
-                tras: menor(f.get(6)?, f.get(7)?),
-                quieto: menor(f.get(8)?, f.get(9)?),
+                dueno: reglas::Dueno {
+                    propio: [f.get(6)?, f.get(8)?],
+                    tope: [f.get(7)?, f.get(9)?],
+                    persona: f.get(10)?,
+                    rol: f.get(11)?,
+                    categoria: f.get(12)?,
+                },
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let todas = reglas::Reglas::leer(&e.bd.0)?;
+    let margen = reglas::margen(&e.bd.0)?;
     let vivos: BTreeSet<_> = l.iter().map(|x| x.id.as_str()).collect();
     let q = &mut e.equipos;
     q.avisados.retain(|i, _| vivos.contains(i.as_str()));
     q.mirado.retain(|i, _| vivos.contains(i.as_str()));
-    let mut parado = false;
+    let mut parado = 0;
     for x in &l {
+        let [tras, quieto] = todas.de(&e.bd.0, &x.dueno)?;
         let q = &mut e.equipos;
         if e.aula.mirando(&x.id)? > 0 {
             q.mirado.insert(x.id.clone(), ahora);
         }
-        // En un examen no se para solo. El rato sin uso vuelve a contar después.
-        if e.bd.a_la_vez(|bd| {
-            let r = Reloj {
-                bd,
-                motor: &mut e.motor,
-                ahora,
-            };
-            Ok(r.sin_paradas(&x.id).is_some())
-        })? {
+        // En un examen, con una entrega a medias o con reserva no se para solo.
+        // El rato sin uso vuelve a contar después.
+        if reglas::exento(&e.bd.0, &x.id, x.dueno.persona, ahora)?.is_some() {
             q.mirado.insert(x.id.clone(), ahora);
             q.avisados.remove(&x.id);
             continue;
         }
+        let en_uso = q.mirado.get(&x.id).is_some_and(|m| ahora - m < 60.);
         let desde = x.encendido.unwrap_or(q.inicio);
         let mirado = q.mirado.get(&x.id).copied().unwrap_or(q.inicio);
         // A la vez, manda la falta de uso.
         let plazos = [
-            x.quieto
+            quieto
+                .segundos(false)
                 .map(|n| (mirado.max(desde).max(x.visto) + n, false)),
-            x.tras.map(|n| ((desde + n).max(x.prorroga), true)),
+            // Las reglas por tipo, grupo y persona no paran lo que se está usando; el tope sí.
+            tras.segundos(en_uso)
+                .map(|n| ((desde + n).max(x.prorroga), true)),
         ];
         let fin = plazos
             .into_iter()
             .flatten()
-            .min_by(|a, b| a.0.total_cmp(&b.0));
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(fin, tiempo)| (fin.max(margen), tiempo));
         let Some((fin, tiempo)) = fin.filter(|f| f.0 - ahora <= AVISO) else {
             q.avisados.remove(&x.id);
             continue;
@@ -255,7 +260,7 @@ fn apagados(e: &mut Estado, ahora: f64) -> Result<bool, Error> {
                 };
                 q.avisados.insert(x.id.clone(), a);
             }
-            Some(a) if ahora >= a.fin => {
+            Some(a) if ahora >= a.fin && parado < A_LA_VEZ => {
                 let (causa, motivo, nota) = if tiempo {
                     (
                         "tiempo",
@@ -284,13 +289,13 @@ fn apagados(e: &mut Estado, ahora: f64) -> Result<bool, Error> {
                 })?;
                 if hecho {
                     e.equipos.avisados.remove(&x.id);
-                    parado = true;
+                    parado += 1;
                 }
             }
             Some(_) => {}
         }
     }
-    Ok(parado)
+    Ok(parado > 0)
 }
 
 /// Los marcados como servidor arrancan con el portal. Si aún no caben, se insiste.

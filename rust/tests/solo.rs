@@ -955,3 +955,8 @@ fn hora_punta() -> std::io::Result<()> {
 fn guias_grabadas() -> std::io::Result<()> {
     probar("tests/grabar_guia_solo.py")
 }
+
+#[test]
+fn reglas_de_apagado() -> std::io::Result<()> {
+    probar("tests/apagado_reglas_solo.py")
+}

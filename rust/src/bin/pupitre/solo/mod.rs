@@ -748,6 +748,8 @@ impl PortalSolo {
                 "bienvenidas",
                 "lti_plataformas",
                 "apagados",
+                "apagado_reglas",
+                "apagado_cambio",
                 "claves_antes",
                 "claves_api",
                 "fichas",
