@@ -85,7 +85,7 @@ pub struct Red {
 }
 impl Red {
     /// Lo que hay apuntado. Lo que estaba en marcha sigue contando como tal hasta que su nodo diga otra cosa.
-    pub fn abrir(bd: &Connection, carpeta: PathBuf) -> Result<Arc<Self>, Error> {
+    pub(super) fn abrir(bd: &Connection, carpeta: PathBuf) -> Result<Arc<Self>, Error> {
         let mut d = Dentro::default();
         let mut s = bd.prepare(
             "SELECT n.nodo,n.uuid,n.volumen,e.estado IN('arrancando','listo','apagando') FROM nodo_escritorios n
@@ -106,14 +106,14 @@ impl Red {
             parar: AtomicBool::new(false),
         }))
     }
-    pub fn dentro(&self) -> MutexGuard<'_, Dentro> {
+    pub(super) fn dentro(&self) -> MutexGuard<'_, Dentro> {
         self.dentro.lock().unwrap_or_else(PoisonError::into_inner)
     }
     /// El nodo de un escritorio o de su disco. Nada: es del principal.
-    pub fn nodo(&self, clave: &str) -> Option<i64> {
+    pub(super) fn nodo(&self, clave: &str) -> Option<i64> {
         self.dentro().de.get(clave).copied()
     }
-    pub fn vista(&self, nodo: i64) -> Vista {
+    pub(super) fn vista(&self, nodo: i64) -> Vista {
         self.dentro()
             .vistas
             .get(&nodo)
@@ -126,7 +126,7 @@ impl Red {
         d.de.insert(volumen.into(), nodo);
     }
     /// El camino a la máquina de un escritorio de otro nodo. Nada si es del principal.
-    pub fn enlace(&self, uuid: &str) -> Option<Result<Enlace, &'static str>> {
+    pub(super) fn enlace(&self, uuid: &str) -> Option<Result<Enlace, &'static str>> {
         let d = self.dentro();
         let v = d.vistas.get(d.de.get(uuid)?);
         Some(
@@ -135,13 +135,13 @@ impl Red {
                 .ok_or(SIN_CONEXION),
         )
     }
-    pub fn pantalla(&self, uuid: &str) -> Option<std::io::Result<Result<OwnedFd, &'static str>>> {
+    pub(super) fn pantalla(&self, uuid: &str) -> Option<std::io::Result<Result<OwnedFd, &'static str>>> {
         Some(match self.enlace(uuid)? {
             Ok(e) => e.tubo(&["pantalla", uuid]).map(Ok),
             Err(m) => Ok(Err(m)),
         })
     }
-    pub fn agente(&self, uuid: &str) -> Option<invitado::Res<Box<dyn invitado::Canal>>> {
+    pub(super) fn agente(&self, uuid: &str) -> Option<invitado::Res<Box<dyn invitado::Canal>>> {
         Some(match self.enlace(uuid)? {
             Ok(enlace) => Ok(Box::new(Agente {
                 enlace,
