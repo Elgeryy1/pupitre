@@ -252,8 +252,12 @@ impl From<Falla> for No {
     }
 }
 
+/// Va por la entrada: en los argumentos quedaría en el diario de la máquina, con la causa de la avería a la vista.
 fn guion(inv: &mut Invitado<'_>, texto: &str) -> Result<i64, Falla> {
-    Ok(inv.guion_libre(texto, 60.)?.0)
+    match inv.sh_con_tope(texto, &[], 60, 60)? {
+        Ok((codigo, _)) => Ok(codigo),
+        Err(_) => Err(Falla::Mudo("El escritorio no responde.")),
+    }
 }
 
 fn puesta(inv: &mut Invitado<'_>, a: &Averia) -> Result<bool, No> {

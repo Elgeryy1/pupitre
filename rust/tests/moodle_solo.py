@@ -918,12 +918,15 @@ async def entregar(cliente):
         x.x.motor.fallar=None
         await x.reposo()
         await x.pide("escritorios",yo(),200)
-        # Los discos de lo borrado: Python los quita ya; en Rust los recoge el repaso del almacén, cada minuto
+        # Los discos de lo borrado: Python los quita ya; en Rust los recoge el repaso del almacén, que puede pasar en cualquier momento
         await x.tablas(salvo=("usados","sobrantes"))
-        with closing(sqlite3.connect(x.x.datos/"portal.db")) as db:
-            assert db.execute("SELECT count(*),sum(volumen LIKE '%-e%') FROM sobrantes WHERE volumen NOT IN(SELECT disco FROM maquinas_entregadas)").fetchone()==(2,2)
         quedan={f for y in x.a.todos("SELECT disco FROM maquinas_entregadas") for f in y.values()}
-        assert len(quedan)==len(list((x.x.datos/"discos-de-prueba").glob("*-e*.qcow2")))-2==3,quedan
+        assert len(quedan)==3,quedan
+        with closing(sqlite3.connect(x.x.datos/"portal.db")) as db:
+            todos,de_entregas=db.execute("SELECT count(*),count(CASE WHEN volumen LIKE '%-%-e%' THEN 1 END) FROM sobrantes WHERE volumen NOT IN(SELECT disco FROM maquinas_entregadas)").fetchone()
+        # Con dos guiones: el identificador de un escritorio también puede empezar por «e»
+        hay=len(list((x.x.datos/"discos-de-prueba").glob("*-*-e*.qcow2")))
+        assert todos==de_entregas<=2 and hay==len(quedan)+de_entregas,(todos,de_entregas,hay,quedan)
 
 
 async def interrumpida(cliente):

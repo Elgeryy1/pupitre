@@ -91,7 +91,7 @@ class Equipo:
 def arreglar(e):
     vm, crear, mirar = e.vm, e.crear, e.mirar
     s, d = crear(); ok("se crea", s == 200, d); primera = e.huella(); r = mirar(); ok("la huella dice algo", "failed" in primera and "CARPETA" not in primera and len(primera.splitlines()) > 20, primera)
-    ok("recién creada no se cumple nada", (r["arreglada"], pasan(r), r["propuesta"]) == (False, [False] * 3, 0), r); ok("comprobar no cambia nada", e.huella() == primera)
+    ok("el guion no queda en el diario", vm("journalctl --no-pager | grep -c 'libre()'") == "0"); ok("recién creada no se cumple nada", (r["arreglada"], pasan(r), r["propuesta"]) == (False, [False] * 3, 0), r); ok("comprobar no cambia nada", e.huella() == primera)
     ok("el registro dice la causa", "no existe /srv/tablon-2024/index.html" in (vm("journalctl -u tablon --no-pager | tail -20") or ""))
     crear(); ok("al empezar de nuevo queda igual", e.huella() == primera, e.huella()); e.quitar(); crear(); ok("y también tras quitarla", e.huella() == primera)
     # Arreglos a medias

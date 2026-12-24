@@ -308,13 +308,6 @@ impl<'a> Invitado<'a> {
         self.ejecutar(orden, segundos)
     }
 
-    /// Un guion de sh escrito en el portal, sin datos de nadie, con su plazo.
-    pub fn guion_libre(&mut self, texto: &str, segundos: f64) -> Res<(i64, Vec<u8>)> {
-        self.fin = Instant::now() + plazo(segundos + 60.);
-        let orden = json!({"path":"/bin/sh","arg":["-c",texto,"sh"],"capture-output":true});
-        self.ejecutar(orden, segundos)
-    }
-
     pub fn windows(&self) -> bool {
         self.windows
     }
@@ -338,18 +331,8 @@ impl<'a> Invitado<'a> {
         let espera = fuera as f64 + 5.;
         self.fin = Instant::now() + plazo(espera + 60.);
         let fuera = fuera.to_string();
-        let mut arg = vec![
-            "-c",
-            r#"exec timeout -k 2 "$@""#,
-            "sh",
-            &fuera,
-            "/bin/sh",
-            "-c",
-            guion,
-            "sh",
-        ];
-        arg.extend(args.iter().map(|x| &**x));
-        let orden = json!({"path":"/bin/sh","arg":arg,"capture-output":true});
+        let entrada = Base64::encode_string(por_la_entrada(guion, args).as_bytes());
+        let orden = json!({"path":"/bin/sh","arg":["-c",DE_LA_ENTRADA,"sh",fuera],"input-data":entrada,"capture-output":true});
         let r: Value = self.ga("guest-exec", orden)?;
         let Proceso { pid } = serde_json::from_value(r).map_err(raro)?;
         let (t, mut pausa) = (Instant::now(), 0.03);
@@ -641,6 +624,20 @@ fn de_powershell(guion: &str, args: &[&str]) -> Value {
     let guion = codificado(&[ENTRADA, guion].concat());
     json!({"path":CONSOLA,"arg":["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-EncodedCommand",guion],
         "input-data":Base64::encode_string(lista_ascii(args).as_bytes()),"capture-output":true})
+}
+
+/// El agente apunta en el diario de la máquina la orden y sus argumentos, y ahí los puede leer quien administre dentro.
+/// Lo que entra por la entrada no se apunta: por ahí van el guion y sus datos. Luego el guion se queda sin entrada, como siempre.
+const DE_LA_ENTRADA: &str =
+    r#"exec timeout -k 2 "$1" /bin/sh -c 'g=$(cat); exec </dev/null; eval "$g"'"#;
+
+/// El guion con sus datos ya puestos en «$1», «$2»… Entre comillas simples, sh no interpreta nada.
+fn por_la_entrada(guion: &str, args: &[String]) -> String {
+    let mut res = String::from("set --");
+    for a in args {
+        res += &format!(" '{}'", a.replace('\'', r"'\''"));
+    }
+    res + "\n" + guion
 }
 
 /// Una lista en JSON sin nada fuera de ASCII, como la escribe json.dumps de Python: PowerShell 5 la lee igual con cualquier página de códigos.

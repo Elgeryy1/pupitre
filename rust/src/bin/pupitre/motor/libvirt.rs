@@ -52,25 +52,24 @@ pub fn hueco(s: &Stream, largo: i64) -> Result<(), Fallo> {
     unsafe { comprobar(sys::virStreamSendHole(s.as_ptr(), largo, 0))? };
     Ok(())
 }
-
-/// Algunas versiones de libvirt (la 12) rechazan una orden al agente con letras sueltas fuera de ASCII. Van escapadas,
-/// como hace Python. En un JSON solo pueden estar dentro de una cadena.
-fn solo_ascii(json: &str) -> String {
-    let mut s = String::with_capacity(json.len());
+/// Hay versiones de libvirt que no aceptan un JSON con acentos («invalid utf-8 string»). Escapados significan lo mismo.
+fn sin_acentos(json: &str) -> String {
+    let mut res = String::with_capacity(json.len());
     for c in json.chars() {
         if c.is_ascii() {
-            s.push(c);
+            res.push(c);
         } else {
             for u in c.encode_utf16(&mut [0; 2]) {
-                s.push_str(&format!("\\u{u:04x}"));
+                res.push_str(&format!("\\u{u:04x}"));
             }
         }
     }
-    s
+    res
 }
+
 /// Orden al agente de dentro. La respuesta la escribe quien manda en la máquina: no es de fiar.
 pub fn agente(d: &Domain, orden: &str, segundos: i32) -> Result<String, Error> {
-    let orden = CString::new(solo_ascii(orden))?;
+    let orden = CString::new(sin_acentos(orden))?;
     // Libvirt devuelve una cadena nueva, que se copia y se suelta aquí.
     unsafe {
         let r = sys::virDomainQemuAgentCommand(d.as_ptr(), orden.as_ptr(), segundos, 0);
@@ -433,13 +432,10 @@ impl Drop for Escucha<'_> {
 }
 
 #[cfg(test)]
-mod pruebas {
-    #[test]
-    fn la_orden_al_agente_va_en_ascii_y_dice_lo_mismo() {
-        let orden = serde_json::json!({"a":"Tablón «€» 😀 \"\\ñ\n"}).to_string();
-        let limpia = super::solo_ascii(&orden);
-        assert!(limpia.is_ascii());
-        let lee = |t: &str| serde_json::from_str::<serde_json::Value>(t).unwrap();
-        assert_eq!(lee(&limpia), lee(&orden));
-    }
+#[test]
+fn los_acentos_llegan_escapados() {
+    let v = serde_json::json!({"arg":["apagará «hoy»", "\u{1f600}\n\"\\"]});
+    let s = sin_acentos(&v.to_string());
+    assert!(s.is_ascii());
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&s).unwrap(), v);
 }

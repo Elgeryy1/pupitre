@@ -1,6 +1,7 @@
 """Taller de averías con un escritorio de mentira: quién puede, qué se contesta y que nada se guarda.
 Lo que pasa dentro de la máquina lo prueba pruebas/real_taller.py."""
 import asyncio
+import base64
 from contextlib import closing
 import json
 import shutil
@@ -30,11 +31,13 @@ class Escritorio(Agente):
         self.hechos.clear()
 
     def guest_exec(self,path,arg,capture_output,input_data=None):
-        texto=" ".join([path,*arg])
-        cual=next((k for k,marca in (("romper","turno\nfor x in"),("limpiar","turno; puesta || exit 0"),("puesta","puesta || exit 3")) if len(arg)>1 and marca in arg[1]),None)
+        # El guion llega por la entrada: en los argumentos lo apuntaría el agente en el diario de la máquina
+        texto=base64.b64decode(input_data or "").decode()
+        assert "Taller de averías" not in " ".join(arg),arg
+        cual=next((k for k,marca in (("romper","turno\nfor x in"),("limpiar","turno; puesta || exit 0"),("puesta","puesta || exit 3")) if marca in texto),None)
         sale,codigo=b"",0
         if cual:
-            self.guiones[cual]=arg[1]
+            self.guiones[cual]=texto
             self.hechos.append(cual)
             if self.pausa:
                 self.pausa.wait(10)

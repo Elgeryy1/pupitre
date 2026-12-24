@@ -155,7 +155,7 @@ class Agente:
     def ordenes(self):
         """Lo que se ha pedido, sin lo que es al azar y sin repetir las consultas de un proceso."""
         res=[]
-        for o in self.pedido:
+        for o in map(self.igualada,self.pedido):
             t=json.dumps(o,sort_keys=True)
             if "input-data" in o["arguments"]:
                 t+=base64.b64decode(o["arguments"]["input-data"]).decode()
@@ -164,6 +164,10 @@ class Agente:
             if not (res and res[-1]==t and "status" in t):
                 res.append(t)
         return res
+
+    def igualada(self,o):
+        """Por si los dos portales piden lo mismo de otra forma."""
+        return o
 
     def disco(self):
         return {sin_azar(str(x.relative_to(self.casa))):None if x.is_dir() else x.read_bytes() for x in self.casa.rglob("*") if not x.is_symlink() and (x.is_dir() or x.is_file())}
