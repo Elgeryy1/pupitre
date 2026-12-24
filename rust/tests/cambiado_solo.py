@@ -242,7 +242,7 @@ async def principal():
                 x = await mira("alumno", "raro")
                 assert x["estado"] == "hecho", x
                 assert nombres(x, "personales") == [mala], x
-                assert nombres(x, "instalados") == ["bueno"] and nombres(x, "cuentas") == ["bien"], x
+                assert nombres(x, "dependencias") == ["bueno"] and nombres(x, "cuentas") == ["bien"], x
                 assert "si los archivos de los programas están enteros" in x["sin_comparar"], x
                 assert len(json.dumps(x)) < 20000 and "<script>" not in json.dumps(x), x
 
