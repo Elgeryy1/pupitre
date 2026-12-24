@@ -880,3 +880,8 @@ fn sucesos_en_directo() -> std::io::Result<()> {
 fn traer_un_disco_ya_hecho() -> std::io::Result<()> {
     probar("tests/traer_disco_solo.py")
 }
+
+#[test]
+fn traer_un_centro_de_otro_portal() -> std::io::Result<()> {
+    probar("tests/mudanza_centro_solo.py")
+}

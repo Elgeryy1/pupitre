@@ -64,8 +64,8 @@ struct Despliegue {
     visible: bool,
 }
 #[derive(Clone)]
-struct Pieza {
-    id: String,
+pub(super) struct Pieza {
+    pub(super) id: String,
     nombre: String,
     plantilla: String,
     ram: i64,
@@ -170,7 +170,7 @@ fn equipo<'a>(bd: &Connection, plantilla: &str, d: &'a Value) -> Res<(i64, i64, 
     }
 }
 
-fn destinatarios(c: &Contexto<'_>, d: &Value) -> Res<BTreeSet<(String, String)>> {
+pub(super) fn destinatarios(c: &Contexto<'_>, d: &Value) -> Res<BTreeSet<(String, String)>> {
     let Some(lista) = d["para"]
         .as_array()
         .filter(|l| (1..=200).contains(&l.len()))
@@ -226,7 +226,7 @@ pub(super) fn largo(v: &Value) -> usize {
     }
 }
 
-fn pieza(c: &Contexto<'_>, x: &Value) -> Res<Pieza> {
+pub(super) fn pieza(c: &Contexto<'_>, x: &Value) -> Res<Pieza> {
     let t = x["plantilla"].as_str().unwrap_or_default();
     let (ram, cpu, red) = equipo(c.bd, t, x)?;
     let suya =
@@ -584,7 +584,7 @@ pub(super) fn cupo(c: &Contexto<'_>) -> Res<()> {
     Ok(())
 }
 
-fn apuntar_pieza(bd: &Connection, id: &str, x: &Pieza, cuando: f64) -> Res<()> {
+pub(super) fn apuntar_pieza(bd: &Connection, id: &str, x: &Pieza, cuando: f64) -> Res<()> {
     bd.execute("INSERT INTO despliegue_piezas(id,despliegue,nombre,plantilla,ram,cpu,red,datos,creado) VALUES(?,?,?,?,?,?,?,?,?)",
         params![x.id,id,x.nombre,x.plantilla,x.ram,x.cpu,x.red,x.datos,cuando])?;
     Ok(())

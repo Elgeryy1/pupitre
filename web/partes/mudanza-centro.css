@@ -1,0 +1,9 @@
+.mudanza h3{font-size:1.05rem;margin:1.2rem 0 .4rem}
+.mudanza progress{width:100%}
+.mudanza code{overflow-wrap:anywhere}
+.mudanza details{margin:.4rem 0}
+.mudanza summary{min-height:36px;cursor:pointer}
+.mudanza .eleccion{max-height:12rem;overflow:auto;display:flex;flex-wrap:wrap;gap:.2rem .9rem}
+.mudanza .lineas{margin-top:.8rem}
+.mudanza .linea{border-top:1px solid var(--linea);padding:.5rem 0;overflow-wrap:anywhere}
+.mudanza .linea select,.mudanza .linea input{width:auto;max-width:100%}

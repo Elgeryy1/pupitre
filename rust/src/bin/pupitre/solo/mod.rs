@@ -93,6 +93,8 @@ mod miniaturas;
 pub(crate) mod minimas;
 mod moodle;
 pub mod motor;
+mod mudanza_centro;
+pub(crate) use mudanza_centro::orden as sacar_centro;
 mod mudanzas;
 mod obligar_correo;
 mod obras;
@@ -373,6 +375,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| factura::ruta(metodo, camino))
         .or_else(|| viajeras::ruta(metodo, camino))
         .or_else(|| traer::ruta(metodo, camino))
+        .or_else(|| mudanza_centro::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -719,6 +722,9 @@ impl PortalSolo {
                 "trabajos",
                 "averias",
                 "despliegues_borrados",
+                "mudanza_origen",
+                "mudanza_obra",
+                "mudanza_linea",
             ],
             true,
         )?;
@@ -1275,6 +1281,17 @@ impl PortalSolo {
                 propio,
             };
             return traer::crear(self.clone(), quien, datos).await;
+        }
+        if metodo == Method::POST && matches!(api, "mudanza-centro/traer" | "mudanza-centro/seguir")
+        {
+            let quien = Quien {
+                uri,
+                huella,
+                ip,
+                seguro,
+                propio,
+            };
+            return mudanza_centro::arrancar(self.clone(), quien, datos).await;
         }
         let clase = metodo == Method::POST && api == "clase";
         let cifrar = lote

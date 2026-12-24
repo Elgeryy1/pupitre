@@ -297,5 +297,12 @@
   {"metodo": "POST", "ruta": "/api/traidos", "rol": "docente", "que": "Empieza a traer un disco: archivo (nombre) y tam (bytes)", "permiso": "todo", "solo_rust": true},
   {"metodo": "DELETE", "ruta": "/api/traidos/{id}", "rol": "docente", "que": "Quita un disco traído, aunque se esté subiendo, convirtiendo o copiando", "permiso": "todo", "solo_rust": true},
   {"metodo": "PUT", "ruta": "/api/traidos/{id}/datos", "rol": "docente", "que": "Sube un trozo del disco. En la dirección, desde: el byte en el que empieza", "permiso": "todo", "solo_rust": true},
-  {"metodo": "POST", "ruta": "/api/traidos/{id}/crear", "rol": "docente", "que": "Crea un escritorio propio con el disco: nombre, so, ram, cpu, red, firmware, disco_bus, tarjeta_red y video", "permiso": "todo", "solo_rust": true}
+  {"metodo": "POST", "ruta": "/api/traidos/{id}/crear", "rol": "docente", "que": "Crea un escritorio propio con el disco: nombre, so, ram, cpu, red, firmware, disco_bus, tarjeta_red y video", "permiso": "todo", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/mudanza-centro", "rol": "admin", "que": "Cómo va la mudanza de un centro desde otro portal", "permiso": "todo", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/mudanza-centro/informe", "rol": "admin", "que": "Informe de la mudanza en CSV", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/mudanza-centro/ensayo", "rol": "admin", "que": "Lee la carpeta y dice qué se traería, sin tocar nada: solo (grupos, docentes), personas, proveedor", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/mudanza-centro/traer", "rol": "admin", "que": "Empieza a traer lo ensayado: huella, solo, personas, proveedor, tope (MB/s)", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/mudanza-centro/seguir", "rol": "admin", "que": "Sigue una mudanza pausada o interrumpida", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/mudanza-centro/parar", "rol": "admin", "que": "Pausa o cancela: accion (pausar o cancelar)", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/mudanza-centro/deshacer", "rol": "admin", "que": "Quita lo traído que nadie haya usado: confirma", "permiso": "todo", "solo_rust": true}
 ]

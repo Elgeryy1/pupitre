@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Lo que no va en la copia. «videos» son las pantallas grabadas en los exámenes; «viajeras», plantillas que van o vienen en un archivo;
 /// «traidos», discos a medio traer.
-const FUERA: [&str; 12] = [
+const FUERA: [&str; 13] = [
     "portal.db",
     "portal.db-wal",
     "portal.db-shm",
@@ -21,6 +21,8 @@ const FUERA: [&str; 12] = [
     "videos",
     "tramas", // las capturas de las redes de prácticas
     "traidos",
+    // La carpeta de una mudanza: datos personales y discos que ya están en el almacén.
+    "mudanza",
     motor::DISCOS_DE_PRUEBA,
 ];
 /// La carpeta en la que se prepara. Si la copia no llega al final, se quita.
