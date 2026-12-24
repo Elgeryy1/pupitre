@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -32,6 +33,20 @@ def leer(base):
         version = [db.execute(f"PRAGMA {p}").fetchone()[0] for p in ("user_version", "page_size", "encoding", "auto_vacuum", "journal_mode")]
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",) and not db.execute("PRAGMA foreign_key_check").fetchall()
     return esquema, filas, datos, version
+
+
+def cambios(a, b):
+    """Qué difiere entre dos lecturas de la base, para que el fallo lo diga."""
+    return [(n, [x for x in a.get(n, []) if x not in b.get(n, [])][:4], [x for x in b.get(n, []) if x not in a.get(n, [])][:4]) for n in {*a, *b} if a.get(n) != b.get(n)]
+
+
+def puerto_aparte(base):
+    """El conmutador guarda el primer puerto libre desde el 20000, y otra prueba en paralelo se lo puede quedar entre dos
+    arranques: entonces el portal hace bien en apuntar otro. Uno que reparta el sistema no se lo disputa nadie."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(("127.0.0.1", 0))
+        puerto = s.getsockname()[1]
+    cambiar(base, ("UPDATE ajustes SET valor=? WHERE clave='conmutador'", (str(puerto),)))
 
 
 def sin_azar(datos):
@@ -108,9 +123,12 @@ async def base_nueva(cliente, t):
         cuando = {f[0]: f[-1] for f in propios["recursos"]}
         assert abs(cuando["grafica"] - cuando["memoria"] - 1) < .001
         # Otra vez: no cambia nada, ni una fecha.
+        puerto_aparte(base)
+        filas = leer(base)[1]
         for _ in range(2):
             assert "base nueva" not in await una_vez(datos)
-            assert leer(base)[:2] == (esquema, filas) and codigo.read_text() == clave
+            otra = leer(base)
+            assert otra[:2] == (esquema, filas) and codigo.read_text() == clave, (cambios(filas, otra[1]), cambios(esquema, otra[0]))
 
         # La primera cuenta, con su código y con uno malo.
         fichas = {}
@@ -216,9 +234,11 @@ async def con_libvirt(t):
     dicho = await una_vez(datos, **uri)
     assert "No está la plantilla de fábrica" in dicho and "web/novnc" in dicho and "«conmutador»" not in dicho, dicho
     assert (datos / "codigo-instalacion").read_text().strip() not in dicho
+    puerto_aparte(base)
     antes = leer(base)
     await una_vez(datos, **uri)
-    assert leer(base) == antes
+    despues = leer(base)
+    assert despues == antes, (cambios(antes[1], despues[1]), cambios(antes[0], despues[0]), antes[3], despues[3])
     # Con ese prefijo, el portal pone en el controlador de pruebas el disco que nombra la fila.
     cambiar(base, ("INSERT INTO plantillas(id,nombre,volumen,estado,creado) VALUES('otra','Otra',?,'lista',0)", (web.BASE,)))
     dicho = await una_vez(datos, **uri, VDI_PREFIJO="base")

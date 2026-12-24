@@ -121,6 +121,11 @@ impl Tarea {
     }
 
     fn cerrar(&self, e: &mut Estado, res: Result<(), Fin>) -> Result<(), Error> {
+        // Detenida antes de empezar (o a la vez que fallaba), no es un fallo de la descarga: se ha detenido.
+        let res = match res {
+            Err(Fin::Red | Fin::Interno) if self.corte.is_cancelled() => Err(Fin::Detenida),
+            r => r,
+        };
         let aviso = match res {
             Ok(()) => None,
             Err(Fin::Aviso(m)) => Some(m),

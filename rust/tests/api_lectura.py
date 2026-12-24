@@ -39,10 +39,11 @@ def preparar(a, ahora):
            VALUES(?,?,?,?,?,?)""",
         huella("api", clave("anterior")), "anterior", "rior", 3, 1, ahora + 3600,
     )
+    # De ahora: un borrador de más de un día lo descartan los dos portales en su repaso, y la prueba leía un 404.
     for id, autor in (("propia", 3), ("ajena", 2)):
         a.hacer(
-            "INSERT INTO tareas(id,titulo,carpeta,autor,creado,recoge) VALUES(?,?,?,?,0,0)",
-            id, "Tarea " + id, "Pruebas", autor,
+            "INSERT INTO tareas(id,titulo,carpeta,autor,creado,recoge) VALUES(?,?,?,?,?,0)",
+            id, "Tarea " + id, "Pruebas", autor, ahora,
         )
 
 
