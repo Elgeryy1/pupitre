@@ -141,7 +141,7 @@ function verTurno() {
     vigilado(),
     h("details", { class: "caja mas", "data-k": "sucesos", open: true }, h("summary", {}, "Lo que va pasando"), h("ul", { class: "criterios" }, t.sucesos.map((s) => h("li", {}, h("span", { class: "tenue" }, `min ${s.minuto}`),
       h("span", { class: "hueco" }, s.asunto, s.averia && h("span", { class: "tenue" }, " (avería)")), s.pasado ? h("span", { class: "chapa" }, "Ha pasado") : t.estado === "curso" && h("button", { class: "suave corta", "data-k": "a" + s.id, "aria-label": "Adelantar " + s.asunto, onclick: () => hacer(() => orden("adelantar", { suceso: s.id }), "Adelantado.") }, "Adelantar"))))),
-    t.personas.length ? h("div", { class: "tabla" }, h("table", {}, h("thead", {}, h("tr", {}, ["Persona", "Servicios", "Resueltas", "Nota", ""].map((x) => h("th", {}, x)))), h("tbody", {}, t.personas.map((q) => h("tr", {},
+    t.personas.length ? h("div", { class: "tabla clase-gd" }, h("table", {}, h("thead", {}, h("tr", {}, ["Persona", "Servicios", "Resueltas", "Nota", ""].map((x) => h("th", {}, x)))), h("tbody", {}, t.personas.map((q) => h("tr", {},
       h("td", {}, h("strong", {}, q.nombre), h("div", { class: "tenue" }, q.grupo), q.aviso && h("div", { class: "tenue" }, q.aviso)),
       h("td", {}, h("ul", { class: "criterios" }, q.servicios.map(semaforo))), h("td", {}, `${q.resueltas} de ${q.recibidas}`), h("td", {}, q.nota == null ? "–" : q.nota.toLocaleString("es-ES")),
       h("td", { class: "fin" }, h("button", { class: "suave corta", "data-k": "p" + q.persona, "aria-label": "Ver el parte de " + q.nombre, onclick: () => persona(q) }, "Ver parte")))))))
