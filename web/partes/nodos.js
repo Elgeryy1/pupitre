@@ -1,4 +1,4 @@
-import { alMenos, api, avisar, boton, confirmar, cuadro, ganchos, h, intentar, pedir, pintar } from "../nucleo.js";
+import { alMenos, api, avisar, boton, confirmar, ganchos, h, intentar, pedir, pintar } from "../nucleo.js";
 // Otros servidores que solo cargan escritorios. Se gestionan en «Servidor»; el alumnado no los ve.
 let x = null, reloj = 0, hora = 0, probando = null;
 const aqui = () => location.hash.slice(1).split("/")[0];
@@ -39,21 +39,22 @@ const quitar = (n) => confirmar(`Quitar «${n.nombre}»`, "El portal deja de usa
 
 function fila(n) {
   const [color, texto] = ESTADO[n.estado], vivo = ["conectado", "mantenimiento"].includes(n.estado);
-  return [h("div", {}, h("strong", {}, n.nombre), h("div", { class: "tenue" }, n.direccion)),
-    h("div", {}, h("span", { class: "chapa " + color }, texto), n.aviso && h("div", { class: "tenue" }, n.aviso), n.copias.map((c) => h("div", { class: "tenue", role: "status" }, `Copiando una plantilla: ${c.hecho} %`))),
-    vivo ? `${gb(n.ram_asignada || 0)} de ${gb(n.ram || n.ram_total)}` : "–", vivo ? `${libres(n.disco_libre)} libres` : "–", `${n.escritorios}, ${n.encendidos} en marcha`,
-    h("div", { class: "fila acciones-nodo" },
+  return h("li", {}, h("div", { class: "junto" }, h("strong", {}, n.nombre), h("span", { class: "chapa " + color }, texto), h("span", { class: "tenue" }, n.direccion)),
+    n.aviso && h("div", {}, n.aviso), n.copias.map((c) => h("div", { role: "status" }, `Copiando una plantilla: ${c.hecho} %`)),
+    h("div", { class: "tenue" }, [vivo && `${gb(n.ram_asignada || 0)} de ${gb(n.ram || n.ram_total)} de memoria asignada`, vivo && `${libres(n.disco_libre)} libres en disco`,
+      `${n.escritorios} ${n.escritorios === 1 ? "escritorio" : "escritorios"}, ${n.encendidos} en marcha`].filter(Boolean).join(" · ")),
+    h("div", { class: "fila" },
       ["por-confirmar", "identidad"].includes(n.estado) && h("button", { onclick: () => aceptar(n) }, "Confirmar"),
       h("button", { class: "suave", disabled: probando?.id === n.id, onclick: () => probar(n) }, probando?.id === n.id ? "Probando…" : "Probar conexión"),
       h("button", { class: "suave", onclick: () => cambiar(n) }, "Cambiar"),
-      h("button", { class: "suave", disabled: n.escritorios > 0, title: n.escritorios > 0 ? "Antes hay que eliminar sus escritorios" : null, onclick: () => quitar(n) }, "Quitar"))];
+      h("button", { class: "suave", disabled: n.escritorios > 0, title: n.escritorios > 0 ? "Antes hay que eliminar sus escritorios" : null, onclick: () => quitar(n) }, "Quitar")));
 }
 ganchos.servidor.push(() => {
   if (!reloj && Date.now() - hora > 1000) reloj = setTimeout(leer, x ? 8000 : 0);
   if (!x) return [];
   return [h("section", { class: "grupo c2 nodos" },
     h("div", { class: "titular" }, h("div", {}, h("h2", {}, "Otros servidores"), h("span", { class: "tenue" }, "Solo cargan escritorios. Se entra siempre por este portal.")), boton("mas", "Añadir servidor", "suave", anadir)),
-    x.nodos.length ? cuadro(["Servidor", "Estado", "Memoria asignada", "Disco", "Escritorios", ""], x.nodos.map(fila))
+    x.nodos.length ? h("ul", { class: "servidores" }, x.nodos.map(fila))
       : h("p", { class: "tenue" }, "No hay ninguno: todos los escritorios van en este equipo."),
     h("div", { class: "caja" }, h("details", {}, h("summary", {}, "Cómo preparar un servidor"),
       h("p", {}, "En ese servidor, instala Pupitre y la virtualización, y ejecuta:"), h("p", {}, h("code", { class: "orden" }, "pupitre nodo preparar")),

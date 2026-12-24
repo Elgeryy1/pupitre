@@ -1,3 +1,6 @@
 /* Otros servidores, en «Servidor» */
-.nodos .tabla{overflow-x:auto}.acciones-nodo{flex-wrap:wrap;justify-content:flex-end}.nodos code.orden{display:block;overflow-wrap:anywhere;white-space:pre-wrap}
+.servidores{list-style:none;margin:0;padding:0;background:var(--papel);border:1px solid var(--linea);border-radius:12px}
+.servidores li{display:grid;gap:.35rem;padding:.8rem 1rem;border-bottom:1px solid var(--linea);overflow-wrap:anywhere}.servidores li:last-child{border-bottom:0}
+.servidores .junto,.servidores .fila{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.nodos code.orden{display:block;overflow-wrap:anywhere;white-space:pre-wrap}
 .nodos .caja{margin-top:.9rem}.nodos .caja details summary{cursor:pointer;font-weight:600}
