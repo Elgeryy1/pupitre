@@ -277,7 +277,7 @@ async def principal():
                         assert r.status == 200, (ruta, r.status, await r.text())
                         return await r.json()
                 await admin("DELETE", "plantillas/sobra")
-                ids = [x["id"] for x in (await admin("GET", "papelera"))["elementos"]]
+                ids = [x["id"] for x in await admin("GET", "papelera")]
                 await admin("POST", "papelera/vaciar", {"ids": ids})
                 await pide("alumno", "deal/cambios", estado=409)
                 await pide("alumno", "raro/cambios", estado=409)
