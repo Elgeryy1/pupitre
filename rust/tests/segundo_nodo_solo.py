@@ -476,5 +476,53 @@ async def por_ssh():
     print("segundo_nodo_solo por SSH: bien")
 
 
+async def caida_a_medias():
+    """Un nodo deja de contestar (acepta y calla) con el reparto a medias: lo de los demás sigue. Y un principal con 4 GB
+    no inicia ninguno de 1 GB (pide 3 libres además del escritorio): no es que se atasque."""
+    os.environ["VDI_RAM_MAX"] = "2048"       # dos de 1 GB en cada uno de los tres
+    async with portales(preparar) as (_, _, datos, sesiones):
+        raiz = datos.parent
+        uno, dos = Nodo(raiz, "uno", 40000), Nodo(raiz, "dos", 40000)
+        poner_plantilla(datos)
+        antes = os.environ["VDI_PRUEBA_MEMORIA"]
+        os.environ["VDI_PRUEBA_MEMORIA"] = "3600"
+        try:
+            async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente, rust(datos) as url:
+                p = Portal(cliente, url, datos, sesiones)
+                i1, i2 = await alta(p, uno), await alta(p, dos)
+                for i in (i1, i2):
+                    await p("POST", f"nodos/{i}", {"ram": 2048}, estado=200)
+                uno.poner("lento", 90)
+                t = time.monotonic()
+                clase = await asyncio.gather(*(p.crear(f"A medias {n}", encender=True) for n in range(6)))
+                assert time.monotonic() - t < 10, "el nodo que calla ha frenado al portal"
+                de = {n: [i for i in clase if p.fila(i)["nodo"] == n] for n in (0, i1, i2)}
+                assert all(len(x) == 2 for x in de.values()), de
+                for i in de[i2]:
+                    await queda(p, i, "listo", 30)
+                await estado_de(p, "uno", "sin-conexion", 40)
+                for i in de[i1]:
+                    assert p.fila(i)["estado"] == "creando" and "no contesta" in p.fila(i)["aviso"], p.fila(i)
+                for i in de[0]:
+                    assert p.fila(i)["estado"] == "apagado" and "justo de memoria" in p.fila(i)["aviso"], p.fila(i)
+                # Callan los dos: el portal sigue atendiendo.
+                dos.poner("lento", 90)
+                await estado_de(p, "dos", "sin-conexion", 40)
+                t = time.monotonic()
+                await p("POST", f"escritorios/{de[i2][0]}/apagar", {}, estado=409)
+                await p("GET", "nodos", estado=200)
+                assert time.monotonic() - t < 3
+                uno.quitar("lento")
+                dos.quitar("lento")
+                for i in de[i1] + de[i2]:
+                    await queda(p, i, "listo", 150)
+                for n, i in ((uno, i1), (dos, i2)):
+                    assert set(n.vivos()) == {p.fila(x)["uuid"] for x in de[i]}
+        finally:
+            os.environ["VDI_PRUEBA_MEMORIA"] = antes
+    print("segundo_nodo_solo con un nodo que calla: bien")
+
+
 asyncio.run(probar())
+asyncio.run(caida_a_medias())
 asyncio.run(por_ssh())
