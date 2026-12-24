@@ -51,6 +51,31 @@ impl Entradas {
     }
 }
 
+/// Lo que se le pregunta a una máquina para saber si ya se puede entrar. De lo que conteste solo se miran puertos y una palabra.
+const RESPONDE: &str =
+    "ss -Hltn | awk '{print $4}' | sort -u | head -80; test -x /usr/sbin/sshd && echo sshd";
+
+/// Saluda al escritorio remoto y cuelga. Si no, por qué.
+pub(in crate::solo) async fn responde_rdp(portal: &PortalSolo, m: &Maquina) -> Result<(), String> {
+    let _turno = portal.entradas.preguntas.acquire().await;
+    let saludo = rdp::saludar(portal, m, &rdp::PIDE);
+    match tokio::time::timeout(Duration::from_secs(6), saludo).await {
+        Ok(Ok(_)) => Ok(()),
+        Ok(Err(p)) => Err(p.texto),
+        Err(_) => Err(rdp::NO_RESPONDE.into()),
+    }
+}
+
+/// Los puertos en los que escucha y si tiene servidor SSH. Nada si su agente no contesta. Bloquea, con plazo.
+pub(in crate::solo) fn dentro(portal: &PortalSolo, uuid: &str) -> Option<(Vec<u16>, bool)> {
+    use pupitre::tunel::Motor;
+    let orden = ["-c".to_owned(), RESPONDE.to_owned()];
+    let sale = portal.entradas.camino.orden(uuid, "/bin/sh", &orden, 4);
+    let sale = sale.ok().flatten()?;
+    let sshd = sale.split(|&b| b == b'\n').any(|l| l == b"sshd");
+    Some((pupitre::tunel::puertos(&sale), sshd))
+}
+
 pub(in crate::solo) async fn pedir(
     portal: &Arc<PortalSolo>,
     mut r: Respuesta,

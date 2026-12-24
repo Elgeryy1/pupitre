@@ -76,6 +76,7 @@ mod leer_saml;
 mod limites;
 mod limites_vivos;
 mod lista_entradas;
+mod listo;
 mod manual;
 mod miniaturas;
 mod moodle;
@@ -171,6 +172,7 @@ pub(super) struct PortalSolo {
     copias: copias::Copias,
     repartir: Arc<tokio::sync::Notify>,
     entradas: entradas::Entradas,
+    listos: listo::Listos,
     moodle: moodle::Moodle,
     practicas: practicas::Turnos,
     entregar: Arc<tokio::sync::Notify>,
@@ -729,6 +731,7 @@ impl PortalSolo {
             copias,
             repartir: Default::default(),
             entradas: entradas::Entradas::nuevas(&puente),
+            listos: Default::default(),
             moodle: Default::default(),
             practicas: Default::default(),
             puente,
@@ -1315,13 +1318,19 @@ impl PortalSolo {
                 let ahora = entrada::ahora()?;
                 let datos =
                     match portal.autorizar(&bd, &huella, ahora, Rol::Alumno, false, false)? {
-                        Ok((c, _)) => estado_portal::ver(
-                            &bd,
-                            &c.persona,
-                            c.suplente,
-                            c.llave.is_some(),
-                            partes,
-                        )?,
+                        Ok((c, _)) => {
+                            let mut datos = estado_portal::ver(
+                                &bd,
+                                &c.persona,
+                                c.suplente,
+                                c.llave.is_some(),
+                                partes,
+                            )?;
+                            // Con la página escondida no hay nadie mirando: no se pregunta a ninguna máquina.
+                            let mirando = uri.query() != Some("oculto");
+                            listo::mirar(&portal, &bd, c.persona.id, mirando, &mut datos)?;
+                            datos
+                        }
                         Err(r) => return Ok(r.unwrap_or_else(pendiente)),
                     };
                 drop(bd);
