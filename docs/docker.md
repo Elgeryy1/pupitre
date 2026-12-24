@@ -31,7 +31,12 @@ Los ajustes están en `.env` (ver `.env.ejemplo`).
 ### Certificado
 
 Por defecto el portal crea su propia autoridad. Cada equipo avisará hasta que confíe en ella: se descarga en `/raiz.crt`.
-Con certificado del centro, deja `cadena.pem` y `clave.pem` en `datos/certificados/centro/` y ejecuta `docker compose up -d --force-recreate entrada`.
+Con certificado del centro, deja `cadena.pem` y `clave.pem` en `datos/certificados/centro/` y ejecuta:
+
+```bash
+docker compose run --rm preparar
+docker compose up -d --force-recreate --no-deps entrada
+```
 
 ### Primera plantilla
 
@@ -59,10 +64,18 @@ Descarga Debian 13, instala dentro el escritorio de clase (unos diez minutos, ne
 | `entrada` | No se llega a la web | Portal, escritorios y redes |
 | `portal` | Nadie puede entrar, iniciar ni ver pantallas (la web dice que no responde) | Escritorios, internet y redes de prácticas |
 | `red` | Las redes de prácticas | Web, escritorios e internet. Al volver recupera la red sin apagar nada |
-| `motor` | **Se apagan todos los escritorios** | La web, hasta que el portal se reinicia solo para volver a unirse |
+| `motor` | **Se apagan todos los escritorios** | La web responde, sin escritorios. Al volver el motor, portal y red se reinician solos para unirse a él |
 
 Una parte que se muere sola vuelve sola. Tras `docker kill` o `docker compose stop` no vuelve: `docker compose up -d`.
+Dentro del motor, si mueren libvirt o dnsmasq se vuelven a iniciar sin apagar nada.
+La web de administración no tiene un estado de estas partes: el portal no puede preguntar a Docker y no se le da su socket.
 Al parar el motor se pide antes a cada escritorio que se apague (espera `PUPITRE_ESPERA_APAGADO` segundos).
+
+## Comprobarlo
+
+`python3 pruebas/real_contenedores.py /una/carpeta/vacia --plantilla disco.qcow2` arranca todo de cero, enciende dos máquinas
+y tira cada parte a propósito. **Borra lo que haya del proyecto de Compose que use** (por defecto `pupcont`) y la carpeta que se le dé:
+no lo apuntes a una instalación en uso.
 
 ## Datos
 
