@@ -74,9 +74,9 @@ def main():
     ocupa = lambda: subprocess.run(["virsh", "-c", "qemu:///system", "vol-info", "--bytes", "--pool", "vdi", P.e(a)["volumen"]], capture_output=True, text=True).stdout.split("Allocation:")[1].split()[0]
     mide = lambda que: print(f"     {que}: ocupa {int(ocupa()) / 2**20:.0f} MB", flush=True)
     P.vm(a, "echo mio > /home/alumno/nota; sync", 60); mide("al empezar")
-    # Ceros escritos de verdad y borrados: es lo que se puede ganar. El disco no los suelta solo mientras nadie pase «fstrim».
-    print("    ", P.vm(a, "cd /home/alumno; df -m . | tail -1; dd if=/dev/zero of=ceros bs=1M count=700 conv=fsync 2>&1 | tail -1; ls -l ceros", 180)); mide("con 700 MB de ceros")
-    P.vm(a, "rm /home/alumno/ceros; sync", 60); mide("borrados")
+    # Debian devuelve solo el sitio de lo que se borra, y no quedaría nada que ganar. Se le quita, como en un sistema que no lo hace.
+    print("    ", P.vm(a, "mount -o remount,nodiscard / && cd /home/alumno; findmnt -no OPTIONS /; df -m . | tail -1; dd if=/dev/zero of=ceros bs=1M count=700 conv=fsync 2>&1 | tail -1; ls -l ceros", 180)); mide("con 700 MB de ceros")
+    P.vm(a, "rm /home/alumno/ceros; sync", 60); mide("borrados"); ok("lo borrado sigue ocupando", int(ocupa()) > 600 * 2**20)
 
     print("— Con la máquina encendida no se toca")
     for accion in ("comprobar", "compactar"):
