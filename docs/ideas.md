@@ -45,7 +45,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 **Escritorios**
 - ⬜ Más memoria y procesadores por escritorio, según la cuota
 - ⬜ Editar, parar o borrar varios escritorios marcados
-- ⬜ Aviso dentro del escritorio antes de apagarlo
+- ⬜ Aviso dentro del escritorio antes de apagarlo (hecho en la rama `g/aviso-apagado`, sin unir ni probar con máquinas de verdad)
 - ⬜ Apagado automático por tipo de cuenta, grupo y persona (hecho en la rama `g/apagado-personas`, sin unir)
 - ⬜ Traer un disco ya hecho, por ejemplo de VirtualBox
 - ⬜ Imágenes para elegir en cada escritorio
