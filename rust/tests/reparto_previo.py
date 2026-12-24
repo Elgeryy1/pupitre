@@ -176,10 +176,12 @@ async def existentes(cliente):
         v=await p.mirar("anadir",dict(para=[GRUPO]),"d1")
         assert v["escritorios"]==0 and dict(fuera(v))["Libre"]=="Ya tiene el suyo.",v
         antes=[i for i, in await p.fila("SELECT id FROM escritorios")]
-        v=await p.mirar("anadir",dict(para=[persona(8)]),"d1")
+        # A quien no alcanza no lo puede nombrar, ni mirando ni repartiendo.
+        await p.mirar("anadir",dict(para=[persona(8)]),"d1",s=400)
+        v=await p.mirar("anadir",dict(para=[persona(8)]),"d1",rol="gestor")
         assert v["escritorios"]==0 and "el grupo C" in v["fuera"][0]["motivo"],v
         await p.fila("DELETE FROM cuotas WHERE ambito='limite-grupo'")
-        x=await p.pedir("despliegues/d1/anadir",dict(para=[persona(8)],sello=v["sello"]),s=200)
+        x=await p.pedir("despliegues/d1/anadir",dict(para=[persona(8)],sello=v["sello"]),"gestor",200)
         assert x["distinto"] is True and x["hechos"]==1 and await p.creados("d1",antes)==[8],x
         antes=[i for i, in await p.fila("SELECT id FROM escritorios")]
         otra={**PIEZA,"nombre":"Segundo"}
