@@ -64,11 +64,24 @@ def llano(x):
     return [llano(v) for v in x] if isinstance(x,list) else re.sub(r"(Espera|after) \d+ (segundos|ms)",r"\1 # \2",x) if isinstance(x,str) else x
 
 
+DE_LA_ENTRADA="""exec timeout -k 2 "$1" /bin/sh -c 'g=$(cat); exec </dev/null; eval "$g"'"""
+
+
 class Casa(Agente):
     """Ejecuta lo que le pidan. En Windows, «contesta» recibe el guion y los datos."""
     def __init__(self,casa,responde=None,**k):
         super().__init__(casa,**k)
         self.responde,self.procesos,self.entorno=responde,{},{}
+
+    def igualada(self,o):
+        """Rust manda el guion y sus datos por la entrada, para que no queden en el diario de la máquina. Lo de Python, puesto igual."""
+        d=o["arguments"]
+        if self.win or o["execute"]!="guest-exec" or "input-data" in d:
+            return o
+        _,_,_,plazo,sh,c,guion,_,*datos=d["arg"]
+        assert (sh,c)==("/bin/sh","-c"),d
+        entrada="set --"+"".join(" '"+x.replace("'","'\\''")+"'" for x in datos)+"\n"+guion
+        return {**o,"arguments":{**d,"arg":["-c",DE_LA_ENTRADA,"sh",plazo],"input-data":B(entrada.encode())}}
 
     def guest_exec(self,path,arg,capture_output,input_data=None):
         assert capture_output is True
@@ -78,10 +91,13 @@ class Casa(Agente):
             datos=json.loads(base64.b64decode(input_data,validate=True).decode("ascii"))
             self.procesos[n]=self.responde(base64.b64decode(arg[5]).decode("utf-16-le"),datos)
         else:
-            assert path=="/bin/sh" and input_data is None
+            # El agente apunta los argumentos en el diario de la máquina: en Rust, ahí solo va el plazo.
+            assert path=="/bin/sh" and (input_data is None or len(arg)==4 and arg[3].isdigit()),arg
             # Con SSH_CLIENT, bash lee .bashrc y ensucia la salida: el agente nunca viene de una sesión SSH.
             entorno={k:x for k,x in os.environ.items() if not k.startswith("SSH_")}
-            p=subprocess.Popen([path,*arg],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,stdin=subprocess.DEVNULL,cwd="/",env=entorno)
+            p=subprocess.Popen([path,*arg],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,stdin=subprocess.PIPE,cwd="/",env=entorno)
+            with p.stdin:
+                p.stdin.write(base64.b64decode(input_data or "",validate=True))
             p.sale=b""
             def leer(): p.sale=p.stdout.read()
             p.hilo=threading.Thread(target=leer,daemon=True)
@@ -639,7 +655,10 @@ async def clase(cliente):
         await p.pide("alumno","POST","repartos/r/comprobar",{},202)
         x=await p.quieta_propia("alumno","r")
         assert [c["pasa"] for c in x["criterios"]]==[True,True],x
-        assert all(f"cat {p.comun}/e" not in json.dumps(o) for m,n in zip(p.maquinas["a4"],antes) for o in m.pedido[n:])
+        # Se mira también lo que va por la entrada, y que así se vería si estuviera
+        dicho=lambda m,n: b"".join(base64.b64decode(m.igualada(o)["arguments"].get("input-data","")) for o in m.pedido[n:])
+        suya=f"cat {p.comun}/e".encode()
+        assert all(suya in dicho(m,0) and suya not in dicho(m,n) for m,n in zip(p.maquinas["a4"],antes))
         (p.comun/"e").write_text("mal")
         for _ in range(2):
             await p.pide("alumno","POST","repartos/r/comprobar",{},202)
@@ -732,6 +751,7 @@ async def turnos(cliente):
         await p.parados(*quienes)
         for u in quienes:           # cuántas dio tiempo a hacer depende de cada portal
             assert all(1<=sum(o["execute"]=="guest-exec" for o in m.pedido)<=4 for m in p.maquinas[u]),u
+            assert all("input-data" in o["arguments"] for o in p.maquinas[u][1].pedido if o["execute"]=="guest-exec"),u
     # el registro lleva el mismo número en los dos y se ha comparado al salir
 
 
