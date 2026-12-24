@@ -326,6 +326,27 @@ pub(super) fn sin_cambios(bd: &Connection, id: &str, que: &str) -> Result<Option
     Ok(dentro(bd, id)?.and_then(|x| x.quita("cambios")))
 }
 
+/// Con un examen sin acabar no hay cuaderno: traería apuntes de antes o se llevaría las preguntas.
+/// Para guardar se mira además el escritorio, que puede seguir bloqueado.
+pub(super) fn sin_cuaderno(
+    bd: &Connection,
+    persona: i64,
+    escritorio: Option<&str>,
+) -> Result<Option<String>, Error> {
+    let suyo = puestos(bd, "u.persona=? AND u.fase<>'hecho'", &[&persona])?;
+    let x = match (suyo.into_iter().next(), escritorio) {
+        (Some(x), _) => Some(x),
+        (None, Some(id)) => dentro(bd, id)?,
+        (None, None) => None,
+    };
+    Ok(x.map(|x| {
+        format!(
+            "Durante el examen «{}» no se permite usar el cuaderno.",
+            x.titulo
+        )
+    }))
+}
+
 /// Si esa persona no puede hacer eso con el escritorio por un examen, por qué.
 pub(super) fn al_usar(c: &Contexto<'_>, id: &str, que: &str) -> Result<Option<String>, Error> {
     let tocar = TOCAR.into_iter().find(|x| *x == que);

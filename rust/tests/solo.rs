@@ -895,3 +895,13 @@ fn cuidar_discos() -> std::io::Result<()> {
 fn prevision_de_disco() -> std::io::Result<()> {
     probar("tests/prevision_solo.py")
 }
+
+#[test]
+fn cuaderno_de_capturas() -> std::io::Result<()> {
+    partes("tests/cuaderno_solo.py", &["principal"])
+}
+
+#[test]
+fn cuaderno_con_libvirt_de_pruebas() -> std::io::Result<()> {
+    partes("tests/cuaderno_solo.py", &["maquinas"])
+}

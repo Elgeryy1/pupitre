@@ -27,3 +27,4 @@ import "./trabajos.js";
 import "./centro.js";
 import "./viajeras.js";
 import "./traer.js";
+import "./cuaderno.js";

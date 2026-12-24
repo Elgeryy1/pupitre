@@ -31,3 +31,8 @@ CREATE TABLE IF NOT EXISTS cuidado_discos(
   generacion INTEGER NOT NULL, resultado TEXT NOT NULL DEFAULT '', nota TEXT NOT NULL DEFAULT '',
   comprobado REAL NOT NULL DEFAULT 0, compactado REAL NOT NULL DEFAULT 0, ganado INTEGER NOT NULL DEFAULT 0,
   pedido TEXT NOT NULL DEFAULT '', haciendo TEXT NOT NULL DEFAULT '', PRIMARY KEY(escritorio,cual));
+CREATE TABLE IF NOT EXISTS cuaderno(
+  id TEXT PRIMARY KEY, persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,
+  escritorio TEXT NOT NULL, nombre TEXT NOT NULL, cuando REAL NOT NULL, orden INTEGER NOT NULL,
+  nota TEXT NOT NULL DEFAULT '', bytes INTEGER NOT NULL, foto BLOB NOT NULL);
+CREATE INDEX IF NOT EXISTS cuaderno_de ON cuaderno(persona,escritorio,orden);

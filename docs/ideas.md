@@ -111,7 +111,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 
 ### Para dar clase
 - ⬜ **Taller de averías:** el alumno recibe una máquina rota y tiene que arreglarla
-- ⬜ **Cuaderno que se escribe solo:** guarda capturas con hora y monta la memoria
+- ⬜ **Cuaderno que se escribe solo:** guarda capturas con hora y monta la memoria. Solo lo ve quien lo hace; captura al pulsar «Guardar prueba». Está en `g/cuaderno`, sin unir ni probar en clase
 - ⬜ **Grabar una guía:** el docente hace la práctica una vez y salen los pasos
 - ⬜ **Red viva:** mapa de máquinas donde se conecta, se corta y se ve el tráfico (en la rama `g/red-viva`, sin unir: mapa, cortar y conectar y resumen del tráfico; faltan varias redes por persona)
 - ⬜ **Red paso a paso:** sale un paquete, se explica y se pulsa «Siguiente» (en la rama `g/red-paso-a-paso`, sin unir: detiene en el conmutador sin congelar máquinas, o graba y repasa; sin probar con máquinas reales)

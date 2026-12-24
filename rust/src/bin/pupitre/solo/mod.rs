@@ -42,6 +42,7 @@ mod configuracion_acceso;
 pub(crate) mod copias;
 mod correo_smtp;
 mod crear;
+mod cuaderno;
 mod cuenta;
 mod cuidado;
 mod cuidado_fondo;
@@ -348,6 +349,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| equipo::ruta(metodo, camino))
         .or_else(|| escritorios::ruta(metodo, camino))
         .or_else(|| miniaturas::ruta(metodo, camino))
+        .or_else(|| cuaderno::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
         .or_else(|| espacio::ruta(metodo, camino))
         .or_else(|| cuidar_discos::ruta(metodo, camino))
@@ -731,6 +733,7 @@ impl PortalSolo {
                 "mudanza_linea",
                 "cuidado_discos",
                 "prevision_disco",
+                "cuaderno",
             ],
             true,
         )?;
@@ -1636,6 +1639,7 @@ impl PortalSolo {
         match resultado {
             Ok(Ok(r)) => {
                 let r = miniaturas::pedir(self, r).await;
+                let r = cuaderno::pedir(self, r).await;
                 entradas::pedir(self, r, &host, seguro).await
             }
             Ok(Err(e)) => averia_por(e),

@@ -184,6 +184,19 @@ impl Pedida {
         if self.asistente { LADO_ASISTENTE } else { LADO }
     }
 }
+/// Una captura grande y recién hecha de un escritorio en marcha, para quien ya ha mirado los permisos.
+pub(super) async fn grande(portal: &PortalSolo, uuid: &str, generacion: i64) -> Option<Vec<u8>> {
+    let p = Pedida {
+        id: String::new(),
+        uuid: uuid.into(),
+        generacion,
+        dueno: 0,
+        huella: String::new(),
+        asistente: true,
+        ver: true,
+    };
+    portal.camara.hacer(portal.puente.real()?, &p).await
+}
 /// La captura de un asistente, que ya tiene permiso y está apuntada.
 pub(super) fn de_asistente(
     bd: &Connection,
