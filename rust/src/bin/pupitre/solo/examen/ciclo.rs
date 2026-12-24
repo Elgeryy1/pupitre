@@ -164,7 +164,7 @@ pub(super) fn completar(e: &mut Entran<'_, '_>, x: &Examen) -> Result<(), Error>
             && e.aula
                 .con_que(&id, persona)?
                 .iter()
-                .any(|v| *v == "navegador" || sin.tiene(v));
+                .any(|v| *v == "navegador" || sin.tiene(v) && !sin.sin_programas());
         if sigue {
             al_abrir(bd, &id, persona, ahora)?;
         }

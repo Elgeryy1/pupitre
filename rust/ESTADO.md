@@ -675,3 +675,17 @@ Las dos salen de `40e0826`, están subidas y sin unir. No queda nada a medias en
 **Fallado:** unitarias del portal, 108 pasan, 2 fallan y 6 omitidas. `comparar_definiciones_con_python` no encuentra el firmware OVMF en el NAS; `un_medio_colgado_no_para_a_los_demas` falló una vez y pasa sola.
 
 **Falta:** la batería entera sobre la unión (las de sus partes tuvieron fallos; muchos también salen en la base), CI, KVM (incluidas la copia real de entregas, los límites en marcha y la tecla de Windows), systemd y proxy de verdad, y la puesta al día con una copia de una base real. El arreglo de Clippy en la prueba de `limites_vivos.rs` solo está en la unión, no en `g/nas-limites`.
+
+### Rama `t/repaso-union`: repaso de examen, Moodle, prácticas y visores
+
+Sobre `g/union-t-rust` (`1d67f6d`), en WSL.
+
+**Arreglado:** un examen que empieza corta las sesiones abiertas con un programa (como en Python) y ya no las apunta como entrada al examen; sin sitio para la entrega de Moodle, el escritorio encendido vuelve a encenderse (este caso no tiene prueba); `real_visores.py permiso` esperaba menos que el repaso del sonido.
+
+**Probado:** fmt y Clippy; batería entera con `equipos_y_medios` y `versiones_y_espacio` en rojo bajo carga (`equipos_solo.py` y `plantillas_solo.py` pasan solas); las 7 partes de `real_visores.py` con KVM, **fingiendo `ebtables`** (el núcleo de WSL no tiene su tabla nat: el antisuplantado de red no está probado).
+
+**Visto y sin arreglar:**
+- Plugin de Moodle: `assignsubmission_pupitre/locallib.php` mete nombres de plantilla en las opciones sin `s()`; posible XSS, sin comprobar con un Moodle real.
+- Plugin de Moodle: `delivery.php` enseña el estado «borrada» como fallido.
+- Prácticas en Windows: la orden de corrección va en `-EncodedCommand` y puede quedar en el registro (igual en Python).
+- Prácticas: «revisada» no comprueba la versión `cambiado` (igual en Python).

@@ -519,6 +519,21 @@ async def spice(cliente):
         await t.nadie()
 
 
+async def examen_a_medias(cliente):
+    """Un examen que deja el programa pero no el sonido ni el USB corta la sesión ya abierta, para que se vuelva a entrar."""
+    async with programas(cliente) as t:
+        f=await t.archivo("alumno","e","programa",200)
+        p=await t.canal(f,PRINCIPAL)
+        s,u=await t.canal(f,SONIDO),await t.canal(f,USB)
+        permite={**dict.fromkeys(PERMISOS,False),"programa":True,"red":"todo"}
+        d=dict(titulo="Final",detalle="",ambito=GRUPO,minutos=30,permite=permite,al_acabar="bloquear",encender=False,grabar=False)
+        for url in t.x.urls:        # cada portal da su identificador: no se comparan
+            async with t.x.cliente.post(url+"/api/examenes",headers=t.x.cabeceras(url,"docente"),json=d) as r:
+                assert r.status==201,await r.text()
+        await asyncio.gather(*(c.cortado() for c in (p,s,u)))
+        await asyncio.gather(*(t.libre(c) for c in (p,s,u)))
+
+
 async def canales(cliente):
     """Cuántos caben, y un programa antiguo, sin cabeceras cortas."""
     async with programas(cliente) as t:
@@ -708,7 +723,7 @@ async def ocupado(cliente):
                 assert l[0]==l[1] and l[1]["puede_programa"] is False and l[1]["puede_rdp"] is False,l
 
 
-PARTES=(archivos,rechazos,spice,canales,rdp,cortes,con_clave,caducan,en_examen,ocupado)
+PARTES=(archivos,rechazos,spice,canales,examen_a_medias,rdp,cortes,con_clave,caducan,en_examen,ocupado)
 
 
 async def principal():

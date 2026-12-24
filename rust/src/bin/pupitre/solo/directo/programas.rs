@@ -26,6 +26,8 @@ const SALUDO: Duration = Duration::from_secs(10);
 const SALUDO_RDP: Duration = Duration::from_secs(6);
 /// Al mover ventanas llegan muchas medidas seguidas: solo cuenta la última.
 const CALMA: Duration = Duration::from_millis(400);
+/// Cada cuánto se mira si un examen ha empezado a limitar lo que un programa tiene abierto.
+const REPASO_LIMITES: std::time::Duration = std::time::Duration::from_secs(2);
 const CANALES: usize = 12;
 const PASOS: usize = 2000;
 const CABEZA: usize = 65536;
@@ -606,7 +608,9 @@ impl PortalSolo {
             }),
             comparte: Box::new(move || deja.borrow().comparte),
         };
+        let limitan = paso.toma.limitan(pulso.clone());
         tokio::select! {
+            _ = limitan => (),
             _ = spice::unir(cliente, maquina, saludo, &control, Some(agente)) => (),
             _ = obedece => (),
             _ = paso.toma.vigilar(&sitio.consola, pulso) => (),
@@ -657,7 +661,9 @@ impl PortalSolo {
             return Ok(());
         };
         let mut deja = sitio.consola.deja.subscribe();
+        let limitan = toma.limitan(pulso.clone());
         tokio::select! {
+            _ = limitan => (),
             _ = une => (),
             // Va cifrado de extremo a extremo y no se puede filtrar: quien deja de mandar se queda sin conexión.
             _ = deja.wait_for(|d| !d.manda) => (),
@@ -738,6 +744,22 @@ impl Toma {
     }
     fn deja(&self, que: &str) -> Result<bool, Error> {
         Ok(examen::sin(&self.portal.estado()?.bd.0, &self.id)?.tiene(que))
+    }
+    fn limitado(&self) -> Result<bool, Error> {
+        Ok(examen::sin(&self.portal.estado()?.bd.0, &self.id)?.sin_programas())
+    }
+    /// Un programa abre un canal para cada cosa: si un examen empieza a limitar alguno, se corta la sesión y que vuelva a entrar.
+    async fn limitan(self: &Arc<Self>, mut pulso: watch::Receiver<()>) {
+        if !matches!(self.consultar(|t| t.limitado()).await, Ok(false)) {
+            return std::future::pending().await;
+        }
+        loop {
+            let _ = timeout(REPASO_LIMITES, pulso.changed()).await;
+            pulso.borrow_and_update();
+            if !matches!(self.consultar(|t| t.limitado()).await, Ok(false)) {
+                return;
+            }
+        }
     }
     fn varias(&self) -> Result<bool, Error> {
         let x = visores::guardado(&self.portal.estado()?.bd.0, &self.id)?;
