@@ -1,7 +1,7 @@
 titulo: Dejarlo como está y seguir luego
 para: alumno
 orden: 9
-pantallas: escritorios
+pantallas: inicio
 palabras: suspender; reanudar; guardar lo abierto; sin cerrar; seguir donde estaba; hibernar; memoria; descartar; arrancar normal
 consigue: Irte sin cerrar nada y encontrarlo todo igual al volver.
 
