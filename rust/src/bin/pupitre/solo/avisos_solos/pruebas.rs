@@ -119,7 +119,7 @@ fn lo_que_dura_un_dia_o_menos_no_avisa() -> Result<(), Error> {
 }
 
 fn escritorios(bd: &Connection, n: usize) -> Result<(), Error> {
-    bd.execute("DELETE FROM escritorios", [])?;
+    bd.execute_batch("PRAGMA foreign_keys=OFF; DELETE FROM escritorios")?;
     for i in 0..n {
         bd.execute(
             "INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado,disco_gb)
