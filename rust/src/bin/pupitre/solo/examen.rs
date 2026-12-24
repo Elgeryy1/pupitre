@@ -347,6 +347,28 @@ pub(super) fn sin_cuaderno(
     }))
 }
 
+/// Con un examen de por medio no se lanzan visitas a la web de un escritorio: ni a ese, ni las de quien está examinándose.
+pub(super) fn sin_carga(
+    bd: &Connection,
+    escritorio: &str,
+    personas: &[i64],
+) -> Result<Option<String>, Error> {
+    let mut x = dentro(bd, escritorio)?;
+    for p in personas {
+        if x.is_none() {
+            x = puestos(bd, "u.persona=? AND u.fase<>'hecho'", &[p])?
+                .into_iter()
+                .next();
+        }
+    }
+    Ok(x.map(|x| {
+        format!(
+            "Durante el examen «{}» no se pueden hacer pruebas de carga.",
+            x.titulo
+        )
+    }))
+}
+
 /// Si esa persona no puede hacer eso con el escritorio por un examen, por qué.
 pub(super) fn al_usar(c: &Contexto<'_>, id: &str, que: &str) -> Result<Option<String>, Error> {
     let tocar = TOCAR.into_iter().find(|x| *x == que);

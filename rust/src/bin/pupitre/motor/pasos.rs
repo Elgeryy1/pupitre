@@ -2,7 +2,7 @@
 //! 127.0.0.1 y dura lo que el [`Paso`]. Es la tarjeta «rdp», con `restrict=on`: por ella se entra, pero desde dentro no se sale.
 use super::{
     almacen::cerrar,
-    maquinas::{Maquinas, Res, aparatos, codigo},
+    maquinas::{Consumo, Maquinas, Res, aparatos, codigo},
 };
 use pupitre::tunel::Paso;
 use std::{
@@ -145,6 +145,14 @@ impl Maquinas {
             }
             Ok(Ok(d.pantalla(indice)?))
         }))
+    }
+
+    /// Cuánto gasta la máquina, o nada si está apagada.
+    pub fn consumo(&self, uuid: &str) -> Res<Option<Consumo>> {
+        self.con_plazo(uuid, |m, uuid| match m.propia(uuid)? {
+            Some(d) => d.consumo(),
+            None => Ok(None),
+        })
     }
 
     /// Un puerto de 127.0.0.1 que lleva a ese puerto de la máquina. Se quita al soltarlo; lo ya conectado sigue.

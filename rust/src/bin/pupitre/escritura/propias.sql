@@ -133,3 +133,7 @@ CREATE TABLE IF NOT EXISTS maleta_alumnos(
 CREATE TABLE IF NOT EXISTS foto_plantilla(
   plantilla TEXT NOT NULL REFERENCES plantillas(id) ON DELETE CASCADE, version INTEGER NOT NULL,
   cuando REAL NOT NULL, persona INTEGER NOT NULL, datos BLOB NOT NULL, PRIMARY KEY(plantilla,version));
+CREATE TABLE IF NOT EXISTS pruebas_carga(
+  id INTEGER PRIMARY KEY, escritorio TEXT NOT NULL, dueno INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,
+  cuando REAL NOT NULL, datos TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS pruebas_carga_de ON pruebas_carga(escritorio,id);

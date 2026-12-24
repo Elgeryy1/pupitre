@@ -945,3 +945,8 @@ fn maleta_forense() -> std::io::Result<()> {
 fn que_ha_cambiado() -> std::io::Result<()> {
     probar("tests/cambiado_solo.py")
 }
+
+#[test]
+fn hora_punta() -> std::io::Result<()> {
+    probar("tests/hora_punta_solo.py")
+}

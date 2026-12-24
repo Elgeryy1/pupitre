@@ -126,7 +126,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ **Tinta encima:** dibujar sobre la pantalla que se enseña. Solo con el portal en Rust. Está en `g/tinta-encima`, sin unir ni probar en clase
 - ⬜ **Nube de clase:** pedir máquinas con código (hecha en la rama `g/nube-clase`, sin unir)
 - ⬜ **La factura:** cuánto habría costado y gastado cada máquina (hecha en la rama `g/factura`, sin unir)
-- ⬜ **Hora punta:** visitas falsas para ver qué aguanta una web
+- ⬜ **Hora punta:** visitas falsas para ver qué aguanta una web (hecha en Rust en la rama `g/hora-punta`, sin unir)
 - ⬜ **Maleta forense:** investigar un incidente fabricado (hecha en la rama `g/maleta-forense`, sin unir)
 - ⬜ **Captura para Wireshark** de una red de prácticas: hecha en la rama `g/captura-red` y probada con máquinas reales (`pruebas/real_captura_red.py`), sin unir. Quien usa su escritorio con un programa (RDP, SPICE o SSH) solo ve el aviso si mira el portal
 - ⬜ **Práctica guiada de VLAN**
