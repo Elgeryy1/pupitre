@@ -6,6 +6,7 @@ function s(etiqueta, props = {}, ...hijos) {
   e.append(...hijos); return e;
 }
 const TRAZOS = {
+  nube: "M7 18a4.500 4.500 0 0 1-.500-9 6 6 0 0 1 11.500 1.500 3.800 3.800 0 0 1-.500 7.500z",
   asistente: "M10 4l1.800 5.200L17 11l-5.200 1.800L10 18l-1.800-5.200L3 11l5.200-1.800zM18 3v4M16 5h4M18.500 16v4M16.500 18h4",
   escritorios: "M3 5h18v11H3zM8 20h8M12 16v4", aula: "M3 4h7v6H3zM14 4h7v6h-7zM3 14h7v6H3zM14 14h7v6h-7z", plantillas: "M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5",
   personas: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-7 7-7s7 3 7 7M16 3.5a4 4 0 0 1 0 7M18 14.5c2.500 1 4 3.300 4 6.500", actividad: "M3 12h4l3-8 4 16 3-8h4",

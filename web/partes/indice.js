@@ -11,6 +11,7 @@ import "./captura.js";
 import "./sucesos.js";
 import "./moodle.js";
 import "./practicas.js";
+import "./nube.js";
 import "./asistente.js";
 import "./entregas.js";
 import "./examen.js";

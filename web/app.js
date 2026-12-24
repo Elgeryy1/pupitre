@@ -232,7 +232,7 @@ function repintar(forzar) {
   const v = vistaActual(), ruta = v.id, nueva = JSON.stringify([location.hash, datos, yo]);
   if (!forzar && nueva === huella && Date.now() - pintado < 20000) return;      // sin cambios basta con poner al día los «hace 3 min»
   // No quitarle de las manos lo que está pulsando o eligiendo: se pinta en la siguiente vuelta.
-  if (!forzar && (apretado || Date.now() < eligiendo || document.activeElement?.matches?.("main input[type=date], main input[type=time], main input[type=datetime-local]"))) return;
+  if (!forzar && (apretado || Date.now() < eligiendo || document.activeElement?.matches?.("main textarea, main input[type=date], main input[type=time], main input[type=datetime-local]"))) return;
   huella = nueva; pintado = Date.now(); eligiendo = 0;
   const abiertos = [...app.querySelectorAll("details[open]")].map((d) => d.dataset.k), enfocado = document.activeElement, activo = enfocado?.closest?.("[data-k]"), foco = activo?.dataset.k, cursor = activo?.selectionStart, r = datos.recursos;
   document.title = (alMenos("docente") && datos.ayudas?.length ? `(${datos.ayudas.length}) ` : "") + pestana(v.titulo);

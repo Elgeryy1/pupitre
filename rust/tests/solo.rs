@@ -910,3 +910,8 @@ fn cuaderno_con_libvirt_de_pruebas() -> std::io::Result<()> {
 fn avisos_que_salen_solos() -> std::io::Result<()> {
     probar("tests/avisos_solos.py")
 }
+
+#[test]
+fn nube_de_clase() -> std::io::Result<()> {
+    probar("tests/nube_solo.py")
+}

@@ -99,6 +99,7 @@ pub mod motor;
 mod mudanza_centro;
 pub(crate) use mudanza_centro::orden as sacar_centro;
 mod mudanzas;
+mod nube;
 mod obligar_correo;
 mod obras;
 mod oidc_canje;
@@ -384,6 +385,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| viajeras::ruta(metodo, camino))
         .or_else(|| traer::ruta(metodo, camino))
         .or_else(|| mudanza_centro::ruta(metodo, camino))
+        .or_else(|| nube::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -739,6 +741,9 @@ impl PortalSolo {
                 "prevision_disco",
                 "cuaderno",
                 "avisos_solos",
+                "nube_archivos",
+                "nube_maquinas",
+                "nube_ritmo",
             ],
             true,
         )?;
@@ -1607,6 +1612,7 @@ impl PortalSolo {
                         | ["grupo"]
                         | ["grupos", "borrar" | "vaciar"]
                         | ["despliegues", ..]
+                        | ["nube", "aplicar"]
                 )
             {
                 if let ["escritorios", id, "apagar" | "forzar"] = camino.as_slice() {
