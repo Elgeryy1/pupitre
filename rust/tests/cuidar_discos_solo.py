@@ -296,7 +296,7 @@ async def repaso(cliente, pasos, t):
         noche(False)
         # Uno está a medias de un examen y otro encendido: no se tocan
         with closing(sqlite3.connect(datos / "portal.db")) as db, db:
-            db.execute("INSERT INTO examenes(id,titulo,autor,autor_nombre,tipo,valor,nombre,empieza,minutos,permite,al_acabar,estado,creado) VALUES('x','X',3,'D','grupo','general/A','A',1,60,'{}','{}','marcha',1)")
+            db.execute("INSERT INTO examenes(id,titulo,autor,autor_nombre,tipo,valor,nombre,empieza,minutos,permite,al_acabar,estado,creado) VALUES('x','X',3,'D','grupo','general/A','A',?,600,'{}','{}','marcha',1)", (time.time(),))
         async with rust(datos) as base:
             p = Portal(cliente, base, sesiones, datos)
             await asyncio.sleep(1)
