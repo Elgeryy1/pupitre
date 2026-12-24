@@ -101,7 +101,9 @@ def main():
         (PASOS / f"{paso}.caida").unlink()
         P.arrancar(); P("POST", "entrar", dict(usuario="jefa", clave=real.CLAVE))
         ok(f"caída en «{paso}»: sigue el disco de antes", P.e(a)["volumen"] == antes and P.e(a)["estado"] == "apagado")
+    previsto = P("GET", f"cuidado/discos/{a}")["previsto"]
     x = hacer(P, a, "compactar")
+    ok("se decía antes lo que se iba a ganar", previsto > 0, f"previsto {previsto >> 20} MB, ganado {x['ganado'] >> 20} MB")
     ok("compactado", "Compactado" in x["nota"] and P.e(a)["volumen"] != antes, f"{x['ganado'] / 2**20:.0f} MB")
     P.encender(a); ok("arranca y conserva lo suyo", P.vm(a, "cat /home/alumno/nota") == "mio"); P.apagar(a)
     P.coherente("tras compactar")
@@ -120,12 +122,41 @@ def main():
     ok("el de antes queda como punto", any(p["nombre"] == "Antes de reparar" for p in P("GET", f"discos/{a}")["puntos"]))
     P.encender(a); ok("arranca tras reparar", P.vm(a, "cat /home/alumno/nota") == "mio"); P.apagar(a)
 
-    print("— Alguien quiere abrirlo mientras se comprueba")
+    print("— Mientras se comprueba a mano no se puede abrir")
     (PASOS / "bajado.para").touch(); (PASOS / "bajado.llega").unlink(missing_ok=True)
     P("POST", f"cuidado/discos/{a}/comprobar", {}, espera=202)
     real.cuando(lambda: (PASOS / "bajado.llega").exists(), 300)
-    P.encender(a); (PASOS / "bajado.para").unlink()
-    ok("se deja y el escritorio arranca", "alguien necesita" in acabado(P, a)["nota"]); P.apagar(a)
+    P("POST", f"escritorios/{a}/encender", espera=409)
+    ok("por el paso que va", "(paso 1 de 2)" in P("GET", f"cuidado/discos/{a}")["haciendo"])
+    (PASOS / "bajado.para").unlink(); acabado(P, a)
+    P.encender(a); ok("después arranca", P.vm(a, "cat /home/alumno/nota") == "mio"); P.apagar(a)
+
+    print("— Soltar de la plantilla, con caídas")
+    cuelga = lambda: "<backingStore>" in subprocess.run(["virsh", "-c", "qemu:///system", "vol-dumpxml", "--pool", "vdi", P.e(a)["volumen"]], check=True, capture_output=True, text=True).stdout
+    x = P("GET", f"cuidado/discos/{a}")
+    ok("antes cuelga de la plantilla", x["base"] and cuelga(), f"ocupa {x['ocupado'] >> 20} MB, suelto hasta {x['sitio_suelto'] >> 20} MB")
+    antes = P.e(a)["volumen"]
+    for paso in ("compactado", "subido", "cambiado"):
+        (PASOS / f"{paso}.caida").touch()
+        P("POST", f"cuidado/discos/{a}/soltar", {}, espera=202)
+        fin = time.time() + 900
+        while P.p.poll() is None:
+            d = quiza(P, a)
+            assert not d or d["pedido"] or d["haciendo"], f"no llega a «{paso}»: {d['resultado']} {d['nota']}"
+            assert time.time() < fin, f"no llega a «{paso}» a tiempo"
+            time.sleep(1)
+        (PASOS / f"{paso}.caida").unlink()
+        P.arrancar(); P("POST", "entrar", dict(usuario="jefa", clave=real.CLAVE))
+        nuevo = paso == "cambiado"
+        ok(f"caída en «{paso}»: " + ("ya es el suelto" if nuevo else "sigue el disco de antes"),
+           (P.e(a)["volumen"] != antes) == nuevo and cuelga() != nuevo and P.e(a)["estado"] == "apagado")
+    P.encender(a); ok("suelto arranca y conserva lo suyo", P.vm(a, "cat /home/alumno/nota") == "mio"); P.apagar(a)
+    x = P("GET", f"cuidado/discos/{a}")
+    print(f"     suelto ocupa {x['ocupado'] >> 20} MB", flush=True)
+    P("POST", f"cuidado/discos/{a}/soltar", {}, espera=409)
+    P.coherente("tras soltar")
+    P("POST", f"escritorios/{a}/restaurar"); P.hasta(a, "apagado", limite=300)
+    ok("restaurar lo devuelve a la plantilla", cuelga())
     P.coherente("al final"); P.matar(signal.SIGTERM)
 
 
