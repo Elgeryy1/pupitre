@@ -744,6 +744,7 @@ impl PortalSolo {
                 "nube_archivos",
                 "nube_maquinas",
                 "nube_ritmo",
+                "laboratorio",
             ],
             true,
         )?;

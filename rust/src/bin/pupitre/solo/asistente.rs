@@ -693,7 +693,12 @@ impl PortalSolo {
         let prep = {
             let mut estado = self.estado()?;
             let ahora = segundos()?;
-            let Estado { bd, asistente, .. } = &mut *estado;
+            let Estado {
+                bd,
+                asistente,
+                aula,
+                ..
+            } = &mut *estado;
             let res: Result<Preparado, Respuesta> = bd.a_la_vez(|tx| {
                 let id = match self.identificar_asistente(
                     tx,
@@ -767,6 +772,9 @@ impl PortalSolo {
                         StatusCode::TOO_MANY_REQUESTS,
                         "Se están ejecutando demasiadas órdenes a la vez. Espera un momento.",
                     )));
+                }
+                if let Some(m) = practicas::al_ordenar(tx, aula, &eid, ahora)? {
+                    return Ok(Err(error(StatusCode::CONFLICT, m)));
                 }
                 let root = d.get("root") == Some(&Value::Bool(true));
                 let es_win = so.starts_with("win");

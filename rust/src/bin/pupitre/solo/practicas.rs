@@ -13,8 +13,11 @@ mod atascados;
 mod comprobaciones;
 mod fondo;
 mod guiones;
+mod laboratorio;
+mod repartos;
 pub(super) mod repartos;
 pub(super) use fondo::{Memoria, Turnos, despachar, retomar};
+pub(super) use laboratorio::al_ordenar;
 
 const FORMATO: &str = "pupitre-practica";
 const VERSION: i64 = 1;
@@ -23,7 +26,10 @@ const EN_MARCHA: &str = "('encender','encendiendo','espera','corrigiendo')";
 
 /// Lo que también se puede pedir con una clave de API, y después puede haber algo que corregir.
 pub(super) fn es_ruta(camino: &[&str]) -> bool {
-    matches!(camino, ["practicas" | "repartos" | "propuestas", ..])
+    matches!(
+        camino,
+        ["practicas" | "repartos" | "propuestas" | "laboratorio", ..]
+    )
 }
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
@@ -35,6 +41,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     let (pone, quita) = (*m == Method::POST, *m == Method::DELETE);
     let d = |f| Some(Ruta::nueva(Rol::Docente, f));
     match camino {
+        ["laboratorio", ..] => laboratorio::ruta(m, camino),
         ["practicas"] if lee => d(|c| resolver(lista(c))),
         ["practicas"] if pone => d(|c| resolver(nueva(c))),
         ["practicas", "tipos"] if lee => d(|_| {
@@ -285,9 +292,11 @@ fn editar(c: &mut Contexto<'_>) -> Res<Cambio> {
     let ya = viejos.iter().map(huella).collect::<HashSet<_>>();
     let ordenes = || x.criterios.iter().filter(|x| es_orden(x));
     let dudoso = antes["revisar"] != 0 || por_api(c) && ordenes().any(|x| !ya.contains(&huella(x)));
+    // Un borrador sin aprobar sigue sin poderse repartir aunque se le quiten las órdenes.
+    let borrador = laboratorio::pendiente(c.bd, t(&antes, "id"))?;
     c.bd.execute(
         "UPDATE practicas SET titulo=?, enunciado=?, plantilla=?, criterios=?, cambiado=?, revisar=? WHERE id=?",
-        params![x.titulo, x.enunciado, x.plantilla, guardar(&x.criterios), c.ahora, dudoso && ordenes().count() > 0, t(&antes, "id")],
+        params![x.titulo, x.enunciado, x.plantilla, guardar(&x.criterios), c.ahora, borrador || dudoso && ordenes().count() > 0, t(&antes, "id")],
     )?;
     bien(format!("Cambia la práctica «{}»", x.titulo))
 }
@@ -300,6 +309,7 @@ fn borrar(c: &mut Contexto<'_>) -> Res<Cambio> {
 
 fn duplicar(c: &mut Contexto<'_>) -> Res<Cambio> {
     let (x, criterios) = la_practica(c, c.camino[1])?;
+    laboratorio::repartible(c, t(&x, "id"))?;
     let titulo = t(&x, "titulo").chars().take(52).collect::<String>() + " (copia)";
     let copia = Leida {
         titulo,
@@ -318,6 +328,9 @@ fn duplicar(c: &mut Contexto<'_>) -> Res<Cambio> {
 
 fn revisada(c: &mut Contexto<'_>) -> Res<Cambio> {
     let (x, _) = la_practica(c, c.camino[1])?;
+    if laboratorio::pendiente(c.bd, t(&x, "id"))? {
+        return conflicto("Es un borrador de tu asistente: se aprueba desde «Borradores».".into());
+    }
     c.bd.execute("UPDATE practicas SET revisar=0 WHERE id=?", [t(&x, "id")])?;
     bien(format!(
         "Da por revisadas las órdenes de «{}»",

@@ -45,3 +45,7 @@ CREATE TABLE IF NOT EXISTS nube_maquinas(
   bloque TEXT NOT NULL, numero INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS nube_ritmo(
   persona INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE, cuando REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS laboratorio(
+  practica TEXT PRIMARY KEY REFERENCES practicas(id) ON DELETE CASCADE, ficha TEXT NOT NULL,
+  escritorio TEXT NOT NULL, copia TEXT NOT NULL DEFAULT '', clave TEXT NOT NULL DEFAULT '',
+  validacion TEXT, aprobado REAL, tocado REAL, creado REAL NOT NULL);

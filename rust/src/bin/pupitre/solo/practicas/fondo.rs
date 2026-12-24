@@ -38,7 +38,9 @@ pub(super) struct Maquina {
     aviso: String,
     windows: bool,
     preparado: bool,
-    generacion: i64,
+    pub generacion: i64,
+    /// Cuándo se inició por última vez.
+    pub encendido: f64,
     pub dueno: Option<i64>,
     despliegue: Option<String>,
     pieza: Option<String>,
@@ -56,10 +58,21 @@ impl Maquina {
             windows: t(&e, "so").starts_with("win"),
             preparado: e["windows"] == "preparado",
             generacion: e["generacion"].as_i64().unwrap_or(0),
+            encendido: e["encendido"].as_f64().unwrap_or(0.),
             dueno: e["dueno"].as_i64(),
             despliegue: s(&e["despliegue"]),
             pieza: s(&e["pieza"]),
         }))
+    }
+    /// El camino hasta su agente. Con el portal suelto.
+    pub(super) fn abrir<'a>(&self, p: &PortalSolo) -> Result<Invitado<'a>, Falla> {
+        static SIGUE: AtomicBool = AtomicBool::new(false);
+        let vivos = p.estado().and_then(|e| e.motor.en_marcha());
+        if !vivos.map_err(Falla::Interno)?.contains(&self.uuid) {
+            return Err(Falla::Mudo("El escritorio está parado."));
+        }
+        let canal = p.puente.agente(&self.uuid)?;
+        Ok(Invitado::nuevo(canal, self.windows, &SIGUE))
     }
     /// Por qué no se puede comprobar ahora.
     fn motivo(&self) -> Option<&'static str> {
@@ -80,6 +93,7 @@ enum Que {
     Propia,
     /// Si lo hemos encendido nosotros.
     Corregir(bool),
+    Laboratorio(Arc<laboratorio::Encargo>),
 }
 #[derive(Clone)]
 struct Trabajo {
@@ -99,6 +113,8 @@ pub(in super::super) struct Memoria {
     veces: HashMap<Clave, Vec<Instant>>,
     pub(super) carreras: super::repartos::Fotos,
     pendientes: Vec<Arc<Trabajo>>,
+    /// Los borradores que se están validando y sus dos escritorios.
+    validando: HashMap<String, [String; 2]>,
 }
 impl Memoria {
     /// Falso si ya se estaba probando.
@@ -123,6 +139,31 @@ impl Memoria {
             criterios,
         }));
         true
+    }
+    pub(super) fn validar(
+        &mut self,
+        clave: Clave,
+        maquina: Maquina,
+        criterios: Vec<Value>,
+        encargo: laboratorio::Encargo,
+    ) {
+        let los_dos = [maquina.id.clone(), encargo.copia().to_owned()];
+        self.validando.insert(clave.0.clone(), los_dos);
+        self.pendientes.push(Arc::new(Trabajo {
+            que: Que::Laboratorio(Arc::new(encargo)),
+            clave,
+            maquina,
+            criterios,
+        }));
+    }
+    pub(super) fn validando(&self, practica: &str) -> bool {
+        self.validando.contains_key(practica)
+    }
+    pub(super) fn validando_en(&self, escritorio: &str) -> bool {
+        self.validando.values().flatten().any(|x| x == escritorio)
+    }
+    pub(super) fn validaciones(&self) -> usize {
+        self.validando.len()
     }
     pub(super) fn prueba(&self, clave: &Clave) -> Value {
         let p = self.pruebas.get(clave);
@@ -427,6 +468,17 @@ fn terminar(
             }
             soltar(c, k, *nuestro, &e.id)?;
         }
+        Que::Laboratorio(e) => {
+            let mut res = match hecho {
+                Ok(l) => l.into_iter().next().unwrap_or_default(),
+                Err(m) => json!({"bien":false,"aviso":m,"pasadas":[]}),
+            };
+            junta(&mut res, json!({"firma":e.firma(),"cuando":c.ahora}));
+            bd.execute(
+                "UPDATE laboratorio SET validacion=? WHERE practica=?",
+                params![volcar(&res, Modo::Guardar), k.0],
+            )?;
+        }
     }
     Ok(())
 }
@@ -529,16 +581,10 @@ impl PortalSolo {
         if let Some(m) = x.maquina.motivo() {
             return Ok(Err(m.into()));
         }
-        let sigue = AtomicBool::new(false);
-        let abrir = || {
-            let vivos = self.estado().and_then(|e| e.motor.en_marcha());
-            let vivos = vivos.map_err(Falla::Interno)?;
-            if !vivos.contains(&x.maquina.uuid) {
-                return Err(Falla::Mudo("El escritorio está parado."));
-            }
-            let canal = self.puente.agente(&x.maquina.uuid)?;
-            Ok(Invitado::nuevo(canal, x.maquina.windows, &sigue))
-        };
+        if let Que::Laboratorio(e) = &x.que {
+            return Ok(Ok(vec![self.validar_borrador(&x.maquina, e, &x.criterios)]));
+        }
+        let abrir = || x.maquina.abrir(self);
         Ok(Ok(comprobaciones::ejecutar(abrir, &x.criterios)))
     }
 
@@ -547,6 +593,7 @@ impl PortalSolo {
             Que::Prueba(_) => "No se ha podido probar.",
             Que::Propia => "No se ha podido comprobar. Inténtalo de nuevo.",
             Que::Corregir(_) => "No se ha podido corregir. Inténtalo de nuevo.",
+            Que::Laboratorio(_) => "No se ha podido validar. Inténtalo de nuevo.",
         };
         let r = r.unwrap_or_else(|e| {
             eprintln!("Ha fallado una comprobación: {e}");
@@ -559,6 +606,7 @@ impl PortalSolo {
             Que::Corregir(_) => m.curso.remove(&x.clave),
             Que::Propia => m.propias.remove(&x.clave),
             Que::Prueba(_) => false,
+            Que::Laboratorio(_) => m.validando.remove(&x.clave.0).is_some(),
         };
         let r = r.as_ref().cloned().map_err(|m| m.as_str());
         estado.como_portal(|c| terminar(c, x, r)).or_else(|e| {

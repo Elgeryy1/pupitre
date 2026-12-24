@@ -915,3 +915,8 @@ fn avisos_que_salen_solos() -> std::io::Result<()> {
 fn nube_de_clase() -> std::io::Result<()> {
     probar("tests/nube_solo.py")
 }
+
+#[test]
+fn laboratorio() -> std::io::Result<()> {
+    probar("tests/laboratorio_solo.py")
+}
