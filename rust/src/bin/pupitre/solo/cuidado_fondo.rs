@@ -162,11 +162,11 @@ impl Fondo {
     }
 
     /// Lo que se acaba de ver parado en libvirt. Se mira cada segundo: entre dos vueltas del reloj cabe una caída entera, y también
-    /// una parada pedida que ha habido que forzar, que no es una caída.
+    /// una parada pedida que ha habido que forzar, que no es una caída. Lo que se para sin pasar por «apagando» no lo ha pedido nadie,
+    /// aunque libvirt diga que acabó bien: también lo dice si la matan desde fuera.
     pub(super) fn visto_parar(
         &mut self,
         bd: &Connection,
-        motor: &dyn Motor,
         (id, antes, estado, aviso): (&str, &str, &str, &str),
         ahora: f64,
     ) -> Result<(), Error> {
@@ -174,18 +174,10 @@ impl Fondo {
             self.apagado_manual(id);
             return Ok(());
         }
-        let fila = bd
-            .query_row(
-                "SELECT uuid,servidor FROM escritorios WHERE id=?",
-                [id],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
-            )
-            .optional()?;
-        if let Some((uuid, true)) = fila
-            && !(estado == "apagado" && motor.apagado_limpio(&uuid) == Some(true))
-        {
-            self.registrar_cambio(id, true, antes, estado, aviso, ahora);
-        }
+        let servidor = bd
+            .prepare("SELECT 1 FROM escritorios WHERE id=? AND servidor=1")?
+            .exists([id])?;
+        self.registrar_cambio(id, servidor, antes, estado, aviso, ahora);
         Ok(())
     }
 
@@ -1761,7 +1753,7 @@ mod pruebas {
         let mut fondo = Fondo::default();
         let t = 1_800_000_000.;
         for id in ["srv", "otro"] {
-            fondo.visto_parar(&bd.0, &motor, (id, "listo", "apagado", ""), t)?;
+            fondo.visto_parar(&bd.0, (id, "listo", "apagado", ""), t)?;
         }
         assert_eq!(fondo.caidos.keys().collect::<Vec<_>>(), ["srv"]);
         for (pasan, estado) in [(30., "apagado"), (61., "listo")] {
@@ -1775,7 +1767,7 @@ mod pruebas {
         // Un horario lo para y hay que forzarlo: el reloj lo recordaba en marcha y no consta un apagado limpio.
         motor = Simulado::nuevo(["vdi-srv".into(), "vdi-otro".into()]);
         bd.0.execute("UPDATE escritorios SET estado='apagado'", [])?;
-        fondo.visto_parar(&bd.0, &motor, ("srv", "apagando", "apagado", ""), t + 90.)?;
+        fondo.visto_parar(&bd.0, ("srv", "apagando", "apagado", ""), t + 90.)?;
         for pasan in [91., 200.] {
             fondo.levantar(&mut bd, &mut motor, t + pasan)?;
         }

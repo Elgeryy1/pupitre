@@ -810,7 +810,7 @@ impl PortalSolo {
         *real = copia;
         for (f, nuevo, aviso) in parados {
             let visto = (&*f.id, &*f.estado, nuevo, &*aviso);
-            cuidado.fondo.visto_parar(&bd.0, real, visto, ahora)?;
+            cuidado.fondo.visto_parar(&bd.0, visto, ahora)?;
         }
         Ok(())
     }
