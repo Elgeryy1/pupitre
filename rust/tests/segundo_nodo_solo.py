@@ -197,8 +197,8 @@ async def probar():
                 servidor = await asyncio.start_unix_server(pantalla, uno.c / "pantallas" / uuid)
                 async with cliente.ws_connect(f"{url}/api/escritorios/{m1}/pantalla", headers=h) as ws:
                     assert (await ws.receive_bytes(timeout=10)) == b"RFB 003.008\n"
-                    await ws.send_bytes(b"hola nodo")
-                    assert (await ws.receive_bytes(timeout=10)) == b"hola nodo"
+                    await ws.send_bytes(b"RFB 003.008\n")      # el saludo del navegador
+                    assert (await ws.receive_bytes(timeout=10)) == b"RFB 003.008\n"
                 servidor.close()
 
                 # La memoria se cuenta por servidor, y una red añadida después no parte nada.
