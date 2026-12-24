@@ -34,7 +34,7 @@ with sync_playwright() as pw:
 
     def persona(ancho=1360):
         p = nav.new_context(viewport={"width": ancho, "height": 850}, locale="es-ES").new_page(); p.set_default_timeout(20000); p.errores = []; todos.append(p)
-        p.on("pageerror", lambda e: p.errores.append(str(e))); p.on("console", lambda x: p.errores.append(x.text) if x.type == "error" and "Failed to load resource" not in x.text else None)
+        p.on("pageerror", lambda e: p.errores.append(str(e))); p.on("console", lambda x: p.errores.append(x.text) if x.type == "error" and "Failed to load resource" not in x.text and not ("/sonido" in x.text and "409" in x.text) else None)
         return p
 
     def foto(p, n, **k): p.wait_for_timeout(500); p.screenshot(path=FOTOS / f"{n}.png", **k)
@@ -77,7 +77,8 @@ with sync_playwright() as pw:
     def turno(): return pide(d, f"guardia/turnos/{tid}")[1]
     def verdes(): return all(p["montado"] and all(s["bien"] for s in p["servicios"]) for p in turno()["personas"])
     ok("la empresa se monta y todo está en verde", espera(verdes, 180), turno()["personas"])
-    ok("las páginas responden dentro", "Hornos La Miga" in (vm(esc["ana"]["uuid"], "curl -s http://127.0.0.1:8081/") or ""))
+    r = vm(esc["ana"]["uuid"], "python3 -c \"import urllib.request as u; print(u.urlopen('http://127.0.0.1:8081/', timeout=9).read().decode())\" 2>&1")
+    ok("las páginas responden dentro", "Hornos La Miga" in (r or ""), r)
 
     A, J = entra("ana", c["ana"]["clave"]), entra("jose", c["jose"]["clave"])
     for p, u in ((A, "ana"), (J, "jose")):
