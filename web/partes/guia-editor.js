@@ -98,7 +98,7 @@ export async function editarGuia(id, alCerrar) {
   function pintar() {
     const foco = cuerpo.querySelector(":focus")?.dataset.k;
     const titulo = campo("titulo", h("input", { id: "guia-titulo", maxlength: 60, autocomplete: "off" }), () => titulo.value.trim() && api(ruta(id), "POST", { titulo: titulo.value })); titulo.value = g.titulo;
-    cuerpo.replaceChildren(h("p", { class: "nota" }, REVISA), g.pendiente && h("p", { class: "nota guia" }, "Hay cambios sin publicar: el alumnado sigue viendo la versión anterior."),
+    cuerpo.replaceChildren(h("p", { class: "nota" }, REVISA), g.pendiente ? h("p", { class: "nota guia" }, "Hay cambios sin publicar: el alumnado sigue viendo la versión anterior.") : "",
       previa ? h("div", {}, h("h3", {}, "Así la verá el alumnado"), listaPasos(g.pasos, (p) => foto(id, p)))
         : h("div", {}, h("label", { for: "guia-titulo" }, "Título"), titulo, g.pasos.length ? h("ol", { class: "guia-borrador" }, g.pasos.map(paso)) : h("p", { class: "tenue" }, "Esta guía no tiene pasos. Grábalos desde la consola de tu escritorio.")),
       h("div", { class: "fila pie" },
