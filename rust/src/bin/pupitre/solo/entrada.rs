@@ -380,6 +380,11 @@ pub(super) enum Motivo {
     },
     Clave,
     Registro(String),
+    /// Desde un aula virtual. Quien llama cambia la respuesta por la dirección a la que va.
+    Aula {
+        proveedor: String,
+        mensaje: String,
+    },
 }
 
 /// En la Actividad, a nombre de esa persona.
@@ -405,10 +410,10 @@ pub(super) fn abrir(
         Motivo::Entrar | Motivo::Directorio(_) => "Entra",
         Motivo::Web { nombre, .. } => &format!("Entra con {nombre}"),
         Motivo::Clave => "Cambia su contraseña",
-        Motivo::Registro(m) => m,
+        Motivo::Registro(m) | Motivo::Aula { mensaje: m, .. } => m,
     };
     let (proveedor, salida) = match &motivo {
-        Motivo::Directorio(p) => (Some(p), None),
+        Motivo::Directorio(p) | Motivo::Aula { proveedor: p, .. } => (Some(p), None),
         Motivo::Web {
             proveedor, salida, ..
         } => (Some(proveedor), salida.as_ref()),

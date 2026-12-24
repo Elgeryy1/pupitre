@@ -78,6 +78,7 @@ mod limites_vivos;
 mod lista_entradas;
 mod manual;
 mod miniaturas;
+mod moodle;
 pub mod motor;
 mod mudanzas;
 mod obligar_correo;
@@ -91,6 +92,7 @@ mod personas;
 mod plantillas;
 mod plazos_correo;
 mod portadas;
+mod practicas;
 mod preparar_clase;
 mod probar_proveedor;
 mod puente;
@@ -169,6 +171,8 @@ pub(super) struct PortalSolo {
     copias: copias::Copias,
     repartir: Arc<tokio::sync::Notify>,
     entradas: entradas::Entradas,
+    moodle: moodle::Moodle,
+    practicas: practicas::Turnos,
     entregar: Arc<tokio::sync::Notify>,
     discos: Mutex<()>,
 }
@@ -328,6 +332,8 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| windows::ruta(metodo, camino))
         .or_else(|| cuidado::ruta(metodo, camino))
         .or_else(|| asistente::ruta(metodo, camino))
+        .or_else(|| examen::ruta(metodo, camino))
+        .or_else(|| practicas::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -368,6 +374,9 @@ fn sin_datos(camino: &[&str]) -> bool {
             | ["ayuda", _, "atendida"]
             | ["manual", "bienvenida"]
             | ["examenes", "escritorio", _, "enterado"]
+            | ["practicas", _, "duplicar" | "revisada"]
+            | ["repartos", _, "parar" | "actualizar" | "comprobar"]
+            | ["propuestas", _, "aceptar" | "descartar"]
             | ["volver"]
             | ["windows", "controladores"]
             | ["cuidado", "avisos", "probar"]
@@ -632,6 +641,8 @@ impl PortalSolo {
                 "conexiones",
                 "mensajes",
                 "lti_recursos",
+                "lti_actividades",
+                "lti_usados",
                 "lti_notas",
                 "claves_ssh",
                 "bienvenidas",
@@ -642,6 +653,7 @@ impl PortalSolo {
                 "fichas",
                 "mudanzas",
                 "practica_alumnos",
+                "practica_propuestas",
                 "maquinas_entregadas",
                 "lti_entregas",
                 "muestras",
@@ -664,6 +676,7 @@ impl PortalSolo {
         bd.a_la_vez(|bd| puesta::sembrar(bd, &motor, ahora))?;
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| tareas::retomar(bd))?;
+        bd.a_la_vez(|bd| practicas::retomar(bd))?;
         bd.a_la_vez(|bd| crear::entregas::vigilar::retomar(bd))?;
         bd.a_la_vez(|bd| equipo::subida::retomar(bd, &motor))?;
         bd.a_la_vez(|bd| manual::preparar(bd, ahora))?;
@@ -687,7 +700,8 @@ impl PortalSolo {
         let copias = copias::Copias::abrir(datos, &mut bd)?;
         windows::preparar(&mut bd, &mut motor, datos, ahora)?;
         cuidado::preparar(&mut bd, &mut motor, datos)?;
-        let aula = directo::Aula::default();
+        let mut aula = directo::Aula::default();
+        aula.examenes = examen::preparar(&mut bd, datos, ahora)?;
         let mut cuidado = cuidado::Cuidado::default();
         cuidado.fondo.iniciar_servidores(&bd.0)?;
         let puente = puente::Puente::nuevo(&motor, datos);
@@ -715,6 +729,8 @@ impl PortalSolo {
             copias,
             repartir: Default::default(),
             entradas: entradas::Entradas::nuevas(&puente),
+            moodle: Default::default(),
+            practicas: Default::default(),
             puente,
             entregar: Default::default(),
             discos: Default::default(),
@@ -870,11 +886,28 @@ impl PortalSolo {
         seguro: bool,
         raiz: bool,
     ) -> Respuesta {
+        let video = examen::pide(&r);
+        let res = self.contestar(r, ip, seguro, raiz).await;
+        match video {
+            Some(pide) => examen::servir(res, pide).await,
+            None => res,
+        }
+    }
+
+    async fn contestar(
+        self: &Arc<Self>,
+        r: Peticion,
+        ip: std::net::IpAddr,
+        seguro: bool,
+        raiz: bool,
+    ) -> Respuesta {
         let metodo = r.method().clone();
         let uri = r.uri().clone();
         let Some(api) = uri.path().strip_prefix("/api/") else {
             return match uri.path() {
-                "/moodle/entrar" => pendiente(),
+                "/moodle/entrar" if matches!(metodo, Method::GET | Method::HEAD) => {
+                    moodle::llega(&uri).unwrap_or_else(|_| averia())
+                }
                 _ => error(StatusCode::NOT_FOUND, "No se encuentra la página."),
             };
         };
@@ -908,6 +941,9 @@ impl PortalSolo {
         let lectura = matches!(metodo, Method::GET | Method::HEAD);
         if let Some(paso) = acceso_externo::paso(&metodo, &camino) {
             return self.externo(r, paso, ip, seguro).await;
+        }
+        if let Some(paso) = moodle::paso(&metodo, &camino) {
+            return self.moodle(r, paso, ip, seguro).await;
         }
         let es_asistente = asistente::es_ruta_asistente(&metodo, &camino);
         let estado_web = lectura && api == "estado";
@@ -1326,6 +1362,11 @@ impl PortalSolo {
                 &temporales,
                 ruta.ejecutar,
             )?;
+            if r.status().is_success() && !lectura && practicas::es_ruta(&camino) {
+                // Ya está guardado. Si esto falla, se repite en la siguiente vuelta.
+                let _ = practicas::despachar(&mut estado);
+                portal.practicas.aviso.notify_one();
+            }
             if r.status().is_success()
                 && metodo == Method::POST
                 && matches!(camino.as_slice(), ["entregas", _, "entregar"])
@@ -1397,6 +1438,13 @@ impl PortalSolo {
                 if metodo == Method::DELETE && camino[0] == "despliegues" {
                     let _ = despliegues::seguir(bd, motor, ahora);
                 }
+            }
+            if !lectura
+                && r.status().is_success()
+                && camino[0] == "examenes"
+                && let Err(e) = examen::tras_cambio(&portal, &mut estado)
+            {
+                eprintln!("No se ha podido aplicar todo lo de un examen: {e}");
             }
             // Ya está guardado. Si esto falla, se repite en la siguiente vuelta.
             let Estado { bd, aula, .. } = &mut *estado;

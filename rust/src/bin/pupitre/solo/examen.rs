@@ -2,6 +2,15 @@
 use super::*;
 use std::{collections::HashMap, time::Instant};
 
+mod ciclo;
+mod gestion;
+mod grabadora;
+mod video;
+pub use ciclo::Memoria;
+pub(super) use ciclo::{al_cambiar, preparar};
+pub(super) use gestion::{estado, ruta, tras_cambio};
+pub(super) use video::{pide, servir};
+
 const FUERA: [(&str, &str); 7] = [
     ("portapapeles", "copiar y pegar con el equipo de fuera"),
     ("archivos", "recibir ni entregar archivos"),
@@ -94,6 +103,7 @@ pub(super) struct Puesto {
     escritorio: String,
     pub persona: i64,
     titulo: String,
+    fin: f64,
     fase: String,
     grabar: bool,
     visto: bool,
@@ -108,7 +118,7 @@ fn puestos(
     let filas = bd
         .prepare(
             &format!(
-                "SELECT u.examen,u.escritorio,u.persona,x.titulo,u.fase,x.grabar,coalesce(u.visto,0)<>0,x.permite
+                "SELECT u.examen,u.escritorio,u.persona,x.titulo,u.fase,x.grabar,coalesce(u.visto,0)<>0,x.permite,u.fin
                 FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE {donde} ORDER BY u.fase='hecho'"
             ))?.query_map(clave,
             |f| {
@@ -118,6 +128,7 @@ fn puestos(
                         escritorio: f.get(1)?,
                         persona: f.get(2)?,
                         titulo: f.get(3)?,
+                        fin: f.get(8)?,
                         fase: f.get(4)?,
                         grabar: f.get(5)?,
                         visto: f.get(6)?,

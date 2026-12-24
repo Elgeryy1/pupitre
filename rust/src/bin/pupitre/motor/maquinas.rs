@@ -599,6 +599,31 @@ impl Maquinas {
         }
         Ok(())
     }
+    /// Desenchufa las tarjetas de los tipos de `fuera` y enchufa las demás. Es QEMU quien deja de pasar tramas: dentro no se puede
+    /// deshacer, y lo que ya estaba conectado también se queda sin salida. Que una falle no deja puestas las otras.
+    pub fn desenchufar(&self, uuid: &str, fuera: &[&str]) -> Res<()> {
+        let Some(d) = self.propia(uuid)? else {
+            return Ok(());
+        };
+        let raiz = Element::parse(d.xml()?.as_bytes())?;
+        let mut hecho = Ok(());
+        for x in aparatos(&raiz, "interface") {
+            let tipo = x.attributes.get("type").map_or("", String::as_str);
+            let quitar = fuera.contains(&tipo);
+            if (dato(x, "link", "state") == Some("down")) == quitar {
+                continue;
+            }
+            let mut x = x.clone();
+            if x.get_child("link").is_none() {
+                x.children.push(XMLNode::Element(Element::new("link")));
+            }
+            let cable = x.get_mut_child("link").ok_or("Falta el cable.")?;
+            let estado = if quitar { "down" } else { "up" };
+            cable.attributes.insert("state".into(), estado.into());
+            hecho = hecho.and(d.cambiar(&a_texto(&x)?));
+        }
+        hecho
+    }
     /// Tras una pausa larga su dirección ha caducado aquí y dentro no lo saben. Al quitar y poner el cable de internet la vuelven a pedir.
     fn reenchufar(&self, d: &dyn Maquina) -> Res<()> {
         let raiz = Element::parse(d.xml()?.as_bytes())?;

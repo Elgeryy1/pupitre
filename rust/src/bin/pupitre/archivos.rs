@@ -131,7 +131,22 @@ async fn archivo(r: &Peticion, web: &Path, ruta: &str) -> Result<Respuesta, Erro
     if !destino.starts_with(web) || !tokio::fs::metadata(&destino).await?.is_file() {
         return Err("Archivo no válido".into());
     }
-    let mut f = File::open(destino).await?;
+    enviar(
+        r.method(),
+        r.headers(),
+        File::open(destino).await?,
+        tipo(relativa),
+    )
+    .await
+}
+
+/// Un archivo entero o el trozo que se pida, con lo que hace falta para no repetirlo.
+pub async fn enviar(
+    metodo: &Method,
+    cabeceras: &hyper::HeaderMap,
+    mut f: File,
+    tipo: &'static str,
+) -> Result<Respuesta, Error> {
     let info = f.metadata().await?;
     let n = info.len();
     let modificado = info.modified()?;
@@ -139,7 +154,7 @@ async fn archivo(r: &Peticion, web: &Path, ruta: &str) -> Result<Respuesta, Erro
     let etiqueta = format!("\"{:x}-{n:x}\"", desde.as_nanos());
     let fecha =
         UNIX_EPOCH + Duration::from_secs(desde.as_secs() + u64::from(desde.subsec_nanos() != 0));
-    let cab = |k: &str| r.headers().get(k)?.to_str().ok();
+    let cab = |k: &str| cabeceras.get(k)?.to_str().ok();
     let cuando = |k: &str| -> Option<SystemTime> { httpdate::parse_http_date(cab(k)?).ok() };
     let coincide = |s: &str| {
         s.split(',')
@@ -156,7 +171,7 @@ async fn archivo(r: &Peticion, web: &Path, ruta: &str) -> Result<Respuesta, Erro
             "",
         ));
     }
-    let mut res = texto(StatusCode::OK, tipo(relativa), "");
+    let mut res = texto(StatusCode::OK, tipo, "");
     let h = res.headers_mut();
     h.insert("etag", etiqueta.parse()?);
     h.insert("last-modified", httpdate::fmt_http_date(fecha).parse()?);
@@ -191,7 +206,7 @@ async fn archivo(r: &Peticion, web: &Path, ruta: &str) -> Result<Respuesta, Erro
     res.headers_mut()
         .insert("accept-ranges", HeaderValue::from_static("bytes"));
     res.headers_mut().insert("content-length", largo.into());
-    if r.method() != Method::HEAD {
+    if metodo != Method::HEAD {
         let trozos = ReaderStream::with_capacity(f.take(largo), 65536).map_ok(Frame::data);
         *res.body_mut() = BodyExt::map_err(StreamBody::new(trozos), Error::from).boxed_unsync();
     }

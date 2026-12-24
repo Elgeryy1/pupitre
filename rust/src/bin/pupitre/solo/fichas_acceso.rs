@@ -48,6 +48,20 @@ pub(super) fn usar(
     tipo: &str,
     ficha: &str,
 ) -> Result<Option<(Option<i64>, Value)>, Error> {
+    let Some(f) = ver_de(bd, tipo, ficha)? else {
+        return Ok(None);
+    };
+    let huella = sesion::sha256(&format!("{tipo}:{ficha}"));
+    bd.execute("DELETE FROM fichas WHERE huella=?", [huella])?;
+    Ok(Some(f))
+}
+
+/// De quién es y sus datos, sin gastarla.
+pub(super) fn ver_de(
+    bd: &Connection,
+    tipo: &str,
+    ficha: &str,
+) -> Result<Option<(Option<i64>, Value)>, Error> {
     if ficha.chars().count() >= 200 {
         return Ok(None);
     }
@@ -62,8 +76,10 @@ pub(super) fn usar(
     let Some((persona, datos)) = fila else {
         return Ok(None);
     };
-    bd.execute("DELETE FROM fichas WHERE huella=?", [huella])?;
     Ok(Some((persona, serde_json::from_str(&datos)?)))
+}
+pub(super) fn ver(bd: &Connection, tipo: &str, ficha: &str) -> Result<Option<Value>, Error> {
+    Ok(ver_de(bd, tipo, ficha)?.map(|(_, d)| d))
 }
 
 pub(super) fn leer_galleta<'a>(h: &'a hyper::HeaderMap, nombre: &str) -> &'a str {

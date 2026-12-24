@@ -150,7 +150,7 @@ def lleno(a):
         poner(a,"lti_miembros",curso=curso,persona=p)
         poner(a,"lti_puestos",plataforma="mo",persona=p,tabla="docencia",grupo=quien)
         poner(a,"lti_notas",actividad=acti,persona=p,estado="enviada",autor=vieja)
-        poner(a,"lti_entregas",peticion=quien,plataforma="mo",pedida="q1",persona=p,soltada=1)
+        poner(a,"lti_entregas",peticion=quien,plataforma="mo",pedida="q1",persona=p)      # sin soltar: las soltadas las borra Rust al arrancar
         poner(a,"practica_alumnos",reparto="prv",persona=p)
         poner(a,"maquinas_entregadas",id="q1"+quien,pedida="q1",persona=p,devuelta=1.0,borrada=1.0)
         poner(a,"examen_extra",examen="xv",persona=p,minutos=p)
@@ -160,7 +160,7 @@ def lleno(a):
     poner(a,"practicas",id="pra",autor=vieja)
     poner(a,"maquinas_entregadas",id="q2v",pedida="q2",persona=vieja,devuelta=1.0,borrada=1.0)
     poner(a,"examen_puestos",examen="xv",escritorio="m1",persona=vieja,fase="hecho")
-    poner(a,"examen_videos",examen="xv",escritorio="m1",persona=vieja,archivo="a",cerrado=1)
+    poner(a,"examen_videos",examen="xv",escritorio="m1",persona=vieja,archivo="a",cerrado=1,hasta=time.time())  # reciente: la limpieza de grabaciones no se la lleva a mitad
 
 
 async def codigos(cliente):

@@ -303,9 +303,51 @@ async def plantillas(cliente):
                 assert py == rs, (sql, py, rs)
 
 
+async def examen(cliente):
+    """Con un motor que no sabe cortar la red ni copiar discos, el examen lo dice. Nunca da por cortado ni por guardado lo que no lo está."""
+    async with portales(inicio) as (_, _, datos, sesiones):
+        def sql(*ordenes):
+            with closing(sqlite3.connect(datos / "portal.db")) as db, db:
+                return [db.execute(o, args).fetchall() for o, *args in ordenes][-1]
+        # Enciende antes de que empiece: encendido en pleno examen ya nacería sin red.
+        sql(["UPDATE escritorios SET red='internet' WHERE id='e'"], ["UPDATE escritorios SET estado='papelera' WHERE id<>'e'"],
+            ["INSERT INTO examenes(id,titulo,autor_nombre,tipo,valor,nombre,empieza,minutos,permite,al_acabar,creado) VALUES('x','Final','','grupo','general/A','A',?,30,?,'parar',0)", time.time() + 6,
+             '{"portapapeles":false,"archivos":false,"sonido":false,"usb":false,"programa":false,"rdp":false,"enlace":false,"otros":false,"red":"nada"}'])
+        cab = {"Cookie": "vdi_sesion=" + sesiones["admin"]}
+        async def hasta(base, que, s=15):
+            fin = time.monotonic() + s
+            while True:
+                async with cliente.get(base + "/api/examenes", headers=cab) as r:
+                    u = next((u for x in await r.json() for u in x["puestos"] if u["escritorio"] == "e"), {})
+                async with cliente.get(base + "/api/estado", headers=cab) as r:
+                    e = next(e for e in (await r.json())["escritorios"] if e["id"] == "e")
+                if que(u, e):
+                    return
+                assert time.monotonic() < fin, (u, e["estado"], e["aviso"])
+                await asyncio.sleep(.1)
+        async def pedir(base, ruta):
+            async with cliente.post(f"{base}/api/{ruta}", json={}, headers=cab | {"Origin": base}) as r:
+                assert r.status == 200, await r.text()
+        async with rust(datos) as base:
+            await pedir(base, "escritorios/e/encender")
+            await hasta(base, lambda u, e: e["estado"] == "listo" and not u)
+            await hasta(base, lambda u, e: u.get("sin_cortar"))
+            await pedir(base, "examenes/x/terminar")
+            await hasta(base, lambda u, e: e["estado"] == "copiando")
+            await hasta(base, lambda u, e: e["estado"] == "apagado" and u["aviso"].startswith("Sin punto guardado."))
+        assert sql(["SELECT fase,guardado,cortada FROM examen_puestos"]) == [("cerrando", 0, 1)] and not sql(["SELECT * FROM puntos"])
+        # El portal se cierra a la mitad y vuelve: con su punto ya hecho no guarda otro, acaba y la red queda libre.
+        sql(["UPDATE escritorios SET estado='copiando' WHERE id='e'"],
+            ["INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo,version,disco) VALUES('px','e','Examen: Final','vdi-e-ppx.qcow2',?,'examen',1,1)", time.time()])
+        async with rust(datos) as base:
+            await hasta(base, lambda u, e: u.get("fase") == "hecho" and u["guardado"] and not u["sin_cortar"] and e["estado"] == "apagado")
+            await asyncio.sleep(2.5)
+        assert sql(["SELECT fase,guardado,cortada,aviso FROM examen_puestos"]) == [("hecho", 1, 0, "")] and len(sql(["SELECT * FROM puntos"])) == 1
+
+
 async def principal():
     async with aiohttp.ClientSession() as c:
-        await {"ordenes": ordenes, "caida": caida, "altas": altas, "plantillas": plantillas, "entrega": entrega}[sys.argv[2]](c)
+        await {"ordenes": ordenes, "caida": caida, "altas": altas, "plantillas": plantillas, "entrega": entrega, "examen": examen}[sys.argv[2]](c)
 
 
 if __name__ == "__main__":

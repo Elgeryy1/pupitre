@@ -279,7 +279,7 @@ Guardar la última imagen al parar desde el asistente o un despliegue **no** es 
 | Motor de libvirt en el portal, segunda parte | Falta: ampliar y liberar discos, guardar plantillas, medios, copias de seguridad, comprobación automática, miniaturas, pantalla, canal del agente y entradas. Hasta entonces responden con un error y no tocan nada. Publicar una plantilla rechazaba la copia después de limpiar el invitado: el motor real se niega ahora antes de limpiar |
 | Cuidado de fondo, entregas completas y consola (`g/antigravity-neon`) | Unido hasta `26255b6`. El resto, en `g/relevo-neon` |
 
-**Unida con las otras dos ramas.** Incluye `t/rust` hasta `f166eb3`, `g/rust-solo` hasta `36506fe` y lo revisado de `g/antigravity-neon` hasta `26255b6`. En total atiende 275 de 346 rutas. Última batería, en el otro PC: 285 pasan, ninguna falla y 6 quedan omitidas (4 de KVM, sin ejecutar).
+**Unida con las otras dos ramas.** Incluye `t/rust` hasta `00ea874` (prácticas, examen y Moodle), `g/rust-claude` hasta `40e0826`, `g/rust-solo` hasta `36506fe` y lo revisado de `g/antigravity-neon` hasta `26255b6` y sus certificados (`3b1114a`). Atiende las 346 rutas. Última batería, en el PC de Thiago sobre `e9ed28d`: 292 pasan, ninguna falla y 6 omitidas (4 de KVM, sin ejecutar). Las cuatro pruebas de «actualizar» se niegan a correr como root: hay que lanzarlas con otra cuenta.
 
 Al unir el asistente se ha corregido que una petición se saltara las reglas de exámenes y de despliegues ocultos o que no se pueden restaurar. Ahora coincide con Python, y las peticiones y permisos salen siempre en el mismo orden.
 
@@ -333,7 +333,7 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 - Al acercarse una reserva de clase, Rust para lo que estorba. Python lo intenta, pero toma la hora antes de calcular a quién parar y con el reloj real no para nada. Con el reloj congelado hacen lo mismo. Falta decidir si se corrige en Python.
 - El registro con clave admite 40 altas simultáneas por dirección y 3 por usuario, y responde 429 por encima. Python las pone en cola. Rust repite además el cupo y los permisos después de cifrar.
 - Claves SSH: no se comprueba que un punto P-521 esté en su curva, y se rechazan los puntos comprimidos P-256 y P-384 y el base64 con caracteres extraños. Un comentario con tilde se rechaza en las dos versiones, y es un fallo.
-- Los plazos de las tareas se revisan cada 30 segundos, y cada 2 en Python. En un examen no se apuntan las entregas denegadas ni la marca en la grabación.
+- Los plazos de las tareas se revisan cada 30 segundos, y cada 2 en Python.
 - `serde_json` lleva `float_roundtrip` para leer los números decimales igual que Python. Sin eso podía cambiar el último decimal de una fecha.
 - Si una operación de redes falla a medias, Rust la revierte entera. Python conserva la red personal recién creada y las conexiones ya hechas.
 - Despliegues: si a una persona no se le puede dar su escritorio, tampoco se le deja la red personal recién creada. Un error de disco anula la petición entera y en Python queda el escritorio en `error`. El mantenimiento se mira antes que los demás límites. Los datos de tipo raro dan 400.
@@ -380,7 +380,7 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 
 ### Rama `t/rust`
 
-Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y Moodle, y por su Gemini: windows, cuidado y asistente. Sale de `g/rust-solo` (`aed0158`) y `g/rust-claude` (`f79c880`), ya unidas aquí. Con todo lo unido se reconocen 272 de las 346 rutas. Con una dirección del portal que no vale, Python apunta la apertura en el registro y crea la ficha antes de rechazarla. Rust la rechaza antes y no apunta nada.
+Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y Moodle, y por su Gemini: windows, cuidado y asistente. Sale de `g/rust-solo` (`aed0158`) y `g/rust-claude` (`40e0826`), ya unidas aquí. Con todo lo unido se reconocen las 346 rutas. Con una dirección del portal que no vale, Python apunta la apertura en el registro y crea la ficha antes de rechazarla. Rust la rechaza antes y no apunta nada.
 
 | Pieza | Rutas nuevas | Pruebas frente a Python | Qué falta |
 |---|---:|---|---|
@@ -391,17 +391,42 @@ Piezas de Thiago, escritas por su Claude: equipos, visores, prácticas, examen y
 | [Windows y controladores](tests/windows_solo.py) | 4 | Subida y descarga por HTTPS local de `virtio-win-guest-tools.exe` con suma SHA-256 exacta y rechazo 415 sin restos, montaje del CD ISO 9660/Joliet idéntico byte a byte a Python, renovación y migración en el reinicio, `GET /api/windows/{id}`, `POST /api/windows/{id}/cd`, campos `windows` en `GET /api/estado`, permisos por rol y registro | Con libvirt y agente QEMU real: pulsación F9 al arrancar desde CD, lectura de `preparado.json`, paso automático a `virtio` con vuelta a `sata`, `sysprep` y `ReTrim` |
 | [Cuidado del servidor](tests/cuidado_solo.py) | 6 | `GET /api/version`, `GET /api/cuidado`, `POST /api/cuidado/avisos` (en persona), `POST /api/cuidado/avisos/probar` con envío SMTP local y limpieza de fallos, `POST /api/cuidado/comprobacion`, `POST /api/cuidado/comprobar` (escritorio y copia), limpieza de restos al arrancar, campo `cuidado` en `GET /api/estado`, cuatro roles, sin sesión y registro | Comprobación con pantalla RFB real y libvirt |
 | [Asistente de IA](tests/asistente_solo.py) | 8 | `GET /api/asistente`, `GET /api/asistente/pupitre_mcp.py` (byte a byte), `GET /api/escritorios/{id}/captura`, `POST /api/ordenes/{id}` con agente QEMU simulado (`guest-sync`/`guest-exec`), `POST /api/asistente/peticiones` y `GET /api/asistente/peticiones/{n}` (varios, volver, ordenes, repartir, clase, tope de 5, caducidad y revocación), `POST /api/asistente/peticiones/{n}/{respuesta}` y `DELETE /api/asistente/permisos/{escritorio}` (en persona), soporte Bearer (`lectura`/`asistente`/`todo`, `falta_permiso`), `peticiones_ia`/`permisos_ia` en `GET /api/estado`, avisos al alumno y `llave` en el registro sin filtrar contraseñas | Captura en vivo desde VNC/libvirt, presencia del asistente en la emisión del aula (`quien_mira`) y ejecución real de órdenes sobre invitados Linux/Windows |
+| [Prácticas y correcciones](tests/practicas_solo.py) | 30 | Plantillas, propuestas y su revisión, duplicar, exportar e importar, repartos, correcciones en segundo plano, notas, publicación y ventanas. Permisos por papel y con clave de API. Los criterios se comprueban por el agente con máquinas de mentira: en las de Linux se ejecutan los guiones de verdad y en las de Windows se compara byte a byte lo que se manda. Turnos, parar, recuperación al arrancar, respuestas hostiles y reversión si falla el registro | Prueba real con libvirt y agente en Linux y Windows, también `runuser` con una persona real. Sin probar: el aviso por tardar 240 segundos en arrancar y la falta de memoria al encender. |
+| [Examen y grabación](tests/examen_solo.py) | 14 | Crear, cambiar, empezar, dar más tiempo, terminar, anular y desbloquear, con once papeles y datos hostiles. El reloj de cada examen: entrar, cerrar a la hora, guardar el punto, bloquear, cortes, quien viene de otro examen, llegar tarde, fallos al guardar y reinicio del portal a la mitad. Entregas e intentos negados. Prácticas durante un examen. Grabación con ffmpeg de una pantalla RFB de mentira, trozos, marcas, pases, descarga unida, ajustes y limpieza. Se comparan las tablas y se deshace todo si falla el registro. Quince errores metidos a propósito y otro más tras reforzar la prueba, todos detectados. Cortar la red se compara con Python sobre [un libvirt de mentira](tests/maquinas_libvirt.py), y [un examen entero](tests/motor_solo.py) con el controlador de pruebas de libvirt, que no sabe cortar ni copiar: el panel lo dice y nunca da el trabajo por guardado | **Falta prueba real** con libvirt y KVM: que la red se corte y vuelva de verdad, y guardar el punto con un disco real. Grabar una pantalla de QEMU. Un navegador real |
+| [Moodle](tests/moodle_solo.py) | 27 | Plataformas LTI 1.3, entrada, cuentas, cursos, contenido, notas, plugin, entregas y recuperación tras un corte, con un Moodle de mentira local. Entradas repetidas, caducadas, con otra firma, audiencia o destino. Las claves guardadas no salen en respuestas ni en el registro. Con el motor real de pruebas (`test:///default`), una entrega que no se puede copiar no deja nada a medias y vuelve a encender la máquina | Moodle, navegador y KVM reales, sobre todo la copia de discos de una entrega. Son de «entregas»: `POST /api/entregas/{id}/entregar`, el cierre al vencer y los avisos por límite |
 
 **Diferencias con Python en esta rama**
 
+- Moodle: Rust rechaza más direcciones IPv6 reservadas y es algo más estricto con los certificados. Un cuerpo demasiado grande recibe un error JSON en español. Si el aula virtual no responde al volver del contenido, sale una página 502.
+- Moodle: las notas publicadas en Prácticas salen en unos 2 segundos. Los discos de lo borrado se quitan en el repaso de cada minuto. Un identificador no numérico o un método no previsto recibe la respuesta general de Rust (404 o 501).
+- Moodle: `rsa` 0.10.0 (MIT o Apache-2.0) solo crea y convierte claves. Firma y verifica `ring`. No se ha pasado una auditoría de dependencias.
 - Los números de equipo tienen que ser enteros: `1024.0` o `true` dan 400 y Python los admite.
 - El avance de una descarga se guarda cada 1 MB. Rust nunca descarga de `3fff::/20`.
 - Los sobrantes, el TPM y las portadas sin dueño se repasan cada 60 segundos, y los servidores cada 10.
 - Las portadas PNG de 16 bits se ven con sus tonos. Pillow las aclara. El recorte va a píxel entero.
 - El motor simulado solo guarda los primeros 40.960 bytes de cada medio.
+- Si se para una corrección mientras se está encendiendo un escritorio, Rust lo vuelve a apagar. Python lo deja encendido.
+- En `/api/repartos/{id}/personas/{persona}`, una persona que no es un número da 501 y en Python 404.
+- Un `Infinity` en el JSON de una práctica da «Petición no válida.».
+- La práctica exportada lleva los mismos datos con las claves en otro orden.
+- Una corrección mira cada 2 segundos si el escritorio ya está listo. Python se entera al momento.
+- Si se agota el plazo total de una copia de tarea, queda una carpeta `.pupitre-*` en el escritorio.
+- Si alguien acaba el examen antes de hora, Python apunta que su último trozo de vídeo acabó en 1970 (`min(time.time(), self.limite())` con límite 0 en `vdi/grabacion.py`) y la siguiente limpieza lo borra, salvo que se conserve. Rust apunta la hora real. **Es un fallo de Python que pierde grabaciones.**
+- Al cortar la red, si una tarjeta falla Rust sigue con las demás. Python lo deja en la primera y las otras siguen con red hasta el siguiente repaso.
+- Con libvirt, la red se repasa cada 2 segundos aparte del reloj del examen. El motor simulado no tiene cables.
+- Los archivos de una grabación se borran cuando la base ya está confirmada. La limpieza pasa cada 30 segundos y tras cada cambio. En Python, cada hora.
+- La descarga unida de una grabación se envía entera: no admite `Range`.
+- Al apagar el portal no se descuenta el corte a quien estaba dentro. Queda apuntado al volver a arrancar.
+
+**Repetido al unir, a la espera de que decidan Paco y Gery.** Conviven sin pisarse:
+
+- Guardar la máquina entregada: `solo/crear/entregas/vigilar.rs` (Gerard) y `solo/moodle/guardado.rs` (Thiago). Python lo hace en un solo sitio. Aquí el primero se salta las peticiones de tipo `moodle` y el segundo solo coge esas. El segundo ya pasa por `PortalSolo::obrar`, que es lo que pide el motor real. El primero no: con libvirt no puede copiar, según el relevo de `g/rust-entregas-real`. No se ha ejecutado con KVM ninguno de los dos.
+- La huella total de una entrega y el aviso de falta de sitio están escritos en los dos.
+- Discos apartados mientras se copian: `discos::EnObra`, que respeta la limpieza, y `faenas::Reserva`, solo del motor real. `copias::Obra` usa los dos.
+
+**Fallo conocido, de la cadena del motor.** Con libvirt, al apagar un escritorio temporal el borrado puede dar «El disco está en uso» y no se repite hasta 30 segundos después. Lo más probable es que `suelto`, en `solo/central.rs`, mire los discos de antes de la parada. Ya pasaba en `00ea874`. Con carga hace fallar a veces `motor_ordenes`. Sin arreglar.
 
 **Cuentas desactivadas.** Lo que tengan en marcha lo para `solo/horarios.rs`, como `personas.parar_inactivas` en Python.
-- Si se agota el plazo total de una copia de tarea, queda una carpeta `.pupitre-*` en el escritorio.
 
 ### Contexto del proyecto
 
@@ -418,7 +443,7 @@ Trabajo retomado en Ubuntu 26.04. La última pieza del portal integrada en `g/ru
 | Agente 1 | En curso en `g/rust-solo` por coordinación | Personas, categorías, grupos, cuentas, sesiones, claves y ajustes. Luego despliegues, tareas, entregas y prácticas. |
 | Agente 2 | En curso en `g/rust-solo` por coordinación | Motor, plantillas, escritorios, discos, papelera y puntos. Después redes, recursos, reservas y horarios. |
 | Agente 3 | Sin iniciar. Rama prevista `g/rust-aula` | Aula, consolas y visores. Después exámenes y grabación. |
-| Sin asignar | Sin rama | Al final Moodle, asistente, copias y actualización. También queda pendiente documentar la equivalencia de HTTPS. |
+| Sin asignar | Sin rama | Al final asistente, copias y actualización. También queda pendiente documentar la equivalencia de HTTPS. |
 
 La [solicitud 6](https://github.com/Elgeryy1/pupitre/pull/6) ya está integrada por merge en ambas ramas con la referencia `b6b4f4d`. Pasó también `pruebas.test_examen.Examen.test_programado` en Ubuntu 26.04. No se han creado otras ramas ni directorios de trabajo para los agentes.
 
@@ -456,7 +481,7 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 
 [La prueba de entrada](tests/entrada.py) comprueba las contraseñas en ambos sentidos, los plazos, la rotación de la sesión, la firma del equipo, el reinicio y la reversión si falla el registro. También compara ajustes y permisos. [El resto de comparaciones](tests/solo.py) usa sesiones preparadas y cubre marcas, cuentas desactivadas, cierre de sesión y fallos del historial. Se usa scrypt 0.12 de RustCrypto (MIT o Apache-2.0) con los parámetros de Python. Se calculan dos contraseñas a la vez. Las demás esperan. Se admiten tres intentos simultáneos por usuario y 40 por dirección, con un máximo adicional de 80 operaciones de contraseña entre todas las rutas. En Ubuntu 26.04, con el motor simulado y el binario de pruebas, una tanda local de 1, 8 y 16 entradas simultáneas tardó 0,10, 0,29 y 0,58 segundos respectivamente. Es una ejecución aislada durante las pruebas, sin medir Python.
 
-**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen 275 y las otras 71 devuelven 501. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local, dirección pública, correo obligatorio y servidor SMTP. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
+**Inventario HTTP.** `python3 -B tests/autonomo.py target/debug/pupitre --detalle` enumera las rutas pendientes por parte. Se prueban 346 combinaciones de método y ruta registradas por Python, sin HEAD ni los tres recursos estáticos del núcleo. En una copia sin configurar se reconocen las 346. Cada patrón dinámico se prueba con un ejemplo. De `acceso/ajustes/{que}` se han traducido sesión, condiciones, mantenimiento, entrada local, dirección pública, correo obligatorio y servidor SMTP. Fuera de la API, una página desconocida devuelve 404. Reconocer la ruta no demuestra equivalencia funcional.
 
 | Parte | Reconocidas | Pendientes |
 |---|---:|---:|
@@ -468,12 +493,12 @@ El modo por defecto sigue siendo `delante`. En `g/rust-solo`, `PUPITRE_MODO=solo
 | entradas | 16 | 0 |
 | entregas | 12 | 0 |
 | equipos | 14 | 0 |
-| examen | 0 | 14 |
+| examen | 14 | 0 |
 | manual | 4 | 0 |
-| moodle | 0 | 27 |
+| moodle | 27 | 0 |
 | personas | 35 | 0 |
 | portal | 17 | 0 |
-| practicas | 0 | 30 |
+| practicas | 30 | 0 |
 | recursos | 31 | 0 |
 | visores | 14 | 0 |
 | windows | 4 | 0 |
@@ -488,7 +513,7 @@ Se descarta el traspaso por tablas. Por cada base escribe un único programa. El
 | `muestras` | Parar el muestreo y la purga de Python. Reiniciar los contadores anteriores de CPU y las muestras por máquina. Evitar dos relojes para la misma gráfica |
 | `comprobaciones`, `problemas` | Vaciar la cola de comprobaciones y avisos, esperar al correo en curso y recalcular la siguiente revisión |
 | `registro`, `usos` | Pasar también la retención del historial, cerrar o retomar intervalos abiertos. Conservar el rol y la categoría del instante del registro. |
-| `examenes`, `examen_extra`, `examen_puestos`, `examen_marcas`, `examen_intentos`, `examen_videos` | Esperar a que terminen exámenes y grabaciones. Reconstruir los índices de personas y puestos, los cortes, los límites y los trozos de vídeo en curso antes de admitir conexiones |
+| `examenes`, `examen_extra`, `examen_puestos`, `examen_marcas`, `examen_intentos`, `examen_videos` | Rust ya lo hace al arrancar: cierra las entradas abiertas, marca el reinicio en la grabación, rehace los trozos a medias y sigue cada examen por la hora de la base. Los límites y los cortes se leen siempre de la base. Al cambiar de Python a Rust conviene esperar a que terminen exámenes y grabaciones |
 | `maquinas_pedidas`, `maquinas_entregadas`, `maquinas_turno`, `lti_entregas` | Vaciar las colas de entrega y devolución, los turnos y los envíos pendientes. Mantener el enlace con la entrega externa en la misma transacción |
 | `personas`, `categorias`, `grupos`, `docencia`, `docencia_externa`, `secundarios`, `bajas`, `cuotas`, `compartido`, `ajustes` | Reconstruir permisos, categorías, políticas y reintentos de bajas. Detener los cambios de configuración en todos los módulos y renovar las conexiones que dependen de ellos |
 | `sesiones`, `plazos`, `suplencias`, `accesos`, `claves_antes`, `claves_api`, `claves_ssh`, `fichas`, `proveedores`, `identidades`, `inscripciones`, `mudanzas` | Retirar sesiones revocadas, invalidar accesos externos en curso, revisar WebSocket y claves SSH. No perder el freno de intentos ni los plazos del correo. Mantener secretos fuera de SQLite |

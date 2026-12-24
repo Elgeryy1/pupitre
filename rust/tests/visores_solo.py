@@ -169,6 +169,8 @@ async def enlaces(cliente):
         await p.ambos("UPDATE personas SET activa=0 WHERE id=4")
         await p.libre("ver","de-docente",404)
         await p.ambos("UPDATE personas SET activa=1 WHERE id=4")
+        # Si la vigilancia de cuentas desactivadas ha pasado justo entonces, solo un portal le ha parado lo suyo.
+        await p.ambos("UPDATE escritorios SET estado='listo',aviso='' WHERE dueno IN(3,4) AND estado IN('apagando','apagado')")
         await p.enlaza("ajena","f","de-ajena")
         await p.libre("ver","de-ajena")
         # Caducado, desactivados y con el portal parado
@@ -208,7 +210,7 @@ async def enlaces(cliente):
                 await p.pide(rol,"DELETE",f"visores/{e}/enlace")
         await p.libre("ver","vale",404)
         # Cambiar de dueño también lo quita
-        await p.ambos("UPDATE escritorios SET estado='listo' WHERE id<>'p'")
+        await p.ambos("UPDATE escritorios SET estado='listo' WHERE id NOT IN('b','p')")     # «b» es de una cuenta desactivada: se lo paran
         await p.tablas()
 
 

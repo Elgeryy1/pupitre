@@ -15,7 +15,12 @@ impl Estancia {
         anuncio: &str,
     ) -> Res<Self> {
         let que = format!("{anuncio} «{}» de {}", m.nombre, m.usuario);
-        let Some(sitio) = directo::Sitio::sin_pantalla(portal, c, &m.id, m.dueno, &que)? else {
+        let visor = match viva.que {
+            permisos::Que::Ssh(_) => "ssh",
+            _ => "rdp",
+        };
+        let Some(sitio) = directo::Sitio::sin_pantalla(portal, c, &m.id, m.dueno, (&que, visor))?
+        else {
             return no(429, "Hay demasiadas conexiones a este escritorio.");
         };
         // Por SSH queda apuntado también lo propio.

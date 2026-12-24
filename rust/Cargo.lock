@@ -1780,6 +1780,7 @@ dependencies = [
  "rand",
  "reqwest",
  "ring",
+ "rsa",
  "rusqlite",
  "russh",
  "rustix",

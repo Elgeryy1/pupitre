@@ -1,6 +1,6 @@
 //! Se prepara otra capa antes de cambiar la referencia del escritorio.
 use super::{
-    central::{Encargo, Que},
+    central::{Encargo, Nuevo, Que},
     *,
 };
 use personas::{conflicto, mal};
@@ -11,7 +11,7 @@ use sesion::consultas::filas;
 pub(super) const CALLADO: &str =
     "El escritorio no ha respondido. Inténtalo de nuevo en un momento.";
 
-fn clave() -> String {
+pub(super) fn clave() -> String {
     format!("{:012x}", rand::random::<u64>() >> 16)
 }
 
@@ -125,12 +125,10 @@ pub(super) fn guardar(
     bd: &Connection,
     m: &mut dyn Motor,
     id: &str,
-    punto: &str,
-    nombre: &str,
-    quien: Option<i64>,
+    punto: &Nuevo,
     ahora: f64,
 ) -> Result<(), Error> {
-    let nuevo = format!("{}-{id}-p{punto}.qcow2", m.prefijo());
+    let nuevo = format!("{}-{id}-p{}.qcow2", m.prefijo(), punto.id);
     let volumen: String =
         bd.query_row("SELECT volumen FROM escritorios WHERE id=?", [id], |r| {
             r.get(0)
@@ -140,12 +138,12 @@ pub(super) fn guardar(
         "INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo,version,disco,quien)
         SELECT ?1,id,?2,?3,?4,?5,version,max(disco,disco_gb),?6 FROM escritorios WHERE id=?7",
         params![
-            punto,
-            nombre,
+            punto.id,
+            punto.nombre,
             nuevo,
             ahora,
-            if quien.is_some() { "mano" } else { "auto" },
-            quien,
+            punto.tipo,
+            punto.quien,
             id
         ],
     )?;
@@ -353,13 +351,23 @@ pub(super) fn gestionar(
                 return Ok(conflicto(espacio::NO_QUEDA));
             }
             let mensaje = format!("Guarda el punto «{titulo}» de «{nombre}» de {usuario}");
+            let punto = Nuevo {
+                id: clave(),
+                nombre: titulo,
+                quien: Some(c.persona.id),
+                tipo: "mano",
+            };
             if c.motor.tarda() {
-                let que = Que::Guardar(clave(), titulo, Some(c.persona.id));
-                return encargar(c, "copiando", que, vivo, (StatusCode::ACCEPTED, mensaje));
+                return encargar(
+                    c,
+                    "copiando",
+                    Que::Guardar(punto),
+                    vivo,
+                    (StatusCode::ACCEPTED, mensaje),
+                );
             }
             parar(bd, c.motor, id, c.ahora, false)?;
-            let quien = Some(c.persona.id);
-            guardar(bd, c.motor, id, &clave(), &titulo, quien, c.ahora)?;
+            guardar(bd, c.motor, id, &punto, c.ahora)?;
             (StatusCode::ACCEPTED, mensaje)
         }
         ["discos", _, "puntos", pid, ..] => {
@@ -491,10 +499,11 @@ pub(super) fn revisar(bd: &mut Escritor, m: &mut Central, ahora: f64) -> Result<
             WHERE tocado>ultimo AND ?2-ultimo>CASE cada WHEN 'dia' THEN 72000 WHEN 'semana' THEN 561600 END ORDER BY tocado LIMIT 1",params![auto,ahora],|r|r.get::<_,String>(0)).optional()?;
         // Sin sitio, ya se guardará.
         if let Some(id)=id.filter(|_|!espacio::lleno(&copia).unwrap_or(true)){
+            let punto=Nuevo{id:clave(),nombre:"Automático".into(),quien:None,tipo:"auto"};
             if copia.tarda(){
                 t.execute("UPDATE escritorios SET estado='copiando',aviso='' WHERE id=?",[&id])?;
-                copia.encargar(&id,Encargo{que:Que::Guardar(clave(),"Automático".into(),None),encender:false});
-            }else{guardar(t,&mut copia,&id,&clave(),"Automático",None,ahora)?}
+                copia.encargar(&id,Encargo{que:Que::Guardar(punto),encender:false});
+            }else{guardar(t,&mut copia,&id,&punto,ahora)?}
         }
         Ok(())
     })?;

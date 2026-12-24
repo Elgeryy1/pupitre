@@ -314,6 +314,9 @@ impl Motor for Kvm {
             self.m.reiniciar(uuid)
         }
     }
+    fn desenchufar(&mut self, uuid: &str, fuera: &[&str]) -> Res<()> {
+        self.m.desenchufar(uuid, fuera)
+    }
     fn en_marcha(&self) -> Res<BTreeSet<String>> {
         self.m.en_marcha()
     }
@@ -384,6 +387,7 @@ pub(super) fn ordenar(k: &mut Kvm, defs: &Definiciones, o: &[Value]) -> Res<Valu
         "forzar" => nada(k.forzar(t(1)?)?),
         "reiniciar" => nada(k.reiniciar(t(1)?, false)?),
         "reset" => nada(k.reiniciar(t(1)?, true)?),
+        "desenchufar" => nada(k.desenchufar(t(1)?, &textos(2).collect::<Vec<_>>())?),
         "seguir" => nada(k.m.seguir(t(1)?)?),
         "limitar" => {
             let x = o.get(2).ok_or("Faltan los límites.")?;
