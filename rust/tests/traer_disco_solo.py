@@ -183,8 +183,8 @@ async def topes(e, t):
         assert d["recibido"] == 0
         for i in ids:
             await p.borrar(i)
-        _, yo = await p.pide("docente", "GET", "yo")
-        uno = yo.get("id") or yo["yo"]["id"]
+        with closing(sqlite3.connect(p.datos / "portal.db")) as db:
+            uno = db.execute("SELECT id FROM personas WHERE usuario='docente'").fetchone()[0]
         await p.pide("admin", "POST", "cuotas", {"ambito": "persona", "clave": str(uno), "cuota": {"escritorios": 0}}, estado=200)
         _, d = await p.pide("docente", "POST", "traidos", {"archivo": "a.vdi", "tam": 100})
         assert _ == 409 and "escritorio" in d["error"], (_, d)
