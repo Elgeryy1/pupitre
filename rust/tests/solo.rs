@@ -760,3 +760,8 @@ fn servidor_nuevo_interrumpido() -> std::io::Result<()> {
 fn ordenes_de_instalacion() -> std::io::Result<()> {
     probar("tests/instalar_cli.py")
 }
+
+#[test]
+fn nube_de_clase() -> std::io::Result<()> {
+    probar("tests/nube_solo.py")
+}

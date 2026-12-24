@@ -124,10 +124,9 @@ fn archivo(c: &Contexto<'_>) -> Result<Result<Option<i64>, Cambio>, Error> {
     let Some(id) = v.as_i64() else {
         return Ok(Err(no()));
     };
-    let suyo = c
-        .bd
-        .prepare("SELECT 1 FROM nube_archivos WHERE id=? AND persona=?")?
-        .exists([id, c.persona.id])?;
+    let suyo =
+        c.bd.prepare("SELECT 1 FROM nube_archivos WHERE id=? AND persona=?")?
+            .exists([id, c.persona.id])?;
     Ok(if suyo { Ok(Some(id)) } else { Err(no()) })
 }
 
@@ -201,7 +200,11 @@ fn gb(mib: i64) -> String {
 }
 
 fn red_dicha(r: &str) -> &'static str {
-    if r == "internet" { "con internet" } else { "sin red" }
+    if r == "internet" {
+        "con internet"
+    } else {
+        "sin red"
+    }
 }
 
 fn resumen(nombre: &str, ram: i64, cpu: i64, red: &str) -> String {
@@ -229,7 +232,14 @@ fn entender(
             let llana = dicha.to_lowercase();
             casan = hay
                 .iter()
-                .filter(|p| p.nombre.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase() == llana)
+                .filter(|p| {
+                    p.nombre
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .to_lowercase()
+                        == llana
+                })
                 .collect();
         }
         match casan.as_slice() {
@@ -244,7 +254,13 @@ fn entender(
                     if hay.is_empty() {
                         "Ahora no hay ninguna que puedas usar.".to_owned()
                     } else {
-                        format!("Puedes usar: {}.", hay.iter().map(|p| p.nombre.as_str()).collect::<Vec<_>>().join(", "))
+                        format!(
+                            "Puedes usar: {}.",
+                            hay.iter()
+                                .map(|p| p.nombre.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )
                     }
                 ),
             }),
@@ -252,12 +268,20 @@ fn entender(
                 linea: *linea,
                 texto: format!(
                     "Hay varias plantillas «{dicha}». Pon su código: {}.",
-                    varias.iter().map(|p| p.id.as_str()).collect::<Vec<_>>().join(" o ")
+                    varias
+                        .iter()
+                        .map(|p| p.id.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" o ")
                 ),
             }),
         }
     }
-    Ok(if fallos.is_empty() { Ok(res) } else { Err(fallos) })
+    Ok(if fallos.is_empty() {
+        Ok(res)
+    } else {
+        Err(fallos)
+    })
 }
 
 /// Compara lo escrito con lo que hay. No cambia nada.
@@ -314,7 +338,9 @@ fn planear_de(
                     cambios.insert(0, format!("pasa de llamarse «{}» a «{nombre}»", m.nombre));
                 }
                 let hacer = if m.plantilla != *plantilla {
-                    a.detalle = format!("Cambia de plantilla a {nombre_plantilla}: se elimina y se crea de nuevo, y se pierde lo que tiene dentro");
+                    a.detalle = format!(
+                        "Cambia de plantilla a {nombre_plantilla}: se elimina y se crea de nuevo, y se pierde lo que tiene dentro"
+                    );
                     Que::Rehacer
                 } else if cambios.is_empty() {
                     Que::Igual
@@ -353,7 +379,11 @@ fn planear_de(
             && a.que != Que::Igual
             && a.motivo.is_none()
         {
-            let que = if a.que == Que::Cambiar { "cambiar" } else { "borrar" };
+            let que = if a.que == Que::Cambiar {
+                "cambiar"
+            } else {
+                "borrar"
+            };
             if let Some(aviso) = examen::al_usar(c, &m.id, que)? {
                 a.motivo = Some(aviso);
             }
@@ -377,12 +407,11 @@ fn planear_de(
 }
 
 /// Marca las que no caben: por las cuotas de siempre, por el tope de la nube o porque el servidor está lleno o de examen.
-fn caber(
-    c: &Contexto<'_>,
-    archivo: Option<i64>,
-    acciones: &mut [Accion],
-) -> Result<(), Error> {
-    if !acciones.iter().any(|a| matches!(a.que, Que::Crear | Que::Rehacer)) {
+fn caber(c: &Contexto<'_>, archivo: Option<i64>, acciones: &mut [Accion]) -> Result<(), Error> {
+    if !acciones
+        .iter()
+        .any(|a| matches!(a.que, Que::Crear | Que::Rehacer))
+    {
         return Ok(());
     }
     let todas = match espacio::lleno(c.motor)? {
@@ -396,12 +425,19 @@ fn caber(
         params![c.persona.id, archivo.unwrap_or(-1)],
         |r| r.get(0),
     )?;
-    let grupo: String = c.bd.query_row("SELECT grupo FROM personas WHERE id=?", [c.persona.id], |r| r.get(0))?;
+    let grupo: String = c.bd.query_row(
+        "SELECT grupo FROM personas WHERE id=?",
+        [c.persona.id],
+        |r| r.get(0),
+    )?;
     let topes = match c.persona.rol {
         Rol::Admin => vec![],
         _ => crear::topes(c, c.persona, &grupo, true)?,
     };
-    let mut siguen = acciones.iter().filter(|a| a.hay.is_some() && a.que != Que::Eliminar).count() as i64;
+    let mut siguen = acciones
+        .iter()
+        .filter(|a| a.hay.is_some() && a.que != Que::Eliminar)
+        .count() as i64;
     // Lo que se elimina todavía ocupa su sitio mientras se aplica: para rehacer una hace falta uno libre.
     let mut nuevos = 0;
     for a in acciones.iter_mut() {
@@ -414,7 +450,9 @@ fn caber(
         }
         let crea = a.que == Que::Crear;
         if crea && otras + siguen >= POR_PERSONA {
-            a.motivo = Some(format!("No cabe: la nube de clase deja {POR_PERSONA} máquinas por persona entre todos sus archivos."));
+            a.motivo = Some(format!(
+                "No cabe: la nube de clase deja {POR_PERSONA} máquinas por persona entre todos sus archivos."
+            ));
             continue;
         }
         for (quien, lim, uso, _) in &topes {
@@ -442,7 +480,10 @@ fn errores(f: Vec<formato::Fallo>) -> Cambio {
         0 => f.texto.clone(),
         n => format!("Línea {n}: {}", f.texto),
     });
-    let lista: Vec<Value> = f.iter().map(|f| json!({"linea":f.linea,"texto":f.texto})).collect();
+    let lista: Vec<Value> = f
+        .iter()
+        .map(|f| json!({"linea":f.linea,"texto":f.texto}))
+        .collect();
     Cambio::json(
         StatusCode::BAD_REQUEST,
         json!({"error":primero,"errores":lista}),
@@ -464,12 +505,20 @@ fn planear(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     };
     Ok(match entender(c, &texto)? {
         Err(f) => errores(f),
-        Ok(b) => Cambio::json(StatusCode::OK, planear_de(c, archivo, &texto, &b)?.json(), None),
+        Ok(b) => Cambio::json(
+            StatusCode::OK,
+            planear_de(c, archivo, &texto, &b)?.json(),
+            None,
+        ),
     })
 }
 
 /// Guarda el texto. Devuelve el número del archivo.
-fn escribir(c: &Contexto<'_>, archivo: Option<i64>, texto: &str) -> Result<Result<i64, Cambio>, Error> {
+fn escribir(
+    c: &Contexto<'_>,
+    archivo: Option<i64>,
+    texto: &str,
+) -> Result<Result<i64, Cambio>, Error> {
     let nombre = match claves::texto(c.datos, "nombre", "el nombre del archivo", 40) {
         Ok(n) => n,
         Err(m) => return Ok(Err(mal(&m))),
@@ -481,9 +530,15 @@ fn escribir(c: &Contexto<'_>, archivo: Option<i64>, texto: &str) -> Result<Resul
         )?;
         return Ok(Ok(id));
     }
-    let n: i64 = c.bd.query_row("SELECT count(*) FROM nube_archivos WHERE persona=?", [c.persona.id], |r| r.get(0))?;
+    let n: i64 = c.bd.query_row(
+        "SELECT count(*) FROM nube_archivos WHERE persona=?",
+        [c.persona.id],
+        |r| r.get(0),
+    )?;
     if n >= ARCHIVOS {
-        return Ok(Err(conflicto(&format!("Ya tienes {ARCHIVOS} archivos. Quita alguno antes."))));
+        return Ok(Err(conflicto(&format!(
+            "Ya tienes {ARCHIVOS} archivos. Quita alguno antes."
+        ))));
     }
     c.bd.execute(
         "INSERT INTO nube_archivos(persona,nombre,texto,creado,tocado) VALUES(?,?,?,?,?)",
@@ -511,7 +566,12 @@ fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
 }
 
 /// Lo mismo que si se pidiera a mano: esa ruta, con sus permisos, y apuntado en el registro.
-fn pedir(c: &mut Contexto<'_>, metodo: Method, camino: &[&str], datos: &Value) -> Result<Result<(), String>, Error> {
+fn pedir(
+    c: &mut Contexto<'_>,
+    metodo: Method,
+    camino: &[&str],
+    datos: &Value,
+) -> Result<Result<(), String>, Error> {
     let ruta = super::ruta(&metodo, camino).ok_or("Falta la ruta de un escritorio.")?;
     if !c.persona.al_menos(ruta.rol) {
         return Ok(Err("No tienes permiso.".to_owned()));
@@ -527,7 +587,9 @@ fn pedir(c: &mut Contexto<'_>, metodo: Method, camino: &[&str], datos: &Value) -
     let cambio = (ruta.ejecutar)(&mut uno)?;
     if !cambio.respuesta.status().is_success() {
         let motivo = cambio.respuesta.extensions().get::<MotivoCambio>();
-        return Ok(Err(motivo.map_or_else(|| "No se ha podido.".to_owned(), |m| m.0.clone())));
+        return Ok(Err(
+            motivo.map_or_else(|| "No se ha podido.".to_owned(), |m| m.0.clone())
+        ));
     }
     if let Some(m) = &cambio.registro {
         super::anotar(&uno, m)?;
@@ -560,7 +622,12 @@ fn hacer(c: &mut Contexto<'_>, archivo: i64, a: &Accion) -> Result<Result<(), St
         Que::Eliminar => pedir(c, Method::DELETE, &["escritorios", id], &json!({}))?,
         Que::Cambiar => {
             let (_, ram, cpu, red) = a.quiere.as_ref().ok_or("Falta lo que cambiar.")?;
-            pedir(c, Method::POST, &["equipos", id], &json!({"nombre":a.nombre,"ram":ram,"cpu":cpu,"red":red}))?
+            pedir(
+                c,
+                Method::POST,
+                &["equipos", id],
+                &json!({"nombre":a.nombre,"ram":ram,"cpu":cpu,"red":red}),
+            )?
         }
         Que::Rehacer => match pedir(c, Method::DELETE, &["escritorios", id], &json!({}))? {
             Ok(()) => crear_una(c, archivo, a)?,
@@ -589,15 +656,24 @@ fn aplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     };
     let plan = planear_de(c, ya, &texto, &bloques)?;
     let distinto = |mensaje: &str| {
-        Cambio::json(StatusCode::CONFLICT, json!({"error":mensaje,"plan":plan.json()}), None)
+        Cambio::json(
+            StatusCode::CONFLICT,
+            json!({"error":mensaje,"plan":plan.json()}),
+            None,
+        )
     };
     let nada = !plan.acciones.iter().any(Accion::hace);
     if !nada {
         if c.datos["huella"] != plan.huella.as_str() {
-            return Ok(distinto("Ha cambiado algo desde que miraste el plan. Revísalo y vuelve a aplicar."));
+            return Ok(distinto(
+                "Ha cambiado algo desde que miraste el plan. Revísalo y vuelve a aplicar.",
+            ));
         }
         if c.datos["confirmo"] != true
-            && plan.acciones.iter().any(|a| a.hace() && matches!(a.que, Que::Eliminar | Que::Rehacer))
+            && plan
+                .acciones
+                .iter()
+                .any(|a| a.hace() && matches!(a.que, Que::Eliminar | Que::Rehacer))
         {
             return Ok(distinto("Este plan elimina máquinas. Confírmalo."));
         }
@@ -612,7 +688,9 @@ fn aplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             ))?
             .exists(rusqlite::params_from_iter(HACIENDO))?;
         if pendiente {
-            return Ok(conflicto("Todavía se está haciendo algo con tus máquinas. Espera a que termine."));
+            return Ok(conflicto(
+                "Todavía se está haciendo algo con tus máquinas. Espera a que termine.",
+            ));
         }
         let (ultima, hora): (Option<f64>, i64) = c.bd.query_row(
             "SELECT max(cuando),count(*) FROM nube_ritmo WHERE persona=? AND cuando>?",
@@ -626,7 +704,10 @@ fn aplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             ));
         }
         c.bd.execute("DELETE FROM nube_ritmo WHERE cuando<=?", [c.ahora - 3600.])?;
-        c.bd.execute("INSERT INTO nube_ritmo VALUES(?,?)", params![c.persona.id, c.ahora])?;
+        c.bd.execute(
+            "INSERT INTO nube_ritmo VALUES(?,?)",
+            params![c.persona.id, c.ahora],
+        )?;
     }
     let id = match escribir(c, ya, &texto)? {
         Ok(id) => id,
@@ -661,7 +742,12 @@ fn aplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     }
     let bloques_hay = entender(c, &texto)?.unwrap_or_default();
     let despues = planear_de(c, Some(id), &texto, &bloques_hay)?;
-    let registro = (!hechos.is_empty()).then(|| format!("Aplica un archivo de la nube de clase: {} cambios", hechos.len()));
+    let registro = (!hechos.is_empty()).then(|| {
+        format!(
+            "Aplica un archivo de la nube de clase: {} cambios",
+            hechos.len()
+        )
+    });
     Ok(Cambio::json(
         StatusCode::OK,
         json!({"archivo":id,"hechos":hechos,"fallos":fallos,"plan":despues.json()}),
@@ -672,7 +758,10 @@ fn aplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
 /// Las máquinas se quedan como escritorios corrientes: solo se olvida el archivo.
 fn olvidar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let id: i64 = c.camino[1].parse()?;
-    let n = c.bd.execute("DELETE FROM nube_archivos WHERE id=? AND persona=?", [id, c.persona.id])?;
+    let n = c.bd.execute(
+        "DELETE FROM nube_archivos WHERE id=? AND persona=?",
+        [id, c.persona.id],
+    )?;
     Ok(if n == 1 {
         Cambio::json(StatusCode::OK, json!({"ok":true}), None)
     } else {
@@ -713,7 +802,8 @@ fn permisos_de(c: &Contexto<'_>) -> Result<Value, Error> {
                        OR con='categoria' AND valor=?2 OR con='grupo' AND valor=?3)",
                 )?
                 .exists([id.as_str(), g.categoria.as_str(), g.clave.as_str()])?;
-            plantillas_de.push(json!({"id":id,"nombre":nombre,"marcada":marcada,"compartida":tiene}));
+            plantillas_de
+                .push(json!({"id":id,"nombre":nombre,"marcada":marcada,"compartida":tiene}));
         }
         grupos.push(json!({"clave":g.clave,"nombre":g.nombre,"categoria":g.categoria,"plantillas":plantillas_de}));
     }
@@ -732,7 +822,10 @@ fn permiso(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         return Ok(mal("Petición no válida."));
     };
     let lista = que_reparte(c)?;
-    if marcadas.iter().any(|m| !lista.iter().any(|(id, _)| id == m)) {
+    if marcadas
+        .iter()
+        .any(|m| !lista.iter().any(|(id, _)| id == m))
+    {
         return Ok(mal("Elige plantillas disponibles."));
     }
     // Lo que puso otra persona con plantillas que esta no ve se queda como estaba.
@@ -742,7 +835,10 @@ fn permiso(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             [id.as_str(), grupo],
         )?;
         if marcadas.contains(id.as_str()) {
-            c.bd.execute("INSERT INTO compartido VALUES('nube',?,'grupo',?)", [id.as_str(), grupo])?;
+            c.bd.execute(
+                "INSERT INTO compartido VALUES('nube',?,'grupo',?)",
+                [id.as_str(), grupo],
+            )?;
         }
     }
     Ok(Cambio::bien(&format!(
@@ -756,7 +852,11 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         .bd
         .prepare("SELECT id,nombre,texto FROM nube_archivos WHERE persona=? ORDER BY creado,id")?
         .query_map([c.persona.id], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut lista = vec![];
