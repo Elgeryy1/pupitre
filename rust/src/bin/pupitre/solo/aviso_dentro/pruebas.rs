@@ -69,13 +69,7 @@ fn que_dice_a_cada_cual() {
     let (titulo, texto) = mensaje(&x, 880.);
     assert!(titulo.starts_with("El escritorio se apagará en 2 minutos, a las "));
     assert!(texto.contains("pídelo a tu docente"));
-    let (titulo, texto) = mensaje(
-        &Previsto {
-            alumno: false,
-            ..x
-        },
-        950.,
-    );
+    let (titulo, texto) = mensaje(&Previsto { alumno: false, ..x }, 950.);
     assert!(titulo.contains("en 1 minuto, "));
     assert!(texto.contains("Dar 30 minutos más"));
 }
@@ -94,7 +88,8 @@ fn quien_entra_en_la_lista() -> Result<(), Error> {
     assert_eq!(l.len(), 1);
     assert_eq!((l[0].fin, l[0].por, l[0].windows), (1500., "reserva", true));
     // Parado no hay a quién decírselo, y en un examen no se avisa.
-    e.bd.0.execute("UPDATE escritorios SET estado='apagado'", [])?;
+    e.bd.0
+        .execute("UPDATE escritorios SET estado='apagado'", [])?;
     assert!(previstos(&e, 1000.)?.is_empty());
     e.bd.0.execute_batch(
         "UPDATE escritorios SET estado='listo';
@@ -140,7 +135,10 @@ fn el_texto_viaja_como_dato() -> Result<(), Error> {
     let malo = "$(touch /tmp/no) 'x'";
     assert!(enviar(invitado::enchufe(ruta.clone()), false, "T", malo).is_ok());
     let v = mandado.recv()?;
-    assert_eq!((&v["path"], &v["arg"][1]), (&json!("/bin/sh"), &json!(LINUX)));
+    assert_eq!(
+        (&v["path"], &v["arg"][1]),
+        (&json!("/bin/sh"), &json!(LINUX))
+    );
     assert_eq!((&v["arg"][3], &v["arg"][4]), (&json!("T"), &json!(malo)));
     assert!(enviar(invitado::enchufe(ruta), true, "T", malo).is_ok());
     let v = mandado.recv()?;
@@ -165,8 +163,14 @@ fn a_la_sesion_grafica_o_a_los_terminales() -> Result<(), Error> {
     for (nombre, hace) in [
         ("id", "echo ana"),
         ("timeout", "shift; exec \"$@\""),
-        ("runuser", "echo \"$2\" >>\"$D/quien\"; shift 3; exec \"$@\""),
-        ("notify-send", "[ -e \"$D/mudo\" ] && exit 1; printf '%s\\n' \"$@\" >>\"$D/nota\""),
+        (
+            "runuser",
+            "echo \"$2\" >>\"$D/quien\"; shift 3; exec \"$@\"",
+        ),
+        (
+            "notify-send",
+            "[ -e \"$D/mudo\" ] && exit 1; printf '%s\\n' \"$@\" >>\"$D/nota\"",
+        ),
         ("wall", "cat >>\"$D/muro\""),
     ] {
         let r = d.join(nombre);

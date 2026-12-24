@@ -60,9 +60,11 @@ impl Dados {
         let mut res: Vec<_> = l
             .iter()
             .filter(|x| {
-                if self.0.get(&x.id).is_some_and(|d| {
-                    d.encendido != x.encendido || x.fin > d.fin + APLAZADO
-                }) {
+                if self
+                    .0
+                    .get(&x.id)
+                    .is_some_and(|d| d.encendido != x.encendido || x.fin > d.fin + APLAZADO)
+                {
                     self.0.remove(&x.id);
                 }
                 let dicho = self.0.get(&x.id).map_or(0, |d| d.nivel);
@@ -94,7 +96,9 @@ fn mensaje(x: &Previsto, ahora: f64) -> (String, String) {
         "tiempo" if x.alumno => {
             "Es su tiempo máximo. Guarda tu trabajo. Si necesitas más, pídelo a tu docente."
         }
-        "tiempo" => "Es su tiempo máximo. Guarda tu trabajo o pulsa «Dar 30 minutos más» en el portal.",
+        "tiempo" => {
+            "Es su tiempo máximo. Guarda tu trabajo o pulsa «Dar 30 minutos más» en el portal."
+        }
         "inactividad" => {
             "Desde el portal no se ve que nadie lo use. Guarda tu trabajo o pulsa «Seguir usándolo» en el portal."
         }
