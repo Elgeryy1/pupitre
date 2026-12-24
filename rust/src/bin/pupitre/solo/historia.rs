@@ -21,7 +21,7 @@ CREATE TEMP TRIGGER historia_borrado AFTER DELETE ON main.escritorios BEGIN
 END;
 CREATE TEMP TRIGGER historia_estado AFTER UPDATE OF estado ON main.escritorios WHEN OLD.estado<>NEW.estado BEGIN
     INSERT INTO historia(escritorio,cuando,tipo) SELECT NEW.id,(julianday('now')-2440587.5)*86400.0,'encendido'
-        WHERE NEW.estado IN('arrancando','listo') AND OLD.estado NOT IN('arrancando','listo','apagando','guardando');
+        WHERE NEW.estado IN('arrancando','listo') AND OLD.estado NOT IN('arrancando','listo','apagando','guardando','suspendiendo');
     INSERT INTO historia(escritorio,cuando,tipo) SELECT NEW.id,(julianday('now')-2440587.5)*86400.0,'parando'
         WHERE NEW.estado='apagando' AND OLD.estado IN('arrancando','listo');
     INSERT INTO historia(escritorio,cuando,tipo,texto) SELECT NEW.id,(julianday('now')-2440587.5)*86400.0,'parado',NEW.aviso

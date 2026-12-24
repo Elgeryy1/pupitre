@@ -211,7 +211,7 @@ fn trasladar(c: &Contexto<'_>, de: i64, a: i64) -> Result<(), Error> {
         )?;
         bd.execute("INSERT INTO usos(escritorio,titulo,persona,usuario,nombre,rol,grupo,categoria,ram,cpu,desde,hasta)
             SELECT e.id,e.nombre,p.id,p.usuario,p.nombre,p.rol,p.grupo,p.categoria,e.ram,e.cpu,?1,?1 FROM escritorios e JOIN personas p ON e.dueno=p.id
-            WHERE e.id=?2 AND e.estado IN('arrancando','listo','apagando','guardando')",params![c.ahora,i])?;
+            WHERE e.id=?2 AND e.estado IN('arrancando','listo','apagando','guardando','suspendiendo')",params![c.ahora,i])?;
     }
     Ok(())
 }

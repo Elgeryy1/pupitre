@@ -346,3 +346,41 @@ fn las_reglas_no_paran_lo_que_esta_en_uso_ni_lo_protegido() -> Result<(), Error>
     assert_eq!(aviso_de(e)?, Some((10000., true)));
     Ok(())
 }
+
+#[test]
+fn sin_uso_suspende_solo_si_se_elige() -> Result<(), Error> {
+    for (elegido, tpm, queda) in [
+        (true, 0, "suspendido"),
+        (false, 0, "apagado"),
+        (true, 1, "apagado"),
+    ] {
+        let t = tempfile::tempdir()?;
+        let p = portal_de_prueba(
+            t.path(),
+            "UPDATE escritorios SET estado='listo',encendido=1000,visto=1200;
+            INSERT INTO apagados VALUES('general',0,10);",
+        )?;
+        let mut e = p.estado()?;
+        let e = &mut *e;
+        e.equipos.inicio = 0.;
+        e.bd.0.execute("UPDATE escritorios SET tpm=?", [tpm])?;
+        if elegido {
+            e.bd.0
+                .execute("INSERT INTO suspender_inactivos VALUES('e')", [])?;
+        }
+        apagados(e, 5000.)?;
+        apagados(e, 5400.)?;
+        assert_eq!(datos(e)?.0, queda, "{elegido} {tpm}");
+        let guardado = suspender::guardado(&e.bd.0, "e")?.is_some();
+        assert_eq!(guardado, queda == "suspendido");
+        // Lo que lo saca de ahí por otro camino se lleva la memoria, y lo dice.
+        if guardado {
+            e.bd.0
+                .execute("UPDATE escritorios SET estado='apagado',aviso=''", [])?;
+            memorias(e)?;
+            assert!(suspender::guardado(&e.bd.0, "e")?.is_none());
+            assert_eq!(datos(e)?.1, suspender::DESCARTADO);
+        }
+    }
+    Ok(())
+}

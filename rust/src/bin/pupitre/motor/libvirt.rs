@@ -40,6 +40,21 @@ pub fn estado(d: &Domain) -> Result<(u32, u32), Fallo> {
     Ok((estado as u32, motivo as u32))
 }
 
+/// Guarda la memoria en un archivo y la máquina sale. El paquete `virt` no ofrece esta llamada.
+pub fn guardar_memoria(d: &Domain, ruta: &str) -> Result<(), Error> {
+    let ruta = CString::new(ruta)?;
+    // El dominio y la ruta viven durante la llamada. C no guarda nada.
+    unsafe {
+        comprobar(sys::virDomainSaveFlags(
+            d.as_ptr(),
+            ruta.as_ptr(),
+            ptr::null(),
+            sys::VIR_DOMAIN_SAVE_RUNNING,
+        ))?;
+    }
+    Ok(())
+}
+
 pub fn pantalla(d: &Domain, indice: u32) -> Result<OwnedFd, Error> {
     let fd = d.open_graphics_fd(indice, sys::VIR_DOMAIN_OPEN_GRAPHICS_SKIPAUTH)?;
     // Libvirt entrega un descriptor nuevo. Solo OwnedFd lo cierra.

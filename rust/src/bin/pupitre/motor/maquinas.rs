@@ -23,6 +23,25 @@ use xmltree::{Element, EmitterConfig, XMLNode};
 pub type Res<T> = Result<T, Error>;
 type Una = Box<dyn Maquina>;
 
+/// A dónde va cada tarjeta.
+fn tarjetas(raiz: &Element) -> Vec<String> {
+    let mut l: Vec<String> = aparatos(raiz, "interface")
+        .map(|x| {
+            [
+                x.attributes.get("type").map(String::as_str),
+                dato(x, "mac", "address"),
+                dato(x, "source", "network"),
+                dato(x, "source", "port"),
+                dato(x, "filterref", "filter"),
+            ]
+            .map(|v| v.unwrap_or("").to_ascii_lowercase())
+            .join(" ")
+        })
+        .collect();
+    l.sort();
+    l
+}
+
 /// Las llamadas a libvirt que hacen falta. Las pruebas ponen aquí uno de mentira.
 pub trait Conexion: Send + Sync {
     fn viva(&self) -> bool;
@@ -32,6 +51,9 @@ pub trait Conexion: Send + Sync {
     /// También las definidas que están apagadas.
     fn todas(&self) -> Res<Vec<Una>>;
     fn crear(&self, xml: &str) -> Res<()>;
+    /// La máquina de una memoria guardada, con lo que lleva. Falla si está a medias.
+    fn memoria(&self, ruta: &str) -> Res<String>;
+    fn restaurar(&self, ruta: &str) -> Res<()>;
     fn definir(&self, xml: &str) -> Res<Una>;
     fn almacenes(&self) -> Res<Vec<String>>;
     fn definir_almacen(&self, xml: &str) -> Res<Box<dyn Recurso>>;
@@ -56,6 +78,8 @@ pub trait Maquina: Send {
     fn xml(&self) -> Res<String>;
     fn estado(&self) -> Res<(u32, u32)>;
     fn reanudar(&self) -> Res<()>;
+    /// Guarda la memoria en ese archivo y la máquina sale.
+    fn guardar_memoria(&self, ruta: &str) -> Res<()>;
     fn poner_hora(&self, hora: Duration) -> Res<()>;
     /// Cambia un aparato de la máquina en marcha.
     fn cambiar(&self, xml: &str) -> Res<()>;
@@ -142,6 +166,12 @@ impl Conexion for Connect {
     fn todas(&self) -> Res<Vec<Una>> {
         let l = self.list_all_domains(0)?;
         Ok(l.into_iter().map(|d| Box::new(d) as _).collect())
+    }
+    fn memoria(&self, ruta: &str) -> Res<String> {
+        Ok(self.save_image_xml_desc(ruta, 0)?)
+    }
+    fn restaurar(&self, ruta: &str) -> Res<()> {
+        Ok(self.restore_domain_flags(ruta, None, sys::VIR_DOMAIN_SAVE_RUNNING)?)
     }
     fn crear(&self, xml: &str) -> Res<()> {
         self.create_domain_xml(xml, 0)?;
@@ -246,6 +276,9 @@ impl Maquina for Domain {
     }
     fn estado(&self) -> Res<(u32, u32)> {
         Ok(c_libvirt::estado(self)?)
+    }
+    fn guardar_memoria(&self, ruta: &str) -> Res<()> {
+        c_libvirt::guardar_memoria(self, ruta)
     }
     fn reanudar(&self) -> Res<()> {
         Ok(self.resume()?)
@@ -595,6 +628,57 @@ impl Maquinas {
         }
         Ok(())
     }
+    /// Guarda la memoria en `ruta` y para la máquina. Si falla, sigue en marcha.
+    pub fn suspender(&self, uuid: &str, ruta: &str) -> Res<()> {
+        let d = self
+            .propia(uuid)?
+            .ok_or("El escritorio no está encendido.")?;
+        let raiz = Element::parse(d.xml()?.as_bytes())?;
+        if aparatos(&raiz, "hostdev").next().is_some() {
+            return Err("Tiene un aparato del servidor conectado.".into());
+        }
+        if aparatos(&raiz, "filesystem").next().is_some() {
+            return Err("Tiene una carpeta del servidor compartida.".into());
+        }
+        d.guardar_memoria(ruta)
+    }
+    /// Sigue la máquina donde estaba y le pone la hora. `definir` da la que se crearía hoy: si sus tarjetas ya no van al mismo
+    /// sitio, no se carga, o entraría en una red que ya no le toca.
+    pub fn recuperar(&self, uuid: &str, ruta: &str, definir: &dyn Fn() -> Res<String>) -> Res<()> {
+        if self.propia(uuid)?.is_none() {
+            let antes = Element::parse(self.c()?.memoria(ruta)?.as_bytes())?;
+            if !texto(&antes, "uuid").eq_ignore_ascii_case(uuid)
+                || !self.nuestro(&texto(&antes, "name"))
+            {
+                return Err("La memoria guardada no es de este escritorio.".into());
+            }
+            let hoy = Element::parse(definir()?.as_bytes())?;
+            if tarjetas(&antes) != tarjetas(&hoy) {
+                return Err("Ha cambiado la red de este escritorio.".into());
+            }
+            cerrar(&self.finales).remove(uuid);
+            self.c()?.restaurar(ruta)?;
+        }
+        // Su reloj se quedó parado. Sin «hwclock» dentro, como en Debian 13, el agente da error pero la hora ya está puesta.
+        if let Some(d) = self.propia(uuid)? {
+            for _ in 0..10 {
+                let Err(e) = d.poner_hora(self.reloj.hora()) else {
+                    break;
+                };
+                if e.to_string().contains("hwclock") {
+                    break;
+                }
+                self.dormir(500);
+            }
+        }
+        Ok(())
+    }
+    pub fn memoria_entera(&self, ruta: &str) -> Res<bool> {
+        Ok(self.c()?.memoria(ruta).is_ok())
+    }
+    pub fn trabajando(&self, uuid: &str) -> Res<bool> {
+        self.propia(uuid)?.map_or(Ok(false), |d| d.ocupada())
+    }
     /// Lo pide, no lo espera. Si no hace caso, pasado un tiempo se fuerza.
     pub fn apagar(&self, uuid: &str) -> Res<()> {
         if let Some(d) = self.propia(uuid)? {
@@ -870,4 +954,45 @@ impl Maquinas {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn suspender_y_recuperar() -> Res<()> {
+    use serde_json::json;
+    let maquina = |dentro: &str| {
+        format!("<domain><name>vdi-a-g1</name><uuid>a</uuid><devices>{dentro}</devices></domain>")
+    };
+    let tarjeta = |red: &str| {
+        format!(
+            "<interface type='network'><mac address='52:54:00:00:00:01'/><source network='{red}'/></interface>"
+        )
+    };
+    let con = |dentro: &str| {
+        super::pruebas::de_mentira(
+            json!({"maquinas":{"a":{"nombre":"vdi-a-g1","xml":maquina(dentro),"estado":[1,1]}},
+                "memorias":{"/x/m":maquina(&tarjeta("vdinet"))}}),
+            json!({}),
+        )
+    };
+    // Con un aparato del servidor no se intenta.
+    let (f, m) = con("<hostdev type='usb'/>")?;
+    assert!(m.suspender("a", "/x/m").is_err());
+    assert_eq!(f.diario("guardar memoria").len(), 0);
+    let (f, m) = con("")?;
+    m.suspender("a", "/x/m")?;
+    assert_eq!(f.diario("guardar memoria").len(), 1);
+    // Ya parada: solo se carga si sus tarjetas siguen yendo al mismo sitio.
+    f.poner(
+        json!({"maquinas":{},"memorias":{"/x/m":maquina(&tarjeta("vdinet"))}}),
+        json!({}),
+    );
+    let hoy = |red: &str| Ok(maquina(&tarjeta(red)));
+    let otra = m.recuperar("a", "/x/m", &|| hoy("otra")).unwrap_err();
+    assert!(otra.to_string().contains("la red"), "{otra}");
+    assert!(m.recuperar("a", "/x/no", &|| hoy("vdinet")).is_err());
+    assert_eq!(f.diario("restaurar").len(), 0);
+    m.recuperar("a", "/x/m", &|| hoy("vdinet"))?;
+    assert_eq!(f.diario("restaurar").len(), 1);
+    Ok(())
 }

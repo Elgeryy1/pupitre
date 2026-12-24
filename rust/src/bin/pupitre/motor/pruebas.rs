@@ -237,6 +237,9 @@ impl Maquina for Una {
     fn reanudar(&self) -> Res<()> {
         self.simple("reanudar")
     }
+    fn guardar_memoria(&self, ruta: &str) -> Res<()> {
+        self.0.simple("guardar memoria", json!(ruta))
+    }
     fn poner_hora(&self, h: Duration) -> Res<()> {
         self.0
             .simple("hora", json!([h.as_secs(), h.subsec_nanos()]))
@@ -422,6 +425,16 @@ impl Conexion for Falso {
             .filter(|u| !en_pausa || u.dato("estado")[0] == 3)
             .map(|u| Box::new(u) as _)
             .collect())
+    }
+    fn memoria(&self, ruta: &str) -> Res<String> {
+        self.simple("memoria", json!(ruta))?;
+        let x = cerrar(&self.0).estado["memorias"][ruta]
+            .as_str()
+            .map(str::to_owned);
+        Ok(x.ok_or("No hay memoria guardada.")?)
+    }
+    fn restaurar(&self, ruta: &str) -> Res<()> {
+        self.simple("restaurar", json!(ruta))
     }
     fn crear(&self, xml: &str) -> Res<()> {
         let nueva = json!({"nombre":de_xml(xml, "name")?,"xml":xml,"estado":[1, 1]});

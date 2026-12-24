@@ -71,6 +71,15 @@ async function conectar() {
   if (!info) $("reinicio").hidden = true;
   if (!info) return libre ? corte("Este enlace ya no sirve", "Ha caducado o lo han desactivado. Pide otro a quien te lo dio.") : corte("Este escritorio no está disponible", "Puede que se haya eliminado o que no sea tuyo.");
   if (info.no_abre) return cerrado(info.no_abre);
+  if (info.estado === "suspendido") {
+    decir("Suspendido");
+    espera = setTimeout(conectar, 5000);
+    return corte("El escritorio está suspendido", info.aviso || "Lo que tenías abierto está guardado.", "Reanudar", async () => {
+      $("corte-boton").disabled = true;
+      try { await accion("encender"); conectar(); } catch (e) { $("corte-texto").textContent = e.message; }
+      $("corte-boton").disabled = false;
+    });
+  }
   if (info.estado === "apagado" || info.estado === "error") {
     decir("Parado");
     espera = setTimeout(conectar, 5000);
@@ -82,7 +91,7 @@ async function conectar() {
     });
   }
   if (!["listo", "arrancando", "apagando"].includes(info.estado)) {      // al apagarse puede preguntar si se guarda lo que hay a medias
-    const que = { creando: "Preparando el escritorio…", restaurando: "Restaurando…", guardando: "Guardando la plantilla…", borrando: "Eliminando…" }[info.estado];
+    const que = { creando: "Preparando el escritorio…", restaurando: "Restaurando…", guardando: "Guardando la plantilla…", borrando: "Eliminando…", suspendiendo: "Guardando lo que hay abierto…" }[info.estado];
     corte(que || "Un momento…", "Se abrirá solo."); espera = setTimeout(conectar, 1000); return;
   }
   if (propio() && info.visores && !info.visores.includes("navegador")) {

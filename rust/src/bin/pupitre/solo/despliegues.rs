@@ -780,6 +780,9 @@ fn encender_o_avisar(c: &mut Contexto<'_>, id: &str) -> Res<()> {
 }
 fn restaurar(c: &mut Contexto<'_>, id: &str) -> Res<()> {
     libre(c, id)?;
+    if matches!(estado(c.bd, id)?.as_str(), "suspendiendo" | "suspendido") {
+        return no(StatusCode::CONFLICT, suspender::SUSPENDIDO);
+    }
     let vivo = matches!(estado(c.bd, id)?.as_str(), "listo" | "arrancando");
     let camino = ["escritorios", id, "restaurar"];
     // Con «apagando» lo deja parado. Al iniciarlo aquí se mira también el mantenimiento.
@@ -858,7 +861,7 @@ fn bloque(c: &mut Contexto<'_>, x: &Despliegue, que: &str) -> Hecho {
         if matches!(
             (que, estado.as_str()),
             ("encender", "listo" | "arrancando")
-                | ("apagar" | "forzar", "apagado" | "error")
+                | ("apagar" | "forzar", "apagado" | "error" | "suspendido")
                 | ("apagar", "apagando")
         ) {
             continue;

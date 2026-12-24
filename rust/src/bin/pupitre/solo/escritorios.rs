@@ -60,6 +60,9 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
             }))
         }
         (&Method::POST, ["escritorios"]) => Some(Ruta::nueva(Rol::Alumno, crear::alta)),
+        (&Method::GET | &Method::HEAD, ["escritorios", id, "suspender"]) if !id.is_empty() => {
+            Some(Ruta::nueva(Rol::Alumno, suspender::ver))
+        }
         (&Method::POST, ["discos", id, "ampliar"]) if !id.is_empty() => {
             Some(Ruta::nueva(Rol::Docente, gestionar))
         }
@@ -73,7 +76,8 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
             [
                 "escritorios",
                 id,
-                "apagar" | "forzar" | "reiniciar" | "reset" | "encender" | "restaurar",
+                "apagar" | "forzar" | "reiniciar" | "reset" | "encender" | "restaurar"
+                | "suspender" | "descartar",
             ],
         ) if !id.is_empty() => Some(Ruta::nueva(Rol::Alumno, gestionar)),
         _ => None,
@@ -202,6 +206,17 @@ pub(super) fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     } {
         return Ok(conflicto(OCUPADO));
     }
+    // Con la memoria guardada, su disco no se toca. Parar lo que ya no está en marcha no hace nada.
+    if estado == "suspendido" && !matches!(accion, "ver" | "encender" | "descartar" | "borrar") {
+        return Ok(if accion == "apagar" {
+            Cambio::bien(&format!("Para «{nombre}» de {usuario}"))
+        } else {
+            conflicto(suspender::SUSPENDIDO)
+        });
+    }
+    if estado == "suspendiendo" && accion != "ver" {
+        return Ok(conflicto(OCUPADO));
+    }
     if disco || accion == "restaurar" {
         return discos::gestionar(c, &estado, &nombre, &usuario);
     }
@@ -319,6 +334,9 @@ pub(super) fn ordenar(
         [id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    if matches!(accion, "suspender" | "descartar") {
+        return suspender::ordenar(c, accion, estado, nombre, usuario);
+    }
     let verbo = match accion {
         "encender" => {
             if estado == "apagando" {

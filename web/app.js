@@ -1,5 +1,6 @@
 import { icono, portada } from "./dibujos.js";
 import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, fijar, formulario, ganchos, gb, guarda, h, iniciales, injertar, intentar, junta, llano, logo, menuDe, nombreGrupo, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, salir, sesion, yo, avisoAparte, porQue, cargarCentro, pestana, avisados, verAvisos } from "./nucleo.js";
+import { arrancarDeCero } from "./partes/suspender.js";
 import "./partes/indice.js";
 import { avisoApagado, nuevoEscritorio, puedeCrear } from "./partes/equipos.js";
 let huella = "", pintado = 0, reloj = 0, enMenu = "";
@@ -53,7 +54,7 @@ const camposClave = (t) => [["actual", t, { type: "password", autocomplete: "cur
 async function cambiarClave(d) { repetida(d, "nueva", "otra"); await api("clave", "POST", d); avisar("Contraseña cambiada."); await iniciar(); }
 
 // Escritorios
-const ESTADOS = { creando: ["Preparando", "paso"], apagado: ["Parado", ""], arrancando: ["Arrancando", "paso"], listo: ["En marcha", "listo"], apagando: ["Parando", "paso"], restaurando: ["Restaurando", "paso"], guardando: ["Guardando plantilla", "paso"], copiando: ["Copiando disco", "paso"], desechando: ["Eliminando", "paso"], borrando: ["Eliminando", "paso"], error: ["Error", "error"] };
+const ESTADOS = { creando: ["Preparando", "paso"], apagado: ["Parado", ""], arrancando: ["Arrancando", "paso"], listo: ["En marcha", "listo"], apagando: ["Parando", "paso"], restaurando: ["Restaurando", "paso"], guardando: ["Guardando plantilla", "paso"], copiando: ["Copiando disco", "paso"], desechando: ["Eliminando", "paso"], borrando: ["Eliminando", "paso"], error: ["Error", "error"], suspendiendo: ["Suspendiendo", "paso"], suspendido: ["Suspendido", ""] };
 const VIVO = ["listo", "arrancando"], QUIETO = ["apagado", "error"];
 const hacer = (e, que, bien) => intentar(() => api(`escritorios/${e.id}/${que}`, "POST"), bien);
 const abrir = (e) => { const f = junta("principal", e)[0]; if (f) f(); else location.href = "/consola?id=" + encodeURIComponent(e.id); };
@@ -72,7 +73,7 @@ const chapa = (e) => h("span", { class: "chapa " + ESTADOS[e.estado][1] }, ESTAD
 // En marcha: pantalla en directo. Parado: cómo se dejó. Sin captura: su portada.
 function imagen(e) {
   if (e.portada && e.estado !== "listo") return h("div", { class: "lienzo" }, h("img", { src: `/api/equipos/${e.id}/portada?v=${e.portada}`, alt: "" }));
-  const f = fotos.get(e.id), vale = f && (VIVO.includes(e.estado) || QUIETO.includes(e.estado));
+  const f = fotos.get(e.id), vale = f && (VIVO.includes(e.estado) || QUIETO.includes(e.estado) || e.estado === "suspendido");
   return h("div", { class: "lienzo" + (e.estado === "listo" ? "" : " dormido"), "data-foto": e.id }, vale ? h("img", { src: f.url, alt: "" }) : portada(e.id, color(e)));
 }
 function opciones(e) {
@@ -83,13 +84,15 @@ function opciones(e) {
     [["nombre", "Nombre de la plantilla", { maxlength: 40 }], ["detalle", "Descripción", { maxlength: 140, required: false }]], "Guardar plantilla", (d) => api("plantillas", "POST", { ...d, escritorio: e.id }))]);
   if ((vivo || quieto) && !e.sin_restaurar && !e.propio) l.push(["Restaurar", () => confirmar(`Restaurar «${e.nombre}»`, `El escritorio${ajena(e) ? ` de ${e.dueno_nombre}` : ""} vuelve al estado de la plantilla. ` + (e.disco2_gb ? "El segundo disco se queda como está. " : "") + (guarda(e.categoria) ? `Lo que hay ahora se guarda ${plazo(guarda(e.categoria))} en sus puntos de recuperación.` : "Se borran para siempre todos sus archivos y programas."), guarda(e.categoria) ? "Restaurar" : "Borrar y restaurar", () => hacer(e, "restaurar")), 1]);
   l.push(...junta("opciones", e));
-  if ((docente || e.creador === yo.id) && (vivo || quieto)) l.push(["Eliminar", () => confirmar(`Eliminar «${e.nombre}»`, guarda(e.categoria) ? `El escritorio de ${e.dueno_nombre} va a la papelera con todos sus archivos. Se puede recuperar durante ${plazo(guarda(e.categoria))}.` : `Se borra para siempre el escritorio de ${e.dueno_nombre} con todos sus archivos.`, "Eliminar", () => intentar(() => api("escritorios/" + e.id, "DELETE"))), 1]);
+  if ((docente || e.creador === yo.id) && (vivo || quieto || e.estado === "suspendido")) l.push(["Eliminar", () => confirmar(`Eliminar «${e.nombre}»`, (e.estado === "suspendido" ? "Lo que quedó abierto sin guardar se pierde. " : "") + (guarda(e.categoria) ? `El escritorio de ${e.dueno_nombre} va a la papelera con todos sus archivos. Se puede recuperar durante ${plazo(guarda(e.categoria))}.` : `Se borra para siempre el escritorio de ${e.dueno_nombre} con todos sus archivos.`), "Eliminar", () => intentar(() => api("escritorios/" + e.id, "DELETE"))), 1]);
   return menuDe(e.id, l);
 }
 // Otros visores: menú pequeño pegado al botón «Abrir».
 const otras = (e) => { const l = junta("abrir", e); return l.length ? [h("details", { class: "menu otras", "data-k": "v" + e.id }, h("summary", { class: "boton", "aria-label": "Abrir de otra forma", title: "Abrir de otra forma" }, icono("baja")), h("div", {}, l.map(([t, f]) => h("button", { onclick: (ev) => { ev.currentTarget.closest("details").open = false; f(); } }, t))))] : []; };
 function mandos(e) {
   if (e.no_abre) return [h("button", { class: "espera", disabled: true }, "Ahora no se puede abrir")];
+  // Si no se pudo recuperar, lo dice su aviso: se puede reintentar o arrancar de cero.
+  if (e.estado === "suspendido") return [e.aviso && h("button", { class: "suave", "data-k": "n" + e.id, onclick: () => arrancarDeCero(e) }, "Arrancar normal"), boton("iniciar", "Reanudar", "iniciar", () => hacer(e, "encender"), { "data-k": "e" + e.id })].filter(Boolean);
   if (QUIETO.includes(e.estado)) return [boton("iniciar", "Iniciar", "iniciar", () => hacer(e, "encender"), { "data-k": "e" + e.id }), !ajena(e) && boton("abrir", "Iniciar y abrir", null, () => iniciarYAbrir(e), { "data-k": "y" + e.id })].filter(Boolean);
   if (e.estado === "listo") return [boton("parar", "Parar", "parar", () => hacer(e, "apagar"), { "data-k": "p" + e.id }), boton("abrir", "Abrir", null, () => abrir(e), { "data-k": "a" + e.id }), ...otras(e)];
   if (e.estado === "arrancando") return [boton("parar", "Parar", "parar", () => hacer(e, "apagar"), { "data-k": "p" + e.id }), h("button", { class: "espera", disabled: true }, "Arrancando…")];
@@ -258,7 +261,7 @@ async function actualizar(forzar = false) {
   clearTimeout(reloj);
   if (!yo || yo.cambiar) return;
   try { const d = await api("estado"); if (!yo) return; fijar({ datos: d }); junta("datos"); pintar(forzar); } catch (e) { if (!yo) return; if (!datos) avisar(e.message, true); }
-  const paso = datos?.escritorios.some((e) => !["listo", "apagado", "error"].includes(e.estado));
+  const paso = datos?.escritorios.some((e) => !["listo", "apagado", "error", "suspendido"].includes(e.estado));
   reloj = setTimeout(() => actualizar(), document.hidden ? 15000 : paso ? 1000 : 3000);
 }
 async function verFotos() {

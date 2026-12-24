@@ -144,6 +144,7 @@ mod secretos;
 mod servidor;
 mod sucesos;
 mod suplencias;
+mod suspender;
 mod tandas;
 mod tareas;
 mod temporales;
@@ -738,6 +739,8 @@ impl PortalSolo {
                 "papelera",
                 "sobrantes",
                 "tpm_sobrantes",
+                "suspendidos",
+                "suspender_inactivos",
                 "bajas",
                 "plantillas",
                 "medios",

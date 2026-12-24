@@ -3,7 +3,7 @@
 use super::{
     central::{Central, Encargo, Obra, Que, Real},
     colas::{Carril, Orden as EnCola},
-    *,
+    suspender, *,
 };
 use crate::motor::real::Kvm;
 use pupitre::horarios::Orden;
@@ -57,6 +57,13 @@ fn hacer(k: &mut Kvm, obra: &Obra, espera: Duration) -> Result<(), Error> {
         Obra::Forzar(u) => k.forzar(u),
         Obra::Reiniciar { uuid, forzar } => k.reiniciar(uuid, *forzar),
         Obra::Tpm(u) => k.olvidar_tpm(u),
+        Obra::Suspender { uuid, archivo } => k.suspender(uuid, archivo),
+        Obra::Reanudar {
+            uuid,
+            volumen,
+            archivo,
+            sello,
+        } => k.reanudar(uuid, volumen, archivo, sello),
         Obra::Limites(_) => Err("Los límites salen de la base: van por «limites_vivos.rs».".into()),
         Obra::Borrar(v) => k.borrar_disco(v),
         Obra::BorrarBase(v) => k.borrar_base(v),
@@ -221,6 +228,44 @@ pub(super) fn soltar_copias(k: &Kvm, bd: &Connection) -> Result<(), Error> {
     Ok(())
 }
 
+fn de_uuid(bd: &Connection, uuid: &str, estado: &str) -> Result<Option<String>, Error> {
+    Ok(bd
+        .query_row(
+            "SELECT id FROM escritorios WHERE uuid=? AND estado=?",
+            [uuid, estado],
+            |f| f.get(0),
+        )
+        .optional()?)
+}
+/// Lo que se puede contar de un fallo. Lo de libvirt queda en el registro del servidor: a quien lo usa no le dice nada.
+fn causa(fallo: &Error, otra: &str) -> String {
+    let texto = fallo.to_string();
+    let nuestro = [
+        "El disco ha cambiado",
+        "Ha cambiado la red",
+        "La memoria guardada no es",
+        "Tiene un",
+        "Tiene una",
+    ];
+    if nuestro.iter().any(|p| texto.starts_with(p)) {
+        texto
+    } else {
+        otra.into()
+    }
+}
+/// Vuelve a «suspendido», con la memoria como estaba.
+fn no_recuperado(bd: &Connection, id: &str, texto: &str, ahora: f64) -> Result<(), Error> {
+    bd.execute(
+        "UPDATE escritorios SET estado='suspendido',aviso=?,encendido=NULL WHERE id=?",
+        params![texto, id],
+    )?;
+    bd.execute(
+        "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",
+        params![ahora, id],
+    )?;
+    Ok(())
+}
+
 struct Fila {
     id: String,
     uuid: String,
@@ -260,6 +305,8 @@ impl PortalSolo {
             | Obra::Apagar(_)
             | Obra::Forzar(_)
             | Obra::Reiniciar { .. }
+            | Obra::Suspender { .. }
+            | Obra::Reanudar { .. }
             | Obra::Parar { .. }
             | Obra::SinIdentidad(_)
             | Obra::Limites(_)
@@ -267,8 +314,11 @@ impl PortalSolo {
             _ => Some((o.de(), k.disco(o.de()))),
         };
         // Lo que para una máquina suelta sus discos: la vigilancia ya no la verá en marcha y no volvería a mirarlos.
-        let todos = matches!(o, Obra::Apagar(_) | Obra::Forzar(_) | Obra::Parar { .. })
-            .then(|| k.inventario());
+        let todos = matches!(
+            o,
+            Obra::Apagar(_) | Obra::Forzar(_) | Obra::Parar { .. } | Obra::Suspender { .. }
+        )
+        .then(|| k.inventario());
         let mut e = self.estado()?;
         let r = e.motor.real_mut().ok_or("El motor es simulado.")?;
         r.cambios += 1;
@@ -368,9 +418,72 @@ impl PortalSolo {
                 }
                 Err("El escritorio no ha respondido a la orden de reinicio.".into())
             });
+        // Se pregunta a libvirt sin tener cogido el portal.
+        let guardada = match (o, &hecho) {
+            (Obra::Suspender { archivo, .. }, Ok(())) => Some(k.memoria(archivo)),
+            _ => None,
+        };
         let mut e = self.estado()?;
         let ahora = segundos()?;
         match (o, &hecho) {
+            (Obra::Suspender { uuid, .. }, _) => {
+                let Estado { bd, motor, .. } = &mut *e;
+                bd.a_la_vez(|bd| {
+                    let Some(id) = de_uuid(bd, uuid, "suspendiendo")? else {
+                        return Ok(());
+                    };
+                    match (&hecho, guardada) {
+                        (Ok(()), Some(bytes)) => {
+                            // Sin saber lo que ocupa se cuenta lo apartado, que es más.
+                            let bytes = match bytes {
+                                Ok(b) => b,
+                                Err(_) => bd.query_row(
+                                    "SELECT bytes FROM suspendidos WHERE escritorio=?",
+                                    [&id],
+                                    |f| f.get(0),
+                                )?,
+                            };
+                            let sello = suspender::sello(bd, motor, &id)?;
+                            suspender::confirmar(bd, &id, &sello, bytes, ahora)?;
+                        }
+                        (fallo, _) => {
+                            let causa =
+                                fallo.as_ref().err().map_or(String::new(), |e| causa(e, ""));
+                            suspender::soltar(bd, &id)?;
+                            bd.execute(
+                                "UPDATE escritorios SET estado='arrancando',aviso=? WHERE id=?",
+                                params![
+                                    format!("No se ha podido suspender y sigue en marcha. {causa}"),
+                                    id
+                                ],
+                            )?;
+                        }
+                    }
+                    Ok(())
+                })?;
+            }
+            (Obra::Reanudar { uuid, .. }, Ok(())) => {
+                let Estado { bd, .. } = &mut *e;
+                bd.a_la_vez(|bd| {
+                    if let Some(id) = de_uuid(bd, uuid, "arrancando")? {
+                        suspender::soltar(bd, &id)?;
+                    }
+                    Ok(())
+                })?;
+            }
+            (Obra::Reanudar { uuid, .. }, Err(fallo)) => {
+                let texto = format!(
+                    "No se ha podido recuperar lo que quedó abierto. {} Sigue guardado: puedes reintentarlo o arrancar normal.",
+                    causa(fallo, "La memoria guardada no se puede cargar.")
+                );
+                let Estado { bd, .. } = &mut *e;
+                bd.a_la_vez(|bd| {
+                    if let Some(id) = de_uuid(bd, uuid, "arrancando")? {
+                        no_recuperado(bd, &id, &texto, ahora)?;
+                    }
+                    Ok(())
+                })?;
+            }
             (Obra::Borrar(v) | Obra::BorrarBase(v), Ok(())) => {
                 e.bd.0
                     .execute("DELETE FROM sobrantes WHERE volumen=?", [v])?;
@@ -709,8 +822,32 @@ impl PortalSolo {
                 .filter_map(|h| h.join().ok().flatten())
                 .collect()
         });
+        // Lo que un corte dejó guardándose o recuperándose. Con una orden pendiente no está en `filas`.
+        let mut cortadas = vec![];
+        for f in &filas {
+            let guardado = || -> Result<Option<String>, Error> {
+                let e = self.estado()?;
+                Ok(suspender::guardado(&e.bd.0, &f.id)?.map(|g| g.0))
+            };
+            let vivo = vivos.contains(&f.uuid);
+            if f.estado == "suspendiendo" && !(vivo && k.trabajando(&f.uuid)?) {
+                let entera = match guardado()? {
+                    Some(a) if !vivo && k.memoria_entera(&a)? => Some(k.memoria(&a)),
+                    _ => None,
+                };
+                if vivo && congeladas.contains(&f.uuid) {
+                    let _ = k.seguir(&f.uuid);
+                }
+                cortadas.push((f, vivo, entera));
+            } else if f.estado == "arrancando" && !vivo && guardado()?.is_some() {
+                cortadas.push((f, vivo, None));
+            }
+        }
         let mut pasos = vec![];
         for f in &filas {
+            if cortadas.iter().any(|c| c.0.id == f.id) {
+                continue;
+            }
             let ahora = Instant::now();
             let v = memoria.entry(f.id.clone()).or_insert_with(|| Visto {
                 estado: f.estado.clone(),
@@ -770,7 +907,9 @@ impl PortalSolo {
                 }
                 ("papelera", true) => Some(Paso::Forzar),
                 // Algo ha fallado sin llegar a pararla: que no se pierda el porqué.
-                ("apagado" | "error", true) => Some(Paso::Marcar("arrancando", aviso.into())),
+                ("apagado" | "error" | "suspendido", true) => {
+                    Some(Paso::Marcar("arrancando", aviso.into()))
+                }
                 _ => None,
             };
             match paso {
@@ -787,6 +926,7 @@ impl PortalSolo {
         let real = motor.real_mut().ok_or("El motor es simulado.")?;
         let mut parados = vec![];
         // Si algo ha terminado mientras se miraba, esta foto ya es vieja.
+        let vivos_ahora = vivos.clone();
         if real.cambios == r.cambios {
             let v = Arc::make_mut(&mut real.vista);
             v.vivos = vivos;
@@ -841,6 +981,26 @@ impl PortalSolo {
                     }
                 }
             }
+            for (f, vivo, entera) in cortadas {
+                let sigue = "SELECT 1 FROM escritorios WHERE id=? AND estado=? AND generacion=?";
+                if copia.ocupado(&f.uuid) || !bd.prepare(sigue)?.exists(params![f.id, f.estado, f.generacion])? {
+                    continue;
+                }
+                if f.estado == "arrancando" {
+                    no_recuperado(bd, &f.id, "Se cortó al recuperar lo que quedó abierto. Vuelve a intentarlo.", ahora)?;
+                } else if let Some(bytes) = entera {
+                    let sello = suspender::sello(bd, &copia, &f.id)?;
+                    suspender::confirmar(bd, &f.id, &sello, bytes?, ahora)?;
+                } else {
+                    suspender::soltar(bd, &f.id)?;
+                    if vivo {
+                        bd.execute("UPDATE escritorios SET estado='arrancando',aviso='No se terminó de suspender. Sigue en marcha.' WHERE id=?", [&f.id])?;
+                    } else {
+                        parado(bd, &f.id, "apagado", "Se apagó sin terminar de guardar lo que había abierto.", ahora)?;
+                    }
+                }
+            }
+            suspender::repasar(bd, &vivos_ahora, &|u| !copia.ocupado(u))?;
             if temporal && temporales::revisar(bd, &copia, ahora, temporales::Paso::Aviso)? {
                 self.revisar.notify_one();
             }

@@ -185,7 +185,7 @@ Solo propone: decide siempre una persona.
 - ⬜ **Máquina mínima** de 256 MB: medida, 256 MB bastan para servicios y red ([cifras](maquina-minima.md)). Está en su rama `g/maquina-minima`, sin unir
 - ⬜ Almacén de paquetes en el servidor: 30 instalaciones sin hundir internet
 - ⬜ Arranque de la clase por tandas y unos minutos antes (hecho en `g/arranque-tandas`, sin unir)
-- ⬜ Suspender en vez de apagar, sin perder lo abierto
+- ⬜ Suspender en vez de apagar, sin perder lo abierto (hecho en la rama `g/suspender`, sin unir. Medido con Xfce y 2 GB en virtualización anidada: guardar 6 a 25 s, 1,5 a 1,8 GiB en disco, volver 2 a 8 s)
 - ⬜ Escritorios ya encendidos, para entrar al momento
 - ⬜ «¿Cabe la clase de mañana?» (hecho en `g/cabe-manana`, sin unir)
 - ⬜ Cierre de curso con un asistente. En la rama `g/cierre-curso`, sin unir

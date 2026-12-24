@@ -431,6 +431,9 @@ impl Almacen {
             })
             .collect())
     }
+    pub fn refrescar(&self) -> Res<()> {
+        self.pozo.refrescar()
+    }
     pub fn medida(&self, nombre: &str) -> Res<Medida> {
         let x = self.ficha(nombre)?;
         Ok(Medida {

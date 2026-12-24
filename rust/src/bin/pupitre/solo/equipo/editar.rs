@@ -35,6 +35,12 @@ pub(super) fn editable(c: &Contexto<'_>, uso: Uso) -> Res<aula::Escritorio> {
     Ok(e)
 }
 fn libre(e: &aula::Escritorio) -> Res<()> {
+    // Lo guardado al suspender es de la máquina y el disco que tenía.
+    if matches!(e.estado.as_str(), "suspendiendo" | "suspendido") {
+        return Err(Fallo::Hecho(personas::conflicto(
+            crate::solo::suspender::SUSPENDIDO,
+        )));
+    }
     escritorios::ocupado(&e.estado).map_or(Ok(()), |f| Err(Fallo::Hecho(f)))
 }
 fn fila(c: &Contexto<'_>, id: &str) -> Res<Value> {
@@ -105,6 +111,15 @@ fn editar(c: &mut Contexto<'_>) -> Res<Cambio> {
     libre(&x)?;
     let e = fila(c, id)?;
     let quieto = matches!(x.estado.as_str(), "apagado" | "error");
+    // Aparte de los demás campos: solo lo tiene esta versión.
+    if let Some(v) = d.get("suspender_inactivo") {
+        let sql = if v == true {
+            "INSERT OR IGNORE INTO suspender_inactivos VALUES(?)"
+        } else {
+            "DELETE FROM suspender_inactivos WHERE escritorio=?"
+        };
+        bd.execute(sql, [id])?;
+    }
     // Columna y valor de lo que cambia. Los nombres son siempre los de aquí.
     let mut n: Vec<(&str, Value)> = vec![];
     if d.get("nombre").is_some() {

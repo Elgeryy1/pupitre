@@ -313,7 +313,7 @@ fn iniciar(s: &mut Reloj<'_>, x: &Tanda, hueco: &mut i64) -> Result<(), Error> {
             if let Some(tope) = tope {
                 let gastado: i64 = bd.query_row(
                     "SELECT coalesce(sum(e.ram),0) FROM tanda_puestos t JOIN escritorios e ON e.id=t.escritorio
-                    WHERE t.tanda=? AND t.hecho=1 AND e.estado IN('listo','arrancando','apagando','guardando')",
+                    WHERE t.tanda=? AND t.hecho=1 AND e.estado IN('listo','arrancando','apagando','guardando','suspendiendo')",
                     [x.id],
                     |f| f.get(0),
                 )?;

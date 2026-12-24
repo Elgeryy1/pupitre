@@ -66,6 +66,11 @@ pub(in crate::solo) fn entregar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     if let Some(fallo) = escritorios::ocupado(estado) {
         return Ok(fallo);
     }
+    if matches!(estado, "suspendiendo" | "suspendido") {
+        return Ok(conflicto(
+            "Está suspendido. Inícialo y guarda tu trabajo antes de entregar.",
+        ));
+    }
     let corregida = i64::from(ya.as_ref().is_some_and(|y| y["reabierta"] != 0));
     bd.execute(
         "INSERT OR REPLACE INTO maquinas_turno(pedida,persona,escritorio,por,solicitada,corregida,aviso)

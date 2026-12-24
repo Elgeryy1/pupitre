@@ -108,7 +108,7 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Err
     let max = memoria()?;
     let ram = minimas::coste(ram);
     let suma = minimas::COSTE;
-    let (usada,pendiente):(i64,i64)=bd.query_row(&format!("SELECT coalesce(sum{suma},0),coalesce(sum{suma} FILTER(WHERE estado='arrancando'),0) FROM escritorios WHERE estado IN ('arrancando','listo','apagando','guardando')"),[],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    let (usada,pendiente):(i64,i64)=bd.query_row(&format!("SELECT coalesce(sum{suma},0),coalesce(sum{suma} FILTER(WHERE estado='arrancando'),0) FROM escritorios WHERE estado IN ('arrancando','listo','apagando','guardando','suspendiendo')"),[],|r|Ok((r.get(0)?,r.get(1)?)))?;
     if usada + ram > max {
         return Ok(Some(String::from(
             "No queda memoria para otro escritorio. Para alguno e inténtalo de nuevo.",
@@ -208,10 +208,10 @@ pub(super) fn iniciar(c: &mut Contexto<'_>, id: &str) -> Result<Option<String>, 
     if let Some(m) = permitir(c, id)? {
         return Ok(Some(m));
     }
-    let (uuid, volumen): (String, String) = c.bd.query_row(
-        "SELECT uuid,volumen FROM escritorios WHERE id=?",
+    let (uuid, volumen, estado): (String, String, String) = c.bd.query_row(
+        "SELECT uuid,volumen,estado FROM escritorios WHERE id=?",
         [id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     // Se está ampliando.
     if c.motor.ocupado(&volumen) {
@@ -220,12 +220,22 @@ pub(super) fn iniciar(c: &mut Contexto<'_>, id: &str) -> Result<Option<String>, 
     if let Some(m) = retos::al_iniciar(c, id)? {
         return Ok(Some(m));
     }
-    if let Some(m) = enchufes::reservar(c.bd, id)? {
-        return Ok(Some(m));
-    }
-    if let Err(e) = c.motor.encender(&uuid, &volumen) {
-        enchufes::soltar(c.bd, id)?; // un horario sigue con los demás y confirma
-        return Err(e);
+    let memoria = match estado.as_str() {
+        "suspendiendo" => return Ok(Some(escritorios::OCUPADO.into())),
+        "suspendido" => suspender::guardado(c.bd, id)?,
+        _ => None,
+    };
+    // Lo suspendido conserva sus puertos: van escritos en la memoria guardada.
+    if let Some((archivo, sello)) = &memoria {
+        c.motor.reanudar(&uuid, &volumen, archivo, sello)?;
+    } else {
+        if let Some(m) = enchufes::reservar(c.bd, id)? {
+            return Ok(Some(m));
+        }
+        if let Err(e) = c.motor.encender(&uuid, &volumen) {
+            enchufes::soltar(c.bd, id)?; // un horario sigue con los demás y confirma
+            return Err(e);
+        }
     }
     let estado = if c.motor.tarda() {
         "arrancando"
@@ -237,6 +247,9 @@ pub(super) fn iniciar(c: &mut Contexto<'_>, id: &str) -> Result<Option<String>, 
         params![c.ahora, id, estado],
     )?;
     abrir_uso(c.bd, id, c.ahora)?;
+    if memoria.is_some() && !c.motor.tarda() {
+        suspender::soltar(c.bd, id)?;
+    }
     Ok(None)
 }
 /// Empieza a contar horas, si no se estaban contando ya.

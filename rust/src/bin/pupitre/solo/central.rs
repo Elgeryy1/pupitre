@@ -34,6 +34,16 @@ pub(super) enum Obra {
         forzar: bool,
     },
     Tpm(String),
+    Suspender {
+        uuid: String,
+        archivo: String,
+    },
+    Reanudar {
+        uuid: String,
+        volumen: String,
+        archivo: String,
+        sello: String,
+    },
     /// Los límites se leen al cumplirla: con dos cambios seguidos queda el último.
     Limites(String),
     Borrar(String),
@@ -73,6 +83,8 @@ impl Obra {
             | Self::Apagar(uuid)
             | Self::Forzar(uuid)
             | Self::Reiniciar { uuid, .. }
+            | Self::Suspender { uuid, .. }
+            | Self::Reanudar { uuid, .. }
             | Self::Parar { uuid, .. }
             | Self::SinIdentidad(uuid)
             | Self::Limites(uuid)
@@ -416,6 +428,26 @@ impl Motor for Real {
         let uuid = uuid.into();
         self.luego(Obra::Reiniciar { uuid, forzar })
     }
+    fn suspender(&mut self, uuid: &str, archivo: &str) -> Result<(), Error> {
+        self.nuestro(archivo)?;
+        let (uuid, archivo) = (uuid.into(), archivo.into());
+        self.luego(Obra::Suspender { uuid, archivo })
+    }
+    fn reanudar(
+        &mut self,
+        uuid: &str,
+        volumen: &str,
+        archivo: &str,
+        sello: &str,
+    ) -> Result<(), Error> {
+        self.nuestro(archivo)?;
+        self.luego(Obra::Reanudar {
+            uuid: uuid.into(),
+            volumen: volumen.into(),
+            archivo: archivo.into(),
+            sello: sello.into(),
+        })
+    }
     fn limitar(&mut self, uuid: &str) -> Result<(), Error> {
         self.luego(Obra::Limites(uuid.into()))
     }
@@ -535,6 +567,8 @@ reparte! {
     fn apagar(&mut; uuid: &str) -> Res<()>;
     fn forzar(&mut; uuid: &str) -> Res<()>;
     fn reiniciar(&mut; uuid: &str, forzar: bool) -> Res<()>;
+    fn suspender(&mut; uuid: &str, archivo: &str) -> Res<()>;
+    fn reanudar(&mut; uuid: &str, volumen: &str, archivo: &str, sello: &str) -> Res<()>;
     fn limitar(&mut; uuid: &str) -> Res<()>;
     fn desenchufar(&mut; uuid: &str, fuera: &[&str]) -> Res<()>;
     fn averiar_disco(&; uuid: &str, poner: bool) -> Res<()>;
