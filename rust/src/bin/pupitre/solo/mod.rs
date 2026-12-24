@@ -383,7 +383,12 @@ fn sin_datos(camino: &[&str]) -> bool {
             | ["windows", "controladores"]
             | ["cuidado", "avisos", "probar"]
             | ["retos", "ejemplos"]
-            | ["retos", "partidas", _, "parar" | "colocar" | "normas" | "pista"]
+            | [
+                "retos",
+                "partidas",
+                _,
+                "parar" | "colocar" | "normas" | "pista"
+            ]
     )
 }
 fn origen(r: &Peticion, seguro: bool) -> bool {

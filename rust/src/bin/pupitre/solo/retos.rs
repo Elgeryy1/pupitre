@@ -56,7 +56,11 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         ["partidas", _, "apodo"] if pone => alumno(|c| resolver(apodo(c))).map(Ruta::en_persona),
         [] if lee => docente(|c| resolver(lista(c))),
         [] if pone => docente(|c| resolver(guardar(c, None))),
-        [id] if !matches!(*id, "ajustes" | "activar" | "mios" | "ejemplos" | "partidas") => {
+        [id] if !matches!(
+            *id,
+            "ajustes" | "activar" | "mios" | "ejemplos" | "partidas"
+        ) =>
+        {
             if lee {
                 docente(|c| resolver(ver(c)))
             } else if pone {
@@ -783,11 +787,10 @@ fn entregar(c: &mut Contexto<'_>) -> Res<Cambio> {
     let Some(secreto) = secreto(c.bd)? else {
         return conflicto(APAGADOS.into());
     };
-    let todos = c
-        .bd
-        .prepare("SELECT persona FROM reto_jugadores WHERE apertura=?")?
-        .query_map([&id], |f| f.get::<_, i64>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let todos =
+        c.bd.prepare("SELECT persona FROM reto_jugadores WHERE apertura=?")?
+            .query_map([&id], |f| f.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
     // Se compara con todos y sin salir antes: lo que tarda no dice si se parece a alguno.
     let mut de = None;
     for p in todos {
