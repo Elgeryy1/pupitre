@@ -11,6 +11,7 @@ Elimina el despliegue y mata el portal a mitad; comprueba que la limpieza no toc
 portal; enciende los cuatro y mira sus archivos. Al final lo elimina, deja vencer el plazo y comprueba que no queda nada.
 """
 import base64
+import contextlib
 import json
 import os
 import pathlib
@@ -82,13 +83,8 @@ def espera(que, f, segundos=900):
 
 
 def mirar(consulta, *args):
-    with sqlite3.connect(DATOS / "portal.db", timeout=10) as db:
+    with contextlib.closing(sqlite3.connect(DATOS / "portal.db", timeout=10)) as db, db:
         return db.execute(consulta, args).fetchall()
-
-
-def cambiar(consulta):
-    with sqlite3.connect(DATOS / "portal.db", timeout=10) as db:
-        db.execute(consulta)
 
 
 def volumenes():
@@ -216,8 +212,8 @@ def prueba():
     print("== Eliminar, dejar vencer el plazo y comprobar que no queda nada", flush=True)
     pide("DELETE", f"despliegues/{d}")
     espera("que termine de eliminarse", lambda: not mirar("SELECT 1 FROM despliegues"))
-    cambiar("UPDATE despliegues_borrados SET caduca=1")
-    cambiar("UPDATE papelera SET caduca=1")
+    mirar("UPDATE despliegues_borrados SET caduca=1")
+    mirar("UPDATE papelera SET caduca=1")
     espera("que la limpieza lo borre todo", lambda: not mirar("SELECT 1 FROM escritorios") and not mirar("SELECT 1 FROM despliegues_borrados")
            and not mirar("SELECT 1 FROM sobrantes") and len(volumenes()) == len(discos) - 4, 300)
     assert pide("GET", "despliegues-borrados") == []
