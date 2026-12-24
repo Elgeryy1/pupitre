@@ -142,6 +142,19 @@ impl Obra<'_> {
             motor.clone()
         })
     }
+    /// Un disco nuevo escrito entero con esos datos, sin copia de seguridad de por medio.
+    pub(in crate::solo) fn escribir(
+        &mut self,
+        datos: &mut dyn std::io::Read,
+        nuevo: &str,
+        capacidad: i64,
+        base: Option<&str>,
+    ) -> Res<()> {
+        let motor = self.apartar(nuevo)?;
+        self.nuevos
+            .push((nuevo.into(), capacidad, base.map(str::to_owned)));
+        Ok(motor.recibir(nuevo, datos, base)?)
+    }
     /// Baja un disco de la copia. Si vuelve bien, está entero y su huella coincide.
     fn traer(&mut self, copia: &Path, d: &Disco, nuevo: &str, marcha: &Marcha<'_>) -> Res<()> {
         let motor = self.apartar(nuevo)?;

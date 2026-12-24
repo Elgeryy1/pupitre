@@ -280,6 +280,7 @@ async fn arrancar() -> Result<(), Error> {
         solo.vigilar_moodle();
         solo.abrir_entradas(&web).await;
         solo.vigilar_cuidado();
+        solo.vigilar_discos();
         solo.vigilar_historial();
     }
     if let Some(tls) = &tls {

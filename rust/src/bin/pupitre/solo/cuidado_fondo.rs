@@ -454,6 +454,10 @@ impl Fondo {
             });
         }
 
+        if let Some(p) = cuidar_discos::problema(bd) {
+            res.insert(p.clave, p);
+        }
+
         Ok(res)
     }
 

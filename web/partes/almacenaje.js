@@ -1,5 +1,6 @@
 import { colorDe, icono, portada } from "../dibujos.js";
 import { donde, otroEquipo } from "./copias-fuera.js";
+import { estadoDiscos } from "./cuidar-discos.js";
 import { ROLES, alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, cuando, datos, dialogo, ganchos, gb, guarda, h, intentar, junta, menuDe, pedir, pintar, plazo, refrescar, vacio, yo } from "../nucleo.js";
 // Papelera, puntos de recuperación, plantillas, espacio y copias de seguridad.
 
@@ -202,7 +203,7 @@ function verEspacio() {
     alMenos("gestor") && boton("ajustes", "Ajustes", "suave", ajustar), admin && boton("buscar", "Buscar discos sueltos", "suave", huerfanos)),
   filas.length ? cuadro([{ escritorio: "Escritorio", persona: "Persona", grupo: "Grupo", categoria: "Categoría", plantilla: "Plantilla", entrega: "Entrega" }[reparto], "Disco", ...(["plantilla", "entrega"].includes(reparto) ? [] : ["Puntos"]), "Total", ...(reparto === "escritorio" ? [""] : [])], filas.map((f) => [
     h("div", {}, h("strong", {}, f.nombre), " ", f.papelera && h("span", { class: "chapa" }, "En la papelera"), h("div", { class: "tenue" }, f.sub)), h("span", { class: "junto" }, (f.ocupado ? peso(f.ocupado) : "–") + (reparto === "escritorio" ? ` de ${peso(f.capacidad)}` : "")), ...(["plantilla", "entrega"].includes(reparto) ? [] : [f.en_puntos ? peso(f.en_puntos) : "–"]),
-    h("div", { class: "medido" }, h("span", { class: "junto" }, todo(f) ? peso(todo(f)) : "–"), barra(todo(f), mayor, "Comparado con el que más ocupa")), ...(reparto === "escritorio" ? [h("td", { class: "fin" }, !f.papelera && h("button", { class: "suave", onclick: () => disco(f.id) }, "Gestionar"))] : [])])) : vacio("Todavía no hay nada", "Cuando haya escritorios verás aquí lo que ocupa cada uno.")];
+    h("div", { class: "medido" }, h("span", { class: "junto" }, todo(f) ? peso(todo(f)) : "–"), barra(todo(f), mayor, "Comparado con el que más ocupa")), ...(reparto === "escritorio" ? [h("td", { class: "fin" }, !f.papelera && h("button", { class: "suave", onclick: () => disco(f.id) }, "Gestionar"))] : [])])) : vacio("Todavía no hay nada", "Cuando haya escritorios verás aquí lo que ocupa cada uno."), admin && estadoDiscos()];
 }
 async function huerfanos() {
   let l; try { l = await api("almacenaje/huerfanos"); } catch (e) { return avisar(e.message, true); }
