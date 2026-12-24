@@ -366,6 +366,7 @@ pub(super) fn gestionar(
                     (StatusCode::ACCEPTED, mensaje),
                 );
             }
+            paradas::pedir(bd, id, "copia", None, "")?;
             parar(bd, c.motor, id, c.ahora, false)?;
             guardar(bd, c.motor, id, &punto, c.ahora)?;
             (StatusCode::ACCEPTED, mensaje)
@@ -407,6 +408,7 @@ pub(super) fn gestionar(
                 let que = Que::Volver((*pid).into());
                 return encargar(c, "copiando", que, vivo, (StatusCode::ACCEPTED, mensaje));
             }
+            paradas::pedir(bd, id, "copia", None, "")?;
             parar(bd, c.motor, id, c.ahora, false)?;
             cambiar(bd, c.motor, id, Some(&p), c.ahora)?;
             (StatusCode::ACCEPTED, mensaje)
@@ -429,6 +431,7 @@ pub(super) fn gestionar(
                 let sale = (StatusCode::OK, mensaje);
                 return encargar(c, "restaurando", Que::Estado, encender, sale);
             }
+            paradas::pedir(bd, id, "restauracion", None, "")?;
             parar(bd, c.motor, id, c.ahora, true)?;
             cambiar(bd, c.motor, id, None, c.ahora)?;
             (StatusCode::OK, mensaje)

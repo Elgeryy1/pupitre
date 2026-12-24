@@ -100,6 +100,8 @@ async def base_nueva(cliente, t):
         assert not [x for x in datos.rglob("*") if x.stat().st_mode & 0o077 or x.name.startswith(".portal")]
         esquema, filas, propios, version = leer(base)
         py = leer(t / "python" / "portal.db")
+        # La tabla de los motivos de parada es solo de Rust y no entra en el esquema común.
+        assert esquema.pop(("table", "paradas")) and filas.pop("paradas") == [] == propios.pop("paradas")
         assert esquema.keys() == py[0].keys(), esquema.keys() ^ py[0].keys()
         for k in esquema:
             assert esquema[k] == py[0][k], (k, esquema[k], py[0][k])

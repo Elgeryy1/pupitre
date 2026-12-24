@@ -235,6 +235,11 @@ fn despliegues() -> std::io::Result<()> {
 }
 
 #[test]
+fn por_que_se_paro() -> std::io::Result<()> {
+    probar("tests/paradas.py")
+}
+
+#[test]
 fn estado_del_portal() -> std::io::Result<()> {
     probar("tests/estado_portal.py")
 }

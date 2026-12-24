@@ -365,6 +365,7 @@ fn congelar(
     )?;
     paso.limite = t.por == "limite";
     paso.parando = true;
+    paradas::pedir(bd, &e.id, "entrega", None, "")?;
     discos::parar(bd, motor, &e.id, ahora, forzar)?;
     paso.parando = false;
     bd.execute(

@@ -66,6 +66,7 @@ fn parar(bd: &Connection, m: &mut dyn Motor, t: &Turno, ahora: f64) -> Hecho<Opt
         "UPDATE maquinas_turno SET viva=?,intentos=intentos+1 WHERE pedida=? AND persona=?",
         params![viva, t.pedida, t.persona],
     )?;
+    paradas::pedir(bd, &t.escritorio, "entrega", None, "")?;
     discos::parar(bd, m, &t.escritorio, ahora, false)?;
     // Los segundos discos y las variables nacen con el primer encendido.
     let mut discos = vec![("disco", disco)];

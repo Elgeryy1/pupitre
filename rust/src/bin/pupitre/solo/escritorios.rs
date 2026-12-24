@@ -338,6 +338,10 @@ pub(super) fn ordenar(
         "apagar" | "forzar" => {
             let forzar = accion == "forzar";
             if estado != "apagado" {
+                // Lo que para el portal lo apunta quien lo llama.
+                if c.persona.id != 0 {
+                    paradas::pedir(c.bd, id, "persona", Some(c.persona.id), "")?;
+                }
                 if forzar {
                     c.motor.forzar(&uuid)?
                 } else {

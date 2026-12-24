@@ -60,6 +60,9 @@ impl Escritor {
             return Err("La base necesita el diario WAL.".into());
         }
         bd.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;")?;
+        if tablas.contains(&"paradas") {
+            bd.execute_batch(super::solo::paradas::PREPARAR)?;
+        }
         // SQLite también consulta al autorizador al preparar los disparadores
         // y las acciones en cascada. Una tabla desconocida queda denegada.
         bd.authorizer(Some(move |ctx: AuthContext<'_>| {

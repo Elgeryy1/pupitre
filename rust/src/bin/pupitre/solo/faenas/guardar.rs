@@ -469,3 +469,32 @@ fn limpia_cuando_python() -> Result<(), Error> {
     }
     Ok(())
 }
+
+/// Lo que se ve parado sin haberlo pedido nadie, y lo pedido, que pasa por «apagando».
+#[test]
+fn dice_por_que_se_paro() -> Result<(), Error> {
+    for (pedido, orden, motivo) in [
+        (false, "apagar", "dentro"),
+        (false, "forzar", ""),
+        (true, "apagar", "persona"),
+    ] {
+        let x = Prueba::nueva(json!([]))?;
+        if pedido {
+            x.pedir(|c| escritorios::ordenar(c, "apagar", "listo", "E", "ana"))?;
+            assert_eq!(x.uno::<String>("estado FROM escritorios")?, "apagando");
+        }
+        let mut k = x.x.kvm.clone();
+        match orden {
+            "apagar" => k.apagar("u")?,
+            _ => k.forzar("u")?,
+        }
+        let inicio = Instant::now();
+        while k.apagado_limpio("u").is_none() && inicio.elapsed() < Duration::from_secs(5) {
+            thread::sleep(Duration::from_millis(5));
+        }
+        x.p.conciliar(&mut Default::default(), true)?;
+        assert_eq!(x.uno::<String>("estado FROM escritorios")?, "apagado");
+        assert_eq!(x.uno::<String>("motivo FROM paradas WHERE cuando>0")?, motivo);
+    }
+    Ok(())
+}

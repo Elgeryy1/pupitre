@@ -22,7 +22,8 @@ fn ciclo_de_vida() {
                 detalle,
             },
         );
-        assert_eq!(f.get("u").copied(), esperado);
+        assert_eq!(f.get("u").map(|x| x.0), esperado);
+        assert_eq!(f.get("u").is_some_and(|x| x.1), (que, detalle) == (5, 0));
     }
 }
 

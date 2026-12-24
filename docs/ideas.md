@@ -96,7 +96,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 **Motor y servidor**
 - ⬜ Colas separadas: forzar, iniciar y apagar, con «vas el 7.º»
 - ⬜ Dar por perdida a tiempo una orden que no contesta (empezado en `servidor`)
-- ⬜ Decir siempre por qué se paró un escritorio
+- ✅ Decir siempre por qué se paró un escritorio (en Rust; falta prueba real)
 - ⬜ Borrar una cuenta en un solo paso, sin que pueda quedar a medias
 - ⬜ Configurar la red interna, por si choca con la del centro
 - ⬜ Pruebas automáticas al subir cambios, también de permisos y accesibilidad

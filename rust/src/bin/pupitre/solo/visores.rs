@@ -433,12 +433,12 @@ fn libre_ver(c: &mut Contexto<'_>, id: &str, e: Ficha) -> Res<Cambio> {
     let sonido = general(c.bd)?["sonido"] == true && examen::sin(c.bd, id)?.tiene("sonido");
     let parada = !c.aula.deja_teclear(c.bd, c.persona, false, id, e.dueno)?;
     let abre = abre.iter().filter(|v| **v == "navegador");
-    Ok(Cambio::json(
-        StatusCode::OK,
-        json!({"nombre":e.nombre,"estado":e.estado,"aviso":aviso,"mirando":c.aula.mirando(id)?,
-            "sonido":sonido,"parada":parada,"visores":abre.collect::<Vec<_>>()}),
-        None,
-    ))
+    let mut res = json!({"nombre":e.nombre,"estado":e.estado,"aviso":aviso,"mirando":c.aula.mirando(id)?,
+        "sonido":sonido,"parada":parada,"visores":abre.collect::<Vec<_>>()});
+    if let Some(motivo) = paradas::leer(c.bd, None, id)? {
+        res["motivo_parada"] = motivo;
+    }
+    Ok(Cambio::json(StatusCode::OK, res, None))
 }
 
 fn libre_encender(c: &mut Contexto<'_>, id: &str, e: Ficha) -> Res<Cambio> {

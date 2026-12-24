@@ -62,6 +62,8 @@ def distintos(py,rs,ids,camino=()):
         for k in sorted(py.keys()|rs.keys()):
             if k in py and k in rs:
                 res+=distintos(py[k],rs[k],ids,(*camino,k))
+            elif k=="motivo_parada" and k in rs and camino[0]=="escritorios":
+                continue        # solo lo dice Rust: se comprueba en paradas.py
             elif k not in py or k not in fuera:
                 res.append((*camino,k,"solo Python" if k in py else "solo Rust",py.get(k,rs.get(k))))
         return res

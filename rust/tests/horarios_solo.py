@@ -126,6 +126,7 @@ async def a_su_hora(cliente):
             # El simulador pasa a listo en el momento. En Python lo hace la conciliación.
             comparar(a,db,ESTADOS,"SELECT nombre,hecho_encender,hecho_apagar,resultado FROM horarios ORDER BY id","SELECT escritorio,persona,abierto FROM usos WHERE escritorio<>'h' ORDER BY n")
             assert sin_hora(registro(db))==sin_hora(registro(a.db)),(registro(db),registro(a.db))
+            assert db.execute("SELECT motivo,cuando IS NOT NULL FROM paradas WHERE escritorio='h'").fetchall()==[("horario",1)]
             estados={i:(e,aviso) for i,e,aviso in db.execute(ESTADOS)}
             assert [estados[i][0] for i in "efghl"]==["listo","listo","apagado","apagado","listo"],estados
             res=dict(db.execute("SELECT nombre,resultado FROM horarios"))
@@ -162,6 +163,8 @@ async def fin_de_reservas(cliente):
             estados={i:(e,aviso) for i,e,aviso in db.execute(ESTADOS)}
             assert [i for i,(e,_) in estados.items() if e=="apagado"]==["v","z"],estados
             assert "Licencias" in estados["v"][1] and "con reserva" in estados["z"][1]
+            motivos={i:(m,d) for i,m,d in db.execute("SELECT escritorio,motivo,detalle FROM paradas")}
+            assert motivos=={"v":("reserva",estados["v"][1]),"z":("memoria",estados["z"][1])},motivos
             for bd in (a.db,db):
                 hasta=bd.execute("SELECT hasta FROM usa WHERE escritorio='w'").fetchone()[0]
                 assert abs(hasta-time.time())<20

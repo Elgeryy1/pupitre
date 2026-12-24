@@ -85,9 +85,11 @@ async def ordenes(cliente):
                 await p.suelto("e", "POST", "escritorios/e/" + x)
                 await p.esperar("e", "listo")
             await p.suelto("e", "POST", "escritorios/e/apagar")
-            await p.esperar("e", "apagado")
+            # Pasa por «apagando» y lo da por parado la conciliación: el motivo no se pierde por el camino.
+            assert (await p.esperar("e", "apagado"))["motivo_parada"]["texto"] == "Lo ha parado otra persona."
+            assert (await p.ver("e", "alumno"))["motivo_parada"]["texto"] == "Lo paraste tú."
             await p.suelto("e", "POST", "escritorios/e/encender")
-            await p.esperar("e", "listo")
+            assert "motivo_parada" not in await p.esperar("e", "listo")
             await p.suelto("e", "POST", "escritorios/e/forzar")
             await p.esperar("e", "apagado")
             # Restaurar: guarda el disco de antes y vuelve a ponerlo en marcha si lo estaba.
