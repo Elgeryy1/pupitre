@@ -760,3 +760,8 @@ fn servidor_nuevo_interrumpido() -> std::io::Result<()> {
 fn ordenes_de_instalacion() -> std::io::Result<()> {
     probar("tests/instalar_cli.py")
 }
+
+#[test]
+fn almacen_de_paquetes() -> std::io::Result<()> {
+    probar("tests/almacen_paquetes_solo.py")
+}

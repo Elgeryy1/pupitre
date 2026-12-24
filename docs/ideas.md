@@ -178,7 +178,7 @@ Solo propone: decide siempre una persona.
 
 ### Para el centro
 - ⬜ **Máquina mínima** de 256 MB: hasta cuatro veces más máquinas. Hay que medirlo, y abre muchas de las ideas de clase
-- ⬜ Almacén de paquetes en el servidor: 30 instalaciones sin hundir internet
+- ⬜ Almacén de paquetes en el servidor: 30 instalaciones sin hundir internet (hecho en la rama `g/almacen-paquetes`, sin unir)
 - ⬜ Arranque de la clase por tandas y unos minutos antes
 - ⬜ Suspender en vez de apagar, sin perder lo abierto
 - ⬜ Escritorios ya encendidos, para entrar al momento

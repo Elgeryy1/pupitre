@@ -253,5 +253,8 @@
   {"metodo": "PUT", "ruta": "/api/windows/controladores", "rol": "admin", "que": "Sube el instalador de controladores (virtio-win-guest-tools.exe), si el servidor no tiene internet", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/windows/{id}", "rol": "alumno", "que": "En qué punto está la preparación de un Windows, para quien puede cambiarlo", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/windows/{id}/cd", "rol": "alumno", "que": "Conecta el CD de preparación a un Windows parado", "permiso": "todo"},
-  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"}
+  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"},
+  {"metodo": "GET", "ruta": "/api/almacen-paquetes", "rol": "admin", "que": "Cómo está el almacén de paquetes y qué repositorios sirve", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/almacen-paquetes", "rol": "admin", "que": "Activa o desactiva el almacén: activo, tope_gb, sitios", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/almacen-paquetes/vaciar", "rol": "admin", "que": "Borra los paquetes guardados", "permiso": "todo", "solo_rust": true}
 ]
