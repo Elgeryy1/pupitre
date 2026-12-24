@@ -494,6 +494,8 @@ fn copiar(
                 rol: Rol::Admin,
             };
             pasos::apuntar_plantilla(t, &admin, origen, plan, &volumen, ahora)?;
+            // Ya es de alguien: fuera de la cola de borrado.
+            t.execute("DELETE FROM sobrantes WHERE volumen=?", [&volumen])?;
             t.execute(
                 "INSERT INTO mudanza_linea(datos) VALUES(?)",
                 [plan.linea.json().to_string()],
