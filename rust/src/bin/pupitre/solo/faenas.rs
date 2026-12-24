@@ -156,6 +156,15 @@ impl Drop for Reserva {
     }
 }
 
+/// El aviso de uno que se ve parado: el de la parada pedida se queda, el resto ya no vale.
+fn porque(estado: &str, aviso: &str) -> String {
+    if estado == "apagando" {
+        aviso.into()
+    } else {
+        String::new()
+    }
+}
+
 /// Un escritorio que se ha parado, o que no ha llegado a arrancar.
 fn parado(bd: &Connection, id: &str, estado: &str, aviso: &str, ahora: f64) -> Result<(), Error> {
     bd.execute(
@@ -725,7 +734,9 @@ impl PortalSolo {
                 {
                     Some(Paso::Avisar(TARDA))
                 }
-                ("listo" | "apagando", false) => Some(Paso::Marcar("apagado", String::new())),
+                ("listo" | "apagando", false) => {
+                    Some(Paso::Marcar("apagado", porque(&f.estado, aviso)))
+                }
                 ("apagando", true) => {
                     let tope = if f.so.starts_with("win") { 240 } else { 45 };
                     if lleva.as_secs() > tope {
@@ -879,6 +890,15 @@ mod guardar;
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn el_porque_de_una_parada_pedida_no_se_pierde() {
+        assert_eq!(
+            porque("apagando", "La gráfica está reservada."),
+            "La gráfica está reservada."
+        );
+        assert_eq!(porque("listo", "Tarda en arrancar."), "");
+    }
 
     #[test]
     fn la_cola_guarda_el_orden_de_cada_maquina() -> Result<(), Error> {
