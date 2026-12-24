@@ -19,7 +19,11 @@ fn secundarias(d: &Celdas, grupos: &[String]) -> Result<Vec<String>, String> {
 const TIPO: &str = "El tipo de cuenta debe ser alumno, docente o gestor.";
 const PROHIBIDO: &str = "No puedes dar ese tipo de cuenta.";
 
-pub(super) fn generar(nombre: &str, usuarios: &HashSet<String>, vistos: &HashSet<String>) -> String {
+pub(super) fn generar(
+    nombre: &str,
+    usuarios: &HashSet<String>,
+    vistos: &HashSet<String>,
+) -> String {
     let plano = nombre
         .nfkd()
         .filter(char::is_ascii)

@@ -262,8 +262,12 @@ fn local(bd: &Connection, origen: &str, tipo: &str, de: &str) -> Result<Option<S
 pub(super) fn existe(bd: &Connection, tipo: &str, objeto: &str) -> Result<bool, Error> {
     let sql = match tipo {
         "categoria" => "SELECT 1 FROM categorias WHERE id=?",
-        "grupo" => "SELECT 1 FROM grupos WHERE categoria||'/'||nombre=?1 UNION ALL SELECT 1 FROM personas WHERE categoria||'/'||grupo=?1",
-        "persona" => "SELECT 1 FROM personas WHERE CAST(id AS TEXT)=?1 AND NOT EXISTS(SELECT 1 FROM bajas WHERE tipo='persona' AND clave=?1)",
+        "grupo" => {
+            "SELECT 1 FROM grupos WHERE categoria||'/'||nombre=?1 UNION ALL SELECT 1 FROM personas WHERE categoria||'/'||grupo=?1"
+        }
+        "persona" => {
+            "SELECT 1 FROM personas WHERE CAST(id AS TEXT)=?1 AND NOT EXISTS(SELECT 1 FROM bajas WHERE tipo='persona' AND clave=?1)"
+        }
         "plantilla" => "SELECT 1 FROM plantillas WHERE id=?",
         "red" => "SELECT 1 FROM redes WHERE CAST(id AS TEXT)=?",
         "despliegue" => "SELECT 1 FROM despliegues WHERE id=? AND borrando=0",
@@ -355,9 +359,7 @@ fn categoria(c: &Contexto<'_>, origen: &str, cosa: &Cosa, mut l: Linea) -> Res<L
     let plano = llano(&nombre);
     let hay =
         c.bd.prepare("SELECT id,nombre FROM categorias")?
-            .query_map([], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-            })?
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
     l.nombre.clone_from(&nombre);
     if let Some((id, _)) = hay.iter().find(|x| llano(&x.1) == plano) {
@@ -468,12 +470,16 @@ fn cuenta_de(c: &Contexto<'_>, campo: &str, valor: &str) -> Result<Value, Error>
     }
     let sql = match campo {
         "usuario" => "SELECT id,usuario,nombre,rol FROM personas WHERE usuario=? COLLATE NOCASE",
-        _ => "SELECT id,usuario,nombre,rol FROM personas WHERE correo<>'' AND lower(correo)=lower(?)",
+        _ => {
+            "SELECT id,usuario,nombre,rol FROM personas WHERE correo<>'' AND lower(correo)=lower(?)"
+        }
     };
     Ok(c.bd
         .query_row(sql, [valor], |r| {
-            Ok(json!({"id":r.get::<_,i64>(0)?,"usuario":r.get::<_,String>(1)?,
-                "nombre":r.get::<_,String>(2)?,"rol":r.get::<_,String>(3)?}))
+            Ok(
+                json!({"id":r.get::<_,i64>(0)?,"usuario":r.get::<_,String>(1)?,
+                "nombre":r.get::<_,String>(2)?,"rol":r.get::<_,String>(3)?}),
+            )
         })
         .optional()?
         .unwrap_or(Value::Null))
@@ -487,7 +493,8 @@ fn persona(c: &Contexto<'_>, t: &Marcha<'_>, cosa: &Cosa, mut l: Linea) -> Res<L
     let mut correo = match identidades_acceso::correo(&x["correo"]) {
         Some(s) => s.to_owned(),
         None => {
-            l.avisos.push("Su correo no es válido: se crea sin él.".into());
+            l.avisos
+                .push("Su correo no es válido: se crea sin él.".into());
             String::new()
         }
     };
@@ -576,9 +583,8 @@ fn persona(c: &Contexto<'_>, t: &Marcha<'_>, cosa: &Cosa, mut l: Linea) -> Res<L
     let mut enlace = false;
     if !t.p.proveedor.is_empty() {
         if externo.is_empty() || externo.len() > 255 || externo.chars().any(char::is_control) {
-            l.avisos.push(
-                "No trae identificador del acceso del centro: no se enlaza con él.".into(),
-            );
+            l.avisos
+                .push("No trae identificador del acceso del centro: no se enlaza con él.".into());
         } else if c
             .bd
             .prepare("SELECT 1 FROM identidades WHERE proveedor=? AND externo=?")?
@@ -618,7 +624,12 @@ fn persona(c: &Contexto<'_>, t: &Marcha<'_>, cosa: &Cosa, mut l: Linea) -> Res<L
 }
 
 /// Quien va a ser su dueño aquí: la persona traída si da clase; si no, quien trae.
-fn dueno(c: &Contexto<'_>, origen: &str, v: &Value, l: &mut Linea) -> Result<(Persona, String, String), Error> {
+fn dueno(
+    c: &Contexto<'_>,
+    origen: &str,
+    v: &Value,
+    l: &mut Linea,
+) -> Result<(Persona, String, String), Error> {
     let fila = |id: i64| {
         c.bd.query_row(
             "SELECT rol,categoria,grupo,nombre FROM personas WHERE id=?",
@@ -650,11 +661,7 @@ fn dueno(c: &Contexto<'_>, origen: &str, v: &Value, l: &mut Linea) -> Result<(Pe
 }
 
 /// Un contexto como si la orden la diera su dueño: así valen las mismas reglas que a mano.
-fn como<'b>(
-    c: &'b mut Contexto<'_>,
-    quien: &'b Persona,
-    datos: &'b Value,
-) -> Contexto<'b> {
+fn como<'b>(c: &'b mut Contexto<'_>, quien: &'b Persona, datos: &'b Value) -> Contexto<'b> {
     let camino = c.camino;
     let mut otro = despliegues::con(c, datos, camino);
     otro.persona = quien;
@@ -706,15 +713,7 @@ fn plantilla(c: &mut Contexto<'_>, t: &mut Marcha<'_>, cosa: &Cosa, mut l: Linea
         return recursos::mal(&format!("Su disco no cabe en el máximo de {max} GB."));
     }
     let (quien, grupo, suyo) = dueno(c, origen, &x["dueno"], &mut l)?;
-    if let Some(f) = crear::limites(
-        c,
-        &quien,
-        &grupo,
-        &suyo,
-        gb,
-        false,
-        crear::Alta::Plantilla,
-    )? {
+    if let Some(f) = crear::limites(c, &quien, &grupo, &suyo, gb, false, crear::Alta::Plantilla)? {
         return Err(Fallo::Hecho(f));
     }
     let libre = c.motor.espacio()?.1.max(0) as u64;
@@ -829,8 +828,10 @@ fn despliegue(c: &mut Contexto<'_>, origen: &str, cosa: &Cosa, mut l: Linea) -> 
         let Some(plantilla) = local(c.bd, origen, "plantilla", &numero(&e["plantilla"]))? else {
             return recursos::mal("Falta una de sus plantillas.");
         };
-        piezas.push(json!({"nombre":e["nombre"],"plantilla":plantilla,"ram":e["ram"],
-            "cpu":e["cpu"],"red":e.get("red").cloned().unwrap_or_else(|| json!("internet"))}));
+        piezas.push(
+            json!({"nombre":e["nombre"],"plantilla":plantilla,"ram":e["ram"],
+            "cpu":e["cpu"],"red":e.get("red").cloned().unwrap_or_else(|| json!("internet"))}),
+        );
     }
     let datos = json!({ "para": para });
     let id = crear::clave();

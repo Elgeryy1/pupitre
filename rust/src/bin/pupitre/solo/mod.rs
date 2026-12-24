@@ -79,8 +79,8 @@ mod lista_entradas;
 mod manual;
 mod miniaturas;
 mod moodle;
-mod mudanza_centro;
 pub mod motor;
+mod mudanza_centro;
 mod mudanzas;
 mod obligar_correo;
 mod obras;
@@ -1153,7 +1153,8 @@ impl PortalSolo {
             };
             return entradas::ajustes(self, quien, datos).await;
         }
-        if metodo == Method::POST && matches!(api, "mudanza-centro/traer" | "mudanza-centro/seguir") {
+        if metodo == Method::POST && matches!(api, "mudanza-centro/traer" | "mudanza-centro/seguir")
+        {
             let quien = Quien {
                 uri,
                 huella,

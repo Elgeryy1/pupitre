@@ -13,7 +13,8 @@ pub(super) const MANIFIESTO: &str = "mudanza.json";
 const MAX_JSON: u64 = 16 << 20;
 const MAX_HONDO: usize = 16;
 pub(super) const CABEZA: usize = 1 << 16;
-const AJENO: &str = "Su disco apunta a otro archivo. Hay que exportarlo entero, en un solo archivo.";
+const AJENO: &str =
+    "Su disco apunta a otro archivo. Hay que exportarlo entero, en un solo archivo.";
 const ROTO: &str = "Su disco está cortado o dañado.";
 /// Cada lista y cuántas cosas admite, en el orden en que se traen.
 pub(super) const LISTAS: [(&str, &str, usize); 6] = [
@@ -125,8 +126,8 @@ pub(super) fn leer(carpeta: &Path) -> Result<Manifiesto, String> {
     if hondo(&d) {
         return Err("«mudanza.json» tiene demasiados niveles.".into());
     }
-    let mut x: Value =
-        serde_json::from_slice(&d).map_err(|_| "«mudanza.json» no se entiende: está mal escrito.")?;
+    let mut x: Value = serde_json::from_slice(&d)
+        .map_err(|_| "«mudanza.json» no se entiende: está mal escrito.")?;
     if x["version"] != 1 {
         return Err("Esta versión de Pupitre solo entiende la versión 1 de «mudanza.json».".into());
     }

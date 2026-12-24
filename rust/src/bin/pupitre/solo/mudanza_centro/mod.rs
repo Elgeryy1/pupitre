@@ -35,7 +35,8 @@ fn vivos() -> MutexGuard<'static, HashMap<PathBuf, Arc<Vivo>>> {
 }
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
-    let admin = |f: fn(&mut Contexto<'_>) -> Result<Cambio, Error>| Some(Ruta::nueva(Rol::Admin, f));
+    let admin =
+        |f: fn(&mut Contexto<'_>) -> Result<Cambio, Error>| Some(Ruta::nueva(Rol::Admin, f));
     match (m, camino) {
         (&Method::GET | &Method::HEAD, ["mudanza-centro"]) => admin(|c| resolver(ver(c))),
         (&Method::GET | &Method::HEAD, ["mudanza-centro", "informe"]) => {
@@ -84,7 +85,11 @@ fn obra(bd: &Connection) -> Result<Option<Obrando>, Error> {
 
 /// La carpeta de datos, que es donde cuelgan las portadas.
 fn su_datos(c: &Contexto<'_>) -> PathBuf {
-    c.equipos.portadas.parent().map(PathBuf::from).unwrap_or_default()
+    c.equipos
+        .portadas
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_default()
 }
 fn su_carpeta(c: &Contexto<'_>) -> PathBuf {
     formato::carpeta(&su_datos(c))
@@ -209,9 +214,7 @@ fn ensayo(c: &mut Contexto<'_>) -> Res<Cambio> {
     let elegibles = |tipo: &str| {
         m.cosas
             .iter()
-            .filter(|x| {
-                x.tipo == tipo && !x.de.is_empty() && !x.repetida && x.x["rol"] != "alumno"
-            })
+            .filter(|x| x.tipo == tipo && !x.de.is_empty() && !x.repetida && x.x["rol"] != "alumno")
             .map(|x| {
                 let n = x.x["nombre"].as_str().unwrap_or_default();
                 json!({"de":x.de,"nombre":n.chars().take(80).collect::<String>()})
@@ -384,10 +387,7 @@ fn anotar_linea(c: &Contexto<'_>, l: &pasos::Linea, hecho: usize) -> Result<(), 
         [l.json().to_string()],
     )?;
     if matches!(l.que, "nuevo" | "emparejado") {
-        anotar(
-            c,
-            &format!("Mudanza: {} «{}», {}", l.tipo, l.nombre, l.que),
-        )?;
+        anotar(c, &format!("Mudanza: {} «{}», {}", l.tipo, l.nombre, l.que))?;
     }
     contar(c.bd, hecho, &l.nombre)
 }
@@ -417,7 +417,10 @@ impl Read for Lectura<'_> {
             return Err(io::Error::other("Parada."));
         }
         // Nunca más de lo comprobado, aunque el archivo crezca mientras.
-        let n = b.len().min(1 << 20).min(usize::try_from(self.total - self.leido).unwrap_or(0));
+        let n = b
+            .len()
+            .min(1 << 20)
+            .min(usize::try_from(self.total - self.leido).unwrap_or(0));
         let n = self.f.read(&mut b[..n])?;
         self.suma.update(&b[..n]);
         let falta = formato::CABEZA.saturating_sub(self.cabeza.len()).min(n);
@@ -468,15 +471,15 @@ fn copiar(
     let fallo = "No se ha podido copiar su disco.";
     let capacidad = i64::try_from(d.virtual_).map_err(|_| fallo)?;
     let mut nueva = copias::Obra::nueva(p);
-    nueva
-        .meter(&volumen, capacidad, &mut datos)
-        .map_err(|e| {
-            eprintln!("Disco de una mudanza sin copiar: {e}");
-            fallo
-        })?;
+    nueva.meter(&volumen, capacidad, &mut datos).map_err(|e| {
+        eprintln!("Disco de una mudanza sin copiar: {e}");
+        fallo
+    })?;
     let suma = base16ct::lower::encode_string(&datos.suma.finalize());
     if datos.leido != d.bytes || suma != d.sha256 {
-        return Err("Su disco no coincide con el SHA-256: está estropeado o lo han cambiado.".into());
+        return Err(
+            "Su disco no coincide con el SHA-256: está estropeado o lo han cambiado.".into(),
+        );
     }
     // Lo que se ha copiado, no lo que había al mirarlo.
     formato::qcow2(&datos.cabeza)?;
@@ -592,7 +595,13 @@ fn informe(c: &mut Contexto<'_>) -> Res<Cambio> {
         .iter()
         .map(|l| {
             let mut motivo = vec![l["motivo"].as_str().unwrap_or_default()];
-            motivo.extend(l["avisos"].as_array().into_iter().flatten().filter_map(Value::as_str));
+            motivo.extend(
+                l["avisos"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str),
+            );
             motivo.retain(|x| !x.is_empty());
             let campo = |k: &str| l[k].as_str().map(str::to_owned);
             vec![
@@ -604,7 +613,11 @@ fn informe(c: &mut Contexto<'_>) -> Res<Cambio> {
         })
         .collect::<Vec<_>>();
     Ok(Cambio {
-        respuesta: adjunto_csv("mudanza", &["tipo", "nombre", "resultado", "motivo"], &datos)?,
+        respuesta: adjunto_csv(
+            "mudanza",
+            &["tipo", "nombre", "resultado", "motivo"],
+            &datos,
+        )?,
         registro: Some("Descarga el informe de una mudanza".into()),
     })
 }
@@ -612,32 +625,89 @@ fn informe(c: &mut Contexto<'_>) -> Res<Cambio> {
 /// Lo que impide quitar algo traído, o nada si nadie lo ha usado.
 fn en_uso(bd: &Connection, tipo: &str, id: &str) -> Result<Option<&'static str>, Error> {
     let usos: &[(&str, &str)] = match tipo {
-        "despliegue" => &[("SELECT 1 FROM escritorios WHERE despliegue=?", "ya se ha repartido")],
-        "red" => &[("SELECT 1 FROM tarjetas WHERE CAST(red AS TEXT)=?", "hay escritorios conectados")],
+        "despliegue" => &[(
+            "SELECT 1 FROM escritorios WHERE despliegue=?",
+            "ya se ha repartido",
+        )],
+        "red" => &[(
+            "SELECT 1 FROM tarjetas WHERE CAST(red AS TEXT)=?",
+            "hay escritorios conectados",
+        )],
         "plantilla" => &[
-            ("SELECT 1 FROM escritorios WHERE plantilla=?", "hay escritorios creados con ella"),
-            ("SELECT 1 FROM despliegue_piezas WHERE plantilla=?", "está en un despliegue"),
-            ("SELECT 1 FROM practicas WHERE plantilla=?", "está en una práctica"),
-            ("SELECT 1 FROM plantillas WHERE id=? AND version>1", "se ha modificado después"),
+            (
+                "SELECT 1 FROM escritorios WHERE plantilla=?",
+                "hay escritorios creados con ella",
+            ),
+            (
+                "SELECT 1 FROM despliegue_piezas WHERE plantilla=?",
+                "está en un despliegue",
+            ),
+            (
+                "SELECT 1 FROM practicas WHERE plantilla=?",
+                "está en una práctica",
+            ),
+            (
+                "SELECT 1 FROM plantillas WHERE id=? AND version>1",
+                "se ha modificado después",
+            ),
         ],
         "persona" => &[
-            ("SELECT 1 FROM accesos WHERE CAST(persona AS TEXT)=?", "ya ha entrado"),
-            ("SELECT 1 FROM sesiones WHERE CAST(persona AS TEXT)=?", "tiene la sesión abierta"),
-            ("SELECT 1 FROM escritorios WHERE CAST(dueno AS TEXT)=?", "tiene escritorios"),
-            ("SELECT 1 FROM plantillas WHERE CAST(dueno AS TEXT)=?", "tiene plantillas"),
-            ("SELECT 1 FROM despliegues WHERE CAST(dueno AS TEXT)=?", "tiene despliegues"),
-            ("SELECT 1 FROM redes WHERE clase='grupo' AND CAST(dueno AS TEXT)=?", "tiene redes"),
-            ("SELECT 1 FROM medios WHERE CAST(dueno AS TEXT)=?", "ha subido medios"),
+            (
+                "SELECT 1 FROM accesos WHERE CAST(persona AS TEXT)=?",
+                "ya ha entrado",
+            ),
+            (
+                "SELECT 1 FROM sesiones WHERE CAST(persona AS TEXT)=?",
+                "tiene la sesión abierta",
+            ),
+            (
+                "SELECT 1 FROM escritorios WHERE CAST(dueno AS TEXT)=?",
+                "tiene escritorios",
+            ),
+            (
+                "SELECT 1 FROM plantillas WHERE CAST(dueno AS TEXT)=?",
+                "tiene plantillas",
+            ),
+            (
+                "SELECT 1 FROM despliegues WHERE CAST(dueno AS TEXT)=?",
+                "tiene despliegues",
+            ),
+            (
+                "SELECT 1 FROM redes WHERE clase='grupo' AND CAST(dueno AS TEXT)=?",
+                "tiene redes",
+            ),
+            (
+                "SELECT 1 FROM medios WHERE CAST(dueno AS TEXT)=?",
+                "ha subido medios",
+            ),
         ],
         "grupo" => &[
-            ("SELECT 1 FROM personas p WHERE p.categoria||'/'||p.grupo=?1 AND NOT EXISTS(SELECT 1 FROM bajas b WHERE b.tipo='persona' AND b.clave=CAST(p.id AS TEXT))", "tiene gente"),
-            ("SELECT 1 FROM secundarios s JOIN personas p ON p.id=s.persona WHERE p.categoria||'/'||s.grupo=?", "tiene gente"),
-            ("SELECT 1 FROM redes WHERE categoria||'/'||grupo=?", "tiene redes"),
-            ("SELECT 1 FROM despliegue_para WHERE con='grupo' AND valor=?", "tiene despliegues"),
+            (
+                "SELECT 1 FROM personas p WHERE p.categoria||'/'||p.grupo=?1 AND NOT EXISTS(SELECT 1 FROM bajas b WHERE b.tipo='persona' AND b.clave=CAST(p.id AS TEXT))",
+                "tiene gente",
+            ),
+            (
+                "SELECT 1 FROM secundarios s JOIN personas p ON p.id=s.persona WHERE p.categoria||'/'||s.grupo=?",
+                "tiene gente",
+            ),
+            (
+                "SELECT 1 FROM redes WHERE categoria||'/'||grupo=?",
+                "tiene redes",
+            ),
+            (
+                "SELECT 1 FROM despliegue_para WHERE con='grupo' AND valor=?",
+                "tiene despliegues",
+            ),
         ],
         "categoria" => &[
-            ("SELECT 1 FROM personas WHERE categoria=?", "todavía tiene cuentas"),
-            ("SELECT 1 FROM grupos WHERE categoria=?", "todavía tiene grupos"),
+            (
+                "SELECT 1 FROM personas WHERE categoria=?",
+                "todavía tiene cuentas",
+            ),
+            (
+                "SELECT 1 FROM grupos WHERE categoria=?",
+                "todavía tiene grupos",
+            ),
         ],
         _ => &[],
     };
