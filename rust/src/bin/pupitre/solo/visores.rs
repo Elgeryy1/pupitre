@@ -424,7 +424,8 @@ pub(super) fn sin_cuenta(bd: &Connection, ahora: f64, que: &str) -> Result<(), E
     Ok(())
 }
 
-fn libre_ver(c: &mut Contexto<'_>, id: &str, e: Ficha) -> Res<Cambio> {
+/// `capturada`: las redes de este escritorio que se están capturando. Quien lo mira sin cuenta también lo sabe.
+fn libre_ver(c: &mut Contexto<'_>, id: &str, e: Ficha, capturada: Vec<String>) -> Res<Cambio> {
     let aviso: String =
         c.bd.query_row("SELECT aviso FROM escritorios WHERE id=?", [id], |f| {
             f.get(0)
@@ -437,6 +438,9 @@ fn libre_ver(c: &mut Contexto<'_>, id: &str, e: Ficha) -> Res<Cambio> {
         "sonido":sonido,"parada":parada,"visores":abre.collect::<Vec<_>>()});
     if let Some(motivo) = paradas::leer(c.bd, None, id)? {
         res["motivo_parada"] = motivo;
+    }
+    if !capturada.is_empty() {
+        res["capturada"] = json!(capturada);
     }
     Ok(Cambio::json(StatusCode::OK, res, None))
 }
@@ -473,18 +477,18 @@ impl PortalSolo {
         let Some(datos) = datos else {
             return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
         };
-        let hacer = match orden {
-            "enlace/ver" => libre_ver,
-            "enlace/encender" => libre_encender,
-            _ => libre_reiniciar,
-        };
         let mut estado = self.estado()?;
+        let mut capturadas = estado.conmutador.capturas.escritorios(&estado.bd.0)?;
         let r = con_enlace(
             self,
             &mut estado,
             (&datos["ficha"], "enlace"),
             |c, id, e| {
-                let r = hacer(c, id, e)?;
+                let r = match orden {
+                    "enlace/ver" => libre_ver(c, id, e, capturadas.remove(id).unwrap_or_default()),
+                    "enlace/encender" => libre_encender(c, id, e),
+                    _ => libre_reiniciar(c, id, e),
+                }?;
                 if !r.respuesta.status().is_success() {
                     return Err(Fallo::Hecho(r));
                 }

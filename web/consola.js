@@ -1,5 +1,6 @@
 import RFB from "./novnc/core/rfb.js";
 import "./partes/recursos-consola.js";
+import "./partes/captura-consola.js";
 import "./partes/equipos-consola.js";
 import "./partes/practicas-consola.js";
 import "./partes/red-viva-consola.js";

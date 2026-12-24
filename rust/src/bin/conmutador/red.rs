@@ -1,10 +1,11 @@
+use super::captura::{A_LA_VEZ, Grabacion, Pedida};
 use super::paquetes::{arp, dhcp, suplanta};
 use super::paso::{self, Destino, ESPERA, Estado, LATIDO, SESIONES, Sesion, TOTAL};
 use super::trafico::{REDES, Recuento, Resumen, SERVICIO, TODOS};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::Ipv4Addr;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 type Mac = [u8; 6];
 const TRAMAS: f64 = 40000.;
@@ -22,6 +23,12 @@ pub struct Orden {
     pub mirar: Option<Vec<u64>>,
     /// Lo de quien está viendo una red paso a paso.
     pub paso: Option<paso::Orden>,
+    /// Las capturas que deben estar en marcha. Las que no vengan se cierran.
+    #[serde(default)]
+    capturas: Vec<Pedida>,
+    /// Se quiere saber cómo van.
+    #[serde(default)]
+    pub grabado: bool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -138,6 +145,8 @@ pub struct Conmutador {
     pub(super) mirado: HashMap<u64, Recuento>,
     /// Las redes paso a paso. Vacío casi siempre.
     pub(super) pasos: HashMap<u64, Sesion>,
+    /// Por red. Vacío mientras nadie captura.
+    pub(super) capturas: HashMap<u64, Grabacion>,
 }
 
 fn apuntar(
@@ -158,8 +167,17 @@ fn apuntar(
     }
 }
 
+/// Solo lo que llega a alguien: se llama donde la trama se entrega.
+fn grabar(capturas: &mut HashMap<u64, Grabacion>, red: u64, de: Option<u16>, trama: &[u8]) {
+    if !capturas.is_empty()
+        && let Some(g) = capturas.get_mut(&red)
+    {
+        g.apuntar(de, trama, SystemTime::now());
+    }
+}
+
 impl Conmutador {
-    pub fn poner(&mut self, orden: &Orden, ahora: Instant) -> Result<(), &'static str> {
+    pub fn poner(&mut self, orden: &mut Orden, ahora: Instant) -> Result<(), &'static str> {
         let mut nuevo = Self::default();
         for r in orden.redes.as_ref().ok_or("Faltan las redes.")? {
             if r.prefijo > 32 {
@@ -220,6 +238,20 @@ impl Conmutador {
                 (de, _) => sigue(de, r.mac),
             });
         }
+        for p in std::mem::take(&mut orden.capturas)
+            .into_iter()
+            .take(A_LA_VEZ)
+        {
+            let red = p.red;
+            let g = match self.capturas.remove(&red) {
+                Some(mut g) if g.id == p.id => {
+                    g.nombres = p.nombres;
+                    g
+                }
+                _ => Grabacion::nueva(p),
+            };
+            nuevo.capturas.insert(red, g);
+        }
         *self = nuevo;
         Ok(())
     }
@@ -247,6 +279,14 @@ impl Conmutador {
             }
         }
         res
+    }
+
+    /// De cada captura: tramas, perdidas, octetos y por qué ha parado.
+    pub fn grabado(&self) -> HashMap<&str, (u64, u64, u64, &str)> {
+        self.capturas
+            .values()
+            .map(|g| (g.id.as_str(), (g.tramas, g.perdidas, g.octetos, g.fin())))
+            .collect()
     }
 
     fn olvidar(&mut self, red: u64, mac: Mac) {
@@ -397,6 +437,9 @@ impl Conmutador {
                 _ => TODOS,
             };
             apuntar(&mut self.mirado, red, de, para, trama, ahora);
+        }
+        if a != Destino::Nadie {
+            grabar(&mut self.capturas, red, origen, trama);
         }
         match a {
             Destino::Puerto(p) => enviar(trama, p),

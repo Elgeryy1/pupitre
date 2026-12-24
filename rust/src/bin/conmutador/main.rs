@@ -1,3 +1,4 @@
+mod captura;
 mod explica;
 mod paquetes;
 mod paso;
@@ -58,16 +59,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let copia = Arc::clone(&estado);
     std::thread::spawn(move || vigilar(|| servir(socket, copia)));
     for linea in io::stdin().lock().lines() {
-        let orden: Orden = serde_json::from_str(&linea?)?;
+        let mut orden: Orden = serde_json::from_str(&linea?)?;
         let mut c = estado.lock().map_err(|_| "Se ha parado el conmutador.")?;
         if orden.redes.is_some() {
-            c.poner(&orden, Instant::now())?;
+            c.poner(&mut orden, Instant::now())?;
         }
         let cuenta = (orden.cuenta == 1 || orden.cuenta == true).then(|| c.cuenta());
         let trafico = orden.mirar.map(|redes| c.trafico(&redes, Instant::now()));
         let paso = orden
             .paso
             .map(|p| (p.red, c.paso(&p, Instant::now(), mandar(&envios))));
+        let grabado = orden.grabado.then(|| json!({"grabado":c.grabado()}));
         drop(c);
         if let Some((red, paso)) = paso {
             writeln!(salida, "{}", json!({"paso":{red.to_string():paso}}))?;
@@ -77,6 +79,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if let Some(trafico) = trafico {
             writeln!(salida, "{}", json!({"trafico":trafico}))?;
+        }
+        if let Some(grabado) = grabado {
+            writeln!(salida, "{grabado}")?;
         }
         salida.flush()?;
     }

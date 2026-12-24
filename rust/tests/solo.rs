@@ -865,3 +865,8 @@ fn red_viva() -> std::io::Result<()> {
 fn paso_a_paso() -> std::io::Result<()> {
     probar("tests/paso_a_paso_solo.py")
 }
+
+#[test]
+fn capturas_de_red() -> std::io::Result<()> {
+    probar("tests/captura_solo.py")
+}

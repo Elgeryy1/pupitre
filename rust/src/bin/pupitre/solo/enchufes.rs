@@ -105,6 +105,8 @@ fn soltar_paradas(bd: &Connection, m: &dyn Motor) -> Result<(), Error> {
 struct Configuracion {
     redes: Vec<Red>,
     tarjetas: Vec<Tarjeta>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    capturas: Vec<captura::Pedida>,
 }
 #[derive(Serialize)]
 struct Red {
@@ -145,10 +147,11 @@ fn dadas(bd: &Connection, red: i64, n: Rango) -> Result<Vec<String>, Error> {
     Ok(l)
 }
 
-fn configuracion(bd: &Connection) -> Result<String, Error> {
+fn configuracion(bd: &Connection, capturas: &captura::Capturas) -> Result<String, Error> {
     let mut c = Configuracion {
         redes: vec![],
         tarjetas: vec![],
+        capturas: capturas.pedidas(bd)?,
     };
     let mut vistas = BTreeSet::new();
     // En un examen manda el examen: un cable cortado desde el mapa espera a que acabe.
@@ -200,7 +203,12 @@ struct Proceso {
     visto: Option<u64>,
 }
 impl Proceso {
-    fn iniciar(puerto: u16, cuenta: Cuenta, viva: red_viva::Memoria) -> Result<Self, Error> {
+    fn iniciar(
+        puerto: u16,
+        cuenta: Cuenta,
+        viva: red_viva::Memoria,
+        capturas: captura::Contado,
+    ) -> Result<Self, Error> {
         let mut hijo = Command::new(std::env::current_exe()?.with_file_name("conmutador"))
             .arg(puerto.to_string())
             .stdin(Stdio::piped())
@@ -218,7 +226,8 @@ impl Proceso {
         let (avisa, puerto) = channel();
         let (entrada, salida) = (entrada.ok_or("Sin entrada.")?, salida.ok_or("Sin salida.")?);
         thread::Builder::new().spawn(move || escribir(entrada, &cola))?;
-        thread::Builder::new().spawn(move || leer(salida, &avisa, &cuenta, &viva))?;
+        thread::Builder::new()
+            .spawn(move || leer(salida, &avisa, &cuenta, &viva, &capturas))?;
         p.puerto = puerto
             .recv_timeout(PLAZO)
             .map_err(|_| "No ha dicho su puerto.")?;
@@ -262,7 +271,13 @@ fn escribir(mut entrada: ChildStdin, cola: &Receiver<String>) {
         }
     }
 }
-fn leer(salida: ChildStdout, puerto: &Sender<u16>, cuenta: &Cuenta, viva: &red_viva::Memoria) {
+fn leer(
+    salida: ChildStdout,
+    puerto: &Sender<u16>,
+    cuenta: &Cuenta,
+    viva: &red_viva::Memoria,
+    capturas: &captura::Contado,
+) {
     for linea in BufReader::new(salida).lines() {
         let Ok(linea) = linea else { return };
         let d = serde_json::from_str::<Value>(&linea).unwrap_or_default();
@@ -279,6 +294,10 @@ fn leer(salida: ChildStdout, puerto: &Sender<u16>, cuenta: &Cuenta, viva: &red_v
             viva.contado(x);
         } else if let Some(x) = d["paso"].as_object() {
             viva.con_pasos(|p| p.contado(x));
+        } else if let Ok(l) = serde_json::from_value(d["grabado"].clone()) {
+            if let Ok(mut c) = capturas.lock() {
+                *c = l;
+            }
         } else {
             eprintln!("conmutador: {linea}");
         }
@@ -292,6 +311,7 @@ pub(super) struct Conmutador {
     viva: red_viva::Memoria,
     /// Ya se ha dicho que no arranca.
     avisado: bool,
+    pub capturas: captura::Capturas,
 }
 impl Conmutador {
     /// Con la función `octetos(puerto)`, lo que ha pasado por cada tarjeta según la última cuenta.
@@ -330,15 +350,34 @@ impl Conmutador {
             let _ = cola.try_send(json!({ "mirar": redes }).to_string());
         }
     }
+    pub(super) fn en_marcha(&self) -> bool {
+        self.proceso.is_some()
+    }
+    /// Que diga cómo van las capturas.
+    pub(super) fn contar_capturas(&self) {
+        if !self.capturas.alguna() {
+            return;
+        }
+        if let Some(cola) = self.proceso.as_ref().and_then(|p| p.ordenes.as_ref()) {
+            let _ = cola.try_send(r#"{"grabado":true}"#.into());
+        }
+    }
+    pub(super) fn avisar_capturas(&self, bd: &Connection, datos: &mut Value) -> Result<(), Error> {
+        Ok(self.capturas.avisar(bd, datos)?)
+    }
     fn sincronizar(&mut self, bd: &Connection) -> Result<(), Error> {
         let Some(p) = &mut self.proceso else {
             return Ok(());
         };
-        let cambios = Some(bd.total_changes());
-        if p.visto == cambios {
+        let mut cambios = Some(bd.total_changes());
+        if p.visto == cambios && !self.capturas.tocada {
             return Ok(());
         }
-        let linea = configuracion(bd)?;
+        // Antes de mandar una tarjeta nueva, fuera las capturas que ya no pueden verla. Va todo en la misma orden.
+        self.capturas.revisar(bd, segundos()?);
+        self.capturas.tocada = false;
+        let linea = configuracion(bd, &self.capturas)?;
+        cambios = Some(bd.total_changes());
         p.visto = cambios;
         if linea != p.enviado {
             p.enviado.clone_from(&linea);
@@ -357,6 +396,7 @@ impl Conmutador {
             Some(Err(e)) => eprintln!("No se sabe cómo está el conmutador ({e})."),
         }
         self.proceso = None;
+        self.capturas.cortar_todas(segundos().unwrap_or_default());
         false
     }
 }
@@ -416,7 +456,7 @@ fn recordar(bd: &Connection, puerto: u16) -> Result<(), Error> {
 impl PortalSolo {
     /// Lo inicia si no está. Espera al proceso sin retener el estado: el portal sigue atendiendo.
     fn unir_tarjetas(&self) -> Result<(), Error> {
-        let (antes, quiere, (cuenta, viva)) = {
+        let (antes, quiere, (cuenta, viva, contado)) = {
             let mut e = self.estado()?;
             let Estado {
                 bd,
@@ -425,6 +465,8 @@ impl PortalSolo {
                 ..
             } = &mut *e;
             if conmutador.vivo() {
+                conmutador.capturas.repasar(&bd.0, segundos()?);
+                conmutador.contar_capturas();
                 return bd.a_la_vez(|bd| soltar_paradas(bd, motor));
             }
             let antes = guardado(&bd.0)?;
@@ -432,10 +474,11 @@ impl PortalSolo {
                 Some(p) => p,
                 None => libres(&bd.0)?.next().unwrap_or(0),
             };
+            let contado = conmutador.capturas.contado.clone();
             (
                 antes,
                 quiere,
-                (conmutador.cuenta.clone(), conmutador.viva.clone()),
+                (conmutador.cuenta.clone(), conmutador.viva.clone(), contado),
             )
         };
         // Tras un reinicio, el de antes puede estar aún cerrándose. Con otro puerto habría que parar los escritorios.
@@ -446,7 +489,7 @@ impl PortalSolo {
             thread::sleep(Duration::from_millis(100));
         }
         viva.con_pasos(paso_a_paso::Pasos::olvidar);
-        let p = Proceso::iniciar(quiere, cuenta, viva)?;
+        let p = Proceso::iniciar(quiere, cuenta, viva, contado)?;
         let mut e = self.estado()?;
         let Estado {
             bd,
