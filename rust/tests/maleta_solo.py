@@ -106,7 +106,9 @@ def investigar(caso, raiz):
         assert falso != bueno
         momento = datetime.datetime.fromtimestamp((raiz / "var/www/html/index.html").stat().st_mtime).strftime("%Y-%m-%dT%H:%M:%S")
         web = leer(raiz, "var/log/web/access.log").splitlines()
-        ip = next(l for l in web if momento in l and "guardar?pagina=index" in l).split()[0]
+        ip = next((l for l in web if momento in l and "guardar?pagina=index" in l), None)
+        assert ip, (momento, [l for l in web if "guardar?pagina=index" in l], (raiz / "var/www/html/index.html").stat())
+        ip = ip.split()[0]
         panel = leer(raiz, "var/log/web/panel.log")
         sesion = re.search(rf"{momento} panel: sesion (\S+) guardada pagina=index", panel)[1]
         usuario = re.search(rf"sesion {sesion} abierta usuario=(\S+)", panel)[1]
