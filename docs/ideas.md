@@ -142,7 +142,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Montar una práctica entera a partir de una frase
 - ⬜ Que la IA la resuelva antes, vacía, bien hecha y con errores, para ver si los criterios valen
 - ⬜ Máquina correctora que comprueba desde fuera, más difícil de engañar
-- ⬜ Datos distintos para cada persona, para que no se pueda copiar
+- ⬜ Datos distintos para cada persona, para que no se pueda copiar (hecho en la rama `g/datos-distintos`, sin unir)
 - ⬜ «Atascados en este paso»: a quién acercarse. Está en `g/atascados`, sin unir ni probar en clase
 - ⬜ Tutor que da pistas, no la solución
 - ⬜ Tres preguntas sobre su propia configuración, para defenderla en persona

@@ -188,6 +188,7 @@
   {"metodo": "PUT", "ruta": "/api/plantillas/{id}/portada", "rol": "docente", "que": "Cambia la imagen de una plantilla: el archivo, hasta 5 MB", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/practicas", "rol": "docente", "que": "Tus prácticas y lo que tienes repartido", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/practicas", "rol": "docente", "que": "Crea una práctica: titulo, enunciado, plantilla y criterios [{texto, puntos, oculto, pista, tiempo, comprobacion: {tipo, …}}]", "permiso": "todo"},
+  {"metodo": "GET", "ruta": "/api/practicas/huecos", "rol": "docente", "que": "Los tipos de hueco para que cada persona tenga datos distintos, y las listas de palabras", "permiso": "todo", "solo_rust": true},
   {"metodo": "POST", "ruta": "/api/practicas/importar", "rol": "docente", "que": "Crea una práctica a partir de un archivo exportado", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/practicas/tipos", "rol": "docente", "que": "Qué se puede comprobar y qué campos lleva cada comprobación", "permiso": "todo"},
   {"metodo": "DELETE", "ruta": "/api/practicas/{id}", "rol": "docente", "que": "Elimina una práctica. Lo que ya está repartido se queda", "permiso": "todo"},

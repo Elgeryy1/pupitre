@@ -49,3 +49,10 @@ CREATE TABLE IF NOT EXISTS laboratorio(
   practica TEXT PRIMARY KEY REFERENCES practicas(id) ON DELETE CASCADE, ficha TEXT NOT NULL,
   escritorio TEXT NOT NULL, copia TEXT NOT NULL DEFAULT '', clave TEXT NOT NULL DEFAULT '',
   validacion TEXT, aprobado REAL, tocado REAL, creado REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS practica_huecos(
+  practica TEXT PRIMARY KEY REFERENCES practicas(id) ON DELETE CASCADE, huecos TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS practica_reparto_huecos(
+  reparto TEXT PRIMARY KEY REFERENCES practica_repartos(id) ON DELETE CASCADE, huecos TEXT NOT NULL, semilla TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS practica_valores(
+  reparto TEXT NOT NULL REFERENCES practica_repartos(id) ON DELETE CASCADE, persona INTEGER NOT NULL, valores TEXT NOT NULL,
+  PRIMARY KEY(reparto,persona));

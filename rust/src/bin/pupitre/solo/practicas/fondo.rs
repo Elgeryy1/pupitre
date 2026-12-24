@@ -88,8 +88,9 @@ impl Maquina {
 
 #[derive(Clone)]
 enum Que {
-    /// Lo que lleva la respuesta mientras se prueba.
-    Prueba(Value),
+    /// Lo que lleva la respuesta mientras se prueba, y las huellas de los criterios tal como están escritos: con huecos, lo que
+    /// se ejecuta lleva los datos de ejemplo.
+    Prueba(Value, Vec<String>),
     Propia,
     /// Si lo hemos encendido nosotros.
     Corregir(bool),
@@ -121,7 +122,7 @@ impl Memoria {
     pub(super) fn probar(
         &mut self,
         clave: Clave,
-        base: Value,
+        (base, huellas): (Value, Vec<String>),
         maquina: Maquina,
         criterios: Vec<Value>,
     ) -> bool {
@@ -133,7 +134,7 @@ impl Memoria {
         va["estado"] = json!("probando");
         self.pruebas.insert(clave.clone(), Arc::new(va));
         self.pendientes.push(Arc::new(Trabajo {
-            que: Que::Prueba(base),
+            que: Que::Prueba(base, huellas),
             clave,
             maquina,
             criterios,
@@ -307,13 +308,21 @@ fn pasada(c: &mut Contexto<'_>) -> Result<(), Error> {
                 if c.aula.practicas.curso.len() < A_LA_VEZ {
                     poner(bd, &clave, "corrigiendo", "")?;
                     let m = &mut c.aula.practicas;
-                    m.curso.insert(clave.clone());
-                    m.pendientes.push(Arc::new(Trabajo {
-                        que: Que::Corregir(nuestro),
-                        clave: clave.clone(),
-                        maquina: e.clone(),
-                        criterios: varios(&f["criterios"])?,
-                    }));
+                    match huecos::para(bd, &clave.0, clave.1, varios(&f["criterios"])?) {
+                        Ok(criterios) => {
+                            m.curso.insert(clave.clone());
+                            m.pendientes.push(Arc::new(Trabajo {
+                                que: Que::Corregir(nuestro),
+                                clave: clave.clone(),
+                                maquina: e.clone(),
+                                criterios,
+                            }));
+                        }
+                        Err(Fallo::Interno(x)) => return Err(x),
+                        Err(_) => {
+                            acaba = Some(("error", "Sus datos no valen para algún criterio."))
+                        }
+                    }
                 } else if como != "espera" {
                     poner(bd, &clave, "espera", "")?;
                 }
@@ -388,7 +397,7 @@ fn terminar(
         l.collect::<HashMap<_, _>>()
     };
     match &x.que {
-        Que::Prueba(base) => {
+        Que::Prueba(base, huellas) => {
             let mut res = base.clone();
             match hecho {
                 Err(m) => junta(&mut res, json!({"estado":"error","aviso":m})),
@@ -396,8 +405,8 @@ fn terminar(
                     let sql = "SELECT pasadas FROM practicas WHERE id=?";
                     if let Some(y) = uno(bd, sql, [&k.0])? {
                         let mut suyos = json!({});
-                        for y in &x.criterios {
-                            suyos[t(y, "id")] = json!([huella(y), por(&l, y)]);
+                        for (y, h) in x.criterios.iter().zip(huellas) {
+                            suyos[t(y, "id")] = json!([h, por(&l, y)]);
                         }
                         let mut todas = leido(&y["pasadas"])?;
                         todas[t(base, "pasada")] =
@@ -590,7 +599,7 @@ impl PortalSolo {
 
     fn guardar_practica(&self, x: &Trabajo, r: Result<Hecho, Error>) -> Result<(), Error> {
         let mal = match x.que {
-            Que::Prueba(_) => "No se ha podido probar.",
+            Que::Prueba(..) => "No se ha podido probar.",
             Que::Propia => "No se ha podido comprobar. Inténtalo de nuevo.",
             Que::Corregir(_) => "No se ha podido corregir. Inténtalo de nuevo.",
             Que::Laboratorio(_) => "No se ha podido validar. Inténtalo de nuevo.",
@@ -605,7 +614,7 @@ impl PortalSolo {
         match x.que {
             Que::Corregir(_) => m.curso.remove(&x.clave),
             Que::Propia => m.propias.remove(&x.clave),
-            Que::Prueba(_) => false,
+            Que::Prueba(..) => false,
             Que::Laboratorio(_) => m.validando.remove(&x.clave.0).is_some(),
         };
         let r = r.as_ref().cloned().map_err(|m| m.as_str());

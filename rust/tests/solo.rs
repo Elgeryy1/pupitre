@@ -580,6 +580,11 @@ fn practicas() -> std::io::Result<()> {
 }
 
 #[test]
+fn datos_distintos_por_persona() -> std::io::Result<()> {
+    probar("tests/datos_distintos.py")
+}
+
+#[test]
 fn claves_de_api_caducadas() -> std::io::Result<()> {
     partes("tests/api_claves.py", &["limpieza"])
 }

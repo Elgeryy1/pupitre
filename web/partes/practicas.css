@@ -16,6 +16,10 @@ dialog .bloques{list-style:none;margin:1rem 0;padding:0;display:grid;gap:.6rem}d
 .borrador h3{margin:1.2rem 0 .4rem}.borrador summary{cursor:pointer}
 .rejilla.practicas+.vacio{margin-top:1.4rem}
 .guia-pp li{margin:.5rem 0}
+/* Huecos */
+.huecos-pp summary{cursor:pointer;font-weight:600}.hueco-pp{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr));gap:0 .8rem;align-items:end;border-top:1px solid var(--linea);padding:.5rem 0}.hueco-pp>button{justify-self:start;margin-top:.5rem}
+.barra-pp{display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;margin:.4rem 0}.barra-pp[hidden]{display:none}.barra-pp button{min-height:34px;padding:.1rem .6rem;font-family:ui-monospace,Consolas,monospace;font-size:.85rem;overflow-wrap:anywhere}
+.datos-pp{overflow-wrap:anywhere}
 /* Tabla de la clase */
 .tabla.clase-pp{overflow-x:auto}.clase-pp th.c,.clase-pp td.c{text-align:center;padding-inline:.35rem}.clase-pp td.c .senal-pp{vertical-align:middle}.clase-pp .persona{position:sticky;left:0;background:var(--papel);z-index:1;min-width:9rem}.clase-pp td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 /* Carrera en directo: se lee desde el fondo de la clase. Lo que hay encima de las vistas puede llevar nombres. */

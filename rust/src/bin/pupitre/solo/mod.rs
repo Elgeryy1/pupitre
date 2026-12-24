@@ -745,6 +745,9 @@ impl PortalSolo {
                 "nube_maquinas",
                 "nube_ritmo",
                 "laboratorio",
+                "practica_huecos",
+                "practica_reparto_huecos",
+                "practica_valores",
             ],
             true,
         )?;
