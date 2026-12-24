@@ -96,7 +96,10 @@ if ! virsh -q net-info vdi >/dev/null 2>&1; then
   echo "<network><name>vdi</name><forward mode='bridge'/><bridge name='vdi0'/></network>" >/tmp/vdi.xml
   virsh -q net-define /tmp/vdi.xml && virsh -q net-autostart vdi || exit 1
 fi
-virsh -q net-info vdi | grep -qE '^Active:\s+yes' || virsh -q net-start vdi || exit 1
+# libvirt puede estar iniciándola él solo en este momento: se mira cómo queda, no lo que conteste al iniciarla.
+activa() { virsh -q net-list --name | grep -qx vdi; }
+activa || virsh -q net-start vdi >/dev/null 2>&1 || sleep 1
+activa || { echo "No se ha podido iniciar la red de los escritorios."; exit 1; }
 # Los demás contenedores comparten la red de este: con la marca saben que hay que volver a entrar en ella.
 cat /proc/sys/kernel/random/uuid >/run/marca/arranque
 echo "Motor en marcha."
