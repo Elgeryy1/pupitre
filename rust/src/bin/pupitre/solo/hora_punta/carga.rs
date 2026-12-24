@@ -168,7 +168,8 @@ impl Destino {
     async fn por(&self, s: impl AsyncRead + AsyncWrite + Unpin) -> Como {
         let mut b = http1::Builder::new();
         b.max_buf_size(16 << 10);
-        let Ok((mut envia, conexion)) = b.handshake::<_, Empty<Bytes>>(TokioIo::new(s)).await else {
+        let Ok((mut envia, conexion)) = b.handshake::<_, Empty<Bytes>>(TokioIo::new(s)).await
+        else {
             return Como::Cerrada;
         };
         let Ok(peticion) = hyper::Request::get(&self.ruta)
@@ -316,15 +317,26 @@ impl Cuenta {
     /// Cuántas a la vez aguanta, si se sabe, y la frase. La causa solo se dice si los datos la sostienen.
     /// `entera`: ha llegado hasta el final sin que nada la recorte.
     pub fn resumen(&self, puerto: u16, servidor_cargado: bool) -> (Option<u32>, String) {
-        let total = self.bien + self.redirigidas + self.cliente + self.servidor + self.cerradas + self.tarde;
+        let total = self.bien
+            + self.redirigidas
+            + self.cliente
+            + self.servidor
+            + self.cerradas
+            + self.tarde;
         if total == 0 {
             return (None, "No ha dado tiempo a ninguna visita.".into());
         }
         if self.bien + self.redirigidas == 0 {
             let que = if self.cliente > 0 {
-                format!("La web ha contestado siempre con el código {}. Comprueba que la ruta que has puesto existe.", self.codigo)
+                format!(
+                    "La web ha contestado siempre con el código {}. Comprueba que la ruta que has puesto existe.",
+                    self.codigo
+                )
             } else if self.servidor > 0 {
-                format!("La web ha contestado siempre con un error suyo (código {}). Mira su registro dentro del escritorio.", self.codigo)
+                format!(
+                    "La web ha contestado siempre con un error suyo (código {}). Mira su registro dentro del escritorio.",
+                    self.codigo
+                )
             } else {
                 format!(
                     "La web no ha contestado ninguna visita. Mira dentro del escritorio: que el servicio esté en marcha, que escuche en el puerto {puerto} \
@@ -340,9 +352,8 @@ impl Cuenta {
             .filter(|(_, e)| !e.ms.is_empty())
             .collect::<Vec<_>>();
         // Un tropiezo suelto no cuenta: tiene que seguir mal en el escalón siguiente, si lo hay.
-        let primero = (0..medidos.len()).find(|&i| {
-            medidos[i].1.mal() && medidos.get(i + 1).is_none_or(|x| x.1.mal())
-        });
+        let primero = (0..medidos.len())
+            .find(|&i| medidos[i].1.mal() && medidos.get(i + 1).is_none_or(|x| x.1.mal()));
         let ultimo = medidos.last().map_or(0, |x| x.0);
         let mut frase;
         let aguanta;
@@ -356,15 +367,29 @@ impl Cuenta {
             };
             let resto = &medidos[i..];
             let suma = |f: fn(&Escalon) -> usize| resto.iter().map(|x| f(x.1)).sum::<usize>();
-            let (fallos, lentas, visitas) = (suma(|e| e.fallos), suma(|e| e.lentas), suma(|e| e.ms.len()));
+            let (fallos, lentas, visitas) =
+                (suma(|e| e.fallos), suma(|e| e.lentas), suma(|e| e.ms.len()));
             if fallos >= lentas {
-                frase += &format!("falla {} de cada 100 visitas", (fallos * 100).div_ceil(visitas.max(1)));
+                frase += &format!(
+                    "falla {} de cada 100 visitas",
+                    (fallos * 100).div_ceil(visitas.max(1))
+                );
             } else {
                 let p = percentil(&mut e.ms.clone(), 95).unwrap_or(LENTA);
-                frase += &format!("tarda más de 2 segundos (hasta {:.1} s)", f64::from(p) / 1000.).replace('.', ",");
+                frase += &format!(
+                    "tarda más de 2 segundos (hasta {:.1} s)",
+                    f64::from(p) / 1000.
+                )
+                .replace('.', ",");
             }
             let cerca = |f: fn(&Escalon) -> &Vec<f64>| {
-                media(&resto.iter().take(3).flat_map(|x| f(x.1).iter().copied()).collect::<Vec<_>>())
+                media(
+                    &resto
+                        .iter()
+                        .take(3)
+                        .flat_map(|x| f(x.1).iter().copied())
+                        .collect::<Vec<_>>(),
+                )
             };
             let (cpu, ram) = (cerca(|e| &e.cpu), cerca(|e| &e.ram));
             if servidor_cargado {
@@ -380,9 +405,14 @@ impl Cuenta {
             }
         } else {
             aguanta = ultimo as u32;
-            let mut todas = medidos.iter().flat_map(|x| x.1.ms.iter().copied()).collect::<Vec<_>>();
+            let mut todas = medidos
+                .iter()
+                .flat_map(|x| x.1.ms.iter().copied())
+                .collect::<Vec<_>>();
             let p = percentil(&mut todas, 95).unwrap_or(0);
-            frase = format!("Aguanta bien las {ultimo} visitas a la vez que se han llegado a probar: casi todas contestadas en menos de {p} ms.");
+            frase = format!(
+                "Aguanta bien las {ultimo} visitas a la vez que se han llegado a probar: casi todas contestadas en menos de {p} ms."
+            );
         }
         if self.redirigidas > self.bien {
             frase += " La mayoría eran redirecciones, que no se siguen: prueba con la ruta a la que llevan.";
@@ -444,15 +474,39 @@ mod pruebas {
             assert!(ruta_valida(r), "{r}");
         }
         let larga = format!("/{}", "a".repeat(100));
-        for r in ["", "a", "//otra.example/", "http://x/", "/a b", "/a\r\nHost: x", "/%2e", "/#", "/@x", "/a:1", larga.as_str()] {
+        for r in [
+            "",
+            "a",
+            "//otra.example/",
+            "http://x/",
+            "/a b",
+            "/a\r\nHost: x",
+            "/%2e",
+            "/#",
+            "/@x",
+            "/a:1",
+            larga.as_str(),
+        ] {
             assert!(!ruta_valida(r), "{r}");
         }
     }
 
     #[test]
     fn suben_poco_a_poco_hasta_el_tope() {
-        let p = Plan { visitas: 50, por_segundo: 200, segundos: 60 };
-        assert_eq!((p.a_la_vez(0.), p.a_la_vez(24.), p.a_la_vez(48.), p.a_la_vez(59.)), (1, 26, 50, 50));
+        let p = Plan {
+            visitas: 50,
+            por_segundo: 200,
+            segundos: 60,
+        };
+        assert_eq!(
+            (
+                p.a_la_vez(0.),
+                p.a_la_vez(24.),
+                p.a_la_vez(48.),
+                p.a_la_vez(59.)
+            ),
+            (1, 26, 50, 50)
+        );
     }
 
     fn cuenta(f: impl Fn(u32) -> (u32, Como), cpu: f64) -> Cuenta {
@@ -472,15 +526,26 @@ mod pruebas {
         let lenta = |n| (if n > 6 { 2500 } else { 20 }, Como::Bien);
         let (n, t) = cuenta(lenta, 100.).resumen(8000, false);
         assert_eq!(n, Some(6));
-        assert!(t.contains("hasta 6 visitas") && t.contains("2,5 s") && t.contains("procesador del escritorio está al 100 %"), "{t}");
+        assert!(
+            t.contains("hasta 6 visitas")
+                && t.contains("2,5 s")
+                && t.contains("procesador del escritorio está al 100 %"),
+            "{t}"
+        );
         let (_, t) = cuenta(lenta, 40.).resumen(8000, false);
         assert!(t.contains("no se puede saber la causa"), "{t}");
         let (_, t) = cuenta(lenta, 100.).resumen(8000, true);
-        assert!(t.contains("El servidor iba cargado") && !t.contains("porque el procesador"), "{t}");
+        assert!(
+            t.contains("El servidor iba cargado") && !t.contains("porque el procesador"),
+            "{t}"
+        );
         let (n, t) = cuenta(|_| (10, Como::Bien), 10.).resumen(8000, false);
         assert!(n == Some(10) && t.contains("las 10 visitas"), "{t}");
         let (n, t) = cuenta(|_| (10, Como::Cerrada), 0.).resumen(8080, false);
-        assert!(n == Some(0) && t.contains("8080") && t.contains("cortafuegos"), "{t}");
+        assert!(
+            n == Some(0) && t.contains("8080") && t.contains("cortafuegos"),
+            "{t}"
+        );
         let (_, t) = cuenta(|_| (10, Como::Cliente(404)), 0.).resumen(80, false);
         assert!(t.contains("404"), "{t}");
     }

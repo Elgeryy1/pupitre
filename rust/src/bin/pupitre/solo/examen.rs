@@ -335,10 +335,17 @@ pub(super) fn sin_carga(
     let mut x = dentro(bd, escritorio)?;
     for p in personas {
         if x.is_none() {
-            x = puestos(bd, "u.persona=? AND u.fase<>'hecho'", &[p])?.into_iter().next();
+            x = puestos(bd, "u.persona=? AND u.fase<>'hecho'", &[p])?
+                .into_iter()
+                .next();
         }
     }
-    Ok(x.map(|x| format!("Durante el examen «{}» no se pueden hacer pruebas de carga.", x.titulo)))
+    Ok(x.map(|x| {
+        format!(
+            "Durante el examen «{}» no se pueden hacer pruebas de carga.",
+            x.titulo
+        )
+    }))
 }
 
 /// Si esa persona no puede hacer eso con el escritorio por un examen, por qué.

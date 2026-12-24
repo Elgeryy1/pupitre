@@ -7,10 +7,7 @@ use carga::{Cuenta, Plan};
 use entradas::permisos::{self, Maquina};
 use recursos::{Res, resolver};
 use sesion::consultas::filas;
-use std::{
-    collections::HashMap,
-    sync::PoisonError,
-};
+use std::{collections::HashMap, sync::PoisonError};
 use tokio::{
     task::JoinSet,
     time::{Duration, Instant, sleep},
@@ -28,9 +25,33 @@ const TANDA: Duration = Duration::from_millis(250);
 const CARGADO: (f64, i64) = (85., 1024);
 const AHOGADO: (f64, i64) = (95., 512);
 const NIVELES: [(&str, &str, Plan); 3] = [
-    ("tranquilo", "Un rato tranquilo", Plan { visitas: 5, por_segundo: 20, segundos: 20 }),
-    ("clase", "Entra la clase", Plan { visitas: 30, por_segundo: 120, segundos: 40 }),
-    ("punta", "Hora punta", Plan { visitas: carga::MAX_VISITAS, por_segundo: carga::MAX_POR_SEGUNDO, segundos: carga::MAX_SEGUNDOS }),
+    (
+        "tranquilo",
+        "Un rato tranquilo",
+        Plan {
+            visitas: 5,
+            por_segundo: 20,
+            segundos: 20,
+        },
+    ),
+    (
+        "clase",
+        "Entra la clase",
+        Plan {
+            visitas: 30,
+            por_segundo: 120,
+            segundos: 40,
+        },
+    ),
+    (
+        "punta",
+        "Hora punta",
+        Plan {
+            visitas: carga::MAX_VISITAS,
+            por_segundo: carga::MAX_POR_SEGUNDO,
+            segundos: carga::MAX_SEGUNDOS,
+        },
+    ),
 ];
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
@@ -54,7 +75,8 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
 fn topes(bd: &Connection) -> Result<Value, Error> {
     let x = sesion::ajuste(bd, "hora_punta")?;
     let entre = |k: &str, a: u32, b: u32| {
-        x[k].as_u64().map_or(b, |n| n.clamp(a.into(), b.into()) as u32)
+        x[k].as_u64()
+            .map_or(b, |n| n.clamp(a.into(), b.into()) as u32)
     };
     Ok(json!({
         "visitas": entre("visitas", 1, carga::MAX_VISITAS),
@@ -77,11 +99,19 @@ fn cambiar_topes(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         ("por_segundo", 1, carga::MAX_POR_SEGUNDO),
         ("segundos", carga::MIN_SEGUNDOS, carga::MAX_SEGUNDOS),
     ] {
-        let Some(n) = c.datos[k].as_u64().filter(|n| (u64::from(a)..=u64::from(b)).contains(n)) else {
+        let Some(n) = c.datos[k]
+            .as_u64()
+            .filter(|n| (u64::from(a)..=u64::from(b)).contains(n))
+        else {
             return Ok(Cambio::fallo(
                 StatusCode::BAD_REQUEST,
-                &format!("Los topes solo se pueden bajar: visitas de 1 a {}, por segundo de 1 a {} y segundos de {} a {}.",
-                    carga::MAX_VISITAS, carga::MAX_POR_SEGUNDO, carga::MIN_SEGUNDOS, carga::MAX_SEGUNDOS),
+                &format!(
+                    "Los topes solo se pueden bajar: visitas de 1 a {}, por segundo de 1 a {} y segundos de {} a {}.",
+                    carga::MAX_VISITAS,
+                    carga::MAX_POR_SEGUNDO,
+                    carga::MIN_SEGUNDOS,
+                    carga::MAX_SEGUNDOS
+                ),
             ));
         };
         nuevo.insert(k.into(), n.into());
@@ -90,7 +120,11 @@ fn cambiar_topes(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         "INSERT INTO ajustes(clave,valor) VALUES('hora_punta',?1) ON CONFLICT(clave) DO UPDATE SET valor=?1",
         [Value::Object(nuevo).to_string()],
     )?;
-    Ok(Cambio::json(StatusCode::OK, topes(c.bd)?, Some("Cambia los topes de «Hora punta»".into())))
+    Ok(Cambio::json(
+        StatusCode::OK,
+        topes(c.bd)?,
+        Some("Cambia los topes de «Hora punta»".into()),
+    ))
 }
 
 /// El escritorio y por qué no se puede probar ahora, si no se puede.
@@ -98,7 +132,8 @@ fn mirar(c: &Contexto<'_>, id: &str, uso: Uso) -> Res<(Maquina, Option<String>)>
     usar(c, id, uso)?;
     let m = permisos::maquina(c.bd, id)?.ok_or_else(|| Error::from("Falta el escritorio."))?;
     let no = examen::sin_carga(c.bd, id, &[m.dueno, c.persona.id])?.or_else(|| {
-        (m.estado != "listo").then(|| "El escritorio está parado. Inícialo antes de probar su web.".into())
+        (m.estado != "listo")
+            .then(|| "El escritorio está parado. Inícialo antes de probar su web.".into())
     });
     Ok((m, no))
 }
@@ -128,10 +163,14 @@ fn pide(p: Pide) -> Cambio {
 
 /// Las últimas, de quien es ahora el escritorio: si cambia de manos, no se ven las de antes.
 fn anteriores(bd: &Connection, id: &str, dueno: i64) -> Result<Vec<Value>, Error> {
-    filas(bd, "SELECT datos FROM pruebas_carga WHERE escritorio=? AND dueno=? ORDER BY id DESC LIMIT 10", params![id, dueno])?
-        .iter()
-        .map(|x| Ok(serde_json::from_str(x["datos"].as_str().unwrap_or("null"))?))
-        .collect()
+    filas(
+        bd,
+        "SELECT datos FROM pruebas_carga WHERE escritorio=? AND dueno=? ORDER BY id DESC LIMIT 10",
+        params![id, dueno],
+    )?
+    .iter()
+    .map(|x| Ok(serde_json::from_str(x["datos"].as_str().unwrap_or("null"))?))
+    .collect()
 }
 
 fn ver(c: &mut Contexto<'_>) -> Res<Cambio> {
@@ -152,16 +191,25 @@ fn ver(c: &mut Contexto<'_>) -> Res<Cambio> {
 
 fn lanzar(c: &mut Contexto<'_>) -> Res<Cambio> {
     // Nada más que esto: ni direcciones, ni cabeceras, ni otra forma de pedir.
-    let sobra = c.datos.as_object().is_none_or(|o| o.keys().any(|k| !matches!(k.as_str(), "nivel" | "puerto" | "ruta")));
+    let sobra = c.datos.as_object().is_none_or(|o| {
+        o.keys()
+            .any(|k| !matches!(k.as_str(), "nivel" | "puerto" | "ruta"))
+    });
     let nivel = NIVELES.iter().find(|x| c.datos["nivel"] == x.0);
-    let puerto = c.datos["puerto"].as_u64().and_then(|n| u16::try_from(n).ok()).filter(|n| carga::PUERTOS.contains(n));
+    let puerto = c.datos["puerto"]
+        .as_u64()
+        .and_then(|n| u16::try_from(n).ok())
+        .filter(|n| carga::PUERTOS.contains(n));
     let ruta = match &c.datos["ruta"] {
         Value::Null => Some("/"),
         v => v.as_str(),
     }
     .filter(|r| carga::ruta_valida(r));
-    let (false, Some((nivel, _, plan)), Some(puerto), Some(ruta)) = (sobra, nivel, puerto, ruta) else {
-        return Ok(personas::mal("Elige la prueba, un puerto de la lista y una ruta corta que empiece por «/»."));
+    let (false, Some((nivel, _, plan)), Some(puerto), Some(ruta)) = (sobra, nivel, puerto, ruta)
+    else {
+        return Ok(personas::mal(
+            "Elige la prueba, un puerto de la lista y una ruta corta que empiece por «/».",
+        ));
     };
     let (m, no) = mirar(c, c.camino[1], Uso::Cambiar)?;
     if let Some(no) = no {
@@ -201,7 +249,14 @@ fn clase(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         .map(|mut x| {
             let d: Value = serde_json::from_str(x["datos"].as_str().unwrap_or("null"))?;
             x["datos"] = Value::Null;
-            for k in ["cuando", "nivel", "nombre_nivel", "puerto", "aguanta", "resumen"] {
+            for k in [
+                "cuando",
+                "nivel",
+                "nombre_nivel",
+                "puerto",
+                "aguanta",
+                "resumen",
+            ] {
                 x[k] = d[k].clone();
             }
             Ok(x)
@@ -264,9 +319,13 @@ fn coger_sitio(portal: &Arc<PortalSolo>, p: &Pedida) -> Result<(Sitio, Arc<Viva>
         return Err("Ya tienes una prueba en marcha. Espera a que termine o párala.");
     }
     if d.vivas.len() >= EN_EL_SERVIDOR {
-        return Err("El servidor ya está haciendo todas las pruebas que puede a la vez. Espera un minuto.");
+        return Err(
+            "El servidor ya está haciendo todas las pruebas que puede a la vez. Espera un minuto.",
+        );
     }
-    if d.descanso.contains_key(&format!("p{}", p.quien)) || d.descanso.contains_key(&format!("e{id}")) {
+    if d.descanso.contains_key(&format!("p{}", p.quien))
+        || d.descanso.contains_key(&format!("e{id}"))
+    {
         return Err("Deja descansar un momento antes de la siguiente prueba.");
     }
     let viva = Arc::new(Viva {
@@ -278,7 +337,12 @@ fn coger_sitio(portal: &Arc<PortalSolo>, p: &Pedida) -> Result<(Sitio, Arc<Viva>
         aviso: Default::default(),
     });
     d.vivas.insert(id.clone(), viva.clone());
-    let sitio = Sitio { portal: portal.clone(), id: id.clone(), quien: p.quien, empezada: false };
+    let sitio = Sitio {
+        portal: portal.clone(),
+        id: id.clone(),
+        quien: p.quien,
+        empezada: false,
+    };
     Ok((sitio, viva))
 }
 
@@ -325,16 +389,25 @@ fn porque(fin: &str) -> Option<&'static str> {
     Some(match fin {
         "parada" => "La prueba se paró antes de terminar.",
         "servidor" => "La prueba se cortó sola porque el servidor iba demasiado cargado.",
-        "escritorio" => "La prueba se cortó porque el escritorio se apagó, se reinició o cambió de dueño.",
+        "escritorio" => {
+            "La prueba se cortó porque el escritorio se apagó, se reinició o cambió de dueño."
+        }
         "examen" => "La prueba se cortó porque empezó un examen.",
         "permiso" => "La prueba se cortó porque quien la lanzó ya no puede usar este escritorio.",
         _ => return None,
     })
 }
-const BAJADA: &str = "El servidor iba cargado y se ha bajado el ritmo: estos resultados no sirven para comparar.";
+const BAJADA: &str =
+    "El servidor iba cargado y se ha bajado el ritmo: estos resultados no sirven para comparar.";
 
 /// Hace las visitas y guarda el resultado. Al soltar `visitantes` se cortan todas al momento.
-async fn correr(mut sitio: Sitio, viva: Arc<Viva>, p: Pedida, destino: carga::Destino, _paso: pupitre::tunel::Paso) {
+async fn correr(
+    mut sitio: Sitio,
+    viva: Arc<Viva>,
+    p: Pedida,
+    destino: carga::Destino,
+    _paso: pupitre::tunel::Paso,
+) {
     let portal = sitio.portal.clone();
     let plan = p.plan;
     let mut visitantes = JoinSet::new();
@@ -353,7 +426,12 @@ async fn correr(mut sitio: Sitio, viva: Arc<Viva>, p: Pedida, destino: carga::De
         let _ = cuantas.send(n);
         while vivos.len() < n as usize {
             vivos.push(visitantes.spawn(carga::visitante(
-                vivos.len(), destino.clone(), viva.cuenta.clone(), turno.clone(), cada, mira.clone(),
+                vivos.len(),
+                destino.clone(),
+                viva.cuenta.clone(),
+                turno.clone(),
+                cada,
+                mira.clone(),
             )));
         }
         while vivos.len() > n as usize {
@@ -390,12 +468,21 @@ async fn correr(mut sitio: Sitio, viva: Arc<Viva>, p: Pedida, destino: carga::De
             let ahora = Instant::now();
             let (viejo, cuando) = antes.replace((ns, ahora))?;
             let gastado = ns.saturating_sub(viejo) as f64 / 1e9;
-            Some((100. * gastado / ahora.duration_since(cuando).as_secs_f64() / f64::from(cpus.max(1))).clamp(0., 100.))
+            Some(
+                (100. * gastado
+                    / ahora.duration_since(cuando).as_secs_f64()
+                    / f64::from(cpus.max(1)))
+                .clamp(0., 100.),
+            )
         });
         carga::coger(&viva.cuenta).segundo(t, n, cpu, uso.ram);
         t += 1;
         if let Some((cpu, libre)) = servidor_ahora(&portal, &mut reloj) {
-            ahogado = if cpu > AHOGADO.0 || libre < AHOGADO.1 { ahogado + 1 } else { 0 };
+            ahogado = if cpu > AHOGADO.0 || libre < AHOGADO.1 {
+                ahogado + 1
+            } else {
+                0
+            };
             if ahogado >= 3 || libre < AHOGADO.1 {
                 break "servidor";
             }
@@ -413,7 +500,8 @@ async fn correr(mut sitio: Sitio, viva: Arc<Viva>, p: Pedida, destino: carga::De
     while visitantes.join_next().await.is_some() {}
     sitio.empezada = true;
     let p2 = p.clone();
-    let guardado = tokio::task::spawn_blocking(move || guardar(&portal, &viva, &p2, fin, cargado)).await;
+    let guardado =
+        tokio::task::spawn_blocking(move || guardar(&portal, &viva, &p2, fin, cargado)).await;
     match guardado {
         Ok(Ok(())) => {}
         e => eprintln!("hora punta: no se ha podido guardar el resultado: {e:?}"),
@@ -423,7 +511,12 @@ async fn correr(mut sitio: Sitio, viva: Arc<Viva>, p: Pedida, destino: carga::De
 /// Qué ha cambiado respecto a la última prueba igual que valga para comparar.
 fn comparar(antes: &[Value], nueva: &Value) -> Option<String> {
     let vale = |x: &Value| x["fin"] == "completa" && x["cargado"] == false;
-    let igual = |x: &&Value| vale(x) && ["nivel", "puerto", "ruta", "visitas", "segundos"].iter().all(|k| x[*k] == nueva[*k]);
+    let igual = |x: &&Value| {
+        vale(x)
+            && ["nivel", "puerto", "ruta", "visitas", "segundos"]
+                .iter()
+                .all(|k| x[*k] == nueva[*k])
+    };
     if !vale(nueva) {
         return None;
     }
@@ -436,12 +529,22 @@ fn comparar(antes: &[Value], nueva: &Value) -> Option<String> {
         format!("Ahora aguanta menos: {b} visitas a la vez; antes, {a}.")
     } else {
         let mas = if b == tope { "al menos " } else { "" };
-        let veces = if a > 0 && b >= 2 * a { format!(" ({mas}{} veces más)", b / a) } else { String::new() };
+        let veces = if a > 0 && b >= 2 * a {
+            format!(" ({mas}{} veces más)", b / a)
+        } else {
+            String::new()
+        };
         format!("Ahora aguanta {mas}{b} visitas a la vez; antes, {a}{veces}.")
     })
 }
 
-fn guardar(portal: &PortalSolo, viva: &Viva, p: &Pedida, fin: &'static str, cargado: bool) -> Result<(), Error> {
+fn guardar(
+    portal: &PortalSolo,
+    viva: &Viva,
+    p: &Pedida,
+    fin: &'static str,
+    cargado: bool,
+) -> Result<(), Error> {
     let cargado = cargado || fin == "servidor";
     let (mut datos, aguanta) = {
         let mut c = carga::coger(&viva.cuenta);
@@ -487,8 +590,13 @@ async fn empezar(portal: &Arc<PortalSolo>, p: Pedida) -> Result<(), Respuesta> {
         reloj.leer();
         sleep(Duration::from_millis(200)).await;
     }
-    if servidor_ahora(portal, &mut reloj).is_some_and(|(cpu, libre)| cpu > CARGADO.0 || libre < CARGADO.1) {
-        return no(StatusCode::SERVICE_UNAVAILABLE, "El servidor va muy cargado ahora. Prueba dentro de un rato.");
+    if servidor_ahora(portal, &mut reloj)
+        .is_some_and(|(cpu, libre)| cpu > CARGADO.0 || libre < CARGADO.1)
+    {
+        return no(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "El servidor va muy cargado ahora. Prueba dentro de un rato.",
+        );
     }
     // El destino lo pone el servidor: un puerto de 127.0.0.1 que lleva a ese puerto de esa máquina.
     let paso = match portal.puente.paso(&p.maquina.uuid, p.puerto).await {
@@ -506,7 +614,10 @@ async fn empezar(portal: &Arc<PortalSolo>, p: Pedida) -> Result<(), Respuesta> {
         let m = &p2.maquina;
         let mut estado = portal2.estado()?;
         estado.bd.a_la_vez(|bd| {
-            let texto = format!("Lanza una prueba «Hora punta» al puerto {} de «{}» de {}", p2.puerto, m.nombre, m.usuario);
+            let texto = format!(
+                "Lanza una prueba «Hora punta» al puerto {} de «{}» de {}",
+                p2.puerto, m.nombre, m.usuario
+            );
             apuntar(bd, segundos()?, &p2.huella, p2.quien, &texto)
         })?;
         Ok(true)
@@ -517,7 +628,10 @@ async fn empezar(portal: &Arc<PortalSolo>, p: Pedida) -> Result<(), Respuesta> {
             tokio::spawn(correr(sitio, viva, p, destino, paso));
             Ok(())
         }
-        Ok(Ok(false)) => no(StatusCode::CONFLICT, "El escritorio ha cambiado. Vuelve a mirarlo."),
+        Ok(Ok(false)) => no(
+            StatusCode::CONFLICT,
+            "El escritorio ha cambiado. Vuelve a mirarlo.",
+        ),
         _ => Err(averia()),
     }
 }
