@@ -176,3 +176,7 @@ CREATE TRIGGER IF NOT EXISTS puntos_disco2_suelta AFTER DELETE ON puntos BEGIN
   INSERT OR IGNORE INTO sobrantes SELECT volumen FROM puntos_disco2 WHERE punto=old.id AND volumen<>'';
   DELETE FROM puntos_disco2 WHERE punto=old.id;
 END;
+-- Sin fila, lo de siempre: el alumnado guarda puntos y no crea enlaces a lo que le reparte su docente.
+CREATE TABLE IF NOT EXISTS despliegue_permisos(
+  despliegue TEXT PRIMARY KEY REFERENCES despliegues(id) ON DELETE CASCADE,
+  puntos INTEGER NOT NULL DEFAULT 1, enlaces INTEGER NOT NULL DEFAULT 0);

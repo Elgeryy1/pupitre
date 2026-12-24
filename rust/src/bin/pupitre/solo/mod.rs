@@ -112,8 +112,9 @@ mod oidc_descubrir;
 mod oidc_ficha;
 mod orden_grupo;
 mod papelera;
-pub(crate) mod paradas;
 mod paso_a_paso;
+mod permisos_alumnado;
+pub(crate) mod paradas;
 mod personas;
 mod plantillas;
 mod plazos_correo;
@@ -796,6 +797,7 @@ impl PortalSolo {
                 "guia_publicada",
                 "historia",
                 "puntos_disco2",
+                "despliegue_permisos",
             ],
             true,
         )?;

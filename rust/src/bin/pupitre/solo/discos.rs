@@ -366,6 +366,14 @@ pub(super) fn gestionar(
     let id = c.camino[1];
     let bd = c.bd;
     let vivo = !matches!(estado, "apagado" | "error");
+    if matches!(c.camino, ["discos", _, "puntos" | "automaticos"])
+        && permisos_alumnado::sin_puntos(c, id)?
+    {
+        return Ok(Cambio::fallo(
+            StatusCode::FORBIDDEN,
+            "Tu docente no permite guardar puntos en este escritorio.",
+        ));
+    }
     let (codigo, mensaje) = match c.camino {
         ["discos", _] => return ver(c, id, estado),
         ["discos", _, "ampliar"] => return ampliar(c, estado, nombre, usuario),

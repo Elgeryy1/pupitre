@@ -273,6 +273,7 @@ fn despliegues(bd: &Connection, p: &Persona, res: &mut Value) -> Result<(), Erro
     for d in &mut l {
         lista(d, "sin_docente")?.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
     }
+    permisos_alumnado::en_despliegues(bd, &mut l)?;
     res["despliegues"] = l.into();
     res["enlaces"] = json!(despliegues::con_enlaces(bd)?);
     Ok(())

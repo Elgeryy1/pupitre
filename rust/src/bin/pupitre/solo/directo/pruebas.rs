@@ -268,6 +268,8 @@ ALTER TABLE personas ADD activa INTEGER DEFAULT 1;
 ALTER TABLE despliegues ADD detalle TEXT;
 ALTER TABLE despliegues ADD restaurable INTEGER;
 ALTER TABLE despliegues ADD creado REAL;
+CREATE TABLE despliegue_permisos(despliegue TEXT,puntos INTEGER,enlaces INTEGER);
+CREATE TABLE enlaces(escritorio TEXT,quien INTEGER,caduca REAL);
 ALTER TABLE tareas ADD despliegue TEXT;
 ALTER TABLE tarea_para ADD lote TEXT;
 CREATE TABLE tarea_archivos(tarea TEXT);

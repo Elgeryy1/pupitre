@@ -970,3 +970,8 @@ fn reglas_de_apagado() -> std::io::Result<()> {
 fn segundo_disco_en_los_puntos() -> std::io::Result<()> {
     probar("tests/discos_segundo_solo.py")
 }
+
+#[test]
+fn permisos_del_alumnado() -> std::io::Result<()> {
+    probar("tests/permisos_alumnado_solo.py")
+}

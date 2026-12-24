@@ -623,6 +623,7 @@ pub(super) fn crear(c: &mut Contexto<'_>) -> Res<Cambio> {
     let id = crear::clave();
     bd.execute("INSERT INTO despliegues(id,nombre,detalle,dueno,categoria,visible,restaurable,creado) VALUES(?,?,?,?,?,?,?,?)",
         params![id,nombre,detalle,p.id,categoria,d["visible"]!=false,d["restaurable"]!=false,c.ahora])?;
+    permisos_alumnado::guardar(bd, &id, d)?;
     for (con, valor) in &para {
         bd.execute(
             "INSERT INTO despliegue_para VALUES(?,?,?)",
@@ -958,6 +959,7 @@ fn editar(c: &mut Contexto<'_>, x: &Despliegue, _: &str) -> Hecho {
         "UPDATE despliegues SET nombre=?,detalle=?,restaurable=? WHERE id=?",
         params![nombre, detalle, d["restaurable"] == true, x.id],
     )?;
+    permisos_alumnado::guardar(c.bd, &x.id, d)?;
     bien("cambia sus datos".into())
 }
 

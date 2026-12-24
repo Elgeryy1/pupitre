@@ -94,7 +94,7 @@ export function nuevo() {
     piezas.push(c); lista.append(caja); mas.hidden = piezas.length >= 6;
   };
   const mas = h("button", { type: "button", class: "suave", "data-mas": ".caja.pieza", onclick: otra }, icono("mas"), "Añadir otro escritorio por persona");
-  const extra = campos([["visible", "Visible para el alumnado desde ahora", { type: "checkbox", checked: true }], ["restaurable", "El alumnado puede restaurar su escritorio", { type: "checkbox", checked: true }], ["encender", "Iniciar los escritorios al terminar", { type: "checkbox" }]], "x");
+  const extra = campos([["visible", "Visible para el alumnado desde ahora", { type: "checkbox", checked: true }], ...permisos(), ["encender", "Iniciar los escritorios al terminar", { type: "checkbox" }]], "x");
   otra();
   repartoEnDosPasos("Nuevo despliegue", [h("p", { class: "tenue" }, "Los mismos escritorios para cada persona, manejados todos a la vez."), datosDe, h("h3", {}, "¿Para quién?"), para.nodo, h("h3", {}, "¿Qué tendrá cada persona?"), lista, mas, extra], "Crear despliegue", () => ({ accion: "crear", datos: { ...leer(datosDe), ...leer(extra), para: para.leer(), piezas: piezas.map(leer) } }), async (cuerpo) => {
     const r = await api("despliegues", "POST", cuerpo);
@@ -135,7 +135,23 @@ async function codocentes(d, propietario) {
     await intentar(() => orden(d, propietario ? "dueno" : "codocentes", propietario ? { persona: ids[0] } : { personas: ids }), "Guardado.");
   });
 }
-const editar = (d) => pedir("Editar despliegue", null, [["nombre", "Nombre", { maxlength: 50, value: d.nombre }], ["detalle", "Descripción", { maxlength: 200, required: false, value: d.detalle }], ["restaurable", "El alumnado puede restaurar su escritorio", { type: "checkbox", checked: !!d.restaurable }]], "Guardar", (x) => orden(d, "editar", x));
+// Qué puede hacer el alumnado con lo suyo. No da más de lo que permita el portal.
+function permisos(d = { restaurable: true }) {
+  const casilla = (nombre, texto, puesto, mas) => [nombre, texto, { type: "checkbox", checked: puesto, ...mas }];
+  return [casilla("restaurable", "El alumnado puede restaurar su escritorio", !!d.restaurable),
+    casilla("puntos", "El alumnado puede guardar puntos de recuperación", !d.sin_puntos),
+    casilla("enlaces", "El alumnado puede crear enlaces directos a su escritorio", !!d.con_enlaces && !!datos.enlaces,
+      datos.enlaces ? null : { disabled: true, ayuda: "Administración tiene desactivados los enlaces directos en este portal." })];
+}
+function editar(d) {
+  pedir("Editar despliegue", null, [["nombre", "Nombre", { maxlength: 50, value: d.nombre }], ["detalle", "Descripción", { maxlength: 200, required: false, value: d.detalle }], ...permisos(d)], "Guardar", (x) => {
+    if (!datos.enlaces) delete x.enlaces;
+    const n = d.enlaces_alumnado;
+    if (x.enlaces !== false || !n) return orden(d, "editar", x);
+    // Antes de guardar, qué pasa con los que ya existen.
+    setTimeout(() => confirmar("Quitar los enlaces del alumnado", `${n === 1 ? "Se anula 1 enlace que ha creado" : `Se anulan ${n} enlaces que ha creado`} el alumnado: quien ${n === 1 ? "lo" : "los"} tenga deja de poder entrar y se corta su pantalla si la tiene abierta. Los que has creado tú siguen valiendo.`, n === 1 ? "Anular el enlace" : "Anular los enlaces", () => intentar(() => orden(d, "editar", x), "Guardado.")));
+  });
+}
 function pieza(d, z) {
   const c = campos([["nombre", "Nombre del escritorio", { maxlength: 40, value: z ? z.nombre : "Escritorio " + (d.piezas.length + 1) }], ...(z ? [] : [["plantilla", "Plantilla", { opciones: plantillas() }]]), ...equipo(z), ...(z ? [] : [...junta("campos", "clase"), ["encender", "Iniciarlos al terminar", { type: "checkbox" }]])], "p");
   const enviar = async (cuerpo) => { const r = await orden(d, "pieza", cuerpo); await bloque(async () => r, (n) => `Preparando ${cuantos(n)}.`); };
@@ -187,6 +203,11 @@ async function ponerAlDia(d) {
     van.length > 0 && h("p", { class: "tenue" }, "Los puntos guardados a mano, los diarios o semanales y el disco de datos adicional no cambian."),
     h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => x.close() }, van.length ? "Cancelar" : "Cerrar"), van.length > 0 && h("button", { onclick: () => { x.close(); bloque(() => orden(d, "atrasados", { escritorios: van.map((a) => ({ id: a.id, tocado: a.tocado })) }), (n) => `Pasando ${cuantos(n)} a la versión nueva.`); } }, van.some((a) => a.tocado && !a.horas) ? `Borrar y pasar ${van.length}` : `Pasar ${van.length}`)));
 }
+const lista = (d) => {
+  const cosas = [["restaurar", d.restaurable], ["guardar puntos", !d.sin_puntos], ["crear enlaces", d.con_enlaces && datos.enlaces]];
+  const di = (si, t) => { const l = cosas.filter((c) => !c[1] === !si).map((c) => c[0]); return l.length ? `${t} ${l.length > 1 ? l.slice(0, -1).join(", ") + (si ? " y " : " ni ") + l.at(-1) : l[0]}. ` : ""; };
+  return di(true, "El alumnado puede") + di(false, "No puede");
+};
 const sinDocente = (d) => d.sin_docente.length > 0 && h("span", { class: "chapa paso", title: `${d.dueno_nombre || "Su responsable"} ya no lleva ${d.sin_docente.join(", ")}` }, "Sin docente");
 function detalle(d) {
   const es = de(d), f = faltan(d), atras = es.filter(viejo).length, vivos = es.filter((e) => VIVO.includes(e.estado)).length, quietos = es.filter((e) => QUIETO.includes(e.estado)).length;
@@ -207,7 +228,7 @@ function detalle(d) {
   atras > 0 && h("div", { class: "nota franjas" }, icono("info"), h("span", { class: "hueco" }, atras === 1 ? "Un escritorio va con una versión vieja de la plantilla." : `${atras} escritorios van con una versión vieja de la plantilla.`), h("button", { class: "suave", onclick: () => ponerAlDia(d) }, "Pasar a la nueva")),
   h("div", { class: "resumen" }, h("div", {}, h("strong", {}, "Cada persona tiene"), d.piezas.map((z) => h("div", { class: "fila" }, h("span", {}, z.nombre === z.plantilla_nombre ? z.nombre : `${z.nombre}: ${z.plantilla_nombre || "plantilla eliminada"}`), h("span", { class: "ficha" }, icono("ram"), gb(z.ram)), h("span", { class: "ficha" }, icono("cpu"), `${z.cpu} CPU`), h("span", { class: "ficha" }, icono("red"), z.red === "internet" ? "Con internet" : "Sin red"),
     menuDe("z" + z.id, [["Cambiar el equipo", () => pieza(d, z)], d.piezas.length > 1 && ["Quitar a todas las personas", () => confirmar(`Quitar «${z.nombre}»`, "Se borra para siempre este escritorio de cada persona, con sus archivos.", "Quitar", () => intentar(() => orden(d, "quitar-pieza", { pieza: z.id }))), 1]])))),
-    h("div", {}, h("strong", {}, "Responsable"), h("p", {}, d.dueno_nombre || "Sin responsable", d.codocentes.length > 0 && ` con ${d.codocentes.map((c) => c.nombre).join(", ")}`), h("p", { class: "tenue" }, `Creado el ${cuando(d.creado)}. El alumnado ${d.restaurable ? "puede" : "no puede"} restaurar.`))),
+    h("div", {}, h("strong", {}, "Responsable"), h("p", {}, d.dueno_nombre || "Sin responsable", d.codocentes.length > 0 && ` con ${d.codocentes.map((c) => c.nombre).join(", ")}`), h("p", { class: "tenue" }, `Creado el ${cuando(d.creado)}. ${lista(d)}`))),
   cuadro(["Persona", ...d.piezas.map((z) => z.nombre), ""], gente.map((q) => {
     const suyos = es.filter((e) => e.dueno === q.id), oculto = suyos.length > 0 && suyos.every((e) => e.oculto);
     return [h("div", {}, h("strong", {}, q.nombre), h("div", { class: "tenue" }, q.fuera ? "Ya no está en el grupo" : q.grupo)), ...d.piezas.map((z) => celda(suyos.find((e) => e.pieza === z.id))),
@@ -225,5 +246,8 @@ function verDespliegues() {
   return [cabeza, h("div", { class: "util" }, h("span", { class: "tenue" }, cuantos(l.length, "despliegue", "despliegues")), h("span", { class: "hueco" }), crear), h("div", { class: "rejilla" }, l.map(tarjeta))];
 }
 ganchos.vistas.push({ id: "despliegues", titulo: "Despliegues", ver: verDespliegues, icono: "despliegues", rol: "docente", seccion: "Docencia", orden: 14 });
-ganchos.informacion.push((e) => e.despliegue ? [h("p", { class: "tenue" }, `Del despliegue «${e.despliegue_nombre}».`)] : []);
+// Lo que el docente no deja hacer se explica, no solo se esconde.
+const vetos = (e) => [e.sin_restaurar && "Tu docente no permite restaurar este escritorio.", e.sin_puntos && "Tu docente no permite guardar puntos de recuperación.",
+  yo.rol === "alumno" && e.despliegue && !e.con_enlaces && e.creador !== yo.id && datos.visores?.enlaces && "Los enlaces directos de este escritorio los crea tu docente."].filter(Boolean);
+ganchos.informacion.push((e) => e.despliegue ? [h("p", { class: "tenue" }, `Del despliegue «${e.despliegue_nombre}».`), ...vetos(e).map((t) => h("p", { class: "tenue veto" }, t))] : []);
 ganchos.chapas.push((e) => e.oculto ? [h("span", { class: "chapa", title: "No lo ve su persona" }, "Oculto")] : []);

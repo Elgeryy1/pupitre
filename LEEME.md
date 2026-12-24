@@ -13,6 +13,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Guarda un escritorio como plantilla para otros, la comparte y publica versiones nuevas. Lo que ya existe pasa a la nueva al restaurarse; en un despliegue, «Pasar a la versión nueva» restaura solo los atrasados y antes dice qué pierde cada uno.
 - Lo eliminado va a una papelera y se borra solo a la semana. Se cambia por categoría, de nada a un año.
 - Guarda puntos de recuperación de cada disco, a mano o cada cierto tiempo. Restaurar deja uno.
+- En cada despliegue, el docente decide si el alumnado puede restaurar, guardar puntos y crear enlaces directos (esto último, apagado de fábrica).
 - Muestra todas las pantallas de la clase en «Aula en vivo». El alumnado ve un aviso de que su docente puede ver su pantalla, y otro si hay una segunda conexión. Desde ahí se bloquea el teclado, se enseña una pantalla a todo el grupo y se manda un mensaje.
 - Reparte varios escritorios a un grupo de una vez («Despliegues»), manda archivos y recoge entregas («Tareas»).
 - Comprueba prácticas dentro de cada escritorio y propone una nota («Prácticas»).
