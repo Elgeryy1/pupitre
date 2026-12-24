@@ -83,7 +83,7 @@ async def principal(cliente):
             # Por CSV no se hacen cuentas de administración, ni con una clave de API
             estado, x = await pide("admin", "personas/csv", {"texto": "nombre,usuario,rol\nUno,uno,admin", "crear": True})
             assert x["fallos"] and not x["creadas"], (estado, x)
-            estado, llave = await pide("admin", "acceso/claves", {"nombre": "guion", "permiso": "todo"})
+            estado, llave = await pide("admin", "acceso/claves", {"nombre": "guion", "permiso": "todo", "dias": 30})
             assert estado in (200, 201), (estado, llave)
             ficha = llave.get("clave") or llave.get("valor")
             estado, x = await pide(None, "personas", {"usuario": "robot", "nombre": "Robot", "rol": "admin"}, llave=ficha)
