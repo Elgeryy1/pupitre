@@ -303,6 +303,7 @@ pub(super) fn quitar_plantilla(
         [id],
     )?;
     bd.execute("DELETE FROM plantillas WHERE id=?", [id])?;
+    arbol::olvidar(bd, id)?;
     bd.execute(
         "DELETE FROM papelera WHERE tipo='plantilla' AND objeto=?",
         [id],

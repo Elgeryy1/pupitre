@@ -16,6 +16,7 @@ mod acceso_externo;
 mod ajustes_correo;
 mod ajustes_entradas;
 mod alta_plantilla;
+mod arbol;
 mod asistente;
 mod atribuir_externo;
 mod aula;
@@ -313,6 +314,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| personas::ruta(metodo, camino))
         .or_else(|| grupos::ruta(metodo, camino))
         .or_else(|| plantillas::ruta(metodo, camino))
+        .or_else(|| arbol::ruta(metodo, camino))
         .or_else(|| portadas::ruta(metodo, camino))
         .or_else(|| equipo::ruta(metodo, camino))
         .or_else(|| escritorios::ruta(metodo, camino))

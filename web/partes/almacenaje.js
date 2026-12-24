@@ -1,4 +1,5 @@
 import { colorDe, icono, portada } from "../dibujos.js";
+import { arbol, conArbol, cuanto } from "./arbol.js";
 import { donde, otroEquipo } from "./copias-fuera.js";
 import { ROLES, alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, cuando, datos, dialogo, ganchos, gb, guarda, h, intentar, junta, menuDe, pedir, pintar, plazo, refrescar, vacio, yo } from "../nucleo.js";
 // Papelera, puntos de recuperación, plantillas, espacio y copias de seguridad.
@@ -143,8 +144,8 @@ async function subirPortada(p, archivo) {
 }
 const tablaUso = (p, l) => cuadro(["Escritorio", "De", "Versión"], l.map((e) => [e.nombre, e.dueno_nombre + (e.grupo ? ` · ${e.grupo}` : ""), e.version < p.version ? h("span", { class: "junto" }, `${e.version} (anterior)`) : String(e.version)]));
 const verUso = (p) => conDetalle(p, (x) => {
-  const n = x.escritorios.length, d = dialogo(`Quién usa «${p.nombre}»`, h("p", { class: "tenue" }, `Versión ${p.version}. Ocupa ${peso(x.ocupado)}${x.iguales.length ? `, que comparte con ${x.iguales.map((t) => `«${t}»`).join(", ")}` : ""}.${x.dueno_nombre ? ` Es de ${x.dueno_nombre}.` : ""}`),
-    n ? h("div", { class: "corredera" }, tablaUso(p, x.escritorios)) : h("p", {}, x.otros ? "Ninguno de tus escritorios la usa." : "No la usa ningún escritorio."), x.otros > 0 && h("p", { class: "tenue" }, `Y ${varios(x.otros, "escritorio", "escritorios")} de personas que no gestionas.`), x.papelera > 0 && h("p", { class: "tenue" }, `Hay ${varios(x.papelera, "escritorio", "escritorios")} en la papelera.`),
+  const d = dialogo(`Quién usa «${p.nombre}»`, h("p", { class: "tenue" }, `Versión ${p.version}. Ocupa ${peso(x.ocupado)}${x.iguales.length ? `, que comparte con ${x.iguales.map((t) => `«${t}»`).join(", ")}` : ""}.${x.dueno_nombre ? ` Es de ${x.dueno_nombre}.` : ""}`),
+    h("div", { class: "corredera" }, conArbol(p.id, (a) => [arbol(p.nombre, a), ...cuanto(a)])),
     h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar")));
 });
 const borrarPlantilla = (p) => conDetalle(p, (x) => {
@@ -152,6 +153,7 @@ const borrarPlantilla = (p) => conDetalle(p, (x) => {
   const d = dialogo(`Eliminar «${p.nombre}»`, no ? h("p", {}, `La ${x.otros > 0 ? `usan ${varios(x.otros, "escritorio", "escritorios")} de personas que no gestionas` : `necesitan ${varios(x.despliegues_otros, "despliegue", "despliegues")} de otras personas`}, así que no se puede eliminar. Si no quieres que se use más, ocúltala.`)
     : [h("p", {}, n ? `También se ${n === 1 ? "elimina 1 escritorio que depende de ella" : `eliminan ${n} escritorios que dependen de ella`}, con los archivos de cada persona:` : "No la usa ningún escritorio."), n > 0 && h("div", { class: "corredera" }, tablaUso(p, x.escritorios)),
       dd > 0 && h("p", { class: "nota mal" }, `${dd === 1 ? "La necesita el despliegue" : "La necesitan los despliegues"} ${x.despliegues.map((t) => `«${t}»`).join(", ")}: sin ella no ${dd === 1 ? "podrá" : "podrán"} dar escritorios a quien llegue después.`), h("p", {}, fin)],
+  conArbol(p.id, cuanto),
   h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, no ? "Cerrar" : "Cancelar"), !no && h("button", { class: "fuerte", onclick: () => { d.close(); hacer(() => api(`plantillas/${p.id}/borrar`, "POST", { arrastrar: n, despliegues: dd }), x.horas ? "Está en la papelera." : "Plantilla eliminada."); } }, n ? `Eliminar la plantilla y ${varios(n, "escritorio", "escritorios")}` : "Eliminar")));
 });
 function menuPlantilla(p) {

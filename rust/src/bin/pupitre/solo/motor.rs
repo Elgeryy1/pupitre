@@ -247,6 +247,15 @@ impl Simulado {
         }
     }
 
+    /// Para ensayar un borrado sin tocar nada: los mismos discos, cada uno sobre el mismo de debajo.
+    pub(super) fn de_inventario(discos: &BTreeMap<String, Disco>, prefijo: &str) -> Self {
+        let mut m = Self::nuevo([]);
+        m.prefijo = prefijo.into();
+        let base = |d: &Disco| d.base.clone().unwrap_or_default();
+        m.bases = discos.iter().map(|(n, d)| (n.clone(), base(d))).collect();
+        m
+    }
+
     pub(super) fn con_discos(mut self, datos: &Path) -> Self {
         let c = datos.join(DISCOS_DE_PRUEBA);
         self.discos = c.symlink_metadata().is_ok_and(|m| m.is_dir()).then_some(c);

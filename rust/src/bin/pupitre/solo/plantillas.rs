@@ -138,7 +138,7 @@ fn traspasar(c: &Contexto<'_>, t: &Value, nombre: &str) -> Result<Cambio, Error>
     )))
 }
 
-fn despliegues(c: &Contexto<'_>) -> Result<(Vec<String>, usize), Error> {
+pub(super) fn despliegues(c: &Contexto<'_>) -> Result<(Vec<String>, usize), Error> {
     let p = c.persona;
     let mut nombres = vec![];
     let mut otros = 0;
@@ -350,6 +350,7 @@ fn duplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         SELECT ?1,?2,detalle,volumen,'lista',?3,?4,equipo,nvram,windows FROM plantillas WHERE id=?5",
         params![nueva, nombre, c.ahora, p.id, id],
     )?;
+    arbol::nacida(bd, &nueva, id)?;
     Ok(Cambio::json(
         StatusCode::CREATED,
         json!({"id":nueva}),

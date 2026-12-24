@@ -13,7 +13,7 @@ pub(super) fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let oculta = || Cambio::fallo(StatusCode::NOT_FOUND, "Ese escritorio no existe.");
     let Some(e) = filas(
         c.bd,
-        "SELECT dueno,estado,uuid,volumen,coalesce(nvram,'')<>'' vars,so,windows FROM escritorios WHERE id=?",
+        "SELECT dueno,estado,uuid,volumen,coalesce(nvram,'')<>'' vars,so,windows,plantilla FROM escritorios WHERE id=?",
         [id],
     )?
     .pop() else {
@@ -87,6 +87,7 @@ pub(super) fn guardar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         "INSERT INTO plantillas(id,nombre,detalle,volumen,estado,creado,dueno) VALUES(?,?,?,?,'guardando',?,?)",
         params![t, nombre, detalle, g.volumen(), c.ahora, c.persona.id],
     )?;
+    arbol::nacida(c.bd, &t, e["plantilla"].as_str().unwrap_or_default())?;
     plantillas::guardar(c, id, g)?;
     let solicitado = c.datos["nombre"].as_str().unwrap_or(&nombre);
     Ok(Cambio::json(
