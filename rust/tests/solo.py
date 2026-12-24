@@ -27,7 +27,7 @@ async def probar():
         cambiar("PRAGMA application_id=0")
         await rechaza(datos,"marca de pruebas")
         cambiar(f"PRAGMA application_id={MARCA}; PRAGMA user_version=6")
-        await rechaza(datos,"esquema")
+        await rechaza(datos,"versión más nueva")
         cambiar("PRAGMA user_version=5")
         with web.en_uso(datos):
             await rechaza(datos,"otro portal")

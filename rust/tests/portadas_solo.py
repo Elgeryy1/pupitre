@@ -548,8 +548,8 @@ async def caida(cliente):
         # La base falla al cambiar la fila, y luego al confirmar, que es cuando la foto nueva ya tiene nombre. Solo se puede escribir en las tablas conocidas: se toma una sin uso
         with closing(sqlite3.connect(datos/"portal.db")) as db:
             db.executescript("CREATE TRIGGER uno BEFORE UPDATE OF portada ON plantillas WHEN NEW.id='mal' BEGIN SELECT RAISE(ABORT,'fallo'); END;"
-                             "DROP TABLE lti_notas; CREATE TABLE lti_notas(x INTEGER REFERENCES personas(id) DEFERRABLE INITIALLY DEFERRED);"
-                             "CREATE TRIGGER dos AFTER UPDATE OF portada ON plantillas WHEN NEW.id='peor' BEGIN INSERT INTO lti_notas VALUES(-9); END;"
+                             "DROP TABLE bienvenidas; CREATE TABLE bienvenidas(x INTEGER REFERENCES personas(id) DEFERRABLE INITIALLY DEFERRED);"
+                             "CREATE TRIGGER dos AFTER UPDATE OF portada ON plantillas WHEN NEW.id='peor' BEGIN INSERT INTO bienvenidas VALUES(-9); END;"
                              "UPDATE plantillas SET portada=9000000000000 WHERE id='tarde'")
         async with rust(datos) as base:
             p.urls=(original,base)
