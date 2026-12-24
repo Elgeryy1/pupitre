@@ -290,6 +290,11 @@ mod pruebas {
     use std::sync::Arc;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+    fn huella(ficha: &str) -> String {
+        use sha2::{Digest, Sha256};
+        base16ct::lower::encode_string(&Sha256::digest(ficha))
+    }
+
     async fn pedir(puerto: u16, ruta: &str, d: Value) -> Result<(), Error> {
         let sitio = format!("127.0.0.1:{puerto}");
         let d = d.to_string();
