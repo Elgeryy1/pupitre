@@ -25,7 +25,7 @@
   {"metodo": "GET", "ruta": "/api/almacenaje/huerfanos", "rol": "admin", "que": "Discos que no usa nada", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/almacenaje/huerfanos", "rol": "admin", "que": "Borra discos que no usa nada: volumenes", "permiso": "todo", "campos": {"volumenes": ""}},
   {"metodo": "POST", "ruta": "/api/apagado", "rol": "gestor", "que": "Apagado automático de una categoría: categoria, tras e inactivo (minutos; 0, nunca)", "permiso": "todo"},
-  {"metodo": "POST", "ruta": "/api/apagado/regla", "rol": "gestor", "que": "Regla de apagado por tipo de cuenta, grupo o persona: categoria, ambito, clave, tras e inactivo (null, hereda)", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/apagado/regla", "rol": "gestor", "que": "Regla de apagado por tipo de cuenta, grupo o persona: categoria, ambito, clave, tras e inactivo (null, hereda), prorroga (minutos; 0, no) y veces", "permiso": "todo", "solo_rust": true},
   {"metodo": "GET", "ruta": "/api/apagado/reglas", "rol": "gestor", "que": "Reglas de apagado por tipo de cuenta, grupo y persona", "permiso": "lectura", "solo_rust": true},
   {"metodo": "GET", "ruta": "/api/asistencia", "rol": "docente", "que": "Quién usó su escritorio y cuánto rato. En la dirección: desde y hasta (hora Unix), tipo y valor del ámbito", "permiso": "lectura"},
   {"metodo": "GET", "ruta": "/api/asistente", "rol": "docente", "que": "Quién eres y qué puede hacer la clave con la que llamas", "permiso": "lectura"},

@@ -357,6 +357,7 @@ async def apagado(cliente):
         pide.a.equipos._apagados()
         def avisos(py,rs):
             assert isinstance(py,dict)
+            rs.pop("boton",None); rs.pop("motivo",None)      # solo Rust dice con qué botón o por qué no
             for x in (py,rs):
                 if x.get("apaga"):
                     assert abs(x.pop("apaga")-time.time()-300)<30

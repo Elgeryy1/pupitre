@@ -64,7 +64,7 @@ async def main():
                 await pedir("admin", "apagado/regla", regla("rol", "alumno", n), cod=400)
             assert (await pedir("admin", "apagado/reglas"))["reglas"] == []
             x = await pedir("alumno", "equipos/e/apagado")
-            assert x == dict(tras=dict(minutos=0, de=""), inactivo=dict(minutos=0, de=""), exento=None), x
+            assert x == dict(tras=dict(minutos=0, de=""), inactivo=dict(minutos=0, de=""), prorroga=None, exento=None), x
 
             await pedir("gestor", "apagado/regla", regla("rol", "alumno", 240, 480))
             await pedir("gestor", "apagado/regla", regla("grupo", "A", inactivo=60))

@@ -346,3 +346,58 @@ fn las_reglas_no_paran_lo_que_esta_en_uso_ni_lo_protegido() -> Result<(), Error>
     assert_eq!(aviso_de(e)?, Some((10000., true)));
     Ok(())
 }
+
+#[test]
+fn la_prorroga_alarga_los_dos_plazos_y_se_cuenta() -> Result<(), Error> {
+    let t = tempfile::tempdir()?;
+    let p = portal_de_prueba(
+        t.path(),
+        "UPDATE escritorios SET estado='listo',encendido=1000;",
+    )?;
+    let mut e = p.estado()?;
+    let e = &mut *e;
+    e.equipos.inicio = 1000.;
+    e.bd.0.execute(
+        "INSERT INTO apagado_reglas VALUES('general','persona',(SELECT CAST(dueno AS TEXT) FROM escritorios),NULL,10,30,1)",
+        [],
+    )?;
+    apagados(e, 1400.)?;
+    assert_eq!(aviso_de(e)?, Some((1700., false)));
+    let (yo, _) = reglas::dueno(&e.bd.0, "e")?;
+    let yo = Persona {
+        id: yo.persona,
+        rol: serde_json::from_value(json!(yo.rol))?,
+        categoria: yo.categoria,
+    };
+    let que =
+        |e: &Estado, fin: f64, ahora: f64| prorroga::que(&e.bd.0, &yo, "e", (fin, false), ahora);
+    let prorroga::Que::Alargar {
+        minutos: 30,
+        contar: true,
+    } = que(e, 1700., 1500.)?
+    else {
+        panic!("no deja alargar");
+    };
+    prorroga::alargar(&e.bd.0, "e", 3500., true)?;
+    e.equipos.avisados.clear();
+    // Ni para ni avisa hasta que se acerque la hora nueva.
+    for ahora in [1700., 2500., 3100.] {
+        assert!(!apagados(e, ahora)?);
+        assert_eq!(aviso_de(e)?, None);
+    }
+    apagados(e, 3250.)?;
+    assert_eq!(aviso_de(e)?, Some((3550., false)));
+    assert!(
+        que(e, 3550., 3250.)?
+            .motivo()
+            .is_some_and(|m| m.contains("1 vez"))
+    );
+    assert!(apagados(e, 3550.)?);
+    // Encendido otra vez, la cuenta empieza de nuevo.
+    e.bd.0.execute(
+        "UPDATE escritorios SET estado='listo',encendido=4000,prorroga=0",
+        [],
+    )?;
+    assert!(que(e, 4600., 4400.)?.boton().is_some());
+    Ok(())
+}

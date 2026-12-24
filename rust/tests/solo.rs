@@ -765,3 +765,8 @@ fn ordenes_de_instalacion() -> std::io::Result<()> {
 fn reglas_de_apagado() -> std::io::Result<()> {
     probar("tests/apagado_reglas_solo.py")
 }
+
+#[test]
+fn prorroga_del_apagado() -> std::io::Result<()> {
+    probar("tests/prorroga_solo.py")
+}
