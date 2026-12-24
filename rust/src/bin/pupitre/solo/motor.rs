@@ -250,6 +250,19 @@ impl Simulado {
     pub(super) fn con_discos(mut self, datos: &Path) -> Self {
         let c = datos.join(DISCOS_DE_PRUEBA);
         self.discos = c.symlink_metadata().is_ok_and(|m| m.is_dir()).then_some(c);
+        // Con bytes delante, la base es la que dice la cabecera.
+        let escritas: Vec<_> = self
+            .bases
+            .keys()
+            .filter_map(|n| {
+                let mut primero = Vec::new();
+                let f = File::open(self.archivo(n)?).ok()?;
+                f.take(1 << 16).read_to_end(&mut primero).ok()?;
+                let base = base_escrita(&primero).unwrap_or_default();
+                primero.starts_with(b"QFI").then(|| (n.clone(), base))
+            })
+            .collect();
+        self.bases.extend(escritas);
         self
     }
     /// Dónde estarían los bytes de un disco. El nombre nunca sale de la carpeta.

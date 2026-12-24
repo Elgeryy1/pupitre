@@ -108,6 +108,15 @@ fn correr(
     tope: Duration,
     seguir: &mut Seguir<'_>,
 ) -> Result<(i32, Vec<u8>), Error> {
+    correr_hasta(carpeta, args, TOPE_SALIDA, tope, seguir)
+}
+fn correr_hasta(
+    carpeta: &Path,
+    args: &[&str],
+    largo: u64,
+    tope: Duration,
+    seguir: &mut Seguir<'_>,
+) -> Result<(i32, Vec<u8>), Error> {
     let salida = carpeta.join("salida");
     let mut hijo = Command::new("prlimit")
         .arg(format!("--as={MEMORIA}"))
@@ -145,9 +154,7 @@ fn correr(
         thread::sleep(Duration::from_millis(100));
     };
     let mut texto = Vec::new();
-    File::open(salida)?
-        .take(TOPE_SALIDA)
-        .read_to_end(&mut texto)?;
+    File::open(salida)?.take(largo).read_to_end(&mut texto)?;
     Ok((codigo.ok_or("qemu-img se ha cortado.")?, texto))
 }
 
@@ -192,6 +199,26 @@ pub(super) fn comprobar(
     })
 }
 
+/// Bytes con algo escrito en esa capa. `None` si no se puede saber.
+pub(super) fn datos(
+    carpeta: &Path,
+    disco: &Path,
+    tope: Duration,
+    seguir: &mut Seguir<'_>,
+) -> Result<Option<u64>, Error> {
+    let solo = cadena(std::slice::from_ref(&disco.to_path_buf()));
+    let args = ["map", "--output=json", &solo];
+    // Un disco muy troceado da una lista larga; si no cabe entera, no se entiende y no se sabe.
+    let (codigo, texto) = correr_hasta(carpeta, &args, 32 << 20, tope, seguir)?;
+    let x: Option<Vec<Value>> = serde_json::from_slice(&texto).ok();
+    Ok(x.filter(|_| codigo == 0).map(|l| {
+        l.iter()
+            .filter(|t| t["data"] == true && t["zero"] == false)
+            .filter_map(|t| t["length"].as_u64())
+            .fold(0, u64::saturating_add)
+    }))
+}
+
 /// Repara esa copia. Solo vale si después sale limpia.
 pub(super) fn reparar(
     carpeta: &Path,
@@ -205,19 +232,22 @@ pub(super) fn reparar(
 }
 
 /// Lo mismo en un archivo nuevo, conservando la capa de la que cuelga: `capas` es el disco y lo de debajo. El nuevo queda
-/// apuntando a `escrita`, la ruta que llevaba el original. `Ok(false)`: no ha quedado bien o no es igual.
+/// apuntando a `escrita`, la ruta que llevaba el original; con `suelto` lleva dentro lo de debajo y no apunta a nada.
+/// `Ok(false)`: no ha quedado bien o no es igual.
 pub(super) fn compactar(
     carpeta: &Path,
     capas: &[PathBuf],
     nuevo: &Path,
     escrita: Option<&str>,
+    suelto: bool,
     tope: Duration,
     seguir: &mut Seguir<'_>,
 ) -> Result<bool, Error> {
     let origen = cadena(capas);
     let texto = |p: &Path| p.to_str().map(str::to_owned).ok_or("Ruta no válida.");
     let destino = texto(nuevo)?;
-    let debajo = capas.get(1).map(|p| texto(p)).transpose()?;
+    let debajo = capas.get(1).filter(|_| !suelto);
+    let debajo = debajo.map(|p| texto(p)).transpose()?;
     let mut args = vec!["convert", "-q", "-O", "qcow2"];
     if let Some(d) = &debajo {
         args.extend(["-B", d, "-F", "qcow2"]);
@@ -232,6 +262,9 @@ pub(super) fn compactar(
     // Se compara todo lo que vería la máquina, con las mismas capas debajo.
     let mut del_nuevo = capas.to_vec();
     *del_nuevo.first_mut().ok_or("Falta el disco.")? = nuevo.into();
+    if suelto {
+        del_nuevo.truncate(1);
+    }
     let del_nuevo = cadena(&del_nuevo);
     if correr(
         carpeta,
