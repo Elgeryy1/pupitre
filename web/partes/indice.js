@@ -16,3 +16,4 @@ import "./windows.js";
 import "./ordenes.js";
 import "./manual.js";
 import "./cuidado.js";
+import "./diagnostico.js";

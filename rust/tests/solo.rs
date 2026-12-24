@@ -775,3 +775,8 @@ fn atascados_en_este_paso() -> std::io::Result<()> {
 fn atrasados() -> std::io::Result<()> {
     probar("tests/atrasados_solo.py")
 }
+
+#[test]
+fn por_que_no_me_va() -> std::io::Result<()> {
+    probar("tests/diagnostico_solo.py")
+}

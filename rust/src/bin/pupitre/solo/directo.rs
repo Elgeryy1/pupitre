@@ -11,6 +11,7 @@ use tokio::sync::watch;
 
 mod canales;
 mod consolas;
+mod diagnostico;
 mod enchufe;
 mod pantalla;
 mod programas;
