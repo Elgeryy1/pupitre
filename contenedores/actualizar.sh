@@ -20,7 +20,13 @@ for i in $IMAGENES; do docker tag "$i" "${i%:*}:anterior"; done
 docker compose build $PARTES
 # Con el portal parado la base está quieta: la copia es entera. La web no responde desde aquí hasta el final.
 docker compose stop portal
-docker compose run --rm --no-deps -T portal tar -C /datos -czf /datos/copias/antes-de-actualizar.tgz portal
+docker compose run --rm --no-deps -T portal tar -C /datos -czf /datos/copias/antes-de-actualizar.tgz portal || {
+  # Sin copia no se cambia nada: vuelven las imágenes de antes y el portal se queda como estaba.
+  for i in $IMAGENES; do docker tag "${i%:*}:anterior" "$i"; done
+  docker compose start portal
+  echo "No se ha podido copiar la base. No se ha cambiado nada; mira si queda sitio en la carpeta de copias."
+  exit 1
+}
 echo "Base copiada en la carpeta de copias: antes-de-actualizar.tgz"
 docker compose up -d --no-deps $PARTES
 docker compose ps
