@@ -75,7 +75,7 @@ with sync_playwright() as pw:
     expect(d.get_by_text("Lo que va pasando")).to_be_visible(); tid = d.url.split("/")[-1]; esc = escritorios()
 
     def turno(): return pide(d, f"guardia/turnos/{tid}")[1]
-    def verdes(): return all(p["montado"] and all(s["bien"] for s in p["servicios"]) for p in turno()["personas"])
+    def verdes(): l = turno()["personas"]; return len(l) == 2 and all(p["montado"] and p["servicios"] and all(s["bien"] for s in p["servicios"]) for p in l)
     ok("la empresa se monta y todo está en verde", espera(verdes, 180), turno()["personas"])
     r = vm(esc["ana"]["uuid"], "python3 -c \"import urllib.request as u; print(u.urlopen('http://127.0.0.1:8081/', timeout=9).read().decode())\" 2>&1")
     ok("las páginas responden dentro", "Hornos La Miga" in (r or ""), r)
