@@ -58,11 +58,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         ["partidas", _, "apodo"] if pone => alumno(|c| resolver(apodo(c))).map(Ruta::en_persona),
         [] if lee => docente(|c| resolver(lista(c))),
         [] if pone => docente(|c| resolver(guardar(c, None))),
-        [id] if !matches!(
-            *id,
-            "ajustes" | "mios" | "ejemplos" | "partidas"
-        ) =>
-        {
+        [id] if !matches!(*id, "ajustes" | "mios" | "ejemplos" | "partidas") => {
             if lee {
                 docente(|c| resolver(ver(c)))
             } else if pone {
