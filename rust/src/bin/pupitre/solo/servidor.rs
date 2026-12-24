@@ -350,6 +350,7 @@ mod pruebas {
         let bd = Connection::open_in_memory()?;
         bd.execute_batch("CREATE TABLE escritorios(ram INTEGER,uuid TEXT,estado TEXT);
             CREATE TABLE muestras(cuando INTEGER PRIMARY KEY,cpu REAL NOT NULL,ram INTEGER NOT NULL,ram_total INTEGER NOT NULL,encendidos INTEGER NOT NULL,temp REAL,disco INTEGER NOT NULL);")?;
+        bd.execute_batch(include_str!("../escritura/propias.sql"))?;
         Ok(bd)
     }
     fn lectura(ram: i64, ram_total: i64, temp: Option<f64>) -> Lectura {

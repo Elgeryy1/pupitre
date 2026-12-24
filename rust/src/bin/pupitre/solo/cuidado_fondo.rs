@@ -1311,6 +1311,7 @@ mod pruebas {
              INSERT INTO personas(id, usuario, nombre, rol, correo, avisos) VALUES(2, 'anabel', 'Anabel', 'alumno', 'ana@centro.test', 0);
              INSERT INTO ajustes VALUES('copias', '{\"activa\":true,\"desde\":1000000000}');",
         )?;
+        mem.execute_batch(include_str!("../escritura/propias.sql"))?;
         Ok(Escritor(mem))
     }
 
