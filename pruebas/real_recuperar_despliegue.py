@@ -160,8 +160,18 @@ def prueba():
     assert len(discos) >= 4, discos
 
     print("== Eliminar y matar el portal a mitad", flush=True)
-    pide("DELETE", f"despliegues/{d}")
+    def borrar():
+        try:
+            pide("DELETE", f"despliegues/{d}")
+        except (OSError, SystemExit, ValueError):
+            pass
+    hilo = threading.Thread(target=borrar)
+    hilo.start()
+    fin = time.time() + 30
+    while not mirar("SELECT 1 FROM despliegues WHERE borrando=1") and mirar("SELECT 1 FROM despliegues"):
+        assert time.time() < fin, "no llega a eliminarse"
     matar()
+    hilo.join(30)
     print("    al matarlo:", estados(), "despliegues:", len(mirar("SELECT 1 FROM despliegues")))
     arrancar()
     espera("que termine de eliminarse", lambda: not mirar("SELECT 1 FROM despliegues"))
