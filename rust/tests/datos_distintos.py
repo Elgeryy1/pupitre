@@ -50,27 +50,28 @@ PRACTICA = dict(titulo="La tuya", plantilla="base", enunciado="Sirve en el puert
                 huecos=HUECOS, criterios=CRITERIOS)
 
 
-def sembrar(a):
+def sembrar(a, fichas):
     base(a)
     a.hacer("INSERT INTO despliegues(id,nombre,dueno,categoria,creado,visible,borrando) VALUES('d9','Clase',3,'general',1,1,0)")
     a.hacer("INSERT INTO despliegue_piezas(id,despliegue,nombre,plantilla,ram,cpu,red,creado) VALUES('z9','d9','P','base',1024,1,'aislada',9)")
     a.hacer("INSERT INTO despliegue_para VALUES('d9','grupo','general/C')")
     for n in range(N):
         i = a.crear_persona(f"c{n:02}", f"Persona {n:02}", "C", "alumno", cifrada="externa$$")[0]
+        fichas[f"c{n:02}"] = a.abrir_sesion(i)
         a.hacer("INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado,so,windows,encendido,despliegue,pieza) VALUES(?,?,?,3,'base',?,?,1024,1,'aislada','listo',0,'','',5,'d9','z9')",
                 f"e{n:02}", f"E{n:02}", i, f"e{n:02}", f"vdi-e{n:02}")
     a.hacer("INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado,so,windows,encendido) VALUES('suyo','S',3,3,'base','suyo','vdi-suyo',1024,1,'aislada','listo',0,'','',5)")
 
 
 async def principal():
-    async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente, portales(sembrar) as (a, _, datos, sesiones):
+    fichas = {}
+    async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente, portales(lambda a: sembrar(a, fichas)) as (a, _, datos, sesiones):
         alumnos = {f"c{n:02}": Alumno(datos.parent / "casas" / f"e{n:02}") for n in range(N)}
         mia = Alumno(datos.parent / "casas" / "suyo")
         (datos / "agentes").mkdir()
         for n, x in enumerate(alumnos.values()):
             x.atender(datos / "agentes" / f"e{n:02}")
         mia.atender(datos / "agentes" / "suyo")
-        fichas = {f"c{n:02}": a.abrir_sesion(a.uno("SELECT id FROM personas WHERE usuario=?", f"c{n:02}")["id"]) for n in range(N)}
         fichas.update(sesiones)
         ids = {f"c{n:02}": a.uno("SELECT id FROM personas WHERE usuario=?", f"c{n:02}")["id"] for n in range(N)}
         url = None
