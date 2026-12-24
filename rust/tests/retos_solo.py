@@ -150,7 +150,7 @@ async def principal(cliente):
             x = await abrir(409)
             assert "RALUMNO" in x["error"] and "internet" in x["error"], x
             await cambia(("UPDATE escritorios SET red='aislada' WHERE id='ralumno'",),
-                         ("INSERT INTO redes(id,nombre,clase,dueno,categoria,grupo,rango,dhcp,falsear,proteger,creado) VALUES(700,'Puente','grupo',3,'general','A','10.7.0',1,0,1,1)",),
+                         ("INSERT INTO redes(id,nombre,clase,dueno,categoria,grupo,rango,dhcp,falsear,proteger,creado) VALUES(700,'Puente','grupo',3,'general','A','10.7.0.0/24',1,0,1,1)",),
                          ("INSERT INTO tarjetas(escritorio,red,orden,numero,mac) VALUES('ralumno',700,0,10,'52:54:00:00:07:01'),('fuera',700,0,11,'52:54:00:00:07:02')",))
             x = await abrir(409)
             assert "Puente" in x["error"] and "FUERA" in x["error"], x
@@ -172,7 +172,7 @@ async def principal(cliente):
                        ("POST", "recursos/escritorio/ralumno/redes", dict(redes=[0])), ("POST", "recursos/escritorio/ralumno/redes", dict(redes=[])),
                        ("POST", "recursos/escritorio/ralumno/redes", dict(redes=["personal"])),
                        ("POST", "redes/700/conectar", dict(escritorios=["fuera"])), ("POST", "redes/700/conectar", dict(escritorios=["ralumno"], quitar=True)),
-                       ("POST", "redes/700", dict(nombre="Otra", rango="10.8.0")), ("DELETE", "redes/700", None),
+                       ("POST", "redes/700", dict(nombre="Otra", rango="10.8.0.0/24")), ("DELETE", "redes/700", None),
                        ("POST", "redes-personales", dict(grupo="general/A"))]
             for metodo, ruta, d in caminos:
                 x = await pide("admin", metodo, ruta, d)
@@ -186,7 +186,7 @@ async def principal(cliente):
                           "INSERT INTO tarjetas(escritorio,red,orden,numero,mac) VALUES('fuera',700,0,11,'x')",
                           "INSERT INTO tarjetas(escritorio,red,orden,numero,mac) VALUES('rlibre',701,0,12,'x')",
                           "UPDATE tarjetas SET mac='y' WHERE red=700", "DELETE FROM tarjetas WHERE red=700",
-                          "UPDATE redes SET rango='10.9.0' WHERE id=700", "DELETE FROM redes WHERE id=700"):
+                          "UPDATE redes SET rango='10.9.0.0/24' WHERE id=700", "DELETE FROM redes WHERE id=700"):
                 try:
                     sql(orden)
                 except sqlite3.IntegrityError as e:
