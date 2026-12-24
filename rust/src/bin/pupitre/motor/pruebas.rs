@@ -23,7 +23,10 @@ fn ciclo_de_vida() {
             },
         );
         assert_eq!(f.get("u").map(|x| x.0), esperado);
-        assert_eq!(f.get("u").is_some_and(|x| x.1), esperado.is_some() && (que, detalle) == (5, 0));
+        assert_eq!(
+            f.get("u").is_some_and(|x| x.1),
+            esperado.is_some() && (que, detalle) == (5, 0)
+        );
     }
 }
 

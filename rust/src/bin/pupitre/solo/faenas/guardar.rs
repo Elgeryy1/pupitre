@@ -482,8 +482,9 @@ fn dice_por_que_se_paro() -> Result<(), Error> {
     ] {
         let x = Prueba::nueva(json!([]))?;
         if pedido {
-            x.pedir(|c| escritorios::ordenar(c, "apagar", "listo", "E", "ana"))?;
-            assert_eq!(x.uno::<String>("estado FROM escritorios")?, "apagando");
+            // Como lo deja `ordenar`; la orden entera se prueba en `motor_solo.py`.
+            paradas::pedir(&x.p.estado()?.bd.0, "e", "persona", Some(1), "")?;
+            x.sql("UPDATE escritorios SET estado='apagando' WHERE id='e'")?;
         }
         x.x.kvm.clone().forzar("u")?;
         x.x.se_paro("u", detalle);
