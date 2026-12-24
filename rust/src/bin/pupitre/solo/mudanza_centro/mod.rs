@@ -4,7 +4,7 @@ mod formato;
 mod pasos;
 use super::*;
 use pasos::{Marcha, Paso, Pedido, Plan, Salida};
-use recursos::{Res, conflicto, mal, resolver};
+use recursos::{Fallo, Res, conflicto, mal, resolver};
 use rusqlite::OptionalExtension;
 use sesion::consultas::{adjunto_csv, filas};
 use sha2::{Digest, Sha256};
@@ -470,7 +470,12 @@ fn copiar(
     let mut nueva = copias::Obra::nueva(p);
     nueva
         .meter(&volumen, capacidad, &mut datos)
-        .map_err(|_| fallo)?;
+        .map_err(|e| {
+            if let Fallo::Interno(e) = e {
+                eprintln!("Disco de una mudanza sin copiar: {e}");
+            }
+            fallo
+        })?;
     let suma = base16ct::lower::encode_string(&datos.suma.finalize());
     if datos.leido != d.bytes || suma != d.sha256 {
         return Err("Su disco no coincide con el SHA-256: está estropeado o lo han cambiado.".into());

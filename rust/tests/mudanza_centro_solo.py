@@ -116,6 +116,7 @@ class Portal:
 
 @asynccontextmanager
 async def abierto(cliente, datos, sesiones):
+    (datos / "discos-de-prueba").mkdir(exist_ok=True)
     p = await arrancar(datos)
     try:
         linea = (await asyncio.wait_for(p.stdout.readline(), 10)).decode().strip()
