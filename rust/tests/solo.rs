@@ -760,3 +760,13 @@ fn servidor_nuevo_interrumpido() -> std::io::Result<()> {
 fn ordenes_de_instalacion() -> std::io::Result<()> {
     probar("tests/instalar_cli.py")
 }
+
+#[test]
+fn grafica_entera() -> std::io::Result<()> {
+    probar("tests/graficas_solo.py")
+}
+
+#[test]
+fn grafica_en_uso_no_se_toca() -> std::io::Result<()> {
+    probar("tests/graficas_traza.py")
+}

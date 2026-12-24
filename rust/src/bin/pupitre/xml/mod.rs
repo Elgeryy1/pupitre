@@ -32,6 +32,9 @@ struct Equipo {
     preparar: Option<String>,
     video: String,
     grafica: Option<String>,
+    /// Direcciones PCI de la gráfica cedida entera. Salen del servidor.
+    #[serde(default)]
+    pci: Vec<String>,
     programa: bool,
     usb: bool,
     sonido: bool,
@@ -206,6 +209,35 @@ impl Equipo {
         Ok(())
     }
 
+    /// Con `managed='no'` libvirt no suelta nada del sistema ni lo devuelve: la tarjeta ya tiene que estar en
+    /// vfio-pci. Si no lo está, la máquina no arranca y no se toca nada.
+    fn cedidas(&self, d: &mut Element) -> Result<(), Error> {
+        for x in &self.pci {
+            let (dominio, bus, ranura, funcion) =
+                pupitre::tarjetas::partes(x).ok_or("Dirección PCI no válida.")?;
+            let mut aparato = nodo(
+                "hostdev",
+                &[("mode", "subsystem"), ("type", "pci"), ("managed", "no")],
+            );
+            let mut origen = Element::new("source");
+            poner(
+                &mut origen,
+                nodo(
+                    "address",
+                    &[
+                        ("domain", &format!("0x{dominio:04x}")),
+                        ("bus", &format!("0x{bus:02x}")),
+                        ("slot", &format!("0x{ranura:02x}")),
+                        ("function", &format!("0x{funcion:x}")),
+                    ],
+                ),
+            );
+            poner(&mut aparato, origen);
+            poner(d, aparato);
+        }
+        Ok(())
+    }
+
     fn generar(&self, red: &redes::Configuracion) -> Result<String, Error> {
         self.revisar()?;
         let mut r = Element::parse(include_bytes!("base.xml").as_slice())?;
@@ -237,6 +269,7 @@ impl Equipo {
         limites::dominio(&topes, &mut r);
         self.aceleracion(hijo(&mut r, "devices")?)?;
         self.examen(hijo(&mut r, "devices")?);
+        self.cedidas(hijo(&mut r, "devices")?)?;
         if self.rdp || self.entradas && !self.windows() {
             self.cerrada(&mut r)?;
         }
@@ -272,4 +305,38 @@ pub fn procesar() -> Result<(), Error> {
         salida.flush()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn la_grafica_entera_nunca_se_quita_al_sistema() -> Result<(), Error> {
+        let mut e: Equipo = serde_json::from_value(serde_json::json!({
+            "id":"a","generacion":1,"nombre":"a","uuid":"00000000-0000-0000-0000-000000000001","ram":1024,"cpu":1,
+            "so":"linux","firmware":"bios","tpm":false,"codigo":null,"nvram":null,"disco_bus":"virtio","disco":"/x/a",
+            "base":null,"disco2":null,"arranque":"disco","medios":[],"preparar":null,"video":"virtio","grafica":null,
+            "programa":false,"usb":false,"sonido":false,"pantallas":1,"rdp":false,"entradas":false,
+            "tarjeta_red":"virtio","red":"aislada","red_sitio":0,"tarjetas":[],"conmutador":0,"examen":"todo","limites":{}
+        }))?;
+        let mut d = Element::new("devices");
+        e.cedidas(&mut d)?;
+        assert!(d.children.is_empty());
+        e.pci = vec!["0000:01:00.0".into(), "0000:01:00.1".into()];
+        e.cedidas(&mut d)?;
+        let mut xml = Vec::new();
+        d.write(&mut xml)?;
+        let xml = String::from_utf8(xml)?;
+        assert_eq!(xml.matches("managed=\"no\"").count(), 2, "{xml}");
+        assert!(
+            !xml.contains("managed=\"yes\"") && xml.contains("bus=\"0x01\""),
+            "{xml}"
+        );
+        for mala in ["0000:01:00.0' x='", "../x", ""] {
+            e.pci = vec![mala.into()];
+            assert!(e.cedidas(&mut d).is_err(), "{mala}");
+        }
+        Ok(())
+    }
 }

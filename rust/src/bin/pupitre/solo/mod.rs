@@ -59,6 +59,7 @@ mod faenas;
 mod fichas_acceso;
 mod fichas_entradas;
 mod freno;
+mod graficas;
 mod grupos;
 mod guardar_proveedor;
 mod guardar_saml;
@@ -320,6 +321,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| papelera::ruta(metodo, camino))
         .or_else(|| espacio::ruta(metodo, camino))
         .or_else(|| recursos::ruta(metodo, camino))
+        .or_else(|| graficas::ruta(metodo, camino))
         .or_else(|| limites::ruta(metodo, camino))
         .or_else(|| redes::ruta(metodo, camino))
         .or_else(|| manual::ruta(metodo, camino))
@@ -659,6 +661,7 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "graficas_puestas",
             ],
             true,
         )?;
@@ -674,6 +677,7 @@ impl PortalSolo {
         };
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| puesta::sembrar(bd, &motor, ahora))?;
+        bd.a_la_vez(|bd| graficas::preparar(bd, &motor, ahora))?;
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| tareas::retomar(bd))?;
         bd.a_la_vez(|bd| practicas::retomar(bd))?;

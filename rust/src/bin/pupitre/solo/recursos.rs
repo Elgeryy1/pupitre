@@ -150,6 +150,8 @@ impl Recurso {
 fn capacidad(id: &str, unidades: i64) -> Result<i64, Error> {
     if id == "memoria" {
         encendido::memoria()
+    } else if id == graficas::RECURSO {
+        Ok(graficas::cedibles().len() as i64)
     } else {
         Ok(unidades)
     }
@@ -214,7 +216,12 @@ fn lista(c: &mut Contexto<'_>) -> Res<Cambio> {
         }
         x["unidades"] = capacidad(&id, x["unidades"].as_i64().unwrap_or_default())?.into();
         x["en_uso"] = reservas::repartir(bd, &id, "", &mut [])?.into();
-        x["se_puede"] = (id != "grafica" || grafica()).into();
+        x["se_puede"] = match id.as_str() {
+            "grafica" => grafica(),
+            graficas::RECURSO => !graficas::cedibles().is_empty(),
+            _ => true,
+        }
+        .into();
         if admin {
             x["compartida"] = json!(permisos::compartido_con(bd, "recurso", &id)?);
         }
@@ -268,7 +275,8 @@ fn poner(c: &mut Contexto<'_>) -> Res<Cambio> {
     } else {
         claves::texto(d, "detalle", "la descripción", 140)?
     };
-    let memoria = i == "memoria";
+    // Lo que hay lo cuenta el servidor, no quien administra.
+    let memoria = i == "memoria" || i == graficas::RECURSO;
     let unidades = if memoria {
         0
     } else {
@@ -306,7 +314,7 @@ fn poner(c: &mut Contexto<'_>) -> Res<Cambio> {
 
 fn borrar(c: &mut Contexto<'_>) -> Res<Cambio> {
     let r = buscar(c.bd, c.camino[1], None)?;
-    if matches!(r.id.as_str(), "memoria" | "grafica") {
+    if matches!(r.id.as_str(), "memoria" | "grafica" | graficas::RECURSO) {
         return conflicto("Este recurso es del portal: puedes desactivarlo, no eliminarlo.".into());
     }
     grupos::avisar_de(

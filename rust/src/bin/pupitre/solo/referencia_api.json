@@ -231,6 +231,7 @@
   {"metodo": "GET", "ruta": "/api/repartos/{id}/personas/{persona}", "rol": "docente", "que": "Los resultados de una persona, con sus pruebas. «salida» la escribe su escritorio: no es de fiar", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/repartos/{id}/propuestas", "rol": "docente", "que": "Propone el comentario y, si quieres, la nota de una persona: de, motivo, persona, comentario y nota", "permiso": "todo", "campos": {"de": "", "motivo": "", "persona": "", "comentario": "", "nota": ""}},
   {"metodo": "GET", "ruta": "/api/reservas", "rol": "alumno", "que": "Reservas de un recurso. En la dirección: recurso, desde, hasta (hora Unix)", "permiso": "todo"},
+  {"metodo": "GET", "ruta": "/api/graficas", "rol": "admin", "que": "Tarjetas gráficas del servidor, cuáles se pueden ceder y por qué no las demás", "permiso": "todo", "solo_rust": true},
   {"metodo": "POST", "ruta": "/api/reservas", "rol": "alumno", "que": "Reserva: recurso, titulo, ambito, objeto, unidades, fecha, desde, hasta, semanas, sustituir", "permiso": "todo", "campos": {"recurso": "", "titulo": "", "ambito": "", "objeto": "", "unidades": "", "fecha": "", "desde": "", "hasta": "", "semanas": "", "sustituir": ""}},
   {"metodo": "DELETE", "ruta": "/api/reservas/{id}", "rol": "alumno", "que": "Anula una reserva. Con serie=1, todas las semanas", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/servidor", "rol": "admin", "que": "Procesador, memoria, discos y máquinas del servidor", "permiso": "todo"},

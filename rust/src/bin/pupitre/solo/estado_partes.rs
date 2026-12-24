@@ -69,12 +69,15 @@ fn finales(
         .map(|(id, (t, h))| (id, (t as f64, "horario", h)))
         .collect();
     let mut consulta = bd.prepare(
-        "SELECT u.escritorio,u.hasta FROM usa u JOIN recursos r ON r.id=u.recurso AND r.obligatoria=1 WHERE u.hasta>? AND u.hasta<?",
+        "SELECT u.escritorio,u.hasta,g.reserva IS 0 FROM usa u JOIN recursos r ON r.id=u.recurso AND (r.obligatoria=1 OR r.id='tarjeta')
+        LEFT JOIN graficas_puestas g ON g.escritorio=u.escritorio AND r.id='tarjeta' WHERE u.hasta>? AND u.hasta<?",
     )?;
-    for x in consulta.query_map([ahora, ahora + AVISO], |f| Ok((f.get(0)?, f.get(1)?)))? {
-        let (id, hasta): (String, f64) = x?;
+    for x in consulta.query_map([ahora, ahora + AVISO], |f| {
+        Ok((f.get(0)?, f.get(1)?, f.get(2)?))
+    })? {
+        let (id, hasta, ajena): (String, f64, bool) = x?;
         if !dentro.0.contains(&id) && res.get(&id).is_none_or(|x| x.0 > hasta) {
-            res.insert(id, (hasta, "reserva", 0));
+            res.insert(id, (hasta, if ajena { "grafica" } else { "reserva" }, 0));
         }
     }
     let (cuando, sobran) = reservas::sobran(bd, ahora, |id| {

@@ -59,7 +59,10 @@ pub(super) fn repartir(
     activas: &mut [&mut Reserva],
 ) -> Result<i64, Error> {
     let memoria = recurso == "memoria";
-    let sql = if memoria {
+    // La gráfica la tiene quien la tiene puesta, no quien la acaba de marcar estando ya en marcha.
+    let sql = if recurso == graficas::RECURSO {
+        "SELECT e.id,e.dueno,1 FROM escritorios e JOIN graficas_puestas g ON g.escritorio=e.id WHERE e.id<>?1 AND ?2='tarjeta' AND e.estado IN('arrancando','listo','apagando')"
+    } else if memoria {
         "SELECT id,dueno,ram FROM escritorios WHERE id<>?1 AND estado IN('arrancando','listo','apagando','guardando')"
     } else {
         "SELECT e.id,e.dueno,1 FROM escritorios e JOIN usa u ON u.escritorio=e.id WHERE e.id<>?1 AND u.recurso=?2 AND e.estado IN('arrancando','listo','apagando')"
@@ -130,8 +133,14 @@ pub(super) fn permitir(
             )));
         }
         let memoria = recurso == "memoria";
+        let tarjeta = recurso == graficas::RECURSO;
+        if tarjeta && let Some(m) = graficas::vetado(bd, dueno)? {
+            return Ok(Some(m));
+        }
         let (gasto, capacidad, margen) = if memoria {
             (ram, max, MARGEN)
+        } else if tarjeta {
+            (1, graficas::cedibles().len() as i64, 0.)
         } else {
             (1, r.get::<_, i64>(4)?, 0.)
         };
@@ -168,6 +177,14 @@ pub(super) fn permitir(
             let apartado: i64 = activas.iter().map(|x| x.queda).sum();
             let libre = (capacidad - total - apartado).max(0);
             if gasto > libre {
+                if tarjeta {
+                    let reservada = activas
+                        .iter()
+                        .filter(|x| x.queda > 0)
+                        .map(|x| x.fin)
+                        .reduce(f64::min);
+                    return Ok(Some(graficas::ocupada(bd, id, t, capacidad, reservada)?));
+                }
                 if apartado > 0 {
                     let hora = fecha(activas.iter().map(|x| x.fin).fold(t, f64::max))?;
                     let cuanto = if memoria {
@@ -198,7 +215,7 @@ pub(super) fn permitir(
 pub(super) fn vencidos(bd: &Connection, t: f64) -> Result<Vec<(String, String)>, Error> {
     let mut consulta = bd.prepare(
         "SELECT u.recurso,u.hasta,r.nombre,e.id,e.dueno FROM usa u JOIN recursos r ON r.id=u.recurso
-        JOIN escritorios e ON e.id=u.escritorio WHERE u.hasta>0 AND r.obligatoria=1 AND e.estado IN('arrancando','listo')",
+        JOIN escritorios e ON e.id=u.escritorio WHERE u.hasta>0 AND r.obligatoria=1 AND r.id<>'tarjeta' AND e.estado IN('arrancando','listo')",
     )?;
     let filas = consulta
         .query_map([], |r| {
@@ -225,6 +242,95 @@ pub(super) fn vencidos(bd: &Connection, t: f64) -> Result<Vec<(String, String)>,
         } else if fin == 0. && t > hasta + GRACIA {
             res.push((id, nombre));
         }
+    }
+    Ok(res)
+}
+
+/// Las gráficas. Quien arrancó con reserva se para al acabarla, como con lo demás. Quien no, sigue hasta que la
+/// tarjeta que tiene esté reservada por otra persona. En los dos casos `usa.hasta` dice cuándo, y se avisa antes.
+pub(super) fn vencidas(bd: &Connection, t: f64) -> Result<Vec<(String, &'static str)>, Error> {
+    struct Puesta {
+        id: String,
+        dueno: i64,
+        hasta: f64,
+        reserva: bool,
+        nuevo: f64,
+    }
+    let mut puestas = bd
+        .prepare(
+            "SELECT e.id,e.dueno,u.hasta,g.reserva FROM graficas_puestas g JOIN escritorios e ON e.id=g.escritorio
+            JOIN usa u ON u.escritorio=e.id AND u.recurso='tarjeta' WHERE e.estado IN('arrancando','listo') ORDER BY e.encendido,e.id",
+        )?
+        .query_map([], |r| {
+            Ok(Puesta {
+                id: r.get(0)?,
+                dueno: r.get(1)?,
+                hasta: r.get(2)?,
+                reserva: r.get(3)?,
+                nuevo: 0.,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if puestas.is_empty() {
+        return Ok(vec![]);
+    }
+    let reservas = leer(bd, graficas::RECURSO, t, t + 2. * 86400.)?;
+    let capacidad = graficas::cedibles().len() as i64;
+    let mut res = vec![];
+    let mut grupos = vec![];
+    for x in &mut puestas {
+        let suyos = grupos_de(bd, x.dueno)?;
+        let fin = seguido(&reservas, t, |r| r.cubre(&x.id, x.dueno, &suyos));
+        if fin > 0. {
+            (x.reserva, x.nuevo) = (true, fin);
+        } else if x.reserva {
+            // La han anulado: desde ahora cuenta el margen.
+            x.nuevo = x.hasta.min(t);
+            if t > x.nuevo + GRACIA {
+                res.push((x.id.clone(), "Ha terminado la reserva de la gráfica."));
+            }
+        }
+        grupos.push(suyos);
+    }
+    // Las libres de reserva: la última en empezar es la primera en dejar sitio.
+    for cuando in reservas.iter().map(|r| r.inicio) {
+        let activas = reservas
+            .iter()
+            .filter(|r| r.inicio <= cuando && cuando < r.fin)
+            .collect::<Vec<_>>();
+        let mut queda = activas.iter().map(|r| r.queda).collect::<Vec<_>>();
+        let apartado: i64 = queda.iter().sum();
+        let mut sin = vec![];
+        for (n, x) in puestas.iter().enumerate() {
+            let suya = activas
+                .iter()
+                .zip(&mut queda)
+                .find(|(r, q)| **q > 0 && r.cubre(&x.id, x.dueno, &grupos[n]));
+            match suya {
+                Some((_, q)) => *q -= 1,
+                None if !x.reserva && x.nuevo == 0. => sin.push(n),
+                None => {}
+            }
+        }
+        let sobran = (apartado + sin.len() as i64 - capacidad).clamp(0, sin.len() as i64);
+        for n in sin.into_iter().rev().take(sobran as usize) {
+            puestas[n].nuevo = cuando;
+        }
+    }
+    for x in puestas {
+        if !x.reserva && x.nuevo > 0. && t > x.nuevo + GRACIA {
+            res.push((x.id.clone(), "La gráfica está reservada por otra persona."));
+        }
+        if x.nuevo != x.hasta {
+            bd.execute(
+                "UPDATE usa SET hasta=? WHERE escritorio=? AND recurso='tarjeta'",
+                params![x.nuevo, x.id],
+            )?;
+        }
+        bd.execute(
+            "UPDATE graficas_puestas SET reserva=? WHERE escritorio=?",
+            params![x.reserva, x.id],
+        )?;
     }
     Ok(res)
 }

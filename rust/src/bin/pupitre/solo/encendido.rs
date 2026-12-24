@@ -218,8 +218,13 @@ pub(super) fn iniciar(c: &mut Contexto<'_>, id: &str) -> Result<Option<String>, 
     if let Some(m) = enchufes::reservar(c.bd, id)? {
         return Ok(Some(m));
     }
+    if let Some(m) = graficas::asignar(c.bd, c.motor, id)? {
+        enchufes::soltar(c.bd, id)?;
+        return Ok(Some(m));
+    }
     if let Err(e) = c.motor.encender(&uuid, &volumen) {
         enchufes::soltar(c.bd, id)?; // un horario sigue con los demás y confirma
+        graficas::soltar(c.bd, id)?;
         return Err(e);
     }
     let estado = if c.motor.tarda() {
