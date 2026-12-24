@@ -9,7 +9,7 @@ use recursos::{Fallo, Res, conflicto, falta, mal, resolver};
 use rusqlite::{Params, params_from_iter};
 use sesion::consultas::{filas, gobierna};
 use std::collections::{HashMap, HashSet};
-mod comprobaciones;
+pub(super) mod comprobaciones;
 mod fondo;
 mod guiones;
 mod repartos;

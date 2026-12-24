@@ -12,7 +12,7 @@ const aqui = () => location.hash.slice(1).split("/"), vistaDe = (id) => ganchos.
 const hay = (frase) => frase.every((x) => !x.seccion || vistaDe(x.seccion));
 // Lo de cada cual delante: su tipo de cuenta y después los que pueden menos.
 const de = (p) => p.tambien.includes(yo.rol) ? yo.rol : p.para;
-const mias = () => paginas.filter((p) => p.pasos.every(hay)).sort((a, b) => ROLES.indexOf(de(b)) - ROLES.indexOf(de(a)) || a.orden - b.orden);
+const mias = () => paginas.filter((p) => p.pasos.every(hay) && (datos?.taller || !p.pantallas.includes("taller"))).sort((a, b) => ROLES.indexOf(de(b)) - ROLES.indexOf(de(a)) || a.orden - b.orden);
 export const paginaDe = (pantalla) => mias().find((p) => p.pantallas.includes(pantalla || "inicio"));
 
 // En la consola no hay secciones a las que ir: «suelta» deja solo los nombres.
