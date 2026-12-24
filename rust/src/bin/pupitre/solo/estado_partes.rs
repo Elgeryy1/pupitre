@@ -165,6 +165,7 @@ impl Partes<'_> {
             res["tareas"] = tareas.into();
             res["entregas"] = entregas;
         }
+        sin_usar(bd, p, res)?;
         self.finales.repasar(bd, self.aula);
         recursos(bd, p, &self.finales.lista, res)?;
         if let Some(m) = moodle::estado(bd, p)? {
@@ -175,6 +176,25 @@ impl Partes<'_> {
         }
         Ok(())
     }
+}
+
+/// El aviso de que un escritorio suyo irá a la papelera por no usarse.
+fn sin_usar(bd: &Connection, p: &Persona, res: &mut Value) -> Result<(), Error> {
+    // Las pruebas que montan la base a mano no tienen estas tablas.
+    let Ok(mut consulta) = bd.prepare(
+        "SELECT v.escritorio,v.fecha FROM desuso_avisos v JOIN escritorios e ON e.id=v.escritorio WHERE e.dueno=?",
+    ) else {
+        return Ok(());
+    };
+    let fechas: HashMap<String, f64> = consulta
+        .query_map([p.id], |f| Ok((f.get(0)?, f.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for e in lista(res, "escritorios")? {
+        if let Some(fecha) = e["id"].as_str().and_then(|id| fechas.get(id)) {
+            e["desuso"] = json!(fecha);
+        }
+    }
+    Ok(())
 }
 
 // Despliegues

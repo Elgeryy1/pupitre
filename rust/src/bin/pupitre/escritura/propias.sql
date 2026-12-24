@@ -15,3 +15,14 @@ CREATE TRIGGER IF NOT EXISTS apagado_reglas_sin_grupo AFTER DELETE ON grupos BEG
   DELETE FROM apagado_reglas WHERE ambito='grupo' AND categoria=OLD.categoria AND clave=OLD.nombre; END;
 CREATE TRIGGER IF NOT EXISTS apagado_reglas_sin_categoria AFTER DELETE ON categorias BEGIN
   DELETE FROM apagado_reglas WHERE categoria=OLD.id; END;
+-- Limpieza de lo que nadie usa. Apagada hasta que administración la active.
+CREATE TABLE IF NOT EXISTS desuso(n INTEGER PRIMARY KEY CHECK(n=1), activo INTEGER NOT NULL, dias INTEGER NOT NULL, aviso INTEGER NOT NULL,
+  tope INTEGER NOT NULL, reloj REAL NOT NULL, desde REAL NOT NULL, pasada REAL NOT NULL);
+INSERT OR IGNORE INTO desuso VALUES(1,0,180,14,5,CAST(strftime('%s','now') AS REAL),CAST(strftime('%s','now') AS REAL),0);
+CREATE TABLE IF NOT EXISTS desuso_usos(escritorio TEXT PRIMARY KEY, cuando REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS desuso_avisos(escritorio TEXT PRIMARY KEY, avisado REAL NOT NULL, fecha REAL NOT NULL, correo INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS desuso_protegidos(escritorio TEXT PRIMARY KEY);
+CREATE TRIGGER IF NOT EXISTS desuso_fuera AFTER DELETE ON escritorios BEGIN
+  DELETE FROM desuso_usos WHERE escritorio=OLD.id;
+  DELETE FROM desuso_avisos WHERE escritorio=OLD.id;
+  DELETE FROM desuso_protegidos WHERE escritorio=OLD.id; END;

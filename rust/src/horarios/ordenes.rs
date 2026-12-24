@@ -165,6 +165,14 @@ impl Horarios<'_> {
         self.bd.execute("INSERT INTO registro(cuando,quien,que,persona,rol,categoria) SELECT ?,'horario',?,p.id,p.rol,p.categoria FROM (SELECT 1) LEFT JOIN personas p ON p.usuario='horario'",params![ahora(),texto])?;
         Ok(())
     }
+    /// Los escritorios que tienen algún horario activo.
+    pub fn incluidos(&self) -> Resultado<std::collections::HashSet<String>> {
+        let mut res = std::collections::HashSet::new();
+        for x in self.activos()? {
+            res.extend(self.escritorios(&x)?.into_iter().map(|e| e.id));
+        }
+        Ok(res)
+    }
     pub fn por_parar(
         &self,
         s: &impl Servicio,

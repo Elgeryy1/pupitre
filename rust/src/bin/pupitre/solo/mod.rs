@@ -41,6 +41,7 @@ mod cuidado_fondo;
 mod cuotas;
 mod despedir;
 mod despliegues;
+mod desuso;
 mod direccion_acceso;
 mod directo;
 mod discos;
@@ -319,6 +320,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| escritorios::ruta(metodo, camino))
         .or_else(|| miniaturas::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
+        .or_else(|| desuso::ruta(metodo, camino))
         .or_else(|| espacio::ruta(metodo, camino))
         .or_else(|| recursos::ruta(metodo, camino))
         .or_else(|| limites::ruta(metodo, camino))
@@ -651,6 +653,10 @@ impl PortalSolo {
                 "apagados",
                 "apagado_reglas",
                 "apagado_cambio",
+                "desuso",
+                "desuso_usos",
+                "desuso_avisos",
+                "desuso_protegidos",
                 "claves_antes",
                 "claves_api",
                 "fichas",

@@ -78,7 +78,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 **Discos y copias**
 - ⬜ Comprobar, reparar y compactar discos, con repaso nocturno
 - ⬜ Meter el segundo disco en los puntos de recuperación
-- ⬜ Mandar a la papelera lo que nadie usa, con aviso
+- ✅ Mandar a la papelera lo que nadie usa, con aviso: apagado de fábrica, con fecha, tope diario y sin borrar nada del todo (solo portal en Rust; `g/limpieza-desuso`)
 - ⬜ Previsión: «a este ritmo se llena en 18 días»
 - ⬜ Ensayo semanal: restaurar una copia y ver que arranca (empezado en `servidor`)
 - ⬜ Copias cifradas y que no arranquen en hora de clase
