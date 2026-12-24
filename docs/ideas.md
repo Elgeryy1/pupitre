@@ -56,7 +56,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ Límite de procesadores repartidos en el servidor
 
 **Abrir el escritorio**
-- ⬜ Estado del Escritorio remoto a la vista antes de pulsar
+- ⬜ Estado del Escritorio remoto a la vista antes de pulsar (hecho para todas las formas de abrir en la rama `g/visor-listo`, sin unir)
 - ⬜ Enlace sin cuenta también con SPICE y Escritorio remoto
 - ⬜ Cifrar SPICE
 - ⬜ Micrófono e impresión
