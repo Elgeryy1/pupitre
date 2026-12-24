@@ -304,7 +304,9 @@ mod pruebas {
 
     fn ip(proto: u8, resto: &[u8]) -> Vec<u8> {
         let mut t = [&[255; 6][..], &[2; 6], &[8, 0]].concat();
-        t.extend([0x45, 0, 0, 0, 0, 0, 0, 0, 64, proto, 0, 0, 10, 0, 0, 1, 10, 0, 0, 2]);
+        t.extend([
+            0x45, 0, 0, 0, 0, 0, 0, 0, 64, proto, 0, 0, 10, 0, 0, 1, 10, 0, 0, 2,
+        ]);
         t.extend(resto);
         t
     }
@@ -317,7 +319,11 @@ mod pruebas {
         let mut dhcp = vec![0, 68, 0, 67, 0, 0, 0, 0];
         dhcp.resize(248, 0);
         dhcp.extend([99, 4, 1, 2, 3, 4, 53, 1, 3, 255]);
-        let tcp = [&[0x9c, 0x40, 0, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0x50, 0x12][..], secreto].concat();
+        let tcp = [
+            &[0x9c, 0x40, 0, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0x50, 0x12][..],
+            secreto,
+        ]
+        .concat();
         let mut arp = [&[255; 6][..], &[2; 6], &[8, 6, 0, 1, 8, 0, 6, 4, 0, 1]].concat();
         arp.extend([2, 2, 2, 2, 2, 2, 10, 0, 0, 1, 0, 0, 0, 0, 0, 0, 10, 0, 0, 2]);
         let mut archivo = Vec::new();
@@ -346,7 +352,10 @@ mod pruebas {
                 ("tcp", "Puerto 40000 → 80 [SYN, ACK]"),
             ]
         );
-        assert_eq!((filas[1].origen.as_str(), filas[1].maquina.as_str()), ("10.0.0.1", "PC"));
+        assert_eq!(
+            (filas[1].origen.as_str(), filas[1].maquina.as_str()),
+            ("10.0.0.1", "PC")
+        );
         assert_eq!(filas[1].hora, 1.);
         assert!(!serde_json::to_string(&filas).unwrap().contains("secreta"));
         assert_eq!(ultimas(&archivo, "icmp", 100).0.len(), 1);
@@ -384,7 +393,10 @@ mod pruebas {
             ultimas(&roto, "", 5);
         }
         let largos = [6u32, 40, 0, 0, u32::MAX, u32::MAX, 0, 0, 0, 40];
-        let b = largos.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>();
+        let b = largos
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect::<Vec<_>>();
         assert!(ultimas(&b, "", 5).0.is_empty());
     }
 }

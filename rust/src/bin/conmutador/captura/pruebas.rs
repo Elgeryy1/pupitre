@@ -142,15 +142,24 @@ fn dos_capturas_y_solo_lo_entregado() {
     assert!(c.grabado().is_empty());
     let l = tramas(&leer(&uno, 4));
     assert_eq!(l.len(), 4);
-    assert_eq!(l[0], (enviadas[0].clone(), enviadas[0].len(), "Cliente".into()));
-    assert_eq!(l[1], (enviadas[1].clone(), enviadas[1].len(), "Servidor".into()));
+    assert_eq!(
+        l[0],
+        (enviadas[0].clone(), enviadas[0].len(), "Cliente".into())
+    );
+    assert_eq!(
+        l[1],
+        (enviadas[1].clone(), enviadas[1].len(), "Servidor".into())
+    );
     // La pregunta y lo que contesta el conmutador.
     assert_eq!(l[2].0, pregunta);
     assert_eq!((l[3].2.as_str(), &l[3].0[..6]), ("Pupitre", &A[..]));
     let l = tramas(&leer(&dos, 1));
     assert_eq!(l, [(otra.clone(), otra.len(), "Otra".into())]);
     use std::os::unix::fs::PermissionsExt;
-    assert_eq!(std::fs::metadata(&uno).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(
+        std::fs::metadata(&uno).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
 }
 
 #[test]
@@ -159,7 +168,8 @@ fn con_la_cola_llena_la_red_no_pierde_nada() {
     c.poner(&mut orden(json!([])), Instant::now()).unwrap();
     // Nadie lee la cola: es un disco que no responde.
     let (cola, _atascado) = sync_channel(3);
-    c.capturas.insert(1, Grabacion::de_prueba(cola, 1 << 30, 4e9));
+    c.capturas
+        .insert(1, Grabacion::de_prueba(cola, 1 << 30, 4e9));
     let t = trama(B, A, &[8, 0, 1, 2]);
     for _ in 0..5000 {
         assert_eq!(envia(&mut c, 97, &t), 1);
@@ -175,7 +185,8 @@ fn topes_de_tamano_y_tiempo() {
     let t = trama(B, A, &[8, 0, 1, 2]);
     let uno = bloque(&t, None, 0).len() as u64;
     let (cola, recibe) = sync_channel(64);
-    c.capturas.insert(1, Grabacion::de_prueba(cola, 3 * uno + 5, 4e9));
+    c.capturas
+        .insert(1, Grabacion::de_prueba(cola, 3 * uno + 5, 4e9));
     for _ in 0..10 {
         assert_eq!(envia(&mut c, 97, &t), 1);
     }
@@ -183,7 +194,8 @@ fn topes_de_tamano_y_tiempo() {
     assert_eq!((n, octetos, fin), (3, 3 * uno, "tamaño"));
     assert_eq!(recibe.try_iter().count(), 3);
     let (cola, recibe) = sync_channel(64);
-    c.capturas.insert(1, Grabacion::de_prueba(cola, 1 << 20, 1.));
+    c.capturas
+        .insert(1, Grabacion::de_prueba(cola, 1 << 20, 1.));
     assert_eq!(envia(&mut c, 97, &t), 1);
     assert_eq!(c.grabado()["prueba"].3, "tiempo");
     assert_eq!(recibe.try_iter().count(), 0);

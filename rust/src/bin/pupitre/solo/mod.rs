@@ -1332,7 +1332,9 @@ impl PortalSolo {
                         Err(r) => return Ok(r.unwrap_or_else(pendiente)),
                     };
                 drop(bd);
-                estado.conmutador.avisar_capturas(&estado.bd.0, &mut datos)?;
+                estado
+                    .conmutador
+                    .avisar_capturas(&estado.bd.0, &mut datos)?;
                 drop(estado); // pasarlo a texto no necesita la base
                 return Ok(sesion::json_respuesta(StatusCode::OK, datos));
             }

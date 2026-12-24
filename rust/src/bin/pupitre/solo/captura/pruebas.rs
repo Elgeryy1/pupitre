@@ -37,7 +37,11 @@ fn para_al_llegar_al_tope_y_borra_lo_viejo() -> Result<(), Error> {
             .insert(id.into(), (7, 2, 900, por.into()));
     }
     c.revisar(&bd, 100.);
-    let motivos = c.lista.iter().map(|x| x.motivo.as_str()).collect::<Vec<_>>();
+    let motivos = c
+        .lista
+        .iter()
+        .map(|x| x.motivo.as_str())
+        .collect::<Vec<_>>();
     assert_eq!(
         motivos,
         [
@@ -48,7 +52,10 @@ fn para_al_llegar_al_tope_y_borra_lo_viejo() -> Result<(), Error> {
     );
     assert_eq!((c.lista[1].tramas, c.lista[1].perdidas), (7, 2));
     assert!(c.tocada && c.pedidas(&bd)?.is_empty());
-    assert_eq!(bd.query_row("SELECT count(*) FROM registro", [], |f| f.get::<_, i64>(0))?, 3);
+    assert_eq!(
+        bd.query_row("SELECT count(*) FROM registro", [], |f| f.get::<_, i64>(0))?,
+        3
+    );
     c.repasar(&bd, 100. + GUARDA);
     assert_eq!(c.lista.len(), 3);
     c.repasar(&bd, 101. + GUARDA);

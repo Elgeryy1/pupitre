@@ -22,7 +22,8 @@ const DE_CADA: usize = 3;
 const EN_TOTAL: usize = 12;
 /// Las últimas que se enseñan en la web.
 const FILAS: usize = 100;
-const AJENA: &str = "En esta red hay máquinas de otras personas: solo la puede capturar quien la gobierna.";
+const AJENA: &str =
+    "En esta red hay máquinas de otras personas: solo la puede capturar quien la gobierna.";
 const EXAMEN: &str = "Durante un examen no se puede capturar el tráfico.";
 
 /// Tramas, perdidas, octetos y por qué ha parado, según el conmutador.
@@ -408,7 +409,13 @@ impl PortalSolo {
                 }
                 // Sitio para la nueva: fuera las acabadas más antiguas.
                 let acabada = |c: &Captura| c.acabada.is_some();
-                while capturas.lista.iter().filter(|c| c.persona == persona.id).count() >= DE_CADA {
+                while capturas
+                    .lista
+                    .iter()
+                    .filter(|c| c.persona == persona.id)
+                    .count()
+                    >= DE_CADA
+                {
                     let Some(i) = capturas
                         .lista
                         .iter()
@@ -429,7 +436,9 @@ impl PortalSolo {
                     params![red, persona.id],
                     |f| Ok((f.get::<_, String>(0)?, f.get::<_, String>(1)?)),
                 )?;
-                anotar(format!("Empieza a capturar el tráfico de la red «{red_nombre}»"))?;
+                anotar(format!(
+                    "Empieza a capturar el tráfico de la red «{red_nombre}»"
+                ))?;
                 let c = Captura {
                     id: format!("{:016x}", rand::random::<u64>()),
                     persona: persona.id,
@@ -502,17 +511,11 @@ impl PortalSolo {
                     return Ok(error(StatusCode::FORBIDDEN, EXAMEN));
                 }
                 if c.gobierno && permiso(bd, &persona, c.red)? != Permiso::Gobierna {
-                    return Ok(error(
-                        StatusCode::FORBIDDEN,
-                        "Ya no gobiernas esa red.",
-                    ));
+                    return Ok(error(StatusCode::FORBIDDEN, "Ya no gobiernas esa red."));
                 }
                 let ver = matches!(o, Orden::Tramas(_));
                 if !ver {
-                    anotar(format!(
-                        "Descarga una captura de la red «{}»",
-                        c.red_nombre
-                    ))?;
+                    anotar(format!("Descarga una captura de la red «{}»", c.red_nombre))?;
                 }
                 let archivo = capturas.archivo(&c.id);
                 let nombre = format!(

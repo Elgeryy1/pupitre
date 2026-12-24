@@ -185,7 +185,10 @@ impl Conmutador {
             nuevo.sitio.insert((t.red, t.mac), f.puerto);
             nuevo.tarjetas.insert(f.puerto, t);
         }
-        for p in std::mem::take(&mut orden.capturas).into_iter().take(A_LA_VEZ) {
+        for p in std::mem::take(&mut orden.capturas)
+            .into_iter()
+            .take(A_LA_VEZ)
+        {
             let red = p.red;
             let g = match self.capturas.remove(&red) {
                 Some(mut g) if g.id == p.id => {

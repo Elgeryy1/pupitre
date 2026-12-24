@@ -115,7 +115,9 @@ fn escribir(archivo: PathBuf, cola: &Receiver<Vec<u8>>) -> std::io::Result<()> {
 }
 
 fn segundos(t: SystemTime) -> f64 {
-    t.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64()
+    t.duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
 }
 
 impl Grabacion {
