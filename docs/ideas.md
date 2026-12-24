@@ -110,7 +110,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 ### Para dar clase
 - ⬜ **Taller de averías:** el alumno recibe una máquina rota y tiene que arreglarla
 - ⬜ **Cuaderno que se escribe solo:** guarda capturas con hora y monta la memoria
-- ⬜ **Grabar una guía:** el docente hace la práctica una vez y salen los pasos. Se graba desde la consola del navegador (no desde otros programas), se revisa y se publica en una práctica. Está en `g/grabar-guia`, sin unir ni probar con una máquina real
+- ⬜ **Grabar una guía:** el docente hace la práctica una vez y salen los pasos. Se graba desde la consola del navegador (no desde otros programas), se revisa y se publica en una práctica. Está en `g/grabar-guia`, probada con una máquina real (`pruebas/real_grabar_guia.py`), sin unir
 - ⬜ **Red viva:** mapa de máquinas donde se conecta, se corta y se ve el tráfico
 - ⬜ **Red paso a paso:** sale un paquete, se explica y se pulsa «Siguiente»
 - ⬜ **Sucesos en directo:** cable cortado, red lenta o un disco que muere
