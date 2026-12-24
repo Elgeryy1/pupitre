@@ -7,6 +7,7 @@ import "./visores.js";
 import "./clase.js";
 import "./recursos.js";
 import "./red-viva.js";
+import "./sucesos.js";
 import "./moodle.js";
 import "./practicas.js";
 import "./asistente.js";

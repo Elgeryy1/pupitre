@@ -765,3 +765,8 @@ fn ordenes_de_instalacion() -> std::io::Result<()> {
 fn red_viva() -> std::io::Result<()> {
     probar("tests/red_viva_solo.py")
 }
+
+#[test]
+fn sucesos_en_directo() -> std::io::Result<()> {
+    probar("tests/sucesos_solo.py")
+}
