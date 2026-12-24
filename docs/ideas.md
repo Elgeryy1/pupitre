@@ -46,7 +46,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ Más memoria y procesadores por escritorio, según la cuota
 - ✅ Iniciar, parar o eliminar varios escritorios marcados
 - ⬜ Editar varios escritorios marcados
-- ⬜ Aviso dentro del escritorio antes de apagarlo
+- ⬜ Aviso dentro del escritorio antes de apagarlo (hecho en la rama `g/aviso-apagado`, sin unir ni probar con máquinas de verdad)
 - ⬜ Apagado automático por tipo de cuenta, grupo y persona
 - ⬜ Traer un disco ya hecho, por ejemplo de VirtualBox
 - ⬜ Imágenes para elegir en cada escritorio

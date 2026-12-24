@@ -52,7 +52,7 @@ impl Finales {
     }
 }
 
-fn finales(
+pub(super) fn finales(
     bd: &Connection,
     aula: &Aula,
     ahora: f64,
