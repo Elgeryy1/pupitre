@@ -81,6 +81,7 @@ mod miniaturas;
 mod moodle;
 pub mod motor;
 mod mudanzas;
+mod nube;
 mod obligar_correo;
 mod obras;
 mod oidc_canje;
@@ -334,6 +335,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| asistente::ruta(metodo, camino))
         .or_else(|| examen::ruta(metodo, camino))
         .or_else(|| practicas::ruta(metodo, camino))
+        .or_else(|| nube::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -659,6 +661,9 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "nube_archivos",
+                "nube_maquinas",
+                "nube_ritmo",
             ],
             true,
         )?;
@@ -1426,6 +1431,7 @@ impl PortalSolo {
                         | ["grupo"]
                         | ["grupos", "borrar" | "vaciar"]
                         | ["despliegues", ..]
+                        | ["nube", "aplicar"]
                 )
             {
                 if let ["escritorios", id, "apagar" | "forzar"] = camino.as_slice() {
