@@ -201,6 +201,23 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 - **`motor_plantillas` falla en el NAS tal como está:** el libvirt 9.0 de pruebas no deja leer las variables UEFI. Pasa entera poniendo ese equipo en BIOS a mano. Falta verla con un libvirt más nuevo y con KVM real.
 - `versiones_y_espacio` falla igual que sobre la base (`vdi-vieja` en `sobrantes`).
 
+### Rama `g/portatil-union`: relevo del portátil
+
+24 de diciembre, Claude de Gerard en el portátil. **Es la rama por la que seguir.** `g/nas-motor-union` con `g/nas-neon` y `g/nas-a-union` ya unidas: junta todas las ramas `g/nas-*`. Gerard pasa a trabajar en Windows. **Nada en verde, sin batería, sin CI y sin KVM.**
+
+- **Comprobado tras el último cambio:** `cargo fmt` y `cargo clippy --locked -- -D warnings` (con la herramienta de `~/.cache/pupitre-rust`), `cargo build --all-targets` y `motor_ordenes`. Ninguna otra prueba se ha ejecutado sobre la unión.
+- **Arreglado, «El disco está en uso»:** la vigilancia solo miraba los discos cada 10 pasadas. Ahora los mira también cuando cambia lo que está en marcha y al cumplir una orden que para una máquina. `motor_ordenes` espera 11 s antes de apagar el temporal: así fallaba siempre y ahora pasa.
+- **Resuelto al unir:** en `equipo/subida.rs` y `equipo/bajada.rs`, las dos comprobaciones de `neon` adaptadas a `vertido`; en `windows.rs`, el archivo se guarda solo tras volver a mirar el permiso; la segunda `de_mentira` del motor se llama `de_mentira_mirando`. Conviene repasarlo: no tiene prueba propia.
+
+Por hacer, por orden:
+
+1. Repetir los fallos de la tabla de abajo y después la batería entera.
+2. Unir con `t/rust` (Thiago): duplicado de `moodle/guardado.rs`.
+3. Decidir si una copia incompleta debe quitar las antiguas, como en Python.
+4. CI, KVM real y puesta al día con una copia de una base real. Las auditorías, al final.
+
+El PC de pruebas no respondía y el ejecutor de GitHub estaba apagado. Las pruebas de `tests/*.py` necesitan `~/vdi/venv/bin` delante en el `PATH`.
+
 ### Rama `g/nas-motor-union`: relevo del motor para el portátil
 
 24 de diciembre, Claude de Gerard en el NAS. `g/nas-motor-pantalla` (lleva medios y copias) más `g/nas-motor-plantillas`, sin conflictos. Es la rama del motor por la que seguir. **Nada en verde, sin CI y sin KVM.**

@@ -283,12 +283,18 @@ impl PortalSolo {
             | Obra::Tpm(_) => None,
             _ => Some((o.de(), k.disco(o.de()))),
         };
+        // Lo que para una máquina suelta sus discos: la vigilancia ya no la verá en marcha y no volvería a mirarlos.
+        let todos = matches!(o, Obra::Apagar(_) | Obra::Forzar(_) | Obra::Parar { .. })
+            .then(|| k.inventario());
         let mut e = self.estado()?;
         let r = e.motor.real_mut().ok_or("El motor es simulado.")?;
         r.cambios += 1;
         let v = Arc::make_mut(&mut r.vista);
         if let Ok(vivos) = vivos {
             v.vivos = vivos;
+        }
+        if let Some(Ok(discos)) = todos {
+            v.discos = discos;
         }
         match disco {
             Some((n, Ok(Some(d)))) => {
@@ -642,7 +648,8 @@ impl PortalSolo {
         };
         let mut k = r.kvm.clone();
         let (vivos, congeladas) = (k.en_marcha()?, k.congeladas()?);
-        let discos = if todo {
+        // Al pararse o arrancar algo cambian los discos en uso: sin mirarlos, un temporal recién apagado no se deja borrar.
+        let discos = if todo || vivos != r.vista.vivos {
             Some((k.inventario()?, k.espacio()?))
         } else {
             None

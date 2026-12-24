@@ -101,8 +101,9 @@ async def ordenes(cliente):
             # Uno temporal desaparece al apagarse.
             await p.pedir("POST", "escritorios/t/encender")
             await p.esperar("t", "listo", None)
+            await asyncio.sleep(11)  # los discos se miran enteros cada 10 s: que conste en uso antes de apagarlo
             await p.suelto("t", "POST", "escritorios/t/apagar")
-            for _ in range(200):
+            for _ in range(100):
                 if not await p.ver("t") and not a.escritorio("t"):
                     break
                 await asyncio.sleep(.05)
