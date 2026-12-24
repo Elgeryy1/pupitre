@@ -815,3 +815,8 @@ fn carrera_en_directo() -> std::io::Result<()> {
 fn cabe_la_clase() -> std::io::Result<()> {
     probar("tests/cabe_solo.py")
 }
+
+#[test]
+fn factura_de_mentira() -> std::io::Result<()> {
+    probar("tests/factura_solo.py")
+}

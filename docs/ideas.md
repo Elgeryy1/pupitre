@@ -122,7 +122,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ **Conductor y copiloto:** dos personas en un escritorio, por turnos
 - ⬜ **Tinta encima:** dibujar sobre la pantalla que se enseña. Solo con el portal en Rust. Está en `g/tinta-encima`, sin unir ni probar en clase
 - ⬜ **Nube de clase:** pedir máquinas con código
-- ⬜ **La factura:** cuánto habría costado y gastado cada máquina
+- ⬜ **La factura:** cuánto habría costado y gastado cada máquina (hecha en la rama `g/factura`, sin unir)
 - ⬜ **Hora punta:** visitas falsas para ver qué aguanta una web
 - ⬜ **Maleta forense:** investigar un incidente fabricado
 - ⬜ **Captura para Wireshark** de una red de prácticas

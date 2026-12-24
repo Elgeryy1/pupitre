@@ -3,6 +3,7 @@ import { ROL, ROLES, alMenos, api, avisar, boton, campo, cinta, confirmar, crede
 import { icono } from "../dibujos.js";
 import { cambiado, confirmarBorrado, loQuePasa, loQueSeBorra, visto } from "./efecto.js";
 import * as App from "../app.js";       // circular a propósito: solo se usa al pulsar
+import { verFactura } from "./factura.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const s = (etiqueta, props = {}, ...hijos) => { const e = document.createElementNS(NS, etiqueta); for (const [k, v] of Object.entries(props)) k.startsWith("on") ? e.addEventListener(k.slice(2), v) : e.setAttribute(k, v); e.append(...hijos); return e; };
@@ -262,7 +263,8 @@ ganchos.cuenta.push(() => {
     const l = CUOTAS.filter(([k, a, b]) => a && b && (k !== "temporales" || r.aparte) && (r.cuota[k] == null ? r.uso[k] > 0 && ["escritorios", "marcha", "ram"].includes(k) : r.cuota[k] > 0 || r.uso[k] > 0));
     zona.replaceChildren(h("h3", {}, "Lo que usas"), ...l.map(([k, , t]) => h("div", { class: "medida-propia" }, h("div", { class: "entre" }, h("span", {}, t.replace(" (GB)", "")), h("strong", {}, r.cuota[k] == null ? enTexto(k, r.uso[k]) : `${enTexto(k, r.uso[k])} de ${enTexto(k, r.cuota[k])}`)), r.cuota[k] != null && h("progress", { max: Math.max(1, r.cuota[k]), value: Math.min(r.uso[k], Math.max(1, r.cuota[k])), class: r.uso[k] >= r.cuota[k] ? "lleno" : null, "aria-label": t }))),
       ...(l.length ? [] : [h("p", { class: "tenue" }, "Nada por ahora.")]), ...(r.secundarios.length ? [h("p", { class: "tenue" }, "También estás en: " + r.secundarios.join(", "))] : []),
-      h("p", { class: "tenue" }, `El centro guarda tus entradas ${r.conservar.entradas} días, y las horas de uso de tus escritorios, ${r.conservar.uso}.`));
+      h("p", { class: "tenue" }, `El centro guarda tus entradas ${r.conservar.entradas} días, y las horas de uso de tus escritorios, ${r.conservar.uso}.`),
+      boton("reloj", "Mi factura de mentira", "suave", () => verFactura()));
   }).catch((e) => zona.replaceChildren(h("p", { class: "tenue" }, e.message)));
   return zona;
 });
@@ -416,12 +418,14 @@ function verUso() {
   const grupos = [...new Map(datos.personas.filter((p) => p.grupo).map((p) => [p.categoria + "/" + p.grupo, p])).entries()].sort((a, b) => a[0].localeCompare(b[0], "es", { numeric: true })), dato = (t, v) => h("div", { class: "caja cifra" }, h("span", { class: "tenue" }, t), h("strong", {}, v));
   const POR = { persona: ["Personas", "Persona"], grupo: ["Grupos", "Grupo"], escritorio: ["Escritorios", "Escritorio"] };
   return [h("div", { class: "util" }, periodo(uso, "up"), grupos.length > 0 && elige("ug", "Grupo", uso.grupo, [["", "Todos los grupos"], ...grupos.map(([k, p]) => [k, varias() ? `${p.grupo} (${nombreCategoria(p.categoria)})` : p.grupo])], (v) => { uso.grupo = v; }),
-    elige("ur", "Reparto", uso.por, Object.entries(POR).map(([k, [t]]) => [k, "Por " + t.toLowerCase()]), (v) => { uso.por = v; }), h("span", { class: "hueco" }), boton("descarga", "Exportar", "suave", () => bajar("uso?csv=1&" + q))),
+    elige("ur", "Reparto", uso.por, Object.entries(POR).map(([k, [t]]) => [k, "Por " + t.toLowerCase()]), (v) => { uso.por = v; }), h("span", { class: "hueco" }), boton("reloj", "Mi factura", "suave", () => verFactura()), boton("descarga", "Exportar", "suave", () => bajar("uso?csv=1&" + q))),
   r ? r.arranques ? [h("div", { class: "cifras" }, dato("Horas de uso", horas(r.segundos)), dato("Personas", r.personas.toLocaleString("es-ES")), dato("Máximo a la vez", cuantos(r.pico, "escritorio", "escritorios")), dato("Veces iniciados", r.arranques.toLocaleString("es-ES"))), grafica(r.dias),
-    cuadro([POR[uso.por][1], "Tiempo", "", "Veces", "Último uso"], r.filas.map((x) => [[h("strong", {}, x.nombre || "Sin grupo"), uso.por !== "grupo" ? h("div", { class: "tenue" }, x.detalle) : varias() && h("div", { class: "tenue" }, nombreCategoria(x.detalle))], h("td", { class: "numero" }, dura(x.segundos)), h("td", { class: "proporcion" }, s("svg", { viewBox: "0 0 100 8", preserveAspectRatio: "none", "aria-hidden": "true" }, s("rect", { width: Math.max(0.5, 100 * x.segundos / max), height: 8, class: "barra-uso" }))), x.veces.toLocaleString("es-ES"), h("td", { class: "tenue" }, cuando(x.ultimo))])),
+    cuadro([POR[uso.por][1], "Tiempo", "", "Veces", "Último uso", ...(uso.por === "persona" ? ["Factura"] : [])], r.filas.map((x) => [[h("strong", {}, x.nombre || "Sin grupo"), uso.por !== "grupo" ? h("div", { class: "tenue" }, x.detalle) : varias() && h("div", { class: "tenue" }, nombreCategoria(x.detalle))], h("td", { class: "numero" }, dura(x.segundos)), h("td", { class: "proporcion" }, s("svg", { viewBox: "0 0 100 8", preserveAspectRatio: "none", "aria-hidden": "true" }, s("rect", { width: Math.max(0.5, 100 * x.segundos / max), height: 8, class: "barra-uso" }))), x.veces.toLocaleString("es-ES"), h("td", { class: "tenue" }, cuando(x.ultimo)), ...(uso.por === "persona" ? [suave("Ver", () => verFactura(String(x.clave), periodoFactura()), { "aria-label": "Ver la factura de mentira de " + x.nombre, "data-k": "fa" + x.clave })] : [])])),
     h("div", { class: "pie-lista tenue" }, h("span", {}, icono("reloj"), `Cuenta el tiempo con el escritorio encendido. Se borra solo a los ${r.conservar.uso} días.`))]
     : h("div", { class: "caja vacio" }, h("h2", {}, "Aún no hay horas de uso"), h("p", { class: "tenue" }, "Aparecerán cuando se enciendan escritorios en estas fechas.")) : espera(ruta)];
 }
+// La factura sale con las mismas fechas que se están mirando.
+const periodoFactura = () => { const q = new URLSearchParams(consulta(uso)); return q.has("desde") && q.has("hasta") ? { desde: q.get("desde"), hasta: q.get("hasta") } : undefined; };
 async function conservacion() {
   let r; try { r = (await api("registro")).conservar; } catch (e) { return avisar(e.message, true); }
   const n = (k, t) => [k, t, { type: "number", min: 7, max: 3650, value: r[k] }];
