@@ -24,7 +24,7 @@ function grafica(titulo, serie, segundos, lineas, unidad, tope) {
   const ultimo = serie.at(-1) || {};
   const dicho = lineas.map(([k, n]) => `${n}: ahora ${num(ultimo[k], unidad)}, como mucho ${serie.some((p) => p[k] != null) ? num(Math.max(...serie.map((p) => p[k] ?? 0)), unidad) : "–"}`).join(". ");
   return h("figure", { class: "hp-grafica" }, h("figcaption", {}, h("strong", {}, titulo), h("span", { class: "tenue" }, "hasta " + num(max, unidad))),
-    h("div", { role: "img", "aria-label": `${titulo}. ${dicho}.` }, dibujo),
+    serie.length && !serie.some((p) => lineas.some(([k]) => p[k] != null)) ? h("p", { class: "tenue" }, "Sin datos.") : h("div", { role: "img", "aria-label": `${titulo}. ${dicho}.` }, dibujo),
     lineas.length > 1 && h("p", { class: "hp-leyenda" }, lineas.map(([, n], i) => h("span", {}, h("i", { class: "s" + i, "aria-hidden": "true" }), n))));
 }
 
@@ -37,7 +37,7 @@ function graficas(x, segundos) {
 }
 const tabla = (x) => h("details", { "data-k": "tabla" }, h("summary", {}, "Ver los datos en una tabla"), cuadro(["Segundo", "A la vez", "Contestadas", "Errores", "Mitad", "95 %", "Procesador", "Memoria"],
   (x.serie || []).map((p) => [p.t + 1, p.a_la_vez, p.contestadas, p.errores, num(p.mitad, " ms"), num(p.casi_todas, " ms"), num(p.cpu, " %"), num(p.ram, " %")])));
-const TOTALES = [["bien", "bien"], ["redirigidas", "redirecciones (no se siguen)"], ["error_peticion", "con error 4xx"], ["error_web", "con error 5xx"], ["cortadas", "sin respuesta"], ["tarde", "tardaron más de 5 s"]];
+const TOTALES = [["bien", "bien"], ["redirigidas", "redirecciones (no se siguen)"], ["error_peticion", "con error 4xx"], ["error_web", "con error 5xx"], ["cortadas", "sin respuesta"], ["tarde", "sin contestar a tiempo"]];
 const totales = (t = {}) => h("p", { class: "tenue" }, "Visitas: " + (TOTALES.filter(([k]) => t[k]).map(([k, n]) => `${num(t[k])} ${n}`).join(", ") || "todavía ninguna") + ".");
 
 const resultado = (p) => h("div", { class: "hp-resultado" },
@@ -64,6 +64,7 @@ async function abrir(e) {
     h("button", { type: "button", class: "suave", onclick: () => { visto = p; pintar(); zona.scrollIntoView({ block: "nearest" }); } }, `${cuando(p.cuando)} · ${p.nombre_nivel} · ${p.aguanta == null ? "sin dato" : "aguanta " + p.aguanta}`))))) : "");
   const pintar = () => {
     const v = d.en_curso, abierta = zona.querySelector("details")?.open;
+    estado.classList.toggle("oida", !v && !d.motivo);
     f.hidden = !!v || !!d.motivo; parar.hidden = !v; if (!v) parar.disabled = false;
     if (v) {
       const u = v.serie.at(-1);
