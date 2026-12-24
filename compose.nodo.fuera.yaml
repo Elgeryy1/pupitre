@@ -1,7 +1,14 @@
-# Para un nodo en OTRO equipo: publica su SSH (solo admite la clave del portal). En .env:
+# Para un nodo en OTRO equipo: su SSH (solo admite la clave del portal) escucha en su dirección de la red local. En .env:
 #   COMPOSE_FILE=compose.nodo.yaml:compose.nodo.fuera.yaml
-#   PUPITRE_IP_NODO=dirección de la red entre servidores
-# Antes: docker network create pupitre_nodos. En el portal se añade como nodo@esa-dirección:2222.
+#   PUPITRE_IP_NODO=auto          la de la salida del equipo, y la sigue si cambia; o una dirección fija
+#   PUPITRE_PUERTO_NODO=2222      uno libre
+# En el portal se añade como nodo@esa-dirección:2222. Usa la red del equipo para eso: sigue sin root ni capacidades.
 services:
   nodo:
-    ports: ["${PUPITRE_IP_NODO:?falta PUPITRE_IP_NODO en .env}:${PUPITRE_PUERTO_NODO:-2222}:2222"]
+    network_mode: host
+    networks: !reset []
+    environment:
+      PUPITRE_ESCUCHA: ${PUPITRE_IP_NODO:-auto}
+      PUPITRE_PUERTO_NODO: ${PUPITRE_PUERTO_NODO:-2222}
+networks:
+  nodos: !reset {}

@@ -30,8 +30,8 @@ const anadir = () => pedir("Añadir un servidor", "Antes, prepáralo como se exp
   [["nombre", "Nombre", { maxlength: 40, placeholder: "Por ejemplo, Aula 2" }], ["direccion", "Dirección", { placeholder: "usuario@servidor", ayuda: "Si el puerto de SSH no es el 22: usuario@servidor:puerto." }], CAMPO_RAM(0)],
   "Añadir", async (v) => { await api("nodos", "POST", { ...v, ram: +v.ram }); avisar("Añadido. Comprueba su huella y confírmalo."); leer(); });
 const cambiar = (n) => pedir(`Cambiar «${n.nombre}»`, "En mantenimiento no recibe escritorios nuevos. Los que ya tiene siguen funcionando.",
-  [["mantenimiento", "En mantenimiento", { type: "checkbox", checked: n.mantenimiento }], CAMPO_RAM(n.ram)],
-  "Guardar", async (v) => { await api("nodos/" + n.id, "POST", { mantenimiento: v.mantenimiento, ram: +v.ram }); leer(); });
+  [["direccion", "Dirección (usuario@servidor:puerto)", { value: n.direccion }], ["mantenimiento", "En mantenimiento", { type: "checkbox", checked: n.mantenimiento }], CAMPO_RAM(n.ram)],
+  "Guardar", async (v) => { await api("nodos/" + n.id, "POST", { direccion: v.direccion, mantenimiento: v.mantenimiento, ram: +v.ram }); leer(); });
 const aceptar = (n) => confirmar(n.estado === "identidad" ? `«${n.nombre}» no es el mismo` : `Confirmar «${n.nombre}»`,
   `${n.estado === "identidad" ? "En esa dirección responde otro equipo, o se ha reinstalado. Confírmalo solo si sabes por qué. " : ""}Compara esta huella con la que ves en ese servidor: ${n.huella}`,
   "Es la misma, confirmar", () => intentar(() => api(`nodos/${n.id}/confirmar`, "POST", { huella: n.huella })).then(leer));

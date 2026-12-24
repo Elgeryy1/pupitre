@@ -88,7 +88,7 @@ HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 CMD ["bas
 # Otro servidor de escritorios (docs/nodos.md): SSH con la orden fija «pupitre nodo» sobre el libvirt de su motor.
 FROM comun AS nodo
 # Las claves que crea el paquete se borran en el mismo paso: la de cada nodo se genera al arrancar, en su carpeta.
-RUN apt-get update && apt-get install -y --no-install-recommends libvirt0 openssh-server openssh-client \
+RUN apt-get update && apt-get install -y --no-install-recommends libvirt0 openssh-server openssh-client iproute2 \
   && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_*
 COPY --from=compilar /fuente/rust/target/release/pupitre /usr/local/bin/pupitre
 COPY contenedores/nodo.sh /usr/local/bin/

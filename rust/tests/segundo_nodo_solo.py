@@ -359,6 +359,14 @@ async def probar():
                 await p.crear("A sí mismo", cod=409, nodo=r["id"])
                 await p("DELETE", f"nodos/{r['id']}", estado=200)
 
+                # Cambiar la dirección: el mismo servidor en otro sitio sigue conectado sin volver a confirmarlo.
+                otro_sitio = raiz / "tres-en-otro-sitio"
+                otro_sitio.symlink_to(tres.c)
+                await p("POST", f"nodos/{i3}", {"direccion": "n@mal;a"}, estado=400)
+                await p("POST", f"nodos/{i3}", {"direccion": f"prueba:{otro_sitio}"}, estado=200)
+                await estado_de(p, "tres", "conectado")
+                assert (await p.nodos())["tres"]["direccion"] == f"prueba:{otro_sitio}"
+
                 # Mismo arranque pero otro libvirt (un nodo en contenedores junto al portal): es otro servidor.
                 vecino = Nodo(raiz, "vecino", 90000)
                 vecino.poner("arranque", Path("/proc/sys/kernel/random/boot_id").read_text())

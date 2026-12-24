@@ -3,8 +3,12 @@
 # En /datos/nodo quedan su clave de máquina, su identidad y la clave pública del portal (portal.pub).
 set -euo pipefail
 D=/datos/nodo
+# En la red de Docker escucha en el 2222. En la red del equipo (compose.nodo.fuera.yaml), solo en su dirección.
+PUERTO=${PUPITRE_PUERTO_NODO:-2222}
 if [ "${1:-}" = salud ]; then
-  ssh-keyscan -p 2222 -t ed25519 127.0.0.1 2>/dev/null | grep -q . || { echo "SSH no contesta."; exit 1; }
+  # Sin red no hay dirección en la que escuchar: no es un fallo del contenedor.
+  [ -z "${PUPITRE_ESCUCHA:-}" ] || [ -s /tmp/escucha ] || exit 0
+  ssh-keyscan -p "$PUERTO" -t ed25519 "$(cat /tmp/escucha 2>/dev/null || echo 127.0.0.1)" 2>/dev/null | grep -q . || { echo "SSH no contesta."; exit 1; }
   timeout 8 env PUPITRE_NODO_DATOS=$D pupitre nodo estado >/dev/null || { echo "No se llega al motor."; exit 1; }
   exit 0
 fi
@@ -26,4 +30,27 @@ for i in $(seq 30); do
   sleep 2
 done
 echo "Nodo en marcha."
-exec /usr/sbin/sshd -D -e -f /etc/ssh/nodo.conf
+[ -n "${PUPITRE_ESCUCHA:-}" ] || exec /usr/sbin/sshd -D -e -f /etc/ssh/nodo.conf -p "$PUERTO"
+# La dirección puede cambiar (wifi) o no estar todavía al encender el equipo: se sigue sola.
+rm -f /tmp/escucha
+HIJO=
+IP=
+trap 'kill $HIJO 2>/dev/null; exit 0' TERM INT
+while true; do
+  AHORA=$PUPITRE_ESCUCHA
+  [ "$AHORA" != auto ] || AHORA=$(ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+  if [ "$AHORA" != "$IP" ] || { [ -n "$HIJO" ] && ! kill -0 "$HIJO" 2>/dev/null; }; then
+    [ -z "$HIJO" ] || { kill "$HIJO" 2>/dev/null; wait "$HIJO" || true; }
+    HIJO=
+    IP=$AHORA
+    rm -f /tmp/escucha
+    if [ -n "$IP" ]; then
+      echo "SSH en $IP, puerto $PUERTO."
+      /usr/sbin/sshd -D -e -f /etc/ssh/nodo.conf -o "ListenAddress=$IP:$PUERTO" &
+      HIJO=$!
+      echo "$IP" >/tmp/escucha
+    fi
+  fi
+  sleep 10 &
+  wait $! || true
+done

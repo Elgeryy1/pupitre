@@ -1,5 +1,4 @@
 # SSH de un nodo: solo la clave del portal, solo «pupitre nodo» (authorized_keys).
-Port 2222
 HostKey /datos/nodo/maquina
 AuthorizedKeysFile /datos/nodo/authorized_keys
 AllowUsers nodo

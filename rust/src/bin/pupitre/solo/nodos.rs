@@ -634,6 +634,28 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         None,
     ))
 }
+const MALA_DIRECCION: &str = "La dirección se escribe usuario@servidor o usuario@servidor:puerto.";
+/// La línea de `known_hosts` confirmada, con la clave de siempre y el nombre de la dirección nueva.
+fn clave_en(linea: &str, direccion: &str) -> String {
+    let (Some((quien, puerto)), Some((_, resto))) =
+        (enlace::partes(direccion), linea.split_once(' '))
+    else {
+        return linea.to_owned();
+    };
+    let servidor = quien.split_once('@').map_or(quien, |(_, s)| s);
+    if puerto == 22 {
+        format!("{servidor} {resto}")
+    } else {
+        format!("[{servidor}]:{puerto} {resto}")
+    }
+}
+#[test]
+fn la_clave_confirmada_sigue_a_la_direccion() {
+    let antes = "|1|sal|resumen ssh-ed25519 AAAA";
+    assert_eq!(clave_en(antes, "n@otro:2222"), "[otro]:2222 ssh-ed25519 AAAA");
+    assert_eq!(clave_en(antes, "n@10.0.0.9"), "10.0.0.9 ssh-ed25519 AAAA");
+    assert_eq!(clave_en("", "n@otro"), "");
+}
 fn nombre_y_direccion(c: &Contexto<'_>) -> Result<Result<(String, String), Cambio>, Error> {
     let texto = |k: &str| c.datos[k].as_str().unwrap_or_default().trim().to_owned();
     let (nombre, direccion) = (texto("nombre"), texto("direccion"));
@@ -642,7 +664,7 @@ fn nombre_y_direccion(c: &Contexto<'_>) -> Result<Result<(String, String), Cambi
         return mal("Ponle un nombre de 40 letras como mucho.");
     }
     if !enlace::vale(&direccion) {
-        return mal("La dirección se escribe usuario@servidor o usuario@servidor:puerto.");
+        return mal(MALA_DIRECCION);
     }
     Ok(Ok((nombre, direccion)))
 }
@@ -713,6 +735,27 @@ fn cambiar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             return Ok(Cambio::fallo(StatusCode::BAD_REQUEST, "Memoria no válida."));
         };
         c.bd.execute("UPDATE nodos SET ram=? WHERE id=?", params![n, id])?;
+    }
+    // El mismo servidor en otro sitio (por ejemplo, ha cambiado su IP): se le exige la misma clave e identidad.
+    if let Some(d) = c.datos["direccion"].as_str().map(str::trim) {
+        if !enlace::vale(d) {
+            return Ok(Cambio::fallo(StatusCode::BAD_REQUEST, MALA_DIRECCION));
+        }
+        if c.bd
+            .prepare("SELECT 1 FROM nodos WHERE direccion=? AND id<>?")?
+            .exists(params![d, id])?
+        {
+            return Ok(Cambio::fallo(
+                StatusCode::CONFLICT,
+                "Ya hay un servidor con esa dirección.",
+            ));
+        }
+        let clave: String =
+            c.bd.query_row("SELECT clave FROM nodos WHERE id=?", [id], |r| r.get(0))?;
+        c.bd.execute(
+            "UPDATE nodos SET direccion=?,clave=? WHERE id=?",
+            params![d, clave_en(&clave, d), id],
+        )?;
     }
     Ok(Cambio::bien(&format!("Cambia el servidor «{nombre}»")))
 }
