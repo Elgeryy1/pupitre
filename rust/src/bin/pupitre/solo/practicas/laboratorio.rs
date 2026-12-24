@@ -3,6 +3,7 @@
 //! solo salen por estas rutas, que son de quien da clase: nunca llegan al alumnado.
 use super::*;
 use fondo::Maquina;
+use invitado::Falla;
 
 const PENDIENTES: i64 = 10;
 const A_LA_VEZ: usize = 2;
@@ -560,7 +561,18 @@ impl PortalSolo {
         let corre = |m: &Maquina, cual: &str| -> Result<(), String> {
             let nombre = GUIONES.iter().find(|x| x.0 == cual).map_or(cual, |x| x.1);
             let de = format!("En «{}», el guion de {nombre}", m.nombre);
-            let fallo = |_| format!("{de} no se ha podido ejecutar: el escritorio no responde.");
+            let fallo = |e: Falla| {
+                let por = match e {
+                    Falla::Mudo(m) => m.to_owned(),
+                    Falla::Problema(m) => m,
+                    Falla::Cancelado => "Se ha cancelado.".into(),
+                    Falla::Interno(e) => {
+                        eprintln!("{de}: {e}");
+                        "El portal ha fallado al hablar con él.".into()
+                    }
+                };
+                format!("{de} no se ha podido ejecutar. {por}")
+            };
             let mut inv = m.abrir(self).map_err(fallo)?;
             let guion = x.guiones[cual].as_str().unwrap_or_default();
             match inv.sh_con_tope(guion, &[], TIEMPO, TIEMPO).map_err(fallo)? {

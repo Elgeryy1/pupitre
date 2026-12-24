@@ -59,7 +59,8 @@ def listo(i, s=180): return hasta(lambda: escritorio(i)["estado"] == "listo" and
 
 # Lo que se ve dentro de una máquina estropeada y sin tocar.
 def estropeada(u): return (vm(u, "ip -4 -o addr show scope global") or "")
-RASTRO = "grep -rIlE 'Mi primera web|gestor\\(\\)|198\\.51\\.100\\.99' /root /home /tmp /var/tmp /var/log /srv /etc/systemd/system 2>/dev/null; journalctl --no-pager | grep -cE 'gestor|netplan apply|poner fija'"
+# El agente apunta en el diario cada orden que recibe, también esta: los patrones van partidos para que no se encuentren a sí mismos.
+RASTRO = "grep -rIlE 'Mi primera w''eb|ges''tor\\(\\)|198\\.51\\.100\\.99' /root /home /tmp /var/tmp /var/log /srv /etc/systemd/system 2>/dev/null; journalctl --no-pager | grep -cE 'ges''tor|netplan ap''ply|poner fi''ja'"
 
 
 async def principal():

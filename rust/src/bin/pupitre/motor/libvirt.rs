@@ -52,10 +52,24 @@ pub fn hueco(s: &Stream, largo: i64) -> Result<(), Fallo> {
     unsafe { comprobar(sys::virStreamSendHole(s.as_ptr(), largo, 0))? };
     Ok(())
 }
+/// Hay versiones de libvirt que no aceptan un JSON con acentos («invalid utf-8 string»). Escapados significan lo mismo.
+fn sin_acentos(json: &str) -> String {
+    let mut res = String::with_capacity(json.len());
+    for c in json.chars() {
+        if c.is_ascii() {
+            res.push(c);
+        } else {
+            for u in c.encode_utf16(&mut [0; 2]) {
+                res.push_str(&format!("\\u{u:04x}"));
+            }
+        }
+    }
+    res
+}
 
 /// Orden al agente de dentro. La respuesta la escribe quien manda en la máquina: no es de fiar.
 pub fn agente(d: &Domain, orden: &str, segundos: i32) -> Result<String, Error> {
-    let orden = CString::new(orden)?;
+    let orden = CString::new(sin_acentos(orden))?;
     // Libvirt devuelve una cadena nueva, que se copia y se suelta aquí.
     unsafe {
         let r = sys::virDomainQemuAgentCommand(d.as_ptr(), orden.as_ptr(), segundos, 0);
@@ -415,4 +429,13 @@ impl Drop for Escucha<'_> {
             sys::virEventRemoveTimeout(self.reloj);
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn los_acentos_llegan_escapados() {
+    let v = serde_json::json!({"arg":["apagará «hoy»", "\u{1f600}\n\"\\"]});
+    let s = sin_acentos(&v.to_string());
+    assert!(s.is_ascii());
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&s).unwrap(), v);
 }
