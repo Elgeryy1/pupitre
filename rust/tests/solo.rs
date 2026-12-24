@@ -527,6 +527,11 @@ fn motor_caida() -> std::io::Result<()> {
 }
 
 #[test]
+fn motor_entrega() -> std::io::Result<()> {
+    partes("tests/motor_solo.py", &["entrega"])
+}
+
+#[test]
 fn motor_altas() -> std::io::Result<()> {
     partes("tests/motor_solo.py", &["altas"])
 }

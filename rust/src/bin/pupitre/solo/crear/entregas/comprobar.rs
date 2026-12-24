@@ -4,23 +4,26 @@ use sha2::{Digest, Sha256};
 use std::io::Read;
 
 pub(super) fn huella_disco(m: &dyn Motor, nombre: &str) -> Result<String, Error> {
-    let mut h = Sha256::new();
     match m.leer_disco(nombre) {
-        Ok(mut lector) => {
-            let mut buf = [0u8; 65536];
-            loop {
-                let n = lector.read(&mut buf)?;
-                if n == 0 {
-                    break;
-                }
-                h.update(&buf[..n]);
-            }
-        }
+        Ok(lector) => huella(lector),
         Err(err) => {
             if !m.existe_disco(nombre)? || m.contenido(nombre)?.is_some() {
                 return Err(err);
             }
+            huella(std::io::empty())
         }
+    }
+}
+
+pub(super) fn huella(mut lector: impl Read) -> Result<String, Error> {
+    let mut h = Sha256::new();
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = lector.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
     }
     Ok(base16ct::lower::encode_string(&h.finalize()))
 }

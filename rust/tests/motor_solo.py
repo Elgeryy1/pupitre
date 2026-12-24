@@ -156,6 +156,37 @@ async def caida(cliente):
             assert not db.execute("SELECT * FROM sobrantes WHERE volumen IN(SELECT volumen FROM escritorios)").fetchall()
 
 
+async def entrega(cliente):
+    """Entrega una máquina en marcha: la para de verdad y, como este controlador no sabe copiar, la devuelve como estaba."""
+    def mas(a):
+        inicio(a)
+        a.hacer("INSERT INTO maquinas_pedidas(id,titulo,autor,tipo,valor,para,categoria,creado) VALUES('000000000001','Examen',3,'grupo','general/A','1A','general',1)")
+    async with portales(mas, Lento()) as (a, original, datos, sesiones):
+        async with rust(datos) as base:
+            p = Los(cliente, a, original, base, sesiones)
+            await p.pedir("POST", "escritorios/e/apagar")
+            await p.pedir("POST", "escritorios/e/encender")
+            await p.esperar("e", "listo")
+
+            async def entregar(eid, rol, s):
+                async with cliente.post(base + "/api/entregas/000000000001/entregar", json={"escritorio": eid}, headers={"Origin": base, "Cookie": "vdi_sesion=" + sesiones[rol]}) as r:
+                    assert r.status == s, (rol, eid, r.status, await r.text())
+            await entregar("g", "alumno", 404)
+            await entregar("e", "alumno", 202)
+            # Con el portal en marcha la base es solo suya: se mira por la web.
+            fin = time.monotonic() + 30
+            while True:
+                e = await p.ver("e", "alumno")
+                if e["aviso"] and e["estado"] == "listo":
+                    break
+                if time.monotonic() >= fin:
+                    break
+                await asyncio.sleep(.1)
+        with closing(sqlite3.connect(datos / "portal.db")) as db:
+            assert db.execute("SELECT aviso,viva FROM maquinas_turno").fetchall() == [("No se ha podido guardar la máquina. El escritorio está como estaba.", 1)]
+            assert not db.execute("SELECT * FROM maquinas_entregadas").fetchall()
+
+
 async def altas(cliente):
     os.environ["VDI_PRUEBA_PRISA"] = "1"
     async with portales(inicio, Lento()) as (a, original, datos, sesiones):
@@ -214,7 +245,7 @@ async def altas(cliente):
 
 async def principal():
     async with aiohttp.ClientSession() as c:
-        await {"ordenes": ordenes, "caida": caida, "altas": altas}[sys.argv[2]](c)
+        await {"ordenes": ordenes, "caida": caida, "altas": altas, "entrega": entrega}[sys.argv[2]](c)
 
 
 if __name__ == "__main__":
