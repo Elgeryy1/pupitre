@@ -13,7 +13,9 @@ dialog.ancho{width:min(860px,calc(100vw - 2rem))}dialog .previa{max-height:46vh;
 /* Actividad */
 .pie-lista{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.8rem;padding:.8rem .2rem}.pie-lista>span{display:flex;gap:.5rem;align-items:center}
 .cifras{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.9rem;margin-bottom:1rem}.cifra strong{display:block;font-size:1.55rem;line-height:1.3}
-.grafica-caja{margin-bottom:1rem}.lamina{position:relative;margin-top:.6rem}.grafica{display:block;width:100%;height:auto}.grafica text{fill:var(--tenue);font-size:12px;font-weight:500}.guia{stroke:var(--linea);stroke-width:1}.base{stroke:var(--tenue);stroke-width:1}.barra-uso{fill:var(--marca)}.barra-uso.elegida{fill:var(--acento)}
+.grafica-caja{margin-bottom:1rem}.lamina{position:relative;margin-top:.6rem}.grafica{display:block;width:100%;height:auto}.grafica text{fill:var(--tenue);font-size:12px;font-weight:500}.guia{stroke:var(--linea);stroke-width:1}.base{stroke:var(--tenue);stroke-width:1}.barra-uso{fill:var(--marca)}.barra-uso.elegida{fill:var(--acento)}.barra-antes{fill:none;stroke:var(--tinta);stroke-width:1;stroke-dasharray:3 2}
+.leyenda-uso{display:flex;flex-wrap:wrap;gap:.3rem 1.2rem;font-size:.88rem}.leyenda-uso>span{display:flex;gap:.4rem;align-items:center}
+.fecha-uso{display:flex;gap:.4rem;align-items:center;margin:0}.fecha-uso input{width:auto}.pasos-uso{margin:0;gap:.3rem}.periodo-uso{margin:0 0 .8rem}.aviso-uso{display:flex;gap:.6rem;align-items:center;margin-bottom:1rem}.aviso-uso .ico{flex:none}
 .globo{position:absolute;pointer-events:none;background:var(--tinta);color:var(--papel);border-radius:8px;padding:.35rem .7rem;font-size:.86rem;white-space:nowrap;z-index:3}.grafica-caja details{margin-top:.6rem}.grafica-caja details .tabla{margin-top:.6rem;max-height:300px;overflow:auto}
 .numero{white-space:nowrap}.proporcion{width:32%;min-width:90px}.proporcion svg{display:block;width:100%;height:8px;border-radius:4px;background:var(--gris)}
 /* Ver como otra persona */

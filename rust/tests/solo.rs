@@ -1000,3 +1000,8 @@ fn almacen_de_paquetes() -> std::io::Result<()> {
 fn cambiar_reservas() -> std::io::Result<()> {
     probar("tests/cambiar_reserva_solo.py")
 }
+
+#[test]
+fn uso_por_periodos() -> std::io::Result<()> {
+    probar("tests/uso_periodos_solo.py")
+}

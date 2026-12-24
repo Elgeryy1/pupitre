@@ -159,7 +159,7 @@ export async function api(ruta, metodo = "GET", cuerpo) {
     if ((r.status === 401 || d.pendiente) && yo) { olvidarAvisos(); yo = null; deQuien(yo); alCaducar(); }
     const texto = d.error || "No se ha podido completar.";
     if (r.status >= 500) apuntar(texto, true);      // un fallo del servidor trae su número: que no se pierda aunque salga dentro de un diálogo
-    throw new Error(texto);
+    throw Object.assign(new Error(texto), { estado: r.status });
   }
   if (d.marca) sesion.poner(d.marca);
   return d;

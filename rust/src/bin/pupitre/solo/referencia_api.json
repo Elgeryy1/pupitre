@@ -244,6 +244,7 @@
   {"metodo": "GET", "ruta": "/api/tareas/{id}/entregas.zip", "rol": "docente", "que": "Las entregas en ZIP. En la dirección, escritorio para una sola", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/tareas/{id}/{accion}", "rol": "docente", "que": "repartir, editar, anadir, reintentar o recoger", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/uso", "rol": "docente", "que": "Horas de uso. En la dirección: desde, hasta, por, grupo y csv", "permiso": "todo"},
+  {"metodo": "GET", "ruta": "/api/uso/periodos", "rol": "docente", "que": "Horas de uso de un periodo y del anterior. En la dirección: periodo (dia, semana, mes, curso o fechas), fecha, hasta y grupo", "permiso": "todo", "solo_rust": true},
   {"metodo": "GET", "ruta": "/api/version", "rol": "admin", "que": "Versión instalada, cuándo se puso, versiones guardadas y última actualización", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/visores/{id}", "rol": "alumno", "que": "Cómo se puede abrir un escritorio y si tiene enlace directo", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/visores/{id}", "rol": "alumno", "que": "Elige cómo se abre un escritorio: navegador, programa, rdp, pantallas, rdp_usuario", "permiso": "todo", "campos": {"navegador": "", "programa": "", "rdp": "", "pantallas": "", "rdp_usuario": ""}},

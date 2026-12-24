@@ -12,6 +12,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Prepara una clase entera a partir de una lista de nombres. Repetir la lista no duplica cuentas.
 - Guarda un escritorio como plantilla para otros, la comparte y publica versiones nuevas. Lo que ya existe pasa a la nueva al restaurarse; en un despliegue, «Pasar a la versión nueva» restaura solo los atrasados y antes dice qué pierde cada uno.
 - Lo eliminado va a una papelera y se borra solo a la semana. Se cambia por categoría, de nada a un año.
+- «Actividad» › «Horas de uso» enseña un día, una semana, un mes, un curso (1 de septiembre a 31 de agosto) o unas fechas, frente al periodo anterior, con gráfica y tabla; cada cual ve lo que ya podía ver. Lo anterior al plazo de «Cuánto se guarda» está borrado y se dice. Solo con el servidor en Rust; con el de Python se ve como antes.
 - Guarda puntos de recuperación de cada disco, a mano o cada cierto tiempo. Restaurar deja uno.
 - En cada despliegue, el docente decide si el alumnado puede restaurar, guardar puntos y crear enlaces directos (esto último, apagado de fábrica).
 - Muestra todas las pantallas de la clase en «Aula en vivo». El alumnado ve un aviso de que su docente puede ver su pantalla, y otro si hay una segunda conexión. Desde ahí se bloquea el teclado, se enseña una pantalla a todo el grupo y se manda un mensaje.

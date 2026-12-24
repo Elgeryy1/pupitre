@@ -1,5 +1,5 @@
 use super::*;
-use chrono::{Local, TimeZone};
+use chrono::{Datelike, Days, Local, Months, NaiveDate, TimeZone, Timelike};
 use rusqlite::{params_from_iter, types::Value as Dato};
 use sesion::consultas::{adjunto_csv, conservar, fecha_csv, fechas, filas, parametros};
 use std::collections::HashSet;
@@ -75,26 +75,74 @@ pub(super) fn consultar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     while *cortes.last().ok_or("Falta la fecha.")? < hasta as f64 {
         fechas.push(dia.to_string());
         dia = dia.succ_opt().ok_or("Fecha no válida.")?;
-        let fin = dia
-            .and_hms_opt(0, 0, 0)
-            .and_then(|t| Local.from_local_datetime(&t).earliest())
-            .ok_or("Fecha no válida.")?;
-        cortes.push(fin.timestamp() as f64);
+        cortes.push(medianoche(dia)?);
     }
-    let mut dias = vec![0.; fechas.len()];
+    let x = cuenta(c.bd, c.persona, campo("grupo"), &cortes)?;
+    let dias = fechas
+        .into_iter()
+        .zip(x.tramos.iter().map(|n| n.round_ties_even() as i64))
+        .collect::<Vec<_>>();
+    Ok(Cambio::json(
+        StatusCode::OK,
+        json!({"filas":lista,"dias":dias,"segundos":x.segundos,"personas":x.personas,"pico":x.pico,
+        "arranques":x.arranques,"conservar":conservar(c.bd)?}),
+        None,
+    ))
+}
+
+pub(super) fn medianoche(dia: NaiveDate) -> Result<f64, Error> {
+    let t = dia
+        .and_hms_opt(0, 0, 0)
+        .and_then(|t| Local.from_local_datetime(&t).earliest())
+        .ok_or("Fecha no válida.")?;
+    Ok(t.timestamp() as f64)
+}
+
+/// Lo usado entre el primer corte y el último, repartido por tramos.
+#[derive(Debug, PartialEq)]
+pub(super) struct Cuenta {
+    pub(super) segundos: i64,
+    pub(super) personas: usize,
+    /// Cuántos escritorios llegó a haber a la vez.
+    pub(super) pico: i64,
+    pub(super) arranques: usize,
+    pub(super) tramos: Vec<f64>,
+}
+
+/// Las horas de uso que puede ver esa persona, del grupo `categoria/grupo` o de todos si va vacío.
+/// `cortes` son los instantes que separan los tramos, en orden. Lo que cruza un corte se reparte.
+/// No escribe: para contar lo que sigue encendido, antes hay que dar el latido.
+pub(super) fn cuenta(
+    bd: &Connection,
+    persona: &Persona,
+    grupo: &str,
+    cortes: &[f64],
+) -> Result<Cuenta, Error> {
+    let desde = *cortes.first().ok_or("Falta la fecha.")?;
+    let hasta = *cortes.last().ok_or("Falta la fecha.")?;
+    let (donde, alcance) = persona.alcance("u");
+    let mut sql = format!(
+        "SELECT u.id,u.desde,u.hasta FROM (SELECT persona id,rol,grupo,categoria,desde,hasta FROM usos WHERE hasta>? AND desde<?) u WHERE {donde}"
+    );
+    let mut args = vec![Dato::Real(desde), Dato::Real(hasta)];
+    args.extend(alcance);
+    if !grupo.is_empty() {
+        sql.push_str(" AND u.categoria||'/'||u.grupo=?");
+        args.push(grupo.to_owned().into());
+    }
+    let mut tramos = vec![0.; cortes.len() - 1];
     let mut personas = HashSet::new();
     let mut pasos = Vec::new();
-    let mut consulta =
-        c.bd.prepare(&format!("SELECT u.id,u.desde,u.hasta {base}"))?;
-    let mut tramos = consulta.query(params_from_iter(&args))?;
-    while let Some(r) = tramos.next()? {
+    let mut consulta = bd.prepare(&sql)?;
+    let mut filas = consulta.query(params_from_iter(&args))?;
+    while let Some(r) = filas.next()? {
         personas.insert(r.get::<_, i64>(0)?);
-        let a = r.get::<_, f64>(1)?.max(desde as f64);
-        let b = r.get::<_, f64>(2)?.min(hasta as f64);
+        let a = r.get::<_, f64>(1)?.max(desde);
+        let b = r.get::<_, f64>(2)?.min(hasta);
         pasos.extend([(a, 1), (b, -1)]);
         let mut i = cortes.partition_point(|t| *t <= a).saturating_sub(1);
-        while i < dias.len() && cortes[i] < b {
-            dias[i] += (b.min(cortes[i + 1]) - a.max(cortes[i])).max(0.);
+        while i < tramos.len() && cortes[i] < b {
+            tramos[i] += (b.min(cortes[i + 1]) - a.max(cortes[i])).max(0.);
             i += 1;
         }
     }
@@ -105,15 +153,14 @@ pub(super) fn consultar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         cuantos += delta;
         pico = pico.max(cuantos)
     }
-    let segundos = dias.iter().sum::<f64>().round_ties_even() as i64;
-    let dias = fechas
-        .into_iter()
-        .zip(dias.into_iter().map(|n| n.round_ties_even() as i64))
-        .collect::<Vec<_>>();
-    Ok(Cambio::json(
-        StatusCode::OK,
-        json!({"filas":lista,"dias":dias,"segundos":segundos,"personas":personas.len(),"pico":pico,
-        "arranques":pasos.len()/2,"conservar":conservar(c.bd)?}),
-        None,
-    ))
+    Ok(Cuenta {
+        segundos: tramos.iter().sum::<f64>().round_ties_even() as i64,
+        personas: personas.len(),
+        pico,
+        arranques: pasos.len() / 2,
+        tramos,
+    })
 }
+
+mod periodos;
+pub(super) use periodos::consultar as consultar_periodo;
