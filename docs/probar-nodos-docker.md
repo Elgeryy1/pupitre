@@ -55,7 +55,7 @@ El principal en un equipo que esté siempre encendido y un nodo en otro. Las im�
 
 Si el nodo cambia de dirección (wifi), su SSH la sigue solo; en la web, «Cambiar», se escribe la nueva. Se le sigue exigiendo la misma clave e identidad. Lo mejor es reservarle la dirección en el router.
 
-El reparto manda cada escritorio nuevo al servidor con más memoria libre. Los de un nodo apagado no están disponibles hasta que vuelva: si el nodo es un portátil, ponlo «En mantenimiento» para que los nuevos se queden en el principal.
+El reparto manda cada escritorio nuevo al servidor con más memoria sin asignar. No mira la que hay libre en ese momento, así que un escritorio puede caer en un servidor que luego no lo enciende. Los de un nodo apagado no están disponibles hasta que vuelva: si el nodo es un portátil, ponlo «En mantenimiento» para que los nuevos se queden en el principal.
 
 ## Qué está probado y qué no
 
@@ -63,6 +63,8 @@ El reparto manda cada escritorio nuevo al servidor con más memoria libre. Los d
 
 **Probado en el laboratorio** (cada servidor en una máquina virtual, con estos contenedores y `real_segundo_nodo.py`): nodo apagado de golpe, red cortada y SSH parado, cada uno con reinicio del portal: «sin conexión» en 3 a 6 s, órdenes rechazadas, ningún duplicado en 150 s y vuelta con el estado real. Además, reiniciar el principal y cambiar la dirección de un nodo.
 
-**Sin probar:** `montar-nodos.sh` y el apartado de una sola máquina (arriba), tres servidores hasta el final (`real_tres_servidores.py`), reiniciar el equipo principal de casa y caídas en los equipos de casa.
+**Probado `montar-nodos.sh --un-nodo`** en una máquina limpia de 6 GB: acaba con un escritorio encendido en cada servidor, tarda unos 20 minutos y repetir la orden no rehace nada. `cortar` y `volver` dejan los escritorios como estaban; tras `tirar`, el del nodo consta apagado.
 
-Un nodo necesita libre la memoria del escritorio y 1 GB más: en uno de 2 GB no enciende ninguno.
+**Sin probar:** `montar-nodos.sh` con dos nodos (pide 7,5 GB), `sudo nodos borrar`, crear la máquina con `virt-install` (apartado 1), tres servidores hasta el final (`real_tres_servidores.py`), reiniciar el equipo principal de casa y caídas en los equipos de casa.
+
+Memoria: la máquina de un nodo necesita 4 GB como poco. Para encender, un nodo necesita libre la memoria del escritorio y 1 GB más; el principal, la del escritorio y 3 GB más.
