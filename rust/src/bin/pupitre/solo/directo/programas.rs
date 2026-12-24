@@ -263,9 +263,9 @@ fn servidor(host: &str) -> Option<String> {
     })
 }
 
-struct Datos {
-    uuid: String,
-    vivo: bool,
+pub(super) struct Datos {
+    pub uuid: String,
+    pub vivo: bool,
 }
 fn maquina(c: &Contexto<'_>, id: &str) -> Result<Datos, Error> {
     let uuid: String =
@@ -672,7 +672,7 @@ impl PortalSolo {
         Ok(tokio::task::spawn_blocking(abre).await???)
     }
     /// Su escritorio remoto, que ya ha contestado al saludo. Con libvirt es su puerto 3389, por un paso que se quita al momento.
-    async fn remoto(
+    pub(super) async fn remoto(
         &self,
         d: &Datos,
         pide: &[u8],

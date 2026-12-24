@@ -159,7 +159,7 @@ Solo propone: decide siempre una persona.
 ### Más fácil de usar
 - ⬜ «Iniciar y abrir» en un solo clic
 - ⬜ Calidad de imagen automática y aviso de si falla la red o el escritorio
-- ⬜ Botón «¿por qué no me va?», que prueba la conexión
+- ⬜ Botón «¿por qué no me va?», que prueba la conexión (hecho en la rama `g/por-que-no-me-va`, sin unir)
 - ⬜ Actualizar solo lo que cambia en la pantalla, sin cerrar menús
 - ⬜ Buscador, filtros y pasar de pantalla con las flechas en el aula
 - ⬜ Deshacer en vez de preguntar

@@ -364,7 +364,7 @@ fn sin_datos(camino: &[&str]) -> bool {
         [
             "escritorios",
             _,
-            "encender" | "apagar" | "forzar" | "reiniciar" | "reset" | "restaurar"
+            "encender" | "apagar" | "forzar" | "reiniciar" | "reset" | "restaurar" | "diagnostico"
         ] | ["visores", _, "programa" | "rdp"]
             | ["equipos", _, "seguir"]
             | ["personas", _, "clave" | "sesiones" | "ver-como"]
@@ -958,6 +958,8 @@ impl PortalSolo {
             (&Method::POST, ["visores", id, "rdp"]) if !id.is_empty() => Some("rdp"),
             _ => None,
         };
+        let diagnostico = metodo == Method::POST
+            && matches!(camino.as_slice(), ["escritorios", id, "diagnostico"] if !id.is_empty());
         let host_visor = r.headers().get(header::HOST).and_then(|h| h.to_str().ok());
         let host_visor = visor.and(host_visor).map(str::to_owned);
         if con_clave && let Some(r) = cambio.as_mut().filter(|r| r.personal) {
@@ -1052,6 +1054,7 @@ impl PortalSolo {
             && probar_proveedor.is_none()
             && consulta.is_none()
             && cambio.is_none()
+            && !diagnostico
             && copias.is_none()
             || r.headers().contains_key(header::UPGRADE)
         {
@@ -1241,6 +1244,16 @@ impl PortalSolo {
                     propio,
                 };
                 return portal.archivo_visor(&quien, !con_clave, visor, host_visor.as_deref());
+            }
+            if diagnostico {
+                let quien = Quien {
+                    uri,
+                    huella,
+                    ip,
+                    seguro,
+                    propio,
+                };
+                return portal.diagnostico(&quien);
             }
             if let Some(o) = copias {
                 return portal.atender_copias(o, &huella, datos); // usa carpetas que pueden tardar: no retiene la base
