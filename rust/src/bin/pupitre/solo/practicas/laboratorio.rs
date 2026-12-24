@@ -3,7 +3,6 @@
 //! solo salen por estas rutas, que son de quien da clase: nunca llegan al alumnado.
 use super::*;
 use fondo::Maquina;
-use std::time::Duration;
 
 const PENDIENTES: i64 = 10;
 const A_LA_VEZ: usize = 2;
@@ -108,7 +107,7 @@ pub(super) fn repartible(c: &Contexto<'_>, practica: &str) -> Res<()> {
 
 /// Alguien va a ejecutar una orden en ese escritorio. Mientras se valida no se deja y, si es una máquina por repartir, la
 /// validación deja de valer: ya no es la que se comprobó.
-pub(super) fn al_ordenar(
+pub(in super::super) fn al_ordenar(
     bd: &Connection,
     aula: &directo::Aula,
     escritorio: &str,
