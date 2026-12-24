@@ -2,7 +2,7 @@
 //! El estado del escritorio dice siempre qué falta, así que una caída del portal no deja nada a medias.
 use super::{
     central::{Central, Encargo, Obra, Que, Real},
-    colas::{Carril, Cola, Orden as EnCola},
+    colas::{Carril, Orden as EnCola},
     *,
 };
 use crate::motor::real::Kvm;

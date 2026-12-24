@@ -1,5 +1,7 @@
 //! El portal entero, por HTTP, con el motor de verdad sobre un libvirt de mentira: el controlador de pruebas de libvirt no amplía ni escribe discos.
 use super::*;
+
+mod trabajos;
 use crate::motor::real::{Falso, Mentira};
 use equipo::{con_libvirt, portal_de_prueba};
 use std::sync::Arc;

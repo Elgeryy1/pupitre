@@ -22,7 +22,7 @@ pub(super) enum Carril {
 }
 impl Carril {
     pub const TODOS: [Self; 4] = [Self::Urgente, Self::Parar, Self::Iniciar, Self::Fondo];
-    pub fn de(o: &Obra) -> Self {
+    pub(super) fn de(o: &Obra) -> Self {
         match o {
             Obra::Forzar(_) | Obra::Reiniciar { forzar: true, .. } => Self::Urgente,
             Obra::Apagar(_) | Obra::Reiniciar { .. } => Self::Parar,
@@ -31,7 +31,7 @@ impl Carril {
         }
     }
     /// Cuántas órdenes de este carril se cumplen a la vez. Los inicios se pueden cambiar con `VDI_ARRANQUES`.
-    pub fn obreros(self) -> usize {
+    pub(super) fn obreros(self) -> usize {
         match self {
             Self::Urgente | Self::Parar => 3,
             Self::Fondo => 2,
@@ -127,15 +127,15 @@ impl Cola {
         self.dentro.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn apuntar_desde_ahora(&self) {
+    pub(super) fn apuntar_desde_ahora(&self) {
         self.dentro().apunta = true;
     }
-    pub fn apunta(&self) -> bool {
+    pub(super) fn apunta(&self) -> bool {
         self.dentro().apunta
     }
 
     /// Pone las órdenes de una petición. Devuelve las que ya no se van a cumplir, para soltar lo que ocupaban.
-    pub fn poner(&self, l: Vec<(Obra, i64)>, quien: i64) -> Vec<(Obra, i64)> {
+    pub(super) fn poner(&self, l: Vec<(Obra, i64)>, quien: i64) -> Vec<(Obra, i64)> {
         let mut fuera = vec![];
         let mut d = self.dentro();
         for (obra, trabajo) in l {
@@ -169,7 +169,7 @@ impl Cola {
     }
 
     /// La siguiente de ese carril que no tenga nada de su máquina delante. Espera como mucho un segundo.
-    pub fn sacar(&self, carril: Carril) -> Option<Orden> {
+    pub(super) fn sacar(&self, carril: Carril) -> Option<Orden> {
         let mut d = self.dentro();
         let fin = Instant::now() + Duration::from_secs(1);
         loop {
@@ -206,7 +206,7 @@ impl Cola {
         }
     }
     /// Devuelve desde cuándo se estaba haciendo.
-    pub fn hecha(&self, o: &Obra) {
+    pub(super) fn hecha(&self, o: &Obra) {
         let mut d = self.dentro();
         d.curso.remove(o.de());
         if Carril::de(o) == Carril::Iniciar {
@@ -215,14 +215,14 @@ impl Cola {
         self.hay.notify_all();
     }
     /// Hay una parada esperando a que termine lo que se está haciendo con esa máquina.
-    pub fn apremia(&self, clave: &str) -> bool {
+    pub(super) fn apremia(&self, clave: &str) -> bool {
         self.dentro()
             .espera
             .iter()
             .any(|o| o.obra.de() == clave && matches!(o.obra, Obra::Forzar(_) | Obra::Apagar(_)))
     }
     /// Quita una orden que aún espera.
-    pub fn retirar(&self, trabajo: i64) -> Option<Obra> {
+    pub(super) fn retirar(&self, trabajo: i64) -> Option<Obra> {
         let mut d = self.dentro();
         let n = d.espera.iter().position(|o| o.trabajo == trabajo)?;
         let o = d.espera.remove(n)?;
@@ -231,12 +231,12 @@ impl Cola {
     }
 
     /// Se está cumpliendo algún inicio.
-    pub fn iniciando(&self) -> bool {
+    pub(super) fn iniciando(&self) -> bool {
         self.dentro().iniciando > 0
     }
 
     /// Por cada inicio que espera, su puesto en la cola: el primero es el 1.
-    pub fn puestos(&self) -> BTreeMap<String, usize> {
+    pub(super) fn puestos(&self) -> BTreeMap<String, usize> {
         let d = self.dentro();
         let mut l: Vec<_> = d
             .espera
@@ -250,7 +250,7 @@ impl Cola {
             .collect()
     }
     /// Lo mismo por fila de la lista de trabajos, en cada carril.
-    pub fn puestos_de_trabajos(&self) -> BTreeMap<i64, usize> {
+    pub(super) fn puestos_de_trabajos(&self) -> BTreeMap<i64, usize> {
         let d = self.dentro();
         let mut l: Vec<_> = d.espera.iter().collect();
         l.sort_by_key(|o| (o.vuelta, o.llegada));
@@ -265,13 +265,13 @@ impl Cola {
             .collect()
     }
     /// Las filas de la lista de trabajos cuya orden se está cumpliendo.
-    pub fn en_curso(&self) -> BTreeMap<i64, f64> {
+    pub(super) fn en_curso(&self) -> BTreeMap<i64, f64> {
         let d = self.dentro();
         d.curso.values().map(|c| (c.trabajo, c.desde)).collect()
     }
 
     /// Apunta algo largo en la fila, si no estaba ya. Falso si ya estaba.
-    pub fn larga(&self, id: &str, quien: i64, plantilla: bool) -> bool {
+    pub(super) fn larga(&self, id: &str, quien: i64, plantilla: bool) -> bool {
         let mut d = self.dentro();
         if d.largas.contains_key(id) {
             return false;
@@ -289,7 +289,7 @@ impl Cola {
         true
     }
     /// De estos escritorios con algo largo pendiente, en qué orden toca. Lo que ya no está se olvida y se devuelve aparte.
-    pub fn orden_largas(&self, ids: &[&str]) -> (Vec<String>, Vec<String>) {
+    pub(super) fn orden_largas(&self, ids: &[&str]) -> (Vec<String>, Vec<String>) {
         let mut d = self.dentro();
         let mut sobran = vec![];
         d.largas.retain(|id, l| {
@@ -307,7 +307,7 @@ impl Cola {
         (l.into_iter().map(|x| x.0.clone()).collect(), sobran)
     }
     /// Empieza, salvo que sea una plantilla y ya haya `tope` guardándose: tiene que quedar sitio para restaurar y crear.
-    pub fn empezar_larga(&self, id: &str, tope: usize) -> bool {
+    pub(super) fn empezar_larga(&self, id: &str, tope: usize) -> bool {
         let mut d = self.dentro();
         let van = d
             .largas
@@ -326,15 +326,15 @@ impl Cola {
         d.turnos_largas.ahora = d.turnos_largas.ahora.max(vuelta);
         true
     }
-    pub fn acabar_larga(&self, id: &str) {
+    pub(super) fn acabar_larga(&self, id: &str) {
         self.dentro().largas.remove(id);
     }
     /// Desde cuándo se está haciendo, si ya ha empezado.
-    pub fn larga_en_curso(&self, id: &str) -> Option<f64> {
+    pub(super) fn larga_en_curso(&self, id: &str) -> Option<f64> {
         self.dentro().largas.get(id).and_then(|l| l.desde)
     }
     /// Quita de la fila algo largo que aún no ha empezado. Falso si ya está en marcha.
-    pub fn retirar_larga(&self, id: &str) -> bool {
+    pub(super) fn retirar_larga(&self, id: &str) -> bool {
         let mut d = self.dentro();
         if d.largas.get(id).is_some_and(|l| l.desde.is_some()) {
             return false;
@@ -342,7 +342,7 @@ impl Cola {
         d.largas.remove(id);
         true
     }
-    pub fn puestos_largas(&self) -> BTreeMap<String, usize> {
+    pub(super) fn puestos_largas(&self) -> BTreeMap<String, usize> {
         let d = self.dentro();
         if d.largas.values().all(|l| l.desde.is_none()) {
             return BTreeMap::new();

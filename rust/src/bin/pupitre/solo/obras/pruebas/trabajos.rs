@@ -1,0 +1,220 @@
+//! La cola y la lista de trabajos por HTTP, con el motor de verdad sobre el libvirt de mentira.
+use super::*;
+use crate::solo::{central, colas::Carril, trabajos};
+
+/// «otra» es de administración, «alu» es alumnado con escritorios f0…f{n} y «ajeno», un docente que no lleva a nadie.
+async fn banco(n: usize) -> Result<Banco, Error> {
+    let mut sql = format!(
+        "UPDATE personas SET rol='admin' WHERE id=77;
+        INSERT INTO personas(id,usuario,nombre,grupo,rol,clave,cambiar,creado) SELECT 88,'alu','Alu','Z','alumno',clave,0,0 FROM personas LIMIT 1;
+        INSERT INTO personas(id,usuario,nombre,grupo,rol,clave,cambiar,creado) SELECT 99,'ajeno','Ajeno','B','docente',clave,0,0 FROM personas LIMIT 1;
+        INSERT INTO sesiones(huella,persona,caduca) VALUES('{}',88,9e9),('{}',99,9e9);",
+        huella("alu"),
+        huella("ajeno"),
+    );
+    for i in 0..n {
+        sql.push_str(&format!(
+            "INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado,so)
+             VALUES('f{i}','F{i}',88,88,'base','00000000-0000-0000-0000-{i:012}','vdi-f{i}',64,1,'aislada','apagado',0,'linux');"
+        ));
+    }
+    let b = Banco::nuevo(&sql).await?;
+    for i in 0..n {
+        let disco = format!("vdi-f{i}");
+        b.discos.almacen_paciente().disco_vacio(&disco, 1)?;
+    }
+    renovar(&b.portal)?;
+    Ok(b)
+}
+
+impl Banco {
+    async fn orden(&self, quien: &str, id: &str, que: &str) -> Result<u16, Error> {
+        let ruta = format!("escritorios/{id}/{que}");
+        Ok(self.pedir(quien, "POST", &ruta, json!({})).await?.0)
+    }
+    async fn lista(&self, quien: &str) -> Result<Vec<Value>, Error> {
+        let (s, r) = self.pedir(quien, "GET", "trabajos", json!({})).await?;
+        assert_eq!(s, 200, "{r}");
+        Ok(r["trabajos"].as_array().cloned().unwrap_or_default())
+    }
+    /// El trabajo más reciente de ese escritorio.
+    async fn trabajo(&self, quien: &str, nombre: &str) -> Result<Value, Error> {
+        let l = self.lista(quien).await?;
+        Ok(l.into_iter()
+            .find(|t| t["nombre"] == nombre)
+            .ok_or("Sin trabajo.")?)
+    }
+    async fn hacer(&self, quien: &str, t: &Value, que: &str) -> Result<u16, Error> {
+        let ruta = format!("trabajos/{}/{que}", t["id"]);
+        Ok(self.pedir(quien, "POST", &ruta, json!({})).await?.0)
+    }
+    fn estado_de(&self, id: &str) -> Result<String, Error> {
+        self.uno(&format!(
+            "SELECT estado FROM escritorios WHERE id='{id}'"
+        ))
+    }
+    /// Un obrero que coge la primera orden de inicio y se queda con ella: así hay cola sin depender del tiempo.
+    fn coger_un_inicio(&self) -> Result<(), Error> {
+        let r = self.portal.real()?;
+        r.cola.sacar(Carril::Iniciar).ok_or("No hay inicios.")?;
+        Ok(())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cola_permisos_cancelar_y_reinicio() -> Result<(), Error> {
+    let b = banco(3).await?;
+    trabajos::abrir(&b.portal)?;
+    for id in ["f0", "f1", "f2"] {
+        assert_eq!(b.orden("alu", id, "encender").await?, 200);
+    }
+    b.coger_un_inicio()?;
+    // El puesto sale en la tarjeta, sin decir quién va delante.
+    let (_, r) = b.pedir("alu", "GET", "estado", json!({})).await?;
+    let puestos: Vec<_> = r["escritorios"]
+        .as_array()
+        .ok_or("Sin lista.")?
+        .iter()
+        .map(|e| e["cola"].as_i64())
+        .collect();
+    assert_eq!(puestos, [None, Some(1), Some(2)], "{r}");
+    // Cada cual ve lo suyo.
+    assert_eq!(b.lista("alu").await?.len(), 3);
+    assert_eq!(b.lista("otra").await?.len(), 3);
+    assert_eq!(b.lista("ajeno").await?.len(), 0);
+    let (uno, dos) = (b.trabajo("alu", "F0").await?, b.trabajo("alu", "F1").await?);
+    assert_eq!((uno["estado"].as_str(), dos["puesto"].as_i64()), (Some("marcha"), Some(1)));
+    assert_eq!(b.hacer("ajeno", &dos, "cancelar").await?, 404);
+    assert_eq!(b.hacer("alu", &uno, "cancelar").await?, 409);
+    assert_eq!(b.hacer("alu", &dos, "cancelar").await?, 200);
+    assert_eq!(b.estado_de("f1")?, "apagado");
+    assert_eq!(b.hacer("alu", &dos, "cancelar").await?, 409);
+    assert!(!b.portal.real()?.ocupado("00000000-0000-0000-0000-000000000001"));
+    // Lo que pide administración no lo cancela el alumnado.
+    assert_eq!(b.orden("otra", "f1", "encender").await?, 200);
+    let t = b.trabajo("alu", "F1").await?;
+    assert_eq!(t["cancelar"], false);
+    assert_eq!(b.hacer("alu", &t, "cancelar").await?, 403);
+    // Parar deja sin efecto el inicio que esperaba.
+    assert_eq!(b.orden("alu", "f2", "apagar").await?, 200);
+    let f2: Vec<_> = b
+        .lista("alu")
+        .await?
+        .into_iter()
+        .filter(|t| t["nombre"] == "F2")
+        .map(|t| (t["que"].clone(), t["estado"].clone()))
+        .collect();
+    assert_eq!(f2[0], (json!("Parar"), json!("espera")));
+    assert_eq!(f2[1], (json!("Iniciar"), json!("cancelado")));
+    // El portal se reinicia: la cola se pierde y se dice.
+    {
+        let k = b.portal.real()?.kvm;
+        b.portal.estado()?.motor = Central::Real(Box::new(central::Real::nuevo(k)?));
+    }
+    trabajos::abrir(&b.portal)?;
+    let perdido = b.trabajo("alu", "F1").await?;
+    assert_eq!(perdido["estado"], "perdido", "{perdido}");
+    assert_eq!(b.estado_de("f1")?, "apagado");
+    let aviso: String = b.uno("SELECT aviso FROM escritorios WHERE id='f1'")?;
+    assert!(aviso.starts_with("El portal se ha reiniciado"), "{aviso}");
+    // Reintentar vuelve a comprobar lo de ahora.
+    b.portal.estado()?.bd.0.execute(
+        "INSERT OR REPLACE INTO ajustes VALUES('mantenimiento','{\"global\":true}')",
+        [],
+    )?;
+    assert_eq!(b.hacer("alu", &perdido, "reintentar").await?, 503);
+    b.portal
+        .estado()?
+        .bd
+        .0
+        .execute("DELETE FROM ajustes WHERE clave='mantenimiento'", [])?;
+    assert_eq!(b.hacer("ajeno", &perdido, "reintentar").await?, 404);
+    assert_eq!(b.hacer("alu", &perdido, "reintentar").await?, 200);
+    assert_eq!(b.hacer("alu", &perdido, "reintentar").await?, 409);
+    assert_eq!(b.estado_de("f1")?, "arrancando");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn restaurar_en_espera_se_cancela_sin_tocar_nada() -> Result<(), Error> {
+    let b = banco(1).await?;
+    trabajos::abrir(&b.portal)?;
+    assert_eq!(b.orden("alu", "f0", "restaurar").await?, 200);
+    assert_eq!(b.estado_de("f0")?, "restaurando");
+    let t = b.trabajo("alu", "F0").await?;
+    assert_eq!((t["que"].as_str(), t["estado"].as_str()), (Some("Restaurar"), Some("espera")));
+    assert_eq!(b.hacer("alu", &t, "cancelar").await?, 200);
+    assert_eq!(b.estado_de("f0")?, "apagado");
+    let volumen: String = b.uno("SELECT volumen FROM escritorios WHERE id='f0'")?;
+    assert_eq!(volumen, "vdi-f0");
+    // Pedido otra vez y con los obreros en marcha, sale.
+    assert_eq!(b.orden("alu", "f0", "restaurar").await?, 200);
+    b.portal.vigilar_motor()?;
+    b.hasta(|| b.estado_de("f0").is_ok_and(|e| e == "apagado"))
+        .await?;
+    for _ in 0..100 {
+        if b.trabajo("alu", "F0").await?["estado"] == "hecho" {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Err("La restauración no queda apuntada.".into())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn muchas_ordenes_a_la_vez_y_una_que_falla() -> Result<(), Error> {
+    let b = banco(30).await?;
+    b.maquinas.poner(
+        json!({"maquinas":{}}),
+        json!({"crear":[{"mal":[1,"no se puede"]}]}),
+    );
+    b.portal.vigilar_motor()?;
+    assert_eq!(b.orden("alu", "f0", "encender").await?, 200);
+    b.hasta(|| b.estado_de("f0").is_ok_and(|e| e == "error"))
+        .await?;
+    let mut t = b.trabajo("alu", "F0").await?;
+    for _ in 0..100 {
+        if t["estado"] == "fallo" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        t = b.trabajo("alu", "F0").await?;
+    }
+    assert_eq!((t["estado"].as_str(), t["reintentar"].as_bool()), (Some("fallo"), Some(true)), "{t}");
+    assert_eq!(b.hacer("alu", &t, "reintentar").await?, 200);
+    // Treinta máquinas, con inicios, paradas y forzados mezclados.
+    let mut pendientes = tokio::task::JoinSet::new();
+    let b = Arc::new(b);
+    for i in 0..30 {
+        let b = b.clone();
+        pendientes.spawn(async move {
+            let id = format!("f{i}");
+            let mut l = vec![];
+            for que in ["encender", "apagar", "forzar"] {
+                l.push(b.orden("alu", &id, que).await.map_err(|e| e.to_string()));
+            }
+            l
+        });
+    }
+    while let Some(r) = pendientes.join_next().await {
+        for codigo in r? {
+            assert!(codigo? < 500);
+        }
+    }
+    for _ in 0..600 {
+        let l = b.lista("otra").await?;
+        let quietos = l
+            .iter()
+            .all(|t| !matches!(t["estado"].as_str(), Some("espera" | "marcha")));
+        let libres = (0..30).all(|i| {
+            b.portal
+                .real()
+                .is_ok_and(|r| !r.ocupado(&format!("00000000-0000-0000-0000-{i:012}")))
+        });
+        if quietos && libres && (0..30).all(|i| b.estado_de(&format!("f{i}")).is_ok_and(|e| e == "apagado")) {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Err(format!("No terminan: {:?}", b.lista("otra").await?).into())
+}
