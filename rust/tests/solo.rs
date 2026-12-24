@@ -1005,3 +1005,8 @@ fn cambiar_reservas() -> std::io::Result<()> {
 fn uso_por_periodos() -> std::io::Result<()> {
     probar("tests/uso_periodos_solo.py")
 }
+
+#[test]
+fn formas_de_abrir_que_responden() -> std::io::Result<()> {
+    probar("tests/visor_listo_solo.py")
+}

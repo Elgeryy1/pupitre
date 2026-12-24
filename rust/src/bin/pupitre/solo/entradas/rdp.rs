@@ -30,7 +30,7 @@ use tokio_tungstenite::tungstenite::{
 
 const DURA: Duration = Duration::from_secs(60);
 const PLAZO: Duration = Duration::from_secs(6);
-const NO_RESPONDE: &str = "El escritorio remoto no responde. Actívalo dentro del escritorio: en Windows, «Escritorio remoto»; en Linux, el paquete xrdp.";
+pub(super) const NO_RESPONDE: &str = "El escritorio remoto no responde. Actívalo dentro del escritorio: en Windows, «Escritorio remoto»; en Linux, el paquete xrdp.";
 pub(super) const NO_CIFRA: &str = "El escritorio remoto de esa máquina no cifra la conexión, y así no se abre. En Linux, pon security_layer=tls en /etc/xrdp/xrdp.ini, comprueba que xrdp puede leer su certificado y reinícialo.";
 /// Admite TLS y NLA.
 pub(super) const PIDE: [u8; 8] = [1, 0, 8, 0, 3, 0, 0, 0];

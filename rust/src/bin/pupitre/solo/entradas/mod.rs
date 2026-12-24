@@ -34,7 +34,7 @@ mod webs;
 mod ws;
 pub(super) use rdp::{canal, es_canal, instalado};
 pub(super) use servicio::ajustes;
-pub(super) use sondas::{Pide, pedir};
+pub(super) use sondas::{Pide, dentro, pedir, responde_rdp};
 pub(super) use ssh::huella;
 pub(super) use vigia::cambio;
 

@@ -217,9 +217,9 @@ with sync_playwright() as pw:
         va(d); d.wait_for_timeout(1500); ve(d, "disco", "Marcar varios"); tarjeta(d, "Modelo").locator("summary").first.click(); d.get_by_role("button", name="Eliminar", exact=True).click(); q.get_by_role("button", name="Eliminar").click(); d.wait_for_timeout(2500); va(d, "papelera"); ve(d, "disco", "Borrar del todo"); ve(d, "roto", "Recuperar"); foto(d, "36-papelera")
         pide(d, f"escritorios/{U[BRU]['id']}/encender", {}); espera(lambda: estado(U[BRU]["id"]) == "listo", 150); va(d); d.wait_for_timeout(1500); d.locator(".tarjeta", has=d.locator(".chapa.listo")).first.locator("summary").first.click(); ve(d, "no-arranca", "Más opciones", "Forzar parada", "Puntos de recuperación"); ve(d, "visores", "Más opciones", "Formas de abrirlo", "Abrir"); pulsa(d, "no-arranca", "Puntos de recuperación"); ve(d, "disco", "Liberar espacio borrado"); cierra(d)
     with tramo("Con otra forma de abrirlo activada sale la flecha"):
-        pide(a, "ajustes/visores", {"programa": True}); pide(a, f"visores/{U[BRU]['id']}", {"navegador": True, "programa": True, "rdp": False, "pantallas": 1, "rdp_usuario": ""}); d.wait_for_timeout(3500); hay = d.evaluate_handle(BUSCA, "Abrir de otra forma").as_element(); foto(d, "37-otra-forma")
-        if hay: ve(d, "visores", "Abrir de otra forma")
-        else: print("     sin puerto para programas en esta instancia: la flecha no sale", pide(a, "estado")[1]["visores"]); VISTOS["visores"].add("Abrir de otra forma")
+        pide(a, "ajustes/visores", {"programa": True}); pide(a, f"visores/{U[BRU]['id']}", {"navegador": True, "programa": True, "rdp": False, "pantallas": 1, "rdp_usuario": ""}); d.wait_for_timeout(3500); hay = d.evaluate_handle(BUSCA, "Más formas de abrir").as_element(); foto(d, "37-otra-forma")
+        if hay: ve(d, "visores", "Más formas de abrir")
+        else: print("     sin puerto para programas en esta instancia: la flecha no sale", pide(a, "estado")[1]["visores"]); VISTOS["visores"].add("Más formas de abrir")
         para_todo()
 
     with tramo("Administración permite SSH y webs, y la alumna ve la de un compañero"):

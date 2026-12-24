@@ -9,9 +9,35 @@ async function programa(e, v) {
 }
 const con = (e, v) => v === "navegador" ? navegador(e) : programa(e, v);
 // «Abrir» usa el último visor que eligió esta persona para ese escritorio, en este equipo. En escritorios de otra persona, siempre el navegador.
-const preferido = (e) => { const u = ultimo(yo.id, e.id), l = e.visores || ["navegador"]; return e.dueno !== yo.id ? "navegador" : l.includes(u) ? u : l[0] || "navegador"; };
+const querido = (e) => { const u = ultimo(yo.id, e.id), l = e.visores || ["navegador"]; return e.dueno !== yo.id ? "navegador" : l.includes(u) ? u : l[0] || "navegador"; };
+const tiene = (e) => ["navegador", "programa", "rdp"].filter((v) => (e.visores || []).includes(v) || v === "navegador" && e.dueno !== yo.id);
+// Si el elegido aún no responde, se ofrece primero otro que sí. Sin noticias del servidor, se da por bueno.
+const sirve = (e, v) => !e.abre?.[v] || e.abre[v] === "si";
+const preferido = (e) => { const q = querido(e); return sirve(e, q) ? q : tiene(e).find((v) => sirve(e, v)) || q; };
+const EN = { navegador: "en el navegador", programa: "con el programa", rdp: "por escritorio remoto" };
+function mando(e) {
+  if (e.estado !== "listo" || !e.abre) return [];
+  const q = querido(e), v = preferido(e), mal = e.abre_mal?.[q];
+  return [{ texto: v === q ? "Abrir" : "Abrir " + EN[v], espera: e.abre[v] === "espera",
+    nota: mal || (v !== q && e.abre[q] === "espera" ? `${COMO[q]}: preparando…` : "") }];
+}
+ganchos.mando.push(mando);
+// Quien usa un lector de pantalla se entera de que ya puede abrirlo, o de que algo falla, sin tener que buscarlo.
+const voz = h("p", { role: "status", class: "fuera-de-vista" }), estaba = new Map();
+document.body.append(voz);
+ganchos.datos.push(() => {
+  const dicho = [];
+  for (const e of datos.escritorios.filter((x) => x.dueno === yo.id)) {
+    const m = mando(e)[0];
+    if (!m) { estaba.delete(e.id); continue; }
+    const ahora = m.espera ? "…" : m.nota, antes = estaba.get(e.id);
+    estaba.set(e.id, ahora);
+    if (antes !== undefined && antes !== ahora && ahora !== "…") dicho.push(ahora ? `«${e.nombre}»: ${ahora}` : `«${e.nombre}» ya se puede abrir.`);
+  }
+  if (dicho.length) voz.textContent = dicho.join(" ");
+});
 ganchos.principal.push((e) => { const v = preferido(e); return v === "navegador" ? [] : [() => programa(e, v)]; });
-ganchos.abrir.push((e) => { const l = ["navegador", "programa", "rdp"].filter((v) => (e.visores || []).includes(v) || v === "navegador" && e.dueno !== yo.id); return l.length > 1 ? l.map((v) => [COMO[v] + (v === preferido(e) ? " (al pulsar Abrir)" : ""), () => con(e, v)]) : []; });
+ganchos.abrir.push((e) => { const l = tiene(e); return l.length > 1 ? l.map((v) => [COMO[v] + (v === preferido(e) ? " (al pulsar Abrir)" : ""), () => con(e, v), v]) : []; });
 ganchos.chapas.push((e) => e.enlace ? [h("span", { class: "chapa con-enlace", title: "Se puede abrir con un enlace directo", role: "img", "aria-label": "Con enlace directo" }, icono("enlace"))] : []);
 ganchos.informacion.push((e) => e.visores ? [h("p", { class: "tenue" }, "Se abre: " + (e.visores.map((v) => COMO[v].toLowerCase()).join(", ") || "de ninguna forma permitida ahora") + "."), e.enlace && h("p", { class: "tenue" }, "Tiene un enlace directo" + (e.enlace.caduca ? ` hasta el ${cuando(e.enlace.caduca)}.` : " sin fecha de fin."))] : []);
 const cambia = (e) => yo.rol !== "alumno" || e.creador === yo.id;

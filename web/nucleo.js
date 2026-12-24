@@ -14,6 +14,7 @@ export const ganchos = {
   opciones: [],   // (e) => [[texto, hacer, peligro?]]   menú «Más opciones» de un escritorio
   abrir: [],      // (e) => [[texto, hacer]]             otras formas de abrirlo, junto a «Abrir»
   principal: [],  // (e) => [hacer]                      qué hace «Abrir» si no es ir a la consola; vacío = la consola
+  mando: [],      // (e) => [{ texto, espera, nota }]    cómo se ve «Abrir» según lo que ya responde
   chapas: [],     // (e) => nodos                        etiquetas en la tarjeta y en la tabla
   informacion: [],// (e) => nodos                        más datos en el diálogo «Información»
   campos: [],     // (para) => [campo]                   más campos en «nuevo» o «clase»; llegan a Parte.al_crear(…, datos)

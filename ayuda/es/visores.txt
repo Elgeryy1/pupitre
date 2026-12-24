@@ -9,7 +9,7 @@ consigue: Decidir cómo se abren los escritorios. En el navegador funciona siemp
 2. Para usar varias pantallas o conectar un USB, marca [Programa de escritorio (SPICE)]. Cada equipo necesita el programa gratuito virt-viewer.
 3. Para escritorios con Windows, marca [Escritorio remoto (RDP)].
 4. En cada escritorio, [Más opciones|menu] y [Formas de abrirlo] dicen cuáles tiene.
-5. Quien tenga varias las verá en la flecha [Abrir de otra forma], junto a [Abrir].
+5. Quien tenga varias las verá en la flecha [Más formas de abrir], junto a [Abrir].
 
 Si falla
 - Una opción sale apagada: falta indicar su puerto al instalar. Lo explica el archivo LEEME.
