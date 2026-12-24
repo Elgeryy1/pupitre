@@ -1,7 +1,28 @@
 use super::*;
 use hyper::{HeaderMap, Method, Version, client::conn::http1, header, upgrade};
 use std::net::{IpAddr, Ipv4Addr};
-use tokio::{io::copy_bidirectional, net::TcpStream, time::timeout};
+use std::path::PathBuf;
+use tokio::{
+    io::{AsyncRead, AsyncWrite, copy_bidirectional},
+    net::{TcpStream, UnixStream},
+    time::timeout,
+};
+
+/// A quién se pasan las peticiones: al Python de la misma máquina o, en contenedores, al enchufe del portal.
+pub(super) enum Destino {
+    Python(u16),
+    Enchufe(PathBuf),
+}
+impl Destino {
+    pub fn sin_respuesta(&self) -> &'static str {
+        match self {
+            Self::Python(_) => {
+                "El portal de Python no responde. Vuelve a intentarlo en unos segundos."
+            }
+            Self::Enchufe(_) => "El portal no responde. Vuelve a intentarlo en unos segundos.",
+        }
+    }
+}
 
 fn conexion(h: &HeaderMap) -> impl Iterator<Item = &str> {
     h.get_all(header::CONNECTION)
@@ -91,10 +112,20 @@ fn limpiar(h: &mut HeaderMap, ws: bool) {
     }
 }
 
+async fn saludar(
+    socket: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+) -> Result<http1::SendRequest<Incoming>, Error> {
+    let (emisor, conexion) = http1::handshake(TokioIo::new(socket)).await?;
+    tokio::spawn(async move {
+        let _ = conexion.with_upgrades().await;
+    });
+    Ok(emisor)
+}
+
 pub async fn pasar(
     mut r: Peticion,
     ip: IpAddr,
-    puerto: u16,
+    destino: &Destino,
     seguro: bool,
 ) -> Result<Respuesta, Error> {
     let ws = websocket(&r);
@@ -125,17 +156,18 @@ pub async fn pasar(
         HeaderValue::from_static(if seguro { "https" } else { "http" }),
     );
     *r.version_mut() = Version::HTTP_11;
-    // Un destino fijo y una conexión nueva por petición. No se repite una escritura si cae Python.
-    let socket = timeout(
-        Duration::from_secs(5),
-        TcpStream::connect((Ipv4Addr::LOCALHOST, puerto)),
-    )
-    .await??;
-    socket.set_nodelay(true)?;
-    let (mut emisor, conexion) = http1::handshake(TokioIo::new(socket)).await?;
-    tokio::spawn(async move {
-        let _ = conexion.with_upgrades().await;
-    });
+    // Un destino fijo y una conexión nueva por petición. No se repite una escritura si cae el de detrás.
+    let plazo = Duration::from_secs(5);
+    let mut emisor = match destino {
+        Destino::Python(puerto) => {
+            let s = timeout(plazo, TcpStream::connect((Ipv4Addr::LOCALHOST, *puerto))).await??;
+            s.set_nodelay(true)?;
+            saludar(s).await?
+        }
+        Destino::Enchufe(ruta) => {
+            saludar(timeout(plazo, UnixStream::connect(ruta)).await??).await?
+        }
+    };
     // Hyper transmite ambos cuerpos conforme el otro extremo admite datos.
     let mut res = emisor.send_request(r).await?;
     let cambia = res.status() == StatusCode::SWITCHING_PROTOCOLS;

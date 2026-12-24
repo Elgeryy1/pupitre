@@ -24,10 +24,16 @@ use hyper::{
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
 use std::{
-    convert::Infallible, env, net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc,
+    convert::Infallible,
+    env,
+    net::SocketAddr,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    sync::Arc,
     time::Duration,
 };
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, UnixListener};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 type Cuerpo = UnsyncBoxBody<Bytes, Error>;
@@ -42,7 +48,10 @@ struct Portal {
     proxys: Vec<servicio::Red>,
 }
 enum Modo {
-    Delante { python: u16, base: Option<PathBuf> },
+    Delante {
+        destino: proxy::Destino,
+        base: Option<PathBuf>,
+    },
     Solo(Arc<solo::PortalSolo>),
 }
 fn texto(estado: StatusCode, tipo: &'static str, t: impl Into<Bytes>) -> Respuesta {
@@ -103,25 +112,22 @@ async fn responder(r: Peticion, ip: SocketAddr, p: &Portal) -> Respuesta {
     {
         return respuesta_raiz(r.method(), raiz.as_deref());
     }
-    let (python, base) = match &p.modo {
+    let (destino, base) = match &p.modo {
         Modo::Solo(s) => {
             let de = servicio::direccion(ip.ip(), r.headers(), &p.proxys);
             let https = p.tls.is_some() || servicio::por_https(r.headers());
             return s.atender(r, de, https, raiz.is_some()).await;
         }
-        Modo::Delante { python, base } => (*python, base),
+        Modo::Delante { destino, base } => (destino, base),
     };
     if let Some(base) = base
         && let Some(res) = sesion::atender(&r, base).await
     {
         return res;
     }
-    match proxy::pasar(r, ip.ip(), python, p.tls.is_some()).await {
+    match proxy::pasar(r, ip.ip(), destino, p.tls.is_some()).await {
         Ok(res) => res,
-        Err(_) => error(
-            StatusCode::BAD_GATEWAY,
-            "El portal de Python no responde. Vuelve a intentarlo en unos segundos.",
-        ),
+        Err(_) => error(StatusCode::BAD_GATEWAY, destino.sin_respuesta()),
     }
 }
 
@@ -226,17 +232,24 @@ async fn arrancar() -> Result<(), Error> {
         .filter(|p| !p.is_empty())
         .map(|p| PathBuf::from(p).join("portal.db"));
     let cargar_tls = || {
-        let datos = base.as_deref().and_then(std::path::Path::parent);
+        let datos = base.as_deref().and_then(Path::parent);
         Ok::<_, Error>(tls_externo::cargar(datos, &escucha)?.map(Arc::new))
     };
     let proxys = servicio::proxys(&env::var("VDI_PROXY").unwrap_or_default())?;
     let (modo, tls) = match env::var_os("PUPITRE_MODO").as_deref().map(|s| s.to_str()) {
         None | Some(Some("delante")) => {
-            let python = env::var("PUPITRE_PUERTO_PYTHON")
-                .unwrap_or_else(|_| "8089".into())
-                .parse()?;
             let tls = cargar_tls()?;
-            (Modo::Delante { python, base }, tls)
+            // En contenedores, delante del portal de Rust: VDI_DATOS solo guarda los certificados y no hay base que mirar.
+            let (destino, base) = match env::var_os("PUPITRE_PORTAL") {
+                Some(e) => (proxy::Destino::Enchufe(e.into()), None),
+                None => {
+                    let puerto = env::var("PUPITRE_PUERTO_PYTHON")
+                        .unwrap_or_else(|_| "8089".into())
+                        .parse()?;
+                    (proxy::Destino::Python(puerto), base)
+                }
+            };
+            (Modo::Delante { destino, base }, tls)
         }
         Some(Some("solo")) => {
             if !escucha
@@ -255,7 +268,10 @@ async fn arrancar() -> Result<(), Error> {
         _ => return Err("PUPITRE_MODO debe ser delante o solo.".into()),
     };
     let servidor = TcpListener::bind((escucha.as_str(), puerto)).await?;
-    if let Modo::Delante { python, .. } = modo
+    if let Modo::Delante {
+        destino: proxy::Destino::Python(python),
+        ..
+    } = modo
         && (python == 0 || python == servidor.local_addr()?.port())
     {
         return Err("Elige otro puerto para Python.".into());
@@ -302,6 +318,13 @@ async fn arrancar() -> Result<(), Error> {
         tls,
         proxys,
     });
+    if matches!(portal.modo, Modo::Solo(_))
+        && let Some(ruta) = env::var_os("PUPITRE_ENCHUFE")
+    {
+        let enchufe = abrir_enchufe(Path::new(&ruta))?;
+        let portal = portal.clone();
+        tokio::spawn(async move { servir_enchufe(enchufe, portal).await });
+    }
     if let Some(paso) = paso {
         println!("Pupitre en http://{}", paso.local_addr()?);
         tokio::try_join!(
@@ -330,6 +353,28 @@ async fn servir_paso(servidor: TcpListener, portal: Arc<Portal>, puerto: u16) ->
                 .serve_connection(TokioIo::new(cliente), servicio)
                 .await;
         });
+    }
+}
+
+/// Para la entrada cuando va en otro contenedor. Solo su cuenta y su grupo pueden usarlo.
+fn abrir_enchufe(ruta: &Path) -> Result<UnixListener, Error> {
+    let _ = std::fs::remove_file(ruta);
+    let enchufe = UnixListener::bind(ruta)
+        .map_err(|e| format!("No se puede abrir {}: {e}", ruta.display()))?;
+    std::fs::set_permissions(ruta, std::fs::Permissions::from_mode(0o660))?;
+    Ok(enchufe)
+}
+
+/// Quien llega por aquí cuenta como la propia máquina: la dirección de verdad la dice la entrada, si está en `VDI_PROXY`.
+async fn servir_enchufe(enchufe: UnixListener, portal: Arc<Portal>) {
+    let ip = SocketAddr::from(([127, 0, 0, 1], 0));
+    loop {
+        let Ok((cliente, _)) = enchufe.accept().await else {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            continue;
+        };
+        let p = portal.clone();
+        tokio::spawn(async move { servir(cliente, ip, &p).await });
     }
 }
 

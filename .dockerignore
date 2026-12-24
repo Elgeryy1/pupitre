@@ -1,0 +1,14 @@
+# Solo entra lo que copia contenedores/Dockerfile.
+*
+!rust
+!vdi
+!asistente
+!web
+!ayuda
+!plantilla
+!contenedores
+!instalar.sh
+rust/target
+**/__pycache__
+web/novnc
+web/ironrdp

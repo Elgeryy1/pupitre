@@ -1,0 +1,187 @@
+# Pupitre en un servidor Linux: docker compose up -d. Explicación en docs/docker.md.
+# Cuatro partes que fallan por separado. Una vez: entrada (HTTPS) y portal. Por cada servidor de escritorios: motor y red.
+name: pupitre
+
+x-comun: &comun
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+
+x-sin-escribir: &sin-escribir
+  <<: *comun
+  read_only: true
+  # Con el procesador lleno de escritorios, la web y la red van antes que ellos. Y ninguna puede llenar el servidor de procesos.
+  cpu_shares: 2048
+  pids_limit: 2048
+
+# TODO LO QUE OBLIGA HOY A QUE PORTAL, RED Y MOTOR ESTÉN EN LA MISMA MÁQUINA está en estas dos anclas.
+# docs/docker.md dice qué parte del programa lo pide y cómo se quitaría.
+# 1. Se hablan por 127.0.0.1: QEMU con el conmutador (UDP) y el portal con los puertos de las máquinas (TCP).
+x-red-del-motor: &red-del-motor "service:motor"
+# 2. Archivos y enchufes que se comparten con el motor: libvirt, el aviso de reinicio y la carpeta de discos (solo para medirla).
+x-del-motor:
+  - &libvirt enchufe-motor:/run/libvirt
+  - &marca marca:/run/marca:ro
+  - &discos ${PUPITRE_DATOS:-./datos}/discos:/var/lib/libvirt/images:ro
+
+services:
+  preparar:
+    <<: *sin-escribir
+    image: pupitre/preparar:${PUPITRE_VERSION:-local}
+    build: {context: ., dockerfile: contenedores/Dockerfile, target: preparar}
+    restart: "no"
+    network_mode: none
+    # Solo para dejar cada carpeta con su dueño.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    environment:
+      PUPITRE_DISCO_MINIMO: ${PUPITRE_DISCO_MINIMO:-15}
+    volumes:
+      - ${PUPITRE_DATOS:-./datos}:/datos
+
+  motor:
+    <<: *comun
+    image: pupitre/motor:${PUPITRE_VERSION:-local}
+    build: {context: ., dockerfile: contenedores/Dockerfile, target: motor, args: {HILOS: "${PUPITRE_HILOS:-4}"}}
+    hostname: pupitre
+    depends_on:
+      preparar: {condition: service_completed_successfully}
+    devices:
+      - /dev/kvm:/dev/kvm
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN         # puente, tarjetas y reglas de la red de los escritorios, dentro de su propia red
+      - NET_RAW           # dnsmasq (DHCP) y los filtros de cada tarjeta
+      - NET_BIND_SERVICE  # DNS y DHCP, puertos 53 y 67
+      - SETUID            # QEMU y dnsmasq dejan de ser root
+      - SETGID
+      - SETPCAP           # y sueltan sus capacidades al hacerlo
+      - CHOWN             # libvirt da cada disco al usuario de QEMU mientras la máquina está encendida
+      - DAC_OVERRIDE      # y gestiona discos y enchufes que son de otra cuenta
+      - FOWNER
+      - KILL              # parar las máquinas, que son de otra cuenta
+    security_opt:
+      - no-new-privileges:true
+      - writable-cgroups=true   # libvirt reparte procesador y disco entre máquinas, solo dentro de este contenedor
+    sysctls:
+      net.ipv4.ip_forward: "1"
+      net.ipv6.conf.all.disable_ipv6: "1"
+      net.ipv6.conf.default.disable_ipv6: "1"
+    stop_grace_period: 90s
+    read_only: true
+    # Procesadores para todos los escritorios juntos (por ejemplo 6, para dejar libres los demás). 0: todos.
+    cpus: ${PUPITRE_CPUS:-0}
+    # En memoria y con tope: un registro desbocado no se la come.
+    tmpfs:
+      - /run:exec,mode=755,size=128m
+      - /tmp:size=256m
+      - /var/log:size=256m
+      - /var/cache:size=256m
+    environment:
+      PUPITRE_ESPERA_APAGADO: ${PUPITRE_ESPERA_APAGADO:-60}
+    volumes:
+      - ${PUPITRE_DATOS:-./datos}/discos:/var/lib/libvirt/images
+      - ${PUPITRE_DATOS:-./datos}/motor/etc:/etc/libvirt
+      - ${PUPITRE_DATOS:-./datos}/motor/lib:/var/lib/libvirt
+      - *libvirt
+      - marca:/run/marca
+    networks: [maquinas]
+
+  red:
+    <<: *sin-escribir
+    image: pupitre/red:${PUPITRE_VERSION:-local}
+    build: {context: ., dockerfile: contenedores/Dockerfile, target: red}
+    network_mode: *red-del-motor
+    user: "10003:10001"
+    depends_on:
+      motor: {condition: service_healthy}
+    volumes:
+      - enchufe-red:/run/red
+      - *marca
+
+  portal:
+    <<: *sin-escribir
+    image: pupitre/portal:${PUPITRE_VERSION:-local}
+    build: {context: ., dockerfile: contenedores/Dockerfile, target: portal}
+    network_mode: *red-del-motor
+    # El grupo «libvirt» (990) para el enchufe del motor.
+    group_add: ["990"]
+    depends_on:
+      motor: {condition: service_healthy}
+      red: {condition: service_healthy}
+    tmpfs: ["/tmp:size=256m"]
+    environment:
+      PUPITRE_MODO: solo
+      PUPITRE_LIBVIRT: qemu:///system
+      VDI_ESCUCHA: 127.0.0.1
+      VDI_PUERTO: 8088
+      VDI_PROXY: 127.0.0.1
+      VDI_DATOS: /datos/portal
+      PUPITRE_WEB: /usr/local/share/pupitre/web
+      PUPITRE_ENCHUFE: /run/portal/portal.sock
+      PUPITRE_RED_ENCHUFE: /run/red/red.sock
+      # La gráfica del servidor no se comparte en contenedores.
+      VDI_GRAFICA: "no"
+      # El aislamiento entre escritorios lo pone el motor con nftables (contenedores/motor.sh).
+      VDI_AISLAR_PUERTOS: "0"
+      VDI_RAM_MAX: ${PUPITRE_RAM_MAX:-}
+      TZ: ${PUPITRE_ZONA:-Europe/Madrid}
+    volumes:
+      - ${PUPITRE_DATOS:-./datos}/portal:/datos/portal
+      - ${PUPITRE_DATOS:-./datos}/copias:/datos/copias
+      - ${PUPITRE_DATOS:-./datos}/construccion:/construccion:ro
+      - enchufe-red:/run/red
+      - enchufe-portal:/run/portal
+      - *libvirt
+      - *marca
+      - *discos
+
+  entrada:
+    <<: *sin-escribir
+    image: pupitre/entrada:${PUPITRE_VERSION:-local}
+    build: {context: ., dockerfile: contenedores/Dockerfile, target: entrada}
+    init: true   # sin él el programa sería el proceso 1 y no atendería la orden de parar
+    depends_on:
+      portal: {condition: service_healthy}
+    tmpfs: ["/tmp:size=256m"]
+    # Lo único que se publica.
+    ports:
+      - "${PUPITRE_IP:-0.0.0.0}:${PUPITRE_PUERTO:-443}:${PUPITRE_PUERTO:-443}"
+    environment:
+      VDI_ESCUCHA: 0.0.0.0
+      VDI_PUERTO: ${PUPITRE_PUERTO:-443}
+      VDI_DATOS: /certificados
+      VDI_NOMBRES: ${PUPITRE_NOMBRES:-localhost,127.0.0.1}
+      PUPITRE_PORTAL: /run/portal/portal.sock
+      PUPITRE_WEB: /usr/local/share/pupitre/web
+    volumes:
+      - ${PUPITRE_DATOS:-./datos}/certificados:/certificados
+      - enchufe-portal:/run/portal
+    networks: [fuera]
+
+  # Solo a mano: bash contenedores/plantilla.sh
+  plantilla:
+    <<: *comun
+    profiles: [herramientas]
+    image: pupitre/motor:${PUPITRE_VERSION:-local}
+    restart: "no"
+    devices: [/dev/kvm:/dev/kvm]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    command: ["bash", "/usr/local/bin/construir-plantilla.sh"]
+    healthcheck: {disable: true}
+    volumes:
+      - ${PUPITRE_DATOS:-./datos}/construccion:/construccion
+    networks: [fuera]
+
+volumes:
+  # Solo enchufes y avisos entre contenedores: no guardan datos.
+  enchufe-motor:
+  enchufe-red:
+  enchufe-portal:
+  marca:
+
+networks:
+  fuera:
+    ipam: {config: [{subnet: "${PUPITRE_SUBRED_FUERA:-10.213.77.0/24}"}]}
+  maquinas:
+    ipam: {config: [{subnet: "${PUPITRE_SUBRED_MAQUINAS:-10.213.78.0/24}"}]}
