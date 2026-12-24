@@ -4,6 +4,7 @@
 //!   no pide nada nuevo, y solo entonces se confirma. Ver `faenas.rs`.
 use super::{
     Error,
+    colas::Cola,
     motor::{self, Disco, Medida, Motor, Simulado},
 };
 use crate::motor::real::Kvm;
@@ -152,7 +153,9 @@ pub(super) struct Real {
     hechas: Option<Vec<Obra>>,
     pub falta: Option<Obra>,
     pub encargos: BTreeMap<String, Encargo>,
-    pub cola: Arc<super::faenas::Cola>,
+    pub cola: Arc<Cola>,
+    /// Quién ha pedido lo que se está apuntando. Cero es el portal.
+    pub quien: i64,
     /// Cuántas órdenes han terminado: con una más, una foto empezada antes ya no vale.
     pub cambios: u64,
     /// Máquinas y discos con algo pendiente. Lo comparten todas las copias.
@@ -168,6 +171,7 @@ impl Real {
             falta: None,
             encargos: BTreeMap::new(),
             cola: Arc::default(),
+            quien: 0,
             cambios: 0,
             ocupados: Arc::default(),
         };
@@ -294,6 +298,22 @@ impl Motor for Real {
     }
     fn encargar(&mut self, id: &str, e: Encargo) {
         self.encargos.insert(id.into(), e);
+    }
+    fn encargado(&self, id: &str) -> Option<Encargo> {
+        self.encargos.get(id).cloned()
+    }
+    fn colas(&self) -> Option<Arc<Cola>> {
+        Some(self.cola.clone())
+    }
+    /// Quita de la cola una orden que aún espera y suelta su máquina.
+    fn retirar(&mut self, trabajo: i64) -> bool {
+        let Some(o) = self.cola.retirar(trabajo) else {
+            return false;
+        };
+        if o.ocupa() {
+            self.soltar(o.de());
+        }
+        true
     }
     fn inventario(&self) -> Result<BTreeMap<String, Disco>, Error> {
         Ok(self.vista.discos.clone())
@@ -483,6 +503,9 @@ reparte! {
     fn tarda(&;) -> bool;
     fn ocupado(&; clave: &str) -> bool;
     fn encargar(&mut; id: &str, e: Encargo);
+    fn encargado(&; id: &str) -> Option<Encargo>;
+    fn colas(&;) -> Option<Arc<Cola>>;
+    fn retirar(&mut; trabajo: i64) -> bool;
     fn inventario(&;) -> Res<BTreeMap<String, Disco>>;
     fn espacio(&;) -> Res<(i64, i64)>;
     fn medida(&; nombre: &str) -> Res<Medida>;

@@ -26,6 +26,7 @@ mod binario;
 mod bloque;
 mod cambiar_correo;
 mod central;
+mod colas;
 mod claves;
 mod claves_firma;
 mod compartir_entradas;
@@ -116,6 +117,7 @@ mod tareas;
 mod temporales;
 mod uso;
 mod visores;
+mod trabajos;
 mod windows;
 mod windows_ciclo;
 mod xml_firma;
@@ -327,6 +329,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| directo::ruta(metodo, camino))
         .or_else(|| tareas::ruta(metodo, camino))
         .or_else(|| despliegues::ruta(metodo, camino))
+        .or_else(|| trabajos::ruta(metodo, camino))
         .or_else(|| servidor::ruta(metodo, camino))
         .or_else(|| visores::ruta(metodo, camino))
         .or_else(|| windows::ruta(metodo, camino))
@@ -503,6 +506,9 @@ impl Estado {
             let bien = datos.is_some();
             let datos = datos.unwrap_or_else(|| json!({}));
             let ficha_https = portal.ficha_https();
+            if let Some(r) = motor.real_mut() {
+                r.quien = cuenta.persona.id;
+            }
             let mut c = Contexto {
                 bd,
                 persona: &cuenta.persona,
@@ -659,6 +665,7 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "trabajos",
             ],
             true,
         )?;

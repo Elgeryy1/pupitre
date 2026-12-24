@@ -78,6 +78,16 @@ pub trait Motor {
     }
     /// Qué hacer con un escritorio que se ha dejado a medias en esta transacción.
     fn encargar(&mut self, _id: &str, _e: Encargo) {}
+    fn encargado(&self, _id: &str) -> Option<Encargo> {
+        None
+    }
+    /// Las colas de órdenes. Con el simulado no hay: todo está hecho al volver.
+    fn colas(&self) -> Option<std::sync::Arc<super::colas::Cola>> {
+        None
+    }
+    fn retirar(&mut self, _trabajo: i64) -> bool {
+        false
+    }
     /// Lo que un intento anterior dejó con ese nombre.
     fn borrar_resto(&mut self, nombre: &str) -> Result<(), Error> {
         self.borrar_disco(nombre)

@@ -12,6 +12,8 @@ use std::time::Duration;
 
 mod migrar;
 
+std::thread_local!(static PONIENDO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
 pub(super) struct Escritor(pub(super) Connection);
 
 impl Escritor {
@@ -64,6 +66,9 @@ impl Escritor {
         // y las acciones en cascada. Una tabla desconocida queda denegada.
         bd.authorizer(Some(move |ctx: AuthContext<'_>| {
             use AuthAction::*;
+            if PONIENDO.get() {
+                return Authorization::Allow;
+            }
             let vale = match ctx.action {
                 Insert { table_name } | Delete { table_name } | Update { table_name, .. } => {
                     ctx.database_name == Some("main") && tablas.contains(&table_name)
@@ -87,6 +92,14 @@ impl Escritor {
             }
         }))?;
         Ok(Self(bd))
+    }
+
+    /// La tabla propia de una parte. Fuera de aquí no se crea nada.
+    pub(super) fn poner(&self, sql: &str) -> Result<(), Error> {
+        PONIENDO.set(true);
+        let hecho = self.0.execute_batch(sql);
+        PONIENDO.set(false);
+        Ok(hecho?)
     }
 
     pub(super) fn a_la_vez<T>(

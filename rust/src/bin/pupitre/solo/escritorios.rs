@@ -157,7 +157,7 @@ pub(super) fn alcanzado(
     }))
 }
 
-fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+pub(super) fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let id = c.camino[1];
     let p = c.persona;
     let disco = c.camino[0] == "discos";
