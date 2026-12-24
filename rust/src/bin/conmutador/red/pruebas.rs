@@ -337,8 +337,8 @@ fn coste_del_recuento() -> Result<(), &'static str> {
         let mut llegan = 0;
         let antes = Instant::now();
         for i in 0..TRAMAS {
-            // El reloj de la trama avanza para que no la frene el límite de la tarjeta.
-            let t = h + Duration::from_micros(u64::from(i) * 30);
+            // El reloj avanza para que no la frene el límite de la tarjeta, sin llegar a que caduque el recuento.
+            let t = h + Duration::from_micros(u64::from(i) * 20);
             c.tratar(&trama, 97, t, |_, _| llegan += 1);
         }
         let ns = antes.elapsed().as_nanos() as f64 / f64::from(TRAMAS);
