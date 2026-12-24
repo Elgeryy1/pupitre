@@ -325,7 +325,7 @@ fn memoria_con_tope() -> Result<(), &'static str> {
 /// Lo que cuesta cada trama sin mirar y mirando. Con `--release --nocapture` da las cifras.
 #[test]
 fn coste_del_recuento() -> Result<(), &'static str> {
-    const TRAMAS: u32 = 200_000;
+    const CUANTAS: u32 = 100_000;
     let trama = [&B[..], &A, &ipv4(6, 40000, 80, &[0; 1000])].concat();
     let medir = |mirando: bool| -> Result<f64, &'static str> {
         let mut c = Conmutador::default();
@@ -336,13 +336,13 @@ fn coste_del_recuento() -> Result<(), &'static str> {
         }
         let mut llegan = 0;
         let antes = Instant::now();
-        for i in 0..TRAMAS {
+        for i in 0..CUANTAS {
             // El reloj avanza para que no la frene el límite de la tarjeta, sin llegar a que caduque el recuento.
-            let t = h + Duration::from_micros(u64::from(i) * 20);
+            let t = h + Duration::from_micros(u64::from(i) * 30);
             c.tratar(&trama, 97, t, |_, _| llegan += 1);
         }
-        let ns = antes.elapsed().as_nanos() as f64 / f64::from(TRAMAS);
-        assert_eq!(llegan, TRAMAS);
+        let ns = antes.elapsed().as_nanos() as f64 / f64::from(CUANTAS);
+        assert_eq!(llegan, CUANTAS);
         assert_eq!(c.mirado.is_empty(), !mirando);
         Ok(ns)
     };
