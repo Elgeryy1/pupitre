@@ -110,7 +110,7 @@ def principal(nav):
 
     # Empieza
     x = bien(DOC, "examenes", examen(extra=[dict(persona=a, minutos=2)]))["id"]; t0 = time.time()
-    n = hasta(lambda: "up" not in tarjetas(E).split("\n\n")[-1] and "down" in tarjetas(E), 20, .2); print("     red cortada a los", n, "s"); print("    ", tarjetas(A).replace("\n", " | "))
+    n = hasta(lambda: " up" not in tarjetas(E).split("\n\n")[-1] and "down" in tarjetas(E), 20, .2); print("     red cortada a los", n, "s"); print("    ", tarjetas(A).replace("\n", " | "))
     ok("durante: sin internet, desde dentro", [vm(i, RED + " ; true", 30) for i in (A, E)] == ["000", "000"])
     time.sleep(5); ok("durante: la conexión larga también se ha quedado sin salida", viva() >= 5, f"{viva():.0f} s sin respuesta")
     ok("la máquina no se ha reiniciado", bota == {i: vm(i, "cat /proc/sys/kernel/random/boot_id") for i in (A, E)})
@@ -142,7 +142,7 @@ def principal(nav):
     bd("UPDATE escritorios SET apagar_tras=1, encendido=? WHERE id=?", time.time() - 3600, A); n = datetime.datetime.now() + datetime.timedelta(minutes=1)
     bien(DOC, "horarios", dict(nombre="Corta", ambito="escritorio", objeto=A, dias=[n.weekday()], encender=None, apagar=f"{n:%H:%M}"))
     bien(EVA, f"escritorios/{E}/apagar", {}); hasta(lambda: estado(E) == "apagado", 60); bien(EVA, f"escritorios/{E}/encender", {}); n = hasta(lambda: estado(E) == "listo", 90)
-    ok("apagar y encender a mitad: arranca", n is not None, f"{n} s"); ok("  y sigue sin red", "up" not in tarjetas(E) and vm(E, RED + " ; true", 30) == "000", tarjetas(E).replace("\n", " | "))
+    ok("apagar y encender a mitad: arranca", n is not None, f"{n} s"); ok("  y sigue sin red", " up" not in tarjetas(E) and vm(E, RED + " ; true", 30) == "000", tarjetas(E).replace("\n", " | "))
 
     # El portal se reinicia
     antes = {i: puesto(x, i)["fin"] for i in (A, E)}; subprocess.run(["systemctl", "--user", "restart", f"vdi-{INST}"], check=True)

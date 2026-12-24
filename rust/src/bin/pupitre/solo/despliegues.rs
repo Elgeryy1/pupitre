@@ -716,6 +716,12 @@ fn encender(c: &mut Contexto<'_>, id: &str) -> Res<()> {
 }
 /// Lo pidió con otra cosa ya hecha: si no se puede, queda parado con el motivo.
 fn encender_o_avisar(c: &mut Contexto<'_>, id: &str) -> Res<()> {
+    // Con libvirt su disco todavía se está haciendo: se inicia al terminar, y entonces se mira si se puede.
+    if c.motor.tarda() && matches!(estado(c.bd, id)?.as_str(), "creando" | "restaurando") {
+        let (que, encender) = (central::Que::Estado, true);
+        c.motor.encargar(id, central::Encargo { que, encender });
+        return Ok(());
+    }
     match encender(c, id) {
         Err(Fallo::Aviso(_, m)) => {
             c.bd.execute(
