@@ -86,6 +86,17 @@ pub trait Maquina: Send {
     fn monitor(&self, orden: &str) -> Res<String>;
     /// Imagen de la primera pantalla. El formato lo elige libvirt.
     fn captura(&self) -> Res<Box<dyn Flujo>>;
+    /// Cuánto gasta ahora. Las de mentira no lo saben.
+    fn consumo(&self) -> Res<Option<Consumo>> {
+        Ok(None)
+    }
+}
+pub struct Consumo {
+    /// Tiempo de procesador acumulado, en ns, y cuántos procesadores tiene.
+    pub ns: u64,
+    pub cpus: u32,
+    /// Memoria ocupada, en tanto por ciento.
+    pub ram: Option<f64>,
 }
 /// Las esperas también se cambian en las pruebas.
 pub trait Reloj: Send + Sync {
@@ -198,6 +209,31 @@ impl Recurso for Network {
     }
 }
 impl Maquina for Domain {
+    fn consumo(&self) -> Res<Option<Consumo>> {
+        let i = self.get_info()?;
+        // Sin un periodo, lo que dice el invitado de su memoria se queda como al arrancar.
+        let _ = self.set_memory_stats_period(1, sys::VIR_DOMAIN_AFFECT_LIVE);
+        let datos = self.memory_stats(0).unwrap_or_default();
+        let de = |tag| {
+            let x = datos.iter().find(|x| x.tag == tag as u32);
+            x.map(|x| x.val as f64)
+        };
+        // Lo que puede usar el invitado; si no lo cuenta, lo que ocupa su proceso en el servidor.
+        let ram = match (
+            de(sys::VIR_DOMAIN_MEMORY_STAT_USABLE),
+            de(sys::VIR_DOMAIN_MEMORY_STAT_AVAILABLE),
+        ) {
+            (Some(libre), Some(total)) if total > 0. => Some(100. * (1. - libre / total)),
+            _ => de(sys::VIR_DOMAIN_MEMORY_STAT_RSS)
+                .filter(|_| i.memory > 0)
+                .map(|r| 100. * r / i.memory as f64),
+        };
+        Ok(Some(Consumo {
+            ns: i.cpu_time,
+            cpus: i.nr_virt_cpu,
+            ram: ram.map(|r| r.clamp(0., 100.)),
+        }))
+    }
     fn uuid(&self) -> Res<String> {
         Ok(self.uuid_string()?)
     }

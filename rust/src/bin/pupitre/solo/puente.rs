@@ -13,6 +13,13 @@ pub(super) enum Puente {
     Prueba(PathBuf),
     Real(Maquinas),
 }
+/// Lo que gasta una máquina: el tiempo de procesador acumulado (ns) y sus procesadores, o ya el tanto por ciento.
+#[derive(Default)]
+pub(super) struct Consumo {
+    pub tiempo: Option<(u64, u32)>,
+    pub cpu: Option<f64>,
+    pub ram: Option<f64>,
+}
 fn vale(uuid: &str) -> bool {
     !uuid.is_empty() && uuid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
@@ -80,6 +87,31 @@ impl Puente {
             Self::Real(m) => Ok(m.canal(uuid)),
             Self::Prueba(d) if vale(uuid) => Ok(invitado::enchufe(d.join("agentes").join(uuid))),
             Self::Prueba(_) => Err(invitado::Falla::Mudo("El escritorio no responde.")),
+        }
+    }
+
+    /// Cuánto gasta la máquina. Nada si no está encendida; si no se sabe, sin cifras.
+    pub fn consumo(&self, uuid: &str) -> Option<Consumo> {
+        match self {
+            Self::Real(m) => match m.consumo(uuid) {
+                Ok(x) => x.map(|x| Consumo {
+                    tiempo: Some((x.ns, x.cpus)),
+                    cpu: None,
+                    ram: x.ram,
+                }),
+                Err(_) => Some(Consumo::default()),
+            },
+            Self::Prueba(d) => {
+                let x = vale(uuid).then(|| std::fs::read(d.join("uso").join(uuid)).ok());
+                let x = x.flatten();
+                let x = x.and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+                let x = x.unwrap_or_default();
+                (x["apagado"] != true).then(|| Consumo {
+                    tiempo: None,
+                    cpu: x["cpu"].as_f64(),
+                    ram: x["ram"].as_f64(),
+                })
+            }
         }
     }
 

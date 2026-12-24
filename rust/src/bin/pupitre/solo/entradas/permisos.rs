@@ -293,7 +293,7 @@ impl Viva {
 }
 
 /// Lo de `f` va en una transacción, con la base y el aula tal como están ahora. Si hay un problema, no se guarda nada.
-pub(super) fn con<T>(
+pub(in crate::solo) fn con<T>(
     estado: &mut Estado,
     f: impl FnOnce(&Transaction<'_>, &mut directo::Aula, &mut Equipos, f64) -> Res<T>,
 ) -> Res<T> {
@@ -315,7 +315,7 @@ pub(super) fn con<T>(
 }
 
 /// Lo que necesitan las comprobaciones que ya existen.
-pub(super) fn contexto<T>(
+pub(in crate::solo) fn contexto<T>(
     portal: &PortalSolo,
     bd: &Transaction<'_>,
     aula: &mut directo::Aula,
@@ -356,7 +356,7 @@ pub(super) fn de_sesion(
     }
 }
 /// La persona, si ahora mismo puede usar el portal.
-pub(super) fn de_numero(
+pub(in crate::solo) fn de_numero(
     portal: &PortalSolo,
     bd: &Connection,
     id: i64,

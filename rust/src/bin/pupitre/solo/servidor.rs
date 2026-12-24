@@ -118,6 +118,18 @@ pub(super) fn medir(procesador: bool) -> Result<Lectura, Error> {
     })
 }
 
+/// Cómo va el equipo entre dos lecturas, sin tocar la que enseña «Servidor»: procesador (%) y memoria libre (MiB).
+#[derive(Default)]
+pub(super) struct Reloj(Option<Tiempos>);
+impl Reloj {
+    pub(super) fn leer(&mut self) -> Option<(f64, i64)> {
+        let ahora = tiempos(&leer("/proc/stat")).ok()?;
+        let cpu = uso(self.0.replace(ahora), ahora);
+        let libre = memoria(&leer("/proc/meminfo"), "MemAvailable").ok()?;
+        Some((cpu.unwrap_or(0.), libre))
+    }
+}
+
 pub(super) struct Espacio {
     pub total: i64,
     pub libre: i64,

@@ -62,6 +62,7 @@ mod freno;
 mod grupos;
 mod guardar_proveedor;
 mod guardar_saml;
+mod hora_punta;
 // Falta enganchar el repaso al arrancar y el periódico: ver ESTADO.md.
 #[allow(dead_code)]
 mod historial_fondo;
@@ -173,6 +174,7 @@ pub(super) struct PortalSolo {
     entradas: entradas::Entradas,
     moodle: moodle::Moodle,
     practicas: practicas::Turnos,
+    pruebas: hora_punta::Pruebas,
     entregar: Arc<tokio::sync::Notify>,
     discos: Mutex<()>,
 }
@@ -334,6 +336,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| asistente::ruta(metodo, camino))
         .or_else(|| examen::ruta(metodo, camino))
         .or_else(|| practicas::ruta(metodo, camino))
+        .or_else(|| hora_punta::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -659,6 +662,7 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "pruebas_carga",
             ],
             true,
         )?;
@@ -731,6 +735,7 @@ impl PortalSolo {
             entradas: entradas::Entradas::nuevas(&puente),
             moodle: Default::default(),
             practicas: Default::default(),
+            pruebas: Default::default(),
             puente,
             entregar: Default::default(),
             discos: Default::default(),
@@ -1455,6 +1460,7 @@ impl PortalSolo {
         match resultado {
             Ok(Ok(r)) => {
                 let r = miniaturas::pedir(self, r).await;
+                let r = hora_punta::pedir(self, r).await;
                 entradas::pedir(self, r, &host, seguro).await
             }
             _ => averia(),
