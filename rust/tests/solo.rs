@@ -760,3 +760,13 @@ fn servidor_nuevo_interrumpido() -> std::io::Result<()> {
 fn ordenes_de_instalacion() -> std::io::Result<()> {
     probar("tests/instalar_cli.py")
 }
+
+#[test]
+fn cuaderno_de_capturas() -> std::io::Result<()> {
+    partes("tests/cuaderno_solo.py", &["principal"])
+}
+
+#[test]
+fn cuaderno_con_libvirt_de_pruebas() -> std::io::Result<()> {
+    partes("tests/cuaderno_solo.py", &["maquinas"])
+}

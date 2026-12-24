@@ -1,0 +1,7 @@
+/* Cuaderno */
+.cuaderno{list-style:none;margin:1rem 0;padding:0;display:grid;gap:1rem}
+.prueba{display:grid;gap:.6rem}.prueba h3{margin:0}.prueba img{display:block;max-width:100%;height:auto;border:1px solid var(--linea);border-radius:8px}
+.prueba textarea{width:100%;box-sizing:border-box}.prueba>.fila{flex-wrap:wrap}
+.cuaderno-uno{padding:1rem;gap:.5rem;align-items:flex-start;overflow-wrap:anywhere}.cuaderno-uno h3,.cuaderno-uno p{margin:0}
+dialog .vista-prueba{display:block;max-width:100%;max-height:35vh;margin:0 auto .8rem}
+dialog textarea.nota-prueba{width:100%;box-sizing:border-box}
