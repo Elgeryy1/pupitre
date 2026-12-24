@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 mod comprobaciones;
 mod fondo;
 mod guiones;
-mod repartos;
+pub(super) mod repartos;
 pub(super) use fondo::{Memoria, Turnos, despachar, retomar};
 
 const FORMATO: &str = "pupitre-practica";

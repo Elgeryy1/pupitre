@@ -70,7 +70,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ Recuperar entero un despliegue borrado
 - ⬜ Árbol de lo que nace de cada plantilla y cuánto se libera al borrarla
 - ⬜ Pasar a la versión nueva solo los escritorios atrasados
-- ⬜ Enseñar cuántos se crearán, y quién no cabe, antes de empezar
+- ⬜ Enseñar cuántos se crearán, y quién no cabe, antes de empezar. Hecho en la rama `g/reparto-previo`, sin unir
 - ⬜ El docente decide si el alumnado puede restaurar, crear puntos o hacer enlaces
 - ⬜ Llevar una plantilla a otro Pupitre
 - 🔒 Catálogo de plantillas para descargar: quién lo aloja y lo mantiene

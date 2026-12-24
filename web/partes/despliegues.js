@@ -11,6 +11,7 @@ export async function bloque(f, bien) {
   const r = await intentar(f);
   if (!r) return;
   if (r.hechos != null) avisar(r.hechos ? bien(r.hechos) : "No había nada que hacer.");
+  if (r.distinto) avisar(`Ha cambiado algo desde que lo miraste: el resultado no es el que se enseñó. ${r.hechos === 1 ? "Se ha creado 1 escritorio." : `Se han creado ${r.hechos} escritorios.`}`, true);
   if (r.fallos?.length) avisar("No se ha podido con: " + r.fallos.slice(0, 6).join(" ") + (r.fallos.length > 6 ? ` Y ${r.fallos.length - 6} más.` : ""), true);
   return r;
 }
@@ -45,6 +46,44 @@ export function envio(titulo, contenido, texto, hacer, clase) {
   const d = dialogo(titulo, f); if (clase) d.classList.add(clase); return d;
 }
 
+// ---- Antes de repartir: lo que va a pasar, sin crear nada todavía.
+const porMotivo = (l) => [...l.reduce((m, x) => m.set(x.motivo, (m.get(x.motivo) || new Set()).add(x.nombre)), new Map())]
+  .map(([motivo, quienes]) => h("li", {}, h("strong", {}, motivo), " ", [...quienes].join(", ")));
+function vista(p) {
+  const n = p.escritorios, fuera = new Set(p.fuera.map((x) => x.nombre + "/" + x.grupo)).size, no = p.encender.no;
+  return h("div", { class: "previa", tabindex: -1 },
+    h("p", { role: "status" }, h("strong", {}, n ? `Se ${n === 1 ? "creará 1 escritorio" : `crearán ${n} escritorios`} para ${cuantos(p.personas, "persona", "personas")}.` : "No se creará ningún escritorio."),
+      fuera > 0 && ` ${fuera === 1 ? "1 persona se queda sin alguno" : `${fuera} personas se quedan sin alguno`}.`),
+    fuera > 0 && [h("h3", {}, "A quién no se le crea"), h("ul", {}, porMotivo(p.fuera))],
+    n > 0 && (no.length ? [h("h3", {}, "Iniciarlos todos a la vez"), h("p", { class: "nota" }, `Se crean igual, pero ahora solo se podrían tener en marcha ${p.encender.pueden} de ${n} a la vez.`), h("ul", {}, porMotivo(no))]
+      : h("p", { class: "tenue" }, `Ahora se podrían tener todos en marcha a la vez (${gb(p.ram)} de memoria).`)),
+    p.reciben.length > 0 && h("details", { class: "mas", open: p.reciben.length <= 6 }, h("summary", {}, `Quién los recibe (${p.reciben.length})`),
+      h("ul", {}, p.reciben.map((q) => h("li", {}, h("strong", {}, q.nombre), q.grupo && ` · ${q.grupo}`, p.reciben.some((x) => x.escritorios.length > 1) && `: ${q.escritorios.join(", ")}`)))));
+}
+const crearN = (n) => n ? `Crear ${cuantos(n)}` : "Seguir sin crear escritorios";
+const previa = (accion, id, cuerpo) => api("reparto/previa", "POST", { accion, id, datos: cuerpo });
+// Como «envio», en dos pasos: primero se mira y después se confirma. `pedir` da lo que se va a mandar, y si no crea nada, `accion` va vacía.
+export function repartoEnDosPasos(titulo, contenido, texto, pedir, enviar, clase) {
+  const error = h("p", { class: "nota mal", role: "alert", hidden: true }), b = h("button", { type: "submit" }, "Ver qué se creará"), paso = h("div", {}), datosDe = h("div", {}, contenido);
+  let visto = null;
+  const volver = h("button", { type: "button", class: "suave", hidden: true, onclick: () => { visto = null; paso.replaceChildren(); datosDe.hidden = false; volver.hidden = true; error.hidden = true; b.textContent = "Ver qué se creará"; b.focus(); } }, "Volver");
+  const f = h("form", { onsubmit: async (ev) => {
+    ev.preventDefault(); b.disabled = true; error.hidden = true;
+    try {
+      const x = visto || pedir();
+      if (visto || !x.accion) { await enviar(visto ? { ...x.datos, sello: visto.sello } : x.datos); d.close(); }
+      else {
+        const p = await previa(x.accion, x.id, x.datos), v = vista(p);
+        visto = { ...x, sello: p.sello }; datosDe.hidden = true; volver.hidden = false; paso.replaceChildren(v); b.textContent = crearN(p.escritorios); v.focus();
+      }
+    } catch (e) { error.textContent = e.message; error.hidden = false; error.scrollIntoView({ block: "nearest" }); }
+    b.disabled = false;
+  } }, datosDe, paso, error, h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"), volver, b));
+  // Si no hay nada que mirar, el botón dice lo que hace.
+  f.addEventListener("change", () => { if (!visto) b.textContent = pedir().accion ? "Ver qué se creará" : texto; });
+  const d = dialogo(titulo, f); if (clase) d.classList.add(clase); return d;
+}
+
 export function nuevo() {
   const para = destinatarios(), piezas = [], lista = h("div", { class: "piezas" }); let n = 0;
   const datosDe = campos([["nombre", "Nombre", { maxlength: 50, placeholder: "Por ejemplo, Práctica de redes" }], ["detalle", "Descripción", { maxlength: 200, required: false }]], "d");
@@ -56,8 +95,8 @@ export function nuevo() {
   const mas = h("button", { type: "button", class: "suave", onclick: otra }, icono("mas"), "Añadir otro escritorio por persona");
   const extra = campos([["visible", "Visible para el alumnado desde ahora", { type: "checkbox", checked: true }], ["restaurable", "El alumnado puede restaurar su escritorio", { type: "checkbox", checked: true }], ["encender", "Iniciar los escritorios al terminar", { type: "checkbox" }]], "x");
   otra();
-  envio("Nuevo despliegue", [h("p", { class: "tenue" }, "Los mismos escritorios para cada persona, manejados todos a la vez."), datosDe, h("h3", {}, "¿Para quién?"), para.nodo, h("h3", {}, "¿Qué tendrá cada persona?"), lista, mas, extra], "Crear despliegue", async () => {
-    const r = await api("despliegues", "POST", { ...leer(datosDe), ...leer(extra), para: para.leer(), piezas: piezas.map(leer) });
+  repartoEnDosPasos("Nuevo despliegue", [h("p", { class: "tenue" }, "Los mismos escritorios para cada persona, manejados todos a la vez."), datosDe, h("h3", {}, "¿Para quién?"), para.nodo, h("h3", {}, "¿Qué tendrá cada persona?"), lista, mas, extra], "Crear despliegue", () => ({ accion: "crear", datos: { ...leer(datosDe), ...leer(extra), para: para.leer(), piezas: piezas.map(leer) } }), async (cuerpo) => {
+    const r = await api("despliegues", "POST", cuerpo);
     location.hash = "despliegues/" + r.id; await bloque(async () => r, (x) => `Preparando ${cuantos(x)}.`);
   }, "ancho");
 }
@@ -82,7 +121,7 @@ const mostrar = (d, persona) => intentar(() => orden(d, "ver", { visible: true, 
 
 function anadir(d) {
   const para = destinatarios((p) => d.gente.some((q) => q.id === p.id)), extra = campos([["encender", "Iniciar los escritorios nuevos", { type: "checkbox" }]], "x");
-  envio("Añadir personas", [para.nodo, extra], "Añadir", async () => { const r = await orden(d, "anadir", { para: para.leer(), ...leer(extra) }); await bloque(async () => r, (n) => `Preparando ${cuantos(n)}.`); });
+  repartoEnDosPasos("Añadir personas", [para.nodo, extra], "Añadir", () => ({ accion: "anadir", id: d.id, datos: { para: para.leer(), ...leer(extra) } }), async (cuerpo) => { const r = await orden(d, "anadir", cuerpo); await bloque(async () => r, (n) => `Preparando ${cuantos(n)}.`); });
 }
 async function codocentes(d, propietario) {
   const l = await intentar(() => api("docentes")), marcas = [];
@@ -98,7 +137,9 @@ async function codocentes(d, propietario) {
 const editar = (d) => pedir("Editar despliegue", null, [["nombre", "Nombre", { maxlength: 50, value: d.nombre }], ["detalle", "Descripción", { maxlength: 200, required: false, value: d.detalle }], ["restaurable", "El alumnado puede restaurar su escritorio", { type: "checkbox", checked: !!d.restaurable }]], "Guardar", (x) => orden(d, "editar", x));
 function pieza(d, z) {
   const c = campos([["nombre", "Nombre del escritorio", { maxlength: 40, value: z ? z.nombre : "Escritorio " + (d.piezas.length + 1) }], ...(z ? [] : [["plantilla", "Plantilla", { opciones: plantillas() }]]), ...equipo(z), ...(z ? [] : [...junta("campos", "clase"), ["encender", "Iniciarlos al terminar", { type: "checkbox" }]])], "p");
-  envio(z ? "Cambiar el equipo" : "Otro escritorio por persona", [z && h("p", { class: "tenue" }, "Cambia a la vez en todas las personas. Tienen que estar parados."), c], z ? "Guardar" : "Añadir", async () => { const r = await orden(d, "pieza", { ...leer(c), ...(z ? { id: z.id } : {}) }); await bloque(async () => r, (n) => `Preparando ${cuantos(n)}.`); });
+  const enviar = async (cuerpo) => { const r = await orden(d, "pieza", cuerpo); await bloque(async () => r, (n) => `Preparando ${cuantos(n)}.`); };
+  if (z) envio("Cambiar el equipo", [h("p", { class: "tenue" }, "Cambia a la vez en todas las personas. Tienen que estar parados."), c], "Guardar", () => enviar({ ...leer(c), id: z.id }));
+  else repartoEnDosPasos("Otro escritorio por persona", c, "Añadir", () => ({ accion: "pieza", id: d.id, datos: leer(c) }), enviar);
 }
 const enlaces = (d) => {
   const f = formulario([["dias", "Valen durante", { opciones: [["1", "1 día"], ["7", "7 días"], ["30", "30 días"], ["", "Hasta que los quite"]], value: "7" }], ["nuevos", "Solo a quien no tiene enlace", { type: "checkbox" }]], "Crear y descargar CSV", async (v) => {
@@ -116,12 +157,11 @@ function celda(e) {
 }
 // Antes de crear los que faltan, cuáles son: puede haber alguno que se borró a propósito.
 async function crearFaltan(d, encender) {
-  const r = await intentar(() => orden(d, "faltan", { ver: true }));
-  if (!r) return;
-  if (!r.faltan.length) return avisar("No falta ninguno.");
-  const x = dialogo(r.faltan.length === 1 ? "Crear el que falta" : `Crear los ${r.faltan.length} que faltan`, h("p", {}, "También se vuelven a crear los que se hayan eliminado a mano, vacíos."),
-    h("div", { class: "previa" }, h("ul", {}, r.faltan.map((q) => h("li", {}, h("strong", {}, q.nombre), d.piezas.length > 1 && `: ${q.escritorio}`)))),
-    h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => x.close() }, "Cancelar"), h("button", { onclick: () => { x.close(); bloque(() => orden(d, "faltan", { encender }), (n) => `Preparando ${cuantos(n)}.`); } }, "Crear")));
+  const p = await intentar(() => previa("faltan", d.id, {}));
+  if (!p) return;
+  if (!p.escritorios && !p.fuera.length) return avisar("No falta ninguno.");
+  const x = dialogo(p.escritorios === 1 ? "Crear el que falta" : "Crear los que faltan", h("p", {}, "También se vuelven a crear los que se hayan eliminado a mano, vacíos."), vista(p),
+    h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => x.close() }, "Cancelar"), p.escritorios > 0 && h("button", { onclick: () => { x.close(); bloque(() => orden(d, "faltan", { encender, sello: p.sello }), (n) => `Preparando ${cuantos(n)}.`); } }, crearN(p.escritorios))));
 }
 const sinDocente = (d) => d.sin_docente.length > 0 && h("span", { class: "chapa paso", title: `${d.dueno_nombre || "Su responsable"} ya no lleva ${d.sin_docente.join(", ")}` }, "Sin docente");
 function detalle(d) {
