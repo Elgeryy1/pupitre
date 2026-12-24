@@ -12,6 +12,9 @@ pub(super) fn identificador(id: &str) -> bool {
 }
 
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
+    if matches!(*m, Method::GET | Method::HEAD) && camino == ["uso", "periodos"] {
+        return Some(Ruta::nueva(Rol::Docente, uso::consultar_periodo));
+    }
     if matches!(*m, Method::GET | Method::HEAD) && camino == ["uso"] {
         return Some(Ruta::nueva(Rol::Docente, uso::consultar));
     }
