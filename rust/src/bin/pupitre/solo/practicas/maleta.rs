@@ -733,7 +733,9 @@ pub(super) fn terminar(
     let bien = r["codigo"] == 0;
     let poner = |estado: &str, aviso: &str, montajes: i64, reintento: f64| {
         bd.execute(
-            "UPDATE maleta_alumnos SET estado=?, aviso=?, montajes=?, reintento=?, escritorio=?, generacion=? WHERE reparto=? AND persona=?",
+            // En un escritorio nuevo o restaurado, lo sellado en el de antes ya no dice nada.
+            "UPDATE maleta_alumnos SET sellos=CASE WHEN escritorio IS NOT ?5 OR generacion IS NOT ?6 THEN '[]' ELSE sellos END,
+                estado=?1, aviso=?2, montajes=?3, reintento=?4, escritorio=?5, generacion=?6 WHERE reparto=?7 AND persona=?8",
             params![estado, aviso, montajes, reintento, maquina.id, maquina.generacion, k.0, k.1],
         )
     };
@@ -753,10 +755,6 @@ pub(super) fn terminar(
         Encargo::Montar(_) => {
             let n = f["montajes"].as_i64().unwrap_or(0) + 1;
             if bien && salida.lines().last() == Some("LISTO") {
-                // En un escritorio nuevo o restaurado, lo sellado en el de antes ya no dice nada.
-                if t(&f, "escritorio") != maquina.id || f["generacion"] != maquina.generacion {
-                    guardar_sellos(&[])?;
-                }
                 poner("montado", "", 0, 0.)?;
             } else if r["windows"] == true {
                 poner("error", "Las maletas son para Debian o Ubuntu.", n, 0.)?;
