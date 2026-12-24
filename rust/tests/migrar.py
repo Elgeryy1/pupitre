@@ -4,6 +4,7 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import sys
@@ -42,9 +43,43 @@ def forma(ruta):
     with closing(sqlite3.connect(ruta)) as db:
         objetos = db.execute("SELECT type,name,CASE type WHEN 'table' THEN '' ELSE sql END FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY 1,2").fetchall()
         columnas = {n: sorted(f[1:] for f in db.execute(f"PRAGMA table_info({n})")) for t, n, _ in objetos if t == "table"}
-        filas = {t: db.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall() for t in ("personas", "plantillas", "escritorios", "categorias")}
+        # Todas las tablas y por nombre de columna: el orden puede no ser el mismo.
+        filas = {t: db.execute(f"SELECT {','.join(sorted(f[0] for f in columnas[t]))} FROM {t}").fetchall() for t in columnas}
+        # Esto lo pone el portal al abrir, no la puesta al día: Python lo hace en «abrir», que aquí no se llama.
+        filas["plazos"] = filas["bienvenidas"] = []
+        filas["ajustes"] = [f for f in filas["ajustes"] if f[0] not in ("bienvenida_desde", "conmutador")]
         claves = {n: db.execute(f"PRAGMA foreign_key_list({n})").fetchall() for n in columnas}
         return objetos, columnas, claves, {t: sorted(map(str, x)) for t, x in filas.items()}, db.execute("PRAGMA user_version").fetchone()
+
+
+def llenar(db):
+    """Dos filas inventadas en cada tabla, para ver que al ponerla al día no se pierde ni cambia nada distinto que en Python."""
+    db.execute("PRAGMA foreign_keys=OFF")
+    for tabla, sql in db.execute("SELECT name,sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid").fetchall():
+        columnas = db.execute(f"PRAGMA table_info({tabla})").fetchall()
+        ajenas = {f[3]: (f[2], f[4]) for f in db.execute(f"PRAGMA foreign_key_list({tabla})")}
+        for n in (1, 2):
+            valores = []
+            for _, nombre, tipo, obliga, defecto, clave in columnas:
+                lista = re.search(rf"CHECK\s*\(\s*{nombre}\s+IN\s*\(([^)]*)\)", sql)
+                if nombre in ajenas:          # apunta a una fila que existe: Python lo comprueba
+                    otra, suya = ajenas[nombre]
+                    suya = suya or "id"
+                    hay = db.execute(f"SELECT {suya} FROM {otra} ORDER BY 1").fetchall()
+                    valores.append(hay[(n - 1) % len(hay)][0] if hay else None)
+                elif nombre == "borrando":     # a medio eliminar, el arranque lo terminaría de borrar
+                    valores.append(0)
+                elif lista:
+                    opciones = [x.strip().strip("'") for x in lista[1].split(",")]
+                    valores.append(opciones[(n - 1) % len(opciones)])
+                elif "INT" in tipo.upper():
+                    valores.append(n)
+                elif "REAL" in tipo.upper():
+                    valores.append(n * 1.5)
+                else:
+                    valores.append(f"{nombre}{n}")
+            db.execute(f"INSERT OR IGNORE INTO {tabla} VALUES({','.join('?' * len(valores))})", valores)
+    db.commit()
 
 
 def vieja(ruta):
@@ -52,6 +87,7 @@ def vieja(ruta):
         db.executescript((RAIZ / "pruebas/esquema_primero.sql").read_text("utf-8"))
         db.execute("PRAGMA journal_mode=WAL")
         db.execute(f"PRAGMA application_id={MARCA}")
+        llenar(db)
 
 
 async def abrir_rust(datos):
@@ -84,7 +120,7 @@ async def main():
             assert ok, dicho
             a, b = forma(t / "python/portal.db"), forma(t / "rust/portal.db")
             for x, y in zip(a, b):
-                assert x == y, (x, y)
+                assert x == y, {k: (sorted(set(x[k])-set(y[k]))[:2], sorted(set(y[k])-set(x[k]))[:2], len(x[k]), len(y[k])) for k in x if x[k] != y[k]} if isinstance(x, dict) else (x, y)
         # Una base más nueva no se toca
         with closing(sqlite3.connect(t / "rust/portal.db")) as db:
             db.execute("PRAGMA user_version=99")
