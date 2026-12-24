@@ -579,7 +579,9 @@ async def tipos(cliente):
             if i=="lentos":
                 assert [y["pasa"] for y in x["resultados"]]==[None,True,None,True] and "empieza" in x["resultados"][0]["salida"],x
             if i=="dos":
-                assert [y["pasa"] for y in x["resultados"]][1:]==[True,False,True,True,False,False,False,True,False,False,True,True,False,None,True],x
+                # Sin ser root no se puede entrar como otra persona: ahí falla la orden en vez de quedarse sin saber.
+                persona=None if os.geteuid()==0 else False
+                assert [y["pasa"] for y in x["resultados"]][1:]==[True,False,True,True,False,False,False,True,False,False,True,True,False,persona,True],x
         p.ordenes()
 
 
