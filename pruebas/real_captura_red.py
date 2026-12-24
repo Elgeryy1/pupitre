@@ -119,6 +119,7 @@ for e in bd("SELECT id FROM escritorios"): esperar(e["id"], "apagado")
 A, B, C = (x["id"] for x in bd("SELECT e.id FROM escritorios e JOIN personas p ON p.id=e.dueno ORDER BY p.nombre"))
 # Ana necesita dos máquinas: se le pasa la de Eva.
 bd("UPDATE escritorios SET dueno=(SELECT dueno FROM escritorios WHERE id=?) WHERE id=?", A, B)
+for nombre, i in (("Ana uno", A), ("Ana dos", B)): bd("UPDATE escritorios SET nombre=? WHERE id=?", nombre, i)   # de fábrica se llaman igual
 for i in (A, B): doc.bien("POST", f"recursos/escritorio/{i}/redes", dict(redes=[0, "personal"]))
 red = bd("SELECT red FROM tarjetas WHERE escritorio=?", A)[0]["red"]
 for i in (A, B): ana.bien("POST", f"escritorios/{i}/encender")
