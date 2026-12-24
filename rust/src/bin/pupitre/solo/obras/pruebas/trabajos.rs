@@ -143,17 +143,18 @@ async fn cola_permisos_cancelar_y_reinicio() -> Result<(), Error> {
     assert_eq!(b.estado_de("f1")?, "apagado");
     let aviso: String = b.uno("SELECT aviso FROM escritorios WHERE id='f1'")?;
     assert!(aviso.starts_with("El portal se ha reiniciado"), "{aviso}");
-    // Reintentar vuelve a comprobar lo de ahora.
-    b.portal.estado()?.bd.0.execute(
-        "INSERT OR REPLACE INTO ajustes VALUES('mantenimiento','{\"global\":true}')",
-        [],
-    )?;
-    assert_eq!(b.hacer("alu", &perdido, "reintentar").await?, 503);
-    b.portal
-        .estado()?
-        .bd
-        .0
-        .execute("DELETE FROM ajustes WHERE clave='mantenimiento'", [])?;
+    // Reintentar vuelve a comprobar la cuota de ahora.
+    let cuota = |marcha: u32| -> Result<(), Error> {
+        b.portal.estado()?.bd.0.execute(
+            "UPDATE cuotas SET datos=? WHERE ambito='rol' AND clave='alumno'",
+            [json!({"escritorios":99,"marcha":marcha}).to_string()],
+        )?;
+        Ok(())
+    };
+    cuota(0)?;
+    assert_eq!(b.hacer("alu", &perdido, "reintentar").await?, 409);
+    assert_eq!(b.estado_de("f1")?, "apagado");
+    cuota(99)?;
     assert_eq!(b.hacer("ajeno", &perdido, "reintentar").await?, 404);
     assert_eq!(b.hacer("alu", &perdido, "reintentar").await?, 200);
     assert_eq!(b.hacer("alu", &perdido, "reintentar").await?, 409);
