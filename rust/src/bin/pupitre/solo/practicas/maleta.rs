@@ -5,7 +5,6 @@ use super::*;
 use casos::{Caso, Tipo};
 use fondo::Maquina;
 use invitado::plazo;
-use rusqlite::OptionalExtension;
 mod casos;
 
 /// Intentos por pregunta, envíos por minuto y pruebas que se pueden sellar.

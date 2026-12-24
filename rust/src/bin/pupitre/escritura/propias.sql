@@ -1,4 +1,4 @@
--- Tablas que solo tiene esta versión. Van aparte de la puesta y no cambian el número de esquema.
+-- Tablas que solo tiene esta versiÃ³n. Van aparte de la puesta y no cambian el nÃºmero de esquema.
 CREATE TABLE IF NOT EXISTS maletas(
   reparto TEXT PRIMARY KEY REFERENCES practica_repartos(id) ON DELETE CASCADE, caso TEXT NOT NULL, dia REAL NOT NULL,
   solucion INTEGER NOT NULL DEFAULT 0, pista TEXT NOT NULL DEFAULT '');
