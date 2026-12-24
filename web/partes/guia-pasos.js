@@ -1,7 +1,15 @@
 // Los pasos de una guía con sus capturas: lo que ve el alumnado y la vista previa de quien la graba. La consola no puede cargar app.js.
-import { h } from "../nucleo.js";
+import { avisar, h } from "../nucleo.js";
 
 document.head.append(h("link", { rel: "stylesheet", href: "/web/partes/guia.css" }));
+
+// La consola no tiene la capa de avisos del portal: allí salen abajo, o dentro del diálogo abierto.
+export function aviso(texto, mal = false) {
+  if (document.getElementById("avisos")) return avisar(texto, mal);
+  const n = h("div", { class: "nota guia-aviso" + (mal ? " mal" : ""), role: mal ? "alert" : "status" }, texto);
+  ([...document.querySelectorAll("dialog[open]")].at(-1) || document.body).append(n);
+  setTimeout(() => n.remove(), mal ? 8000 : 4000);
+}
 
 // Las capturas se pueden ampliar: en el panel de la consola salen pequeñas.
 function ampliar(url, texto) {

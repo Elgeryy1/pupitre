@@ -11,6 +11,7 @@
 .tapar-mesa{position:relative;width:fit-content;max-width:100%;margin:auto;overflow:hidden;touch-action:none;cursor:crosshair}
 .tapar-mesa canvas{display:block;max-width:100%;max-height:60vh;width:auto;height:auto}
 .tapar-marco{position:absolute;border:2px solid #fff;outline:2px solid #d9480f;background:#d9480f33;pointer-events:none}
+.guia-aviso{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);z-index:8;width:min(440px,calc(100vw - 1rem));margin:0;box-shadow:0 8px 28px #0008;background:var(--papel);color:var(--tinta)}.guia-aviso.mal{background:var(--malf);color:var(--malt)}
 /* En la barra de la consola: el aviso de que se graba */
 .guia-grabando{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}
 .guia-grabando strong{display:inline-flex;align-items:center;gap:.4rem;background:#b3261e;color:#fff;border-radius:8px;padding:.25rem .6rem;font-size:.92rem}

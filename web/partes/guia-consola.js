@@ -1,7 +1,8 @@
 // Grabar una guía desde la consola del navegador: una captura en cada clic, al pulsar Intro y con «Añadir paso».
 // Nunca se guarda lo que se teclea: solo se recuerda que se ha escrito algo, para proponer «Escribe lo que toque».
-import { api, avisar, dialogo, h } from "../nucleo.js";
+import { api, dialogo, h } from "../nucleo.js";
 import { editarGuia, subir } from "./guia-editor.js";
+import { aviso } from "./guia-pasos.js";
 
 const id = location.pathname === "/enlace" ? "" : new URLSearchParams(location.search).get("id") || "";
 const barra = document.getElementById("extras"), pantalla = document.getElementById("pantalla");
@@ -39,13 +40,13 @@ function marcar(x, px, py, ancho) {
 /** como: clic, intro o mano. marca: sitio del clic, de 0 a 1. */
 function capturar(como, marca) {
   const c = pantalla.querySelector("canvas");
-  if (!guia || pausa || !c?.width || !c.height) return como === "mano" && avisar("Ahora no hay pantalla que capturar.", true);
+  if (!guia || pausa || !c?.width || !c.height) return como === "mano" && aviso("Ahora no hay pantalla que capturar.", true);
   const escala = Math.min(1, ANCHO / Math.max(c.width, c.height)), copia = document.createElement("canvas");
   copia.width = Math.max(1, Math.round(c.width * escala)); copia.height = Math.max(1, Math.round(c.height * escala));
   const x = copia.getContext("2d"); x.drawImage(c, 0, 0, copia.width, copia.height);
   const h_ = huella(copia);
   if (como !== "mano" && !tecleado && ultimo && cerca(marca, ultimo.marca) && casiIgual(h_, ultimo.huella)) return;
-  if (esperando >= 8) return avisar("Las capturas van con retraso: espera un momento.", true);
+  if (esperando >= 8) return aviso("Las capturas van con retraso: espera un momento.", true);
   const tipo = como === "mano" ? "mano" : (tecleado ? "escrito" + (como === "intro" ? "-intro" : "") : como);
   ultimo = { huella: h_, marca }; tecleado = false;
   if (marca) marcar(x, marca[0] * copia.width, marca[1] * copia.height, copia.width);
@@ -53,7 +54,7 @@ function capturar(como, marca) {
   cola = cola.then(async () => {
     const d = await subir(`guias/${en}/pasos?escritorio=${encodeURIComponent(id)}&como=${tipo}`, await foto);
     pasos.push(d.id); pintar();
-  }).catch((e) => { ultimo = null; if (guia === en) { pausa = true; pintar(); } avisar(e.message + " La grabación queda en pausa.", true); }).finally(() => { esperando--; });
+  }).catch((e) => { ultimo = null; if (guia === en) { pausa = true; pintar(); } aviso(e.message + " La grabación queda en pausa.", true); }).finally(() => { esperando--; });
 }
 
 const mirando = () => document.body.classList.contains("solo-mira");
@@ -79,14 +80,14 @@ async function parar() {
 function deshacer() {
   cola = cola.then(async () => {
     const p = pasos.at(-1);
-    if (!p) return avisar("No hay ningún paso que deshacer.");
-    await api(`guias/${guia}/pasos/${p}`, "DELETE"); pasos.pop(); ultimo = null; pintar(); avisar("Último paso borrado.");
-  }).catch((e) => avisar(e.message, true));
+    if (!p) return aviso("No hay ningún paso que deshacer.");
+    await api(`guias/${guia}/pasos/${p}`, "DELETE"); pasos.pop(); ultimo = null; pintar(); aviso("Último paso borrado.");
+  }).catch((e) => aviso(e.message, true));
 }
 
 async function preguntar() {
   let mias = [], yo;
-  try { yo = (await api("yo")).persona; mias = (await api("guias")).guias.filter((g) => g.autor === yo.id); } catch (e) { return avisar(e.message, true); }
+  try { yo = (await api("yo")).persona; mias = (await api("guias")).guias.filter((g) => g.autor === yo.id); } catch (e) { return aviso(e.message, true); }
   const cual = h("select", { id: "guia-cual" }, h("option", { value: "" }, "Una guía nueva"), mias.map((g) => h("option", { value: g.id }, `Seguir con «${g.titulo}» (${g.pasos === 1 ? "1 paso" : g.pasos + " pasos"})`)));
   const error = h("p", { class: "nota mal", role: "alert", hidden: true }), si = h("button", {}, "Empezar a grabar");
   const d = dialogo("Grabar una guía",

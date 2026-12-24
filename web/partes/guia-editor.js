@@ -1,6 +1,6 @@
 // El borrador de una guía grabada: textos, orden, unir, borrar, tapar, ver cómo queda y publicar. Todo se guarda en el portal al momento.
-import { api, avisar, confirmar, dialogo, h } from "../nucleo.js";
-import { listaPasos } from "./guia-pasos.js";
+import { api, confirmar, dialogo, h } from "../nucleo.js";
+import { aviso, listaPasos } from "./guia-pasos.js";
 
 export const REVISA = "Revisa las capturas antes de publicar: pueden enseñar contraseñas, nombres u otros datos. Tápalos o borra el paso.";
 const ruta = (id, resto = "") => "guias/" + encodeURIComponent(id) + resto;
@@ -18,7 +18,7 @@ export async function subir(camino, blob) {
 // ---- Tapar: se pinta sobre los píxeles y sustituye a la captura. No es una capa encima.
 async function tapar(id, p, numero, alGuardar) {
   const img = new Image(); img.src = foto(id, p);
-  try { await img.decode(); } catch { return avisar("No se ha podido traer la captura.", true); }
+  try { await img.decode(); } catch { return aviso("No se ha podido traer la captura.", true); }
   const W = img.naturalWidth, H = img.naturalHeight, lienzo = h("canvas", { width: W, height: H }), c = lienzo.getContext("2d");
   const marco = h("div", { class: "tapar-marco", "aria-hidden": "true" }), mesa = h("div", { class: "tapar-mesa", tabindex: "0", role: "application", "aria-label": "Recuadro para tapar. Flechas: mover. Mayúsculas y flechas: cambiar el tamaño. Intro: tapar." }, lienzo, marco);
   let r = { x: W * .35, y: H * .4, a: W * .3, b: H * .12 }, tapados = 0, desde = null;
@@ -55,14 +55,14 @@ async function tapar(id, p, numero, alGuardar) {
 // ---- Publicar
 async function publicar(g, alPublicar) {
   let l = [];
-  try { l = (await api("practicas")).practicas; } catch (e) { return avisar(e.message, true); }
+  try { l = (await api("practicas")).practicas; } catch (e) { return aviso(e.message, true); }
   const nueva = "", lista = h("select", { id: "guia-donde" }, h("option", { value: nueva }, "En una práctica nueva"), l.map((x) => h("option", { value: x.id, selected: x.id === g.practica }, x.titulo + (x.guia ? " (ya tiene guía: se sustituye)" : ""))));
   const error = h("p", { class: "nota mal", role: "alert", hidden: true }), si = h("button", {}, "Publicar");
   const d = dialogo("Publicar la guía", h("p", { class: "nota" }, REVISA), h("label", { for: "guia-donde" }, "Dónde"), lista, h("p", { class: "tenue" }, "La verá quien tenga repartida esa práctica, junto a su escritorio. Si ya está repartida, la ve al momento."), error,
     h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cancelar"), si));
   si.onclick = async () => {
     si.disabled = true;
-    try { await api(ruta(g.id, "/publicar"), "POST", { practica: lista.value }); d.close(); avisar(lista.value === nueva ? "Publicada. Repártela desde «Prácticas»." : "Publicada."); alPublicar(); }
+    try { await api(ruta(g.id, "/publicar"), "POST", { practica: lista.value }); d.close(); aviso(lista.value === nueva ? "Publicada. Repártela desde «Prácticas»." : "Publicada."); alPublicar(); }
     catch (e) { si.disabled = false; error.textContent = e.message; error.hidden = false; }
   };
 }
@@ -71,9 +71,9 @@ async function publicar(g, alPublicar) {
 export async function editarGuia(id, alCerrar) {
   let g, previa = false, cola = Promise.resolve();
   const pendientes = new Map(), cuerpo = h("div", { class: "guia-editor" });
-  try { g = await api(ruta(id)); } catch (e) { return avisar(e.message, true); }
+  try { g = await api(ruta(id)); } catch (e) { return aviso(e.message, true); }
   // Los cambios van en fila para que no se crucen.
-  const enviar = (f) => (cola = cola.then(f).catch((e) => avisar(e.message, true)));
+  const enviar = (f) => (cola = cola.then(f).catch((e) => aviso(e.message, true)));
   const recargar = () => enviar(async () => { g = await api(ruta(id)); pintar(); });
   const soltar = () => { for (const [, f] of pendientes) f(); };
   function campo(clave, control, guardar) {
@@ -102,7 +102,7 @@ export async function editarGuia(id, alCerrar) {
       previa ? h("div", {}, h("h3", {}, "Así la verá el alumnado"), listaPasos(g.pasos, (p) => foto(id, p)))
         : h("div", {}, h("label", { for: "guia-titulo" }, "Título"), titulo, g.pasos.length ? h("ol", { class: "guia-borrador" }, g.pasos.map(paso)) : h("p", { class: "tenue" }, "Esta guía no tiene pasos. Grábalos desde la consola de tu escritorio.")),
       h("div", { class: "fila pie" },
-        h("button", { class: "suave", "data-k": "borrar", onclick: () => confirmar(`Eliminar el borrador «${g.titulo}»`, g.publicada ? "Se eliminan sus pasos y capturas. La guía publicada se queda como está." : "Se eliminan sus pasos y capturas. No se puede recuperar.", "Eliminar", async () => { pendientes.clear(); try { await api(ruta(id), "DELETE"); d.close(); } catch (e) { avisar(e.message, true); } }) }, "Eliminar el borrador"),
+        h("button", { class: "suave", "data-k": "borrar", onclick: () => confirmar(`Eliminar el borrador «${g.titulo}»`, g.publicada ? "Se eliminan sus pasos y capturas. La guía publicada se queda como está." : "Se eliminan sus pasos y capturas. No se puede recuperar.", "Eliminar", async () => { pendientes.clear(); try { await api(ruta(id), "DELETE"); d.close(); } catch (e) { aviso(e.message, true); } }) }, "Eliminar el borrador"),
         h("button", { class: "suave", "data-k": "previa", "aria-pressed": String(previa), onclick: () => { soltar(); enviar(async () => { g = await api(ruta(id)); previa = !previa; pintar(); }); } }, previa ? "Seguir editando" : "Vista previa"),
         h("button", { class: "suave", "data-k": "cerrar", onclick: () => d.close() }, "Cerrar"),
         h("button", { "data-k": "publicar", disabled: !g.pasos.length, onclick: () => { soltar(); enviar(() => publicar(g, recargar)); } }, "Publicar")));
