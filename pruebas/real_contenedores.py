@@ -6,7 +6,7 @@ contenedor a propósito. Necesita Docker, /dev/kvm y un puerto libre; solo toca 
 
 CARPETA es solo para esta prueba: se borra al empezar y al acabar. Sin --plantilla las máquinas arrancan un disco
 vacío y no se mira nada de dentro (ni direcciones ni ping)."""
-import argparse, base64, http.client, json, os, shutil, ssl, subprocess, sys, time
+import argparse, base64, http.client, json, os, socket, ssl, subprocess, sys, time
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLAVE = "una contraseña de prueba"
@@ -300,6 +300,37 @@ def main():
         comprobar(f"actualizar.sh {''.join(a)} termina bien", r.returncode == 0 and esperar("sanas", sanos), r.stdout[-500:] + r.stderr[-1500:])
         siguen(f"actualizar.sh {''.join(a)}")
     comprobar("y queda la copia de la base", dentro("portal", "tar -tzf /datos/copias/antes-de-actualizar.tgz | grep -c portal.db") >= "1")
+
+    print("== Certificado del centro")
+    propio = os.path.join(CARPETA, "centro")
+    os.makedirs(propio, exist_ok=True)
+    orden("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost",
+          "-addext", "subjectAltName=DNS:localhost", "-addext", "basicConstraints=critical,CA:FALSE",
+          "-keyout", f"{propio}/clave.pem", "-out", f"{propio}/cadena.pem")
+    orden("docker", "run", "--rm", "--name", f"{ARG.proyecto}-cert", "-v", f"{CARPETA}:/d", f"pupitre/preparar:{ARG.proyecto}",
+          "bash", "-c", "mkdir -p /d/datos/certificados/centro && cp /d/centro/*.pem /d/datos/certificados/centro/")
+    compose("up", "-d", "--force-recreate", "--no-deps", "preparar")
+    compose("up", "-d", "--force-recreate", "--no-deps", "entrada")
+    esperar("entrada", sanos)
+    with open(f"{propio}/cadena.pem") as f:
+        suyo = ssl.PEM_cert_to_DER_cert(f.read())
+    servido = ssl.PEM_cert_to_DER_cert(esperar("cert", lambda: ssl.get_server_certificate(("localhost", ARG.puerto))))
+    comprobar("se sirve el certificado del centro", servido == suyo, estados())
+
+    print("== Avisos de la comprobación previa")
+
+    def previa(**mas):
+        return orden("bash", "contenedores/comprobar.sh", ok=False,
+                     env={**os.environ, "PUPITRE_ENV": ENV, "PUPITRE_DATOS": f"{CARPETA}/datos", "PUPITRE_PUERTO": str(ARG.puerto), **mas})
+
+    compose("stop", "entrada")
+    ocupado = socket.socket()
+    ocupado.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    ocupado.bind(("127.0.0.1", ARG.puerto))
+    ocupado.listen()
+    r = previa()
+    ocupado.close()
+    comprobar("avisa del puerto ocupado", r.returncode == 1 and "ya lo usa otro programa" in r.stdout, r.stdout)
 
     print("== Sin KVM")
     r = orden("bash", "contenedores/comprobar.sh", ok=False,
