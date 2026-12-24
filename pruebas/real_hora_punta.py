@@ -1,5 +1,5 @@
 """«Hora punta» de verdad: un escritorio con una web que se satura, con navegador y máquinas reales.
-Antes: RAM=3072 PAPELERA=no bash pruebas/instancia.sh nueva horapunta 8142, y en ese portal el ejemplo de «Prácticas» guardado
+Antes: VDI_PUERTOS_WEB=8290-8299 RAM=3072 PAPELERA=no bash pruebas/instancia.sh nueva horapunta 8142, y en ese portal el ejemplo de «Prácticas» guardado
 (para tener la plantilla debian13xfce). Las claves se generan aquí y no se muestran."""
 import os, pathlib, secrets, sqlite3, sys, time
 from playwright.sync_api import expect, sync_playwright
