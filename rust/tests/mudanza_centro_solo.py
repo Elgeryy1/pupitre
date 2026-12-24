@@ -199,7 +199,7 @@ async def hostiles(cliente):
             v = await p.traer()
             assert p.uno("SELECT COUNT(*) FROM plantillas WHERE nombre IN('vale','otra_suma')") == 1, (v['obra'], v['lineas'])
             assert len(p.discos()) == antes_discos + 1, p.discos()
-            assert p.uno("SELECT COUNT(*) FROM sobrantes") == 0
+            assert p.uno("SELECT COUNT(*) FROM sobrantes") == 0, p.sql("SELECT * FROM sobrantes")
             x = next(x for x in v["lineas"] if x["nombre"] == "otra_suma")
             assert x["que"] == "no" and "SHA-256" in x["motivo"], x
     print("hostiles: bien")
@@ -325,7 +325,7 @@ async def caida(cliente):
             assert v["resumen"]["no"] == 0 and v["obra"]["hecho"] == v["obra"]["total"], (v["obra"], v["lineas"][:5])
             assert p.uno("SELECT COUNT(*) FROM plantillas WHERE nombre LIKE 'Plantilla %'") == 4
             assert len(p.discos()) == antes_discos + 4, p.discos()
-            assert p.uno("SELECT COUNT(*) FROM sobrantes") == 0
+            assert p.uno("SELECT COUNT(*) FROM sobrantes") == 0, p.sql("SELECT * FROM sobrantes")
             assert not list((datos / "discos-de-prueba").glob(".*a-medias"))
             assert p.uno("SELECT COUNT(*) FROM personas WHERE usuario LIKE 'profe%'") == 18
     print("caída, pausa y seguir: bien")
