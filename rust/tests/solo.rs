@@ -890,3 +890,8 @@ fn traer_un_centro_de_otro_portal() -> std::io::Result<()> {
 fn cuidar_discos() -> std::io::Result<()> {
     probar("tests/cuidar_discos_solo.py")
 }
+
+#[test]
+fn prevision_de_disco() -> std::io::Result<()> {
+    probar("tests/prevision_solo.py")
+}

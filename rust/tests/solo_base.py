@@ -22,7 +22,7 @@ from pruebas.test_portal import Falso
 from vdi import servicio, web
 
 # Las tablas que solo tiene Rust: en las comparaciones con Python no cuentan.
-PROPIAS = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)\(", (Path(__file__).resolve().parents[1]/"src/bin/pupitre/escritura/propias.sql").read_text("utf-8"))) + ("paradas", "red_cortes")   # estas dos las crean solo/paradas.rs y solo/red_viva.rs
+PROPIAS = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)\(", (Path(__file__).resolve().parents[1]/"src/bin/pupitre/escritura/propias.sql").read_text("utf-8"))) + ("paradas", "red_cortes", "prevision_disco")   # las crea cada parte: solo/paradas.rs, red_viva.rs y prevision.rs
 
 ROLES = ("admin","gestor","docente","alumno")
 MARCA = 0x50555054

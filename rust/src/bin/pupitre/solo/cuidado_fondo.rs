@@ -699,6 +699,8 @@ fn preparar_correo(bd: &Connection, ahora: f64) -> Result<Option<EnvioCorreo>, E
         .iter()
         .copied()
         .filter(|f| !nuevos_claves.contains(f.clave.as_str()) && ahora - f.desde > DIA / 2.)
+        // La previsión se dice una vez, no en cada resumen.
+        .filter(|f| f.clave != "disco_prevision")
         .collect();
     let toca = !siguen.is_empty()
         && hora_local >= RESUMEN
@@ -1163,9 +1165,16 @@ impl PortalSolo {
                 revisar_lentas,
             };
             bd.a_la_vez(|tx| {
-                let hay = cuidado
+                let mut hay = cuidado
                     .fondo
                     .mirar(tx, &entorno, &antes_activos, ahora, instante)?;
+                prevision::vigilar(
+                    tx,
+                    &mut hay,
+                    (disco_total, disco_libre),
+                    antes_activos.contains("disco_prevision"),
+                    ahora,
+                )?;
                 pasar_bd(tx, &hay, ahora)?;
                 preparar_correo(tx, ahora)
             })?

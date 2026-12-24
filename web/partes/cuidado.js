@@ -8,7 +8,7 @@ async function leer() {
   try { const antes = JSON.stringify(x); x = await api("cuidado"); hora = Date.now(); if (JSON.stringify(x) !== antes) pintar(true); } catch (e) { if (!x) avisar(e.message, true); }
   reloj = setTimeout(leer, x?.comprobando ? 2000 : 20000);
 }
-const DONDE = { disco_danado: ["almacenamiento", "Ver discos"], copia_carpeta: ["copias", "Ver copias"], certificado: ["acceso", "Ver acceso"], error: ["", "Ver escritorios"], pausa: ["almacenamiento", "Liberar sitio"], disco: ["almacenamiento", "Liberar sitio"], disco_lleno: ["almacenamiento", "Liberar sitio"] };
+const DONDE = { disco_danado: ["almacenamiento", "Ver discos"], copia_carpeta: ["copias", "Ver copias"], certificado: ["acceso", "Ver acceso"], error: ["", "Ver escritorios"], pausa: ["almacenamiento", "Liberar sitio"], disco: ["almacenamiento", "Liberar sitio"], disco_lleno: ["almacenamiento", "Liberar sitio"], disco_prevision: ["almacenamiento", "Liberar sitio"] };
 const enlace = (k, defecto) => { const [a, t] = DONDE[k] || (k.startsWith("copia_") ? ["copias", "Ver copias"] : defecto) || []; return t && a !== aqui() ? h("a", { href: "#" + a }, t) : null; };
 const AL_MOMENTO = ["disco", "memoria", "temperatura", "procesador", "asignada"];     // ya salen arriba, con las cifras de ahora mismo
 
