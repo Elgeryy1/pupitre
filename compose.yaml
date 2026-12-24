@@ -134,6 +134,7 @@ services:
     <<: *sin-escribir
     image: pupitre/entrada:${PUPITRE_VERSION:-local}
     build: {context: ., dockerfile: contenedores/Dockerfile, target: entrada}
+    init: true   # sin él el programa sería el proceso 1 y no atendería la orden de parar
     depends_on:
       portal: {condition: service_healthy}
     tmpfs: [/tmp]

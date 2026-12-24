@@ -246,6 +246,14 @@ def main():
         n = cuantas()
         dentro(parte, f"for p in /proc/[0-9]*; do [ \"$(cat $p/comm)\" = {programa} ] && kill -9 ${{p#/proc/}}; done; true", ok=False)
         comprobar(f"{parte} vuelve solo", esperar(parte, lambda: cuantas() > n and sanos(), 90), estados())
+    for programa in ("libvirtd", "dnsmasq"):
+        dentro("motor", f"for p in /proc/[0-9]*; do [ \"$(cat $p/comm)\" = {programa} ] && kill -9 ${{p#/proc/}}; done; true", ok=False)
+        time.sleep(1)
+        comprobar(f"{programa} vuelve dentro del motor", esperar(programa, lambda: sanos("motor") and dentro(
+            "motor", f"grep -lx {programa} /proc/[0-9]*/comm 2>/dev/null; true"), 40), estados())
+    estado, r = web.json("GET", "/api/estado")
+    comprobar("y el portal sigue viendo las máquinas", estado == 200 and all(e["estado"] == "listo" for e in r["escritorios"]),
+              (estado, [(e["nombre"], e["estado"]) for e in (r or {}).get("escritorios", [])]))
     siguen("tras las caídas")
 
     print("== Actualizar el portal")
