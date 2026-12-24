@@ -19,6 +19,7 @@ mod alta_plantilla;
 mod asistente;
 mod atribuir_externo;
 mod aula;
+mod averias;
 mod avisos;
 mod baja_proveedor;
 mod bajas;
@@ -295,6 +296,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
     }
     horarios::ruta(metodo, camino)
         .or_else(|| acceso::ruta(metodo, camino))
+        .or_else(|| averias::ruta(metodo, camino))
         .or_else(|| avisos::ruta(metodo, camino))
         .or_else(|| ajustes_entradas::ruta(metodo, camino))
         .or_else(|| configuracion_acceso::ruta(metodo, camino))
@@ -346,6 +348,13 @@ fn averia() -> Respuesta {
         StatusCode::INTERNAL_SERVER_ERROR,
         "Algo ha fallado en el servidor. Inténtalo de nuevo.",
     )
+}
+/// Como `averia`, guardando el motivo para quien administra.
+fn averia_por(motivo: impl std::fmt::Display) -> Respuesta {
+    let mut r = averia();
+    r.extensions_mut()
+        .insert(averias::Detalle(motivo.to_string()));
+    r
 }
 fn proveedor_metadatos(camino: &[&str]) -> Option<String> {
     let ["acceso", "saml", id, "metadatos"] = camino else {
@@ -659,6 +668,7 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "averias",
             ],
             true,
         )?;
@@ -674,6 +684,7 @@ impl PortalSolo {
         };
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| puesta::sembrar(bd, &motor, ahora))?;
+        bd.a_la_vez(|bd| averias::limpiar(bd, ahora))?;
         bd.a_la_vez(|bd| acceso::retomar(bd, ahora))?;
         bd.a_la_vez(|bd| tareas::retomar(bd))?;
         bd.a_la_vez(|bd| practicas::retomar(bd))?;
@@ -887,7 +898,12 @@ impl PortalSolo {
         raiz: bool,
     ) -> Respuesta {
         let video = examen::pide(&r);
-        let res = self.contestar(r, ip, seguro, raiz).await;
+        let (metodo, camino) = (r.method().to_string(), r.uri().path().to_owned());
+        let huella = sesion::huella(r.headers());
+        let mut res = self.contestar(r, ip, seguro, raiz).await;
+        if res.status() == StatusCode::INTERNAL_SERVER_ERROR {
+            res = averias::numerar(self, res, huella, metodo, camino).await;
+        }
         match video {
             Some(pide) => examen::servir(res, pide).await,
             None => res,
@@ -921,7 +937,8 @@ impl PortalSolo {
             match hecho {
                 Ok(Ok(Ok(si))) => propio = si,
                 Ok(Ok(Err(r))) => return r,
-                _ => return averia(),
+                Ok(Err(e)) => return averia_por(e),
+                Err(e) => return averia_por(e),
             }
         }
         // Antes de parar, para que la tarjeta enseñe cómo se dejó.
@@ -964,7 +981,7 @@ impl PortalSolo {
             // Algunas solo están vedadas a quien ve el portal como otra persona. Con una clave no pasa.
             match referencia_api::con_clave(&metodo, &camino) {
                 Ok(si) => r.personal = !si,
-                Err(_) => return averia(),
+                Err(e) => return averia_por(e),
             }
         }
         let copias = copias::ruta(&metodo, &camino);
@@ -1100,7 +1117,7 @@ impl PortalSolo {
             } else {
                 equipo::subida::recibir(self.clone(), r, quien).await
             };
-            return hecho.unwrap_or_else(|_| averia());
+            return hecho.unwrap_or_else(averia_por);
         }
         let datos = if metodo == Method::POST && api != "salir" {
             let cuerpo = http_body_util::Limited::new(r.into_body(), 256 * 1024);
@@ -1457,7 +1474,8 @@ impl PortalSolo {
                 let r = miniaturas::pedir(self, r).await;
                 entradas::pedir(self, r, &host, seguro).await
             }
-            _ => averia(),
+            Ok(Err(e)) => averia_por(e),
+            Err(e) => averia_por(e),
         }
     }
 
@@ -1526,7 +1544,8 @@ impl PortalSolo {
         .await;
         match resultado {
             Ok(Ok(r)) => r,
-            _ => averia(),
+            Ok(Err(e)) => averia_por(e),
+            Err(e) => averia_por(e),
         }
     }
 

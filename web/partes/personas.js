@@ -386,13 +386,21 @@ async function conservacion() {
   pedir("Cuánto se guarda", "Pasados estos días, se borra solo y para siempre. Si acortas el plazo, lo más antiguo se borra al guardar. Guarda lo justo y di al centro cuánto es: son datos personales.", [n("acciones", "Acciones (días)"), n("entradas", "Entradas y salidas, con su dirección (días)"), n("uso", "Horas de uso (días)")], "Guardar", async (d) => { await api("conservacion", "POST", { acciones: +d.acciones, entradas: +d.entradas, uso: +d.uso }); renovar(); });
 }
 
+function buscarError() {
+  pedir("Buscar un error", "Escribe el número que ve quien lo ha sufrido. Se guardan 14 días.", [["numero", "Número", { inputmode: "numeric", pattern: "[0-9]{6}", maxlength: 6, autocomplete: "off" }]], "Buscar", async ({ numero }) => {
+    const x = await api("averias/" + encodeURIComponent(numero));
+    const dato = (t, v) => h("p", {}, h("strong", {}, t + ": "), v);
+    const d = dialogo("Error " + x.numero, dato("Cuándo", new Date(x.cuando * 1000).toLocaleString("es-ES")), dato("Quién", x.usuario || "Sin sesión"), dato("Petición", h("code", {}, `${x.metodo} ${x.camino}`)), dato("Qué pasó", x.detalle), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar")));
+  });
+}
+
 // Vistas
 const conCabeza = (titulo, sub, base, l, ...mas2) => { const x = l.find(([id]) => id === seccion()) || l[0]; return [cinta(titulo, sub), l.length > 1 && h("div", { class: "entre apartados" }, pestanas(base, l), mas2), x[2]()]; };
 const alEntrar = () => { mas.clear(); for (const c of guardado.values()) c.viejo = true; };
 ganchos.vistas.push({ id: "personas", titulo: "Personas", icono: "personas", rol: "docente", seccion: "Gestión", orden: 10, al_entrar: alEntrar,
   ver: () => conCabeza("Personas", alMenos("gestor") ? "Cuentas, grupos y lo que puede usar cada cual" : "El alumnado de tus grupos", "personas", alMenos("gestor") ? [["", "Cuentas", verCuentas], ["grupos", "Grupos", verGrupos], ["categorias", yo.rol === "admin" ? "Categorías y cuotas" : "Categoría", verCategorias]] : [["", "Cuentas", verCuentas]]) },
 { id: "actividad", titulo: "Actividad", icono: "actividad", rol: "docente", seccion: "Gestión", orden: 90, al_entrar: alEntrar,
-  ver: () => conCabeza("Actividad", alMenos("gestor") ? "Quién ha hecho qué y cuánto se usa" : "Cuánto usa los escritorios tu alumnado", "actividad", alMenos("gestor") ? [["", "Acciones", verAcciones], ["entradas", "Entradas y salidas", verEntradas], ["uso", "Horas de uso", verUso]] : [["", "Horas de uso", verUso]], yo.rol === "admin" && boton("reloj", "Cuánto se guarda", "suave", conservacion)) });
+  ver: () => conCabeza("Actividad", alMenos("gestor") ? "Quién ha hecho qué y cuánto se usa" : "Cuánto usa los escritorios tu alumnado", "actividad", alMenos("gestor") ? [["", "Acciones", verAcciones], ["entradas", "Entradas y salidas", verEntradas], ["uso", "Horas de uso", verUso]] : [["", "Horas de uso", verUso]], yo.rol === "admin" && boton("buscar", "Buscar un error", "suave", buscarError), yo.rol === "admin" && boton("reloj", "Cuánto se guarda", "suave", conservacion)) });
 let firma = "";
 ganchos.datos.push(() => {      // si cambia alguna cuenta, o hay bajas en marcha, se vuelve a pedir la lista
   if (!location.hash.startsWith("#personas")) return;
