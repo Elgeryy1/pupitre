@@ -31,6 +31,7 @@ struct Dentro {
     /// Redes que hay que pedir al conmutador al soltar el estado.
     pedidas: BTreeSet<i64>,
     contado: HashMap<i64, (Instant, Value)>,
+    pasos: paso_a_paso::Pasos,
 }
 
 /// Lo que solo vale mientras el portal está en marcha. La comparten las peticiones y quien lee al conmutador.
@@ -42,6 +43,10 @@ impl Memoria {
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+    /// Las redes paso a paso.
+    pub fn con_pasos<T>(&self, f: impl FnOnce(&mut paso_a_paso::Pasos) -> T) -> T {
+        f(&mut self.dentro().pasos)
     }
     pub fn pedidas(&self) -> Vec<i64> {
         std::mem::take(&mut self.dentro().pedidas)
@@ -106,7 +111,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
 }
 
 /// Alguna máquina de esa red es de otra persona.
-fn con_ajenas(bd: &Connection, red: i64, persona: i64) -> rusqlite::Result<bool> {
+pub(super) fn con_ajenas(bd: &Connection, red: i64, persona: i64) -> rusqlite::Result<bool> {
     bd.prepare(
         "SELECT 1 FROM tarjetas t JOIN escritorios e ON e.id=t.escritorio
         WHERE t.red=? AND e.dueno<>? AND e.estado NOT IN('papelera','desechando')",
@@ -119,7 +124,7 @@ fn gobierna(bd: &Connection, p: &Persona, r: &Red) -> rusqlite::Result<bool> {
     Ok(r.la_gobierna(bd, p)? && (p.al_menos(Rol::Docente) || !con_ajenas(bd, r.id, p.id)?))
 }
 
-fn red(c: &Contexto<'_>) -> Res<Red> {
+pub(super) fn red(c: &Contexto<'_>) -> Res<Red> {
     let r =
         c.bd.query_row(
             &format!("{} WHERE id=?", redes::RED),
@@ -141,8 +146,8 @@ fn en_examen(bd: &Connection, escritorio: &str) -> rusqlite::Result<bool> {
         .exists([escritorio])
 }
 
-struct Nodo {
-    id: String,
+pub(super) struct Nodo {
+    pub id: String,
     nombre: String,
     estado: String,
     dueno: String,
@@ -154,7 +159,7 @@ struct Nodo {
 }
 
 /// Las máquinas de la red que puede ver, y cuántas más hay.
-fn nodos(c: &Contexto<'_>, red: i64) -> Result<(Vec<Nodo>, usize), Error> {
+pub(super) fn nodos(c: &Contexto<'_>, red: i64) -> Result<(Vec<Nodo>, usize), Error> {
     let mut s = c.bd.prepare(
         "SELECT e.id,e.nombre,e.estado,p.nombre,t.numero,n.puerto,x.cuando,q.nombre,x.docente
         FROM tarjetas t JOIN escritorios e ON e.id=t.escritorio JOIN personas p ON p.id=e.dueno
@@ -412,8 +417,14 @@ fn de_prueba(l: &[&str], segundo: u64) -> Flujos {
     x
 }
 
-/// Los cortes de un escritorio y quién mira alguna de sus redes, sin contar a quien pregunta.
-fn de_uno(c: &Contexto<'_>, id: &str, cortes: &mut Vec<Value>, miran: &mut Vec<Value>) -> Res<()> {
+/// Los cortes de un escritorio, quién mira alguna de sus redes, sin contar a quien pregunta, y cuáles van paso a paso.
+fn de_uno(
+    c: &Contexto<'_>,
+    id: &str,
+    cortes: &mut Vec<Value>,
+    miran: &mut Vec<Value>,
+    pasos: &mut Vec<Value>,
+) -> Res<()> {
     let e: (String, String) = c.bd.query_row(
         "SELECT e.nombre,p.nombre FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=?",
         [id],
@@ -442,6 +453,15 @@ fn de_uno(c: &Contexto<'_>, id: &str, cortes: &mut Vec<Value>, miran: &mut Vec<V
                 "cuando":cuando,"por":por.unwrap_or_else(|| "alguien".into())}),
             );
         }
+        let paso = c.aula.red_viva.con_pasos(|p| {
+            p.quien(red)
+                .map(|(_, quien, grabar)| (quien.to_owned(), grabar))
+        });
+        if let Some((quien, grabar)) = paso
+            && !pasos.iter().any(|x| x["red"] == red)
+        {
+            pasos.push(json!({"red":red,"red_nombre":nombre,"quien":quien,"grabar":grabar}));
+        }
         let otros = c
             .aula
             .red_viva
@@ -454,6 +474,14 @@ fn de_uno(c: &Contexto<'_>, id: &str, cortes: &mut Vec<Value>, miran: &mut Vec<V
         }
     }
     Ok(())
+}
+
+/// Las redes paso a paso solo se nombran cuando las hay.
+fn avisado(mut x: Value, pasos: Vec<Value>) -> Cambio {
+    if !pasos.is_empty() {
+        x["pasos"] = pasos.into();
+    }
+    Cambio::json(StatusCode::OK, x, None)
 }
 
 /// Lo que hay que saber sin abrir el mapa: cables cortados a los que llega, quién mira sus redes y si tiene algún mapa.
@@ -469,14 +497,19 @@ fn avisos(c: &mut Contexto<'_>) -> Res<Cambio> {
         )?
         .query_map([p.id], |f| Ok((f.get::<_, String>(0)?, f.get::<_, i64>(1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let (mut cortes, mut miran) = (vec![], vec![]);
+    let (mut cortes, mut miran, mut pasos) = (vec![], vec![], vec![]);
     for (id, dueno) in ids {
         if redes::alcanzado(c, &id).is_err() {
             continue;
         }
-        let mut mirones = vec![];
-        de_uno(c, &id, &mut cortes, &mut mirones)?;
+        let (mut mirones, mut suyos) = (vec![], vec![]);
+        de_uno(c, &id, &mut cortes, &mut mirones, &mut suyos)?;
         if dueno == p.id {
+            for x in suyos {
+                if !pasos.contains(&x) {
+                    pasos.push(x);
+                }
+            }
             for x in mirones {
                 if !miran.contains(&x) {
                     miran.push(x);
@@ -490,10 +523,9 @@ fn avisos(c: &mut Contexto<'_>) -> Res<Cambio> {
             mapas |= gobierna(c.bd, p, &r)?;
         }
     }
-    Ok(Cambio::json(
-        StatusCode::OK,
+    Ok(avisado(
         json!({"cortes":cortes,"miran":miran,"mapas":mapas}),
-        None,
+        pasos,
     ))
 }
 
@@ -501,11 +533,7 @@ fn avisos(c: &mut Contexto<'_>) -> Res<Cambio> {
 fn de_escritorio(c: &mut Contexto<'_>) -> Res<Cambio> {
     let id = c.camino[2].to_owned();
     redes::alcanzado(c, &id)?;
-    let (mut cortes, mut miran) = (vec![], vec![]);
-    de_uno(c, &id, &mut cortes, &mut miran)?;
-    Ok(Cambio::json(
-        StatusCode::OK,
-        json!({"cortes":cortes,"miran":miran}),
-        None,
-    ))
+    let (mut cortes, mut miran, mut pasos) = (vec![], vec![], vec![]);
+    de_uno(c, &id, &mut cortes, &mut miran, &mut pasos)?;
+    Ok(avisado(json!({"cortes":cortes,"miran":miran}), pasos))
 }

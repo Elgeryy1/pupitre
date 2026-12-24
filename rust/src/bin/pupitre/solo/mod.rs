@@ -100,6 +100,7 @@ mod oidc_descubrir;
 mod oidc_ficha;
 mod orden_grupo;
 mod papelera;
+mod paso_a_paso;
 pub(crate) mod paradas;
 mod personas;
 mod plantillas;
@@ -347,6 +348,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| limites::ruta(metodo, camino))
         .or_else(|| redes::ruta(metodo, camino))
         .or_else(|| red_viva::ruta(metodo, camino))
+        .or_else(|| paso_a_paso::ruta(metodo, camino))
         .or_else(|| manual::ruta(metodo, camino))
         .or_else(|| aula::ruta(metodo, camino))
         .or_else(|| directo::ruta(metodo, camino))

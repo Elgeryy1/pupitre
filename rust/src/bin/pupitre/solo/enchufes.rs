@@ -277,6 +277,8 @@ fn leer(salida: ChildStdout, puerto: &Sender<u16>, cuenta: &Cuenta, viva: &red_v
             }
         } else if let Some(x) = d["trafico"].as_object() {
             viva.contado(x);
+        } else if let Some(x) = d["paso"].as_object() {
+            viva.con_pasos(|p| p.contado(x));
         } else {
             eprintln!("conmutador: {linea}");
         }
@@ -310,6 +312,14 @@ impl Conmutador {
     pub(super) fn contar(&self) {
         if let Some(cola) = self.proceso.as_ref().and_then(|p| p.ordenes.as_ref()) {
             let _ = cola.try_send(r#"{"cuenta":1}"#.into());
+        }
+    }
+    /// Lo de las redes paso a paso. Si no cabe se pierde, y el tope de tiempo del conmutador lo suelta todo.
+    fn ordenar(&self, lineas: Vec<String>) {
+        if let Some(cola) = self.proceso.as_ref().and_then(|p| p.ordenes.as_ref()) {
+            for linea in lineas {
+                let _ = cola.try_send(linea);
+            }
         }
     }
     /// Pide lo contado de esas redes. La respuesta llega después: la recoge quien lee.
@@ -384,6 +394,8 @@ impl Drop for Turno<'_> {
             eprintln!("No se ha podido apuntar cómo está un escritorio en examen: {e}");
         }
         entradas::cambio(&bd.0);
+        // Antes que la configuración: si alguien pierde el permiso, se suelta antes de que entre la tarjeta nueva.
+        conmutador.ordenar(paso_a_paso::ordenes(&bd.0, &aula.red_viva));
         if let Err(e) = conmutador.sincronizar(&bd.0) {
             eprintln!("No se ha podido preparar la configuración del conmutador: {e}");
         }
@@ -433,6 +445,7 @@ impl PortalSolo {
             }
             thread::sleep(Duration::from_millis(100));
         }
+        viva.con_pasos(paso_a_paso::Pasos::olvidar);
         let p = Proceso::iniciar(quiere, cuenta, viva)?;
         let mut e = self.estado()?;
         let Estado {

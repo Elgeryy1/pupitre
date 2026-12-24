@@ -1,4 +1,5 @@
 use super::paquetes::{arp, dhcp, suplanta};
+use super::paso::{self, Destino, ESPERA, Estado, LATIDO, SESIONES, Sesion, TOTAL};
 use super::trafico::{REDES, Recuento, Resumen, SERVICIO, TODOS};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -19,6 +20,8 @@ pub struct Orden {
     pub cuenta: serde_json::Value,
     /// Redes cuyo tráfico se quiere saber. Se sigue contando unos segundos.
     pub mirar: Option<Vec<u64>>,
+    /// Lo de quien está viendo una red paso a paso.
+    pub paso: Option<paso::Orden>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -133,6 +136,8 @@ pub struct Conmutador {
     aprendidas: HashMap<(u64, Mac), (u16, Instant)>,
     /// Vacío mientras nadie mira: entonces no se cuenta nada.
     pub(super) mirado: HashMap<u64, Recuento>,
+    /// Las redes paso a paso. Vacío casi siempre.
+    pub(super) pasos: HashMap<u64, Sesion>,
 }
 
 fn apuntar(
@@ -200,6 +205,21 @@ impl Conmutador {
         }
         nuevo.mirado = std::mem::take(&mut self.mirado);
         nuevo.mirado.retain(|id, _| nuevo.redes.contains_key(id));
+        nuevo.pasos = std::mem::take(&mut self.pasos);
+        nuevo.pasos.retain(|id, _| nuevo.redes.contains_key(id));
+        // Lo que esperaba de una máquina que ya no está, o que ahora es otra, se pierde.
+        for (&red, s) in &mut nuevo.pasos {
+            let sigue = |puerto: i32, mac: Mac| {
+                u16::try_from(puerto)
+                    .ok()
+                    .and_then(|p| nuevo.tarjetas.get(&p))
+                    .is_some_and(|t| t.red == red && t.mac == mac)
+            };
+            s.cola.retain(|r| match (r.de, r.a) {
+                (-1, Destino::Puerto(p)) => sigue(p.into(), r.mac),
+                (de, _) => sigue(de, r.mac),
+            });
+        }
         *self = nuevo;
         Ok(())
     }
@@ -297,47 +317,214 @@ impl Conmutador {
             t.tiradas += 1;
             return;
         }
-        let ip = t.ip;
-        let (servidor, prefijo) = (red.servidor, red.prefijo);
         if distinta {
             self.aprender(puerto, id, origen, ahora);
         } else if falsear {
             self.olvidar(id, origen);
         }
-        if let (Some(servidor), Some(ip)) = (servidor, ip)
-            && let Some(r) =
-                arp(trama, servidor).or_else(|| dhcp(trama, ip, servidor, prefijo, &[]))
-        {
-            if !self.mirado.is_empty() {
-                let yo = i32::from(puerto);
-                apuntar(&mut self.mirado, id, yo, SERVICIO, trama, ahora);
-                apuntar(&mut self.mirado, id, SERVICIO, yo, &r, ahora);
+        let a = if self.respuesta(puerto, id, trama).is_some() {
+            Destino::Servicio
+        } else if difusion {
+            Destino::Todos
+        } else if let Some(p) = self.donde(id, destino, ahora) {
+            if p == puerto {
+                return;
             }
-            return enviar(&r, puerto);
+            Destino::Puerto(p)
+        } else if falsear {
+            Destino::Todos
+        } else if self.pasos.contains_key(&id) {
+            // Paso a paso se cuenta también lo que no llega a nadie.
+            Destino::Nadie
+        } else {
+            return;
+        };
+        self.encaminar(id, i32::from(puerto), a, trama, ahora, &mut enviar);
+    }
+
+    /// Lo que contesta el propio conmutador a esa trama, si le toca a él.
+    fn respuesta(&self, puerto: u16, red: u64, trama: &[u8]) -> Option<Vec<u8>> {
+        let ip = self.tarjetas.get(&puerto)?.ip?;
+        let r = &self.redes[&red];
+        let servidor = r.servidor?;
+        arp(trama, servidor).or_else(|| dhcp(trama, ip, servidor, r.prefijo, &[]))
+    }
+
+    /// Entrega la trama, salvo que la red esté paso a paso y le toque esperar.
+    fn encaminar(
+        &mut self,
+        red: u64,
+        de: i32,
+        a: Destino,
+        trama: &[u8],
+        ahora: Instant,
+        enviar: &mut dyn FnMut(&[u8], u16),
+    ) {
+        if !self.pasos.is_empty() {
+            let cabe = self.pasos.values().map(|s| s.cola.len()).sum::<usize>() < TOTAL;
+            let maquina = match (u16::try_from(de), a) {
+                (Ok(p), _) | (Err(_), Destino::Puerto(p)) => self.tarjetas.get(&p).map(|t| t.mac),
+                _ => None,
+            };
+            if let (Some(s), Some(mac)) = (self.pasos.get_mut(&red), maquina)
+                && s.llega(de, a, mac, trama, cabe, ahora)
+            {
+                return;
+            }
         }
-        if !difusion {
-            if let Some(p) = self.donde(id, destino, ahora) {
-                if p != puerto && !self.tarjetas.get(&p).is_some_and(|t| t.cortada) {
-                    if !self.mirado.is_empty() {
-                        let (de, a) = (i32::from(puerto), i32::from(p));
-                        apuntar(&mut self.mirado, id, de, a, trama, ahora);
+        self.entregar(red, de, a, trama, ahora, enviar);
+    }
+
+    /// Los cables cortados se miran aquí, al entregar: lo que esperaba tampoco los salta.
+    fn entregar(
+        &mut self,
+        red: u64,
+        de: i32,
+        a: Destino,
+        trama: &[u8],
+        ahora: Instant,
+        enviar: &mut dyn FnMut(&[u8], u16),
+    ) {
+        let cortada = |p| self.tarjetas.get(&p).is_none_or(|t| t.cortada);
+        let origen = u16::try_from(de).ok();
+        if origen.is_some_and(cortada) || matches!(a, Destino::Puerto(p) if cortada(p)) {
+            return;
+        }
+        if !self.mirado.is_empty() && a != Destino::Nadie {
+            let para = match a {
+                Destino::Servicio => SERVICIO,
+                Destino::Puerto(p) => i32::from(p),
+                _ => TODOS,
+            };
+            apuntar(&mut self.mirado, red, de, para, trama, ahora);
+        }
+        match a {
+            Destino::Puerto(p) => enviar(trama, p),
+            Destino::Todos => {
+                for &p in &self.redes[&red].puertos {
+                    if Some(p) != origen {
+                        enviar(trama, p);
                     }
-                    enviar(trama, p);
                 }
-                return;
             }
-            if !falsear {
-                return;
+            Destino::Servicio => {
+                if let Some(p) = origen
+                    && let Some(r) = self.respuesta(p, red, trama)
+                {
+                    self.encaminar(red, SERVICIO, Destino::Puerto(p), &r, ahora, enviar);
+                }
+            }
+            Destino::Nadie => {}
+        }
+    }
+
+    /// Deja ir la primera que espera. Falso si no había.
+    fn soltar_una(&mut self, red: u64, ahora: Instant, enviar: &mut dyn FnMut(&[u8], u16)) -> bool {
+        let Some(r) = self.pasos.get_mut(&red).and_then(|s| s.cola.pop_front()) else {
+            return false;
+        };
+        self.entregar(red, r.de, r.a, &r.trama, ahora, enviar);
+        true
+    }
+
+    /// Acaba el paso a paso de una red: lo que esperaba sigue su camino, en orden.
+    fn acabar(&mut self, red: u64, ahora: Instant, enviar: &mut dyn FnMut(&[u8], u16)) {
+        let Some(s) = self.pasos.remove(&red) else {
+            return;
+        };
+        for r in s.cola {
+            self.entregar(red, r.de, r.a, &r.trama, ahora, enviar);
+        }
+    }
+
+    /// Los topes de tiempo. Se llama a menudo, haya tramas o no.
+    pub fn vencer(&mut self, ahora: Instant, mut enviar: impl FnMut(&[u8], u16)) {
+        if self.pasos.is_empty() {
+            return;
+        }
+        let redes: Vec<u64> = self.pasos.keys().copied().collect();
+        for red in redes {
+            if ahora >= self.pasos[&red].latido + LATIDO {
+                self.acabar(red, ahora, &mut enviar);
+                continue;
+            }
+            while self
+                .pasos
+                .get(&red)
+                .and_then(|s| s.cola.front())
+                .is_some_and(|r| ahora >= r.desde + ESPERA)
+            {
+                self.soltar_una(red, ahora, &mut enviar);
             }
         }
-        if !self.mirado.is_empty() {
-            apuntar(&mut self.mirado, id, i32::from(puerto), TODOS, trama, ahora);
+    }
+
+    /// Lo que pide quien lo lleva. Cada orden vale además de señal de que sigue ahí.
+    pub fn paso(
+        &mut self,
+        o: &paso::Orden,
+        ahora: Instant,
+        mut enviar: impl FnMut(&[u8], u16),
+    ) -> Estado {
+        self.vencer(ahora, &mut enviar);
+        let accion = o.accion.as_deref().unwrap_or_default();
+        if accion == "salir" || !self.redes.contains_key(&o.red) {
+            self.acabar(o.red, ahora, &mut enviar);
+            return Estado::fuera(o.sesion);
         }
-        for &p in &self.redes[&id].puertos {
-            if p != puerto {
-                enviar(trama, p);
+        if self
+            .pasos
+            .get(&o.red)
+            .is_some_and(|s| s.orden.sesion != o.sesion)
+        {
+            self.acabar(o.red, ahora, &mut enviar);
+        }
+        if !self.pasos.contains_key(&o.red) {
+            if self.pasos.len() >= SESIONES {
+                return Estado::fuera(o.sesion);
             }
+            self.pasos.insert(o.red, Sesion::nueva(o, ahora));
         }
+        let Some(s) = self.pasos.get_mut(&o.red) else {
+            return Estado::fuera(o.sesion);
+        };
+        s.latido = ahora;
+        s.orden = o.clone();
+        let primera = s.cola.front().map(|r| r.n);
+        match accion {
+            "siguiente" if primera == Some(o.n) => {
+                self.soltar_una(o.red, ahora, &mut enviar);
+            }
+            "seguir" if s.detener => {
+                s.buscando = Some(o.tipo.clone());
+                while self.soltar_una(o.red, ahora, &mut enviar) {
+                    let s = &self.pasos[&o.red];
+                    let n = s.cola.front().map(|r| r.n);
+                    if s.vistos
+                        .iter()
+                        .any(|v| Some(v.n) == n && v.explica.tipo == o.tipo)
+                    {
+                        break;
+                    }
+                }
+                if let Some(s) = self.pasos.get_mut(&o.red)
+                    && !s.cola.is_empty()
+                {
+                    s.buscando = None;
+                }
+            }
+            "pasar" => {
+                s.detener = false;
+                s.buscando = None;
+                while self.soltar_una(o.red, ahora, &mut enviar) {}
+            }
+            "detener" if !o.grabar => s.detener = true,
+            "parar" => s.parar(),
+            _ => {}
+        }
+        self.pasos
+            .get(&o.red)
+            .map_or_else(|| Estado::fuera(o.sesion), |s| s.estado(ahora))
     }
 }
 

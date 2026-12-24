@@ -1,9 +1,10 @@
 // Red viva: el mapa de una red de prácticas, con el cable de cada máquina y cuánto pasa por él.
 import { ROLES, alMenos, api, avisar, boton, cinta, cuadro, datos, ganchos, h, pintar, vacio, yo } from "../nucleo.js";
 import { icono } from "../dibujos.js";
+import { pasoAPaso } from "./paso-a-paso.js";
 
 const ANCHO = 140, ALTO = 62, NS = "http://www.w3.org/2000/svg";
-let avisos = { cortes: [], miran: [], mapas: false }, visto = 0, pedida = "";
+let avisos = { cortes: [], miran: [], mapas: false, pasos: [] }, visto = 0, pedida = "";
 let lista = null, mapa = null, trafico = null, mirando = false, fallo = "", elegida = null, zoom = 0, posiciones = {}, arrastre = null, reloj, hechoMapa = 0, hechoTrafico = 0, ocupado = false;
 const forma = { leer: () => { try { return localStorage.getItem("redviva-forma"); } catch { return null; } }, poner: (v) => { try { localStorage.setItem("redviva-forma", v); } catch { /* sin almacenamiento, no se recuerda */ } } };
 const aqui = () => location.hash.slice(1).split("/")[0] === "red-viva", idRed = () => aqui() ? location.hash.slice(1).split("/")[1] || "" : "";
@@ -17,13 +18,15 @@ async function verAvisos() {
   avisos = x; pintar(true);
 }
 ganchos.datos.push(verAvisos);
-ganchos.salir.push(() => { avisos = { cortes: [], miran: [], mapas: false }; visto = 0; lista = mapa = trafico = null; mirando = false; });
+ganchos.salir.push(() => { avisos = { cortes: [], miran: [], mapas: false, pasos: [] }; visto = 0; lista = mapa = trafico = null; mirando = false; });
 const cortesDe = (e) => avisos.cortes.filter((c) => c.escritorio === e.id);
 ganchos.chapas.push((e) => cortesDe(e).length > 0 && h("span", { class: "chapa paso", title: "No pasa nada por esa red hasta que se conecte" }, "Cable cortado"));
 ganchos.informacion.push((e) => cortesDe(e).map((c) => h("p", { class: "nota mal" }, `Cable cortado en la red «${c.red_nombre}», por ${c.por}.`)));
 ganchos.encima.push(() => {
   const mios = avisos.cortes.filter((c) => datos.escritorios.some((e) => e.id === c.escritorio && e.dueno === yo.id)), ajenos = avisos.cortes.length - mios.length;
-  return [...avisos.miran.map((m) => h("p", { class: "nota", role: "status" }, `${m.quienes.join(", ")} está mirando el tráfico de la red «${m.red_nombre}»: qué habla con qué y cuánto, nunca el contenido.`)),
+  return [...(avisos.pasos || []).map((p) => h("p", { class: "nota", role: "status" }, p.grabar ? `${p.quien} está grabando los paquetes de la red «${p.red_nombre}» para repasarlos: solo las cabeceras.`
+      : `La red «${p.red_nombre}» está en paso a paso (la lleva ${p.quien}): sus paquetes esperan, así que puede ir muy lenta.`)),
+    ...avisos.miran.map((m) => h("p", { class: "nota", role: "status" }, `${m.quienes.join(", ")} está mirando el tráfico de la red «${m.red_nombre}»: qué habla con qué y cuánto, nunca el contenido.`)),
     ...mios.map((c) => h("p", { class: "nota", role: "status" }, `El cable de «${c.nombre}» en la red «${c.red_nombre}» está cortado (lo cortó ${c.por}).`)),
     ajenos > 0 && !aqui() && h("p", { class: "nota" }, ajenos === 1 ? "Hay 1 cable cortado en los escritorios a tu cargo. " : `Hay ${ajenos} cables cortados en los escritorios a tu cargo. `, h("a", { href: "#red-viva/" + avisos.cortes.find((c) => !mios.includes(c)).red }, "Ver el mapa"))].filter(Boolean);
 });
@@ -109,6 +112,7 @@ function dibujar() {
     x.linea.setAttribute("class", "enlace" + (cortado ? " cortado" : unido ? "" : " apagado") + ritmo); x.aspa.style.display = cortado ? "" : "none";
     colocar(x, lugar[n.id]);
   }
+  pasoAPaso.marcar(hojas, centro);
   centro.children[1].textContent = corto(mapa.nombre, 22); centro.children[2].textContent = mapa.rango;
   if (arrastre) return;                                // mientras se arrastra, el encuadre no se mueve
   const l = Object.values(lugar), xs = l.map((p) => p[0]), ys = l.map((p) => p[1]);
@@ -140,7 +144,10 @@ function tablaTrafico() {
 }
 function poner(...hijos) {
   const foco = raiz.contains(document.activeElement) ? document.activeElement.dataset.k : null, x = marco.scrollLeft, y = marco.scrollTop;
-  raiz.replaceChildren(...hijos.flat().filter(Boolean));
+  // El panel de paso a paso no se mueve de su sitio: si no, se le cerrarían los desplegables a cada vuelta.
+  const nuevos = hijos.flat().filter(Boolean), fijo = nuevos.find((n) => n.classList.contains("pp") && n.parentNode === raiz), i = nuevos.indexOf(fijo);
+  if (!fijo) raiz.replaceChildren(...nuevos);
+  else { for (const n of [...raiz.children]) if (n !== fijo) n.remove(); fijo.before(...nuevos.slice(0, i)); fijo.after(...nuevos.slice(i + 1)); }
   marco.scrollLeft = x; marco.scrollTop = y;
   if (foco) raiz.querySelector(`[data-k="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
 }
@@ -156,10 +163,11 @@ function pinta() {
   if (!tabla && mapa.nodos.length) dibujar();
   poner(
     h("div", { class: "util" }, volver, h("h2", {}, mapa.nombre), h("span", { class: "hueco" }), h("div", { class: "fila", role: "group", "aria-label": "Cómo verlo" }, segmento("mapa", "Mapa"), segmento("tabla", "Tabla")),
-      h("button", { class: mirando ? "" : "suave", "data-k": "rv-mirar", "aria-pressed": String(mirando), onclick: () => { mirando = !mirando; trafico = null; hechoTrafico = 0; pinta(); vuelta(); } }, icono("ojo"), "Ver el tráfico")),
+      h("button", { class: mirando ? "" : "suave", "data-k": "rv-mirar", "aria-pressed": String(mirando), onclick: () => { mirando = !mirando; trafico = null; hechoTrafico = 0; pinta(); vuelta(); } }, icono("ojo"), "Ver el tráfico"), pasoAPaso.boton(mapa, pinta)),
     error,
     mirando && h("p", { class: "nota guia", role: "status" }, "Mientras miras, quienes están en esta red ven un aviso con tu nombre."),
     !mirando && mapa.miran.length > 0 && h("p", { class: "nota", role: "status" }, `Mirando el tráfico: ${mapa.miran.join(", ")}.`),
+    pasoAPaso.panel(),
     mapa.otros > 0 && h("p", { class: "tenue" }, `Hay ${mapa.otros} más de otros grupos, que no se enseñan.`),
     !mapa.nodos.length ? h("p", { class: "tenue" }, "No hay escritorios que enseñar en esta red.")
       : tabla ? h("div", { class: "caja" }, cuadro(["Escritorio", "De", "Dirección", "Estado", "Cable"], mapa.nodos.map((x) => [h("strong", {}, x.nombre), x.dueno, x.ip ? h("code", {}, x.ip) : "La que se ponga", situacion(x) + (x.cortado && !x.examen ? `, por ${x.cortado.por}` : ""), boton_cable(x, "rv-t-")])))

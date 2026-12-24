@@ -114,7 +114,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ **Cuaderno que se escribe solo:** guarda capturas con hora y monta la memoria
 - ⬜ **Grabar una guía:** el docente hace la práctica una vez y salen los pasos
 - ⬜ **Red viva:** mapa de máquinas donde se conecta, se corta y se ve el tráfico (en la rama `g/red-viva`, sin unir: mapa, cortar y conectar y resumen del tráfico; faltan varias redes por persona)
-- ⬜ **Red paso a paso:** sale un paquete, se explica y se pulsa «Siguiente»
+- ⬜ **Red paso a paso:** sale un paquete, se explica y se pulsa «Siguiente» (en la rama `g/red-paso-a-paso`, sin unir: detiene en el conmutador sin congelar máquinas, o graba y repasa; sin probar con máquinas reales)
 - ⬜ **Sucesos en directo:** cable cortado, red lenta o un disco que muere
 - ⬜ **Empresa de guardia:** incidencias, un jefe con prisa y servicios que vigilar
 - ⬜ **El relevo:** heredas la máquina de un compañero y su documentación. Con alumnos, permiso del centro
