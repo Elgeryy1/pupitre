@@ -91,6 +91,24 @@ class Web:
         return estado, json.loads(cuerpo or b"null")
 
 
+def pantalla(web):
+    """Abre la pantalla de cada escritorio como lo hace el navegador (WebSocket) y lee el saludo del visor."""
+    bien = []
+    for e in web.json("GET", "/api/estado")[1]["escritorios"]:
+        with socket.create_connection(("localhost", ARG.puerto), timeout=15) as s, web.contexto.wrap_socket(s, server_hostname="localhost") as t:
+            t.sendall((f"GET /api/escritorios/{e['id']}/pantalla HTTP/1.1\r\nHost: localhost:{ARG.puerto}\r\nOrigin: {web.base}\r\n"
+                       f"Cookie: {web.galleta}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
+                       f"Sec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\nSec-WebSocket-Protocol: binary\r\n\r\n").encode())
+            leido = b""
+            try:
+                while b"RFB 003." not in leido and (trozo := t.recv(4096)):
+                    leido += trozo
+            except OSError:
+                pass
+            bien.append(leido.startswith(b"HTTP/1.1 101") and b"RFB 003." in leido)
+    return len(bien) == 2 and all(bien)
+
+
 def maquinas():
     """UUID -> número de proceso de su QEMU. Si cambia, la máquina se ha apagado."""
     r = dentro("motor", "for f in /run/libvirt/qemu/*.pid; do [ -f $f ] && echo $(basename \"$f\" .pid) $(cat $f); done; true")
@@ -170,6 +188,8 @@ def main():
         print([(e["nombre"], e["estado"], e.get("aviso")) for e in web.json("GET", "/api/estado")[1]["escritorios"]])
         raise SystemExit(compose("logs", "--tail", "60", "motor", "portal").stdout)
 
+    comprobar("la pantalla de cada escritorio llega al navegador (WebSocket)", esperar("pantalla", lambda: pantalla(web), 40))
+
     practicas = {}
     if ARG.plantilla:
         def redes(d):
@@ -218,6 +238,7 @@ def main():
     compose("up", "-d")
     comprobar("vuelve con «up -d» y la sesión sigue valiendo", esperar("portal", lambda: sanos() and web_responde() == 200), estados())
     siguen("portal de vuelta")
+    comprobar("y las pantallas se vuelven a ver", esperar("pantalla", lambda: pantalla(web), 40))
 
     print("== Tirar la red")
     ultima = dentro("red", "cat /run/red/ultima")
