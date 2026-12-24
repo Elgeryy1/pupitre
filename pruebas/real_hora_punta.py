@@ -80,7 +80,7 @@ with sync_playwright() as pw:
     a.get_by_label("Código de instalación").fill((DATOS / "codigo-instalacion").read_text().strip()); a.get_by_label("Tu nombre").fill("Administración"); a.get_by_label("Usuario").fill("admin")
     a.get_by_label("Contraseña", exact=True).fill(CLAVE); a.get_by_label("Repite la contraseña").fill(CLAVE); a.get_by_role("button", name="Crear cuenta y entrar").click(); expect(a.locator(".lado")).to_be_visible()
     s, ana = pide(a, "personas", {"nombre": "Ana Gil", "usuario": "ana", "rol": "alumno", "grupo": "SMX 1A"}); assert s < 300, ana
-    s, r = pide(a, "escritorios", {"nombre": "Mi web", "plantilla": "debian13xfce", "dueno": ana["id"], "cpu": 1, "ram": 1024, "encender": True}); assert s < 300, r
+    s, r = pide(a, "escritorios", {"nombre": "Mi web", "plantilla": "debian13xfce", "dueno": ana["id"], "cpu": 1, "ram": 1024, "red": "internet", "encender": True}); assert s < 300, r
     e = espera(lambda: (filas("SELECT * FROM escritorios WHERE dueno=? AND estado='listo'", ana["id"]) or [None])[0], 300); assert e, "no se ha creado el escritorio"
     assert espera(lambda: vm(e["uuid"], "echo si") == "si", 300), "el agente no contesta"
     d = entra("ana", ana["clave"], 390)
