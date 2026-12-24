@@ -620,7 +620,7 @@ mod pruebas {
         for nombre in ["../a", "/etc/passwd", "a/b", ".."] {
             assert!(mal(ova_de(&[entrada(nombre, b"x", b'0')])).contains("rutas"), "{nombre}");
         }
-        for tipo in [b'1', b'2', b'5', b'x', b'g', b'L'] {
+        for tipo in *b"125xgL" {
             assert!(mal(ova_de(&[entrada("a", b"", tipo)])).contains("enlaces"), "{tipo}");
         }
         assert!(mal(ova_de(&[entrada("a", b"1", b'0'), entrada("A", b"2", b'0')])).contains("repetidos"));
