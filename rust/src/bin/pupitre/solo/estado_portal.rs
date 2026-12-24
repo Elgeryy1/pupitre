@@ -99,6 +99,7 @@ pub(super) fn ver(
     visores::estado(bd, partes.aula, &mut res)?;
     windows::estado(bd, p, partes.windows, &mut res)?;
     cuidado::estado(bd, p, ahora, &mut res)?;
+    avisos_solos::estado(bd, p, ahora, &mut res)?;
     asistente::estado(
         bd,
         p,

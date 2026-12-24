@@ -905,3 +905,8 @@ fn cuaderno_de_capturas() -> std::io::Result<()> {
 fn cuaderno_con_libvirt_de_pruebas() -> std::io::Result<()> {
     partes("tests/cuaderno_solo.py", &["maquinas"])
 }
+
+#[test]
+fn avisos_que_salen_solos() -> std::io::Result<()> {
+    probar("tests/avisos_solos.py")
+}

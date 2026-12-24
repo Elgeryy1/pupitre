@@ -33,6 +33,8 @@ pub(super) struct ProblemaVigia {
 
 #[derive(Default)]
 pub(super) struct Fondo {
+    /// Cuándo se miraron por última vez las cuotas para sus avisos.
+    pub(super) cuotas_miradas: Option<Instant>,
     lentas: BTreeMap<&'static str, ProblemaVigia>,
     hora_lentas: Option<Instant>,
     vistos_servidores: HashMap<String, String>,
@@ -1099,6 +1101,9 @@ impl PortalSolo {
     }
 
     fn vuelta_cuidado(self: &Arc<Self>, mirar_vigia: bool) -> Result<(), Error> {
+        if let Err(e) = self.avisar_solos() {
+            eprintln!("No se han podido repasar los avisos: {e}");
+        }
         if mirar_vigia {
             self.vigia_pasar()?;
         }

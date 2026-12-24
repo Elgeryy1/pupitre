@@ -92,8 +92,8 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ Avisar a quien afecta quitar un recurso
 - ⬜ Uso por periodos y gráficas de meses
 - ⬜ Lista de trabajos con progreso, cancelar y reintentar (en la rama `g/trabajos`, sin unir; falta probarlo con KVM)
-- ⬜ Avisos que salen solos: «tu papelera se vacía mañana», «cuota casi llena»
-- ⬜ Aviso cuando se crea una cuenta de administración
+- ⬜ Avisos que salen solos: «tu papelera se vacía mañana», «cuota casi llena» (hecho en Rust en la rama `g/avisos-solos`, sin unir)
+- ⬜ Aviso cuando se crea una cuenta de administración (hecho en Rust en la rama `g/avisos-solos`, sin unir)
 
 **Motor y servidor**
 - ⬜ Colas separadas: forzar, iniciar y apagar, con «vas el 7.º» (en la rama `g/trabajos`, sin unir; falta probarlo con KVM)

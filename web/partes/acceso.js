@@ -36,7 +36,7 @@ function plegar(f, titulo, nombres, abierto) {
   const caja = h("details", { class: "plegable", open: !!abierto }, h("summary", {}, icono("baja"), titulo));
   piezas[0].before(caja); caja.append(...piezas); return caja;
 }
-const nota = (a, cerrar) => h("div", { class: `nota aviso ${a.tono === "mal" ? "mal" : a.tono === "ojo" ? "" : "guia"}`, "data-id": "aviso" + a.id }, icono(a.tono === "info" ? "info" : "campana"),
+export const nota = (a, cerrar) => h("div", { class: `nota aviso ${a.tono === "mal" ? "mal" : a.tono === "ojo" ? "" : "guia"}`, "data-id": "aviso" + a.id }, icono(a.tono === "info" ? "info" : "campana"),
   h("div", {}, h("strong", {}, a.titulo), a.texto && lineas(a.texto), a.enlace && h("a", { href: a.enlace, target: "_blank", rel: "noopener noreferrer" }, "Más información")), cerrar && h("button", { class: "limpio", "aria-label": "No volver a mostrar", title: "No volver a mostrar", onclick: cerrar }, icono("cierra")));
 
 // Página de entrada --------------------------------------------------------------------------------------------------

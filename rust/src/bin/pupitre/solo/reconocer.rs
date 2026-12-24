@@ -2,6 +2,7 @@
 use super::{
     ajustes_correo::imprimible,
     atribuir_externo::{Reparto, dominio, repartir},
+    avisos_solos,
     claves::vacio,
     guardar_proveedor::{Proveedor, anterior},
     *,
@@ -239,6 +240,12 @@ pub(super) fn reconocer(
                 return no(&m);
             }
             let id = crear(bd, &v.id, ident, (&r.grupo, r.rol, &r.categoria), "", t)?;
+            avisos_solos::firmar(
+                bd,
+                &format!("el acceso con «{}»", v.proveedor.nombre),
+                None,
+                t,
+            )?;
             docencia(bd, id, r.rol, &r.docencia)?;
             entrada::apuntar(
                 bd,
@@ -344,6 +351,7 @@ fn poner_al_dia(
             "DELETE FROM secundarios WHERE persona=? AND grupo=?",
             params![yo.id, grupo],
         )?;
+        avisos_solos::firmar(bd, &format!("el acceso con «{nombre}»"), None, t)?;
         entrada::apuntar(
             bd,
             yo.id,

@@ -310,5 +310,7 @@
   {"metodo": "POST", "ruta": "/api/cuidado/discos/{id}/comprobar", "rol": "admin", "que": "Comprueba el disco de un escritorio apagado: cual (1 o 2)", "permiso": "todo", "solo_rust": true},
   {"metodo": "POST", "ruta": "/api/cuidado/discos/{id}/compactar", "rol": "admin", "que": "Compacta el disco de un escritorio apagado y recupera el sitio perdido", "permiso": "todo", "solo_rust": true},
   {"metodo": "POST", "ruta": "/api/cuidado/discos/{id}/reparar", "rol": "admin", "que": "Repara un disco dañado: confirmar. El de antes queda como punto de recuperación", "permiso": "todo", "campos": {"confirmar": ""}, "solo_rust": true},
-  {"metodo": "GET", "ruta": "/api/servidor/prevision", "rol": "admin", "que": "Cuándo se llenará el disco de los escritorios al ritmo de las últimas semanas", "permiso": "todo", "solo_rust": true}
+  {"metodo": "GET", "ruta": "/api/servidor/prevision", "rol": "admin", "que": "Cuándo se llenará el disco de los escritorios al ritmo de las últimas semanas", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/avisos/solos/correo", "rol": "alumno", "que": "Recibir o no por correo los avisos que salen solos: recibe", "permiso": "todo", "campos": {"recibe": ""}, "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/avisos/solos/{id}/visto", "rol": "alumno", "que": "No volver a mostrarte un aviso que sale solo", "permiso": "todo", "solo_rust": true}
 ]
