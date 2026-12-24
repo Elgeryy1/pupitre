@@ -199,7 +199,7 @@ pub(super) fn comprobar(
     })
 }
 
-/// Bytes con algo escrito en esa capa. `None` si no se puede saber.
+/// Bytes de esa capa que no son ceros: lo que seguirá ocupando al compactar. `None` si no se puede saber.
 pub(super) fn datos(
     carpeta: &Path,
     disco: &Path,
@@ -211,12 +211,38 @@ pub(super) fn datos(
     // Un disco muy troceado da una lista larga; si no cabe entera, no se entiende y no se sabe.
     let (codigo, texto) = correr_hasta(carpeta, &args, 32 << 20, tope, seguir)?;
     let x: Option<Vec<Value>> = serde_json::from_slice(&texto).ok();
-    Ok(x.filter(|_| codigo == 0).map(|l| {
-        l.iter()
-            .filter(|t| t["data"] == true && t["zero"] == false)
-            .filter_map(|t| t["length"].as_u64())
-            .fold(0, u64::saturating_add)
-    }))
+    let Some(tramos) = x.filter(|_| codigo == 0) else {
+        return Ok(None);
+    };
+    let mut f = File::open(disco)?;
+    let (mut b, mut total) = (vec![0; 1 << 16], 0u64);
+    for t in tramos
+        .iter()
+        .filter(|t| t["data"] == true && t["zero"] == false)
+    {
+        let Some(largo) = t["length"].as_u64() else {
+            return Ok(None);
+        };
+        // Lo comprimido no dice dónde está: se cuenta entero.
+        let Some(sitio) = t["offset"].as_u64() else {
+            total = total.saturating_add(largo);
+            continue;
+        };
+        f.seek(SeekFrom::Start(sitio))?;
+        let mut queda = largo;
+        while queda > 0 {
+            seguir()?;
+            let n = queda.min(b.len() as u64) as usize;
+            if f.read_exact(&mut b[..n]).is_err() {
+                return Ok(None);
+            }
+            if b[..n].iter().any(|x| *x != 0) {
+                total = total.saturating_add(n as u64);
+            }
+            queda -= n as u64;
+        }
+    }
+    Ok(Some(total))
 }
 
 /// Repara esa copia. Solo vale si después sale limpia.

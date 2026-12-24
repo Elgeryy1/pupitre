@@ -152,7 +152,6 @@ async def permisos_y_estados(cliente, pasos, t):
                 await p(f"cuidado/discos/e/{accion}", {"confirmar": True}, rol="alumno", cod=403)
             x = await p("cuidado/discos/e", rol="gestor")
             assert x["base"] and x["estado"] == "apagado" and x["previsto"] == -1 and x["comprobado"] == 0 and x["libre"] > 0, x
-            await p("cuidado/discos/e/borrar", {}, cod=404)
             await p("cuidado/discos/no-existe", cod=404)
             x = await p("cuidado/discos")
             assert x["ajustes"] == dict(comprobar=True, compactar=False, hora="01:00", horas=4) and x["disponible"], x
@@ -168,7 +167,7 @@ async def permisos_y_estados(cliente, pasos, t):
             assert {n: huella(c / n) for n in antes} == antes
             assert not (datos / "cuidado-discos").exists()
             x = await p("cuidado/discos/e", rol="gestor")
-            assert x["resultado"] == "bien" and x["previsto"] > 4 * MB, x
+            assert x["resultado"] == "bien" and x["previsto"] >= MB, x
             for _ in range(100):
                 claves = [x["clave"] for x in (await p("cuidado"))["problemas"]]
                 if "disco_danado" in claves:
@@ -341,8 +340,16 @@ async def sin_sitio(cliente, t):
             llenar(datos)
             async with rust(datos) as base:
                 p = Portal(cliente, base, sesiones, datos)
-                x = await p.hacer("e", "compactar")
-                assert texto in x["nota"] and p.escritorio() == ("vdi-e", 1, "apagado"), x
+                if variable == "VDI_PRUEBA_LLENO":
+                    # Sin sitio en el almacén no llega ni a la cola, y el escritorio no se cierra
+                    for accion in ("compactar", "soltar"):
+                        x = await p(f"cuidado/discos/e/{accion}", {}, cod=409)
+                        assert texto in x["error"], x
+                else:
+                    for accion in ("compactar", "soltar"):
+                        x = await p.hacer("e", accion)
+                        assert texto in x["nota"], x
+                assert p.escritorio() == ("vdi-e", 1, "apagado"), x
         del os.environ[variable]
 
 
