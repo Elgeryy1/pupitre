@@ -139,10 +139,9 @@ impl Servidor {
             return Ok(());
         };
         let mut lineas = texto.lines();
-        let (Some(puerto), Some(configuracion)) = (
-            lineas.next().and_then(|p| p.parse().ok()),
-            lineas.next(),
-        ) else {
+        let (Some(puerto), Some(configuracion)) =
+            (lineas.next().and_then(|p| p.parse().ok()), lineas.next())
+        else {
             return Ok(());
         };
         let mut red = coger(&self.red);
@@ -298,7 +297,10 @@ mod pruebas {
             guardado: t.path().join("ultima"),
         });
         s3.recuperar()?;
-        assert_eq!(coger(&s3.red).conmutador.as_ref().map(|c| c.puerto), Some(4000));
+        assert_eq!(
+            coger(&s3.red).conmutador.as_ref().map(|c| c.puerto),
+            Some(4000)
+        );
         // Que no acabe el proceso de las pruebas al cerrarse el de mentira.
         std::mem::forget(s3);
         Ok(())

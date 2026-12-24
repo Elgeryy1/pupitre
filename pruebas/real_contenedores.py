@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""Pupitre en contenedores, de verdad: lo arranca de cero, crea la cuenta por HTTPS, enciende máquinas y tira cada
+contenedor a propósito. Necesita Docker, /dev/kvm y un puerto libre; solo toca el proyecto de Compose que se le diga.
+
+    python3 pruebas/real_contenedores.py CARPETA [--plantilla disco.qcow2] [--puerto 18443] [--conservar]
+
+CARPETA es solo para esta prueba: se borra al empezar y al acabar. Sin --plantilla las máquinas arrancan un disco
+vacío y no se mira nada de dentro (ni direcciones ni ping)."""
+import argparse, base64, http.client, json, os, shutil, ssl, subprocess, sys, time
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CLAVE = "una contraseña de prueba"
+PARTES = ("motor", "red", "portal", "entrada")
+
+ap = argparse.ArgumentParser()
+ap.add_argument("carpeta")
+ap.add_argument("--plantilla")
+ap.add_argument("--puerto", type=int, default=18443)
+ap.add_argument("--proyecto", default="pupcont")
+ap.add_argument("--conservar", action="store_true")
+ARG = ap.parse_args()
+CARPETA = os.path.abspath(ARG.carpeta)
+ENV = os.path.join(CARPETA, "env")
+RESULTADOS = []
+
+
+def orden(*a, ok=True, entrada=None, **mas):
+    r = subprocess.run(a, cwd=RAIZ, text=True, capture_output=True, input=entrada, **mas)
+    if ok and r.returncode:
+        raise SystemExit(f"Ha fallado {' '.join(a)}:\n{r.stdout[-3000:]}{r.stderr[-3000:]}")
+    return r
+
+
+def compose(*a, **mas):
+    return orden("docker", "compose", "--env-file", ENV, *a, **mas)
+
+
+def dentro(parte, guion, ok=True):
+    return compose("exec", "-T", parte, "bash", "-c", guion, ok=ok).stdout.strip()
+
+
+def comprobar(que, cierto, detalle=""):
+    RESULTADOS.append(bool(cierto))
+    print(("bien  " if cierto else "MAL   ") + que + (f"  [{detalle}]" if detalle and not cierto else ""), flush=True)
+
+
+def estados():
+    r = compose("ps", "-a", "--format", "json").stdout
+    filas = json.loads(r) if r.startswith("[") else [json.loads(x) for x in r.splitlines() if x]
+    return {f["Service"]: (f["State"], f.get("Health", "")) for f in filas}
+
+
+def esperar(que, f, segundos=120):
+    fin = time.time() + segundos
+    while True:
+        try:
+            r = f()
+        except (OSError, http.client.HTTPException, subprocess.SubprocessError, KeyError, ValueError):
+            r = None
+        if r or time.time() > fin:
+            return r
+        time.sleep(1)
+
+
+def sanos(*partes):
+    e = estados()
+    return all(e.get(p) == ("running", "healthy") for p in (partes or PARTES))
+
+
+class Web:
+    def __init__(self):
+        self.base = f"https://localhost:{ARG.puerto}"
+        self.galleta = ""
+        sin = ssl._create_unverified_context()
+        _, _, der = self.pedir("GET", "/raiz.crt", contexto=sin)
+        self.contexto = ssl.create_default_context(cadata=ssl.DER_cert_to_PEM_cert(der))
+
+    def pedir(self, metodo, ruta, datos=None, cabeceras=None, contexto=None):
+        c = http.client.HTTPSConnection("localhost", ARG.puerto, context=contexto or self.contexto, timeout=30)
+        h = {"Origin": self.base, "Content-Type": "application/json", "Cookie": self.galleta, **(cabeceras or {})}
+        c.request(metodo, ruta, None if datos is None else json.dumps(datos), h)
+        r = c.getresponse()
+        cuerpo = r.read()
+        c.close()
+        return r.status, r.headers, cuerpo
+
+    def json(self, metodo, ruta, datos=None):
+        estado, h, cuerpo = self.pedir(metodo, ruta, datos)
+        if h.get("set-cookie", "").startswith("vdi_sesion="):
+            self.galleta = h["set-cookie"].split(";")[0]
+        return estado, json.loads(cuerpo or b"null")
+
+
+def maquinas():
+    """UUID -> número de proceso de su QEMU. Si cambia, la máquina se ha apagado."""
+    r = dentro("motor", "for f in /run/libvirt/qemu/*.pid; do [ -f $f ] && echo $(basename \"$f\" .pid) $(cat $f); done; true")
+    vivas = set(dentro("motor", "virsh -q list --name").split())
+    return dict(l.split() for l in r.splitlines() if l.split()[0] in vivas)
+
+
+def agente(dominio, mandato, args=None):
+    r = dentro("motor", f"virsh qemu-agent-command {dominio} '{json.dumps({'execute': mandato, **({'arguments': args} if args else {})})}'", ok=False)
+    return json.loads(r)["return"] if r else None
+
+
+def correr(dominio, texto):
+    pid = agente(dominio, "guest-exec", {"path": "/bin/sh", "arg": ["-c", texto], "capture-output": True})["pid"]
+    r = esperar("orden en la máquina", lambda: (x := agente(dominio, "guest-exec-status", {"pid": pid})) and x["exited"] and x, 60)
+    return r["exitcode"], base64.b64decode(r.get("out-data", "")).decode(errors="replace")
+
+
+def direcciones(dominio):
+    l = agente(dominio, "guest-network-get-interfaces") or []
+    return [a["ip-address"] for i in l if i["name"] != "lo" for a in i.get("ip-addresses", []) if a["ip-address-type"] == "ipv4"]
+
+
+def limpiar():
+    compose("down", "-v", "--remove-orphans", "--timeout", "5", ok=False)
+    # Lo de dentro es de otras cuentas: se borra desde un contenedor.
+    if os.path.isdir(os.path.join(CARPETA, "datos")):
+        orden("docker", "run", "--rm", "--name", f"{ARG.proyecto}-limpiar", "-v", f"{CARPETA}:/d",
+              f"pupitre/preparar:{ARG.proyecto}", "rm", "-rf", "/d/datos")
+
+
+def main():
+    os.makedirs(CARPETA, exist_ok=True)
+    with open(ENV, "w") as f:
+        f.write(f"COMPOSE_PROJECT_NAME={ARG.proyecto}\nPUPITRE_VERSION={ARG.proyecto}\nPUPITRE_PUERTO={ARG.puerto}\n"
+                f"PUPITRE_IP=127.0.0.1\nPUPITRE_DATOS={CARPETA}/datos\nPUPITRE_HILOS=6\nPUPITRE_ESPERA_APAGADO=5\n")
+    compose("build")
+    limpiar()
+
+    print("== Arrancar de cero")
+    compose("up", "-d")
+    comprobar("las cuatro partes quedan sanas", esperar("sanas", sanos), estados())
+    web = Web()
+    codigo = dentro("portal", "cat /datos/portal/codigo-instalacion")
+    registros = compose("logs").stdout
+    comprobar("el código de instalación no sale en los registros", codigo not in registros)
+    estado, r = web.json("POST", "/api/configurar", {"codigo": codigo, "usuario": "admin", "nombre": "Administración", "clave": CLAVE})
+    comprobar("se crea la cuenta de administración por HTTPS", estado == 200 and web.galleta, (estado, r))
+    _, h, _ = web.pedir("GET", "/api/yo")
+    comprobar("la galleta de sesión y la web llegan cifradas", web.json("GET", "/api/yo")[0] == 200 and "content-security-policy" in h)
+
+    otra = Web()
+    codigos = [otra.pedir("POST", "/api/entrar", {"usuario": f"nadie{i}", "clave": "mala"},
+                          {"X-Forwarded-For": f"203.0.113.{i}"})[0] for i in range(40)]
+    comprobar("falsear X-Forwarded-For no esquiva el freno por dirección", 429 in codigos, codigos)
+
+    print("== Primera plantilla y máquinas")
+    disco = os.path.join(CARPETA, "datos", "construccion", "prueba.qcow2")
+    if ARG.plantilla:
+        orden("docker", "run", "--rm", "--name", f"{ARG.proyecto}-copiar", "-v", f"{CARPETA}/datos/construccion:/c",
+              "-v", f"{os.path.abspath(ARG.plantilla)}:/origen:ro", f"pupitre/preparar:{ARG.proyecto}", "cp", "/origen", "/c/prueba.qcow2")
+    else:
+        orden("docker", "run", "--rm", "--name", f"{ARG.proyecto}-vacio", "-v", f"{os.path.dirname(disco)}:/c",
+              f"pupitre/motor:{ARG.proyecto}", "qemu-img", "create", "-q", "-f", "qcow2", "/c/prueba.qcow2", "8G")
+    r = compose("exec", "-T", "portal", "pupitre", "instalar", "plantilla", "/construccion/prueba.qcow2")
+    comprobar("el portal sube la plantilla al motor", "comprobada" in r.stdout, r.stdout + r.stderr)
+    compose("restart", "--no-deps", "portal")
+    esperar("portal", lambda: sanos("portal"))
+    for n in ("uno", "dos"):
+        estado, r = web.json("POST", "/api/escritorios", {"nombre": n, "plantilla": "debian13xfce", "ram": 1024 if not ARG.plantilla else 1536,
+                                                          "cpu": 1, "red": "internet", "red_practicas": "personal", "encender": True})
+        comprobar(f"se crea y enciende el escritorio «{n}»", estado == 201, (estado, r))
+    comprobar("el motor tiene dos máquinas en marcha", esperar("dos", lambda: len(maquinas()) == 2, 90), maquinas())
+    antes = maquinas()
+    nombres = dentro("motor", "virsh -q list --name").split()
+
+    practicas = {}
+    if ARG.plantilla:
+        def redes(d):
+            l = direcciones(d)
+            return l if len(l) >= 2 and any(x.startswith("10.77.0.") for x in l) else None
+        for d in nombres:
+            l = esperar("direcciones", lambda: redes(d), 240) or []
+            comprobar(f"{d}: recibe dirección de internet y de prácticas", l, direcciones(d))
+            practicas[d] = next((x for x in l if not x.startswith("10.77.0.")), "")
+        a, b = nombres
+
+        def ping():
+            return correr(a, f"ping -c 2 -W 2 {practicas[b]}")[0] == 0
+        comprobar("una máquina llega a la otra por la red de prácticas", esperar("ping", ping, 60))
+        comprobar("la máquina sale a internet (nombres y HTTP)", esperar("internet", lambda: correr(a, "getent hosts deb.debian.org")[0] == 0, 40))
+
+    def siguen(cuando):
+        comprobar(f"las dos máquinas siguen sin apagarse ({cuando})", maquinas() == antes, (antes, maquinas()))
+
+    def web_responde(ruta="/api/yo"):
+        return web.pedir("GET", ruta)[0]
+
+    print("== Tirar la entrada")
+    compose("kill", "entrada")
+    try:
+        web_responde()
+        cae = False
+    except OSError:
+        cae = True
+    comprobar("sin entrada no se llega a la web", cae)
+    comprobar("portal, red y motor siguen sanos", sanos("portal", "red", "motor"), estados())
+    siguen("sin entrada")
+    compose("up", "-d")
+    comprobar("vuelve con «up -d»", esperar("entrada", lambda: sanos() and web_responde() == 200), estados())
+
+    print("== Tirar el portal")
+    compose("kill", "portal")
+    comprobar("la entrada sirve la página y avisa de que el portal no responde",
+              web_responde("/") == 200 and web_responde() == 502)
+    comprobar("entrada, red y motor siguen sanos", sanos("entrada", "red", "motor"), estados())
+    siguen("sin portal")
+    if ARG.plantilla:
+        comprobar("la red de prácticas sigue sin el portal", ping())
+    compose("up", "-d")
+    comprobar("vuelve con «up -d» y la sesión sigue valiendo", esperar("portal", lambda: sanos() and web_responde() == 200), estados())
+    siguen("portal de vuelta")
+
+    print("== Tirar la red")
+    ultima = dentro("red", "cat /run/red/ultima")
+    compose("kill", "red")
+    comprobar("entrada, portal y motor siguen sanos", sanos("entrada", "portal", "motor") and web_responde() == 200, estados())
+    siguen("sin red")
+    if ARG.plantilla:
+        comprobar("sin el contenedor de red no hay red de prácticas", not ping())
+        comprobar("pero internet sigue", correr(a, "getent hosts deb.debian.org")[0] == 0)
+    compose("up", "-d")
+    esperar("red", sanos)
+
+    def conmutador():
+        return dentro("red", "for p in /proc/[0-9]*; do [ \"$(cat $p/comm)\" = conmutador ] && tr '\\0' ' ' <$p/cmdline; done; true").split()
+    puerto = ultima.split("\n")[0]
+    comprobar("el conmutador vuelve en el mismo puerto y con su configuración",
+              esperar("conmutador", lambda: conmutador()[1:] == [puerto] and dentro("red", "cat /run/red/ultima") == ultima, 40),
+              (conmutador(), puerto))
+    if ARG.plantilla:
+        comprobar("la red de prácticas vuelve sin reiniciar las máquinas", esperar("ping", ping, 40))
+    siguen("red de vuelta")
+
+    print("== Caídas de verdad (muere el programa, no se pide parar)")
+    for parte, programa in (("portal", "pupitre"), ("red", "enlace-red"), ("entrada", "pupitre")):
+        cuantas = lambda p=parte: int(orden("docker", "inspect", "-f", "{{.RestartCount}}", f"{ARG.proyecto}-{p}-1").stdout)
+        n = cuantas()
+        dentro(parte, f"for p in /proc/[0-9]*; do [ \"$(cat $p/comm)\" = {programa} ] && kill -9 ${{p#/proc/}}; done; true", ok=False)
+        comprobar(f"{parte} vuelve solo", esperar(parte, lambda: cuantas() > n and sanos(), 90), estados())
+    siguen("tras las caídas")
+
+    print("== Actualizar el portal")
+    compose("build", "portal")
+    compose("up", "-d", "--no-deps", "--force-recreate", "portal")
+    comprobar("el portal nuevo queda sano", esperar("portal", sanos), estados())
+    siguen("portal actualizado")
+    if ARG.plantilla:
+        comprobar("y la red de prácticas sigue", esperar("ping", ping, 40))
+
+    print("== Tirar el motor")
+    compose("kill", "motor")
+    time.sleep(12)
+    print("      estado sin motor:", estados())
+    comprobar("el motor sale parado", estados()["motor"][0] == "exited", estados())
+    comprobar("el portal se ve enfermo al quedarse sin su red",
+              esperar("portal enfermo", lambda: estados()["portal"] != ("running", "healthy"), 60), estados())
+    compose("up", "-d", ok=False)
+    comprobar("todo vuelve a estar sano tras «up -d»", esperar("sanas", sanos, 180), estados())
+    comprobar("las máquinas se han apagado (es lo esperado al caer el motor)", not maquinas(), maquinas())
+    web_estado = esperar("web", lambda: web_responde() == 200)
+    comprobar("la web responde", web_estado)
+
+    print("== Parar el motor bien y recrear todo")
+    compose("down", "--timeout", "30")
+    compose("up", "-d")
+    comprobar("tras borrar y crear los contenedores todo queda sano", esperar("sanas", sanos, 180), estados())
+    estado, r = web.json("GET", "/api/estado")
+    suyos = sorted(e["nombre"] for e in (r or {}).get("escritorios", []))
+    comprobar("no se ha perdido nada: la sesión, la cuenta y los escritorios", estado == 200 and suyos == ["dos", "uno"], (estado, suyos))
+    comprobar("y el certificado es el mismo", web_responde() == 200)
+
+    print("== Sin KVM")
+    r = orden("bash", "contenedores/comprobar.sh", ok=False,
+              env={**os.environ, "PUPITRE_KVM_PRUEBA": "/no/hay/kvm", "PUPITRE_ENV": ENV, "PUPITRE_DATOS": f"{CARPETA}/datos",
+                   "PUPITRE_PUERTO": str(ARG.puerto)})
+    comprobar("comprobar.sh lo dice y no deja seguir", r.returncode == 1 and "no existe /dev/kvm" in r.stdout, r.stdout)
+    r = orden("docker", "run", "--rm", "--name", f"{ARG.proyecto}-sinkvm", "--tmpfs", "/run", f"pupitre/motor:{ARG.proyecto}", ok=False)
+    comprobar("un motor sin /dev/kvm explica por qué no arranca", r.returncode == 1 and "No está /dev/kvm" in r.stdout, r.stdout + r.stderr)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    finally:
+        if not ARG.conservar:
+            limpiar()
+            print(f"Borrado lo del proyecto {ARG.proyecto} (contenedores, volúmenes, redes y {CARPETA}/datos).")
+    print(f"{sum(RESULTADOS)} de {len(RESULTADOS)} comprobaciones bien.")
+    sys.exit(0 if all(RESULTADOS) else 1)
