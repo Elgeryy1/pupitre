@@ -123,7 +123,7 @@ async def principal(cliente):
             assert all("texto" not in c for c in (await carrera("rciego"))["criterios"])
 
             # Lo último que se sabe: lo que comprueba cada cual, si es posterior, y sin que un «no se sabe» borre nada
-            await corregidos(3, 3, 3)
+            await corregidos(4, 4, 4)
             def propia(i, cuando, pasa):
                 return ("UPDATE practica_alumnos SET propia=? WHERE reparto='rdoc' AND persona=?", json.dumps({"cuando": cuando, "pasa": pasa}), i)
             await cambia(*(propia(i, 99999.0, {"crit0001": True}) for i in ids[3:6]),
@@ -131,7 +131,7 @@ async def principal(cliente):
                          *(propia(i, 1.0, {"crit0002": False}) for i in ids[1:3]),
                          propia(ids[1], 99999.0, {"crit0001": None}),
                          propia(ids[0], 99999.0, {"crit0002": False, "crit0001": None}))
-            assert await cifras() == [{"hechos": 6}, {"menos_de": 3}, {"hechos": 3}], await cifras()
+            assert await cifras() == [{"hechos": 6}, {"hechos": 3}, {"hechos": 4}], await cifras()
 
             # Abrirla no cambia nada
             foto = await cambia(("SELECT * FROM practica_alumnos ORDER BY reparto,persona",))
