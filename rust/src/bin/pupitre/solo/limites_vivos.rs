@@ -99,8 +99,10 @@ mod pruebas {
         Ok((codigo, ordenes))
     }
 
+    type Ver<'a> = dyn Fn(&mut dyn FnMut(&[Value])) + 'a;
+
     /// Lo que libvirt ha recibido desde el principio, sin las consultas.
-    fn puestos(ver: &dyn Fn(&mut dyn FnMut(&[Value]))) -> Vec<Value> {
+    fn puestos(ver: &Ver<'_>) -> Vec<Value> {
         let mut l = vec![];
         ver(&mut |d| {
             l = d

@@ -88,11 +88,15 @@ def vieja(ruta):
         db.execute("PRAGMA journal_mode=WAL")
         db.execute(f"PRAGMA application_id={MARCA}")
         llenar(db)
+        # Lo de fábrica, dado por sembrado: aquí se compara la puesta al día, no lo que se añade al abrir.
+        db.execute("CREATE TABLE IF NOT EXISTS ajustes(clave TEXT PRIMARY KEY, valor TEXT NOT NULL)")
+        db.execute("INSERT OR REPLACE INTO ajustes VALUES('fabrica_compartida','true'),('reservas_sembradas','true')")
+        db.commit()
 
 
 async def abrir_rust(datos):
     """Arranca el portal y devuelve (ha arrancado, lo que ha dicho)."""
-    p = await asyncio.create_subprocess_exec(sys.argv[1], env={**os.environ, "VDI_PUERTO": "0", "VDI_ESCUCHA": "127.0.0.1", "VDI_DATOS": str(datos), "PUPITRE_MODO": "solo"},
+    p = await asyncio.create_subprocess_exec(sys.argv[1], env={**os.environ, "VDI_PRUEBA_HISTORIAL_MS": "0", "VDI_PUERTO": "0", "VDI_ESCUCHA": "127.0.0.1", "VDI_DATOS": str(datos), "PUPITRE_MODO": "solo"},
                                              stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     linea = (await asyncio.wait_for(p.stdout.readline(), 20)).decode()
     if linea.startswith("Pupitre en "):
