@@ -47,6 +47,8 @@ pub(crate) struct Vista {
     pub conectado: bool,
     /// Ya se ha intentado hablar con él.
     pub mirado: bool,
+    /// Cuántas veces se le ha preguntado: así «Probar conexión» sabe cuándo hay respuesta nueva.
+    pub miradas: u64,
     /// Por qué no se usa.
     pub aviso: String,
     pub vivos: BTreeSet<String>,
@@ -442,7 +444,9 @@ pub(super) fn colocar(
     uuid: &str,
     volumen: &str,
 ) -> Result<Option<Cambio>, Error> {
-    let forzado = c.datos["nodo"].as_i64();
+    let forzado = c.datos["nodo"]
+        .as_i64()
+        .or_else(|| c.datos["nodo"].as_str()?.parse().ok());
     let nodos: Vec<(i64, i64, bool, bool)> = {
         let mut s =
             c.bd.prepare("SELECT id,ram,mantenimiento,identidad<>'' FROM nodos ORDER BY id")?;
@@ -621,7 +625,7 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         nodos.push(json!({"id":id,"nombre":f.get::<_,String>(1)?,"direccion":f.get::<_,String>(2)?,"estado":estado,
             "aviso":v.aviso,"mantenimiento":mantenimiento,"huella":marca,"ram":f.get::<_,i64>(5)?,"ram_total":v.ram_total,
             "ram_asignada":asignada.get(&id),"disco_total":v.disco_total,"disco_libre":v.disco_libre,"cpus":v.cpus,
-            "escritorios":f.get::<_,i64>(6)?,"encendidos":v.vivos.len(),"copias":copias}));
+            "miradas":v.miradas,"escritorios":f.get::<_,i64>(6)?,"encendidos":v.vivos.len(),"copias":copias}));
     }
     let clave = std::fs::read_to_string(red.carpeta.join("clave.pub")).unwrap_or_default();
     Ok(Cambio::json(

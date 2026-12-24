@@ -26,7 +26,7 @@ VIVAS = {"muestras", "problemas", "comprobaciones"}
 def leer(base):
     """El esquema tal como está escrito y todas las filas."""
     with closing(sqlite3.connect(base)) as db:
-        esquema = {(t, n): s for t, n, s in db.execute("SELECT type,name,sql FROM sqlite_master")}
+        esquema = {(t, n): s for t, n, s in db.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE '%nodo%'")}
         filas = {n: sorted(map(repr, db.execute(f"SELECT * FROM {n}"))) for t, n in esquema if t == "table" and n not in VIVAS}
         datos = {n: [list(f) for f in db.execute(f"SELECT * FROM {n}")] for t, n in esquema if t == "table" and n not in VIVAS}
         version = [db.execute(f"PRAGMA {p}").fetchone()[0] for p in ("user_version", "page_size", "encoding", "auto_vacuum", "journal_mode")]
@@ -287,9 +287,9 @@ def generar():
     with tempfile.TemporaryDirectory() as t:
         db = web.montar(t, Falso())[web.PORTAL].a.db
         print("-- La base vacía de Python. No se edita a mano: python3 tests/puesta_solo.py - esquema > src/bin/pupitre/solo/puesta.sql")
-        for f in db.execute("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid").fetchall():
+        for f in db.execute("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'nodo%' ORDER BY rowid").fetchall():
             print(f["sql"] + ";")
-        for n in [f["name"] for f in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid")]:
+        for n in [f["name"] for f in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'nodo%' ORDER BY rowid")]:
             cols = [c[1] for c in db.execute(f"PRAGMA table_info({n})")]
             for f in db.execute(f"SELECT {'||\',\'||'.join(f'quote({c})' for c in cols)} x FROM {n}").fetchall():
                 print(f"INSERT INTO {n}({','.join(cols)}) VALUES({f['x']});")

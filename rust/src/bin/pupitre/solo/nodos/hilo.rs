@@ -153,6 +153,7 @@ fn mirar(enlace: &Enlace, identidad: &str, antes: &Vista) -> Vista {
     let mut v = Vista {
         conectado: false,
         mirado: true,
+        miradas: antes.miradas + 1,
         aviso: String::new(),
         identidad_vista: String::new(),
         clave_vista: String::new(),

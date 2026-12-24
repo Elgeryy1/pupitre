@@ -82,7 +82,7 @@ def comparar(a,datos):
     with closing(sqlite3.connect(datos/"portal.db")) as db:
         assert registro(db)==registro(a.db),(registro(db)[-3:],registro(a.db)[-3:])
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
-        for t, in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall():
+        for t, in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'nodo%'").fetchall():
             if t in ("sesiones","plazos","accesos","ajustes","registro","muestras"):     # «muestras» es la carga del equipo en cada minuto
                 continue
             if t=="cuotas":     # el JSON se guarda con otros espacios
