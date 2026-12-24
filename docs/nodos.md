@@ -77,9 +77,13 @@ El mismo equipo del principal no se puede dar de alta como nodo: se reconoce y n
 
 Para quitarlo: elimina sus escritorios (y vacía la papelera), «Quitar», y borra la línea de `authorized_keys`.
 
+## En contenedores
+
+`compose.nodo.yaml` es un nodo: el `motor` de siempre y `nodo` (SSH sin root ni capacidades, solo la clave del portal). La clave de máquina y la identidad quedan en su carpeta de datos, así que recrearlo no lo cambia. En otro equipo se añade `compose.nodo.fuera.yaml`; en la misma máquina que el portal, ver [probar-nodos-docker](probar-nodos-docker.md). El nodo reconoce que comparte equipo con el portal, pero no libvirt, y por eso se admite.
+
 ## Sin probar
 
-El nodo con libvirt de verdad (solo se ha probado el protocolo con máquinas simuladas, también a través de un `sshd`), dos equipos en red, los contenedores, y restaurar entera una copia de seguridad con escritorios en nodos.
+Dos equipos físicos, un nodo en contenedores en otro equipo (`compose.nodo.fuera.yaml`) y restaurar entera una copia de seguridad con escritorios en nodos.
 
 ## Queda para después
 
