@@ -16,6 +16,15 @@ from solo_base import portales, rust                       # borra las variables
 os.environ.update(VDI_PRUEBA_COMPARTIDA="1", VDI_PRUEBA_PRISA="10", VDI_PRUEBA_SIN_REPASOS="1")
 
 
+async def tardar(lee, segundos):
+    """Espera, salvo que quien pide cuelgue antes."""
+    try:
+        if await asyncio.wait_for(lee.read(1), segundos) == b"":
+            raise ConnectionError
+    except TimeoutError:
+        pass
+
+
 class Web:
     """Una web que se porta como diga «modo». Apunta todo lo que le llega."""
     def __init__(self):
@@ -33,9 +42,9 @@ class Web:
             self.maximo = max(self.maximo, self.activas)
             ok = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nhola"
             if self.modo == "lento":
-                await asyncio.sleep(2.4)
+                await tardar(lee, 2.4)
             elif self.modo == "satura":
-                await asyncio.sleep(2.4 if self.activas > self.cabe else 1)
+                await tardar(lee, 2.4 if self.activas > self.cabe else 1)
             elif self.modo == "fuera":
                 ok = f"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{self.fuera}/\r\nContent-Length: 0\r\n\r\n".encode()
             elif self.modo == "falta":
