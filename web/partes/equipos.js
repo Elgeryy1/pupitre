@@ -1,6 +1,7 @@
 // Equipos: asistente de creación, edición, medios de instalación y apagado automático.
 import { colorDe, icono, portada } from "../dibujos.js";
-import { alMenos, api, avisar, boton, campo, cinta, compartir, confirmar, cuadro, datos, dialogo, enviado, equipo, ganchos, gb, h, intentar, junta, llano, menuDe, numeros, pedir, pintar, refrescar, vacio, yo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, campo, cinta, compartir, cuadro, datos, dialogo, enviado, equipo, ganchos, gb, h, intentar, junta, llano, menuDe, numeros, pedir, pintar, refrescar, vacio, yo } from "../nucleo.js";
+import { confirmarBorrado } from "./efecto.js";
 
 const GB = 2 ** 30, MAX_MEDIOS = 4, QUIETO = ["apagado", "error"];
 const peso = (b) => b >= GB ? (b / GB).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB" : Math.max(1, Math.round(b / 2 ** 20)).toLocaleString("es-ES") + " MB";
@@ -221,8 +222,8 @@ function anadirMedio() {
 async function borrarMedio(m) {
   let r; try { r = await api("medios/" + m.id); } catch (e) { return avisar(e.message, true); }
   const nombres = r.usan.slice(0, 5).map((u) => `«${u.nombre}» de ${u.de}`), resto = r.usan.length - nombres.length + r.otros;
-  confirmar(`Eliminar «${m.nombre}»`, r.usos ? `Lo tienen conectado ${nombres.join(", ")}${resto ? `${nombres.length ? " y " : ""}${resto} ${nombres.length ? "más" : resto > 1 ? "escritorios de otras personas" : "escritorio de otra persona"}` : ""}. Se quitará de ellos y se borrará para siempre.` : "Ningún escritorio lo usa. Se borra para siempre.",
-    "Eliminar", () => { parar(m); subidas.delete(m.id); return intentar(() => api("medios/" + m.id, "DELETE"), "Medio eliminado."); });
+  confirmarBorrado(`Eliminar «${m.nombre}»`, "medios/" + m.id, {}, [r.usos ? `Lo tienen conectado ${nombres.join(", ")}${resto ? `${nombres.length ? " y " : ""}${resto} ${nombres.length ? "más" : resto > 1 ? "escritorios de otras personas" : "escritorio de otra persona"}` : ""}. Se quitará de ellos y se borrará para siempre.` : "Ningún escritorio lo usa. Se borra para siempre."],
+    "Eliminar", async (ruta) => { parar(m); subidas.delete(m.id); await api(ruta, "DELETE"); avisar("Medio eliminado."); await refrescar(); });
 }
 function filaMedio(m) {
   const s = subidas.get(m.id), sube = m.estado === "subiendo", baja = m.estado === "bajando", activa = sube && s && !s.parada, hecho = s ? Math.max(s.hecho, m.recibido) : m.recibido;

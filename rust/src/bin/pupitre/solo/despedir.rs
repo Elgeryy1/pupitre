@@ -4,6 +4,18 @@ use personas::{conflicto, mal};
 use rusqlite::OptionalExtension;
 use sesion::consultas::{cuota_guardada, cuota_personal, uso_cuota};
 
+/// Lo que cambia de manos al eliminar una cuenta: tabla, quién lo tiene, qué es y cómo se llama.
+pub(super) const HEREDA: [(&str, &str, &str, &str); 8] = [
+    ("plantillas", "dueno", "plantilla", "nombre"),
+    ("medios", "dueno", "medio", "nombre"),
+    ("despliegues", "dueno", "despliegue", "nombre"),
+    ("tareas", "autor", "tarea", "titulo"),
+    ("practicas", "autor", "practica", "titulo"),
+    ("practica_repartos", "autor", "reparto", "titulo"),
+    ("examenes", "autor", "examen", "titulo"),
+    ("maquinas_pedidas", "autor", "recogida", "titulo"),
+];
+
 pub(super) fn marcar(bd: &Connection, id: i64, quien: i64) -> Result<(), Error> {
     bd.execute(
         "INSERT OR IGNORE INTO bajas(tipo,clave,quien) VALUES('persona',?,?)",
@@ -279,21 +291,7 @@ fn retirar(
     } else {
         bd.execute("DELETE FROM horarios WHERE persona=?", [id])?;
     }
-    for tabla in [
-        "plantillas",
-        "medios",
-        "despliegues",
-        "tareas",
-        "practicas",
-        "practica_repartos",
-        "examenes",
-        "maquinas_pedidas",
-    ] {
-        let campo = if matches!(tabla, "plantillas" | "medios" | "despliegues") {
-            "dueno"
-        } else {
-            "autor"
-        };
+    for (tabla, campo, ..) in HEREDA {
         bd.execute(
             &format!("UPDATE {tabla} SET {campo}=? WHERE {campo}=?"),
             params![h, id],

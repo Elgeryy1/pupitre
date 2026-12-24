@@ -1,7 +1,8 @@
-import { alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, datos, dialogo, ganchos, h, intentar, menuDe, pedir, pintar, refrescar, vacio, yo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, cinta, compartir, cuadro, datos, dialogo, ganchos, h, intentar, menuDe, pedir, pintar, refrescar, vacio, yo } from "../nucleo.js";
 import { icono } from "../dibujos.js";
 import { grupos, reservar, saltar } from "./recursos-reservas.js";
 import { pedirTopes } from "./recursos-servidor.js";
+import { confirmarBorrado } from "./efecto.js";
 // Redes de prácticas y lo que cada escritorio enseña de sus recursos.
 let redes = null;
 const leer = async () => { try { redes = await api("redes"); pintar(true); } catch (e) { avisar(e.message, true); } };
@@ -28,7 +29,7 @@ function tarjetaRed(r, n) {
     r.mia && r.clase === "grupo" && boton("mas", "Conectar un grupo", "suave", () => elegirGrupo(`Conectar a «${r.nombre}»`, "Se añade esta red a todos los escritorios del grupo.", "Conectar", `redes/${r.id}/conectar`)),
     menuDe("red" + r.id, r.mia && [["Editar", () => pedir("Editar la red", "Si cambias el rango, las direcciones nuevas llegan al renovar o reiniciar el escritorio.", camposRed(r), "Guardar", async (v) => { choca(await api("redes/" + r.id, "POST", { ...v, rango: v.rango || r.rango })); leer(); })],
       r.clase === "grupo" && ["Compartir", () => compartir(`Quién puede usar «${r.nombre}»`, r.compartida, async (con) => { await api(`redes/${r.id}/compartir`, "POST", { con }); leer(); })],
-      ["Eliminar", () => confirmar(`Eliminar «${r.nombre}»`, `Se desconecta de ${cuantos(r.total)}. Los escritorios no se borran.`, "Eliminar", () => intentar(() => api("redes/" + r.id, "DELETE"), "Red eliminada.").then(leer)), 1]].filter(Boolean) || [])),
+      ["Eliminar", () => confirmarBorrado(`Eliminar «${r.nombre}»`, "redes/" + r.id, {}, [`Se desconecta de ${cuantos(r.total)}. Los escritorios no se borran.`, "Los escritorios no se borran."], "Eliminar", async (ruta) => { await api(ruta, "DELETE"); avisar("Red eliminada."); await leer(); }), 1]].filter(Boolean) || [])),
   r.escritorios.length ? cuadro(["Escritorio", "De", "Dirección", "Estado", ""], r.escritorios.map((e) => [h("strong", {}, e.nombre), e.dueno, e.ip ? h("code", {}, e.ip) : "La que se ponga", h("span", { class: "chapa" + (e.unido ? " listo" : "") }, e.unido ? "Conectado" : ["listo", "arrancando"].includes(e.estado) ? "Al volver a iniciarlo" : "Parado"),
     h("td", { class: "fin" }, r.mia && h("button", { class: "suave", onclick: () => quitar(e) }, "Quitar"))])) : h("p", { class: "tenue" }, r.total ? "Los conectados son de otros grupos." : "Aún no hay escritorios conectados."));
 }

@@ -3,6 +3,7 @@ import { QUIETO, VIVO, chapa, hacer, opciones } from "../app.js";
 import { colorDe, icono, portada } from "../dibujos.js";
 import { csv, escribir, fijarAmbito, mirar } from "./aula.js";
 import { nuevaTarea } from "./tareas.js";
+import { confirmarBorrado } from "./efecto.js";
 
 const orden = (d, accion, cuerpo = {}) => api(`despliegues/${d.id}/${accion}`, "POST", cuerpo);
 const cuantos = (n, uno = "escritorio", varios = "escritorios") => `${n} ${n === 1 ? uno : varios}`;
@@ -107,7 +108,7 @@ const enlaces = (d) => {
   }, h("button", { type: "button", class: "suave", onclick: () => x.close() }, "Cancelar"));
   const x = dialogo("Enlaces directos", h("p", {}, "Una dirección por escritorio para abrirlo sin cuenta. Quien tenga el enlace puede usarlo: da a cada persona solo el suyo."), h("p", { class: "tenue" }, "Si ya tenían enlace, el anterior deja de valer, salvo que marques «Solo a quien no tiene enlace»."), f);
 };
-const eliminar = (d) => { const n = de(d).length; confirmar(`Eliminar «${d.nombre}»`, `${n ? `También se ${n === 1 ? "elimina su escritorio" : `eliminan sus ${n} escritorios`}. ${destino(de(d))} ` : ""}Las tareas y entregas guardadas en Pupitre se conservan.`, "Eliminar todo", async () => { if (await intentar(() => api("despliegues/" + d.id, "DELETE"), "Eliminando el despliegue.")) location.hash = "despliegues"; }); };
+const eliminar = (d) => { const n = de(d).length, queda = "Las tareas y entregas guardadas en Pupitre se conservan."; confirmarBorrado(`Eliminar «${d.nombre}»`, "despliegues/" + d.id, {}, [`${n ? `También se ${n === 1 ? "elimina su escritorio" : `eliminan sus ${n} escritorios`}. ${destino(de(d))} ` : ""}${queda}`, queda], "Eliminar todo", async (r) => { await api(r, "DELETE"); avisar("Eliminando el despliegue."); location.hash = "despliegues"; }); };
 
 function celda(e) {
   if (!e) return h("span", { class: "tenue" }, "Falta");

@@ -1,6 +1,7 @@
 import { colorDe, icono, portada } from "../dibujos.js";
 import { donde, otroEquipo } from "./copias-fuera.js";
 import { enviado, ROLES, alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, cuando, datos, dialogo, ganchos, gb, guarda, h, intentar, junta, menuDe, pedir, pintar, plazo, refrescar, vacio, yo } from "../nucleo.js";
+import { cambiado, loQuePasa, loQueSeBorra, visto } from "./efecto.js";
 // Papelera, puntos de recuperación, plantillas, espacio y copias de seguridad.
 
 const peso = (b) => b >= 2 ** 30 ? (b / 2 ** 30).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB" : Math.ceil(b / 2 ** 20).toLocaleString("es-ES") + " MB";
@@ -147,12 +148,18 @@ const verUso = (p) => conDetalle(p, (x) => {
     n ? h("div", { class: "corredera" }, tablaUso(p, x.escritorios)) : h("p", {}, x.otros ? "Ninguno de tus escritorios la usa." : "No la usa ningún escritorio."), x.otros > 0 && h("p", { class: "tenue" }, `Y ${varios(x.otros, "escritorio", "escritorios")} de personas que no gestionas.`), x.papelera > 0 && h("p", { class: "tenue" }, `Hay ${varios(x.papelera, "escritorio", "escritorios")} en la papelera.`),
     h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar")));
 });
-const borrarPlantilla = (p) => conDetalle(p, (x) => {
+const borrarPlantilla = (p) => conDetalle(p, async (x) => {
   const n = x.escritorios.length, dd = x.despliegues.length, no = x.otros > 0 || x.despliegues_otros > 0, fin = x.horas ? `Va a la papelera y se puede recuperar durante ${plazo(x.horas)}.` : "Se borra para siempre.";
+  const orden = `plantillas/${p.id}/borrar`, e = no ? null : await loQueSeBorra(orden);
+  const eliminar = async () => {
+    d.close();
+    try { await api(visto(orden, e), "POST", { arrastrar: n, despliegues: dd }); avisar(x.horas ? "Está en la papelera." : "Plantilla eliminada."); for (const s of sabido.values()) s.hora = 0; await refrescar(); }
+    catch (mal) { avisar(mal.message, true); if (cambiado(mal)) borrarPlantilla(p); }
+  };
   const d = dialogo(`Eliminar «${p.nombre}»`, no ? h("p", {}, `La ${x.otros > 0 ? `usan ${varios(x.otros, "escritorio", "escritorios")} de personas que no gestionas` : `necesitan ${varios(x.despliegues_otros, "despliegue", "despliegues")} de otras personas`}, así que no se puede eliminar. Si no quieres que se use más, ocúltala.`)
-    : [h("p", {}, n ? `También se ${n === 1 ? "elimina 1 escritorio que depende de ella" : `eliminan ${n} escritorios que dependen de ella`}, con los archivos de cada persona:` : "No la usa ningún escritorio."), n > 0 && h("div", { class: "corredera" }, tablaUso(p, x.escritorios)),
-      dd > 0 && h("p", { class: "nota mal" }, `${dd === 1 ? "La necesita el despliegue" : "La necesitan los despliegues"} ${x.despliegues.map((t) => `«${t}»`).join(", ")}: sin ella no ${dd === 1 ? "podrá" : "podrán"} dar escritorios a quien llegue después.`), h("p", {}, fin)],
-  h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, no ? "Cerrar" : "Cancelar"), !no && h("button", { class: "fuerte", onclick: () => { d.close(); hacer(() => api(`plantillas/${p.id}/borrar`, "POST", { arrastrar: n, despliegues: dd }), x.horas ? "Está en la papelera." : "Plantilla eliminada."); } }, n ? `Eliminar la plantilla y ${varios(n, "escritorio", "escritorios")}` : "Eliminar")));
+    : [loQuePasa(e), !e && h("p", {}, n ? `También se ${n === 1 ? "elimina 1 escritorio que depende de ella" : `eliminan ${n} escritorios que dependen de ella`}, con los archivos de cada persona:` : "No la usa ningún escritorio."), n > 0 && h("div", { class: "corredera" }, tablaUso(p, x.escritorios)),
+      !e && dd > 0 && h("p", { class: "nota mal" }, `${dd === 1 ? "La necesita el despliegue" : "La necesitan los despliegues"} ${x.despliegues.map((t) => `«${t}»`).join(", ")}: sin ella no ${dd === 1 ? "podrá" : "podrán"} dar escritorios a quien llegue después.`), !e && h("p", {}, fin)],
+  h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, no ? "Cerrar" : "Cancelar"), !no && h("button", { class: "fuerte", onclick: eliminar }, n ? `Eliminar la plantilla y ${varios(n, "escritorio", "escritorios")}` : "Eliminar")));
 });
 function menuPlantilla(p) {
   const editar = () => pedir("Nombre y descripción", null, [["nombre", "Nombre", { maxlength: 40, value: p.nombre }], ["detalle", "Descripción", { maxlength: 140, value: p.detalle, required: false }]], "Guardar", (d) => api(`plantillas/${p.id}/editar`, "POST", d));

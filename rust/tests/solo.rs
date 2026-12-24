@@ -790,3 +790,8 @@ fn informe_mensual() -> std::io::Result<()> {
 fn cierre_de_curso() -> std::io::Result<()> {
     probar("tests/cierre_solo.py")
 }
+
+#[test]
+fn efecto_de_los_borrados() -> std::io::Result<()> {
+    probar("tests/efecto_solo.py")
+}

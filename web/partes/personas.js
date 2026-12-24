@@ -1,6 +1,7 @@
 // Personas, grupos, categorías, cuotas, actividad y horas de uso.
 import { ROL, ROLES, alMenos, api, avisar, boton, campo, cinta, confirmar, credenciales, csv, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, h, iniciales, intentar, junta, llano, menuDe, pedir, pintar, yo } from "../nucleo.js";
 import { icono } from "../dibujos.js";
+import { cambiado, confirmarBorrado, loQuePasa, loQueSeBorra, visto } from "./efecto.js";
 import * as App from "../app.js";       // circular a propósito: solo se usa al pulsar
 
 const NS = "http://www.w3.org/2000/svg";
@@ -65,11 +66,25 @@ function verComo(p) {
 async function eliminar(p) {
   let n, tirados, pasan; try { const x = await api(`personas/${p.id}/borrar`); n = x.escritorios; tirados = x.papelera; pasan = Object.entries(x.pasan).filter(([, l]) => l.length); } catch (e) { return avisar(e.message, true); }     // los de ahora, no los de la última consulta
   const herencia = pasan.length ? ` Pasa a ser tuyo: ${pasan.map(([k, l]) => `${k} (${l.slice(0, 5).join(", ")}${l.length > 5 ? ` y ${l.length - 5} más` : ""})`).join(", ")}.` : "";
-  if (!n) return confirmar(`Eliminar a ${p.nombre}`, "Se elimina su cuenta para siempre" + (tirados ? ", con lo que tiene en la papelera" : "") + "." + herencia, "Eliminar", () => tras(() => api(`personas/${p.id}/borrar`, "POST"), "Cuenta eliminada."));
+  const ruta = `personas/${p.id}/borrar`, borra = async (r, que) => { await api(r, "POST", que); avisar("Cuenta eliminada."); renovar(); };
+  if (!n) return confirmarBorrado(`Eliminar a ${p.nombre}`, ruta, {}, ["Se elimina su cuenta para siempre" + (tirados ? ", con lo que tiene en la papelera" : "") + "." + herencia], "Eliminar", (r) => borra(r, {}));
   const otras = datos.personas.filter((x) => x.id !== p.id && x.activa).sort((a, b) => (b.id === yo.id) - (a.id === yo.id));
-  pedir(`Eliminar a ${p.nombre}`, `Tiene ${cuantos(n, "escritorio", "escritorios")}. Elige qué hacer.${herencia}`,
-    [["que", "Sus escritorios", { opciones: [["", "Borrarlos para siempre, con sus archivos"], ...otras.map((x) => [String(x.id), `Pasarlos a ${x.nombre}${x.id === yo.id ? " (tú)" : ""}`])] }]],
-    "Eliminar", async (d) => { await api(`personas/${p.id}/borrar`, "POST", d.que ? { destino: +d.que } : { escritorios: true }); avisar("Cuenta eliminada."); renovar(); });
+  const elegido = () => f.elements.que.value ? { destino: +f.elements.que.value } : { escritorios: true };
+  const zona = h("div");
+  let e, d;       // undefined: calculando; null: este portal no lo cuenta
+  const mirar = async () => {
+    const que = JSON.stringify(elegido()); e = undefined; zona.replaceChildren(h("p", { class: "cargando" }, "Calculando…"));
+    const x = await loQueSeBorra(ruta, elegido());
+    if (que !== JSON.stringify(elegido())) return;
+    e = x; zona.replaceChildren(x ? loQuePasa(x) : h("p", { class: "tenue" }, herencia));
+  };
+  const f = formulario([["que", "Sus escritorios", { opciones: [["", "Borrarlos para siempre, con sus archivos"], ...otras.map((x) => [String(x.id), `Pasarlos a ${x.nombre}${x.id === yo.id ? " (tú)" : ""}`])] }]],
+    "Eliminar", async () => {
+      if (e === undefined) throw new Error("Espera a que termine de calcularse.");
+      try { await borra(visto(ruta, e), elegido()); d.close(); } catch (x) { if (cambiado(x)) await mirar(); throw x; }
+    }, cerrarCon(() => d));
+  f.querySelector("[role=alert]").before(zona); f.addEventListener("change", mirar);
+  d = dialogo(`Eliminar a ${p.nombre}`, h("p", { class: "tenue" }, `Tiene ${cuantos(n, "escritorio", "escritorios")}. Elige qué hacer.`), f); mirar();
 }
 const tipos = () => [["alumno", "Alumnado: usa sus escritorios"], ["docente", "Docente: lleva sus grupos"], ["gestor", "Gestión: lleva su categoría"], ["admin", "Administración: lo gestiona todo"]].filter(([r]) => yo.rol === "admin" || ROLES.indexOf(r) < ROLES.indexOf(yo.rol));
 const sugerencias = (grupos) => h("datalist", { id: "lista-grupos" }, [...new Set(grupos.map((g) => g.nombre))].map((g) => h("option", { value: g })));
@@ -103,14 +118,19 @@ async function nueva() {
 }
 
 // En bloque
-async function enBloque(accion, valor, bien) {
-  const r = await tras(() => api("personas/bloque", "POST", { ids: [...elegidas], accion, valor }));
+async function enBloque(accion, valor, bien, ruta = "personas/bloque") {
+  const r = await tras(() => api(ruta, "POST", { ids: [...elegidas], accion, valor }));
   if (!r) return;
   if (accion === "borrar") elegidas.clear();
   avisar(`${bien}: ${cuantos(r.hechos, "cuenta", "cuentas")}.`);
   if (r.fallos.length) avisar("No se ha podido con: " + r.fallos.slice(0, 5).map((f) => `${f.nombre} (${f.error})`).join(" ") + (r.fallos.length > 5 ? ` y ${r.fallos.length - 5} más.` : ""), true);
   if (r.claves.length) credenciales(r.claves);
   pintar(true);
+}
+async function borrarElegidas() {
+  const n = elegidas.size, orden = "personas/bloque", e = await loQueSeBorra(orden, { ids: [...elegidas], accion: "borrar" });
+  escribir("Eliminar cuentas", e ? "No tiene vuelta atrás." : `Se borran para siempre ${cuantos(n, "cuenta", "cuentas")} con todos sus escritorios y archivos. Sus plantillas, despliegues, medios, redes de grupo y prácticas pasan a ser tuyos.`,
+    String(n), "Escribe el número de cuentas para confirmar", "Eliminar", () => enBloque("borrar", null, "Eliminándose", visto(orden, e)), ...(e ? [loQuePasa(e)] : []));
 }
 function barraBloque() {
   const n = elegidas.size, gestor = alMenos("gestor");
@@ -125,7 +145,7 @@ function barraBloque() {
     menuDe("bloque", [["Pedir que cambien la contraseña", () => pedirClaves("Pedir que cambien la contraseña", "Cada persona", { a: "personas", ids: [...elegidas] })], ["Cerrar sus sesiones", () => enBloque("sesiones", null, "Sesiones cerradas")], ...(gestor ? [["Activar", () => enBloque("activar", null, "Activadas")],
       ["Desactivar", () => confirmar("Desactivar cuentas", `${cuantos(n, "persona no podrá", "personas no podrán")} entrar y se cortan sus sesiones. Sus escritorios se paran y se conservan.`, "Desactivar", () => enBloque("desactivar", null, "Desactivadas"))],
       ["Añadir otro grupo", () => grupo("Añadir otro grupo", "Además del suyo: verán lo que se comparta con él.", "anadir", "Grupo añadido")], ["Quitar otro grupo", () => grupo("Quitar otro grupo", "Solo se quita como grupo adicional.", "quitar", "Grupo quitado")],
-      ["Eliminar", () => escribir("Eliminar cuentas", `Se borran para siempre ${cuantos(n, "cuenta", "cuentas")} con todos sus escritorios y archivos. Sus plantillas, despliegues, medios, redes de grupo y prácticas pasan a ser tuyos.`, String(n), "Escribe el número de cuentas para confirmar", "Eliminar", () => enBloque("borrar", null, "Eliminándose")), 1]] : [])]),
+      ["Eliminar", borrarElegidas, 1]] : [])]),
     h("button", { class: "limpio", onclick: () => { elegidas.clear(); pintar(true); } }, "Quitar selección"));
 }
 // Confirmación escribiendo un texto: para lo que no tiene vuelta atrás.
@@ -262,9 +282,29 @@ function menuGrupo(g, todos) {
     ["Editar", () => pedir("Editar grupo", null, [["nuevo", "Nombre", { value: g.nombre, maxlength: 30 }], ["detalle", "Descripción", { value: g.detalle, maxlength: 255, required: false }]], "Guardar", async (d) => { await api("grupos/editar", "POST", cuerpoGrupo(g, d)); renovar(); })],
     ["Docentes", () => docentesDe(g)], ["Pedir que cambien la contraseña", () => pedirClaves(`Contraseñas de ${g.nombre}`, "Cada persona del grupo", cuerpoGrupo(g, { a: "grupo" }))], ["Cuota y límites", () => cuota("grupo", `${g.categoria}/${g.nombre}`, `Cuota de ${g.nombre}`)],
     g.alumnado > 0 && otros.length > 0 && ["Mover al alumnado", () => pedir(`Mover al alumnado de ${g.nombre}`, `${cuantos(g.alumnado, "persona cambia", "personas cambian")} de grupo con sus escritorios.`, [["destino", "Al grupo", { opciones: otros.map((x) => [x.nombre, x.nombre]) }]], "Mover", async (d) => { await api("grupos/mover", "POST", cuerpoGrupo(g, d)); renovar(); })],
-    g.alumnado > 0 && ["Vaciar", () => escribir(`Vaciar ${g.nombre}`, `Se borran para siempre ${van}. El grupo y sus docentes se quedan.`, g.nombre, `Escribe «${g.nombre}» para confirmar`, "Vaciar", async () => { await api("grupos/vaciar", "POST", cuerpoGrupo(g, { confirma: g.nombre })); renovar(); }), 1],
-    ["Eliminar", () => g.alumnado ? escribir(`Eliminar ${g.nombre}`, "El grupo desaparece y sus docentes dejan de llevarlo.", g.nombre, `Escribe «${g.nombre}» para confirmar`, "Eliminar", async () => { await api("grupos/borrar", "POST", cuerpoGrupo(g, { confirma: g.nombre, cuentas: casilla.checked })); renovar(); }, h("label", { class: "casilla" }, casilla, `Borrar también ${van}`))
-      : confirmar(`Eliminar ${g.nombre}`, "El grupo desaparece. No se borra ninguna cuenta.", "Eliminar", () => tras(() => api("grupos/borrar", "POST", cuerpoGrupo(g)), "Grupo eliminado.")), 1]]);
+    g.alumnado > 0 && ["Vaciar", () => borrarGrupo(g, "vaciar", van), 1],
+    ["Eliminar", () => g.alumnado ? borrarGrupo(g, "borrar", van)
+      : confirmarBorrado(`Eliminar ${g.nombre}`, "grupos/borrar", cuerpoGrupo(g), ["El grupo desaparece. No se borra ninguna cuenta.", "No se borra ninguna cuenta."], "Eliminar", async (r) => { await api(r, "POST", cuerpoGrupo(g)); avisar("Grupo eliminado."); renovar(); }), 1]]);
+}
+// Vaciar o eliminar un grupo con alumnado: se cuenta lo que se va y se escribe su nombre.
+async function borrarGrupo(g, accion, van) {
+  const orden = "grupos/" + accion, casilla = accion === "borrar" && h("input", { type: "checkbox", checked: true }), zona = h("div");
+  const elegido = () => cuerpoGrupo(g, casilla ? { cuentas: casilla.checked } : {});
+  let e;       // undefined: calculando; null: este portal no lo cuenta
+  const mirar = async () => {
+    const que = JSON.stringify(elegido()); e = undefined; zona.replaceChildren(h("p", { class: "cargando" }, "Calculando…"));
+    const x = await loQueSeBorra(orden, elegido());
+    if (que === JSON.stringify(elegido())) { e = x; zona.replaceChildren(x ? loQuePasa(x) : ""); }
+  };
+  if (casilla) casilla.addEventListener("change", mirar);
+  const texto = casilla ? "El grupo desaparece y sus docentes dejan de llevarlo." : `Se borran para siempre ${van}. El grupo y sus docentes se quedan.`;
+  const hacer = async () => {
+    if (e === undefined) throw new Error("Espera a que termine de calcularse.");
+    try { await api(visto(orden, e), "POST", { ...elegido(), confirma: g.nombre }); renovar(); } catch (x) { if (cambiado(x)) await mirar(); throw x; }
+  };
+  escribir(`${casilla ? "Eliminar" : "Vaciar"} ${g.nombre}`, texto, g.nombre, `Escribe «${g.nombre}» para confirmar`, casilla ? "Eliminar" : "Vaciar", hacer,
+    ...(casilla ? [h("label", { class: "casilla" }, casilla, `Borrar también ${van}`), zona] : [zona]));
+  mirar();
 }
 function verGrupos() {
   const l = traer("grupos");

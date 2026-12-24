@@ -46,6 +46,7 @@ mod direccion_acceso;
 mod directo;
 mod discos;
 mod editar;
+mod efecto;
 mod encendido;
 pub(crate) mod enchufes;
 mod entrada;
@@ -296,6 +297,9 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
     ) {
         return Some(Ruta::nueva(Rol::Alumno, cuenta::ver));
     }
+    if matches!((metodo, camino), (&Method::POST, ["efecto"])) {
+        return Some(Ruta::nueva(Rol::Alumno, efecto::ver));
+    }
     horarios::ruta(metodo, camino)
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| avisos::ruta(metodo, camino))
@@ -530,9 +534,13 @@ impl Estado {
             } else {
                 None
             };
+            let consulta = q.uri.query().unwrap_or_default();
             let cambio = match ajeno {
                 Some(x) => x,
-                None if bien => f(&mut c)?,
+                None if bien => match efecto::cambiado(&c, consulta)? {
+                    Some(x) => x,
+                    None => f(&mut c)?,
+                },
                 None => return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida.")),
             };
             if !cambio.respuesta.status().is_success() {
