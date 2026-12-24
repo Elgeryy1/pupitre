@@ -115,6 +115,9 @@ impl Kvm {
     }
     /// Bytes del almacén de siempre.
     pub fn principal(&self) -> Res<(i64, i64)> {
+        if self.de_mentira {
+            return Ok((100 << 30, 50 << 30));
+        }
         self.a.espacio()
     }
     pub fn releer(&self, nombre: &str) -> Res<Box<dyn io::Read + Send>> {
@@ -236,12 +239,9 @@ impl Motor for Kvm {
         self.a.inventario(&usados)
     }
     fn espacio(&self) -> Res<(i64, i64)> {
-        if self.de_mentira {
-            return Ok((100 << 30, 50 << 30));
-        }
         let reg = self.a.almacenes();
         let suyo = reg.uso(USOS[0]).and_then(|n| reg.espacio(&n));
-        suyo.map_or_else(|| self.a.espacio(), Ok)
+        suyo.map_or_else(|| self.principal(), Ok)
     }
     fn medida(&self, nombre: &str) -> Res<Medida> {
         self.a.medida(nombre)

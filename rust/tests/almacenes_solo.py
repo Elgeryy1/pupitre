@@ -188,4 +188,5 @@ async def todo():
     print("Almacenes: bien")
 
 
-asyncio.run(todo())
+if __name__ == "__main__":
+    asyncio.run(todo())
