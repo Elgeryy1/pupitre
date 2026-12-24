@@ -114,6 +114,7 @@ def preparar(a):
     a.hacer("INSERT INTO docencia VALUES(?,'A')", ids["docente"])
     a.hacer("INSERT INTO categorias(id,nombre) VALUES('otra','Otra')")
     a.crear_persona("vecino", "Vecino", "", "docente", categoria="otra", cifrada="externa$$")
+    a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado,dueno,equipo) VALUES('sobra','Sobra','base-sobra.qcow2','lista',1,1,'{}')")
     creado = time.time() - 600
     for i, dueno, so, estado, desde in (("ref", "docente", "linux", "listo", creado), ("viejo", "docente", "linux", "listo", ANTES),
                                         ("deal", "alumno", "linux", "listo", creado), ("win", "alumno", "win11", "listo", creado),
@@ -266,17 +267,22 @@ async def principal():
                 # En un examen en curso, el alumnado no mira; quien da clase, sí
                 db.execute("INSERT INTO examenes(id,titulo,autor,autor_nombre,tipo,valor,nombre,empieza,minutos,permite,al_acabar,estado,creado) VALUES('ex','Final',3,'D','grupo','general/A','A',1,60,'{}','{}','curso',1)")
                 db.execute("INSERT INTO examen_puestos(examen,escritorio,persona,nombre,fin,fase) VALUES('ex','deal',4,'E',?,'dentro')", (time.time() + 86400,))
+                db.execute("INSERT INTO foto_plantilla(plantilla,version,cuando,persona,datos) VALUES('sobra',1,1,1,x'00')")
                 db.commit()
             async with rust(datos) as base:
+                # Quitar del todo una plantilla se lleva su foto
+                async def admin(metodo, ruta):
+                    h = {"Origin": base, "Cookie": "vdi_sesion=" + sesiones["admin"]}
+                    async with cliente.request(metodo, f"{base}/api/{ruta}", headers=h, json={} if metodo == "POST" else None) as r:
+                        assert r.status == 200, (ruta, r.status, await r.text())
+                await admin("DELETE", "plantillas/sobra")
+                await admin("POST", "papelera/vaciar")
                 await pide("alumno", "deal/cambios", estado=409)
                 await pide("alumno", "raro/cambios", estado=409)
                 await pide("docente", "deal/cambios", estado=202)
             with closing(sqlite3.connect(datos / "portal.db")) as db:
-                db.execute("PRAGMA foreign_keys=ON")
-                db.execute("DELETE FROM examenes")
-                db.execute("DELETE FROM escritorios")
-                db.execute("DELETE FROM plantillas WHERE id='deb'")
-                assert db.execute("SELECT count(*) FROM foto_plantilla").fetchone() == (0,)
+                assert db.execute("SELECT plantilla FROM foto_plantilla").fetchall() == [("deb",)]
+                assert not db.execute("PRAGMA foreign_key_check").fetchall()
 
 
 def guiones():

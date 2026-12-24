@@ -661,6 +661,7 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "foto_plantilla",
             ],
             true,
         )?;
