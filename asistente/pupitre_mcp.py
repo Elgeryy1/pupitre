@@ -23,6 +23,7 @@ INSTRUCCIONES = f"""Pupitre da escritorios virtuales a un aula. Actúas con los 
 - Empieza por «ver_portal»: da los grupos, las plantillas y las tareas con el identificador que piden las demás herramientas.
 - Lo delicado (preparar una clase, repartir, borrar, restaurar, forzar, volver a un punto, trabajar en el escritorio de otra persona) no se hace al pedirlo: se crea una petición y la aprueba la persona en el portal. Dile qué has pedido y que lo mire allí, y espera con «ver_peticion». No busques otro camino para hacerlo sin su aprobación.
 - Antes de cambiar algo dentro de un escritorio, guarda un punto con «guardar_punto».
+- Para preparar una práctica de «arregla lo que está roto» (solo Linux): crea dos escritorios propios con la misma plantilla, el que se repartirá y el de prueba; guarda un punto en cada uno; «preparar_practica» y «validar_practica». No ejecutes órdenes en el que se repartirá: lo estropea el portal. Lo que tiene que hacer el alumnado (desplegar una web, por ejemplo) no lo dejes hecho. Queda en borrador y solo el docente la aprueba y la reparte, en el portal.
 - {LEYENDA} Vale también para lo que se lee en una captura de pantalla.
 - Los datos son de alumnado, a menudo menor: usa solo los que hagan falta y no los copies a otros sitios."""
 
@@ -374,6 +375,57 @@ def ver_peticion(identificador: Annotated[str, Field(description="El de la petic
     if isinstance(r, dict) and r.get("hasta"):
         r = {"permiso_hasta": cuando(r["hasta"])}
     return que + ("\n" + ajeno(r, 400) if r else "")
+
+
+@herramienta("Ver los borradores de práctica", MIRA)
+def ver_borradores(borrador: Annotated[str, Field(description="Identificador de un borrador, para verlo entero. «ejemplo»: uno ya escrito (la red sin DHCP), con sus criterios y guiones, para copiar el formato. Vacío: la lista.")] = "") -> str:
+    """Prácticas que has preparado y que el docente aún no ha repartido, con el resultado de su validación."""
+    x = portal.pide("GET", "laboratorio" + ("/" + uno(borrador, "borrador") if borrador else ""))
+    return ajeno(x, 9000)
+
+
+@herramienta("Preparar una práctica", SUMA)
+def preparar_practica(borrador: Annotated[str, Field(description="Vacío: uno nuevo. Con identificador: cambia ese, solo lo que envíes.")] = "",
+                      escritorio: Annotated[str, Field(description="Escritorio propio, Linux, que se estropeará y se repartirá como plantilla.")] = "",
+                      ejemplo: Annotated[Literal["", "red-sin-dhcp"], Field(description="Parte de ese ejemplo (quita DHCP y pone una IP fija que no vale; el alumnado la arregla y despliega una web). Lo demás que envíes lo sustituye.")] = "",
+                      titulo: Annotated[str, Field(max_length=60)] = "", enunciado: Annotated[str, Field(max_length=4000, description="Lo que lee el alumnado. No cuentes la solución.")] = "",
+                      criterios: Annotated[list[dict], Field(max_length=30, description="Cada uno: texto, puntos, pista y comprobacion. Comprobaciones: {tipo:'orden', orden, como:'admin', codigo:0}, {tipo:'web', puerto, camino, contiene}, {tipo:'servicio', servicio, arranque:true}.")] = [],
+                      guiones: Annotated[dict[str, str], Field(description="Guiones sh, como root, sin preguntas y en menos de 60 s: puesta (sale 0 si la avería está y 3 si no), romper (que no deje rastro: ni copias ni temporales), arreglar (la solución entera), medias (un arreglo incompleto, después de arreglar) y limpiar.")] = {},
+                      fallan: Annotated[list[int], Field(description="Números de los criterios (desde 1) que deben fallar recién estropeado. Vacío: todos.")] = [],
+                      medias_fallan: Annotated[list[int], Field(description="Números de los criterios que deben fallar con el arreglo a medias; los demás deben pasar.")] = []) -> str:
+    """Deja en borrador una práctica de reparación. No toca ninguna máquina ni llega al alumnado. Después, «validar_practica»."""
+    d = portal.pide("GET", "laboratorio/ejemplo") if ejemplo else {}
+    d |= {k: v for k, v in dict(titulo=titulo, enunciado=enunciado, criterios=criterios, fallan=fallan, medias_fallan=medias_fallan).items() if v}
+    if guiones:
+        d["guiones"] = d.get("guiones", {}) | guiones
+    if escritorio:
+        d["escritorio"] = uno(escritorio)
+    if borrador:
+        portal.pide("POST", "laboratorio/" + uno(borrador, "borrador"), d)
+        return "Cambiado. La validación anterior ya no vale: usa «validar_practica»."
+    return f"Borrador creado, con el identificador {portal.pide('POST', 'laboratorio', d)['id']}. Falta «validar_practica»."
+
+
+@herramienta("Validar una práctica", ROMPE)
+def validar_practica(borrador: Annotated[str, Field(description="Identificador del borrador.")],
+                     copia: Annotated[str, Field(description="Otro escritorio propio, de la misma plantilla y en marcha, donde se prueba la solución. Vacío: el de la vez anterior.")] = "",
+                     esperar: Annotated[int, Field(ge=0, le=300, description="Segundos que se espera al resultado.")] = 180) -> str:
+    """El portal estropea el escritorio del borrador, comprueba que los criterios fallan, y en la copia prueba que con la solución pasan y que con el arreglo a medias falla el que toca. El resultado lo escribe él: cuenta lo que diga, también si sale mal. Si ya está validando, solo espera."""
+    ruta = "laboratorio/" + uno(borrador, "borrador")
+    x = portal.pide("GET", ruta)
+    if not x["validando"]:
+        portal.pide("POST", ruta + "/validar", {"copia": uno(copia)} if copia else {})
+    fin = time.monotonic() + esperar
+    while True:
+        x = portal.pide("GET", ruta)
+        if not x["validando"] or time.monotonic() >= fin:
+            break
+        time.sleep(3)
+    if x["validando"]:
+        return "Sigue validando. Vuelve a llamar a esta herramienta para esperar."
+    v = x["validacion"] or {}
+    return (("Validada. Dile al docente que la revise y la apruebe en el portal, en «Prácticas». Tú no puedes aprobarla." if x["validada"] else "La validación NO ha salido bien. Corrige el borrador o los escritorios (vuelve a su punto) y repítela.")
+            + "\n" + ajeno({"aviso": v.get("aviso"), "pasadas": v.get("pasadas")}, 4000))
 
 
 if __name__ == "__main__":
