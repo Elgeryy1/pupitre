@@ -159,6 +159,10 @@ pub(super) fn leer(f: &File, desde: u64, largo: u64) -> Res<Vec<u8>> {
 
 /// El índice ya comprobado y dónde está cada parte. No escribe nada.
 pub(super) fn abrir(f: &File, max_disco: u64) -> Res<(Indice, Vec<(Parte, Entrada)>)> {
+    // Lo que ni siquiera empieza como un tar no es un archivo cortado: es otra cosa.
+    if !leer(f, 257, 5).is_ok_and(|m| m == b"ustar") {
+        return Err(NO_ES.into());
+    }
     let mut entradas = disco::tar(f).map_err(|e| {
         if e.contains("cortado") {
             "El archivo está cortado. Vuelve a descargarlo.".to_owned()
