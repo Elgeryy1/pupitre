@@ -294,7 +294,7 @@ mod pruebas {
         let real = dia(ahora, &chrono::Local);
         bd.execute("DELETE FROM prevision_disco", [])?;
         for i in 1..10u64 {
-            anotar(&bd, real - Days::new(i), 1000 * G, (100 - i as i64) * G)?;
+            anotar(&bd, real - Days::new(i), 1000 * G, (100 + i as i64) * G)?;
         }
         let sale = |libre, antes| -> Result<bool, Error> {
             bd.execute(
