@@ -251,7 +251,7 @@ fn ajustes(c: &mut Contexto<'_>) -> Res<Cambio> {
 fn enlazar(c: &mut Contexto<'_>) -> Res<Cambio> {
     let id = c.camino[1];
     let e = el_suyo(c, id, "cambiar")?;
-    if !puede_cambiar(c, &e) {
+    if !puede_cambiar(c, &e) && !permisos_alumnado::deja_enlazar(c.bd, id, c.persona.id)? {
         return prohibido("Este escritorio te lo ha dado tu docente: el enlace lo crea su cuenta.");
     }
     let dias = match &c.datos["dias"] {
@@ -289,7 +289,12 @@ fn enlazar(c: &mut Contexto<'_>) -> Res<Cambio> {
 
 fn desenlazar(c: &mut Contexto<'_>) -> Res<Cambio> {
     let id = c.camino[1];
-    let e = el_suyo(c, id, "borrar")?;
+    // Quien tiene permiso para crearlos también quita el suyo, aunque el escritorio sea de su docente.
+    let propio = permisos_alumnado::deja_enlazar(c.bd, id, c.persona.id)?
+        && c.bd
+            .prepare("SELECT 1 FROM enlaces WHERE escritorio=? AND quien=?")?
+            .exists(params![id, c.persona.id])?;
+    let e = el_suyo(c, id, if propio { "cambiar" } else { "borrar" })?;
     c.bd.execute("DELETE FROM enlaces WHERE escritorio=?", [id])?;
     Ok(Cambio::bien(&format!(
         "Quita el enlace directo a «{}» de {}",
@@ -327,6 +332,9 @@ fn enlazado(bd: &Connection, ficha: &Value, ahora: f64) -> Res<Enlazado> {
     let Some((id, dueno, quien)) = fila else {
         return no_sirve();
     };
+    if permisos_alumnado::anulado(bd, &id, dueno, quien)? {
+        return no_sirve();
+    }
     let Some(dueno) = persona(bd, dueno)? else {
         return no_sirve();
     };

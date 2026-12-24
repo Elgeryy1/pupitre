@@ -14,5 +14,6 @@ consigue: Que todo un grupo reciba el mismo escritorio y puedas manejarlos junto
 
 Si falla
 - Ha llegado alguien nuevo: en [Más opciones|menu] elige [Añadir personas].
+- No quiero que restauren, guarden puntos o creen enlaces: en [Más opciones|menu], [Editar], y marca lo que sí pueden hacer.
 - Quiero que empiecen de cero: en [Más opciones|menu], [Restaurar todos]. Se quita lo que hayan hecho.
 - No se encienden todos: no queda memoria. Mira @encendido.

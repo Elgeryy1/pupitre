@@ -88,6 +88,7 @@ mod oidc_descubrir;
 mod oidc_ficha;
 mod orden_grupo;
 mod papelera;
+mod permisos_alumnado;
 mod personas;
 mod plantillas;
 mod plazos_correo;
@@ -659,6 +660,7 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "despliegue_permisos",
             ],
             true,
         )?;

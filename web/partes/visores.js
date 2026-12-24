@@ -15,7 +15,7 @@ ganchos.abrir.push((e) => { const l = ["navegador", "programa", "rdp"].filter((v
 ganchos.chapas.push((e) => e.enlace ? [h("span", { class: "chapa con-enlace", title: "Se puede abrir con un enlace directo", role: "img", "aria-label": "Con enlace directo" }, icono("enlace"))] : []);
 ganchos.informacion.push((e) => e.visores ? [h("p", { class: "tenue" }, "Se abre: " + (e.visores.map((v) => COMO[v].toLowerCase()).join(", ") || "de ninguna forma permitida ahora") + "."), e.enlace && h("p", { class: "tenue" }, "Tiene un enlace directo" + (e.enlace.caduca ? ` hasta el ${cuando(e.enlace.caduca)}.` : " sin fecha de fin."))] : []);
 const cambia = (e) => yo.rol !== "alumno" || e.creador === yo.id;
-ganchos.opciones.push((e) => cambia(e) ? [["Formas de abrirlo", () => formas(e)], datos.visores?.enlaces && ["Enlace directo", () => enlace(e)]].filter(Boolean) : []);
+ganchos.opciones.push((e) => [cambia(e) && ["Formas de abrirlo", () => formas(e)], (cambia(e) || e.con_enlaces) && datos.visores?.enlaces && ["Enlace directo", () => enlace(e)]].filter(Boolean));
 
 async function formas(e) {
   const g = datos.visores, x = await intentar(() => api("visores/" + e.id)); if (!x) return;

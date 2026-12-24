@@ -162,6 +162,7 @@ fn escritorios(bd: &Connection, p: &Persona) -> Result<Vec<Value>, Error> {
             e.insert("sin_publicar".into(), json!(sin_publicar));
         }
     }
+    permisos_alumnado::en_escritorios(bd, p, &mut escritorios)?;
     Ok(escritorios)
 }
 

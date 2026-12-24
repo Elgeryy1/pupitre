@@ -90,6 +90,7 @@ function disco(id) {
     antes = huella; mostrar(x, paso);
   }
   function mostrar(x, paso) {
+    const e = datos.escritorios.find((y) => y.id === id) || {};
     const foco = document.activeElement?.closest?.("[data-k]")?.dataset.k, listo = x.estado === "listo", mano = x.puntos.filter((p) => p.tipo === "mano").length, lleno = mano >= x.maximo;
     const nuevo = h("form", { class: "punto-nuevo", onsubmit: (ev) => {
       ev.preventDefault(); const poner = () => orden(async () => { await api(`discos/${id}/puntos`, "POST", { nombre: nombre.trim(), parar: listo }); nombre = ""; });
@@ -99,11 +100,13 @@ function disco(id) {
     caja.replaceChildren(...[
       h("p", { class: "tenue" }, "Una copia del disco tal como está. Si algo se estropea, vuelves a ella."),
       paso && h("p", { class: "nota" }, { copiando: "Copiando el disco…", restaurando: "Restaurando…" }[x.estado] || "El escritorio está ocupado. Espera un momento."), !paso && x.aviso && h("p", { class: "nota" }, x.aviso),
-      nuevo, h("p", { class: "tenue" }, lleno ? `Ya hay ${mano} de ${x.maximo}. Borra alguno para guardar otro.` : `${mano} de ${x.maximo} guardados a mano.`),
+      e.sin_puntos ? h("p", { class: "nota guia" }, "Tu docente no permite guardar puntos en este escritorio.") : nuevo,
+      e.sin_restaurar && x.puntos.length > 0 && h("p", { class: "nota guia" }, "Tu docente no permite restaurar este escritorio: no puedes volver a un punto."),
+      !e.sin_puntos && h("p", { class: "tenue" }, lleno ? `Ya hay ${mano} de ${x.maximo}. Borra alguno para guardar otro.` : `${mano} de ${x.maximo} guardados a mano.`),
       ...(x.puntos.length ? [h("ul", { class: "puntos" }, x.puntos.map((p) => h("li", {}, h("div", {}, h("strong", {}, p.nombre), h("div", { class: "tenue" }, [cuando(p.creado), peso(p.ocupado), p.caduca && "se borra " + falta(p.caduca).toLowerCase()].filter(Boolean).join(" · "))),
-        h("button", { class: "suave", disabled: paso, onclick: () => volver(p) }, "Volver"), p.mio && h("button", { class: "peligro cuadro", "aria-label": `Borrar «${p.nombre}»`, title: "Borrar", disabled: paso, onclick: () => confirmar(`Borrar «${p.nombre}»`, "Este punto se borra para siempre. El escritorio no cambia.", "Borrar", () => orden(() => api(`discos/${id}/puntos/${p.id}`, "DELETE"))) }, icono("papelera")))))] : []),
-      h("label", { for: "cada" }, "Guardar puntos automáticos"), h("select", { id: "cada", "data-k": "cada", onchange: (ev) => orden(() => api(`discos/${id}/automaticos`, "POST", { cada: ev.target.value === "general" ? null : ev.target.value })) },
-        [["general", `Lo general (${CADA[x.auto_general]})`], ["", "No"], ["dia", "Cada día"], ["semana", "Cada semana"]].map(([v, t]) => h("option", { value: v, selected: v === (x.auto ?? "general") }, t))), h("p", { class: "tenue" }, "Se guardan con el escritorio parado y solo si se ha usado. Se conservan los tres últimos."),
+        h("button", { class: "suave", disabled: paso || e.sin_restaurar, onclick: () => volver(p) }, "Volver"), p.mio && h("button", { class: "peligro cuadro", "aria-label": `Borrar «${p.nombre}»`, title: "Borrar", disabled: paso, onclick: () => confirmar(`Borrar «${p.nombre}»`, "Este punto se borra para siempre. El escritorio no cambia.", "Borrar", () => orden(() => api(`discos/${id}/puntos/${p.id}`, "DELETE"))) }, icono("papelera")))))] : []),
+      !e.sin_puntos && h("label", { for: "cada" }, "Guardar puntos automáticos"), !e.sin_puntos && h("select", { id: "cada", "data-k": "cada", onchange: (ev) => orden(() => api(`discos/${id}/automaticos`, "POST", { cada: ev.target.value === "general" ? null : ev.target.value })) },
+        [["general", `Lo general (${CADA[x.auto_general]})`], ["", "No"], ["dia", "Cada día"], ["semana", "Cada semana"]].map(([v, t]) => h("option", { value: v, selected: v === (x.auto ?? "general") }, t))), !e.sin_puntos && h("p", { class: "tenue" }, "Se guardan con el escritorio parado y solo si se ha usado. Se conservan los tres últimos."),
       h("h3", { class: "aparte" }, "Tamaño del disco"), h("p", { class: "tenue" }, `Ocupa ${peso(x.ocupado)} en el servidor. Tamaño: ${peso(x.capacidad)}.`), barra(x.ocupado, x.capacidad, "Disco ocupado"),
       h("div", { class: "fila tam" }, alMenos("docente") && h("button", { class: "suave", disabled: paso, onclick: () => ampliar(x) }, "Ampliar"), h("button", { class: "suave", disabled: !listo, title: listo ? null : "Inicia el escritorio para poder hacerlo", onclick: async (ev) => {
         ev.target.disabled = true; const r = await orden(() => api(`discos/${id}/liberar`, "POST")); if (r) avisar(r.liberado > 2 ** 20 ? `Se han recuperado ${peso(r.liberado)}.` : "No había espacio que recuperar."); ev.target.disabled = false;

@@ -13,6 +13,6 @@ consigue: Dejar tu escritorio como estaba antes.
 
 Si falla
 - Me da miedo perder mis archivos: antes de [Restaurar], cópialos fuera o pregunta a tu docente. El aviso te dice si se guardan o se borran para siempre.
-- No me sale [Restaurar]: tu docente lo ha quitado. Pídele que lo haga.
+- No me sale [Restaurar] o no me deja guardar un punto: tu docente lo ha quitado. Pídele que lo haga.
 - He eliminado un escritorio entero: mira en {papelera} y pulsa [Recuperar]. Si no está ahí, avisa a tu docente.
 - Solo he borrado un archivo: mira en la papelera de dentro del escritorio.
