@@ -77,7 +77,7 @@ class Portal:
                 return db.execute(orden, v).fetchall()
 
     def fila(self, i):
-        f = self.sql("SELECT estado,aviso,uuid,volumen,coalesce(n.nodo,0) FROM escritorios e LEFT JOIN nodo_escritorios n ON n.escritorio=e.id WHERE e.id=?", i)
+        f = self.sql("SELECT estado,aviso,e.uuid,e.volumen,coalesce(n.nodo,0) FROM escritorios e LEFT JOIN nodo_escritorios n ON n.escritorio=e.id WHERE e.id=?", i)
         return dict(zip(("estado", "aviso", "uuid", "volumen", "nodo"), f[0])) if f else None
 
     async def crear(self, nombre, cod=201, **x):
