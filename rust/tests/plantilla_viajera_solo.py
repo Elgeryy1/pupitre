@@ -49,6 +49,7 @@ CRITERIO = {"id": "abcdefgh", "texto": "Sale el secreto", "puntos": 5, "oculto":
 class Portal:
     def __init__(self, cliente, url, datos, sesiones):
         self.c, self.url, self.datos, self.sesiones = cliente, url, datos, sesiones
+        self.despues = []  # lo que se mira en la base, ya parado: en marcha la tiene cogida
 
     def cabeceras(self, rol, **mas):
         h = {"Origin": self.url, **mas}
@@ -78,7 +79,10 @@ class Portal:
             db.close()
 
     def persona(self, usuario):
-        return self.sql("SELECT id FROM personas WHERE usuario=?", usuario)[0][0]
+        return self.sesiones["_" + usuario]
+
+    async def plantillas(self):
+        return (await self.pide("admin", "GET", "estado", estado=200))[1]["plantillas"]
 
     async def ficha(self, i, rol="docente"):
         _, d = await self.pide(rol, "GET", "viajeras", estado=200)
@@ -119,6 +123,8 @@ def personas(sesiones):
         for usuario, rol, categoria in (("otro", "docente", "general"), ("ajeno", "gestor", "otra")):
             i = a.crear_persona(usuario, usuario.title(), "A", rol, categoria=categoria, cifrada="externa$$")[0]
             sesiones[usuario] = a.abrir_sesion(i)
+        for usuario in ("docente", "otro"):
+            sesiones["_" + usuario] = a.uno("SELECT id FROM personas WHERE usuario=?", usuario)["id"]
     return f
 
 
@@ -161,7 +167,10 @@ async def portal(cliente, sembrado=False):
         else:
             (datos / "discos-de-prueba").mkdir()
         async with rust(datos) as url:
-            yield Portal(cliente, url, datos, sesiones)
+            p = Portal(cliente, url, datos, sesiones)
+            yield p
+        for f in p.despues:
+            f()
 
 
 def abrir(dato):
@@ -286,32 +295,42 @@ async def traer(b, dato, windows, llano):
     assert t is None and not b.carpeta(i).exists(), t
     n = r["id"]
     assert n != "bbbbbbbbbbbb"
-    nombre, volumen, estado, dueno, equipo, nvram, portada = b.sql("SELECT nombre,volumen,estado,dueno,equipo,nvram,portada FROM plantillas WHERE id=?", n)[0]
-    assert (nombre, estado, dueno) == ("Redes traída", "lista", b.persona("otro")) and portada, (nombre, estado, dueno, portada)
-    assert json.loads(equipo) == {"so": "linux", "firmware": "uefi", "tpm": 0, "disco_bus": "virtio", "tarjeta_red": "virtio", "video": "virtio"}
-    assert volumen == f"vdi-plantilla-{n}.qcow2" and nvram.startswith(f"vdi-plantilla-{n}-")
-    d = b.datos / "discos-de-prueba"
-    img("compare", "-f", "raw", "-F", "qcow2", llano, d / volumen)
-    assert (d / volumen).read_bytes() == dict(abrir(dato))["disco.qcow2"] and (d / nvram).read_bytes() == VARIABLES
-    foto = b.datos / "portadas" / f"{n}.jpg"
-    assert foto.read_bytes().startswith(b"\xff\xd8")
-    l = b.sql("SELECT titulo,autor,revisar,criterios FROM practicas WHERE plantilla=?", n)
-    assert [(x[0], x[1], x[2]) for x in l] == [("La mía", b.persona("otro"), 1)], l
-    assert json.loads(l[0][3])[0]["id"] != "abcdefgh" and json.loads(l[0][3])[0]["pista"] == "Mira el archivo"
-    assert b.sql("SELECT count(*) FROM compartido WHERE tipo='plantilla' AND objeto=?", n)[0][0] == 0
     _, e = await b.pide("docente", "GET", "estado", estado=200)
     assert n not in [p["id"] for p in e["plantillas"]], "no se comparte con nadie"
+    disco = dict(abrir(dato))["disco.qcow2"]
+
+    def base():
+        nombre, volumen, estado, dueno, equipo, nvram, portada = b.sql("SELECT nombre,volumen,estado,dueno,equipo,nvram,portada FROM plantillas WHERE id=?", n)[0]
+        assert (nombre, estado, dueno) == ("Redes traída", "lista", b.persona("otro")) and portada, (nombre, estado, dueno, portada)
+        assert json.loads(equipo) == {"so": "linux", "firmware": "uefi", "tpm": 0, "disco_bus": "virtio", "tarjeta_red": "virtio", "video": "virtio"}
+        assert volumen == f"vdi-plantilla-{n}.qcow2" and nvram.startswith(f"vdi-plantilla-{n}-")
+        d = b.datos / "discos-de-prueba"
+        img("compare", "-f", "raw", "-F", "qcow2", llano, d / volumen)
+        assert (d / volumen).read_bytes() == disco and (d / nvram).read_bytes() == VARIABLES
+        foto = b.datos / "portadas" / f"{n}.jpg"
+        assert foto.read_bytes().startswith(b"\xff\xd8")
+        l = b.sql("SELECT titulo,autor,revisar,criterios FROM practicas WHERE plantilla=?", n)
+        assert [(x[0], x[1], x[2]) for x in l] == [("La mía", b.persona("otro"), 1)], l
+        assert json.loads(l[0][3])[0]["id"] != "abcdefgh" and json.loads(l[0][3])[0]["pista"] == "Mira el archivo"
+        assert b.sql("SELECT count(*) FROM compartido WHERE tipo='plantilla' AND objeto=?", n)[0][0] == 0
+
+    b.despues.append(base)
     # El de Windows, sin guardar prácticas: entran los visores.
     j = await b.subir(windows)
     await b.esperar(j)
     _, r = await b.pide("docente", "POST", f"viajeras/{j}/guardar", estado=202)
     await b.esperar(j)
-    assert json.loads(b.sql("SELECT windows FROM plantillas WHERE id=?", r["id"])[0][0]) == VISORES
+    w = r["id"]
+
+    def visores():
+        assert json.loads(b.sql("SELECT windows FROM plantillas WHERE id=?", w)[0][0]) == VISORES
+
+    b.despues.append(visores)
 
 
 async def hostiles(b, dato):
     base = b.volumenes()
-    filas = b.sql("SELECT count(*) FROM plantillas")[0][0]
+    filas = len(await b.plantillas())
     partes = abrir(dato)
     l = dict(partes)
     indice = json.loads(l["pupitre.json"])
@@ -362,7 +381,7 @@ async def hostiles(b, dato):
     await rechazo(cambiar(dato, disco_qcow2=(APARTE / "conaparte.qcow2").read_bytes()))
     await rechazo(cambiar(dato, disco_qcow2=secreto.read_bytes()))
     await rechazo(cambiar(dato, disco_qcow2=disco[:len(disco) - (1 << 20)]))
-    assert b.volumenes() == base and b.sql("SELECT count(*) FROM plantillas")[0][0] == filas
+    assert b.volumenes() == base and len(await b.plantillas()) == filas
 
 
 async def apuros(a, b, dato):
@@ -439,7 +458,7 @@ async def arranques(cliente):
             p = Portal(cliente, url, datos, sesiones)
             t = await p.ficha(j)
             assert t["estado"] == "listo" and "interrumpi" in t["aviso"], t
-            assert not p.sql("SELECT 1 FROM plantillas WHERE id='cccccccccccc'")
+            assert "cccccccccccc" not in [x["id"] for x in await p.plantillas()]
         # Caduca solo, y se va con la cuenta.
         x = json.loads(f.read_text())
         x["tocado"] -= 49 * 3600
