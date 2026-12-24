@@ -156,9 +156,12 @@ try:
 
     # Una web que su clase puede ver: primero sin nada, luego con algo.
     filas("INSERT INTO web_compartida(escritorio,puerto,cuando) VALUES(?,8000,1)", IDE)
+    e, t = espera({"web": "espera"}, 120)
+    ok("una web publicada sin nada escuchando deja de darse por buena", True, f"{t} s")
     codigo, sale = dentro("systemd-run --unit=webfalsa --collect python3 -m http.server 8000")
-    e, t = espera({"web": "si"}, 120)
-    ok("la web publicada responde", codigo == 0, f"{t} s")
+    ok("se pone la web", codigo == 0, sale)
+    e, t = espera({"web": "si"}, 60)
+    ok("la web publicada responde", True, f"{t} s")
 
     dentro("systemctl stop rdpfalso")
     e, t = espera({"rdp": "espera"}, 240)

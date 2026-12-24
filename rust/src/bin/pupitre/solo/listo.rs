@@ -75,8 +75,9 @@ impl Forma {
         };
         match self.como {
             Como::Si if matches!(nombre, "navegador" | "programa") => false,
-            Como::Si => hecho.elapsed() >= t.repaso * 20,
-            Como::Espera => hecho.elapsed() >= t.repaso,
+            // Tras un tropiezo se vuelve a preguntar enseguida: no se ofrece durante minutos algo que ha dejado de ir.
+            Como::Si if self.fallos == 0 => hecho.elapsed() >= t.repaso * 20,
+            Como::Si | Como::Espera => hecho.elapsed() >= t.repaso,
             Como::No => hecho.elapsed() >= t.repaso * 5,
         }
     }
