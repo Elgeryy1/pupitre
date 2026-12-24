@@ -355,7 +355,7 @@ async def propio(cliente):
             assert set(l)<={502,503},l
         with closing(sqlite3.connect(ruta)) as db:
             db.execute("DROP TRIGGER rechazo")
-            distintas=[x for x in set(antes)^set(db.iterdump()) if '"sesiones"' not in x]
+            distintas=[x for x in set(antes)^set(db.iterdump()) if '"sesiones"' not in x and '"averias"' not in x]
             assert not distintas,distintas
             db.execute("UPDATE fichas SET caduca=unixepoch()-1")
             db.commit()

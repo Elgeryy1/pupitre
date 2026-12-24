@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import re
 from unittest.mock import patch
 
 import aiohttp
@@ -82,7 +83,8 @@ async def protege(cliente):
                 preparar_archivo()
                 async with cliente.get(base + "/api/" + RUTA, headers=cabeceras) as r:
                     assert r.status == 500
-                    assert await r.json() == {"error": "Algo ha fallado en el servidor. Inténtalo de nuevo."}
+                    error = (await r.json())["error"]
+                    assert re.fullmatch(r"Algo ha fallado en el servidor\. Inténtalo de nuevo\. Número para pedir ayuda: \d{6}\.", error), error
                 local.unlink()
             async with cliente.get(base + "/api/" + RUTA, headers=cabeceras) as r:
                 assert r.status == 200 and not (await r.json())["correo"]["hay_clave"]

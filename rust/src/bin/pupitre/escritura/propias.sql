@@ -4,3 +4,7 @@ CREATE TABLE IF NOT EXISTS practica_avances(
   reparto TEXT NOT NULL, persona INTEGER NOT NULL, criterio TEXT NOT NULL, hechos TEXT NOT NULL,
   desde REAL NOT NULL, visto REAL NOT NULL, PRIMARY KEY(reparto,persona),
   FOREIGN KEY(reparto,persona) REFERENCES practica_alumnos(reparto,persona) ON DELETE CASCADE);
+-- Errores propios del portal, para buscarlos por el número que ve quien los sufre.
+CREATE TABLE IF NOT EXISTS averias(
+  numero TEXT PRIMARY KEY, cuando REAL NOT NULL, persona INTEGER REFERENCES personas(id) ON DELETE CASCADE,
+  metodo TEXT NOT NULL, camino TEXT NOT NULL, detalle TEXT NOT NULL);

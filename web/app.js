@@ -1,5 +1,5 @@
 import { icono, portada } from "./dibujos.js";
-import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, errores, fijar, formulario, ganchos, gb, guarda, h, iniciales, injertar, intentar, junta, llano, logo, menuDe, nombreGrupo, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, salir, sesion, verErrores, yo, avisoAparte, porQue, cargarCentro, pestana } from "./nucleo.js";
+import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, fijar, formulario, ganchos, gb, guarda, h, iniciales, injertar, intentar, junta, llano, logo, menuDe, nombreGrupo, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, salir, sesion, yo, avisoAparte, porQue, cargarCentro, pestana, avisados, verAvisos } from "./nucleo.js";
 import "./partes/indice.js";
 import { avisoApagado, nuevoEscritorio, puedeCrear } from "./partes/equipos.js";
 let huella = "", pintado = 0, reloj = 0, enMenu = "";
@@ -225,7 +225,7 @@ const vistaActual = () => { const l = vistas(); return l.find((v) => v.id === lo
 const rutaActual = () => vistaActual().id;
 function miCuenta() {
   const d = dialogo("Mi cuenta", h("p", {}, h("strong", {}, yo.nombre), ` (${yo.usuario}) · ${ROL[yo.rol]}${yo.grupo ? " · " + yo.grupo : ""}`),
-    h("button", { class: "suave", onclick: () => { d.close(); pedir("Cambiar contraseña", null, camposClave("Contraseña actual"), "Cambiar", cambiarClave); } }, "Cambiar contraseña"), errores.length > 0 && h("button", { class: "suave", onclick: () => { d.close(); verErrores(); } }, `Últimos errores (${errores.length})`), junta("cuenta"),
+    h("button", { class: "suave", onclick: () => { d.close(); pedir("Cambiar contraseña", null, camposClave("Contraseña actual"), "Cambiar", cambiarClave); } }, "Cambiar contraseña"), avisados().length > 0 && h("button", { class: "suave", onclick: () => { d.close(); verAvisos(); } }, `Últimos avisos (${avisados().length})`), junta("cuenta"),
     h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar")));
 }
 function repintar(forzar) {

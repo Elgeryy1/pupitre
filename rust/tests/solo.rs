@@ -840,3 +840,8 @@ fn antes_de_repartir() -> std::io::Result<()> {
 fn nombre_y_logotipo_del_centro() -> std::io::Result<()> {
     probar("tests/centro_solo.py")
 }
+
+#[test]
+fn numeros_de_error() -> std::io::Result<()> {
+    probar("tests/averias_solo.py")
+}

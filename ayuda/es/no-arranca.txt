@@ -15,4 +15,5 @@ consigue: Saber dónde está el problema y volver a dar clase cuanto antes.
 Si falla
 - No me acuerdo de la contraseña de administración: en el servidor, la orden `python -m vdi.rescate` seguida del usuario da una temporal. El archivo LEEME explica desde qué carpeta.
 - Solo entro yo: alguien ha dejado puesto [Mantenimiento] en {acceso}.
+- Alguien te da un número para pedir ayuda: en «Actividad», [Buscar un error] dice qué pasó.
 - No sé qué ha pasado: escribe `journalctl --user -u vdi-portal -n 50` y guarda lo que salga para quien te ayude.

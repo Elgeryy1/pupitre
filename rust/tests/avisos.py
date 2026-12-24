@@ -121,7 +121,7 @@ async def avisos(cliente):
                     assert r.status==500,(ruta,await r.text())
         with closing(sqlite3.connect(datos/"portal.db")) as db:
             db.execute("DROP TRIGGER rechazo")
-            distintas=[x for x in set(antes)^set(db.iterdump()) if any(t in x for t in ('"avisos','"compartido"','"registro"','limites'))]
+            distintas=[x for x in set(antes)^set(db.iterdump()) if any(t in x for t in ('"avisos','"compartido"','"registro"','limites')) and '"averias"' not in x]
             assert not distintas,distintas
 
 

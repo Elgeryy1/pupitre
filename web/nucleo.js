@@ -36,7 +36,7 @@ let alRefrescar = async () => {}, alPintar = () => {}, alCaducar = () => {};
 export const conectar = (x) => { alRefrescar = x.refrescar; alPintar = x.pintar; alCaducar = x.caducar; };
 export const refrescar = () => alRefrescar();
 export const reiniciar = () => alCaducar();     // vuelve a preguntar quién eres y pinta lo que toque
-export async function salir() { const d = await api("salir", "POST").catch(() => ({})); sesion.poner("-"); olvidarTodo(); yo = null; deQuien(yo); junta("salir"); if (d.ir) location.href = d.ir; else await alCaducar(); }
+export async function salir() { const d = await api("salir", "POST").catch(() => ({})); sesion.poner("-"); olvidarTodo(); olvidarAvisos(); yo = null; deQuien(yo); junta("salir"); if (d.ir) location.href = d.ir; else await alCaducar(); }
 export const pintar = (forzar = true) => alPintar(forzar);
 // Los manejadores se apuntan en el nodo: así injertar() puede darle a un nodo que se conserva los de los datos nuevos.
 const oir = (ev) => ev.currentTarget._m?.[ev.type]?.call(ev.currentTarget, ev);
@@ -109,17 +109,37 @@ function alFrente() {
   if (avisos.childElementCount) avisos.showPopover();
 }
 document.addEventListener("fullscreenchange", alFrente);
-export const errores = [];                  // los últimos, para poder releerlos: [hora, texto]
+// Los avisos de esta sesión, para releerlos: [hora, texto, error]. Aguantan una recarga de la pestaña y se borran al salir.
+let guardados = null;
+const deQuien = () => yo.usuario + (yo.suplente ? " (suplente)" : "");
+export function avisados() {
+  if (!yo) return [];
+  if (!guardados) try { guardados = JSON.parse(sessionStorage.getItem("avisos")); } catch { /* sin almacenamiento, solo en memoria */ }
+  if (guardados?.de !== deQuien() || !Array.isArray(guardados.l)) guardados = { de: deQuien(), l: [] };
+  return guardados.l;
+}
+function apuntar(texto, mal) {
+  if (!yo) return;
+  const l = avisados(), ahora = Date.now(), i = l.findIndex((x) => x[1] === texto && x[2] === mal && (mal || ahora - x[0] < 5000));
+  if (i >= 0) l.splice(i, 1);               // el mismo dos veces no ocupa dos sitios
+  l.unshift([ahora, texto, mal]); l.length = Math.min(l.length, 50);
+  try { sessionStorage.setItem("avisos", JSON.stringify(guardados)); } catch { /* se queda en memoria */ }
+}
+const olvidarAvisos = () => { guardados = null; try { sessionStorage.removeItem("avisos"); } catch { /* nada guardado */ } };
 export function avisar(texto, mal = false) {
   const quitar = () => { e.remove(); alFrente(); }, e = h("div", { class: mal ? "mal" : null }, h("span", {}, texto), mal && h("button", { type: "button", "aria-label": "Cerrar el aviso", title: "Cerrar", onclick: quitar }, icono("cierra")));
+  apuntar(texto, mal);
   if (mal) {                                // un error se queda hasta que se cierra; el mismo dos veces no ocupa dos sitios
-    errores.unshift([new Date(), texto]); errores.length = Math.min(errores.length, 20);
     const l = [...avisos.querySelectorAll(".mal")]; for (const x of l) if (x.textContent === texto) x.remove();
     [...avisos.querySelectorAll(".mal")].slice(0, -2).forEach((x) => x.remove());
   } else setTimeout(quitar, 4500);
   alFrente(); avisos.append(e); alFrente();
 }
-export const verErrores = () => { avisos.querySelectorAll(".mal").forEach((x) => x.remove()); const d = dialogo("Últimos errores", h("div", { class: "previa" }, errores.map(([t, x]) => h("p", { class: "nota mal" }, h("strong", {}, t.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })), " ", x))), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar"))); };
+export const verAvisos = () => {
+  avisos.querySelectorAll(".mal").forEach((x) => x.remove());
+  const linea = ([cuando, texto, mal]) => h("p", { class: mal ? "nota mal" : "nota" }, h("strong", {}, new Date(cuando).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })), " ", texto);
+  const d = dialogo("Últimos avisos", h("div", { class: "previa" }, avisados().map(linea)), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar")));
+};
 // Señal de la sesión que abrió esta página. Otra web servida desde la misma máquina puede plantar una galleta, pero no llega aquí: ver ficha_de en web.py.
 export const sesion = { get ver() { try { return localStorage.getItem("marca") || ""; } catch { return ""; } }, poner(x) { try { localStorage.setItem("marca", x); } catch { /* sin almacenamiento, no se comprueba */ } },
   get quien() { try { return localStorage.getItem("quien"); } catch { return null; } }, recordar(x) { try { localStorage.setItem("quien", x); } catch { /* se preguntará */ } } };
@@ -135,8 +155,10 @@ export async function api(ruta, metodo = "GET", cuerpo) {
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
     contestado();
-    if ((r.status === 401 || d.pendiente) && yo) { yo = null; deQuien(yo); alCaducar(); }
-    throw new Error(d.error || "No se ha podido completar.");
+    if ((r.status === 401 || d.pendiente) && yo) { olvidarAvisos(); yo = null; deQuien(yo); alCaducar(); }
+    const texto = d.error || "No se ha podido completar.";
+    if (r.status >= 500) apuntar(texto, true);      // un fallo del servidor trae su número: que no se pierda aunque salga dentro de un diálogo
+    throw new Error(texto);
   }
   if (d.marca) sesion.poner(d.marca);
   return d;
@@ -216,7 +238,7 @@ export function dialogoFijo(boton, titulo, ...contenido) {
   pie.append(h("button", { onclick: cerrar }, boton));
   const d = dialogo(titulo, ...contenido); d.dataset.fijo = ""; d.setAttribute("closedby", "none"); return d;
 }
-export function quitarDialogos() { for (const d of document.querySelectorAll("dialog:not([data-fijo])")) d.close(); if (!yo) errores.length = 0; }
+export function quitarDialogos() { for (const d of document.querySelectorAll("dialog:not([data-fijo])")) d.close(); }
 export function pedir(titulo, texto, campos, boton, enviar) {
   const f = formulario(campos, boton, async (v) => { await enviar(v); d.close(); refrescar(); }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"));
   const d = dialogo(titulo, texto && h("p", { class: "tenue" }, texto), f);
