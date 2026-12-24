@@ -38,7 +38,7 @@ pub(super) fn lanzar(carpeta: PathBuf, ficha: Ficha, pozo: u64) {
                 Err(e) => {
                     f.estado = "error".into();
                     f.aviso = e;
-                    for n in ["origen", "disco", "salida.tmp", "salida.qcow2"] {
+                    for n in ["origen", "disco", "ova.json", "salida.tmp", "salida.qcow2"] {
                         let _ = fs::remove_file(carpeta.join(n));
                     }
                 }
