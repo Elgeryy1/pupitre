@@ -143,7 +143,7 @@ fn apto(c: &Contexto<'_>, id: &str) -> Res<Maquina> {
             "Ese escritorio es de un despliegue. Usa uno que hayas creado suelto.".into(),
         );
     }
-    if t(&x, "edita") != "" {
+    if !t(&x, "edita").is_empty() {
         return conflicto("Con ese escritorio se cambia una plantilla. Usa otro.".into());
     }
     aula::puede(c, id, false)?;
