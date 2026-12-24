@@ -81,7 +81,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ Mandar a la papelera lo que nadie usa, con aviso
 - ⬜ Previsión: «a este ritmo se llena en 18 días»
 - ⬜ Ensayo semanal: restaurar una copia y ver que arranca (empezado en `servidor`)
-- ⬜ Copias cifradas y que no arranquen en hora de clase
+- ✅ Copias cifradas y que no arranquen en hora de clase (solo en el portal Rust)
 - ⬜ Decir por escritorio cuándo fue su última copia buena
 - 🔒 Varios almacenes y mover discos entre ellos: hace falta otro disco
 
