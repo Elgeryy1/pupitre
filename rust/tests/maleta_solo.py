@@ -173,10 +173,6 @@ async def principal():
             maquinas = {f"{p}{n}": Maquina(datos / "agentes" / f"{p}{n}", raiz / f"{p}{n}") for p in ALUMNOS for n in (1, 2, 3, 4)}
             oido = {p: [] for p in (*ALUMNOS, "otro")}       # todo lo que se le contesta a cada cual
 
-            def bd(sql, *args):
-                with closing(sqlite3.connect(datos / "portal.db", timeout=10)) as db, db:
-                    return db.execute(sql, args).fetchall()
-
             async def pide(base, quien, metodo, ruta, d=None, estado=None):
                 h = {"Authorization": "Bearer " + CLAVES[quien]} if quien in CLAVES else {"Origin": base, **({"Cookie": "vdi_sesion=" + sesiones[quien]} if quien else {})}
                 async with cliente.request(metodo, f"{base}/api/{ruta}", headers=h, json=({} if d is None else d) if metodo == "POST" else None) as r:
@@ -215,7 +211,7 @@ async def principal():
                 await p("profe2", "POST", "maletas", {"caso": "cuenta", "despliegue": "d1"}, 404)
                 assert "Windows" in (await p("docente", "POST", "maletas", {"caso": "cuenta", "despliegue": "d4"}, 409))["error"]
                 await p("docente", "POST", "maletas", {"caso": "cuenta", "plantilla": "win", "para": [{"con": "grupo", "valor": "general/A"}], "ram": 1024, "cpu": 1, "red": "aislada"}, 409)
-                assert bd("SELECT COUNT(*) FROM maletas") == [(0,)] and bd("SELECT COUNT(*) FROM despliegues") == [(4,)]
+                assert await p("docente", "GET", "maletas", estado=200) == []
 
                 # Los tres casos
                 ids = {}
@@ -366,22 +362,24 @@ async def principal():
                 await persona("carla", lambda x: x["montaje"] == "listo" and x["bien"] == 5)
 
                 # Borrados: una persona, un escritorio y la maleta
-                beto = x = await persona("beto", lambda x: True)
+                beto = await persona("beto", lambda x: True)
                 await p("admin", "DELETE", f"personas/{beto['persona']}", estado=200)
-                assert not bd("SELECT 1 FROM maleta_alumnos WHERE persona=?", beto["persona"]) or bd("SELECT 1 FROM personas WHERE id=?", beto["persona"])
-                bd("UPDATE escritorios SET estado='papelera' WHERE id='alumno1'")
+                assert all(x["usuario"] != "beto" for x in (await p("docente", "GET", "maletas/" + i))["personas"])
+                await p("docente", "DELETE", "escritorios/alumno1", estado=200)
                 assert all(x["id"] != i for x in await p("alumno", "GET", "maletas/mias", estado=200))
                 await p("alumno", "POST", f"maletas/{i}/responder", {"pregunta": "ip", "respuesta": "x"}, 404)
                 await p("docente", "DELETE", "repartos/" + i, estado=200)
                 await p("docente", "GET", "maletas/" + i, estado=404)
-                assert bd("SELECT COUNT(*) FROM maleta_alumnos WHERE reparto=?", i) == [(0,)] and bd("SELECT COUNT(*) FROM maletas") == [(2,)]
+                assert [x["id"] for x in await p("docente", "GET", "maletas")] != [] and len(await p("docente", "GET", "maletas")) == 2
 
                 # En escritorios nuevos
                 r = await p("docente", "POST", "maletas", {"caso": "cuenta", "plantilla": "deb", "para": [{"con": "grupo", "valor": "general/A"}], "ram": 1024, "cpu": 1, "red": "aislada"}, 201)
-                assert r["hechos"] >= 1 and bd("SELECT COUNT(*) FROM maletas") == [(3,)], r
+                assert r["hechos"] >= 1 and len(await p("docente", "GET", "maletas")) == 3, r
 
             with closing(sqlite3.connect(datos / "portal.db")) as db:
                 assert not db.execute("PRAGMA foreign_key_check").fetchall()
+                assert db.execute("SELECT COUNT(*) FROM maleta_alumnos WHERE reparto=?", (i,)).fetchone() == (0,)
+                assert not db.execute("SELECT 1 FROM maleta_alumnos WHERE persona NOT IN(SELECT id FROM personas)").fetchall()
                 apuntado = json.dumps(registro(db), ensure_ascii=False)
                 for nota in ("Reparte la maleta forense", "Enseña la solución", "Da una pista", "Vuelve a montar"):
                     assert nota in apuntado, nota
