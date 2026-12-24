@@ -2,6 +2,7 @@
 use super::*;
 use fondo::{Maquina, poner, soltar};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// La fila, sus criterios y su despliegue, si sigue existiendo.
 pub(super) struct Reparto {
@@ -273,6 +274,74 @@ pub(super) fn ver(c: &mut Contexto<'_>) -> Res<Cambio> {
 const CLASE_MINIMA: usize = 6;
 /// Ni «falta 1» ni «solo 1»: a menos de esto de ninguno o de todos, no se da la cifra exacta.
 const MARGEN: usize = 3;
+const FOTOS: usize = 200;
+
+/// Lo último publicado de cada reparto. Un criterio solo cambia cuando son MARGEN personas las que lo tienen distinto de
+/// como está publicado: así, quien ve moverse una cifra no sabe de quién es, y abrir otra vez la vista no da otra.
+/// Está solo en memoria: tras reiniciar, la primera vista enseña lo que haya, y quien recuerde la cifra de antes puede
+/// deducir que cambió en una o dos personas.
+#[derive(Clone, Default)]
+pub(super) struct Fotos {
+    /// De cada reparto, su foto y cuándo se miró por última vez.
+    l: HashMap<String, (Arc<Foto>, u64)>,
+    turno: u64,
+}
+#[derive(Clone)]
+struct Foto {
+    /// De cada criterio, quién lo llevaba hecho y de cuántas personas.
+    puntos: Vec<(HashSet<i64>, usize)>,
+    /// La comprobación más antigua y la última que había.
+    horas: (i64, i64),
+}
+impl Fotos {
+    fn olvidar(&mut self, id: &str) {
+        self.l.remove(id);
+    }
+
+    /// Lo que se puede enseñar con lo que hay ahora. Nada mientras no se haya comprobado nada.
+    fn publicar(
+        &mut self,
+        id: &str,
+        ahora: Vec<HashSet<i64>>,
+        total: usize,
+        horas: Option<(i64, i64)>,
+    ) -> Option<Arc<Foto>> {
+        let foto = match self.l.get(id) {
+            Some((antes, _)) => {
+                let mut foto = Foto::clone(antes);
+                let mut cambia = false;
+                for (punto, hechos) in foto.puntos.iter_mut().zip(ahora) {
+                    // Sin nadie distinto la cifra es la misma, y solo puede haber cambiado el total.
+                    let distintas = punto.0.symmetric_difference(&hechos).count();
+                    if distintas == 0 || distintas >= MARGEN {
+                        *punto = (hechos, total);
+                        cambia |= distintas > 0;
+                    }
+                }
+                // La hora sola también diría quién acaba de pulsar.
+                if cambia && let Some(h) = horas {
+                    foto.horas = h;
+                }
+                foto
+            }
+            None => Foto {
+                horas: horas?,
+                puntos: ahora.into_iter().map(|h| (h, total)).collect(),
+            },
+        };
+        // Con el tope lleno se va la que lleva más sin mirarse.
+        if self.l.len() >= FOTOS && !self.l.contains_key(id) {
+            let vieja = self.l.iter().min_by_key(|(_, x)| x.1);
+            if let Some(k) = vieja.map(|(k, _)| k.clone()) {
+                self.l.remove(&k);
+            }
+        }
+        self.turno += 1;
+        let foto = Arc::new(foto);
+        self.l.insert(id.to_owned(), (foto.clone(), self.turno));
+        Some(foto)
+    }
+}
 
 /// Lo último que se sabe de una persona, entre la corrección y lo que ha comprobado ella, y de cuándo es.
 fn ultimo(f: &Value) -> Result<(Vec<Value>, Option<f64>), Error> {
@@ -306,27 +375,36 @@ pub(super) fn carrera(c: &mut Contexto<'_>) -> Res<Cambio> {
     let gente = personas(c.bd, &r.x)?;
     let total = gente.len();
     let cuenta = total >= CLASE_MINIMA;
-    let mut hechos = vec![0; r.criterios.len()];
+    let mut hechos = vec![HashSet::new(); r.criterios.len()];
     let mut horas = vec![];
     for f in &gente {
         let (res, cuando) = ultimo(f)?;
         // Al minuto: con el segundo se sabría quién acaba de pulsar.
         horas.extend(cuando.map(|s| (s / 60.).floor() as i64 * 60));
-        for (n, x) in hechos.iter_mut().zip(&r.criterios) {
-            *n += usize::from(*por(&res, x) == true);
+        for (l, x) in hechos.iter_mut().zip(&r.criterios) {
+            if *por(&res, x) == true {
+                l.extend(f["persona"].as_i64());
+            }
         }
     }
-    let criterios = r.criterios.iter().zip(hechos).map(|(x, n)| {
+    let horas = horas.iter().min().copied().zip(horas.iter().max().copied());
+    let fotos = &mut c.aula.practicas.carreras;
+    let foto = cuenta
+        .then(|| fotos.publicar(r.id(), hechos, total, horas))
+        .flatten();
+    let criterios = r.criterios.iter().enumerate().map(|(i, x)| {
         let mut y = json!({});
         // Ni el texto de los ocultos ni, si el alumnado no ve los criterios, el de ninguno.
         if x["oculto"] != true && r.x["ver_criterios"] != 0 {
             y["texto"] = x["texto"].clone();
         }
-        if cuenta && !horas.is_empty() {
+        if let Some((suyos, de)) = foto.as_ref().and_then(|f| f.puntos.get(i)) {
+            let n = suyos.len();
+            y["de"] = json!(de);
             if n < MARGEN {
                 y["menos_de"] = json!(MARGEN);
-            } else if n > total - MARGEN {
-                y["al_menos"] = json!(total - MARGEN + 1);
+            } else if n > de - MARGEN {
+                y["al_menos"] = json!(de - MARGEN + 1);
             } else {
                 y["hechos"] = json!(n);
             }
@@ -334,9 +412,9 @@ pub(super) fn carrera(c: &mut Contexto<'_>) -> Res<Cambio> {
         y
     });
     let criterios = criterios.collect::<Vec<_>>();
-    let (desde, hasta) = (horas.iter().min(), horas.iter().max());
+    let horas = foto.map(|f| f.horas);
     let res = json!({"titulo":r.x["titulo"],"minimo":CLASE_MINIMA,"personas":cuenta.then_some(total),
-        "desde":desde.filter(|_| cuenta),"hasta":hasta.filter(|_| cuenta),"criterios":criterios});
+        "desde":horas.map(|h| h.0),"hasta":horas.map(|h| h.1),"criterios":criterios});
     Ok(Cambio::json(StatusCode::OK, res, None))
 }
 
@@ -402,6 +480,7 @@ pub(super) fn borrar(c: &mut Contexto<'_>) -> Res<Cambio> {
         soltar(c, &clave(&f), true, t(&f, "escritorio"))?;
     }
     c.bd.execute("DELETE FROM practica_repartos WHERE id=?", [r.id()])?;
+    c.aula.practicas.carreras.olvidar(r.id());
     bien(format!(
         "Elimina la práctica repartida «{}» y sus notas",
         r.titulo()
@@ -446,6 +525,8 @@ pub(super) fn actualizar(c: &mut Contexto<'_>) -> Res<Cambio> {
         "UPDATE practica_alumnos SET estado='', aviso='', cuando=NULL, resultados=NULL, propia=NULL, aprobada=NULL WHERE reparto=?",
         [r.id()],
     )?;
+    // Los criterios pueden ser otros y lo corregido se ha borrado: lo publicado ya no vale.
+    c.aula.practicas.carreras.olvidar(r.id());
     bien(format!(
         "Actualiza la práctica repartida «{}»",
         t(&y, "titulo")

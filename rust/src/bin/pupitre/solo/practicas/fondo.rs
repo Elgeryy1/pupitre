@@ -97,6 +97,7 @@ pub(in super::super) struct Memoria {
     pruebas: HashMap<Clave, Arc<Value>>,
     propias: HashSet<Clave>,
     veces: HashMap<Clave, Vec<Instant>>,
+    pub(super) carreras: super::repartos::Fotos,
     pendientes: Vec<Arc<Trabajo>>,
 }
 impl Memoria {

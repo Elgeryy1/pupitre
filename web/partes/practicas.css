@@ -20,7 +20,7 @@ dialog .bloques{list-style:none;margin:1rem 0;padding:0;display:grid;gap:.6rem}d
 main:has(>.carrera-pp)>:not(.cinta,.carrera-pp,.suplente){display:none}
 .carrera-pp ol{list-style:none;margin:0 0 1rem;padding:0;display:grid;gap:.8rem}.carrera-pp li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem 1.5rem;align-items:center}
 .carrera-pp .que{font-size:clamp(1.15rem,2.2vw,2rem);font-weight:700;line-height:1.3;overflow-wrap:anywhere}.carrera-pp .que small{display:block;font-size:.6em;color:var(--tenue)}
-.carrera-pp .cifra{font-size:clamp(1.8rem,4.5vw,4rem);font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums;color:var(--marca);text-align:right}.carrera-pp .cifra small{font-size:.45em;color:var(--tenue);white-space:nowrap}
+.carrera-pp .cifra{font-size:clamp(1.8rem,4.5vw,4rem);font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums;color:var(--marca);text-align:right}.carrera-pp .cifra small{display:block;font-size:.3em;color:var(--tenue)}
 .carrera-pp progress{grid-column:1/-1;width:100%;height:clamp(.8rem,1.6vw,1.5rem);appearance:none;border:0;border-radius:99px;background:var(--gris);overflow:hidden}
 .carrera-pp progress::-webkit-progress-bar{background:var(--gris)}.carrera-pp progress::-webkit-progress-value{background:var(--marca)}.carrera-pp progress::-moz-progress-bar{background:var(--marca)}
 @media(max-width:640px){.carrera-pp li{grid-template-columns:minmax(0,1fr)}.carrera-pp .cifra{text-align:left}}

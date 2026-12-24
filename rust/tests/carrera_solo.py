@@ -1,17 +1,18 @@
-"""Carrera en directo, que Python no tiene: quién la ve, que no lleve nada de nadie, los grupos pequeños y los criterios ocultos."""
+"""Carrera en directo, que Python no tiene: quién la ve, que no lleve nada de nadie, los grupos pequeños, los criterios ocultos
+y que las cifras solo se muevan cuando cambian varias personas."""
 import asyncio
 from contextlib import closing
 import json
 import sqlite3
 
 import aiohttp
-from practicas_solo import ROLES, base as base_de_clase, hechos
+from practicas_solo import EN_MARCHA, ROLES, base as base_de_clase, crit, dos, hechos, poner, practica, reparto
 from aula_solo import sesiones_de
 from solo_base import portales, rust
 
 NOMBRES = ("Zoe", "Yago", "Xenia", "Walter", "Vera", "Uxue", "Tadeo", "Sira", "Roque", "Quima")
 CLAVES = {"titulo", "minimo", "personas", "desde", "hasta", "criterios"}
-CRITERIO = {"texto", "hechos", "menos_de", "al_menos"}
+CRITERIO = {"texto", "de", "hechos", "menos_de", "al_menos"}
 
 
 async def principal(cliente):
@@ -101,7 +102,9 @@ async def principal(cliente):
                 await cambia(*ordenes)
 
             async def cifras():
-                return [{k: v for k, v in c.items() if k != "texto"} for c in (await carrera())["criterios"]]
+                l = (await carrera())["criterios"]
+                assert all(c["de"] == 12 for c in l), l
+                return [{k: v for k, v in c.items() if k not in ("texto", "de")} for c in l]
 
             # Ni «falta 1» ni «solo 1»: a menos de tres de ninguno o de todos no se dice cuántos
             for n, dice in ((0, {"menos_de": 3}), (1, {"menos_de": 3}), (2, {"menos_de": 3}), (3, {"hechos": 3}), (9, {"hechos": 9}), (10, {"al_menos": 10}), (11, {"al_menos": 10}), (12, {"al_menos": 10})):
@@ -141,9 +144,72 @@ async def principal(cliente):
             await proceso.__aexit__(None, None, None)
 
 
+async def fotos(cliente):
+    """Con el portal en marcha, que es donde vive lo publicado: se corrige a quien se quiera y se mira qué cambia.
+    Cada criterio pide un archivo, que se pone o se quita antes de corregir a cada cual."""
+    def antes(a, comun):
+        practica(a, "pfoto", 3, [crit(n, "archivo", ruta=str(comun / x)) for n, x in ((1, "a"), (2, "b"))])
+        reparto(a, "rfoto", "pfoto")
+        for i in range(10):
+            a.hacer("INSERT INTO personas(id,usuario,nombre,grupo,rol,clave,creado) VALUES(?,?,?,'A','alumno','externa$$',1)", 100 + i, f"foto{i}", f"Foto {i}")
+            poner(a, f"m{i}", 100 + i)
+
+    async with dos(cliente, antes, {f"m{i}": {} for i in range(6)}, al_final=False) as p:
+        async def pide(rol, metodo, ruta, d=None):
+            estado, _, x = await p.crudo(1, rol, metodo, ruta, d)
+            assert estado < 300, (ruta, estado, x)
+            return json.loads(x)
+
+        async def carrera(rol="docente"):
+            return await pide(rol, "GET", "repartos/rfoto/carrera")
+
+        async def corrige(*cuales):
+            await pide("docente", "POST", "repartos/rfoto/corregir", {"personas": [100 + i for i in cuales]})
+            for _ in range(1200):
+                l = (await pide("docente", "GET", "repartos/rfoto"))["personas"]
+                if not {q["estado"] for q in l} & EN_MARCHA:
+                    assert all(q["estado"] == "hecha" for q in l if q["persona"] - 100 in cuales), l
+                    return
+                await asyncio.sleep(.05)
+            raise AssertionError(l)
+
+        def cifras(x):
+            return [c.get("hechos", c.get("al_menos")) for c in x["criterios"]]
+
+        x = await carrera()
+        assert cifras(x) == [None, None] and x["hasta"] is None and x["personas"] >= 10, x
+        (p.comun / "a").touch()
+        await corrige(0, 1, 2)
+        foto = await carrera()
+        assert cifras(foto) == [3, None] and foto["criterios"][1]["menos_de"] == 3, foto
+
+        # Una persona, y la misma tres veces: la respuesta no se mueve, ni para otro docente ni al volver a abrirla
+        await corrige(3)
+        assert await carrera() == foto
+        for esta in (False, True, False, True):
+            (p.comun / "a").touch() if esta else (p.comun / "a").unlink()
+            await corrige(3)
+            assert await carrera() == await carrera("codo") == foto
+        await corrige(4)
+        assert await carrera() == foto                  # dos personas: todavía no
+
+        # La tercera: ahora sí. El otro criterio, con una sola distinta, se queda como estaba
+        (p.comun / "b").touch()
+        await corrige(5)
+        nueva = await carrera()
+        assert cifras(nueva) == [6, None] and nueva["criterios"][1] == foto["criterios"][1], nueva
+        assert await carrera("codo") == nueva
+
+        # Actualizar borra lo corregido, y con ello lo publicado
+        await pide("docente", "POST", "repartos/rfoto/actualizar", {})
+        x = await carrera()
+        assert cifras(x) == [None, None] and x["hasta"] is None, x
+
+
 async def main():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
         await principal(cliente)
+        await fotos(cliente)
     print("Carrera en directo: todo bien.")
 
 
