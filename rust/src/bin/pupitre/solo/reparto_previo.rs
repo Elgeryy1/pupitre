@@ -2,7 +2,7 @@
 //! Hace el reparto de verdad dentro de la transacción, con un motor que no toca nada, y lo deshace.
 use super::*;
 use motor::{Disco, Medida};
-use recursos::{Fallo, Res, mal, resolver};
+use recursos::{Res, mal, resolver};
 use rusqlite::params_from_iter;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
