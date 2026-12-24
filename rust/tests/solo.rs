@@ -835,3 +835,8 @@ fn arbol_de_plantillas() -> std::io::Result<()> {
 fn antes_de_repartir() -> std::io::Result<()> {
     probar("tests/reparto_previo.py")
 }
+
+#[test]
+fn nombre_y_logotipo_del_centro() -> std::io::Result<()> {
+    probar("tests/centro_solo.py")
+}

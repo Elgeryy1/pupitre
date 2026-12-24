@@ -146,10 +146,15 @@ export async function intentar(f, bien) {
 }
 export const nombreGrupo = (g) => datos.categorias.length > 1 ? `${g.nombre} (${datos.categorias.find((c) => c.id === g.categoria)?.nombre || g.categoria})` : g.nombre;
 export const gb = (mib) => mib && mib < 1024 && Number.isInteger(mib) ? mib + " MB" : (mib / 1024).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB";
-export const logo = () => h("div", { class: "logo" }, marca(), "Pupitre");
+// El nombre y el logotipo del centro, si administración los ha puesto. Se ven también sin haber entrado.
+export let centro = {};
+export async function cargarCentro() { centro = await api("centro").catch(() => ({})); }
+export const pestana = (t) => `${t} · ${centro.nombre || "Pupitre"}`;
+export const logo = () => !centro.nombre ? h("div", { class: "logo" }, marca(), "Pupitre")
+  : h("div", { class: "logo centro" }, centro.logo ? h("img", { class: "logo-centro", src: `/api/centro/logo?v=${centro.logo}`, alt: centro.nombre }) : marca(), h("span", {}, h("strong", {}, centro.nombre), h("small", {}, "Pupitre")));
 
 // Páginas fuera del portal: entrada, primer acceso, contraseña nueva…
-export const puerta = (titulo, texto, f, mas) => { document.title = titulo + " · Pupitre"; app.replaceChildren(h("div", { class: "puerta" }, h("div", { class: "arte" }, portada("pupitre-entrada", 0)), h("div", { class: "dentro" }, h("div", { class: "caja" }, logo(), h("h1", {}, titulo), texto && h("p", { class: "tenue" }, texto), f, mas || "")))); f.querySelector("input")?.focus(); };
+export const puerta = (titulo, texto, f, mas) => { document.title = pestana(titulo); app.replaceChildren(h("div", { class: "puerta" }, h("div", { class: "arte" }, portada("pupitre-entrada", 0)), h("div", { class: "dentro" }, h("div", { class: "caja" }, logo(), h("h1", {}, titulo), texto && h("p", { class: "tenue" }, texto), f, mas || "")))); f.querySelector("input")?.focus(); };
 let politica = "";
 export const ponerPolitica = (x) => { politica = x || ""; };
 export const nuevaClave = () => ({ type: "password", minlength: 10, autocomplete: "new-password", ayuda: politica || "Al menos 10 caracteres." });

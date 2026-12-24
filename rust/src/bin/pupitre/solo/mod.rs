@@ -29,6 +29,7 @@ mod bloque;
 mod cabe;
 mod cambiar_correo;
 mod central;
+mod centro;
 mod cierre;
 mod claves;
 mod claves_firma;
@@ -330,6 +331,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| plantillas::ruta(metodo, camino))
         .or_else(|| arbol::ruta(metodo, camino))
         .or_else(|| portadas::ruta(metodo, camino))
+        .or_else(|| centro::ruta(metodo, camino))
         .or_else(|| equipo::ruta(metodo, camino))
         .or_else(|| escritorios::ruta(metodo, camino))
         .or_else(|| miniaturas::ruta(metodo, camino))
@@ -1035,7 +1037,7 @@ impl PortalSolo {
             (&metodo, api),
             (
                 &Method::GET | &Method::HEAD,
-                "yo" | "acceso/entrada" | "manual/entrada"
+                "yo" | "acceso/entrada" | "manual/entrada" | "centro" | "centro/logo"
             ) | (
                 &Method::POST,
                 "entrar"
@@ -1097,6 +1099,12 @@ impl PortalSolo {
         }
         if lectura && api == "manual/entrada" {
             return manual::entrada(&uri);
+        }
+        if lectura && matches!(api, "centro" | "centro/logo") {
+            return self
+                .estado()
+                .and_then(|e| centro::publico(&e.bd.0, api))
+                .unwrap_or_else(|_| averia());
         }
         if metodo == Method::POST
             && !con_clave

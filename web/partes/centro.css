@@ -1,0 +1,16 @@
+/* Nombre y logotipo del centro. El logotipo va sobre blanco: uno de tinta oscura se ve igual en oscuro. */
+.logo.centro{flex-wrap:wrap;gap:.45rem;min-width:0}
+.logo-centro{background:#fff;border-radius:8px;padding:3px;box-sizing:border-box;width:auto;height:auto;max-width:100%;max-height:44px;object-fit:contain}
+.logo.centro>span{display:flex;flex-direction:column;min-width:0;line-height:1.15;overflow-wrap:anywhere}
+.logo.centro strong{font-size:1.05rem}
+.logo.centro small{font-size:.72rem;font-weight:600;color:var(--tenue)}
+.puerta .logo.centro{flex-direction:column;text-align:center}
+.puerta .logo-centro{max-height:96px}
+.puerta .logo.centro strong{font-size:1.3rem}
+.corto .logo.centro>span{display:none}
+.corto .logo-centro{max-width:46px}
+.centro-vistas{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem}
+.centro-vistas figure{margin:0;min-width:0;text-align:center}
+.centro-vista{border:1px solid var(--linea);border-radius:10px;padding:.7rem;display:flex;justify-content:center;align-items:center;min-height:80px}
+.centro-vista.claro{background:#fbf8ec;color:#1c2b2e;--tenue:#56676a}
+.centro-vista.oscuro{background:#0d1517;color:#efece4;--tenue:#aab5b3}

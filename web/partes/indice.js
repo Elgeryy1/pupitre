@@ -21,3 +21,4 @@ import "./informe.js";
 import "./cierre.js";
 import "./minimas.js";
 import "./trabajos.js";
+import "./centro.js";

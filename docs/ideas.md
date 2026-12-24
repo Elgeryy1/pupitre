@@ -39,7 +39,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 
 **Centro e idiomas**
 - ⬜ Catalán e inglés, con idioma por cuenta. Se aprovechan los textos de VortexVDI
-- ⬜ Nombre y logotipo del centro
+- ⬜ Nombre y logotipo del centro. Hecho en la rama `g/logo-centro`, sin unir
 - ⬜ Pulir la interfaz actual, con su menú lateral y sus tarjetas. Decidido: no se cambia la estructura
 
 **Escritorios**

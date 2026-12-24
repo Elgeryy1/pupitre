@@ -163,7 +163,7 @@ fn confirmar(c: &mut Contexto<'_>, nuevos: &[Provisional]) -> Res<Cambio> {
 }
 
 /// Los decodificadores rellenan lo que falta de un JPEG o un WEBP cortado. Pillow lo rechaza, y aquí también.
-fn entera(d: &[u8], formato: ImageFormat) -> bool {
+pub(super) fn entera(d: &[u8], formato: ImageFormat) -> bool {
     match formato {
         ImageFormat::WebP => d
             .get(4..8)
