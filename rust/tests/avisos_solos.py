@@ -8,6 +8,7 @@ import time
 
 import aiohttp
 from solo_base import portales, rust
+from vdi.acceso_cuentas import huella
 
 os.environ["VDI_PRUEBA_CUIDADO_MS"] = "200"
 
@@ -19,6 +20,8 @@ async def principal(cliente):
         i = a.crear_persona("otra", "Otra", "", "admin", cifrada="externa$$")[0]
         extra["otra"] = a.abrir_sesion(i)
         ahora = time.time()
+        a.hacer("INSERT INTO claves_api(huella,nombre,final,persona,creado,caduca) VALUES(?,'guion','abcd',1,?,?)",
+                huella("api", "pup_prueba_admin"), time.time(), time.time() + 3600)
         a.hacer("INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado) VALUES('x','Mates',4,'sin-plantilla','x','vdi-x',1024,1,'aislada','papelera',1)")
         a.hacer("INSERT INTO papelera(tipo,objeto,nombre,dueno,quien,quien_nombre,cuando,caduca) VALUES('escritorio','x','Mates',4,4,'A',?,?)",
                 ahora - 6 * 86400, ahora + 3600)
@@ -83,10 +86,7 @@ async def principal(cliente):
             # Por CSV no se hacen cuentas de administración, ni con una clave de API
             estado, x = await pide("admin", "personas/csv", {"texto": "nombre,usuario,rol\nUno,uno,admin", "crear": True})
             assert x["fallos"] and not x["creadas"], (estado, x)
-            estado, llave = await pide("admin", "acceso/claves", {"nombre": "guion", "permiso": "todo", "dias": 30})
-            assert estado in (200, 201), (estado, llave)
-            ficha = llave.get("clave") or llave.get("valor")
-            estado, x = await pide(None, "personas", {"usuario": "robot", "nombre": "Robot", "rol": "admin"}, llave=ficha)
+            estado, x = await pide(None, "personas", {"usuario": "robot", "nombre": "Robot", "rol": "admin"}, llave="pup_prueba_admin")
             assert estado == 403, (estado, x)
             assert "Uno" not in (await solos("otra"))["admin"]["texto"]
 
