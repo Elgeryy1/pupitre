@@ -1,7 +1,10 @@
 //! Quien cuida los discos: de uno en uno. Nada se hace con la máquina encendida y todo se vuelve a mirar mientras dura.
 //! Lo pedido por administración que cambia el disco deja el escritorio «copiando», como las demás copias. La comprobación y el
 //! repaso de noche no lo cierran: si alguien lo quiere iniciar, se dejan.
-use super::{qemu::Estado as Sale, qemu::*, *};
+use super::{
+    qemu::{Dejado, Estado as Sale, Mala, Seguir, cabecera, compactar, comprobar, reparar},
+    *,
+};
 use crate::solo::motor::{GIB, Motor, de_fabrica};
 use chrono::{Local, NaiveTime, TimeDelta, TimeZone};
 use rusqlite::Transaction;
@@ -259,7 +262,6 @@ impl PortalSolo {
     fn apartar_disco(&self, t: &Tarea) -> Result<Option<(Ficha, Apartado<'_>)>, Error> {
         let copiando = self.copias.trabajando();
         let mut e = self.estado()?;
-        let ahora = segundos()?;
         let Estado {
             bd, motor, en_obra, ..
         } = &mut *e;
@@ -360,7 +362,7 @@ impl PortalSolo {
         Ok(())
     }
 
-    fn paso(&self, t: &Tarea, texto: &str) -> Result<(), Error> {
+    fn marcar_paso(&self, t: &Tarea, texto: &str) -> Result<(), Error> {
         self.estado()?.bd.a_la_vez(|bd| {
             bd.execute(
                 "UPDATE cuidado_discos SET haciendo=? WHERE escritorio=? AND cual=?",
@@ -504,7 +506,7 @@ impl PortalSolo {
             Err((resultado, nota)) => return self.sale_mal(t, f, resultado, nota),
         };
         hito("bajado", seguir)?;
-        self.paso(t, "Comprobando")?;
+        self.marcar_paso(t, "Comprobando")?;
         let sale = comprobar(carpeta, &arriba, TOPE, seguir)?;
         hito("comprobado", seguir)?;
         let reparando = t.que == "reparar";
@@ -546,7 +548,7 @@ impl PortalSolo {
         let minimo = prueba("VDI_PRUEBA_DISCOS_GANANCIA").unwrap_or(GANANCIA);
         let ocupado = i64::try_from(disco.ocupado)?;
         let (nuevo, ganado) = if reparando {
-            self.paso(t, "Reparando una copia")?;
+            self.marcar_paso(t, "Reparando una copia")?;
             if !reparar(carpeta, &arriba, TOPE, seguir)? {
                 return self.sale_mal(
                     t,
@@ -567,7 +569,7 @@ impl PortalSolo {
                     Err((_, nota)) => return terminar(resultado, nota),
                 }
             }
-            self.paso(t, "Compactando y comparando")?;
+            self.marcar_paso(t, "Compactando y comparando")?;
             let nuevo = carpeta.join("nuevo.qcow2");
             let escrita = cabecera(&ficheros[0])?.ok().and_then(|c| c.base);
             if !compactar(
@@ -592,12 +594,12 @@ impl PortalSolo {
         };
         hito("compactado", seguir)?;
         seguir()?;
-        self.paso(t, "Guardando el disco nuevo")?;
-        self.cambiar(t, f, &motor, (&disco, &nuevo), (reparando, ganado), seguir)
+        self.marcar_paso(t, "Guardando el disco nuevo")?;
+        self.poner_disco(t, f, &motor, (&disco, &nuevo), (reparando, ganado), seguir)
     }
 
     /// Pone el disco nuevo en el sitio del viejo, si nada ha cambiado.
-    fn cambiar(
+    fn poner_disco(
         &self,
         t: &Tarea,
         f: &Ficha,
@@ -608,7 +610,7 @@ impl PortalSolo {
     ) -> Result<(), Error> {
         let siguiente = f.generacion.checked_add(1).ok_or("Generación no válida.")?;
         let nombre = format!("{}-{}-g{siguiente}.qcow2", motor.prefijo(), t.id);
-        let fallo = |_| Error::from("No se ha podido guardar el disco nuevo.");
+        const SIN_GUARDAR: &str = "No se ha podido guardar el disco nuevo.";
         let mut obra = copias::Obra::nueva(self);
         obra.escribir(
             &mut File::open(nuevo)?,
@@ -616,7 +618,7 @@ impl PortalSolo {
             disco.capacidad,
             disco.base.as_deref(),
         )
-        .map_err(fallo)?;
+        .map_err(|_| Error::from(SIN_GUARDAR))?;
         hito("subido", seguir)?;
         seguir()?;
         if motor.contenido(&f.volumen)?.ok_or("Falta el disco.")?.sello != disco.sello {
@@ -691,8 +693,8 @@ impl PortalSolo {
             )
         })
         .map_err(|e| match e {
-            recursos::Fallo::Interno(e) => e,
-            _ => fallo(()),
+            copias::Fallo::Interno(e) => e,
+            _ => Error::from(SIN_GUARDAR),
         })?;
         hito("cambiado", &mut || Ok(()))
     }

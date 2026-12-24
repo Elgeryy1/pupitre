@@ -253,5 +253,10 @@
   {"metodo": "PUT", "ruta": "/api/windows/controladores", "rol": "admin", "que": "Sube el instalador de controladores (virtio-win-guest-tools.exe), si el servidor no tiene internet", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/windows/{id}", "rol": "alumno", "que": "En qué punto está la preparación de un Windows, para quien puede cambiarlo", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/windows/{id}/cd", "rol": "alumno", "que": "Conecta el CD de preparación a un Windows parado", "permiso": "todo"},
-  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"}
+  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"},
+  {"metodo": "GET", "ruta": "/api/cuidado/discos", "rol": "admin", "que": "Estado de los discos de los escritorios y ajustes del repaso nocturno", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/cuidado/discos", "rol": "admin", "que": "Repaso nocturno de los discos: comprobar, compactar, hora y horas", "permiso": "todo", "campos": {"comprobar": "", "compactar": "", "hora": "", "horas": ""}, "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/cuidado/discos/{id}/comprobar", "rol": "admin", "que": "Comprueba el disco de un escritorio apagado: cual (1 o 2)", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/cuidado/discos/{id}/compactar", "rol": "admin", "que": "Compacta el disco de un escritorio apagado y recupera el sitio perdido", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/cuidado/discos/{id}/reparar", "rol": "admin", "que": "Repara un disco dañado: confirmar. El de antes queda como punto de recuperación", "permiso": "todo", "campos": {"confirmar": ""}, "solo_rust": true}
 ]
