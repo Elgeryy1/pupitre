@@ -249,7 +249,10 @@ async def principal():
                 for que in ("montar", "comprobar", "pista", "solucion"):
                     await p("alumno", "POST", f"maletas/{i}/{que}", {}, 403)
                     await p("profe2", "POST", f"maletas/{i}/{que}", {"visible": True, "texto": "x"}, 404)
+                for que in ("pista", "solucion"):       # solo en persona, con la sesión del portal
                     await p("todo", "POST", f"maletas/{i}/{que}", {}, 403)
+                for que in ("montar", "comprobar"):
+                    await p("lectura", "POST", f"maletas/{i}/{que}", {}, 403)
                 await p("profe2", "GET", f"maletas/{i}", estado=404)
                 assert await p("profe2", "GET", "maletas", estado=200) == []
                 await p("alumno", "POST", f"maletas/{i}/responder", {"pregunta": "ip", "respuesta": "x"}, 409)

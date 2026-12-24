@@ -258,5 +258,7 @@
   {"metodo": "POST", "ruta": "/api/maletas", "rol": "docente", "que": "Reparte una maleta forense: un incidente inventado, con datos distintos por persona", "permiso": "todo", "campos": {"caso": "cuenta, portada o borrado", "plantilla": "de Debian o Ubuntu", "para": "a quién, como al crear un despliegue", "despliegue": "o uno que ya hay"}, "solo_rust": true},
   {"metodo": "GET", "ruta": "/api/maletas/casos", "rol": "docente", "que": "Los casos que vienen con Pupitre", "permiso": "lectura", "solo_rust": true},
   {"metodo": "GET", "ruta": "/api/maletas/mias", "rol": "alumno", "que": "Las maletas que tienes que investigar y cómo vas", "permiso": "lectura", "solo_rust": true},
-  {"metodo": "GET", "ruta": "/api/maletas/{maleta}", "rol": "docente", "que": "Cómo va cada persona en una maleta, con sus soluciones", "permiso": "lectura", "solo_rust": true}
+  {"metodo": "GET", "ruta": "/api/maletas/{maleta}", "rol": "docente", "que": "Cómo va cada persona en una maleta, con sus soluciones", "permiso": "lectura", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/maletas/{maleta}/montar", "rol": "docente", "que": "Vuelve a montar el caso: a una persona o a toda la clase. Quita sus sellos", "permiso": "todo", "campos": {"persona": "número, o nada para todos"}, "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/maletas/{maleta}/comprobar", "rol": "docente", "que": "Comprueba en los escritorios que las pruebas selladas no han cambiado", "permiso": "todo", "campos": {"persona": "número, o nada para todos"}, "solo_rust": true}
 ]
