@@ -131,7 +131,7 @@ with sync_playwright() as pw:
     foto(d, "13-parados"); d.get_by_role("button", name="Iniciarlos y corregir").click(); de = lambda u: next(x for x in pide(d, f"repartos/{rid}")[1]["personas"] if x["usuario"] == u)
     espera(lambda: de("jose")["estado"] == "hecha" and filas("SELECT estado FROM escritorios WHERE id=?", esc["jose"]["id"])[0]["estado"] == "apagado", 150); j = de("jose")
     ok("se inicia, se corrige y se vuelve a parar", j["estado"] == "hecha" and filas("SELECT estado FROM escritorios WHERE id=?", esc["jose"]["id"])[0]["estado"] == "apagado", (j["estado"], j["aviso"], j["propuesta"]))
-    ok("un systemctl falso engaña a la comprobación, y al cambiar el resultado hay que aprobar otra vez", list(j["pasa"].values())[1] is True and j["aprobada"] is None, j["pasa"])
+    ok("un systemctl falso engaña a la comprobación, y al cambiar el resultado hay que aprobar otra vez", j["pasa"][pide(d, f"repartos/{rid}")[1]["criterios"][1]["id"]] is True and j["aprobada"] is None, j["pasa"])
 
     # Exportar, importar y revisar
     with d.expect_download() as x: d.evaluate("i => { const a = document.createElement('a'); a.href = `/api/practicas/${i}/exportar`; a.download = ''; document.body.append(a); a.click(); a.remove(); }", pid)
