@@ -111,6 +111,7 @@ def preparar(a):
     a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado,dueno,equipo) VALUES('deb','Debian','base-deb.qcow2','lista',1,1,'{\"so\":\"linux\"}')")
     ids = {r: a.uno("SELECT id FROM personas WHERE usuario=?", r)["id"] for r in ("docente", "alumno")}
     a.crear_persona("otro", "Otro", "A", "alumno", cifrada="externa$$")
+    a.hacer("INSERT INTO docencia VALUES(?,'A')", ids["docente"])
     a.hacer("INSERT INTO categorias(id,nombre) VALUES('otra','Otra')")
     a.crear_persona("vecino", "Vecino", "", "docente", categoria="otra", cifrada="externa$$")
     creado = time.time() - 600
