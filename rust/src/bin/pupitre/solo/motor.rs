@@ -77,6 +77,9 @@ pub trait Motor {
         false
     }
     /// Qué hacer con un escritorio que se ha dejado a medias en esta transacción.
+    fn retenido(&self, clave: &str) -> bool {
+        self.ocupado(clave)
+    }
     fn encargar(&mut self, _id: &str, _e: Encargo) {}
     fn encargado(&self, _id: &str) -> Option<Encargo> {
         None

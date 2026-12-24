@@ -8,7 +8,8 @@ async fn banco(n: usize) -> Result<Banco, Error> {
         "UPDATE personas SET rol='admin' WHERE id=77;
         INSERT INTO personas(id,usuario,nombre,grupo,rol,clave,cambiar,creado) SELECT 88,'alu','Alu','Z','alumno',clave,0,0 FROM personas LIMIT 1;
         INSERT INTO personas(id,usuario,nombre,grupo,rol,clave,cambiar,creado) SELECT 99,'ajeno','Ajeno','B','docente',clave,0,0 FROM personas LIMIT 1;
-        INSERT INTO sesiones(huella,persona,caduca) VALUES('{}',88,9e9),('{}',99,9e9);",
+        INSERT INTO sesiones(huella,persona,caduca) VALUES('{}',88,9e9),('{}',99,9e9);
+        INSERT OR REPLACE INTO cuotas(ambito,clave,datos) VALUES('rol','alumno','{{\"escritorios\":99,\"marcha\":99}}');",
         huella("alu"),
         huella("ajeno"),
     );

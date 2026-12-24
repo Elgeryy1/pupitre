@@ -222,6 +222,15 @@ impl Cola {
             .iter()
             .any(|o| o.obra.de() == clave && matches!(o.obra, Obra::Forzar(_) | Obra::Apagar(_)))
     }
+    /// Cuántas veces ocupan esa máquina las órdenes de la cola.
+    pub(super) fn ocupa(&self, clave: &str) -> usize {
+        let d = self.dentro();
+        let esperan = d.espera.iter();
+        esperan
+            .filter(|o| o.obra.de() == clave && o.obra.ocupa())
+            .count()
+            + usize::from(d.curso.contains_key(clave))
+    }
     /// Quita una orden que aún espera.
     pub(super) fn retirar(&self, trabajo: i64) -> Option<Obra> {
         let mut d = self.dentro();

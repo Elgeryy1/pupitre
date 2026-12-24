@@ -296,6 +296,11 @@ impl Motor for Real {
     fn ocupado(&self, clave: &str) -> bool {
         self.lista().contains_key(clave)
     }
+    /// La tiene cogida algo que no es una orden de la cola. Parar no espera a que la cola avance.
+    fn retenido(&self, clave: &str) -> bool {
+        let veces = self.lista().get(clave).copied().unwrap_or_default();
+        veces > self.cola.ocupa(clave)
+    }
     fn encargar(&mut self, id: &str, e: Encargo) {
         self.encargos.insert(id.into(), e);
     }
@@ -502,6 +507,7 @@ type Res<T> = Result<T, Error>;
 reparte! {
     fn tarda(&;) -> bool;
     fn ocupado(&; clave: &str) -> bool;
+    fn retenido(&; clave: &str) -> bool;
     fn encargar(&mut; id: &str, e: Encargo);
     fn encargado(&; id: &str) -> Option<Encargo>;
     fn colas(&;) -> Option<Arc<Cola>>;
