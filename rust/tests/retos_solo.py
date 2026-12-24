@@ -123,10 +123,10 @@ async def principal(cliente):
             await pide("docente", "POST", "retos/ejemplos", estado=409)
             await pide("docente", "POST", "retos", {"titulo": "x"}, estado=409)
             for rol in ("alumno", "docente", "gestor"):
-                await pide(rol, "POST", "retos/activar", dict(activo=True, permiso=True), estado=403)
-            await pide(None, "POST", "retos/activar", dict(activo=True, permiso=True), estado=403, llave="pup_prueba_retos_admin")
-            await pide("admin", "POST", "retos/activar", dict(activo=True), estado=400)
-            await pide("admin", "POST", "retos/activar", dict(activo=True, permiso=True), estado=200)
+                await pide(rol, "POST", "retos/ajustes/activar", dict(activo=True, permiso=True), estado=403)
+            await pide(None, "POST", "retos/ajustes/activar", dict(activo=True, permiso=True), estado=403, llave="pup_prueba_retos_admin")
+            await pide("admin", "POST", "retos/ajustes/activar", dict(activo=True), estado=400)
+            await pide("admin", "POST", "retos/ajustes/activar", dict(activo=True, permiso=True), estado=200)
 
             # Los crea el profesorado
             await pide("alumno", "GET", "retos", estado=403)
@@ -162,7 +162,7 @@ async def principal(cliente):
             await cambia(("UPDATE escritorios SET estado='apagado' WHERE id='rsuelto'",))
             partida = (await abrir(201, marcador=True))["id"]
             await abrir(409)
-            await pide("admin", "POST", "retos/activar", dict(activo=False), estado=409)
+            await pide("admin", "POST", "retos/ajustes/activar", dict(activo=False), estado=409)
             await pide("docente", "DELETE", "retos/" + reto, estado=409)
 
             # Abierto, la red no se cambia por ningún camino de la API
@@ -306,7 +306,7 @@ async def principal(cliente):
             await pide("docente", "DELETE", ruta, estado=200)
             assert (await cambia(("SELECT (SELECT COUNT(*) FROM reto_jugadores)+(SELECT COUNT(*) FROM reto_maquinas)+(SELECT COUNT(*) FROM reto_redes)+(SELECT COUNT(*) FROM reto_ajenos)",))) == [(0,)]
             await pide("docente", "DELETE", "retos/" + reto, estado=200)
-            await pide("admin", "POST", "retos/activar", dict(activo=False), estado=200)
+            await pide("admin", "POST", "retos/ajustes/activar", dict(activo=False), estado=200)
         finally:
             await para()
 

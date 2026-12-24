@@ -39,7 +39,9 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     let alumno = |f| de(Rol::Alumno, f);
     match &camino[1..] {
         ["ajustes"] if lee => alumno(|c| resolver(ajustes(c))),
-        ["activar"] if pone => de(Rol::Admin, |c| resolver(activar(c))).map(Ruta::en_persona),
+        ["ajustes", "activar"] if pone => {
+            de(Rol::Admin, |c| resolver(activar(c))).map(Ruta::en_persona)
+        }
         ["mios"] if lee => alumno(|c| resolver(mios(c))),
         ["ejemplos"] if pone => docente(|c| resolver(activos(c).and_then(|()| ejemplos::crear(c)))),
         ["partidas"] if lee => docente(|c| resolver(partidas(c))),
@@ -58,7 +60,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         [] if pone => docente(|c| resolver(guardar(c, None))),
         [id] if !matches!(
             *id,
-            "ajustes" | "activar" | "mios" | "ejemplos" | "partidas"
+            "ajustes" | "mios" | "ejemplos" | "partidas"
         ) =>
         {
             if lee {

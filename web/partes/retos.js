@@ -74,8 +74,8 @@ function verAlumnado() {
 
 // ---- Docencia
 function activar(si) {
-  if (!si) return confirmar("Desactivar los retos", "No se podrán crear ni abrir hasta que se activen de nuevo.", "Desactivar", () => hacer(() => api("retos/activar", "POST", { activo: false }), "Desactivados."));
-  pedir("Activar los retos", ajustes.permiso, [["permiso", "Tengo permiso del centro", { type: "checkbox" }]], "Activar", async (v) => { await api("retos/activar", "POST", { activo: true, permiso: v.permiso }); await cargar(); });
+  if (!si) return confirmar("Desactivar los retos", "No se podrán crear ni abrir hasta que se activen de nuevo.", "Desactivar", () => hacer(() => api("retos/ajustes/activar", "POST", { activo: false }), "Desactivados."));
+  pedir("Activar los retos", ajustes.permiso, [["permiso", "Tengo permiso del centro", { type: "checkbox" }]], "Activar", async (v) => { await api("retos/ajustes/activar", "POST", { activo: true, permiso: v.permiso }); await cargar(); });
 }
 
 async function editar(id) {
