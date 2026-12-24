@@ -13,5 +13,6 @@ import "./entregas.js";
 import "./examen.js";
 import "./entradas.js";
 import "./windows.js";
+import "./ordenes.js";
 import "./manual.js";
 import "./cuidado.js";

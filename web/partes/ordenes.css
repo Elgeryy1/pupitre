@@ -1,0 +1,14 @@
+/* Buscar y mandar órdenes */
+.cinta .ordenes-boton{margin-left:auto;gap:.5rem;padding:0 .7rem}.cinta .ordenes-boton+.interroga{margin-left:0}
+.ordenes-boton kbd{font:600 .75rem/1.4 ui-monospace,monospace;border:1px solid var(--linea);border-radius:5px;padding:.05rem .4rem;color:var(--tenue)}
+dialog.ordenes{width:min(620px,calc(100vw - 1.5rem));max-height:min(560px,calc(100dvh - 2rem));margin-top:max(1rem,10dvh);padding:0;overflow:hidden}
+dialog.ordenes[open]{display:flex;flex-direction:column}
+.ordenes-cabeza{flex-wrap:nowrap;padding:.8rem .8rem .4rem;gap:.4rem}.ordenes-cabeza .busca{max-width:none;flex:1}
+#ordenes-lista{overflow:auto;padding:0 .5rem;min-height:0}
+#ordenes-lista .seccion{font-size:.8rem;font-weight:700;color:var(--tenue);padding:.6rem .6rem .2rem}
+#ordenes-lista [role=option]{display:flex;flex-wrap:wrap;gap:0 .8rem;justify-content:space-between;align-items:baseline;padding:.55rem .6rem;border-radius:8px;cursor:pointer;min-height:44px;align-content:center;overflow-wrap:anywhere}
+#ordenes-lista [role=option] small{color:var(--tenue)}
+#ordenes-lista [aria-selected=true]{background:var(--suave);box-shadow:inset 3px 0 0 var(--marca)}
+#ordenes-lista [aria-disabled=true]{cursor:default;opacity:.65}
+.ordenes-cuenta{margin:0;padding:.5rem 1.1rem .7rem;font-size:.85rem}
+@media (max-width:700px){.ordenes-boton kbd{display:none}dialog.ordenes{margin-top:.75rem}}

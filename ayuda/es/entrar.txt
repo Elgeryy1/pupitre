@@ -17,3 +17,4 @@ Si falla
 - Me han dado una clave para apuntarme: pulsa [Tengo una clave de registro] y elige tu usuario y tu contraseña.
 - No tengo ningún escritorio: tu docente todavía no te lo ha dado. Díselo.
 - Dice que no queda memoria: hay muchos encendidos a la vez. Espera un poco o avisa a tu docente.
+- No encuentro una sección o un escritorio: pulsa Ctrl+K, o la lupa de arriba, y escribe «iniciar», «parar», «abrir» o su nombre.

@@ -171,7 +171,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Enseñar u ocultar por persona y por escritorio, a media clase
 - ⬜ Mover y estirar reservas con el ratón
 - ⬜ «Iniciar ahora» reservando el hueco
-- ⬜ Buscar y mandar órdenes con el teclado
+- ⬜ Buscar y mandar órdenes con el teclado (hecho en la rama `g/ordenes-teclado`, sin unir)
 - ⬜ Avisos del navegador: «Marta pide ayuda»
 - ⬜ Vista de móvil para pasear por el aula
 - ⬜ Recordar los filtros de cada persona
