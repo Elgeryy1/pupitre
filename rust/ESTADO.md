@@ -690,3 +690,11 @@ Sobre `g/union-t-rust` (`1d67f6d`), en WSL.
 - Plugin de Moodle: `delivery.php` enseña el estado «borrada» como fallido.
 - Prácticas en Windows: la orden de corrección va en `-EncodedCommand` y puede quedar en el registro (igual en Python).
 - Prácticas: «revisada» no comprueba la versión `cambiado` (igual en Python).
+
+## Integración del repaso y el Taller (`t/rust-integracion`)
+
+`g/union-t-rust` `1d67f6d` + `t/repaso-union` `b99407a` + `t/rust-taller` `6e531ac`, sin conflictos. Probado en WSL (motor simulado): fmt y Clippy limpios; batería entera con 137 pruebas de paridad bien y 2 mal (`equipos_y_medios`, `versiones_y_espacio`), el resto de binarios en verde.
+
+Las dos vienen de la base: `1d67f6d` sola, con la misma batería, da 133 bien y 5 mal (esas dos y `ordenes_de_instalacion`, `servidor_nuevo`, `sesiones_y_cuotas`, que en la unión pasan). Son intermitentes: en cinco pasadas seguidas `equipos_solo.py` falla 2 en la base y 2 en la unión, y `plantillas_solo.py` 3 en la base y 0 en la unión. No hay fallos nuevos. Sin arreglar.
+
+Sobre la unión no se ha repetido ninguna prueba con KVM, Moodle, Windows ni navegador.
