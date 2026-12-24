@@ -200,6 +200,11 @@ fn discos_y_puntos() -> std::io::Result<()> {
 }
 
 #[test]
+fn segundo_disco_en_los_puntos() -> std::io::Result<()> {
+    probar("tests/discos_segundo_solo.py")
+}
+
+#[test]
 fn crear_escritorios() -> std::io::Result<()> {
     probar("tests/crear.py")
 }
