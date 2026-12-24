@@ -371,12 +371,20 @@ async def hostiles(b, dato):
     await rechazo(cambiar(dato, practicas_json=json.dumps([{"titulo": "a", "criterios": [{"comprobacion": {"tipo": "no"}}]}]).encode()), "prácticas")
     await rechazo(cambiar(dato, portada_jpg=b"<svg onload=alert(1)>"), "imagen")
     await rechazo(cambiar(dato, variables_fd=bytes(5000)), "UEFI")
+    # Una suma de control «en binario» no tira la comprobación.
+    roto = bytearray(dato)
+    roto[148] = 0x80
+    await rechazo(bytes(roto), "cortado")
     # Un disco que apunta a un archivo del servidor, o que ni es qcow2.
     secreto = APARTE / "secreto.raw"
     secreto.write_bytes(os.urandom(1 << 20))
     fuera = APARTE / "fuera.qcow2"
     img("create", "-f", "qcow2", "-b", secreto, "-F", "raw", fuera, "16M")
     await rechazo(cambiar(dato, disco_qcow2=fuera.read_bytes()))
+    # Tampoco unas variables UEFI que son un qcow2 que apunta fuera, disfrazado de firmware.
+    disfraz = bytearray(fuera.read_bytes())
+    disfraz[40:44] = b"_FVH"
+    await rechazo(cambiar(dato, variables_fd=bytes(disfraz)), "UEFI")
     img("create", "-f", "qcow2", "-o", f"data_file={APARTE / 'datos.raw'}", APARTE / "conaparte.qcow2", "16M")
     await rechazo(cambiar(dato, disco_qcow2=(APARTE / "conaparte.qcow2").read_bytes()))
     await rechazo(cambiar(dato, disco_qcow2=secreto.read_bytes()))

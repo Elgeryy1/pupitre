@@ -360,12 +360,16 @@ fn variables(carpeta: &Path, indice: &Indice) -> Result<(), String> {
     File::open(&ruta)
         .and_then(|mut f| f.read_exact(&mut c))
         .map_err(|_| mal())?;
-    let qcow2 = c.starts_with(b"QFI\xfb")
-        && matches!(
+    // Lo que empieza como un qcow2 se juzga como tal: en el sitio de «_FVH» podría llevar cualquier cosa.
+    let vale = if c.starts_with(b"QFI\xfb") {
+        matches!(
             disco::reconocer(&File::open(&ruta).map_err(|_| mal())?),
             Ok(Que::Disco(Formato::Qcow2, _))
-        );
-    if !qcow2 && &c[40..44] != b"_FVH" {
+        )
+    } else {
+        &c[40..44] == b"_FVH"
+    };
+    if !vale {
         return Err(mal());
     }
     Ok(())
