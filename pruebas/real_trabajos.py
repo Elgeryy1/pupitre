@@ -1,12 +1,12 @@
 """Veinte máquinas pequeñas a la vez: la cola de inicios y «vas el 7.º», que forzar no espere, cancelar, y una restauración de clase aparte.
 Tarda unos minutos.
-Uso: RAM=16384 PAPELERA=no bash pruebas/instancia.sh nueva trabajos 8153; <entorno del portal>/bin/python pruebas/real_trabajos.py
+Uso: RAM=24576 PAPELERA=no bash pruebas/instancia.sh nueva trabajos 8153; <entorno del portal>/bin/python pruebas/real_trabajos.py
 VDI_ARRANQUES (por defecto 4) dice cuántos inicios se piden a la vez."""
 import asyncio, os, pathlib, sys, time
 import aiohttp
 
 N = os.environ.get("INSTANCIA", "trabajos"); URL = os.environ.get("URL", "http://127.0.0.1:8153"); DATOS = pathlib.Path.home() / "vdi/instancias" / N
-CUANTOS = int(os.environ.get("CUANTOS", "20")); RAM = int(os.environ.get("RAM_MAQUINA", "512")); fallos = 0
+CUANTOS = int(os.environ.get("CUANTOS", "20")); RAM = int(os.environ.get("RAM_MAQUINA", "1024")); fallos = 0
 CLAVE = "una clave larga"
 
 
