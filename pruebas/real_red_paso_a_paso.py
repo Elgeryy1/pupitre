@@ -112,14 +112,25 @@ for espera in (5, 30, 90):
     paso("salir"); time.sleep(5)
     print("   esperando", espera, "s:", vm(a, "cat /tmp/ping.txt; ip neigh"), flush=True)
 
-# DHCP y el comienzo de una conexión TCP
-paso("empezar", modo="paso", tipos=["dhcp", "tcp"])
+# DHCP: al volver a conectar la tarjeta se pide otra vez la dirección
+paso("empezar", modo="paso", tipos=["dhcp"])
 estado(lambda x: x["detener"])
-fondo(a, r"networkctl renew $(ip -o -4 addr | awk \"/192.168.10/{print \$2}\") || dhclient -v")
+fondo(a, 'n=$(ip -o -4 addr | grep 192.168.10. | tr -s " " | cut -d" " -f2); ip link set $n down; sleep 1; ip link set $n up')
+vistos = seguir(20)
+ok("se ve DHCP", any(v[2] == "dhcp" for v in vistos), vistos)
+paso("salir")
+for _ in range(40):
+    if "192.168.10." in (vm(a, "ip -o -4 addr") or ""): break
+    time.sleep(2)
+ok("y vuelve a tener dirección", "192.168.10." in (vm(a, "ip -o -4 addr") or ""), vm(a, "ip -o -4 addr"))
+
+# El comienzo de una conexión TCP
+paso("empezar", modo="paso", tipos=["tcp"])
+estado(lambda x: x["detener"])
 m.orden(b["uuid"], "/bin/bash", ["-c", "cd /tmp; setsid python3 -m http.server 80 >/dev/null 2>&1 &"]); time.sleep(2)
 fondo(a, rf"""timeout 60 python3 -c "import urllib.request as u; print(u.urlopen(\"http://{ib}/\", timeout=50).status)" > /tmp/web.txt""")
 vistos = seguir(20)
-ok("se ven DHCP y el saludo TCP", any(v[2] == "dhcp" for v in vistos) and any("paso 1" in v[3] for v in vistos) and any("paso 2" in v[3] for v in vistos), vistos)
+ok("se ve el saludo TCP", any("paso 1" in v[3] for v in vistos) and any("paso 2" in v[3] for v in vistos), vistos)
 
 # Abandono y reinicio
 paso("salir")
