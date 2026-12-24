@@ -60,7 +60,8 @@ pub(super) fn repartir(
 ) -> Result<i64, Error> {
     let memoria = recurso == "memoria";
     let sql = if memoria {
-        "SELECT id,dueno,ram FROM escritorios WHERE id<>?1 AND estado IN('arrancando','listo','apagando','guardando')"
+        // La memoria que se reserva es la del principal.
+        "SELECT id,dueno,ram FROM escritorios WHERE id<>?1 AND estado IN('arrancando','listo','apagando','guardando') AND id NOT IN (SELECT escritorio FROM nodo_escritorios)"
     } else {
         "SELECT e.id,e.dueno,1 FROM escritorios e JOIN usa u ON u.escritorio=e.id WHERE e.id<>?1 AND u.recurso=?2 AND e.estado IN('arrancando','listo','apagando')"
     };
@@ -118,8 +119,8 @@ pub(super) fn permitir(
     let bd = c.bd;
     let t = c.ahora;
     let grupos = grupos_de(bd, dueno)?;
-    let mut consulta=bd.prepare("SELECT r.id,r.nombre,r.activo,r.obligatoria,r.unidades FROM recursos r JOIN usa u ON u.recurso=r.id WHERE u.escritorio=?
-        UNION ALL SELECT id,nombre,activo,obligatoria,unidades FROM recursos WHERE id='memoria' AND activo=1")?;
+    let mut consulta=bd.prepare("SELECT r.id,r.nombre,r.activo,r.obligatoria,r.unidades FROM recursos r JOIN usa u ON u.recurso=r.id WHERE u.escritorio=?1
+        UNION ALL SELECT id,nombre,activo,obligatoria,unidades FROM recursos WHERE id='memoria' AND activo=1 AND ?1 NOT IN (SELECT escritorio FROM nodo_escritorios)")?;
     let mut recursos = consulta.query([id])?;
     while let Some(r) = recursos.next()? {
         let recurso: String = r.get(0)?;
