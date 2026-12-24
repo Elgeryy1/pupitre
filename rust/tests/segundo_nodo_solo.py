@@ -123,6 +123,7 @@ async def alta(p, n):
 
 async def probar():
     os.environ["VDI_RAM_MAX"] = "4096"
+    os.environ["VDI_PRUEBA_COMPARTIDA"] = "1"      # la prueba mira la base mientras el portal está en marcha
     async with portales(preparar) as (_, _, datos, sesiones):
         raiz = datos.parent
         uno, dos = Nodo(raiz, "uno", 40000), Nodo(raiz, "dos", 30000)
