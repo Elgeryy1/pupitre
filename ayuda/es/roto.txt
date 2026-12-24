@@ -15,4 +15,5 @@ Si falla
 - Me da miedo perder mis archivos: antes de [Restaurar], cópialos fuera o pregunta a tu docente. El aviso te dice si se guardan o se borran para siempre.
 - No me sale [Restaurar]: tu docente lo ha quitado. Pídele que lo haga.
 - He eliminado un escritorio entero: mira en {papelera} y pulsa [Recuperar]. Si no está ahí, avisa a tu docente.
+- He eliminado un despliegue: quien lo llevaba lo ve entero en {papelera}. Al pulsar [Recuperar] se dice antes qué vuelve y qué no.
 - Solo he borrado un archivo: mira en la papelera de dentro del escritorio.
