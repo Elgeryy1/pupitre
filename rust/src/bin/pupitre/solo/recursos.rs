@@ -507,7 +507,11 @@ fn destino(c: &Contexto<'_>, r: &Recurso) -> Res<(bool, String, i64)> {
                 r.nombre
             ));
         }
-        return Ok((false, objeto.into(), if memoria { ram } else { 1 }));
+        return Ok((
+            false,
+            objeto.into(),
+            if memoria { minimas::coste(ram) } else { 1 },
+        ));
     }
     if d["ambito"] == "grupo"
         && c.persona.lleva_grupo(bd, objeto)?

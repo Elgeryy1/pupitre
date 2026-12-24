@@ -1,0 +1,72 @@
+#cloud-config
+# La plantilla mínima: consola de texto, agente y lo de redes y servicios. Sin escritorio gráfico.
+hostname: escritorio
+locale: es_ES.UTF-8
+timezone: Europe/Madrid
+keyboard: {layout: es}
+ssh_pwauth: false
+disable_root: true
+users:
+  - name: alumno
+    gecos: Alumno
+    shell: /bin/bash
+    lock_passwd: true
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+package_update: true
+package_upgrade: true
+apt:
+  conf: |
+    APT::Install-Recommends "false";
+    Dpkg::Options {"--force-confdef";"--force-confold";};
+packages:
+  - qemu-guest-agent
+  - console-setup
+  - console-data
+  - locales
+  - openssh-server
+  - nginx-light
+  - iproute2
+  - iputils-ping
+  - traceroute
+  - dnsutils
+  - tcpdump
+  - nmap
+  - netcat-openbsd
+  - curl
+  - ca-certificates
+  - nano
+  - less
+  - man-db
+  - bash-completion
+write_files:
+  - path: /etc/systemd/system/getty@tty1.service.d/vdi.conf
+    content: |
+      # La consola entra sola, como el escritorio en las otras plantillas.
+      [Service]
+      ExecStart=
+      ExecStart=-/sbin/agetty --autologin alumno --noclear %I linux
+  - path: /etc/systemd/system/ssh.service.d/vdi.conf
+    content: |
+      # Las claves se quitan al guardar una plantilla: se crean al iniciar SSH.
+      [Service]
+      ExecStartPre=
+      ExecStartPre=/usr/bin/ssh-keygen -A
+      ExecStartPre=/usr/sbin/sshd -t
+  - path: /usr/local/bin/vdi-listo
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # Listo cuando la consola del alumno ya está abierta.
+      pgrep -u alumno >/dev/null && echo listo
+runcmd:
+  - [sh, -c, "sed -i 's/^# *es_ES.UTF-8/es_ES.UTF-8/' /etc/locale.gen; locale-gen; update-locale LANG=es_ES.UTF-8"]
+  - [systemctl, enable, qemu-guest-agent]
+  - [sh, -c, "sed -i 's/^XKBLAYOUT=.*/XKBLAYOUT=\"es\"/' /etc/default/keyboard; setupcon --save-only || true"]
+  - [sh, -c, "sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=1/;s/^GRUB_CMDLINE_LINUX=.*/GRUB_CMDLINE_LINUX=\"\"/' /etc/default/grub; rm -f /etc/default/grub.d/*cloud*; update-grub"]
+  # Servicios instalados pero parados: los inicia quien haga la práctica.
+  - [sh, -c, "systemctl disable --now apt-daily.timer apt-daily-upgrade.timer man-db.timer nginx.service ssh.service ssh.socket 2>/dev/null; true"]
+  - [sh, -c, "printf '[Match]\\nName=e*\\n[Network]\\nDHCP=ipv4\\nLinkLocalAddressing=no\\n[DHCPv4]\\nClientIdentifier=mac\\n' > /etc/systemd/network/10-vdi.network; rm -f /etc/netplan/50-cloud-init.yaml; systemctl enable systemd-networkd systemd-resolved"]
+  - [sh, -c, "touch /etc/cloud/cloud-init.disabled; systemctl disable systemd-networkd-wait-online.service"]
+  - [sh, -c, "fallos=; for p in qemu-ga sshd nginx tcpdump nmap; do command -v $p >/dev/null || fallos=\"$fallos $p\"; done; echo \"VDI-PLANTILLA fallos:[$fallos]\" > /dev/ttyS0"]
+  - [sh, -c, "apt-get clean; rm -rf /var/lib/apt/lists/* /var/lib/cloud/instances/* /etc/ssh/ssh_host_*; : > /etc/machine-id; rm -f /var/lib/dbus/machine-id; journalctl --rotate; journalctl --vacuum-time=1s; fstrim -av || true; sync; echo VDI-PLANTILLA-FIN > /dev/ttyS0"]
+power_state: {mode: poweroff, timeout: 60, condition: true}

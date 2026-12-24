@@ -106,7 +106,9 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Err
         rol: serde_json::from_value(json!(p.2))?,
     };
     let max = memoria()?;
-    let (usada,pendiente):(i64,i64)=bd.query_row("SELECT coalesce(sum(ram),0),coalesce(sum(ram) FILTER(WHERE estado='arrancando'),0) FROM escritorios WHERE estado IN ('arrancando','listo','apagando','guardando')",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    let ram = minimas::coste(ram);
+    let suma = minimas::COSTE;
+    let (usada,pendiente):(i64,i64)=bd.query_row(&format!("SELECT coalesce(sum{suma},0),coalesce(sum{suma} FILTER(WHERE estado='arrancando'),0) FROM escritorios WHERE estado IN ('arrancando','listo','apagando','guardando')"),[],|r|Ok((r.get(0)?,r.get(1)?)))?;
     if usada + ram > max {
         return Ok(Some(String::from(
             "No queda memoria para otro escritorio. Para alguno e inténtalo de nuevo.",

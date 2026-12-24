@@ -111,7 +111,8 @@ pub(in crate::solo) fn abrir_copia(
     )?;
     let eq: Equipo = serde_json::from_str(&equipo)?;
     if !matches!(red, "internet" | "aislada")
-        || !matches!(eq.ram, 1024 | 1536 | 2048 | 3072 | 4096 | 6144 | 8192)
+        // La memoria es la que tenía la máquina entregada: puede ser la de una mínima.
+        || !(minimas::NORMALES.contains(&eq.ram) || minimas::MINIMAS.contains(&eq.ram))
         || !(1..=4).contains(&eq.cpu)
     {
         return Ok(Err(mal("Revisa la memoria, los procesadores y la red.")));
@@ -130,7 +131,7 @@ pub(in crate::solo) fn abrir_copia(
     if let Some((n,r))=bd.query_row("SELECT id,red FROM escritorios WHERE entrega=? AND dueno=? AND estado NOT IN('papelera','desechando','borrando')",params![id,p.id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?{
         return Ok(if r==red{Ok(n)}else{Err(conflicto("Ya tienes abierta una copia con otra red. Ciérrala antes."))});
     }
-    if let Some(mensaje) = memoria(bd, eq.ram)? {
+    if let Some(mensaje) = memoria(bd, minimas::coste(eq.ram))? {
         return Ok(Err(conflicto(mensaje)));
     }
     let (nombre, grupo): (String, String) = bd.query_row(
@@ -181,8 +182,11 @@ fn memoria(bd: &Connection, ram: i64) -> Result<Option<&'static str>, Error> {
         .unwrap_or_else(|_| "16384".into())
         .parse::<i64>()?;
     let (usada, pendiente): (i64, i64) = bd.query_row(
-        "SELECT coalesce(sum(ram),0),coalesce(sum(ram) FILTER(WHERE estado='arrancando'),0)
-         FROM escritorios WHERE estado IN ('arrancando','listo','apagando','guardando')",
+        &format!(
+            "SELECT coalesce(sum{c},0),coalesce(sum{c} FILTER(WHERE estado='arrancando'),0)
+             FROM escritorios WHERE estado IN ('arrancando','listo','apagando','guardando')",
+            c = minimas::COSTE
+        ),
         [],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;

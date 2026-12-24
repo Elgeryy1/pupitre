@@ -350,6 +350,9 @@ fn duplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         SELECT ?1,?2,detalle,volumen,'lista',?3,?4,equipo,nvram,windows FROM plantillas WHERE id=?5",
         params![nueva, nombre, c.ahora, p.id, id],
     )?;
+    if minimas::es(bd, id)? {
+        minimas::marcar(bd, &nueva)?;
+    }
     Ok(Cambio::json(
         StatusCode::CREATED,
         json!({"id":nueva}),
@@ -361,9 +364,11 @@ fn duplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
 fn escritorio(c: &mut Contexto<'_>, nombre: &str, abrir: bool) -> Result<Cambio, Error> {
     let (bd, d, id) = (c.bd, c.datos, c.camino[1]);
     let numero = |k: &str, serie: i64| d.get(k).map_or(Some(serie), Value::as_i64);
-    let (Some(ram @ (1024 | 1536 | 2048 | 3072 | 4096 | 6144 | 8192)), Some(cpu @ 1..=4)) =
-        (numero("ram", 2048), numero("cpu", 2))
-    else {
+    let serie = if minimas::es(bd, id)? { 512 } else { 2048 };
+    let (Some(ram), Some(cpu @ 1..=4)) = (numero("ram", serie), numero("cpu", 2)) else {
+        return Ok(mal("Revisa la memoria y los procesadores."));
+    };
+    if !minimas::vale(bd, id, ram)? {
         return Ok(mal("Revisa la memoria y los procesadores."));
     };
     if abrir {

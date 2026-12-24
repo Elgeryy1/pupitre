@@ -88,13 +88,12 @@ fn plan(bd: &Connection, p: &Persona, d: &Value) -> Result<Result<Plan, Cambio>,
         }
     }
     if !matches!(
-        (d["ram"].as_i64(), d["cpu"].as_i64(), d["red"].as_str()),
-        (
-            Some(1024 | 1536 | 2048 | 3072 | 4096 | 6144 | 8192),
-            Some(1..=4),
-            Some("internet" | "aislada")
-        )
-    ) {
+        (d["cpu"].as_i64(), d["red"].as_str()),
+        (Some(1..=4), Some("internet" | "aislada"))
+    ) || !d["ram"]
+        .as_i64()
+        .map_or(Ok(false), |r| minimas::vale(bd, plantilla, r))?
+    {
         return Ok(Err(mal("Revisa la memoria, los procesadores y la red.")));
     }
     Ok(Ok(Plan {

@@ -78,6 +78,7 @@ mod limites_vivos;
 mod lista_entradas;
 mod manual;
 mod miniaturas;
+pub(crate) mod minimas;
 mod moodle;
 pub mod motor;
 mod mudanzas;

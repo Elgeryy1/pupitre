@@ -153,9 +153,13 @@ fn elegido(v: &Value, valen: &[i64]) -> Option<i64> {
         .or_else(|| v.as_bool().map(i64::from))?;
     valen.contains(&n).then_some(n)
 }
-fn equipo(d: &Value) -> Res<(i64, i64, &str)> {
+fn equipo<'a>(bd: &Connection, plantilla: &str, d: &'a Value) -> Res<(i64, i64, &'a str)> {
+    let mut rams = minimas::NORMALES.to_vec();
+    if minimas::es(bd, plantilla)? {
+        rams.extend(minimas::MINIMAS);
+    }
     match (
-        elegido(&d["ram"], &[1024, 1536, 2048, 3072, 4096, 6144, 8192]),
+        elegido(&d["ram"], &rams),
         elegido(&d["cpu"], &[1, 2, 3, 4]),
         d["red"].as_str(),
     ) {
@@ -221,8 +225,8 @@ pub(super) fn largo(v: &Value) -> usize {
 }
 
 fn pieza(c: &Contexto<'_>, x: &Value) -> Res<Pieza> {
-    let (ram, cpu, red) = equipo(x)?;
     let t = x["plantilla"].as_str().unwrap_or_default();
+    let (ram, cpu, red) = equipo(c.bd, t, x)?;
     let suya =
         c.bd.query_row(
             "SELECT nombre,dueno FROM plantillas WHERE id=? AND estado='lista' AND activa=1",
@@ -1071,7 +1075,7 @@ fn poner_pieza(c: &mut Contexto<'_>, x: &Despliegue, _: &str) -> Hecho {
     {
         return no(StatusCode::CONFLICT, "Para antes todos esos escritorios.");
     }
-    let (ram, cpu, red) = equipo(d)?;
+    let (ram, cpu, red) = equipo(bd, &z.plantilla, d)?;
     let nombre = claves::texto(d, "nombre", "el nombre del escritorio", 40)?;
     for sql in [
         "UPDATE despliegue_piezas SET nombre=?,ram=?,cpu=?,red=? WHERE id=?",

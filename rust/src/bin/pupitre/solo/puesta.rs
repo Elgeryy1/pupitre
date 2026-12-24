@@ -228,6 +228,18 @@ pub(super) fn sembrar(bd: &Connection, motor: &dyn Motor, ahora: f64) -> Result<
         ),
         _ => {}
     }
+    // La mínima es optativa: se apunta la primera vez que su disco está. Si luego se elimina, no vuelve.
+    if !minimas::es(bd, minimas::FABRICA)? && motor.existe_disco(minimas::BASE)? {
+        bd.execute("INSERT OR IGNORE INTO plantillas(id,nombre,detalle,volumen,estado,creado) VALUES(?,'Debian 13 mínima','Consola de texto para redes y servicios, sin escritorio gráfico. Desde 256 MB.',?,'lista',?)",
+            params![minimas::FABRICA, minimas::BASE, ahora])?;
+        for rol in ["docente", "gestor"] {
+            bd.execute(
+                "INSERT OR IGNORE INTO compartido VALUES('plantilla',?,'rol',?)",
+                [minimas::FABRICA, rol],
+            )?;
+        }
+        minimas::marcar(bd, minimas::FABRICA)?;
+    }
     // Es de todo el profesorado mientras nadie decida otra cosa.
     if falta(bd, "fabrica_compartida")? {
         for rol in ["docente", "gestor"] {

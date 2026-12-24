@@ -73,11 +73,12 @@ pub(crate) fn uso(
         &format!(
             "SELECT COALESCE(SUM(propio AND (NOT ?4 OR NOT temporal)),0) escritorios,
         COALESCE(SUM(propio AND temporal),0) temporales,COALESCE(SUM(vivo),0) marcha,
-        COALESCE(SUM(vivo*cpu),0) cpu,COALESCE(SUM(vivo*ram),0) ram,
+        COALESCE(SUM(vivo*cpu),0) cpu,COALESCE(SUM(vivo*{coste}),0) ram,
         COALESCE(SUM(propio*(MAX(disco,disco_gb)+disco2_gb)),0) disco
         FROM (SELECT e.*, (?1 IS NULL OR e.creador IS e.dueno) propio,
         e.estado IN ('arrancando','listo','apagando','guardando') AND e.id<>'' vivo
-        FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE {filtro})"
+        FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE {filtro})",
+            coste = crate::solo::minimas::COSTE
         ),
         params![persona, categoria, grupo, aparte],
     )?

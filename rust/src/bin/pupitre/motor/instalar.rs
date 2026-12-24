@@ -16,6 +16,7 @@ use std::{
 const USO: &str = "\
 Uso: pupitre instalar preparar
      pupitre instalar plantilla <archivo.qcow2>
+     pupitre instalar minima <archivo.qcow2>
      pupitre instalar firmware
      pupitre instalar olvidar-tpm <prefijo> <portal.db>
 La conexión con libvirt se da en PUPITRE_LIBVIRT, igual que al portal.";
@@ -56,8 +57,13 @@ pub fn orden(args: Vec<String>) -> Res<()> {
                 }
             );
         }
-        ["plantilla", ruta] => {
-            let nueva = plantilla(&abrir(None)?.a, Path::new(ruta))?;
+        [que @ ("plantilla" | "minima"), ruta] => {
+            let volumen = if que == "minima" {
+                crate::solo::minimas::BASE
+            } else {
+                FABRICA
+            };
+            let nueva = plantilla_en(&abrir(None)?.a, Path::new(ruta), volumen)?;
             println!(
                 "{}",
                 if nueva {
@@ -87,7 +93,11 @@ pub fn orden(args: Vec<String>) -> Res<()> {
 }
 
 /// Sube la plantilla de fábrica y la vuelve a leer entera. Devuelve `false` si ya estaba.
+#[cfg(test)]
 pub(super) fn plantilla(a: &Almacen, ruta: &Path) -> Res<bool> {
+    plantilla_en(a, ruta, FABRICA)
+}
+fn plantilla_en(a: &Almacen, ruta: &Path, volumen: &str) -> Res<bool> {
     let mut f =
         File::open(ruta).map_err(|e| format!("No se puede leer {}: {e}", ruta.display()))?;
     let mut marca = [0; 4];
@@ -96,24 +106,24 @@ pub(super) fn plantilla(a: &Almacen, ruta: &Path) -> Res<bool> {
     }
     f.rewind()?;
     let largo = i64::try_from(f.metadata()?.len())?;
-    if a.nombres()?.iter().any(|n| n == FABRICA) {
+    if a.nombres()?.iter().any(|n| n == volumen) {
         // Si se cortó al subirla, tiene su nombre pero le falta el final.
-        if a.ficha(FABRICA)?.largo < largo {
-            return Err(format!("{FABRICA} ya está en el almacén, pero es más corta que el archivo: se quedó a medias o es otra. No se ha tocado.").into());
+        if a.ficha(volumen)?.largo < largo {
+            return Err(format!("{volumen} ya está en el almacén, pero es más corta que el archivo: se quedó a medias o es otra. No se ha tocado.").into());
         }
         return Ok(false);
     }
-    a.subir(FABRICA, &mut f, None, None, true)?;
+    a.subir(volumen, &mut f, None, None, true)?;
     f.rewind()?;
-    match a.leer_disco(FABRICA).and_then(|d| iguales(f, d)) {
+    match a.leer_disco(volumen).and_then(|d| iguales(f, d)) {
         Ok(true) => Ok(true),
         r => {
             let motivo = r.err().map(|e| format!(" {e}")).unwrap_or_default();
             // La acaba de crear esta orden.
-            Err(match a.borrar_disco(FABRICA, true) {
+            Err(match a.borrar_disco(volumen, true) {
                 Ok(()) => format!("La copia no coincide y se ha quitado.{motivo}"),
                 Err(e) => {
-                    format!("La copia no coincide y {FABRICA} no se ha podido quitar: {e}{motivo}")
+                    format!("La copia no coincide y {volumen} no se ha podido quitar: {e}{motivo}")
                 }
             }
             .into())
