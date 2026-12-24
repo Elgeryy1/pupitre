@@ -100,11 +100,13 @@ class Portal:
     def carpeta(self, i):
         return self.datos / "traidos" / i
 
-    def fila(self, i):
-        with closing(sqlite3.connect(self.datos / "portal.db")) as db:
-            db.row_factory = sqlite3.Row
-            f = db.execute("SELECT * FROM escritorios WHERE id=?", (i,)).fetchone()
-            return dict(f) if f else None
+    async def escritorio(self, i, rol="docente"):
+        _, d = await self.pide(rol, "GET", "estado", estado=200)
+        return next((x for x in d["escritorios"] if x["id"] == i), None)
+
+    def disco(self, i):
+        """El volumen del escritorio en el almacén simulado, si está."""
+        return next((self.datos / "discos-de-prueba").glob(f"*-{i}-g1.qcow2"), None)
 
     async def borrar(self, i, rol="docente"):
         await self.pide(rol, "DELETE", "traidos/" + i, estado=200)
@@ -121,6 +123,7 @@ def preparar(sesiones):
         for usuario, rol, categoria in (("otro", "docente", "general"), ("ajeno", "gestor", "otra")):
             i = a.crear_persona(usuario, usuario.title(), "A", rol, categoria=categoria, cifrada="externa$$")[0]
             sesiones[usuario] = a.abrir_sesion(i)
+        sesiones["_docente"] = a.uno("SELECT id FROM personas WHERE usuario='docente'")[0]
     return f
 
 
@@ -183,8 +186,7 @@ async def topes(e, t):
         assert d["recibido"] == 0
         for i in ids:
             await p.borrar(i)
-        with closing(sqlite3.connect(p.datos / "portal.db")) as db:
-            uno = db.execute("SELECT id FROM personas WHERE usuario='docente'").fetchone()[0]
+        uno = p.sesiones["_docente"]
         await p.pide("admin", "POST", "cuotas", {"ambito": "persona", "clave": str(uno), "cuota": {"escritorios": 0}}, estado=200)
         _, d = await p.pide("docente", "POST", "traidos", {"archivo": "a.vdi", "tam": 100})
         assert _ == 409 and "escritorio" in d["error"], (_, d)
@@ -204,6 +206,7 @@ async def formatos(e, t):
         archivos[nombre] = sale.read_bytes()
     maquina = ova([("m.ovf", OVF.encode()), ("disco.vmdk", archivos.pop("vmdk-ova")), ("m.mf", b"SHA1(x)= 0")])
     archivos["ova"] = maquina
+    hechos = []
     async with e.arrancar() as p:
         for nombre, dato in archivos.items():
             i = await p.subir(f"máquina.{'disco' if nombre == 'ova' else 'vdi'}", dato)  # la extensión no decide
@@ -220,14 +223,16 @@ async def formatos(e, t):
                 r = await p.crear(i, so=so, firmware="uefi" if nombre == "ova" else "bios")
                 e_id = r["id"]
                 assert await p.esperar(i) is None, nombre
-                fila = p.fila(e_id)
-                assert fila["estado"] == "apagado" and fila["volumen"].endswith(f"-{e_id}-g1.qcow2"), fila
-                assert fila["disco_gb"] == 1 and fila["so"] == so, fila
-                disco = p.datos / "discos-de-prueba" / fila["volumen"]
-                img("compare", "-f", "raw", "-F", "qcow2", base, disco)
+                fila = await p.escritorio(e_id)
+                assert fila["estado"] == "apagado", fila
+                img("compare", "-f", "raw", "-F", "qcow2", base, p.disco(e_id))
+                hechos.append((e_id, so, p.disco(e_id).name))
                 assert not p.carpeta(i).exists()
             else:
                 await p.borrar(i)
+    with closing(sqlite3.connect(e.datos / "portal.db")) as db:
+        for i, so, volumen in hechos:
+            assert db.execute("SELECT so,volumen,disco_gb FROM escritorios WHERE id=?", (i,)).fetchone() == (so, volumen, 1)
 
 
 async def hostiles(e, t):
@@ -364,9 +369,9 @@ async def al_crear(e, t):
         r = await p.crear(i)
         f = await p.esperar(i)
         discos.chmod(0o700)
-        assert f["estado"] == "listo" and f["aviso"] and not p.fila(r["id"]), (f, p.fila(r["id"]))
+        assert f["estado"] == "listo" and f["aviso"] and not await p.escritorio(r["id"]), (f, await p.escritorio(r["id"]))
         r = await p.crear(i)
-        assert await p.esperar(i) is None and p.fila(r["id"])["estado"] == "apagado"
+        assert await p.esperar(i) is None and (await p.escritorio(r["id"]))["estado"] == "apagado"
         j = await p.subir("d.img", dato)
         assert (await p.esperar(j))["estado"] == "listo"
         ya = r["id"]
@@ -378,7 +383,7 @@ async def al_crear(e, t):
         db.execute("UPDATE escritorios SET estado='copiando',volumen='' WHERE id=?", (ya,))
     async with e.arrancar() as p:
         f = await p.ficha(j)
-        assert f["estado"] == "listo" and "interrumpió" in f["aviso"] and not p.fila(ya), (f, p.fila(ya))
+        assert f["estado"] == "listo" and "interrumpió" in f["aviso"] and not await p.escritorio(ya), (f, await p.escritorio(ya))
     # Lo de quien ya no está, o lo abandonado, se va.
     ficha = json.loads((e.datos / "traidos" / j / "ficha.json").read_text())
     ficha["tocado"] = time.time() - 49 * 3600
