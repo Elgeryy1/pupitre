@@ -71,13 +71,17 @@ def main():
     P("POST", "configurar", dict(codigo=(P.datos / "codigo-instalacion").read_text(), usuario="jefa", nombre="Jefa", clave=real.CLAVE))
     ana = P("POST", "personas", dict(usuario="ana", nombre="Ana", grupo="G", rol="alumno"))["id"]
     a = P.crear(dueno=ana, nombre="Mates")
-    P.vm(a, "echo mio > /home/alumno/nota; dd if=/dev/urandom of=/home/alumno/gordo bs=1M count=600 status=none; sync", 180)
-    P.vm(a, "rm /home/alumno/gordo; dd if=/dev/zero of=/home/alumno/ceros bs=1M count=700 status=none; sync; rm /home/alumno/ceros; sync", 180)
+    ocupa = lambda: subprocess.run(["virsh", "-c", "qemu:///system", "vol-info", "--bytes", "--pool", "vdi", P.e(a)["volumen"]], capture_output=True, text=True).stdout.split("Allocation:")[1].split()[0]
+    mide = lambda que: print(f"     {que}: ocupa {int(ocupa()) / 2**20:.0f} MB", flush=True)
+    P.vm(a, "echo mio > /home/alumno/nota; sync", 60); mide("al empezar")
+    # Ceros escritos de verdad y borrados: es lo que se puede ganar. El disco no los suelta solo mientras nadie pase «fstrim».
+    print("    ", P.vm(a, "cd /home/alumno; df -m . | tail -1; dd if=/dev/zero of=ceros bs=1M count=700 conv=fsync 2>&1 | tail -1; ls -l ceros", 180)); mide("con 700 MB de ceros")
+    P.vm(a, "rm /home/alumno/ceros; sync", 60); mide("borrados")
 
     print("— Con la máquina encendida no se toca")
     for accion in ("comprobar", "compactar"):
         P("POST", f"cuidado/discos/{a}/{accion}", {}, espera=409)
-    P.apagar(a)
+    P.apagar(a); mide("apagado")
 
     print("— Comprobar")
     antes = P.e(a)["volumen"]
