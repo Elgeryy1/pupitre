@@ -87,9 +87,10 @@ def estado(i):
 
 
 def maquina(i):
-    """Lo que dice libvirt, no el portal."""
+    """Lo que dice libvirt, no el portal. Las máquinas son temporales: apagada, ya no está."""
     uuid = filas("SELECT uuid FROM escritorios WHERE id=?", i)[0][0]
-    return subprocess.run(["virsh", "domstate", uuid], env=ENTORNO, capture_output=True, text=True).stdout.strip()
+    r = subprocess.run(["virsh", "domstate", uuid], env={**ENTORNO, "LC_ALL": "C"}, capture_output=True, text=True)
+    return "no está" if "failed to get domain" in r.stderr else r.stdout.strip()
 
 
 def pantalla(i, cerrar):
@@ -169,8 +170,9 @@ try:
     fin = hasta(lambda: aviso(suelto), 30, "tras volver no avisa")
     ok("al volver avisa otra vez antes de parar", fin - vuelta >= 295 and maquina(suelto) == "running", f"{fin - vuelta:.0f} s")
     hasta(lambda: estado(suelto) == "apagado", 380, "no se para")
-    ok("se para pasado el aviso", time.time() >= fin - 1 and maquina(suelto) == "shut off",
-       filas("SELECT aviso FROM escritorios WHERE id=?", suelto)[0][0])
+    antes, dice = time.time() - fin, maquina(suelto)
+    nota = filas("SELECT que FROM registro WHERE quien='portal' AND que LIKE 'Para %tiempo máximo'")
+    ok("se para pasado el aviso", antes >= -2 and dice in ("no está", "shut off") and len(nota) == 1, f"{antes:.1f} s, libvirt «{dice}», {nota}")
     time.sleep(15)
     ok("el que está en uso sigue", estado(usado) == "listo" and maquina(usado) == "running" and not aviso(usado))
     ok("el reservado sigue", estado(reservado) == "listo" and maquina(reservado) == "running" and not aviso(reservado))
