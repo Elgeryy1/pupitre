@@ -94,6 +94,7 @@ mod plazos_correo;
 mod portadas;
 mod practicas;
 mod preparar_clase;
+pub(crate) mod prevision;
 mod probar_proveedor;
 mod puente;
 pub(crate) mod puesta;
@@ -328,6 +329,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| tareas::ruta(metodo, camino))
         .or_else(|| despliegues::ruta(metodo, camino))
         .or_else(|| servidor::ruta(metodo, camino))
+        .or_else(|| prevision::ruta(metodo, camino))
         .or_else(|| visores::ruta(metodo, camino))
         .or_else(|| windows::ruta(metodo, camino))
         .or_else(|| cuidado::ruta(metodo, camino))
@@ -659,6 +661,7 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "prevision_disco",
             ],
             true,
         )?;

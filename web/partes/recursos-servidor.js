@@ -1,4 +1,5 @@
 import { alMenos, api, avisar, cinta, cuadro, datos, dialogo, formulario, ganchos, gb, h, junta, pintar } from "../nucleo.js";
+import { previsionDisco } from "./prevision.js";
 // Vista «Servidor»: cómo va el equipo, su último día y los topes de velocidad.
 const NS = "http://www.w3.org/2000/svg";
 const s = (t, p = {}, ...hijos) => { const e = document.createElementNS(NS, t); for (const [k, v] of Object.entries(p)) e.setAttribute(k, v); e.append(...hijos); return e; };
@@ -66,7 +67,7 @@ function ver() {
   return [cabeza, x.avisos.map(([c, t]) => h("p", { class: "nota" + (c === "mal" ? " mal" : "") }, t)),
     h("div", { class: "datos-s" }, dato("Procesador", num(x.cpu) + " %", `${x.hilos} hilos`, x.cpu), dato("Memoria del equipo", gb(x.ram), `de ${gb(x.ram_total)}`, 100 * x.ram / x.ram_total), dato("Memoria para escritorios", gb(x.ram_escritorios), `de ${gb(x.ram_max)}`, 100 * x.ram_escritorios / x.ram_max),
       dato("Disco", gib(x.disco.libre), `libres, de ${gib(x.disco.total)}`, 100 * usado / x.disco.total), x.temp != null && dato("Temperatura", num(x.temp) + " °C", "del procesador")),
-    h("div", { class: "graficas" }, grafica("Procesador", "cpu", " %", 100), grafica("Memoria del equipo", "ram", " %", 100), grafica("Escritorios en marcha", "encendidos", ""), x.temp != null && grafica("Temperatura", "temp", " °C", 100)),
+    h("div", { class: "graficas" }, grafica("Procesador", "cpu", " %", 100), grafica("Memoria del equipo", "ram", " %", 100), grafica("Escritorios en marcha", "encendidos", ""), x.temp != null && grafica("Temperatura", "temp", " °C", 100), previsionDisco()),
     h("p", { class: "fila" }, h("button", { class: "suave", onclick: tablaHistoria }, "Ver los datos en una tabla")),
     junta("servidor"),
     h("section", { class: "grupo c1" }, h("div", { class: "titular" }, h("div", {}, h("h2", {}, "En marcha ahora"), h("span", { class: "tenue" }, `${x.maquinas.length} ${x.maquinas.length === 1 ? "escritorio" : "escritorios"}${x.ajenas.cuantas ? `, y ${x.ajenas.cuantas} ${x.ajenas.cuantas === 1 ? "máquina" : "máquinas"} de fuera del portal con ${gb(x.ajenas.ram)}` : ""}`))),
