@@ -141,7 +141,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Que la IA la resuelva antes, vacía, bien hecha y con errores, para ver si los criterios valen
 - ⬜ Máquina correctora que comprueba desde fuera, más difícil de engañar
 - ⬜ Datos distintos para cada persona, para que no se pueda copiar
-- ⬜ «Atascados en este paso»: a quién acercarse
+- ⬜ «Atascados en este paso»: a quién acercarse. Está en `g/atascados`, sin unir ni probar en clase
 - ⬜ Tutor que da pistas, no la solución
 - ⬜ Tres preguntas sobre su propia configuración, para defenderla en persona
 - ⬜ Averías preparadas por IA

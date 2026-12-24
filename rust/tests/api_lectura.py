@@ -5,6 +5,7 @@ import sqlite3
 import time
 
 import aiohttp
+from referencia_api import sin_nuevas
 from solo_base import portales, rust, web
 from vdi.acceso_cuentas import huella
 
@@ -55,10 +56,12 @@ async def pedir(cliente, base, ruta, ficha, metodo="GET", **headers):
         return r.status, cab, None if metodo == "HEAD" else await r.json()
 
 
-async def comparar(cliente, original, base, ruta, nombre, estado=200, metodo="GET", **headers):
+async def comparar(cliente, original, base, ruta, nombre, estado=200, metodo="GET", sin=None, **headers):
     f = clave(nombre) if nombre else None
     py = await pedir(cliente, original, ruta, f, metodo, **headers)
     rs = await pedir(cliente, base, ruta, f, metodo, **headers)
+    if sin:
+        rs = (*rs[:2], sin(rs[2]))
     assert py == rs and rs[0] == estado, (ruta, nombre, metodo, py, rs)
     if nombre or "Authorization" in headers:
         assert rs[1]["Set-Cookie"] is None
@@ -81,9 +84,9 @@ async def permisos(cliente):
                 persona = (await comprobar("yo", permiso))["persona"]
                 assert persona["usuario"] == "docente" and persona["suplente"] is None
                 assert "marca" not in await comprobar("yo", permiso)
-                lista = await comprobar("acceso/rutas", permiso)
+                lista = await comprobar("acceso/rutas", permiso, sin=sin_nuevas)
                 catalogos[permiso] = {(x["metodo"], x["ruta"]) for x in lista}
-                openapi = await comprobar("acceso/openapi.json", permiso)
+                openapi = await comprobar("acceso/openapi.json", permiso, sin=sin_nuevas)
                 assert set(openapi["paths"]) == {r for _, r in catalogos[permiso]}
                 for metodo in ("GET", "HEAD"):
                     await comprobar("tareas/propia", permiso, metodo=metodo)

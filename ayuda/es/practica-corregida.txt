@@ -11,7 +11,7 @@ consigue: Que Pupitre mire en cada escritorio si está hecho y te proponga una n
 4. En cada criterio di qué se comprueba y cuántos puntos vale. [Añadir criterio] pone otro. Pulsa [Guardar].
 5. Pulsa [Probar] y después [Crear uno para probar]. Con el escritorio nuevo nada debería cumplirse. Resuélvela tú y todo debería cumplirse.
 6. Pulsa [Repartir], elige a quién y vuelve a pulsar [Repartir].
-7. Al acabar la clase, pulsa [Corregir a toda la clase].
+7. Durante la clase, [Atascados en este paso] dice a quién conviene acercarte. Al acabar, pulsa [Corregir a toda la clase].
 8. Abre a cada persona con [Revisar] y pulsa [Aprobar esta nota]. Al final, [Publicar las aprobadas (…)].
 
 Si falla

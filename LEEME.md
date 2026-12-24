@@ -256,6 +256,8 @@ Es un programa aparte, y no una dirección MCP dentro del portal, porque así no
 4. **Corrige a toda la clase.** Los escritorios parados se inician por turnos, si lo pides, y se vuelven a parar. «?» significa que no se ha podido comprobar: no es un cero.
 5. **Aprueba las notas una a una** y publícalas. Hasta entonces nadie las ve.
 
+Durante la clase, «Atascados en este paso» ordena a la gente por el tiempo que lleva en el mismo criterio, según lo que ya han dicho las comprobaciones: no comprueba nada por su cuenta, no puntúa y el alumnado no lo ve. Aparte salen quienes no se han comprobado y quienes no tienen el escritorio en marcha.
+
 **No es infalible.** Quien usa el escritorio es administrador en él. Puede hacer que una comprobación conteste lo que quiera y leer las órdenes mientras se ejecutan. Mira la prueba de cada criterio y no la uses como única nota de un examen. Solo funciona en Linux.
 
 Las prácticas se exportan a un archivo JSON con las órdenes dentro: no lo compartas con el alumnado. Al importar una, hay que leer sus órdenes antes de repartirla.
