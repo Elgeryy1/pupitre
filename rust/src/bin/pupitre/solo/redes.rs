@@ -547,7 +547,11 @@ fn publica(c: &Contexto<'_>, r: &Red) -> Result<Value, Error> {
     Ok(x)
 }
 
-pub(super) fn todas(bd: &Connection, resto: &str, args: impl rusqlite::Params) -> rusqlite::Result<Vec<Red>> {
+pub(super) fn todas(
+    bd: &Connection,
+    resto: &str,
+    args: impl rusqlite::Params,
+) -> rusqlite::Result<Vec<Red>> {
     bd.prepare(&format!("{RED} {resto}"))?
         .query_map(args, leer_red)?
         .collect()

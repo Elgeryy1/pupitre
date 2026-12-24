@@ -258,7 +258,11 @@ fn trafico_solo_mientras_se_mira() -> Result<(), &'static str> {
     c.poner(&orden(false, 100), h)?;
     envia(&mut c, h, 97, A, B, &ipv4(6, 40000, 80, b"clave secreta"));
     assert!(c.mirado.is_empty(), "nadie mira: no se cuenta nada");
-    assert_eq!(c.trafico(&[1, 99], h).len(), 1, "de una red que no hay no se cuenta");
+    assert_eq!(
+        c.trafico(&[1, 99], h).len(),
+        1,
+        "de una red que no hay no se cuenta"
+    );
     for trama in [
         ipv4(6, 40000, 80, b"clave secreta"),
         ipv4(6, 80, 40000, b"otra"),
@@ -274,7 +278,11 @@ fn trafico_solo_mientras_se_mira() -> Result<(), &'static str> {
     envia(&mut c, h, 97, FALSA, B, &ipv4(6, 1, 2, b""));
     let r = &c.trafico(&[1], h)[&1];
     assert_eq!(r.ventana, 1);
-    let hay: Vec<_> = r.flujos.iter().map(|f| (f.de, f.a, f.tipo, f.puerto, f.tramas)).collect();
+    let hay: Vec<_> = r
+        .flujos
+        .iter()
+        .map(|f| (f.de, f.a, f.tipo, f.puerto, f.tramas))
+        .collect();
     for x in [
         (97, 98, "tcp", 80, 2),
         (97, 98, "dns", 0, 1),
@@ -287,7 +295,10 @@ fn trafico_solo_mientras_se_mira() -> Result<(), &'static str> {
     }
     assert_eq!(hay.len(), 6);
     let texto = serde_json::to_string(r).map_err(|_| "JSON")?;
-    assert!(!texto.contains("secret") && !texto.contains("instituto"), "{texto}");
+    assert!(
+        !texto.contains("secret") && !texto.contains("instituto"),
+        "{texto}"
+    );
     // Cinco segundos después ya no entra, y sin preguntar se deja de contar.
     assert!(c.trafico(&[1], h + seg(4))[&1].flujos.len() == 6);
     assert!(c.trafico(&[1], h + seg(6))[&1].flujos.is_empty());

@@ -220,11 +220,10 @@ fn lista(c: &mut Contexto<'_>) -> Res<Cambio> {
         if r.personal && total == 0 {
             continue;
         }
-        let cortados: i64 = c.bd.query_row(
-            "SELECT COUNT(*) FROM red_cortes WHERE red=?",
-            [r.id],
-            |f| f.get(0),
-        )?;
+        let cortados: i64 =
+            c.bd.query_row("SELECT COUNT(*) FROM red_cortes WHERE red=?", [r.id], |f| {
+                f.get(0)
+            })?;
         let de = nombres(c.bd, &[r.dueno])?.pop().unwrap_or_default();
         res.push(json!({"id":r.id,"nombre":r.nombre,"clase":r.clase(),"de":de,"total":total,"cortados":cortados}));
     }
@@ -283,7 +282,7 @@ fn cable(c: &mut Contexto<'_>) -> Res<Cambio> {
             |f| f.get(0),
         )
         .optional()?;
-    if !docente && de_docente == Some(true) {
+    if !docente && !cortar && de_docente == Some(true) {
         return denegado("Este cable lo ha cortado tu docente: solo se conecta desde su cuenta.");
     }
     let (maquina, usuario): (String, String) = c.bd.query_row(
@@ -293,7 +292,8 @@ fn cable(c: &mut Contexto<'_>) -> Res<Cambio> {
     )?;
     if cortar {
         c.bd.execute(
-            "INSERT INTO red_cortes(red,escritorio,por,docente,cuando) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING",
+            "INSERT INTO red_cortes(red,escritorio,por,docente,cuando) VALUES(?,?,?,?,?) ON CONFLICT DO UPDATE
+            SET por=excluded.por,docente=1,cuando=excluded.cuando WHERE excluded.docente AND NOT red_cortes.docente",
             params![r.id, id, c.persona.id, docente, c.ahora],
         )?;
     } else {
@@ -437,8 +437,10 @@ fn de_uno(c: &Contexto<'_>, id: &str, cortes: &mut Vec<Value>, miran: &mut Vec<V
     let examen = en_examen(c.bd, id)?;
     for (red, nombre, cuando, por) in l {
         if let Some(cuando) = cuando.filter(|_| !examen) {
-            cortes.push(json!({"escritorio":id,"nombre":e.0,"dueno":e.1,"red":red,"red_nombre":nombre,
-                "cuando":cuando,"por":por.unwrap_or_else(|| "alguien".into())}));
+            cortes.push(
+                json!({"escritorio":id,"nombre":e.0,"dueno":e.1,"red":red,"red_nombre":nombre,
+                "cuando":cuando,"por":por.unwrap_or_else(|| "alguien".into())}),
+            );
         }
         let otros = c
             .aula

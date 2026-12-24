@@ -210,6 +210,11 @@ async def principal():
             await cable("alumno",2,"f",True)        # sigue siendo de la gestión
             await cable("alumno",2,"f",False,403)
             await cable("gestor",2,"f",False)
+            # Si quien da clase corta lo que ya estaba cortado, pasa a ser suyo
+            await cable("alumno",2,"f",True)
+            await cable("gestor",2,"f",True)
+            await cable("alumno",2,"f",False,403)
+            await cable("gestor",2,"f",False)
 
             # Sin tráfico, con el motor de pruebas, un ejemplo y dicho; y sin preguntar se deja de mirar
             await asyncio.sleep(6.5)

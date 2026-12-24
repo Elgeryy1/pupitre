@@ -420,7 +420,11 @@ impl PortalSolo {
                 Some(p) => p,
                 None => libres(&bd.0)?.next().unwrap_or(0),
             };
-            (antes, quiere, (conmutador.cuenta.clone(), conmutador.viva.clone()))
+            (
+                antes,
+                quiere,
+                (conmutador.cuenta.clone(), conmutador.viva.clone()),
+            )
         };
         // Tras un reinicio, el de antes puede estar aún cerrándose. Con otro puerto habría que parar los escritorios.
         for _ in 0..20 {
