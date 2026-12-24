@@ -406,8 +406,14 @@ mod pruebas {
             let veces = || f.diario("captura").len();
             // Quien la pide se va antes de tenerla: la aprovecha el siguiente.
             let una = pedida("a", 1, false);
-            let nada = Duration::ZERO;
-            assert!(tokio::time::timeout(nada, c.hacer(&m, &una)).await.is_err());
+            // Una sola consulta y se suelta: con un plazo, por corto que sea, a veces llegaba a tiempo.
+            {
+                let mut ido = std::pin::pin!(c.hacer(&m, &una));
+                let primera = std::future::poll_fn(|cx| {
+                    std::task::Poll::Ready(std::future::Future::poll(ido.as_mut(), cx).is_pending())
+                });
+                assert!(primera.await);
+            }
             let (x, y) = tokio::join!(c.hacer(&m, &una), c.hacer(&m, &una));
             assert!(x.is_some_and(|b| b.starts_with(b"\xff\xd8")) && y.is_some());
             assert_eq!(veces(), 1);

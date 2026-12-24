@@ -3,11 +3,13 @@ En los de Linux los guiones se ejecutan de verdad, sin privilegios; en los de Wi
 import asyncio
 import base64
 from contextlib import asynccontextmanager, closing
+import grp
 import hashlib
 import http.server
 import json
 import os
 from pathlib import Path
+import pwd
 import random
 import re
 import signal
@@ -538,9 +540,11 @@ def variados(d):
     f.write_text("Hola\n  $(id)   mundo\n")
     f.chmod(0o640)
     g.write_bytes(b"a"*comprobaciones.LEIDO*2+b"fin")
+    # Quien ejecuta las pruebas no tiene por qué ser root.
+    quien,suyo=pwd.getpwuid(f.stat().st_uid).pw_name,grp.getgrgid(f.stat().st_gid).gr_name
     (d/"raro").write_bytes(b"\x1b[31mrojo\x1b[0m \x07\x00 \xff\xfe \xe2\x80\xae<img src=x>\r\n"+b"linea\n"*500)
     casos=[("archivo",dict(ruta=str(f))),("archivo",dict(ruta=str(f),contiene="hola")),("archivo",dict(ruta=str(f),contiene="$(id) mundo")),("archivo",dict(ruta=str(d/"nada"))),("archivo",dict(ruta=str(d),contiene="x")),("archivo",dict(ruta=str(g),contiene="fin")),("archivo",dict(ruta=str(d/"raro"),contiene="rojo")),("archivo",dict(ruta="~/nada")),
-           ("permisos",dict(ruta=str(f),modo="0640",dueno="root",grupo="root")),("permisos",dict(ruta=str(f),modo="600",dueno="nadie")),("permisos",dict(ruta=str(d/"no"),modo="640")),
+           ("permisos",dict(ruta=str(f),modo="0640",dueno=quien,grupo=suyo)),("permisos",dict(ruta=str(f),modo="600",dueno="nadie")),("permisos",dict(ruta=str(d/"no"),modo="640")),
            ("usuario",dict(usuario="root",grupo="root")),("usuario",dict(usuario="root",grupo="ventas")),("usuario",dict(usuario="noexiste99")),("grupo",dict(grupo="root")),("grupo",dict(grupo="noexiste99")),("paquete",dict(paquete="bash")),("paquete",dict(paquete="noexiste99")),("servicio",dict(servicio="noexiste99",arranque=True)),
            ("puerto",dict(puerto=PUERTO)),("puerto",dict(puerto=1,protocolo="udp")),("web",dict(puerto=PUERTO,contiene="Otra /")),("web",dict(puerto=PUERTO,sitio="tienda.local",contiene="Tienda")),("web",dict(puerto=PUERTO,contiene="solo en la cabecera")),("web",dict(puerto=PUERTO,camino="/no")),("web",dict(puerto=1))]
     ordenes=[dict(orden="echo uno; echo dos >&2; exit 3",codigo=3,salida="uno dos"),dict(orden="false"),dict(orden="echo a b",codigo=None,salida="a",compara="igual"),dict(orden="echo 'a   b'",salida="a b",compara="igual"),dict(orden="[[ a == a ]] && exit 124",codigo=124),dict(orden="kill -9 $$"),dict(orden="id",como="persona"),dict(orden="pwd; echo $HOME $USER",salida="/root")]
