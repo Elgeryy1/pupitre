@@ -291,6 +291,8 @@ fn retirar(
     } else {
         bd.execute("DELETE FROM horarios WHERE persona=?", [id])?;
     }
+    // Los despliegues borrados que aún se pueden recuperar cambian de manos con los demás; no se cuentan aparte.
+    bd.execute("UPDATE despliegues_borrados SET dueno=? WHERE dueno=?", params![h, id])?;
     for (tabla, campo, ..) in HEREDA {
         bd.execute(
             &format!("UPDATE {tabla} SET {campo}=? WHERE {campo}=?"),

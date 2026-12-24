@@ -68,7 +68,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 **Plantillas y despliegues**
 - ⬜ Cambiar equipo y visores de una plantilla
 - ⬜ Elegir visores y medios al repartir, y cambiarlos después
-- ⬜ Recuperar entero un despliegue borrado
+- ⬜ Recuperar entero un despliegue borrado (hecho en su rama `g/recuperar-despliegue`, sin unir)
 - ⬜ Árbol de lo que nace de cada plantilla y cuánto se libera al borrarla (hecho en la rama `g/arbol-plantillas`, sin unir)
 - ⬜ Pasar a la versión nueva solo los escritorios atrasados (hecho en la rama `g/version-atrasados`, sin unir)
 - ⬜ Enseñar cuántos se crearán, y quién no cabe, antes de empezar

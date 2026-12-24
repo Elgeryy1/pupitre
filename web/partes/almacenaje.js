@@ -3,6 +3,7 @@ import { arbol, conArbol, cuanto } from "./arbol.js";
 import { donde, otroEquipo } from "./copias-fuera.js";
 import { enviado, ROLES, alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, cuando, datos, dialogo, ganchos, gb, guarda, h, intentar, junta, menuDe, pedir, pintar, plazo, refrescar, vacio, yo, esMinima, rams } from "../nucleo.js";
 import { cambiado, loQuePasa, loQueSeBorra, visto } from "./efecto.js";
+import { borrados } from "./despliegues-borrados.js";
 // Papelera, puntos de recuperación, plantillas, espacio y copias de seguridad.
 
 const peso = (b) => b >= 2 ** 30 ? (b / 2 ** 30).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB" : Math.ceil(b / 2 ** 20).toLocaleString("es-ES") + " MB";
@@ -27,7 +28,7 @@ async function renovar(ruta) {
   Object.assign(x, { dato, mal, hora: Date.now(), pidiendo: false });
   if (cambia && datos && VISTAS[ruta] === aqui()) pintar(true);
 }
-const VISTAS = { papelera: "papelera", almacenaje: "almacenamiento", copias: "copias" };
+const VISTAS = { papelera: "papelera", "despliegues-borrados": "papelera", almacenaje: "almacenamiento", copias: "copias" };
 const alEntrar = (ruta) => () => { if (sabido.has(ruta)) renovar(ruta); };
 ganchos.datos.push(() => {
   for (const [ruta, vista] of Object.entries(VISTAS)) if (vista === aqui() && sabido.has(ruta) && Date.now() - sabido.get(ruta).hora > (ruta === "almacenaje" ? 10000 : 2500)) renovar(ruta);
@@ -37,22 +38,25 @@ const esperando = (x) => [x.mal ? h("p", { class: "nota mal" }, x.mal) : h("p", 
 
 // Papelera
 function verPapelera() {
-  const x = traer("papelera"), l = x.dato, cabeza = cinta("Papelera", "Lo que eliminas se queda aquí un tiempo, por si acaso");
+  const x = traer("papelera"), y = traer("despliegues-borrados"), l = x.dato, dd = y.dato || [], cabeza = cinta("Papelera", "Lo que eliminas se queda aquí un tiempo, por si acaso");
   if (!l) return [cabeza, esperando(x)];
   const aviso = datos.papelera.horas ? `Cada cosa se borra sola cuando pasa ${plazo(datos.papelera.horas)}. Mientras tanto ocupa disco.` : "Ahora mismo lo que se elimina se borra al momento, sin pasar por aquí.";
   const ajustes = alMenos("gestor") && boton("ajustes", "Ajustes", "suave", ajustar);
-  if (!l.length) return [cabeza, vacio("La papelera está vacía", aviso, ajustes && h("div", { class: "fila centro" }, ajustes))];
+  const enteros = borrados(dd, { hacer, confirmar, falta, peso, filas: l }), dentro = new Set(dd.flatMap((b) => b.papelera)), sueltos = l.filter((p) => !dentro.has(p.id));
+  if (!l.length && !dd.length) return [cabeza, vacio("La papelera está vacía", aviso, ajustes && h("div", { class: "fila centro" }, ajustes))];
   const total = l.reduce((n, p) => n + p.ocupado, 0), quedan = l.filter((p) => !p.borrando);
   const restaurar = (p) => hacer(() => api(`papelera/${p.id}/restaurar`, "POST"), p.tipo === "plantilla" && p.arrastra ? `«${p.nombre}» y sus escritorios vuelven a estar disponibles.` : `«${p.nombre}» vuelve a estar disponible.`);
+  const cosas = quedan.filter((p) => !dentro.has(p.id)).length + dd.length;
   const quitar = (p) => confirmar(`Borrar «${p.nombre}» del todo`, p.arrastra ? `Se borra para siempre junto con ${varios(p.arrastra, "escritorio que la usa", "escritorios que la usan")}.` : "Se borra para siempre, con todos sus archivos.", "Borrar del todo", () => hacer(() => api("papelera/" + p.id, "DELETE")));
-  return [cabeza, h("div", { class: "util con-texto" }, h("p", { class: "tenue" }, `${varios(l.length, "elemento", "elementos")}, ${peso(total)}. ${aviso}`), ajustes,
-    quedan.length > 0 && h("button", { class: "peligro", onclick: () => confirmar("Vaciar la papelera", `Se ${quedan.length === 1 ? "borra para siempre 1 elemento" : `borran para siempre ${quedan.length} elementos`} con todos sus archivos.`, "Vaciar", async () => {
+  return [cabeza, h("div", { class: "util con-texto" }, h("p", { class: "tenue" }, `${varios(sueltos.length + dd.length, "elemento", "elementos")}, ${peso(total)}. ${aviso}`), ajustes,
+    cosas > 0 && h("button", { class: "peligro", onclick: () => confirmar("Vaciar la papelera", `Se ${cosas === 1 ? "borra para siempre 1 elemento" : `borran para siempre ${cosas} elementos`} con todos sus archivos.`, "Vaciar", async () => {
+      for (const b of dd) await hacer(() => api("despliegues-borrados/" + b.id, "DELETE"));
       const r = await hacer(() => api("papelera/vaciar", "POST", { ids: quedan.map((p) => p.id) })); r?.fallos.forEach((t) => avisar(t, true));
     }) }, "Vaciar papelera")),
-  cuadro(["Qué", "Eliminado", "Ocupa", "Se borra", ""], l.map((p) => [
+  ...enteros, sueltos.length > 0 && cuadro(["Qué", "Eliminado", "Ocupa", "Se borra", ""], sueltos.map((p) => [
     h("div", { class: "cosa" }, icono(p.tipo === "plantilla" ? "plantillas" : "escritorios"), h("div", {}, h("strong", {}, p.nombre), h("div", { class: "tenue" }, p.tipo === "plantilla" ? "Plantilla" + (p.arrastra ? ` con ${varios(p.arrastra, "escritorio", "escritorios")}` : "") : [p.dueno_nombre, p.grupo].filter(Boolean).join(" · "), p.con && ` · con la plantilla «${p.con}»`))),
     h("div", { class: "junto" }, cuando(p.cuando), h("div", { class: "tenue" }, "Por " + p.quien_nombre)), h("span", { class: "junto" }, p.ocupado ? peso(p.ocupado) : "–"), p.borrando ? h("span", { class: "chapa paso" }, "Borrando") : h("span", { class: "junto" }, falta(p.caduca)),
-    h("td", { class: "fin" }, !p.borrando && h("div", { class: "fila" }, h("button", { class: "suave", "data-k": "rp" + p.id, onclick: () => restaurar(p) }, "Recuperar"), h("button", { class: "peligro", onclick: () => quitar(p) }, "Borrar del todo")))]))];
+    h("td", { class: "fin" }, !p.borrando && h("div", { class: "fila" }, h("button", { class: "suave", "data-k": "rp" + p.id, onclick: () => restaurar(p) }, "Recuperar"), h("button", { class: "peligro", onclick: () => quitar(p) }, "Borrar del todo")))]))].filter(Boolean);
 }
 
 // Ajustes de la papelera, los puntos y el tamaño de los discos

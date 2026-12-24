@@ -850,3 +850,8 @@ fn numeros_de_error() -> std::io::Result<()> {
 fn plantillas_viajeras() -> std::io::Result<()> {
     probar("tests/plantilla_viajera_solo.py")
 }
+
+#[test]
+fn despliegues_borrados() -> std::io::Result<()> {
+    probar("tests/despliegues_borrados_solo.py")
+}

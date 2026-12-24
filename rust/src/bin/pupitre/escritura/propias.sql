@@ -8,3 +8,7 @@ CREATE TABLE IF NOT EXISTS practica_avances(
 CREATE TABLE IF NOT EXISTS averias(
   numero TEXT PRIMARY KEY, cuando REAL NOT NULL, persona INTEGER REFERENCES personas(id) ON DELETE CASCADE,
   metodo TEXT NOT NULL, camino TEXT NOT NULL, detalle TEXT NOT NULL);
+-- Lo que un despliegue borrado perdería, mientras dura su papelera.
+CREATE TABLE IF NOT EXISTS despliegues_borrados(
+  id TEXT PRIMARY KEY, nombre TEXT NOT NULL, dueno INTEGER REFERENCES personas(id) ON DELETE SET NULL, categoria TEXT NOT NULL,
+  quien TEXT NOT NULL, cuando REAL NOT NULL, caduca REAL NOT NULL, datos TEXT NOT NULL);
