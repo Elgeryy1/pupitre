@@ -175,7 +175,7 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 - **Pasan en el NAS**, con libvirt de mentira: `motor_medios`, `windows_y_controladores`, `motor_copias`, `motor_comprobacion`, `motor_caida_copiando` y `copias_de_seguridad`. Falta KVM real.
 - **22 pruebas fallan en el NAS igual con estos cambios que sobre `40e0826` sin ellos** (mismos nombres). Faltan OVMF y `systemctl`; el resto de causas no está mirado. No dar la batería por buena.
 - Diferencia con Python: con el motor real, una copia incompleta no quita ninguna antigua. Si un disco falta para siempre, se acumulan hasta que no caben. Falta decidirlo.
-- **Pantalla, miniaturas, agente y entradas** (`g/nas-motor-pantalla`): unida. Pasan `motor_medios`, `motor_copias`, `entradas_ssh`, `entradas_web` y `entradas_rdp`. `motor_imagenes` y `motor_caminos` **fallan en el NAS** tal como están: el libvirt de pruebas 9.0 no admite la redirección USB. Quitándola a mano pasan las dos (en el NAS, además, con la imagen de ejemplo de libvirt en su sitio). Falta guardar la última imagen cuando quien para el escritorio es el asistente o un despliegue: hoy solo lo hace el botón «Parar». Falta verlas con un libvirt más nuevo y con KVM real.
+- **Pantalla, miniaturas, agente y entradas** (`g/nas-motor-pantalla`): unida. Pasan `motor_medios`, `motor_copias`, `entradas_ssh`, `entradas_web` y `entradas_rdp`. `motor_imagenes` y `motor_caminos` **fallan en el NAS** tal como están: el libvirt de pruebas 9.0 no admite la redirección USB. Quitándola a mano pasan las dos (en el NAS, además, con la imagen de ejemplo de libvirt en su sitio). Falta verlas con un libvirt más nuevo y con KVM real.
 - **Siguen:** `g/relevo-motor-plantillas`, `-neon` y `-arranque`.
 
 ### Rama `g/nas-motor-plantillas`
@@ -185,6 +185,29 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 - Arreglado en el repaso: las variables UEFI volvían a apartar el sitio del disco (podía fallar después de limpiar la identidad), y lo que sobraba no se recogía hasta otra acción o un reinicio.
 - **`motor_plantillas` falla en el NAS tal como está:** el libvirt 9.0 de pruebas no deja leer las variables UEFI. Pasa entera poniendo ese equipo en BIOS a mano. Falta verla con un libvirt más nuevo y con KVM real.
 - `versiones_y_espacio` falla igual que sobre la base (`vdi-vieja` en `sobrantes`).
+
+### Rama `g/nas-motor-union`: relevo del motor para el portátil
+
+24 de diciembre, Claude de Gerard en el NAS. `g/nas-motor-pantalla` (lleva medios y copias) más `g/nas-motor-plantillas`, sin conflictos. Es la rama del motor por la que seguir. **Nada en verde, sin CI y sin KVM.**
+
+Batería parcial en el NAS (`motor_`, `copias_de_seguridad`, plantillas y entradas): formato y Clippy limpios. Unitarias 42 bien y 2 fallos; `solo` 19 bien y 5 fallos. La repetición por separado se paró al pasar el relevo, sin resultados.
+
+| Fallo | Qué se sabe |
+|---|---|
+| `motor::pruebas::comparar_definiciones_con_python` | Falla igual sobre `40e0826` |
+| `motor_imagenes`, `motor_caminos` | Antes de unir: el libvirt 9.0 de pruebas no admite la redirección USB. Sin comprobar tras la unión |
+| `motor_plantillas` | Antes de unir: no lee las variables UEFI; pasaba con ese equipo en BIOS. Sin comprobar tras la unión |
+| `copias_de_seguridad` («No empieza») y `portadas_de_las_plantillas` (plazo agotado) | Parecen lentitud del NAS. Sin repetir |
+| `solo::miniaturas::pruebas::una_foto_para_todos` | Depende de tiempos. Sin repetir |
+
+Por hacer, por orden:
+
+1. Repetir esos fallos en el portátil.
+2. «El disco está en uso» al apagar un escritorio temporal (aviso de la IA de Thiago). Causa probable, leída en el código y sin reproducir: `conciliar` (`solo/faenas.rs`) actualiza en cada pasada las máquinas en marcha, pero los discos solo con `todo`; `suelto` (`solo/central.rs`) ve aún `en_uso`. Sin tocar.
+3. Unir con `g/nas-neon` y `g/nas-a-union` (NAS A): rozan en `mod.rs`, `windows.rs` y `cuidado_fondo.rs`.
+4. Decidir si una copia incompleta debe quitar las antiguas, como en Python.
+
+Guardar la última imagen al parar desde el asistente o un despliegue **no** es traducción pendiente: Python no hace foto al parar.
 
 ### Rama `g/rust-claude`
 
