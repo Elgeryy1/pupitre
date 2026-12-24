@@ -40,24 +40,32 @@ def foto(datos):
     return base,archivos
 
 
-def fila(datos,sql,*v):
-    with closing(sqlite3.connect(datos/"portal.db")) as db:
-        return db.execute(sql,v).fetchall()
-
-
-def cambiar(datos,sql,*v):
-    with closing(sqlite3.connect(datos/"portal.db")) as db:
-        with db:
-            db.execute(sql,v)
-
-
 def fuera(p):
     return sorted((x["nombre"],x["motivo"]) for x in p["fuera"])
 
 
 class Portal:
-    def __init__(self,cliente,base,datos,sesiones):
-        self.cliente,self.base,self.datos,self.sesiones=cliente,base,datos,sesiones
+    """El portal retiene la base en exclusiva: para mirarla o tocarla hay que pararlo."""
+    def __init__(self,cliente,datos,sesiones):
+        self.cliente,self.datos,self.sesiones=cliente,datos,sesiones
+
+    async def abrir(self):
+        self.proceso=rust(self.datos)
+        self.base=await self.proceso.__aenter__()
+
+    async def cerrar(self):
+        await self.proceso.__aexit__(None,None,None)
+
+    async def fila(self,sql,*v):
+        await self.cerrar()
+        with closing(sqlite3.connect(self.datos/"portal.db")) as db:
+            with db:
+                res=db.execute(sql,v).fetchall()
+        await self.abrir()
+        return res
+
+    async def creados(self,despliegue,antes=()):
+        return sorted(q for i,q in await self.fila("SELECT id,dueno FROM escritorios WHERE despliegue=?",despliegue) if i not in antes)
 
     async def pedir(self,ruta,d,rol="docente",s=None):
         estado,x=await crudo(self.cliente,self.base,self.sesiones,rol,"POST",ruta,d)
@@ -66,9 +74,13 @@ class Portal:
 
     async def mirar(self,accion,d,i="",rol="docente",s=200):
         """La vista previa, comprobando que no cambia nada."""
+        await self.cerrar()
         antes=foto(self.datos)
+        await self.abrir()
         x=await self.pedir("reparto/previa",dict(accion=accion,id=i,datos=d),rol,s)
+        await self.cerrar()
         despues=foto(self.datos)
+        await self.abrir()
         for t in antes[0]:
             assert antes[0][t]==despues[0][t],(accion,t,antes[0][t],despues[0][t])
         assert antes==despues,(accion,antes[1],despues[1])
@@ -78,12 +90,12 @@ class Portal:
 @asynccontextmanager
 async def portal(cliente,preparar=montaje):
     async with portales(preparar,Motor()) as (_,_,datos,sesiones):
-        async with rust(datos) as base:
-            yield Portal(cliente,base,datos,sesiones)
-
-
-def creados(datos,despliegue,antes=()):
-    return sorted(q for i,q in fila(datos,"SELECT id,dueno FROM escritorios WHERE despliegue=?",despliegue) if i not in antes)
+        p=Portal(cliente,datos,sesiones)
+        await p.abrir()
+        try:
+            yield p
+        finally:
+            await p.cerrar()
 
 
 NUEVO=dict(nombre="Clase",para=[GRUPO],piezas=[PIEZA],encender=True)
@@ -102,11 +114,11 @@ async def clase(cliente):
         assert await p.mirar("crear",NUEVO)==v
         x=await p.pedir("despliegues",{**NUEVO,"sello":v["sello"]},s=201)
         assert x["hechos"]==v["escritorios"] and x["distinto"] is False,x
-        assert creados(p.datos,x["id"])==[4,6],x
+        assert await p.creados(x["id"])==[4,6],x
         assert sorted(x["fallos"])==[f"Sec: {dict(fuera(v))['Sec']}"],(x,v)
-        parados=fila(p.datos,"SELECT dueno,aviso FROM escritorios WHERE despliegue=? AND estado='apagado'",x["id"])
+        parados=await p.fila("SELECT dueno,aviso FROM escritorios WHERE despliegue=? AND estado='apagado'",x["id"])
         assert parados==[(6,v["encender"]["no"][0]["motivo"])],parados
-        assert fila(p.datos,"SELECT datos FROM despliegue_piezas WHERE despliegue=?",x["id"])==[("{}",)]
+        assert await p.fila("SELECT datos FROM despliegue_piezas WHERE despliegue=?",x["id"])==[("{}",)]
         # Sin sello, la respuesta es la de siempre.
         y=await p.pedir("despliegues",{**NUEVO,"nombre":"Otra","encender":False},s=201)
         assert sorted(y)==["fallos","hechos","id"],y
@@ -115,13 +127,13 @@ async def clase(cliente):
 async def cambia(cliente):
     async with portal(cliente) as p:
         v=await p.mirar("crear",NUEVO)
-        cambiar(p.datos,"UPDATE personas SET activa=0 WHERE id=6")
+        await p.fila("UPDATE personas SET activa=0 WHERE id=6")
         x=await p.pedir("despliegues",{**NUEVO,"sello":v["sello"]},s=201)
         assert x["distinto"] is True and x["hechos"]==1,x
         # También si son los mismos en número pero no las personas.
         v=await p.mirar("crear",NUEVO)
-        cambiar(p.datos,"UPDATE personas SET activa=0 WHERE id=4")
-        cambiar(p.datos,"UPDATE personas SET activa=1 WHERE id=6")
+        await p.fila("UPDATE personas SET activa=0 WHERE id=4")
+        await p.fila("UPDATE personas SET activa=1 WHERE id=6")
         x=await p.pedir("despliegues",{**NUEVO,"sello":v["sello"]},s=201)
         assert x["distinto"] is True and x["hechos"]==v["escritorios"]==1,(x,v)
 
@@ -147,34 +159,34 @@ async def permisos(cliente):
         v=await p.mirar("faltan",{},"d6",rol="admin")
         assert fuera(v)==[("Ajena","Su cuenta está desactivada.")],v
         # El máximo de quien reparte impide todo, y se dice igual.
-        cambiar(p.datos,"INSERT INTO cuotas VALUES('persona','3',?)",'{"en_despliegue":1}')
+        await p.fila("INSERT INTO cuotas VALUES('persona','3',?)",'{"en_despliegue":1}')
         v=await p.mirar("crear",NUEVO,s=409)
         assert v==await p.pedir("despliegues",NUEVO,s=409) and "máximo en cada despliegue" in v["error"],v
 
 
 async def existentes(cliente):
     async with portal(cliente) as p:
-        antes=[i for i, in fila(p.datos,"SELECT id FROM escritorios")]
+        antes=[i for i, in await p.fila("SELECT id FROM escritorios")]
         v=await p.mirar("faltan",{},"d1")
         assert [x["nombre"] for x in v["reciben"]]==["Libre"],v
         assert dict(fuera(v))=={"Alumno":"Ya tiene el suyo.","Baja":"Su cuenta está desactivada.",
             "Sec":"Se quitó del despliegue: para dárselo, añádelo por su nombre."},v
         x=await p.pedir("despliegues/d1/faltan",dict(sello=v["sello"]),s=200)
-        assert x["distinto"] is False and x["hechos"]==1 and creados(p.datos,"d1",antes)==[6],x
+        assert x["distinto"] is False and x["hechos"]==1 and await p.creados("d1",antes)==[6],x
         v=await p.mirar("anadir",dict(para=[GRUPO]),"d1")
         assert v["escritorios"]==0 and dict(fuera(v))["Libre"]=="Ya tiene el suyo.",v
-        antes=[i for i, in fila(p.datos,"SELECT id FROM escritorios")]
+        antes=[i for i, in await p.fila("SELECT id FROM escritorios")]
         v=await p.mirar("anadir",dict(para=[persona(8)]),"d1")
         assert v["escritorios"]==0 and "el grupo C" in v["fuera"][0]["motivo"],v
-        cambiar(p.datos,"DELETE FROM cuotas WHERE ambito='limite-grupo'")
+        await p.fila("DELETE FROM cuotas WHERE ambito='limite-grupo'")
         x=await p.pedir("despliegues/d1/anadir",dict(para=[persona(8)],sello=v["sello"]),s=200)
-        assert x["distinto"] is True and x["hechos"]==1 and creados(p.datos,"d1",antes)==[8],x
-        antes=[i for i, in fila(p.datos,"SELECT id FROM escritorios")]
+        assert x["distinto"] is True and x["hechos"]==1 and await p.creados("d1",antes)==[8],x
+        antes=[i for i, in await p.fila("SELECT id FROM escritorios")]
         otra={**PIEZA,"nombre":"Segundo"}
         v=await p.mirar("pieza",otra,"d1")
         assert v["escritorios"]==3 and v["reciben"][0]["escritorios"]==["Segundo"],v
         x=await p.pedir("despliegues/d1/pieza",{**otra,"sello":v["sello"]},s=200)
-        assert x["distinto"] is False and creados(p.datos,"d1",antes)==[4,6,8],x
+        assert x["distinto"] is False and await p.creados("d1",antes)==[4,6,8],x
 
 
 async def practicas(cliente):
@@ -184,7 +196,7 @@ async def practicas(cliente):
         assert v["escritorios"]==2 and [n for n,_ in fuera(v)]==["Baja","Sec"],v
         x=await p.pedir("practicas/p1/repartir",{**d,"sello":v["sello"]},s=201)
         assert x["distinto"] is False and x["hechos"]==2,x
-        assert fila(p.datos,"SELECT count(*) FROM practica_repartos")==[(1,)]
+        assert await p.fila("SELECT count(*) FROM practica_repartos")==[(1,)]
         # En los de un despliegue que ya existe no se crea nada: no hay qué mirar.
         await p.mirar("practica",dict(despliegue="d1"),"p1",s=400)
 
@@ -208,7 +220,7 @@ async def servidor(cliente):
             assert v["escritorios"]==3 and v["encender"]["pueden"]==1,v
             assert all("No queda memoria" in x["motivo"] for x in v["encender"]["no"]),v
             x=await p.pedir("despliegues",{**NUEVO,"sello":v["sello"]},s=201)
-            assert x["distinto"] is False and fila(p.datos,"SELECT count(*) FROM escritorios WHERE despliegue=? AND estado='listo'",x["id"])==[(1,)],x
+            assert x["distinto"] is False and await p.fila("SELECT count(*) FROM escritorios WHERE despliegue=? AND estado='listo'",x["id"])==[(1,)],x
     finally:
         del os.environ["VDI_RAM_MAX"]
 
