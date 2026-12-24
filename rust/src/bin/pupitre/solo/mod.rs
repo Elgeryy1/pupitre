@@ -78,8 +78,8 @@ mod grupos;
 mod guardar_proveedor;
 mod guardar_saml;
 mod guia;
-mod hora_punta;
 pub(crate) mod historia;
+mod hora_punta;
 // Falta enganchar el repaso al arrancar y el periódico: ver ESTADO.md.
 #[allow(dead_code)]
 mod historial_fondo;
