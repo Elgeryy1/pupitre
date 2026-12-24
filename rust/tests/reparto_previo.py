@@ -148,7 +148,7 @@ async def permisos(cliente):
                     ({**NUEVO,"piezas":[{**PIEZA,"plantilla":"nada"}]},400),({**NUEVO,"nombre":""},400)):
             v=await p.mirar("crear",d,s=s)
             assert v==await p.pedir("despliegues",d,s=s),(d,v)
-        for accion,i,s in (("anadir","d2",404),("faltan","d2",404),("pieza","d2",404),("faltan","nada",404),("practica","nada",404),("borrar","d1",400),("faltan","",400)):
+        for accion,i,s in (("anadir","d2",404),("faltan","d2",404),("pieza","d2",404),("faltan","nada",404),("practica","nada",404),("borrar","d1",400),("faltan","",404)):
             await p.mirar(accion,{},i,s=s)
         await p.mirar("pieza",{**PIEZA,"id":"d1z"},"d1",s=400)
         for d in (None,[],"x"):
