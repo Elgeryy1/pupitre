@@ -254,8 +254,10 @@ fn apagados(e: &mut Estado, ahora: f64) -> Result<bool, Error> {
                         "sin uso",
                     )
                 };
-                e.probar(|bd, motor| {
-                    Reloj { bd, motor, ahora }.parar(&x.id, motivo)?;
+                let hecho = e.probar(|bd, motor| {
+                    if !(Reloj { bd, motor, ahora }.parar(&x.id, motivo)?) {
+                        return Ok(false);
+                    }
                     bd.execute(
                         "INSERT INTO registro(cuando,quien,que) VALUES(?,'portal',?)",
                         params![
@@ -263,10 +265,12 @@ fn apagados(e: &mut Estado, ahora: f64) -> Result<bool, Error> {
                             format!("Para «{}» de {}: {nota}", x.nombre, x.usuario)
                         ],
                     )?;
-                    Ok(())
+                    Ok(true)
                 })?;
-                e.equipos.avisados.remove(&x.id);
-                parado = true;
+                if hecho {
+                    e.equipos.avisados.remove(&x.id);
+                    parado = true;
+                }
             }
             Some(_) => {}
         }

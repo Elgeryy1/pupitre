@@ -421,20 +421,13 @@ impl PortalSolo {
         Ok(sesion::json_respuesta(StatusCode::OK, datos))
     }
 
-    pub(super) fn probar_avisos_cuidado(
-        &self,
-        huella: &str,
-        datos: Option<Value>,
-    ) -> Result<Respuesta, Error> {
+    pub(super) fn probar_avisos_cuidado(&self, huella: &str) -> Result<Respuesta, Error> {
         let (cfg, clave, para, sitio) = {
             let estado = self.estado()?;
             let bd = &estado.bd.0;
             let ahora = segundos()?;
             if let Err(r) = self.autorizar(bd, huella, ahora, Rol::Admin, false, false)? {
                 return Ok(r.unwrap_or_else(pendiente));
-            }
-            if datos.is_none() {
-                return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida."));
             }
             let cfg = sesion::ajuste(bd, "correo")?;
             if vacio(&cfg["servidor"]) {

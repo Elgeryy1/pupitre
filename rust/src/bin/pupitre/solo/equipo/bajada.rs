@@ -234,11 +234,15 @@ impl Tarea {
         }
         self.hacer(move |t, e| {
             t.mia(e)?;
+            let cabeza = e.motor.leer(&volumen, 0, CABEZA.min(tam))?;
+            if let Some(m) = reconocer(&tipo, &cabeza, tam) {
+                return Ok(Err(no(m)));
+            }
             e.bd.0.execute("UPDATE medios SET recibido=?1,estado='listo',aviso='',tocado=?2 WHERE id=?3 AND estado='bajando'",
                 params![tam, segundos()?, t.id])?;
-            Ok(())
+            Ok(Ok(()))
         })
-        .await?;
+        .await??;
         Ok(())
     }
 

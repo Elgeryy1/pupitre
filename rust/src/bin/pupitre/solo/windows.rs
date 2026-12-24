@@ -522,10 +522,10 @@ impl PortalSolo {
         let huella = quien.huella;
         let destino = self.datos.join("windows").join(&cfg.archivo);
         tokio::task::spawn_blocking(move || -> Result<Respuesta, Error> {
-            paso.guardar(&destino)?;
-            let bytes = std::fs::read(&destino)?;
+            let bytes = std::fs::read(&paso.0)?;
             let iso = imagen(&bytes)?;
             let huella_iso = sha256_bytes(&iso);
+            let mut paso = Some(paso);
             let mut estado = p.estado()?;
             let mut motor = estado.motor.clone();
             let res = estado.bd.a_la_vez(|bd| {
@@ -534,6 +534,9 @@ impl PortalSolo {
                     Ok((c, _)) => c,
                     Err(r) => return Ok(Err(r.unwrap_or_else(pendiente))),
                 };
+                if let Some(paso) = paso.take() {
+                    paso.guardar(&destino)?;
+                }
                 montar_en_tx(
                     bd,
                     &mut motor,

@@ -227,10 +227,32 @@ async def inactivas(cliente):
             assert dict(f[:2] for f in db.execute(ESTADOS))==dict(i="apagado",j="apagado",k="apagado",d="listo",b="error"),db.execute(ESTADOS).fetchall()
 
 
+async def uno_que_falla(cliente):
+    """Que un escritorio no se pueda parar no deja en marcha a los demás, ni a medias al que falla."""
+    def inicio(a):
+        gente(a)
+        a.hacer("INSERT INTO recursos VALUES('lic','Licencias','',9,1,1,5)")
+        for i,p in (("a",4),("b",4),("c",5),("d",5)):
+            escritorio(a,i,p)
+        for i in "cd":
+            a.hacer("INSERT INTO usa VALUES(?,'lic',?)",i,time.time()-200)
+        a.hacer("UPDATE personas SET activa=0 WHERE id=4")
+    async with portales(inicio) as (_,_,datos,_):
+        with closing(sqlite3.connect(datos/"portal.db")) as db:
+            db.executescript("""CREATE TRIGGER falla BEFORE UPDATE ON usos WHEN NEW.abierto=0 AND NEW.escritorio IN('a','c') BEGIN SELECT RAISE(ABORT,'fallo'); END""")
+            for i in "abcd":
+                db.execute("INSERT INTO usos(escritorio,titulo,persona,usuario,nombre,rol,grupo,categoria,ram,cpu,desde,hasta,abierto) VALUES(?,?,4,'u','U','alumno','A','general',1024,1,1,1,1)",(i,i))
+            db.commit()
+        async with rust(datos):
+            await asyncio.sleep(8)
+        with closing(sqlite3.connect(datos/"portal.db")) as db:
+            assert dict(f[:2] for f in db.execute(ESTADOS))==dict(a="listo",b="apagado",c="listo",d="apagado"),db.execute(ESTADOS).fetchall()
+
+
 async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
         await http(cliente)
-        await asyncio.gather(a_su_hora(cliente),fin_de_reservas(cliente),examen_y_corte(cliente),inactivas(cliente))
+        await asyncio.gather(a_su_hora(cliente),fin_de_reservas(cliente),examen_y_corte(cliente),inactivas(cliente),uno_que_falla(cliente))
 
 
 asyncio.run(principal())

@@ -145,6 +145,7 @@ struct Trozo {
     id: String,
     volumen: String,
     desde: i64,
+    largo: i64,
 }
 
 /// Comprueba el turno y lo aparta: nadie más escribe en ese medio hasta «terminar».
@@ -173,17 +174,18 @@ fn reservar(c: &mut Contexto<'_>, largo: Option<i64>) -> Res<Trozo> {
             None,
         )));
     }
-    if !largo.is_some_and(|n| n > 0 && n <= TROZO && recibido + n <= tam) {
+    let Some(largo) = largo.filter(|&n| n > 0 && n <= TROZO && recibido + n <= tam) else {
         return Err(Fallo::Aviso(
             StatusCode::PAYLOAD_TOO_LARGE,
             "El trozo no tiene el tamaño esperado.".into(),
         ));
-    }
+    };
     c.equipos.escribiendo.insert(id.to_owned());
     Ok(Trozo {
         id: id.to_owned(),
         volumen,
         desde: recibido,
+        largo,
     })
 }
 
@@ -213,18 +215,25 @@ pub(in crate::solo) async fn recibir(
     };
     // Va aparte: si quien sube se marcha, lo que ha llegado se aprovecha igual.
     tokio::spawn(async move {
-        let escrito = copiar(&p, r.into_body(), &t).await;
+        let escrito = copiar(&p, r.into_body(), &t, t.largo).await;
         tokio::task::spawn_blocking(move || terminar(&mut *p.estado()?, &t, escrito)).await?
     })
     .await?
 }
 
-async fn copiar(p: &Arc<PortalSolo>, mut cuerpo: Incoming, t: &Trozo) -> Result<i64, Error> {
-    let (mut escrito, mut junto, mut sigue) = (0, Vec::new(), true);
+async fn copiar(p: &Arc<PortalSolo>, mut cuerpo: Incoming, t: &Trozo, largo: i64) -> Res<i64> {
+    let (mut escrito, mut junto, mut sigue) = (0i64, Vec::new(), true);
     while sigue {
         match tokio::time::timeout(Duration::from_secs(60), cuerpo.frame()).await {
             Ok(Some(Ok(f))) => {
                 if let Ok(dato) = f.into_data() {
+                    if escrito
+                        .saturating_add(junto.len() as i64)
+                        .saturating_add(dato.len() as i64)
+                        > largo
+                    {
+                        return recursos::mal("Petición no válida.");
+                    }
                     junto.extend_from_slice(&dato);
                 }
             }
@@ -235,16 +244,23 @@ async fn copiar(p: &Arc<PortalSolo>, mut cuerpo: Incoming, t: &Trozo) -> Result<
             let n = dato.len() as i64;
             let (p, volumen, desde) = (p.clone(), t.volumen.clone(), t.desde + escrito);
             tokio::task::spawn_blocking(move || p.estado()?.motor.escribir(&volumen, desde, &dato))
-                .await??;
+                .await
+                .map_err(Error::from)??;
             escrito += n;
         }
     }
     Ok(escrito)
 }
 
-fn terminar(e: &mut Estado, t: &Trozo, escrito: Result<i64, Error>) -> Result<Respuesta, Error> {
+fn terminar(e: &mut Estado, t: &Trozo, escrito: Res<i64>) -> Result<Respuesta, Error> {
     e.equipos.escribiendo.remove(&t.id);
-    let recibido = t.desde + escrito?;
+    let escrito = match escrito {
+        Ok(n) => n,
+        Err(Fallo::Aviso(s, m)) => return Ok(error(s, &m)),
+        Err(Fallo::Interno(err)) => return Err(err),
+        Err(Fallo::Hecho(_)) => return Err("Respuesta inesperada.".into()),
+    };
+    let recibido = t.desde + escrito;
     let motor = &e.motor;
     let ahora = segundos()?;
     e.bd.a_la_vez(|bd| {

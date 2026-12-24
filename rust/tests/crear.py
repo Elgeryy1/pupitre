@@ -8,7 +8,7 @@ import uuid
 
 import aiohttp
 from devolver import devolver
-from entregas import copia, peticiones, retirar, uefi
+from entregas import copia, peticiones, retirar, sin_segundo_disco, uefi
 from solo_base import Falso, igual, portales, registro, rust
 
 
@@ -225,6 +225,7 @@ async def principal():
         await baja_medio(cliente)
         await copia(cliente)
         await uefi(cliente)
+        await sin_segundo_disco(cliente)
         await retirar(cliente)
         await peticiones(cliente)
         await devolver(cliente)

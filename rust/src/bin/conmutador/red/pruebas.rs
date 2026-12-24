@@ -179,3 +179,29 @@ fn ofertas_y_renovaciones() -> Result<(), &'static str> {
     }
     Ok(())
 }
+
+#[test]
+fn no_aprende_mac_de_trama_suplantada() -> Result<(), &'static str> {
+    let mut c = Conmutador::default();
+    let h = Instant::now();
+    c.poner(&orden(true, 100), h)?;
+    let mut ip = [0; 20];
+    ip[0] = 0x45;
+    ip[12..16].copy_from_slice(&[10, 100, 1, 198]);
+    let carga = [&[8, 0][..], &ip].concat();
+    assert!(envia(&mut c, h, 97, FALSA, TODAS, &carga).is_empty());
+    assert!(!c.aprendidas.contains_key(&(1, FALSA)));
+    assert_eq!(envia(&mut c, h, 98, B, FALSA, b"hola"), [97, 100]);
+    Ok(())
+}
+
+/// Un cliente DHCP que lee tramas crudas calcula el puerto con el largo anunciado, aunque sea imposible.
+#[test]
+fn no_reparte_con_cabecera_ip_imposible() {
+    let mia = Ipv4Addr::new(10, 100, 0, 68);
+    let mut trama = [B.as_slice(), &A, &[8, 0], &[0; 20]].concat();
+    trama[14] = 0x43;
+    trama[23] = 17;
+    trama[26..30].copy_from_slice(&mia.octets());
+    assert!(suplanta(&trama, Some(mia), &HashSet::from([mia])));
+}

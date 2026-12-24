@@ -977,8 +977,10 @@ impl PortalSolo {
                 let mirar_vigia = vuelta % 2 == 1;
                 let hecho =
                     tokio::task::spawn_blocking(move || p.vuelta_cuidado(mirar_vigia)).await;
-                if !matches!(hecho, Ok(Ok(()))) {
-                    eprintln!("No se ha podido revisar el cuidado del servidor.");
+                match hecho {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => eprintln!("No se ha podido revisar el cuidado del servidor: {e}"),
+                    Err(_) => eprintln!("No se ha podido revisar el cuidado del servidor."),
                 }
             }
         });
@@ -1095,7 +1097,8 @@ impl PortalSolo {
         };
 
         // Mediciones de sistema y carpeta de copias fuera del bloqueo de SQLite.
-        let lectura = servidor::medir(false).ok();
+        // Sin ellas no se sigue: parecería que lo que iba mal ya está arreglado.
+        let lectura = servidor::medir(false)?;
         let datos_libre = libre_en_ruta(&self.datos);
         let caduca_tls = self.ficha_https().and_then(|f| f["caduca"].as_f64());
         let (carpeta_copia_mal, copia_mismo_disco) = if revisar_lentas {
@@ -1109,21 +1112,17 @@ impl PortalSolo {
             let Estado {
                 bd, motor, cuidado, ..
             } = &mut *e;
-            let servidor_problemas = if let Some(x) = &lectura {
-                servidor::problemas(
-                    &bd.0,
-                    motor,
-                    x,
-                    &servidor::Espacio {
-                        total: disco_total,
-                        libre: disco_libre,
-                    },
-                    antes_activos.contains("disco"),
-                    ahora as i64,
-                )?
-            } else {
-                Vec::new()
-            };
+            let servidor_problemas = servidor::problemas(
+                &bd.0,
+                motor,
+                &lectura,
+                &servidor::Espacio {
+                    total: disco_total,
+                    libre: disco_libre,
+                },
+                antes_activos.contains("disco"),
+                ahora as i64,
+            )?;
             let entorno = Entorno {
                 servidor_problemas,
                 disco_libre,

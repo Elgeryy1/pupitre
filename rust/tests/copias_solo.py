@@ -604,18 +604,21 @@ async def programada(cliente):
             assert [(s["volumen"],s["nombre"]) for s in x["saltados"]]==[("vdi-f","«f» de Alumno")] and not copias.comprobar(r.c/x["id"])
 
 
+async def prueba_de(r):
+    await r("POST","cuidado/comprobar",{"copia":True},202)
+    for _ in range(500):
+        x=await r("GET","cuidado")
+        if x["comprobando"] is None:
+            return x["historial"][0]["resultado"],x["historial"][0]["texto"]
+        await asyncio.sleep(.02)
+    raise AssertionError("No acaba de comprobar la copia")
+
+
 async def que_sirva(cliente):
     """«Comprobar la última copia» de Cuidado: lee enteros los discos de un escritorio cada vez, el que hace más que no se mira."""
     async with solo(cliente) as (abrir,datos):
         async with abrir() as r:
-            async def prueba():
-                await r("POST","cuidado/comprobar",{"copia":True},202)
-                for _ in range(500):
-                    x=await r("GET","cuidado")
-                    if x["comprobando"] is None:
-                        return x["historial"][0]["resultado"],x["historial"][0]["texto"]
-                    await asyncio.sleep(.02)
-                raise AssertionError("No acaba de comprobar la copia")
+            prueba=lambda: prueba_de(r)
             c=envejecer(await r.copia(),1)
             antes=foto(datos/"discos-de-prueba")
             for _ in range(2):
@@ -632,6 +635,13 @@ async def que_sirva(cliente):
             assert que=="mal" and "no se pueden leer sus cuentas" in texto,(que,texto)
         probada=json.loads(filas(datos/"portal.db","SELECT valor FROM ajustes WHERE clave='copia_probada'")[0][0])
         assert len(probada)==len(set(probada))==3,(probada,"cada vez, otro")
+        # Sin escritorios en la copia, vale una plantilla.
+        with closing(sqlite3.connect(datos/"portal.db")) as db:
+            db.executescript("PRAGMA foreign_keys=OFF; DELETE FROM puntos; DELETE FROM escritorios; DELETE FROM ajustes WHERE clave='copia_probada'")
+        async with abrir() as r:
+            await r.copia()
+            que,texto=await prueba_de(r)
+            assert que=="bien",(que,texto)
 
 
 async def principal():
