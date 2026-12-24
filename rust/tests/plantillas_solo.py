@@ -300,7 +300,7 @@ async def cuotas(cliente):
 
 def todo(ruta):
     with closing(sqlite3.connect(ruta)) as db:
-        nombres=[n for n, in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY 1")]
+        nombres=[n for n, in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'laboratorio' ORDER BY 1")]
         return {n:db.execute(f'SELECT * FROM "{n}"').fetchall() for n in nombres}
 
 

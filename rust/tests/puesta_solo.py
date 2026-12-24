@@ -26,7 +26,8 @@ VIVAS = {"muestras", "problemas", "comprobaciones"}
 def leer(base):
     """El esquema tal como está escrito y todas las filas."""
     with closing(sqlite3.connect(base)) as db:
-        esquema = {(t, n): s for t, n, s in db.execute("SELECT type,name,sql FROM sqlite_master")}
+        # La tabla de los borradores del asistente es solo de Rust y no entra en el esquema común.
+        esquema = {(t, n): s for t, n, s in db.execute("SELECT type,name,sql FROM sqlite_master WHERE tbl_name<>'laboratorio'")}
         filas = {n: sorted(map(repr, db.execute(f"SELECT * FROM {n}"))) for t, n in esquema if t == "table" and n not in VIVAS}
         datos = {n: [list(f) for f in db.execute(f"SELECT * FROM {n}")] for t, n in esquema if t == "table" and n not in VIVAS}
         version = [db.execute(f"PRAGMA {p}").fetchone()[0] for p in ("user_version", "page_size", "encoding", "auto_vacuum", "journal_mode")]
