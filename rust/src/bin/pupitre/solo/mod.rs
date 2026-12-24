@@ -37,6 +37,7 @@ mod crear;
 mod cuenta;
 mod cuidado;
 mod cuidado_fondo;
+mod cuidar_discos;
 mod cuotas;
 mod despedir;
 mod despliegues;
@@ -319,6 +320,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| miniaturas::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
         .or_else(|| espacio::ruta(metodo, camino))
+        .or_else(|| cuidar_discos::ruta(metodo, camino))
         .or_else(|| recursos::ruta(metodo, camino))
         .or_else(|| limites::ruta(metodo, camino))
         .or_else(|| redes::ruta(metodo, camino))
@@ -659,6 +661,7 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "cuidado_discos",
             ],
             true,
         )?;
@@ -700,6 +703,7 @@ impl PortalSolo {
         let copias = copias::Copias::abrir(datos, &mut bd)?;
         windows::preparar(&mut bd, &mut motor, datos, ahora)?;
         cuidado::preparar(&mut bd, &mut motor, datos)?;
+        cuidar_discos::preparar(&mut bd, datos)?;
         let mut aula = directo::Aula::default();
         aula.examenes = examen::preparar(&mut bd, datos, ahora)?;
         let mut cuidado = cuidado::Cuidado::default();
