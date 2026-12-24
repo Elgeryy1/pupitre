@@ -177,7 +177,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Recordar los filtros de cada persona
 
 ### Para el centro
-- ⬜ **Máquina mínima** de 256 MB: hasta cuatro veces más máquinas. Hay que medirlo, y abre muchas de las ideas de clase
+- ⬜ **Máquina mínima** de 256 MB: medida, 256 MB bastan para servicios y red ([cifras](maquina-minima.md)). Está en su rama `g/maquina-minima`, sin unir
 - ⬜ Almacén de paquetes en el servidor: 30 instalaciones sin hundir internet
 - ⬜ Arranque de la clase por tandas y unos minutos antes
 - ⬜ Suspender en vez de apagar, sin perder lo abierto

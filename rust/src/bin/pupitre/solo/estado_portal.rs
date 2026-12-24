@@ -33,7 +33,7 @@ pub(super) fn ver(
     let mut res = json!({
         "escritorios": escritorios(bd, p)?,
         "plantillas": plantillas(bd, p)?,
-        "rams": minimas::NORMALES, "rams_minimas": minimas::MINIMAS, "cpus": CPUS,
+        "rams": minimas::NORMALES, "cpus": CPUS,
         "medios": medios(bd, p)?,
         "sistemas": sistemas(),
         "papelera": papelera(bd, p, &categorias)?,
@@ -188,7 +188,10 @@ fn plantillas(bd: &Connection, p: &Persona) -> Result<Vec<Value>, Error> {
             let fabrica = id == "debian13xfce" || id == minimas::FABRICA;
             let minima = minimas::es(bd, id)?;
             t["fabrica"] = json!(fabrica);
-            t["minima"] = json!(minima);
+            // Solo se dice cuando lo es: Python no tiene mínimas.
+            if minima {
+                t["minima"] = json!(true);
+            }
             t["mia"] = json!(p.al_menos(Rol::Docente) && gobierna(bd, p, dueno)?);
             visibles.push(t);
         }
@@ -263,9 +266,7 @@ fn recursos(bd: &Connection) -> Result<Value, Error> {
         [],
         |r| r.get(0),
     )?;
-    Ok(
-        json!({"ram_uso": ram_uso, "ram_max": ram_max, "rams": minimas::NORMALES, "rams_minimas": minimas::MINIMAS, "cpus": CPUS}),
-    )
+    Ok(json!({"ram_uso": ram_uso, "ram_max": ram_max, "rams": minimas::NORMALES, "cpus": CPUS}))
 }
 
 fn papelera(bd: &Connection, p: &Persona, categorias: &[Value]) -> Result<Value, Error> {
