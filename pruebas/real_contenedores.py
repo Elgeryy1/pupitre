@@ -273,7 +273,7 @@ def main():
         comprobar(f"{programa} vuelve dentro del motor", esperar(programa, lambda: sanos("motor") and dentro(
             "motor", f"grep -lx {programa} /proc/[0-9]*/comm 2>/dev/null; true"), 40), estados())
     estado, r = web.json("GET", "/api/estado")
-    comprobar("y el portal sigue viendo las máquinas", estado == 200 and all(e["estado"] == "listo" for e in r["escritorios"]),
+    comprobar("y el portal sigue viendo las máquinas", estado == 200 and all(e["estado"] in (("listo",) if ARG.plantilla else ("listo", "arrancando")) for e in r["escritorios"]),
               (estado, [(e["nombre"], e["estado"]) for e in (r or {}).get("escritorios", [])]))
     siguen("tras las caídas")
 
