@@ -26,6 +26,7 @@ mod binario;
 mod bloque;
 mod cambiar_correo;
 mod central;
+mod centro;
 mod claves;
 mod claves_firma;
 mod compartir_entradas;
@@ -314,6 +315,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| grupos::ruta(metodo, camino))
         .or_else(|| plantillas::ruta(metodo, camino))
         .or_else(|| portadas::ruta(metodo, camino))
+        .or_else(|| centro::ruta(metodo, camino))
         .or_else(|| equipo::ruta(metodo, camino))
         .or_else(|| escritorios::ruta(metodo, camino))
         .or_else(|| miniaturas::ruta(metodo, camino))
@@ -1001,7 +1003,7 @@ impl PortalSolo {
             (&metodo, api),
             (
                 &Method::GET | &Method::HEAD,
-                "yo" | "acceso/entrada" | "manual/entrada"
+                "yo" | "acceso/entrada" | "manual/entrada" | "centro" | "centro/logo"
             ) | (
                 &Method::POST,
                 "entrar"
@@ -1062,6 +1064,12 @@ impl PortalSolo {
         }
         if lectura && api == "manual/entrada" {
             return manual::entrada(&uri);
+        }
+        if lectura && matches!(api, "centro" | "centro/logo") {
+            return portal
+                .estado()
+                .and_then(|e| centro::publico(&e.bd.0, api))
+                .unwrap_or_else(|_| averia());
         }
         if metodo == Method::POST
             && !con_clave
