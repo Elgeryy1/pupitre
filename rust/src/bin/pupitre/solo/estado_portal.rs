@@ -109,7 +109,10 @@ pub(super) fn ver(
         ahora,
         &mut res,
     )?;
+    let aula = partes.aula.clone();
     partes.poner(bd, p, &mut res)?;
+    // Después de todo: añade a los escritorios y a los despliegues.
+    copiloto::estado(bd, &aula, p, &mut res)?;
     Ok(res)
 }
 

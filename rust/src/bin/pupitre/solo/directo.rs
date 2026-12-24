@@ -78,6 +78,7 @@ type Mirones = Arc<Mutex<Vec<Arc<Dentro>>>>;
 pub struct Aula {
     vistos: HashMap<i64, Instant>,
     bloqueos: Vec<Puesto>,
+    pub(super) parejas: Vec<copiloto::Pareja>,
     muestras: Vec<Muestra>,
     modos: HashMap<(i64, String), Instant>,
     mirones: Mirones,
@@ -94,6 +95,7 @@ impl Default for Aula {
         Self {
             vistos: HashMap::new(),
             bloqueos: vec![],
+            parejas: vec![],
             muestras: vec![],
             modos: HashMap::new(),
             mirones: Default::default(),
@@ -179,7 +181,11 @@ impl Aula {
         dueno: i64,
     ) -> Result<bool, Error> {
         if p.id == dueno && !suplente {
-            return Ok(self.bloqueo_de(bd, p, id)?.is_none());
+            return Ok(self.bloqueo_de(bd, p, id)?.is_none() && !copiloto::tiene_el_turno(self, id));
+        }
+        // El copiloto teclea en su turno, y nunca con la clase parada.
+        if copiloto::es_copiloto(self, id, p.id) {
+            return Ok(copiloto::tiene_el_turno(self, id) && self.bloqueo_de(bd, p, id)?.is_none());
         }
         Ok(match self.modos.get_mut(&(p.id, id.to_owned())) {
             Some(t) => {
@@ -216,6 +222,19 @@ impl Aula {
             .iter()
             .filter(|c| c.escritorio == id && c.persona == persona && !c.suplente);
         Ok(suyas.map(|c| c.visor).collect())
+    }
+
+    /// Con qué está abierto ese escritorio, sea de quien sea.
+    pub(super) fn abiertas_de(&self, id: &str) -> Result<Vec<&'static str>, Error> {
+        let l = self.abiertas.lista()?;
+        Ok(l.iter()
+            .filter(|c| c.escritorio == id)
+            .map(|c| c.visor)
+            .collect())
+    }
+    /// Si tiene su pantalla delante, en el navegador y como sí mismo.
+    pub(super) fn conectado_en_navegador(&self, id: &str, persona: i64) -> Result<bool, Error> {
+        Ok(self.con_que(id, persona)?.contains(&"navegador"))
     }
 
     /// Total de pantallas abiertas en todo el portal.
@@ -410,15 +429,24 @@ impl Aula {
             )
             .optional()?;
         let mostrada = self.muestras.iter().find(|m| m.escritorio == id);
+        let invitado = copiloto::es_copiloto(self, id, p.id);
         let mut res = json!({"propia":propia,"vigilada":propia && p.rol==Rol::Alumno,
             "mostrada":mostrada.map(|m|&m.puesto.ambito.nombre),"dentro":self.quien_mira(id,Some(p.id))?,
             "ayuda":ayuda.map(|(id,cuando)|json!({"id":id,"cuando":cuando}))});
+        if invitado {
+            res["copiloto"] = true.into();
+        }
+        copiloto::situacion(bd, self, p, id, &mut res)?;
         if !propia {
             let mut parada = false;
             for b in &self.bloqueos {
                 parada = parada || cumple(bd, &b.ambito, "e.id", &id)?;
             }
             res["de"] = nombre(bd, dueno)?.into();
+            // Lo del docente (mensajes, ayudas) no es cosa del copiloto.
+            if invitado {
+                res["ayuda"] = Value::Null;
+            }
             res["modo"] = if self.modos.contains_key(&(p.id, id.to_owned())) {
                 "controlar"
             } else {
@@ -650,11 +678,14 @@ fn no_mostrar(c: &mut Contexto<'_>) -> Res<Cambio> {
 }
 
 fn revisar(bd: &mut Escritor, aula: &mut Aula, ahora: Instant) -> Result<(), Error> {
-    if aula.ocioso() {
+    if aula.ocioso() && aula.parejas.is_empty() {
         return Ok(());
     }
     let mut copia = aula.clone();
-    let sueltos = copia.vencer(ahora);
+    let mut sueltos = copia.vencer(ahora);
+    if !copia.parejas.is_empty() {
+        sueltos.extend(copiloto::repasar(&bd.0, &mut copia, canales::hora()?)?);
+    }
     if !sueltos.is_empty() {
         let hora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| {

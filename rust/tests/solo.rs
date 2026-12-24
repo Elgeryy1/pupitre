@@ -205,6 +205,11 @@ fn crear_escritorios() -> std::io::Result<()> {
 }
 
 #[test]
+fn conductor_y_copiloto() -> std::io::Result<()> {
+    probar("tests/copiloto_solo.py")
+}
+
+#[test]
 fn recursos_y_reservas() -> std::io::Result<()> {
     probar("tests/recursos.py")
 }

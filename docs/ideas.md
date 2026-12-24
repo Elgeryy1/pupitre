@@ -118,7 +118,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ **El relevo:** heredas la máquina de un compañero y su documentación. Con alumnos, permiso del centro
 - ⬜ **Retos y duelo en red cerrada:** atacar y defender sin salir del aula. En clase, permiso del centro
 - ⬜ **¿Qué ha cambiado?** Archivos y programas distintos de la plantilla
-- ⬜ **Conductor y copiloto:** dos personas en un escritorio, por turnos
+- ⬜ **Conductor y copiloto:** dos personas en un escritorio, por turnos (hecho en la rama `g/copiloto`, sin unir)
 - ⬜ **Tinta encima:** dibujar sobre la pantalla que se enseña
 - ⬜ **Nube de clase:** pedir máquinas con código
 - ⬜ **La factura:** cuánto habría costado y gastado cada máquina

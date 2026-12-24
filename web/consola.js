@@ -15,7 +15,7 @@ const $ = (i) => document.getElementById(i);
 // Dos formas de llegar: con cuenta (/consola?id=…) o con un enlace directo (/enlace#ficha), que solo deja encender, ver y reiniciar.
 const libre = location.pathname === "/enlace", ficha = libre ? location.hash.slice(1) : "", id = new URLSearchParams(location.search).get("id") || "";
 const base = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/` + (libre ? "enlace" : `escritorios/${encodeURIComponent(id)}`), protocolos = libre ? ["binary", "ficha." + ficha] : [];
-let rfb = null, intento = 0, info = null, espera, cuenta, yo = null, manda = true;
+let rfb = null, intento = 0, info = null, espera, cuenta, yo = null, manda = true, invitado = false;
 const guardado = (k, d) => { try { return localStorage.getItem("consola-" + k) ?? d; } catch { return d; } }, guardar = (k, v) => { try { localStorage.setItem("consola-" + k, v); } catch { /* sin almacenamiento, no se recuerda */ } };
 
 const oyentes = {}, avisa = (suceso) => (oyentes[suceso] || []).forEach((f) => { try { f(); } catch (e) { console.error(e); } });
@@ -39,6 +39,9 @@ async function consultar() {
     const d = await api("estado");
     info = d.escritorios.find((e) => e.id === id) || null;
     if (info) info.sonido = d.visores?.sonido !== false;
+    // De copiloto solo hay pantalla, teclado y ratón.
+    const x = !info && d.copiloto?.find((y) => y.escritorio === id && y.aceptada);
+    if (x) { invitado = true; info = { id, nombre: x.nombre, estado: x.estado, visores: ["navegador"], mirando: 0 }; $("portapapeles").hidden = true; $("panel").hidden = true; }
     yo ||= (await api("yo")).persona;
   }
   if (info) {
@@ -63,6 +66,7 @@ async function conectar() {
   try { await consultar(); } catch (e) { return e.codigo === 409 ? cerrado(e.message) : reintentar(e.codigo ? e.message.replace(/\.$/, "") : "El portal no responde"); }
   if (rfb) return;                                    // mientras se preguntaba, otra pulsación ya la ha abierto
   if (!info) $("reinicio").hidden = true;
+  if (!info && invitado) { $("pantalla").replaceChildren(); decir(""); espera = setTimeout(conectar, 5000); return corte("Ya no estás de copiloto", "Se ha acabado o lo han cortado. Para volver, te tienen que invitar otra vez."); }
   if (!info) return libre ? corte("Este enlace ya no sirve", "Ha caducado o lo han desactivado. Pide otro a quien te lo dio.") : corte("Este escritorio no está disponible", "Puede que se haya eliminado o que no sea tuyo.");
   if (info.no_abre) return cerrado(info.no_abre);
   if (info.estado === "apagado" || info.estado === "error") {

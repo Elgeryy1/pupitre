@@ -32,6 +32,7 @@ mod compartir_entradas;
 mod config_proveedor;
 mod configuracion_acceso;
 pub(crate) mod copias;
+mod copiloto;
 mod correo_smtp;
 mod crear;
 mod cuenta;
@@ -294,6 +295,8 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         return Some(Ruta::nueva(Rol::Alumno, cuenta::ver));
     }
     horarios::ruta(metodo, camino)
+        // Antes que escritorios y despliegues, que recogen cualquier orden.
+        .or_else(|| copiloto::ruta(metodo, camino))
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| avisos::ruta(metodo, camino))
         .or_else(|| ajustes_entradas::ruta(metodo, camino))
@@ -659,6 +662,7 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "copiloto_despliegues",
             ],
             true,
         )?;

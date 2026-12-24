@@ -15,6 +15,7 @@ Portal para crear y usar escritorios virtuales desde el navegador. Es una **prim
 - Guarda puntos de recuperación de cada disco, a mano o cada cierto tiempo. Restaurar deja uno.
 - Muestra todas las pantallas de la clase en «Aula en vivo». El alumnado ve un aviso de que su docente puede ver su pantalla, y otro si hay una segunda conexión. Desde ahí se bloquea el teclado, se enseña una pantalla a todo el grupo y se manda un mensaje.
 - Reparte varios escritorios a un grupo de una vez («Despliegues»), manda archivos y recoge entregas («Tareas»).
+- Conductor y copiloto, si el docente lo permite en el despliegue: cada persona invita a alguien de su clase a su escritorio. Los dos ven la pantalla y solo uno tiene el teclado y el ratón; se pide, se cede o cambia solo cada pocos minutos, y su dueño lo recupera o corta en un clic. Solo en el navegador y nunca en examen.
 - Comprueba prácticas dentro de cada escritorio y propone una nota («Prácticas»).
 - Recoge la máquina entera («Entregas»): el alumnado pulsa «Entregar mi máquina», el escritorio se apaga un momento, se copia y vuelve. Su docente abre una copia de usar y tirar, sin red, y lo entregado no cambia. Se guardan 90 días desde el plazo, con aviso una semana antes.
 - Se conecta a Moodle (LTI 1.3): el alumnado abre su escritorio desde el curso y las notas publicadas vuelven a Moodle.

@@ -264,6 +264,7 @@ fn quien_esta_dentro() -> Result<(), Error> {
 
 /// Lo que lee `GET /api/estado` de las demás partes.
 const PARTES: &str = "
+    CREATE TABLE copiloto_despliegues(despliegue TEXT);
 ALTER TABLE personas ADD activa INTEGER DEFAULT 1;
 ALTER TABLE despliegues ADD detalle TEXT;
 ALTER TABLE despliegues ADD restaurable INTEGER;
