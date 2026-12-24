@@ -85,7 +85,7 @@ ok("la parada no se retrasa", time.time() - fin < 90, f"{time.time() - fin:.0f} 
 
 # Sin agente: no hay a quién avisar y se para igual.
 b = preparar("Sin agente")
-dentro(b, "systemd-run --on-active=2 systemctl stop qemu-guest-agent"); time.sleep(5)
+dentro(b, "systemd-run --on-active=2 --timer-property=AccuracySec=100ms systemctl stop qemu-guest-agent"); time.sleep(5)
 ok("el agente ya no contesta", dentro(b, "echo si") is None)
 base("UPDATE escritorios SET apagar_tras=1,encendido=? WHERE id=?", time.time() - 60, b)
 fin = espera("el portal da la hora", 30, lambda: bien("GET", f"equipos/{b}/aviso")["apaga"])
