@@ -70,6 +70,7 @@ mod horarios;
 mod http_proveedor;
 mod identidades_acceso;
 mod importar;
+mod informe;
 mod inscripciones;
 pub(crate) mod invitado;
 mod ldap_leer;
@@ -335,6 +336,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| asistente::ruta(metodo, camino))
         .or_else(|| examen::ruta(metodo, camino))
         .or_else(|| practicas::ruta(metodo, camino))
+        .or_else(|| informe::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(

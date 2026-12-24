@@ -17,3 +17,4 @@ import "./ordenes.js";
 import "./manual.js";
 import "./cuidado.js";
 import "./diagnostico.js";
+import "./informe.js";

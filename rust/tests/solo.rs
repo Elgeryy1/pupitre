@@ -780,3 +780,8 @@ fn atrasados() -> std::io::Result<()> {
 fn por_que_no_me_va() -> std::io::Result<()> {
     probar("tests/diagnostico_solo.py")
 }
+
+#[test]
+fn informe_mensual() -> std::io::Result<()> {
+    probar("tests/informe_solo.py")
+}
