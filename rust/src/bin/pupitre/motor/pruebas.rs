@@ -240,7 +240,15 @@ impl Maquina for Una {
         self.0.simple("cambiar", json!(xml))
     }
     fn apagar(&self, modo: u32) -> Res<()> {
-        self.0.simple("apagar", json!(modo))
+        // Solo hace caso si la prueba lo dice.
+        let quita = |e: &mut Value| {
+            if let (true, Some(l)) = (e["obedece"] == true, e["maquinas"].as_object_mut()) {
+                l.remove(&self.1);
+            }
+        };
+        self.0
+            .hacer("apagar", json!(modo), Value::Null, quita)
+            .map(drop)
     }
     fn reiniciar(&self) -> Res<()> {
         self.simple("reiniciar")
@@ -584,6 +592,46 @@ pub fn de_mentira(estado: Value, fallos: Value) -> Res<(Falso, Maquinas)> {
     f.poner(estado, fallos);
     let m = maquinas(&f, &Arc::default(), "/x")?;
     Ok((f, m))
+}
+
+/// El motor entero sobre la mentira, para probar el portal con él.
+pub struct Identidad {
+    f: Falso,
+    discos: Mentira,
+    pub kvm: Kvm,
+}
+impl Identidad {
+    /// Una máquina en marcha con ese disco. `responde`: lo que contesta su agente.
+    pub fn nuevo(carpeta: &str, uuid: &str, disco: &str, responde: Value) -> Res<Self> {
+        let (f, discos) = (Falso::default(), Mentira::nueva(carpeta));
+        Pozo::refrescar(&discos)?;
+        let taller = Taller::nuevo(maquinas(&f, &Arc::default(), carpeta)?, discos.almacen());
+        let kvm = Kvm::nuevo(taller, de_lista(&Definiciones::default()));
+        let xml = format!(
+            "<domain><devices><disk type='file' device='disk'><source file='{carpeta}/{disco}'/><target dev='vda'/></disk></devices></domain>"
+        );
+        let maquinas = json!({uuid:{"nombre":"vdi-prueba","xml":xml,"estado":[1,1]}});
+        f.poner(
+            json!({"obedece":true,"maquinas":maquinas}),
+            json!({"agente":responde}),
+        );
+        discos.apuntado();
+        Ok(Self { f, discos, kvm })
+    }
+    pub fn sorda(&self) {
+        cerrar(&self.f.0).estado["obedece"] = json!(false);
+    }
+    pub fn fallar_discos(&self, v: Value) {
+        self.discos.fallar(v);
+    }
+    /// Órdenes al agente y de apagado, en orden, y los discos creados o borrados.
+    pub fn apuntado(&self) -> (Vec<String>, Vec<String>) {
+        let l = std::mem::take(&mut cerrar(&self.f.0).diario);
+        let l = l.iter().filter(|x| x[0] == "agente" || x[0] == "apagar");
+        let discos = self.discos.apuntado().into_iter();
+        let discos = discos.filter(|x| x.starts_with("crear") || x.starts_with("borrar"));
+        (l.map(Value::to_string).collect(), discos.collect())
+    }
 }
 
 /// Lo arranca `tests/maquinas_libvirt.py` con las mismas órdenes que da a `vdi/motor.py`.

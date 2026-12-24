@@ -15,6 +15,9 @@ use std::{
 };
 
 const AUN_NO: &str = "Este cambio aún no se puede hacer con el motor real.";
+/// Falta su guion: la plantilla llevaría la identidad del original.
+pub(super) const SIN_WINDOWS: &str =
+    "Este servidor aún no puede preparar un Windows para copiarlo. No se ha cambiado nada.";
 
 /// Un cambio en libvirt.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,6 +36,8 @@ pub(super) enum Obra {
     Borrar(String),
     BorrarBase(String),
     // Antes de confirmar
+    /// Con la máquina encendida: lo hace su agente.
+    SinIdentidad(String),
     /// Vuelve cuando ya está parada.
     Parar {
         uuid: String,
@@ -43,6 +48,8 @@ pub(super) enum Obra {
     Vacio(String, i64),
     Desde(String, String),
     Capa(String, String),
+    /// Las variables UEFI: unos KiB que no se apartan, o el sitio del disco contaría dos veces.
+    Vars(String, String),
     Copia(String, String),
     Ampliar(String, i64),
     Liberar {
@@ -64,6 +71,7 @@ impl Obra {
             | Self::Forzar(uuid)
             | Self::Reiniciar { uuid, .. }
             | Self::Parar { uuid, .. }
+            | Self::SinIdentidad(uuid)
             | Self::Tpm(uuid) => uuid,
             Self::Borrar(n)
             | Self::BorrarBase(n)
@@ -71,6 +79,7 @@ impl Obra {
             | Self::Vacio(n, _)
             | Self::Desde(_, n)
             | Self::Capa(_, n)
+            | Self::Vars(_, n)
             | Self::Copia(_, n)
             | Self::Ampliar(n, _)
             | Self::Liberar { volumen: n, .. }
@@ -84,6 +93,7 @@ impl Obra {
             Self::Vacio(n, _)
             | Self::Desde(_, n)
             | Self::Capa(_, n)
+            | Self::Vars(_, n)
             | Self::Copia(_, n)
             | Self::Incorporar(n, ..) => Some(n),
             _ => None,
@@ -114,6 +124,8 @@ pub enum Que {
     /// Un punto de recuperación nuevo: su número, su nombre y quién lo guarda.
     Guardar(String, String, Option<i64>),
     Volver(String),
+    /// Una plantilla nueva o una versión.
+    Plantilla(super::plantillas::Guardado),
 }
 
 #[derive(Clone)]
@@ -303,13 +315,19 @@ impl Motor for Real {
         self.nuestro(nuevo)?;
         self.antes(Obra::Capa(origen.into(), nuevo.into()))
     }
+    fn copiar_vars(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
+        self.nuestro(nuevo)?;
+        self.antes(Obra::Vars(origen.into(), nuevo.into()))
+    }
     fn copiar_disco(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
         self.nuestro(nuevo)?;
         self.antes(Obra::Copia(origen.into(), nuevo.into()))
     }
-    // Hasta que se pueda copiar el disco, no se limpia nada: el escritorio se quedaría sin sus claves para nada.
-    fn sin_identidad(&mut self, _uuid: &str, _windows: bool) -> Result<(), Error> {
-        Err(AUN_NO.into())
+    fn sin_identidad(&mut self, uuid: &str, windows: bool) -> Result<(), Error> {
+        if windows {
+            return Err(SIN_WINDOWS.into());
+        }
+        self.antes(Obra::SinIdentidad(uuid.into()))
     }
     fn propio(&self, nombre: &str) -> bool {
         self.kvm.propio(nombre)
@@ -455,6 +473,7 @@ reparte! {
     fn disco_vacio(&mut; nombre: &str, gib: i64) -> Res<()>;
     fn copiar_capa(&mut; origen: &str, nuevo: &str) -> Res<()>;
     fn copiar_disco(&mut; origen: &str, nuevo: &str) -> Res<()>;
+    fn copiar_vars(&mut; origen: &str, nuevo: &str) -> Res<()>;
     fn sin_identidad(&mut; uuid: &str, windows: bool) -> Res<()>;
     fn propio(&; nombre: &str) -> bool;
     fn existe_disco(&; nombre: &str) -> Res<bool>;
