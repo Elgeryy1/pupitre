@@ -30,7 +30,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         (&Method::POST, ["nube", "guardar"]) => Ruta::nueva(Rol::Alumno, guardar),
         (&Method::POST, ["nube", "aplicar"]) => Ruta::nueva(Rol::Alumno, aplicar),
         (&Method::POST, ["nube", "permiso"]) => Ruta::nueva(Rol::Docente, permiso),
-        (&Method::DELETE, ["nube", id]) if sesion::consultas::codigo(id) => {
+        (&Method::DELETE, ["nube", id]) if id.parse::<i64>().is_ok() => {
             Ruta::nueva(Rol::Alumno, olvidar)
         }
         _ => return None,
