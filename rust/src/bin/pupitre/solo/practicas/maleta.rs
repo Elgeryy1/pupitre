@@ -36,7 +36,8 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         ["maletas"] if lee => d(|c| resolver(lista(c))),
         ["maletas"] if pone => d(|c| resolver(nueva(c))),
         ["maletas", "casos"] if lee => d(|_| {
-            let l = casos::CASOS.map(|(id, titulo, que)| json!({"id":id,"titulo":titulo,"que":que}));
+            let l =
+                casos::CASOS.map(|(id, titulo, que)| json!({"id":id,"titulo":titulo,"que":que}));
             Ok(Cambio::json(StatusCode::OK, json!(l), None))
         }),
         ["maletas", "mias"] if lee => Some(Ruta::nueva(Rol::Alumno, |c| resolver(mias(c)))),
@@ -122,7 +123,11 @@ fn minutos(x: &str) -> Option<i64> {
         if !matches!(b[i], b':' | b'h' | b'.') {
             return None;
         }
-        let antes = b[..i].iter().rev().take_while(|c| c.is_ascii_digit()).count();
+        let antes = b[..i]
+            .iter()
+            .rev()
+            .take_while(|c| c.is_ascii_digit())
+            .count();
         let despues = b[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
         if !(1..=2).contains(&antes) || despues != 2 {
             return None;
@@ -194,7 +199,12 @@ fn mia(c: &Contexto<'_>, id: &str) -> Res<Mia> {
     })
 }
 
-fn montaje(c: &Contexto<'_>, k: &fondo::Clave, fila: Option<&Value>, escritorio: &str) -> &'static str {
+fn montaje(
+    c: &Contexto<'_>,
+    k: &fondo::Clave,
+    fila: Option<&Value>,
+    escritorio: &str,
+) -> &'static str {
     if c.aula.practicas.maleta_en(k) == Some(true) {
         return "montando";
     }
@@ -224,7 +234,9 @@ fn en_juego(c: &Contexto<'_>) -> Res<(Mia, Value)> {
     en_su_cuenta(c)?;
     let m = mia(c, c.camino[1])?;
     if m.maleta["solucion"] != 0 {
-        return conflicto("Tu docente ya ha enseñado la solución: no se puede cambiar nada.".into());
+        return conflicto(
+            "Tu docente ya ha enseñado la solución: no se puede cambiar nada.".into(),
+        );
     }
     match m.fila.clone() {
         Some(f) if !f["empezada"].is_null() => Ok((m, f)),
@@ -261,12 +273,20 @@ fn para_alumno(c: &Contexto<'_>, m: &Mia) -> Result<Value, Error> {
                 "quedan":INTENTOS - x["usados"].as_i64().unwrap_or(0),"bien":x["bien"],"respuesta":x["texto"]}));
         }
         if visible {
-            explicada = json!(caso.preguntas.iter().map(|p| json!({"texto":p.texto,"respuesta":p.respuesta,"como":p.como})).collect::<Vec<_>>());
+            explicada = json!(
+                caso.preguntas
+                    .iter()
+                    .map(|p| json!({"texto":p.texto,"respuesta":p.respuesta,"como":p.como}))
+                    .collect::<Vec<_>>()
+            );
         }
     }
     let caso = casos::ficha(t(&m.maleta, "caso"));
     let pistas = [&m.maleta["pista"], de("pista")];
-    let pistas = pistas.iter().filter_map(|x| x.as_str()).filter(|x| !x.is_empty());
+    let pistas = pistas
+        .iter()
+        .filter_map(|x| x.as_str())
+        .filter(|x| !x.is_empty());
     let sellos = match f {
         Some(f) => varios(&f["sellos"])?,
         None => vec![],
@@ -287,7 +307,10 @@ fn mias(c: &mut Contexto<'_>) -> Res<Cambio> {
     for x in repartos::suyos(c, None)? {
         let id = t(&x, "id");
         if !vistas.insert(id.to_owned())
-            || !c.bd.prepare("SELECT 1 FROM maletas WHERE reparto=?")?.exists([id])?
+            || !c
+                .bd
+                .prepare("SELECT 1 FROM maletas WHERE reparto=?")?
+                .exists([id])?
         {
             continue;
         }
@@ -332,9 +355,10 @@ fn responder(c: &mut Contexto<'_>) -> Res<Cambio> {
     frenar(c, &m.clave.0)?;
     let bien = acierta(p.tipo, &p.respuesta, &dada);
     r[p.id] = json!({"usados":usados + 1,"bien":bien,"texto":dada});
-    let acabada = caso.preguntas.iter().all(|p| {
-        r[p.id]["bien"] == true || r[p.id]["usados"].as_i64() >= Some(INTENTOS)
-    });
+    let acabada = caso
+        .preguntas
+        .iter()
+        .all(|p| r[p.id]["bien"] == true || r[p.id]["usados"].as_i64() >= Some(INTENTOS));
     c.bd.execute(
         "UPDATE maleta_alumnos SET respuestas=?, terminada=CASE WHEN ? THEN coalesce(terminada,?) END WHERE reparto=? AND persona=?",
         params![volcar(&r, Modo::Guardar), acabada, c.ahora, m.clave.0, m.clave.1],
@@ -429,7 +453,10 @@ fn lista(c: &mut Contexto<'_>) -> Res<Cambio> {
             [id],
         )?;
         junta(&mut y, n.unwrap_or_default());
-        junta(&mut y, json!({"caso":m["caso"],"solucion":m["solucion"] != 0}));
+        junta(
+            &mut y,
+            json!({"caso":m["caso"],"solucion":m["solucion"] != 0}),
+        );
         res.push(y);
     }
     Ok(Cambio::json(StatusCode::OK, json!(res), None))
@@ -442,13 +469,18 @@ fn nueva(c: &mut Contexto<'_>) -> Res<Cambio> {
     };
     let plantilla = d["plantilla"].as_str().filter(|x| !x.is_empty());
     let (mut res, despliegue, pieza) = repartos::destino(c, titulo, plantilla)?;
-    let ocupada = "SELECT 1 FROM maletas m JOIN practica_repartos r ON r.id=m.reparto WHERE r.pieza=?";
+    let ocupada =
+        "SELECT 1 FROM maletas m JOIN practica_repartos r ON r.id=m.reparto WHERE r.pieza=?";
     if c.bd.prepare(ocupada)?.exists([&pieza])? {
-        return conflicto("Esos escritorios ya tienen una maleta. Elimínala antes o usa otros.".into());
+        return conflicto(
+            "Esos escritorios ya tienen una maleta. Elimínala antes o usa otros.".into(),
+        );
     }
     let windows = "SELECT 1 FROM escritorios WHERE pieza=?1 AND so LIKE 'win%' UNION SELECT 1 FROM despliegue_piezas z JOIN plantillas p ON p.id=z.plantilla WHERE z.id=?1 AND json_extract(p.equipo,'$.so') LIKE 'win%'";
     if c.bd.prepare(windows)?.exists([&pieza])? {
-        return conflicto("Las maletas son para Debian o Ubuntu, y esos escritorios son Windows.".into());
+        return conflicto(
+            "Las maletas son para Debian o Ubuntu, y esos escritorios son Windows.".into(),
+        );
     }
     let n = crear::clave();
     c.bd.execute(
@@ -498,7 +530,12 @@ fn ver(c: &mut Contexto<'_>) -> Res<Cambio> {
                     "solucion":caso.preguntas.iter().map(|q| json!({"id":q.id,"respuesta":q.respuesta,"como":q.como})).collect::<Vec<_>>()}),
             );
             if preguntas.is_null() {
-                preguntas = json!(caso.preguntas.iter().map(|q| json!({"id":q.id,"texto":q.texto})).collect::<Vec<_>>());
+                preguntas = json!(
+                    caso.preguntas
+                        .iter()
+                        .map(|q| json!({"id":q.id,"texto":q.texto}))
+                        .collect::<Vec<_>>()
+                );
             }
         }
         gente.push(y);
@@ -559,7 +596,11 @@ fn comprobar_clase(c: &mut Contexto<'_>) -> Res<Cambio> {
             n += 1;
         }
     }
-    Ok(Cambio::json(StatusCode::ACCEPTED, json!({"hechos":n}), None))
+    Ok(Cambio::json(
+        StatusCode::ACCEPTED,
+        json!({"hechos":n}),
+        None,
+    ))
 }
 
 fn pista(c: &mut Contexto<'_>) -> Res<Cambio> {
@@ -614,7 +655,10 @@ pub(super) fn despachar(estado: &mut Estado) -> Result<(), Error> {
 
 fn pasada(c: &mut Contexto<'_>) -> Result<(), Error> {
     for f in filas(c.bd, PENDIENTES, [c.ahora])? {
-        let k = (t(&f, "reparto").to_owned(), f["persona"].as_i64().unwrap_or(0));
+        let k = (
+            t(&f, "reparto").to_owned(),
+            f["persona"].as_i64().unwrap_or(0),
+        );
         if c.aula.practicas.maleta_en(&k).is_some() {
             continue;
         }
@@ -710,11 +754,24 @@ pub(super) fn terminar(
                 poner("error", "Las maletas son para Debian o Ubuntu.", n, 0.)?;
             } else if r["mudo"] == true && n < REPETIR {
                 let despues = c.ahora + plazo(CADA).as_secs_f64();
-                poner("pendiente", "Su escritorio no responde todavía.", n, despues)?;
+                poner(
+                    "pendiente",
+                    "Su escritorio no responde todavía.",
+                    n,
+                    despues,
+                )?;
             } else if r["mudo"] == true {
-                poner("error", "Su escritorio no responde: no se ha podido montar el caso.", n, 0.)?;
+                poner(
+                    "error",
+                    "Su escritorio no responde: no se ha podido montar el caso.",
+                    n,
+                    0.,
+                )?;
             } else {
-                let m = format!("El montaje ha fallado en su escritorio (código {}).", r["codigo"].as_i64().unwrap_or(-1));
+                let m = format!(
+                    "El montaje ha fallado en su escritorio (código {}).",
+                    r["codigo"].as_i64().unwrap_or(-1)
+                );
                 poner("error", &m, n, 0.)?;
             }
         }
@@ -727,7 +784,9 @@ pub(super) fn terminar(
                         aviso("Ese archivo ya no está en tu escritorio.")?;
                     }
                     Some(h) if h != sha => {
-                        aviso("Ese resumen no es el del archivo que hay ahora en tu escritorio. Cópialo entero, sin cambiar nada.")?;
+                        aviso(
+                            "Ese resumen no es el del archivo que hay ahora en tu escritorio. Cópialo entero, sin cambiar nada.",
+                        )?;
                     }
                     Some(_) => {
                         let mut l = varios(&f["sellos"])?;
@@ -767,7 +826,13 @@ mod pruebas {
     fn respuestas_casi_buenas() {
         assert!(acierta(Tipo::Texto, "marta", "  MARTA. "));
         assert!(!acierta(Tipo::Texto, "marta", "marta2"));
-        for x in ["03:14", "3:16", "03h12", "2026-12-20 03:14:59", "a las 3.14"] {
+        for x in [
+            "03:14",
+            "3:16",
+            "03h12",
+            "2026-12-20 03:14:59",
+            "a las 3.14",
+        ] {
             assert!(acierta(Tipo::Hora, "03:14", x), "{x}");
         }
         for x in ["03:17", "15:14", "314", "", "27:14"] {
@@ -795,7 +860,11 @@ mod pruebas {
             assert_ne!(todas("a").0, todas("b").0);
             for n in 0..200 {
                 let x = casos::montar(id, &n.to_string(), dia).unwrap();
-                assert!(x.archivos.iter().all(|a| a.texto.is_ascii() && a.ruta.is_ascii() && !a.ruta.contains('\'')));
+                assert!(
+                    x.archivos
+                        .iter()
+                        .all(|a| a.texto.is_ascii() && a.ruta.is_ascii() && !a.ruta.contains('\''))
+                );
                 let g = guion_de(&x);
                 assert!(g.is_ascii() && g.len() < 90_000, "{} {}", id, g.len());
             }
