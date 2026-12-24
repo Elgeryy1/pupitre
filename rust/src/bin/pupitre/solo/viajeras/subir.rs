@@ -405,7 +405,7 @@ struct Plan {
     pct: Arc<AtomicU8>,
 }
 
-/// La plantilla aparece ya, «guardando». El disco se le pone después.
+/// La plantilla aparece ya, «guardando» y sin disco: «Obra» no escribe en uno que ya esté apuntado.
 fn anotar_nueva(c: &mut Contexto<'_>) -> Res<(Cambio, Plan)> {
     let (carpeta, mut f) = gobernada(c, c.camino[1])?;
     if f.sale || f.dueno != c.persona.id {
@@ -458,8 +458,8 @@ fn anotar_nueva(c: &mut Contexto<'_>) -> Res<(Cambio, Plan)> {
         String::new()
     };
     c.bd.execute(
-        "INSERT INTO plantillas(id,nombre,detalle,volumen,estado,creado,dueno) VALUES(?,?,?,?,'guardando',?,?)",
-        params![t, nombre, detalle, volumen, c.ahora, c.persona.id],
+        "INSERT INTO plantillas(id,nombre,detalle,volumen,estado,creado,dueno) VALUES(?,?,?,'ninguno','guardando',?,?)",
+        params![t, nombre, detalle, c.ahora, c.persona.id],
     )?;
     f.estado = "guardando".into();
     f.aviso.clear();
@@ -574,8 +574,8 @@ fn meter(p: &PortalSolo, plan: &Plan) -> Result<(), Error> {
         .then(|| (segundos().unwrap_or(1.) * 1000.) as i64);
     obra.terminar(|t, ahora| {
         let n = t.execute(
-            "UPDATE plantillas SET estado='lista',nombre=?,detalle=?,equipo=?,nvram=?,windows=?,portada=? WHERE id=? AND estado='guardando'",
-            params![plan.nombre, plan.detalle, equipo, plan.nvram, visores, portada, id],
+            "UPDATE plantillas SET estado='lista',volumen=?,nombre=?,detalle=?,equipo=?,nvram=?,windows=?,portada=? WHERE id=? AND estado='guardando'",
+            params![plan.volumen, plan.nombre, plan.detalle, equipo, plan.nvram, visores, portada, id],
         )?;
         if n != 1 || plan.cortar.load(Ordering::SeqCst) {
             return Err("La plantilla ya no está esperando el disco.".into());

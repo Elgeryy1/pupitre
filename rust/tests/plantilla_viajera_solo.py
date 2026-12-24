@@ -282,7 +282,8 @@ async def traer(b, dato, windows, llano):
     await b.pide("admin", "POST", f"viajeras/{i}/guardar", estado=409)
     await b.pide("otro", "POST", f"viajeras/{i}/guardar", {"nombre": "x" * 41}, estado=400)
     _, r = await b.pide("otro", "POST", f"viajeras/{i}/guardar", {"nombre": "Redes traída", "detalle": "Del otro centro"}, estado=202)
-    assert await b.esperar(i, "otro") is None and not b.carpeta(i).exists()
+    t = await b.esperar(i, "otro")
+    assert t is None and not b.carpeta(i).exists(), t
     n = r["id"]
     assert n != "bbbbbbbbbbbb"
     nombre, volumen, estado, dueno, equipo, nvram, portada = b.sql("SELECT nombre,volumen,estado,dueno,equipo,nvram,portada FROM plantillas WHERE id=?", n)[0]
@@ -297,7 +298,7 @@ async def traer(b, dato, windows, llano):
     l = b.sql("SELECT titulo,autor,revisar,criterios FROM practicas WHERE plantilla=?", n)
     assert [(x[0], x[1], x[2]) for x in l] == [("La mía", b.persona("otro"), 1)], l
     assert json.loads(l[0][3])[0]["id"] != "abcdefgh" and json.loads(l[0][3])[0]["pista"] == "Mira el archivo"
-    assert b.sql("SELECT count(*) FROM compartidos WHERE tipo='plantilla' AND recurso=?", n)[0][0] == 0
+    assert b.sql("SELECT count(*) FROM compartido WHERE tipo='plantilla' AND objeto=?", n)[0][0] == 0
     _, e = await b.pide("docente", "GET", "estado", estado=200)
     assert n not in [p["id"] for p in e["plantillas"]], "no se comparte con nadie"
     # El de Windows, sin guardar prácticas: entran los visores.
