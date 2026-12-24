@@ -24,6 +24,7 @@ mod baja_proveedor;
 mod bajas;
 mod binario;
 mod bloque;
+mod cabe;
 mod cambiar_correo;
 mod central;
 mod claves;
@@ -320,6 +321,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| papelera::ruta(metodo, camino))
         .or_else(|| espacio::ruta(metodo, camino))
         .or_else(|| recursos::ruta(metodo, camino))
+        .or_else(|| cabe::ruta(metodo, camino))
         .or_else(|| limites::ruta(metodo, camino))
         .or_else(|| redes::ruta(metodo, camino))
         .or_else(|| manual::ruta(metodo, camino))

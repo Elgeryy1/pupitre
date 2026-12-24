@@ -10,12 +10,15 @@ const MARGEN: f64 = 900.;
 const GRACIA: f64 = 90.;
 
 pub(super) struct Reserva {
-    persona: i64,
-    grupo: bool,
-    objeto: String,
-    inicio: f64,
-    fin: f64,
-    queda: i64,
+    pub(super) id: i64,
+    pub(super) persona: i64,
+    pub(super) grupo: bool,
+    pub(super) objeto: String,
+    pub(super) inicio: f64,
+    pub(super) fin: f64,
+    pub(super) unidades: i64,
+    /// Lo que aún no ha gastado nadie.
+    pub(super) queda: i64,
 }
 
 impl Reserva {
@@ -78,22 +81,37 @@ pub(super) fn repartir(
             r.get::<_, i64>(2)?,
         );
         total += gasto;
-        if !activas.is_empty() {
-            let grupos = grupos_de(bd, p)?;
-            if let Some(x) = activas
-                .iter_mut()
-                .find(|x| x.queda >= gasto && x.cubre(&e, p, &grupos))
-            {
-                x.queda -= gasto
-            }
-        }
+        cubrir(bd, &e, p, gasto, activas)?;
     }
     Ok(total)
 }
 
-fn leer(bd: &Connection, recurso: &str, t: f64, tope: f64) -> rusqlite::Result<Vec<Reserva>> {
-    bd.prepare("SELECT persona,ambito='grupo',objeto,inicio,fin,unidades FROM reservas WHERE recurso=? AND fin>? AND inicio<? ORDER BY inicio,id")?
-        .query_map(params![recurso,t,tope],|r|Ok(Reserva{persona:r.get(0)?,grupo:r.get(1)?,objeto:r.get(2)?,inicio:r.get(3)?,fin:r.get(4)?,queda:r.get(5)?}))?
+/// Si cabe entero en una de las reservas, lo gasta de ella.
+pub(super) fn cubrir(
+    bd: &Connection,
+    id: &str,
+    dueno: i64,
+    gasto: i64,
+    activas: &mut [&mut Reserva],
+) -> rusqlite::Result<bool> {
+    if activas.is_empty() {
+        return Ok(false);
+    }
+    let grupos = grupos_de(bd, dueno)?;
+    let suya = activas
+        .iter_mut()
+        .find(|x| x.queda >= gasto && x.cubre(id, dueno, &grupos));
+    Ok(suya.map(|x| x.queda -= gasto).is_some())
+}
+
+pub(super) fn leer(
+    bd: &Connection,
+    recurso: &str,
+    t: f64,
+    tope: f64,
+) -> rusqlite::Result<Vec<Reserva>> {
+    bd.prepare("SELECT persona,ambito='grupo',objeto,inicio,fin,unidades,id FROM reservas WHERE recurso=? AND fin>? AND inicio<? ORDER BY inicio,id")?
+        .query_map(params![recurso,t,tope],|r|Ok(Reserva{persona:r.get(0)?,grupo:r.get(1)?,objeto:r.get(2)?,inicio:r.get(3)?,fin:r.get(4)?,unidades:r.get(5)?,queda:r.get(5)?,id:r.get(6)?}))?
         .collect()
 }
 
