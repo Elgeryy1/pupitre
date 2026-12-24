@@ -116,6 +116,20 @@ pub trait Motor {
         self.apagar(uuid)
     }
     fn reiniciar(&mut self, uuid: &str, forzar: bool) -> Result<(), Error>;
+    /// Guarda su memoria en ese archivo del almacén y la para.
+    fn suspender(&mut self, _uuid: &str, _archivo: &str) -> Result<(), Error> {
+        Err("Este motor no puede suspender.".into())
+    }
+    /// La sigue donde estaba. `sello` es el de sus discos al guardarla: si han cambiado, no se carga.
+    fn reanudar(
+        &mut self,
+        _uuid: &str,
+        _volumen: &str,
+        _archivo: &str,
+        _sello: &str,
+    ) -> Result<(), Error> {
+        Err("Este motor no puede suspender.".into())
+    }
     /// Pone sus límites de velocidad de ahora en la máquina en marcha.
     fn limitar(&mut self, _uuid: &str) -> Result<(), Error> {
         Ok(())
@@ -221,7 +235,7 @@ impl Simulado {
             }
             if matches!(
                 r.get::<_, String>(3)?.as_str(),
-                "listo" | "apagando" | "guardando" | "arrancando"
+                "listo" | "apagando" | "guardando" | "arrancando" | "suspendiendo"
             ) {
                 motor.vivos.insert(r.get(2)?, v);
             }
@@ -454,6 +468,21 @@ impl Motor for Simulado {
         self.apagados.remove(uuid);
         self.vivos.insert(uuid.into(), volumen.into());
         Ok(())
+    }
+    fn suspender(&mut self, uuid: &str, _archivo: &str) -> Result<(), Error> {
+        self.vivos
+            .remove(uuid)
+            .map(drop)
+            .ok_or_else(|| "El escritorio no está encendido.".into())
+    }
+    fn reanudar(
+        &mut self,
+        uuid: &str,
+        volumen: &str,
+        _archivo: &str,
+        _sello: &str,
+    ) -> Result<(), Error> {
+        self.encender(uuid, volumen)
     }
     fn apagar(&mut self, uuid: &str) -> Result<(), Error> {
         if self.vivos.remove(uuid).is_some() {

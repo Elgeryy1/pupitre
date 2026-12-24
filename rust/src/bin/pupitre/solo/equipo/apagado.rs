@@ -1,5 +1,6 @@
 //! Apagado automático, servidores que arrancan con el portal y limpieza de lo que ya no usa nadie.
 use super::*;
+use crate::solo::suspender;
 use horarios::Reloj;
 use pupitre::horarios::{Orden, Servicio};
 use recursos::{Fallo, Res, resolver};
@@ -255,9 +256,20 @@ fn apagados(e: &mut Estado, ahora: f64) -> Result<bool, Error> {
                     )
                 };
                 let hecho = e.probar(|bd, motor| {
-                    if !(Reloj { bd, motor, ahora }.parar(&x.id, motivo)?) {
-                        return Ok(false);
-                    }
+                    // Si se ha elegido y se puede, se suspende: no se pierde nada. Si no, se para como siempre.
+                    let elegido = !tiempo
+                        && bd
+                            .prepare("SELECT 1 FROM suspender_inactivos WHERE escritorio=?")?
+                            .exists([&x.id])?;
+                    let nota = if elegido && suspender::pedir(bd, motor, &x.id, ahora)?.is_none() {
+                        bd.execute("UPDATE escritorios SET aviso='Se ha suspendido solo porque nadie lo estaba usando.' WHERE id=?", [&x.id])?;
+                        "sin uso, suspendido"
+                    } else {
+                        if !(Reloj { bd, motor, ahora }.parar(&x.id, motivo)?) {
+                            return Ok(false);
+                        }
+                        nota
+                    };
                     bd.execute(
                         "INSERT INTO registro(cuando,quien,que) VALUES(?,'portal',?)",
                         params![
@@ -333,6 +345,16 @@ fn servidores(e: &mut Estado, ahora: f64) -> Result<(), Error> {
         e.equipos.caidos.insert(id, c);
     }
     Ok(())
+}
+
+/// Lo guardado al suspender que ya no se va a usar.
+fn memorias(e: &mut Estado) -> Result<(), Error> {
+    // Sin saber qué está en marcha no se toca nada. Con libvirt lo hace además su vigilancia.
+    let Ok(vivos) = e.motor.en_marcha() else {
+        return Ok(());
+    };
+    let Estado { bd, motor, .. } = &mut *e;
+    bd.a_la_vez(|bd| suspender::repasar(bd, &vivos, &|u| !motor.ocupado(u)))
 }
 
 fn sobrantes(bd: &rusqlite::Connection) -> Result<Vec<String>, Error> {
@@ -411,6 +433,7 @@ impl PortalSolo {
                         p.revisar.notify_one(); // un temporal parado se elimina
                     }
                     servidores(&mut e, ahora)?;
+                    memorias(&mut e)?;
                     let Estado { bd, equipos, .. } = &mut *e;
                     bd.a_la_vez(|bd| subida::olvidadas(bd, equipos, ahora))?;
                     // Al borrarse un disco queda libre el de debajo: si la lista cambia no se espera al minuto.

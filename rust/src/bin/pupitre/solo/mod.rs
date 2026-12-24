@@ -112,6 +112,7 @@ mod saml_salida;
 mod secretos;
 mod servidor;
 mod suplencias;
+mod suspender;
 mod tareas;
 mod temporales;
 mod uso;
@@ -630,6 +631,8 @@ impl PortalSolo {
                 "papelera",
                 "sobrantes",
                 "tpm_sobrantes",
+                "suspendidos",
+                "suspender_inactivos",
                 "bajas",
                 "plantillas",
                 "medios",

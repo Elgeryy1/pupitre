@@ -168,7 +168,7 @@ fn ram_en_uso(bd: &Connection, motor: &dyn Motor) -> Result<i64, Error> {
     let mut suma = 0;
     while let Some(e) = l.next()? {
         if match e.get::<_, String>(2)?.as_str() {
-            "arrancando" | "listo" | "apagando" => true,
+            "arrancando" | "listo" | "apagando" | "suspendiendo" => true,
             "creando" | "restaurando" | "borrando" | "guardando" | "copiando" | "desechando"
             | "papelera" => vivos.contains(&e.get::<_, String>(1)?),
             _ => false,

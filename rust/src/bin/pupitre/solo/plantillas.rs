@@ -625,6 +625,9 @@ pub(super) fn publicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
 
 /// A medias de algo, o con una orden que aún no ha salido hacia libvirt.
 pub(super) fn en_obra(c: &Contexto<'_>, estado: &str, uuid: &str) -> Option<Cambio> {
+    if estado == "suspendido" {
+        return Some(conflicto(suspender::SUSPENDIDO));
+    }
     let ya = c.motor.tarda() && c.motor.ocupado(uuid);
     escritorios::ocupado(if ya { "guardando" } else { estado })
 }

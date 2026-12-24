@@ -310,6 +310,12 @@ fn entregar(c: &mut Contexto<'_>, v: &Aula, q: Option<&Cuenta>, d: &Value) -> Bi
         if guardando(bd, &e.id)? {
             return no(409, "Ya se está guardando esa máquina.");
         }
+        if matches!(e.estado.as_str(), "suspendiendo" | "suspendido") {
+            return no(
+                409,
+                "Está suspendida. Iníciala en Pupitre y guarda tu trabajo antes de entregar.",
+            );
+        }
         // Qué sitio ocupa en Moodle: una nueva sustituye a la anterior del mismo, cuando ya está guardada. Sin ese dato no sustituye a nada.
         let dato = |k: &str| match &d[k] {
             Value::String(_) => Some(linea(&d[k], 40)),
@@ -542,6 +548,8 @@ impl PortalSolo {
                         "Todavía se está preparando."
                     } else if guardando(c.bd, &e.id)? {
                         "Ya se está guardando."
+                    } else if matches!(e.estado.as_str(), "suspendiendo" | "suspendido") {
+                        "Está suspendida: iníciala antes."
                     } else {
                         ""
                     };

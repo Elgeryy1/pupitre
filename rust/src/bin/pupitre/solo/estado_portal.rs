@@ -1,6 +1,7 @@
 //! Información pública de la página principal en el modo autónomo.
 use super::*;
 use entradas::permisos::{Modo, companeros, permite};
+use rusqlite::OptionalExtension;
 use rusqlite::params_from_iter;
 use sesion::consultas::filas;
 use std::collections::HashMap;
@@ -137,6 +138,24 @@ fn escritorios(bd: &Connection, p: &Persona) -> Result<Vec<Value>, Error> {
     );
     let mut escritorios = filas(bd, &sql, params_from_iter(args))?;
     for e in &mut escritorios {
+        // Solo cuando lo está: así lo demás sale igual que en Python.
+        let id = e["id"].as_str().unwrap_or_default().to_owned();
+        let guardado = bd
+            .query_row(
+                "SELECT desde,bytes FROM suspendidos WHERE escritorio=?",
+                [&id],
+                |f| Ok((f.get::<_, f64>(0)?, f.get::<_, i64>(1)?)),
+            )
+            .optional()?;
+        if let Some((desde, bytes)) = guardado {
+            e["suspendido"] = json!({"desde": desde, "bytes": bytes});
+        }
+        if bd
+            .prepare("SELECT 1 FROM suspender_inactivos WHERE escritorio=?")?
+            .exists([&id])?
+        {
+            e["suspende_inactivo"] = json!(true);
+        }
         let plantilla_propia = e["plantilla"] == "sin-plantilla";
         if plantilla_propia {
             let sistema = SISTEMAS.iter().find(|(id, ..)| e["so"] == *id);
@@ -254,7 +273,7 @@ fn recursos(bd: &Connection) -> Result<Value, Error> {
     // Los mismos estados que se cuentan antes de arrancar otro escritorio en el simulador.
     let ram_uso: i64 = bd.query_row(
         "SELECT coalesce(sum(ram),0) FROM escritorios
-         WHERE estado IN ('arrancando','listo','apagando','guardando')",
+         WHERE estado IN ('arrancando','listo','apagando','guardando','suspendiendo')",
         [],
         |r| r.get(0),
     )?;

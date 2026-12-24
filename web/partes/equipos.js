@@ -96,6 +96,7 @@ function editar(e) {
   const [enviar, pie] = envio("Guardar", async (v) => {
     const x = { nombre: v.nombre, detalle: v.detalle, apagar_tras: +v.apagar_tras, apagar_inactivo: +v.apagar_inactivo, temporal: v.temporal };
     if ("servidor" in v) x.servidor = v.servidor;
+    if (v.suspender_inactivo !== !!e.suspende_inactivo) x.suspender_inactivo = v.suspender_inactivo;
     if (quieto) Object.assign(x, { ram: +v.ram, cpu: +v.cpu, red: v.red, arranque: v.arranque, video: v.video, disco_bus: v.disco_bus, tarjeta_red: v.tarjeta_red, medios: puestos, ...(e.disco2_gb ? (v.quitar2 ? { disco2: 0 } : {}) : { disco2: +v.disco2 || 0 }) });
     await api("equipos/" + e.id, "POST", x);
   }, () => cerrar());
@@ -112,11 +113,12 @@ function editar(e) {
   const quita = h("button", { type: "button", class: "suave", hidden: !e.portada, onclick: () => cambiaImagen(null) }, "Quitar"); pon(e.portada);
   const f = h("form", { onsubmit: enviar },
     h("div", { class: "con-imagen" }, h("div", {}, ...varios([["nombre", "Nombre", { value: e.nombre, maxlength: 40 }], ["detalle", "Descripción", { value: e.detalle, maxlength: 255, required: false }]])), h("div", { class: "imagen" }, muestra, h("div", { class: "fila" }, h("button", { type: "button", class: "suave", onclick: () => archivo.click() }, "Cambiar imagen"), quita), archivo)),
-    !quieto && h("p", { class: "nota" }, "Está en marcha. Para cambiar el hardware y los medios, páralo primero."),
+    !quieto && h("p", { class: "nota" }, e.estado === "suspendido" ? "Está suspendido: para cambiarlo, inícialo y páralo, o descarta lo abierto." : "Está en marcha. Para cambiar el hardware y los medios, páralo primero."),
     h("fieldset", { disabled: !quieto }, h("legend", {}, "Equipo"), ...varios(equipo(e)), ...varios([[["video", "Tarjeta gráfica", { opciones: VIDEOS, value: e.video }], ["tarjeta_red", "Tarjeta de red", { opciones: TARJETAS, value: e.tarjeta_red }]]])),
     h("fieldset", { disabled: !quieto }, h("legend", {}, "Discos y medios"), h("div", { class: "etiqueta" }, "CD y disquetes conectados"), lista, ...varios([[["arranque", "Arranca desde", { opciones: ARRANQUES, value: e.arranque }], ["disco_bus", "Conexión de los discos", { opciones: BUSES, value: e.disco_bus }]]]),
       e.disco2_gb ? casilla("quitar2", `Quitar el segundo disco (${e.disco2_gb} GB)`, false, "Se borra para siempre lo que contenga.") : campo(["disco2", "Añadir un segundo disco, en GB", { type: "number", min: 0, max: 1024, value: 0, required: false, ayuda: "Sale vacío: hay que darle formato dentro del escritorio. No se guarda en las plantillas ni en los puntos de recuperación, y no se borra al restaurar." }])),
     h("fieldset", {}, h("legend", {}, "Encendido y apagado"), ...varios([[["apagar_inactivo", "Pararlo si nadie lo mira durante", { opciones: tiempos(e.apagar_inactivo), value: String(e.apagar_inactivo) }], ["apagar_tras", "Tiempo máximo encendido", { opciones: tiempos(e.apagar_tras), value: String(e.apagar_tras) }]]]),
+      casilla("suspender_inactivo", "Al estar sin usar, suspenderlo en vez de pararlo", !!e.suspende_inactivo, "Guarda lo que haya abierto. Si no se puede, se para como siempre."),
       casilla("temporal", "De usar y tirar", !!e.temporal, "Se elimina con todo su contenido en cuanto se para."), alMenos("gestor") && casilla("servidor", "Es un servidor", !!e.servidor, "Arranca solo con el portal, vuelve si se cae y no se para por tiempo ni por falta de uso.")), pie);
   const d = dialogo("Editar escritorio", f);
   d.classList.add("ancho"); pintaMedios();
@@ -130,7 +132,7 @@ async function verXml(e) {
 }
 ganchos.opciones.push((e) => {
   const fijo = ["creando", "restaurando", "borrando", "guardando"].includes(e.estado);
-  return [!fijo && e.editable && ["Editar", () => editar(e)], !fijo && alMenos("docente") && datos.personas.length > 1 && ["Cambiar de dueño", () => pedir("Cambiar de dueño", `«${e.nombre}» pasa con todos sus archivos a otra persona. ${e.dueno_nombre} dejará de verlo.`,
+  return [!fijo && e.estado !== "suspendiendo" && e.editable && ["Editar", () => editar(e)], !fijo && alMenos("docente") && datos.personas.length > 1 && ["Cambiar de dueño", () => pedir("Cambiar de dueño", `«${e.nombre}» pasa con todos sus archivos a otra persona. ${e.dueno_nombre} dejará de verlo.`,
     [["dueno", "Nuevo dueño", { opciones: datos.personas.map((p) => [String(p.id), quien(p)]), value: String(e.dueno) }]], "Cambiar", (v) => api(`equipos/${e.id}/dueno`, "POST", { dueno: +v.dueno }))],
   yo.rol === "admin" && !["creando", "borrando"].includes(e.estado) && ["Ver el XML", () => verXml(e)]].filter(Boolean);
 });

@@ -276,7 +276,7 @@ fn pasada(c: &mut Contexto<'_>) -> Result<(), Error> {
                 }
             }
             ("encender", "arrancando") => poner(bd, &clave, "encendiendo", "")?,
-            ("encender", "apagado" | "error") => {
+            ("encender", "apagado" | "error" | "suspendido") => {
                 let nuestros: i64 = bd.query_row(
                     &format!("SELECT COUNT(*) FROM practica_alumnos WHERE encendido=1 AND estado IN {EN_MARCHA}"),
                     [],

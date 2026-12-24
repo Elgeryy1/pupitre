@@ -103,6 +103,19 @@ impl Kvm {
     pub fn ruta(&self, disco: &str) -> String {
         self.m.ruta(disco)
     }
+    /// Lo que ocupa una memoria guardada. Libvirt la escribe por su cuenta: hay que mirar la carpeta otra vez.
+    pub fn memoria(&self, archivo: &str) -> Res<i64> {
+        self.a.refrescar()?;
+        Ok(self.a.medida(archivo)?.ocupado)
+    }
+    /// Si esa memoria se guardó entera. Una a medias, libvirt no la admite.
+    pub fn memoria_entera(&self, archivo: &str) -> Res<bool> {
+        self.m.memoria_entera(&self.m.ruta(archivo))
+    }
+    /// Si libvirt aún está con un trabajo suyo, como guardar su memoria.
+    pub fn trabajando(&self, uuid: &str) -> Res<bool> {
+        self.m.trabajando(uuid)
+    }
     /// Lo que hace falta para definir una máquina de prueba, que solo tiene ese disco.
     pub fn de_prueba(&self, disco: &str) -> Res<Real> {
         self.nuestro(disco)?;
@@ -267,6 +280,10 @@ impl Motor for Kvm {
     fn borrar_disco(&mut self, nombre: &str) -> Res<()> {
         self.nuestro(nombre)?;
         self.parado(nombre)?;
+        // Sin mirar la carpeta, una memoria guardada no consta y se daría por borrada.
+        if nombre.ends_with(".save") {
+            self.a.refrescar()?;
+        }
         self.a.borrar_disco(nombre, false)
     }
     fn borrar_base(&mut self, nombre: &str) -> Res<()> {
@@ -300,6 +317,24 @@ impl Motor for Kvm {
             }
             Ok(xml)
         })
+    }
+    fn suspender(&mut self, uuid: &str, archivo: &str) -> Res<()> {
+        self.nuestro(archivo)?;
+        self.m.suspender(uuid, &self.m.ruta(archivo))
+    }
+    fn reanudar(&mut self, uuid: &str, volumen: &str, archivo: &str, sello: &str) -> Res<()> {
+        self.nuestro(archivo)?;
+        // Si se hubiera escrito en el disco, esa memoria ya no casa con él y lo estropearía.
+        let ahora = self
+            .a
+            .contenido(volumen)?
+            .map(|c| c.sello)
+            .unwrap_or_default();
+        if sello != ahora {
+            return Err("El disco ha cambiado desde que se suspendió.".into());
+        }
+        self.m
+            .recuperar(uuid, &self.m.ruta(archivo), &|| (self.definir)(uuid))
     }
     fn apagar(&mut self, uuid: &str) -> Res<()> {
         self.m.apagar(uuid)

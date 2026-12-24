@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 type Discos = BTreeMap<String, Disco>;
 
 /// Por debajo de esto no se copia, crea ni inicia nada: sin sitio, las máquinas encendidas se congelan todas a la vez.
-const MARGEN: i64 = 5 * motor::GIB;
+pub(super) const MARGEN: i64 = 5 * motor::GIB;
 pub(super) const LLENO: &str = "El servidor se ha quedado sin sitio en el disco. Avisa a quien lo administra: hay que vaciar la papelera o borrar algo.";
 pub(super) const NO_QUEDA: &str =
     "No queda sitio en el servidor. Borra puntos o vacía la papelera.";

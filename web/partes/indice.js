@@ -2,6 +2,7 @@
 import "./personas.js";
 import "./acceso.js";
 import "./equipos.js";
+import "./suspender.js";
 import "./almacenaje.js";
 import "./visores.js";
 import "./clase.js";

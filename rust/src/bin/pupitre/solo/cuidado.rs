@@ -324,7 +324,7 @@ fn memoria(bd: &Connection) -> Result<Memoria, Error> {
     };
     let (usada, arrancando): (i64, i64) = bd.query_row(
         "SELECT coalesce(sum(ram),0),coalesce(sum(ram) FILTER(WHERE estado='arrancando'),0) FROM escritorios
-         WHERE estado IN ('arrancando','listo','apagando','guardando')",
+         WHERE estado IN ('arrancando','listo','apagando','guardando','suspendiendo')",
         [],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;

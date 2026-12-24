@@ -45,7 +45,7 @@ impl PortalSolo {
 pub(super) fn retomar(bd: &mut Escritor, motor: &mut Central, ahora: f64) -> Result<(), Error> {
     bd.a_la_vez(|bd|{
         papelera::caducar(bd,ahora)?;
-        bd.execute("UPDATE escritorios SET estado='borrando' WHERE estado IN ('listo','apagado','papelera','error','guardado')
+        bd.execute("UPDATE escritorios SET estado='borrando' WHERE estado IN ('listo','apagado','papelera','error','guardado','suspendiendo','suspendido')
             AND dueno IN(SELECT CAST(clave AS INTEGER) FROM bajas WHERE tipo='persona')
             AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=escritorios.id AND fase<>'hecho')",[])?;
         Ok(())

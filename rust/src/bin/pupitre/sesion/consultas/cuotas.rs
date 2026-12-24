@@ -76,13 +76,26 @@ pub(crate) fn uso(
         COALESCE(SUM(vivo*cpu),0) cpu,COALESCE(SUM(vivo*ram),0) ram,
         COALESCE(SUM(propio*(MAX(disco,disco_gb)+disco2_gb)),0) disco
         FROM (SELECT e.*, (?1 IS NULL OR e.creador IS e.dueno) propio,
-        e.estado IN ('arrancando','listo','apagando','guardando') AND e.id<>'' vivo
+        e.estado IN ('arrancando','listo','apagando','guardando','suspendiendo') AND e.id<>'' vivo
         FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE {filtro})"
         ),
         params![persona, categoria, grupo, aparte],
     )?
     .pop()
     .ok_or("Falta el uso.")?;
+    // La memoria guardada de lo suspendido también es disco suyo. La tabla solo la tiene el portal autónomo.
+    if bd
+        .prepare("SELECT 1 FROM sqlite_master WHERE name='suspendidos'")?
+        .exists([])?
+    {
+        let bytes: i64 = bd.query_row(
+            &format!("SELECT coalesce(sum(s.bytes),0) FROM suspendidos s JOIN escritorios e ON e.id=s.escritorio JOIN personas p ON p.id=e.dueno WHERE {filtro}"),
+            args,
+            |f| f.get(0),
+        )?;
+        let gb = (bytes + (1 << 30) - 1) >> 30;
+        v["disco"] = json!(v["disco"].as_i64().unwrap_or(0) + gb);
+    }
     for tabla in ["plantillas", "medios", "despliegues"] {
         v[tabla] = json!(bd.query_row(
             &format!(

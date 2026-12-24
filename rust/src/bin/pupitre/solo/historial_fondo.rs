@@ -3,7 +3,13 @@ use super::{motor::Motor, *};
 use rusqlite::OptionalExtension;
 use std::collections::BTreeSet;
 
-const ENCENDIDO: [&str; 4] = ["arrancando", "listo", "apagando", "guardando"];
+const ENCENDIDO: [&str; 5] = [
+    "arrancando",
+    "listo",
+    "apagando",
+    "guardando",
+    "suspendiendo",
+];
 
 /// Borra lo caducado. Los días son los de acciones, entradas y uso.
 pub(super) fn limpiar(bd: &Connection, ahora: f64, dias: [i64; 3]) -> Result<(), Error> {

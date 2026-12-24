@@ -60,9 +60,9 @@ pub(super) fn repartir(
 ) -> Result<i64, Error> {
     let memoria = recurso == "memoria";
     let sql = if memoria {
-        "SELECT id,dueno,ram FROM escritorios WHERE id<>?1 AND estado IN('arrancando','listo','apagando','guardando')"
+        "SELECT id,dueno,ram FROM escritorios WHERE id<>?1 AND estado IN('arrancando','listo','apagando','guardando','suspendiendo')"
     } else {
-        "SELECT e.id,e.dueno,1 FROM escritorios e JOIN usa u ON u.escritorio=e.id WHERE e.id<>?1 AND u.recurso=?2 AND e.estado IN('arrancando','listo','apagando')"
+        "SELECT e.id,e.dueno,1 FROM escritorios e JOIN usa u ON u.escritorio=e.id WHERE e.id<>?1 AND u.recurso=?2 AND e.estado IN('arrancando','listo','apagando','suspendiendo')"
     };
     let mut s = bd.prepare(sql)?;
     s.raw_bind_parameter(1, id)?;

@@ -185,6 +185,11 @@ fn ordenes_de_escritorios() -> std::io::Result<()> {
 }
 
 #[test]
+fn suspender_y_recuperar() -> std::io::Result<()> {
+    probar("tests/suspender_solo.py")
+}
+
+#[test]
 fn ordenes_por_grupo() -> std::io::Result<()> {
     probar("tests/orden_grupo.py")
 }

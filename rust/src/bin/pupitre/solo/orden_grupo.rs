@@ -70,7 +70,8 @@ fn aplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     for e in equipos {
         if matches!(
             (accion, e.estado.as_str()),
-            ("encender", "listo" | "arrancando") | ("apagar", "apagado" | "apagando")
+            ("encender", "listo" | "arrancando")
+                | ("apagar", "apagado" | "apagando" | "suspendido")
         ) {
             continue;
         }
@@ -111,6 +112,9 @@ fn aplicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
 fn ordenar(c: &mut Contexto<'_>, accion: &str, e: &Escritorio) -> Result<Cambio, Error> {
     if let Some(f) = escritorios::ocupado(&e.estado) {
         return Ok(f);
+    }
+    if e.estado == "suspendiendo" || e.estado == "suspendido" && accion == "restaurar" {
+        return Ok(personas::conflicto(suspender::SUSPENDIDO));
     }
     if accion == "restaurar" {
         if let Some(f) = escritorios::examen(c, &e.id)? {
