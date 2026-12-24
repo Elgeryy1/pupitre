@@ -26,7 +26,7 @@ export function listaPasos(pasos, url) {
 const vistas = new Map();
 /** La guía de un reparto, plegada. Se pide al abrirla. */
 export function guiaRepartida(x) {
-  const id = encodeURIComponent(x.id), caja = h("div", {}), dentro = (d) => listaPasos(d.pasos, (p) => `/api/repartos/${id}/guia/${p.orden}`);
+  const id = encodeURIComponent(x.id), caja = h("div", {}), dentro = (d) => listaPasos(d.pasos, (p) => `/api/repartos/${id}/guia/${p.orden}?v=${p.bytes}`);
   const pinta = (d) => caja.replaceChildren(dentro(d));
   async function traer() {
     if (vistas.has(x.id)) pinta(vistas.get(x.id));

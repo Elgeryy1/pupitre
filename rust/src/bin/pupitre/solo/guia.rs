@@ -84,6 +84,52 @@ pub(super) fn pasos_publicados(bd: &Connection, practica: &str) -> Result<i64, E
     )?)
 }
 
+/// Lo que ocupan las guías de una persona: sus borradores y las publicadas en sus prácticas.
+fn de_autor(bd: &Connection, autor: i64) -> rusqlite::Result<i64> {
+    bd.query_row(
+        "SELECT (SELECT coalesce(sum(p.bytes),0) FROM guia_pasos p JOIN guias g ON g.id=p.guia WHERE g.autor=?1)
+              + (SELECT coalesce(sum(p.bytes),0) FROM guia_publicada p JOIN practicas x ON x.id=p.practica WHERE x.autor=?1)",
+        [autor],
+        |r| r.get(0),
+    )
+}
+
+fn ocupa_publicada(bd: &Connection, practica: &str) -> rusqlite::Result<i64> {
+    bd.query_row(
+        "SELECT coalesce(sum(bytes),0) FROM guia_publicada WHERE practica=?",
+        [practica],
+        |r| r.get(0),
+    )
+}
+
+/// Que quepan `nuevos` bytes más para `autor` y en el servidor. Lo que no crece siempre cabe.
+fn sitio(bd: &Connection, autor: Option<i64>, nuevos: i64) -> Res<()> {
+    if nuevos <= 0 {
+        return Ok(());
+    }
+    if let Some(a) = autor
+        && de_autor(bd, a)? + nuevos > TOPE_AUTOR
+    {
+        return conflicto("Tus guías ocupan demasiado. Elimina las que sobren.".into());
+    }
+    let total: i64 = bd.query_row(
+        "SELECT (SELECT coalesce(sum(bytes),0) FROM guia_pasos)+(SELECT coalesce(sum(bytes),0) FROM guia_publicada)",
+        [],
+        |r| r.get(0),
+    )?;
+    if total + nuevos > TOPE_TOTAL {
+        return conflicto(
+            "El servidor no tiene sitio para más guías. Avisa a administración.".into(),
+        );
+    }
+    Ok(())
+}
+
+/// Antes de duplicar una práctica: la copia de su guía ocupa lo mismo otra vez.
+pub(super) fn cabe_copia(c: &Contexto<'_>, practica: &str) -> Res<()> {
+    sitio(c.bd, Some(c.persona.id), ocupa_publicada(c.bd, practica)?)
+}
+
 /// La guía acompaña a la práctica duplicada.
 pub(super) fn copiar(bd: &Connection, de: &str, a: &str) -> Result<(), Error> {
     bd.execute(
@@ -519,37 +565,15 @@ fn recoger(nuevos: &[Provisional]) -> Res<(Vec<u8>, u32, u32)> {
 
 /// Que quepan `nuevos` bytes más en esta guía, en las de su autor y en el servidor.
 fn cabe(c: &Contexto<'_>, g: &Guia, nuevos: i64) -> Res<()> {
-    let suma = |sql: &str, arg: &str| -> rusqlite::Result<i64> {
-        c.bd.query_row(sql, [arg], |r| r.get(0))
-    };
-    let guia = suma(
+    let guia: i64 = c.bd.query_row(
         "SELECT coalesce(sum(bytes),0) FROM guia_pasos WHERE guia=?",
-        &g.id,
-    )?;
-    let autor = suma(
-        "SELECT coalesce(sum(p.bytes),0) FROM guia_pasos p JOIN guias g ON g.id=p.guia WHERE g.autor=?",
-        &g.autor.to_string(),
-    )? + suma(
-        "SELECT coalesce(sum(p.bytes),0) FROM guia_publicada p JOIN practicas x ON x.id=p.practica WHERE x.autor=?",
-        &g.autor.to_string(),
-    )?;
-    let total: i64 = c.bd.query_row(
-        "SELECT (SELECT coalesce(sum(bytes),0) FROM guia_pasos)+(SELECT coalesce(sum(bytes),0) FROM guia_publicada)",
-        [],
+        [&g.id],
         |r| r.get(0),
     )?;
     if guia + nuevos > TOPE_GUIA {
         return conflicto("Esta guía ya ocupa demasiado. Borra algún paso.".into());
     }
-    if autor + nuevos > TOPE_AUTOR {
-        return conflicto("Tus guías ocupan demasiado. Elimina las que sobren.".into());
-    }
-    if total + nuevos > TOPE_TOTAL {
-        return conflicto(
-            "El servidor no tiene sitio para más guías. Avisa a administración.".into(),
-        );
-    }
-    Ok(())
+    sitio(c.bd, Some(g.autor), nuevos)
 }
 
 fn anadir(c: &mut Contexto<'_>, nuevos: &[Provisional]) -> Res<Cambio> {
@@ -621,12 +645,22 @@ fn publicar(c: &mut Contexto<'_>) -> Res<Cambio> {
     if mudos > 0 {
         return conflicto("Escribe el texto de todos los pasos antes de publicar.".into());
     }
+    // Publicar copia las capturas: cuentan otra vez, para quien sea la práctica.
+    let ocupa: i64 = c.bd.query_row(
+        "SELECT coalesce(sum(bytes),0) FROM guia_pasos WHERE guia=?",
+        [&g.id],
+        |r| r.get(0),
+    )?;
     let practica = match c.datos["practica"].as_str().filter(|x| !x.is_empty()) {
         Some(p) => {
             practica_suya(c, p)?;
+            let autor =
+                c.bd.query_row("SELECT autor FROM practicas WHERE id=?", [p], |r| r.get(0))?;
+            sitio(c.bd, autor, ocupa - ocupa_publicada(c.bd, p)?)?;
             p.to_owned()
         }
         None => {
+            sitio(c.bd, Some(c.persona.id), ocupa)?;
             let id = crear::clave();
             // La plantilla del escritorio en que se grabó, si quien publica puede repartirla.
             let mut plantilla = None;
@@ -686,7 +720,7 @@ fn repartida(c: &mut Contexto<'_>) -> Res<Cambio> {
     let (titulo, practica) = practicas::de_quien(c, c.camino[1])?;
     let pasos = filas(
         c.bd,
-        "SELECT orden,texto,ancho,alto FROM guia_publicada WHERE practica=? ORDER BY orden",
+        "SELECT orden,texto,ancho,alto,bytes FROM guia_publicada WHERE practica=? ORDER BY orden",
         [&practica],
     )?;
     hecho(json!({"titulo":titulo,"pasos":pasos}))

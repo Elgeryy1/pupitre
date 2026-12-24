@@ -198,6 +198,18 @@ async def publicar(p, datos, g):
     await p("docente", "POST", f"{ruta}/publicar", {"practica": practica})
     assert (await p("alumno", "GET", f"repartos/{r}/guia"))["pasos"][0]["texto"] == "Texto nuevo"
     assert cuantas(datos, "guia_publicada") == 2
+    # Publicar y duplicar copian las capturas: también cuentan para los topes, y si no caben no queda nada a medias
+    with closing(sqlite3.connect(datos / "portal.db")) as db, db:
+        antes = db.execute("SELECT rowid,bytes FROM guia_pasos").fetchall()
+        db.execute("UPDATE guia_pasos SET bytes=?", (80 << 20,))
+    n = cuantas(datos, "practicas")
+    for destino in ({}, {"practica": practica}):
+        x = await p("docente", "POST", f"{ruta}/publicar", destino, 409)
+        assert "ocupan demasiado" in x["error"], x
+    x = await p("docente", "POST", f"practicas/{practica}/duplicar", estado=409)
+    assert cuantas(datos, "practicas") == n and cuantas(datos, "guia_publicada") == 2, x
+    with closing(sqlite3.connect(datos / "portal.db")) as db, db:
+        db.executemany("UPDATE guia_pasos SET bytes=? WHERE rowid=?", [(b, i) for i, b in antes])
     await p("docente", "POST", f"practicas/{practica}/duplicar", estado=201)
     assert cuantas(datos, "guia_publicada") == 4
     await p("ajeno", "DELETE", f"practicas/{practica}/guia", estado=404)

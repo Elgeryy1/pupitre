@@ -318,6 +318,7 @@ fn duplicar(c: &mut Contexto<'_>) -> Res<Cambio> {
         plantilla: x["plantilla"].as_str().map(str::to_owned),
         criterios,
     };
+    guia::cabe_copia(c, t(&x, "id"))?;
     let id = apuntar(c, &copia, x["revisar"] != 0)?;
     guia::copiar(c.bd, t(&x, "id"), &id)?;
     let nota = format!("Crea la práctica «{}»", copia.titulo);

@@ -60,12 +60,13 @@ function verComo(p) {
     try { await api(`personas/${p.id}/ver-como`, "POST"); location.hash = ""; location.reload(); } catch (e) { avisar(e.message, true); }
   });
 }
+const SIN_GUIAS = " También se eliminan sus borradores de guías; lo publicado se queda.";
 async function eliminar(p) {
   let n, tirados, pasan; try { const x = await api(`personas/${p.id}/borrar`); n = x.escritorios; tirados = x.papelera; pasan = Object.entries(x.pasan).filter(([, l]) => l.length); } catch (e) { return avisar(e.message, true); }     // los de ahora, no los de la última consulta
   const herencia = pasan.length ? ` Pasa a ser tuyo: ${pasan.map(([k, l]) => `${k} (${l.slice(0, 5).join(", ")}${l.length > 5 ? ` y ${l.length - 5} más` : ""})`).join(", ")}.` : "";
-  if (!n) return confirmar(`Eliminar a ${p.nombre}`, "Se elimina su cuenta para siempre" + (tirados ? ", con lo que tiene en la papelera" : "") + "." + herencia, "Eliminar", () => tras(() => api(`personas/${p.id}/borrar`, "POST"), "Cuenta eliminada."));
+  if (!n) return confirmar(`Eliminar a ${p.nombre}`, "Se elimina su cuenta para siempre" + (tirados ? ", con lo que tiene en la papelera" : "") + "." + (p.rol === "alumno" ? "" : SIN_GUIAS) + herencia, "Eliminar", () => tras(() => api(`personas/${p.id}/borrar`, "POST"), "Cuenta eliminada."));
   const otras = datos.personas.filter((x) => x.id !== p.id && x.activa).sort((a, b) => (b.id === yo.id) - (a.id === yo.id));
-  pedir(`Eliminar a ${p.nombre}`, `Tiene ${cuantos(n, "escritorio", "escritorios")}. Elige qué hacer.${herencia}`,
+  pedir(`Eliminar a ${p.nombre}`, `Tiene ${cuantos(n, "escritorio", "escritorios")}. Elige qué hacer.${p.rol === "alumno" ? "" : SIN_GUIAS}${herencia}`,
     [["que", "Sus escritorios", { opciones: [["", "Borrarlos para siempre, con sus archivos"], ...otras.map((x) => [String(x.id), `Pasarlos a ${x.nombre}${x.id === yo.id ? " (tú)" : ""}`])] }]],
     "Eliminar", async (d) => { await api(`personas/${p.id}/borrar`, "POST", d.que ? { destino: +d.que } : { escritorios: true }); avisar("Cuenta eliminada."); renovar(); });
 }
@@ -123,7 +124,7 @@ function barraBloque() {
     menuDe("bloque", [["Pedir que cambien la contraseña", () => pedirClaves("Pedir que cambien la contraseña", "Cada persona", { a: "personas", ids: [...elegidas] })], ["Cerrar sus sesiones", () => enBloque("sesiones", null, "Sesiones cerradas")], ...(gestor ? [["Activar", () => enBloque("activar", null, "Activadas")],
       ["Desactivar", () => confirmar("Desactivar cuentas", `${cuantos(n, "persona no podrá", "personas no podrán")} entrar y se cortan sus sesiones. Sus escritorios se paran y se conservan.`, "Desactivar", () => enBloque("desactivar", null, "Desactivadas"))],
       ["Añadir otro grupo", () => grupo("Añadir otro grupo", "Además del suyo: verán lo que se comparta con él.", "anadir", "Grupo añadido")], ["Quitar otro grupo", () => grupo("Quitar otro grupo", "Solo se quita como grupo adicional.", "quitar", "Grupo quitado")],
-      ["Eliminar", () => escribir("Eliminar cuentas", `Se borran para siempre ${cuantos(n, "cuenta", "cuentas")} con todos sus escritorios y archivos. Sus plantillas, despliegues, medios, redes de grupo y prácticas pasan a ser tuyos.`, String(n), "Escribe el número de cuentas para confirmar", "Eliminar", () => enBloque("borrar", null, "Eliminándose")), 1]] : [])]),
+      ["Eliminar", () => escribir("Eliminar cuentas", `Se borran para siempre ${cuantos(n, "cuenta", "cuentas")} con todos sus escritorios y archivos. Sus plantillas, despliegues, medios, redes de grupo y prácticas pasan a ser tuyos. Sus borradores de guías se eliminan.`, String(n), "Escribe el número de cuentas para confirmar", "Eliminar", () => enBloque("borrar", null, "Eliminándose")), 1]] : [])]),
     h("button", { class: "limpio", onclick: () => { elegidas.clear(); pintar(true); } }, "Quitar selección"));
 }
 // Confirmación escribiendo un texto: para lo que no tiene vuelta atrás.
