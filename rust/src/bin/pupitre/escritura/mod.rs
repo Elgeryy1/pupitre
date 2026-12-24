@@ -65,6 +65,17 @@ impl Escritor {
         bd.authorizer(Some(move |ctx: AuthContext<'_>| {
             use AuthAction::*;
             let vale = match ctx.action {
+                // La guardia crea sus tablas la primera vez que se usa (`solo/practicas/guardia/tablas.sql`).
+                CreateTable { table_name } | CreateIndex { table_name, .. } => {
+                    table_name.starts_with("guardia_")
+                }
+                Insert {
+                    table_name: "sqlite_master",
+                }
+                | Update {
+                    table_name: "sqlite_master",
+                    ..
+                } => ctx.database_name == Some("main"),
                 Insert { table_name } | Delete { table_name } | Update { table_name, .. } => {
                     ctx.database_name == Some("main") && tablas.contains(&table_name)
                 }

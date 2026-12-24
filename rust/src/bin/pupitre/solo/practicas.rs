@@ -11,6 +11,7 @@ use sesion::consultas::{filas, gobierna};
 use std::collections::{HashMap, HashSet};
 mod comprobaciones;
 mod fondo;
+mod guardia;
 mod guiones;
 mod repartos;
 pub(super) use fondo::{Memoria, Turnos, despachar, retomar};
@@ -34,6 +35,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     let (pone, quita) = (*m == Method::POST, *m == Method::DELETE);
     let d = |f| Some(Ruta::nueva(Rol::Docente, f));
     match camino {
+        ["guardia", ..] => guardia::ruta(m, camino),
         ["practicas"] if lee => d(|c| resolver(lista(c))),
         ["practicas"] if pone => d(|c| resolver(nueva(c))),
         ["practicas", "tipos"] if lee => d(|_| {
