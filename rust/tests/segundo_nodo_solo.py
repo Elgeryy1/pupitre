@@ -94,6 +94,15 @@ class Portal:
         return {n["nombre"]: n for n in x["nodos"]}
 
 
+def poner_plantilla(datos):
+    """El disco de la plantilla en el principal, antes de arrancarlo: es lo que se copia a los nodos."""
+    with closing(sqlite3.connect(datos / "portal.db")) as db:
+        volumen = db.execute("SELECT volumen FROM plantillas WHERE id='debian13xfce'").fetchone()[0]
+    (datos / "discos-de-prueba").mkdir()
+    (datos / "discos-de-prueba" / volumen).write_bytes(PLANTILLA)
+    return volumen
+
+
 async def hasta(que, mensaje, segundos=60):
     fin = time.monotonic() + segundos
     while True:
@@ -132,10 +141,7 @@ async def probar():
     async with portales(preparar) as (_, _, datos, sesiones):
         raiz = datos.parent
         uno, dos = Nodo(raiz, "uno", 40000), Nodo(raiz, "dos", 30000)
-        with closing(sqlite3.connect(datos / "portal.db")) as db:
-            volumen = db.execute("SELECT volumen FROM plantillas WHERE id='debian13xfce'").fetchone()[0]
-        (datos / "discos-de-prueba").mkdir()
-        (datos / "discos-de-prueba" / volumen).write_bytes(PLANTILLA)
+        volumen = poner_plantilla(datos)
         async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
             async with rust(datos) as url:
                 p = Portal(cliente, url, datos, sesiones)
@@ -358,6 +364,7 @@ async def por_ssh():
             puerto = s.getsockname()[1]
         autorizadas = raiz / "autorizadas"
         autorizadas.write_text("")
+        volumen = poner_plantilla(datos)
 
         async def sshd(clave):
             (raiz / "sshd_config").write_text(
@@ -385,10 +392,6 @@ async def por_ssh():
                     assert huella == real, (huella, real)
                     await p("POST", f"nodos/{r['id']}/confirmar", {"huella": huella}, estado=200)
                     await estado_de(p, "ssh", "conectado")
-                    with closing(sqlite3.connect(datos / "portal.db")) as db:
-                        volumen = db.execute("SELECT volumen FROM plantillas WHERE id='debian13xfce'").fetchone()[0]
-                    (datos / "discos-de-prueba").mkdir()
-                    (datos / "discos-de-prueba" / volumen).write_bytes(PLANTILLA)
                     i = await p.crear("Por SSH", nodo=r["id"], encender=True)
                     await queda(p, i, "listo")
                     assert (nodo.c / "discos" / volumen).read_bytes() == PLANTILLA and p.fila(i)["uuid"] in nodo.vivos()
