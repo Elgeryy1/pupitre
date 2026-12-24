@@ -537,6 +537,7 @@ reparte! {
     fn reiniciar(&mut; uuid: &str, forzar: bool) -> Res<()>;
     fn limitar(&mut; uuid: &str) -> Res<()>;
     fn desenchufar(&mut; uuid: &str, fuera: &[&str]) -> Res<()>;
+    fn averiar_disco(&; uuid: &str, poner: bool) -> Res<()>;
     fn en_marcha(&;) -> Res<BTreeSet<String>>;
     fn miniatura(&; uuid: &str) -> Res<Option<Vec<u8>>>;
     fn crudo(&mut; nombre: &str, tam: i64) -> Res<()>;

@@ -317,6 +317,9 @@ impl Motor for Kvm {
     fn desenchufar(&mut self, uuid: &str, fuera: &[&str]) -> Res<()> {
         self.m.desenchufar(uuid, fuera)
     }
+    fn averiar_disco(&self, uuid: &str, poner: bool) -> Res<()> {
+        self.m.averiar_disco(uuid, poner)
+    }
     fn en_marcha(&self) -> Res<BTreeSet<String>> {
         self.m.en_marcha()
     }

@@ -158,6 +158,11 @@ fn cumple(bd: &Connection, a: &Ambito, sql: &str, id: &dyn rusqlite::ToSql) -> R
 }
 
 impl Aula {
+    /// Si hace tanto que no se sabe nada de esa persona.
+    pub(super) fn ausente(&self, persona: i64, tope: Duration) -> bool {
+        self.vistos.get(&persona).is_none_or(|t| t.elapsed() > tope)
+    }
+
     /// Algo ha cambiado: se avisa a las consolas abiertas. Quien despierte espera a que termine la petición en curso.
     pub fn cambio(&self) {
         self.tinta.podar(&self.muestras);

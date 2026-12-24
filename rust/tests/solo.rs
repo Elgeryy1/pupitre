@@ -870,3 +870,8 @@ fn paso_a_paso() -> std::io::Result<()> {
 fn capturas_de_red() -> std::io::Result<()> {
     probar("tests/captura_solo.py")
 }
+
+#[test]
+fn sucesos_en_directo() -> std::io::Result<()> {
+    probar("tests/sucesos_solo.py")
+}

@@ -137,6 +137,10 @@ pub trait Motor {
     fn desenchufar(&mut self, _uuid: &str, _fuera: &[&str]) -> Result<(), Error> {
         Err("Este motor no puede cortar la red.".into())
     }
+    /// Pone o quita en la máquina en marcha un disco aparte, en memoria, que da errores. Puede tardar.
+    fn averiar_disco(&self, _uuid: &str, _poner: bool) -> Result<(), Error> {
+        Err("Este motor no puede poner un disco que falle.".into())
+    }
     /// Falla si no se puede saber. Un fallo nunca significa que estén paradas.
     fn en_marcha(&self) -> Result<BTreeSet<String>, Error>;
     /// La pantalla en pequeño, en JPEG. `None` si está parada o no hay imagen. Puede tardar: se llama sin retener el portal.
@@ -498,6 +502,12 @@ impl Motor for Simulado {
     }
     fn apagado_limpio(&self, uuid: &str) -> Option<bool> {
         self.apagados.contains(uuid).then_some(true)
+    }
+    fn averiar_disco(&self, uuid: &str, poner: bool) -> Result<(), Error> {
+        if poner && !self.vivos.contains_key(uuid) {
+            return Err("El escritorio no está encendido.".into());
+        }
+        Ok(())
     }
     fn en_marcha(&self) -> Result<BTreeSet<String>, Error> {
         Ok(self.vivos.keys().cloned().collect())
