@@ -1,13 +1,24 @@
-"""Dos servidores de verdad: el portal en uno y solo máquinas en el otro. Necesita los dos ya preparados (docs/nodos.md).
+"""Dos servidores de verdad: el portal en uno y solo máquinas en el otro. Necesita los dos ya preparados (docs/nodos.md);
+con máquinas virtuales desechables los prepara pruebas/montar_segundo_nodo.sh.
 Crea un escritorio de prueba en el nodo, lo usa y lo elimina. No toca ningún otro.
 
     PUPITRE_URL=https://portal   PUPITRE_USUARIO=...   PUPITRE_CLAVE=...   (una cuenta de administración de pruebas)
     PUPITRE_NODO=usuario@servidor    PUPITRE_HUELLA=SHA256:...   (la del servidor, solo para confirmarlo la primera vez)
     PUPITRE_PLANTILLA=debian13xfce   (opcional)   PUPITRE_SIN_VERIFICAR=1   (certificado propio)
     python3 pruebas/real_segundo_nodo.py
+
+Para mirar los dos libvirt (órdenes a las que se añade lo que se pide a virsh):
+    PUPITRE_VIRSH_NODO="ssh nodo virsh -c qemu:///system"    PUPITRE_VIRSH_PRINCIPAL="ssh principal virsh -c qemu:///system"
+Para dejar el nodo sin conexión (órdenes de consola; solo en máquinas desechables). Cada pareja que exista se prueba:
+    PUPITRE_CAER_APAGADO / PUPITRE_VOLVER_APAGADO   apagarlo de golpe
+    PUPITRE_CAER_RED / PUPITRE_VOLVER_RED           cortar la red entre los dos, con el nodo vivo
+    PUPITRE_CAER_SSH / PUPITRE_VOLVER_SSH           parar solo su SSH
+    PUPITRE_REINICIAR_PORTAL                        reinicia el portal con el nodo caído
+    PUPITRE_ESPERA=180                              segundos que se vigila cada caída
 """
 import asyncio
 import os
+import shlex
 import sys
 import time
 
@@ -16,12 +27,37 @@ import aiohttp
 URL = os.environ["PUPITRE_URL"].rstrip("/")
 NODO = os.environ["PUPITRE_NODO"]
 PLANTILLA = os.environ.get("PUPITRE_PLANTILLA", "debian13xfce")
+ESPERA = int(os.environ.get("PUPITRE_ESPERA", "180"))
+CAIDAS = [c for c in ("APAGADO", "RED", "SSH") if os.environ.get("PUPITRE_CAER_" + c)]
+
+
+async def orden(linea, falla=True):
+    p = await asyncio.create_subprocess_shell(linea, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+    salida = (await p.communicate())[0].decode()
+    assert p.returncode == 0 or not falla, (linea, p.returncode, salida)
+    return salida
+
+
+class Libvirt:
+    """El virsh de uno de los dos equipos, si se ha dicho cómo llegar."""
+    def __init__(self, cual):
+        self.orden = os.environ.get("PUPITRE_VIRSH_" + cual, "")
+
+    async def __call__(self, *args):
+        return (await orden(f"{self.orden} {shlex.join(args)}")).split()
+
+    async def vivas(self):
+        return set(await self("list", "--name")) if self.orden else set()
+
+    async def todas(self):
+        return set(await self("list", "--all", "--name")) if self.orden else set()
 
 
 async def main():
-    conector = aiohttp.TCPConnector(ssl=False) if os.environ.get("PUPITRE_SIN_VERIFICAR") else None
+    conector = aiohttp.TCPConnector(ssl=False, force_close=True) if os.environ.get("PUPITRE_SIN_VERIFICAR") else aiohttp.TCPConnector(force_close=True)
+    nodo_v, principal_v = Libvirt("NODO"), Libvirt("PRINCIPAL")
     async with aiohttp.ClientSession(connector=conector, cookie_jar=aiohttp.CookieJar(unsafe=True)) as s:
-        async def pedir(metodo, ruta, datos=None, bien=(200, 201)):
+        async def pedir(metodo, ruta, datos=None, bien=(200, 201, 202)):
             async with s.request(metodo, f"{URL}/api/{ruta}", json=datos, headers={"Origin": URL}) as r:
                 x = await r.json()
                 assert r.status in bien, (metodo, ruta, r.status, x)
@@ -36,11 +72,13 @@ async def main():
                 assert time.monotonic() < fin, "No ha pasado: " + mensaje
                 await asyncio.sleep(3)
 
-        await pedir("POST", "entrar", {"usuario": os.environ["PUPITRE_USUARIO"], "clave": os.environ["PUPITRE_CLAVE"]})
+        async def entrar():
+            await pedir("POST", "entrar", {"usuario": os.environ["PUPITRE_USUARIO"], "clave": os.environ["PUPITRE_CLAVE"]})
 
         async def nodo():
             return next((n for n in (await pedir("GET", "nodos"))["nodos"] if n["direccion"] == NODO), None)
 
+        await entrar()
         if not await nodo():
             await pedir("POST", "nodos", {"nombre": "Prueba real", "direccion": NODO})
             print("Dado de alta. Clave que debe admitir el nodo:", (await pedir("GET", "nodos"))["clave"])
@@ -60,24 +98,46 @@ async def main():
         await hasta(conectado, "conectado", 60)
         print("Conectado.")
 
+        antes_nodo, antes_principal = await nodo_v.todas(), await principal_v.todas()
         antes = time.monotonic()
-        r = await pedir("POST", "escritorios", {"nombre": "Prueba del segundo servidor", "plantilla": PLANTILLA, "ram": 2048,
+        nombre = f"Prueba del segundo servidor {int(time.time())}"
+        r = await pedir("POST", "escritorios", {"nombre": nombre, "plantilla": PLANTILLA, "ram": 2048,
                                                 "cpu": 2, "red": "internet", "nodo": n["id"], "encender": True})
         i = r["id"]
+        maquina = None
 
         async def escritorio():
             return next(e for e in (await pedir("GET", "estado"))["escritorios"] if e["id"] == i)
 
-        async def en(estado, segundos=180):
+        async def en(estado, segundos=240):
             async def mira():
                 e = await escritorio()
                 assert e["estado"] != "error", e
                 return e["estado"] == estado
             await hasta(mira, estado, segundos)
 
+        async def donde(encendido):
+            """Corre solo en el nodo, o en ninguno; en el principal no existe ni apagado."""
+            if nodo_v.orden:
+                async def mira():
+                    return (maquina in await nodo_v.vivas()) == encendido
+                await hasta(mira, f"{maquina} {'encendida' if encendido else 'parada'} en el nodo", 60)
+            if principal_v.orden:
+                todas = await principal_v.todas()
+                assert maquina not in todas and todas == antes_principal, ("El principal tiene máquinas nuevas", todas - antes_principal)
+
+        async def accion(que):
+            await pedir("POST", f"escritorios/{i}/{que}", {})
+
         try:
             await en("listo", 1800)          # la primera vez incluye copiar la plantilla
             print(f"Encendido en el nodo en {time.monotonic() - antes:.0f} s (con la copia, si no estaba).")
+            if nodo_v.orden:
+                nuevas = await nodo_v.todas() - antes_nodo
+                assert len(nuevas) == 1, nuevas
+                maquina = nuevas.pop()
+                await donde(True)
+                print("virsh: corre solo en el nodo.")
 
             async def miniatura():
                 async with s.get(f"{URL}/api/escritorios/{i}/miniatura") as f:
@@ -85,21 +145,118 @@ async def main():
             await hasta(miniatura, "miniatura", 180)
             print("Miniatura: bien.")
 
-            async with s.ws_connect(f"{URL}/api/escritorios/{i}/pantalla", headers={"Origin": URL}) as ws:
-                saludo = await ws.receive_bytes(timeout=20)
-                assert saludo.startswith(b"RFB "), saludo
-            print("Consola: saluda.")
+            async def consola():
+                async with s.ws_connect(f"{URL}/api/escritorios/{i}/pantalla", headers={"Origin": URL}) as ws:
+                    saludo = await ws.receive_bytes(timeout=20)
+                    assert saludo.startswith(b"RFB "), saludo
+                    await ws.send_bytes(saludo[:12])
+                    assert await ws.receive_bytes(timeout=20), "la consola no sigue"
+            await consola()
+            print("Consola: saluda y responde.")
 
-            await pedir("POST", f"escritorios/{i}/apagar", {})
+            # Apagar pide al sistema que se apague: hay que esperar a que haya arrancado del todo.
+            await asyncio.sleep(40)
+            await accion("apagar")
             await en("apagado", 300)
-            await pedir("POST", f"escritorios/{i}/encender", {})
+            await donde(False)
+            await accion("encender")
             await en("listo")
-            await pedir("POST", f"escritorios/{i}/forzar", {})
+            await donde(True)
+            await accion("forzar")
             await en("apagado")
+            await donde(False)
             print("Apagar, encender y forzar: bien.")
+
+            for caida in CAIDAS:
+                await accion("encender")
+                await en("listo")
+                await donde(True)
+                await asyncio.sleep(30)
+                numero = await nodo_v("domid", maquina) if maquina else None
+                print(f"--- Nodo sin conexión: {caida.lower()}", flush=True)
+                await orden(os.environ["PUPITRE_CAER_" + caida])
+                try:
+                    caido = time.monotonic()
+
+                    async def sin():
+                        return (await nodo())["estado"] == "sin-conexion" and "no contesta" in ((await escritorio())["aviso"] or "")
+                    await hasta(sin, "se ve sin conexión", 120)
+                    print(f"El portal lo dice a los {time.monotonic() - caido:.0f} s: {(await escritorio())['aviso']}")
+
+                    async def rechaza():
+                        for metodo, ruta, datos in [("POST", f"escritorios/{i}/{o}", {}) for o in ("apagar", "forzar", "encender", "reiniciar")] + [
+                                ("DELETE", f"escritorios/{i}", None),
+                                ("POST", "escritorios", {"nombre": "Al caído", "plantilla": PLANTILLA, "ram": 2048, "cpu": 2,
+                                                         "red": "internet", "nodo": n["id"], "encender": True})]:
+                            x = await pedir(metodo, ruta, datos, bien=(409,))
+                            assert x.get("error"), x
+                        e = await escritorio()
+                        assert e["estado"] == "listo" and "no contesta" in e["aviso"], e
+                    await rechaza()
+                    print("Órdenes rechazadas (409).")
+
+                    fin, reiniciado, veces = caido + ESPERA, False, 0
+                    while time.monotonic() < fin:
+                        e = await escritorio()
+                        assert e["estado"] == "listo", e
+                        if maquina and principal_v.orden:
+                            assert await principal_v.todas() == antes_principal, "El principal ha definido una máquina"
+                        if maquina and caida != "APAGADO":
+                            assert maquina in await nodo_v.vivas(), "La máquina del nodo se ha parado"
+                            assert await nodo_v("domid", maquina) == numero, "Se ha reiniciado"
+                        veces += 1
+                        if not reiniciado and time.monotonic() > caido + ESPERA / 2 and os.environ.get("PUPITRE_REINICIAR_PORTAL"):
+                            await orden(os.environ["PUPITRE_REINICIAR_PORTAL"])
+                            reiniciado = True
+
+                            async def vuelve():
+                                try:
+                                    await entrar()
+                                    return await sin()
+                                except aiohttp.ClientError:
+                                    return False
+                            await hasta(vuelve, "el portal reiniciado dice que sigue sin conexión", 120)
+                            await rechaza()
+                            print("Portal reiniciado con el nodo caído: sigue igual y rechaza.")
+                        await asyncio.sleep(10)
+                    print(f"{time.monotonic() - caido:.0f} s vigilando ({veces} miradas): sin duplicados.")
+                finally:
+                    await orden(os.environ["PUPITRE_VOLVER_" + caida])
+                await hasta(conectado, "vuelve a conectar", 180)
+
+                if caida == "APAGADO":
+                    await en("apagado", 120)
+                    for _ in range(6):
+                        await asyncio.sleep(5)
+                        assert (await escritorio())["estado"] == "apagado", "Se ha vuelto a encender solo"
+                        await donde(False)
+                    print("Vuelve: el escritorio consta apagado, como está, y no se enciende solo.")
+                else:
+                    async def limpio():
+                        return (await escritorio())["estado"] == "listo" and not (await escritorio())["aviso"]
+                    await hasta(limpio, "vuelve sin aviso", 60)
+                    await asyncio.sleep(10)
+                    await donde(True)
+                    assert not maquina or await nodo_v("domid", maquina) == numero, "Se ha apagado o encendido otra vez"
+                    await consola()
+                    print("Vuelve: sigue la misma máquina en marcha, sin apagarla ni encenderla.")
+                    await accion("forzar")
+                    await en("apagado")
+                    await donde(False)
         finally:
+            await entrar()
+            await hasta(conectado, "conectado para eliminar", 180)
             await pedir("DELETE", f"escritorios/{i}", bien=(200, 201, 204))
-            print("Escritorio de prueba eliminado (va a la papelera si la categoría la tiene).")
+            for x in await pedir("GET", "papelera"):
+                if x.get("nombre") == nombre:
+                    await pedir("DELETE", f"papelera/{x['id']}", bien=(200, 201, 202, 204))
+            print("Escritorio de prueba eliminado.")
+
+        if maquina:
+            async def borrada():
+                return maquina not in await nodo_v.todas()
+            await hasta(borrada, "la máquina desaparece del nodo", 90)
+        print("BIEN" + (f": caídas probadas: {', '.join(CAIDAS).lower()}" if CAIDAS else ""))
 
 
 asyncio.run(main())
