@@ -1,7 +1,7 @@
 """Comprobar, reparar y compactar discos con máquinas y discos reales de libvirt, matando el portal a mitad.
 Arranca su propio portal de Rust (de depuración) en 127.0.0.1:$PUERTO con el prefijo vdidiscos y lo borra todo al acabar.
 Estropea a propósito el disco de un escritorio que crea él. Uso: VDI_PRUEBA_PORTAL=…/rust/target/debug/pupitre python pruebas/real_cuidar_discos.py"""
-import os, pathlib, signal, struct, subprocess, sys, tempfile, time
+import mmap, os, pathlib, signal, struct, subprocess, sys, tempfile, time, traceback
 
 PASOS = pathlib.Path(tempfile.mkdtemp(prefix="pupitre-discos-"))
 os.environ.update(VDI_PRUEBA_DISCOS_PASO=str(PASOS), VDI_PRUEBA_DISCOS_GANANCIA=str(50 * 2**20))
@@ -11,28 +11,37 @@ PUERTO = int(os.environ.get("PUERTO", "8097"))
 
 
 def virsh(*args):
-    subprocess.run(["virsh", "-c", "qemu:///system", *args], check=True, capture_output=True)
+    r = subprocess.run(["virsh", "-c", "qemu:///system", *args], capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(f"virsh {args[0]}: {r.stderr.strip()}")
 
 
 def estropear(volumen, como):
     """Baja el volumen por libvirt, lo toca y lo vuelve a subir. El portal no puede abrirlo por su ruta, y esto tampoco."""
     ruta = PASOS / "estropear"
     virsh("vol-download", "--pool", "vdi", volumen, str(ruta))
-    b = bytearray(ruta.read_bytes())
-    bits = struct.unpack_from(">I", b, 20)[0]
+    # Sin leerlo entero a memoria: el de una plantilla ocupa varios GB.
+    with ruta.open("r+b") as f:
+        cabeza = f.read(104)
+        bits, tam = struct.unpack_from(">I", cabeza, 20)[0], ruta.stat().st_size
+        n = (tam + (1 << bits) - 1) >> bits
+        if como == "perder":
+            f.truncate((n + 1) << bits)
+        with mmap.mmap(f.fileno(), 0) as b:
+            tocar(b, como, bits, n)
+    virsh("vol-upload", "--pool", "vdi", volumen, str(ruta))
+    ruta.unlink()
+
+
+def tocar(b, como, bits, n):
     bloque = struct.unpack_from(">Q", b, struct.unpack_from(">Q", b, 48)[0])[0]
     if como == "perder":
-        n = (len(b) + (1 << bits) - 1) >> bits
-        b.extend(bytes(((n + 1) << bits) - len(b)))
         struct.pack_into(">H", b, bloque + n * 2, 1)
     else:  # un grupo en uso que se da por libre
         l1, cuantos = struct.unpack_from(">Q", b, 40)[0], struct.unpack_from(">I", b, 36)[0]
         l2 = next(e for i in range(cuantos) if (e := struct.unpack_from(">Q", b, l1 + i * 8)[0] & 0x00fffffffffffe00))
         dato = next(e for i in range(1 << (bits - 3)) if (e := struct.unpack_from(">Q", b, l2 + i * 8)[0] & 0x00fffffffffffe00))
         struct.pack_into(">H", b, bloque + (dato >> bits) * 2, 0)
-    ruta.write_bytes(b)
-    virsh("vol-upload", "--pool", "vdi", volumen, str(ruta))
-    ruta.unlink()
 
 
 def disco(P, i):
@@ -164,12 +173,14 @@ def main():
     ok("y deja de estar suelto", not next(e for e in P("GET", "estado")["escritorios"] if e["id"] == a).get("suelto"))
 
     print("— Disco de una plantilla")
-    q = P("POST", "plantillas", dict(nombre="Modelo", escritorio=a), espera=201)["id"]
+    P.encender(a); P.vm(a, "echo mio > /home/alumno/nota; sync", 60)   # restaurar se la ha llevado
+    P("POST", "plantillas", dict(nombre="Modelo", escritorio=a))
+    q = next(p["id"] for p in P("GET", "estado")["plantillas"] if p["nombre"] == "Modelo")
     ficha = lambda: P("GET", f"cuidado/plantillas/{q}")
     lista = lambda: real.cuando(lambda: time.sleep(1) or ficha()["estado"] == "lista", 900)
     quieta = lambda: real.cuando(lambda: time.sleep(1) or not (ficha()["pedido"] or ficha()["haciendo"]), 900)
-    def pedir(accion):
-        t = time.time(); P("POST", f"cuidado/plantillas/{q}/{accion}", {}, espera=202); quieta(); x = ficha()
+    def pedir(accion, **d):
+        t = time.time(); P("POST", f"cuidado/plantillas/{q}/{accion}", d, espera=202); quieta(); x = ficha()
         print(f"     {accion}: {time.time() - t:.1f} s — {x['resultado']} {x['nota']}", flush=True)
         return x
     volumen = lambda: next(p for p in P("GET", "almacenaje")["plantillas"] if p["id"] == q)
@@ -179,6 +190,13 @@ def main():
     antes = ficha()["ocupado"]
     x = pedir("compactar")
     ok("compactada o no merece la pena", x["resultado"] == "bien", f"{antes >> 20} -> {x['ocupado'] >> 20} MB: {x['nota']}")
+    de_q = lambda: P.filas("SELECT volumen FROM plantillas WHERE id=?", q)[0]["volumen"]
+    roto = de_q(); estropear(roto, "romper")
+    ok("plantilla dañada", pedir("comprobar")["resultado"] == "danado")
+    x = pedir("reparar", confirmar=True)
+    ok("plantilla reparada con un disco nuevo", x["resultado"] == "bien" and de_q() != roto, x["nota"])
+    ok("el de antes queda en una plantilla oculta", [f["activa"] for f in P.filas("SELECT activa FROM plantillas WHERE volumen=?", roto)] == [0])
+    P.coherente("tras reparar la plantilla")
     b = P.crear(dueno=ana, nombre="Hija", plantilla=q)
     ok("con un escritorio encima solo se comprueba", ficha()["dependen"] == 1)
     P("POST", f"cuidado/plantillas/{q}/compactar", {}, espera=409)
@@ -192,7 +210,7 @@ if __name__ == "__main__":
     try:
         main()
     except BaseException as err:
-        real.malos += 1; print("SE HA CORTADO:", type(err).__name__, err)
+        real.malos += 1; print("SE HA CORTADO:", type(err).__name__, err); traceback.print_exc()
     finally:
         for x in real.Portal.todos:
             if x.p and x.p.poll() is None:
