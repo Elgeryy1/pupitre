@@ -271,6 +271,13 @@ def hostiles():
             with z.open(f"z{n}","w",force_zip64=True) as s:
                 s.write(t)
     yield "zip64",f.getvalue(),201
+    # Los demás métodos de compresión de zipfile
+    for m in (12,14,93):
+        entero=zeta(("uno",t*200,m),("azar",azar.randbytes(2**20+5),m),("vacio",b"",m))
+        yield f"método {m}",entero,201
+        yield f"método {m} mal",cambiar(entero,16,"<L",0),400
+        yield f"método {m} cortado",cambiar(entero,20,"<L",10),400
+        yield f"método {m} basura",entero[:45]+bytes(20)+entero[65:],None
     def con_extra(extra,**campos):
         f=io.BytesIO()
         with zipfile.ZipFile(f,"w") as z:
