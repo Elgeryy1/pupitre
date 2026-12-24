@@ -134,9 +134,9 @@ fn correr(
                 return Err(e.into());
             }
         }
-        let parar = seguir().err().or_else(|| {
-            (Instant::now() > fin).then(|| Dejado("Ha tardado demasiado.").into())
-        });
+        let parar = seguir()
+            .err()
+            .or_else(|| (Instant::now() > fin).then(|| Dejado("Ha tardado demasiado.").into()));
         if let Some(e) = parar {
             let _ = hijo.kill();
             let _ = hijo.wait();
@@ -179,12 +179,7 @@ pub(super) fn comprobar(
     seguir: &mut Seguir<'_>,
 ) -> Result<Estado, Error> {
     let solo = cadena(std::slice::from_ref(&disco.to_path_buf()));
-    let (codigo, texto) = correr(
-        carpeta,
-        &["check", "--output=json", &solo],
-        tope,
-        seguir,
-    )?;
+    let (codigo, texto) = correr(carpeta, &["check", "--output=json", &solo], tope, seguir)?;
     let x: Value = serde_json::from_slice(&texto).unwrap_or(Value::Null);
     let hay = |k: &str| x[k].as_u64().is_some_and(|n| n > 0);
     Ok(match codigo {
@@ -238,7 +233,14 @@ pub(super) fn compactar(
     let mut del_nuevo = capas.to_vec();
     *del_nuevo.first_mut().ok_or("Falta el disco.")? = nuevo.into();
     let del_nuevo = cadena(&del_nuevo);
-    if correr(carpeta, &["compare", "-q", &origen, &del_nuevo], tope, seguir)?.0 != 0 {
+    if correr(
+        carpeta,
+        &["compare", "-q", &origen, &del_nuevo],
+        tope,
+        seguir,
+    )?
+    .0 != 0
+    {
         return Ok(false);
     }
     if let Some(ruta) = escrita {

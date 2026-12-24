@@ -18,10 +18,19 @@ fn texto(p: &Path) -> &str {
 /// Una base y una capa con datos escritos, puestos a cero y descartados.
 fn discos(d: &Path) -> Result<(PathBuf, PathBuf), Error> {
     let (base, capa) = (d.join("base.qcow2"), d.join("capa.qcow2"));
-    orden("qemu-img", &["create", "-q", "-f", "qcow2", texto(&base), "64M"])?;
-    orden("qemu-io", &["-f", "qcow2", "-c", "write -P 7 0 4M", texto(&base)])?;
+    orden(
+        "qemu-img",
+        &["create", "-q", "-f", "qcow2", texto(&base), "64M"],
+    )?;
+    orden(
+        "qemu-io",
+        &["-f", "qcow2", "-c", "write -P 7 0 4M", texto(&base)],
+    )?;
     let args = ["create", "-q", "-f", "qcow2", "-F", "qcow2", "-b"];
-    orden("qemu-img", &[&args[..], &[texto(&base), texto(&capa)]].concat())?;
+    orden(
+        "qemu-img",
+        &[&args[..], &[texto(&base), texto(&capa)]].concat(),
+    )?;
     let escribir = [
         "write -P 9 1M 8M",
         "write -P 0 2M 1M",
@@ -103,9 +112,19 @@ fn compacta_sin_aplanar_y_sin_seguir_la_ruta_del_disco() -> Result<(), Error> {
     let capas = [capa.clone(), base];
     let original = std::fs::read(&capa)?;
     let mut s = sin_parar();
-    assert!(compactar(d.path(), &capas, &nuevo, Some(falsa), TOPE, &mut s)?);
+    assert!(compactar(
+        d.path(),
+        &capas,
+        &nuevo,
+        Some(falsa),
+        TOPE,
+        &mut s
+    )?);
     assert_eq!(std::fs::read(&capa)?, original);
-    let (a, n) = (std::fs::metadata(&capa)?.len(), std::fs::metadata(&nuevo)?.len());
+    let (a, n) = (
+        std::fs::metadata(&capa)?.len(),
+        std::fs::metadata(&nuevo)?.len(),
+    );
     assert!(n < a, "{n} {a}");
     // Sigue siendo una capa: lo de la base no se ha metido dentro.
     assert!(n < 9 << 20, "{n}");
@@ -120,7 +139,16 @@ fn no_admite_datos_en_otro_archivo_y_se_puede_dejar() -> Result<(), Error> {
     let fuera = d.path().join("fuera.raw");
     let raro = d.path().join("raro.qcow2");
     let opcion = format!("data_file={}", texto(&fuera));
-    let args = ["create", "-q", "-f", "qcow2", "-o", &opcion, texto(&raro), "1M"];
+    let args = [
+        "create",
+        "-q",
+        "-f",
+        "qcow2",
+        "-o",
+        &opcion,
+        texto(&raro),
+        "1M",
+    ];
     orden("qemu-img", &args)?;
     assert!(matches!(cabecera(&raro)?, Err(Mala::Rara)));
     let (_, capa) = discos(d.path())?;

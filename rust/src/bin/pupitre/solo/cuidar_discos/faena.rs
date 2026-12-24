@@ -283,9 +283,7 @@ impl PortalSolo {
             Some(_)
                 if bd
                     .0
-                    .prepare(
-                        "SELECT 1 FROM examen_puestos WHERE escritorio=? AND fase<>'hecho'",
-                    )?
+                    .prepare("SELECT 1 FROM examen_puestos WHERE escritorio=? AND fase<>'hecho'")?
                     .exists([&t.id])? =>
             {
                 Some("No se ha hecho: el escritorio está en un examen.")
@@ -471,7 +469,9 @@ impl PortalSolo {
             );
         }
         // Baja un disco, y comprueba que su cabecera dice lo que se sabe y que no ha cambiado.
-        let bajar = |i: usize, seguir: &mut Seguir<'_>| -> Result<Result<PathBuf, (&str, &str)>, Error> {
+        let bajar = |i: usize,
+                     seguir: &mut Seguir<'_>|
+         -> Result<Result<PathBuf, (&str, &str)>, Error> {
             let (nombre, base) = &capas[i];
             let antes = motor.contenido(nombre)?.ok_or("Falta el disco.")?.sello;
             let ruta = carpeta.join(format!("capa{i}.qcow2"));
@@ -487,9 +487,10 @@ impl PortalSolo {
                 )),
                 Ok(c) => {
                     let escrita = c.base.as_deref().map(|r| r.rsplit('/').next().unwrap_or(r));
-                    let entera = base.as_ref().zip(motor.real()).is_none_or(|(b, r)| {
-                        c.base.as_deref() == Some(r.kvm.ruta(b).as_str())
-                    });
+                    let entera = base
+                        .as_ref()
+                        .zip(motor.real())
+                        .is_none_or(|(b, r)| c.base.as_deref() == Some(r.kvm.ruta(b).as_str()));
                     if escrita == base.as_deref() && entera {
                         Ok(ruta)
                     } else {
@@ -572,14 +573,7 @@ impl PortalSolo {
             self.marcar_paso(t, "Compactando y comparando")?;
             let nuevo = carpeta.join("nuevo.qcow2");
             let escrita = cabecera(&ficheros[0])?.ok().and_then(|c| c.base);
-            if !compactar(
-                carpeta,
-                &ficheros,
-                &nuevo,
-                escrita.as_deref(),
-                TOPE,
-                seguir,
-            )? {
+            if !compactar(carpeta, &ficheros, &nuevo, escrita.as_deref(), TOPE, seguir)? {
                 return terminar(
                     resultado,
                     "El disco compactado no ha quedado igual. El disco sigue como estaba.",

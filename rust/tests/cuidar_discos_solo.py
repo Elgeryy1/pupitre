@@ -1,0 +1,355 @@
+"""Comprobar, reparar y compactar discos: permisos, qcow2 de verdad pequeños, cortes a medias y alguien que llega."""
+import asyncio
+from contextlib import closing
+import hashlib
+import json
+import os
+from pathlib import Path
+import sqlite3
+import struct
+import subprocess
+import tempfile
+import time
+
+import aiohttp
+from papelera import preparar
+from solo_base import portales, rust
+
+MB = 1 << 20
+
+
+def qemu(*args, donde):
+    return subprocess.run(args, cwd=donde, check=True, capture_output=True).stdout
+
+
+def crear(c, nombre, base=True):
+    """Una capa con datos escritos, puestos a cero y descartados: compactada ocupa bastante menos."""
+    qemu("qemu-img", "create", "-q", "-f", "qcow2", *(("-F", "qcow2", "-b", "vdi-base") if base else ()), nombre, "64M", donde=c)
+    ordenes = ("write -P 9 1M 8M", "write -P 0 2M 1M", "write -P 5 20M 8M", "discard 20M 8M")
+    qemu("qemu-io", "-f", "qcow2", *(x for o in ordenes for x in ("-c", o)), nombre, donde=c)
+
+
+def referencias(b):
+    tabla = struct.unpack_from(">Q", b, 48)[0]
+    return struct.unpack_from(">Q", b, tabla)[0], struct.unpack_from(">I", b, 20)[0]
+
+
+def romper(ruta):
+    b = bytearray(ruta.read_bytes())
+    bloque, bits = referencias(b)
+    l2 = struct.unpack_from(">Q", b, struct.unpack_from(">Q", b, 40)[0])[0] & 0x00fffffffffffe00
+    dato = next(e for i in range(1 << (bits - 3)) if (e := struct.unpack_from(">Q", b, l2 + i * 8)[0] & 0x00fffffffffffe00))
+    struct.pack_into(">H", b, bloque + (dato >> bits) * 2, 0)
+    ruta.write_bytes(b)
+
+
+def perder(ruta):
+    b = bytearray(ruta.read_bytes())
+    bloque, bits = referencias(b)
+    n = len(b) >> bits
+    b.extend(bytes(((n + 2) << bits) - len(b)))
+    struct.pack_into(">HH", b, bloque + n * 2, 1, 1)
+    ruta.write_bytes(b)
+
+
+def llenar(datos):
+    c = datos / "discos-de-prueba"
+    c.mkdir()
+    qemu("qemu-img", "create", "-q", "-f", "qcow2", "vdi-base", "64M", donde=c)
+    qemu("qemu-io", "-f", "qcow2", "-c", "write -P 7 0 4M", "vdi-base", donde=c)
+    for n in ("vdi-e", "vdi-f", "vdi-g"):
+        crear(c, n)
+    perder(c / "vdi-f")
+    romper(c / "vdi-g")
+    return c
+
+
+def huella(ruta):
+    return hashlib.sha256(ruta.read_bytes()).hexdigest()
+
+
+def contenido(c, nombre, donde):
+    """Lo que vería la máquina, con su base debajo."""
+    destino = donde / "plano"
+    qemu("qemu-img", "convert", "-O", "raw", nombre, str(destino), donde=c)
+    return huella(destino)
+
+
+class Portal:
+    def __init__(self, cliente, base, sesiones, datos):
+        self.cliente, self.base, self.sesiones, self.datos = cliente, base, sesiones, datos
+
+    async def __call__(self, ruta, d=None, rol="admin", cod=200, metodo=None):
+        h = {"Origin": self.base}
+        if rol:
+            h["Cookie"] = "vdi_sesion=" + self.sesiones[rol]
+        metodo = metodo or ("GET" if d is None else "POST")
+        async with self.cliente.request(metodo, self.base + "/api/" + ruta, headers=h, json=d) as r:
+            res = await r.json()
+            assert r.status == cod, (ruta, rol, cod, r.status, res)
+            return res
+
+    async def disco(self, i, cual=1):
+        x = await self("cuidado/discos")
+        return next(d for d in x["discos"] if d["id"] == i and d["cual"] == cual)
+
+    async def acabado(self, i):
+        for _ in range(600):
+            x = await self.disco(i)
+            if not x["pedido"] and not x["haciendo"]:
+                return x
+            await asyncio.sleep(.05)
+        raise AssertionError(("no termina", x))
+
+    async def hacer(self, i, accion, **d):
+        await self(f"cuidado/discos/{i}/{accion}", d, cod=202)
+        return await self.acabado(i)
+
+    def fila(self, sql, *args):
+        with closing(sqlite3.connect(self.datos / "portal.db")) as db:
+            return db.execute(sql, args).fetchone()
+
+    def cambiar(self, sql, *args):
+        with closing(sqlite3.connect(self.datos / "portal.db", timeout=10)) as db, db:
+            db.execute(sql, args)
+
+    def escritorio(self, i="e"):
+        return self.fila("SELECT volumen,generacion,estado FROM escritorios WHERE id=?", i)
+
+
+async def llega(pasos, nombre):
+    for _ in range(600):
+        if (pasos / f"{nombre}.llega").exists():
+            (pasos / f"{nombre}.llega").unlink()
+            return
+        await asyncio.sleep(.02)
+    raise AssertionError("no llega a " + nombre)
+
+
+async def permisos_y_estados(cliente, pasos, t):
+    async with portales(preparar) as (a, _, datos, sesiones):
+        c = llenar(datos)
+        antes = {n: huella(c / n) for n in ("vdi-base", "vdi-e", "vdi-f", "vdi-g")}
+        vistos = contenido(c, "vdi-e", t)
+        async with rust(datos) as base:
+            p = Portal(cliente, base, sesiones, datos)
+            noche = dict(comprobar=False, compactar=False, hora="01:00", horas=4)
+            for rol, cod in (("gestor", 403), ("docente", 403), ("alumno", 403), (None, 401)):
+                await p("cuidado/discos", rol=rol, cod=cod)
+                await p("cuidado/discos", noche, rol=rol, cod=cod)
+                for accion in ("comprobar", "compactar", "reparar"):
+                    await p(f"cuidado/discos/e/{accion}", {"confirmar": True}, rol=rol, cod=cod)
+            x = await p("cuidado/discos")
+            assert x["ajustes"] == dict(comprobar=True, compactar=False, hora="01:00", horas=4) and x["disponible"], x
+            for malo in (dict(noche, hora="25:00"), dict(noche, horas=0), dict(noche, horas=13), dict(noche, compactar="si"), {}):
+                await p("cuidado/discos", malo, cod=400)
+            await p("cuidado/discos", noche)
+            await p("cuidado/discos/no-existe/comprobar", {}, cod=404)
+            await p("cuidado/discos/e/comprobar", {"cual": 2}, cod=404)
+            # Comprobar no escribe nada
+            assert (await p.hacer("e", "comprobar"))["resultado"] == "bien"
+            assert (await p.hacer("f", "comprobar"))["resultado"] == "sitio"
+            assert (await p.hacer("g", "comprobar"))["resultado"] == "danado"
+            assert {n: huella(c / n) for n in antes} == antes
+            assert not (datos / "cuidado-discos").exists()
+            for _ in range(100):
+                claves = [x["clave"] for x in (await p("cuidado"))["problemas"]]
+                if "disco_danado" in claves:
+                    break
+                await asyncio.sleep(.05)
+            assert claves.count("disco_danado") == 1, claves
+            assert p.fila("SELECT count(*) FROM registro WHERE que LIKE 'Encuentra dañado%'") == (1,)
+            await p.hacer("g", "comprobar")
+            assert p.fila("SELECT count(*) FROM registro WHERE que LIKE 'Encuentra dañado%'") == (1,)
+            # Reparar: solo lo dañado, confirmándolo
+            await p("cuidado/discos/e/reparar", {"confirmar": True}, cod=409)
+            await p("cuidado/discos/g/reparar", {}, cod=409)
+            x = await p.hacer("g", "reparar", confirmar=True)
+            assert x["resultado"] == "bien" and "Reparado" in x["nota"], x
+            assert p.escritorio("g") == ("vdi-g-g2.qcow2", 2, "apagado")
+            assert huella(c / "vdi-g") == antes["vdi-g"]
+            assert p.fila("SELECT nombre,volumen,tipo FROM puntos WHERE escritorio='g'") == ("Antes de reparar", "vdi-g", "red")
+            qemu("qemu-img", "check", "vdi-g-g2.qcow2", donde=c)
+            # Compactar: otro archivo, la misma base debajo y el mismo contenido
+            x = await p.hacer("e", "compactar")
+            assert "Compactado" in x["nota"] and x["ganado"] >= MB and x["compactado"], x
+            assert p.escritorio() == ("vdi-e-g2.qcow2", 2, "apagado")
+            info = json.loads(qemu("qemu-img", "info", "--output=json", "vdi-e-g2.qcow2", donde=c))
+            assert info["backing-filename"] == "vdi-base"
+            assert contenido(c, "vdi-e-g2.qcow2", t) == vistos
+            assert huella(c / "vdi-base") == antes["vdi-base"]
+            assert p.fila("SELECT count(*) FROM registro WHERE que LIKE 'Compacta (gana%'") == (1,)
+            # Otra vez: ya no hay nada que ganar
+            x = await p.hacer("e", "compactar")
+            assert "No merece la pena" in x["nota"] and p.escritorio()[0] == "vdi-e-g2.qcow2", x
+            # Recuperar el sitio perdido
+            x = await p.hacer("f", "compactar")
+            assert x["resultado"] == "bien" and p.escritorio("f")[0] == "vdi-f-g2.qcow2", x
+            # Un disco del que cuelgan otros no se toca
+            p.cambiar("INSERT INTO plantillas(id,nombre,volumen,estado,creado,dueno) VALUES('dos','Dos','vdi-e-g2.qcow2','lista',0,2)")
+            x = await p.hacer("e", "compactar")
+            assert "cuelgan" in x["nota"] and p.escritorio()[0] == "vdi-e-g2.qcow2", x
+            p.cambiar("DELETE FROM plantillas WHERE id='dos'")
+            # Con la máquina encendida, nada
+            await p("escritorios/e/encender", {}, rol="alumno")
+            for accion in ("comprobar", "compactar"):
+                await p(f"cuidado/discos/e/{accion}", {}, cod=409)
+
+
+async def alguien_llega(cliente, pasos, t):
+    async with portales(preparar) as (_, _, datos, sesiones):
+        c = llenar(datos)
+        async with rust(datos) as base:
+            p = Portal(cliente, base, sesiones, datos)
+            # Mientras se compacta por encargo, no se puede iniciar, guardar, restaurar ni eliminar
+            (pasos / "bajado.para").touch()
+            await p("cuidado/discos/e/compactar", {}, cod=202)
+            await llega(pasos, "bajado")
+            assert p.escritorio()[2] == "copiando"
+            await p("escritorios/e/encender", {}, rol="alumno", cod=409)
+            await p("escritorios/e/restaurar", {}, rol="alumno", cod=409)
+            await p("discos/e/puntos", {"nombre": "Ahora"}, rol="alumno", cod=409)
+            await p("escritorios/e", rol="alumno", cod=409, metodo="DELETE")
+            await p("cuidado/discos/e/comprobar", {}, cod=409)
+            (pasos / "bajado.para").unlink()
+            x = await p.acabado("e")
+            assert "Compactado" in x["nota"] and p.escritorio() == ("vdi-e-g2.qcow2", 2, "apagado"), x
+            # Comprobar no cierra el escritorio: si lo quieren iniciar, se deja
+            (pasos / "bajado.para").touch()
+            await p("cuidado/discos/f/comprobar", {}, cod=202)
+            await llega(pasos, "bajado")
+            await p("escritorios/f/encender", {}, rol="alumno")
+            x = await p.acabado("f")
+            assert "alguien necesita" in x["nota"] and x["resultado"] == "", x
+            (pasos / "bajado.para").unlink()
+            # Cambia el original mientras se guarda el nuevo
+            crear(c, "vdi-g")
+            (pasos / "subido.para").touch()
+            await p("cuidado/discos/g/compactar", {}, cod=202)
+            await llega(pasos, "subido")
+            with open(c / "vdi-g", "r+b") as f:
+                f.seek(0, 2)
+                f.write(b"\0" * 512)
+            (pasos / "subido.para").unlink()
+            x = await p.acabado("g")
+            assert "Se ha dejado" in x["nota"], x
+            assert p.escritorio("g") == ("vdi-g", 1, "apagado")
+            assert not (c / "vdi-g-g2.qcow2").exists()
+
+
+async def cortes(cliente, pasos, t):
+    for paso in ("bajado", "comprobado", "compactado", "subido", "cambiado"):
+        async with portales(preparar) as (_, _, datos, sesiones):
+            c = llenar(datos)
+            vistos = contenido(c, "vdi-e", t)
+            (pasos / f"{paso}.caida").touch()
+            async with rust(datos) as base:
+                p = Portal(cliente, base, sesiones, datos)
+                await p("cuidado/discos/e/compactar", {}, cod=202)
+                for _ in range(600):
+                    try:
+                        await p("cuidado/discos")
+                    except aiohttp.ClientError:
+                        break
+                    await asyncio.sleep(.02)
+                else:
+                    raise AssertionError("no ha caído en " + paso)
+            (pasos / f"{paso}.caida").unlink()
+            async with rust(datos) as base:
+                p = Portal(cliente, base, sesiones, datos)
+                volumen, _, estado = p.escritorio()
+                assert estado == "apagado", (paso, estado)
+                assert volumen == ("vdi-e-g2.qcow2" if paso == "cambiado" else "vdi-e"), (paso, volumen)
+                assert contenido(c, volumen, t) == vistos, paso
+                assert not (datos / "cuidado-discos").exists(), paso
+                x = await p.disco("e")
+                assert not x["pedido"] and not x["haciendo"], x
+                # Y se puede volver a pedir
+                x = await p.hacer("e", "compactar")
+                assert contenido(c, p.escritorio()[0], t) == vistos, (paso, x)
+
+
+async def sin_sitio(cliente, t):
+    for variable, valor, texto in (("VDI_PRUEBA_DISCOS_LIBRE", "1000", "para hacer la copia"), ("VDI_PRUEBA_LLENO", str(t / "lleno"), "para preparar")):
+        (t / "lleno").touch()
+        os.environ[variable] = valor
+        async with portales(preparar) as (_, _, datos, sesiones):
+            llenar(datos)
+            async with rust(datos) as base:
+                p = Portal(cliente, base, sesiones, datos)
+                x = await p.hacer("e", "compactar")
+                assert texto in x["nota"] and p.escritorio() == ("vdi-e", 1, "apagado"), x
+        del os.environ[variable]
+
+
+async def repaso(cliente, pasos, t):
+    os.environ["VDI_PRUEBA_DISCOS_MS"] = "100"
+    ahora = time.strftime("%H:%M", time.localtime(time.time() - 60))
+    async with portales(preparar) as (_, _, datos, sesiones):
+        c = llenar(datos)
+
+        def noche(compactar):
+            with closing(sqlite3.connect(datos / "portal.db", timeout=10)) as db, db:
+                db.execute("INSERT OR REPLACE INTO ajustes VALUES('cuidado_discos',?)",
+                           (json.dumps(dict(comprobar=True, compactar=compactar, hora=ahora, horas=2)),))
+
+        noche(False)
+        # Uno está a medias de un examen y otro encendido: no se tocan
+        with closing(sqlite3.connect(datos / "portal.db")) as db, db:
+            db.execute("INSERT INTO examenes(id,titulo,autor,autor_nombre,tipo,valor,nombre,empieza,minutos,permite,al_acabar,estado,creado) VALUES('x','X',3,'D','grupo','general/A','A',1,60,'{}','{}','marcha',1)")
+        async with rust(datos) as base:
+            p = Portal(cliente, base, sesiones, datos)
+            await asyncio.sleep(1)
+            assert not any(d["comprobado"] for d in (await p("cuidado/discos"))["discos"])
+            (pasos / "bajado.para").touch()
+            p.cambiar("DELETE FROM examenes")
+            await llega(pasos, "bajado")
+            primero = p.fila("SELECT escritorio FROM cuidado_discos WHERE haciendo<>''")[0]
+            assert p.escritorio(primero)[2] == "apagado"
+            await p(f"escritorios/{primero}/encender", {}, rol="admin")
+            for _ in range(200):
+                if "alguien necesita" in (await p.disco(primero))["nota"]:
+                    break
+                await asyncio.sleep(.02)
+            assert "alguien necesita" in (await p.disco(primero))["nota"]
+            (pasos / "bajado.para").unlink()
+            for _ in range(600):
+                l = {d["id"]: d for d in (await p("cuidado/discos"))["discos"]}
+                if all(d["comprobado"] for i, d in l.items() if i != primero):
+                    break
+                await asyncio.sleep(.05)
+            assert l["g" if primero != "g" else "e"]["resultado"] == ("danado" if primero != "g" else "bien"), l
+            assert not l[primero]["comprobado"]
+            assert not list(c.glob("*-g2.qcow2")), "de fábrica no compacta"
+    async with portales(preparar) as (_, _, datos, sesiones):
+        c = llenar(datos)
+        noche(True)
+        async with rust(datos) as base:
+            p = Portal(cliente, base, sesiones, datos)
+            for _ in range(600):
+                if p.escritorio("e")[1] == 2 and p.escritorio("f")[1] == 2:
+                    break
+                await asyncio.sleep(.05)
+            assert p.escritorio("e")[0] == "vdi-e-g2.qcow2" and p.escritorio("f")[0] == "vdi-f-g2.qcow2"
+            assert p.escritorio("g") == ("vdi-g", 1, "apagado"), "lo dañado no se repara solo"
+            assert p.fila("SELECT count(*) FROM registro WHERE quien='El portal' AND que LIKE 'Compacta%'") == (2,)
+    os.environ["VDI_PRUEBA_DISCOS_MS"] = "3600000"
+
+
+async def principal():
+    with tempfile.TemporaryDirectory() as temporal:
+        t = Path(temporal)
+        pasos = t / "pasos"
+        pasos.mkdir()
+        os.environ.update(VDI_PRUEBA_DISCOS_MS="3600000", VDI_PRUEBA_DISCOS_PASO=str(pasos),
+                          VDI_PRUEBA_DISCOS_GANANCIA=str(MB), VDI_PRUEBA_CUIDADO_MS="100")
+        async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
+            await permisos_y_estados(cliente, pasos, t)
+            await alguien_llega(cliente, pasos, t)
+            await cortes(cliente, pasos, t)
+            await sin_sitio(cliente, t)
+            await repaso(cliente, pasos, t)
+    print("Cuidado de discos: bien")
+
+
+asyncio.run(principal())

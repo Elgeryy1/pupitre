@@ -25,9 +25,15 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     Some(match (m, camino) {
         (&Method::GET | &Method::HEAD, ["cuidado", "discos"]) => Ruta::nueva(Rol::Admin, ver),
         (&Method::POST, ["cuidado", "discos"]) => Ruta::nueva(Rol::Admin, guardar),
-        (&Method::POST, ["cuidado", "discos", _, "comprobar" | "compactar" | "reparar"]) => {
-            Ruta::nueva(Rol::Admin, pedir)
-        }
+        (
+            &Method::POST,
+            [
+                "cuidado",
+                "discos",
+                _,
+                "comprobar" | "compactar" | "reparar",
+            ],
+        ) => Ruta::nueva(Rol::Admin, pedir),
         _ => return None,
     })
 }
@@ -138,7 +144,9 @@ fn pedir(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         .optional()?
         .unwrap_or_default();
     if en_curso {
-        return Ok(conflicto("Ese disco ya está en la lista. Espera a que termine."));
+        return Ok(conflicto(
+            "Ese disco ya está en la lista. Espera a que termine.",
+        ));
     }
     if accion == "reparar" {
         if resultado != "danado" {
@@ -182,7 +190,12 @@ pub(super) fn problema(bd: &Connection) -> Option<ProblemaVigia> {
                 .collect::<rusqlite::Result<Vec<_>>>()
         })
         .ok()?;
-    let mut lista = nombres.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+    let mut lista = nombres
+        .iter()
+        .take(5)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
     if nombres.len() > 5 {
         lista.push('…');
     }
