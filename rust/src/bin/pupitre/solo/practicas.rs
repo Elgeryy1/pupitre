@@ -42,9 +42,9 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
             let t = comprobaciones::tipos().clone();
             Ok(Cambio::json(StatusCode::OK, t, None))
         }),
-        ["practicas", "huecos"] if lee => d(|_| {
-            Ok(Cambio::json(StatusCode::OK, huecos::catalogo(), None))
-        }),
+        ["practicas", "huecos"] if lee => {
+            d(|_| Ok(Cambio::json(StatusCode::OK, huecos::catalogo(), None)))
+        }
         ["practicas", "importar"] if pone => d(|c| resolver(importar(c))),
         ["practicas", _] if lee => d(|c| resolver(ver(c))),
         ["practicas", _] if pone => d(|c| resolver(editar(c))),
@@ -504,7 +504,11 @@ fn probar(c: &mut Contexto<'_>) -> Res<Cambio> {
         huecos::rellenar(&criterios, &huecos::ejemplo(&defs))?
     };
     let nota = format!("Prueba la práctica «{}» en «{}»", t(&x, "titulo"), e.nombre);
-    if !c.aula.practicas.probar(clave, (base, huellas), e, criterios) {
+    if !c
+        .aula
+        .practicas
+        .probar(clave, (base, huellas), e, criterios)
+    {
         return conflicto("Ya se está probando.".into());
     }
     Ok(Cambio::json(
@@ -619,7 +623,11 @@ fn aceptar(c: &mut Contexto<'_>) -> Res<Cambio> {
     criterios.append(&mut nuevos);
     c.bd.execute(
         "UPDATE practicas SET criterios=?, cambiado=? WHERE id=?",
-        params![guardar(&huecos::revisar_con(&json!(criterios), &defs)?), c.ahora, t(&x, "id")],
+        params![
+            guardar(&huecos::revisar_con(&json!(criterios), &defs)?),
+            c.ahora,
+            t(&x, "id")
+        ],
     )?;
     c.bd.execute("DELETE FROM practica_propuestas WHERE id=?", [t(&s, "id")])?;
     bien(format!(

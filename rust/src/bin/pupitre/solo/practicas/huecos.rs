@@ -97,7 +97,9 @@ pub(super) fn definir(v: &Value) -> Res<Vec<Value>> {
                 v.as_u64()
             } {
                 Some(n) if (a..=b).contains(&n) => Ok(n),
-                _ => mal(&format!("Revisa «{k}» del hueco «{nombre}»: entre {a} y {b}.")),
+                _ => mal(&format!(
+                    "Revisa «{k}» del hueco «{nombre}»: entre {a} y {b}."
+                )),
             }
         };
         let tipo = x["tipo"].as_str().unwrap_or_default();
@@ -184,7 +186,8 @@ pub(super) fn cuantos_hay(d: &Value) -> u64 {
     match texto_de(d, "tipo") {
         "numero" => (b + 1).saturating_sub(a),
         "puerto" => {
-            (b + 1).saturating_sub(a) - COGIDOS.iter().filter(|p| (a..=b).contains(p)).count() as u64
+            (b + 1).saturating_sub(a)
+                - COGIDOS.iter().filter(|p| (a..=b).contains(p)).count() as u64
         }
         "palabra" => lista_de(d).len() as u64,
         "usuario" => palabras_de(PERSONAS).len() as u64 * 10,
@@ -293,12 +296,15 @@ fn en_texto(t: &str, defs: &[Value]) -> Vec<(usize, Result<String, String>)> {
             let (palabra, cola) = dentro.split_at(fin);
             let cerrado = cola.trim_start().starts_with("}}");
             // `{{json .Config}}` y parecidos son de otros programas, salvo que nombren un hueco.
-            if !cerrado && !definido(palabra) && !(cola.trim().is_empty() || cola.starts_with('}')) {
+            if !cerrado && !definido(palabra) && !(cola.trim().is_empty() || cola.starts_with('}'))
+            {
                 continue;
             }
             let bien = dentro.len() == resto.len() && cola.starts_with("}}");
             let que = if !bien {
-                Err(format!("«{{{{{palabra}» está mal escrito: es {{{{nombre}}}}, sin espacios"))
+                Err(format!(
+                    "«{{{{{palabra}» está mal escrito: es {{{{nombre}}}}, sin espacios"
+                ))
             } else if !definido(palabra) {
                 Err(format!("{{{{{palabra}}}}} no está definido"))
             } else {
@@ -388,7 +394,11 @@ fn sitios(x: &Value) -> Vec<(&'static str, String, String, String)> {
     res
 }
 fn en<'a>(x: &'a Value, grupo: &str, k: &str) -> &'a Value {
-    if grupo.is_empty() { &x[k] } else { &x[grupo][k] }
+    if grupo.is_empty() {
+        &x[k]
+    } else {
+        &x[grupo][k]
+    }
 }
 fn en_mut<'a>(x: &'a mut Value, grupo: &str, k: &str) -> &'a mut Value {
     if grupo.is_empty() {
@@ -484,7 +494,11 @@ pub(super) fn revisar_con(lista: &Value, defs: &[Value]) -> Res<Vec<Value>> {
                 continue;
             }
             let t = match clase.as_str() {
-                "orden" => t.replace("\r\n", "\n").replace('\r', "\n").trim().to_owned(),
+                "orden" => t
+                    .replace("\r\n", "\n")
+                    .replace('\r', "\n")
+                    .trim()
+                    .to_owned(),
                 "entero" => t.trim().to_owned(),
                 _ => llano(t),
             };
@@ -501,7 +515,11 @@ pub(super) fn rellenar(criterios: &[Value], valores: &Map<String, Value>) -> Res
 
 // Lo guardado. Sin huecos no hay filas, y todo sigue como antes.
 pub(super) fn de_practica(bd: &Connection, id: &str) -> Result<Vec<Value>, Error> {
-    let x = uno(bd, "SELECT huecos FROM practica_huecos WHERE practica=?", [id])?;
+    let x = uno(
+        bd,
+        "SELECT huecos FROM practica_huecos WHERE practica=?",
+        [id],
+    )?;
     match x {
         Some(x) => varios(&x["huecos"]),
         None => Ok(vec![]),
@@ -531,7 +549,11 @@ pub(super) fn de_reparto(bd: &Connection, id: &str) -> Result<(Vec<Value>, Strin
     })
 }
 /// Al repartir, o al actualizar lo repartido. La semilla no cambia, y los huecos que siguen igual conservan su valor.
-pub(in super::super) fn repartido(bd: &Connection, reparto: &str, practica: &str) -> Result<(), Error> {
+pub(in super::super) fn repartido(
+    bd: &Connection,
+    reparto: &str,
+    practica: &str,
+) -> Result<(), Error> {
     let (antes, semilla) = de_reparto(bd, reparto)?;
     let defs = de_practica(bd, practica)?;
     if antes == defs {
@@ -614,7 +636,10 @@ pub(super) fn datos(
     quienes.sort_unstable();
     for p in quienes {
         let mut suyos = res.get(&p).cloned().unwrap_or_default();
-        if defs.iter().all(|d| suyos.contains_key(texto_de(d, "nombre"))) {
+        if defs
+            .iter()
+            .all(|d| suyos.contains_key(texto_de(d, "nombre")))
+        {
             continue;
         }
         for d in &defs {
@@ -656,7 +681,11 @@ pub(super) fn para(
 }
 
 /// El primer hueco que no da para tanta gente, dicho para el docente.
-pub(super) fn faltan(bd: &Connection, reparto: &str, personas: usize) -> Result<Option<String>, Error> {
+pub(super) fn faltan(
+    bd: &Connection,
+    reparto: &str,
+    personas: usize,
+) -> Result<Option<String>, Error> {
     let (defs, _) = de_reparto(bd, reparto)?;
     let corto = defs.iter().find(|d| cuantos_hay(d) < personas as u64);
     Ok(corto.map(|d| {
@@ -688,7 +717,8 @@ pub(super) fn coincidencias(
         let sale = |v: &str| {
             salida.match_indices(v).any(|(i, _)| {
                 let suelto = |c: Option<char>| !c.is_some_and(char::is_alphanumeric);
-                suelto(salida[..i].chars().next_back()) && suelto(salida[i + v.len()..].chars().next())
+                suelto(salida[..i].chars().next_back())
+                    && suelto(salida[i + v.len()..].chars().next())
             })
         };
         for k in ["contiene", "salida"] {
@@ -745,26 +775,47 @@ mod pruebas {
     fn huecos_mal_escritos_y_de_otros_programas() {
         let l = defs(json!([{"nombre":"puerto","tipo":"puerto"}]));
         let malos = |t: &str| en_texto(t, &l).iter().filter(|x| x.1.is_err()).count();
-        for t in ["{{ puerto }}", "{{puerto}", "{puerto}}", "{puerto}", "{{puertos}}", "a\n{{Puerto}}", "{{puerto"] {
+        for t in [
+            "{{ puerto }}",
+            "{{puerto}",
+            "{puerto}}",
+            "{puerto}",
+            "{{puertos}}",
+            "a\n{{Puerto}}",
+            "{{puerto",
+        ] {
             assert_eq!(malos(t), 1, "{t}");
         }
-        for t in ["{{puerto}}", "${puerto}", "docker inspect -f '{{.State}}'", "{{json .Config}}", "{ puerto }", "{{ $x }}"] {
+        for t in [
+            "{{puerto}}",
+            "${puerto}",
+            "docker inspect -f '{{.State}}'",
+            "{{json .Config}}",
+            "{ puerto }",
+            "{{ $x }}",
+        ] {
             assert_eq!(malos(t), 0, "{t}");
         }
     }
 
     #[test]
     fn se_guarda_con_huecos_y_se_rellena_validado() {
-        let l = defs(json!([{"nombre":"puerto","tipo":"puerto"},{"nombre":"sitio","tipo":"palabra","lista":"arboles"}]));
+        let l = defs(
+            json!([{"nombre":"puerto","tipo":"puerto"},{"nombre":"sitio","tipo":"palabra","lista":"arboles"}]),
+        );
         let c = json!([{"texto":"Web en {{puerto}}","puntos":1,"comprobacion":{"tipo":"web","puerto":"{{puerto}}","camino":"/{{sitio}}"}},
             {"texto":"x","puntos":1,"comprobacion":{"tipo":"orden","orden":"ls /srv/{{sitio}}\ndocker ps --format '{{.ID}}'"}}]);
         let g = revisar_con(&c, &l).unwrap_or_else(|_| panic!("revisar"));
         assert_eq!(g[0]["comprobacion"]["puerto"], "{{puerto}}");
         assert_eq!(g[0]["texto"], "Web en {{puerto}}");
         let v = json!({"puerto":"8412","sitio":"pino"});
-        let r = rellenar(&g, v.as_object().unwrap_or_else(|| panic!())).unwrap_or_else(|_| panic!());
+        let r =
+            rellenar(&g, v.as_object().unwrap_or_else(|| panic!())).unwrap_or_else(|_| panic!());
         assert_eq!(r[0]["comprobacion"]["puerto"], 8412);
-        assert_eq!(r[1]["comprobacion"]["orden"], "ls /srv/pino\ndocker ps --format '{{.ID}}'");
+        assert_eq!(
+            r[1]["comprobacion"]["orden"],
+            "ls /srv/pino\ndocker ps --format '{{.ID}}'"
+        );
         for mala in [
             json!({"tipo":"puerto","puerto":"{{sitio}}"}),
             json!({"tipo":"puerto","puerto":"8{{puerto}}"}),
@@ -779,7 +830,9 @@ mod pruebas {
 
     #[test]
     fn una_lista_propia_no_admite_nada_de_la_terminal() {
-        for p in ["a b", "a;id", "$(id)", "a'", "a`", "-rf", ".oculto", "a/b", "ñu", ""] {
+        for p in [
+            "a b", "a;id", "$(id)", "a'", "a`", "-rf", ".oculto", "a/b", "ñu", "",
+        ] {
             let x = json!([{"nombre":"x","tipo":"palabra","palabras":["bien",p]}]);
             assert!(definir(&x).is_err(), "{p}");
         }

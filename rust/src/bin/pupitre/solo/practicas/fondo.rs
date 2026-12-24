@@ -276,7 +276,9 @@ fn pasada(c: &mut Contexto<'_>) -> Result<(), Error> {
                             }));
                         }
                         Err(Fallo::Interno(x)) => return Err(x),
-                        Err(_) => acaba = Some(("error", "Sus datos no valen para algún criterio.")),
+                        Err(_) => {
+                            acaba = Some(("error", "Sus datos no valen para algún criterio."))
+                        }
                     }
                 } else if como != "espera" {
                     poner(bd, &clave, "espera", "")?;

@@ -346,7 +346,12 @@ pub(super) fn ver_persona(c: &mut Contexto<'_>) -> Res<Cambio> {
         let otros = todas
             .iter()
             .filter(|q| q["persona"] != f["persona"])
-            .filter_map(|q| Some((t(q, "nombre").to_owned(), datos.get(&q["persona"].as_i64()?)?)))
+            .filter_map(|q| {
+                Some((
+                    t(q, "nombre").to_owned(),
+                    datos.get(&q["persona"].as_i64()?)?,
+                ))
+            })
             .collect::<Vec<_>>();
         junta(
             &mut y,
@@ -533,11 +538,7 @@ pub(super) fn parar(c: &mut Contexto<'_>) -> Res<Cambio> {
 
 // Notas
 /// Lo que verá el alumnado: sin órdenes, sin salidas y sin contar qué miran los criterios ocultos.
-fn publicable(
-    r: &Reparto,
-    f: &Value,
-    datos: Option<&Map<String, Value>>,
-) -> Result<Value, Error> {
+fn publicable(r: &Reparto, f: &Value, datos: Option<&Map<String, Value>>) -> Result<Value, Error> {
     let res = varios(&f["resultados"])?;
     let (mut ver, mut otros) = (vec![], vec![]);
     if r.x["ver_criterios"] != 0 && !res.is_empty() {
@@ -546,9 +547,9 @@ fn publicable(
     if ver.is_empty() {
         otros.clear();
     }
-    let suyos = ver
-        .iter()
-        .map(|x| json!({"texto":con_datos(&x["texto"], datos),"puntos":x["puntos"],"pasa":por(&res, x)}));
+    let suyos = ver.iter().map(
+        |x| json!({"texto":con_datos(&x["texto"], datos),"puntos":x["puntos"],"pasa":por(&res, x)}),
+    );
     let suyos = suyos.collect::<Vec<_>>();
     let resto = (!otros.is_empty()).then(|| {
         let bien = otros.iter().filter(|x| *por(&res, x) == true);
@@ -557,11 +558,7 @@ fn publicable(
     Ok(json!({"nota":f["nota"],"comentario":f["comentario"],"criterios":suyos,"otros":resto}))
 }
 /// Aprobada y distinta de lo que ya ve el alumnado.
-fn por_publicar(
-    r: &Reparto,
-    f: &Value,
-    datos: Option<&Map<String, Value>>,
-) -> Result<bool, Error> {
+fn por_publicar(r: &Reparto, f: &Value, datos: Option<&Map<String, Value>>) -> Result<bool, Error> {
     if f["aprobada"].is_null() {
         return Ok(false);
     }
