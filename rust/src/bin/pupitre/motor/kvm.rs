@@ -33,6 +33,19 @@ pub type Definir = Arc<dyn Fn(&str) -> Res<String> + Send + Sync>;
 fn de_test(xml: &str) -> Res<String> {
     let mut x = Element::parse(xml.as_bytes())?;
     x.attributes.insert("type".into(), "test".into());
+    // Tampoco pone solo el controlador USB, como sí hace con un equipo de verdad.
+    if let Some(d) = x.get_mut_child("devices")
+        && !d.children.iter().any(|n| {
+            n.as_element().is_some_and(|c| {
+                c.name == "controller" && c.attributes.get("type").is_some_and(|t| t == "usb")
+            })
+        })
+    {
+        let mut usb = Element::new("controller");
+        usb.attributes.insert("type".into(), "usb".into());
+        usb.attributes.insert("index".into(), "0".into());
+        d.children.push(xmltree::XMLNode::Element(usb));
+    }
     let mut b = vec![];
     x.write(&mut b)?;
     Ok(String::from_utf8(b)?)

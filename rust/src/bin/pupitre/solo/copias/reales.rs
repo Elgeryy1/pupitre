@@ -33,6 +33,11 @@ fn preparar() -> Result<Todo, Error> {
              SELECT 'f','F',dueno,'base','{F}','vdi-f',1024,1,'aislada','listo',0 FROM escritorios;"
         ),
     )?;
+    // Al abrir se siembra la de fábrica; aquí solo interesa la de la prueba.
+    p.estado()?
+        .bd
+        .0
+        .execute("DELETE FROM plantillas WHERE id<>'base'", [])?;
     let (m, kvm) = Ensayo::nuevo(&almacen)?;
     m.poner("vdi-base", &lleno(0), None)?;
     m.poner("vdi-e", &lleno(1), Some("vdi-base"))?;

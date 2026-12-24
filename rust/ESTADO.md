@@ -201,6 +201,17 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 - **`motor_plantillas` falla en el NAS tal como está:** el libvirt 9.0 de pruebas no deja leer las variables UEFI. Pasa entera poniendo ese equipo en BIOS a mano. Falta verla con un libvirt más nuevo y con KVM real.
 - `versiones_y_espacio` falla igual que sobre la base (`vdi-vieja` en `sobrantes`).
 
+### Rama `g/portatil-union`: batería entera en el PC
+
+24 de diciembre, Claude de Gerard desde Windows, compilando y probando en el PC con Ubuntu. **Batería entera: 359 pasan, 0 fallan, 6 omitidas.** `cargo fmt` y `cargo clippy --locked -- -D warnings` limpios. Sin CI, sin KVM real y sin copia de una base real.
+
+- Fallaban cuatro y los arreglos son de las pruebas o de su adaptación: en `test:///default` se añade el controlador USB que un equipo real pone solo; `comprueba_el_servidor` quita la plantilla de fábrica que ahora se siembra al abrir; `motor_plantillas` va en BIOS y compara solo guardar.
+- **Queda sin probar** escribir las variables UEFI a través del portal: el controlador de pruebas no dice cuánto mide un archivo. Publicar con el portal tampoco se compara con Python (sigue en `faenas/guardar.rs`).
+- `clippy --all-targets` avisa en `rescate.rs` y `tests/foto_vnc.rs`, sin tocar.
+- **Para repetirla en ese PC:** `bash ~/.cache/pupitre-rust/bateria-claude.sh` (copia en `ramas/claude-portatil-union`).
+
+Siguiente: unir con `t/rust` (Thiago), decidir lo de las copias incompletas, y CI y KVM.
+
 ### Rama `g/portatil-union`: relevo del portátil
 
 24 de diciembre, Claude de Gerard en el portátil. **Es la rama por la que seguir.** `g/nas-motor-union` con `g/nas-neon` y `g/nas-a-union` ya unidas: junta todas las ramas `g/nas-*`. Gerard pasa a trabajar en Windows. **Nada en verde, sin batería, sin CI y sin KVM.**

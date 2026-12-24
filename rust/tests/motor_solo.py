@@ -259,12 +259,13 @@ GUARDADO = ("SELECT id,estado,volumen,aviso,generacion,encendido IS NULL FROM es
 
 
 async def plantillas(cliente):
-    """Guardar y publicar van a la cola. El disco no se puede copiar: todo queda como en Python cuando falla."""
+    """Guardar va a la cola. El disco no se puede copiar: todo queda como en Python cuando falla."""
     def mas(a):
         inicio(a)
         a.hacer("UPDATE plantillas SET dueno=3 WHERE id='base'")
         a.hacer("INSERT INTO docencia VALUES(3,'A')")
-        a.hacer("UPDATE escritorios SET edita='base',firmware='uefi',nvram='vdi-e-vars.fd' WHERE id='e'")
+        # En BIOS: el controlador de pruebas no dice cuánto mide un archivo y no deja escribir las variables UEFI.
+        a.hacer("UPDATE escritorios SET edita='base',nvram='vdi-e-vars.fd' WHERE id='e'")
         a.hacer("UPDATE escritorios SET dueno=3,creador=3,edita='base' WHERE id='f'")
     motor = SinCopias()
     async with portales(mas, motor) as (a, original, datos, sesiones):
@@ -278,22 +279,22 @@ async def plantillas(cliente):
             await p.pedir("POST", "discos/e/publicar", 403)
             await p.pedir("POST", "discos/f/publicar", 409, rol="docente")
             await p.pedir("POST", "discos/g/publicar", 404, rol="docente")
-            for i, orden in (("e", ("plantillas", 202, guardar)), ("f", ("discos/f/publicar", 202, {}))):
-                await p.pedir("POST", f"escritorios/{i}/encender", rol="docente" if i == "f" else "alumno")
-                await p.esperar(i, "listo")
-                # Todo menos lo que miden los discos: los de pega del motor real no tienen el tamaño de los de Python.
-                py, rs = [await (await cliente.get(x + "/api/plantillas/base/detalle", headers={"Cookie": "vdi_sesion=" + sesiones["gestor"]})).json() for x in (original, base)]
-                for d in (py, rs):
-                    del d["ocupado"], d["capacidad"]
-                assert py == rs, (py, rs)
-                await p.pedir("POST", *orden, rol="docente")
-                await p.esperar(i, "error", "No se ha podido completar la operación.")
-                assert a.escritorio(i)["aviso"] == "No se ha podido completar la operación."
+            # Solo guardar: publicar no necesita saber cuándo cambió el disco, y ahí el controlador de pruebas sí copia.
+            await p.pedir("POST", "escritorios/e/encender")
+            await p.esperar("e", "listo")
+            # Todo menos lo que miden los discos: los de pega del motor real no tienen el tamaño de los de Python.
+            py, rs = [await (await cliente.get(x + "/api/plantillas/base/detalle", headers={"Cookie": "vdi_sesion=" + sesiones["gestor"]})).json() for x in (original, base)]
+            for d in (py, rs):
+                del d["ocupado"], d["capacidad"]
+            assert py == rs, (py, rs)
+            await p.pedir("POST", "plantillas", 202, guardar, "docente")
+            await p.esperar("e", "error", "No se ha podido completar la operación.")
+            assert a.escritorio("e")["aviso"] == "No se ha podido completar la operación."
             # Se puede volver a iniciar.
-            await p.suelto("f", "POST", "escritorios/f/encender", rol="docente")
-            await p.esperar("f", "listo")
-            await p.suelto("f", "POST", "escritorios/f/apagar", rol="docente")
-            await p.esperar("f", "apagado")
+            await p.suelto("e", "POST", "escritorios/e/encender")
+            await p.esperar("e", "listo")
+            await p.suelto("e", "POST", "escritorios/e/apagar")
+            await p.esperar("e", "apagado")
             await asyncio.sleep(5)                        # lo que sobra se borra solo
         with closing(sqlite3.connect(datos / "portal.db")) as db:
             assert registro(db) == registro(a.db), (registro(db), registro(a.db))
