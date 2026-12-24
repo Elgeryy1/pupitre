@@ -43,6 +43,7 @@ mod despliegues;
 mod direccion_acceso;
 mod directo;
 mod discos;
+mod discos_segundo;
 mod editar;
 mod encendido;
 pub(crate) mod enchufes;
@@ -659,6 +660,7 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "puntos_disco2",
             ],
             true,
         )?;

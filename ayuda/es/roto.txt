@@ -8,7 +8,7 @@ consigue: Dejar tu escritorio como estaba antes.
 1. En {inicio}, busca tu escritorio, abre [Más opciones|menu] y elige [Puntos de recuperación].
 2. Si hay alguno, elige el de antes del problema y pulsa [Volver].
 3. Confirma con [Volver a este punto]. El escritorio queda como aquel día.
-4. ¿No hay ninguno? En [Más opciones|menu] elige [Restaurar]. Vuelve a estar como el primer día: tus archivos ya no estarán en él.
+4. ¿No hay ninguno? En [Más opciones|menu] elige [Restaurar]. Vuelve a estar como el primer día: tus archivos ya no estarán en él. Un segundo disco, si lo tienes, se queda como está.
 5. Para la próxima: con el escritorio en [Parado], entra en [Puntos de recuperación], ponle un nombre que recuerdes y pulsa [Guardar punto] antes de probar algo difícil.
 
 Si falla

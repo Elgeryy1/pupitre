@@ -195,7 +195,7 @@ const PRINCIPIO: usize = 40960;
 // No se deduce de él la cadena qcow2 real ni se abre ningún fichero.
 pub(super) const REFERENCIAS:&str="SELECT volumen FROM plantillas UNION ALL SELECT nvram FROM plantillas
     UNION ALL SELECT volumen FROM escritorios UNION ALL SELECT disco2 FROM escritorios UNION ALL SELECT nvram FROM escritorios
-    UNION ALL SELECT volumen FROM puntos UNION ALL SELECT volumen FROM medios
+    UNION ALL SELECT volumen FROM puntos UNION ALL SELECT volumen FROM puntos_disco2 UNION ALL SELECT volumen FROM medios
     UNION ALL SELECT disco FROM maquinas_entregadas WHERE borrada IS NULL
     UNION ALL SELECT disco2 FROM maquinas_entregadas WHERE borrada IS NULL
     UNION ALL SELECT nvram FROM maquinas_entregadas WHERE borrada IS NULL";
@@ -227,7 +227,8 @@ impl Simulado {
             }
         }
         let mut s=bd.prepare("SELECT volumen,CASE WHEN disco_gb>0 THEN max(disco,disco_gb) ELSE max(disco,20) END FROM escritorios
-            UNION ALL SELECT disco2,disco2_gb FROM escritorios WHERE disco2<>'' UNION ALL SELECT volumen,CASE WHEN disco>0 THEN disco ELSE 20 END FROM puntos")?;
+            UNION ALL SELECT disco2,disco2_gb FROM escritorios WHERE disco2<>'' UNION ALL SELECT volumen,CASE WHEN disco>0 THEN disco ELSE 20 END FROM puntos
+            UNION ALL SELECT volumen,gb FROM puntos_disco2 WHERE volumen<>''")?;
         for fila in s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))? {
             let (nombre, gib) = fila?;
             motor.tamanos.insert(nombre, gib);

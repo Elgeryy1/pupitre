@@ -3,6 +3,7 @@ use super::{
     central::{Encargo, Nuevo, Que},
     *,
 };
+use discos_segundo::{self as segundo, Segundo};
 use personas::{conflicto, mal};
 use rusqlite::{OptionalExtension, Transaction};
 use sesion::consultas::filas;
@@ -18,7 +19,8 @@ pub(super) fn clave() -> String {
 fn ver(c: &Contexto<'_>, id: &str, estado: &str) -> Result<Cambio, Error> {
     let puntos = filas(
         c.bd,
-        "SELECT id,nombre,creado,tipo,caduca,volumen,(?1 OR quien IS NULL OR quien=?2) mio FROM puntos WHERE escritorio=?3 ORDER BY creado DESC",
+        "SELECT id,nombre,creado,tipo,caduca,p.volumen,s.volumen volumen2,s.gb segundo,(?1 OR quien IS NULL OR quien=?2) mio
+        FROM puntos p LEFT JOIN puntos_disco2 s ON s.punto=p.id WHERE escritorio=?3 ORDER BY creado DESC",
         params![c.persona.rol != Rol::Alumno, c.persona.id, id],
     )?;
     let discos = c.motor.inventario()?;
@@ -33,8 +35,9 @@ fn ver(c: &Contexto<'_>, id: &str, estado: &str) -> Result<Cambio, Error> {
         .into_iter()
         .map(|mut p| {
             p["mio"] = json!(p["mio"] == 1);
-            let volumen = p.as_object_mut().and_then(|p| p.remove("volumen"));
-            p["ocupado"] = json!(mide(volumen));
+            let mut quita = |k| p.as_object_mut().and_then(|p| p.remove(k));
+            let ocupado = mide(quita("volumen")) + mide(quita("volumen2"));
+            p["ocupado"] = json!(ocupado);
             p
         })
         .collect();
@@ -47,7 +50,7 @@ fn ver(c: &Contexto<'_>, id: &str, estado: &str) -> Result<Cambio, Error> {
     let aj = sesion::ajuste(c.bd, "puntos")?;
     Ok(Cambio::json(
         StatusCode::OK,
-        json!({"ocupado":medida.ocupado,"capacidad":medida.capacidad,"puntos":puntos,"maximo":aj["maximo"].as_u64().unwrap_or(5),"estado":estado,"aviso":aviso,"auto":auto,
+        json!({"ocupado":medida.ocupado,"capacidad":medida.capacidad,"segundo":segundo::actual(c.bd,id)?.gb,"puntos":puntos,"maximo":aj["maximo"].as_u64().unwrap_or(5),"estado":estado,"aviso":aviso,"auto":auto,
         "auto_general":aj["auto"].as_str().unwrap_or(""),"disco_maximo":sesion::ajuste(c.bd,"disco_maximo")?.as_u64().unwrap_or(200)}),
         None,
     ))
@@ -134,6 +137,11 @@ pub(super) fn guardar(
             r.get(0)
         })?;
     m.copiar_capa(&volumen, &nuevo)?;
+    // Con la máquina parada, los dos discos son del mismo instante; se apuntan en la misma transacción.
+    let segundo = segundo::actual(bd, id)?;
+    let nombre = format!("{}-{id}-p{}-d2.qcow2", m.prefijo(), punto.id);
+    let segundo = segundo::copiar(bd, m, &segundo, nombre)?;
+    segundo::apuntar(bd, &punto.id, &segundo)?;
     bd.execute(
         "INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo,version,disco,quien)
         SELECT ?1,id,?2,?3,?4,?5,version,max(disco,disco_gb),?6 FROM escritorios WHERE id=?7",
@@ -151,6 +159,7 @@ pub(super) fn guardar(
 }
 
 struct Punto {
+    id: String,
     nombre: String,
     volumen: String,
     version: i64,
@@ -201,12 +210,64 @@ fn cambiar(
         "Antes de restaurar".to_owned()
     };
     let h = papelera::horas(bd, &categoria)?;
+    // El segundo disco: vuelve con el punto que lo guarda. Sin eso, se queda como está.
+    let antes = segundo::actual(bd, id)?;
+    let guardado = match punto {
+        Some(p) => segundo::de_punto(bd, &p.id)?,
+        None => None,
+    };
+    let hay = segundo::estrenado(m, &antes)?;
+    let red = h > 0 && (tocado || guardado.is_some() && hay);
+    let para_red = if !red {
+        None
+    } else if guardado.is_some() {
+        // El escritorio deja ese disco: el punto se lo queda, sin copiar nada.
+        let volumen = if hay {
+            antes.volumen.clone()
+        } else {
+            String::new()
+        };
+        Some(Segundo {
+            volumen,
+            gb: antes.gb,
+        })
+    } else if !hay || espacio::caben(m, &[&antes.volumen])? {
+        let nombre = format!("{}-{id}-g{siguiente}-r2.qcow2", m.prefijo());
+        Some(segundo::copiar(bd, m, &antes, nombre)?)
+    } else {
+        None // sin sitio, el punto de antes se queda sin él: sigue en el escritorio
+    };
+    if let Some(g) = guardado {
+        let mut volumen = String::new();
+        if g.gb > 0 {
+            volumen = format!("{}-{id}-g{siguiente}-d2.qcow2", m.prefijo());
+            segundo::libre(bd, m, &volumen)?;
+            if !g.volumen.is_empty() {
+                m.copiar_capa(&g.volumen, &volumen)?;
+            } // sin estrenar: se crea al iniciar
+            bd.execute("DELETE FROM sobrantes WHERE volumen=?", [&volumen])?;
+        }
+        if para_red.is_none() && !antes.volumen.is_empty() {
+            bd.execute(
+                "INSERT OR IGNORE INTO sobrantes VALUES(?)",
+                [&antes.volumen],
+            )?;
+        }
+        bd.execute(
+            "UPDATE escritorios SET disco2=?,disco2_gb=? WHERE id=?",
+            params![volumen, g.gb, id],
+        )?;
+    }
     let conservar = |t: &Transaction<'_>| -> Result<(), Error> {
+        let punto = clave();
+        if let Some(s) = &para_red {
+            segundo::apuntar(t, &punto, s)?;
+        }
         t.execute(
             "INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo,version,disco,caduca)
             SELECT ?1,id,?2,volumen,?3,'red',version,max(disco,disco_gb),?4 FROM escritorios WHERE id=?5",
             params![
-                clave(),
+                punto,
                 motivo.chars().take(80).collect::<String>(),
                 ahora,
                 ahora + 3600. * h as f64,
@@ -221,11 +282,7 @@ fn cambiar(
         &viejo,
         &nuevo,
         siguiente,
-        if tocado && h > 0 {
-            Some(&conservar)
-        } else {
-            None
-        },
+        if red { Some(&conservar) } else { None },
     )?;
     if let Some(p) = punto {
         bd.execute(
@@ -281,7 +338,7 @@ pub(super) fn restaurar(
     cambiar(bd, m, id, p.transpose()?.as_ref(), ahora)
 }
 const PUNTO: &str =
-    "SELECT nombre,volumen,version,disco,quien FROM puntos WHERE id=? AND escritorio=?";
+    "SELECT nombre,volumen,version,disco,quien,id FROM puntos WHERE id=? AND escritorio=?";
 fn leer_punto(r: &rusqlite::Row<'_>) -> rusqlite::Result<Punto> {
     Ok(Punto {
         nombre: r.get(0)?,
@@ -289,6 +346,7 @@ fn leer_punto(r: &rusqlite::Row<'_>) -> rusqlite::Result<Punto> {
         version: r.get(2)?,
         disco: r.get(3)?,
         quien: r.get(4)?,
+        id: r.get(5)?,
     })
 }
 
@@ -347,7 +405,7 @@ pub(super) fn gestionar(
                 bd.query_row("SELECT volumen FROM escritorios WHERE id=?", [id], |r| {
                     r.get(0)
                 })?;
-            if !espacio::cabe(c.motor, &actual, false)? {
+            if !espacio::caben(c.motor, &[&actual, &con_segundo(bd, c.motor, id)?])? {
                 return Ok(conflicto(espacio::NO_QUEDA));
             }
             let mensaje = format!("Guarda el punto «{titulo}» de «{nombre}» de {usuario}");
@@ -399,8 +457,16 @@ pub(super) fn gestionar(
             if let Some(f) = escritorios::ocupado(estado) {
                 return Ok(f);
             }
-            if !espacio::cabe(c.motor, &p.volumen, false)? {
+            let guardado = segundo::de_punto(bd, &p.id)?.unwrap_or_default();
+            if !espacio::caben(c.motor, &[&p.volumen, &guardado.volumen])? {
                 return Ok(conflicto(espacio::NO_QUEDA));
+            }
+            // Si vuelve un disco que se quitó o más grande, cuenta como una ampliación.
+            let mas = guardado.gb - segundo::actual(bd, id)?.gb;
+            if mas > 0
+                && let Some(f) = cupo(c, id, mas)?
+            {
+                return Ok(f);
             }
             let mensaje = format!("Devuelve «{nombre}» de {usuario} al punto «{}»", p.nombre);
             if c.motor.tarda() {
@@ -519,7 +585,7 @@ pub(super) fn restaurar_prueba(
 ) -> Result<(), Error> {
     parar(bd, m, "e", 20., true)?;
     let punto = if volver {
-        Some(bd.query_row("SELECT nombre,volumen,version,disco,quien FROM puntos WHERE tipo='red' AND escritorio='e'",[],|r|Ok(Punto{nombre:r.get(0)?,volumen:r.get(1)?,version:r.get(2)?,disco:r.get(3)?,quien:r.get(4)?}))?)
+        Some(bd.query_row("SELECT nombre,volumen,version,disco,quien,id FROM puntos WHERE tipo='red' AND escritorio='e'",[],leer_punto)?)
     } else {
         None
     };
@@ -545,9 +611,11 @@ fn ampliar(
     if !matches!(estado, "apagado" | "error") {
         return Ok(conflicto("Para el escritorio antes de ampliar su disco."));
     }
-    let (volumen,anterior,propio,dueno,rol,categoria,grupo,persona):(String,i64,bool,i64,String,String,String,String)=c.bd.query_row(
-        "SELECT e.volumen,max(e.disco,e.disco_gb),e.creador IS e.dueno,p.id,p.rol,p.categoria,p.grupo,p.nombre FROM escritorios e JOIN personas p ON e.dueno=p.id WHERE e.id=?",[id],
-        |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?)))?;
+    let (volumen, anterior): (String, i64) = c.bd.query_row(
+        "SELECT volumen,max(disco,disco_gb) FROM escritorios WHERE id=?",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
     let actual = c.motor.medida(&volumen)?.capacidad;
     let destino = gib.checked_mul(motor::GIB).ok_or("Tamaño no válido.")?;
     // Si falló la transacción tras ampliar, el disco ya mide lo solicitado.
@@ -573,20 +641,7 @@ fn ampliar(
     if !pendiente && espacio::lleno(c.motor)? {
         return Ok(conflicto("No queda sitio en el servidor."));
     }
-    let p = Persona {
-        id: dueno,
-        categoria,
-        rol: serde_json::from_value(json!(rol))?,
-    };
-    if let Some(f) = crear::limites(
-        c,
-        &p,
-        &grupo,
-        &persona,
-        gib - anterior,
-        propio,
-        crear::Alta::Ampliacion,
-    )? {
+    if let Some(f) = cupo(c, id, gib - anterior)? {
         return Ok(f);
     }
     if !c.motor.propio(&volumen)
@@ -608,6 +663,37 @@ fn ampliar(
     Ok(Cambio::bien(&format!(
         "Amplía el disco de «{nombre}» de {usuario} a {gib} GB"
     )))
+}
+
+/// El motivo por el que su dueño no puede tener `mas` GB de disco.
+fn cupo(c: &mut Contexto<'_>, id: &str, mas: i64) -> Result<Option<Cambio>, Error> {
+    let (propio,dueno,rol,categoria,grupo,persona):(bool,i64,String,String,String,String)=c.bd.query_row(
+        "SELECT e.creador IS e.dueno,p.id,p.rol,p.categoria,p.grupo,p.nombre FROM escritorios e JOIN personas p ON e.dueno=p.id WHERE e.id=?",[id],
+        |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?)))?;
+    let p = Persona {
+        id: dueno,
+        categoria,
+        rol: serde_json::from_value(json!(rol))?,
+    };
+    crear::limites(
+        c,
+        &p,
+        &grupo,
+        &persona,
+        mas,
+        propio,
+        crear::Alta::Ampliacion,
+    )
+}
+
+/// El segundo disco, si ya tiene archivo.
+fn con_segundo(bd: &Connection, m: &dyn Motor, id: &str) -> Result<String, Error> {
+    let s = segundo::actual(bd, id)?;
+    Ok(if segundo::estrenado(m, &s)? {
+        s.volumen
+    } else {
+        String::new()
+    })
 }
 
 fn liberar(c: &mut Contexto<'_>, estado: &str) -> Result<Cambio, Error> {
