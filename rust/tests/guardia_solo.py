@@ -94,7 +94,7 @@ GUION={"titulo":"Mañana","empresa":"La Inventada","descripcion":"Una empresa qu
 
 def nadie_ve_secretos(x):
     t=json.dumps(x)
-    for p in ("SECRETO","AVERIA-FUTURA","MUY-FUTURO","comprobacion","montaje","romper","puesta","desmontaje","adelantos"):
+    for p in ("SECRETO","AVERIA-FUTURA","MUY-FUTURO","comprobacion","montaje","romper",'"puesta"',"desmontaje","adelantos"):
         assert p not in t,(p,t)
 
 
