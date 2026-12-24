@@ -5,6 +5,7 @@ set -uo pipefail
 export LIBVIRT_DEFAULT_URI=qemu:///system
 
 if [ "${1:-}" = salud ]; then
+  [ -s /run/marca/arranque ] || { echo "El motor aún está arrancando."; exit 1; }
   [ -w /dev/kvm ] || { echo "No se puede usar /dev/kvm."; exit 1; }
   timeout 8 virsh -q list >/dev/null || { echo "libvirt no contesta."; exit 1; }
   ip link show vdi0 2>/dev/null | grep -q '<[^>]*\bUP\b' || { echo "La red de los escritorios está parada."; exit 1; }
