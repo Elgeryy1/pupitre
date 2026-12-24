@@ -296,6 +296,7 @@ fn retirar(
         "UPDATE despliegues_borrados SET dueno=? WHERE dueno=?",
         params![h, id],
     )?;
+    bd.execute("DELETE FROM practica_valores WHERE persona=?", [id])?;
     for (tabla, campo, ..) in HEREDA {
         bd.execute(
             &format!("UPDATE {tabla} SET {campo}=? WHERE {campo}=?"),

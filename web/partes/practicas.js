@@ -89,16 +89,8 @@ function criterio(x, { quitar, mover, huecos }) {
   select.addEventListener("change", () => poner({})); suyos.addEventListener("input", sugerir);
   const barra = huecos?.barra(() => suyos.querySelector("input:not([type=checkbox]),textarea") || entrada);
   const caja = unicos(h("div", { class: "caja criterio" }, h("div", { class: "entre" }, h("strong", { class: "cual" }), h("div", { class: "botones-c" }, h("button", { type: "button", class: "suave", "aria-label": "Subir", title: "Subir", onclick: () => mover(caja, -1) }, "↑"), h("button", { type: "button", class: "suave", "aria-label": "Bajar", title: "Bajar", onclick: () => mover(caja, 1) }, "↓"),
-<<<<<<< HEAD
     h("button", { type: "button", class: "suave", "data-quita": true, "aria-label": "Quitar este criterio", title: "Quitar", onclick: () => quitar(caja) }, icono("cierra")))),
-  h("div", { class: "cabe" }, t, campo(["puntos", "Puntos", { type: "number", min: 0.01, max: 100, step: "any", value: x.puntos ?? 1 }])), suyos, dice,
-||||||| ebf20e7
-    h("button", { type: "button", class: "suave", "aria-label": "Quitar este criterio", title: "Quitar", onclick: () => quitar(caja) }, icono("cierra")))),
-  h("div", { class: "cabe" }, t, campo(["puntos", "Puntos", { type: "number", min: 0.01, max: 100, step: "any", value: x.puntos ?? 1 }])), suyos, dice,
-=======
-    h("button", { type: "button", class: "suave", "aria-label": "Quitar este criterio", title: "Quitar", onclick: () => quitar(caja) }, icono("cierra")))),
   h("div", { class: "cabe" }, t, campo(["puntos", "Puntos", { type: "number", min: 0.01, max: 100, step: "any", value: x.puntos ?? 1 }])), suyos, dice, barra,
->>>>>>> 2cd724e
   h("details", { class: "mas" }, h("summary", {}, "Pista, tiempo y ocultar"), campo(["pista", "Pista si no lo consigue", { maxlength: 300, required: false, value: x.pista || "", ayuda: "Sale al pulsar «Comprobar» cuando no se cumple." }]),
     campo(["tiempo", "Tiempo máximo, en segundos", { type: "number", min: 1, max: 60, value: x.tiempo || 10 }]), campo(["oculto", "Ocultarlo al alumnado", { type: "checkbox", checked: x.oculto }]))));
   poner(c);
@@ -120,16 +112,8 @@ async function editar(id, desde) {
   nodo.addEventListener("input", contar); x.criterios.forEach(pon);
   if (huecos) { arriba.append(huecos.barra(() => e), huecos.nodo); insertar(arriba, nodo); }
   envio(id ? "Editar práctica" : "Nueva práctica", [arriba, h("h3", {}, "Qué se comprueba"), h("p", { class: "tenue" }, "Pupitre lo mira dentro de cada escritorio y propone una nota. El alumnado lee el texto, nunca la comprobación."), nodo,
-<<<<<<< HEAD
     h("div", { class: "fila" }, h("button", { type: "button", class: "suave", "data-mas": ".caja.criterio", onclick: () => { const c = pon({}); c.caja.scrollIntoView({ block: "center" }); c.caja.querySelector("select").focus(); } }, icono("mas"), "Añadir criterio"), total)], "Guardar", async () => {
-    const d = { titulo: arriba.querySelector('[name="titulo"]').value, plantilla: arriba.querySelector('[name="plantilla"]').value || null, enunciado: e.value, criterios: cajas.map((c) => c.leer()), cambiado: x.cambiado };
-||||||| ebf20e7
-    h("div", { class: "fila" }, h("button", { type: "button", class: "suave", onclick: () => { const c = pon({}); c.caja.scrollIntoView({ block: "center" }); c.caja.querySelector("select").focus(); } }, icono("mas"), "Añadir criterio"), total)], "Guardar", async () => {
-    const d = { titulo: arriba.querySelector('[name="titulo"]').value, plantilla: arriba.querySelector('[name="plantilla"]').value || null, enunciado: e.value, criterios: cajas.map((c) => c.leer()), cambiado: x.cambiado };
-=======
-    h("div", { class: "fila" }, h("button", { type: "button", class: "suave", onclick: () => { const c = pon({}); c.caja.scrollIntoView({ block: "center" }); c.caja.querySelector("select").focus(); } }, icono("mas"), "Añadir criterio"), total)], "Guardar", async () => {
     const d = { titulo: arriba.querySelector('[name="titulo"]').value, plantilla: arriba.querySelector('[name="plantilla"]').value || null, enunciado: e.value, criterios: cajas.map((c) => c.leer()), cambiado: x.cambiado, ...(huecos ? { huecos: huecos.leer() } : {}) };
->>>>>>> 2cd724e
     await api("practicas" + (id ? "/" + id : ""), "POST", d); avisar(id ? "Guardada. Lo que ya está repartido no cambia hasta que lo actualices." : "Práctica creada. Pruébala antes de repartirla."); cargar();
     const ojo = huecos && !d.huecos.length && avisosDe([d.enunciado, ...d.criterios.flatMap((c) => [c.texto, c.pista, c.comprobacion.orden, c.comprobacion.contiene])]);
     if (ojo) avisar(`Has escrito {{${ojo}}} y no hay ningún hueco con ese nombre: se verá tal cual.`, true);
@@ -194,22 +178,13 @@ function repartir(x) {
   const mios = (datos.despliegues || []).filter((d) => !d.borrando), para = destinatarios(), nuevos = h("div", {}, h("h3", {}, "¿Para quién?"), para.nodo, h("h3", {}, "Escritorio de cada persona"), campos([...equipo({ plantilla: x.plantilla }), ["encender", "Iniciar los escritorios al terminar", { type: "checkbox" }]], "r"));
   const donde = campo(["despliegue", "¿Dónde la hacen?", { opciones: [["", "En escritorios nuevos, uno por persona"], ...mios.map((d) => [d.id, `En los del despliegue «${d.nombre}»`])] }]), extra = campos(opcionesDe(), "o");
   donde.querySelector("select").addEventListener("change", (ev) => { nuevos.hidden = !!ev.target.value; });
-<<<<<<< HEAD
   const elegido = () => donde.querySelector("select").value;
-  repartoEnDosPasos(`Repartir «${x.titulo}»`, [donde, nuevos, h("h3", {}, "Qué puede ver y hacer"), extra], "Repartir", () => { const v = elegido(), o = leer(extra); return { accion: v ? "" : "practica", id: x.id, datos: { ...(v ? { despliegue: v } : { ...leer(nuevos), para: para.leer() }), ver_criterios: o.ver_criterios, comprobar: o.comprobar, por_minuto: +o.por_minuto } }; }, async (cuerpo) => {
-    const v = cuerpo.despliegue, r = await api(`practicas/${x.id}/repartir`, "POST", cuerpo);
-||||||| ebf20e7
-  envio(`Repartir «${x.titulo}»`, [donde, nuevos, h("h3", {}, "Qué puede ver y hacer"), extra], "Repartir", async () => {
-    const v = donde.querySelector("select").value, o = leer(extra), r = await api(`practicas/${x.id}/repartir`, "POST", { ...(v ? { despliegue: v } : { ...leer(nuevos), para: para.leer() }), ver_criterios: o.ver_criterios, comprobar: o.comprobar, por_minuto: +o.por_minuto });
-=======
   // Solo si el portal avisa de que no hay valores para todos.
   const repetir = campo(["repetidos", "Repartir aunque se repitan", { type: "checkbox" }]); repetir.hidden = true;
-  envio(`Repartir «${x.titulo}»`, [donde, nuevos, h("h3", {}, "Qué puede ver y hacer"), extra, repetir], "Repartir", async () => {
-    const v = donde.querySelector("select").value, o = leer(extra), r = await api(`practicas/${x.id}/repartir`, "POST", { ...(v ? { despliegue: v } : { ...leer(nuevos), para: para.leer() }), ver_criterios: o.ver_criterios, comprobar: o.comprobar, por_minuto: +o.por_minuto, ...(repetir.querySelector("input").checked ? { repetidos: true } : {}) })
-      .catch((e) => { if (e.message.includes("se repetirán")) repetir.hidden = false; throw e; });
->>>>>>> 2cd724e
+  repartoEnDosPasos(`Repartir «${x.titulo}»`, [donde, nuevos, h("h3", {}, "Qué puede ver y hacer"), extra, repetir], "Repartir", () => { const v = elegido(), o = leer(extra); return { accion: v ? "" : "practica", id: x.id, datos: { ...(v ? { despliegue: v } : { ...leer(nuevos), para: para.leer() }), ver_criterios: o.ver_criterios, comprobar: o.comprobar, por_minuto: +o.por_minuto, ...(repetir.querySelector("input").checked ? { repetidos: true } : {}) } }; }, async (cuerpo) => {
+    const v = cuerpo.despliegue, r = await api(`practicas/${x.id}/repartir`, "POST", cuerpo);
     location.hash = "practicas/" + r.id; if (v) avisar("Repartida."); else await bloque(async () => r, (n) => `Preparando ${cuantos(n, "escritorio", "escritorios")}.`);
-  }, "ancho");
+  }, "ancho", (e) => { if (e.message.includes("se repetirán")) repetir.hidden = false; });
 }
 
 // ---- Guía
