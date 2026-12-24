@@ -5,9 +5,10 @@ import { bloque, campos, destinatarios, envio, equipo, leer } from "./despliegue
 import { cuantos } from "./tarea.js";
 import { num, practicaAlumno, puntos, senal } from "./practica.js";
 import { verAtascados } from "./atascados.js";
+import { verCarrera } from "./carrera.js";
 
-let lista = null, mias = null, detalle = null, atascados = null, tipos = null, espera;
-const ruta = () => location.hash.slice(1).split("/"), aqui = () => ruta()[0] === "practicas", idActual = () => aqui() ? ruta()[1] : null, enAtascados = () => !!idActual() && ruta()[2] === "atascados" && alMenos("docente");
+let lista = null, mias = null, detalle = null, atascados = null, carrera = null, tipos = null, espera;
+const ruta = () => location.hash.slice(1).split("/"), aqui = () => ruta()[0] === "practicas", idActual = () => aqui() ? ruta()[1] : null, enAtascados = () => !!idActual() && ruta()[2] === "atascados" && alMenos("docente"), enCarrera = () => !!idActual() && ruta()[2] === "carrera" && alMenos("docente");
 const nuevoId = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => (b % 36).toString(36)).join("");
 const ojoSalida = "Lo que ha contestado su escritorio";
 
@@ -15,6 +16,7 @@ async function cargar() {
   clearTimeout(espera);
   if (!yo || !aqui()) return;
   if (enAtascados()) return cargarAtascados(idActual());
+  if (enCarrera()) return cargarCarrera(idActual());
   const id = idActual(), antes = JSON.stringify([lista, mias, detalle]);
   try {
     if (!alMenos("docente")) mias = await api("repartos/mios");
@@ -33,8 +35,17 @@ async function cargarAtascados(id) {
   atascados = { ...d, id };
   if (JSON.stringify(atascados) !== antes) pintar(true);
 }
+// Proyectada no se pide nada con nombres. Se repite sola con cada actualización del estado.
+async function cargarCarrera(id) {
+  const antes = JSON.stringify(carrera);
+  let d;
+  try { d = await api(`repartos/${encodeURIComponent(id)}/carrera`); } catch (e) { d = { ...(carrera?.id === id && carrera), error: e.message }; }
+  if (idActual() !== id || !enCarrera()) return;
+  carrera = { ...d, id };
+  if (JSON.stringify(carrera) !== antes) pintar(true);
+}
 ganchos.datos.push(cargar);
-addEventListener("hashchange", () => { detalle = atascados = null; cargar(); });
+addEventListener("hashchange", () => { detalle = atascados = carrera = null; cargar(); });
 const losTipos = async () => tipos ||= await api("practicas/tipos");
 const tipo = (t) => tipos.find((x) => x.tipo === t);
 
@@ -218,6 +229,7 @@ function verReparto() {
     h("div", { class: "util" }, vuelve, h("span", { class: "hueco" }), t.despliegue && (marcha ? h("button", { class: "suave", "data-k": "corr", onclick: () => hacer(() => orden("parar"), "No se corrige a nadie más.") }, `Parar (${marcha} en marcha)`) : boton("practicas", "Corregir a toda la clase", null, () => corregir(), { "data-k": "corr" })),
       listas.length > 0 && h("button", { class: "suave", onclick: () => publicar(listas) }, `Publicar las aprobadas (${listas.length})`), h("a", { class: "boton suave", href: `/api/repartos/${t.id}/notas.csv`, download: "" }, icono("bajar"), "Notas en CSV"),
       h("a", { class: "boton suave", href: `#practicas/${t.id}/atascados` }, icono("mano"), "Atascados en este paso"),
+      h("a", { class: "boton suave", href: `#practicas/${t.id}/carrera` }, icono("mostrar"), "Carrera en directo"),
       menuDe("pr" + t.id, [["Qué ve el alumnado", opciones], t.despliegue && ["Ver los escritorios", () => { location.hash = "despliegues/" + t.despliegue; }], ["Cómo se corrige", guia],
         ["Eliminar la práctica repartida", () => confirmarBorrado(`Eliminar «${t.titulo}»`, "repartos/" + t.id, {}, ["Se borran sus resultados y sus notas, también las publicadas. Los escritorios se quedan.", "Los escritorios se quedan."], "Eliminar", async (r) => { await api(r, "DELETE"); avisar("Eliminada."); location.hash = "practicas"; }), true]])),
     ojoGuia(), t.atrasada && t.despliegue && h("div", { class: "nota franjas" }, h("span", { class: "hueco" }, "Has cambiado la práctica después de repartirla. Aquí sigue como estaba."), h("button", { class: "suave", onclick: () => confirmar("Actualizar la práctica repartida", "El alumnado verá el enunciado y los criterios nuevos. Se borra lo corregido y hay que volver a corregir; las notas publicadas siguen a la vista.", "Actualizar", () => hacer(() => orden("actualizar"), "Actualizada.")) }, "Actualizar")),
@@ -232,6 +244,7 @@ function verReparto() {
 const enlista = (...a) => { const t = cuadro(...a); t.classList.add("lista-pp"); return t; };
 function verDocente() {
   if (enAtascados()) return verAtascados(atascados, idActual());
+  if (enCarrera()) return verCarrera(carrera, idActual());
   if (idActual()) return verReparto();
   const cabeza = cinta("Prácticas", "Se comprueban solas dentro de cada escritorio"), crear = boton("mas", "Nueva práctica", null, () => editar());
   if (!lista) return [cabeza, h("p", { class: "cargando" }, "Cargando…")];

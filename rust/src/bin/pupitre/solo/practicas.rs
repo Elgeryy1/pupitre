@@ -63,6 +63,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         ["repartos", _] if lee => d(|c| resolver(repartos::ver(c))),
         ["repartos", _] if quita => d(|c| resolver(repartos::borrar(c))),
         ["repartos", _, "atascados"] if lee => d(|c| resolver(atascados::ver(c))),
+        ["repartos", _, "carrera"] if lee => d(|c| resolver(repartos::carrera(c))),
         ["repartos", _, "notas.csv"] if lee => d(|c| resolver(repartos::notas(c))),
         ["repartos", _, "personas", n] if lee && numero(n) => {
             d(|c| resolver(repartos::ver_persona(c)))

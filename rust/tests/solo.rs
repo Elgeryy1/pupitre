@@ -805,3 +805,8 @@ fn efecto_de_los_borrados() -> std::io::Result<()> {
 fn maquinas_minimas() -> std::io::Result<()> {
     probar("tests/minimas_solo.py")
 }
+
+#[test]
+fn carrera_en_directo() -> std::io::Result<()> {
+    probar("tests/carrera_solo.py")
+}
