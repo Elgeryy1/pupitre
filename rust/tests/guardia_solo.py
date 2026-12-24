@@ -15,6 +15,7 @@ import aiohttp
 
 from aula_solo import gente, sesiones_de
 from solo_base import portales, rust
+from vdi.acceso_cuentas import huella
 
 # Después de importar: solo_base quita las variables VDI_ que encuentra.
 os.environ["VDI_PRUEBA_PRISA"]="20"                # se mira cada 0,75 s en lugar de cada 15
@@ -101,6 +102,7 @@ def nadie_ve_secretos(x):
 
 
 EXTRA={}
+CLAVE="pup_prueba_guardia"
 
 def preparar(a):
     gente(a)
@@ -108,6 +110,7 @@ def preparar(a):
     a.hacer("INSERT INTO despliegue_piezas(id,despliegue,nombre,plantilla,ram,cpu,red,creado) VALUES('z1','d1','Alumno','base',1024,1,'aislada',1)")
     for e,dueno in (("a1",4),("a2",6)):
         a.hacer("INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado,despliegue,pieza) VALUES(?,?,?,?,'base',?,?,1024,1,'aislada','listo',0,'d1','z1')",e,e,dueno,dueno,e,"vdi-"+e)
+    a.hacer("INSERT INTO claves_api(huella,nombre,final,persona,creado,caduca,usada,permiso) VALUES(?,'x',?,3,1,?,NULL,'todo')",huella("api",CLAVE),CLAVE[-4:],time.time()+3600)
     sesiones_de(a,EXTRA)
     EXTRA["vecino"]=a.abrir_sesion(11)
 
@@ -183,9 +186,8 @@ async def principal():
             await pide("admin","GET","guardia/guiones/"+g)
 
             orden={"despliegue":"d1","pieza":"z1","minutos":240}
-            clave=(await pide("docente","POST","claves",{"nombre":"x","permiso":"todo"},estado=201))["clave"]
             for ruta,d in (("guardia/guiones",GUION),(f"guardia/guiones/{g}",GUION),(f"guardia/guiones/{g}/lanzar",orden)):
-                async with cliente.post(f"{base}/api/{ruta}",headers={"Authorization":"Bearer "+clave},json=d) as r:
+                async with cliente.post(f"{base}/api/{ruta}",headers={"Authorization":"Bearer "+CLAVE},json=d) as r:
                     assert r.status==403,(ruta,r.status,await r.text())
             await pide("vecino","POST",f"guardia/guiones/{g}/lanzar",orden,estado=404)
             await pide("docente","POST",f"guardia/guiones/{g}/lanzar",{**orden,"minutos":1},estado=400)
