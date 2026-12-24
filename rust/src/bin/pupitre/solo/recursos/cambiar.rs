@@ -84,7 +84,7 @@ fn mover(c: &mut Contexto<'_>, x: Reserva, recurso: &str) -> Res<Cambio> {
     let de_despliegue = x.objeto.strip_prefix(reservas::DESPLIEGUE);
     let unidades = if let Some(id) = de_despliegue {
         Some(gasto_despliegue(bd, &r, id)?)
-    } else if x.grupo && !vacio(&d["puestos"]) {
+    } else if x.grupo && !d["puestos"].is_null() {
         let puestos = entero(&d["puestos"], "el número de escritorios", 1, 500)?;
         let cada = if r.id == "memoria" {
             entero(&d["ram"], "la memoria", 256, 65536)?
