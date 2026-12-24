@@ -256,7 +256,7 @@ fn manda_la_regla_mas_concreta_sin_pasar_del_tope() -> Result<(), Error> {
             })?;
     let regla = |ambito: &str, clave: &str, tras: Option<i64>| -> Result<(), Error> {
         e.bd.0.execute(
-            "INSERT OR REPLACE INTO apagado_reglas VALUES('general',?,?,?,NULL)",
+            "INSERT OR REPLACE INTO apagado_reglas VALUES('general',?,?,?,NULL,NULL,NULL)",
             params![ambito, clave, tras],
         )?;
         Ok(())
@@ -304,7 +304,7 @@ fn las_reglas_no_paran_lo_que_esta_en_uso_ni_lo_protegido() -> Result<(), Error>
     let e = &mut *e;
     e.equipos.inicio = 1000.;
     e.bd.0.execute(
-        "INSERT INTO apagado_reglas VALUES('general','persona',(SELECT CAST(dueno AS TEXT) FROM escritorios),10,NULL)",
+        "INSERT INTO apagado_reglas VALUES('general','persona',(SELECT CAST(dueno AS TEXT) FROM escritorios),10,NULL,NULL,NULL)",
         [],
     )?;
     // Con una entrega en curso no hay ni aviso.

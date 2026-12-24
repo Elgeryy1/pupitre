@@ -3,6 +3,7 @@ use super::*;
 use chrono::{Datelike, Local, TimeZone};
 
 use pupitre::permisos::grupos_de;
+use rusqlite::OptionalExtension;
 use std::collections::BTreeSet;
 
 /// La memoria de una clase se aparta un poco antes, para que pueda ir arrancando.
@@ -280,4 +281,100 @@ pub(super) fn sobran(
         }
     }
     Ok((cuando, res))
+}
+
+/// Lo que impide tener este escritorio encendido hasta «hasta» sin quitar sitio a lo que viene: una clase
+/// o una reserva de otros. `arranques` son los que iniciará un horario, con su hora.
+pub(super) fn sin_sitio(
+    bd: &Connection,
+    id: &str,
+    t: f64,
+    hasta: f64,
+    arranques: &[(f64, Vec<String>)],
+) -> Result<Option<String>, Error> {
+    let max = encendido::memoria()?;
+    // La suya obligatoria se termina antes.
+    let propia: Option<(String, f64)> = bd
+        .query_row(
+            "SELECT r.nombre,u.hasta FROM usa u JOIN recursos r ON r.id=u.recurso AND r.obligatoria=1
+            WHERE u.escritorio=? AND u.hasta>0 AND u.hasta<? ORDER BY u.hasta LIMIT 1",
+            params![id, hasta],
+            |f| Ok((f.get(0)?, f.get(1)?)),
+        )
+        .optional()?;
+    if let Some((nombre, fin)) = propia {
+        return Ok(Some(format!(
+            "Tu reserva de «{nombre}» termina a las {}.",
+            fecha(fin)?.format("%H:%M")
+        )));
+    }
+    let recursos = bd
+        .prepare("SELECT r.id,r.nombre,r.unidades FROM recursos r JOIN usa u ON u.recurso=r.id WHERE u.escritorio=?
+            UNION ALL SELECT id,nombre,unidades FROM recursos WHERE id='memoria' AND activo=1")?
+        .query_map([id], |f| {
+            Ok((f.get::<_, String>(0)?, f.get::<_, String>(1)?, f.get::<_, i64>(2)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (recurso, nombre, unidades) in recursos {
+        let memoria = recurso == "memoria";
+        let margen = if memoria { MARGEN } else { 0. };
+        let capacidad = if memoria { max } else { unidades };
+        // Los momentos en que empieza algo, y ahora, por si hay una clase que aún no ha entrado.
+        let mut momentos = vec![t];
+        momentos.extend(
+            leer(bd, &recurso, t, hasta + margen)?
+                .iter()
+                .map(|x| x.inicio - margen)
+                .filter(|x| *x > t && *x < hasta),
+        );
+        if memoria {
+            momentos.extend(arranques.iter().map(|x| x.0));
+        }
+        momentos.sort_by(f64::total_cmp);
+        for m in momentos {
+            let mut reservas = leer(bd, &recurso, m, hasta + margen)?;
+            let mut activas = reservas
+                .iter_mut()
+                .filter(|x| x.inicio <= m + margen)
+                .collect::<Vec<_>>();
+            activas.sort_by_key(|x| x.grupo);
+            let mut uso = repartir(bd, &recurso, id, &mut activas)?;
+            let mut viene: i64 = activas.iter().map(|x| x.queda).sum();
+            if memoria {
+                let mut otros = BTreeSet::new();
+                for (_, l) in arranques.iter().filter(|x| x.0 <= m) {
+                    otros.extend(l.iter().filter(|x| *x != id));
+                }
+                for otro in otros {
+                    viene += bd
+                        .query_row(
+                            "SELECT ram FROM escritorios WHERE id=? AND estado IN('apagado','error')",
+                            [otro],
+                            |f| f.get::<_, i64>(0),
+                        )
+                        .optional()?
+                        .unwrap_or(0);
+                }
+                uso += bd.query_row(
+                    "SELECT coalesce(sum(ram),0) FROM escritorios WHERE id=? AND estado IN('arrancando','listo','apagando','guardando')",
+                    [id],
+                    |f| f.get::<_, i64>(0),
+                )?;
+            } else {
+                uso += 1;
+            }
+            if viene > 0 && uso + viene > capacidad {
+                let que = if memoria {
+                    "No queda memoria para lo que viene".to_owned()
+                } else {
+                    format!("«{nombre}» está reservado para otros")
+                };
+                return Ok(Some(format!(
+                    "{que}: a las {} hace falta su sitio.",
+                    fecha((m + margen).min(hasta))?.format("%H:%M")
+                )));
+            }
+        }
+    }
+    Ok(None)
 }

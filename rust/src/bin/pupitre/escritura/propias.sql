@@ -2,7 +2,13 @@
 -- Reglas de apagado por tipo de cuenta, grupo y persona. Sin dato, manda la regla más general; 0 es sin límite.
 CREATE TABLE IF NOT EXISTS apagado_reglas(
   categoria TEXT NOT NULL, ambito TEXT NOT NULL CHECK(ambito IN('rol','grupo','persona')), clave TEXT NOT NULL,
-  tras INTEGER, inactivo INTEGER, PRIMARY KEY(categoria,ambito,clave));
+  tras INTEGER, inactivo INTEGER,
+  -- Minutos que puede prorrogar quien lo usa (0, no se puede) y cuántas veces cada vez que se enciende.
+  prorroga INTEGER, veces INTEGER, PRIMARY KEY(categoria,ambito,clave));
+-- Cuántas prórrogas lleva un escritorio desde que se encendió.
+CREATE TABLE IF NOT EXISTS apagado_prorrogadas(escritorio TEXT PRIMARY KEY, encendido REAL, veces INTEGER NOT NULL);
+CREATE TRIGGER IF NOT EXISTS apagado_prorrogadas_fuera AFTER DELETE ON escritorios BEGIN
+  DELETE FROM apagado_prorrogadas WHERE escritorio=OLD.id; END;
 -- Cuándo cambió una regla: lo que ya estaba en marcha tiene un margen desde entonces.
 CREATE TABLE IF NOT EXISTS apagado_cambio(n INTEGER PRIMARY KEY CHECK(n=1), cuando REAL NOT NULL);
 CREATE TRIGGER IF NOT EXISTS apagado_reglas_persona AFTER DELETE ON personas BEGIN

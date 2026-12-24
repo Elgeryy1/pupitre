@@ -9,6 +9,7 @@ use std::{
     sync::Arc,
 };
 
+pub(in crate::solo) mod prorroga;
 mod reglas;
 
 const AVISO: f64 = 300.;
@@ -44,6 +45,13 @@ impl Equipos {
     /// Alguien lo está usando: no se para por falta de uso.
     pub(in crate::solo) fn mirar(&mut self, id: &str, ahora: f64) {
         self.mirado.insert(id.to_owned(), ahora);
+    }
+    pub(in crate::solo) fn avisado(
+        &self,
+        bd: &Connection,
+        id: &str,
+    ) -> Result<Option<(f64, bool)>, Error> {
+        self.aviso(bd, id)
     }
     pub(in crate::solo) fn abrir(
         bd: &Connection,
@@ -139,34 +147,45 @@ fn aviso(c: &mut Contexto<'_>) -> Res<Cambio> {
     let e = aula::usar(c, c.camino[1], Uso::Ver)?;
     let v = match c.equipos.aviso(c.bd, &e.id)? {
         None => json!({"apaga":null,"por":null,"puede":false}),
-        Some((fin, tiempo)) => json!({
-            "apaga":fin,
-            "por":if tiempo {"tiempo"} else {"inactividad"},
-            "puede":!tiempo || c.persona.al_menos(Rol::Docente)
-        }),
+        Some((fin, tiempo)) => {
+            let que = prorroga::que(c.bd, c.persona, &e.id, (fin, tiempo), c.ahora)?;
+            json!({
+                "apaga":fin,
+                "por":if tiempo {"tiempo"} else {"inactividad"},
+                "puede":que.boton().is_some(),
+                "boton":que.boton(),
+                "motivo":que.motivo(),
+            })
+        }
     };
     Ok(Cambio::json(StatusCode::OK, v, None))
 }
 
+/// `apaga` es la hora del aviso que se estaba mirando: una segunda pulsación ya no la encuentra.
 fn seguir(c: &mut Contexto<'_>) -> Res<Cambio> {
     let e = aula::usar(c, c.camino[1], Uso::Seguir)?;
     let mut nota = None;
-    if let Some((fin, true)) = c.equipos.aviso(c.bd, &e.id)? {
-        if !c.persona.al_menos(Rol::Docente) {
-            return Err(Fallo::Aviso(
-                StatusCode::FORBIDDEN,
-                "Ha llegado al tiempo máximo. Pide más a tu docente.".into(),
-            ));
+    let visto = c.datos["apaga"].as_f64();
+    if let Some((fin, tiempo)) = c.equipos.aviso(c.bd, &e.id)? {
+        if visto.is_some_and(|v| (v - fin).abs() > 1.) {
+            return Ok(Cambio::json(StatusCode::OK, json!({"ok":true}), None));
         }
-        c.bd.execute(
-            "UPDATE escritorios SET prorroga=? WHERE id=?",
-            params![fin as i64 + 1800, e.id],
-        )?;
-        let nombre: String =
-            c.bd.query_row("SELECT nombre FROM escritorios WHERE id=?", [&e.id], |f| {
-                f.get(0)
-            })?;
-        nota = Some(format!("Da 30 minutos más a «{nombre}» de {}", e.usuario));
+        match prorroga::que(c.bd, c.persona, &e.id, (fin, tiempo), c.ahora)? {
+            prorroga::Que::No(codigo, motivo) => return Err(Fallo::Aviso(codigo, motivo)),
+            prorroga::Que::Usando => {}
+            prorroga::Que::Alargar { minutos, contar } => {
+                prorroga::alargar(c.bd, &e.id, fin + minutos as f64 * 60., contar)?;
+                let nombre: String =
+                    c.bd.query_row("SELECT nombre FROM escritorios WHERE id=?", [&e.id], |f| {
+                        f.get(0)
+                    })?;
+                nota = Some(if contar {
+                    format!("Prorroga {minutos} minutos «{nombre}» de {}", e.usuario)
+                } else {
+                    format!("Da {minutos} minutos más a «{nombre}» de {}", e.usuario)
+                });
+            }
+        }
     }
     c.equipos.mirado.insert(e.id.clone(), c.ahora);
     c.equipos.avisados.remove(&e.id);
@@ -230,10 +249,11 @@ fn apagados(e: &mut Estado, ahora: f64) -> Result<bool, Error> {
         let desde = x.encendido.unwrap_or(q.inicio);
         let mirado = q.mirado.get(&x.id).copied().unwrap_or(q.inicio);
         // A la vez, manda la falta de uso.
+        // La prórroga vale para los dos plazos.
         let plazos = [
             quieto
                 .segundos(false)
-                .map(|n| (mirado.max(desde).max(x.visto) + n, false)),
+                .map(|n| ((mirado.max(desde).max(x.visto) + n).max(x.prorroga), false)),
             // Las reglas por tipo, grupo y persona no paran lo que se está usando; el tope sí.
             tras.segundos(en_uso)
                 .map(|n| ((desde + n).max(x.prorroga), true)),

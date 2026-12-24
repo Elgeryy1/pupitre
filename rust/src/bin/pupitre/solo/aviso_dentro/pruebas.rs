@@ -14,6 +14,7 @@ fn previsto(fin: f64) -> Previsto {
         encendido: Some(1.),
         fin,
         por: "horario",
+        boton: None,
     }
 }
 /// Si en ese momento sale aviso, y se da por dado.
@@ -69,7 +70,15 @@ fn que_dice_a_cada_cual() {
     let (titulo, texto) = mensaje(&x, 880.);
     assert!(titulo.starts_with("El escritorio se apagará en 2 minutos, a las "));
     assert!(texto.contains("pídelo a tu docente"));
-    let (titulo, texto) = mensaje(&Previsto { alumno: false, ..x }, 950.);
+    let boton = Some("Dar 30 minutos más".to_owned());
+    let (titulo, texto) = mensaje(
+        &Previsto {
+            alumno: false,
+            boton,
+            ..x
+        },
+        950.,
+    );
     assert!(titulo.contains("en 1 minuto, "));
     assert!(texto.contains("Dar 30 minutos más"));
 }

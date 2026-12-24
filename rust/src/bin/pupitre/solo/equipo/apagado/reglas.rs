@@ -128,23 +128,50 @@ const TIPOS: [(&str, &str); 4] = [
     ("admin", "administración"),
 ];
 
-type Valores = [Option<i64>; 2];
+/// Tiempo máximo, inactividad, minutos de prórroga y veces.
+type Valores = [Option<i64>; 4];
 pub(super) struct Reglas(BTreeMap<(String, String, String), Valores>);
 impl Reglas {
     pub(super) fn leer(bd: &Connection) -> rusqlite::Result<Self> {
-        bd.prepare("SELECT ambito,categoria,clave,tras,inactivo FROM apagado_reglas")?
-            .query_map([], |f| {
-                Ok(((f.get(0)?, f.get(1)?, f.get(2)?), [f.get(3)?, f.get(4)?]))
-            })?
-            .collect::<rusqlite::Result<_>>()
-            .map(Self)
+        bd.prepare(
+            "SELECT ambito,categoria,clave,tras,inactivo,prorroga,veces FROM apagado_reglas",
+        )?
+        .query_map([], |f| {
+            Ok((
+                (f.get(0)?, f.get(1)?, f.get(2)?),
+                [f.get(3)?, f.get(4)?, f.get(5)?, f.get(6)?],
+            ))
+        })?
+        .collect::<rusqlite::Result<_>>()
+        .map(Self)
     }
     fn una(&self, ambito: &str, categoria: &str, clave: &str) -> Option<Valores> {
         self.0
             .get(&(ambito.into(), categoria.into(), clave.into()))
             .copied()
     }
-    pub(super) fn de(&self, bd: &Connection, d: &Dueno) -> Result<[Plazo; 2], Error> {
+    /// Los minutos y las veces que puede prorrogar, si alguna regla lo dice.
+    pub(super) fn prorroga(&self, bd: &Connection, d: &Dueno) -> Result<Option<(i64, i64)>, Error> {
+        let (persona, grupos, rol) = self.tocan(bd, d)?;
+        let par = |v: Valores| Some((v[2]?, v[3].unwrap_or(1)));
+        // Con varios grupos, lo que menos alarga.
+        Ok(persona
+            .and_then(par)
+            .or_else(|| {
+                grupos
+                    .iter()
+                    .filter_map(|(_, v)| par(*v))
+                    .min_by_key(|(m, v)| (m * v, *m))
+            })
+            .or_else(|| rol.and_then(par)))
+    }
+    /// Las reglas que le tocan: la de su cuenta, las de sus grupos y la de su tipo.
+    #[allow(clippy::type_complexity)]
+    fn tocan(
+        &self,
+        bd: &Connection,
+        d: &Dueno,
+    ) -> Result<(Option<Valores>, Vec<(String, Valores)>, Option<Valores>), Error> {
         let persona = self.una("persona", &d.categoria, &d.persona.to_string());
         let mut grupos = vec![];
         if self.0.keys().any(|k| k.0 == "grupo") {
@@ -156,7 +183,10 @@ impl Reglas {
                 }
             }
         }
-        let rol = self.una("rol", &d.categoria, &d.rol);
+        Ok((persona, grupos, self.una("rol", &d.categoria, &d.rol)))
+    }
+    pub(super) fn de(&self, bd: &Connection, d: &Dueno) -> Result<[Plazo; 2], Error> {
+        let (persona, grupos, rol) = self.tocan(bd, d)?;
         let regla = |i: usize| -> Option<(i64, String)> {
             if let Some(n) = persona.and_then(|v| v[i]) {
                 return Some((n, "regla de su cuenta".into()));
@@ -180,13 +210,12 @@ impl Reglas {
     }
 }
 
-/// La regla que se le aplica a un escritorio, para enseñarla.
-fn suya(c: &mut Contexto<'_>) -> Res<Cambio> {
-    let id = aula::usar(c, c.camino[1], Uso::Ver)?.id;
-    let (d, servidor) = c.bd.query_row(
+/// Lo que las reglas miran de un escritorio y si es un servidor.
+pub(super) fn dueno(bd: &Connection, id: &str) -> rusqlite::Result<(Dueno, bool)> {
+    bd.query_row(
         "SELECT e.apagar_tras,coalesce(g.tras,0),e.apagar_inactivo,coalesce(g.inactivo,0),p.id,p.rol,p.categoria,e.servidor
          FROM escritorios e JOIN personas p ON p.id=e.dueno LEFT JOIN apagados g ON g.categoria=p.categoria WHERE e.id=?",
-        [&id],
+        [id],
         |f| {
             Ok((
                 Dueno {
@@ -199,8 +228,18 @@ fn suya(c: &mut Contexto<'_>) -> Res<Cambio> {
                 f.get::<_, bool>(7)?,
             ))
         },
-    )?;
-    let [tras, inactivo] = Reglas::leer(c.bd)?.de(c.bd, &d)?;
+    )
+}
+
+/// La regla que se le aplica a un escritorio, para enseñarla.
+fn suya(c: &mut Contexto<'_>) -> Res<Cambio> {
+    let id = aula::usar(c, c.camino[1], Uso::Ver)?.id;
+    let (d, servidor) = dueno(c.bd, &id)?;
+    let todas = Reglas::leer(c.bd)?;
+    let prorroga = todas
+        .prorroga(c.bd, &d)?
+        .map(|(minutos, veces)| json!({"minutos": minutos, "veces": veces}));
+    let [tras, inactivo] = todas.de(c.bd, &d)?;
     let uno = |p: &Plazo| {
         let (n, de) = p.aplica();
         json!({"minutos": n, "de": de})
@@ -212,7 +251,7 @@ fn suya(c: &mut Contexto<'_>) -> Res<Cambio> {
     };
     Ok(Cambio::json(
         StatusCode::OK,
-        json!({"tras": uno(&tras), "inactivo": uno(&inactivo), "exento": exento}),
+        json!({"tras": uno(&tras), "inactivo": uno(&inactivo), "prorroga": prorroga, "exento": exento}),
         None,
     ))
 }
@@ -222,7 +261,7 @@ fn lista(c: &mut Contexto<'_>) -> Res<Cambio> {
     let admin = c.persona.rol == Rol::Admin;
     let l = filas(
         c.bd,
-        "SELECT r.categoria,r.ambito,r.clave,r.tras,r.inactivo,p.nombre persona FROM apagado_reglas r
+        "SELECT r.categoria,r.ambito,r.clave,r.tras,r.inactivo,r.prorroga,r.veces,p.nombre persona FROM apagado_reglas r
          LEFT JOIN personas p ON r.ambito='persona' AND p.id=CAST(r.clave AS INTEGER)
          WHERE (?1 OR r.categoria=?2)
          ORDER BY r.categoria,CASE r.ambito WHEN 'rol' THEN 0 WHEN 'grupo' THEN 1 ELSE 2 END,r.clave",
@@ -291,7 +330,24 @@ fn poner(c: &mut Contexto<'_>) -> Res<Cambio> {
         _ => return recursos::mal("Elige para quién es la regla."),
     };
     let (tras, inactivo) = (minutos(d, "tras")?, minutos(d, "inactivo")?);
-    if tras.is_none() && inactivo.is_none() {
+    let entero = |k: &str, de: i64, a: i64| -> Res<Option<i64>> {
+        match &d[k] {
+            Value::Null => Ok(None),
+            v => match v
+                .as_i64()
+                .filter(|n| *n == 0 && de == 10 || (de..=a).contains(n))
+            {
+                Some(n) => Ok(Some(n)),
+                None => recursos::mal("La prórroga va de 10 a 240 minutos, entre 1 y 10 veces."),
+            },
+        }
+    };
+    let prorroga = entero("prorroga", 10, 240)?;
+    let veces = match prorroga {
+        Some(n) if n > 0 => Some(entero("veces", 1, 10)?.unwrap_or(1)),
+        _ => None,
+    };
+    if tras.is_none() && inactivo.is_none() && prorroga.is_none() {
         bd.execute(
             "DELETE FROM apagado_reglas WHERE categoria=? AND ambito=? AND clave=?",
             [cat, ambito, clave],
@@ -302,8 +358,8 @@ fn poner(c: &mut Contexto<'_>) -> Res<Cambio> {
             bd.execute("INSERT OR IGNORE INTO grupos VALUES(?,?,'')", [cat, clave])?;
         }
         bd.execute(
-            "INSERT OR REPLACE INTO apagado_reglas VALUES(?,?,?,?,?)",
-            params![cat, ambito, clave, tras, inactivo],
+            "INSERT OR REPLACE INTO apagado_reglas VALUES(?,?,?,?,?,?,?)",
+            params![cat, ambito, clave, tras, inactivo, prorroga, veces],
         )?;
     }
     cambiado(bd, c.ahora)?;
