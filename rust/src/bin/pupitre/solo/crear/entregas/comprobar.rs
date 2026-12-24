@@ -101,9 +101,14 @@ impl PortalSolo {
         };
         let huellas = {
             let _turno = self.turno_discos();
+            // Con libvirt el contenido se lee del almacén: la vista del portal no lo tiene.
+            let lee: &dyn Motor = match motor.real() {
+                Some(r) => &r.kvm,
+                None => &motor,
+            };
             discos
                 .iter()
-                .map(|(k, v)| Ok((*k, huella_disco(&motor, v)?)))
+                .map(|(k, v)| Ok((*k, huella_disco(lee, v)?)))
                 .collect::<Result<Vec<_>, Error>>()
         };
         let Ok(huellas) = huellas else {

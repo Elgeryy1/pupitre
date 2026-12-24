@@ -477,6 +477,6 @@ Falta medir el portal completo con 1, 8 y 16 escritorios reales. Estas cifras so
 
 ## Recogida de entregas con libvirt (`g/nas-entregas-real`, 24 de diciembre de 2026)
 
-Con el motor real, parar y copiar pasan por `obrar`, sin el portal cogido, y la huella se calcula después. Un fallo deja el escritorio como estaba y lo copiado a medias en «sobrantes». Un servidor vuelto a iniciar se apunta con su estado de verdad.
+Con el motor real, parar y copiar pasan por `obrar`, sin el portal cogido, y la huella se calcula después. «Comprobar» una entrega lee el contenido del almacén (antes daba siempre un error con libvirt; sin prueba, porque el controlador de pruebas no deja leer discos). Un fallo deja el escritorio como estaba y lo copiado a medias en «sobrantes». Un servidor vuelto a iniciar se apunta con su estado de verdad.
 
 Probado con `test:///default`: entregar una máquina en marcha hasta el fallo de la copia, y denegar la de otro (`tests/motor_solo.py entrega`). Ese controlador no sabe copiar: **falta prueba real** del camino bueno, del apagado forzado al vencer y de un corte a mitad de copia. `vencimiento_automatico` de `tests/entregas_resto.py` falla igual sin este cambio en el NAS.
