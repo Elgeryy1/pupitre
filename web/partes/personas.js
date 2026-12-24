@@ -41,6 +41,8 @@ let ver = LOTE;
 const limpiarFiltro = (mas = {}) => { Object.assign(filtro, { texto: "", categoria: "", grupo: "*", rol: "", estado: "" }, mas); elegidas.clear(); ver = LOTE; };
 const pasa = (p) => (!filtro.categoria || p.categoria === filtro.categoria) && (filtro.grupo === "*" || p.grupo === filtro.grupo || p.secundarios.includes(filtro.grupo) && filtro.grupo !== "") && (!filtro.rol || p.rol === filtro.rol)
   && (!filtro.estado || (filtro.estado === "dentro" ? p.sesiones > 0 : filtro.estado === "nunca" ? !p.entrada : !!p.activa === (filtro.estado === "activa"))) && llano([p.nombre, p.usuario, p.grupo, ...p.secundarios].join(" ")).includes(llano(filtro.texto.trim()));
+// Desde «Buscar y mandar órdenes»: la lista de cuentas con esa persona a la vista.
+export function verPersona(p) { limpiarFiltro({ texto: p.usuario }); if (location.hash === "#personas") pintar(true); else location.hash = "personas"; }
 const claves = (p) => confirmar("Contraseña nueva", `La contraseña actual de ${p.nombre} dejará de valer y se cerrarán sus sesiones.`, "Generar otra", async () => { const r = await tras(() => api(`personas/${p.id}/clave`, "POST")); if (r) credenciales([r]); });
 
 function menuPersona(p) {

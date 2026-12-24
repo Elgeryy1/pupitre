@@ -194,6 +194,8 @@ function verEscritorios() {
       g && h("button", { class: "peligro", onclick: () => confirmar(`Restaurar todo ${nombre}`, `Los ${suyos.length} escritorios del grupo vuelven a la plantilla. ` + (guarda(c) ? `Lo que hay ahora en cada uno se guarda ${plazo(guarda(c))} en sus puntos de recuperación.` : "Se borran para siempre los archivos del alumnado."), guarda(c) ? "Restaurar todos" : "Borrar y restaurar", () => grupo(g, c, "restaurar")) }, "Restaurar todos")), pinta(es));
   }), faltan > 0 && h("div", { class: "fila centro mas" }, h("button", { class: "suave", "data-k": "mas", onclick: mostrarMas }, `Mostrar más (quedan ${faltan})`)), marcando && barraMarcados(l)];
 }
+// La lista de escritorios, buscando ya ese nombre.
+export function verEn(t) { texto = t; filtros.clear(); tope = PAGINA; if (location.hash.length > 1) location.hash = ""; else pintar(true); }
 const mostrarMas = () => { tope += PAGINA; pintar(true); };
 const vigia = new IntersectionObserver((l) => { if (l.some((x) => x.isIntersecting)) mostrarMas(); }, { rootMargin: "300px" });
 
