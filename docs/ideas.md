@@ -100,7 +100,8 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ Borrar una cuenta en un solo paso, sin que pueda quedar a medias
 - ⬜ Configurar la red interna, por si choca con la del centro
 - ⬜ Pruebas automáticas al subir cambios, también de permisos y accesibilidad
-- 🔒 Varios servidores y mover máquinas encendidas: hace falta el portátil. Hay base en HyperGery
+- ⬜ Varios servidores a la vez: hecha una primera versión con nodos simulados, en la rama `g/segundo-nodo`, sin unir. Falta probarla con dos servidores de verdad ([diseño](nodos.md))
+- 🔒 Mover máquinas encendidas: hace falta el portátil. Hay base en HyperGery
 - 🔒 Encender y apagar servidores según el horario: después de lo anterior
 - 🔒 Tarjeta gráfica dedicada: la del servidor está en uso
 - 🔒 Apagado ordenado con SAI: hace falta uno compatible

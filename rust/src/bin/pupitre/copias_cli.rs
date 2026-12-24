@@ -606,6 +606,7 @@ fn reparar_bd(
             ins.execute([v])?;
         }
     }
+    olvidar_nodos(&db)?;
     let integridad: String = db.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
     let mut fk = db.prepare("PRAGMA foreign_key_check")?;
     let hay_fk = fk.query([])?.next()?.is_some();
@@ -614,6 +615,21 @@ fn reparar_bd(
         return Err("La base de datos de la copia no está bien.".into());
     }
     db.commit()?;
+    Ok(())
+}
+
+/// Los discos de otros servidores no van en la copia y allí todo ha seguido su vida: tras restaurar no se habla con ellos
+/// hasta que administración los confirme otra vez, y no se borra nada de lo que hubiera apuntado.
+fn olvidar_nodos(db: &Connection) -> Result<(), Error> {
+    if db
+        .prepare("SELECT 1 FROM sqlite_master WHERE name='nodos'")?
+        .exists([])?
+    {
+        db.execute_batch(
+            "UPDATE nodos SET identidad='',clave=''; DELETE FROM nodo_borrar; DELETE FROM nodo_plantillas;
+             UPDATE nodo_escritorios SET encender=0,uuid=(SELECT uuid FROM escritorios WHERE id=escritorio);",
+        )?;
+    }
     Ok(())
 }
 
@@ -1352,5 +1368,31 @@ mod tests {
         let mut corto = entrada_tar(b'0', "corto", 0o600, &[1; 600]);
         corto.truncate(700);
         assert!(!sacar(corto));
+    }
+
+    #[test]
+    fn restaurar_pide_confirmar_otra_vez_los_nodos() {
+        let db = Connection::open_in_memory().unwrap();
+        olvidar_nodos(&db).unwrap(); // una copia de antes de que hubiera nodos
+        db.execute_batch("CREATE TABLE escritorios(id TEXT PRIMARY KEY, uuid TEXT);")
+            .unwrap();
+        db.execute_batch(include_str!("escritura/propias.sql"))
+            .unwrap();
+        db.execute_batch(
+            "INSERT INTO escritorios VALUES('e','nuevo');
+             INSERT INTO nodos(id,nombre,direccion,identidad,clave,creado) VALUES(1,'n','a@b','i','k',1);
+             INSERT INTO nodo_escritorios(escritorio,nodo,uuid,volumen,encender) VALUES('e',1,'viejo','v',1);
+             INSERT INTO nodo_borrar(nodo,volumen) VALUES(1,'x');",
+        )
+        .unwrap();
+        olvidar_nodos(&db).unwrap();
+        let queda: (String, String, i64, i64) = db
+            .query_row(
+                "SELECT identidad,uuid,encender,(SELECT count(*) FROM nodo_borrar) FROM nodos,nodo_escritorios",
+                [],
+                |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?, f.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(queda, (String::new(), "nuevo".into(), 0, 0));
     }
 }

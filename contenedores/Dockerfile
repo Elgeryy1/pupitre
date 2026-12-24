@@ -50,8 +50,9 @@ HEALTHCHECK --interval=10s --timeout=10s --start-period=60s --retries=3 CMD ["ba
 
 FROM comun AS portal
 # ovmf: el portal pone el logotipo en el firmware. openssl: entrada con SAML. ffmpeg: grabaciones de examen.
+# openssh-client: para hablar con los otros servidores (docs/nodos.md).
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libvirt0 ovmf openssl ffmpeg curl ca-certificates tzdata \
+    libvirt0 ovmf openssl ffmpeg curl ca-certificates tzdata openssh-client \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=compilar /fuente/rust/target/release/pupitre /usr/local/lib/pupitre/pupitre
 # El portal inicia «conmutador»: aquí es el enlace con el contenedor de red.

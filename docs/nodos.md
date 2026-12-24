@@ -17,7 +17,7 @@ Un servidor (el **principal**) tiene la web y la base de datos. Los demás (**no
 
 ### Conexión: SSH y una orden fija en el nodo
 
-El principal llama a cada nodo con `ssh`. En el nodo, la única orden que admite esa clave es `pupitre nodo` (`command=` en `authorized_keys`, con `restrict`). Cifrado e identificación de los dos lados son los de SSH: el nodo solo admite la clave del principal y el principal solo admite la clave del nodo que administración confirmó. No se inventa nada y no se abre ningún puerto nuevo.
+El principal llama a cada nodo con `ssh`, por la dirección que se escribe al darlo de alta (la de la red entre servidores, si la hay). En el nodo, la única orden que admite esa clave es `pupitre nodo` (`command=` en `authorized_keys`, con `restrict`). Cifrado e identificación de los dos lados son los de SSH: el nodo solo admite la clave del principal y el principal solo admite la clave del nodo que administración confirmó. No se inventa nada y no se abre ningún puerto nuevo.
 
 No se usa libvirt remoto (por TLS o SSH) porque la consola no funciona así: el descriptor de la pantalla no viaja por la red, y haría falta un segundo canal igualmente. Con una orden en el nodo, allí se usa el mismo código de motor que ya usa el principal con su libvirt local.
 
@@ -52,8 +52,30 @@ Se rechaza con un mensaje, o el escritorio se crea en el principal:
 - Puntos de recuperación, restaurar, ampliar disco y liberar espacio.
 - Crear una plantilla desde un escritorio, entregar la máquina y los exámenes con la red cortada.
 - Entradas por web, RDP y SSH, y los programas de escritorio (SPICE).
-- Copias de seguridad: **los discos de los nodos no entran**. La base sí.
+- Un escritorio de un nodo no entra en un examen, y la reserva de memoria del servidor solo cuenta el principal.
+- Copias de seguridad: **los discos de los nodos no entran**. La base sí. Al restaurar no se toca nada de los nodos y hay que confirmarlos otra vez.
 - Cambiar de servidor un escritorio.
+
+## Montarlo con dos equipos
+
+El **principal** es el portal de siempre (un PC). El **nodo** (por ejemplo, un portátil) necesita Linux con KVM y libvirt, un servidor SSH y el programa `pupitre`; no necesita portal, base ni web. Todo esto está sin probar con dos equipos de verdad.
+
+1. En los dos, la misma versión de Pupitre. En el principal, además, el cliente SSH (`ssh` y `ssh-keygen`).
+2. En el nodo: instala lo mismo que pide un portal para virtualizar (libvirt, QEMU) y `openssh-server`, crea un usuario para Pupitre en el grupo `libvirt`, copia el programa (por ejemplo a `/usr/local/bin/pupitre`) y, con ese usuario, ejecuta `pupitre nodo preparar`. Crea la red y el almacén de discos.
+3. Si hay un cable o una red aparte entre los dos, ponles ahí direcciones fijas y usa la del nodo al darlo de alta.
+4. En el portal: «Servidor», «Otros servidores», «Añadir servidor», con `usuario@dirección`. Al añadir el primero aparece la clave pública del portal en «Cómo preparar un servidor».
+5. En el nodo, añade a `~/.ssh/authorized_keys` de ese usuario una línea: `restrict,command="/usr/local/bin/pupitre nodo" ` seguida de la clave.
+6. En el portal saldrá «Falta confirmarlo» con una huella. Compárala en el nodo con `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` y confirma.
+7. Crea un escritorio eligiendo ese servidor. La primera vez copia la plantilla (se ve el progreso).
+8. Prueba automática: `pruebas/real_segundo_nodo.py`, con las variables que explica al principio.
+
+No des de alta como nodo el mismo equipo del principal: su memoria se contaría dos veces.
+
+Para quitarlo: elimina sus escritorios (y vacía la papelera), «Quitar», y borra la línea de `authorized_keys`.
+
+## Sin probar
+
+El nodo con libvirt de verdad (solo se ha probado el protocolo con máquinas simuladas, también a través de un `sshd`), dos equipos en red, los contenedores, y restaurar entera una copia de seguridad con escritorios en nodos.
 
 ## Queda para después
 
