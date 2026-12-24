@@ -184,7 +184,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Escritorios ya encendidos, para entrar al momento
 - ⬜ «¿Cabe la clase de mañana?»
 - ⬜ Cierre de curso con un asistente
-- ⬜ Ver a qué afecta un borrado antes de hacerlo
+- ⬜ Ver a qué afecta un borrado antes de hacerlo (en la rama `g/efecto-borrado`, solo en el portal de Rust y sin unir: personas, grupos, plantillas, despliegues, medios, redes y prácticas)
 - ⬜ Despliegues sin docente: ofrecerlos a quien lleva ahora el grupo
 - ⬜ Todo lo que le ha pasado a un escritorio, en un sitio
 - ⬜ Informe mensual para dirección

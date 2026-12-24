@@ -2,8 +2,8 @@
 import { h, api, avisar, dialogo } from "../nucleo.js";
 
 const COSAS = {
-  cuenta: ["cuenta", "cuentas"], escritorio: ["escritorio", "escritorios"], punto: ["punto de recuperación", "puntos de recuperación"], tirado: ["escritorio de la papelera", "escritorios de la papelera"],
-  plantilla: ["plantilla", "plantillas"], medio: ["medio", "medios"], despliegue: ["despliegue", "despliegues"], tarea: ["tarea", "tareas"], practica: ["práctica", "prácticas"],
+  cuenta: ["cuenta", "cuentas"], plantilla: ["plantilla", "plantillas"], escritorio: ["escritorio", "escritorios"], punto: ["punto de recuperación", "puntos de recuperación"], tirado: ["escritorio de la papelera", "escritorios de la papelera"],
+  medio: ["medio", "medios"], despliegue: ["despliegue", "despliegues"], tarea: ["tarea", "tareas"], practica: ["práctica", "prácticas"],
   reparto: ["práctica repartida", "prácticas repartidas"], resultado: ["corrección", "correcciones"], nota: ["nota publicada", "notas publicadas"], propuesta: ["propuesta", "propuestas"],
   examen: ["examen", "exámenes"], grabacion: ["grabación de examen", "grabaciones de examen"], recogida: ["recogida de máquinas", "recogidas de máquinas"], entrega: ["máquina entregada", "máquinas entregadas"],
   red: ["red", "redes"], horario: ["horario", "horarios"], reserva: ["reserva", "reservas"], docente: ["docente", "docentes"], compartido: ["cosa", "cosas"],
@@ -25,8 +25,8 @@ function cosa({ que, n, nombres }) {
 }
 export function loQuePasa(e) {
   if (!e) return null;
-  const grupos = FRASES.flatMap(([a, frase]) => [...new Set(e.lineas.filter((l) => l.a === a).map((l) => l.horas))].map((horas) => [
-    a === "pasa_a" ? `Pasa a ${e.destino}` : horas ? `${frase}, hasta el ${hasta(horas)}` : frase, e.lineas.filter((l) => l.a === a && l.horas === horas)]));
+  const orden = Object.keys(COSAS), grupos = FRASES.flatMap(([a, frase]) => [...new Set(e.lineas.filter((l) => l.a === a).map((l) => l.horas))].map((horas) => [
+    a === "pasa_a" ? `Pasa a ${e.destino}` : horas ? `${frase}, hasta el ${hasta(horas)}` : frase, e.lineas.filter((l) => l.a === a && l.horas === horas).sort((x, y) => orden.indexOf(x.que) - orden.indexOf(y.que))]));
   return h("div", { class: "efecto" }, grupos.map(([frase, l]) => h("p", {}, h("strong", {}, frase + ": "), l.map(cosa).join(", ") + ".")),
     e.personas > 1 && h("p", { class: "tenue" }, `Afecta a ${e.personas} personas.`));
 }

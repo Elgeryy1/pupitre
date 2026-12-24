@@ -157,8 +157,8 @@ const borrarPlantilla = (p) => conDetalle(p, async (x) => {
     catch (mal) { avisar(mal.message, true); if (cambiado(mal)) borrarPlantilla(p); }
   };
   const d = dialogo(`Eliminar «${p.nombre}»`, no ? h("p", {}, `La ${x.otros > 0 ? `usan ${varios(x.otros, "escritorio", "escritorios")} de personas que no gestionas` : `necesitan ${varios(x.despliegues_otros, "despliegue", "despliegues")} de otras personas`}, así que no se puede eliminar. Si no quieres que se use más, ocúltala.`)
-    : [h("p", {}, n ? `También se ${n === 1 ? "elimina 1 escritorio que depende de ella" : `eliminan ${n} escritorios que dependen de ella`}, con los archivos de cada persona:` : "No la usa ningún escritorio."), n > 0 && h("div", { class: "corredera" }, tablaUso(p, x.escritorios)),
-      !e && dd > 0 && h("p", { class: "nota mal" }, `${dd === 1 ? "La necesita el despliegue" : "La necesitan los despliegues"} ${x.despliegues.map((t) => `«${t}»`).join(", ")}: sin ella no ${dd === 1 ? "podrá" : "podrán"} dar escritorios a quien llegue después.`), e ? loQuePasa(e) : h("p", {}, fin)],
+    : [loQuePasa(e), !e && h("p", {}, n ? `También se ${n === 1 ? "elimina 1 escritorio que depende de ella" : `eliminan ${n} escritorios que dependen de ella`}, con los archivos de cada persona:` : "No la usa ningún escritorio."), n > 0 && h("div", { class: "corredera" }, tablaUso(p, x.escritorios)),
+      !e && dd > 0 && h("p", { class: "nota mal" }, `${dd === 1 ? "La necesita el despliegue" : "La necesitan los despliegues"} ${x.despliegues.map((t) => `«${t}»`).join(", ")}: sin ella no ${dd === 1 ? "podrá" : "podrán"} dar escritorios a quien llegue después.`), !e && h("p", {}, fin)],
   h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, no ? "Cerrar" : "Cancelar"), !no && h("button", { class: "fuerte", onclick: eliminar }, n ? `Eliminar la plantilla y ${varios(n, "escritorio", "escritorios")}` : "Eliminar")));
 });
 function menuPlantilla(p) {

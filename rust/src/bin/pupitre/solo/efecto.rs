@@ -57,12 +57,12 @@ impl Efecto {
         let (visible, mut todos) = c.persona.alcance("p");
         todos.extend_from_slice(args);
         let filas = c.bd
-            .prepare(&format!("SELECT e.id,CASE WHEN {visible} THEN e.nombre END,p.id,p.categoria FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE {donde}"))?
+            .prepare(&format!("SELECT e.id,CASE WHEN {visible} THEN e.nombre END,p.id,p.categoria,e.estado FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE {donde}"))?
             .query_map(params_from_iter(todos), |f| {
-                Ok((f.get::<_, String>(0)?, f.get::<_, Option<String>>(1)?, f.get::<_, i64>(2)?, f.get::<_, String>(3)?))
+                Ok((f.get::<_, String>(0)?, f.get::<_, Option<String>>(1)?, f.get::<_, i64>(2)?, f.get::<_, String>(3)?, f.get::<_, String>(4)?))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        for (id, nombre, dueno, categoria) in filas {
+        for (id, nombre, dueno, categoria, estado) in filas {
             self.personas.insert(dueno);
             let horas = if para_siempre {
                 0
@@ -79,7 +79,11 @@ impl Efecto {
                 "SELECT id,NULL FROM puntos WHERE escritorio=?",
                 [&id],
             )?;
-            self.pon(("siempre", "escritorio", 0), id, nombre);
+            let que = match estado.as_str() {
+                "papelera" | "desechando" => "tirado",
+                _ => "escritorio",
+            };
+            self.pon(("siempre", que, 0), id, nombre);
         }
         Ok(())
     }

@@ -140,7 +140,7 @@ class Portal:
     async def efecto(self, rol, orden, datos=None, cod=200):
         return await self.pedir(rol, "POST", "efecto", {"orden": orden, "datos": datos or {}}, cod)
 
-    async def borrar(self, rol, metodo, orden, datos=None, mas=None, espera=0):
+    async def borrar(self, rol, metodo, orden, datos=None, mas=None, espera=0, quedan=0):
         """Mira, borra con lo que ha visto y comprueba que desaparece justo lo anunciado."""
         antes = foto(self.datos)
         async with rust(self.datos) as self.url:
@@ -148,7 +148,11 @@ class Portal:
             cuerpo = None if metodo == "DELETE" else {**(datos or {}), **(mas or {})}
             await self.llamar(rol, metodo, f"{orden}?visto={e['huella']}", cuerpo, (200, 202))
             await asyncio.sleep(espera)  # lo que no termina en la propia petición
-        van = {que: n for (a, que), n in cifras(e).items() if a == "siempre" and que in TABLAS}
+        van = {que: n for (a, que), n in cifras(e).items() if a == "siempre" and (que in TABLAS or que == "tirado")}
+        # Los que ya estaban en la papelera son escritorios; con una plantilla se quedan hasta que caducan.
+        tirados = van.pop("tirado", 0) - quedan
+        if tirados:
+            van["escritorio"] = van.get("escritorio", 0) + tirados
         despues = foto(self.datos)
         perdido = {q: len(antes[q] - despues[q]) for q in TABLAS if antes[q] - despues[q]}
         assert perdido == van, (orden, perdido, van, e)
@@ -185,7 +189,7 @@ async def main():
         # Una cuenta
         e = await p.borrar("gestor", "POST", orden, {"escritorios": True})
         c = cifras(e)
-        assert (c[("siempre", "cuenta")], c[("siempre", "escritorio")], c[("siempre", "punto")], c[("siempre", "red")]) == (1, 2, 4, 1), c
+        assert (c[("siempre", "cuenta")], c[("siempre", "escritorio")], c[("siempre", "tirado")], c[("siempre", "punto")], c[("siempre", "red")]) == (1, 1, 1, 4, 1), c
         assert all(c[("pasa", q)] == 1 for q in ("plantilla", "medio", "despliegue", "tarea", "practica", "red", "horario")), c
         assert c[("sin_cuenta", "entrega")] == 1, c
         for tabla, campo in (("plantillas", "dueno"), ("medios", "dueno"), ("despliegues", "dueno"), ("tareas", "autor"), ("practicas", "autor"), ("redes", "dueno"), ("horarios", "persona")):
@@ -200,7 +204,7 @@ async def main():
         assert vaciar[("siempre", "cuenta")] == 2 and ("sin_grupo", "cuenta") not in vaciar, vaciar
         e = await p.borrar("gestor", "POST", "grupos/borrar", {**grupo, "cuentas": True}, {"confirma": "C"})
         c = cifras(e)
-        assert (c[("siempre", "cuenta")], c[("siempre", "escritorio")], c[("siempre", "punto")]) == (2, 3, 1), c
+        assert (c[("siempre", "cuenta")], c[("siempre", "escritorio")], c[("siempre", "tirado")], c[("siempre", "punto")]) == (2, 2, 1, 1), c
         assert (c[("sin_grupo", "cuenta")], c[("sin_grupo", "red")], c[("pierde", "docente")], c[("sin_compartir", "compartido")], c[("siempre", "horario")]) == (1, 1, 1, 1, 1), c
         assert not ver(datos, "SELECT 1 FROM horarios WHERE id=2") and ver(datos, "SELECT grupo FROM redes WHERE id=3") == [("",)]
 
@@ -211,7 +215,7 @@ async def main():
         assert e["personas"] == 2
         assert sorted(ver(datos, "SELECT objeto FROM papelera WHERE objeto IN('usada','u1','u2')")) == [("u1",), ("u2",), ("usada",)]
         # Sin papelera se va todo, y lo que ya estaba en ella no se podrá recuperar.
-        e = await p.borrar("admin", "POST", "plantillas/corta/borrar", {"arrastrar": 1}, espera=5)
+        e = await p.borrar("admin", "POST", "plantillas/corta/borrar", {"arrastrar": 1}, espera=5, quedan=1)
         c = cifras(e)
         assert (c[("siempre", "escritorio")], c[("siempre", "punto")], c[("siempre", "tirado")]) == (1, 2, 1), c
         pieza = ver(datos, "SELECT id FROM papelera WHERE objeto='b2'")[0][0]
