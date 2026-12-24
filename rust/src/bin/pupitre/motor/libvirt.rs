@@ -53,9 +53,24 @@ pub fn hueco(s: &Stream, largo: i64) -> Result<(), Fallo> {
     Ok(())
 }
 
+/// Algunas versiones de libvirt (la 12) rechazan una orden al agente con letras sueltas fuera de ASCII. Van escapadas,
+/// como hace Python. En un JSON solo pueden estar dentro de una cadena.
+fn solo_ascii(json: &str) -> String {
+    let mut s = String::with_capacity(json.len());
+    for c in json.chars() {
+        if c.is_ascii() {
+            s.push(c);
+        } else {
+            for u in c.encode_utf16(&mut [0; 2]) {
+                s.push_str(&format!("\\u{u:04x}"));
+            }
+        }
+    }
+    s
+}
 /// Orden al agente de dentro. La respuesta la escribe quien manda en la máquina: no es de fiar.
 pub fn agente(d: &Domain, orden: &str, segundos: i32) -> Result<String, Error> {
-    let orden = CString::new(orden)?;
+    let orden = CString::new(solo_ascii(orden))?;
     // Libvirt devuelve una cadena nueva, que se copia y se suelta aquí.
     unsafe {
         let r = sys::virDomainQemuAgentCommand(d.as_ptr(), orden.as_ptr(), segundos, 0);
@@ -414,5 +429,17 @@ impl Drop for Escucha<'_> {
             sys::virConnectDomainEventDeregister(self.c.as_ptr(), Some(aviso));
             sys::virEventRemoveTimeout(self.reloj);
         }
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    #[test]
+    fn la_orden_al_agente_va_en_ascii_y_dice_lo_mismo() {
+        let orden = serde_json::json!({"a":"Tablón «€» 😀 \"\\ñ\n"}).to_string();
+        let limpia = super::solo_ascii(&orden);
+        assert!(limpia.is_ascii());
+        let lee = |t: &str| serde_json::from_str::<serde_json::Value>(t).unwrap();
+        assert_eq!(lee(&limpia), lee(&orden));
     }
 }
