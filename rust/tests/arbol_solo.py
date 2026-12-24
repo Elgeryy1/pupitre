@@ -15,12 +15,21 @@ def inicio(a):
 
 
 def base_de_datos(datos):
+    """Con el portal parado: en marcha tiene la base para él solo. Las sesiones anotan cuándo se han visto."""
     with closing(sqlite3.connect(datos / "portal.db")) as db:
-        return list(db.iterdump())
+        return [x for x in db.iterdump() if "sesiones" not in x and "accesos" not in x]
 
 
 async def main():
     async with aiohttp.ClientSession() as cliente, portales(inicio) as (_, _, datos, sesiones):
+        async with rust(datos) as base:
+            pass
+        antes = base_de_datos(datos)
+        async with rust(datos) as base:
+            for rol, i in (("admin", "base"), ("gestor", "base"), ("docente", "doc")):
+                async with cliente.get(f"{base}/api/plantillas/{i}/arbol", headers={"Cookie": "vdi_sesion=" + sesiones[rol]}) as r:
+                    assert r.status == 200, await r.text()
+        assert base_de_datos(datos) == antes, "Mirar el árbol ha cambiado la base."
         async with rust(datos) as base:
             async def pedir(rol, ruta, d=None, cod=200):
                 h = {"Origin": base}
@@ -37,7 +46,6 @@ async def main():
             for i in ("sin-plantilla", "no-existe"):
                 await pedir("admin", f"plantillas/{i}/arbol", cod=404)
 
-            antes = base_de_datos(datos)
             x = await pedir("admin", "plantillas/base/arbol")
             assert not x["bloqueada"] and x["otros"] == 0 and len(x["escritorios"]) == 3, x
             assert x["queda"] == [] and x["libera"] == {"bytes": 0, "sin_tamano": 0}, x
@@ -51,7 +59,6 @@ async def main():
             x = await pedir("docente", "plantillas/doc/arbol")
             assert x["papelera"] == 1 and x["escritorios"] == [], x
             assert x["queda"] == [dict(bytes=0, anterior=False, escritorios=1, papelera=1, plantillas=[], otras_plantillas=0)], x
-            assert base_de_datos(datos) == antes, "Mirar el árbol ha cambiado la base."
 
             # La copia nace de ella y comparte su disco.
             await pedir("docente", "plantillas/doc/duplicar", {"nombre": "Copia"}, 201)
