@@ -26,6 +26,7 @@ mod binario;
 mod bloque;
 mod cambiar_correo;
 mod central;
+mod cierre;
 mod claves;
 mod claves_firma;
 mod compartir_entradas;
@@ -334,6 +335,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| asistente::ruta(metodo, camino))
         .or_else(|| examen::ruta(metodo, camino))
         .or_else(|| practicas::ruta(metodo, camino))
+        .or_else(|| cierre::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -1309,6 +1311,11 @@ impl PortalSolo {
                 portal.estado()?.conmutador.contar();
                 std::thread::sleep(Duration::from_millis(50)); // lo que tarda en contestar
             }
+            let datos = if uri.path().starts_with("/api/cierre") {
+                portal.con_copia(datos)
+            } else {
+                datos
+            };
             let mut estado = portal.estado()?;
             if estado_web {
                 let (bd, partes) = estado.partes(copiando)?;
