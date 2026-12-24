@@ -21,7 +21,7 @@ function resultado(x) {
         const r = de(p, c.id);
         return h("td", { class: "c" }, r ? [senal(r.pasa, r.dice), r.espera !== null && r.pasa !== r.espera && h("div", { class: "pista" }, "No debía")] : "–");
       })))))),
-    h("p", { class: "tenue" }, `Comprobado por el portal: ${cuando(v.cuando)}. Estropeada tienen que fallar, con la solución pasar todos y a medias fallar ${x.medias_fallan.join(" y ") || "alguno"}.`));
+    h("p", { class: "tenue" }, `Comprobado por el portal: ${cuando(v.cuando)}. Estropeada tienen que fallar ${x.fallan.join(", ")}; con la solución tienen que pasar todos; a medias tiene que fallar ${x.medias_fallan.join(", ")}.`));
 }
 
 async function ver(id, { editar, recargar }) {

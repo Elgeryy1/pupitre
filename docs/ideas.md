@@ -21,6 +21,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ✅ Entregar la máquina entera, con recibo y copia para corregir
 - ✅ Conexión con Moodle: entrar desde el curso y devolver la nota
 - ✅ Asistente de IA que puede manejar el portal, con permisos por clave y aprobación de una persona
+- ⬜ Prácticas de «arregla lo que está roto» preparadas por el asistente: estropea un escritorio suyo, el portal valida los criterios y el docente aprueba. Solo Linux. Está en la rama `g/laboratorio-ia`, sin unir
 - ✅ Aula en vivo: ver pantallas, bloquear, enseñar una pantalla y mandar mensajes
 - ✅ Despliegues, tareas, asistencia, redes de prácticas, reservas y horarios
 - ✅ Papelera, puntos de recuperación, versiones de plantilla y copias de seguridad

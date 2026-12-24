@@ -409,7 +409,7 @@ def preparar_practica(borrador: Annotated[str, Field(description="Vacío: uno nu
 @herramienta("Validar una práctica", ROMPE)
 def validar_practica(borrador: Annotated[str, Field(description="Identificador del borrador.")],
                      copia: Annotated[str, Field(description="Otro escritorio propio, de la misma plantilla y en marcha, donde se prueba la solución. Vacío: el de la vez anterior.")] = "",
-                     esperar: Annotated[int, Field(ge=0, le=300, description="Segundos que se espera al resultado.")] = 180) -> str:
+                     esperar: Annotated[int, Field(ge=0, le=120, description="Segundos que se espera al resultado.")] = 45) -> str:
     """El portal estropea el escritorio del borrador, comprueba que los criterios fallan, y en la copia prueba que con la solución pasan y que con el arreglo a medias falla el que toca. El resultado lo escribe él: cuenta lo que diga, también si sale mal. Si ya está validando, solo espera."""
     ruta = "laboratorio/" + uno(borrador, "borrador")
     x = portal.pide("GET", ruta)

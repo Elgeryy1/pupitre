@@ -14,6 +14,7 @@ main.pag>.titulo-pp{margin:1.4rem 0 .6rem}
 dialog .bloques{list-style:none;margin:1rem 0;padding:0;display:grid;gap:.6rem}dialog .bloques>li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.2rem .7rem;align-items:center;border-top:1px solid var(--linea);padding-top:.6rem}dialog .bloques details,dialog .bloques .ojo{grid-column:2/-1}dialog .bloques .ojo{color:var(--ojo);font-size:.92rem}
 .orden-ver{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:.5rem .7rem;margin:.3rem 0}
 .borrador h3{margin:1.2rem 0 .4rem}.borrador summary{cursor:pointer}
+.rejilla.practicas+.vacio{margin-top:1.4rem}
 .guia-pp li{margin:.5rem 0}
 /* Tabla de la clase */
 .tabla.clase-pp{overflow-x:auto}.clase-pp th.c,.clase-pp td.c{text-align:center;padding-inline:.35rem}.clase-pp td.c .senal-pp{vertical-align:middle}.clase-pp .persona{position:sticky;left:0;background:var(--papel);z-index:1;min-width:9rem}.clase-pp td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
