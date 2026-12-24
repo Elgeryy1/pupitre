@@ -139,6 +139,7 @@
   {"metodo": "POST", "ruta": "/api/horarios/{id}", "rol": "docente", "que": "Guarda un horario: nombre, ambito, objeto, dias (0 es lunes), encender, apagar, activo", "permiso": "todo", "campos": {"nombre": "", "ambito": "", "objeto": "", "dias": "0 es lunes", "encender": "", "apagar": "", "activo": ""}},
   {"metodo": "POST", "ruta": "/api/horarios/{id}/dueno", "rol": "gestor", "que": "Pasa un horario a otro docente: persona", "permiso": "todo", "campos": {"persona": ""}},
   {"metodo": "POST", "ruta": "/api/horarios/{id}/saltar", "rol": "docente", "que": "No aplica hoy un horario, o vuelve a aplicarlo: saltar", "permiso": "todo", "campos": {"saltar": ""}},
+  {"metodo": "POST", "ruta": "/api/tandas/{id}/parar", "rol": "docente", "que": "Para lo que queda de un arranque por tandas", "permiso": "todo", "solo_rust": true},
   {"metodo": "GET", "ruta": "/api/limites", "rol": "admin", "que": "Límites de velocidad y sus topes", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/limites", "rol": "admin", "que": "Cambia los límites de velocidad: general, categorias", "permiso": "todo", "campos": {"general": "", "categorias": ""}},
   {"metodo": "GET", "ruta": "/api/lti/actividades", "rol": "docente", "que": "Actividades del aula virtual en las que pones notas", "permiso": "todo"},

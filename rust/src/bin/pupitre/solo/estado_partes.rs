@@ -62,6 +62,9 @@ fn finales(
             .query_map([], |f| f.get(0))?
             .collect::<rusqlite::Result<_>>()?,
     );
+    // Lo que va a usar la clase que empieza tampoco se va a parar.
+    let mut dentro = dentro;
+    dentro.0.extend(tandas::protegidos(bd, ahora)?);
     let mut res: HashMap<_, _> = horarios_de(bd)
         .por_parar(&dentro, Local::now().naive_local())
         .map_err(|_| "No se han podido leer los horarios.")?

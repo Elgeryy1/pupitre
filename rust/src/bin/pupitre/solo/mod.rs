@@ -112,6 +112,7 @@ mod saml_salida;
 mod secretos;
 mod servidor;
 mod suplencias;
+mod tandas;
 mod tareas;
 mod temporales;
 mod uso;
@@ -294,6 +295,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         return Some(Ruta::nueva(Rol::Alumno, cuenta::ver));
     }
     horarios::ruta(metodo, camino)
+        .or_else(|| tandas::ruta(metodo, camino))
         .or_else(|| acceso::ruta(metodo, camino))
         .or_else(|| avisos::ruta(metodo, camino))
         .or_else(|| ajustes_entradas::ruta(metodo, camino))
@@ -659,6 +661,9 @@ impl PortalSolo {
                 "muestras",
                 "problemas",
                 "comprobaciones",
+                "arranques",
+                "tandas",
+                "tanda_puestos",
             ],
             true,
         )?;

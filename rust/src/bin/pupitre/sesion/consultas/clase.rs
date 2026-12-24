@@ -1,5 +1,6 @@
 use super::*;
 use pupitre::horarios::{self, Horarios};
+use rusqlite::OptionalExtension;
 
 // Si el despliegue ya no existe, la entrega se rige por su autor y categoría.
 pub(crate) fn gobierna(bd: &Connection, p: &Persona, id: &str) -> Result<Option<bool>, Error> {
@@ -87,9 +88,21 @@ pub(super) fn horarios(bd: &Connection, p: &Persona) -> Result<Value, horarios::
     let h = horarios_de(bd);
     let mut lista = vec![];
     for x in h.lista(p)? {
-        lista.push(json!({"id":x.id,"nombre":x.nombre,"ambito":x.ambito,"objeto":x.objeto,"dias":x.dias,
+        let mut uno = json!({"id":x.id,"nombre":x.nombre,"ambito":x.ambito,"objeto":x.objeto,"dias":x.dias,
             "encender":x.encender,"apagar":x.apagar,"activo":i64::from(x.activo),"saltar":x.saltar,"resultado":x.resultado,
-            "cuantos":h.escritorios(&x)?.len(),"pausa":h.pausa(&x)?,"de":h.responsable(&x)?.map(|(_,n)|n).unwrap_or_default()}));
+            "cuantos":h.escritorios(&x)?.len(),"pausa":h.pausa(&x)?,"de":h.responsable(&x)?.map(|(_,n)|n).unwrap_or_default()});
+        // Solo en los que arrancan por tandas.
+        if let Some(m) = bd
+            .query_row(
+                "SELECT minutos FROM arranques WHERE origen='horario' AND de=?",
+                [x.id],
+                |f| f.get::<_, i64>(0),
+            )
+            .optional()?
+        {
+            uno["antes"] = m.into();
+        }
+        lista.push(uno);
     }
     Ok(json!({"horarios":lista,"festivos":h.festivos()?}))
 }

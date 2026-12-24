@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import sqlite3
 import sys
@@ -18,6 +19,9 @@ import aiohttp
 from aiohttp.test_utils import TestServer
 from pruebas.test_portal import Falso
 from vdi import servicio, web
+
+# Las tablas que solo tiene Rust: en las comparaciones con Python no cuentan.
+PROPIAS = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)\(", (Path(__file__).resolve().parents[1]/"src/bin/pupitre/escritura/propias.sql").read_text("utf-8")))
 
 ROLES = ("admin","gestor","docente","alumno")
 MARCA = 0x50555054
@@ -86,7 +90,8 @@ def retener(a,despliegue):
     a.hacer("INSERT INTO examenes(id,titulo,autor,autor_nombre,tipo,valor,nombre,empieza,minutos,permite,al_acabar,estado,creado) VALUES('retiene','Final',3,'D','grupo','general/A','A',1,60,'{}','{}','curso',1)")
     a.hacer("INSERT INTO examen_puestos(examen,escritorio,persona,nombre,fin,fase) VALUES('retiene','enexamen',1,'E',?,'dentro')",time.time()+9*86400)
 
-async def igual(cliente,original,base,sesiones,rol,metodo,ruta,datos=None,estado=None):
+async def igual(cliente,original,base,sesiones,rol,metodo,ruta,datos=None,estado=None,sin=None):
+    """«sin» quita de lo que dice Rust lo que Python no tiene."""
     async def pedir(url):
         h={"Origin":url}
         if rol:
@@ -96,6 +101,8 @@ async def igual(cliente,original,base,sesiones,rol,metodo,ruta,datos=None,estado
             return r.status,cab,await r.json()
     py=await pedir(original)
     rs=await pedir(base)
+    if sin:
+        rs=(*rs[:2],sin(rs[2]))
     assert py==rs and py[0]<500,(ruta,rol,py,rs)
     if estado:
         assert py[0]==estado,(ruta,rol,py)

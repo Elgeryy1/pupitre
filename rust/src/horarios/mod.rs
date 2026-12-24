@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use unicode_general_category::{GeneralCategory, get_general_category};
 
 mod ordenes;
-pub use ordenes::{Orden, Servicio};
+pub use ordenes::{Orden, Servicio, ventana};
 #[cfg(test)]
 mod pruebas;
 

@@ -337,6 +337,10 @@ pub(super) fn ordenar(
         }
         "apagar" | "forzar" => {
             let forzar = accion == "forzar";
+            // Lo para una persona: su turno de arranque, si aún espera, se anula.
+            if c.persona.id != 0 {
+                tandas::dejar(c.bd, id)?;
+            }
             if estado != "apagado" {
                 if forzar {
                     c.motor.forzar(&uuid)?

@@ -3,6 +3,18 @@ use super::*;
 const TARDE: i64 = 30;
 const AVISO: i64 = 10;
 
+/// La hora de ese día en que toca iniciar, si desde `minutos` antes hasta media hora después es ahora.
+/// Se compara en instantes, así que aguanta la medianoche y el cambio de hora.
+pub fn ventana(ahora: NaiveDateTime, hora: &str, minutos: i64) -> Option<(NaiveDate, i64)> {
+    let hora = NaiveTime::parse_from_str(hora, "%H:%M").ok()?;
+    let ya = instante(ahora)?;
+    [-1, 0, 1].into_iter().find_map(|n| {
+        let dia = ahora.date().checked_add_signed(TimeDelta::days(n))?;
+        let t = instante(dia.and_time(hora))?;
+        (ya >= t - minutos * 60 && ya < t + (TARDE + 1) * 60).then_some((dia, t))
+    })
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Orden {
     Encender,
@@ -33,7 +45,7 @@ fn procede(estado: &str, orden: Orden) -> bool {
 }
 
 impl Horarios<'_> {
-    fn toca(&self, x: &Horario, dia: NaiveDate) -> Resultado<bool> {
+    pub fn toca(&self, x: &Horario, dia: NaiveDate) -> Resultado<bool> {
         let fecha = dia.to_string();
         Ok(x.activo
             && x.dias
@@ -42,7 +54,7 @@ impl Horarios<'_> {
             && !self.festivos()?.contains(&fecha)
             && self.pausa(x)?.is_empty())
     }
-    fn activos(&self) -> Resultado<Vec<Horario>> {
+    pub fn activos(&self) -> Resultado<Vec<Horario>> {
         let mut consulta = self.bd.prepare("SELECT * FROM horarios WHERE activo=1")?;
         Ok(consulta
             .query_map([], horario)?

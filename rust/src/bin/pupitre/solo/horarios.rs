@@ -46,7 +46,13 @@ fn festivos(c: &mut Contexto<'_>) -> Result<Cambio, Fallo> {
 
 fn poner(c: &mut Contexto<'_>) -> Result<Cambio, Fallo> {
     let id = (c.camino.len() > 1).then(|| numero(c));
-    horarios_de(c.bd).poner(c.persona, c.datos, id, Local::now().naive_local())?;
+    let Ok(antes) = tandas::minutos(c.datos) else {
+        return Err(Fallo::Problema("Revisa cuándo se inician.".into(), 400));
+    };
+    let id = horarios_de(c.bd).poner(c.persona, c.datos, id, Local::now().naive_local())?;
+    if let Some(m) = antes {
+        tandas::pedir(c.bd, "horario", id, m)?;
+    }
     let nombre = c.datos["nombre"].as_str().unwrap_or_default();
     Ok(Cambio::bien(&format!("Guarda el horario «{nombre}»")))
 }
@@ -92,6 +98,21 @@ pub(super) struct Reloj<'a> {
     pub ahora: f64,
 }
 impl Reloj<'_> {
+    /// Por qué un examen no deja tocarlo, si está en uno.
+    pub(super) fn examen(&self, id: &str) -> Option<String> {
+        use rusqlite::OptionalExtension;
+        self
+            .bd
+            .query_row(
+                "SELECT x.titulo FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.escritorio=? AND u.fase<>'hecho'",
+                [id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            // Si no se puede saber, no se para.
+            .unwrap_or_else(|_| Some(String::new()))
+            .map(|t| format!("Está en el examen «{t}»."))
+    }
     /// Si falla, no deja nada a medias en la base: lo demás del turno puede seguir.
     pub(super) fn hacer(&mut self, id: &str, orden: Orden) -> Result<Option<String>, Error> {
         self.bd.execute_batch("SAVEPOINT orden")?;
@@ -180,17 +201,16 @@ impl Servicio for Reloj<'_> {
         false
     }
     fn sin_paradas(&self, id: &str) -> Option<String> {
-        use rusqlite::OptionalExtension;
-        self.bd
-            .query_row(
-                "SELECT x.titulo FROM examen_puestos u JOIN examenes x ON x.id=u.examen WHERE u.escritorio=? AND u.fase<>'hecho'",
-                [id],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()
-            // Si no se puede saber, no se para.
-            .unwrap_or_else(|_| Some(String::new()))
-            .map(|t| format!("Está en el examen «{t}»."))
+        self.examen(id).or_else(|| {
+            // La clase que empieza por tandas no se para con el horario o la reserva de la anterior.
+            match tandas::protegidos(self.bd, self.ahora) {
+                Ok(l) => l
+                    .iter()
+                    .any(|x| x == id)
+                    .then(|| "Lo va a usar la clase que empieza.".into()),
+                Err(_) => Some("No se puede saber si lo va a usar otra clase.".into()),
+            }
+        })
     }
     fn ejecutar(&mut self, id: &str, orden: Orden) -> Result<(), String> {
         match self.hacer(id, orden) {
@@ -220,7 +240,10 @@ fn turno(estado: &mut Estado) -> Result<(), Error> {
         };
         let mut h = horarios_de(bd);
         h.insistir = insistir.clone();
-        h.pasar(&mut s, Local::now().naive_local())
+        let hoy = Local::now().naive_local();
+        // Antes, para que lo que va por tandas no se inicie además de golpe.
+        tandas::pasar(&mut s, hoy)?;
+        h.pasar(&mut s, hoy)
             .map_err(|_| "No se han podido aplicar los horarios.")?;
         s.terminar(aula)?;
         Ok(h.insistir)

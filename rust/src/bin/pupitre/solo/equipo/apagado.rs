@@ -1,7 +1,7 @@
 //! Apagado automático, servidores que arrancan con el portal y limpieza de lo que ya no usa nadie.
 use super::*;
 use horarios::Reloj;
-use pupitre::horarios::{Orden, Servicio};
+use pupitre::horarios::Orden;
 use recursos::{Fallo, Res, resolver};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -207,7 +207,7 @@ fn apagados(e: &mut Estado, ahora: f64) -> Result<bool, Error> {
                 motor: &mut e.motor,
                 ahora,
             };
-            Ok(r.sin_paradas(&x.id).is_some())
+            Ok(r.examen(&x.id).is_some())
         })? {
             q.mirado.insert(x.id.clone(), ahora);
             q.avisados.remove(&x.id);

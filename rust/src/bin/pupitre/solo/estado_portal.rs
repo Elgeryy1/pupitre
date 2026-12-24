@@ -110,6 +110,7 @@ pub(super) fn ver(
         &mut res,
     )?;
     partes.poner(bd, p, &mut res)?;
+    tandas::estado(bd, p, &mut res)?;
     Ok(res)
 }
 

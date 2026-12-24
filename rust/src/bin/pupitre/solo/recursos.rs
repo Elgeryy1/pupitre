@@ -465,6 +465,13 @@ fn apartar(
     Some(quitar)
 }
 
+pub(super) fn gobierna_reserva(bd: &Connection, p: &Persona, id: i64) -> rusqlite::Result<bool> {
+    let x = bd
+        .query_row(&format!("{CAMPOS} WHERE id=?"), [id], leer)
+        .optional()?;
+    x.map_or(Ok(false), |x| gobierna(bd, p, &x))
+}
+
 fn gobierna(bd: &Connection, p: &Persona, x: &Reserva) -> rusqlite::Result<bool> {
     Ok(x.persona == p.id || p.al_menos(Rol::Docente) && p.alcanza(bd, x.persona)?)
 }
@@ -550,6 +557,11 @@ fn reservar(c: &mut Contexto<'_>) -> Res<Cambio> {
             .checked_add_days(Days::new(1))
             .ok_or_else(|| "Revisa el día y las horas.".to_owned())?;
     }
+    let antes = match tandas::minutos(d) {
+        Ok(None | Some(None)) => None,
+        Ok(Some(m)) if grupo && r.id == "memoria" => m,
+        _ => return mal("Por tandas solo se inician las reservas de memoria para una clase."),
+    };
     let veces = match d.get("semanas") {
         None => 1,
         Some(v) => entero(v, "las semanas", 1, 45)?,
@@ -663,6 +675,9 @@ fn reservar(c: &mut Contexto<'_>) -> Res<Cambio> {
     for (a, b) in &nuevas {
         bd.execute("INSERT INTO reservas(serie,recurso,titulo,persona,categoria,ambito,objeto,unidades,inicio,fin,prioridad,sitio,creado) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             params![serie, r.id, titulo, p.id, p.categoria, ambito, objeto, unidades, a, b, prioridad, sitio, ahora])?;
+        if let Some(m) = antes {
+            tandas::pedir(bd, "reserva", bd.last_insert_rowid(), Some(m))?;
+        }
     }
     let cuando = reservas::dia_hora(nuevas[0].0)?;
     let mas = if veces > 1 {

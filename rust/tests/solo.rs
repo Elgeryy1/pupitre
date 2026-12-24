@@ -210,6 +210,11 @@ fn recursos_y_reservas() -> std::io::Result<()> {
 }
 
 #[test]
+fn arranque_por_tandas() -> std::io::Result<()> {
+    probar("tests/tandas_solo.py")
+}
+
+#[test]
 fn horarios_y_fin_de_reservas() -> std::io::Result<()> {
     probar("tests/horarios_solo.py")
 }
