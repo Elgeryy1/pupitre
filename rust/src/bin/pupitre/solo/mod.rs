@@ -45,6 +45,7 @@ mod crear;
 mod cuenta;
 mod cuidado;
 mod cuidado_fondo;
+mod cuidar_discos;
 mod cuotas;
 mod despedir;
 mod despliegues;
@@ -348,6 +349,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| miniaturas::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
         .or_else(|| espacio::ruta(metodo, camino))
+        .or_else(|| cuidar_discos::ruta(metodo, camino))
         .or_else(|| recursos::ruta(metodo, camino))
         .or_else(|| cabe::ruta(metodo, camino))
         .or_else(|| limites::ruta(metodo, camino))
@@ -725,6 +727,7 @@ impl PortalSolo {
                 "mudanza_origen",
                 "mudanza_obra",
                 "mudanza_linea",
+                "cuidado_discos",
             ],
             true,
         )?;
@@ -770,6 +773,7 @@ impl PortalSolo {
         let copias = copias::Copias::abrir(datos, &mut bd)?;
         windows::preparar(&mut bd, &mut motor, datos, ahora)?;
         cuidado::preparar(&mut bd, &mut motor, datos)?;
+        cuidar_discos::preparar(&mut bd, datos)?;
         let mut aula = directo::Aula::default();
         let mut conmutador = enchufes::Conmutador::nuevo(&bd.0, aula.red_viva.clone())?;
         conmutador.capturas.abrir(datos)?;
