@@ -28,7 +28,9 @@ async function pedir(ruta, opciones) {
 }
 const api = (ruta, metodo = "GET", cuerpo) => pedir("/api/" + ruta, metodo === "GET" ? { signal: AbortSignal.timeout(10000) } : { method: metodo, headers: { "Content-Type": "application/json" }, body: metodo === "POST" ? JSON.stringify(cuerpo || {}) : undefined });
 const accion = (que) => libre ? api("enlace/" + que, "POST", { ficha }) : api(`escritorios/${encodeURIComponent(id)}/${que}`, "POST");
-const decir = (t) => { $("estado").textContent = t; };
+const decir = (t) => { if ($("estado").textContent !== t) $("estado").textContent = t; };
+// La cuenta atrás cambia cada segundo y no se lee en voz alta; el motivo se dice una vez.
+const red = (que, segundos) => { if ($("red-que").textContent !== que) $("red-que").textContent = que; $("red-seg").textContent = segundos; };
 // Enganche para otras partes: ver partes/consola.js
 const paraPartes = { id, barra: $("extras"), pantalla: $("pantalla"), get rfb() { return rfb; }, get info() { return info; }, api, decir, mandar: (si) => { manda = si; aplicar(); }, al: (suceso, f) => { (oyentes[suceso] ||= []).push(f); } };
 
@@ -82,9 +84,10 @@ async function conectar() {
     const v = info.visores[0]; decir("");
     return corte("Este escritorio no se abre en el navegador", v ? "Ábrelo con el programa que permite." : "Pregunta a quien te lo dio cómo se abre.", v && COMO[v], () => abrirCon(v));
   }
-  $("corte").hidden = true; decir(info.estado === "arrancando" ? "Arrancando…" : "Conectando…"); $("pantalla").replaceChildren();
+  $("corte").hidden = true; if ($("red").hidden) decir(info.estado === "arrancando" ? "Arrancando…" : "Conectando…"); $("pantalla").replaceChildren();
   let entro = false; const esta = rfb = new RFB($("pantalla"), base + "/pantalla", { wsProtocols: protocolos });
   rfb.scaleViewport = true; rfb.background = "#10272d"; aplicar();
+  for (const c of $("pantalla").querySelectorAll("canvas")) { c.setAttribute("role", "application"); c.setAttribute("aria-label", "Pantalla del escritorio. Para salir a los botones con el teclado: Control, Alt, Mayúsculas y M."); }
   rfb.addEventListener("connect", () => { entro = true; intento = 0; $("red").hidden = true; decir(info.estado === "apagando" ? "Apagando…" : "Conectado"); if (!panelAbierto()) rfb.focus(); if (sonido.quiere) sonido.conectar(); avisa("conectado"); });
   rfb.addEventListener("clipboard", (e) => { $("texto").value = e.detail.text; if (auto()) navigator.clipboard.writeText(ultimo = e.detail.text).catch(() => {}); });
   rfb.addEventListener("desktopsize", medir); rfb.addEventListener("capabilities", medir);
@@ -93,11 +96,11 @@ async function conectar() {
 // La espera crece hasta 10 s y siempre se ve, con un botón para no esperar.
 function reintentar(que) {
   clearInterval(cuenta); clearTimeout(espera);
-  let quedan = Math.min(10, 2 ** intento++); const pinta = () => { $("red-texto").textContent = `${que}. Reintento en ${quedan} s.`; };
+  let quedan = Math.min(10, 2 ** intento++); const pinta = () => red(`${que}.`, ` Reintento en ${quedan} s.`);
   decir("Sin conexión"); $("red").hidden = false; pinta();
-  cuenta = setInterval(() => { if (--quedan > 0) return pinta(); clearInterval(cuenta); $("red-texto").textContent = "Conectando…"; conectar(); }, 1000);
+  cuenta = setInterval(() => { if (--quedan > 0) return pinta(); clearInterval(cuenta); $("red-seg").textContent = " Conectando…"; conectar(); }, 1000);
 }
-$("red-ya").onclick = () => { intento = 0; $("red-texto").textContent = "Conectando…"; conectar(); };
+$("red-ya").onclick = () => { intento = 0; $("red-seg").textContent = " Conectando…"; conectar(); };
 addEventListener("online", () => { if (!rfb && !$("red").hidden) $("red-ya").click(); });
 
 // Paneles: uno abierto cada vez
@@ -107,7 +110,19 @@ function panel(boton, abre = $(PANELES[boton]).hidden) {
   if (abre) $(PANELES[boton]).querySelector("textarea,select").focus(); else rfb?.focus();
 }
 for (const b of Object.keys(PANELES)) $(b).onclick = () => panel(b);
-document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && panelAbierto()) { ev.stopPropagation(); panel("portapapeles", false); } }, true);
+// Escape cierra y devuelve el foco al botón que abrió. Dentro de la pantalla del escritorio todas las teclas son suyas: para salir de ella
+// con el teclado (y para volver) está Ctrl+Alt+Mayús+M.
+document.addEventListener("keydown", (ev) => {
+  if (ev.ctrlKey && ev.altKey && ev.shiftKey && ev.code === "KeyM") {
+    ev.preventDefault(); ev.stopPropagation();
+    if ($("pantalla").contains(document.activeElement)) { if (document.fullscreenElement) document.body.classList.add("con-barra"); [$("volver"), $("portapapeles")].find((b) => !b.hidden).focus(); } else rfb?.focus();
+    return;
+  }
+  if (ev.key !== "Escape" || document.querySelector("dialog[open]")) return;
+  const abierto = Object.keys(PANELES).find((b) => !$(PANELES[b]).hidden);
+  if (abierto) { ev.preventDefault(); ev.stopPropagation(); panel(abierto, false); $(abierto).focus(); }
+  else if (!$("teclas").hidden && (document.activeElement === $("teclado") || $("teclas").contains(document.activeElement))) { ev.preventDefault(); ev.stopPropagation(); $("teclado").click(); $("teclado").focus(); }
+}, true);
 $("pantalla").addEventListener("pointerdown", () => { if (panelAbierto()) panel("portapapeles", false); }, true);
 
 // Portapapeles

@@ -49,24 +49,27 @@ export function h(etiqueta, props = {}, ...hijos) {
   return e;
 }
 // Avisos. Van en la capa de arriba, sobre la pantalla completa, y dentro del diálogo abierto si lo hay: fuera de él, o de lo que esté a pantalla completa, no se podrían pulsar.
-function alFrente() {
+// Se queda abierta aunque esté vacía: un lector de pantalla solo anuncia lo que se añade a una zona que ya existía.
+function alFrente(subir) {
   if (!avisos) return;
-  const donde = [...document.querySelectorAll("dialog[open]")].at(-1) || document.body;
-  if (avisos.parentNode !== donde) donde.append(avisos);
+  const donde = [...document.querySelectorAll("dialog[open]")].at(-1) || document.body, movida = avisos.parentNode !== donde;
+  if (movida) donde.append(avisos);
   if (!avisos.showPopover) return;
-  if (avisos.matches(":popover-open")) avisos.hidePopover();
-  if (avisos.childElementCount) avisos.showPopover();
+  const abierta = avisos.matches(":popover-open");
+  if (abierta && (movida || subir === true)) avisos.hidePopover();
+  if (!abierta || movida || subir === true) avisos.showPopover();
 }
-document.addEventListener("fullscreenchange", alFrente);
+document.addEventListener("fullscreenchange", () => alFrente(true));
+alFrente();
 export const errores = [];                  // los últimos, para poder releerlos: [hora, texto]
 export function avisar(texto, mal = false) {
-  const quitar = () => { e.remove(); alFrente(); }, e = h("div", { class: mal ? "mal" : null }, h("span", {}, texto), mal && h("button", { type: "button", "aria-label": "Cerrar el aviso", title: "Cerrar", onclick: quitar }, icono("cierra")));
+  const quitar = () => e.remove(), e = h("div", { class: mal ? "mal" : null }, h("span", {}, texto), mal && h("button", { type: "button", "aria-label": "Cerrar el aviso", title: "Cerrar", onclick: quitar }, icono("cierra")));
   if (mal) {                                // un error se queda hasta que se cierra; el mismo dos veces no ocupa dos sitios
     errores.unshift([new Date(), texto]); errores.length = Math.min(errores.length, 20);
     const l = [...avisos.querySelectorAll(".mal")]; for (const x of l) if (x.textContent === texto) x.remove();
     [...avisos.querySelectorAll(".mal")].slice(0, -2).forEach((x) => x.remove());
   } else setTimeout(quitar, 4500);
-  alFrente(); avisos.append(e); alFrente();
+  alFrente(); avisos.append(e);
 }
 export const verErrores = () => { avisos.querySelectorAll(".mal").forEach((x) => x.remove()); const d = dialogo("Últimos errores", h("div", { class: "previa" }, errores.map(([t, x]) => h("p", { class: "nota mal" }, h("strong", {}, t.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })), " ", x))), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar"))); };
 // Señal de la sesión que abrió esta página. Otra web servida desde la misma máquina puede plantar una galleta, pero no llega aquí: ver ficha_de en web.py.
@@ -97,7 +100,7 @@ export const gb = (mib) => (mib / 1024).toLocaleString("es-ES", { maximumFractio
 export const logo = () => h("div", { class: "logo" }, marca(), "Pupitre");
 
 // Páginas fuera del portal: entrada, primer acceso, contraseña nueva…
-export const puerta = (titulo, texto, f, mas) => { document.title = titulo + " · Pupitre"; app.replaceChildren(h("div", { class: "puerta" }, h("div", { class: "arte" }, portada("pupitre-entrada", 0)), h("div", { class: "dentro" }, h("div", { class: "caja" }, logo(), h("h1", {}, titulo), texto && h("p", { class: "tenue" }, texto), f, mas || "")))); f.querySelector("input")?.focus(); };
+export const puerta = (titulo, texto, f, mas) => { document.title = titulo + " · Pupitre"; app.replaceChildren(h("div", { class: "puerta" }, h("div", { class: "arte" }, portada("pupitre-entrada", 0)), h("main", { class: "dentro" }, h("div", { class: "caja" }, logo(), h("h1", {}, titulo), texto && h("p", { class: "tenue" }, texto), f, mas || "")))); f.querySelector("input")?.focus(); };
 let politica = "";
 export const ponerPolitica = (x) => { politica = x || ""; };
 export const nuevaClave = () => ({ type: "password", minlength: 10, autocomplete: "new-password", ayuda: politica || "Al menos 10 caracteres." });
@@ -126,8 +129,24 @@ export function formulario(campos, boton, enviar, extra) {
   } }, campos.map((c) => Array.isArray(c[0]) ? h("div", { class: "dos" }, c.map(campo)) : campo(c)), error, extra ? h("div", { class: "fila pie" }, extra, b) : b);
   return f;
 }
+// Dónde está el foco, para volver ahí aunque lo que había se haya pintado de nuevo: su clave o, si no tiene, lo que dice, de quién es y cuál de los iguales.
+const PULSABLES = "button, a[href], input, select, textarea, summary";
+const dice = (e) => [e.tagName, e.closest("[data-k]")?.dataset.k || "", e.getAttribute("aria-label") || e.getAttribute("href") || e.name || e.id || e.textContent, e.closest("article, tr, li, section")?.querySelector("h2, h3, strong")?.textContent || ""].join("|");
+function senas(e) {
+  if (!e || !app?.contains(e) || !e.matches(PULSABLES + ", [data-k]")) return null;
+  const que = dice(e), iguales = [...app.querySelectorAll(PULSABLES + ", [data-k]")].filter((x) => dice(x) === que);
+  return { e, que, n: iguales.indexOf(e) };
+}
+function volver(s) {
+  if (!s || document.activeElement && document.activeElement !== document.body && document.activeElement.checkVisibility()) return;
+  const e = s.e.isConnected ? s.e : [...app.querySelectorAll(PULSABLES + ", [data-k]")].filter((x) => dice(x) === s.que)[s.n];
+  e?.focus({ preventScroll: true });
+}
+export function sinPerderFoco(pintar) { const s = document.querySelector("dialog[open]") ? null : senas(document.activeElement); pintar(); volver(s); }
 export function dialogo(titulo, ...contenido) {
-  const d = cuidar(h("dialog", { "aria-label": titulo }, h("h2", {}, titulo), ...contenido), () => {});
+  // Al cerrarse, el foco vuelve a quien lo abrió; lo elegido en un menú ya no se ve, así que vuelve al menú.
+  const de = document.activeElement, abre = senas(de?.closest?.("details.menu")?.querySelector("summary") || de);
+  const d = cuidar(h("dialog", { "aria-label": titulo }, h("h2", {}, titulo), ...contenido), () => setTimeout(() => volver(abre)));
   document.body.append(d); d.showModal(); alFrente(); return d;
 }
 // Escape no tira lo escrito sin preguntar. Se quita además el cierre propio del navegador, porque con un segundo Escape no deja impedirlo.
@@ -187,6 +206,7 @@ export const equipo = (v = {}) => [[["ram", "Memoria", { opciones: datos.rams.ma
 export const numeros = (d) => ({ ...d, ram: +d.ram, cpu: +d.cpu });
 
 // Piezas visuales
+export const oculto = (t) => h("span", { class: "oculto" }, t);       // solo para quien usa un lector de pantalla
 export const cinta = (t, sub) => h("header", { class: "cinta" }, h("h1", {}, t), adorno(), h("p", {}, sub), junta("titulo"));
 export const boton = (ico, texto, clase, onclick, mas = {}) => h("button", { class: clase, onclick, ...mas }, icono(ico), texto);
 export const redondo = (i, texto, onclick) => h("button", { class: "redondo", "aria-label": texto, title: texto, onclick }, icono(i));
@@ -202,11 +222,11 @@ export const llano = (t) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCas
 export function menuDe(clave, l) {
   l = l.filter(Boolean);
   return l.length > 0 && h("details", { class: "menu", "data-k": "m" + clave }, h("summary", { class: "redondo", "aria-label": "Más opciones", title: "Más opciones" }, icono("menu")),
-    h("div", {}, l.map(([t, f, mal]) => h("button", { class: mal ? "mal" : null, onclick: (ev) => { ev.currentTarget.closest("details").open = false; f(); } }, t))));
+    h("div", {}, l.map(([t, f, mal]) => h("button", { class: mal ? "mal" : null, onclick: (ev) => { const m = ev.currentTarget.closest("details"); m.open = false; m.querySelector("summary").focus(); f(); } }, t))));
 }
 export const vacio = (titulo, texto, ...mas) => h("div", { class: "caja vacio" }, h("h2", {}, titulo), h("p", { class: "tenue" }, texto), ...mas);
 // Tabla sencilla: cabeceras y filas de celdas (texto o nodos).
-export const cuadro = (cabeceras, filas) => h("div", { class: "tabla" }, h("table", {}, h("thead", {}, h("tr", {}, cabeceras.map((t) => h("th", {}, t)))), h("tbody", {}, filas.map((f) => h("tr", {}, f.map((c) => c instanceof HTMLTableCellElement ? c : h("td", {}, c)))))));
+export const cuadro = (cabeceras, filas) => h("div", { class: "tabla" }, h("table", {}, h("thead", {}, h("tr", {}, cabeceras.map((t) => h("th", {}, t || oculto("Acciones"))))), h("tbody", {}, filas.map((f) => h("tr", {}, f.map((c) => c instanceof HTMLTableCellElement ? c : h("td", {}, c)))))));
 export function descargar(nombre, contenido, tipo = "text/csv;charset=utf-8") {
   const url = URL.createObjectURL(contenido instanceof Blob ? contenido : new Blob([contenido], { type: tipo })), a = h("a", { href: url, download: nombre });
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);

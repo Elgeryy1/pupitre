@@ -1,5 +1,5 @@
 // Personas, grupos, categorías, cuotas, actividad y horas de uso.
-import { ROL, ROLES, alMenos, api, avisar, boton, campo, cinta, confirmar, credenciales, csv, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, h, iniciales, intentar, junta, llano, menuDe, pedir, pintar, yo } from "../nucleo.js";
+import { ROL, ROLES, alMenos, api, avisar, boton, campo, cinta, confirmar, credenciales, csv, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, h, iniciales, intentar, junta, llano, menuDe, pedir, pintar, yo, oculto } from "../nucleo.js";
 import { icono } from "../dibujos.js";
 import * as App from "../app.js";       // circular a propósito: solo se usa al pulsar
 
@@ -153,7 +153,7 @@ function verCuentas() {
     gestor && h("details", { class: "menu", "data-k": "csv" }, h("summary", { class: "boton suave" }, icono("carga"), "CSV", icono("baja")), h("div", {}, [["Crear cuentas desde un CSV", altaCsv], ["Actualizar cuentas con un CSV", cambioCsv], ["Exportar las que se ven aquí", () => bajar("personas/csv?" + q)]].map(([t, f]) => h("button", { onclick: (ev) => { ev.currentTarget.closest("details").open = false; f(); } }, t)))),
     gestor && boton("mas", "Nueva cuenta", null, nueva)),
   elegidas.size > 0 && barraBloque(),
-  l.length ? h("div", { class: "tabla personas" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", { class: "marca-fila" }, todasCaja), ["Nombre", "Grupo", "Tipo", "Escritorios", "Último acceso", ""].map((t) => h("th", {}, t)))),
+  l.length ? h("div", { class: "tabla personas" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", { class: "marca-fila" }, todasCaja), ["Nombre", "Grupo", "Tipo", "Escritorios", "Último acceso", ""].map((t) => h("th", {}, t || oculto("Más opciones"))))),
     h("tbody", {}, l.slice(0, ver).map((p) => h("tr", { class: p.activa ? null : "apagada" },
       h("td", { class: "marca-fila" }, p.mando && !p.baja && h("input", { type: "checkbox", "aria-label": `Elegir a ${p.nombre}`, "data-k": "e" + p.id, checked: elegidas.has(p.id), onchange: (ev) => { ev.target.checked ? elegidas.add(p.id) : elegidas.delete(p.id); pintar(true); } })),
       h("td", {}, h("div", { class: "fila" }, h("span", { class: "avatar" + (p.sesiones ? " dentro" : ""), title: p.sesiones ? "Tiene la sesión abierta" : null }, iniciales(p.nombre)), h("div", {}, h("strong", {}, p.nombre), h("div", { class: "tenue" }, p.usuario)))),
