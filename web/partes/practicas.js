@@ -3,8 +3,9 @@ import { icono } from "../dibujos.js";
 import { bloque, campos, destinatarios, envio, equipo, leer } from "./despliegues.js";
 import { cuantos } from "./tarea.js";
 import { num, practicaAlumno, puntos, senal } from "./practica.js";
+import { borradores, cargarBorradores } from "./laboratorio.js";
 
-let lista = null, mias = null, detalle = null, tipos = null, espera;
+let lista = null, mias = null, detalle = null, tipos = null, espera, suyos = [];
 const ruta = () => location.hash.slice(1).split("/"), aqui = () => ruta()[0] === "practicas", idActual = () => aqui() ? ruta()[1] : null;
 const nuevoId = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => (b % 36).toString(36)).join("");
 const ojoSalida = "Lo que ha contestado su escritorio";
@@ -12,14 +13,14 @@ const ojoSalida = "Lo que ha contestado su escritorio";
 async function cargar() {
   clearTimeout(espera);
   if (!yo || !aqui()) return;
-  const id = idActual(), antes = JSON.stringify([lista, mias, detalle]);
+  const id = idActual(), antes = JSON.stringify([lista, mias, detalle, suyos]);
   try {
     if (!alMenos("docente")) mias = await api("repartos/mios");
     else if (id) { const d = await api("repartos/" + encodeURIComponent(id)); if (idActual() !== id) return; detalle = d; }
-    else [lista, mias] = [await api("practicas"), (await api("repartos/mios")).filter((x) => x.escritorio)];
+    else [lista, mias, suyos] = [await api("practicas"), (await api("repartos/mios")).filter((x) => x.escritorio), await cargarBorradores()];
   } catch (e) { if (id && idActual() === id && detalle?.id !== id) detalle = { id, error: e.message }; }
-  if (JSON.stringify([lista, mias, detalle]) !== antes) pintar(true);
-  if (mias?.some((x) => x.comprobando) || detalle?.personas?.some((x) => EN_MARCHA[x.estado])) espera = setTimeout(cargar, 1200);
+  if (JSON.stringify([lista, mias, detalle, suyos]) !== antes) pintar(true);
+  if (suyos.some((x) => x.validando) || mias?.some((x) => x.comprobando) || detalle?.personas?.some((x) => EN_MARCHA[x.estado])) espera = setTimeout(cargar, 1200);
 }
 ganchos.datos.push(cargar);
 addEventListener("hashchange", () => { detalle = null; cargar(); });
@@ -221,10 +222,12 @@ function verDocente() {
   if (idActual()) return verReparto();
   const cabeza = cinta("Prácticas", "Se comprueban solas dentro de cada escritorio"), crear = boton("mas", "Nueva práctica", null, () => editar());
   if (!lista) return [cabeza, h("p", { class: "cargando" }, "Cargando…")];
-  const { practicas: l, repartos: r } = lista;
+  const { repartos: r } = lista, porAprobar = new Set(suyos.filter((x) => !x.aprobado).map((x) => x.id));
+  // Lo que está sin aprobar se ve arriba, no entre las que ya se pueden repartir.
+  const l = lista.practicas.filter((x) => !porAprobar.has(x.id)), delAsistente = borradores(suyos, { editar, recargar: cargar });
   const suyas = mias?.length > 0 && [h("h2", { class: "titulo-pp" }, "Para ti"), h("div", { class: "rejilla practicas" }, mias.map((x) => practicaAlumno(x, comprobar)))];
-  if (!l.length && !r.length) return [cabeza, suyas, h("div", { class: "caja vacio" }, h("h2", {}, "Corrige a toda la clase de una vez"), h("p", { class: "tenue" }, "Escribe el enunciado y di qué hay que comprobar. Pupitre lo mira en cada escritorio y te propone una nota."), h("div", { class: "fila centro" }, crear, h("button", { class: "suave", onclick: () => editar(null, EJEMPLO) }, "Empezar con un ejemplo"), h("button", { class: "suave", onclick: importar }, "Importar")))];
-  return [cabeza, h("div", { class: "util" }, h("span", { class: "tenue" }, cuantos(l.length, "práctica", "prácticas")), h("span", { class: "hueco" }), h("button", { class: "suave", onclick: guia }, "Cómo se corrige"), boton("subir", "Importar", "suave", importar), crear), suyas,
+  if (!l.length && !r.length) return [cabeza, delAsistente, suyas, h("div", { class: "caja vacio" }, h("h2", {}, "Corrige a toda la clase de una vez"), h("p", { class: "tenue" }, "Escribe el enunciado y di qué hay que comprobar. Pupitre lo mira en cada escritorio y te propone una nota."), h("div", { class: "fila centro" }, crear, h("button", { class: "suave", onclick: () => editar(null, EJEMPLO) }, "Empezar con un ejemplo"), h("button", { class: "suave", onclick: importar }, "Importar")))];
+  return [cabeza, h("div", { class: "util" }, h("span", { class: "tenue" }, cuantos(l.length, "práctica", "prácticas")), h("span", { class: "hueco" }), h("button", { class: "suave", onclick: guia }, "Cómo se corrige"), boton("subir", "Importar", "suave", importar), crear), delAsistente, suyas,
     r.length > 0 && [h("h2", { class: "titulo-pp" }, "Repartidas"), enlista(["Práctica", "Corregidas", "Notas aprobadas", "Publicadas", ""], r.map((x) => [
       h("div", {}, h("a", { href: "#practicas/" + x.id }, h("strong", {}, x.titulo)), h("div", { class: "tenue" }, `${x.para || "Sin escritorios"} · ${cuando(x.creado)}`)), x.en_marcha ? h("span", { class: "chapa paso" }, "Corrigiendo") : `${x.corregidas} de ${x.personas}`,
       `${x.aprobadas} de ${x.personas}`, `${x.publicadas} de ${x.personas}`, h("td", { class: "fin" }, h("a", { class: "boton suave", href: "#practicas/" + x.id }, "Abrir"))]))],
