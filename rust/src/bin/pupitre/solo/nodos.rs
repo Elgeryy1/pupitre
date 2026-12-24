@@ -652,7 +652,10 @@ fn clave_en(linea: &str, direccion: &str) -> String {
 #[test]
 fn la_clave_confirmada_sigue_a_la_direccion() {
     let antes = "|1|sal|resumen ssh-ed25519 AAAA";
-    assert_eq!(clave_en(antes, "n@otro:2222"), "[otro]:2222 ssh-ed25519 AAAA");
+    assert_eq!(
+        clave_en(antes, "n@otro:2222"),
+        "[otro]:2222 ssh-ed25519 AAAA"
+    );
     assert_eq!(clave_en(antes, "n@10.0.0.9"), "10.0.0.9 ssh-ed25519 AAAA");
     assert_eq!(clave_en("", "n@otro"), "");
 }
