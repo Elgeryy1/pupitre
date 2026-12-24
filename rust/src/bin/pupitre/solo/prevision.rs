@@ -204,7 +204,10 @@ mod pruebas {
     fn lisa_creciente_y_sin_datos() {
         let lisa = serie(20, |_| 100 * G);
         assert_eq!(ver(&lisa, 100 * G), Prevision::NoCrece);
-        assert_eq!(ver(&serie(20, |i| 100 * G - i * G), 100 * G), Prevision::NoCrece);
+        assert_eq!(
+            ver(&serie(20, |i| 100 * G - i * G), 100 * G),
+            Prevision::NoCrece
+        );
         let sube = serie(20, |i| 100 * G + i * G);
         assert_eq!(ver(&sube, 23 * G), Prevision::Dias(18));
         assert_eq!(ver(&sube, 1000 * G), Prevision::MasDeUnAno);
@@ -294,7 +297,10 @@ mod pruebas {
             anotar(&bd, real - Days::new(i), 1000 * G, (100 - i as i64) * G)?;
         }
         let sale = |libre, antes| -> Result<bool, Error> {
-            bd.execute("DELETE FROM prevision_disco WHERE dia=?", [real.to_string()])?;
+            bd.execute(
+                "DELETE FROM prevision_disco WHERE dia=?",
+                [real.to_string()],
+            )?;
             // Hoy siempre un gigabyte más que ayer, aunque lo libre de ahora sea otro.
             anotar(&bd, real, 1000 * G, 100 * G)?;
             let mut hay = BTreeMap::new();
