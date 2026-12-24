@@ -100,7 +100,7 @@ with sync_playwright() as pw:
 
     # Desde la pantalla, a 390 px y en oscuro
     d.reload(); d.evaluate("document.documentElement.dataset.tema = 'oscuro'")
-    d.get_by_role("button", name="Más opciones").first.click(); d.get_by_role("button", name="Hora punta").click()
+    d.locator("summary[aria-label='Más opciones']").first.click(); d.get_by_role("button", name="Hora punta").click()
     q = d.get_by_role("dialog"); time.sleep(31); q.get_by_label("Prueba").select_option("punta"); q.get_by_role("button", name="Empezar").click()
     expect(q.get_by_role("button", name="Parar la prueba")).to_be_visible(); time.sleep(20); foto(d, "01-en-directo")
     r = acaba(d, e["id"]); time.sleep(2); foto(d, "02-resultado")
