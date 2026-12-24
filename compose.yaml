@@ -11,6 +11,9 @@ x-comun: &comun
 x-sin-escribir: &sin-escribir
   <<: *comun
   read_only: true
+  # Con el procesador lleno de escritorios, la web y la red van antes que ellos. Y ninguna puede llenar el servidor de procesos.
+  cpu_shares: 2048
+  pids_limit: 2048
 
 # TODO LO QUE OBLIGA HOY A QUE PORTAL, RED Y MOTOR ESTÉN EN LA MISMA MÁQUINA está en estas dos anclas.
 # docs/docker.md dice qué parte del programa lo pide y cómo se quitaría.
@@ -66,11 +69,14 @@ services:
       net.ipv6.conf.default.disable_ipv6: "1"
     stop_grace_period: 90s
     read_only: true
+    # Procesadores para todos los escritorios juntos (por ejemplo 6, para dejar libres los demás). 0: todos.
+    cpus: ${PUPITRE_CPUS:-0}
+    # En memoria y con tope: un registro desbocado no se la come.
     tmpfs:
-      - /run:exec,mode=755
-      - /tmp
-      - /var/log
-      - /var/cache
+      - /run:exec,mode=755,size=128m
+      - /tmp:size=256m
+      - /var/log:size=256m
+      - /var/cache:size=256m
     environment:
       PUPITRE_ESPERA_APAGADO: ${PUPITRE_ESPERA_APAGADO:-60}
     volumes:
@@ -103,7 +109,7 @@ services:
     depends_on:
       motor: {condition: service_healthy}
       red: {condition: service_healthy}
-    tmpfs: [/tmp]
+    tmpfs: ["/tmp:size=256m"]
     environment:
       PUPITRE_MODO: solo
       PUPITRE_LIBVIRT: qemu:///system
@@ -137,7 +143,7 @@ services:
     init: true   # sin él el programa sería el proceso 1 y no atendería la orden de parar
     depends_on:
       portal: {condition: service_healthy}
-    tmpfs: [/tmp]
+    tmpfs: ["/tmp:size=256m"]
     # Lo único que se publica.
     ports:
       - "${PUPITRE_IP:-0.0.0.0}:${PUPITRE_PUERTO:-443}:${PUPITRE_PUERTO:-443}"

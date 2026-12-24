@@ -115,6 +115,14 @@ El motor se actualiza aparte, con los escritorios parados: `docker compose build
 - **Otra diferencia:** no hay un perfil AppArmor por máquina. Las separa el usuario sin privilegios de
   QEMU, su filtro de llamadas y el contenedor.
 
+## Procesador y disco
+
+- Cada escritorio tiene sus límites de disco, red y procesador, los mismos que en la instalación normal (se cambian en el portal).
+  El de procesador necesita los grupos de control del motor.
+- `PUPITRE_CPUS` en `.env` limita cuántos procesadores usan todos los escritorios juntos.
+- `entrada`, `portal` y `red` tienen preferencia de procesador sobre el motor y un tope de procesos.
+- Los registros de Docker y lo que cada parte escribe en memoria tienen tope. Los discos no lo tienen aparte: son los de `datos/`.
+
 ## Lo que este paso no trae
 
 - Entrar por SSH, programa SPICE, Escritorio remoto y publicar puertos web de una máquina: habría que publicarlos por la entrada.

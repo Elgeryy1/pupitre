@@ -17,6 +17,12 @@ En el aviso, indica qué versión usabas, con qué tipo de cuenta, qué esperaba
 - Una entrada por SSH, un túnel o una dirección que llegue a algo que no sea ese escritorio.
 - Una contraseña o una clave privada en un registro, en una respuesta de la API o en la base de datos.
 
+## Con Docker Compose
+
+No hay un perfil AppArmor por máquina, como sí lo hay en la instalación normal de Ubuntu: un contenedor no puede ponerlo.
+Lo que separa a un escritorio de los demás y del servidor es el usuario sin privilegios de QEMU, su filtro de llamadas y el contenedor del motor.
+Quien escape de QEMU llega a los discos de los demás escritorios. Los detalles, en «Permisos» de [docs/docker.md](docs/docker.md).
+
 ## Qué evitar en el aviso
 
 Usa ejemplos ficticios. Omite datos del alumnado, direcciones internas, claves, cookies, códigos de instalación y enlaces de acceso. Evita adjuntar registros completos, discos o copias de seguridad. No intentes reproducir el fallo en una clase en uso.
