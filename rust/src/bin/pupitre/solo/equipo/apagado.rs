@@ -413,6 +413,7 @@ impl PortalSolo {
                     servidores(&mut e, ahora)?;
                     let Estado { bd, equipos, .. } = &mut *e;
                     bd.a_la_vez(|bd| subida::olvidadas(bd, equipos, ahora))?;
+                    crate::solo::viajeras::barrer(&bd.0, ahora)?; // los archivos de plantillas caducan solos
                     // Al borrarse un disco queda libre el de debajo: si la lista cambia no se espera al minuto.
                     let sobran = sobrantes(&e.bd.0)?;
                     if limpieza == 0. {

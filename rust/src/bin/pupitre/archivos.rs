@@ -99,7 +99,7 @@ pub async fn servir(r: &Peticion, web: &Path) -> Option<Respuesta> {
     Some(res)
 }
 
-fn rango(s: &str, n: u64) -> Option<(u64, u64)> {
+pub(crate) fn rango(s: &str, n: u64) -> Option<(u64, u64)> {
     let (a, b) = s.strip_prefix("bytes=")?.split_once('-')?;
     if a.is_empty() {
         let ultimos = b.parse::<u64>().ok()?.min(n);

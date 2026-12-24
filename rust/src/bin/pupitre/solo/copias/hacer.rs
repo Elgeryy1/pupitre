@@ -7,14 +7,15 @@ use rusqlite::{MAIN_DB, OptionalExtension, backup::Backup};
 use sesion::consultas::filas;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-/// Lo que no va en la copia. «videos» son las pantallas grabadas en los exámenes.
-const FUERA: [&str; 9] = [
+/// Lo que no va en la copia. «videos» son las pantallas grabadas en los exámenes; «viajeras», plantillas que van o vienen en un archivo.
+const FUERA: [&str; 10] = [
     "portal.db",
     "portal.db-wal",
     "portal.db-shm",
     "codigo-instalacion",
     "capturas",
     ".en-uso",
+    "viajeras",
     ".estado.json",
     "videos",
     motor::DISCOS_DE_PRUEBA,

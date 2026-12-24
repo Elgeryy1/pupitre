@@ -253,5 +253,13 @@
   {"metodo": "PUT", "ruta": "/api/windows/controladores", "rol": "admin", "que": "Sube el instalador de controladores (virtio-win-guest-tools.exe), si el servidor no tiene internet", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/windows/{id}", "rol": "alumno", "que": "En qué punto está la preparación de un Windows, para quien puede cambiarlo", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/windows/{id}/cd", "rol": "alumno", "que": "Conecta el CD de preparación a un Windows parado", "permiso": "todo"},
-  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"}
+  {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"},
+  {"metodo": "GET", "ruta": "/api/viajeras", "rol": "docente", "que": "Las plantillas que se están sacando a un archivo o subiendo desde uno, y en qué punto va cada una", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/viajeras", "rol": "docente", "que": "Empieza a subir el archivo de una plantilla: archivo (nombre) y tam (bytes)", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/viajeras/ajuste", "rol": "admin", "que": "Si el profesorado puede sacar plantillas a un archivo: docentes (sí o no)", "permiso": "todo", "solo_rust": true},
+  {"metodo": "DELETE", "ruta": "/api/viajeras/{id}", "rol": "docente", "que": "Quita un archivo preparado o una subida, aunque esté a medias", "permiso": "todo", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/viajeras/{id}/archivo", "rol": "docente", "que": "Descarga el archivo preparado de una plantilla. Admite pedir trozos", "permiso": "todo", "solo_rust": true},
+  {"metodo": "PUT", "ruta": "/api/viajeras/{id}/datos", "rol": "docente", "que": "Sube un trozo del archivo. En la dirección, desde: el byte en el que empieza", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/viajeras/{id}/guardar", "rol": "docente", "que": "Guarda como plantilla propia lo subido y comprobado: nombre, detalle y practicas", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/plantillas/{id}/sacar", "rol": "docente", "que": "Prepara el archivo de una plantilla: practicas, ram y cpu aconsejados", "permiso": "todo", "solo_rust": true}
 ]
