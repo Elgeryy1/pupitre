@@ -170,6 +170,8 @@ async def probar():
                     suyos = [p.fila(x) for x in treinta if p.fila(x)["nodo"] == i]
                     assert len(n.ordenes("recibir")) == 1, n.ordenes("recibir")
                     assert set(n.vivos()) == {f["uuid"] for f in suyos}
+                    definicion = (n.c / f"xml-{suyos[0]['uuid']}").read_text()
+                    assert f'file="/var/lib/libvirt/images/vdi/{volumen}"' in definicion, definicion
                     copia = (n.c / "discos" / volumen).read_bytes()
                     assert hashlib.sha256(copia).digest() == hashlib.sha256(PLANTILLA).digest()
                     assert not list((n.c / "discos").glob("*.parte"))

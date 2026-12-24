@@ -433,7 +433,12 @@ fn encender(
             .get(&f.volumen)
             .cloned()
             .flatten();
-        let base = Some(debajo.unwrap_or(base));
+        // La ruta entera, como en el principal: libvirt no la deduce del nombre.
+        let base = Some(format!(
+            "{}/{}",
+            crate::nodo::CARPETA,
+            debajo.unwrap_or(base)
+        ));
         let real = crate::xml::ficha::Real {
             carpeta: crate::nodo::CARPETA.into(),
             disco: format!("{}/{}", crate::nodo::CARPETA, f.volumen),
