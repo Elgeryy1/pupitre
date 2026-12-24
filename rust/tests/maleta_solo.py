@@ -370,7 +370,7 @@ async def principal():
 
             # Borrados: una persona, un escritorio y la maleta. Sin motor, los escritorios de beto se sueltan a mano
             with closing(sqlite3.connect(datos / "portal.db")) as db, db:
-                db.execute("UPDATE escritorios SET dueno=NULL WHERE dueno=?", (beto["persona"],))
+                db.execute("UPDATE escritorios SET dueno=(SELECT id FROM personas WHERE usuario='admin'), despliegue=NULL, pieza=NULL WHERE dueno=?", (beto["persona"],))
             async with rust(datos) as base:
                 p = lambda quien, metodo, ruta, d=None, estado=None: pide(base, quien, metodo, ruta, d, estado)
                 await p("admin", "DELETE", f"personas/{beto['persona']}", estado=200)
