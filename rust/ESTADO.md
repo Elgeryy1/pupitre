@@ -2,6 +2,10 @@
 
 La referencia de Python es `b6b4f4dd7459c0e2eec2b7395d69d5651eaeee8d`. El arranque de pruebas combina Rust y Python. La instalación habitual sigue en Python. Falta probar el portal con libvirt real. Hay ensayos aislados de baja y caída con QEMU y KVM.
 
+## Límites de velocidad en máquinas en marcha
+
+Cambiar los generales, los de una categoría o los de un escritorio los aplica ya a los que están en marcha ([código](src/bin/pupitre/solo/limites_vivos.rs), con su prueba sobre el libvirt de mentira). Se leen de la base al cumplir la orden. Si libvirt falla, quedan para el siguiente encendido, como en Python. Falta prueba real con KVM: el controlador de pruebas de libvirt no admite estos cambios.
+
 ## Entregas, cuidado y órdenes de consola
 
 Escrito por Antigravity en `g/antigravity-neon` (hasta `783fa27`) y revisado después contra Python. Se reconocen **273 de 346 rutas**. Última batería, en el otro PC: 259 pasan y 6 omitidas (4 de KVM, sin ejecutar). Todo con el motor simulado, y `systemd`, `virsh` y el portal de mentira en las órdenes de consola.
@@ -82,7 +86,7 @@ La comparación comprueba que la petición se atendió en Rust y que no se filtr
 
 **Claves de API.** Una clave se comprueba en el mismo sitio que una sesión (`sesion::cuenta`), antes que la cookie y sin mezclarse con ella. [Todas las rutas con cada permiso](tests/api_claves.py), el estado de la cuenta, lo que cambia cada una, el permiso temporal que se da al asistente desde el portal y los WebSocket, que se cortan si la clave deja de valer. En lectura, comprueba los permisos y conserva el latido de la clave válida aunque se deniegue la consulta. [Paridad HTTP](tests/api_lectura.py) de caducidad, cuenta desactivada, mantenimiento, condiciones, referencia y OpenAPI.  La instalación real con libvirt sigue pendiente.
 
-**Mudanzas.** Integradas las seis rutas del relevo de Claude (`c665a3e`). [Paridad](tests/mudanzas.py) de códigos, alcance, caducidad, traslado, límites, anulación y reversión. Pasan también formato, Clippy, la prueba de bajas y el inventario. Quedan la consulta al directorio LDAP y la comprobación por correo.
+**Mudanzas.** Integradas las seis rutas del relevo de Claude (`c665a3e`). [Paridad](tests/mudanzas.py) de códigos, alcance, caducidad, traslado, límites, anulación y reversión. Pasan también formato, Clippy, la prueba de bajas y el inventario. La cuenta de antes puede ser [de un directorio LDAP](tests/mudanzas_ldap.py): si no contesta, da 502 o 503 y no cuenta como fallo. Si falla el primero, Rust prueba el siguiente y Python no. Queda la comprobación por correo.
 
 **Dirección pública.** Administración puede cambiar el origen publicado, con registro y reversión. [Paridad](tests/direccion_acceso.py) de permisos, validación y persistencia. Rust rechaza autoridades ambiguas que Python acepta, incluidas credenciales vacías, barra inversa, puerto vacío y separadores de consulta o fragmento vacíos. Este ajuste ya formaba parte del patrón `acceso/ajustes/{que}`.
 
@@ -237,7 +241,7 @@ Guardar la última imagen al parar desde el asistente o un despliegue **no** es 
 
 **Orden recomendado:** `motor-medios`, `motor-copias`, `motor-pantalla`, `motor-plantillas`, `neon`, `arranque`. Las cuatro primeras cambian `central.rs`, `faenas.rs` y `motor/`: de una en una.
 
-**Sin empezar:** límites y tarjetas de prácticas con libvirt (`g/rust-limites-vivos` lo tiene anunciado), quién está mirando cada pantalla para horarios y asistencia, poner al día bases de versiones anteriores, e instalar como servicio (`VDI_PROXY`, `.estado.json`, unidad de systemd y negarse a usar el motor simulado con datos de un centro). El cierre ordenado y el tope de conexiones están escritos, sin compilar, en `g/relevo-auditoria-carga`.
+**Sin empezar:** tarjetas de prácticas con libvirt, quién está mirando cada pantalla para horarios y asistencia, poner al día bases de versiones anteriores, e instalar como servicio (`VDI_PROXY`, `.estado.json`, unidad de systemd y negarse a usar el motor simulado con datos de un centro). El cierre ordenado y el tope de conexiones están escritos, sin compilar, en `g/relevo-auditoria-carga`.
 
 **Auditorías, para el final.** Los hallazgos y sus arreglos están en `g/relevo-auditoria-…`: `datos`, `carga`, `cortes`, `motor`, `azar`, `navegador`, `clase`, `https`, `visores` y `entradas`. Salen de leer el código: hay que reproducirlos antes de darlos por buenos. Primero `entradas` (una máquina que no lee puede parar la vigilancia de permisos) y `clase` (no se avisa de que un asistente de IA está mirando).
 
@@ -264,17 +268,18 @@ Esta tabla solo tiene lo hecho por Claude de Gerard.
 | [Archivos y ZIP de las tareas](tests/tareas_archivos.py) | 2 | Permisos con todos los papeles, nombres hostiles, ZIP abiertos con sus topes, disco casi lleno, subidas cortadas y simultáneas, caída a medias y limpieza al arrancar. Tablas, archivos y contenido de cada ZIP comparados. Una petición denegada no toca el disco. Tope de descargas en pausa | Prueba real con navegador. Repartir y recoger los archivos en las máquinas |
 | [Redes de prácticas y ficha del escritorio](tests/redes_solo.py) | 9 | Cuatro roles, despliegues ocultos, exámenes, topes de redes, direcciones y conexiones, MAC repetidas y 900 peticiones aleatorias con las tablas comparadas. Se metieron ocho errores a propósito y la prueba los detecta | Prueba real |
 | [Despliegues](tests/despliegues.py) | 3 | Crear, las doce acciones y eliminar con los cuatro roles, codocencia y otra categoría. Cupos, mantenimiento, examen, plantilla oculta y docente que ya no lleva el grupo. Tablas comparadas, reversión y borrado a medias que se termina al arrancar. Lo que vuelve de la papelera recupera su sitio o queda suelto igual que en Python | Prueba real |
-| [Mudanzas entre cuentas](tests/mudanzas.py) | 6 | Cuatro roles, código caducado o anulado, freno con peticiones simultáneas, 150 combinaciones de límites, tablas comparadas y reversión. Cinco errores metidos a propósito, todos detectados | Lo retoma acceso: preguntar al directorio LDAP y confirmar el correo siguen en 501. Espacio libre al recibir plantillas |
+| [Mudanzas entre cuentas](tests/mudanzas.py) | 6 | Cuatro roles, código caducado o anulado, freno con peticiones simultáneas, 150 combinaciones de límites, tablas comparadas y reversión. Cinco errores metidos a propósito, todos detectados | Lo retoma acceso: confirmar el correo sigue en 501. Espacio libre al recibir plantillas |
 | [Manual y bienvenida](tests/manual.py) | 4 | Páginas por rol e idioma, ayuda sin cuenta, bienvenida y lista de lo que falta por preparar | La sigue Antigravity. Prueba con navegador y lector de pantalla |
 | [Versiones de plantillas y espacio](tests/plantillas_solo.py) | 7 | Publicar, duplicar, convertir y abrir con los cuatro roles, despliegues propios y ajenos, límites y Windows sin preparar. Publicación interrumpida. Espacio por escritorio, plantilla y entrega. Un disco nombrado en cualquier tabla, en marcha o con otro encima no se borra nunca | Con libvirt: medir los discos y el sitio libre antes de copiar, vaciar los sobrantes y borrar los discos sin dueño solo después de confirmar la base, porque eso no se puede revertir |
 | [Estado del servidor](tests/servidor_solo.py) | 1 | Cuatro roles y sin sesión, campos fijos exactos y los vivos con tolerancia, historial con huecos, muestras viejas y futuras. Limpieza de redes sin dueño con sus tarjetas, enchufes y reparto. Umbrales de los avisos | Con libvirt: uso real por máquina, versiones y máquinas ajenas, que ahora van vacíos. Ver la pantalla en un navegador |
 | [Aula en directo](tests/directo_solo.py) | 7 | Controlar, parar la clase, enseñar una pantalla, canal de avisos y emisión de solo lectura. Cuatro roles, codocencia, otra categoría, examen, origen, 40 canales a la vez, una sola conexión con la máquina para todos, sesión cerrada o caducada y latido. Si falla el registro no cambia nada, tampoco en memoria. Doce errores metidos a propósito, todos detectados | `GET /api/estado` tiene que dar los bloqueos y las muestras y apuntar que el docente sigue ahí: sin eso, si no tiene ningún canal abierto, su bloqueo se suelta a los 100 segundos. Consolas VNC, para cortar el teclado de verdad. Pantalla con libvirt y prueba real |
-| [Conmutador y límites al encender](tests/enchufes_solo.py) | 0 | El portal arranca `conmutador`, lo vigila y le envía la configuración confirmada. Tablas y configuración iguales que en Python, tráfico UDP real entre tarjetas, aislamiento, MAC falsa y límites cambiados en marcha. Vuelve si muere o se atasca, y no queda ningún proceso ni con SIGKILL. Siete errores metidos a propósito, todos detectados | Con libvirt: poner en la tarjeta el puerto de `enchufes`, que ahora va a 0, reintentar si otro programa lo ocupa y aplicar en marcha los límites de internet y disco. Marcar como parado un escritorio que se apaga solo. Prueba real |
+| [Conmutador y límites al encender](tests/enchufes_solo.py) | 0 | El portal arranca `conmutador`, lo vigila y le envía la configuración confirmada. Tablas y configuración iguales que en Python, tráfico UDP real entre tarjetas, aislamiento, MAC falsa y límites cambiados en marcha. Vuelve si muere o se atasca, y no queda ningún proceso ni con SIGKILL. Siete errores metidos a propósito, todos detectados | Con libvirt: poner en la tarjeta el puerto de `enchufes`, que ahora va a 0, reintentar si otro programa lo ocupa (los límites de internet y disco en marcha ya se aplican). Marcar como parado un escritorio que se apaga solo. Prueba real |
 | [Copias de seguridad](tests/copias_solo.py) | 10 | Cuatro roles y sin sesión, nombres hostiles y ajustes. Cada programa comprueba y recupera la copia del otro. Proceso matado a mitad de copiar y de recuperar, un bit cambiado, manifiestos manipulados, disco lleno, carpeta sin señal, retención junto a carpetas ajenas y seis peticiones a la vez | Con libvirt: copiar escritorios en marcha, leer y subir discos reales y medir el almacén. Ahora un escritorio encendido queda en «saltados», con su motivo. Aviso en `GET /api/estado`. La restauración completa por consola sigue en Python. Sin probar: quedarse sin espacio a mitad de un archivo y un NAS o un disco externo reales |
 | [Portadas de plantillas](tests/portadas_solo.py) | 3 | Permisos, examen, mantenimiento y origen. 437 imágenes de los cuatro formatos, con dañadas, enormes y bombas de píxeles, comparadas con una tolerancia. Cortes, subidas a la vez, cierre de golpe y fallo de la base: siempre queda la foto anterior. Cinco errores metidos a propósito, todos detectados | Prueba con navegador |
 | [Repartir y recoger tareas](tests/reparto_solo.py) | 0 | Órdenes al agente, su orden, contenidos, tablas y avisos iguales que en Python. Guiones de sh ejecutados de verdad y los de PowerShell imitados. Nombres hostiles, respuestas atrasadas, topes, cuatro copias a la vez y, solo en Rust, apagar, restaurar, cambiar de dueño, eliminar y caída del portal a mitad | Canal de libvirt (`Canal` en `solo/invitado.rs`) y prueba real con Linux y Windows. Sin la carpeta `agentes`, lo pedido queda en espera |
 | [Cuentas desactivadas](tests/horarios_solo.py) | 0 | Lo que tengan en marcha se para solo, igual que en Python. Lo demás sigue | Prueba con máquinas reales |
 | [Clase, recursos y almacenaje en `GET /api/estado`](tests/estado_partes.py) | 0 | Respuesta entera de diez personas con los cuatro roles, codocencia, otra categoría, examen, «ver como», sin sesión y HEAD, más tres tandas aleatorias de 90 órdenes. También con clave de API. Trece errores de alcance metidos a propósito, todos detectados | `en_uso` y medir el almacén real antes de coger el estado, cuando haya consolas y libvirt |
+| [Empezar sin Python](src/bin/pupitre/solo/puesta.rs) | 0 | [Desde una carpeta que no existe](tests/puesta_solo.py): esquema, filas, ajustes, primera cuenta, plantilla de fábrica y XML de un escritorio iguales que en Python, que abre luego esa base sin cambiarla. Repetir el arranque no cambia nada. Portal matado 24 veces al empezar. Datos de otro portal, de otra versión o sin ayuda: se niega y no toca nada | Un servidor con KVM: solo se ha probado sobre `test:///default` y el simulado. Escuchar fuera de `127.0.0.1`, `VDI_PROXY` y `vdi.rescate`. Copiar la plantilla al almacén se hace a mano |
 | [Discos con libvirt](src/bin/pupitre/motor/almacen.rs) | 0 | Inventario, medida, crear, copiar, ampliar, leer, recibir y borrar con la API de volúmenes. [Comparados con Python](tests/almacen_libvirt.py) sobre `test:///default` y, el contenido, con discos qcow2 de verdad en una carpeta. Copias largas y simultáneas, fallos a medias y permisos. No borra una base en uso ni nada si no puede leer algún disco | Conectarlo al portal y probarlo con un almacén y un libvirt reales |
 | [Entrada con OpenID Connect](tests/entrar_oidc.py), Google, SAML y LDAP | 6 | Ida, vuelta, alta automática o con registro, vincular, reparto, docencia y cierre en el proveedor, contra los mismos proveedores simulados que Python. Cookies, direcciones, cuerpos y tablas iguales. Ataques a la firma SAML, fichas repetidas o de otro navegador y cambios a mitad. 49 fallos de seguridad metidos a propósito, detectados salvo quitar una defensa que está repetida | Proveedores reales, navegador y HTTPS de principio a fin. Google, porque su emisor es fijo |
 | [Máquinas y agente con libvirt](src/bin/pupitre/motor/maquinas.rs) | 0 | Preparar almacén, red y filtros, iniciar, apagar, reiniciar, forzar, seguir, avisos de cómo acabó cada una, agente, copia de un disco en uso y pantalla. [Mismas órdenes que Python](tests/maquinas_libvirt.py) sobre `test:///default` y sobre un libvirt simulado que apunta las llamadas y falla. Se busca por UUID y se comprueba el prefijo antes de tocar nada. 19 errores metidos a propósito, todos detectados | Miniatura, firmware y NVRAM, enchufes de las redes de prácticas y `fstrim` en Windows. Conectarlo al portal. Prueba con KVM real |
@@ -306,11 +311,13 @@ En `solo`, la limpieza de reservas y recados caducados va con la revisión de ba
 - Despliegues: si a una persona no se le puede dar su escritorio, tampoco se le deja la red personal recién creada. Un error de disco anula la petición entera y en Python queda el escritorio en `error`. El mantenimiento se mira antes que los demás límites. Los datos de tipo raro dan 400.
 - La cuota de disco de Python cuenta `disco_gb` si llega `so`, aunque la plantilla traiga su disco y ese dato no se use. Rust solo lo cuenta en los escritorios sin plantilla.
 - Mudanzas: 3 peticiones a la vez por sesión y 40 por dirección, con 429 por encima. Si la contraseña cambia mientras se pide el código, 409.
+- Si falta `portal.db` pero quedan datos de un portal anterior, Rust no arranca. Python crea una base vacía.
+- Al subir `ESQUEMA` hay que rehacer [`puesta.sql`](src/bin/pupitre/solo/puesta.sql) con la orden de su primera línea. `tests/puesta_solo.py` avisa.
 - El portal no arranca si falta la carpeta `ayuda`, que se busca junto a la de la web. Hay que incluirla al empaquetar. «Lo que falta por preparar» espera 2 segundos a la carpeta de copias, y 15 en Python.
 - Las redes sin dueño se limpian cada 30 segundos, y cada 10 minutos en Python. Si no existe la carpeta de los escritorios, se mide el disco donde se crearía.
 - Publicar una plantilla con el motor simulado: si falla, Rust responde 500 y lo revierte todo. Python, y Rust con libvirt, responden 202 y dejan el escritorio en `error`. La versión anterior espera en la cola de sobrantes, que Python vacía enseguida.
 - «Abrir» y «convertir» cuentan en la cuota el `disco_gb` pedido aunque el disco salga de la plantilla, como en Python. El alta normal en Rust no lo cuenta.
-- Archivos de las tareas: Rust no abre un ZIP comprimido con bzip2, LZMA o Zstandard. Admite 32 descargas de entregas a la vez y responde 429 por encima.
+- Archivos de las tareas: admite 32 descargas de entregas a la vez y responde 429 por encima.
 - Aula en directo: el canal de avisos no comprime y se corta si un envío queda parado 30 segundos. Los cambios de tareas y despliegues llegan en 2 segundos como mucho. «Fija la pantalla de…» se apunta antes de aceptar la conexión.
 - Redes de prácticas: Rust suelta los puertos al llevar un escritorio a la papelera y Python los guarda hasta que se recupera o se borra. Sin puertos libres, Rust responde 409 y Python responde 200 y deja el escritorio en `error`. Si el puerto guardado está ocupado, Rust espera hasta 2 segundos antes de coger otro.
 - Copias: la retención de Rust solo borra copias de este portal con el manifiesto en regla y todos sus archivos, y ordena por fecha. Python borra también las dañadas o las de otro portal que comparta carpeta. Si falla al quitar las antiguas, Rust avisa y da por buena la nueva, y Python la marca como fallida. Al recuperar, Rust se niega si la plantilla actual no mide lo mismo que la de la copia.
@@ -526,3 +533,63 @@ Las pruebas de `test_recursos.Conmuta` y el límite de tramas mínimas de `test_
 | 16 | Rust | 2792 | 41,49 | 66,14 | 180,46 | 425,41 |
 
 Falta medir el portal completo con 1, 8 y 16 escritorios reales. Estas cifras solo describen el ensayo local.
+
+## Relevo: carril de CLI y utilidades (Claude Sonnet, 23 de diciembre)
+
+**Terminado**, en `g/rust-mcp` (`380dbe9`): `pupitre-mcp` en `rust/asistente/`. 85 comparaciones iguales con `pupitre_mcp.py` y 0 distintas. Falta compilarlo y probarlo en Windows. Su base, `d796aa1`, no compila el portal: el paquete es aparte y se puede llevar su único commit sobre cualquier punta.
+
+**Instalar como servicio** (NAS A, `g/nas-servicio`): `VDI_PROXY`, negativa a simular sobre una instalación y [la unidad de systemd](instalar/LEEME.md). Falta una orden que instale y la prueba con systemd y un proxy de verdad.
+## Relevo: motor de Windows e historial (`g/rust-ciclos`)
+
+**Hecho.** [`motor/windows.rs`](src/bin/pupitre/motor/windows.rs): `tecla`, `marca` y `generalizar`, y `Kvm::sin_identidad(uuid, true)` ya llama ahí. [`solo/historial_fondo.rs`](src/bin/pupitre/solo/historial_fondo.rs): `limpiar` (ya la usa `POST /api/conservacion`), `repasar`, `latido` y `retomar`. Se copia de `g/rust-claude` el arreglo de compilación de `40e0826`, porque `d796aa1` no compilaba.
+
+**Pasado en el otro PC:** `--bin pupitre` 106 (6 omitidas), `--test solo` 116, `--test maquinas` y la comparación `maquinas_libvirt.py mentira`. `clippy` solo avisa de `rescate.rs:177`, que no es de esta rama. Sin probar con un Windows real.
+
+**Ciclo de Windows** (NAS A, `g/nas-windows-ciclo`): [`solo/windows_ciclo.rs`](src/bin/pupitre/solo/windows_ciclo.rs) pulsa la tecla del CD y hace el paso a `virtio` y la vuelta, solo con el motor de libvirt. [Prueba](tests/windows_ciclo.py) con agente fingido; la tecla no está probada (el libvirt de pruebas no tiene discos) y falta un Windows real. `Real::sin_identidad` sigue respondiendo que aún no se puede: es de la pieza de plantillas.
+
+**Historial** (NAS A, `g/nas-historial`): al arrancar cierra las horas de uso de lo que se apagó, y después latido cada minuto y limpieza cada hora ([prueba](tests/historial_fondo.py)). No hay latido al parar el portal: se pierde como mucho un minuto.
+## Relevo: órdenes de instalación (`g/rust-instalar-cli`)
+
+Escrito por Claude Opus y cerrado el 23 de diciembre de 2026 por orden de Gerard. Lo sigue Sonnet. [Código](src/bin/pupitre/motor/instalar.rs), [pruebas con libvirt simulado](src/bin/pupitre/motor/pruebas/instalar.rs) y [de la orden](tests/instalar_cli.py).
+
+| Orden | Sustituye a |
+|---|---|
+| `pupitre instalar preparar` | `Motor().preparar()` |
+| `pupitre instalar plantilla <archivo.qcow2>` | `Motor().importar_plantilla()`. Sube el disco, lo relee entero y lo compara |
+| `pupitre instalar firmware` | `Taller(Motor()).renovar_firmware()` |
+| `pupitre instalar olvidar-tpm <prefijo> <portal.db>` | `python -m vdi.hardware <prefijo> <base>` |
+
+La conexión se da en `PUPITRE_LIBVIRT` y nunca se deduce. Una plantilla que ya está no se toca. Si es más corta que el archivo, la orden falla y lo dice, sin borrarla.
+
+- **La rama no compila sola.** Su base, `d796aa1`, da cuatro errores en `solo/crear/entregas/{comprobar,vigilar}.rs` y `solo/cuidado_fondo.rs`. El arreglo está en `g/relevo-ensayo-union`. Aquí no se ha incluido, porque esos archivos son de otro carril.
+- **Probado** en el otro PC con ese arreglo puesto solo para la prueba: las dos pruebas de `motor::pruebas::instalar`, las de `motor::almacen` (una omitida, la que llama la comparación con Python), `ordenes_de_instalacion` y `cargo fmt --check`. Clippy pasa sin contar un aviso `chunks_exact_to_as_chunks` de `rescate.rs:177`, que ya estaba.
+- **Sin probar:** la batería completa y libvirt real. `preparar` no tiene prueba de la orden que salga bien, solo las de `Maquinas::preparar`. El firmware solo se ha visto fallar y caer al de Ubuntu.
+- **Falta:** unir la rama cuando su base compile, pasar el repaso completo y la prueba real. `instalar.sh` y `desinstalar.sh` siguen llamando a Python y no se han tocado.
+- **Error en otro carril, sin arreglar:** `copias_cli.rs:27-28` usa el almacén `pupitre` y `/var/lib/libvirt/images/pupitre`. El portal y Python usan `vdi` y `/var/lib/libvirt/images/vdi`, así que `pupitre copias restaurar` dejaría los discos donde el portal no los busca.
+## Recogida de entregas con libvirt (`g/nas-entregas-real`, 24 de diciembre de 2026)
+
+Con el motor real, parar y copiar pasan por `obrar`, sin el portal cogido, y la huella se calcula después. «Comprobar» una entrega lee el contenido del almacén (antes daba siempre un error con libvirt; sin prueba, porque el controlador de pruebas no deja leer discos). Un fallo deja el escritorio como estaba y lo copiado a medias en «sobrantes». Un servidor vuelto a iniciar se apunta con su estado de verdad.
+
+Probado con `test:///default`: entregar una máquina en marcha hasta el fallo de la copia, y denegar la de otro (`tests/motor_solo.py entrega`). Ese controlador no sabe copiar: **falta prueba real** del camino bueno, del apagado forzado al vencer y de un corte a mitad de copia. `vencimiento_automatico` de `tests/entregas_resto.py` falla igual sin este cambio en el NAS.
+## Relevo de Sonnet 1 · `g/rust-huecos` y `g/rust-migrar`
+
+Las dos salen de `40e0826`, están subidas y sin unir. No queda nada a medias en este carril.
+
+- **`g/rust-huecos`:** los ZIP de tareas se abren también con bzip2, LZMA y Zstandard. Pasan `archivos_de_las_tareas` y Clippy.
+- **`g/rust-migrar`:** el modo solo pone al día al arrancar las bases de versiones anteriores, en una sola transacción, y no toca las más nuevas. [`esquema.json`](src/bin/pupitre/escritura/esquema.json) sale de Python: si cambian las tablas, `python3 tests/migrar.py x --generar`. Pasan `bases_anteriores`, las unitarias de `escritura` y Clippy.
+
+**Falta:** unirlas, el repaso entero y probarlo con una base real de un centro (copiada). La prueba parte de `pruebas/esquema_primero.sql`, con las tablas vacías.
+
+## Relevo de la unión `g/nas-a-union` (NAS A, 24 de diciembre de 2026)
+
+**Nada de esto está en verde:** sin CI, sin KVM y sin la batería entera sobre la unión.
+
+**Contiene**, sobre `g/rust-claude` (`40e0826`): `g/nas-servicio`, `g/nas-mudanzas-ldap`, `g/nas-windows-ciclo`, `g/nas-historial`, `g/nas-limites`, `g/nas-arranque`, `g/nas-instalar-cli`, `g/nas-entregas-real` y `g/nas-union-migrar` (`g/rust-migrar` + `g/rust-huecos`). No contiene `g/nas-motor*`, `g/nas-neon` ni `t/*`. El árbol quedó limpio y subido; `main` y `siguiente`, sin tocar.
+
+**Inventario.** `tests/autonomo.py` sobre el binario de la unión (código de `ac6d92e`): 8 pruebas, OK; reconoce 275 de 346 rutas. Las 71 que faltan son de examen (14), Moodle (27) y prácticas (30), de Thiago, que no están unidas aquí. Las tareas de fondo de Python fuera de esas tres partes se han repasado leyendo el código y tienen equivalente en Rust. Contar rutas no prueba que respondan igual.
+
+**Pasado en el NAS:** compilar, fmt y Clippy (salvo el aviso previo de `rescate.rs`); unitarias de librería 15/15 y del conmutador 6/6; `solo.py`, `puesta_solo esquema`, `servicio_solo.py`, `https_externo.py`, `historial_fondo.py`, `entregas.py`, `motor_solo entrega` y `migrar.py`.
+
+**Fallado:** unitarias del portal, 108 pasan, 2 fallan y 6 omitidas. `comparar_definiciones_con_python` no encuentra el firmware OVMF en el NAS; `un_medio_colgado_no_para_a_los_demas` falló una vez y pasa sola.
+
+**Falta:** la batería entera sobre la unión (las de sus partes tuvieron fallos; muchos también salen en la base), CI, KVM (incluidas la copia real de entregas, los límites en marcha y la tecla de Windows), systemd y proxy de verdad, y la puesta al día con una copia de una base real. El arreglo de Clippy en la prueba de `limites_vivos.rs` solo está en la unión, no en `g/nas-limites`.

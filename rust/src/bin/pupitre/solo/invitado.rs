@@ -221,6 +221,23 @@ pub(super) fn ejecutar(
     x.ejecutar(&guion, args, segundos).map(|_| ())
 }
 
+/// Un guion de PowerShell sin datos, con su plazo.
+pub(crate) fn powershell(
+    canal: Box<dyn Canal>,
+    windows: &'static str,
+    segundos: f64,
+) -> Res<(i64, Vec<u8>)> {
+    let sigue = AtomicBool::new(false);
+    let mut x = Invitado::nuevo(canal, true, &sigue);
+    x.fin += plazo(segundos);
+    let guion = Guion { linux: "", windows };
+    x.ejecutar(&guion, &[], segundos)
+}
+
+pub(crate) fn de_base64(t: &str) -> Option<Vec<u8>> {
+    Base64::decode_vec(t).ok()
+}
+
 /// Un archivo de la tarea: su ruta en el escritorio, ya limpia, y dónde está en el servidor.
 pub(super) struct Archivo {
     pub ruta: String,

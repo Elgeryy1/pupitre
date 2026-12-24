@@ -7,7 +7,7 @@ use super::{
     pasos::Pasos,
 };
 use crate::xml::redes::Configuracion;
-use pupitre::foto_vnc::fotografiar;
+use pupitre::{foto_vnc::fotografiar, limites::Valores};
 use std::{
     collections::{BTreeMap, BTreeSet},
     os::fd::OwnedFd,
@@ -59,9 +59,14 @@ pub trait Maquina: Send {
     fn poner_hora(&self, hora: Duration) -> Res<()>;
     /// Cambia un aparato de la máquina en marcha.
     fn cambiar(&self, xml: &str) -> Res<()>;
+    /// Topes en marcha de una tarjeta, por su MAC, y de un disco, por su destino.
+    fn limitar_red(&self, mac: &str, x: &Valores) -> Res<()>;
+    fn limitar_disco(&self, disco: &str, x: &Valores) -> Res<()>;
     fn apagar(&self, modo: u32) -> Res<()>;
     fn reiniciar(&self) -> Res<()>;
     fn reset(&self) -> Res<()>;
+    /// Pulsa una tecla, con su código de Linux.
+    fn tecla(&self, codigo: u32, ms: u32) -> Res<()>;
     fn destruir(&self) -> Res<()>;
     /// Solo si QEMU acaba a tiempo por las buenas.
     fn destruir_con_cuidado(&self) -> Res<()>;
@@ -215,6 +220,12 @@ impl Maquina for Domain {
     fn cambiar(&self, xml: &str) -> Res<()> {
         Ok(self.update_device_flags(xml, sys::VIR_DOMAIN_AFFECT_LIVE)?)
     }
+    fn limitar_red(&self, mac: &str, x: &Valores) -> Res<()> {
+        c_libvirt::limitar_red(self, mac, x)
+    }
+    fn limitar_disco(&self, disco: &str, x: &Valores) -> Res<()> {
+        c_libvirt::limitar_disco(self, disco, x)
+    }
     fn apagar(&self, modo: u32) -> Res<()> {
         Ok(self.shutdown_flags(modo)?)
     }
@@ -223,6 +234,9 @@ impl Maquina for Domain {
     }
     fn reset(&self) -> Res<()> {
         Ok(Domain::reset(self)?)
+    }
+    fn tecla(&self, mut codigo: u32, ms: u32) -> Res<()> {
+        Ok(self.send_key(sys::VIR_KEYCODE_SET_LINUX, ms, &mut codigo, 1, 0)?)
     }
     fn destruir(&self) -> Res<()> {
         Ok(self.destroy()?)

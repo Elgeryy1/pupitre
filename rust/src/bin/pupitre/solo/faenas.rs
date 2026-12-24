@@ -86,6 +86,7 @@ fn hacer(k: &mut Kvm, obra: &Obra, espera: Duration) -> Result<(), Error> {
         Obra::Forzar(u) => k.forzar(u),
         Obra::Reiniciar { uuid, forzar } => k.reiniciar(uuid, *forzar),
         Obra::Tpm(u) => k.olvidar_tpm(u),
+        Obra::Limites(_) => Err("Los límites salen de la base: van por «limites_vivos.rs».".into()),
         Obra::Borrar(v) => k.borrar_disco(v),
         Obra::BorrarBase(v) => k.borrar_base(v),
         Obra::SinIdentidad(u) => k.sin_identidad(u, false),
@@ -178,7 +179,7 @@ pub(super) fn despachar(bd: &Connection, motor: &mut Central) {
         eprintln!("No se han podido apuntar los discos que sobran: {e}");
     }
     let l = std::mem::take(&mut r.despues);
-    for o in &l {
+    for o in l.iter().filter(|o| o.ocupa()) {
         r.ocupar(o.de());
     }
     r.cola.poner(l);
@@ -278,6 +279,7 @@ impl PortalSolo {
             | Obra::Reiniciar { .. }
             | Obra::Parar { .. }
             | Obra::SinIdentidad(_)
+            | Obra::Limites(_)
             | Obra::Tpm(_) => None,
             _ => Some((o.de(), k.disco(o.de()))),
         };
@@ -343,6 +345,9 @@ impl PortalSolo {
 
     /// Una orden que ya estaba confirmada. Si falla, se ve en el escritorio.
     fn cumplir(&self, o: &Obra) -> Result<(), Error> {
+        if let Obra::Limites(uuid) = o {
+            return self.limitar_en_vivo(uuid);
+        }
         let mut k = self.real()?.kvm;
         let hecho = self
             .aplicar(&mut k, o, Duration::from_secs(60))
@@ -816,7 +821,9 @@ impl PortalSolo {
                     eprintln!("Motor: {} no ha salido bien: {e}", o.de());
                 }
                 r.cola.hecha(&o);
-                r.soltar(o.de());
+                if o.ocupa() {
+                    r.soltar(o.de());
+                }
             }));
         }
         let (fallidas, turno) = Default::default();

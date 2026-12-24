@@ -116,6 +116,10 @@ pub trait Motor {
         self.apagar(uuid)
     }
     fn reiniciar(&mut self, uuid: &str, forzar: bool) -> Result<(), Error>;
+    /// Pone sus límites de velocidad de ahora en la máquina en marcha.
+    fn limitar(&mut self, _uuid: &str) -> Result<(), Error> {
+        Ok(())
+    }
     /// Falla si no se puede saber. Un fallo nunca significa que estén paradas.
     fn en_marcha(&self) -> Result<BTreeSet<String>, Error>;
     /// La pantalla en pequeño, en JPEG. `None` si está parada o no hay imagen. Puede tardar: se llama sin retener el portal.

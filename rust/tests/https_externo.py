@@ -131,8 +131,11 @@ async def solo(cliente, datos, primera, segunda):
     async with portal(datos) as base:
         async with cliente.get(base + "/") as r:
             assert r.status == 200 and HSTS not in r.headers
-        await entrada(cliente, base, None, base.replace("http:", "https:"), 403,
-                      {"X-Forwarded-Proto": "https"})
+        # Como en Python: quien dice que delante hay HTTPS recibe las galletas solo para HTTPS.
+        cookies = await entrada(cliente, base, None, base.replace("http:", "https:"), 200,
+                                {"X-Forwarded-Proto": "https"})
+        assert all(c["secure"] for c in cookies.values())
+        await entrada(cliente, base, None, base.replace("http:", "https:"), 403)
         cookies = await entrada(cliente, base, None, base, 200)
         assert all(not c["secure"] for c in cookies.values())
 

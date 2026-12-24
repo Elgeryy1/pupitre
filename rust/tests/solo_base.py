@@ -26,7 +26,7 @@ servicio.memoria_libre=lambda: 60000
 os.environ["VDI_PRUEBA_MEMORIA"]="60000"
 
 async def arrancar(datos,modo="solo",escucha="127.0.0.1"):
-    return await asyncio.create_subprocess_exec(sys.argv[1],env={**os.environ,"VDI_PUERTO":"0","VDI_ESCUCHA":escucha,
+    return await asyncio.create_subprocess_exec(sys.argv[1],env={"VDI_PRUEBA_HISTORIAL_MS":"0",**os.environ,"VDI_PUERTO":"0","VDI_ESCUCHA":escucha,
         "VDI_DATOS":str(datos),"PUPITRE_MODO":modo,"PUPITRE_PUERTO_PYTHON":"0"},
         stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
 

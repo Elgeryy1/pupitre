@@ -1,0 +1,22 @@
+[Unit]
+Description=Pupitre en Rust, portal de escritorios virtuales
+# El de Python y este no pueden escribir a la vez en los mismos datos
+Conflicts=vdi-portal.service
+After=vdi-portal.service
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/vdi/portal
+# Puerto, VDI_PROXY y memoria. No es portal.conf: la dirección de Python suele ser la de la red y aquí no vale
+EnvironmentFile=%h/vdi/pupitre.conf
+Environment=PUPITRE_MODO=solo PUPITRE_LIBVIRT=qemu:///system VDI_ESCUCHA=127.0.0.1 VDI_DATOS=%h/vdi/datos PUPITRE_WEB=%h/vdi/portal/web
+ExecStart=%h/vdi/pupitre/pupitre
+Restart=on-failure
+RestartSec=5
+# 78: los datos no se pueden abrir así. Reintentarlo no lo arregla
+RestartPreventExitStatus=78
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

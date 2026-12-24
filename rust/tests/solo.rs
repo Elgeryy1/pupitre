@@ -15,6 +15,11 @@ fn partes(archivo: &str, partes: &[&str]) -> std::io::Result<()> {
 }
 
 #[test]
+fn bases_anteriores() -> std::io::Result<()> {
+    probar("tests/migrar.py")
+}
+
+#[test]
 fn equipos_y_medios() -> std::io::Result<()> {
     probar("tests/equipos_solo.py")
 }
@@ -52,6 +57,26 @@ fn lista_de_entradas() -> std::io::Result<()> {
 #[test]
 fn compartir_webs_de_entradas() -> std::io::Result<()> {
     probar("tests/compartir_entradas.py")
+}
+
+#[test]
+fn como_servicio() -> std::io::Result<()> {
+    probar("tests/servicio_solo.py")
+}
+
+#[test]
+fn mudanzas_con_directorio() -> std::io::Result<()> {
+    probar("tests/mudanzas_ldap.py")
+}
+
+#[test]
+fn windows_por_su_cuenta() -> std::io::Result<()> {
+    probar("tests/windows_ciclo.py")
+}
+
+#[test]
+fn historial_al_volver() -> std::io::Result<()> {
+    probar("tests/historial_fondo.py")
 }
 
 #[test]
@@ -532,6 +557,11 @@ fn motor_plantillas() -> std::io::Result<()> {
 }
 
 #[test]
+fn motor_entrega() -> std::io::Result<()> {
+    partes("tests/motor_solo.py", &["entrega"])
+}
+
+#[test]
 fn motor_altas() -> std::io::Result<()> {
     partes("tests/motor_solo.py", &["altas"])
 }
@@ -671,4 +701,29 @@ fn motor_imagenes() -> std::io::Result<()> {
 #[test]
 fn motor_caminos() -> std::io::Result<()> {
     partes("tests/motor_pantalla.py", &["caminos"])
+}
+
+#[test]
+fn servidor_nuevo() -> std::io::Result<()> {
+    partes("tests/puesta_solo.py", &["nueva"])
+}
+
+#[test]
+fn servidor_nuevo_con_libvirt() -> std::io::Result<()> {
+    partes("tests/puesta_solo.py", &["libvirt"])
+}
+
+#[test]
+fn servidor_nuevo_negativas() -> std::io::Result<()> {
+    partes("tests/puesta_solo.py", &["negativas"])
+}
+
+#[test]
+fn servidor_nuevo_interrumpido() -> std::io::Result<()> {
+    partes("tests/puesta_solo.py", &["cortes"])
+}
+
+#[test]
+fn ordenes_de_instalacion() -> std::io::Result<()> {
+    probar("tests/instalar_cli.py")
 }

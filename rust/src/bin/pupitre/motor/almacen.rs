@@ -248,7 +248,7 @@ pub(super) struct Ficha {
     pub ruta: String,
     pub capacidad: i64,
     ocupado: i64,
-    largo: i64,
+    pub largo: i64,
     /// La ruta entera de la capa de debajo.
     pub base: Option<String>,
     sello: Option<String>,

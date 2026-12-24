@@ -93,6 +93,7 @@ use super::kvm::{Definiciones, Kvm, de_archivo, de_lista, ordenar};
 use super::maquinas::{Conexion, Maquina, Maquinas, Recurso, Reloj, Res};
 use super::taller::Taller;
 use crate::{solo::motor::Motor, xml::redes::Configuracion};
+use pupitre::limites::Valores;
 use std::{
     io::{Read, Write},
     os::fd::OwnedFd,
@@ -239,6 +240,12 @@ impl Maquina for Una {
     fn cambiar(&self, xml: &str) -> Res<()> {
         self.0.simple("cambiar", json!(xml))
     }
+    fn limitar_red(&self, mac: &str, x: &Valores) -> Res<()> {
+        self.0.simple("limitar red", json!([mac, x]))
+    }
+    fn limitar_disco(&self, disco: &str, x: &Valores) -> Res<()> {
+        self.0.simple("limitar disco", json!([disco, x]))
+    }
     fn apagar(&self, modo: u32) -> Res<()> {
         // Solo hace caso si la prueba lo dice.
         let quita = |e: &mut Value| {
@@ -255,6 +262,9 @@ impl Maquina for Una {
     }
     fn reset(&self) -> Res<()> {
         self.simple("reset")
+    }
+    fn tecla(&self, codigo: u32, ms: u32) -> Res<()> {
+        self.0.simple("tecla", json!([codigo, ms]))
     }
     fn destruir(&self) -> Res<()> {
         self.quitar("destruir")
@@ -632,6 +642,16 @@ impl Identidad {
         let discos = discos.filter(|x| x.starts_with("crear") || x.starts_with("borrar"));
         (l.map(Value::to_string).collect(), discos.collect())
     }
+}
+
+/// Para probar el portal: ese motor sobre un libvirt de mentira, y algo que mira lo apuntado. Mientras mira, libvirt no contesta.
+pub type Mirar = Box<dyn Fn(&mut dyn FnMut(&[Value]))>;
+pub fn de_mentira_mirando(carpeta: &str, estado: Value) -> Res<(Kvm, Mirar)> {
+    let (f, discos) = (Falso::default(), Mentira::nueva(carpeta));
+    f.poner(estado, json!({}));
+    let taller = Taller::nuevo(maquinas(&f, &Arc::default(), carpeta)?, discos.almacen());
+    let k = Kvm::nuevo(taller, de_lista(&Arc::default()));
+    Ok((k, Box::new(move |ver| ver(&cerrar(&f.0).diario))))
 }
 
 /// Lo arranca `tests/maquinas_libvirt.py` con las mismas órdenes que da a `vdi/motor.py`.
@@ -1072,3 +1092,4 @@ fn una_maquina_colgada_no_gasta_todos_los_hilos() -> Res<()> {
     assert!(m.grafico("b", None)?.is_ok());
     Ok(())
 }
+mod instalar;

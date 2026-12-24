@@ -350,9 +350,9 @@ async def propio(cliente):
             for quien,metodo,r,d in (("vieja","POST",SALIDA,dict(clave=CLAVE)),("nueva","POST",ENTRADA,dict(codigo=codigo)),("eva","POST",ANTERIOR,dict(no=True)),
                                      ("eva","POST",ANTERIOR,dict(usuario="libre",clave=CLAVE)),("admin","DELETE","acceso/mudanzas/2",None)):
                 assert (await pide(base,quien,metodo,r,d))[0]==500,r
-            # Un directorio activo podría conocer la cuenta: no se dice que no exista, pero cuenta como fallo
+            # Con el directorio sin respuesta no se sabe si la cuenta existe: no se dice que no, ni cuenta como fallo
             l=[(await pide(base,"eva","POST",ANTERIOR,dict(usuario="libre",clave="mal")))[0] for _ in range(6)]
-            assert l==[501]*5+[429],l
+            assert set(l)<={502,503},l
         with closing(sqlite3.connect(ruta)) as db:
             db.execute("DROP TRIGGER rechazo")
             distintas=[x for x in set(antes)^set(db.iterdump()) if '"sesiones"' not in x]

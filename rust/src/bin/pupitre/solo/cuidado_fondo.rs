@@ -526,7 +526,12 @@ impl Fondo {
             if hecho.is_ok() {
                 *motor = copia;
                 self.caidos.remove(&id);
-                self.vistos_servidores.insert(id, "listo".into());
+                // Con libvirt queda arrancando: se apunta lo que hay, no lo que se espera.
+                let estado =
+                    bd.0.query_row("SELECT estado FROM escritorios WHERE id=?", [&id], |r| {
+                        r.get(0)
+                    })?;
+                self.vistos_servidores.insert(id, estado);
                 continue;
             }
             // Lo intentado se ha deshecho entero. Solo queda el motivo.

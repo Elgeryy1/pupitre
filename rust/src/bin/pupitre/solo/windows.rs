@@ -206,7 +206,7 @@ fn sha256_bytes(datos: &[u8]) -> String {
     base16ct::lower::encode_string(&h)
 }
 
-fn cd_id(bd: &Connection) -> Result<Option<String>, Error> {
+pub(super) fn cd_id(bd: &Connection) -> Result<Option<String>, Error> {
     let x = sesion::ajuste(bd, "windows_cd")?;
     let Some(id) = x["medio"].as_str().filter(|s| !s.is_empty()) else {
         return Ok(None);
