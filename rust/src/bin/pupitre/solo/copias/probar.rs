@@ -140,6 +140,10 @@ impl PortalSolo {
         };
         let (m, escritorios, plantillas) = leer().map_err(|e| {
             eprintln!("comprobar la última copia: {e}");
+            if !d.is_dir() {
+                let ido = "No se ha podido leer la última copia de seguridad.";
+                return ("luego", ido.to_owned());
+            }
             let roto = "La última copia está dañada: no se pueden leer sus cuentas. Haz otra.";
             ("mal", roto.to_owned())
         })?;
