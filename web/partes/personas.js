@@ -226,7 +226,7 @@ async function cuota(ambito, clave, titulo) {
     return { k, nodo: h("tr", {}, h("td", {}, cual === "limite" ? b : a), h("td", {}, i), libre && h("td", {}, h("label", { class: "casilla" }, c, "Sin límite")), "uso" in r && (cual === "limite" || !conjunto) && h("td", { class: "tenue" }, r.uso[k] == null ? "" : enTexto(k, r.uso[k]))),
       lee: () => { if (c && c.checked) return null; if (i.value === "") return undefined; const n = Math.round(+i.value * (k === "ram" ? 1024 : 1)); if (!(n >= 0)) throw new Error("Revisa los números."); return n; } };
   });
-  const tabla = (filas, cabeza) => h("div", { class: "tabla cuotas" }, h("table", {}, h("thead", {}, h("tr", {}, cabeza.map((t) => h("th", {}, t)))), h("tbody", {}, filas.map((f) => f.nodo))));
+  const tabla = (filas, cabeza) => h("div", { class: "tabla cuotas" }, h("table", {}, h("thead", {}, h("tr", {}, cabeza.map((t, i) => h("th", {}, t || oculto(i ? "De dónde sale" : "Qué"))))), h("tbody", {}, filas.map((f) => f.nodo))));
   const una = parte("cuota", r.cuota, hereda), todas = conjunto && parte("limite", r.limite, false); let d;
   const lee = (l) => { const x = {}; for (const f of l) { const v = f.lee(); if (v !== undefined) x[f.k] = v; } return x; };
   const f = formulario([], "Guardar", async () => { await api("cuotas", "POST", { ambito, clave, cuota: lee(una), ...(todas ? { limite: lee(todas) } : {}) }); d.close(); avisar("Cuota guardada."); renovar(); }, cerrarCon(() => d));

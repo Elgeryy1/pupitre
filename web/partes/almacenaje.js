@@ -144,13 +144,13 @@ async function subirPortada(p, archivo) {
 const tablaUso = (p, l) => cuadro(["Escritorio", "De", "Versión"], l.map((e) => [e.nombre, e.dueno_nombre + (e.grupo ? ` · ${e.grupo}` : ""), e.version < p.version ? h("span", { class: "junto" }, `${e.version} (anterior)`) : String(e.version)]));
 const verUso = (p) => conDetalle(p, (x) => {
   const n = x.escritorios.length, d = dialogo(`Quién usa «${p.nombre}»`, h("p", { class: "tenue" }, `Versión ${p.version}. Ocupa ${peso(x.ocupado)}${x.iguales.length ? `, que comparte con ${x.iguales.map((t) => `«${t}»`).join(", ")}` : ""}.${x.dueno_nombre ? ` Es de ${x.dueno_nombre}.` : ""}`),
-    n ? h("div", { class: "corredera" }, tablaUso(p, x.escritorios)) : h("p", {}, x.otros ? "Ninguno de tus escritorios la usa." : "No la usa ningún escritorio."), x.otros > 0 && h("p", { class: "tenue" }, `Y ${varios(x.otros, "escritorio", "escritorios")} de personas que no gestionas.`), x.papelera > 0 && h("p", { class: "tenue" }, `Hay ${varios(x.papelera, "escritorio", "escritorios")} en la papelera.`),
+    n ? h("div", { class: "corredera", tabindex: "0", role: "group", "aria-label": "Lista" }, tablaUso(p, x.escritorios)) : h("p", {}, x.otros ? "Ninguno de tus escritorios la usa." : "No la usa ningún escritorio."), x.otros > 0 && h("p", { class: "tenue" }, `Y ${varios(x.otros, "escritorio", "escritorios")} de personas que no gestionas.`), x.papelera > 0 && h("p", { class: "tenue" }, `Hay ${varios(x.papelera, "escritorio", "escritorios")} en la papelera.`),
     h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar")));
 });
 const borrarPlantilla = (p) => conDetalle(p, (x) => {
   const n = x.escritorios.length, dd = x.despliegues.length, no = x.otros > 0 || x.despliegues_otros > 0, fin = x.horas ? `Va a la papelera y se puede recuperar durante ${plazo(x.horas)}.` : "Se borra para siempre.";
   const d = dialogo(`Eliminar «${p.nombre}»`, no ? h("p", {}, `La ${x.otros > 0 ? `usan ${varios(x.otros, "escritorio", "escritorios")} de personas que no gestionas` : `necesitan ${varios(x.despliegues_otros, "despliegue", "despliegues")} de otras personas`}, así que no se puede eliminar. Si no quieres que se use más, ocúltala.`)
-    : [h("p", {}, n ? `También se ${n === 1 ? "elimina 1 escritorio que depende de ella" : `eliminan ${n} escritorios que dependen de ella`}, con los archivos de cada persona:` : "No la usa ningún escritorio."), n > 0 && h("div", { class: "corredera" }, tablaUso(p, x.escritorios)),
+    : [h("p", {}, n ? `También se ${n === 1 ? "elimina 1 escritorio que depende de ella" : `eliminan ${n} escritorios que dependen de ella`}, con los archivos de cada persona:` : "No la usa ningún escritorio."), n > 0 && h("div", { class: "corredera", tabindex: "0", role: "group", "aria-label": "Lista" }, tablaUso(p, x.escritorios)),
       dd > 0 && h("p", { class: "nota mal" }, `${dd === 1 ? "La necesita el despliegue" : "La necesitan los despliegues"} ${x.despliegues.map((t) => `«${t}»`).join(", ")}: sin ella no ${dd === 1 ? "podrá" : "podrán"} dar escritorios a quien llegue después.`), h("p", {}, fin)],
   h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, no ? "Cerrar" : "Cancelar"), !no && h("button", { class: "fuerte", onclick: () => { d.close(); hacer(() => api(`plantillas/${p.id}/borrar`, "POST", { arrastrar: n, despliegues: dd }), x.horas ? "Está en la papelera." : "Plantilla eliminada."); } }, n ? `Eliminar la plantilla y ${varios(n, "escritorio", "escritorios")}` : "Eliminar")));
 });
@@ -209,7 +209,7 @@ async function huerfanos() {
   if (!l.length) return avisar("No hay discos sueltos.");
   const marcas = l.map((v) => [h("input", { type: "checkbox" }), v]), elegidos = () => marcas.filter(([i]) => i.checked).map(([, v]) => v);
   const d = dialogo("Discos sueltos", h("p", {}, "Están en el almacén del portal, pero ningún escritorio, plantilla ni punto los usa. Suelen quedar de una versión anterior o de una prueba. Bórralos solo si sabes que no hacen falta."),
-    h("div", { class: "corredera" }, marcas.map(([i, v]) => h("label", { class: "casilla suelto" }, i, h("span", {}, h("code", {}, v.volumen), h("span", { class: "tenue" }, " " + peso(v.ocupado)))))),
+    h("div", { class: "corredera", tabindex: "0", role: "group", "aria-label": "Lista" }, marcas.map(([i, v]) => h("label", { class: "casilla suelto" }, i, h("span", {}, h("code", {}, v.volumen), h("span", { class: "tenue" }, " " + peso(v.ocupado)))))),
     h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cerrar"), h("button", { class: "fuerte", onclick: () => {
       const q = elegidos(); if (!q.length) return avisar("Marca los que quieras borrar.", true);
       confirmar("Borrar discos sueltos", `Se ${q.length === 1 ? "borra para siempre 1 disco" : `borran para siempre ${q.length} discos`} (${peso(q.reduce((n, v) => n + v.ocupado, 0))}).`, "Borrar", async () => {
@@ -229,7 +229,7 @@ function ajustarCopias(r) {
   "Guardar", (d) => api("copias/ajustes", "POST", { activa: d.activa, cada: d.cada, dia: +d.dia, hora: d.hora, conservar: +d.conservar, carpeta: d.carpeta }).then(() => { sabido.get("copias").hora = 0; avisar("Ajustes guardados."); }));
 }
 function verSaltados(c) {
-  const d = dialogo("Lo que falta en esta copia", h("p", { class: "tenue" }, "Estos discos no se pudieron copiar bien y se han dejado fuera. El resto de la copia sirve."), h("div", { class: "corredera" }, cuadro(["Disco", "Por qué"], c.saltados.map((s) => [s.nombre, s.motivo]))), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar")));
+  const d = dialogo("Lo que falta en esta copia", h("p", { class: "tenue" }, "Estos discos no se pudieron copiar bien y se han dejado fuera. El resto de la copia sirve."), h("div", { class: "corredera", tabindex: "0", role: "group", "aria-label": "Lista" }, cuadro(["Disco", "Por qué"], c.saltados.map((s) => [s.nombre, s.motivo]))), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar")));
 }
 function recuperar(c) {
   const l = [...c.escritorios].sort((a, b) => `${a.dueno_nombre} ${a.nombre}`.localeCompare(`${b.dueno_nombre} ${b.nombre}`, "es"));

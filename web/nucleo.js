@@ -49,27 +49,24 @@ export function h(etiqueta, props = {}, ...hijos) {
   return e;
 }
 // Avisos. Van en la capa de arriba, sobre la pantalla completa, y dentro del diálogo abierto si lo hay: fuera de él, o de lo que esté a pantalla completa, no se podrían pulsar.
-// Se queda abierta aunque esté vacía: un lector de pantalla solo anuncia lo que se añade a una zona que ya existía.
-function alFrente(subir) {
+function alFrente() {
   if (!avisos) return;
-  const donde = [...document.querySelectorAll("dialog[open]")].at(-1) || document.body, movida = avisos.parentNode !== donde;
-  if (movida) donde.append(avisos);
+  const donde = [...document.querySelectorAll("dialog[open]")].at(-1) || document.body;
+  if (avisos.parentNode !== donde) donde.append(avisos);
   if (!avisos.showPopover) return;
-  const abierta = avisos.matches(":popover-open");
-  if (abierta && (movida || subir === true)) avisos.hidePopover();
-  if (!abierta || movida || subir === true) avisos.showPopover();
+  if (avisos.matches(":popover-open")) avisos.hidePopover();
+  if (avisos.childElementCount) avisos.showPopover();
 }
-document.addEventListener("fullscreenchange", () => alFrente(true));
-alFrente();
+document.addEventListener("fullscreenchange", alFrente);
 export const errores = [];                  // los últimos, para poder releerlos: [hora, texto]
 export function avisar(texto, mal = false) {
-  const quitar = () => e.remove(), e = h("div", { class: mal ? "mal" : null }, h("span", {}, texto), mal && h("button", { type: "button", "aria-label": "Cerrar el aviso", title: "Cerrar", onclick: quitar }, icono("cierra")));
+  const quitar = () => { e.remove(); alFrente(); }, e = h("div", { class: mal ? "mal" : null, role: mal ? "alert" : null }, h("span", {}, texto), mal && h("button", { type: "button", "aria-label": "Cerrar el aviso", title: "Cerrar", onclick: quitar }, icono("cierra")));
   if (mal) {                                // un error se queda hasta que se cierra; el mismo dos veces no ocupa dos sitios
     errores.unshift([new Date(), texto]); errores.length = Math.min(errores.length, 20);
     const l = [...avisos.querySelectorAll(".mal")]; for (const x of l) if (x.textContent === texto) x.remove();
     [...avisos.querySelectorAll(".mal")].slice(0, -2).forEach((x) => x.remove());
   } else setTimeout(quitar, 4500);
-  alFrente(); avisos.append(e);
+  alFrente(); avisos.append(e); alFrente();
 }
 export const verErrores = () => { avisos.querySelectorAll(".mal").forEach((x) => x.remove()); const d = dialogo("Últimos errores", h("div", { class: "previa" }, errores.map(([t, x]) => h("p", { class: "nota mal" }, h("strong", {}, t.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })), " ", x))), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar"))); };
 // Señal de la sesión que abrió esta página. Otra web servida desde la misma máquina puede plantar una galleta, pero no llega aquí: ver ficha_de en web.py.
