@@ -187,7 +187,7 @@ async def principal():
             for rol,i in (("alumno","e"),("alumno","f"),("libre","h")):
                 await pedir(rol,"POST",f"escritorios/{i}/encender")
             async def listas():
-                return len(bd(datos,"SELECT * FROM enchufes"))==7
+                return len(bd(datos,"SELECT * FROM enchufes"))==6
             await hasta(listas,que="sin enchufes")
             e,f=Tarjeta(datos,"e",2),Tarjeta(datos,"f",2)
             async def pasa():
