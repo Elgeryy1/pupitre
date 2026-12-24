@@ -690,3 +690,12 @@ Sobre `g/union-t-rust` (`1d67f6d`), en WSL.
 - Plugin de Moodle: `delivery.php` enseña el estado «borrada» como fallido.
 - Prácticas en Windows: la orden de corrección va en `-EncodedCommand` y puede quedar en el registro (igual en Python).
 - Prácticas: «revisada» no comprueba la versión `cambiado` (igual en Python).
+
+## SPICE cifrado (`t/rust-spice-tls`)
+
+Si el portal tiene el certificado (`VDI_TLS=propio` o `VDI_CERT`), el `.vv` lleva `tls-port`, `host-subject` y `ca` en vez de `port`, y dentro del túnel `CONNECT` del puerto de siempre se habla TLS. Lo que no llegue cifrado se corta. No existe en Python: es una diferencia a propósito. Sin certificado (o detrás de un HTTPS externo) todo queda como antes.
+
+- `remote-viewer` no mira las raíces del sistema: `ca` tiene que acabar en la raíz. Si la cadena de `VDI_CERT` no la trae, se busca en `SSL_CERT_FILE` o `/etc/ssl/certs/ca-certificates.crt`; si no aparece, SPICE va sin cifrar y se avisa en el registro.
+- La línea `CONNECT`, con la ficha, sigue en claro. La ficha se la queda el primero que la usa y después solo vale desde su dirección.
+
+Probado con KVM en WSL (`pruebas/real_spice_tls.py`, `remote-viewer` 11.0, `ebtables` fingido): con autoridad propia y con raíz e intermedia propias entran los canales y la imagen, por el cable no pasa SPICE en claro, y se rechazan otro nombre de certificado y un cliente sin cifrar. Sin la raíz en el servidor, vuelve a SPICE sin cifrar con su aviso. Falta: virt-viewer en Windows, un certificado público de verdad, USB físico y sonido oído por una persona.

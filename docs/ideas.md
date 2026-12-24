@@ -58,7 +58,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 **Abrir el escritorio**
 - ⬜ Estado del Escritorio remoto a la vista antes de pulsar
 - ⬜ Enlace sin cuenta también con SPICE y Escritorio remoto
-- ⬜ Cifrar SPICE
+- ✅ Cifrar SPICE (en el portal en Rust, con HTTPS propio o con certificado)
 - ⬜ Micrófono e impresión
 - 🔒 Todo por los puertos web normales: hace falta administrar el servidor
 - 🔒 VPN por persona: permiso, puerto en el router y administrar el servidor. Hay base en VortexVDI
