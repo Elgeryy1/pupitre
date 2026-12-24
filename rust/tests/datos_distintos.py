@@ -122,7 +122,7 @@ async def principal():
                 if p["estado"] != "probando":
                     break
                 await asyncio.sleep(.1)
-            assert p["estado"] == "hecha" and p["criterios"]["crit0001"] is True and p["datos"]["puerto"] == "8100", p
+            assert p["estado"] == "hecha" and p["criterios"][0]["pasa"] is True and p["datos"]["puerto"] == "8100", p
             assert p["pasadas"]["resuelta"]["criterios"]["crit0001"] is True and ["/srv/pino/clave.txt"] == [v[0] for v in mia.visto if v[0].endswith("clave.txt")], (p, mia.visto)
 
             # Lista corta: se avisa y no queda nada hasta que se insiste
