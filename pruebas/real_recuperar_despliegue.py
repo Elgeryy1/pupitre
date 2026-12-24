@@ -153,6 +153,7 @@ def prueba():
     servidores = [x[0] for x in mirar("SELECT e.id FROM escritorios e JOIN despliegue_piezas z ON z.id=e.pieza WHERE z.nombre='Servidor'")]
     pide("POST", f"redes/{red}/conectar", {"escritorios": servidores})
     assert len(mirar("SELECT 1 FROM tarjetas")) == 2
+    espera("que se preparen", lambda: estados() == ["apagado"] * 4)
     marcas = {i: secrets.token_hex(8) for i in ids}
     encender(d, ids)(lambda i: f"echo {marcas[i]} > /home/marca && sync")
     antes, discos = lo_guardado(), volumenes()
