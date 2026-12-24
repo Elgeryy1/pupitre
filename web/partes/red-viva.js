@@ -34,7 +34,7 @@ async function vuelta() {
   clearTimeout(reloj);
   if (!yo || !aqui()) { mirando = false; return; }
   const id = idRed();
-  if (id !== pedida) { pedida = id; mapa = trafico = null; mirando = false; elegida = null; fallo = ""; zoom = 0; hechoMapa = 0; posiciones = leerSitios(id); pinta(); }
+  if (id !== pedida) { pedida = id; mapa = trafico = null; centrada = null; mirando = false; elegida = null; fallo = ""; zoom = 0; hechoMapa = 0; posiciones = leerSitios(id); pinta(); }
   if (!ocupado && !document.hidden) {
     ocupado = true;
     try {
@@ -73,9 +73,9 @@ const svg = (etiqueta, props = {}, ...hijos) => { const e = document.createEleme
 const corto = (t, n = 17) => t.length > n ? t.slice(0, n - 1) + "…" : t;
 const situacion = (n) => n.cortado && !n.examen ? "Cable cortado" : !n.encendido ? "Apagado" : n.unido ? "Conectado" : "Sin unir";
 const hojas = new Map();
-const lineas = svg("g"), maquinas = svg("g"), centro = svg("g", { class: "centro", "aria-hidden": "true" }, svg("rect", { x: -74, y: -30, width: 148, height: 60, rx: 30 }), svg("text", { y: -4 }), svg("text", { y: 15, class: "menor" }));
+const lineas = svg("g"), maquinas = svg("g"), centro = svg("g", { class: "centro", "aria-hidden": "true" }, svg("rect", { x: -92, y: -30, width: 184, height: 60, rx: 30 }), svg("text", { y: -4 }), svg("text", { y: 15, class: "menor" }));
 const lienzo = svg("svg", { class: "rv-mapa", role: "group" }, lineas, centro, maquinas), marco = h("div", { class: "rv-marco" }, lienzo);
-let lugar = {}, caja = [0, 0, 1, 1], dibujada = null;
+let lugar = {}, caja = [0, 0, 1, 1], dibujada = null, centrada = null;
 const punto = (ev) => { const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(lienzo.getScreenCTM().inverse()); return [Math.round(p.x), Math.round(p.y)]; };
 function hoja(n) {
   const t = [0, 1, 2].map((i) => svg("text", { y: -12 + i * 17, class: i ? "menor" : "" })), linea = svg("line", { x1: 0, y1: 0 }), aspa = svg("path", { class: "aspa", d: "M-7 -7L7 7M7 -7L-7 7" });
@@ -109,18 +109,20 @@ function dibujar() {
     x.linea.setAttribute("class", "enlace" + (cortado ? " cortado" : unido ? "" : " apagado") + ritmo); x.aspa.style.display = cortado ? "" : "none";
     colocar(x, lugar[n.id]);
   }
-  centro.children[1].textContent = corto(mapa.nombre, 18); centro.children[2].textContent = mapa.rango;
+  centro.children[1].textContent = corto(mapa.nombre, 22); centro.children[2].textContent = mapa.rango;
   if (arrastre) return;                                // mientras se arrastra, el encuadre no se mueve
   const l = Object.values(lugar), xs = l.map((p) => p[0]), ys = l.map((p) => p[1]);
-  caja = [Math.min(-90, ...xs.map((v) => v - ANCHO / 2)) - 14, Math.min(-50, ...ys.map((v) => v - ALTO / 2)) - 14, 0, 0];
-  caja[2] = Math.max(90, ...xs.map((v) => v + ANCHO / 2)) + 14 - caja[0]; caja[3] = Math.max(50, ...ys.map((v) => v + ALTO / 2)) + 14 - caja[1];
+  caja = [Math.min(-100, ...xs.map((v) => v - ANCHO / 2)) - 14, Math.min(-50, ...ys.map((v) => v - ALTO / 2)) - 14, 0, 0];
+  caja[2] = Math.max(100, ...xs.map((v) => v + ANCHO / 2)) + 14 - caja[0]; caja[3] = Math.max(50, ...ys.map((v) => v + ALTO / 2)) + 14 - caja[1];
   lienzo.setAttribute("viewBox", caja.join(" ")); lienzo.setAttribute("aria-label", `Mapa de la red «${mapa.nombre}»: ${mapa.nodos.length} máquinas. Pulsa una para cortar o conectar su cable; con las flechas se mueve.`);
   talla();
 }
+// Sin tocar el zoom, entra entero; en pantallas pequeñas no baja de lo que se puede leer y se desplaza.
 function talla() {
   const hueco = marco.clientWidth || document.querySelector("main")?.clientWidth || 800;
-  lienzo.setAttribute("width", Math.round(caja[2] * (zoom || Math.min(1, Math.max(0.6, (hueco - 4) / caja[2])))));
-  lienzo.setAttribute("height", Math.round(caja[3] * (zoom || Math.min(1, Math.max(0.6, (hueco - 4) / caja[2])))));
+  const z = zoom || Math.min(1, Math.max(0.6, Math.min((hueco - 4) / caja[2], (innerHeight * 0.75 - 4) / caja[3])));
+  lienzo.setAttribute("width", Math.round(caja[2] * z));
+  lienzo.setAttribute("height", Math.round(caja[3] * z));
 }
 const acercar = (f) => { zoom = Math.min(1.6, Math.max(0.35, (lienzo.getAttribute("width") / caja[2]) * f)); talla(); };
 
@@ -165,7 +167,10 @@ function pinta() {
           h("button", { class: "suave", "data-k": "rv-ordenar", onclick: () => { posiciones = {}; zoom = 0; guardarSitios(); pinta(); } }, "Colocar solas")), marco,
           h("section", { class: "caja rv-ficha", "aria-live": "polite" }, n ? [h("div", {}, h("h2", {}, n.nombre), h("p", { class: "tenue" }, `${n.dueno} · ${situacion(n)}${n.ip ? " · " + n.ip : ""}`), n.cortado && h("p", { class: "nota mal" }, n.examen ? "Tiene el cable cortado, pero en el examen manda el examen." : `Cortado por ${n.cortado.por}.`)), boton_cable(n, "rv-f-")] : h("p", { class: "tenue" }, "Pulsa una máquina para cortar o conectar su cable."))],
     mirando && tablaTrafico());
-  if (!tabla) talla();
+  if (tabla) return;
+  talla();
+  // La primera vez que se ve una red, con la red en medio de lo que se ve.
+  if (centrada !== mapa.id && marco.clientWidth) { centrada = mapa.id; marco.scrollLeft = (marco.scrollWidth - marco.clientWidth) / 2; marco.scrollTop = (marco.scrollHeight - marco.clientHeight) / 2; }
 }
 
 ganchos.vistas.push({ id: "red-viva", titulo: "Red viva", icono: "red", rol: ROLES[0], orden: 31, get seccion() { return alMenos("docente") ? "Docencia" : ""; }, si: () => alMenos("docente") || avisos.mapas,
