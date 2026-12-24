@@ -129,7 +129,11 @@ pub(super) fn leer(d: &Value) -> Res<Value> {
         )?;
         let de = match x["de"].as_str().unwrap_or("jefe") {
             d @ ("jefe" | "cliente") => d,
-            _ => return mal(&format!("Di quién escribe en {donde}: el jefe o un cliente.")),
+            _ => {
+                return mal(&format!(
+                    "Di quién escribe en {donde}: el jefe o un cliente."
+                ));
+            }
         };
         let prioridad = match x["prioridad"].as_str().unwrap_or("media") {
             p @ ("alta" | "media" | "baja") => p,

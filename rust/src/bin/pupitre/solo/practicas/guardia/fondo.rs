@@ -95,12 +95,7 @@ fn avanzar(bd: &Connection, x: &mut Value, ahora: f64) -> Result<(), Error> {
             p.datos.puestas.clear();
             bd.execute(
                 "UPDATE guardia_puestos SET escritorio=?, datos=? WHERE turno=? AND persona=?",
-                params![
-                    t(&e, "id"),
-                    serde_json::to_string(&p.datos)?,
-                    id,
-                    persona
-                ],
+                params![t(&e, "id"), serde_json::to_string(&p.datos)?, id, persona],
             )?;
         }
     }
@@ -129,12 +124,7 @@ fn avanzar(bd: &Connection, x: &mut Value, ahora: f64) -> Result<(), Error> {
 }
 
 /// Qué hay que hacer ahora en un escritorio. Si no se puede mirar, se apunta y no se cuenta como caída.
-fn encargo(
-    bd: &Connection,
-    x: &Value,
-    persona: i64,
-    ahora: f64,
-) -> Result<Option<Trabajo>, Error> {
+fn encargo(bd: &Connection, x: &Value, persona: i64, ahora: f64) -> Result<Option<Trabajo>, Error> {
     let id = t(x, "id");
     let Some(mut p) = puesto(bd, id, persona)? else {
         return Ok(None);

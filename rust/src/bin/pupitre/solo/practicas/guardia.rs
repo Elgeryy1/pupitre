@@ -116,9 +116,12 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         ["guardia", "guiones", _, "lanzar"] if pone => d(|c| resolver(lanzar(c))),
         ["guardia", "turnos", _] if lee => d(|c| resolver(ver_turno(c))),
         ["guardia", "turnos", _] if quita => d(|c| resolver(borrar_turno(c))),
-        ["guardia", "turnos", _, "pausar" | "seguir" | "terminar" | "limpiar"] if pone => {
-            d(|c| resolver(mandar(c)))
-        }
+        [
+            "guardia",
+            "turnos",
+            _,
+            "pausar" | "seguir" | "terminar" | "limpiar",
+        ] if pone => d(|c| resolver(mandar(c))),
         ["guardia", "turnos", _, "adelantar"] if pone => d(|c| resolver(adelantar(c))),
         ["guardia", "turnos", _, "personas", _] if lee => d(|c| resolver(ver_persona(c))),
         ["guardia", "turnos", _, "nota"] if pone => {
@@ -301,7 +304,10 @@ fn portada(c: &mut Contexto<'_>) -> Res<Cambio> {
                 continue;
             }
             let f = leido(&x["ficha"])?;
-            let mut y = solo(&x, &["id", "estado", "minutos", "corrido", "creado", "personas"]);
+            let mut y = solo(
+                &x,
+                &["id", "estado", "minutos", "corrido", "creado", "personas"],
+            );
             junta(
                 &mut y,
                 json!({"titulo":f["titulo"],"empresa":f["empresa"],"para":nombre_despliegue(c.bd, t(&x, "despliegue"))?}),
@@ -581,7 +587,10 @@ fn ver_turno(c: &mut Contexto<'_>) -> Res<Cambio> {
             let mut y = solo(s, &["id", "minuto", "de", "quien", "asunto", "prioridad"]);
             let pasado = s["minuto"].as_f64().unwrap_or(0.) * 60. <= corrido
                 || !adelantos[t(s, "id")].is_null();
-            junta(&mut y, json!({"averia":!s["averia"].is_null(),"pasado":pasado}));
+            junta(
+                &mut y,
+                json!({"averia":!s["averia"].is_null(),"pasado":pasado}),
+            );
             y
         })
         .collect::<Vec<_>>();
