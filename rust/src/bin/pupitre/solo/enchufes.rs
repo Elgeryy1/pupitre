@@ -34,6 +34,14 @@ fn guardado(bd: &Connection) -> Result<Option<u16>, Error> {
         .and_then(|n| u16::try_from(n).ok())
         .filter(|n| *n > 0))
 }
+/// Las pruebas empiezan en otro sitio: a la vez corren más portales, y todos cogerían los mismos.
+fn primero() -> u16 {
+    cfg!(debug_assertions)
+        .then(|| std::env::var("VDI_PRUEBA_PUERTOS").ok()?.parse().ok())
+        .flatten()
+        .filter(|p| PUERTOS.contains(p))
+        .unwrap_or(PUERTOS.start)
+}
 /// Los que no tiene nadie, ni reservados ni en uso.
 fn libres(bd: &Connection) -> Result<impl Iterator<Item = u16> + use<>, Error> {
     let mut usados = bd
@@ -41,7 +49,7 @@ fn libres(bd: &Connection) -> Result<impl Iterator<Item = u16> + use<>, Error> {
         .query_map([], |f| f.get(0))?
         .collect::<rusqlite::Result<BTreeSet<i64>>>()?;
     usados.extend(guardado(bd)?.map(i64::from));
-    Ok(PUERTOS.filter(move |p| !usados.contains(&i64::from(*p)) && libre(*p)))
+    Ok((primero()..PUERTOS.end).filter(move |p| !usados.contains(&i64::from(*p)) && libre(*p)))
 }
 
 // Encendido y parada, dentro de la transacción de quien los pide
