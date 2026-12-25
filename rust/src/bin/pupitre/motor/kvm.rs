@@ -314,7 +314,10 @@ impl Motor for Kvm {
     }
     fn borrar_disco(&mut self, nombre: &str) -> Res<()> {
         self.nuestro(nombre)?;
-        self.parado(nombre)?;
+        // También unas variables UEFI: la máquina las perdería al apagarse.
+        if self.m.en_uso(nombre)? {
+            return Err("El disco está en uso.".into());
+        }
         // Sin mirar la carpeta, una memoria guardada no consta y se daría por borrada.
         if nombre.ends_with(".save") {
             self.a.refrescar()?;

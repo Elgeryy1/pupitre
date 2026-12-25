@@ -1217,3 +1217,22 @@ fn una_congelada_que_no_contesta_no_ha_seguido() -> Res<()> {
     assert_eq!(m.congeladas()?.len(), 1);
     Ok(())
 }
+#[test]
+fn las_variables_uefi_en_uso_no_se_borran() -> Res<()> {
+    let t = tempfile::tempdir()?;
+    let carpeta = t.path().to_str().ok_or("Ruta rara.")?;
+    let (mut k, f, discos) = de_prueba(carpeta)?;
+    discos.almacen().disco_vacio("vdi-a-vars", 1)?;
+    let ruta = format!("{carpeta}/vdi-a-vars");
+    for nvram in [
+        format!("<nvram>{ruta}</nvram>"),
+        format!("<nvram type='file'><source file='{ruta}'/></nvram>"),
+    ] {
+        let xml = format!("<domain><os>{nvram}</os><devices/></domain>");
+        let una = json!({"nombre":"vdi-a-g1","xml":xml,"estado":[1,1]});
+        f.poner(json!({"maquinas":{"a":una}}), json!({}));
+        assert!(k.borrar_disco("vdi-a-vars").is_err());
+    }
+    f.poner(json!({"maquinas":{}}), json!({}));
+    k.borrar_disco("vdi-a-vars")
+}

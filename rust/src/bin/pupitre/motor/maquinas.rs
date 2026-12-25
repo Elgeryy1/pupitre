@@ -591,17 +591,38 @@ impl Maquinas {
         }
         Ok(res)
     }
+    /// La definición de cada máquina encendida, sea o no del portal, con su UUID.
+    fn encendidas(&self) -> Res<Vec<(String, Element)>> {
+        let mut res = vec![];
+        for d in self.c()?.lista(false)? {
+            match d.uuid().and_then(|u| Ok((u, d.xml()?))) {
+                Ok((u, x)) => res.push((u, Element::parse(x.as_bytes())?)),
+                Err(e) if codigo(&e) == Some(sys::VIR_ERR_NO_DOMAIN) => {}
+                // Si no se sabe qué discos usa, no se puede decir que estén libres.
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(res)
+    }
+    /// Si alguna lo tiene abierto, como disco o como variables UEFI.
+    pub fn en_uso(&self, nombre: &str) -> Res<bool> {
+        let carpetas = std::iter::once(&self.carpeta).chain(&self.otras);
+        let rutas: Vec<_> = carpetas.map(|c| format!("{c}/{nombre}")).collect();
+        let es = |ruta: &str| rutas.iter().any(|r| r == ruta);
+        Ok(self.encendidas()?.iter().any(|(_, x)| {
+            let variables = x.get_child("os").is_some_and(|os| {
+                let aparte = os.get_child("nvram");
+                es(&texto(os, "nvram"))
+                    || aparte.and_then(|n| dato(n, "source", "file")).is_some_and(es)
+            });
+            variables || aparatos(x, "disk").any(|d| dato(d, "source", "file").is_some_and(es))
+        }))
+    }
     /// Los discos del almacén que tiene abiertos cualquier máquina encendida, sea o no del portal.
     pub fn discos_en_marcha(&self) -> Res<BTreeMap<String, Uso>> {
         let mut res = BTreeMap::new();
-        for d in self.c()?.lista(false)? {
-            let (uuid, xml) = match d.uuid().and_then(|u| Ok((u, d.xml()?))) {
-                Ok(x) => x,
-                Err(e) if codigo(&e) == Some(sys::VIR_ERR_NO_DOMAIN) => continue,
-                // Si no se sabe qué discos usa, no se puede decir que estén libres.
-                Err(e) => return Err(e),
-            };
-            for x in aparatos(&Element::parse(xml.as_bytes())?, "disk") {
+        for (uuid, raiz) in self.encendidas()? {
+            for x in aparatos(&raiz, "disk") {
                 let ruta = dato(x, "source", "file").unwrap_or_default();
                 let nombre = sin_carpeta(ruta);
                 let en = |c: &String| ruta == format!("{c}/{nombre}");
