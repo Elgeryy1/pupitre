@@ -124,7 +124,18 @@ impl Kvm {
         self.a.releer(nombre)
     }
     pub fn ruta(&self, disco: &str) -> String {
-        self.m.ruta(disco)
+        let reg = self.a.almacenes();
+        let suya = reg.donde(disco).and_then(|a| reg.carpeta(&a));
+        suya.map_or_else(
+            || self.m.ruta(disco),
+            |c| format!("{}/{disco}", c.display()),
+        )
+    }
+    /// Bytes del almacén donde está ese disco.
+    pub fn espacio_de(&self, disco: &str) -> Res<(i64, i64)> {
+        let reg = self.a.almacenes();
+        let suyo = reg.donde(disco).and_then(|a| reg.espacio(&a));
+        suyo.map_or_else(|| self.principal(), Ok)
     }
     /// Lo que ocupa una memoria guardada. Libvirt la escribe por su cuenta: hay que mirar la carpeta otra vez.
     pub fn memoria(&self, archivo: &str) -> Res<i64> {

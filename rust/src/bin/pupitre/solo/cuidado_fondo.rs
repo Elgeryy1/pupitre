@@ -1115,7 +1115,7 @@ impl PortalSolo {
     fn vigia_pasar(&self) -> Result<(), Error> {
         let ahora = segundos()?;
         let instante = Instant::now();
-        let (antes_activos, aj_copias, revisar_lentas, (disco_total, disco_libre), libvirt_ok) = {
+        let (antes_activos, aj_copias, revisar_lentas, (disco_total, disco_libre), serie, libvirt_ok) = {
             let e = self.estado()?;
             let mut st =
                 e.bd.0
@@ -1128,6 +1128,7 @@ impl PortalSolo {
                 copias::ajustes(&e.bd.0)?,
                 e.cuidado.fondo.toca_lentas(instante),
                 e.motor.espacio_minimo()?,
+                e.motor.espacio()?,
                 comprobar_libvirt(&e.motor),
             )
         };
@@ -1176,7 +1177,7 @@ impl PortalSolo {
                 prevision::vigilar(
                     tx,
                     &mut hay,
-                    (disco_total, disco_libre),
+                    serie,
                     antes_activos.contains("disco_prevision"),
                     ahora,
                 )?;

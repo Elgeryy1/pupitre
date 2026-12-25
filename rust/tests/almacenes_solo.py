@@ -1,9 +1,11 @@
 """Varios almacenes y mover discos entre ellos: permitido, denegado, sin montar, lleno a mitad y corte a mitad.
 Los discos son archivos pequeños con cabecera qcow2 y las carpetas, temporales. No se abre libvirt."""
 import asyncio
+import contextlib
 import json
 import os
 from pathlib import Path
+import sqlite3
 import tempfile
 
 import aiohttp
@@ -12,12 +14,17 @@ from papelera import preparar
 from solo_base import arrancar, portales, rust
 
 DISCOS = {"vdi-base": ("", b"base"), "vdi-e": ("vdi-base", b"de e"), "vdi-f": ("vdi-base", b"de f"),
-          "vdi-g": ("vdi-base", b"de g"), "vdi-e-p1": ("vdi-base", b"punto"), "vdi-suelta": ("", b"suelta")}
+          "vdi-g": ("vdi-base", b"de g"), "vdi-e-p1": ("vdi-base", b"punto"), "vdi-suelta": ("", b"suelta"),
+          "vdi-e-g1-d2.qcow2": ("", b"segundo"), "vdi-e-p1-d2.qcow2": ("", b"segundo del punto")}
+# Todo lo de «e»: su disco, el segundo, su punto y el segundo disco del punto.
+DE_E = ("vdi-e", "vdi-e-g1-d2.qcow2", "vdi-e-p1", "vdi-e-p1-d2.qcow2")
 
 
 def semilla(a):
     preparar(a)
     a.hacer("INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo) VALUES('p1','e','Antes','vdi-e-p1',9,'mano')")
+    a.hacer("UPDATE escritorios SET disco2='vdi-e-g1-d2.qcow2' WHERE id='e'")
+    a.hacer("INSERT INTO puntos_disco2 VALUES('p1','vdi-e-p1-d2.qcow2',1)")
     a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado,dueno) VALUES('suelta','Suelta','vdi-suelta','lista',0,1)")
 
 
@@ -50,6 +57,11 @@ def cosa(v, i):
     return next(x for x in v["cosas"] if x["id"] == i)
 
 
+def apuntar(datos, sql):
+    with contextlib.closing(sqlite3.connect(datos / "portal.db")) as bd, bd:
+        bd.execute(sql)
+
+
 def hay(carpeta):
     d = carpeta / "discos"
     return sorted(x.name for x in d.iterdir()) if d.is_dir() else []
@@ -63,7 +75,7 @@ async def principal(cliente):
         grande.mkdir()
         otro.mkdir()
         os.environ.update(VDI_ALMACENES=f"Grande={grande};Otro={otro}", VDI_PRUEBA_SIN_MONTAR="1",
-                          VDI_PRUEBA_MOVER=str(mando))
+                          VDI_PRUEBA_MOVER=str(mando), VDI_PRUEBA_LLENO=str(t / "principal-lleno"))
         async with portales(semilla) as (_, _, datos, sesiones):
             antes = datos / "discos-de-prueba"
             antes.mkdir()
@@ -86,6 +98,11 @@ async def principal(cliente):
                 await p.mover("plantilla", "f", "Grande", 404)
                 await p.mover("plantilla", "base", "Grande", 409)    # salen discos de ella
                 await p.mover("escritorio", "f", "Principal", 409)   # ya está
+                # Suspendido: su memoria va con ese disco.
+                apuntar(datos, "UPDATE escritorios SET estado='suspendido' WHERE id='e'")
+                r = await p.mover("escritorio", "e", "Grande", 409)
+                assert "suspendido" in r["error"] and hay(grande) == [], r
+                apuntar(datos, "UPDATE escritorios SET estado='apagado' WHERE id='e'")
 
                 v = await p("GET", "almacenes")
                 assert [x["nombre"] for x in v["almacenes"]] == ["Principal", "Grande", "Otro"], v
@@ -114,9 +131,9 @@ async def principal(cliente):
                 assert v["traslado"]["fase"] == "hecho" and v["traslado"]["hecho"] == v["traslado"]["total"], v
                 assert cosa(v, "e")["almacen"] == "Grande", v
                 nuevos = hay(grande)
-                assert len(nuevos) == 2 and all(n.startswith("vdi-e-m") for n in nuevos), nuevos
-                assert {(grande / "discos" / n).read_bytes() for n in nuevos} == {bytes_de["vdi-e"], bytes_de["vdi-e-p1"]}
-                assert not (antes / "vdi-e").exists() and not (antes / "vdi-e-p1").exists()
+                assert len(nuevos) == len(DE_E) and all(n.startswith("vdi-e-m") for n in nuevos), nuevos
+                assert {(grande / "discos" / n).read_bytes() for n in nuevos} == {bytes_de[n] for n in DE_E}
+                assert not any((antes / n).exists() for n in DE_E)
 
                 await p.mover("plantilla", "suelta", "Otro")
                 v = await p.fin()
@@ -179,6 +196,9 @@ async def principal(cliente):
                 assert cosa(v, "f")["almacen"] == "Principal" and not cosa(v, "f")["motivo"], v
                 await p.mover("escritorio", "f", "Grande")
                 assert (await p.fin())["traslado"]["fase"] == "hecho"
+                # Con el principal lleno, lo que está en otro almacén se inicia igual.
+                (t / "principal-lleno").touch()
+                r = await p("POST", "escritorios/g/encender", {}, 507)
                 await p("POST", "escritorios/e/encender", {})
 
 

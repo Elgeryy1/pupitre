@@ -291,6 +291,7 @@ struct Fila {
     so: String,
     windows: String,
     temporal: bool,
+    volumen: String,
 }
 /// Lo que recuerda la vigilancia de cada escritorio.
 struct Visto {
@@ -788,7 +789,7 @@ impl PortalSolo {
             let r = e.motor.real().ok_or("El motor es simulado.")?.clone();
             let filas =
                 e.bd.0
-                    .prepare("SELECT id,uuid,estado,generacion,coalesce(aviso,''),coalesce(so,''),coalesce(windows,''),temporal FROM escritorios
+                    .prepare("SELECT id,uuid,estado,generacion,coalesce(aviso,''),coalesce(so,''),coalesce(windows,''),temporal,volumen FROM escritorios
                         WHERE estado NOT IN('creando','restaurando','borrando','guardando','copiando','desechando')")?
                     .query_map([], |f| {
                         Ok(Fila {
@@ -800,6 +801,7 @@ impl PortalSolo {
                             so: f.get(5)?,
                             windows: f.get(6)?,
                             temporal: f.get(7)?,
+                            volumen: f.get(8)?,
                         })
                     })?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -885,7 +887,7 @@ impl PortalSolo {
                     pasos.push((f, Paso::Avisar(CONGELADO)));
                 }
                 let hace = v.seguido.is_none_or(|s| s.elapsed().as_secs() > 30);
-                if hace && k.espacio().is_ok_and(|(_, libre)| libre > 2 * motor::GIB) {
+                if hace && k.espacio_de(&f.volumen).is_ok_and(|(_, libre)| libre > 2 * motor::GIB) {
                     v.seguido = Some(ahora);
                     let _ = k.seguir(&f.uuid);
                 }

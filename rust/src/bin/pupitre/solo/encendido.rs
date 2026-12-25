@@ -161,7 +161,10 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Err
             }
         }
     }
-    if espacio::lleno(c.motor)? {
+    let suyo: String = bd.query_row("SELECT volumen FROM escritorios WHERE id=?", [id], |r| {
+        r.get(0)
+    })?;
+    if espacio::lleno_en(c.motor, &suyo)? {
         return Ok(Some(espacio::LLENO.into()));
     }
     if let Some(f) = reservas::permitir(c, id, p.id, ram, max)? {

@@ -69,11 +69,18 @@ fn cosas(bd: &Connection, bases: &BTreeSet<String>) -> Result<Vec<Cosa>, Error> 
     )? {
         let id = texto(&e, "id");
         let mut discos = vec![texto(&e, "volumen"), texto(&e, "disco2")];
-        for p in filas(bd, "SELECT volumen FROM puntos WHERE escritorio=?", [&id])? {
+        for p in filas(
+            bd,
+            "SELECT volumen FROM puntos WHERE escritorio=?1 UNION ALL
+             SELECT s.volumen FROM puntos p JOIN puntos_disco2 s ON s.punto=p.id WHERE p.escritorio=?1",
+            [&id],
+        )? {
             discos.push(texto(&p, "volumen"));
         }
         discos.retain(|d| !d.is_empty());
-        let motivo = if !matches!(e["estado"].as_str(), Some("apagado" | "error")) {
+        let motivo = if e["estado"] == "suspendido" {
+            suspender::SUSPENDIDO
+        } else if !matches!(e["estado"].as_str(), Some("apagado" | "error")) {
             "Tiene que estar parado."
         } else if discos.iter().any(|d| bases.contains(d)) {
             "Hay otros discos que salen de él."
@@ -337,6 +344,10 @@ impl PortalSolo {
             if let Some(e) = motor.averia(v) {
                 return no(&e);
             }
+            // El segundo disco nace con el primer encendido: si aún no está, nacerá junto al otro.
+            if Some(v) != cosa.discos.first() && !motor.existe_disco(v)? {
+                continue;
+            }
             let Some(x) = motor.contenido(v)? else {
                 return no("No se puede leer uno de sus discos.");
             };
@@ -518,6 +529,7 @@ impl PortalSolo {
                     t.execute("UPDATE escritorios SET volumen=?1 WHERE volumen=?2", cambio)?
                         + t.execute("UPDATE escritorios SET disco2=?1 WHERE disco2=?2", cambio)?
                         + t.execute("UPDATE puntos SET volumen=?1 WHERE volumen=?2", cambio)?
+                        + t.execute("UPDATE puntos_disco2 SET volumen=?1 WHERE volumen=?2", cambio)?
                 } else {
                     t.execute("UPDATE plantillas SET volumen=?1 WHERE volumen=?2", cambio)?
                 };

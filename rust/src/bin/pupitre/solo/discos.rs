@@ -656,7 +656,7 @@ fn ampliar(
             actual / motor::GIB
         )));
     }
-    if !pendiente && espacio::lleno(c.motor)? {
+    if !pendiente && espacio::lleno_en(c.motor, &volumen)? {
         return Ok(conflicto("No queda sitio en el servidor."));
     }
     if let Some(f) = cupo(c, id, gib - anterior)? {

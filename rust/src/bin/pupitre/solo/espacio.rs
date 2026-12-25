@@ -18,6 +18,15 @@ pub(super) const NO_QUEDA: &str =
 pub(super) fn lleno(m: &dyn Motor) -> Result<bool, Error> {
     Ok(m.espacio()?.1 < MARGEN)
 }
+/// Antes de iniciar o ampliar uno que ya existe: su almacén puede no ser el de los nuevos.
+pub(super) fn lleno_en(m: &dyn Motor, disco: &str) -> Result<bool, Error> {
+    Ok(m.espacio_de(disco)?.1 < MARGEN)
+}
+/// Libre donde nacen las plantillas.
+pub(super) fn libre_para_plantillas(m: &dyn Motor) -> Result<i64, Error> {
+    let nueva = format!("{}-plantilla-nueva.qcow2", m.prefijo());
+    Ok(m.espacio_de(&nueva)?.1)
+}
 /// Lo que ocupará la copia. Si es entera, con la plantilla de debajo; la de fábrica va comprimida.
 pub(super) fn peso(m: &dyn Motor, volumen: &str, entera: bool) -> Result<i64, Error> {
     let discos = m.inventario()?;
@@ -43,7 +52,8 @@ pub(super) fn cabe(m: &dyn Motor, volumen: &str, entera: bool) -> Result<bool, E
 }
 /// Varios discos a la vez, sin lo que tengan debajo.
 pub(super) fn caben(m: &dyn Motor, volumenes: &[&str]) -> Result<bool, Error> {
-    let mut libre = m.espacio()?.1;
+    let primero = volumenes.first().copied().unwrap_or_default();
+    let mut libre = m.espacio_de(primero)?.1;
     for v in volumenes.iter().filter(|v| !v.is_empty()) {
         libre = libre.saturating_sub(peso(m, v, false)?);
     }

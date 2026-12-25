@@ -67,7 +67,7 @@ pub(super) fn nueva(c: &mut Contexto<'_>) -> Res<Cambio> {
         .sum();
     // El archivo y lo que se saca de él están a la vez.
     let hace_falta = tam.saturating_mul(2).saturating_add(RESERVA);
-    let pozo = c.motor.espacio()?.1.max(0) as u64;
+    let pozo = espacio::libre_para_plantillas(c.motor)?.max(0) as u64;
     if libre(raiz.parent().unwrap_or(&raiz))?.saturating_sub(apalabrado) < hace_falta
         || pozo < tam.saturating_add(RESERVA)
     {
@@ -419,7 +419,7 @@ fn anotar_nueva(c: &mut Contexto<'_>) -> Res<(Cambio, Plan)> {
     if info.tam > gib(max) {
         return conflicto(format!("El disco no cabe en el máximo de {max} GB."));
     }
-    if (c.motor.espacio()?.1.max(0) as u64) < info.ocupa.saturating_add(RESERVA) {
+    if (espacio::libre_para_plantillas(c.motor)?.max(0) as u64) < info.ocupa.saturating_add(RESERVA) {
         return sin_sitio();
     }
     let d = c.datos;
