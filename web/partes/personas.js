@@ -1,5 +1,5 @@
 // Personas, grupos, categorías, cuotas, actividad y horas de uso.
-import { ROL, ROLES, alMenos, api, avisar, boton, campo, cinta, confirmar, credenciales, csv, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, h, iniciales, intentar, junta, llano, menuDe, pedir, pintar, yo } from "../nucleo.js";
+import { ROL, ROLES, alMenos, api, avisar, boton, campo, cinta, confirmar, credenciales, csv, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, h, iniciales, intentar, junta, llano, menuDe, pedir, pintar, yo, oculto } from "../nucleo.js";
 import { icono } from "../dibujos.js";
 import { cambiado, confirmarBorrado, loQuePasa, loQueSeBorra, visto } from "./efecto.js";
 import { traerCentro } from "./mudanza-centro.js";
@@ -180,7 +180,7 @@ function verCuentas() {
     alMenos("admin") && suave("Traer un centro", traerCentro),
     gestor && boton("mas", "Nueva cuenta", null, nueva)),
   elegidas.size > 0 && barraBloque(),
-  l.length ? h("div", { class: "tabla personas" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", { class: "marca-fila" }, todasCaja), ["Nombre", "Grupo", "Tipo", "Escritorios", "Último acceso", ""].map((t) => h("th", {}, t)))),
+  l.length ? h("div", { class: "tabla personas" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", { class: "marca-fila" }, todasCaja), ["Nombre", "Grupo", "Tipo", "Escritorios", "Último acceso", ""].map((t) => h("th", {}, t || oculto("Más opciones"))))),
     h("tbody", {}, l.slice(0, ver).map((p) => h("tr", { class: p.activa ? null : "apagada", "data-id": p.id },
       h("td", { class: "marca-fila" }, p.mando && !p.baja && h("input", { type: "checkbox", "aria-label": `Elegir a ${p.nombre}`, "data-k": "e" + p.id, checked: elegidas.has(p.id), onchange: (ev) => { ev.target.checked ? elegidas.add(p.id) : elegidas.delete(p.id); pintar(true); } })),
       h("td", {}, h("div", { class: "fila" }, h("span", { class: "avatar" + (p.sesiones ? " dentro" : ""), title: p.sesiones ? "Tiene la sesión abierta" : null }, iniciales(p.nombre)), h("div", {}, h("strong", {}, p.nombre), h("div", { class: "tenue" }, p.usuario)))),
@@ -253,7 +253,7 @@ async function cuota(ambito, clave, titulo) {
     return { k, nodo: h("tr", {}, h("td", {}, cual === "limite" ? b : a), h("td", {}, i), libre && h("td", {}, h("label", { class: "casilla" }, c, "Sin límite")), "uso" in r && (cual === "limite" || !conjunto) && h("td", { class: "tenue" }, r.uso[k] == null ? "" : enTexto(k, r.uso[k]))),
       lee: () => { if (c && c.checked) return null; if (i.value === "") return undefined; const n = Math.round(+i.value * (k === "ram" ? 1024 : 1)); if (!(n >= 0)) throw new Error("Revisa los números."); return n; } };
   });
-  const tabla = (filas, cabeza) => h("div", { class: "tabla cuotas" }, h("table", {}, h("thead", {}, h("tr", {}, cabeza.map((t) => h("th", {}, t)))), h("tbody", {}, filas.map((f) => f.nodo))));
+  const tabla = (filas, cabeza) => h("div", { class: "tabla cuotas" }, h("table", {}, h("thead", {}, h("tr", {}, cabeza.map((t, i) => h("th", {}, t || oculto(i ? "De dónde sale" : "Qué"))))), h("tbody", {}, filas.map((f) => f.nodo))));
   const una = parte("cuota", r.cuota, hereda), todas = conjunto && parte("limite", r.limite, false); let d;
   const lee = (l) => { const x = {}; for (const f of l) { const v = f.lee(); if (v !== undefined) x[f.k] = v; } return x; };
   const f = formulario([], "Guardar", async () => { await api("cuotas", "POST", { ambito, clave, cuota: lee(una), ...(todas ? { limite: lee(todas) } : {}) }); d.close(); avisar("Cuota guardada."); renovar(); }, cerrarCon(() => d));
