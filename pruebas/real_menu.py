@@ -27,6 +27,8 @@ with sync_playwright() as pw:
             p.evaluate("s => { location.hash = s; }", s); p.wait_for_timeout(450)
             if v := p.evaluate(VISTO): escondidas.append((s, v))
             if p.evaluate("() => document.documentElement.scrollWidth > innerWidth + 1"): anchas.append(s)
+            fin = time.time() + 15
+            while time.time() < fin and p.locator("main").inner_text().strip() == "Cargando…": p.wait_for_timeout(200)
             if len(p.locator("main").inner_text()) < 15: vacias.append(s)
             p.screenshot(path=FOTOS / f"{tema}-{ancho}-{s.replace('/', '-')}.png")
         ok(f"{tema} {ancho}: la sección abierta se ve en el menú", not escondidas, escondidas[:3]); ok(f"{tema} {ancho}: nada se sale por los lados", not anchas, anchas); ok(f"{tema} {ancho}: todas enseñan algo", not vacias, vacias)
