@@ -164,7 +164,10 @@ fn texto(tipo: &str, dato: &str) -> String {
         "disco" => "Se sustituyó su disco: se restauró o se recuperó.".into(),
         "copiando" => "Se empezó a copiar su disco.".into(),
         "plantilla" => "Se empezó a guardar como plantilla.".into(),
-        "papelera" => "Se mandó a la papelera.".into(),
+        "papelera" => con(
+            "Se mandó a la papelera.",
+            format!("Se mandó a la papelera. {dato}"),
+        ),
         "recuperado" => "Se recuperó de la papelera.".into(),
         "punto" => format!("Punto de recuperación «{dato}»."),
         "punto_borrado" => format!("Se borró el punto «{dato}»."),

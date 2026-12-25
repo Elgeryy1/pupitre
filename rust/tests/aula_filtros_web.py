@@ -61,10 +61,14 @@ FALSA = r"""
 """
 
 
+SALIDAS = []
+
+
 def base(a):
     """Cuatro personas del grupo A (una parada, una pide ayuda) y una del grupo B, que la docente no lleva."""
     docente = a.db.execute("SELECT id FROM personas WHERE usuario='docente'").fetchone()[0]
     a.hacer("INSERT INTO docencia VALUES(?,'A')", docente)
+    SALIDAS[:] = [a.abrir_sesion(docente) for _ in range(3)]        # una por cada manera de irse
     a.hacer("INSERT INTO plantillas(id,nombre,detalle,volumen,memoria,cpus,disco,estado,creada) VALUES('base','Base','','base.qcow2',1024,1,10,'lista',0)") \
         if not a.db.execute("SELECT 1 FROM plantillas").fetchone() else None
     plantilla = a.db.execute("SELECT id FROM plantillas").fetchone()[0]
@@ -103,7 +107,7 @@ async def pagina(navegador, url, sesion, ancho=1280, alto=800):
     p = await c.new_page()
     p.on("pageerror", lambda x: ERRORES.append(str(x)))
     # La consola pregunta por Windows, avisos y exámenes en cualquier escritorio: 404 cuando no toca, ya pasaba
-    p.on("console", lambda m: m.type == "error" and not any(x in str(m.location.get("url")) for x in ("/api/windows/", "/api/equipos/", "/api/examenes/escritorio/")) and ERRORES.append(m.text + " " + str(m.location.get("url"))))
+    p.on("console", lambda m: m.type == "error" and not any(x in str(m.location.get("url")) for x in ("/api/windows/", "/api/equipos/", "/api/examenes/escritorio/", "/api/red-viva/escritorio/")) and ERRORES.append(m.text + " " + str(m.location.get("url"))))
     return c, p
 
 
@@ -273,6 +277,29 @@ async def main():
             await ancho_bien(p)
             await p.screenshot(path=OUT / "6-movil-grande.png")
             await c.close()
+            # Al salir, o si la sesión caduca, no queda en la pestaña ningún nombre: ni el filtro ni el recorrido
+            quedan = "['aula-filtro','aula-recorrido'].filter(k=>sessionStorage.getItem(k)!==null)"
+            for como, ficha in zip(("salir", "caduca", "recarga"), SALIDAS):
+                c, p = await pagina(nav, url, ficha)
+                await p.goto(url + "/#aula")
+                await ven(p, *TODOS)
+                await p.locator("[data-k=busca]").fill("alvaro")
+                await ven(p, "Álvaro Núñez")
+                await p.locator("main .puesto button.toca").click()
+                await p.wait_for_selector(".recorrido")
+                await p.locator("#volver").click()
+                await ven(p, "Álvaro Núñez")
+                assert len(await p.evaluate(quedan)) == 2
+                if como == "salir":
+                    await p.get_by_role("button", name="Salir").click()
+                else:
+                    await c.clear_cookies()                       # el servidor ya no reconoce a nadie
+                    if como == "recarga":
+                        await p.reload()
+                await p.get_by_role("button", name="Entrar").wait_for()
+                assert await p.evaluate(quedan) == [], (como, await p.evaluate(quedan))
+                await c.close()
+            ERRORES[:] = [x for x in ERRORES if "401" not in x]
             await nav.close()
     assert not ERRORES, ERRORES
     print("Aula con filtros y flechas: bien")

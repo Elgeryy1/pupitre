@@ -642,6 +642,8 @@ fn poner(c: &mut Contexto<'_>, x: &Borrado, p: &Plan) -> Result<(), Error> {
                 [id],
             )?;
             enchufes::soltar(bd, id)?;
+            // Recuperarlo cuenta como usarlo: si no, se avisaría enseguida.
+            desuso::usado(bd, id, c.ahora)?;
         }
         // Lo que se quedó a medio corregir al irse el escritorio ya no es un error.
         bd.execute(

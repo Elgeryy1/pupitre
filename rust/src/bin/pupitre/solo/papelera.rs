@@ -144,6 +144,8 @@ fn restaurar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             [id],
         )?;
         enchufes::soltar(bd, id)?;
+        // Recuperarlo cuenta como usarlo: si no, volvería a avisarse enseguida.
+        desuso::usado(bd, id, c.ahora)?;
         // Recupera su sitio en el despliegue, salvo que ya no exista o lo ocupe otro.
         bd.execute("UPDATE escritorios AS e SET despliegue=NULL,pieza=NULL WHERE id=? AND despliegue IS NOT NULL AND (
             NOT EXISTS(SELECT 1 FROM despliegue_piezas z JOIN despliegues d ON d.id=z.despliegue WHERE z.id=e.pieza AND d.borrando=0)

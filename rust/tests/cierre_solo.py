@@ -115,9 +115,9 @@ def filas(datos, sql):
 
 
 def foto(datos):
-    """Con el portal parado. Las sesiones apuntan cuándo se han visto."""
+    """Con el portal parado. Las sesiones apuntan cuándo se han visto y la limpieza, qué hay en marcha."""
     with closing(sqlite3.connect(datos / "portal.db")) as db:
-        return [x for x in db.iterdump() if "sesiones" not in x and "accesos" not in x]
+        return [x for x in db.iterdump() if "sesiones" not in x and "accesos" not in x and 'INSERT INTO "desuso_usos"' not in x]
 
 
 PLAN = dict(despliegues=True, grupos=[

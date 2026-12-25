@@ -41,7 +41,7 @@ function filtrar(x) {
   try { sessionStorage.setItem("aula-filtro", JSON.stringify(filtro)); } catch { /* sin almacenamiento, no se recuerda */ }
   pintar(true);
 }
-ganchos.salir.push(() => { Object.assign(filtro, { texto: "", estado: "" }); sessionStorage.removeItem("aula-filtro"); });
+ganchos.olvidar.push(() => { Object.assign(filtro, { texto: "", estado: "" }); for (const k of ["aula-filtro", "aula-recorrido"]) sessionStorage.removeItem(k); });      // llevan nombres
 const filtrando = () => !!(filtro.texto.trim() || filtro.estado);
 const coincide = (e) => llano([e.dueno_nombre, e.nombre, e.grupo].join(" ")).includes(llano(filtro.texto.trim()));
 

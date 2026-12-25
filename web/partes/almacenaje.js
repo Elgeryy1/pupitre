@@ -43,7 +43,7 @@ const esperando = (x) => [x.mal ? h("p", { class: "nota mal" }, x.mal) : h("p", 
 function verPapelera() {
   const x = traer("papelera"), y = traer("despliegues-borrados"), l = x.dato, dd = y.dato || [], cabeza = cinta("Papelera", "Lo que eliminas se queda aquí un tiempo, por si acaso");
   if (!l) return [cabeza, esperando(x)];
-  const aviso = datos.papelera.horas ? `Cada cosa se borra sola cuando pasa ${plazo(datos.papelera.horas)}. Mientras tanto ocupa disco.` : "Ahora mismo lo que se elimina se borra al momento, sin pasar por aquí.";
+  const aviso = datos.papelera.horas ? `Cada cosa se borra sola cuando pasa ${plazo(datos.papelera.horas)}. Mientras tanto ocupa disco.${l.some((p) => p.caduca >= 4e9) ? " Lo tirado por no usarse no se borra solo." : ""}` : "Ahora mismo lo que se elimina se borra al momento, sin pasar por aquí.";
   const ajustes = alMenos("gestor") && boton("ajustes", "Ajustes", "suave", ajustar);
   const enteros = borrados(dd, { hacer, confirmar, falta, peso, filas: l }), dentro = new Set(dd.flatMap((b) => b.papelera)), sueltos = l.filter((p) => !dentro.has(p.id));
   if (!l.length && !dd.length) return [cabeza, vacio("La papelera está vacía", aviso, ajustes && h("div", { class: "fila centro" }, ajustes))];
@@ -58,7 +58,7 @@ function verPapelera() {
     }) }, "Vaciar papelera")),
   ...enteros, sueltos.length > 0 && cuadro(["Qué", "Eliminado", "Ocupa", "Se borra", ""], sueltos.map((p) => [
     h("div", { class: "cosa" }, icono(p.tipo === "plantilla" ? "plantillas" : "escritorios"), h("div", {}, h("strong", {}, p.nombre), h("div", { class: "tenue" }, p.tipo === "plantilla" ? "Plantilla" + (p.arrastra ? ` con ${varios(p.arrastra, "escritorio", "escritorios")}` : "") : [p.dueno_nombre, p.grupo].filter(Boolean).join(" · "), p.con && ` · con la plantilla «${p.con}»`))),
-    h("div", { class: "junto" }, cuando(p.cuando), h("div", { class: "tenue" }, "Por " + p.quien_nombre)), h("span", { class: "junto" }, p.ocupado ? peso(p.ocupado) : "–"), p.borrando ? h("span", { class: "chapa paso" }, "Borrando") : h("span", { class: "junto" }, falta(p.caduca)),
+    h("div", { class: "junto" }, cuando(p.cuando), h("div", { class: "tenue" }, "Por " + p.quien_nombre)), h("span", { class: "junto" }, p.ocupado ? peso(p.ocupado) : "–"), p.borrando ? h("span", { class: "chapa paso" }, "Borrando") : h("span", { class: "junto" }, p.caduca >= 4e9 ? "No se borra solo" : falta(p.caduca)),
     h("td", { class: "fin" }, !p.borrando && h("div", { class: "fila" }, h("button", { class: "suave", "data-k": "rp" + p.id, onclick: () => restaurar(p) }, "Recuperar"), h("button", { class: "peligro", onclick: () => quitar(p) }, "Borrar del todo")))]))].filter(Boolean);
 }
 

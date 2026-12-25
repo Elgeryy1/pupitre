@@ -132,11 +132,18 @@ async def vuelta(navegador, url, datos, sesiones, ancho):
     await p.context.close()
 
 
+def inicio(a):
+    """Sin criterios no hay nada que corregir y «Corregir a toda la clase» no sale: la repartida lleva uno."""
+    preparar(a)
+    a.hacer("UPDATE practica_repartos SET criterios=? WHERE id='r2'",
+            '[{"id":"crit0001","texto":"Responde","puntos":1,"comprobacion":{"tipo":"orden","orden":"true"}}]')
+
+
 async def main():
     FOTOS.mkdir(parents=True, exist_ok=True)
     async with async_playwright() as pw:
         for ancho in (1280, 390):
-            async with portales(preparar) as (_, _, datos, sesiones), rust(datos) as url:
+            async with portales(inicio) as (_, _, datos, sesiones), rust(datos) as url:
                 sesiones.update(SESIONES)
                 navegador = await pw.chromium.launch(executable_path=os.environ.get("NAV"))
                 await vuelta(navegador, url, datos, sesiones, ancho)

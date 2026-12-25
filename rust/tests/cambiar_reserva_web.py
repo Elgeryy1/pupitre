@@ -79,7 +79,9 @@ async def vuelta(navegador, url, sesiones, ancho):
         await ahora_es("Redes", "11:00", "12:30")
         # Encima de una que lo llena todo: se queda donde estaba y dice por qué.
         await arrastrar(bloque.locator("strong"), 46 * 2)
-        await p.get_by_text("La reserva sigue como estaba.").wait_for()
+        aviso = p.get_by_text("La reserva sigue como estaba.")
+        await aviso.wait_for()
+        assert "mientras tanto" not in await aviso.inner_text(), "el bloque arrastraba la reserva de antes"
         await ahora_es("Redes", "11:00", "12:30")
         await foto("no-cabe")
         await p.get_by_role("button", name="Cerrar el aviso").click()
