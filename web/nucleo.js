@@ -47,6 +47,8 @@ export const pintar = (forzar = true) => alPintar(forzar);
 // Los manejadores se apuntan en el nodo: así injertar() puede darle a un nodo que se conserva los de los datos nuevos.
 const oir = (ev) => ev.currentTarget._m?.[ev.type]?.call(ev.currentTarget, ev);
 // Todo el texto entra como nodo de texto: nada de lo que escriba un usuario se interpreta como HTML.
+// Para un nodo ya hecho: apuntado como los de h(), injertar() también le cambia el manejador al que se conserva.
+export const al = (e, tipo, f) => { (e._m ||= {})[tipo] = f; e.addEventListener(tipo, oir); };
 export function h(etiqueta, props = {}, ...hijos) {
   const e = document.createElement(etiqueta);
   for (const [k, v] of Object.entries(props)) {
