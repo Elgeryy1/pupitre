@@ -408,20 +408,17 @@ impl PortalSolo {
             let apuntado = self.escribir(huella, true, |bd, _, _| {
                 let cuidando = cuidandose(bd)?;
                 if cosa.discos.iter().any(|d| cuidando.contains(d)) {
-                    return Err(CUIDANDOSE.into());
+                    return Err(Fallo::Problema(StatusCode::CONFLICT, CUIDANDOSE.into()));
                 }
                 let que = format!("Mueve «{}» al almacén «{a}»", cosa.nombre);
                 Ok(((), Some(que)))
             });
             if let Err(e) = apuntado {
                 self.estado()?.moviendo.clear();
-                if cuidandose(&self.estado()?.bd.0)?
-                    .iter()
-                    .any(|d| cosa.discos.contains(d))
-                {
-                    return no(CUIDANDOSE);
-                }
-                return Err(e.into());
+                return match e {
+                    Fallo::Problema(_, s) => no(&s),
+                    e => Err(e.into()),
+                };
             }
             *t = Some(Traslado {
                 nombre: cosa.nombre.clone(),
