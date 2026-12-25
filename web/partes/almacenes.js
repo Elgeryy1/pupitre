@@ -18,8 +18,8 @@ export function verAlmacenes(r, { peso, barra, hacer }) {
   const elegir = ([uso, texto]) => {
     const otra = !r.elegidos[uso];
     const id = "almacen-" + uso;
-    const s = h("select", { id, "data-k": id, onchange: () => {
-      const destino = s.value;
+    const s = h("select", { id, "data-k": id, onchange: (ev) => {
+      const s = ev.currentTarget, destino = s.value;     // el de la página puede no ser el que se creó
       s.value = r.elegidos[uso];
       const cambiar = () => hacer(() => api("almacenes", "POST", { uso, almacen: destino }), "Guardado.");
       if (uso !== "copias") cambiar();
