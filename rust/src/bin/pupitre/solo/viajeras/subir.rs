@@ -361,13 +361,14 @@ fn variables(carpeta: &Path, indice: &Indice) -> Result<(), String> {
         .and_then(|mut f| f.read_exact(&mut c))
         .map_err(|_| mal())?;
     // Lo que empieza como un qcow2 se juzga como tal: en el sitio de «_FVH» podría llevar cualquier cosa.
+    // El firmware de verdad empieza con dieciséis ceros: así no pasa otro formato de disco con la marca puesta.
     let vale = if c.starts_with(b"QFI\xfb") {
         matches!(
             disco::reconocer(&File::open(&ruta).map_err(|_| mal())?),
             Ok(Que::Disco(Formato::Qcow2, _))
         )
     } else {
-        &c[40..44] == b"_FVH"
+        c[..16] == [0; 16] && &c[40..44] == b"_FVH"
     };
     if !vale {
         return Err(mal());
