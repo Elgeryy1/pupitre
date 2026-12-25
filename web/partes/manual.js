@@ -53,7 +53,15 @@ function ver() {
   }
   const [, id, pantalla] = aqui(), p = id === "de" ? paginaDe(pantalla) : paginas.find((x) => x.id === id);
   // Quien usa un lector de pantalla o el teclado empieza por el título de la página, no por el menú.
-  if (enfocar && p) { enfocar = false; setTimeout(() => document.getElementById("ayuda-titulo")?.focus({ preventScroll: true })); }
+  if (enfocar && p) {
+    enfocar = false;
+    setTimeout(() => {
+      const t = document.getElementById("ayuda-titulo");
+      if (!t) return;
+      t.focus({ preventScroll: true });
+      if (t.getBoundingClientRect().bottom > innerHeight) t.scrollIntoView();          // con mucho zoom, el título queda por debajo del menú
+    });
+  }
   return [cabeza, p ? verPagina(p) : verIndice()];
 }
 ganchos.vistas.push({ id: "ayuda", titulo: "Ayuda", icono: "ayuda", rol: "alumno", seccion: "", orden: 90, ver, al_entrar: () => { enfocar = true; } });

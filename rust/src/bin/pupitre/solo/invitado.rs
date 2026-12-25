@@ -489,15 +489,19 @@ if($c -lt 0 -or $c -gt 255){$c=1};exit $c"#;
         {
             return problema("Este sistema no admite el reparto de archivos.");
         }
-        if let Err(e) = self.llevar(&paso, archivos) {
+        let hecho = self.llevar(&paso, archivos).and_then(|()| {
+            if self.guion(&COLOCA, &[&paso, carpeta, dentro])?.0 != 0 {
+                return problema("No se ha podido crear la carpeta en el escritorio.");
+            }
+            Ok(())
+        });
+        if let Err(e) = &hecho {
             self.limpiando = matches!(e, Falla::Cancelado);
+            // El plazo del reparto puede haber vencido: quitar lo que se ha dejado tiene el suyo.
+            self.fin = Instant::now() + plazo(60.);
             let _ = self.guion(&QUITA, &[&paso]);
-            return Err(e);
         }
-        if self.guion(&COLOCA, &[&paso, carpeta, dentro])?.0 != 0 {
-            return problema("No se ha podido crear la carpeta en el escritorio.");
-        }
-        Ok(())
+        hecho
     }
 
     fn llevar(&mut self, paso: &str, archivos: &[Archivo]) -> Res<()> {
