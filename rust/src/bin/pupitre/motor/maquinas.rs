@@ -1056,7 +1056,11 @@ impl Maquinas {
             Ok(())
         };
         // Que falle una no deja congeladas a las demás.
-        uuids.into_iter().fold(Ok(()), |res, u| res.and(soltar(u)))
+        let mut res = Ok(());
+        for u in uuids {
+            res = res.and(soltar(u));
+        }
+        res
     }
 }
 
