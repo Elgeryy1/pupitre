@@ -61,10 +61,14 @@ FALSA = r"""
 """
 
 
+SALIDAS = []
+
+
 def base(a):
     """Cuatro personas del grupo A (una parada, una pide ayuda) y una del grupo B, que la docente no lleva."""
     docente = a.db.execute("SELECT id FROM personas WHERE usuario='docente'").fetchone()[0]
     a.hacer("INSERT INTO docencia VALUES(?,'A')", docente)
+    SALIDAS[:] = [a.abrir_sesion(docente) for _ in range(3)]        # una por cada manera de irse
     a.hacer("INSERT INTO plantillas(id,nombre,detalle,volumen,memoria,cpus,disco,estado,creada) VALUES('base','Base','','base.qcow2',1024,1,10,'lista',0)") \
         if not a.db.execute("SELECT 1 FROM plantillas").fetchone() else None
     plantilla = a.db.execute("SELECT id FROM plantillas").fetchone()[0]
@@ -137,7 +141,7 @@ TODOS = ("Álvaro Núñez", "Lucía Pérez", "Marta Gil", "Iván Soto")
 
 
 async def main():
-    async with portales(base) as (a, _, datos, sesiones), async_playwright() as pw:
+    async with portales(base) as (_, _, datos, sesiones), async_playwright() as pw:
         async with rust(datos) as url:
             # Chromium corta los WebSocket a la propia máquina si la página se sirve por fuera de él
             nav = await pw.chromium.launch(executable_path=os.environ.get("NAV"), args=["--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests"])
@@ -274,10 +278,9 @@ async def main():
             await p.screenshot(path=OUT / "6-movil-grande.png")
             await c.close()
             # Al salir, o si la sesión caduca, no queda en la pestaña ningún nombre: ni el filtro ni el recorrido
-            docente = a.db.execute("SELECT id FROM personas WHERE usuario='docente'").fetchone()[0]
             quedan = "['aula-filtro','aula-recorrido'].filter(k=>sessionStorage.getItem(k)!==null)"
-            for como in ("salir", "caduca", "recarga"):
-                c, p = await pagina(nav, url, a.abrir_sesion(docente))
+            for como, ficha in zip(("salir", "caduca", "recarga"), SALIDAS):
+                c, p = await pagina(nav, url, ficha)
                 await p.goto(url + "/#aula")
                 await ven(p, *TODOS)
                 await p.locator("[data-k=busca]").fill("alvaro")
