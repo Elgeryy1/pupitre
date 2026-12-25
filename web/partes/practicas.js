@@ -156,8 +156,8 @@ async function probar(id) {
   const res = h("div", { "aria-live": "polite" }), donde = h("select", { id: "pr-donde" }), crear = h("button", { type: "button", class: "suave", onclick: async () => {
     if (await intentar(() => api("escritorios", "POST", { nombre: "Prueba", plantilla: x.plantilla, ram: 2048, cpu: 2, red: "internet", encender: true }), "Creando un escritorio para probar.")) poner();
   } }, "Crear uno para probar"), botones = [["vacia", "Está recién creado"], ["resuelta", "Ya la he resuelto"]].map(([k, t]) => h("button", { type: "button", class: k === "vacia" ? "suave" : null, onclick: () => lanzar(k) }, t)), aviso = h("p", { class: "tenue" });
-  const poner = () => { const l = datos.escritorios.filter((e) => e.dueno === yo.id), v = donde.value; donde.replaceChildren(...l.map((e) => h("option", { value: e.id, selected: e.id === v }, e.nombre + (e.estado === "listo" ? "" : " (parado o preparándose)")))); const listo = l.find((e) => e.id === donde.value)?.estado === "listo";
-    for (const b of botones) b.disabled = !listo; donde.hidden = !l.length; aviso.textContent = !l.length ? "No tienes ningún escritorio." : listo ? "" : "Inícialo y espera a que esté listo."; };
+  const poner = () => { const l = datos.escritorios.filter((e) => e.dueno === yo.id), v = donde.value; donde.replaceChildren(...l.map((e) => h("option", { value: e.id, selected: e.id === v }, e.nombre + (e.estado === "listo" ? "" : " (parado o preparándose)")))); const el = l.find((e) => e.id === donde.value), listo = el?.estado === "listo";
+    for (const b of botones) b.disabled = !listo; donde.hidden = !l.length; aviso.textContent = !l.length ? "No tienes ningún escritorio." : listo ? "" : el.no_abre || el.aviso || "Inícialo y espera a que esté listo."; };
   donde.addEventListener("change", poner);
   const pinta = (r) => {
     const p = r.pasadas, por = Object.fromEntries((r.criterios || []).map((c) => [c.id, c]));
