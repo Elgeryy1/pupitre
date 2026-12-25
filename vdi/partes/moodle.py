@@ -791,6 +791,10 @@ CREATE TABLE IF NOT EXISTS lti_usados(clave TEXT PRIMARY KEY, caduca REAL NOT NU
         self.a.hacer("UPDATE lti_plataformas SET activa=0, categoria='' WHERE categoria=?", categoria)      # otra podría llamarse igual después
 
     def al_mudar(self, de, a):
-        for t in ("lti_identidades", "lti_miembros", "lti_puestos", "lti_notas", "lti_entregas"):
-            self.a.hacer(f"UPDATE OR IGNORE {t} SET persona=? WHERE persona=?", a["id"], de["id"])
+        self.a.hacer("UPDATE lti_entregas SET persona=? WHERE persona=?", a["id"], de["id"])       # van con sus máquinas entregadas
         self.a.hacer("UPDATE lti_recursos SET autor=? WHERE autor=?", a["id"], de["id"])
+
+    def al_unir(self, de, a):
+        """La identidad abre la cuenta. Sus cursos y sus notas van con ella: sin identidad no se pueden poner al día ni enviar."""
+        for t in ("lti_identidades", "lti_miembros", "lti_puestos", "lti_notas"):
+            self.a.hacer(f"UPDATE OR IGNORE {t} SET persona=? WHERE persona=?", a["id"], de["id"])
