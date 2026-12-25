@@ -1,6 +1,7 @@
 import { colorDe, icono, portada } from "../dibujos.js";
 import { arbol, conArbol, cuanto } from "./arbol.js";
 import { donde, otroEquipo } from "./copias-fuera.js";
+import { verAlmacenes } from "./almacenes.js";
 import { enviado, ROLES, alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, cuando, datos, dialogo, ganchos, gb, guarda, h, intentar, junta, menuDe, pedir, pintar, plazo, refrescar, vacio, yo, esMinima, rams } from "../nucleo.js";
 import { cambiado, loQuePasa, loQueSeBorra, visto } from "./efecto.js";
 import { borrados } from "./despliegues-borrados.js";
@@ -30,10 +31,10 @@ async function renovar(ruta) {
   Object.assign(x, { dato, mal, hora: Date.now(), pidiendo: false });
   if (cambia && datos && VISTAS[ruta] === aqui()) pintar(true);
 }
-const VISTAS = { papelera: "papelera", "despliegues-borrados": "papelera", almacenaje: "almacenamiento", copias: "copias" };
+const VISTAS = { papelera: "papelera", "despliegues-borrados": "papelera", almacenaje: "almacenamiento", almacenes: "almacenamiento", copias: "copias" };
 const alEntrar = (ruta) => () => { if (sabido.has(ruta)) renovar(ruta); };
 ganchos.datos.push(() => {
-  for (const [ruta, vista] of Object.entries(VISTAS)) if (vista === aqui() && sabido.has(ruta) && Date.now() - sabido.get(ruta).hora > (ruta === "almacenaje" ? 10000 : 2500)) renovar(ruta);
+  for (const [ruta, vista] of Object.entries(VISTAS)) if (vista === aqui() && sabido.has(ruta) && Date.now() - sabido.get(ruta).hora > (ruta === "almacenaje" || ruta === "almacenes" && sabido.get(ruta).dato?.traslado?.fase !== "moviendo" ? 10000 : 2500)) renovar(ruta);
 });
 const hacer = (f, bien) => intentar(async () => { const r = await f(); for (const x of sabido.values()) x.hora = 0; return r; }, bien);
 const esperando = (x) => [x.mal ? h("p", { class: "nota mal" }, x.mal) : h("p", { class: "cargando" }, "Cargando…")];
@@ -211,7 +212,7 @@ let reparto = "escritorio";
 function verEspacio() {
   const x = traer("almacenaje"), r = x.dato, cabeza = cinta("Almacenamiento", "Lo que ocupa cada escritorio en el servidor");
   if (!r) return [cabeza, esperando(x)];
-  const { total, libre } = r.disco, admin = yo.rol === "admin", suma = (l, f) => l.reduce((n, e) => n + f(e), 0), todo = (e) => e.ocupado + e.en_puntos;
+  const { total, libre } = r.disco, admin = yo.rol === "admin", almacenes = admin && traer("almacenes").dato, suma = (l, f) => l.reduce((n, e) => n + f(e), 0), todo = (e) => e.ocupado + e.en_puntos;
   const juntar = (clave, nombre) => { const m = new Map(); for (const e of r.escritorios) { const k = clave(e), y = m.get(k) || { nombre: nombre(e), n: 0, ocupado: 0, en_puntos: 0 }; y.n++; y.ocupado += e.ocupado; y.en_puntos += e.en_puntos; m.set(k, y); } return [...m.values()].map((y) => ({ ...y, sub: varios(y.n, "escritorio", "escritorios") })); };
   const filas = { escritorio: () => r.escritorios.map((e) => ({ ...e, sub: e.dueno_nombre + (e.grupo ? ` · ${e.grupo}` : "") })), persona: () => juntar((e) => e.dueno, (e) => e.dueno_nombre), grupo: () => juntar((e) => e.categoria + "/" + e.grupo, (e) => e.grupo || "Sin grupo"),
     entrega: () => (r.entregas || []).map((x) => ({ ...x, en_puntos: 0 })), categoria: () => juntar((e) => e.categoria, (e) => datos.categorias.find((c) => c.id === e.categoria)?.nombre || e.categoria), plantilla: () => r.plantillas.map((t) => ({ ...t, en_puntos: 0, sub: t.estado === "papelera" ? "En la papelera" : t.estado === "convertida" ? "Convertida en escritorio" : t.comparte ? "Comparte disco con otra" : "" })) }[reparto]().sort((a, b) => todo(b) - todo(a));
@@ -221,6 +222,7 @@ function verEspacio() {
   return [cabeza, h("div", { class: "cifras" }, h("div", { class: "caja cifra ancha" }, h("span", { class: "tenue" }, "Disco del servidor"), h("strong", {}, `${peso(libre)} libres`), barra(total - libre, total, "Disco del servidor en uso"), h("span", { class: "tenue" }, `${peso(total - libre)} usados de ${peso(total)}` + (admin ? `. Pupitre ocupa ${peso(r.pupitre)}` : ""))),
     cifra("Escritorios", peso(suma(r.escritorios, (e) => e.ocupado)), varios(r.escritorios.length, "disco", "discos")), cifra("Puntos de recuperación", peso(suma(r.escritorios, (e) => e.en_puntos)), varios(suma(r.escritorios, (e) => e.puntos), "punto", "puntos")),
     cifra("Plantillas", peso(suma(r.plantillas, (t) => t.ocupado) + (r.versiones || 0)), r.versiones ? `${peso(r.versiones)} en versiones anteriores que aún se usan` : varios(r.plantillas.length, "plantilla", "plantillas")), r.entregas?.length > 0 && cifra("Máquinas entregadas", peso(suma(r.entregas, (x) => x.ocupado)), varios(r.entregas.length, "máquina", "máquinas")), papelera > 0 && cifra("En la papelera", peso(papelera), "Incluido en lo anterior")),
+  verAlmacenes(almacenes, { peso, barra, hacer }),
   h("div", { class: "util" }, h("div", { class: "reparto", role: "group", "aria-label": "Repartir por" }, Object.entries(opciones).map(([k, t]) => h("button", { class: "suave", "aria-pressed": String(k === reparto), "data-k": "r" + k, onclick: () => { reparto = k; pintar(true); } }, t))), h("span", { class: "hueco" }),
     alMenos("gestor") && boton("ajustes", "Ajustes", "suave", ajustar), admin && boton("buscar", "Buscar discos sueltos", "suave", huerfanos)),
   filas.length ? cuadro([{ escritorio: "Escritorio", persona: "Persona", grupo: "Grupo", categoria: "Categoría", plantilla: "Plantilla", entrega: "Entrega" }[reparto], "Disco", ...(["plantilla", "entrega"].includes(reparto) ? [] : ["Puntos"]), "Total", ...(reparto === "escritorio" ? [""] : [])], filas.map((f) => [
@@ -282,5 +284,5 @@ ganchos.encima.push(() => datos?.copias?.aviso && aqui() !== "copias" ? [h("p", 
 ganchos.vistas.push({ id: "plantillas", titulo: "Plantillas", ver: verPlantillas, icono: "plantillas", rol: "docente", seccion: "Docencia", orden: 20 },
   // El alumnado solo la ve cuando tiene algo dentro.
   { id: "papelera", titulo: "Papelera", ver: verPapelera, icono: "papelera", get rol() { return datos?.papelera?.n ? "alumno" : "docente"; }, seccion: "", orden: 80, al_entrar: alEntrar("papelera") },
-  { id: "almacenamiento", titulo: "Almacenamiento", ver: verEspacio, icono: "disco", rol: "docente", seccion: "Gestión", orden: 60, al_entrar: alEntrar("almacenaje") },
+  { id: "almacenamiento", titulo: "Almacenamiento", ver: verEspacio, icono: "disco", rol: "docente", seccion: "Gestión", orden: 60, al_entrar: () => { alEntrar("almacenaje")(); alEntrar("almacenes")(); } },
   { id: "copias", titulo: "Copias de seguridad", ver: verCopias, icono: "copia", rol: "admin", seccion: "Gestión", orden: 70, al_entrar: alEntrar("copias") });

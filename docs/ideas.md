@@ -87,7 +87,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ Ensayo semanal: restaurar una copia y ver que arranca (empezado en `servidor`)
 - ⬜ Copias cifradas y que no arranquen en hora de clase
 - ⬜ Decir por escritorio cuándo fue su última copia buena
-- 🔒 Varios almacenes y mover discos entre ellos: hace falta otro disco
+- ⬜ Varios almacenes y mover discos entre ellos (hecho en `g/varios-almacenes`, sin unir)
 
 **Reservas, uso y avisos**
 - ⬜ Cambiar una reserva, reservar para un despliegue y avisar por correo si se anula (hecho en `g/cambiar-reserva`, sin unir)

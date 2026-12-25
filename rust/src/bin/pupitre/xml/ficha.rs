@@ -11,6 +11,8 @@ const CARPETA: &str = "/var/lib/libvirt/images/vdi";
 pub(crate) struct Real {
     /// La del almacén.
     pub carpeta: String,
+    /// Los discos que no están en `carpeta`, con su ruta entera.
+    pub sitios: std::collections::BTreeMap<String, String>,
     pub disco: String,
     /// La capa que tiene debajo, según el almacén: si no fuera esa, el disco se estropearía.
     pub base: Option<String>,
@@ -81,7 +83,10 @@ pub(crate) fn definir(
     real: Option<&Real>,
 ) -> Result<String, Error> {
     let carpeta = real.map_or(CARPETA, |r| &r.carpeta);
-    let disco = |nombre: &str| format!("{carpeta}/{nombre}");
+    let disco = |nombre: &str| match real.and_then(|r| r.sitios.get(nombre)) {
+        Some(ruta) => ruta.clone(),
+        None => format!("{carpeta}/{nombre}"),
+    };
     let ajuste = |k: &str| crate::sesion::ajuste(bd, k);
     let puerto =
         |k: &str| std::env::var(k).is_ok_and(|v| v.trim().parse::<u32>().is_ok_and(|n| n > 0));

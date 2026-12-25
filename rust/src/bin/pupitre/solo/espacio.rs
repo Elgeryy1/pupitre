@@ -30,7 +30,16 @@ pub(super) fn peso(m: &dyn Motor, volumen: &str, entera: bool) -> Result<i64, Er
 }
 /// Se mira al pedir la copia, y otra vez al hacerla.
 pub(super) fn cabe(m: &dyn Motor, volumen: &str, entera: bool) -> Result<bool, Error> {
-    Ok(m.espacio()?.1.saturating_sub(peso(m, volumen, entera)?) >= MARGEN)
+    // La copia entera es una plantilla nueva; la otra se queda junto a su disco.
+    let destino = if entera {
+        format!("{}-plantilla-nueva.qcow2", m.prefijo())
+    } else {
+        volumen.to_owned()
+    };
+    Ok(m.espacio_de(&destino)?
+        .1
+        .saturating_sub(peso(m, volumen, entera)?)
+        >= MARGEN)
 }
 /// Varios discos a la vez, sin lo que tengan debajo.
 pub(super) fn caben(m: &dyn Motor, volumenes: &[&str]) -> Result<bool, Error> {

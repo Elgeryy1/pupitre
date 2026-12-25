@@ -16,6 +16,8 @@ mod acceso_externo;
 mod ajustes_correo;
 mod ajustes_entradas;
 mod almacen_paquetes;
+pub(crate) mod almacenes;
+mod almacenes_portal;
 mod alta_plantilla;
 mod arbol;
 mod asistente;
@@ -220,6 +222,8 @@ pub(super) struct PortalSolo {
     pruebas: hora_punta::Pruebas,
     entregar: Arc<tokio::sync::Notify>,
     discos: Mutex<()>,
+    almacenes: Arc<almacenes::Almacenes>,
+    traslado: Mutex<Option<almacenes_portal::Traslado>>,
 }
 
 /// Lo que ocupa una petición mientras se calculan contraseñas.
@@ -832,11 +836,20 @@ impl PortalSolo {
         servidor::medir(true)?; // el uso del procesador sale de comparar con la lectura anterior
         let datos = base.parent().ok_or("Falta la carpeta de datos.")?;
         let yo = Arc::default();
+        let almacenes = almacenes::Almacenes::abrir(
+            &std::env::var("VDI_ALMACENES").unwrap_or_default(),
+            datos,
+            std::path::Path::new("/var/lib/libvirt/images/vdi"),
+        );
         let mut motor = match std::env::var("PUPITRE_LIBVIRT") {
             Ok(uri) if !uri.is_empty() => {
-                faenas::abrir(&uri, &yo, &bd.0).map_err(puesta::sin_libvirt)?
+                faenas::abrir(&uri, &yo, &bd.0, almacenes.clone()).map_err(puesta::sin_libvirt)?
             }
-            _ => Central::Simulado(Simulado::desde_base(&bd.0)?.con_discos(datos)),
+            _ => Central::Simulado(
+                Simulado::desde_base(&bd.0)?
+                    .con_discos(datos)
+                    .con_almacenes(almacenes.clone()),
+            ),
         };
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
         bd.a_la_vez(|bd| puesta::sembrar(bd, &motor, ahora))?;
@@ -882,6 +895,8 @@ impl PortalSolo {
         cuidado.fondo.iniciar_servidores(&bd.0)?;
         let puente = puente::Puente::nuevo(&motor, datos);
         Ok(Self {
+            almacenes,
+            traslado: Default::default(),
             yo,
             datos: datos.to_path_buf(),
             cola_recuperacion: Arc::new(tokio::sync::Semaphore::new(32)),
@@ -1155,6 +1170,7 @@ impl PortalSolo {
         }
         let copias = copias::ruta(&metodo, &camino);
         let capturar = captura::ruta(&metodo, &camino);
+        let almacen = almacenes_portal::ruta(&metodo, &camino);
         let prueba_correo = metodo == Method::POST && api == "acceso/correo/probar";
         let obligar_correo = metodo == Method::POST && api == "acceso/ajustes/correo_obligatorio";
         let ajustes_correo = metodo == Method::POST && api == "acceso/ajustes/correo";
@@ -1242,6 +1258,7 @@ impl PortalSolo {
             && !diagnostico
             && copias.is_none()
             && capturar.is_none()
+            && almacen.is_none()
             || r.headers().contains_key(header::UPGRADE)
         {
             return pendiente();
@@ -1508,6 +1525,9 @@ impl PortalSolo {
             }
             if let Some(o) = capturar {
                 return portal.atender_captura(o, &huella, &uri);
+            }
+            if let Some(o) = almacen {
+                return portal.atender_almacenes(o, &huella, datos); // mira discos: no retiene la base
             }
             if metodo == Method::POST && uri.path() == "/api/windows/controladores" {
                 return portal.descargar_windows(&huella, datos);

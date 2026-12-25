@@ -28,6 +28,7 @@ const DESCANSO: Duration = Duration::from_secs(30);
 /// Lo que se le dice al dueño cuando una orden no sale.
 fn publico(fallo: &str) -> &str {
     let claro = fallo.starts_with("Falta el disco del escritorio.")
+        || fallo.starts_with("El almacén «")
         || fallo.starts_with("El escritorio no ha respondido");
     if claro { fallo } else { FALLO }
 }
@@ -40,7 +41,18 @@ pub(super) fn paciencia(so: &str) -> Duration {
 /// Hasta que termine la copia, ese sitio no es de nadie más.
 fn apartar(k: &Kvm, origen: &str, entera: bool) -> Result<espacio::Hueco<'static>, Error> {
     let falta = espacio::peso(k, origen, entera)?;
-    let hueco = COPIAS.apartar(k.espacio()?.1, falta);
+    // El sitio del almacén donde va a quedar la copia.
+    let reg = k.almacenes();
+    let destino = if entera {
+        reg.uso(almacenes::USOS[1])
+    } else {
+        reg.donde(origen)
+    };
+    let libre = match destino.and_then(|a| reg.espacio(&a)) {
+        Some(x) => x,
+        None => k.principal()?,
+    };
+    let hueco = COPIAS.apartar(libre.1, falta);
     Ok(hueco.ok_or(espacio::NO_QUEDA)?)
 }
 
@@ -48,6 +60,9 @@ fn apartar(k: &Kvm, origen: &str, entera: bool) -> Result<espacio::Hueco<'static
 fn hacer(k: &mut Kvm, obra: &Obra, espera: Duration) -> Result<(), Error> {
     match obra {
         Obra::Encender { uuid, volumen } => {
+            if let Some(e) = k.almacenes().averia(volumen) {
+                return Err(e.into());
+            }
             if !k.existe_disco(volumen)? {
                 return Err("Falta el disco del escritorio. Recupéralo de una copia de seguridad o restáuralo para volver a empezar.".into());
             }
@@ -180,6 +195,7 @@ pub(super) fn abrir(
     uri: &str,
     yo: &Arc<std::sync::OnceLock<Weak<PortalSolo>>>,
     bd: &Connection,
+    almacenes: Arc<almacenes::Almacenes>,
 ) -> Result<Central, Error> {
     let (pozo, carpeta) = if uri.starts_with("test:") {
         ("default-pool", "/default-pool")
@@ -193,7 +209,7 @@ pub(super) fn abrir(
         let mut e = p.estado()?;
         e.bd.a_la_vez(|bd| f(bd))
     });
-    let mut k = Kvm::abrir(uri, pozo, carpeta, base)?;
+    let mut k = Kvm::abrir(uri, pozo, carpeta, base, almacenes)?;
     if cfg!(debug_assertions) && uri.starts_with("test:") {
         // El controlador de pruebas empieza vacío cada vez y no tiene filtros: se ponen los discos que dice la base.
         let sql = format!(
@@ -631,6 +647,7 @@ impl PortalSolo {
             plantillas::NO_PARA,
             plantillas::ELIMINADA,
             central::SIN_WINDOWS,
+            "El almacén «",
         ];
         let publico = publico.iter().any(|x| fallo.starts_with(x));
         let (nuevo, aviso) = match estado {
@@ -793,7 +810,7 @@ impl PortalSolo {
         let (vivos, congeladas) = (k.en_marcha()?, k.congeladas()?);
         // Al pararse o arrancar algo cambian los discos en uso: sin mirarlos, un temporal recién apagado no se deja borrar.
         let discos = if todo || vivos != r.vista.vivos {
-            Some((k.inventario()?, k.espacio()?))
+            Some((k.inventario()?, k.espacio()?, k.principal()?))
         } else {
             None
         };
@@ -930,8 +947,8 @@ impl PortalSolo {
         if real.cambios == r.cambios {
             let v = Arc::make_mut(&mut real.vista);
             v.vivos = vivos;
-            if let Some((discos, espacio)) = discos {
-                (v.discos, v.espacio) = (discos, espacio);
+            if let Some((discos, espacio, principal)) = discos {
+                (v.discos, v.espacio, v.principal) = (discos, espacio, principal);
             }
         }
         let mut copia = real.clone();

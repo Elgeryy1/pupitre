@@ -217,6 +217,18 @@ pub(super) fn iniciar(c: &mut Contexto<'_>, id: &str) -> Result<Option<String>, 
     if c.motor.ocupado(&volumen) {
         return Ok(Some(escritorios::OCUPADO.into()));
     }
+    let segundo: String = c.bd.query_row(
+        "SELECT coalesce(disco2,'') FROM escritorios WHERE id=?",
+        [id],
+        |r| r.get(0),
+    )?;
+    if let Some(m) = c
+        .motor
+        .averia(&volumen)
+        .or_else(|| c.motor.averia(&segundo))
+    {
+        return Ok(Some(m));
+    }
     if let Some(m) = retos::al_iniciar(c, id)? {
         return Ok(Some(m));
     }
