@@ -13,13 +13,14 @@ impl Motor for Camino {
         uuid: &str,
         programa: &str,
         args: &[String],
+        entrada: &str,
         espera: u64,
     ) -> io::Result<Option<Vec<u8>>> {
         use base64ct::{Base64, Encoding};
         let espera = Duration::from_secs(espera);
         if let Some(m) = self.0.real() {
             let args: Vec<_> = args.iter().map(String::as_str).collect();
-            let r = m.orden(uuid, programa, &args, espera);
+            let r = m.orden_con_entrada(uuid, programa, &args, Some(entrada), espera);
             return Ok(r.map_err(io::Error::other)?.map(|(_, sale)| sale));
         }
         let mudo = || io::Error::other("el agente no contesta");
@@ -32,9 +33,10 @@ impl Motor for Camino {
             let mut v: Value = serde_json::from_slice(&d).map_err(|_| mudo())?;
             Ok(v["return"].take())
         };
+        let entrada = Base64::encode_string(entrada.as_bytes());
         let pid = pedir(
             "guest-exec",
-            json!({"path":programa,"arg":args,"capture-output":true}),
+            json!({"path":programa,"arg":args,"input-data":entrada,"capture-output":true}),
         )?["pid"]
             .as_i64()
             .ok_or_else(mudo)?;
@@ -65,7 +67,10 @@ fn con_libvirt() -> Result<(), Error> {
     let fallos = json!({"agente":[bien(json!({"pid":7})), bien(sale), mudo, bien(json!([]))]});
     let (f, m) = de_mentira(tres(json!({})), fallos)?;
     let c = Camino(Puente::Real(m));
-    let orden = |u: &str| c.orden(u, "/bin/sh", &["-c".into(), "ss".into()], 5);
+    let orden = |u: &str| {
+        let args = ["-c".into(), pupitre::guiones::LEE.into()];
+        c.orden(u, "/bin/sh", &args, "ss", 5)
+    };
     assert_eq!(orden("a")?.as_deref(), Some(&b"hola"[..]));
     // Mudo o con una respuesta que no vale, falla: se puede reintentar. Parado, no hay nada que contestar.
     assert!(orden("a").is_err() && orden("a").is_err());

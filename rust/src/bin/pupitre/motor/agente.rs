@@ -1,7 +1,8 @@
 //! El agente de dentro de cada máquina, por libvirt. Lo que contesta lo decide quien manda en ella: no es de fiar.
 use super::maquinas::{Maquinas, Res, codigo};
-use crate::solo::invitado::{CONSOLA, Canal, Falla, MAX_RESPUESTA, Res as Dentro};
+use crate::solo::invitado::{CONSOLA, Canal, Falla, MAX_RESPUESTA, Res as Dentro, por_powershell};
 use base64ct::{Base64, Encoding};
+use pupitre::guiones;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -20,6 +21,17 @@ type Salida = Option<(i64, Vec<u8>)>;
 impl Maquinas {
     /// Ejecuta en el invitado y devuelve el código y el principio de la salida. `None` si está parado o no acaba a tiempo.
     pub fn orden(&self, uuid: &str, ruta: &str, args: &[&str], espera: Duration) -> Res<Salida> {
+        self.orden_con_entrada(uuid, ruta, args, None, espera)
+    }
+    /// Los guiones van siempre por la entrada: los argumentos quedan apuntados dentro de la máquina.
+    pub fn orden_con_entrada(
+        &self,
+        uuid: &str,
+        ruta: &str,
+        args: &[&str],
+        entrada: Option<&str>,
+        espera: Duration,
+    ) -> Res<Salida> {
         let Some(d) = self.propia(uuid)? else {
             return Ok(None);
         };
@@ -29,7 +41,10 @@ impl Maquinas {
             let dentro = r.get_mut("return").filter(|v| v.is_object());
             Ok(dentro.ok_or(RARO)?.take())
         };
-        let datos = json!({"path":ruta,"arg":args,"capture-output":true});
+        let mut datos = json!({"path":ruta,"arg":args,"capture-output":true});
+        if let Some(e) = entrada {
+            datos["input-data"] = Base64::encode_string(e.as_bytes()).into();
+        }
         let pid = ga("guest-exec", datos)?["pid"].as_i64().ok_or(RARO)?;
         let fin = self.reloj.ahora() + espera;
         while self.reloj.ahora() < fin {
@@ -47,7 +62,9 @@ impl Maquinas {
     }
     fn guion(&self, uuid: &str, texto: &str, espera: u64) -> Res<Salida> {
         let espera = Duration::from_secs(espera);
-        self.orden(uuid, "/bin/sh", &["-c", texto], espera)
+        let entrada = guiones::por_la_entrada::<&str>(texto, &[]);
+        let args = ["-c", guiones::LEE, "sh"];
+        self.orden_con_entrada(uuid, "/bin/sh", &args, Some(&entrada), espera)
     }
     /// Si algo falla, aún no está listo.
     pub fn listo(&self, uuid: &str) -> bool {
@@ -90,8 +107,10 @@ impl Maquinas {
     pub fn vaciar_huecos(&self, uuid: &str, windows: bool) -> Res<bool> {
         let r = if windows {
             let guion = "Optimize-Volume -DriveLetter C -ReTrim";
-            let args = ["-NoProfile", "-NonInteractive", "-Command", guion];
-            self.orden(uuid, CONSOLA, &args, Duration::from_secs(300))?
+            let (args, entrada) = por_powershell(guion, &[]);
+            let args = args.each_ref().map(String::as_str);
+            let espera = Duration::from_secs(300);
+            self.orden_con_entrada(uuid, CONSOLA, &args, Some(&entrada), espera)?
         } else {
             self.guion(uuid, "fstrim -a", 120)?
         };

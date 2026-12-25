@@ -13,7 +13,7 @@ import subprocess
 import threading
 import time
 
-from solo_base import de_la_entrada, portales, registro, rust     # pone la raíz del proyecto en la ruta
+from solo_base import de_la_entrada, portales, registro, rust, sh_de_la_entrada     # pone la raíz del proyecto en la ruta
 import aiohttp
 from pruebas.test_portal import Falso
 
@@ -59,10 +59,9 @@ class Maquina:
                     return
 
     def corre(self, arg, entrada):
-        # Los guiones y los criterios llegan por la entrada; las órdenes sueltas, en los argumentos
-        if entrada:
-            guion, datos = de_la_entrada(arg, entrada)
-            arg = [guion, *datos]
+        # Todo llega por la entrada: con plazo los criterios, sin él los guiones sueltos.
+        guion, datos = de_la_entrada(arg, entrada) if len(arg) == 4 else sh_de_la_entrada(arg, entrada)
+        arg = [guion, *datos]
         guion = next((x for x in arg if x.startswith("g:")), None)
         if guion:
             cual = guion[2:].split()[0]

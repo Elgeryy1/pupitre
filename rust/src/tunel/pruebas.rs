@@ -125,20 +125,27 @@ impl Motor for Simulado {
         uuid: &str,
         programa: &str,
         args: &[String],
+        entrada: &str,
         espera: u64,
     ) -> io::Result<Option<Vec<u8>>> {
-        assert_eq!(
-            (uuid, programa, args[0].as_str(), args[2].as_str()),
-            ("u", "/bin/sh", "-c", "pupitre")
-        );
-        if args[1] == ESCUCHAN {
+        // En los argumentos, que quedan apuntados en la máquina, ni el guion ni sus datos.
+        assert_eq!((uuid, programa), ("u", "/bin/sh"));
+        assert_eq!(args, ["-c", guiones::LEE, "pupitre"]);
+        let (datos, guion) = entrada.split_once('\n').ok_or(io::ErrorKind::InvalidData)?;
+        if guion == ESCUCHAN {
+            assert_eq!(datos, "set --");
             assert_eq!(espera, 8);
             return Ok(Some(b"127.0.0.1:8000\n*:10022".to_vec()));
         }
-        assert_eq!(args[1], ARRANQUE);
-        assert_eq!((espera, args[4].as_str()), (25, "10022"));
+        // ARRANQUE lleva saltos de línea: los datos acaban donde empieza.
+        let datos = entrada
+            .strip_suffix(ARRANQUE)
+            .and_then(|d| d.strip_prefix("set -- '"))
+            .and_then(|d| d.strip_suffix("' '10022'\n"))
+            .ok_or(io::ErrorKind::InvalidData)?;
+        assert_eq!(espera, 25);
         self.veces.fetch_add(1, SeqCst);
-        let publica = PublicKey::from_openssh(&args[3]).map_err(io::Error::other)?;
+        let publica = PublicKey::from_openssh(datos).map_err(io::Error::other)?;
         *self.cliente.lock().unwrap() = Some(publica);
         Ok(Some(
             format!(

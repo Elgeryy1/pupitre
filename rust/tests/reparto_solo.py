@@ -16,13 +16,15 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from types import SimpleNamespace
 
 import aiohttp
 import libvirt
 import libvirt_qemu
 from aula_solo import DIA, TAREA, examen, gente, sesiones_de
-from solo_base import Falso, arrancar, portales, rust
+from solo_base import (PS_ARG, SH_CON_PLAZO, SH_LEE, Falso, arrancar, de_la_entrada, por_la_entrada, portales, ps_de_la_entrada, rust,
+                       sh_de_la_entrada)
 from vdi import archivos, tareas, windows
 
 # Cuánto se acortan los plazos en el grupo «prisa». El agente de mentira ejecuta los guiones de verdad mientras el portal espera:
@@ -83,14 +85,25 @@ class Agente:
 
     def guest_exec(self,path,arg,capture_output,input_data=None):
         assert capture_output is True
+        # Python manda el guion en los argumentos; que Rust no, lo mira el enchufe.
         if self.win:
-            assert path==windows.CONSOLA and arg[:5]==["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-EncodedCommand"]
-            texto=base64.b64decode(arg[5]).decode("utf-16-le")
-            nombre,=(k for k in ("PREPARA","CARPETAS","COLOCA","QUITA","LISTA") if texto==windows.ENTRADA+getattr(windows,k))
-            r=getattr(self,"win_"+nombre.lower())(*json.loads(base64.b64decode(input_data,validate=True).decode("ascii")))
+            assert path==windows.CONSOLA
+            if arg==PS_ARG:
+                guion,datos=ps_de_la_entrada(arg,input_data)
+            else:
+                assert arg[:5]==PS_ARG[:5]
+                guion=base64.b64decode(arg[5]).decode("utf-16-le").removeprefix(windows.ENTRADA)
+                datos=json.loads(base64.b64decode(input_data,validate=True).decode("ascii"))
+            nombre,=(k for k in ("PREPARA","CARPETAS","COLOCA","QUITA","LISTA") if guion==getattr(windows,k))
+            r=getattr(self,"win_"+nombre.lower())(*datos)
         else:
-            assert path=="/bin/sh" and arg[0]=="-c" and arg[2]=="sh" and arg[1] in windows.IGUAL and input_data is None
-            x=subprocess.run([path,*arg],capture_output=True,env={"PATH":f"{PROGRAMAS}:/usr/bin:/bin","CASA":str(self.casa),"LIBRE":str(self.libre)},cwd="/")
+            assert path=="/bin/sh"
+            if input_data is None:
+                assert arg[0]=="-c" and arg[2]=="sh" and arg[1] in windows.IGUAL
+            else:
+                assert sh_de_la_entrada(arg,input_data)[0] in windows.IGUAL
+            x=subprocess.run([path,*arg],input=base64.b64decode(input_data or ""),capture_output=True,
+                env={"PATH":f"{PROGRAMAS}:/usr/bin:/bin","CASA":str(self.casa),"LIBRE":str(self.libre)},cwd="/")
             r=x.returncode,x.stdout
         self.salidas[len(self.salidas)+100]=r
         return {"pid":len(self.salidas)+99}
@@ -168,8 +181,32 @@ class Agente:
         return res
 
     def igualada(self,o):
-        """Por si los dos portales piden lo mismo de otra forma."""
-        return o
+        """Python manda el guion en los argumentos y Rust por la entrada. Lo de Python, puesto igual que lo de Rust."""
+        d=o["arguments"]
+        if o["execute"]!="guest-exec":
+            return o
+        arg=d["arg"]
+        if d["path"]==windows.CONSOLA:
+            if arg==PS_ARG:
+                return o
+            guion=base64.b64decode(arg[5]).decode("utf-16-le").removeprefix(windows.ENTRADA)
+            datos=json.loads(base64.b64decode(d["input-data"]))
+            return {**o,"arguments":{**d,"arg":PS_ARG,"input-data":B(json.dumps([guion,*datos]).encode())}}
+        if "input-data" in d:
+            return o
+        _,guion,_,*datos=arg
+        return {**o,"arguments":{**d,"arg":["-c",SH_LEE,"sh"],"input-data":B(por_la_entrada(guion,datos).encode())}}
+
+    def de_rust(self,o):
+        """Lo que llega por el enchufe es de Rust: en «arg», solo un arranque fijo."""
+        if o["execute"]!="guest-exec":
+            return
+        d=o["arguments"]
+        if d["path"]==windows.CONSOLA:
+            ps_de_la_entrada(d["arg"],d["input-data"])
+        else:
+            assert d["path"]=="/bin/sh" and d["arg"][1] in (SH_LEE,SH_CON_PLAZO),d
+            (de_la_entrada if d["arg"][1]==SH_CON_PLAZO else sh_de_la_entrada)(d["arg"],d["input-data"])
 
     def disco(self):
         return {sin_azar(str(x.relative_to(self.casa))):None if x.is_dir() else x.read_bytes() for x in self.casa.rglob("*") if not x.is_symlink() and (x.is_dir() or x.is_file())}
@@ -183,6 +220,11 @@ class Agente:
             with c,c.makefile("rb") as f:
                 for l in f:
                     o=json.loads(l)
+                    try:
+                        self.de_rust(o)
+                    except BaseException:          # en un hilo se perdería: que la prueba falle entera
+                        traceback.print_exc()
+                        os._exit(1)
                     if self.mudo:
                         continue
                     r=json.dumps(OK(o["arguments"]["id"])).encode() if o["execute"]=="guest-sync" else self.contesta(l)

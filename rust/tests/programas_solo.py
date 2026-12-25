@@ -18,7 +18,7 @@ from api_claves import clave, poner
 from aula_solo import examen
 from directo_solo import GRUPO, TODOS, ConPantalla, espera, gente
 from pantalla_solo import IDS, TABLAS, Cruda, Todo, abiertas
-from solo_base import web
+from solo_base import sh_de_la_entrada, web
 from vdi.partes import visores
 from vdi.partes.examen import PERMISOS
 
@@ -180,7 +180,8 @@ async def agente(ordenes,lee,escribe):
             o=json.loads(l)
             a=o["arguments"]
             if o["execute"]=="guest-exec":
-                ordenes.append((a["path"],a["arg"]))
+                guion,datos=sh_de_la_entrada(a["arg"],a["input-data"])
+                ordenes.append((a["path"],["-c",guion,"sh",*datos]))
             r={"guest-sync":a.get("id"),"guest-exec":{"pid":5}}.get(o["execute"],{"exited":True,"exitcode":0})
             escribe.write(json.dumps({"return":r}).encode()+b"\n")
     except ConnectionError:

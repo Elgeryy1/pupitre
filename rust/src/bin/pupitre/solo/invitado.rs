@@ -2,6 +2,7 @@
 //! su dueño es administrador ahí dentro y puede cambiar el agente. Nada de lo que diga decide una ruta en el servidor.
 use super::{Error, tareas};
 use base64ct::{Base64, Encoding};
+use pupitre::guiones::{LEE as SH_LEE, LEE_CON_PLAZO, por_la_entrada};
 use serde::{Deserialize, de::DeserializeOwned, de::IgnoredAny};
 use serde_json::{Value, json};
 use std::{
@@ -301,9 +302,7 @@ impl<'a> Invitado<'a> {
         let orden = if self.windows {
             de_powershell(g.windows, args)
         } else {
-            let mut arg = vec!["-c", g.linux, "sh"];
-            arg.extend(args);
-            json!({"path":"/bin/sh","arg":arg,"capture-output":true})
+            de_sh(g.linux, args)
         };
         self.ejecutar(orden, segundos)
     }
@@ -343,7 +342,7 @@ impl<'a> Invitado<'a> {
         self.fin = Instant::now() + plazo(espera + 60.);
         let fuera = fuera.to_string();
         let entrada = Base64::encode_string(por_la_entrada(guion, args).as_bytes());
-        let orden = json!({"path":"/bin/sh","arg":["-c",DE_LA_ENTRADA,"sh",fuera],"input-data":entrada,"capture-output":true});
+        let orden = json!({"path":"/bin/sh","arg":["-c",LEE_CON_PLAZO,"sh",fuera],"input-data":entrada,"capture-output":true});
         let r: Value = self.ga("guest-exec", orden)?;
         let Proceso { pid } = serde_json::from_value(r).map_err(raro)?;
         let (t, mut pausa) = (Instant::now(), 0.03);
@@ -410,12 +409,6 @@ impl<'a> Invitado<'a> {
         };
         self.fin = Instant::now() + plazo(espera);
         let req = if self.windows {
-            const ORDEN_WIN: &str = r#"$i=New-Object Diagnostics.ProcessStartInfo 'powershell.exe',("-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand "+$a[0])
-$i.UseShellExecute=$false;$i.CreateNoWindow=$true;$i.WorkingDirectory=$env:SystemDrive+'\';$i.RedirectStandardInput=$true;$i.RedirectStandardOutput=$true;$i.RedirectStandardError=$true;$i.StandardOutputEncoding=[Text.Encoding]::UTF8
-$p=[Diagnostics.Process]::Start($i);$p.StandardInput.Close();$s=$p.StandardOutput.ReadToEndAsync();$e=$p.StandardError.ReadToEndAsync()
-if($p.WaitForExit([int]$a[1]*1000)){$c=$p.ExitCode}else{taskkill /T /F /PID $p.Id 2>&1|Out-Null;$c=124}
-if($s.Wait(2000)){$t=$s.Result;[Console]::Write($t.Substring(0,[Math]::Min($t.Length,[int]$a[2])))}
-if($c -lt 0 -or $c -gt 255){$c=1};exit $c"#;
             let dentro = format!(
                 "[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false;$ProgressPreference='SilentlyContinue';$global:fin=1\n& {{\n{orden}\n$global:fin=if($?){{0}}elseif($LASTEXITCODE){{$LASTEXITCODE}}else{{1}}\n}} 2>&1|Out-String -Width 400\nexit $global:fin\n"
             );
@@ -425,29 +418,12 @@ if($c -lt 0 -or $c -gt 255){$c=1};exit $c"#;
                     .flat_map(u16::to_le_bytes)
                     .collect::<Vec<_>>(),
             );
-            let guion = [ENTRADA, ORDEN_WIN].concat();
-            let guion_b64 = Base64::encode_string(
-                &guion
-                    .encode_utf16()
-                    .flat_map(u16::to_le_bytes)
-                    .collect::<Vec<_>>(),
-            );
             let s = segundos.to_string();
-            let args = [&dentro_b64[..], &s, "16000"];
-            json!({
-                "path": CONSOLA,
-                "arg": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", guion_b64],
-                "input-data": Base64::encode_string(lista_ascii(&args).as_bytes()),
-                "capture-output": true
-            })
+            de_powershell(ORDEN_WIN, &[&dentro_b64, &s, "16000"])
         } else {
             let s = segundos.to_string();
             let r = if root { "root" } else { "" };
-            json!({
-                "path": "/bin/sh",
-                "arg": ["-c", guion_linux, "sh", s, orden, r],
-                "capture-output": true
-            })
+            de_sh(guion_linux, &[&s, orden, r])
         };
         let Proceso { pid } = self.ga("guest-exec", req)?;
         let mut pausa = 0.02;
@@ -508,10 +484,19 @@ if($c -lt 0 -or $c -gt 255){$c=1};exit $c"#;
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
-        for l in carpetas.chunks(100) {
+        let mut queda = &carpetas[..];
+        while !queda.is_empty() {
+            // Con órdenes de más de 64 KB el agente se llega a quedar mudo, y en Base64 todo abulta más.
+            let mut largo = 0;
+            let n = queda.iter().take(100).take_while(|c| {
+                largo += c.len();
+                largo <= 32 << 10
+            });
+            let (l, resto) = queda.split_at(n.count().max(1));
             if self.guion(&CARPETAS, &[&[paso], l].concat())?.0 != 0 {
                 return problema("No se han podido crear las carpetas en el escritorio.");
             }
+            queda = resto;
         }
         for a in archivos {
             self.con_archivo(&format!("{paso}/{}", a.ruta), "wb", |yo, h| {
@@ -626,6 +611,14 @@ if($c -lt 0 -or $c -gt 255){$c=1};exit $c"#;
     }
 }
 
+/// La orden de la persona, en un proceso aparte que se corta entero al acabarse el tiempo.
+const ORDEN_WIN: &str = r#"$i=New-Object Diagnostics.ProcessStartInfo 'powershell.exe',("-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand "+$a[0])
+$i.UseShellExecute=$false;$i.CreateNoWindow=$true;$i.WorkingDirectory=$env:SystemDrive+'\';$i.RedirectStandardInput=$true;$i.RedirectStandardOutput=$true;$i.RedirectStandardError=$true;$i.StandardOutputEncoding=[Text.Encoding]::UTF8
+$p=[Diagnostics.Process]::Start($i);$p.StandardInput.Close();$s=$p.StandardOutput.ReadToEndAsync();$e=$p.StandardError.ReadToEndAsync()
+if($p.WaitForExit([int]$a[1]*1000)){$c=$p.ExitCode}else{taskkill /T /F /PID $p.Id 2>&1|Out-Null;$c=124}
+if($s.Wait(2000)){$t=$s.Result;[Console]::Write($t.Substring(0,[Math]::Min($t.Length,[int]$a[2])))}
+if($c -lt 0 -or $c -gt 255){$c=1};exit $c"#;
+
 /// «tamaño ruta», como lo escriben los dos guiones.
 fn renglon(x: &[u8]) -> Option<(u64, &str)> {
     let (tamano, ruta) = str::from_utf8(x).ok()?.split_once(' ')?;
@@ -638,24 +631,28 @@ pub(super) fn codificado(guion: &str) -> String {
     let b = guion.encode_utf16().flat_map(u16::to_le_bytes);
     Base64::encode_string(&b.collect::<Vec<_>>())
 }
-fn de_powershell(guion: &str, args: &[&str]) -> Value {
-    let guion = codificado(&[ENTRADA, guion].concat());
-    json!({"path":CONSOLA,"arg":["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-EncodedCommand",guion],
-        "input-data":Base64::encode_string(lista_ascii(args).as_bytes()),"capture-output":true})
+/// Un guion de sh con sus datos, los dos por la entrada.
+fn de_sh(guion: &str, args: &[&str]) -> Value {
+    let entrada = Base64::encode_string(por_la_entrada(guion, args).as_bytes());
+    json!({"path":"/bin/sh","arg":["-c",SH_LEE,"sh"],"input-data":entrada,"capture-output":true})
 }
-
-/// El agente apunta en el diario de la máquina la orden y sus argumentos, y ahí los puede leer quien administre dentro.
-/// Lo que entra por la entrada no se apunta: por ahí van el guion y sus datos. Luego el guion se queda sin entrada, como siempre.
-const DE_LA_ENTRADA: &str =
-    r#"exec timeout -k 2 "$1" /bin/sh -c 'g=$(cat); exec </dev/null; eval "$g"'"#;
-
-/// El guion con sus datos ya puestos en «$1», «$2»… Entre comillas simples, sh no interpreta nada.
-fn por_la_entrada(guion: &str, args: &[String]) -> String {
-    let mut res = String::from("set --");
-    for a in args {
-        res += &format!(" '{}'", a.replace('\'', r"'\''"));
-    }
-    res + "\n" + guion
+/// Los argumentos de PowerShell, siempre los mismos, y lo que se le da por la entrada: [guion, datos…].
+pub(crate) fn por_powershell(guion: &str, args: &[&str]) -> ([String; 6], String) {
+    let arg = [
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-EncodedCommand",
+        &codificado(ARRANQUE_WIN),
+    ]
+    .map(str::to_owned);
+    (arg, lista_ascii(&[&[guion], args].concat()))
+}
+fn de_powershell(guion: &str, args: &[&str]) -> Value {
+    let (arg, entrada) = por_powershell(guion, args);
+    let entrada = Base64::encode_string(entrada.as_bytes());
+    json!({"path":CONSOLA,"arg":arg,"input-data":entrada,"capture-output":true})
 }
 
 /// Una lista en JSON sin nada fuera de ASCII, como la escribe json.dumps de Python: PowerShell 5 la lee igual con cualquier página de códigos.
@@ -708,9 +705,9 @@ function Recta($p){while($p -and $p.Length -gt $h.Length){$i=Get-Item -LiteralPa
     };
 }
 pub(crate) const CONSOLA: &str = "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
-/// Delante de cada guion de PowerShell. Dentro, «$a» es la lista de datos.
-const ENTRADA: &str = r##"$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false;$a=ConvertFrom-Json ([Console]::In.ReadToEnd())
-"##;
+/// Lee de la entrada el guion y sus datos, y lo ejecuta. Dentro, «$a» es la lista de datos.
+/// Si lo último falla, sale con 1 como con `-EncodedCommand`: el punto se traga «$?», y se mira al final del guion.
+const ARRANQUE_WIN: &str = r##"$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false;$a=ConvertFrom-Json ([Console]::In.ReadToEnd());$g=$a[0];$a=@($a|select -Skip 1);. ([scriptblock]::Create($g+"`nif(-not `$?){exit 1}"))"##;
 /// Códigos de salida: 3 no está, 4 no hay cuenta, 5 no se puede, 6 no cabe.
 const PREPARA: Guion = Guion {
     linux: concat!(
@@ -775,6 +772,9 @@ while($p.Count -and $o.Length -lt 400000){foreach($f in Get-ChildItem -LiteralPa
 [Console]::Write($o.ToString())"##
     ),
 };
+
+#[cfg(test)]
+mod pruebas;
 
 #[test]
 fn lo_que_dice_el_invitado() {

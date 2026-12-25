@@ -24,7 +24,7 @@ import time
 import aiohttp
 from aula_solo import apuntar, examen, gente, quieta, sesiones_de, sin_registro
 from reparto_solo import CALLA, CORTA, FACTOR, OK, PRISA, Agente, B, Motor, reloj
-from solo_base import portales, registro, rust
+from solo_base import PS_ARG, SH_CON_PLAZO, por_la_entrada, portales, ps_de_la_entrada, registro, rust
 from vdi import comprobaciones, windows
 from vdi.partes import practicas
 
@@ -64,7 +64,6 @@ def llano(x):
     return [llano(v) for v in x] if isinstance(x,list) else re.sub(r"(Espera|after) \d+ (segundos|ms)",r"\1 # \2",x) if isinstance(x,str) else x
 
 
-DE_LA_ENTRADA="""exec timeout -k 2 "$1" /bin/sh -c 'g=$(cat); exec </dev/null; eval "$g"'"""
 
 
 class Casa(Agente):
@@ -74,25 +73,30 @@ class Casa(Agente):
         self.responde,self.procesos,self.entorno=responde,{},{}
 
     def igualada(self,o):
-        """Rust manda el guion y sus datos por la entrada, para que no queden en el diario de la máquina. Lo de Python, puesto igual."""
+        """Las comprobaciones de Python llevan el plazo, el guion y los datos en los argumentos: puestos como los manda Rust."""
         d=o["arguments"]
-        if self.win or o["execute"]!="guest-exec" or "input-data" in d:
-            return o
+        if self.win or o["execute"]!="guest-exec" or "input-data" in d or d["arg"][1]!='exec timeout -k 2 "$@"':
+            return super().igualada(o)
         _,_,_,plazo,sh,c,guion,_,*datos=d["arg"]
         assert (sh,c)==("/bin/sh","-c"),d
-        entrada="set --"+"".join(" '"+x.replace("'","'\\''")+"'" for x in datos)+"\n"+guion
-        return {**o,"arguments":{**d,"arg":["-c",DE_LA_ENTRADA,"sh",plazo],"input-data":B(entrada.encode())}}
+        return {**o,"arguments":{**d,"arg":["-c",SH_CON_PLAZO,"sh",plazo],"input-data":B(por_la_entrada(guion,datos).encode())}}
 
     def guest_exec(self,path,arg,capture_output,input_data=None):
         assert capture_output is True
         n=len(self.procesos)+100
         if self.win:
-            assert path==windows.CONSOLA and arg[:5]==["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-EncodedCommand"]
-            datos=json.loads(base64.b64decode(input_data,validate=True).decode("ascii"))
-            self.procesos[n]=self.responde(base64.b64decode(arg[5]).decode("utf-16-le"),datos)
+            assert path==windows.CONSOLA
+            if arg==PS_ARG:
+                guion,datos=ps_de_la_entrada(arg,input_data)
+                texto=windows.ENTRADA+guion
+            else:
+                assert arg[:5]==PS_ARG[:5]
+                texto=base64.b64decode(arg[5]).decode("utf-16-le")
+                datos=json.loads(base64.b64decode(input_data,validate=True).decode("ascii"))
+            self.procesos[n]=self.responde(texto,datos)
         else:
-            # El agente apunta los argumentos en el diario de la máquina: en Rust, ahí solo va el plazo.
-            assert path=="/bin/sh" and (input_data is None or len(arg)==4 and arg[3].isdigit()),arg
+            # Que Rust no deje nada en los argumentos lo mira el enchufe.
+            assert path=="/bin/sh",arg
             # Con SSH_CLIENT, bash lee .bashrc y ensucia la salida: el agente nunca viene de una sesión SSH.
             entorno={k:x for k,x in os.environ.items() if not k.startswith("SSH_")}
             p=subprocess.Popen([path,*arg],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,stdin=subprocess.PIPE,cwd="/",env=entorno)

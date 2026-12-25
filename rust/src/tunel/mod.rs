@@ -1,4 +1,5 @@
 //! Una conexión SSH por arranque del escritorio. La clave privada solo vive en memoria.
+use crate::guiones;
 use russh::{
     Disconnect, client,
     keys::{Algorithm, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate},
@@ -68,6 +69,7 @@ pub trait Motor: Send + Sync + 'static {
         uuid: &str,
         programa: &str,
         args: &[String],
+        entrada: &str,
         espera: u64,
     ) -> io::Result<Option<Vec<u8>>>;
     fn paso_local(
@@ -205,13 +207,14 @@ impl<M: Motor> Tuneles<M> {
         args: &[String],
         espera: u64,
     ) -> Result<Vec<u8>, Problema> {
-        let mut orden = vec!["-c".to_owned(), script.to_owned(), "pupitre".to_owned()];
-        orden.extend_from_slice(args);
+        let orden = ["-c", guiones::LEE, "pupitre"].map(str::to_owned);
+        let entrada = guiones::por_la_entrada(script, args);
         for vez in 0..6 {
             let m = self.motor.clone();
             let uuid = e.uuid.clone();
-            let argumentos = orden.clone();
-            match spawn_blocking(move || m.orden(&uuid, "/bin/sh", &argumentos, espera)).await {
+            let (argumentos, entrada) = (orden.clone(), entrada.clone());
+            let pide = move || m.orden(&uuid, "/bin/sh", &argumentos, &entrada, espera);
+            match spawn_blocking(pide).await {
                 Ok(Ok(Some(datos))) => return Ok(datos),
                 Ok(Err(_)) if vez < 5 => sleep(Duration::from_secs(1)).await,
                 _ => break,
