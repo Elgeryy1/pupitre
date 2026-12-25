@@ -271,7 +271,7 @@ fn partir(t: &str) -> Option<Partes<'_>> {
         let n = r.find(['/', '?', '#']).unwrap_or(r.len());
         (sitio, resto) = r.split_at(n);
     }
-    if !sitio.is_ascii() || sitio.contains('[') != sitio.contains(']') {
+    if sitio.contains('[') != sitio.contains(']') {
         return None;
     }
     let (resto, ancla) = resto.split_once('#').unwrap_or((resto, ""));
@@ -406,6 +406,8 @@ fn a_donde_lleva() {
         "data:text/html,x",
         "http:sitio.example",
         "http:///sitio.example",
+        "https://españa.example/ñ",
+        "//ñ",
     ] {
         assert!(matches!(destino(x, 8000), Destino::Lejos(_)), "{x}");
     }
