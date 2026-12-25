@@ -1070,3 +1070,8 @@ fn regresion_entradas_vigia() -> std::io::Result<()> {
 fn regresion_entradas_tuneles() -> std::io::Result<()> {
     partes("tests/regresion_entradas.py", &["tuneles"])
 }
+
+#[test]
+fn regresion_entradas_memoria() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["memoria"])
+}

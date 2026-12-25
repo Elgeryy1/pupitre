@@ -179,5 +179,24 @@ async def tuneles(cliente):
         await asyncio.gather(prueba(0),prueba(1))
 
 
+async def memoria(cliente):
+    """Las variables de un canal esperan en memoria: con doce megas se corta."""
+    async with pareja(cliente) as x:
+        k=asyncssh.generate_private_key("ssh-ed25519")
+        await x.poner_clave("alumno",k)
+        async with x.ssh(1,k) as s:
+            r=await s.run("eco 1",env={"LC_A":"x"*200000},encoding=None)
+            assert r.exit_status==0
+        try:
+            async with x.ssh(1,k) as s:
+                await s.run("eco 1",env={f"LC_{n}":"x"*200000 for n in range(60)},encoding=None,check=True)
+        except (asyncssh.Error,OSError):
+            pass
+        else:
+            raise AssertionError("se lo queda todo")
+        async with x.ssh(1,k) as s:
+            assert (await s.run("eco 1",encoding=None)).exit_status==0
+
+
 if __name__=="__main__":
-    correr(cabeceras=cabeceras,preguntas=preguntas,remoto=remoto,web=web,vigia=vigia,tuneles=tuneles)
+    correr(cabeceras=cabeceras,preguntas=preguntas,remoto=remoto,web=web,vigia=vigia,tuneles=tuneles,memoria=memoria)
