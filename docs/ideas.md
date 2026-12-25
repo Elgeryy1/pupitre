@@ -47,7 +47,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 **Escritorios**
 - ⬜ Más memoria y procesadores por escritorio, según la cuota
 - ✅ Iniciar, parar o eliminar varios escritorios marcados
-- ✅ Editar varios escritorios marcados
+- ⬜ Editar varios escritorios marcados. Está en la rama `g/varios-escritorios`, sin unir
 - ⬜ Aviso dentro del escritorio antes de apagarlo (hecho en la rama `g/aviso-apagado`, sin unir ni probar con máquinas de verdad)
 - ⬜ Apagado automático por tipo de cuenta, grupo y persona (hecho en la rama `g/apagado-personas`, sin unir; la prórroga con límites, en `g/prorroga-apagado`)
 - ⬜ Traer un disco ya hecho, por ejemplo de VirtualBox (hecho en su rama `g/traer-disco`, sin unir)
@@ -100,7 +100,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 **Motor y servidor**
 - ⬜ Colas separadas: forzar, iniciar y apagar, con «vas el 7.º» (en la rama `g/trabajos`, sin unir; falta probarlo con KVM)
 - ⬜ Dar por perdida a tiempo una orden que no contesta (empezado en `servidor`)
-- ✅ Decir siempre por qué se paró un escritorio (en Rust; falta prueba real)
+- ⬜ Decir siempre por qué se paró un escritorio. Está en la rama `g/por-que-se-paro`, sin unir; falta prueba real
 - ⬜ Borrar una cuenta en un solo paso, sin que pueda quedar a medias
 - ⬜ Configurar la red interna, por si choca con la del centro
 - ⬜ Pruebas automáticas al subir cambios, también de permisos y accesibilidad
