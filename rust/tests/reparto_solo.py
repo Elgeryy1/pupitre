@@ -803,6 +803,9 @@ async def hostiles(cliente):
                     assert (y[que]=="error")==(aviso not in ("","La carpeta «Entregar» está vacía.") and "fuera" not in aviso),(i,k,y)
         for x in await p.hasta("l",segundos=ESPERA):
             assert x["lento"]["reparto_aviso"]=="El escritorio responde demasiado despacio.",x
+        # Aunque se haya pasado el plazo, no queda la carpeta a medias
+        restos=[y.name for y in p.maquinas["lento"][1].casa.iterdir() if y.name.startswith(".pupitre")]
+        assert not restos,restos
         for x in await p.hasta("v",segundos=ESPERA):
             assert (x["vueltas"]["entrega"],x["vueltas"]["n"])==("hecho",2),x
         # Volver a intentarlo empieza de cero
