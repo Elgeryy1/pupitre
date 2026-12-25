@@ -325,12 +325,6 @@ fn poner_con(
     )? {
         return Ok(Err(f));
     }
-    if espacio::lleno(c.motor)? {
-        return Ok(Err(Cambio::fallo(
-            StatusCode::INSUFFICIENT_STORAGE,
-            espacio::LLENO,
-        )));
-    }
     if p.id != c.persona.id && sesion::permiso(c.bd, c.huella)? == Some(sesion::Permiso::Asistente)
     {
         return Ok(Err(Cambio::fallo(
@@ -365,6 +359,13 @@ fn poner_con(
     }
     if let Some(f) = nodos::colocar(c, &id, &u, &volumen)? {
         return Ok(Err(f));
+    }
+    // El sitio de los almacenes es del principal: el que va a un nodo no lo gasta.
+    if nodos::de(bd, &id)?.is_none() && espacio::lleno(c.motor)? {
+        return Ok(Err(Cambio::fallo(
+            StatusCode::INSUFFICIENT_STORAGE,
+            espacio::LLENO,
+        )));
     }
     if traido.is_some() {
         c.bd.execute(

@@ -101,6 +101,7 @@ pub(super) fn con<'b>(
         aula: &mut *c.aula,
         equipos: &mut *c.equipos,
         temporales: &[],
+        moviendo: &[],
     }
 }
 
@@ -1256,6 +1257,7 @@ fn vaciar(
         aula: &mut Default::default(),
         equipos: &mut Default::default(),
         temporales: &[],
+        moviendo: &[],
     };
     let es = bd
         .prepare(&format!(

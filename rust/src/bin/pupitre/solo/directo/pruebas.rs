@@ -69,6 +69,7 @@ impl Banco {
             aula: &mut self.aula,
             equipos: &mut Default::default(),
             temporales: &[],
+            moviendo: &[],
         })?;
         Ok((
             r.respuesta.status().as_u16(),
@@ -258,7 +259,25 @@ fn quien_esta_dentro() -> Result<(), Error> {
     // Administración viendo el portal como Ana: a Ana sí se le dice.
     let _suplente = entra(4, "Ana", true)?;
     assert_eq!(ve(4)?, json!([mira("Administración", "mirar")]));
+    // Los asistentes de IA, aparte de su persona y solo mientras dure su rastro. La copia de cada petición ve lo mismo.
     assert_eq!(b.aula.quien_mira("l", None)?, json!([]));
+    let mut pulso = b.aula.pulso.subscribe();
+    pulso.borrow_and_update();
+    let copia = b.aula.clone();
+    for (quien, nombre, modo, seg) in [
+        (3, "Zoe", "asistente", 60.),
+        (3, "Zoe", "asistente-mira", 60.),
+        (7, "Bea", "asistente", 0.),
+    ] {
+        copia.presentes.entra("l", quien, nombre.into(), modo, seg);
+    }
+    assert!(pulso.has_changed()?);
+    assert_eq!(
+        b.aula.quien_mira("l", Some(5))?,
+        json!([mira("Zoe", "asistente"), mira("Zoe", "asistente-mira")])
+    );
+    assert_eq!(b.aula.quien_mira("l", Some(3))?, json!([]));
+    assert_eq!(b.situacion(5, "l", 5)?["dentro"][0]["modo"], "asistente");
     assert_eq!(b.situacion(4, "e", 4)?["recogiendo"], "Memoria");
     assert_eq!(b.situacion(5, "l", 5)?["recogiendo"], Value::Null);
     Ok(())

@@ -168,6 +168,7 @@ impl PortalSolo {
                         aula: &mut aula,
                         equipos,
                         temporales: &[],
+                        moviendo: &[],
                     }),
                     Err(r) => Err(Fallo::Hecho(Cambio {
                         respuesta: r.unwrap_or_else(pendiente),

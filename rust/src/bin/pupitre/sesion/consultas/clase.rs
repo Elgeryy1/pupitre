@@ -87,18 +87,23 @@ pub(crate) fn horarios_de(bd: &Connection) -> Horarios<'_> {
 pub(super) fn horarios(bd: &Connection, p: &Persona) -> Result<Value, horarios::Error> {
     let h = horarios_de(bd);
     let mut lista = vec![];
+    // La tabla la crea el portal autónomo: sobre la base de antes no hay tandas que contar.
+    let tandas = bd
+        .prepare("SELECT 1 FROM sqlite_master WHERE name='arranques'")?
+        .exists([])?;
     for x in h.lista(p)? {
         let mut uno = json!({"id":x.id,"nombre":x.nombre,"ambito":x.ambito,"objeto":x.objeto,"dias":x.dias,
             "encender":x.encender,"apagar":x.apagar,"activo":i64::from(x.activo),"saltar":x.saltar,"resultado":x.resultado,
             "cuantos":h.escritorios(&x)?.len(),"pausa":h.pausa(&x)?,"de":h.responsable(&x)?.map(|(_,n)|n).unwrap_or_default()});
         // Solo en los que arrancan por tandas.
-        if let Some(m) = bd
-            .query_row(
-                "SELECT minutos FROM arranques WHERE origen='horario' AND de=?",
-                [x.id],
-                |f| f.get::<_, i64>(0),
-            )
-            .optional()?
+        if tandas
+            && let Some(m) = bd
+                .query_row(
+                    "SELECT minutos FROM arranques WHERE origen='horario' AND de=?",
+                    [x.id],
+                    |f| f.get::<_, i64>(0),
+                )
+                .optional()?
         {
             uno["antes"] = m.into();
         }

@@ -7,7 +7,7 @@ use std::sync::{
     atomic::{AtomicU32, Ordering},
 };
 
-const CARPETA: &str = "/var/lib/libvirt/images/vdi";
+use crate::motor::CARPETA;
 const CHIPS: [&str; 4] = ["k10temp", "coretemp", "zenpower", "cpu_thermal"];
 const RESERVA: i64 = 3072;
 

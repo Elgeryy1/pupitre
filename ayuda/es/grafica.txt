@@ -7,15 +7,15 @@ consigue: Que un escritorio use una tarjeta gráfica entera. La tarjeta se apart
 
 1. No apartes la única tarjeta que da imagen al servidor, ni la de la pantalla de un portátil: se quedaría sin pantalla.
 2. Activa la IOMMU en la BIOS del equipo. Suele llamarse `VT-d` en Intel y `IOMMU` o `AMD-Vi` en AMD.
-3. En el servidor, mira los códigos de la tarjeta con `lspci -nn`. Apunta también el de su sonido: van juntas. Son como `10de:1f07`.
-4. Añade a las opciones del núcleo, en `/etc/default/grub`, `intel_iommu=on` si es Intel, y `vfio-pci.ids=` con los códigos separados por comas.
+3. En el servidor, mira la tarjeta con `lspci -nnk`. Apunta su código, que es como `10de:1f07`, el de cada aparato que vaya con ella (sonido, USB) y los controladores de «Kernel modules».
+4. En `/etc/default/grub`, dentro de las comillas de `GRUB_CMDLINE_LINUX=`, añade `intel_iommu=on` si es Intel, y `vfio-pci.ids=` con los códigos separados por comas. No uses la línea acabada en `_DEFAULT`: en muchos servidores otro archivo la pisa.
 5. Si la tarjeta tiene controlador propio, escribe en `/etc/modprobe.d/vfio.conf` una línea `softdep` por cada uno, como `softdep nouveau pre: vfio-pci` o `softdep nvidia pre: vfio-pci`.
 6. Ejecuta `sudo update-grub` y `sudo update-initramfs -u`, y reinicia el servidor cuando no haya clase.
 7. Entra en {servidor} y mira [Gráficas]. Pulsa [Elegir quién] para decir quién puede usarla.
 8. En el menú del escritorio, abre [Recursos reservables] y marca [Necesita gráfica].
 
 Si falla
-- Dice que la usa el sistema: no se apartó al encender. Revisa los pasos 4 a 6.
+- Dice que la usa el sistema: no se apartó al encender. Comprueba con `cat /proc/cmdline` que están las opciones del paso 4 y revisa los pasos 5 y 6.
 - Dice que su grupo IOMMU está incompleto: en el mismo grupo hay otro aparato que no está apartado. Apártalo también si no lo necesita el servidor, o cambia la tarjeta de ranura.
 - El servidor no tiene la IOMMU activada: revisa la BIOS y las opciones del núcleo.
 - El escritorio arranca pero no usa la tarjeta: instala dentro su controlador. Algunas piden un escritorio con UEFI.

@@ -1,5 +1,5 @@
 import { icono, portada } from "./dibujos.js";
-import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, fijar, formulario, ganchos, gb, guarda, h, iniciales, injertar, intentar, junta, llano, logo, menuDe, nombreGrupo, nuevaClave, numeros, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, salir, sesion, yo, avisoAparte, porQue, cargarCentro, pestana, avisados, verAvisos } from "./nucleo.js";
+import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, fijar, formulario, ganchos, gb, guarda, h, iniciales, injertar, intentar, junta, llano, logo, menuDe, nombreGrupo, nuevaClave, numeros, oculto, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, salir, sesion, senas, sueltosDe, volver, yo, avisoAparte, porQue, cargarCentro, pestana, avisados, verAvisos } from "./nucleo.js";
 import { arrancarDeCero } from "./partes/suspender.js";
 import "./partes/indice.js";
 import { avisoApagado, nuevoEscritorio, puedeCrear } from "./partes/equipos.js";
@@ -17,6 +17,7 @@ export { ESTADOS, QUIETO, VIVO, abrir, chapa, clase, color, hacer, imagen, opcio
 
 // Puerta de entrada
 async function iniciar() {
+  porAbrir = null;
   clearTimeout(reloj); fijar({ datos: null }); huella = "";
   quitarDialogos();
   let r;
@@ -56,16 +57,30 @@ async function cambiarClave(d) { repetida(d, "nueva", "otra"); await api("clave"
 // Escritorios
 const ESTADOS = { creando: ["Preparando", "paso"], apagado: ["Parado", ""], arrancando: ["Arrancando", "paso"], listo: ["En marcha", "listo"], apagando: ["Parando", "paso"], restaurando: ["Restaurando", "paso"], guardando: ["Guardando plantilla", "paso"], copiando: ["Copiando disco", "paso"], desechando: ["Eliminando", "paso"], borrando: ["Eliminando", "paso"], error: ["Error", "error"], suspendiendo: ["Suspendiendo", "paso"], suspendido: ["Suspendido", ""] };
 const VIVO = ["listo", "arrancando"], QUIETO = ["apagado", "error"];
-const hacer = (e, que, bien) => intentar(() => api(`escritorios/${e.id}/${que}`, "POST"), bien);
-const abrir = (e) => { const f = junta("principal", e)[0]; if (f) f(); else location.href = "/consola?id=" + encodeURIComponent(e.id); };
-// La consola ya espera a que arranque. Un programa aparte se abre cuando el escritorio está en marcha, si no tarda demasiado.
-const porAbrir = new Map();
+const hacer = (e, que, bien) => { if (que !== "encender" && porAbrir?.id === e.id) porAbrir = null; return intentar(() => api(`escritorios/${e.id}/${que}`, "POST"), bien); };
+const abrir = (e) => { porAbrir = null; const f = junta("principal", e)[0]; if (f) f(); else location.href = "/consola?id=" + encodeURIComponent(e.id); };
+// «Iniciar y abrir»: la consola ya espera a que arranque. Un programa aparte se abre cuando el escritorio está en marcha
+// y ya responde.
+// Solo queda pendiente lo último que se pidió, y se olvida si la persona para, abre otro, cambia de sección o sale.
+let porAbrir = null;
 async function iniciarYAbrir(e) {
-  if (!await hacer(e, "encender")) return;
+  const p = porAbrir = { id: e.id };
+  if (!await hacer(e, "encender") || porAbrir !== p) { if (porAbrir === p) porAbrir = null; return; }       // el porqué ya se ha avisado
   if (!junta("principal", e).length) return abrir(e);
-  porAbrir.set(e.id, Date.now() + 180000); avisar("Se abrirá en cuanto arranque.");
+  p.hasta = Date.now() + 180000; abrirPendiente(); pintar(true);
 }
-ganchos.datos.push(() => { for (const [id, tope1] of porAbrir) { const e = datos.escritorios.find((x) => x.id === id); if (e && (e.estado === "arrancando" || (e.estado === "listo" && junta("mando", e)[0]?.espera)) && Date.now() < tope1) continue; porAbrir.delete(id); if (e?.estado === "listo") abrir(e); } });
+function abrirPendiente() {
+  const p = porAbrir; if (!p?.hasta) return;
+  const e = datos.escritorios.find((x) => x.id === p.id);
+  const falta = e?.estado === "listo" && junta("mando", e)[0]?.espera;          // en marcha, pero aún no responde
+  if (e && !e.no_abre && (e.estado === "arrancando" || falta) && Date.now() < p.hasta) return;
+  porAbrir = null;
+  if (!e) return;
+  if (e.estado === "listo" && !e.no_abre && !falta) return abrir(e);
+  avisar(`«${e.nombre}» no se ha abierto: ${e.no_abre || e.aviso || (e.estado === "arrancando" || falta ? "tarda demasiado. Ábrelo cuando esté en marcha." : "se ha parado antes de estar en marcha.")}`, true);
+}
+ganchos.datos.push(abrirPendiente);
+ganchos.salir.push(() => { porAbrir = null; });
 const ajena = (e) => e.dueno !== yo.id;
 // Lo tuyo, siempre en turquesa. Cada grupo, su propio color en todas las vistas.
 const color = (e) => { if (e.dueno === yo.id) return 0; const g = [...new Set(datos.escritorios.filter(ajena).map((x) => x.grupo))].sort(); return 1 + g.indexOf(e.grupo) % 5; };
@@ -82,7 +97,7 @@ function opciones(e) {
   if (vivo || e.estado === "apagando") l.push(["Forzar parada", () => confirmar("Forzar la parada", "Se corta la corriente al escritorio. Se puede perder lo que no esté guardado.", "Forzar", () => hacer(e, "forzar"))]);
   if (docente && e.estado === "listo") l.push(["Guardar como plantilla", () => pedir("Guardar como plantilla", "El escritorio se parará y su contenido completo servirá de punto de partida para otros. Antes, cierra sesión en webs y borra lo personal: todo se copia." + (e.disco2_gb ? " Su segundo disco no se guarda." : ""),
     [["nombre", "Nombre de la plantilla", { maxlength: 40 }], ["detalle", "Descripción", { maxlength: 140, required: false }]], "Guardar plantilla", (d) => api("plantillas", "POST", { ...d, escritorio: e.id }))]);
-  if ((vivo || quieto) && !e.sin_restaurar && !e.propio) l.push(["Restaurar", () => confirmar(`Restaurar «${e.nombre}»`, `El escritorio${ajena(e) ? ` de ${e.dueno_nombre}` : ""} vuelve al estado de la plantilla. ` + (e.disco2_gb ? "El segundo disco se queda como está. " : "") + (guarda(e.categoria) ? `Lo que hay ahora se guarda ${plazo(guarda(e.categoria))} en sus puntos de recuperación.` : "Se borran para siempre todos sus archivos y programas."), guarda(e.categoria) ? "Restaurar" : "Borrar y restaurar", () => hacer(e, "restaurar")), 1]);
+  if ((vivo || quieto) && !e.sin_restaurar && !e.propio) l.push(["Restaurar", () => confirmar(`Restaurar «${e.nombre}»`, `El escritorio${ajena(e) ? ` de ${e.dueno_nombre}` : ""} vuelve al estado de la plantilla. ` + (e.suelto ? `Ahora está suelto: volverá a depender de «${e.plantilla_nombre}». Se pierde lo que le diferencia de ella. ` : "") + (e.disco2_gb ? "El segundo disco se queda como está. " : "") + (guarda(e.categoria) ? `Lo que hay ahora se guarda ${plazo(guarda(e.categoria))} en sus puntos de recuperación.` : "Se borran para siempre todos sus archivos y programas."), guarda(e.categoria) ? "Restaurar" : "Borrar y restaurar", () => hacer(e, "restaurar")), 1]);
   l.push(...junta("opciones", e));
   if ((docente || e.creador === yo.id) && (vivo || quieto || e.estado === "suspendido")) l.push(["Eliminar", () => confirmar(`Eliminar «${e.nombre}»`, (e.estado === "suspendido" ? "Lo que quedó abierto sin guardar se pierde. " : "") + (guarda(e.categoria) ? `El escritorio de ${e.dueno_nombre} va a la papelera con todos sus archivos. Se puede recuperar durante ${plazo(guarda(e.categoria))}.` : `Se borra para siempre el escritorio de ${e.dueno_nombre} con todos sus archivos.`), "Eliminar", () => intentar(() => api("escritorios/" + e.id, "DELETE"))), 1]);
   return menuDe(e.id, l);
@@ -104,19 +119,20 @@ function principal(e, corto) {
   return m?.espera ? h("button", { class: "espera", "aria-disabled": "true", "data-k": "a" + e.id }, "Preparando…") : boton("abrir", corto ? "Abrir" : como, null, () => abrir(e), { "data-k": "a" + e.id, "aria-label": corto ? como : null, title: corto ? como : null });
 }
 const explica = (e, clase) => { const n = junta("mando", e)[0]?.nota; return n && h("p", { class: clase }, n); };
+const noAbrir = (e) => h("button", { class: "suave", title: "Se abrirá en cuanto arranque. Púlsalo para que no se abra solo.", "data-k": "n" + e.id, onclick: () => { porAbrir = null; pintar(true); } }, "No abrir solo");
 function mandos(e, corto) {
   if (e.no_abre) return [h("button", { class: "espera", disabled: true }, "Ahora no se puede abrir")];
   // Si no se pudo recuperar, lo dice su aviso: se puede reintentar o arrancar de cero.
   if (e.estado === "suspendido") return [e.aviso && h("button", { class: "suave", "data-k": "n" + e.id, onclick: () => arrancarDeCero(e) }, "Arrancar normal"), boton("iniciar", "Reanudar", "iniciar", () => hacer(e, "encender"), { "data-k": "e" + e.id })].filter(Boolean);
   if (QUIETO.includes(e.estado)) return [boton("iniciar", "Iniciar", "iniciar", () => hacer(e, "encender"), { "data-k": "e" + e.id }), !ajena(e) && boton("abrir", "Iniciar y abrir", null, () => iniciarYAbrir(e), { "data-k": "y" + e.id })].filter(Boolean);
-  if (e.estado === "listo") return [boton("parar", "Parar", "parar", () => hacer(e, "apagar"), { "data-k": "p" + e.id }), principal(e, corto), ...otras(e)];
-  if (e.estado === "arrancando") return [boton("parar", "Parar", "parar", () => hacer(e, "apagar"), { "data-k": "p" + e.id }), h("button", { class: "espera", disabled: true }, "Arrancando…")];
+  if (e.estado === "listo") return [boton("parar", "Parar", "parar", () => hacer(e, "apagar"), { "data-k": "p" + e.id }), principal(e, corto), porAbrir?.id === e.id && junta("mando", e)[0]?.espera && noAbrir(e), ...otras(e)].filter(Boolean);
+  if (e.estado === "arrancando") return [boton("parar", "Parar", "parar", () => hacer(e, "apagar"), { "data-k": "p" + e.id }), porAbrir?.id === e.id ? noAbrir(e) : h("button", { class: "espera", disabled: true }, "Arrancando…")];
   return [h("button", { class: "espera", disabled: true }, ESTADOS[e.estado][0] + "…")];
 }
 function informacion(e) {
   const dato = (k, v) => h("div", { class: "dato" }, h("dt", {}, k), h("dd", {}, v)), pieza = (i, x) => h("span", { class: "ficha" }, icono(i), x);
   const d = dialogo("Información", h("button", { class: "cerrar", "aria-label": "Cerrar", onclick: () => d.close() }, icono("cierra")), h("div", { class: "caja franja c" + color(e) }, h("div", { class: "entre" }, h("h3", {}, e.nombre), chapa(e)),
-    h("dl", {}, dato("De", e.dueno_nombre + (e.grupo ? ` · ${e.grupo}` : "")), dato("Plantilla", e.plantilla_nombre), dato("Creado", cuando(e.creado)), dato("Último acceso", cuando(e.visto))),
+    h("dl", {}, dato("De", e.dueno_nombre + (e.grupo ? ` · ${e.grupo}` : "")), dato("Plantilla", e.plantilla_nombre + (e.suelto ? " (suelto: ya no depende de ella)" : "")), dato("Creado", cuando(e.creado)), dato("Último acceso", cuando(e.visto))),
     h("div", { class: "fila" }, pieza("cpu", `${e.cpu} CPU`), pieza("ram", gb(e.ram)), pieza("red", e.red === "internet" ? "Con internet, sin red local" : "Sin red")), junta("informacion", e)));
 }
 function tarjeta(e) {
@@ -131,7 +147,7 @@ const casilla = (e) => h("input", { type: "checkbox", "data-k": "c" + e.id, "ari
 const COLUMNAS = [["Nombre", (e) => ajena(e) ? e.dueno_nombre : e.nombre], ["Plantilla", (e) => e.plantilla_nombre], ["Estado", (e) => ESTADOS[e.estado][0]], ["Último acceso", (e) => e.visto || 0]];
 function tabla(es) {
   const f = COLUMNAS.find(([n]) => n === orden[0])?.[1], l = f ? [...es].sort((a, b) => orden[1] * (typeof f(a) === "number" ? f(a) - f(b) : f(a).localeCompare(f(b), "es"))) : es;
-  return h("div", { class: "tabla" }, h("table", {}, h("thead", {}, h("tr", {}, marcando && h("th", {}, "Marcar"), h("th"), COLUMNAS.map(([n]) => h("th", { "aria-sort": n === orden[0] ? (orden[1] > 0 ? "ascending" : "descending") : null }, h("button", { class: "orden", "data-k": "o" + n, onclick: () => { orden = [n, n === orden[0] ? -orden[1] : 1]; pintar(true); } }, n, icono("ordena")))), h("th", {}, "Acciones"), h("th"))),
+  return h("div", { class: "tabla" }, h("table", {}, h("thead", {}, h("tr", {}, marcando && h("th", {}, "Marcar"), h("th", {}, oculto("Pantalla")), COLUMNAS.map(([n]) => h("th", { "aria-sort": n === orden[0] ? (orden[1] > 0 ? "ascending" : "descending") : null }, h("button", { class: "orden", "data-k": "o" + n, onclick: () => { orden = [n, n === orden[0] ? -orden[1] : 1]; pintar(true); } }, n, icono("ordena")))), h("th", {}, "Acciones"), h("th", {}, oculto("Información y más opciones")))),
     h("tbody", {}, l.map((e) => h("tr", { "data-id": e.id }, marcando && h("td", {}, casilla(e)), h("td", {}, h("div", { class: "mini c" + color(e) }, imagen(e))), h("td", {}, h("strong", {}, ajena(e) ? e.dueno_nombre : e.nombre), ajena(e) && h("div", { class: "tenue" }, e.nombre)), h("td", {}, e.plantilla_nombre), h("td", {}, chapa(e), junta("chapas", e), e.no_abre && h("div", { class: "tenue" }, e.no_abre), e.motivo_parada && h("div", { class: "tenue" }, porQue(e.motivo_parada)), avisoAparte(e) && h("div", { class: "tenue" }, e.aviso), avisoApagado(e), explica(e, "tenue explica")), h("td", { class: "tenue" }, cuando(e.visto)), h("td", {}, h("div", { class: "fila" }, mandos(e, true))), h("td", { class: "fin" }, h("div", { class: "fila" }, redondo("info", "Información", () => informacion(e)), opciones(e))))))),
     h("div", { class: "tenue cuenta" }, l.length === 1 ? "1 fila" : `${l.length} filas`));
 }
@@ -144,13 +160,13 @@ function clase() {
     "Preparar clase", async (d) => { const r = await api("clase", "POST", { ...numeros(d), nombres: d.lista.split("\n").map((x) => x.trim()).filter(Boolean) }); setTimeout(() => credenciales(r.personas, r.fallos), 50); });
 }
 const HECHO = { encender: "iniciando", apagar: "parando", restaurar: "restaurándose" };
-const grupo = async (g, categoria, accion) => { const r = await intentar(() => api("grupo", "POST", { grupo: g, categoria, accion })); if (r) { avisar(r.hechos ? `${r.hechos} ${r.hechos > 1 ? "escritorios" : "escritorio"} ${HECHO[accion]}.` : "No había nada que hacer."); if (r.fallos.length) avisar("No se ha podido con: " + r.fallos.join(" "), true); } };
+const grupo = async (g, categoria, accion) => { if (accion !== "encender") porAbrir = null; const r = await intentar(() => api("grupo", "POST", { grupo: g, categoria, accion })); if (r) { avisar(r.hechos ? `${r.hechos} ${r.hechos > 1 ? "escritorios" : "escritorio"} ${HECHO[accion]}.` : "No había nada que hacer."); if (r.fallos.length) avisar("No se ha podido con: " + r.fallos.join(" "), true); } };
 // Uno de usar y tirar se borra al pararse: hay que decirlo antes, con su nombre.
 function alParar(es) {
   const t = es.filter((e) => e.temporal);
   return (t.length < es.length ? "Los archivos guardados se conservan. Lo que esté a medias sin guardar se puede perder. " : "") + (t.length ? `Se borran para siempre, con todo lo que tienen, por ser de usar y tirar: ${t.slice(0, 5).map((e) => `«${e.nombre}»`).join(", ")}${t.length > 5 ? ` y ${t.length - 5} más` : ""}.` : "");
 }
-const pararTodos = (es) => confirmar("Parar todos los escritorios", `Se ${es.length > 1 ? `van a parar ${es.length} escritorios` : "va a parar 1 escritorio"}. ${alParar(es)}`, "Parar", () => aVarios(es, "Parando", (e) => api(`escritorios/${e.id}/apagar`, "POST")));
+const pararTodos = (es) => confirmar("Parar todos los escritorios", `Se ${es.length > 1 ? `van a parar ${es.length} escritorios` : "va a parar 1 escritorio"}. ${alParar(es)}`, "Parar", () => { porAbrir = null; return aVarios(es, "Parando", (e) => api(`escritorios/${e.id}/apagar`, "POST")); });
 // La misma orden a varios, de cuatro en cuatro. Al final dice con cuáles no se ha podido.
 async function aVarios(es, que, orden) {
   const nombres = new Map(es.map((e) => [e.id, `«${e.nombre}»` + (ajena(e) ? ` de ${e.dueno_nombre}` : "")])), mal = [];
@@ -166,7 +182,7 @@ const dejarDeMarcar = () => { marcando = false; marcados.clear(); pintar(true); 
 function barraMarcados(l) {
   const es = l.filter((e) => marcados.has(e.id)), parados = es.filter((e) => QUIETO.includes(e.estado) && !e.no_abre), vivos = es.filter((e) => VIVO.includes(e.estado));
   const quitables = es.filter((e) => (alMenos("docente") || e.creador === yo.id) && [...VIVO, ...QUIETO].includes(e.estado));
-  const manda = (lista, que, orden) => { dejarDeMarcar(); return aVarios(lista, que, orden); };
+  const manda = (lista, que, orden) => { if (que !== "Iniciando" && lista.some((e) => e.id === porAbrir?.id)) porAbrir = null; dejarDeMarcar(); return aVarios(lista, que, orden); };
   const eliminar = () => {
     const fijo = quitables.filter((e) => !guarda(e.categoria)), otros = quitables.length - 10, uno = quitables.length === 1;
     const d = dialogo(uno ? "Eliminar 1 escritorio" : `Eliminar ${quitables.length} escritorios`, h("ul", {}, quitables.slice(0, 10).map((e) => h("li", {}, `«${e.nombre}» de ${e.dueno_nombre}`)), otros > 0 && h("li", {}, `y ${otros} más`)),
@@ -227,7 +243,7 @@ function verEscritorios() {
     const { grupo: g, categoria: c } = es[0], suyos = todos.filter((e) => e.grupo === g && e.categoria === c && e.dueno !== yo.id), nombre = g && nombreGrupo({ nombre: g, categoria: c });
     return h("section", { class: `grupo c${color(es[0])}`, "data-id": c + "/" + g }, h("div", { class: "titular" }, h("div", {}, h("h2", {}, nombre || "Sin grupo"), h("span", { class: "tenue" }, `${suyos.filter((e) => e.estado === "listo").length} de ${suyos.length} en marcha`)),
       g && boton("iniciar", "Iniciar todos", "suave", () => grupo(g, c, "encender")), g && boton("parar", "Parar todos", "suave", () => grupo(g, c, "apagar")),
-      g && h("button", { class: "peligro", onclick: () => confirmar(`Restaurar todo ${nombre}`, `Los ${suyos.length} escritorios del grupo vuelven a la plantilla. ` + (guarda(c) ? `Lo que hay ahora en cada uno se guarda ${plazo(guarda(c))} en sus puntos de recuperación.` : "Se borran para siempre los archivos del alumnado."), guarda(c) ? "Restaurar todos" : "Borrar y restaurar", () => grupo(g, c, "restaurar")) }, "Restaurar todos")), pinta(es));
+      g && h("button", { class: "peligro", onclick: () => confirmar(`Restaurar todo ${nombre}`, `Los ${suyos.length} escritorios del grupo vuelven a la plantilla.${sueltosDe(suyos)} ` + (guarda(c) ? `Lo que hay ahora en cada uno se guarda ${plazo(guarda(c))} en sus puntos de recuperación.` : "Se borran para siempre los archivos del alumnado."), guarda(c) ? "Restaurar todos" : "Borrar y restaurar", () => grupo(g, c, "restaurar")) }, "Restaurar todos")), pinta(es));
   }), faltan > 0 && h("div", { class: "fila centro mas" }, h("button", { class: "suave", "data-k": "mas", onclick: mostrarMas }, `Mostrar más (quedan ${faltan})`)), marcando && barraMarcados(l)];
 }
 // La lista de escritorios, buscando ya ese nombre.
@@ -252,15 +268,15 @@ function repintar(forzar) {
   // No quitarle de las manos lo que está pulsando o eligiendo: se pinta en la siguiente vuelta.
   if (!forzar && (apretado || Date.now() < eligiendo || document.activeElement?.matches?.("main textarea, main input[type=date], main input[type=time], main input[type=datetime-local]"))) return;
   huella = nueva; pintado = Date.now(); eligiendo = 0;
-  const abiertos = [...app.querySelectorAll("details[open]")].map((d) => d.dataset.k), enfocado = document.activeElement, activo = enfocado?.closest?.("[data-k]"), foco = activo?.dataset.k, cursor = activo?.selectionStart, r = datos.recursos;
+  const abiertos = [...app.querySelectorAll("details[open]")].map((d) => d.dataset.k), enfocado = document.activeElement, senal = senas(enfocado), activo = enfocado?.closest?.("[data-k]"), foco = activo?.dataset.k, cursor = activo?.selectionStart, r = datos.recursos;
   document.title = (alMenos("docente") && datos.ayudas?.length ? `(${datos.ayudas.length}) ` : "") + pestana(v.titulo);
-  const lado = h("div", { class: "lado" }, h("div", { class: "entre" }, logo(), h("button", { class: "limpio", "aria-label": "Plegar el menú", title: "Plegar el menú", "data-k": "pliega", onclick: () => { const c = app.querySelector(".marco").classList.toggle("corto"); localStorage.setItem("corto", c ? "1" : ""); } }, icono("pliega"))),
+  const lado = h("div", { class: "lado" }, h("button", { class: "salto", "data-k": "salto", onclick: () => document.getElementById("contenido").focus() }, "Ir al contenido"), h("div", { class: "entre" }, logo(), h("button", { class: "limpio", "aria-label": "Plegar el menú", title: "Plegar el menú", "data-k": "pliega", onclick: () => { const c = app.querySelector(".marco").classList.toggle("corto"); localStorage.setItem("corto", c ? "1" : ""); } }, icono("pliega"))),
     h("nav", { "aria-label": "Secciones" }, SECCIONES.map((s) => { const l = vistas().filter((x) => x.seccion === s); return l.length > 0 && [s && h("div", { class: "seccion" }, s), l.map((x) => h("a", { href: "#" + x.id, title: x.titulo, "aria-current": x.id === ruta ? "page" : null }, icono(x.icono), h("span", {}, x.titulo)))]; })),
     h("div", { class: "pie-lado" }, r && h("div", { class: "medida" }, h("div", {}, h("span", {}, "Memoria"), h("span", {}, `${gb(r.ram_uso)} de ${gb(r.ram_max)}`)), h("progress", { max: r.ram_max, value: r.ram_uso, "aria-label": "Memoria en uso" })),
       h("div", { class: "yo" }, h("button", { class: "limpio cuenta-yo", title: "Mi cuenta", onclick: miCuenta }, h("span", { class: "avatar" }, iniciales(yo.nombre)), h("span", {}, h("strong", {}, yo.nombre), h("small", {}, yo.rol === "alumno" && yo.grupo || ROL[yo.rol]))),
         h("button", { class: "limpio", "aria-label": "Cambiar entre claro y oscuro", title: "Claro u oscuro", "data-k": "tema", onclick: () => ponerTema(document.documentElement.dataset.tema === "oscuro" ? "claro" : "oscuro") }, icono("luna")),
         h("button", { class: "limpio", "aria-label": "Salir", title: "Salir", onclick: salir }, icono("salir")))));
-  const cuerpo = h("main", { class: "pag", "data-id": ruta + location.hash }, junta("encima"), v.ver());      // otra vista es otra página: no se mezcla
+  const cuerpo = h("main", { class: "pag", id: "contenido", tabindex: "-1", "data-id": ruta + location.hash }, junta("encima"), v.ver());      // otra vista es otra página: no se mezcla
   // El marco se conserva: si se cambiara, se saldría de la pantalla completa.
   const marco = app.querySelector(".marco");
   if (marco) injertar(marco, [lado, cuerpo]); else app.replaceChildren(h("div", { class: "marco" + (localStorage.getItem("corto") ? " corto" : "") }, lado, cuerpo));
@@ -270,6 +286,7 @@ function repintar(forzar) {
   // Si lo enfocado sigue en la página (quizá en otro sitio), se le devuelve; si se ha cambiado por otro, al de su misma clave.
   if (enfocado?.isConnected) { if (document.activeElement !== enfocado) enfocado.focus({ preventScroll: true }); }
   else if (foco) { const d = app.querySelector(`[data-k="${foco}"]`), x = d?.querySelector("summary") || d; x?.focus({ preventScroll: true }); if (cursor != null && x?.setSelectionRange) x.setSelectionRange(cursor, cursor); }
+  if (senal && !enfocado.isConnected) volver(senal);      // sin clave: el que diga lo mismo, del mismo dueño
 }
 // Lo que pide una persona se pinta siempre; el refresco solo, únicamente si algo cambia y no molesta.
 async function actualizar(forzar = false) {
@@ -302,7 +319,7 @@ async function verFotos() {
   setTimeout(verFotos, 3000);
 }
 conectar({ refrescar: () => actualizar(true), pintar: repintar, caducar: iniciar });
-addEventListener("hashchange", () => { tope = PAGINA; marcando = false; marcados.clear(); if (!yo) return; vistaActual().al_entrar?.(); if (yo && datos) { pintar(true); scrollTo(0, 0); } });
+addEventListener("hashchange", () => { tope = PAGINA; porAbrir = null; marcando = false; marcados.clear(); if (!yo) return; vistaActual().al_entrar?.(); if (yo && datos) { pintar(true); scrollTo(0, 0); } });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refrescar(); });
 addEventListener("pointerdown", () => { apretado = true; }, true);
 for (const x of ["pointerup", "pointercancel", "blur", "dragend"]) addEventListener(x, (ev) => { if (x !== "blur" || ev.target === window) setTimeout(() => { apretado = false; }); }, true);       // después del «click»

@@ -79,7 +79,7 @@ fn parar(bd: &Connection, m: &mut dyn Motor, t: &Turno, ahora: f64) -> Hecho<Opt
     for (_, v) in &discos {
         ocupan += m.medida(v)?.ocupado;
     }
-    if m.espacio()?.1 - ocupan < SITIO {
+    if m.espacio_de(&discos[0].1)?.1 - ocupan < SITIO {
         return Ok(Err(SIN_SITIO.into()));
     }
     bd.execute(

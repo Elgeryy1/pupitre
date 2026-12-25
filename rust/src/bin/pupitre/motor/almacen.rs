@@ -1,7 +1,10 @@
 //! Discos del almacén de libvirt. Traduce esa mitad de `vdi/motor.py` con las firmas del trait `Motor`.
 //! Aún no está conectado al portal: solo lo usa `pupitre motor discos`, siempre sobre `test:///default`.
-use super::{Enlace, Error, Plazos, libvirt as c_libvirt};
-use crate::solo::motor::{Contenido, Disco, GIB, Medida, base_escrita};
+use super::{Enlace, Error, Plazos, almacenes::Varios, libvirt as c_libvirt};
+use crate::solo::{
+    almacenes::Almacenes,
+    motor::{Contenido, Disco, GIB, Medida, base_escrita},
+};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -68,16 +71,65 @@ pub struct Libvirt {
     uri: String,
     pozo: String,
     enlace: Enlace<Connect>,
+    /// La carpeta de un almacén de más: su pozo se define y se inicia cuando hace falta, nunca solo al arrancar el equipo.
+    carpeta: Option<String>,
 }
 impl Libvirt {
     fn abrir(&self) -> Res<Connect> {
         virt::error::clear_error_callback();
         Ok(Connect::open(Some(&self.uri))?)
     }
+    fn nuevo(uri: &str, pozo: &str, carpeta: Option<String>) -> Self {
+        let direccion = uri.to_owned();
+        Self {
+            uri: uri.into(),
+            pozo: pozo.into(),
+            enlace: Enlace::nuevo(move || c_libvirt::conectar(&direccion), super::viva),
+            carpeta,
+        }
+    }
     /// Libvirt reparte las llamadas de cada hilo.
     fn pozo(&self) -> Res<StoragePool> {
         let c = self.enlace.c()?;
-        Ok(c.lookup_storage_pool_by_name(&self.pozo)?)
+        match &self.carpeta {
+            None => Ok(c.lookup_storage_pool_by_name(&self.pozo)?),
+            Some(carpeta) => self.de_carpeta(&c, carpeta),
+        }
+    }
+    fn de_carpeta(&self, c: &Connect, carpeta: &str) -> Res<StoragePool> {
+        if let Ok(p) = c.lookup_storage_pool_by_name(&self.pozo) {
+            if carpeta_de(&p)? == carpeta {
+                if !p.is_active()? {
+                    p.create(0)?;
+                }
+                return Ok(p);
+            }
+            // La carpeta del almacén ha cambiado en la configuración.
+            if p.is_active()? {
+                p.destroy()?;
+            }
+            p.undefine()?;
+        }
+        let x = format!(
+            "<pool type='dir'><name>{}</name><target><path>{}</path></target></pool>",
+            escapar(&self.pozo),
+            escapar(carpeta)
+        );
+        let p = c.define_storage_pool_xml(&x, 0)?;
+        p.create(0)?;
+        Ok(p)
+    }
+    /// El disco que se copia: de este pozo, o de otro si se da su ruta entera.
+    fn original(&self, p: &StoragePool, de: &str) -> Res<StorageVol> {
+        let Some((carpeta, nombre)) = de.rsplit_once('/') else {
+            return Ok(p.lookup_storage_vol_by_name(de)?);
+        };
+        for otro in self.enlace.c()?.list_all_storage_pools(0)? {
+            if otro.is_active()? && carpeta_de(&otro)? == carpeta {
+                return Ok(otro.lookup_storage_vol_by_name(nombre)?);
+            }
+        }
+        Err("No se encuentra el almacén del disco de origen.".into())
     }
     fn volumen(&self, nombre: &str) -> Res<StorageVol> {
         Ok(self.pozo()?.lookup_storage_vol_by_name(nombre)?)
@@ -89,13 +141,19 @@ impl Libvirt {
         empezar: impl FnOnce(&StorageVol, &Stream) -> Result<(), Fallo>,
     ) -> Res<Box<dyn Flujo>> {
         let c = propia.map_or_else(|| self.enlace.c(), Ok)?;
-        let v = c
-            .lookup_storage_pool_by_name(&self.pozo)?
-            .lookup_storage_vol_by_name(nombre)?;
+        let pozo = match &self.carpeta {
+            None => c.lookup_storage_pool_by_name(&self.pozo)?,
+            Some(carpeta) => self.de_carpeta(&c, carpeta)?,
+        };
+        let v = pozo.lookup_storage_vol_by_name(nombre)?;
         let s = Stream::new(&c, 0)?;
         empezar(&v, &s)?;
         Ok(Box::new(s))
     }
+}
+fn carpeta_de(p: &StoragePool) -> Res<String> {
+    let x = Element::parse(p.xml_desc(0)?.as_bytes())?;
+    Ok(texto(&x, "target/path").unwrap_or_default())
 }
 impl Pozo for Libvirt {
     fn xml(&self) -> Res<String> {
@@ -122,7 +180,7 @@ impl Pozo for Libvirt {
         let p = self.pozo()?;
         match de {
             None => StorageVol::create_xml(&p, xml, 0)?,
-            Some(o) => StorageVol::create_xml_from(&p, xml, &p.lookup_storage_vol_by_name(o)?, 0)?,
+            Some(o) => StorageVol::create_xml_from(&p, xml, &self.original(&p, o)?, 0)?,
         };
         Ok(())
     }
@@ -390,6 +448,7 @@ pub struct Almacen {
     pozo: Arc<dyn Pozo>,
     prefijo: String,
     cuentas: Option<(u32, u32)>,
+    reg: Arc<Almacenes>,
     /// Crear una capa y borrar un disco no se cruzan: los dos retienen este cerrojo. Una copia larga solo lo toma para apuntarse.
     capas: Arc<Mutex<Obras>>,
     plazo: Duration,
@@ -397,24 +456,33 @@ pub struct Almacen {
 }
 impl Almacen {
     pub fn nuevo(uri: &str, pozo: &str, prefijo: &str) -> Self {
-        let pozo = Libvirt {
-            uri: uri.into(),
-            pozo: pozo.into(),
-            enlace: Enlace::nuevo(
-                {
-                    let uri = uri.to_owned();
-                    move || c_libvirt::conectar(&uri)
-                },
-                super::viva,
-            ),
-        };
+        let pozo = Libvirt::nuevo(uri, pozo, None);
         Self::sobre(Arc::new(pozo), prefijo, cuentas())
+    }
+    /// Con los almacenes de más que permite la configuración.
+    pub fn con_almacenes(uri: &str, pozo: &str, prefijo: &str, reg: Arc<Almacenes>) -> Self {
+        let principal = Arc::new(Libvirt::nuevo(uri, pozo, None));
+        let (uri, pozo, suyo) = (uri.to_owned(), pozo.to_owned(), reg.clone());
+        let abrir = move |nombre: &str| -> Res<Arc<dyn Pozo>> {
+            let carpeta = suyo
+                .carpeta(nombre)
+                .ok_or("Ese almacén no está permitido.")?;
+            let marca = suyo.marca(nombre).ok_or("Ese almacén no está preparado.")?;
+            let pozo = format!("{pozo}-a{}", &marca[..marca.len().min(8)]);
+            let carpeta = carpeta.to_string_lossy().into_owned();
+            Ok(Arc::new(Libvirt::nuevo(&uri, &pozo, Some(carpeta))))
+        };
+        let varios = Varios::nuevo(principal, reg.clone(), prefijo, Box::new(abrir));
+        let mut a = Self::sobre(Arc::new(varios), prefijo, cuentas());
+        a.reg = reg;
+        a
     }
     fn sobre(pozo: Arc<dyn Pozo>, prefijo: &str, cuentas: Option<(u32, u32)>) -> Self {
         Self {
             pozo,
             prefijo: prefijo.into(),
             cuentas,
+            reg: Almacenes::ninguno(),
             capas: Arc::default(),
             plazo: Duration::from_secs(300),
             tramos: Plazos::nuevos("El almacén no contesta. Espera un momento.", 60),
@@ -491,6 +559,10 @@ impl Almacen {
         let d = rustix::fs::statvfs(carpeta)?;
         let medir = |bloques: u64| i64::try_from(d.f_frsize.saturating_mul(bloques));
         Ok((medir(d.f_blocks)?, medir(d.f_bavail)?))
+    }
+
+    pub(super) fn almacenes(&self) -> &Arc<Almacenes> {
+        &self.reg
     }
 
     // Crear. Sin refrescar nunca el pozo: libvirt lo rechaza mientras copia una plantilla.
@@ -592,6 +664,10 @@ impl Almacen {
     // Contenido, por una conexión aparte
     pub fn leer_disco(&self, nombre: &str) -> Res<Box<dyn Read + Send>> {
         Self::sin_obras(&cerrar(&self.capas), &[nombre])?;
+        self.releer(nombre)
+    }
+    /// También uno recién recibido que aún no cuenta: para comprobarlo antes de usarlo.
+    pub fn releer(&self, nombre: &str) -> Res<Box<dyn Read + Send>> {
         // El primer tramo se abre ya: un disco que no está falla aquí.
         let primero = self.pozo.bajar(nombre, Some((0, TOPE_LECTURA as u64)))?;
         Ok(Box::new(Lector {
@@ -742,11 +818,15 @@ impl Almacen {
         let tam = self.ficha(nombre)?.capacidad;
         let x = xml(nuevo, "bytes", tam, "qcow2", &permisos, "");
         let mut res = None;
-        self.en_obra(nuevo, None, false, || {
+        // La foto se hace donde está el disco.
+        self.reg.destino(nuevo, self.reg.donde(nombre).as_deref());
+        let hecho = self.en_obra(nuevo, None, false, || {
             self.pozo.crear(&x, None)?;
             res = Some(llenar().map_err(|e| self.deshacer(nuevo, e))?);
             Ok(())
-        })?;
+        });
+        self.reg.libre(nuevo);
+        hecho?;
         Ok(res.ok_or("La copia no ha terminado.")?)
     }
 
@@ -1165,7 +1245,12 @@ pub(super) mod pruebas {
                 .ok_or("Sin tipo.")?
                 .attributes["type"];
             if let Some(o) = de {
-                qemu_img(&["convert", "-O", tipo, &self.ruta(o), &ruta])?;
+                let o = if o.starts_with('/') {
+                    o.into()
+                } else {
+                    self.ruta(o)
+                };
+                qemu_img(&["convert", "-O", tipo, &o, &ruta])?;
                 return Ok(());
             }
             let gib = x

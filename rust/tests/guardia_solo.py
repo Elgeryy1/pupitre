@@ -14,7 +14,7 @@ import time
 import aiohttp
 
 from aula_solo import gente, sesiones_de
-from solo_base import portales, rust
+from solo_base import de_la_entrada, portales, rust
 from vdi.acceso_cuentas import huella
 
 # Después de importar: solo_base quita las variables VDI_ que encuentra.
@@ -55,8 +55,8 @@ class Maquina:
         if o["execute"]=="guest-sync":
             return {"return":a["id"]}
         if o["execute"]=="guest-exec":
-            assert a["path"]=="/bin/sh" and a["arg"][4:6]==["/bin/sh","-c"],a
-            self.salidas[len(self.salidas)+100]=self.corre(a["arg"][6],a["arg"][8:])
+            assert a["path"]=="/bin/sh",a
+            self.salidas[len(self.salidas)+100]=self.corre(*de_la_entrada(a["arg"],a.get("input-data")))
             return {"return":{"pid":len(self.salidas)+99}}
         cod,sale=self.salidas[a["pid"]]
         return {"return":{"exited":True,"exitcode":cod,"out-data":base64.b64encode(sale.encode()).decode()}}

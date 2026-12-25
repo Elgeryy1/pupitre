@@ -20,7 +20,7 @@ from vdi import almacen, web
 ARCHIVO = RAIZ / "rust/src/bin/pupitre/escritura/esquema.json"
 MARCA = 0x50555054
 # Las tablas que solo tiene Rust no salen de Python.
-PROPIAS = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)\(", (RAIZ / "rust/src/bin/pupitre/escritura/propias.sql").read_text("utf-8")))
+PROPIAS = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)\(", (RAIZ / "rust/src/bin/pupitre/escritura/propias.sql").read_text("utf-8"))) + ("paradas", "red_cortes", "prevision_disco", "avisos_solos")   # las crea cada parte, como en solo_base.py
 
 
 def montar(datos):

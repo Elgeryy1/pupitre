@@ -466,6 +466,8 @@ fn encender(
         ));
         let real = crate::xml::ficha::Real {
             carpeta: crate::nodo::CARPETA.into(),
+            // En un nodo no hay almacenes de más: todo en su carpeta.
+            sitios: Default::default(),
             disco: format!("{}/{}", crate::nodo::CARPETA, f.volumen),
             base,
             codigo: None,

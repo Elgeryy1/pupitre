@@ -2,7 +2,7 @@
 //! Sigue a `vdi/copias.py` (`otro_nombre`, `cambiar_base`, `restaurar`, `huella_disco`, `main`).
 use crate::{
     Error,
-    motor::almacen::Almacen,
+    motor::{CARPETA as CARPETA_KVM, POZO as POZO_KVM, almacen::Almacen},
     solo::copias::formato::{self, Disco, Manifiesto, Marcha},
 };
 use rand::Rng;
@@ -24,8 +24,6 @@ const GIB: u64 = 1 << 30;
 const MARGEN: i64 = 5 * (1 << 30);
 const TROZO: usize = 1 << 20;
 const URI_KVM: &str = "qemu:///system";
-const POZO_KVM: &str = "pupitre";
-const CARPETA_KVM: &str = "/var/lib/libvirt/images/pupitre";
 
 const USO: &str = "\
 Uso: pupitre copias listar <carpeta>
@@ -972,6 +970,13 @@ mod tests {
         m["firma"] = formato::firma(&m).into();
         fs::write(d.join("manifiesto.json"), formato::volcar(&m, false)).unwrap();
         d
+    }
+
+    #[test]
+    fn el_almacen_es_el_del_portal() {
+        let py = include_str!("../../../../vdi/motor.py");
+        assert!(py.contains(&format!("CARPETA = \"{CARPETA_KVM}\"")));
+        assert!(py.contains(&format!("POZO, RED, FILTRO = \"{POZO_KVM}\"")));
     }
 
     #[test]

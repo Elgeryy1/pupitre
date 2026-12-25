@@ -77,7 +77,7 @@ async def vuelta(navegador, url, sesiones, ancho):
     await caja.fill("parar practica")
     await foto(p, "parar")
     await p.keyboard.press("Enter")
-    await p.locator("article", has_text="Práctica de Redes").get_by_role("button", name="Iniciar").wait_for(timeout=15000)
+    await p.locator("article", has_text="Práctica de Redes").get_by_role("button", name="Iniciar", exact=True).wait_for(timeout=15000)
     # Ayuda.
     await p.keyboard.press("Control+k")
     await caja.fill("contraseña")

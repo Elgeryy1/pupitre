@@ -1,6 +1,7 @@
 //! Diagnóstico local. Nunca se usa la conexión predeterminada del equipo.
 mod agente;
 pub(crate) mod almacen;
+mod almacenes;
 mod firmware;
 mod instalar;
 mod kvm;
@@ -35,6 +36,9 @@ use virt::{connect::Connect, domain::Domain, sys};
 use xmltree::Element;
 
 const URI: &str = "test:///default";
+/// El almacén de discos del equipo y su carpeta: los mismos para el portal y las órdenes de consola.
+pub(crate) const POZO: &str = "vdi";
+pub(crate) const CARPETA: &str = "/var/lib/libvirt/images/vdi";
 
 type Abrir<C> = Arc<dyn Fn() -> Result<C, Error> + Send + Sync>;
 /// Conexión que se vuelve a abrir si se ha cortado. Comprobarla y abrirla tiene plazo; mientras siga colgada, los demás fallan al momento.

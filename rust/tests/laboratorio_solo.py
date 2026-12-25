@@ -13,7 +13,7 @@ import subprocess
 import threading
 import time
 
-from solo_base import portales, registro, rust     # pone la raíz del proyecto en la ruta
+from solo_base import de_la_entrada, portales, registro, rust     # pone la raíz del proyecto en la ruta
 import aiohttp
 from pruebas.test_portal import Falso
 
@@ -47,7 +47,7 @@ class Maquina:
                     r = a["id"]
                 elif que == "guest-exec":
                     r = {"pid": len(self.sale) + 100}
-                    self.sale[r["pid"]] = self.corre(a["arg"])
+                    self.sale[r["pid"]] = self.corre(a["arg"], a.get("input-data"))
                 elif que == "guest-exec-status":
                     cod, out = self.sale[a["pid"]]
                     r = {"exited": True, "exitcode": cod, "out-data": base64.b64encode(out).decode()}
@@ -58,7 +58,11 @@ class Maquina:
                 except OSError:
                     return
 
-    def corre(self, arg):
+    def corre(self, arg, entrada):
+        # Los guiones y los criterios llegan por la entrada; las órdenes sueltas, en los argumentos
+        if entrada:
+            guion, datos = de_la_entrada(arg, entrada)
+            arg = [guion, *datos]
         guion = next((x for x in arg if x.startswith("g:")), None)
         if guion:
             cual = guion[2:].split()[0]

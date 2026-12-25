@@ -212,7 +212,7 @@ fn ensayo(c: &mut Contexto<'_>) -> Res<Cambio> {
     let total = res.len();
     primero_lo_raro(&mut res);
     res.truncate(VISIBLES);
-    let libre = c.motor.espacio()?.1;
+    let libre = espacio::libre_para_plantillas(c.motor)?;
     let elegibles = |tipo: &str| {
         m.cosas
             .iter()
@@ -378,6 +378,7 @@ fn obrar<T>(
             equipos,
             aula: &mut aula,
             temporales: &[],
+            moviendo: &[],
         };
         f(&mut c)
     })

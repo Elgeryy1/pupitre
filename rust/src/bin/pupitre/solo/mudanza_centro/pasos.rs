@@ -716,7 +716,7 @@ fn plantilla(c: &mut Contexto<'_>, t: &mut Marcha<'_>, cosa: &Cosa, mut l: Linea
     if let Some(f) = crear::limites(c, &quien, &grupo, &suyo, gb, false, crear::Alta::Plantilla)? {
         return Err(Fallo::Hecho(f));
     }
-    let libre = c.motor.espacio()?.1.max(0) as u64;
+    let libre = espacio::libre_para_plantillas(c.motor)?.max(0) as u64;
     let ocupan = t.apartado.saturating_add(d.bytes);
     if libre.saturating_sub(ocupan) < 5 * motor::GIB as u64 {
         return recursos::mal("No queda sitio en el servidor para su disco.");

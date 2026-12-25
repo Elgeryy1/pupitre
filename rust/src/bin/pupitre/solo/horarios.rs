@@ -156,6 +156,7 @@ impl Reloj<'_> {
             equipos: &mut Equipos::default(),
             aula: &mut Default::default(),
             temporales: &[],
+            moviendo: &[],
         };
         if orden == Orden::Encender {
             return encendido::iniciar(&mut c, id);
@@ -174,7 +175,8 @@ impl Reloj<'_> {
                 return Ok(false);
             }
             self.bd.execute(
-                "UPDATE escritorios SET aviso=? WHERE id=? AND estado IN('apagado','error')",
+                // Con libvirt tarda en parar: el porqué se apunta ya y se conserva al verlo parado.
+                "UPDATE escritorios SET aviso=? WHERE id=? AND estado IN('apagado','error','apagando')",
                 [motivo, id],
             )?;
         }

@@ -30,6 +30,21 @@ fn portal_sin_python() -> std::io::Result<()> {
 }
 
 #[test]
+fn conexiones_y_apagado() -> std::io::Result<()> {
+    probar("tests/conexiones.py")
+}
+
+#[test]
+fn asistente_a_la_vista() -> std::io::Result<()> {
+    probar("tests/asistente_a_la_vista.py")
+}
+
+#[test]
+fn temporal_en_examen() -> std::io::Result<()> {
+    probar("tests/temporal_en_examen.py")
+}
+
+#[test]
 fn copia_sin_sesiones() -> std::io::Result<()> {
     probar("tests/autonomo.py")
 }
@@ -1029,4 +1044,8 @@ fn grafica_en_uso_no_se_toca() -> std::io::Result<()> {
 #[test]
 fn varios_servidores() -> std::io::Result<()> {
     probar("tests/segundo_nodo_solo.py")
+}
+#[test]
+fn varios_almacenes() -> std::io::Result<()> {
+    probar("tests/almacenes_solo.py")
 }

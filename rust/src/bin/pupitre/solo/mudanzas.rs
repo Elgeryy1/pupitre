@@ -290,7 +290,7 @@ impl PortalSolo {
                 ));
             }
             bd.execute("DELETE FROM fichas WHERE huella=?", [&ficha])?;
-            mover(bd, &de, &a, &es, ps.len())?;
+            mover(bd, &de, &a, &es, ps.len(), false)?;
             bd.execute(
                 "UPDATE mudanzas SET estado='hecha',a=?,hecha=?,cuantos=? WHERE ficha=?",
                 params![a.usuario, t, cuantos(&es, &ps), ficha],
@@ -437,12 +437,19 @@ impl PortalSolo {
                 return conflicto("Esa es la cuenta con la que has entrado ahora.");
             }
             let (es, ps) = de_quien(bd, &de, &a)?;
-            mover(bd, &de, &a, &es, ps.len())?;
+            // Aquí están comprobadas las dos cuentas: con el mismo rol pasa también con qué se entra.
+            mover(bd, &de, &a, &es, ps.len(), de.p.rol == a.p.rol)?;
             bd.execute("INSERT INTO mudanzas(de,a,estado,creado,hecha,cuantos) VALUES(?1,?2,'hecha',?3,?3,?4)",params![de.usuario,a.usuario,t,cuantos(&es,&ps)])?;
             // Vacía y sin uso: que no quede una segunda puerta. Se puede volver a activar.
             if de.p.rol != Rol::Admin {
                 bd.execute("UPDATE personas SET activa=0 WHERE id=?", [de.p.id])?;
-                bd.execute("DELETE FROM sesiones WHERE persona=?", [de.p.id])?;
+                for sql in [
+                    "DELETE FROM sesiones WHERE persona=?",
+                    "DELETE FROM claves_api WHERE persona=?",
+                    "DELETE FROM fichas WHERE persona=?",
+                ] {
+                    bd.execute(sql, [de.p.id])?;
+                }
             }
             hecha(
                 bd,
@@ -589,7 +596,16 @@ fn cabe_plantilla(bd: &Connection, a: &Fila) -> Res<()> {
     Ok(())
 }
 
-fn mover(bd: &Connection, de: &Fila, a: &Fila, es: &[Escritorio], plantillas: usize) -> Res<()> {
+/// `entrada`: si pasa también con qué se entra en la cuenta (claves SSH y entrada desde Moodle, con sus
+/// cursos y notas). Con un código nunca: quien lo pide no puede acabar entrando en la cuenta que lo escribe.
+fn mover(
+    bd: &Connection,
+    de: &Fila,
+    a: &Fila,
+    es: &[Escritorio],
+    plantillas: usize,
+    entrada: bool,
+) -> Res<()> {
     let (viejo, nuevo) = (de.p.id, a.p.id);
     if bd
         .prepare("SELECT 1 FROM bajas WHERE tipo='persona' AND clave=?")?
@@ -644,10 +660,6 @@ fn mover(bd: &Connection, de: &Fila, a: &Fila, es: &[Escritorio], plantillas: us
         "UPDATE reservas SET persona=?1 WHERE persona=?2",
         "UPDATE horarios SET persona=?1 WHERE persona=?2",
         "UPDATE recados SET persona=?1 WHERE persona=?2",
-        "UPDATE OR IGNORE lti_identidades SET persona=?1 WHERE persona=?2",
-        "UPDATE OR IGNORE lti_miembros SET persona=?1 WHERE persona=?2",
-        "UPDATE OR IGNORE lti_puestos SET persona=?1 WHERE persona=?2",
-        "UPDATE OR IGNORE lti_notas SET persona=?1 WHERE persona=?2",
         "UPDATE OR IGNORE lti_entregas SET persona=?1 WHERE persona=?2",
         "UPDATE lti_recursos SET autor=?1 WHERE autor=?2",
         "UPDATE OR IGNORE maquinas_entregadas SET persona=?1 WHERE persona=?2",
@@ -657,9 +669,19 @@ fn mover(bd: &Connection, de: &Fila, a: &Fila, es: &[Escritorio], plantillas: us
         "UPDATE examen_videos SET persona=?1 WHERE persona=?2",
         "UPDATE OR REPLACE examen_extra SET persona=?1 WHERE persona=?2",
         "UPDATE OR REPLACE examen_intentos SET persona=?1 WHERE persona=?2",
-        "UPDATE claves_ssh SET persona=?1 WHERE persona=?2",
     ] {
         bd.execute(sql, [nuevo, viejo])?;
+    }
+    if entrada {
+        for sql in [
+            "UPDATE claves_ssh SET persona=?1 WHERE persona=?2",
+            "UPDATE OR IGNORE lti_identidades SET persona=?1 WHERE persona=?2",
+            "UPDATE OR IGNORE lti_miembros SET persona=?1 WHERE persona=?2",
+            "UPDATE OR IGNORE lti_puestos SET persona=?1 WHERE persona=?2",
+            "UPDATE OR IGNORE lti_notas SET persona=?1 WHERE persona=?2",
+        ] {
+            bd.execute(sql, [nuevo, viejo])?;
+        }
     }
     if a.p.al_menos(Rol::Docente) {
         for sql in [

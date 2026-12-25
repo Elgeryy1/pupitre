@@ -1,4 +1,4 @@
-import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, enviado, formulario, ganchos, gb, guarda, h, intentar, junta, menuDe, nombreGrupo, pedir, plazo, redondo, yo, equipo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, enviado, formulario, ganchos, gb, guarda, h, intentar, junta, menuDe, nombreGrupo, pedir, plazo, redondo, sueltosDe, yo, equipo } from "../nucleo.js";
 import { QUIETO, VIVO, chapa, hacer, opciones } from "../app.js";
 import { colorDe, icono, portada } from "../dibujos.js";
 import { csv, escribir, fijarAmbito, mirar } from "./aula.js";
@@ -42,7 +42,7 @@ export function destinatarios(quitar = () => false) {
 // Diálogo con contenido propio y un botón que envía
 export function envio(titulo, contenido, texto, hacer, clase) {
   const error = h("p", { class: "nota mal", role: "alert", hidden: true }), b = h("button", { type: "submit" }, texto);
-  const f = h("form", { onsubmit: async (ev) => { ev.preventDefault(); b.disabled = true; error.hidden = true; try { await hacer(); enviado(f); d.close(); } catch (e) { error.textContent = e.message; error.hidden = false; error.scrollIntoView({ block: "nearest" }); fallar?.(e); } b.disabled = false; } }, contenido, error,
+  const f = h("form", { onsubmit: async (ev) => { ev.preventDefault(); b.disabled = true; error.hidden = true; try { await hacer(); enviado(f); d.close(); } catch (e) { error.textContent = e.message; error.hidden = false; error.scrollIntoView({ block: "nearest" }); } b.disabled = false; } }, contenido, error,
     h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"), b));
   const d = dialogo(titulo, f); if (clase) d.classList.add(clase); return d;
 }
@@ -222,7 +222,7 @@ function detalle(d) {
     menuDe("d" + d.id, [["Editar", () => editar(d)], permiso(d), ["Añadir personas", () => anadir(d)], d.piezas.length < 6 && ["Añadir otro escritorio por persona", () => pieza(d)], d.mio && ["Codocentes", () => codocentes(d)], d.mio && ["Cambiar de responsable", () => codocentes(d, true)],
       datos.enlaces && ["Enlaces directos en CSV", () => enlaces(d)], vivos > 0 && ["Forzar la parada de todos", () => confirmar("Forzar la parada", "Se corta la corriente a todos los escritorios. Se puede perder lo que no esté guardado.", "Forzar", () => bloque(() => orden(d, "forzar"), (n) => `Parando ${cuantos(n)}.`))],
       ["Pasar a la versión nueva", () => ponerAlDia(d)],
-      ["Restaurar todos", () => confirmar(`Restaurar «${d.nombre}»`, `${cuantos(es.length)} ${es.length === 1 ? "vuelve" : "vuelven"} al estado de la plantilla. ${es.some((e) => e.disco2_gb) ? "Los segundos discos se quedan como están. " : ""}${es.some((e) => !guarda(e.categoria)) ? "Se borran para siempre los archivos del alumnado." : "Lo que hay ahora se guarda un tiempo como punto de recuperación."}`, es.some((e) => !guarda(e.categoria)) ? "Borrar y restaurar" : "Restaurar", () => bloque(() => orden(d, "restaurar"), (n) => `Restaurando ${cuantos(n)}.`)), 1], d.mio && ["Eliminar el despliegue", () => eliminar(d), 1]])),
+      ["Restaurar todos", () => confirmar(`Restaurar «${d.nombre}»`, `${cuantos(es.length)} ${es.length === 1 ? "vuelve" : "vuelven"} al estado de la plantilla.${sueltosDe(es)} ${es.some((e) => e.disco2_gb) ? "Los segundos discos se quedan como están. " : ""}${es.some((e) => !guarda(e.categoria)) ? "Se borran para siempre los archivos del alumnado." : "Lo que hay ahora se guarda un tiempo como punto de recuperación."}`, es.some((e) => !guarda(e.categoria)) ? "Borrar y restaurar" : "Restaurar", () => bloque(() => orden(d, "restaurar"), (n) => `Restaurando ${cuantos(n)}.`)), 1], d.mio && ["Eliminar el despliegue", () => eliminar(d), 1]])),
   d.sin_docente.length > 0 && h("div", { class: "nota franjas" }, icono("info"), h("span", { class: "hueco" }, `${d.dueno === yo.id ? "Ya no llevas" : `${d.dueno_nombre || "Nadie"} ${d.dueno_nombre ? "ya no lleva" : "lleva"}`} ${d.sin_docente.join(", ")}: no se crean más escritorios para ese alumnado. ${alMenos("gestor") ? "Puedes pasar el despliegue a otro docente." : "Gestión puede pasarlo a otro docente."} Los que ya existen siguen igual.`),
     alMenos("gestor") && d.mio && h("button", { class: "suave", onclick: () => codocentes(d, true) }, "Cambiar de responsable")),
   f > 0 && h("div", { class: "nota franjas" }, icono("info"), h("span", { class: "hueco" }, f === 1 ? "Falta un escritorio por crear." : `Faltan ${f} escritorios por crear.`), h("button", { class: "suave", onclick: () => crearFaltan(d, vivos > 0) }, f === 1 ? "Crear el que falta" : "Crear los que faltan")),

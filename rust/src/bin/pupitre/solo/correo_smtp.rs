@@ -5,11 +5,19 @@ use lettre::{
     message::{Mailbox, header},
     transport::smtp::{
         authentication::Credentials,
-        client::{Certificate, Tls, TlsParameters},
+        client::{Certificate, CertificateStore, Tls, TlsParameters},
     },
 };
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    mpsc,
+};
 
+/// Lo que se espera a cada respuesta, y al envío entero: un servidor que contesta a gotas no agota nunca el primero.
 const PLAZO: Duration = Duration::from_secs(15);
+const TOTAL: Duration = Duration::from_secs(45);
+/// Envíos a la vez, contando los que siguen presos de un servidor que no acaba.
+const ENVIOS: usize = 16;
 const CONEXION: &str = "no responde, o su certificado no es válido";
 
 fn texto_fallo(motivo: &str) -> String {
@@ -20,9 +28,49 @@ fn parametros(servidor: &str, ca: &str) -> Result<TlsParameters, String> {
     let mut tls = TlsParameters::builder(servidor.to_owned());
     if !ca.trim().is_empty() {
         let cert = Certificate::from_pem(ca.as_bytes()).map_err(|_| texto_fallo(CONEXION))?;
-        tls = tls.add_root_certificate(cert);
+        // Con autoridad propia solo vale esa: ninguna pública puede hacerse pasar por el servidor del centro.
+        tls = tls
+            .certificate_store(CertificateStore::None)
+            .add_root_certificate(cert);
     }
     tls.build_rustls().map_err(|_| texto_fallo(CONEXION))
+}
+
+fn total() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("VDI_PRUEBA_CORREO_PLAZO")
+        .ok()
+        .and_then(|s| s.parse().ok())
+    {
+        return Duration::from_millis(ms);
+    }
+    TOTAL
+}
+
+/// Envía en otro hilo, para poder dejar de esperar. Si falla, el código que haya contestado el servidor.
+fn con_plazo(transporte: SmtpTransport, correo: Message) -> Result<(), Option<u16>> {
+    static EN_MARCHA: AtomicUsize = AtomicUsize::new(0);
+    struct Plaza;
+    impl Drop for Plaza {
+        fn drop(&mut self) {
+            EN_MARCHA.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+    let ocupadas = EN_MARCHA.fetch_add(1, Ordering::AcqRel);
+    let plaza = Plaza;
+    if ocupadas >= ENVIOS {
+        return Err(None);
+    }
+    let (dar, tomar) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("correo".into())
+        .spawn(move || {
+            let _plaza = plaza;
+            let res = transporte.send(&correo);
+            let _ = dar.send(res.map(|_| ()).map_err(|e| e.status().map(u16::from)));
+        })
+        .map_err(|_| None)?;
+    tomar.recv_timeout(total()).unwrap_or(Err(None))
 }
 
 pub(super) fn enviar_motivo(
@@ -77,15 +125,14 @@ pub(super) fn enviar_motivo(
         ))
         .singlepart(lettre::message::SinglePart::plain(format!("{texto}\n")))
         .map_err(|_| texto_fallo(CONEXION))?;
-    transporte.build().send(&correo).map_err(|e| {
-        let motivo = match e.status().map(u16::from) {
+    con_plazo(transporte.build(), correo).map_err(|codigo| {
+        let motivo = match codigo {
             Some(534 | 535) if !usuario.is_empty() => "no acepta el usuario o la contraseña",
             Some(_) => "no ha aceptado el mensaje",
             None => CONEXION,
         };
         texto_fallo(motivo)
-    })?;
-    Ok(())
+    })
 }
 
 pub(super) fn enviar(

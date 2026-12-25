@@ -287,13 +287,26 @@ class Caso(Base):
             await x(uid, i)
 
     async def test_mudanza(self):
-        """Las claves son de los equipos de esa persona: van con ella a la otra cuenta."""
+        """Con un código, las claves se quedan: quien lo pide no puede acabar entrando como quien lo acepta."""
         await self.activar()
         c, uid = await self.alumno_listo("ana")
-        _, otro = await self.alumno_listo("ben")
-        await self.ped(c, "POST", "claves-ssh", {"clave": clave()[1]})
-        self.e.al_mudar({"id": uid}, {"id": otro})
-        self.assertEqual([x["persona"] for x in self.p.a.todos("SELECT persona FROM claves_ssh")], [otro])
+        d, otro = await self.alumno_listo("ben")
+        k, publica = clave()
+        self.p.a.hacer("INSERT INTO claves_ssh(persona,nombre,clave,huella,creado) VALUES(?,'x',?,?,0)", uid, *leer_clave(publica)[:2])
+        self.p.a.hacer("UPDATE personas SET rol='docente' WHERE id=?", otro)
+        s, x = await self.ped(c, "POST", "acceso/mudanza/salida", {"clave": "mi clave propia"})
+        self.assertEqual(s, 201, x)
+        self.assertEqual((await self.ped(d, "POST", "acceso/mudanza/entrada", x))[0], 200)
+        self.assertEqual(self.e.de_clave(k.get_fingerprint())[1]["usuario"], "ana")
+        # Con las dos cuentas demostradas y el mismo rol, sí van con su dueño. Con otro rol, no
+        de = dict(usuario="ana", clave="mi clave propia")
+        self.p.a.hacer("UPDATE personas SET mudar=1 WHERE id=?", otro)
+        self.assertEqual((await self.ped(d, "POST", "acceso/mudanza/anterior", de))[0], 200)
+        self.assertEqual([x["persona"] for x in self.p.a.todos("SELECT persona FROM claves_ssh")], [uid])
+        self.p.a.hacer("UPDATE personas SET activa=1 WHERE id=?", uid)
+        self.p.a.hacer("UPDATE personas SET rol='alumno', mudar=1 WHERE id=?", otro)
+        self.assertEqual((await self.ped(d, "POST", "acceso/mudanza/anterior", de))[0], 200)
+        self.assertEqual(self.e.de_clave(k.get_fingerprint())[1]["usuario"], "ben")
 
     async def test_clave_del_portal(self):
         ruta = self.p.datos / "clave-ssh"

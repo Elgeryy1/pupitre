@@ -3,7 +3,10 @@
 use super::Error;
 use crate::{
     motor::real::{ConBase, Kvm},
-    solo::motor::{Disco, Motor, de_fabrica},
+    solo::{
+        almacenes::Almacenes,
+        motor::{Disco, Motor, de_fabrica},
+    },
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -138,6 +141,8 @@ fn aqui() -> Result<Box<dyn Aqui>, Error> {
         "vdi",
         CARPETA,
         base,
+        // Un nodo no tiene almacenes de más.
+        Almacenes::ninguno(),
     )?)))
 }
 
@@ -421,7 +426,8 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
         ["preparar"] => {
             // Red, almacén y filtros de libvirt, como al arrancar un portal.
             let base: ConBase = Arc::new(|_| Err("Un nodo no tiene base de datos.".into()));
-            Kvm::abrir("qemu:///system", "vdi", CARPETA, base)?.preparar()
+            let reg = Almacenes::ninguno();
+            Kvm::abrir("qemu:///system", "vdi", CARPETA, base, reg)?.preparar()
         }
         ["recibir", nombre, largo, capacidad, base] => {
             let base = (*base != "-").then_some(*base);

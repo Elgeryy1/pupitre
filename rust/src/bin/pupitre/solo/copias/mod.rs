@@ -21,9 +21,10 @@ mod probar;
 #[cfg(test)]
 mod reales;
 mod recuperar;
+pub(in crate::solo) use recuperar::usado;
 mod sitios;
 mod tar;
-pub(super) use recuperar::Obra;
+pub(in crate::solo) use recuperar::Obra;
 
 const GIB: u64 = 1 << 30;
 const MARCA: &str = ".copias-de-pupitre";
@@ -37,7 +38,7 @@ pub(crate) enum Fallo {
     Problema(StatusCode, String),
     Interno(Error),
 }
-type Res<T> = Result<T, Fallo>;
+pub(crate) type Res<T> = Result<T, Fallo>;
 impl fmt::Display for Fallo {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -593,7 +594,7 @@ impl PortalSolo {
         Ok(self.estado()?.bd.a_la_vez(|t| f(t, ahora))?)
     }
     /// Como `apuntar`, pero a nombre de quien lo pide. Vuelve a mirar su permiso, que ha podido cambiar mientras se miraba la carpeta.
-    fn escribir<T>(
+    pub(in crate::solo) fn escribir<T>(
         &self,
         huella: &str,
         personal: bool,
@@ -702,7 +703,7 @@ impl PortalSolo {
         })
     }
 
-    fn ajustar_copias(&self, huella: &str, d: &Value) -> Res<Respuesta> {
+    pub(in crate::solo) fn ajustar_copias(&self, huella: &str, d: &Value) -> Res<Respuesta> {
         let dia = d["dia"].as_i64().filter(|n| (0..=6).contains(n));
         if !d["activa"].is_boolean()
             || !matches!(d["cada"].as_str(), Some("dia" | "semana"))

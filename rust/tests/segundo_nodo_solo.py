@@ -12,6 +12,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 
 import aiohttp
@@ -454,6 +455,62 @@ async def probar():
     print("segundo_nodo_solo: bien")
 
 
+async def con_almacenes():
+    """Varios almacenes y un nodo: lo del nodo no está en ninguno, ni se mueve, ni depende de que estén montados."""
+    os.environ["VDI_RAM_MAX"] = "4096"
+    carpeta = Path(tempfile.mkdtemp(dir="/var/tmp"))
+    grande = carpeta / "grande"
+    grande.mkdir()
+    lleno = carpeta / "lleno"
+    nombres = ("VDI_ALMACENES", "VDI_PRUEBA_SIN_MONTAR", "VDI_PRUEBA_LLENO")
+    os.environ.update(VDI_ALMACENES=f"Grande={grande}", VDI_PRUEBA_SIN_MONTAR="1", VDI_PRUEBA_LLENO=str(lleno))
+    try:
+        async with portales(preparar) as (_, _, datos, sesiones):
+            nodo = Nodo(datos.parent, "uno", 40000)
+            poner_plantilla(datos)
+            async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
+                async with rust(datos) as url:
+                    p = Portal(cliente, url, datos, sesiones)
+                    i1 = await alta(p, nodo)
+                    await p("POST", "almacenes", {"uso": "escritorios", "almacen": "Grande"}, estado=200)
+                    alli = await p.crear("En el nodo", nodo=i1)
+                    await queda(p, alli, "apagado")
+                    aqui = await p.crear("En el principal", nodo=0)
+                    _, v = await p("GET", "almacenes", estado=200)
+                    cosas = {x["id"]: x for x in v["cosas"]}
+                    assert v["otros_servidores"] and aqui in cosas and alli not in cosas, v
+                    assert cosas[aqui]["almacen"] == "Grande", cosas[aqui]
+                    c, r = await p("POST", "almacenes/mover", {"tipo": "escritorio", "id": alli, "almacen": "Grande"})
+                    assert c == 409 and "otro servidor" in r["error"], (c, r)
+                    c, r = await p("GET", f"cuidado/discos/{alli}")
+                    assert c == 409 and "otro servidor" in r["error"], (c, r)
+                    # Con el sitio del principal agotado, el del nodo se crea y se inicia igual.
+                    lleno.touch()
+                    await p("POST", "almacenes", {"uso": "escritorios", "almacen": "Principal"}, estado=200)
+                    r = await p.crear("No cabe aquí", cod=409, nodo=0)
+                    assert "sitio en disco" in r["error"], r
+                    otro = await p.crear("Cabe allí", nodo=i1)
+                    await queda(p, otro, "apagado")
+                    await p("POST", f"escritorios/{otro}/encender", {}, estado=200)
+                    await queda(p, otro, "listo")
+                    lleno.unlink()
+                    await p("POST", "almacenes", {"uso": "escritorios", "almacen": "Grande"}, estado=200)
+                # El almacén elegido se desmonta: al nodo no le toca.
+                (grande / ".pupitre-almacen").unlink()
+                async with rust(datos) as url:
+                    p = Portal(cliente, url, datos, sesiones)
+                    await estado_de(p, "uno", "conectado")
+                    await p("POST", f"escritorios/{alli}/encender", {}, estado=200)
+                    await queda(p, alli, "listo")
+                    tercero = await p.crear("Sin el almacén", nodo=i1)
+                    await queda(p, tercero, "apagado")
+    finally:
+        for n in nombres:
+            os.environ.pop(n, None)
+        shutil.rmtree(carpeta, ignore_errors=True)
+    print("segundo_nodo_solo con almacenes: bien")
+
+
 async def por_ssh():
     """El transporte de verdad: un sshd propio, sin privilegios y solo en este equipo, con la orden fija que se documenta."""
     if not shutil.which("ssh") or not Path("/usr/sbin/sshd").exists():
@@ -577,4 +634,5 @@ async def caida_a_medias():
 
 asyncio.run(probar())
 asyncio.run(caida_a_medias())
+asyncio.run(con_almacenes())
 asyncio.run(por_ssh())

@@ -112,12 +112,6 @@ pub(super) fn ficha(h: &HeaderMap) -> Option<&str> {
         .transpose()
         .ok()?
         .unwrap_or_default();
-    if h.get_all(header::COOKIE)
-        .iter()
-        .any(|v| v.to_str().is_err())
-    {
-        return None;
-    }
     let mut todas = fichas(h);
     if marca.is_empty() {
         todas.next_back().filter(|v| !v.is_empty())
@@ -127,15 +121,21 @@ pub(super) fn ficha(h: &HeaderMap) -> Option<&str> {
     }
 }
 
+/// Se miran bytes: una galleta ajena puede traer cualquiera. Una ficha ilegible cuenta como vacía y conserva su sitio.
 fn fichas(h: &HeaderMap) -> impl DoubleEndedIterator<Item = &str> {
     h.get_all(header::COOKIE)
         .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|cab| cab.split(';'))
+        .flat_map(|v| v.as_bytes().split(|&b| b == b';'))
         .filter_map(|trozo| {
-            let trozo = trozo.trim();
-            let (nombre, valor) = trozo.split_once('=').unwrap_or((trozo, ""));
-            (nombre == "vdi_sesion").then(|| valor.trim_matches('"'))
+            let resto = trozo.trim_ascii().strip_prefix(b"vdi_sesion")?;
+            let valor = match resto.split_first() {
+                None => &[],
+                Some((b'=', valor)) => valor,
+                // Un nombre con espacios antes del «=» no es el nuestro, como hasta ahora.
+                Some(_) => return None,
+            };
+            let valor = std::str::from_utf8(valor).unwrap_or_default();
+            Some(valor.trim_matches('"'))
         })
 }
 
@@ -543,4 +543,22 @@ fn esquema_bearer() {
         };
         assert_eq!(huella(&h), Some(mia));
     }
+}
+
+#[test]
+fn una_galleta_ajena_no_anula_la_sesion() -> Result<(), Error> {
+    for (galletas, esperada) in [
+        ("vdi_sesion=la-mia; otra=ñ", Some("la-mia")),
+        ("otra=ñ; vdi_sesion=\"la-mia\"", Some("la-mia")),
+        ("ñ=1; vdi_sesion=la-mia", Some("la-mia")),
+        // La nuestra, ilegible o vacía, no cede el sitio a la anterior.
+        ("vdi_sesion=la-mia; vdi_sesion=ñ", Some("ñ")),
+        ("vdi_sesion=la-mia; vdi_sesion", None),
+        ("vdi_sesionx=la-mia", None),
+    ] {
+        let mut h = HeaderMap::new();
+        h.insert(header::COOKIE, galletas.as_bytes().try_into()?);
+        assert_eq!(ficha(&h), esperada, "{galletas}");
+    }
+    Ok(())
 }

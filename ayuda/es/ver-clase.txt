@@ -6,11 +6,11 @@ palabras: ver pantallas; vigilar; que hacen; controlar; mirar; proyectar; enseñ
 consigue: Tener todas las pantallas a la vista y ayudar sin levantarte.
 
 1. Entra en {aula} y elige tu grupo. Cada recuadro es una persona.
-2. Pulsa [Mirar|ojo] para ver una pantalla en grande sin tocar nada, o [Controlar|puntero] para usar su teclado y su ratón.
+2. Pulsa [Mirar|ojo] para ver una pantalla en grande sin tocar nada, o [Controlar|puntero] para usar su teclado y su ratón. Mientras solo miras, las flechas pasan a la siguiente pantalla.
 3. ¿Quieres que te atiendan? Pulsa [Atención|candado]: se paran todos los teclados. Para seguir, [Soltar].
 4. Para enseñar tu pantalla a todos, inicia un escritorio tuyo y pulsa [Mostrar mi pantalla]. Para enseñar la de alguien, [Mostrar a la clase|mostrar] en su recuadro.
 5. Cuando alguien pide ayuda, sale arriba. Pulsa [Ver su pantalla] y, al acabar, [Atendida]. Si estás en otra pestaña, el título de Pupitre dice cuántos son. Para que además salte un aviso, pulsa tu nombre y marca [Avisarme cuando alguien pida ayuda].
-6. Con una clase grande, escribe un nombre en [Buscar] o pulsa [Filtros] y elige [Piden ayuda] o [En marcha, sin abrir]. Con las flechas del teclado pasas de una pantalla a otra.
+6. Con una clase grande, escribe un nombre en [Buscar] o elige [Piden ayuda] o [Sin abrir] entre los estados. Con las flechas del teclado pasas de una pantalla a otra.
 7. Para pasar lista, entra en {asistencia}, elige grupo y hora y pulsa [Ver asistencia].
 
 Si falla

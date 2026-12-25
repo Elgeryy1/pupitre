@@ -1,7 +1,11 @@
 //! `pupitre centro sacar <carpeta>`: deja en una carpeta, con el formato de `docs/mudanza.md`, el centro de este Pupitre
 //! (de Rust o de Python) para traerlo en otro. De la base solo lee. Las contraseñas no salen.
 use super::formato::{LISTAS, MANIFIESTO, resumen};
-use crate::{Error, motor::almacen::Almacen, solo::motor::base_escrita};
+use crate::{
+    Error,
+    motor::almacen::Almacen,
+    solo::{almacenes::Almacenes, motor::base_escrita},
+};
 use rusqlite::{Connection, OpenFlags, Params, Row};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -12,6 +16,7 @@ use std::{
     io::{self, Read},
     path::{Path, PathBuf},
     process::Command,
+    sync::Arc,
     time::Duration,
 };
 
@@ -25,16 +30,23 @@ const CAPAS: usize = 16;
 enum Discos {
     Libvirt(Box<Almacen>),
     /// El motor simulado: un archivo por disco.
-    Archivos(PathBuf),
+    Archivos(PathBuf, Arc<Almacenes>),
 }
 impl Discos {
     fn leer(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
         match self {
             Self::Libvirt(a) => a.leer_disco(nombre),
-            Self::Archivos(c) if !nombre.contains('/') && !nombre.starts_with('.') => {
-                Ok(Box::new(File::open(c.join(nombre))?))
+            Self::Archivos(c, reg) if !nombre.contains('/') && !nombre.starts_with('.') => {
+                let carpeta = match reg.donde(nombre) {
+                    None => c.clone(),
+                    Some(a) => {
+                        reg.estado(&a)?;
+                        reg.carpeta(&a).ok_or("Ese almacén no está permitido.")?
+                    }
+                };
+                Ok(Box::new(File::open(carpeta.join(nombre))?))
             }
-            Self::Archivos(_) => Err("Nombre de disco no válido.".into()),
+            Self::Archivos(..) => Err("Nombre de disco no válido.".into()),
         }
     }
 }
@@ -439,11 +451,17 @@ pub fn orden(args: Vec<String>) -> Result<(), Error> {
     let origen: String = origen.chars().take(60).collect();
     let uri = env::var("PUPITRE_LIBVIRT").unwrap_or_default();
     let simulados = datos.join(crate::solo::motor::DISCOS_DE_PRUEBA);
+    let almacenes = Almacenes::abrir(
+        &env::var("VDI_ALMACENES").unwrap_or_default(),
+        &datos,
+        Path::new(crate::motor::CARPETA),
+    );
     let discos = if !uri.is_empty() {
         let prefijo = env::var("VDI_PREFIJO").unwrap_or_else(|_| "vdi".into());
-        Discos::Libvirt(Box::new(Almacen::nuevo(&uri, "vdi", &prefijo)))
+        let a = Almacen::con_almacenes(&uri, crate::motor::POZO, &prefijo, almacenes);
+        Discos::Libvirt(Box::new(a))
     } else if simulados.is_dir() {
-        Discos::Archivos(simulados)
+        Discos::Archivos(simulados, almacenes)
     } else {
         return Err("Falta PUPITRE_LIBVIRT, la dirección de libvirt.".into());
     };

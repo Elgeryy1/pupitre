@@ -340,6 +340,7 @@ pub(in crate::solo) fn contexto<T>(
         aula,
         equipos: &mut Default::default(),
         temporales: &[],
+        moviendo: &[],
     })
 }
 

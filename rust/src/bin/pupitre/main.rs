@@ -1,6 +1,7 @@
 //! Entrada HTTP de Pupitre.
 mod actualizar_cli;
 mod archivos;
+mod conexiones;
 mod copias_cli;
 mod escritura;
 mod motor;
@@ -35,6 +36,7 @@ use std::{
     time::Duration,
 };
 use tokio::net::{TcpListener, UnixListener};
+use tokio_util::sync::CancellationToken;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 type Cuerpo = UnsyncBoxBody<Bytes, Error>;
@@ -168,14 +170,20 @@ async fn servir(
     cliente: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
     ip: SocketAddr,
     p: &Portal,
+    cierre: &CancellationToken,
 ) {
     let servicio = service_fn(|r| atender(r, ip, p));
-    let _ = http1::Builder::new()
+    let conexion = http1::Builder::new()
         .timer(TokioTimer::new())
         .header_read_timeout(Duration::from_secs(30))
         .serve_connection(TokioIo::new(cliente), servicio)
-        .with_upgrades()
-        .await;
+        .with_upgrades();
+    tokio::pin!(conexion);
+    tokio::select! {
+        _ = conexion.as_mut() => return,
+        () = cierre.cancelled() => conexion.as_mut().graceful_shutdown(),
+    }
+    let _ = conexion.await; // termina lo que estaba contestando
 }
 
 /// Una orden de consola, en su propio hilo porque bloquea. Lo que escribe es privado y el motivo de un fallo se enseña tal cual.
@@ -202,8 +210,17 @@ fn main() -> ExitCode {
     }
 }
 
-#[tokio::main(flavor = "current_thread")]
-async fn arrancar() -> Result<(), Error> {
+fn arrancar() -> Result<(), Error> {
+    let hilos = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let salida = hilos.block_on(principal());
+    // Lo que siga a medias se retoma al arrancar.
+    hilos.shutdown_timeout(Duration::from_secs(3));
+    salida
+}
+
+async fn principal() -> Result<(), Error> {
     if let Some(orden) = env::args().nth(1) {
         return match orden.as_str() {
             "xml" => xml::procesar(),
@@ -270,6 +287,9 @@ async fn arrancar() -> Result<(), Error> {
         }
         _ => return Err("PUPITRE_MODO debe ser delante o solo.".into()),
     };
+    // Desde aquí, una orden de parar cierra bien aunque llegue a mitad del arranque.
+    let parar = conexiones::parar()?;
+    let plazas = Arc::new(conexiones::Plazas::preparar());
     let servidor = TcpListener::bind((escucha.as_str(), puerto)).await?;
     if let Modo::Delante {
         destino: proxy::Destino::Python(python),
@@ -328,40 +348,60 @@ async fn arrancar() -> Result<(), Error> {
         tls,
         proxys,
     });
+    let cierre = CancellationToken::new();
     if matches!(portal.modo, Modo::Solo(_))
         && let Some(ruta) = env::var_os("PUPITRE_ENCHUFE")
     {
         let enchufe = abrir_enchufe(Path::new(&ruta))?;
-        let portal = portal.clone();
-        tokio::spawn(async move { servir_enchufe(enchufe, portal).await });
+        let (portal, cierre) = (portal.clone(), cierre.clone());
+        tokio::spawn(async move { servir_enchufe(enchufe, portal, cierre).await });
     }
     if let Some(paso) = paso {
         println!("Pupitre en http://{}", paso.local_addr()?);
-        tokio::try_join!(
-            servir_portal(servidor, portal.clone()),
-            servir_paso(paso, portal, puerto)
-        )?;
-        Ok(())
-    } else {
-        servir_portal(servidor, portal).await
+        tokio::spawn(servir_paso(
+            paso,
+            portal.clone(),
+            puerto,
+            plazas.clone(),
+            cierre.clone(),
+        ));
     }
+    tokio::spawn(servir_portal(
+        servidor,
+        portal,
+        plazas.clone(),
+        cierre.clone(),
+    ));
+    parar.await;
+    cierre.cancel();
+    plazas.vaciar(conexiones::DESPEDIDA).await;
+    Ok(())
 }
 
-async fn servir_paso(servidor: TcpListener, portal: Arc<Portal>, puerto: u16) -> Result<(), Error> {
-    loop {
-        let (cliente, _) = servidor.accept().await?;
-        let portal = portal.clone();
+async fn servir_paso(
+    servidor: TcpListener,
+    portal: Arc<Portal>,
+    puerto: u16,
+    plazas: Arc<conexiones::Plazas>,
+    cierre: CancellationToken,
+) {
+    while let Some((cliente, _, plaza)) = plazas.recibir(&servidor, &cierre).await {
+        let (portal, cierre) = (portal.clone(), cierre.clone());
         tokio::spawn(async move {
+            let _plaza = plaza;
             let Some(tls) = &portal.tls else { return };
             let servicio = service_fn(|r| async move {
                 let (nombres, raiz) = tls.paso();
                 Ok::<_, Infallible>(paso_https::responder(&r, &nombres, puerto, raiz.as_deref()))
             });
-            let _ = http1::Builder::new()
+            let conexion = http1::Builder::new()
                 .timer(TokioTimer::new())
                 .header_read_timeout(Duration::from_secs(30))
-                .serve_connection(TokioIo::new(cliente), servicio)
-                .await;
+                .serve_connection(TokioIo::new(cliente), servicio);
+            tokio::select! {
+                _ = conexion => (),
+                () = cierre.cancelled() => (),
+            }
         });
     }
 }
@@ -376,32 +416,39 @@ fn abrir_enchufe(ruta: &Path) -> Result<UnixListener, Error> {
 }
 
 /// Quien llega por aquí cuenta como la propia máquina: la dirección de verdad la dice la entrada, si está en `VDI_PROXY`.
-async fn servir_enchufe(enchufe: UnixListener, portal: Arc<Portal>) {
+async fn servir_enchufe(enchufe: UnixListener, portal: Arc<Portal>, cierre: CancellationToken) {
     let ip = SocketAddr::from(([127, 0, 0, 1], 0));
     loop {
         let Ok((cliente, _)) = enchufe.accept().await else {
             tokio::time::sleep(Duration::from_millis(100)).await;
             continue;
         };
-        let p = portal.clone();
-        tokio::spawn(async move { servir(cliente, ip, &p).await });
+        let (p, cierre) = (portal.clone(), cierre.clone());
+        tokio::spawn(async move { servir(cliente, ip, &p, &cierre).await });
     }
 }
 
-async fn servir_portal(servidor: TcpListener, portal: Arc<Portal>) -> Result<(), Error> {
-    loop {
-        let (cliente, ip) = servidor.accept().await?;
-        let p = portal.clone();
+async fn servir_portal(
+    servidor: TcpListener,
+    portal: Arc<Portal>,
+    plazas: Arc<conexiones::Plazas>,
+    cierre: CancellationToken,
+) {
+    while let Some((cliente, ip, plaza)) = plazas.recibir(&servidor, &cierre).await {
+        let (p, cierre) = (portal.clone(), cierre.clone());
         tokio::spawn(async move {
-            if let Some(tls) = &p.tls {
-                let aceptador = tls.aceptador();
-                if let Ok(Ok(seguro)) =
-                    tokio::time::timeout(Duration::from_secs(15), aceptador.accept(cliente)).await
-                {
-                    servir(seguro, ip, &p).await;
-                }
-            } else {
-                servir(cliente, ip, &p).await;
+            let _plaza = plaza;
+            let Some(tls) = &p.tls else {
+                return servir(cliente, ip, &p, &cierre).await;
+            };
+            let aceptador = tls.aceptador();
+            let saludo = tokio::time::timeout(Duration::from_secs(15), aceptador.accept(cliente));
+            let seguro = tokio::select! {
+                x = saludo => x,
+                () = cierre.cancelled() => return,
+            };
+            if let Ok(Ok(seguro)) = seguro {
+                servir(seguro, ip, &p, &cierre).await;
             }
         });
     }

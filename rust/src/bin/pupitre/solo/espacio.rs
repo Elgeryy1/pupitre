@@ -18,6 +18,15 @@ pub(super) const NO_QUEDA: &str =
 pub(super) fn lleno(m: &dyn Motor) -> Result<bool, Error> {
     Ok(m.espacio()?.1 < MARGEN)
 }
+/// Antes de iniciar o ampliar uno que ya existe: su almacén puede no ser el de los nuevos.
+pub(super) fn lleno_en(m: &dyn Motor, disco: &str) -> Result<bool, Error> {
+    Ok(m.espacio_de(disco)?.1 < MARGEN)
+}
+/// Libre donde nacen las plantillas.
+pub(super) fn libre_para_plantillas(m: &dyn Motor) -> Result<i64, Error> {
+    let nueva = format!("{}-plantilla-nueva.qcow2", m.prefijo());
+    Ok(m.espacio_de(&nueva)?.1)
+}
 /// Lo que ocupará la copia. Si es entera, con la plantilla de debajo; la de fábrica va comprimida.
 pub(super) fn peso(m: &dyn Motor, volumen: &str, entera: bool) -> Result<i64, Error> {
     let discos = m.inventario()?;
@@ -30,15 +39,30 @@ pub(super) fn peso(m: &dyn Motor, volumen: &str, entera: bool) -> Result<i64, Er
 }
 /// Se mira al pedir la copia, y otra vez al hacerla.
 pub(super) fn cabe(m: &dyn Motor, volumen: &str, entera: bool) -> Result<bool, Error> {
-    Ok(m.espacio()?.1.saturating_sub(peso(m, volumen, entera)?) >= MARGEN)
+    // La copia entera es una plantilla nueva; la otra se queda junto a su disco.
+    let destino = if entera {
+        format!("{}-plantilla-nueva.qcow2", m.prefijo())
+    } else {
+        volumen.to_owned()
+    };
+    Ok(m.espacio_de(&destino)?
+        .1
+        .saturating_sub(peso(m, volumen, entera)?)
+        >= MARGEN)
 }
 /// Varios discos a la vez, sin lo que tengan debajo.
 pub(super) fn caben(m: &dyn Motor, volumenes: &[&str]) -> Result<bool, Error> {
-    let mut libre = m.espacio()?.1;
+    let primero = volumenes.first().copied().unwrap_or_default();
+    let mut libre = m.espacio_de(primero)?.1;
     for v in volumenes.iter().filter(|v| !v.is_empty()) {
         libre = libre.saturating_sub(peso(m, v, false)?);
     }
     Ok(libre >= MARGEN)
+}
+
+/// Si quedan libres esos bytes sin bajar del margen donde está ese disco, que es donde se escribirá el que lo releve.
+pub(super) fn caben_bytes(m: &dyn Motor, disco: &str, falta: i64) -> Result<bool, Error> {
+    Ok(m.espacio_de(disco)?.1.saturating_sub(falta) >= MARGEN)
 }
 
 /// Sitio que ya se están llevando otras copias.

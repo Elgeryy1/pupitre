@@ -80,14 +80,14 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - 🔒 Catálogo de plantillas para descargar: quién lo aloja y lo mantiene
 
 **Discos y copias**
-- ⬜ Comprobar, reparar y compactar discos, con repaso nocturno (hecho en la rama `g/cuidar-discos`, sin unir)
+- ⬜ Comprobar, reparar y compactar discos, con repaso nocturno (hecho en la rama `g/cuidar-discos`; `g/taller-discos` añade soltar de la plantilla, hacerlo desde cada escritorio y cuidar el de las plantillas; sin unir)
 - ⬜ Meter el segundo disco en los puntos de recuperación (hecho en la rama `g/disco-en-puntos`, sin unir)
 - ⬜ Mandar a la papelera lo que nadie usa, con aviso
 - ⬜ Previsión: «a este ritmo se llena en 18 días» (hecha en la rama `g/prevision-disco`, sin unir)
 - ⬜ Ensayo semanal: restaurar una copia y ver que arranca (empezado en `servidor`)
 - ⬜ Copias cifradas y que no arranquen en hora de clase
 - ⬜ Decir por escritorio cuándo fue su última copia buena
-- 🔒 Varios almacenes y mover discos entre ellos: hace falta otro disco
+- ⬜ Varios almacenes y mover discos entre ellos (hecho en `g/varios-almacenes`, sin unir)
 
 **Reservas, uso y avisos**
 - ⬜ Cambiar una reserva, reservar para un despliegue y avisar por correo si se anula (hecho en `g/cambiar-reserva`, sin unir)
@@ -164,11 +164,11 @@ Solo propone: decide siempre una persona.
 - ⬜ Rúbricas y prórrogas de Moodle
 
 ### Más fácil de usar
-- ✅ «Iniciar y abrir» en un solo clic
+- ✅ «Iniciar y abrir» en un solo clic (ampliado en `g/iniciar-y-abrir`: «No abrir solo» y aviso de por qué no se abre)
 - ⬜ Calidad de imagen automática y aviso de si falla la red o el escritorio
 - ⬜ Botón «¿por qué no me va?», que prueba la conexión (hecho en la rama `g/por-que-no-me-va`, sin unir)
 - ⬜ Actualizar solo lo que cambia en la pantalla, sin cerrar menús (hecho: no repinta sin cambios ni mientras se pulsa o se elige)
-- ✅ Buscador, filtros y pasar de pantalla con las flechas en el aula
+- ✅ Buscador, filtros y pasar de pantalla con las flechas en el aula (ampliado en `g/aula-filtros`: estados, flechas al verlo en grande y mensaje solo a los filtrados)
 - ⬜ Deshacer en vez de preguntar
 - ⬜ No perder lo escrito en ningún formulario (hecho en la rama `g/no-perder-lo-escrito`, sin unir: queda en el navegador unas horas, sin contraseñas, claves, códigos ni archivos)
 - ⬜ Lista de los últimos avisos y errores, con un número para pedir ayuda (hecho en `g/ultimos-avisos`, sin unir; el número, solo en la versión Rust)

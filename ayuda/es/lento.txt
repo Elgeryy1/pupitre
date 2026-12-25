@@ -11,6 +11,7 @@ consigue: Que se vea bien, se oiga y responda.
 4. ¿Todo se ve pequeño? En [Pantalla|ajustes], cambia [Tamaño del escritorio].
 5. ¿Falta una tecla o una combinación? Pulsa [Teclado|teclado] y elígela ahí.
 6. ¿Quieres pegar algo de tu ordenador? Pulsa [Portapapeles|portapapeles], pega el texto y pulsa [Enviar al escritorio]. Dentro, pégalo con Ctrl+V.
+7. ¿Usas solo el teclado? Dentro del escritorio las teclas son suyas. Para salir a la barra de arriba, y para volver, pulsa `Ctrl+Alt+Mayús+M`.
 
 Si falla
 - Sale [Sin conexión]: se ha cortado internet o la wifi. Se conecta solo al volver. Para no esperar, pulsa [Conectar ya].

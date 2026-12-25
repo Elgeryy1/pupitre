@@ -6,7 +6,7 @@ pub(super) const SIN_SITIO: &str =
     "No queda sitio en el servidor para copiar la máquina. Avisa a quien lo administra.";
 
 pub(super) fn cabe(m: &dyn Motor, volumen: &str, disco2: &str) -> Result<bool, Error> {
-    let (_, libre) = m.espacio()?;
+    let (_, libre) = m.espacio_de(volumen)?;
     let ocupa = ocupado(m, volumen) + ocupado(m, disco2);
     Ok(libre - ocupa >= MARGEN)
 }

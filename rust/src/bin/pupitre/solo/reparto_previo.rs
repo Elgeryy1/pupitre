@@ -26,6 +26,18 @@ impl Motor for Mirador<'_> {
     fn espacio(&self) -> Result<(i64, i64), Error> {
         self.0.espacio()
     }
+    fn espacio_de(&self, nombre: &str) -> Result<(i64, i64), Error> {
+        self.0.espacio_de(nombre)
+    }
+    fn espacio_principal(&self) -> Result<(i64, i64), Error> {
+        self.0.espacio_principal()
+    }
+    fn espacio_minimo(&self) -> Result<(i64, i64), Error> {
+        self.0.espacio_minimo()
+    }
+    fn averia(&self, nombre: &str) -> Option<String> {
+        self.0.averia(nombre)
+    }
     fn medida(&self, nombre: &str) -> Result<Medida, Error> {
         self.0.medida(nombre)
     }
@@ -135,6 +147,7 @@ fn probar(
         equipos: &mut Default::default(),
         aula: &mut Default::default(),
         temporales: &[],
+        moviendo: &[],
     };
     let hecho = match accion {
         "crear" => despliegues::crear(&mut d)?,

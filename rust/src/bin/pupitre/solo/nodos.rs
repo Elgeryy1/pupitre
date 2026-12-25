@@ -267,6 +267,24 @@ impl Motor for Varios {
     fn espacio(&self) -> Res<(i64, i64)> {
         self.aqui.espacio()
     }
+    fn espacio_de(&self, nombre: &str) -> Res<(i64, i64)> {
+        self.aqui.espacio_de(nombre)
+    }
+    fn espacio_principal(&self) -> Res<(i64, i64)> {
+        self.aqui.espacio_principal()
+    }
+    fn espacio_minimo(&self) -> Res<(i64, i64)> {
+        self.aqui.espacio_minimo()
+    }
+    fn averia(&self, nombre: &str) -> Option<String> {
+        match self.red.nodo(nombre) {
+            Some(_) => None,
+            None => self.aqui.averia(nombre),
+        }
+    }
+    fn releer(&self, nombre: &str) -> Res<Box<dyn Read + Send>> {
+        self.aqui.releer(nombre)
+    }
     fn medida(&self, nombre: &str) -> Res<Medida> {
         if self.red.nodo(nombre).is_some() {
             return Ok(Medida {
@@ -529,6 +547,43 @@ pub(super) fn negar(c: &Contexto<'_>) -> Result<Option<Cambio>, Error> {
         return Ok(None);
     }
     Ok(Some(personas::conflicto(AUN_NO)))
+}
+
+/// La memoria que se reserva y la que se pregunta «¿cabe mañana?» es la del principal.
+#[test]
+fn lo_de_un_nodo_no_cuenta_en_la_memoria_del_principal() -> Result<(), Error> {
+    let bd = Connection::open_in_memory()?;
+    bd.execute_batch(include_str!("puesta.sql"))?;
+    bd.execute_batch(include_str!("../escritura/propias.sql"))?;
+    bd.execute_batch(
+        "PRAGMA foreign_keys=OFF;
+        INSERT INTO personas(id,usuario,nombre,rol,grupo,categoria,clave,activa,creado) VALUES(9,'ana','Ana','alumno','A','general','',1,0);
+        INSERT INTO despliegues(id,nombre,dueno,categoria,creado) VALUES('d','Clase',9,'general',0);
+        INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado,visto,despliegue)
+            VALUES('a','A',9,'p','ua','va',2048,1,'aislada','listo',0,20,'d'),('n','N',9,'p','un','vn',4096,1,'aislada','listo',0,10,'d');
+        INSERT INTO nodo_escritorios(escritorio,nodo,uuid,volumen,encender) VALUES('n',1,'un','vn',0);
+        INSERT INTO tandas(id,origen,de,hora,creado) VALUES(1,'reserva',1,0,0);
+        INSERT INTO tanda_puestos(tanda,escritorio,hecho) VALUES(1,'a',1),(1,'n',1);",
+    )?;
+    let ids = |l: Vec<cabe::Maquina>| l.into_iter().map(|x| x.id).collect::<Vec<_>>();
+    // «¿Cabe mañana?»: lo que enciende un horario y lo de un despliegue.
+    let horario = ["a", "n"].into_iter().map(str::to_owned);
+    assert_eq!(ids(cabe::maquinas(&bd, horario)?), ["a"]);
+    assert_eq!(ids(cabe::del_despliegue(&bd, "general/A")?), ["a"]);
+    // Tandas: lo del nodo ni gasta la reserva ni se frena por ella.
+    assert!(tandas::cabe_en_reserva(&bd, 1, "a", 1024, 3072)?);
+    assert!(!tandas::cabe_en_reserva(&bd, 1, "a", 2048, 3072)?);
+    assert!(tandas::cabe_en_reserva(&bd, 1, "n", 999_999, 3072)?);
+    // Hacer sitio a una clase: aunque el del nodo lleve más sin usarse, no se apaga ni cuenta.
+    let libre = encendido::memoria()?;
+    bd.execute(
+        "INSERT INTO reservas(serie,recurso,titulo,persona,categoria,ambito,objeto,unidades,inicio,fin,prioridad,sitio,creado)
+         VALUES('s','memoria','Clase',1,'general','grupo','general/B',?1,100,9000,0,1,0)",
+        [libre],
+    )?;
+    let (_, sobran) = reservas::sobran(&bd, 100., |_| Ok(false))?;
+    assert_eq!(sobran, ["a"]);
+    Ok(())
 }
 
 #[test]

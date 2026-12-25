@@ -304,3 +304,20 @@ fn la_ventana_de_las_tandas_cruza_la_medianoche() {
     assert_eq!(dia("2026-06-02 00:36"), None);
     assert!(ventana(ya("2026-06-02 08:00"), "", 10).is_none());
 }
+
+#[test]
+fn un_despliegue_sin_dueno_no_rompe_la_lista() -> Resultado<()> {
+    let bd = base()?;
+    bd.execute_batch(
+        "CREATE TABLE despliegues(id,dueno,categoria);
+         CREATE TABLE codocentes(despliegue,persona);
+         INSERT INTO despliegues VALUES('h',NULL,'general');
+         INSERT INTO horarios(nombre,persona,ambito,objeto,dias,encender,creado)
+           VALUES('Suelto',5,'despliegue','h','0','08:00',1);",
+    )?;
+    let h = Horarios::nuevo(&bd);
+    assert!(h.lista(&docente(2))?.is_empty());
+    bd.execute("INSERT INTO codocentes VALUES('h',2)", [])?;
+    assert_eq!(h.lista(&docente(2))?.len(), 1);
+    Ok(())
+}

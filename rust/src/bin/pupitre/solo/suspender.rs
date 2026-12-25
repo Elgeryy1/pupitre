@@ -100,7 +100,8 @@ fn sitio(
         [],
         |f| f.get(0),
     )?;
-    if m.espacio()?.1 - apartado - bytes < espacio::MARGEN {
+    // La memoria guardada va siempre al almacén principal.
+    if m.espacio_principal()?.1 - apartado - bytes < espacio::MARGEN {
         return Ok(Some((
             StatusCode::INSUFFICIENT_STORAGE,
             "No hay sitio en el servidor para guardar su memoria.".into(),

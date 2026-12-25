@@ -10,6 +10,7 @@ use super::{
 };
 use crate::{
     solo::{
+        almacenes::{Almacenes, USOS},
         invitado::Falla,
         motor::{Contenido, Disco, Medida, Motor, de_fabrica, propio},
     },
@@ -62,10 +63,19 @@ pub struct Kvm {
 }
 impl Kvm {
     /// El de un portal. `uri` nunca se deduce: la da quien lo arranca.
-    pub fn abrir(uri: &str, pozo: &str, carpeta: &str, base: ConBase) -> Res<Self> {
+    pub fn abrir(
+        uri: &str,
+        pozo: &str,
+        carpeta: &str,
+        base: ConBase,
+        reg: Arc<Almacenes>,
+    ) -> Res<Self> {
         let red = Configuracion::leer()?;
-        let a = Almacen::nuevo(uri, pozo, &red.prefijo);
-        let taller = Taller::nuevo(Maquinas::nuevas(uri, pozo, carpeta, red), a);
+        let carpetas = reg.nombres().into_iter().filter_map(|n| reg.carpeta(&n));
+        let carpetas = carpetas.map(|c| c.to_string_lossy().into_owned()).collect();
+        let a = Almacen::con_almacenes(uri, pozo, &red.prefijo, reg);
+        let maquinas = Maquinas::nuevas(uri, pozo, carpeta, red).con_carpetas(carpetas);
+        let taller = Taller::nuevo(maquinas, a);
         let mut definir = taller.clone().definir(base);
         // El controlador de pruebas de libvirt solo admite máquinas suyas.
         let de_mentira = cfg!(debug_assertions) && uri.starts_with("test:");
@@ -100,8 +110,32 @@ impl Kvm {
     pub fn soltar_copias(&self, uuids: &[String]) -> Res<()> {
         self.m.soltar_copias(uuids.iter().map(String::as_str))
     }
+    pub fn almacenes(&self) -> &Arc<Almacenes> {
+        self.a.almacenes()
+    }
+    /// Bytes del almacén de siempre.
+    pub fn principal(&self) -> Res<(i64, i64)> {
+        if self.de_mentira {
+            return Ok((100 << 30, 50 << 30));
+        }
+        self.a.espacio()
+    }
+    pub fn releer(&self, nombre: &str) -> Res<Box<dyn io::Read + Send>> {
+        self.a.releer(nombre)
+    }
     pub fn ruta(&self, disco: &str) -> String {
-        self.m.ruta(disco)
+        let reg = self.a.almacenes();
+        let suya = reg.donde(disco).and_then(|a| reg.carpeta(&a));
+        suya.map_or_else(
+            || self.m.ruta(disco),
+            |c| format!("{}/{disco}", c.display()),
+        )
+    }
+    /// Bytes del almacén donde está ese disco.
+    pub fn espacio_de(&self, disco: &str) -> Res<(i64, i64)> {
+        let reg = self.a.almacenes();
+        let suyo = reg.donde(disco).and_then(|a| reg.espacio(&a));
+        suyo.map_or_else(|| self.principal(), Ok)
     }
     /// Lo que ocupa una memoria guardada. Libvirt la escribe por su cuenta: hay que mirar la carpeta otra vez.
     pub fn memoria(&self, archivo: &str) -> Res<i64> {
@@ -121,6 +155,7 @@ impl Kvm {
         self.nuestro(disco)?;
         let d = self.a.ficha(disco)?;
         Ok(Real {
+            sitios: Default::default(),
             carpeta: self.m.carpeta().into(),
             disco: d.ruta,
             base: d.base,
@@ -228,10 +263,9 @@ impl Motor for Kvm {
         self.a.inventario(&usados)
     }
     fn espacio(&self) -> Res<(i64, i64)> {
-        if self.de_mentira {
-            return Ok((100 << 30, 50 << 30));
-        }
-        self.a.espacio()
+        let reg = self.a.almacenes();
+        let suyo = reg.uso(USOS[0]).and_then(|n| reg.espacio(&n));
+        suyo.map_or_else(|| self.principal(), Ok)
     }
     fn medida(&self, nombre: &str) -> Res<Medida> {
         self.a.medida(nombre)
