@@ -199,7 +199,7 @@ export function campo([nombre, etiqueta, p = {}]) {
   }
   const id = "c-" + nombre;
   const marcas = { "data-secreto": p.secreto, "data-sin-borrador": p.sinBorrador };     // lo que el borrador no guarda nunca
-  const control = p.opciones ? h("select", { id, name: nombre, ...marcas }, p.opciones.map(([v, t]) => h("option", { value: v, selected: v === p.value }, t)))
+  const control = p.opciones ? h("select", { id, name: nombre, ...marcas, "aria-describedby": p.ayuda ? id + "-a" : null }, p.opciones.map(([v, t]) => h("option", { value: v, selected: v === p.value }, t)))
     : p.filas ? h("textarea", { id, name: nombre, rows: p.filas, placeholder: p.placeholder, required: true, ...marcas })
       : h("input", { id, name: nombre, required: true, ...p, ayuda: null, secreto: null, sinBorrador: null, ...marcas, "aria-describedby": p.ayuda ? id + "-a" : null });
   return h("div", {}, h("label", { for: id }, etiqueta), control, p.ayuda && h("div", { class: "tenue", id: id + "-a" }, p.ayuda));

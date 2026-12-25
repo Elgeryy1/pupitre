@@ -30,6 +30,6 @@ ganchos.encima.push(() => {
 });
 
 ganchos.chapas.push((e) => e.windows && !e.windows.preparado && e.editable ? [h("span", { class: "chapa", title: "Falta usar el CD «Preparar este Windows»" }, "Sin preparar")] : []);
-ganchos.opciones.push((e) => e.windows && !e.windows.preparado && !e.windows.cd && e.editable && datos.windows.cd
+ganchos.opciones.push((e) => e.windows && !e.windows.preparado && !e.windows.cd && !e.limitado && e.editable && datos.windows.cd
   ? [["Conectar el CD de preparación", () => quieto(e) ? intentar(async () => { await api(`windows/${e.id}/cd`, "POST"); avisar("Conectado. Inicia el escritorio y abre el CD."); }) : avisar("Para el escritorio antes de conectar el CD.", true)]] : []);
 ganchos.informacion.push((e) => e.windows ? [h("dl", { class: "mas-datos" }, h("div", { class: "dato" }, h("dt", {}, "Windows"), h("dd", {}, e.windows.preparado ? "Preparado: con agente y controladores rápidos" : "Sin preparar. Sin eso no hay portapapeles, archivos ni plantillas")))] : []);

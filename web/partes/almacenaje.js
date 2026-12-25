@@ -140,9 +140,10 @@ function disco(id) {
 const publicar = (e) => confirmar("Publicar versión nueva", "El escritorio se para y su contenido pasa a ser la plantilla. Los escritorios nuevos la usarán ya; los que existen siguen igual hasta que se restauren. Antes, cierra sesión en webs y borra lo personal: todo se copia.", "Publicar",
   () => intentar(() => api(`discos/${e.id}/publicar`, "POST"), "Publicando. Tardará un momento."));
 const plantillaDe = (e) => datos.plantillas.find((p) => p.id === e.plantilla), anticuado = (e) => { const p = plantillaDe(e); return !!p && p.version > e.version && !e.edita; };
-ganchos.opciones.push((e) => [e.estado === "listo" && e.edita && datos.plantillas.some((p) => p.id === e.edita && p.mia) && ["Publicar en la plantilla", () => publicar(e)], ["Puntos de recuperación", () => disco(e.id)]].filter(Boolean));
+ganchos.opciones.push((e) => e.limitado ? [] : [e.estado === "listo" && e.edita && datos.plantillas.some((p) => p.id === e.edita && p.mia) && ["Publicar en la plantilla", () => publicar(e)], ["Puntos de recuperación", () => disco(e.id)]].filter(Boolean));
 ganchos.chapas.push((e) => anticuado(e) ? [h("span", { class: "chapa novedad", role: "img", "aria-label": "Plantilla actualizada", title: "Su plantilla tiene una versión nueva. Restáuralo para usarla." }, icono("nueva"))] : []);
 ganchos.informacion.push((e) => {
+  if (e.limitado) return null;
   const donde = h("div", { class: "fila disco-info" });
   api("discos/" + e.id).then((x) => donde.append(h("span", { class: "ficha" }, icono("disco"), `${peso(x.ocupado)} de ${peso(x.capacidad)}`), h("button", { class: "suave", onclick: () => { donde.closest("dialog").close(); disco(e.id); } }, x.puntos.length ? varios(x.puntos.length, "punto de recuperación", "puntos de recuperación") : "Puntos de recuperación"))).catch(() => {});
   return [donde, anticuado(e) && h("p", { class: "nota guia nueva-version" }, "Su plantilla tiene una versión nueva. Para usarla, restaura el escritorio.")];

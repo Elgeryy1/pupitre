@@ -155,6 +155,6 @@ function cuidarPlantilla(q) {
   p.cargar();
 }
 
-ganchos.informacion.push((e) => alMenos("gestor") && !e.temporal ? cuidarDisco(e) : null);
+ganchos.informacion.push((e) => alMenos("gestor") && !e.temporal && !e.limitado ? cuidarDisco(e) : null);
 ganchos.plantilla.push((p) => alMenos("gestor") && p.mia && p.estado === "lista" ? [["Cuidar el disco", () => cuidarPlantilla(p)]] : []);
 ganchos.chapas.push((e) => e.suelto ? [h("span", { class: "chapa", title: "Ya no depende del disco de su plantilla" }, "Suelto")] : []);

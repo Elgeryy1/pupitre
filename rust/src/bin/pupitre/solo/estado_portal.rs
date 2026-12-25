@@ -161,6 +161,13 @@ fn escritorios(bd: &Connection, p: &Persona) -> Result<Vec<Value>, Error> {
         {
             e["suspende_inactivo"] = json!(true);
         }
+        // De otro servidor: la web no ofrece lo que allí no se hace. No dice dónde está.
+        if bd
+            .prepare("SELECT 1 FROM nodo_escritorios WHERE escritorio=?")?
+            .exists([&id])?
+        {
+            e["limitado"] = json!(true);
+        }
         let plantilla_propia = e["plantilla"] == "sin-plantilla";
         if plantilla_propia {
             let sistema = SISTEMAS.iter().find(|(id, ..)| e["so"] == *id);

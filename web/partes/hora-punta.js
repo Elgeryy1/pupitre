@@ -107,7 +107,7 @@ async function verClase() {
   x.classList.add("hp");
 }
 
-ganchos.opciones.push((e) => e.estado === "listo" ? [["Hora punta", () => abrir(e)]] : []);
+ganchos.opciones.push((e) => e.estado === "listo" && !e.limitado ? [["Hora punta", () => abrir(e)]] : []);
 
 // Administración: en «Servidor», los topes. Solo se pueden bajar.
 ganchos.servidor.push(() => h("div", { class: "caja" }, h("h2", {}, "Hora punta"), h("p", { class: "tenue" }, "Las visitas de mentira a las webs de los escritorios tienen topes fijos. Aquí se pueden bajar."),
