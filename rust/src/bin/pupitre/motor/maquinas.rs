@@ -730,14 +730,19 @@ impl Maquinas {
     }
     /// Al volver, la máquina ya no está.
     pub fn forzar(&self, uuid: &str) -> Res<()> {
-        if let Some(d) = self.propia(uuid)?
-            && let Err(e) = d.destruir_con_cuidado()
-            && !matches!(
-                codigo(&e),
+        // Puede acabar sola entre una orden y otra.
+        let ya = |e: &Error| {
+            matches!(
+                codigo(e),
                 Some(sys::VIR_ERR_NO_DOMAIN | sys::VIR_ERR_OPERATION_INVALID)
             )
+        };
+        if let Some(d) = self.propia(uuid)?
+            && d.destruir_con_cuidado().is_err_and(|e| !ya(&e))
+            && let Err(e) = d.destruir()
+            && !ya(&e)
         {
-            d.destruir()?;
+            return Err(e);
         }
         for _ in 0..100 {
             if self.propia(uuid)?.is_none() {

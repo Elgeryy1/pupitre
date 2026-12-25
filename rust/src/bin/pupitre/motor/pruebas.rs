@@ -1162,3 +1162,10 @@ fn un_tpm_a_medio_olvidar_no_es_el_escritorio() -> Res<()> {
     assert_eq!((f.diario("olvidar").len(), f.diario("crear").len()), (1, 1));
     Ok(())
 }
+#[test]
+fn forzar_una_que_ya_se_ha_ido() -> Res<()> {
+    let fallos = json!({"destruir con cuidado":[{"mal":[38,"no muere"]}],
+        "destruir":[{"mal":[42,"ya no está"],"hace":1}]});
+    let (_f, m) = de_mentira(tres(json!({})), fallos)?;
+    m.forzar("a")
+}
