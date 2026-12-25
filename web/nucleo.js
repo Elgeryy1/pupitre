@@ -32,6 +32,7 @@ export const ganchos = {
   puerta: [],     // async (respuesta de /api/yo) => true si ha pintado otra página en lugar de la entrada o del portal
   entrada: [],    // async () => nodos                   debajo del formulario de entrada
   salir: [],      // () => void                          al pulsar «Salir», cuando la sesión ya está cerrada
+  olvidar: [],    // () => void                          al salir y al caducar: fuera lo que quede en la pestaña con nombres o textos
   acceso: [],     // () => nodos                         apartados de «Acceso»
   titulo: [],     // () => nodos                         al final del título de cada vista
   datos: [],      // () => void                          tras cada actualización del estado
@@ -41,7 +42,7 @@ let alRefrescar = async () => {}, alPintar = () => {}, alCaducar = () => {};
 export const conectar = (x) => { alRefrescar = x.refrescar; alPintar = x.pintar; alCaducar = x.caducar; };
 export const refrescar = () => alRefrescar();
 export const reiniciar = () => alCaducar();     // vuelve a preguntar quién eres y pinta lo que toque
-export async function salir() { const d = await api("salir", "POST").catch(() => ({})); sesion.poner("-"); olvidarTodo(); olvidarAvisos(); yo = null; deQuien(yo); junta("salir"); if (d.ir) location.href = d.ir; else await alCaducar(); }
+export async function salir() { const d = await api("salir", "POST").catch(() => ({})); sesion.poner("-"); olvidarTodo(); olvidarRastro(); yo = null; deQuien(yo); junta("salir"); if (d.ir) location.href = d.ir; else await alCaducar(); }
 export const pintar = (forzar = true) => alPintar(forzar);
 // Los manejadores se apuntan en el nodo: así injertar() puede darle a un nodo que se conserva los de los datos nuevos.
 const oir = (ev) => ev.currentTarget._m?.[ev.type]?.call(ev.currentTarget, ev);
@@ -131,6 +132,7 @@ function apuntar(texto, mal) {
   try { sessionStorage.setItem("avisos", JSON.stringify(guardados)); } catch { /* se queda en memoria */ }
 }
 const olvidarAvisos = () => { guardados = null; try { sessionStorage.removeItem("avisos"); } catch { /* nada guardado */ } };
+export function olvidarRastro() { olvidarAvisos(); junta("olvidar"); }
 export function avisar(texto, mal = false) {
   const quitar = () => { e.remove(); alFrente(); }, e = h("div", { class: mal ? "mal" : null, role: mal ? "alert" : null }, h("span", {}, texto), mal && h("button", { type: "button", "aria-label": "Cerrar el aviso", title: "Cerrar", onclick: quitar }, icono("cierra")));
   apuntar(texto, mal);
@@ -160,7 +162,7 @@ export async function api(ruta, metodo = "GET", cuerpo) {
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
     contestado();
-    if ((r.status === 401 || d.pendiente) && yo) { olvidarAvisos(); yo = null; deQuien(yo); alCaducar(); }
+    if ((r.status === 401 || d.pendiente) && yo) { olvidarRastro(); yo = null; deQuien(yo); alCaducar(); }
     const texto = d.error || "No se ha podido completar.";
     if (r.status >= 500) apuntar(texto, true);      // un fallo del servidor trae su número: que no se pierda aunque salga dentro de un diálogo
     throw Object.assign(new Error(texto), { estado: r.status });

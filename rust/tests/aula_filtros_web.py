@@ -137,7 +137,7 @@ TODOS = ("Álvaro Núñez", "Lucía Pérez", "Marta Gil", "Iván Soto")
 
 
 async def main():
-    async with portales(base) as (_, _, datos, sesiones), async_playwright() as pw:
+    async with portales(base) as (a, _, datos, sesiones), async_playwright() as pw:
         async with rust(datos) as url:
             # Chromium corta los WebSocket a la propia máquina si la página se sirve por fuera de él
             nav = await pw.chromium.launch(executable_path=os.environ.get("NAV"), args=["--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests"])
@@ -273,6 +273,30 @@ async def main():
             await ancho_bien(p)
             await p.screenshot(path=OUT / "6-movil-grande.png")
             await c.close()
+            # Al salir, o si la sesión caduca, no queda en la pestaña ningún nombre: ni el filtro ni el recorrido
+            docente = a.db.execute("SELECT id FROM personas WHERE usuario='docente'").fetchone()[0]
+            quedan = "['aula-filtro','aula-recorrido'].filter(k=>sessionStorage.getItem(k)!==null)"
+            for como in ("salir", "caduca", "recarga"):
+                c, p = await pagina(nav, url, a.abrir_sesion(docente))
+                await p.goto(url + "/#aula")
+                await ven(p, *TODOS)
+                await p.locator("[data-k=busca]").fill("alvaro")
+                await ven(p, "Álvaro Núñez")
+                await p.locator("main .puesto button.toca").click()
+                await p.wait_for_selector(".recorrido")
+                await p.locator("#volver").click()
+                await ven(p, "Álvaro Núñez")
+                assert len(await p.evaluate(quedan)) == 2
+                if como == "salir":
+                    await p.get_by_role("button", name="Salir").click()
+                else:
+                    await c.clear_cookies()                       # el servidor ya no reconoce a nadie
+                    if como == "recarga":
+                        await p.reload()
+                await p.get_by_role("button", name="Entrar").wait_for()
+                assert await p.evaluate(quedan) == [], (como, await p.evaluate(quedan))
+                await c.close()
+            ERRORES[:] = [x for x in ERRORES if "401" not in x]
             await nav.close()
     assert not ERRORES, ERRORES
     print("Aula con filtros y flechas: bien")
