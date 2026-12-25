@@ -788,8 +788,8 @@ async def hostiles(cliente):
             para(a,"c","c"+k,"docente")
         para(a,"l","lento")
         para(a,"v","vueltas","alumno")
-    # Con un número raro, Python lo devuelve tal cual al agente y Rust ni lo intenta
-    raros=[f"r{k}" for k in REPARTO if k.startswith(("basura","manejo"))]+["lento"]
+    # Con un número raro, Python lo devuelve tal cual al agente y Rust ni lo intenta. Si no se puede colocar, solo Rust quita lo suyo
+    raros=[f"r{k}" for k in REPARTO if k.startswith(("basura","manejo"))]+["lento","rcoloca"]
     def montar(l):
         for x in l["vueltas"]:
             dejar(x,"T v",a="a",b="b")
