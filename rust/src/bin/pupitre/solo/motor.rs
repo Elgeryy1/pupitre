@@ -64,6 +64,42 @@ pub(crate) fn base_escrita(primero: &[u8]) -> Option<String> {
     ruta.rsplit('/').next().map(str::to_owned)
 }
 
+/// Un qcow2 lleva escrita la ruta de su base en el primer bloque: aquí se le pone otra. Si la base que nombra no es `antes`, no vale.
+pub(crate) fn con_base<R: Read>(
+    mut f: R,
+    antes: &str,
+    ruta: &str,
+) -> Result<impl Read + use<R>, Error> {
+    let mut b = Vec::new();
+    // qemu escribe la ruta al principio. Pedir más adelantaría la lectura de lo que se está copiando.
+    f.by_ref().take(64 << 10).read_to_end(&mut b)?;
+    if base_escrita(&b).as_deref() != Some(antes) {
+        return Err("La base del disco no es la esperada.".into());
+    }
+    let numero = |r: std::ops::Range<usize>| {
+        let n = b.get(r)?.iter().fold(0u64, |n, x| n << 8 | u64::from(*x));
+        usize::try_from(n).ok()
+    };
+    let nuevo = ruta.as_bytes();
+    let hueco = || {
+        let (sitio, largo, bits) = (numero(8..16)?, numero(16..20)?, numero(20..24)?);
+        let tope = b
+            .len()
+            .min(1 << u32::try_from(bits).ok().filter(|n| *n < 32)?);
+        let fin = sitio.checked_add(largo.max(nuevo.len()))?;
+        let vale = sitio > 0 && fin <= tope;
+        // Si la ruta nueva es más larga, no puede pisar nada.
+        (vale && b[(sitio + largo).min(fin)..fin].iter().all(|x| *x == 0)).then_some(sitio..fin)
+    };
+    let Some(hueco) = hueco() else {
+        return Err("No se puede cambiar la base del disco: la ruta nueva no cabe.".into());
+    };
+    b[hueco.clone()].fill(0);
+    b[hueco.start..hueco.start + nuevo.len()].copy_from_slice(nuevo);
+    b[16..20].copy_from_slice(&u32::try_from(nuevo.len())?.to_be_bytes());
+    Ok(std::io::Cursor::new(b).chain(f))
+}
+
 #[derive(Clone)]
 pub struct Disco {
     pub medida: Medida,
@@ -753,5 +789,41 @@ fn respeta_bases_y_discos_abiertos() -> Result<(), Error> {
     m.borrar_disco("vdi-uno")?;
     m.borrar_disco("vdi-base")?;
     assert!(m.encender("a", "vdi-uno").is_err());
+    Ok(())
+}
+
+#[test]
+fn cambia_la_base_escrita() -> Result<(), Error> {
+    let hacer = |ruta: &[u8], despues: u8| {
+        let mut b = vec![0; 70000];
+        b[..4].copy_from_slice(b"QFI\xfb");
+        b[14..16].copy_from_slice(&400u16.to_be_bytes());
+        b[19] = ruta.len() as u8;
+        b[23] = 16;
+        b[400..400 + ruta.len()].copy_from_slice(ruta);
+        b[400 + ruta.len()] = despues;
+        b
+    };
+    let nombre = |r: &'static str| r.rsplit('/').next().unwrap_or(r);
+    for (antes, nueva) in [
+        ("/a/vdi-base", "/a/b"),
+        ("/a/b", "/almacen/vdi-prueba-g0.qcow2"),
+    ] {
+        let mut sale = Vec::new();
+        con_base(&hacer(antes.as_bytes(), 0)[..], nombre(antes), nueva)?.read_to_end(&mut sale)?;
+        assert_eq!(sale, hacer(nueva.as_bytes(), 0));
+    }
+    // No hay sitio, no es un qcow2, no tiene base o la cabecera miente.
+    assert!(con_base(&hacer(b"/a/b", 7)[..], "b", "/a/larga").is_err());
+    let mut raro = hacer(b"/a/b", 0);
+    raro[23] = 200;
+    assert!(con_base(&raro[..], "b", "/a/c").is_err());
+    raro[23] = 16;
+    raro[8] = 255;
+    assert!(con_base(&raro[..], "b", "/a/c").is_err());
+    assert!(con_base(&b"QFI\xfb"[..], "b", "/a/c").is_err());
+    assert!(con_base(&vec![0; 4096][..], "b", "/a/c").is_err());
+    // Nombra otra base.
+    assert!(con_base(&hacer(b"/a/b", 0)[..], "otra", "/a/c").is_err());
     Ok(())
 }

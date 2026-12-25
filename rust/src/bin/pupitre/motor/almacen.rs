@@ -3,7 +3,7 @@
 use super::{Enlace, Error, Plazos, almacenes::Varios, libvirt as c_libvirt, maquinas::codigo};
 use crate::solo::{
     almacenes::Almacenes,
-    motor::{Contenido, Disco, GIB, Medida, base_escrita},
+    motor::{Contenido, Disco, GIB, Medida, base_escrita, con_base},
 };
 use serde_json::{Value, json};
 use std::{
@@ -978,13 +978,26 @@ impl Almacen {
     pub fn copiar_capa(&self, origen: &str, nuevo: &str) -> Res<()> {
         let antes = self.ficha(origen)?;
         let sello = antes.sello()?;
-        let mut datos = self.leer_disco(origen)?;
+        // Su cabecera puede nombrar donde estaba antes la base: arranca igual, pero la copia se escribe con la de ahora.
+        let mut datos = self.con_la_base_de_aqui(self.leer_disco(origen)?, antes.base())?;
         let como = (Some(antes.capacidad), false, false);
         self.guardar(nuevo, &mut datos, antes.base(), como, |largo| {
             if self.ficha(origen)?.sello()? != sello || largo < antes.largo {
                 return Err(CAMBIADO.into());
             }
             Ok(())
+        })
+    }
+    /// Lo que llega de otro sitio trae escrita la ruta que tenía allí su base: se le pone la de aquí.
+    pub fn con_la_base_de_aqui<'a>(
+        &self,
+        datos: impl Read + 'a,
+        base: Option<&str>,
+    ) -> Res<Box<dyn Read + 'a>> {
+        // Si la base no está, no hay ruta que poner: decide `reconocer`.
+        Ok(match base.and_then(|b| Some((b, self.ficha(b).ok()?))) {
+            Some((b, f)) => Box::new(con_base(datos, b, &f.ruta)?),
+            None => Box::new(datos),
         })
     }
     /// Guarda entero un disco de una copia. No cuenta como disco del almacén hasta `incorporar`.
@@ -1200,6 +1213,20 @@ pub(super) mod pruebas {
         pub fn almacen(&self) -> Almacen {
             let mut a = Almacen::sobre(Arc::new(self.clone()), "vdi", Some((7, 8)));
             a.plazo = Duration::from_millis(100);
+            a
+        }
+        /// Con los almacenes de más que diga el registro: cada uno, otra carpeta.
+        pub fn almacen_con(&self, reg: Arc<Almacenes>) -> Almacen {
+            let suyo = reg.clone();
+            let abrir = move |n: &str| -> Res<Arc<dyn Pozo>> {
+                let carpeta = suyo.carpeta(n).ok_or("Ese almacén no está permitido.")?;
+                let m = Mentira::nueva(carpeta.to_str().ok_or("Ruta rara.")?);
+                Pozo::refrescar(&m)?;
+                Ok(Arc::new(m))
+            };
+            let varios = Varios::nuevo(Arc::new(self.clone()), reg.clone(), "vdi", Box::new(abrir));
+            let mut a = Almacen::sobre(Arc::new(varios), "vdi", Some((7, 8)));
+            (a.reg, a.plazo) = (reg, Duration::from_secs(20));
             a
         }
         /// Para probar el portal entero, donde un plazo corto fallaría solo porque el equipo va cargado.
@@ -1989,6 +2016,20 @@ pub(super) mod pruebas {
         qemu_img(&["create", "-q", "-f", "qcow2", "-o", &como, en, "1M"])?;
         assert!(a.recibir("vdi-r", &mut File::open(&disco)?, None).is_err());
         assert!(!m.nombres()?.contains(&"vdi-r".to_owned()));
+        Ok(())
+    }
+    #[test]
+    fn copiar_una_capa_cuya_base_se_ha_movido() -> Res<()> {
+        let (_t, m, a) = preparar()?;
+        let vieja = "/antes/vdi-plantilla-a";
+        let ruta = m.ruta("vdi-uno");
+        qemu_img(&[
+            "rebase", "-u", "-f", "qcow2", "-b", vieja, "-F", "qcow2", &ruta,
+        ])?;
+        a.copiar_capa("vdi-uno", "vdi-c")?;
+        let escrito = std::fs::read(m.ruta("vdi-c"))?;
+        let dice = |r: &str| escrito.windows(r.len()).any(|x| x == r.as_bytes());
+        assert!(dice(&m.ruta("vdi-plantilla-a")) && !dice(vieja));
         Ok(())
     }
 }

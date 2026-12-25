@@ -70,34 +70,6 @@ fn probables(l: &[Value], discos: &BTreeMap<&str, &Disco>) -> Vec<Candidato> {
     };
     l.iter().filter_map(uno).collect()
 }
-/// Un qcow2 lleva escrita la ruta de su base en el primer bloque: aquí se llama de otra manera.
-fn con_base<R: Read>(mut f: R, ruta: &str) -> Res<impl Read + use<R>> {
-    let mut b = Vec::new();
-    f.by_ref().take(1 << 20).read_to_end(&mut b)?;
-    let numero = |r: std::ops::Range<usize>| {
-        let n = b.get(r)?.iter().fold(0u64, |n, x| n << 8 | u64::from(*x));
-        usize::try_from(n).ok()
-    };
-    let nuevo = ruta.as_bytes();
-    let hueco = || {
-        let (sitio, largo, bits) = (numero(8..16)?, numero(16..20)?, numero(20..24)?);
-        let tope = b
-            .len()
-            .min(1 << u32::try_from(bits).ok().filter(|n| *n < 32)?);
-        let fin = sitio.checked_add(largo.max(nuevo.len()))?;
-        let vale = b.starts_with(b"QFI\xfb") && sitio > 0 && fin <= tope;
-        // Si la ruta nueva es más larga, no puede pisar nada.
-        (vale && b[(sitio + largo).min(fin)..fin].iter().all(|x| *x == 0)).then_some(sitio..fin)
-    };
-    let Some(hueco) = hueco() else {
-        return conflicto("No se puede cambiar la base de un disco de la copia.");
-    };
-    b[hueco.clone()].fill(0);
-    b[hueco.start..hueco.start + nuevo.len()].copy_from_slice(nuevo);
-    b[16..20].copy_from_slice(&u32::try_from(nuevo.len()).unwrap_or(0).to_be_bytes());
-    Ok(io::Cursor::new(b).chain(f))
-}
-
 impl PortalSolo {
     /// La última copia y qué se puede probar de ella: primero lo que hace más que no se prueba, y de eso lo que menos ocupa.
     pub(in crate::solo) fn ultima_copia(&self) -> Sin<Ultima> {
@@ -183,45 +155,12 @@ impl PortalSolo {
         }
         let mut datos = Lee::nuevo(de, &x.disco.archivo, &marcha)?;
         let suya = x.base.as_ref().map(|_| base);
-        if suya.is_some() {
-            let mut datos = con_base(datos, &k.ruta(base))?;
+        if let Some(b) = &x.base {
+            let mut datos = motor::con_base(datos, &b.volumen, &k.ruta(base))?;
             k.recibir(volumen, &mut datos, suya)?;
         } else {
             k.recibir(volumen, &mut datos, None)?;
         }
         k.incorporar(volumen, x.disco.capacidad, suya)
     }
-}
-
-#[test]
-fn cambia_la_base_escrita() -> Res<()> {
-    let hacer = |ruta: &[u8], despues: u8| {
-        let mut b = vec![0; 70000];
-        b[..4].copy_from_slice(b"QFI\xfb");
-        b[14..16].copy_from_slice(&400u16.to_be_bytes());
-        b[19] = ruta.len() as u8;
-        b[23] = 16;
-        b[400..400 + ruta.len()].copy_from_slice(ruta);
-        b[400 + ruta.len()] = despues;
-        b
-    };
-    for (antes, nueva) in [
-        ("/a/vdi-base", "/a/b"),
-        ("/a/b", "/almacen/vdi-prueba-g0.qcow2"),
-    ] {
-        let mut sale = Vec::new();
-        con_base(&hacer(antes.as_bytes(), 0)[..], nueva)?.read_to_end(&mut sale)?;
-        assert_eq!(sale, hacer(nueva.as_bytes(), 0));
-    }
-    // No hay sitio, no es un qcow2, no tiene base o la cabecera miente.
-    assert!(con_base(&hacer(b"/a/b", 7)[..], "/a/larga").is_err());
-    let mut raro = hacer(b"/a/b", 0);
-    raro[23] = 200;
-    assert!(con_base(&raro[..], "/a/c").is_err());
-    raro[23] = 16;
-    raro[8] = 255;
-    assert!(con_base(&raro[..], "/a/c").is_err());
-    assert!(con_base(&b"QFI\xfb"[..], "/a/c").is_err());
-    assert!(con_base(&vec![0; 4096][..], "/a/c").is_err());
-    Ok(())
 }

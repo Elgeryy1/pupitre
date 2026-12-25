@@ -96,6 +96,7 @@ use super::almacen::{
 use super::kvm::{Definiciones, Kvm, de_archivo, de_lista, ordenar};
 use super::maquinas::{Conexion, Maquina, Maquinas, Recurso, Reloj, Res};
 use super::taller::Taller;
+use crate::solo::almacenes::Almacenes;
 use crate::{solo::motor::Motor, xml::redes::Configuracion};
 use pupitre::limites::Valores;
 use std::{
@@ -555,9 +556,18 @@ pub(crate) struct Ensayo {
 }
 impl Ensayo {
     pub fn nuevo(carpeta: &std::path::Path) -> Res<(Self, Kvm)> {
+        Self::con(carpeta, None)
+    }
+    /// Con `reg`, además tiene esos almacenes.
+    pub fn con(carpeta: &std::path::Path, reg: Option<Arc<Almacenes>>) -> Res<(Self, Kvm)> {
         let carpeta = carpeta.to_str().ok_or("Ruta rara.")?.to_owned();
         let (f, discos) = (Falso::default(), Mentira::nueva(&carpeta));
-        let taller = Taller::nuevo(maquinas(&f, &Arc::default(), &carpeta)?, discos.almacen());
+        Pozo::refrescar(&discos)?;
+        let almacen = match reg {
+            Some(r) => discos.almacen_con(r),
+            None => discos.almacen(),
+        };
+        let taller = Taller::nuevo(maquinas(&f, &Arc::default(), &carpeta)?, almacen);
         let k = Kvm::nuevo(taller, de_lista(&Definiciones::default()));
         f.poner(json!({"maquinas":{}}), json!({}));
         Ok((Self { f, discos, carpeta }, k))

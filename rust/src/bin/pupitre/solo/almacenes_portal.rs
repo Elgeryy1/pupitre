@@ -159,7 +159,7 @@ fn renombrar(prefijo: &str, cosa: &Cosa) -> String {
 
 /// Va contando y resumiendo lo que pasa. Las pruebas lo frenan o lo llenan a mitad.
 struct Cuenta<'a> {
-    datos: Box<dyn Read + Send>,
+    datos: Box<dyn Read + 'a>,
     resumen: Sha256,
     sigue: &'a dyn Fn(u64),
 }
@@ -539,7 +539,9 @@ impl PortalSolo {
             let motor = obra.apartar(&d.nuevo)?;
             obra.anotar(&d.nuevo, d.capacidad, d.base.clone());
             let sello = motor.contenido(&d.viejo)?.map(|x| x.sello);
-            let mut original = cuenta(motor.leer_disco(&d.viejo)?);
+            // Se compara con lo que se manda, que ya nombra la base donde está ahora.
+            let de = motor.leer_disco(&d.viejo)?;
+            let mut original = cuenta(motor.con_la_base_de_aqui(de, d.base.as_deref())?);
             motor.recibir(&d.nuevo, &mut original, d.base.as_deref())?;
             let original: [u8; 32] = original.resumen.finalize().into();
             if resumen(cuenta(motor.releer(&d.nuevo)?))? != original {

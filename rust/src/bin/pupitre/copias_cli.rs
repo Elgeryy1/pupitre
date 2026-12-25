@@ -3,7 +3,10 @@
 use crate::{
     Error,
     motor::{CARPETA as CARPETA_KVM, POZO as POZO_KVM, almacen::Almacen},
-    solo::copias::formato::{self, Disco, Manifiesto, Marcha},
+    solo::{
+        copias::formato::{self, Disco, Manifiesto, Marcha},
+        motor::base_escrita,
+    },
 };
 use rand::Rng;
 use rusqlite::{Connection, OptionalExtension};
@@ -243,7 +246,7 @@ struct CambiarBase<R> {
     pos: usize,
 }
 impl<R: Read> CambiarBase<R> {
-    fn nuevo(mut interno: R, nueva: &str) -> Result<Self, Error> {
+    fn nuevo(mut interno: R, antes: &str, nueva: &str) -> Result<Self, Error> {
         let mut buf = Vec::with_capacity(64 << 10);
         let mut trozo = [0u8; 16 << 10];
         let objetivo = 64 << 10;
@@ -261,6 +264,9 @@ impl<R: Read> CambiarBase<R> {
                     break;
                 }
             }
+        }
+        if base_escrita(&buf).as_deref() != Some(antes) {
+            return Err("La base del disco no es la esperada.".into());
         }
         let cabecera = cambiar_base_bloque(&buf, nueva)?;
         Ok(Self {
@@ -477,6 +483,18 @@ pub fn restaurar(
     for (idx, d) in ordenados.into_iter().enumerate() {
         let n = idx + 1;
         let v = &nombres[&d.volumen];
+        // La copia puede nombrar la base donde estaba entonces, aunque no cambie de nombre: se escribe siempre la de aquí.
+        let ruta_base = match d.base.as_deref() {
+            Some(b) => Some((b, motor.ruta_disco(&nombres[b])?)),
+            None => None,
+        };
+        let leer = || -> Result<Box<dyn Read + '_>, Error> {
+            let lector = formato::Lee::nuevo(copia, &d.archivo, &marcha)?;
+            Ok(match &ruta_base {
+                Some((antes, ruta)) => Box::new(CambiarBase::nuevo(lector, antes, ruta)?),
+                None => Box::new(lector),
+            })
+        };
         if hay.contains(v) {
             if huella_disco(motor, v)? != d.archivo.sha256_dentro {
                 return Err(format!("El disco {v} del servidor no es el de la copia.").into());
@@ -487,18 +505,6 @@ pub fn restaurar(
         mios.insert(0, v.clone());
         escribir(&a_medias, &serde_json::to_string(&mios)?)?;
 
-        let lector = formato::Lee::nuevo(copia, &d.archivo, &marcha)?;
-        let nueva_base = match d.base.as_deref() {
-            Some(b) => {
-                let destino = &nombres[b];
-                if destino != b {
-                    Some(motor.ruta_disco(destino)?)
-                } else {
-                    None
-                }
-            }
-            None => None,
-        };
         let base_subida = d
             .base
             .as_deref()
@@ -506,19 +512,11 @@ pub fn restaurar(
         let plantilla = es_plantilla_o_ajeno(v, d.base.as_deref(), ahora);
 
         let mut h = Sha256::new();
-        if let Some(ruta_base) = nueva_base {
-            let mut flujo = Contar {
-                interno: CambiarBase::nuevo(lector, &ruta_base)?,
-                hasher: &mut h,
-            };
-            motor.subir(v, &mut flujo, base_subida, d.capacidad, plantilla)?;
-        } else {
-            let mut flujo = Contar {
-                interno: lector,
-                hasher: &mut h,
-            };
-            motor.subir(v, &mut flujo, base_subida, d.capacidad, plantilla)?;
-        }
+        let mut flujo = Contar {
+            interno: leer()?,
+            hasher: &mut h,
+        };
+        motor.subir(v, &mut flujo, base_subida, d.capacidad, plantilla)?;
         if huella_disco(motor, v)? != hex_sha256(h) {
             return Err(format!("El disco {v} no ha quedado bien escrito.").into());
         }
@@ -1142,6 +1140,10 @@ mod tests {
 
     /// Una copia entera: plantilla propia, un escritorio encima, la de fábrica, base y datos.
     fn copia_entera(dir: &Path, base_del_hijo: &str) -> PathBuf {
+        copia_desde(dir, base_del_hijo, "/p")
+    }
+    /// `carpeta`: la que tenía escrita el escritorio para su plantilla.
+    fn copia_desde(dir: &Path, base_del_hijo: &str, carpeta: &str) -> PathBuf {
         let bd = dir.join("origen.db");
         let _ = fs::remove_file(&bd);
         let db = Connection::open(&bd).unwrap();
@@ -1183,7 +1185,7 @@ mod tests {
                 0,
                 "vdi-e1.qcow2",
                 base_del_hijo.into(),
-                &bloque_qcow2(104, format!("/p/{plantilla}").as_bytes(), 16, 0),
+                &bloque_qcow2(104, format!("{carpeta}/{plantilla}").as_bytes(), 16, 0),
             ),
             disco(1, plantilla, Value::Null, b"plantilla"),
             disco(2, "debian.qcow2", Value::Null, b"fabrica"),
@@ -1276,6 +1278,19 @@ mod tests {
         // Ya tiene cuentas: no se pisa.
         let e = sale(&copia, &datos, &motor).unwrap_err();
         assert!(e.contains("ya hay un portal con cuentas"), "{e}");
+    }
+
+    #[test]
+    fn restaura_con_la_base_que_estaba_en_otra_carpeta() {
+        let tmp = tempfile::tempdir().unwrap();
+        // La plantilla estaba en otro almacén: mismo nombre, otra ruta en la cabecera.
+        let copia = copia_desde(tmp.path(), "vdi-plantilla-a.qcow2", "/antes");
+        let datos = tmp.path().join("datos");
+        let motor = Falso::nuevo("vdi");
+        sale(&copia, &datos, &motor).unwrap();
+        let hijo = motor.discos.borrow()["vdi-e1.qcow2"].0.clone();
+        let texto = String::from_utf8_lossy(&hijo);
+        assert!(texto.contains("/p/vdi-plantilla-a.qcow2") && !texto.contains("/antes/"));
     }
 
     #[test]
