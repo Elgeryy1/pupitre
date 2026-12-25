@@ -147,5 +147,37 @@ async def vigia(cliente):
         print("cortada en %.2f s"%(time.monotonic()-antes))
 
 
+async def tuneles(cliente):
+    """Cerrar un túnel lo cierra también dentro, aunque lo de dentro no haga caso. Y quien solo deja de enviar sigue oyendo."""
+    async with pareja(cliente) as x:
+        async def sordo(l,e):
+            await asyncio.sleep(300)
+        async def cuenta(l,e):
+            n=len(await l.read())
+            await asyncio.sleep(.2)
+            e.write(b"%d"%n+b"."*300000)
+            await e.drain()
+        x.m.puertos|={7000:await x.m.oir(sordo),7001:await x.m.oir(cuenta)}
+        k=asyncssh.generate_private_key("ssh-ed25519")
+        await x.poner_clave("alumno",k)
+        async def prueba(n):
+            async with x.ssh(n,k) as s:
+                l,e=await s.open_connection("localhost",7001,encoding=None)
+                e.write(b"a"*200000)
+                e.write_eof()
+                assert await asyncio.wait_for(l.read(),10)==b"200000"+b"."*300000
+                async def abre():
+                    try:
+                        _,e=await s.open_connection("localhost",7000,encoding=None)
+                    except asyncssh.ChannelOpenError:
+                        return False
+                    e.write(b"x")
+                    e.close()
+                    return True
+                for _ in range(130):
+                    await hasta(abre)
+        await asyncio.gather(prueba(0),prueba(1))
+
+
 if __name__=="__main__":
-    correr(cabeceras=cabeceras,preguntas=preguntas,remoto=remoto,web=web,vigia=vigia)
+    correr(cabeceras=cabeceras,preguntas=preguntas,remoto=remoto,web=web,vigia=vigia,tuneles=tuneles)

@@ -4,8 +4,8 @@ use super::*;
 use estancia::Estancia;
 use permisos::{Modo, Que, Viva, con, contexto, de_numero, exigir, permite};
 use russh::{
-    Channel, ChannelId, ChannelMsg, ChannelOpenFailure, Disconnect, MethodKind, MethodSet, Pty,
-    SshId,
+    Channel, ChannelId, ChannelMsg, ChannelOpenFailure, ChannelReadHalf, ChannelWriteHalf,
+    Disconnect, MethodKind, MethodSet, Pty, SshId,
     keys::{Algorithm, HashAlg, PrivateKey, PublicKey, ssh_key::LineEnding},
     server::{
         self, Auth, ChannelOpenHandle, Handle, Msg, PublicKeyOffer, Session, VerifiedPublicKey,
@@ -547,6 +547,25 @@ fn motivo(reason: String) -> ChannelOpenFailure {
     ChannelOpenFailure::Other { code: 1, reason }
 }
 
+/// Acaba cuando ese lado cierra del todo. Quien solo deja de enviar puede seguir escuchando.
+async fn cruzar<S>(oye: &mut ChannelReadHalf, habla: &ChannelWriteHalf<S>)
+where
+    S: From<(ChannelId, ChannelMsg)> + Send + Sync + 'static,
+{
+    while let Some(m) = oye.wait().await {
+        let hecho = match m {
+            ChannelMsg::Data { data } => habla.data_bytes(data).await,
+            ChannelMsg::Eof => habla.eof().await,
+            ChannelMsg::Close => return,
+            _ => Ok(()),
+        };
+        if hecho.is_err() {
+            // El otro ya no escucha. Lo que quede por llegar de él lo dice su lado.
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
 async fn tunel(
     c: Arc<Conexion>,
     canal: Channel<Msg>,
@@ -564,8 +583,13 @@ async fn tunel(
             return r.reject(ChannelOpenFailure::ConnectFailed).await;
         };
         r.accept().await;
-        let (mut a, mut b) = (canal.into_stream(), otro.into_stream());
-        let _ = tokio::io::copy_bidirectional(&mut a, &mut b).await;
+        let ((mut oye, habla), (mut oye_dentro, habla_dentro)) = (canal.split(), otro.split());
+        tokio::select! {
+            () = cruzar(&mut oye, &habla_dentro) => (),
+            () = cruzar(&mut oye_dentro, &habla) => (),
+        }
+        let _ = habla_dentro.close().await;
+        let _ = habla.close().await;
     };
     tokio::select! {
         () = c.fin.cancelled() => (),

@@ -1065,3 +1065,8 @@ fn regresion_entradas_web() -> std::io::Result<()> {
 fn regresion_entradas_vigia() -> std::io::Result<()> {
     partes("tests/regresion_entradas.py", &["vigia"])
 }
+
+#[test]
+fn regresion_entradas_tuneles() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["tuneles"])
+}
