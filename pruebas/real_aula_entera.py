@@ -103,8 +103,11 @@ with sync_playwright() as pw:
     de_ella = {n: entra(n) for _, n in GENTE}
     c, r = a(f"escritorios/{de[parada]}/apagar", {}); assert c < 300, r
     assert espera(lambda: next(e for e in escritorios() if e["id"] == de[parada])["estado"] == "apagado", 120), "no se para"
-    de_ella[ayuda].get_by_role("button", name="Pedir ayuda").click()
-    expect(de_ella[ayuda].get_by_role("button", name="Ayuda pedida")).to_be_visible()
+    q = de_ella[ayuda]; consola(q, de[ayuda])
+    q.get_by_role("button", name="Pedir ayuda").click()
+    expect(q.get_by_role("button", name="Ayuda pedida")).to_be_visible()
+    q.goto(URL)          # vuelve a la lista: ya no está dentro
+    assert espera(lambda: not next(e for e in escritorios() if e["id"] == de[ayuda]).get("en_uso"), 60), "sigue dentro"
     consola(de_ella[dentro_], de[dentro_])
 
     d = pagina(nav, a, viewport={"width": 1360, "height": 850}); d.set_default_timeout(20000)
