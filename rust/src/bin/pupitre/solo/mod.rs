@@ -831,6 +831,7 @@ impl PortalSolo {
         )?;
         let tls = tls()?;
         servidor::medir(true)?; // el uso del procesador sale de comparar con la lectura anterior
+        let _ = servidor::versiones(); // se empiezan a preguntar ya, sin esperar la respuesta
         let datos = base.parent().ok_or("Falta la carpeta de datos.")?;
         let yo = Arc::default();
         let mut motor = match std::env::var("PUPITRE_LIBVIRT") {

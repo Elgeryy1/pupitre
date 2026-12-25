@@ -4,7 +4,7 @@ use super::*;
 use sesion::consultas::filas;
 use std::sync::{
     LazyLock, OnceLock,
-    atomic::{AtomicU32, Ordering},
+    atomic::{AtomicBool, AtomicU32, Ordering, Ordering::SeqCst},
 };
 
 use crate::motor::CARPETA;
@@ -172,15 +172,67 @@ static FICHA: LazyLock<Value> = LazyLock::new(|| {
         "nucleo":leer("/proc/sys/kernel/osrelease"),"libvirt":"–","qemu":"–","grafica":recursos::grafica()})
 });
 
-/// Se preguntan al motor, que puede estar en otra máquina. Sin él, o si aún no contesta, no hay.
-fn versiones() -> Option<&'static (String, String)> {
-    static SABIDAS: OnceLock<(String, String)> = OnceLock::new();
-    if let Some(v) = SABIDAS.get() {
-        return Some(v);
+/// Las versiones de libvirt y de QEMU. El motor puede estar en otra máquina y no contestar, y el estado se pide con el portal
+/// reservado para quien pregunta: se averiguan aparte, de una en una, y aquí solo se mira lo que ya se sabe.
+#[derive(Default)]
+struct Versiones {
+    sabidas: OnceLock<(String, String)>,
+    preguntando: AtomicBool,
+}
+impl Versiones {
+    fn ver(&'static self, uri: &str) -> Option<&'static (String, String)> {
+        let sabidas = self.sabidas.get();
+        if sabidas.is_none() && !self.preguntando.swap(true, SeqCst) {
+            let uri = uri.to_owned();
+            std::thread::spawn(move || {
+                if let Some(v) = crate::motor::versiones(&uri) {
+                    let _ = self.sabidas.set(v);
+                }
+                self.preguntando.store(false, SeqCst);
+            });
+        }
+        sabidas
     }
+}
+
+/// Nada sin motor, o mientras no se sepan. Llamarlo al arrancar las deja listas para cuando se miren.
+pub(super) fn versiones() -> Option<&'static (String, String)> {
+    static VERSIONES: LazyLock<Versiones> = LazyLock::new(Versiones::default);
     let uri = std::env::var("PUPITRE_LIBVIRT").ok()?;
-    let v = crate::motor::versiones(Some(uri.as_str()).filter(|u| !u.is_empty())?)?;
-    Some(SABIDAS.get_or_init(|| v))
+    VERSIONES.ver(Some(uri.as_str()).filter(|u| !u.is_empty())?)
+}
+
+#[test]
+fn un_motor_que_no_contesta_no_hace_esperar() -> Result<(), Error> {
+    let mudo = std::net::TcpListener::bind("127.0.0.1:0")?;
+    mudo.set_nonblocking(true)?;
+    let uri = format!("test+tcp://{}/default", mudo.local_addr()?);
+    let v: &'static Versiones = Box::leak(Default::default());
+    let (contesta, respuesta) = std::sync::mpsc::channel();
+    std::thread::spawn(move || contesta.send((v.ver(&uri), v.ver(&uri))));
+    assert_eq!(respuesta.recv_timeout(Duration::from_secs(3))?, (None, None));
+    // Se ha preguntado de verdad, una sola vez, y sigue sin respuesta.
+    let fin = Instant::now() + Duration::from_secs(5);
+    let _llega = loop {
+        match mudo.accept() {
+            Ok(x) => break x,
+            Err(e) if Instant::now() > fin => return Err(e.into()),
+            Err(_) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    };
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(mudo.accept().is_err() && v.preguntando.load(SeqCst));
+    Ok(())
+}
+
+#[test]
+fn las_versiones_se_saben_al_contestar_el_motor() {
+    let v: &'static Versiones = Box::leak(Default::default());
+    let fin = Instant::now() + Duration::from_secs(5);
+    while v.ver("test:///default").is_none() {
+        assert!(Instant::now() < fin, "no llegan");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// Memoria de lo que está en marcha. Quien se guarda o se copia la ocupa hasta que su máquina se para.
