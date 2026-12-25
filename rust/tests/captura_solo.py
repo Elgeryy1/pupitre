@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager, closing
 import json
 import os
 from pathlib import Path
+import random
 import shutil
 import signal
 import socket
@@ -22,6 +23,26 @@ os.environ["VDI_PRUEBA_COMPARTIDA"]="1"
 os.environ["VDI_PRUEBA_SIN_REPASOS"]="1"
 LOCAL="127.0.0.1"
 AJENA="En esta red hay máquinas de otras personas: solo la puede capturar quien la gobierna."
+
+
+def tramo():
+    """Un trozo de puertos libres ahora mismo, al azar: el conmutador y las tarjetas saldrán de ahí."""
+    while True:
+        primero=random.randrange(21000,27900)
+        abiertos=[]
+        try:
+            for p in range(primero,primero+40):
+                abiertos.append(socket.socket(socket.AF_INET,socket.SOCK_DGRAM))
+                abiertos[-1].bind((LOCAL,p))
+            return primero
+        except OSError:
+            pass
+        finally:
+            for s in abiertos:
+                s.close()
+
+
+os.environ["VDI_PRUEBA_PUERTOS"]=str(tramo())
 
 
 def inicio(a):

@@ -578,6 +578,7 @@ impl PortalSolo {
                 equipos,
                 aula: &mut aula,
                 temporales: &[],
+                moviendo: &[],
             };
             f(&mut c).map_err(|e| {
                 mal = Some(e);

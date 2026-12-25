@@ -1131,6 +1131,7 @@ impl PortalSolo {
                 bd,
                 equipos,
                 asistente,
+                moviendo,
                 ..
             } = &mut *estado;
             let mut rechazo: Option<(StatusCode, String)> = None;
@@ -1152,6 +1153,7 @@ impl PortalSolo {
                     equipos,
                     aula: &mut aula,
                     temporales: &temporales,
+                    moviendo,
                 };
                 let hecho = match &pet.plan {
                     Plan::Varios { escritorios } => {

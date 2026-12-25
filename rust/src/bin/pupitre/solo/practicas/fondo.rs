@@ -543,6 +543,7 @@ impl Estado {
                 equipos,
                 aula: &mut aula,
                 temporales: &[],
+                moviendo: &[],
             })
         })?;
         self.motor = motor;

@@ -11,7 +11,7 @@ from contextlib import closing
 import aiohttp
 from practicas_solo import Casa, base
 from reparto_solo import Motor
-from solo_base import portales, rust
+from solo_base import de_la_entrada, portales, rust
 
 N = 30
 INOCUO = re.compile(r"[A-Za-z0-9.-]+")
@@ -24,8 +24,8 @@ class Alumno(Casa):
         self.puerto, self.archivos, self.visto = None, {}, []
 
     def guest_exec(self, path, arg, capture_output, input_data=None):
-        assert path == "/bin/sh" and arg[2] == "sh", arg
-        guion, args = arg[6], arg[8:]
+        assert path == "/bin/sh", arg
+        guion, args = de_la_entrada(arg, input_data)
         self.visto.append(args)
         if "ss -Hln" in guion:
             r = (0, b"LISTEN 0 5 *:x\n" if args[0] == self.puerto else b"")

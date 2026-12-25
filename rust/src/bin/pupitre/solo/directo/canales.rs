@@ -73,6 +73,7 @@ pub(in crate::solo) fn mirando<T>(
         aula,
         equipos: &mut Default::default(),
         temporales: &[],
+        moviendo: &[],
     })
 }
 
@@ -244,6 +245,7 @@ impl Abierta {
                 aula,
                 equipos: &mut Default::default(),
                 temporales: &[],
+                moviendo: &[],
             };
             let res = match que {
                 Directo::Avisos if !origen => Err(Fallo::Aviso(

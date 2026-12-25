@@ -161,7 +161,10 @@ pub(super) fn permitir(c: &Contexto<'_>, id: &str) -> Result<Option<String>, Err
             }
         }
     }
-    if espacio::lleno(c.motor)? {
+    let suyo: String = bd.query_row("SELECT volumen FROM escritorios WHERE id=?", [id], |r| {
+        r.get(0)
+    })?;
+    if espacio::lleno_en(c.motor, &suyo)? {
         return Ok(Some(espacio::LLENO.into()));
     }
     if let Some(f) = reservas::permitir(c, id, p.id, ram, max)? {
@@ -216,6 +219,18 @@ pub(super) fn iniciar(c: &mut Contexto<'_>, id: &str) -> Result<Option<String>, 
     // Se está ampliando.
     if c.motor.ocupado(&volumen) {
         return Ok(Some(escritorios::OCUPADO.into()));
+    }
+    let segundo: String = c.bd.query_row(
+        "SELECT coalesce(disco2,'') FROM escritorios WHERE id=?",
+        [id],
+        |r| r.get(0),
+    )?;
+    if let Some(m) = c
+        .motor
+        .averia(&volumen)
+        .or_else(|| c.motor.averia(&segundo))
+    {
+        return Ok(Some(m));
     }
     if let Some(m) = retos::al_iniciar(c, id)? {
         return Ok(Some(m));

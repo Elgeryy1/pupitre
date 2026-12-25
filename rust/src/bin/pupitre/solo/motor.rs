@@ -1,5 +1,9 @@
 //! Motor de pruebas. Nunca abre una conexión con el hipervisor.
-use super::{Error, central::Encargo};
+use super::{
+    Error,
+    almacenes::{self, Almacenes},
+    central::Encargo,
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::File,
@@ -99,6 +103,22 @@ pub trait Motor {
     fn inventario(&self) -> Result<BTreeMap<String, Disco>, Error>;
     /// Bytes del almacén: total y libre.
     fn espacio(&self) -> Result<(i64, i64), Error>;
+    /// Bytes del almacén donde está ese disco o, si aún no existe, del que le tocaría.
+    fn espacio_de(&self, _nombre: &str) -> Result<(i64, i64), Error> {
+        self.espacio()
+    }
+    /// Bytes del almacén de siempre.
+    fn espacio_principal(&self) -> Result<(i64, i64), Error> {
+        self.espacio()
+    }
+    /// El más justo de los almacenes en uso, para avisar a tiempo.
+    fn espacio_minimo(&self) -> Result<(i64, i64), Error> {
+        self.espacio()
+    }
+    /// Por qué no se puede usar ese disco: su almacén, o el de la base, no está montado.
+    fn averia(&self, _nombre: &str) -> Option<String> {
+        None
+    }
     fn medida(&self, nombre: &str) -> Result<Medida, Error>;
     fn ampliar(&mut self, nombre: &str, gib: i64) -> Result<(), Error>;
     /// El sistema de dentro dice qué bloques ya no usa.
@@ -209,6 +229,10 @@ pub trait Motor {
     }
     /// Quita lo recibido que no se ha llegado a incorporar. Un disco del almacén no se toca.
     fn descartar(&self, _nombre: &str) {}
+    /// Como `leer_disco`, también para uno recibido que aún no cuenta.
+    fn releer(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+        self.leer_disco(nombre)
+    }
 }
 
 /// Carpeta de VDI_DATOS con bytes de prueba, un archivo por disco. Nunca se crea aquí.
@@ -224,6 +248,7 @@ pub struct Simulado {
     apagados: BTreeSet<String>,
     /// De cada medio, solo el principio: es lo único que se vuelve a leer.
     crudos: BTreeMap<String, Arc<Vec<u8>>>,
+    almacenes: Arc<Almacenes>,
 }
 const PRINCIPIO: usize = 40960;
 // En una copia marcada, el inventario representa los discos de la simulación.
@@ -280,7 +305,27 @@ impl Simulado {
             tamanos: BTreeMap::new(),
             apagados: BTreeSet::new(),
             crudos: BTreeMap::new(),
+            almacenes: Almacenes::ninguno(),
         }
+    }
+    pub(super) fn con_almacenes(mut self, a: Arc<Almacenes>) -> Self {
+        self.almacenes = a;
+        self
+    }
+    /// Apunta en qué almacén va un disco nuevo. Falla si el suyo no está montado.
+    fn situar(&self, nuevo: &str, origen: Option<&str>) -> Result<(), Error> {
+        if let Some(e) = origen.and_then(|o| self.almacenes.averia(o)) {
+            return Err(e.into());
+        }
+        let hay: Vec<String> = self.bases.keys().cloned().collect();
+        match self.almacenes.elegir(nuevo, origen, &self.prefijo, &hay) {
+            Some(a) => {
+                self.almacenes.estado(&a)?;
+                self.almacenes.intencion(nuevo, &a);
+            }
+            None => self.almacenes.olvidar(nuevo),
+        }
+        Ok(())
     }
 
     /// Para ensayar un borrado sin tocar nada: los mismos discos, cada uno sobre el mismo de debajo.
@@ -316,8 +361,10 @@ impl Simulado {
             && nombre
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
-        self.discos
-            .as_ref()
+        let de_mas = self.almacenes.donde(nombre);
+        de_mas
+            .and_then(|a| self.almacenes.carpeta(&a))
+            .or_else(|| self.discos.clone())
             .filter(|_| bueno && !nombre.is_empty())
             .map(|c| c.join(nombre))
     }
@@ -333,6 +380,9 @@ impl Simulado {
         {
             return Err("El disco está en uso.".into());
         }
+        if let Some(e) = self.almacenes.averia(nombre) {
+            return Err(e.into());
+        }
         self.bases.remove(nombre);
         self.tamanos.remove(nombre);
         self.crudos.remove(nombre);
@@ -341,6 +391,7 @@ impl Simulado {
             let _ = std::fs::remove_file(ruta.with_file_name(format!(".{nombre}.a-medias")));
             let _ = std::fs::remove_file(ruta);
         }
+        self.almacenes.olvidar(nombre);
         Ok(())
     }
 }
@@ -364,6 +415,13 @@ impl Motor for Simulado {
     }
     // Lo mismo que el motor de mentira de Python.
     fn espacio(&self) -> Result<(i64, i64), Error> {
+        let principal = self.espacio_principal()?;
+        let suyo = self.almacenes.uso(almacenes::USOS[0]);
+        Ok(suyo
+            .and_then(|a| self.almacenes.espacio(&a))
+            .unwrap_or(principal))
+    }
+    fn espacio_principal(&self) -> Result<(i64, i64), Error> {
         // Las pruebas lo llenan con un archivo junto a la base.
         let lleno = cfg!(debug_assertions)
             && std::env::var_os("VDI_PRUEBA_LLENO").is_some_and(|f| Path::new(&f).exists());
@@ -371,6 +429,26 @@ impl Motor for Simulado {
             1_000_000_000_000,
             if lleno { 4 * GIB } else { 100_000_000_000 },
         ))
+    }
+    fn espacio_de(&self, nombre: &str) -> Result<(i64, i64), Error> {
+        let a = if self.esta(nombre) {
+            self.almacenes.donde(nombre)
+        } else {
+            self.almacenes.categoria(nombre)
+        };
+        match a.and_then(|a| self.almacenes.espacio(&a)) {
+            Some(x) => Ok(x),
+            None => self.espacio_principal(),
+        }
+    }
+    fn espacio_minimo(&self) -> Result<(i64, i64), Error> {
+        Ok(self.almacenes.minimo(self.espacio()?))
+    }
+    fn averia(&self, nombre: &str) -> Option<String> {
+        let base = self.bases.get(nombre).filter(|b| !b.is_empty());
+        self.almacenes
+            .averia(nombre)
+            .or_else(|| base.and_then(|b| self.almacenes.averia(b)))
     }
     fn medida(&self, nombre: &str) -> Result<Medida, Error> {
         if !self.esta(nombre) {
@@ -405,6 +483,7 @@ impl Motor for Simulado {
         if !self.propio(nombre) || self.esta(nombre) || !(1..=2048).contains(&gib) {
             return Err("Revisa el disco de destino.".into());
         }
+        self.situar(nombre, None)?;
         self.bases.insert(nombre.into(), String::new());
         self.tamanos.insert(nombre.into(), gib);
         Ok(())
@@ -421,6 +500,7 @@ impl Motor for Simulado {
             .get(origen)
             .ok_or("Falta el disco de origen.")?
             .clone();
+        self.situar(nuevo, Some(origen))?;
         self.tamanos
             .insert(nuevo.into(), self.medida(origen)?.capacidad / GIB);
         self.bases.insert(nuevo.into(), base);
@@ -441,6 +521,7 @@ impl Motor for Simulado {
         if self.esta(nuevo) || !self.propio(nuevo) {
             return Err("Revisa el archivo de destino.".into());
         }
+        self.situar(nuevo, None)?;
         self.bases.insert(nuevo.into(), String::new());
         Ok(())
     }
@@ -460,6 +541,10 @@ impl Motor for Simulado {
         if !self.esta(base) || !self.propio(nuevo) || self.esta(nuevo) {
             return Err("Revisa el disco de origen y el de destino.".into());
         }
+        if let Some(e) = self.almacenes.averia(base) {
+            return Err(e.into());
+        }
+        self.situar(nuevo, None)?;
         self.tamanos
             .insert(nuevo.into(), self.medida(base)?.capacidad / GIB);
         self.bases.insert(nuevo.into(), base.into());
@@ -508,6 +593,9 @@ impl Motor for Simulado {
         Ok(())
     }
     fn encender(&mut self, uuid: &str, volumen: &str) -> Result<(), Error> {
+        if let Some(e) = self.averia(volumen) {
+            return Err(e.into());
+        }
         if !self.esta(volumen) || self.vivos.iter().any(|(u, v)| u != uuid && v == volumen) {
             return Err("Disco no disponible.".into());
         }
@@ -586,6 +674,9 @@ impl Motor for Simulado {
         Ok(Box::new(File::open(ruta)?))
     }
     fn recibir(&self, nombre: &str, datos: &mut dyn Read, base: Option<&str>) -> Result<(), Error> {
+        if !self.esta(nombre) {
+            self.situar(nombre, None)?;
+        }
         let ruta = self
             .archivo(nombre)
             .filter(|_| !self.esta(nombre))

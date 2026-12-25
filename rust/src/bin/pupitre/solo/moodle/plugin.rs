@@ -304,7 +304,7 @@ fn entregar(c: &mut Contexto<'_>, v: &Aula, q: Option<&Cuenta>, d: &Value) -> Bi
         let (Some(q), Some(e)) = (q, e) else {
             return no(404, SIN_ESCRITORIO);
         };
-        if c.motor.espacio()?.1 - ocupa(c, &e) < SITIO {
+        if c.motor.espacio_de(&e.volumen)?.1 - ocupa(c, &e) < SITIO {
             return no(507, guardado::SIN_SITIO);
         }
         if guardando(bd, &e.id)? {

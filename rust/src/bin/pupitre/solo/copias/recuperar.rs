@@ -65,7 +65,7 @@ impl Drop for Obra<'_> {
 }
 impl Obra<'_> {
     /// Con el motor real, un disco que otro esté creando, copiando o borrando no se toca.
-    fn reservar(&mut self, clave: &str) -> Res<()> {
+    pub(in crate::solo) fn reservar(&mut self, clave: &str) -> Res<()> {
         let e = self.p.estado()?;
         let Some(r) = e.motor.real() else {
             return Ok(());
@@ -77,7 +77,7 @@ impl Obra<'_> {
         Ok(())
     }
     /// Que las faenas y la vigilancia no lo toquen mientras está «copiando».
-    fn reservar_escritorio(&mut self, id: &str) -> Res<()> {
+    pub(in crate::solo) fn reservar_escritorio(&mut self, id: &str) -> Res<()> {
         let uuid = {
             let e = self.p.estado()?;
             let fila =
@@ -113,7 +113,7 @@ impl Obra<'_> {
         })?)
     }
     /// Reserva el nombre. Con lo que devuelve se escribe el disco sin retener el portal.
-    fn apartar(&mut self, nuevo: &str) -> Res<Central> {
+    pub(in crate::solo) fn apartar(&mut self, nuevo: &str) -> Res<Central> {
         if self.p.real().is_ok() {
             self.sitio_en_real(nuevo)?;
             return self.p.motor_de_copias();
@@ -154,6 +154,10 @@ impl Obra<'_> {
         self.nuevos
             .push((nuevo.into(), capacidad, base.map(str::to_owned)));
         Ok(motor.recibir(nuevo, datos, base)?)
+    }
+    /// Uno que se va a escribir: si no se llega a terminar, se quita.
+    pub(in crate::solo) fn anotar(&mut self, nuevo: &str, capacidad: i64, base: Option<String>) {
+        self.nuevos.push((nuevo.into(), capacidad, base));
     }
     /// Baja un disco de la copia. Si vuelve bien, está entero y su huella coincide.
     fn traer(&mut self, copia: &Path, d: &Disco, nuevo: &str, marcha: &Marcha<'_>) -> Res<()> {
@@ -248,7 +252,7 @@ impl Read for Sumado {
     }
 }
 /// ¿Lo nombra ya algo que no sea la cola de borrado?
-pub(super) fn usado(bd: &Connection, v: &str) -> Result<bool, Error> {
+pub(in crate::solo) fn usado(bd: &Connection, v: &str) -> Result<bool, Error> {
     let sql = format!("SELECT 1 FROM ({}) WHERE volumen=?", motor::REFERENCIAS);
     Ok(bd.prepare(&sql)?.exists([v])?)
 }
