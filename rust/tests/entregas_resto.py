@@ -567,7 +567,8 @@ async def sin_parar_el_portal(cliente):
             r = (await pide(base, "docente", "GET", "entregas/000000000030"))[1]
             return next(x for x in r["personas"] if x["persona"] == persona)
 
-        async with rust(datos) as base:
+        # Se mata a media copia: al pedirle que pare, una copia corta aún puede acabar antes de salir.
+        async with rust(datos, de_golpe=True) as base:
             st, r = await pide(base, "alumno", "POST", "entregas/000000000030/entregar", {"escritorio": "e"})
             assert st in (200, 202), (st, r)
 
