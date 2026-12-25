@@ -1,4 +1,4 @@
-import { api, avisar, confirmar, datos, dialogo, formulario, gb, h, pintar, refrescar } from "../nucleo.js";
+import { al, api, avisar, confirmar, datos, dialogo, formulario, gb, h, pintar, refrescar } from "../nucleo.js";
 // Cambiar una reserva sin anularla: con el formulario, arrastrando con el ratón o con las teclas.
 const dos = (n) => String(n).padStart(2, "0"), en = (t) => new Date(t * 1000);
 const fecha = (d) => `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`, reloj = (d) => `${dos(d.getHours())}:${dos(d.getMinutes())}`;
@@ -95,8 +95,8 @@ export function enganchar(boton, x, conFin) {
   if (!movible(r)) return boton;
   boton.classList.add("movible");
   if (x.cambiando) boton.classList.add("cambiando");
-  if (!empezada(r)) boton.addEventListener("pointerdown", (ev) => arrastrar(ev, r, false));
-  boton.addEventListener("keydown", (ev) => teclas(ev, r));
+  if (!empezada(r)) al(boton, "pointerdown", (ev) => arrastrar(ev, r, false));
+  al(boton, "keydown", (ev) => teclas(ev, r));
   boton.setAttribute("aria-keyshortcuts", "Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Alt+ArrowUp Alt+ArrowDown");
   if (conFin) boton.append(h("i", { class: "cal-asa", "aria-hidden": "true", onpointerdown: (ev) => { ev.stopPropagation(); arrastrar(ev, r, true); } }));
   return boton;

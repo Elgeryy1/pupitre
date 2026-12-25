@@ -46,7 +46,9 @@ async def nueva(navegador, url, sesion, ancho, fingido):
     p.bajadas = []
     p.on("download", lambda x: p.bajadas.append(x.suggested_filename))
     p.on("pageerror", lambda x: ERRORES.append(str(x)))
-    p.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text and ERRORES.append(m.text))
+    # Las máquinas de mentira no tienen pantalla: al llegar a la consola, el portal contesta 409 y noVNC lo apunta.
+    sin_pantalla = ("/pantalla' failed", "Failed when connecting")
+    p.on("console", lambda m: m.type == "error" and not any(x in m.text for x in ("Failed to load resource", *sin_pantalla)) and ERRORES.append(m.text))
     await p.goto(url)
     await p.wait_for_selector(".tarjeta")
     return c, p

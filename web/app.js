@@ -1,5 +1,5 @@
 import { icono, portada } from "./dibujos.js";
-import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, fijar, formulario, ganchos, gb, guarda, h, iniciales, injertar, intentar, junta, llano, logo, menuDe, nombreGrupo, nuevaClave, numeros, oculto, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, salir, sesion, senas, sueltosDe, volver, yo, avisoAparte, porQue, cargarCentro, pestana, avisados, verAvisos } from "./nucleo.js";
+import { ROL, alMenos, api, app, avisar, boton, cinta, conectar, confirmar, credenciales, cuando, datos, dialogo, equipo, fijar, formulario, ganchos, gb, guarda, h, iniciales, injertar, intentar, junta, llano, logo, menuDe, nombreGrupo, nuevaClave, numeros, oculto, pedir, pintar, plazo, ponerPolitica, puerta, quitarDialogos, redondo, refrescar, repetida, salir, sesion, senas, sueltosDe, volver, yo, avisoAparte, porQue, cargarCentro, pestana, avisados, verAvisos, olvidarRastro } from "./nucleo.js";
 import { arrancarDeCero } from "./partes/suspender.js";
 import "./partes/indice.js";
 import { avisoApagado, nuevoEscritorio, puedeCrear } from "./partes/equipos.js";
@@ -24,6 +24,7 @@ async function iniciar() {
   await cargarCentro();
   try { r = await api("yo"); } catch (e) { app.replaceChildren(h("p", { class: "cargando" }, e.message + " Reintentando…")); reloj = setTimeout(iniciar, 3000); return; }
   fijar({ yo: r.persona }); ponerPolitica(r.politica); if (yo && !yo.suplente) sesion.recordar(yo.usuario);
+  if (!yo) olvidarRastro();                  // caducada o cerrada en otra pestaña: aquí no queda nada de quien estaba
   if (!r.configurado) {
     return puerta("Primer acceso", "Crea la cuenta de administración. El código de instalación está guardado en el servidor.", formulario([
       ["codigo", "Código de instalación", { secreto: true, autocomplete: "off", inputmode: "numeric", placeholder: "0000-0000-0000-0000" }],
