@@ -1312,6 +1312,8 @@ mod pruebas {
                  desde REAL NOT NULL, hasta REAL NOT NULL, abierto INTEGER NOT NULL DEFAULT 1);
              CREATE TABLE cuotas(ambito TEXT NOT NULL, clave TEXT NOT NULL, marcha INTEGER, cpu INTEGER, ram INTEGER,
                  PRIMARY KEY(ambito, clave));
+             CREATE TABLE categorias(id TEXT PRIMARY KEY, nombre TEXT NOT NULL);
+             CREATE TABLE grupos(categoria TEXT NOT NULL, nombre TEXT NOT NULL, PRIMARY KEY(categoria, nombre));
              CREATE TABLE secundarios(persona INTEGER NOT NULL, grupo TEXT NOT NULL);
              CREATE TABLE redes(id INTEGER PRIMARY KEY);
              CREATE TABLE tarjetas(escritorio TEXT NOT NULL, red INTEGER NOT NULL, mac TEXT NOT NULL DEFAULT '', orden INTEGER NOT NULL DEFAULT 0);
