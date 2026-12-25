@@ -31,9 +31,9 @@ def montaje(a):
 
 
 def foto(datos):
-    """Toda la base y todos los archivos, menos los de SQLite."""
+    """Toda la base y todos los archivos, menos los de SQLite y lo que la limpieza apunta por su cuenta."""
     with closing(sqlite3.connect(datos/"portal.db")) as db:
-        tablas=[t for t, in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+        tablas=[t for t, in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name") if t!="desuso_usos"]
         base={t:sorted(map(repr,db.execute(f'SELECT * FROM "{t}"'))) for t in tablas}
     archivos={str(p.relative_to(datos)):hashlib.sha256(p.read_bytes()).hexdigest() for p in datos.rglob("*")
               if p.is_file() and not p.name.startswith("portal.db") and p.suffix not in (".json",".llave")}
