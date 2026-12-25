@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright, expect
 
 GENTE = [("alvaro", "Álvaro Núñez"), ("lucia", "Lucía Pérez"), ("marta", "Marta Gil"), ("ivan", "Iván Soto"), ("nora", "Nora Vidal")][:int(os.environ.get("GENTE", "5"))]
 MEGAS, TANDA = int(os.environ.get("MEGAS", "1024")), int(os.environ.get("VDI_TANDA", "2"))
-CLAVE, NUEVA = secrets.token_urlsafe(14), secrets.token_urlsafe(14)
+NUEVA, claves = secrets.token_urlsafe(14), {}
 PINTADO = """() => { const c = document.querySelector('#pantalla canvas'); if (!c || c.width < 300) return false;
   const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, s = new Set();
   for (let i = 0; i < d.length && s.size < 12; i += 4 * 997) s.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]);
@@ -47,7 +47,8 @@ def espera(f, segundos, paso=.5):
 
 a = admin()
 for usuario, nombre in GENTE:
-    c, r = a("personas", {"usuario": usuario, "nombre": nombre, "rol": "alumno", "grupo": "A", "clave": CLAVE}); assert c < 300, r
+    c, r = a("personas", {"usuario": usuario, "nombre": nombre, "rol": "alumno", "grupo": "A"}); assert c < 300, r
+    claves[usuario] = r["clave"]
 c, r = a("despliegues", {"nombre": "Redes", "para": [{"con": "grupo", "valor": "general/A"}], "piezas": [{"plantilla": "debian13xfce", "ram": MEGAS, "cpu": 1, "red": "aislada"}]}); assert c < 300, r
 escritorios = lambda: a("estado")[1]["escritorios"]
 assert espera(lambda: [e["estado"] for e in escritorios()] == ["apagado"] * len(GENTE), 180), escritorios()
@@ -89,12 +90,12 @@ with sync_playwright() as pw:
 
     def entra(nombre):
         q = pagina(nav); q.set_default_timeout(30000)
-        q.goto(URL); q.get_by_label("Usuario").fill(usuarios[nombre]); q.get_by_label("Contraseña").fill(CLAVE); q.get_by_role("button", name="Entrar").click()
+        q.goto(URL); q.get_by_label("Usuario").fill(usuarios[nombre]); q.get_by_label("Contraseña").fill(claves[usuarios[nombre]]); q.get_by_role("button", name="Entrar").click()
         temporal = q.get_by_label("Contraseña temporal")
         inicio = q.get_by_role("heading", name="Escritorios", exact=True)
         expect(temporal.or_(inicio).first).to_be_visible()
         if temporal.count():
-            temporal.fill(CLAVE); q.get_by_label("Contraseña nueva", exact=True).fill(NUEVA); q.get_by_label("Repite la contraseña nueva").fill(NUEVA); q.get_by_role("button", name="Guardar y continuar").click()
+            temporal.fill(claves[usuarios[nombre]]); q.get_by_label("Contraseña nueva", exact=True).fill(NUEVA); q.get_by_label("Repite la contraseña nueva").fill(NUEVA); q.get_by_role("button", name="Guardar y continuar").click()
             expect(inicio).to_be_visible()
         return q
 
