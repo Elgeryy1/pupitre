@@ -402,7 +402,9 @@ fn un_rechazo_no_toca_la_maquina() -> Result<(), Error> {
             if sql.is_empty() {
                 let mut e = x.p.estado()?;
                 let r = e.motor.real_mut().ok_or("El motor es simulado.")?;
-                Arc::make_mut(&mut r.vista).espacio = (100 << 30, 1 << 30);
+                let v = Arc::make_mut(&mut r.vista);
+                // Sin almacenes de más, el de los escritorios es el principal.
+                (v.espacio, v.principal) = ((100 << 30, 1 << 30), (100 << 30, 1 << 30));
             }
             // Disco lleno, como en Python: guardar no crea nada (507) y publicar no se puede (409).
             let guarda = std::ptr::fn_addr_eq(pedir, Prueba::guardar as fn(&Prueba) -> _);
