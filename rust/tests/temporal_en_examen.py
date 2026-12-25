@@ -18,7 +18,7 @@ async def examen(cliente):
         a.hacer("UPDATE escritorios SET temporal=1,estado='listo',encendido=1 WHERE id='e'")
         a.hacer("INSERT INTO usos(escritorio,titulo,persona,usuario,nombre,rol,grupo,categoria,ram,cpu,desde,hasta) VALUES('e','e',4,'alumno','Alumno','alumno','A','general',1024,1,1,2)")
         a.hacer("INSERT INTO examenes(id,titulo,autor,autor_nombre,tipo,valor,nombre,empieza,minutos,permite,al_acabar,estado,creado) VALUES('q','Final',3,'D','grupo','general/A','A',1,60,?,'{}','curso',1)",
-                json.dumps(dict(red="todo",cambios=False,**{k:False for k in FUERA})))
+                json.dumps(dict(red="todo",cambios=False,otros=False,**{k:False for k in FUERA})))
         a.hacer("INSERT INTO examen_puestos(examen,escritorio,persona,nombre,fin,fase) VALUES('q','e',4,'E',?,'dentro')",time.time()+86400)
         next(x for x in a.servicio.partes if type(x).__module__=="vdi.partes.examen").cargar()
     motor=Falso()
