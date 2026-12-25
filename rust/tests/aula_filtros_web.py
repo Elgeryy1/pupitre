@@ -14,7 +14,7 @@ from solo_base import portales, rust
 
 os.environ["VDI_PRUEBA_SIN_REPASOS"] = "1"
 os.environ["VDI_PRUEBA_COMPARTIDA"] = "1"          # para mirar la base con el portal en marcha
-OUT = Path(os.environ["OUT"])
+OUT = Path(os.environ.get("OUT") or "target/fotos-aula_filtros")
 OUT.mkdir(parents=True, exist_ok=True)
 ERRORES, IDS = [], {}
 

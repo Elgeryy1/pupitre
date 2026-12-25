@@ -12,7 +12,7 @@ from playwright.async_api import async_playwright
 import cabe_solo as t
 from solo_base import portales, rust
 
-OUT = Path(os.environ["OUT"])
+OUT = Path(os.environ.get("OUT") or "target/fotos-cabe")
 OUT.mkdir(parents=True, exist_ok=True)
 ERRORES = []
 
