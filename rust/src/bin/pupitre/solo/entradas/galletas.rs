@@ -44,6 +44,8 @@ pub(super) struct Tarro {
     /// Las que podría leer su propio JavaScript: esas viven en el navegador.
     a_la_vista: HashSet<String>,
     pub usada: Instant,
+    /// Peticiones en marcha con ellas. Volver a entrar con otro billete no pone la cuenta a cero.
+    pub activas: usize,
 }
 impl Default for Tarro {
     fn default() -> Self {
@@ -51,6 +53,7 @@ impl Default for Tarro {
             suyas: vec![],
             a_la_vista: HashSet::new(),
             usada: Instant::now(),
+            activas: 0,
         }
     }
 }

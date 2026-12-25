@@ -3,7 +3,7 @@ import asyncio
 import json
 
 import aiohttp
-from entradas_base import correr, pareja
+from entradas_base import correr, hasta, pareja
 from entradas_rdp import CERRADA, abrir, billete, pide
 from entradas_web import ver
 
@@ -63,5 +63,32 @@ async def remoto(cliente):
             await asyncio.gather(t,return_exceptions=True)
 
 
+async def web(cliente):
+    """Sin permiso se dice con su página, y volver a entrar no pone a cero las peticiones a la vez."""
+    async with pareja(cliente) as x, aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=0),cookie_jar=aiohttp.DummyCookieJar()) as c:
+        async def muchas(k):
+            base,g=await x.visita(k,"alumno","e")
+            l=await asyncio.gather(*(c.get(base+"/gota",headers={"Cookie":g}) for _ in range(60)))
+            x.cierra+=[r.close for r in l]
+            assert {r.status for r in l}=={200}
+            uno=(await ver(cliente,base+"/",g))[0]
+            d=(await x.uno(k,"alumno","POST","entradas/e/web",dict(puerto=8000)))[1]
+            async with cliente.get(d["url"],headers={"Cookie":g},allow_redirects=False) as r:
+                assert r.status==200 and d["url"].startswith(base+"/")
+                g="; ".join(f"{n}={v.value}" for n,v in r.cookies.items()) or g
+            dos=(await ver(cliente,base+"/",g))[0]
+            for r in l:
+                r.close()
+            async def libre():
+                return (await ver(cliente,base+"/",g))[0]==200
+            return uno,dos,await hasta(libre)
+        assert await asyncio.gather(muchas(0),muchas(1))==[(429,429,True)]*2
+        webs=[await x.visita(k,"libre","l") for k in (0,1)]
+        await x.pide("admin","POST","ajustes/entradas",dict(quien=dict(web=[])),200)
+        for _ in range(3):
+            l=[await ver(cliente,b+"/",g) for b,g in webs]
+            assert [r[0] for r in l]==[403,403] and l[0][2]==l[1][2],l
+
+
 if __name__=="__main__":
-    correr(cabeceras=cabeceras,preguntas=preguntas,remoto=remoto)
+    correr(cabeceras=cabeceras,preguntas=preguntas,remoto=remoto,web=web)

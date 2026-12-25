@@ -1055,3 +1055,8 @@ fn regresion_entradas_preguntas() -> std::io::Result<()> {
 fn regresion_entradas_remoto() -> std::io::Result<()> {
     partes("tests/regresion_entradas.py", &["remoto"])
 }
+
+#[test]
+fn regresion_entradas_web() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["web"])
+}

@@ -42,7 +42,7 @@ impl Hueco {
     fn ocupado(&self) -> bool {
         coger(&self.visitas)
             .values()
-            .any(|v| v.viva.activas.load(SeqCst) > 0)
+            .any(|v| coger(&v.tarro).activas > 0)
     }
     pub fn poner_sena(&self, sena: String) {
         *coger(&self.sena) = sena;
@@ -82,8 +82,8 @@ impl Webs {
         let todos: Vec<_> = coger(&self.huecos).values().cloned().collect();
         for h in todos {
             coger(&h.visitas).retain(|_, v| {
-                v.viva.activas.load(SeqCst) > 0
-                    || !v.viva.fin.is_cancelled() && coger(&v.tarro).usada.elapsed() < OLVIDO
+                let t = coger(&v.tarro);
+                t.activas > 0 || !v.viva.fin.is_cancelled() && t.usada.elapsed() < OLVIDO
             });
             if coger(&h.visitas).is_empty() && coger(&h.usado).elapsed().as_secs() > 1800 {
                 self.soltar(&h);
@@ -279,32 +279,28 @@ pub(super) struct Activa {
     viva: Arc<Viva>,
     tarro: Arc<Mutex<Tarro>>,
     tarea: Option<AbortHandle>,
-    _fin: oneshot::Sender<()>,
+    corta: Option<oneshot::Sender<()>>,
 }
 impl Drop for Activa {
     fn drop(&mut self) {
         self.viva.activas.fetch_sub(1, SeqCst);
-        coger(&self.tarro).usada = Instant::now();
+        let mut t = coger(&self.tarro);
+        t.usada = Instant::now();
+        t.activas -= 1;
+        drop(t);
         if let Some(t) = &self.tarea {
             t.abort();
         }
     }
 }
-fn activa(viva: &Arc<Viva>, tarro: &Arc<Mutex<Tarro>>, corte: &CancellationToken) -> Activa {
+fn activa(viva: &Arc<Viva>, tarro: &Arc<Mutex<Tarro>>) -> Activa {
     viva.activas.fetch_add(1, SeqCst);
-    let (tx, rx) = oneshot::channel();
-    let (v, corte) = (viva.clone(), corte.clone());
-    tokio::spawn(async move {
-        tokio::select! {
-            () = v.fin.cancelled() => corte.cancel(),
-            _ = rx => (),
-        }
-    });
+    coger(tarro).activas += 1;
     Activa {
         viva: viva.clone(),
         tarro: tarro.clone(),
         tarea: None,
-        _fin: tx,
+        corta: None,
     }
 }
 
@@ -382,10 +378,11 @@ async fn atender(
     let Some((viva, tarro)) = visita else {
         return Ok(sin());
     };
-    let guarda = activa(&viva, &tarro, corte);
+    let mut guarda = activa(&viva, &tarro);
     if !permitida(portal, &viva).await? {
         return Ok(sin());
     }
+    guarda.cortar_con(corte);
     let ws = c.contains_key(header::UPGRADE);
     let origen = format!("{}://{host}", if seguro { "https" } else { "http" });
     let sitio = cab(c, "sec-fetch-site");
@@ -403,7 +400,7 @@ async fn atender(
     if c.contains_key("service-worker") || cab(c, "sec-fetch-dest") == Some("serviceworker") {
         return no(403, "Aquí no se pueden usar service workers.");
     }
-    if viva.activas.load(SeqCst) > A_LA_VEZ {
+    if coger(&tarro).activas > A_LA_VEZ {
         return no(429, "Demasiadas peticiones a la vez.");
     }
     *coger(&h.usado) = Instant::now();
@@ -453,6 +450,18 @@ pub(super) struct Paso {
     pub guarda: Activa,
 }
 impl Activa {
+    /// Desde aquí, perder el permiso corta la conexión. Antes no: quien ya no lo tiene recibe la página que lo dice.
+    fn cortar_con(&mut self, corte: &CancellationToken) {
+        let (tx, rx) = oneshot::channel();
+        let (v, corte) = (self.viva.clone(), corte.clone());
+        tokio::spawn(async move {
+            tokio::select! {
+                () = v.fin.cancelled() => corte.cancel(),
+                _ = rx => (),
+            }
+        });
+        self.corta = Some(tx);
+    }
     /// Se corta cuando acabe la petición.
     pub fn vigilar(&mut self, t: AbortHandle) {
         self.tarea = Some(t);
