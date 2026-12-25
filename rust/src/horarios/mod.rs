@@ -155,7 +155,7 @@ impl<'a> Horarios<'a> {
             .query_row(
                 "SELECT dueno,categoria FROM despliegues WHERE id=?",
                 [id],
-                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+                |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, String>(1)?)),
             )
             .optional()?
         else {
@@ -163,7 +163,7 @@ impl<'a> Horarios<'a> {
         };
         Ok(p.rol == Rol::Admin
             || p.rol == Rol::Gestor && p.categoria == categoria
-            || dueno == p.id
+            || dueno == Some(p.id)
             || self
                 .bd
                 .prepare("SELECT 1 FROM codocentes WHERE despliegue=? AND persona=?")?
