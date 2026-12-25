@@ -44,6 +44,12 @@ def toca(sql, *a):
     db = sqlite3.connect(DATOS / "portal.db", timeout=10); db.execute(sql, a); db.commit(); db.close()
 
 
+def pronto(f, espera=150):
+    fin = time.time() + espera
+    while not f() and time.time() < fin: time.sleep(1)
+    return f()
+
+
 def hasta(i, estado, espera=120):
     fin = time.time() + espera
     while time.time() < fin:
@@ -111,11 +117,13 @@ accion(a, "forzar"); hasta(a, "apagado")
 
 # Windows 11: el perfil completo, arrancado con la ISO de prueba (firmada como la de Debian)
 w = crear(nombre="Perfil Windows 11", medio=iso, so="win11", disco_gb=64, cpu=2); hasta(w, "listo"); time.sleep(25); foto(w, "r5-win11-cd")
-xml = bien("GET", f"equipos/{w}/xml")["xml"]; (FOTOS / "win11.xml").write_text(xml)
+xml = bien("GET", f"equipos/{w}/xml")["xml"].replace('"', "'"); (FOTOS / "win11.xml").write_text(xml)
 ok("XML efectivo con arranque seguro, TPM y Hyper-V", all(k in xml for k in ("secure='yes'", "tpm-crb", "persistent_state='yes'", "<hyperv", "offset='localtime'", "e1000e")))
 uw = fila(w)["uuid"]; ok("el TPM existe en el servidor", tpm(uw))
-accion(w, "forzar"); hasta(w, "apagado"); ok("el TPM sobrevive al apagado", tpm(uw)); bien("DELETE", f"escritorios/{w}"); hasta(w, None); time.sleep(4)
-ok("al eliminarlo no queda NVRAM ni TPM", not tpm(uw) and not [q for q in volumenes() if w in q])
+accion(w, "forzar"); hasta(w, "apagado"); ok("el TPM sobrevive al apagado", tpm(uw)); bien("DELETE", f"escritorios/{w}")
+# Se va a la papelera, que lo conserva todo: se vacía y la cola de discos sobrantes se repasa cada minuto.
+bien("POST", "papelera/vaciar"); hasta(w, None)
+ok("al eliminarlo no queda NVRAM ni TPM", pronto(lambda: not tpm(uw) and not [q for q in volumenes() if w in q]), str([q for q in volumenes() if w in q]))
 
 # UEFI con arranque seguro y TPM vistos desde un Debian instalado
 MARCA = r"printf '\x07\x00\x00\x00hola' > /sys/firmware/efi/efivars/Pupitre-12345678-1234-1234-1234-123456789abc"
@@ -144,7 +152,7 @@ ok("con el escritorio en marcha no se toca el hardware", ped("POST", f"equipos/{
 bien("POST", f"equipos/{b}", dict(apagar_tras=10)); toca("UPDATE escritorios SET encendido=? WHERE id=?", time.time() - 700, b); time.sleep(13)
 av = bien("GET", f"equipos/{b}/aviso"); ok("avisa antes de apagar por tiempo", av["por"] == "tiempo" and 270 < av["apaga"] - time.time() <= 300, str(av))
 # Mientras tanto: temporal y servidor
-d = crear(nombre="De usar y tirar", plantilla="debian13xfce", temporal=True); hasta(d, "listo"); dentro(d, "systemd-run --on-active=1 systemctl poweroff"); hasta(d, None); ok("el temporal desaparece al apagarse desde dentro", not [q for q in volumenes() if d in q])
+d = crear(nombre="De usar y tirar", plantilla="debian13xfce", temporal=True); hasta(d, "listo"); dentro(d, "systemd-run --on-active=1 systemctl poweroff"); hasta(d, None); ok("el temporal desaparece al apagarse desde dentro", pronto(lambda: not [q for q in volumenes() if d in q]), str([q for q in volumenes() if d in q]))
 f = hasta(b, "apagado", 360); ok("se para solo al cumplirse el aviso", time.time() >= av["apaga"] - 1 and "tiempo máximo" in f["aviso"], f["aviso"])
 bien("POST", f"equipos/{b}", dict(servidor=True, apagar_tras=0)); subprocess.run(["systemctl", "--user", "restart", f"vdi-{INST}"], check=True)
 hasta(b, "listo", 60); ok("el servidor arranca con el portal", True)
