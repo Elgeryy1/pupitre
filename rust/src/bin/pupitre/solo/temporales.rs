@@ -150,7 +150,11 @@ fn en_un_examen_se_para_y_se_elimina_al_acabar() -> Result<(), Error> {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?)
     };
-    for (paso, ahora) in [(Paso::Aviso, 10.), (Paso::Plazo, 20.), (Paso::Arranque, 30.)] {
+    for (paso, ahora) in [
+        (Paso::Aviso, 10.),
+        (Paso::Plazo, 20.),
+        (Paso::Arranque, 30.),
+    ] {
         assert!(!revisar(&bd, &m, ahora, paso)?);
         assert_eq!(como()?, ("apagado".into(), false, 10.));
     }
