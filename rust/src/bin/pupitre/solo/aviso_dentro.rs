@@ -104,6 +104,7 @@ fn mensaje(x: &Previsto, ahora: f64) -> (String, String) {
         }
         "horario" => "Lo para su horario. Guarda tu trabajo.",
         "reserva" => "Termina su reserva. Guarda tu trabajo.",
+        "grafica" => "Otra persona tiene reservada la gráfica. Guarda tu trabajo.",
         _ => "Hace falta sitio para una clase con reserva. Guarda tu trabajo.",
     };
     (titulo, texto.into())

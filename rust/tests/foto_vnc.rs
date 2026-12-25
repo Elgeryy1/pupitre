@@ -150,7 +150,7 @@ fn plazo_total_contra_goteo_lento() -> io::Result<()> {
             return;
         };
         for _ in 0..20 {
-            if s.write_all(&[b'R']).is_err() {
+            if s.write_all(b"R").is_err() {
                 break;
             }
             thread::sleep(Duration::from_millis(60));
