@@ -482,8 +482,16 @@ impl Maquinas {
     pub fn propia(&self, uuid: &str) -> Res<Option<Una>> {
         match self.c()?.maquina(uuid)? {
             Some(d) if !self.nuestro(&d.nombre()?) => Err(AJENA.into()),
+            Some(d) if self.de_olvido(d.as_ref())? => Ok(None),
             d => Ok(d),
         }
+    }
+    fn para_olvidar(&self, id: &str) -> String {
+        format!("{}-olvidar-{id}", self.prefijo())
+    }
+    /// La que se define para olvidar un TPM. Si se quedó a medias tiene el mismo UUID, pero no es el escritorio ni está en marcha.
+    fn de_olvido(&self, d: &dyn Maquina) -> Res<bool> {
+        Ok(d.nombre()? == self.para_olvidar(&d.uuid()?))
     }
 
     /// Cómo acabó la última vez: `true`, la apagaron desde dentro o desde aquí; `false`, se cayó; `None`, no se sabe.
@@ -619,8 +627,12 @@ impl Maquinas {
     /// `definir` da el XML en cada intento. Puede tardar: hay que llamar aquí sin tener cogida la base.
     pub fn encender(&self, uuid: &str, definir: &dyn Fn() -> Res<String>) -> Res<()> {
         for quedan in (0..3).rev() {
-            if self.propia(uuid)?.is_some() {
-                return Ok(());
+            match self.c()?.maquina(uuid)? {
+                Some(d) if !self.nuestro(&d.nombre()?) => return Err(AJENA.into()),
+                // Mientras siga definido ese resto, no se puede crear la de verdad.
+                Some(d) if self.de_olvido(d.as_ref())? => d.olvidar()?,
+                Some(_) => return Ok(()),
+                None => {}
             }
             let xml = definir()?;
             let x = Element::parse(xml.as_bytes())?;
@@ -673,6 +685,12 @@ impl Maquinas {
                 return Err("Ha cambiado la red de este escritorio.".into());
             }
             cerrar(&self.finales).remove(uuid);
+            // Un resto de «olvidar_tpm» con este UUID no dejaría cargarla.
+            if let Some(d) = self.c()?.maquina(uuid)?
+                && self.de_olvido(d.as_ref())?
+            {
+                d.olvidar()?;
+            }
             self.c()?.restaurar(ruta)?;
         }
         // Su reloj se quedó parado. Sin «hwclock» dentro, como en Debian 13, el agente da error pero la hora ya está puesta.
@@ -846,7 +864,7 @@ impl Maquinas {
     pub fn olvidar_tpm(&self, uuid: &str) -> Res<()> {
         let id = uuid::Uuid::parse_str(uuid)?.hyphenated().to_string();
         let c = self.c()?;
-        let nombre = format!("{}-olvidar-{id}", self.prefijo());
+        let nombre = self.para_olvidar(&id);
         let d = match c.maquina(&id)? {
             // Se quedó a medias la otra vez. Mientras siga ahí, el escritorio no puede arrancar.
             Some(d) if d.nombre()? == nombre => d,

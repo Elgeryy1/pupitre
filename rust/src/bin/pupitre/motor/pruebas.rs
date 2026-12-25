@@ -1149,3 +1149,16 @@ fn el_buzon_se_suelta_al_cerrar() -> Res<()> {
     pronto(|| Arc::strong_count(&dentro) == 1);
     Ok(())
 }
+#[test]
+fn un_tpm_a_medio_olvidar_no_es_el_escritorio() -> Res<()> {
+    let resto = json!({"maquinas":{"a":{"nombre":"vdi-olvidar-a","xml":"<domain/>","estado":[5,0]}}});
+    let (f, m) = de_mentira(resto, json!({}))?;
+    assert!(m.propia("a")?.is_none());
+    m.forzar("a")?;
+    assert!(f.diario("destruir con cuidado").is_empty());
+    m.encender("a", &|| {
+        Ok("<domain><name>vdi-a-g1</name><uuid>a</uuid></domain>".into())
+    })?;
+    assert_eq!((f.diario("olvidar").len(), f.diario("crear").len()), (1, 1));
+    Ok(())
+}
