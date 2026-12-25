@@ -93,10 +93,12 @@ pub struct Aula {
     pub(super) practicas: practicas::Memoria,
     pub(super) cambiado: cambiado::Memoria,
     pub(super) permitidos: asistente::Permitidos,
+    pub(super) presentes: asistente::Presentes,
     pub(super) red_viva: red_viva::Memoria,
 }
 impl Default for Aula {
     fn default() -> Self {
+        let pulso = Arc::new(watch::channel(()).0);
         Self {
             vistos: HashMap::new(),
             bloqueos: vec![],
@@ -105,7 +107,8 @@ impl Default for Aula {
             modos: HashMap::new(),
             mirones: Default::default(),
             abiertas: Default::default(),
-            pulso: Arc::new(watch::channel(()).0),
+            presentes: asistente::Presentes::nuevos(pulso.clone()),
+            pulso,
             tinta: Default::default(),
             intentos: Default::default(),
             examenes: Default::default(),
@@ -289,7 +292,7 @@ impl Aula {
                     .map_err(|_| "Fallo al mirar quién está.")?;
                 l.iter().any(|x| x.escritorio == id)
             };
-            if docente && (n > 0 || mirones) {
+            if docente && (n > 0 || mirones || !self.presentes.dentro(&id).is_empty()) {
                 e["dentro"] = self.quien_mira(&id, None)?;
                 e["en_uso"] = en_uso.into();
             }
@@ -419,10 +422,23 @@ impl Aula {
         {
             pon(Some(x.persona), &x.nombre, x.suplente, false);
         }
-        res.sort_by(|a, b| a.1.cmp(&b.1));
+        let mut res: Vec<_> = res
+            .into_iter()
+            .map(|(_, n, manda)| (n, if manda { "controlar" } else { "mirar" }))
+            .collect();
+        // El asistente de alguien no es ese alguien: puede estar trabajando sin nadie delante.
+        let mut asistentes = self.presentes.dentro(id);
+        asistentes.sort_by_key(|x| (x.0, x.2));
+        res.extend(
+            asistentes
+                .into_iter()
+                .filter(|x| Some(x.0) != menos)
+                .map(|(_, nombre, modo)| (nombre, modo)),
+        );
+        res.sort_by(|a, b| a.0.cmp(&b.0));
         Ok(res
             .into_iter()
-            .map(|(_, n, manda)| json!({"nombre":n,"modo":if manda{"controlar"}else{"mirar"}}))
+            .map(|(nombre, modo)| json!({"nombre":nombre,"modo":modo}))
             .collect())
     }
 

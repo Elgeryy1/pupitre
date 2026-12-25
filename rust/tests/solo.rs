@@ -30,6 +30,11 @@ fn portal_sin_python() -> std::io::Result<()> {
 }
 
 #[test]
+fn asistente_a_la_vista() -> std::io::Result<()> {
+    probar("tests/asistente_a_la_vista.py")
+}
+
+#[test]
 fn copia_sin_sesiones() -> std::io::Result<()> {
     probar("tests/autonomo.py")
 }

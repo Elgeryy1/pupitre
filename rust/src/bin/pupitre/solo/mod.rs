@@ -913,7 +913,10 @@ impl PortalSolo {
             entregar: Default::default(),
             discos: Default::default(),
             estado: Mutex::new(Estado {
-                asistente: asistente::Asistente::nuevo(aula.permitidos.clone()),
+                asistente: asistente::Asistente::nuevo(
+                    aula.permitidos.clone(),
+                    aula.presentes.clone(),
+                ),
                 bd,
                 motor,
                 equipos,
