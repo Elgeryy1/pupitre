@@ -753,6 +753,10 @@ impl Almacen {
         if escrita.as_deref() != base {
             return Err("La base del disco no es la esperada.".into());
         }
+        // Desde la versión 3 los datos pueden estar en otro archivo, el que diga su cabecera: sería cualquiera del servidor.
+        if qcow2 && b[..n].get(79).is_some_and(|x| x & 4 != 0) && b[4..8] >= [0, 0, 0, 3] {
+            return Err("El disco guarda sus datos en otro archivo.".into());
+        }
         let permisos = if plantilla {
             self.permisos_plantilla()?
         } else {
@@ -1972,6 +1976,18 @@ pub(super) mod pruebas {
         qemu_img(&["create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", de, en])?;
         let base = Some("vdi-plantilla-a");
         assert!(a.recibir("vdi-r", &mut File::open(&capa)?, base).is_err());
+        assert!(!m.nombres()?.contains(&"vdi-r".to_owned()));
+        Ok(())
+    }
+    #[test]
+    fn un_disco_con_los_datos_en_otro_archivo_no_entra() -> Res<()> {
+        let (_t, m, a) = preparar()?;
+        let fuera = tempfile::tempdir()?;
+        let (datos, disco) = (fuera.path().join("datos"), fuera.path().join("disco"));
+        let como = format!("data_file={}", datos.display());
+        let en = disco.to_str().ok_or("Ruta rara.")?;
+        qemu_img(&["create", "-q", "-f", "qcow2", "-o", &como, en, "1M"])?;
+        assert!(a.recibir("vdi-r", &mut File::open(&disco)?, None).is_err());
         assert!(!m.nombres()?.contains(&"vdi-r".to_owned()));
         Ok(())
     }
