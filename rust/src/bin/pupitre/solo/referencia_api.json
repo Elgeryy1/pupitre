@@ -411,5 +411,15 @@
   {"metodo": "POST", "ruta": "/api/copiloto/{id}/recuperar", "rol": "alumno", "que": "El dueño recupera el teclado y el ratón", "permiso": "todo", "solo_rust": true},
   {"metodo": "POST", "ruta": "/api/copiloto/{id}/ritmo", "rol": "alumno", "que": "Cada cuánto cambia solo el turno: cada", "permiso": "todo", "solo_rust": true},
   {"metodo": "POST", "ruta": "/api/copiloto/{id}/cortar", "rol": "alumno", "que": "Corta al copiloto: su dueño o quien lleve el despliegue", "permiso": "todo", "solo_rust": true},
-  {"metodo": "POST", "ruta": "/api/despliegues/{id}/copiloto", "rol": "docente", "que": "Permite o no el copiloto en un despliegue: permitir", "permiso": "todo", "solo_rust": true}
+  {"metodo": "POST", "ruta": "/api/despliegues/{id}/copiloto", "rol": "docente", "que": "Permite o no el copiloto en un despliegue: permitir", "permiso": "todo", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/timos/escenarios", "rol": "docente", "que": "Catálogo de escenarios y señales ficticias del laboratorio de timos", "permiso": "todo", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/timos/sesiones", "rol": "alumno", "que": "Lista de sesiones del laboratorio de timos visibles para la persona", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/timos/sesiones", "rol": "docente", "que": "Crea una sesión del laboratorio de timos para un grupo o lista de alumnado", "permiso": "todo", "solo_rust": true, "campos": {"titulo": "obligatorio", "escenario": "obligatorio", "grupo": "", "personas": "", "nota": "", "anonimo": ""}},
+  {"metodo": "DELETE", "ruta": "/api/timos/sesiones/{id}", "rol": "docente", "que": "Borra una sesión del laboratorio de timos y sus respuestas", "permiso": "todo", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/timos/sesiones/{id}", "rol": "alumno", "que": "Detalle de una sesión del laboratorio de timos y sus correos ficticios", "permiso": "todo", "solo_rust": true},
+  {"metodo": "GET", "ruta": "/api/timos/sesiones/{id}/correos/{correo}/archivo", "rol": "alumno", "que": "Descarga una copia inerte en texto plano con enlaces y direcciones desactivados", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/timos/sesiones/{id}/correos/{correo}/pista", "rol": "alumno", "que": "Pide la pista de un correo ficticio y deja constancia", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/timos/sesiones/{id}/correos/{correo}/responder", "rol": "alumno", "que": "Guarda el veredicto, las señales y la justificación de un correo ficticio", "permiso": "todo", "solo_rust": true, "campos": {"veredicto": "timo o legitimo", "senales": "", "explicacion": ""}},
+  {"metodo": "GET", "ruta": "/api/timos/sesiones/{id}/resultados", "rol": "docente", "que": "Resumen de aciertos, falsos positivos/negativos y pistas de una sesión", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/timos/sesiones/{id}/solucion", "rol": "docente", "que": "Muestra u oculta la solución de una sesión (al ocultarla tras mostrarla queda cerrada)", "permiso": "todo", "solo_rust": true, "campos": {"mostrar": "verdadero o falso"}}
 ]

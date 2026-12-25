@@ -1099,3 +1099,8 @@ fn regresion_entradas_tuneles() -> std::io::Result<()> {
 fn regresion_entradas_memoria() -> std::io::Result<()> {
     partes("tests/regresion_entradas.py", &["memoria"])
 }
+
+#[test]
+fn laboratorio_timos() -> std::io::Result<()> {
+    probar("tests/timos_solo.py")
+}

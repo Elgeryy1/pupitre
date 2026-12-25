@@ -159,6 +159,7 @@ mod taller;
 mod tandas;
 mod tareas;
 mod temporales;
+mod timos;
 mod trabajos;
 mod traer;
 mod uso;
@@ -363,6 +364,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| averias::ruta(metodo, camino))
         .or_else(|| avisos::ruta(metodo, camino))
         .or_else(|| avisos_solos::ruta(metodo, camino))
+        .or_else(|| timos::ruta(metodo, camino))
         .or_else(|| ajustes_entradas::ruta(metodo, camino))
         .or_else(|| configuracion_acceso::ruta(metodo, camino))
         .or_else(|| direccion_acceso::ruta(metodo, camino))
@@ -826,6 +828,9 @@ impl PortalSolo {
                 "guardia_puestos",
                 "maletas",
                 "maleta_alumnos",
+                "timos_sesiones",
+                "timos_alumnos",
+                "timos_respuestas",
                 "maquinas_entregadas",
                 "lti_entregas",
                 "muestras",

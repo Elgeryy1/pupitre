@@ -14,6 +14,7 @@ import "./moodle.js";
 import "./practicas.js";
 import "./nube.js";
 import "./guardia.js";
+import "./timos.js";
 import "./asistente.js";
 import "./entregas.js";
 import "./examen.js";
