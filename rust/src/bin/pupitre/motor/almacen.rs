@@ -359,6 +359,10 @@ impl Ficha {
     pub(super) fn base(&self) -> Option<&str> {
         self.base.as_deref().map(sin_carpeta)
     }
+    /// La parte del sello que cambia al escribir. La otra cambia también cuando libvirt le pone el dueño a una base.
+    fn escrito(&self) -> Option<&str> {
+        self.sello.as_deref()?.split('/').next()
+    }
     fn sello(&self) -> Res<&str> {
         Ok(self
             .sello
@@ -372,6 +376,7 @@ pub(super) fn escapar(t: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
 }
+const CAMBIADO: &str = "El disco ha cambiado mientras se copiaba.";
 const PROPIO: &str = "<permissions><mode>0600</mode></permissions>";
 /// `permisos` y `base` son XML ya hecho. El nombre se escapa aquí.
 fn xml(nombre: &str, unidad: &str, tam: i64, tipo: &str, permisos: &str, base: &str) -> String {
@@ -595,9 +600,21 @@ impl Almacen {
     pub fn copiar_disco(&self, origen: &str, nuevo: &str) -> Res<()> {
         Self::sin_obras(&cerrar(&self.capas), &[origen])?;
         let permisos = self.permisos_plantilla()?;
-        let tam = self.ficha(origen)?.capacidad;
-        let x = xml(nuevo, "bytes", tam, "qcow2", &permisos, "");
-        self.en_obra(nuevo, None, false, || self.estrenar(nuevo, &x, Some(origen)))
+        self.clonar(origen, nuevo, "qcow2", &permisos)
+    }
+    /// Copia entera hecha por libvirt. Si entretanto escriben en el origen, no vale.
+    fn clonar(&self, origen: &str, nuevo: &str, tipo: &str, permisos: &str) -> Res<()> {
+        let antes = self.ficha(origen)?;
+        let x = xml(nuevo, "bytes", antes.capacidad, tipo, permisos, "");
+        self.en_obra(nuevo, None, false, || {
+            self.estrenar(nuevo, &x, Some(origen))?;
+            self.ficha(origen)
+                .and_then(|ahora| match ahora.escrito() == antes.escrito() {
+                    true => Ok(()),
+                    false => Err(CAMBIADO.into()),
+                })
+                .map_err(|e| self.deshacer(nuevo, e))
+        })
     }
     /// Un volumen que no estaba, o ninguno. Si se corta a medias, libvirt puede dejarlo incompleto o seguir copiando por su cuenta.
     /// Solo dentro de `en_obra`.
@@ -943,15 +960,7 @@ impl Almacen {
     }
     pub fn copiar_crudo(&self, origen: &str, nuevo: &str) -> Res<()> {
         Self::sin_obras(&cerrar(&self.capas), &[origen])?;
-        let x = xml(
-            nuevo,
-            "bytes",
-            self.ficha(origen)?.capacidad,
-            "raw",
-            PROPIO,
-            "",
-        );
-        self.en_obra(nuevo, None, false, || self.estrenar(nuevo, &x, Some(origen)))
+        self.clonar(origen, nuevo, "raw", PROPIO)
     }
     /// Copia exacta, byte a byte, de un disco parado: conserva su base. Clonar no sirve: metería también la base entera.
     pub fn copiar_capa(&self, origen: &str, nuevo: &str) -> Res<()> {
@@ -961,7 +970,7 @@ impl Almacen {
         let como = (Some(antes.capacidad), false, false);
         self.guardar(nuevo, &mut datos, antes.base(), como, |largo| {
             if self.ficha(origen)?.sello()? != sello || largo < antes.largo {
-                return Err("El disco ha cambiado mientras se copiaba.".into());
+                return Err(CAMBIADO.into());
             }
             Ok(())
         })
@@ -1264,6 +1273,14 @@ pub(super) mod pruebas {
                     self.ruta(o)
                 };
                 qemu_img(&["convert", "-O", tipo, &o, &ruta])?;
+                // Mientras se copiaba, escriben en el origen o solo le cambian el dueño o los permisos.
+                if self.fallo("escriben").is_some() {
+                    let luego = std::time::SystemTime::now() + Duration::from_secs(60);
+                    File::options().write(true).open(&o)?.set_modified(luego)?;
+                }
+                if self.fallo("permisos").is_some() {
+                    std::fs::set_permissions(&o, std::fs::metadata(&o)?.permissions())?;
+                }
                 return Ok(());
             }
             let gib = x
@@ -1912,6 +1929,24 @@ pub(super) mod pruebas {
         for copiar in copias {
             assert!(copiar().is_err());
             assert!(a.existe_disco("vdi-c")?);
+        }
+        Ok(())
+    }
+    #[test]
+    fn si_escriben_en_el_origen_la_copia_no_vale() -> Res<()> {
+        let (_t, m, a) = preparar()?;
+        let copias: [&dyn Fn() -> Res<()>; 2] = [
+            &|| a.copiar_disco("vdi-uno", "vdi-c"),
+            &|| a.copiar_crudo("vdi-uno", "vdi-c"),
+        ];
+        for copiar in copias {
+            m.fallar(json!({"escriben":1}));
+            assert!(copiar().is_err());
+            assert!(!m.nombres()?.contains(&"vdi-c".to_owned()));
+            // Libvirt cambia el dueño de una base al encender otra máquina: eso no es escribir.
+            m.fallar(json!({"permisos":1}));
+            copiar()?;
+            a.borrar_disco("vdi-c", false)?;
         }
         Ok(())
     }
