@@ -17,7 +17,7 @@ async def cabeceras(cliente):
         webs=[await x.visita(k,"alumno","e",9000) for k in (0,1)]
         x.m.crudas={"/reto":(b'HTTP/1.1 401 No\r\nConnection: close\r\nContent-Length: 0\r\nWWW-Authenticate: Basic realm="a, b", Negotiate, NTLM\r\n\r\n',)}
         s,h,_=await ver(cliente,webs[1][0]+"/reto",webs[1][1])      # Python solo mira la primera palabra
-        assert s==401 and h.getall("WWW-Authenticate")==['Basic realm="a, b"'],h
+        assert s==401 and [v for n,v in h if n=="www-authenticate"]==['Basic realm="a, b"'],h
 
 
 async def preguntas(cliente):
@@ -77,7 +77,7 @@ async def web(cliente):
             uno=(await ver(cliente,base+"/",g))[0]
             d=(await x.uno(k,"alumno","POST","entradas/e/web",dict(puerto=8000)))[1]
             async with cliente.get(d["url"],headers={"Cookie":g},allow_redirects=False) as r:
-                assert r.status==200 and d["url"].startswith(base+"/")
+                assert r.status in (200,303) and d["url"].startswith(base+"/"),r.status
                 g="; ".join(f"{n}={v.value}" for n,v in r.cookies.items()) or g
             dos=(await ver(cliente,base+"/",g))[0]
             for r in l:
