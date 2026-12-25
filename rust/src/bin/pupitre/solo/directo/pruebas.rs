@@ -69,6 +69,7 @@ impl Banco {
             aula: &mut self.aula,
             equipos: &mut Default::default(),
             temporales: &[],
+            moviendo: &[],
         })?;
         Ok((
             r.respuesta.status().as_u16(),

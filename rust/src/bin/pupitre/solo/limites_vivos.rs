@@ -88,6 +88,7 @@ mod pruebas {
             aula,
             equipos,
             temporales: &[],
+            moviendo: &[],
         })?;
         let codigo = r.respuesta.status().as_u16();
         if codigo != 200 {

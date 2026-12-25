@@ -106,6 +106,7 @@ impl Prueba {
                 equipos,
                 aula,
                 temporales: &[],
+                moviendo: &[],
             })
         })?;
         *motor = copia;

@@ -397,6 +397,7 @@ pub(super) fn con_enlace<T>(
                 equipos,
                 aula: &mut aula,
                 temporales: &[],
+                moviendo: &[],
             };
             let e = llega(&c, &x.id, que)?;
             if let Some(autor) = &x.autor {

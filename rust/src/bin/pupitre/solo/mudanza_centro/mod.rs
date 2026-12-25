@@ -378,6 +378,7 @@ fn obrar<T>(
             equipos,
             aula: &mut aula,
             temporales: &[],
+            moviendo: &[],
         };
         f(&mut c)
     })

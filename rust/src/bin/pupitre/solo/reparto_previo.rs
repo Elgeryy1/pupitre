@@ -147,6 +147,7 @@ fn probar(
         equipos: &mut Default::default(),
         aula: &mut Default::default(),
         temporales: &[],
+        moviendo: &[],
     };
     let hecho = match accion {
         "crear" => despliegues::crear(&mut d)?,

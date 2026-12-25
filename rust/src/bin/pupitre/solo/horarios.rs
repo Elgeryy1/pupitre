@@ -156,6 +156,7 @@ impl Reloj<'_> {
             equipos: &mut Equipos::default(),
             aula: &mut Default::default(),
             temporales: &[],
+            moviendo: &[],
         };
         if orden == Orden::Encender {
             return encendido::iniciar(&mut c, id);

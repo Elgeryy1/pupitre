@@ -134,6 +134,7 @@ impl Toma {
                 aula,
                 equipos: &mut Default::default(),
                 temporales: &[],
+                moviendo: &[],
             };
             let que = if self.sonido || self.visor.is_some() {
                 "seguir"

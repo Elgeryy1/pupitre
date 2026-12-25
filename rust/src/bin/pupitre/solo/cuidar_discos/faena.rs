@@ -309,11 +309,21 @@ impl PortalSolo {
         let copiando = self.copias.trabajando();
         let mut e = self.estado()?;
         let Estado {
-            bd, motor, en_obra, ..
+            bd,
+            motor,
+            en_obra,
+            moviendo,
+            ..
         } = &mut *e;
         let f = ficha(&bd.0, t)?;
         let pega = match &f {
             None => Some("Ese disco ya no existe."),
+            Some(f) if moviendo.contains(&f.volumen) => {
+                Some("No se ha hecho: se estaba moviendo a otro almacén.")
+            }
+            Some(f) if motor.averia(&f.volumen).is_some() => {
+                Some("No se ha hecho: su almacén no está montado.")
+            }
             Some(f) if !t.quieto(&f.estado) => Some("No se ha hecho: el escritorio estaba en uso."),
             Some(f)
                 if motor.en_marcha()?.contains(&f.uuid)
@@ -685,7 +695,7 @@ impl PortalSolo {
                 };
                 let ocupara = con_margen(n);
                 let trabajo = pesan.saturating_add(u64::try_from(ocupara)?);
-                if !espacio::caben_bytes(&motor, ocupara)?
+                if !espacio::caben_bytes(&motor, &f.volumen, ocupara)?
                     || libre < trabajo.saturating_add(HOLGURA)
                 {
                     return terminar(resultado, SIN_SITIO);
@@ -746,9 +756,13 @@ impl PortalSolo {
         let soltado = t.que == "soltar";
         let base = disco.base.as_deref().filter(|_| !soltado);
         const SIN_GUARDAR: &str = "No se ha podido guardar el disco nuevo.";
+        // El nuevo releva al viejo en su mismo almacén, que es donde se ha mirado el sitio.
+        let donde = self.almacenes.donde(&f.volumen);
+        self.almacenes.destino(&nombre, donde.as_deref());
         let mut obra = copias::Obra::nueva(self);
-        obra.escribir(&mut File::open(nuevo)?, &nombre, disco.capacidad, base)
-            .map_err(|_| Error::from(SIN_GUARDAR))?;
+        let escrito = obra.escribir(&mut File::open(nuevo)?, &nombre, disco.capacidad, base);
+        self.almacenes.libre(&nombre);
+        escrito.map_err(|_| Error::from(SIN_GUARDAR))?;
         hito("subido", seguir)?;
         seguir()?;
         if motor.contenido(&f.volumen)?.ok_or("Falta el disco.")?.sello != disco.sello {

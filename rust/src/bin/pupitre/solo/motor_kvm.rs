@@ -484,6 +484,7 @@ fn ampliar_vacio(bd: &mut rusqlite::Connection, m: &mut Prueba) -> Result<(), Er
         equipos: &mut Default::default(),
         aula: &mut Default::default(),
         temporales: &[],
+        moviendo: &[],
     };
     let cambio = discos::gestionar(&mut c, "apagado", "E", "ana")?;
     assert!(cambio.respuesta.status().is_success());

@@ -17,6 +17,6 @@ consigue: Saber qué ocupa más y hacer sitio sin borrar lo que hace falta.
 Si falla
 - Ya no se puede iniciar nada: con menos de 5 GB libres Pupitre no enciende ni crea. Vacía la papelera primero.
 - Un escritorio dice que su almacén no está montado: no se ha perdido nada. Avisa a quien lleva el servidor.
-- No deja moverlo: tiene que estar parado y no haber otros discos que salgan de él.
+- No deja moverlo: tiene que estar parado, sin nadie cuidando su disco y sin otros discos que salgan de él.
 - He eliminado una plantilla y no baja: no libera sitio mientras algún escritorio la use.
 - Se vuelve a llenar cada mes: hace falta un disco más grande. Avisa a quien lleva el servidor.

@@ -91,6 +91,15 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     ))
 }
 
+/// Ni mientras se mueve a otro almacén ni con el suyo (o el de su base) sin montar.
+fn sin_alcance(c: &Contexto<'_>, disco: &str) -> Option<Cambio> {
+    if c.moviendo.iter().any(|v| v == disco) {
+        return Some(conflicto(MOVIENDOSE));
+    }
+    c.motor.averia(disco).map(|e| conflicto(&e))
+}
+const MOVIENDOSE: &str = "Se está moviendo a otro almacén. Espera a que termine.";
+
 /// Gestión y administración, cada cual en su alcance.
 fn alcance(c: &Contexto<'_>, accion: &str) -> Result<Option<Cambio>, Error> {
     Ok(match escritorios::suyo(c, c.camino[2], accion)? {
@@ -139,7 +148,7 @@ fn ver_uno(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     x["estado"] = estado.into();
     x["disponible"] = qemu::disponible().into();
     x["ocupado"] = disco.map_or(0, |d| d.medida.ocupado).into();
-    x["libre"] = c.motor.espacio()?.1.into();
+    x["libre"] = c.motor.espacio_de(&volumen)?.1.into();
     x["base"] = base.into();
     // Lo que hace falta de sitio al compactar. Lo que ocupará suelto se mide al comprobarlo.
     x["sitio"] = espacio::peso(c.motor, &volumen, false)?.into();
@@ -327,7 +336,7 @@ fn ver_plantilla(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         .get(&p.volumen)
         .map_or(0, |d| d.medida.ocupado)
         .into();
-    x["libre"] = c.motor.espacio()?.1.into();
+    x["libre"] = c.motor.espacio_de(&p.volumen)?.1.into();
     x["sitio"] = espacio::peso(c.motor, &p.volumen, false)?.into();
     x["dependen"] = dependen.into();
     x["compartida"] = otros.into();
@@ -343,6 +352,9 @@ fn pedir_plantilla(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let (id, accion) = (c.camino[2], c.camino[3]);
     if !qemu::disponible() {
         return Ok(conflicto("Falta «qemu-img» en el servidor."));
+    }
+    if let Some(f) = sin_alcance(c, &p.volumen) {
+        return Ok(f);
     }
     if p.estado != "lista" {
         return Ok(conflicto(
@@ -501,6 +513,16 @@ fn pedir(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             "Para el escritorio antes: con la máquina encendida su disco no se toca.",
         ));
     }
+    let disco = if cual == 1 {
+        volumen.clone()
+    } else {
+        c.bd.query_row("SELECT disco2 FROM escritorios WHERE id=?", [id], |r| {
+            r.get(0)
+        })?
+    };
+    if let Some(f) = sin_alcance(c, &disco) {
+        return Ok(f);
+    }
     if cual != 1 && accion != "comprobar" {
         return Ok(conflicto("El segundo disco solo se puede comprobar."));
     }
@@ -562,7 +584,7 @@ fn pedir(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
                 }
                 suma
             };
-            espacio::caben_bytes(c.motor, falta)?
+            espacio::caben_bytes(c.motor, &volumen, falta)?
         }
         _ => espacio::cabe(c.motor, &volumen, false)?,
     };

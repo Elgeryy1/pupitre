@@ -57,9 +57,25 @@ fn coger<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 fn texto(x: &Value, k: &str) -> String {
     x[k].as_str().unwrap_or_default().to_owned()
 }
+const CUIDANDOSE: &str = "Se está cuidando su disco. Espera a que termine.";
+/// Los discos principales que están en la lista de quien cuida los discos o en sus manos.
+fn cuidandose(bd: &Connection) -> Result<BTreeSet<String>, Error> {
+    Ok(filas(
+        bd,
+        "SELECT e.volumen FROM cuidado_discos c JOIN escritorios e ON e.id=c.escritorio
+         WHERE c.pedido<>'' OR c.haciendo<>'' UNION
+         SELECT t.volumen FROM cuidado_plantillas c JOIN plantillas t ON t.id=c.plantilla
+         WHERE c.pedido<>'' OR c.haciendo<>''",
+        [],
+    )?
+    .iter()
+    .map(|x| texto(x, "volumen"))
+    .collect())
+}
 /// Lo que hay que mover, con los discos que dependen de otros ya mirados.
 fn cosas(bd: &Connection, bases: &BTreeSet<String>) -> Result<Vec<Cosa>, Error> {
     let mut res = vec![];
+    let cuidando = cuidandose(bd)?;
     for e in filas(
         bd,
         "SELECT e.id,e.nombre,e.estado,e.volumen,coalesce(e.disco2,'') disco2,coalesce(p.nombre,'') quien
@@ -82,6 +98,8 @@ fn cosas(bd: &Connection, bases: &BTreeSet<String>) -> Result<Vec<Cosa>, Error> 
             suspender::SUSPENDIDO
         } else if !matches!(e["estado"].as_str(), Some("apagado" | "error")) {
             "Tiene que estar parado."
+        } else if discos.iter().any(|d| cuidando.contains(d)) {
+            CUIDANDOSE
         } else if discos.iter().any(|d| bases.contains(d)) {
             "Hay otros discos que salen de él."
         } else {
@@ -110,6 +128,8 @@ fn cosas(bd: &Connection, bases: &BTreeSet<String>) -> Result<Vec<Cosa>, Error> 
         }
         let motivo = if t["estado"] != "lista" {
             "Se está guardando."
+        } else if cuidando.contains(&v) {
+            CUIDANDOSE
         } else if motor::de_fabrica(&v) {
             "Las de fábrica se quedan donde se importaron."
         } else if bases.contains(&v) {
@@ -383,10 +403,26 @@ impl PortalSolo {
             if t.as_ref().is_some_and(|t| t.fase == "moviendo") {
                 return no("Ya se está moviendo otra cosa. Espera a que termine.");
             }
-            self.escribir(huella, true, |_, _, _| {
+            // Primero se avisa a quien cuida los discos y luego se vuelve a mirar: así no se cruzan.
+            self.estado()?.moviendo = cosa.discos.clone();
+            let apuntado = self.escribir(huella, true, |bd, _, _| {
+                let cuidando = cuidandose(bd)?;
+                if cosa.discos.iter().any(|d| cuidando.contains(d)) {
+                    return Err(CUIDANDOSE.into());
+                }
                 let que = format!("Mueve «{}» al almacén «{a}»", cosa.nombre);
                 Ok(((), Some(que)))
-            })?;
+            });
+            if let Err(e) = apuntado {
+                self.estado()?.moviendo.clear();
+                if cuidandose(&self.estado()?.bd.0)?
+                    .iter()
+                    .any(|d| cosa.discos.contains(d))
+                {
+                    return no(CUIDANDOSE);
+                }
+                return Err(e.into());
+            }
             *t = Some(Traslado {
                 nombre: cosa.nombre.clone(),
                 a: a.clone(),
@@ -401,6 +437,9 @@ impl PortalSolo {
             let hecho = p.trasladar(&cosa, &discos, destino.as_deref());
             for d in &discos {
                 p.almacenes.libre(&d.nuevo);
+            }
+            if let Ok(mut e) = p.estado() {
+                e.moviendo.clear();
             }
             let (fase, texto) = match hecho {
                 Ok(()) => ("hecho", String::new()),

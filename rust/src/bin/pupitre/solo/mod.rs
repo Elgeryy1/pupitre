@@ -185,6 +185,8 @@ struct Estado {
     asistente: asistente::Asistente,
     /// Discos que se están copiando o leyendo sin retener el portal.
     en_obra: discos::EnObra,
+    /// Los discos que se están pasando a otro almacén.
+    moviendo: Vec<String>,
     entregando: std::collections::VecDeque<crear::entregas::vigilar::Pendiente>,
 }
 pub(super) struct PortalSolo {
@@ -271,6 +273,9 @@ pub struct Contexto<'a> {
     equipos: &'a mut Equipos,
     pub aula: &'a mut directo::Aula,
     temporales: &'a [personas::Temporal],
+    moviendo: &[],
+    /// Los discos que se están pasando a otro almacén.
+    moviendo: &'a [String],
 }
 
 pub struct Cambio {
@@ -573,6 +578,7 @@ impl Estado {
         (rol, personal): (Rol, bool),
         datos: Option<Value>,
         temporales: &[personas::Temporal],
+        moviendo: &[],
         f: impl FnOnce(&mut Contexto<'_>) -> Result<Cambio, Error>,
     ) -> Result<Respuesta, Error> {
         let (camino, huella) = (q.camino(), q.huella.as_str());
@@ -621,6 +627,7 @@ impl Estado {
                 equipos,
                 aula: &mut aula,
                 temporales,
+                moviendo: &self.moviendo,
             };
             let ajeno = if q.propio {
                 referencia_api::ajeno(&c, camino.get(1).copied().unwrap_or_default())?
@@ -840,7 +847,7 @@ impl PortalSolo {
         let almacenes = almacenes::Almacenes::abrir(
             &std::env::var("VDI_ALMACENES").unwrap_or_default(),
             datos,
-            std::path::Path::new("/var/lib/libvirt/images/vdi"),
+            std::path::Path::new(crate::motor::CARPETA),
         );
         let mut motor = match std::env::var("PUPITRE_LIBVIRT") {
             Ok(uri) if !uri.is_empty() => {
@@ -944,6 +951,7 @@ impl PortalSolo {
                 windows: Default::default(),
                 cuidado,
                 en_obra: Default::default(),
+                moviendo: vec![],
                 entregando: Default::default(),
             }),
             _llave: llave,

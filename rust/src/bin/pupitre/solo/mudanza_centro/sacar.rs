@@ -454,11 +454,11 @@ pub fn orden(args: Vec<String>) -> Result<(), Error> {
     let almacenes = Almacenes::abrir(
         &env::var("VDI_ALMACENES").unwrap_or_default(),
         &datos,
-        Path::new("/var/lib/libvirt/images/vdi"),
+        Path::new(crate::motor::CARPETA),
     );
     let discos = if !uri.is_empty() {
         let prefijo = env::var("VDI_PREFIJO").unwrap_or_else(|_| "vdi".into());
-        let a = Almacen::con_almacenes(&uri, "vdi", &prefijo, almacenes);
+        let a = Almacen::con_almacenes(&uri, crate::motor::POZO, &prefijo, almacenes);
         Discos::Libvirt(Box::new(a))
     } else if simulados.is_dir() {
         Discos::Archivos(simulados, almacenes)
