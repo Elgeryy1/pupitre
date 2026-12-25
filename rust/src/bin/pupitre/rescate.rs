@@ -1,5 +1,5 @@
 //! Contraseña temporal nueva para una cuenta de administración desde el servidor.
-use super::Error;
+use super::{Error, sesion::ESQUEMA};
 use base16ct::lower::encode_string;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{
@@ -63,6 +63,14 @@ fn rescatar_en(datos: &Path, usuario: &str) -> Result<String, Error> {
         return Err(USO.into());
     }
     let mut bd = Connection::open(&ruta)?;
+    // Antes de escribir nada, como `Almacen` en Python.
+    let numero: i64 = bd.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if numero > ESQUEMA {
+        return Err(format!(
+            "Los datos son de una versión más nueva de Pupitre (número {numero}) y este programa llega al {ESQUEMA}. No se ha tocado nada."
+        )
+        .into());
+    }
     bd.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;")?;
     let admin: Option<(i64, String)> = bd
         .query_row(
@@ -311,5 +319,21 @@ mod tests {
             .expect_err("sin portal.db")
             .to_string();
         assert_eq!(err_sin_bd, USO);
+    }
+
+    #[test]
+    fn no_toca_datos_de_una_version_mas_nueva() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let bd = preparar_bd(dir.path());
+        bd.execute_batch("PRAGMA user_version=99")
+            .expect("subir número");
+        let err = rescatar_en(dir.path(), "jefe")
+            .expect_err("no debe escribir")
+            .to_string();
+        assert!(err.contains("versión más nueva"), "{err}");
+        let clave: String = bd
+            .query_row("SELECT clave FROM personas WHERE id=1", [], |r| r.get(0))
+            .expect("leer clave");
+        assert_eq!(clave, "scrypt$00$00");
     }
 }

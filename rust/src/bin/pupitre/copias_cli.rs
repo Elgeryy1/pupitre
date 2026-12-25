@@ -699,6 +699,7 @@ fn extraer_tar(lector: &mut dyn Read, destino: &Path) -> Result<(), Error> {
     // Un nombre o una cabecera no ocupan más: así una copia rara no agota la memoria.
     const TOPE: u64 = 1 << 20;
     let mal = || Error::from("Cabecera de archivo de datos no válida.");
+    let raiz = fs::canonicalize(destino)?;
 
     loop {
         if !leer_bloque(lector, &mut cabecera)? {
@@ -740,6 +741,9 @@ fn extraer_tar(lector: &mut dyn Read, destino: &Path) -> Result<(), Error> {
             (None, None) => nombre_ustar(&cabecera)?,
         };
         let relativa = ruta_segura(&nombre_crudo)?;
+        if let Some(rel) = &relativa {
+            sin_salir(&raiz, rel)?;
+        }
         let modo = parsear_octal(&cabecera[100..108])? as u32;
         match tipo {
             b'5' => {
@@ -784,6 +788,21 @@ fn extraer_tar(lector: &mut dyn Read, destino: &Path) -> Result<(), Error> {
                     "El archivo de datos contiene un enlace o archivo especial no permitido."
                         .into(),
                 );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Como `filter="data"`: un enlace que ya estuviera en la carpeta no puede sacar nada de ella.
+fn sin_salir(raiz: &Path, rel: &Path) -> Result<(), Error> {
+    let mut actual = raiz.to_path_buf();
+    for parte in rel.components() {
+        actual.push(parte);
+        if actual.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
+            actual = fs::canonicalize(&actual)?;
+            if !actual.starts_with(raiz) {
+                return Err("El archivo de datos contiene una ruta fuera de destino.".into());
             }
         }
     }
@@ -1359,5 +1378,22 @@ mod tests {
         let mut corto = entrada_tar(b'0', "corto", 0o600, &[1; 600]);
         corto.truncate(700);
         assert!(!sacar(corto));
+    }
+
+    #[test]
+    fn un_enlace_de_la_carpeta_no_saca_archivos_fuera() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (datos, fuera) = (tmp.path().join("datos"), tmp.path().join("fuera"));
+        fs::create_dir(&datos).unwrap();
+        fs::create_dir(&fuera).unwrap();
+        std::os::unix::fs::symlink(&fuera, datos.join("tls")).unwrap();
+        let mut tar = vec![0u8; 2048];
+        tar[..9].copy_from_slice(b"tls/clave");
+        tar[100..108].copy_from_slice(b"0000600\0");
+        tar[124..136].copy_from_slice(b"00000000001\0");
+        tar[156] = b'0';
+        tar[512] = b'x';
+        assert!(extraer_tar(&mut tar.as_slice(), &datos).is_err());
+        assert!(!fuera.join("clave").exists());
     }
 }
