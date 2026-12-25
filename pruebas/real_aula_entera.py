@@ -18,6 +18,24 @@ PINTADO = """() => { const c = document.querySelector('#pantalla canvas'); if (!
   return s.size >= 12; }"""
 
 
+errores = []
+
+
+def pagina(nav, api=None, viewport=None):
+    c = nav.new_context(locale="es-ES", viewport=viewport or {"width": 1280, "height": 800})
+    if api:
+        k, v = api.galleta.split("=", 1)
+        c.add_cookies([{"name": k, "value": v, "url": URL}])
+    p = c.new_page()
+    p.on("pageerror", lambda e: errores.append(str(e)))
+    return p
+
+
+def consola(p, i):
+    p.goto(f"{URL}/consola?id={i}")
+    expect(p.locator("#estado")).to_have_text("Conectado", timeout=30000)
+
+
 def espera(f, segundos, paso=.5):
     fin = time.monotonic() + segundos
     while time.monotonic() < fin:
@@ -158,7 +176,7 @@ with sync_playwright() as pw:
         ok(f"{nombre} ({'en su escritorio' if nombre in enmarcha else 'en el portal'}) ve lo suyo y nada más", visto == quiero, f"ve {sorted(visto)}")
         if nombre == ayuda:
             q.screenshot(path=FOTOS / "aula-mensaje.png")
-    ok("sin errores de JavaScript", not cv.errores, str(cv.errores[:4]))
+    ok("sin errores de JavaScript", not errores, str(errores[:4]))
     nav.close()
 print(json.dumps({"gente": len(GENTE), "megas": MEGAS, "tanda": TANDA, "llegan": len(llegadas), "primera_s": min(llegadas.values()), "ultima_s": max(llegadas.values()), "a_la_vez": a_la_vez}), flush=True)
 print("FALLOS", cv.malos)

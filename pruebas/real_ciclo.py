@@ -17,6 +17,19 @@ PINTADO = """() => { const c = document.querySelector('#pantalla canvas'); if (!
   return s.size >= 12; }"""
 
 
+errores = []
+
+
+def pagina(nav, api=None, viewport=None):
+    c = nav.new_context(locale="es-ES", viewport=viewport or {"width": 1280, "height": 800})
+    if api:
+        k, v = api.galleta.split("=", 1)
+        c.add_cookies([{"name": k, "value": v, "url": URL}])
+    p = c.new_page()
+    p.on("pageerror", lambda e: errores.append(str(e)))
+    return p
+
+
 def espera(f, segundos, paso=.1):
     fin = time.monotonic() + segundos
     while time.monotonic() < fin:
