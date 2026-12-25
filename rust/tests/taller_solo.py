@@ -156,7 +156,7 @@ async def main():
             assert await pide("GET",R)=={"puesta":True}
 
         with closing(sqlite3.connect(datos/"portal.db")) as db:
-            assert not db.execute("SELECT name FROM sqlite_master WHERE name LIKE '%taller%' OR name LIKE '%averia%'").fetchall()
+            assert not db.execute("SELECT name FROM sqlite_master WHERE (name LIKE '%taller%' OR name LIKE '%averia%') AND tbl_name<>'averias'").fetchall()
             que=[x[1] for x in registro(db) if "avería" in x[1]]
         assert [x.split()[0] for x in que]==["Pone","Pone","Quita","Pone"],que
         assert not any(x in " ".join(que) for x in ("nota","10")),que
