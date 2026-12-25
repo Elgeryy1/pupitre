@@ -480,7 +480,10 @@ impl Maquinas {
     }
     /// `None` si no está. Si no es nuestra, falla.
     pub fn propia(&self, uuid: &str) -> Res<Option<Una>> {
-        match self.c()?.maquina(uuid)? {
+        self.propia_de(self.c()?.as_ref(), uuid)
+    }
+    fn propia_de(&self, c: &dyn Conexion, uuid: &str) -> Res<Option<Una>> {
+        match c.maquina(uuid)? {
             Some(d) if !self.nuestro(&d.nombre()?) => Err(AJENA.into()),
             Some(d) if self.de_olvido(d.as_ref())? => Ok(None),
             d => Ok(d),
@@ -911,16 +914,33 @@ impl Maquinas {
     }
 
     // Copias de un disco en uso
-    fn descongelar(&self, d: &dyn Maquina) {
-        let mut fallo = String::new();
-        for _ in 0..3 {
-            match d.descongelar() {
-                Ok(()) => return,
-                Err(e) => fallo = e.to_string(),
-            }
+    /// Congelado no puede escribir nada: si se ha cortado la conexión, se insiste con otra durante un minuto.
+    fn descongelar(&self, uuid: &str, c: &dyn Conexion, d: &dyn Maquina) {
+        let (fin, mut veces) = (self.reloj.ahora() + Duration::from_secs(60), 0);
+        let mut otra: Option<(Arc<dyn Conexion>, Una)> = None;
+        loop {
+            let (c, d): (&dyn Conexion, &dyn Maquina) = match &otra {
+                Some((c, d)) => (c.as_ref(), d.as_ref()),
+                None => (c, d),
+            };
+            let Err(fallo) = d.descongelar() else {
+                return;
+            };
             self.dormir(500);
+            let viva = c.viva();
+            veces += u8::from(viva);
+            if veces == 3 || self.reloj.ahora() > fin {
+                eprintln!("No se ha podido descongelar un escritorio: {fallo}");
+                return;
+            }
+            if !viva && let Ok(c) = self.c() {
+                match self.propia_de(c.as_ref(), uuid) {
+                    Ok(Some(d)) => otra = Some((c, d)),
+                    Ok(None) => return,
+                    Err(_) => {}
+                }
+            }
         }
-        eprintln!("No se ha podido descongelar un escritorio: {fallo}");
     }
     /// Lo que se le pide a libvirt: solo ese disco, sobre uno que ya existe.
     fn orden_de_copia(&self, d: &dyn Maquina, destino: &str, ruta: &str) -> Res<String> {
@@ -957,13 +977,14 @@ impl Maquinas {
             return Err("Volumen ajeno.".into());
         }
         let uso = self.discos_en_marcha()?.remove(nombre).ok_or(parada)?;
-        let d = self.propia(&uso.uuid)?.ok_or(parada)?;
+        let c = self.c()?;
+        let d = self.propia_de(c.as_ref(), &uso.uuid)?.ok_or(parada)?;
         a.para_copia_viva(nombre, nuevo, || {
             let ruta = a.ficha(nuevo)?.ruta;
             let orden = self.orden_de_copia(d.as_ref(), &uso.destino, &ruta)?;
             let congelado = d.tope_agente(10).and_then(|()| d.congelar());
             let empezada = d.copiar(&orden);
-            self.descongelar(d.as_ref());
+            self.descongelar(&uso.uuid, c.as_ref(), d.as_ref());
             empezada?;
             let acabar = || -> Res<()> {
                 while d.ocupada()? {
@@ -990,7 +1011,7 @@ impl Maquinas {
             if d.ocupada().unwrap_or(false) {
                 let _ = d.abortar();
             }
-            self.descongelar(d.as_ref());
+            self.descongelar(u, c.as_ref(), d.as_ref());
         }
         Ok(())
     }

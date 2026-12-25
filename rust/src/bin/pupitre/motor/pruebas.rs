@@ -1169,3 +1169,15 @@ fn forzar_una_que_ya_se_ha_ido() -> Res<()> {
     let (_f, m) = de_mentira(tres(json!({})), fallos)?;
     m.forzar("a")
 }
+#[test]
+fn descongelar_tras_un_corte() -> Res<()> {
+    let rota = json!({"mal":[38,"cortada"]});
+    let no = json!({"bien":false});
+    let fallos = json!({"descongelar":[rota.clone(), rota.clone(), rota], "viva":[no.clone(), no]});
+    let (f, m) = de_mentira(tres(json!({})), fallos)?;
+    m.soltar_copias(["a"])?;
+    // Con otra conexión se sigue insistiendo hasta que sale.
+    assert_eq!(f.diario("abrir").len(), 2);
+    assert_eq!(f.diario("descongelar").len(), 4);
+    Ok(())
+}
