@@ -763,7 +763,11 @@ impl PortalSolo {
         let mut obra = copias::Obra::nueva(self);
         let escrito = obra.escribir(&mut File::open(nuevo)?, &nombre, disco.capacidad, base);
         self.almacenes.libre(&nombre);
-        escrito.map_err(|_| Error::from(SIN_GUARDAR))?;
+        // A la persona se le dice poco; la causa se queda en el registro del servicio.
+        escrito.map_err(|e| {
+            eprintln!("Cuidado del disco de {}: {nombre}: {e}", t.id);
+            Error::from(SIN_GUARDAR)
+        })?;
         hito("subido", seguir)?;
         seguir()?;
         if motor.contenido(&f.volumen)?.ok_or("Falta el disco.")?.sello != disco.sello {
@@ -868,7 +872,10 @@ impl PortalSolo {
         })
         .map_err(|e| match e {
             copias::Fallo::Interno(e) => e,
-            _ => Error::from(SIN_GUARDAR),
+            e => {
+                eprintln!("Cuidado del disco de {}: {e}", t.id);
+                Error::from(SIN_GUARDAR)
+            }
         })?;
         hito("cambiado", &mut || Ok(()))
     }
