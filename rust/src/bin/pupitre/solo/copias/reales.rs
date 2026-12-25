@@ -234,6 +234,24 @@ fn parar_a_media_copia_no_deja_nada() -> Result<(), Error> {
 }
 
 #[test]
+fn un_resto_que_se_esta_borrando_no_estorba() -> Result<(), Error> {
+    let t = preparar()?;
+    let resto = "vdi-e-g2.qcow2";
+    t.m.poner(resto, &lleno(3), Some("vdi-base"))?;
+    t.sql("INSERT INTO sobrantes VALUES('vdi-e-g2.qcow2')")?;
+    // Como la limpieza mientras cumple la orden de borrarlo.
+    let borrando = faenas::Reserva::nueva(&t.p.real()?, resto);
+    let acaba = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        drop(borrando);
+    });
+    let mut obra = recuperar::Obra::nueva(&t.p);
+    obra.apartar(resto)?;
+    acaba.join().map_err(|_| "El hilo se ha caído.")?;
+    Ok(())
+}
+
+#[test]
 fn recupera_y_si_falla_lo_deja_como_estaba() -> Result<(), Error> {
     let t = preparar()?;
     let d = t.copia(1)?.0;
