@@ -112,7 +112,7 @@ with sync_playwright() as pw:
                 ini = hoy - k * 86400 - 7200 + j * 900; db.execute("INSERT INTO usos(escritorio,titulo,persona,usuario,nombre,rol,grupo,categoria,ram,cpu,desde,hasta,abierto) SELECT ?,'Debian 13 de clase',id,usuario,nombre,rol,grupo,categoria,2048,2,?,?,0 FROM personas WHERE usuario=?", (n, ini, ini + 1800 + (k * j * 977) % 9000, n))
     db.commit(); db.close()
     ir(a, "actividad/uso"); expect(a.locator(".grafica")).to_be_visible(); foto(a, "17-uso", full_page=True); c = a.locator(".grafica").bounding_box(); a.mouse.move(c["x"] + c["width"] * .5, c["y"] + c["height"] * .6); expect(a.locator(".globo")).to_be_visible(); foto(a, "18-uso-globo")
-    a.get_by_label("Reparto").select_option("grupo"); expect(a.locator("th", has_text="Grupo")).to_be_visible(); expect(a.locator("table").last).to_contain_text("SMX 2B"); a.get_by_label("Fechas").select_option("365"); a.wait_for_timeout(600); foto(a, "19-uso-anual")
+    a.get_by_label("Reparto").select_option("grupo"); expect(a.locator("th", has_text="Grupo")).to_be_visible(); expect(a.locator("table").last).to_contain_text("SMX 2B"); a.get_by_label("Periodo").select_option("curso"); a.wait_for_timeout(600); foto(a, "19-uso-anual")
     with a.expect_download() as x: a.get_by_role("button", name="Exportar").click()
     ok("exporta el uso", "SMX 1A" in pathlib.Path(x.value.path()).read_text("utf-8-sig"))
     ir(doc, "actividad"); expect(doc.locator(".grafica")).to_be_visible(); ok("el docente ve el uso de su grupo y nada más", "SMX 2B" not in doc.locator("main").inner_text() and doc.locator(".pestanas").count() == 0); foto(doc, "20-uso-docente")
