@@ -167,8 +167,9 @@ fn ni_lo_de_una_actividad_ni_lo_de_quien_no_puede_entrar() -> Result<(), Error> 
             "DELETE FROM tanda_puestos; DELETE FROM tandas",
         ),
         (
-            "INSERT INTO reto_maquinas(apertura,escritorio) VALUES('a','e')",
-            "DELETE FROM reto_maquinas",
+            "INSERT INTO reto_aperturas(id,reto,foto,despliegue,abierta,creado) VALUES('a','r','{}','d',0,0);
+             INSERT INTO reto_maquinas VALUES('a','e')",
+            "DELETE FROM reto_aperturas",
         ),
     ]
     .into_iter()
