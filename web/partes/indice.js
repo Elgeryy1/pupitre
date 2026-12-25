@@ -41,3 +41,4 @@ import "./copiloto.js";
 import "./graficas.js";
 import "./nodos.js";
 import "./desuso.js";
+import "./taller.js";

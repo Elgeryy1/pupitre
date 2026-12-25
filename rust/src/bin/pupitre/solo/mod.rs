@@ -155,6 +155,7 @@ mod servidor;
 mod sucesos;
 mod suplencias;
 mod suspender;
+mod taller;
 mod tandas;
 mod tareas;
 mod temporales;
@@ -224,6 +225,7 @@ pub(super) struct PortalSolo {
     moodle: moodle::Moodle,
     practicas: practicas::Turnos,
     pruebas: hora_punta::Pruebas,
+    taller: taller::Taller,
     entregar: Arc<tokio::sync::Notify>,
     discos: Mutex<()>,
     almacenes: Arc<almacenes::Almacenes>,
@@ -426,6 +428,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| nube::ruta(metodo, camino))
         .or_else(|| retos::ruta(metodo, camino))
         .or_else(|| hora_punta::ruta(metodo, camino))
+        .or_else(|| taller::ruta(metodo, camino))
 }
 fn pendiente() -> Respuesta {
     error(
@@ -476,6 +479,7 @@ fn sin_datos(camino: &[&str]) -> bool {
             | ["examenes", "escritorio", _, "enterado"]
             | ["practicas", _, "duplicar" | "revisada"]
             | ["repartos", _, "parar" | "actualizar" | "comprobar"]
+            | ["taller", _, _, "empezar" | "comprobar"]
             | ["propuestas", _, "aceptar" | "descartar"]
             | ["volver"]
             | ["windows", "controladores"]
@@ -964,6 +968,7 @@ impl PortalSolo {
             moodle: Default::default(),
             practicas: Default::default(),
             pruebas: Default::default(),
+            taller: Default::default(),
             puente,
             entregar: Default::default(),
             discos: Default::default(),
@@ -1203,6 +1208,7 @@ impl PortalSolo {
         };
         let diagnostico = metodo == Method::POST
             && matches!(camino.as_slice(), ["escritorios", id, "diagnostico"] if !id.is_empty());
+        let taller = taller::peticion(&metodo, &camino);
         let host_visor = r.headers().get(header::HOST).and_then(|h| h.to_str().ok());
         let host_visor = visor.and(host_visor).map(str::to_owned);
         if con_clave && let Some(r) = cambio.as_mut().filter(|r| r.personal) {
@@ -1563,6 +1569,16 @@ impl PortalSolo {
                     propio,
                 };
                 return portal.diagnostico(&quien);
+            }
+            if let Some(orden) = taller {
+                let quien = Quien {
+                    uri,
+                    huella,
+                    ip,
+                    seguro,
+                    propio,
+                };
+                return portal.atender_taller(&quien, false, orden); // habla con el escritorio sin retener la base
             }
             if let Some(o) = copias {
                 return portal.atender_copias(o, &huella, datos); // usa carpetas que pueden tardar: no retiene la base

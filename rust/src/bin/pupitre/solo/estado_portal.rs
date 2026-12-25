@@ -98,6 +98,7 @@ pub(super) fn ver(
     partes.aula.estado(bd, p, &mut res)?;
     examen::estado(bd, p, partes.aula, ahora, &mut res)?;
     visores::estado(bd, partes.aula, &mut res)?;
+    res["taller"] = true.into(); // la web solo enseña el taller si el portal lo tiene
     windows::estado(bd, p, partes.windows, &mut res)?;
     cuidado::estado(bd, p, ahora, &mut res)?;
     avisos_solos::estado(bd, p, ahora, &mut res)?;

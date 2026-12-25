@@ -340,6 +340,11 @@ fn visores_y_enlaces() -> std::io::Result<()> {
 }
 
 #[test]
+fn taller_de_averias() -> std::io::Result<()> {
+    probar("tests/taller_solo.py")
+}
+
+#[test]
 fn direccion_publica_de_acceso() -> std::io::Result<()> {
     probar("tests/direccion_acceso.py")
 }
