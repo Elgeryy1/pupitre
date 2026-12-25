@@ -1045,3 +1045,8 @@ fn grafica_en_uso_no_se_toca() -> std::io::Result<()> {
 fn regresion_entradas_cabeceras() -> std::io::Result<()> {
     partes("tests/regresion_entradas.py", &["cabeceras"])
 }
+
+#[test]
+fn regresion_entradas_preguntas() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["preguntas"])
+}

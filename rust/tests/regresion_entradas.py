@@ -15,5 +15,23 @@ async def cabeceras(cliente):
         assert s==401 and h.getall("WWW-Authenticate")==['Basic realm="a, b"'],h
 
 
+async def preguntas(cliente):
+    """Una máquina cuyo agente no contesta no deja sin sitio a las demás."""
+    async with pareja(cliente) as x:
+        charla=x.m.charla
+        async def muda(u,l,e):
+            await (asyncio.sleep(300) if u=="e" else charla(u,l,e))
+        x.m.charla=muda
+        l=[asyncio.create_task(x.uno(1,"alumno","GET","entradas/e/puertos")) for _ in range(15)]
+        try:
+            await asyncio.sleep(1)
+            r=await asyncio.wait_for(x.uno(1,"libre","GET","entradas/l/puertos"),5)
+            assert r[0]==200,r
+            assert [t.result()[0] for t in l if t.done()]==[429]*13
+        finally:
+            for t in l:
+                t.cancel()
+
+
 if __name__=="__main__":
-    correr(cabeceras=cabeceras)
+    correr(cabeceras=cabeceras,preguntas=preguntas)
