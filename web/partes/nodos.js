@@ -1,12 +1,13 @@
 import { alMenos, api, avisar, boton, confirmar, ganchos, h, intentar, pedir, pintar } from "../nucleo.js";
 // Otros servidores que solo cargan escritorios. Se gestionan en «Servidor»; el alumnado no los ve.
-let x = null, reloj = 0, hora = 0, probando = null;
+let x = null, variosAlmacenes = false, reloj = 0, hora = 0, probando = null;
 const aqui = () => location.hash.slice(1).split("/")[0];
 async function leer() {
   clearTimeout(reloj); reloj = 0;
   if (!alMenos("admin")) return;
   try {
     const antes = JSON.stringify(x); x = await api("nodos"); hora = Date.now();
+    if (x.nodos.length) variosAlmacenes = (await api("almacenes"))?.almacenes?.length > 1;
     if (probando) probada();
     if (aqui() === "servidor" && JSON.stringify(x) !== antes) pintar(true);
   } catch (e) { if (!x) avisar(e.message, true); }
@@ -39,15 +40,15 @@ const quitar = (n) => confirmar(`Quitar «${n.nombre}»`, "El portal deja de usa
 
 function fila(n) {
   const [color, texto] = ESTADO[n.estado], vivo = ["conectado", "mantenimiento"].includes(n.estado);
-  return h("li", {}, h("div", { class: "junto" }, h("strong", {}, n.nombre), h("span", { class: "chapa " + color }, texto), h("span", { class: "tenue" }, n.direccion)),
+  return h("li", { "data-id": "nodo" + n.id }, h("div", { class: "junto" }, h("strong", {}, n.nombre), h("span", { class: "chapa " + color }, texto), h("span", { class: "tenue" }, n.direccion)),
     n.aviso && h("div", {}, n.aviso), n.copias.map((c) => h("div", { role: "status" }, `Copiando una plantilla: ${c.hecho} %`)),
     h("div", { class: "tenue" }, [vivo && `${gb(n.ram_asignada || 0)} de ${gb(n.ram || n.ram_total)} de memoria asignada`, vivo && `${libres(n.disco_libre)} libres en disco`,
       `${n.escritorios} ${n.escritorios === 1 ? "escritorio" : "escritorios"}, ${n.encendidos} en marcha`].filter(Boolean).join(" · ")),
     h("div", { class: "fila" },
-      ["por-confirmar", "identidad"].includes(n.estado) && h("button", { onclick: () => aceptar(n) }, "Confirmar"),
-      h("button", { class: "suave", disabled: probando?.id === n.id, onclick: () => probar(n) }, probando?.id === n.id ? "Probando…" : "Probar conexión"),
-      h("button", { class: "suave", onclick: () => cambiar(n) }, "Cambiar"),
-      h("button", { class: "suave", disabled: n.escritorios > 0, title: n.escritorios > 0 ? "Antes hay que eliminar sus escritorios" : null, onclick: () => quitar(n) }, "Quitar")));
+      ["por-confirmar", "identidad"].includes(n.estado) && h("button", { "data-k": "nc" + n.id, "aria-label": `Confirmar ${n.nombre}`, onclick: () => aceptar(n) }, "Confirmar"),
+      h("button", { class: "suave", "data-k": "np" + n.id, "aria-label": `Probar conexión con ${n.nombre}`, disabled: probando?.id === n.id, onclick: () => probar(n) }, probando?.id === n.id ? "Probando…" : "Probar conexión"),
+      h("button", { class: "suave", "data-k": "nm" + n.id, "aria-label": `Cambiar ${n.nombre}`, onclick: () => cambiar(n) }, "Cambiar"),
+      h("button", { class: "suave", "data-k": "nq" + n.id, "aria-label": `Quitar ${n.nombre}`, disabled: n.escritorios > 0, title: n.escritorios > 0 ? "Antes hay que eliminar sus escritorios" : null, onclick: () => quitar(n) }, "Quitar")));
 }
 ganchos.servidor.push(() => {
   if (!reloj && Date.now() - hora > 1000) reloj = setTimeout(leer, x ? 8000 : 0);
@@ -67,4 +68,5 @@ ganchos.servidor.push(() => {
 // Administración puede elegir el servidor al crear. Sin elegir, va donde haya más sitio.
 ganchos.datos.push(() => { if (alMenos("admin") && aqui() !== "servidor" && Date.now() - hora > 60000) { hora = Date.now(); leer(); } });
 ganchos.campos.push(() => x?.nodos.length && alMenos("admin")
-  ? [["nodo", "Servidor", { opciones: [["", "El que tenga más sitio"], ["0", "Este equipo"], ...x.nodos.filter((n) => n.estado === "conectado").map((n) => [String(n.id), n.nombre])] }]] : []);
+  ? [["nodo", "Servidor", { opciones: [["", "El que tenga más sitio"], ["0", "Este equipo"], ...x.nodos.filter((n) => n.estado === "conectado").map((n) => [String(n.id), n.nombre])],
+    ayuda: variosAlmacenes && x.nodos.some((n) => n.estado === "conectado") ? "En otro servidor el disco se guarda allí, no en el almacén elegido." : null }]] : []);

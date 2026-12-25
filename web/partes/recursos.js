@@ -82,7 +82,7 @@ async function topesDe(e) {
 }
 
 ganchos.vistas.push({ id: "redes", titulo: "Redes de prácticas", icono: "enlace", rol: "docente", seccion: "Docencia", orden: 30, ver: verRedes, al_entrar: () => { redes = null; } });
-ganchos.opciones.push((e) => ["borrando", "creando"].includes(e.estado) ? [] : [["Redes", () => redesDe(e)], (marcables().length > 0 || e.recursos.length > 0) && ["Recursos reservables", () => usosDe(e)],
+ganchos.opciones.push((e) => ["borrando", "creando"].includes(e.estado) || e.limitado ? [] : [["Redes", () => redesDe(e)], (marcables().length > 0 || e.recursos.length > 0) && ["Recursos reservables", () => usosDe(e)],
   datos.reservables.length > 0 && (alMenos("docente") || e.recursos.length > 0) && ["Reservar", () => reservar({ escritorio: e.id, recurso: e.recursos[0]?.id || datos.reservables[0].id })], alMenos("docente") && ["Límites de velocidad", () => topesDe(e)]].filter(Boolean));
 ganchos.chapas.push((e) => [e.fin && ["listo", "arrancando"].includes(e.estado) && h("span", { class: "chapa paso", title: "Se parará solo a esa hora" }, `Hasta las ${hora(e.fin.hora)}`), e.recursos.some((r) => r.id === "grafica") && h("span", { class: "chapa", title: "Aceleración 3D" }, "3D"), e.recursos.some((r) => r.id === "tarjeta") && h("span", { class: "chapa", title: "Necesita una tarjeta gráfica entera" }, "Gráfica")].filter(Boolean));
 ganchos.informacion.push((e) => [e.redes.length > 0 && h("p", { class: "fila" }, h("strong", {}, "Redes"), e.redes.map((r) => h("span", { class: "ficha" }, icono("enlace"), r.nombre))), e.recursos.length > 0 && h("p", { class: "fila" }, h("strong", {}, "Con reserva"), e.recursos.map((r) => h("span", { class: "ficha" }, icono("reserva"), r.nombre)))].filter(Boolean));

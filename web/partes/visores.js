@@ -9,8 +9,8 @@ async function programa(e, v) {
 }
 const con = (e, v) => v === "navegador" ? navegador(e) : programa(e, v);
 // «Abrir» usa el último visor que eligió esta persona para ese escritorio, en este equipo. En escritorios de otra persona, siempre el navegador.
-const querido = (e) => { const u = ultimo(yo.id, e.id), l = e.visores || ["navegador"]; return e.dueno !== yo.id ? "navegador" : l.includes(u) ? u : l[0] || "navegador"; };
-const tiene = (e) => ["navegador", "programa", "rdp"].filter((v) => (e.visores || []).includes(v) || v === "navegador" && e.dueno !== yo.id);
+const querido = (e) => { const u = ultimo(yo.id, e.id), l = e.visores || ["navegador"]; return e.limitado || e.dueno !== yo.id ? "navegador" : l.includes(u) ? u : l[0] || "navegador"; };
+const tiene = (e) => ["navegador", "programa", "rdp"].filter((v) => (!e.limitado || v === "navegador") && (e.visores || []).includes(v) || v === "navegador" && e.dueno !== yo.id);
 // Si el elegido aún no responde, se ofrece primero otro que sí. Sin noticias del servidor, se da por bueno.
 const sirve = (e, v) => !e.abre?.[v] || e.abre[v] === "si";
 const preferido = (e) => { const q = querido(e); return sirve(e, q) ? q : tiene(e).find((v) => sirve(e, v)) || q; };
@@ -41,7 +41,7 @@ ganchos.abrir.push((e) => { const l = tiene(e); return l.length > 1 ? l.map((v) 
 ganchos.chapas.push((e) => e.enlace ? [h("span", { class: "chapa con-enlace", title: "Se puede abrir con un enlace directo", role: "img", "aria-label": "Con enlace directo" }, icono("enlace"))] : []);
 ganchos.informacion.push((e) => e.visores ? [h("p", { class: "tenue" }, "Se abre: " + (e.visores.map((v) => COMO[v].toLowerCase()).join(", ") || "de ninguna forma permitida ahora") + "."), e.enlace && h("p", { class: "tenue" }, "Tiene un enlace directo" + (e.enlace.caduca ? ` hasta el ${cuando(e.enlace.caduca)}.` : " sin fecha de fin."))] : []);
 const cambia = (e) => yo.rol !== "alumno" || e.creador === yo.id;
-ganchos.opciones.push((e) => [cambia(e) && ["Formas de abrirlo", () => formas(e)], (cambia(e) || e.con_enlaces) && datos.visores?.enlaces && ["Enlace directo", () => enlace(e)]].filter(Boolean));
+ganchos.opciones.push((e) => e.limitado ? [] : [cambia(e) && ["Formas de abrirlo", () => formas(e)], (cambia(e) || e.con_enlaces) && datos.visores?.enlaces && ["Enlace directo", () => enlace(e)]].filter(Boolean));
 
 async function formas(e) {
   const g = datos.visores, x = await intentar(() => api("visores/" + e.id)); if (!x) return;

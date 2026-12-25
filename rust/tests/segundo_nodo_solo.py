@@ -636,7 +636,8 @@ async def caida_a_medias():
     print("segundo_nodo_solo con un nodo que calla: bien")
 
 
-asyncio.run(probar())
-asyncio.run(caida_a_medias())
-asyncio.run(con_almacenes())
-asyncio.run(por_ssh())
+if __name__ == "__main__":
+    asyncio.run(probar())
+    asyncio.run(caida_a_medias())
+    asyncio.run(con_almacenes())
+    asyncio.run(por_ssh())
