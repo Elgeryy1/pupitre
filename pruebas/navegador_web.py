@@ -131,7 +131,7 @@ class Navegador(Clase):
 
     async def test_aula_movil(self):
         for _, a in self.gente[:2]: await self.uno(a, nombre="Aula")
-        p = await self.pagina("doc", 390, 800, has_touch=True); await p.evaluate("location.hash = 'aula'"); await expect(p.locator(".puesto")).to_have_count(2); await p.locator(".filtros summary").click(); await self.foto(p, "aula-movil"); await self.cabe(p); self.assertEqual(self.errores, [])
+        p = await self.pagina("doc", 390, 800, has_touch=True); await p.evaluate("location.hash = 'aula'"); await expect(p.locator(".puesto")).to_have_count(2); await p.locator(".estados button", has_text="Parados").click(); await expect(p.locator(".puesto")).to_have_count(2); await self.foto(p, "aula-movil"); await self.cabe(p); self.assertEqual(self.errores, [])
 
 
 for n in dir(Clase):        # las de la clase ya se pasan en test_clase
