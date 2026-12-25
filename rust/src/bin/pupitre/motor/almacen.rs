@@ -160,7 +160,9 @@ impl Pozo for Libvirt {
         Ok(self.pozo()?.xml_desc(0)?)
     }
     fn nombres(&self) -> Res<Vec<String>> {
-        Ok(self.pozo()?.list_volumes()?)
+        // La otra llamada del paquete `virt` se queda en 1024 nombres sin decirlo.
+        let l = self.pozo()?.list_all_volumes(0)?;
+        l.iter().map(|v| Ok(v.name()?)).collect()
     }
     fn fichas(&self) -> Res<Vec<String>> {
         let mut res = Vec::new();
@@ -1820,6 +1822,18 @@ pub(super) mod pruebas {
             assert!(inicio.elapsed() < Duration::from_secs(9));
             thread::sleep(Duration::from_millis(2));
         }
+        Ok(())
+    }
+    #[test]
+    fn mas_de_1024_volumenes() -> Res<()> {
+        let _guardada = Connect::open(Some("test:///default"))?; // conserva el estado del controlador
+        let l = Libvirt::nuevo("test:///default", "default-pool", None);
+        for i in 0..1100 {
+            let n = format!("vdi-mil-{i}");
+            l.crear(&xml(&n, "bytes", 1, "raw", PROPIO, ""), None)?;
+        }
+        let nombres = l.nombres()?.into_iter();
+        assert_eq!(nombres.filter(|n| n.starts_with("vdi-mil-")).count(), 1100);
         Ok(())
     }
 }
