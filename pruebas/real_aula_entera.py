@@ -173,7 +173,8 @@ with sync_playwright() as pw:
         else:
             q.goto(URL)
         quiero = {"para toda la clase"} | ({"solo para quien pide ayuda"} if nombre == ayuda else set()) | ({"solo para la buscada"} if nombre == sola else set())
-        notas = q.locator(".notas")
+        # En la consola van en «.notas»; en la lista de escritorios, dentro de la página.
+        notas = q.locator(".notas" if nombre in enmarcha else "main")
         expect(notas).to_contain_text("para toda la clase")
         q.wait_for_timeout(2500)
         visto = {m for m in ("para toda la clase", "solo para quien pide ayuda", "solo para la buscada") if m in notas.inner_text()}
