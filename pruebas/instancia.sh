@@ -17,7 +17,8 @@ mkdir -p "$HOME/vdi/instancias"
 extra=(); while IFS= read -r l; do extra+=(-E "$l"); done < <(env | grep '^VDI_')
 systemd-run --user --quiet --unit="vdi-$N" --collect -p WorkingDirectory="$AQUI" -p NoNewPrivileges=yes -E PYTHONDONTWRITEBYTECODE=1 -E VDI_DATOS="$HOME/vdi/instancias/$N" -E VDI_PREFIJO="$X" \
   -E VDI_FILTRO="$X-alumno" -E VDI_PUERTO="$P" -E VDI_RAM_MAX="${RAM:-4096}" "${extra[@]}" bash "$AQUI/pruebas/portal.sh" "${VENV:-$HOME/vdi/venv}/bin/python"
-for _ in $(seq 60); do { curl -sf "http://127.0.0.1:$P/api/yo" || curl -skf "https://127.0.0.1:$P/api/yo"; } >/dev/null && {
+# Con el disco del equipo ocupado, crear la base nueva puede pasar de 15 s.
+for _ in $(seq 240); do { curl -sf "http://127.0.0.1:$P/api/yo" || curl -skf "https://127.0.0.1:$P/api/yo"; } >/dev/null && {
   [ "${PAPELERA:-}" = no ] && python3 -c "import sqlite3,sys; d=sqlite3.connect(sys.argv[1]); d.execute(\"INSERT OR REPLACE INTO ajustes VALUES('papelera','{\\\"horas\\\": 0}')\"); d.commit()" "$HOME/vdi/instancias/$N/portal.db"
   exit 0; }; sleep .25; done
 journalctl --user -u "vdi-$N" -n 30 --no-pager; exit 1
