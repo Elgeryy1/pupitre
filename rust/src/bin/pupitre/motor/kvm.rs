@@ -123,6 +123,13 @@ impl Kvm {
     pub fn releer(&self, nombre: &str) -> Res<Box<dyn io::Read + Send>> {
         self.a.releer(nombre)
     }
+    pub fn con_la_base_de_aqui<'a>(
+        &self,
+        datos: impl Read + 'a,
+        base: Option<&str>,
+    ) -> Res<Box<dyn Read + 'a>> {
+        self.a.con_la_base_de_aqui(datos, base)
+    }
     pub fn ruta(&self, disco: &str) -> String {
         let reg = self.a.almacenes();
         let suya = reg.donde(disco).and_then(|a| reg.carpeta(&a));

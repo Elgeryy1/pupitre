@@ -1,6 +1,7 @@
 //! Copias, recuperación y comprobación con `Central::Real` sobre un libvirt de mentira: los discos son qcow2 de verdad en una carpeta.
 use super::*;
 use crate::motor::pruebas::Ensayo;
+use crate::solo::almacenes::{Almacenes, SENAL};
 use central::Real;
 use recuperar::Pedido;
 
@@ -493,5 +494,57 @@ fn quita_lo_que_dejo_una_comprobacion() -> Result<(), Error> {
         )
     );
     assert!(t.sobran()?.is_empty());
+    Ok(())
+}
+
+/// Lo que lleva escrito el disco, byte a byte.
+fn nombra(disco: &str, ruta: &str) -> Result<bool, Error> {
+    Ok(std::fs::read(disco)?
+        .windows(ruta.len())
+        .any(|x| x == ruta.as_bytes()))
+}
+
+#[test]
+fn recupera_con_el_almacen_en_otra_carpeta() -> Result<(), Error> {
+    let mut t = preparar()?;
+    let d = t.copia(1)?.0;
+    let (antes, vieja) = (t.m.leer(&t.m.ruta("vdi-e"))?, t.m.ruta("vdi-base"));
+    // Se rehace el servidor: no queda nada de antes y los discos van a otro sitio.
+    let otra = t.t.path().join("otro-almacen");
+    std::fs::create_dir(&otra)?;
+    std::fs::remove_dir_all(t.t.path().join("almacen"))?;
+    let (m, kvm) = Ensayo::nuevo(&otra)?;
+    (t.m, t.p.estado()?.motor) = (m, Central::Real(Box::new(Real::nuevo(kvm)?)));
+    t.sql("DELETE FROM escritorios; DELETE FROM plantillas;")?;
+    t.recuperar(&d, "e")?;
+    let disco = t.m.ruta(&t.fila("e")?.2);
+    assert_eq!(t.m.leer(&disco)?, antes);
+    assert!(nombra(&disco, &t.m.ruta("vdi-base"))? && !nombra(&disco, &vieja)?);
+    Ok(())
+}
+
+#[test]
+fn recupera_despues_de_mover_su_plantilla_de_almacen() -> Result<(), Error> {
+    let mut t = preparar()?;
+    let d = t.copia(1)?.0;
+    let (antes, vieja) = (t.m.leer(&t.m.ruta("vdi-e"))?, t.m.ruta("vdi-base"));
+    let (grande, datos) = (t.t.path().join("grande"), t.t.path().join("registro"));
+    std::fs::create_dir_all(grande.join("discos"))?;
+    std::fs::create_dir(&datos)?;
+    let senal = "0".repeat(32);
+    std::fs::write(grande.join(SENAL), &senal)?;
+    let admitidos = json!({"admitidos":{"Grande":[senal, grande]},"usos":{},"discos":{}});
+    std::fs::write(datos.join("almacenes.json"), admitidos.to_string())?;
+    let reg = Almacenes::abrir(&format!("Grande={}", grande.display()), &datos, &datos);
+    let nueva = grande.join("discos/vdi-base");
+    std::fs::rename(&vieja, &nueva)?;
+    reg.intencion("vdi-base", "Grande");
+    let (m, kvm) = Ensayo::con(&t.t.path().join("almacen"), Some(reg))?;
+    (t.m, t.p.estado()?.motor) = (m, Central::Real(Box::new(Real::nuevo(kvm)?)));
+    t.recuperar(&d, "e")?;
+    let disco = t.m.ruta(&t.fila("e")?.2);
+    assert_eq!(t.m.leer(&disco)?, antes);
+    let nueva = nueva.to_str().ok_or("Ruta rara.")?;
+    assert!(nombra(&disco, nueva)? && !nombra(&disco, &vieja)?);
     Ok(())
 }

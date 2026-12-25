@@ -564,6 +564,18 @@ impl Central {
             _ => aqui,
         }
     }
+    /// Para lo que se va a `recibir` con base. El motor simulado solo mira el nombre.
+    pub fn con_la_base_de_aqui<'a>(
+        &self,
+        datos: impl Read + 'a,
+        base: Option<&str>,
+    ) -> Result<Box<dyn Read + 'a>, Error> {
+        match self {
+            Self::Simulado(_) => Ok(Box::new(datos)),
+            Self::Real(r) => r.kvm.con_la_base_de_aqui(datos, base),
+            Self::Varios(v) => v.aqui.con_la_base_de_aqui(datos, base),
+        }
+    }
     pub fn real_mut(&mut self) -> Option<&mut Real> {
         match self {
             Self::Real(r) => Some(r),

@@ -153,7 +153,8 @@ impl Obra<'_> {
         let motor = self.apartar(nuevo)?;
         self.nuevos
             .push((nuevo.into(), capacidad, base.map(str::to_owned)));
-        Ok(motor.recibir(nuevo, datos, base)?)
+        let mut datos = motor.con_la_base_de_aqui(datos, base)?;
+        Ok(motor.recibir(nuevo, &mut datos, base)?)
     }
     /// Uno que se va a escribir: si no se llega a terminar, se quita.
     pub(in crate::solo) fn anotar(&mut self, nuevo: &str, capacidad: i64, base: Option<String>) {
@@ -164,7 +165,9 @@ impl Obra<'_> {
         let motor = self.apartar(nuevo)?;
         self.nuevos
             .push((nuevo.into(), d.capacidad, d.base.clone()));
-        let mut datos = Lee::nuevo(copia, &d.archivo, marcha)?;
+        // La huella se comprueba sobre lo que se lee de la copia, antes de cambiar nada.
+        let datos = Lee::nuevo(copia, &d.archivo, marcha)?;
+        let mut datos = motor.con_la_base_de_aqui(datos, d.base.as_deref())?;
         Ok(motor.recibir(nuevo, &mut datos, d.base.as_deref())?)
     }
     /// Un disco entero, sin base, que llega de fuera. Cuenta desde `terminar`.
