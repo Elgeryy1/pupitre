@@ -418,8 +418,9 @@ pub(super) fn sobran(
     // Lo que se está apagando o guardando ya va a dejar su sitio.
     let yendose: i64 = bd.query_row(
         &format!(
-            "SELECT coalesce(sum{},0) FROM escritorios WHERE estado IN('apagando','guardando','suspendiendo')",
-            minimas::COSTE
+            "SELECT coalesce(sum{},0) FROM escritorios WHERE estado IN('apagando','guardando','suspendiendo') AND {}",
+            minimas::COSTE,
+            nodos::AQUI
         ),
         [],
         |r| r.get(0),
@@ -427,7 +428,7 @@ pub(super) fn sobran(
     let mut falta =
         total - yendose + activas.iter().map(|x| x.queda).sum::<i64>() - encendido::memoria()?;
     let mut res = vec![];
-    let mut consulta = bd.prepare("SELECT id,ram,dueno FROM escritorios WHERE estado IN('listo','arrancando') ORDER BY coalesce(visto,0)")?;
+    let mut consulta = bd.prepare("SELECT id,ram,dueno FROM escritorios WHERE estado IN('listo','arrancando') AND id NOT IN (SELECT escritorio FROM nodo_escritorios) ORDER BY coalesce(visto,0)")?;
     let mut filas = consulta.query([])?;
     while let Some(r) = filas.next()? {
         if falta <= 0 {

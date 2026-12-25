@@ -216,9 +216,6 @@ pub(super) fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             return Ok(conflicto(m));
         }
     }
-    if (disco || accion == "restaurar") && nodos::de(c.bd, id)?.is_some() {
-        return Ok(conflicto(nodos::AUN_NO));
-    }
     // Con la memoria guardada, su disco no se toca. Parar lo que ya no está en marcha no hace nada.
     if estado == "suspendido" && !matches!(accion, "ver" | "encender" | "descartar" | "borrar") {
         return Ok(if accion == "apagar" {

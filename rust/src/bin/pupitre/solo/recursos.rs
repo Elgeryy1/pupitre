@@ -537,6 +537,7 @@ fn gasto_despliegue(bd: &Connection, r: &Recurso, id: &str) -> Res<i64> {
     let n: i64 = bd.query_row(
         "SELECT CASE WHEN ?2 THEN coalesce(sum(ram),0) ELSE count(*) END FROM escritorios e
          WHERE despliegue=?1 AND estado NOT IN('papelera','desechando')
+         AND (NOT ?2 OR id NOT IN (SELECT escritorio FROM nodo_escritorios))
          AND (?2 OR EXISTS(SELECT 1 FROM usa u WHERE u.escritorio=e.id AND u.recurso=?3))",
         params![id, memoria, r.id],
         |f| f.get(0),
@@ -570,6 +571,11 @@ fn destino(c: &Contexto<'_>, r: &Recurso) -> Res<(bool, String, i64)> {
         // Ni en la papelera ni oculto por su despliegue. Python solo mira el alcance.
         if !c.persona.alcanza(bd, dueno)? || !fichas_entradas::visible(c, objeto)? {
             return falta("Ese escritorio no existe.");
+        }
+        if memoria && nodos::de(bd, objeto)?.is_some() {
+            return mal(
+                "Ese escritorio está en otro servidor: la memoria que se reserva es la del principal.",
+            );
         }
         if !memoria
             && !bd

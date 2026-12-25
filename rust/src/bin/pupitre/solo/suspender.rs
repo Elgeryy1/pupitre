@@ -40,6 +40,11 @@ pub(super) fn motivo(bd: &Connection, id: &str) -> Result<Option<String>, Error>
         [id],
         |f| Ok((f.get(0)?, f.get(1)?)),
     )?;
+    if nodos::de(bd, id)?.is_some() {
+        return Ok(Some(
+            "Está en otro servidor, y allí no se puede guardar la memoria.".into(),
+        ));
+    }
     if temporal {
         return Ok(Some("Es de usar y tirar: al pararse se elimina.".into()));
     }
@@ -323,6 +328,7 @@ mod pruebas {
             "CREATE TABLE escritorios(id TEXT, temporal INTEGER, tpm INTEGER);CREATE TABLE usa(escritorio TEXT, recurso TEXT);
             CREATE TABLE recursos(id TEXT, nombre TEXT);CREATE TABLE examen_puestos(escritorio TEXT, fase TEXT);
             CREATE TABLE maquinas_turno(escritorio TEXT, aviso TEXT);CREATE TABLE graficas_puestas(direccion TEXT, escritorio TEXT);
+            CREATE TABLE nodo_escritorios(escritorio TEXT, nodo INTEGER);
             INSERT INTO escritorios VALUES('a',0,0),('b',0,0);INSERT INTO graficas_puestas VALUES('0000:01:00.0','b');",
         )?;
         assert_eq!(motivo(&bd, "a")?, None);

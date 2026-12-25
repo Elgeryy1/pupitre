@@ -60,6 +60,8 @@ struct Memoria {
     enviados: BTreeSet<String>,
     /// Desde cuándo se está apagando y cuándo se pidió por última vez.
     apagando: HashMap<String, (Instant, Instant)>,
+    /// Los que estaban en marcha cuando su servidor dejó de contestar.
+    perdidos: BTreeSet<String>,
 }
 
 struct Ficha {
@@ -127,7 +129,7 @@ fn vuelta(
     );
     red.dentro().vistas.insert(id, vista);
     if cambia {
-        avisar(p, id, conectado)?;
+        m.perdidos.extend(avisar(p, id, conectado)?);
     }
     if !conectado {
         return Ok(true);
@@ -237,11 +239,19 @@ fn mirar(enlace: &Enlace, identidad: &str, antes: &Vista) -> Vista {
 }
 
 /// Deja dicho en sus escritorios que no contesta, y lo quita cuando vuelve.
-fn avisar(p: &PortalSolo, nodo: i64, conectado: bool) -> Result<(), Error> {
+/// Al volver devuelve los que estaban en marcha cuando se fue, aunque entretanto se haya reiniciado el portal.
+fn avisar(p: &PortalSolo, nodo: i64, conectado: bool) -> Result<Vec<String>, Error> {
     let mut e = p.estado()?;
     let suyos = "id IN (SELECT escritorio FROM nodo_escritorios WHERE nodo=?1)";
     e.bd.a_la_vez(|bd| {
+        let mut perdidos = vec![];
         if conectado {
+            let mut s = bd.prepare(&format!(
+                "SELECT id FROM escritorios WHERE aviso=?2 AND estado IN('arrancando','listo') AND {suyos}"
+            ))?;
+            perdidos = s
+                .query_map(params![nodo, SIN_CONEXION], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
             bd.execute(
                 &format!("UPDATE escritorios SET aviso='' WHERE aviso=?2 AND {suyos}"),
                 params![nodo, SIN_CONEXION],
@@ -252,7 +262,7 @@ fn avisar(p: &PortalSolo, nodo: i64, conectado: bool) -> Result<(), Error> {
                 params![nodo, SIN_CONEXION],
             )?;
         }
-        Ok(())
+        Ok(perdidos)
     })
 }
 
@@ -329,6 +339,10 @@ fn cumplir(
 ) -> Result<(), Error> {
     let vista = red.vista(enlace.id);
     let vivo = vista.vivos.contains(&f.uuid);
+    // Volvió y sigue encendido: una parada de más adelante ya no es por aquello.
+    if vivo {
+        m.perdidos.remove(&f.id);
+    }
     let (forzar, reiniciar) = {
         let mut d = red.dentro();
         (d.forzar.remove(&f.uuid), d.reiniciar.remove(&f.uuid))
@@ -364,7 +378,13 @@ fn cumplir(
         }
         ("arrancando", false) => encender(p, red, enlace, f, m)?,
         ("listo", false) => {
-            cambiar(p, f, |bd| parado(bd, &f.id, "apagado", ""))?;
+            let caido = m.perdidos.remove(&f.id);
+            cambiar(p, f, |bd| {
+                if caido {
+                    paradas::pedir(bd, &f.id, "nodo", None, "")?;
+                }
+                parado(bd, &f.id, "apagado", "")
+            })?;
         }
         // Está en marcha aunque la base diga que no: se dice la verdad, no se apaga.
         ("apagado" | "error", true) => {

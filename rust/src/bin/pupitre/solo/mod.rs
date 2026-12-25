@@ -627,6 +627,17 @@ impl Estado {
             };
             let consulta = q.uri.query().unwrap_or_default();
             let apuntado = historia::marca(c.bd)?;
+            // Lo de un escritorio de otro servidor se niega antes de hacer nada.
+            let ajeno = match ajeno {
+                Some(x) => Some(x),
+                None => nodos::negar(&c)?,
+            };
+            let en_nodos = c.motor.red().is_some_and(|r| r.hay());
+            let antes = if en_nodos {
+                nodos::incompatibles(c.bd)?
+            } else {
+                0
+            };
             let cambio = match ajeno {
                 Some(x) => x,
                 None if bien => match efecto::cambiado(&c, consulta)? {
@@ -634,6 +645,11 @@ impl Estado {
                     None => f(&mut c)?,
                 },
                 None => return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida.")),
+            };
+            let cambio = if en_nodos && nodos::incompatibles(c.bd)? > antes {
+                personas::conflicto(nodos::NO_EN_NODO)
+            } else {
+                cambio
             };
             if !cambio.respuesta.status().is_success() {
                 rechazo = Some(cambio.respuesta);

@@ -460,17 +460,101 @@ pub(super) fn sin_conexion(m: &dyn Motor, uuid: &str) -> Option<&'static str> {
     m.red()?.enlace(uuid)?.err()
 }
 
+/// Lo que un nodo no sabe poner: se mira sobre `escritorios e`.
+const SOLO_AQUI: &str = "(e.firmware<>'bios' OR e.tpm OR e.disco2<>'' OR e.arranque<>'disco' OR e.plantilla='sin-plantilla' OR e.entrega<>''
+    OR EXISTS(SELECT 1 FROM escritorio_medios x WHERE x.escritorio=e.id)
+    OR EXISTS(SELECT 1 FROM usa u WHERE u.escritorio=e.id)
+    OR EXISTS(SELECT 1 FROM tarjetas t WHERE t.escritorio=e.id))";
+
 /// Lo que solo funciona en el principal, si el escritorio lo tiene.
 fn solo_principal(bd: &Connection, id: &str) -> Result<bool, Error> {
-    Ok(bd.query_row(
-        "SELECT firmware<>'bios' OR tpm OR disco2<>'' OR arranque<>'disco' OR plantilla='sin-plantilla' OR entrega<>''
-         OR EXISTS(SELECT 1 FROM escritorio_medios x WHERE x.escritorio=e.id)
-         OR EXISTS(SELECT 1 FROM usa u WHERE u.escritorio=e.id)
-         OR EXISTS(SELECT 1 FROM tarjetas t WHERE t.escritorio=e.id)
-         FROM escritorios e WHERE id=?",
-        [id],
-        |r| r.get(0),
-    )?)
+    let sql = format!("SELECT {SOLO_AQUI} FROM escritorios e WHERE e.id=?");
+    Ok(bd.query_row(&sql, [id], |r| r.get(0))?)
+}
+
+/// Cuántos escritorios de un nodo llevan algo que allí no se puede poner. Ninguna petición puede hacer que suba: así vale
+/// igual para su equipo, las redes, los aparatos, los retos y lo que venga, sin mirarlo una a una.
+pub(super) fn incompatibles(bd: &Connection) -> Result<i64, Error> {
+    let sql = format!(
+        "SELECT count(*) FROM nodo_escritorios n JOIN escritorios e ON e.id=n.escritorio WHERE {SOLO_AQUI}"
+    );
+    Ok(bd.query_row(&sql, [], |r| r.get(0))?)
+}
+pub(super) const NO_EN_NODO: &str = "Su escritorio está en otro servidor, y allí no se puede usar: redes de prácticas, UEFI, otro disco, medios, aparatos ni entregas.";
+
+/// Lo que se puede pedir sobre un escritorio de otro servidor por su camino. Todo lo demás se niega: una función nueva
+/// queda fuera hasta que se apunte aquí.
+fn vale_en_nodo(camino: &[&str]) -> bool {
+    match camino {
+        ["escritorios", _] => true,
+        ["escritorios", _, accion, ..] => matches!(
+            *accion,
+            "encender"
+                | "apagar"
+                | "forzar"
+                | "reiniciar"
+                | "reset"
+                | "borrar"
+                // Solo leen, o van por el agente y la pantalla, que sí llegan.
+                | "miniatura"
+                | "captura"
+                | "pantalla"
+                | "sonido"
+                | "aula"
+                | "emision"
+                | "tinta"
+                | "historia"
+                | "cambios"
+                | "copiloto"
+                | "diagnostico"
+                // Dice por sí misma por qué no.
+                | "suspender"
+        ),
+        ["discos" | "windows" | "hora-punta", ..] => false,
+        ["entradas", _, "web" | "rdp"] | ["visores", _, "programa" | "rdp" | "enlace"] => false,
+        _ => true,
+    }
+}
+
+/// Antes de hacer nada: si el camino habla de un escritorio de un nodo que quien pide puede ver y eso allí no se hace, lo dice.
+/// A quien no lo ve se le contesta como siempre.
+pub(super) fn negar(c: &Contexto<'_>) -> Result<Option<Cambio>, Error> {
+    let Some(id) = c.camino.get(1) else {
+        return Ok(None);
+    };
+    if vale_en_nodo(c.camino)
+        || de(c.bd, id)?.is_none()
+        || escritorios::alcanzado(c.bd, c.persona, id, "ver")?.is_err()
+    {
+        return Ok(None);
+    }
+    Ok(Some(personas::conflicto(AUN_NO)))
+}
+
+#[test]
+fn en_un_nodo_solo_vale_lo_apuntado() {
+    for bien in [
+        "escritorios/a",
+        "escritorios/a/apagar",
+        "escritorios/a/miniatura",
+        "equipos/a",
+        "entradas/a",
+    ] {
+        assert!(vale_en_nodo(&bien.split('/').collect::<Vec<_>>()), "{bien}");
+    }
+    for mal in [
+        "escritorios/a/restaurar",
+        "escritorios/a/descartar",
+        "escritorios/a/lo-que-venga",
+        "discos/a",
+        "discos/a/puntos",
+        "entradas/a/web",
+        "visores/a/rdp",
+        "hora-punta/a",
+        "windows/a/cd",
+    ] {
+        assert!(!vale_en_nodo(&mal.split('/').collect::<Vec<_>>()), "{mal}");
+    }
 }
 /// MiB de todos los escritorios de cada nodo (el 0 es el principal), estén encendidos o no.
 fn asignada(bd: &Connection, salvo: &str) -> Result<HashMap<i64, i64>, Error> {

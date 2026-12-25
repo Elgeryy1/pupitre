@@ -155,10 +155,12 @@ impl Quien<'_> {
     }
 }
 
-/// Las máquinas que un horario enciende, sin las de cuentas desactivadas.
+/// Las máquinas que un horario enciende, sin las de cuentas desactivadas ni las de otros servidores:
+/// la cuenta es la de la memoria del principal.
 fn maquinas(bd: &Connection, ids: impl Iterator<Item = String>) -> Result<Vec<Maquina>, Error> {
     let mut consulta = bd.prepare(
-        "SELECT e.id,e.dueno,e.ram FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=? AND p.activa=1",
+        "SELECT e.id,e.dueno,e.ram FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=? AND p.activa=1
+         AND e.id NOT IN (SELECT escritorio FROM nodo_escritorios)",
     )?;
     let mut res = vec![];
     for id in ids {
@@ -215,7 +217,8 @@ fn programas(q: &mut Quien<'_>, dia: NaiveDate) -> Result<Vec<Programa>, Error> 
 fn del_despliegue(bd: &Connection, grupo: &str) -> Result<Vec<Maquina>, Error> {
     let sql = format!(
         "SELECT e.despliegue,e.id,e.dueno,e.ram FROM escritorios e JOIN despliegues d ON d.id=e.despliegue JOIN personas p ON p.id=e.dueno
-        WHERE d.borrando=0 AND p.activa=1 AND p.rol='alumno' AND e.estado NOT IN('papelera','desechando') AND {} ORDER BY e.despliegue,e.id",
+        WHERE d.borrando=0 AND p.activa=1 AND p.rol='alumno' AND e.estado NOT IN('papelera','desechando')
+        AND e.id NOT IN (SELECT escritorio FROM nodo_escritorios) AND {} ORDER BY e.despliegue,e.id",
         en_grupo("?", "p")
     );
     let mut consulta = bd.prepare(&sql)?;

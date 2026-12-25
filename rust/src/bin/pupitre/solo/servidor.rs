@@ -326,7 +326,7 @@ fn todo(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
 fn anotar(bd: &Connection, x: &Lectura, libre: i64, ahora: i64) -> Result<(), Error> {
     bd.execute(
         "INSERT OR REPLACE INTO muestras(cuando,cpu,ram,ram_total,encendidos,temp,disco) SELECT ?,?,?,?,COUNT(*),?,?
-        FROM escritorios WHERE estado IN('arrancando','listo','apagando')",
+        FROM escritorios WHERE estado IN('arrancando','listo','apagando') AND id NOT IN (SELECT escritorio FROM nodo_escritorios)",
         params![ahora, x.cpu, x.ram, x.ram_total, x.temp, libre],
     )?;
     // Las posteriores son de cuando el reloj iba adelantado.

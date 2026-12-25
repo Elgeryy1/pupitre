@@ -313,11 +313,13 @@ fn iniciar(s: &mut Reloj<'_>, x: &Tanda, hueco: &mut i64) -> Result<(), Error> {
             if let Some(tope) = tope {
                 let gastado: i64 = bd.query_row(
                     "SELECT coalesce(sum(e.ram),0) FROM tanda_puestos t JOIN escritorios e ON e.id=t.escritorio
-                    WHERE t.tanda=? AND t.hecho=1 AND e.estado IN('listo','arrancando','apagando','guardando','suspendiendo')",
+                    WHERE t.tanda=? AND t.hecho=1 AND e.estado IN('listo','arrancando','apagando','guardando','suspendiendo')
+                    AND e.id NOT IN (SELECT escritorio FROM nodo_escritorios)",
                     [x.id],
                     |f| f.get(0),
                 )?;
-                if gastado + ram > tope {
+                // La reserva es de la memoria del principal: lo de otro servidor no la gasta.
+                if nodos::de(bd, &id)?.is_none() && gastado + ram > tope {
                     poner(&id, 0, "No cabe más en la memoria reservada.")?;
                     continue;
                 }

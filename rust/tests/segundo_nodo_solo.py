@@ -221,6 +221,58 @@ async def probar():
                 assert c == 409 and "principal" in r["error"], (c, r)
                 p.sql("DELETE FROM tarjetas WHERE escritorio=?", m1)
 
+                # Lo que solo vale en el principal se niega antes de hacer nada, con el escritorio apagado y en marcha.
+                NEGADAS = [
+                    ("POST", "escritorios/{}/restaurar", {}), ("POST", "escritorios/{}/descartar", {}),
+                    ("GET", "discos/{}", None), ("POST", "discos/{}/puntos", {"nombre": "x"}),
+                    ("POST", "discos/{}/puntos/abcd/volver", {}), ("DELETE", "discos/{}/puntos/abcd", None),
+                    ("POST", "discos/{}/ampliar", {"disco": 40}), ("POST", "discos/{}/publicar", {"nombre": "Copia"}),
+                    ("POST", "discos/{}/liberar", {}), ("POST", "discos/{}/automaticos", {"activado": True}),
+                    ("GET", "windows/{}", None), ("POST", "windows/{}/cd", {}),
+                    ("GET", "hora-punta/{}", None), ("POST", "hora-punta/{}/parar", {}),
+                    ("POST", "entradas/{}/web", {"puerto": 80}), ("POST", "entradas/{}/rdp", {}),
+                    ("POST", "visores/{}/enlace", {}), ("POST", "visores/{}/programa", {}), ("POST", "visores/{}/rdp", {}),
+                ]
+                marcha = en1[0]
+                for x in (m1, marcha):
+                    antes = (p.fila(x), uno.vivos(), uno.discos(), p.sql("SELECT * FROM escritorios WHERE id=?", x))
+                    ordenes = {o: len(uno.ordenes(o)) for o in ("encender", "apagar", "forzar", "borrar")}
+                    for metodo, ruta, cuerpo in NEGADAS:
+                        c, r = await p(metodo, ruta.format(x), cuerpo)
+                        assert c == 409 and "otro servidor" in r["error"], (ruta, c, r)
+                    c, r = await p("POST", f"escritorios/{x}/suspender", {})
+                    assert c == 409, (c, r)
+                    assert antes == (p.fila(x), uno.vivos(), uno.discos(), p.sql("SELECT * FROM escritorios WHERE id=?", x))
+                    assert ordenes == {o: len(uno.ordenes(o)) for o in ordenes}
+                    # Quien no lo ve se entera de lo mismo que con cualquier otro.
+                    c, r = await p("POST", f"escritorios/{x}/restaurar", {}, rol="alumno")
+                    assert c in (403, 404) and "servidor" not in r["error"], (c, r)
+                # Ninguna petición le pone a uno de un nodo algo que allí no sabe tener: se deshace entera.
+                antes = p.sql("SELECT * FROM escritorios WHERE id=?", m1)
+                c, r = await p("POST", f"equipos/{m1}", {"disco2": 9})
+                assert c == 409 and "otro servidor" in r["error"], (c, r)
+                assert p.sql("SELECT * FROM escritorios WHERE id=?", m1) == antes
+                # Los de nodos no entran en lo que actúa sobre los archivos del principal.
+                c, r = await p("POST", f"cuidado/discos/{m1}/comprobar", {})
+                assert c == 409 and "otro servidor" in r["error"], (c, r)
+                _, x = await p("GET", "cuidado/discos", estado=200)
+                assert not any(i in json.dumps(x) for i in en1 + en2), x
+
+                # Un nodo apaga lo suyo al caer y volver: se dice por qué.
+                caida = en1[4]
+                uno.poner("caido")
+                await estado_de(p, "uno", "sin-conexion")
+                e = uno.estado()
+                del e["vivos"][p.fila(caida)["uuid"]]
+                (uno.c / "estado.json").write_text(json.dumps(e))
+                uno.quitar("caido")
+                await queda(p, caida, "apagado")
+                _, todo = await p("GET", "estado", estado=200)
+                suyo = next(x for x in todo["escritorios"] if x["id"] == caida)
+                assert "dejó de responder" in json.dumps(suyo, ensure_ascii=False), suyo
+                await p("POST", f"escritorios/{caida}/encender", {}, estado=200)
+                await queda(p, caida, "listo")
+
                 # Parar, iniciar y forzar.
                 a, b = en1[0], en1[1]
                 await p("POST", f"escritorios/{a}/apagar", {}, estado=200)
