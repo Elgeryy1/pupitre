@@ -103,7 +103,7 @@ async def principal():
         for modo in ("auto", "legacy"):
             async with programa(k, mode=modo) as c:
                 l = (await c.list_tools()).tools; mal, t, x = await usa(c, "ver_portal")
-                ok(f"conecta por stdio, protocolo {c.protocol_version}", len(l) == 15 and not mal and x["persona"] == "Marta Soler", t)
+                ok(f"conecta por stdio, protocolo {c.protocol_version}", len(l) == 18 and not mal and x["persona"] == "Marta Soler", t)
                 ok("todas las herramientas dicen si cambian algo", all(y.annotations and y.annotations.read_only_hint is not None and y.description for y in l))
         async with programa(k) as c:
             plantilla = x["plantillas"][0]["id"]
