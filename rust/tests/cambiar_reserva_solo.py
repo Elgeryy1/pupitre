@@ -293,6 +293,11 @@ async def despliegue(p):
     assert (await p.reserva(lic))[2] == 1
     await p("alumno", "POST", "escritorios/e/encender", {}, 409)
     await p("alumno", "POST", "escritorios/h/encender", {})
+    # Quien deja de llevar el despliegue ya no puede mover ni estirar lo que apartó para él.
+    await p("admin", "POST", "despliegues/d1/dueno", {"persona": 2})
+    r = await p.mover("docente", i, 409, desde="14:00", hasta="15:00")
+    assert r["error"].startswith("Ya no llevas ese despliegue."), r
+    await p("admin", "POST", "despliegues/d1/dueno", {"persona": 3})
     # Al eliminar el despliegue, sus reservas se anulan y se avisa.
     await p("docente", "DELETE", "despliegues/d1", estado=202)
     assert not await p.reserva(i)
