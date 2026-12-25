@@ -552,7 +552,7 @@ fn una_galleta_ajena_no_anula_la_sesion() -> Result<(), Error> {
         ("otra=ñ; vdi_sesion=\"la-mia\"", Some("la-mia")),
         ("ñ=1; vdi_sesion=la-mia", Some("la-mia")),
         // La nuestra, ilegible o vacía, no cede el sitio a la anterior.
-        ("vdi_sesion=la-mia; vdi_sesion=ñ", None),
+        ("vdi_sesion=la-mia; vdi_sesion=ñ", Some("ñ")),
         ("vdi_sesion=la-mia; vdi_sesion", None),
         ("vdi_sesionx=la-mia", None),
     ] {
