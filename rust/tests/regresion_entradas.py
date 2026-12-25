@@ -1,8 +1,10 @@
 """Fallos encontrados al repasar las entradas: lo que una máquina o una persona de mala fe no puede hacer a las demás."""
 import asyncio
+import json
 
 import aiohttp
 from entradas_base import correr, pareja
+from entradas_rdp import CERRADA, abrir, billete, pide
 from entradas_web import ver
 
 
@@ -33,5 +35,33 @@ async def preguntas(cliente):
                 t.cancel()
 
 
+async def remoto(cliente):
+    """Un escritorio remoto que no recoge lo que se le manda se suelta. Tarda medio minuto: no va con las demás."""
+    async with pareja(cliente) as x:
+        async def mudo(l,e):
+            cab=await l.readexactly(4)
+            await l.readexactly(int.from_bytes(cab[2:4],"big")-4)
+            e.write(bytes([3,0,0,19,14,0xd0,0,0,0x12,0x34,0,2,0,8,0,1,0,0,0]))
+            await e.drain()
+            await e.start_tls(x.m.tls)
+            await asyncio.sleep(300)
+        (x.datos/"pasos"/"e").write_text(json.dumps({"3389":await x.m.oir(mudo)}))
+        ws=await abrir(x,1,"alumno","e")
+        x.cierra.append(ws._response.close)
+        await ws.send_bytes(pide(await billete(x,1)))
+        assert (await ws.receive(timeout=10)).type==aiohttp.WSMsgType.BINARY
+        async def manda():
+            while True:
+                await ws.send_bytes(b"x"*30000)
+        t=asyncio.create_task(manda())
+        try:
+            async with asyncio.timeout(45):
+                while (await ws.receive()).type not in CERRADA:
+                    pass
+        finally:
+            t.cancel()
+            await asyncio.gather(t,return_exceptions=True)
+
+
 if __name__=="__main__":
-    correr(cabeceras=cabeceras,preguntas=preguntas)
+    correr(cabeceras=cabeceras,preguntas=preguntas,remoto=remoto)

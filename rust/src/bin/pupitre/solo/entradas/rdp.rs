@@ -309,9 +309,13 @@ async fn conversar(
     let (mut lee, mut escribe) = tokio::io::split(s);
     let ida = async {
         while let Ok(m) = ws::siguiente(oido, boca).await {
-            if let Message::Binary(d) = m
-                && (escribe.write_all(&d).await.is_err() || escribe.flush().await.is_err())
-            {
+            let Message::Binary(d) = m else { continue };
+            // Si la máquina no recoge, tampoco se oye al navegador, y no se sabría si sigue ahí.
+            let manda = async {
+                escribe.write_all(&d).await?;
+                escribe.flush().await
+            };
+            if !matches!(timeout(ws::ENVIO, manda).await, Ok(Ok(()))) {
                 return;
             }
         }

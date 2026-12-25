@@ -1050,3 +1050,8 @@ fn regresion_entradas_cabeceras() -> std::io::Result<()> {
 fn regresion_entradas_preguntas() -> std::io::Result<()> {
     partes("tests/regresion_entradas.py", &["preguntas"])
 }
+
+#[test]
+fn regresion_entradas_remoto() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["remoto"])
+}
