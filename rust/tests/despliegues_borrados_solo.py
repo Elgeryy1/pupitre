@@ -283,9 +283,36 @@ async def principal(cliente):
     print("despliegues borrados: bien")
 
 
+async def numero_repetido(cliente):
+    """El número de una cuenta eliminada se puede volver a dar: la nueva no hereda nada de lo guardado."""
+    extra = {}
+    async with portales(lambda a: gente(a, extra)) as (_, _, datos, sesiones):
+        sesiones.update(extra)
+        async with abierto(cliente, datos, sesiones) as p:
+            p.sql("INSERT INTO docencia VALUES(8,'A')")
+            piezas = [{"nombre": "Equipo", "plantilla": "debian13xfce", "ram": 1024, "cpu": 1, "red": "internet"}]
+            datos_de = lambda n: {"nombre": n, "detalle": "", "para": [{"con": "persona", "valor": "4"}], "piezas": piezas}
+            con = (await p.pide("POST", "despliegues", datos_de("Con colega"), estado=201))["id"]
+            await p.pide("POST", f"despliegues/{con}/codocentes", {"personas": [8]})
+            suyo = (await p.pide("POST", "despliegues", datos_de("Suyo"), rol="ajena", estado=201))["id"]
+            await p.eliminar(con)
+            await p.pide("DELETE", f"despliegues/{suyo}", rol="ajena", estado=202)
+            await p.espera("que se elimine", lambda: not p.uno("SELECT count(*) FROM despliegues WHERE id=?", suyo))
+            await p.pide("POST", "personas/8/borrar", {}, "admin", 202)
+            await p.espera("que se vaya la cuenta", lambda: not p.uno("SELECT count(*) FROM personas WHERE id=8"))
+            p.sql("INSERT INTO personas(usuario,nombre,grupo,rol,clave,creado,categoria) VALUES('nueva','Nueva','B','docente','externa$$',?,'general')", time.time())
+            assert p.uno("SELECT id FROM personas WHERE usuario='nueva'") == 8
+            await p.recuperar(con)
+            assert p.sql("SELECT persona FROM codocentes WHERE despliegue=?", con) == [], "no da clase con nadie"
+            await p.recuperar(suyo, rol="admin")
+            assert p.uno("SELECT dueno FROM despliegues WHERE id=?", suyo) == 1, "no es de quien no lo creó"
+    print("número repetido: bien")
+
+
 async def main():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
         await principal(cliente)
+        await numero_repetido(cliente)
 
 
 asyncio.run(main())
