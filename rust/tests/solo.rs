@@ -1040,3 +1040,8 @@ fn grafica_entera() -> std::io::Result<()> {
 fn grafica_en_uso_no_se_toca() -> std::io::Result<()> {
     probar("tests/graficas_traza.py")
 }
+
+#[test]
+fn regresion_entradas_cabeceras() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["cabeceras"])
+}
