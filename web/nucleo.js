@@ -9,6 +9,9 @@ export const ROLES = ["alumno", "docente", "gestor", "admin"], ROL = { alumno: "
 export const alMenos = (rol) => !!yo && ROLES.indexOf(yo.rol) >= ROLES.indexOf(rol);
 
 // Puntos de enganche. Cada parte añade lo suyo con push; el núcleo los recorre al pintar.
+// Antes de restaurar varios: los sueltos vuelven a depender de su plantilla.
+export const sueltosDe = (l) => { const n = l.filter((e) => e.suelto).length; return n ? ` ${n === 1 ? "1 está suelto de la plantilla: volverá" : `${n} están sueltos de la plantilla: volverán`} a depender de ella.` : ""; };
+
 export const ganchos = {
   vistas: [],     // { id, titulo, icono, rol, seccion: "" | "Docencia" | "Gestión" | "Cuenta", orden, ver: () => nodos, al_entrar?, si?: () => ¿se enseña? }
   opciones: [],   // (e) => [[texto, hacer, peligro?]]   menú «Más opciones» de un escritorio

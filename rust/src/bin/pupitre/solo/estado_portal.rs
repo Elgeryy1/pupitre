@@ -110,6 +110,7 @@ pub(super) fn ver(
         ahora,
         &mut res,
     )?;
+    cuidar_discos::marcar(bd, partes.motor, &mut res)?;
     let aula = partes.aula.clone();
     partes.poner(bd, p, &mut res)?;
     tandas::estado(bd, p, &mut res)?;

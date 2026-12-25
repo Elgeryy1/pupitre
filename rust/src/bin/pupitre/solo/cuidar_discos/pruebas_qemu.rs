@@ -117,6 +117,7 @@ fn compacta_sin_aplanar_y_sin_seguir_la_ruta_del_disco() -> Result<(), Error> {
         &capas,
         &nuevo,
         Some(falsa),
+        false,
         TOPE,
         &mut s
     )?);
@@ -130,6 +131,25 @@ fn compacta_sin_aplanar_y_sin_seguir_la_ruta_del_disco() -> Result<(), Error> {
     assert!(n < 9 << 20, "{n}");
     let quedo = cabecera(&nuevo)?.ok().ok_or("cabecera")?;
     assert_eq!(quedo.base.as_deref(), Some(falsa));
+    // Suelto: lleva dentro lo de la base y no apunta a nada.
+    let suelto = d.path().join("suelto.qcow2");
+    assert!(compactar(
+        d.path(),
+        &capas,
+        &suelto,
+        None,
+        true,
+        TOPE,
+        &mut s
+    )?);
+    assert_eq!(std::fs::read(&capa)?, original);
+    assert!(cabecera(&suelto)?.ok().ok_or("cabecera")?.base.is_none());
+    assert!(std::fs::metadata(&suelto)?.len() > n);
+    let escrito = datos(d.path(), &capa, TOPE, &mut s)?.ok_or("Sin mapa.")?;
+    assert!(
+        escrito > 0 && escrito < std::fs::metadata(&capa)?.len(),
+        "{escrito}"
+    );
     Ok(())
 }
 
