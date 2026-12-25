@@ -133,6 +133,7 @@ fn lo_que_no_se_toca() -> Result<(), Error> {
         revisar(&mut e, HOY + n as f64)?;
         assert_eq!(fecha(&e)?, None, "{poner}");
         e.bd.0.execute(quitar, [])?;
+        e.bd.0.execute("DELETE FROM desuso_usos", [])?;
         n += 1;
     }
     // Sin nada de eso sí se avisa, y lo que llega después retira el aviso.
@@ -144,6 +145,7 @@ fn lo_que_no_se_toca() -> Result<(), Error> {
         revisar(&mut e, HOY + n as f64 + 1.)?;
         assert_eq!(fecha(&e)?, None, "{poner}");
         e.bd.0.execute(quitar, [])?;
+        e.bd.0.execute("DELETE FROM desuso_usos", [])?;
         n += 2;
     }
     Ok(())
@@ -154,7 +156,6 @@ fn ni_lo_de_una_actividad_ni_lo_de_quien_no_puede_entrar() -> Result<(), Error> 
     let (_t, p) = portal("")?;
     let mut e = p.estado()?;
     activar(&e, 5)?;
-    e.bd.0.execute_batch("PRAGMA foreign_keys=OFF")?;
     for (n, (poner, quitar)) in [
         (
             "UPDATE personas SET activa=0",
@@ -190,6 +191,24 @@ fn ni_lo_de_una_actividad_ni_lo_de_quien_no_puede_entrar() -> Result<(), Error> 
     e.bd.0.execute("DELETE FROM web_puertos", [])?;
     e.bd.0.execute("UPDATE desuso SET pasada=0", [])?;
     revisar(&mut e, HOY + 11.)?;
+    assert!(fecha(&e)?.is_some());
+    Ok(())
+}
+
+#[test]
+fn lo_suspendido_cuenta_como_usado() -> Result<(), Error> {
+    let (_t, p) = portal("")?;
+    let mut e = p.estado()?;
+    activar(&e, 5)?;
+    e.bd.0
+        .execute("UPDATE escritorios SET estado='suspendido'", [])?;
+    revisar(&mut e, HOY)?;
+    // Descartado lo guardado, el plazo empieza a contar desde entonces.
+    e.bd.0
+        .execute("UPDATE escritorios SET estado='apagado'", [])?;
+    dias(&mut e, 1, 29)?;
+    assert_eq!(fecha(&e)?, None);
+    dias(&mut e, 30, 31)?;
     assert!(fecha(&e)?.is_some());
     Ok(())
 }
