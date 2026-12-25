@@ -1323,7 +1323,7 @@ mod pruebas {
              CREATE TABLE practicas(id TEXT PRIMARY KEY, titulo TEXT NOT NULL);
              CREATE TABLE practica_repartos(id TEXT PRIMARY KEY, practica TEXT, despliegue TEXT NOT NULL, pieza TEXT NOT NULL);
              CREATE TABLE practica_alumnos(reparto TEXT NOT NULL, persona INTEGER NOT NULL, escritorio TEXT);
-             CREATE TABLE redes(id INTEGER PRIMARY KEY);
+             CREATE TABLE redes(id INTEGER PRIMARY KEY, nombre TEXT NOT NULL DEFAULT '');
              CREATE TABLE tarjetas(escritorio TEXT NOT NULL, red INTEGER NOT NULL, mac TEXT NOT NULL DEFAULT '', orden INTEGER NOT NULL DEFAULT 0);
              CREATE TABLE enchufes(puerto INTEGER NOT NULL, escritorio TEXT NOT NULL, red INTEGER NOT NULL, mac TEXT NOT NULL);
              CREATE TABLE usa(escritorio TEXT NOT NULL, recurso TEXT NOT NULL, hasta REAL NOT NULL);
