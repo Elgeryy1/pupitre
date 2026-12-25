@@ -1,5 +1,5 @@
 """Prueba completa con navegador real contra una instancia de pruebas local. Las claves se generan aquí y no se muestran."""
-import os, pathlib, secrets, subprocess, sys, time
+import os, pathlib, re, secrets, subprocess, sys, time
 from playwright.sync_api import sync_playwright, expect
 # Instancia creada con pruebas/instancia.sh nueva $INSTANCIA $PUERTO
 INST, PUERTO = os.environ.get("INSTANCIA", "prueba"), os.environ.get("PUERTO", "8089")
@@ -68,7 +68,12 @@ with sync_playwright() as pw:
     a.keyboard.press("Control+Alt+t"); a.wait_for_timeout(2500)
     if "xfce4-terminal" not in (vm(mio["uuid"], "pgrep -l xfce4-terminal") or ""):
         icono = caja["x"] + 250, caja["y"] + caja["height"] - 19
-        a.mouse.click(*icono); a.wait_for_timeout(3000)
+        a.mouse.click(*icono)
+    # En una máquina lenta el terminal tarda en salir: lo que se teclee antes se pierde en el escritorio, no en el portal.
+    for _ in range(60):
+        if vm(mio["uuid"], "DISPLAY=:0 XAUTHORITY=/home/alumno/.Xauthority runuser -u alumno -- xdotool search --onlyvisible --class xfce4-terminal >/dev/null 2>&1 && pgrep -u alumno bash >/dev/null && echo si") == "si": break
+        a.wait_for_timeout(500)
+    a.wait_for_timeout(1500)
     frase = "echo 'año ñandú @ # / - _ € ç' > prueba.txt"
     teclear(a, frase); a.keyboard.press("Enter"); a.wait_for_timeout(1200); a.screenshot(path=FOTOS / "06-terminal.png")
     leido = vm(mio["uuid"], "cat /home/alumno/prueba.txt"); ok("teclado español hasta el archivo", leido == "año ñandú @ # / - _ € ç", repr(leido))
@@ -90,7 +95,7 @@ with sync_playwright() as pw:
     expect(a.locator(".chapa", has_text="Parado")).to_be_visible(timeout=180000); ok("plantilla guardada", True, f"{time.time()-t:.1f} s")
     a.get_by_role("link", name="Plantillas").click(); expect(a.get_by_role("heading", name="Clase con marca")).to_be_visible(); a.screenshot(path=FOTOS / "07-plantillas.png")
     a.get_by_role("link", name="Escritorios").click(); a.locator(".esquina details.menu summary").first.click(); a.get_by_role("button", name="Restaurar", exact=True).click()
-    a.screenshot(path=FOTOS / "08-confirmar.png"); a.locator("dialog[open]").get_by_role("button", name="Restaurar", exact=True).click()
+    a.screenshot(path=FOTOS / "08-confirmar.png"); a.locator("dialog[open]").get_by_role("button", name=re.compile("estaurar$")).click()
     expect(a.locator(".chapa", has_text="Parado")).to_be_visible(timeout=30000); a.get_by_role("button", name="Iniciar", exact=True).click(); expect(a.locator(".chapa.listo")).to_have_count(1, timeout=60000)
     ok("restaurar borra los archivos", vm(mio["uuid"], "ls /home/alumno/prueba.txt 2>/dev/null || echo no") == "no")
     # Clase de tres con la plantilla nueva
