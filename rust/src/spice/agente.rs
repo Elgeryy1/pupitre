@@ -159,6 +159,16 @@ impl<W: AsyncWrite + Unpin> Puente<W> {
         self.enviar(&envolver(tipo, d)).await
     }
 
+    /// Escribe en la conexión VNC. Si falla o no sale a tiempo, se suelta: el canal SPICE sigue.
+    async fn en_pantalla(&self, orden: impl AsyncFnOnce(&mut Escritor) -> io::Result<()>) {
+        let mut pantalla = self.pantalla.lock().await;
+        if let Some(x) = pantalla.as_mut()
+            && !matches!(timeout(ESPERA, orden(x)).await, Ok(Ok(())))
+        {
+            *pantalla = None;
+        }
+    }
+
     async fn de_la_maquina(&self, mut ml: impl AsyncRead + Unpin) -> io::Result<()> {
         let mut resultado = [0; 4];
         ml.read_exact(&mut resultado).await?;
@@ -210,10 +220,9 @@ impl<W: AsyncWrite + Unpin> Puente<W> {
             let Some(lista) = monitores(d) else {
                 return Ok(());
             };
-            if let Some(Some(m)) = lista.first()
-                && let Some(x) = self.pantalla.lock().await.as_mut()
-            {
-                x.medir(m.ancho, m.alto).await?;
+            if let Some(Some(m)) = lista.first() {
+                self.en_pantalla(async |x| x.medir(m.ancho, m.alto).await)
+                    .await;
             }
             if !lista.is_empty()
                 && let Some(f) = &self.al_medir
@@ -221,17 +230,15 @@ impl<W: AsyncWrite + Unpin> Puente<W> {
                 f(lista);
             }
             self.mandar(RESPUESTA, &par(MONITORES, 1)).await?;
-        } else if d.first() == Some(&0)
-            && (self.comparte)()
-            && let Some(x) = self.pantalla.lock().await.as_mut()
-        {
+        } else if d.first() == Some(&0) && (self.comparte)() {
             match tipo {
                 TENGO if d.len() >= 4 && d[4..].as_chunks::<4>().0.contains(&[1, 0, 0, 0]) => {
-                    x.ofrecer_texto().await?
+                    self.en_pantalla(async |x| x.ofrecer_texto().await).await
                 }
-                DAME => x.pedir_texto().await?,
+                DAME => self.en_pantalla(async |x| x.pedir_texto().await).await,
                 PORTAPAPELES if d.len() >= 8 && numero(d, 4) == 1 => {
-                    x.dar_texto(&String::from_utf8_lossy(&d[8..])).await?
+                    let texto = String::from_utf8_lossy(&d[8..]);
+                    self.en_pantalla(async |x| x.dar_texto(&texto).await).await
                 }
                 _ => (),
             }
