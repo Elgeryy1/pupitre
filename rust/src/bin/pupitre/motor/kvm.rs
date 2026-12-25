@@ -305,6 +305,7 @@ impl Motor for Kvm {
         propio(self.m.prefijo(), nombre)
     }
     fn existe_disco(&self, nombre: &str) -> Res<bool> {
+        self.a.quitar_roto(nombre)?;
         self.a.existe_disco(nombre)
     }
     fn disco_desde(&mut self, base: &str, nuevo: &str) -> Res<()> {

@@ -1,6 +1,8 @@
 //! Discos del almacén de libvirt. Traduce esa mitad de `vdi/motor.py` con las firmas del trait `Motor`.
 //! Aún no está conectado al portal: solo lo usa `pupitre motor discos`, siempre sobre `test:///default`.
-use super::{Enlace, Error, Plazos, almacenes::Varios, libvirt as c_libvirt};
+use super::{
+    Enlace, Error, Plazos, almacenes::Varios, libvirt as c_libvirt, maquinas::codigo,
+};
 use crate::solo::{
     almacenes::Almacenes,
     motor::{Contenido, Disco, GIB, Medida, base_escrita},
@@ -595,7 +597,20 @@ impl Almacen {
         let permisos = self.permisos_plantilla()?;
         let tam = self.ficha(origen)?.capacidad;
         let x = xml(nuevo, "bytes", tam, "qcow2", &permisos, "");
-        self.en_obra(nuevo, None, false, || self.pozo.crear(&x, Some(origen)))
+        self.en_obra(nuevo, None, false, || self.estrenar(nuevo, &x, Some(origen)))
+    }
+    /// Un volumen que no estaba, o ninguno. Si se corta a medias, libvirt puede dejarlo incompleto o seguir copiando por su cuenta.
+    /// Solo dentro de `en_obra`.
+    fn estrenar(&self, nombre: &str, x: &str, de: Option<&str>) -> Res<()> {
+        let esta = || Ok::<_, Error>(self.pozo.nombres()?.iter().any(|n| n == nombre));
+        let estaba = esta()?;
+        self.pozo.crear(x, de).map_err(|e| {
+            let ajeno = estaba || codigo(&e) == Some(sys::VIR_ERR_STORAGE_VOL_EXIST);
+            if ajeno || matches!(esta(), Ok(false)) {
+                return e;
+            }
+            self.deshacer(nombre, e)
+        })
     }
     pub fn importar_plantilla(&self, nombre: &str, gib: i64) -> Res<()> {
         let permisos = self.permisos_plantilla()?;
@@ -619,9 +634,19 @@ impl Almacen {
         {
             return Err("Volumen ajeno.".into());
         }
+        self.borrar_con(&mut cerrar(&self.capas), nombre)
+    }
+    /// Si se quedó roto, vuelve a intentar quitarlo. Hasta entonces no se puede hacer otro con ese nombre.
+    pub fn quitar_roto(&self, nombre: &str) -> Res<()> {
         let mut obras = cerrar(&self.capas);
+        match obras.get(nombre) {
+            Some(o) if o.fase == Fase::Roto => self.borrar_con(&mut obras, nombre),
+            _ => Ok(()),
+        }
+    }
+    fn borrar_con(&self, obras: &mut Obras, nombre: &str) -> Res<()> {
         if !obras.get(nombre).is_some_and(|o| o.fase == Fase::Roto) {
-            Self::sin_obras(&obras, &[nombre])?;
+            Self::sin_obras(obras, &[nombre])?;
         }
         if !self.pozo.nombres()?.iter().any(|n| n == nombre) {
             obras.remove(nombre);
@@ -725,7 +750,7 @@ impl Almacen {
         let tipo = if qcow2 { "qcow2" } else { "raw" };
         let x = xml(nombre, "bytes", tam, tipo, &permisos, "");
         self.en_obra(nombre, escrita, esperar, || {
-            self.pozo.crear(&x, None)?;
+            self.estrenar(nombre, &x, None)?;
             // A partir de aquí el volumen es nuestro: si algo falla, se quita.
             self.volcar(nombre, datos, (b, n))
                 .and_then(|largo| self.reconocer(nombre, base, largo).map(|()| largo))
@@ -735,7 +760,10 @@ impl Almacen {
     }
     /// Si no se puede, el disco no vuelve a contar hasta que `borrar_disco` lo consiga.
     fn quitar(&self, obras: &mut Obras, nombre: &str) -> bool {
-        let bien = self.pozo.borrar(nombre).is_ok();
+        let bien = match self.pozo.borrar(nombre) {
+            Ok(()) => true,
+            Err(e) => codigo(&e) == Some(sys::VIR_ERR_NO_STORAGE_VOL),
+        };
         if let Some(o) = obras.get_mut(nombre).filter(|_| !bien) {
             o.fase = Fase::Roto;
         }
@@ -798,7 +826,7 @@ impl Almacen {
         // La foto se hace donde está el disco.
         self.reg.destino(nuevo, self.reg.donde(nombre).as_deref());
         let hecho = self.en_obra(nuevo, None, false, || {
-            self.pozo.crear(&x, None)?;
+            self.estrenar(nuevo, &x, None)?;
             res = Some(llenar().map_err(|e| self.deshacer(nuevo, e))?);
             Ok(())
         });
@@ -923,7 +951,7 @@ impl Almacen {
             PROPIO,
             "",
         );
-        self.en_obra(nuevo, None, false, || self.pozo.crear(&x, Some(origen)))
+        self.en_obra(nuevo, None, false, || self.estrenar(nuevo, &x, Some(origen)))
     }
     /// Copia exacta, byte a byte, de un disco parado: conserva su base. Clonar no sirve: metería también la base entera.
     pub fn copiar_capa(&self, origen: &str, nuevo: &str) -> Res<()> {
@@ -1209,6 +1237,14 @@ pub(super) mod pruebas {
             ))
         }
         fn crear(&self, xml: &str, de: Option<&str>) -> Res<()> {
+            let corte = cerrar(&self.0.fallos)
+                .as_object_mut()
+                .and_then(|f| f.remove("corte_crear"));
+            if corte.is_some() {
+                // Lo hace, pero la respuesta no llega.
+                self.crear(xml, de)?;
+                return Err("mentira: cortada".into());
+            }
             self.anotar(format!("crear {xml} {}", de.unwrap_or("-")));
             let x = Element::parse(xml.as_bytes())?;
             let nombre = texto(&x, "name").ok_or("Sin nombre.")?;
@@ -1855,6 +1891,28 @@ pub(super) mod pruebas {
         thread::spawn(move || tx.send(l.bajar("x", None).err().map(|e| e.to_string())));
         let e = rx.recv_timeout(Duration::from_secs(8))?;
         assert!(e.as_ref().is_some_and(|e| e.contains("no contesta")), "{e:?}");
+        Ok(())
+    }
+    #[test]
+    fn una_copia_cortada_no_se_queda() -> Res<()> {
+        let (_t, m, a) = preparar()?;
+        let copias: [&dyn Fn() -> Res<()>; 4] = [
+            &|| a.copiar_disco("vdi-uno", "vdi-c"),
+            &|| a.copiar_crudo("vdi-uno", "vdi-c"),
+            &|| a.copiar_capa("vdi-uno", "vdi-c"),
+            &|| a.para_copia_viva("vdi-uno", "vdi-c", || Ok(())),
+        ];
+        for (i, copiar) in copias.iter().enumerate() {
+            m.fallar(json!({"corte_crear":1}));
+            assert!(copiar().is_err(), "{i}");
+            assert!(!m.nombres()?.contains(&"vdi-c".to_owned()), "{i}");
+        }
+        // Uno que ya estaba no se toca.
+        a.disco_vacio("vdi-c", 1)?;
+        for copiar in copias {
+            assert!(copiar().is_err());
+            assert!(a.existe_disco("vdi-c")?);
+        }
         Ok(())
     }
 }

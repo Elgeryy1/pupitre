@@ -1192,3 +1192,18 @@ fn al_agente_no_se_le_espera_sin_fin() -> Res<()> {
     assert_eq!(f.diario("tope").len(), 3);
     Ok(())
 }
+#[test]
+fn una_copia_rota_se_vuelve_a_quitar() -> Res<()> {
+    let t = tempfile::tempdir()?;
+    let (mut k, _f, discos) = de_prueba(t.path().to_str().ok_or("Ruta rara.")?)?;
+    k.disco_vacio("vdi-uno", 1)?;
+    discos.fallar(json!({"corte_crear":1,"no_borra":1}));
+    assert!(k.copiar_disco("vdi-uno", "vdi-dos").is_err());
+    // Mientras no se pueda quitar, no se dice que no está.
+    discos.fallar(json!({"no_borra":1}));
+    assert!(k.existe_disco("vdi-dos").is_err());
+    discos.fallar(json!({}));
+    assert!(!k.existe_disco("vdi-dos")?);
+    assert_eq!(discos.nombres()?, ["vdi-uno"]);
+    k.copiar_disco("vdi-uno", "vdi-dos")
+}
