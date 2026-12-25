@@ -34,7 +34,7 @@ async def main():
             await p.locator("dialog [name=rol]").select_option("docente")
             await p.locator("dialog button[type=submit]").click()
             await p.get_by_role("button", name="Ya las he guardado").click()
-            await expect(p.locator("tbody tr", has_text="Pep Mas")).to_be_visible()
+            await expect(p.locator("main tbody tr", has_text="Pep Mas")).to_be_visible()
             await p.goto(url + "/#personas/grupos")
             await p.locator("tr", has_text="Redes").get_by_role("button", name="Asignar").click()
             await expect(p.locator("dialog[open]")).to_contain_text("Pep Mas (pep.mas)", timeout=3000)
