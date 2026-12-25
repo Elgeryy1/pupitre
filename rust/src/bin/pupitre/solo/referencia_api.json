@@ -260,7 +260,7 @@
   {"metodo": "GET", "ruta": "/api/windows/{id}", "rol": "alumno", "que": "En qué punto está la preparación de un Windows, para quien puede cambiarlo", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/windows/{id}/cd", "rol": "alumno", "que": "Conecta el CD de preparación a un Windows parado", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/yo", "rol": null, "que": "Quién eres", "permiso": "lectura"},
-  {"metodo": "POST", "ruta": "/api/apagado/regla", "rol": "gestor", "que": "Regla de apagado por tipo de cuenta, grupo o persona: categoria, ambito, clave, tras e inactivo (null, hereda)", "permiso": "todo", "solo_rust": true},
+  {"metodo": "POST", "ruta": "/api/apagado/regla", "rol": "gestor", "que": "Regla de apagado por tipo de cuenta, grupo o persona: categoria, ambito, clave, tras e inactivo (null, hereda), prorroga (minutos; 0, no) y veces", "permiso": "todo", "solo_rust": true},
   {"metodo": "GET", "ruta": "/api/apagado/reglas", "rol": "gestor", "que": "Reglas de apagado por tipo de cuenta, grupo y persona", "permiso": "lectura", "solo_rust": true},
   {"metodo": "GET", "ruta": "/api/equipos/{id}/apagado", "rol": "alumno", "que": "Qué regla de apagado se le aplica a un escritorio y de dónde viene", "permiso": "todo", "solo_rust": true},
   {"metodo": "POST", "ruta": "/api/tandas/{id}/parar", "rol": "docente", "que": "Para lo que queda de un arranque por tandas", "permiso": "todo", "solo_rust": true},

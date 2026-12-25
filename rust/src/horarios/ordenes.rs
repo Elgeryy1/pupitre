@@ -207,6 +207,55 @@ impl Horarios<'_> {
         self.bd.execute("INSERT INTO registro(cuando,quien,que,persona,rol,categoria) SELECT ?,'horario',?,p.id,p.rol,p.categoria FROM (SELECT 1) LEFT JOIN personas p ON p.usuario='horario'",params![ahora(),texto])?;
         Ok(())
     }
+    /// El primer apagado de un horario en ese rato que alcanza a este escritorio, y cómo se llama.
+    pub fn cierra(
+        &self,
+        id: &str,
+        desde: NaiveDateTime,
+        hasta: NaiveDateTime,
+    ) -> Resultado<Option<(NaiveDateTime, String)>> {
+        let mut primero: Option<(NaiveDateTime, String)> = None;
+        for x in self.activos()? {
+            if x.apagar.is_empty() {
+                continue;
+            }
+            for dia in [desde.date(), hasta.date()] {
+                let t = dia.and_time(reloj(&x.apagar)?);
+                if t > desde
+                    && t <= hasta
+                    && primero.as_ref().is_none_or(|p| t < p.0)
+                    && self.toca(&x, dia)?
+                    && self.escritorios(&x)?.iter().any(|e| e.id == id)
+                {
+                    primero = Some((t, x.nombre.clone()));
+                }
+            }
+        }
+        Ok(primero)
+    }
+    /// Lo que los horarios van a iniciar en ese rato: cuándo, cuál y qué escritorios.
+    pub fn encendidos(
+        &self,
+        desde: NaiveDateTime,
+        hasta: NaiveDateTime,
+    ) -> Resultado<Vec<(NaiveDateTime, i64, Vec<String>)>> {
+        let mut res = vec![];
+        for x in self.activos()? {
+            if x.encender.is_empty() {
+                continue;
+            }
+            for dia in [desde.date(), hasta.date()] {
+                let t = dia.and_time(reloj(&x.encender)?);
+                if t > desde && t <= hasta && self.toca(&x, dia)? {
+                    let suyos = self.escritorios(&x)?.into_iter().map(|e| e.id);
+                    res.push((t, x.id, suyos.collect()));
+                    break;
+                }
+            }
+        }
+        res.sort_by_key(|x| x.0);
+        Ok(res)
+    }
     pub fn por_parar(
         &self,
         s: &impl Servicio,

@@ -37,6 +37,8 @@ struct Previsto {
     encendido: Option<f64>,
     fin: f64,
     por: &'static str,
+    /// El botón del portal con el que puede seguir quien es su dueño, si lo hay.
+    boton: Option<String>,
 }
 /// Lo último que se le ha dicho a cada escritorio.
 struct Dado {
@@ -93,15 +95,29 @@ fn mensaje(x: &Previsto, ahora: f64) -> (String, String) {
     let s = if minutos == 1 { "" } else { "s" };
     let titulo = format!("El escritorio se apagará en {minutos} minuto{s}, a las {hora}");
     let texto = match x.por {
-        "tiempo" if x.alumno => {
-            "Es su tiempo máximo. Guarda tu trabajo. Si necesitas más, pídelo a tu docente."
-        }
-        "tiempo" => {
-            "Es su tiempo máximo. Guarda tu trabajo o pulsa «Dar 30 minutos más» en el portal."
-        }
-        "inactividad" => {
-            "Desde el portal no se ve que nadie lo use. Guarda tu trabajo o pulsa «Seguir usándolo» en el portal."
-        }
+        "tiempo" => match &x.boton {
+            Some(b) => {
+                return (
+                    titulo,
+                    format!("Es su tiempo máximo. Guarda tu trabajo o pulsa «{b}» en el portal."),
+                );
+            }
+            None if x.alumno => {
+                "Es su tiempo máximo. Guarda tu trabajo. Si necesitas más, pídelo a tu docente."
+            }
+            None => "Es su tiempo máximo. Guarda tu trabajo.",
+        },
+        "inactividad" => match &x.boton {
+            Some(b) => {
+                return (
+                    titulo,
+                    format!(
+                        "Desde el portal no se ve que nadie lo use. Guarda tu trabajo o pulsa «{b}» en el portal."
+                    ),
+                );
+            }
+            None => "Desde el portal no se ve que nadie lo use. Guarda tu trabajo.",
+        },
         "horario" => "Lo para su horario. Guarda tu trabajo.",
         "reserva" => "Termina su reserva. Guarda tu trabajo.",
         "grafica" => "Otra persona tiene reservada la gráfica. Guarda tu trabajo.",
@@ -125,7 +141,7 @@ fn previstos(e: &Estado, ahora: f64) -> Result<Vec<Previsto>, Error> {
         }
     }
     let mut consulta = e.bd.0.prepare(
-        "SELECT e.uuid,coalesce(e.so,'') LIKE 'win%',p.rol='alumno',e.encendido FROM escritorios e JOIN personas p ON p.id=e.dueno
+        "SELECT e.uuid,coalesce(e.so,'') LIKE 'win%',p.rol='alumno',e.encendido,p.id,p.rol,p.categoria FROM escritorios e JOIN personas p ON p.id=e.dueno
         WHERE e.id=? AND e.estado IN('listo','arrancando')
         AND NOT EXISTS(SELECT 1 FROM examen_puestos u WHERE u.escritorio=e.id AND u.fase<>'hecho')",
     )?;
@@ -133,18 +149,41 @@ fn previstos(e: &Estado, ahora: f64) -> Result<Vec<Previsto>, Error> {
     for (id, (fin, por)) in fines {
         let x = consulta
             .query_row([&id], |f| {
-                Ok(Previsto {
-                    id: id.clone(),
-                    uuid: f.get(0)?,
-                    windows: f.get(1)?,
-                    alumno: f.get(2)?,
-                    encendido: f.get(3)?,
-                    fin,
-                    por,
-                })
+                let dueno = (f.get(4)?, f.get::<_, String>(5)?, f.get(6)?);
+                Ok((
+                    Previsto {
+                        id: id.clone(),
+                        uuid: f.get(0)?,
+                        windows: f.get(1)?,
+                        alumno: f.get(2)?,
+                        encendido: f.get(3)?,
+                        fin,
+                        por,
+                        boton: None,
+                    },
+                    dueno,
+                ))
             })
             .optional()?;
-        res.extend(x);
+        let Some((mut x, (persona, rol, categoria))) = x else {
+            continue;
+        };
+        if matches!(por, "tiempo" | "inactividad") {
+            let dueno = Persona {
+                id: persona,
+                rol: serde_json::from_value(json!(rol))?,
+                categoria,
+            };
+            x.boton = equipo::apagado::prorroga::que(
+                &e.bd.0,
+                &dueno,
+                &x.id,
+                (fin, por == "tiempo"),
+                ahora,
+            )?
+            .boton();
+        }
+        res.push(x);
     }
     Ok(res)
 }

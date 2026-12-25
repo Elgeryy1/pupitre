@@ -153,7 +153,8 @@ export function avisoApagado(e) {
   if (!e.apaga) return null;
   const uso = e.apaga_por === "inactividad";
   return h("div", { class: "nota apaga" }, h("span", {}, uso ? `Se parará a las ${hora(e.apaga)} porque nadie lo está usando.` : `Se parará a las ${hora(e.apaga)}: es su tiempo máximo. Guarda tu trabajo.`),
-    (uso || alMenos("docente")) && h("button", { class: "suave", "data-k": "s" + e.id, onclick: () => intentar(() => api(`equipos/${e.id}/seguir`, "POST")) }, uso ? "Seguir usándolo" : "Dar 30 minutos más"));
+    e.apaga_motivo && h("span", {}, e.apaga_motivo),
+    e.apaga_boton && h("button", { class: "suave", "data-k": "s" + e.id, onclick: () => intentar(() => api(`equipos/${e.id}/seguir`, "POST", { apaga: e.apaga })) }, e.apaga_boton));
 }
 
 // Medios

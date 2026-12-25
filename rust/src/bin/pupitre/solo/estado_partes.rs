@@ -101,6 +101,7 @@ pub(super) struct Partes<'a> {
     pub motor: &'a Central,
     pub windows: &'a windows::Windows,
     pub asistente: &'a mut asistente::Asistente,
+    pub equipos: &'a equipo::apagado::Equipos,
     /// Si hay una copia de seguridad en marcha.
     pub copiando: bool,
 }
@@ -115,6 +116,7 @@ impl Estado {
             motor: &self.motor,
             windows: &self.windows,
             asistente: &mut self.asistente,
+            equipos: &self.equipos,
             copiando,
         };
         Ok((self.bd.0.transaction()?, partes))
@@ -198,6 +200,7 @@ impl Partes<'_> {
             res["tareas"] = tareas.into();
             res["entregas"] = entregas;
         }
+        apagados(bd, p, self.equipos, ahora, res)?;
         self.finales.repasar(bd, self.aula);
         recursos(bd, p, &self.finales.lista, res)?;
         if let Some(m) = moodle::estado(bd, p)? {
@@ -208,6 +211,28 @@ impl Partes<'_> {
         }
         Ok(())
     }
+}
+
+/// Lo que las reglas van a parar pronto, con lo que puede hacer quien lo ve.
+fn apagados(
+    bd: &Connection,
+    p: &Persona,
+    equipos: &equipo::apagado::Equipos,
+    ahora: f64,
+    res: &mut Value,
+) -> Result<(), Error> {
+    for e in lista(res, "escritorios")? {
+        let id = texto(e, "id")?.to_owned();
+        let Some(aviso) = equipos.avisado(bd, &id)? else {
+            continue;
+        };
+        let que = equipo::apagado::prorroga::que(bd, p, &id, aviso, ahora)?;
+        e["apaga"] = json!(aviso.0);
+        e["apaga_por"] = json!(if aviso.1 { "tiempo" } else { "inactividad" });
+        e["apaga_boton"] = json!(que.boton());
+        e["apaga_motivo"] = json!(que.motivo());
+    }
+    Ok(())
 }
 
 // Despliegues

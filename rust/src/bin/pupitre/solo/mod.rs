@@ -776,6 +776,7 @@ impl PortalSolo {
                 "apagados",
                 "apagado_reglas",
                 "apagado_cambio",
+                "apagado_prorrogadas",
                 "claves_antes",
                 "claves_api",
                 "fichas",

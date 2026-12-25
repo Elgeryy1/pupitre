@@ -1025,3 +1025,8 @@ fn grafica_entera() -> std::io::Result<()> {
 fn grafica_en_uso_no_se_toca() -> std::io::Result<()> {
     probar("tests/graficas_traza.py")
 }
+
+#[test]
+fn prorroga_del_apagado() -> std::io::Result<()> {
+    probar("tests/prorroga_solo.py")
+}

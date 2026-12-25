@@ -49,7 +49,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ✅ Iniciar, parar o eliminar varios escritorios marcados
 - ✅ Editar varios escritorios marcados
 - ⬜ Aviso dentro del escritorio antes de apagarlo (hecho en la rama `g/aviso-apagado`, sin unir ni probar con máquinas de verdad)
-- ⬜ Apagado automático por tipo de cuenta, grupo y persona (hecho en la rama `g/apagado-personas`, sin unir)
+- ⬜ Apagado automático por tipo de cuenta, grupo y persona (hecho en la rama `g/apagado-personas`, sin unir; la prórroga con límites, en `g/prorroga-apagado`)
 - ⬜ Traer un disco ya hecho, por ejemplo de VirtualBox (hecho en su rama `g/traer-disco`, sin unir)
 - ⬜ Imágenes para elegir en cada escritorio
 - ⬜ Arranque por red y orden de arranque
