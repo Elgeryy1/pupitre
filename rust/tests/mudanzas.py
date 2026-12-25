@@ -38,7 +38,7 @@ def escritorio(a,i,dueno,**k):
 
 
 @asynccontextmanager
-async def par(cliente,montar,vivos=()):
+async def par(cliente,montar,vivos=(),al_acabar=None):
     """Los dos portales con los mismos datos. `en` pide lo mismo a ambos; los códigos se guardan por parejas."""
     propias,motor={},Falso()
     motor.vivos|=set(vivos)
@@ -61,6 +61,8 @@ async def par(cliente,montar,vivos=()):
                 assert estado is None or res[0][0]==estado,(quien,metodo,ruta,d,res)
                 return tuple(x[1].get("codigo") for x in res) if res[0][0]==201 else res[0][1]
             yield a,datos,en,base,propias
+        if al_acabar:       # con el portal nuevo parado: mientras está en marcha su base no se deja leer
+            al_acabar(datos)
         comparar(a,datos)
 
 
@@ -179,7 +181,12 @@ async def codigos(cliente):
         cuenta(a,"reciente","alumno",clave="externa$$")
         cuenta(a,"temporal","alumno",cambiar=1)
         cuenta(a,"baja","docente")
-    async with par(cliente,montar) as (a,datos,en,base,propias):
+    def al_acabar(datos):
+        # Con un código no pasa con qué se entra: quien lo pide no puede acabar en la cuenta que lo escribe
+        for t in CON_QUE_SE_ENTRA:
+            assert duenos(datos,t)==["nueva","vieja"],(t,duenos(datos,t))
+
+    async with par(cliente,montar,al_acabar=al_acabar) as (a,datos,en,base,propias):
         for ruta in (SALIDA,MIRAR,ENTRADA,ANTERIOR):
             await en(None,"POST",ruta,{},401)
             await en("temporal","POST",ruta,{},403)
@@ -219,9 +226,6 @@ async def codigos(cliente):
         v=await en("nueva","POST",MIRAR,dict(codigo=tuple(f" \n{x}\t" for x in k)),200)
         assert v==dict(nombre="Vieja",usuario="vieja",escritorios=["Mesa m1","Mesa m2","Mesa m3 (en la papelera)","Mesa m4"],plantillas=["T1","T2"]) or sorted(v["plantillas"])==["T1","T2"],v
         assert await en("nueva","POST",ENTRADA,dict(codigo=k),200)==dict(escritorios=4,plantillas=2)
-        # Con un código no pasa con qué se entra: quien lo pide no puede acabar en la cuenta que lo escribe
-        for t in CON_QUE_SE_ENTRA:
-            assert duenos(datos,t)==["nueva","vieja"],(t,duenos(datos,t))
         await en("nueva","POST",ENTRADA,dict(codigo=k),404)
         for _ in range(5):
             await en("nueva","POST",MIRAR,dict(codigo=k))
@@ -259,7 +263,17 @@ async def anterior(cliente):
             poner(a,"lti_notas",actividad=1,persona=p,estado="enviada",autor=1)
             poner(a,"claves_api",persona=p,huella="api-"+u,caduca=LEJOS)
             poner(a,"fichas",persona=p,huella="ficha-"+u,tipo="clave",datos="{}",caduca=LEJOS)
-    async with par(cliente,montar) as (a,datos,en,base,propias):
+    def al_acabar(datos):
+        for t in CON_QUE_SE_ENTRA:
+            l=duenos(datos,t)
+            assert "luego" in l and "evita" not in l,("mismo rol",t,l)
+            assert "chico" in l and "profe" not in l,("otro rol",t,l)
+        assert duenos(datos,"claves_ssh")==["chico","luego","nueva","nueva"],duenos(datos,"claves_ssh")
+        # En las cuentas que se quedan vacías no queda nada con lo que volver a entrar
+        for t in ("claves_api","fichas"):
+            assert not {"evita","chico"}&set(duenos(datos,t)),(t,duenos(datos,t))
+
+    async with par(cliente,montar,al_acabar=al_acabar) as (a,datos,en,base,propias):
         # Con la mudanza pendiente no se puede nada más, tampoco pedir un código
         for quien,falta in (("eva","mudanza"),("nueva","condiciones")):
             for metodo,ruta in (("GET","cuota"),("POST",SALIDA),("POST",MIRAR),("POST",ENTRADA)):
@@ -281,13 +295,6 @@ async def anterior(cliente):
         await en("evita","GET","cuota",estado=401)
         await en("luego","POST",ANTERIOR,dict(usuario="evita",clave=CLAVE),409)
         await en("profe","POST",ANTERIOR,dict(usuario="chico",clave=CLAVE),200)
-        for t in CON_QUE_SE_ENTRA:
-            l=duenos(datos,t)
-            assert "luego" in l and "evita" not in l,("mismo rol",t,l)
-            assert "chico" in l and "profe" not in l,("otro rol",t,l)
-        # En las cuentas que se quedan vacías no queda nada con lo que volver a entrar
-        for t in ("claves_api","fichas"):
-            assert not {"evita","chico"}&set(duenos(datos,t)),(t,duenos(datos,t))
         # Se puede contestar antes de aceptar las condiciones
         assert await en("nueva","POST",ANTERIOR,dict(usuario="vieja",clave=CLAVE),200)==dict(escritorios=4,plantillas=2)
         await en("admin","GET","acceso/mudanzas",estado=200)
