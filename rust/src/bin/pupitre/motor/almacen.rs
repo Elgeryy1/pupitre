@@ -75,9 +75,15 @@ pub struct Libvirt {
     carpeta: Option<String>,
 }
 impl Libvirt {
+    /// Una conexión para un solo disco. Abrirla tiene plazo, como la compartida.
     fn abrir(&self) -> Res<Connect> {
-        virt::error::clear_error_callback();
-        Ok(Connect::open(Some(&self.uri))?)
+        // Si la compartida no contesta, tampoco se deja otro hilo esperando.
+        self.enlace.c()?;
+        let uri = self.uri.clone();
+        let abrir = move || c_libvirt::conectar_con(&uri, c_libvirt::SALUDOS_LARGA);
+        let mut e = Enlace::nuevo(abrir, super::viva);
+        e.limite = self.enlace.limite;
+        e.c()
     }
     fn nuevo(uri: &str, pozo: &str, carpeta: Option<String>) -> Self {
         let direccion = uri.to_owned();
@@ -1834,6 +1840,21 @@ pub(super) mod pruebas {
         }
         let nombres = l.nombres()?.into_iter();
         assert_eq!(nombres.filter(|n| n.starts_with("vdi-mil-")).count(), 1100);
+        Ok(())
+    }
+    #[test]
+    fn un_libvirt_mudo_no_deja_esperando() -> Res<()> {
+        let t = tempfile::tempdir()?;
+        let zocalo = t.path().join("s");
+        // Deja conectar y no contesta nunca.
+        let _oye = std::os::unix::net::UnixListener::bind(&zocalo)?;
+        let uri = format!("test+unix:///default?socket={}", zocalo.display());
+        let mut l = Libvirt::nuevo(&uri, "default-pool", None);
+        l.enlace.limite = Duration::from_millis(200);
+        let (tx, rx) = std::sync::mpsc::channel();
+        thread::spawn(move || tx.send(l.bajar("x", None).err().map(|e| e.to_string())));
+        let e = rx.recv_timeout(Duration::from_secs(8))?;
+        assert!(e.as_ref().is_some_and(|e| e.contains("no contesta")), "{e:?}");
         Ok(())
     }
 }

@@ -360,13 +360,19 @@ fn girar() -> Result<(), Error> {
     }
     Ok(())
 }
-/// Cada cuántos segundos se comprueba que libvirt sigue ahí. A los tres sin respuesta se corta y todo lo pendiente falla.
+/// Cada cuántos segundos se comprueba que libvirt sigue ahí. Tras varios sin respuesta se corta y todo lo pendiente falla.
 const SALUDO: i32 = 5;
 pub fn conectar(uri: &str) -> Result<Connect, Error> {
+    conectar_con(uri, 3)
+}
+/// Al mover un disco entero, un almacén lento puede tenerlo callado un buen rato.
+pub const SALUDOS_LARGA: u32 = 24;
+/// Abrirla no tiene límite: hay que llamar con plazo.
+pub fn conectar_con(uri: &str, saludos: u32) -> Result<Connect, Error> {
     girar()?;
     virt::error::clear_error_callback();
     let c = Connect::open(Some(uri))?;
-    match c.set_keep_alive(SALUDO, 3) {
+    match c.set_keep_alive(SALUDO, saludos) {
         // El controlador de pruebas vive en este proceso: no hay a quién saludar.
         Err(e) if e.code().to_raw() != sys::VIR_ERR_NO_SUPPORT => Err(e.into()),
         _ => Ok(c),
