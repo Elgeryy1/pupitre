@@ -85,7 +85,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ Mandar a la papelera lo que nadie usa, con aviso: apagado de fábrica, con fecha, tope diario y sin borrar nada del todo (solo portal en Rust; hecho en la rama `g/limpieza-desuso`, sin unir)
 - ⬜ Previsión: «a este ritmo se llena en 18 días» (hecha en la rama `g/prevision-disco`, sin unir)
 - ⬜ Ensayo semanal: restaurar una copia y ver que arranca (empezado en `servidor`)
-- ⬜ Copias cifradas y que no arranquen en hora de clase
+- ✅ Copias cifradas y que no arranquen en hora de clase (solo en el portal Rust)
 - ⬜ Decir por escritorio cuándo fue su última copia buena
 - ⬜ Varios almacenes y mover discos entre ellos (hecho en `g/varios-almacenes`, sin unir)
 

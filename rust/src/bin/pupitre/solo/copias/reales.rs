@@ -99,6 +99,7 @@ impl Todo {
         let x = x.ok_or_else(|| Fallo::conflicto("No está.".into()))?;
         let disco = m.disco(&x.volumen).cloned();
         self.p.traer_escritorio(&Pedido {
+            clave: None,
             copia: d.into(),
             x,
             disco: disco.ok_or_else(|| Fallo::conflicto("Sin disco.".into()))?,

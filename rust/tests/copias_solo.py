@@ -208,6 +208,7 @@ async def rutas(cliente):
         # El listado vacío
         x,y=await p.ver(),await r.ver()
         assert abs(x.pop("libre")-y.pop("libre"))<2**30 and x["ajustes"].pop("desde") and y["ajustes"].pop("desde")
+        assert y.pop("cifrado") is False                      # solo lo tiene Rust
         assert json.loads(json.dumps(x).replace("python-copias","rust-copias"))==y,(x,y)
         # Con copias: lo mismo salvo tamaños y fechas
         (d,m),(e,n)=[(d,copias.manifiesto(d)) for d in (await p.copia(),await r.copia())]
@@ -218,6 +219,7 @@ async def rutas(cliente):
         x,y=await p.ver(),await r.ver()
         for v in (x,y):
             c,=v["copias"]
+            assert c.pop("cifrada",False) is False
             assert c.pop("bytes")==c.pop("propios")>3*MIB and c.pop("id") and c.pop("cuando") and v["ultima"].pop("copia") and v["ultima"].pop("cuando") and v["ultima"].pop("duro")
         assert [x["copias"],x["ultima"],x["aviso"],x["trabajo"]]==[y["copias"],y["ultima"],y["aviso"],y["trabajo"]],(x,y)
         for lado,d in ((p,d),(r,e)):
@@ -607,6 +609,81 @@ async def programada(cliente):
             assert [(s["volumen"],s["nombre"]) for s in x["saltados"]]==[("vdi-f","«f» de Alumno")] and not copias.comprobar(r.c/x["id"])
 
 
+async def cifradas(cliente):
+    """Con clave, nada de lo copiado se puede leer sin ella, y todo lo demás funciona igual."""
+    frase="la frase de las copias"
+    async with solo(cliente) as (abrir,datos):
+        async with abrir() as r:
+            for mala in ("corta","x"*201,3,True,["a"*20]):
+                await r("POST","copias/ajustes",{**BIEN,"cifrado":mala},400)
+            v=await r.ver()
+            assert v["cifrado"] is False and "cifrado" not in v["ajustes"] and not (datos/"copias.claves").exists()
+            claro=await r.copia()
+            await r("POST","copias/ajustes",{**BIEN,"cifrado":frase})
+            v=await r.ver()
+            assert v["cifrado"] is True and "cifrado" not in v["ajustes"]
+            assert (datos/"copias.claves").stat().st_mode&0o777==0o600
+            claro=envejecer(claro,1)
+            d=await r.copia()
+            m=json.loads((d/"manifiesto.json").read_text())
+            assert m["formato"]==2 and set(m["cifrado"])=={"id","sal","sello"}
+            # Ni se enlaza con la copia sin cifrar de antes ni queda nada legible.
+            assert all(x["como"]!="igual" for x in m["discos"])
+            for x in d.glob("*.zst"):
+                assert x.read_bytes().startswith(b"PUPCIF1\n"),x.name
+            try:
+                copias.manifiesto(d)
+                raise AssertionError("Python no debe dar por buena una copia cifrada")
+            except AssertionError:
+                raise
+            except Exception:
+                pass
+            lista={x["id"]:x for x in (await r.ver())["copias"]}
+            assert lista[d.name]["cifrada"] and not lista[claro.name]["cifrada"]
+            # Lo que no cambia se enlaza entre cifradas con la misma clave.
+            d=envejecer(d,2)
+            otra=await r.copia()
+            assert (otra/"vdi-e.zst").stat().st_ino==(d/"vdi-e.zst").stat().st_ino
+            await r("POST",f"copias/{otra.name}/comprobar",cod=202)
+            assert (await r.fin())["aviso"]["ok"]
+            que,texto=await prueba_de(r)
+            assert que=="bien",(que,texto)
+        # Recuperar un escritorio: desde la cifrada y desde la de antes sin cifrar.
+        c=datos/"discos-de-prueba"
+        bueno=(c/"vdi-g").read_bytes()
+        for de in (otra,claro):
+            async with abrir() as r:
+                await r.recuperar(de,"g")
+            volumen,=filas(datos/"portal.db","SELECT volumen FROM escritorios WHERE id='g'")[0]
+            assert (c/volumen).read_bytes()==bueno
+        async with abrir() as r:
+            # Al cambiar la clave, las de antes se siguen pudiendo recuperar.
+            await r("POST","copias/ajustes",{**BIEN,"cifrado":"una frase nueva y distinta"})
+            otra=envejecer(otra,3)
+            nueva=await r.copia()
+            assert json.loads((nueva/"manifiesto.json").read_text())["cifrado"]["id"]!=m["cifrado"]["id"]
+            await r.recuperar(otra,"g")
+            # Sin la clave no se copia sin cifrar, ni se recupera.
+            claves=(datos/"copias.claves").read_bytes()
+            (datos/"copias.claves").unlink()
+            n=len(list(r.c.glob("copia-*")))
+            assert "No se ha copiado nada sin cifrar" in await r.copia(False)
+            assert len(list(r.c.glob("copia-*")))==n
+            assert "no tiene" in (await r("POST",f"copias/{otra.name}/recuperar",dict(escritorio="g"),409))["error"]
+            (datos/"copias.claves").write_bytes(claves)
+            # Los ajustes sin «cifrado» no lo quitan; con «false», sí.
+            await r("POST","copias/ajustes",BIEN)
+            assert (await r.ver())["cifrado"] is True
+            await r("POST","copias/ajustes",{**BIEN,"cifrado":False})
+            assert (await r.ver())["cifrado"] is False
+            otra=envejecer(nueva,4)
+            x=await r.copia()
+            assert copias.manifiesto(x)["formato"]==1
+        # La clave no viaja dentro de ninguna copia.
+        with tarfile.open(fileobj=io.BytesIO(dentro(x,copias.manifiesto(x)["datos"]))) as t:
+            assert not [n for n in t.getnames() if "claves" in n],t.getnames()
+
+
 async def prueba_de(r):
     await r("POST","cuidado/comprobar",{"copia":True},202)
     for _ in range(500):
@@ -649,7 +726,7 @@ async def que_sirva(cliente):
 
 async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
-        await asyncio.gather(*(f(cliente) for f in (rutas,ida_y_vuelta,borrado,danos,sin_sitio,cortes,senal,retencion,programada,que_sirva)))
+        await asyncio.gather(*(f(cliente) for f in (rutas,ida_y_vuelta,borrado,danos,sin_sitio,cortes,senal,retencion,programada,que_sirva,cifradas)))
 
 
 if __name__=="__main__":

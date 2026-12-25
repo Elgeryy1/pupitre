@@ -135,7 +135,9 @@ Los escritorios que estuvieran en marcha antes de activarlo hay que pararlos y v
 - **Actualizar:** deja la versión nueva en el servidor, en una carpeta o en su `.tar.gz` o `.zip`, y ejecuta `bash ~/vdi/portal/actualizar.sh <carpeta o archivo>`. Está más abajo.
 - La dirección, los puertos y la memoria están en `~/vdi/portal.conf` y no se tocan al actualizar. Para tener sonido, SPICE o RDP en un escritorio que ya estaba en marcha hay que pararlo y volver a iniciarlo.
 - Plantilla de fábrica: `bash plantilla/construir.sh` la rehace. Una versión nueva cambia de nombre en `vdi/web.py` e `instalar.sh`; cada escritorio sigue con la suya hasta que se restaura.
-- Copias: `cd ~/vdi/portal && ~/vdi/venv/bin/python -m vdi.copias listar|comprobar|restaurar <carpeta>`. Restaurar exige un portal parado y sin cuentas. Contienen los archivos y las cuentas de todo el mundo, sin cifrar: guárdalas en un sitio de confianza.
+- Copias: `cd ~/vdi/portal && ~/vdi/venv/bin/python -m vdi.copias listar|comprobar|restaurar <carpeta>`. Restaurar exige un portal parado y sin cuentas. Contienen los archivos y las cuentas de todo el mundo: guárdalas en un sitio de confianza.
+- Copias cifradas (solo con el portal Rust): en «Copias de seguridad», «Ajustes», «Cifrar las copias». **Apunta la frase fuera del servidor: sin ella, en un servidor nuevo no hay forma de recuperarlas.** Se recuperan con `pupitre copias restaurar <copia>`, que la pide (o la lee de `VDI_CLAVE_COPIAS`); el programa de Python no sabe abrirlas y, si el portal vuelve a Python, las copias nuevas salen sin cifrar. Los nombres de personas y escritorios del índice de cada copia se leen sin la frase, y las copias hechas antes siguen sin cifrar.
+- Una copia programada espera a que acaben los exámenes, las reservas de toda la memoria y los horarios que encienden y apagan un aula. «Hacer una copia ahora» no espera.
 - Quitar todo: `bash ~/vdi/portal/desinstalar.sh --borrar-todo`.
 
 ### Actualizar y volver atrás

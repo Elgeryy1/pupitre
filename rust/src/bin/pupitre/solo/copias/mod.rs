@@ -2,6 +2,7 @@
 //! Copiar está en `hacer.rs` y recuperar en `recuperar.rs`. Nada de lo que toca una carpeta de copias retiene la base del portal.
 use super::*;
 use chrono::{Datelike, Local, NaiveDateTime, TimeDelta, TimeZone};
+use cifrado::Clave;
 use formato::{Manifiesto, Marcha};
 use sesion::ajuste;
 use std::{
@@ -15,6 +16,7 @@ use std::{
     },
     time::Instant,
 };
+pub(crate) mod cifrado;
 pub(crate) mod formato;
 mod hacer;
 mod probar;
@@ -314,6 +316,31 @@ impl Copias {
             Ok(c)
         })
     }
+    /// La clave con la que se copia ahora. Si falta, no se copia: nunca se escribe sin cifrar lo que se pidió cifrado.
+    fn clave_puesta(&self, aj: &Value) -> Res<Option<Clave>> {
+        let Some(id) = aj["cifrado"].as_str() else {
+            return Ok(None);
+        };
+        match cifrado::buscar(&self.datos, id)? {
+            Some(c) => Ok(Some(c)),
+            None => conflicto(
+                "Falta la clave de cifrado de las copias. Vuelve a escribirla en los ajustes. No se ha copiado nada sin cifrar.",
+            ),
+        }
+    }
+    /// La clave de una copia, comprobando que su manifiesto es el que se escribió.
+    fn clave_de(&self, m: &Manifiesto) -> Res<Option<Clave>> {
+        let Some(c) = &m.cifrado else {
+            return Ok(None);
+        };
+        let Some(clave) = cifrado::buscar(&self.datos, &c.id)? else {
+            return conflicto("Esa copia está cifrada con una clave que este servidor no tiene.");
+        };
+        if !m.sellado_con(&clave)? {
+            return conflicto("La copia está dañada: su manifiesto no coincide con la clave.");
+        }
+        Ok(Some(clave))
+    }
     fn corta(&self) -> Res<()> {
         if self.corte.load(Ordering::SeqCst) {
             return Err(Fallo::Parada);
@@ -500,6 +527,37 @@ pub(super) fn toca(aj: &Value, u: &Value, intento: f64, ahora: NaiveDateTime) ->
     otra_vez || unix(toca) > intento.max(aj["desde"].as_f64().unwrap_or(0.))
 }
 
+/// Un examen en marcha, una clase que ha reservado sitio o un horario que ahora tiene encendidos sus equipos.
+fn hay_clase(bd: &Connection, unix: f64, ahora: NaiveDateTime) -> Result<bool, Error> {
+    let hay = bd
+        .prepare("SELECT 1 FROM examenes WHERE estado IN('marcha','cerrando') UNION ALL SELECT 1 FROM reservas WHERE recurso='memoria' AND sitio=1 AND inicio<=?1 AND fin>?1")?
+        .exists([unix])?;
+    let hoy = ahora.date().format("%Y-%m-%d").to_string();
+    let festivo = ajuste(bd, "festivos")?
+        .as_array()
+        .is_some_and(|l| l.iter().any(|d| d.as_str() == Some(&hoy)));
+    if hay || festivo {
+        return Ok(hay);
+    }
+    let dia = ahora.weekday().num_days_from_monday().to_string();
+    let reloj = ahora.format("%H:%M").to_string();
+    let mut s = bd.prepare("SELECT dias,encender,apagar,saltar FROM horarios WHERE activo=1 AND encender<>'' AND apagar<>''")?;
+    let mut filas = s.query([])?;
+    while let Some(f) = filas.next()? {
+        let [dias, encender, apagar, saltar]: [String; 4] =
+            [f.get(0)?, f.get(1)?, f.get(2)?, f.get(3)?];
+        let dentro = if encender <= apagar {
+            encender <= reloj && reloj < apagar
+        } else {
+            encender <= reloj || reloj < apagar
+        };
+        if dentro && dias.contains(&dia) && saltar != hoy {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 impl PortalSolo {
     pub(crate) fn vigilar_copias(self: &Arc<Self>) {
         let portal = Arc::downgrade(self);
@@ -532,6 +590,10 @@ impl PortalSolo {
             intento.as_f64().unwrap_or(0.),
             Local::now().naive_local(),
         ) {
+            return Ok(());
+        }
+        // La programada espera a que no haya clase; en cuanto acaba, sigue tocando y se hace.
+        if hay_clase(&self.estado()?.bd.0, hora()?, Local::now().naive_local())? {
             return Ok(());
         }
         let turno = self.turno("Copia de seguridad")?;
@@ -731,6 +793,12 @@ impl PortalSolo {
         let Some(ruta) = ruta.filter(|s| texto_llano(s)).map(sitios::pelar) else {
             return mal("Revisa la carpeta.");
         };
+        let frase = match d.get("cifrado") {
+            None | Some(Value::Null) => None,
+            Some(Value::Bool(false)) => Some(None),
+            Some(Value::String(s)) => Some(Some(s.as_str())),
+            _ => return mal("Revisa la clave de las copias."),
+        };
         let _uno = tomar(&self.copias.ajustando);
         let aj = ajustes(&self.estado()?.bd.0)?;
         // Cambiar la hora con el NAS apagado no debe dar por buena la carpeta vacía que queda debajo.
@@ -742,8 +810,21 @@ impl PortalSolo {
             let (c, senal, red) = self.copias.estrenar(ruta)?;
             (json!(c.to_string_lossy()), json!(senal), json!(red))
         };
+        // Se guarda antes que el ajuste: nunca puede quedar puesta una clave que no esté.
+        let cifrado = match frase {
+            None => None,
+            Some(None) => Some(Value::Null),
+            Some(Some(s)) => {
+                let clave = Clave::nueva(s)?;
+                cifrado::guardar(&self.copias.datos, &clave)?;
+                Some(json!(clave.id()))
+            }
+        };
         self.escribir(huella, true, |t, _, ahora| {
             let mut aj = ajustes(t)?;
+            if let Some(c) = cifrado {
+                aj["cifrado"] = c;
+            }
             for k in ["activa", "cada", "dia", "hora", "conservar"] {
                 aj[k] = d[k].clone();
             }
@@ -864,6 +945,7 @@ impl PortalSolo {
                             .map(|q| &q.nombre)
                             .collect::<Vec<_>>();
                         for (k, v) in [
+                            ("cifrada", json!(m.cifrado.is_some())),
                             ("cuando", json!(m.cuando)),
                             ("quien", json!(m.quien)),
                             ("bytes", json!(total)),
@@ -892,13 +974,16 @@ impl PortalSolo {
             };
             json!({"copias":[],"libre":0,"mal":s})
         });
+        let cifrado = aj["cifrado"].is_string();
         let mut aj = aj;
         if let Some(o) = aj.as_object_mut() {
+            o.remove("cifrado");
             o.remove("senal");
             o.remove("red");
         }
         for (k, v) in [
             ("ajustes", aj),
+            ("cifrado", json!(cifrado)),
             (
                 "por_defecto",
                 json!(self.copias.por_defecto().to_string_lossy()),
@@ -1025,6 +1110,56 @@ mod pruebas {
                 (cuando, fallos) = (unix(dia(d, h, m)), fallos + 1);
             }
         }
+    }
+    #[test]
+    fn hora_de_clase() {
+        let bd = Connection::open_in_memory().unwrap();
+        bd.execute_batch(
+            "CREATE TABLE examenes(estado TEXT); CREATE TABLE ajustes(clave TEXT, valor TEXT);
+             CREATE TABLE reservas(recurso TEXT, sitio INTEGER, inicio REAL, fin REAL);
+             CREATE TABLE horarios(dias TEXT, encender TEXT, apagar TEXT, activo INTEGER, saltar TEXT);",
+        )
+        .unwrap();
+        let hay = |h, m| hay_clase(&bd, 1000., dia(1, h, m)).unwrap(); // lunes
+        let si = |sql: &str, esperado: bool| {
+            bd.execute_batch(sql).unwrap();
+            assert_eq!(hay(9, 0), esperado, "{sql}");
+        };
+        si("", false);
+        si(
+            "INSERT INTO examenes VALUES('programado'),('acabado')",
+            false,
+        );
+        si(
+            "UPDATE examenes SET estado='marcha' WHERE estado='acabado'",
+            true,
+        );
+        si(
+            "UPDATE examenes SET estado='cerrando' WHERE estado='marcha'",
+            true,
+        );
+        si("DELETE FROM examenes", false);
+        si(
+            "INSERT INTO reservas VALUES('memoria',0,0,2000),('gpu',1,0,2000),('memoria',1,0,1000),('memoria',1,1001,2000)",
+            false,
+        );
+        si("INSERT INTO reservas VALUES('memoria',1,1000,1001)", true);
+        si("DELETE FROM reservas", false);
+        si(
+            "INSERT INTO horarios VALUES('0','08:00','10:00',1,'')",
+            true,
+        );
+        assert!(hay(8, 0) && hay(9, 59) && !hay(7, 59) && !hay(10, 0));
+        si("UPDATE horarios SET dias='1'", false);
+        si("UPDATE horarios SET dias='0', activo=0", false);
+        si("UPDATE horarios SET activo=1, saltar='2027-03-01'", false);
+        si("UPDATE horarios SET saltar='', apagar=''", false);
+        si("UPDATE horarios SET encender='', apagar='10:00'", false);
+        si("UPDATE horarios SET encender='22:00', apagar='10:00'", true);
+        si(
+            "INSERT INTO ajustes VALUES('festivos','[\"2027-03-01\"]')",
+            false,
+        );
     }
     #[test]
     fn plazo_que_no_vuelve() {
