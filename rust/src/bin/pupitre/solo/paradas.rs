@@ -105,6 +105,7 @@ pub(super) fn leer(bd: &Connection, p: Option<&Persona>, id: &str) -> Result<Opt
             "tiempo" => "Se ha parado solo: llevaba encendido el tiempo máximo.",
             "inactividad" => "Se ha parado solo porque nadie lo estaba usando.",
             "reserva" => "Ha terminado la reserva.",
+            "grafica" => "Se ha parado porque otra persona tiene reservada la gráfica.",
             "memoria" => "Se ha parado para dejar memoria a una clase con reserva.",
             "examen" => "Se ha parado por un examen.",
             "entrega" => "Se ha parado para guardar una entrega.",
