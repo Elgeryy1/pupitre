@@ -121,8 +121,12 @@ with sync_playwright() as pw:
     ok("se avisa de que tiene el código de Ana", x["coincidencias"] == [{"criterio": 2, "de": "Ana Gil"}], x.get("coincidencias"))
     d.get_by_role("button", name="Revisar a José Núñez").click(); q = d.get_by_role("dialog"); q.get_by_text("Como la ve José Núñez").click(); foto(d, "02-persona"); q.get_by_role("button", name="Cancelar").click()
 
-    vm(esc["ana"]["uuid"], "systemd-run --on-active=2 systemctl reboot"); time.sleep(20)
-    ok("tras reiniciar vuelve a contestar", espera(lambda: vm(esc["ana"]["uuid"], "echo si") == "si", 300))
+    def arranque():
+        try: return vm(esc["ana"]["uuid"], "cat /proc/sys/kernel/random/boot_id")
+        except Exception: return None                                   # mientras reinicia no hay agente
+
+    antes = arranque(); vm(esc["ana"]["uuid"], "systemd-run --on-active=2 systemctl reboot")
+    ok("tras reiniciar vuelve a contestar", espera(lambda: arranque() not in (None, antes), 300))
     resolver(esc["ana"]["uuid"], ana, ana["codigo"])
     r = corregir()
     ok("los datos no cambian y la nota tampoco", r["ana"]["datos"] == ana and r["jose"]["datos"] == jose and r["ana"]["propuesta"] == 10, r["ana"])
