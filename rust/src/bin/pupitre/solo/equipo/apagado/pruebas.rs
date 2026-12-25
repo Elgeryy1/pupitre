@@ -256,7 +256,7 @@ fn manda_la_regla_mas_concreta_sin_pasar_del_tope() -> Result<(), Error> {
             })?;
     let regla = |ambito: &str, clave: &str, tras: Option<i64>| -> Result<(), Error> {
         e.bd.0.execute(
-            "INSERT OR REPLACE INTO apagado_reglas VALUES('general',?,?,?,NULL)",
+            "INSERT OR REPLACE INTO apagado_reglas VALUES('general',?,?,?,NULL,NULL,NULL)",
             params![ambito, clave, tras],
         )?;
         Ok(())
@@ -304,7 +304,7 @@ fn las_reglas_no_paran_lo_que_esta_en_uso_ni_lo_protegido() -> Result<(), Error>
     let e = &mut *e;
     e.equipos.inicio = 1000.;
     e.bd.0.execute(
-        "INSERT INTO apagado_reglas VALUES('general','persona',(SELECT CAST(dueno AS TEXT) FROM escritorios),10,NULL)",
+        "INSERT INTO apagado_reglas VALUES('general','persona',(SELECT CAST(dueno AS TEXT) FROM escritorios),10,NULL,NULL,NULL)",
         [],
     )?;
     // Con una entrega en curso no hay ni aviso.
@@ -382,5 +382,86 @@ fn sin_uso_suspende_solo_si_se_elige() -> Result<(), Error> {
             assert_eq!(datos(e)?.1, suspender::DESCARTADO);
         }
     }
+    Ok(())
+}
+
+#[test]
+fn no_se_prorroga_contra_la_grafica_de_otra_persona() -> Result<(), Error> {
+    let t = tempfile::tempdir()?;
+    let p = portal_de_prueba(
+        t.path(),
+        "UPDATE escritorios SET estado='listo',encendido=1000;
+        INSERT INTO recursos(id,nombre,unidades,obligatoria,creado) VALUES('tarjeta','Gráfica',1,0,0);
+        INSERT INTO usa VALUES('e','tarjeta',2000);
+        INSERT INTO graficas_puestas VALUES('0000:01:00.0','e',0);",
+    )?;
+    let e = p.estado()?;
+    let (d, _) = reglas::dueno(&e.bd.0, "e")?;
+    let yo = Persona {
+        id: d.persona,
+        rol: Rol::Docente,
+        categoria: d.categoria,
+    };
+    let que = prorroga::que(&e.bd.0, &yo, "e", (1800., true), 1500.)?;
+    assert!(que.motivo().is_some_and(|m| m.contains("gráfica")));
+    // Sin nadie esperando la tarjeta, se puede.
+    e.bd.0.execute("UPDATE usa SET hasta=0", [])?;
+    let que = prorroga::que(&e.bd.0, &yo, "e", (1800., true), 1500.)?;
+    assert!(que.boton().is_some());
+    Ok(())
+}
+
+#[test]
+fn la_prorroga_alarga_los_dos_plazos_y_se_cuenta() -> Result<(), Error> {
+    let t = tempfile::tempdir()?;
+    let p = portal_de_prueba(
+        t.path(),
+        "UPDATE escritorios SET estado='listo',encendido=1000;",
+    )?;
+    let mut e = p.estado()?;
+    let e = &mut *e;
+    e.equipos.inicio = 1000.;
+    e.bd.0.execute(
+        "INSERT INTO apagado_reglas VALUES('general','persona',(SELECT CAST(dueno AS TEXT) FROM escritorios),NULL,10,30,1)",
+        [],
+    )?;
+    apagados(e, 1400.)?;
+    assert_eq!(aviso_de(e)?, Some((1700., false)));
+    let (yo, _) = reglas::dueno(&e.bd.0, "e")?;
+    let yo = Persona {
+        id: yo.persona,
+        rol: serde_json::from_value(json!(yo.rol))?,
+        categoria: yo.categoria,
+    };
+    let que =
+        |e: &Estado, fin: f64, ahora: f64| prorroga::que(&e.bd.0, &yo, "e", (fin, false), ahora);
+    let prorroga::Que::Alargar {
+        minutos: 30,
+        contar: true,
+    } = que(e, 1700., 1500.)?
+    else {
+        panic!("no deja alargar");
+    };
+    prorroga::alargar(&e.bd.0, "e", 3500., true)?;
+    e.equipos.avisados.clear();
+    // Ni para ni avisa hasta que se acerque la hora nueva.
+    for ahora in [1700., 2500., 3100.] {
+        assert!(!apagados(e, ahora)?);
+        assert_eq!(aviso_de(e)?, None);
+    }
+    apagados(e, 3250.)?;
+    assert_eq!(aviso_de(e)?, Some((3550., false)));
+    assert!(
+        que(e, 3550., 3250.)?
+            .motivo()
+            .is_some_and(|m| m.contains("1 vez"))
+    );
+    assert!(apagados(e, 3550.)?);
+    // Encendido otra vez, la cuenta empieza de nuevo.
+    e.bd.0.execute(
+        "UPDATE escritorios SET estado='listo',encendido=4000,prorroga=0",
+        [],
+    )?;
+    assert!(que(e, 4600., 4400.)?.boton().is_some());
     Ok(())
 }

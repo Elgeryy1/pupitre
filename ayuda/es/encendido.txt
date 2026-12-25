@@ -15,7 +15,9 @@ consigue: Empezar la clase con todo en marcha y que nada se quede encendido desp
 Si falla
 - Hoy no hay clase: en {horarios} pulsa [Hoy no].
 - No quieres que se inicien los que faltan: pulsa [Parar lo que queda].
-- Alguien necesita más rato: que inicie su escritorio otra vez. Si le sale el aviso con [Dar 30 minutos más], que lo pulse.
+- Alguien necesita más rato: si le sale el aviso con [Seguir 30 minutos más] o [Dar 30 minutos más], que lo pulse. Si no, que inicie su escritorio otra vez.
+- Quieres decidir las prórrogas: en {apagado}, con [Nueva regla], quien gestiona dice si quien usa el escritorio puede prorrogar, cuántos minutos y cuántas veces cada vez que se enciende.
+- No deja prorrogar y dice por qué: lo apaga un horario, hay una reserva de otros, falta memoria para lo que viene o ya se han gastado las veces.
 - Se apagan sin que haya horario: quien gestiona el portal ha puesto un límite en {apagado}. En [Información] de cada escritorio sale qué regla se le aplica y de dónde viene.
 - Un grupo o una persona necesita otro plazo: quien gestiona entra en {apagado} y pulsa [Nueva regla]. Manda lo más concreto: persona, grupo y tipo de cuenta; con varios grupos, el plazo más corto. Nunca se pasa del límite de la categoría. Estas reglas no paran lo que se está usando, y nada se para solo en un examen, con una entrega en curso o con reserva.
 - No se encienden todos: no quedaba memoria. Haz una reserva para la próxima.

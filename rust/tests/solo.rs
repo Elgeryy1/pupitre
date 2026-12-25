@@ -25,6 +25,11 @@ fn equipos_y_medios() -> std::io::Result<()> {
 }
 
 #[test]
+fn limpieza_de_lo_que_no_se_usa() -> std::io::Result<()> {
+    probar("tests/desuso_solo.py")
+}
+
+#[test]
 fn portal_sin_python() -> std::io::Result<()> {
     probar("tests/solo.py")
 }
@@ -1044,4 +1049,9 @@ fn grafica_en_uso_no_se_toca() -> std::io::Result<()> {
 #[test]
 fn varios_almacenes() -> std::io::Result<()> {
     probar("tests/almacenes_solo.py")
+}
+
+#[test]
+fn prorroga_del_apagado() -> std::io::Result<()> {
+    probar("tests/prorroga_solo.py")
 }

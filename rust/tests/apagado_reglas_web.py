@@ -35,7 +35,7 @@ async def vuelta(navegador, url, sesiones, ancho):
     d = p.get_by_role("dialog", name="Nueva regla de apagado")
     await d.get_by_label("Para").select_option("general|grupo|A")
     await d.get_by_role("button", name="Guardar").click()
-    await d.get_by_text("Elige al menos un plazo.").wait_for()
+    await d.get_by_text("Elige al menos un plazo o si se puede prorrogar.").wait_for()
     await d.get_by_label("Si nadie lo usa durante").select_option("60")
     await foto(p, "nueva")
     await d.get_by_role("button", name="Guardar").click()

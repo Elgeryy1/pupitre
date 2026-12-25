@@ -6,13 +6,12 @@ palabras: plantilla; modelo; instalar programas; instalar un programa para todos
 consigue: Un ordenador modelo con los programas que necesitas. Cada persona recibirá una copia. A ese modelo lo llamamos plantilla.
 
 1. En {inicio}, pulsa [Nuevo escritorio] y [Crear escritorio]. Es tuyo, para prepararlo.
+  Para redes y servicios puede haber una «Debian 13 mínima»: solo texto, y admite desde 256 MB de memoria. Si no sale, la pone quien administra el servidor.
 2. Ábrelo e instala lo que quieras. Cierra tus cuentas y borra lo personal: se copia todo.
 3. Vuelve a {inicio} con el escritorio en marcha. En [Más opciones|menu] elige [Guardar como plantilla].
 4. Ponle un nombre que se entienda y pulsa [Guardar plantilla]. El escritorio se para y tarda unos minutos.
 5. Entra en {plantillas}. Con [Compartir] decides quién más puede usarla.
 6. Ya puedes elegirla al preparar una clase. Mira @primera-clase.
-
-Para redes y servicios puede haber una «Debian 13 mínima»: solo texto, y admite desde 256 MB de memoria. Si no sale, la pone quien administra el servidor.
 
 Si falla
 - No me sale [Guardar como plantilla]: el escritorio tiene que estar en marcha.

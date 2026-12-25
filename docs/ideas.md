@@ -49,7 +49,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ✅ Iniciar, parar o eliminar varios escritorios marcados
 - ✅ Editar varios escritorios marcados
 - ⬜ Aviso dentro del escritorio antes de apagarlo (hecho en la rama `g/aviso-apagado`, sin unir ni probar con máquinas de verdad)
-- ⬜ Apagado automático por tipo de cuenta, grupo y persona (hecho en la rama `g/apagado-personas`, sin unir)
+- ⬜ Apagado automático por tipo de cuenta, grupo y persona (hecho en la rama `g/apagado-personas`, sin unir; la prórroga con límites, en `g/prorroga-apagado`)
 - ⬜ Traer un disco ya hecho, por ejemplo de VirtualBox (hecho en su rama `g/traer-disco`, sin unir)
 - ⬜ Imágenes para elegir en cada escritorio
 - ⬜ Arranque por red y orden de arranque
@@ -82,7 +82,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 **Discos y copias**
 - ⬜ Comprobar, reparar y compactar discos, con repaso nocturno (hecho en la rama `g/cuidar-discos`; `g/taller-discos` añade soltar de la plantilla, hacerlo desde cada escritorio y cuidar el de las plantillas; sin unir)
 - ⬜ Meter el segundo disco en los puntos de recuperación (hecho en la rama `g/disco-en-puntos`, sin unir)
-- ⬜ Mandar a la papelera lo que nadie usa, con aviso
+- ⬜ Mandar a la papelera lo que nadie usa, con aviso: apagado de fábrica, con fecha, tope diario y sin borrar nada del todo (solo portal en Rust; hecho en la rama `g/limpieza-desuso`, sin unir)
 - ⬜ Previsión: «a este ritmo se llena en 18 días» (hecha en la rama `g/prevision-disco`, sin unir)
 - ⬜ Ensayo semanal: restaurar una copia y ver que arranca (empezado en `servidor`)
 - ⬜ Copias cifradas y que no arranquen en hora de clase
