@@ -87,7 +87,8 @@ async def arrancar(datos,modo="solo",escucha="127.0.0.1"):
         stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
 
 @asynccontextmanager
-async def rust(datos):
+async def rust(datos,de_golpe=False):
+    """Al salir se le pide parar. `de_golpe` lo mata sin avisar: lo que esté a medias se queda a medias."""
     proceso=await arrancar(datos)
     try:
         linea=(await asyncio.wait_for(proceso.stdout.readline(),10)).decode().strip()
@@ -96,7 +97,7 @@ async def rust(datos):
         yield linea.removeprefix("Pupitre en ")
     finally:
         if proceso.returncode is None:
-            proceso.terminate()
+            proceso.kill() if de_golpe else proceso.terminate()
         await proceso.wait()
 
 def otro_puerto(db):
