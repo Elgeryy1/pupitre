@@ -234,6 +234,8 @@ document.addEventListener("fullscreenchange", () => { const si = !!document.full
 $("asoma").onclick = () => { document.body.classList.toggle("con-barra"); };
 
 for (const b of document.querySelectorAll("[data-ico]")) { const t = b.textContent; b.title = t; b.replaceChildren(icono(b.dataset.ico), h("span", {}, t)); }
+// En un móvil la barra ocupa varias filas: lo que va debajo de ella se coloca según lo que mida, para no taparle los botones.
+new ResizeObserver(([x]) => document.body.style.setProperty("--alto-barra", x.target.offsetHeight + "px")).observe(document.querySelector(".barra"));
 document.documentElement.dataset.tema = localStorage.getItem("tema") || (matchMedia("(prefers-color-scheme: dark)").matches ? "oscuro" : "claro");
 if (libre) { $("volver").hidden = $("corte-volver").hidden = true; addEventListener("hashchange", () => location.reload()); }
 // Si el portal no contesta tres veces seguidas, la imagen está parada aunque el navegador no se haya enterado del corte.
