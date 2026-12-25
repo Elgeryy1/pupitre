@@ -15,8 +15,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use virt::{
-    domain::Domain, error::Error as Fallo, network::Network,
-    storage_pool::StoragePool, stream::Stream, sys,
+    domain::Domain, error::Error as Fallo, network::Network, storage_pool::StoragePool,
+    stream::Stream, sys,
 };
 use xmltree::{Element, EmitterConfig, XMLNode};
 
@@ -613,7 +613,9 @@ impl Maquinas {
             let variables = x.get_child("os").is_some_and(|os| {
                 let aparte = os.get_child("nvram");
                 es(&texto(os, "nvram"))
-                    || aparte.and_then(|n| dato(n, "source", "file")).is_some_and(es)
+                    || aparte
+                        .and_then(|n| dato(n, "source", "file"))
+                        .is_some_and(es)
             });
             variables || aparatos(x, "disk").any(|d| dato(d, "source", "file").is_some_and(es))
         }))
@@ -1054,9 +1056,7 @@ impl Maquinas {
             Ok(())
         };
         // Que falle una no deja congeladas a las demás.
-        uuids
-            .into_iter()
-            .fold(Ok(()), |res, u| res.and(soltar(u)))
+        uuids.into_iter().fold(Ok(()), |res, u| res.and(soltar(u)))
     }
 }
 

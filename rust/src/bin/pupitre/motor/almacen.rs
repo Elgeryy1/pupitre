@@ -1,8 +1,6 @@
 //! Discos del almacén de libvirt. Traduce esa mitad de `vdi/motor.py` con las firmas del trait `Motor`.
 //! Aún no está conectado al portal: solo lo usa `pupitre motor discos`, siempre sobre `test:///default`.
-use super::{
-    Enlace, Error, Plazos, almacenes::Varios, libvirt as c_libvirt, maquinas::codigo,
-};
+use super::{Enlace, Error, Plazos, almacenes::Varios, libvirt as c_libvirt, maquinas::codigo};
 use crate::solo::{
     almacenes::Almacenes,
     motor::{Contenido, Disco, GIB, Medida, base_escrita},
@@ -754,7 +752,7 @@ impl Almacen {
             return Err("La base del disco no es la esperada.".into());
         }
         // Desde la versión 3 los datos pueden estar en otro archivo, el que diga su cabecera: sería cualquiera del servidor.
-        if qcow2 && b[..n].get(79).is_some_and(|x| x & 4 != 0) && b[4..8] >= [0, 0, 0, 3] {
+        if qcow2 && b[..n].get(79).is_some_and(|x| x & 4 != 0) && b[4..8] >= [0, 0, 0, 3][..] {
             return Err("El disco guarda sus datos en otro archivo.".into());
         }
         let permisos = if plantilla {
@@ -1921,7 +1919,10 @@ pub(super) mod pruebas {
         let (tx, rx) = std::sync::mpsc::channel();
         thread::spawn(move || tx.send(l.bajar("x", None).err().map(|e| e.to_string())));
         let e = rx.recv_timeout(Duration::from_secs(8))?;
-        assert!(e.as_ref().is_some_and(|e| e.contains("no contesta")), "{e:?}");
+        assert!(
+            e.as_ref().is_some_and(|e| e.contains("no contesta")),
+            "{e:?}"
+        );
         Ok(())
     }
     #[test]
@@ -1949,10 +1950,9 @@ pub(super) mod pruebas {
     #[test]
     fn si_escriben_en_el_origen_la_copia_no_vale() -> Res<()> {
         let (_t, m, a) = preparar()?;
-        let copias: [&dyn Fn() -> Res<()>; 2] = [
-            &|| a.copiar_disco("vdi-uno", "vdi-c"),
-            &|| a.copiar_crudo("vdi-uno", "vdi-c"),
-        ];
+        let copias: [&dyn Fn() -> Res<()>; 2] = [&|| a.copiar_disco("vdi-uno", "vdi-c"), &|| {
+            a.copiar_crudo("vdi-uno", "vdi-c")
+        }];
         for copiar in copias {
             m.fallar(json!({"escriben":1}));
             assert!(copiar().is_err());

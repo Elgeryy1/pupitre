@@ -1151,7 +1151,8 @@ fn el_buzon_se_suelta_al_cerrar() -> Res<()> {
 }
 #[test]
 fn un_tpm_a_medio_olvidar_no_es_el_escritorio() -> Res<()> {
-    let resto = json!({"maquinas":{"a":{"nombre":"vdi-olvidar-a","xml":"<domain/>","estado":[5,0]}}});
+    let resto =
+        json!({"maquinas":{"a":{"nombre":"vdi-olvidar-a","xml":"<domain/>","estado":[5,0]}}});
     let (f, m) = de_mentira(resto, json!({}))?;
     assert!(m.propia("a")?.is_none());
     m.forzar("a")?;
