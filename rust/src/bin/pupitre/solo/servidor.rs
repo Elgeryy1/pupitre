@@ -211,7 +211,10 @@ fn un_motor_que_no_contesta_no_hace_esperar() -> Result<(), Error> {
     let v: &'static Versiones = Box::leak(Default::default());
     let (contesta, respuesta) = std::sync::mpsc::channel();
     std::thread::spawn(move || contesta.send((v.ver(&uri), v.ver(&uri))));
-    assert_eq!(respuesta.recv_timeout(Duration::from_secs(3))?, (None, None));
+    assert_eq!(
+        respuesta.recv_timeout(Duration::from_secs(3))?,
+        (None, None)
+    );
     // Se ha preguntado de verdad, una sola vez, y sigue sin respuesta.
     let fin = Instant::now() + Duration::from_secs(5);
     let _llega = loop {
