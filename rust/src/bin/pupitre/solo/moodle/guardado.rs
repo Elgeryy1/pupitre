@@ -18,7 +18,8 @@ struct Parada {
     congelada: f64,
     discos: Vec<(&'static str, String)>,
 }
-type Hecho<T> = Result<Result<T, String>, Error>;
+/// Si no se puede copiar: si hay que volver a encenderlo y el motivo.
+type Hecho<T> = Result<Result<T, (bool, String)>, Error>;
 
 /// Huella de la entrega: la de la lista de huellas de sus discos, siempre en el mismo orden.
 fn total(huellas: &[(&str, String)]) -> String {
@@ -53,7 +54,7 @@ fn parar(bd: &Connection, m: &mut dyn Motor, t: &Turno, ahora: f64) -> Hecho<Opt
     });
     let Some(((_, estado), [disco, disco2, nvram])) = e else {
         let m = "El escritorio se eliminó antes de guardarlo. No se ha entregado nada.";
-        return Ok(Err(m.into()));
+        return Ok(Err((false, m.into())));
     };
     if escritorios::ocupado(&estado).is_some() {
         return Ok(Ok(None));
@@ -80,7 +81,8 @@ fn parar(bd: &Connection, m: &mut dyn Motor, t: &Turno, ahora: f64) -> Hecho<Opt
         ocupan += m.medida(v)?.ocupado;
     }
     if m.espacio_de(&discos[0].1)?.1 - ocupan < SITIO {
-        return Ok(Err(SIN_SITIO.into()));
+        // Ya está parado y eso se apunta: quien llama lo vuelve a encender.
+        return Ok(Err((viva, SIN_SITIO.into())));
     }
     bd.execute(
         "UPDATE escritorios SET estado='copiando' WHERE id=?",
@@ -161,8 +163,7 @@ impl PortalSolo {
                 });
                 (p.viva, aviso)
             }
-            // Lo que se había empezado a parar ha vuelto a como estaba.
-            Ok(Err(m)) => (false, Some(m)),
+            Ok(Err((viva, m))) => (viva, Some(m)),
             Err(_) => (
                 false,
                 Some("Tu escritorio no se ha parado a tiempo y no se ha entregado nada. Apágalo desde dentro y vuelve a entregar.".into()),
