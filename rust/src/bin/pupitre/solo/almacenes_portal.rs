@@ -96,10 +96,10 @@ fn cosas(bd: &Connection, bases: &BTreeSet<String>) -> Result<Vec<Cosa>, Error> 
         discos.retain(|d| !d.is_empty());
         let motivo = if e["estado"] == "suspendido" {
             suspender::SUSPENDIDO
-        } else if !matches!(e["estado"].as_str(), Some("apagado" | "error")) {
-            "Tiene que estar parado."
         } else if discos.iter().any(|d| cuidando.contains(d)) {
             CUIDANDOSE
+        } else if !matches!(e["estado"].as_str(), Some("apagado" | "error")) {
+            "Tiene que estar parado."
         } else if discos.iter().any(|d| bases.contains(d)) {
             "Hay otros discos que salen de él."
         } else {
