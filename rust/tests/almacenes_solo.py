@@ -1,11 +1,9 @@
 """Varios almacenes y mover discos entre ellos: permitido, denegado, sin montar, lleno a mitad y corte a mitad.
 Los discos son archivos pequeños con cabecera qcow2 y las carpetas, temporales. No se abre libvirt."""
 import asyncio
-import contextlib
 import json
 import os
 from pathlib import Path
-import sqlite3
 import tempfile
 
 import aiohttp
@@ -27,6 +25,7 @@ def semilla(a):
     # La crea el portal de Rust al arrancar; para sembrarla antes, con la misma forma.
     a.hacer("CREATE TABLE IF NOT EXISTS puntos_disco2(punto TEXT PRIMARY KEY, volumen TEXT NOT NULL, gb INTEGER NOT NULL)")
     a.hacer("INSERT INTO puntos_disco2 VALUES('p1','vdi-e-p1-d2.qcow2',1)")
+    a.hacer("UPDATE escritorios SET estado='suspendido' WHERE id='g'")
     a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado,dueno) VALUES('suelta','Suelta','vdi-suelta','lista',0,1)")
 
 
@@ -57,11 +56,6 @@ class Portal:
 
 def cosa(v, i):
     return next(x for x in v["cosas"] if x["id"] == i)
-
-
-def apuntar(datos, sql):
-    with contextlib.closing(sqlite3.connect(datos / "portal.db")) as bd, bd:
-        bd.execute(sql)
 
 
 def hay(carpeta):
@@ -101,10 +95,8 @@ async def principal(cliente):
                 await p.mover("plantilla", "base", "Grande", 409)    # salen discos de ella
                 await p.mover("escritorio", "f", "Principal", 409)   # ya está
                 # Suspendido: su memoria va con ese disco.
-                apuntar(datos, "UPDATE escritorios SET estado='suspendido' WHERE id='e'")
-                r = await p.mover("escritorio", "e", "Grande", 409)
+                r = await p.mover("escritorio", "g", "Grande", 409)
                 assert "suspendido" in r["error"] and hay(grande) == [], r
-                apuntar(datos, "UPDATE escritorios SET estado='apagado' WHERE id='e'")
 
                 v = await p("GET", "almacenes")
                 assert [x["nombre"] for x in v["almacenes"]] == ["Principal", "Grande", "Otro"], v
