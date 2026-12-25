@@ -615,6 +615,150 @@ async def repaso(cliente, pasos, t):
     os.environ["VDI_PRUEBA_DISCOS_MS"] = "3600000"
 
 
+async def mover(p, tipo, i, a, cod=202):
+    r = await p("almacenes/mover", dict(tipo=tipo, id=i, almacen=a), cod=cod)
+    if cod != 202:
+        return r
+    return await movido(p)
+
+
+async def movido(p):
+    for _ in range(600):
+        v = await p("almacenes")
+        if v["traslado"]["fase"] != "moviendo":
+            assert v["traslado"]["fase"] == "hecho", v["traslado"]
+            return v
+        await asyncio.sleep(.02)
+    raise AssertionError("no acaba de mover")
+
+
+async def otro_almacen(cliente, pasos, t):
+    """El taller con los discos en otro almacén, y sin cruzarse con quien los mueve."""
+    # En disco: la carpeta temporal de siempre está en memoria y puede no admitirse.
+    with tempfile.TemporaryDirectory(dir="/var/tmp") as fuera:
+        grande, mando, mirar, apurado = Path(fuera) / "grande", t / "mando", t / "mirar", t / "principal-lleno"
+        grande.mkdir()
+        mirar.mkdir(exist_ok=True)
+        puesto = dict(VDI_ALMACENES=f"Grande={grande}", VDI_PRUEBA_SIN_MONTAR="1", VDI_PRUEBA_MOVER=str(mando),
+                      VDI_PRUEBA_LLENO=str(apurado))
+        os.environ.update(puesto)
+        try:
+            await en_otro_almacen(cliente, pasos, grande, mando, mirar, apurado)
+        finally:
+            for x in puesto:
+                os.environ.pop(x, None)
+
+
+async def en_otro_almacen(cliente, pasos, grande, mando, mirar, apurado):
+    async with portales(libre) as (_, _, datos, sesiones):
+        c = llenar_libres(datos)
+        g = grande / "discos"
+
+        def visto(ruta):
+            # La base de estos discos de prueba va por su nombre: se mira con una copia al lado.
+            (mirar / "vdi-base").write_bytes((c / "vdi-base").read_bytes())
+            (mirar / "mirado").write_bytes(ruta.read_bytes())
+            return contenido(mirar, "mirado", mirar)
+
+        vistos_e, vistos_libre = visto(c / "vdi-e"), visto(c / "vdi-libre")
+        async with rust(datos) as base:
+            p = Portal(cliente, base, sesiones, datos)
+
+            async def suelto():
+                x = await p("estado")
+                e = next(e for e in x["escritorios"] if e["id"] == "e")
+                return e.get("suelto", False), next(t for t in x["plantillas"] if t["id"] == "base")["usos"]
+
+            # Mientras se cuida no se mueve
+            for ruta, tipo, i in (("cuidado/discos/e", "escritorio", "e"), ("cuidado/plantillas/libre", "plantilla", "libre")):
+                parar(pasos, "bajado")
+                await p(ruta + "/comprobar", {}, cod=202)
+                await llega(pasos, "bajado")
+                r = await mover(p, tipo, i, "Grande", 409)
+                assert "cuidando" in r["error"], r
+                cosas = (await p("almacenes"))["cosas"]
+                assert "cuidando" in next(x for x in cosas if x["id"] == i)["motivo"], cosas
+                (pasos / "bajado.para").unlink()
+                await (p.acabado(i) if tipo == "escritorio" else plantilla_acabada(p, i))
+            assert not list(g.iterdir())
+            await mover(p, "escritorio", "e", "Grande")
+            await mover(p, "plantilla", "libre", "Grande")
+            assert (g / p.escritorio()[0]).is_file() and (g / volumen_de(p, "libre")[0]).is_file()
+            assert await suelto() == (False, 3)
+            # Mientras se mueve no se cuida
+            for tipo, i, ruta in (("escritorio", "f", "cuidado/discos/f"), ("plantilla", "libre", "cuidado/plantillas/libre")):
+                mando.write_text("lento")
+                await p("almacenes/mover", dict(tipo=tipo, id=i, almacen="Grande" if i == "f" else "Principal"), cod=202)
+                r = await p(ruta + "/comprobar", {}, cod=409)
+                assert "ocup" in r["error"].lower() or "moviendo" in r["error"] or "Espera" in r["error"], r
+                mando.unlink()
+                await movido(p)
+            await mover(p, "plantilla", "libre", "Grande")
+            # Comprobar, compactar y soltar donde está, aunque el de siempre esté lleno
+            apurado.touch()
+            x = await p.hacer("e", "comprobar")
+            assert x["resultado"] == "bien", x
+            assert (await p("cuidado/discos/e"))["libre"] > 5 << 30
+            x = await p.hacer("e", "compactar")
+            nuevo = p.escritorio()[0]
+            assert "Compactado" in x["nota"] and (g / nuevo).is_file() and not (c / nuevo).exists(), (x, nuevo)
+            assert base_escrita_cruda(g / nuevo) == "vdi-base" and visto(g / nuevo) == vistos_e
+            await p.hacer("e", "soltar")
+            nuevo = p.escritorio()[0]
+            assert (g / nuevo).is_file() and not (c / nuevo).exists() and base_escrita_cruda(g / nuevo) is None
+            assert visto(g / nuevo) == vistos_e
+            assert await suelto() == (True, 2)
+            apurado.unlink()
+            # Moverlo no lo cambia: ni deja de estar suelto ni pasa por suelto el que no lo está
+            for a in ("Principal", "Grande"):
+                await mover(p, "escritorio", "e", a)
+                assert await suelto() == (True, 2), a
+            x = await p("estado")
+            assert not next(e for e in x["escritorios"] if e["id"] == "f").get("suelto"), x
+            # La plantilla se compacta y se repara sin salir de su almacén
+            apurado.touch()
+            await p("cuidado/plantillas/libre/compactar", {}, cod=202)
+            x = await plantilla_acabada(p, "libre")
+            nuevo = volumen_de(p, "libre")[0]
+            assert "Compactado" in x["nota"] and (g / nuevo).is_file() and not (c / nuevo).exists(), (x, nuevo)
+            assert visto(g / nuevo) == vistos_libre
+            apurado.unlink()
+            await mover(p, "plantilla", "rota", "Grande")
+            await p("cuidado/plantillas/rota/comprobar", {}, cod=202)
+            assert (await plantilla_acabada(p, "rota"))["resultado"] == "danado"
+            apurado.touch()
+            await p("cuidado/plantillas/rota/reparar", {"confirmar": True}, cod=202)
+            x = await plantilla_acabada(p, "rota")
+            nuevo = volumen_de(p, "rota")[0]
+            assert x["resultado"] == "bien" and (g / nuevo).is_file() and not (c / nuevo).exists(), (x, nuevo)
+            apurado.unlink()
+            # Lleno el suyo, aunque en el de siempre sobre
+            (grande / "lleno").touch()
+            assert (await p("cuidado/discos/f"))["libre"] <= 4 << 30
+            for accion in ("compactar", "soltar"):
+                r = await p(f"cuidado/discos/f/{accion}", {}, cod=409)
+                assert "No queda sitio" in r["error"], r
+            r = await p("cuidado/plantillas/libre/compactar", {}, cod=409)
+            assert "No queda sitio" in r["error"], r
+            (grande / "lleno").unlink()
+        # Sin montar no se toca, y el suelto sigue siéndolo
+        (grande / ".pupitre-almacen").unlink()
+        async with rust(datos) as base:
+            p = Portal(cliente, base, sesiones, datos)
+            for ruta in ("cuidado/discos/e", "cuidado/discos/f", "cuidado/plantillas/libre"):
+                r = await p(ruta + "/comprobar", {}, cod=409)
+                assert "no está montado" in r["error"], r
+            x = await p("estado")
+            assert next(e for e in x["escritorios"] if e["id"] == "e").get("suelto") is True, x
+
+
+def base_escrita_cruda(ruta):
+    """La base que dice la cabecera, sin abrirla: en otro almacén el nombre suelto no la encuentra."""
+    b = ruta.read_bytes()
+    donde, largo = struct.unpack_from(">QI", b, 8)
+    return b[donde:donde + largo].decode() if donde else None
+
+
 async def principal():
     with tempfile.TemporaryDirectory() as temporal:
         t = Path(temporal)
@@ -628,6 +772,7 @@ async def principal():
             await soltar(cliente, pasos, t)
             await plantillas(cliente, pasos, t)
             await sueltos(cliente, t)
+            await otro_almacen(cliente, pasos, t)
             await cortes(cliente, pasos, t)
             await sin_sitio(cliente, t)
             await repaso(cliente, pasos, t)
