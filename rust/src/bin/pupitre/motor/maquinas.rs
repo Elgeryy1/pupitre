@@ -1038,19 +1038,25 @@ impl Maquinas {
     }
     /// El portal se cayó con una copia en marcha: se cancela y se descongela, por si fue justo en ese momento.
     pub fn soltar_copias<'a>(&self, uuids: impl IntoIterator<Item = &'a str>) -> Res<()> {
-        let c = self.c()?;
-        for u in uuids {
-            let Some(d) = c.maquina(u)? else { continue };
+        let soltar = |u: &str| -> Res<()> {
+            let c = self.c()?;
+            let Some(d) = c.maquina(u)? else {
+                return Ok(());
+            };
             if !self.nuestro(&d.nombre()?) {
-                continue;
+                return Ok(());
             }
             if d.ocupada().unwrap_or(false) {
                 let _ = d.abortar();
             }
             let _ = d.tope_agente(AGENTE);
             self.descongelar(u, c.as_ref(), d.as_ref());
-        }
-        Ok(())
+            Ok(())
+        };
+        // Que falle una no deja congeladas a las demás.
+        uuids
+            .into_iter()
+            .fold(Ok(()), |res, u| res.and(soltar(u)))
     }
 }
 

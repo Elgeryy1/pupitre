@@ -1236,3 +1236,11 @@ fn las_variables_uefi_en_uso_no_se_borran() -> Res<()> {
     f.poner(json!({"maquinas":{}}), json!({}));
     k.borrar_disco("vdi-a-vars")
 }
+#[test]
+fn una_que_falla_no_deja_congeladas_a_las_demas() -> Res<()> {
+    let fallos = json!({"buscar":[{"mal":[38,"cortada"]}]});
+    let (f, m) = de_mentira(tres(json!({})), fallos)?;
+    assert!(m.soltar_copias(["a", "b"]).is_err());
+    assert_eq!(f.diario("descongelar"), [json!("b")]);
+    Ok(())
+}
