@@ -287,7 +287,11 @@ pub(super) fn vencidos(bd: &Connection, t: f64) -> Result<Vec<(String, String)>,
 
 /// Las gráficas. Quien arrancó con reserva se para al acabarla, como con lo demás. Quien no, sigue hasta que la
 /// tarjeta que tiene esté reservada por otra persona. En los dos casos `usa.hasta` dice cuándo, y se avisa antes.
-pub(super) fn vencidas(bd: &Connection, t: f64) -> Result<Vec<(String, &'static str)>, Error> {
+/// Cada una, con la causa que se apunta y el aviso que se le deja.
+pub(super) fn vencidas(
+    bd: &Connection,
+    t: f64,
+) -> Result<Vec<(String, &'static str, &'static str)>, Error> {
     struct Puesta {
         id: String,
         dueno: i64,
@@ -326,7 +330,11 @@ pub(super) fn vencidas(bd: &Connection, t: f64) -> Result<Vec<(String, &'static 
             // La han anulado: desde ahora cuenta el margen.
             x.nuevo = x.hasta.min(t);
             if t > x.nuevo + GRACIA {
-                res.push((x.id.clone(), "Ha terminado la reserva de la gráfica."));
+                res.push((
+                    x.id.clone(),
+                    "reserva",
+                    "Ha terminado la reserva de la gráfica.",
+                ));
             }
         }
         grupos.push(suyos);
@@ -358,7 +366,11 @@ pub(super) fn vencidas(bd: &Connection, t: f64) -> Result<Vec<(String, &'static 
     }
     for x in puestas {
         if !x.reserva && x.nuevo > 0. && t > x.nuevo + GRACIA {
-            res.push((x.id.clone(), "La gráfica está reservada por otra persona."));
+            res.push((
+                x.id.clone(),
+                "grafica",
+                "La gráfica está reservada por otra persona.",
+            ));
         }
         if x.nuevo != x.hasta {
             bd.execute(

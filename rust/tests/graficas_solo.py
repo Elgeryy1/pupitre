@@ -184,6 +184,8 @@ async def reservas_y_plazos(p, falso):
         return p.bd("SELECT estado FROM escritorios WHERE id='h2'") == [("apagado",)]
     await p.hasta_que(parado)
     assert p.bd("SELECT aviso FROM escritorios WHERE id='h2'") == [("La gráfica está reservada por otra persona.",)]
+    assert p.bd("SELECT motivo,detalle FROM paradas WHERE escritorio='h2'") == [
+        ("grafica", "La gráfica está reservada por otra persona.")]
     assert p.bd("SELECT estado FROM escritorios WHERE id='h1'") == [("listo",)]
     # Otro no puede colarse en la reservada, y se le dice cuándo queda libre.
     assert "Queda libre el" in (await p.iniciar("h3", 409))["error"]
@@ -204,6 +206,7 @@ async def reservas_y_plazos(p, falso):
         return p.bd("SELECT estado FROM escritorios WHERE id='a1'") == [("apagado",)]
     await p.hasta_que(parado_a1)
     assert p.bd("SELECT aviso FROM escritorios WHERE id='a1'") == [("Ha terminado la reserva de la gráfica.",)]
+    assert p.bd("SELECT motivo FROM paradas WHERE escritorio='a1'") == [("reserva",)]
     assert p.bd("SELECT estado FROM escritorios WHERE id='h1'") == [("listo",)]
     p.bd("DELETE FROM reservas")
     await p.parar()
