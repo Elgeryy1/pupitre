@@ -1138,3 +1138,14 @@ fn una_maquina_colgada_no_gasta_todos_los_hilos() -> Res<()> {
     Ok(())
 }
 mod instalar;
+#[test]
+fn el_buzon_se_suelta_al_cerrar() -> Res<()> {
+    let c = libvirt::conectar(URI)?;
+    let dentro = Arc::new(());
+    let suyo = dentro.clone();
+    let suscrita = libvirt::suscribir(&c, Box::new(move |_| drop(suyo.clone())))?;
+    drop(c);
+    drop(suscrita);
+    pronto(|| Arc::strong_count(&dentro) == 1);
+    Ok(())
+}

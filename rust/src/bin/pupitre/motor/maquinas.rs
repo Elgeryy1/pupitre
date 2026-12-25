@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use virt::{
-    connect::Connect, domain::Domain, error::Error as Fallo, network::Network,
+    domain::Domain, error::Error as Fallo, network::Network,
     storage_pool::StoragePool, stream::Stream, sys,
 };
 use xmltree::{Element, EmitterConfig, XMLNode};
@@ -146,7 +146,7 @@ fn si_esta<T>(r: Result<T, Fallo>) -> Res<Option<T>> {
         Err(e) => Err(e.into()),
     }
 }
-impl Conexion for Connect {
+impl Conexion for c_libvirt::Suscrita {
     fn viva(&self) -> bool {
         super::viva(self)
     }
@@ -429,8 +429,7 @@ impl Maquinas {
             let c = c_libvirt::conectar(&uri)?;
             let (prefijo, finales) = (prefijo.clone(), de_aviso.clone());
             let buzon = move |a| anotar(&mut cerrar(&finales), &prefijo, a);
-            c_libvirt::suscribir(&c, Box::new(buzon))?;
-            Ok(Arc::new(c) as _)
+            Ok(Arc::new(c_libvirt::suscribir(&c, Box::new(buzon))?) as _)
         };
         let enlace = Enlace::nuevo(abrir, |c: &Arc<dyn Conexion>| c.viva());
         let reloj = Arc::new(Pared(Instant::now()));
