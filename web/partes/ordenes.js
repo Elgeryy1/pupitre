@@ -69,7 +69,7 @@ function mostrar() {
       const l = todas.slice(0, TOPE); ocultas += todas.length - l.length;
       return h("div", { role: "group", "aria-labelledby": "ordenes-g" + g }, h("div", { class: "seccion", id: "ordenes-g" + g }, nombre), l.map((o) => {
         const n = opciones.push(o) - 1;
-        return h("div", { role: "option", id: "ordenes-" + n, "aria-disabled": o.hacer ? null : "true", "aria-selected": "false", onclick: () => elegir(o), onmousemove: () => { if (activa !== n) marcar(n, false); }, onmousedown: (ev) => ev.preventDefault() },
+        return h("div", { role: "option", id: "ordenes-" + n, tabindex: "-1", "aria-disabled": o.hacer ? null : "true", "aria-selected": "false", onclick: () => elegir(o), onmousemove: () => { if (activa !== n) marcar(n, false); }, onmousedown: (ev) => ev.preventDefault() },
           h("span", {}, o.titulo), o.detalle && h("small", {}, o.detalle));
       }));
     }));
