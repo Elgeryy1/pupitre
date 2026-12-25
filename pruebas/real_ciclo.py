@@ -46,7 +46,7 @@ def texto(i, orden):
 def terminal(i):
     """Un terminal a pantalla completa que añade a un archivo lo que se teclee. Espera a que la sesión esté en pie."""
     def abrir():
-        vm(i, f"pgrep -f 'tee -a {ARCHIVO}' >/dev/null || {X}setsid xfce4-terminal --maximize -e 'bash -c \"stty -echo; exec tee -a {ARCHIVO}\"' >/dev/null 2>&1 &")
+        vm(i, f"pgrep -f '^tee -a {ARCHIVO}' >/dev/null || {X}setsid xfce4-terminal --maximize -e 'bash -c \"stty -echo; exec tee -a {ARCHIVO}\"' >/dev/null 2>&1 &")
         time.sleep(1)
         return texto(i, f"pgrep -f '^tee -a {ARCHIVO}' >/dev/null && {X}xdotool search --onlyvisible --class xfce4-terminal >/dev/null 2>&1 && echo si") == "si"
     return espera(abrir, 60, 1)
