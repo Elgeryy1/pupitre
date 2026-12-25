@@ -35,6 +35,16 @@ fn conexiones_y_apagado() -> std::io::Result<()> {
 }
 
 #[test]
+fn asistente_a_la_vista() -> std::io::Result<()> {
+    probar("tests/asistente_a_la_vista.py")
+}
+
+#[test]
+fn temporal_en_examen() -> std::io::Result<()> {
+    probar("tests/temporal_en_examen.py")
+}
+
+#[test]
 fn copia_sin_sesiones() -> std::io::Result<()> {
     probar("tests/autonomo.py")
 }
