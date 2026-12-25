@@ -93,7 +93,7 @@ Los escritorios salen a internet, pero no llegan a la red local, al servidor ni 
 
 En la tarjeta de internet cada escritorio solo puede usar la dirección que le da el servidor: una puesta a mano ahí no funciona (en las redes de prácticas, sí). El filtro que lo impide lleva en el nombre la huella de sus reglas y nunca se cambia: al actualizar, los escritorios en marcha siguen con el suyo hasta que se paran, y el viejo se quita al iniciar el portal cuando no lo usa nadie. Para volver atrás, añade `Environment=VDI_ATAR_IP=0` a `vdi-portal.service` y reinicia el portal; vale para lo que se inicie desde entonces.
 
-Dos cosas viajan sin cifrar aunque actives HTTPS: la pantalla por SPICE (puerto 8098; su entrada sí es de un solo uso) y las redes de prácticas dentro del servidor. RDP (8099) cifra por su cuenta. Los dos puertos están en `~/vdi/portal.conf`: ponlos a 0 para cerrarlos.
+Con el portal en Python, dos cosas viajan sin cifrar aunque actives HTTPS: la pantalla por SPICE (puerto 8098; su entrada sí es de un solo uso) y las redes de prácticas dentro del servidor. El portal en Rust cifra SPICE con el mismo certificado cuando lo tiene él (`VDI_TLS=propio` o `VDI_CERT`), por el mismo puerto; detrás de otro servidor que ponga el HTTPS, sigue sin cifrar. Con un certificado de fuera, su raíz tiene que estar en el servidor o al final de `VDI_CERT`: si no, SPICE va sin cifrar y el registro lo avisa. RDP (8099) cifra por su cuenta. Los dos puertos están en `~/vdi/portal.conf`: ponlos a 0 para cerrarlos.
 
 ## Entradas
 

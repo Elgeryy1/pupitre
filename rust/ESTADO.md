@@ -698,3 +698,14 @@ Sobre `g/union-t-rust` (`1d67f6d`), en WSL.
 Las dos vienen de la base: `1d67f6d` sola, con la misma batería, da 133 bien y 5 mal (esas dos y `ordenes_de_instalacion`, `servidor_nuevo`, `sesiones_y_cuotas`, que en la unión pasan). Son intermitentes: en cinco pasadas seguidas `equipos_solo.py` falla 2 en la base y 2 en la unión, y `plantillas_solo.py` 3 en la base y 0 en la unión. No hay fallos nuevos. Sin arreglar.
 
 Sobre la unión no se ha repetido ninguna prueba con KVM, Moodle, Windows ni navegador.
+
+## SPICE cifrado (`t/rust-spice-tls`)
+
+Si el portal tiene el certificado (`VDI_TLS=propio` o `VDI_CERT`), el `.vv` lleva `tls-port`, `host-subject` y `ca` en vez de `port`, y dentro del túnel `CONNECT` del puerto de siempre se habla TLS. Lo que no llegue cifrado se corta. No existe en Python: es una diferencia a propósito. Sin certificado (o detrás de un HTTPS externo) todo queda como antes.
+
+- `remote-viewer` no mira las raíces del sistema: `ca` tiene que acabar en la raíz. Si la cadena de `VDI_CERT` no la trae, se busca en `SSL_CERT_FILE` o `/etc/ssl/certs/ca-certificates.crt`; si no aparece, SPICE va sin cifrar y se avisa en el registro.
+- La línea `CONNECT`, con la ficha, sigue en claro. La ficha se la queda el primero que la usa y después solo vale desde su dirección.
+
+Probado con KVM en WSL (`pruebas/real_spice_tls.py`, `remote-viewer` 11.0, `ebtables` fingido): con autoridad propia y con raíz e intermedia propias entran los canales y la imagen, por el cable no pasa SPICE en claro, y se rechazan otro nombre de certificado y un cliente sin cifrar. Sin la raíz en el servidor, vuelve a SPICE sin cifrar con su aviso. Falta: virt-viewer en Windows, un certificado público de verdad, USB físico y sonido oído por una persona.
+
+Batería entera sobre la rama: fmt y Clippy limpios; 135 pruebas de paridad bien y 4 mal. `equipos_y_medios` y `versiones_y_espacio` son las heredadas de arriba. `servidor_nuevo` también falló en la base y pasa sola (3 de 3). `servidor_nuevo_con_libvirt` falló porque la copia tenía `web/novnc` de las pruebas con KVM (la prueba espera el aviso de que falta); sin ella pasa 3 de 3. La batería entera no se ha repetido después de quitarla. `programas_solo.py` pasa sola.
