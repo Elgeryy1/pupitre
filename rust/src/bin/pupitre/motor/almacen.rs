@@ -821,6 +821,16 @@ impl Almacen {
             let _ = self.pozo.refrescar(); // lo rechaza mientras se copia una plantilla
             let x = self.ficha(nombre)?;
             if x.base() == base && x.largo >= largo {
+                // El nombre no basta: con otra carpeta delante, la máquina abriría otro archivo del servidor.
+                if let Some(b) = base {
+                    let carpeta = x.ruta.strip_suffix(nombre).unwrap_or_default();
+                    // La base puede estar en otro almacén. Si aún no ha llegado, irá al lado.
+                    let suya = self.ficha(b).map(|f| f.ruta);
+                    let suya = suya.unwrap_or_else(|_| format!("{carpeta}{b}"));
+                    if x.base.as_ref() != Some(&suya) {
+                        return Err("La base del disco no es la esperada.".into());
+                    }
+                }
                 return Ok(());
             }
             if inicio.elapsed() > self.plazo {
@@ -1948,6 +1958,21 @@ pub(super) mod pruebas {
             copiar()?;
             a.borrar_disco("vdi-c", false)?;
         }
+        Ok(())
+    }
+    #[test]
+    fn la_base_tiene_que_ser_la_de_este_almacen() -> Res<()> {
+        let (_t, m, a) = preparar()?;
+        let fuera = tempfile::tempdir()?;
+        let otra = fuera.path().join("vdi-plantilla-a");
+        std::fs::copy(m.ruta("vdi-plantilla-a"), &otra)?;
+        let capa = fuera.path().join("capa");
+        let (de, en) = (otra.to_str(), capa.to_str());
+        let (de, en) = (de.ok_or("Ruta rara.")?, en.ok_or("Ruta rara.")?);
+        qemu_img(&["create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", de, en])?;
+        let base = Some("vdi-plantilla-a");
+        assert!(a.recibir("vdi-r", &mut File::open(&capa)?, base).is_err());
+        assert!(!m.nombres()?.contains(&"vdi-r".to_owned()));
         Ok(())
     }
 }
