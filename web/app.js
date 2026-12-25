@@ -17,6 +17,7 @@ export { ESTADOS, QUIETO, VIVO, abrir, chapa, clase, color, hacer, imagen, opcio
 
 // Puerta de entrada
 async function iniciar() {
+  porAbrir = null;
   clearTimeout(reloj); fijar({ datos: null }); huella = "";
   quitarDialogos();
   let r;
@@ -56,16 +57,30 @@ async function cambiarClave(d) { repetida(d, "nueva", "otra"); await api("clave"
 // Escritorios
 const ESTADOS = { creando: ["Preparando", "paso"], apagado: ["Parado", ""], arrancando: ["Arrancando", "paso"], listo: ["En marcha", "listo"], apagando: ["Parando", "paso"], restaurando: ["Restaurando", "paso"], guardando: ["Guardando plantilla", "paso"], copiando: ["Copiando disco", "paso"], desechando: ["Eliminando", "paso"], borrando: ["Eliminando", "paso"], error: ["Error", "error"], suspendiendo: ["Suspendiendo", "paso"], suspendido: ["Suspendido", ""] };
 const VIVO = ["listo", "arrancando"], QUIETO = ["apagado", "error"];
-const hacer = (e, que, bien) => intentar(() => api(`escritorios/${e.id}/${que}`, "POST"), bien);
-const abrir = (e) => { const f = junta("principal", e)[0]; if (f) f(); else location.href = "/consola?id=" + encodeURIComponent(e.id); };
-// La consola ya espera a que arranque. Un programa aparte se abre cuando el escritorio está en marcha, si no tarda demasiado.
-const porAbrir = new Map();
+const hacer = (e, que, bien) => { if (que !== "encender" && porAbrir?.id === e.id) porAbrir = null; return intentar(() => api(`escritorios/${e.id}/${que}`, "POST"), bien); };
+const abrir = (e) => { porAbrir = null; const f = junta("principal", e)[0]; if (f) f(); else location.href = "/consola?id=" + encodeURIComponent(e.id); };
+// «Iniciar y abrir»: la consola ya espera a que arranque. Un programa aparte se abre cuando el escritorio está en marcha
+// y ya responde.
+// Solo queda pendiente lo último que se pidió, y se olvida si la persona para, abre otro, cambia de sección o sale.
+let porAbrir = null;
 async function iniciarYAbrir(e) {
-  if (!await hacer(e, "encender")) return;
+  const p = porAbrir = { id: e.id };
+  if (!await hacer(e, "encender") || porAbrir !== p) { if (porAbrir === p) porAbrir = null; return; }       // el porqué ya se ha avisado
   if (!junta("principal", e).length) return abrir(e);
-  porAbrir.set(e.id, Date.now() + 180000); avisar("Se abrirá en cuanto arranque.");
+  p.hasta = Date.now() + 180000; abrirPendiente(); pintar(true);
 }
-ganchos.datos.push(() => { for (const [id, tope1] of porAbrir) { const e = datos.escritorios.find((x) => x.id === id); if (e && (e.estado === "arrancando" || (e.estado === "listo" && junta("mando", e)[0]?.espera)) && Date.now() < tope1) continue; porAbrir.delete(id); if (e?.estado === "listo") abrir(e); } });
+function abrirPendiente() {
+  const p = porAbrir; if (!p?.hasta) return;
+  const e = datos.escritorios.find((x) => x.id === p.id);
+  const falta = e?.estado === "listo" && junta("mando", e)[0]?.espera;          // en marcha, pero aún no responde
+  if (e && !e.no_abre && (e.estado === "arrancando" || falta) && Date.now() < p.hasta) return;
+  porAbrir = null;
+  if (!e) return;
+  if (e.estado === "listo" && !e.no_abre && !falta) return abrir(e);
+  avisar(`«${e.nombre}» no se ha abierto: ${e.no_abre || e.aviso || (e.estado === "arrancando" || falta ? "tarda demasiado. Ábrelo cuando esté en marcha." : "se ha parado antes de estar en marcha.")}`, true);
+}
+ganchos.datos.push(abrirPendiente);
+ganchos.salir.push(() => { porAbrir = null; });
 const ajena = (e) => e.dueno !== yo.id;
 // Lo tuyo, siempre en turquesa. Cada grupo, su propio color en todas las vistas.
 const color = (e) => { if (e.dueno === yo.id) return 0; const g = [...new Set(datos.escritorios.filter(ajena).map((x) => x.grupo))].sort(); return 1 + g.indexOf(e.grupo) % 5; };
@@ -104,13 +119,14 @@ function principal(e, corto) {
   return m?.espera ? h("button", { class: "espera", "aria-disabled": "true", "data-k": "a" + e.id }, "Preparando…") : boton("abrir", corto ? "Abrir" : como, null, () => abrir(e), { "data-k": "a" + e.id, "aria-label": corto ? como : null, title: corto ? como : null });
 }
 const explica = (e, clase) => { const n = junta("mando", e)[0]?.nota; return n && h("p", { class: clase }, n); };
+const noAbrir = (e) => h("button", { class: "suave", title: "Se abrirá en cuanto arranque. Púlsalo para que no se abra solo.", "data-k": "n" + e.id, onclick: () => { porAbrir = null; pintar(true); } }, "No abrir solo");
 function mandos(e, corto) {
   if (e.no_abre) return [h("button", { class: "espera", disabled: true }, "Ahora no se puede abrir")];
   // Si no se pudo recuperar, lo dice su aviso: se puede reintentar o arrancar de cero.
   if (e.estado === "suspendido") return [e.aviso && h("button", { class: "suave", "data-k": "n" + e.id, onclick: () => arrancarDeCero(e) }, "Arrancar normal"), boton("iniciar", "Reanudar", "iniciar", () => hacer(e, "encender"), { "data-k": "e" + e.id })].filter(Boolean);
   if (QUIETO.includes(e.estado)) return [boton("iniciar", "Iniciar", "iniciar", () => hacer(e, "encender"), { "data-k": "e" + e.id }), !ajena(e) && boton("abrir", "Iniciar y abrir", null, () => iniciarYAbrir(e), { "data-k": "y" + e.id })].filter(Boolean);
-  if (e.estado === "listo") return [boton("parar", "Parar", "parar", () => hacer(e, "apagar"), { "data-k": "p" + e.id }), principal(e, corto), ...otras(e)];
-  if (e.estado === "arrancando") return [boton("parar", "Parar", "parar", () => hacer(e, "apagar"), { "data-k": "p" + e.id }), h("button", { class: "espera", disabled: true }, "Arrancando…")];
+  if (e.estado === "listo") return [boton("parar", "Parar", "parar", () => hacer(e, "apagar"), { "data-k": "p" + e.id }), principal(e, corto), porAbrir?.id === e.id && junta("mando", e)[0]?.espera && noAbrir(e), ...otras(e)].filter(Boolean);
+  if (e.estado === "arrancando") return [boton("parar", "Parar", "parar", () => hacer(e, "apagar"), { "data-k": "p" + e.id }), porAbrir?.id === e.id ? noAbrir(e) : h("button", { class: "espera", disabled: true }, "Arrancando…")];
   return [h("button", { class: "espera", disabled: true }, ESTADOS[e.estado][0] + "…")];
 }
 function informacion(e) {
@@ -144,13 +160,13 @@ function clase() {
     "Preparar clase", async (d) => { const r = await api("clase", "POST", { ...numeros(d), nombres: d.lista.split("\n").map((x) => x.trim()).filter(Boolean) }); setTimeout(() => credenciales(r.personas, r.fallos), 50); });
 }
 const HECHO = { encender: "iniciando", apagar: "parando", restaurar: "restaurándose" };
-const grupo = async (g, categoria, accion) => { const r = await intentar(() => api("grupo", "POST", { grupo: g, categoria, accion })); if (r) { avisar(r.hechos ? `${r.hechos} ${r.hechos > 1 ? "escritorios" : "escritorio"} ${HECHO[accion]}.` : "No había nada que hacer."); if (r.fallos.length) avisar("No se ha podido con: " + r.fallos.join(" "), true); } };
+const grupo = async (g, categoria, accion) => { if (accion !== "encender") porAbrir = null; const r = await intentar(() => api("grupo", "POST", { grupo: g, categoria, accion })); if (r) { avisar(r.hechos ? `${r.hechos} ${r.hechos > 1 ? "escritorios" : "escritorio"} ${HECHO[accion]}.` : "No había nada que hacer."); if (r.fallos.length) avisar("No se ha podido con: " + r.fallos.join(" "), true); } };
 // Uno de usar y tirar se borra al pararse: hay que decirlo antes, con su nombre.
 function alParar(es) {
   const t = es.filter((e) => e.temporal);
   return (t.length < es.length ? "Los archivos guardados se conservan. Lo que esté a medias sin guardar se puede perder. " : "") + (t.length ? `Se borran para siempre, con todo lo que tienen, por ser de usar y tirar: ${t.slice(0, 5).map((e) => `«${e.nombre}»`).join(", ")}${t.length > 5 ? ` y ${t.length - 5} más` : ""}.` : "");
 }
-const pararTodos = (es) => confirmar("Parar todos los escritorios", `Se ${es.length > 1 ? `van a parar ${es.length} escritorios` : "va a parar 1 escritorio"}. ${alParar(es)}`, "Parar", () => aVarios(es, "Parando", (e) => api(`escritorios/${e.id}/apagar`, "POST")));
+const pararTodos = (es) => confirmar("Parar todos los escritorios", `Se ${es.length > 1 ? `van a parar ${es.length} escritorios` : "va a parar 1 escritorio"}. ${alParar(es)}`, "Parar", () => { porAbrir = null; return aVarios(es, "Parando", (e) => api(`escritorios/${e.id}/apagar`, "POST")); });
 // La misma orden a varios, de cuatro en cuatro. Al final dice con cuáles no se ha podido.
 async function aVarios(es, que, orden) {
   const nombres = new Map(es.map((e) => [e.id, `«${e.nombre}»` + (ajena(e) ? ` de ${e.dueno_nombre}` : "")])), mal = [];
@@ -166,7 +182,7 @@ const dejarDeMarcar = () => { marcando = false; marcados.clear(); pintar(true); 
 function barraMarcados(l) {
   const es = l.filter((e) => marcados.has(e.id)), parados = es.filter((e) => QUIETO.includes(e.estado) && !e.no_abre), vivos = es.filter((e) => VIVO.includes(e.estado));
   const quitables = es.filter((e) => (alMenos("docente") || e.creador === yo.id) && [...VIVO, ...QUIETO].includes(e.estado));
-  const manda = (lista, que, orden) => { dejarDeMarcar(); return aVarios(lista, que, orden); };
+  const manda = (lista, que, orden) => { if (que !== "Iniciando" && lista.some((e) => e.id === porAbrir?.id)) porAbrir = null; dejarDeMarcar(); return aVarios(lista, que, orden); };
   const eliminar = () => {
     const fijo = quitables.filter((e) => !guarda(e.categoria)), otros = quitables.length - 10, uno = quitables.length === 1;
     const d = dialogo(uno ? "Eliminar 1 escritorio" : `Eliminar ${quitables.length} escritorios`, h("ul", {}, quitables.slice(0, 10).map((e) => h("li", {}, `«${e.nombre}» de ${e.dueno_nombre}`)), otros > 0 && h("li", {}, `y ${otros} más`)),
@@ -303,7 +319,7 @@ async function verFotos() {
   setTimeout(verFotos, 3000);
 }
 conectar({ refrescar: () => actualizar(true), pintar: repintar, caducar: iniciar });
-addEventListener("hashchange", () => { tope = PAGINA; marcando = false; marcados.clear(); if (!yo) return; vistaActual().al_entrar?.(); if (yo && datos) { pintar(true); scrollTo(0, 0); } });
+addEventListener("hashchange", () => { tope = PAGINA; porAbrir = null; marcando = false; marcados.clear(); if (!yo) return; vistaActual().al_entrar?.(); if (yo && datos) { pintar(true); scrollTo(0, 0); } });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refrescar(); });
 addEventListener("pointerdown", () => { apretado = true; }, true);
 for (const x of ["pointerup", "pointercancel", "blur", "dragend"]) addEventListener(x, (ev) => { if (x !== "blur" || ev.target === window) setTimeout(() => { apretado = false; }); }, true);       // después del «click»
