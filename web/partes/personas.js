@@ -1,5 +1,5 @@
 // Personas, grupos, categorías, cuotas, actividad y horas de uso.
-import { ROL, ROLES, alMenos, api, avisar, boton, campo, cinta, confirmar, credenciales, csv, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, h, iniciales, intentar, junta, llano, menuDe, pedir, pintar, yo, oculto } from "../nucleo.js";
+import { ROL, ROLES, alMenos, api, avisar, boton, campo, cinta, confirmar, credenciales, csv, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, h, iniciales, intentar, junta, llano, menuDe, pedir, pintar, refrescar, yo, oculto } from "../nucleo.js";
 import { icono } from "../dibujos.js";
 import { cambiado, confirmarBorrado, loQuePasa, loQueSeBorra, visto } from "./efecto.js";
 import { traerCentro } from "./mudanza-centro.js";
@@ -26,7 +26,8 @@ function traer(ruta) {
   }
   return c.d;
 }
-const renovar = () => { for (const c of guardado.values()) c.viejo = true; pintar(true); };
+// También el estado: sus cuentas son las que ofrecen los diálogos, y no deben esperar al siguiente repaso.
+const renovar = () => { for (const c of guardado.values()) c.viejo = true; pintar(true); refrescar(); };
 const tras = async (f, bien) => { const d = await intentar(f, bien); renovar(); return d; };
 const espera = (ruta) => h("p", { class: "cargando" }, guardado.get(ruta)?.error || "Cargando…");
 async function bajar(ruta) {
