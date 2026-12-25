@@ -415,7 +415,7 @@ def casos(carpeta):
         # El último final no puede venir del arranque anterior: con él se borran los temporales.
         "final viejo": [({}, ["aviso", NADIE, "vdi-n-g1", 5, 1], None, []), ({}, ["final", NADIE], {"bien": True}, []), ({}, enciende, {"bien": None}, ["buscar", "crear"]), ({}, ["final", NADIE], {"bien": None}, [])],
         "sin permiso": [({}, [op, OTRA], {"en_uso": False, "mal": AJENA}, ["buscar"]) for op in ("apagar", "forzar", "reiniciar", "reset", "seguir", "xml", "vaciar_huecos", "sin_identidad", "pantalla")]
-        + [({}, ["listo", OTRA], {"bien": False}, ["buscar"]), ({}, ["soltar_copias", OTRA, B], {"bien": None}, ["buscar", "buscar", "ocupada", "descongelar"]),
+        + [({}, ["listo", OTRA], {"bien": False}, ["buscar"]), ({}, ["soltar_copias", OTRA, B], {"bien": None}, ["buscar", "buscar", "ocupada", "tope", "descongelar"]),
            ({}, ["orden", OTRA, 5, "/bin/ls"], {"en_uso": False, "mal": AJENA}, ["buscar"]), ({}, ["copia_viva", "vdi-<otra>", "vdi-z"], {"en_uso": False, "mal": AJENA}, ["lista", "xml", "xml", "xml", "buscar"]),
            ({}, ["copia_viva", "vdi-<vdi-a-g1>", "otro-z"], {"en_uso": False, "mal": "Volumen ajeno."}, []), ({}, ["encender", OTRA, "vdi-a", definicion(OTRA)], {"en_uso": False, "mal": AJENA}, ["buscar"]),
            ({}, ["encender", NADIE, "vdi-a", definicion(NADIE, "otra")], {"en_uso": False, "mal": "La definición no es de este escritorio."}, ["buscar"]),
@@ -431,8 +431,8 @@ def casos(carpeta):
         # Python lo deja en la primera que falla: las demás tarjetas seguirían con red.
         "examen a medias": [({"cambiar": [mal(38, "no")]}, ["desenchufar", A, "network", "udp"], {"codigo": 38, "mal": "no"}, ["buscar", "xml"] + ["cambiar"] * 3),
                             ({}, ["desenchufar", OTRA, "network"], {"en_uso": False, "mal": AJENA}, ["buscar"])],
-        "cable": [({"cambiar": [None, mal(38, "no")]}, ["seguir", A], {"bien": None}, ["buscar", "reanudar", "hora", "xml", "cambiar", "dormir", "cambiar", "dormir", "cambiar", "cambiar", "dormir", "cambiar"]),
-                  ({"cambiar": [None] + [mal(38, "no")] * 3}, ["seguir", A], {"codigo": 38, "mal": "no"}, ["buscar", "reanudar", "hora", "xml", "cambiar", "dormir"] + ["cambiar", "dormir"] * 2 + ["cambiar"])],
+        "cable": [({"cambiar": [None, mal(38, "no")]}, ["seguir", A], {"bien": None}, ["buscar", "reanudar", "tope", "hora", "xml", "cambiar", "dormir", "cambiar", "dormir", "cambiar", "cambiar", "dormir", "cambiar"]),
+                  ({"cambiar": [None] + [mal(38, "no")] * 3}, ["seguir", A], {"codigo": 38, "mal": "no"}, ["buscar", "reanudar", "tope", "hora", "xml", "cambiar", "dormir"] + ["cambiar", "dormir"] * 2 + ["cambiar"])],
         # Aquí la máquina se busca antes de cada orden; Python la busca una vez.
         "generalizar": [({"agente": [PID, acaba(c)]}, ["generalizar", A], {"bien": None} if c == 0 else {"en_uso": False, "mal": str(windows.FALLOS.get(c, windows.FALLOS[12]))}, ["buscar", "agente"] * 2) for c in (0, 10, 11, 12, 77)]
         + [({"agente": [mal(86)]}, ["generalizar", A], {"en_uso": False, "mal": SIN_AGENTE}, ["buscar", "agente"]), ({}, ["generalizar", NADIE], {"en_uso": False, "mal": SIN_AGENTE}, ["buscar"])],
@@ -499,7 +499,9 @@ def comparar(pruebas, raiz, atar):
             p = m.responder(o)
             donde = (atar, k, o, fallos)
             assert o[0] == "aviso" or igual(o, p, r["r"]), (*donde, p, r["r"])
-            assert llano(w.diario) == llano(r["diario"]), (*donde, llano(w.diario), llano(r["diario"]))
+            # Python no le pone plazo al agente antes de dar la hora ni al soltar las copias.
+            de_rust = [x for x in r["diario"] if o[0] not in ("seguir", "soltar_copias") or x[0] != "tope"]
+            assert llano(w.diario) == llano(de_rust), (*donde, llano(w.diario), llano(de_rust))
             assert sorted(w.estado["maquinas"]) == r["vivas"], donde
             if w.pozo:
                 if "mal" in p and o[2] not in habia and o[2] in w.pozo.listVolumes():

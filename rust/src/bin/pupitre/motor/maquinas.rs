@@ -376,6 +376,8 @@ pub struct Uso {
     pub lectura: bool,
 }
 const AJENA: &str = "Esa máquina no es de este portal.";
+/// Segundos que se espera al agente. Sin decirlo, libvirt puede esperar sin fin a uno que no conteste.
+const AGENTE: i32 = 10;
 
 fn a_texto(x: &Element) -> Res<String> {
     let mut b = Vec::new();
@@ -698,6 +700,7 @@ impl Maquinas {
         }
         // Su reloj se quedó parado. Sin «hwclock» dentro, como en Debian 13, el agente da error pero la hora ya está puesta.
         if let Some(d) = self.propia(uuid)? {
+            let _ = d.tope_agente(AGENTE);
             for _ in 0..10 {
                 let Err(e) = d.poner_hora(self.reloj.hora()) else {
                     break;
@@ -761,6 +764,7 @@ impl Maquinas {
         };
         d.reanudar()?;
         // Su reloj se quedó parado con ella. Sin «hwclock» dentro, como en Debian 13, el agente da error pero la hora ya está puesta.
+        let _ = d.tope_agente(AGENTE);
         let _ = d.poner_hora(self.reloj.hora());
         if self.red.atar {
             self.reenchufar(d.as_ref())?;
@@ -935,7 +939,11 @@ impl Maquinas {
             }
             if !viva && let Ok(c) = self.c() {
                 match self.propia_de(c.as_ref(), uuid) {
-                    Ok(Some(d)) => otra = Some((c, d)),
+                    Ok(Some(d)) => {
+                        // Si libvirt se ha reiniciado, el plazo del agente ya no está.
+                        let _ = d.tope_agente(AGENTE);
+                        otra = Some((c, d));
+                    }
                     Ok(None) => return,
                     Err(_) => {}
                 }
@@ -982,7 +990,7 @@ impl Maquinas {
         a.para_copia_viva(nombre, nuevo, || {
             let ruta = a.ficha(nuevo)?.ruta;
             let orden = self.orden_de_copia(d.as_ref(), &uso.destino, &ruta)?;
-            let congelado = d.tope_agente(10).and_then(|()| d.congelar());
+            let congelado = d.tope_agente(AGENTE).and_then(|()| d.congelar());
             let empezada = d.copiar(&orden);
             self.descongelar(&uso.uuid, c.as_ref(), d.as_ref());
             empezada?;
@@ -1011,6 +1019,7 @@ impl Maquinas {
             if d.ocupada().unwrap_or(false) {
                 let _ = d.abortar();
             }
+            let _ = d.tope_agente(AGENTE);
             self.descongelar(u, c.as_ref(), d.as_ref());
         }
         Ok(())

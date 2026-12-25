@@ -1181,3 +1181,14 @@ fn descongelar_tras_un_corte() -> Res<()> {
     assert_eq!(f.diario("descongelar").len(), 4);
     Ok(())
 }
+#[test]
+fn al_agente_no_se_le_espera_sin_fin() -> Res<()> {
+    let (f, m) = de_mentira(tres(json!({})), json!({}))?;
+    m.seguir("a")?;
+    assert_eq!(f.diario("tope"), [json!(10)]);
+    m.recuperar("a", "/x/m", &|| Err("No hace falta.".into()))?;
+    assert_eq!(f.diario("tope").len(), 2);
+    m.soltar_copias(["a"])?;
+    assert_eq!(f.diario("tope").len(), 3);
+    Ok(())
+}
