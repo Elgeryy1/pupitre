@@ -471,11 +471,10 @@ pub(super) fn sin_sitio(
             format!("Tu reserva de «{nombre}» termina a las {hora}.")
         }));
     }
-    let (dueno, ram): (i64, i64) = bd.query_row(
-        "SELECT dueno,ram FROM escritorios WHERE id=?",
-        [id],
-        |f| Ok((f.get(0)?, f.get(1)?)),
-    )?;
+    let (dueno, ram): (i64, i64) =
+        bd.query_row("SELECT dueno,ram FROM escritorios WHERE id=?", [id], |f| {
+            Ok((f.get(0)?, f.get(1)?))
+        })?;
     let recursos = bd
         .prepare("SELECT r.id,r.nombre,r.unidades FROM recursos r JOIN usa u ON u.recurso=r.id WHERE u.escritorio=?
             UNION ALL SELECT id,nombre,unidades FROM recursos WHERE id='memoria' AND activo=1")?
