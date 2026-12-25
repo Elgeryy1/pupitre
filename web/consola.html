@@ -20,8 +20,6 @@
   <button id="opciones" class="suave" aria-expanded="false" aria-controls="ajustes" data-ico="ajustes">Pantalla</button>
   <button id="completa" class="suave" data-ico="completa">Pantalla completa</button>
 </header>
-<!-- El aviso de red cuelga de la barra, mida lo que mida: nunca tapa sus botones. -->
-<div class="bajo-barra"><div id="red" class="red" role="alert" hidden><span id="red-texto"><span id="red-que"></span><span id="red-seg" aria-hidden="true"></span></span><button id="red-ya">Conectar ya</button></div></div>
 <button id="asoma" class="asoma" aria-label="Mostrar la barra" title="Mostrar la barra" hidden></button>
 <section id="panel" class="panel-pp" hidden>
   <label for="texto">Texto compartido con el escritorio</label>
@@ -41,6 +39,7 @@
 <main id="pantalla"></main>
 <section id="teclas" class="teclas" aria-label="Teclas especiales" hidden></section>
 <textarea id="tactil" class="tactil" aria-label="Escribir en el escritorio" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" tabindex="-1"></textarea>
+<div id="red" class="red" role="alert" hidden><span id="red-texto"><span id="red-que"></span><span id="red-seg" aria-hidden="true"></span></span><button id="red-ya">Conectar ya</button></div>
 <div id="corte" class="corte" hidden><div><h1 id="corte-titulo"></h1><p id="corte-texto"></p><div class="fila centro"><button id="corte-boton"></button><a class="boton suave" id="corte-volver" href="/">Mis escritorios</a></div></div></div>
 </body>
 </html>
