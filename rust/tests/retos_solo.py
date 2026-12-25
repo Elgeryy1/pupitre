@@ -15,7 +15,7 @@ import time
 import aiohttp
 from aula_solo import sesiones_de
 from practicas_solo import Casa, base as base_de_clase, poner
-from solo_base import portales, rust
+from solo_base import de_la_entrada, portales, rust
 
 FUENTES = Path(__file__).resolve().parents[1] / "src/bin/pupitre/solo/retos"
 CODIGO = re.compile(r"PUPITRE(-[ABCDEFGHJKMNPQRSTVWXYZ2-9]{4}){4}")
@@ -28,7 +28,8 @@ class Puesta(Casa):
     codigo = None
 
     def guest_exec(self, path, arg, capture_output, input_data=None):
-        self.codigo = next((a for a in arg if CODIGO.fullmatch(a)), self.codigo)
+        if input_data and len(arg) == 4:
+            self.codigo = next((a for a in de_la_entrada(arg, input_data)[1] if CODIGO.fullmatch(a)), self.codigo)
         return super().guest_exec(path, arg, capture_output, input_data)
 
 

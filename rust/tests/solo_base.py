@@ -1,6 +1,7 @@
 """Dos bases aisladas que se comparan por HTTP. La de Rust se lee una vez parado."""
 from contextlib import asynccontextmanager, closing
 import asyncio
+import base64
 import json
 import os
 import re
@@ -25,6 +26,27 @@ from vdi import servicio, web
 PROPIAS = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)\(", (Path(__file__).resolve().parents[1]/"src/bin/pupitre/escritura/propias.sql").read_text("utf-8"))) + ("paradas", "red_cortes", "prevision_disco", "avisos_solos", "laboratorio")   # las crea cada parte: solo/paradas.rs, red_viva.rs, prevision.rs y avisos_solos.rs
 
 ROLES = ("admin","gestor","docente","alumno")
+
+
+def de_la_entrada(arg, input_data):
+    """El guion y sus datos, para los agentes de mentira. El portal los manda por la entrada, para que no queden en el diario
+    de la máquina: en los argumentos solo va el plazo."""
+    assert input_data and len(arg) == 4 and arg[0] == "-c" and arg[2] == "sh" and arg[3].isdigit(), arg
+    texto = base64.b64decode(input_data, validate=True).decode()
+    assert texto.startswith("set --"), texto[:40]
+    pos, datos = len("set --"), []
+    while texto.startswith(" '", pos):
+        pos, dato = pos + 2, ""
+        while True:
+            fin = texto.index("'", pos)
+            dato += texto[pos:fin]
+            if not texto.startswith("'\\''", fin):
+                break
+            dato, pos = dato + "'", fin + 4
+        datos.append(dato)
+        pos = fin + 1
+    assert texto[pos] == "\n", texto[pos:pos + 40]
+    return texto[pos + 1:], datos
 MARCA = 0x50555054
 # Con la memoria de verdad, cada portal la lee en un momento y el resultado depende de lo que haya abierto en el equipo
 servicio.memoria_libre=lambda: 60000
