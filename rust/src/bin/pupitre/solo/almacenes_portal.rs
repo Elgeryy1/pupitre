@@ -529,7 +529,10 @@ impl PortalSolo {
                     t.execute("UPDATE escritorios SET volumen=?1 WHERE volumen=?2", cambio)?
                         + t.execute("UPDATE escritorios SET disco2=?1 WHERE disco2=?2", cambio)?
                         + t.execute("UPDATE puntos SET volumen=?1 WHERE volumen=?2", cambio)?
-                        + t.execute("UPDATE puntos_disco2 SET volumen=?1 WHERE volumen=?2", cambio)?
+                        + t.execute(
+                            "UPDATE puntos_disco2 SET volumen=?1 WHERE volumen=?2",
+                            cambio,
+                        )?
                 } else {
                     t.execute("UPDATE plantillas SET volumen=?1 WHERE volumen=?2", cambio)?
                 };

@@ -887,7 +887,10 @@ impl PortalSolo {
                     pasos.push((f, Paso::Avisar(CONGELADO)));
                 }
                 let hace = v.seguido.is_none_or(|s| s.elapsed().as_secs() > 30);
-                if hace && k.espacio_de(&f.volumen).is_ok_and(|(_, libre)| libre > 2 * motor::GIB) {
+                if hace
+                    && k.espacio_de(&f.volumen)
+                        .is_ok_and(|(_, libre)| libre > 2 * motor::GIB)
+                {
                     v.seguido = Some(ahora);
                     let _ = k.seguir(&f.uuid);
                 }

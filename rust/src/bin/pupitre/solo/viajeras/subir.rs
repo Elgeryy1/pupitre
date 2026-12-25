@@ -419,7 +419,8 @@ fn anotar_nueva(c: &mut Contexto<'_>) -> Res<(Cambio, Plan)> {
     if info.tam > gib(max) {
         return conflicto(format!("El disco no cabe en el máximo de {max} GB."));
     }
-    if (espacio::libre_para_plantillas(c.motor)?.max(0) as u64) < info.ocupa.saturating_add(RESERVA) {
+    if (espacio::libre_para_plantillas(c.motor)?.max(0) as u64) < info.ocupa.saturating_add(RESERVA)
+    {
         return sin_sitio();
     }
     let d = c.datos;

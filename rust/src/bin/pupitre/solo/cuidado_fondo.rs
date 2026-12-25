@@ -1115,7 +1115,14 @@ impl PortalSolo {
     fn vigia_pasar(&self) -> Result<(), Error> {
         let ahora = segundos()?;
         let instante = Instant::now();
-        let (antes_activos, aj_copias, revisar_lentas, (disco_total, disco_libre), serie, libvirt_ok) = {
+        let (
+            antes_activos,
+            aj_copias,
+            revisar_lentas,
+            (disco_total, disco_libre),
+            serie,
+            libvirt_ok,
+        ) = {
             let e = self.estado()?;
             let mut st =
                 e.bd.0

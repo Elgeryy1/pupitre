@@ -10,13 +10,13 @@ use rusqlite::{Connection, OpenFlags, Params, Row};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    sync::Arc,
     collections::{BTreeMap, BTreeSet},
     env,
     fs::{self, File},
     io::{self, Read},
     path::{Path, PathBuf},
     process::Command,
+    sync::Arc,
     time::Duration,
 };
 
