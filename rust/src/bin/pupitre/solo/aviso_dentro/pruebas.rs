@@ -144,18 +144,19 @@ fn el_texto_viaja_como_dato() -> Result<(), Error> {
     let malo = "$(touch /tmp/no) 'x'";
     assert!(enviar(invitado::enchufe(ruta.clone()), false, "T", malo).is_ok());
     let v = mandado.recv()?;
-    assert_eq!(
-        (&v["path"], &v["arg"][1]),
-        (&json!("/bin/sh"), &json!(LINUX))
-    );
-    assert_eq!((&v["arg"][3], &v["arg"][4]), (&json!("T"), &json!(malo)));
+    assert_eq!(v["path"], json!("/bin/sh"));
+    assert_eq!(v["arg"], json!(["-c", pupitre::guiones::LEE, "sh"]));
+    let entra = v["input-data"].as_str().and_then(invitado::de_base64);
+    let datos = ["T", malo];
+    let esperado = pupitre::guiones::por_la_entrada(LINUX, &datos);
+    assert_eq!(entra, Some(esperado.into_bytes()));
     assert!(enviar(invitado::enchufe(ruta), true, "T", malo).is_ok());
     let v = mandado.recv()?;
     assert_eq!(v["path"], json!(invitado::CONSOLA));
     assert!(!v["arg"].to_string().contains("touch"));
     let entra = v["input-data"].as_str().and_then(invitado::de_base64);
     let entra: Vec<String> = serde_json::from_slice(&entra.unwrap_or_default())?;
-    assert_eq!(entra, [format!("T. {malo}")]);
+    assert_eq!(entra, [WINDOWS.to_owned(), format!("T. {malo}")]);
     // Sin agente, falla y ya está.
     let nadie = invitado::enchufe(t.path().join("nadie"));
     assert!(enviar(nadie, false, "T", "x").is_err());

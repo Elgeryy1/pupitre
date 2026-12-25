@@ -11,7 +11,7 @@ import threading
 import time
 
 import aiohttp
-from solo_base import Falso, ROLES, igual, portales, registro, rust, web
+from solo_base import Falso, ROLES, de_la_entrada, igual, portales, registro, rust, sh_de_la_entrada, web
 from vdi.partes.examen import FUERA
 
 
@@ -133,6 +133,8 @@ class AgenteSimulado:
                             resp = {"return": args.get("id")}
                         elif op == "guest-exec":
                             pid_seq += 1
+                            sh_de = de_la_entrada if len(args["arg"]) == 4 else sh_de_la_entrada
+                            sh_de(args["arg"], args["input-data"])
                             self.recibidas.append(args)
                             resultados[pid_seq] = self.respuesta_fn(args)
                             resp = {"return": {"pid": pid_seq}}

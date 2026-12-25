@@ -100,9 +100,13 @@ pub(in crate::solo) async fn responde_rdp(portal: &PortalSolo, m: &Maquina) -> R
 
 /// Los puertos en los que escucha y si tiene servidor SSH. Nada si su agente no contesta. Bloquea, con plazo.
 pub(in crate::solo) fn dentro(portal: &PortalSolo, uuid: &str) -> Option<(Vec<u16>, bool)> {
-    use pupitre::tunel::Motor;
-    let orden = ["-c".to_owned(), RESPONDE.to_owned()];
-    let sale = portal.entradas.camino.orden(uuid, "/bin/sh", &orden, 4);
+    use pupitre::{guiones, tunel::Motor};
+    let orden = ["-c", guiones::LEE, "sh"].map(str::to_owned);
+    let entrada = guiones::por_la_entrada::<&str>(RESPONDE, &[]);
+    let sale = portal
+        .entradas
+        .camino
+        .orden(uuid, "/bin/sh", &orden, &entrada, 4);
     let sale = sale.ok().flatten()?;
     let sshd = sale.split(|&b| b == b'\n').any(|l| l == b"sshd");
     Some((pupitre::tunel::puertos(&sale), sshd))

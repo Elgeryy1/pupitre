@@ -9,7 +9,7 @@ import random
 import socket
 
 import aiohttp
-from solo_base import portales, rust
+from solo_base import portales, rust, sh_de_la_entrada
 
 PLAZO, REPASO = 6, .2       # la pantalla espera la sexta parte; lo que va bien se vuelve a mirar a los 20 repasos
 HOSTIL = "<img src=x onerror=alert(1)>"
@@ -70,6 +70,8 @@ class Casa:
                     elif not m.agente:
                         break
                     elif o["execute"] == "guest-exec":
+                        a = o["arguments"]
+                        assert "sshd" in sh_de_la_entrada(a["arg"], a["input-data"])[0], a
                         self.toques.append((uuid, "agente"))
                         self.a_la_vez += 1
                         self.tope = max(self.tope, self.a_la_vez)

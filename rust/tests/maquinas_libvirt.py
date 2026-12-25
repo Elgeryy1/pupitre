@@ -17,6 +17,7 @@ import xml.etree.ElementTree as ET
 
 import almacen_libvirt as discos      # deja `libvirt.open` atado al controlador de pruebas
 from almacen_libvirt import libvirt, motor
+from solo_base import ps_de_la_entrada, sh_de_la_entrada
 from vdi import windows
 
 A, B, OTRA, NADIE = (f"0a0b0c0d-1111-4222-8333-00000000000{i}" for i in range(4))
@@ -120,6 +121,24 @@ def igual(o, p, r):
     if o[0] == "orden" and "mal" in p and not p.get("codigo"):       # lo que haya dicho el agente no vale: el texto es de cada lenguaje
         return "mal" in r and not r.get("codigo")
     return p == r
+
+
+def como_python(x):
+    """Rust manda los guiones por la entrada: se comprueba y se ponen como los pide Python, en los argumentos."""
+    if x[0] != "agente":
+        return x
+    o = llano(x[1][0])
+    if not isinstance(o, dict) or o.get("execute") != "guest-exec" or o["arguments"]["path"] not in ("/bin/sh", windows.CONSOLA):
+        return x
+    a = o["arguments"]
+    if a["path"] == "/bin/sh":
+        guion, datos = sh_de_la_entrada(a["arg"], a["input-data"])
+        arg = ["-c", guion]
+    else:
+        guion, datos = ps_de_la_entrada(a["arg"], a["input-data"])
+        arg = ["-NoProfile", "-NonInteractive", "-Command", guion]
+    assert not datos, datos
+    return [x[0], [{**o, "arguments": {"path": a["path"], "arg": arg, "capture-output": True}}, *x[1][1:]]]
 
 
 # Con el controlador de pruebas de libvirt
@@ -499,7 +518,8 @@ def comparar(pruebas, raiz, atar):
             p = m.responder(o)
             donde = (atar, k, o, fallos)
             assert o[0] == "aviso" or igual(o, p, r["r"]), (*donde, p, r["r"])
-            assert llano(w.diario) == llano(r["diario"]), (*donde, llano(w.diario), llano(r["diario"]))
+            suyo = llano([como_python(x) for x in r["diario"]])
+            assert llano(w.diario) == suyo, (*donde, llano(w.diario), suyo)
             assert sorted(w.estado["maquinas"]) == r["vivas"], donde
             if w.pozo:
                 if "mal" in p and o[2] not in habia and o[2] in w.pozo.listVolumes():

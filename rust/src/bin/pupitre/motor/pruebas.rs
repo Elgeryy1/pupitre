@@ -680,13 +680,24 @@ impl Identidad {
         self.discos.fallar(v);
     }
     /// Órdenes al agente y de apagado, en orden, y los discos creados o borrados.
+    /// Detrás de cada orden que lleva entrada, en otra línea, lo que ha entrado por ella.
     pub fn apuntado(&self) -> (Vec<String>, Vec<String>) {
         let l = std::mem::take(&mut cerrar(&self.f.0).diario);
         let l = l.iter().filter(|x| x[0] == "agente" || x[0] == "apagar");
         let discos = self.discos.apuntado().into_iter();
         let discos = discos.filter(|x| x.starts_with("crear") || x.starts_with("borrar"));
-        (l.map(Value::to_string).collect(), discos.collect())
+        let l = l.map(|x| match entrada(x) {
+            Some(e) => format!("{x}\n{e}"),
+            None => x.to_string(),
+        });
+        (l.collect(), discos.collect())
     }
+}
+
+fn entrada(x: &Value) -> Option<String> {
+    let o: Value = serde_json::from_str(x[1][0].as_str()?).ok()?;
+    let e = crate::solo::invitado::de_base64(o["arguments"]["input-data"].as_str()?)?;
+    String::from_utf8(e).ok()
 }
 
 /// Para probar el portal: ese motor sobre un libvirt de mentira, y algo que mira lo apuntado. Mientras mira, libvirt no contesta.

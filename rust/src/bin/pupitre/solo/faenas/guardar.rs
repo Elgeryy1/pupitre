@@ -203,8 +203,11 @@ fn guarda_una_plantilla() -> Result<(), Error> {
     assert_eq!(x.publicar()?, StatusCode::CONFLICT);
     assert_eq!(x.faena()?, ("apagado".into(), String::new()));
     let (ordenes, _) = x.x.apuntado();
+    // El guion llega por la entrada, no en la orden.
+    let limpia = ordenes[0].split_once('\n');
     assert!(
-        ordenes[0].contains("machine-id") && ordenes.len() == 3,
+        limpia.is_some_and(|(o, e)| !o.contains("machine-id") && e.contains("machine-id"))
+            && ordenes.len() == 3,
         "{ordenes:?}"
     );
     assert!(ordenes[2].starts_with(r#"["apagar""#), "{ordenes:?}");

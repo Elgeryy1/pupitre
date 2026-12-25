@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 
-from solo_base import portales, registro, rust     # pone la raíz del proyecto en la ruta y limpia el entorno
+from solo_base import portales, registro, rust, sh_de_la_entrada     # pone la raíz del proyecto en la ruta y limpia el entorno
 import aiohttp
 from pruebas.test_portal import Falso
 
@@ -62,7 +62,7 @@ class Maquina:
                     r = a["id"]
                 elif que == "guest-exec":
                     r = {"pid": len(self.sale) + 100}
-                    self.sale[r["pid"]] = self.corre(a["arg"])
+                    self.sale[r["pid"]] = self.corre(a)
                 else:
                     cod, out = self.sale[a["pid"]]
                     r = {"exited": True, "exitcode": cod, "out-data": base64.b64encode(out).decode()}
@@ -71,8 +71,9 @@ class Maquina:
                 except OSError:
                     return
 
-    def corre(self, arg):
-        que = TEXTOS[arg[1]]
+    def corre(self, a):
+        guion, datos = sh_de_la_entrada(a["arg"], a["input-data"])
+        que, arg = TEXTOS[guion], ["-c", guion, "sh", *datos]
         self.pedidos.append((que, arg[3:]))
         if que in self.raw:
             return 0, self.raw[que]

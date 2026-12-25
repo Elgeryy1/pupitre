@@ -19,7 +19,7 @@ from unittest.mock import patch
 import aiohttp
 import asyncssh
 from aula_solo import gente, sesiones_de
-from solo_base import Falso, portales, rust
+from solo_base import Falso, portales, rust, sh_de_la_entrada
 from vdi import rdp_web, tunel
 from vdi.partes import visores
 from vdi.web import WEB
@@ -215,7 +215,8 @@ class Maquinas:
                 r=d["id"]
             elif o["execute"]=="guest-exec":
                 assert d["path"]=="/bin/sh" and d["capture-output"] is True
-                dicho=self.manda(u,d["arg"])
+                guion,datos=sh_de_la_entrada(d["arg"],d["input-data"],"pupitre")
+                dicho=self.manda(u,["-c",guion,"pupitre",*datos])
                 r=dict(pid=1)
             else:
                 r={"exited":True,"exitcode":0,"out-data":base64.b64encode(dicho).decode()}
