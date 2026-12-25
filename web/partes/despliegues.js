@@ -42,7 +42,7 @@ export function destinatarios(quitar = () => false) {
 // Diálogo con contenido propio y un botón que envía
 export function envio(titulo, contenido, texto, hacer, clase) {
   const error = h("p", { class: "nota mal", role: "alert", hidden: true }), b = h("button", { type: "submit" }, texto);
-  const f = h("form", { onsubmit: async (ev) => { ev.preventDefault(); b.disabled = true; error.hidden = true; try { await hacer(); enviado(f); d.close(); } catch (e) { error.textContent = e.message; error.hidden = false; error.scrollIntoView({ block: "nearest" }); fallar?.(e); } b.disabled = false; } }, contenido, error,
+  const f = h("form", { onsubmit: async (ev) => { ev.preventDefault(); b.disabled = true; error.hidden = true; try { await hacer(); enviado(f); d.close(); } catch (e) { error.textContent = e.message; error.hidden = false; error.scrollIntoView({ block: "nearest" }); } b.disabled = false; } }, contenido, error,
     h("div", { class: "fila pie" }, h("button", { type: "button", class: "suave", onclick: () => d.close() }, "Cancelar"), b));
   const d = dialogo(titulo, f); if (clase) d.classList.add(clase); return d;
 }

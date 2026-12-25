@@ -13,7 +13,7 @@ const lista = (titulo, filas) => filas.length > 0 && [h("h3", {}, titulo), h("ul
 function preguntar(b, hacer) {
   const nombre = (x) => `${x.persona}: ${x.escritorio}`;
   const d = dialogo(`Recuperar «${b.nombre}»`, h("p", {}, resumen(b)), b.bloqueo && h("p", { class: "nota mal" }, b.bloqueo),
-    h("div", { class: "corredera" }, lista("Vuelven", b.vuelven.map((x) => nombre(x) + (x.aviso ? `. ${x.aviso}` : ""))), lista("No vuelven", b.no_vuelven.map((x) => `${nombre(x)}. ${x.motivo}`)), lista("Ten en cuenta", b.avisos)),
+    h("div", { class: "corredera", tabindex: "0", role: "group", "aria-label": "Lista" }, lista("Vuelven", b.vuelven.map((x) => nombre(x) + (x.aviso ? `. ${x.aviso}` : ""))), lista("No vuelven", b.no_vuelven.map((x) => `${nombre(x)}. ${x.motivo}`)), lista("Ten en cuenta", b.avisos)),
     h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, b.bloqueo ? "Cerrar" : "Cancelar"),
       !b.bloqueo && h("button", { class: "fuerte", onclick: () => { d.close(); hacer(() => api(`despliegues-borrados/${b.id}/recuperar`, "POST", { visto: b.huella }), `«${b.nombre}» vuelve a estar disponible.`); } }, "Recuperar")));
 }
