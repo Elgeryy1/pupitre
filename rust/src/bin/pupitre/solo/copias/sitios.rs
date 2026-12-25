@@ -1,6 +1,8 @@
 //! Dónde está de verdad una carpeta: en este disco, en otro o en otro equipo. Y las órdenes para montar un NAS o un disco externo, que ejecuta quien administra.
 //! Solo lee /proc, /sys y lo que udev deja a la vista.
 use super::{Fallo, Res, formato, mal};
+/// Dónde guarda los escritorios el motor de verdad.
+use crate::motor::CARPETA as ESCRITORIOS;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
@@ -27,8 +29,6 @@ pub(super) const RED: [&str; 13] = [
     "fuse.davfs2",
 ];
 const MEMORIA: [&str; 3] = ["tmpfs", "ramfs", "devtmpfs"];
-/// Dónde guarda los escritorios el motor de verdad.
-const ESCRITORIOS: &str = "/var/lib/libvirt/images/vdi";
 const PUNTO: &str = "/mnt/pupitre-copias";
 const CLAVES: &str = "/etc/pupitre-copias.cred";
 

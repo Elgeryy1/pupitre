@@ -193,7 +193,7 @@ pub(super) fn abrir(
     let (pozo, carpeta) = if uri.starts_with("test:") {
         ("default-pool", "/default-pool")
     } else {
-        ("vdi", "/var/lib/libvirt/images/vdi")
+        (crate::motor::POZO, crate::motor::CARPETA)
     };
     let yo = yo.clone();
     let base: crate::motor::real::ConBase = Arc::new(move |f| {
