@@ -30,6 +30,7 @@ async def main():
         await p.goto(url + "/#practicas")
         await p.locator("tr", has_text="Práctica p").get_by_role("button", name="Probar").click()
         d = p.get_by_role("dialog")
+        await d.get_by_label("Escritorio").select_option("mio")
         await expect(d.get_by_role("button", name="Está recién creado")).to_be_disabled()
         await expect(d.get_by_text(MOTIVO)).to_be_visible()
         assert not errores, errores
