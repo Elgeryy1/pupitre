@@ -51,6 +51,8 @@ async def vuelta(navegador, url, sesiones, ancho):
     await seccion.get_by_role("link", name="Cómo apartar una tarjeta").click()
     await admin.get_by_role("heading", name="Ceder una gráfica a un escritorio").wait_for()
     await foto(admin, "ayuda", True)
+    # La línea _DEFAULT de GRUB la pisan otros archivos: la ayuda tiene que mandar a la otra.
+    await admin.get_by_text("GRUB_CMDLINE_LINUX=").first.wait_for()
 
     p = await pagina("docente", "#")
 
