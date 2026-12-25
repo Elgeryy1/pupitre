@@ -42,7 +42,8 @@ class Parte:
     def concede(self, persona, e): return False         # ¿puede la clave limitada de esa persona tocar ahora el escritorio de otra?
     def bloqueo(self, persona): return None             # texto si ahora no puede usar el portal. Se mira en cada petición: barato
     def pendiente(self, persona): return None           # nombre de algo que debe hacer antes de seguir («condiciones»). Igual de barato
-    def al_mudar(self, de, a): pass                     # todo lo de la persona «de» pasa a «a», dentro de una transacción
+    def al_mudar(self, de, a): pass                     # todo lo de la persona «de» pasa a «a», dentro de una transacción. Nunca con qué se entra: el código lo puede haber pedido otra persona
+    def al_unir(self, de, a): pass                      # tras al_mudar, si ha demostrado que las dos cuentas son suyas y tienen el mismo rol: pasa también con qué se entra
     def dominio(self, e, raiz): pass                    # retoca el XML de libvirt (ElementTree) antes de encender. Corre en otro hilo
     def ademas(self, persona): return None              # (condición SQL sobre «e», argumentos): escritorios que también alcanza, además de los de su gente
     def al_usar(self, persona, e, que): pass            # que: ver, abrir (la pantalla), enlace (con uno directo), seguir (ya dentro), cambiar, borrar o el nombre de la acción (encender, restaurar…)

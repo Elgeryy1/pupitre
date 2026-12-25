@@ -1320,8 +1320,18 @@ mod pruebas {
                  desde REAL NOT NULL, hasta REAL NOT NULL, abierto INTEGER NOT NULL DEFAULT 1);
              CREATE TABLE cuotas(ambito TEXT NOT NULL, clave TEXT NOT NULL, marcha INTEGER, cpu INTEGER, ram INTEGER,
                  PRIMARY KEY(ambito, clave));
+             CREATE TABLE categorias(id TEXT PRIMARY KEY, nombre TEXT NOT NULL);
+             CREATE TABLE grupos(categoria TEXT NOT NULL, nombre TEXT NOT NULL, PRIMARY KEY(categoria, nombre));
              CREATE TABLE secundarios(persona INTEGER NOT NULL, grupo TEXT NOT NULL);
-             CREATE TABLE redes(id INTEGER PRIMARY KEY);
+             CREATE TABLE plantillas(id TEXT PRIMARY KEY, nombre TEXT NOT NULL, volumen TEXT NOT NULL, estado TEXT NOT NULL, equipo TEXT NOT NULL DEFAULT '{}');
+             CREATE TABLE sobrantes(volumen TEXT PRIMARY KEY);
+             CREATE TABLE puntos(id TEXT PRIMARY KEY, escritorio TEXT NOT NULL, volumen TEXT NOT NULL);
+             CREATE TABLE despliegues(id TEXT PRIMARY KEY, nombre TEXT NOT NULL, categoria TEXT NOT NULL);
+             CREATE TABLE horarios(id INTEGER PRIMARY KEY, objeto TEXT NOT NULL, ambito TEXT NOT NULL);
+             CREATE TABLE practicas(id TEXT PRIMARY KEY, titulo TEXT NOT NULL);
+             CREATE TABLE practica_repartos(id TEXT PRIMARY KEY, practica TEXT, despliegue TEXT NOT NULL, pieza TEXT NOT NULL);
+             CREATE TABLE practica_alumnos(reparto TEXT NOT NULL, persona INTEGER NOT NULL, escritorio TEXT);
+             CREATE TABLE redes(id INTEGER PRIMARY KEY, nombre TEXT NOT NULL DEFAULT '');
              CREATE TABLE tarjetas(escritorio TEXT NOT NULL, red INTEGER NOT NULL, mac TEXT NOT NULL DEFAULT '', orden INTEGER NOT NULL DEFAULT 0);
              CREATE TABLE enchufes(puerto INTEGER NOT NULL, escritorio TEXT NOT NULL, red INTEGER NOT NULL, mac TEXT NOT NULL);
              CREATE TABLE usa(escritorio TEXT NOT NULL, recurso TEXT NOT NULL, hasta REAL NOT NULL);

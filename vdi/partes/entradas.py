@@ -444,5 +444,5 @@ class Modulo(Parte):
         self.a.hacer("DELETE FROM web_compartida WHERE escritorio=?", e["id"])
         self.a.hacer("DELETE FROM web_puertos WHERE escritorio=?", e["id"])
 
-    def al_mudar(self, de, a):
+    def al_unir(self, de, a):
         self.a.hacer("UPDATE claves_ssh SET persona=? WHERE persona=?", a["id"], de["id"])

@@ -10,8 +10,9 @@ consigue: Saber qué ocupa más y hacer sitio sin borrar lo que hace falta.
 3. En {almacenamiento}, pulsa [Gestionar] en el que más ocupa y elimina los puntos de recuperación viejos.
 4. Con ese escritorio en marcha, [Liberar espacio borrado] devuelve lo que ya se borró dentro.
 5. Elimina en {inicio} los escritorios que nadie use. Para quitar varios a la vez, pulsa [Marcar varios], el botón junto al buscador.
-6. Si administras el portal: [Buscar discos sueltos] encuentra restos que ya no usa nadie, y en [Ajustes] decides cuánto se guarda lo eliminado.
-7. Si el servidor tiene más de un almacén, en {almacenamiento} elige cuál usan los escritorios, las plantillas y las copias, y con [Mover] pasa a otro un escritorio parado o una plantilla de la que nada dependa.
+6. Gestión y administración: en la información de un escritorio parado, [Cuidar el disco]. [Comprobar] dice si está bien y cuánto se puede recuperar; después, [Compactar]. [Soltar de la plantilla] hace que su disco ya no dependa del de la plantilla; no recupera sitio y [Restaurar] lo devuelve a ella. En el menú de una plantilla, [Cuidar el disco] la comprueba; solo se compacta o repara si ningún escritorio depende de ella.
+7. Si administras el portal: [Buscar discos sueltos] encuentra restos que ya no usa nadie, y en [Ajustes] decides cuánto se guarda lo eliminado.
+8. Si el servidor tiene más de un almacén, en {almacenamiento} elige cuál usan los escritorios, las plantillas y las copias, y con [Mover] pasa a otro un escritorio parado o una plantilla de la que nada dependa.
 
 Si falla
 - Ya no se puede iniciar nada: con menos de 5 GB libres Pupitre no enciende ni crea. Vacía la papelera primero.

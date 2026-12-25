@@ -829,6 +829,7 @@ impl PortalSolo {
                 "copiloto_despliegues",
                 "correos_reservas",
                 "graficas_puestas",
+                "cuidado_plantillas",
             ],
             true,
         )?;

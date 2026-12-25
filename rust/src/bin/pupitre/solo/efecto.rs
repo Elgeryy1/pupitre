@@ -439,12 +439,15 @@ fn plantilla(c: &Contexto<'_>, e: &mut Efecto, id: &str) -> Result<bool, Error> 
     let horas = papelera::horas(c.bd, categoria.as_deref().unwrap_or(&c.persona.categoria))?;
     let a = if horas > 0 { "papelera" } else { "siempre" };
     e.pon((a, "plantilla", horas), id, Some(nombre));
-    e.escritorios(
-        c,
-        "e.plantilla=? AND e.estado NOT IN('papelera','desechando')",
-        &[Dato::Text(id.into())],
-        false,
-    )?;
+    // Los sueltos no se van con ella.
+    let sueltos = cuidar_discos::sueltos(c.bd, c.motor)?;
+    let mut donde = String::from("e.plantilla=? AND e.estado NOT IN('papelera','desechando')");
+    let mut args = vec![Dato::Text(id.into())];
+    for i in &sueltos {
+        donde.push_str(" AND e.id<>?");
+        args.push(Dato::Text(i.clone()));
+    }
+    e.escritorios(c, &donde, &args, false)?;
     if horas == 0 {
         // Lo que ya estaba en la papelera no se puede recuperar sin su plantilla.
         e.de(c, ("siempre", "tirado", 0), "SELECT id,NULL FROM escritorios WHERE plantilla=? AND estado IN('papelera','desechando')", [id])?;

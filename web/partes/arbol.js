@@ -60,5 +60,6 @@ export function arbol(nombre, x) {
     }),
     x.otros > 0 && hoja(`${escritorios(x.otros)} de personas que no gestionas`),
     x.papelera > 0 && hoja(`${escritorios(x.papelera)} en la papelera`),
+    x.sueltos > 0 && hoja(`${x.sueltos === 1 ? "1 escritorio suelto: ya no depende" : `${x.sueltos} escritorios sueltos: ya no dependen`} de su disco`),
     hijas > 0 && rama(`Plantillas que nacen de ella · ${hijas}`, nacidas(x.hijas, x.hijas_otras)))));
 }

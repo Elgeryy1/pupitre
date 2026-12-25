@@ -200,3 +200,15 @@ fn a_la_sesion_grafica_o_a_los_terminales() -> Result<(), Error> {
     assert!(!d.join("mal").exists());
     Ok(())
 }
+
+#[test]
+fn la_grafica_de_otro_no_se_cuenta_como_una_clase_que_necesita_sitio() {
+    let x = Previsto {
+        por: "grafica",
+        ..previsto(2000.)
+    };
+    assert_eq!(
+        mensaje(&x, 1400.).1,
+        "Otra persona tiene reservada la gráfica. Guarda tu trabajo."
+    );
+}

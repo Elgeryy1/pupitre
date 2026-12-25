@@ -174,7 +174,8 @@ impl Reloj<'_> {
                 return Ok(false);
             }
             self.bd.execute(
-                "UPDATE escritorios SET aviso=? WHERE id=? AND estado IN('apagado','error')",
+                // Con libvirt tarda en parar: el porqué se apunta ya y se conserva al verlo parado.
+                "UPDATE escritorios SET aviso=? WHERE id=? AND estado IN('apagado','error','apagando')",
                 [motivo, id],
             )?;
         }
