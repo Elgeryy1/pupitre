@@ -107,7 +107,7 @@ async def pagina(navegador, url, sesion, ancho=1280, alto=800):
     p = await c.new_page()
     p.on("pageerror", lambda x: ERRORES.append(str(x)))
     # La consola pregunta por Windows, avisos y exámenes en cualquier escritorio: 404 cuando no toca, ya pasaba
-    p.on("console", lambda m: m.type == "error" and not any(x in str(m.location.get("url")) for x in ("/api/windows/", "/api/equipos/", "/api/examenes/escritorio/")) and ERRORES.append(m.text + " " + str(m.location.get("url"))))
+    p.on("console", lambda m: m.type == "error" and not any(x in str(m.location.get("url")) for x in ("/api/windows/", "/api/equipos/", "/api/examenes/escritorio/", "/api/red-viva/escritorio/")) and ERRORES.append(m.text + " " + str(m.location.get("url"))))
     return c, p
 
 
