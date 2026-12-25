@@ -13,6 +13,20 @@ mod taller;
 mod windows;
 pub use instalar::orden as instalar;
 /// Lo que usa el portal.
+/// Las versiones de libvirt y de QEMU de la máquina del motor, como «10.0.0». Nada si no contesta.
+pub(crate) fn versiones(uri: &str) -> Option<(String, String)> {
+    let texto = |n: u32| format!("{}.{}.{}", n / 1_000_000, n / 1000 % 1000, n % 1000);
+    let c = Connect::open_read_only(Some(uri)).ok()?;
+    Some((texto(c.lib_version().ok()?), texto(c.hyp_version().ok()?)))
+}
+
+#[test]
+fn versiones_del_motor() {
+    let (biblioteca, hipervisor) = versiones("test:///default").expect("motor de pruebas");
+    assert_eq!(hipervisor, "0.0.2");
+    assert!(biblioteca.split('.').count() == 3 && biblioteca != "0.0.0");
+}
+
 pub(crate) mod real {
     #[cfg(test)]
     pub use super::pruebas::de_mentira_mirando;

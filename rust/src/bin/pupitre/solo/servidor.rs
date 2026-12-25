@@ -3,7 +3,7 @@
 use super::*;
 use sesion::consultas::filas;
 use std::sync::{
-    LazyLock,
+    LazyLock, OnceLock,
     atomic::{AtomicU32, Ordering},
 };
 
@@ -172,6 +172,17 @@ static FICHA: LazyLock<Value> = LazyLock::new(|| {
         "nucleo":leer("/proc/sys/kernel/osrelease"),"libvirt":"–","qemu":"–","grafica":recursos::grafica()})
 });
 
+/// Se preguntan al motor, que puede estar en otra máquina. Sin él, o si aún no contesta, no hay.
+fn versiones() -> Option<&'static (String, String)> {
+    static SABIDAS: OnceLock<(String, String)> = OnceLock::new();
+    if let Some(v) = SABIDAS.get() {
+        return Some(v);
+    }
+    let uri = std::env::var("PUPITRE_LIBVIRT").ok()?;
+    let v = crate::motor::versiones(Some(uri.as_str()).filter(|u| !u.is_empty())?)?;
+    Some(SABIDAS.get_or_init(|| v))
+}
+
 /// Memoria de lo que está en marcha. Quien se guarda o se copia la ocupa hasta que su máquina se para.
 fn ram_en_uso(bd: &Connection, motor: &dyn Motor) -> Result<i64, Error> {
     let vivos = motor.en_marcha()?;
@@ -316,6 +327,10 @@ fn todo(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         "ram_escritorios":ram_en_uso(c.bd,c.motor)?,"ram_max":encendido::memoria()?,"historia":historia(c.bd,ahora)?,"avisos":avisos});
     if let (Value::Object(r), Value::Object(f)) = (&mut res, &*FICHA) {
         r.extend(f.clone());
+        if let Some((libvirt, qemu)) = versiones() {
+            r.insert("libvirt".into(), libvirt.as_str().into());
+            r.insert("qemu".into(), qemu.as_str().into());
+        }
     }
     Ok(Cambio::json(StatusCode::OK, res, None))
 }
