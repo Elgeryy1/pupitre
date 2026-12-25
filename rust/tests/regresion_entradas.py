@@ -1,8 +1,11 @@
 """Fallos encontrados al repasar las entradas: lo que una máquina o una persona de mala fe no puede hacer a las demás."""
 import asyncio
 import json
+import socket
+import time
 
 import aiohttp
+import asyncssh
 from entradas_base import correr, hasta, pareja
 from entradas_rdp import CERRADA, abrir, billete, pide
 from entradas_web import ver
@@ -90,5 +93,59 @@ async def web(cliente):
             assert [r[0] for r in l]==[403,403] and l[0][2]==l[1][2],l
 
 
+async def vigia(cliente):
+    """Una máquina que deja de leer no para al que retira permisos a todo el mundo."""
+    async with pareja(cliente) as x:
+        sigue=asyncio.Event()
+        sigue.set()
+        async def pasa(l,e,espera):
+            while True:
+                if espera:
+                    await sigue.wait()
+                d=await l.read(4096)
+                if not d:
+                    return e.close()
+                e.write(d)
+                await e.drain()
+        async def relevo(l,e):
+            l2,e2=await asyncio.open_connection("127.0.0.1",x.m.ssh)
+            await asyncio.gather(pasa(l,e2,True),pasa(l2,e,False))
+        z=socket.socket()
+        z.setsockopt(socket.SOL_SOCKET,socket.SO_RCVBUF,8192)
+        z.bind(("127.0.0.1",0))
+        x.m.servidores.append(await asyncio.start_server(relevo,sock=z,limit=4096))
+        (x.datos/"pasos"/"e").write_text(json.dumps({"10022":z.getsockname()[1]}))
+        k=asyncssh.generate_private_key("ssh-ed25519")
+        await x.poner_clave("alumno",k)
+        s=await x.ssh(1,k)
+        x.cierra.append(s.abort)
+        p=await s.create_process(term_type="xterm",encoding=None)
+        await p.stdout.readline()
+        cats=[await s.create_process("cat",encoding=None) for _ in range(8)]
+        base,g=await x.visita(1,"libre","l")
+        r=await cliente.get(base+"/gota",headers={"Cookie":g})
+        x.cierra.append(r.close)
+        sigue.clear()
+        for c in cats:
+            c.stdin.write(b"x"*1500000)
+        await asyncio.sleep(2)
+        for n in range(6000):
+            p.change_terminal_size(80+n%50,24)
+        await asyncio.sleep(2)
+        assert (await x.uno(1,"alumno","POST","escritorios/e/apagar",{}))[0]==200
+        await asyncio.sleep(4)
+        assert (await x.uno(1,"libre","POST","escritorios/l/apagar",{}))[0]==200
+        antes=time.monotonic()
+        try:
+            async with asyncio.timeout(7):
+                while await r.content.readany():
+                    pass
+        except aiohttp.ClientError:
+            pass
+        except TimeoutError:
+            raise AssertionError("nadie retira ya los permisos") from None
+        print("cortada en %.2f s"%(time.monotonic()-antes))
+
+
 if __name__=="__main__":
-    correr(cabeceras=cabeceras,preguntas=preguntas,remoto=remoto,web=web)
+    correr(cabeceras=cabeceras,preguntas=preguntas,remoto=remoto,web=web,vigia=vigia)

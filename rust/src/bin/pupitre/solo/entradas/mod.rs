@@ -8,7 +8,7 @@ use std::{
     path::PathBuf,
     sync::{
         OnceLock, Weak,
-        atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst},
     },
     time::Instant,
 };

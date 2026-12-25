@@ -1060,3 +1060,8 @@ fn regresion_entradas_remoto() -> std::io::Result<()> {
 fn regresion_entradas_web() -> std::io::Result<()> {
     partes("tests/regresion_entradas.py", &["web"])
 }
+
+#[test]
+fn regresion_entradas_vigia() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["vigia"])
+}
