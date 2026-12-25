@@ -853,8 +853,9 @@ impl PortalSolo {
             }
             _ => Central::Simulado(
                 Simulado::desde_base(&bd.0)?
-                    .con_discos(datos)
-                    .con_almacenes(almacenes.clone()),
+                    // Los almacenes antes: las cabeceras de los discos movidos se leen en su carpeta.
+                    .con_almacenes(almacenes.clone())
+                    .con_discos(datos),
             ),
         };
         let ahora = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
