@@ -122,7 +122,7 @@ ok("XML efectivo con arranque seguro, TPM y Hyper-V", all(k in xml for k in ("se
 uw = fila(w)["uuid"]; ok("el TPM existe en el servidor", tpm(uw))
 accion(w, "forzar"); hasta(w, "apagado"); ok("el TPM sobrevive al apagado", tpm(uw)); bien("DELETE", f"escritorios/{w}")
 # Se va a la papelera, que lo conserva todo: se vacía y la cola de discos sobrantes se repasa cada minuto.
-bien("POST", "papelera/vaciar"); hasta(w, None)
+bien("POST", "papelera/vaciar", {"ids": [x["id"] for x in bien("GET", "papelera")]}); hasta(w, None)
 ok("al eliminarlo no queda NVRAM ni TPM", pronto(lambda: not tpm(uw) and not [q for q in volumenes() if w in q]), str([q for q in volumenes() if w in q]))
 
 # UEFI con arranque seguro y TPM vistos desde un Debian instalado
