@@ -91,7 +91,7 @@ with sync_playwright() as pw:
     d.get_by_role("link", name="Prácticas", exact=True).click()
     d.locator("tr", has_text="La tuya").get_by_role("button", name="Repartir").click(); q = d.get_by_role("dialog")
     q.locator("fieldset .casilla").first.click(); q.locator("select[name=ram]").select_option("1024"); q.get_by_label("Iniciar los escritorios al terminar").check()
-    q.get_by_label("Puede pulsar «Comprobar»").check(); q.get_by_role("button", name="Repartir").click(); expect(d.locator("tbody tr")).to_have_count(2)
+    q.get_by_label("Puede pulsar «Comprobar»").check(); q.get_by_role("button", name="Ver qué se creará").click(); q.get_by_role("button", name="Crear 2 escritorios").click(); expect(d.locator("tbody tr")).to_have_count(2)
     rid = d.url.split("/")[-1]; foto(d, "01-clase")
     ok("los dos arrancan", espera(lambda: len(filas("SELECT 1 FROM escritorios WHERE estado='listo'")) == 2, 180))
     esc = {f["usuario"]: f for f in filas("SELECT e.*, p.usuario FROM escritorios e JOIN personas p ON p.id=e.dueno")}
@@ -121,8 +121,12 @@ with sync_playwright() as pw:
     ok("se avisa de que tiene el código de Ana", x["coincidencias"] == [{"criterio": 2, "de": "Ana Gil"}], x.get("coincidencias"))
     d.get_by_role("button", name="Revisar a José Núñez").click(); q = d.get_by_role("dialog"); q.get_by_text("Como la ve José Núñez").click(); foto(d, "02-persona"); q.get_by_role("button", name="Cancelar").click()
 
-    vm(esc["ana"]["uuid"], "systemd-run --on-active=2 systemctl reboot"); time.sleep(20)
-    ok("tras reiniciar vuelve a contestar", espera(lambda: vm(esc["ana"]["uuid"], "echo si") == "si", 300))
+    def arranque():
+        try: return vm(esc["ana"]["uuid"], "cat /proc/sys/kernel/random/boot_id")
+        except Exception: return None                                   # mientras reinicia no hay agente
+
+    antes = arranque(); vm(esc["ana"]["uuid"], "systemd-run --on-active=2 systemctl reboot")
+    ok("tras reiniciar vuelve a contestar", espera(lambda: arranque() not in (None, antes), 300))
     resolver(esc["ana"]["uuid"], ana, ana["codigo"])
     r = corregir()
     ok("los datos no cambian y la nota tampoco", r["ana"]["datos"] == ana and r["jose"]["datos"] == jose and r["ana"]["propuesta"] == 10, r["ana"])

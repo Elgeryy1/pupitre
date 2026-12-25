@@ -99,12 +99,12 @@ with sync_playwright() as pw:
 
     # Repartir
     d.locator("tr", has_text="Una web que arranca sola").get_by_role("button", name="Repartir").click(); q = d.get_by_role("dialog"); q.locator("fieldset .casilla").first.click(); q.locator("select[name=ram]").select_option("1024"); q.get_by_label("Iniciar los escritorios al terminar").check()
-    q.get_by_label("Puede pulsar «Comprobar»").check(); foto(d, "06-repartir"); q.get_by_role("button", name="Repartir").click(); expect(d.get_by_role("button", name="Corregir a toda la clase")).to_be_visible(); expect(d.locator("tbody tr")).to_have_count(2)
+    q.get_by_label("Puede pulsar «Comprobar»").check(); foto(d, "06-repartir"); q.get_by_role("button", name="Ver qué se creará").click(); q.get_by_role("button", name="Crear 2 escritorios").click(); expect(d.get_by_role("button", name="Corregir a toda la clase")).to_be_visible(); expect(d.locator("tbody tr")).to_have_count(2)
     espera(lambda: len(filas("SELECT 1 FROM escritorios WHERE estado='listo'")) == 2, 120); esc = {f["usuario"]: f for f in filas("SELECT e.*, p.usuario FROM escritorios e JOIN personas p ON p.id=e.dueno")}; rid = d.url.split("/")[-1]
     A, J = entra("ana", c["ana"]["clave"]), entra("jose", c["jose"]["clave"])
 
     # El alumnado, con el enunciado al lado
-    A.goto(f"{URL}/consola?id={esc['ana']['id']}"); expect(A.locator("#estado")).to_have_text("Conectado", timeout=40000); expect(A.locator(".practica-pp")).to_be_visible()
+    A.goto(f"{URL}/consola?id={esc['ana']['id']}"); expect(A.locator("#estado")).to_have_text("Conectado", timeout=40000); expect(A.locator(".practica-pp:not(.guardia-pp)")).to_be_visible()
     r = A.evaluate("() => [document.querySelector('#pantalla canvas').getBoundingClientRect().right, document.querySelector('.practica-pp').getBoundingClientRect().left]"); ok("el panel no tapa el escritorio", r[0] <= r[1] + 1, r)
     A.get_by_role("button", name="Comprobar").click(); expect(A.locator(".practica-pp .senal-pp.no")).to_have_count(6, timeout=60000); foto(A, "07-al-lado"); ok("comprobar en vacío: nada, y con pistas", A.locator(".pista").count() > 0)
     ok("la alumna y el alumno trabajan", activo(esc["ana"], BIEN) and activo(esc["jose"], MEDIAS))

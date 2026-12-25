@@ -19,7 +19,7 @@ def total_huella(partes):
     texto = "".join(f"{k} {hashlib.sha256(v).hexdigest()}\n" for k, v in partes)
     return hashlib.sha256(texto.encode()).hexdigest()
 
-PARTES = ("entregar_ver_y_comprobar", "plazos_sustitucion_y_reabierta", "vencimiento_automatico", "caducidad_y_caidas", "sin_parar_el_portal")
+PARTES = ("entregar_ver_y_comprobar", "plazos_sustitucion_y_reabierta", "vencimiento_automatico", "caducidad_y_caidas", "sin_parar_el_portal", "parada_a_medias")
 
 
 async def quieto(a, cliente, base, sesiones):
@@ -516,6 +516,39 @@ async def caducidad_y_caidas(cliente):
             assert not db.execute("SELECT * FROM sobrantes WHERE volumen='vdi-caduca'").fetchall()
             regs = [r[0] for r in db.execute("SELECT que FROM registro")]
             assert any("Acaba el tiempo que se guarda «Vieja»: borra 1 máquinas entregadas" in r for r in regs), regs
+
+
+async def parada_a_medias(cliente):
+    """Solo Rust: que estaba en marcha queda apuntado aunque la parada no llegue a confirmarse, como si el portal cayera a la mitad."""
+    motor = Falso()
+    sesiones_extra = {}
+
+    def preparar(a):
+        sembrar_clase(a, sesiones_extra, motor)
+        a.hacer("UPDATE escritorios SET disco2='',disco2_gb=0,nvram='',firmware='bios',tpm=0 WHERE id='e'")
+        a.hacer(
+            """INSERT INTO maquinas_pedidas(id,titulo,autor,tipo,valor,para,categoria,creado,limite)
+               VALUES('000000000031','A medias',3,'grupo','general/A','A','general',1,?)""",
+            time.time() + 3600,
+        )
+
+    async with portales(preparar, motor) as (_, _, datos, sesiones):
+        sesiones.update(sesiones_extra)
+        async with rust(datos):
+            pass                                    # crea las tablas que solo tiene Rust
+        with closing(sqlite3.connect(datos / "portal.db")) as db, db:
+            # Todo lo que hace la transacción de parar se deshace, igual que si no llegara a acabar.
+            db.execute("CREATE TRIGGER corte BEFORE UPDATE OF estado ON escritorios WHEN NEW.estado='copiando' BEGIN SELECT RAISE(ABORT,'corte'); END")
+        async with rust(datos) as base:
+            st, r = await pedir_json(cliente, base, sesiones, "alumno", "POST", "entregas/000000000031/entregar", {"escritorio": "e"})
+            assert st in (200, 202), (st, r)
+            for _ in range(2000):
+                r = (await pedir_json(cliente, base, sesiones, "docente", "GET", "entregas/000000000031"))[1]
+                if next(x for x in r["personas"] if x["persona"] == 4)["aviso"]:
+                    break
+                await asyncio.sleep(0.01)
+        with closing(sqlite3.connect(datos / "portal.db")) as db:
+            assert db.execute("SELECT viva FROM maquinas_turno WHERE pedida='000000000031'").fetchall() == [(1,)]
 
 
 async def sin_parar_el_portal(cliente):
