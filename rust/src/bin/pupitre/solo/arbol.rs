@@ -44,9 +44,13 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let sql = format!("SELECT e.id,e.nombre,e.estado,e.version,p.nombre dueno_nombre,p.grupo,({donde}) visible
         FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.plantilla=? ORDER BY p.grupo,p.nombre,e.nombre");
     let (mut visibles, mut arrastra) = (vec![], vec![]);
-    let (mut otros, mut tirados) = (0, 0);
+    let (mut otros, mut tirados, mut aparte) = (0, 0, 0);
+    // Los sueltos salieron de ella pero su disco no la necesita: al eliminarla se quedan.
+    let sueltos = cuidar_discos::sueltos(bd, c.motor)?;
     for e in filas(bd, &sql, rusqlite::params_from_iter(args))? {
-        if matches!(e["estado"].as_str(), Some("papelera" | "desechando")) {
+        if e["id"].as_str().is_some_and(|i| sueltos.contains(i)) {
+            aparte += usize::from(e["visible"] == 1);
+        } else if matches!(e["estado"].as_str(), Some("papelera" | "desechando")) {
             tirados += 1;
         } else if e["visible"] == 1 {
             arrastra.push(e["id"].as_str().ok_or("Falta escritorio")?.to_owned());
@@ -80,11 +84,11 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             "escritorios":q.escritorios,"papelera":q.papelera,"plantillas":nombres,"otras_plantillas":ajenas}));
     }
     let mut vistas = BTreeSet::from([id.to_owned()]);
-    let (hijas, hijas_otras) = hijas(bd, p, id, volumen, &mut vistas)?;
+    let (hijas, hijas_otras) = hijas(bd, p, id, volumen, &sueltos, &mut vistas)?;
     let categoria = t["categoria"].as_str().unwrap_or(&p.categoria);
     Ok(Cambio::json(
         StatusCode::OK,
-        json!({"version":t["version"],"escritorios":visibles,"otros":otros,"papelera":tirados,"hijas":hijas,"hijas_otras":hijas_otras,
+        json!({"version":t["version"],"escritorios":visibles,"sueltos":aparte,"otros":otros,"papelera":tirados,"hijas":hijas,"hijas_otras":hijas_otras,
             "bloqueada":bloqueada,"horas":papelera::horas(bd,categoria)?,"queda":queda,
             "libera":{"bytes":e.libres.iter().filter_map(|n| discos.get(n)).map(|d| d.medida.ocupado).sum::<i64>(),"sin_tamano":e.sin_tamano}}),
         None,
@@ -262,6 +266,7 @@ fn hijas(
     p: &Persona,
     madre: &str,
     volumen: &str,
+    sueltos: &std::collections::HashSet<String>,
     vistas: &mut BTreeSet<String>,
 ) -> Result<(Vec<Value>, usize), Error> {
     let (mut res, mut otras) = (vec![], 0);
@@ -277,8 +282,13 @@ fn hijas(
             otras += 1;
             continue;
         }
-        let (suyas, ajenas) = hijas(bd, p, id, volumen, vistas)?;
-        res.push(json!({"nombre":campo("nombre"),"comparte":campo("volumen") == volumen,"escritorios":t["n"],"hijas":suyas,"hijas_otras":ajenas}));
+        let (suyas, ajenas) = hijas(bd, p, id, volumen, sueltos, vistas)?;
+        let fuera = filas(bd, "SELECT id FROM escritorios WHERE plantilla=?", [id])?
+            .iter()
+            .filter(|e| e["id"].as_str().is_some_and(|i| sueltos.contains(i)))
+            .count() as i64;
+        let n = t["n"].as_i64().unwrap_or(0) - fuera;
+        res.push(json!({"nombre":campo("nombre"),"comparte":campo("volumen") == volumen,"escritorios":n,"hijas":suyas,"hijas_otras":ajenas}));
     }
     Ok((res, otras))
 }

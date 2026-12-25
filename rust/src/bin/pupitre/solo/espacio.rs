@@ -41,6 +41,11 @@ pub(super) fn caben(m: &dyn Motor, volumenes: &[&str]) -> Result<bool, Error> {
     Ok(libre >= MARGEN)
 }
 
+/// Si quedan libres esos bytes sin bajar del margen.
+pub(super) fn caben_bytes(m: &dyn Motor, falta: i64) -> Result<bool, Error> {
+    Ok(m.espacio()?.1.saturating_sub(falta) >= MARGEN)
+}
+
 /// Sitio que ya se están llevando otras copias.
 #[derive(Default)]
 pub(super) struct Apalabrado(std::sync::Mutex<i64>);

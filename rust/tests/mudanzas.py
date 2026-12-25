@@ -14,6 +14,7 @@ from vdi.almacen import cifrar
 CLAVE="Contraseña de prueba 🐝"
 GUARDADA=cifrar(CLAVE)
 LEJOS=4102444800
+CON_QUE_SE_ENTRA=("claves_ssh","lti_identidades","lti_miembros","lti_puestos","lti_notas")
 SALIDA,MIRAR,ENTRADA,ANTERIOR=("acceso/mudanza/"+x for x in ("salida","mirar","entrada","anterior"))
 
 
@@ -37,7 +38,7 @@ def escritorio(a,i,dueno,**k):
 
 
 @asynccontextmanager
-async def par(cliente,montar,vivos=()):
+async def par(cliente,montar,vivos=(),al_acabar=None):
     """Los dos portales con los mismos datos. `en` pide lo mismo a ambos; los códigos se guardan por parejas."""
     propias,motor={},Falso()
     motor.vivos|=set(vivos)
@@ -60,6 +61,8 @@ async def par(cliente,montar,vivos=()):
                 assert estado is None or res[0][0]==estado,(quien,metodo,ruta,d,res)
                 return tuple(x[1].get("codigo") for x in res) if res[0][0]==201 else res[0][1]
             yield a,datos,en,base,propias
+        if al_acabar:       # con el portal nuevo parado: mientras está en marcha su base no se deja leer
+            al_acabar(datos)
         comparar(a,datos)
 
 
@@ -96,6 +99,12 @@ def comparar(a,datos):
                 assert len(py)==len(rs) and all(x==y or isinstance(x,int) and isinstance(y,int) and x>1e6 and abs(x-y)<=1 for f,g in zip(py,rs) for x,y in zip(f,g)),(t,[f for f in py if f not in rs],[f for f in rs if f not in py])
         for sql in ("SELECT persona FROM sesiones ORDER BY 1","SELECT persona,hasta IS NULL FROM accesos ORDER BY n"):
             assert db.execute(sql).fetchall()==[tuple(f) for f in a.db.execute(sql)],sql
+
+
+def duenos(datos,tabla):
+    """De quién es cada fila en la base del portal nuevo."""
+    with closing(sqlite3.connect(datos/"portal.db")) as db:
+        return [u for u, in db.execute(f"SELECT p.usuario FROM {tabla} t JOIN personas p ON p.id=t.persona ORDER BY 1")]
 
 
 def lleno(a):
@@ -172,7 +181,12 @@ async def codigos(cliente):
         cuenta(a,"reciente","alumno",clave="externa$$")
         cuenta(a,"temporal","alumno",cambiar=1)
         cuenta(a,"baja","docente")
-    async with par(cliente,montar) as (a,datos,en,base,propias):
+    def al_acabar(datos):
+        # Con un código no pasa con qué se entra: quien lo pide no puede acabar en la cuenta que lo escribe
+        for t in CON_QUE_SE_ENTRA:
+            assert duenos(datos,t)==["nueva","vieja"],(t,duenos(datos,t))
+
+    async with par(cliente,montar,al_acabar=al_acabar) as (a,datos,en,base,propias):
         for ruta in (SALIDA,MIRAR,ENTRADA,ANTERIOR):
             await en(None,"POST",ruta,{},401)
             await en("temporal","POST",ruta,{},403)
@@ -237,7 +251,29 @@ async def anterior(cliente):
         cuenta(a,"luego","alumno",mudar=1,condiciones=1)
         a.hacer("UPDATE personas SET mudar=1 WHERE usuario='nueva'")
         escritorio(a,"ev",a.uno("SELECT id FROM personas WHERE usuario='evita'")["id"])
-    async with par(cliente,montar) as (a,datos,en,base,propias):
+        # Con qué se entra: «luego» y «evita» tienen el mismo rol; «profe» y «chico», no
+        cuenta(a,"profe","docente",mudar=1,condiciones=1)
+        cuenta(a,"chico","alumno")
+        for u in ("evita","chico"):
+            p=a.uno("SELECT id FROM personas WHERE usuario=?",u)["id"]
+            poner(a,"claves_ssh",persona=p,huella=u)
+            poner(a,"lti_identidades",plataforma="mo",sub=u,persona=p)
+            poner(a,"lti_miembros",curso=1,persona=p)
+            poner(a,"lti_puestos",plataforma="mo",persona=p,tabla="docencia",grupo=u)
+            poner(a,"lti_notas",actividad=1,persona=p,estado="enviada",autor=1)
+            poner(a,"claves_api",persona=p,huella="api-"+u,caduca=LEJOS)
+            poner(a,"fichas",persona=p,huella="ficha-"+u,tipo="clave",datos="{}",caduca=LEJOS)
+    def al_acabar(datos):
+        for t in CON_QUE_SE_ENTRA:
+            l=duenos(datos,t)
+            assert "luego" in l and "evita" not in l,("mismo rol",t,l)
+            assert "chico" in l and "profe" not in l,("otro rol",t,l)
+        assert duenos(datos,"claves_ssh")==["chico","luego","nueva","nueva"],duenos(datos,"claves_ssh")
+        # En las cuentas que se quedan vacías no queda nada con lo que volver a entrar
+        for t in ("claves_api","fichas"):
+            assert not {"evita","chico"}&set(duenos(datos,t)),(t,duenos(datos,t))
+
+    async with par(cliente,montar,al_acabar=al_acabar) as (a,datos,en,base,propias):
         # Con la mudanza pendiente no se puede nada más, tampoco pedir un código
         for quien,falta in (("eva","mudanza"),("nueva","condiciones")):
             for metodo,ruta in (("GET","cuota"),("POST",SALIDA),("POST",MIRAR),("POST",ENTRADA)):
@@ -258,6 +294,7 @@ async def anterior(cliente):
         await en("luego","POST",ANTERIOR,dict(usuario="Evita",clave=CLAVE),200)
         await en("evita","GET","cuota",estado=401)
         await en("luego","POST",ANTERIOR,dict(usuario="evita",clave=CLAVE),409)
+        await en("profe","POST",ANTERIOR,dict(usuario="chico",clave=CLAVE),200)
         # Se puede contestar antes de aceptar las condiciones
         assert await en("nueva","POST",ANTERIOR,dict(usuario="vieja",clave=CLAVE),200)==dict(escritorios=4,plantillas=2)
         await en("admin","GET","acceso/mudanzas",estado=200)

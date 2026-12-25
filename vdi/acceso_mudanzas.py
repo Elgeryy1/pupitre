@@ -136,10 +136,14 @@ CREATE TABLE IF NOT EXISTS mudanzas(
         with self.transaccion():
             es, ps = self._de_quien(de, a)
             self._mover(de, a, es, ps)
+            if de["rol"] == a["rol"]:
+                for x in self.p.partes:
+                    x.al_unir(de, a)
             self._hecha(a, es, ps, de=de)
             if de["rol"] != "admin":            # vacía y sin uso: que no quede una segunda puerta. Se puede volver a activar
                 self.a.hacer("UPDATE personas SET activa=0 WHERE id=?", de["id"])
-                self.a.hacer("DELETE FROM sesiones WHERE persona=?", de["id"])
+                for t in ("sesiones", "claves_api", "fichas"):
+                    self.a.hacer(f"DELETE FROM {t} WHERE persona=?", de["id"])
         self.p.anotar(r, f"Trae lo de su cuenta anterior, {de['usuario']}: {len(es)} escritorios y {len(ps)} plantillas")
         return web.json_response({"escritorios": len(es), "plantillas": len(ps)})
     mudanza_anterior.previa = True

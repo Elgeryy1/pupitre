@@ -134,6 +134,15 @@ impl Drop for Reserva {
     }
 }
 
+/// El aviso de uno que se ve parado: el de la parada pedida se queda, el resto ya no vale.
+fn porque(estado: &str, aviso: &str) -> String {
+    if estado == "apagando" {
+        aviso.into()
+    } else {
+        String::new()
+    }
+}
+
 /// Un escritorio que se ha parado, o que no ha llegado a arrancar.
 pub(super) fn parado(
     bd: &Connection,
@@ -184,7 +193,7 @@ pub(super) fn abrir(
     let (pozo, carpeta) = if uri.starts_with("test:") {
         ("default-pool", "/default-pool")
     } else {
-        ("vdi", "/var/lib/libvirt/images/vdi")
+        (crate::motor::POZO, crate::motor::CARPETA)
     };
     let yo = yo.clone();
     let base: crate::motor::real::ConBase = Arc::new(move |f| {
@@ -892,7 +901,9 @@ impl PortalSolo {
                 {
                     Some(Paso::Avisar(TARDA))
                 }
-                ("listo" | "apagando", false) => Some(Paso::Marcar("apagado", String::new())),
+                ("listo" | "apagando", false) => {
+                    Some(Paso::Marcar("apagado", porque(&f.estado, aviso)))
+                }
                 ("apagando", true) => {
                     let tope = if f.so.starts_with("win") { 240 } else { 45 };
                     if lleva.as_secs() > tope {
@@ -1079,3 +1090,17 @@ impl PortalSolo {
 
 #[cfg(test)]
 mod guardar;
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn el_porque_de_una_parada_pedida_no_se_pierde() {
+        assert_eq!(
+            porque("apagando", "La gráfica está reservada."),
+            "La gráfica está reservada."
+        );
+        assert_eq!(porque("listo", "Tarda en arrancar."), "");
+    }
+}
