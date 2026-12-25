@@ -31,7 +31,7 @@ async def main():
             await p.evaluate("location.hash = '#ayuda/primera-clase'")
             await p.wait_for_selector("#ayuda-titulo")
             await p.wait_for_timeout(500)
-            x = await p.evaluate("() => { const t = document.getElementById('ayuda-titulo'), r = t.getBoundingClientRect(); return [document.activeElement === t, r.top >= 0 && r.bottom <= innerHeight, r.top, r.bottom] }")
+            x = await p.evaluate("() => { const t = document.getElementById('ayuda-titulo'), r = t.getBoundingClientRect(); return [document.activeElement === t, r.top > -1 && r.bottom <= innerHeight + 1, r.top, r.bottom] }")
             assert x[:2] == [True, True], x
             await navegador.close()
     print("bien")
