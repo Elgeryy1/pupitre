@@ -365,6 +365,10 @@ pub(super) fn gestionar(
 ) -> Result<Cambio, Error> {
     let id = c.camino[1];
     let bd = c.bd;
+    // También llegan aquí el asistente, los despliegues y las órdenes a un grupo: el disco está en otro servidor.
+    if nodos::de(bd, id)?.is_some() {
+        return Ok(personas::conflicto(nodos::AUN_NO));
+    }
     let vivo = !matches!(estado, "apagado" | "error");
     if matches!(c.camino, ["discos", _, "puntos" | "automaticos"])
         && permisos_alumnado::sin_puntos(c, id)?
@@ -587,7 +591,8 @@ pub(super) fn revisar(bd: &mut Escritor, m: &mut Central, ahora: f64) -> Result<
         let aj=sesion::ajuste(t,"puntos")?;
         let auto=aj["auto"].as_str().unwrap_or("");
         let id=t.query_row("SELECT id FROM (SELECT e.id,e.tocado,coalesce(e.puntos_auto,?1) cada,coalesce((SELECT max(creado) FROM puntos WHERE escritorio=e.id AND tipo<>'red'),0) ultimo
-            FROM escritorios e WHERE estado='apagado' AND tocado IS NOT NULL AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=e.id AND fase<>'hecho'))
+            FROM escritorios e WHERE estado='apagado' AND tocado IS NOT NULL AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=e.id AND fase<>'hecho')
+            AND id NOT IN (SELECT escritorio FROM nodo_escritorios))
             WHERE tocado>ultimo AND ?2-ultimo>CASE cada WHEN 'dia' THEN 72000 WHEN 'semana' THEN 561600 END ORDER BY tocado LIMIT 1",params![auto,ahora],|r|r.get::<_,String>(0)).optional()?;
         // Sin sitio, ya se guardará.
         if let Some(id)=id.filter(|_|!espacio::lleno(&copia).unwrap_or(true)){

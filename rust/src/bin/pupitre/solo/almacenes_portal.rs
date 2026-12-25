@@ -80,7 +80,8 @@ fn cosas(bd: &Connection, bases: &BTreeSet<String>) -> Result<Vec<Cosa>, Error> 
         bd,
         "SELECT e.id,e.nombre,e.estado,e.volumen,coalesce(e.disco2,'') disco2,coalesce(p.nombre,'') quien
          FROM escritorios e LEFT JOIN personas p ON p.id=e.dueno
-         WHERE e.estado NOT IN('papelera','desechando','borrando') ORDER BY e.nombre,e.id",
+         WHERE e.estado NOT IN('papelera','desechando','borrando') AND e.id NOT IN (SELECT escritorio FROM nodo_escritorios)
+         ORDER BY e.nombre,e.id",
         [],
     )? {
         let id = texto(&e, "id");
@@ -285,7 +286,12 @@ impl PortalSolo {
         let traslado = coger(&self.traslado).as_ref().map(|t| {
             json!({"nombre":t.nombre,"a":t.a,"hecho":t.hecho,"total":t.total,"fase":t.fase,"texto":t.texto})
         });
-        let res = json!({"almacenes":lista,"cosas":cosas,"traslado":traslado,
+        let otros_servidores: bool =
+            self.estado()?
+                .bd
+                .0
+                .query_row("SELECT EXISTS(SELECT 1 FROM nodos)", [], |r| r.get(0))?;
+        let res = json!({"almacenes":lista,"cosas":cosas,"traslado":traslado,"otros_servidores":otros_servidores,
             "elegidos":{"escritorios":elegido(USOS[0]),"plantillas":elegido(USOS[1]),"copias":en_copias}});
         Ok(sesion::json_respuesta(StatusCode::OK, res))
     }
@@ -348,6 +354,9 @@ impl PortalSolo {
         let (cosas, motor) = self.mirar_cosas()?;
         let id = d["id"].as_str().unwrap_or_default();
         let tipo = d["tipo"].as_str().unwrap_or_default();
+        if tipo == "escritorio" && nodos::de(&self.estado()?.bd.0, id)?.is_some() {
+            return Ok(error(StatusCode::CONFLICT, nodos::AUN_NO));
+        }
         let Some(cosa) = cosas.into_iter().find(|c| c.id == id && c.tipo == tipo) else {
             return Ok(error(StatusCode::NOT_FOUND, "Eso ya no está."));
         };

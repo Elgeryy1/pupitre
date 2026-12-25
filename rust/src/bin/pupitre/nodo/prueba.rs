@@ -1,0 +1,187 @@
+//! Un nodo simulado en una carpeta. Solo al compilar para desarrollo. Con él, las pruebas usan el mismo protocolo que un nodo real.
+//! · `maquina.json`: memoria, disco y procesadores. · `estado.json`: discos y máquinas en marcha. · `discos/`: sus bytes.
+//! · `caido`: no contesta. · `lento`: segundos que tarda. · `corte`: nombre de la orden que se corta a medias.
+//! · `ordenes.log`: lo que se le ha pedido.
+use super::*;
+use crate::solo::motor::Medida;
+use std::{fs, fs::File};
+
+pub(super) struct Prueba {
+    carpeta: PathBuf,
+    /// Mientras viva, ninguna otra orden toca el estado.
+    cerrojo: File,
+}
+
+pub(super) fn antes(args: &[&str]) -> Result<(), Error> {
+    let Some(c) = std::env::var_os("PUPITRE_NODO_PRUEBA").map(PathBuf::from) else {
+        return Ok(());
+    };
+    let mut log = File::options()
+        .create(true)
+        .append(true)
+        .open(c.join("ordenes.log"))?;
+    writeln!(log, "{}", args.join(" "))?;
+    if let Ok(t) = fs::read_to_string(c.join("lento")) {
+        std::thread::sleep(Duration::from_secs_f64(t.trim().parse().unwrap_or(1.)));
+    }
+    let corta = fs::read_to_string(c.join("corte")).is_ok_and(|t| Some(&t.trim()) == args.first());
+    if c.join("caido").exists() || corta {
+        if args.first() == Some(&"recibir") {
+            // Se lleva parte de los datos antes de cortar.
+            let _ = io::stdin().lock().read(&mut [0; 4096]);
+        }
+        eprintln!("ssh: connect to host: Connection refused");
+        std::process::exit(255);
+    }
+    Ok(())
+}
+
+impl Prueba {
+    pub fn abrir(carpeta: PathBuf) -> Result<Self, Error> {
+        fs::create_dir_all(carpeta.join("discos"))?;
+        let cerrojo = File::create(carpeta.join("cerrojo"))?;
+        Ok(Self { carpeta, cerrojo })
+    }
+    fn json(&self, nombre: &str) -> Value {
+        fs::read(self.carpeta.join(nombre))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_else(|| json!({}))
+    }
+    fn cambiar(&self, f: impl FnOnce(&mut Value) -> Result<(), Error>) -> Result<(), Error> {
+        self.cerrojo.lock()?;
+        let mut v = self.json("estado.json");
+        let hecho = f(&mut v);
+        if hecho.is_ok() {
+            let nuevo = self.carpeta.join("estado.nuevo");
+            fs::write(&nuevo, v.to_string())?;
+            fs::rename(nuevo, self.carpeta.join("estado.json"))?;
+        }
+        self.cerrojo.unlock()?;
+        hecho
+    }
+    fn archivo(&self, nombre: &str) -> PathBuf {
+        self.carpeta.join("discos").join(nombre)
+    }
+}
+impl Aqui for Prueba {
+    fn vivos(&self) -> Result<BTreeSet<String>, Error> {
+        let v = self.json("estado.json");
+        Ok(v["vivos"]
+            .as_object()
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default())
+    }
+    fn discos(&self) -> Result<BTreeMap<String, Disco>, Error> {
+        let v = self.json("estado.json");
+        let vivos = v["vivos"].as_object().cloned().unwrap_or_default();
+        Ok(v["discos"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(n, d)| {
+                let disco = Disco {
+                    medida: Medida {
+                        capacidad: d["capacidad"].as_i64().unwrap_or_default(),
+                        ocupado: 0,
+                    },
+                    base: d["base"].as_str().map(str::to_owned),
+                    en_uso: vivos.values().any(|x| x == n),
+                };
+                (n.clone(), disco)
+            })
+            .collect())
+    }
+    fn espacio(&self) -> Result<(i64, i64), Error> {
+        let v = self.json("maquina.json");
+        let libre = v["disco_libre"].as_i64().unwrap_or(100_000_000_000);
+        Ok((1_000_000_000_000, libre))
+    }
+    fn memoria(&self) -> Result<(i64, i64), Error> {
+        let v = self.json("maquina.json");
+        let total = v["ram_total"].as_i64().unwrap_or(32768);
+        Ok((total, v["ram_libre"].as_i64().unwrap_or(total - 1024)))
+    }
+    fn leer(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+        Ok(Box::new(File::open(self.archivo(nombre))?))
+    }
+    fn recibir(
+        &mut self,
+        nombre: &str,
+        capacidad: i64,
+        base: Option<&str>,
+        datos: &mut dyn Read,
+    ) -> Result<(), Error> {
+        let parte = self.archivo(&format!("{nombre}.parte"));
+        let hecho = File::create(&parte).and_then(|mut f| io::copy(datos, &mut f));
+        if let Err(e) = hecho {
+            let _ = fs::remove_file(parte);
+            return Err(e.into());
+        }
+        fs::rename(parte, self.archivo(nombre))?;
+        self.cambiar(|v| {
+            v["discos"][nombre] = json!({"capacidad":capacidad,"base":base});
+            Ok(())
+        })
+    }
+    fn crear(&mut self, base: &str, nuevo: &str) -> Result<(), Error> {
+        self.cambiar(|v| {
+            let capacidad = v["discos"][base]["capacidad"]
+                .as_i64()
+                .ok_or("Falta el disco de origen.")?;
+            v["discos"][nuevo] = json!({"capacidad":capacidad,"base":base});
+            Ok(())
+        })?;
+        Ok(fs::write(self.archivo(nuevo), base)?)
+    }
+    fn borrar(&mut self, nombre: &str) -> Result<(), Error> {
+        self.cambiar(|v| {
+            let discos = v["discos"].as_object_mut().ok_or("No hay discos.")?;
+            if discos.values().any(|d| d["base"] == nombre) {
+                return Err("El disco es una base en uso.".into());
+            }
+            discos.remove(nombre);
+            Ok(())
+        })?;
+        let _ = fs::remove_file(self.archivo(nombre));
+        Ok(())
+    }
+    fn encender(&mut self, uuid: &str, volumen: &str, xml: &str) -> Result<(), Error> {
+        if !xml.contains(uuid) || !xml.contains(volumen) {
+            return Err("La definición no es de este escritorio.".into());
+        }
+        fs::write(self.carpeta.join(format!("xml-{uuid}")), xml)?;
+        self.cambiar(|v| {
+            v["vivos"][uuid] = json!(volumen);
+            Ok(())
+        })
+    }
+    fn apagar(&mut self, uuid: &str) -> Result<(), Error> {
+        // Como un sistema que no hace caso al apagado.
+        if self.carpeta.join("tozudo").exists() {
+            return Ok(());
+        }
+        self.forzar(uuid)
+    }
+    fn forzar(&mut self, uuid: &str) -> Result<(), Error> {
+        self.cambiar(|v| {
+            if let Some(m) = v["vivos"].as_object_mut() {
+                m.remove(uuid);
+            }
+            Ok(())
+        })
+    }
+    fn reiniciar(&mut self, _uuid: &str, _forzar: bool) -> Result<(), Error> {
+        Ok(())
+    }
+    fn pantalla(&self, uuid: &str) -> Result<OwnedFd, Error> {
+        Ok(UnixStream::connect(self.carpeta.join("pantallas").join(uuid))?.into())
+    }
+    fn agente(&self, uuid: &str, orden: &str, _segundos: u64) -> Result<Vec<u8>, Error> {
+        fs::write(self.carpeta.join(format!("agente-{uuid}")), orden)?;
+        Ok(br#"{"return":{}}"#.to_vec())
+    }
+    fn miniatura(&self, uuid: &str, _lado: u32) -> Result<Option<Vec<u8>>, Error> {
+        Ok(fs::read(self.carpeta.join(format!("foto-{uuid}"))).ok())
+    }
+}

@@ -37,6 +37,9 @@ pub(in crate::solo) fn entregar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     if let Err(fallo) = escritorios::suyo(c, &eid, "ver")? {
         return Ok(fallo);
     }
+    if crate::solo::nodos::de(bd, &eid)?.is_some() {
+        return Ok(conflicto(crate::solo::nodos::AUN_NO));
+    }
     let volumen = e["volumen"].as_str().unwrap_or("");
     let disco2 = e["disco2"].as_str().unwrap_or("");
     if !cabe(c.motor, volumen, disco2)? {

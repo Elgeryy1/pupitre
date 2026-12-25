@@ -130,7 +130,7 @@ impl PortalSolo {
             let filas = e
                 .bd
                 .0
-                .prepare("SELECT id,uuid,estado,coalesce(windows,''),coalesce(volumen,''),coalesce(visores,''),coalesce(encendido,0) FROM escritorios WHERE so LIKE 'win%'")?
+                .prepare("SELECT id,uuid,estado,coalesce(windows,''),coalesce(volumen,''),coalesce(visores,''),coalesce(encendido,0) FROM escritorios WHERE so LIKE 'win%' AND id NOT IN (SELECT escritorio FROM nodo_escritorios)")?
                 .query_map([], |f| {
                     Ok(Fila {
                         id: f.get(0)?,

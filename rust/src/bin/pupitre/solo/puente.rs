@@ -6,12 +6,16 @@
 use super::*;
 use crate::motor::real::{Falta, Maquinas};
 use pupitre::tunel::{Paso, Problema};
-use std::{collections::HashMap, io, os::fd::OwnedFd, os::unix::net::UnixStream, path::PathBuf};
+use std::{
+    collections::HashMap, io, os::fd::OwnedFd, os::unix::net::UnixStream, path::PathBuf, sync::Arc,
+};
 
 #[derive(Clone)]
 pub(super) enum Puente {
     Prueba(PathBuf),
     Real(Maquinas),
+    /// Lo de siempre para el principal; lo de los demás servidores, por su enlace.
+    Varios(Box<Puente>, Arc<nodos::Red>),
 }
 /// Lo que gasta una máquina: el tiempo de procesador acumulado (ns) y sus procesadores, o ya el tanto por ciento.
 #[derive(Default)]
@@ -25,15 +29,26 @@ fn vale(uuid: &str) -> bool {
 }
 impl Puente {
     pub fn nuevo(motor: &Central, datos: &Path) -> Self {
-        match motor.real() {
+        let aqui = match motor.real() {
             Some(r) => Self::Real(r.kvm.maquinas().clone()),
             None => Self::Prueba(datos.into()),
+        };
+        match motor.red() {
+            Some(red) => Self::Varios(Box::new(aqui), red.clone()),
+            None => aqui,
+        }
+    }
+    pub fn red(&self) -> Option<&Arc<nodos::Red>> {
+        match self {
+            Self::Varios(_, red) => Some(red),
+            _ => None,
         }
     }
     pub fn real(&self) -> Option<&Maquinas> {
         match self {
             Self::Real(m) => Some(m),
             Self::Prueba(_) => None,
+            Self::Varios(aqui, _) => aqui.real(),
         }
     }
 
@@ -45,6 +60,21 @@ impl Puente {
         vivo: Option<bool>,
         tipo: &str,
     ) -> io::Result<Result<OwnedFd, &'static str>> {
+        if let Self::Varios(aqui, red) = self {
+            if red.nodo(uuid).is_none() {
+                return aqui.grafico(uuid, vivo, tipo);
+            }
+            // De un nodo solo llega la pantalla normal.
+            if !tipo.is_empty() {
+                return Err(io::ErrorKind::Unsupported.into());
+            }
+            if vivo == Some(false) {
+                return Ok(Err(Falta::Apagado.texto()));
+            }
+            return red
+                .pantalla(uuid)
+                .unwrap_or_else(|| Ok(Err(Falta::Apagado.texto())));
+        }
         if vivo == Some(false) {
             return Ok(Err(Falta::Apagado.texto()));
         }
@@ -59,6 +89,7 @@ impl Puente {
                 return Ok(r.map_err(Falta::texto));
             }
             Self::Prueba(d) => d,
+            Self::Varios(..) => return Err(io::ErrorKind::Unsupported.into()),
         };
         let falta = if vivo.is_none() {
             Falta::Apagado
@@ -80,10 +111,12 @@ impl Puente {
         match self {
             Self::Real(_) => true,
             Self::Prueba(d) => d.join("agentes").is_dir(),
+            Self::Varios(aqui, red) => aqui.hay_agentes() || red.hay(),
         }
     }
     pub fn agente(&self, uuid: &str) -> invitado::Res<Box<dyn invitado::Canal>> {
         match self {
+            Self::Varios(aqui, red) => red.agente(uuid).unwrap_or_else(|| aqui.agente(uuid)),
             Self::Real(m) => Ok(m.canal(uuid)),
             Self::Prueba(d) if vale(uuid) => Ok(invitado::enchufe(d.join("agentes").join(uuid))),
             Self::Prueba(_) => Err(invitado::Falla::Mudo("El escritorio no responde.")),
@@ -93,6 +126,11 @@ impl Puente {
     /// Cuánto gasta la máquina. Nada si no está encendida; si no se sabe, sin cifras.
     pub fn consumo(&self, uuid: &str) -> Option<Consumo> {
         match self {
+            // De otro servidor no llegan cifras.
+            Self::Varios(aqui, red) => match red.nodo(uuid) {
+                Some(_) => Some(Consumo::default()),
+                None => aqui.consumo(uuid),
+            },
             Self::Real(m) => match m.consumo(uuid) {
                 Ok(x) => x.map(|x| Consumo {
                     tiempo: Some((x.ns, x.cpus)),
@@ -117,9 +155,15 @@ impl Puente {
 
     /// Mientras se tenga, un puerto de 127.0.0.1 lleva a ese puerto de la máquina.
     pub async fn paso(&self, uuid: &str, dentro: u16) -> Result<Paso, Problema> {
-        let m = match self {
+        let aqui = match self {
+            Self::Varios(aqui, red) if red.nodo(uuid).is_none() => aqui,
+            Self::Varios(..) => return Err(Problema(nodos::AUN_NO, 409)),
+            x => x,
+        };
+        let m = match aqui {
             Self::Prueba(d) => return Ok(Paso::nuevo(puerto(d, uuid, dentro)?, || ())),
             Self::Real(m) => m.clone(),
+            Self::Varios(..) => return Err(Problema("El portal ha fallado.", 500)),
         };
         let uuid = uuid.to_owned();
         // Si quien lo pide se va, el paso se suelta en cuanto esté.

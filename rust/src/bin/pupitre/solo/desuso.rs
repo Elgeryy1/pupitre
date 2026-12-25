@@ -1,5 +1,6 @@
 //! Escritorios que nadie usa: se avisa a su dueño con una fecha y, pasada, van a la papelera.
 //!
+//! Solo mira lo del principal: lo que hay en otros servidores ni se cuenta aquí ni se toca.
 //! Apagado de fábrica. Nada se borra del todo: lo que se tira así no caduca. Si no consta cuándo se
 //! usó, o el reloj del servidor ha ido hacia atrás, no se toca.
 use super::*;
@@ -101,7 +102,8 @@ fn todos(bd: &Connection, a: &Ajustes, ahora: f64) -> rusqlite::Result<Vec<Uno>>
             (SELECT max(w.usado) FROM web_puertos w WHERE w.escritorio=e.id)
          FROM escritorios e JOIN personas p ON p.id=e.dueno LEFT JOIN desuso_usos u ON u.escritorio=e.id
          LEFT JOIN desuso_avisos v ON v.escritorio=e.id
-         WHERE e.estado NOT IN('papelera','desechando','borrando') ORDER BY p.nombre,e.nombre",
+         WHERE e.estado NOT IN('papelera','desechando','borrando') AND e.id NOT IN (SELECT escritorio FROM nodo_escritorios)
+         ORDER BY p.nombre,e.nombre",
     )?
     .query_map([], |f| {
         // Iniciado, abierto, en marcha y entrado por la web. SSH y RDP solo entran en lo que está en marcha.

@@ -1,0 +1,47 @@
+# Un nodo de Pupitre (docs/nodos.md): su motor (libvirt y QEMU aparte) y la parte que habla con el principal.
+# Varios en la misma máquina: un proyecto por nodo. Lo monta contenedores/nodos.sh.
+#   docker compose -p pupitre-nodo1 -f compose.nodo.yaml up -d
+# En otro equipo, añade compose.nodo.fuera.yaml para que el principal llegue por SSH.
+name: pupitre-nodo
+
+services:
+  preparar:
+    extends: {file: compose.yaml, service: preparar}
+    environment:
+      PUPITRE_NODO: "1"
+
+  motor:
+    extends: {file: compose.yaml, service: motor}
+
+  nodo:
+    image: pupitre/nodo:${PUPITRE_VERSION:-local}
+    build: {context: ., dockerfile: contenedores/Dockerfile, target: nodo}
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+    read_only: true
+    pids_limit: 2048
+    group_add: ["990"]
+    depends_on:
+      motor: {condition: service_healthy}
+    tmpfs: ["/tmp:size=256m", "/run:size=16m"]
+    volumes:
+      - ${PUPITRE_DATOS:-./datos}/nodo:/datos/nodo
+      - ${PUPITRE_DATOS:-./datos}/discos:/var/lib/libvirt/images:ro
+      - enchufe-motor:/run/libvirt
+    networks:
+      nodos:
+        aliases: ["${PUPITRE_NOMBRE_NODO:-nodo}"]
+
+volumes:
+  enchufe-motor:
+  marca:
+
+networks:
+  maquinas:
+    ipam: {config: [{subnet: "${PUPITRE_SUBRED_MAQUINAS:-10.213.80.0/24}"}]}
+  # La red por la que llega el principal. Con el principal en la misma máquina es de Docker y sin salida.
+  nodos:
+    name: ${PUPITRE_RED_NODOS:-pupitre_nodos}
+    external: true

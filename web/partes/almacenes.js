@@ -38,6 +38,7 @@ export function verAlmacenes(r, { peso, barra, hacer }) {
   return h("section", { class: "caja almacenes", "aria-labelledby": "almacenes-titulo" },
     h("h2", { id: "almacenes-titulo" }, "Almacenes"),
     h("ul", { class: "almacen-lista" }, r.almacenes.map(almacen)),
+    r.otros_servidores && h("p", { class: "tenue" }, "Los escritorios de otros servidores guardan su disco allí: no salen aquí ni les afecta lo que elijas."),
     h("div", { class: "almacen-usos" }, USOS.map(elegir)),
     t && h("div", { class: "nota" + (t.fase === "mal" ? " mal" : ""), role: "status" },
       moviendo ? `Moviendo «${t.nombre}» a «${t.a}»… ${t.total ? Math.floor(100 * t.hecho / t.total) : 0} %` : t.fase === "hecho" ? `«${t.nombre}» ya está en «${t.a}».` : `«${t.nombre}»: ${t.texto}`,

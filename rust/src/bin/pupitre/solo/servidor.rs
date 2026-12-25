@@ -243,7 +243,10 @@ fn las_versiones_se_saben_al_contestar_el_motor() {
 /// Memoria de lo que está en marcha. Quien se guarda o se copia la ocupa hasta que su máquina se para.
 fn ram_en_uso(bd: &Connection, motor: &dyn Motor) -> Result<i64, Error> {
     let vivos = motor.en_marcha()?;
-    let mut s = bd.prepare("SELECT ram,uuid,estado FROM escritorios")?;
+    let mut s = bd.prepare(&format!(
+        "SELECT ram,uuid,estado FROM escritorios WHERE {}",
+        nodos::AQUI
+    ))?;
     let mut l = s.query([])?;
     let mut suma = 0;
     while let Some(e) = l.next()? {
@@ -395,7 +398,7 @@ fn todo(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
 fn anotar(bd: &Connection, x: &Lectura, libre: i64, ahora: i64) -> Result<(), Error> {
     bd.execute(
         "INSERT OR REPLACE INTO muestras(cuando,cpu,ram,ram_total,encendidos,temp,disco) SELECT ?,?,?,?,COUNT(*),?,?
-        FROM escritorios WHERE estado IN('arrancando','listo','apagando')",
+        FROM escritorios WHERE estado IN('arrancando','listo','apagando') AND id NOT IN (SELECT escritorio FROM nodo_escritorios)",
         params![ahora, x.cpu, x.ram, x.ram_total, x.temp, libre],
     )?;
     // Las posteriores son de cuando el reloj iba adelantado.
@@ -429,8 +432,9 @@ mod pruebas {
 
     fn base() -> Result<Connection, Error> {
         let bd = Connection::open_in_memory()?;
-        bd.execute_batch("CREATE TABLE escritorios(ram INTEGER,uuid TEXT,estado TEXT);
+        bd.execute_batch("CREATE TABLE escritorios(ram INTEGER,uuid TEXT,estado TEXT,id TEXT PRIMARY KEY);
             CREATE TABLE muestras(cuando INTEGER PRIMARY KEY,cpu REAL NOT NULL,ram INTEGER NOT NULL,ram_total INTEGER NOT NULL,encendidos INTEGER NOT NULL,temp REAL,disco INTEGER NOT NULL);")?;
+        bd.execute_batch(crate::solo::nodos::tablas())?;
         Ok(bd)
     }
     fn lectura(ram: i64, ram_total: i64, temp: Option<f64>) -> Lectura {
@@ -504,7 +508,7 @@ mod pruebas {
             ]
         );
         // Memoria de los escritorios: el 85 % de 16384 es 13926,4.
-        bd.execute_batch("INSERT INTO escritorios VALUES(13000,'a','listo'),(900,'b','arrancando'),(26,'vivo','guardando'),(9000,'c','guardando'),(9000,'vivo','apagado');")?;
+        bd.execute_batch("INSERT INTO escritorios(ram,uuid,estado) VALUES(13000,'a','listo'),(900,'b','arrancando'),(26,'vivo','guardando'),(9000,'c','guardando'),(9000,'vivo','apagado');")?;
         assert_eq!(ram_en_uso(&bd, &m)?, 13_926);
         assert!(disco(bien())?.is_empty());
         bd.execute("UPDATE escritorios SET ram=27 WHERE ram=26", [])?;
@@ -544,7 +548,7 @@ mod pruebas {
         for t in [ahora - 90_001, ahora - 90_000, ahora + 1, ahora] {
             bd.execute("INSERT INTO muestras VALUES(?,5,1,2,0,NULL,1)", [t])?;
         }
-        bd.execute_batch("INSERT INTO escritorios VALUES(1,'a','listo'),(1,'b','arrancando'),(1,'c','apagando'),(1,'d','guardando'),(1,'e','apagado');")?;
+        bd.execute_batch("INSERT INTO escritorios(ram,uuid,estado) VALUES(1,'a','listo'),(1,'b','arrancando'),(1,'c','apagando'),(1,'d','guardando'),(1,'e','apagado');")?;
         anotar(&bd, &lectura(7, 8, Some(41.5)), 9, ahora)?;
         let l = filas(&bd, "SELECT * FROM muestras ORDER BY cuando", [])?;
         assert_eq!(l.len(), 2);

@@ -98,6 +98,7 @@ pub(super) fn leer(bd: &Connection, p: Option<&Persona>, id: &str) -> Result<Opt
         }
         _ if !detalle.is_empty() => detalle,
         (m, _) => match m {
+            "nodo" => "Se ha parado porque su servidor dejó de responder.",
             "dentro" => "Se apagó desde dentro del escritorio.",
             "caida" => "Se cayó: se cerró de golpe por un fallo.",
             "fallo" => "Se ha parado por un error.",

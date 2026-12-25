@@ -256,6 +256,28 @@ pub(super) fn pasar(s: &mut Reloj<'_>, hoy: chrono::NaiveDateTime) -> Result<(),
     Ok(())
 }
 
+/// Si lo que ya ha iniciado la tanda deja sitio en su reserva para ese. La reserva es de la memoria del principal:
+/// lo de otro servidor ni la gasta ni se frena por ella.
+pub(super) fn cabe_en_reserva(
+    bd: &Connection,
+    tanda: i64,
+    id: &str,
+    ram: i64,
+    tope: i64,
+) -> Result<bool, Error> {
+    if nodos::de(bd, id)?.is_some() {
+        return Ok(true);
+    }
+    let gastado: i64 = bd.query_row(
+        "SELECT coalesce(sum(e.ram),0) FROM tanda_puestos t JOIN escritorios e ON e.id=t.escritorio
+        WHERE t.tanda=? AND t.hecho=1 AND e.estado IN('listo','arrancando','apagando','guardando','suspendiendo')
+        AND e.id NOT IN (SELECT escritorio FROM nodo_escritorios)",
+        [tanda],
+        |f| f.get(0),
+    )?;
+    Ok(gastado + ram <= tope)
+}
+
 fn iniciar(s: &mut Reloj<'_>, x: &Tanda, hueco: &mut i64) -> Result<(), Error> {
     let (bd, ahora) = (s.bd, s.ahora);
     let tope = if x.origen == "reserva" {
@@ -310,17 +332,11 @@ fn iniciar(s: &mut Reloj<'_>, x: &Tanda, hueco: &mut i64) -> Result<(), Error> {
         {
             // En el turno siguiente.
         } else {
-            if let Some(tope) = tope {
-                let gastado: i64 = bd.query_row(
-                    "SELECT coalesce(sum(e.ram),0) FROM tanda_puestos t JOIN escritorios e ON e.id=t.escritorio
-                    WHERE t.tanda=? AND t.hecho=1 AND e.estado IN('listo','arrancando','apagando','guardando','suspendiendo')",
-                    [x.id],
-                    |f| f.get(0),
-                )?;
-                if gastado + ram > tope {
-                    poner(&id, 0, "No cabe más en la memoria reservada.")?;
-                    continue;
-                }
+            if let Some(tope) = tope
+                && !cabe_en_reserva(bd, x.id, &id, ram, tope)?
+            {
+                poner(&id, 0, "No cabe más en la memoria reservada.")?;
+                continue;
             }
             bd.execute_batch("SAVEPOINT tanda")?;
             let r = s.hacer(&id, Orden::Encender);

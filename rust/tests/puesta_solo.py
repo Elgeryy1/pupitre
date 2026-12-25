@@ -308,9 +308,9 @@ def generar():
     with tempfile.TemporaryDirectory() as t:
         db = web.montar(t, Falso())[web.PORTAL].a.db
         print("-- La base vacía de Python. No se edita a mano: python3 tests/puesta_solo.py - esquema > src/bin/pupitre/solo/puesta.sql")
-        for f in db.execute("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid").fetchall():
+        for f in db.execute("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'nodo%' ORDER BY rowid").fetchall():
             print(f["sql"] + ";")
-        for n in [f["name"] for f in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid")]:
+        for n in [f["name"] for f in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'nodo%' ORDER BY rowid")]:
             cols = [c[1] for c in db.execute(f"PRAGMA table_info({n})")]
             for f in db.execute(f"SELECT {'||\',\'||'.join(f'quote({c})' for c in cols)} x FROM {n}").fetchall():
                 print(f"INSERT INTO {n}({','.join(cols)}) VALUES({f['x']});")

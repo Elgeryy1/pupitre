@@ -69,8 +69,8 @@ impl Tramo {
 }
 
 #[derive(Clone)]
-struct Maquina {
-    id: String,
+pub(super) struct Maquina {
+    pub(super) id: String,
     dueno: i64,
     ram: i64,
 }
@@ -155,10 +155,15 @@ impl Quien<'_> {
     }
 }
 
-/// Las máquinas que un horario enciende, sin las de cuentas desactivadas.
-fn maquinas(bd: &Connection, ids: impl Iterator<Item = String>) -> Result<Vec<Maquina>, Error> {
+/// Las máquinas que un horario enciende, sin las de cuentas desactivadas ni las de otros servidores:
+/// la cuenta es la de la memoria del principal.
+pub(super) fn maquinas(
+    bd: &Connection,
+    ids: impl Iterator<Item = String>,
+) -> Result<Vec<Maquina>, Error> {
     let mut consulta = bd.prepare(
-        "SELECT e.id,e.dueno,e.ram FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=? AND p.activa=1",
+        "SELECT e.id,e.dueno,e.ram FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=? AND p.activa=1
+         AND e.id NOT IN (SELECT escritorio FROM nodo_escritorios)",
     )?;
     let mut res = vec![];
     for id in ids {
@@ -212,10 +217,11 @@ fn programas(q: &mut Quien<'_>, dia: NaiveDate) -> Result<Vec<Programa>, Error> 
 
 /// El despliegue del grupo que más memoria pide: con varias máquinas por persona, todas.
 /// De varios no se sabe cuál toca en esa clase, así que no se suman.
-fn del_despliegue(bd: &Connection, grupo: &str) -> Result<Vec<Maquina>, Error> {
+pub(super) fn del_despliegue(bd: &Connection, grupo: &str) -> Result<Vec<Maquina>, Error> {
     let sql = format!(
         "SELECT e.despliegue,e.id,e.dueno,e.ram FROM escritorios e JOIN despliegues d ON d.id=e.despliegue JOIN personas p ON p.id=e.dueno
-        WHERE d.borrando=0 AND p.activa=1 AND p.rol='alumno' AND e.estado NOT IN('papelera','desechando') AND {} ORDER BY e.despliegue,e.id",
+        WHERE d.borrando=0 AND p.activa=1 AND p.rol='alumno' AND e.estado NOT IN('papelera','desechando')
+        AND e.id NOT IN (SELECT escritorio FROM nodo_escritorios) AND {} ORDER BY e.despliegue,e.id",
         en_grupo("?", "p")
     );
     let mut consulta = bd.prepare(&sql)?;

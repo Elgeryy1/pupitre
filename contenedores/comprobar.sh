@@ -67,9 +67,15 @@ fi
 if [ "$MODO" = preparar ]; then
   # Borrar los contenedores no borra nada de esto. Cada parte solo escribe en lo suyo.
   poner() { mkdir -p "$1" && chown "$2" "$1" && chmod "$3" "$1"; }
+  poner /datos/discos root:root 0755 && poner /datos/motor root:root 0755 || exit 1
+  if [ -n "${PUPITRE_NODO:-}" ]; then
+    # Un nodo no tiene portal: solo sus discos, lo de libvirt y sus claves.
+    poner /datos/nodo nodo:pupitre 0700 || exit 1
+    echo "Comprobaciones superadas."
+    exit 0
+  fi
   poner /datos/portal portal:pupitre 0700 && poner /datos/copias portal:pupitre 0700 \
-    && poner /datos/certificados entrada:pupitre 0700 && poner /datos/discos root:root 0755 \
-    && poner /datos/motor root:root 0755 && poner /datos/construccion root:root 0755 || exit 1
+    && poner /datos/certificados entrada:pupitre 0700 && poner /datos/construccion root:root 0755 || exit 1
   # El certificado del centro lo deja quien administra, casi siempre con otra cuenta.
   if [ -d /datos/certificados/centro ]; then chown -R entrada:pupitre /datos/certificados/centro; fi
 fi

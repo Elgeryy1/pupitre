@@ -288,6 +288,7 @@ impl PortalSolo {
                 "SELECT e.id,s.cual FROM (SELECT id,1 cual FROM escritorios UNION ALL SELECT id,2 FROM escritorios WHERE disco2<>'') s
                  JOIN escritorios e ON e.id=s.id LEFT JOIN cuidado_discos c ON c.escritorio=e.id AND c.cual=s.cual
                  WHERE e.estado='apagado' AND e.temporal=0 AND coalesce(c.comprobado,0)<?
+                 AND e.id NOT IN (SELECT escritorio FROM nodo_escritorios)
                  AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=e.id AND fase<>'hecho')
                  ORDER BY coalesce(c.comprobado,0),e.id,s.cual LIMIT 1",
                 [desde],

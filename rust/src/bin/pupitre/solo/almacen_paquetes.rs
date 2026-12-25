@@ -271,7 +271,7 @@ impl PortalSolo {
             let mut s = estado
                 .bd
                 .0
-                .prepare("SELECT uuid FROM escritorios WHERE estado='listo' AND red='internet'")?;
+                .prepare("SELECT uuid FROM escritorios WHERE estado='listo' AND red='internet' AND id NOT IN (SELECT escritorio FROM nodo_escritorios)")?;
             let l: Vec<String> = s
                 .query_map([], |f| f.get::<_, String>(0))?
                 .collect::<Result<Vec<_>, _>>()?;

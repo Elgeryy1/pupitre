@@ -68,7 +68,8 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         FROM (SELECT id,1 cual FROM escritorios UNION ALL SELECT id,2 FROM escritorios WHERE disco2<>'') s
         JOIN escritorios e ON e.id=s.id JOIN personas p ON p.id=e.dueno
         LEFT JOIN cuidado_discos c ON c.escritorio=e.id AND c.cual=s.cual
-        WHERE e.estado NOT IN('papelera','desechando') AND e.temporal=0 ORDER BY e.nombre,p.nombre,e.id,s.cual",
+        WHERE e.estado NOT IN('papelera','desechando') AND e.temporal=0 AND e.id NOT IN (SELECT escritorio FROM nodo_escritorios)
+        ORDER BY e.nombre,p.nombre,e.id,s.cual",
         [],
     )?;
     let lista: Vec<_> = lista
@@ -118,6 +119,9 @@ fn ver_uno(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         return Ok(f);
     }
     let id = c.camino[2];
+    if nodos::de(c.bd, id)?.is_some() {
+        return Ok(conflicto(nodos::AUN_NO));
+    }
     let fila =
         c.bd.query_row(
             "SELECT volumen,estado,generacion FROM escritorios WHERE id=? AND temporal=0",
@@ -473,6 +477,9 @@ fn pedir(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     }
     let (id, accion) = (c.camino[2], c.camino[3]);
     let cual = c.datos["cual"].as_i64().unwrap_or(1);
+    if nodos::de(c.bd, id)?.is_some() {
+        return Ok(conflicto(nodos::AUN_NO));
+    }
     if !qemu::disponible() {
         return Ok(conflicto("Falta «qemu-img» en el servidor."));
     }
@@ -480,7 +487,8 @@ fn pedir(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         .bd
         .query_row(
             "SELECT e.nombre,p.nombre,e.estado,e.generacion,e.disco2<>'',e.volumen FROM escritorios e JOIN personas p ON p.id=e.dueno
-             WHERE e.id=? AND e.estado NOT IN('papelera','desechando') AND e.temporal=0",
+             WHERE e.id=? AND e.estado NOT IN('papelera','desechando') AND e.temporal=0
+             AND e.id NOT IN (SELECT escritorio FROM nodo_escritorios)",
             [id],
             |r| {
                 Ok((

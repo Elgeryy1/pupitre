@@ -87,7 +87,8 @@ pub(super) fn repartir(
     let sql = if recurso == graficas::RECURSO {
         "SELECT e.id,e.dueno,1 FROM escritorios e JOIN graficas_puestas g ON g.escritorio=e.id WHERE e.id<>?1 AND ?2='tarjeta' AND e.estado IN('arrancando','listo','apagando')"
     } else if memoria {
-        "SELECT id,dueno,ram+iif(ram<1024,64,0) FROM escritorios WHERE id<>?1 AND estado IN('arrancando','listo','apagando','guardando','suspendiendo')"
+        // La memoria que se reserva es la del principal.
+        "SELECT id,dueno,ram+iif(ram<1024,64,0) FROM escritorios WHERE id<>?1 AND estado IN('arrancando','listo','apagando','guardando','suspendiendo') AND id NOT IN (SELECT escritorio FROM nodo_escritorios)"
     } else {
         "SELECT e.id,e.dueno,1 FROM escritorios e JOIN usa u ON u.escritorio=e.id WHERE e.id<>?1 AND u.recurso=?2 AND e.estado IN('arrancando','listo','apagando','suspendiendo')"
     };
@@ -160,8 +161,8 @@ pub(super) fn permitir(
     let bd = c.bd;
     let t = c.ahora;
     let grupos = etiquetas(bd, id, dueno)?;
-    let mut consulta=bd.prepare("SELECT r.id,r.nombre,r.activo,r.obligatoria,r.unidades FROM recursos r JOIN usa u ON u.recurso=r.id WHERE u.escritorio=?
-        UNION ALL SELECT id,nombre,activo,obligatoria,unidades FROM recursos WHERE id='memoria' AND activo=1")?;
+    let mut consulta=bd.prepare("SELECT r.id,r.nombre,r.activo,r.obligatoria,r.unidades FROM recursos r JOIN usa u ON u.recurso=r.id WHERE u.escritorio=?1
+        UNION ALL SELECT id,nombre,activo,obligatoria,unidades FROM recursos WHERE id='memoria' AND activo=1 AND ?1 NOT IN (SELECT escritorio FROM nodo_escritorios)")?;
     let mut recursos = consulta.query([id])?;
     while let Some(r) = recursos.next()? {
         let recurso: String = r.get(0)?;
@@ -417,8 +418,9 @@ pub(super) fn sobran(
     // Lo que se está apagando o guardando ya va a dejar su sitio.
     let yendose: i64 = bd.query_row(
         &format!(
-            "SELECT coalesce(sum{},0) FROM escritorios WHERE estado IN('apagando','guardando','suspendiendo')",
-            minimas::COSTE
+            "SELECT coalesce(sum{},0) FROM escritorios WHERE estado IN('apagando','guardando','suspendiendo') AND {}",
+            minimas::COSTE,
+            nodos::AQUI
         ),
         [],
         |r| r.get(0),
@@ -426,7 +428,7 @@ pub(super) fn sobran(
     let mut falta =
         total - yendose + activas.iter().map(|x| x.queda).sum::<i64>() - encendido::memoria()?;
     let mut res = vec![];
-    let mut consulta = bd.prepare("SELECT id,ram,dueno FROM escritorios WHERE estado IN('listo','arrancando') ORDER BY coalesce(visto,0)")?;
+    let mut consulta = bd.prepare("SELECT id,ram,dueno FROM escritorios WHERE estado IN('listo','arrancando') AND id NOT IN (SELECT escritorio FROM nodo_escritorios) ORDER BY coalesce(visto,0)")?;
     let mut filas = consulta.query([])?;
     while let Some(r) = filas.next()? {
         if falta <= 0 {
@@ -523,7 +525,11 @@ pub(super) fn sin_sitio(
                 for otro in otros {
                     viene += bd
                         .query_row(
-                            &format!("SELECT {} FROM escritorios WHERE id=? AND estado IN('apagado','error','suspendido')", minimas::COSTE),
+                            &format!(
+                                "SELECT {} FROM escritorios WHERE id=? AND estado IN('apagado','error','suspendido') AND {}",
+                                minimas::COSTE,
+                                nodos::AQUI
+                            ),
                             [otro],
                             |f| f.get::<_, i64>(0),
                         )

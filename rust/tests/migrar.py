@@ -58,7 +58,7 @@ def forma(ruta):
 def llenar(db):
     """Dos filas inventadas en cada tabla, para ver que al ponerla al día no se pierde ni cambia nada distinto que en Python."""
     db.execute("PRAGMA foreign_keys=OFF")
-    for tabla, sql in db.execute("SELECT name,sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid").fetchall():
+    for tabla, sql in db.execute("SELECT name,sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'nodo%' ORDER BY rowid").fetchall():
         columnas = db.execute(f"PRAGMA table_info({tabla})").fetchall()
         ajenas = {f[3]: (f[2], f[4]) for f in db.execute(f"PRAGMA foreign_key_list({tabla})")}
         for n in (1, 2):

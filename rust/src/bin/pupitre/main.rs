@@ -5,6 +5,7 @@ mod conexiones;
 mod copias_cli;
 mod escritura;
 mod motor;
+mod nodo;
 mod paso_https;
 mod proxy;
 mod rescate;
@@ -223,6 +224,7 @@ async fn principal() -> Result<(), Error> {
     if let Some(orden) = env::args().nth(1) {
         return match orden.as_str() {
             "xml" => xml::procesar(),
+            "nodo" => consola(nodo::ejecutar).await,
             "motor" => motor::consultar(env::args().skip(2).collect()),
             "rescate" => consola(rescate::ejecutar).await,
             "copias" => consola(copias_cli::ejecutar).await,
@@ -313,6 +315,7 @@ async fn principal() -> Result<(), Error> {
         solo.vigilar_aula();
         solo.vigilar_sucesos();
         solo.almacen_paquetes();
+        solo.vigilar_nodos();
         solo.vigilar_examenes();
         solo.vigilar_copias();
         solo.vigilar_reparto();

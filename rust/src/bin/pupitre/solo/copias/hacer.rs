@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Lo que no va en la copia. «videos» son las pantallas grabadas en los exámenes; «viajeras», plantillas que van o vienen en un archivo;
 /// «traidos», discos a medio traer.
-const FUERA: [&str; 13] = [
+const FUERA: [&str; 14] = [
     "portal.db",
     "portal.db-wal",
     "portal.db-shm",
@@ -23,6 +23,8 @@ const FUERA: [&str; 13] = [
     "traidos",
     // La carpeta de una mudanza: datos personales y discos que ya están en el almacén.
     "mudanza",
+    // La clave con la que se entra en los demás servidores: tras restaurar se confirman de nuevo.
+    "nodos",
     motor::DISCOS_DE_PRUEBA,
 ];
 /// La carpeta en la que se prepara. Si la copia no llega al final, se quita.
@@ -599,7 +601,7 @@ fn elegir(
         foto.prepare(sql)?.query_map([], |r| r.get(0))?.collect()
     };
     let es = foto
-        .prepare("SELECT e.id,e.nombre,p.usuario,p.nombre,e.estado,e.volumen FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.estado NOT IN('creando','borrando')")?
+        .prepare("SELECT e.id,e.nombre,p.usuario,p.nombre,e.estado,e.volumen FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.estado NOT IN('creando','borrando') AND e.id NOT IN (SELECT escritorio FROM nodo_escritorios)")?
         .query_map([], |r| Ok(Fila { id: r.get(0)?, nombre: r.get(1)?, usuario: r.get(2)?, dueno_nombre: r.get(3)?, estado: r.get(4)?, volumen: r.get(5)?, nuevo: None }))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let plantillas = lista(

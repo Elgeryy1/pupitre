@@ -1,0 +1,549 @@
+//! `pupitre nodo <orden>`: lo único que el principal puede pedir a un nodo. Llega por SSH con la orden fija en `authorized_keys`,
+//! así que las palabras vienen en `SSH_ORIGINAL_COMMAND`. Usa el libvirt de su máquina y no tiene web ni base. Ver docs/nodos.md.
+use super::Error;
+use crate::{
+    motor::real::{ConBase, Kvm},
+    solo::{
+        almacenes::Almacenes,
+        motor::{Disco, Motor, de_fabrica},
+    },
+};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::{self, Read, Write},
+    os::{fd::OwnedFd, unix::net::UnixStream},
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+#[cfg(debug_assertions)]
+mod prueba;
+
+pub(crate) const CARPETA: &str = "/var/lib/libvirt/images/vdi";
+
+/// Lo que hay en la máquina del nodo.
+trait Aqui {
+    fn vivos(&self) -> Result<BTreeSet<String>, Error>;
+    fn discos(&self) -> Result<BTreeMap<String, Disco>, Error>;
+    /// Bytes del almacén: total y libre.
+    fn espacio(&self) -> Result<(i64, i64), Error>;
+    /// MiB: total y disponible.
+    fn memoria(&self) -> Result<(i64, i64), Error>;
+    fn leer(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error>;
+    /// Guarda el disco entero o no deja nada.
+    fn recibir(
+        &mut self,
+        nombre: &str,
+        capacidad: i64,
+        base: Option<&str>,
+        datos: &mut dyn Read,
+    ) -> Result<(), Error>;
+    fn crear(&mut self, base: &str, nuevo: &str) -> Result<(), Error>;
+    fn borrar(&mut self, nombre: &str) -> Result<(), Error>;
+    fn encender(&mut self, uuid: &str, volumen: &str, xml: &str) -> Result<(), Error>;
+    fn apagar(&mut self, uuid: &str) -> Result<(), Error>;
+    fn forzar(&mut self, uuid: &str) -> Result<(), Error>;
+    fn reiniciar(&mut self, uuid: &str, forzar: bool) -> Result<(), Error>;
+    fn pantalla(&self, uuid: &str) -> Result<OwnedFd, Error>;
+    fn agente(&self, uuid: &str, orden: &str, segundos: u64) -> Result<Vec<u8>, Error>;
+    fn miniatura(&self, uuid: &str, lado: u32) -> Result<Option<Vec<u8>>, Error>;
+}
+
+struct Maquina(Kvm);
+impl Aqui for Maquina {
+    fn vivos(&self) -> Result<BTreeSet<String>, Error> {
+        self.0.en_marcha()
+    }
+    fn discos(&self) -> Result<BTreeMap<String, Disco>, Error> {
+        self.0.inventario()
+    }
+    fn espacio(&self) -> Result<(i64, i64), Error> {
+        self.0.espacio()
+    }
+    fn memoria(&self) -> Result<(i64, i64), Error> {
+        let s = std::fs::read_to_string("/proc/meminfo")?;
+        let mib = |clave: &str| -> Result<i64, Error> {
+            let kib = s
+                .lines()
+                .find_map(|l| l.strip_prefix(clave))
+                .and_then(|l| l.split_whitespace().next())
+                .ok_or("Falta la memoria de la máquina.")?;
+            Ok(kib.parse::<i64>()? / 1024)
+        };
+        Ok((mib("MemTotal:")?, mib("MemAvailable:")?))
+    }
+    fn leer(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+        self.0.leer_disco(nombre)
+    }
+    fn recibir(
+        &mut self,
+        nombre: &str,
+        capacidad: i64,
+        base: Option<&str>,
+        datos: &mut dyn Read,
+    ) -> Result<(), Error> {
+        self.0.recibir(nombre, datos, base)?;
+        self.0.incorporar(nombre, capacidad, base)
+    }
+    fn crear(&mut self, base: &str, nuevo: &str) -> Result<(), Error> {
+        self.0.disco_desde(base, nuevo)
+    }
+    fn borrar(&mut self, nombre: &str) -> Result<(), Error> {
+        if de_fabrica(nombre) {
+            self.0.borrar_base(nombre)
+        } else {
+            self.0.borrar_disco(nombre)
+        }
+    }
+    fn encender(&mut self, uuid: &str, _volumen: &str, xml: &str) -> Result<(), Error> {
+        self.0.encender_prueba(uuid, xml)
+    }
+    fn apagar(&mut self, uuid: &str) -> Result<(), Error> {
+        self.0.apagar(uuid)
+    }
+    fn forzar(&mut self, uuid: &str) -> Result<(), Error> {
+        self.0.forzar(uuid)
+    }
+    fn reiniciar(&mut self, uuid: &str, forzar: bool) -> Result<(), Error> {
+        self.0.reiniciar(uuid, forzar)
+    }
+    fn pantalla(&self, uuid: &str) -> Result<OwnedFd, Error> {
+        Ok(self
+            .0
+            .maquinas()
+            .pantalla(uuid)?
+            .ok_or("El escritorio está apagado.")?)
+    }
+    fn agente(&self, uuid: &str, orden: &str, segundos: u64) -> Result<Vec<u8>, Error> {
+        let hasta = Instant::now() + Duration::from_secs(segundos);
+        let mut canal = self.0.maquinas().canal(uuid);
+        canal
+            .pedir(orden, hasta, &|| true)
+            .map_err(|_| "El escritorio no responde.".into())
+    }
+    fn miniatura(&self, uuid: &str, lado: u32) -> Result<Option<Vec<u8>>, Error> {
+        self.0.maquinas().miniatura(uuid, lado)
+    }
+}
+
+fn aqui() -> Result<Box<dyn Aqui>, Error> {
+    #[cfg(debug_assertions)]
+    if let Some(carpeta) = std::env::var_os("PUPITRE_NODO_PRUEBA") {
+        return Ok(Box::new(prueba::Prueba::abrir(carpeta.into())?));
+    }
+    // El nodo no tiene base: la definición de cada máquina la manda el principal.
+    let base: ConBase = Arc::new(|_| Err("Un nodo no tiene base de datos.".into()));
+    Ok(Box::new(Maquina(Kvm::abrir(
+        "qemu:///system",
+        "vdi",
+        CARPETA,
+        base,
+        // Un nodo no tiene almacenes de más.
+        Almacenes::ninguno(),
+    )?)))
+}
+
+/// Este arranque de este equipo. El principal compara el suyo para no contarse dos veces.
+pub(crate) fn arranque() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
+        .map(|t| t.trim().to_owned())
+        .unwrap_or_default()
+}
+/// Qué libvirt ve este proceso: el archivo de su enchufe. En contenedores, varios libvirt comparten arranque.
+pub(crate) fn libvirt() -> String {
+    use std::os::unix::fs::MetadataExt;
+    ["/run/libvirt/libvirt-sock", "/run/libvirt/virtqemud-sock"]
+        .iter()
+        .find_map(|r| std::fs::metadata(r).ok())
+        .map(|m| format!("{}:{}", m.dev(), m.ino()))
+        .unwrap_or_default()
+}
+/// Donde el nodo guarda lo suyo.
+fn datos() -> Result<PathBuf, Error> {
+    #[cfg(debug_assertions)]
+    if let Some(c) = std::env::var_os("PUPITRE_NODO_PRUEBA") {
+        return Ok(c.into());
+    }
+    Ok(match std::env::var_os("PUPITRE_NODO_DATOS") {
+        Some(c) => c.into(),
+        None => PathBuf::from(std::env::var_os("HOME").ok_or("Falta HOME.")?).join(".pupitre-nodo"),
+    })
+}
+
+/// Los discos que ha puesto aquí el principal. En el mismo equipo puede haber otro Pupitre con los mismos nombres:
+/// lo que no está apuntado no se sustituye ni se borra.
+struct Mios(PathBuf);
+impl Mios {
+    fn abrir(datos: PathBuf) -> Result<Self, Error> {
+        std::fs::create_dir_all(datos.join("mios"))?;
+        Ok(Self(datos.join("mios")))
+    }
+    fn es(&self, nombre: &str) -> bool {
+        self.0.join(nombre).exists()
+    }
+    /// Antes de escribir el disco: si se corta a medias, el siguiente intento sabe que puede sustituirlo.
+    fn apuntar(&self, nombre: &str) -> io::Result<()> {
+        std::fs::File::create(self.0.join(nombre))?.sync_all()
+    }
+    fn olvidar(&self, nombre: &str) {
+        let _ = std::fs::remove_file(self.0.join(nombre));
+    }
+}
+pub(crate) const AJENO: &str = "no ha puesto este principal";
+
+/// Lo que llega por SSH. Si la red se corta, `ssh` puede no enterarse en horas: sin datos en este rato, se deja.
+struct ConPlazo {
+    llega: std::sync::mpsc::Receiver<io::Result<Vec<u8>>>,
+    trozo: io::Cursor<Vec<u8>>,
+    plazo: Duration,
+}
+impl ConPlazo {
+    fn nuevo(mut de: impl Read + Send + 'static, plazo: Duration) -> Self {
+        let (manda, llega) = std::sync::mpsc::sync_channel(4);
+        std::thread::spawn(move || {
+            loop {
+                let mut b = vec![0; 1 << 18];
+                let r = de.read(&mut b).map(|n| {
+                    b.truncate(n);
+                    b
+                });
+                let fin = r.as_ref().map_or(true, Vec::is_empty);
+                if manda.send(r).is_err() || fin {
+                    break;
+                }
+            }
+        });
+        Self {
+            llega,
+            trozo: io::Cursor::default(),
+            plazo,
+        }
+    }
+}
+impl Read for ConPlazo {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        if self.trozo.position() == self.trozo.get_ref().len() as u64 {
+            match self.llega.recv_timeout(self.plazo) {
+                Ok(t) => self.trozo = io::Cursor::new(t?),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    return Err(io::Error::other("La copia se ha parado."));
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(0),
+            }
+        }
+        self.trozo.read(b)
+    }
+}
+
+/// Un identificador que se crea una vez. Si cambia, el principal no se fía hasta que administración lo confirme.
+fn identidad() -> Result<String, Error> {
+    #[cfg(debug_assertions)]
+    if let Some(c) = std::env::var_os("PUPITRE_NODO_PRUEBA") {
+        return Ok(std::fs::read_to_string(PathBuf::from(c).join("identidad"))?
+            .trim()
+            .to_owned());
+    }
+    let carpeta = datos()?;
+    let ruta = carpeta.join("identidad");
+    if let Ok(t) = std::fs::read_to_string(&ruta) {
+        return Ok(t.trim().to_owned());
+    }
+    std::fs::create_dir_all(&carpeta)?;
+    let nueva = format!("{:032x}", rand::random::<u128>());
+    std::fs::write(&ruta, &nueva)?;
+    Ok(nueva)
+}
+
+/// Nombres de disco, UUID y números: nada con espacios ni barras.
+fn palabra(t: &str) -> bool {
+    !t.is_empty()
+        && t.len() <= 255
+        && !t.starts_with('.')
+        && t.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+}
+
+/// Los `largo` bytes del disco y, detrás, su SHA-256. Si no coincide o se corta, leer falla y no se guarda nada.
+struct Comprobado<'a, R: Read> {
+    de: &'a mut R,
+    quedan: u64,
+    suma: Sha256,
+    visto: bool,
+}
+impl<R: Read> Read for Comprobado<'_, R> {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        if self.quedan == 0 {
+            if !self.visto {
+                let mut huella = [0; 64];
+                self.de.read_exact(&mut huella)?;
+                let buena = base16ct::lower::encode_string(&self.suma.clone().finalize());
+                if buena.as_bytes() != huella {
+                    return Err(io::Error::other("La copia ha llegado dañada."));
+                }
+                self.visto = true;
+            }
+            return Ok(0);
+        }
+        let tope = b
+            .len()
+            .min(usize::try_from(self.quedan).unwrap_or(usize::MAX));
+        let n = self.de.read(&mut b[..tope])?;
+        if n == 0 && tope > 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        self.suma.update(&b[..n]);
+        self.quedan -= n as u64;
+        Ok(n)
+    }
+}
+fn huella(de: &mut dyn Read) -> io::Result<String> {
+    let (mut suma, mut b) = (Sha256::new(), vec![0; 1 << 20]);
+    loop {
+        let n = de.read(&mut b)?;
+        if n == 0 {
+            return Ok(base16ct::lower::encode_string(&suma.finalize()));
+        }
+        suma.update(&b[..n]);
+    }
+}
+
+fn recibir(
+    m: &mut dyn Aqui,
+    mios: &Mios,
+    nombre: &str,
+    largo: u64,
+    capacidad: i64,
+    base: Option<&str>,
+    entrada: &mut impl Read,
+) -> Result<(), Error> {
+    let mut datos = Comprobado {
+        de: entrada,
+        quedan: largo,
+        suma: Sha256::new(),
+        visto: false,
+    };
+    let discos = m.discos()?;
+    if let Some(d) = discos.get(nombre) {
+        // Restos de un intento anterior. Si no es nuestro o ya hay escritorios encima, solo vale que sea idéntico.
+        let mio = mios.es(nombre);
+        if !mio || d.en_uso || discos.values().any(|x| x.base.as_deref() == Some(nombre)) {
+            if huella(&mut datos)? != huella(&mut m.leer(nombre)?)? {
+                return Err(if mio {
+                    "En el nodo hay otro disco con ese nombre y está en uso.".into()
+                } else {
+                    format!("En el nodo hay un disco «{nombre}» que {AJENO}. No se toca.").into()
+                });
+            }
+            return Ok(());
+        }
+        m.borrar(nombre)?;
+    }
+    mios.apuntar(nombre)?;
+    let hecho = m.recibir(nombre, capacidad, base, &mut datos);
+    if hecho.is_err() && !m.discos()?.contains_key(nombre) {
+        mios.olvidar(nombre);
+    }
+    hecho
+}
+
+/// Une la pantalla de la máquina con la entrada y la salida: SSH las lleva hasta el principal.
+fn pantalla(fd: OwnedFd) -> Result<(), Error> {
+    let mut de = UnixStream::from(fd);
+    de.set_nonblocking(false)?;
+    let mut a = de.try_clone()?;
+    std::thread::spawn(move || {
+        let _ = io::copy(&mut io::stdin().lock(), &mut a);
+        let _ = a.shutdown(std::net::Shutdown::Both);
+    });
+    let (mut salida, mut b) = (io::stdout().lock(), vec![0; 64 * 1024]);
+    loop {
+        let n = de.read(&mut b)?;
+        if n == 0 {
+            return Ok(());
+        }
+        salida.write_all(&b[..n])?;
+        salida.flush()?;
+    }
+}
+
+pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
+    if args.first().is_some_and(|a| a == "nodo") {
+        args.remove(0);
+    }
+    if let Ok(t) = std::env::var("SSH_ORIGINAL_COMMAND") {
+        args = t.split_whitespace().map(str::to_owned).collect();
+    }
+    if args.is_empty() || !args.iter().all(|a| palabra(a)) {
+        return Err("Orden no válida.".into());
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let id = identidad()?;
+    let mut m = aqui()?;
+    let mios = Mios::abrir(datos()?)?;
+    #[cfg(debug_assertions)]
+    prueba::antes(&args)?;
+    let salida = |v: Value| -> Result<(), Error> {
+        println!("{v}");
+        Ok(())
+    };
+    match args.as_slice() {
+        ["estado"] => {
+            let discos: serde_json::Map<String, Value> = m
+                .discos()?
+                .into_iter()
+                .map(|(n, d)| {
+                    let v = json!({"capacidad":d.medida.capacidad,"base":d.base,"en_uso":d.en_uso});
+                    (n, v)
+                })
+                .collect();
+            let ((total, libre), (ram, disponible)) = (m.espacio()?, m.memoria()?);
+            #[cfg(debug_assertions)]
+            let arranque = match std::env::var_os("PUPITRE_NODO_PRUEBA") {
+                Some(c) => std::fs::read_to_string(PathBuf::from(c).join("arranque"))
+                    .map(|t| t.trim().to_owned())
+                    .unwrap_or_default(),
+                None => arranque(),
+            };
+            #[cfg(not(debug_assertions))]
+            let arranque = arranque();
+            #[cfg(debug_assertions)]
+            let enchufe = match std::env::var_os("PUPITRE_NODO_PRUEBA") {
+                Some(c) => std::fs::read_to_string(PathBuf::from(c).join("libvirt"))
+                    .map(|t| t.trim().to_owned())
+                    .unwrap_or_default(),
+                None => libvirt(),
+            };
+            #[cfg(not(debug_assertions))]
+            let enchufe = libvirt();
+            salida(
+                json!({"arranque":arranque,"libvirt":enchufe,"identidad":id,"vivos":m.vivos()?,"discos":discos,"disco_total":total,"disco_libre":libre,
+                "ram_total":ram,"ram_libre":disponible,"cpus":std::thread::available_parallelism().map_or(1, usize::from)}),
+            )
+        }
+        ["preparar"] => {
+            // Red, almacén y filtros de libvirt, como al arrancar un portal.
+            let base: ConBase = Arc::new(|_| Err("Un nodo no tiene base de datos.".into()));
+            let reg = Almacenes::ninguno();
+            Kvm::abrir("qemu:///system", "vdi", CARPETA, base, reg)?.preparar()
+        }
+        ["recibir", nombre, largo, capacidad, base] => {
+            let base = (*base != "-").then_some(*base);
+            // Una copia cortada puede seguir aquí un rato: no se escribe el mismo disco dos veces a la vez.
+            let cerrojo = std::fs::File::create(datos()?.join("cerrojo-copia"))?;
+            cerrojo
+                .try_lock()
+                .map_err(|_| "El nodo aún está con otra copia.")?;
+            let mut entrada = ConPlazo::nuevo(io::stdin(), Duration::from_secs(120));
+            recibir(
+                m.as_mut(),
+                &mios,
+                nombre,
+                largo.parse()?,
+                capacidad.parse()?,
+                base,
+                &mut entrada,
+            )?;
+            salida(json!({"ok":true}))
+        }
+        ["crear", base, nuevo] => {
+            if !m.discos()?.contains_key(*nuevo) {
+                mios.apuntar(nuevo)?;
+                m.crear(base, nuevo)?;
+            } else if !mios.es(nuevo) {
+                return Err(format!("En el nodo hay un disco «{nuevo}» que {AJENO}.").into());
+            }
+            salida(json!({"ok":true}))
+        }
+        ["borrar", nombre] => {
+            // Lo que no puso el principal se queda: para él ya no hay nada que borrar.
+            if mios.es(nombre) && m.discos()?.contains_key(*nombre) {
+                m.borrar(nombre)?;
+            }
+            mios.olvidar(nombre);
+            salida(json!({"ok":true}))
+        }
+        ["encender", uuid, volumen] => {
+            let mut xml = String::new();
+            io::stdin().lock().take(1 << 20).read_to_string(&mut xml)?;
+            if !m.vivos()?.contains(*uuid) {
+                if !m.discos()?.contains_key(*volumen) {
+                    return Err("Falta el disco del escritorio.".into());
+                }
+                m.encender(uuid, volumen, &xml)?;
+            }
+            salida(json!({"ok":true}))
+        }
+        [orden @ ("apagar" | "forzar" | "reiniciar" | "reset"), uuid] => {
+            if m.vivos()?.contains(*uuid) {
+                match *orden {
+                    "apagar" => m.apagar(uuid)?,
+                    "forzar" => m.forzar(uuid)?,
+                    o => m.reiniciar(uuid, o == "reset")?,
+                }
+            }
+            salida(json!({"ok":true}))
+        }
+        ["pantalla", uuid] => pantalla(m.pantalla(uuid)?),
+        ["agente", uuid, segundos] => {
+            let mut orden = String::new();
+            io::stdin()
+                .lock()
+                .take(16 << 20)
+                .read_to_string(&mut orden)?;
+            let r = m.agente(uuid, &orden, segundos.parse()?)?;
+            io::stdout().write_all(&r)?;
+            Ok(())
+        }
+        ["miniatura", uuid, lado] => {
+            if let Some(f) = m.miniatura(uuid, lado.parse()?)? {
+                io::stdout().write_all(&f)?;
+            }
+            Ok(())
+        }
+        _ => Err("Orden no válida.".into()),
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn solo_se_admiten_palabras_sencillas() {
+        assert!(["estado", "vdi-a-g1.qcow2", "-"].iter().all(|a| palabra(a)));
+        assert!(!["", "../x", "a b", "a;b", ".x"].iter().any(|a| palabra(a)));
+    }
+    #[test]
+    fn una_copia_parada_se_deja() {
+        let (_sigue_abierta, de) = UnixStream::pair().unwrap();
+        let mut c = ConPlazo::nuevo(de, Duration::from_millis(50));
+        assert!(c.read(&mut [0; 8]).is_err());
+        let mut todo = vec![];
+        let mut c = ConPlazo::nuevo(&b"disco"[..], Duration::from_secs(5));
+        assert!(c.read_to_end(&mut todo).is_ok() && todo == b"disco");
+    }
+    #[test]
+    fn una_copia_cortada_o_cambiada_no_vale() {
+        let datos = b"disco";
+        let buena = huella(&mut &datos[..]).unwrap_or_default();
+        let lee = |llega: Vec<u8>| {
+            let mut de = &llega[..];
+            let mut c = Comprobado {
+                de: &mut de,
+                quedan: 5,
+                suma: Sha256::new(),
+                visto: false,
+            };
+            let mut todo = vec![];
+            c.read_to_end(&mut todo).map(|_| todo)
+        };
+        let entera = [datos.as_slice(), buena.as_bytes()].concat();
+        assert_eq!(lee(entera.clone()).ok(), Some(datos.to_vec()));
+        assert!(lee(entera[..3].to_vec()).is_err());
+        assert!(lee(entera[..40].to_vec()).is_err());
+        assert!(lee([b"DISCO".as_slice(), buena.as_bytes()].concat()).is_err());
+    }
+}

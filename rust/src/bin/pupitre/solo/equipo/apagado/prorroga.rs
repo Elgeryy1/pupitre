@@ -88,6 +88,10 @@ fn estorbo(bd: &Connection, id: &str, ahora: f64, hasta: f64) -> Result<Option<S
             arranques.push((t, l));
         }
     }
+    // La memoria, las reservas y lo que viene que se miran son del principal: en otro servidor no dicen nada.
+    if nodos::de(bd, id)?.is_some() {
+        return Ok(None);
+    }
     // Y lo que ya espera su turno en una tanda abierta va a arrancar en cuanto pueda.
     let esperan = bd
         .prepare("SELECT p.escritorio FROM tanda_puestos p JOIN tandas t ON t.id=p.tanda WHERE t.cerrada=0 AND p.hecho=0")?

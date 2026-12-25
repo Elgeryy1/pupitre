@@ -1,7 +1,6 @@
 //! La imagen de cada escritorio. En marcha se le pide a la máquina, con la base suelta; parado, vale la última que se guardó.
 //! El motor simulado no tiene pantallas: solo enseña las guardadas.
 use super::*;
-use crate::motor::real::Maquinas;
 use rustix::{
     fs::{AtFlags, Mode, OFlags, mkdirat, open, openat, renameat, unlinkat},
     io::Errno,
@@ -118,7 +117,15 @@ const LADO: u32 = 560;
 const LADO_ASISTENTE: u32 = 1280;
 impl Camara {
     /// Si quien la pide se va, se acaba igual: la aprovechan los demás.
-    async fn hacer(&self, m: &Maquinas, p: &Pedida) -> Option<Vec<u8>> {
+    async fn hacer(&self, puente: &puente::Puente, p: &Pedida) -> Option<Vec<u8>> {
+        let nodo = match puente.red().and_then(|r| r.enlace(&p.uuid)) {
+            Some(r) => Some(r.ok()?),
+            None => None,
+        };
+        let m = puente.real();
+        if nodo.is_none() && m.is_none() {
+            return None;
+        }
         let una = {
             let mut l = self.fotos.lock().unwrap_or_else(PoisonError::into_inner);
             if l.len() >= 200 {
@@ -126,7 +133,7 @@ impl Camara {
             }
             l.entry((p.uuid.clone(), p.generacion)).or_default().clone()
         };
-        let (turno, m, uuid, lado) = (self.turno.clone(), m.clone(), p.uuid.clone(), p.lado());
+        let (turno, m, uuid, lado) = (self.turno.clone(), m.cloned(), p.uuid.clone(), p.lado());
         let hacer = async move {
             let mut ultima = una.lock().await;
             if lado == LADO
@@ -138,7 +145,13 @@ impl Camara {
             let turno = turno.acquire_owned().await.ok()?;
             let foto = tokio::task::spawn_blocking(move || {
                 let _turno = turno;
-                m.miniatura(&uuid, lado).ok().flatten()
+                if let Some(e) = nodo {
+                    let lado = lado.to_string();
+                    let args = ["miniatura", &uuid, &lado];
+                    let r = e.pedir(&args, None, DURA * 3, &Arc::default());
+                    return r.ok().filter(|f| !f.is_empty());
+                }
+                m.and_then(|m| m.miniatura(&uuid, lado).ok().flatten())
             });
             let foto = foto.await.ok().flatten();
             if lado == LADO {
@@ -195,7 +208,7 @@ pub(super) async fn grande(portal: &PortalSolo, uuid: &str, generacion: i64) -> 
         asistente: true,
         ver: true,
     };
-    portal.camara.hacer(portal.puente.real()?, &p).await
+    portal.camara.hacer(&portal.puente, &p).await
 }
 /// La captura de un asistente, que ya tiene permiso y está apuntada.
 pub(super) fn de_asistente(
@@ -218,10 +231,7 @@ pub(super) async fn pedir(portal: &Arc<PortalSolo>, mut r: Respuesta) -> Respues
     let Some(p) = r.extensions_mut().remove::<Pedida>() else {
         return r;
     };
-    let foto = match portal.puente.real() {
-        Some(m) => portal.camara.hacer(m, &p).await,
-        None => None,
-    };
+    let foto = portal.camara.hacer(&portal.puente, &p).await;
     let portal = portal.clone();
     let hecho = tokio::task::spawn_blocking(move || {
         if p.asistente {
@@ -252,15 +262,15 @@ fn al_parar(portal: &PortalSolo, id: &str, huella: &str) -> Result<Option<Pedida
 }
 /// Guarda lo que se ve antes de parar. Si algo falla, se para igual.
 pub(super) async fn antes_de_apagar(portal: &Arc<PortalSolo>, id: &str, huella: String) {
-    let Some(m) = portal.puente.real() else {
+    if portal.puente.real().is_none() && portal.puente.red().is_none() {
         return;
-    };
+    }
     let (quien, id) = (portal.clone(), id.to_owned());
     let pedida = tokio::task::spawn_blocking(move || al_parar(&quien, &id, &huella));
     let Ok(Ok(Some(p))) = pedida.await else {
         return;
     };
-    let Some(foto) = portal.camara.hacer(m, &p).await else {
+    let Some(foto) = portal.camara.hacer(&portal.puente, &p).await else {
         return;
     };
     let portal = portal.clone();
@@ -375,12 +385,14 @@ fn miniatura(c: &Contexto<'_>, ver: bool) -> Result<Cambio, Error> {
         if let Some(foto) = guardada(c.bd, id) {
             respuesta = imagen(foto, ver);
         }
-    } else if c.motor.tarda() {
+    } else {
         let p = Pedida {
             ver,
             ..Pedida::nueva(c.bd, id, c.huella)?
         };
-        respuesta.extensions_mut().insert(p);
+        if c.motor.tarda_en(&p.uuid) {
+            respuesta.extensions_mut().insert(p);
+        }
     }
     Ok(Cambio {
         respuesta,
@@ -411,6 +423,7 @@ mod pruebas {
         std::fs::write(&ruta, b"P6 1 1 255\nabc")?;
         let estado = || tres(json!({"foto":ruta.to_str()}));
         let (f, m) = de_mentira(estado(), json!({}))?;
+        let m = puente::Puente::Real(m);
         let c = Camara::default();
         let hilo = tokio::runtime::Builder::new_current_thread()
             .enable_all()

@@ -1,0 +1,20 @@
+# SSH de un nodo: solo la clave del portal, solo «pupitre nodo» (authorized_keys).
+HostKey /datos/nodo/maquina
+AuthorizedKeysFile /datos/nodo/authorized_keys
+AllowUsers nodo
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+UsePAM no
+PidFile none
+AllowTcpForwarding no
+AllowAgentForwarding no
+AllowStreamLocalForwarding no
+X11Forwarding no
+PermitTunnel no
+PermitTTY no
+PermitUserRC no
+PrintMotd no
+SetEnv PUPITRE_NODO_DATOS=/datos/nodo VDI_AISLAR_PUERTOS=0 VDI_GRAFICA=no

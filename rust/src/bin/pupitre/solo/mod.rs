@@ -112,6 +112,7 @@ pub mod motor;
 mod mudanza_centro;
 pub(crate) use mudanza_centro::orden as sacar_centro;
 mod mudanzas;
+mod nodos;
 mod nube;
 mod obligar_correo;
 mod obras;
@@ -352,6 +353,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
     }
     almacen_paquetes::ruta(metodo, camino)
         .or_else(|| horarios::ruta(metodo, camino))
+        .or_else(|| nodos::ruta(metodo, camino))
         .or_else(|| tandas::ruta(metodo, camino))
         // Antes que escritorios y despliegues, que recogen cualquier orden.
         .or_else(|| copiloto::ruta(metodo, camino))
@@ -636,6 +638,17 @@ impl Estado {
             };
             let consulta = q.uri.query().unwrap_or_default();
             let apuntado = historia::marca(c.bd)?;
+            // Lo de un escritorio de otro servidor se niega antes de hacer nada.
+            let ajeno = match ajeno {
+                Some(x) => Some(x),
+                None => nodos::negar(&c)?,
+            };
+            let en_nodos = c.motor.red().is_some_and(|r| r.hay());
+            let antes = if en_nodos {
+                nodos::incompatibles(c.bd)?
+            } else {
+                0
+            };
             let cambio = match ajeno {
                 Some(x) => x,
                 None if bien => match efecto::cambiado(&c, consulta)? {
@@ -643,6 +656,11 @@ impl Estado {
                     None => f(&mut c)?,
                 },
                 None => return Ok(error(StatusCode::BAD_REQUEST, "Petición no válida.")),
+            };
+            let cambio = if en_nodos && nodos::incompatibles(c.bd)? > antes {
+                personas::conflicto(nodos::NO_EN_NODO)
+            } else {
+                cambio
             };
             if !cambio.respuesta.status().is_success() {
                 rechazo = Some(cambio.respuesta);
@@ -841,6 +859,10 @@ impl PortalSolo {
                 "copiloto_despliegues",
                 "correos_reservas",
                 "graficas_puestas",
+                "nodos",
+                "nodo_escritorios",
+                "nodo_plantillas",
+                "nodo_borrar",
                 "cuidado_plantillas",
             ],
             true,
@@ -885,6 +907,9 @@ impl PortalSolo {
         bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
         crear::retomar(&mut bd, &mut motor)?;
         bd.a_la_vez(|bd| plantillas::retomar(bd, &motor, ahora))?;
+        // Antes de retomar nada: hay que saber qué es de cada servidor.
+        let red = nodos::Red::abrir(&bd.0, datos.join("nodos"))?;
+        let mut motor = central::Central::Varios(Box::new(nodos::Varios { aqui: motor, red }));
         discos::retomar(&mut bd, &mut motor, ahora)?;
         if discos::revisar(&mut bd, &mut motor, ahora).is_err() {
             eprintln!("No se han podido revisar los puntos de recuperación.");

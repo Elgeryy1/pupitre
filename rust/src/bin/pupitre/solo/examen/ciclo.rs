@@ -107,8 +107,14 @@ pub(super) fn completar(e: &mut Entran<'_, '_>, x: &Examen) -> Result<(), Error>
     let mut otro =
         bd.prepare("SELECT 1 FROM examen_puestos WHERE persona=? AND fase<>'hecho' AND examen<>?")?;
     let (mut nuevos, mut otros) = (vec![], BTreeMap::new());
+    let mut fuera = vec![];
     for q in x.escritorios(bd)? {
         if ya.contains(&q.id) {
+            continue;
+        }
+        // En otro servidor no se le puede cortar la red ni guardar su disco: no entra, y se dice.
+        if nodos::de(bd, &q.id)?.is_some() {
+            fuera.push(q.nombre);
             continue;
         }
         if otro.exists(params![q.dueno, x.id])? {
@@ -147,6 +153,17 @@ pub(super) fn completar(e: &mut Entran<'_, '_>, x: &Examen) -> Result<(), Error>
             "Falta {}: sigue en otro examen. Entrará en este cuando lo acabe, con todo su tiempo.",
             l.join(", ")
         )
+    };
+    let aviso = if fuera.is_empty() {
+        aviso
+    } else {
+        fuera.truncate(5);
+        format!(
+            "{aviso} No entran en el examen, porque su escritorio está en otro servidor: {}.",
+            fuera.join(", ")
+        )
+        .trim()
+        .to_owned()
     };
     if aviso != x.aviso {
         bd.execute(

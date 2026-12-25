@@ -1047,6 +1047,10 @@ fn grafica_en_uso_no_se_toca() -> std::io::Result<()> {
 }
 
 #[test]
+fn varios_servidores() -> std::io::Result<()> {
+    probar("tests/segundo_nodo_solo.py")
+}
+#[test]
 fn varios_almacenes() -> std::io::Result<()> {
     probar("tests/almacenes_solo.py")
 }

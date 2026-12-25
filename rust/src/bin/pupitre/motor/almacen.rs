@@ -283,27 +283,51 @@ pub(super) fn vaciar(flujo: Box<dyn Flujo>, tope: usize, demasiado: &str) -> Res
         res.extend_from_slice(&b[..n]);
     }
 }
-/// Lectura de un disco. Solo llega al final si libvirt confirma que lo ha mandado entero.
+/// Un disco entero, a tramos. De una vez no: el hilo de avisos de libvirt recoge lo que llega aunque nadie lo lea, y con un
+/// destino lento (otro servidor, una copia comprimida) el disco entero acaba en la memoria.
 struct Lector {
+    pozo: Arc<dyn Pozo>,
+    nombre: String,
     cauce: Cauce,
-    entero: bool,
+    desde: u64,
+    /// Lo que ha llegado del tramo abierto.
+    del_tramo: u64,
+    fin: bool,
+    roto: bool,
+}
+impl Lector {
+    /// El final lo marca un tramo que llega corto, no la medida que dio libvirt antes de empezar.
+    fn seguir(&mut self, b: &mut [u8]) -> Res<usize> {
+        const TRAMO: u64 = TOPE_LECTURA as u64;
+        while !self.fin {
+            if self.cauce.0.is_none() {
+                let tramo = (self.desde, TRAMO);
+                self.cauce = Cauce(Some(self.pozo.bajar(&self.nombre, Some(tramo))?));
+            }
+            let tope = b.len().min(TROZO);
+            let n = self.cauce.flujo()?.recibir(&mut b[..tope])?;
+            if n > 0 {
+                self.desde += u64::try_from(n)?;
+                self.del_tramo += u64::try_from(n)?;
+                return Ok(n);
+            }
+            self.cauce.acabar()?;
+            self.fin = self.del_tramo < TRAMO;
+            self.del_tramo = 0;
+        }
+        Ok(0)
+    }
 }
 impl Read for Lector {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
-        if self.entero || b.is_empty() {
+        if b.is_empty() {
             return Ok(0);
         }
-        let tope = b.len().min(TROZO);
-        let mut leer = || {
-            let n = self.cauce.flujo()?.recibir(&mut b[..tope])?;
-            if n == 0 {
-                self.cauce.acabar()?;
-                self.entero = true;
-            }
-            Ok(n)
-        };
-        leer().map_err(|e: Error| {
-            self.cauce = Cauce(None);
+        if self.roto {
+            return Err(io::Error::other("El disco se ha dejado a medias."));
+        }
+        self.seguir(b).map_err(|e| {
+            (self.cauce, self.roto) = (Cauce(None), true);
             io::Error::other(e)
         })
     }
@@ -692,9 +716,16 @@ impl Almacen {
     }
     /// También uno recién recibido que aún no cuenta: para comprobarlo antes de usarlo.
     pub fn releer(&self, nombre: &str) -> Res<Box<dyn Read + Send>> {
+        // El primer tramo se abre ya: un disco que no está falla aquí.
+        let primero = self.pozo.bajar(nombre, Some((0, TOPE_LECTURA as u64)))?;
         Ok(Box::new(Lector {
-            cauce: Cauce(Some(self.pozo.bajar(nombre, None)?)),
-            entero: false,
+            pozo: self.pozo.clone(),
+            nombre: nombre.into(),
+            cauce: Cauce(Some(primero)),
+            desde: 0,
+            del_tramo: 0,
+            fin: false,
+            roto: false,
         }))
     }
     /// Apunta el disco mientras se hace. Con `esperar`, si sale bien sigue apartado hasta `incorporar`.
@@ -1712,13 +1743,14 @@ pub(super) mod pruebas {
         assert_eq!(l.read(&mut [])?, 0);
         assert_eq!(l.read(&mut [0; 9])?, 9);
         drop(l);
-        assert_eq!(*cerrar(&m.0.lecturas), ["abortar"]);
+        let tramo = format!("bajar vdi-uno 0 {TOPE_LECTURA}");
+        assert_eq!(*cerrar(&m.0.lecturas), [tramo.as_str(), "abortar"]);
         cerrar(&m.0.lecturas).clear();
         let mut l = a.leer_disco("vdi-uno")?;
         io::copy(&mut l, &mut io::sink())?;
         assert_eq!(l.read(&mut [0; 9])?, 0);
         drop(l);
-        assert_eq!(*cerrar(&m.0.lecturas), ["acabar"]);
+        assert_eq!(*cerrar(&m.0.lecturas), [tramo.as_str(), "acabar"]);
         Ok(())
     }
     #[test]
