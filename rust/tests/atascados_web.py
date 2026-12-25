@@ -16,7 +16,7 @@ from practicas_solo import base, crit, poner, practica, reparto
 from aula_solo import sesiones_de
 from solo_base import portales, rust
 
-OUT = Path(os.environ["OUT"])
+OUT = Path(os.environ.get("OUT") or "target/fotos-atascados")
 OUT.mkdir(parents=True, exist_ok=True)
 ERRORES, SESIONES = [], {}
 
