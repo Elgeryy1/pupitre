@@ -50,10 +50,15 @@ pub(super) fn retomar(bd: &mut Escritor, motor: &mut Central, ahora: f64) -> Res
             AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=escritorios.id AND fase<>'hecho')",[])?;
         Ok(())
     })?;
-    let pendientes =
-        bd.0.prepare("SELECT id FROM escritorios WHERE estado='borrando' ORDER BY id")?
-            .query_map([], |r| r.get(0))?
-            .collect::<rusqlite::Result<Vec<String>>>()?;
+    let pendientes = bd
+        .0
+        // Los de otros servidores los elimina su hilo, cuando ve que están parados.
+        .prepare(&format!(
+            "SELECT id FROM escritorios WHERE estado='borrando' AND {} ORDER BY id",
+            nodos::AQUI
+        ))?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
     let tarda = motor.tarda(); // los elimina una faena
     for id in pendientes.into_iter().filter(|_| !tarda) {
         // La réplica solo se publica si también se confirma SQLite.
@@ -116,6 +121,7 @@ pub(super) fn eliminar(
         "INSERT OR IGNORE INTO sobrantes SELECT disco2 FROM escritorios WHERE id=? AND disco2<>''",
         "INSERT OR IGNORE INTO sobrantes SELECT nvram FROM escritorios WHERE id=? AND nvram<>''",
         "INSERT OR IGNORE INTO tpm_sobrantes SELECT uuid FROM escritorios WHERE id=? AND tpm",
+        "INSERT OR IGNORE INTO nodo_borrar SELECT nodo,volumen FROM nodo_escritorios WHERE escritorio=?",
         "DELETE FROM escritorios WHERE id=? AND estado='borrando'",
     ] {
         bd.execute(sql, [id])?;

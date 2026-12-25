@@ -39,3 +39,4 @@ import "./historia.js";
 import "./paquetes.js";
 import "./copiloto.js";
 import "./graficas.js";
+import "./nodos.js";

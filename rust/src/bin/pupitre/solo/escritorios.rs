@@ -206,6 +206,19 @@ pub(super) fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     } {
         return Ok(conflicto(OCUPADO));
     }
+    // Con su servidor sin conexión no se sabe qué hay: no se toca nada suyo.
+    if accion != "ver" {
+        let uuid: String =
+            c.bd.query_row("SELECT uuid FROM escritorios WHERE id=?", [id], |r| {
+                r.get(0)
+            })?;
+        if let Some(m) = nodos::sin_conexion(c.motor, &uuid) {
+            return Ok(conflicto(m));
+        }
+    }
+    if (disco || accion == "restaurar") && nodos::de(c.bd, id)?.is_some() {
+        return Ok(conflicto(nodos::AUN_NO));
+    }
     // Con la memoria guardada, su disco no se toca. Parar lo que ya no está en marcha no hace nada.
     if estado == "suspendido" && !matches!(accion, "ver" | "encender" | "descartar" | "borrar") {
         return Ok(if accion == "apagar" {
@@ -334,6 +347,9 @@ pub(super) fn ordenar(
         [id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    if let Some(m) = nodos::sin_conexion(c.motor, &uuid) {
+        return Ok(conflicto(m));
+    }
     if matches!(accion, "suspender" | "descartar") {
         return suspender::ordenar(c, accion, estado, nombre, usuario);
     }
@@ -378,7 +394,7 @@ pub(super) fn ordenar(
                 } else {
                     c.motor.apagar(&uuid)?
                 }
-                if c.motor.tarda() {
+                if c.motor.tarda_en(&uuid) {
                     c.bd.execute(
                         "UPDATE escritorios SET estado='apagando',aviso='' WHERE id=?",
                         [id],
@@ -422,7 +438,7 @@ pub(super) fn ordenar(
             c.motor.reiniciar(&uuid, accion == "reset")?;
             c.bd.execute(
                 "UPDATE escritorios SET aviso='',tocado=?,estado=iif(?,'arrancando',estado) WHERE id=?",
-                params![c.ahora, c.motor.tarda(), id],
+                params![c.ahora, c.motor.tarda_en(&uuid), id],
             )?;
             if accion == "reset" {
                 "Fuerza el reinicio de"

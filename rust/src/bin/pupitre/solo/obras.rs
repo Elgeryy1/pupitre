@@ -1,10 +1,6 @@
 //! Peticiones que necesitan algo de libvirt antes de contestar. Se comprueban con la base cogida, se hace con ella suelta y se vuelven a
 //! comprobar enteras antes de confirmar: entretanto pueden haber cambiado los permisos, las cuotas o el escritorio.
-use super::{
-    central::{Central, Obra},
-    faenas::Reserva,
-    *,
-};
+use super::{central::Obra, faenas::Reserva, *};
 use personas::conflicto;
 
 impl PortalSolo {
@@ -22,15 +18,15 @@ impl PortalSolo {
             reservas.clear();
             let antes = e.motor.clone();
             let real = antes.real().ok_or("El motor es simulado.")?;
-            e.motor = Central::Real(Box::new(real.para_faena(&hechas)));
+            e.motor = antes.con_aqui(real.para_faena(&hechas));
             let permisos = (ruta.rol, ruta.personal);
             let r = e.operar(self, q, permisos, datos.cloned(), &[], ruta.ejecutar);
             let falta = e.motor.real_mut().and_then(|r| r.falta.take());
             let bien = r.as_ref().is_ok_and(|r| r.status().is_success());
             let nuevo = std::mem::replace(&mut e.motor, antes);
             let Some(falta) = falta else {
-                if let (true, Central::Real(x)) = (bien, nuevo) {
-                    e.motor = Central::Real(Box::new(x.confirmada()));
+                if let (true, Some(x), Some(r)) = (bien, nuevo.real(), e.motor.real_mut()) {
+                    *r = x.clone().confirmada();
                 }
                 return r;
             };

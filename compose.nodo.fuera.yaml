@@ -1,0 +1,14 @@
+# Para un nodo en OTRO equipo: su SSH (solo admite la clave del portal) escucha en su dirección de la red local. En .env:
+#   COMPOSE_FILE=compose.nodo.yaml:compose.nodo.fuera.yaml
+#   PUPITRE_IP_NODO=auto          la de la salida del equipo, y la sigue si cambia; o una dirección fija
+#   PUPITRE_PUERTO_NODO=2222      uno libre
+# En el portal se añade como nodo@esa-dirección:2222. Usa la red del equipo para eso: sigue sin root ni capacidades.
+services:
+  nodo:
+    network_mode: host
+    networks: !reset []
+    environment:
+      PUPITRE_ESCUCHA: ${PUPITRE_IP_NODO:-auto}
+      PUPITRE_PUERTO_NODO: ${PUPITRE_PUERTO_NODO:-2222}
+networks:
+  nodos: !reset {}

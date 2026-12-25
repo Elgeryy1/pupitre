@@ -325,8 +325,9 @@ fn memoria(bd: &Connection) -> Result<Memoria, Error> {
     let (usada, arrancando): (i64, i64) = bd.query_row(
         &format!(
             "SELECT coalesce(sum{c},0),coalesce(sum{c} FILTER(WHERE estado='arrancando'),0) FROM escritorios
-             WHERE estado IN ('arrancando','listo','apagando','guardando','suspendiendo')",
-            c = minimas::COSTE
+             WHERE estado IN ('arrancando','listo','apagando','guardando','suspendiendo') AND {a}",
+            c = minimas::COSTE,
+            a = nodos::AQUI
         ),
         [],
         |r| Ok((r.get(0)?, r.get(1)?)),

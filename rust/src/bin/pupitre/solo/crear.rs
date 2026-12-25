@@ -363,10 +363,19 @@ fn poner_con(
     {
         return Ok(Err(f));
     }
+    if let Some(f) = nodos::colocar(c, &id, &u, &volumen)? {
+        return Ok(Err(f));
+    }
     if traido.is_some() {
         c.bd.execute(
             "UPDATE escritorios SET estado='copiando',volumen='',disco_gb=?,version=(SELECT version FROM plantillas WHERE id='sin-plantilla') WHERE id=?",
             params![gb, id],
+        )?;
+    } else if nodos::de(bd, &id)?.is_some() {
+        // El hilo de su servidor copia la plantilla, hace el disco y lo enciende.
+        bd.execute(
+            "UPDATE nodo_escritorios SET encender=? WHERE escritorio=?",
+            params![encender, id],
         )?;
     } else if c.motor.tarda() {
         let que = Que::Estado;
@@ -430,9 +439,12 @@ pub(super) fn retomar(bd: &mut Escritor, m: &mut Central) -> Result<(), Error> {
         return Ok(()); // lo hacen las faenas
     }
     let ids =
-        bd.0.prepare("SELECT id FROM escritorios WHERE estado='creando'")?
-            .query_map([], |r| r.get(0))?
-            .collect::<rusqlite::Result<Vec<String>>>()?;
+        bd.0.prepare(&format!(
+            "SELECT id FROM escritorios WHERE estado='creando' AND {}",
+            nodos::AQUI
+        ))?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
     for id in ids {
         let mut copia = m.clone();
         let res = bd.a_la_vez(|t| terminar(t, &mut copia, &id));

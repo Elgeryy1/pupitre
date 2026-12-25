@@ -625,6 +625,9 @@ pub(super) fn publicar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         encendido::abrir_uso(bd, id, c.ahora)?;
         return Ok(hecho);
     }
+    if nodos::de(c.bd, id)?.is_some() {
+        return Ok(conflicto(nodos::AUN_NO));
+    }
     if windows && c.motor.tarda() {
         return Ok(conflicto(central::SIN_WINDOWS));
     }

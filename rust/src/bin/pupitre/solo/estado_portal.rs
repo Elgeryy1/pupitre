@@ -289,8 +289,9 @@ fn recursos(bd: &Connection) -> Result<Value, Error> {
     let ram_uso: i64 = bd.query_row(
         &format!(
             "SELECT coalesce(sum{},0) FROM escritorios
-             WHERE estado IN ('arrancando','listo','apagando','guardando','suspendiendo')",
-            minimas::COSTE
+             WHERE estado IN ('arrancando','listo','apagando','guardando','suspendiendo') AND {}",
+            minimas::COSTE,
+            nodos::AQUI
         ),
         [],
         |r| r.get(0),

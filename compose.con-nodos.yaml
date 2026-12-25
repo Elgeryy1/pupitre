@@ -1,0 +1,12 @@
+# El principal con nodos en contenedores en su misma máquina: COMPOSE_FILE=compose.yaml:compose.con-nodos.yaml
+# El portal va en la red del motor, así que es el motor quien entra en la red de los nodos.
+services:
+  motor:
+    environment:
+      PUPITRE_VETADA: ${PUPITRE_SUBRED_NODOS:-10.213.79.0/24}
+    networks: [maquinas, nodos]
+
+networks:
+  nodos:
+    name: ${PUPITRE_RED_NODOS:-pupitre_nodos}
+    external: true

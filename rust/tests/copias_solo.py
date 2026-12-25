@@ -242,6 +242,9 @@ async def ida_y_vuelta(cliente):
     """Una copia de cada programa la comprueba, la recupera y la restaura entera el otro."""
     m=almacen()
     async with dos(cliente,m) as (p,r,a,datos,_,parar):
+        # La clave con la que se entra en los demás servidores no sale en la copia.
+        (datos/"nodos").mkdir(exist_ok=True)
+        (datos/"nodos"/"clave").write_text("secreta")
         d=await r.copia()
         assert d.stat().st_mode&0o777==0o700 and r.c.stat().st_mode&0o777==0o700
         assert all(x.stat().st_mode&0o777==0o600 for x in d.iterdir())
@@ -252,7 +255,7 @@ async def ida_y_vuelta(cliente):
         with tarfile.open(fileobj=io.BytesIO(dentro(d,ficha["datos"]))) as t:
             nombres=set(t.getnames())
             assert t.extractfile("muestras/"+"ñ"*60+".jpg").read()==b"foto"
-        assert not {n for n in nombres if n.split("/")[0] in ("videos","discos-de-prueba","portal.db","portal.db-wal") or "enlace" in n},nombres
+        assert not {n for n in nombres if n.split("/")[0] in ("videos","nodos","discos-de-prueba","portal.db","portal.db-wal") or "enlace" in n},nombres
         # Una hecha por Python, en la carpeta de Rust, y al revés
         propia=await p.copia()
         suya=envejecer(Path(shutil.copytree(propia,r.c/propia.name,dirs_exist_ok=False)) if propia.name!=d.name else Path(shutil.copytree(propia,r.c/"copia-20200101-000009")),1)

@@ -109,6 +109,7 @@ pub mod motor;
 mod mudanza_centro;
 pub(crate) use mudanza_centro::orden as sacar_centro;
 mod mudanzas;
+mod nodos;
 mod nube;
 mod obligar_correo;
 mod obras;
@@ -343,6 +344,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
     }
     almacen_paquetes::ruta(metodo, camino)
         .or_else(|| horarios::ruta(metodo, camino))
+        .or_else(|| nodos::ruta(metodo, camino))
         .or_else(|| tandas::ruta(metodo, camino))
         // Antes que escritorios y despliegues, que recogen cualquier orden.
         .or_else(|| copiloto::ruta(metodo, camino))
@@ -825,6 +827,10 @@ impl PortalSolo {
                 "copiloto_despliegues",
                 "correos_reservas",
                 "graficas_puestas",
+                "nodos",
+                "nodo_escritorios",
+                "nodo_plantillas",
+                "nodo_borrar",
             ],
             true,
         )?;
@@ -857,6 +863,9 @@ impl PortalSolo {
         bd.a_la_vez(|bd| papelera::retomar(bd, &mut motor, ahora))?;
         crear::retomar(&mut bd, &mut motor)?;
         bd.a_la_vez(|bd| plantillas::retomar(bd, &motor, ahora))?;
+        // Antes de retomar nada: hay que saber qué es de cada servidor.
+        let red = nodos::Red::abrir(&bd.0, datos.join("nodos"))?;
+        let mut motor = central::Central::Varios(Box::new(nodos::Varios { aqui: motor, red }));
         discos::retomar(&mut bd, &mut motor, ahora)?;
         if discos::revisar(&mut bd, &mut motor, ahora).is_err() {
             eprintln!("No se han podido revisar los puntos de recuperación.");

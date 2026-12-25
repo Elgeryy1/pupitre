@@ -133,7 +133,7 @@ ahí Docker puede entregar la dirección de su pasarela.
 
 - Entrar por SSH, programa SPICE, Escritorio remoto y publicar puertos web de una máquina: habría que publicarlos por la entrada.
 - Aceleración 3D con la gráfica del servidor.
-- Probado solo en un servidor: no hay todavía varios nodos.
+- Varios servidores: hay un contenedor de nodo (`compose.nodo.yaml`); ver `docs/probar-nodos-docker.md`.
 
 ## Siguiente paso: consolas y tareas largas
 

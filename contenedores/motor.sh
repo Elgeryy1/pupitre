@@ -71,6 +71,10 @@ table bridge pupitre {
   chain paso { type filter hook forward priority filter; iifname "vnet*" oifname "vnet*" drop; }
 }
 FIN
+# Con nodos en contenedores, los escritorios no llegan a la red por la que el portal habla con ellos.
+if [ -n "${PUPITRE_VETADA:-}" ]; then
+  nft add rule ip pupitre paso iifname "vdi0" ip daddr "$PUPITRE_VETADA" drop || { echo "No se puede cerrar el paso a la red de los nodos."; exit 1; }
+fi
 mkdir -p /var/lib/libvirt/dnsmasq
 reparto() {
   dnsmasq --keep-in-foreground --conf-file=/dev/null --interface=vdi0 --bind-interfaces --except-interface=lo \

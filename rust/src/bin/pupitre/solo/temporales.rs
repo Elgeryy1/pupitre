@@ -92,6 +92,7 @@ fn solo_se_elimina_con_apagado_confirmado() -> Result<(), Error> {
                 .success()
         );
         let mut bd = Connection::open(dir.path().join("portal.db"))?;
+        bd.execute_batch(include_str!("../escritura/propias.sql"))?;
         bd.execute(
             "UPDATE escritorios SET volumen='vdi-uno',estado='listo',temporal=1,encendido=1",
             [],

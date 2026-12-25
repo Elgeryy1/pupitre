@@ -1025,3 +1025,8 @@ fn grafica_entera() -> std::io::Result<()> {
 fn grafica_en_uso_no_se_toca() -> std::io::Result<()> {
     probar("tests/graficas_traza.py")
 }
+
+#[test]
+fn varios_servidores() -> std::io::Result<()> {
+    probar("tests/segundo_nodo_solo.py")
+}
