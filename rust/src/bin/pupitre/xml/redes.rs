@@ -264,6 +264,7 @@ mod pruebas {
             familia: "vdi-alumno".into(),
             filtro: "vdi-alumno".into(),
             atar: true,
+            aislar: true,
         };
         let mut d = nodo("devices", &[]);
         d.children = e.interfaces(&c).expect("tarjetas");
