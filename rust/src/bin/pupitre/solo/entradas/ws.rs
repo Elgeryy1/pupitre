@@ -21,7 +21,7 @@ pub(super) type Boca = tokio::sync::Mutex<SplitSink<Ws, Message>>;
 const LATIDO: Duration = Duration::from_secs(25);
 const RESPUESTA: Duration = Duration::from_millis(12_500);
 /// Quien no recoge un mensaje en este tiempo ya no está.
-const ENVIO: Duration = Duration::from_secs(30);
+pub(super) const ENVIO: Duration = Duration::from_secs(30);
 /// aiohttp, con un tope de 4 MiB, corta ya al llegar a él.
 const TOPE: usize = 4 * 1024 * 1024 - 1;
 

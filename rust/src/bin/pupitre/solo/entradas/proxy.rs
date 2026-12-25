@@ -162,6 +162,34 @@ pub(super) fn no_se_entiende() -> Problema {
     Problema::nuevo(502, "La web ha contestado algo que no se entiende.")
 }
 
+/// Una cabecera puede llevar varios retos seguidos: «Basic realm="x", Negotiate» son dos.
+fn retos(t: &str) -> Vec<&str> {
+    let (mut dentro, mut escapa) = (false, false);
+    let trozos = t.split(|c| {
+        match c {
+            _ if escapa => escapa = false,
+            '\\' if dentro => escapa = true,
+            '"' => dentro = !dentro,
+            ',' => return !dentro,
+            _ => (),
+        }
+        false
+    });
+    let (mut res, mut desde, mut n) = (vec![], 0, 0);
+    for x in trozos {
+        // «nombre=valor» es del reto de antes. Lo demás empieza otro.
+        let nombre = x.trim_start();
+        let nombre = nombre.trim_start_matches(|c: char| !" \t=".contains(c));
+        if n > 0 && !nombre.trim_start().starts_with('=') {
+            res.push(&t[desde..n - 1]);
+            desde = n;
+        }
+        n += x.len() + 1;
+    }
+    res.push(&t[desde..]);
+    res.into_iter().map(str::trim).collect()
+}
+
 /// Las cabeceras hacia el navegador. Ni la redirección ni las galletas van aquí.
 pub(super) fn vuelta(h: &HeaderMap, origen: &str) -> Res<HeaderMap> {
     if h.iter()
@@ -176,10 +204,13 @@ pub(super) fn vuelta(h: &HeaderMap, origen: &str) -> Res<HeaderMap> {
     );
     // Nada de NTLM ni Kerberos: un navegador de un dominio los contesta solo.
     for reto in h.get_all(header::WWW_AUTHENTICATE) {
-        let clase = reto.to_str().unwrap_or_default().split(' ').next();
-        let clase = clase.unwrap_or_default().to_ascii_lowercase();
-        if matches!(clase.as_str(), "basic" | "digest" | "bearer") {
-            c.append(header::WWW_AUTHENTICATE, reto.clone());
+        for r in retos(reto.to_str().unwrap_or_default()) {
+            let clase = r.split([' ', '\t']).next().unwrap_or_default();
+            if ["basic", "digest", "bearer"].contains(&clase.to_ascii_lowercase().as_str())
+                && let Ok(v) = r.parse()
+            {
+                c.append(header::WWW_AUTHENTICATE, v);
+            }
         }
     }
     let csp = politica(origen).parse().map_err(|_| no_se_entiende())?;
@@ -240,7 +271,7 @@ fn partir(t: &str) -> Option<Partes<'_>> {
         let n = r.find(['/', '?', '#']).unwrap_or(r.len());
         (sitio, resto) = r.split_at(n);
     }
-    if !sitio.is_ascii() || sitio.contains('[') != sitio.contains(']') {
+    if sitio.contains('[') != sitio.contains(']') {
         return None;
     }
     let (resto, ancla) = resto.split_once('#').unwrap_or((resto, ""));
@@ -322,6 +353,29 @@ pub(super) fn destino(lugar: &str, dentro: u16) -> Destino {
 }
 
 #[test]
+fn retos_juntos() {
+    for (t, l) in [
+        (r#"Basic realm="x""#, &[r#"Basic realm="x""#][..]),
+        (
+            r#"Basic realm="a, NTLM", Negotiate"#,
+            &[r#"Basic realm="a, NTLM""#, "Negotiate"],
+        ),
+        (
+            r#"Digest realm="a\", b", qop = "auth",nonce=1, NTLM TlRM, Bearer"#,
+            &[
+                r#"Digest realm="a\", b", qop = "auth",nonce=1"#,
+                "NTLM TlRM",
+                "Bearer",
+            ],
+        ),
+        ("Basic ñ, NTLM", &["Basic ñ", "NTLM"]),
+        ("", &[""]),
+    ] {
+        assert_eq!(retos(t), l, "{t}");
+    }
+}
+
+#[test]
 fn a_donde_lleva() {
     for (x, y) in [
         ("/a?b=1#c", "/a?b=1#c"),
@@ -352,6 +406,8 @@ fn a_donde_lleva() {
         "data:text/html,x",
         "http:sitio.example",
         "http:///sitio.example",
+        "https://españa.example/ñ",
+        "//ñ",
     ] {
         assert!(matches!(destino(x, 8000), Destino::Lejos(_)), "{x}");
     }

@@ -44,9 +44,41 @@ fn conocido(p: u16) -> Option<&'static str> {
     })
 }
 
+/// Preguntas a la vez a un mismo escritorio, entre todo el mundo.
+const POR_ESCRITORIO: usize = 2;
+struct Turno<'a> {
+    e: &'a Entradas,
+    id: &'a str,
+    sitio: Option<tokio::sync::SemaphorePermit<'a>>,
+}
+impl Drop for Turno<'_> {
+    fn drop(&mut self) {
+        let mut l = coger(&self.e.preguntando);
+        if let Some(n) = l.get_mut(self.id) {
+            *n -= 1;
+            if *n == 0 {
+                l.remove(self.id);
+            }
+        }
+    }
+}
 impl Entradas {
+    async fn turno<'a>(&'a self, id: &'a str) -> Res<Turno<'a>> {
+        {
+            let mut l = coger(&self.preguntando);
+            let n = l.entry(id.to_owned()).or_default();
+            if *n >= POR_ESCRITORIO {
+                return no(429, "Demasiadas peticiones a la vez.");
+            }
+            *n += 1;
+        }
+        let sitio = None;
+        let mut t = Turno { e: self, id, sitio };
+        t.sitio = Some(self.preguntas.acquire().await.map_err(Error::from)?);
+        Ok(t)
+    }
     async fn escuchan(&self, m: &Maquina) -> Res<Vec<u16>> {
-        let _turno = self.preguntas.acquire().await.map_err(Error::from)?;
+        let _turno = self.turno(&m.id).await?;
         Ok(self.tuneles.puertos(&m.tunel()).await?)
     }
 }
@@ -57,7 +89,7 @@ const RESPONDE: &str =
 
 /// Saluda al escritorio remoto y cuelga. Si no, por qué.
 pub(in crate::solo) async fn responde_rdp(portal: &PortalSolo, m: &Maquina) -> Result<(), String> {
-    let _turno = portal.entradas.preguntas.acquire().await;
+    let _turno = portal.entradas.turno(&m.id).await.map_err(|p| p.texto)?;
     let saludo = rdp::saludar(portal, m, &rdp::PIDE);
     match tokio::time::timeout(Duration::from_secs(6), saludo).await {
         Ok(Ok(_)) => Ok(()),
@@ -195,12 +227,7 @@ async fn web(
 }
 
 async fn rdp(portal: &Arc<PortalSolo>, m: Maquina, huella: String) -> Res<Value> {
-    let turno = portal
-        .entradas
-        .preguntas
-        .acquire()
-        .await
-        .map_err(Error::from)?;
+    let turno = portal.entradas.turno(&m.id).await?;
     let (_, x224, _) = rdp::saludar(portal, &m, &rdp::PIDE).await?;
     drop(turno);
     let elige = cleanpath::elegida(&x224)

@@ -1055,3 +1055,38 @@ fn varios_almacenes() -> std::io::Result<()> {
 fn prorroga_del_apagado() -> std::io::Result<()> {
     probar("tests/prorroga_solo.py")
 }
+
+#[test]
+fn regresion_entradas_cabeceras() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["cabeceras"])
+}
+
+#[test]
+fn regresion_entradas_preguntas() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["preguntas"])
+}
+
+#[test]
+fn regresion_entradas_remoto() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["remoto"])
+}
+
+#[test]
+fn regresion_entradas_web() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["web"])
+}
+
+#[test]
+fn regresion_entradas_vigia() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["vigia"])
+}
+
+#[test]
+fn regresion_entradas_tuneles() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["tuneles"])
+}
+
+#[test]
+fn regresion_entradas_memoria() -> std::io::Result<()> {
+    partes("tests/regresion_entradas.py", &["memoria"])
+}

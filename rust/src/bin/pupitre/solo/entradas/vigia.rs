@@ -3,6 +3,8 @@ use super::*;
 
 const CADA: Duration = Duration::from_secs(3);
 const REPASO: Duration = Duration::from_secs(30);
+/// Cerrar un túnel es hablar con una máquina hostil: si no lee, no se la espera.
+const CERRAR: Duration = Duration::from_secs(2);
 /// Un cambio suele traer otros detrás.
 const JUNTOS: Duration = Duration::from_millis(30);
 static AVISO: Notify = Notify::const_new();
@@ -92,13 +94,10 @@ impl PortalSolo {
                     }
                     continue;
                 };
-                let vale = |x: &pupitre::tunel::Escritorio| {
-                    r.listas.get(&x.id).is_some_and(|m| m.tunel() == *x)
-                };
-                e.tuneles.conservar(vale).await;
+                let mut usados = None;
                 if todas {
                     repaso = Instant::now();
-                    let usados = e
+                    let l = e
                         .abiertas()
                         .iter()
                         .filter(|v| {
@@ -106,12 +105,31 @@ impl PortalSolo {
                         })
                         .filter_map(|v| Some(v.maquina.as_ref()?.id.clone()))
                         .collect::<HashSet<_>>();
+                    usados = Some(l);
                     let webs = coger(&e.webs).clone();
                     if let Some(w) = webs {
                         w.repasar();
                     }
-                    e.tuneles.repasar(&usados).await;
                 }
+                // Aparte: el vigía no puede quedarse parado, o dejaría de retirar permisos a todo el mundo.
+                let p = portal.clone();
+                tokio::spawn(async move {
+                    let t = &p.entradas.tuneles;
+                    // De uno en uno, para que el que no se deja cerrar no se lleve el plazo de los demás.
+                    let mut quedan = true;
+                    while quedan {
+                        let uno = AtomicBool::new(false);
+                        let vale = |x: &pupitre::tunel::Escritorio| {
+                            r.listas.get(&x.id).is_some_and(|m| m.tunel() == *x)
+                                || uno.swap(true, SeqCst)
+                        };
+                        let _ = tokio::time::timeout(CERRAR, t.conservar(vale)).await;
+                        quedan = uno.load(SeqCst);
+                    }
+                    if let Some(l) = usados {
+                        let _ = tokio::time::timeout(CERRAR, t.repasar(&l)).await;
+                    }
+                });
             }
         });
     }
