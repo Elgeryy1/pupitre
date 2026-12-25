@@ -30,6 +30,11 @@ fn portal_sin_python() -> std::io::Result<()> {
 }
 
 #[test]
+fn conexiones_y_apagado() -> std::io::Result<()> {
+    probar("tests/conexiones.py")
+}
+
+#[test]
 fn copia_sin_sesiones() -> std::io::Result<()> {
     probar("tests/autonomo.py")
 }
