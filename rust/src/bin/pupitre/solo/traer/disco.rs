@@ -218,16 +218,17 @@ fn vmdk_cabecera(f: &File, largo: u64, c: &[u8]) -> Res<u64> {
     if desde > largo {
         return Err(ROTO.into());
     }
-    // Es lo que lee `qemu-img` para buscar de qué disco depende, aunque el descriptor diga que mide menos.
-    let texto = leer(f, desde, CABEZA)?;
-    let texto = texto.to_ascii_lowercase();
-    let padre = contiene(&texto, b"parentfilenamehint")
-        || texto
-            .windows(10)
-            .enumerate()
-            .any(|(i, v)| v == b"parentcid=" && texto.get(i + 10..i + 18) != Some(b"ffffffff"));
-    if padre {
-        return Err(AJENO.into());
+    // `qemu-img` busca siempre en el 512 de qué disco depende; otros programas, donde dice la cabecera. Se miran los dos.
+    for desde in [512, desde] {
+        let texto = leer(f, desde, CABEZA)?.to_ascii_lowercase();
+        let padre = contiene(&texto, b"parentfilenamehint")
+            || texto
+                .windows(10)
+                .enumerate()
+                .any(|(i, v)| v == b"parentcid=" && texto.get(i + 10..i + 18) != Some(b"ffffffff"));
+        if padre {
+            return Err(AJENO.into());
+        }
     }
     capacidad.checked_mul(512).ok_or_else(|| ROTO.into())
 }
@@ -626,6 +627,10 @@ mod pruebas {
             Some((Formato::Vmdk, Some(1 << 20)))
         );
         assert_eq!(error(&cabeza_vmdk(0, bueno)), AJENO);
+        // `qemu-img` lee el descriptor en el 512 diga lo que diga la cabecera.
+        let mut movido = cabeza_vmdk(2048, "parentFileNameHint=\"/etc/shadow\"");
+        movido[28..36].copy_from_slice(&24u64.to_le_bytes());
+        assert_eq!(error(&movido), AJENO);
         assert_eq!(error(&cabeza_vmdk(2048, "parentCID=12345678\n")), AJENO);
         assert_eq!(
             error(&cabeza_vmdk(2048, "parentFileNameHint=\"/etc/shadow\"")),
