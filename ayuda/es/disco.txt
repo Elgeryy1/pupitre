@@ -1,7 +1,7 @@
 titulo: El disco se llena
 para: docente gestor admin
 orden: 14
-pantallas: almacenamiento
+pantallas: almacenamiento desuso
 palabras: disco lleno; se llena; no queda sitio; espacio; gb; ocupa mucho; no se puede crear; limpiar; vaciar; borrar; almacenamiento
 consigue: Saber qué ocupa más y hacer sitio sin borrar lo que hace falta.
 
@@ -12,8 +12,11 @@ consigue: Saber qué ocupa más y hacer sitio sin borrar lo que hace falta.
 5. Elimina en {inicio} los escritorios que nadie use. Para quitar varios a la vez, pulsa [Marcar varios], el botón junto al buscador.
 6. Gestión y administración: en la información de un escritorio parado, [Cuidar el disco]. [Comprobar] dice si está bien y cuánto se puede recuperar; después, [Compactar]. [Soltar de la plantilla] hace que su disco ya no dependa del de la plantilla; no recupera sitio y [Restaurar] lo devuelve a ella. En el menú de una plantilla, [Cuidar el disco] la comprueba; solo se compacta o repara si ningún escritorio depende de ella.
 7. Si administras el portal: [Buscar discos sueltos] encuentra restos que ya no usa nadie, y en [Ajustes] decides cuánto se guarda lo eliminado.
+8. Si administras el portal, en el apartado «Sin usar» ves lo que nadie usa desde hace tiempo y cuánto ocupa. [Activar] avisa a cada dueño con una fecha y, pasada, lo manda a la papelera. [Proteger] deja uno fuera.
 
 Si falla
+- Ha aparecido en {papelera} algo que sí se usaba: pulsa [Recuperar]. Lo tirado por no usarse no se borra solo.
+- No avisa de ninguno: solo cuentan los parados de los que consta cuándo se usaron, y nunca los de clase, examen, entrega o reserva.
 - Ya no se puede iniciar nada: con menos de 5 GB libres Pupitre no enciende ni crea. Vacía la papelera primero.
 - He eliminado una plantilla y no baja: no libera sitio mientras algún escritorio la use.
 - Se vuelve a llenar cada mes: hace falta un disco más grande. Avisa a quien lleva el servidor.

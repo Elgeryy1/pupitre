@@ -256,6 +256,14 @@ impl Horarios<'_> {
         res.sort_by_key(|x| x.0);
         Ok(res)
     }
+    /// Los escritorios que tienen algún horario activo.
+    pub fn incluidos(&self) -> Resultado<std::collections::HashSet<String>> {
+        let mut res = std::collections::HashSet::new();
+        for x in self.activos()? {
+            res.extend(self.escritorios(&x)?.into_iter().map(|e| e.id));
+        }
+        Ok(res)
+    }
     pub fn por_parar(
         &self,
         s: &impl Servicio,

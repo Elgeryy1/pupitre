@@ -55,6 +55,7 @@ mod cuidar_discos;
 mod cuotas;
 mod despedir;
 mod despliegues;
+mod desuso;
 mod despliegues_borrados;
 mod direccion_acceso;
 mod directo;
@@ -377,6 +378,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| cuaderno::ruta(metodo, camino))
         .or_else(|| historia::ruta(metodo, camino))
         .or_else(|| papelera::ruta(metodo, camino))
+        .or_else(|| desuso::ruta(metodo, camino))
         .or_else(|| espacio::ruta(metodo, camino))
         .or_else(|| cuidar_discos::ruta(metodo, camino))
         .or_else(|| recursos::ruta(metodo, camino))
@@ -777,6 +779,10 @@ impl PortalSolo {
                 "apagado_reglas",
                 "apagado_cambio",
                 "apagado_prorrogadas",
+                "desuso",
+                "desuso_usos",
+                "desuso_avisos",
+                "desuso_protegidos",
                 "claves_antes",
                 "claves_api",
                 "fichas",

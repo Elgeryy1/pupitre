@@ -227,3 +227,14 @@ CREATE TABLE IF NOT EXISTS plantilla_redes(plantilla TEXT PRIMARY KEY, red INTEG
 -- «reserva»: se inició con reserva y se para al acabarla.
 CREATE TABLE IF NOT EXISTS graficas_puestas(
   direccion TEXT PRIMARY KEY, escritorio TEXT NOT NULL UNIQUE, reserva INTEGER NOT NULL DEFAULT 0);
+-- Limpieza de lo que nadie usa. Apagada hasta que administración la active.
+CREATE TABLE IF NOT EXISTS desuso(n INTEGER PRIMARY KEY CHECK(n=1), activo INTEGER NOT NULL, dias INTEGER NOT NULL, aviso INTEGER NOT NULL,
+  tope INTEGER NOT NULL, reloj REAL NOT NULL, desde REAL NOT NULL, pasada REAL NOT NULL);
+INSERT OR IGNORE INTO desuso VALUES(1,0,180,14,5,CAST(strftime('%s','now') AS REAL),CAST(strftime('%s','now') AS REAL),0);
+CREATE TABLE IF NOT EXISTS desuso_usos(escritorio TEXT PRIMARY KEY, cuando REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS desuso_avisos(escritorio TEXT PRIMARY KEY, avisado REAL NOT NULL, fecha REAL NOT NULL, correo INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS desuso_protegidos(escritorio TEXT PRIMARY KEY);
+CREATE TRIGGER IF NOT EXISTS desuso_fuera AFTER DELETE ON escritorios BEGIN
+  DELETE FROM desuso_usos WHERE escritorio=OLD.id;
+  DELETE FROM desuso_avisos WHERE escritorio=OLD.id;
+  DELETE FROM desuso_protegidos WHERE escritorio=OLD.id; END;
