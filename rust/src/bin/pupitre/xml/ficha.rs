@@ -3,9 +3,8 @@ use super::*;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use crate::motor::CARPETA;
 use std::{fs, path::Path};
-
-const CARPETA: &str = "/var/lib/libvirt/images/vdi";
 
 /// Lo que solo se sabe al ir a encenderlo.
 pub(crate) struct Real {

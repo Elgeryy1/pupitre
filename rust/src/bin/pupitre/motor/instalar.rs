@@ -32,7 +32,7 @@ fn abrir(prefijo: Option<&str>) -> Res<Taller> {
     let (pozo, carpeta) = if cfg!(debug_assertions) && uri.starts_with("test:") {
         ("default-pool", "/default-pool")
     } else {
-        ("vdi", "/var/lib/libvirt/images/vdi")
+        (super::POZO, super::CARPETA)
     };
     let mut red = Configuracion::leer()?;
     if let Some(p) = prefijo {
