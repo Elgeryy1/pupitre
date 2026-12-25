@@ -91,7 +91,7 @@ with sync_playwright() as pw:
     d.get_by_role("link", name="Prácticas", exact=True).click()
     d.locator("tr", has_text="La tuya").get_by_role("button", name="Repartir").click(); q = d.get_by_role("dialog")
     q.locator("fieldset .casilla").first.click(); q.locator("select[name=ram]").select_option("1024"); q.get_by_label("Iniciar los escritorios al terminar").check()
-    q.get_by_label("Puede pulsar «Comprobar»").check(); q.get_by_role("button", name="Repartir").click(); expect(d.locator("tbody tr")).to_have_count(2)
+    q.get_by_label("Puede pulsar «Comprobar»").check(); q.get_by_role("button", name="Ver qué se creará").click(); q.get_by_role("button", name="Crear 2 escritorios").click(); expect(d.locator("tbody tr")).to_have_count(2)
     rid = d.url.split("/")[-1]; foto(d, "01-clase")
     ok("los dos arrancan", espera(lambda: len(filas("SELECT 1 FROM escritorios WHERE estado='listo'")) == 2, 180))
     esc = {f["usuario"]: f for f in filas("SELECT e.*, p.usuario FROM escritorios e JOIN personas p ON p.id=e.dueno")}
