@@ -24,6 +24,8 @@ def semilla(a):
     preparar(a)
     a.hacer("INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo) VALUES('p1','e','Antes','vdi-e-p1',9,'mano')")
     a.hacer("UPDATE escritorios SET disco2='vdi-e-g1-d2.qcow2' WHERE id='e'")
+    # La crea el portal de Rust al arrancar; para sembrarla antes, con la misma forma.
+    a.hacer("CREATE TABLE IF NOT EXISTS puntos_disco2(punto TEXT PRIMARY KEY, volumen TEXT NOT NULL, gb INTEGER NOT NULL)")
     a.hacer("INSERT INTO puntos_disco2 VALUES('p1','vdi-e-p1-d2.qcow2',1)")
     a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado,dueno) VALUES('suelta','Suelta','vdi-suelta','lista',0,1)")
 
