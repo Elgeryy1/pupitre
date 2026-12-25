@@ -86,6 +86,9 @@ impl Tarro {
         res
     }
 
+    fn lleno(&self) -> bool {
+        self.suyas.len() + self.a_la_vista.len() >= TOPE
+    }
     fn una(&mut self, pagina: &str, texto: &str) -> Option<String> {
         if texto.len() > LARGO {
             return None;
@@ -111,12 +114,13 @@ impl Tarro {
             }
         }
         let ya = |g: &Galleta| g.nombre == nombre;
-        let nueva = !self.a_la_vista.contains(nombre) && !self.suyas.iter().any(ya);
-        if nueva && self.suyas.len() + self.a_la_vista.len() >= TOPE {
-            return None;
-        }
+        let ahora = SystemTime::now();
+        self.suyas.retain(|g| g.vence.is_none_or(|t| t > ahora));
         if !solo_http {
             self.suyas.retain(|g| !ya(g));
+            if !self.a_la_vista.contains(nombre) && self.lleno() {
+                return None;
+            }
             self.a_la_vista.insert(nombre.to_owned());
             let mut sale = format!("{nombre}={valor}");
             if let Some((v, _)) = caduca {
@@ -139,13 +143,13 @@ impl Tarro {
             };
         }
         self.suyas.retain(|g| !ya(g) || g.ruta != ruta);
-        let ahora = SystemTime::now();
         let vence = match dura {
             Some(n) if n <= 0 => return None,
             Some(n) => ahora.checked_add(Duration::from_secs(n.unsigned_abs())),
             None => caduca.map(|x| x.1),
         };
-        if vence.is_none_or(|t| t > ahora) {
+        // La misma galleta en otra carpeta es otra: también cuenta.
+        if vence.is_none_or(|t| t > ahora) && !self.lleno() {
             self.suyas.push(Galleta {
                 nombre: nombre.to_owned(),
                 valor: valor.to_owned(),
@@ -253,4 +257,24 @@ fn lo_que_pone_la_web() {
         pon(&mut t, &[&format!("n{n}=1; HttpOnly")]);
     }
     assert!(t.suyas.len() + t.a_la_vista.len() <= TOPE);
+}
+
+#[test]
+fn el_mismo_nombre_en_muchas_carpetas() {
+    let mut t = Tarro::default();
+    let pon = |t: &mut Tarro, x: String| {
+        let mut h = HeaderMap::new();
+        h.append(header::SET_COOKIE, x.parse().unwrap());
+        t.guardar("/", &h)
+    };
+    for n in 0..1000 {
+        pon(&mut t, format!("a=1; HttpOnly; Path=/{n}"));
+    }
+    assert_eq!(t.suyas.len(), TOPE);
+    // Lleno, se cambia lo que ya está, y lo caducado deja su sitio.
+    pon(&mut t, "a=2; HttpOnly; Path=/7".into());
+    assert_eq!(t.para("/7", &[], false).unwrap(), "a=2");
+    assert!(pon(&mut t, "b=1".into()).is_empty());
+    t.suyas[0].vence = Some(SystemTime::UNIX_EPOCH);
+    assert_eq!(pon(&mut t, "b=1".into()), ["b=1; SameSite=Lax"]);
 }
