@@ -132,7 +132,7 @@ async def principal():
         # La solución a mano, como la haría una alumna, y la corrección con los criterios de la práctica
         red = vm(u, "printf '[Match]\\nName=e*\\n[Network]\\nDHCP=ipv4\\nLinkLocalAddressing=no\\n[DHCPv4]\\nClientIdentifier=mac\\n' > /etc/systemd/network/10-vdi.network; networkctl reload; networkctl reconfigure $(ls /sys/class/net | grep -m1 '^e'); sleep 8; ip -4 -o addr show scope global")
         ok("se puede arreglar", "dynamic" in (red or ""), red)
-        vm(u, "mkdir -p /srv/web; echo '<h1>Mi primera web</h1>' > /srv/web/index.html; printf '[Unit]\\nDescription=Web\\n[Service]\\nExecStart=/usr/bin/python3 -m http.server 80 --directory /srv/web\\n[Install]\\nWantedBy=multi-user.target\\n' > /etc/systemd/system/web.service; systemctl daemon-reload; systemctl enable --now web")
+        vm(u, "mkdir -p /srv/web; echo '<h1>Mi primera web</h1>' > /srv/web/index.html; printf '[Unit]\\nDescription=Web\\n[Service]\\nExecStart=/usr/bin/python3 -m http.server 80 --directory /srv/web\\n[Install]\\nWantedBy=multi-user.target\\n' > /etc/systemd/system/web.service; systemctl daemon-reload; systemctl enable --now web; for i in $(seq 30); do curl -sf -o /dev/null 127.0.0.1 && break; sleep 1; done")
 
         async def probar(pasada):
             s, r = await pide(d, f"practicas/{pid}/probar", {"escritorio": clon, "pasada": pasada}); assert s < 300, r
