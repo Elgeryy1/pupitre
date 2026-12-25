@@ -305,6 +305,7 @@ impl Motor for Kvm {
         propio(self.m.prefijo(), nombre)
     }
     fn existe_disco(&self, nombre: &str) -> Res<bool> {
+        self.a.quitar_roto(nombre)?;
         self.a.existe_disco(nombre)
     }
     fn disco_desde(&mut self, base: &str, nuevo: &str) -> Res<()> {
@@ -313,7 +314,10 @@ impl Motor for Kvm {
     }
     fn borrar_disco(&mut self, nombre: &str) -> Res<()> {
         self.nuestro(nombre)?;
-        self.parado(nombre)?;
+        // También unas variables UEFI: la máquina las perdería al apagarse.
+        if self.m.en_uso(nombre)? {
+            return Err("El disco está en uso.".into());
+        }
         // Sin mirar la carpeta, una memoria guardada no consta y se daría por borrada.
         if nombre.ends_with(".save") {
             self.a.refrescar()?;

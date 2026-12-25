@@ -1149,3 +1149,110 @@ fn una_maquina_colgada_no_gasta_todos_los_hilos() -> Res<()> {
     Ok(())
 }
 mod instalar;
+#[test]
+fn el_buzon_se_suelta_al_cerrar() -> Res<()> {
+    let c = libvirt::conectar(URI)?;
+    let dentro = Arc::new(());
+    let suyo = dentro.clone();
+    let suscrita = libvirt::suscribir(&c, Box::new(move |_| drop(suyo.clone())))?;
+    drop(c);
+    drop(suscrita);
+    pronto(|| Arc::strong_count(&dentro) == 1);
+    Ok(())
+}
+#[test]
+fn un_tpm_a_medio_olvidar_no_es_el_escritorio() -> Res<()> {
+    let resto =
+        json!({"maquinas":{"a":{"nombre":"vdi-olvidar-a","xml":"<domain/>","estado":[5,0]}}});
+    let (f, m) = de_mentira(resto, json!({}))?;
+    assert!(m.propia("a")?.is_none());
+    m.forzar("a")?;
+    assert!(f.diario("destruir con cuidado").is_empty());
+    m.encender("a", &|| {
+        Ok("<domain><name>vdi-a-g1</name><uuid>a</uuid></domain>".into())
+    })?;
+    assert_eq!((f.diario("olvidar").len(), f.diario("crear").len()), (1, 1));
+    Ok(())
+}
+#[test]
+fn forzar_una_que_ya_se_ha_ido() -> Res<()> {
+    let fallos = json!({"destruir con cuidado":[{"mal":[38,"no muere"]}],
+        "destruir":[{"mal":[42,"ya no está"],"hace":1}]});
+    let (_f, m) = de_mentira(tres(json!({})), fallos)?;
+    m.forzar("a")
+}
+#[test]
+fn descongelar_tras_un_corte() -> Res<()> {
+    let rota = json!({"mal":[38,"cortada"]});
+    let no = json!({"bien":false});
+    let fallos = json!({"descongelar":[rota.clone(), rota.clone(), rota], "viva":[no.clone(), no]});
+    let (f, m) = de_mentira(tres(json!({})), fallos)?;
+    m.soltar_copias(["a"])?;
+    // Con otra conexión se sigue insistiendo hasta que sale.
+    assert_eq!(f.diario("abrir").len(), 2);
+    assert_eq!(f.diario("descongelar").len(), 4);
+    Ok(())
+}
+#[test]
+fn al_agente_no_se_le_espera_sin_fin() -> Res<()> {
+    let (f, m) = de_mentira(tres(json!({})), json!({}))?;
+    m.seguir("a")?;
+    assert_eq!(f.diario("tope"), [json!(10)]);
+    m.recuperar("a", "/x/m", &|| Err("No hace falta.".into()))?;
+    assert_eq!(f.diario("tope").len(), 2);
+    m.soltar_copias(["a"])?;
+    assert_eq!(f.diario("tope").len(), 3);
+    Ok(())
+}
+#[test]
+fn una_copia_rota_se_vuelve_a_quitar() -> Res<()> {
+    let t = tempfile::tempdir()?;
+    let (mut k, _f, discos) = de_prueba(t.path().to_str().ok_or("Ruta rara.")?)?;
+    k.disco_vacio("vdi-uno", 1)?;
+    discos.fallar(json!({"corte_crear":1,"no_borra":1}));
+    assert!(k.copiar_disco("vdi-uno", "vdi-dos").is_err());
+    // Mientras no se pueda quitar, no se dice que no está.
+    discos.fallar(json!({"no_borra":1}));
+    assert!(k.existe_disco("vdi-dos").is_err());
+    discos.fallar(json!({}));
+    assert!(!k.existe_disco("vdi-dos")?);
+    assert_eq!(discos.nombres()?, ["vdi-uno"]);
+    k.copiar_disco("vdi-uno", "vdi-dos")
+}
+#[test]
+fn una_congelada_que_no_contesta_no_ha_seguido() -> Res<()> {
+    let quieta = json!({"maquinas":{"a":{"nombre":"vdi-a","xml":"<domain/>","estado":[3,5]}}});
+    let fallos = json!({"estado":[{"mal":[38,"cortada"]}, {"mal":[42,"ya no está"]}]});
+    let (_f, m) = de_mentira(quieta, fallos)?;
+    assert!(m.congeladas().is_err());
+    assert!(m.congeladas()?.is_empty());
+    assert_eq!(m.congeladas()?.len(), 1);
+    Ok(())
+}
+#[test]
+fn las_variables_uefi_en_uso_no_se_borran() -> Res<()> {
+    let t = tempfile::tempdir()?;
+    let carpeta = t.path().to_str().ok_or("Ruta rara.")?;
+    let (mut k, f, discos) = de_prueba(carpeta)?;
+    discos.almacen().disco_vacio("vdi-a-vars", 1)?;
+    let ruta = format!("{carpeta}/vdi-a-vars");
+    for nvram in [
+        format!("<nvram>{ruta}</nvram>"),
+        format!("<nvram type='file'><source file='{ruta}'/></nvram>"),
+    ] {
+        let xml = format!("<domain><os>{nvram}</os><devices/></domain>");
+        let una = json!({"nombre":"vdi-a-g1","xml":xml,"estado":[1,1]});
+        f.poner(json!({"maquinas":{"a":una}}), json!({}));
+        assert!(k.borrar_disco("vdi-a-vars").is_err());
+    }
+    f.poner(json!({"maquinas":{}}), json!({}));
+    k.borrar_disco("vdi-a-vars")
+}
+#[test]
+fn una_que_falla_no_deja_congeladas_a_las_demas() -> Res<()> {
+    let fallos = json!({"buscar":[{"mal":[38,"cortada"]}]});
+    let (f, m) = de_mentira(tres(json!({})), fallos)?;
+    assert!(m.soltar_copias(["a", "b"]).is_err());
+    assert_eq!(f.diario("descongelar"), [json!("b")]);
+    Ok(())
+}
