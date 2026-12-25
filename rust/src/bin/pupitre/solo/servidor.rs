@@ -204,6 +204,7 @@ pub(super) fn versiones() -> Option<&'static (String, String)> {
 
 #[test]
 fn un_motor_que_no_contesta_no_hace_esperar() -> Result<(), Error> {
+    use std::time::Instant;
     let mudo = std::net::TcpListener::bind("127.0.0.1:0")?;
     mudo.set_nonblocking(true)?;
     let uri = format!("test+tcp://{}/default", mudo.local_addr()?);
@@ -227,6 +228,7 @@ fn un_motor_que_no_contesta_no_hace_esperar() -> Result<(), Error> {
 
 #[test]
 fn las_versiones_se_saben_al_contestar_el_motor() {
+    use std::time::Instant;
     let v: &'static Versiones = Box::leak(Default::default());
     let fin = Instant::now() + Duration::from_secs(5);
     while v.ver("test:///default").is_none() {
