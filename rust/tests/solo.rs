@@ -698,6 +698,11 @@ fn entregas_sin_parar_el_portal() -> std::io::Result<()> {
 }
 
 #[test]
+fn entregas_parada_a_medias() -> std::io::Result<()> {
+    partes("tests/entregas_resto.py", &["parada_a_medias"])
+}
+
+#[test]
 fn rescate_por_consola() -> std::io::Result<()> {
     probar("tests/rescate_cli.py")
 }

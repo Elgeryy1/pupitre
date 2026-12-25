@@ -281,6 +281,16 @@ fn empezar(
     let id = clave();
     // Un sistema con agente puede tardar más en apagarse.
     let so = quien.con(|e| {
+        // Si estaba en marcha se apunta antes de pararlo y aparte: la transacción que lo para no se
+        // confirma hasta que está parado, y si el portal se cae entretanto se quedaría apagado.
+        e.bd.0.execute(
+            "UPDATE maquinas_turno SET viva=(SELECT estado NOT IN('apagado','error') FROM escritorios
+                 WHERE id=maquinas_turno.escritorio)
+             WHERE pedida=? AND persona=? AND aviso='' AND viva IS NULL
+               AND (SELECT estado FROM escritorios WHERE id=maquinas_turno.escritorio)
+                 NOT IN('creando','restaurando','borrando','guardando','copiando','desechando')",
+            params![pedida, persona],
+        )?;
         Ok(e.bd
             .0
             .query_row(
