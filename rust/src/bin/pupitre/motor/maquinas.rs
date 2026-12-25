@@ -579,10 +579,17 @@ impl Maquinas {
     pub fn congeladas(&self) -> Res<BTreeSet<String>> {
         let l = self.c()?.lista(true)?;
         let por_disco = (sys::VIR_DOMAIN_PAUSED, sys::VIR_DOMAIN_PAUSED_IOERROR);
-        Ok(l.iter()
-            .filter(|d| d.estado().is_ok_and(|e| e == por_disco))
-            .filter_map(|d| d.uuid().ok())
-            .collect())
+        let mut res = BTreeSet::new();
+        for d in l {
+            match d.estado() {
+                Ok(e) if e == por_disco => drop(res.insert(d.uuid()?)),
+                Ok(_) => {}
+                Err(e) if codigo(&e) == Some(sys::VIR_ERR_NO_DOMAIN) => {}
+                // Si no se sabe, no se puede decir que ya siga.
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(res)
     }
     /// Los discos del almacén que tiene abiertos cualquier máquina encendida, sea o no del portal.
     pub fn discos_en_marcha(&self) -> Res<BTreeMap<String, Uso>> {

@@ -1207,3 +1207,13 @@ fn una_copia_rota_se_vuelve_a_quitar() -> Res<()> {
     assert_eq!(discos.nombres()?, ["vdi-uno"]);
     k.copiar_disco("vdi-uno", "vdi-dos")
 }
+#[test]
+fn una_congelada_que_no_contesta_no_ha_seguido() -> Res<()> {
+    let quieta = json!({"maquinas":{"a":{"nombre":"vdi-a","xml":"<domain/>","estado":[3,5]}}});
+    let fallos = json!({"estado":[{"mal":[38,"cortada"]}, {"mal":[42,"ya no está"]}]});
+    let (_f, m) = de_mentira(quieta, fallos)?;
+    assert!(m.congeladas().is_err());
+    assert!(m.congeladas()?.is_empty());
+    assert_eq!(m.congeladas()?.len(), 1);
+    Ok(())
+}
