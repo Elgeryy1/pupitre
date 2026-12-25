@@ -685,7 +685,9 @@ impl PortalSolo {
                 };
                 let ocupara = con_margen(n);
                 let trabajo = pesan.saturating_add(u64::try_from(ocupara)?);
-                if !espacio::caben_bytes(&motor, ocupara)? || libre < trabajo.saturating_add(HOLGURA) {
+                if !espacio::caben_bytes(&motor, ocupara)?
+                    || libre < trabajo.saturating_add(HOLGURA)
+                {
                     return terminar(resultado, SIN_SITIO);
                 }
             }
