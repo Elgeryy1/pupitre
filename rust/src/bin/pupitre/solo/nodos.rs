@@ -562,6 +562,7 @@ fn lo_de_un_nodo_no_cuenta_en_la_memoria_del_principal() -> Result<(), Error> {
         INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado,visto,despliegue)
             VALUES('a','A',9,'p','ua','va',2048,1,'aislada','listo',0,20,'d'),('n','N',9,'p','un','vn',4096,1,'aislada','listo',0,10,'d');
         INSERT INTO nodo_escritorios(escritorio,nodo,uuid,volumen,encender) VALUES('n',1,'un','vn',0);
+        INSERT OR IGNORE INTO recursos VALUES('memoria','Memoria del servidor','',0,0,1,0);
         INSERT INTO tandas(id,origen,de,hora,creado) VALUES(1,'reserva',1,0,0);
         INSERT INTO tanda_puestos(tanda,escritorio,hecho) VALUES(1,'a',1),(1,'n',1);",
     )?;
@@ -583,6 +584,19 @@ fn lo_de_un_nodo_no_cuenta_en_la_memoria_del_principal() -> Result<(), Error> {
     )?;
     let (_, sobran) = reservas::sobran(&bd, 100., |_| Ok(false))?;
     assert_eq!(sobran, ["a"]);
+    // Prorrogar: lo que un horario vaya a iniciar en otro servidor no quita sitio en el principal.
+    bd.execute_batch(
+        "DELETE FROM reservas;
+        UPDATE escritorios SET estado='apagado',ram=1000000000 WHERE id='n';
+        INSERT INTO escritorios(id,nombre,dueno,plantilla,uuid,volumen,ram,cpu,red,estado,creado)
+            VALUES('c','C',9,'p','uc','vc',1000000000,1,'aislada','apagado',0);",
+    )?;
+    let viene = |id: &str| {
+        let arranques = [(150., vec![id.to_owned()])];
+        reservas::sin_sitio(&bd, "a", 100., 200., &arranques)
+    };
+    assert!(viene("c")?.is_some(), "uno del principal sí cuenta");
+    assert_eq!(viene("n")?, None);
     Ok(())
 }
 

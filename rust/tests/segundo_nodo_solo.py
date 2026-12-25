@@ -480,6 +480,10 @@ async def con_almacenes():
                     cosas = {x["id"]: x for x in v["cosas"]}
                     assert v["otros_servidores"] and aqui in cosas and alli not in cosas, v
                     assert cosas[aqui]["almacen"] == "Grande", cosas[aqui]
+                    # La limpieza de lo que nadie usa tampoco lo cuenta ni lo toca.
+                    _, limpieza = await p("GET", "desuso", estado=200)
+                    mirados = {x["id"] for x in limpieza["lista"]}
+                    assert aqui in mirados and alli not in mirados, limpieza
                     c, r = await p("POST", "almacenes/mover", {"tipo": "escritorio", "id": alli, "almacen": "Grande"})
                     assert c == 409 and "otro servidor" in r["error"], (c, r)
                     c, r = await p("GET", f"cuidado/discos/{alli}")

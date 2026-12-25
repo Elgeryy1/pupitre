@@ -525,7 +525,11 @@ pub(super) fn sin_sitio(
                 for otro in otros {
                     viene += bd
                         .query_row(
-                            &format!("SELECT {} FROM escritorios WHERE id=? AND estado IN('apagado','error','suspendido')", minimas::COSTE),
+                            &format!(
+                                "SELECT {} FROM escritorios WHERE id=? AND estado IN('apagado','error','suspendido') AND {}",
+                                minimas::COSTE,
+                                nodos::AQUI
+                            ),
                             [otro],
                             |f| f.get::<_, i64>(0),
                         )
