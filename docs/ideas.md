@@ -167,7 +167,7 @@ Solo propone: decide siempre una persona.
 - ⬜ Calidad de imagen automática y aviso de si falla la red o el escritorio
 - ⬜ Botón «¿por qué no me va?», que prueba la conexión (hecho en la rama `g/por-que-no-me-va`, sin unir)
 - ⬜ Actualizar solo lo que cambia en la pantalla, sin cerrar menús (hecho: no repinta sin cambios ni mientras se pulsa o se elige)
-- ✅ Buscador, filtros y pasar de pantalla con las flechas en el aula
+- ✅ Buscador, filtros y pasar de pantalla con las flechas en el aula (ampliado en `g/aula-filtros`: estados, flechas al verlo en grande y mensaje solo a los filtrados)
 - ⬜ Deshacer en vez de preguntar
 - ⬜ No perder lo escrito en ningún formulario (hecho en la rama `g/no-perder-lo-escrito`, sin unir: queda en el navegador unas horas, sin contraseñas, claves, códigos ni archivos)
 - ⬜ Lista de los últimos avisos y errores, con un número para pedir ayuda (hecho en `g/ultimos-avisos`, sin unir; el número, solo en la versión Rust)

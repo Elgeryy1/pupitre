@@ -89,15 +89,14 @@ class Navegador(Clase):
         p = await self.pagina("doc"); await p.evaluate("location.hash = 'aula'"); puestos = p.locator(".puesto"); await expect(puestos).to_have_count(5); await expect(p.locator("main")).to_contain_text("4 de 5 en marcha")
         await p.get_by_label("Buscar en el aula").fill("LÚIS"); await expect(puestos).to_have_count(1); await expect(p.locator("main")).to_contain_text("4 de 5 en marcha")
         await p.get_by_label("Buscar en el aula").fill("zzz"); await p.get_by_role("button", name="Ver todas las pantallas").click(); await expect(puestos).to_have_count(5)
-        for filtro, quien in (("Piden ayuda", ["Marta"]), ("Parados", ["Pau"]), ("En marcha, sin abrir", ["Ana", "Luis", "Marta", "Noe"])):
-            if await p.locator(".filtros[open]").count() == 0: await p.locator(".filtros summary").click()
-            await p.get_by_role("radio", name=re.compile("^" + filtro)).check(); await expect(puestos.locator(".quien")).to_have_text(quien)
-        await self.foto(p, "aula"); await p.keyboard.press("Escape")
+        for filtro, quien in (("Piden ayuda", ["Marta"]), ("Parados", ["Pau"]), ("Sin abrir", ["Ana", "Luis", "Marta", "Noe"])):
+            await p.locator(".estados button", has_text=filtro).click(); await expect(puestos.locator(".quien")).to_have_text(quien)
+        await self.foto(p, "aula"); await p.locator(".estados button", has_text="Todos").click()
         # Flechas: a los lados de una en una, arriba y abajo por filas; en la última no se mueve.
         await puestos.nth(0).locator(".toca").focus(); foco = lambda: p.evaluate("document.activeElement.getAttribute('aria-label')?.split(' ').at(-1)")
         await p.keyboard.press("ArrowRight"); self.assertEqual(await foco(), "Luis"); await p.keyboard.press("ArrowLeft"); await p.keyboard.press("ArrowLeft"); self.assertEqual(await foco(), "Ana")
         await p.set_viewport_size(dict(width=900, height=800)); await p.keyboard.press("ArrowDown"); lejos = await foco(); self.assertIn(lejos, ("Marta", "Noe")); await p.keyboard.press("ArrowUp"); self.assertEqual(await foco(), "Ana")
-        await p.wait_for_timeout(3500); self.assertEqual(await foco(), "Ana"); await p.keyboard.press("Enter"); await p.wait_for_url(f"**/consola?id={ids[0]}"); self.assertEqual(self.errores, [])
+        await p.wait_for_timeout(3500); self.assertEqual(await foco(), "Ana"); await p.keyboard.press("Enter"); await p.wait_for_url(f"**/consola?id={ids[0]}&aula=1"); self.assertEqual(self.errores, [])
 
     async def test_refrescar_no_molesta(self):
         """La página se repinta cada pocos segundos: no puede quedarse parada, tragarse una pulsación ni mover lo que se está mirando."""

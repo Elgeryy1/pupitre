@@ -6,10 +6,32 @@ import { tareaAlumno } from "./tarea.js";
 import { prepararDibujo } from "./tinta.js";
 import { botones as dePareja, chapas as parejas } from "./copiloto-consola.js";
 
+// Si se llega desde el aula, se pasa de una pantalla a otra de las que allí se veían, con los botones o con las flechas.
+function recorrido(c) {
+  let l = [];
+  if (new URLSearchParams(location.search).get("aula") !== "1") return;
+  try { l = JSON.parse(sessionStorage.getItem("aula-recorrido")) || []; } catch { return; }
+  const n = Array.isArray(l) ? l.findIndex((x) => x?.[0] === c.id) : -1;
+  if (n < 0) return;
+  // Se empieza mirando: «#controlar» no pasa a la siguiente.
+  const ir = (paso) => l.length > 1 && location.replace("/consola?id=" + encodeURIComponent(l[(n + paso + l.length) % l.length][0]) + "&aula=1");
+  const flecha = (paso, t, signo) => h("button", { class: "suave", "aria-label": t, title: t, disabled: l.length < 2, onclick: () => ir(paso) }, signo);
+  c.barra.parentNode.insertBefore(h("span", { class: "recorrido", role: "group", "aria-label": "Pantallas del aula" }, flecha(-1, "Pantalla anterior", "‹"), h("span", {}, `${l[n][1]} · ${n + 1} de ${l.length}`), flecha(1, "Pantalla siguiente", "›")), c.barra);
+  for (const x of ["volver", "corte-volver"]) { const a = document.getElementById(x); if (a) a.href = "/#aula"; }
+  document.getElementById("corte-volver").textContent = "Volver al aula";
+  // Las flechas no se le quitan a quien escribe ni a quien está usando el escritorio.
+  addEventListener("keydown", (ev) => {
+    const paso = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
+    if (!paso || ev.defaultPrevented || ev.repeat || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey) return;
+    if (ev.target.closest?.("input,textarea,select,[contenteditable],dialog") || document.querySelector("dialog[open]") || document.body.classList.contains("controlando") || c.rfb && !c.rfb.viewOnly) return;
+    ev.preventDefault(); ir(paso);
+  });
+}
+
 export function preparar(c) {
   const senales = h("span", { class: "senales" }), botones = h("span", { class: "extras" }), capa = h("section", { class: "capa", hidden: true, "aria-live": "assertive" }), notas = h("div", { class: "notas", role: "log", "aria-label": "Mensajes" }), panel = h("section", { class: "panel-pp tareas-pp", hidden: true, "aria-label": "Tareas" });
   let s = null, ws, estrenada = false, muestra = null, pequena = false, manda = null;
-  c.barra.prepend(senales, botones); document.body.append(capa, notas, panel);
+  c.barra.prepend(senales, botones); document.body.append(capa, notas, panel); recorrido(c);
   const orden = async (ruta, cuerpo, bien) => { try { await c.api(ruta, "POST", cuerpo); if (bien) c.decir(bien); return true; } catch (e) { nota(e.message); } c.rfb?.focus(); };
   const nota = (t) => { const n = h("div", { class: "nota mal", role: "alert" }, t); notas.append(n); setTimeout(() => n.remove(), 8000); };
   const tinta = prepararDibujo(c, nota);
