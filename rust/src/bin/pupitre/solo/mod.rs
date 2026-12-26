@@ -943,7 +943,15 @@ impl PortalSolo {
         if instalacion.is_none() {
             puesta::olvidar_codigo(base)?;
         }
-        let copias = copias::Copias::abrir(datos, &mut bd)?;
+        let copias = copias::Copias::abrir(
+            datos,
+            &mut bd,
+            &std::env::var("PUPITRE_LIBVIRT").unwrap_or_default(),
+            almacenes
+                .nombres()
+                .iter()
+                .filter_map(|n| almacenes.carpeta(n)),
+        )?;
         windows::preparar(&mut bd, &mut motor, datos, ahora)?;
         cuidado::preparar(&mut bd, &mut motor, datos)?;
         cuidar_discos::preparar(&mut bd, datos)?;

@@ -205,6 +205,8 @@ pub(super) struct Copias {
     trabajo: Mutex<Option<Trabajo>>,
     ajustando: Mutex<()>,
     plazo: Plazo,
+    /// Dónde están los discos de los escritorios, para saber si las copias comparten disco con ellos.
+    escritorios: Vec<PathBuf>,
 }
 /// El turno: solo hay una tarea de copias a la vez. Se suelta sola, también si la tarea se rompe.
 struct Turno(Arc<PortalSolo>);
@@ -254,13 +256,19 @@ impl Copias {
     }
 
     /// Quita lo que dejara a medias un corte. Si la carpeta no está o no contesta, el portal arranca igual.
-    pub(super) fn abrir(datos: &Path, bd: &mut Escritor) -> Result<Self, Error> {
+    pub(super) fn abrir(
+        datos: &Path,
+        bd: &mut Escritor,
+        uri: &str,
+        almacenes: impl IntoIterator<Item = PathBuf>,
+    ) -> Result<Self, Error> {
         let c = Self {
             datos: datos.canonicalize()?,
             corte: AtomicBool::new(false),
             trabajo: Mutex::new(None),
             ajustando: Mutex::new(()),
             plazo: Plazo::default(),
+            escritorios: sitios::escritorios(uri, almacenes),
         };
         let aj = ajustes(&bd.0)?;
         let cortada = c
@@ -285,7 +293,10 @@ impl Copias {
             && let Ok(c) = self.carpeta(aj)
             && self
                 .plazo
-                .hacer(move || sitios::sitio(&c))
+                .hacer({
+                    let l = self.escritorios.clone();
+                    move || sitios::sitio(&c, &l)
+                })
                 .is_ok_and(|(donde, _)| donde == "mismo")
         {
             return (false, true);
@@ -383,7 +394,8 @@ impl Copias {
     fn estrenar(&self, ruta: &str) -> Res<(PathBuf, String, bool)> {
         let c = self.propia(ruta)?;
         let otra = c.clone();
-        let x = self.plazo.hacer(move || sitios::mirar(&otra))?;
+        let l = self.escritorios.clone();
+        let x = self.plazo.hacer(move || sitios::mirar(&otra, &l))?;
         if x.donde == "memoria" {
             return mal(
                 "Esa carpeta está en la memoria del servidor y se borra al apagarlo. Elige otra.",
@@ -864,7 +876,8 @@ impl PortalSolo {
         };
         let c = self.copias.propia(ruta)?;
         let otra = c.clone();
-        let x = self.copias.plazo.hacer(move || sitios::mirar(&otra))?;
+        let l = self.copias.escritorios.clone();
+        let x = self.copias.plazo.hacer(move || sitios::mirar(&otra, &l))?;
         let ocupa = self.ocupa_una_copia()?;
         let aj = ajustes(&self.estado()?.bd.0)?;
         Ok(ver(
@@ -966,7 +979,7 @@ impl PortalSolo {
                 }
                 copias.push(x);
             }
-            let (donde, equipo) = sitios::sitio(&c)?;
+            let (donde, equipo) = sitios::sitio(&c, &self.copias.escritorios)?;
             Ok(
                 json!({"copias":copias,"libre":libre,"mal":"","ruta":c.to_string_lossy(),"sitio":{"donde":donde,"equipo":equipo}}),
             )
