@@ -95,8 +95,23 @@ impl Obra<'_> {
         };
         uuid.map_or(Ok(()), |u| self.reservar(&u))
     }
+    /// Un intento cortado deja en «sobrantes» un disco con el mismo nombre que el siguiente, y la limpieza puede estar
+    /// borrándolo justo ahora: se espera a que acabe en vez de decir que el escritorio está ocupado.
+    fn esperar_borrado(&self, nuevo: &str) -> Res<()> {
+        for _ in 0..600 {
+            {
+                let e = self.p.estado()?;
+                if !e.motor.real().is_some_and(|r| r.ocupado(nuevo)) || usado(&e.bd.0, nuevo)? {
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        Ok(())
+    }
     /// Deja libre el nombre de un disco nuevo y lo apunta en «sobrantes» antes de crearlo.
     fn sitio_en_real(&mut self, nuevo: &str) -> Res<()> {
+        self.esperar_borrado(nuevo)?;
         self.reservar(nuevo)?;
         // Lo último que se vio puede ser de hace unos segundos: antes de quitar un resto se pregunta.
         let esta = self.p.motor_de_copias()?.existe_disco(nuevo)?;
