@@ -723,6 +723,11 @@ fn restaurar_por_consola() -> std::io::Result<()> {
 }
 
 #[test]
+fn volver_a_la_anterior() -> std::io::Result<()> {
+    probar("tests/volver.py")
+}
+
+#[test]
 fn actualizar_por_consola() -> std::io::Result<()> {
     probar("tests/actualizar_cli.py")
 }

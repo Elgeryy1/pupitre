@@ -28,6 +28,13 @@ Uso: pupitre volver guardar                      antes de actualizar: copia de l
 Opciones: --si (no preguntar). El portal tiene que estar parado (menos en «mirar»).
 La carpeta de datos es la de VDI_DATOS.";
 const CONSERVAR: usize = 3;
+
+/// Las pruebas cortan el programa en un paso concreto. En la versión que se instala no hace nada.
+fn corte(paso: &str) {
+    if cfg!(debug_assertions) && std::env::var("PUPITRE_CORTE").is_ok_and(|p| p == paso) {
+        std::process::abort();
+    }
+}
 const APARTADO: &str = "apartado_";
 
 /// Lo que se le dice a quien administra.
@@ -943,6 +950,7 @@ fn hacer(datos: &Path, orden: &str, de_antes: bool, si: bool) -> Result<(), Erro
             }
             preguntar(si, "¿Preparar la base para la versión anterior?")?;
             let deshacer = guardar_copia(datos, "deshacer")?;
+            corte("copia");
             if !de_antes {
                 copiar_base(&datos.join("portal.db"), &nueva)?;
                 apartar(&nueva, &antes)?;
@@ -954,7 +962,9 @@ fn hacer(datos: &Path, orden: &str, de_antes: bool, si: bool) -> Result<(), Erro
                 .to_string_lossy()
                 .into_owned();
             marca(&Connection::open(&nueva)?, &carpeta, de_antes)?;
+            corte("preparada");
             poner(datos, &nueva)?;
+            corte("puesta");
             let _ = fs::remove_dir_all(&obra);
             println!("Base preparada. Cómo estaba se ha guardado en volver/deshacer/{carpeta}, dentro de la carpeta de datos.");
         }
