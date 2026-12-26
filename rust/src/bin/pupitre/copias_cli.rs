@@ -657,7 +657,9 @@ pub fn restaurar(
             .subir(v, &mut flujo, base_subida, d.capacidad, plantilla)
             .map_err(seguir)?;
         if huella_disco(motor, v).map_err(seguir)? != hex_sha256(h) {
-            return Err(seguir(format!("El disco {v} no ha quedado bien escrito.").into()));
+            return Err(seguir(
+                format!("El disco {v} no ha quedado bien escrito.").into(),
+            ));
         }
         di(&format!("[{n}/{total}] {}", d.nombre));
     }
@@ -1503,15 +1505,15 @@ mod tests {
                 .unwrap_err()
                 .contains("se va la luz")
         );
+        assert_eq!(
+            fs::read_to_string(datos.join(".restaurando.json")).unwrap(),
+            r#"["otro-e1.qcow2","otro-plantilla-a.qcow2"]"#
+        );
         // Dice qué hacer, y eso basta: abajo, la misma orden sin tocar nada la termina.
         motor.corta.set(0);
         let e = sale(&copia, &datos, &motor).unwrap_err();
         assert!(e.contains("Vuelve a lanzar la misma orden"), "{e}");
         assert!(!datos.join("portal.db").exists());
-        assert_eq!(
-            fs::read_to_string(datos.join(".restaurando.json")).unwrap(),
-            r#"["otro-e1.qcow2","otro-plantilla-a.qcow2"]"#
-        );
         motor.corta.set(usize::MAX);
         sale(&copia, &datos, &motor).unwrap();
         assert!(!datos.join(".restaurando.json").exists());
