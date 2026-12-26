@@ -334,7 +334,14 @@ const DISCOS: [&str; 11] = [
 /// De estas, cada fila que siga existiendo se toma como está ahora.
 const AL_DIA: [&str; 4] = ["plantillas", "escritorios", "medios", "maquinas_pedidas"];
 /// Estas se toman enteras de la de ahora, con solo lo que cuelga de algo que la de antes conoce.
-const ENTERAS: [(&str, &str); 7] = [
+const ENTERAS: [(&str, &str); 10] = [
+    // Dónde está cada escritorio de otro servidor y con qué disco: con lo de entonces se buscaría uno que ya no es.
+    ("nodos", "1"),
+    (
+        "nodo_escritorios",
+        "escritorio IN(SELECT id FROM main.escritorios) AND nodo IN(SELECT id FROM main.nodos)",
+    ),
+    ("nodo_trabajos", "escritorio IN(SELECT id FROM main.escritorios)"),
     ("puntos", "escritorio IN(SELECT id FROM main.escritorios)"),
     (
         "papelera",
@@ -362,7 +369,7 @@ const ENTERAS: [(&str, &str); 7] = [
     ),
 ];
 /// Lo que la de antes borraría por su cuenta. Vacío no se borra nada; como mucho quedan discos sin usar.
-const VACIAS: [&str; 3] = ["sobrantes", "tpm_sobrantes", "bajas"];
+const VACIAS: [&str; 4] = ["sobrantes", "tpm_sobrantes", "bajas", "nodo_borrar"];
 
 /// Lo que la base de antes no conoce, para decirlo.
 #[derive(Default, Debug)]
@@ -658,6 +665,22 @@ fn revisar(datos: &Path, antes: &Path, de_antes: bool) -> Result<Informe, Error>
                 "Hay escritorios en otros servidores y la versión anterior no llega a ellos: {}. Guarda lo que haga falta, elimínalos (y vacía la papelera) y vuelve a intentarlo.",
                 lista(&l)
             ));
+        }
+    }
+    // Una versión con otros servidores pero sin esto dejaría a medias lo que se está haciendo allí.
+    if sabe("nodo_escritorios")? && !sabe("nodo_trabajos")? {
+        let l = q(
+            "SELECT e.nombre FROM nodo_escritorios n JOIN escritorios e ON e.id=n.escritorio
+             WHERE e.estado IN('restaurando','copiando','suspendiendo','suspendido') ORDER BY 1",
+        );
+        if !l.is_empty() {
+            i.negativas.push(format!(
+                "Hay escritorios de otros servidores a medias o suspendidos, y la versión anterior no sabe seguir con ellos: {}. Espera a que terminen o inícialos, apágalos y vuelve a intentarlo.",
+                lista(&l)
+            ));
+        }
+        if !q("SELECT p.id FROM puntos p JOIN nodo_escritorios n ON n.escritorio=p.escritorio").is_empty() {
+            i.avisos.push("Los puntos de recuperación de escritorios de otros servidores no se pueden usar en la versión anterior. No los borres desde ella: su disco se quedaría allí ocupando sitio.".into());
         }
     }
     if !sabe("suspendidos")? {
