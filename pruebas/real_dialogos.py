@@ -84,9 +84,10 @@ with sync_playwright() as pw:
     a.evaluate("async () => { const m = await import('/web/nucleo.js'); m.pedir('Diálogo', null, [['x', 'Algo']], 'Vale', () => {}); m.avisar('Y con diálogo.', true); }"); a.wait_for_timeout(200); ok("y con un diálogo a pantalla completa", encima() == "", encima())
     a.evaluate("() => document.exitFullscreen()"); a.wait_for_timeout(300); a.locator("dialog[open]").get_by_role("button", name="Cancelar").click(); a.wait_for_timeout(200)
     a.get_by_title("Mi cuenta", exact=True).click()
-    b = a.get_by_role("button", name="Últimos errores")
+    b = a.get_by_role("button", name="Últimos avisos")
     if b.count(): b.click(); a.wait_for_timeout(200)
-    ok("se pueden releer", a.locator("dialog[open] .nota.mal").count() == 11 and a.locator("#avisos .mal").count() == 0); foto(a, "06-ultimos-errores"); a.reload(); a.wait_for_selector("main")
+    # Un error repetido ocupa un solo sitio: el de parar, el que sigue, los cinco numerados y los dos del final. Además, lo que fue bien.
+    ok("se pueden releer", a.locator("dialog[open] .nota.mal").count() == 9 and "Guardado." in a.locator("dialog[open]").inner_text() and a.locator("#avisos .mal").count() == 0, a.locator("dialog[open] .nota").all_inner_texts()); foto(a, "06-ultimos-errores"); a.reload(); a.wait_for_selector("main")
 
     # Parar los míos: dos escritorios inventados y uno que falla
     def estado(ruta):
@@ -107,7 +108,9 @@ with sync_playwright() as pw:
     pide(d, "horarios", dict(nombre="Mañana", ambito="grupo", objeto="general/SMX 1A", dias=[0, 1], encender="08:00", apagar="09:00"))
     pide(a, "personas", dict(usuario="nuevo", nombre="Nil Roca", rol="alumno", grupo="smx 1a")); d.goto(URL + "/#despliegues/" + i); d.get_by_role("button", name="Crear el que falta").click(); d.wait_for_selector("dialog[open] li")
     ok("dice a quién le falta antes de crear", "Nil Roca" in d.locator("dialog[open]").inner_text()); foto(d, "08-crear-faltan"); d.keyboard.press("Escape")
-    pide(a, "grupos/docentes", dict(categoria="general", nombre="SMX 1A", personas=[otra["id"]])); a.goto(URL + "/#despliegues/" + i); a.wait_for_selector(".nota.franjas"); a.wait_for_timeout(400)
+    pide(a, "grupos/docentes", dict(categoria="general", nombre="SMX 1A", personas=[otra["id"]])); a.goto(URL + "/#despliegues/" + i); a.wait_for_selector(".nota.franjas")
+    try: a.wait_for_selector("main :text('ya no lleva')")      # el aviso llega con el siguiente repaso de la página
+    except Exception: pass
     ok("gestión ve que se ha quedado sin docente", "Marta Ruiz ya no lleva SMX 1A" in a.locator("main").inner_text()); foto(a, "09-sin-docente")
     a.goto(URL + "/#horarios"); a.wait_for_selector("text=En pausa"); foto(a, "10-horario-en-pausa"); a.locator("main tbody details.menu summary").first.click(); a.get_by_role("button", name="Pasar a otro docente").click(); a.wait_for_selector("dialog[open] select")
     a.locator("dialog[open] select").select_option(label="Joan Vila"); foto(a, "11-pasar-horario"); a.get_by_role("button", name="Pasar", exact=True).click(); a.wait_for_timeout(700); ok("y pasa el horario", a.get_by_text("En pausa").count() == 0)
