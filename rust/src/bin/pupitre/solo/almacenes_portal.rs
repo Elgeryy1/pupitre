@@ -519,11 +519,14 @@ impl PortalSolo {
     }
     fn trasladar(&self, cosa: &Cosa, discos: &[Disco], destino: Option<&str>) -> Result<(), Fallo> {
         let escritorio = cosa.tipo == "escritorio";
-        let mut obra = Obra::nueva(self);
+        // La reserva del escritorio va aparte de la obra: dura hasta haberle devuelto su estado. Si se soltara con la obra,
+        // las faenas lo verían «copiando» y libre, y lo darían por una copia interrumpida.
+        let mut guarda = Obra::nueva(self);
+        let obra = Obra::nueva(self);
         let mut antes = None;
         if escritorio {
             // Ocupado desde aquí: nadie lo inicia ni lo cambia mientras tanto. Si se corta, el arranque lo deja parado.
-            obra.reservar_escritorio(&cosa.id)?;
+            guarda.reservar_escritorio(&cosa.id)?;
             antes = self.escribir_solo(|t| {
                 let e: Option<String> = t
                     .query_row(
