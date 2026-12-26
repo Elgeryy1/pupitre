@@ -44,6 +44,7 @@ ap.add_argument("--plazo", type=float, default=600, help="segundos como mucho pa
 ap.add_argument("--reposo", type=float, default=60, help="segundos que se mide en reposo y otros tantos con el navegador")
 ap.add_argument("--minimo", type=int, default=2048, help="MiB disponibles por debajo de los cuales se para")
 ap.add_argument("--margen", type=int, default=2048, help="no empieza un nivel si, al estimarlo, quedarían menos MiB")
+ap.add_argument("--esperar", type=float, default=900, help="segundos como mucho esperando, antes de cada nivel, a que no haya intercambio")
 ap.add_argument("--arranques", type=int, help="VDI_ARRANQUES, para probar otros valores")
 ap.add_argument("--para-el-equipo", type=int, default=3072, help="MiB que el tope del motor deja libres al equipo")
 ap.add_argument("--swap-motor", type=int, default=2048, help="MiB de intercambio que puede usar el motor")
@@ -399,7 +400,7 @@ class Muestreo(threading.Thread):
             elif sum(e > 1024 for e, _ in ventana) >= 8 and sum(s > 1024 for _, s in ventana) >= 8:
                 motivo = "intercambio entrando y saliendo de forma sostenida"
             if motivo and not CORTAR.is_set():
-                MOTIVO.append(f"{motivo} en «{self.fase}»")
+                MOTIVO.append(f"{motivo} en «{self.fase}» (en intercambio, del motor: {self.filas[-1]['motor_swap_mib']} MiB)")
                 CORTAR.set()
                 di("LA GUARDIA PARA LA PRUEBA:", MOTIVO[-1])
             if m["MemAvailable"] < ARG.minimo // 2:  # sin esperar a apagar en orden
@@ -410,6 +411,19 @@ class Muestreo(threading.Thread):
         self.fin.set()
         self.join(5)
         self.f.close()
+
+
+def calma(muestreo):
+    """Antes de cada nivel: 30 segundos sin que nada salga al intercambio. Si no, lo que se mida no es de la clase."""
+    muestreo.fase = "esperando"
+    fin, desde = time.monotonic() + ARG.esperar, len(muestreo.filas)
+    while time.monotonic() < fin:
+        vigila()
+        ultimas = muestreo.filas[desde:][-30:]
+        if len(ultimas) == 30 and all(f["swap_sale_kib"] <= 1024 for f in ultimas):
+            return True
+        time.sleep(1)
+    return False
 
 
 def vigila():
@@ -895,6 +909,9 @@ def main():
             if quiere != actual:
                 cambiar_tope(quiere)
                 actual = quiere
+            if not calma(muestreo):
+                di("aviso: el equipo sigue mandando memoria al intercambio; se mide así")
+            libre = memoria()["MemAvailable"]
             di(f"== {modo} {n}{' de fábrica' if de_fabrica else ''}: hay {libre} MiB disponibles, VDI_RAM_MAX {actual}")
             r = nivel(modo, n, admin, clase, muestreo, sucesos, de_fabrica)
             r["ram_max"] = actual
