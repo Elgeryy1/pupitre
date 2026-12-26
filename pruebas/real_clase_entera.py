@@ -174,7 +174,8 @@ def desmontar():
         raise SystemExit("Hay algo que no lleva el nombre del proyecto: no se toca nada.")
     compose("down", "-v", "--remove-orphans", "--timeout", "30", ok=False, plazo=300)
     if os.path.isdir(datos):  # lo de dentro es de otras cuentas: se borra desde un contenedor
-        imagen = next(l.split("=", 1)[1].strip() for l in open(ENV) if l.startswith("PUPITRE_VERSION="))
+        with open(ENV) as f:
+            imagen = next(l.split("=", 1)[1].strip() for l in f if l.startswith("PUPITRE_VERSION="))
         orden("docker", "run", "--rm", "--name", f"{PROYECTO}-limpiar", "--pull", "never", "--network", "none",
               "-v", f"{CARPETA}:/d", f"pupitre/preparar:{imagen}", "rm", "-rf", "/d/datos", ok=False)
     quedan = lo_mio()

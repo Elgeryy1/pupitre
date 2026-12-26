@@ -103,7 +103,8 @@ if not ARG.conservar:
             propios = {'contenedores': ['pupcarga-motor-1'], 'redes': ['pupcarga_red'], 'volúmenes': ['pupcarga_datos']}
             with patch.object(clase, 'CARPETA', carpeta), patch.object(clase, 'ENV', env), \
                     patch.object(clase, 'lo_mio', side_effect=[propios, {'contenedores': [], 'redes': [], 'volúmenes': []}]), \
-                    patch.object(clase, 'compose') as compose, patch.object(clase, 'orden', return_value=SimpleNamespace(stdout='')) as orden:
+                    patch.object(clase, 'compose') as compose, patch.object(clase, 'orden', return_value=SimpleNamespace(stdout='')) as orden, \
+                    patch.object(clase.os.path, 'isdir', side_effect=[True, False]):
                 clase.desmontar()
             self.assertEqual(compose.call_args.args[:3], ('down', '-v', '--remove-orphans'))
             args = orden.call_args.args
