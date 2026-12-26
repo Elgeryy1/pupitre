@@ -111,7 +111,8 @@ with tempfile.TemporaryDirectory() as raiz:
     bien(pedir("suspender", UUID, MEMORIA, "vdi-a-g1.qcow2"), "una memoria buena")
     bien(pedir("suspender", UUID, MEMORIA, "vdi-a-g1.qcow2"), "repetirla")
     niega("dar por suya la memoria de otro escritorio", "suspender", OTRO, MEMORIA, "vdi-a-g1.qcow2")
-    sello = hashlib.sha256(archivo("vdi-a-g1.qcow2").read_bytes()).hexdigest()
+    # Como lo manda el principal: la barra del sello no cabe en una orden.
+    sello = hashlib.sha256(archivo("vdi-a-g1.qcow2").read_bytes()).hexdigest() + "_1"
     niega("recuperar una memoria que no ha guardado", "reanudar", UUID, "vdi-a-g1.qcow2", otra, sello, entrada=bueno)
     bien(pedir("reanudar", UUID, "vdi-a-g1.qcow2", MEMORIA, sello, entrada=bueno), "recuperar la buena")
 
