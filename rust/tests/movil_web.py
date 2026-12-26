@@ -42,7 +42,7 @@ async def abrir(nav, url, sesion, ancho, alto):
     c = await nav.new_context(viewport={"width": ancho, "height": alto}, screen={"width": ancho, "height": alto}, is_mobile=True, has_touch=True, reduced_motion="reduce", bypass_csp=True)
     await c.add_cookies([{"name": "vdi_sesion", "value": sesion, "url": url}])
     await c.add_init_script(FALSA)
-    await c.add_init_script("window.WebSocket = new Proxy(WebSocket, { construct: (t, a) => window.__ws = new t(...a) });")
+    await c.add_init_script("window.WebSocket = new Proxy(WebSocket, { construct: (t, a) => { const s = new t(...a); if (String(a[0]).endsWith('/pantalla')) window.__ws = s; return s; } });")
     await c.add_init_script(TECLADO)
     p = await c.new_page()
     p.on("pageerror", lambda x: ver(False, f"error de JavaScript: {x}"))
