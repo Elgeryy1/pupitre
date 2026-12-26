@@ -1,5 +1,5 @@
 // Borradores de práctica que ha preparado un asistente: verlos, aprobarlos, cambiarlos o descartarlos.
-import { api, confirmar, cuando, dialogo, h, intentar } from "../nucleo.js";
+import { api, confirmar, cuando, dialogo, h, intentar, consultar } from "../nucleo.js";
 import { puntos, senal } from "./practica.js";
 
 export const cargarBorradores = async () => (await api("laboratorio")).borradores.filter((x) => x.pendiente);
@@ -25,7 +25,7 @@ function resultado(x) {
 }
 
 async function ver(id, { editar, recargar }) {
-  const x = await intentar(() => api("laboratorio/" + id)); if (!x) return;
+  const x = await consultar(() => api("laboratorio/" + id)); if (!x) return;
   const hacer = async (ruta, metodo, bien) => { d.close(); await intentar(() => api(ruta, metodo), bien); recargar(); };
   const d = dialogo(x.titulo,
     h("p", {}, chapa(x), " ", h("span", { class: "tenue" }, `La ha preparado un asistente${x.clave ? ` (clave «${x.clave}»)` : ""} el ${cuando(x.creado)}. No llega al alumnado hasta que la apruebes y la repartas.`)),

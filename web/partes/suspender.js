@@ -1,9 +1,8 @@
 // Suspender: se guarda lo abierto y el escritorio deja de gastar memoria.
-import { api, avisar, confirmar, dialogo, ganchos, h, intentar } from "../nucleo.js";
+import { api, avisar, confirmar, dialogo, ganchos, h, intentar, consultar } from "../nucleo.js";
 
 async function suspender(e) {
-  let r;
-  try { r = await api(`escritorios/${e.id}/suspender`); } catch (err) { return avisar(err.message, true); }
+  const r = await consultar(() => api(`escritorios/${e.id}/suspender`)); if (!r) return;
   if (r.motivo) {
     const d = dialogo("No se puede suspender", h("p", {}, r.motivo), h("p", { class: "tenue" }, "Puedes pararlo como siempre, guardando antes tu trabajo."),
       h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar")));

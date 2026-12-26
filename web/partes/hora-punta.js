@@ -1,5 +1,5 @@
 // «Hora punta»: visitas de mentira a la web de un escritorio para ver qué aguanta. Se abre desde «Más opciones» de cada escritorio.
-import { alMenos, api, avisar, boton, cuadro, cuando, dialogo, formulario, ganchos, h } from "../nucleo.js";
+import { alMenos, api, avisar, boton, cuadro, cuando, dialogo, formulario, ganchos, h, consultar } from "../nucleo.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 const s = (etiqueta, props = {}, ...hijos) => {
@@ -98,8 +98,7 @@ async function abrir(e) {
 }
 
 async function verClase() {
-  let l;
-  try { l = await api("hora-punta"); } catch (err) { return avisar(err.message, true); }
+  const l = await consultar(() => api("hora-punta")); if (!l) return;
   const x = dialogo("Hora punta · resultados de la clase", h("p", { class: "tenue" }, "La última prueba de cada escritorio."),
     l.length ? cuadro(["Persona", "Escritorio", "Prueba", "Aguanta", "Resultado"], l.map((p) => [p.persona, p.nombre, h("span", {}, p.nombre_nivel, h("small", { class: "tenue debajo" }, cuando(p.cuando))), p.aguanta == null ? "–" : String(p.aguanta), p.resumen]))
       : h("p", {}, "Nadie ha hecho todavía ninguna prueba."),
@@ -112,8 +111,7 @@ ganchos.opciones.push((e) => e.estado === "listo" && !e.limitado ? [["Hora punta
 // Administración: en «Servidor», los topes. Solo se pueden bajar.
 ganchos.servidor.push(() => h("div", { class: "caja" }, h("h2", {}, "Hora punta"), h("p", { class: "tenue" }, "Las visitas de mentira a las webs de los escritorios tienen topes fijos. Aquí se pueden bajar."),
   h("button", { type: "button", class: "suave", "data-k": "hp-topes", onclick: async () => {
-    let t;
-    try { t = await api("hora-punta/topes"); } catch (err) { return avisar(err.message, true); }
+    const t = await consultar(() => api("hora-punta/topes")); if (!t) return;
     const campo = (k, n, min, max) => [k, n, { type: "number", min, max, value: String(t[k]) }];
     const x = dialogo("Topes de «Hora punta»", formulario([campo("visitas", "Visitas a la vez (de 1 a 50)", 1, 50), campo("por_segundo", "Visitas por segundo (de 1 a 200)", 1, 200), campo("segundos", "Segundos por prueba (de 3 a 60)", 3, 60)], "Guardar",
       async (v) => { await api("hora-punta/topes", "POST", { visitas: +v.visitas, por_segundo: +v.por_segundo, segundos: +v.segundos }); x.close(); avisar("Guardado."); },

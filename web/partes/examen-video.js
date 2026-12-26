@@ -1,4 +1,4 @@
-import { api, avisar, boton, dialogo, enviado, formulario, h, intentar, refrescar } from "../nucleo.js";
+import { api, avisar, boton, dialogo, enviado, formulario, h, intentar, refrescar, consultar } from "../nucleo.js";
 import { icono } from "../dibujos.js";
 // Reproductor de la grabación de un examen. Son trozos sueltos en una línea de tiempo con la hora real; lo quieto se salta.
 const S = "http://www.w3.org/2000/svg", s = (n, a) => { const e = document.createElementNS(S, n); for (const k in a) e.setAttribute(k, a[k]); return e; };
@@ -93,7 +93,7 @@ export async function ver(x, u) {
   ir(t); play.focus();
 }
 export async function ajustes() {
-  const d = await api("examenes/grabaciones").catch((e) => { avisar(e.message, true); }); if (!d) return;
+  const d = await consultar(() => api("examenes/grabaciones")); if (!d) return;
   const gb = (n) => (n / 2 ** 30).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB", campo = (n, t, v, max) => [h("label", { for: "g-" + n }, t), h("input", { id: "g-" + n, name: n, type: "number", min: 1, max, required: true, value: v })];
   const error = h("p", { class: "nota mal", role: "alert", hidden: true });
   const w = dialogo("Grabaciones de exámenes", h("p", { class: "tenue" }, `Ocupan ${gb(d.usado)}. Quedan ${gb(d.libre)} libres en el servidor. No entran en las copias de seguridad.`), !d.puede && h("p", { class: "nota" }, "Para grabar hace falta instalar el paquete ffmpeg en el servidor."),
