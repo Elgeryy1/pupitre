@@ -15,6 +15,8 @@ from vdi import web
 CATALOGO = Path(__file__).resolve().parents[1] / "src/bin/pupitre/solo/referencia_api.json"
 # Aquí, quien no alcanza el objeto recibe 404 antes de mirar el papel, o la parte entera no existe para él.
 ESCONDIDAS = ("/api/cuidado/discos/", "/api/cuidado/plantillas/", "/api/graficas")
+# Lo que hace falta para leerlas y aceptarlas, o para irse.
+ANTES_DE_ACEPTAR = ("/api/clave", "/api/acceso/condiciones", "/api/acceso/cuenta")
 RANGO = {"alumno": 0, "docente": 1, "gestor": 2, "admin": 3}
 
 
@@ -144,8 +146,8 @@ async def main():
                 for rol in ROLES:
                     await mirar(("baja", rol), f, 401, python)
                     await mirar(("baja con clave", rol), f, 401, python)
-                    # administración no tiene que aceptarlas; cambiar la contraseña se puede antes de aceptar
-                    if rol != "admin" and f["ruta"] != "/api/clave":
+                    # administración no tiene que aceptarlas
+                    if rol != "admin" and f["ruta"] not in ANTES_DE_ACEPTAR:
                         await mirar(("falta", rol), f, 403, python)
                     if rol == "alumno":
                         await mirar(("clave", rol), f, 401, python)
