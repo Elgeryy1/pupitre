@@ -466,9 +466,15 @@ async def con_almacenes():
     nombres = ("VDI_ALMACENES", "VDI_PRUEBA_SIN_MONTAR", "VDI_PRUEBA_LLENO")
     os.environ.update(VDI_ALMACENES=f"Grande={grande}", VDI_PRUEBA_SIN_MONTAR="1", VDI_PRUEBA_LLENO=str(lleno))
     try:
-        async with portales(preparar) as (_, _, datos, sesiones):
+        def con_la_mia(a):
+            preparar(a)
+            a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado,dueno) VALUES('mia','Mia','vdi-mia','lista',0,1)")
+            a.hacer("INSERT INTO compartido VALUES('plantilla','mia','todos','')")
+
+        async with portales(con_la_mia) as (_, _, datos, sesiones):
             nodo = Nodo(datos.parent, "uno", 40000)
             poner_plantilla(datos)
+            (datos / "discos-de-prueba" / "vdi-mia").write_bytes(disco(b"mi plantilla", ""))
             async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
                 async with rust(datos) as url:
                     p = Portal(cliente, url, datos, sesiones)
@@ -488,6 +494,14 @@ async def con_almacenes():
                     c, r = await p("POST", "almacenes/mover", {"tipo": "escritorio", "id": alli, "almacen": "Grande"})
                     assert c == 409 and "otro servidor" in r["error"], (c, r)
                     c, r = await p("GET", f"cuidado/discos/{alli}")
+                    assert c == 409 and "otro servidor" in r["error"], (c, r)
+                    # Una plantilla de la que sale uno de otro servidor no se mueve: cambiaría de nombre y su copia de
+                    # seguridad siguiente seguiría buscando el de antes.
+                    _, v = await p("GET", "almacenes", estado=200)
+                    assert not {x["id"]: x for x in v["cosas"]}["mia"]["motivo"], v
+                    de_mia = await p.crear("De la mía, allí", nodo=i1, plantilla="mia")
+                    await queda(p, de_mia, "apagado")
+                    c, r = await p("POST", "almacenes/mover", {"tipo": "plantilla", "id": "mia", "almacen": "Grande"})
                     assert c == 409 and "otro servidor" in r["error"], (c, r)
                     # Con el sitio del principal agotado, el del nodo se crea y se inicia igual.
                     lleno.touch()
