@@ -1,6 +1,6 @@
 """«pupitre volver» de principio a fin: guardar, usar la versión nueva, volver, usar la anterior y otra vez la nueva.
 
-La base que deja `portales` es la de una versión anterior: no tiene ninguna tabla propia. Con PUPITRE_ANTERIOR=<binario de
+La base que deja `portales` es la de una versión anterior: no tiene ninguna tabla propia. Con PRUEBA_ANTERIOR=<binario de
 esa versión> además se arranca de verdad sobre la base preparada; sin él, lo que ella haría se hace con SQL."""
 import asyncio
 from contextlib import closing
@@ -22,7 +22,7 @@ from papelera import preparar
 from solo_base import arrancar, portales
 
 BIN = sys.argv[1]
-ANTERIOR = os.environ.get("PUPITRE_ANTERIOR", "")
+ANTERIOR = os.environ.get("PRUEBA_ANTERIOR", "")
 
 
 def filas(datos, sql, *p):
