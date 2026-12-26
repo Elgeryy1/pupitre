@@ -6,6 +6,7 @@ use super::{
     suspender, *,
 };
 use crate::motor::real::Kvm;
+use crate::volver::corte;
 use pupitre::horarios::Orden;
 use rusqlite::{OptionalExtension, Transaction};
 use std::{
@@ -59,9 +60,15 @@ const SIN_MOTOR: &str =
 const SIN_MOTOR_CREANDO: &str = "El programa que mueve los escritorios no contesta. Se terminará de preparar solo cuando vuelva.";
 
 /// Lo que se le dice al dueño cuando una orden no sale.
+/// QEMU no abre un disco que alguien tiene cogido: lo normal, una copia que libvirt sigue haciendo tras caer el portal.
+const DISCO_OCUPADO: &str = "Su disco está ocupado, quizá por una copia que aún no ha terminado. Espera unos minutos y vuelve a iniciarlo.";
+
 fn publico(fallo: &str) -> &str {
     if motor::sin_motor(fallo) {
         return SIN_MOTOR;
+    }
+    if fallo.contains("Failed to get \"write\" lock") {
+        return DISCO_OCUPADO;
     }
     let claro = fallo.starts_with("Falta el disco del escritorio.")
         || fallo.starts_with("El almacén «")
@@ -72,6 +79,17 @@ fn publico(fallo: &str) -> &str {
 /// Segundos de apagado ordenado. Un sistema instalado a mano se toma más tiempo.
 pub(super) fn paciencia(so: &str) -> Duration {
     Duration::from_secs(if so.is_empty() { 60 } else { 240 })
+}
+
+/// Dónde pueden cortar las pruebas al guardar una plantilla: justo después de cada paso.
+fn paso(o: &Obra) -> &'static str {
+    match o {
+        Obra::SinIdentidad(_) => "plantilla-identidad",
+        Obra::Parar { .. } => "plantilla-parado",
+        Obra::Copia(..) => "plantilla-disco",
+        Obra::Vars(..) => "plantilla-vars",
+        _ => "",
+    }
 }
 
 /// Hasta que termine la copia, ese sitio no es de nadie más.
@@ -475,6 +493,7 @@ impl PortalSolo {
                 }
             };
             self.aplicar(&mut k, &falta, espera)?;
+            corte(paso(&falta));
             hechas.push(falta);
         }
         Err("La operación no termina de prepararse.".into())
@@ -622,7 +641,8 @@ impl PortalSolo {
                             )?;
                         } else {
                             // Si sigue en marcha, la vigilancia lo devolverá a «arrancando» sin perder el porqué.
-                            let estado = if caido { "apagado" } else { "error" };
+                            let aun = caido || texto == DISCO_OCUPADO;      // el escritorio no se ha roto
+                            let estado = if aun { "apagado" } else { "error" };
                             parado(bd, &id, estado, texto, ahora)?;
                         }
                     }
@@ -776,7 +796,10 @@ impl PortalSolo {
         let hecho = self.obrar_y(
             espera,
             |bd, m| plantillas::terminar(bd, m, id, g, ahora),
-            publicado,
+            |bd| {
+                corte("plantilla-apuntada");
+                publicado(bd)
+            },
         );
         hecho.map_err(|e| {
             if e.to_string().starts_with("El escritorio no se ha parado") {
@@ -1355,4 +1378,11 @@ mod pruebas_sin_sitio {
         assert_eq!(sin_sitio(qemu), espacio::NO_QUEDA);
         assert_eq!(sin_sitio("otra cosa"), "otra cosa");
     }
+}
+
+#[test]
+fn un_disco_cogido_no_es_un_escritorio_roto() {
+    let qemu = "internal error: process exited: qemu-system-x86_64: -blockdev {}: Failed to get \"write\" lock";
+    assert_eq!(publico(qemu), DISCO_OCUPADO);
+    assert_eq!(publico("error: internal error: process exited"), FALLO);
 }

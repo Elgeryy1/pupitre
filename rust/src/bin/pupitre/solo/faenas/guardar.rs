@@ -10,7 +10,9 @@ const VARS: &str = "vdi-e-vars.fd";
 struct Prueba {
     p: Arc<PortalSolo>,
     x: Identidad,
-    t: tempfile::TempDir,
+    dir: PathBuf,
+    /// Quien la creó la borra al acabar.
+    t: Option<tempfile::TempDir>,
 }
 /// El agente acepta el guion y termina bien.
 fn limpia() -> Value {
@@ -53,7 +55,16 @@ impl Prueba {
             INSERT INTO usos(escritorio,titulo,persona,usuario,nombre,rol,grupo,categoria,ram,cpu,desde,hasta) VALUES('e','E',1,'ana','Ana','docente','A','general',1024,1,1,1);"
         ))?;
         drop(bd);
-        let p = PortalSolo::abrir(&datos.join("portal.db"), || Ok(None))?;
+        let dir = t.path().to_owned();
+        Ok(Self {
+            t: Some(t),
+            ..Self::abrir(&dir, responde)?
+        })
+    }
+    /// El portal que arranca sobre los datos y el almacén que haya en esa carpeta.
+    fn abrir(dir: &std::path::Path, responde: Value) -> Result<Self, Error> {
+        let pozo = dir.join("pozo");
+        let p = PortalSolo::abrir(&dir.join("datos/portal.db"), || Ok(None))?;
         let x = Identidad::nuevo(&pozo.to_string_lossy(), "u", DISCO, responde)?;
         let real = Real::nuevo(x.kvm.clone())?;
         p.estado()?.motor = Central::Real(Box::new(real));
@@ -61,11 +72,25 @@ impl Prueba {
         Ok(Self {
             p: Arc::new(p),
             x,
-            t,
+            dir: dir.to_owned(),
+            t: None,
         })
     }
+    /// La limpieza de siempre vacía la cola.
+    fn limpiar(&self) -> Result<(), Error> {
+        equipo::apagado::limpiar(&mut *self.p.estado()?)?;
+        let r = self.p.real()?;
+        for carril in crate::solo::colas::Carril::TODOS {
+            while let Some(o) = r.cola.sacar(carril) {
+                self.p.cumplir(&o.obra, |_, _| {})?;
+                r.cola.hecha(&o.obra);
+                r.soltar(o.obra.de());
+            }
+        }
+        Ok(())
+    }
     fn ruta(&self, n: &str) -> PathBuf {
-        self.t.path().join("pozo").join(n)
+        self.dir.join("pozo").join(n)
     }
     /// Un puerto de una red de prácticas, que se suelta al parar.
     fn enchufar(&self) -> Result<(), Error> {
@@ -366,19 +391,102 @@ fn un_fallo_al_final_no_deja_restos() -> Result<(), Error> {
         assert_eq!(creados, 2, "disco y variables");
         assert_eq!(x.uno::<i64>("count(*) FROM enchufes")?, 0);
         x.igual_que_antes()?;
-        // La limpieza de siempre vacía la cola.
-        equipo::apagado::limpiar(&mut *x.p.estado()?)?;
+        x.limpiar()?;
         let r = x.p.real()?;
-        for carril in crate::solo::colas::Carril::TODOS {
-            while let Some(o) = r.cola.sacar(carril) {
-                x.p.cumplir(&o.obra, |_, _| {})?;
-                r.cola.hecha(&o.obra);
-                r.soltar(o.obra.de());
-            }
-        }
         assert_eq!(x.uno::<i64>("count(*) FROM sobrantes")?, 0);
         assert_eq!(std::fs::read_dir(x.ruta(""))?.count(), 3);
         assert!(!r.vista.vivos.contains("u"));
+    }
+    Ok(())
+}
+
+/// El proceso que se muere. Solo hace algo cuando lo llama la prueba de abajo.
+#[test]
+fn guardado_que_se_corta() -> Result<(), Error> {
+    let Some(dir) = std::env::var_os("PUPITRE_CARPETA_CORTADA") else {
+        return Ok(());
+    };
+    let x = Prueba::abrir(std::path::Path::new(&dir), limpia())?;
+    if std::env::var_os("PUPITRE_PUBLICA").is_some() {
+        x.publicar()?;
+    } else {
+        x.guardar()?;
+    }
+    if std::env::var("PUPITRE_CORTE").is_ok_and(|p| p == "plantilla-pedida") {
+        std::process::abort();
+    }
+    x.faena()?;
+    Ok(())
+}
+
+/// Matar el portal en cada paso: vuelve a arrancar, la versión es la de antes o la nueva entera, no quedan restos y el escritorio lo dice.
+#[test]
+fn matar_el_portal_guardando_o_publicando() -> Result<(), Error> {
+    use std::os::unix::process::ExitStatusExt;
+    for publica in [false, true] {
+        for paso in [
+            "plantilla-pedida",
+            "plantilla-identidad",
+            "plantilla-parado",
+            "plantilla-disco",
+            "plantilla-vars",
+            "plantilla-apuntada",
+        ] {
+            let de = format!("{paso}, publica: {publica}");
+            let mut antes = Prueba::nueva(limpia())?;
+            let dir = antes.t.take().ok_or("Sin carpeta.")?;
+            drop(antes);
+            let mut hijo = Command::new(std::env::current_exe()?);
+            hijo.args(["guardado_que_se_corta", "--test-threads=1"])
+                .env("PUPITRE_CARPETA_CORTADA", dir.path())
+                .env("PUPITRE_CORTE", paso);
+            if publica {
+                hijo.env("PUPITRE_PUBLICA", "1");
+            }
+            assert_eq!(
+                hijo.output()?.status.signal(),
+                Some(6),
+                "{de}: no se ha cortado"
+            );
+
+            let x = Prueba::abrir(dir.path(), json!([]))?;
+            if !["plantilla-pedida", "plantilla-identidad"].contains(&paso) {
+                x.x.kvm.clone().forzar("u")?;
+            }
+            x.limpiar()?;
+            let entera = paso == "plantilla-apuntada";
+            let (estado, aviso): (String, String) = (
+                x.uno("estado FROM escritorios")?,
+                x.uno("aviso FROM escritorios")?,
+            );
+            assert!(
+                ["listo", "apagado"].contains(&estado.as_str()),
+                "{de}: {estado}"
+            );
+            assert_eq!(
+                aviso,
+                if entera { "" } else { plantillas::INTERRUMPIDO },
+                "{de}"
+            );
+            let nuevas = x.uno::<i64>("count(*) FROM plantillas WHERE nombre='Con GIMP'")?;
+            assert_eq!(nuevas, i64::from(entera && !publica), "{de}");
+            let base =
+                x.uno::<String>("volumen||' '||version||estado FROM plantillas WHERE id='base'")?;
+            if entera {
+                let de_quien = if publica {
+                    "id='base' AND version=2"
+                } else {
+                    "nombre='Con GIMP' AND estado='lista'"
+                };
+                let campo =
+                    |k: &str| x.uno::<String>(&format!("{k} FROM plantillas WHERE {de_quien}"));
+                x.copiado(&campo("volumen")?, &campo("nvram")?)?;
+            }
+            if !(entera && publica) {
+                assert_eq!(base, "vdi-base 1lista", "{de}");
+            }
+            x.sin_restos().map_err(|e| format!("{de}: {e}"))?;
+        }
     }
     Ok(())
 }

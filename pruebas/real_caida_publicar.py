@@ -30,6 +30,18 @@ def arrancar(P, que):
     return True
 
 
+def iniciar(P, i):
+    """Mientras libvirt siga copiando su disco no arranca: tiene que decirlo y seguir «apagado», y arrancar al acabar la copia."""
+    fin = time.time() + 300; dicho = False
+    while P.e(i)["estado"] != "listo":
+        P("POST", f"escritorios/{i}/encender"); e = P.hasta(i, "listo", "apagado", "error")
+        if e["estado"] == "listo": break
+        if not dicho:
+            ok("mientras se copia su disco, sigue apagado y dice por qué", e["estado"] == "apagado" and "disco está ocupado" in e["aviso"], f"{e['estado']} «{e['aviso']}»"); dicho = True
+        if time.time() > fin: raise AssertionError(f"{i} no arranca: {e['aviso']}")
+        time.sleep(5)
+
+
 def main():
     CASA.mkdir(exist_ok=True); limpiar()
     P = Portal("almacenaje", PUERTO); P.arrancar()
@@ -43,7 +55,7 @@ def main():
                 ("empezando a copiar", copiando(0)), ("a media copia", copiando(2**29)), ("con casi todo copiado", copiando(3 * 2**29))]
     for que, momento in momentos + momentos[2:4]:
         print(f"— Publicar, se cae {que}", flush=True)
-        if P.e(w)["estado"] != "listo": P.encender(w)
+        iniciar(P, w)
         antes = version(); P("POST", f"discos/{w}/publicar", espera=202); visto = cuando(momento, 90); P.matar()
         print(f"     cortado: visto {visto}, escritorio {P.e(w)['estado']}, a medias {[(n, v['largo'] >> 20) for n, v in nuevos().items() if n != antes['volumen']]}", flush=True)
         arrancar(P, "tras caer " + que)
@@ -51,6 +63,7 @@ def main():
         ok("la versión es la de antes o la nueva entera", v["estado"] == "lista" and (v == antes or v["version"] == antes["version"] + 1 and P.m.existe_disco(v["volumen"])), f"{antes} -> {v}")
         ok("el escritorio dice la verdad", e["estado"] in ("listo", "apagado") and (v != antes or "interrumpi" in e["aviso"].lower() or e["estado"] == "listo"), f"{e['estado']} «{e['aviso']}»")
         P.coherente("tras caer " + que)
+        if que == "apagando": cuando(lambda: P.e(w)["estado"] == "apagado", 60)     # la orden de apagado ya estaba dada
     print("— Guardar una plantilla nueva, se cae a media copia", flush=True)
     k = P.crear(nombre="Modelo"); P.vm(k, "dd if=/dev/urandom of=/opt/gordo bs=1M count=600 status=none; sync", 120)
     P("POST", "plantillas", dict(escritorio=k, nombre="Taller", detalle=""))
@@ -60,7 +73,7 @@ def main():
     ok("la plantilla a medias no queda, y el escritorio lo dice", visto and (not t and "interrumpi" in e["aviso"].lower() or t == [dict(estado="lista")]), f"{t} {e['estado']} «{e['aviso']}»")
     P.coherente("tras caer guardando")
     print("— Y después se publica entera", flush=True)
-    if P.e(w)["estado"] != "listo": P.encender(w)
+    iniciar(P, w)
     n = version()["version"]; P("POST", f"discos/{w}/publicar", espera=202); P.hasta(w, "apagado", limite=300)
     ok("publica", version()["version"] == n + 1, P.e(w)["aviso"]); P.coherente("al final")
 

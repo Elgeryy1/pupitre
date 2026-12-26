@@ -30,7 +30,7 @@ La carpeta de datos es la de VDI_DATOS.";
 const CONSERVAR: usize = 3;
 
 /// Las pruebas cortan el programa en un paso concreto. En la versión que se instala no hace nada.
-fn corte(paso: &str) {
+pub(crate) fn corte(paso: &str) {
     if cfg!(debug_assertions) && std::env::var("PUPITRE_CORTE").is_ok_and(|p| p == paso) {
         std::process::abort();
     }
