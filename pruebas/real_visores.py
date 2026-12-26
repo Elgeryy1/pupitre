@@ -243,14 +243,17 @@ def prueba_aislamiento(nav, a, i):
     a(f"visores/{i}", {"rdp": True}); a(f"escritorios/{i}/apagar", {}); esperar(a, i, "apagado"); escritorio(a)
     j = escritorio(a, "Vecino", visores={"rdp": True})
     for x in (i, j):
-        vm(x, "cd /tmp; setsid python3 -m http.server 8000 >/dev/null 2>&1 &")
-    time.sleep(2)
+        # Con el equipo cargado tarda en abrir el puerto, y sin él abierto lo de abajo no probaría nada.
+        vm(x, "cd /tmp; setsid python3 -m http.server 8000 >/dev/null 2>&1 & n=0; until curl -s -m 2 -o /dev/null http://127.0.0.1:8000/; do n=$((n+1)); [ $n -lt 60 ] || break; sleep .5; done", 90)
     ips = lambda x: vm(x, "ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1").split()
     ok("cada uno se oye a sí mismo", all(vm(x, "curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/") == "200" for x in (i, j)))
+    # En un servidor que es él mismo una máquina virtual, su dirección puede ser la que el escritorio tiene en la tarjeta de RDP.
+    mias = subprocess.run(["ip", "-4", "-o", "addr", "show", "scope", "global"], capture_output=True, text=True, check=True).stdout.split()
+    otra = next(z for z in [MIA] + [t.split("/")[0] for t in mias if "/" in t] if not z.startswith(("10.0.2.", "10.77.")))
     for x, y in ((i, j), (j, i)):
         suya = next(z for z in ips(y) if z.startswith("10.77."))
         ok("por la tarjeta normal sale a internet", vm(x, "n=$(ip -o -4 addr | awk '/10.77/{print $2}'); curl -s -m 9 --interface $n -o /dev/null -w '%{http_code}' https://deb.debian.org/") == "200")
-        r = vm(x, f"for d in 'eth {suya}' 'rdp 10.0.2.2' 'rdp 10.0.2.3' 'rdp {suya}' 'rdp {MIA}' 'rdp 1.1.1.1'; do set -- $d; n=$(ip -o -4 addr | awk -v r=$1 '($4 ~ /^10.0.2/)==(r==\"rdp\"){{if($2!=\"lo\")print $2}}' | head -1); for p in 22 80 3389 8000 8088; do curl -s -m 2 --interface $n -o /dev/null http://$2:$p/ && echo LLEGA $d $p; done; done; echo fin", 90)
+        r = vm(x, f"for d in 'eth {suya}' 'rdp 10.0.2.2' 'rdp 10.0.2.3' 'rdp {suya}' 'rdp {otra}' 'rdp 1.1.1.1'; do set -- $d; n=$(ip -o -4 addr | awk -v r=$1 '($4 ~ /^10.0.2/)==(r==\"rdp\"){{if($2!=\"lo\")print $2}}' | head -1); for p in 22 80 3389 8000 8088; do curl -s -m 2 --interface $n -o /dev/null http://$2:$p/ && echo LLEGA $d $p; done; done; echo fin", 90)
         ok("no llega a ningún sitio", r == "fin", r)
     a(f"escritorios/{j}", metodo="DELETE")
     for _ in range(100):

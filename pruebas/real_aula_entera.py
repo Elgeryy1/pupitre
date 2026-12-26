@@ -93,7 +93,7 @@ with sync_playwright() as pw:
         q.goto(URL); q.get_by_label("Usuario").fill(usuarios[nombre]); q.get_by_label("Contraseña").fill(claves[usuarios[nombre]]); q.get_by_role("button", name="Entrar").click()
         temporal = q.get_by_label("Contraseña temporal")
         inicio = q.get_by_role("heading", name="Escritorios", exact=True)
-        expect(temporal.or_(inicio).first).to_be_visible()
+        expect(temporal.or_(inicio).first).to_be_visible(timeout=30000)      # cifrar la clave tarda con el equipo cargado
         if temporal.count():
             temporal.fill(claves[usuarios[nombre]]); q.get_by_label("Contraseña nueva", exact=True).fill(NUEVA); q.get_by_label("Repite la contraseña nueva").fill(NUEVA); q.get_by_role("button", name="Guardar y continuar").click()
             expect(inicio).to_be_visible()

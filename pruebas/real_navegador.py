@@ -131,7 +131,12 @@ with sync_playwright() as pw:
     a.goto(f"{URL}/consola?id={al['ana.gil']['id']}"); expect(a.locator("#estado")).to_have_text("Conectado"); expect(e.locator("#mirando")).to_contain_text("2 conexiones", timeout=12000); ok("la alumna ve que hay otra conexión", True)
     # Firefox navega de verdad
     vm(al["ana.gil"]["uuid"], "runuser -u alumno -- env DISPLAY=:0 XAUTHORITY=/home/alumno/.Xauthority HOME=/home/alumno setsid firefox-esr https://www.debian.org/index.es.html >/dev/null 2>&1 &"); e.wait_for_timeout(13000); e.screenshot(path=FOTOS / "11-firefox.png")
-    titulo = vm(al["ana.gil"]["uuid"], "runuser -u alumno -- env DISPLAY=:0 XAUTHORITY=/home/alumno/.Xauthority xdotool search --onlyvisible --class firefox getwindowname"); ok("Firefox abre una web", "Debian" in (titulo or ""), titulo)
+    # El primer arranque de Firefox en una máquina cargada pasa del cuarto de minuto: se espera a la página, no un tiempo fijo.
+    for _ in range(45):
+        titulo = vm(al["ana.gil"]["uuid"], "runuser -u alumno -- env DISPLAY=:0 XAUTHORITY=/home/alumno/.Xauthority xdotool search --onlyvisible --class firefox getwindowname")
+        if "Debian" in (titulo or ""): break
+        e.wait_for_timeout(2000)
+    ok("Firefox abre una web", "Debian" in (titulo or ""), titulo)
     # Reinicio desde la consola y corte de sesión
     vm(al["ana.gil"]["uuid"], "(sleep 1; systemctl reboot) >/dev/null 2>&1 &"); e.wait_for_timeout(16000); expect(e.locator("#estado")).to_have_text("Conectado", timeout=40000); ok("sobrevive a un reinicio desde dentro", True)
     s = persona(); s.context.add_cookies(e.context.cookies()); s.goto(URL); expect(s.locator(".tarjeta")).to_have_count(1); s.get_by_role("button", name="Salir").click(); expect(s.get_by_role("heading", name="Entrar")).to_be_visible()
