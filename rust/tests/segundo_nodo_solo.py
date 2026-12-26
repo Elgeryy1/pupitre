@@ -1180,8 +1180,9 @@ async def copias_de_seguridad():
                     (uno.c / "discos" / v).write_bytes(disco(dentro_de, con))
                 clara, *_ = await copia()
                 await r("POST", "copias/ajustes", {**BIEN, "carpeta": "", "cifrado": FRASE})
-                cifrada, m, *_ = await copia()
-                assert m["cifrado"], m
+                cifrada = await r.copia()
+                # Cifrada, la de Python ya no la entiende: se mira el manifiesto a pelo.
+                assert json.loads((cifrada / "manifiesto.json").read_text())["cifrado"]
                 await sin_de_paso()
                 originales = {v: contenido(v) for v in suyos}
 
