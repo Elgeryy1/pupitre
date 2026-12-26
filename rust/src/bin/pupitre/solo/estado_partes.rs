@@ -348,6 +348,10 @@ fn pendientes_de_borrar(
     por: &HashMap<String, usize>,
 ) -> Result<(), Error> {
     const NOMBRES: usize = 5;
+    // Casi nunca hay ninguno quitándose, y el estado se pide sin parar.
+    if l.iter().all(|d| d["borrando"] != 1) {
+        return Ok(());
+    }
     let sql = format!(
         "SELECT e.despliegue,e.nombre||' de '||q.nombre quien,?1<>'gestor' OR q.categoria=?2 suyo
         FROM escritorios e JOIN personas q ON q.id=e.dueno
