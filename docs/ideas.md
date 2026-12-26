@@ -86,7 +86,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ Previsión: «a este ritmo se llena en 18 días» (hecha en la rama `g/prevision-disco`, sin unir)
 - ⬜ Ensayo semanal: restaurar una copia y ver que arranca (empezado en `servidor`)
 - ✅ Copias cifradas y que no arranquen en hora de clase (solo en el portal Rust)
-- ⬜ Decir por escritorio cuándo fue su última copia buena
+- ⬜ Decir por escritorio cuándo fue su última copia buena (hecho en Rust en la rama `t/ultima-copia`, sin unir ni probar en el navegador)
 - ⬜ Varios almacenes y mover discos entre ellos (hecho en `g/varios-almacenes`, sin unir)
 
 **Reservas, uso y avisos**

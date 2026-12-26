@@ -52,6 +52,7 @@
   {"metodo": "GET", "ruta": "/api/copias", "rol": "admin", "que": "Copias guardadas, ajustes y tarea en marcha", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/copias", "rol": "admin", "que": "Empieza una copia de seguridad ahora", "permiso": "todo"},
   {"metodo": "GET", "ruta": "/api/copias/discos", "rol": "admin", "que": "Discos conectados al servidor, con formato y sin usar, que valen para las copias", "permiso": "todo"},
+  {"metodo": "GET", "ruta": "/api/copias/escritorios", "rol": "admin", "que": "Última copia buena de cada escritorio: cuándo fue y si está comprobada", "permiso": "todo", "solo_rust": true},
   {"metodo": "POST", "ruta": "/api/copias/mirar", "rol": "admin", "que": "Prueba una carpeta para las copias: si está en otro equipo o disco, si se puede escribir y cuántas caben. No cambia nada", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/copias/orden", "rol": "admin", "que": "Órdenes para conectar un NAS o un disco externo: tipo (smb, nfs o disco), equipo y compartida, o disco. El portal no las ejecuta", "permiso": "todo"},
   {"metodo": "POST", "ruta": "/api/copias/parar", "rol": "admin", "que": "Detiene la copia en marcha", "permiso": "todo"},
