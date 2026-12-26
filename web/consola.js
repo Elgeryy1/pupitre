@@ -184,18 +184,23 @@ visualViewport?.addEventListener("resize", () => {
   const v = visualViewport; tapado = v.scale === 1 && v.height < innerHeight - 1;
   aplicar(); document.body.classList.toggle("tapado", tapado); document.body.style.height = tapado ? v.height + "px" : "";
 });
-// Girar el móvil sí cambia la resolución, aunque las teclas estén fuera: se miden un momento sin ellas.
-let anchoVentana = innerWidth;
+// Girar el móvil sí cambia la resolución, con las teclas fuera o sin ellas, y se pide aquí: noVNC no pide nada mientras espera
+// respuesta a otra petición, y si el servidor contesta «petición reenviada» no vuelve a preguntar, así que la del giro se perdía.
+// Se espera a que la ventana se quede quieta, y con las teclas o el teclado del teléfono fuera se mide un momento sin ellos.
+let anchoVentana = innerWidth, trasGiro;
 addEventListener("resize", () => {
   if (innerWidth === anchoVentana) return;
   anchoVentana = innerWidth;
-  if (!tapado && !teclasEnTactil() || !rfb?._supportsSetDesktopSize || rfb.viewOnly || !propio() || $("tamano").value !== "ventana") return;
+  clearTimeout(trasGiro); trasGiro = setTimeout(pedirVentana, 300);
+});
+function pedirVentana() {
+  if (!rfb?._supportsSetDesktopSize || rfb.viewOnly || !propio() || $("tamano").value !== "ventana") return;
   const c = document.body.classList, alto = document.body.style.height;
   c.add("midiendo"); c.remove("tapado"); document.body.style.height = "";
   const r = $("pantalla").getBoundingClientRect();
   c.remove("midiendo"); c.toggle("tapado", tapado); document.body.style.height = alto;
   RFB.messages.setDesktopSize(rfb._sock, Math.floor(r.width), Math.floor(r.height), rfb._screenID, rfb._screenFlags);
-});
+}
 // noVNC solo sabe ajustar a la ventana. Para un tamaño fijo se manda la misma orden con otras medidas.
 function medir() {
   const m = /^(\d+)x(\d+)$/.exec($("tamano").value), c = $("pantalla").querySelector("canvas");
