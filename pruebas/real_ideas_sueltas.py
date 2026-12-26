@@ -413,7 +413,7 @@ def abrir():
         salta("«No abrir solo» (sin navegador de pruebas)")
         return
     with sync_playwright() as pw:
-        nav = pw.chromium.launch(args=["--no-sandbox"] if os.environ.get("SIN_CAJA") else [])
+        nav = pw.chromium.launch(executable_path=os.environ.get("NAV"), args=["--no-sandbox"] if os.environ.get("SIN_CAJA") else [])
         ctx = nav.new_context(locale="es-ES")
         ctx.add_cookies([{"name": "vdi_sesion", "value": S["p0"], "url": URL}])
         p = ctx.new_page()
