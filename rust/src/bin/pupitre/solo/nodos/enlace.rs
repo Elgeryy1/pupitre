@@ -396,7 +396,10 @@ fn una_lectura_de_un_nodo_no_se_pasa_ni_espera_sin_fin() {
     assert_eq!(leer("exec cat /dev/zero", 1 << 22), None);
     assert_eq!(leer("exec sleep 30", 6), None);
     assert_eq!(
-        leer("for i in $(seq 200); do printf x; sleep 0.05; done", 1 << 30),
+        leer(
+            "for i in $(seq 200); do printf x; sleep 0.05; done",
+            1 << 30
+        ),
         None
     );
     assert_eq!(leer("printf x; exec sleep 30 >&-", 6), None);
