@@ -100,3 +100,5 @@ body.completa .barra{display:none}#pantalla{flex:1;min-height:0;position:relativ
 @media(pointer:coarse){.yo .limpio:not(.cuenta-yo){min-width:44px;min-height:44px}}
 /* En las barras oscuras del escritorio el anillo del tema claro casi no se ve (2:1). */
 .barra :focus-visible,.teclas :focus-visible{outline-color:#8fe0d6}
+/* En un móvil, un aviso pendiente no puede tapar el pie de un diálogo: sale arriba y el diálogo le deja el hueco. */
+@media(max-width:600px){dialog>#avisos{top:.5rem;bottom:auto;max-height:30dvh}dialog>#avisos>:last-child{order:-1}dialog[open]:has(>#avisos>*){margin-top:calc(30dvh + 1rem);max-height:calc(70dvh - 1.5rem)}}
