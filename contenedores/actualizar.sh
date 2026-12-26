@@ -37,7 +37,13 @@ done
 
 if [ "$ORDEN" = volver ]; then
   hay anterior && hay nueva || { echo "No hay una versión de antes guardada. No se ha cambiado nada."; exit 1; }
-  volver_ mirar $DATOS || exit 1
+  # La base solo se puede leer con el portal parado. Con --si no hace falta mirar aparte: «volver» lo dice igual.
+  if [ -z "$SI" ]; then
+    docker compose stop portal
+    MAL=; volver_ mirar $DATOS || MAL=1
+    docker compose start portal
+    [ -z "$MAL" ] || exit 1
+  fi
   seguro "¿Volver a la versión de antes? La web se corta un momento."
   docker compose stop portal
   volver_ volver --si $DATOS || { docker compose start portal; exit 1; }

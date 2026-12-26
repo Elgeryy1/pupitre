@@ -71,7 +71,8 @@ if a[:2] == ["compose", "up"]:
     e["parado"] = False
     fin(1 if e["puestos"]["portal"] in e["rotas"] else 0)
 if a[:2] == ["compose", "run"]:
-    assert e["parado"] or "mirar" in a, "con el portal en marcha"
+    if not e["parado"]:
+        fin(1, "database is locked")  # el portal en marcha tiene la base en exclusiva
     assert etiqueta == "nueva" and f"pupitre/portal:nueva" in e["imagenes"], "la orden es la de la versión nueva"
     guardar()
     os.execve(os.environ["BINARIO"], [os.environ["BINARIO"], *a[a.index("pupitre") + 1:]], {**os.environ, "VDI_DATOS": str(t / "datos")})
