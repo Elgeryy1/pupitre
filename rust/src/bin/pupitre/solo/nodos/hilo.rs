@@ -769,7 +769,11 @@ fn copiar_punto(
             .optional()?
     };
     let Some(pedido) = pedido else {
-        return no_se_ha_podido(p, f, "Se interrumpió la copia del disco. No se ha perdido nada.");
+        return no_se_ha_podido(
+            p,
+            f,
+            "Se interrumpió la copia del disco. No se ha perdido nada.",
+        );
     };
     let (origen, nuevo, generacion) = if pedido.volver {
         let origen: Option<String> = {
@@ -783,7 +787,11 @@ fn copiar_punto(
                 .optional()?
         };
         let Some(origen) = origen else {
-            return no_se_ha_podido(p, f, "Ese punto ya no existe. El escritorio está como estaba.");
+            return no_se_ha_podido(
+                p,
+                f,
+                "Ese punto ya no existe. El escritorio está como estaba.",
+            );
         };
         let (nuevo, generacion) = siguiente(p, f)?;
         (origen, nuevo, generacion)

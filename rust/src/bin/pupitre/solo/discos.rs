@@ -33,7 +33,10 @@ fn ver(c: &Contexto<'_>, id: &str, estado: &str) -> Result<Cambio, Error> {
     };
     let actual = segundo::actual(c.bd, id)?.gb;
     let mide = |v: Option<Value>| {
-        v.as_ref().and_then(Value::as_str).and_then(&ocupa).unwrap_or(0)
+        v.as_ref()
+            .and_then(Value::as_str)
+            .and_then(&ocupa)
+            .unwrap_or(0)
     };
     let puntos: Vec<_> = puntos
         .into_iter()
