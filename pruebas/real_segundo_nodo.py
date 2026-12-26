@@ -266,6 +266,30 @@ async def main():
                 await en("apagado")
                 print("Suspender, seguir y descartar en el nodo: bien.")
 
+                # La copia del centro trae el disco del nodo, parado y en marcha.
+                async def copia():
+                    await pedir("POST", "copias", {})
+
+                    async def acabada():
+                        return not (await pedir("GET", "copias"))["trabajo"]
+                    await hasta(acabada, "copia terminada", 1800)
+                    ultima = (await pedir("GET", "copias"))["ultima"]
+                    assert ultima["ok"], ultima
+                    suyo = next(x for x in (await pedir("GET", "copias/escritorios"))["escritorios"] if x["id"] == i)
+                    assert suyo["copia"] == ultima["copia"], (suyo, ultima)
+                    await pedir("POST", f"copias/{ultima['copia']}/comprobar", {})
+                    await hasta(acabada, "copia comprobada", 1800)
+
+                await copia()
+                await asyncio.sleep(2)
+                await accion("encender")
+                await en("listo")
+                await asyncio.sleep(40)
+                await copia()
+                await accion("forzar")
+                await en("apagado")
+                print("Copia de seguridad con el disco del nodo, parado y en marcha: bien.")
+
             for caida in CAIDAS:
                 await accion("encender")
                 await en("listo")
