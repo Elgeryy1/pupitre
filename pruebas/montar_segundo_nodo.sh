@@ -43,9 +43,10 @@ R
 if [ "${1:-}" = restaurar ]; then
   P=$2; L=$3; COPIA=$4; E=$5; AQUI=$(cd "$(dirname "$0")/.." && pwd); : "${LAB:?}" "${PROGRAMAS:?}" "${PUPITRE_CLAVE:?}"
   T=$(mktemp -d); trap 'rm -rf "$T"; "$LAB" borrar "$L"' EXIT
-  "$LAB" nueva "$L" "${MB_LIMPIA:-4096}" 4 >/dev/null
+  "$LAB" nueva "$L" "${MB_LIMPIA:-5120}" 4 >/dev/null
   portal_en "$L" si >/dev/null
-  "$LAB" copia "$P" ":$COPIA" "$T/"
+  # Con «-» por portal, la carpeta de la copia ya está aquí: para cuando no caben las dos máquinas a la vez.
+  if [ "$P" = - ]; then cp -r "$COPIA" "$T/"; else "$LAB" copia "$P" ":$COPIA" "$T/"; fi
   "$LAB" copia "$L" "$T/$(basename "$COPIA")" :/home/lab/
   "$LAB" ssh "$L" "PUPITRE_LIBVIRT=qemu:///system VDI_DATOS=\$HOME/datos ${VDI_CLAVE_COPIAS:+VDI_CLAVE_COPIAS=$(printf %q "$VDI_CLAVE_COPIAS")} ~/pupitre/pupitre copias restaurar ~/$(basename "$COPIA")"
   "$LAB" ssh "$L" "CLAVE='$PUPITRE_CLAVE' E='$E' bash -s" <<'R'
@@ -124,7 +125,7 @@ export PUPITRE_URL=http://127.0.0.1:$PUERTO PUPITRE_USUARIO=admin PUPITRE_CLAVE=
 export PUPITRE_VIRSH_PRINCIPAL='$LAB ssh $P virsh -c qemu:///system'
 export PUPITRE_REINICIAR_PORTAL='$LAB ssh $P systemctl --user restart pupitre'
 F
-[ -z "${LIMPIA_EN:-}" ] || echo "export PUPITRE_LIMPIO=\"env LAB='$LAB' PROGRAMAS='$PROGRAMAS' PUPITRE_CLAVE='$CLAVE' MB_LIMPIA='${MB_LIMPIA:-4096}' bash '$AQUI/pruebas/montar_segundo_nodo.sh' restaurar $P $LIMPIA_EN\"" >>"$V"
+[ -z "${LIMPIA_EN:-}" ] || echo "export PUPITRE_LIMPIO=\"env LAB='$LAB' PROGRAMAS='$PROGRAMAS' PUPITRE_CLAVE='$CLAVE' MB_LIMPIA='${MB_LIMPIA:-5120}' bash '$AQUI/pruebas/montar_segundo_nodo.sh' restaurar $P $LIMPIA_EN\"" >>"$V"
 
 # Cada nodo: una cuenta que solo está en el grupo libvirt, y un SSH aparte en el 2222 que la prueba puede parar.
 i=0
