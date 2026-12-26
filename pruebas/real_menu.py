@@ -27,6 +27,8 @@ with sync_playwright() as pw:
             p.evaluate("s => { location.hash = s; }", s); p.wait_for_timeout(450)
             if v := p.evaluate(VISTO): escondidas.append((s, v))
             if p.evaluate("() => document.documentElement.scrollWidth > innerWidth + 1"): anchas.append(s)
+            fin = time.time() + 15
+            while time.time() < fin and p.locator("main").inner_text().strip() == "Cargando…": p.wait_for_timeout(200)
             if len(p.locator("main").inner_text()) < 15: vacias.append(s)
             p.screenshot(path=FOTOS / f"{tema}-{ancho}-{s.replace('/', '-')}.png")
         ok(f"{tema} {ancho}: la sección abierta se ve en el menú", not escondidas, escondidas[:3]); ok(f"{tema} {ancho}: nada se sale por los lados", not anchas, anchas); ok(f"{tema} {ancho}: todas enseñan algo", not vacias, vacias)
@@ -34,8 +36,8 @@ with sync_playwright() as pw:
     p.set_viewport_size({"width": 1360, "height": 620}); p.evaluate("() => { location.hash = 'escritorios'; }"); p.wait_for_timeout(500)
     y = p.evaluate("() => { const l = document.querySelector('.lado'); l.scrollTop = 200; return l.scrollTop; }"); antes = p.evaluate("() => { window.viejo = document.querySelector('.lado'); }")
     p.evaluate("() => fetch('/api/personas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ usuario: 'pep', nombre: 'Pep Mas', rol: 'docente' }) })")
-    fin = time.time() + 15
-    while time.time() < fin and p.evaluate("() => window.viejo.isConnected"): p.wait_for_timeout(250)
-    ok("el menú no salta al repintarse", y > 0 and p.evaluate("() => !window.viejo.isConnected && document.querySelector('.lado').scrollTop") == y, y)
+    # La página conserva el nodo del menú al repintarse (solo cambia lo distinto): se fuerza un repintado y se mira que ni se cambie ni se mueva.
+    p.wait_for_timeout(3000); p.evaluate("async () => (await import('/web/nucleo.js')).pintar(true)"); p.wait_for_timeout(300)
+    ok("el menú no salta al repintarse", y > 0 and p.evaluate("() => window.viejo === document.querySelector('.lado') && window.viejo.isConnected") and p.evaluate("() => document.querySelector('.lado').scrollTop") == y, (y, p.evaluate("() => document.querySelector('.lado').scrollTop")))
     ok("sin errores de JavaScript", not errores, errores[:4]); nav.close()
 print("FALLOS", fallos); sys.exit(bool(fallos))

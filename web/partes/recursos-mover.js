@@ -73,7 +73,9 @@ function arrastrar(ev, r, estirar) {
     soltar(b);
   };
   addEventListener("pointermove", mover); addEventListener("pointerup", subir); addEventListener("pointercancel", cancelar); addEventListener("keydown", tecla);
-  ev.preventDefault(); ev.currentTarget.focus();
+  ev.preventDefault();
+  // Sin desplazar la página: ese salto contaría como minutos arrastrados.
+  ev.currentTarget.focus({ preventScroll: true });
 }
 
 // Mayús y flechas mueven; Alt y flechas arriba y abajo alargan o acortan. Intro guarda y Esc descarta.

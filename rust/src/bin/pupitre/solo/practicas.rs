@@ -10,7 +10,7 @@ use rusqlite::{Params, params_from_iter};
 use sesion::consultas::{filas, gobierna};
 use std::collections::{HashMap, HashSet};
 mod atascados;
-mod comprobaciones;
+pub(super) mod comprobaciones;
 mod fondo;
 mod guardia;
 mod guiones;

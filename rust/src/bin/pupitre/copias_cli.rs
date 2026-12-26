@@ -4,7 +4,10 @@ use crate::{
     Error,
     motor::{CARPETA as CARPETA_KVM, POZO as POZO_KVM, almacen::Almacen},
     solo::{
-        copias::formato::{self, Disco, Manifiesto, Marcha},
+        copias::{
+            cifrado::{self, Clave},
+            formato::{self, Disco, Manifiesto, Marcha},
+        },
         motor::base_escrita,
     },
 };
@@ -144,12 +147,16 @@ fn listar(carpeta: &Path) -> Result<(), Error> {
         let m = Manifiesto::leer(&d)?;
         let nombre = formato::nombre(&d);
         let gb = formato::tamano(&d, &m).0 as f64 / GIB as f64;
+        let cifrada = if m.cifrado.is_some() { ", cifrada" } else { "" };
         let sin = if m.saltados.is_empty() {
             String::new()
         } else {
             format!(", {} SIN COPIAR", m.saltados.len())
         };
-        println!("{nombre}  {} discos, {gb:.1} GB{sin}", m.discos.len());
+        println!(
+            "{nombre}  {} discos, {gb:.1} GB{cifrada}{sin}",
+            m.discos.len()
+        );
     }
     Ok(())
 }
@@ -178,12 +185,59 @@ fn restaurar_cli(copia: &Path) -> Result<(), Error> {
         .unwrap_or_else(datos_por_defecto);
     let prefijo = env::var("VDI_PREFIJO").unwrap_or_else(|_| "vdi".into());
     let motor = AlmacenLibvirt::nuevo(prefijo);
-    let m = restaurar(copia, &datos, &motor, |linea| println!("{linea}"))?;
+    let frase = frase_de_consola(copia, &datos)?;
+    let m = restaurar(copia, &datos, &motor, frase.as_deref(), |linea| {
+        println!("{linea}")
+    })?;
     println!("Hecho. Ya puedes arrancar el portal.");
     for x in m.saltados {
         println!("OJO: la copia no incluye {}. {}", x.nombre, x.motivo);
     }
     Ok(())
+}
+
+/// La frase de una copia cifrada, si hace falta: de `VDI_CLAVE_COPIAS` o preguntándola. Con la clave ya en los datos no se pide.
+fn frase_de_consola(copia: &Path, datos: &Path) -> Result<Option<String>, Error> {
+    let Some(c) = Manifiesto::leer(copia)?.cifrado else {
+        return Ok(None);
+    };
+    if let Ok(f) = env::var("VDI_CLAVE_COPIAS") {
+        return Ok(Some(f));
+    }
+    if cifrado::buscar(datos, &c.id)?.is_some() {
+        return Ok(None);
+    }
+    eprintln!("La copia está cifrada. Escribe su clave (se verá en pantalla) y pulsa Intro:");
+    let mut f = String::new();
+    io::stdin().read_line(&mut f)?;
+    Ok(Some(f.trim_end_matches(['\r', '\n']).to_owned()))
+}
+
+fn clave_para_restaurar(
+    m: &Manifiesto,
+    datos: &Path,
+    frase: Option<&str>,
+) -> Result<Option<Clave>, Error> {
+    let Some(c) = &m.cifrado else {
+        return Ok(None);
+    };
+    let clave = match frase {
+        Some(f) => {
+            let sal = base16ct::lower::decode_vec(&c.sal)
+                .ok()
+                .and_then(|s| s.try_into().ok())
+                .ok_or("La copia está dañada: no se entiende su cifrado.")?;
+            Clave::derivar(f, sal)?
+        }
+        None => cifrado::buscar(datos, &c.id)?.ok_or("La copia está cifrada y falta su clave.")?,
+    };
+    if clave.id() != c.id {
+        return Err("Esa no es la clave de esta copia.".into());
+    }
+    if !m.sellado_con(&clave)? {
+        return Err("La copia está dañada: su manifiesto no coincide con la clave.".into());
+    }
+    Ok(Some(clave))
 }
 
 fn datos_por_defecto() -> PathBuf {
@@ -377,9 +431,13 @@ pub fn restaurar(
     copia: &Path,
     datos: &Path,
     motor: &dyn AlmacenCopias,
+    frase: Option<&str>,
     mut di: impl FnMut(&str),
 ) -> Result<Manifiesto, Error> {
     let m = Manifiesto::leer(copia)?;
+    // Antes de tocar nada: sin la clave buena no hay nada que restaurar.
+    let clave = clave_para_restaurar(&m, datos, frase)?;
+    let clave = clave.as_ref();
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -489,7 +547,7 @@ pub fn restaurar(
             None => None,
         };
         let leer = || -> Result<Box<dyn Read + '_>, Error> {
-            let lector = formato::Lee::nuevo(copia, &d.archivo, &marcha)?;
+            let lector = formato::Lee::nuevo(copia, &d.archivo, &marcha, clave)?;
             Ok(match &ruta_base {
                 Some((antes, ruta)) => Box::new(CambiarBase::nuevo(lector, antes, ruta)?),
                 None => Box::new(lector),
@@ -523,13 +581,13 @@ pub fn restaurar(
         di(&format!("[{n}/{total}] {}", d.nombre));
     }
 
-    let mut lector_datos = formato::Lee::nuevo(copia, &m.datos, &marcha)?;
+    let mut lector_datos = formato::Lee::nuevo(copia, &m.datos, &marcha, clave)?;
     extraer_tar(&mut lector_datos, datos)?;
 
     let tmp = datos.join(".portal.db.nueva");
     quitar(&tmp)?;
     {
-        let mut lector_bd = formato::Lee::nuevo(copia, &m.base, &marcha)?;
+        let mut lector_bd = formato::Lee::nuevo(copia, &m.base, &marcha, clave)?;
         let mut f = formato::crear(&tmp)?;
         io::copy(&mut lector_bd, &mut f)?;
         f.sync_all()?;
@@ -545,6 +603,10 @@ pub fn restaurar(
     // Al arrancar se avisa a administración de quién administra en esta copia.
     File::create(datos.join(".restaurado"))?;
     quitar(&a_medias)?;
+    // Para que las siguientes copias sigan cifradas sin volver a escribirla.
+    if let Some(c) = clave {
+        cifrado::guardar(datos, c)?;
+    }
     Ok(m)
 }
 
@@ -959,7 +1021,7 @@ mod tests {
         let d = dir.join(nombre);
         fs::create_dir_all(&d).unwrap();
         let escribir_zst = |archivo: &str, bytes: &[u8]| -> Archivo {
-            let mut e = Escribe::nuevo(&d, archivo.to_owned()).unwrap();
+            let mut e = Escribe::nuevo(&d, archivo.to_owned(), None).unwrap();
             e.write_all(bytes).unwrap();
             e.cerrar().unwrap()
         };
@@ -1160,6 +1222,15 @@ mod tests {
     }
     /// `carpeta`: la que tenía escrita el escritorio para su plantilla.
     fn copia_desde(dir: &Path, base_del_hijo: &str, carpeta: &str) -> PathBuf {
+        copia_cifrada(dir, base_del_hijo, carpeta, None)
+    }
+
+    fn copia_cifrada(
+        dir: &Path,
+        base_del_hijo: &str,
+        carpeta: &str,
+        clave: Option<&Clave>,
+    ) -> PathBuf {
         let bd = dir.join("origen.db");
         let _ = fs::remove_file(&bd);
         let db = Connection::open(&bd).unwrap();
@@ -1177,7 +1248,7 @@ mod tests {
         let d = dir.join("copia-20260101-100000");
         fs::create_dir_all(&d).unwrap();
         let zst = |archivo: &str, bytes: &[u8]| {
-            let mut e = Escribe::nuevo(&d, archivo.to_owned()).unwrap();
+            let mut e = Escribe::nuevo(&d, archivo.to_owned(), clave).unwrap();
             e.write_all(bytes).unwrap();
             serde_json::to_value(e.cerrar().unwrap()).unwrap()
         };
@@ -1212,13 +1283,29 @@ mod tests {
         });
         m["firma"] = formato::firma(&m).into();
         fs::write(d.join("manifiesto.json"), formato::volcar(&m, false)).unwrap();
+        if let Some(c) = clave {
+            // El mismo manifiesto, sellado como lo deja el portal.
+            let mut m = Manifiesto::leer(&d).unwrap();
+            m.sellar(c).unwrap();
+            fs::remove_file(d.join("manifiesto.json")).unwrap();
+            m.escribir(&d).unwrap();
+        }
         d
     }
 
     fn sale(copia: &Path, datos: &Path, motor: &Falso) -> Result<(), String> {
+        sale_con(copia, datos, motor, None)
+    }
+
+    fn sale_con(
+        copia: &Path,
+        datos: &Path,
+        motor: &Falso,
+        frase: Option<&str>,
+    ) -> Result<(), String> {
         // Otra prueba que esté lanzando un programa hereda el cerrojo un instante.
         for _ in 0..50 {
-            match restaurar(copia, datos, motor, |_| {}) {
+            match restaurar(copia, datos, motor, frase, |_| {}) {
                 Err(e) if e.to_string().contains("está en marcha") => {
                     std::thread::sleep(Duration::from_millis(20));
                 }
@@ -1307,6 +1394,41 @@ mod tests {
         let hijo = motor.discos.borrow()["vdi-e1.qcow2"].0.clone();
         let texto = String::from_utf8_lossy(&hijo);
         assert!(texto.contains("/p/vdi-plantilla-a.qcow2") && !texto.contains("/antes/"));
+    }
+
+    #[test]
+    fn restaura_una_cifrada_solo_con_su_clave() {
+        const FRASE: &str = "la frase de las copias";
+        let tmp = tempfile::tempdir().unwrap();
+        let clave = Clave::nueva(FRASE).unwrap();
+        let copia = copia_cifrada(tmp.path(), "vdi-plantilla-a.qcow2", "/p", Some(&clave));
+        let datos = tmp.path().join("datos");
+        let motor = Falso::nuevo("vdi");
+        for (frase, motivo) in [
+            (None, "falta su clave"),
+            (Some("corta"), "entre 12 y 200"),
+            (Some("otra frase distinta"), "no es la clave"),
+        ] {
+            let e = sale_con(&copia, &datos, &motor, frase).unwrap_err();
+            assert!(e.contains(motivo), "{e}");
+            assert!(!datos.exists() && motor.nombres() == ["debian.qcow2"]);
+        }
+        // Un manifiesto cambiado, aunque su firma sin clave cuadre, no entra.
+        let ruta = copia.join("manifiesto.json");
+        let bueno = fs::read_to_string(&ruta).unwrap();
+        let mut m: Value = serde_json::from_str(&bueno).unwrap();
+        m["quien"] = "otro".into();
+        m["firma"] = formato::firma(&m).into();
+        fs::write(&ruta, formato::volcar(&m, false)).unwrap();
+        let e = sale_con(&copia, &datos, &motor, Some(FRASE)).unwrap_err();
+        assert!(e.contains("no coincide con la clave"), "{e}");
+        fs::write(&ruta, bueno).unwrap();
+        sale_con(&copia, &datos, &motor, Some(FRASE)).unwrap();
+        assert_eq!(
+            fs::read(datos.join("fotos/a.jpg")).unwrap(),
+            b"foto".to_vec()
+        );
+        assert!(cifrado::buscar(&datos, &clave.id()).unwrap().is_some());
     }
 
     #[test]

@@ -31,7 +31,7 @@ async function renovar(ruta) {
   Object.assign(x, { dato, mal, hora: Date.now(), pidiendo: false });
   if (cambia && datos && VISTAS[ruta] === aqui()) pintar(true);
 }
-const VISTAS = { papelera: "papelera", "despliegues-borrados": "papelera", almacenaje: "almacenamiento", almacenes: "almacenamiento", copias: "copias" };
+const VISTAS = { papelera: "papelera", "despliegues-borrados": "papelera", almacenaje: "almacenamiento", almacenes: "almacenamiento", copias: "copias", "copias/escritorios": "copias" };
 const alEntrar = (ruta) => () => { if (sabido.has(ruta)) renovar(ruta); };
 ganchos.datos.push(() => {
   for (const [ruta, vista] of Object.entries(VISTAS)) if (vista === aqui() && sabido.has(ruta) && Date.now() - sabido.get(ruta).hora > (ruta === "almacenaje" || ruta === "almacenes" && sabido.get(ruta).dato?.traslado?.fase !== "moviendo" ? 10000 : 2500)) renovar(ruta);
@@ -248,12 +248,27 @@ async function huerfanos() {
 
 // Copias de seguridad. El asistente para sacarlas del servidor está en copias-fuera.js
 const DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
+// Solo el portal que sabe cifrar manda «cifrado»: con el otro, estas casillas no salen.
+function casillasCifrado(r) {
+  if (!("cifrado" in r)) return [];
+  const frase = (nombre, etiqueta, ayuda) => [nombre, etiqueta, { type: "password", required: false, minlength: 12, maxlength: 200, autocomplete: "new-password", ayuda }];
+  return [["cifrar", "Cifrar las copias", { type: "checkbox", checked: r.cifrado, ayuda: "Apunta la frase fuera de este servidor. Sin ella no se pueden recuperar las copias en un servidor nuevo, y nadie puede sacarla." }],
+    [frase("frase", r.cifrado ? "Frase nueva" : "Frase", r.cifrado ? "Déjala vacía para seguir con la de ahora." : "De 12 a 200 caracteres."), frase("repetida", "Repite la frase")]];
+}
+// Devuelve lo que hay que añadir a los ajustes: nada si no cambia, la frase nueva o false para dejar de cifrar.
+function cambioCifrado(r, d) {
+  if (!("cifrado" in r)) return {};
+  if (!d.cifrar) return r.cifrado ? { cifrado: false } : {};
+  if ((d.frase || "") !== (d.repetida || "")) throw new Error("Las dos frases no coinciden.");
+  if (!d.frase && !r.cifrado) throw new Error("Escribe la frase con la que cifrar las copias.");
+  return d.frase ? { cifrado: d.frase } : {};
+}
 function ajustarCopias(r) {
   const a = r.ajustes;
   pedir("Copias de seguridad", null, [["activa", "Hacer copias automáticas", { type: "checkbox", checked: a.activa }], [["cada", "Cada cuánto", { opciones: [["dia", "Cada día"], ["semana", "Cada semana"]], value: a.cada }], ["dia", "Si es cada semana, el", { opciones: DIAS.map((t, n) => [String(n), t]), value: String(a.dia) }]],
     [["hora", "Hora", { type: "time", value: a.hora }], ["conservar", "Copias que se conservan", { type: "number", min: 1, max: 60, value: a.conservar }]],
-    ["carpeta", "Carpeta del servidor", { value: a.carpeta, required: false, placeholder: r.por_defecto, spellcheck: "false", ayuda: "Para cambiarla es más fácil «Guardarlas en otro equipo». Vacío usa la carpeta de siempre." }]],
-  "Guardar", (d) => api("copias/ajustes", "POST", { activa: d.activa, cada: d.cada, dia: +d.dia, hora: d.hora, conservar: +d.conservar, carpeta: d.carpeta }).then(() => { sabido.get("copias").hora = 0; avisar("Ajustes guardados."); }));
+    ["carpeta", "Carpeta del servidor", { value: a.carpeta, required: false, placeholder: r.por_defecto, spellcheck: "false", ayuda: "Para cambiarla es más fácil «Guardarlas en otro equipo». Vacío usa la carpeta de siempre." }], ...casillasCifrado(r)],
+  "Guardar", async (d) => api("copias/ajustes", "POST", { activa: d.activa, cada: d.cada, dia: +d.dia, hora: d.hora, conservar: +d.conservar, carpeta: d.carpeta, ...cambioCifrado(r, d) }).then(() => { sabido.get("copias").hora = 0; avisar("Ajustes guardados."); }));
 }
 function verSaltados(c) {
   const d = dialogo("Lo que falta en esta copia", h("p", { class: "tenue" }, "Estos discos no se pudieron copiar bien y se han dejado fuera. El resto de la copia sirve."), h("div", { class: "corredera", tabindex: "0", role: "group", "aria-label": "Lista" }, cuadro(["Disco", "Por qué"], c.saltados.map((s) => [s.nombre, s.motivo]))), h("div", { class: "fila pie" }, h("button", { onclick: () => d.close() }, "Cerrar")));
@@ -262,6 +277,15 @@ function recuperar(c) {
   const l = [...c.escritorios].sort((a, b) => `${a.dueno_nombre} ${a.nombre}`.localeCompare(`${b.dueno_nombre} ${b.nombre}`, "es"));
   pedir("Recuperar un escritorio", `Vuelve a como estaba el ${cuando(c.cuando)}. Si todavía existe, lo que hay ahora ${c.escritorios.some((e) => e.ahora && !guarda(e.categoria)) ? "se pierde si en su categoría no se guarda lo eliminado" : "se guarda como punto de recuperación"}. Si tiene un segundo disco, ese se queda como está.`, [["escritorio", "Escritorio", { opciones: l.map((e) => [e.id, `${e.dueno_nombre || "?"}: ${e.nombre}${!e.ahora ? " (ya no existe)" : e.ahora === "papelera" ? " (en la papelera)" : ""}`]) }]], "Recuperar",
     async (d) => { await api(`copias/${c.id}/recuperar`, "POST", d); sabido.get("copias").hora = 0; });
+}
+// Solo el portal en Rust sabe contestar esto: con el de Python no se enseña nada.
+function porEscritorio() {
+  const x = traer("copias/escritorios"), l = x.dato?.escritorios;
+  if (!l?.length) return null;
+  const sin = l.filter((e) => !e.copia).length;
+  return h("details", { class: "caja", "data-k": "por-escritorio" }, h("summary", {}, icono("copia"), sin ? `Última copia de cada escritorio: ${varios(sin, "escritorio sin copia", "escritorios sin copia")}` : "Última copia de cada escritorio"),
+    h("p", { class: "tenue" }, "La copia más reciente que tiene su disco de ahora y no ha fallado al comprobarla. Lo hecho después no está en ella."),
+    cuadro(["Escritorio", "De", "Última copia buena"], l.map((e) => [e.nombre, e.dueno_nombre, !e.copia ? "Ninguna" : h("span", { class: "junto" }, cuando(e.cuando) + (e.comprobada ? "" : " · sin comprobar"))])));
 }
 function verCopias() {
   const x = traer("copias"), r = x.dato, cabeza = cinta("Copias de seguridad", "Cuentas, ajustes, plantillas y discos, para poder rehacerlo todo");
@@ -273,12 +297,14 @@ function verCopias() {
     t && h("div", { class: "caja trabajo", role: "status" }, h("div", { class: "entre" }, h("div", {}, h("strong", {}, t.que), h("div", { class: "tenue" }, t.texto)), h("button", { class: "suave", onclick: () => hacer(() => api("copias/parar", "POST")) }, "Detener")), t.total > 0 ? barra(Math.min(t.hecho, t.total), t.total, "Avance") : h("progress", { class: "uso", "aria-label": "En marcha" })),
     h("div", { class: "util con-texto" }, h("p", { class: "tenue" }, a.activa ? `Se hace sola ${a.cada === "dia" ? "cada día" : `cada ${DIAS[a.dia]}`} a las ${a.hora}. Se conservan ${varios(a.conservar, "copia", "copias")}.` : "Las copias automáticas están desactivadas.", !r.mal && ` Quedan ${peso(r.libre)} en la carpeta de copias.`),
       boton("disco", "Guardarlas en otro equipo", "suave", () => otroEquipo(r)), boton("ajustes", "Ajustes", "suave", () => ajustarCopias(r)), boton("copia", "Hacer una copia ahora", null, () => hacer(() => api("copias", "POST")), { disabled: ocupado || !!r.mal })),
-    r.copias.length ? cuadro(["Fecha", "Contiene", "Tamaño", "Estado", ""], r.copias.map((c) => [h("div", { class: "junto" }, h("strong", {}, c.cuando ? cuando(c.cuando) : c.id), c.quien && h("div", { class: "tenue" }, c.quien === "El portal" ? "Automática" : `Pedida por ${c.quien}`)),
+    r.copias.length ? cuadro(["Fecha", "Contiene", "Tamaño", "Estado", ""], r.copias.map((c) => [h("div", { class: "junto" }, h("strong", {}, c.cuando ? cuando(c.cuando) : c.id), c.quien && h("div", { class: "tenue" }, c.quien === "El portal" ? "Automática" : `Pedida por ${c.quien}`), c.cifrada && h("div", { class: "tenue" }, "Cifrada")),
       c.mal ? c.mal : h("div", { class: "junto" }, varios(c.discos, "disco", "discos"), c.vivos > 0 && h("div", { class: "tenue" }, `${varios(c.vivos, "copiado", "copiados")} en marcha`)), c.mal ? "–" : h("div", { class: "junto" }, peso(c.bytes), c.propios < c.bytes && h("div", { class: "tenue" }, `${peso(c.propios)} solo suyos`)), estado(c),
       h("td", { class: "fin" }, h("div", { class: "fila" }, !c.mal && h("button", { class: "suave", disabled: ocupado || !c.escritorios.length, onclick: () => recuperar(c) }, "Recuperar un escritorio"),
         menuDe("k" + c.id, [!c.mal && !ocupado && ["Comprobar que está bien", () => hacer(() => api(`copias/${c.id}/comprobar`, "POST"))], !c.mal && c.saltados.length > 0 && ["Ver lo que falta", () => verSaltados(c)],
           !ocupado && ["Eliminar", () => confirmar("Eliminar la copia", `Se borra para siempre la copia${c.cuando ? ` del ${cuando(c.cuando)}` : ""}. Las demás no cambian.`, "Eliminar", () => hacer(() => api("copias/" + c.id, "DELETE"))), 1]])))])) : !r.mal && vacio("Todavía no hay copias", "Haz una ahora o activa las automáticas en Ajustes. Los escritorios pueden seguir en marcha."),
-    r.ruta && h("details", { class: "caja rehacer", "data-k": "rehacer" }, h("summary", {}, icono("info"), "Cómo rehacer el portal entero"), h("p", {}, "En un servidor con Pupitre recién instalado y parado, abre una terminal en la carpeta del portal y ejecuta:"), h("p", {}, h("code", { class: "orden" }, `python -m vdi.copias restaurar ${r.ruta}/${r.copias[0]?.id || "copia-…"}`)),
+    r.copias.length > 0 && porEscritorio(),
+    r.ruta && h("details", { class: "caja rehacer", "data-k": "rehacer" }, h("summary", {}, icono("info"), "Cómo rehacer el portal entero"), h("p", {}, "En un servidor con Pupitre recién instalado y parado, abre una terminal en la carpeta del portal y ejecuta:"), h("p", {}, h("code", { class: "orden" }, `${r.copias[0]?.cifrada ? "pupitre copias" : "python -m vdi.copias"} restaurar ${r.ruta}/${r.copias[0]?.id || "copia-…"}`)),
+      r.copias[0]?.cifrada && h("p", {}, "Está cifrada: te pedirá la frase."),
       h("p", { class: "tenue" }, "Comprueba la copia antes de empezar y no toca un portal que ya tenga cuentas. Al terminar, inicia el portal: todos los escritorios estarán parados."))];
 }
 ganchos.encima.push(() => datos?.copias?.aviso && aqui() !== "copias" ? [h("p", { class: "nota mal arriba" }, datos.copias.aviso, " ", h("a", { href: "#copias" }, "Ver copias"))] : []);

@@ -1,5 +1,9 @@
 //! Lo que hay dentro de una copia. Es un contrato con `vdi/copias.py`: lo escrito aquí se comprueba y se recupera allí, y al revés.
-use super::{Fallo, Res, conflicto};
+use super::{
+    Fallo, Res,
+    cifrado::{Cifra, Clave, Descifra},
+    conflicto,
+};
 use rustix::fs::{Advice, OFlags, fadvise};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -165,16 +169,17 @@ impl<W: Write> Write for Cuenta<W> {
 /// Comprime en un archivo nuevo y apunta la huella de lo que entra y la de lo que sale.
 pub(crate) struct Escribe {
     nombre: String,
-    dentro: Cuenta<zstd::stream::write::Encoder<'static, Cuenta<File>>>,
+    dentro: Cuenta<zstd::stream::write::Encoder<'static, Cifra<Cuenta<File>>>>,
 }
 impl Escribe {
-    pub(crate) fn nuevo(carpeta: &Path, nombre: String) -> io::Result<Self> {
+    pub(crate) fn nuevo(carpeta: &Path, nombre: String, clave: Option<&Clave>) -> io::Result<Self> {
         let cuenta = |f| Cuenta {
             f,
             h: Sha256::new(),
             n: 0,
         };
-        let mut z = zstd::stream::write::Encoder::new(cuenta(crear(&carpeta.join(&nombre))?), 3)?;
+        let f = Cifra::nuevo(cuenta(crear(&carpeta.join(&nombre))?), clave)?;
+        let mut z = zstd::stream::write::Encoder::new(f, 3)?;
         z.multithread(4)?;
         Ok(Self {
             nombre,
@@ -186,7 +191,7 @@ impl Escribe {
         })
     }
     pub(crate) fn cerrar(self) -> io::Result<Archivo> {
-        let fuera = self.dentro.f.finish()?;
+        let fuera = self.dentro.f.finish()?.cerrar()?;
         fuera.f.sync_all()?;
         // Se suelta de la memoria para que la comprobación lo lea del disco de verdad.
         let _ = fadvise(&fuera.f, 0, None, Advice::DontNeed);
@@ -209,7 +214,7 @@ impl Write for Escribe {
 }
 /// Contenido descomprimido. El final solo llega si la huella coincide: quien lo use no debe dar nada por bueno hasta agotarlo.
 pub(crate) struct Lee<'a> {
-    z: zstd::stream::read::Decoder<'static, io::BufReader<File>>,
+    z: zstd::stream::read::Decoder<'static, io::BufReader<Descifra<File>>>,
     ficha: &'a Archivo,
     marcha: &'a Marcha<'a>,
     h: Sha256,
@@ -220,9 +225,23 @@ impl<'a> Lee<'a> {
         carpeta: &Path,
         ficha: &'a Archivo,
         marcha: &'a Marcha<'a>,
+        clave: Option<&Clave>,
     ) -> io::Result<Self> {
+        let danado = || {
+            io::Error::other(Fallo::conflicto(format!(
+                "El archivo {} de la copia está dañado.",
+                ficha.archivo
+            )))
+        };
+        let f =
+            Descifra::nuevo(abrir(&carpeta.join(&ficha.archivo))?, clave).map_err(|e| {
+                match e.kind() {
+                    io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof => danado(),
+                    _ => e,
+                }
+            })?;
         Ok(Self {
-            z: zstd::stream::read::Decoder::new(abrir(&carpeta.join(&ficha.archivo))?)?,
+            z: zstd::stream::read::Decoder::new(f)?,
             ficha,
             marcha,
             h: Sha256::new(),
@@ -305,6 +324,14 @@ pub(super) struct Escritorio {
     pub(super) estado: String,
     pub(super) volumen: String,
 }
+/// Con qué clave está cifrada una copia. Las cifradas son de otro formato: quien no sepa leerlas las rechaza enteras.
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct Cifrado {
+    pub(crate) id: String,
+    pub(crate) sal: String,
+    #[serde(default)]
+    sello: String,
+}
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Manifiesto {
     pub(super) formato: i64,
@@ -316,6 +343,8 @@ pub(crate) struct Manifiesto {
     pub(super) escritorios: Vec<Escritorio>,
     pub(crate) base: Archivo,
     pub(crate) datos: Archivo,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) cifrado: Option<Cifrado>,
 }
 impl Manifiesto {
     pub(crate) fn archivos(&self) -> impl Iterator<Item = &Archivo> {
@@ -323,10 +352,38 @@ impl Manifiesto {
             .into_iter()
             .chain(self.discos.iter().map(|d| &d.archivo))
     }
+    fn sello(&self, clave: &Clave) -> Res<String> {
+        let mut v = serde_json::to_value(self)?;
+        if let Some(o) = v["cifrado"].as_object_mut() {
+            o.remove("sello");
+        }
+        Ok(clave.sello(volcar(&v, true).as_bytes()))
+    }
+    /// Se llama al final, con todo lo demás ya puesto.
+    pub(crate) fn sellar(&mut self, clave: &Clave) -> Res<()> {
+        self.formato = 2;
+        self.cifrado = Some(Cifrado {
+            id: clave.id(),
+            sal: base16ct::lower::encode_string(&clave.sal),
+            sello: String::new(),
+        });
+        let sello = self.sello(clave)?;
+        if let Some(c) = &mut self.cifrado {
+            c.sello = sello;
+        }
+        Ok(())
+    }
+    /// ¿Es de esta clave y nadie ha cambiado el manifiesto?
+    pub(crate) fn sellado_con(&self, clave: &Clave) -> Res<bool> {
+        let Some(c) = &self.cifrado else {
+            return Ok(false);
+        };
+        Ok(c.id == clave.id() && c.sello == self.sello(clave)?)
+    }
     pub(super) fn disco(&self, volumen: &str) -> Option<&Disco> {
         self.discos.iter().find(|d| d.volumen == volumen)
     }
-    pub(super) fn escribir(&self, carpeta: &Path) -> Res<()> {
+    pub(crate) fn escribir(&self, carpeta: &Path) -> Res<()> {
         let mut v = serde_json::to_value(self)?;
         v["firma"] = firma(&v).into();
         let mut f = crear(&carpeta.join("manifiesto.json"))?;
@@ -354,7 +411,7 @@ impl Manifiesto {
             return None;
         }
         let m = serde_json::from_value::<Self>(v).ok()?;
-        (m.formato == 1
+        (m.formato == if m.cifrado.is_some() { 2 } else { 1 }
             && m.archivos().all(|a| dentro(&a.archivo))
             && m.discos.iter().all(|d| volumen(&d.volumen)))
         .then_some(m)

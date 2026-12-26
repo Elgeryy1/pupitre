@@ -144,7 +144,7 @@ fn campo(f: &Value, d: &Value, donde: &str) -> Res<Value> {
 }
 
 /// Criterios tal como se guardan. Lo que no se conoce se descarta; lo que está mal se dice.
-pub(super) fn revisar(lista: &Value) -> Res<Vec<Value>> {
+pub(in crate::solo) fn revisar(lista: &Value) -> Res<Vec<Value>> {
     let Some(l) = lista.as_array().filter(|l| l.len() <= MAX_CRITERIOS) else {
         return mal(&format!("El máximo es {MAX_CRITERIOS} criterios."));
     };
@@ -480,7 +480,7 @@ fn respuesta_web(t: &str) -> Option<&str> {
 }
 
 /// Corrige un escritorio: `[{id, pasa, dice, salida, ms}]`. Un criterio que falla no para a los demás. Bloquea: va en un hilo.
-pub(super) fn ejecutar<'a>(
+pub(in crate::solo) fn ejecutar<'a>(
     abrir: impl Fn() -> Result<Invitado<'a>, Falla>,
     criterios: &[Value],
 ) -> Vec<Value> {
@@ -551,7 +551,7 @@ pub(super) fn suma<'a>(l: impl Iterator<Item = &'a Value>) -> Value {
     if entero { json!(n) } else { redondo(&json!(f)) }
 }
 /// La nota es solo una propuesta. Lo que no se ha podido comprobar no suma, pero se cuenta aparte: no es un cero.
-pub(super) fn puntuar(criterios: &[Value], resultados: &[Value]) -> Value {
+pub(in crate::solo) fn puntuar(criterios: &[Value], resultados: &[Value]) -> Value {
     let pasa = |x: &Value| por(resultados, x);
     let maximo = suma(criterios.iter().map(|x| &x["puntos"]));
     let puntos = suma(

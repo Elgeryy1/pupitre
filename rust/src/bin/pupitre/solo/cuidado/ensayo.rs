@@ -339,7 +339,8 @@ impl PortalSolo {
                         }
                     }
                 };
-                Self::traer_prueba(k, &u.carpeta, x, (v, base), corte, &sigue)
+                let (clave, de) = (u.clave(), &u.carpeta);
+                Self::traer_prueba(k, de, x, (v, base), corte, &sigue, clave)
             };
             let como = ("traer", &poner as &_);
             fallo = self.ensayar("copia", "aislada", &x.equipo, x.con_base(), como)?;

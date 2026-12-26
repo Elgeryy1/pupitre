@@ -28,6 +28,12 @@ pub(in crate::solo) struct Ultima {
     pub carpeta: PathBuf,
     pub cuando: f64,
     pub candidatos: Vec<Candidato>,
+    pub(super) clave: Option<Clave>,
+}
+impl Ultima {
+    pub(in crate::solo) fn clave(&self) -> Option<&Clave> {
+        self.clave.as_ref()
+    }
 }
 /// Cómo queda la comprobación si no se llega a encender nada: «luego» o «mal», y por qué.
 type Sin<T> = Result<T, (&'static str, String)>;
@@ -96,7 +102,8 @@ impl PortalSolo {
                 corte: &corte,
                 sigue: &|_| (),
             };
-            let bd = recuperar::leer_base(&d, &m, &marcha)?;
+            let clave = self.copias.clave_de(&m)?;
+            let bd = recuperar::leer_base(&d, &m, &marcha, clave.as_ref())?;
             let escritorios = filas(&bd, "SELECT * FROM escritorios", [])?;
             let mut plantillas = filas(&bd, "SELECT * FROM plantillas", [])?;
             for x in &mut plantillas {
@@ -108,9 +115,9 @@ impl PortalSolo {
                 (y["id"], y["volumen"]) = (x["id"].take(), x["volumen"].take());
                 *x = y;
             }
-            Ok((m, escritorios, plantillas))
+            Ok((m, escritorios, plantillas, clave))
         };
-        let (m, escritorios, plantillas) = leer().map_err(|e| {
+        let (m, escritorios, plantillas, clave) = leer().map_err(|e| {
             eprintln!("comprobar la última copia: {e}");
             if !d.is_dir() {
                 let ido = "No se ha podido leer la última copia de seguridad.";
@@ -137,6 +144,7 @@ impl PortalSolo {
             carpeta: d,
             cuando: m.cuando,
             candidatos,
+            clave,
         })
     }
     /// Deja listos los discos de la máquina de prueba. También la base sale de la copia: se prueba que con ella basta.
@@ -147,13 +155,14 @@ impl PortalSolo {
         (volumen, base): (&str, &str),
         corte: &AtomicBool,
         sigue: &(dyn Fn(u64) + Sync),
+        clave: Option<&Clave>,
     ) -> Result<(), Error> {
         let marcha = Marcha { corte, sigue };
         if let Some(b) = &x.base {
-            k.recibir(base, &mut Lee::nuevo(de, &b.archivo, &marcha)?, None)?;
+            k.recibir(base, &mut Lee::nuevo(de, &b.archivo, &marcha, clave)?, None)?;
             k.incorporar(base, b.capacidad, None)?;
         }
-        let mut datos = Lee::nuevo(de, &x.disco.archivo, &marcha)?;
+        let mut datos = Lee::nuevo(de, &x.disco.archivo, &marcha, clave)?;
         let suya = x.base.as_ref().map(|_| base);
         if let Some(b) = &x.base {
             let mut datos = motor::con_base(datos, &b.volumen, &k.ruta(base))?;

@@ -61,7 +61,7 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 **Abrir el escritorio**
 - ⬜ Estado del Escritorio remoto a la vista antes de pulsar (hecho para todas las formas de abrir en la rama `g/visor-listo`, sin unir)
 - ⬜ Enlace sin cuenta también con SPICE y Escritorio remoto
-- ⬜ Cifrar SPICE
+- ✅ Cifrar SPICE (en el portal en Rust, con HTTPS propio o con certificado)
 - ⬜ Micrófono e impresión
 - 🔒 Todo por los puertos web normales: hace falta administrar el servidor
 - 🔒 VPN por persona: permiso, puerto en el router y administrar el servidor. Hay base en VortexVDI
@@ -85,8 +85,8 @@ Nada de esas ocho piezas está todavía en el portal en uso.
 - ⬜ Mandar a la papelera lo que nadie usa, con aviso: apagado de fábrica, con fecha, tope diario y sin borrar nada del todo (solo portal en Rust; hecho en la rama `g/limpieza-desuso`, sin unir)
 - ⬜ Previsión: «a este ritmo se llena en 18 días» (hecha en la rama `g/prevision-disco`, sin unir)
 - ⬜ Ensayo semanal: restaurar una copia y ver que arranca (empezado en `servidor`)
-- ⬜ Copias cifradas y que no arranquen en hora de clase
-- ⬜ Decir por escritorio cuándo fue su última copia buena
+- ✅ Copias cifradas y que no arranquen en hora de clase (solo en el portal Rust)
+- ⬜ Decir por escritorio cuándo fue su última copia buena (hecho en Rust en la rama `t/ultima-copia`, sin unir ni probar en el navegador)
 - ⬜ Varios almacenes y mover discos entre ellos (hecho en `g/varios-almacenes`, sin unir)
 
 **Reservas, uso y avisos**
@@ -158,7 +158,7 @@ Solo propone: decide siempre una persona.
 - 🔒 Elegir proveedor y gasto de la IA, y permiso del centro para datos de alumnos
 
 ### Moodle
-- ⬜ Reintentar solo el envío de la nota si Moodle no contesta: comprobar cómo queda hoy
+- ✅ Reintentar solo el envío de la nota si Moodle no contesta: espera 30 s, se dobla hasta una hora y a los 12 intentos queda en fallo, con «Reintentar» (probado con un Moodle simulado; falta uno real)
 - ⬜ Probar el plugin y Pupitre juntos
 - ⬜ Previsión de disco al crear una tarea
 - ⬜ Rúbricas y prórrogas de Moodle

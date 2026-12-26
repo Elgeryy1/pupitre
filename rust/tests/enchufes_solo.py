@@ -16,9 +16,10 @@ from xml.etree import ElementTree
 
 import aiohttp
 from papelera import preparar
-from solo_base import Falso, igual, portales, web
+from solo_base import Falso, igual, portales, web, tramo_de_puertos
 
 logging.getLogger("vdi").setLevel(logging.CRITICAL)      # los fallos de Python son a propósito
+tramo_de_puertos()
 BIN=Path(sys.argv[1]).resolve()
 LOCAL="127.0.0.1"
 AVISO="Para e inicia el escritorio para recuperar la red de prácticas."

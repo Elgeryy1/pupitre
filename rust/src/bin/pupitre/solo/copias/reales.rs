@@ -99,6 +99,7 @@ impl Todo {
         let x = x.ok_or_else(|| Fallo::conflicto("No está.".into()))?;
         let disco = m.disco(&x.volumen).cloned();
         self.p.traer_escritorio(&Pedido {
+            clave: None,
             copia: d.into(),
             x,
             disco: disco.ok_or_else(|| Fallo::conflicto("Sin disco.".into()))?,
@@ -230,6 +231,24 @@ fn parar_a_media_copia_no_deja_nada() -> Result<(), Error> {
     t.sql("DELETE FROM sobrantes")?;
     faenas::soltar_copias(&k, &t.p.estado()?.bd.0)?;
     assert_eq!(t.m.veces("abortar"), antes + 1);
+    Ok(())
+}
+
+#[test]
+fn un_resto_que_se_esta_borrando_no_estorba() -> Result<(), Error> {
+    let t = preparar()?;
+    let resto = "vdi-e-g2.qcow2";
+    t.m.poner(resto, &lleno(3), Some("vdi-base"))?;
+    t.sql("INSERT INTO sobrantes VALUES('vdi-e-g2.qcow2')")?;
+    // Como la limpieza mientras cumple la orden de borrarlo.
+    let borrando = faenas::Reserva::nueva(&t.p.real()?, resto);
+    let acaba = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        drop(borrando);
+    });
+    let mut obra = recuperar::Obra::nueva(&t.p);
+    obra.apartar(resto)?;
+    acaba.join().map_err(|_| "El hilo se ha caído.")?;
     Ok(())
 }
 

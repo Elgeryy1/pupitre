@@ -13,7 +13,7 @@ use std::{
     os::fd::OwnedFd,
 };
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream, UnixStream},
     time::timeout,
 };
@@ -26,6 +26,8 @@ const SALUDO: Duration = Duration::from_secs(10);
 const SALUDO_RDP: Duration = Duration::from_secs(6);
 /// Al mover ventanas llegan muchas medidas seguidas: solo cuenta la última.
 const CALMA: Duration = Duration::from_millis(400);
+/// Cada cuánto se mira si un examen ha empezado a limitar lo que un programa tiene abierto.
+const REPASO_LIMITES: std::time::Duration = std::time::Duration::from_secs(2);
 const CANALES: usize = 12;
 const PASOS: usize = 2000;
 const CABEZA: usize = 65536;
@@ -309,7 +311,7 @@ fn escribir(
     c: &Contexto<'_>,
     (id, nombre): (&str, &str),
     rdp: bool,
-    (servidor, ficha): (&str, &str),
+    (servidor, ficha, cifrado): (&str, &str, Option<(String, String)>),
 ) -> Result<Value, Error> {
     let g = visores::general(c.bd)?;
     if rdp {
@@ -338,8 +340,17 @@ fn escribir(
     }
     let usb = g["usb"] == true && examen::sin(c.bd, id)?.tiene("usb");
     let puerto = c.aula.puertas.puerto("programa");
+    // Con certificado, el programa cifra dentro del túnel: confía en él y exige ese nombre, no el de la ficha.
+    let pantalla = match cifrado {
+        Some((confia, nombre)) => {
+            let linea = |t: &str| t.replace('\\', "\\\\").replace('\n', "\\n");
+            let (nombre, confia) = (linea(&nombre), linea(&confia));
+            format!("tls-port=5900\nhost-subject={nombre}\nca={confia}")
+        }
+        None => "port=5900".into(),
+    };
     let l = format!(
-        "[virt-viewer]\ntype=spice\nhost=pupitre-{ficha}\nport=5900\nproxy=http://{servidor}:{puerto}\npassword=pupitre\ndelete-this-file=1\n\
+        "[virt-viewer]\ntype=spice\nhost=pupitre-{ficha}\n{pantalla}\nproxy=http://{servidor}:{puerto}\npassword=pupitre\ndelete-this-file=1\n\
         title={titulo}\nenable-usbredir={}\nenable-usb-autoshare=0\ntoggle-fullscreen=shift+f11\nrelease-cursor=shift+f12\nsecure-attention=ctrl+alt+end\n",
         u8::from(usb)
     );
@@ -399,6 +410,7 @@ impl PortalSolo {
             ));
         };
         let ficha = base16ct::lower::encode_string(&rand::random::<[u8; 24]>());
+        let cifrado = self.tls().and_then(|tls| tls.programas());
         let r = self.en_persona(q, personal, |c| {
             let e = exigir(c, &id, visor)?;
             if !self.pasos.hay_sitio()? {
@@ -420,7 +432,7 @@ impl PortalSolo {
             };
             Ok(Cambio::json(
                 StatusCode::OK,
-                escribir(c, (&id, &e.nombre), rdp, (&servidor, &ficha))?,
+                escribir(c, (&id, &e.nombre), rdp, (&servidor, &ficha, cifrado))?,
                 Some(format!("Abre con {con} «{}» de {}", e.nombre, e.usuario)),
             ))
         })?;
@@ -537,13 +549,29 @@ impl PortalSolo {
     ) -> Result<(), Error> {
         let mut cliente = BufReader::new(s);
         let cabeza = timeout(SALUDO, leer_cabeza(&mut cliente)).await??;
-        let Some((mut canal, datos)) = self.paso(ficha_spice(&cabeza), "programa", ip).await?
-        else {
+        let Some((canal, datos)) = self.paso(ficha_spice(&cabeza), "programa", ip).await? else {
             cliente.write_all(b"HTTP/1.0 403 Forbidden\r\n\r\n").await?;
             return Ok(cliente.shutdown().await?);
         };
         suelta.conocida()?;
         cliente.write_all(b"HTTP/1.0 200 OK\r\n\r\n").await?;
+        // Si el archivo pide cifrar, lo que no venga cifrado no pasa.
+        match self.tls().filter(|tls| tls.programas().is_some()) {
+            Some(tls) => {
+                let cifrado = timeout(SALUDO, tls.aceptador().accept(cliente)).await??;
+                self.spice_dentro(cifrado, canal, datos).await
+            }
+            None => self.spice_dentro(cliente, canal, datos).await,
+        }
+    }
+
+    /// Lo que va por dentro del túnel.
+    async fn spice_dentro(
+        self: Arc<Self>,
+        mut cliente: impl AsyncRead + AsyncWrite + Unpin,
+        mut canal: Canal,
+        datos: Datos,
+    ) -> Result<(), Error> {
         let saludo = timeout(SALUDO, spice::enlace(&mut cliente, 4096)).await??;
         let que = saludo.canal();
         let Some(mut corte) = canal.empezar(Some(que == spice::PRINCIPAL))? else {
@@ -606,7 +634,9 @@ impl PortalSolo {
             }),
             comparte: Box::new(move || deja.borrow().comparte),
         };
+        let limitan = paso.toma.limitan(pulso.clone());
         tokio::select! {
+            _ = limitan => (),
             _ = spice::unir(cliente, maquina, saludo, &control, Some(agente)) => (),
             _ = obedece => (),
             _ = paso.toma.vigilar(&sitio.consola, pulso) => (),
@@ -657,7 +687,9 @@ impl PortalSolo {
             return Ok(());
         };
         let mut deja = sitio.consola.deja.subscribe();
+        let limitan = toma.limitan(pulso.clone());
         tokio::select! {
+            _ = limitan => (),
             _ = une => (),
             // Va cifrado de extremo a extremo y no se puede filtrar: quien deja de mandar se queda sin conexión.
             _ = deja.wait_for(|d| !d.manda) => (),
@@ -738,6 +770,22 @@ impl Toma {
     }
     fn deja(&self, que: &str) -> Result<bool, Error> {
         Ok(examen::sin(&self.portal.estado()?.bd.0, &self.id)?.tiene(que))
+    }
+    fn limitado(&self) -> Result<bool, Error> {
+        Ok(examen::sin(&self.portal.estado()?.bd.0, &self.id)?.sin_programas())
+    }
+    /// Un programa abre un canal para cada cosa: si un examen empieza a limitar alguno, se corta la sesión y que vuelva a entrar.
+    async fn limitan(self: &Arc<Self>, mut pulso: watch::Receiver<()>) {
+        if !matches!(self.consultar(|t| t.limitado()).await, Ok(false)) {
+            return std::future::pending().await;
+        }
+        loop {
+            let _ = timeout(REPASO_LIMITES, pulso.changed()).await;
+            pulso.borrow_and_update();
+            if !matches!(self.consultar(|t| t.limitado()).await, Ok(false)) {
+                return;
+            }
+        }
     }
     fn varias(&self) -> Result<bool, Error> {
         let x = visores::guardado(&self.portal.estado()?.bd.0, &self.id)?;

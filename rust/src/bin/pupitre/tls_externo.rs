@@ -1,5 +1,6 @@
 //! HTTPS del portal: con certificado externo o autoridad propia, con recarga en caliente sin reiniciar.
 use super::Error;
+use base64ct::Encoding;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -21,7 +22,7 @@ use tokio_rustls::{
 };
 use x509_cert::{
     Certificate,
-    der::Decode,
+    der::{Decode, Tag, Tagged},
     ext::pkix::{SubjectAltName, name::GeneralName},
 };
 
@@ -36,6 +37,7 @@ pub(super) struct EstadoTls {
     pub(super) raiz: Option<Vec<u8>>,
     pub(super) certificado: Certificado,
     pub(super) visto: Visto,
+    programas: Option<(String, String)>,
 }
 
 /// Cadena, clave y autoridad propia en DER, si la hay.
@@ -55,6 +57,7 @@ impl EstadoTls {
         let visto = visto(primero, segundo)?;
         let (cadena, privada, raiz) = leer()?;
         Ok(Self {
+            programas: para_programas(&cadena, raiz.as_deref(), raices_del_sistema)?,
             certificado: certificado(&cadena)?,
             aceptador: aceptador(cadena, privada)?,
             raiz,
@@ -93,6 +96,12 @@ impl TlsExterno {
 
     pub(super) fn aceptador(&self) -> TlsAcceptor {
         self.leer_estado().aceptador.clone()
+    }
+
+    /// Lo que necesita un programa SPICE para cifrar: en qué confiar (PEM) y el nombre del certificado.
+    /// No hay si el certificado no tiene un nombre que se pueda escribir.
+    pub(super) fn programas(&self) -> Option<(String, String)> {
+        self.leer_estado().programas.clone()
     }
 
     pub(super) fn raiz(&self) -> Option<Vec<u8>> {
@@ -301,6 +310,96 @@ pub(super) fn certificado(cadena: &[CertificateDer<'static>]) -> Result<Certific
     })
 }
 
+/// Las raíces en las que confía el servidor.
+fn raices_del_sistema() -> Vec<CertificateDer<'static>> {
+    let ruta = env::var_os("SSL_CERT_FILE").map_or_else(
+        || "/etc/ssl/certs/ca-certificates.crt".into(),
+        PathBuf::from,
+    );
+    CertificateDer::pem_file_iter(ruta).map_or_else(|_| Vec::new(), |l| l.flatten().collect())
+}
+
+/// El programa SPICE solo confía en lo que va en el archivo, y la cadena tiene que acabar en una raíz.
+/// Una `fullchain` de una autoridad pública no la trae: se busca entre las del servidor.
+fn confianza(
+    cadena: &[CertificateDer<'static>],
+    raices: impl FnOnce() -> Vec<CertificateDer<'static>>,
+) -> Option<String> {
+    let leidos: Vec<_> = cadena
+        .iter()
+        .map(|c| Certificate::from_der(c.as_ref()).ok())
+        .collect::<Option<_>>()?;
+    let mut confia: String = cadena.iter().map(|c| pem(c.as_ref())).collect();
+    let autofirmado =
+        |c: &Certificate| c.tbs_certificate().issuer() == c.tbs_certificate().subject();
+    if leidos.iter().any(autofirmado) {
+        return Some(confia);
+    }
+    let raices: Vec<_> = raices()
+        .into_iter()
+        .filter_map(|der| Some((Certificate::from_der(der.as_ref()).ok()?, der)))
+        .collect();
+    // Desde el final: la última puede venir firmada en cruz por una raíz que ya no está.
+    let falta = leidos.iter().rev().find_map(|c| {
+        let emisoras: String = raices
+            .iter()
+            .filter(|(r, _)| r.tbs_certificate().subject() == c.tbs_certificate().issuer())
+            .map(|(_, der)| pem(der.as_ref()))
+            .collect();
+        (!emisoras.is_empty()).then_some(emisoras)
+    })?;
+    confia += &falta;
+    Some(confia)
+}
+
+fn para_programas(
+    cadena: &[CertificateDer<'static>],
+    raiz: Option<&[u8]>,
+    raices: impl FnOnce() -> Vec<CertificateDer<'static>>,
+) -> Result<Option<(String, String)>, Error> {
+    let der = cadena.first().ok_or("Falta el certificado de servidor.")?;
+    let cert = Certificate::from_der(der.as_ref())
+        .map_err(|_| "No se puede leer el certificado HTTPS.")?;
+    let mut nombre = Vec::new();
+    for dato in cert.tbs_certificate().subject().iter() {
+        // UTF8String, PrintableString e IA5String: los bytes ya son el texto.
+        let texto = matches!(
+            dato.value.tag(),
+            Tag::Utf8String | Tag::PrintableString | Tag::Ia5String
+        )
+        .then(|| std::str::from_utf8(dato.value.value()).ok())
+        .flatten()
+        .filter(|t| !t.chars().any(char::is_control));
+        let Some(texto) = texto else {
+            eprintln!("SPICE va sin cifrar: el nombre del certificado no se puede escribir.");
+            return Ok(None);
+        };
+        let texto = texto.replace('\\', "\\\\").replace(',', "\\,");
+        nombre.push(format!("{}={texto}", dato.oid));
+    }
+    let confia = match raiz {
+        Some(raiz) => Some(pem(raiz)),
+        None => confianza(cadena, raices),
+    };
+    let Some(confia) = confia.filter(|_| !nombre.is_empty()) else {
+        eprintln!(
+            "SPICE va sin cifrar: falta la raíz del certificado (añádela a VDI_CERT) o el certificado no tiene nombre."
+        );
+        return Ok(None);
+    };
+    Ok(Some((confia, nombre.join(","))))
+}
+
+fn pem(der: &[u8]) -> String {
+    let b = base64ct::Base64::encode_string(der);
+    let lineas: String = b
+        .as_bytes()
+        .chunks(64)
+        .map(|l| format!("{}\n", String::from_utf8_lossy(l)))
+        .collect();
+    format!("-----BEGIN CERTIFICATE-----\n{lineas}-----END CERTIFICATE-----\n")
+}
+
 #[allow(
     deprecated,
     reason = "Se usa el mismo proveedor ring que el transporte SMTP"
@@ -371,6 +470,30 @@ mod pruebas {
         assert!(tls.renovar()?);
         assert_eq!(tls.ficha()["nombres"], json!(["dos.test"]));
         assert!(!tls.renovar()?);
+        Ok(())
+    }
+
+    #[test]
+    fn el_programa_spice_recibe_la_raiz_que_falta_en_la_cadena() -> Result<(), Error> {
+        let tmp = tempfile::tempdir()?;
+        let a = Propia::nueva(tmp.path().join("a"), &["uno.test".into()])?;
+        a.poner_al_dia()?;
+        let hoja = vec![CertificateDer::from_pem_file(a.ruta("servidor.pem"))?];
+        let raiz = CertificateDer::from_pem_file(a.ruta("raiz.pem"))?;
+        let certificados = |t: &str| t.matches("BEGIN CERTIFICATE").count();
+
+        // La cadena no trae la raíz: se añade la del sistema.
+        let sistema = vec![raiz.clone()];
+        let (confia, nombre) =
+            para_programas(&hoja, None, || sistema)?.ok_or("Tenía que cifrar.")?;
+        assert_eq!(certificados(&confia), 2);
+        assert_eq!(nombre, "2.5.4.3=uno.test");
+        // Ya la trae: no se busca nada.
+        let entera = vec![hoja[0].clone(), raiz];
+        let (confia, _) = para_programas(&entera, None, || unreachable!())?.ok_or("Cifra.")?;
+        assert_eq!(certificados(&confia), 2);
+        // Sin raíz en ningún sitio, el programa no podría comprobar nada.
+        assert!(para_programas(&hoja, None, Vec::new)?.is_none());
         Ok(())
     }
 

@@ -10,12 +10,13 @@ import time
 
 import aiohttp
 from papelera import preparar
-from solo_base import arrancar, portales
+from solo_base import arrancar, portales, tramo_de_puertos
 
 # Para leer y tocar la base con el portal en marcha. Con prisa, quien no pregunta en 5 s ya no está.
 os.environ["VDI_PRUEBA_COMPARTIDA"]="1"
 os.environ["VDI_PRUEBA_SIN_REPASOS"]="1"
 os.environ["VDI_PRUEBA_PRISA"]="20"
+tramo_de_puertos()
 LOCAL="127.0.0.1"
 CLASE={"tipo":"grupo","valor":"general/A"}
 

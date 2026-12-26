@@ -93,7 +93,7 @@ Los escritorios salen a internet, pero no llegan a la red local, al servidor ni 
 
 En la tarjeta de internet cada escritorio solo puede usar la dirección que le da el servidor: una puesta a mano ahí no funciona (en las redes de prácticas, sí). El filtro que lo impide lleva en el nombre la huella de sus reglas y nunca se cambia: al actualizar, los escritorios en marcha siguen con el suyo hasta que se paran, y el viejo se quita al iniciar el portal cuando no lo usa nadie. Para volver atrás, añade `Environment=VDI_ATAR_IP=0` a `vdi-portal.service` y reinicia el portal; vale para lo que se inicie desde entonces.
 
-Dos cosas viajan sin cifrar aunque actives HTTPS: la pantalla por SPICE (puerto 8098; su entrada sí es de un solo uso) y las redes de prácticas dentro del servidor. RDP (8099) cifra por su cuenta. Los dos puertos están en `~/vdi/portal.conf`: ponlos a 0 para cerrarlos.
+Con el portal en Python, dos cosas viajan sin cifrar aunque actives HTTPS: la pantalla por SPICE (puerto 8098; su entrada sí es de un solo uso) y las redes de prácticas dentro del servidor. El portal en Rust cifra SPICE con el mismo certificado cuando lo tiene él (`VDI_TLS=propio` o `VDI_CERT`), por el mismo puerto; detrás de otro servidor que ponga el HTTPS, sigue sin cifrar. Con un certificado de fuera, su raíz tiene que estar en el servidor o al final de `VDI_CERT`: si no, SPICE va sin cifrar y el registro lo avisa. RDP (8099) cifra por su cuenta. Los dos puertos están en `~/vdi/portal.conf`: ponlos a 0 para cerrarlos.
 
 ## Entradas
 
@@ -135,7 +135,9 @@ Los escritorios que estuvieran en marcha antes de activarlo hay que pararlos y v
 - **Actualizar:** deja la versión nueva en el servidor, en una carpeta o en su `.tar.gz` o `.zip`, y ejecuta `bash ~/vdi/portal/actualizar.sh <carpeta o archivo>`. Está más abajo.
 - La dirección, los puertos y la memoria están en `~/vdi/portal.conf` y no se tocan al actualizar. Para tener sonido, SPICE o RDP en un escritorio que ya estaba en marcha hay que pararlo y volver a iniciarlo.
 - Plantilla de fábrica: `bash plantilla/construir.sh` la rehace. Una versión nueva cambia de nombre en `vdi/web.py` e `instalar.sh`; cada escritorio sigue con la suya hasta que se restaura.
-- Copias: `cd ~/vdi/portal && ~/vdi/venv/bin/python -m vdi.copias listar|comprobar|restaurar <carpeta>`. Restaurar exige un portal parado y sin cuentas. Contienen los archivos y las cuentas de todo el mundo, sin cifrar: guárdalas en un sitio de confianza.
+- Copias: `cd ~/vdi/portal && ~/vdi/venv/bin/python -m vdi.copias listar|comprobar|restaurar <carpeta>`. Restaurar exige un portal parado y sin cuentas. Contienen los archivos y las cuentas de todo el mundo: guárdalas en un sitio de confianza.
+- Copias cifradas (solo con el portal Rust): en «Copias de seguridad», «Ajustes», «Cifrar las copias». **Apunta la frase fuera del servidor: sin ella, en un servidor nuevo no hay forma de recuperarlas.** Se recuperan con `pupitre copias restaurar <copia>`, que la pide (o la lee de `VDI_CLAVE_COPIAS`); el programa de Python no sabe abrirlas y, si el portal vuelve a Python, las copias nuevas salen sin cifrar. Los nombres de personas y escritorios del índice de cada copia se leen sin la frase, y las copias hechas antes siguen sin cifrar.
+- Una copia programada espera a que acaben los exámenes, las reservas de toda la memoria y los horarios que encienden y apagan un aula. «Hacer una copia ahora» no espera.
 - Quitar todo: `bash ~/vdi/portal/desinstalar.sh --borrar-todo`.
 
 ### Actualizar y volver atrás
@@ -166,6 +168,7 @@ bash ~/vdi/portal/actualizar.sh --lista       # las guardadas y lo que se ha hec
 - **Comprobación diaria.** A las 6:30, o a la hora que elijas en «Servidor», crea un escritorio pequeño, lo enciende, mira que da imagen y lo borra. Si no sobra memoria lo deja para luego, y si alguien enciende un escritorio se aparta.
 - **Almacén de paquetes** (solo el portal en Rust, apagado de fábrica). En «Servidor», «Almacén de paquetes»: los escritorios Debian y Ubuntu con internet bajan sus paquetes por el servidor y lo ya bajado no se vuelve a pedir a internet. Solo va a los repositorios de la lista, nunca a la red del centro; guarda los .deb con un tope de disco. En cada escritorio, los repositorios de la lista que vayan por https pasan a http mientras esté puesto (y vuelven al quitarlo); la firma la sigue comprobando apt. Escucha solo en la red de los escritorios (10.77.0.1, puerto 3142, o `VDI_PUERTO_ALMACEN`); si hay cortafuegos en el servidor, tiene que dejar entrar por ahí. No da internet a los escritorios sin red. Si el almacén no contesta al empezar, apt baja directamente.
 - **Una copia que se prueba.** Una vez por semana, después de la comprobación diaria, recupera un escritorio de la última copia en una máquina aparte y sin red, mira que arranca y lo borra. El escritorio de verdad no se toca. También está el botón «Probar la última copia». Los de Windows no se prueban: de esos, «Comprobar» solo relee los archivos.
+- **Última copia de cada escritorio.** En «Copias de seguridad» se ve, por escritorio, la copia más reciente que tiene su disco de ahora y si está comprobada; primero salen los que no tienen ninguna. No relee los discos: para saber que una copia está bien, compruébala. Solo está en el portal en Rust.
 - **Copias en un NAS o en otro disco.** «Copias de seguridad», «Guardarlas en otro equipo» da las órdenes exactas y prueba la carpeta. El portal deja en ella un archivo de señal: si el NAS se desconecta, la copia falla y avisa, en lugar de llenar el disco del servidor.
 - Un escritorio marcado como servidor que se para solo vuelve a iniciarse al minuto, hasta 5 veces al día.
 - Si libvirt deja de contestar, el portal sigue abierto y las acciones fallan a los 30 segundos con un aviso.
@@ -270,6 +273,17 @@ Las prácticas se exportan a un archivo JSON con las órdenes dentro: no lo comp
 
 Un programa externo, con una clave de API de docente, puede leer los tipos (`GET /api/practicas/tipos`) y proponer criterios (`POST /api/practicas/{id}/propuestas`) o un comentario y una nota (`POST /api/repartos/{id}/propuestas`). Aceptar, aprobar y publicar solo se hace desde el portal.
 
+## Taller de averías
+
+En «Averías», cada persona estropea un escritorio suyo con Linux, busca el fallo, lo arregla y pulsa «Comprobar». De momento hay una: un servicio que no se inicia. Solo está en el portal en Rust.
+
+- **La avería es siempre la misma.** «Empezar de nuevo» quita lo anterior y la vuelve a poner desde cero. Si ya hay archivos ajenos donde va, no toca nada.
+- **La nota es una propuesta.** Se enseña y se olvida: no se guarda, no llega al docente y no hay clasificación. Tampoco se graba lo que se escribe. En Actividad solo queda que se ha puesto o quitado.
+- **Qué quita.** Sus archivos, su servicio y lo que use el puerto 8085. El registro del sistema conserva sus líneas y lo que se cambie en otro sitio solo se deshace con «Restaurar».
+- **No es infalible,** igual que las prácticas: quien usa el escritorio es administrador en él. No sirve de examen.
+
+Las averías están en `rust/src/bin/pupitre/solo/taller.rs`.
+
 ## Moodle
 
 Hace falta que el portal vaya cifrado (arriba, en «Acceso»): los navegadores no abren bien Pupitre desde Moodle sin HTTPS, y por ahí pasan sesiones y notas. Con autoridad propia, los equipos tienen que confiar en ella. Sin cifrar solo se admite `localhost`, para probar.
@@ -336,6 +350,7 @@ bash pruebas/instancia.sh quitar prueba
 | `real_equipos`, `real_equipos_web` | Medios, equipos y apagado automático. Necesitan `ISO=`, que se crea con `python3 pruebas/iso_minima.py <carpeta>` |
 | `real_clase`, `real_recursos` | Aula, despliegues, tareas, redes, reservas y límites |
 | `real_practicas` | Una práctica entera: probarla, repartirla, corregir a dos personas y publicar. Con `RAM=3072 PAPELERA=no` |
+| `real_taller` | La avería en una máquina de verdad, contra el portal en Rust: siempre igual, arreglos a medias, arreglada, reinicio del equipo y limpieza sin restos. Con `VDI_PRUEBA_PORTAL` y `RAM=4096 PAPELERA=no` |
 | `real_entregas_web` | Pedir, entregar, abrir y devolver una máquina |
 | `real_lti` | Moodle de pruebas en el mismo equipo: conectar, enlazar, entrar, notas y entregas del plugin. Su instancia, en la cabecera |
 | `real_moodle_plugin` | «Pupitre Aula» con un Pupitre de verdad: el docente pide una máquina, el alumno la entrega, el docente abre la copia y la nota le llega. Necesita el Moodle de pruebas de `moodle/`; su entorno, en la cabecera |

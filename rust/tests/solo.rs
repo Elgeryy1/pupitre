@@ -340,6 +340,11 @@ fn visores_y_enlaces() -> std::io::Result<()> {
 }
 
 #[test]
+fn taller_de_averias() -> std::io::Result<()> {
+    probar("tests/taller_solo.py")
+}
+
+#[test]
 fn direccion_publica_de_acceso() -> std::io::Result<()> {
     probar("tests/direccion_acceso.py")
 }
@@ -1098,4 +1103,14 @@ fn regresion_entradas_tuneles() -> std::io::Result<()> {
 #[test]
 fn regresion_entradas_memoria() -> std::io::Result<()> {
     partes("tests/regresion_entradas.py", &["memoria"])
+}
+
+#[test]
+fn laboratorio_timos() -> std::io::Result<()> {
+    probar("tests/timos_solo.py")
+}
+
+#[test]
+fn ultima_copia_de_cada_escritorio() -> std::io::Result<()> {
+    probar("tests/copias_escritorio_solo.py")
 }
