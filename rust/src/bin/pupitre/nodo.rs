@@ -55,7 +55,6 @@ trait Aqui {
     fn borrar(&mut self, nombre: &str) -> Result<(), Error>;
     /// Para las copias de seguridad: qué es ese disco y cómo leerlo.
     fn contenido(&self, nombre: &str) -> Result<Option<Contenido>, Error>;
-    fn leer(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error>;
     /// Un disco suelto con lo que tiene ahora uno en marcha. Dice si se ha podido congelar su sistema de archivos.
     fn foto(&mut self, origen: &str, nuevo: &str) -> Result<bool, Error>;
     /// Guarda la memoria en el almacén y apaga la máquina.
@@ -128,9 +127,6 @@ impl Aqui for Maquina {
     }
     fn contenido(&self, nombre: &str) -> Result<Option<Contenido>, Error> {
         self.0.contenido(nombre)
-    }
-    fn leer(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
-        self.0.leer_disco(nombre)
     }
     fn foto(&mut self, origen: &str, nuevo: &str) -> Result<bool, Error> {
         self.0.copia_viva(origen, nuevo, &|| Ok(()))

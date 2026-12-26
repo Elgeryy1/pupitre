@@ -172,9 +172,6 @@ impl Aqui for Prueba {
             sello: self.sello(nombre)?,
         }))
     }
-    fn leer(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
-        Ok(Box::new(File::open(self.archivo(nombre))?))
-    }
     fn foto(&mut self, origen: &str, nuevo: &str) -> Result<bool, Error> {
         self.copiar(origen, nuevo)?;
         // Suelta: con todo dentro, sin base debajo.
