@@ -5,7 +5,9 @@ contenedor a propósito. Necesita Docker, /dev/kvm y un puerto libre; solo toca 
     python3 pruebas/real_contenedores.py CARPETA [--plantilla disco.qcow2] [--ram 1536] [--puerto 18443] [--conservar]
 
 CARPETA es solo para esta prueba: se borra al empezar y al acabar. Sin --plantilla las máquinas arrancan un disco
-vacío y no se mira nada de dentro (ni direcciones ni ping)."""
+vacío y no se mira nada de dentro (ni direcciones ni ping).
+
+Con --antes CARPETA_DEL_CÓDIGO se empieza con esa versión, de verdad, y «actualizar.sh» pone la de este árbol."""
 import argparse, base64, http.client, json, os, re, socket, ssl, subprocess, sys, time
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -15,6 +17,7 @@ PARTES = ("motor", "red", "portal", "entrada")
 ap = argparse.ArgumentParser()
 ap.add_argument("carpeta")
 ap.add_argument("--plantilla")
+ap.add_argument("--antes")
 ap.add_argument("--ram", type=int, default=1536)   # de cada máquina, con plantilla
 ap.add_argument("--puerto", type=int, default=18443)
 ap.add_argument("--proyecto", default="pupcont")
@@ -23,10 +26,11 @@ ARG = ap.parse_args()
 CARPETA = os.path.abspath(ARG.carpeta)
 ENV = os.path.join(CARPETA, "env")
 RESULTADOS = []
+CODIGO = [os.path.abspath(ARG.antes) if ARG.antes else RAIZ]   # de dónde salen las órdenes de Compose
 
 
 def orden(*a, ok=True, entrada=None, **mas):
-    r = subprocess.run(a, cwd=RAIZ, text=True, capture_output=True, input=entrada, **mas)
+    r = subprocess.run(a, cwd=CODIGO[0], text=True, capture_output=True, input=entrada, **mas)
     if ok and r.returncode:
         raise SystemExit(f"Ha fallado {' '.join(a)}:\n{r.stdout[-3000:]}{r.stderr[-3000:]}")
     return r
@@ -151,6 +155,13 @@ def limpiar():
               f"pupitre/preparar:{ARG.proyecto}", "rm", "-rf", "/d/datos")
 
 
+def topes():
+    for parte in PARTES:
+        h = json.loads(orden("docker", "inspect", "-f", "{{json .HostConfig}}", f"{ARG.proyecto}-{parte}-1").stdout)
+        if parte != "motor":
+            comprobar(f"{parte} tiene tope de procesos y preferencia de procesador", h["PidsLimit"] and h["CpuShares"] == 2048, (h["PidsLimit"], h["CpuShares"]))
+
+
 def main():
     os.makedirs(CARPETA, exist_ok=True)
     with open(ENV, "w") as f:
@@ -158,6 +169,8 @@ def main():
                 f"PUPITRE_IP=127.0.0.1\nPUPITRE_DATOS={CARPETA}/datos\nPUPITRE_HILOS=6\nPUPITRE_ESPERA_APAGADO=5\n")
     compose("build")
     limpiar()
+    if ARG.antes:
+        print("== Se empieza con la versión de antes", orden("git", "rev-parse", "--short", "HEAD", ok=False).stdout.strip())
 
     print("== Arrancar de cero", flush=True)
     compose("up", "-d")
@@ -209,10 +222,8 @@ def main():
               (estado, r, dentro("motor", f"virsh blkdeviotune {d} vda", ok=False)))
     cuota = dentro("motor", f"virsh schedinfo {d}", ok=False)
     comprobar("el reparto de procesador de cada máquina se aplica (grupos de control)", re.search(r"cpu_shares\s*:\s*512\b", cuota), cuota)
-    for parte in PARTES:
-        h = json.loads(orden("docker", "inspect", "-f", "{{json .HostConfig}}", f"{ARG.proyecto}-{parte}-1").stdout)
-        if parte != "motor":
-            comprobar(f"{parte} tiene tope de procesos y preferencia de procesador", h["PidsLimit"] and h["CpuShares"] == 2048, (h["PidsLimit"], h["CpuShares"]))
+    if not ARG.antes:
+        topes()   # con --antes, los de la versión de antes no se juzgan: se miran al actualizar
 
     practicas = {}
     if ARG.plantilla:
@@ -347,21 +358,55 @@ def main():
     comprobar("y el certificado es el mismo", web_responde() == 200)
     encender_todo("tras recrear los contenedores")
     antes = maquinas()
-    # Para que haya algo que actualizar, lo que está en marcha pasa a ser «la versión de antes»: las mismas imágenes con
-    # una marca. «actualizar.sh» construye las de la carpeta, que ya no son iguales.
-    for imagen in compose("config", "--images").stdout.split():
-        if re.search(r"/(red|portal|entrada):", imagen):
-            orden("docker", "build", "-q", "-t", imagen, "-", entrada=f"FROM {imagen}\nLABEL pupitre.prueba=antes\n")
-    compose("up", "-d", "--no-build", "--force-recreate", "--no-deps", "red", "portal", "entrada")
-    esperar("sanas", sanos)
+    marcas = {}
+    if ARG.plantilla:
+        for d in antes:
+            marcas[d] = f"marca-{os.urandom(6).hex()}"
+            comprobar(f"{d}: se deja un archivo dentro", correr(d, f"echo {marcas[d]} > /home/alumno/nota && sync")[0] == 0)
+    if not ARG.antes:
+        # Para que haya algo que actualizar, lo que está en marcha pasa a ser «la versión de antes»: las mismas imágenes con
+        # una marca. «actualizar.sh» construye las de la carpeta, que ya no son iguales.
+        for imagen in compose("config", "--images").stdout.split():
+            if re.search(r"/(red|portal|entrada):", imagen):
+                orden("docker", "build", "-q", "-t", imagen, "-", entrada=f"FROM {imagen}\nLABEL pupitre.prueba=antes\n")
+        compose("up", "-d", "--no-build", "--force-recreate", "--no-deps", "red", "portal", "entrada")
+        esperar("sanas", sanos)
     web.json("GET", "/api/estado")
-    for a in ([], ["volver", "--si"], ["deshacer", "--si"], ["volver", "--si", "--datos-de-antes"]):
-        r = orden("bash", "contenedores/actualizar.sh", *a, ok=False, env={**os.environ, "COMPOSE_ENV_FILES": ENV})
-        comprobar(f"actualizar.sh {' '.join(a)} termina bien", r.returncode == 0 and esperar("sanas", sanos), r.stdout[-500:] + r.stderr[-1500:])
-        siguen(f"actualizar.sh {' '.join(a)}")
+    CODIGO[0] = RAIZ
+
+    def nombres_web():
         estado, r = web.json("GET", "/api/estado")
-        comprobar(f"y siguen la cuenta y los escritorios ({' '.join(a) or 'actualizar'})",
-                  estado == 200 and sorted(e["nombre"] for e in r["escritorios"]) == ["dos", "uno"], (estado, r))
+        return sorted(e["nombre"] for e in (r or {}).get("escritorios", [])) if estado == 200 else (estado, r)
+
+    def volumenes():
+        return set(dentro("motor", "virsh -q vol-list vdi | awk '{print $1}'").split())
+
+    nuevos = set()
+    for a in ([], ["volver", "--si"], ["deshacer", "--si"], ["volver", "--si", "--datos-de-antes"], ["deshacer", "--si"]):
+        que = " ".join(a) or "actualizar"
+        t = time.time()
+        r = orden("bash", "contenedores/actualizar.sh", *a, ok=False, env={**os.environ, "COMPOSE_ENV_FILES": ENV})
+        comprobar(f"actualizar.sh {' '.join(a)} termina bien", r.returncode == 0 and esperar("sanas", sanos), r.stdout[-1500:] + r.stderr[-1500:])
+        print(f"      {que}: {time.time() - t:.0f} s")
+        print("      " + "\n      ".join(l for l in r.stdout.splitlines() if l.startswith("- ")))
+        siguen(f"actualizar.sh {' '.join(a)}")
+        if ARG.antes and not a:
+            topes()
+        con_nuevo = a != ["volver", "--si", "--datos-de-antes"] and nuevos
+        quiere = ["dos", "tres", "uno"] if con_nuevo else ["dos", "uno"]
+        esperar("lista", lambda: nombres_web() == quiere, 60)
+        comprobar(f"y siguen la cuenta y los escritorios que tocan ({que})", nombres_web() == quiere, (nombres_web(), quiere))
+        if nuevos:
+            comprobar(f"el disco del escritorio nuevo sigue ({que})", nuevos <= volumenes(), (nuevos, volumenes()))
+        for d, m in marcas.items():
+            comprobar(f"{d}: el archivo sigue dentro ({que})", correr(d, "cat /home/alumno/nota")[1].strip() == m)
+        if not a:
+            hay = volumenes()
+            estado, r = web.json("POST", "/api/escritorios", {"nombre": "tres", "plantilla": "debian13xfce", "ram": 1024, "cpu": 1, "red": "internet", "encender": False})
+            comprobar("con la versión nueva se crea otro escritorio", estado == 201, (estado, r))
+            esperar("tres", lambda: estado_de(web, "tres") == "apagado", 180)
+            nuevos = volumenes() - hay
+            comprobar("y tiene su disco", nuevos, nuevos)
     comprobar("y queda la copia de la base", dentro("portal", "ls /datos/portal/volver/antes/*/portal.db | wc -l") >= "1")
 
     print("== Certificado del centro")
