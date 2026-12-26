@@ -75,12 +75,14 @@ Se rechaza con un mensaje, o el escritorio se crea en el principal:
 
 - Redes de prácticas. Todos los escritorios con red de prácticas van al principal, así que cada red vive entera en un servidor.
 - Arranque UEFI, TPM, segundo disco, unidades ISO, instalar desde cero y aceleración 3D.
-- Ampliar disco y liberar espacio.
+- Ampliar disco y liberar espacio. En «Editar» no se ofrecen CD, disquetes, segundo disco ni desde dónde arranca, y el alumnado no ve «Entregar» con esos escritorios.
 - Crear una plantilla desde un escritorio, entregar la máquina y los exámenes con la red cortada.
 - Entradas por web, RDP y SSH, y los programas de escritorio (SPICE).
 - Un escritorio de un nodo no entra en un examen, y la reserva de memoria del servidor solo cuenta el principal.
 - La clave SSH del principal (`datos/nodos`) no va en las copias: tras restaurar hay que confirmar los nodos otra vez. Si la copia se restaura en otro equipo (o se ha perdido esa carpeta), la clave es nueva: hay que ponerla en el `authorized_keys` de cada nodo antes de confirmar.
 - Cambiar de servidor un escritorio.
+
+Volver a la versión anterior (`pupitre volver`) con escritorios en otros servidores: si la anterior no tiene nodos, no deja. Si los tiene pero no sabe restaurar, guardar puntos ni suspender en ellos, pide que no quede nada a medias ni suspendido allí, y avisa de que esos puntos no se pueden usar desde ella. Nada de lo que hace manda borrar discos en un nodo.
 
 ## Montarlo con dos equipos
 
@@ -93,7 +95,7 @@ El **principal** es el portal de siempre (un PC). El **nodo** (por ejemplo, un p
 5. En el nodo, añade a `~/.ssh/authorized_keys` de ese usuario una línea: `restrict,command="/usr/local/bin/pupitre nodo" ` seguida de la clave.
 6. En el portal saldrá «Falta confirmarlo» con una huella. Compárala en el nodo con `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` y confirma.
 7. Crea un escritorio eligiendo ese servidor. La primera vez copia la plantilla (se ve el progreso).
-8. Prueba automática: `pruebas/real_segundo_nodo.py`, con las variables que explica al principio.
+8. Prueba automática: `pruebas/real_segundo_nodo.py`, con las variables que explica al principio. Con máquinas desechables, `LIMPIA_EN=nombre pruebas/montar_segundo_nodo.sh …` hace además que cada copia se restaure en otra máquina recién creada.
 
 El mismo equipo del principal no se puede dar de alta como nodo: se reconoce y no se usa.
 
