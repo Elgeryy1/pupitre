@@ -229,6 +229,8 @@ pub(super) struct PortalSolo {
     taller: taller::Taller,
     entregar: Arc<tokio::sync::Notify>,
     discos: Mutex<()>,
+    /// Cuántos aguardan ese turno: el repaso de noche se aparta por ellos.
+    esperan_discos: std::sync::atomic::AtomicUsize,
     /// Las pruebas acortan la espera entre dos intentos de lo que ha fallado.
     #[cfg(test)]
     descanso: std::sync::OnceLock<Duration>,
@@ -996,6 +998,7 @@ impl PortalSolo {
             puente,
             entregar: Default::default(),
             discos: Default::default(),
+            esperan_discos: Default::default(),
             #[cfg(test)]
             descanso: Default::default(),
             estado: Mutex::new(Estado {
@@ -1038,9 +1041,22 @@ impl PortalSolo {
 
     /// Copiar o leer discos enteros, de uno en uno.
     fn turno_discos(&self) -> std::sync::MutexGuard<'_, ()> {
-        self.discos
+        use std::sync::atomic::Ordering::SeqCst;
+        self.esperan_discos.fetch_add(1, SeqCst);
+        let turno = self
+            .discos
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.esperan_discos.fetch_sub(1, SeqCst);
+        turno
+    }
+    /// El mismo turno, solo si no lo tiene nadie.
+    fn turno_discos_libre(&self) -> Option<std::sync::MutexGuard<'_, ()>> {
+        match self.discos.try_lock() {
+            Ok(t) => Some(t),
+            Err(std::sync::TryLockError::Poisoned(t)) => Some(t.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        }
     }
 
     fn fallo_correo(&self) -> f64 {
