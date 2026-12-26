@@ -16,9 +16,16 @@ Para dejar el nodo sin conexión (órdenes de consola; solo en máquinas desecha
     PUPITRE_CAER_SSH / PUPITRE_VOLVER_SSH           parar solo su SSH
     PUPITRE_REINICIAR_PORTAL                        reinicia el portal con el nodo caído
     PUPITRE_ESPERA=180                              segundos que se vigila cada caída
+El escritorio es de una cuenta de alumnado que crea la prueba (y da de baja al acabar), para mirar qué ve ella.
+    PUPITRE_LIMPIO="orden"   restaura una copia en un portal recién puesto: recibe la carpeta de la copia y el escritorio,
+                             y falla si allí no arranca (lo deja preparado montar_segundo_nodo.sh)
+    PUPITRE_VIRSH_NODO2="..."   otro nodo, donde tampoco puede aparecer la máquina
 """
 import asyncio
+import base64
+import json
 import os
+import secrets
 import shlex
 import sys
 import time
@@ -57,7 +64,27 @@ class Libvirt:
 
 async def main():
     conector = aiohttp.TCPConnector(ssl=False, force_close=True) if os.environ.get("PUPITRE_SIN_VERIFICAR") else aiohttp.TCPConnector(force_close=True)
-    nodo_v, principal_v = Libvirt("NODO"), Libvirt("PRINCIPAL")
+    nodo_v, principal_v, otro_v = Libvirt("NODO"), Libvirt("PRINCIPAL"), Libvirt("NODO2")
+
+    async def agente(maquina, que, **args):
+        """Una orden al agente de la máquina, a través del virsh del nodo. Dos veces entre comillas: hay dos consolas."""
+        pedido = json.dumps({"execute": que, "arguments": args})
+        r = await orden(f"{nodo_v.orden} qemu-agent-command {maquina} {shlex.quote(shlex.quote(pedido))}")
+        return json.loads(r)["return"]
+
+    async def dentro(maquina, *args):
+        pid = (await agente(maquina, "guest-exec", path=args[0], arg=list(args[1:]), **{"capture-output": True}))["pid"]
+        for _ in range(60):
+            r = await agente(maquina, "guest-exec-status", pid=pid)
+            if r["exited"]:
+                return base64.b64decode(r.get("out-data", "")).decode().strip()
+            await asyncio.sleep(1)
+        raise AssertionError(("la orden de dentro no acaba", args))
+
+    async def lo_abierto(maquina):
+        """El arranque del sistema y el programa que se dejó abierto: si cambian, no ha seguido donde estaba."""
+        return (await dentro(maquina, "/bin/cat", "/proc/sys/kernel/random/boot_id"),
+                await dentro(maquina, "/usr/bin/pgrep", "-xf", "sleep 98765"))
     async with aiohttp.ClientSession(connector=conector, cookie_jar=aiohttp.CookieJar(unsafe=True)) as s:
         async def pedir(metodo, ruta, datos=None, bien=(200, 201, 202)):
             async with s.request(metodo, f"{URL}/api/{ruta}", json=datos, headers={"Origin": URL}) as r:
@@ -100,13 +127,30 @@ async def main():
         await hasta(conectado, "conectado", 60)
         print("Conectado.")
 
+        usuario, provisional = f"prueba{int(time.time())}", None
+        persona = await pedir("POST", "personas", {"usuario": usuario, "nombre": "Prueba alumnado", "grupo": "Prueba", "rol": "alumno"})
+        su_clave = "Al-" + secrets.token_urlsafe(18)
+        sesion_alumnado = aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=False, force_close=True) if os.environ.get("PUPITRE_SIN_VERIFICAR") else aiohttp.TCPConnector(force_close=True),
+                                                cookie_jar=aiohttp.CookieJar(unsafe=True))
+
+        async def como_alumnado(metodo, ruta, datos=None):
+            async with sesion_alumnado.request(metodo, f"{URL}/api/{ruta}", json=datos, headers={"Origin": URL}) as r:
+                return r.status, await r.json()
+
+        async def ve_el_alumnado(i):
+            estado, x = await como_alumnado("GET", "estado")
+            assert estado == 200, x
+            return next(e for e in x["escritorios"] if e["id"] == i)
+
         antes_nodo, antes_principal = await nodo_v.todas(), await principal_v.todas()
         antes = time.monotonic()
         nombre = f"Prueba del segundo servidor {int(time.time())}"
         r = await pedir("POST", "escritorios", {"nombre": nombre, "plantilla": PLANTILLA, "ram": RAM,
-                                                "cpu": 2, "red": "internet", "nodo": n["id"], "encender": True})
+                                                "cpu": 2, "red": "internet", "nodo": n["id"], "encender": True, "dueno": persona["id"]})
         i = r["id"]
         maquina = None
+        assert (await como_alumnado("POST", "entrar", {"usuario": usuario, "clave": persona["clave"]}))[0] == 200
+        assert (await como_alumnado("POST", "clave", {"actual": persona["clave"], "nueva": su_clave}))[0] == 200
 
         async def escritorio():
             return next(e for e in (await pedir("GET", "estado"))["escritorios"] if e["id"] == i)
@@ -250,6 +294,9 @@ async def main():
                 await accion("encender")
                 await en("listo")
                 await asyncio.sleep(40)
+                await dentro(maquina, "/usr/bin/setsid", "-f", "/bin/sleep", "98765")
+                abierto = await lo_abierto(maquina)
+                assert abierto[1], "no ha quedado nada abierto"
                 await accion("suspender")
                 await en("suspendido", 900)
                 await donde(False)
@@ -259,7 +306,14 @@ async def main():
                 await donde(True)
                 await hasta(miniatura, "miniatura al seguir", 180)
                 await consola()
-                print(f"Sigue donde estaba en {time.monotonic() - antes:.0f} s.")
+
+                async def sigue():
+                    try:
+                        return await lo_abierto(maquina)
+                    except (AssertionError, json.JSONDecodeError, KeyError):   # el agente tarda un momento en contestar
+                        return None
+                assert await hasta(sigue, "el agente contesta al seguir", 90) == abierto, "no ha seguido donde estaba"
+                print(f"Mismo arranque y mismo programa abierto. Sigue donde estaba en {time.monotonic() - antes:.0f} s.")
                 await accion("suspender")
                 await en("suspendido", 900)
                 await accion("descartar")
@@ -279,6 +333,13 @@ async def main():
                     assert suyo["copia"] == ultima["copia"], (suyo, ultima)
                     await pedir("POST", f"copias/{ultima['copia']}/comprobar", {})
                     await hasta(acabada, "copia comprobada", 1800)
+                    if os.environ.get("PUPITRE_LIMPIO"):
+                        ruta = (await pedir("GET", "copias"))["ruta"] + "/" + ultima["copia"]
+                        antes_alli = await nodo_v.todas(), await nodo_v.vivas()
+                        print(await orden(f"{os.environ['PUPITRE_LIMPIO']} {shlex.quote(ruta)} {shlex.quote(i)}"))
+                        # El portal restaurado no toca el nodo: allí todo sigue como estaba.
+                        assert (await nodo_v.todas(), await nodo_v.vivas()) == antes_alli, "el portal restaurado ha tocado el nodo"
+                        print(f"Restaurada en limpio y arrancado allí: {ultima['copia']}.")
 
                 await copia()
                 await asyncio.sleep(2)
@@ -304,7 +365,16 @@ async def main():
                     async def sin():
                         return (await nodo())["estado"] == "sin-conexion" and "no contesta" in ((await escritorio())["aviso"] or "")
                     await hasta(sin, "se ve sin conexión", 120)
-                    print(f"El portal lo dice a los {time.monotonic() - caido:.0f} s: {(await escritorio())['aviso']}")
+                    print(f"El portal lo dice a los {time.monotonic() - caido:.0f} s.")
+                    print(f"  Administración ve en el escritorio: {(await escritorio())['aviso']!r}")
+                    print(f"  Administración ve en el servidor: {(await nodo())['estado']!r} {(await nodo()).get('aviso')!r}")
+                    e = await ve_el_alumnado(i)
+                    print(f"  El alumnado ve: estado {e['estado']!r}, aviso {e['aviso']!r}")
+                    assert e["aviso"] == "El servidor de este escritorio no contesta. Sigue como estaba.", e
+                    for que in ("apagar", "encender"):
+                        c, x = await como_alumnado("POST", f"escritorios/{i}/{que}", {})
+                        print(f"  El alumnado, al pedir {que}: {c} {x.get('error')!r}")
+                        assert c == 409 and x.get("error"), (c, x)
 
                     async def rechaza():
                         for metodo, ruta, datos in [("POST", f"escritorios/{i}/{o}", {}) for o in ("apagar", "forzar", "encender", "reiniciar")] + [
@@ -324,6 +394,8 @@ async def main():
                         assert e["estado"] == "listo", e
                         if maquina and principal_v.orden:
                             assert await principal_v.todas() == antes_principal, "El principal ha definido una máquina"
+                        if maquina and otro_v.orden:
+                            assert maquina not in await otro_v.todas(), "Se ha definido en el otro nodo"
                         if maquina and caida != "APAGADO":
                             assert maquina in await nodo_v.vivas(), "La máquina del nodo se ha parado"
                             assert await nodo_v("domid", maquina) == numero, "Se ha reiniciado"
@@ -346,6 +418,9 @@ async def main():
                 finally:
                     await orden(os.environ["PUPITRE_VOLVER_" + caida])
                 await hasta(conectado, "vuelve a conectar", 180)
+                # Al volver sigue habiendo una sola: la suya, donde estaba.
+                if maquina:
+                    assert maquina in await nodo_v.todas() and maquina not in await principal_v.todas() | await otro_v.todas()
 
                 if caida == "APAGADO":
                     await en("apagado", 120)
@@ -374,6 +449,8 @@ async def main():
                 if x.get("nombre") == nombre:
                     await pedir("DELETE", f"papelera/{x['id']}", bien=(200, 201, 202, 204))
             print("Escritorio de prueba eliminado.")
+            await sesion_alumnado.close()
+            await pedir("DELETE", f"personas/{persona['id']}", bien=(200, 201, 202, 204, 409))
 
         if maquina:
             async def borrada():
