@@ -48,13 +48,16 @@ async def probar():
 
             # Un despliegue mixto que se quita y se ha dejado de intentar: falta un escritorio de cada centro.
             # Con el portal ya en marcha, que al arrancar lo volvería a probar.
-            with closing(sqlite3.connect(datos / "portal.db", timeout=30)) as db, db:
-                db.execute("INSERT INTO despliegues(id,nombre,categoria,creado,borrando) VALUES('d8','Se quita','general',1,1)")
-                for quien, nombre in ((alumno, "Cuaderno-de-aqui"), (lejos, "Secreto-lejano")):
-                    mete(db, "escritorios", id=nombre, nombre=nombre, dueno=quien, creador=quien, despliegue="d8", estado="error",
-                         plantilla="base", uuid=nombre, volumen="vdi-" + nombre, ram=64, cpu=1, red="aislada", so="linux", medios="{}",
-                         aviso="No se ha podido eliminar: al intentarlo, el programa que mueve los escritorios deja de contestar. "
-                               "No se repetirá solo. Avisa a quien administra el servidor.")
+            def quitar():
+                with closing(sqlite3.connect(datos / "portal.db", timeout=30)) as db, db:
+                    db.execute("INSERT INTO despliegues(id,nombre,categoria,creado,borrando) VALUES('d8','Se quita','general',1,1)")
+                    for quien, nombre in ((alumno, "Cuaderno-de-aqui"), (lejos, "Secreto-lejano")):
+                        mete(db, "escritorios", id=nombre, nombre=nombre, dueno=quien, creador=quien, despliegue="d8", estado="error",
+                             plantilla="base", uuid=nombre, volumen="vdi-" + nombre, ram=64, cpu=1, red="aislada", so="linux", medios="{}",
+                             aviso="No se ha podido eliminar: al intentarlo, el programa que mueve los escritorios deja de contestar. "
+                                   "No se repetirá solo. Avisa a quien administra el servidor.")
+
+            await asyncio.to_thread(quitar)
 
             def pendiente(t):
                 return next(d for d in json.loads(t)["despliegues"] if d["id"] == "d8").get("pendiente", "")
