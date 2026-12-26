@@ -136,7 +136,10 @@ pub fn ejecutar(args: Vec<String>) -> Result<(), Error> {
         "listar" => listar(&ruta),
         "comprobar" => {
             let frase = env::var("VDI_CLAVE_COPIAS").ok();
-            println!("{}", comprobar_cli(&ruta, &datos_de_consola(), frase.as_deref())?);
+            println!(
+                "{}",
+                comprobar_cli(&ruta, &datos_de_consola(), frase.as_deref())?
+            );
             Ok(())
         }
         "restaurar" => restaurar_cli(&ruta),
