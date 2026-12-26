@@ -1,8 +1,11 @@
 // «Laboratorio de timos»: visor seguro de correos ficticios (dominios .example/.invalid).
 // Todo se pinta como texto plano con h(); nunca se interpreta HTML ni se activan enlaces.
-import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, dialogo, formulario, ganchos, h, intentar, vacio } from "../nucleo.js";
+import { alMenos, api, avisar, cinta, confirmar, cuadro, dialogo, formulario, ganchos, h, intentar, vacio } from "../nucleo.js";
 
 let sesiones = [], escenarios = [], senales = [], actual = null, correoSel = null, resultados = null;
+
+const boton = (texto, onclick, clase) => h("button", { type: "button", class: clase || null, onclick }, texto);
+const estadoDe = (texto) => h("span", { class: "chapa" }, texto);
 
 async function cargar() {
   try {
@@ -54,10 +57,10 @@ function crearSesion() {
     h("p", { class: "tenue" }, "Solo correos de empresas inventadas (.example/.invalid). No se envía nada ni hay enlaces activos."),
     formulario([
       ["titulo", "Título", { required: true, maxlength: 120, placeholder: "Ej.: Práctica 1 — detectar timos" }],
-      ["escenario", "Escenario", { tipo: "select", opciones: opts }],
-      ["grupo", "Grupo (opcional, vacío = todos tus alumnos)", { maxlength: 80 }],
-      ["nota", "Indicaciones para la clase (opcional)", { maxlength: 500 }],
-      ["anonimo", "Modo anónimo en resultados de clase", { tipo: "checkbox" }],
+      ["escenario", "Escenario", { opciones: opts }],
+      ["grupo", "Grupo (opcional, vacío = todos tus alumnos)", { maxlength: 80, required: false }],
+      ["nota", "Indicaciones para la clase (opcional)", { maxlength: 500, required: false }],
+      ["anonimo", "Modo anónimo en resultados de clase", { type: "checkbox" }],
     ], "Crear sesión", async (v) => {
       const r = await api("timos/sesiones", "POST", {
         titulo: v.titulo,
@@ -79,6 +82,7 @@ function verCorreo(s, c) {
   const seleccion = new Set(resp?.senales || []);
   let veredicto = resp?.veredicto || "";
   const notaInput = h("textarea", {
+    id: "tm-justificacion",
     rows: 2,
     maxlength: 500,
     disabled: cerrada || alMenos("docente") && !s.matriculado,
@@ -170,7 +174,7 @@ function verCorreo(s, c) {
       h("h4", {}, cerrada ? "Tu respuesta (cerrada)" : "Tu veredicto"),
       h("div", { class: "fila" }, btnTimo, btnLegit),
       h("div", { class: "tm-senales" }, ...checks),
-      campo("Justificación (opcional)", notaInput),
+      h("div", {}, h("label", { for: "tm-justificacion" }, "Justificación (opcional)"), notaInput),
       !cerrada && h("div", { class: "fila" }, boton("Guardar respuesta", guardar))),
     s.solucion === 2 && !alMenos("docente") && h("p", { class: "nota" }, "La solución se mostró y volvió a ocultarse. Ya no se admiten cambios."),
     typeof c.es_timo === "boolean" && h("section", { class: "tm-bloque tm-solucion" },
@@ -187,7 +191,7 @@ function verDetalle(s) {
       await api(`timos/sesiones/${encodeURIComponent(s.id)}/solucion`, "POST", { mostrar: s.solucion !== 1 });
       await abrirSesion(s.id);
     }), "suave"),
-    boton("Borrar sesión", () => confirmar("¿Borrar esta sesión?", "Se perderán las respuestas guardadas del alumnado.", () => intentar(async () => {
+    boton("Borrar sesión", () => confirmar("¿Borrar esta sesión?", "Se perderán las respuestas guardadas del alumnado.", "Borrar sesión", () => intentar(async () => {
       await api(`timos/sesiones/${encodeURIComponent(s.id)}`, "DELETE");
       actual = null;
       correoSel = null;
@@ -205,8 +209,8 @@ function verDetalle(s) {
     h("div", { class: "fila tm-cab-detalle" },
       boton("← Volver", () => { actual = null; correoSel = null; resultados = null; pintarVista(); }, "suave"),
       h("h2", {}, s.titulo),
-      cinta(estado, s.solucion === 0 ? "ok" : "aviso"),
-      s.anonimo && cinta("Anónimo", "suave")),
+      estadoDe(estado),
+      s.anonimo && estadoDe("Anónimo")),
     s.nota && h("p", { class: "nota" }, s.nota),
     accionesDocente,
     resumenClase,
@@ -226,12 +230,10 @@ function verDetalle(s) {
 function construirContenido() {
   if (actual) return verDetalle(actual);
   return h("div", { class: "tm-lista" },
-    h("div", { class: "fila" },
-      h("h1", {}, "Laboratorio de timos"),
-      alMenos("docente") && boton("Nueva sesión", crearSesion)),
-    h("p", { class: "tenue" }, "Analiza correos ficticios de empresas inventadas sin peligro. Ningún enlace ni adjunto es real."),
+    cinta("Laboratorio de timos", "Analiza correos ficticios de empresas inventadas sin peligro. Ningún enlace ni adjunto es real."),
+    alMenos("docente") && h("div", { class: "fila" }, boton("Nueva sesión", crearSesion)),
     sesiones.length === 0
-      ? vacio(alMenos("docente") ? "Todavía no hay sesiones. Crea una para tu clase." : "No tienes sesiones asignadas.")
+      ? vacio("Sin sesiones", alMenos("docente") ? "Todavía no hay sesiones. Crea una para tu clase." : "No tienes sesiones asignadas.")
       : cuadro(
         alMenos("docente") ? ["Sesión", "Escenario", "Estado", "Participación", ""] : ["Sesión", "Escenario", "Estado", "Tu progreso", ""],
         sesiones.map((s) => {
@@ -249,7 +251,9 @@ function construirContenido() {
         })));
 }
 
+let pedido = false;
 function verTimos() {
+  if (!pedido) { pedido = true; cargar().then(pintarVista); }
   return h("section", { class: "tm-raiz" }, construirContenido());
 }
 
@@ -261,5 +265,5 @@ ganchos.vistas.push({
   seccion: "Docencia",
   orden: 58,
   ver: verTimos,
-  al_entrar: async () => { await cargar(); pintarVista(); },
+  al_entrar: async () => { pedido = true; await cargar(); pintarVista(); },
 });
