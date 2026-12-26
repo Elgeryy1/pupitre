@@ -7,7 +7,8 @@
 # en ~/vdi/construir/debian13-xfce.qcow2.
 # MB_PORTAL y MB_NODO: memoria de las máquinas. TOPE_PORTAL: la que el portal da a sus escritorios.
 # Con LIMPIA_EN=nombre, la prueba restaura además cada copia en otra máquina (MB_PORTAL), que se crea y se borra cada vez:
-# montar_segundo_nodo.sh restaurar portal limpia carpeta-de-la-copia escritorio    (con PUPITRE_CLAVE)
+# montar_segundo_nodo.sh restaurar portal limpia carpeta-de-la-copia escritorio    (con PUPITRE_CLAVE y, si la copia
+# va cifrada, VDI_CLAVE_COPIAS)
 set -euo pipefail
 # El portal en una máquina recién creada. Con un segundo argumento, sin plantilla ni datos: para restaurar encima.
 portal_en() {
@@ -46,7 +47,7 @@ if [ "${1:-}" = restaurar ]; then
   portal_en "$L" si >/dev/null
   "$LAB" copia "$P" ":$COPIA" "$T/"
   "$LAB" copia "$L" "$T/$(basename "$COPIA")" :/home/lab/
-  "$LAB" ssh "$L" "PUPITRE_LIBVIRT=qemu:///system VDI_DATOS=\$HOME/datos ~/pupitre/pupitre copias restaurar ~/$(basename "$COPIA")"
+  "$LAB" ssh "$L" "PUPITRE_LIBVIRT=qemu:///system VDI_DATOS=\$HOME/datos ${VDI_CLAVE_COPIAS:+VDI_CLAVE_COPIAS=$(printf %q "$VDI_CLAVE_COPIAS")} ~/pupitre/pupitre copias restaurar ~/$(basename "$COPIA")"
   "$LAB" ssh "$L" "CLAVE='$PUPITRE_CLAVE' E='$E' bash -s" <<'R'
 set -e
 systemctl --user start pupitre
