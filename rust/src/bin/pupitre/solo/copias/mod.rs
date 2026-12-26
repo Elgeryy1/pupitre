@@ -19,6 +19,7 @@ use std::{
 pub(crate) mod cifrado;
 pub(crate) mod formato;
 mod hacer;
+mod por_escritorio;
 mod probar;
 #[cfg(test)]
 mod reales;
@@ -171,12 +172,14 @@ pub(super) enum Orden {
     Comprobar(String),
     Recuperar(String),
     Borrar(String),
+    PorEscritorio,
 }
 pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Orden> {
     let copia = |s: &str| s.to_owned();
     Some(match (m, camino) {
         (&Method::GET | &Method::HEAD, ["copias"]) => Orden::Ver,
         (&Method::GET | &Method::HEAD, ["copias", "discos"]) => Orden::Discos,
+        (&Method::GET | &Method::HEAD, ["copias", "escritorios"]) => Orden::PorEscritorio,
         (&Method::POST, ["copias"]) => Orden::Pedir,
         (&Method::POST, ["copias", "parar"]) => Orden::Parar,
         (&Method::POST, ["copias", "ajustes"]) => Orden::Ajustar,
@@ -704,6 +707,7 @@ impl PortalSolo {
         };
         let res = match o {
             Orden::Ver => self.ver_copias(),
+            Orden::PorEscritorio => self.copias_por_escritorio(),
             Orden::Pedir => self.pedir_copia(huella),
             Orden::Parar => {
                 self.copias.corte.store(true, Ordering::SeqCst);

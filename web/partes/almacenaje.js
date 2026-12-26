@@ -31,7 +31,7 @@ async function renovar(ruta) {
   Object.assign(x, { dato, mal, hora: Date.now(), pidiendo: false });
   if (cambia && datos && VISTAS[ruta] === aqui()) pintar(true);
 }
-const VISTAS = { papelera: "papelera", "despliegues-borrados": "papelera", almacenaje: "almacenamiento", almacenes: "almacenamiento", copias: "copias" };
+const VISTAS = { papelera: "papelera", "despliegues-borrados": "papelera", almacenaje: "almacenamiento", almacenes: "almacenamiento", copias: "copias", "copias/escritorios": "copias" };
 const alEntrar = (ruta) => () => { if (sabido.has(ruta)) renovar(ruta); };
 ganchos.datos.push(() => {
   for (const [ruta, vista] of Object.entries(VISTAS)) if (vista === aqui() && sabido.has(ruta) && Date.now() - sabido.get(ruta).hora > (ruta === "almacenaje" || ruta === "almacenes" && sabido.get(ruta).dato?.traslado?.fase !== "moviendo" ? 10000 : 2500)) renovar(ruta);
@@ -278,6 +278,15 @@ function recuperar(c) {
   pedir("Recuperar un escritorio", `Vuelve a como estaba el ${cuando(c.cuando)}. Si todavía existe, lo que hay ahora ${c.escritorios.some((e) => e.ahora && !guarda(e.categoria)) ? "se pierde si en su categoría no se guarda lo eliminado" : "se guarda como punto de recuperación"}. Si tiene un segundo disco, ese se queda como está.`, [["escritorio", "Escritorio", { opciones: l.map((e) => [e.id, `${e.dueno_nombre || "?"}: ${e.nombre}${!e.ahora ? " (ya no existe)" : e.ahora === "papelera" ? " (en la papelera)" : ""}`]) }]], "Recuperar",
     async (d) => { await api(`copias/${c.id}/recuperar`, "POST", d); sabido.get("copias").hora = 0; });
 }
+// Solo el portal en Rust sabe contestar esto: con el de Python no se enseña nada.
+function porEscritorio() {
+  const x = traer("copias/escritorios"), l = x.dato?.escritorios;
+  if (!l?.length) return null;
+  const sin = l.filter((e) => !e.copia).length;
+  return h("details", { class: "caja", "data-k": "por-escritorio" }, h("summary", {}, icono("copia"), sin ? `Última copia de cada escritorio: ${varios(sin, "escritorio sin copia", "escritorios sin copia")}` : "Última copia de cada escritorio"),
+    h("p", { class: "tenue" }, "La copia más reciente que tiene su disco de ahora y no ha fallado al comprobarla. Lo hecho después no está en ella."),
+    cuadro(["Escritorio", "De", "Última copia buena"], l.map((e) => [e.nombre, e.dueno_nombre, !e.copia ? "Ninguna" : h("span", { class: "junto" }, cuando(e.cuando) + (e.comprobada ? "" : " · sin comprobar"))])));
+}
 function verCopias() {
   const x = traer("copias"), r = x.dato, cabeza = cinta("Copias de seguridad", "Cuentas, ajustes, plantillas y discos, para poder rehacerlo todo");
   if (!r) return [cabeza, esperando(x)];
@@ -293,6 +302,7 @@ function verCopias() {
       h("td", { class: "fin" }, h("div", { class: "fila" }, !c.mal && h("button", { class: "suave", disabled: ocupado || !c.escritorios.length, onclick: () => recuperar(c) }, "Recuperar un escritorio"),
         menuDe("k" + c.id, [!c.mal && !ocupado && ["Comprobar que está bien", () => hacer(() => api(`copias/${c.id}/comprobar`, "POST"))], !c.mal && c.saltados.length > 0 && ["Ver lo que falta", () => verSaltados(c)],
           !ocupado && ["Eliminar", () => confirmar("Eliminar la copia", `Se borra para siempre la copia${c.cuando ? ` del ${cuando(c.cuando)}` : ""}. Las demás no cambian.`, "Eliminar", () => hacer(() => api("copias/" + c.id, "DELETE"))), 1]])))])) : !r.mal && vacio("Todavía no hay copias", "Haz una ahora o activa las automáticas en Ajustes. Los escritorios pueden seguir en marcha."),
+    r.copias.length > 0 && porEscritorio(),
     r.ruta && h("details", { class: "caja rehacer", "data-k": "rehacer" }, h("summary", {}, icono("info"), "Cómo rehacer el portal entero"), h("p", {}, "En un servidor con Pupitre recién instalado y parado, abre una terminal en la carpeta del portal y ejecuta:"), h("p", {}, h("code", { class: "orden" }, `${r.copias[0]?.cifrada ? "pupitre copias" : "python -m vdi.copias"} restaurar ${r.ruta}/${r.copias[0]?.id || "copia-…"}`)),
       r.copias[0]?.cifrada && h("p", {}, "Está cifrada: te pedirá la frase."),
       h("p", { class: "tenue" }, "Comprueba la copia antes de empezar y no toca un portal que ya tenga cuentas. Al terminar, inicia el portal: todos los escritorios estarán parados."))];

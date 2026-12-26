@@ -1109,3 +1109,8 @@ fn regresion_entradas_memoria() -> std::io::Result<()> {
 fn laboratorio_timos() -> std::io::Result<()> {
     probar("tests/timos_solo.py")
 }
+
+#[test]
+fn ultima_copia_de_cada_escritorio() -> std::io::Result<()> {
+    probar("tests/copias_escritorio_solo.py")
+}
