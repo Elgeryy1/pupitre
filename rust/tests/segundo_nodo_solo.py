@@ -70,6 +70,13 @@ async def entradas(p, i, nodo, raiz):
             _, r = await p("POST" if cuerpo else "GET", ruta, cuerpo, rol="alumno", estado=409)
             assert r["error"] == por, (ruta, r)
 
+    async def marca():
+        """Lo que la web mira para no ofrecer SSH ni web, ni en el menú ni entre las formas de abrir."""
+        _, r = await p("GET", "estado", rol="alumno", estado=200)
+        e = next(e for e in r["escritorios"] if e["id"] == i)
+        assert not e.get("sin_entrada") or not {"ssh", "web"} & set(e.get("abre", {})), e
+        return e.get("sin_entrada") is True
+
     # La máquina de mentira vive en el nodo. En el principal, un cebo con el mismo uuid: nada debe llegarle.
     (raiz / "maquina").mkdir()
     m, cebo = Maquinas(raiz / "maquina"), []
@@ -101,6 +108,7 @@ async def entradas(p, i, nodo, raiz):
         mio.with_name("apartado").rename(mio)
         (nodo.c / "ordenes.log").write_text("")
 
+        assert not await marca()
         _, ficha = await p("GET", f"entradas/{i}", rol="alumno", estado=200)
         assert "ssh" in ficha and ficha["web"] is True, ficha
         _, r = await p("GET", f"entradas/{i}/puertos", rol="alumno", estado=200)
@@ -160,13 +168,19 @@ async def entradas(p, i, nodo, raiz):
         await hasta(lambda: negado(SIN_CAMINO), "se nota que el nodo es antiguo")
         llaves = len(m.claves)
         await rechazo(SIN_CAMINO)
+        assert await marca(), "con un nodo antiguo el menú sigue ofreciendo SSH y web"
         nodo.quitar("viejo")
 
         nodo.poner("caido")
         await estado_de(p, nodo.nombre, "sin-conexion")
         await rechazo(CAIDO)
+        assert await marca(), "con el nodo caído el menú sigue ofreciendo SSH y web"
         nodo.quitar("caido")
         await estado_de(p, nodo.nombre, "conectado")
+
+        async def vuelta():
+            return not await marca()
+        await hasta(vuelta, "se vuelve a ofrecer")
         assert len(m.claves) == llaves and not cebo, (llaves, len(m.claves), cebo)
     finally:
         for s in servidores:

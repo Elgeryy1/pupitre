@@ -151,13 +151,14 @@ fn formas(e: &Value, propio: bool, entradas: &Value) -> Vec<&'static str> {
             .as_array()
             .is_some_and(|l| l.iter().any(|x| x == v))
     };
-    let linux = !e["so"].as_str().unwrap_or_default().starts_with("win");
+    let entra =
+        !e["so"].as_str().unwrap_or_default().starts_with("win") && e["sin_entrada"] != true;
     [
         ("navegador", !propio || tiene("navegador")),
         ("programa", tiene("programa")),
         ("rdp", tiene("rdp")),
-        ("ssh", propio && linux && entradas["ssh"] == true),
-        ("web", propio && linux && entradas["web"] == true),
+        ("ssh", propio && entra && entradas["ssh"] == true),
+        ("web", propio && entra && entradas["web"] == true),
     ]
     .into_iter()
     .filter_map(|(n, si)| si.then_some(n))

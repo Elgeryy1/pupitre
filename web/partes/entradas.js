@@ -43,7 +43,7 @@ ganchos.cuenta.push(() => {
 });
 
 // Un escritorio
-ganchos.opciones.push((e) => linux(e) ? [hay("ssh") && ["Entrar por SSH", () => porSsh(e)], hay("web") && [e.dueno === yo.id ? "Ver mi web" : "Ver su web", () => porWeb(e)]].filter(Boolean) : []);
+ganchos.opciones.push((e) => linux(e) && !e.sin_entrada ? [hay("ssh") && ["Entrar por SSH", () => porSsh(e)], hay("web") && [e.dueno === yo.id ? "Ver mi web" : "Ver su web", () => porWeb(e)]].filter(Boolean) : []);
 ganchos.abrir.push((e) => !e.limitado && (e.visores || []).includes("rdp") ? [["Escritorio remoto, aquí en el navegador", () => { location.href = "/rdp?id=" + encodeURIComponent(e.id); }, "rdp"]] : []);
 // SSH y la web, también entre las formas de abrirlo cuando el portal sabe decir si responden.
 ganchos.abrir.push((e) => [e.abre?.ssh && ["Entrar por SSH", () => porSsh(e), "ssh"], e.abre?.web && ["Ver mi web", () => porWeb(e), "web"]].filter(Boolean));

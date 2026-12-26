@@ -112,12 +112,38 @@ pub(super) fn ver(
         &mut res,
     )?;
     cuidar_discos::marcar(bd, partes.motor, &mut res)?;
+    marcar_sin_entrada(bd, partes.motor, &mut res)?;
     let aula = partes.aula.clone();
     partes.poner(bd, p, &mut res)?;
     tandas::estado(bd, p, &mut res)?;
     // Después de todo: añade a los escritorios y a los despliegues.
     copiloto::estado(bd, &aula, p, &mut res)?;
     Ok(res)
+}
+
+/// De un nodo sin conexión o con un programa anterior: la web no ofrece SSH ni su web.
+fn marcar_sin_entrada(bd: &Connection, motor: &Central, res: &mut Value) -> Result<(), Error> {
+    let Some(red) = motor.red() else {
+        return Ok(());
+    };
+    let de_nodos = bd
+        .prepare(
+            "SELECT e.id,e.uuid FROM escritorios e JOIN nodo_escritorios n ON n.escritorio=e.id",
+        )?
+        .query_map([], |f| {
+            Ok((
+                f.get(0)?,
+                f.get::<_, Option<String>>(1)?.unwrap_or_default(),
+            ))
+        })?
+        .collect::<rusqlite::Result<HashMap<String, String>>>()?;
+    for e in res["escritorios"].as_array_mut().into_iter().flatten() {
+        let uuid = e["id"].as_str().and_then(|id| de_nodos.get(id));
+        if uuid.is_some_and(|u| red.sin_entrada(u).is_some()) {
+            e["sin_entrada"] = json!(true);
+        }
+    }
+    Ok(())
 }
 
 fn escritorios(bd: &Connection, p: &Persona) -> Result<Vec<Value>, Error> {
