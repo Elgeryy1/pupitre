@@ -318,3 +318,63 @@ async fn una_orden_que_falla_se_puede_repetir_en_cuanto_se_ve() -> Result<(), Er
     let pedir = ("alu", "escritorios/f0/encender".into(), json!({}));
     se_enciende_al_publicarse(&b, "f0", "error", pedir).await
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn libvirt_caido_se_entiende_y_se_sale_solo() -> Result<(), Error> {
+    const NO: &str = "El programa que mueve los escritorios no contesta.";
+    let b = banco(2).await?;
+    b.portal.vigilar_motor()?;
+    let aviso =
+        |id: &str| b.uno::<String>(&format!("SELECT aviso FROM escritorios WHERE id='{id}'"));
+    let es = |id: &str, estado: &str| b.estado_de(id).is_ok_and(|e| e == estado);
+    let rota = |que: &str, texto: &str| {
+        b.maquinas.fallar(json!({que:[{"mal":[38,texto]}]}));
+    };
+
+    // Encender: se queda parado, no roto, y dice por qué.
+    rota(
+        "crear",
+        "Failed to connect socket to '/x': No such file or directory",
+    );
+    assert_eq!(b.orden("alu", "f0", "encender").await?, 200);
+    b.hasta(|| es("f0", "apagado")).await?;
+    assert!(aviso("f0")?.starts_with(NO), "{}", aviso("f0")?);
+    let t = b.trabajo("alu", "F0").await?;
+    assert_eq!(t["estado"], "fallo", "{t}");
+    assert!(t.to_string().contains(NO), "{t}");
+    // Vuelve: se pide otra vez y arranca.
+    assert_eq!(b.orden("alu", "f0", "encender").await?, 200);
+    b.hasta(|| es("f0", "listo")).await?;
+    assert_eq!(aviso("f0")?, "");
+
+    // Apagar: sigue en marcha, como estaba.
+    // Libvirt entero: ni siquiera se puede preguntar qué hay en marcha.
+    let mal = json!({"mal":[38,"End of file while reading data: Input/output error"]});
+    let mal = vec![mal; 500];
+    b.maquinas.fallar(json!({"buscar":mal.clone(),"lista":mal}));
+    assert_eq!(b.orden("alu", "f0", "apagar").await?, 200);
+    b.hasta(|| aviso("f0").is_ok_and(|a| a.starts_with(NO)))
+        .await?;
+    b.maquinas.fallar(json!({}));
+    tokio::time::sleep(Duration::from_millis(1500)).await; // una vuelta de la vigilancia
+    assert_eq!(b.estado_de("f0")?, "listo");
+
+    // Crear: sigue pendiente y se termina solo.
+    b.discos.fallar(json!({"caido":1}));
+    b.portal.estado()?.bd.0.execute(
+        "UPDATE escritorios SET estado='creando',volumen='vdi-nuevo' WHERE id='f1'",
+        [],
+    )?;
+    b.hasta(|| aviso("f1").is_ok_and(|a| a.starts_with(NO)))
+        .await?;
+    assert_eq!(b.estado_de("f1")?, "creando");
+    b.discos.fallar(json!({}));
+    for _ in 0..90 {
+        if es("f1", "apagado") {
+            assert_eq!(aviso("f1")?, "");
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    Err("Lo que se estaba creando no se termina solo.".into())
+}

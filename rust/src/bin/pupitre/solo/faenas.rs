@@ -33,8 +33,16 @@ const FAENAS: usize = 3;
 /// Lo que ha fallado no se repite al momento.
 const DESCANSO: Duration = Duration::from_secs(30);
 
+/// Cuando lo que falla es libvirt, no el escritorio.
+const SIN_MOTOR: &str =
+    "El programa que mueve los escritorios no contesta. Vuelve a intentarlo dentro de un momento.";
+const SIN_MOTOR_CREANDO: &str = "El programa que mueve los escritorios no contesta. Se terminará de preparar solo cuando vuelva.";
+
 /// Lo que se le dice al dueño cuando una orden no sale.
 fn publico(fallo: &str) -> &str {
+    if motor::sin_motor(fallo) {
+        return SIN_MOTOR;
+    }
     let claro = fallo.starts_with("Falta el disco del escritorio.")
         || fallo.starts_with("El almacén «")
         || fallo.starts_with("El escritorio no ha respondido");
@@ -302,6 +310,8 @@ fn causa(fallo: &Error, otra: &str) -> String {
     ];
     if nuestro.iter().any(|p| texto.starts_with(p)) {
         texto
+    } else if motor::sin_motor(&texto) {
+        SIN_MOTOR.into()
     } else {
         otra.into()
     }
@@ -572,6 +582,7 @@ impl PortalSolo {
                 Err(fallo),
             ) => {
                 let texto = fallo.to_string();
+                let caido = motor::sin_motor(&texto);
                 let texto = publico(&texto);
                 e.bd.a_la_vez(|bd| {
                     let id: Option<String> = bd
@@ -582,8 +593,18 @@ impl PortalSolo {
                         )
                         .optional()?;
                     if let Some(id) = id {
-                        // Si sigue en marcha, la vigilancia lo devolverá a «arrancando» sin perder el porqué.
-                        parado(bd, &id, "error", texto, ahora)?;
+                        // Sin libvirt el escritorio no se ha roto: se queda como estaba antes de pedirlo, para repetirlo.
+                        // Si lo creído no es verdad, la vigilancia lo corrige cuando vuelva.
+                        if caido && !matches!(o, Obra::Encender { .. }) {
+                            bd.execute(
+                                "UPDATE escritorios SET estado='listo',aviso=? WHERE id=?",
+                                [texto, &id],
+                            )?;
+                        } else {
+                            // Si sigue en marcha, la vigilancia lo devolverá a «arrancando» sin perder el porqué.
+                            let estado = if caido { "apagado" } else { "error" };
+                            parado(bd, &id, estado, texto, ahora)?;
+                        }
                     }
                     Ok(())
                 })?;
@@ -764,8 +785,25 @@ impl PortalSolo {
             plantillas::ELIMINADA,
             central::SIN_WINDOWS,
             "El almacén «",
+            SIN_MOTOR,
         ];
-        let fallo = sin_sitio(fallo);
+        // Lo que se estaba creando sigue pendiente: se repite solo, como restaurar y eliminar, y su trabajo no se cierra.
+        if estado == "creando" && motor::sin_motor(fallo) {
+            let e = self.estado()?;
+            e.bd.0.execute(
+                "UPDATE escritorios SET aviso=? WHERE id=? AND estado='creando'",
+                [SIN_MOTOR_CREANDO, id],
+            )?;
+            if let Some(f) = fin.take() {
+                f.cola.acabar_larga(&f.id);
+            }
+            return Ok(());
+        }
+        let fallo = if motor::sin_motor(fallo) {
+            SIN_MOTOR
+        } else {
+            sin_sitio(fallo)
+        };
         let publico = publico.iter().any(|x| fallo.starts_with(x));
         let (nuevo, aviso) = match estado {
             "creando" => ("error", if publico { fallo } else { FALLO }),
