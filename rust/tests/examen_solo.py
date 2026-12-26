@@ -743,6 +743,8 @@ async def practicas(cliente):
         gente(a)
         a.hacer("INSERT INTO despliegue_piezas(id,despliegue,nombre,plantilla,ram,cpu,red,creado) VALUES('zp','d1','Pieza','base',1024,1,'aislada',1)")
         a.hacer("UPDATE escritorios SET despliegue='d1',pieza='zp' WHERE id='e'")
+        # Con alguien de otra categoría la gestión ya no gobierna el despliegue aquí, y la comparación es sobre lo que sí comparten.
+        a.hacer("DELETE FROM despliegue_para WHERE despliegue='d1' AND con='persona' AND valor='5'")
         de.practica(a,"pr",3,[de.crit(1,"archivo",ruta="/etc/hosts")])
         de.reparto(a,"r1","pr",pieza="zp")
     async with dos(cliente,con) as p:
