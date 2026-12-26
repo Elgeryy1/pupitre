@@ -1007,6 +1007,11 @@ fn motor_caido() -> std::io::Result<()> {
 }
 
 #[test]
+fn medios_sin_sitio() -> std::io::Result<()> {
+    probar("tests/medios_lleno_solo.py")
+}
+
+#[test]
 fn maleta_forense() -> std::io::Result<()> {
     probar("tests/maleta_solo.py")
 }

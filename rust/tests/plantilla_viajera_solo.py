@@ -23,7 +23,9 @@ GIB = 1 << 30
 APARTE = Path(tempfile.mkdtemp())
 LIBRE, LENTO, ORDEN = APARTE / "libre", APARTE / "lento", APARTE / "qemu-img"
 LIBRE.write_text(str(10**12))
-ORDEN.write_text(f'#!/bin/sh\nif [ -e "{LENTO}" ]; then n=$(cat "{LENTO}"); if [ -z "$n" ]; then exec sleep 60; fi; sleep $n; fi\nexec "{QEMU}" "$@"\n')
+FALLA = APARTE / "falla"
+# `convertir`: falla con el disco ya sin sitio. `indice`: convierte bien y lo siguiente que escribe el portal va a un disco lleno.
+ORDEN.write_text(f'#!/bin/sh\nif [ "$1" = convert ] && [ -e "{FALLA}" ]; then\n  if [ "$(cat "{FALLA}")" = convertir ]; then echo 1000 > "{LIBRE}"; exit 1; fi\n  ln -s /dev/full pupitre.json\nfi\nif [ -e "{LENTO}" ]; then n=$(cat "{LENTO}"); if [ -z "$n" ]; then exec sleep 60; fi; sleep $n; fi\nexec "{QEMU}" "$@"\n')
 ORDEN.chmod(0o755)
 os.environ["VDI_PRUEBA_LIBRE"] = str(LIBRE)
 SIN_SITIO = APARTE / "sin-sitio"
@@ -469,6 +471,23 @@ async def disco_lleno(b, dato):
     assert await b.esperar(j) is None
 
 
+async def sacar_lleno(a):
+    """El disco se llena al copiar las capas, al convertir y al escribir lo que acompaña al disco."""
+    for como in ("copiar", "convertir", "indice"):
+        if como == "copiar":
+            SIN_SITIO.touch()
+        else:
+            FALLA.write_text(como)
+        i = await a.sacar("bbbbbbbbbbbb")
+        f = await a.esperar(i)
+        assert f["estado"] == "error" and "No queda sitio" in f["aviso"], (como, f)
+        assert [x.name for x in a.carpeta(i).iterdir()] == ["ficha.json"], como
+        SIN_SITIO.unlink(missing_ok=True)
+        FALLA.unlink(missing_ok=True)
+        LIBRE.write_text(str(10**12))
+        await a.borrar(i)
+
+
 async def arranques(cliente):
     """Si el portal se para a mitad: lo que se preparaba se da por perdido y lo que se guardaba se puede repetir."""
     sesiones = {}
@@ -534,6 +553,7 @@ async def main():
             await hostiles(b, dato)
             await apuros(a, b, dato)
             await disco_lleno(b, dato)
+            await sacar_lleno(a)
         await arranques(cliente)
     print("plantillas viajeras: bien")
 
