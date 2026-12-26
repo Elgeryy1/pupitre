@@ -418,16 +418,21 @@ def abrir():
         ctx.add_cookies([{"name": "vdi_sesion", "value": S["p0"], "url": URL}])
         p = ctx.new_page()
         p.set_default_timeout(60000)
-        p.goto(URL)
         if SIMULADO:
             def arrancando(ruta):
                 respuesta = ruta.fetch()
                 datos = respuesta.json()
                 for e in datos.get("escritorios", []):
-                    if e["id"] == a and e["estado"] == "listo":
-                        e["estado"] = "arrancando"
+                    if e["id"] == a:
+                        e["visores"] = ["programa"]
+                        if e["estado"] == "listo":
+                            e["estado"] = "arrancando"
                 ruta.fulfill(response=respuesta, json=datos)
             p.route("**/api/estado*", arrancando)
+        else:
+            api("ajustes/visores", {"programa": True})
+            api(f"visores/{a}", {"navegador": False, "programa": True, "rdp": False, "pantallas": 1})
+        p.goto(URL)
         p.get_by_role("button", name="Iniciar y abrir").first.click()
         p.get_by_role("button", name="No abrir solo").click()
         if SIMULADO:
