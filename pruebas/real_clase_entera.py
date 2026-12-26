@@ -17,7 +17,10 @@ que el núcleo mata si falta memoria: quien paga es la prueba, no los demás ser
 
 Se para sola, apagando en orden, si quedan menos de --minimo MiB disponibles o si hay intercambio entrando y saliendo
 de forma sostenida (las dos cosas a la vez: que solo salga, con memoria de sobra, no para nada), y dice en qué nivel.
-Si la guardia salta en un nivel, ese modo no sube más y se pasa al siguiente."""
+Si la guardia salta en un nivel, ese modo no sube más y se pasa al siguiente.
+
+Para ensayar la guardia sin quitar memoria a nadie: un número escrito en CARPETA/minimo manda, mientras exista, sobre
+--minimo. Más de lo disponible apaga en orden; más del doble, a la fuerza."""
 import argparse, base64, csv, datetime, http.client, ipaddress, json, math, os, secrets, signal, socket, ssl, struct, subprocess
 import sys, threading, time
 
@@ -377,7 +380,14 @@ class Muestreo(threading.Thread):
             except OSError:
                 return 0
 
-        antes, ventana = self.lectura(), []
+        def umbral():
+            try:
+                with open(os.path.join(CARPETA, "minimo")) as f:
+                    return int(f.read())
+            except (OSError, ValueError):
+                return ARG.minimo
+
+        antes, ventana, a_la_fuerza = self.lectura(), [], False
         while not self.fin.wait(1):
             d = self.lectura()
             t, m = max(d[0] - antes[0], .001), memoria()
@@ -395,8 +405,8 @@ class Muestreo(threading.Thread):
             # La guardia: poca memoria, o intercambio de ida y vuelta: más de 1 MiB/s entrando en 8 de los últimos 20
             # segundos y saliendo en otros 8.
             ventana = (ventana + [(entra, sale)])[-20:]
-            motivo = None
-            if m["MemAvailable"] < ARG.minimo:
+            motivo, minimo = None, umbral()
+            if m["MemAvailable"] < minimo:
                 motivo = f"quedan {m['MemAvailable']} MiB disponibles"
             elif sum(e > 1024 for e, _ in ventana) >= 8 and sum(s > 1024 for _, s in ventana) >= 8:
                 motivo = "intercambio entrando y saliendo de forma sostenida"
@@ -404,8 +414,12 @@ class Muestreo(threading.Thread):
                 MOTIVO.append(f"{motivo} en «{self.fase}» (en intercambio, del motor: {self.filas[-1]['motor_swap_mib']} MiB)")
                 CORTAR.set()
                 di("LA GUARDIA PARA LA PRUEBA:", MOTIVO[-1])
-            if m["MemAvailable"] < ARG.minimo // 2:  # sin esperar a apagar en orden
-                for n in virsh("list", "--name").split():
+            if m["MemAvailable"] < minimo // 2:  # sin esperar a apagar en orden
+                vivas = virsh("list", "--name").split()
+                if vivas and not a_la_fuerza:
+                    di(f"quedan {m['MemAvailable']} MiB: se apagan a la fuerza {len(vivas)} escritorios de la prueba")
+                a_la_fuerza = bool(vivas)
+                for n in vivas:
                     virsh("destroy", n)
 
     def cerrar(self):
@@ -759,10 +773,13 @@ def cabida(todo):
     medidos = [r for r in todo["niveles"] if por_qemu(r, "con_navegador")]
     if medidos:
         uno = max(por_qemu(r, "con_navegador") for r in medidos)
-        resto = todo["servidor"]["memoria_mib"] - medidos[0]["disponible_antes"]
-        lineas.append(f"- cada escritorio con navegador: {uno} MiB reales. Para 30, con {resto} MiB de lo demás del equipo y 3072 libres: "
-                      f"{resto + 30 * uno + 3072} MiB. Para que el freno admita 30 de {ARG.ram} MiB de una vez (cuenta lo asignado): "
-                      f"{resto + 30 * ARG.ram + 3072} MiB.")
+        # Lo que ya ocupaba el equipo antes de montar nada no es de Pupitre: se dice aparte y no se suma.
+        ya = todo["servidor"]["memoria_mib"] - todo["servidor"]["disponible_al_empezar"]
+        propio = max(0, todo["servidor"]["disponible_al_empezar"] - medidos[0]["disponible_antes"])
+        lineas.append(f"- cada escritorio con navegador: {uno} MiB reales. Para 30 hacen falta {propio + 30 * uno + 3072} MiB libres "
+                      f"(Pupitre sin escritorios {propio}, los 30 y 3072 de reserva), sin contar los {ya} MiB que el equipo ya "
+                      f"tenía ocupados al empezar. Para que el freno admita 30 de {ARG.ram} MiB de una vez (cuenta lo asignado): "
+                      f"{propio + 30 * ARG.ram + 3072} MiB libres.")
     return lineas
 
 
