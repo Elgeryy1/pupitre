@@ -414,3 +414,130 @@ async fn libvirt_caido_se_entiende_y_se_sale_solo() -> Result<(), Error> {
     }
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn el_borrado_que_se_rinde_se_puede_pedir_otra_vez() -> Result<(), Error> {
+    let b = banco(4).await?;
+    b.portal.vigilar_motor()?;
+    let _ = b.portal.descanso.set(Duration::from_millis(100));
+    let pon = |sql: &str| -> Result<(), Error> {
+        b.portal.estado()?.bd.0.execute(sql, [])?;
+        Ok(())
+    };
+    let guardar = |horas: u32| {
+        pon(&format!(
+            "INSERT OR REPLACE INTO ajustes VALUES('papelera','{{\"horas\":{horas}}}')"
+        ))
+    };
+    let cuantos = |tabla: &str, donde: &str| {
+        b.uno::<i64>(&format!("SELECT count(*) FROM {tabla} WHERE {donde}"))
+    };
+    let disco = |id: &str| b.carpeta.path().join("discos").join(format!("vdi-{id}"));
+    let aviso =
+        |id: &str| b.uno::<String>(&format!("SELECT aviso FROM escritorios WHERE id='{id}'"));
+    let borrar = async |id: &str| -> Result<(), Error> {
+        let ruta = format!("escritorios/{id}");
+        let (s, r) = b.pedir("alu", "DELETE", &ruta, json!({})).await?;
+        assert_eq!(s, 200, "{r}");
+        Ok(())
+    };
+    // En marcha, y apagarlo a la fuerza es justo lo que deja mudo a libvirt: a la tercera se deja.
+    let rendirse = async |id: &str| -> Result<(), Error> {
+        assert_eq!(b.orden("alu", id, "encender").await?, 200);
+        b.hasta(|| b.estado_de(id).is_ok_and(|e| e == "listo"))
+            .await?;
+        let mal = vec![json!({"mal":[38,"Cannot recv data: Connection reset by peer"]}); 500];
+        b.maquinas
+            .fallar(json!({"destruir con cuidado":mal.clone(),"destruir":mal}));
+        borrar(id).await?;
+        b.hasta(|| b.estado_de(id).is_ok_and(|e| e == "error"))
+            .await?;
+        let dicho = aviso(id)?;
+        assert!(dicho.starts_with("No se ha podido eliminar"), "{dicho}");
+        b.maquinas.fallar(json!({}));
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        // Sigue encendido de verdad, así que la vigilancia lo enseña como está; el porqué no se pierde.
+        let (estado, dicho) = (b.estado_de(id)?, aviso(id)?);
+        assert!(
+            estado == "listo" || estado == "error",
+            "no se repite solo: {estado}"
+        );
+        assert!(
+            dicho.starts_with("No se ha podido eliminar"),
+            "{estado} {dicho}"
+        );
+        assert!(disco(id).exists());
+        Ok(())
+    };
+    // El repaso de cada medio minuto, a mano.
+    let repasar = || -> Result<(), Error> {
+        let mut e = b.portal.estado()?;
+        let crate::solo::Estado { bd, motor, .. } = &mut *e;
+        crate::solo::bajas::retomar(bd, motor, crate::solo::segundos()?)
+    };
+    let fuera = async |id: &str| -> Result<(), Error> {
+        b.hasta(|| cuantos("escritorios", &format!("id='{id}'")).is_ok_and(|n| n == 0))
+            .await?;
+        assert_eq!(cuantos("papelera", &format!("objeto='{id}'"))?, 0);
+        b.hasta(|| !disco(id).exists()).await
+    };
+
+    // Sin papelera: desde «Error», eliminar lo borra de verdad y deja de contar.
+    guardar(0)?;
+    rendirse("f0").await?;
+    assert_eq!(cuantos("escritorios", "dueno=88")?, 4);
+    borrar("f0").await?;
+    fuera("f0").await?;
+    assert_eq!(cuantos("escritorios", "dueno=88")?, 3);
+
+    // Con papelera: desde «Error» va a ella, una sola vez, y de allí se va del todo.
+    rendirse("f1").await?;
+    guardar(168)?;
+    borrar("f1").await?;
+    b.hasta(|| b.estado_de("f1").is_ok_and(|e| e == "papelera"))
+        .await?;
+    assert_eq!(cuantos("papelera", "objeto='f1'")?, 1);
+    let ficha = b.uno::<i64>("SELECT id FROM papelera WHERE objeto='f1'")?;
+    let ruta = format!("papelera/{ficha}");
+    let (s, r) = b.pedir("alu", "DELETE", &ruta, json!({})).await?;
+    assert_eq!(s, 200, "{r}");
+    repasar()?;
+    fuera("f1").await?;
+
+    // Los repasos que eliminan solos (quien se ha dado de baja, un despliegue que se quita) no lo vuelven a coger.
+    guardar(0)?;
+    rendirse("f2").await?;
+    rendirse("f3").await?;
+    pon(
+        "INSERT INTO despliegues(id,nombre,categoria,creado,borrando) VALUES('d1','D','alumno',0,1)",
+    )?;
+    pon("UPDATE escritorios SET despliegue='d1' WHERE id='f3'")?;
+    for _ in 0..3 {
+        let mut e = b.portal.estado()?;
+        let crate::solo::Estado { bd, motor, .. } = &mut *e;
+        crate::solo::despliegues::seguir(bd, motor, crate::solo::segundos()?)?;
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(
+        cuantos("escritorios", "id='f3' AND estado<>'borrando'")?,
+        1,
+        "el despliegue"
+    );
+    pon("INSERT INTO bajas(tipo,clave) VALUES('persona','88')")?;
+    for _ in 0..4 {
+        repasar()?;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    assert_eq!(
+        cuantos("escritorios", "id='f2' AND estado<>'borrando'")?,
+        1,
+        "la baja"
+    );
+    // A mano sí: es lo que dice el aviso.
+    let (s, r) = b
+        .pedir("otra", "DELETE", "escritorios/f2", json!({}))
+        .await?;
+    assert_eq!(s, 200, "{r}");
+    fuera("f2").await?;
+    Ok(())
+}
