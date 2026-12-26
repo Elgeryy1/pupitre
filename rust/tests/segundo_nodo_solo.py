@@ -1179,6 +1179,21 @@ async def copias_de_seguridad():
                     await hasta(de_nuevo, "se vuelve a mirar")
                 await sin_de_paso()
 
+                # La base de un disco la dice el nodo: si no es una plantilla que se le mandó, no entra en la copia, o al
+                # recuperarlo quedaría encima del disco de otro. El punto se copia después del disco que nombra.
+                bien = uno.estado()["discos"][punto]["base"]
+                for dicha in (p.fila(j)["volumen"], bien):
+                    e = uno.estado()
+                    e["discos"][punto]["base"] = dicha
+                    uno.poner("estado.json", json.dumps(e))
+                    (uno.c / "discos" / punto).write_bytes(contenido(punto) + b"+")
+                    d, _, van, faltan = await copia()
+                    if dicha == bien:
+                        assert punto in van, faltan
+                    else:
+                        assert punto not in van and "no se le ha mandado" in faltan[punto], (van.get(punto), faltan)
+                await sin_de_paso()
+
                 # Una copia suelta no se puede poner en un nodo, y se dice.
                 c, x = await p("POST", f"copias/{primera.name}/recuperar", {"escritorio": i})
                 assert c == 409 and "otro servidor" in x["error"], (c, x)
