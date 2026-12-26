@@ -90,16 +90,27 @@ git pull
 bash contenedores/actualizar.sh
 ```
 
-Guarda las imágenes que había, construye, para el portal, copia la base en `datos/copias/antes-de-actualizar.tgz`
-y cambia `red`, `portal` y `entrada`. La web se corta mientras tanto; los escritorios no.
-
-Volver: `bash contenedores/actualizar.sh volver`. Si además hay que recuperar la base (se pierde lo hecho desde la copia):
+Construye, guarda las imágenes que había, para el portal, guarda una copia de la base en `datos/portal/volver/antes` y
+cambia `red`, `portal` y `entrada`. La web se corta mientras tanto; los escritorios no. Si la versión nueva no arranca,
+vuelve sola la de antes. Si se corta a medias, repite la orden.
 
 ```bash
-docker compose stop portal
-docker compose run --rm --no-deps portal bash -c 'rm -rf /datos/portal/* /datos/portal/.[!.]* && tar -C /datos -xzf /datos/copias/antes-de-actualizar.tgz'
-docker compose up -d
+bash contenedores/actualizar.sh volver                     # la versión de antes, con lo de ahora
+bash contenedores/actualizar.sh volver --datos-de-antes    # ... con los datos del día en que se actualizó
+bash contenedores/actualizar.sh deshacer                   # otra vez como estaba antes de volver
 ```
+
+- Antes de cambiar nada se enseña qué se va a notar y se pide confirmación (`--si` para no preguntar).
+- De fábrica **no se pierde nada**: cuentas, escritorios y entregas siguen. Lo que la versión anterior no conoce (guías,
+  laboratorio de timos, limpieza por desuso, reglas de apagado…) se aparta dentro de la propia base, entra en las
+  copias de seguridad y vuelve al actualizar otra vez. El plazo de la limpieza por desuso empieza de cero.
+- Se niega, diciendo cómo arreglarlo, si hay discos en otro almacén, escritorios en otros servidores o suspendidos,
+  redes del centro o retos abiertos y la versión anterior no los entiende.
+- La versión anterior no abre las copias cifradas ni cifra las nuevas: avisa antes de seguir.
+- Con `--datos-de-antes` se vuelve a las cuentas y ajustes de aquel día, con los discos de hoy. Se dice qué deja de
+  verse. Los discos de escritorios creados después **no se borran**: siguen en la carpeta de discos.
+- Lo que había justo antes de volver queda en `datos/portal/volver/deshacer`. Se guardan las tres últimas de cada
+  clase. Contienen cuentas: son privadas. No entran en las copias de seguridad.
 
 El motor se actualiza aparte, con los escritorios parados: `docker compose build motor && docker compose up -d`.
 
