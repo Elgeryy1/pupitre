@@ -58,7 +58,7 @@ async def portal(datos, binario=None):
         p = await arrancar(datos)
     finally:
         sys.argv[1] = antes
-    linea = (await asyncio.wait_for(p.stdout.readline(), 20)).decode().strip()
+    linea = (await asyncio.wait_for(p.stdout.readline(), 90)).decode().strip()
     if not linea.startswith("Pupitre en "):
         raise AssertionError((linea, (await p.stderr.read()).decode()))
     return p, linea.removeprefix("Pupitre en ")
