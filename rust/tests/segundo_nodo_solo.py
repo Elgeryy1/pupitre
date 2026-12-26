@@ -551,8 +551,12 @@ async def por_ssh():
             (raiz / "sshd_config").write_text(
                 f"Port {puerto}\nListenAddress 127.0.0.1\nHostKey {raiz / clave}\nAuthorizedKeysFile {autorizadas}\n"
                 "StrictModes no\nUsePAM no\nPasswordAuthentication no\nPidFile none\nLogLevel VERBOSE\n")
-            p = await asyncio.create_subprocess_exec("/usr/sbin/sshd", "-D", "-f", raiz / "sshd_config",
-                                                     "-E", raiz / "sshd.log")
+            orden = ["/usr/sbin/sshd", "-f", raiz / "sshd_config"]
+            # Sin el bloqueo por insistir (donde exista): aquí se cuenta cuánto insiste el portal.
+            sin_bloqueo = ["-o", "PerSourcePenalties=no"]
+            if subprocess.run([*orden, "-t", *sin_bloqueo], capture_output=True).returncode == 0:
+                orden += sin_bloqueo
+            p = await asyncio.create_subprocess_exec(*orden, "-D", "-E", raiz / "sshd.log")
             await asyncio.sleep(.5)
             assert p.returncode is None, "sshd no arranca"
             return p
