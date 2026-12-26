@@ -441,12 +441,37 @@ impl Simulado {
         Ok(())
     }
 }
+/// ¿Es que el programa que mueve los escritorios no contesta o se ha caído? Lo dicen el portal y libvirt, cada uno a su manera.
+pub(super) fn sin_motor(motivo: &str) -> bool {
+    [
+        "El programa que mueve los escritorios no contesta",
+        "End of file while reading data",
+        "Cannot recv data",
+        "Cannot write data",
+        "Failed to connect socket",
+        "client socket is closed",
+    ]
+    .iter()
+    .any(|x| motivo.contains(x))
+}
+impl Simulado {
+    /// Las pruebas tiran el motor con un archivo: cada orden falla como con libvirt caído.
+    fn contesta(&self) -> Result<(), Error> {
+        if cfg!(debug_assertions)
+            && std::env::var_os("VDI_PRUEBA_SIN_MOTOR").is_some_and(|f| Path::new(&f).exists())
+        {
+            return Err("error: End of file while reading data: Input/output error".into());
+        }
+        Ok(())
+    }
+}
 impl Motor for Simulado {
     /// No tiene cables.
     fn desenchufar(&mut self, _uuid: &str, _fuera: &[&str]) -> Result<(), Error> {
         Ok(())
     }
     fn inventario(&self) -> Result<BTreeMap<String, Disco>, Error> {
+        self.contesta()?;
         self.bases
             .iter()
             .map(|(n, base)| {
@@ -461,6 +486,7 @@ impl Motor for Simulado {
     }
     // Lo mismo que el motor de mentira de Python.
     fn espacio(&self) -> Result<(i64, i64), Error> {
+        self.contesta()?;
         let principal = self.espacio_principal()?;
         let suyo = self.almacenes.uso(almacenes::USOS[0]);
         Ok(suyo
@@ -468,6 +494,7 @@ impl Motor for Simulado {
             .unwrap_or(principal))
     }
     fn espacio_principal(&self) -> Result<(i64, i64), Error> {
+        self.contesta()?;
         // Las pruebas lo llenan con un archivo junto a la base.
         let lleno = cfg!(debug_assertions)
             && std::env::var_os("VDI_PRUEBA_LLENO").is_some_and(|f| Path::new(&f).exists());
@@ -477,6 +504,7 @@ impl Motor for Simulado {
         ))
     }
     fn espacio_de(&self, nombre: &str) -> Result<(i64, i64), Error> {
+        self.contesta()?;
         let a = if self.esta(nombre) {
             self.almacenes.donde(nombre)
         } else {
@@ -497,6 +525,7 @@ impl Motor for Simulado {
             .or_else(|| base.and_then(|b| self.almacenes.averia(b)))
     }
     fn medida(&self, nombre: &str) -> Result<Medida, Error> {
+        self.contesta()?;
         if !self.esta(nombre) {
             return Err("Falta el disco.".into());
         }
@@ -526,6 +555,7 @@ impl Motor for Simulado {
     }
 
     fn disco_vacio(&mut self, nombre: &str, gib: i64) -> Result<(), Error> {
+        self.contesta()?;
         if !self.propio(nombre) || self.esta(nombre) || !(1..=2048).contains(&gib) {
             return Err("Revisa el disco de destino.".into());
         }
@@ -581,9 +611,11 @@ impl Motor for Simulado {
         propio(&self.prefijo, nombre)
     }
     fn existe_disco(&self, nombre: &str) -> Result<bool, Error> {
+        self.contesta()?;
         Ok(self.esta(nombre))
     }
     fn disco_desde(&mut self, base: &str, nuevo: &str) -> Result<(), Error> {
+        self.contesta()?;
         if !self.esta(base) || !self.propio(nuevo) || self.esta(nuevo) {
             return Err("Revisa el disco de origen y el de destino.".into());
         }
@@ -639,6 +671,7 @@ impl Motor for Simulado {
         Ok(())
     }
     fn encender(&mut self, uuid: &str, volumen: &str) -> Result<(), Error> {
+        self.contesta()?;
         if let Some(e) = self.averia(volumen) {
             return Err(e.into());
         }
@@ -650,6 +683,7 @@ impl Motor for Simulado {
         Ok(())
     }
     fn suspender(&mut self, uuid: &str, _archivo: &str) -> Result<(), Error> {
+        self.contesta()?;
         self.vivos
             .remove(uuid)
             .map(drop)
@@ -665,12 +699,14 @@ impl Motor for Simulado {
         self.encender(uuid, volumen)
     }
     fn apagar(&mut self, uuid: &str) -> Result<(), Error> {
+        self.contesta()?;
         if self.vivos.remove(uuid).is_some() {
             self.apagados.insert(uuid.into());
         }
         Ok(())
     }
     fn reiniciar(&mut self, uuid: &str, _forzar: bool) -> Result<(), Error> {
+        self.contesta()?;
         let volumen = self
             .vivos
             .get(uuid)
@@ -689,6 +725,7 @@ impl Motor for Simulado {
         Ok(())
     }
     fn en_marcha(&self) -> Result<BTreeSet<String>, Error> {
+        self.contesta()?;
         Ok(self.vivos.keys().cloned().collect())
     }
     fn contenido(&self, nombre: &str) -> Result<Option<Contenido>, Error> {
