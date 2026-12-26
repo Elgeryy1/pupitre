@@ -161,6 +161,7 @@ fn mirar(enlace: &Enlace, identidad: &str, antes: &Vista) -> Vista {
         mirado: true,
         miradas: antes.miradas + 1,
         aviso: String::new(),
+        detalle: String::new(),
         identidad_vista: String::new(),
         clave_vista: String::new(),
         enlace: Some(enlace.clone()),
@@ -187,7 +188,10 @@ fn mirar(enlace: &Enlace, identidad: &str, antes: &Vista) -> Vista {
             return v;
         }
         Err(e) => {
-            v.aviso = e.to_string();
+            v.aviso = e.en_claro();
+            v.detalle = Some(e.to_string())
+                .filter(|t| *t != v.aviso)
+                .unwrap_or_default();
             return v;
         }
         Ok(d) => d,

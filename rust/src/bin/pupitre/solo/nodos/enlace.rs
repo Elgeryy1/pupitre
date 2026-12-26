@@ -36,6 +36,42 @@ impl std::fmt::Display for Falla {
     }
 }
 impl std::error::Error for Falla {}
+impl Falla {
+    /// Lo que se le dice a administración. SSH contesta en inglés y sin decir qué hacer: su texto va aparte.
+    pub fn en_claro(&self) -> String {
+        let t = self.to_string();
+        let lleva = |que: &[&str]| que.iter().any(|q| t.contains(q));
+        let claro = match self {
+            Self::Sin(_) if lleva(&["Connection refused"]) => {
+                "Rechaza la conexión. Comprueba que su SSH está en marcha y que el puerto es ese."
+            }
+            Self::Sin(_) if lleva(&["timed out", "not responding", "tarda demasiado"]) => {
+                "No contesta. Comprueba que está encendido y conectado a la red."
+            }
+            Self::Sin(_) if lleva(&["Permission denied", "Too many authentication failures"]) => {
+                "No admite la clave de Pupitre. Revisa que la hayas puesto en la cuenta de ese servidor."
+            }
+            Self::Sin(_) if lleva(&["Could not resolve hostname"]) => {
+                "No se encuentra ese nombre en la red. Revisa la dirección."
+            }
+            Self::Sin(_) if lleva(&["No route to host", "Network is unreachable"]) => {
+                "No se puede llegar hasta él. Revisa la red y la dirección."
+            }
+            Self::Sin(_) if lleva(&["Connection closed", "Connection reset", "Broken pipe"]) => {
+                "Ha cortado la conexión. Vuelve a probar dentro de un momento."
+            }
+            Self::Sin(_) if t == "Dirección no válida." => return t,
+            Self::Sin(_) => "No se puede hablar con él. Mira el detalle.",
+            Self::Identidad => "La identidad del servidor ha cambiado.",
+            // Lo que dice el propio nodo ya viene en claro; lo de su consola, no.
+            Self::No(_) if lleva(&["command not found", "No such file or directory"]) => {
+                "Contesta, pero no está preparado como nodo. Repasa «Cómo preparar un servidor»."
+            }
+            Self::No(_) => return t,
+        };
+        claro.into()
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct Enlace {
@@ -329,3 +365,72 @@ fn las_direcciones_no_pueden_ser_opciones() {
         assert_eq!(partes(mala), None, "{mala}");
     }
 }
+
+#[test]
+fn lo_que_dice_ssh_se_cuenta_en_claro() {
+    let sin = |t: &str| Falla::Sin(t.into()).en_claro();
+    for (dicho, claro) in [
+        (
+            "ssh: connect to host nodo port 22: Connection refused",
+            "Rechaza",
+        ),
+        (
+            "ssh: connect to host nodo port 22: Connection timed out",
+            "No contesta",
+        ),
+        ("Timeout, server nodo not responding.", "No contesta"),
+        (
+            "pupitre@nodo: Permission denied (publickey).",
+            "No admite la clave",
+        ),
+        (
+            "ssh: Could not resolve hostname nodo: Name or service not known",
+            "No se encuentra",
+        ),
+        (
+            "ssh: connect to host nodo port 22: No route to host",
+            "No se puede llegar",
+        ),
+        ("Connection closed by nodo port 22", "Ha cortado"),
+        ("kex_exchange_identification: otra cosa", "Mira el detalle"),
+    ] {
+        let visto = sin(dicho);
+        assert!(visto.contains(claro), "{dicho}: {visto}");
+    }
+    assert_eq!(
+        Falla::Identidad.en_claro(),
+        "La identidad del servidor ha cambiado."
+    );
+    assert!(
+        Falla::No("bash: line 1: pupitre: command not found".into())
+            .en_claro()
+            .contains("no está preparado")
+    );
+    assert_eq!(
+        Falla::No("Orden no válida.".into()).en_claro(),
+        "Orden no válida."
+    );
+}
+
+/// Con el `ssh` de verdad, contra un puerto en el que no escucha nadie.
+#[test]
+fn el_ssh_de_verdad_rechazado_se_entiende() {
+    let puerto = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|l| l.local_addr())
+        .unwrap()
+        .port();
+    let carpeta = std::env::temp_dir().join(format!("pupitre-ssh-{:08x}", rand::random::<u32>()));
+    let enlace = Enlace {
+        direccion: format!("nadie@127.0.0.1:{puerto}"),
+        carpeta: carpeta.clone(),
+        id: 1,
+        clave: String::new(),
+    };
+    let falla = enlace
+        .pedir(&["estado"], None, Duration::from_secs(20), &Arc::default())
+        .unwrap_err();
+    let _ = fs::remove_dir_all(carpeta);
+    assert!(falla.to_string().contains("Connection refused"), "{falla}");
+    assert!(falla.en_claro().contains("Rechaza"), "{falla}");
+}
+
