@@ -1,8 +1,7 @@
 """Quien tiene algo pendiente no abre ninguna conexión en directo, y al cambiar el dueño de un despliegue
 quien lo dejaba pierde también lo que tenía abierto. Una sesión que caduca a mitad también corta."""
 import asyncio
-import sqlite3
-from contextlib import closing
+import time
 
 import aiohttp
 from solo_base import portales, rust
@@ -22,6 +21,8 @@ def preparar(a):
         i = a.crear_persona(usuario, usuario.title(), "A", rol, cifrada="externa$$")[0]
         EXTRA[usuario] = (i, a.abrir_sesion(i))
     a.hacer("UPDATE personas SET cambiar=1 WHERE usuario='pendiente'")
+    EXTRA["corta"], EXTRA["caduca"] = a.abrir_sesion(EXTRA["relevo"][0]), time.time() + 15
+    a.hacer("UPDATE sesiones SET caduca=? WHERE rowid=(SELECT max(rowid) FROM sesiones)", EXTRA["caduca"])
     a.hacer("INSERT INTO despliegues(id,nombre,dueno,categoria,creado,visible) VALUES('d','Redes',3,'general',1,1)")
     a.hacer("INSERT INTO despliegue_para VALUES('d','grupo','general/A')")
     for i, dueno, d in (("e", 4, "d"), ("p", EXTRA["pendiente"][0], "")):
@@ -65,11 +66,14 @@ async def probar():
             assert c in (403, 404), (c, t)
             ws, estado = await abrir(EXTRA["relevo"][1], "escritorios/e/aula")
             assert ws is not None, estado
+            await ws.close()
             # Si la sesión caduca a mitad, lo abierto se corta.
+            ws, estado = await abrir(EXTRA["corta"], "escritorios/e/aula")
+            assert ws is not None, estado
             await asyncio.wait_for(ws.receive_str(), 5)
-            with closing(sqlite3.connect(datos / "portal.db", timeout=30)) as db, db:
-                assert db.execute("UPDATE sesiones SET caduca=1 WHERE persona=?", (EXTRA["relevo"][0],)).rowcount
-            await asyncio.wait_for(cerrada(ws), 10)
+            assert time.time() < EXTRA["caduca"], "la sesión ya había caducado al abrir"
+            await asyncio.wait_for(cerrada(ws), 40)
+            assert time.time() >= EXTRA["caduca"], "se ha cortado antes de caducar"
 
 
 if __name__ == "__main__":
