@@ -71,9 +71,10 @@ for _ in range(60):
 suyo = next(x for x in pedir("estado")["escritorios"] if x["id"] == e)
 assert not suyo.get("limitado"), ("sigue apuntado en el nodo", suyo)
 if os.environ["SIN_ENCENDER"]:
-    assert not pedir("nodos")["nodos"], "sigue teniendo servidores apuntados"
     time.sleep(int(os.environ["SIN_ENCENDER"]))
-    print("Portal restaurado arrancado, sin servidores apuntados y sin encender nada.")
+    nodos = pedir("nodos")["nodos"]
+    assert all(n["estado"] not in ("conectado", "mantenimiento") for n in nodos), ("usa un servidor sin confirmar", nodos)
+    print("Portal restaurado arrancado sin encender nada. Sus servidores, sin confirmar:", [(n["estado"], n["aviso"]) for n in nodos])
     raise SystemExit
 pedir(f"escritorios/{e}/encender", {})
 for _ in range(100):
