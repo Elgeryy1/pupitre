@@ -10,10 +10,11 @@ import time
 
 import aiohttp
 from papelera import preparar
-from solo_base import portales, rust
+from solo_base import portales, rust, tramo_de_puertos
 
 os.environ["VDI_PRUEBA_COMPARTIDA"]="1"
 os.environ["VDI_PRUEBA_SIN_REPASOS"]="1"
+tramo_de_puertos()
 LOCAL="127.0.0.1"
 SECRETO=b"contrasena-que-no-debe-salir"
 TODAS=b"\xff"*6

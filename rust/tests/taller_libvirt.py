@@ -338,7 +338,7 @@ def comparar(k, portal, t, vivas, ordenes, rust):
     m.adornos = [x.dominio for x in portal.partes]
     taller = next(x.t for x in portal.partes if isinstance(x, equipos.Modulo))
     m.c
-    ultimos = {}
+    ultimos, sin_arrancar = {}, set()
     for (fallos, o), r in zip(ordenes, rust, strict=True):
         w.ms, w.fallos = 0, json.loads(json.dumps(fallos))
         w.diario.clear(), w.pozo.diario.clear()
@@ -359,6 +359,10 @@ def comparar(k, portal, t, vivas, ordenes, rust):
             p = {"mal": str(err)}
         a_python = lambda x: json.loads(json.dumps(x, ensure_ascii=False).replace(str(r_), str(y)))
         r = a_python(r)
+        if r["r"].get("en_uso") is False:
+            del r["r"]["en_uso"]          # Rust dice además si el fallo era un disco cogido; Python no
+        if o[0] == "encender":
+            (sin_arrancar.add if "mal" in p else sin_arrancar.discard)(e["id"])
         donde = (k, o, fallos)
         assert o[0] == "definir" and "mal" in p and "mal" in r["r"] or p == r["r"], (*donde, p, r["r"])
         if o[0] != "definir":
@@ -378,7 +382,9 @@ def comparar(k, portal, t, vivas, ordenes, rust):
         assert sorted(w.estado["maquinas"]) == r["vivas"], donde
     # Los puertos dependen de qué tenga abierto el servidor en ese momento. Tienen que ser los que lleva la última definición.
     suyos, nuestros = (enchufes(x / "datos/portal.db") for x in (y, r_))
-    assert sorted(x[1:] for x in suyos) == sorted(x[1:] for x in nuestros), k
+    # Si el encendido falla, Python deja apuntados los puertos que había cogido; Rust deshace el intento entero.
+    sobran = sin_arrancar - {x[1] for x in nuestros}
+    assert sorted(x[1:] for x in suyos if x[1] not in sobran) == sorted(x[1:] for x in nuestros), k
     assert OCUPADO_YA not in {x[0] for x in nuestros} and all(20000 <= x[0] < 28000 for x in nuestros), nuestros
     for i, l in ultimos.items():
         assert l == {(mac, p) for p, e, _, mac in nuestros if e == i}, (k, i, l, nuestros)
