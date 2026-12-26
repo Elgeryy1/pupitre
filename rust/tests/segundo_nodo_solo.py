@@ -685,9 +685,9 @@ async def restaurando():
                 await restaurado(i, antes)
 
                 # Lo que manda «Editar» en la web, a uno y a varios marcados.
-                ficha = p.fila(i)
-                _, x = await p("POST", f"equipos/{i}", {"nombre": ficha["nombre"], "ram": ficha["ram"], "cpu": ficha["cpu"], "red": ficha["red"],
-                                                        "video": ficha["video"], "disco_bus": ficha["disco_bus"], "tarjeta_red": ficha["tarjeta_red"],
+                campos = ("nombre", "ram", "cpu", "red", "video", "disco_bus", "tarjeta_red")
+                (ficha,) = p.sql(f"SELECT {','.join(campos)} FROM escritorios WHERE id=?", i)
+                _, x = await p("POST", f"equipos/{i}", {**dict(zip(campos, ficha)),
                                                         "detalle": "", "apagar_tras": 0, "apagar_inactivo": 0, "temporal": False}, estado=200)
                 _, x = await p("POST", "grupo", {"accion": "marcados", "orden": "editar", "ids": [i], "cpu": 2}, estado=200)
                 assert x["hechos"] == 1 and not x["fallos"], x
