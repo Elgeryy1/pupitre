@@ -1,6 +1,8 @@
 """Quien tiene algo pendiente no abre ninguna conexión en directo, y al cambiar el dueño de un despliegue
-quien lo dejaba pierde también lo que tenía abierto."""
+quien lo dejaba pierde también lo que tenía abierto. Una sesión que caduca a mitad también corta."""
 import asyncio
+import sqlite3
+from contextlib import closing
 
 import aiohttp
 from solo_base import portales, rust
@@ -8,6 +10,11 @@ from solo_base import portales, rust
 EXTRA = {}
 DIRECTAS = ("escritorios/e/aula", "escritorios/e/pantalla", "escritorios/e/sonido",
             "escritorios/e/emision/pantalla", "entradas/e/rdp")
+
+
+async def cerrada(ws):
+    async for _ in ws:
+        pass
 
 
 def preparar(a):
@@ -51,17 +58,18 @@ async def probar():
             c, t = await pedir(sesiones["admin"], "despliegues/d/dueno", {"persona": EXTRA["relevo"][0]})
             assert c == 200, (c, t)
 
-            async def hasta_que_se_cierre():
-                async for _ in viejo:
-                    pass
-            await asyncio.wait_for(hasta_que_se_cierre(), 10)
+            await asyncio.wait_for(cerrada(viejo), 10)
             ws, estado = await abrir(sesiones["docente"], "escritorios/e/aula")
             assert ws is None, "quien lo dejó sigue entrando"
             c, t = await pedir(sesiones["docente"], "escritorios/e/apagar", {})
             assert c in (403, 404), (c, t)
             ws, estado = await abrir(EXTRA["relevo"][1], "escritorios/e/aula")
             assert ws is not None, estado
-            await ws.close()
+            # Si la sesión caduca a mitad, lo abierto se corta.
+            await asyncio.wait_for(ws.receive_str(), 5)
+            with closing(sqlite3.connect(datos / "portal.db", timeout=30)) as db, db:
+                assert db.execute("UPDATE sesiones SET caduca=1 WHERE persona=?", (EXTRA["relevo"][0],)).rowcount
+            await asyncio.wait_for(cerrada(ws), 10)
 
 
 if __name__ == "__main__":
