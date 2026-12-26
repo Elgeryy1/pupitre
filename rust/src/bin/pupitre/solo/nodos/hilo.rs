@@ -2,7 +2,7 @@
 //! habla con él con el estado del portal cogido.
 use super::{
     super::{horarios::Reloj, *},
-    Copia, Enlace, Red, SIN_CONEXION, Vista,
+    Copia, Enlace, Red, SIN_CONEXION, Vista, cifra,
     enlace::Falla,
 };
 use pupitre::horarios::Orden;
@@ -222,7 +222,7 @@ fn mirar(enlace: &Enlace, identidad: &str, antes: &Vista) -> Vista {
         };
         return v;
     }
-    let numero = |k: &str| dicho[k].as_i64().unwrap_or_default();
+    let numero = |k: &str| cifra(&dicho[k]);
     v.conectado = true;
     v.vivos = dicho["vivos"]
         .as_array()
@@ -243,7 +243,7 @@ fn mirar(enlace: &Enlace, identidad: &str, antes: &Vista) -> Vista {
         .into_iter()
         .flatten()
         .map(|(n, d)| {
-            let n_ = |k: &str| d[k].as_i64().unwrap_or_default();
+            let n_ = |k: &str| cifra(&d[k]);
             (n.clone(), (n_("capacidad"), n_("ocupado")))
         })
         .collect();
@@ -570,7 +570,7 @@ fn guardar_memoria(
             if let Some(v) = red.dentro().vistas.get_mut(&enlace.id) {
                 v.vivos.remove(&f.uuid);
             }
-            let bytes = dicho["bytes"].as_i64().unwrap_or_default();
+            let bytes = cifra(&dicho["bytes"]);
             let sello = dicho["sello"].as_str().unwrap_or_default();
             cambiar(p, f, |bd| {
                 suspender::confirmar(bd, &f.id, sello, bytes, segundos()?)
