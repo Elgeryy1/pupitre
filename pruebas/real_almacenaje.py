@@ -142,6 +142,8 @@ def main():
 
     print("— Papelera")
     v = P.e(a)["volumen"]; u = P.e(a)["uuid"]; P("DELETE", f"escritorios/{a}"); P.hasta(a, "papelera")
+    fin = time.time() + 30      # sale de la lista al momento; la máquina se para por detrás
+    while P.m.dominio(u) is not None and time.time() < fin: time.sleep(0.3)
     ok("eliminar uno en marcha lo para y conserva su disco", P.m.dominio(u) is None and P.m.existe_disco(v))
     ok("no aparece ni se puede encender", not P("GET", "estado")["escritorios"] and "no existe" in P("POST", f"escritorios/{a}/encender", espera=404)["error"])
     x, = P("GET", "papelera"); P("POST", f"papelera/{x['id']}/restaurar"); P.encender(a); ok("recuperado, con sus archivos", P.vm(a, "cat /home/alumno/nota") == "dos")
@@ -196,7 +198,9 @@ def main():
     time.sleep(1.1); t = time.time(); d2 = P.copia()[0]; m2 = copias.manifiesto(d2); ig = sum(x["como"] == "igual" for x in m2["discos"])
     ok("la segunda copia enlaza lo que no ha cambiado", ig == len(m2["discos"]) - 1, f"{ig} de {len(m2['discos'])}, {time.time()-t:.1f} s, ocupa {copias.tamano(d2, m2)[1]/G:.2f} GB más")
     time.sleep(1.1); P.copia(False); enc = cuando(lambda: any("-copia-" in n for n in P.mios()), 60); P.matar(); quedan = [n for n in P.mios() if "-copia-" in n]; P.arrancar()
-    ok("caída con una copia en marcha: no quedan ni el disco temporal ni la copia a medias", enc and quedan and cuando(lambda: not any("-copia-" in n for n in P.mios()), 60) and len(copias.todas(d1.parent)) == 2 and not list(d1.parent.glob(".copia*")))
+    limpio = cuando(lambda: not any("-copia-" in n for n in P.mios()), 60)
+    ok("caída con una copia en marcha: no quedan ni el disco temporal ni la copia a medias", enc and quedan and limpio and len(copias.todas(d1.parent)) == 2 and not list(d1.parent.glob(".copia*")),
+       f"empezó {enc}, temporales al caer {quedan}, limpiados {limpio}, copias {len(copias.todas(d1.parent))}")
     P.hasta(c, "listo"); ok("y la máquina sigue viva y escribiendo", int(P.vm(c, "a=$(cat ~alumno/cuenta); sleep 1; echo $(( $(cat ~alumno/cuenta) - a ))")) > 0); P.coherente("tras caer copiando")
     # Encender un escritorio mientras se está leyendo
     j = P.crear(encender=False, nombre="Inquieto"); P.encender(j); P.vm(j, "dd if=/dev/urandom of=/home/alumno/gordo bs=1M count=1200 status=none; sync", 120); P.apagar(j)
