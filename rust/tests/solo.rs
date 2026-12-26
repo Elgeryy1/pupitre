@@ -1154,3 +1154,8 @@ fn alcance_sobre_lo_ajeno() -> std::io::Result<()> {
 fn los_nombres_de_otro_centro() -> std::io::Result<()> {
     probar("tests/permisos_nombres_solo.py")
 }
+
+#[test]
+fn pendientes_y_relevo() -> std::io::Result<()> {
+    probar("tests/permisos_relevo_solo.py")
+}
