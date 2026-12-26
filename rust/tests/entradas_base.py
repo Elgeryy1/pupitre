@@ -219,7 +219,7 @@ class Maquinas:
                 self.dicho[u]=self.manda(u,["-c",guion,"pupitre",*datos])
                 r=dict(pid=1)
             else:
-                r={"exited":True,"exitcode":0,"out-data":base64.b64encode(self.dicho[u]).decode()      # por un nodo, cada orden llega en su conexión}
+                r={"exited":True,"exitcode":0,"out-data":base64.b64encode(self.dicho[u]).decode()}      # por un nodo, cada orden llega en su conexión
             e.write(json.dumps({"return":r}).encode()+b"\n")
 
 
