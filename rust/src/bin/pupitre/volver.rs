@@ -341,7 +341,10 @@ const ENTERAS: [(&str, &str); 10] = [
         "nodo_escritorios",
         "escritorio IN(SELECT id FROM main.escritorios) AND nodo IN(SELECT id FROM main.nodos)",
     ),
-    ("nodo_trabajos", "escritorio IN(SELECT id FROM main.escritorios)"),
+    (
+        "nodo_trabajos",
+        "escritorio IN(SELECT id FROM main.escritorios)",
+    ),
     ("puntos", "escritorio IN(SELECT id FROM main.escritorios)"),
     (
         "papelera",
@@ -679,7 +682,9 @@ fn revisar(datos: &Path, antes: &Path, de_antes: bool) -> Result<Informe, Error>
                 lista(&l)
             ));
         }
-        if !q("SELECT p.id FROM puntos p JOIN nodo_escritorios n ON n.escritorio=p.escritorio").is_empty() {
+        if !q("SELECT p.id FROM puntos p JOIN nodo_escritorios n ON n.escritorio=p.escritorio")
+            .is_empty()
+        {
             i.avisos.push("Los puntos de recuperación de escritorios de otros servidores no se pueden usar en la versión anterior. No los borres desde ella: su disco se quedaría allí ocupando sitio.".into());
         }
     }
