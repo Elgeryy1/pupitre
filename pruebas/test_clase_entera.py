@@ -76,6 +76,23 @@ if not ARG.conservar:
                 clase.finalizar({}, '', muestreo, sucesos)
             desmontar.assert_called_once()
 
+    def test_corte_nivel_apaga_y_desmonta(self):
+        from types import SimpleNamespace
+        admin = unittest.mock.Mock()
+        admin.json.return_value = (201, {'id': 'propio', 'hechos': 0})
+        muestreo = SimpleNamespace(fase='', filas=[])
+        with patch.object(clase, 'memoria', return_value={'MemAvailable': 4096}), \
+                patch.object(clase, 'esperar', side_effect=clase.Corte('guardia')), \
+                patch.object(clase, 'apagar_todo') as apagar, patch.object(clase, 'virsh', return_value=''), \
+                patch.object(clase, 'compose', return_value=SimpleNamespace(stdout='')), \
+                patch.object(clase, 'borrar_despliegue'), patch.object(clase, 'informe', return_value=''), \
+                patch.object(clase, 'desmontar') as desmontar:
+            resultado = clase.nivel('docente', 0, admin, [], muestreo, None)
+            clase.finalizar({}, '', None, None)
+        self.assertEqual(resultado['cortado'], 'guardia')
+        apagar.assert_called_once()
+        desmontar.assert_called_once()
+
     def test_desmontar_propios(self):
         from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as carpeta:
