@@ -657,6 +657,14 @@ pub fn restaurar(
 
     let mut lector_datos = formato::Lee::nuevo(copia, &m.datos, &marcha, clave)?;
     extraer_tar(&mut lector_datos, datos)?;
+    // Se han subido todos al de siempre: con dónde estaban antes apuntado, el portal no iniciaría los que estaban en otro.
+    let apuntes = datos.join("almacenes.json");
+    if apuntes.exists() {
+        quitar(&apuntes)?;
+        di(
+            "Todos los discos quedan en el almacén de siempre. Si usabas otros, muévelos y elígelos otra vez en «Almacenamiento».",
+        );
+    }
 
     let tmp = datos.join(".portal.db.nueva");
     quitar(&tmp)?;
@@ -1387,6 +1395,8 @@ mod tests {
         let mut tar = entrada_tar(b'5', "fotos", 0o755, b"");
         tar.extend(entrada_tar(b'0', "fotos/a.jpg", 0o644, b"foto"));
         tar.extend(entrada_tar(b'0', "guion.sh", 0o500, b"sh"));
+        let apuntes = br#"{"admitidos":{},"usos":{"escritorios":"Grande"},"discos":{"vdi-e1.qcow2":{"almacen":"Grande"}}}"#;
+        tar.extend(entrada_tar(b'0', "almacenes.json", 0o600, apuntes));
         tar.extend([0; 1024]);
         let discos = [
             disco(
@@ -1555,6 +1565,8 @@ mod tests {
         let hijo = motor.discos.borrow()["vdi-e1.qcow2"].0.clone();
         let texto = String::from_utf8_lossy(&hijo);
         assert!(texto.contains("/p/vdi-plantilla-a.qcow2") && !texto.contains("/antes/"));
+        // Nada apunta ya a almacenes de antes: los discos están en el de siempre.
+        assert!(!datos.join("almacenes.json").exists());
     }
 
     #[test]
