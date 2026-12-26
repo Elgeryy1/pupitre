@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Lo que no va en la copia. «videos» son las pantallas grabadas en los exámenes; «viajeras», plantillas que van o vienen en un archivo;
 /// «traidos», discos a medio traer. La clave de las copias tampoco.
-const FUERA: [&str; 15] = [
+const FUERA: [&str; 16] = [
     cifrado::ARCHIVO,
     "portal.db",
     "portal.db-wal",
@@ -17,6 +17,7 @@ const FUERA: [&str; 15] = [
     "codigo-instalacion",
     "capturas",
     ".en-uso",
+    "volver", // bases de antes de actualizar: la de ahora ya entra
     "viajeras",
     ".estado.json",
     "videos",

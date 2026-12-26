@@ -252,11 +252,13 @@ async def datos_de_antes(cliente):
         assert ("vdi-n",) in filas(datos, "SELECT volumen FROM apartado_discos")
         assert filas(datos, "SELECT valor FROM ajustes WHERE clave='ultima_persona'") == [("40",)]
         if ANTERIOR:
+            # La de antes arranca sobre la base casada. Su lista de discos sueltos no se puede mirar aquí: el motor
+            # simulado solo conoce los discos que nombra la base.
             async def mirar(pedir):
-                sueltos = [x["volumen"] for x in await pedir("GET", "almacenaje/huerfanos")]
-                assert "vdi-n" not in sueltos and "vdi-e-g2" not in sueltos, sueltos
+                assert any(e["id"] == "e" for e in (await pedir("GET", "estado"))["escritorios"])
 
-            await usar(cliente, datos, sesiones, mirar, ANTERIOR)
+            registro = await usar(cliente, datos, sesiones, mirar, ANTERIOR)
+            assert "not authorized" not in registro and "panicked" not in registro, registro
         volver(datos, "deshacer", "--si", dice="Hecho")
         assert filas(datos, "SELECT id FROM escritorios WHERE id='n'") == [("n",)]
         assert filas(datos, "SELECT usuario FROM personas WHERE id=40") == [("nueva",)]
