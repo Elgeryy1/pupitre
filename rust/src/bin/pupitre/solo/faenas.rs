@@ -2,7 +2,7 @@
 //! El estado del escritorio dice siempre qué falta, así que una caída del portal no deja nada a medias.
 use super::{
     central::{Central, Encargo, Obra, Que, Real},
-    colas::{Carril, Orden as EnCola},
+    colas::{Carril, Cola, Orden as EnCola},
     suspender, *,
 };
 use crate::motor::real::Kvm;
@@ -154,6 +154,26 @@ impl Reserva {
 impl Drop for Reserva {
     fn drop(&mut self) {
         self.0.soltar(&self.1);
+    }
+}
+
+/// Lo que tiene cogido una faena. Se suelta a la vez que se publica cómo queda el escritorio, con el portal todavía
+/// cogido: quien lo ve parado ya puede encenderlo.
+struct Fin {
+    id: String,
+    cola: Arc<Cola>,
+    reserva: Reserva,
+}
+impl Fin {
+    fn cerrar(self, bd: &Connection, bien: bool) {
+        let empezado = self.cola.larga_en_curso(&self.id);
+        if self.cola.apunta()
+            && let Err(e) = trabajos::acabar_larga(bd, &self.id, bien, empezado)
+        {
+            eprintln!("No se ha podido apuntar un trabajo: {e}");
+        }
+        self.cola.acabar_larga(&self.id);
+        drop(self.reserva);
     }
 }
 
@@ -380,7 +400,16 @@ impl PortalSolo {
     pub(super) fn obrar<T>(
         &self,
         espera: Duration,
+        f: impl FnMut(&Transaction<'_>, &mut dyn Motor) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.obrar_y(espera, f, |_| {})
+    }
+    /// Como `obrar`, y con lo confirmado y el portal aún cogido se llama a `publicado`.
+    pub(super) fn obrar_y<T>(
+        &self,
+        espera: Duration,
         mut f: impl FnMut(&Transaction<'_>, &mut dyn Motor) -> Result<T, Error>,
+        publicado: impl FnOnce(&Connection),
     ) -> Result<T, Error> {
         let mut k = self.real()?.kvm;
         let (mut hechas, mut reservas) = (vec![], vec![]);
@@ -400,6 +429,9 @@ impl PortalSolo {
                         if let Some(r) = motor.real_mut() {
                             *r = copia.confirmada();
                         }
+                        // Lo reservado se suelta antes que el portal: nadie ve el resultado con la máquina aún cogida.
+                        reservas.clear();
+                        publicado(&bd.0);
                         return Ok(x);
                     }
                     Err(fallo) => {
@@ -419,7 +451,11 @@ impl PortalSolo {
     }
 
     /// Una orden que ya estaba confirmada. Si falla, se ve en el escritorio.
-    fn cumplir(&self, o: &Obra) -> Result<(), Error> {
+    fn cumplir(
+        &self,
+        o: &Obra,
+        publicado: impl FnOnce(&Connection, &Result<(), Error>),
+    ) -> Result<(), Error> {
         if let Obra::Limites(uuid) = o {
             return self.limitar_en_vivo(uuid);
         }
@@ -554,52 +590,103 @@ impl PortalSolo {
             }
             _ => {}
         }
+        publicado(&e.bd.0, &hecho);
         hecho
     }
 
     /// Cumple una orden de la cola, apunta cómo ha acabado y suelta la máquina.
     fn ejecutar(&self, r: &Real, o: EnCola) {
-        let hecho = self.cumplir(&o.obra);
-        if let Err(e) = &hecho {
-            eprintln!("Motor: {} no ha salido bien: {e}", o.obra.de());
-        }
-        if o.trabajo > 0 {
-            let empezado = r.cola.en_curso().get(&o.trabajo).copied();
-            let fallo = hecho.err().map(|e| publico(&e.to_string()).to_owned());
-            let apuntado = self
-                .estado()
-                .and_then(|e| trabajos::acabar(&e.bd.0, o.trabajo, fallo.as_deref(), empezado));
-            if let Err(e) = apuntado {
-                eprintln!("No se ha podido apuntar un trabajo: {e}");
+        let mut suelta = false;
+        let soltar = |bd: Option<&Connection>, hecho: &Result<(), Error>| {
+            if let Err(e) = hecho {
+                eprintln!("Motor: {} no ha salido bien: {e}", o.obra.de());
+            }
+            if let Some(bd) = bd
+                && o.trabajo > 0
+            {
+                let empezado = r.cola.en_curso().get(&o.trabajo).copied();
+                let fallo = hecho
+                    .as_ref()
+                    .err()
+                    .map(|e| publico(&e.to_string()).to_owned());
+                if let Err(e) = trabajos::acabar(bd, o.trabajo, fallo.as_deref(), empezado) {
+                    eprintln!("No se ha podido apuntar un trabajo: {e}");
+                }
+            }
+            r.cola.hecha(&o.obra);
+            if o.obra.ocupa() {
+                r.soltar(o.obra.de());
+            }
+        };
+        // Con lo que ha quedado escrito se suelta la máquina, antes de soltar el portal.
+        let hecho = self.cumplir(&o.obra, |bd, hecho| {
+            soltar(Some(bd), hecho);
+            suelta = true;
+        });
+        if !suelta {
+            match self.estado() {
+                Ok(e) => soltar(Some(&e.bd.0), &hecho),
+                Err(_) => soltar(None, &hecho),
             }
         }
-        r.cola.hecha(&o.obra);
-        if o.obra.ocupa() {
-            r.soltar(o.obra.de());
-        }
+        #[cfg(test)]
+        r.cola.parar_aqui();
     }
 
     /// Termina lo que dice el estado del escritorio.
-    fn faena(&self, id: &str, estado: &str, so: &str, e: &Encargo) -> Result<(), Error> {
+    fn faena(
+        &self,
+        id: &str,
+        estado: &str,
+        so: &str,
+        e: &Encargo,
+        fin: &mut Option<Fin>,
+    ) -> Result<(), Error> {
         let ahora = segundos()?;
         let espera = paciencia(so);
         if estado != "creando" && !matches!(e.que, Que::Guardar(..)) {
             miniaturas::olvidar(&self.datos, id); // enseña lo que había en el disco de antes
         }
-        match (estado, &e.que) {
-            ("creando", _) => self.obrar(espera, |bd, m| crear::terminar(bd, m, id)),
-            ("restaurando", _) => {
-                self.obrar(espera, |bd, m| discos::restaurar(bd, m, id, None, ahora))
+        // Si no hay que encenderlo después, con esto queda acabado.
+        let acabar = |fin: &mut Option<Fin>, bd: &Connection| {
+            if !e.encender
+                && let Some(f) = fin.take()
+            {
+                f.cerrar(bd, true);
             }
-            ("borrando", _) => self.obrar(espera, |bd, m| bajas::eliminar(bd, m, id, ahora)),
-            ("copiando", Que::Guardar(punto)) => self.obrar(espera, |bd, m| {
-                discos::parar(bd, m, id, ahora, false)?;
-                discos::guardar(bd, m, id, punto, ahora)
-            }),
-            ("copiando", Que::Volver(punto)) => self.obrar(espera, |bd, m| {
-                discos::restaurar(bd, m, id, Some(punto), ahora)
-            }),
-            ("guardando", Que::Plantilla(g)) => self.guardar_plantilla(id, g, espera),
+        };
+        match (estado, &e.que) {
+            ("creando", _) => self.obrar_y(
+                espera,
+                |bd, m| crear::terminar(bd, m, id),
+                |bd| acabar(fin, bd),
+            ),
+            ("restaurando", _) => self.obrar_y(
+                espera,
+                |bd, m| discos::restaurar(bd, m, id, None, ahora),
+                |bd| acabar(fin, bd),
+            ),
+            ("borrando", _) => self.obrar_y(
+                espera,
+                |bd, m| bajas::eliminar(bd, m, id, ahora),
+                |bd| acabar(fin, bd),
+            ),
+            ("copiando", Que::Guardar(punto)) => self.obrar_y(
+                espera,
+                |bd, m| {
+                    discos::parar(bd, m, id, ahora, false)?;
+                    discos::guardar(bd, m, id, punto, ahora)
+                },
+                |bd| acabar(fin, bd),
+            ),
+            ("copiando", Que::Volver(punto)) => self.obrar_y(
+                espera,
+                |bd, m| discos::restaurar(bd, m, id, Some(punto), ahora),
+                |bd| acabar(fin, bd),
+            ),
+            ("guardando", Que::Plantilla(g)) => {
+                self.guardar_plantilla(id, g, espera, |bd| acabar(fin, bd))
+            }
             ("guardando", _) => Err(plantillas::INTERRUMPIDO.into()),
             // No se sabe qué se estaba copiando: el portal se cerró a la mitad.
             _ => Err("Se interrumpió la copia del disco. No se ha perdido nada: mira sus puntos de recuperación.".into()),
@@ -622,6 +709,9 @@ impl PortalSolo {
             Ok(())
         })?;
         *motor = copia;
+        if let Some(f) = fin.take() {
+            f.cerrar(&bd.0, true);
+        }
         Ok(())
     }
     /// Le quita la identidad, lo para y copia su disco. Hasta que está todo copiado, la plantilla no cambia.
@@ -630,6 +720,7 @@ impl PortalSolo {
         id: &str,
         g: &plantillas::Guardado,
         espera: Duration,
+        publicado: impl FnOnce(&Connection),
     ) -> Result<(), Error> {
         let ahora = segundos()?;
         // Limpiar la identidad no tiene vuelta atrás: antes, todo lo que puede impedir la copia.
@@ -641,7 +732,11 @@ impl PortalSolo {
             }
         }
         let _hueco = apartar(&k, &volumen, true)?;
-        let hecho = self.obrar(espera, |bd, m| plantillas::terminar(bd, m, id, g, ahora));
+        let hecho = self.obrar_y(
+            espera,
+            |bd, m| plantillas::terminar(bd, m, id, g, ahora),
+            publicado,
+        );
         hecho.map_err(|e| {
             if e.to_string().starts_with("El escritorio no se ha parado") {
                 g.no_para().into()
@@ -658,6 +753,7 @@ impl PortalSolo {
         estado: &str,
         que: &Que,
         fallo: &str,
+        fin: &mut Option<Fin>,
     ) -> Result<(), Error> {
         let publico = [
             "El escritorio no se ha parado",
@@ -686,7 +782,7 @@ impl PortalSolo {
         let mut e = self.estado()?;
         let Estado { bd, motor, .. } = &mut *e;
         let ahora = segundos()?;
-        bd.a_la_vez(|bd| {
+        let hecho = bd.a_la_vez(|bd| {
             let suyo = bd.execute(
                 "UPDATE escritorios SET estado=?,aviso=? WHERE id=? AND estado=?",
                 [nuevo, aviso, id, estado],
@@ -705,7 +801,11 @@ impl PortalSolo {
                 g.deshacer(bd, motor)?;
             }
             Ok(())
-        })
+        });
+        if let Some(f) = fin.take() {
+            f.cerrar(&bd.0, false);
+        }
+        hecho
     }
     fn empezar_faenas(
         self: &Arc<Self>,
@@ -759,33 +859,37 @@ impl PortalSolo {
                 continue;
             }
             let cola = r.cola.clone();
-            let reserva = Reserva::nueva(r, &uuid);
+            let mut fin = Some(Fin {
+                id: id.clone(),
+                cola: cola.clone(),
+                reserva: Reserva::nueva(r, &uuid),
+            });
             let encargo = r.encargos.get(&id).cloned().unwrap_or_default();
             let (p, fallidas, turno) = (self.clone(), fallidas.clone(), turno.clone());
             thread::spawn(move || {
-                let hecho = p.faena(&id, &estado, &so, &encargo);
+                let hecho = p.faena(&id, &estado, &so, &encargo, &mut fin);
                 let bien = hecho.is_ok();
                 if let Err(f) = &hecho {
                     eprintln!("Escritorio {id} ({estado}): {f}");
+                    // Antes de soltarlo: que no se vuelva a intentar en el acto.
+                    let mut l = fallidas.lock().unwrap_or_else(PoisonError::into_inner);
+                    l.insert(id.clone(), Instant::now());
+                    drop(l);
                     if let Err(e) =
-                        p.faena_fallida(&id, &uuid, &estado, &encargo.que, &f.to_string())
+                        p.faena_fallida(&id, &uuid, &estado, &encargo.que, &f.to_string(), &mut fin)
                     {
                         eprintln!("No se ha podido avisar de un fallo: {e}");
                     }
-                    let mut l = fallidas.lock().unwrap_or_else(PoisonError::into_inner);
-                    l.insert(id.clone(), Instant::now());
                 }
-                let empezado = cola.larga_en_curso(&id);
-                if cola.apunta() {
-                    let apuntado = p
-                        .estado()
-                        .and_then(|e| trabajos::acabar_larga(&e.bd.0, &id, bien, empezado));
-                    if let Err(e) = apuntado {
-                        eprintln!("No se ha podido apuntar un trabajo: {e}");
+                // Si no se ha podido publicar nada, se suelta igual.
+                if let Some(f) = fin.take() {
+                    match p.estado() {
+                        Ok(e) => f.cerrar(&e.bd.0, bien),
+                        Err(_) => f.cola.acabar_larga(&f.id),
                     }
                 }
-                cola.acabar_larga(&id);
-                drop(reserva);
+                #[cfg(test)]
+                cola.parar_aqui();
                 // Como Python: la versión de antes, o la copia a medias, se recoge ya y no al reiniciar.
                 if matches!(encargo.que, Que::Plantilla(_))
                     && p.estado()

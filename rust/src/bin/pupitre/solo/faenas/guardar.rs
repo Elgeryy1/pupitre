@@ -229,6 +229,22 @@ fn guarda_una_plantilla() -> Result<(), Error> {
 }
 
 #[test]
+fn al_verse_apagado_tras_guardar_la_plantilla_ya_no_esta_cogido() -> Result<(), Error> {
+    let x = Prueba::nueva(limpia())?;
+    assert_eq!(x.guardar()?, StatusCode::ACCEPTED);
+    // Justo cuando acaba de publicarse cómo queda: lo que mira «Iniciar».
+    let (avisa, avisado) = std::sync::mpsc::channel();
+    let p = x.p.clone();
+    *x.p.real()?.cola.pausa.lock().expect("pausa") = Some(Box::new(move || {
+        let cogido = p.real().map(|r| r.ocupado("u"));
+        let _ = avisa.send(cogido.ok());
+    }));
+    assert_eq!(x.faena()?.0, "apagado");
+    assert_eq!(avisado.recv_timeout(Duration::from_secs(10))?, Some(false));
+    Ok(())
+}
+
+#[test]
 fn publica_una_version() -> Result<(), Error> {
     let x = Prueba::nueva(json!([]))?;
     // Con el sistema declarado no se le pide nada al agente, como en Python.
@@ -301,8 +317,10 @@ fn si_no_para_no_se_copia() -> Result<(), Error> {
         let Que::Plantilla(g) = &que else {
             return Err("Falta el encargo.".into());
         };
-        let e = x.p.guardar_plantilla("e", g, Duration::ZERO).unwrap_err();
-        x.p.faena_fallida("e", "u", "guardando", &que, &e.to_string())?;
+        let e =
+            x.p.guardar_plantilla("e", g, Duration::ZERO, |_| {})
+                .unwrap_err();
+        x.p.faena_fallida("e", "u", "guardando", &que, &e.to_string(), &mut None)?;
         assert_eq!(
             x.uno::<String>("estado||aviso FROM escritorios")?,
             format!("errorEl escritorio no se ha apagado a tiempo. {fin}")
@@ -350,7 +368,7 @@ fn un_fallo_al_final_no_deja_restos() -> Result<(), Error> {
         let r = x.p.real()?;
         for carril in crate::solo::colas::Carril::TODOS {
             while let Some(o) = r.cola.sacar(carril) {
-                x.p.cumplir(&o.obra)?;
+                x.p.cumplir(&o.obra, |_, _| {})?;
                 r.cola.hecha(&o.obra);
                 r.soltar(o.obra.de());
             }
@@ -383,7 +401,9 @@ fn windows_todavia_no() -> Result<(), Error> {
     }
     // Ni aunque llegue a la cola.
     let g = plantillas::Guardado::nuevo(&x.p.estado()?.motor, "base", false, true);
-    let e = x.p.guardar_plantilla("e", &g, Duration::ZERO).unwrap_err();
+    let e =
+        x.p.guardar_plantilla("e", &g, Duration::ZERO, |_| {})
+            .unwrap_err();
     assert_eq!(e.to_string(), central::SIN_WINDOWS);
     assert_eq!(x.uno::<String>("estado||aviso FROM escritorios")?, "listo");
     assert_eq!(x.x.apuntado(), (vec![], vec![]));

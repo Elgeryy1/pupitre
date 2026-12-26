@@ -106,6 +106,22 @@ struct Dentro {
 pub struct Cola {
     dentro: Mutex<Dentro>,
     hay: Condvar,
+    /// Para las pruebas: se llama justo cuando algo acaba de publicar cómo queda un escritorio, sin tener cogido nada.
+    #[cfg(test)]
+    pub pausa: Mutex<Option<Pausa>>,
+}
+#[cfg(test)]
+pub type Pausa = Box<dyn FnMut() + Send>;
+#[cfg(test)]
+impl Cola {
+    pub fn parar_aqui(&self) {
+        // Se saca para no tener nada cogido mientras la prueba mira.
+        let pausa = self.pausa.lock().expect("pausa").take();
+        if let Some(mut f) = pausa {
+            f();
+            self.pausa.lock().expect("pausa").get_or_insert(f);
+        }
+    }
 }
 
 /// Qué órdenes que aún esperan deja sin sentido una que llega después.

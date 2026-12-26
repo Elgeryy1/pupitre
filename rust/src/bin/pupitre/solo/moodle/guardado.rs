@@ -169,7 +169,8 @@ impl PortalSolo {
                 Some("Tu escritorio no se ha parado a tiempo y no se ha entregado nada. Apágalo desde dentro y vuelve a entregar.".into()),
             ),
         };
-        self.estado()?.bd.a_la_vez(|bd| {
+        let mut e = self.estado()?;
+        e.bd.a_la_vez(|bd| {
             if let Some(m) = &aviso {
                 fallo(bd, t, m)?;
             }
@@ -179,7 +180,9 @@ impl PortalSolo {
             )?;
             Ok(())
         })?;
+        // Antes que el portal: quien lo vea apagado ya puede encenderlo.
         drop(reserva);
+        drop(e);
         let dueno = Cuenta::leer(&self.estado()?.bd.0, t.persona);
         if viva && let Ok(Some(q)) = dueno {
             let aqui = (std::net::Ipv4Addr::LOCALHOST.into(), false);
