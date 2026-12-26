@@ -20,6 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) mod definicion;
 #[cfg(debug_assertions)]
 mod prueba;
 
@@ -242,11 +243,12 @@ fn datos() -> Result<PathBuf, Error> {
 }
 
 /// Los discos que ha puesto aquí el principal. En el mismo equipo puede haber otro Pupitre con los mismos nombres:
-/// lo que no está apuntado no se sustituye ni se borra.
+/// lo que no está apuntado no se lee, sustituye ni borra.
 struct Mios(PathBuf);
 impl Mios {
     fn abrir(datos: PathBuf) -> Result<Self, Error> {
         std::fs::create_dir_all(datos.join("mios"))?;
+        std::fs::create_dir_all(datos.join("iguales"))?;
         Ok(Self(datos.join("mios")))
     }
     fn es(&self, nombre: &str) -> bool {
@@ -258,18 +260,51 @@ impl Mios {
     }
     fn olvidar(&self, nombre: &str) {
         let _ = std::fs::remove_file(self.0.join(nombre));
+        let _ = std::fs::remove_file(self.igual(nombre));
+    }
+    /// Si esa memoria guardada es de ese escritorio. Las que apuntó el programa anterior no lo dicen.
+    fn memoria_de(&self, archivo: &str, uuid: &str) -> bool {
+        std::fs::read_to_string(self.0.join(archivo)).is_ok_and(|t| t == uuid || t.is_empty())
+    }
+    fn apuntar_memoria(&self, archivo: &str, uuid: &str) -> io::Result<()> {
+        use std::io::Write;
+        let mut f = std::fs::File::create(self.0.join(archivo))?;
+        f.write_all(uuid.as_bytes())?;
+        f.sync_all()
+    }
+    /// Uno que ya estaba y que el principal ha mandado idéntico: puede usarlo de base, pero no es suyo para quitarlo.
+    fn igual(&self, nombre: &str) -> PathBuf {
+        self.0.with_file_name("iguales").join(nombre)
+    }
+    fn vale_de_base(&self, nombre: &str) -> bool {
+        self.es(nombre) || self.igual(nombre).exists()
     }
 }
 pub(crate) const AJENO: &str = "no ha puesto este principal";
+fn ajeno(nombre: &str) -> Error {
+    format!("En el nodo hay un disco «{nombre}» que {AJENO}. No se toca.").into()
+}
+/// El nombre que pone el principal a una memoria guardada (`solo/suspender.rs`).
+fn de_memoria(nombre: &str) -> bool {
+    nombre.starts_with("vdi-") && nombre.ends_with("-memoria.save")
+}
+/// Un disco que se va a escribir. Las memorias guardadas solo las escribe `suspender`: al recuperarlas, libvirt hace
+/// caso a lo que llevan dentro.
+fn es_disco(nombre: &str) -> Result<(), Error> {
+    if nombre.ends_with(".save") {
+        return Err("Ese nombre no es de un disco.".into());
+    }
+    Ok(())
+}
 
-/// Lo que llega por SSH. Si la red se corta, `ssh` puede no enterarse en horas: sin datos en este rato, se deja.
-struct ConPlazo {
+/// Lo que llega del otro lado. Si la red se corta, `ssh` puede no enterarse en horas: sin datos en este rato, se deja.
+pub(crate) struct ConPlazo {
     llega: std::sync::mpsc::Receiver<io::Result<Vec<u8>>>,
     trozo: io::Cursor<Vec<u8>>,
     plazo: Duration,
 }
 impl ConPlazo {
-    fn nuevo(mut de: impl Read + Send + 'static, plazo: Duration) -> Self {
+    pub(crate) fn nuevo(mut de: impl Read + Send + 'static, plazo: Duration) -> Self {
         let (manda, llega) = std::sync::mpsc::sync_channel(4);
         std::thread::spawn(move || {
             loop {
@@ -387,6 +422,12 @@ fn recibir(
     base: Option<&str>,
     entrada: &mut impl Read,
 ) -> Result<(), Error> {
+    es_disco(nombre)?;
+    if let Some(b) = base
+        && !mios.vale_de_base(b)
+    {
+        return Err(ajeno(b));
+    }
     let mut datos = Comprobado {
         de: entrada,
         quedan: largo,
@@ -404,6 +445,9 @@ fn recibir(
                 } else {
                     format!("En el nodo hay un disco «{nombre}» que {AJENO}. No se toca.").into()
                 });
+            }
+            if !mio {
+                std::fs::File::create(mios.igual(nombre))?;
             }
             return Ok(());
         }
@@ -428,6 +472,7 @@ fn turno(de: &str) -> Result<std::fs::File, Error> {
 
 /// Quita lo que quedara de un intento anterior de hacer un disco que todavía no usa nadie, y lo deja apuntado como nuestro.
 fn estrenar(m: &mut dyn Aqui, mios: &Mios, nuevo: &str) -> Result<(), Error> {
+    es_disco(nuevo)?;
     m.sanear(nuevo)?;
     let discos = m.discos()?;
     if let Some(d) = discos.get(nuevo) {
@@ -460,6 +505,12 @@ fn pantalla(fd: OwnedFd) -> Result<(), Error> {
         salida.write_all(&b[..n])?;
         salida.flush()?;
     }
+}
+
+/// La definición que se le va a dar a libvirt, si todo lo que pide es del principal.
+fn revisada(xml: &str, volumen: &str, mios: &Mios) -> Result<String, Error> {
+    let red = crate::xml::redes::Configuracion::leer()?;
+    definicion::revisar(xml, volumen, &red, &|n| mios.vale_de_base(n))
 }
 
 pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
@@ -542,6 +593,10 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
             salida(json!({"ok":true}))
         }
         ["crear", base, nuevo] => {
+            es_disco(nuevo)?;
+            if !mios.vale_de_base(base) {
+                return Err(ajeno(base));
+            }
             if !m.discos()?.contains_key(*nuevo) {
                 mios.apuntar(nuevo)?;
                 m.crear(base, nuevo)?;
@@ -552,6 +607,9 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
         }
         // Un disco nuevo que todavía no usa nadie: si quedó de un intento a medias, se hace otra vez desde el principio.
         ["rehacer", base, nuevo] => {
+            if !mios.vale_de_base(base) {
+                return Err(ajeno(base));
+            }
             estrenar(m.as_mut(), &mios, nuevo)?;
             m.crear(base, nuevo)?;
             salida(json!({"ok":true}))
@@ -573,6 +631,9 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
             if !m.discos()?.contains_key(*origen) {
                 return Err("Falta el disco de origen en el nodo.".into());
             }
+            if !mios.es(origen) {
+                return Err(ajeno(origen));
+            }
             estrenar(m.as_mut(), &mios, nuevo)?;
             m.copiar(origen, nuevo)?;
             salida(json!({"ok":true}))
@@ -592,14 +653,37 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
         }
         ["foto", origen, nuevo] => {
             let _turno = turno("cerrojo-copia")?;
+            if !mios.es(origen) {
+                return Err(ajeno(origen));
+            }
             estrenar(m.as_mut(), &mios, nuevo)?;
             salida(json!({"congelado":m.foto(origen, nuevo)?}))
         }
         ["suspender", uuid, archivo, volumen] => {
             // Una orden cortada puede seguir aquí guardando: se espera a que acabe.
             let _turno = turno(&format!("cerrojo-memoria-{uuid}"))?;
-            if m.vivos()?.contains(*uuid) {
-                mios.apuntar(archivo)?;
+            if !de_memoria(archivo) {
+                return Err("Ese nombre no es de una memoria guardada.".into());
+            }
+            if !mios.es(volumen) {
+                return Err(ajeno(volumen));
+            }
+            let vivo = m.vivos()?.contains(*uuid);
+            if !mios.memoria_de(archivo, uuid) {
+                // Solo se estrena un archivo que no existe: ni se pisa otro ni se da por de este escritorio.
+                if mios.es(archivo)
+                    || m.memoria_guardada(archivo)?.is_some()
+                    || m.discos()?.contains_key(*archivo)
+                {
+                    return Err(ajeno(archivo));
+                }
+                if vivo {
+                    mios.apuntar_memoria(archivo, uuid)?;
+                } else {
+                    return Err("No se ha guardado la memoria.".into());
+                }
+            }
+            if vivo {
                 m.suspender(uuid, archivo)?;
             }
             // Ya parada: o la memoria está entera (se repite la orden) o no hay nada que dar por guardado.
@@ -612,6 +696,13 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
             let mut xml = String::new();
             io::stdin().lock().take(1 << 20).read_to_string(&mut xml)?;
             if !m.vivos()?.contains(*uuid) {
+                if !mios.es(volumen) {
+                    return Err(ajeno(volumen));
+                }
+                if !de_memoria(archivo) || !mios.memoria_de(archivo, uuid) {
+                    return Err("Esa memoria no es de este escritorio.".into());
+                }
+                let xml = revisada(&xml, volumen, &mios)?;
                 // Sobre un disco que ha cambiado, esa memoria lo estropearía.
                 if m.sello(volumen)? != sello.first().copied().unwrap_or_default() {
                     return Err("El disco ha cambiado desde que se suspendió.".into());
@@ -639,6 +730,7 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
                 if !m.discos()?.contains_key(*volumen) {
                     return Err("Falta el disco del escritorio.".into());
                 }
+                let xml = revisada(&xml, volumen, &mios)?;
                 m.encender(uuid, volumen, &xml)?;
             }
             salida(json!({"ok":true}))

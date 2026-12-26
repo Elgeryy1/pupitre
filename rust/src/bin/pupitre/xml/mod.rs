@@ -311,6 +311,64 @@ pub fn procesar() -> Result<(), Error> {
 mod pruebas {
     use super::*;
 
+    /// El nodo solo admite lo que conoce (`nodo/definicion.rs`): nada de lo que genera esto para él se le puede escapar.
+    #[test]
+    fn todo_lo_que_genera_para_un_nodo_lo_admite_el_nodo() -> Result<(), Error> {
+        let red = redes::Configuracion {
+            prefijo: "vdi".into(),
+            red: "vdi".into(),
+            familia: "vdi-alumno".into(),
+            filtro: "vdi-alumno-0123abcd".into(),
+            atar: true,
+            aislar: true,
+        };
+        let base = format!("{}/vdi-plantilla-a.qcow2", crate::nodo::CARPETA);
+        let disco = format!("{}/vdi-a-g1.qcow2", crate::nodo::CARPETA);
+        let topes: serde_json::Map<String, serde_json::Value> = limites::fabrica()
+            .keys()
+            .map(|k| (k.to_string(), 50.into()))
+            .collect();
+        // Cada bit cambia una cosa; con 2 elevado a 9 salen todas las parejas y sus mezclas.
+        for n in 0u32..512 {
+            let si = |b: u32| n >> b & 1 == 1;
+            for so in ["", "linux", "win10", "win11", "winserver"] {
+                let e: Equipo = serde_json::from_value(serde_json::json!({
+                    "id":"a","generacion":1,"nombre":"Aula <1> & «dos»","uuid":"6f9619ff-8b86-4011-b42d-00c04fc964ff",
+                    "ram":2048,"cpu":2,"so":so,"firmware":"bios","tpm":false,"codigo":null,
+                    "nvram":format!("{}/vdi-a.nvram", crate::nodo::CARPETA),
+                    "disco_bus": if si(0) { "sata" } else { "virtio" },
+                    "disco":disco,"base": si(1).then_some(&base),"disco2":null,"arranque":"disco","medios":[],"preparar":null,
+                    "video": (["virtio", "vga", "qxl"][(n % 3) as usize]),
+                    "grafica":null,"programa":si(2),"usb":si(3),"sonido":si(4),"pantallas":1 + n % 4,
+                    "rdp":si(5),"entradas":si(6),
+                    "tarjeta_red": if si(7) { "e1000e" } else { "virtio" },
+                    "red": if si(8) { "internet" } else { "aislada" },
+                    "red_sitio":0,"tarjetas":[],"conmutador":0,
+                    "examen": (["todo", "practicas", "nada"][(n / 5 % 3) as usize]),
+                    "limites": if si(0) { serde_json::json!({}) } else { topes.clone().into() },
+                }))?;
+                let xml = e.generar(&red)?;
+                // Como la manda el portal: con sangrías.
+                let mut sangrada = Vec::new();
+                Element::parse(xml.as_bytes())?
+                    .write_with_config(&mut sangrada, EmitterConfig::new().perform_indent(true))?;
+                let vista = crate::nodo::definicion::revisar(
+                    &String::from_utf8(sangrada)?,
+                    "vdi-a-g1.qcow2",
+                    &red,
+                    &|_| true,
+                )
+                .map_err(|x| format!("{x} {xml}"))?;
+                assert_eq!(
+                    Element::parse(vista.as_bytes())?,
+                    Element::parse(xml.as_bytes())?,
+                    "{vista}"
+                );
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn la_grafica_entera_nunca_se_quita_al_sistema() -> Result<(), Error> {
         let mut e: Equipo = serde_json::from_value(serde_json::json!({
