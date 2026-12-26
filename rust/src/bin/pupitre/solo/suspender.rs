@@ -40,11 +40,6 @@ pub(super) fn motivo(bd: &Connection, id: &str) -> Result<Option<String>, Error>
         [id],
         |f| Ok((f.get(0)?, f.get(1)?)),
     )?;
-    if nodos::de(bd, id)?.is_some() {
-        return Ok(Some(
-            "Está en otro servidor, y allí no se puede guardar la memoria.".into(),
-        ));
-    }
     if temporal {
         return Ok(Some("Es de usar y tirar: al pararse se elimina.".into()));
     }
@@ -96,12 +91,17 @@ fn sitio(
     bytes: i64,
 ) -> Result<Option<(StatusCode, String)>, Error> {
     let apartado: i64 = bd.query_row(
-        "SELECT coalesce(sum(s.bytes),0) FROM suspendidos s JOIN escritorios e ON e.id=s.escritorio WHERE e.estado='suspendiendo'",
-        [],
+        "SELECT coalesce(sum(s.bytes),0) FROM suspendidos s JOIN escritorios e ON e.id=s.escritorio WHERE e.estado='suspendiendo'
+         AND (SELECT nodo FROM nodo_escritorios WHERE escritorio=e.id) IS (SELECT nodo FROM nodo_escritorios WHERE escritorio=?)",
+        [id],
         |f| f.get(0),
     )?;
-    // La memoria guardada va siempre al almacén principal.
-    if m.espacio_principal()?.1 - apartado - bytes < espacio::MARGEN {
+    // La de un escritorio de otro servidor se guarda allí; la del resto, siempre en el almacén principal.
+    let libre = match nodos::de(bd, id)? {
+        Some(n) => m.red().map_or(0, |r| r.vista(n).disco_libre),
+        None => m.espacio_principal()?.1,
+    };
+    if libre - apartado - bytes < espacio::MARGEN {
         return Ok(Some((
             StatusCode::INSUFFICIENT_STORAGE,
             "No hay sitio en el servidor para guardar su memoria.".into(),
@@ -154,6 +154,21 @@ fn sitio(
     }))
 }
 
+/// Lo que lo impide en el servidor de un escritorio que no es del principal.
+fn en_su_nodo(bd: &Connection, m: &dyn Motor, id: &str) -> Result<Option<String>, Error> {
+    let Some(nodo) = nodos::de(bd, id)? else {
+        return Ok(None);
+    };
+    let v = m.red().map(|r| r.vista(nodo)).unwrap_or_default();
+    Ok(if !v.conectado {
+        Some(nodos::SIN_CONEXION.into())
+    } else if !v.puede.contains("suspender") {
+        Some(nodos::ordenes::ANTIGUO.into())
+    } else {
+        None
+    })
+}
+
 /// Deja el escritorio suspendiéndose, o ya suspendido si el motor no tarda. Si no puede ser, dice por qué.
 pub(super) fn pedir(
     bd: &Connection,
@@ -172,7 +187,11 @@ pub(super) fn pedir(
             "Solo se puede suspender un escritorio en marcha.".into(),
         )));
     }
-    if let Some(por) = motivo(bd, id)? {
+    let no = match motivo(bd, id)? {
+        Some(por) => Some(por),
+        None => en_su_nodo(bd, m, id)?,
+    };
+    if let Some(por) = no {
         return Ok(Some((StatusCode::CONFLICT, por)));
     }
     let bytes = peso(bd, id)?;
@@ -191,7 +210,7 @@ pub(super) fn pedir(
         "UPDATE escritorios SET estado='suspendiendo',aviso='' WHERE id=?",
         [id],
     )?;
-    if !m.tarda() {
+    if !m.tarda_en(&uuid) {
         let sello = sello(bd, m, id)?;
         confirmar(bd, id, &sello, bytes, ahora)?;
     }
@@ -283,7 +302,11 @@ pub(super) fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         return Ok(f);
     }
     let bytes = peso(c.bd, id)?;
-    let por = match motivo(c.bd, id)? {
+    let no = match motivo(c.bd, id)? {
+        Some(m) => Some(m),
+        None => en_su_nodo(c.bd, c.motor, id)?,
+    };
+    let por = match no {
         Some(m) => Some(m),
         None => sitio(c.bd, c.motor, id, bytes)?.map(|n| n.1),
     };

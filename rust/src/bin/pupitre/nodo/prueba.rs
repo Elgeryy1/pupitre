@@ -1,7 +1,7 @@
 //! Un nodo simulado en una carpeta. Solo al compilar para desarrollo. Con él, las pruebas usan el mismo protocolo que un nodo real.
 //! · `maquina.json`: memoria, disco y procesadores. · `estado.json`: discos y máquinas en marcha. · `discos/`: sus bytes.
 //! · `caido`: no contesta. · `lento`: segundos que tarda. · `corte`: nombre de la orden que se corta a medias.
-//! · `ordenes.log`: lo que se le ha pedido.
+//! · `viejo`: como un programa anterior. · `ordenes.log`: lo que se le ha pedido.
 use super::*;
 use crate::solo::motor::Medida;
 use std::{fs, fs::File};
@@ -10,6 +10,13 @@ pub(super) struct Prueba {
     carpeta: PathBuf,
     /// Mientras viva, ninguna otra orden toca el estado.
     cerrojo: File,
+}
+
+/// Con `viejo`, como un programa de antes de las órdenes añadidas: ni las anuncia ni las entiende.
+pub(super) fn puede() -> &'static [&'static str] {
+    let viejo = std::env::var_os("PUPITRE_NODO_PRUEBA")
+        .is_some_and(|c| PathBuf::from(c).join("viejo").exists());
+    if viejo { &[] } else { PUEDE }
 }
 
 pub(super) fn antes(args: &[&str]) -> Result<(), Error> {
@@ -21,6 +28,12 @@ pub(super) fn antes(args: &[&str]) -> Result<(), Error> {
         .append(true)
         .open(c.join("ordenes.log"))?;
     writeln!(log, "{}", args.join(" "))?;
+    if args
+        .first()
+        .is_some_and(|a| PUEDE.contains(a) && !puede().contains(a))
+    {
+        return Err("Orden no válida.".into());
+    }
     if let Ok(t) = fs::read_to_string(c.join("lento")) {
         std::thread::sleep(Duration::from_secs_f64(t.trim().parse().unwrap_or(1.)));
     }
@@ -83,7 +96,8 @@ impl Aqui for Prueba {
                 let disco = Disco {
                     medida: Medida {
                         capacidad: d["capacidad"].as_i64().unwrap_or_default(),
-                        ocupado: 0,
+                        ocupado: fs::metadata(self.archivo(n))
+                            .map_or(0, |m| m.len().try_into().unwrap_or(i64::MAX)),
                     },
                     base: d["base"].as_str().map(str::to_owned),
                     en_uso: vivos.values().any(|x| x == n),
@@ -124,6 +138,12 @@ impl Aqui for Prueba {
             Ok(())
         })
     }
+    fn ampliar(&mut self, nombre: &str, gib: i64) -> Result<(), Error> {
+        self.cambiar(|v| {
+            v["discos"][nombre]["capacidad"] = json!(gib << 30);
+            Ok(())
+        })
+    }
     fn crear(&mut self, base: &str, nuevo: &str) -> Result<(), Error> {
         self.cambiar(|v| {
             let capacidad = v["discos"][base]["capacidad"]
@@ -133,6 +153,39 @@ impl Aqui for Prueba {
             Ok(())
         })?;
         Ok(fs::write(self.archivo(nuevo), base)?)
+    }
+    fn copiar(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
+        let bytes = fs::read(self.archivo(origen)).unwrap_or_default();
+        self.cambiar(|v| {
+            if v["discos"].get(origen).is_none() {
+                return Err("Falta el disco de origen.".into());
+            }
+            v["discos"][nuevo] = v["discos"][origen].clone();
+            Ok(())
+        })?;
+        Ok(fs::write(self.archivo(nuevo), bytes)?)
+    }
+    fn contenido(&self, nombre: &str) -> Result<Option<Contenido>, Error> {
+        let Some(d) = self.discos()?.remove(nombre) else {
+            return Ok(None);
+        };
+        let largo = fs::metadata(self.archivo(nombre))?.len();
+        Ok(Some(Contenido {
+            capacidad: d.medida.capacidad,
+            ocupado: largo,
+            largo,
+            base: d.base,
+            sello: self.sello(nombre)?,
+        }))
+    }
+    fn foto(&mut self, origen: &str, nuevo: &str) -> Result<bool, Error> {
+        self.copiar(origen, nuevo)?;
+        // Suelta: con todo dentro, sin base debajo.
+        self.cambiar(|v| {
+            v["discos"][nuevo]["base"] = Value::Null;
+            Ok(())
+        })?;
+        Ok(false)
     }
     fn borrar(&mut self, nombre: &str) -> Result<(), Error> {
         self.cambiar(|v| {
@@ -145,6 +198,40 @@ impl Aqui for Prueba {
         })?;
         let _ = fs::remove_file(self.archivo(nombre));
         Ok(())
+    }
+    fn suspender(&mut self, uuid: &str, archivo: &str) -> Result<(), Error> {
+        fs::write(self.archivo(archivo), format!("memoria de {uuid}"))?;
+        self.cambiar(|v| {
+            v["discos"][archivo] = json!({"capacidad":0,"base":null});
+            if let Some(m) = v["vivos"].as_object_mut() {
+                m.remove(uuid);
+            }
+            Ok(())
+        })
+    }
+    fn memoria_guardada(&self, archivo: &str) -> Result<Option<i64>, Error> {
+        Ok(fs::metadata(self.archivo(archivo))
+            .ok()
+            .map(|m| m.len().try_into().unwrap_or(i64::MAX)))
+    }
+    fn sello(&self, volumen: &str) -> Result<String, Error> {
+        let mut f = File::open(self.archivo(volumen))?;
+        // Con barra, como el de libvirt (fecha de cambio/fecha de estado).
+        Ok(format!("{}/1", super::huella(&mut f)?))
+    }
+    fn reanudar(&mut self, uuid: &str, archivo: &str, xml: &str) -> Result<(), Error> {
+        let memoria = fs::read_to_string(self.archivo(archivo))?;
+        if memoria != format!("memoria de {uuid}") {
+            return Err("Esa memoria no es de este escritorio.".into());
+        }
+        // El disco que dice la definición, como haría libvirt.
+        let volumen = xml
+            .split("/vdi/")
+            .filter_map(|t| t.split('"').next())
+            .find(|d| d.ends_with(".qcow2") && !d.contains("-plantilla"))
+            .ok_or("La definición no tiene disco.")?
+            .to_owned();
+        self.encender(uuid, &volumen, xml)
     }
     fn encender(&mut self, uuid: &str, volumen: &str, xml: &str) -> Result<(), Error> {
         if !xml.contains(uuid) || !xml.contains(volumen) {

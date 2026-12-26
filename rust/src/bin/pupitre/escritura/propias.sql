@@ -213,6 +213,12 @@ CREATE TABLE IF NOT EXISTS suspendidos(
   escritorio TEXT PRIMARY KEY, archivo TEXT NOT NULL, sello TEXT NOT NULL DEFAULT '',
   bytes INTEGER NOT NULL, desde REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS suspender_inactivos(escritorio TEXT PRIMARY KEY);
+-- La memoria guardada de uno de otro servidor está allí, y allí se borra. Como los puntos (ver arriba).
+CREATE TRIGGER IF NOT EXISTS nodo_memoria_suelta AFTER DELETE ON suspendidos
+WHEN old.escritorio IN (SELECT escritorio FROM nodo_escritorios) BEGIN
+  INSERT OR IGNORE INTO nodo_borrar SELECT nodo,old.archivo FROM nodo_escritorios WHERE escritorio=old.escritorio;
+  DELETE FROM sobrantes WHERE volumen=old.archivo;
+END;
 -- Tablas que solo tiene el servidor en Rust: no entran en el esquema común con Python.
 CREATE TABLE IF NOT EXISTS almacen_paquetes(
   id INTEGER PRIMARY KEY CHECK(id=1), activo INTEGER NOT NULL, tope INTEGER NOT NULL, sitios TEXT NOT NULL);
@@ -242,7 +248,17 @@ CREATE TABLE IF NOT EXISTS nodo_plantillas(
   nodo INTEGER NOT NULL REFERENCES nodos(id) ON DELETE CASCADE, volumen TEXT NOT NULL, PRIMARY KEY(nodo,volumen));
 CREATE TABLE IF NOT EXISTS nodo_borrar(
   nodo INTEGER NOT NULL REFERENCES nodos(id) ON DELETE CASCADE, volumen TEXT NOT NULL, PRIMARY KEY(nodo,volumen));
+-- Lo que se ha pedido guardar o recuperar en otro servidor y su hilo aún no ha terminado.
+CREATE TABLE IF NOT EXISTS nodo_trabajos(
+  escritorio TEXT PRIMARY KEY REFERENCES escritorios(id) ON DELETE CASCADE, punto TEXT NOT NULL, volver INTEGER NOT NULL,
+  nombre TEXT NOT NULL DEFAULT '', quien INTEGER, tipo TEXT NOT NULL DEFAULT '');
 -- Fin de varios servidores.
+-- El disco de un punto de otro servidor se borra allí, no en este. Quien borre el punto no tiene que acordarse.
+CREATE TRIGGER IF NOT EXISTS nodo_puntos_suelta AFTER DELETE ON puntos
+WHEN old.escritorio IN (SELECT escritorio FROM nodo_escritorios) BEGIN
+  INSERT OR IGNORE INTO nodo_borrar SELECT nodo,old.volumen FROM nodo_escritorios WHERE escritorio=old.escritorio;
+  DELETE FROM sobrantes WHERE volumen=old.volumen;
+END;
 -- Limpieza de lo que nadie usa. Apagada hasta que administración la active.
 CREATE TABLE IF NOT EXISTS desuso(n INTEGER PRIMARY KEY CHECK(n=1), activo INTEGER NOT NULL, dias INTEGER NOT NULL, aviso INTEGER NOT NULL,
   tope INTEGER NOT NULL, reloj REAL NOT NULL, desde REAL NOT NULL, pasada REAL NOT NULL);

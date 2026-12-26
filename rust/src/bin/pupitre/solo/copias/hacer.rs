@@ -70,6 +70,37 @@ impl Drop for Temporal<'_> {
         }
     }
 }
+/// Disco de paso en otro servidor para la foto de uno en marcha. Está apuntado para borrarse desde antes de existir: si el
+/// portal se cae, su hilo lo quita al volver. Mientras viva esto, lo deja en paz.
+struct DePaso {
+    red: Arc<nodos::Red>,
+    nombre: String,
+}
+impl DePaso {
+    fn nuevo(p: &PortalSolo, red: &Arc<nodos::Red>, nodo: i64) -> Res<Self> {
+        let e = p.estado()?;
+        let nombre = format!(
+            "{}-copia-{:010x}.qcow2",
+            e.motor.prefijo(),
+            rand::random::<u64>() >> 24
+        );
+        red.dentro().reservados.insert(nombre.clone());
+        let paso = Self {
+            red: red.clone(),
+            nombre,
+        };
+        e.bd.0.execute(
+            "INSERT INTO nodo_borrar VALUES(?,?)",
+            params![nodo, paso.nombre],
+        )?;
+        Ok(paso)
+    }
+}
+impl Drop for DePaso {
+    fn drop(&mut self) {
+        self.red.dentro().reservados.remove(&self.nombre);
+    }
+}
 fn sin_motor() -> Fallo {
     Fallo::Interno("El motor es simulado.".into())
 }
@@ -175,7 +206,14 @@ impl PortalSolo {
             .iter()
             .filter(|v| !igual(v))
             .map(|v| peso(v, &discos))
-            .sum();
+            .sum::<u64>();
+        let fuera = de_nodos(&foto)?;
+        let red = self.estado()?.motor.red().cloned();
+        let falta = falta
+            + fuera
+                .iter()
+                .filter_map(|(n, v)| Some(red.as_ref()?.vista(*n).medidas.get(v)?.1.max(0) as u64))
+                .sum::<u64>();
         cabe(sitios::espacio(c)?.0, falta)?;
         copias.cuenta(falta);
 
@@ -185,6 +223,29 @@ impl PortalSolo {
             copias.va(format!("Copiando {nombre}"));
             let e = es.iter_mut().find(|e| e.volumen == v);
             match self.un_disco(&v, e, obra, &anterior, &discos, clave)? {
+                Ok(d) => hechos.push(Disco { nombre, ..d }),
+                Err(motivo) => saltados.push(Saltado {
+                    volumen: v,
+                    nombre,
+                    motivo,
+                }),
+            }
+        }
+        for (nodo, v) in fuera {
+            let nombre = titulo(&foto, &v, &es)?;
+            copias.va(format!("Copiando {nombre}"));
+            let e = es.iter_mut().find(|e| e.volumen == v);
+            let mut hecho = self.de_nodo(nodo, &v, e, obra, &anterior, clave)?;
+            // Sin su base el disco no sirve, y la copia entera no se dejaría restaurar.
+            if let Ok(d) = &hecho
+                && d.base
+                    .as_ref()
+                    .is_some_and(|b| !hechos.iter().any(|h| &h.volumen == b))
+            {
+                std::fs::remove_file(obra.join(&d.archivo.archivo))?;
+                hecho = Err("La plantilla de la que sale no va en la copia.".into());
+            }
+            match hecho {
                 Ok(d) => hechos.push(Disco { nombre, ..d }),
                 Err(motivo) => saltados.push(Saltado {
                     volumen: v,
@@ -285,31 +346,10 @@ impl PortalSolo {
         let (mut actual, mut motivo) = (v.to_owned(), "No se ha dejado copiar.");
         for intento in 0..6 {
             c.dormir(intento.min(3))?;
-            if let Some(e) = &mut e {
-                // Restaurar o volver a un punto cambia el disco: vale el de ahora, y se anota en la base copiada.
-                let mut vueltas = 0;
-                let ahora = loop {
-                    let x = self.estado()?.bd.0.query_row(
-                        "SELECT estado,volumen,generacion FROM escritorios WHERE id=?",
-                        [&e.id],
-                        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get(2)?)),
-                    );
-                    match x.optional()? {
-                        Some(x) if escritorios::ocupado(&x.0).is_some() => vueltas += 1,
-                        x => break x,
-                    }
-                    if vueltas == 45 {
-                        return Ok(Err("Ha estado ocupado todo el rato.".into()));
-                    }
-                    c.dormir(2)?;
-                };
-                let Some((_, volumen, generacion)) = ahora else {
-                    return Ok(Err("Se ha borrado mientras se hacía la copia.".into()));
-                };
-                if volumen != actual {
-                    actual.clone_from(&volumen);
-                    e.nuevo = Some((volumen, generacion));
-                }
+            if let Some(e) = &mut e
+                && let Err(m) = self.al_dia(e, &mut actual)?
+            {
+                return Ok(Err(m));
             }
             let mirar = || -> Result<_, Error> {
                 let m = self.motor_de_copias()?;
@@ -355,7 +395,10 @@ impl PortalSolo {
             if let Some(d) = self.repetir(&actual, &ficha, anterior, obra, &nombre)? {
                 return Ok(Ok(d));
             }
-            let leido = self.bajar(&m, &actual, obra, &nombre, clave)?;
+            let leido = match self.leer_del_almacen(&m, &actual) {
+                Some(d) => self.bajar(d, &actual, obra, &nombre, clave)?,
+                None => None,
+            };
             let despues = mirar().ok().filter(|x| !x.1).and_then(|x| x.0);
             match leido {
                 Some(archivo)
@@ -379,6 +422,155 @@ impl PortalSolo {
             std::fs::remove_file(obra.join(&nombre))?;
         }
         Ok(Err(motivo.into()))
+    }
+    /// Restaurar o volver a un punto cambia el disco de un escritorio: vale el de ahora, y se anota en la base copiada.
+    fn al_dia(&self, e: &mut Fila, actual: &mut String) -> Res<Result<(), String>> {
+        let mut vueltas = 0;
+        let ahora = loop {
+            let x = self.estado()?.bd.0.query_row(
+                "SELECT estado,volumen,generacion FROM escritorios WHERE id=?",
+                [&e.id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get(2)?)),
+            );
+            match x.optional()? {
+                Some(x) if escritorios::ocupado(&x.0).is_some() => vueltas += 1,
+                x => break x,
+            }
+            if vueltas == 45 {
+                return Ok(Err("Ha estado ocupado todo el rato.".into()));
+            }
+            self.copias.dormir(2)?;
+        };
+        let Some((_, volumen, generacion)) = ahora else {
+            return Ok(Err("Se ha borrado mientras se hacía la copia.".into()));
+        };
+        if volumen != *actual {
+            actual.clone_from(&volumen);
+            e.nuevo = Some((volumen, generacion));
+        }
+        Ok(Ok(()))
+    }
+
+    /// Un disco que vive en otro servidor: se trae por su conexión. `Err` lleva el motivo por el que no va.
+    fn de_nodo(
+        &self,
+        nodo: i64,
+        v: &str,
+        mut e: Option<&mut Fila>,
+        obra: &Path,
+        anterior: &Anterior,
+        clave: Option<&Clave>,
+    ) -> Res<Hecho> {
+        let mut actual = v.to_owned();
+        let mut motivo = "No se ha podido leer su disco.".to_owned();
+        for intento in 0..4 {
+            self.copias.dormir(intento)?;
+            if let Some(e) = &mut e
+                && let Err(m) = self.al_dia(e, &mut actual)?
+            {
+                return Ok(Err(m));
+            }
+            let Some(red) = self.estado()?.motor.red().cloned() else {
+                break;
+            };
+            let vista = red.vista(nodo);
+            let Some(enlace) = vista.enlace.clone().filter(|_| vista.conectado) else {
+                return Ok(Err(
+                    "Su servidor no contesta. Lo que hay allí no va en esta copia.".into(),
+                ));
+            };
+            if !vista.puede.contains("leer") {
+                return Ok(Err(
+                    "Administración tiene que actualizar Pupitre en su servidor.".into(),
+                ));
+            }
+            let pedir = |args: &[&str], plazo| -> Result<Value, nodos::enlace::Falla> {
+                let r = enlace.pedir(args, None, plazo, &Arc::default())?;
+                serde_json::from_slice(&r)
+                    .map_err(|_| nodos::enlace::Falla::No("No contesta como un nodo.".into()))
+            };
+            let ficha = |d: &str| pedir(&["ficha", d], Duration::from_secs(60));
+            let antes = match ficha(&actual) {
+                Ok(x) => x,
+                Err(e) => {
+                    motivo = format!("No se ha podido leer su disco. {e}");
+                    continue;
+                }
+            };
+            let nombre = format!("{actual}.zst");
+            let en_marcha = antes["en_uso"] == true;
+            // De uno en marcha se hace allí una foto suelta, que se lee y se borra.
+            let (de, _paso, congelado) = if en_marcha {
+                let ocupado = antes["ocupado"].as_i64().unwrap_or(0);
+                if vista.disco_libre.saturating_sub(ocupado.saturating_mul(2)) < 5 * GIB as i64 {
+                    return Ok(Err(
+                        "Está en marcha y no hay sitio en su servidor para su copia temporal."
+                            .into(),
+                    ));
+                }
+                let paso = DePaso::nuevo(self, &red, nodo)?;
+                match pedir(&["foto", &actual, &paso.nombre], Duration::from_secs(7200)) {
+                    Ok(x) => (
+                        paso.nombre.clone(),
+                        Some(paso),
+                        Some(x["congelado"] == true),
+                    ),
+                    Err(e) => {
+                        motivo = format!("No se ha podido leer su disco. {e}");
+                        continue;
+                    }
+                }
+            } else {
+                (actual.clone(), None, None)
+            };
+            let dicho = match ficha(&de) {
+                Ok(x) => x,
+                Err(e) => {
+                    motivo = format!("No se ha podido leer su disco. {e}");
+                    continue;
+                }
+            };
+            let ficha_ = motor::Contenido {
+                capacidad: dicho["capacidad"].as_i64().unwrap_or_default(),
+                ocupado: dicho["ocupado"].as_u64().unwrap_or_default(),
+                largo: dicho["largo"].as_u64().unwrap_or_default(),
+                base: dicho["base"].as_str().map(str::to_owned),
+                sello: dicho["sello"].as_str().unwrap_or_default().to_owned(),
+            };
+            if !en_marcha
+                && let Some(d) = self.repetir(&actual, &ficha_, anterior, obra, &nombre)?
+            {
+                return Ok(Ok(d));
+            }
+            let leido = match enlace.leer(&["leer", &de]) {
+                Ok(l) => self.bajar(Box::new(l), &actual, obra, &nombre, clave)?,
+                Err(_) => None,
+            };
+            let igual = en_marcha
+                || ficha(&de).is_ok_and(|x| {
+                    x["en_uso"] != true && x["sello"].as_str() == Some(ficha_.sello.as_str())
+                });
+            match leido {
+                Some(archivo) if igual && archivo.largo == ficha_.largo => {
+                    return Ok(Ok(Disco {
+                        volumen: actual,
+                        nombre: String::new(),
+                        como: if en_marcha { "en marcha" } else { "parado" }.into(),
+                        capacidad: ficha_.capacidad,
+                        base: ficha_.base,
+                        sello: (!en_marcha).then_some(ficha_.sello),
+                        congelado,
+                        archivo,
+                    }));
+                }
+                Some(_) => motivo = "Ha cambiado cada vez que se intentaba copiar.".into(),
+                None => motivo = "No se ha podido leer su disco.".into(),
+            }
+            if obra.join(&nombre).exists() {
+                std::fs::remove_file(obra.join(&nombre))?;
+            }
+        }
+        Ok(Err(motivo))
     }
     /// Disco de una máquina encendida: libvirt deja en el almacén una foto entera de ese instante, y se baja como uno parado.
     fn en_vivo(
@@ -411,7 +603,11 @@ impl PortalSolo {
                 return Ok(Err(ILEGIBLE));
             }
         };
-        let Some(archivo) = self.bajar(r, &foto.nombre, obra, nombre, clave)? else {
+        let leido = match self.leer_del_almacen(r, &foto.nombre) {
+            Some(d) => self.bajar(d, &foto.nombre, obra, nombre, clave)?,
+            None => None,
+        };
+        let Some(archivo) = leido else {
             return Ok(Err(ILEGIBLE));
         };
         Ok(Ok(Disco {
@@ -483,20 +679,13 @@ impl PortalSolo {
     /// `None` si no se puede leer el disco. Un fallo al escribir termina la copia.
     fn bajar(
         &self,
-        m: &dyn Motor,
+        mut disco: Box<dyn Read + Send>,
         v: &str,
         obra: &Path,
         nombre: &str,
         clave: Option<&Clave>,
     ) -> Res<Option<Archivo>> {
         let mut f = Escribe::nuevo(obra, nombre.into(), clave)?;
-        let mut disco = match m.leer_disco(v) {
-            Ok(d) => d,
-            Err(e) => {
-                eprintln!("copia de {v}: {e}");
-                return Ok(None);
-            }
-        };
         let mut b = vec![0; 256 << 10];
         loop {
             self.copias.corta()?;
@@ -507,9 +696,18 @@ impl PortalSolo {
                     self.copias.sigue(n as u64);
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(_) => return Ok(None),
+                Err(e) => {
+                    eprintln!("copia de {v}: {e}");
+                    return Ok(None);
+                }
             }
         }
+    }
+
+    fn leer_del_almacen(&self, m: &dyn Motor, v: &str) -> Option<Box<dyn Read + Send>> {
+        m.leer_disco(v)
+            .inspect_err(|e| eprintln!("copia de {v}: {e}"))
+            .ok()
     }
 
     fn guardar_datos(
@@ -631,7 +829,7 @@ fn elegir(
         foto.prepare(sql)?.query_map([], |r| r.get(0))?.collect()
     };
     let es = foto
-        .prepare("SELECT e.id,e.nombre,p.usuario,p.nombre,e.estado,e.volumen FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.estado NOT IN('creando','borrando') AND e.id NOT IN (SELECT escritorio FROM nodo_escritorios)")?
+        .prepare("SELECT e.id,e.nombre,p.usuario,p.nombre,e.estado,e.volumen FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.estado NOT IN('creando','borrando')")?
         .query_map([], |r| Ok(Fila { id: r.get(0)?, nombre: r.get(1)?, usuario: r.get(2)?, dueno_nombre: r.get(3)?, estado: r.get(4)?, volumen: r.get(5)?, nuevo: None }))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let plantillas = lista(
@@ -641,6 +839,10 @@ fn elegir(
     nombres.extend(plantillas.iter().cloned());
     nombres.extend(lista("SELECT volumen FROM puntos")?);
     nombres.extend(es.iter().map(|e| e.volumen.clone()));
+    // Lo que está en otro servidor no se busca en el almacén: se trae de allí.
+    for (_, v) in de_nodos(foto)? {
+        nombres.remove(&v);
+    }
     let mut saltados = Vec::new();
     for v in nombres.iter().filter(|v| !discos.contains_key(*v)) {
         saltados.push(Saltado {
@@ -664,6 +866,16 @@ fn elegir(
     lista.sort_by_key(|v| (!bases.contains(v), !plantillas.contains(v)));
     Ok((lista, saltados, es))
 }
+/// Los discos que viven en otro servidor y en cuál: los de sus escritorios y sus puntos.
+fn de_nodos(foto: &Connection) -> Res<Vec<(i64, String)>> {
+    let mut s = foto.prepare(
+        "SELECT nodo,e.volumen FROM nodo_escritorios n JOIN escritorios e ON e.id=n.escritorio WHERE e.estado NOT IN('creando','borrando')
+         UNION ALL SELECT nodo,p.volumen FROM nodo_escritorios n JOIN puntos p ON p.escritorio=n.escritorio",
+    )?;
+    let l = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(l.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Los discos del almacén nombrados en cualquier tabla, sea de la parte que sea: así no hace falta conocerlas.
 fn apuntados(
     bd: &Connection,

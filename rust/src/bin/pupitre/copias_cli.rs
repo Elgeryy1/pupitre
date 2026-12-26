@@ -197,12 +197,62 @@ fn comprobar_cli(copia: &Path, datos: &Path, frase: Option<&str>) -> Result<Stri
     Ok("La copia está bien.".into())
 }
 
+/// Para las pruebas: los discos en una carpeta, como los guarda el portal de prueba.
+struct AlmacenCarpeta {
+    carpeta: PathBuf,
+    prefijo: String,
+}
+impl AlmacenCopias for AlmacenCarpeta {
+    fn prefijo(&self) -> &str {
+        &self.prefijo
+    }
+    fn preparar(&self) -> Result<(), Error> {
+        Ok(fs::create_dir_all(&self.carpeta)?)
+    }
+    fn volumenes(&self) -> Result<BTreeSet<String>, Error> {
+        let mut l = BTreeSet::new();
+        for x in fs::read_dir(&self.carpeta)? {
+            l.insert(x?.file_name().to_string_lossy().into_owned());
+        }
+        Ok(l)
+    }
+    fn espacio_libre(&self) -> Result<i64, Error> {
+        Ok(i64::MAX)
+    }
+    fn ruta_disco(&self, nombre: &str) -> Result<String, Error> {
+        Ok(self.carpeta.join(nombre).to_string_lossy().into_owned())
+    }
+    fn borrar_disco(&self, nombre: &str, _: bool) -> Result<(), Error> {
+        Ok(quitar(&self.carpeta.join(nombre))?)
+    }
+    fn leer_disco(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+        Ok(Box::new(File::open(self.carpeta.join(nombre))?))
+    }
+    fn subir(
+        &self,
+        nombre: &str,
+        datos: &mut dyn Read,
+        _: Option<&str>,
+        _: i64,
+        _: bool,
+    ) -> Result<(), Error> {
+        io::copy(datos, &mut File::create(self.carpeta.join(nombre))?)?;
+        Ok(())
+    }
+}
+
 fn restaurar_cli(copia: &Path) -> Result<(), Error> {
     let datos = datos_de_consola();
     let prefijo = env::var("VDI_PREFIJO").unwrap_or_else(|_| "vdi".into());
-    let motor = AlmacenLibvirt::nuevo(prefijo);
+    let motor: Box<dyn AlmacenCopias> = match env::var_os("VDI_PRUEBA_RESTAURAR") {
+        Some(c) if cfg!(debug_assertions) => Box::new(AlmacenCarpeta {
+            carpeta: c.into(),
+            prefijo,
+        }),
+        _ => Box::new(AlmacenLibvirt::nuevo(prefijo)),
+    };
     let frase = frase_de_consola(copia, &datos)?;
-    let m = restaurar(copia, &datos, &motor, frase.as_deref(), |linea| {
+    let m = restaurar(copia, &datos, motor.as_ref(), frase.as_deref(), |linea| {
         println!("{linea}")
     })?;
     println!("Hecho. Ya puedes arrancar el portal.");
@@ -697,7 +747,7 @@ fn reparar_bd(
             ins.execute([v])?;
         }
     }
-    olvidar_nodos(&db)?;
+    olvidar_nodos(&db, &nombres.values().cloned().collect())?;
     let integridad: String = db.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
     let mut fk = db.prepare("PRAGMA foreign_key_check")?;
     let hay_fk = fk.query([])?.next()?.is_some();
@@ -709,17 +759,55 @@ fn reparar_bd(
     Ok(())
 }
 
-/// Los discos de otros servidores no van en la copia y allí todo ha seguido su vida: tras restaurar no se habla con ellos
-/// hasta que administración los confirme otra vez, y no se borra nada de lo que hubiera apuntado.
-fn olvidar_nodos(db: &Connection) -> Result<(), Error> {
+/// Tras restaurar no se habla con los otros servidores hasta que administración los confirme otra vez, y no se borra nada de
+/// lo que hubiera apuntado. Un escritorio de otro servidor cuyos discos (el suyo y los de sus puntos) venían todos en la
+/// copia pasa al principal, que ya los tiene. Si falta alguno, sigue apuntado allí, donde están sus datos.
+fn olvidar_nodos(db: &Connection, traidos: &BTreeSet<String>) -> Result<(), Error> {
     if db
         .prepare("SELECT 1 FROM sqlite_master WHERE name='nodos'")?
         .exists([])?
     {
+        traer_de_nodos(db, traidos)?;
         db.execute_batch(
             "UPDATE nodos SET identidad='',clave=''; DELETE FROM nodo_borrar; DELETE FROM nodo_plantillas;
              UPDATE nodo_escritorios SET encender=0,uuid=(SELECT uuid FROM escritorios WHERE id=escritorio);",
         )?;
+    }
+    Ok(())
+}
+
+fn traer_de_nodos(db: &Connection, traidos: &BTreeSet<String>) -> Result<(), Error> {
+    if traidos.is_empty() {
+        return Ok(());
+    }
+    let filas = db
+        .prepare(
+            "SELECT n.escritorio,e.volumen FROM nodo_escritorios n JOIN escritorios e ON e.id=n.escritorio
+             UNION ALL SELECT n.escritorio,p.volumen FROM nodo_escritorios n JOIN puntos p ON p.escritorio=n.escritorio",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+    let faltan: BTreeSet<&str> = filas
+        .iter()
+        .filter(|(_, v)| !traidos.contains(v))
+        .map(|(e, _)| e.as_str())
+        .collect();
+    let vienen: BTreeSet<&str> = filas
+        .iter()
+        .map(|(e, _)| e.as_str())
+        .filter(|e| !faltan.contains(e))
+        .collect();
+    for id in vienen {
+        // La memoria guardada no va en la copia: se queda allí, y aquí arranca desde su disco.
+        if db.execute("DELETE FROM suspendidos WHERE escritorio=?", [id])? > 0 {
+            db.execute(
+                "UPDATE escritorios SET estado=CASE WHEN estado IN('suspendido','suspendiendo') THEN 'apagado' ELSE estado END,
+                 aviso='Se ha descartado lo que quedó abierto al suspender.' WHERE id=?",
+                [id],
+            )?;
+        }
+        db.execute("DELETE FROM nodo_trabajos WHERE escritorio=?", [id])?;
+        db.execute("DELETE FROM nodo_escritorios WHERE escritorio=?", [id])?;
     }
     Ok(())
 }
@@ -1607,9 +1695,45 @@ mod tests {
     }
 
     #[test]
+    fn al_restaurar_viene_al_principal_lo_que_traia_la_copia() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE nodos(id INTEGER, identidad TEXT, clave TEXT);
+             CREATE TABLE nodo_borrar(nodo INTEGER, volumen TEXT);CREATE TABLE nodo_plantillas(nodo INTEGER, volumen TEXT);
+             CREATE TABLE nodo_trabajos(escritorio TEXT);CREATE TABLE suspendidos(escritorio TEXT);
+             CREATE TABLE nodo_escritorios(escritorio TEXT, nodo INTEGER, uuid TEXT, volumen TEXT, encender INTEGER);
+             CREATE TABLE escritorios(id TEXT, uuid TEXT, volumen TEXT, estado TEXT, aviso TEXT);
+             CREATE TABLE puntos(escritorio TEXT, volumen TEXT);
+             INSERT INTO escritorios VALUES('entero','u1','a','suspendido',''),('sin-punto','u2','b','apagado',''),('sin-disco','u3','c','apagado','');
+             INSERT INTO nodo_escritorios SELECT id,1,'n'||id,volumen,1 FROM escritorios;
+             INSERT INTO puntos VALUES('entero','a1'),('sin-punto','b1');
+             INSERT INTO suspendidos VALUES('entero');INSERT INTO nodo_trabajos VALUES('entero');",
+        )
+        .unwrap();
+        let traidos = ["a", "a1", "b"].map(str::to_owned).into();
+        olvidar_nodos(&db, &traidos).unwrap();
+        let quedan: String = db
+            .query_row(
+                "SELECT group_concat(escritorio) FROM (SELECT escritorio FROM nodo_escritorios ORDER BY escritorio)",
+                [],
+                |f| f.get(0),
+            )
+            .unwrap();
+        assert_eq!(quedan, "sin-disco,sin-punto");
+        let entero: (String, i64) = db
+            .query_row(
+                "SELECT estado,(SELECT count(*) FROM suspendidos)+(SELECT count(*) FROM nodo_trabajos) FROM escritorios WHERE id='entero'",
+                [],
+                |f| Ok((f.get(0)?, f.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(entero, ("apagado".into(), 0));
+    }
+
+    #[test]
     fn restaurar_pide_confirmar_otra_vez_los_nodos() {
         let db = Connection::open_in_memory().unwrap();
-        olvidar_nodos(&db).unwrap(); // una copia de antes de que hubiera nodos
+        olvidar_nodos(&db, &BTreeSet::new()).unwrap(); // una copia de antes de que hubiera nodos
         db.execute_batch("CREATE TABLE escritorios(id TEXT PRIMARY KEY, uuid TEXT);")
             .unwrap();
         // Solo las tablas de los nodos: las demás cuelgan de otras que aquí no están.
@@ -1624,7 +1748,7 @@ mod tests {
              INSERT INTO nodo_borrar(nodo,volumen) VALUES(1,'x');",
         )
         .unwrap();
-        olvidar_nodos(&db).unwrap();
+        olvidar_nodos(&db, &BTreeSet::new()).unwrap();
         let queda: (String, String, i64, i64) = db
             .query_row(
                 "SELECT identidad,uuid,encender,(SELECT count(*) FROM nodo_borrar) FROM nodos,nodo_escritorios",

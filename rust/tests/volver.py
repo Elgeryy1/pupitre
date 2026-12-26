@@ -308,11 +308,59 @@ async def datos_de_antes(cliente):
         volver(datos, "deshacer", "--si", dice="No hay ninguna vuelta")
 
 
+async def otros_servidores(cliente):
+    """Con escritorios en un nodo, hacia una versión que ya tenía nodos: ni se deja nada a medias ni se borra allí nada."""
+    async with portales(preparar) as (_, _, datos, sesiones):
+        await usar(cliente, datos, sesiones, nada)
+        filas(datos, "INSERT INTO nodos(id,nombre,direccion,creado) VALUES(1,'dos','prueba:/no',1)")
+        filas(datos, "INSERT INTO nodo_escritorios VALUES('e',1,'u','vdi-e',0)")
+        filas(datos, "INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo) VALUES('pt','e','Antes','vdi-e-p1',1,'mano')")
+        # La anterior de este caso: la misma sin lo que se ha añadido ahora a los nodos.
+        with tempfile.TemporaryDirectory() as t:
+            vieja = Path(t) / "portal.db"
+            shutil.copy(datos / "portal.db", vieja)
+            with closing(sqlite3.connect(vieja)) as db, db:
+                for sql in ("DROP TRIGGER nodo_puntos_suelta", "DROP TRIGGER nodo_memoria_suelta", "DROP TABLE nodo_trabajos"):
+                    db.execute(sql)
+            (datos / "volver" / "antes" / "1").mkdir(parents=True)
+            shutil.copy(vieja, datos / "volver" / "antes" / "1" / "portal.db")
+        filas(datos, "UPDATE escritorios SET estado='suspendido' WHERE id='e'")
+        filas(datos, "INSERT INTO suspendidos(escritorio,archivo,bytes,desde) VALUES('e','vdi-e-ram.save',1,1)")
+        volver(datos, "volver", "--si", bien=False, dice=("a medias o suspendidos", "«e»"))
+        filas(datos, "DELETE FROM suspendidos")
+        filas(datos, "DELETE FROM nodo_borrar")
+        filas(datos, "UPDATE escritorios SET estado='apagado' WHERE id='e'")
+        for de_antes in ([], ["--datos-de-antes"]):
+            with tempfile.TemporaryDirectory() as t:
+                d = Path(t) / "datos"
+                shutil.copytree(datos, d, ignore=shutil.ignore_patterns("*.sock"))
+                if de_antes:
+                    # Lo de después de actualizar: otro disco para «e».
+                    filas(d, "UPDATE escritorios SET volumen='vdi-e-g2', generacion=2 WHERE id='e'")
+                    filas(d, "UPDATE nodo_escritorios SET volumen='vdi-e-g2'")
+                volver(d, "volver", "--si", *de_antes, dice="puntos de recuperación de escritorios de otros")
+                quedan = {n for _, n in objetos(d)}
+                assert not {"nodo_puntos_suelta", "nodo_memoria_suelta", "nodo_trabajos"} & quedan, quedan
+                assert filas(d, "SELECT * FROM nodo_borrar") == [], "no se borra nada en el nodo"
+                assert filas(d, "SELECT volumen FROM puntos") == [("vdi-e-p1",)]
+                assert filas(d, "SELECT volumen FROM nodo_escritorios") == [("vdi-e-g2" if de_antes else "vdi-e",)]
+                await usar(cliente, d, sesiones, nada)
+                assert {"nodo_puntos_suelta", "nodo_memoria_suelta", "nodo_trabajos"} <= {n for _, n in objetos(d)}
+                assert filas(d, "SELECT * FROM nodo_borrar") == []
+        # Y entre dos versiones que ya lo tienen todo: casar no puede disparar el borrado de los puntos en el nodo.
+        shutil.rmtree(datos / "volver")
+        volver(datos, "guardar")
+        volver(datos, "volver", "--si", "--datos-de-antes")
+        assert filas(datos, "SELECT volumen FROM puntos") == [("vdi-e-p1",)]
+        assert filas(datos, "SELECT * FROM nodo_borrar") == [], "los puntos del nodo no se apuntan para borrar"
+
+
 async def main():
     async with aiohttp.ClientSession() as cliente:
         await ida_y_vuelta(cliente)
         await todas_las_tablas(cliente)
         await datos_de_antes(cliente)
+        await otros_servidores(cliente)
     print("bien", "(con la versión anterior de verdad)" if ANTERIOR else "(sin binario anterior)")
 
 

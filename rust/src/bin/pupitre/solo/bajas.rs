@@ -101,6 +101,22 @@ pub(super) fn eliminar(
     }
     m.forzar(&uuid)?;
     m.borrar_disco(&volumen)?;
+    // En otro servidor, el disco que se estuviera haciendo al restaurar aún no consta: su nombre ya se sabe.
+    bd.execute(
+        "INSERT OR IGNORE INTO nodo_borrar SELECT n.nodo,?1||'-'||e.id||'-g'||(e.generacion+1)||'.qcow2'
+         FROM nodo_escritorios n JOIN escritorios e ON e.id=n.escritorio WHERE e.id=?2",
+        [m.prefijo(), id],
+    )?;
+    // La memoria guardada de uno de otro servidor: antes de que deje de constar de quién era.
+    bd.execute(
+        "DELETE FROM suspendidos WHERE escritorio=? AND escritorio IN (SELECT escritorio FROM nodo_escritorios)",
+        [id],
+    )?;
+    bd.execute(
+        "INSERT OR IGNORE INTO nodo_borrar SELECT n.nodo,?1||'-'||t.escritorio||'-p'||t.punto||'.qcow2'
+         FROM nodo_trabajos t JOIN nodo_escritorios n ON n.escritorio=t.escritorio WHERE t.escritorio=?2 AND NOT t.volver",
+        [m.prefijo(), id],
+    )?;
     soltar_reservas(bd, id, ahora)?;
     bd.execute(
         "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",

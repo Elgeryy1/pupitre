@@ -233,6 +233,20 @@ impl Enlace {
         })
     }
 
+    /// Lo que la orden vaya escribiendo. Si al acabar dice que no, o se corta, la lectura falla: nunca parece entero.
+    pub fn leer(&self, args: &[&str]) -> Result<Lectura, Falla> {
+        let mut c = self.orden(args)?;
+        c.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut hijo = c.spawn().map_err(|e| Falla::Sin(e.to_string()))?;
+        let sale = hijo
+            .stdout
+            .take()
+            .ok_or_else(|| Falla::Sin("Sin salida.".into()))?;
+        Ok(Lectura { hijo, sale })
+    }
+
     /// Una conexión que dura: lo que se escriba llega a la orden del nodo y al revés. Al cerrarla, acaba.
     pub fn tubo(&self, args: &[&str]) -> io::Result<OwnedFd> {
         let (mio, suyo) = UnixStream::pair()?;
@@ -247,6 +261,26 @@ impl Enlace {
             let _ = hijo.wait();
         });
         Ok(mio.into())
+    }
+}
+
+pub(crate) struct Lectura {
+    hijo: Child,
+    sale: std::process::ChildStdout,
+}
+impl Read for Lectura {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        let n = self.sale.read(b)?;
+        if n == 0 && !b.is_empty() && !self.hijo.wait()?.success() {
+            return Err(io::Error::other("El servidor ha cortado la lectura."));
+        }
+        Ok(n)
+    }
+}
+impl Drop for Lectura {
+    fn drop(&mut self) {
+        let _ = self.hijo.kill();
+        let _ = self.hijo.wait();
     }
 }
 

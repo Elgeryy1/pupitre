@@ -22,6 +22,8 @@ const CORTO: Duration = Duration::from_secs(20);
 const COPIA: Duration = Duration::from_secs(600);
 const APAGAR_CADA: Duration = Duration::from_secs(10);
 const HARTO: Duration = Duration::from_secs(120);
+/// Copiar un disco dentro del nodo no da señales mientras dura.
+const COPIA_DISCO: Duration = Duration::from_secs(7200);
 
 impl PortalSolo {
     /// Arranca un hilo por cada nodo dado de alta, y uno nuevo cuando se da de alta otro.
@@ -64,6 +66,7 @@ struct Memoria {
     perdidos: BTreeSet<String>,
 }
 
+#[derive(Clone)]
 struct Ficha {
     id: String,
     uuid: String,
@@ -146,6 +149,7 @@ fn vuelta(
             eprintln!("Un escritorio de un nodo no se ha podido atender: {e}");
         }
     }
+    automatico(p, red, id)?;
     limpiar(p, red, &enlace)?;
     Ok(true)
 }
@@ -234,7 +238,22 @@ fn mirar(enlace: &Enlace, identidad: &str, antes: &Vista) -> Vista {
         .collect();
     (v.ram_total, v.ram_libre) = (numero("ram_total"), numero("ram_libre"));
     (v.disco_total, v.disco_libre) = (numero("disco_total"), numero("disco_libre"));
+    v.medidas = dicho["discos"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(n, d)| {
+            let n_ = |k: &str| d[k].as_i64().unwrap_or_default();
+            (n.clone(), (n_("capacidad"), n_("ocupado")))
+        })
+        .collect();
     v.cpus = numero("cpus");
+    v.puede = dicho["puede"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str().map(str::to_owned))
+        .collect();
     v
 }
 
@@ -350,7 +369,7 @@ fn cumplir(
     if f.estado != "arrancando" {
         m.enviados.remove(&f.uuid);
     }
-    if f.estado != "apagando" {
+    if !matches!(f.estado.as_str(), "apagando" | "copiando") {
         m.apagando.remove(&f.uuid);
     }
     if let Some(a_la_fuerza) = reiniciar
@@ -398,21 +417,7 @@ fn cumplir(
                 Ok(())
             })?;
         }
-        ("apagando", true) => {
-            let ahora = Instant::now();
-            let (desde, pedido) = m
-                .apagando
-                .get(&f.uuid)
-                .copied()
-                .unwrap_or((ahora, ahora - APAGAR_CADA));
-            let tope = if f.windows { 2 * HARTO } else { HARTO };
-            if forzar || desde.elapsed() > tope {
-                orden(enlace, &["forzar", &f.uuid], None)?;
-            } else if pedido.elapsed() >= APAGAR_CADA {
-                orden(enlace, &["apagar", &f.uuid], None)?;
-                m.apagando.insert(f.uuid.clone(), (desde, ahora));
-            }
-        }
+        ("apagando" | "copiando", true) => apagar(enlace, f, forzar, m)?,
         ("apagando", false) => {
             cambiar(p, f, |bd| parado(bd, &f.id, "apagado", ""))?;
         }
@@ -420,7 +425,31 @@ fn cumplir(
             orden(enlace, &["forzar", &f.uuid], None)?;
         }
         ("borrando", false) => borrar(p, f)?,
+        ("restaurando", true) => {
+            orden(enlace, &["forzar", &f.uuid], None)?;
+        }
+        ("restaurando", false) => restaurar(p, portal, red, enlace, f)?,
+        ("copiando", false) => copiar_punto(p, portal, red, enlace, f)?,
+        ("suspendiendo", _) => guardar_memoria(p, red, enlace, f)?,
         _ => {}
+    }
+    Ok(())
+}
+
+/// Se le pide que se apague cada poco y, si no hace caso, se fuerza.
+fn apagar(enlace: &Enlace, f: &Ficha, forzar: bool, m: &mut Memoria) -> Result<(), Error> {
+    let ahora = Instant::now();
+    let (desde, pedido) = m
+        .apagando
+        .get(&f.uuid)
+        .copied()
+        .unwrap_or((ahora, ahora - APAGAR_CADA));
+    let tope = if f.windows { 2 * HARTO } else { HARTO };
+    if forzar || desde.elapsed() > tope {
+        orden(enlace, &["forzar", &f.uuid], None)?;
+    } else if pedido.elapsed() >= APAGAR_CADA {
+        orden(enlace, &["apagar", &f.uuid], None)?;
+        m.apagando.insert(f.uuid.clone(), (desde, ahora));
     }
     Ok(())
 }
@@ -475,12 +504,22 @@ fn encender(
         let prefijo = motor.prefijo().to_owned();
         bd.a_la_vez(|bd| crate::xml::ficha::definir(bd, &f.id, &prefijo, Some(&real)))
     };
+    // Suspendido: se sigue donde se estaba, con la misma definición.
+    let memoria = suspender::guardado(&p.estado()?.bd.0, &f.id)?;
+    // Una orden no admite barras, y el sello de un disco de verdad las lleva.
+    let viaja = memoria
+        .as_ref()
+        .map(|(_, s)| s.replace('/', "_"))
+        .unwrap_or_default();
+    let args: Vec<&str> = match &memoria {
+        Some((archivo, sello)) if sello.is_empty() => {
+            vec!["reanudar", &f.uuid, &f.volumen, archivo]
+        }
+        Some((archivo, _)) => vec!["reanudar", &f.uuid, &f.volumen, archivo, &viaja],
+        None => vec!["encender", &f.uuid, &f.volumen],
+    };
     let dicho = match xml {
-        Ok(x) => orden(
-            enlace,
-            &["encender", &f.uuid, &f.volumen],
-            Some(x.into_bytes()),
-        ),
+        Ok(x) => orden(enlace, &args, Some(x.into_bytes())),
         Err(e) => Err(Falla::No(e.to_string()).into()),
     };
     match dicho {
@@ -491,12 +530,26 @@ fn encender(
         Err(e) if matches!(e.downcast_ref::<Falla>(), Some(Falla::No(_))) => {
             eprintln!("Un nodo no ha podido iniciar un escritorio: {e}");
             cambiar(p, f, |bd| {
-                parado(
-                    bd,
-                    &f.id,
-                    "error",
-                    "No se ha podido iniciar en su servidor.",
-                )
+                if memoria.is_some() {
+                    // Lo que quedó abierto sigue guardado.
+                    quieto(
+                        bd,
+                        &f.id,
+                        "No se ha podido recuperar lo que quedó abierto. Vuelve a intentarlo.",
+                    )?;
+                    bd.execute(
+                        "UPDATE escritorios SET estado='suspendido' WHERE id=?",
+                        [&f.id],
+                    )?;
+                    Ok(())
+                } else {
+                    parado(
+                        bd,
+                        &f.id,
+                        "error",
+                        "No se ha podido iniciar en su servidor.",
+                    )
+                }
             })?;
             Ok(())
         }
@@ -504,14 +557,65 @@ fn encender(
     }
 }
 
-/// Deja la plantilla en el nodo (una vez, aunque la pidan muchos) y después hace el disco del escritorio.
-fn crear(
+/// El nodo guarda la memoria y apaga. Repetir la orden no la guarda dos veces: si ya está entera, lo dice.
+fn guardar_memoria(
+    p: &PortalSolo,
+    red: &Arc<Red>,
+    enlace: &Enlace,
+    f: &Ficha,
+) -> Result<(), Error> {
+    let Some((archivo, _)) = suspender::guardado(&p.estado()?.bd.0, &f.id)? else {
+        return no_se_ha_podido(p, f, "No se ha podido suspender.");
+    };
+    let args = ["suspender", &f.uuid, &archivo, &f.volumen];
+    match enlace.pedir(&args, None, COPIA, &Arc::default()) {
+        Ok(r) => {
+            let dicho: Value = serde_json::from_slice(&r)?;
+            // Ya no está en marcha: que nadie la vea así antes de volver a mirar el nodo.
+            if let Some(v) = red.dentro().vistas.get_mut(&enlace.id) {
+                v.vivos.remove(&f.uuid);
+            }
+            let bytes = dicho["bytes"].as_i64().unwrap_or_default();
+            let sello = dicho["sello"].as_str().unwrap_or_default();
+            cambiar(p, f, |bd| {
+                suspender::confirmar(bd, &f.id, sello, bytes, segundos()?)
+            })?;
+        }
+        Err(Falla::No(m)) if !m.contains(crate::nodo::OCUPADA) => {
+            eprintln!("Un nodo no ha podido suspender un escritorio: {m}");
+            let vivo = red.vista(enlace.id).vivos.contains(&f.uuid);
+            cambiar(p, f, |bd| {
+                suspender::soltar(bd, &f.id)?;
+                if vivo {
+                    bd.execute(
+                        "UPDATE escritorios SET estado='listo',aviso='No se ha podido suspender y sigue en marcha.' WHERE id=?",
+                        [&f.id],
+                    )?;
+                    Ok(())
+                } else {
+                    parado(
+                        bd,
+                        &f.id,
+                        "apagado",
+                        "Se apagó sin terminar de guardar lo que había abierto.",
+                    )
+                }
+            })?;
+        }
+        Err(e) => return Err(e.into()),
+    }
+    Ok(())
+}
+
+/// Deja la plantilla en el nodo (una vez, aunque la pidan muchos). Devuelve su disco y su versión cuando ya está entera;
+/// mientras se copia, lo dice en el escritorio y devuelve nada.
+fn plantilla(
     p: &PortalSolo,
     portal: &Weak<PortalSolo>,
     red: &Arc<Red>,
     enlace: &Enlace,
     f: &Ficha,
-) -> Result<(), Error> {
+) -> Result<Option<(String, i64)>, Error> {
     let (base, version, marcada, buenas) = {
         let e = p.estado()?;
         let buenas: BTreeSet<String> = {
@@ -530,25 +634,45 @@ fn crear(
         (base, version, marcada, buenas)
     };
     let vista = red.vista(enlace.id);
-    if !vista.discos.contains_key(&f.volumen) {
-        if !marcada || !vista.discos.contains_key(&base) {
-            copiar(p, portal, red, enlace, &base, buenas)?;
-            let hecho = red
-                .dentro()
-                .copias
-                .get(&(enlace.id, base.clone()))
-                .map(|c| {
-                    c.llevo.load(Ordering::SeqCst) * 100 / c.total.load(Ordering::SeqCst).max(1)
-                });
-            if let Some(n) = hecho {
-                let aviso = format!("Copiando la plantilla a su servidor: {} %.", n.min(100));
-                cambiar(p, f, |bd| {
-                    bd.execute("UPDATE escritorios SET aviso=? WHERE id=?", [&aviso, &f.id])?;
-                    Ok(())
-                })?;
-            }
+    if marcada && vista.discos.contains_key(&base) {
+        return Ok(Some((base, version)));
+    }
+    copiar(p, portal, red, enlace, &base, buenas)?;
+    let hecho = red
+        .dentro()
+        .copias
+        .get(&(enlace.id, base))
+        .map(|c| c.llevo.load(Ordering::SeqCst) * 100 / c.total.load(Ordering::SeqCst).max(1));
+    if let Some(n) = hecho {
+        let aviso = format!("Copiando la plantilla a su servidor: {} %.", n.min(100));
+        cambiar(p, f, |bd| {
+            bd.execute("UPDATE escritorios SET aviso=? WHERE id=?", [&aviso, &f.id])?;
+            Ok(())
+        })?;
+    }
+    Ok(None)
+}
+
+/// Hace el disco del escritorio y, si se pidió, lo inicia.
+fn crear(
+    p: &PortalSolo,
+    portal: &Weak<PortalSolo>,
+    red: &Arc<Red>,
+    enlace: &Enlace,
+    f: &Ficha,
+) -> Result<(), Error> {
+    let version = if red.vista(enlace.id).discos.contains_key(&f.volumen) {
+        // Ya lo tiene: solo falta apuntarlo.
+        let e = p.estado()?;
+        e.bd.0.query_row(
+            "SELECT t.version FROM escritorios e JOIN plantillas t ON t.id=e.plantilla WHERE e.id=?",
+            [&f.id],
+            |r| r.get(0),
+        )?
+    } else {
+        let Some((base, version)) = plantilla(p, portal, red, enlace, f)? else {
             return Ok(());
-        }
+        };
         if let Err(e) = orden(enlace, &["crear", &base, &f.volumen], None) {
             if matches!(e.downcast_ref::<Falla>(), Some(Falla::No(_))) {
                 cambiar(p, f, |bd| {
@@ -562,7 +686,8 @@ fn crear(
             }
             return Err(e);
         }
-    }
+        version
+    };
     let creado = cambiar(p, f, |bd| {
         bd.execute(
             "UPDATE escritorios SET estado='apagado',aviso='',version=? WHERE id=?",
@@ -571,27 +696,372 @@ fn crear(
         Ok(())
     })?;
     if creado && f.encender {
-        let mut e = p.estado()?;
-        let Estado { bd, motor, .. } = &mut *e;
-        let mut copia = motor.clone();
-        let ahora = segundos()?;
-        bd.a_la_vez(|bd| {
-            bd.execute(
-                "UPDATE nodo_escritorios SET encender=0 WHERE escritorio=?",
-                [&f.id],
-            )?;
-            let mut reloj = Reloj {
-                bd,
-                motor: &mut copia,
-                ahora,
-            };
-            if let Some(aviso) = reloj.hacer(&f.id, Orden::Encender)? {
-                bd.execute("UPDATE escritorios SET aviso=? WHERE id=?", [&aviso, &f.id])?;
-            }
-            Ok(())
-        })?;
-        *motor = copia;
+        iniciar(p, f)?;
     }
+    Ok(())
+}
+
+/// Lo que quedó pedido para cuando su disco estuviera listo, con los mismos permisos que si se pulsara entonces.
+fn iniciar(p: &PortalSolo, f: &Ficha) -> Result<(), Error> {
+    let mut e = p.estado()?;
+    let Estado { bd, motor, .. } = &mut *e;
+    let mut copia = motor.clone();
+    let ahora = segundos()?;
+    bd.a_la_vez(|bd| {
+        bd.execute(
+            "UPDATE nodo_escritorios SET encender=0 WHERE escritorio=?",
+            [&f.id],
+        )?;
+        let mut reloj = Reloj {
+            bd,
+            motor: &mut copia,
+            ahora,
+        };
+        if let Some(aviso) = reloj.hacer(&f.id, Orden::Encender)? {
+            bd.execute("UPDATE escritorios SET aviso=? WHERE id=?", [&aviso, &f.id])?;
+        }
+        Ok(())
+    })?;
+    *motor = copia;
+    Ok(())
+}
+
+/// La máquina ya está parada: disco nuevo desde la plantilla, con otro nombre. El de antes no se toca hasta que el nodo
+/// dice que el nuevo está hecho, y entonces queda apuntado para borrarlo.
+fn restaurar(
+    p: &PortalSolo,
+    portal: &Weak<PortalSolo>,
+    red: &Arc<Red>,
+    enlace: &Enlace,
+    f: &Ficha,
+) -> Result<(), Error> {
+    let Some((base, version)) = plantilla(p, portal, red, enlace, f)? else {
+        return Ok(());
+    };
+    let (nuevo, generacion) = siguiente(p, f)?;
+    // Repetible: si un corte dejó ese disco a medias, el nodo lo rehace; nadie lo usa hasta apuntarlo aquí.
+    let gib: i64 =
+        p.estado()?
+            .bd
+            .0
+            .query_row("SELECT disco FROM escritorios WHERE id=?", [&f.id], |r| {
+                r.get(0)
+            })?;
+    let mut hecho = orden(enlace, &["rehacer", &base, &nuevo], None);
+    // El tamaño que se le puso: la plantilla puede ser más pequeña. Como en el principal.
+    if hecho.is_ok() && (1..=2048).contains(&gib) {
+        hecho = orden(enlace, &["ampliar", &nuevo, &gib.to_string()], None);
+    }
+    if let Err(e) = hecho {
+        if matches!(e.downcast_ref::<Falla>(), Some(Falla::No(_))) {
+            no_se_ha_podido(
+                p,
+                f,
+                "No se ha podido restaurar en su servidor. El escritorio está como estaba.",
+            )?;
+        }
+        return Err(e);
+    }
+    red.apuntar(enlace.id, &f.uuid, &nuevo);
+    let nodo = enlace.id;
+    let hecho = cambiar(p, f, |bd| {
+        estrenar(bd, nodo, f, &nuevo, generacion, "Antes de restaurar")?;
+        bd.execute(
+            "UPDATE escritorios SET version=?,tocado=NULL WHERE id=?",
+            params![version, f.id],
+        )?;
+        quieto(bd, &f.id, "")
+    })?;
+    if hecho && f.encender {
+        iniciar(p, f)?;
+    }
+    Ok(())
+}
+
+/// El escritorio pasa a usar el disco nuevo, ya hecho. El de antes se guarda como punto si en su categoría se guarda algo y
+/// se había usado, como en el principal; si no, queda apuntado para borrarlo.
+fn estrenar(
+    bd: &rusqlite::Transaction<'_>,
+    nodo: i64,
+    f: &Ficha,
+    nuevo: &str,
+    generacion: i64,
+    motivo: &str,
+) -> Result<(), Error> {
+    let (categoria, tocado): (String, bool) = bd.query_row(
+        "SELECT p.categoria,coalesce(e.tocado,0)<>0 FROM escritorios e JOIN personas p ON p.id=e.dueno WHERE e.id=?",
+        [&f.id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let horas = papelera::horas(bd, &categoria)?;
+    let ahora = segundos()?;
+    let antes = |t: &rusqlite::Transaction<'_>| -> Result<(), Error> {
+        if horas > 0 && tocado {
+            t.execute(
+                "INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo,version,disco,caduca)
+                SELECT ?1,id,?2,volumen,?3,'red',version,max(disco,disco_gb),?4 FROM escritorios WHERE id=?5",
+                params![
+                    discos::clave(),
+                    motivo.chars().take(80).collect::<String>(),
+                    ahora,
+                    ahora + 3600. * horas as f64,
+                    f.id
+                ],
+            )?;
+        } else {
+            t.execute(
+                "INSERT OR IGNORE INTO nodo_borrar VALUES(?,?)",
+                params![nodo, f.volumen],
+            )?;
+        }
+        Ok(())
+    };
+    Escritor::cambiar_disco_en(bd, &f.id, &f.volumen, nuevo, generacion, Some(&antes))?;
+    bd.execute(
+        "UPDATE nodo_escritorios SET volumen=? WHERE escritorio=?",
+        params![nuevo, f.id],
+    )?;
+    Ok(())
+}
+
+/// Guarda un punto o vuelve a uno: copia un disco dentro del nodo sin parar este hilo. La base no cambia hasta que está
+/// hecho; cortado o repetido, se hace otra vez con el mismo nombre.
+fn copiar_punto(
+    p: &PortalSolo,
+    portal: &Weak<PortalSolo>,
+    red: &Arc<Red>,
+    enlace: &Enlace,
+    f: &Ficha,
+) -> Result<(), Error> {
+    // Antes que la base: si la copia ha terminado, lo apuntado ya no está.
+    if red.dentro().obras.contains(&f.uuid) {
+        return Ok(());
+    }
+    let pedido = {
+        let e = p.estado()?;
+        e.bd.0
+            .query_row(
+                "SELECT punto,volver,nombre,quien,tipo FROM nodo_trabajos WHERE escritorio=?",
+                [&f.id],
+                |r| {
+                    Ok(Pedido {
+                        punto: r.get(0)?,
+                        volver: r.get(1)?,
+                        nombre: r.get(2)?,
+                        quien: r.get(3)?,
+                        tipo: r.get(4)?,
+                    })
+                },
+            )
+            .optional()?
+    };
+    let Some(pedido) = pedido else {
+        return no_se_ha_podido(
+            p,
+            f,
+            "Se interrumpió la copia del disco. No se ha perdido nada.",
+        );
+    };
+    let (origen, nuevo, generacion) = if pedido.volver {
+        let origen: Option<String> = {
+            let e = p.estado()?;
+            e.bd.0
+                .query_row(
+                    "SELECT volumen FROM puntos WHERE id=? AND escritorio=?",
+                    [&pedido.punto, &f.id],
+                    |r| r.get(0),
+                )
+                .optional()?
+        };
+        let Some(origen) = origen else {
+            return no_se_ha_podido(
+                p,
+                f,
+                "Ese punto ya no existe. El escritorio está como estaba.",
+            );
+        };
+        let (nuevo, generacion) = siguiente(p, f)?;
+        (origen, nuevo, generacion)
+    } else {
+        let prefijo = p.estado()?.motor.prefijo().to_owned();
+        let nuevo = format!("{prefijo}-{}-p{}.qcow2", f.id, pedido.punto);
+        (f.volumen.clone(), nuevo, 0)
+    };
+    red.dentro().obras.insert(f.uuid.clone());
+    let (portal, red, enlace, f) = (portal.clone(), red.clone(), enlace.clone(), f.clone());
+    thread::spawn(move || {
+        let hecho = enlace.pedir(
+            &["copiar", &origen, &nuevo],
+            None,
+            COPIA_DISCO,
+            &Arc::default(),
+        );
+        let apuntado = match portal.upgrade() {
+            Some(p) => match hecho {
+                Ok(_) => copiado(
+                    &p,
+                    &red,
+                    enlace.id,
+                    &f,
+                    &pedido,
+                    (&origen, &nuevo),
+                    generacion,
+                ),
+                // Aún con la de antes: a la siguiente vuelta se pide otra vez.
+                Err(Falla::No(m)) if !m.contains(crate::nodo::OCUPADA) => {
+                    eprintln!("Un nodo no ha podido copiar un disco: {m}");
+                    no_copiado(&p, &f)
+                }
+                Err(e) => {
+                    thread::sleep(Duration::from_secs(1));
+                    eprintln!("Un nodo no ha podido copiar un disco todavía: {e}");
+                    Ok(())
+                }
+            },
+            None => Ok(()),
+        };
+        if let Err(e) = apuntado {
+            eprintln!("No se ha podido apuntar la copia de un disco: {e}");
+        }
+        red.dentro().obras.remove(&f.uuid);
+    });
+    Ok(())
+}
+struct Pedido {
+    punto: String,
+    volver: bool,
+    nombre: String,
+    quien: Option<i64>,
+    tipo: String,
+}
+fn no_copiado(p: &PortalSolo, f: &Ficha) -> Result<(), Error> {
+    cambiar(p, f, |bd| {
+        bd.execute("DELETE FROM nodo_trabajos WHERE escritorio=?", [&f.id])?;
+        quieto(
+            bd,
+            &f.id,
+            "No se ha podido copiar el disco en su servidor. El escritorio está como estaba.",
+        )
+    })?;
+    Ok(())
+}
+/// El nodo dice que la copia está entera: ahora sí cuenta.
+fn copiado(
+    p: &PortalSolo,
+    red: &Arc<Red>,
+    nodo: i64,
+    f: &Ficha,
+    pedido: &Pedido,
+    (origen, nuevo): (&str, &str),
+    generacion: i64,
+) -> Result<(), Error> {
+    // Mide lo mismo que el de origen, hasta que se vuelva a mirar el nodo: que no conste como si faltara.
+    {
+        let mut d = red.dentro();
+        if let Some(v) = d.vistas.get_mut(&nodo)
+            && let Some(m) = v.medidas.get(origen).copied()
+        {
+            v.medidas.insert(nuevo.to_owned(), m);
+        }
+    }
+    if pedido.volver {
+        red.apuntar(nodo, &f.uuid, nuevo);
+    }
+    let hecho = cambiar(p, f, |bd| {
+        if pedido.volver {
+            let (nombre, version, disco): (String, i64, i64) = bd.query_row(
+                "SELECT nombre,version,disco FROM puntos WHERE id=? AND escritorio=?",
+                [&pedido.punto, &f.id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            let motivo = format!("Antes de volver a «{nombre}»");
+            estrenar(bd, nodo, f, nuevo, generacion, &motivo)?;
+            bd.execute(
+                "UPDATE escritorios SET version=?1,disco=?2,disco_gb=CASE WHEN disco_gb>0 AND ?2>0 THEN ?2 ELSE disco_gb END,tocado=creado WHERE id=?3",
+                params![version, disco, f.id],
+            )?;
+        } else {
+            bd.execute(
+                "INSERT INTO puntos(id,escritorio,nombre,volumen,creado,tipo,version,disco,quien)
+                SELECT ?1,id,?2,?3,?4,?5,version,max(disco,disco_gb),?6 FROM escritorios WHERE id=?7",
+                params![pedido.punto, pedido.nombre, nuevo, segundos()?, pedido.tipo, pedido.quien, f.id],
+            )?;
+        }
+        bd.execute("DELETE FROM nodo_trabajos WHERE escritorio=?", [&f.id])?;
+        quieto(bd, &f.id, "")
+    })?;
+    if hecho && f.encender {
+        iniciar(p, f)?;
+    }
+    Ok(())
+}
+
+/// Los puntos automáticos de sus escritorios, de uno en uno.
+fn automatico(p: &PortalSolo, red: &Arc<Red>, nodo: i64) -> Result<(), Error> {
+    let v = red.vista(nodo);
+    if !v.puede.contains("copiar") || !red.dentro().obras.is_empty() {
+        return Ok(());
+    }
+    let mut e = p.estado()?;
+    e.bd.a_la_vez(|bd| {
+        if bd
+            .prepare("SELECT 1 FROM nodo_trabajos t JOIN nodo_escritorios n ON n.escritorio=t.escritorio WHERE n.nodo=?")?
+            .exists([nodo])?
+        {
+            return Ok(());
+        }
+        let ajuste = sesion::ajuste(bd, "puntos")?;
+        let general = ajuste["auto"].as_str().unwrap_or("");
+        let toca = discos::toca_automatico(bd, general, segundos()?, Some(nodo))?;
+        // Sin sitio, ya se guardará.
+        let Some(id) = toca else { return Ok(()) };
+        let volumen: String =
+            bd.query_row("SELECT volumen FROM escritorios WHERE id=?", [&id], |r| r.get(0))?;
+        if v.disco_libre - v.medidas.get(&volumen).map_or(0, |m| m.1) < 5 * motor::GIB {
+            return Ok(());
+        }
+        bd.execute(
+            "INSERT OR REPLACE INTO nodo_trabajos(escritorio,punto,volver,nombre,tipo) VALUES(?,?,0,'Automático','auto')",
+            params![id, discos::clave()],
+        )?;
+        bd.execute(
+            "UPDATE escritorios SET estado='copiando',aviso='' WHERE id=?",
+            [&id],
+        )?;
+        bd.execute(
+            "UPDATE nodo_escritorios SET encender=0 WHERE escritorio=?",
+            [&id],
+        )?;
+        Ok(())
+    })
+}
+
+/// El nombre que tendrá su próximo disco. Sale de la base: repetir la orden no hace discos de más.
+fn siguiente(p: &PortalSolo, f: &Ficha) -> Result<(String, i64), Error> {
+    let e = p.estado()?;
+    let generacion: i64 = e.bd.0.query_row(
+        "SELECT generacion+1 FROM escritorios WHERE id=?",
+        [&f.id],
+        |r| r.get(0),
+    )?;
+    let nuevo = format!("{}-{}-g{generacion}.qcow2", e.motor.prefijo(), f.id);
+    Ok((nuevo, generacion))
+}
+
+/// Apagado, sin máquina ni uso abierto. No es una parada de su dueño: un temporal no se elimina por esto.
+fn quieto(bd: &Connection, id: &str, aviso: &str) -> Result<(), Error> {
+    bd.execute(
+        "UPDATE escritorios SET estado='apagado',aviso=?,encendido=NULL WHERE id=?",
+        [aviso, id],
+    )?;
+    bd.execute(
+        "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",
+        params![segundos()?, id],
+    )?;
+    enchufes::soltar(bd, id)
+}
+fn no_se_ha_podido(p: &PortalSolo, f: &Ficha, aviso: &str) -> Result<(), Error> {
+    cambiar(p, f, |bd| quieto(bd, &f.id, aviso))?;
     Ok(())
 }
 
@@ -720,11 +1190,13 @@ fn enviar(
 fn rechazar(p: &PortalSolo, nodo: i64, aviso: &str) -> Result<(), Error> {
     let mut e = p.estado()?;
     e.bd.a_la_vez(|bd| {
-        bd.execute(
-            "UPDATE escritorios SET estado='error',aviso=?2 WHERE estado='creando'
-             AND id IN (SELECT escritorio FROM nodo_escritorios WHERE nodo=?1)",
-            params![nodo, aviso],
-        )?;
+        for (antes, despues) in [("creando", "error"), ("restaurando", "apagado")] {
+            bd.execute(
+                "UPDATE escritorios SET estado=?3,aviso=?2 WHERE estado=?4
+                 AND id IN (SELECT escritorio FROM nodo_escritorios WHERE nodo=?1)",
+                params![nodo, aviso, despues, antes],
+            )?;
+        }
         Ok(())
     })
 }
@@ -763,7 +1235,7 @@ fn limpiar(p: &PortalSolo, red: &Arc<Red>, enlace: &Enlace) -> Result<(), Error>
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             for v in viejas.iter().filter(|v| !en_uso.contains(v.as_str())) {
                 let esperando = "SELECT 1 FROM nodo_escritorios n JOIN escritorios e ON e.id=n.escritorio
-                     WHERE n.nodo=? AND e.estado='creando'";
+                     WHERE n.nodo=? AND e.estado IN('creando','restaurando')";
                 if !bd.prepare(esperando)?.exists([enlace.id])? {
                     bd.execute("INSERT OR IGNORE INTO nodo_borrar VALUES(?,?)", params![enlace.id, v])?;
                     bd.execute("DELETE FROM nodo_plantillas WHERE nodo=? AND volumen=?", params![enlace.id, v])?;
@@ -775,6 +1247,9 @@ fn limpiar(p: &PortalSolo, red: &Arc<Red>, enlace: &Enlace) -> Result<(), Error>
         })?
     };
     for v in borrar {
+        if red.dentro().reservados.contains(&v) {
+            continue;
+        }
         match orden(enlace, &["borrar", &v], None) {
             Ok(()) => {
                 let mut e = p.estado()?;

@@ -885,6 +885,7 @@ impl PortalSolo {
                 "nodo_escritorios",
                 "nodo_plantillas",
                 "nodo_borrar",
+                "nodo_trabajos",
                 "cuidado_plantillas",
             ],
             true,

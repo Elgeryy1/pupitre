@@ -23,8 +23,9 @@ use std::{
     time::Duration,
 };
 
-mod enlace;
+pub(in crate::solo) mod enlace;
 mod hilo;
+pub(super) mod ordenes;
 mod reparto;
 
 pub(crate) use enlace::Enlace;
@@ -70,6 +71,10 @@ pub(crate) struct Vista {
     pub disco_total: i64,
     pub disco_libre: i64,
     pub cpus: i64,
+    /// Las órdenes añadidas que entiende su programa.
+    pub puede: BTreeSet<String>,
+    /// Lo que mide cada disco y lo que ocupa.
+    pub medidas: BTreeMap<String, (i64, i64)>,
     /// Lo que presenta sin estar confirmado.
     pub identidad_vista: String,
     pub clave_vista: String,
@@ -90,6 +95,10 @@ pub(crate) struct Dentro {
     /// `true`: a la fuerza.
     pub reiniciar: HashMap<String, bool>,
     pub copias: HashMap<(i64, String), Copia>,
+    /// Los escritorios cuyo disco se está copiando en su nodo.
+    pub obras: BTreeSet<String>,
+    /// Discos de paso que una copia de seguridad está leyendo: la limpieza aún no los borra.
+    pub reservados: BTreeSet<String>,
 }
 pub struct Red {
     pub carpeta: PathBuf,
@@ -398,14 +407,14 @@ impl Motor for Varios {
         self.aqui.desenchufar(uuid, fuera)
     }
     fn suspender(&mut self, uuid: &str, archivo: &str) -> Res<()> {
-        match self.red.nodo(uuid) {
-            Some(_) => Err(AUN_NO.into()),
+        match self.contesta(uuid) {
+            Some(r) => r,
             None => self.aqui.suspender(uuid, archivo),
         }
     }
     fn reanudar(&mut self, uuid: &str, volumen: &str, archivo: &str, sello: &str) -> Res<()> {
-        match self.red.nodo(uuid) {
-            Some(_) => Err(AUN_NO.into()),
+        match self.contesta(uuid) {
+            Some(r) => r,
             None => self.aqui.reanudar(uuid, volumen, archivo, sello),
         }
     }
@@ -516,6 +525,7 @@ fn vale_en_nodo(camino: &[&str]) -> bool {
                 | "reiniciar"
                 | "reset"
                 | "borrar"
+                | "restaurar"
                 // Solo leen, o van por el agente y la pantalla, que sí llegan.
                 | "miniatura"
                 | "captura"
@@ -528,9 +538,10 @@ fn vale_en_nodo(camino: &[&str]) -> bool {
                 | "cambios"
                 | "copiloto"
                 | "diagnostico"
-                // Dice por sí misma por qué no.
                 | "suspender"
+                | "descartar"
         ),
+        ["discos", _] | ["discos", _, "puntos", ..] | ["discos", _, "automaticos"] => true,
         ["discos" | "windows" | "hora-punta", ..] => false,
         ["entradas", _, "web" | "rdp"] | ["visores", _, "programa" | "rdp" | "enlace"] => false,
         _ => true,
@@ -608,6 +619,13 @@ fn en_un_nodo_solo_vale_lo_apuntado() {
     for bien in [
         "escritorios/a",
         "escritorios/a/apagar",
+        "escritorios/a/restaurar",
+        "escritorios/a/suspender",
+        "escritorios/a/descartar",
+        "discos/a",
+        "discos/a/puntos",
+        "discos/a/puntos/b/volver",
+        "discos/a/automaticos",
         "escritorios/a/miniatura",
         "equipos/a",
         "entradas/a",
@@ -615,11 +633,9 @@ fn en_un_nodo_solo_vale_lo_apuntado() {
         assert!(vale_en_nodo(&bien.split('/').collect::<Vec<_>>()), "{bien}");
     }
     for mal in [
-        "escritorios/a/restaurar",
-        "escritorios/a/descartar",
         "escritorios/a/lo-que-venga",
-        "discos/a",
-        "discos/a/puntos",
+        "discos/a/ampliar",
+        "discos/a/publicar",
         "entradas/a/web",
         "visores/a/rdp",
         "hora-punta/a",

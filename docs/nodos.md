@@ -43,6 +43,28 @@ El nodo apunta en `~/.pupitre-nodo/mios` los discos que ha puesto el principal, 
 
 Los discos los escribe libvirt: la cuenta del nodo solo necesita estar en el grupo `libvirt`, sin permisos sobre la carpeta del almacén.
 
+### Restaurar
+
+El portal deja el escritorio en «restaurando» y el hilo de su nodo lo cumple: lo para, comprueba que la plantilla está allí y pide `rehacer`, que hace un disco **nuevo** con el nombre siguiente. Solo cuando el nodo contesta que está hecho, la base pasa a usarlo y el de antes queda apuntado para borrarlo. Cortado a media orden (nodo, red o portal), se repite con el mismo nombre: si quedó un disco a medias, se rehace, porque nadie lo usa todavía. Si el nodo dice que no puede, el escritorio queda apagado como estaba, con el aviso. Como en el principal, si en su categoría se guarda lo eliminado y el escritorio se había usado, el disco de antes queda como punto de recuperación.
+
+### Puntos de recuperación
+
+Los discos de los puntos están en el nodo, junto al del escritorio. Guardar y volver quedan apuntados en la base (`nodo_trabajos`) con el escritorio en «copiando»: su hilo lo apaga a las buenas (y a la fuerza si no hace caso), y pide `copiar` en segundo plano, así que los demás escritorios del nodo siguen atendidos. El punto no existe, ni el disco cambia, hasta que el nodo contesta que la copia está entera. Borrar un punto, que caduque o eliminar el escritorio deja su disco apuntado para borrarlo allí (un disparador de la base, `nodo_puntos_suelta`). Los puntos automáticos también se guardan, de uno en uno por nodo.
+
+### Suspender y seguir
+
+La memoria se guarda en el almacén del nodo. El escritorio queda en «suspendiendo» y su hilo pide `suspender`; solo cuando el nodo contesta que el archivo está entero pasa a «suspendido», con el sello del disco. Repetida (se cortó la respuesta), el nodo ve la máquina ya parada y la memoria entera, y no guarda nada otra vez. Al iniciarlo se pide `reanudar` con la definición; si no se puede, sigue suspendido. Descartar, eliminar o haberlo recuperado deja el archivo apuntado para borrarlo allí (disparador `nodo_memoria_suelta`). El sitio se mira en el disco del nodo.
+
+### Copias de seguridad
+
+La copia del centro trae también los discos de los nodos: el de cada escritorio y los de sus puntos, por la misma conexión SSH (`ficha`, `leer`), con las mismas comprobaciones que los del principal y cifrados si la copia lo está. De uno en marcha, el nodo hace antes una foto suelta (`foto`) que se borra al acabar; queda apuntada para borrarse desde antes de existir. Uno parado que no ha cambiado no se vuelve a traer. La memoria guardada de un suspendido no va en la copia.
+
+Si un nodo no contesta, se corta o tiene un programa anterior, la copia sigue con lo demás y esos discos quedan en la lista de lo que falta, con el motivo: no cuenta como completa, no quita copias anteriores y «última copia» de esos escritorios sigue siendo la de antes.
+
+Al restaurar en un portal limpio los nodos quedan sin confirmar, así que un escritorio de un nodo cuyos discos venían todos en la copia **pasa al principal**, apagado, con sus puntos. No se borra nada en el nodo. Si falta alguno de sus discos, sigue apuntado en su nodo y vuelve a funcionar cuando se confirme. Recuperar un solo escritorio desde una copia no se puede si ahora está en un nodo.
+
+Un nodo con un programa anterior no anuncia la orden (`puede` en su estado) y se niega antes de tocar nada.
+
 ### Reparto y cuentas
 
 Al crear un escritorio se elige el servidor con más memoria libre de la asignada, entre los que contestan y no están en mantenimiento. Administración puede elegirlo. La memoria se cuenta por servidor, tanto al repartir como al encender. Las cuotas por persona, grupo y categoría siguen siendo de todo Pupitre.
@@ -53,12 +75,14 @@ Se rechaza con un mensaje, o el escritorio se crea en el principal:
 
 - Redes de prácticas. Todos los escritorios con red de prácticas van al principal, así que cada red vive entera en un servidor.
 - Arranque UEFI, TPM, segundo disco, unidades ISO, instalar desde cero y aceleración 3D.
-- Puntos de recuperación, restaurar, ampliar disco y liberar espacio.
+- Ampliar disco y liberar espacio. En «Editar» no se ofrecen CD, disquetes, segundo disco ni desde dónde arranca, y el alumnado no ve «Entregar» con esos escritorios.
 - Crear una plantilla desde un escritorio, entregar la máquina y los exámenes con la red cortada.
 - Entradas por web, RDP y SSH, y los programas de escritorio (SPICE).
 - Un escritorio de un nodo no entra en un examen, y la reserva de memoria del servidor solo cuenta el principal.
-- Copias de seguridad: **los discos de los nodos no entran**. La base sí. La clave SSH del principal (`datos/nodos`) tampoco: al restaurar no se toca nada de los nodos y hay que confirmarlos otra vez. Si la copia se restaura en otro equipo (o se ha perdido esa carpeta), la clave es nueva: hay que ponerla en el `authorized_keys` de cada nodo antes de confirmar.
+- La clave SSH del principal (`datos/nodos`) no va en las copias: tras restaurar hay que confirmar los nodos otra vez. Si la copia se restaura en otro equipo (o se ha perdido esa carpeta), la clave es nueva: hay que ponerla en el `authorized_keys` de cada nodo antes de confirmar.
 - Cambiar de servidor un escritorio.
+
+Volver a la versión anterior (`pupitre volver`) con escritorios en otros servidores: si la anterior no tiene nodos, no deja. Si los tiene pero no sabe restaurar, guardar puntos ni suspender en ellos, pide que no quede nada a medias ni suspendido allí, y avisa de que esos puntos no se pueden usar desde ella. Nada de lo que hace manda borrar discos en un nodo.
 
 ## Montarlo con dos equipos
 
@@ -71,7 +95,7 @@ El **principal** es el portal de siempre (un PC). El **nodo** (por ejemplo, un p
 5. En el nodo, añade a `~/.ssh/authorized_keys` de ese usuario una línea: `restrict,command="/usr/local/bin/pupitre nodo" ` seguida de la clave.
 6. En el portal saldrá «Falta confirmarlo» con una huella. Compárala en el nodo con `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` y confirma.
 7. Crea un escritorio eligiendo ese servidor. La primera vez copia la plantilla (se ve el progreso).
-8. Prueba automática: `pruebas/real_segundo_nodo.py`, con las variables que explica al principio.
+8. Prueba automática: `pruebas/real_segundo_nodo.py`, con las variables que explica al principio. Con máquinas desechables, `LIMPIA_EN=nombre pruebas/montar_segundo_nodo.sh …` hace además que cada copia se restaure en otra máquina recién creada.
 
 El mismo equipo del principal no se puede dar de alta como nodo: se reconoce y no se usa.
 
@@ -81,10 +105,22 @@ Para quitarlo: elimina sus escritorios (y vacía la papelera), «Quitar», y bor
 
 `compose.nodo.yaml` es un nodo: el `motor` de siempre y `nodo` (SSH sin root ni capacidades, solo la clave del portal). La clave de máquina y la identidad quedan en su carpeta de datos, así que recrearlo no lo cambia. En otro equipo se añade `compose.nodo.fuera.yaml`; en la misma máquina que el portal, ver [probar-nodos-docker](probar-nodos-docker.md). El nodo reconoce que comparte equipo con el portal, pero no libvirt, y por eso se admite.
 
+## Windows en un nodo: qué falta
+
+No está hecho ni empezado. Depende de dar por buenos restaurar, los puntos, suspender y las copias con dos servidores de verdad, y le faltan estas piezas:
+
+- **Firmware UEFI**. `motor/taller.rs` (`preparar`, `variables`, `firmware`) lee la base del portal para hacer las variables de cada escritorio y el OVMF con logotipo; el nodo no tiene base. Falta una orden del nodo que haga las variables a partir de las de la plantilla, y que la plantilla lleve allí las suyas (`plantillas.nvram`: se copian al nodo como su disco, con `recibir`, que hoy solo admite discos).
+- **Definición de la máquina**. `solo/nodos/hilo.rs` hace el XML con las rutas del principal; las de `ovmf()` (`xml/ficha.rs`) y el nombre del firmware con logotipo tienen que ser las que tenga el nodo, que ha de poder decirlas en `estado`.
+- **TPM**. El estado de `swtpm` vive en libvirt, junto a la máquina del nodo. Falta `olvidar_tpm` como orden del nodo al rehacer variables, restaurar o volver a un punto. Hoy tampoco se guarda memoria con TPM.
+- **Variables en puntos, restaurar y copias**. Los puntos de un nodo copian solo el disco; con UEFI hay que decidir las variables igual que en el principal, borrar las viejas al restaurar y meterlas (o no) en la copia de seguridad.
+- **Unidad de controladores**. El CD (`windows_cd`) es un medio del principal; el nodo no tiene medios. Falta enviarlo una vez, como una plantilla, y dejar `escritorio_medios` para ese caso.
+- **Preparación y «listo»**. `windows` `probando`/`preparado` y `listo_windows` van por el agente del invitado; el hilo del nodo no lo sigue.
+- **Permitirlo**. Quitar la negativa al crear (`solo/nodos.rs`, `NO_EN_NODO` y el reparto) cuando el nodo anuncie la orden nueva en `puede`.
+
 ## Sin probar
 
 Tres servidores hasta el final, caídas en dos equipos físicos y restaurar entera una copia de seguridad con escritorios en nodos.
 
 ## Queda para después
 
-El conmutador de prácticas en cada nodo, mudar escritorios, copias de los discos de los nodos, y un reparto que mire el procesador y no solo la memoria y el sitio.
+El conmutador de prácticas en cada nodo, mudar escritorios, recuperar una copia suelta a un nodo, y un reparto que mire el procesador y no solo la memoria y el sitio.
