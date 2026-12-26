@@ -372,8 +372,18 @@ impl Copias {
         Ok(())
     }
     fn sigue(&self, n: u64) {
+        let mut hecho = 0;
         if let Some(t) = &mut *tomar(&self.trabajo) {
             t.hecho += n;
+            hecho = t.hecho;
+        }
+        // Solo al compilar para desarrollo: las pruebas sujetan la tarea a mitad mientras preguntan por ella, sin
+        // depender de lo que tarde. Con el candado ya suelto, y «Detener» la sigue cortando.
+        if cfg!(debug_assertions) && hecho > 1 << 20 {
+            let sujeta = self.datos.join("sujeta-copias");
+            while sujeta.exists() && self.corta().is_ok() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
     }
     fn va(&self, texto: String) {
