@@ -119,6 +119,8 @@ pub(super) fn estado(bd: &Connection, aula: &Aula, res: &mut Value) -> Result<()
         let (texto, enlace) = suyos.get(&id).map_or(("", None), |x| (&x.0, x.1.as_ref()));
         let mut l = permitidos(&aula.puertas, &g, &propio(texto));
         l.retain(|v| limites.get(&id).is_none_or(|x| x.tiene(v)));
+        // En otro servidor, los programas de escritorio no llegan: no se anuncian.
+        l.retain(|v| e["limitado"] != true || *v == "navegador");
         e["visores"] = json!(l);
         if g["enlaces"] == true
             && let Some(x) = enlace
