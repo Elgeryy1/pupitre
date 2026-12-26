@@ -53,7 +53,11 @@ if a[:2] == ["image", "inspect"]:
         fin(1)
     fin(0, e["imagenes"][a[-1]])
 if a[0] == "tag":
-    e["imagenes"][a[2]] = e["imagenes"].get(a[1], a[1])
+    # Como el almacén de imágenes de containerd: la que se queda sin etiquetas ya no está.
+    cual = e["imagenes"].get(a[1], a[1] if a[1] in e["imagenes"].values() else None)
+    if cual is None:
+        fin(1)
+    e["imagenes"][a[2]] = cual
     fin()
 if a[:2] == ["compose", "stop"]:
     e["parado"] = True
