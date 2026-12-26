@@ -24,20 +24,22 @@ def preparar(a):
 
 async def probar():
     async with portales(preparar) as (a, _, datos, sesiones):
-        async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente, rust(datos) as url:
-            with closing(sqlite3.connect(datos / "portal.db", timeout=30)) as db, db:
-                lejos, = db.execute("SELECT id FROM personas WHERE usuario='zuriluna'").fetchone()
-                alumno, = db.execute("SELECT id FROM personas WHERE usuario='alumno'").fetchone()
-                ahora = time.time()
-                db.execute("INSERT OR REPLACE INTO reto_ajustes VALUES('activo','1')")
-                mete(db, "retos", id="r", titulo="R", enunciado="", tipo="bandera", puntos=1, pistas="[]", preparar="", solucion="x", creado=ahora)
-                mete(db, "reto_aperturas", id="a", reto="r", foto="{}", despliegue="d9", abierta=1, marcador=1, creado=ahora)
-                for quien in (alumno, lejos):
-                    mete(db, "reto_jugadores", apertura="a", persona=quien, escritorio="e" + str(quien), normas=ahora)
-                db.execute("INSERT INTO despliegues(id,nombre,categoria,creado) VALUES('d9','Mixto','general',1)")
-                db.execute("INSERT INTO despliegue_para VALUES('d9','grupo','general/A')")
-                db.execute("INSERT INTO despliegue_para VALUES('d9','persona',?)", (str(lejos),))
+        async with rust(datos):
+            pass  # crea las tablas que solo tiene este servidor
+        with closing(sqlite3.connect(datos / "portal.db", timeout=30)) as db, db:
+            lejos, = db.execute("SELECT id FROM personas WHERE usuario='zuriluna'").fetchone()
+            alumno, = db.execute("SELECT id FROM personas WHERE usuario='alumno'").fetchone()
+            ahora = time.time()
+            db.execute("INSERT OR REPLACE INTO reto_ajustes VALUES('activo','1')")
+            mete(db, "retos", id="r", titulo="R", enunciado="", tipo="bandera", puntos=1, pistas="[]", preparar="", solucion="x", creado=ahora)
+            mete(db, "reto_aperturas", id="a", reto="r", foto="{}", despliegue="d9", abierta=1, marcador=1, creado=ahora)
+            for quien in (alumno, lejos):
+                mete(db, "reto_jugadores", apertura="a", persona=quien, escritorio="e" + str(quien), normas=ahora)
+            db.execute("INSERT INTO despliegues(id,nombre,categoria,creado) VALUES('d9','Mixto','general',1)")
+            db.execute("INSERT INTO despliegue_para VALUES('d9','grupo','general/A')")
+            db.execute("INSERT INTO despliegue_para VALUES('d9','persona',?)", (str(lejos),))
 
+        async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente, rust(datos) as url:
             async def pedir(rol, metodo, ruta, datos=None):
                 h = {"Origin": url, "Cookie": "vdi_sesion=" + sesiones[rol]}
                 async with cliente.request(metodo, url + "/api/" + ruta, headers=h, json=datos) as r:
