@@ -118,7 +118,16 @@ def identidad(portal, i):
 
 def encendido(portal, plantilla, nombre, ram=1536):
     e = pide(portal, "POST", "escritorios", {"nombre": nombre, "plantilla": plantilla, "ram": ram, "cpu": 2, "red": "internet", "encender": True})["id"]
-    espera("que arranque " + nombre, lambda: (x := estado(portal, "escritorios", e)) and x["estado"] == "listo" and x, 900)
+    try:
+        espera("que arranque " + nombre, lambda: (x := estado(portal, "escritorios", e)) and x["estado"] == "listo" and x, 900)
+    except SystemExit:
+        x = estado(portal, "escritorios", e) or {}
+        print("    se quedó en:", {k: x.get(k) for k in ("estado", "aviso", "paso")}, flush=True)
+        subprocess.run([*VIRSH, "list", "--all"])
+        subprocess.run([*VIRSH, "screenshot", uuid_de(portal, e), str(FOTOS / "atascado.png")])
+        subprocess.run(["free", "-m"])
+        subprocess.run(["journalctl", "--user", "-u", "vdi-" + PORTALES[portal][0], "--no-pager", "-o", "cat", "-n", "15"])
+        raise
     return e
 
 
