@@ -20,6 +20,11 @@ fn bases_anteriores() -> std::io::Result<()> {
 }
 
 #[test]
+fn direccion_en_internet() -> std::io::Result<()> {
+    probar("tests/ip_internet_solo.py")
+}
+
+#[test]
 fn equipos_y_medios() -> std::io::Result<()> {
     probar("tests/equipos_solo.py")
 }
