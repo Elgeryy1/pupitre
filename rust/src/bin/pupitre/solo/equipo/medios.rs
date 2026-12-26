@@ -50,8 +50,22 @@ pub(in crate::solo) fn gestionar(c: &mut Contexto<'_>, borrar: bool) -> Result<C
             "Cambia el medio"
         }
         Some("compartir") => {
+            let cosa = quitado::Cosa {
+                tipo: "medio",
+                id,
+                nombre,
+                dueno: m["dueno"].as_i64(),
+            };
+            let antes = quitado::tienen(c.bd, &cosa)?;
             match permisos::compartir_en(c.bd, p, "medio", id, &c.datos["lista"]) {
-                Ok(()) => "Cambia con quién comparte el medio",
+                Ok(()) => {
+                    let cambia = quitado::Cambia {
+                        antes,
+                        ..Default::default()
+                    };
+                    quitado::avisar(c, &cosa, cambia)?;
+                    "Cambia con quién comparte el medio"
+                }
                 Err(permisos::Error::Problema(m, s)) => {
                     return Ok(Cambio::fallo(StatusCode::from_u16(s)?, m));
                 }
@@ -160,7 +174,27 @@ fn eliminar(c: &mut Contexto<'_>, nombre: &str) -> Result<Cambio, Error> {
             "Ahora mismo lo usa {quien}{mas}. Hay que pararlo antes."
         )));
     }
+    let cosa = quitado::Cosa {
+        tipo: "medio",
+        id,
+        nombre,
+        dueno: c
+            .bd
+            .query_row("SELECT dueno FROM medios WHERE id=?", [id], |r| r.get(0))?,
+    };
+    let cambia = quitado::Cambia {
+        antes: quitado::tienen(c.bd, &cosa)?,
+        borrada: true,
+        suyos: quitado::escritorios(
+            c.bd,
+            "SELECT e.dueno,e.nombre FROM escritorio_medios x JOIN escritorios e ON e.id=x.escritorio
+             WHERE x.medio=? AND e.estado NOT IN('papelera','desechando','borrando') ORDER BY e.nombre",
+            [id],
+        )?,
+        ..Default::default()
+    };
     subida::tirar(c.bd, id)?;
+    quitado::avisar(c, &cosa, cambia)?;
     if let Some(b) = c.equipos.bajadas.remove(id) {
         b.corte.cancel();
     }

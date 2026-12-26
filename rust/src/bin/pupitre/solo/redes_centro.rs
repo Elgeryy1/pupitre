@@ -3,6 +3,7 @@
 use super::*;
 use recursos::{Fallo, Res, conflicto, mal, resolver, vacio};
 use rusqlite::{OptionalExtension, params};
+use std::collections::BTreeMap;
 
 const MAX_REDES: i64 = 100;
 
@@ -331,26 +332,25 @@ fn recado(bd: &Connection, persona: i64, texto: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Los escritorios conectados a ella cuyo dueño ya no puede usarla. Se le avisa: la perderá al volver a iniciar.
-pub(super) fn avisar_sin_permiso(bd: &Connection, red: i64, nombre: &str) -> rusqlite::Result<i64> {
-    let l = bd
-        .prepare("SELECT e.nombre,e.dueno FROM tarjetas t JOIN escritorios e ON e.id=t.escritorio WHERE t.red=? AND e.estado NOT IN('papelera','desechando','borrando')")?
-        .query_map([red], |f| Ok((f.get::<_, String>(0)?, f.get::<_, i64>(1)?)))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut n = 0;
-    for (escritorio, dueno) in l {
-        if !puede(bd, red, dueno)? {
-            n += 1;
-            recado(
-                bd,
-                dueno,
-                &format!(
-                    "Desde el próximo inicio, «{escritorio}» no se conectará a la red «{nombre}»: ya no se comparte contigo."
-                ),
-            )?;
+/// Los escritorios conectados a ella cuyo dueño ya no puede usarla, por dueño. La perderán al volver a iniciar.
+pub(super) fn sin_permiso(
+    bd: &Connection,
+    red: i64,
+) -> rusqlite::Result<BTreeMap<i64, Vec<String>>> {
+    let mut l = quitado::escritorios(
+        bd,
+        "SELECT e.dueno,e.nombre FROM tarjetas t JOIN escritorios e ON e.id=t.escritorio
+         WHERE t.red=? AND e.estado NOT IN('papelera','desechando','borrando') ORDER BY e.nombre",
+        [red],
+    )?;
+    let mut con = vec![];
+    for dueno in l.keys() {
+        if puede(bd, red, *dueno)? {
+            con.push(*dueno);
         }
     }
-    Ok(n)
+    l.retain(|dueno, _| !con.contains(dueno));
+    Ok(l)
 }
 
 /// Al iniciar, fuera las redes del centro que su dueño ya no puede usar.

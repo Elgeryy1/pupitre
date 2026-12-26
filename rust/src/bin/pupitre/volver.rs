@@ -307,6 +307,7 @@ fn sin_dueno(t: &Connection, tablas: &[String]) -> Result<(), Error> {
         "UPDATE desuso SET reloj=CAST(strftime('%s','now') AS REAL), desde=CAST(strftime('%s','now') AS REAL)",
         // Avisos de hace días sobre reservas que quizá ya no son así.
         "DELETE FROM correos_reservas",
+        "DELETE FROM correos_quitado",
     ] {
         if let Err(e) = t.execute(sql, [])
             && !e.to_string().contains("no such")

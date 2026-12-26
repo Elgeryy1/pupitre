@@ -63,7 +63,17 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     {
         return Ok(f);
     }
-    match accion {
+    let cosa = quitado::Cosa {
+        tipo: "plantilla",
+        id,
+        nombre,
+        dueno: t["dueno"].as_i64(),
+    };
+    let antes = match accion {
+        "compartir" | "dueno" => quitado::tienen(c.bd, &cosa)?,
+        _ => Default::default(),
+    };
+    let res = match accion {
         "editar" => editar(c, &t),
         "dueno" => traspasar(c, &t, nombre),
         "convertir" | "abrir" => escritorio(c, nombre, accion == "abrir"),
@@ -75,7 +85,19 @@ fn gestionar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             Err(permisos::Error::Base(e)) => Err(e.into()),
         },
         _ => usos(c, &t, nombre, accion == "detalle"),
+    }?;
+    if matches!(accion, "compartir" | "dueno") {
+        let dueno =
+            c.bd.query_row("SELECT dueno FROM plantillas WHERE id=?", [id], |r| {
+                r.get(0)
+            })?;
+        let cambia = quitado::Cambia {
+            antes,
+            ..Default::default()
+        };
+        quitado::avisar(c, &quitado::Cosa { dueno, ..cosa }, cambia)?;
     }
+    Ok(res)
 }
 
 fn editar(c: &Contexto<'_>, t: &Value) -> Result<Cambio, Error> {
@@ -289,6 +311,22 @@ fn usos(c: &mut Contexto<'_>, t: &Value, nombre: &str, detalle: bool) -> Result<
             return Ok(f);
         }
     }
+    let cosa = quitado::Cosa {
+        tipo: "plantilla",
+        id,
+        nombre,
+        dueno: t["dueno"].as_i64(),
+    };
+    let mut cambia = quitado::Cambia {
+        antes: quitado::tienen(c.bd, &cosa)?,
+        borrada: true,
+        ..Default::default()
+    };
+    for e in &visibles {
+        if let (Some(dueno), Some(n)) = (e["dueno"].as_i64(), e["nombre"].as_str()) {
+            cambia.suyos.entry(dueno).or_default().push(n.into());
+        }
+    }
     papelera::tirar(
         c,
         id,
@@ -310,6 +348,7 @@ fn usos(c: &mut Contexto<'_>, t: &Value, nombre: &str, detalle: bool) -> Result<
         )?;
         escritorios::llevar(c.bd, c.motor, i, c.ahora)?;
     }
+    quitado::avisar(c, &cosa, cambia)?;
     let mas = if n == 0 {
         String::new()
     } else {

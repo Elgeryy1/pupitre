@@ -122,7 +122,8 @@ async def main():
             # Quitar el permiso vale desde el siguiente arranque, y se avisa.
             x = await pedir("admin", f"redes/{a}/compartir", {"con": []})
             assert x["pierden"] == 2, x  # e y «Elegida»
-            assert any("no se conectará a la red «Servidores»" in r["texto"] for r in (await pedir("alumno", "estado"))["recados"])
+            x = [r["texto"] for r in (await pedir("alumno", "estado"))["recados"]]
+            assert len(x) == 1 and "«Elegida» y «e» no se conectarán a la red «Servidores»" in x[0], x
             assert filas(datos, "SELECT count(*) FROM tarjetas WHERE red=?", a) == [(2,)]
             x = await pedir("alumno", "recursos/escritorio/e")
             assert [t.get("sin_permiso", False) for t in x["tarjetas"]] == [True, False], x

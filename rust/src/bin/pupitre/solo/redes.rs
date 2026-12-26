@@ -752,7 +752,21 @@ fn borrar(c: &mut Contexto<'_>) -> Res<Cambio> {
     if r.centro {
         redes_centro::libre_para_borrar(c.bd, r.id)?;
     }
+    let id = r.id.to_string();
+    let cosa = cosa(c.bd, &id, &r.nombre, r.id)?;
+    let cambia = quitado::Cambia {
+        antes: quitado::tienen(c.bd, &cosa)?,
+        borrada: true,
+        suyos: quitado::escritorios(
+            c.bd,
+            "SELECT e.dueno,e.nombre FROM (SELECT escritorio,red FROM tarjetas UNION SELECT escritorio,red FROM enchufes) x
+             JOIN escritorios e ON e.id=x.escritorio WHERE x.red=? AND e.estado NOT IN('papelera','desechando','borrando') ORDER BY e.nombre",
+            [r.id],
+        )?,
+        ..Default::default()
+    };
     despedir::quitar_red(c.bd, r.id)?;
+    quitado::avisar(c, &cosa, cambia)?;
     Ok(Cambio::bien(&format!("Elimina la red «{}»", r.nombre)))
 }
 
@@ -771,6 +785,20 @@ pub(super) fn limpiar(bd: &Connection) -> Result<(), Error> {
     Ok(())
 }
 
+fn cosa<'a>(
+    bd: &Connection,
+    id: &'a str,
+    nombre: &'a str,
+    red: i64,
+) -> rusqlite::Result<quitado::Cosa<'a>> {
+    Ok(quitado::Cosa {
+        tipo: "red",
+        id,
+        nombre,
+        dueno: bd.query_row("SELECT dueno FROM redes WHERE id=?", [red], |f| f.get(0))?,
+    })
+}
+
 fn compartir(c: &mut Contexto<'_>) -> Res<Cambio> {
     let r = suya(c)?;
     if r.personal {
@@ -779,11 +807,20 @@ fn compartir(c: &mut Contexto<'_>) -> Res<Cambio> {
     if c.datos.get("con").is_none() {
         return mal("Revisa con quién se comparte.");
     }
-    recursos::compartir(c, "red", &r.id.to_string())?;
+    let id = r.id.to_string();
+    let cosa = cosa(c.bd, &id, &r.nombre, r.id)?;
+    let antes = quitado::tienen(c.bd, &cosa)?;
+    recursos::compartir(c, "red", &id)?;
     let mut x = json!({"ok":true});
+    let mut cambia = quitado::Cambia {
+        antes,
+        ..Default::default()
+    };
     if r.centro {
-        x["pierden"] = redes_centro::avisar_sin_permiso(c.bd, r.id, &r.nombre)?.into();
+        cambia.suyos = redes_centro::sin_permiso(c.bd, r.id)?;
+        x["pierden"] = cambia.suyos.values().map(Vec::len).sum::<usize>().into();
     }
+    quitado::avisar(c, &cosa, cambia)?;
     Ok(Cambio::json(StatusCode::OK, x, None))
 }
 

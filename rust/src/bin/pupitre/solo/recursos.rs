@@ -316,7 +316,20 @@ fn poner(c: &mut Contexto<'_>) -> Res<Cambio> {
         )?;
         i
     };
+    let cosa = quitado::Cosa {
+        tipo: "recurso",
+        id: &id,
+        nombre: &nombre,
+        dueno: None,
+    };
+    // Uno recién creado no lo tenía nadie.
+    let antes = quitado::tienen(c.bd, &cosa)?;
     compartir(c, "recurso", &id)?;
+    let cambia = quitado::Cambia {
+        antes,
+        ..Default::default()
+    };
+    quitado::avisar(c, &cosa, cambia)?;
     Ok(guardado(c, id.into(), "el recurso"))
 }
 
@@ -325,6 +338,28 @@ fn borrar(c: &mut Contexto<'_>) -> Res<Cambio> {
     if matches!(r.id.as_str(), "memoria" | "grafica" | graficas::RECURSO) {
         return conflicto("Este recurso es del portal: puedes desactivarlo, no eliminarlo.".into());
     }
+    let cosa = quitado::Cosa {
+        tipo: "recurso",
+        id: &r.id,
+        nombre: &r.nombre,
+        dueno: None,
+    };
+    let cambia = quitado::Cambia {
+        antes: quitado::tienen(c.bd, &cosa)?,
+        borrada: true,
+        suyos: quitado::escritorios(
+            c.bd,
+            "SELECT e.dueno,e.nombre FROM usa x JOIN escritorios e ON e.id=x.escritorio
+             WHERE x.recurso=? AND e.estado NOT IN('papelera','desechando','borrando') ORDER BY e.nombre",
+            [&r.id],
+        )?,
+        // Con reserva pendiente ya se les dice que se anula, y por qué.
+        avisados: c
+            .bd
+            .prepare("SELECT persona FROM reservas WHERE recurso=? AND fin>?")?
+            .query_map(params![r.id, c.ahora], |f| f.get(0))?
+            .collect::<rusqlite::Result<_>>()?,
+    };
     grupos::avisar_de(
         c.bd,
         "recurso=?",
@@ -340,6 +375,7 @@ fn borrar(c: &mut Contexto<'_>) -> Res<Cambio> {
     ] {
         c.bd.execute(sql, [&r.id])?;
     }
+    quitado::avisar(c, &cosa, cambia)?;
     Ok(Cambio::bien(&format!("Elimina el recurso «{}»", r.nombre)))
 }
 
