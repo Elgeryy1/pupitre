@@ -13,6 +13,7 @@ def preparar(a):
 
 
 async def main():
+    fallos = []
     async with portales(preparar) as (_, _, datos, sesiones), async_playwright() as pw:
         async with rust(datos) as url:
             nav = await pw.chromium.launch(executable_path=os.environ.get('NAV'))
@@ -52,7 +53,10 @@ async def main():
                 foco = await boton.evaluate('(e) => document.activeElement === e')
                 await boton.click(force=True)
                 await p.wait_for_timeout(900)
-                assert await p.get_by_text('Un momento…', exact=True).is_visible(), nombre
+                if not await p.get_by_text('Un momento…', exact=True).is_visible():
+                    fallos.append(nombre)
+                    await c.close()
+                    continue
                 assert n[0] == 1, (nombre, n)
                 assert foco and await boton.evaluate('(e) => document.activeElement === e'), nombre
                 await p.get_by_text('Prueba de error.', exact=True).wait_for()
@@ -63,6 +67,7 @@ async def main():
                 assert n[0] == 2, (nombre, n)
                 await c.close()
             await nav.close()
+    assert not fallos, f'Sin señal: {fallos}'
     print('Espera de acciones: bien')
 
 asyncio.run(main())
