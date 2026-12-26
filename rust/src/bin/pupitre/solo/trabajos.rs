@@ -112,20 +112,72 @@ fn orden(bd: &Connection, o: &Obra, quien: i64) -> Result<i64, Error> {
     insertar(bd, &n, segundos()?)
 }
 
+/// Confirma el lote antes de usar sus identificadores; no altera una transacción ajena.
+fn de_una<T>(bd: &Connection, f: impl FnOnce(bool) -> T) -> (T, bool) {
+    let propia = bd.is_autocommit()
+        && match bd.execute_batch("BEGIN") {
+            Ok(()) => true,
+            Err(e) => {
+                eprintln!("No se ha podido abrir la transacción: {e}");
+                false
+            }
+        };
+    let resultado = f(propia);
+    let confirmado = !propia
+        || match bd.execute_batch("COMMIT") {
+            Ok(()) => true,
+            Err(e) => {
+                eprintln!("No se han podido confirmar los trabajos: {e}");
+                let _ = bd.execute_batch("ROLLBACK");
+                false
+            }
+        };
+    (resultado, confirmado)
+}
+
+/// Una fila fallida no impide registrar las demás.
+fn apuntar<T>(
+    bd: &Connection,
+    propia: bool,
+    f: impl FnOnce() -> Result<T, Error>,
+) -> Result<T, Error> {
+    if !propia {
+        return f();
+    }
+    bd.execute_batch("SAVEPOINT trabajo")?;
+    let resultado = f();
+    if resultado.is_ok() {
+        bd.execute_batch("RELEASE trabajo")?;
+    } else {
+        bd.execute_batch("ROLLBACK TO trabajo; RELEASE trabajo")?;
+    }
+    resultado
+}
+
 /// Al soltar el estado: lo que sale hacia libvirt entra en la cola y en la lista.
 pub(super) fn encolar(bd: &Connection, r: &Real, l: Vec<Obra>, quien: i64) {
     let apunta = r.cola.apunta();
-    let l = l
-        .into_iter()
-        .map(|o| {
-            let fila = if apunta { orden(bd, &o, quien) } else { Ok(0) };
-            let fila = fila.unwrap_or_else(|e| {
-                eprintln!("No se ha podido apuntar un trabajo: {e}");
-                0
-            });
-            (o, fila)
-        })
-        .collect();
+    let (mut l, confirmado) = de_una(bd, |propia| {
+        l.into_iter()
+            .map(|o| {
+                let fila = if apunta {
+                    apuntar(bd, propia, || orden(bd, &o, quien))
+                } else {
+                    Ok(0)
+                };
+                let fila = fila.unwrap_or_else(|e| {
+                    eprintln!("No se ha podido apuntar un trabajo: {e}");
+                    0
+                });
+                (o, fila)
+            })
+            .collect::<Vec<_>>()
+    });
+    if !confirmado {
+        for (_, fila) in &mut l {
+            *fila = 0;
+        }
+    }
     for (o, fila) in r.cola.poner(l, quien) {
         if o.ocupa() {
             r.soltar(o.de());
@@ -167,45 +219,54 @@ pub(super) fn largas(bd: &Connection, r: &Real, quien: i64) -> Result<(), Error>
     let sql = format!(
         "SELECT id,nombre,dueno,estado,coalesce(despliegue,'') despliegue FROM escritorios WHERE estado IN{LARGOS} ORDER BY rowid"
     );
-    for f in filas(bd, &sql, [])? {
-        let t = |c: &str| f[c].as_str().unwrap_or_default().to_owned();
-        let (id, estado, despliegue) = (t("id"), t("estado"), t("despliegue"));
-        let dueno = f["dueno"].as_i64().unwrap_or_default();
-        // Sin saber quién, un despliegue entero cuenta como uno.
-        let turno = if quien != 0 {
-            quien
-        } else if despliegue.is_empty() {
-            dueno
-        } else {
-            let mut h = DefaultHasher::new();
-            despliegue.hash(&mut h);
-            -((h.finish() >> 2) as i64) - 1
-        };
-        if !r.cola.larga(&id, turno, estado == "guardando") || !r.cola.apunta() {
-            continue;
-        }
-        let (que, extra, fija) = que_largo(&estado, r.encargos.get(&id));
-        // Lo que se reintenta solo no llena la lista.
-        if matches!(que, "restaurar" | "eliminar")
+    let filas = filas(bd, &sql, [])?;
+    de_una(bd, |propia| {
+        for f in filas {
+            let t = |c: &str| f[c].as_str().unwrap_or_default().to_owned();
+            let (id, estado, despliegue) = (t("id"), t("estado"), t("despliegue"));
+            let dueno = f["dueno"].as_i64().unwrap_or_default();
+            // Sin saber quién, un despliegue entero cuenta como uno.
+            let turno = if quien != 0 {
+                quien
+            } else if despliegue.is_empty() {
+                dueno
+            } else {
+                let mut h = DefaultHasher::new();
+                despliegue.hash(&mut h);
+                -((h.finish() >> 2) as i64) - 1
+            };
+            if !r.cola.larga(&id, turno, estado == "guardando") || !r.cola.apunta() {
+                continue;
+            }
+            let (que, extra, fija) = que_largo(&estado, r.encargos.get(&id));
+            let resultado = apuntar(bd, propia, || -> Result<(), Error> {
+                // Lo que se reintenta solo no llena la lista.
+                if matches!(que, "restaurar" | "eliminar")
             && bd.execute(
                 "UPDATE trabajos SET estado='espera',texto='',empezado=NULL,fin=NULL WHERE escritorio=? AND que=? AND estado='fallo'",
                 [id.as_str(), que],
             )? > 0
         {
-            continue;
+            return Ok(());
         }
-        let n = Nuevo {
-            escritorio: &id,
-            nombre: &t("nombre"),
-            dueno,
-            quien,
-            que,
-            extra: &extra,
-            larga: true,
-            fija,
-        };
-        insertar(bd, &n, segundos()?)?;
-    }
+                let n = Nuevo {
+                    escritorio: &id,
+                    nombre: &t("nombre"),
+                    dueno,
+                    quien,
+                    que,
+                    extra: &extra,
+                    larga: true,
+                    fija,
+                };
+                insertar(bd, &n, segundos()?)?;
+                Ok(())
+            });
+            if let Err(e) = resultado {
+                eprintln!("No se ha podido apuntar un trabajo: {e}");
+            }
+        }
+    });
     Ok(())
 }
 
@@ -599,4 +660,99 @@ fn reintentar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         c.bd.execute("UPDATE trabajos SET repetido=1 WHERE id=?", [id])?;
     }
     Ok(hecho)
+}
+
+#[cfg(test)]
+mod pruebas_lotes {
+    use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    #[test]
+    fn trabajos_lote() {
+        let mut bd = Connection::open_in_memory().unwrap();
+        bd.execute_batch(TABLA).unwrap();
+        let cuenta = Arc::new(AtomicUsize::new(0));
+        let c = cuenta.clone();
+        bd.commit_hook(Some(move || {
+            c.fetch_add(1, Ordering::SeqCst);
+            false
+        }))
+        .unwrap();
+        let (_, bien) = de_una(&bd, |propia| {
+            for i in 0..30 {
+                let n = Nuevo {
+                    escritorio: "e",
+                    nombre: "n",
+                    dueno: 1,
+                    quien: 1,
+                    que: "encender",
+                    extra: "",
+                    larga: false,
+                    fija: false,
+                };
+                apuntar(&bd, propia, || insertar(&bd, &n, i as f64)).unwrap();
+            }
+        });
+        assert!(bien);
+        assert_eq!(cuenta.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            bd.query_row("SELECT count(*) FROM trabajos", [], |f| f.get::<_, i64>(0))
+                .unwrap(),
+            30
+        );
+        bd.execute_batch("BEGIN").unwrap();
+        cuenta.store(0, Ordering::SeqCst);
+        de_una(&bd, |_| {
+            bd.execute("UPDATE trabajos SET nombre='otro'", []).unwrap()
+        });
+        assert_eq!(cuenta.load(Ordering::SeqCst), 0);
+        bd.execute_batch("ROLLBACK").unwrap();
+    }
+    #[test]
+    fn trabajos_fallo_y_confirmacion() {
+        let mut bd = Connection::open_in_memory().unwrap();
+        bd.execute_batch(TABLA).unwrap();
+        bd.execute_batch("CREATE TRIGGER rechaza BEFORE INSERT ON trabajos WHEN NEW.nombre='fallo' BEGIN SELECT RAISE(FAIL, 'fallo'); END").unwrap();
+        let (ids, bien) = de_una(&bd, |propia| {
+            (0..30)
+                .map(|i| {
+                    let n = Nuevo {
+                        escritorio: "e",
+                        nombre: if i == 15 { "fallo" } else { "bien" },
+                        dueno: 1,
+                        quien: 1,
+                        que: "encender",
+                        extra: "",
+                        larga: false,
+                        fija: false,
+                    };
+                    apuntar(&bd, propia, || insertar(&bd, &n, 0.)).unwrap_or(0)
+                })
+                .collect::<Vec<_>>()
+        });
+        assert!(bien);
+        assert_eq!(ids.iter().filter(|id| **id != 0).count(), 29);
+        assert_eq!(
+            bd.query_row("SELECT count(*) FROM trabajos", [], |f| f.get::<_, i64>(0))
+                .unwrap(),
+            29
+        );
+        bd.commit_hook(Some(|| true)).unwrap();
+        let (_, bien) = de_una(&bd, |_| {
+            bd.execute("UPDATE trabajos SET nombre='otro'", []).unwrap()
+        });
+        assert!(!bien);
+        assert_eq!(
+            bd.query_row(
+                "SELECT count(*) FROM trabajos WHERE nombre='otro'",
+                [],
+                |f| f.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
+    }
 }
