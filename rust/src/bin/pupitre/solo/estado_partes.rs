@@ -306,7 +306,15 @@ fn despliegues(bd: &Connection, p: &Persona, res: &mut Value) -> Result<(), Erro
                 WHERE c.despliegue {suyos} ORDER BY p.id"
             ),
         ),
-        ("gente", despliegues::sql_gente(&suyos)),
+        (
+            "gente",
+            // La gestión solo ve nombrada a la gente de su categoría, aunque el despliegue llegue a más.
+            format!(
+                "SELECT * FROM ({}) g WHERE ?1<>'gestor' OR EXISTS(SELECT 1 FROM personas q WHERE q.id=g.id AND q.categoria=?2)
+                ORDER BY g.grupo,g.nombre",
+                despliegues::sql_gente(&suyos)
+            ),
+        ),
     ] {
         for mut x in filas(bd, &sql, yo)? {
             let id = sacar(&mut x, "despliegue");

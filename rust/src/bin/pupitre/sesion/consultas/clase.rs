@@ -10,7 +10,11 @@ pub(crate) fn gobierna(bd: &Connection, p: &Persona, id: &str) -> Result<Option<
 /// Si el rol ?1 de la categoría ?2 con el número ?3 gobierna el despliegue `d`. ?4 es `principal`.
 pub(crate) const GOBIERNA: &str = "(?1='admin' OR
         (?1='gestor' AND d.categoria=?2 AND NOT EXISTS(
-            SELECT 1 FROM escritorios e JOIN personas q ON q.id=e.dueno WHERE e.despliegue=d.id AND q.categoria<>?2))
+            SELECT 1 FROM escritorios e JOIN personas q ON q.id=e.dueno WHERE e.despliegue=d.id AND q.categoria<>?2)
+            AND NOT EXISTS(SELECT 1 FROM despliegue_para x WHERE x.despliegue=d.id AND (
+                x.con='grupo' AND substr(x.valor,1,length(?2)+1)<>?2||'/'
+                OR x.con='persona' AND EXISTS(
+                    SELECT 1 FROM personas q WHERE CAST(q.id AS TEXT)=x.valor AND q.categoria<>?2))))
         OR (?1<>'alumno' AND (coalesce(d.dueno=?3,0) OR NOT ?4 AND EXISTS(
             SELECT 1 FROM codocentes WHERE despliegue=d.id AND persona=?3))))";
 

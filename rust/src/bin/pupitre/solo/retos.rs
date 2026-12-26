@@ -862,15 +862,17 @@ fn apodo(c: &mut Contexto<'_>) -> Res<Cambio> {
         }
         let gente = filas(
             c.bd,
-            "SELECT j.persona,j.apodo,p.nombre,p.usuario FROM reto_jugadores j JOIN personas p ON p.id=j.persona WHERE j.apertura=?",
+            "SELECT j.persona,j.apodo,p.nombre,p.usuario,p.categoria FROM reto_jugadores j JOIN personas p ON p.id=j.persona WHERE j.apertura=?",
             [id],
         )?;
         for q in &gente {
             let real = format!("{} {}", texto_de(q, "nombre"), texto_de(q, "usuario"));
-            if real
-                .split_whitespace()
-                .map(llano)
-                .any(|p| p.chars().count() >= 3 && junto.contains(&p))
+            // Solo con los de su categoría: el rechazo diría cómo se llama alguien de otro centro.
+            if q["categoria"] == c.persona.categoria.as_str()
+                && real
+                    .split_whitespace()
+                    .map(llano)
+                    .any(|p| p.chars().count() >= 3 && junto.contains(&p))
             {
                 return mal("El apodo no puede llevar el nombre de nadie de la clase.");
             }
