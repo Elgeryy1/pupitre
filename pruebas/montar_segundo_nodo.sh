@@ -5,7 +5,7 @@
 # LAB crea máquinas con «nueva», «ssh», «copia», «lista», «puerto», «matar», «arrancar» y «red … cortar|unir», con red
 # privada entre ellas. Dentro hace falta libvirt, QEMU, la web de noVNC e IronRDP en ~/vdi/web-extra y una plantilla
 # en ~/vdi/construir/debian13-xfce.qcow2.
-# MB_PORTAL y MB_NODO: memoria de las máquinas. TOPE_PORTAL: la que el portal da a sus escritorios.
+# MB_PORTAL, MB_NODO y MB_LIMPIA: memoria de las máquinas; la de limpia tiene que poder encender el escritorio. TOPE_PORTAL: la que el portal da a sus escritorios.
 # Con LIMPIA_EN=nombre, la prueba restaura además cada copia en otra máquina (MB_PORTAL), que se crea y se borra cada vez:
 # montar_segundo_nodo.sh restaurar portal limpia carpeta-de-la-copia escritorio    (con PUPITRE_CLAVE y, si la copia
 # va cifrada, VDI_CLAVE_COPIAS)
@@ -43,7 +43,7 @@ R
 if [ "${1:-}" = restaurar ]; then
   P=$2; L=$3; COPIA=$4; E=$5; AQUI=$(cd "$(dirname "$0")/.." && pwd); : "${LAB:?}" "${PROGRAMAS:?}" "${PUPITRE_CLAVE:?}"
   T=$(mktemp -d); trap 'rm -rf "$T"; "$LAB" borrar "$L"' EXIT
-  "$LAB" nueva "$L" "${MB_PORTAL:-2048}" 4 >/dev/null
+  "$LAB" nueva "$L" "${MB_LIMPIA:-4096}" 4 >/dev/null
   portal_en "$L" si >/dev/null
   "$LAB" copia "$P" ":$COPIA" "$T/"
   "$LAB" copia "$L" "$T/$(basename "$COPIA")" :/home/lab/
@@ -52,12 +52,15 @@ if [ "${1:-}" = restaurar ]; then
 set -e
 systemctl --user start pupitre
 python3 - <<'P'
-import http.cookiejar, json, os, time, urllib.request
+import http.cookiejar, json, os, time, urllib.error, urllib.request
 u, e = "http://127.0.0.1:8089", os.environ["E"]
 s = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 def pedir(ruta, datos=None):
     d = None if datos is None else json.dumps(datos).encode()
-    return json.load(s.open(urllib.request.Request(f"{u}/api/{ruta}", d, {"Origin": u, "Content-Type": "application/json"}), timeout=30))
+    try:
+        return json.load(s.open(urllib.request.Request(f"{u}/api/{ruta}", d, {"Origin": u, "Content-Type": "application/json"}), timeout=30))
+    except urllib.error.HTTPError as x:
+        raise AssertionError((ruta, x.code, x.read().decode()[:300])) from None
 for _ in range(60):
     try:
         pedir("entrar", {"usuario": "admin", "clave": os.environ["CLAVE"]}); break
@@ -121,7 +124,7 @@ export PUPITRE_URL=http://127.0.0.1:$PUERTO PUPITRE_USUARIO=admin PUPITRE_CLAVE=
 export PUPITRE_VIRSH_PRINCIPAL='$LAB ssh $P virsh -c qemu:///system'
 export PUPITRE_REINICIAR_PORTAL='$LAB ssh $P systemctl --user restart pupitre'
 F
-[ -z "${LIMPIA_EN:-}" ] || echo "export PUPITRE_LIMPIO=\"env LAB='$LAB' PROGRAMAS='$PROGRAMAS' PUPITRE_CLAVE='$CLAVE' MB_PORTAL='${MB_PORTAL:-2048}' bash '$AQUI/pruebas/montar_segundo_nodo.sh' restaurar $P $LIMPIA_EN\"" >>"$V"
+[ -z "${LIMPIA_EN:-}" ] || echo "export PUPITRE_LIMPIO=\"env LAB='$LAB' PROGRAMAS='$PROGRAMAS' PUPITRE_CLAVE='$CLAVE' MB_LIMPIA='${MB_LIMPIA:-4096}' bash '$AQUI/pruebas/montar_segundo_nodo.sh' restaurar $P $LIMPIA_EN\"" >>"$V"
 
 # Cada nodo: una cuenta que solo está en el grupo libvirt, y un SSH aparte en el 2222 que la prueba puede parar.
 i=0
