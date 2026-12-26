@@ -39,7 +39,7 @@ async function subir(id, archivo, desde, tam) {
     try {
       const [estado, d] = await trozo(`/api/viajeras/${id}/datos`, archivo.slice(desde, desde + tam), desde, s, () => avance(id, s));
       if (estado === 200 || (estado === 409 && Number.isInteger(d.recibido))) { if (d.recibido > desde) fallos = 0; desde = s.hecho = d.recibido; }
-      else if (estado < 500 && estado !== 409) { avisar(d.error || "No se ha podido subir.", true); break; }
+      else if (estado === 507 || (estado < 500 && estado !== 409)) { avisar(d.error || "No se ha podido subir.", true); break; }
       else throw new Error("corte");
       if (d.listo) { avisar(`«${archivo.name}» ha llegado. Ahora se comprueba.`); break; }
     } catch {

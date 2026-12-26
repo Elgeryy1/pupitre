@@ -394,6 +394,43 @@ async def al_crear(e, t):
         assert await p.ficha(j) is None and not p.carpeta(j).exists()
 
 
+async def disco_lleno(e, t):
+    """El disco se llena al recibir (`/dev/full`), al convertir y, ya en el motor, al crear el escritorio."""
+    base = t / "d.raw"
+    crudo(base)
+    dato = base.read_bytes()
+    sin_sitio, libre = t / "sin-sitio", t / "libre"
+    libre.write_text(str(100 * GIB))
+    os.environ.update(VDI_PRUEBA_SIN_SITIO=str(sin_sitio), VDI_PRUEBA_LIBRE=str(libre))
+    async with e.arrancar() as p:
+        i = (await p.empezar("d.img", len(dato)))["id"]
+        os.symlink("/dev/full", p.carpeta(i) / "origen")
+        _, d = await p.pide("docente", "PUT", f"traidos/{i}/datos?desde=0", cuerpo=dato[:1 << 20], estado=507)
+        assert "No queda sitio" in d["error"], d
+        (p.carpeta(i) / "origen").unlink()
+        f = await p.ficha(i)
+        assert f["estado"] == "subiendo" and f["recibido"] == 0, f
+        await p.borrar(i)
+        i = await p.subir("d.img", dato)
+        assert (await p.esperar(i))["estado"] == "listo"
+        sin_sitio.touch()
+        r = await p.crear(i)
+        f = await p.esperar(i)
+        assert f["estado"] == "listo" and "No queda sitio" in f["aviso"] and "papelera" in f["aviso"], f
+        assert not await p.escritorio(r["id"]) and not p.disco(r["id"])
+        sin_sitio.unlink()
+        r = await p.crear(i)
+        assert await p.esperar(i) is None and (await p.escritorio(r["id"]))["estado"] == "apagado"
+    # `qemu-img` falla y el disco se ha quedado sin sitio mientras tanto.
+    os.environ["VDI_PRUEBA_QEMU_IMG"] = falso(t, f'[ "$1" = convert ] && {{ echo 1000 > {libre}; exit 1; }}')
+    async with e.arrancar() as p:
+        i = await p.subir("d.img", dato)
+        f = await p.esperar(i)
+        assert f["estado"] == "error" and "No queda sitio" in f["aviso"], f
+        await p.borrar(i)
+    del os.environ["VDI_PRUEBA_QEMU_IMG"], os.environ["VDI_PRUEBA_LIBRE"], os.environ["VDI_PRUEBA_SIN_SITIO"]
+
+
 async def una(prueba):
     sesiones_extra = {}
     async with portales(preparar(sesiones_extra)) as (a, original, datos, sesiones):
@@ -406,7 +443,7 @@ async def una(prueba):
 
 async def main():
     assert QEMU, "Estas pruebas necesitan qemu-img."
-    elegidas = sys.argv[2:] or "permisos topes formatos hostiles subida_y_cortes al_crear".split()
+    elegidas = sys.argv[2:] or "permisos topes formatos hostiles subida_y_cortes al_crear disco_lleno".split()
     for nombre in elegidas:
         print(nombre, flush=True)
         await una(globals()[nombre])

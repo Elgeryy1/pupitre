@@ -180,9 +180,11 @@ async fn copiar(mut cuerpo: Incoming, t: &Trozo) -> Result<(), Error> {
         .mode(0o600)
         .open(t.carpeta.join("origen"))
         .await?;
-    f.set_len(t.desde).await?;
+    if f.metadata().await?.len() != t.desde {
+        f.set_len(t.desde).await?;
+    }
     f.seek(io::SeekFrom::Start(t.desde)).await?;
-    let mut va = 0;
+    let (mut va, mut fallo) = (0, None);
     while !t.cortar.load(Ordering::SeqCst) {
         let Ok(Some(Ok(x))) = tokio::time::timeout(Duration::from_secs(60), cuerpo.frame()).await
         else {
@@ -193,10 +195,17 @@ async fn copiar(mut cuerpo: Incoming, t: &Trozo) -> Result<(), Error> {
             if va > t.largo {
                 return Err("Petición no válida.".into());
             }
-            f.write_all(&dato).await?;
+            // Si no cabe, se sigue leyendo: quien sube tiene que poder recibir la explicación.
+            if fallo.is_none() {
+                fallo = f.write_all(&dato).await.err();
+            }
         }
     }
-    f.flush().await?;
+    if let Some(e) = fallo.map_or(f.flush().await.err(), Some) {
+        // Lo que haya llegado de este trozo se suelta: no quita sitio y se vuelve a mandar.
+        let _ = f.set_len(t.desde).await;
+        return Err(e.into());
+    }
     Ok(())
 }
 
@@ -206,6 +215,11 @@ fn terminar(mut t: Trozo, escrito: Result<(), Error>) -> Result<Respuesta, Error
         return Ok(error(StatusCode::NOT_FOUND, "Ese archivo ya no está."));
     }
     soltar(&t.carpeta, &t.cortar);
+    if let Err(e) = &escrito
+        && almacenes_portal::sin_sitio(&e.to_string())
+    {
+        return Ok(error(StatusCode::INSUFFICIENT_STORAGE, GRANDE));
+    }
     escrito?;
     let recibido = tam_de(&t.carpeta);
     let listo = recibido == t.ficha.tam;
@@ -259,7 +273,13 @@ fn comprobar(
     cortar: &Arc<AtomicBool>,
     pct: &AtomicU8,
 ) -> Result<Info, String> {
-    let interno = |_| "No se ha podido leer el archivo.".to_owned();
+    let interno = |e: io::Error| {
+        if almacenes_portal::sin_sitio(&e.to_string()) {
+            GRANDE.to_owned()
+        } else {
+            "No se ha podido leer el archivo.".to_owned()
+        }
+    };
     let mut origen = File::open(carpeta.join("origen")).map_err(interno)?;
     let max = gib(f.max_gb);
     let (indice, partes) = paquete::abrir(&origen, max)?;
@@ -620,7 +640,12 @@ fn al_almacen(p: &PortalSolo, plan: Plan) {
             eprintln!("Y la plantilla se ha quedado a medias: {e}");
         }
         f.estado = "listo".into();
-        f.aviso = "No se ha podido guardar la plantilla. Vuelve a intentarlo.".into();
+        f.aviso = if almacenes_portal::sin_sitio(&e.to_string()) {
+            "No queda sitio en el servidor para guardar la plantilla. Borra puntos o vacía la papelera y vuelve a guardarla."
+        } else {
+            "No se ha podido guardar la plantilla. Vuelve a intentarlo."
+        }
+        .into();
         f.plantilla.clear();
     }
     let mut v = vivos();

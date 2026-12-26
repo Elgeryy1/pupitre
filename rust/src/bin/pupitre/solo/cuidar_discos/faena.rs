@@ -768,7 +768,11 @@ impl PortalSolo {
         // A la persona se le dice poco; la causa se queda en el registro del servicio.
         escrito.map_err(|e| {
             eprintln!("Cuidado del disco de {}: {nombre}: {e}", t.id);
-            Error::from(SIN_GUARDAR)
+            if crate::solo::almacenes_portal::sin_sitio(&e.to_string()) {
+                Error::from("No queda sitio para guardar el disco nuevo. Vacía la papelera o borra algo y vuelve a intentarlo.")
+            } else {
+                Error::from(SIN_GUARDAR)
+            }
         })?;
         hito("subido", seguir)?;
         seguir()?;

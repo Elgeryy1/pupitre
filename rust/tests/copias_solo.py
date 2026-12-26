@@ -405,10 +405,10 @@ async def sin_sitio(cliente):
             if not r.url:
                 print("AVISO: aquí no se puede montar un disco pequeño (unshare). No se ha probado el disco lleno.")
                 return
-            assert await r.copia(False)=="No queda sitio en el disco de copias."
+            assert await r.copia(False)=="No queda sitio en el disco de copias. Haz sitio en él o elige otro disco para las copias."
             v=await r.ver()
             assert not v["copias"] and v["ultima"]["fallos"]==1 and not v["aviso"]["ok"]
-            assert await r.copia(False)=="No queda sitio en el disco de copias." and (await r.ver())["ultima"]["fallos"]==2
+            assert await r.copia(False)=="No queda sitio en el disco de copias. Haz sitio en él o elige otro disco para las copias." and (await r.ver())["ultima"]["fallos"]==2
             # No ha quedado nada a medias que ocupe: las dos veces ha fallado igual, y al arrancar no hay corte que contar.
 
 

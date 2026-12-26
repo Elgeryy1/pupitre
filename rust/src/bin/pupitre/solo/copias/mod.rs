@@ -63,7 +63,7 @@ impl Fallo {
                 if e.downcast_ref::<io::Error>()
                     .is_some_and(|e| e.kind() == io::ErrorKind::StorageFull) =>
             {
-                "No queda sitio en el disco de copias.".into()
+                "No queda sitio en el disco de copias. Haz sitio en él o elige otro disco para las copias.".into()
             }
             Self::Interno(_) => "Ha fallado. El detalle está en el registro del servicio.".into(),
             otro => otro.to_string(),
@@ -1180,5 +1180,16 @@ mod pruebas {
             p.hacer(|| Ok(5)),
             Err(Fallo::Problema(StatusCode::GATEWAY_TIMEOUT, _))
         ));
+    }
+}
+
+#[cfg(test)]
+mod lleno {
+    use super::*;
+
+    #[test]
+    fn el_disco_de_copias_lleno_dice_que_hacer() {
+        let dicho = Fallo::from(io::Error::from(io::ErrorKind::StorageFull)).texto();
+        assert!(dicho.starts_with("No queda sitio en el disco de copias. Haz sitio"));
     }
 }
