@@ -210,6 +210,42 @@ async def main():
                 await en("apagado")
                 print("Restaurar en el nodo, en marcha y parado: bien.")
 
+                # Puntos: guardar con el escritorio en marcha, volver y borrar. Los discos viven en el nodo.
+                async def mios_puntos():
+                    return (await pedir("GET", f"discos/{i}"))["puntos"]
+
+                await accion("encender")
+                await en("listo")
+                await asyncio.sleep(40)
+                await pedir("POST", f"discos/{i}/puntos", {"nombre": "Real", "parar": True})
+
+                async def guardado():
+                    return any(x["nombre"] == "Real" for x in await mios_puntos()) and (await escritorio())["estado"] == "listo"
+                await hasta(guardado, "punto guardado y en marcha otra vez", 900)
+                punto = next(x for x in await mios_puntos() if x["nombre"] == "Real")
+                assert punto["ocupado"] > 0, punto
+                await donde(True)
+                await accion("forzar")
+                await en("apagado")
+                await accion("encender")
+                await en("listo")
+                antes_disco = await disco()
+                await accion("forzar")
+                await en("apagado")
+                await pedir("POST", f"discos/{i}/puntos/{punto['id']}/volver", {})
+                await en("apagado", 900)
+                await accion("encender")
+                await en("listo")
+                assert await disco() != antes_disco
+                await asyncio.sleep(40)
+                await hasta(miniatura, "miniatura tras volver al punto", 180)
+                await consola()
+                await accion("forzar")
+                await en("apagado")
+                await pedir("DELETE", f"discos/{i}/puntos/{punto['id']}")
+                assert not any(x["id"] == punto["id"] for x in await mios_puntos())
+                print("Puntos en el nodo: guardar, volver y borrar: bien.")
+
             for caida in CAIDAS:
                 await accion("encender")
                 await en("listo")

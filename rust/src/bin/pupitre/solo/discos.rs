@@ -23,14 +23,17 @@ fn ver(c: &Contexto<'_>, id: &str, estado: &str) -> Result<Cambio, Error> {
         FROM puntos p LEFT JOIN puntos_disco2 s ON s.punto=p.id WHERE escritorio=?3 ORDER BY creado DESC",
         params![c.persona.rol != Rol::Alumno, c.persona.id, id],
     )?;
+    // Los de otro servidor se miden con lo último que dijo su nodo.
+    let nodo = nodos::de(c.bd, id)?;
+    let suyos = nodo.and_then(|n| c.motor.red().map(|r| r.vista(n).medidas));
     let discos = c.motor.inventario()?;
+    let ocupa = |v: &str| match &suyos {
+        Some(m) => m.get(v).map(|x| x.1),
+        None => discos.get(v).map(|d| d.medida.ocupado),
+    };
     let actual = segundo::actual(c.bd, id)?.gb;
     let mide = |v: Option<Value>| {
-        let disco = v
-            .as_ref()
-            .and_then(Value::as_str)
-            .and_then(|v| discos.get(v));
-        disco.map_or(0, |d| d.medida.ocupado)
+        v.as_ref().and_then(Value::as_str).and_then(&ocupa).unwrap_or(0)
     };
     let puntos: Vec<_> = puntos
         .into_iter()
@@ -53,9 +56,15 @@ fn ver(c: &Contexto<'_>, id: &str, estado: &str) -> Result<Cambio, Error> {
         [id],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    let medida = c.motor.medida(&volumen)?;
+    let (capacidad, ocupado) = match &suyos {
+        Some(m) => m.get(&volumen).copied().unwrap_or_default(),
+        None => {
+            let m = c.motor.medida(&volumen)?;
+            (m.capacidad, m.ocupado)
+        }
+    };
     let aj = sesion::ajuste(c.bd, "puntos")?;
-    let mut res = json!({"ocupado":medida.ocupado,"capacidad":medida.capacidad,"puntos":puntos,"maximo":aj["maximo"].as_u64().unwrap_or(5),"estado":estado,"aviso":aviso,"auto":auto,
+    let mut res = json!({"ocupado":ocupado,"capacidad":capacidad,"puntos":puntos,"maximo":aj["maximo"].as_u64().unwrap_or(5),"estado":estado,"aviso":aviso,"auto":auto,
         "auto_general":aj["auto"].as_str().unwrap_or(""),"disco_maximo":sesion::ajuste(c.bd,"disco_maximo")?.as_u64().unwrap_or(200)});
     if actual > 0 {
         res["segundo"] = json!(actual);
@@ -368,7 +377,15 @@ pub(super) fn gestionar(
     // El disco de este escritorio puede estar en otro servidor. También llegan aquí el asistente, los despliegues y las
     // órdenes a un grupo: allí solo vale lo que su hilo sabe cumplir.
     let nodo = nodos::de(bd, id)?;
-    if nodo.is_some() && !matches!(c.camino, ["escritorios", _, "restaurar"]) {
+    if nodo.is_some()
+        && !matches!(
+            c.camino,
+            ["escritorios", _, "restaurar"]
+                | ["discos", _]
+                | ["discos", _, "automaticos"]
+                | ["discos", _, "puntos", ..]
+        )
+    {
         return Ok(personas::conflicto(nodos::AUN_NO));
     }
     let vivo = !matches!(estado, "apagado" | "error");
@@ -422,13 +439,6 @@ pub(super) fn gestionar(
                     "Ya hay {max} puntos guardados. Borra uno antes."
                 )));
             }
-            let actual: String =
-                bd.query_row("SELECT volumen FROM escritorios WHERE id=?", [id], |r| {
-                    r.get(0)
-                })?;
-            if !espacio::caben(c.motor, &[&actual, &con_segundo(bd, c.motor, id)?])? {
-                return Ok(conflicto(espacio::NO_QUEDA));
-            }
             let mensaje = format!("Guarda el punto «{titulo}» de «{nombre}» de {usuario}");
             let punto = Nuevo {
                 id: clave(),
@@ -436,6 +446,16 @@ pub(super) fn gestionar(
                 quien: Some(c.persona.id),
                 tipo: "mano",
             };
+            if let Some(n) = nodo {
+                return nodos::ordenes::guardar(c, n, vivo, punto, mensaje);
+            }
+            let actual: String =
+                bd.query_row("SELECT volumen FROM escritorios WHERE id=?", [id], |r| {
+                    r.get(0)
+                })?;
+            if !espacio::caben(c.motor, &[&actual, &con_segundo(bd, c.motor, id)?])? {
+                return Ok(conflicto(espacio::NO_QUEDA));
+            }
             if c.motor.tarda() {
                 return encargar(
                     c,
@@ -478,6 +498,10 @@ pub(super) fn gestionar(
             }
             if let Some(f) = escritorios::ocupado(estado) {
                 return Ok(f);
+            }
+            if let Some(n) = nodo {
+                let mensaje = format!("Devuelve «{nombre}» de {usuario} al punto «{}»", p.nombre);
+                return nodos::ordenes::volver(c, n, vivo, &p.id, &p.volumen, mensaje);
             }
             let guardado = segundo::de_punto(bd, &p.id)?.unwrap_or_default();
             if !espacio::caben(c.motor, &[&p.volumen, &guardado.volumen])? {
@@ -553,8 +577,10 @@ fn soltar(bd: &Connection, pid: &str) -> Result<(), Error> {
 
 pub(super) fn retomar(bd: &mut Escritor, m: &mut Central, ahora: f64) -> Result<(), Error> {
     bd.a_la_vez(|t|{
-        t.execute("DELETE FROM enchufes WHERE escritorio IN(SELECT id FROM escritorios WHERE estado='copiando')",[])?;
-        t.execute("UPDATE escritorios SET estado='apagado',encendido=NULL,aviso='Se interrumpió la copia del disco. No se ha perdido nada: mira sus puntos de recuperación.' WHERE estado='copiando'",[])?;
+        // Lo de otros servidores lo retoma su hilo.
+        let aqui = nodos::AQUI;
+        t.execute(&format!("DELETE FROM enchufes WHERE escritorio IN(SELECT id FROM escritorios WHERE estado='copiando' AND {aqui})"),[])?;
+        t.execute(&format!("UPDATE escritorios SET estado='apagado',encendido=NULL,aviso='Se interrumpió la copia del disco. No se ha perdido nada: mira sus puntos de recuperación.' WHERE estado='copiando' AND {aqui}"),[])?;
         Ok(())
     })?;
     reintentar(bd, m, ahora)
@@ -600,10 +626,7 @@ pub(super) fn revisar(bd: &mut Escritor, m: &mut Central, ahora: f64) -> Result<
         for id in ids{soltar(t,&id)?}
         let aj=sesion::ajuste(t,"puntos")?;
         let auto=aj["auto"].as_str().unwrap_or("");
-        let id=t.query_row("SELECT id FROM (SELECT e.id,e.tocado,coalesce(e.puntos_auto,?1) cada,coalesce((SELECT max(creado) FROM puntos WHERE escritorio=e.id AND tipo<>'red'),0) ultimo
-            FROM escritorios e WHERE estado='apagado' AND tocado IS NOT NULL AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=e.id AND fase<>'hecho')
-            AND id NOT IN (SELECT escritorio FROM nodo_escritorios))
-            WHERE tocado>ultimo AND ?2-ultimo>CASE cada WHEN 'dia' THEN 72000 WHEN 'semana' THEN 561600 END ORDER BY tocado LIMIT 1",params![auto,ahora],|r|r.get::<_,String>(0)).optional()?;
+        let id=toca_automatico(t,auto,ahora,None)?;
         // Sin sitio, ya se guardará.
         if let Some(id)=id.filter(|_|!espacio::lleno(&copia).unwrap_or(true)){
             let punto=Nuevo{id:clave(),nombre:"Automático".into(),quien:None,tipo:"auto"};
@@ -616,6 +639,19 @@ pub(super) fn revisar(bd: &mut Escritor, m: &mut Central, ahora: f64) -> Result<
     })?;
     *m = copia;
     Ok(())
+}
+
+/// El escritorio parado que lleva más esperando su punto automático, del principal o de ese nodo.
+pub(super) fn toca_automatico(
+    bd: &Connection,
+    general: &str,
+    ahora: f64,
+    nodo: Option<i64>,
+) -> Result<Option<String>, Error> {
+    Ok(bd.query_row("SELECT id FROM (SELECT e.id,e.tocado,coalesce(e.puntos_auto,?1) cada,coalesce((SELECT max(creado) FROM puntos WHERE escritorio=e.id AND tipo<>'red'),0) ultimo
+        FROM escritorios e WHERE estado='apagado' AND tocado IS NOT NULL AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=e.id AND fase<>'hecho')
+        AND (SELECT nodo FROM nodo_escritorios WHERE escritorio=e.id) IS ?3)
+        WHERE tocado>ultimo AND ?2-ultimo>CASE cada WHEN 'dia' THEN 72000 WHEN 'semana' THEN 561600 END ORDER BY tocado LIMIT 1",params![general,ahora,nodo],|r|r.get(0)).optional()?)
 }
 
 #[cfg(test)]

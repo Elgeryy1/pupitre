@@ -122,7 +122,7 @@ function disco(id) {
       !e.sin_puntos && h("label", { for: "cada" }, "Guardar puntos automáticos"), !e.sin_puntos && h("select", { id: "cada", "data-k": "cada", onchange: (ev) => orden(() => api(`discos/${id}/automaticos`, "POST", { cada: ev.target.value === "general" ? null : ev.target.value })) },
         [["general", `Lo general (${CADA[x.auto_general]})`], ["", "No"], ["dia", "Cada día"], ["semana", "Cada semana"]].map(([v, t]) => h("option", { value: v, selected: v === (x.auto ?? "general") }, t))), !e.sin_puntos && h("p", { class: "tenue" }, "Se guardan con el escritorio parado y solo si se ha usado. Se conservan los tres últimos."),
       h("h3", { class: "aparte" }, "Tamaño del disco"), h("p", { class: "tenue" }, `Ocupa ${peso(x.ocupado)} en el servidor. Tamaño: ${peso(x.capacidad)}.`), barra(x.ocupado, x.capacidad, "Disco ocupado"),
-      h("div", { class: "fila tam" }, alMenos("docente") && h("button", { class: "suave", disabled: paso, onclick: () => ampliar(x) }, "Ampliar"), h("button", { class: "suave", disabled: !listo, title: listo ? null : "Inicia el escritorio para poder hacerlo", onclick: async (ev) => {
+      !e.limitado && h("div", { class: "fila tam" }, alMenos("docente") && h("button", { class: "suave", disabled: paso, onclick: () => ampliar(x) }, "Ampliar"), h("button", { class: "suave", disabled: !listo, title: listo ? null : "Inicia el escritorio para poder hacerlo", onclick: async (ev) => {
         ev.target.disabled = true; const r = await orden(() => api(`discos/${id}/liberar`, "POST")); if (r) avisar(r.liberado > 2 ** 20 ? `Se han recuperado ${peso(r.liberado)}.` : "No había espacio que recuperar."); ev.target.disabled = false;
       } }, "Liberar espacio borrado")),
     ].filter(Boolean));
@@ -140,10 +140,9 @@ function disco(id) {
 const publicar = (e) => confirmar("Publicar versión nueva", "El escritorio se para y su contenido pasa a ser la plantilla. Los escritorios nuevos la usarán ya; los que existen siguen igual hasta que se restauren. Antes, cierra sesión en webs y borra lo personal: todo se copia.", "Publicar",
   () => intentar(() => api(`discos/${e.id}/publicar`, "POST"), "Publicando. Tardará un momento."));
 const plantillaDe = (e) => datos.plantillas.find((p) => p.id === e.plantilla), anticuado = (e) => { const p = plantillaDe(e); return !!p && p.version > e.version && !e.edita; };
-ganchos.opciones.push((e) => e.limitado ? [] : [e.estado === "listo" && e.edita && datos.plantillas.some((p) => p.id === e.edita && p.mia) && ["Publicar en la plantilla", () => publicar(e)], ["Puntos de recuperación", () => disco(e.id)]].filter(Boolean));
+ganchos.opciones.push((e) => [!e.limitado && e.estado === "listo" && e.edita && datos.plantillas.some((p) => p.id === e.edita && p.mia) && ["Publicar en la plantilla", () => publicar(e)], ["Puntos de recuperación", () => disco(e.id)]].filter(Boolean));
 ganchos.chapas.push((e) => anticuado(e) ? [h("span", { class: "chapa novedad", role: "img", "aria-label": "Plantilla actualizada", title: "Su plantilla tiene una versión nueva. Restáuralo para usarla." }, icono("nueva"))] : []);
 ganchos.informacion.push((e) => {
-  if (e.limitado) return null;
   const donde = h("div", { class: "fila disco-info" });
   api("discos/" + e.id).then((x) => donde.append(h("span", { class: "ficha" }, icono("disco"), `${peso(x.ocupado)} de ${peso(x.capacidad)}`), h("button", { class: "suave", onclick: () => { donde.closest("dialog").close(); disco(e.id); } }, x.puntos.length ? varios(x.puntos.length, "punto de recuperación", "puntos de recuperación") : "Puntos de recuperación"))).catch(() => {});
   return [donde, anticuado(e) && h("p", { class: "nota guia nueva-version" }, "Su plantilla tiene una versión nueva. Para usarla, restaura el escritorio.")];

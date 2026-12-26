@@ -2,6 +2,7 @@
 No hay libvirt ni red: que dos máquinas de verdad funcionen lo comprueba pruebas/real_segundo_nodo.py."""
 import asyncio
 from contextlib import closing
+import fcntl
 import getpass
 import hashlib
 import json
@@ -186,7 +187,7 @@ async def probar():
                 red = await p.crear("Con red", red_practicas="personal")
                 assert p.fila(red)["nodo"] == 0, "una red de prácticas vive en el principal"
                 await p.crear("Con red forzada", cod=409, red_practicas="personal", nodo=i1)
-                for ruta, datos_ in ((f"escritorios/{en1[0]}/descartar", {}), (f"discos/{en1[0]}/puntos", {"nombre": "x"})):
+                for ruta, datos_ in ((f"escritorios/{en1[0]}/descartar", {}), (f"discos/{en1[0]}/ampliar", {"gib": 40})):
                     c, r = await p("POST", ruta, datos_)
                     assert c == 409 and "otro servidor" in r["error"], (ruta, c, r)
 
@@ -225,10 +226,8 @@ async def probar():
                 # Lo que solo vale en el principal se niega antes de hacer nada, con el escritorio apagado y en marcha.
                 NEGADAS = [
                     ("POST", "escritorios/{}/descartar", {}),
-                    ("GET", "discos/{}", None), ("POST", "discos/{}/puntos", {"nombre": "x"}),
-                    ("POST", "discos/{}/puntos/abcd/volver", {}), ("DELETE", "discos/{}/puntos/abcd", None),
                     ("POST", "discos/{}/ampliar", {"disco": 40}), ("POST", "discos/{}/publicar", {"nombre": "Copia"}),
-                    ("POST", "discos/{}/liberar", {}), ("POST", "discos/{}/automaticos", {"activado": True}),
+                    ("POST", "discos/{}/liberar", {}),
                     ("GET", "windows/{}", None), ("POST", "windows/{}/cd", {}),
                     ("GET", "hora-punta/{}", None), ("POST", "hora-punta/{}/parar", {}),
                     ("POST", "entradas/{}/web", {"puerto": 80}), ("POST", "entradas/{}/rdp", {}),
@@ -662,8 +661,11 @@ async def restaurando():
                 await queda(p, i, estado)
                 nuevo = p.fila(i)["volumen"]
                 assert nuevo != antes and p.fila(i)["aviso"] == "", p.fila(i)
-                await hasta(lambda: discos_de(i) == [nuevo], f"solo queda el nuevo: {discos_de(i)}")
-                assert uno.discos()[nuevo]["base"] == base and antes not in mios() and nuevo in mios()
+                guardados = [v for (v,) in p.sql("SELECT volumen FROM puntos WHERE escritorio=?", i)]
+                await hasta(lambda: discos_de(i) == sorted([nuevo, *guardados]), f"sin discos de más: {discos_de(i)}")
+                assert uno.discos()[nuevo]["base"] == base and nuevo in mios()
+                # Había trabajo de alguien: queda como punto, no se pierde.
+                assert antes in guardados and (uno.c / "discos" / antes).read_bytes() == b"trabajo de alguien"
                 assert p.sql("SELECT volumen FROM nodo_escritorios WHERE escritorio=?", i) == [(nuevo,)]
                 # Sin estrenar hasta que se vuelva a iniciar.
                 assert estado == "listo" or p.sql("SELECT tocado FROM escritorios WHERE id=?", i) == [(None,)]
@@ -699,7 +701,7 @@ async def restaurando():
                 await p("POST", f"escritorios/{i}/restaurar", {}, estado=200)
                 await hasta(lambda: len(uno.ordenes("rehacer")) >= hechas + 3, "se repite")
                 assert p.fila(i)["estado"] == "restaurando" and p.fila(i)["volumen"] == antes, p.fila(i)
-                assert discos_de(i) == [antes] and (uno.c / "discos" / antes).read_bytes() == b"trabajo de alguien"
+                assert discos_de(i)[-1] == antes and (uno.c / "discos" / antes).read_bytes() == b"trabajo de alguien"
                 for metodo, ruta in (("POST", f"escritorios/{i}/restaurar"), ("POST", f"escritorios/{i}/encender"), ("DELETE", f"escritorios/{i}")):
                     await p(metodo, ruta, None if metodo == "DELETE" else {}, estado=409)
                 uno.quitar("corte")
@@ -772,9 +774,185 @@ async def restaurando():
     print("segundo_nodo_solo restaurando: bien")
 
 
+async def puntos():
+    """Puntos de recuperación en un nodo: los discos se quedan allí, nada cuenta hasta que la copia está entera, y lo que se
+    borra en el portal se borra allí."""
+    os.environ["VDI_RAM_MAX"] = "4096"
+    os.environ["VDI_PRUEBA_COMPARTIDA"] = "1"
+    async with portales(preparar) as (_, _, datos, sesiones):
+        uno = Nodo(datos.parent, "uno", 40000)
+        base = poner_plantilla(datos)
+        async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
+            def discos_de(i):
+                return sorted(d for d in uno.discos() if f"-{i}-" in d)
+
+            def contenido(volumen):
+                return (uno.c / "discos" / volumen).read_bytes()
+
+            def escribir(i, texto):
+                (uno.c / "discos" / p.fila(i)["volumen"]).write_bytes(texto)
+                p.sql("UPDATE escritorios SET tocado=1 WHERE id=?", i)
+
+            def puntos_de(i):
+                return p.sql("SELECT nombre,volumen,tipo,id FROM puntos WHERE escritorio=? ORDER BY creado,rowid", i)
+
+            def usados(i):
+                return sorted([p.fila(i)["volumen"]] + [f[1] for f in puntos_de(i)])
+
+            async def limpio(i):
+                await hasta(lambda: discos_de(i) == usados(i), f"sin discos de más: {discos_de(i)} {usados(i)}")
+                assert not p.sql("SELECT 1 FROM nodo_trabajos") and not p.sql("SELECT 1 FROM sobrantes WHERE volumen LIKE '%.qcow2' AND volumen LIKE ?", f"%-{i}-%")
+
+            async def releido():
+                n = (await p.nodos())["uno"]["miradas"]
+
+                async def otra():
+                    return (await p.nodos())["uno"]["miradas"] > n + 1
+                await hasta(otra, "se vuelve a mirar")
+
+            async with rust(datos) as url:
+                p = Portal(cliente, url, datos, sesiones)
+                i1 = await alta(p, uno)
+                i = await p.crear("Con puntos")
+                await queda(p, i, "apagado")
+
+                escribir(i, b"primero")
+                await p("POST", f"discos/{i}/puntos", {"nombre": "A"}, estado=202)
+                await queda(p, i, "apagado")
+                (a,) = puntos_de(i)
+                assert a[0] == "A" and a[2] == "mano" and contenido(a[1]) == b"primero", a
+                assert uno.discos()[a[1]]["base"] == base and (uno.c / "mios" / a[1]).exists()
+                await limpio(i)
+                _, x = await p("GET", f"discos/{i}", estado=200)
+                assert x["capacidad"] > 0 and x["ocupado"] == 7 and x["puntos"][0]["ocupado"] == 7, x
+
+                # En marcha: hay que decir que se pare; después sigue en marcha.
+                escribir(i, b"segundo")
+                await p("POST", f"escritorios/{i}/encender", {}, estado=200)
+                await queda(p, i, "listo")
+                await p("POST", f"discos/{i}/puntos", {"nombre": "B"}, estado=409)
+                await p("POST", f"discos/{i}/puntos", {"nombre": "B", "parar": True}, estado=202)
+                await hasta(lambda: len(puntos_de(i)) == 2 and p.fila(i)["estado"] == "listo", f"B y en marcha: {p.fila(i)}")
+                assert contenido(puntos_de(i)[1][1]) == b"segundo" and p.fila(i)["uuid"] in uno.vivos()
+                await p("POST", f"escritorios/{i}/forzar", {}, estado=200)
+                await queda(p, i, "apagado")
+
+                # Volver: disco nuevo con lo del punto, y lo que había queda como punto de seguridad.
+                escribir(i, b"tercero")
+                antes = p.fila(i)["volumen"]
+                await p("POST", f"discos/{i}/puntos/{a[3]}/volver", {}, estado=202)
+                await queda(p, i, "apagado")
+                ahora = p.fila(i)["volumen"]
+                assert ahora != antes and contenido(ahora) == b"primero" and contenido(a[1]) == b"primero"
+                red = puntos_de(i)[-1]
+                assert red[2] == "red" and red[1] == antes and contenido(antes) == b"tercero" and "«A»" in red[0], red
+                await limpio(i)
+
+                # Cortado: el punto no existe, el escritorio no admite órdenes, y al volver se hace una sola vez.
+                uno.poner("corte", "copiar")
+                hechas = len(uno.ordenes("copiar"))
+                await p("POST", f"discos/{i}/puntos", {"nombre": "C"}, estado=202)
+                await hasta(lambda: len(uno.ordenes("copiar")) >= hechas + 2, "se repite")
+                assert p.fila(i)["estado"] == "copiando" and len(puntos_de(i)) == 3, p.fila(i)
+                for metodo, ruta, cuerpo in (("POST", f"escritorios/{i}/encender", {}), ("POST", f"discos/{i}/puntos", {"nombre": "D"}),
+                                             ("POST", f"discos/{i}/puntos/{a[3]}/volver", {}), ("DELETE", f"escritorios/{i}", None)):
+                    await p(metodo, ruta, cuerpo, estado=409)
+                # Y quedó medio disco.
+                punto = p.sql("SELECT punto FROM nodo_trabajos WHERE escritorio=?", i)[0][0]
+                medio = f"{ahora.rsplit('-g', 1)[0]}-p{punto}.qcow2"
+                e = uno.estado()
+                e["discos"][medio] = {"capacidad": 1, "base": base}
+                uno.poner("estado.json", json.dumps(e))
+                (uno.c / "discos" / medio).write_bytes(b"me")
+                (uno.c / "mios" / medio).touch()
+                uno.quitar("corte")
+                await queda(p, i, "apagado")
+                assert [f[0] for f in puntos_de(i)].count("C") == 1 and contenido(medio) == b"primero"
+                await limpio(i)
+
+                # El nodo sigue con la copia de antes: se espera, no se da por fallida.
+                with open(uno.c / "cerrojo-copia", "w") as cerrojo:
+                    fcntl.flock(cerrojo, fcntl.LOCK_EX)
+                    await p("POST", f"discos/{i}/puntos", {"nombre": "E"}, estado=202)
+                    await asyncio.sleep(3)
+                    assert p.fila(i)["estado"] == "copiando", p.fila(i)
+                await queda(p, i, "apagado")
+                assert puntos_de(i)[-1][0] == "E"
+
+                # Borrar un punto quita su disco del nodo.
+                for f in puntos_de(i):
+                    if f[0] in ("B", "C", "E"):
+                        await p("DELETE", f"discos/{i}/puntos/{f[3]}", estado=200)
+                await limpio(i)
+
+                # Restaurar guarda lo que había, como en el principal.
+                escribir(i, b"antes de restaurar")
+                antes = p.fila(i)["volumen"]
+                await p("POST", f"escritorios/{i}/restaurar", {}, estado=200)
+                await queda(p, i, "apagado")
+                assert puntos_de(i)[-1][1:3] == (antes, "red") and contenido(antes) == b"antes de restaurar"
+                await limpio(i)
+
+                # Los automáticos también llegan.
+                p.sql("DELETE FROM puntos WHERE escritorio=? AND tipo<>'red'", i)
+                await limpio(i)
+                escribir(i, b"para el automatico")
+                p.sql("UPDATE escritorios SET tocado=? WHERE id=?", time.time(), i)
+                await p("POST", f"discos/{i}/automaticos", {"cada": "dia"}, estado=200)
+                await hasta(lambda: [f for f in puntos_de(i) if f[2] == "auto"], "punto automático")
+                await queda(p, i, "apagado")
+                await limpio(i)
+                await p("POST", f"discos/{i}/automaticos", {"cada": ""}, estado=200)
+
+                # Sin conexión no se admite, y con un programa antiguo tampoco.
+                a = puntos_de(i)[0]
+                peticiones = (("POST", f"discos/{i}/puntos", {"nombre": "F"}), ("POST", f"discos/{i}/puntos/{a[3]}/volver", {}))
+                uno.poner("caido")
+                await estado_de(p, "uno", "sin-conexion")
+                antes = (p.fila(i), puntos_de(i))
+                for metodo, ruta, cuerpo in peticiones + (("DELETE", f"discos/{i}/puntos/{a[3]}", None),):
+                    c, r = await p(metodo, ruta, cuerpo)
+                    assert c == 409 and "no contesta" in r["error"], (ruta, c, r)
+                uno.quitar("caido")
+                await estado_de(p, "uno", "conectado")
+                uno.poner("viejo")
+                await releido()
+                antes = (p.fila(i), puntos_de(i))
+                for metodo, ruta, cuerpo in peticiones:
+                    c, r = await p(metodo, ruta, cuerpo)
+                    assert c == 409 and "actualizar" in r["error"], (ruta, c, r)
+                assert (p.fila(i), puntos_de(i)) == antes
+                uno.quitar("viejo")
+                await releido()
+
+                # El portal se reinicia a media copia: no se da por interrumpida, se termina.
+                uno.poner("corte", "copiar")
+                await p("POST", f"discos/{i}/puntos", {"nombre": "G"}, estado=202)
+                await asyncio.sleep(1)
+            uno.quitar("corte")
+            async with rust(datos) as url:
+                p = Portal(cliente, url, datos, sesiones)
+                await queda(p, i, "apagado")
+                assert puntos_de(i)[-1][0] == "G" and p.fila(i)["aviso"] == "", p.fila(i)
+                await limpio(i)
+
+                # Al eliminar el escritorio no queda ningún disco suyo en el nodo.
+                p.sql("DELETE FROM papelera")
+                await p("DELETE", f"escritorios/{i}", estado=200)
+                f = p.fila(i)
+                if f and f["estado"] == "papelera":
+                    await p("DELETE", f"papelera/{p.sql('SELECT id FROM papelera WHERE objeto=?', i)[0][0]}", estado=200)
+                await hasta(lambda: p.fila(i) is None, "se elimina")
+                await hasta(lambda: not discos_de(i), f"sin discos: {discos_de(i)}")
+                assert not p.sql("SELECT 1 FROM puntos WHERE escritorio=?", i)
+                assert p.sql("PRAGMA integrity_check") == [("ok",)] and not p.sql("PRAGMA foreign_key_check")
+    print("segundo_nodo_solo puntos: bien")
+
+
 if __name__ == "__main__":
     asyncio.run(probar())
     asyncio.run(restaurando())
+    asyncio.run(puntos())
     asyncio.run(caida_a_medias())
     asyncio.run(con_almacenes())
     asyncio.run(por_ssh())

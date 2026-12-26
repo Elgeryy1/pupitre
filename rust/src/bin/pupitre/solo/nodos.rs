@@ -73,6 +73,8 @@ pub(crate) struct Vista {
     pub cpus: i64,
     /// Las órdenes añadidas que entiende su programa.
     pub puede: BTreeSet<String>,
+    /// Lo que mide cada disco y lo que ocupa.
+    pub medidas: BTreeMap<String, (i64, i64)>,
     /// Lo que presenta sin estar confirmado.
     pub identidad_vista: String,
     pub clave_vista: String,
@@ -93,6 +95,8 @@ pub(crate) struct Dentro {
     /// `true`: a la fuerza.
     pub reiniciar: HashMap<String, bool>,
     pub copias: HashMap<(i64, String), Copia>,
+    /// Los escritorios cuyo disco se está copiando en su nodo.
+    pub obras: BTreeSet<String>,
 }
 pub struct Red {
     pub carpeta: PathBuf,
@@ -532,6 +536,7 @@ fn vale_en_nodo(camino: &[&str]) -> bool {
                 // Dice por sí misma por qué no.
                 | "suspender"
         ),
+        ["discos", _] | ["discos", _, "puntos", ..] | ["discos", _, "automaticos"] => true,
         ["discos" | "windows" | "hora-punta", ..] => false,
         ["entradas", _, "web" | "rdp"] | ["visores", _, "programa" | "rdp" | "enlace"] => false,
         _ => true,
@@ -610,6 +615,10 @@ fn en_un_nodo_solo_vale_lo_apuntado() {
         "escritorios/a",
         "escritorios/a/apagar",
         "escritorios/a/restaurar",
+        "discos/a",
+        "discos/a/puntos",
+        "discos/a/puntos/b/volver",
+        "discos/a/automaticos",
         "escritorios/a/miniatura",
         "equipos/a",
         "entradas/a",
@@ -619,8 +628,8 @@ fn en_un_nodo_solo_vale_lo_apuntado() {
     for mal in [
         "escritorios/a/descartar",
         "escritorios/a/lo-que-venga",
-        "discos/a",
-        "discos/a/puntos",
+        "discos/a/ampliar",
+        "discos/a/publicar",
         "entradas/a/web",
         "visores/a/rdp",
         "hora-punta/a",

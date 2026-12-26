@@ -96,7 +96,8 @@ impl Aqui for Prueba {
                 let disco = Disco {
                     medida: Medida {
                         capacidad: d["capacidad"].as_i64().unwrap_or_default(),
-                        ocupado: 0,
+                        ocupado: fs::metadata(self.archivo(n))
+                            .map_or(0, |m| m.len().try_into().unwrap_or(i64::MAX)),
                     },
                     base: d["base"].as_str().map(str::to_owned),
                     en_uso: vivos.values().any(|x| x == n),
@@ -146,6 +147,17 @@ impl Aqui for Prueba {
             Ok(())
         })?;
         Ok(fs::write(self.archivo(nuevo), base)?)
+    }
+    fn copiar(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
+        let bytes = fs::read(self.archivo(origen)).unwrap_or_default();
+        self.cambiar(|v| {
+            if v["discos"].get(origen).is_none() {
+                return Err("Falta el disco de origen.".into());
+            }
+            v["discos"][nuevo] = v["discos"][origen].clone();
+            Ok(())
+        })?;
+        Ok(fs::write(self.archivo(nuevo), bytes)?)
     }
     fn borrar(&mut self, nombre: &str) -> Result<(), Error> {
         self.cambiar(|v| {

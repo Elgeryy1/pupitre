@@ -25,7 +25,7 @@ mod prueba;
 pub(crate) const CARPETA: &str = "/var/lib/libvirt/images/vdi";
 /// Las órdenes que se han ido añadiendo. El principal no pide ninguna que el nodo no diga aquí: con un programa anterior se
 /// niega antes de tocar nada.
-const PUEDE: &[&str] = &["rehacer"];
+const PUEDE: &[&str] = &["rehacer", "copiar"];
 
 /// Lo que hay en la máquina del nodo.
 trait Aqui {
@@ -45,6 +45,12 @@ trait Aqui {
         datos: &mut dyn Read,
     ) -> Result<(), Error>;
     fn crear(&mut self, base: &str, nuevo: &str) -> Result<(), Error>;
+    /// Aparta lo que un corte dejara a medias con ese nombre.
+    fn sanear(&mut self, _nombre: &str) -> Result<(), Error> {
+        Ok(())
+    }
+    /// Otro disco igual, con la misma base debajo. El de origen tiene que estar parado.
+    fn copiar(&mut self, origen: &str, nuevo: &str) -> Result<(), Error>;
     fn borrar(&mut self, nombre: &str) -> Result<(), Error>;
     fn encender(&mut self, uuid: &str, volumen: &str, xml: &str) -> Result<(), Error>;
     fn apagar(&mut self, uuid: &str) -> Result<(), Error>;
@@ -93,6 +99,12 @@ impl Aqui for Maquina {
     }
     fn crear(&mut self, base: &str, nuevo: &str) -> Result<(), Error> {
         self.0.disco_desde(base, nuevo)
+    }
+    fn sanear(&mut self, nombre: &str) -> Result<(), Error> {
+        self.0.existe_disco(nombre).map(drop)
+    }
+    fn copiar(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
+        self.0.copiar_capa(origen, nuevo)
     }
     fn borrar(&mut self, nombre: &str) -> Result<(), Error> {
         if de_fabrica(nombre) {
@@ -352,6 +364,31 @@ fn recibir(
     hecho
 }
 
+pub(crate) const OCUPADA: &str = "El nodo aún está con otra copia.";
+
+/// Una copia cortada puede seguir aquí un rato: no se escriben dos a la vez. Vale mientras viva lo devuelto.
+fn turno() -> Result<std::fs::File, Error> {
+    let cerrojo = std::fs::File::create(datos()?.join("cerrojo-copia"))?;
+    cerrojo.try_lock().map_err(|_| OCUPADA)?;
+    Ok(cerrojo)
+}
+
+/// Quita lo que quedara de un intento anterior de hacer un disco que todavía no usa nadie, y lo deja apuntado como nuestro.
+fn estrenar(m: &mut dyn Aqui, mios: &Mios, nuevo: &str) -> Result<(), Error> {
+    m.sanear(nuevo)?;
+    let discos = m.discos()?;
+    if let Some(d) = discos.get(nuevo) {
+        if !mios.es(nuevo) {
+            return Err(format!("En el nodo hay un disco «{nuevo}» que {AJENO}.").into());
+        }
+        if d.en_uso || discos.values().any(|x| x.base.as_deref() == Some(nuevo)) {
+            return Err("Ese disco ya está en uso en el nodo.".into());
+        }
+        m.borrar(nuevo)?;
+    }
+    Ok(mios.apuntar(nuevo)?)
+}
+
 /// Une la pantalla de la máquina con la entrada y la salida: SSH las lleva hasta el principal.
 fn pantalla(fd: OwnedFd) -> Result<(), Error> {
     let mut de = UnixStream::from(fd);
@@ -398,7 +435,7 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
                 .discos()?
                 .into_iter()
                 .map(|(n, d)| {
-                    let v = json!({"capacidad":d.medida.capacidad,"base":d.base,"en_uso":d.en_uso});
+                    let v = json!({"capacidad":d.medida.capacidad,"ocupado":d.medida.ocupado,"base":d.base,"en_uso":d.en_uso});
                     (n, v)
                 })
                 .collect();
@@ -438,11 +475,7 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
         }
         ["recibir", nombre, largo, capacidad, base] => {
             let base = (*base != "-").then_some(*base);
-            // Una copia cortada puede seguir aquí un rato: no se escribe el mismo disco dos veces a la vez.
-            let cerrojo = std::fs::File::create(datos()?.join("cerrojo-copia"))?;
-            cerrojo
-                .try_lock()
-                .map_err(|_| "El nodo aún está con otra copia.")?;
+            let _turno = turno()?;
             let mut entrada = ConPlazo::nuevo(io::stdin(), Duration::from_secs(120));
             recibir(
                 m.as_mut(),
@@ -466,18 +499,17 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
         }
         // Un disco nuevo que todavía no usa nadie: si quedó de un intento a medias, se hace otra vez desde el principio.
         ["rehacer", base, nuevo] => {
-            let discos = m.discos()?;
-            if let Some(d) = discos.get(*nuevo) {
-                if !mios.es(nuevo) {
-                    return Err(format!("En el nodo hay un disco «{nuevo}» que {AJENO}.").into());
-                }
-                if d.en_uso || discos.values().any(|x| x.base.as_deref() == Some(*nuevo)) {
-                    return Err("Ese disco ya está en uso en el nodo.".into());
-                }
-                m.borrar(nuevo)?;
-            }
-            mios.apuntar(nuevo)?;
+            estrenar(m.as_mut(), &mios, nuevo)?;
             m.crear(base, nuevo)?;
+            salida(json!({"ok":true}))
+        }
+        ["copiar", origen, nuevo] => {
+            let _turno = turno()?;
+            if !m.discos()?.contains_key(*origen) {
+                return Err("Falta el disco de origen en el nodo.".into());
+            }
+            estrenar(m.as_mut(), &mios, nuevo)?;
+            m.copiar(origen, nuevo)?;
             salida(json!({"ok":true}))
         }
         ["borrar", nombre] => {
