@@ -507,7 +507,9 @@ fn encender(
     // Suspendido: se sigue donde se estaba, con la misma definición.
     let memoria = suspender::guardado(&p.estado()?.bd.0, &f.id)?;
     let args: Vec<&str> = match &memoria {
-        Some((archivo, sello)) if sello.is_empty() => vec!["reanudar", &f.uuid, &f.volumen, archivo],
+        Some((archivo, sello)) if sello.is_empty() => {
+            vec!["reanudar", &f.uuid, &f.volumen, archivo]
+        }
         Some((archivo, sello)) => vec!["reanudar", &f.uuid, &f.volumen, archivo, sello],
         None => vec!["encender", &f.uuid, &f.volumen],
     };
@@ -525,8 +527,15 @@ fn encender(
             cambiar(p, f, |bd| {
                 if memoria.is_some() {
                     // Lo que quedó abierto sigue guardado.
-                    quieto(bd, &f.id, "No se ha podido recuperar lo que quedó abierto. Vuelve a intentarlo.")?;
-                    bd.execute("UPDATE escritorios SET estado='suspendido' WHERE id=?", [&f.id])?;
+                    quieto(
+                        bd,
+                        &f.id,
+                        "No se ha podido recuperar lo que quedó abierto. Vuelve a intentarlo.",
+                    )?;
+                    bd.execute(
+                        "UPDATE escritorios SET estado='suspendido' WHERE id=?",
+                        [&f.id],
+                    )?;
                     Ok(())
                 } else {
                     parado(
@@ -544,7 +553,12 @@ fn encender(
 }
 
 /// El nodo guarda la memoria y apaga. Repetir la orden no la guarda dos veces: si ya está entera, lo dice.
-fn guardar_memoria(p: &PortalSolo, red: &Arc<Red>, enlace: &Enlace, f: &Ficha) -> Result<(), Error> {
+fn guardar_memoria(
+    p: &PortalSolo,
+    red: &Arc<Red>,
+    enlace: &Enlace,
+    f: &Ficha,
+) -> Result<(), Error> {
     let Some((archivo, _)) = suspender::guardado(&p.estado()?.bd.0, &f.id)? else {
         return no_se_ha_podido(p, f, "No se ha podido suspender.");
     };
@@ -574,7 +588,12 @@ fn guardar_memoria(p: &PortalSolo, red: &Arc<Red>, enlace: &Enlace, f: &Ficha) -
                     )?;
                     Ok(())
                 } else {
-                    parado(bd, &f.id, "apagado", "Se apagó sin terminar de guardar lo que había abierto.")
+                    parado(
+                        bd,
+                        &f.id,
+                        "apagado",
+                        "Se apagó sin terminar de guardar lo que había abierto.",
+                    )
                 }
             })?;
         }
