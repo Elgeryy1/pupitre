@@ -1,4 +1,3 @@
-import ast
 import importlib.util
 import io
 import os
@@ -47,25 +46,6 @@ class Cuentas(unittest.TestCase):
             self.assertEqual(bool(clase.motivo_guardia(4096, 2048, [], 'montaje', valor)), corta)
         with patch.object(clase.os, 'statvfs', side_effect=OSError):
             self.assertIsNone(clase.disco_libre())
-
-    def test_rojo_limpieza_anterior(self):
-        # Bloque finally de main en 71e01f3f, ejecutado con dependencias simuladas.
-        prueba = ast.parse("""if muestreo.is_alive():
-    muestreo.cerrar()
-if sucesos:
-    sucesos.cerrar()
-print(informe(todo, ruta), flush=True)
-di("datos en bruto en", ruta)
-if not ARG.conservar:
-    desmontar()
-""")
-        desmontar = unittest.mock.Mock()
-        entorno = {'muestreo': unittest.mock.Mock(), 'sucesos': None, 'informe': unittest.mock.Mock(side_effect=OSError('disco lleno')),
-                   'todo': {}, 'ruta': '', 'di': unittest.mock.Mock(), 'desmontar': desmontar, 'ARG': clase.ARG}
-        entorno['muestreo'].is_alive.return_value = False
-        with self.assertRaises(OSError):
-            exec(compile(prueba, '<anterior>', 'exec'), entorno)
-        desmontar.assert_not_called()
 
     def test_cierre_falla_y_desmonta(self):
         for falla in ('muestreo', 'sucesos'):
