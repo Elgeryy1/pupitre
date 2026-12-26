@@ -1,9 +1,11 @@
 """Todas las rutas del catálogo niegan en Rust lo mismo que en Python: sin sesión, con un rol que no llega,
-con la contraseña por cambiar y viendo el portal como otra persona. Solo se pide lo que hay que negar."""
+con la contraseña por cambiar, viendo el portal como otra persona, con la cuenta desactivada, con las
+condiciones sin aceptar y con una clave de API que solo deja leer. Solo se pide lo que hay que negar."""
 import asyncio
 import hashlib
 import json
 import re
+import time
 from pathlib import Path
 
 import aiohttp
@@ -13,6 +15,8 @@ from vdi import web
 CATALOGO = Path(__file__).resolve().parents[1] / "src/bin/pupitre/solo/referencia_api.json"
 # Aquí, quien no alcanza el objeto recibe 404 antes de mirar el papel, o la parte entera no existe para él.
 ESCONDIDAS = ("/api/cuidado/discos/", "/api/cuidado/plantillas/", "/api/graficas")
+# Lo que hace falta para leerlas y aceptarlas, o para irse.
+ANTES_DE_ACEPTAR = ("/api/clave", "/api/acceso/condiciones", "/api/acceso/cuenta")
 RANGO = {"alumno": 0, "docente": 1, "gestor": 2, "admin": 3}
 
 
@@ -28,6 +32,25 @@ def extras(sesiones):
             ficha = a.abrir_sesion(a.uno("SELECT id FROM personas WHERE usuario=?", rol)["id"])
             a.hacer("INSERT INTO suplencias VALUES(?,?,?)", hashlib.sha256(ficha.encode()).hexdigest(), admin, hashlib.sha256(sesiones_admin.encode()).hexdigest())
             sesiones["como", rol] = ficha
+        a.hacer("INSERT INTO ajustes(clave,valor) VALUES('condiciones',?) ON CONFLICT(clave) DO UPDATE SET valor=excluded.valor",
+                json.dumps({"activas": True, "version": 2, "texto": "Normas"}))
+        a.hacer("UPDATE personas SET condiciones=2")
+
+        def clave(numero, persona, permiso):
+            texto = f"pup_prueba_{numero:04}"
+            a.hacer("INSERT INTO claves_api(id,persona,nombre,huella,final,permiso,creado,caduca) VALUES(?,?,'G',?,?,?,?,?)",
+                    numero, persona, hashlib.sha256(("api:" + texto).encode()).hexdigest(), texto[-4:], permiso, time.time(), time.time() + 3600)
+            return texto
+
+        for n, rol in enumerate(ROLES):
+            baja = a.crear_persona("baja-" + rol, rol.title(), "A", rol, cifrada="externa$$")[0]
+            sesiones["baja", rol] = a.abrir_sesion(baja)
+            sesiones["baja con clave", rol] = clave(10 + n, baja, "todo")
+            a.hacer("UPDATE personas SET condiciones=2,activa=0 WHERE id=?", baja)
+            falta = a.crear_persona("falta-" + rol, rol.title(), "A", rol, cifrada="externa$$")[0]
+            a.hacer("UPDATE personas SET condiciones=1 WHERE id=?", falta)
+            sesiones["falta", rol] = a.abrir_sesion(falta)
+            sesiones["clave", rol] = clave(20 + n, a.uno("SELECT id FROM personas WHERE usuario=?", rol)["id"], "lectura")
     return preparar
 
 
@@ -64,7 +87,9 @@ def vedadas():
 
 async def pedir(cliente, url, ficha, metodo, ruta):
     cabeceras = {"Origin": url}
-    if ficha:
+    if ficha and ficha.startswith("pup_"):
+        cabeceras["Authorization"] = "Bearer " + ficha
+    elif ficha:
         cabeceras["Cookie"] = "vdi_sesion=" + ficha
     datos = None if metodo == "GET" else {}
     async with cliente.request(metodo, url + ruta, headers=cabeceras, json=datos, allow_redirects=False) as r:
@@ -118,6 +143,16 @@ async def main():
                     # la única que se puede con la contraseña por cambiar es la de cambiarla
                     if f["ruta"] != "/api/clave":
                         await mirar(("cambiar", rol), f, 403, python)
+                for rol in ROLES:
+                    await mirar(("baja", rol), f, 401, python)
+                    await mirar(("baja con clave", rol), f, 401, python)
+                    # administración no tiene que aceptarlas
+                    if rol != "admin" and f["ruta"] not in ANTES_DE_ACEPTAR:
+                        await mirar(("falta", rol), f, 403, python)
+                    if rol == "alumno":
+                        await mirar(("clave", rol), f, 401, python)
+                    elif f["metodo"] != "GET" and f["permiso"] != "lectura":
+                        await mirar(("clave", rol), f, 403, python)
                 if (f["metodo"], f["ruta"]) in personales:
                     for rol in ROLES:
                         await mirar(("como", rol), f, 403, python)
