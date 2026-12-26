@@ -527,7 +527,7 @@ async fn el_borrado_que_se_rinde_se_puede_pedir_otra_vez() -> Result<(), Error> 
     );
     // A mano sí: es lo que dice el aviso.
     let (s, r) = b
-        .pedir("ana", "DELETE", "escritorios/f2", json!({}))
+        .pedir("otra", "DELETE", "escritorios/f2", json!({}))
         .await?;
     assert_eq!(s, 200, "{r}");
     fuera("f2").await?;
