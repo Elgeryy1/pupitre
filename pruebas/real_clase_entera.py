@@ -38,6 +38,7 @@ ap.add_argument("--ram", type=int, default=1024, help="MiB de cada escritorio")
 ap.add_argument("--cpu", type=int, default=2)
 ap.add_argument("--ram-max", type=int, default=0, help="VDI_RAM_MAX de los niveles; 0: toda la memoria, y que frene la que queda libre")
 ap.add_argument("--fabrica", type=int, default=16, help="nivel que se mide antes con el VDI_RAM_MAX de la instalación; 0: ninguno")
+ap.add_argument("--tope-de-fabrica", type=int, default=0, help="VDI_RAM_MAX de ese nivel; 0: el de la instalación (para ensayar en pequeño)")
 ap.add_argument("--ventana", type=float, default=60, help="segundos en los que el alumnado pulsa «Iniciar»")
 ap.add_argument("--plazo", type=float, default=600, help="segundos como mucho para que un nivel esté listo")
 ap.add_argument("--reposo", type=float, default=60, help="segundos que se mide en reposo y otros tantos con el navegador")
@@ -98,7 +99,7 @@ def memoria():
 
 def fabrica():
     """El VDI_RAM_MAX que pone la instalación: el 55 % de la memoria, en gigas enteros."""
-    return memoria()["MemTotal"] * 55 // 100 // 1024 * 1024
+    return ARG.tope_de_fabrica or memoria()["MemTotal"] * 55 // 100 // 1024 * 1024
 
 
 def comprobar_redes():
