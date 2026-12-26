@@ -909,3 +909,34 @@ fn borrado(z: &mut Azar<'_>, r: &Reloj) -> Caso {
         preguntas,
     }
 }
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    /// Con semillas fijas sale siempre lo mismo: ningún dato es igual para todo el mundo.
+    #[test]
+    fn cada_dato_cambia_de_una_semilla_a_otra() {
+        let dia = NaiveDate::from_ymd_opt(2026, 3, 16).unwrap();
+        for (caso, ..) in CASOS {
+            let de = |n: u32| -> Vec<(&str, String)> {
+                let c = montar(caso, &format!("semilla-{n}"), dia).unwrap();
+                c.preguntas
+                    .iter()
+                    .map(|p| (p.id, p.respuesta.clone()))
+                    .collect()
+            };
+            let todas: Vec<_> = (0..30).map(de).collect();
+            assert_eq!(
+                todas[0],
+                de(0),
+                "{caso}: la misma semilla, los mismos datos"
+            );
+            for (i, (pregunta, _)) in todas[0].iter().enumerate() {
+                let salen: BTreeSet<_> = todas.iter().map(|x| &x[i].1).collect();
+                assert!(salen.len() > 3, "{caso} {pregunta}: {salen:?}");
+            }
+        }
+    }
+}
