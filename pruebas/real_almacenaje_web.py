@@ -74,7 +74,7 @@ with sync_playwright() as pw:
     api("POST", "escritorios", {**equipo, "plantilla": tid, "nombre": "Wireshark", "dueno": ana, "encender": False}); hasta("Wireshark", "apagado")
     menu(t); pulsa("Cambiar el contenido"); foto("14-cambiar"); p.locator("dialog").get_by_label("Memoria").select_option("1024"); pulsa("Abrir en un escritorio"); hasta("Cambios: Redes con Wireshark", "listo"); expect(t.get_by_role("button", name="Publicar")).to_be_enabled(timeout=20000); foto("15-sin-publicar")
     t.get_by_role("button", name="Publicar").click(); foto("16-publicar"); pulsa("Publicar"); hasta("Cambios: Redes con Wireshark", "apagado", 240); expect(t.get_by_text("Versión 2")).to_be_visible(); ok("versión nueva publicada desde la web", True)
-    menu(t); pulsa("Duplicar"); pulsa("Duplicar"); expect(tarjeta("Copia de Redes")).to_be_visible(); menu(tarjeta("Copia de Redes")); pulsa("Ocultar"); expect(tarjeta("Copia de Redes").get_by_text("Oculta")).to_be_visible(); menu(t); pulsa("Ver quién la usa"); expect(p.locator("dialog table")).to_be_visible(); foto("17-uso"); pulsa("Cerrar"); foto("18-plantillas")
+    menu(t); pulsa("Duplicar"); pulsa("Duplicar"); expect(tarjeta("Copia de Redes")).to_be_visible(); menu(tarjeta("Copia de Redes")); pulsa("Ocultar"); expect(tarjeta("Copia de Redes").get_by_text("Oculta")).to_be_visible(); menu(t); pulsa("Ver quién la usa"); uso = p.locator("dialog .arbol"); expect(uso).to_contain_text("Versión 2 (actual)"); expect(uso).to_contain_text("Ana Soler: Wireshark"); foto("17-uso"); pulsa("Cerrar"); foto("18-plantillas")
     ir(""); expect(p.get_by_label("Plantilla actualizada")).to_have_count(1); foto("19-novedad")
     ir("plantillas"); menu(t); pulsa("Eliminar"); expect(p.locator("dialog table")).to_be_visible(); foto("20-eliminar-plantilla"); p.locator("dialog .fuerte").click(); hasta("Wireshark", None); ir("papelera")
     expect(p.locator("tbody tr")).to_have_count(3, timeout=20000)
@@ -89,8 +89,10 @@ with sync_playwright() as pw:
 
     # Copias
     ir("copias"); foto("40-sin-copias"); api("POST", f"escritorios/{hasta('Redes', 'apagado')['id']}/encender"); hasta("Redes", "listo"); pulsa("Hacer una copia ahora"); expect(p.locator(".trabajo")).to_be_visible(); p.wait_for_timeout(2500); foto("41-copiando")
-    expect(p.locator("tbody tr")).to_have_count(1, timeout=180000); foto("42-copias"); ok("copia hecha desde la web", "Completa" in p.locator("tbody").inner_text(), p.locator("tbody").inner_text().replace("\n", " "))
-    menu(p.locator("tbody tr").first); pulsa("Comprobar que está bien"); expect(p.get_by_text("Comprobada", exact=True)).to_be_visible(timeout=120000); ok("copia comprobada", True)
+    # La página tiene otra tabla, plegada, con la última copia de cada escritorio: aquí cuentan las filas de las copias.
+    copias = p.locator("tbody tr", has=p.get_by_role("button", name="Recuperar un escritorio"))
+    expect(copias).to_have_count(1, timeout=180000); foto("42-copias"); ok("copia hecha desde la web", "Completa" in copias.inner_text(), copias.inner_text().replace("\n", " "))
+    menu(copias); pulsa("Comprobar que está bien"); expect(p.get_by_text("Comprobada", exact=True)).to_be_visible(timeout=120000); ok("copia comprobada", True)
     p.get_by_role("button", name="Recuperar un escritorio").click(); foto("43-recuperar"); p.locator("dialog select").select_option(label="Leo Vidal: Ofimática"); pulsa("Recuperar"); expect(p.get_by_text("se ha recuperado")).to_be_visible(timeout=60000); ok("escritorio recuperado desde la web", True)
     pulsa("Ajustes"); p.get_by_label("Hacer copias automáticas").check(); foto("44-ajustes-copias"); p.get_by_label("Carpeta del servidor").fill("/no/existe"); pulsa("Guardar"); expect(p.get_by_role("alert").last).to_contain_text("no existe"); p.get_by_label("Carpeta del servidor").fill(""); pulsa("Guardar"); expect(p.get_by_text("Se hace sola cada día a las 03:00")).to_be_visible(); ok("copias programadas", True)
     p.locator(".rehacer summary").click(); foto("45-rehacer")
@@ -114,7 +116,7 @@ with sync_playwright() as pw:
     clave = api("POST", f"personas/{ana}/clave")["clave"]; c2 = nav.new_context(viewport={"width": 1200, "height": 800}, locale="es-ES"); a = c2.new_page(); a.set_default_timeout(20000); a.on("pageerror", lambda e: errores.append("alumna: " + str(e))); a.goto(URL)
     a.get_by_label("Usuario").fill("ana"); a.get_by_label("Contraseña").fill(clave); a.get_by_role("button", name="Entrar").click(); nueva = secrets.token_urlsafe(12)
     a.get_by_label("Contraseña temporal").fill(clave); a.get_by_label("Contraseña nueva", exact=True).fill(nueva); a.get_by_label("Repite la contraseña nueva").fill(nueva); a.get_by_role("button", name="Guardar y continuar").click()
-    expect(a.locator("article")).to_have_count(2); ok("la alumna no ve secciones que no le tocan", a.locator("nav a").all_inner_texts() == ["Escritorios", "Tareas", "Prácticas", "Entregas", "Ayuda"], a.locator("nav a").all_inner_texts())
+    expect(a.locator("article")).to_have_count(2); ok("la alumna no ve secciones que no le tocan", sorted(a.locator("nav a").all_inner_texts()) == sorted(["Escritorios", "Cuaderno", "Tareas", "Prácticas", "Entregas", "Guardia", "Trabajos", "Ayuda"]), a.locator("nav a").all_inner_texts())
     a.locator("article", has_text="Redes").first.locator("summary[aria-label='Más opciones']").click(); a.get_by_role("button", name="Puntos de recuperación").click(); expect(a.locator(".puntos li").first).to_be_visible(); a.screenshot(path=FOTOS / "70-alumna.png")
     ok("sin errores de JavaScript", not errores, errores[:5]); nav.close()
 print("TODO BIEN" if not malos else f"{malos} FALLOS"); sys.exit(bool(malos))
