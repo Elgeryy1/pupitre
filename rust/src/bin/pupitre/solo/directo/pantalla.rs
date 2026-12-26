@@ -562,7 +562,7 @@ impl PortalSolo {
     ) -> Respuesta {
         match self.tomar(r, que, id, seguro).await {
             Ok(r) => r,
-            Err(_) => averia(),
+            Err(e) => averia_por(e),
         }
     }
 

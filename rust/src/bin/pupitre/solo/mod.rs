@@ -446,9 +446,17 @@ fn averia() -> Respuesta {
 }
 /// Como `averia`, guardando el motivo para quien administra.
 fn averia_por(motivo: impl std::fmt::Display) -> Respuesta {
+    let motivo = motivo.to_string();
+    // No es un fallo del portal: se dice qué pasa y la causa queda en el registro del servicio.
+    if motor::sin_motor(&motivo) {
+        eprintln!("El motor no contesta: {motivo}");
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "El programa que mueve los escritorios no contesta. Espera un momento y vuelve a intentarlo. Si sigue así, avisa a quien administra el servidor.",
+        );
+    }
     let mut r = averia();
-    r.extensions_mut()
-        .insert(averias::Detalle(motivo.to_string()));
+    r.extensions_mut().insert(averias::Detalle(motivo));
     r
 }
 fn proveedor_metadatos(camino: &[&str]) -> Option<String> {

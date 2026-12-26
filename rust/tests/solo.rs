@@ -1002,6 +1002,11 @@ fn retos_en_red_cerrada() -> std::io::Result<()> {
 }
 
 #[test]
+fn motor_caido() -> std::io::Result<()> {
+    probar("tests/motor_caido_solo.py")
+}
+
+#[test]
 fn maleta_forense() -> std::io::Result<()> {
     probar("tests/maleta_solo.py")
 }
