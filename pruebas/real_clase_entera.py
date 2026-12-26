@@ -174,7 +174,8 @@ def desmontar():
         raise SystemExit("Hay algo que no lleva el nombre del proyecto: no se toca nada.")
     compose("down", "-v", "--remove-orphans", "--timeout", "30", ok=False, plazo=300)
     if os.path.isdir(datos):  # lo de dentro es de otras cuentas: se borra desde un contenedor
-        imagen = next(l.split("=", 1)[1].strip() for l in open(ENV) if l.startswith("PUPITRE_VERSION="))
+        with open(ENV) as f:
+            imagen = next(l.split("=", 1)[1].strip() for l in f if l.startswith("PUPITRE_VERSION="))
         orden("docker", "run", "--rm", "--name", f"{PROYECTO}-limpiar", "--pull", "never", "--network", "none",
               "-v", f"{CARPETA}:/d", f"pupitre/preparar:{imagen}", "rm", "-rf", "/d/datos", ok=False)
     quedan = lo_mio()
@@ -334,11 +335,43 @@ def ksm():
     return {"activo": lee("run") == 1, "ahorra_mib": lee("pages_sharing") * os.sysconf("SC_PAGE_SIZE") // 2 ** 20}
 
 
+def presion_io():
+    try:
+        with open("/proc/pressure/io") as f:
+            valores = {l.split()[0]: int(l.rsplit("=", 1)[1]) for l in f}
+        return valores.get("some"), valores.get("full")
+    except (OSError, ValueError, IndexError):
+        return None, None
+
+
+def porcentaje_presion(antes, despues, segundos):
+    return tuple(round(min(100, max(0, (b - a) / 1e4 / segundos))) if a is not None and b is not None else None
+                 for a, b in zip(antes, despues))
+
+
+def disco_libre():
+    try:
+        v = os.statvfs(CARPETA)
+        return v.f_bavail * v.f_frsize
+    except OSError:
+        return None
+
+
+def motivo_guardia(disponible, minimo, ventana, fase, disco=None):
+    if disponible < minimo:
+        return f"poca memoria: quedan {disponible} MiB disponibles"
+    if disco is not None and disco < 20 * 2 ** 30:
+        return "queda poco espacio en disco"
+    if fase not in ("montaje", "esperando") and sum(e > 1024 for e, _ in ventana) >= 8 and sum(s > 1024 for _, s in ventana) >= 8:
+        return "intercambio entrando y saliendo de forma sostenida"
+    return None
+
+
 class Muestreo(threading.Thread):
     """Cada segundo: procesador, carga, memoria, intercambio y disco del servidor, y la presión que mide el núcleo."""
     CAMPOS = ("hora", "fase", "cpu", "iowait", "carga", "disponible", "swap", "swap_entra_kib", "swap_sale_kib",
               "lee_mib", "escribe_mib", "presion_cpu", "presion_memoria", "presion_disco", "ksm_ahorra", "motor_mib",
-              "motor_swap_mib")
+              "motor_swap_mib", "disco_parado_algo", "disco_parado_todo", "disco_libre_bytes")
 
     def __init__(self, ruta):
         super().__init__(daemon=True)
@@ -360,7 +393,7 @@ class Muestreo(threading.Thread):
                 x = l.split()
                 if (x[0], x[1]) == self.disco:
                     sectores = (int(x[5]), int(x[9]))
-        return time.monotonic(), sum(c), c[3] + c[4], c[4], int(v["pswpin"]), int(v["pswpout"]), sectores
+        return time.monotonic(), sum(c), c[3] + c[4], c[4], int(v["pswpin"]), int(v["pswpout"]), sectores, presion_io()
 
     def run(self):
         def presion(que):
@@ -397,7 +430,8 @@ class Muestreo(threading.Thread):
                     os.getloadavg()[0], m["MemAvailable"], m["SwapTotal"] - m["SwapFree"], round(entra), round(sale),
                     round((d[6][0] - antes[6][0]) / 2048 / t, 1), round((d[6][1] - antes[6][1]) / 2048 / t, 1),
                     presion("cpu"), presion("memory"), presion("io"), ksm()["ahorra_mib"],
-                    motor("current"), motor("swap.current"))
+                    motor("current"), motor("swap.current"),
+                    *porcentaje_presion(antes[7], d[7], t), disco_libre())
             antes = d
             self.filas.append(dict(zip(self.CAMPOS, fila)))
             self.w.writerow(fila)
@@ -405,11 +439,8 @@ class Muestreo(threading.Thread):
             # La guardia: poca memoria, o intercambio de ida y vuelta: más de 1 MiB/s entrando en 8 de los últimos 20
             # segundos y saliendo en otros 8.
             ventana = (ventana + [(entra, sale)])[-20:]
-            motivo, minimo = None, umbral()
-            if m["MemAvailable"] < minimo:
-                motivo = f"quedan {m['MemAvailable']} MiB disponibles"
-            elif sum(e > 1024 for e, _ in ventana) >= 8 and sum(s > 1024 for _, s in ventana) >= 8:
-                motivo = "intercambio entrando y saliendo de forma sostenida"
+            minimo = umbral()
+            motivo = motivo_guardia(m["MemAvailable"], minimo, ventana, self.fase, fila[-1])
             if motivo and not CORTAR.is_set():
                 MOTIVO.append(f"{motivo} en «{self.fase}» (en intercambio, del motor: {self.filas[-1]['motor_swap_mib']} MiB)")
                 CORTAR.set()
@@ -525,8 +556,8 @@ def navegador(dominio, r, salida):
         time.sleep(1)
 
 
-def apagar_todo(admin, despliegue):
-    admin.json("POST", f"/api/despliegues/{despliegue}/apagar", {})
+def apagar_todo(admin, despliegue, res):
+    pedir_orden(res, admin, "apagar", "docente", f"/api/despliegues/{despliegue}/apagar")
 
 
 def borrar_despliegue(admin, despliegue):
@@ -541,9 +572,17 @@ def borrar_despliegue(admin, despliegue):
     di("aviso: no se han borrado todos los escritorios del nivel")
 
 
+def pedir_orden(res, web, que, quien, ruta):
+    """Una orden al portal. Apunta a qué hora se pide y cuánto tarda en contestar."""
+    hora, t = ahora(), time.monotonic()
+    c, r = web.json("POST", ruta, {})
+    res["ordenes"].append({"hora": hora, "orden": que, "quien": quien, "respuesta_s": round(time.monotonic() - t, 3), "codigo": c})
+    return c, r
+
+
 def nivel(modo, n, admin, clase, muestreo, sucesos, de_fabrica=False):
     nombre = f"{modo} {n}" + (" de fábrica" if de_fabrica else "")
-    res = {"modo": modo, "pedidos": n, "de_fabrica": de_fabrica, "nombre": nombre, "escritorios": {}}
+    res = {"modo": modo, "pedidos": n, "de_fabrica": de_fabrica, "nombre": nombre, "escritorios": {}, "ordenes": []}
     muestreo.fase = f"{nombre} crear"
     antes = memoria()
     gente = clase[:n]
@@ -566,8 +605,7 @@ def nivel(modo, n, admin, clase, muestreo, sucesos, de_fabrica=False):
         datos = {i: {"persona": p["nombre"]} for i, p in mios}
         res["escritorios"] = datos
         if modo == "docente":
-            _, r = admin.json("POST", f"/api/despliegues/{despliegue}/encender", {})
-            res["orden_s"] = round(time.monotonic() - t0, 2)
+            _, r = pedir_orden(res, admin, "iniciar", "docente", f"/api/despliegues/{despliegue}/encender")
             res["ve_el_docente"] = r
             for f in (r or {}).get("fallos", []) if isinstance(r, dict) else []:
                 quien, _, motivo = f.partition(": ")
@@ -582,7 +620,7 @@ def nivel(modo, n, admin, clase, muestreo, sucesos, de_fabrica=False):
                 if CORTAR.is_set():
                     return
                 pulsado[i] = round(time.monotonic() - t0, 1)
-                c, r = p["web"].json("POST", f"/api/escritorios/{i}/encender", {})
+                c, r = pedir_orden(res, p["web"], "iniciar", p["nombre"], f"/api/escritorios/{i}/encender")
                 if c >= 300:
                     motivo = str((r or {}).get("error", r))
                     datos[i]["negado" if any(x in motivo for x in NEGADO) else "fallo"] = motivo
@@ -658,8 +696,7 @@ def nivel(modo, n, admin, clase, muestreo, sucesos, de_fabrica=False):
         muestreo.fase = f"{nombre} apagar"
         vivos = [i for i, _ in mios if estado(admin).get(i, {}).get("estado") == "listo"]
         t1 = time.monotonic()
-        apagar_todo(admin, despliegue)
-        res["orden_apagar_s"] = round(time.monotonic() - t1, 2)
+        apagar_todo(admin, despliegue, res)
         fin = t1 + 400
         while vivos and time.monotonic() < fin:
             e = estado(admin)
@@ -676,7 +713,7 @@ def nivel(modo, n, admin, clase, muestreo, sucesos, de_fabrica=False):
     except Corte as x:
         res["cortado"] = str(x)
         muestreo.fase = f"{nombre} apagado de emergencia"
-        apagar_todo(admin, despliegue)
+        apagar_todo(admin, despliegue, res)
         fin = time.monotonic() + 60
         while virsh("list", "--name").split() and time.monotonic() < fin:
             time.sleep(2)
@@ -708,7 +745,10 @@ def resumir_muestras(filas, nombre):
         x = [f for f in l if f["fase"] == f"{nombre} {fase}"]
         if x:
             r[fase] = {"cpu_media": round(sum(f["cpu"] for f in x) / len(x)), "cpu_max": max(f["cpu"] for f in x),
-                       **{k: max(f[k] for f in x) for k in ("iowait", "carga", "lee_mib", "escribe_mib", "presion_cpu", "presion_memoria", "presion_disco")}}
+                       "disco_parado_media": round(sum(f["disco_parado_todo"] for f in x if f["disco_parado_todo"] is not None) / sum(f["disco_parado_todo"] is not None for f in x)) if any(f["disco_parado_todo"] is not None for f in x) else "-",
+                       **{k: max(f[k] for f in x) for k in ("iowait", "carga", "lee_mib", "escribe_mib", "presion_cpu", "presion_memoria",
+                                                            "presion_disco")},
+                       **{k: max((f[k] for f in x if f[k] is not None), default="-") for k in ("disco_parado_algo", "disco_parado_todo")}}
     return r
 
 
@@ -718,6 +758,11 @@ def valores(res, campo):
 
 def tres(res, campo):
     l = valores(res, campo)
+    return f"{cuantil(l, .5)}/{cuantil(l, .9)}/{max(l)} ({len(l)})" if l else "-"
+
+
+def respuestas(res, que):
+    l = [o["respuesta_s"] for o in res["ordenes"] if o["orden"] == que]
     return f"{cuantil(l, .5)}/{cuantil(l, .9)}/{max(l)} ({len(l)})" if l else "-"
 
 
@@ -745,7 +790,8 @@ def mal(res):
 
 
 CABECERA = ["nivel", "VDI_RAM_MAX", "listos", "negados", "fallos", "listo s (med/p90/peor)", "fotograma s", "teclado s", "navegador s",
-            "apagado s", "QEMU MiB reposo/nav", "disp. MiB reposo/nav/mín", "swap ent/sal MiB", "motor MiB/swap", "KSM MiB", "CPU % iniciar med/máx",
+            "apagado s", "respuesta a iniciar s", "respuesta a apagar s",
+            "disco parado % iniciar/apagar (media)", "QEMU MiB reposo/nav", "disp. MiB reposo/nav/mín", "swap ent/sal MiB", "motor MiB/swap", "KSM MiB", "CPU % iniciar med/máx",
             "carga", "disco MiB/s lee/escr", "cumple"]
 
 
@@ -756,7 +802,8 @@ def fila(res):
     disp = [res.get(f, {}).get("disponible", "-") for f in ("reposo", "con_navegador")]
     return [res["nombre"], res.get("ram_max"), sum("listo" in x for x in e), sum("negado" in x for x in e) + len(res["sin_crear"]),
             sum("fallo" in x for x in e), tres(res, "listo"), tres(res, "fotograma"), tres(res, "teclado"), tres(res, "navegador"),
-            tres(res, "apagado"), f"{por_qemu(res, 'reposo') or '-'}/{por_qemu(res, 'con_navegador') or '-'}",
+            tres(res, "apagado"), respuestas(res, "iniciar"), respuestas(res, "apagar"),
+            f"{ini.get('disco_parado_media', '-')}/{m.get('apagar', {}).get('disco_parado_media', '-')}", f"{por_qemu(res, 'reposo') or '-'}/{por_qemu(res, 'con_navegador') or '-'}",
             f"{disp[0]}/{disp[1]}/{m.get('disponible_min', '-')}", f"{m.get('swap_entra_mib', '-')}/{m.get('swap_sale_mib', '-')}",
             f"{m.get('motor_max', '-')}/{m.get('motor_swap_max', '-')}",
             m.get("ksm_max", "-"), f"{ini.get('cpu_media', '-')}/{ini.get('cpu_max', '-')}", ini.get("carga", "-"),
@@ -805,6 +852,10 @@ def informe(todo, ruta):
     texto = "\n".join(lineas) + "\n"
     with open(os.path.join(ruta, "resumen.md"), "w") as f:
         f.write(texto)
+    with open(os.path.join(ruta, "ordenes.csv"), "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(("nivel", "hora", "orden", "quien", "respuesta_s", "codigo"))
+        w.writerows((r["nombre"], *o.values()) for r in todo["niveles"] for o in r["ordenes"])
     with open(os.path.join(ruta, "datos.json"), "w") as f:
         json.dump(todo, f, indent=1, ensure_ascii=False)
     return texto
@@ -871,6 +922,19 @@ def crear_alumnado(admin, n):
     return clase
 
 
+def finalizar(todo, ruta, muestreo, sucesos):
+    try:
+        if muestreo and muestreo.is_alive():
+            muestreo.cerrar()
+        if sucesos:
+            sucesos.cerrar()
+        print(informe(todo, ruta), flush=True)
+        di("datos en bruto en", ruta)
+    finally:
+        if not ARG.conservar:
+            desmontar()
+
+
 def main():
     os.makedirs(CARPETA, exist_ok=True)
     if RAIZ == CARPETA or CARPETA.startswith(RAIZ + os.sep):
@@ -887,6 +951,9 @@ def main():
     niveles = sorted(int(x) for x in ARG.niveles.split(","))
     modos = ARG.modos.split(",")
     comprobar_redes()
+    disco = disco_libre()
+    if disco is not None and disco < 20 * 2 ** 30:
+        raise SystemExit("Quedan menos de 20 GiB libres en disco.")
     libre = memoria()["MemAvailable"]
     tope = libre - ARG.para_el_equipo
     if tope < 2048:
@@ -952,14 +1019,7 @@ def main():
         todo["cortado"] = str(x)
         di("CORTADO:", x)
     finally:
-        if muestreo.is_alive():
-            muestreo.cerrar()
-        if sucesos:
-            sucesos.cerrar()
-        print(informe(todo, ruta), flush=True)
-        di("datos en bruto en", ruta)
-        if not ARG.conservar:
-            desmontar()
+        finalizar(todo, ruta, muestreo, sucesos)
 
 
 if __name__ == "__main__":

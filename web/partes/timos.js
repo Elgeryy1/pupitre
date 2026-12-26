@@ -1,6 +1,6 @@
 // «Laboratorio de timos»: visor seguro de correos ficticios (dominios .example/.invalid).
 // Todo se pinta como texto plano con h(); nunca se interpreta HTML ni se activan enlaces.
-import { alMenos, api, avisar, cinta, confirmar, cuadro, dialogo, formulario, ganchos, h, intentar, senas, vacio, volver } from "../nucleo.js";
+import { alMenos, api, avisar, cinta, confirmar, consultar, cuadro, dialogo, formulario, ganchos, h, intentar, senas, vacio, volver } from "../nucleo.js";
 
 let sesiones = [], escenarios = [], senales = [], actual = null, correoSel = null, resultados = null;
 
@@ -53,7 +53,13 @@ function pintarVista() {
   volver(foco);                                   // se pinta todo de nuevo y el foco no se puede quedar en ningún sitio
 }
 
-function crearSesion() {
+async function crearSesion() {
+  if (!escenarios.length) {        // se piden al entrar en la página: con la red lenta puede que aún no estén, o que fallaran
+    const cat = await consultar(() => api("timos/escenarios"));
+    if (!cat) return;
+    if (!cat.escenarios?.length) return avisar("No han llegado los escenarios. Vuelve a probar en un momento.", true);
+    escenarios = cat.escenarios; senales = cat.senales || [];
+  }
   const opts = escenarios.map((e) => [e.id, `${e.titulo} (${e.nivel}, ${e.correos} correos)`]);
   const x = dialogo("Nueva sesión de laboratorio de timos",
     h("p", { class: "tenue" }, "Solo correos de empresas inventadas (.example/.invalid). No se envía nada ni hay enlaces activos."),

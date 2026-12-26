@@ -15,6 +15,8 @@ pub(super) const DESPEDIDA: Duration = Duration::from_secs(5);
 const MAXIMO: usize = 8192;
 /// Descriptores que se guardan para la base, los discos, las máquinas y los WebSocket: la mitad, y nunca menos de estos.
 const RESERVA: usize = 64;
+/// Con menos plazas que estas un centro entero no cabe, y conviene que se sepa: las que sobran se cierran sin decir nada.
+const POCAS: usize = 1024;
 
 /// Termina cuando se pide parar.
 pub(super) fn parar() -> Result<impl Future<Output = ()>, Error> {
@@ -51,7 +53,11 @@ impl Plazas {
             Err(_) => l.current,
         };
         let hay = hay.map_or(usize::MAX, |n| usize::try_from(n).unwrap_or(usize::MAX));
-        Self::nuevas((hay / 2).min(hay.saturating_sub(RESERVA)).clamp(8, MAXIMO))
+        let total = (hay / 2).min(hay.saturating_sub(RESERVA)).clamp(8, MAXIMO);
+        if let Some(texto) = tope_bajo(hay, total) {
+            eprintln!("{texto}");
+        }
+        Self::nuevas(total)
     }
     fn nuevas(total: usize) -> Self {
         Self {
@@ -99,6 +105,14 @@ impl Plazas {
     }
 }
 
+fn tope_bajo(hay: usize, total: usize) -> Option<String> {
+    (total < POCAS).then(|| {
+        format!(
+            "Aviso: el sistema solo deja abrir {hay} archivos, así que caben {total} conexiones a la vez y las demás se cierran. Sube el límite del servicio (LimitNOFILE en systemd, ulimits en Docker)."
+        )
+    })
+}
+
 /// Como mucho una vez por minuto, para no llenar el registro.
 fn avisar(e: &std::io::Error) {
     static ULTIMO: Mutex<Option<Instant>> = Mutex::new(None);
@@ -114,6 +128,12 @@ fn avisar(e: &std::io::Error) {
 mod pruebas {
     use super::*;
     use tokio::io::AsyncReadExt;
+
+    #[test]
+    fn avisa_si_caben_pocas() {
+        assert!(tope_bajo(1024, 512).is_some_and(|t| t.contains("1024") && t.contains("512")));
+        assert!(tope_bajo(524_288, 8192).is_none());
+    }
 
     #[tokio::test]
     async fn tope_entre_todos() -> Result<(), Error> {
