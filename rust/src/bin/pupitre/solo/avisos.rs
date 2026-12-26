@@ -14,7 +14,7 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         (&Method::POST, []) => Ruta::nueva(Rol::Docente, guardar),
         (&Method::POST, [i]) if numero(i) => Ruta::nueva(Rol::Docente, guardar),
         (&Method::DELETE, [i]) if numero(i) => Ruta::nueva(Rol::Docente, borrar),
-        (&Method::POST, [i, "visto"]) if numero(i) => Ruta::nueva(Rol::Alumno, visto),
+        (&Method::POST, [i, "visto"]) if numero(i) => Ruta::nueva(Rol::Alumno, visto).en_persona(),
         _ => return None,
     })
 }
