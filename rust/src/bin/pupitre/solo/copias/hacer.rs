@@ -1,5 +1,6 @@
 //! Hacer una copia y quitar las que sobran. Se prepara con otro nombre y solo recibe el suyo cuando está entera y releída.
 use super::*;
+use crate::volver::corte;
 use central::{Obra as Orden, Real};
 use faenas::Reserva;
 use formato::{Archivo, Disco, Escribe, Escritorio, Saltado};
@@ -55,6 +56,7 @@ impl<'a> Temporal<'a> {
         let r = e.motor.real().ok_or_else(sin_motor)?;
         e.bd.0
             .execute("INSERT INTO sobrantes VALUES(?)", [&nombre])?;
+        corte("copia-apuntada");
         Ok(Self {
             p,
             _reserva: Reserva::nueva(r, &nombre),
@@ -141,8 +143,10 @@ impl PortalSolo {
             return conflicto("Ya hay otra copia con ese nombre.");
         }
         asentar(&obra.0)?;
+        corte("copia-entera");
         std::fs::rename(&obra.0, &destino)?;
         asentar(&c)?;
+        corte("copia-nombrada");
         self.apuntar(|t, ahora| {
             let texto = if saltados > 0 {
                 format!("{saltados} discos sin copiar.")
@@ -610,7 +614,10 @@ impl PortalSolo {
             ));
         }
         let foto = Temporal::nuevo(self, r.prefijo())?;
-        let cortar = || c.corta().map_err(Error::from);
+        let cortar = || {
+            corte("copia-a-medias");
+            c.corta().map_err(Error::from)
+        };
         let congelado = match r.kvm.copia_viva(v, &foto.nombre, &cortar) {
             Ok(si) => si,
             Err(e) => {
@@ -619,6 +626,7 @@ impl PortalSolo {
                 return Ok(Err(ILEGIBLE));
             }
         };
+        corte("copia-hecha");
         let leido = match self.leer_del_almacen(r, &foto.nombre) {
             Some(d) => self.bajar(d, &foto.nombre, obra, nombre, clave)?,
             None => None,
@@ -626,6 +634,7 @@ impl PortalSolo {
         let Some(archivo) = leido else {
             return Ok(Err(ILEGIBLE));
         };
+        corte("copia-leida");
         Ok(Ok(Disco {
             volumen: v.into(),
             nombre: String::new(),
@@ -650,6 +659,7 @@ impl PortalSolo {
             Orden::Borrar(v.into())
         };
         self.aplicar(&mut k, &orden, Duration::ZERO)?;
+        corte("copia-sin-temporal");
         self.estado()?
             .bd
             .0
@@ -709,6 +719,7 @@ impl PortalSolo {
                 Ok(0) => return Ok(Some(f.cerrar()?)),
                 Ok(n) => {
                     f.write_all(&b[..n])?;
+                    corte("copia-bajando");
                     self.copias.sigue(n as u64);
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -768,7 +779,9 @@ impl PortalSolo {
         for (n, (m, d)) in l.iter().enumerate() {
             let entera = m.saltados.is_empty();
             if n >= conservar && (completa || !entera) && d != nueva {
-                let _ = std::fs::remove_dir_all(formato::apartar(d)?);
+                let fuera = formato::apartar(d)?;
+                corte("copia-podando");
+                let _ = std::fs::remove_dir_all(fuera);
             }
             completa |= entera;
         }

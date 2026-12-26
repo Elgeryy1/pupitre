@@ -567,3 +567,108 @@ fn recupera_despues_de_mover_su_plantilla_de_almacen() -> Result<(), Error> {
     assert!(nombra(&disco, nueva)? && !nombra(&disco, &vieja)?);
     Ok(())
 }
+
+/// El portal que arranca sobre los datos y el almacén que dejó el anterior, con `e` parado y `f` en marcha.
+fn reabrir(dir: &Path) -> Result<(Arc<PortalSolo>, Ensayo), Error> {
+    let p = PortalSolo::abrir(&dir.join("datos/portal.db"), || Ok(None))?;
+    let (m, kvm) = Ensayo::nuevo(&dir.join("almacen"))?;
+    m.encendida(F, "vdi-f");
+    m.estado("llenar", json!(m.ruta("vdi-f")));
+    // La orden de libvirt sigue viva aunque el portal no esté.
+    m.fallan(json!({"ocupada":[{"bien":1}]}), json!({}));
+    // Lo que se hace al conectar con libvirt de verdad.
+    faenas::soltar_copias(&kvm, &p.estado()?.bd.0)?;
+    p.estado()?.motor = Central::Real(Box::new(Real::nuevo(kvm)?));
+    Ok((Arc::new(p), m))
+}
+
+/// El proceso que se muere. Solo hace algo cuando lo llama la prueba de abajo.
+#[test]
+fn copia_que_se_corta() -> Result<(), Error> {
+    if let Some(dir) = std::env::var_os("PUPITRE_CARPETA_CORTADA") {
+        reabrir(Path::new(&dir))?.0.hacer_copia("ana")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn matar_el_portal_en_cada_corte_no_deja_restos() -> Result<(), Error> {
+    use std::os::unix::process::ExitStatusExt;
+    for paso in [
+        "copia-apuntada",
+        "copia-a-medias",
+        "copia-hecha",
+        "copia-bajando",
+        "copia-leida",
+        "copia-sin-temporal",
+        "copia-entera",
+        "copia-nombrada",
+        "copia-podando",
+    ] {
+        let t = preparar()?;
+        if paso == "copia-podando" {
+            t.sql("INSERT INTO ajustes VALUES('copias','{\"conservar\":1}')")?;
+        }
+        let (vieja, m) = t.copia(1)?;
+        let dir = t.t.path().to_owned();
+        drop(t.p);
+        let hijo = std::process::Command::new(std::env::current_exe()?)
+            .args(["copia_que_se_corta", "--test-threads=1"])
+            .env("PUPITRE_CARPETA_CORTADA", &dir)
+            .env("PUPITRE_CORTE", paso)
+            .output()?;
+        assert_eq!(hijo.status.signal(), Some(6), "{paso}: no se ha cortado");
+
+        let (p, ensayo) = reabrir(&dir)?;
+        let t = Todo {
+            m: ensayo,
+            p,
+            t: t.t,
+        };
+        assert_eq!(t.m.hay()?, ["vdi-base", "vdi-e", "vdi-f"], "{paso}");
+        assert!(t.sobran()?.is_empty(), "{paso}: {:?}", t.sobran()?);
+        for (n, v) in ["vdi-base", "vdi-e", "vdi-f"].into_iter().enumerate() {
+            assert_eq!(t.m.leer(&t.m.ruta(v))?, lleno(n as u8), "{paso}: {v}");
+        }
+        for x in t.p.carpeta_de_copias()?.read_dir()? {
+            let x = x?.file_name();
+            let x = x.to_str().unwrap_or_default();
+            assert!(formato::es_copia(x), "{paso}: queda {x}");
+        }
+        // La de antes sigue entera y la cortada solo está si ya tenía su nombre, también entera.
+        let copias = t.copias()?;
+        let nueva = matches!(paso, "copia-nombrada");
+        let podada = paso == "copia-podando";
+        assert_eq!(copias.len(), 1 + usize::from(nueva), "{paso}: {copias:?}");
+        assert_eq!(copias.contains(&vieja), !podada, "{paso}");
+        let marcha = Marcha {
+            corte: &t.p.copias.corte,
+            sigue: &|_| (),
+        };
+        for d in &copias {
+            let x = Manifiesto::leer(d)?;
+            assert!(
+                formato::comprobar(d, x.archivos(), &marcha)?.is_empty(),
+                "{paso}"
+            );
+            assert_eq!(x.discos.len(), m.discos.len(), "{paso}");
+        }
+        // Y la siguiente se hace con normalidad.
+        t.m.fallan(json!({}), json!({}));
+        t.p.hacer_copia("ana")?;
+        assert!(t.sobran()?.is_empty() && t.libres()?, "{paso}");
+    }
+    Ok(())
+}
+
+#[test]
+fn lo_que_quedo_a_medias_sin_la_carpeta_se_quita_en_la_siguiente() -> Result<(), Error> {
+    let t = preparar()?;
+    let c = t.p.carpeta_de_copias()?;
+    let resto = formato::a_medias(&c, "copia-20200101-000000");
+    std::fs::create_dir(&resto)?;
+    std::fs::create_dir(c.join(".otra.a-medias"))?;
+    t.p.hacer_copia("ana")?;
+    assert!(!resto.exists() && c.join(".otra.a-medias").exists());
+    Ok(())
+}
