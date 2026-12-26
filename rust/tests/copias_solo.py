@@ -434,6 +434,9 @@ async def cortes(cliente):
             buena=envejecer(await r.copia(),1)
         grande(datos)
         antes=foto(buena)
+        # La tarea se para sola a mitad mientras esté este archivo: lo que se pregunta no depende de lo que tarde.
+        sujeta=datos/"sujeta-copias"
+        sujeta.touch()
         # Dos a la vez: una sí y la otra no. Mientras tanto, el portal contesta y no se puede tocar otra copia.
         async with abrir() as r:
             res=await asyncio.gather(*(r("POST","copias",cod=None) for _ in range(6)))
@@ -462,6 +465,7 @@ async def cortes(cliente):
             proceso[0].kill()
             await proceso[0].wait()
         assert obra.exists()
+        sujeta.unlink()
         # Al lado, cosas que se parecen y no son suyas
         ajenas=[r.c/n for n in (".copia-vieja.a-medias",".copia-20200101-000000.a-medias.bak",".otra.a-medias")]
         for x in ajenas:
@@ -478,12 +482,14 @@ async def cortes(cliente):
             d=await r.copia()
             assert not copias.comprobar(d)
             # Muerte a mitad de recuperar
+        sujeta.touch()
         async with solo_matar(datos,proceso) as url:
             q=Lado(cliente,url,r.galleta,r.c)
             await q("POST",f"copias/{d.name}/recuperar",{"escritorio":"g"},202)
             await a_mitad(q,MIB)
             proceso[-1].kill()
             await proceso[-1].wait()
+        sujeta.unlink()
         async with abrir() as r:
             assert (await r.ver())["trabajo"] is None
         ruta=datos/"portal.db"
