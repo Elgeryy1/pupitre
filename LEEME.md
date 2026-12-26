@@ -156,7 +156,8 @@ bash ~/vdi/portal/actualizar.sh --lista       # las guardadas y lo que se ha hec
 ```
 
 - Se guardan las tres últimas en `~/vdi/versiones`. Contienen las cuentas y las contraseñas cifradas: son privadas, como los datos.
-- Al volver a mano se conserva lo creado después, si las dos versiones entienden los mismos datos. Si no, dice qué se perdería y pide permiso.
+- Al volver a mano se conserva lo creado después, si las dos versiones entienden los mismos datos. Si no, dice qué se perdería y pide permiso; los escritorios de antes siguen con su disco de ahora y no se borra ningún disco.
+- Con contenedores es `bash contenedores/actualizar.sh volver`: está en [docs/docker.md](docs/docker.md). El portal en Rust todavía no tiene instalador propio sin contenedores.
 - Si se corta la luz a la mitad, vuelve a ejecutar `actualizar.sh`: deshace lo que quedó a medias.
 - La versión puesta se ve en «Servidor». El portal no busca versiones por internet.
 - La primera vez, desde una versión sin número, ejecuta el `actualizar.sh` de la carpeta nueva.

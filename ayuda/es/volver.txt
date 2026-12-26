@@ -1,0 +1,20 @@
+titulo: Volver a la versión de antes
+para: admin
+orden: 40
+pantallas: servidor
+palabras: actualizar; actualización; versión; volver atrás; deshacer; va mal desde que se actualizó; restaurar versión
+consigue: Que Pupitre vuelva a funcionar como antes de actualizar, sin perder trabajo.
+
+1. Hace falta entrar en la terminal del servidor, dentro de la carpeta de Pupitre.
+2. Si Pupitre se instaló con contenedores, ejecuta `bash contenedores/actualizar.sh volver`.
+3. Antes de cambiar nada dice qué se va a notar. Léelo y escribe `si`.
+4. Las cuentas, los escritorios y las entregas se quedan como están. Lo que solo tiene la versión nueva se guarda aparte.
+5. Para quedarte otra vez con la nueva, ejecuta `bash contenedores/actualizar.sh`.
+
+Si falla
+- Dice que no se puede volver: cada línea dice qué hacer. Hazlo y repite la orden.
+- La versión de antes no sabe leer los datos de ahora: añade `--datos-de-antes`. Se deja de ver lo hecho desde que se actualizó; los discos no se borran.
+- Te arrepientes justo después: `bash contenedores/actualizar.sh deshacer`.
+- Se ha ido la luz a medias: repite la misma orden.
+- La instalación sin contenedores: `bash actualizar.sh --volver`.
+- Tienes copias cifradas: la versión de antes no las abre. Guarda la frase; hará falta al actualizar otra vez.

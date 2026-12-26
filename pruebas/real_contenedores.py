@@ -347,11 +347,22 @@ def main():
     comprobar("y el certificado es el mismo", web_responde() == 200)
     encender_todo("tras recrear los contenedores")
     antes = maquinas()
-    for a in ([], ["volver"]):
+    # Para que haya algo que actualizar, lo que está en marcha pasa a ser «la versión de antes»: las mismas imágenes con
+    # una marca. «actualizar.sh» construye las de la carpeta, que ya no son iguales.
+    for imagen in compose("config", "--images").stdout.split():
+        if re.search(r"/(red|portal|entrada):", imagen):
+            orden("docker", "build", "-q", "-t", imagen, "-", entrada=f"FROM {imagen}\nLABEL pupitre.prueba=antes\n")
+    compose("up", "-d", "--no-build", "--force-recreate", "--no-deps", "red", "portal", "entrada")
+    esperar("sanas", sanos)
+    web.json("GET", "/api/estado")
+    for a in ([], ["volver", "--si"], ["deshacer", "--si"], ["volver", "--si", "--datos-de-antes"]):
         r = orden("bash", "contenedores/actualizar.sh", *a, ok=False, env={**os.environ, "COMPOSE_ENV_FILES": ENV})
-        comprobar(f"actualizar.sh {''.join(a)} termina bien", r.returncode == 0 and esperar("sanas", sanos), r.stdout[-500:] + r.stderr[-1500:])
-        siguen(f"actualizar.sh {''.join(a)}")
-    comprobar("y queda la copia de la base", dentro("portal", "tar -tzf /datos/copias/antes-de-actualizar.tgz | grep -c portal.db") >= "1")
+        comprobar(f"actualizar.sh {' '.join(a)} termina bien", r.returncode == 0 and esperar("sanas", sanos), r.stdout[-500:] + r.stderr[-1500:])
+        siguen(f"actualizar.sh {' '.join(a)}")
+        estado, r = web.json("GET", "/api/estado")
+        comprobar(f"y siguen la cuenta y los escritorios ({' '.join(a) or 'actualizar'})",
+                  estado == 200 and sorted(e["nombre"] for e in r["escritorios"]) == ["dos", "uno"], (estado, r))
+    comprobar("y queda la copia de la base", dentro("portal", "ls /datos/portal/volver/antes/*/portal.db | wc -l") >= "1")
 
     print("== Certificado del centro")
     propio = os.path.join(CARPETA, "centro")
