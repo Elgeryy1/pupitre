@@ -338,7 +338,7 @@ class Muestreo(threading.Thread):
     """Cada segundo: procesador, carga, memoria, intercambio y disco del servidor, y la presión que mide el núcleo."""
     CAMPOS = ("hora", "fase", "cpu", "iowait", "carga", "disponible", "swap", "swap_entra_kib", "swap_sale_kib",
               "lee_mib", "escribe_mib", "presion_cpu", "presion_memoria", "presion_disco", "ksm_ahorra", "motor_mib",
-              "motor_swap_mib")
+              "motor_swap_mib", "disco_parado_algo", "disco_parado_todo")
 
     def __init__(self, ruta):
         super().__init__(daemon=True)
@@ -360,7 +360,12 @@ class Muestreo(threading.Thread):
                 x = l.split()
                 if (x[0], x[1]) == self.disco:
                     sectores = (int(x[5]), int(x[9]))
-        return time.monotonic(), sum(c), c[3] + c[4], c[4], int(v["pswpin"]), int(v["pswpout"]), sectores
+        try:  # microsegundos que alguna tarea, o todas, han estado paradas esperando al disco
+            with open("/proc/pressure/io") as f:
+                parado = [int(l.rsplit("=", 1)[1]) for l in f]
+        except OSError:
+            parado = [0, 0]
+        return time.monotonic(), sum(c), c[3] + c[4], c[4], int(v["pswpin"]), int(v["pswpout"]), sectores, parado
 
     def run(self):
         def presion(que):
@@ -397,7 +402,8 @@ class Muestreo(threading.Thread):
                     os.getloadavg()[0], m["MemAvailable"], m["SwapTotal"] - m["SwapFree"], round(entra), round(sale),
                     round((d[6][0] - antes[6][0]) / 2048 / t, 1), round((d[6][1] - antes[6][1]) / 2048 / t, 1),
                     presion("cpu"), presion("memory"), presion("io"), ksm()["ahorra_mib"],
-                    motor("current"), motor("swap.current"))
+                    motor("current"), motor("swap.current"),
+                    *(round(min(100, (d[7][k] - antes[7][k]) / 1e4 / t)) for k in (0, 1)))
             antes = d
             self.filas.append(dict(zip(self.CAMPOS, fila)))
             self.w.writerow(fila)
@@ -525,8 +531,8 @@ def navegador(dominio, r, salida):
         time.sleep(1)
 
 
-def apagar_todo(admin, despliegue):
-    admin.json("POST", f"/api/despliegues/{despliegue}/apagar", {})
+def apagar_todo(admin, despliegue, res):
+    pedir_orden(res, admin, "apagar", "docente", f"/api/despliegues/{despliegue}/apagar")
 
 
 def borrar_despliegue(admin, despliegue):
@@ -541,9 +547,17 @@ def borrar_despliegue(admin, despliegue):
     di("aviso: no se han borrado todos los escritorios del nivel")
 
 
+def pedir_orden(res, web, que, quien, ruta):
+    """Una orden al portal. Apunta a qué hora se pide y cuánto tarda en contestar."""
+    hora, t = ahora(), time.monotonic()
+    c, r = web.json("POST", ruta, {})
+    res["ordenes"].append({"hora": hora, "orden": que, "quien": quien, "respuesta_s": round(time.monotonic() - t, 3), "codigo": c})
+    return c, r
+
+
 def nivel(modo, n, admin, clase, muestreo, sucesos, de_fabrica=False):
     nombre = f"{modo} {n}" + (" de fábrica" if de_fabrica else "")
-    res = {"modo": modo, "pedidos": n, "de_fabrica": de_fabrica, "nombre": nombre, "escritorios": {}}
+    res = {"modo": modo, "pedidos": n, "de_fabrica": de_fabrica, "nombre": nombre, "escritorios": {}, "ordenes": []}
     muestreo.fase = f"{nombre} crear"
     antes = memoria()
     gente = clase[:n]
@@ -566,8 +580,7 @@ def nivel(modo, n, admin, clase, muestreo, sucesos, de_fabrica=False):
         datos = {i: {"persona": p["nombre"]} for i, p in mios}
         res["escritorios"] = datos
         if modo == "docente":
-            _, r = admin.json("POST", f"/api/despliegues/{despliegue}/encender", {})
-            res["orden_s"] = round(time.monotonic() - t0, 2)
+            _, r = pedir_orden(res, admin, "iniciar", "docente", f"/api/despliegues/{despliegue}/encender")
             res["ve_el_docente"] = r
             for f in (r or {}).get("fallos", []) if isinstance(r, dict) else []:
                 quien, _, motivo = f.partition(": ")
@@ -582,7 +595,7 @@ def nivel(modo, n, admin, clase, muestreo, sucesos, de_fabrica=False):
                 if CORTAR.is_set():
                     return
                 pulsado[i] = round(time.monotonic() - t0, 1)
-                c, r = p["web"].json("POST", f"/api/escritorios/{i}/encender", {})
+                c, r = pedir_orden(res, p["web"], "iniciar", p["nombre"], f"/api/escritorios/{i}/encender")
                 if c >= 300:
                     motivo = str((r or {}).get("error", r))
                     datos[i]["negado" if any(x in motivo for x in NEGADO) else "fallo"] = motivo
@@ -658,8 +671,7 @@ def nivel(modo, n, admin, clase, muestreo, sucesos, de_fabrica=False):
         muestreo.fase = f"{nombre} apagar"
         vivos = [i for i, _ in mios if estado(admin).get(i, {}).get("estado") == "listo"]
         t1 = time.monotonic()
-        apagar_todo(admin, despliegue)
-        res["orden_apagar_s"] = round(time.monotonic() - t1, 2)
+        apagar_todo(admin, despliegue, res)
         fin = t1 + 400
         while vivos and time.monotonic() < fin:
             e = estado(admin)
@@ -676,7 +688,7 @@ def nivel(modo, n, admin, clase, muestreo, sucesos, de_fabrica=False):
     except Corte as x:
         res["cortado"] = str(x)
         muestreo.fase = f"{nombre} apagado de emergencia"
-        apagar_todo(admin, despliegue)
+        apagar_todo(admin, despliegue, res)
         fin = time.monotonic() + 60
         while virsh("list", "--name").split() and time.monotonic() < fin:
             time.sleep(2)
@@ -708,7 +720,9 @@ def resumir_muestras(filas, nombre):
         x = [f for f in l if f["fase"] == f"{nombre} {fase}"]
         if x:
             r[fase] = {"cpu_media": round(sum(f["cpu"] for f in x) / len(x)), "cpu_max": max(f["cpu"] for f in x),
-                       **{k: max(f[k] for f in x) for k in ("iowait", "carga", "lee_mib", "escribe_mib", "presion_cpu", "presion_memoria", "presion_disco")}}
+                       "disco_parado_media": round(sum(f["disco_parado_todo"] for f in x) / len(x)),
+                       **{k: max(f[k] for f in x) for k in ("iowait", "carga", "lee_mib", "escribe_mib", "presion_cpu", "presion_memoria",
+                                                            "presion_disco", "disco_parado_algo", "disco_parado_todo")}}
     return r
 
 
@@ -718,6 +732,11 @@ def valores(res, campo):
 
 def tres(res, campo):
     l = valores(res, campo)
+    return f"{cuantil(l, .5)}/{cuantil(l, .9)}/{max(l)} ({len(l)})" if l else "-"
+
+
+def respuestas(res, que):
+    l = [o["respuesta_s"] for o in res["ordenes"] if o["orden"] == que]
     return f"{cuantil(l, .5)}/{cuantil(l, .9)}/{max(l)} ({len(l)})" if l else "-"
 
 
@@ -745,7 +764,8 @@ def mal(res):
 
 
 CABECERA = ["nivel", "VDI_RAM_MAX", "listos", "negados", "fallos", "listo s (med/p90/peor)", "fotograma s", "teclado s", "navegador s",
-            "apagado s", "QEMU MiB reposo/nav", "disp. MiB reposo/nav/mín", "swap ent/sal MiB", "motor MiB/swap", "KSM MiB", "CPU % iniciar med/máx",
+            "apagado s", "respuesta a iniciar s", "respuesta a apagar s",
+            "disco parado % iniciar/apagar (media)", "QEMU MiB reposo/nav", "disp. MiB reposo/nav/mín", "swap ent/sal MiB", "motor MiB/swap", "KSM MiB", "CPU % iniciar med/máx",
             "carga", "disco MiB/s lee/escr", "cumple"]
 
 
@@ -756,7 +776,8 @@ def fila(res):
     disp = [res.get(f, {}).get("disponible", "-") for f in ("reposo", "con_navegador")]
     return [res["nombre"], res.get("ram_max"), sum("listo" in x for x in e), sum("negado" in x for x in e) + len(res["sin_crear"]),
             sum("fallo" in x for x in e), tres(res, "listo"), tres(res, "fotograma"), tres(res, "teclado"), tres(res, "navegador"),
-            tres(res, "apagado"), f"{por_qemu(res, 'reposo') or '-'}/{por_qemu(res, 'con_navegador') or '-'}",
+            tres(res, "apagado"), respuestas(res, "iniciar"), respuestas(res, "apagar"),
+            f"{ini.get('disco_parado_media', '-')}/{m.get('apagar', {}).get('disco_parado_media', '-')}", f"{por_qemu(res, 'reposo') or '-'}/{por_qemu(res, 'con_navegador') or '-'}",
             f"{disp[0]}/{disp[1]}/{m.get('disponible_min', '-')}", f"{m.get('swap_entra_mib', '-')}/{m.get('swap_sale_mib', '-')}",
             f"{m.get('motor_max', '-')}/{m.get('motor_swap_max', '-')}",
             m.get("ksm_max", "-"), f"{ini.get('cpu_media', '-')}/{ini.get('cpu_max', '-')}", ini.get("carga", "-"),
@@ -805,6 +826,10 @@ def informe(todo, ruta):
     texto = "\n".join(lineas) + "\n"
     with open(os.path.join(ruta, "resumen.md"), "w") as f:
         f.write(texto)
+    with open(os.path.join(ruta, "ordenes.csv"), "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(("nivel", "hora", "orden", "quien", "respuesta_s", "codigo"))
+        w.writerows((r["nombre"], *o.values()) for r in todo["niveles"] for o in r["ordenes"])
     with open(os.path.join(ruta, "datos.json"), "w") as f:
         json.dump(todo, f, indent=1, ensure_ascii=False)
     return texto
