@@ -8,6 +8,7 @@ use crate::{
         motor::{Disco, Motor, de_fabrica},
     },
 };
+use crate::solo::motor::Contenido;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -25,7 +26,7 @@ mod prueba;
 pub(crate) const CARPETA: &str = "/var/lib/libvirt/images/vdi";
 /// Las órdenes que se han ido añadiendo. El principal no pide ninguna que el nodo no diga aquí: con un programa anterior se
 /// niega antes de tocar nada.
-const PUEDE: &[&str] = &["rehacer", "copiar", "suspender", "reanudar"];
+const PUEDE: &[&str] = &["rehacer", "copiar", "suspender", "reanudar", "ficha", "leer", "foto"];
 
 /// Lo que hay en la máquina del nodo.
 trait Aqui {
@@ -52,6 +53,11 @@ trait Aqui {
     /// Otro disco igual, con la misma base debajo. El de origen tiene que estar parado.
     fn copiar(&mut self, origen: &str, nuevo: &str) -> Result<(), Error>;
     fn borrar(&mut self, nombre: &str) -> Result<(), Error>;
+    /// Para las copias de seguridad: qué es ese disco y cómo leerlo.
+    fn contenido(&self, nombre: &str) -> Result<Option<Contenido>, Error>;
+    fn leer(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error>;
+    /// Un disco suelto con lo que tiene ahora uno en marcha. Dice si se ha podido congelar su sistema de archivos.
+    fn foto(&mut self, origen: &str, nuevo: &str) -> Result<bool, Error>;
     /// Guarda la memoria en el almacén y apaga la máquina.
     fn suspender(&mut self, uuid: &str, archivo: &str) -> Result<(), Error>;
     /// Lo que ocupa esa memoria. Nada: no está entera.
@@ -119,6 +125,15 @@ impl Aqui for Maquina {
         } else {
             self.0.borrar_disco(nombre)
         }
+    }
+    fn contenido(&self, nombre: &str) -> Result<Option<Contenido>, Error> {
+        self.0.contenido(nombre)
+    }
+    fn leer(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+        self.0.leer_disco(nombre)
+    }
+    fn foto(&mut self, origen: &str, nuevo: &str) -> Result<bool, Error> {
+        self.0.copia_viva(origen, nuevo, &|| Ok(()))
     }
     fn suspender(&mut self, uuid: &str, archivo: &str) -> Result<(), Error> {
         self.0.suspender(uuid, archivo)
@@ -540,6 +555,24 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
             estrenar(m.as_mut(), &mios, nuevo)?;
             m.copiar(origen, nuevo)?;
             salida(json!({"ok":true}))
+        }
+        // Para las copias de seguridad. Solo de los discos que puso el principal.
+        ["ficha", nombre] if mios.es(nombre) => {
+            let en_uso = m.discos()?.get(*nombre).is_some_and(|d| d.en_uso);
+            let c = m.contenido(nombre)?.ok_or("No se puede leer ese disco.")?;
+            salida(
+                json!({"largo":c.largo,"sello":c.sello,"capacidad":c.capacidad,"base":c.base,"ocupado":c.ocupado,"en_uso":en_uso}),
+            )
+        }
+        ["leer", nombre] if mios.es(nombre) => {
+            let mut sale = io::stdout().lock();
+            io::copy(&mut m.leer(nombre)?, &mut sale)?;
+            Ok(sale.flush()?)
+        }
+        ["foto", origen, nuevo] => {
+            let _turno = turno("cerrojo-copia")?;
+            estrenar(m.as_mut(), &mios, nuevo)?;
+            salida(json!({"congelado":m.foto(origen, nuevo)?}))
         }
         ["suspender", uuid, archivo, volumen] => {
             // Una orden cortada puede seguir aquí guardando: se espera a que acabe.

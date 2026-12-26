@@ -385,6 +385,9 @@ impl PortalSolo {
         }
         let (turno, persona) = self.escribir(huella, true, |t, p, _| {
             libre(t, &x.id, "Para el escritorio antes de recuperar su copia.")?;
+            if nodos::de(t, &x.id)?.is_some() {
+                return conflicto("Está en otro servidor, y allí no se puede recuperar una copia suelta.");
+            }
             let turno = self.turno("Recuperar escritorio")?;
             let que = format!(
                 "Recupera «{}» de {} desde la {}",

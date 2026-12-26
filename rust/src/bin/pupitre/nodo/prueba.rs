@@ -159,6 +159,31 @@ impl Aqui for Prueba {
         })?;
         Ok(fs::write(self.archivo(nuevo), bytes)?)
     }
+    fn contenido(&self, nombre: &str) -> Result<Option<Contenido>, Error> {
+        let Some(d) = self.discos()?.remove(nombre) else {
+            return Ok(None);
+        };
+        let largo = fs::metadata(self.archivo(nombre))?.len();
+        Ok(Some(Contenido {
+            capacidad: d.medida.capacidad,
+            ocupado: largo,
+            largo,
+            base: d.base,
+            sello: self.sello(nombre)?,
+        }))
+    }
+    fn leer(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+        Ok(Box::new(File::open(self.archivo(nombre))?))
+    }
+    fn foto(&mut self, origen: &str, nuevo: &str) -> Result<bool, Error> {
+        self.copiar(origen, nuevo)?;
+        // Suelta: con todo dentro, sin base debajo.
+        self.cambiar(|v| {
+            v["discos"][nuevo]["base"] = Value::Null;
+            Ok(())
+        })?;
+        Ok(false)
+    }
     fn borrar(&mut self, nombre: &str) -> Result<(), Error> {
         self.cambiar(|v| {
             let discos = v["discos"].as_object_mut().ok_or("No hay discos.")?;

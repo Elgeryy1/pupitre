@@ -666,7 +666,7 @@ fn reparar_bd(
             ins.execute([v])?;
         }
     }
-    olvidar_nodos(&db)?;
+    olvidar_nodos(&db, &nombres.values().cloned().collect())?;
     let integridad: String = db.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
     let mut fk = db.prepare("PRAGMA foreign_key_check")?;
     let hay_fk = fk.query([])?.next()?.is_some();
@@ -678,17 +678,55 @@ fn reparar_bd(
     Ok(())
 }
 
-/// Los discos de otros servidores no van en la copia y allí todo ha seguido su vida: tras restaurar no se habla con ellos
-/// hasta que administración los confirme otra vez, y no se borra nada de lo que hubiera apuntado.
-fn olvidar_nodos(db: &Connection) -> Result<(), Error> {
+/// Tras restaurar no se habla con los otros servidores hasta que administración los confirme otra vez, y no se borra nada de
+/// lo que hubiera apuntado. Un escritorio de otro servidor cuyos discos (el suyo y los de sus puntos) venían todos en la
+/// copia pasa al principal, que ya los tiene. Si falta alguno, sigue apuntado allí, donde están sus datos.
+fn olvidar_nodos(db: &Connection, traidos: &BTreeSet<String>) -> Result<(), Error> {
     if db
         .prepare("SELECT 1 FROM sqlite_master WHERE name='nodos'")?
         .exists([])?
     {
+        traer_de_nodos(db, traidos)?;
         db.execute_batch(
             "UPDATE nodos SET identidad='',clave=''; DELETE FROM nodo_borrar; DELETE FROM nodo_plantillas;
              UPDATE nodo_escritorios SET encender=0,uuid=(SELECT uuid FROM escritorios WHERE id=escritorio);",
         )?;
+    }
+    Ok(())
+}
+
+fn traer_de_nodos(db: &Connection, traidos: &BTreeSet<String>) -> Result<(), Error> {
+    if traidos.is_empty() {
+        return Ok(());
+    }
+    let filas = db
+        .prepare(
+            "SELECT n.escritorio,e.volumen FROM nodo_escritorios n JOIN escritorios e ON e.id=n.escritorio
+             UNION ALL SELECT n.escritorio,p.volumen FROM nodo_escritorios n JOIN puntos p ON p.escritorio=n.escritorio",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+    let faltan: BTreeSet<&str> = filas
+        .iter()
+        .filter(|(_, v)| !traidos.contains(v))
+        .map(|(e, _)| e.as_str())
+        .collect();
+    let vienen: BTreeSet<&str> = filas
+        .iter()
+        .map(|(e, _)| e.as_str())
+        .filter(|e| !faltan.contains(e))
+        .collect();
+    for id in vienen {
+        // La memoria guardada no va en la copia: se queda allí, y aquí arranca desde su disco.
+        if db.execute("DELETE FROM suspendidos WHERE escritorio=?", [id])? > 0 {
+            db.execute(
+                "UPDATE escritorios SET estado=CASE WHEN estado IN('suspendido','suspendiendo') THEN 'apagado' ELSE estado END,
+                 aviso='Se ha descartado lo que quedó abierto al suspender.' WHERE id=?",
+                [id],
+            )?;
+        }
+        db.execute("DELETE FROM nodo_trabajos WHERE escritorio=?", [id])?;
+        db.execute("DELETE FROM nodo_escritorios WHERE escritorio=?", [id])?;
     }
     Ok(())
 }
@@ -1536,7 +1574,7 @@ mod tests {
     #[test]
     fn restaurar_pide_confirmar_otra_vez_los_nodos() {
         let db = Connection::open_in_memory().unwrap();
-        olvidar_nodos(&db).unwrap(); // una copia de antes de que hubiera nodos
+        olvidar_nodos(&db, &BTreeSet::new()).unwrap(); // una copia de antes de que hubiera nodos
         db.execute_batch("CREATE TABLE escritorios(id TEXT PRIMARY KEY, uuid TEXT);")
             .unwrap();
         // Solo las tablas de los nodos: las demás cuelgan de otras que aquí no están.
@@ -1551,7 +1589,7 @@ mod tests {
              INSERT INTO nodo_borrar(nodo,volumen) VALUES(1,'x');",
         )
         .unwrap();
-        olvidar_nodos(&db).unwrap();
+        olvidar_nodos(&db, &BTreeSet::new()).unwrap();
         let queda: (String, String, i64, i64) = db
             .query_row(
                 "SELECT identidad,uuid,encender,(SELECT count(*) FROM nodo_borrar) FROM nodos,nodo_escritorios",

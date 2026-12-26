@@ -23,7 +23,7 @@ use std::{
     time::Duration,
 };
 
-mod enlace;
+pub(in crate::solo) mod enlace;
 mod hilo;
 pub(super) mod ordenes;
 mod reparto;
@@ -97,6 +97,8 @@ pub(crate) struct Dentro {
     pub copias: HashMap<(i64, String), Copia>,
     /// Los escritorios cuyo disco se está copiando en su nodo.
     pub obras: BTreeSet<String>,
+    /// Discos de paso que una copia de seguridad está leyendo: la limpieza aún no los borra.
+    pub reservados: BTreeSet<String>,
 }
 pub struct Red {
     pub carpeta: PathBuf,

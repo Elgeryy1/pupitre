@@ -1230,6 +1230,9 @@ fn limpiar(p: &PortalSolo, red: &Arc<Red>, enlace: &Enlace) -> Result<(), Error>
         })?
     };
     for v in borrar {
+        if red.dentro().reservados.contains(&v) {
+            continue;
+        }
         match orden(enlace, &["borrar", &v], None) {
             Ok(()) => {
                 let mut e = p.estado()?;
