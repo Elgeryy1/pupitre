@@ -347,7 +347,7 @@ fn inodo(ruta: &Path) -> Option<u64> {
     fs::symlink_metadata(ruta).ok().map(|m| m.ino())
 }
 
-fn solo_leer(base: &Path) -> Result<Connection, Error> {
+pub(crate) fn solo_leer(base: &Path) -> Result<Connection, Error> {
     let db = Connection::open_with_flags(
         base,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -357,7 +357,7 @@ fn solo_leer(base: &Path) -> Result<Connection, Error> {
 }
 
 /// Copia entera de un solo instante, también con el portal en marcha.
-fn copiar_base(origen: &Path, destino: &Path) -> Result<(), Error> {
+pub(crate) fn copiar_base(origen: &Path, destino: &Path) -> Result<(), Error> {
     quitar(destino)?;
     drop(
         OpenOptions::new()
@@ -1356,7 +1356,25 @@ impl Cambio {
                 return Err(e);
             }
         };
-        if let Err(e) = self.poner(nueva, venv, base, unidad, &guarda, |c| {
+        // Con el portal ya parado: la base antigua, con los discos de ahora. Tal cual, sus limpiezas borrarían trabajo.
+        let casada = match base {
+            Some(b) if self.base.exists() => {
+                let destino = self.obra.join("portal.db");
+                match crate::volver::casar(b, &guarda.join("portal.db"), &destino) {
+                    Ok(_) => Some(destino),
+                    Err(e) => {
+                        quitar(&self.en_curso)?;
+                        let _ = fs::remove_dir_all(&guarda);
+                        if activo {
+                            self.sc(&["start", &self.servicio]);
+                        }
+                        return Err(format!("{e} No se ha cambiado nada.").into());
+                    }
+                }
+            }
+            x => x.map(Path::to_path_buf),
+        };
+        if let Err(e) = self.poner(nueva, venv, casada.as_deref(), unidad, &guarda, |c| {
             c.comprobar(a, estaba.as_ref(), &antes)
         }) {
             let (motivo, extra) = if e.is::<NoVa>() {
@@ -1534,6 +1552,17 @@ impl Cambio {
             self.pregunta("Se pierde lo hecho en el portal desde entonces.")?;
         }
         no_cortar()?;
+        // Tarde, y con la base de antes: casada con los discos de ahora, como al volver a mano.
+        let antigua = self.versiones.join(&m.guarda).join("portal.db");
+        if ahora() - m.cuando > 1800.0 && antigua.is_file() && self.base.exists() {
+            self.parar()?;
+            let obra = self.versiones.join(".casada.db");
+            if let Err(e) = crate::volver::casar(&antigua, &self.base, &obra) {
+                self.sc(&["start", &self.servicio]);
+                return Err(format!("{e} No se ha cambiado nada.").into());
+            }
+            fs::rename(&obra, &antigua)?;
+        }
         let bien = self.deshacer(&m)?;
         self.historial(&m.de, &m.a, false, "Se cortó a la mitad.");
         if !bien {
@@ -1583,13 +1612,36 @@ impl Cambio {
             fecha(hasta)
         ));
         if vieja {
-            let nuevos = match ids(&self.base)?.difference(&ids(&antigua)?).count() {
+            // Se prueba ya, antes de parar nada: si no cuadra, se dice ahora.
+            self.vaciar_obra()?;
+            let c = crate::volver::casar(&antigua, &self.base, &self.obra.join("portal.db"))
+                .map_err(|e| format!("{e} No se ha cambiado nada."))?;
+            let nuevos = match c.nuevos.len() {
                 0 => String::new(),
                 n => format!(", también los {n} escritorios creados después"),
             };
             di(&format!(
-                "OJO: la {a} no entiende los datos de ahora. Volverían las cuentas, los escritorios y los ajustes de ese día y se perdería lo hecho en el portal desde entonces{nuevos}. Lo de ahora se guarda, por si te arrepientes. Los archivos de dentro de los escritorios no cambian."
+                "OJO: la {a} no entiende los datos de ahora. Volverían las cuentas y los ajustes de ese día y se perdería lo hecho en el portal desde entonces{nuevos}. Los escritorios de antes siguen con su disco de ahora. Lo de ahora se guarda, por si te arrepientes."
             ));
+            if !c.nuevos.is_empty() {
+                di(&format!(
+                    "Dejan de verse (páralos antes): {}.",
+                    c.nuevos.join(", ")
+                ));
+            }
+            if !c.sin_disco.is_empty() {
+                di(&format!(
+                    "Borrados del todo después, vuelven sin disco: {}.",
+                    c.sin_disco.join(", ")
+                ));
+            }
+            if !c.discos.is_empty() {
+                di(&format!(
+                    "{} discos que la {a} no conoce se quedan en el almacén de discos, sin borrarse: {}.",
+                    c.discos.len(),
+                    c.discos.join(", ")
+                ));
+            }
             if self.si && !self.perder {
                 return Err("Para aceptarlo sin preguntar, añade --perder-lo-nuevo. No se ha cambiado nada.".into());
             }
@@ -1667,13 +1719,6 @@ impl Cambio {
             di(&l);
         }
     }
-}
-
-/// Los escritorios que hay en una base.
-fn ids(base: &Path) -> Result<HashSet<String>, Error> {
-    let db = solo_leer(base)?;
-    let mut q = db.prepare("SELECT id FROM escritorios")?;
-    Ok(q.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)
 }
 
 /// Bloquea: hay que llamarla fuera del hilo de tokio.

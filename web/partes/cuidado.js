@@ -50,7 +50,8 @@ function versiones() {
     .map(([k, t]) => h("div", { class: "dato" }, h("dt", {}, k), h("dd", {}, t)))),
   u && !u.bien && h("p", { class: "nota mal" }, `El ${cuando(u.cuando)} se intentó pasar a la ${u.a} y se volvió atrás. ${u.motivo}`),
   h("details", {}, h("summary", {}, "Cómo actualizar"), h("p", {}, "Copia la versión nueva al servidor y ejecuta en una terminal, dentro de la carpeta del portal:"), h("p", {}, h("code", { class: "orden" }, "bash actualizar.sh carpeta-o-archivo-de-la-versión-nueva")),
-    h("p", { class: "tenue" }, "Los escritorios no se apagan. Si la versión nueva no funciona, vuelve sola a esta con sus datos."), h("p", {}, "Para volver a la anterior a mano:"), h("p", {}, h("code", { class: "orden" }, "bash actualizar.sh --volver")))));
+    h("p", { class: "tenue" }, "Los escritorios no se apagan. Si la versión nueva no funciona, vuelve sola a esta con sus datos."), h("p", {}, "Para volver a la anterior a mano:"), h("p", {}, h("code", { class: "orden" }, "bash actualizar.sh --volver")),
+    h("p", { class: "tenue" }, "Con contenedores: \"bash contenedores/actualizar.sh\" para actualizar y \"bash contenedores/actualizar.sh volver\" para volver."))));
 }
 ganchos.servidor.push(() => {
   if (!reloj && Date.now() - hora > 1000) reloj = setTimeout(leer, x ? 20000 : 0);
