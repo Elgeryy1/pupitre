@@ -104,6 +104,13 @@ async def escritorio(nav, url, datos, s):
         assert await pag.evaluate("document.activeElement.tagName") == "CANVAS", f"{t} saca el foco del escritorio"
     await pag.keyboard.press("Control+Alt+Shift+KeyM")
     assert await pag.evaluate("document.activeElement.id") == "volver", "el atajo no lleva a los botones"
+    await pag.keyboard.press("Tab")
+    await pag.keyboard.press("Shift+Tab")
+    r = await pag.evaluate("""() => { const l = (c) => c.match(/[\\d.]+/g).slice(0, 3).map((x) => x / 255).map((x) => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)
+        .reduce((s, x, i) => s + x * [0.2126, 0.7152, 0.0722][i], 0);
+      const a = l(getComputedStyle(document.activeElement).outlineColor), b = l(getComputedStyle(document.querySelector('.barra')).backgroundColor);
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }""")
+    assert r >= 3, f"el anillo del foco casi no se ve en la barra: {r:.1f}:1"
     await pulsa(pag, "Pedir ayuda")
     await pag.wait_for_function("[...document.querySelectorAll('button')].some((b) => b.textContent.startsWith('Ayuda pedida'))")
     assert uno(datos, "SELECT COUNT(*) FROM ayudas") == 1
