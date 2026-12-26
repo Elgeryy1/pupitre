@@ -469,7 +469,7 @@ struct Plan {
     cortar: Arc<AtomicBool>,
     pct: Arc<AtomicU8>,
     /// Que las faenas y la vigilancia no lo toquen mientras está «copiando».
-    _reserva: Option<Reserva>,
+    reserva: Vec<Reserva>,
 }
 
 /// El escritorio aparece ya, «copiando», con los límites de siempre. El disco se le pone después.
@@ -525,7 +525,7 @@ fn pedir(c: &mut Contexto<'_>, real: Option<&central::Real>) -> Res<(Cambio, Pla
         capacidad,
         cortar,
         pct,
-        _reserva: real.map(|r| Reserva::nueva(r, &uuid)),
+        reserva: real.map(|r| Reserva::nueva(r, &uuid)).into_iter().collect(),
     };
     Ok((cambio, plan))
 }
@@ -577,7 +577,7 @@ impl Read for Contado {
     }
 }
 
-fn meter(p: &PortalSolo, plan: &Plan) -> Result<(), Error> {
+fn meter(p: &PortalSolo, plan: &mut Plan) -> Result<(), Error> {
     let salida = plan.carpeta.join("salida.qcow2");
     let f = fs::File::open(salida)?;
     let total = f.metadata()?.len();
@@ -593,7 +593,7 @@ fn meter(p: &PortalSolo, plan: &Plan) -> Result<(), Error> {
     obra.meter(&plan.volumen, plan.capacidad, &mut datos, total)
         .map_err(|e| e.to_string())?;
     let id = &plan.ficha.escritorio;
-    obra.terminar(|t, _| {
+    obra.terminar_soltando(&mut plan.reserva, |t, _| {
         let n = t.execute(
             "UPDATE escritorios SET estado='apagado',aviso='',volumen=? WHERE id=? AND estado='copiando'",
             params![plan.volumen, id],
@@ -620,8 +620,8 @@ fn deshacer(bd: &Connection, m: &mut dyn Motor, id: &str, ahora: f64) -> Result<
     Ok(())
 }
 
-fn copiar_al_almacen(p: &PortalSolo, plan: Plan) {
-    let hecho = meter(p, &plan);
+fn copiar_al_almacen(p: &PortalSolo, mut plan: Plan) {
+    let hecho = meter(p, &mut plan);
     let mut f = plan.ficha.clone();
     if let Err(e) = &hecho {
         eprintln!("No se ha podido crear el escritorio de un disco traído: {e}");

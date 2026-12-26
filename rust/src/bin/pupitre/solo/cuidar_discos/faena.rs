@@ -129,8 +129,9 @@ struct Apartado<'a> {
 impl Drop for Apartado<'_> {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.carpeta);
+        let maquina = self._maquina.take();
         let hecho = self.p.estado().and_then(|mut e| {
-            e.bd.a_la_vez(|bd| {
+            let hecho = e.bd.a_la_vez(|bd| {
                 let (tabla, clave) = self.t.tabla();
                 if let Some(antes) = &self.antes {
                     bd.execute(
@@ -143,7 +144,10 @@ impl Drop for Apartado<'_> {
                     params![self.t.id, self.t.cual],
                 )?;
                 Ok(())
-            })
+            });
+            // Antes que el portal: quien lo vea apagado ya puede encenderlo.
+            drop(maquina);
+            hecho
         });
         if hecho.is_err() {
             eprintln!("No se ha podido soltar un disco que se estaba cuidando.");

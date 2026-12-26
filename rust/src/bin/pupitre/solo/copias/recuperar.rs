@@ -77,6 +77,9 @@ impl Obra<'_> {
         self.reales.push(Reserva::nueva(r, clave));
         Ok(())
     }
+    pub(in crate::solo) fn cogidas(&mut self) -> &mut Vec<Reserva> {
+        &mut self.reales
+    }
     /// Que las faenas y la vigilancia no lo toquen mientras está «copiando».
     pub(in crate::solo) fn reservar_escritorio(&mut self, id: &str) -> Res<()> {
         let uuid = {
@@ -211,16 +214,31 @@ impl Obra<'_> {
     }
     /// Todo a la vez: si falla el apunte, los discos no cuentan.
     pub(in crate::solo) fn terminar(
+        self,
+        f: impl FnMut(&Transaction<'_>, f64) -> Result<(), Error>,
+    ) -> Res<()> {
+        self.terminar_soltando(&mut Vec::new(), f)
+    }
+    /// Lo reservado, aquí y en `otras`, se suelta si sale bien, a la vez que se publica: con el portal aún cogido.
+    pub(in crate::solo) fn terminar_soltando(
         mut self,
+        otras: &mut Vec<Reserva>,
         mut f: impl FnMut(&Transaction<'_>, f64) -> Result<(), Error>,
     ) -> Res<()> {
         if self.p.real().is_ok() {
-            self.p.obrar(Duration::ZERO, |t, m| {
-                for (n, capacidad, base) in &self.nuevos {
-                    m.incorporar(n, *capacidad, base.as_deref())?;
-                }
-                f(t, segundos()?)
-            })?;
+            self.p.obrar_y(
+                Duration::ZERO,
+                |t, m| {
+                    for (n, capacidad, base) in &self.nuevos {
+                        m.incorporar(n, *capacidad, base.as_deref())?;
+                    }
+                    f(t, segundos()?)
+                },
+                |_| {
+                    self.reales.clear();
+                    otras.clear();
+                },
+            )?;
         } else {
             let Estado { bd, motor, .. } = &mut *self.p.estado()?;
             let (mut m, ahora) = (motor.clone(), hora()?);

@@ -255,3 +255,66 @@ async fn muchas_ordenes_a_la_vez_y_una_que_falla() -> Result<(), Error> {
     }
     Err(format!("No terminan: {:?}", b.lista("otra").await?).into())
 }
+
+/// Se para justo cuando algo acaba de dejar `id` en `como` y, ahí, lo enciende: tiene que poder.
+/// `pedir` es lo que lo pone a trabajar.
+async fn se_enciende_al_publicarse(
+    b: &Banco,
+    id: &str,
+    como: &str,
+    pedir: (&str, String, Value),
+) -> Result<(), Error> {
+    let (avisa, avisado) = std::sync::mpsc::channel();
+    let (sigue, espera) = std::sync::mpsc::channel::<()>();
+    let (p, escritorio, como) = (b.portal.clone(), id.to_owned(), como.to_owned());
+    let mut hecho = false;
+    *b.portal.real()?.cola.pausa.lock().expect("pausa") = Some(Box::new(move || {
+        let estado: Option<String> = p.estado().ok().and_then(|e| {
+            let sql = "SELECT estado FROM escritorios WHERE id=?";
+            e.bd.0.query_row(sql, [&escritorio], |f| f.get(0)).ok()
+        });
+        if !hecho && estado.as_deref() == Some(como.as_str()) {
+            hecho = true;
+            let _ = avisa.send(());
+            let _ = espera.recv_timeout(Duration::from_secs(20));
+        }
+    }));
+    let (quien, ruta, datos) = pedir;
+    let (s, r) = b.pedir(quien, "POST", &ruta, datos).await?;
+    assert!(s == 200 || s == 202, "{ruta}: {s} {r}");
+    tokio::task::block_in_place(|| avisado.recv_timeout(Duration::from_secs(30)))?;
+    assert_eq!(b.orden("alu", id, "encender").await?, 200, "{ruta}");
+    sigue.send(())?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lo_que_se_ve_apagado_se_puede_encender_al_acabar_de_restaurar() -> Result<(), Error> {
+    let b = banco(1).await?;
+    trabajos::abrir(&b.portal)?;
+    b.portal.vigilar_motor()?;
+    let pedir = ("alu", "escritorios/f0/restaurar".into(), json!({}));
+    se_enciende_al_publicarse(&b, "f0", "apagado", pedir).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lo_que_se_ve_apagado_se_puede_encender_al_guardar_un_punto() -> Result<(), Error> {
+    let b = banco(1).await?;
+    trabajos::abrir(&b.portal)?;
+    b.portal.vigilar_motor()?;
+    let pedir = ("alu", "discos/f0/puntos".into(), json!({"nombre":"Antes"}));
+    se_enciende_al_publicarse(&b, "f0", "apagado", pedir).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn una_orden_que_falla_se_puede_repetir_en_cuanto_se_ve() -> Result<(), Error> {
+    let b = banco(1).await?;
+    b.maquinas.poner(
+        json!({"maquinas":{}}),
+        json!({"crear":[{"mal":[1,"no se puede"]}]}),
+    );
+    trabajos::abrir(&b.portal)?;
+    b.portal.vigilar_motor()?;
+    let pedir = ("alu", "escritorios/f0/encender".into(), json!({}));
+    se_enciende_al_publicarse(&b, "f0", "error", pedir).await
+}

@@ -548,15 +548,23 @@ impl PortalSolo {
                 ));
             }
         }
-        let hecho = self.copiar_y_cambiar(obra, cosa, discos, destino, antes.as_deref());
+        let hecho = self.copiar_y_cambiar(
+            (obra, &mut guarda),
+            cosa,
+            discos,
+            destino,
+            antes.as_deref(),
+        );
         if hecho.is_err() && escritorio {
-            self.escribir_solo(|t| {
+            let mut e = self.estado()?;
+            e.bd.a_la_vez(|t| {
                 t.execute(
                     "UPDATE escritorios SET estado=?2 WHERE id=?1 AND estado='copiando'",
                     [&cosa.id, antes.as_deref().unwrap_or("apagado")],
                 )?;
                 Ok(())
             })?;
+            guarda.cogidas().clear();
         }
         hecho
     }
@@ -568,7 +576,7 @@ impl PortalSolo {
     }
     fn copiar_y_cambiar(
         &self,
-        mut obra: Obra<'_>,
+        (mut obra, guarda): (Obra<'_>, &mut Obra<'_>),
         cosa: &Cosa,
         discos: &[Disco],
         destino: Option<&str>,
@@ -615,7 +623,7 @@ impl PortalSolo {
         if encima {
             return Err(mal("Ha nacido un disco que sale de este."));
         }
-        obra.terminar(|t, _| {
+        obra.terminar_soltando(guarda.cogidas(), |t, _| {
             for d in discos {
                 let cambio = [&d.nuevo, &d.viejo];
                 let n = if cosa.tipo == "escritorio" {
@@ -643,6 +651,10 @@ impl PortalSolo {
             }
             Ok(())
         })?;
+        #[cfg(test)]
+        if let Ok(r) = self.real() {
+            r.cola.parar_aqui();
+        }
         // Ya está movido. Si ahora no se puede quitar lo de antes, se quitará más tarde.
         let limpio = self
             .estado()
