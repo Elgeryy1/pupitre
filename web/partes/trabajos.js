@@ -39,11 +39,14 @@ const fila = (t) => [
 const deCopia = () => copia && h("div", { class: "caja", role: "status" }, h("strong", {}, "Copia de seguridad"), h("p", { class: "tenue" }, copia.texto),
   copia.total > 0 ? h("progress", { max: copia.total, value: copia.hecho, "aria-label": "Progreso de la copia" }) : chapa("marcha"));
 
+// En el móvil cada trabajo va uno debajo de otro: con un porqué largo, en columnas no se lee y los botones quedan fuera.
+const apilada = (c) => (c.classList.add("apilada"), c);
+
 function ver() {
   if (!reloj) reloj = setTimeout(leer, 0);
   const cabeza = cinta("Trabajos", "Lo que se está haciendo, lo que espera y cómo ha acabado");
   if (!x) return [cabeza, h("p", { class: "tenue" }, "Cargando…")];
-  return [cabeza, deCopia(), x.trabajos.length ? cuadro(["Trabajo", "Estado", "Tiempo", "Acciones"], x.trabajos.map(fila))
+  return [cabeza, deCopia(), x.trabajos.length ? apilada(cuadro(["Trabajo", "Estado", "Tiempo", "Acciones"], x.trabajos.map(fila)))
     : !copia && vacio("No hay nada pendiente", "Aquí aparece lo que pidas: iniciar, parar, restaurar o guardar.")];
 }
 
