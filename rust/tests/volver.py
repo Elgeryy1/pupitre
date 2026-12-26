@@ -260,9 +260,10 @@ async def todas_las_tablas(cliente):
         assert propias <= nuevas, propias - nuevas
         rellenar(datos, nuevas)
         # Lo que se negaría tiene su prueba aparte: aquí se quita para poder volver y se pone después.
-        negadas = ["nodo_escritorios", "suspendidos", "redes_centro", "reto_aperturas"]
+        negadas = ["nodo_escritorios", "suspendidos", "redes_centro"]
         for tabla in negadas:
             filas(datos, f"DELETE FROM {tabla}")
+        filas(datos, "UPDATE reto_aperturas SET abierta=0")
         nuevas -= set(negadas)
         cuantas = {t: filas(datos, f"SELECT COUNT(*) FROM {t}")[0][0] for t in nuevas}
         assert all(cuantas.values()), cuantas
