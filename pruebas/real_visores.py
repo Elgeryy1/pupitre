@@ -243,8 +243,8 @@ def prueba_aislamiento(nav, a, i):
     a(f"visores/{i}", {"rdp": True}); a(f"escritorios/{i}/apagar", {}); esperar(a, i, "apagado"); escritorio(a)
     j = escritorio(a, "Vecino", visores={"rdp": True})
     for x in (i, j):
-        vm(x, "cd /tmp; setsid python3 -m http.server 8000 >/dev/null 2>&1 &")
-    time.sleep(2)
+        # Con el equipo cargado tarda en abrir el puerto, y sin él abierto lo de abajo no probaría nada.
+        vm(x, "cd /tmp; setsid python3 -m http.server 8000 >/dev/null 2>&1 & n=0; until curl -s -m 2 -o /dev/null http://127.0.0.1:8000/; do n=$((n+1)); [ $n -lt 60 ] || break; sleep .5; done", 90)
     ips = lambda x: vm(x, "ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1").split()
     ok("cada uno se oye a sí mismo", all(vm(x, "curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/") == "200" for x in (i, j)))
     # En un servidor que es él mismo una máquina virtual, su dirección puede ser la que el escritorio tiene en la tarjeta de RDP.
