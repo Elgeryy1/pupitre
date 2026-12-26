@@ -541,3 +541,114 @@ async fn el_borrado_que_se_rinde_se_puede_pedir_otra_vez() -> Result<(), Error> 
     fuera("f2").await?;
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lo_de_una_baja_o_un_despliegue_se_vuelve_a_probar_una_vez_al_dia() -> Result<(), Error> {
+    let b = banco(2).await?;
+    b.portal.vigilar_motor()?;
+    let _ = b.portal.descanso.set(Duration::from_millis(100));
+    let pon = |sql: &str| -> Result<(), Error> {
+        b.portal.estado()?.bd.0.execute(sql, [])?;
+        Ok(())
+    };
+    let repasar = |cuando: std::time::Instant| -> Result<(), Error> {
+        {
+            let mut e = b.portal.estado()?;
+            let crate::solo::Estado { bd, motor, .. } = &mut *e;
+            let ahora = crate::solo::segundos()?;
+            crate::solo::bajas::retomar(bd, motor, ahora)?;
+            crate::solo::despliegues::seguir(bd, motor, ahora)?;
+        }
+        b.portal.repasar_rendidos(cuando)
+    };
+    let mudo = || {
+        let mal = vec![json!({"mal":[38,"Cannot recv data: Connection reset by peer"]}); 500];
+        b.maquinas
+            .fallar(json!({"destruir con cuidado":mal.clone(),"destruir":mal}));
+    };
+    for id in ["f0", "f1"] {
+        assert_eq!(b.orden("alu", id, "encender").await?, 200);
+        b.hasta(|| b.estado_de(id).is_ok_and(|e| e == "listo"))
+            .await?;
+    }
+    pon("INSERT OR REPLACE INTO ajustes VALUES('papelera','{\"horas\":0}')")?;
+    mudo();
+    for id in ["f0", "f1"] {
+        let ruta = format!("escritorios/{id}");
+        let (s, r) = b.pedir("alu", "DELETE", &ruta, json!({})).await?;
+        assert_eq!(s, 200, "{r}");
+        b.hasta(|| {
+            b.uno::<String>(&format!("SELECT aviso FROM escritorios WHERE id='{id}'"))
+                .is_ok_and(|a| a.contains("No se repetirá"))
+        })
+        .await?;
+    }
+    pon(
+        "INSERT INTO despliegues(id,nombre,categoria,creado,borrando) VALUES('d1','D','alumno',0,1)",
+    )?;
+    pon("UPDATE escritorios SET despliegue='d1' WHERE id='f1'")?;
+    pon("INSERT INTO bajas(tipo,clave) VALUES('persona','88')")?;
+
+    // Antes de tiempo no se toca nada, y administración ve qué falta y por qué.
+    let intentos = b.maquinas.diario("destruir con cuidado").len();
+    for _ in 0..3 {
+        repasar(std::time::Instant::now())?;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    assert_eq!(b.maquinas.diario("destruir con cuidado").len(), intentos);
+    let dicho = b.uno::<String>("SELECT aviso FROM bajas WHERE clave='88'")?;
+    assert!(
+        dicho.starts_with("Falta borrar «F0»") && dicho.contains("una vez al día"),
+        "{dicho}"
+    );
+    let (_, r) = b.pedir("otra", "GET", "estado", json!({})).await?;
+    let d = r["despliegues"][0]["pendiente"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(d.starts_with("Falta borrar "), "{r}");
+
+    // Al día siguiente lo intenta las mismas tres veces y, si sigue mudo, lo vuelve a dejar.
+    let manana = std::time::Instant::now() + Duration::from_secs(25 * 3600);
+    b.portal.repasar_rendidos(manana)?;
+    // Como el repaso de cada medio minuto: uno que la vigilancia tenga «arrancando» se coge en la vuelta siguiente.
+    b.hasta(|| {
+        let _ = repasar(std::time::Instant::now());
+        b.uno::<i64>("SELECT count(*) FROM escritorios WHERE aviso LIKE '%No se repetirá%'")
+            .is_ok_and(|n| n == 2)
+    })
+    .await?;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        b.maquinas.diario("destruir con cuidado").len(),
+        intentos * 2
+    );
+
+    // Al otro, con el motor bien, se borra solo.
+    b.maquinas.fallar(json!({}));
+    b.portal
+        .repasar_rendidos(manana + Duration::from_secs(25 * 3600))?;
+    b.hasta(|| {
+        let _ = repasar(std::time::Instant::now());
+        b.uno::<i64>("SELECT count(*) FROM escritorios WHERE id IN('f0','f1')")
+            .is_ok_and(|n| n == 0)
+    })
+    .await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lo_de_una_baja_se_vuelve_a_probar_al_arrancar() -> Result<(), Error> {
+    let sql = format!(
+        "INSERT INTO personas(id,usuario,nombre,grupo,rol,clave,cambiar,creado) SELECT 88,'ido','Ido','Z','alumno',clave,0,0 FROM personas LIMIT 1;
+        INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado,so,aviso)
+        VALUES('z','Z',88,88,'base','00000000-0000-0000-0000-000000000099','vdi-z',64,1,'aislada','error',0,'linux','{}');
+        INSERT INTO bajas(tipo,clave) VALUES('persona','88');",
+        crate::solo::faenas::borrado_rendido()
+    );
+    let b = Banco::nuevo(&sql).await?;
+    assert_eq!(
+        b.uno::<i64>("SELECT count(*) FROM escritorios WHERE id='z'")?,
+        0
+    );
+    Ok(())
+}
