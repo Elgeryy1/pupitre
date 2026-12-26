@@ -1,5 +1,6 @@
 """Ampliar, liberar y medios con el controlador de pruebas de libvirt, que ni amplía ni escribe discos: aquí se ve que lo denegado es igual
 que en Python y que un fallo o una caída no dejan nada a medias. Lo que sale bien está en src/bin/pupitre/solo/obras/pruebas.rs."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 from contextlib import closing
 import hashlib
@@ -96,7 +97,7 @@ async def caida(cliente):
     os.environ["VDI_PRUEBA_WINDOWS"] = json.dumps({"tam": len(EXE), "huella": hashlib.sha256(EXE).hexdigest(), "url": "https://127.0.0.1:9/x.exe", "archivo": "x.exe"})
     async with portales(inicio, Lento()) as (a, _, datos, sesiones):
         proceso = await arrancar(datos)
-        base = (await asyncio.wait_for(proceso.stdout.readline(), 20)).decode().strip().removeprefix("Pupitre en ")
+        base = (await asyncio.wait_for(proceso.stdout.readline(), PLAZO_ARRANQUE)).decode().strip().removeprefix("Pupitre en ")
         i = await alta(cliente, base, sesiones["docente"])
         async def lento():
             yield ISO[:50000]

@@ -1,4 +1,5 @@
 """Prueba de extremo a extremo con el portal original y el motor de sus unitarias."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 import os
 from pathlib import Path
@@ -73,7 +74,7 @@ async def probar(datos):
     proceso = await asyncio.create_subprocess_exec(sys.argv[1], stdout=asyncio.subprocess.PIPE,
         env={**os.environ, "VDI_PUERTO": "0", "PUPITRE_PUERTO_PYTHON": str(puerto), "VDI_DATOS": str(datos)})
     try:
-        base = (await asyncio.wait_for(proceso.stdout.readline(), 10)).decode().strip().removeprefix("Pupitre en ")
+        base = (await asyncio.wait_for(proceso.stdout.readline(), PLAZO_ARRANQUE)).decode().strip().removeprefix("Pupitre en ")
         assert base.startswith("http://127.0.0.1:")
         origen = {"Origin": base}
         async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as c:

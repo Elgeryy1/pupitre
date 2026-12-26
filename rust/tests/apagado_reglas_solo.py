@@ -1,4 +1,5 @@
 """Reglas de apagado por tipo de cuenta, grupo y persona: permisos, lo que se aplica y que sobreviven a un corte."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 from contextlib import closing
 import sqlite3
@@ -24,7 +25,7 @@ def filas(datos, sql):
 
 async def portal(datos):
     p = await arrancar(datos)
-    linea = (await asyncio.wait_for(p.stdout.readline(), 10)).decode().strip()
+    linea = (await asyncio.wait_for(p.stdout.readline(), PLAZO_ARRANQUE)).decode().strip()
     assert linea.startswith("Pupitre en "), linea
     return p, linea.removeprefix("Pupitre en ")
 

@@ -1,5 +1,6 @@
 """Traer un centro desde otro portal (solo Rust): permisos, archivos hostiles, ensayo, choques, repetir,
 caída y reanudar, falta de sitio y deshacer. Los discos son qcow2 de verdad y pequeños."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 from contextlib import asynccontextmanager, closing
 import hashlib
@@ -120,7 +121,7 @@ async def abierto(cliente, datos, sesiones):
     (datos / "discos-de-prueba").mkdir(exist_ok=True)
     p = await arrancar(datos)
     try:
-        linea = (await asyncio.wait_for(p.stdout.readline(), 10)).decode().strip()
+        linea = (await asyncio.wait_for(p.stdout.readline(), PLAZO_ARRANQUE)).decode().strip()
         assert linea.startswith("Pupitre en http://127.0.0.1:"), (linea, await p.stderr.read())
         yield Portal(cliente, linea.removeprefix("Pupitre en "), datos, sesiones, p)
     finally:

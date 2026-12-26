@@ -1,4 +1,5 @@
 """Un servidor nuevo: la carpeta de datos no existe y Python no ha corrido nunca. Lo que crea Rust es lo que habría creado Python."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 from contextlib import closing
 import json
@@ -76,7 +77,7 @@ async def una_vez(datos, **entorno):
     with patch.dict(os.environ, entorno):
         p = await arrancar(datos)
     try:
-        linea = await asyncio.wait_for(p.stdout.readline(), 15)
+        linea = await asyncio.wait_for(p.stdout.readline(), PLAZO_ARRANQUE)
         assert linea.startswith(b"Pupitre en http://"), (linea, await p.stderr.read())
     finally:
         if p.returncode is None:

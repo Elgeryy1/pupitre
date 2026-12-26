@@ -1,4 +1,5 @@
 """Compara el puerto HTTP de paso a HTTPS con el de Python, en bucle local."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 from contextlib import asynccontextmanager
 from functools import partial
@@ -27,7 +28,7 @@ async def paso_rust(datos, **entorno):
     try:
         bases = []
         for esquema in ("https", "http"):
-            linea = (await asyncio.wait_for(proceso.stdout.readline(), 10)).decode().strip()
+            linea = (await asyncio.wait_for(proceso.stdout.readline(), PLAZO_ARRANQUE)).decode().strip()
             assert linea.startswith(f"Pupitre en {esquema}://127.0.0.1:"), linea or await proceso.stderr.read()
             bases.append(linea.removeprefix("Pupitre en "))
         yield bases

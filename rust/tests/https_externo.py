@@ -1,4 +1,5 @@
 """HTTPS en bucle local con una autoridad desechable y sin cambiar su confianza global."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 from contextlib import asynccontextmanager
 import datetime
@@ -81,7 +82,7 @@ async def arrancar(datos, entorno):
 async def portal(datos, esquema="http", **entorno):
     proceso = await arrancar(datos, entorno)
     try:
-        linea = (await asyncio.wait_for(proceso.stdout.readline(), 10)).decode().strip()
+        linea = (await asyncio.wait_for(proceso.stdout.readline(), PLAZO_ARRANQUE)).decode().strip()
         assert linea.startswith(f"Pupitre en {esquema}://127.0.0.1:"), linea or await proceso.stderr.read()
         yield linea.removeprefix("Pupitre en ")
     finally:

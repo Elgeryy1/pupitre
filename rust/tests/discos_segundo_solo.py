@@ -1,4 +1,5 @@
 """El segundo disco en los puntos de recuperación (solo Rust), con el motor simulado y archivos de verdad en sus discos."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 from contextlib import asynccontextmanager, closing
 import os
@@ -70,7 +71,7 @@ class Portal:
 async def abierto(cliente, datos, sesiones):
     p = await arrancar(datos)
     try:
-        linea = (await asyncio.wait_for(p.stdout.readline(), 10)).decode().strip()
+        linea = (await asyncio.wait_for(p.stdout.readline(), PLAZO_ARRANQUE)).decode().strip()
         assert linea.startswith("Pupitre en http://127.0.0.1:"), (linea, await p.stderr.read())
         yield Portal(cliente, linea.removeprefix("Pupitre en "), datos, sesiones, p)
     finally:

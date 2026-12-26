@@ -1,4 +1,5 @@
 """Cambiar una reserva sin anularla, reservar un despliegue y avisar por correo. Solo Rust."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 from contextlib import closing
 import datetime
@@ -308,7 +309,7 @@ async def corte(cliente, correo):
     """El portal cae justo después de contestar: el cambio está y el correo sale, como mucho una vez."""
     async with portales(preparar(correo.server_address[1]), con_f()) as (_, _, datos, sesiones):
         proceso = await arrancar(datos)
-        linea = (await asyncio.wait_for(proceso.stdout.readline(), 10)).decode().strip()
+        linea = (await asyncio.wait_for(proceso.stdout.readline(), PLAZO_ARRANQUE)).decode().strip()
         p = Portal(cliente, linea.removeprefix("Pupitre en "), datos, sesiones)
         i = await p.nueva("alumno", ambito="escritorio", objeto="e", fecha=fecha(5))
         correo.llegados.clear()

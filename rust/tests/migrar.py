@@ -1,4 +1,5 @@
 """Poner al día bases anteriores: el esquema que usa Rust sale de Python y el resultado es el mismo. «--generar» reescribe esquema.json."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 from contextlib import closing
 import json
@@ -101,7 +102,7 @@ async def abrir_rust(datos):
     """Arranca el portal y devuelve (ha arrancado, lo que ha dicho)."""
     p = await asyncio.create_subprocess_exec(sys.argv[1], env={**os.environ, "VDI_PRUEBA_HISTORIAL_MS": "0", "VDI_PUERTO": "0", "VDI_ESCUCHA": "127.0.0.1", "VDI_DATOS": str(datos), "PUPITRE_MODO": "solo"},
                                              stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-    linea = (await asyncio.wait_for(p.stdout.readline(), 20)).decode()
+    linea = (await asyncio.wait_for(p.stdout.readline(), PLAZO_ARRANQUE)).decode()
     if linea.startswith("Pupitre en "):
         p.terminate()
         await p.wait()
