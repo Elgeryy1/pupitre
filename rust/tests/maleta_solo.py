@@ -231,9 +231,9 @@ async def principal():
                         archivos = [x for x in r.rglob("*") if x.is_file()]
                         assert all(x.read_bytes().isascii() and x.stat().st_mtime < time.time() - 86400 for x in archivos), caso
                         assert all(x.stat().st_mtime < time.time() - 86400 for x in r.rglob("*") if x.is_dir())
-                    # Cada persona, sus datos
-                    for k in respuestas[caso, "alumno"]:
-                        assert len({respuestas[caso, q][k] for q in ALUMNOS}) > 1, (caso, k)
+                    # Cada persona, sus datos: el caso entero no es el de nadie más. Un dato suelto
+                    # (la cuenta nueva sale de ocho) puede coincidir por azar; que varíe cada uno lo prueba `casos.rs` con semillas fijas.
+                    assert len({tuple(sorted(respuestas[caso, q].items())) for q in ALUMNOS}) == len(ALUMNOS), caso
                 # Nada en la orden que apunta el agente
                 assert {(x[0], tuple(x[1])) for m in maquinas.values() for x in m.ordenes} == {("/bin/sh", ("-s",))}
                 assert not maquinas["alumno4"].guiones
