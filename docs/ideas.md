@@ -158,7 +158,7 @@ Solo propone: decide siempre una persona.
 - 🔒 Elegir proveedor y gasto de la IA, y permiso del centro para datos de alumnos
 
 ### Moodle
-- ⬜ Reintentar solo el envío de la nota si Moodle no contesta: comprobar cómo queda hoy
+- ✅ Reintentar solo el envío de la nota si Moodle no contesta: espera 30 s, se dobla hasta una hora y a los 12 intentos queda en fallo, con «Reintentar» (probado con un Moodle simulado; falta uno real)
 - ⬜ Probar el plugin y Pupitre juntos
 - ⬜ Previsión de disco al crear una tarea
 - ⬜ Rúbricas y prórrogas de Moodle
