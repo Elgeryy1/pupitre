@@ -1,4 +1,4 @@
-import { api, avisar, boton, compartir, datos, dialogo, h, intentar, pedir, yo } from "../nucleo.js";
+import { api, avisar, boton, compartir, datos, dialogo, h, intentar, pedir, yo, consultar } from "../nucleo.js";
 // Redes del centro: las crea administración, y las usa aquel con quien las comparta. Van dentro de la vista de redes.
 const cual = (puente, vlan) => `Puente ${puente}` + (vlan ? `, VLAN ${vlan}` : "");
 export const chapasCentro = (r) => [h("span", { class: "chapa" }, r.puente ? cual(r.puente, r.vlan) : "Aislada"), r.compartida && h("span", { class: "chapa" + (r.compartida.length ? "" : " paso") }, r.compartida.length ? "Compartida" : "Sin compartir")];
@@ -11,7 +11,7 @@ const texto = ["nombre", "Nombre", { maxlength: 40 }], detalle = (v = "") => ["d
 export const camposCentro = (r) => [[texto[0], texto[1], { ...texto[2], value: r.nombre }], detalle(r.detalle)];
 
 async function nueva(leer) {
-  let x; try { x = await api("redes-puentes"); } catch (e) { return avisar(e.message, true); }
+  const x = await consultar(() => api("redes-puentes")); if (!x) return;
   const tipos = [["aislada", "Aislada: solo entre los escritorios que la usen"], ...x.permitidos.filter((p) => p.esta).map((p) => [`${p.vlan}/${p.puente}`, cual(p.puente, p.vlan)])];
   pedir("Nueva red del centro", "Después eliges con quién se comparte. Una red aislada no llega al servidor, al portal ni a otras redes.", [texto, detalle(),
     ["tipo", "Clase de red", { opciones: tipos, ayuda: "Para unirla a la red del centro, permite antes un puente en «Puentes»." }],
@@ -25,7 +25,7 @@ async function nueva(leer) {
 }
 
 async function puentes() {
-  let x; try { x = await api("redes-puentes"); } catch (e) { return avisar(e.message, true); }
+  const x = await consultar(() => api("redes-puentes")); if (!x) return;
   const aviso = "lleva la red del propio servidor: quien use una red unida a él llegará también al servidor.";
   const d = dialogo("Puentes permitidos", h("p", { class: "tenue" }, "Son los puentes del servidor que se pueden usar en una red del centro. Pupitre no los crea ni los cambia."),
     x.permitidos.length > 0 && h("ul", { class: "lista-puentes" }, x.permitidos.map((p) => h("li", {}, h("div", {}, h("strong", {}, cual(p.puente, p.vlan)), h("small", { class: "tenue" }, !p.esta ? "No está en el servidor." : p.redes.length ? `Lo usa: ${p.redes.join(", ")}` : "Sin redes."), p.servidor && h("small", { class: "tenue" }, `Ojo: ${aviso}`)),
