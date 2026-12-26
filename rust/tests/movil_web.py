@@ -74,6 +74,18 @@ async def portal(nav, url, sesiones, ancho, alto):
     await c.close()
 
 
+async def tarjetas(nav, url, sesiones, ancho, alto):
+    """Los huecos de la esquina de una tarjeta, donde van sus chapas y botones, no se tragan el toque de «Abrir»."""
+    c, p = await abrir(nav, url, sesiones["docente"], ancho, alto)
+    await p.goto(url + "/")
+    await p.wait_for_selector("button.toca")
+    await p.wait_for_timeout(500)
+    for n in await p.evaluate("""() => [...document.querySelectorAll('button.toca')].filter((b) => { b.scrollIntoView({ block: 'center' }); const c = b.getBoundingClientRect();
+        return document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2)?.className === 'esquina'; }).map((b) => b.getAttribute('aria-label'))"""):
+        ver(False, f"tarjetas {ancho}: en el centro de «{n}» el toque lo coge un hueco de la esquina")
+    await c.close()
+
+
 async def consola(nav, url, sesiones, ancho, alto):
     c, p = await abrir(nav, url, sesiones["docente"], ancho, alto)
     donde = f"consola {ancho}×{alto}"
@@ -155,6 +167,7 @@ async def main():
             for ancho, alto in ((390, 844), (360, 640)):
                 await portal(nav, url, sesiones, ancho, alto)
                 await consola(nav, url, sesiones, ancho, alto)
+                await tarjetas(nav, url, sesiones, ancho, alto)
             await nav.close()
     for x in FALLOS:
         print(x)
