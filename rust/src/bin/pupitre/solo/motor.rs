@@ -456,9 +456,7 @@ pub(super) fn sin_motor(motivo: &str) -> bool {
 }
 /// Las pruebas llenan el disco con un archivo: el motor simulado falla como con el almacén lleno.
 fn lleno_de_prueba(archivo: &str) -> Result<(), Error> {
-    if cfg!(debug_assertions)
-        && std::env::var_os(archivo).is_some_and(|f| Path::new(&f).exists())
-    {
+    if cfg!(debug_assertions) && std::env::var_os(archivo).is_some_and(|f| Path::new(&f).exists()) {
         return Err("error: cannot allocate: No space left on device".into());
     }
     Ok(())
