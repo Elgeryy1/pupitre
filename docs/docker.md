@@ -83,6 +83,18 @@ Todo está en `datos/` (o donde diga `PUPITRE_DATOS`): `portal/` (la base), `dis
 `copias/`, `certificados/`, `motor/` (lo definido en libvirt) y `construccion/` (se puede borrar cuando la plantilla está subida).
 Borrar contenedores o volúmenes de Docker no borra nada de eso.
 
+## Si un almacén de discos se llena
+
+Con el disco lleno, libvirt (visto con la versión 12) puede caerse o quedarse colgado al recibir un disco. Colgado no se
+recupera solo, ni haciendo sitio: hay que reiniciarlo. Se nota porque el portal contesta «El programa que mueve los
+escritorios no contesta» y no deja de hacerlo, `virsh list` no responde y `libvirtd` se queda con un procesador al 100 %.
+En el registro del portal aparece `End of file while reading data` o `Connection reset by peer`.
+
+Primero libera sitio y después reinicia: con Docker, `docker compose restart motor`; sin Docker,
+`sudo systemctl restart libvirtd` (si no termina, `sudo systemctl kill -s KILL libvirtd`,
+`sudo systemctl reset-failed libvirtd libvirtd.socket` y `sudo systemctl restart libvirtd`).
+En los dos casos, mira antes qué escritorios hay encendidos.
+
 ## Actualizar y volver atrás
 
 ```bash
