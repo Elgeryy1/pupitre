@@ -1513,6 +1513,7 @@ pub(super) mod pruebas {
     }
     struct Corriente {
         m: Mentira,
+        nombre: String,
         f: File,
         por: u64,
         /// Hasta dónde deja leer o escribir.
@@ -1529,6 +1530,7 @@ pub(super) mod pruebas {
             let fin = if largo == 0 { u64::MAX } else { por + largo };
             Ok(Box::new(Corriente {
                 m,
+                nombre: n.into(),
                 f,
                 por,
                 fin,
@@ -1539,7 +1541,9 @@ pub(super) mod pruebas {
     impl Corriente {
         /// Una lectura que no vuelve hasta que se le deja.
         fn colgado(&self) -> Option<Arc<Barrier>> {
-            cerrar(&self.m.0.pausa).take_if(|_| self.m.fallo("cuelga").is_some())
+            cerrar(&self.m.0.pausa).take_if(|_| {
+                cerrar(&self.m.0.fallos)["cuelga"].as_str() == Some(&self.nombre)
+            })
         }
         fn anotar(&self, que: String) {
             let e = &self.m.0;
@@ -2074,7 +2078,7 @@ pub(super) mod pruebas {
         a.tramos.limite = Duration::from_millis(50);
         let p = Arc::new(Barrier::new(2));
         *cerrar(&m.0.pausa) = Some(p.clone());
-        m.fallar(json!({"cuelga":1}));
+        m.fallar(json!({"cuelga":"vdi-1-medio-a"}));
         let mal = |r: Res<Vec<u8>>| r.unwrap_err().to_string();
         let texto = "El almacén no contesta. Espera un momento.";
         assert_eq!(mal(a.leer("vdi-1-medio-a", 0, 9)), texto);
