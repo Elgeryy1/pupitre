@@ -17,6 +17,8 @@ os.environ["VDI_PRUEBA_COMPARTIDA"] = "1"          # para mirar la base con el p
 OUT = Path(os.environ.get("OUT") or "target/fotos-aula_filtros")
 OUT.mkdir(parents=True, exist_ok=True)
 ERRORES, IDS = [], {}
+# La consola no carga sin el visor, que no está en el repositorio: mejor decirlo que agotar plazos.
+assert (Path(__file__).resolve().parents[2] / "web/novnc/core/rfb.js").is_file(), "falta web/novnc: ./instalar.sh --solo-novnc"
 
 # Un servidor de pantalla mínimo dentro del navegador. Cuenta las teclas que llegan al escritorio.
 FALSA = r"""

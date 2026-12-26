@@ -12,6 +12,8 @@ from playwright.async_api import async_playwright, expect
 
 FOTOS = Path(os.environ.get("FOTOS") or "target/fotos-copiloto")
 ERRORES = []
+# La consola no carga sin el visor, que no está en el repositorio: mejor decirlo que agotar plazos.
+assert (Path(__file__).resolve().parents[2] / "web/novnc/core/rfb.js").is_file(), "falta web/novnc: ./instalar.sh --solo-novnc"
 
 
 async def pagina(navegador, url, sesion, ancho, quien):
