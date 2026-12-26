@@ -4,7 +4,7 @@ const tam = (b) => (b / 2 ** 30).toLocaleString("es-ES", { maximumFractionDigits
 export const donde = (s) => ({
   red: `Las copias se guardan en otro equipo${s.equipo ? ` (${s.equipo})` : ""}.`,
   otro: "Las copias se guardan en otro disco de este mismo equipo. Si se estropea un disco, el otro se salva. Contra un robo o un incendio, guárdalas en otro equipo.",
-  mismo: "Las copias están en el mismo disco que los escritorios: si se estropea, se pierde todo. Guárdalas en otro equipo.",
+  mismo: "Las copias están en el mismo disco que los escritorios: si se rompe ese disco, se pierden las dos cosas. Guárdalas en otro equipo.",
   memoria: "Esa carpeta está en la memoria del servidor y se borra al apagarlo.",
   desconocido: "No se ha podido saber en qué disco está esa carpeta. Asegúrate de que no es el de los escritorios.",
 }[s.donde]);
