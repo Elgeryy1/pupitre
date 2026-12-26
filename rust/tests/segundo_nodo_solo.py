@@ -85,6 +85,16 @@ async def entradas(p, i, nodo, raiz):
     servidores = [falso, await asyncio.start_unix_server(trampa, p.datos / "agentes" / uuid),
                   await asyncio.start_unix_server(agente, nodo.c / "agentes" / uuid)]
     try:
+        # El nodo solo enlaza con lo que es de este principal: sin su disco apuntado, se niega y no hay otro camino.
+        mio = nodo.c / "mios" / p.fila(i)["volumen"]
+        mio.rename(mio.with_name("apartado"))
+        async with ssh() as s:
+            r = await asyncio.wait_for(s.run("eco hola"), 60)
+            assert r.exit_status == 1 and r.stderr.startswith("Pupitre: ") and not r.stdout, (r.exit_status, r.stderr)
+        assert nodo.ordenes("entrada") == [f"entrada {uuid}"] and not cebo, (nodo.ordenes("entrada"), cebo)
+        mio.with_name("apartado").rename(mio)
+        (nodo.c / "ordenes.log").write_text("")
+
         _, ficha = await p("GET", f"entradas/{i}", rol="alumno", estado=200)
         assert "ssh" in ficha and ficha["web"] is True, ficha
         _, r = await p("GET", f"entradas/{i}/puertos", rol="alumno", estado=200)
@@ -105,6 +115,13 @@ async def entradas(p, i, nodo, raiz):
         # Quien no es su dueño no entra ni ve la web; el escritorio remoto sigue sin poderse.
         await p("POST", f"entradas/{i}/web", {"puerto": 8000}, rol="compa", estado=404)
         await p("GET", f"entradas/{i}/puertos", rol="compa", estado=404)
+        # Ni por SSH, con su propia clave.
+        otra = asyncssh.generate_private_key("ssh-ed25519")
+        await p("POST", "claves-ssh", {"clave": otra.export_public_key().decode(), "nombre": "suya"}, rol="compa", estado=201)
+        async with asyncssh.connect("127.0.0.1", int(os.environ["VDI_PUERTO_SSH"]), username=i, client_keys=[otra],
+                                    known_hosts=None, config=None, agent_path=None) as s:
+            r = await asyncio.wait_for(s.run("eco hola"), 30)
+            assert r.exit_status == 1 and not r.stdout, (r.exit_status, r.stderr)
         c, r = await p("POST", f"entradas/{i}/rdp", {}, rol="alumno")
         assert c == 409 and "otro servidor" in r["error"], (c, r)
         # La web enseñada a la clase también va por su nodo.
@@ -112,6 +129,20 @@ async def entradas(p, i, nodo, raiz):
         await p("POST", f"entradas/{i}/web", {"puerto": 8000}, rol="compa", estado=200)
         await p("POST", "entradas/compartir", {"escritorios": [i], "puerto": None}, estado=200)
         await p("POST", f"entradas/{i}/web", {"puerto": 8000}, rol="compa", estado=404)
+
+        # Al retirar el permiso se corta la sesión abierta, y ya no se vuelve a entrar.
+        async with ssh() as s:
+            r = await asyncio.wait_for(s.run("eco hola", encoding=None), 60)
+            assert r.exit_status == 0, r
+            permisos = {"ssh": [{"con": "persona", "valor": str(COMPA["id"])}], "web": quien}
+            await p("POST", "ajustes/entradas", {"quien": permisos}, estado=200)
+            await asyncio.wait_for(s.wait_closed(), 30)
+        try:
+            async with ssh():
+                raise AssertionError("ha entrado sin permiso")
+        except asyncssh.PermissionDenied:
+            pass
+        await p("POST", "ajustes/entradas", {"quien": {"ssh": quien, "web": quien}}, estado=200)
 
         # Con un programa anterior en el nodo se niega antes de tocar el escritorio.
         nodo.poner("viejo")

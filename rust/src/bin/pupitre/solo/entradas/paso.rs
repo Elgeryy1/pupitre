@@ -56,7 +56,7 @@ impl Motor for Camino {
     async fn paso_local(&self, e: &Escritorio, puerto: u16) -> Result<Paso, Problema> {
         // A otro servidor solo se llega al SSH, por donde van también las webs.
         match self.0.red() {
-            Some(red) if puerto == PUERTO && self.0.de_fuera(&e.uuid) => red.paso(&e.uuid).await,
+            Some(red) if puerto == PUERTO && self.0.de_fuera(&e.uuid) => red.paso(&e.uuid),
             _ => self.0.paso(&e.uuid, puerto).await,
         }
     }

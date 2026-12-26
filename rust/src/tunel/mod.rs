@@ -7,6 +7,7 @@ use russh::{
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     io,
+    os::unix::net::UnixStream,
     sync::Arc,
     time::Duration,
 };
@@ -41,6 +42,8 @@ pub struct Escritorio {
 pub struct Paso {
     puerto: u16,
     quitar: Option<Box<dyn FnOnce() + Send>>,
+    /// En vez de un puerto de 127.0.0.1, la conexión ya hecha: la de un escritorio de otro servidor.
+    tubo: Option<UnixStream>,
 }
 
 impl Paso {
@@ -48,6 +51,15 @@ impl Paso {
         Self {
             puerto,
             quitar: Some(Box::new(quitar)),
+            tubo: None,
+        }
+    }
+    /// Sin puerto en ninguna parte: nadie más puede entrar por él. El tubo tiene que venir sin bloqueo.
+    pub fn tubo(tubo: UnixStream) -> Self {
+        Self {
+            puerto: 0,
+            quitar: None,
+            tubo: Some(tubo),
         }
     }
     pub fn puerto(&self) -> u16 {
@@ -236,21 +248,25 @@ impl<M: Motor> Tuneles<M> {
             .orden(e, ARRANQUE, &[publica, PUERTO.to_string()], 25)
             .await?;
         let (usuario, servidor) = respuesta(&salida)?;
-        let paso = self.motor.paso_local(e, PUERTO).await?;
+        let mut paso = self.motor.paso_local(e, PUERTO).await?;
         let mut config = client::Config::default();
         config.keepalive_interval = Some(Duration::from_secs(20));
         config.keepalive_max = 3;
         // Muchos trozos pequeños no deben parar la conexión entera: quien limita es la ventana de cada canal.
         config.channel_buffer_size = 4096;
-        let conectar = client::connect(
-            Arc::new(config),
-            ("127.0.0.1", paso.puerto),
-            Cliente(servidor),
-        );
-        let mut sesion = timeout(PLAZO, conectar)
-            .await
-            .map_err(|_| fallo())?
-            .map_err(|_| fallo())?;
+        let config = Arc::new(config);
+        let mut sesion = match paso.tubo.take() {
+            Some(t) => {
+                let t = tokio::net::UnixStream::from_std(t).map_err(|_| fallo())?;
+                timeout(PLAZO, client::connect_stream(config, t, Cliente(servidor))).await
+            }
+            None => {
+                let a = ("127.0.0.1", paso.puerto);
+                timeout(PLAZO, client::connect(config, a, Cliente(servidor))).await
+            }
+        }
+        .map_err(|_| fallo())?
+        .map_err(|_| fallo())?;
         let autenticar = sesion
             .authenticate_publickey(usuario, PrivateKeyWithHashAlg::new(Arc::new(clave), None));
         if !timeout(PLAZO, autenticar)

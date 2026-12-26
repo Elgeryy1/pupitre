@@ -21,6 +21,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+use xmltree::Element;
 
 pub(crate) mod definicion;
 #[cfg(debug_assertions)]
@@ -85,6 +86,8 @@ trait Aqui {
     fn forzar(&mut self, uuid: &str) -> Result<(), Error>;
     fn reiniciar(&mut self, uuid: &str, forzar: bool) -> Result<(), Error>;
     fn pantalla(&self, uuid: &str) -> Result<OwnedFd, Error>;
+    /// Los discos con los que está en marcha esa máquina. Ninguno: apagada o no se sabe.
+    fn discos_de(&self, uuid: &str) -> Result<Vec<String>, Error>;
     /// Un puerto de 127.0.0.1 de aquí que lleva al SSH del escritorio.
     fn entrada(&self, uuid: &str) -> Result<Paso, Error>;
     /// Lo cierra antes de que acabe la orden.
@@ -199,6 +202,24 @@ impl Aqui for Maquina {
             .maquinas()
             .pantalla(uuid)?
             .ok_or("El escritorio está apagado.")?)
+    }
+    fn discos_de(&self, uuid: &str) -> Result<Vec<String>, Error> {
+        let Some(xml) = self.0.maquinas().xml(uuid)? else {
+            return Ok(vec![]);
+        };
+        let raiz = Element::parse(xml.as_bytes())?;
+        let aparatos = raiz.get_child("devices").ok_or("Faltan los aparatos.")?;
+        let discos = aparatos.children.iter().filter_map(|x| x.as_element());
+        // El que no esté en el almacén se queda con su ruta entera: no puede ser de los apuntados.
+        Ok(discos
+            .filter(|d| d.name == "disk" && d.attributes.get("device").is_none_or(|t| t == "disk"))
+            .map(|d| {
+                let ruta = d.get_child("source").and_then(|s| s.attributes.get("file"));
+                let ruta = ruta.map_or("", String::as_str);
+                let dentro = ruta.strip_prefix(CARPETA).and_then(|r| r.strip_prefix('/'));
+                dentro.unwrap_or(ruta).to_owned()
+            })
+            .collect())
     }
     fn entrada(&self, uuid: &str) -> Result<Paso, Error> {
         let paso = self.0.maquinas().paso(uuid, PUERTO)?;
@@ -772,11 +793,27 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
         ["pantalla", uuid] => unir(m.pantalla(uuid)?),
         // Solo al SSH que Pupitre pone dentro: el puerto no lo elige quien llama.
         ["entrada", uuid] => {
+            // La máquina tiene que ser de este principal: lo dicen los discos con los que está en marcha.
+            let discos = m.discos_de(uuid)?;
+            if discos.is_empty() || !discos.iter().all(|d| palabra(d) && mios.es(d)) {
+                return Err("Esa máquina no está en marcha o no es de este principal.".into());
+            }
             let paso = m.entrada(uuid)?;
-            let dentro = TcpStream::connect(("127.0.0.1", paso.puerto()))?;
-            let hecho = unir(dentro.into());
+            let mut dentro = TcpStream::connect(("127.0.0.1", paso.puerto()))?;
+            // SSH habla primero: con su saludo ya se está dentro y el puerto se cierra, para que no sirva a nadie más.
+            dentro.set_read_timeout(Some(Duration::from_secs(20)))?;
+            let mut saludo = [0; 256];
+            let n = dentro.read(&mut saludo)?;
             m.soltar(paso);
-            hecho
+            if n == 0 {
+                return Err("El escritorio no contesta.".into());
+            }
+            dentro.set_read_timeout(None)?;
+            let mut sale = io::stdout().lock();
+            sale.write_all(&saludo[..n])?;
+            sale.flush()?;
+            drop(sale);
+            unir(dentro.into())
         }
         ["agente", uuid, segundos] => {
             let mut orden = String::new();

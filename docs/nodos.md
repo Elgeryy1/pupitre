@@ -55,6 +55,10 @@ Los discos de los puntos están en el nodo, junto al del escritorio. Guardar y v
 
 La memoria se guarda en el almacén del nodo. El escritorio queda en «suspendiendo» y su hilo pide `suspender`; solo cuando el nodo contesta que el archivo está entero pasa a «suspendido», con el sello del disco. Repetida (se cortó la respuesta), el nodo ve la máquina ya parada y la memoria entera, y no guarda nada otra vez. Al iniciarlo se pide `reanudar` con la definición; si no se puede, sigue suspendido. Descartar, eliminar o haberlo recuperado deja el archivo apuntado para borrarlo allí (disparador `nodo_memoria_suelta`). El sitio se mira en el disco del nodo.
 
+### SSH y webs
+
+El alumnado entra como siempre, por el principal. Para un escritorio de un nodo, el principal pide la orden `entrada <escritorio>` y habla con el SSH de Pupitre del escritorio por esa misma conexión, sin abrir ningún puerto suyo; las webs viajan por dentro de ese SSH. El nodo solo enlaza con ese SSH (quien llama no elige ni dirección ni puerto) y solo si los discos con los que está en marcha la máquina los puso este principal. Abre el puerto en su 127.0.0.1 lo justo hasta que el SSH saluda. Si el nodo no contesta, su programa es anterior o la máquina no es suya, se niega: nunca se busca en el principal.
+
 ### Copias de seguridad
 
 La copia del centro trae también los discos de los nodos: el de cada escritorio y los de sus puntos, por la misma conexión SSH (`ficha`, `leer`), con las mismas comprobaciones que los del principal y cifrados si la copia lo está. De uno en marcha, el nodo hace antes una foto suelta (`foto`) que se borra al acabar; queda apuntada para borrarse desde antes de existir. Uno parado que no ha cambiado no se vuelve a traer. La memoria guardada de un suspendido no va en la copia.
@@ -77,7 +81,7 @@ Se rechaza con un mensaje, o el escritorio se crea en el principal:
 - Arranque UEFI, TPM, segundo disco, unidades ISO, instalar desde cero y aceleración 3D.
 - Ampliar disco y liberar espacio. En «Editar» no se ofrecen CD, disquetes, segundo disco ni desde dónde arranca, y el alumnado no ve «Entregar» con esos escritorios.
 - Crear una plantilla desde un escritorio, entregar la máquina y los exámenes con la red cortada.
-- Entradas por web, RDP y SSH, y los programas de escritorio (SPICE).
+- El escritorio remoto (RDP), «Hora punta» y los programas de escritorio (SPICE).
 - Un escritorio de un nodo no entra en un examen, y la reserva de memoria del servidor solo cuenta el principal.
 - La clave SSH del principal (`datos/nodos`) no va en las copias: tras restaurar hay que confirmar los nodos otra vez. Si la copia se restaura en otro equipo (o se ha perdido esa carpeta), la clave es nueva: hay que ponerla en el `authorized_keys` de cada nodo antes de confirmar.
 - Cambiar de servidor un escritorio.

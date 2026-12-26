@@ -264,6 +264,14 @@ impl Aqui for Prueba {
     fn pantalla(&self, uuid: &str) -> Result<OwnedFd, Error> {
         Ok(UnixStream::connect(self.carpeta.join("pantallas").join(uuid))?.into())
     }
+    fn discos_de(&self, uuid: &str) -> Result<Vec<String>, Error> {
+        let v = self.json("estado.json");
+        Ok(v["vivos"][uuid]
+            .as_str()
+            .map(str::to_owned)
+            .into_iter()
+            .collect())
+    }
     fn entrada(&self, uuid: &str) -> Result<Paso, Error> {
         if !self.vivos()?.contains(uuid) {
             return Err("El escritorio está apagado.".into());

@@ -23,7 +23,6 @@ use std::{
     },
     time::Duration,
 };
-use tokio::net::TcpListener;
 
 pub(in crate::solo) mod enlace;
 mod hilo;
@@ -189,29 +188,18 @@ impl Red {
             Some(v) => (!v.puede.contains("entrada")).then_some(SIN_CAMINO),
         }
     }
-    /// Un puerto de 127.0.0.1 del principal que lleva, por el enlace de su nodo, al SSH de un escritorio de otro servidor.
-    /// Admite una sola conexión. Al soltarlo deja de esperarla; la que ya haya entrado sigue.
-    pub(super) async fn paso(&self, uuid: &str) -> Result<Paso, Problema> {
+    /// La conexión con el SSH de un escritorio de otro servidor, por el enlace de su nodo. Si no se puede, se niega:
+    /// nunca se busca en este servidor. Al soltar la conexión acaba la orden del nodo.
+    pub(super) fn paso(&self, uuid: &str) -> Result<Paso, Problema> {
         if let Some(por) = self.sin_entrada(uuid) {
             return Err(Problema(por, 409));
         }
         let mal = |_| Problema("El escritorio no contesta. Espera un momento.", 504);
         let enlace = self.enlace(uuid).and_then(Result::ok);
         let enlace = enlace.ok_or(Problema(SIN_CONEXION, 409))?;
-        let oyente = TcpListener::bind(("127.0.0.1", 0)).await.map_err(mal)?;
-        let puerto = oyente.local_addr().map_err(mal)?.port();
         let tubo = UnixStream::from(enlace.tubo(&["entrada", uuid]).map_err(mal)?);
         tubo.set_nonblocking(true).map_err(mal)?;
-        let mut alli = tokio::net::UnixStream::from_std(tubo).map_err(mal)?;
-        let (soltar, soltado) = tokio::sync::oneshot::channel::<()>();
-        tokio::spawn(async move {
-            let entra = tokio::select! { x = oyente.accept() => x, _ = soltado => return };
-            if let Ok((mut aqui, _)) = entra {
-                drop(oyente);
-                let _ = tokio::io::copy_bidirectional(&mut aqui, &mut alli).await;
-            }
-        });
-        Ok(Paso::nuevo(puerto, move || drop(soltar)))
+        Ok(Paso::tubo(tubo))
     }
     pub(super) fn agente(&self, uuid: &str) -> Option<invitado::Res<Box<dyn invitado::Canal>>> {
         Some(match self.enlace(uuid)? {
