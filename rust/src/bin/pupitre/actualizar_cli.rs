@@ -1093,7 +1093,12 @@ impl Cambio {
     fn poner_base(&self, copia: &Path) -> Result<(), Error> {
         let tmp = self.datos.join(".portal.db.vuelve");
         let lista = self.datos.join(".portal.db.lista");
+        for x in [".portal.db.lista-wal", ".portal.db.lista-shm"] {
+            quitar(&self.datos.join(x))?;
+        }
         poner_copia(copia, &lista, &tmp)?;
+        // La guardada va sin diario WAL y el portal de Rust no arranca sin él. Al cerrar no queda nada al lado.
+        Connection::open(&lista)?.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))?;
         for x in ["portal.db-wal", "portal.db-shm"] {
             quitar(&self.datos.join(x))?;
         }
@@ -1899,6 +1904,40 @@ mod tests {
                 .unwrap()
                 .contains("2 pantallas abiertas")
         );
+    }
+
+    #[test]
+    fn la_base_que_se_vuelve_a_poner_lleva_diario_wal() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("datos")).unwrap();
+        let (base, copia) = (dir.path().join("base.db"), dir.path().join("copia.db"));
+        Connection::open(&base)
+            .unwrap()
+            .execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES(7)")
+            .unwrap();
+        copiar_base(&base, &copia).unwrap(); // así se guarda la de antes: en un solo archivo
+
+        let c = Cambio::nuevo(
+            dir.path().to_path_buf(),
+            "vdi-portal".into(),
+            true,
+            false,
+            false,
+        );
+        c.poner_base(&copia).unwrap();
+        let datos = dir.path().join("datos");
+        let quedan: Vec<_> = fs::read_dir(&datos)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(quedan, ["portal.db"]);
+        let db = Connection::open(datos.join("portal.db")).unwrap();
+        let (diario, x): (String, i64) = (
+            db.query_row("PRAGMA journal_mode", [], |r| r.get(0))
+                .unwrap(),
+            db.query_row("SELECT x FROM t", [], |r| r.get(0)).unwrap(),
+        );
+        assert_eq!((diario.as_str(), x), ("wal", 7));
     }
 
     #[test]
