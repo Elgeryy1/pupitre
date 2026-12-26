@@ -52,14 +52,20 @@ async def entradas(p, i, nodo, raiz):
     quien = [{"con": "persona", "valor": str(x)} for x in (alumno, COMPA["id"])]
     await p("POST", "ajustes/entradas", {"ssh": True, "web": True, "quien": {"ssh": quien, "web": quien}}, estado=200)
 
-    def ssh():
+    def ssh(**x):
         return asyncssh.connect("127.0.0.1", int(os.environ["VDI_PUERTO_SSH"]), username=i, client_keys=[llave],
-                                known_hosts=None, config=None, agent_path=None)
+                                known_hosts=None, config=None, agent_path=None, **x)
 
     async def rechazo(por):
-        async with ssh() as s:
+        cierres = []
+
+        class Cierre(asyncssh.SSHClient):
+            def connection_lost(self, motivo):
+                cierres.append(motivo)
+
+        async with ssh(client_factory=Cierre) as s:
             r = await asyncio.wait_for(s.run("eco hola"), 30)
-            assert r.exit_status == 1 and r.stderr.strip() == "Pupitre: " + por, (r.exit_status, r.stderr)
+            assert r.exit_status == 1 and r.stderr.strip() == "Pupitre: " + por, (por, r.exit_status, r.stderr, cierres)
         for ruta, cuerpo in ((f"entradas/{i}/web", {"puerto": 8000}), (f"entradas/{i}/puertos", None)):
             _, r = await p("POST" if cuerpo else "GET", ruta, cuerpo, rol="alumno", estado=409)
             assert r["error"] == por, (ruta, r)
