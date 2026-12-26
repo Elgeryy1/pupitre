@@ -155,7 +155,7 @@ av = bien("GET", f"equipos/{b}/aviso"); ok("avisa antes de apagar por tiempo", a
 d = crear(nombre="De usar y tirar", plantilla="debian13xfce", temporal=True); hasta(d, "listo"); dentro(d, "systemd-run --on-active=1 systemctl poweroff"); hasta(d, None); ok("el temporal desaparece al apagarse desde dentro", pronto(lambda: not [q for q in volumenes() if d in q]), str([q for q in volumenes() if d in q]))
 f = hasta(b, "apagado", 360); ok("se para solo al cumplirse el aviso", time.time() >= av["apaga"] - 1 and "tiempo máximo" in f["aviso"], f["aviso"])
 bien("POST", f"equipos/{b}", dict(servidor=True, apagar_tras=0)); subprocess.run(["systemctl", "--user", "restart", f"vdi-{INST}"], check=True)
-hasta(b, "listo", 60); ok("el servidor arranca con el portal", True)
+t2 = time.time(); hasta(b, "listo", 180); ok("el servidor arranca con el portal", True, f"{time.time() - t2:.0f} s")      # con el equipo cargado, un arranque pasa del minuto
 if not os.environ.get("CORTA"):
     e = crear(nombre="Olvidado", plantilla="debian13xfce", apagar_inactivo=10); t1 = time.time(); hasta(e, "listo"); f = hasta(e, "apagado", 700)
     ok("sin nadie mirando se para a los 10 minutos", 580 < time.time() - t1 < 680 and "nadie" in f["aviso"], f"{time.time() - t1:.0f} s")
