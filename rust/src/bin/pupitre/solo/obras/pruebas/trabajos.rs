@@ -458,8 +458,14 @@ async fn el_borrado_que_se_rinde_se_puede_pedir_otra_vez() -> Result<(), Error> 
         tokio::time::sleep(Duration::from_secs(2)).await;
         // Sigue encendido de verdad, así que la vigilancia lo enseña como está; el porqué no se pierde.
         let (estado, dicho) = (b.estado_de(id)?, aviso(id)?);
-        assert!(estado == "listo" || estado == "error", "no se repite solo: {estado}");
-        assert!(dicho.starts_with("No se ha podido eliminar"), "{estado} {dicho}");
+        assert!(
+            estado == "listo" || estado == "error",
+            "no se repite solo: {estado}"
+        );
+        assert!(
+            dicho.starts_with("No se ha podido eliminar"),
+            "{estado} {dicho}"
+        );
         assert!(disco(id).exists());
         Ok(())
     };
@@ -502,7 +508,9 @@ async fn el_borrado_que_se_rinde_se_puede_pedir_otra_vez() -> Result<(), Error> 
     guardar(0)?;
     rendirse("f2").await?;
     rendirse("f3").await?;
-    pon("INSERT INTO despliegues(id,nombre,categoria,creado,borrando) VALUES('d1','D','alumno',0,1)")?;
+    pon(
+        "INSERT INTO despliegues(id,nombre,categoria,creado,borrando) VALUES('d1','D','alumno',0,1)",
+    )?;
     pon("UPDATE escritorios SET despliegue='d1' WHERE id='f3'")?;
     for _ in 0..3 {
         let mut e = b.portal.estado()?;
