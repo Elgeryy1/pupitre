@@ -169,6 +169,47 @@ async def main():
             await donde(False)
             print("Apagar, encender y forzar: bien.")
 
+            async def disco():
+                """El archivo que usa la máquina en marcha, según el nodo."""
+                lineas = (await orden(f"{nodo_v.orden} domblklist {maquina}")).split()
+                return next(x for x in lineas if x.endswith(".qcow2"))
+
+            async def ya_no_esta(ruta):
+                async def mira():
+                    return "error" in (await orden(f"{nodo_v.orden} vol-key {ruta}", falla=False)).lower()
+                await hasta(mira, f"se borra {ruta} en el nodo", 90)
+
+            # Restaurar, en marcha y parado: disco nuevo, el de antes borrado, y arranca de él.
+            if maquina:
+                await accion("encender")
+                await en("listo")
+                antes_disco = await disco()
+                await accion("restaurar")
+
+                async def cambiado():
+                    e = await escritorio()
+                    return e["estado"] == "listo" and await disco() != antes_disco if maquina in await nodo_v.vivas() else False
+                await hasta(cambiado, "restaurado en marcha", 300)
+                await donde(True)
+                await ya_no_esta(antes_disco)
+                await consola()
+                antes_disco = await disco()
+                await accion("forzar")
+                await en("apagado")
+                await accion("restaurar")
+                await en("apagado")
+                await ya_no_esta(antes_disco)
+                await donde(False)
+                await accion("encender")
+                await en("listo")
+                await donde(True)
+                assert await disco() != antes_disco
+                await asyncio.sleep(40)
+                await hasta(miniatura, "miniatura tras restaurar", 180)
+                await accion("forzar")
+                await en("apagado")
+                print("Restaurar en el nodo, en marcha y parado: bien.")
+
             for caida in CAIDAS:
                 await accion("encender")
                 await en("listo")

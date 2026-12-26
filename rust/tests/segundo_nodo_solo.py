@@ -665,7 +665,8 @@ async def restaurando():
                 await hasta(lambda: discos_de(i) == [nuevo], f"solo queda el nuevo: {discos_de(i)}")
                 assert uno.discos()[nuevo]["base"] == base and antes not in mios() and nuevo in mios()
                 assert p.sql("SELECT volumen FROM nodo_escritorios WHERE escritorio=?", i) == [(nuevo,)]
-                assert p.sql("SELECT tocado FROM escritorios WHERE id=?", i) == [(None,)]
+                # Sin estrenar hasta que se vuelva a iniciar.
+                assert estado == "listo" or p.sql("SELECT tocado FROM escritorios WHERE id=?", i) == [(None,)]
                 return nuevo
 
             async with rust(datos) as url:
