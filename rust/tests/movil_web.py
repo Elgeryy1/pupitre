@@ -20,6 +20,21 @@ TECLADO = r"""(() => { const v = visualViewport, falso = new EventTarget(); let 
   Object.defineProperty(window, 'visualViewport', { value: falso, configurable: true }); })();"""
 
 
+def con_tamanos(falsa):
+    """El servidor de mentira admite cambiar de resolución y apunta cada tamaño que le piden en __pedidos."""
+    def cambia(a, b):
+        nonlocal falsa
+        assert falsa.count(a) == 1, a
+        falsa = falsa.replace(a, b)
+    cambia("function Falsa() {", """window.__pedidos = [];
+  const tam = (razon, w, h) => [0, 0, 0, 1, 0, razon, 0, 0, w >> 8, w & 255, h >> 8, h & 255, 255, 255, 254, 204, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, w >> 8, w & 255, h >> 8, h & 255, 0, 0, 0, 0];
+  function Falsa() {""")
+    cambia("llega(b);\n          }", "llega(b); llega(tam(0, W, H));\n          }")
+    cambia("if (!largo) { buf = []; return; }", """if (k === 251) { if (buf.length < 8) return; largo = 8 + 16 * buf[6]; if (buf.length >= largo) { const w = buf[2] * 256 + buf[3], h = buf[4] * 256 + buf[5]; __pedidos.push([w, h]); llega(tam(1, w, h)); } }
+          if (!largo) { buf = []; return; }""")
+    return falsa
+
+
 def ver(vale, que):
     if not vale:
         FALLOS.append(que)
@@ -41,7 +56,7 @@ async def dedos(p, sel, donde):
 async def abrir(nav, url, sesion, ancho, alto):
     c = await nav.new_context(viewport={"width": ancho, "height": alto}, screen={"width": ancho, "height": alto}, is_mobile=True, has_touch=True, reduced_motion="reduce", bypass_csp=True)
     await c.add_cookies([{"name": "vdi_sesion", "value": sesion, "url": url}])
-    await c.add_init_script(FALSA)
+    await c.add_init_script(con_tamanos(FALSA))
     await c.add_init_script("window.WebSocket = new Proxy(WebSocket, { construct: (t, a) => { const s = new t(...a); if (String(a[0]).endsWith('/pantalla')) window.__ws = s; return s; } });")
     await c.add_init_script(TECLADO)
     p = await c.new_page()
@@ -79,7 +94,11 @@ async def consola(nav, url, sesiones, ancho, alto):
         ver(x[4] > w * 0.6 or x[5] > h * 0.4, f"{donde}: el escritorio se ve en {x[4]:.0f}×{x[5]:.0f}")
         await p.screenshot(path=str(FOTOS / f"consola-{w}x{h}.png"))
         # Teclado: se abre, el campo coge el foco y lo escrito llega al escritorio.
+        await p.wait_for_timeout(700)
+        tamanos = await p.evaluate("__pedidos")
+        ver(bool(tamanos), donde + ": el escritorio no se ajusta a la ventana")
         await p.tap("#teclado")
+        await p.wait_for_timeout(700)
         ver(await p.evaluate("document.activeElement.id") == "tactil", donde + ": el teclado no abre el del teléfono")
         antes = await p.evaluate("__teclas")
         await p.keyboard.type("hola")
@@ -96,6 +115,9 @@ async def consola(nav, url, sesiones, ancho, alto):
         await p.screenshot(path=str(FOTOS / f"teclado-{w}x{h}.png"))
         await p.evaluate("visualViewport.saca(0)")
         await p.tap("#teclado")
+        await p.wait_for_timeout(700)
+        nuevos = [x for x in (await p.evaluate("__pedidos"))[len(tamanos):] if x != tamanos[-1]]       # con medidas con decimales noVNC repite la misma
+        ver(not nuevos, f"{donde}: abrir las teclas cambia la resolución, de {tamanos[-1:]} a {nuevos}")
         # Los paneles caben y se cierran.
         for boton, panel in (("#portapapeles", "#panel"), ("#opciones", "#ajustes")):
             if await p.locator(boton).is_visible():
@@ -104,6 +126,20 @@ async def consola(nav, url, sesiones, ancho, alto):
                 ver(k[0] >= -1 and k[2] <= w + 1 and (k[3] <= h + 1 or await p.evaluate("(s) => /auto|scroll/.test(getComputedStyle(document.querySelector(s)).overflowY)", panel)), f"{donde}: el panel {panel} no cabe {k[:4]}")
                 await p.tap(boton)
                 ver(not await p.locator(panel).is_visible(), f"{donde}: el panel {panel} no se cierra")
+    # Girar con las teclas fuera sí cambia la resolución, a la misma que sin ellas.
+    await p.set_viewport_size({"width": ancho, "height": alto})
+    await p.wait_for_timeout(700)
+    recto = (await p.evaluate("__pedidos"))[-1]
+    await p.tap("#teclado")
+    await p.set_viewport_size({"width": alto, "height": ancho})
+    await p.wait_for_timeout(900)
+    girado_abierto = (await p.evaluate("__pedidos"))[-1]
+    ver(girado_abierto != recto and girado_abierto[0] > girado_abierto[1], f"{donde}: al girar con las teclas fuera la resolución queda en {girado_abierto}")
+    n = len(await p.evaluate("__pedidos"))
+    await p.tap("#teclado")
+    await p.wait_for_timeout(700)
+    cerrado = (await p.evaluate("__pedidos"))[n:]
+    ver(not cerrado or cerrado[-1] == girado_abierto, f"{donde}: al cerrar las teclas tras girar pasa de {girado_abierto} a {cerrado}")
     # Volver de minimizar: el teléfono ha cortado la conexión y la consola la rehace sola.
     await p.evaluate("__ws.readyState = 3; __ws.onclose({ code: 1006, wasClean: false, reason: '' })")
     await p.wait_for_function("document.getElementById('estado').textContent !== 'Conectado'")

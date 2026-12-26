@@ -15,3 +15,4 @@ body.completa.con-barra .barra{display:flex}body.con-barra .asoma{top:50px}
 @media(max-width:640px){.barra .mirando span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.sonido input{display:none}.barra{gap:.35rem;padding:.35rem .45rem}.barra #estado{display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.barra .mirando{font-size:.75rem;padding:.1rem .4rem}.red{flex-wrap:wrap;width:calc(100vw - 1.4rem)}}
 /* Con el teclado del teléfono fuera: la barra en una línea y las teclas en poco sitio, para que se vea el escritorio. */
 body.consola.tapado .barra{flex-wrap:nowrap;overflow-x:auto;flex:none;position:relative}body.consola.tapado .barra>*{flex:none}body.consola.tapado .teclas{max-height:30%;flex:none}
+body.consola.midiendo .teclas{display:none}
