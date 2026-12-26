@@ -450,6 +450,7 @@ pub(super) fn sin_motor(motivo: &str) -> bool {
         "Cannot write data",
         "Failed to connect socket",
         "client socket is closed",
+        "keepalive timeout",
     ]
     .iter()
     .any(|x| motivo.contains(x))

@@ -131,8 +131,11 @@ impl Prueba {
     }
     /// Lanza la faena pendiente y espera a que termine.
     fn faena(&self) -> Result<(String, String), Error> {
-        self.p
-            .empezar_faenas(&Arc::default(), &Arc::<Mutex<usize>>::default())?;
+        self.p.empezar_faenas(
+            &Arc::default(),
+            &Arc::default(),
+            &Arc::<Mutex<usize>>::default(),
+        )?;
         let inicio = Instant::now();
         while self.uno::<String>("estado FROM escritorios")? == "guardando"
             || self.p.real()?.ocupado("u")

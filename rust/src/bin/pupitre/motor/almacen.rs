@@ -1364,6 +1364,9 @@ pub(super) mod pruebas {
             ))
         }
         fn crear(&self, xml: &str, de: Option<&str>) -> Res<()> {
+            if self.fallo("caido").is_some() {
+                return Err("Cannot recv data: Connection reset by peer".into());
+            }
             let corte = cerrar(&self.0.fallos)
                 .as_object_mut()
                 .and_then(|f| f.remove("corte_crear"));
