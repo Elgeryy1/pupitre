@@ -610,7 +610,9 @@ async fn lo_de_una_baja_o_un_despliegue_se_vuelve_a_probar_una_vez_al_dia() -> R
     // Al día siguiente lo intenta las mismas tres veces y, si sigue mudo, lo vuelve a dejar.
     let manana = std::time::Instant::now() + Duration::from_secs(25 * 3600);
     b.portal.repasar_rendidos(manana)?;
+    // Como el repaso de cada medio minuto: uno que la vigilancia tenga «arrancando» se coge en la vuelta siguiente.
     b.hasta(|| {
+        let _ = repasar(std::time::Instant::now());
         b.uno::<i64>("SELECT count(*) FROM escritorios WHERE aviso LIKE '%No se repetirá%'")
             .is_ok_and(|n| n == 2)
     })
@@ -626,6 +628,7 @@ async fn lo_de_una_baja_o_un_despliegue_se_vuelve_a_probar_una_vez_al_dia() -> R
     b.portal
         .repasar_rendidos(manana + Duration::from_secs(25 * 3600))?;
     b.hasta(|| {
+        let _ = repasar(std::time::Instant::now());
         b.uno::<i64>("SELECT count(*) FROM escritorios WHERE id IN('f0','f1')")
             .is_ok_and(|n| n == 0)
     })
