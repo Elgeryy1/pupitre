@@ -4,6 +4,7 @@ import io, os, pathlib, secrets, subprocess, sys, time
 from PIL import Image, ImageDraw
 from playwright.sync_api import sync_playwright, expect
 INST, PUERTO = os.environ.get("INSTANCIA", "almacenaje"), os.environ.get("PUERTO", "8094")
+expect.set_options(timeout=20000)     # como al pulsar: con máquinas en marcha el panel puede tardar más de 5 s en pintar
 URL, DATOS, FOTOS = f"http://127.0.0.1:{PUERTO}", pathlib.Path.home() / "vdi/instancias" / INST, pathlib.Path.home() / "vdi/fotos" / INST
 FOTOS.mkdir(parents=True, exist_ok=True)
 CLAVE, malos = secrets.token_urlsafe(14), 0
@@ -74,7 +75,7 @@ with sync_playwright() as pw:
     api("POST", "escritorios", {**equipo, "plantilla": tid, "nombre": "Wireshark", "dueno": ana, "encender": False}); hasta("Wireshark", "apagado")
     menu(t); pulsa("Cambiar el contenido"); foto("14-cambiar"); p.locator("dialog").get_by_label("Memoria").select_option("1024"); pulsa("Abrir en un escritorio"); hasta("Cambios: Redes con Wireshark", "listo"); expect(t.get_by_role("button", name="Publicar")).to_be_enabled(timeout=20000); foto("15-sin-publicar")
     t.get_by_role("button", name="Publicar").click(); foto("16-publicar"); pulsa("Publicar"); hasta("Cambios: Redes con Wireshark", "apagado", 240); expect(t.get_by_text("Versión 2")).to_be_visible(); ok("versión nueva publicada desde la web", True)
-    menu(t); pulsa("Duplicar"); pulsa("Duplicar"); expect(tarjeta("Copia de Redes")).to_be_visible(); menu(tarjeta("Copia de Redes")); pulsa("Ocultar"); expect(tarjeta("Copia de Redes").get_by_text("Oculta")).to_be_visible(); menu(t); pulsa("Ver quién la usa"); uso = p.locator("dialog .arbol"); expect(uso).to_contain_text("Versión 2 (actual)"); expect(uso).to_contain_text("Ana Soler: Wireshark"); foto("17-uso"); pulsa("Cerrar"); foto("18-plantillas")
+    menu(t); pulsa("Duplicar"); pulsa("Duplicar"); antes = time.time(); expect(tarjeta("Copia de Redes")).to_be_visible(); print(f"La copia aparece a los {time.time() - antes:.1f} s", flush=True); menu(tarjeta("Copia de Redes")); pulsa("Ocultar"); expect(tarjeta("Copia de Redes").get_by_text("Oculta")).to_be_visible(); menu(t); pulsa("Ver quién la usa"); uso = p.locator("dialog .arbol"); expect(uso).to_contain_text("Versión 2 (actual)"); expect(uso).to_contain_text("Ana Soler: Wireshark"); foto("17-uso"); pulsa("Cerrar"); foto("18-plantillas")
     ir(""); expect(p.get_by_label("Plantilla actualizada")).to_have_count(1); foto("19-novedad")
     ir("plantillas"); menu(t); pulsa("Eliminar"); expect(p.locator("dialog table")).to_be_visible(); foto("20-eliminar-plantilla"); p.locator("dialog .fuerte").click(); hasta("Wireshark", None); ir("papelera")
     expect(p.locator("tbody tr")).to_have_count(3, timeout=20000)
