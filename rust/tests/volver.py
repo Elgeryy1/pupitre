@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import resource
 import shutil
 import signal
@@ -19,7 +20,7 @@ import time
 
 import aiohttp
 from papelera import preparar
-from solo_base import arrancar, portales
+from solo_base import PROPIAS, arrancar, portales
 
 BIN = sys.argv[1]
 ANTERIOR = os.environ.get("PRUEBA_ANTERIOR", "")
@@ -232,6 +233,47 @@ async def ida_y_vuelta(cliente):
         assert filas(datos, "PRAGMA foreign_key_check") == []
 
 
+def rellenar(datos, tablas):
+    """Una fila en cada tabla, sea cual sea: así una tabla nueva de propias.sql entra en la prueba sola."""
+    with closing(sqlite3.connect(datos / "portal.db")) as db, db:
+        for tabla in sorted(tablas):
+            if db.execute(f"SELECT 1 FROM {tabla}").fetchone():
+                continue
+            sql = db.execute("SELECT sql FROM sqlite_master WHERE name=?", (tabla,)).fetchone()[0]
+            valores = {}
+            for _, nombre, tipo, obliga, fabrica, clave in db.execute(f"PRAGMA table_info({tabla})").fetchall():
+                if fabrica is not None and not clave:
+                    continue
+                vale = re.search(rf"CHECK\s*\(\s*{nombre}\s+IN\s*\(\s*'([^']*)'", sql)
+                numero = "INT" in tipo.upper() or "REAL" in tipo.upper()
+                valores[nombre] = vale[1] if vale else 1 if numero else b"x" if "BLOB" in tipo.upper() else "x"
+            db.execute(f"INSERT INTO {tabla}({','.join(valores)}) VALUES({','.join('?' * len(valores))})", list(valores.values()))
+
+
+async def todas_las_tablas(cliente):
+    async with portales(preparar) as (_, _, datos, sesiones):
+        viejas = {n for t, n in objetos(datos) if t == "table"}
+        volver(datos, "guardar")
+        await usar(cliente, datos, sesiones, nada)
+        nuevas = {n for t, n in objetos(datos) if t == "table"} - viejas
+        propias = set(PROPIAS) & {n for _, n in objetos(datos)}
+        assert propias <= nuevas, propias - nuevas
+        rellenar(datos, nuevas)
+        # Lo que se negaría tiene su prueba aparte: aquí se quita para poder volver y se pone después.
+        negadas = ["nodo_escritorios", "suspendidos", "redes_centro", "reto_aperturas"]
+        for tabla in negadas:
+            filas(datos, f"DELETE FROM {tabla}")
+        nuevas -= set(negadas)
+        cuantas = {t: filas(datos, f"SELECT COUNT(*) FROM {t}")[0][0] for t in nuevas}
+        assert all(cuantas.values()), cuantas
+        volver(datos, "volver", "--si")
+        assert {t: filas(datos, f"SELECT COUNT(*) FROM apartado_{t}")[0][0] for t in nuevas} == cuantas
+        total = sum(filas(datos, f"SELECT COUNT(*) FROM apartado_{t}")[0][0] for t in nuevas | set(negadas))
+        registro = await usar(cliente, datos, sesiones, nada)
+        assert f"({total} filas)" in registro, (total, registro)
+        assert nuevas <= {n for t, n in objetos(datos) if t == "table"}
+
+
 async def datos_de_antes(cliente):
     async with portales(preparar) as (_, _, datos, sesiones):
         volver(datos, "guardar")
@@ -268,6 +310,7 @@ async def datos_de_antes(cliente):
 async def main():
     async with aiohttp.ClientSession() as cliente:
         await ida_y_vuelta(cliente)
+        await todas_las_tablas(cliente)
         await datos_de_antes(cliente)
     print("bien", "(con la versión anterior de verdad)" if ANTERIOR else "(sin binario anterior)")
 
