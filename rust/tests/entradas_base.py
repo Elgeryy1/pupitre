@@ -123,7 +123,7 @@ class Maquinas:
     def __init__(self,t):
         self.t,self.claves,self.conexiones,self.puertos,self.rdp,self.agente,self.servidores,self.pedidos=t,set(),[],{},{},{},[],[]
         self.escuchan=b"0.0.0.0:22\n127.0.0.1:8000\n[::]:8000\n*:3000\n*:10022\nbasura\n*:99999\n"
-        self.saludos,self.crudas,self.de_mas=[],{},b""
+        self.saludos,self.crudas,self.de_mas,self.dicho=[],{},b"",{}
 
     async def abrir(self):
         self.tls,self.cert=certificado(self.t)
@@ -216,10 +216,10 @@ class Maquinas:
             elif o["execute"]=="guest-exec":
                 assert d["path"]=="/bin/sh" and d["capture-output"] is True
                 guion,datos=sh_de_la_entrada(d["arg"],d["input-data"],"pupitre")
-                dicho=self.manda(u,["-c",guion,"pupitre",*datos])
+                self.dicho[u]=self.manda(u,["-c",guion,"pupitre",*datos])
                 r=dict(pid=1)
             else:
-                r={"exited":True,"exitcode":0,"out-data":base64.b64encode(dicho).decode()}
+                r={"exited":True,"exitcode":0,"out-data":base64.b64encode(self.dicho[u]).decode()      # por un nodo, cada orden llega en su conexión}
             e.write(json.dumps({"return":r}).encode()+b"\n")
 
 

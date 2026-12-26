@@ -664,6 +664,7 @@ fn en_un_nodo_solo_vale_lo_apuntado() {
         "escritorios/a/miniatura",
         "equipos/a",
         "entradas/a",
+        "entradas/a/web",
     ] {
         assert!(vale_en_nodo(&bien.split('/').collect::<Vec<_>>()), "{bien}");
     }
@@ -671,7 +672,7 @@ fn en_un_nodo_solo_vale_lo_apuntado() {
         "escritorios/a/lo-que-venga",
         "discos/a/ampliar",
         "discos/a/publicar",
-        "entradas/a/web",
+        "entradas/a/rdp",
         "visores/a/rdp",
         "hora-punta/a",
         "windows/a/cd",
