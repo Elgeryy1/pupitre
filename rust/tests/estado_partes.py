@@ -112,6 +112,14 @@ class Estados:
         assert self.cual[0].keys()==self.cual[1].keys(),self.cual[0].keys()^self.cual[1].keys()
         self.ids={self.cual[1][k]:v for k,v in self.cual[0].items()}
 
+    def solo_los_suyos(self,estado):
+        """Diferencia a propósito: aquí la gestión no ve nombrada a gente de otra categoría ni gobierna lo que le llega a ella."""
+        suyos={x["id"] for x in self.a.todos("SELECT id FROM personas WHERE categoria='general'")}
+        for d in estado["despliegues"]:
+            suya=[g for g in d["gente"] if g["id"] in suyos]
+            if len(suya)<len(d["gente"]):
+                d["gente"],d["mio"]=suya,False
+
     async def comparar(self,roles=TODOS,tope=0):
         """Todas las personas. Lo que cada portal hace por su cuenta tiene hasta `tope` segundos para igualarse."""
         limite=time.monotonic()+tope
@@ -124,6 +132,8 @@ class Estados:
                 assert py[:2]==rs[:2] and py[0]==200,(rol,py[:2],rs[:2])
                 assert rs[2].pop("taller") is True,rol          # solo lo tiene Rust
                 self.ve[rol]=rs[2]
+                if rol=="gestor":
+                    self.solo_los_suyos(py[2])
                 mal+=[(rol,*d) for d in distintos(py[2],rs[2],self.ids)]
             if not mal:
                 return self.ve
