@@ -24,7 +24,7 @@ function probada() {
   if (n) avisar(n.miradas <= probando.miradas ? `«${n.nombre}» no ha respondido todavía.` : ["conectado", "mantenimiento"].includes(n.estado) ? `«${n.nombre}» responde.` : `«${n.nombre}»: ${n.aviso || ESTADO[n.estado][1]}`, !["conectado", "mantenimiento"].includes(n.estado));
   probando = null;
 }
-const probar = (n) => { probando = { id: n.id, miradas: n.miradas, fin: Date.now() + 40000 }; leer(); };
+const probar = (n) => { probando = { id: n.id, miradas: n.miradas, fin: Date.now() + 40000 }; intentar(() => api(`nodos/${n.id}/probar`, "POST", {})).then(leer); };
 
 const CAMPO_RAM = (valor) => ["ram", "Memoria para escritorios, en MB", { type: "number", min: 0, value: valor, ayuda: "Con 0 se usa la del propio servidor, dejando un margen para su sistema." }];
 const anadir = () => pedir("Añadir un servidor", "Antes, prepáralo como se explica en «Cómo preparar un servidor».",

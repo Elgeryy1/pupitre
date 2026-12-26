@@ -550,9 +550,9 @@ async def por_ssh():
         async def sshd(clave):
             (raiz / "sshd_config").write_text(
                 f"Port {puerto}\nListenAddress 127.0.0.1\nHostKey {raiz / clave}\nAuthorizedKeysFile {autorizadas}\n"
-                "StrictModes no\nUsePAM no\nPasswordAuthentication no\nPidFile none\n")
-            p = await asyncio.create_subprocess_exec("/usr/sbin/sshd", "-D", "-e", "-f", raiz / "sshd_config",
-                                                     stderr=asyncio.subprocess.DEVNULL)
+                "StrictModes no\nUsePAM no\nPasswordAuthentication no\nPidFile none\nLogLevel VERBOSE\n")
+            p = await asyncio.create_subprocess_exec("/usr/sbin/sshd", "-D", "-f", raiz / "sshd_config",
+                                                     "-E", raiz / "sshd.log")
             await asyncio.sleep(.5)
             assert p.returncode is None, "sshd no arranca"
             return p
@@ -565,9 +565,20 @@ async def por_ssh():
                     _, r = await p("POST", "nodos", {"nombre": "ssh", "direccion": f"{getpass.getuser()}@127.0.0.1:{puerto}"}, estado=200)
                     _, x = await p("GET", "nodos", estado=200)
                     assert x["clave"].startswith("ssh-ed25519 "), x
+                    # Mientras no admite la clave se le llama cada vez menos: insistiendo, su SSH acaba bloqueando.
+                    await estado_de(p, "ssh", "sin-conexion")
+                    await asyncio.sleep(20)
+                    llamadas = (raiz / "sshd.log").read_text().count("Connection from ")
+                    assert 1 <= llamadas <= 3, llamadas
+                    aviso = (await p.nodos())["ssh"]["aviso"]
+                    assert "Ponla en ese servidor" in aviso, aviso
                     orden = f"env PUPITRE_NODO_PRUEBA={nodo.c} {sys.argv[1]} nodo"
                     autorizadas.write_text(f'restrict,command="{orden}" {x["clave"]}\n')
+                    # El botón no espera al siguiente intento (faltan unos 10 segundos).
+                    desde = time.monotonic()
+                    await p("POST", f"nodos/{r['id']}/probar", {}, estado=200)
                     await estado_de(p, "ssh", "por-confirmar")
+                    assert time.monotonic() - desde < 8, time.monotonic() - desde
                     huella = (await p.nodos())["ssh"]["huella"]
                     real = subprocess.run(["ssh-keygen", "-lf", raiz / "host.pub"], capture_output=True, text=True).stdout.split()[1]
                     assert huella == real, (huella, real)

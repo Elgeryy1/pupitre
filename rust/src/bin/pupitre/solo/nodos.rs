@@ -68,6 +68,8 @@ pub(crate) struct Vista {
     pub mirado: bool,
     /// Cuántas veces se le ha preguntado: así «Probar conexión» sabe cuándo hay respuesta nueva.
     pub miradas: u64,
+    /// No admite la clave o no es el que era: se le llama cada vez menos.
+    pub rechazado: bool,
     /// Por qué no se usa.
     pub aviso: String,
     /// El texto original de ese aviso, si se ha traducido.
@@ -104,6 +106,8 @@ pub(crate) struct Dentro {
     /// `true`: a la fuerza.
     pub reiniciar: HashMap<String, bool>,
     pub copias: HashMap<(i64, String), Copia>,
+    /// Nodos a los que hay que llamar ya, sin esperar.
+    pub probar: BTreeSet<i64>,
     /// Los escritorios cuyo disco se está copiando en su nodo.
     pub obras: BTreeSet<String>,
     /// Discos de paso que una copia de seguridad está leyendo: la limpieza aún no los borra.
@@ -783,6 +787,7 @@ pub(super) fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         (&Method::GET | &Method::HEAD, ["nodos"]) => Ruta::nueva(Rol::Admin, ver),
         (&Method::POST, ["nodos"]) => Ruta::nueva(Rol::Admin, alta),
         (&Method::POST, ["nodos", n]) if numero(n) => Ruta::nueva(Rol::Admin, cambiar),
+        (&Method::POST, ["nodos", n, "probar"]) if numero(n) => Ruta::nueva(Rol::Admin, probar),
         (&Method::POST, ["nodos", n, "confirmar"]) if numero(n) => {
             Ruta::nueva(Rol::Admin, confirmar)
         }
@@ -986,7 +991,20 @@ fn cambiar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             params![d, clave_en(&clave, d), id],
         )?;
     }
+    llamar_ya(c, id);
     Ok(Cambio::bien(&format!("Cambia el servidor «{nombre}»")))
+}
+fn llamar_ya(c: &Contexto<'_>, id: i64) {
+    if let Some(red) = c.motor.red() {
+        red.dentro().probar.insert(id);
+    }
+}
+fn probar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
+    let Some((id, _)) = este(c)? else {
+        return no_existe();
+    };
+    llamar_ya(c, id);
+    Ok(Cambio::json(StatusCode::OK, json!({"ok":true}), None))
 }
 /// Administración da por bueno lo que presenta ahora. Tiene que repetirlo para no confirmar lo que no ha visto.
 fn confirmar(c: &mut Contexto<'_>) -> Result<Cambio, Error> {

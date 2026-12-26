@@ -17,6 +17,16 @@ use std::{
 };
 
 const PAUSA: Duration = Duration::from_millis(700);
+/// Cuando un nodo no admite la clave o la identidad no es la suya: cada vez se espera el doble, entre estos dos.
+const PRIMERA_ESPERA: Duration = Duration::from_secs(10);
+const MAYOR_ESPERA: Duration = Duration::from_secs(300);
+
+struct Espera {
+    paso: Duration,
+    hasta: Instant,
+    /// Dirección, identidad y clave con las que falló. Si cambian, se prueba al momento.
+    con: [String; 3],
+}
 const CORTO: Duration = Duration::from_secs(20);
 /// Comprobar y guardar una plantilla grande no da señales mientras dura.
 const COPIA: Duration = Duration::from_secs(600);
@@ -64,6 +74,8 @@ struct Memoria {
     apagando: HashMap<String, (Instant, Instant)>,
     /// Los que estaban en marcha cuando su servidor dejó de contestar.
     perdidos: BTreeSet<String>,
+    /// Puesta mientras el nodo no nos admite.
+    espera: Option<Espera>,
 }
 
 #[derive(Clone)]
@@ -118,6 +130,14 @@ fn vuelta(
     let Some((direccion, identidad, clave)) = fila else {
         return Ok(false);
     };
+    let con = [direccion.clone(), identidad.clone(), clave.clone()];
+    // Administración ha pulsado «Probar conexión» o ha tocado su ficha: se empieza de nuevo.
+    if red.dentro().probar.remove(&id) || m.espera.as_ref().is_some_and(|e| e.con != con) {
+        m.espera = None;
+    }
+    if m.espera.as_ref().is_some_and(|e| Instant::now() < e.hasta) {
+        return Ok(true);
+    }
     let enlace = Enlace {
         direccion,
         carpeta: red.carpeta.clone(),
@@ -126,6 +146,14 @@ fn vuelta(
     };
     let antes = red.vista(id);
     let vista = mirar(&enlace, &identidad, &antes);
+    m.espera = vista.rechazado.then(|| {
+        let paso = m
+            .espera
+            .as_ref()
+            .map_or(PRIMERA_ESPERA, |e| (e.paso * 2).min(MAYOR_ESPERA));
+        let hasta = Instant::now() + paso;
+        Espera { paso, hasta, con }
+    });
     let (conectado, cambia) = (
         vista.conectado,
         !antes.mirado || vista.conectado != antes.conectado,
@@ -162,6 +190,7 @@ fn mirar(enlace: &Enlace, identidad: &str, antes: &Vista) -> Vista {
         miradas: antes.miradas + 1,
         aviso: String::new(),
         detalle: String::new(),
+        rechazado: false,
         identidad_vista: String::new(),
         clave_vista: String::new(),
         enlace: Some(enlace.clone()),
@@ -176,6 +205,7 @@ fn mirar(enlace: &Enlace, identidad: &str, antes: &Vista) -> Vista {
     let dicho = match dicho {
         // Para que administración pueda ver la clave nueva y decidir.
         Err(Falla::Identidad) => {
+            v.rechazado = true;
             v.aviso = "La clave del servidor ha cambiado. No se usa hasta que la confirmes.".into();
             let otro = Enlace {
                 clave: String::new(),
@@ -188,7 +218,12 @@ fn mirar(enlace: &Enlace, identidad: &str, antes: &Vista) -> Vista {
             return v;
         }
         Err(e) => {
+            v.rechazado = e.de_clave() || (antes.rechazado && e.cortada());
             v.aviso = e.en_claro();
+            // El corte de un nodo que ya bloquea no dice qué pasa; lo de antes, sí.
+            if v.rechazado && !e.de_clave() {
+                v.aviso.clone_from(&antes.aviso);
+            }
             v.detalle = Some(e.to_string())
                 .filter(|t| *t != v.aviso)
                 .unwrap_or_default();

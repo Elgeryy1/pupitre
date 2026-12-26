@@ -80,6 +80,7 @@ Se rechaza con un mensaje, o el escritorio se crea en el principal:
 - Entradas por web, RDP y SSH, y los programas de escritorio (SPICE).
 - Un escritorio de un nodo no entra en un examen, y la reserva de memoria del servidor solo cuenta el principal.
 - La clave SSH del principal (`datos/nodos`) no va en las copias: tras restaurar hay que confirmar los nodos otra vez. Si la copia se restaura en otro equipo (o se ha perdido esa carpeta), la clave es nueva: hay que ponerla en el `authorized_keys` de cada nodo antes de confirmar.
+- A un nodo que no admite la clave, o cuya identidad no es la confirmada, se le llama cada vez menos (de 10 segundos a 5 minutos) para que su SSH no bloquee al portal. «Probar conexión» o cambiar algo en su ficha lo prueba al momento.
 - Cambiar de servidor un escritorio.
 
 Volver a la versión anterior (`pupitre volver`) con escritorios en otros servidores: si la anterior no tiene nodos, no deja. Si los tiene pero no sabe restaurar, guardar puntos ni suspender en ellos, pide que no quede nada a medias ni suspendido allí, y avisa de que esos puntos no se pueden usar desde ella. Nada de lo que hace manda borrar discos en un nodo.

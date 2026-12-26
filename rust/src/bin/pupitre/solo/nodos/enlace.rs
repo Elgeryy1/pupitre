@@ -38,6 +38,21 @@ impl std::fmt::Display for Falla {
 }
 impl std::error::Error for Falla {}
 impl Falla {
+    /// El nodo no admite al principal: insistir no lo arregla y su SSH acaba bloqueando a quien insiste.
+    pub fn de_clave(&self) -> bool {
+        match self {
+            Self::Identidad => true,
+            Self::Sin(t) => {
+                t.contains("Permission denied") || t.contains("Too many authentication failures")
+            }
+            Self::No(_) => false,
+        }
+    }
+    /// Lo que se ve cuando ya ha empezado a bloquear.
+    pub fn cortada(&self) -> bool {
+        matches!(self, Self::Sin(t) if t.contains("Connection closed") || t.contains("Connection reset")
+            || t.contains("Broken pipe") || t.contains("Not allowed at this time"))
+    }
     /// Lo que se le dice a administración. SSH contesta en inglés y sin decir qué hacer: su texto va aparte.
     pub fn en_claro(&self) -> String {
         let t = self.to_string();
@@ -50,7 +65,7 @@ impl Falla {
                 "No contesta. Comprueba que está encendido y conectado a la red."
             }
             Self::Sin(_) if lleva(&["Permission denied", "Too many authentication failures"]) => {
-                "No admite la clave de Pupitre. Revisa que la hayas puesto en la cuenta de ese servidor."
+                "No admite la clave de Pupitre. Ponla en ese servidor (está en «Cómo preparar un servidor»; tras restaurar una copia puede ser nueva) y pulsa «Probar conexión»."
             }
             Self::Sin(_) if lleva(&["Could not resolve hostname"]) => {
                 "No se encuentra ese nombre en la red. Revisa la dirección."
