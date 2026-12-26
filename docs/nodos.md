@@ -99,7 +99,7 @@ El **principal** es el portal de siempre (un PC). El **nodo** (por ejemplo, un p
 5. En el nodo, añade a `~/.ssh/authorized_keys` de ese usuario una línea: `restrict,command="/usr/local/bin/pupitre nodo" ` seguida de la clave.
 6. En el portal saldrá «Falta confirmarlo» con una huella. Compárala en el nodo con `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` y confirma.
 7. Crea un escritorio eligiendo ese servidor. La primera vez copia la plantilla (se ve el progreso).
-8. Prueba automática: `pruebas/real_segundo_nodo.py`, con las variables que explica al principio. Con máquinas desechables, `LIMPIA_EN=nombre pruebas/montar_segundo_nodo.sh …` hace además que cada copia se restaure en otra máquina recién creada.
+8. Prueba automática: `pruebas/real_segundo_nodo.py`, con las variables que explica al principio. Con máquinas desechables, `LIMPIA_EN=nombre pruebas/montar_segundo_nodo.sh …` hace además que cada copia se restaure en otra máquina recién creada. SSH y webs de un escritorio del nodo: `pruebas/real_segundo_nodo_entradas.py`.
 
 El mismo equipo del principal no se puede dar de alta como nodo: se reconoce y no se usa.
 

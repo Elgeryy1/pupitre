@@ -27,7 +27,7 @@ export PUPITRE_LIBVIRT=qemu:///system
 mkdir -p ~/.config/systemd/user ~/datos; chmod 700 ~/datos
 cat >~/.config/systemd/user/pupitre.service <<U
 [Service]
-Environment=PUPITRE_MODO=solo PUPITRE_LIBVIRT=qemu:///system PUPITRE_WEB=%h/pupitre/web VDI_DATOS=%h/datos VDI_PUERTO=8089 VDI_RAM_MAX=$TOPE
+Environment=PUPITRE_MODO=solo PUPITRE_LIBVIRT=qemu:///system PUPITRE_WEB=%h/pupitre/web VDI_DATOS=%h/datos VDI_PUERTO=8089 VDI_RAM_MAX=$TOPE VDI_PUERTO_SSH=8155 VDI_PUERTOS_WEB=8160-8163
 ExecStart=%h/pupitre/pupitre
 Restart=on-failure
 [Install]
@@ -125,10 +125,10 @@ R
 PUERTO=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 # El túnel se repite si hace falta: ssh -f -N -L
 ssh -i "$(dirname "$LAB")/clave" -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -o LogLevel=ERROR -f -N -o ExitOnForwardFailure=yes \
-  -L "127.0.0.1:$PUERTO:127.0.0.1:8089" -p "$("$LAB" puerto "$P")" lab@127.0.0.1
+  -L "127.0.0.1:$PUERTO:127.0.0.1:8089" $(for x in 8155 8160 8161 8162 8163; do printf -- '-L 127.0.0.1:%s:127.0.0.1:%s ' $x $x; done) -p "$("$LAB" puerto "$P")" lab@127.0.0.1
 umask 077
 cat >"$V" <<F
-export PUPITRE_URL=http://127.0.0.1:$PUERTO PUPITRE_USUARIO=admin PUPITRE_CLAVE='$CLAVE'
+export PUPITRE_URL=http://127.0.0.1:$PUERTO PUPITRE_USUARIO=admin PUPITRE_CLAVE='$CLAVE' PUPITRE_SSH=127.0.0.1:8155
 export PUPITRE_VIRSH_PRINCIPAL='$LAB ssh $P virsh -c qemu:///system'
 export PUPITRE_REINICIAR_PORTAL='$LAB ssh $P systemctl --user restart pupitre'
 F
@@ -170,10 +170,10 @@ R
   HUELLA=$("$LAB" ssh "$N" ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f2)
   cat >>"$V" <<F
 export PUPITRE_NODO$S='$DIR' PUPITRE_HUELLA$S='$HUELLA'
-export PUPITRE_VIRSH_NODO$S='$LAB ssh $N virsh -c qemu:///system'
+export PUPITRE_VIRSH_NODO$S='$LAB ssh $N virsh -c qemu:///system' PUPITRE_EN_NODO$S='$LAB ssh $N sudo'
 export PUPITRE_CAER_APAGADO$S='$LAB matar $N' PUPITRE_VOLVER_APAGADO$S='for i in \$(seq 180); do $LAB arrancar $N && exit 0; sleep 10; done; exit 1'
 export PUPITRE_CAER_RED$S='$LAB red $N cortar' PUPITRE_VOLVER_RED$S='$LAB red $N unir'
 export PUPITRE_CAER_SSH$S='$LAB ssh $N sudo systemctl stop sshd-nodo' PUPITRE_VOLVER_SSH$S='$LAB ssh $N sudo systemctl start sshd-nodo'
 F
 done
-echo "Listo. . $V && python3 pruebas/real_segundo_nodo.py"
+echo "Listo. . $V && python3 pruebas/real_segundo_nodo.py && python3 pruebas/real_segundo_nodo_entradas.py"
