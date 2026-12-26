@@ -103,6 +103,18 @@ Para quitarlo: elimina sus escritorios (y vacía la papelera), «Quitar», y bor
 
 `compose.nodo.yaml` es un nodo: el `motor` de siempre y `nodo` (SSH sin root ni capacidades, solo la clave del portal). La clave de máquina y la identidad quedan en su carpeta de datos, así que recrearlo no lo cambia. En otro equipo se añade `compose.nodo.fuera.yaml`; en la misma máquina que el portal, ver [probar-nodos-docker](probar-nodos-docker.md). El nodo reconoce que comparte equipo con el portal, pero no libvirt, y por eso se admite.
 
+## Windows en un nodo: qué falta
+
+No está hecho ni empezado. Depende de dar por buenos restaurar, los puntos, suspender y las copias con dos servidores de verdad, y le faltan estas piezas:
+
+- **Firmware UEFI**. `motor/taller.rs` (`preparar`, `variables`, `firmware`) lee la base del portal para hacer las variables de cada escritorio y el OVMF con logotipo; el nodo no tiene base. Falta una orden del nodo que haga las variables a partir de las de la plantilla, y que la plantilla lleve allí las suyas (`plantillas.nvram`: se copian al nodo como su disco, con `recibir`, que hoy solo admite discos).
+- **Definición de la máquina**. `solo/nodos/hilo.rs` hace el XML con las rutas del principal; las de `ovmf()` (`xml/ficha.rs`) y el nombre del firmware con logotipo tienen que ser las que tenga el nodo, que ha de poder decirlas en `estado`.
+- **TPM**. El estado de `swtpm` vive en libvirt, junto a la máquina del nodo. Falta `olvidar_tpm` como orden del nodo al rehacer variables, restaurar o volver a un punto. Hoy tampoco se guarda memoria con TPM.
+- **Variables en puntos, restaurar y copias**. Los puntos de un nodo copian solo el disco; con UEFI hay que decidir las variables igual que en el principal, borrar las viejas al restaurar y meterlas (o no) en la copia de seguridad.
+- **Unidad de controladores**. El CD (`windows_cd`) es un medio del principal; el nodo no tiene medios. Falta enviarlo una vez, como una plantilla, y dejar `escritorio_medios` para ese caso.
+- **Preparación y «listo»**. `windows` `probando`/`preparado` y `listo_windows` van por el agente del invitado; el hilo del nodo no lo sigue.
+- **Permitirlo**. Quitar la negativa al crear (`solo/nodos.rs`, `NO_EN_NODO` y el reparto) cuando el nodo anuncie la orden nueva en `puede`.
+
 ## Sin probar
 
 Tres servidores hasta el final, caídas en dos equipos físicos y restaurar entera una copia de seguridad con escritorios en nodos.
