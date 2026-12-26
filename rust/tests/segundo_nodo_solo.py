@@ -1195,6 +1195,7 @@ async def copias_de_seguridad():
                 assert json.loads((cifrada / "manifiesto.json").read_text())["cifrado"]
                 await sin_de_paso()
                 originales = {v: contenido(v) for v in suyos}
+                entradas = p.sql("SELECT * FROM sesiones")
 
             for d, entorno in ((clara, {}), (cifrada, {"VDI_CLAVE_COPIAS": FRASE})):
                 nuevo = datos.parent / f"limpio-{len(entorno)}"
@@ -1217,6 +1218,10 @@ async def copias_de_seguridad():
                     for e, v in ((i, suyos[0]), (j, suyos[2])):
                         assert db.execute("SELECT volumen FROM escritorios WHERE id=?", [e]).fetchall() == [(v,)]
                     assert db.execute("SELECT volumen FROM puntos WHERE escritorio=?", [i]).fetchall() == [(punto,)]
+                # La copia no trae las sesiones abiertas: se le pone la de antes para entrar.
+                with closing(sqlite3.connect(nuevo / "portal.db")) as db, db:
+                    for fila in entradas:
+                        db.execute(f"INSERT OR IGNORE INTO sesiones VALUES({','.join('?' * len(fila))})", fila)
                 async with rust(nuevo) as url:
                     q = Portal(cliente, url, nuevo, sesiones)
                     _, x = await q("GET", "estado", estado=200)
