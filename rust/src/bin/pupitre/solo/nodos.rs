@@ -70,6 +70,8 @@ pub(crate) struct Vista {
     pub miradas: u64,
     /// Por qué no se usa.
     pub aviso: String,
+    /// El texto original de ese aviso, si se ha traducido.
+    pub detalle: String,
     pub vivos: BTreeSet<String>,
     /// Cada disco y el que tiene debajo.
     pub discos: BTreeMap<String, Option<String>>,
@@ -847,7 +849,7 @@ fn ver(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
             })
             .collect();
         nodos.push(json!({"id":id,"nombre":f.get::<_,String>(1)?,"direccion":f.get::<_,String>(2)?,"estado":estado,
-            "aviso":v.aviso,"mantenimiento":mantenimiento,"huella":marca,"ram":f.get::<_,i64>(5)?,"ram_total":v.ram_total,
+            "aviso":v.aviso,"detalle":v.detalle,"mantenimiento":mantenimiento,"huella":marca,"ram":f.get::<_,i64>(5)?,"ram_total":v.ram_total,
             "ram_asignada":asignada.get(&id),"disco_total":v.disco_total,"disco_libre":v.disco_libre,"cpus":v.cpus,
             "miradas":v.miradas,"escritorios":f.get::<_,i64>(6)?,"encendidos":v.vivos.len(),"copias":copias}));
     }

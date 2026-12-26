@@ -41,7 +41,7 @@ const quitar = (n) => confirmar(`Quitar «${n.nombre}»`, "El portal deja de usa
 function fila(n) {
   const [color, texto] = ESTADO[n.estado], vivo = ["conectado", "mantenimiento"].includes(n.estado);
   return h("li", { "data-id": "nodo" + n.id }, h("div", { class: "junto" }, h("strong", {}, n.nombre), h("span", { class: "chapa " + color }, texto), h("span", { class: "tenue" }, n.direccion)),
-    n.aviso && h("div", {}, n.aviso), n.copias.map((c) => h("div", { role: "status" }, `Copiando una plantilla: ${c.hecho} %`)),
+    n.aviso && h("div", {}, n.aviso), n.detalle && h("div", { class: "tenue" }, "Detalle técnico: " + n.detalle), n.copias.map((c) => h("div", { role: "status" }, `Copiando una plantilla: ${c.hecho} %`)),
     h("div", { class: "tenue" }, [vivo && `${gb(n.ram_asignada || 0)} de ${gb(n.ram || n.ram_total)} de memoria asignada`, vivo && `${libres(n.disco_libre)} libres en disco`,
       `${n.escritorios} ${n.escritorios === 1 ? "escritorio" : "escritorios"}, ${n.encendidos} en marcha`].filter(Boolean).join(" · ")),
     h("div", { class: "fila" },
