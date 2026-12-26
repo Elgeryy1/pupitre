@@ -9,7 +9,7 @@ use std::{
     fs::File,
     path::Path,
     sync::Mutex,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 mod acceso;
 mod acceso_externo;
@@ -231,6 +231,8 @@ pub(super) struct PortalSolo {
     discos: Mutex<()>,
     /// Cuántos aguardan ese turno: el repaso de noche se aparta por ellos.
     esperan_discos: std::sync::atomic::AtomicUsize,
+    /// La última vez que se volvió a probar lo de una baja o un despliegue que se había dejado de borrar.
+    rendidos: Mutex<Instant>,
     /// Las pruebas acortan la espera entre dos intentos de lo que ha fallado.
     #[cfg(test)]
     descanso: std::sync::OnceLock<Duration>,
@@ -938,6 +940,7 @@ impl PortalSolo {
             eprintln!("No se han podido revisar los puntos de recuperación.");
         }
         bd.a_la_vez(|bd| temporales::revisar(bd, &motor, ahora, temporales::Paso::Arranque))?;
+        bd.a_la_vez(|bd| bajas::soltar_rendidos(bd))?;
         bajas::retomar(&mut bd, &mut motor, ahora)?;
         let equipos = Equipos::abrir(&bd.0, ahora, base.with_file_name("portadas"))?;
         despliegues::seguir(&mut bd, &mut motor, ahora)?;
@@ -1000,6 +1003,7 @@ impl PortalSolo {
             entregar: Default::default(),
             discos: Default::default(),
             esperan_discos: Default::default(),
+            rendidos: Mutex::new(Instant::now()),
             #[cfg(test)]
             descanso: Default::default(),
             estado: Mutex::new(Estado {

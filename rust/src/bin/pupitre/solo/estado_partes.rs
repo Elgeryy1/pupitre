@@ -281,6 +281,19 @@ fn despliegues(bd: &Connection, p: &Persona, res: &mut Value) -> Result<(), Erro
         for campo in ["piezas", "para", "gente", "codocentes", "sin_docente"] {
             d[campo] = json!([]);
         }
+        if d["borrando"] == 1 || d["borrando"] == true {
+            let faltan: Option<String> = bd.query_row(
+                "SELECT group_concat(e.nombre||' de '||p.nombre,', ') FROM escritorios e JOIN personas p ON p.id=e.dueno
+                 WHERE e.despliegue=? AND e.aviso=?",
+                [texto(d, "id")?, &faenas::borrado_rendido()],
+                |f| f.get(0),
+            )?;
+            if let Some(f) = faltan {
+                d["pendiente"] = json!(format!(
+                    "Falta borrar {f}. Al intentarlo, el programa que mueve los escritorios deja de contestar. Se vuelve a probar al arrancar el portal y una vez al día."
+                ));
+            }
+        }
         por.insert(texto(d, "id")?.to_owned(), n);
     }
     let suyos = format!("IN (SELECT d.id FROM despliegues d WHERE {LLEGA})");
