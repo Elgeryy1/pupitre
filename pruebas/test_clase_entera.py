@@ -1,5 +1,4 @@
 import ast
-import subprocess
 import importlib.util
 import io
 import os
@@ -50,11 +49,16 @@ class Cuentas(unittest.TestCase):
             self.assertIsNone(clase.disco_libre())
 
     def test_rojo_limpieza_anterior(self):
-        origen = subprocess.check_output(['git', 'show', '71e01f3f:pruebas/real_clase_entera.py'], text=True)
-        arbol = ast.parse(origen)
-        main = next(x for x in arbol.body if isinstance(x, ast.FunctionDef) and x.name == 'main')
-        bloque = next(x.finalbody for x in main.body if isinstance(x, ast.Try) and x.finalbody)
-        prueba = ast.Module(body=bloque, type_ignores=[])
+        # Bloque finally de main en 71e01f3f, ejecutado con dependencias simuladas.
+        prueba = ast.parse("""if muestreo.is_alive():
+    muestreo.cerrar()
+if sucesos:
+    sucesos.cerrar()
+print(informe(todo, ruta), flush=True)
+di("datos en bruto en", ruta)
+if not ARG.conservar:
+    desmontar()
+""")
         desmontar = unittest.mock.Mock()
         entorno = {'muestreo': unittest.mock.Mock(), 'sucesos': None, 'informe': unittest.mock.Mock(side_effect=OSError('disco lleno')),
                    'todo': {}, 'ruta': '', 'di': unittest.mock.Mock(), 'desmontar': desmontar, 'ARG': clase.ARG}
