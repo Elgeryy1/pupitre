@@ -607,10 +607,24 @@ async fn lo_de_una_baja_o_un_despliegue_se_vuelve_a_probar_una_vez_al_dia() -> R
         .unwrap_or_default();
     assert!(d.starts_with("Falta borrar "), "{r}");
 
-    // Al día siguiente, con el motor bien, se borra solo.
+    // Al día siguiente lo intenta las mismas tres veces y, si sigue mudo, lo vuelve a dejar.
+    let manana = std::time::Instant::now() + Duration::from_secs(25 * 3600);
+    b.portal.repasar_rendidos(manana)?;
+    b.hasta(|| {
+        b.uno::<i64>("SELECT count(*) FROM escritorios WHERE aviso LIKE '%No se repetirá%'")
+            .is_ok_and(|n| n == 2)
+    })
+    .await?;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        b.maquinas.diario("destruir con cuidado").len(),
+        intentos * 2
+    );
+
+    // Al otro, con el motor bien, se borra solo.
     b.maquinas.fallar(json!({}));
     b.portal
-        .repasar_rendidos(std::time::Instant::now() + Duration::from_secs(25 * 3600))?;
+        .repasar_rendidos(manana + Duration::from_secs(25 * 3600))?;
     b.hasta(|| {
         b.uno::<i64>("SELECT count(*) FROM escritorios WHERE id IN('f0','f1')")
             .is_ok_and(|n| n == 0)
