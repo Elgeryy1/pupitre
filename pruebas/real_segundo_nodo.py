@@ -429,9 +429,9 @@ async def main():
                 finally:
                     await orden(os.environ["PUPITRE_VOLVER_" + caida])
                 await hasta(conectado, "vuelve a conectar", 180)
-                # Al volver sigue habiendo una sola: la suya, donde estaba.
+                # Al volver no aparece en ningún otro sitio. Si el nodo estuvo apagado, puede que allí ya no esté definida.
                 if maquina:
-                    assert maquina in await nodo_v.todas() and maquina not in await principal_v.todas() | await otro_v.todas()
+                    assert maquina not in await principal_v.todas() | await otro_v.todas()
 
                 if caida == "APAGADO":
                     await en("apagado", 120)
