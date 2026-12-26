@@ -419,8 +419,19 @@ def abrir():
         p = ctx.new_page()
         p.set_default_timeout(60000)
         p.goto(URL)
+        if SIMULADO:
+            def arrancando(ruta):
+                respuesta = ruta.fetch()
+                datos = respuesta.json()
+                for e in datos.get("escritorios", []):
+                    if e["id"] == a and e["estado"] == "listo":
+                        e["estado"] = "arrancando"
+                ruta.fulfill(response=respuesta, json=datos)
+            p.route("**/api/estado*", arrancando)
         p.get_by_role("button", name="Iniciar y abrir").first.click()
         p.get_by_role("button", name="No abrir solo").click()
+        if SIMULADO:
+            p.unroute("**/api/estado*", arrancando)
         hasta(lambda: estado(a) == "listo", 500, "no se inicia")
         p.wait_for_timeout(8000)
         ok("con «No abrir solo» no se abre al arrancar", len(ctx.pages) == 1 and "consola" not in p.url, (len(ctx.pages), p.url))
