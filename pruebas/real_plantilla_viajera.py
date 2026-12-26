@@ -118,7 +118,16 @@ def identidad(portal, i):
 
 def encendido(portal, plantilla, nombre, ram=1536):
     e = pide(portal, "POST", "escritorios", {"nombre": nombre, "plantilla": plantilla, "ram": ram, "cpu": 2, "red": "internet", "encender": True})["id"]
-    espera("que arranque " + nombre, lambda: (x := estado(portal, "escritorios", e)) and x["estado"] == "listo" and x, 900)
+    try:
+        espera("que arranque " + nombre, lambda: (x := estado(portal, "escritorios", e)) and x["estado"] == "listo" and x, 900)
+    except SystemExit:
+        x = estado(portal, "escritorios", e) or {}
+        print("    se quedó en:", {k: x.get(k) for k in ("estado", "aviso", "paso")}, flush=True)
+        subprocess.run([*VIRSH, "list", "--all"])
+        subprocess.run([*VIRSH, "screenshot", uuid_de(portal, e), str(FOTOS / "atascado.png")])
+        subprocess.run(["free", "-m"])
+        subprocess.run(["journalctl", "--user", "-u", "vdi-" + PORTALES[portal][0], "--no-pager", "-o", "cat", "-n", "15"])
+        raise
     return e
 
 
@@ -209,6 +218,9 @@ def prueba(t):
         with abre("B", "GET", f"escritorios/{e}/captura") as r:
             foto.write_bytes(r.read())
         print("    captura:", foto)
+        # Uno detrás de otro: el portal se guarda 3 GB libres y en una máquina de pruebas de 6 GB no caben los dos a la vez.
+        pide("B", "POST", f"escritorios/{e}/forzar")
+        espera("que se apague Viajera " + str(n), lambda: estado("B", "escritorios", e)["estado"] == "apagado", 120)
     maquinas = {suyo[0], vistos[0][0], vistos[1][0]}
     assert len(maquinas) == 3, ("machine-id repetido", maquinas)
     for v in vistos:
