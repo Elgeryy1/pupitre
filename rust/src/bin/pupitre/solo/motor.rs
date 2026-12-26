@@ -295,6 +295,8 @@ pub struct Simulado {
     /// De cada medio, solo el principio: es lo único que se vuelve a leer.
     crudos: BTreeMap<String, Arc<Vec<u8>>>,
     almacenes: Arc<Almacenes>,
+    /// Solo para preguntar fuera de una petición: a qué escritorios de otro servidor se llega.
+    pub(super) red: Option<Arc<super::nodos::Red>>,
 }
 const PRINCIPIO: usize = 40960;
 // En una copia marcada, el inventario representa los discos de la simulación.
@@ -344,6 +346,7 @@ impl Simulado {
 
     pub fn nuevo(discos: impl IntoIterator<Item = String>) -> Self {
         Self {
+            red: None,
             bases: discos.into_iter().map(|n| (n, String::new())).collect(),
             prefijo: "vdi".into(),
             discos: None,
@@ -474,6 +477,9 @@ impl Simulado {
     }
 }
 impl Motor for Simulado {
+    fn red(&self) -> Option<&Arc<super::nodos::Red>> {
+        self.red.as_ref()
+    }
     /// No tiene cables.
     fn desenchufar(&mut self, _uuid: &str, _fuera: &[&str]) -> Result<(), Error> {
         Ok(())

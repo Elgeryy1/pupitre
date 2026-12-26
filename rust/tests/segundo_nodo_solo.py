@@ -64,8 +64,8 @@ async def entradas(p, i, nodo, raiz):
                 cierres.append(motivo)
 
         async with ssh(client_factory=Cierre) as s:
-            r = await asyncio.wait_for(s.run("eco hola"), 30)
-            assert r.exit_status == 1 and r.stderr.strip() == "Pupitre: " + por, (por, r.exit_status, r.stderr, cierres)
+            r = await asyncio.wait_for(s.run("eco hola", encoding=None), 30)
+            assert r.exit_status == 1 and r.stderr.decode().strip() == "Pupitre: " + por, (por, r.exit_status, r.stdout, r.stderr, cierres)
         for ruta, cuerpo in ((f"entradas/{i}/web", {"puerto": 8000}), (f"entradas/{i}/puertos", None)):
             _, r = await p("POST" if cuerpo else "GET", ruta, cuerpo, rol="alumno", estado=409)
             assert r["error"] == por, (ruta, r)

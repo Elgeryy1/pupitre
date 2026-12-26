@@ -327,6 +327,9 @@ pub(in crate::solo) fn contexto<T>(
     ahora: f64,
     f: impl FnOnce(&mut Contexto<'_>) -> Res<T>,
 ) -> Res<T> {
+    // Sin motor de verdad, pero sabiendo de los demás servidores: sin eso SSH, las webs y el vigía no negarían nada de ellos.
+    let mut motor = Simulado::nuevo([]);
+    motor.red = portal.entradas.camino.0.red().cloned();
     f(&mut Contexto {
         bd,
         persona,
@@ -339,7 +342,7 @@ pub(in crate::solo) fn contexto<T>(
         seguro: false,
         ficha_https: None,
         fallo_correo: portal.fallo_correo(),
-        motor: &mut Simulado::nuevo([]),
+        motor: &mut motor,
         aula,
         equipos: &mut Default::default(),
         temporales: &[],
