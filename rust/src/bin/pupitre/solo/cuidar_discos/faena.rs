@@ -53,6 +53,7 @@ fn dejado(porque: &str) -> Error {
         "uso" => "Se ha dejado: alguien necesita el escritorio.",
         "copia" => "Se ha dejado: hay una copia de seguridad en marcha.",
         "examen" => "Se ha dejado: hay un examen.",
+        "turno" => "Se ha dejado: había otra copia de discos esperando.",
         _ => "Se ha dejado: ha acabado la hora del repaso.",
     }))
 }
@@ -410,6 +411,14 @@ impl PortalSolo {
             return Err(dejado("uso"));
         }
         if let Some((hasta, _)) = t.noche {
+            // Quien ha pedido algo no espera a que acabe el repaso.
+            if self
+                .esperan_discos
+                .load(std::sync::atomic::Ordering::SeqCst)
+                > 0
+            {
+                return Err(dejado("turno"));
+            }
             let ahora = segundos()?;
             if hay_examen(&e.bd.0, ahora)? {
                 return Err(dejado("examen"));
@@ -433,6 +442,10 @@ impl PortalSolo {
     }
 
     fn cuidar(&self, t: Tarea) -> Result<(), Error> {
+        // Gasta el mismo sitio que las demás copias de discos: con otra en marcha, se queda pedido para luego.
+        let Some(_turno) = self.turno_discos_libre() else {
+            return Ok(());
+        };
         let Some((f, apartado)) = self.apartar_disco(&t)? else {
             return Ok(());
         };
@@ -983,4 +996,54 @@ fn la_hora_del_repaso_cruza_la_medianoche() {
     assert!(ventana(&x, hora(1, 30)).is_some());
     assert!(ventana(&x, hora(2, 30)).is_none());
     assert!(ventana(&x, hora(22, 59)).is_none());
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn no_coincide_con_otra_copia_de_discos() -> Result<(), Error> {
+        let carpeta = tempfile::tempdir()?;
+        let sql = "UPDATE escritorios SET estado='apagado',volumen='vdi-e'";
+        let p = crate::solo::equipo::portal_de_prueba(carpeta.path(), sql)?;
+        p.estado()?.bd.0.execute_batch(
+            "INSERT INTO cuidado_discos(escritorio,cual,generacion,resultado,nota,comprobado,pedido)
+             VALUES('e',1,0,'','',0,'comprobar')",
+        )?;
+        let queda = || -> Result<String, Error> {
+            let sql = "SELECT pedido FROM cuidado_discos";
+            Ok(p.estado()?.bd.0.query_row(sql, [], |f| f.get(0))?)
+        };
+        let tarea = |noche| Tarea {
+            id: "e".into(),
+            cual: 1,
+            que: "comprobar".into(),
+            noche,
+            plantilla: false,
+        };
+        // Otro está copiando discos: no se empieza, y sigue pedido.
+        let turno = p.turno_discos();
+        p.cuidar(tarea(None))?;
+        assert_eq!(queda()?, "comprobar");
+        // El repaso de noche, con alguien esperando el turno, se deja.
+        let noche = Some((f64::MAX, false));
+        thread::scope(|s| -> Result<(), Error> {
+            s.spawn(|| drop(p.turno_discos()));
+            while p.esperan_discos.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+                thread::sleep(Duration::from_millis(5));
+            }
+            let dicho = p.sigue_libre(&tarea(noche), "u").map_err(|e| e.to_string());
+            drop(turno);
+            assert_eq!(
+                dicho.err().as_deref(),
+                Some("Se ha dejado: había otra copia de discos esperando.")
+            );
+            Ok(())
+        })?;
+        // Libre ya el turno, lo pedido se atiende.
+        p.cuidar(tarea(None))?;
+        assert_eq!(queda()?, "");
+        Ok(())
+    }
 }
