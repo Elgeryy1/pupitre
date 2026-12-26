@@ -56,10 +56,11 @@ class Libvirt:
         return (await orden(f"{self.orden} {shlex.join(args)}")).split()
 
     async def vivas(self):
-        return set(await self("list", "--name")) if self.orden else set()
+        # Por identificador: el nombre de la máquina cambia cuando cambia su disco.
+        return set(await self("list", "--uuid")) if self.orden else set()
 
     async def todas(self):
-        return set(await self("list", "--all", "--name")) if self.orden else set()
+        return set(await self("list", "--all", "--uuid")) if self.orden else set()
 
 
 async def main():
