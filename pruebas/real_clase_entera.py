@@ -16,7 +16,7 @@ El motor lleva un tope de memoria e intercambio que deja --para-el-equipo MiB li
 que el núcleo mata si falta memoria: quien paga es la prueba, no los demás servicios.
 
 Se para sola, apagando en orden, si quedan menos de --minimo MiB disponibles o si hay intercambio entrando y saliendo
-de forma sostenida, y dice en qué nivel ha sido."""
+de forma sostenida (las dos cosas a la vez: que solo salga, con memoria de sobra, no para nada), y dice en qué nivel."""
 import argparse, base64, csv, datetime, http.client, ipaddress, json, math, os, secrets, signal, socket, ssl, struct, subprocess
 import sys, threading, time
 
@@ -332,11 +332,12 @@ def ksm():
 class Muestreo(threading.Thread):
     """Cada segundo: procesador, carga, memoria, intercambio y disco del servidor, y la presión que mide el núcleo."""
     CAMPOS = ("hora", "fase", "cpu", "iowait", "carga", "disponible", "swap", "swap_entra_kib", "swap_sale_kib",
-              "lee_mib", "escribe_mib", "presion_cpu", "presion_memoria", "presion_disco", "ksm_ahorra")
+              "lee_mib", "escribe_mib", "presion_cpu", "presion_memoria", "presion_disco", "ksm_ahorra", "motor_mib",
+              "motor_swap_mib")
 
     def __init__(self, ruta):
         super().__init__(daemon=True)
-        self.fase, self.filas, self.fin = "montaje", [], threading.Event()
+        self.fase, self.filas, self.fin, self.grupo = "montaje", [], threading.Event(), ""
         self.f = open(ruta, "w", newline="")
         self.w = csv.writer(self.f)
         self.w.writerow(self.CAMPOS)
@@ -364,6 +365,16 @@ class Muestreo(threading.Thread):
             except OSError:
                 return -1
 
+        def motor(que):
+            if not self.grupo:
+                r = orden("docker", "inspect", "-f", "{{.Id}}", f"{PROYECTO}-motor-1", ok=False).stdout.strip()
+                self.grupo = f"/sys/fs/cgroup/system.slice/docker-{r}.scope" if r else ""
+            try:
+                with open(f"{self.grupo}/memory.{que}") as f:
+                    return int(f.read()) // 2 ** 20
+            except OSError:
+                return 0
+
         antes, ventana = self.lectura(), []
         while not self.fin.wait(1):
             d = self.lectura()
@@ -373,18 +384,19 @@ class Muestreo(threading.Thread):
             fila = (ahora(), self.fase, round(100 * (1 - (d[2] - antes[2]) / total)), round(100 * (d[3] - antes[3]) / total),
                     os.getloadavg()[0], m["MemAvailable"], m["SwapTotal"] - m["SwapFree"], round(entra), round(sale),
                     round((d[6][0] - antes[6][0]) / 2048 / t, 1), round((d[6][1] - antes[6][1]) / 2048 / t, 1),
-                    presion("cpu"), presion("memory"), presion("io"), ksm()["ahorra_mib"])
+                    presion("cpu"), presion("memory"), presion("io"), ksm()["ahorra_mib"],
+                    motor("current"), motor("swap.current"))
             antes = d
             self.filas.append(dict(zip(self.CAMPOS, fila)))
             self.w.writerow(fila)
             self.f.flush()
-            # La guardia: poca memoria, o intercambio de ida y vuelta (más de 1 MiB/s en 10 de los últimos 15 segundos).
-            ventana = (ventana + [(entra, sale)])[-15:]
+            # La guardia: poca memoria, o intercambio de ida y vuelta: más de 1 MiB/s entrando en 8 de los últimos 20
+            # segundos y saliendo en otros 8.
+            ventana = (ventana + [(entra, sale)])[-20:]
             motivo = None
             if m["MemAvailable"] < ARG.minimo:
                 motivo = f"quedan {m['MemAvailable']} MiB disponibles"
-            elif (sum(e + s > 1024 for e, s in ventana) >= 10 and sum(e for e, _ in ventana) > 5120
-                  and sum(s for _, s in ventana) > 5120):
+            elif sum(e > 1024 for e, _ in ventana) >= 8 and sum(s > 1024 for _, s in ventana) >= 8:
                 motivo = "intercambio entrando y saliendo de forma sostenida"
             if motivo and not CORTAR.is_set():
                 MOTIVO.append(f"{motivo} en «{self.fase}»")
@@ -642,7 +654,8 @@ def nivel(modo, n, admin, clase, muestreo, sucesos, de_fabrica=False):
     finally:
         muestreo.fase = f"{nombre} borrar"
         res["registro"] = [l for l in compose("logs", "--no-color", "--since", f"{int(time.monotonic() - t) + 5}s", "portal", "motor",
-                                              ok=False).stdout.splitlines() if any(p in l.lower() for p in ("no se ha", "error", "fall", "killed"))][-40:]
+                                              ok=False).stdout.splitlines() if "Guest agent is not" not in l  # el portal pregunta mientras arrancan
+                           and any(p in l.lower() for p in ("no se ha", "error", "fall", "killed"))][-40:]
         borrar_despliegue(admin, despliegue)
     res["muestras"] = resumir_muestras(muestreo.filas, nombre)
     return res
@@ -660,6 +673,7 @@ def resumir_muestras(filas, nombre):
     if not l:
         return {}
     r = {"disponible_min": min(f["disponible"] for f in l), "swap_max": max(f["swap"] for f in l), "ksm_max": max(f["ksm_ahorra"] for f in l),
+         "motor_max": max(f["motor_mib"] for f in l), "motor_swap_max": max(f["motor_swap_mib"] for f in l),
          "swap_entra_mib": round(sum(f["swap_entra_kib"] for f in l) / 1024), "swap_sale_mib": round(sum(f["swap_sale_kib"] for f in l) / 1024)}
     for fase in ("iniciar", "reposo", "abrir_navegador", "con_navegador", "apagar"):
         x = [f for f in l if f["fase"] == f"{nombre} {fase}"]
@@ -702,7 +716,7 @@ def mal(res):
 
 
 CABECERA = ["nivel", "VDI_RAM_MAX", "listos", "negados", "fallos", "listo s (med/p90/peor)", "fotograma s", "teclado s", "navegador s",
-            "apagado s", "QEMU MiB reposo/nav", "disp. MiB reposo/nav/mín", "swap ent/sal MiB", "KSM MiB", "CPU % iniciar med/máx",
+            "apagado s", "QEMU MiB reposo/nav", "disp. MiB reposo/nav/mín", "swap ent/sal MiB", "motor MiB/swap", "KSM MiB", "CPU % iniciar med/máx",
             "carga", "disco MiB/s lee/escr", "cumple"]
 
 
@@ -715,6 +729,7 @@ def fila(res):
             sum("fallo" in x for x in e), tres(res, "listo"), tres(res, "fotograma"), tres(res, "teclado"), tres(res, "navegador"),
             tres(res, "apagado"), f"{por_qemu(res, 'reposo') or '-'}/{por_qemu(res, 'con_navegador') or '-'}",
             f"{disp[0]}/{disp[1]}/{m.get('disponible_min', '-')}", f"{m.get('swap_entra_mib', '-')}/{m.get('swap_sale_mib', '-')}",
+            f"{m.get('motor_max', '-')}/{m.get('motor_swap_max', '-')}",
             m.get("ksm_max", "-"), f"{ini.get('cpu_media', '-')}/{ini.get('cpu_max', '-')}", ini.get("carga", "-"),
             f"{ini.get('lee_mib', '-')}/{ini.get('escribe_mib', '-')}", ", ".join(mal(res)) or "sí"]
 
