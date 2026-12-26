@@ -172,9 +172,16 @@ $("calidad").value = guardado("calidad", "normal"); $("tamano").value = guardado
 function aplicar() {
   if (!rfb) return;
   [rfb.qualityLevel, rfb.compressionLevel] = CALIDAD[$("calidad").value] || CALIDAD.normal;
-  rfb.viewOnly = $("mirar").checked || !manda; rfb.resizeSession = $("tamano").value === "ventana" && !rfb.viewOnly && !!propio();      // el tamaño lo pone la ventana de su dueño
+  rfb.viewOnly = $("mirar").checked || !manda; rfb.resizeSession = !tapado && $("tamano").value === "ventana" && !rfb.viewOnly && !!propio();      // el tamaño lo pone la ventana de su dueño
   document.body.classList.toggle("solo-mira", rfb.viewOnly);
 }
+// El teclado del teléfono tapa la página sin encogerla. La consola se queda en lo que se ve, y el escritorio se ve más
+// pequeño sin cambiar de resolución.
+let tapado = false;
+visualViewport?.addEventListener("resize", () => {
+  const v = visualViewport; tapado = v.scale === 1 && v.height < innerHeight - 1;
+  aplicar(); document.body.classList.toggle("tapado", tapado); document.body.style.height = tapado ? v.height + "px" : "";
+});
 // noVNC solo sabe ajustar a la ventana. Para un tamaño fijo se manda la misma orden con otras medidas.
 function medir() {
   const m = /^(\d+)x(\d+)$/.exec($("tamano").value), c = $("pantalla").querySelector("canvas");
