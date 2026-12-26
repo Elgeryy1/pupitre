@@ -75,6 +75,15 @@ class MiAula(Aula):
         test_lti.TestServer=functools.partial(TestServer,port=puerto)
         return await super().abrir()
 
+    async def poner(self,r):
+        """Además de las averías de test_lti: otras respuestas, y colgar sin contestar ni guardar nada."""
+        if self.averia not in ("403","404","429","503","mudo"):
+            return await super().poner(r)
+        self.pedidas.append("nota")
+        if self.averia=="mudo":
+            r.transport.close()
+        return test_lti.aio.Response(status=200 if self.averia=="mudo" else int(self.averia))
+
 
 class Navegador:
     """Las galletas de una persona en cada portal."""
@@ -751,6 +760,99 @@ async def notas(cliente):
 yo=lambda i="10",rol="alumno",**x:dict(persona=dict(id=i,rol=rol,nombre="Ana Gil" if rol=="alumno" else "Marta Vidal"),**x)
 
 
+async def reintentos(cliente):
+    """Si Moodle no contesta, la nota se vuelve a enviar sola, cada vez más tarde, y a las doce veces se deja."""
+    async with dos(cliente,PUERTO+130,examen) as x:
+        pau,_=await x.alta(sub="20",rol=DOCENTE,nombre="Pau Docente",enlace="77")
+        await x.alta(enlace="77")
+        i,act=x.id("10"),str(x.a.uno("SELECT id FROM lti_actividades WHERE enlace='77'")["id"])
+        r="lti/actividades/"+act
+        def averia(cual):
+            for o in x.o:
+                o.averia=cual
+        def enviadas():
+            return [o.pedidas.count("nota") for o in x.o]
+        async def van(n):
+            for _ in range(250):
+                if min(enviadas())>=n:
+                    break
+                await asyncio.sleep(.04)
+            await asyncio.sleep(.15)
+            assert enviadas()==[n,n],(n,enviadas())
+        async def fila(estado,error=""):
+            for d in await x.api(pau,"GET",r,estado=200):
+                y=next(a for a in d["alumnos"] if a["id"]==i)
+                assert y["estado"]==estado and error in y["error"] and bool(y["error"])==bool(error),(estado,error,y)
+            l=[(await x.cruda(n,pau,"GET","/api/estado"))[2]["moodle"] for n in (0,1)]
+            x.iguales(l,("estado",estado))
+        async def pon(nota):
+            await x.api(pau,"POST",r+"/notas",dict(publicar=True,notas=[dict(persona=i,nota=nota,comentario="")]),200)
+        async def toca():
+            """Llega la hora del siguiente intento. Cada vez se reinicia el portal: la cuenta no se pierde."""
+            await x.ambos("UPDATE lti_notas SET proxima=0")
+            await TAREA(x.mod)
+        async def espera(segundos):
+            """La hora apuntada para el siguiente intento, en las dos bases."""
+            await x.tablas()
+            sql="SELECT proxima FROM lti_notas"
+            with closing(sqlite3.connect(x.x.datos/"portal.db")) as db:
+                l=[x.a.db.execute(sql).fetchone()[0],db.execute(sql).fetchone()[0]]
+            assert all(segundos-20<p-time.time()<=segundos for p in l),(segundos,[p-time.time() for p in l])
+            x.x.proceso=directo_solo.rust(x.x.datos)
+            await x.x.enciende()
+            x.mod.vivas.clear()
+
+        averia("500")
+        await pon(7)
+        await van(1)
+        await fila("espera","No ha llegado")
+        # Antes de su hora no se repite
+        await TAREA(x.mod)
+        await asyncio.sleep(2.5)
+        await van(1)
+        await espera(30)
+        for n in range(2,13):
+            await toca()
+            await van(n)
+            await fila("espera" if n<12 else "fallo","No ha llegado")
+            if n in (4,9):
+                await espera(min(15*2**n,3600))
+        # Dado por perdido: ni llegando la hora
+        await toca()
+        await asyncio.sleep(2.5)
+        await van(12)
+        # «Reintentar» lo vuelve a poner en la cola, y la cuenta empieza de nuevo
+        averia(None)
+        await x.api(pau,"POST",r+"/reintentar",{},200)
+        await van(13)
+        await fila("enviada")
+        n=13
+        # Lo que puede ser pasajero se repite sin que nadie pulse nada
+        for nota,cual in enumerate(("429","503","mudo"),1):
+            averia(cual)
+            await pon(nota)
+            n+=1
+            await van(n)
+            await fila("espera","No ha llegado")
+            averia(None)
+            await toca()
+            n+=1
+            await van(n)
+            await fila("enviada")
+        # Lo que Moodle rechaza no se repite solo
+        for nota,(cual,dice) in enumerate((("403","no deja poner notas"),("404","ya no existe")),5):
+            averia(cual)
+            await pon(nota)
+            n+=1
+            await van(n)
+            await fila("fallo",dice)
+            averia(None)
+            await toca()
+            await asyncio.sleep(2.5)
+            await van(n)
+        await x.tablas()
+
+
 async def plugin(cliente):
     """Lo que pide Moodle de servidor a servidor, y los pases con que abre los escritorios."""
     async with dos(cliente,PUERTO+70) as x:
@@ -1089,7 +1191,7 @@ async def principal():
             antes=time.monotonic()
             await f(cliente)
             print(f.__name__,round(time.monotonic()-antes,1),"s")
-        await asyncio.gather(*(medir(f) for f in (plataformas,ataques,cuentas,cursos,repaso,contenido,notas,plugin,firmas,entregar,interrumpida,practica) if not sys.argv[2:] or f.__name__ in sys.argv[2:]))
+        await asyncio.gather(*(medir(f) for f in (plataformas,ataques,cuentas,cursos,repaso,contenido,notas,reintentos,plugin,firmas,entregar,interrumpida,practica) if not sys.argv[2:] or f.__name__ in sys.argv[2:]))
         if not sys.argv[2:] or "real" in sys.argv[2:]:
             await medir(real)             # aparte: cambia el motor para todo el proceso
 
