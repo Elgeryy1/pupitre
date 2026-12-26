@@ -433,4 +433,3 @@ fn el_ssh_de_verdad_rechazado_se_entiende() {
     assert!(falla.to_string().contains("Connection refused"), "{falla}");
     assert!(falla.en_claro().contains("Rechaza"), "{falla}");
 }
-
