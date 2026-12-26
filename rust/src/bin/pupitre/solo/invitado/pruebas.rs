@@ -27,7 +27,7 @@ fn revisar(o: &Value, no: &[&str]) {
     let l = o["arg"].as_array().cloned().unwrap_or_default();
     for x in l.iter().filter_map(Value::as_str) {
         if let Some(b) = de_base64(x) {
-            let letras = b.chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]]));
+            let letras = b.as_chunks::<2>().0.iter().map(|p| u16::from_le_bytes(*p));
             arg += &String::from_utf16_lossy(&letras.collect::<Vec<_>>());
         }
     }
