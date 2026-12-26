@@ -138,6 +138,12 @@ impl Aqui for Prueba {
             Ok(())
         })
     }
+    fn ampliar(&mut self, nombre: &str, gib: i64) -> Result<(), Error> {
+        self.cambiar(|v| {
+            v["discos"][nombre]["capacidad"] = json!(gib << 30);
+            Ok(())
+        })
+    }
     fn crear(&mut self, base: &str, nuevo: &str) -> Result<(), Error> {
         self.cambiar(|v| {
             let capacidad = v["discos"][base]["capacidad"]

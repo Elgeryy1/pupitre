@@ -692,6 +692,16 @@ async def restaurando():
                 _, x = await p("POST", "grupo", {"accion": "marcados", "orden": "editar", "ids": [i], "cpu": 2}, estado=200)
                 assert x["hechos"] == 1 and not x["fallos"], x
 
+                # Con un tamaño propio (hoy ampliar allí se niega; puede traerlo la base): el disco nuevo no encoge.
+                c, x = await p("POST", f"discos/{i}/ampliar", {"gib": 40})
+                assert c == 409, (c, x)
+                p.sql("UPDATE escritorios SET disco=40 WHERE id=?", i)
+                antes = await con_punta(i)
+                await p("POST", f"escritorios/{i}/restaurar", {}, estado=200)
+                nuevo = await restaurado(i, antes)
+                assert uno.discos()[nuevo]["capacidad"] == 40 << 30, uno.discos()[nuevo]
+                p.sql("UPDATE escritorios SET disco=0 WHERE id=?", i)
+
                 # Lo mismo en bloque, desde despliegues.
                 p.sql("INSERT INTO despliegues(id,nombre,dueno,categoria,creado) VALUES('d','Clase',?,'general',0)", p.fila(i)["dueno"])
                 p.sql("UPDATE escritorios SET despliegue='d' WHERE id=?", i)

@@ -735,7 +735,19 @@ fn restaurar(
     };
     let (nuevo, generacion) = siguiente(p, f)?;
     // Repetible: si un corte dejó ese disco a medias, el nodo lo rehace; nadie lo usa hasta apuntarlo aquí.
-    if let Err(e) = orden(enlace, &["rehacer", &base, &nuevo], None) {
+    let gib: i64 =
+        p.estado()?
+            .bd
+            .0
+            .query_row("SELECT disco FROM escritorios WHERE id=?", [&f.id], |r| {
+                r.get(0)
+            })?;
+    let mut hecho = orden(enlace, &["rehacer", &base, &nuevo], None);
+    // El tamaño que se le puso: la plantilla puede ser más pequeña. Como en el principal.
+    if hecho.is_ok() && (1..=2048).contains(&gib) {
+        hecho = orden(enlace, &["ampliar", &nuevo, &gib.to_string()], None);
+    }
+    if let Err(e) = hecho {
         if matches!(e.downcast_ref::<Falla>(), Some(Falla::No(_))) {
             no_se_ha_podido(
                 p,

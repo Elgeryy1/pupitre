@@ -6,7 +6,7 @@ use crate::{
     motor::real::{ConBase, Kvm},
     solo::{
         almacenes::Almacenes,
-        motor::{Disco, Motor, de_fabrica},
+        motor::{Disco, GIB, Motor, de_fabrica},
     },
 };
 use serde_json::{Value, json};
@@ -58,6 +58,8 @@ trait Aqui {
     fn sanear(&mut self, _nombre: &str) -> Result<(), Error> {
         Ok(())
     }
+    /// Solo hace más grande un disco que no usa nadie.
+    fn ampliar(&mut self, nombre: &str, gib: i64) -> Result<(), Error>;
     /// Otro disco igual, con la misma base debajo. El de origen tiene que estar parado.
     fn copiar(&mut self, origen: &str, nuevo: &str) -> Result<(), Error>;
     fn borrar(&mut self, nombre: &str) -> Result<(), Error>;
@@ -122,6 +124,9 @@ impl Aqui for Maquina {
     }
     fn sanear(&mut self, nombre: &str) -> Result<(), Error> {
         self.0.existe_disco(nombre).map(drop)
+    }
+    fn ampliar(&mut self, nombre: &str, gib: i64) -> Result<(), Error> {
+        self.0.ampliar(nombre, gib)
     }
     fn copiar(&mut self, origen: &str, nuevo: &str) -> Result<(), Error> {
         self.0.copiar_capa(origen, nuevo)
@@ -549,6 +554,18 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
         ["rehacer", base, nuevo] => {
             estrenar(m.as_mut(), &mios, nuevo)?;
             m.crear(base, nuevo)?;
+            salida(json!({"ok":true}))
+        }
+        // El tamaño propio de un escritorio, en un disco recién hecho. Repetible: nunca encoge.
+        ["ampliar", nombre, gib] if mios.es(nombre) => {
+            let gib: i64 = gib.parse().map_err(|_| "Tamaño no válido.")?;
+            let c = m.contenido(nombre)?.ok_or("No se puede leer ese disco.")?;
+            if !(1..=2048).contains(&gib) {
+                return Err("Tamaño no válido.".into());
+            }
+            if gib * GIB > c.capacidad {
+                m.ampliar(nombre, gib)?;
+            }
             salida(json!({"ok":true}))
         }
         ["copiar", origen, nuevo] => {
