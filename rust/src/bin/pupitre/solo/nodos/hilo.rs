@@ -506,11 +506,16 @@ fn encender(
     };
     // Suspendido: se sigue donde se estaba, con la misma definición.
     let memoria = suspender::guardado(&p.estado()?.bd.0, &f.id)?;
+    // Una orden no admite barras, y el sello de un disco de verdad las lleva.
+    let viaja = memoria
+        .as_ref()
+        .map(|(_, s)| s.replace('/', "_"))
+        .unwrap_or_default();
     let args: Vec<&str> = match &memoria {
         Some((archivo, sello)) if sello.is_empty() => {
             vec!["reanudar", &f.uuid, &f.volumen, archivo]
         }
-        Some((archivo, sello)) => vec!["reanudar", &f.uuid, &f.volumen, archivo, sello],
+        Some((archivo, _)) => vec!["reanudar", &f.uuid, &f.volumen, archivo, &viaja],
         None => vec!["encender", &f.uuid, &f.volumen],
     };
     let dicho = match xml {
