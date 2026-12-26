@@ -218,6 +218,9 @@ def prueba(t):
         with abre("B", "GET", f"escritorios/{e}/captura") as r:
             foto.write_bytes(r.read())
         print("    captura:", foto)
+        # Uno detrás de otro: el portal se guarda 3 GB libres y en una máquina de pruebas de 6 GB no caben los dos a la vez.
+        pide("B", "POST", f"escritorios/{e}/forzar")
+        espera("que se apague Viajera " + str(n), lambda: estado("B", "escritorios", e)["estado"] == "apagado", 120)
     maquinas = {suyo[0], vistos[0][0], vistos[1][0]}
     assert len(maquinas) == 3, ("machine-id repetido", maquinas)
     for v in vistos:
