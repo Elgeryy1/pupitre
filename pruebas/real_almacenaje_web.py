@@ -43,6 +43,8 @@ with sync_playwright() as pw:
     def pulsa(n, **x): p.get_by_role("button", name=n, exact=True, **x).last.click()
 
     api("POST", "configurar", dict(codigo=(DATOS / "codigo-instalacion").read_text(), usuario="jefa", nombre="Marta Ruiz", clave=CLAVE))
+    # Volver, restaurar y eliminar solo guardan algo si la papelera conserva: que no dependa de cómo venga la instancia.
+    print("Papelera al empezar:", api("GET", "almacenaje/ajustes")["horas"], "horas", flush=True); api("POST", "almacenaje/ajustes", dict(horas=168))
     ana = api("POST", "personas", dict(usuario="ana", nombre="Ana Soler", grupo="SMX 1A", rol="alumno"))["id"]; leo = api("POST", "personas", dict(usuario="leo", nombre="Leo Vidal", grupo="SMX 1A", rol="alumno"))["id"]
     api("POST", "personas", dict(usuario="pau", nombre="Pau Ferrer", grupo="", rol="docente"))
     equipo = dict(plantilla="debian13xfce", ram=1024, cpu=2, red="internet")
@@ -53,7 +55,7 @@ with sync_playwright() as pw:
     menu(tarjeta("Ana Soler")); foto("02-menu"); pulsa("Puntos de recuperación"); d = p.locator("dialog").first
     d.get_by_label("Nombre del punto").fill("Antes de la práctica 3"); d.get_by_role("button", name="Guardar punto").click(); foto("03-aviso-parar"); pulsa("Parar y guardar")
     expect(d.get_by_text("Copiando el disco…")).to_be_visible(); expect(d.locator(".puntos li")).to_have_count(1, timeout=60000); ok("guardar un punto desde la web", "false" not in d.inner_text()); hasta("Redes", "listo"); p.wait_for_timeout(1500); foto("04-puntos")
-    d.get_by_role("button", name="Volver", exact=True).click(); pulsa("Volver a este punto"); expect(d.locator(".puntos li")).to_have_count(2, timeout=60000); ok("volver deja un punto para arrepentirse", "Antes de volver" in d.inner_text()); hasta("Redes", "listo")
+    d.get_by_role("button", name="Volver", exact=True).click(); expect(p.locator("dialog").last).to_contain_text("se guarda en esta lista"); pulsa("Volver a este punto"); expect(d.locator(".puntos li")).to_have_count(2, timeout=60000); ok("volver deja un punto para arrepentirse", "Antes de volver" in d.inner_text()); hasta("Redes", "listo")
     d.get_by_role("button", name="Liberar espacio borrado").click(); expect(p.locator("#avisos div").last).to_be_visible(timeout=60000); d.get_by_role("button", name="Cerrar").click()
     menu(tarjeta("Leo Vidal")); pulsa("Puntos de recuperación"); d = p.locator("dialog").first; d.get_by_role("button", name="Ampliar").click(); p.get_by_label("Tamaño nuevo").select_option("40"); foto("05-ampliar"); p.locator("dialog").last.get_by_role("button", name="Ampliar", exact=True).click()
     expect(d.get_by_text("Tamaño: 40 GB")).to_be_visible(); ok("ampliar desde la web", True); d.get_by_role("button", name="Cerrar").click()
