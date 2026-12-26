@@ -304,7 +304,8 @@ async def main():
                 await accion("encender")
                 await en("listo")
                 await asyncio.sleep(40)
-                await dentro(maquina, "/usr/bin/setsid", "-f", "/bin/sleep", "98765")
+                # Con la salida a ningún sitio: si no, el agente espera a que acabe lo que se deja abierto.
+                await dentro(maquina, "/bin/sh", "-c", "setsid -f sleep 98765 >/dev/null 2>&1 </dev/null")
                 abierto = await lo_abierto(maquina)
                 assert abierto[1], "no ha quedado nada abierto"
                 await accion("suspender")
