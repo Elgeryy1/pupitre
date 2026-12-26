@@ -317,7 +317,9 @@ fn si_no_para_no_se_copia() -> Result<(), Error> {
         let Que::Plantilla(g) = &que else {
             return Err("Falta el encargo.".into());
         };
-        let e = x.p.guardar_plantilla("e", g, Duration::ZERO, |_| {}).unwrap_err();
+        let e =
+            x.p.guardar_plantilla("e", g, Duration::ZERO, |_| {})
+                .unwrap_err();
         x.p.faena_fallida("e", "u", "guardando", &que, &e.to_string(), &mut None)?;
         assert_eq!(
             x.uno::<String>("estado||aviso FROM escritorios")?,
@@ -399,7 +401,9 @@ fn windows_todavia_no() -> Result<(), Error> {
     }
     // Ni aunque llegue a la cola.
     let g = plantillas::Guardado::nuevo(&x.p.estado()?.motor, "base", false, true);
-    let e = x.p.guardar_plantilla("e", &g, Duration::ZERO, |_| {}).unwrap_err();
+    let e =
+        x.p.guardar_plantilla("e", &g, Duration::ZERO, |_| {})
+            .unwrap_err();
     assert_eq!(e.to_string(), central::SIN_WINDOWS);
     assert_eq!(x.uno::<String>("estado||aviso FROM escritorios")?, "listo");
     assert_eq!(x.x.apuntado(), (vec![], vec![]));

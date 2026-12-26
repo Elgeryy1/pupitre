@@ -548,13 +548,8 @@ impl PortalSolo {
                 ));
             }
         }
-        let hecho = self.copiar_y_cambiar(
-            (obra, &mut guarda),
-            cosa,
-            discos,
-            destino,
-            antes.as_deref(),
-        );
+        let hecho =
+            self.copiar_y_cambiar((obra, &mut guarda), cosa, discos, destino, antes.as_deref());
         if hecho.is_err() && escritorio {
             let mut e = self.estado()?;
             e.bd.a_la_vez(|t| {

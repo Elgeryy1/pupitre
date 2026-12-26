@@ -875,14 +875,9 @@ impl PortalSolo {
                     let mut l = fallidas.lock().unwrap_or_else(PoisonError::into_inner);
                     l.insert(id.clone(), Instant::now());
                     drop(l);
-                    if let Err(e) = p.faena_fallida(
-                        &id,
-                        &uuid,
-                        &estado,
-                        &encargo.que,
-                        &f.to_string(),
-                        &mut fin,
-                    ) {
+                    if let Err(e) =
+                        p.faena_fallida(&id, &uuid, &estado, &encargo.que, &f.to_string(), &mut fin)
+                    {
                         eprintln!("No se ha podido avisar de un fallo: {e}");
                     }
                 }
