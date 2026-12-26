@@ -230,9 +230,12 @@ export function volver(s) {
 }
 export function dialogo(titulo, ...contenido) {
   // Al cerrarse, el foco vuelve a quien lo abrió; lo elegido en un menú ya no se ve, así que vuelve al menú.
-  const de = document.activeElement, abre = senas(de?.closest?.("details.menu")?.querySelector("summary") || de);
+  // Si el servidor tarda y se pulsa dos veces, llegan dos iguales: el segundo sustituye al primero.
+  const antes = [...document.querySelectorAll("dialog[open]:not([data-fijo])")].find((x) => x.getAttribute("aria-label") === titulo);
+  const de = document.activeElement, abre = antes ? antes.abre : senas(de?.closest?.("details.menu")?.querySelector("summary") || de);
   const d = cuidar(h("dialog", { "aria-label": titulo }, h("h2", {}, titulo), ...contenido), () => setTimeout(() => volver(abre)));
-  document.body.append(d); d.showModal(); alFrente(); return d;
+  antes?.close();
+  d.abre = abre; document.body.append(d); d.showModal(); alFrente(); return d;
 }
 // Escape no tira lo escrito sin preguntar. Se quita además el cierre propio del navegador, porque con un segundo Escape no deja impedirlo.
 export function cuidar(d, alCerrar) {
