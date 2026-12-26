@@ -1572,6 +1572,42 @@ mod tests {
     }
 
     #[test]
+    fn al_restaurar_viene_al_principal_lo_que_traia_la_copia() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE nodos(id INTEGER, identidad TEXT, clave TEXT);
+             CREATE TABLE nodo_borrar(nodo INTEGER, volumen TEXT);CREATE TABLE nodo_plantillas(nodo INTEGER, volumen TEXT);
+             CREATE TABLE nodo_trabajos(escritorio TEXT);CREATE TABLE suspendidos(escritorio TEXT);
+             CREATE TABLE nodo_escritorios(escritorio TEXT, nodo INTEGER, uuid TEXT, volumen TEXT, encender INTEGER);
+             CREATE TABLE escritorios(id TEXT, uuid TEXT, volumen TEXT, estado TEXT, aviso TEXT);
+             CREATE TABLE puntos(escritorio TEXT, volumen TEXT);
+             INSERT INTO escritorios VALUES('entero','u1','a','suspendido',''),('sin-punto','u2','b','apagado',''),('sin-disco','u3','c','apagado','');
+             INSERT INTO nodo_escritorios SELECT id,1,'n'||id,volumen,1 FROM escritorios;
+             INSERT INTO puntos VALUES('entero','a1'),('sin-punto','b1');
+             INSERT INTO suspendidos VALUES('entero');INSERT INTO nodo_trabajos VALUES('entero');",
+        )
+        .unwrap();
+        let traidos = ["a", "a1", "b"].map(str::to_owned).into();
+        olvidar_nodos(&db, &traidos).unwrap();
+        let quedan: String = db
+            .query_row(
+                "SELECT group_concat(escritorio) FROM (SELECT escritorio FROM nodo_escritorios ORDER BY escritorio)",
+                [],
+                |f| f.get(0),
+            )
+            .unwrap();
+        assert_eq!(quedan, "sin-disco,sin-punto");
+        let entero: (String, i64) = db
+            .query_row(
+                "SELECT estado,(SELECT count(*) FROM suspendidos)+(SELECT count(*) FROM nodo_trabajos) FROM escritorios WHERE id='entero'",
+                [],
+                |f| Ok((f.get(0)?, f.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(entero, ("apagado".into(), 0));
+    }
+
+    #[test]
     fn restaurar_pide_confirmar_otra_vez_los_nodos() {
         let db = Connection::open_in_memory().unwrap();
         olvidar_nodos(&db, &BTreeSet::new()).unwrap(); // una copia de antes de que hubiera nodos

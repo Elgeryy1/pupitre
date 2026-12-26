@@ -55,6 +55,14 @@ Los discos de los puntos están en el nodo, junto al del escritorio. Guardar y v
 
 La memoria se guarda en el almacén del nodo. El escritorio queda en «suspendiendo» y su hilo pide `suspender`; solo cuando el nodo contesta que el archivo está entero pasa a «suspendido», con el sello del disco. Repetida (se cortó la respuesta), el nodo ve la máquina ya parada y la memoria entera, y no guarda nada otra vez. Al iniciarlo se pide `reanudar` con la definición; si no se puede, sigue suspendido. Descartar, eliminar o haberlo recuperado deja el archivo apuntado para borrarlo allí (disparador `nodo_memoria_suelta`). El sitio se mira en el disco del nodo.
 
+### Copias de seguridad
+
+La copia del centro trae también los discos de los nodos: el de cada escritorio y los de sus puntos, por la misma conexión SSH (`ficha`, `leer`), con las mismas comprobaciones que los del principal y cifrados si la copia lo está. De uno en marcha, el nodo hace antes una foto suelta (`foto`) que se borra al acabar; queda apuntada para borrarse desde antes de existir. Uno parado que no ha cambiado no se vuelve a traer. La memoria guardada de un suspendido no va en la copia.
+
+Si un nodo no contesta, se corta o tiene un programa anterior, la copia sigue con lo demás y esos discos quedan en la lista de lo que falta, con el motivo: no cuenta como completa, no quita copias anteriores y «última copia» de esos escritorios sigue siendo la de antes.
+
+Al restaurar en un portal limpio los nodos quedan sin confirmar, así que un escritorio de un nodo cuyos discos venían todos en la copia **pasa al principal**, apagado, con sus puntos. No se borra nada en el nodo. Si falta alguno de sus discos, sigue apuntado en su nodo y vuelve a funcionar cuando se confirme. Recuperar un solo escritorio desde una copia no se puede si ahora está en un nodo.
+
 Un nodo con un programa anterior no anuncia la orden (`puede` en su estado) y se niega antes de tocar nada.
 
 ### Reparto y cuentas
@@ -71,7 +79,7 @@ Se rechaza con un mensaje, o el escritorio se crea en el principal:
 - Crear una plantilla desde un escritorio, entregar la máquina y los exámenes con la red cortada.
 - Entradas por web, RDP y SSH, y los programas de escritorio (SPICE).
 - Un escritorio de un nodo no entra en un examen, y la reserva de memoria del servidor solo cuenta el principal.
-- Copias de seguridad: **los discos de los nodos no entran**. La base sí. La clave SSH del principal (`datos/nodos`) tampoco: al restaurar no se toca nada de los nodos y hay que confirmarlos otra vez. Si la copia se restaura en otro equipo (o se ha perdido esa carpeta), la clave es nueva: hay que ponerla en el `authorized_keys` de cada nodo antes de confirmar.
+- La clave SSH del principal (`datos/nodos`) no va en las copias: tras restaurar hay que confirmar los nodos otra vez. Si la copia se restaura en otro equipo (o se ha perdido esa carpeta), la clave es nueva: hay que ponerla en el `authorized_keys` de cada nodo antes de confirmar.
 - Cambiar de servidor un escritorio.
 
 ## Montarlo con dos equipos
@@ -101,4 +109,4 @@ Tres servidores hasta el final, caídas en dos equipos físicos y restaurar ente
 
 ## Queda para después
 
-El conmutador de prácticas en cada nodo, mudar escritorios, copias de los discos de los nodos, y un reparto que mire el procesador y no solo la memoria y el sitio.
+El conmutador de prácticas en cada nodo, mudar escritorios, recuperar una copia suelta a un nodo, y un reparto que mire el procesador y no solo la memoria y el sitio.

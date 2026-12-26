@@ -17,7 +17,9 @@ import tempfile
 import time
 
 import aiohttp
+from copias_solo import BIEN, Lado, dentro
 from solo_base import portales, rust
+from vdi import copias
 
 PLANTILLA = os.urandom(3 << 20)
 BASE = dict(plantilla="debian13xfce", ram=1024, cpu=1, red="aislada")
@@ -1060,11 +1062,106 @@ async def suspender():
     print("segundo_nodo_solo suspender: bien")
 
 
+async def copias_de_seguridad():
+    """La copia del centro trae los discos de los nodos. Si uno no se puede traer, se dice y esa copia no pasa por completa."""
+    os.environ["VDI_RAM_MAX"] = "4096"
+    os.environ["VDI_PRUEBA_COMPARTIDA"] = "1"
+    async with portales(preparar) as (_, _, datos, sesiones):
+        uno = Nodo(datos.parent, "uno", 40000)
+        base = poner_plantilla(datos)
+        async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
+            def contenido(volumen):
+                return (uno.c / "discos" / volumen).read_bytes()
+
+            async with rust(datos) as url:
+                p = Portal(cliente, url, datos, sesiones)
+                await alta(p, uno)
+                i = await p.crear("Parado")
+                await queda(p, i, "apagado")
+                (uno.c / "discos" / p.fila(i)["volumen"]).write_bytes(b"lo del parado")
+                await p("POST", f"discos/{i}/puntos", {"nombre": "A"}, estado=202)
+                await queda(p, i, "apagado")
+                (punto,) = [v for (v,) in p.sql("SELECT volumen FROM puntos WHERE escritorio=?", i)]
+                j = await p.crear("En marcha", encender=True)
+                await queda(p, j, "listo")
+                (uno.c / "discos" / p.fila(j)["volumen"]).write_bytes(b"lo del que esta en marcha")
+                suyos = [p.fila(i)["volumen"], punto, p.fila(j)["volumen"]]
+
+                r = Lado(cliente, url, sesiones["admin"], datos.parent / "copias-nodo")
+                await r("POST", "copias/ajustes", {**BIEN, "carpeta": ""})
+                carpeta = r.c = Path((await r.ver())["ruta"])
+
+                async def copia():
+                    d = await r.copia()
+                    m = copias.manifiesto(d)
+                    return d, m, {x["volumen"]: x for x in m["discos"]}, {x["volumen"]: x["motivo"] for x in m["saltados"]}
+
+                async def sin_de_paso():
+                    await hasta(lambda: not [d for d in uno.discos() if "-copia-" in d] and not p.sql("SELECT 1 FROM nodo_borrar"), "sin discos de paso")
+
+                primera, m, van, faltan = await copia()
+                assert not set(suyos) & set(faltan), faltan
+                for v in suyos:
+                    assert dentro(primera, van[v]) == contenido(v), v
+                assert van[suyos[0]]["base"] == base and base in van and van[suyos[2]]["como"] == "en marcha"
+                assert van[suyos[2]]["base"] is None and {i, j} <= {x["id"] for x in m["escritorios"]}
+                await sin_de_paso()
+                _, x = await p("GET", "copias/escritorios", estado=200)
+                por = {e["id"]: e["copia"] for e in x["escritorios"]}
+                assert por[i] == por[j] == primera.name, x
+
+                # Lo que no ha cambiado no se vuelve a traer.
+                traidos = len(uno.ordenes("leer"))
+                _, _, van, faltan = await copia()
+                assert van[suyos[0]]["como"] == van[punto]["como"] == "igual" and not set(suyos) & set(faltan)
+                assert len(uno.ordenes("leer")) == traidos + 1, uno.ordenes("leer")[traidos:]
+                await sin_de_paso()
+
+                for fallo, motivo in (("caido", "no contesta"), ("viejo", "actualizar"), ("leer", "No se ha podido leer")):
+                    if fallo == "leer":
+                        uno.poner("corte", "leer")
+                        # Cambiado, para que no le valga el de la copia anterior.
+                        for v in suyos[:2]:
+                            (uno.c / "discos" / v).write_bytes(contenido(v) + b"+")
+                    else:
+                        uno.poner(fallo)
+                    if fallo == "caido":
+                        await estado_de(p, "uno", "sin-conexion")
+                    else:
+                        n = (await p.nodos())["uno"]["miradas"]
+
+                        async def otra():
+                            return (await p.nodos())["uno"]["miradas"] > n + 1
+                        await hasta(otra, "se vuelve a mirar")
+                    d, _, van, faltan = await copia()
+                    assert set(suyos) <= set(faltan) and all(motivo in faltan[v] for v in suyos), (fallo, faltan)
+                    assert not set(suyos) & set(van) and not [f for f in d.iterdir() if any(v in f.name for v in suyos)]
+                    ultima = (await r.ver())["ultima"]
+                    assert ultima["saltados"] >= 3 and "sin copiar" in ultima["texto"], ultima
+                    _, x = await p("GET", "copias/escritorios", estado=200)
+                    assert d.name not in [e["copia"] for e in x["escritorios"] if e["id"] in (i, j)], x
+                    uno.quitar("corte" if fallo == "leer" else fallo)
+                    await estado_de(p, "uno", "conectado")
+                    n = (await p.nodos())["uno"]["miradas"]
+
+                    async def de_nuevo():
+                        return (await p.nodos())["uno"]["miradas"] > n + 1
+                    await hasta(de_nuevo, "se vuelve a mirar")
+                await sin_de_paso()
+
+                # Una copia suelta no se puede poner en un nodo, y se dice.
+                c, x = await p("POST", f"copias/{primera.name}/recuperar", {"escritorio": i})
+                assert c == 409 and "otro servidor" in x["error"], (c, x)
+                assert p.fila(i)["nodo"] and p.sql("PRAGMA integrity_check") == [("ok",)]
+    print("segundo_nodo_solo copias: bien")
+
+
 if __name__ == "__main__":
     asyncio.run(probar())
     asyncio.run(restaurando())
     asyncio.run(puntos())
     asyncio.run(suspender())
+    asyncio.run(copias_de_seguridad())
     asyncio.run(caida_a_medias())
     asyncio.run(con_almacenes())
     asyncio.run(por_ssh())
