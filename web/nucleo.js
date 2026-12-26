@@ -175,6 +175,24 @@ export async function api(ruta, metodo = "GET", cuerpo) {
 export async function intentar(f, bien) {
   try { const d = await f(); if (bien) avisar(bien); await refrescar(); return d; } catch (e) { avisar(e.message, true); }
 }
+// Para lo que solo lee y después abre algo. No refresca el estado, que es otro viaje; si tarda, dice que va en camino, y si mientras
+// tanto se ha cambiado de página o se ha abierto otro diálogo no devuelve nada: lo que llega tarde no se pone encima.
+let leyendo = 0, momento = null;
+export async function consultar(f) {
+  const donde = location.hash, habia = new Set(document.querySelectorAll("dialog[open]"));
+  leyendo++;
+  const reloj = setTimeout(() => {          // no se apunta en «Últimos avisos» ni se lleva el foco
+    if (momento?.isConnected) return;
+    momento = h("div", {}, h("span", {}, "Un momento…")); alFrente(); avisos.append(momento); alFrente();
+  }, 500);
+  try {
+    const d = await f();
+    return location.hash === donde && [...document.querySelectorAll("dialog[open]")].every((x) => habia.has(x)) ? d : undefined;
+  } catch (e) { avisar(e.message, true); } finally {
+    clearTimeout(reloj);
+    if (!--leyendo && momento) { momento.remove(); momento = null; alFrente(); }
+  }
+}
 export const nombreGrupo = (g) => datos.categorias.length > 1 ? `${g.nombre} (${datos.categorias.find((c) => c.id === g.categoria)?.nombre || g.categoria})` : g.nombre;
 export const gb = (mib) => mib && mib < 1024 && Number.isInteger(mib) ? mib + " MB" : (mib / 1024).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB";
 // El nombre y el logotipo del centro, si administración los ha puesto. Se ven también sin haber entrado.

@@ -1,4 +1,4 @@
-import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, dialogo, ganchos, h, intentar, menuDe, pedir, pintar, vacio, yo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, dialogo, ganchos, h, intentar, menuDe, pedir, pintar, vacio, yo, consultar } from "../nucleo.js";
 import { icono } from "../dibujos.js";
 import { confirmarBorrado } from "./efecto.js";
 import { bloque, campos, destinatarios, envio, equipo, leer, repartoEnDosPasos } from "./despliegues.js";
@@ -106,10 +106,11 @@ function criterio(x, { quitar, mover, huecos }) {
 }
 
 async function editar(id, desde) {
-  const x = await intentar(async () => { await losTipos(); return id ? await api("practicas/" + id) : { titulo: "", enunciado: "", plantilla: null, criterios: [], ...desde }; });
+  let catalogo;
+  const x = await consultar(async () => { await losTipos(); const p = id ? await api("practicas/" + id) : { titulo: "", enunciado: "", plantilla: null, criterios: [], ...desde }; catalogo = await catalogoHuecos(); return p; });
   if (!x) return;
   // Con un portal que no sabe de huecos no se ofrecen: guardaría `{{puerto}}` y es lo que vería el alumnado.
-  const catalogo = await catalogoHuecos(), huecos = catalogo && editorHuecos(catalogo, x.huecos || []);
+  const huecos = catalogo && editorHuecos(catalogo, x.huecos || []);
   const cajas = [], nodo = h("div", {}), total = h("span", { class: "tenue" }), plantillas = datos.plantillas.filter((p) => p.estado === "lista" && p.activa).map((p) => [p.id, p.nombre]);
   if (x.plantilla && !plantillas.some(([p]) => p === x.plantilla)) plantillas.push([x.plantilla, "Una que ya no está disponible"]);
   const contar = () => { cajas.forEach((c, i) => { c.caja.querySelector(".cual").textContent = "Criterio " + (i + 1); }); const s = cajas.reduce((n, c) => n + (+c.caja.querySelector('[name="puntos"]').value || 0), 0); total.textContent = cajas.length ? `${cuantos(cajas.length, "criterio", "criterios")}, ${puntos(s)}. La nota se propone sobre 10.` : ""; };
@@ -138,12 +139,12 @@ function importar() {
 const queHace = (c) => h("code", { class: "orden-ver" }, c.tipo === "orden" ? c.orden : tipo(c.tipo).campos.filter((f) => c[f.nombre] !== "" && c[f.nombre] != null && c[f.nombre] !== false).map((f) => `${f.etiqueta}: ${c[f.nombre] === true ? "sí" : c[f.nombre]}`).join("\n"));
 const listaDe = (l) => h("ul", { class: "bloques" }, l.map((c) => h("li", {}, h("span", { class: "chapa" }, num(c.puntos)), h("strong", {}, c.texto), h("span", { class: "tenue" }, tipo(c.comprobacion.tipo).titulo), h("div", { class: "ojo" }, queHace(c.comprobacion)))));
 async function revisar(id) {
-  const x = await intentar(async () => { await losTipos(); return api("practicas/" + id); }); if (!x) return;
+  const x = await consultar(async () => { await losTipos(); return api("practicas/" + id); }); if (!x) return;
   const d = dialogo("Revisar las órdenes", h("p", {}, "Esta práctica viene de un archivo o de un programa. Sus órdenes se ejecutan con todos los permisos dentro de cada escritorio: léelas antes de usarla con la clase."), listaDe(x.criterios.filter((c) => c.comprobacion.tipo === "orden")),
     h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Ahora no"), h("button", { onclick: async () => { d.close(); await intentar(() => api(`practicas/${id}/revisada`, "POST"), "Ya puedes repartirla."); cargar(); } }, "Las he leído y me fío"))); d.classList.add("ancho");
 }
 async function propuestas(id) {
-  const x = await intentar(async () => { await losTipos(); return api("practicas/" + id); }); if (!x) return;
+  const x = await consultar(async () => { await losTipos(); return api("practicas/" + id); }); if (!x) return;
   const d = dialogo("Criterios propuestos", x.propuestas.map((s) => h("div", { class: "caja" }, h("strong", {}, `Propuesto por «${s.de}»`), h("p", { class: "tenue" }, `Con la cuenta ${s.usuario}, ${cuando(s.creado)}`), s.motivo && h("p", { class: "escrito" }, s.motivo), listaDe(s.datos.criterios),
     h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => resolver(s, "descartar") }, "Descartar"), h("button", { onclick: () => resolver(s, "aceptar") }, "Añadir a la práctica")))));
   const resolver = async (s, que) => { d.close(); await intentar(() => api(`propuestas/${s.id}/${que}`, "POST"), que === "aceptar" ? "Añadidos. Repásalos y prueba la práctica." : "Descartada."); await cargar(); if (x.propuestas.length > 1) propuestas(id); };
@@ -152,7 +153,7 @@ async function propuestas(id) {
 
 // ---- Probar
 async function probar(id) {
-  const x = await intentar(async () => { await losTipos(); return api("practicas/" + id); }); if (!x) return;
+  const x = await consultar(async () => { await losTipos(); return api("practicas/" + id); }); if (!x) return;
   const res = h("div", { "aria-live": "polite" }), donde = h("select", { id: "pr-donde" }), crear = h("button", { type: "button", class: "suave", onclick: async () => {
     if (await intentar(() => api("escritorios", "POST", { nombre: "Prueba", plantilla: x.plantilla, ram: 2048, cpu: 2, red: "internet", encender: true }), "Creando un escritorio para probar.")) poner();
   } }, "Crear uno para probar"), botones = [["vacia", "Está recién creado"], ["resuelta", "Ya la he resuelto"]].map(([k, t]) => h("button", { type: "button", class: k === "vacia" ? "suave" : null, onclick: () => lanzar(k) }, t)), aviso = h("p", { class: "tenue" });
@@ -221,7 +222,7 @@ function corregir(personas) {
 const publicar = (l) => confirmar(l.length === 1 ? "Publicar la nota" : `Publicar ${l.length} notas`, "Verán su nota aprobada, tu comentario y qué criterios visibles cumplen. Reciben un aviso.", "Publicar", () => hacer(() => orden("publicar", { personas: l }), "Publicado."));
 
 async function persona(q) {
-  const x = await intentar(async () => { await losTipos(); return api(`repartos/${detalle.id}/personas/${q.persona}`); }); if (!x) return;
+  const x = await consultar(async () => { await losTipos(); return api(`repartos/${detalle.id}/personas/${q.persona}`); }); if (!x) return;
   const por = Object.fromEntries(x.resultados.map((c) => [c.id, c])), dudas = x.cuando ? x.dudas : 0, inicial = x.aprobada ? x.nota : x.cuando && !dudas ? x.propuesta : "";
   const nota = campo(["nota", "Nota, de 0 a 10", { type: "number", min: 0, max: 10, step: "any", value: inicial }]), com = campo(["comentario", "Comentario para " + x.nombre, { filas: 4 }]), t = com.querySelector("textarea"); t.value = x.comentario; t.required = false; t.maxLength = 2000;
   const cerrar = async (f, bien) => { d.close(); await hacer(f, bien); };

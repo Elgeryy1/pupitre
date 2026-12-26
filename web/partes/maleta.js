@@ -1,5 +1,5 @@
 // Maleta forense, dentro de «Prácticas»: la tarjeta de quien investiga y el seguimiento del docente.
-import { api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, dialogo, h, intentar, menuDe, pintar, vacio } from "../nucleo.js";
+import { api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, dialogo, h, intentar, menuDe, pintar, vacio, consultar } from "../nucleo.js";
 import { campos, destinatarios, envio, equipo, leer } from "./despliegues.js";
 import { cuantos } from "./tarea.js";
 import { senal } from "./practica.js";
@@ -72,7 +72,7 @@ export function tarjetaMaleta(id) {
 
 // ---- Docente
 async function nueva() {
-  casos ||= await intentar(() => api("maletas/casos"));
+  casos ||= await consultar(() => api("maletas/casos"));
   if (!casos) return;
   const plantillas = datos.plantillas.filter((p) => p.estado === "lista" && p.activa && !(p.so || "").startsWith("win")).map((p) => [p.id, p.nombre]), mios = (datos.despliegues || []).filter((d) => !d.borrando);
   const para = destinatarios(), caso = campo(["caso", "Caso", { opciones: casos.map((c) => [c.id, c.titulo]) }]), que = h("p", { class: "tenue" }, casos[0].que), donde = campo(["despliegue", "¿Dónde la hacen?", { opciones: [["", "En escritorios nuevos, uno por persona"], ...mios.map((d) => [d.id, `En los del despliegue «${d.nombre}»`])] }]);

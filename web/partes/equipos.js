@@ -1,6 +1,6 @@
 // Equipos: asistente de creación, edición, medios de instalación y apagado automático.
 import { colorDe, icono, portada } from "../dibujos.js";
-import { alMenos, api, avisar, boton, campo, cinta, compartir, cuadro, datos, dialogo, enviado, equipo, ganchos, gb, h, intentar, junta, llano, menuDe, numeros, pedir, pintar, refrescar, vacio, yo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, campo, cinta, compartir, cuadro, datos, dialogo, enviado, equipo, ganchos, gb, h, intentar, junta, llano, menuDe, numeros, pedir, pintar, refrescar, vacio, yo, consultar } from "../nucleo.js";
 import { confirmarBorrado } from "./efecto.js";
 import { olvidarReglas, reglaDe, reglasApagado } from "./apagado-reglas.js";
 
@@ -128,7 +128,8 @@ function editar(e) {
 }
 async function verXml(e) {
   try {
-    const r = await api(`equipos/${e.id}/xml`), d = dialogo("Definición de la máquina", h("p", { class: "tenue" }, r.vivo ? "Lo que libvirt está usando ahora mismo. Solo lectura." : "Lo que se usará al iniciarlo. Solo lectura."), h("pre", { class: "xml", tabindex: 0 }, r.xml),
+    const r = await consultar(() => api(`equipos/${e.id}/xml`)); if (!r) return;
+    const d = dialogo("Definición de la máquina", h("p", { class: "tenue" }, r.vivo ? "Lo que libvirt está usando ahora mismo. Solo lectura." : "Lo que se usará al iniciarlo. Solo lectura."), h("pre", { class: "xml", tabindex: 0 }, r.xml),
       h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: async () => { try { await navigator.clipboard.writeText(r.xml); } catch { getSelection().selectAllChildren(d.querySelector("pre")); return avisar("Pulsa Ctrl+C para copiarlo."); } avisar("Copiado."); } }, "Copiar"), h("button", { onclick: () => d.close() }, "Cerrar")));
     d.classList.add("ancho");
   } catch (err) { avisar(err.message, true); }

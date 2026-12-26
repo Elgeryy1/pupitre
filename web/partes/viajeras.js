@@ -1,6 +1,6 @@
 // Llevar una plantilla a otro Pupitre: sacarla a un archivo y, en el otro, subirlo. Va dentro de «Plantillas».
 import { icono } from "../dibujos.js";
-import { alMenos, api, avisar, boton, campo, confirmar, datos, dialogo, ganchos, gb, h, numeros, pintar, refrescar } from "../nucleo.js";
+import { alMenos, api, avisar, boton, campo, confirmar, datos, dialogo, ganchos, gb, h, numeros, pintar, refrescar, consultar } from "../nucleo.js";
 import { trozo } from "./equipos.js";
 
 const GB = 2 ** 30, TROZO = 64 * 2 ** 20;
@@ -83,8 +83,7 @@ function traer() {
 }
 
 async function sacar(p) {
-  let r;
-  try { r = await api("viajeras"); } catch (e) { return avisar(e.message, true); }
+  const r = await consultar(() => api("viajeras")); if (!r) return;
   if (!r.puede_sacar) return avisar("Administración no permite sacar plantillas a un archivo.", true);
   const windows = String(p.so || "").startsWith("win");
   const error = h("p", { class: "nota mal", role: "alert", hidden: true }), enviar = h("button", { type: "submit" }, "Preparar el archivo");

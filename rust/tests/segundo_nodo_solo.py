@@ -145,6 +145,11 @@ async def probar():
     os.environ["VDI_RAM_MAX"] = "4096"
     os.environ["VDI_PRUEBA_COMPARTIDA"] = "1"      # la prueba mira la base mientras el portal está en marcha
     async with portales(preparar) as (_, _, datos, sesiones):
+        # Con los dos puertos de los programas abiertos, solo en el portal que se prueba.
+        with socket.socket() as s1, socket.socket() as s2:
+            for s in (s1, s2):
+                s.bind(("127.0.0.1", 0))
+            os.environ.update(VDI_PUERTO_SPICE=str(s1.getsockname()[1]), VDI_PUERTO_RDP=str(s2.getsockname()[1]))
         raiz = datos.parent
         uno, dos = Nodo(raiz, "uno", 40000), Nodo(raiz, "dos", 30000)
         volumen = poner_plantilla(datos)
@@ -194,6 +199,12 @@ async def probar():
                 for ruta, datos_ in ((f"discos/{en1[0]}/liberar", {}), (f"discos/{en1[0]}/ampliar", {"gib": 40})):
                     c, r = await p("POST", ruta, datos_)
                     assert c == 409 and "otro servidor" in r["error"], (ruta, c, r)
+
+                # Tampoco se anuncian: en un nodo solo vale el navegador, en el principal siguen los programas.
+                _, todo = await p("GET", "estado", estado=200)
+                formas = {x["id"]: x["visores"] for x in todo["escritorios"]}
+                assert "programa" in formas[solo], formas[solo]
+                assert formas[en1[0]] == ["navegador"] and formas[en2[0]] == ["navegador"], (formas[en1[0]], formas[en2[0]])
 
                 # Miniatura y consola llegan al escritorio de un nodo como a uno del principal.
                 m1 = en1[3]

@@ -1,4 +1,4 @@
-import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, enviado, formulario, ganchos, gb, guarda, h, intentar, junta, menuDe, nombreGrupo, pedir, plazo, redondo, sueltosDe, yo, equipo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, enviado, formulario, ganchos, gb, guarda, h, intentar, junta, menuDe, nombreGrupo, pedir, plazo, redondo, sueltosDe, yo, equipo, consultar } from "../nucleo.js";
 import { QUIETO, VIVO, chapa, hacer, opciones } from "../app.js";
 import { colorDe, icono, portada } from "../dibujos.js";
 import { csv, escribir, fijarAmbito, mirar } from "./aula.js";
@@ -126,7 +126,7 @@ function anadir(d) {
   repartoEnDosPasos("Añadir personas", [para.nodo, extra], "Añadir", () => ({ accion: "anadir", id: d.id, datos: { para: para.leer(), ...leer(extra) } }), async (cuerpo) => { const r = await orden(d, "anadir", cuerpo); await bloque(async () => r, (n) => `Preparando ${cuantos(n)}.`); });
 }
 async function codocentes(d, propietario) {
-  const l = await intentar(() => api("docentes")), marcas = [];
+  const l = await consultar(() => api("docentes")), marcas = [];
   if (!l) return;
   if (!l.length) return avisar("No hay más docentes en tu categoría.", true);
   envio(propietario ? "Cambiar de responsable" : "Codocentes", [h("p", { class: "tenue" }, propietario ? d.dueno === yo.id ? "Dejarás de ser responsable de este despliegue." : "Elige a quien lleve ahora el grupo. Los escritorios no cambian." : "Pueden ver las pantallas y manejar estos escritorios, aunque no lleven el grupo. No pueden eliminar el despliegue ni elegir codocentes."),
