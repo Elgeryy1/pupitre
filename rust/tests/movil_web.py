@@ -21,16 +21,18 @@ TECLADO = r"""(() => { const v = visualViewport, falso = new EventTarget(); let 
 
 
 def con_tamanos(falsa):
-    """El servidor de mentira admite cambiar de resolución y apunta cada tamaño que le piden en __pedidos."""
+    """El servidor de mentira admite cambiar de resolución y apunta cada tamaño que le piden en __pedidos.
+    Contesta como QEMU: tarda, dice «petición reenviada» (estado 4, que noVNC toma por un rechazo) y el escritorio cambia más tarde."""
     def cambia(a, b):
         nonlocal falsa
         assert falsa.count(a) == 1, a
         falsa = falsa.replace(a, b)
     cambia("function Falsa() {", """window.__pedidos = [];
-  const tam = (razon, w, h) => [0, 0, 0, 1, 0, razon, 0, 0, w >> 8, w & 255, h >> 8, h & 255, 255, 255, 254, 204, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, w >> 8, w & 255, h >> 8, h & 255, 0, 0, 0, 0];
-  function Falsa() {""")
-    cambia("llega(b);\n          }", "llega(b); llega(tam(0, W, H));\n          }")
-    cambia("if (!largo) { buf = []; return; }", """if (k === 251) { if (buf.length < 8) return; largo = 8 + 16 * buf[6]; if (buf.length >= largo) { const w = buf[2] * 256 + buf[3], h = buf[4] * 256 + buf[5]; __pedidos.push([w, h]); llega(tam(1, w, h)); } }
+  const tam = (razon, estado, w, h) => [0, 0, 0, 1, 0, razon, 0, estado, w >> 8, w & 255, h >> 8, h & 255, 255, 255, 254, 204, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, w >> 8, w & 255, h >> 8, h & 255, 0, 0, 0, 0];
+  function Falsa() {
+    let hay = [W, H];""")
+    cambia("llega(b);\n          }", "llega(b); llega(tam(0, 0, W, H));\n          }")
+    cambia("if (!largo) { buf = []; return; }", """if (k === 251) { if (buf.length < 8) return; largo = 8 + 16 * buf[6]; if (buf.length >= largo) { const w = buf[2] * 256 + buf[3], h = buf[4] * 256 + buf[5]; __pedidos.push([w, h]); setTimeout(() => { llega(tam(1, 4, ...hay)); setTimeout(() => { if (w !== hay[0] || h !== hay[1]) llega(tam(0, 0, ...(hay = [w, h]))); }, 300); }, 300); } }
           if (!largo) { buf = []; return; }""")
     return falsa
 
@@ -53,8 +55,8 @@ async def dedos(p, sel, donde):
         ver(min(w, h) >= 43.5 or min(w, h) >= 33.5 and hueco >= 4.5, f"{donde}: «{nombre}» mide {w:.0f}×{h:.0f} a {hueco:.0f} px del siguiente")
 
 
-async def abrir(nav, url, sesion, ancho, alto):
-    c = await nav.new_context(viewport={"width": ancho, "height": alto}, screen={"width": ancho, "height": alto}, is_mobile=True, has_touch=True, reduced_motion="reduce", bypass_csp=True)
+async def abrir(nav, url, sesion, ancho, alto, escala=1):
+    c = await nav.new_context(viewport={"width": ancho, "height": alto}, screen={"width": ancho, "height": alto}, device_scale_factor=escala, is_mobile=True, has_touch=True, reduced_motion="reduce", bypass_csp=True)
     await c.add_cookies([{"name": "vdi_sesion", "value": sesion, "url": url}])
     await c.add_init_script(con_tamanos(FALSA))
     await c.add_init_script("window.WebSocket = new Proxy(WebSocket, { construct: (t, a) => { const s = new t(...a); if (String(a[0]).endsWith('/pantalla')) window.__ws = s; return s; } });")
@@ -188,10 +190,32 @@ async def consola(nav, url, sesiones, ancho, alto):
     await p.wait_for_timeout(700)
     cerrado = (await p.evaluate("__pedidos"))[n:]
     ver(not cerrado or cerrado[-1] == girado_abierto, f"{donde}: al cerrar las teclas tras girar pasa de {girado_abierto} a {cerrado}")
+    await giro_seguido(nav, url, sesiones, ancho, alto)
     # Volver de minimizar: el teléfono ha cortado la conexión y la consola la rehace sola.
     await p.evaluate("__ws.readyState = 3; __ws.onclose({ code: 1006, wasClean: false, reason: '' })")
     await p.wait_for_function("document.getElementById('estado').textContent !== 'Conectado'")
     await p.wait_for_function("document.getElementById('estado').textContent === 'Conectado'", timeout=20000)
+    await c.close()
+
+
+async def giro_seguido(nav, url, sesiones, ancho, alto):
+    """La secuencia de la prueba real: cerrar las teclas y girar sin esperar a que el servidor conteste. Con la densidad de un
+    teléfono las medidas tienen decimales y al cerrar las teclas noVNC pide un tamaño."""
+    c, p = await abrir(nav, url, sesiones["docente"], ancho, alto, 3)
+    await p.goto(url + "/consola?id=m")
+    await p.wait_for_function("document.getElementById('estado').textContent === 'Conectado'")
+    lienzo = "(() => { const c = document.querySelector('#pantalla canvas'); return [c.width, c.height]; })()"
+    await p.wait_for_timeout(1500)
+    await p.tap("#teclado")
+    await p.keyboard.type("hola")
+    await p.evaluate("(h) => visualViewport.saca(h)", int(alto * 0.55))
+    await p.wait_for_timeout(700)
+    await p.evaluate("visualViewport.saca(0)")
+    await p.tap("#teclado")
+    await p.set_viewport_size({"width": alto, "height": ancho})
+    await p.wait_for_timeout(2500)
+    w, h = await p.evaluate(lienzo)
+    ver(w > h, f"consola {ancho}×{alto}: al cerrar las teclas y girar enseguida el escritorio queda en {w}×{h}; pedidos {(await p.evaluate('__pedidos'))[-3:]}")
     await c.close()
 
 
