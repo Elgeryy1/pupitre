@@ -102,8 +102,17 @@ fn gobierna(bd: &Connection, p: &Persona, s: &Sesion) -> Result<bool, Error> {
     if s.creada_por == Some(p.id) {
         return Ok(true);
     }
-    if p.rol == Rol::Gestor && !s.categoria.is_empty() && s.categoria == p.categoria {
-        return Ok(true);
+    if p.rol == Rol::Gestor {
+        // Los resultados nombran a todos los apuntados: con alguien de otro centro, no es suya.
+        let de_otro = bd
+            .prepare("SELECT 1 FROM timos_alumnos a JOIN personas q ON q.id=a.persona WHERE a.sesion=? AND q.categoria<>?")?
+            .exists(params![s.id, p.categoria])?;
+        if de_otro {
+            return Ok(false);
+        }
+        if !s.categoria.is_empty() && s.categoria == p.categoria {
+            return Ok(true);
+        }
     }
     if let Some(autor) = s.creada_por
         && p.alcanza(bd, autor)?

@@ -1124,3 +1124,8 @@ fn laboratorio_timos() -> std::io::Result<()> {
 fn ultima_copia_de_cada_escritorio() -> std::io::Result<()> {
     probar("tests/copias_escritorio_solo.py")
 }
+
+#[test]
+fn permisos_de_las_sesiones_de_timos() -> std::io::Result<()> {
+    probar("tests/permisos_timos_solo.py")
+}
