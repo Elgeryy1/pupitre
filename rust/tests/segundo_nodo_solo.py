@@ -664,8 +664,10 @@ async def caida_a_medias():
                 await estado_de(p, "dos", "sin-conexion", 40)
                 t = time.monotonic()
                 await p("POST", f"escritorios/{de[i2][0]}/apagar", {}, estado=409)
+                apagado = time.monotonic() - t
                 await p("GET", "nodos", estado=200)
-                assert time.monotonic() - t < 3
+                nodos = time.monotonic() - t - apagado
+                assert apagado + nodos < 3, f"apagar: {apagado:.3f} s; nodos: {nodos:.3f} s"
                 uno.quitar("lento")
                 dos.quitar("lento")
                 for i in de[i1] + de[i2]:
