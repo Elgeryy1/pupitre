@@ -545,9 +545,11 @@ fn plantilla(
         return Ok(Some((base, version)));
     }
     copiar(p, portal, red, enlace, &base, buenas)?;
-    let hecho = red.dentro().copias.get(&(enlace.id, base)).map(|c| {
-        c.llevo.load(Ordering::SeqCst) * 100 / c.total.load(Ordering::SeqCst).max(1)
-    });
+    let hecho = red
+        .dentro()
+        .copias
+        .get(&(enlace.id, base))
+        .map(|c| c.llevo.load(Ordering::SeqCst) * 100 / c.total.load(Ordering::SeqCst).max(1));
     if let Some(n) = hecho {
         let aviso = format!("Copiando la plantilla a su servidor: {} %.", n.min(100));
         cambiar(p, f, |bd| {
@@ -608,26 +610,26 @@ fn crear(
 
 /// Lo que quedó pedido para cuando su disco estuviera listo, con los mismos permisos que si se pulsara entonces.
 fn iniciar(p: &PortalSolo, f: &Ficha) -> Result<(), Error> {
-        let mut e = p.estado()?;
-        let Estado { bd, motor, .. } = &mut *e;
-        let mut copia = motor.clone();
-        let ahora = segundos()?;
-        bd.a_la_vez(|bd| {
-            bd.execute(
-                "UPDATE nodo_escritorios SET encender=0 WHERE escritorio=?",
-                [&f.id],
-            )?;
-            let mut reloj = Reloj {
-                bd,
-                motor: &mut copia,
-                ahora,
-            };
-            if let Some(aviso) = reloj.hacer(&f.id, Orden::Encender)? {
-                bd.execute("UPDATE escritorios SET aviso=? WHERE id=?", [&aviso, &f.id])?;
-            }
-            Ok(())
-        })?;
-        *motor = copia;
+    let mut e = p.estado()?;
+    let Estado { bd, motor, .. } = &mut *e;
+    let mut copia = motor.clone();
+    let ahora = segundos()?;
+    bd.a_la_vez(|bd| {
+        bd.execute(
+            "UPDATE nodo_escritorios SET encender=0 WHERE escritorio=?",
+            [&f.id],
+        )?;
+        let mut reloj = Reloj {
+            bd,
+            motor: &mut copia,
+            ahora,
+        };
+        if let Some(aviso) = reloj.hacer(&f.id, Orden::Encender)? {
+            bd.execute("UPDATE escritorios SET aviso=? WHERE id=?", [&aviso, &f.id])?;
+        }
+        Ok(())
+    })?;
+    *motor = copia;
     Ok(())
 }
 
@@ -647,7 +649,11 @@ fn restaurar(
     // Repetible: si un corte dejó ese disco a medias, el nodo lo rehace; nadie lo usa hasta apuntarlo aquí.
     if let Err(e) = orden(enlace, &["rehacer", &base, &nuevo], None) {
         if matches!(e.downcast_ref::<Falla>(), Some(Falla::No(_))) {
-            no_se_ha_podido(p, f, "No se ha podido restaurar en su servidor. El escritorio está como estaba.")?;
+            no_se_ha_podido(
+                p,
+                f,
+                "No se ha podido restaurar en su servidor. El escritorio está como estaba.",
+            )?;
         }
         return Err(e);
     }
