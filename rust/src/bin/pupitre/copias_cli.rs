@@ -611,7 +611,9 @@ pub fn restaurar(
     let apuntes = datos.join("almacenes.json");
     if apuntes.exists() {
         quitar(&apuntes)?;
-        di("Todos los discos quedan en el almacén de siempre. Si usabas otros, muévelos y elígelos otra vez en «Almacenamiento».");
+        di(
+            "Todos los discos quedan en el almacén de siempre. Si usabas otros, muévelos y elígelos otra vez en «Almacenamiento».",
+        );
     }
 
     let tmp = datos.join(".portal.db.nueva");
