@@ -16,7 +16,8 @@ El motor lleva un tope de memoria e intercambio que deja --para-el-equipo MiB li
 que el núcleo mata si falta memoria: quien paga es la prueba, no los demás servicios.
 
 Se para sola, apagando en orden, si quedan menos de --minimo MiB disponibles o si hay intercambio entrando y saliendo
-de forma sostenida (las dos cosas a la vez: que solo salga, con memoria de sobra, no para nada), y dice en qué nivel."""
+de forma sostenida (las dos cosas a la vez: que solo salga, con memoria de sobra, no para nada), y dice en qué nivel.
+Si la guardia salta en un nivel, ese modo no sube más y se pasa al siguiente."""
 import argparse, base64, csv, datetime, http.client, ipaddress, json, math, os, secrets, signal, socket, ssl, struct, subprocess
 import sys, threading, time
 
@@ -917,8 +918,9 @@ def main():
             r["ram_max"] = actual
             todo["niveles"].append(r)
             print(informe(todo, ruta), flush=True)
-            if "cortado" in r:
-                raise Corte(r["cortado"])
+            if "cortado" in r:  # ese modo no sigue subiendo; el otro se mide, cuando vuelva la calma
+                CORTAR.clear()
+                return False
             time.sleep(20)
             return True
 
