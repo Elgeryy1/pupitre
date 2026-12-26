@@ -169,18 +169,32 @@ $("enviar").onclick = () => { if ($("texto").value.length > TOPE) return decir(l
 // Imagen y tamaño
 const CALIDAD = { nitida: [9, 2], normal: [7, 1], fluida: [2, 6] };
 $("calidad").value = guardado("calidad", "normal"); $("tamano").value = guardado("tamano", "ventana");
+// Con las teclas abiertas en una pantalla táctil, o con el teclado del teléfono fuera, el escritorio solo se ve más pequeño:
+// cambiar de resolución recolocaría las ventanas.
+const teclasEnTactil = () => !$("teclas").hidden && matchMedia("(pointer:coarse)").matches;
 function aplicar() {
   if (!rfb) return;
   [rfb.qualityLevel, rfb.compressionLevel] = CALIDAD[$("calidad").value] || CALIDAD.normal;
-  rfb.viewOnly = $("mirar").checked || !manda; rfb.resizeSession = !tapado && $("tamano").value === "ventana" && !rfb.viewOnly && !!propio();      // el tamaño lo pone la ventana de su dueño
+  rfb.viewOnly = $("mirar").checked || !manda; rfb.resizeSession = !tapado && !teclasEnTactil() && $("tamano").value === "ventana" && !rfb.viewOnly && !!propio();      // el tamaño lo pone la ventana de su dueño
   document.body.classList.toggle("solo-mira", rfb.viewOnly);
 }
-// El teclado del teléfono tapa la página sin encogerla. La consola se queda en lo que se ve, y el escritorio se ve más
-// pequeño sin cambiar de resolución.
+// El teclado del teléfono tapa la página sin encogerla. La consola se queda en lo que se ve.
 let tapado = false;
 visualViewport?.addEventListener("resize", () => {
   const v = visualViewport; tapado = v.scale === 1 && v.height < innerHeight - 1;
   aplicar(); document.body.classList.toggle("tapado", tapado); document.body.style.height = tapado ? v.height + "px" : "";
+});
+// Girar el móvil sí cambia la resolución, aunque las teclas estén fuera: se miden un momento sin ellas.
+let anchoVentana = innerWidth;
+addEventListener("resize", () => {
+  if (innerWidth === anchoVentana) return;
+  anchoVentana = innerWidth;
+  if (!tapado && !teclasEnTactil() || !rfb?._supportsSetDesktopSize || rfb.viewOnly || !propio() || $("tamano").value !== "ventana") return;
+  const c = document.body.classList, alto = document.body.style.height;
+  c.add("midiendo"); c.remove("tapado"); document.body.style.height = "";
+  const r = $("pantalla").getBoundingClientRect();
+  c.remove("midiendo"); c.toggle("tapado", tapado); document.body.style.height = alto;
+  RFB.messages.setDesktopSize(rfb._sock, Math.floor(r.width), Math.floor(r.height), rfb._screenID, rfb._screenFlags);
 });
 // noVNC solo sabe ajustar a la ventana. Para un tamaño fijo se manda la misma orden con otras medidas.
 function medir() {
@@ -214,7 +228,7 @@ function pintarTeclas() {
     grupo("Funciones", [...Array(12)].map((_, i) => una("F" + (i + 1)))),
     grupo("Combinaciones que se queda el navegador", [["Ctrl+Alt+Supr", "ControlLeft", "AltLeft", "Delete"], ["Alt+Tab", "AltLeft", "Tab"], ["Alt+F4", "AltLeft", "F4"], ["Ctrl+W", "ControlLeft", "KeyW"], ["Ctrl+T", "ControlLeft", "KeyT"], ["Ctrl+N", "ControlLeft", "KeyN"], ["Ctrl+Mayús+Esc", "ControlLeft", "ShiftLeft", "Escape"], ["Impr Pant", "PrintScreen"]].map(([t, ...c]) => tecla(t, () => { sujetas.clear(); dar(...c); }))));
 }
-$("teclado").onclick = () => { const abre = $("teclas").hidden; $("teclas").hidden = !abre; $("teclado").setAttribute("aria-expanded", abre); if (abre) { pintarTeclas(); if (matchMedia("(pointer:coarse)").matches) $("tactil").focus(); } else { sujetas.clear(); rfb?.focus(); } };
+$("teclado").onclick = () => { const abre = $("teclas").hidden; $("teclas").hidden = !abre; $("teclado").setAttribute("aria-expanded", abre); if (abre) { pintarTeclas(); if (matchMedia("(pointer:coarse)").matches) $("tactil").focus(); } else { sujetas.clear(); rfb?.focus(); } aplicar(); };
 tactil($("tactil"), (t) => { if (!rfb || rfb.viewOnly) return; escribir(rfb, t, [...sujetas]); if (sujetas.size) soltar(); });
 
 // Otras formas de abrir
