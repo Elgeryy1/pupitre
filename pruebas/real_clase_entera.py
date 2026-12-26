@@ -414,7 +414,8 @@ class Muestreo(threading.Thread):
             motivo, minimo = None, umbral()
             if m["MemAvailable"] < minimo:
                 motivo = f"quedan {m['MemAvailable']} MiB disponibles"
-            elif sum(e > 1024 for e, _ in ventana) >= 8 and sum(s > 1024 for _, s in ventana) >= 8:
+            # Montando o esperando no hay escritorios nuestros: ese intercambio es de otros y no se para; «calma» espera.
+            elif self.fase not in ("montaje", "esperando") and sum(e > 1024 for e, _ in ventana) >= 8 and sum(s > 1024 for _, s in ventana) >= 8:
                 motivo = "intercambio entrando y saliendo de forma sostenida"
             if motivo and not CORTAR.is_set():
                 MOTIVO.append(f"{motivo} en «{self.fase}» (en intercambio, del motor: {self.filas[-1]['motor_swap_mib']} MiB)")
