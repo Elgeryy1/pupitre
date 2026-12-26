@@ -1,4 +1,5 @@
 """El conmutador del portal sin Python: puertos al encender, configuración enviada, tráfico, caídas y cierre."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 from contextlib import asynccontextmanager, closing
 import datetime
@@ -120,7 +121,7 @@ async def portal(donde,datos,fin=signal.SIGTERM):
         p=await asyncio.create_subprocess_exec(donde/"pupitre",stdout=-1,stderr=errores,
             env={**os.environ,"VDI_PUERTO":"0","VDI_ESCUCHA":LOCAL,"VDI_DATOS":str(datos),"PUPITRE_MODO":"solo"})
         try:
-            linea=(await asyncio.wait_for(p.stdout.readline(),20)).decode().strip()
+            linea=(await asyncio.wait_for(p.stdout.readline(),PLAZO_ARRANQUE)).decode().strip()
             assert linea.startswith("Pupitre en http://"),(linea,(donde/"errores").read_text())
             yield Portal(p,linea.removeprefix("Pupitre en "),donde/"errores")
         finally:

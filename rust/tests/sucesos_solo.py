@@ -1,5 +1,6 @@
 """Sucesos en directo: a quién se le pueden provocar, que se notan en el conmutador de verdad, que se deshacen y terminan solos, y
 que no queda nada puesto después de matar el portal."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 from contextlib import asynccontextmanager, closing
 import json
@@ -70,7 +71,7 @@ async def portal(datos):
     """Como «rust», pero se puede matar a mitad."""
     p=await arrancar(datos)
     try:
-        linea=(await asyncio.wait_for(p.stdout.readline(),10)).decode().strip()
+        linea=(await asyncio.wait_for(p.stdout.readline(),PLAZO_ARRANQUE)).decode().strip()
         assert linea.startswith("Pupitre en http://127.0.0.1:"),(linea,await p.stderr.read())
         yield linea.removeprefix("Pupitre en "),p
     finally:

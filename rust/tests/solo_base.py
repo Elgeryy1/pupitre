@@ -1,4 +1,5 @@
 """Dos bases aisladas que se comparan por HTTP. La de Rust se lee una vez parado."""
+from plazo_arranque import PLAZO_ARRANQUE
 import random
 from contextlib import asynccontextmanager, closing
 import asyncio
@@ -111,7 +112,7 @@ async def rust(datos,de_golpe=False):
     """Al salir se le pide parar. `de_golpe` lo mata sin avisar: lo que esté a medias se queda a medias."""
     proceso=await arrancar(datos)
     try:
-        linea=(await asyncio.wait_for(proceso.stdout.readline(),10)).decode().strip()
+        linea=(await asyncio.wait_for(proceso.stdout.readline(),PLAZO_ARRANQUE)).decode().strip()
         if not linea.startswith("Pupitre en http://127.0.0.1:"):
             raise AssertionError((linea,await proceso.stderr.read()))
         yield linea.removeprefix("Pupitre en ")

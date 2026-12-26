@@ -1,5 +1,6 @@
 """Copias de seguridad del modo solo frente a Python: rutas, formato en los dos sentidos, cortes, daños, retención y recuperación.
 Los discos son archivos pequeños con cabecera qcow2, en una carpeta temporal. No se abre libvirt."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager, closing
 import datetime
@@ -391,7 +392,7 @@ async def lleno(datos):
     env={**os.environ,"VDI_PUERTO":"0","VDI_ESCUCHA":"127.0.0.1","VDI_DATOS":str(datos),"PUPITRE_MODO":"solo","PUPITRE_PUERTO_PYTHON":"0"}
     x=await asyncio.create_subprocess_exec("unshare","-rm","sh","-c",guion,"sh",str(c),sys.argv[1],env=env,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
     try:
-        linea=(await asyncio.wait_for(x.stdout.readline(),10)).decode().strip()
+        linea=(await asyncio.wait_for(x.stdout.readline(),PLAZO_ARRANQUE)).decode().strip()
         yield linea.removeprefix("Pupitre en ") if linea.startswith("Pupitre en ") else None
     finally:
         if x.returncode is None:
@@ -500,7 +501,7 @@ async def solo_matar(datos,proceso):
     x=await arrancar(datos)
     proceso.append(x)
     try:
-        yield (await asyncio.wait_for(x.stdout.readline(),10)).decode().strip().removeprefix("Pupitre en ")
+        yield (await asyncio.wait_for(x.stdout.readline(),PLAZO_ARRANQUE)).decode().strip().removeprefix("Pupitre en ")
     finally:
         if x.returncode is None:
             x.kill()

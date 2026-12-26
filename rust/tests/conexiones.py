@@ -1,4 +1,5 @@
 """Sin descriptores el portal sigue vivo y vuelve a atender, sube su límite y con SIGTERM se despide y sale bien."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 import os
 from pathlib import Path
@@ -40,7 +41,7 @@ async def principal():
             preexec_fn=poco_margen, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         abiertas = []
         try:
-            linea = (await asyncio.wait_for(proceso.stdout.readline(), 10)).decode().strip()
+            linea = (await asyncio.wait_for(proceso.stdout.readline(), PLAZO_ARRANQUE)).decode().strip()
             assert linea.startswith("Pupitre en http://127.0.0.1:"), linea
             base = linea.removeprefix("Pupitre en ")
             puerto = int(base.rsplit(":", 1)[1])

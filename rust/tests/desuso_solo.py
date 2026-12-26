@@ -1,4 +1,5 @@
 """Lo que nadie usa: apagado de fábrica, permisos, avisos, «Lo sigo necesitando», papelera y corte a mitad."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 from contextlib import closing
 import sqlite3
@@ -21,7 +22,7 @@ def filas(datos, sql, *p):
 
 async def portal(datos):
     p = await arrancar(datos)
-    linea = (await asyncio.wait_for(p.stdout.readline(), 10)).decode().strip()
+    linea = (await asyncio.wait_for(p.stdout.readline(), PLAZO_ARRANQUE)).decode().strip()
     assert linea.startswith("Pupitre en "), linea
     return p, linea.removeprefix("Pupitre en ")
 

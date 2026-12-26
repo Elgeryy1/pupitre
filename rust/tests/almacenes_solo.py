@@ -1,5 +1,6 @@
 """Varios almacenes y mover discos entre ellos: permitido, denegado, sin montar, lleno a mitad y corte a mitad.
 Los discos son archivos pequeños con cabecera qcow2 y las carpetas, temporales. No se abre libvirt."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 import json
 import os
@@ -164,7 +165,7 @@ async def principal(cliente):
             # Cortado a mitad: queda el de antes, sin restos.
             mando.write_text("lento")
             proceso = await arrancar(datos)
-            url = (await asyncio.wait_for(proceso.stdout.readline(), 10)).decode().strip().removeprefix("Pupitre en ")
+            url = (await asyncio.wait_for(proceso.stdout.readline(), PLAZO_ARRANQUE)).decode().strip().removeprefix("Pupitre en ")
             p = Portal(cliente, url, sesiones)
             await p.mover("escritorio", "f", "Grande")
             await p.mover("escritorio", "g", "Grande", 409)          # de una cosa en una

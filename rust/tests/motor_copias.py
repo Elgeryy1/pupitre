@@ -1,5 +1,6 @@
 """Copias, recuperación y comprobación con libvirt de verdad y su controlador de pruebas, que no lee, escribe ni copia discos:
 aquí se ve que un fallo del motor no estropea nada. Lo que sale bien se prueba en `solo/copias/reales.rs`."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 from contextlib import asynccontextmanager, closing
 import hashlib
@@ -141,7 +142,7 @@ async def caida(cliente):
         finally:
             os.environ["VDI_PRUEBA_PRISA"] = "1"
         try:
-            linea = (await asyncio.wait_for(proceso.stdout.readline(), 10)).decode().strip()
+            linea = (await asyncio.wait_for(proceso.stdout.readline(), PLAZO_ARRANQUE)).decode().strip()
             r = Lado(cliente, linea.removeprefix("Pupitre en "), GALLETAS["admin"], buena.parent)
             await r("POST", "cuidado/comprobar", {}, 202)
             for _ in range(200):

@@ -1,4 +1,5 @@
 """Capturas de las redes de prácticas: quién puede, el archivo byte a byte y lo que pasa cuando algo cambia."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 from contextlib import asynccontextmanager, closing
 import json
@@ -122,7 +123,7 @@ def con_wireshark(datos,cuantas):
 async def portal(datos):
     p=await arrancar(datos)
     try:
-        linea=(await asyncio.wait_for(p.stdout.readline(),10)).decode().strip()
+        linea=(await asyncio.wait_for(p.stdout.readline(),PLAZO_ARRANQUE)).decode().strip()
         assert linea.startswith("Pupitre en http://127.0.0.1:"),(linea,await p.stderr.read())
         yield p,linea.removeprefix("Pupitre en ")
     finally:

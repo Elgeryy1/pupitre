@@ -1,4 +1,5 @@
 """Prorrogar un apagado por reglas: quién puede, cuántas veces, qué lo impide y que sobrevive a un corte."""
+from plazo_arranque import PLAZO_ARRANQUE
 import asyncio
 from contextlib import closing
 from datetime import datetime, timedelta
@@ -26,7 +27,7 @@ def filas(datos, sql, *x):
 
 async def portal(datos):
     p = await arrancar(datos)
-    linea = (await asyncio.wait_for(p.stdout.readline(), 10)).decode().strip()
+    linea = (await asyncio.wait_for(p.stdout.readline(), PLAZO_ARRANQUE)).decode().strip()
     assert linea.startswith("Pupitre en "), linea
     return p, linea.removeprefix("Pupitre en ")
 
