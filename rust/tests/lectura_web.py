@@ -84,6 +84,34 @@ async def main():
             e = await a_los(p, t, 3.3)
             ver("Ya no puedes." in e["errores"] and not e["senal"] and not e["dialogos"], f"con un error: {e}")
             await c.close()
+            # «Nueva sesión» de timos pulsada antes de que lleguen los escenarios, y con el primer intento fallido.
+            for falla in (False, True):
+                c = await nav.new_context(viewport={"width": 1280, "height": 800}, bypass_csp=True)
+                await c.add_cookies([{"name": "vdi_sesion", "value": sesiones["docente"], "url": url}])
+                p = await c.new_page()
+                p.set_default_timeout(15000)
+                roto = [falla]
+
+                async def escenarios(r):
+                    await asyncio.sleep(LENTO)
+                    if roto[0]:
+                        await r.fulfill(status=503, content_type="application/json", body='{"error": "El portal está ocupado."}')
+                    else:
+                        await r.fallback()
+                await p.route("**/api/timos/escenarios", escenarios)
+                await p.goto(url + "/#timos")
+                boton = p.get_by_role("button", name="Nueva sesión")
+                await boton.click()
+                await p.wait_for_timeout(1000 * LENTO + 1500)
+                if falla:
+                    e = await p.evaluate(ESTADO)
+                    ver(not e["dialogos"] and "ocupado" in e["errores"], f"timos sin escenarios: {e}")
+                    roto[0] = False
+                    await boton.click()
+                    await p.wait_for_timeout(1000 * LENTO + 1500)
+                n = await p.evaluate("document.querySelector('dialog[open] select[name=escenario]')?.options.length || 0")
+                ver(n > 0, f"timos{' al reintentar' if falla else ''}: el desplegable de escenarios sale con {n} opciones")
+                await c.close()
             await nav.close()
 
     for f in FALLOS:
