@@ -703,7 +703,7 @@ async def restaurando():
                 p.sql("UPDATE escritorios SET disco=0 WHERE id=?", i)
 
                 # Lo mismo en bloque, desde despliegues.
-                p.sql("INSERT INTO despliegues(id,nombre,dueno,categoria,creado) VALUES('d','Clase',?,'general',0)", p.fila(i)["dueno"])
+                p.sql("INSERT INTO despliegues(id,nombre,dueno,categoria,creado) SELECT 'd','Clase',dueno,'general',0 FROM escritorios WHERE id=?", i)
                 p.sql("UPDATE escritorios SET despliegue='d' WHERE id=?", i)
                 antes = await con_punta(i)
                 _, x = await p("POST", "despliegues/d/restaurar", {}, estado=200)
