@@ -229,6 +229,9 @@ pub(super) struct PortalSolo {
     taller: taller::Taller,
     entregar: Arc<tokio::sync::Notify>,
     discos: Mutex<()>,
+    /// Las pruebas acortan la espera entre dos intentos de lo que ha fallado.
+    #[cfg(test)]
+    descanso: std::sync::OnceLock<Duration>,
     almacenes: Arc<almacenes::Almacenes>,
     traslado: Mutex<Option<almacenes_portal::Traslado>>,
 }
@@ -985,6 +988,8 @@ impl PortalSolo {
             puente,
             entregar: Default::default(),
             discos: Default::default(),
+            #[cfg(test)]
+            descanso: Default::default(),
             estado: Mutex::new(Estado {
                 asistente: asistente::Asistente::nuevo(
                     aula.permitidos.clone(),

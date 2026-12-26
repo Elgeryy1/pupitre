@@ -32,6 +32,21 @@ const TARDA: &str = "Tarda más de lo normal. Puedes abrirlo para ver qué ocurr
 const FAENAS: usize = 3;
 /// Lo que ha fallado no se repite al momento.
 const DESCANSO: Duration = Duration::from_secs(30);
+/// Con el motor en pie antes de intentarlo, las veces seguidas que puede dejar de contestar antes de dejarlo: puede ser el
+/// propio intento el que lo tumba, y repetirlo sin fin lo tumbaría para todo el centro.
+const INTENTOS: u32 = 3;
+
+/// Lo que se le dice a quien esperaba eso que ya no se va a repetir.
+fn agotado(estado: &str) -> String {
+    let que = match estado {
+        "creando" => "preparar",
+        "restaurando" => "restaurar",
+        _ => "eliminar",
+    };
+    format!(
+        "No se ha podido {que}: al intentarlo, el programa que mueve los escritorios deja de contestar. No se repetirá solo. Avisa a quien administra el servidor."
+    )
+}
 
 /// Cuando lo que falla es libvirt, no el escritorio.
 const SIN_MOTOR: &str =
@@ -766,6 +781,15 @@ impl PortalSolo {
             }
         })
     }
+    /// Lo que repetido tumbaría el motor una y otra vez se queda en «Error», diciendo por qué.
+    fn dejar_de_intentar(&self, id: &str, estado: &str) -> Result<(), Error> {
+        let e = self.estado()?;
+        e.bd.0.execute(
+            "UPDATE escritorios SET estado='error',aviso=? WHERE id=? AND estado=?",
+            [&agotado(estado), id, estado],
+        )?;
+        Ok(())
+    }
     /// Qué se dice cuando no sale. Restaurar y borrar se vuelven a intentar.
     fn faena_fallida(
         &self,
@@ -848,6 +872,7 @@ impl PortalSolo {
     fn empezar_faenas(
         self: &Arc<Self>,
         fallidas: &Arc<Mutex<BTreeMap<String, Instant>>>,
+        caidas: &Arc<Mutex<BTreeMap<String, u32>>>,
         turno: &Arc<Mutex<usize>>,
     ) -> Result<(), Error> {
         let mut e = self.estado()?;
@@ -881,7 +906,11 @@ impl PortalSolo {
             cabe
         };
         for (id, uuid, estado, so) in filas {
-            let espera = |i: &Instant| i.elapsed() < DESCANSO;
+            #[cfg(not(test))]
+            let descanso = DESCANSO;
+            #[cfg(test)]
+            let descanso = *self.descanso.get().unwrap_or(&DESCANSO);
+            let espera = |i: &Instant| i.elapsed() < descanso;
             let mut l = fallidas.lock().unwrap_or_else(PoisonError::into_inner);
             if r.ocupado(&uuid) || l.get(&id).is_some_and(espera) {
                 continue;
@@ -904,8 +933,35 @@ impl PortalSolo {
             });
             let encargo = r.encargos.get(&id).cloned().unwrap_or_default();
             let (p, fallidas, turno) = (self.clone(), fallidas.clone(), turno.clone());
+            let caidas = caidas.clone();
             thread::spawn(move || {
+                let repite = matches!(estado.as_str(), "creando" | "restaurando" | "borrando");
+                // Un libvirt que ya no contestaba no gasta intentos.
+                let en_pie = repite
+                    && p.real()
+                        .is_ok_and(|r| r.kvm.en_marcha().is_ok() && r.kvm.principal().is_ok());
                 let hecho = p.faena(&id, &estado, &so, &encargo, &mut fin);
+                let tumba = hecho
+                    .as_ref()
+                    .err()
+                    .is_some_and(|f| repite && motor::sin_motor(&f.to_string()));
+                let harto = {
+                    let mut l = caidas.lock().unwrap_or_else(PoisonError::into_inner);
+                    if !tumba {
+                        l.remove(&id);
+                        false
+                    } else if en_pie {
+                        let n = l.entry(id.clone()).or_default();
+                        *n += 1;
+                        let harto = *n >= INTENTOS;
+                        if harto {
+                            l.remove(&id);
+                        }
+                        harto
+                    } else {
+                        false
+                    }
+                };
                 let bien = hecho.is_ok();
                 if let Err(f) = &hecho {
                     eprintln!("Escritorio {id} ({estado}): {f}");
@@ -913,9 +969,13 @@ impl PortalSolo {
                     let mut l = fallidas.lock().unwrap_or_else(PoisonError::into_inner);
                     l.insert(id.clone(), Instant::now());
                     drop(l);
-                    if let Err(e) =
-                        p.faena_fallida(&id, &uuid, &estado, &encargo.que, &f.to_string(), &mut fin)
-                    {
+                    let dicho = if harto {
+                        p.dejar_de_intentar(&id, &estado)
+                    } else {
+                        let f = f.to_string();
+                        p.faena_fallida(&id, &uuid, &estado, &encargo.que, &f, &mut fin)
+                    };
+                    if let Err(e) = dicho {
                         eprintln!("No se ha podido avisar de un fallo: {e}");
                     }
                 }
@@ -1231,9 +1291,9 @@ impl PortalSolo {
                 }));
             }
         }
-        let (fallidas, turno) = Default::default();
+        let (fallidas, caidas, turno) = Default::default();
         bucle(Box::new(move |p| {
-            if let Err(e) = p.empezar_faenas(&fallidas, &turno) {
+            if let Err(e) = p.empezar_faenas(&fallidas, &caidas, &turno) {
                 eprintln!("No se ha podido seguir con lo pendiente: {e}");
             }
             drop(p);

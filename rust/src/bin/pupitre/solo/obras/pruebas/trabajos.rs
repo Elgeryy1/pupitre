@@ -359,22 +359,58 @@ async fn libvirt_caido_se_entiende_y_se_sale_solo() -> Result<(), Error> {
     tokio::time::sleep(Duration::from_millis(1500)).await; // una vuelta de la vigilancia
     assert_eq!(b.estado_de("f0")?, "listo");
 
-    // Crear: sigue pendiente y se termina solo.
-    b.discos.fallar(json!({"caido":1}));
-    b.portal.estado()?.bd.0.execute(
-        "UPDATE escritorios SET estado='creando',volumen='vdi-nuevo' WHERE id='f1'",
-        [],
-    )?;
+    // Crear y restaurar: se quedan pendientes. Con libvirt entero caído no se gastan intentos, por muchos que pasen.
+    let _ = b.portal.descanso.set(Duration::from_millis(100));
+    let caido = || {
+        let mal = vec![json!({"mal":[38,"Cannot recv data: Connection reset by peer"]}); 500];
+        b.maquinas.fallar(json!({"buscar":mal.clone(),"lista":mal}));
+        b.discos.fallar(json!({"caido":1}));
+    };
+    let vuelve = || {
+        b.maquinas.fallar(json!({}));
+        b.discos.fallar(json!({}));
+    };
+    let pedir = |sql: &str| -> Result<(), Error> {
+        b.portal.estado()?.bd.0.execute(sql, [])?;
+        Ok(())
+    };
+    let dos_segundos = || tokio::time::sleep(Duration::from_secs(2));
+    caido();
+    pedir("UPDATE escritorios SET estado='creando',volumen='vdi-nuevo' WHERE id='f1'")?;
     b.hasta(|| aviso("f1").is_ok_and(|a| a.starts_with(NO)))
         .await?;
+    dos_segundos().await;
     assert_eq!(b.estado_de("f1")?, "creando");
-    b.discos.fallar(json!({}));
-    for _ in 0..90 {
-        if es("f1", "apagado") {
-            assert_eq!(aviso("f1")?, "");
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
+    vuelve();
+    b.hasta(|| es("f1", "apagado")).await?;
+    assert_eq!(aviso("f1")?, "");
+
+    // El motor contesta a lo demás y es ese intento el que lo deja mudo: a la tercera se deja.
+    for (estado, id, que) in [
+        ("creando", "f1", "preparar"),
+        ("restaurando", "f0", "restaurar"),
+    ] {
+        b.discos.fallar(json!({"caido":1}));
+        b.maquinas.fallar(json!({}));
+        let volumen = if id == "f1" {
+            ",volumen='vdi-otro'"
+        } else {
+            ""
+        };
+        pedir(&format!(
+            "UPDATE escritorios SET estado='{estado}'{volumen} WHERE id='{id}'"
+        ))?;
+        b.hasta(|| es(id, "error")).await?;
+        let dicho = aviso(id)?;
+        assert!(
+            dicho.starts_with(&format!("No se ha podido {que}"))
+                && dicho.contains("No se repetirá"),
+            "{dicho}"
+        );
+        // Ya no se repite, aunque vuelva a ir bien.
+        vuelve();
+        dos_segundos().await;
+        assert_eq!(b.estado_de(id)?, "error");
     }
-    Err("Lo que se estaba creando no se termina solo.".into())
+    Ok(())
 }
