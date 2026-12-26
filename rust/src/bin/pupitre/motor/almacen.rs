@@ -212,7 +212,8 @@ impl Pozo for Libvirt {
             None => sys::VIR_STORAGE_VOL_UPLOAD_SPARSE_STREAM,
             Some(_) => 0,
         };
-        let propia = tramo.is_none().then(|| self.abrir()).transpose()?;
+        let entero = tramo.is_none_or(|t| t.1 > TOPE_LECTURA as u64);
+        let propia = entero.then(|| self.abrir()).transpose()?;
         self.flujo(nombre, propia, |v, s| v.upload(s, desde, largo, modo))
     }
     fn verter(&self, nombre: &str, (desde, largo): Tramo) -> Res<Box<dyn Flujo>> {
@@ -464,6 +465,11 @@ pub struct Almacen {
     reg: Arc<Almacenes>,
     /// Crear una capa y borrar un disco no se cruzan: los dos retienen este cerrojo. Una copia larga solo lo toma para apuntarse.
     capas: Arc<Mutex<Obras>>,
+    /// Lo que medirá el archivo de cada disco que está por recibirse.
+    previstos: Arc<Mutex<BTreeMap<String, u64>>>,
+    /// Reservar entero todo lo que luego se escribe a trozos. Lo hace el del portal; el de diagnóstico crea como el servidor de antes,
+    /// con el que se compara.
+    reserva: bool,
     plazo: Duration,
     tramos: Plazos,
 }
@@ -487,7 +493,7 @@ impl Almacen {
         };
         let varios = Varios::nuevo(principal, reg.clone(), prefijo, Box::new(abrir));
         let mut a = Self::sobre(Arc::new(varios), prefijo, cuentas());
-        a.reg = reg;
+        (a.reg, a.reserva) = (reg, true);
         a
     }
     fn sobre(pozo: Arc<dyn Pozo>, prefijo: &str, cuentas: Option<(u32, u32)>) -> Self {
@@ -497,6 +503,8 @@ impl Almacen {
             cuentas,
             reg: Almacenes::ninguno(),
             capas: Arc::default(),
+            previstos: Arc::default(),
+            reserva: false,
             plazo: Duration::from_secs(300),
             tramos: Plazos::nuevos("El almacén no contesta. Espera un momento.", 60),
         }
@@ -576,6 +584,12 @@ impl Almacen {
 
     pub(super) fn almacenes(&self) -> &Arc<Almacenes> {
         &self.reg
+    }
+
+    /// Antes de `recibir` o `subir`: lo que medirá el archivo. El sitio se reserva entero antes de mandar el primer byte,
+    /// porque libvirt se cae o se queda colgado si el almacén se llena mientras le llega un disco.
+    pub fn prever(&self, nombre: &str, largo: u64) {
+        cerrar(&self.previstos).insert(nombre.into(), largo);
     }
 
     // Crear. Sin refrescar nunca el pozo: libvirt lo rechaza mientras copia una plantilla.
@@ -772,6 +786,7 @@ impl Almacen {
         (capacidad, plantilla, esperar): (Option<i64>, bool, bool),
         comprobar: impl FnOnce(i64) -> Res<()>,
     ) -> Res<()> {
+        let previsto = cerrar(&self.previstos).remove(nombre).filter(|n| *n > 0);
         let mut b = vec![0; TROZO];
         let n = llenar(datos, &mut b)?;
         if n == 0 {
@@ -798,12 +813,25 @@ impl Almacen {
             (None, None) => n.try_into()?,
         };
         let tipo = if qcow2 { "qcow2" } else { "raw" };
-        let x = xml(nombre, "bytes", tam, tipo, &permisos, "");
+        let x = match previsto {
+            None => xml(nombre, "bytes", tam, tipo, &permisos, ""),
+            // Reservado entero y sin formato: libvirt verá lo que es al releerlo.
+            Some(p) => xml(nombre, "bytes", p.try_into()?, "raw", &permisos, "").replacen(
+                "<target>",
+                &format!("<allocation unit='bytes'>{p}</allocation><target>"),
+                1,
+            ),
+        };
+        // Recién reservado no dice su capacidad hasta que libvirt lo relee.
+        let capacidad = (previsto.is_some() && qcow2).then_some(tam);
         self.en_obra(nombre, escrita, esperar, || {
             self.estrenar(nombre, &x, None)?;
             // A partir de aquí el volumen es nuestro: si algo falla, se quita.
-            self.volcar(nombre, datos, (b, n))
-                .and_then(|largo| self.reconocer(nombre, base, largo).map(|()| largo))
+            self.volcar(nombre, datos, (b, n), previsto)
+                .and_then(|largo| {
+                    let visto = self.reconocer(nombre, base, largo, capacidad);
+                    visto.map(|()| largo)
+                })
                 .and_then(comprobar)
                 .map_err(|e| self.deshacer(nombre, e))
         })
@@ -830,14 +858,20 @@ impl Almacen {
         nombre: &str,
         datos: &mut dyn Read,
         (mut b, mut n): (Vec<u8>, usize),
+        previsto: Option<u64>,
     ) -> Res<i64> {
-        let mut cauce = Cauce(Some(self.pozo.subir(nombre, None)?));
+        let tramo = previsto.map(|p| (0, p));
+        let mut cauce = Cauce(Some(self.pozo.subir(nombre, tramo)?));
         let mut largo = 0;
         while n > 0 {
             let flujo = cauce.flujo()?;
             let mut dato = &b[..n];
-            // El disco recién creado ya tiene escrita su cabecera: ahí los ceros también se mandan.
-            if largo > CABECERA && dato.iter().all(|x| *x == 0) {
+            if previsto.is_some_and(|p| largo + n as u64 > p) {
+                return Err(CAMBIADO.into());
+            }
+            // El disco recién creado ya tiene escrita su cabecera: ahí los ceros también se mandan. En uno reservado, todos:
+            // saltarlos le quitaría el sitio que ya es suyo.
+            if previsto.is_none() && largo > CABECERA && dato.iter().all(|x| *x == 0) {
                 flujo.hueco(n)?;
                 dato = &[];
             }
@@ -846,14 +880,23 @@ impl Almacen {
             n = llenar(datos, &mut b)?;
         }
         cauce.acabar()?;
+        if previsto.is_some_and(|p| largo != p) {
+            return Err(CAMBIADO.into());
+        }
         Ok(largo.try_into()?)
     }
-    fn reconocer(&self, nombre: &str, base: Option<&str>, largo: i64) -> Res<()> {
+    fn reconocer(
+        &self,
+        nombre: &str,
+        base: Option<&str>,
+        largo: i64,
+        capacidad: Option<i64>,
+    ) -> Res<()> {
         let inicio = Instant::now();
         loop {
             let _ = self.pozo.refrescar(); // lo rechaza mientras se copia una plantilla
             let x = self.ficha(nombre)?;
-            if x.base() == base && x.largo >= largo {
+            if x.base() == base && x.largo >= largo && capacidad.is_none_or(|c| x.capacidad == c) {
                 // El nombre no basta: con otra carpeta delante, la máquina abriría otro archivo del servidor.
                 if let Some(b) = base {
                     let carpeta = x.ruta.strip_suffix(nombre).unwrap_or_default();
@@ -911,8 +954,10 @@ impl Almacen {
             PROPIO.into()
         };
         let x = xml(nombre, "bytes", tam, "raw", &permisos, "");
-        let x = x.replacen("<target>", "<allocation>0</allocation><target>", 1);
-        self.pozo.crear(&x, None)
+        // Sin <allocation>, libvirt lo reserva entero: no puede faltar sitio a mitad de escribirlo.
+        let vacio = x.replacen("<target>", "<allocation>0</allocation><target>", 1);
+        self.pozo
+            .crear(if self.reserva { &x } else { &vacio }, None)
     }
     /// Se mira el largo del archivo y no la capacidad: esa la dice su contenido, que puede ser de cualquiera.
     fn tramo(&self, nombre: &str, desde: i64, largo: usize) -> Res<Tramo> {
@@ -1009,6 +1054,9 @@ impl Almacen {
     pub fn copiar_capa(&self, origen: &str, nuevo: &str) -> Res<()> {
         let antes = self.ficha(origen)?;
         let sello = antes.sello()?;
+        if self.reserva {
+            self.prever(nuevo, antes.largo.try_into()?);
+        }
         // Su cabecera puede nombrar donde estaba antes la base: arranca igual, pero la copia se escribe con la de ahora.
         let mut datos = self.con_la_base_de_aqui(self.leer_disco(origen)?, antes.base())?;
         let como = (Some(antes.capacidad), false, false);
@@ -1326,6 +1374,10 @@ pub(super) mod pruebas {
             }
             self.anotar(format!("crear {xml} {}", de.unwrap_or("-")));
             let x = Element::parse(xml.as_bytes())?;
+            // Como libvirt cuando no le cabe lo que tiene que reservar.
+            if x.get_child("allocation").is_some() && self.fallo("sin_reserva").is_some() {
+                return Err("mentira: cannot allocate: No space left on device".into());
+            }
             let nombre = texto(&x, "name").ok_or("Sin nombre.")?;
             let ruta = self.ruta(&nombre);
             if std::fs::exists(&ruta)? {
@@ -1750,6 +1802,63 @@ pub(super) mod pruebas {
         a.cuentas = None;
         assert!(a.recibir("vdi-plantilla-d", &mut &vacio[..], None).is_err());
         assert!(!m.nombres()?.contains(&"vdi-plantilla-d".to_owned()));
+        Ok(())
+    }
+    #[test]
+    fn el_sitio_de_un_disco_se_reserva_antes_de_mandarlo() -> Res<()> {
+        let (_t, m, a) = preparar()?;
+        let origen = m.ruta("origen");
+        qemu_img(&["create", "-q", "-f", "qcow2", &origen, "8M"])?;
+        let mut datos = std::fs::read(&origen)?;
+        // Ceros de sobra: en un disco reservado también se mandan.
+        datos.resize(3 << 20, 0);
+        std::fs::remove_file(&origen)?;
+        let largo = datos.len();
+        m.apuntado();
+        a.prever("vdi-r", largo as u64);
+        a.recibir("vdi-r", &mut &datos[..], None)?;
+        let d = m.apuntado();
+        let reserva = format!("<allocation unit='bytes'>{largo}</allocation>");
+        assert!(
+            d[0].contains(&reserva) && d[0].contains("type='raw'"),
+            "{d:?}"
+        );
+        // La subida es un tramo de ese largo: ni el disco entero ni con huecos.
+        assert!(d.contains(&format!("subir vdi-r 0 {largo}")), "{d:?}");
+        assert!(!d.iter().any(|x| x.starts_with("hueco")), "{d:?}");
+        assert_eq!(std::fs::read(m.ruta("vdi-r"))?, datos);
+        a.incorporar("vdi-r", 8 << 20, None)?;
+        // Si no cabe, no se llega a mandar nada y no queda nada.
+        m.fallar(json!({"sin_reserva":1}));
+        a.prever("vdi-s", largo as u64);
+        let e = a.recibir("vdi-s", &mut &datos[..], None).unwrap_err();
+        assert!(e.to_string().contains("No space left"), "{e}");
+        assert!(!m.apuntado().iter().any(|x| x.starts_with("subir")));
+        assert!(!m.nombres()?.contains(&"vdi-s".to_owned()));
+        // Si el origen no mide lo previsto, tampoco se da por bueno.
+        m.fallar(json!({}));
+        for previsto in [largo - 1, largo + 1] {
+            a.prever("vdi-t", previsto as u64);
+            assert!(a.recibir("vdi-t", &mut &datos[..], None).is_err());
+            assert!(!m.nombres()?.contains(&"vdi-t".to_owned()));
+        }
+        // Los medios, que se escriben a trozos, igual: en el portal no se dice que ocupan cero.
+        m.apuntado();
+        let mut portal = a.clone();
+        portal.reserva = true;
+        portal.crudo("vdi-1-medio-r.iso", 1000, true)?;
+        assert!(!m.apuntado()[0].contains("<allocation"));
+        // Y la copia de una capa reserva lo que mide el origen.
+        portal.recibir("vdi-o", &mut &datos[..], None)?;
+        portal.incorporar("vdi-o", 8 << 20, None)?;
+        m.apuntado();
+        portal.copiar_capa("vdi-o", "vdi-c")?;
+        let d = m.apuntado();
+        assert!(
+            d.iter()
+                .any(|x| x.contains(&reserva) && x.contains("vdi-c")),
+            "{d:?}"
+        );
         Ok(())
     }
     #[test]

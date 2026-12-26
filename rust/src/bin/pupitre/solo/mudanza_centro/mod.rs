@@ -474,10 +474,12 @@ fn copiar(
     let fallo = "No se ha podido copiar su disco.";
     let capacidad = i64::try_from(d.virtual_).map_err(|_| fallo)?;
     let mut nueva = copias::Obra::nueva(p);
-    nueva.meter(&volumen, capacidad, &mut datos).map_err(|e| {
-        eprintln!("Disco de una mudanza sin copiar: {e}");
-        fallo
-    })?;
+    nueva
+        .meter(&volumen, capacidad, &mut datos, d.bytes)
+        .map_err(|e| {
+            eprintln!("Disco de una mudanza sin copiar: {e}");
+            fallo
+        })?;
     let suma = base16ct::lower::encode_string(&datos.suma.finalize());
     if datos.leido != d.bytes || suma != d.sha256 {
         return Err(

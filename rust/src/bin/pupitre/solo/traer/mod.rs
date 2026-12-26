@@ -590,7 +590,7 @@ fn meter(p: &PortalSolo, plan: &Plan) -> Result<(), Error> {
     };
     let _turno = p.turno_discos();
     let mut obra = copias::Obra::nueva(p);
-    obra.meter(&plan.volumen, plan.capacidad, &mut datos)
+    obra.meter(&plan.volumen, plan.capacidad, &mut datos, total)
         .map_err(|e| e.to_string())?;
     let id = &plan.ficha.escritorio;
     obra.terminar(|t, _| {

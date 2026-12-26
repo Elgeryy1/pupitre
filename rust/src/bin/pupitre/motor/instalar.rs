@@ -113,6 +113,7 @@ fn plantilla_en(a: &Almacen, ruta: &Path, volumen: &str) -> Res<bool> {
         }
         return Ok(false);
     }
+    a.prever(volumen, f.metadata()?.len());
     a.subir(volumen, &mut f, None, None, true)?;
     f.rewind()?;
     match a.leer_disco(volumen).and_then(|d| iguales(f, d)) {

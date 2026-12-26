@@ -503,6 +503,9 @@ impl Motor for Real {
         }
         self.kvm.recibir(nombre, datos, base)
     }
+    fn prever(&self, nombre: &str, largo: u64) {
+        self.kvm.prever(nombre, largo);
+    }
     fn incorporar(&mut self, nombre: &str, capacidad: i64, base: Option<&str>) -> Res<()> {
         let base = base.map(str::to_owned);
         self.antes(Obra::Incorporar(nombre.into(), capacidad, base))
@@ -656,6 +659,7 @@ reparte! {
     fn contenido(&; nombre: &str) -> Res<Option<motor::Contenido>>;
     fn leer_disco(&; nombre: &str) -> Res<Box<dyn Read + Send>>;
     fn recibir(&; nombre: &str, datos: &mut dyn Read, base: Option<&str>) -> Res<()>;
+    fn prever(&; nombre: &str, largo: u64);
     fn incorporar(&mut; nombre: &str, capacidad: i64, base: Option<&str>) -> Res<()>;
     fn descartar(&; nombre: &str);
 }

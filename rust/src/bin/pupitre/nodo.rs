@@ -33,6 +33,8 @@ trait Aqui {
     /// MiB: total y disponible.
     fn memoria(&self) -> Result<(i64, i64), Error>;
     fn leer(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error>;
+    /// Lo que medirá el disco que se va a `recibir`, para reservar antes su sitio.
+    fn prever(&mut self, _nombre: &str, _largo: u64) {}
     /// Guarda el disco entero o no deja nada.
     fn recibir(
         &mut self,
@@ -77,6 +79,9 @@ impl Aqui for Maquina {
     }
     fn leer(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
         self.0.leer_disco(nombre)
+    }
+    fn prever(&mut self, nombre: &str, largo: u64) {
+        self.0.prever(nombre, largo);
     }
     fn recibir(
         &mut self,
@@ -342,6 +347,7 @@ fn recibir(
         m.borrar(nombre)?;
     }
     mios.apuntar(nombre)?;
+    m.prever(nombre, largo);
     let hecho = m.recibir(nombre, capacidad, base, &mut datos);
     if hecho.is_err() && !m.discos()?.contains_key(nombre) {
         mios.olvidar(nombre);

@@ -46,6 +46,8 @@ pub trait AlmacenCopias {
     fn ruta_disco(&self, nombre: &str) -> Result<String, Error>;
     fn borrar_disco(&self, nombre: &str, ajeno: bool) -> Result<(), Error>;
     fn leer_disco(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error>;
+    /// Lo que medirá el disco que se va a subir, para reservar antes su sitio.
+    fn prever(&self, _nombre: &str, _largo: u64) {}
     fn subir(
         &self,
         nombre: &str,
@@ -118,6 +120,9 @@ impl AlmacenCopias for AlmacenLibvirt {
     ) -> Result<(), Error> {
         self.almacen
             .subir(nombre, datos, base, Some(capacidad), plantilla)
+    }
+    fn prever(&self, nombre: &str, largo: u64) {
+        self.almacen.prever(nombre, largo);
     }
 }
 
@@ -574,6 +579,7 @@ pub fn restaurar(
             interno: leer()?,
             hasher: &mut h,
         };
+        motor.prever(v, d.archivo.largo);
         motor.subir(v, &mut flujo, base_subida, d.capacidad, plantilla)?;
         if huella_disco(motor, v)? != hex_sha256(h) {
             return Err(format!("El disco {v} no ha quedado bien escrito.").into());

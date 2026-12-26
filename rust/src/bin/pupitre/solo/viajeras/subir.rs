@@ -551,7 +551,7 @@ fn meter(p: &PortalSolo, plan: &Plan) -> Result<(), Error> {
             pct: plan.pct.clone(),
         };
         let capacidad = i64::try_from(capacidad.unwrap_or(total))?;
-        obra.meter(volumen, capacidad, &mut datos)
+        obra.meter(volumen, capacidad, &mut datos, total)
             .map_err(|e| e.to_string())?;
         Ok(())
     };

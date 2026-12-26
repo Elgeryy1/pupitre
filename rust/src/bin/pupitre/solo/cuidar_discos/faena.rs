@@ -761,7 +761,9 @@ impl PortalSolo {
         let donde = self.almacenes.donde(&f.volumen);
         self.almacenes.destino(&nombre, donde.as_deref());
         let mut obra = copias::Obra::nueva(self);
-        let escrito = obra.escribir(&mut File::open(nuevo)?, &nombre, disco.capacidad, base);
+        let mut archivo = File::open(nuevo)?;
+        let largo = archivo.metadata()?.len();
+        let escrito = obra.escribir(&mut archivo, &nombre, disco.capacidad, base, largo);
         self.almacenes.libre(&nombre);
         // A la persona se le dice poco; la causa se queda en el registro del servicio.
         escrito.map_err(|e| {
