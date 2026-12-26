@@ -24,6 +24,7 @@ const HOLGURA: u64 = 1 << 30;
 const GANANCIA: i64 = 512 << 20;
 const SEMANA: f64 = 6. * 86400.;
 const TOPE: Duration = Duration::from_secs(2 * 3600);
+const SIN_SITIO_AL_GUARDAR: &str = "No queda sitio para guardar el disco nuevo. Vacía la papelera o borra algo y vuelve a intentarlo.";
 const NO_MERECE: &str = "No merece la pena compactarlo: se ganaría muy poco.";
 
 /// Solo en las pruebas: parar o matar el portal en un punto.
@@ -453,10 +454,12 @@ impl PortalSolo {
                 ),
                 None => {
                     eprintln!("Cuidado del disco de {}: {e}", t.id);
-                    (
-                        "No se ha podido terminar. El disco sigue como estaba.",
-                        Some(ahora),
-                    )
+                    let nota = if e.to_string() == SIN_SITIO_AL_GUARDAR {
+                        SIN_SITIO_AL_GUARDAR
+                    } else {
+                        "No se ha podido terminar. El disco sigue como estaba."
+                    };
+                    (nota, Some(ahora))
                 }
             };
             self.estado()?
@@ -756,7 +759,6 @@ impl PortalSolo {
         };
         let soltado = t.que == "soltar";
         let base = disco.base.as_deref().filter(|_| !soltado);
-        const SIN_GUARDAR: &str = "No se ha podido guardar el disco nuevo.";
         // El nuevo releva al viejo en su mismo almacén, que es donde se ha mirado el sitio.
         let donde = self.almacenes.donde(&f.volumen);
         self.almacenes.destino(&nombre, donde.as_deref());
@@ -769,9 +771,9 @@ impl PortalSolo {
         escrito.map_err(|e| {
             eprintln!("Cuidado del disco de {}: {nombre}: {e}", t.id);
             if crate::solo::almacenes_portal::sin_sitio(&e.to_string()) {
-                Error::from("No queda sitio para guardar el disco nuevo. Vacía la papelera o borra algo y vuelve a intentarlo.")
+                Error::from(SIN_SITIO_AL_GUARDAR)
             } else {
-                Error::from(SIN_GUARDAR)
+                Error::from("No se ha podido guardar el disco nuevo.")
             }
         })?;
         hito("subido", seguir)?;
@@ -880,7 +882,7 @@ impl PortalSolo {
             copias::Fallo::Interno(e) => e,
             e => {
                 eprintln!("Cuidado del disco de {}: {e}", t.id);
-                Error::from(SIN_GUARDAR)
+                Error::from("No se ha podido guardar el disco nuevo.")
             }
         })?;
         hito("cambiado", &mut || Ok(()))
