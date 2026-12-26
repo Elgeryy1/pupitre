@@ -467,6 +467,8 @@ try:
         ID[clave] = a.crear_persona(clave, nombre, grupo, rol, cifrada="externa$$")[0]
         S[clave] = a.abrir_sesion(ID[clave])
     a.hacer("INSERT INTO docencia VALUES(?,?)", ID["profe"], "A")
+    if SIMULADO:
+        a.hacer("INSERT OR IGNORE INTO plantillas(id,nombre,volumen,estado,creado) VALUES('debian13xfce','Debian','base-debian13.qcow2','lista',0)")
     a.hacer("INSERT OR IGNORE INTO compartido VALUES('plantilla','debian13xfce','todos','')")
     a.db.close()
     arrancar()
