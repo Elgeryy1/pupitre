@@ -201,15 +201,15 @@ async def ida_y_vuelta(cliente):
                     await asyncio.sleep(0.5)
                 assert any(e["nombre"] == "Con la anterior" for e in lista), lista
                 # A la papelera y fuera de ella: así se borra del todo, con sus cascadas.
-                for x in await pedir("GET", "papelera"):
+                piezas = await pedir("GET", "papelera")
+                assert piezas, "«e» está en la papelera"
+                for x in piezas:
                     await pedir("DELETE", f"papelera/{x['id']}")
-                for _ in range(60):
-                    if not filas_en_marcha(await pedir("GET", "estado")):
+                for _ in range(120):
+                    if not await pedir("GET", "papelera"):
                         break
                     await asyncio.sleep(0.5)
-
-            def filas_en_marcha(x):
-                return any(e["id"] == "e" for e in x["escritorios"])
+                assert not await pedir("GET", "papelera")
 
             registro = await usar(cliente, datos, sesiones, trabajar, ANTERIOR)
             assert "not authorized" not in registro and "panicked" not in registro, registro
