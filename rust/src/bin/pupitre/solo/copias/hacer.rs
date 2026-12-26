@@ -474,7 +474,9 @@ impl PortalSolo {
             };
             let vista = red.vista(nodo);
             let Some(enlace) = vista.enlace.clone().filter(|_| vista.conectado) else {
-                return Ok(Err("Su servidor no contesta. Lo que hay allí no va en esta copia.".into()));
+                return Ok(Err(
+                    "Su servidor no contesta. Lo que hay allí no va en esta copia.".into(),
+                ));
             };
             if !vista.puede.contains("leer") {
                 return Ok(Err(
@@ -501,12 +503,17 @@ impl PortalSolo {
                 let ocupado = antes["ocupado"].as_i64().unwrap_or(0);
                 if vista.disco_libre.saturating_sub(ocupado.saturating_mul(2)) < 5 * GIB as i64 {
                     return Ok(Err(
-                        "Está en marcha y no hay sitio en su servidor para su copia temporal.".into(),
+                        "Está en marcha y no hay sitio en su servidor para su copia temporal."
+                            .into(),
                     ));
                 }
                 let paso = DePaso::nuevo(self, &red, nodo)?;
                 match pedir(&["foto", &actual, &paso.nombre], Duration::from_secs(7200)) {
-                    Ok(x) => (paso.nombre.clone(), Some(paso), Some(x["congelado"] == true)),
+                    Ok(x) => (
+                        paso.nombre.clone(),
+                        Some(paso),
+                        Some(x["congelado"] == true),
+                    ),
                     Err(e) => {
                         motivo = format!("No se ha podido leer su disco. {e}");
                         continue;
@@ -529,7 +536,9 @@ impl PortalSolo {
                 base: dicho["base"].as_str().map(str::to_owned),
                 sello: dicho["sello"].as_str().unwrap_or_default().to_owned(),
             };
-            if !en_marcha && let Some(d) = self.repetir(&actual, &ficha_, anterior, obra, &nombre)? {
+            if !en_marcha
+                && let Some(d) = self.repetir(&actual, &ficha_, anterior, obra, &nombre)?
+            {
                 return Ok(Ok(d));
             }
             let leido = match enlace.leer(&["leer", &de]) {

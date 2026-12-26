@@ -1,6 +1,7 @@
 //! `pupitre nodo <orden>`: lo único que el principal puede pedir a un nodo. Llega por SSH con la orden fija en `authorized_keys`,
 //! así que las palabras vienen en `SSH_ORIGINAL_COMMAND`. Usa el libvirt de su máquina y no tiene web ni base. Ver docs/nodos.md.
 use super::Error;
+use crate::solo::motor::Contenido;
 use crate::{
     motor::real::{ConBase, Kvm},
     solo::{
@@ -8,7 +9,6 @@ use crate::{
         motor::{Disco, Motor, de_fabrica},
     },
 };
-use crate::solo::motor::Contenido;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -26,7 +26,15 @@ mod prueba;
 pub(crate) const CARPETA: &str = "/var/lib/libvirt/images/vdi";
 /// Las órdenes que se han ido añadiendo. El principal no pide ninguna que el nodo no diga aquí: con un programa anterior se
 /// niega antes de tocar nada.
-const PUEDE: &[&str] = &["rehacer", "copiar", "suspender", "reanudar", "ficha", "leer", "foto"];
+const PUEDE: &[&str] = &[
+    "rehacer",
+    "copiar",
+    "suspender",
+    "reanudar",
+    "ficha",
+    "leer",
+    "foto",
+];
 
 /// Lo que hay en la máquina del nodo.
 trait Aqui {
