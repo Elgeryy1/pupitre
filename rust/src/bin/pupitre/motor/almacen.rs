@@ -1541,9 +1541,8 @@ pub(super) mod pruebas {
     impl Corriente {
         /// Una lectura que no vuelve hasta que se le deja.
         fn colgado(&self) -> Option<Arc<Barrier>> {
-            cerrar(&self.m.0.pausa).take_if(|_| {
-                cerrar(&self.m.0.fallos)["cuelga"].as_str() == Some(&self.nombre)
-            })
+            cerrar(&self.m.0.pausa)
+                .take_if(|_| cerrar(&self.m.0.fallos)["cuelga"].as_str() == Some(&self.nombre))
         }
         fn anotar(&self, que: String) {
             let e = &self.m.0;
