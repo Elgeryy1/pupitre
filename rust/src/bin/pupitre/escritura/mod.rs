@@ -60,7 +60,9 @@ impl Escritor {
             bd.execute_batch(include_str!("propias.sql"))?;
             // Lo que se apartó al volver a una versión anterior, antes de que nadie más mire esas tablas.
             if let Some(n) = crate::volver::recuperar(&mut bd)? {
-                eprintln!("Recuperado lo que se apartó al volver a la versión anterior ({n} filas).");
+                eprintln!(
+                    "Recuperado lo que se apartó al volver a la versión anterior ({n} filas)."
+                );
             }
             crate::solo::avisos_solos::crear(&bd, ruta)?;
         }

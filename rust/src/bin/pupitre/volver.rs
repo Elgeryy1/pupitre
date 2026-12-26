@@ -200,7 +200,8 @@ pub(crate) fn recuperar(bd: &mut Connection) -> Result<Option<i64>, Error> {
     let mut tablas = Vec::new();
     if hay_tabla(&t, "main", "apartado_esquema")? {
         let guardados = {
-            let mut q = t.prepare("SELECT tipo,nombre,sql FROM apartado_esquema ORDER BY nombre")?;
+            let mut q =
+                t.prepare("SELECT tipo,nombre,sql FROM apartado_esquema ORDER BY nombre")?;
             q.query_map([], |f| {
                 Ok(Objeto {
                     tipo: f.get(0)?,
@@ -263,8 +264,10 @@ fn sin_dueno(t: &Connection, tablas: &[String]) -> Result<(), Error> {
         for tabla in tablas {
             let malas = {
                 let mut q = t.prepare(&format!("PRAGMA foreign_key_check({})", id(tabla)))?;
-                q.query_map([], |f| Ok((f.get::<_, Option<i64>>(1)?, f.get::<_, i64>(3)?)))?
-                    .collect::<Result<Vec<_>, _>>()?
+                q.query_map([], |f| {
+                    Ok((f.get::<_, Option<i64>>(1)?, f.get::<_, i64>(3)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?
             };
             for (fila, clave) in malas {
                 let Some(fila) = fila else { continue };
@@ -274,7 +277,11 @@ fn sin_dueno(t: &Connection, tablas: &[String]) -> Result<(), Error> {
                     |f| Ok((f.get(0)?, f.get(1)?)),
                 )?;
                 let sql = if accion == "SET NULL" {
-                    format!("UPDATE {} SET {}=NULL WHERE rowid=?", id(tabla), id(&columna))
+                    format!(
+                        "UPDATE {} SET {}=NULL WHERE rowid=?",
+                        id(tabla),
+                        id(&columna)
+                    )
                 } else {
                     format!("DELETE FROM {} WHERE rowid=?", id(tabla))
                 };
@@ -333,8 +340,14 @@ const ENTERAS: [(&str, &str); 7] = [
         "papelera",
         "(tipo='escritorio' AND objeto IN(SELECT id FROM main.escritorios)) OR (tipo='plantilla' AND objeto IN(SELECT id FROM main.plantillas))",
     ),
-    ("maquinas_entregadas", "pedida IN(SELECT id FROM main.maquinas_pedidas)"),
-    ("maquinas_turno", "pedida IN(SELECT id FROM main.maquinas_pedidas)"),
+    (
+        "maquinas_entregadas",
+        "pedida IN(SELECT id FROM main.maquinas_pedidas)",
+    ),
+    (
+        "maquinas_turno",
+        "pedida IN(SELECT id FROM main.maquinas_pedidas)",
+    ),
     (
         "escritorio_medios",
         "escritorio IN(SELECT id FROM main.escritorios) AND medio IN(SELECT id FROM main.medios)",
@@ -502,8 +515,14 @@ fn casar_en(t: &Connection) -> Result<Casado, Error> {
             [],
         )?;
     }
-    if hay("plantillas")? && columnas(t, "main", "plantillas")?.iter().any(|c| c == "activa") {
-        t.execute_batch("UPDATE main.plantillas SET activa=0 WHERE id NOT IN(SELECT id FROM ahora.plantillas)")?;
+    if hay("plantillas")?
+        && columnas(t, "main", "plantillas")?
+            .iter()
+            .any(|c| c == "activa")
+    {
+        t.execute_batch(
+            "UPDATE main.plantillas SET activa=0 WHERE id NOT IN(SELECT id FROM ahora.plantillas)",
+        )?;
     }
     if hay("medios")? && hay_tabla(t, "ahora", "medios")? {
         t.execute_batch("DELETE FROM main.medios WHERE id NOT IN(SELECT id FROM ahora.medios)")?;
@@ -611,7 +630,8 @@ fn revisar(datos: &Path, antes: &Path, de_antes: bool) -> Result<Informe, Error>
                 "SELECT nombre,volumen FROM plantillas",
             ] {
                 let mut c = ahora_db.prepare(sql)?;
-                let l = c.query_map([], |f| Ok((f.get::<_, String>(0)?, f.get::<_, String>(1)?)))?;
+                let l =
+                    c.query_map([], |f| Ok((f.get::<_, String>(0)?, f.get::<_, String>(1)?)))?;
                 for x in l {
                     let (n, v) = x?;
                     if fuera.contains(&v) {
@@ -630,7 +650,9 @@ fn revisar(datos: &Path, antes: &Path, de_antes: bool) -> Result<Informe, Error>
         }
     }
     if !sabe("nodo_escritorios")? {
-        let l = q("SELECT e.nombre FROM nodo_escritorios n JOIN escritorios e ON e.id=n.escritorio ORDER BY 1");
+        let l = q(
+            "SELECT e.nombre FROM nodo_escritorios n JOIN escritorios e ON e.id=n.escritorio ORDER BY 1",
+        );
         if !l.is_empty() {
             i.negativas.push(format!(
                 "Hay escritorios en otros servidores y la versión anterior no llega a ellos: {}. Guarda lo que haga falta, elimínalos (y vacía la papelera) y vuelve a intentarlo.",
@@ -639,7 +661,9 @@ fn revisar(datos: &Path, antes: &Path, de_antes: bool) -> Result<Informe, Error>
         }
     }
     if !sabe("suspendidos")? {
-        let l = q("SELECT e.nombre FROM suspendidos s JOIN escritorios e ON e.id=s.escritorio ORDER BY 1");
+        let l = q(
+            "SELECT e.nombre FROM suspendidos s JOIN escritorios e ON e.id=s.escritorio ORDER BY 1",
+        );
         if !l.is_empty() {
             i.negativas.push(format!(
                 "Hay escritorios suspendidos y la versión anterior perdería lo que tienen abierto: {}. Inícialos, guarda el trabajo, apágalos y vuelve a intentarlo.",
@@ -716,7 +740,9 @@ fn revisar(datos: &Path, antes: &Path, de_antes: bool) -> Result<Informe, Error>
                 l.join(", ")
             ));
         }
-        i.avisos.push("Cuentas, escritorios, entregas y todo lo demás se quedan como están ahora.".into());
+        i.avisos.push(
+            "Cuentas, escritorios, entregas y todo lo demás se quedan como están ahora.".into(),
+        );
     }
     Ok(i)
 }
@@ -741,14 +767,23 @@ fn perdidas(i: &mut Informe, ahora_db: &Connection, antes_db: &Connection) {
     };
     i.avisos.push("Vuelven las cuentas, los ajustes y las tareas del día en que se actualizó. Lo hecho desde entonces en el portal deja de verse.".into());
     for (que, sql) in [
-        ("Cuentas creadas después", "SELECT CAST(id AS TEXT),usuario FROM personas"),
-        ("Plantillas creadas después", "SELECT id,nombre FROM plantillas"),
+        (
+            "Cuentas creadas después",
+            "SELECT CAST(id AS TEXT),usuario FROM personas",
+        ),
+        (
+            "Plantillas creadas después",
+            "SELECT id,nombre FROM plantillas",
+        ),
         ("Tareas creadas después", "SELECT id,titulo FROM tareas"),
         (
             "Entregas hechas después",
             "SELECT tarea||'/'||escritorio||'/'||archivo, archivo FROM entregas",
         ),
-        ("Escritorios creados después (sus discos no se borran)", "SELECT id,nombre FROM escritorios"),
+        (
+            "Escritorios creados después (sus discos no se borran)",
+            "SELECT id,nombre FROM escritorios",
+        ),
     ] {
         let l = nuevos(sql);
         if !l.is_empty() {
@@ -756,7 +791,9 @@ fn perdidas(i: &mut Informe, ahora_db: &Connection, antes_db: &Connection) {
         }
     }
     let borrados: Vec<String> = {
-        let ids: BTreeSet<String> = si_hay(ahora_db, "SELECT id FROM escritorios").into_iter().collect();
+        let ids: BTreeSet<String> = si_hay(ahora_db, "SELECT id FROM escritorios")
+            .into_iter()
+            .collect();
         si_hay(antes_db, "SELECT id||char(10)||nombre FROM escritorios")
             .into_iter()
             .filter_map(|x| {
@@ -837,8 +874,9 @@ fn cerrojo(datos: &Path) -> Result<File, Error> {
         .create(true)
         .truncate(false)
         .open(datos.join(".en-uso"))?;
-    f.try_lock()
-        .map_err(|_| "El portal está en marcha con estos datos. Páralo antes. No se ha cambiado nada.")?;
+    f.try_lock().map_err(
+        |_| "El portal está en marcha con estos datos. Páralo antes. No se ha cambiado nada.",
+    )?;
     Ok(f)
 }
 
@@ -878,7 +916,9 @@ fn ultima_de_antes(datos: &Path) -> Result<PathBuf, Error> {
     guardadas(datos, "antes")
         .first()
         .map(|d| d.join("portal.db"))
-        .ok_or_else(|| "No hay ninguna copia de antes de actualizar. No se ha cambiado nada.".into())
+        .ok_or_else(|| {
+            "No hay ninguna copia de antes de actualizar. No se ha cambiado nada.".into()
+        })
 }
 
 fn informar(i: &Informe) -> Result<(), Error> {
@@ -966,19 +1006,28 @@ fn hacer(datos: &Path, orden: &str, de_antes: bool, si: bool) -> Result<(), Erro
             poner(datos, &nueva)?;
             corte("puesta");
             let _ = fs::remove_dir_all(&obra);
-            println!("Base preparada. Cómo estaba se ha guardado en volver/deshacer/{carpeta}, dentro de la carpeta de datos.");
+            println!(
+                "Base preparada. Cómo estaba se ha guardado en volver/deshacer/{carpeta}, dentro de la carpeta de datos."
+            );
         }
         "deshacer" => {
             let _llave = cerrojo(datos)?;
             let Some((carpeta, _)) = vuelta(datos)? else {
-                println!("No hay ninguna vuelta que deshacer: la base ya es la de la versión nueva.");
+                println!(
+                    "No hay ninguna vuelta que deshacer: la base ya es la de la versión nueva."
+                );
                 return Ok(());
             };
-            let copia = datos.join("volver/deshacer").join(&carpeta).join("portal.db");
+            let copia = datos
+                .join("volver/deshacer")
+                .join(&carpeta)
+                .join("portal.db");
             if !copia.is_file() {
                 return Err("No está la copia para deshacer. No se ha cambiado nada.".into());
             }
-            println!("La base queda como estaba justo antes de volver. Lo hecho con la versión anterior desde entonces se pierde.");
+            println!(
+                "La base queda como estaba justo antes de volver. Lo hecho con la versión anterior desde entonces se pierde."
+            );
             preguntar(si, "¿Deshacer la vuelta?")?;
             // Por si acaso, lo de ahora también se guarda.
             guardar_copia(datos, "antes-de-deshacer")?;

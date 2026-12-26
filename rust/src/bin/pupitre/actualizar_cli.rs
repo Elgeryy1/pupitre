@@ -1624,10 +1624,16 @@ impl Cambio {
                 "OJO: la {a} no entiende los datos de ahora. Volverían las cuentas y los ajustes de ese día y se perdería lo hecho en el portal desde entonces{nuevos}. Los escritorios de antes siguen con su disco de ahora. Lo de ahora se guarda, por si te arrepientes."
             ));
             if !c.nuevos.is_empty() {
-                di(&format!("Dejan de verse (páralos antes): {}.", c.nuevos.join(", ")));
+                di(&format!(
+                    "Dejan de verse (páralos antes): {}.",
+                    c.nuevos.join(", ")
+                ));
             }
             if !c.sin_disco.is_empty() {
-                di(&format!("Borrados del todo después, vuelven sin disco: {}.", c.sin_disco.join(", ")));
+                di(&format!(
+                    "Borrados del todo después, vuelven sin disco: {}.",
+                    c.sin_disco.join(", ")
+                ));
             }
             if !c.discos.is_empty() {
                 di(&format!(

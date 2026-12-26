@@ -143,13 +143,8 @@ async def ida_y_vuelta(cliente):
         filas(datos, "INSERT INTO nodos(id,nombre,direccion,creado) VALUES(1,'dos','otro',1)")
         filas(datos, "INSERT INTO nodo_escritorios VALUES('g',1,'g','vdi-g',0)")
         filas(datos, "INSERT INTO suspendidos(escritorio,archivo,bytes,desde) VALUES('f','vdi-f-ram',1,1)")
-        filas(datos, "INSERT INTO redes(id,nombre) VALUES(50,'Aula 3')") if "dueno" not in str(filas(datos, "PRAGMA table_info(redes)")) else None
-        red = filas(datos, "SELECT id,nombre FROM redes LIMIT 1")
-        if not red:
-            columnas = [(c[1], c[2], c[3], c[4]) for c in filas(datos, "PRAGMA table_info(redes)")]
-            valores = {n: (50 if n == "id" else "Aula 3" if n == "nombre" else 1 if "INT" in t or "REAL" in t else "x") for n, t, obliga, fabrica in columnas if n in ("id", "nombre") or (obliga and fabrica is None)}
-            filas(datos, f"INSERT INTO redes({','.join(valores)}) VALUES({','.join('?' * len(valores))})", *valores.values())
-        filas(datos, "INSERT INTO redes_centro(red) SELECT id FROM redes LIMIT 1")
+        filas(datos, "INSERT INTO redes(id,nombre,clase,dueno,categoria,rango,creado) VALUES(50,'Aula 3','grupo',1,'','10.9.0.0/24',1)")
+        filas(datos, "INSERT INTO redes_centro(red) SELECT 50")
         filas(datos, "INSERT INTO reto_aperturas(id,reto,foto,despliegue,abierta,creado) VALUES('r','x','{}','d',1,1)")
         filas(datos, "INSERT INTO ajustes(clave,valor) VALUES('copias','{\"cifrado\":\"abc\"}') ON CONFLICT(clave) DO UPDATE SET valor=excluded.valor")
         igual = huella(datos)
