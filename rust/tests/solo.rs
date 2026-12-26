@@ -1149,3 +1149,8 @@ fn permisos_de_todas_las_rutas() -> std::io::Result<()> {
 fn alcance_sobre_lo_ajeno() -> std::io::Result<()> {
     probar("tests/permisos_alcance_solo.py")
 }
+
+#[test]
+fn los_nombres_de_otro_centro() -> std::io::Result<()> {
+    probar("tests/permisos_nombres_solo.py")
+}
