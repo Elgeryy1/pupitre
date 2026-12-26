@@ -73,14 +73,29 @@ pub struct Libvirt {
     enlace: Enlace<Connect>,
     /// La carpeta de un almacén de más: su pozo se define y se inicia cuando hace falta, nunca solo al arrancar el equipo.
     carpeta: Option<String>,
+    /// Los saludos sin contestar que aguanta la conexión de un disco entero.
+    saludos: u32,
 }
+/// Para lo que no atiende a nadie más, como una restauración: cuánto se espera a un libvirt que no contesta. Con el disco
+/// del equipo ocupado se han visto más de 20 segundos, y los plazos del portal (10 y 15) cortaban a medias.
+const PACIENCIA: Duration = Duration::from_secs(600);
+const SALUDOS_PACIENTE: u32 = 120; // uno cada 5 segundos
 impl Libvirt {
+    fn paciente(mut self) -> Self {
+        let uri = self.uri.clone();
+        let abrir = move || c_libvirt::conectar_con(&uri, SALUDOS_PACIENTE);
+        self.enlace = Enlace::nuevo(abrir, super::viva);
+        self.enlace.limite = PACIENCIA;
+        self.saludos = SALUDOS_PACIENTE;
+        self
+    }
     /// Una conexión para un solo disco. Abrirla tiene plazo, como la compartida.
     fn abrir(&self) -> Res<Connect> {
         // Si la compartida no contesta, tampoco se deja otro hilo esperando.
         self.enlace.c()?;
         let uri = self.uri.clone();
-        let abrir = move || c_libvirt::conectar_con(&uri, c_libvirt::SALUDOS_LARGA);
+        let saludos = self.saludos;
+        let abrir = move || c_libvirt::conectar_con(&uri, saludos);
         let mut e = Enlace::nuevo(abrir, super::viva);
         e.limite = self.enlace.limite;
         e.c()
@@ -92,6 +107,7 @@ impl Libvirt {
             pozo: pozo.into(),
             enlace: Enlace::nuevo(move || c_libvirt::conectar(&direccion), super::viva),
             carpeta,
+            saludos: c_libvirt::SALUDOS_LARGA,
         }
     }
     /// Libvirt reparte las llamadas de cada hilo.
@@ -476,6 +492,11 @@ pub struct Almacen {
 impl Almacen {
     pub fn nuevo(uri: &str, pozo: &str, prefijo: &str) -> Self {
         let pozo = Libvirt::nuevo(uri, pozo, None);
+        Self::sobre(Arc::new(pozo), prefijo, cuentas())
+    }
+    /// Para las órdenes de consola que mueven discos enteros: nadie más espera, y cortar a medias es lo peor.
+    pub fn paciente(uri: &str, pozo: &str, prefijo: &str) -> Self {
+        let pozo = Libvirt::nuevo(uri, pozo, None).paciente();
         Self::sobre(Arc::new(pozo), prefijo, cuentas())
     }
     /// Con los almacenes de más que permite la configuración.
@@ -2076,6 +2097,17 @@ pub(super) mod pruebas {
         }
         let nombres = l.nombres()?.into_iter();
         assert_eq!(nombres.filter(|n| n.starts_with("vdi-mil-")).count(), 1100);
+        Ok(())
+    }
+    /// Lento no es mudo: la restauración aguanta lo que al portal le haría cortar.
+    #[test]
+    fn la_consola_aguanta_un_libvirt_lento() -> Res<()> {
+        let mut l = Libvirt::nuevo("test:///default", "default-pool", None).paciente();
+        l.enlace.abrir = Arc::new(|| {
+            thread::sleep(Duration::from_secs(12)); // más que el plazo del portal
+            Ok(Connect::open(Some("test:///default"))?)
+        });
+        l.enlace.c()?;
         Ok(())
     }
     #[test]

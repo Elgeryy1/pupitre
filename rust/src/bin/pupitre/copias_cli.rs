@@ -65,7 +65,7 @@ struct AlmacenLibvirt {
 impl AlmacenLibvirt {
     fn nuevo(prefijo: String) -> Self {
         Self {
-            almacen: Almacen::nuevo(URI_KVM, POZO_KVM, &prefijo),
+            almacen: Almacen::paciente(URI_KVM, POZO_KVM, &prefijo),
             prefijo,
         }
     }
@@ -554,7 +554,12 @@ pub fn restaurar(
         return Err(format!("La copia está dañada: {}", mal.join(", ")).into());
     }
 
-    motor.preparar()?;
+    // Desde aquí se toca el almacén. Cortado donde sea, la misma orden lo termina: lo que quedara a medias se rehace.
+    let seguir = |e: Error| -> Error {
+        format!("{e}\nLa restauración no ha terminado. Vuelve a lanzar la misma orden: la terminará sin que tengas que borrar nada.")
+            .into()
+    };
+    motor.preparar().map_err(seguir)?;
     let (antes, ahora) = (m.prefijo.as_str(), motor.prefijo());
     if a_medias.exists() {
         let texto = fs::read_to_string(&a_medias)?;
@@ -565,11 +570,11 @@ pub fn restaurar(
             )
         })?;
         for v in previos {
-            motor.borrar_disco(&v, true)?;
+            motor.borrar_disco(&v, true).map_err(seguir)?;
         }
     }
 
-    let hay = motor.volumenes()?;
+    let hay = motor.volumenes().map_err(seguir)?;
     let nombres: BTreeMap<String, String> = m
         .discos
         .iter()
@@ -599,7 +604,7 @@ pub fn restaurar(
     let necesario = espacio_necesario
         .checked_add(MARGEN)
         .ok_or("No caben los discos en el almacén.")?;
-    if motor.espacio_libre()? < necesario {
+    if motor.espacio_libre().map_err(seguir)? < necesario {
         return Err("No caben los discos en el almacén.".into());
     }
 
@@ -616,7 +621,7 @@ pub fn restaurar(
         let v = &nombres[&d.volumen];
         // La copia puede nombrar la base donde estaba entonces, aunque no cambie de nombre: se escribe siempre la de aquí.
         let ruta_base = match d.base.as_deref() {
-            Some(b) => Some((b, motor.ruta_disco(&nombres[b])?)),
+            Some(b) => Some((b, motor.ruta_disco(&nombres[b]).map_err(seguir)?)),
             None => None,
         };
         let leer = || -> Result<Box<dyn Read + '_>, Error> {
@@ -627,7 +632,7 @@ pub fn restaurar(
             })
         };
         if hay.contains(v) {
-            if huella_disco(motor, v)? != d.archivo.sha256_dentro {
+            if huella_disco(motor, v).map_err(seguir)? != d.archivo.sha256_dentro {
                 return Err(format!("El disco {v} del servidor no es el de la copia.").into());
             }
             di(&format!("[{n}/{total}] {}: ya estaba", d.nombre));
@@ -648,15 +653,17 @@ pub fn restaurar(
             hasher: &mut h,
         };
         motor.prever(v, d.archivo.largo);
-        motor.subir(v, &mut flujo, base_subida, d.capacidad, plantilla)?;
-        if huella_disco(motor, v)? != hex_sha256(h) {
-            return Err(format!("El disco {v} no ha quedado bien escrito.").into());
+        motor
+            .subir(v, &mut flujo, base_subida, d.capacidad, plantilla)
+            .map_err(seguir)?;
+        if huella_disco(motor, v).map_err(seguir)? != hex_sha256(h) {
+            return Err(seguir(format!("El disco {v} no ha quedado bien escrito.").into()));
         }
         di(&format!("[{n}/{total}] {}", d.nombre));
     }
 
     let mut lector_datos = formato::Lee::nuevo(copia, &m.datos, &marcha, clave)?;
-    extraer_tar(&mut lector_datos, datos)?;
+    extraer_tar(&mut lector_datos, datos).map_err(seguir)?;
     // Se han subido todos al de siempre: con dónde estaban antes apuntado, el portal no iniciaría los que estaban en otro.
     let apuntes = datos.join("almacenes.json");
     if apuntes.exists() {
@@ -1496,6 +1503,10 @@ mod tests {
                 .unwrap_err()
                 .contains("se va la luz")
         );
+        // Dice qué hacer, y eso basta: abajo, la misma orden sin tocar nada la termina.
+        motor.corta.set(0);
+        let e = sale(&copia, &datos, &motor).unwrap_err();
+        assert!(e.contains("Vuelve a lanzar la misma orden"), "{e}");
         assert!(!datos.join("portal.db").exists());
         assert_eq!(
             fs::read_to_string(datos.join(".restaurando.json")).unwrap(),
