@@ -182,8 +182,14 @@ function celda(e) {
     QUIETO.includes(e.estado) ? redondo("iniciar", "Iniciar", () => hacer(e, "encender")) : VIVO.includes(e.estado) && redondo("parar", "Parar", () => hacer(e, "apagar")), opciones(e));
 }
 // Antes de crear los que faltan, cuáles son: puede haber alguno que se borró a propósito.
+const pendientes = new Set();
+async function consultarUna(clave, f) {
+  if (pendientes.has(clave)) return;
+  pendientes.add(clave);
+  try { return await consultar(f); } finally { pendientes.delete(clave); }
+}
 async function crearFaltan(d, encender) {
-  const p = await intentar(() => previa("faltan", d.id, {}));
+  const p = await consultarUna(`faltan/${d.id}`, () => previa("faltan", d.id, {}));
   if (!p) return;
   if (!p.escritorios && p.fuera.every((x) => x.tiene)) return avisar("No falta ninguno.");
   const x = dialogo(p.escritorios === 1 ? "Crear el que falta" : "Crear los que faltan", h("p", {}, "También se vuelven a crear los que se hayan eliminado a mano, vacíos."), vista(p),
@@ -193,7 +199,7 @@ async function crearFaltan(d, encender) {
 const viejo = (e) => { const p = datos.plantillas.find((x) => x.id === e.plantilla); return !!p && p.version > e.version && !e.edita; };
 const pierde = (a) => !a.tocado ? "No se pierde nada: no se ha usado desde que se preparó." : !a.horas ? "Se borran para siempre sus archivos, programas y ajustes." : `Sus archivos, programas y ajustes salen del escritorio y quedan ${plazo(a.horas)} como punto de recuperación.${a.suelta ? " Se borra el más antiguo de los que ya se guardaron antes de restaurar." : ""}`;
 async function ponerAlDia(d) {
-  const r = await intentar(() => orden(d, "atrasados", { ver: true }));
+  const r = await consultarUna(`atrasados/${d.id}`, () => orden(d, "atrasados", { ver: true }));
   if (!r) return;
   if (!r.atrasados.length) return avisar("Todos van con la versión actual.");
   const van = r.atrasados.filter((a) => !a.salta), quedan = r.atrasados.filter((a) => a.salta), personas = new Set(van.map((a) => a.persona)).size;

@@ -3,8 +3,13 @@ import { api, avisar, cinta, confirmar, cuando, datos, descargar, dialogo, dialo
 import { COMO, ayudaDe, recordar, ultimo } from "./visores-ayuda.js";
 
 const navegador = (e) => { recordar(yo.id, e.id, "navegador"); location.href = "/consola?id=" + encodeURIComponent(e.id); };
+const abriendo = new Set();
 async function programa(e, v) {
-  const d = await intentar(() => api(`visores/${e.id}/${v}`, "POST")); if (!d) return;
+  if (abriendo.has(e.id)) return;
+  abriendo.add(e.id);
+  let d;
+  try { d = await consultar(() => api(`visores/${e.id}/${v}`, "POST")); } finally { abriendo.delete(e.id); }
+  if (!d) return;
   recordar(yo.id, e.id, v); descargar(d.nombre, d.contenido, d.tipo); ayudaDe(v, d.nombre); pintar();
 }
 const con = (e, v) => v === "navegador" ? navegador(e) : programa(e, v);
