@@ -86,6 +86,42 @@ async def tarjetas(nav, url, sesiones, ancho, alto):
     await c.close()
 
 
+# Lo que se tiene que poder tocar con avisos pendientes: el campo con el foco, el pie del diálogo y el aspa de cada aviso.
+CON_AVISOS = r"""() => { const d = document.querySelector("dialog[open]"), a = document.getElementById("avisos"), mal = [];
+  if (a.parentElement !== d || a.getAttribute("role") !== "status" || [...a.querySelectorAll(".mal")].some((x) => x.getAttribute("role") !== "alert")) mal.push("los avisos ya no se anuncian igual");
+  const ra = a.getBoundingClientRect(), rd = d.getBoundingClientRect();
+  if (ra.top < -1 || ra.bottom > rd.top + 1 && ra.top < rd.bottom - 1) mal.push(`los avisos (${Math.round(ra.top)}-${Math.round(ra.bottom)}) pisan el diálogo (${Math.round(rd.top)}-${Math.round(rd.bottom)})`);
+  if (rd.bottom > innerHeight + 1) mal.push("el diálogo se sale por abajo");
+  const toca = (e, que) => { e.scrollIntoView({ block: "nearest" }); const c = e.getBoundingClientRect(), x = document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2); if (!(x && e.contains(x))) mal.push("no se puede tocar " + que); };
+  const campo = d.querySelector("input:not([type=checkbox]), textarea, select"); campo.focus(); toca(campo, "el campo con el foco");
+  for (const b of d.querySelectorAll(".pie button")) toca(b, `«${b.textContent}»`);
+  a.scrollTop = 0;
+  const u = a.lastElementChild.getBoundingClientRect(), hueco = a.getBoundingClientRect();
+  if (u.top < hueco.top - 1 || u.bottom > hueco.bottom + 1) mal.push("el aviso que acaba de salir no se ve entero");
+  for (const b of a.querySelectorAll(".mal button")) toca(b, "el aspa de un aviso");
+  return mal; }"""
+
+
+async def avisos(nav, url, sesiones, ancho, alto):
+    c, p = await abrir(nav, url, sesiones["docente"], ancho, alto)
+    await p.goto(url + "/#practicas")
+    await p.get_by_role("button", name="Nueva práctica").first.tap()
+    await p.wait_for_selector("dialog[open] .pie button")
+    for tema in ("light", "dark"):
+        await p.emulate_media(color_scheme=tema)
+        for cuantos in (1, 3):
+            await p.evaluate("""async (n) => { document.querySelectorAll("#avisos .mal button").forEach((b) => b.click()); const m = await import("/web/nucleo.js");
+                for (let i = 1; i <= n; i++) m.avisar(`${i}. No se ha podido guardar: el servidor no tiene sitio para otro disco. Borra algún escritorio que no uses o pide más a quien lleva el portal.`, true); }""", cuantos)
+            await p.wait_for_timeout(200)
+            for que in await p.evaluate(CON_AVISOS):
+                ver(False, f"avisos {ancho}×{alto} {tema}, {cuantos}: {que}")
+    await p.screenshot(path=str(FOTOS / f"avisos-{ancho}x{alto}.png"))
+    await p.set_viewport_size({"width": 1280, "height": 800})
+    await p.wait_for_timeout(300)
+    ver(await p.evaluate("document.getElementById('avisos').getBoundingClientRect().top > innerHeight / 2"), "en ordenador los avisos ya no salen abajo")
+    await c.close()
+
+
 async def consola(nav, url, sesiones, ancho, alto):
     c, p = await abrir(nav, url, sesiones["docente"], ancho, alto)
     donde = f"consola {ancho}×{alto}"
@@ -168,6 +204,7 @@ async def main():
                 await portal(nav, url, sesiones, ancho, alto)
                 await consola(nav, url, sesiones, ancho, alto)
                 await tarjetas(nav, url, sesiones, ancho, alto)
+                await avisos(nav, url, sesiones, ancho, alto)
             await nav.close()
     for x in FALLOS:
         print(x)
