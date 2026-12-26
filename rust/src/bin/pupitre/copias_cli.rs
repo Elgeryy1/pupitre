@@ -594,6 +594,13 @@ pub fn restaurar(
     }
 
     reparar_bd(&tmp, antes, ahora, &nombres)?;
+    // En la copia va sin diario WAL, en un solo archivo, y sin él el portal no arranca.
+    let bd = Connection::open(&tmp)?;
+    let modo: String = bd.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
+    if modo != "wal" {
+        return Err("No se ha podido preparar la base de datos de la copia.".into());
+    }
+    bd.close().map_err(|(_, e)| e)?;
 
     for x in ["portal.db-wal", "portal.db-shm"] {
         quitar(&datos.join(x))?;
@@ -1350,6 +1357,10 @@ mod tests {
             assert!(!discos["otro-e1.qcow2"].1 && discos["otro-plantilla-a.qcow2"].1);
         }
         let db = Connection::open(datos.join("portal.db")).unwrap();
+        let diario: String = db
+            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(diario, "wal", "sin él el portal no arranca");
         let (disco, uuid): (String, String) = db
             .query_row(
                 "SELECT disco,uuid FROM escritorios JOIN discos ON nombre=disco",
