@@ -36,13 +36,16 @@ function entregar(q) {
     error, h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cancelar"), b));
 }
 function mia(q) {
+  // Alguno de los suyos puede no admitir entregas: no se ofrece, y si no queda ninguno se dice.
+  const valen = q.escritorios.filter((y) => !datos.escritorios.find((z) => z.id === y.id)?.limitado);
   const x = q.entrega, falta = q.limite && !vencida(q) && !x ? (q.limite - Date.now() / 1000) / 3600 : null, [e, c] = q.en_curso ? ["Guardando", "paso"] : x ? COMO[x.como] : q.pega ? ["Plazo terminado", "error"] : ["Por entregar", "paso"];
   return h("article", { class: "caja tarea", "data-id": q.id }, h("div", { class: "entre" }, h("h3", {}, q.titulo), h("span", { class: "chapa " + c }, e)), q.detalle && h("p", {}, q.detalle), q.limite && h("p", { class: falta != null && falta < 24 ? "apura" : "tenue" }, (vencida(q) ? "El plazo terminó el " : "Hasta el ") + corta(q.limite)),
     q.recoger && !x && !vencida(q) && h("p", { class: "tenue" }, "Si no entregas, al acabar el plazo se guarda tu escritorio como esté."), q.aviso && h("p", { class: "nota mal" }, q.aviso),
     x && h("p", { class: "tenue" }, x.por === "limite" ? `No entregaste: Pupitre guardó «${x.escritorio_nombre}» al acabar el plazo.` : `Entregaste «${x.escritorio_nombre}» el ${cuando(x.congelada)}. Es lo que verá tu docente, aunque sigas cambiando tu escritorio.`),
     x?.comentario && h("blockquote", { class: "comentario" }, h("p", {}, x.comentario), h("footer", { class: "tenue" }, [q.de, x.devuelta && cuando(x.devuelta)].filter(Boolean).join(", "))), x?.reabierta && h("p", { class: "nota" }, "Puedes volver a entregar."),
     !q.pega && !q.escritorios.length && h("p", { class: "nota" }, "No tienes ningún escritorio para entregar."),
-    h("div", { class: "fila" }, !q.pega && q.escritorios.length > 0 && h("button", { class: x && !x.reabierta ? "suave" : null, disabled: q.en_curso, onclick: () => entregar(q) }, q.en_curso ? "Guardando tu máquina…" : x ? "Volver a entregar" : "Entregar mi máquina"), x && h("button", { class: "suave", onclick: () => recibo(x) }, "Ver recibo")));
+    !q.pega && q.escritorios.length > 0 && !valen.length && h("p", { class: "nota" }, "Con tu escritorio no se puede entregar. Avisa a tu docente."),
+    h("div", { class: "fila" }, !q.pega && valen.length > 0 && h("button", { class: x && !x.reabierta ? "suave" : null, disabled: q.en_curso, onclick: () => entregar({ ...q, escritorios: valen }) }, q.en_curso ? "Guardando tu máquina…" : x ? "Volver a entregar" : "Entregar mi máquina"), x && h("button", { class: "suave", onclick: () => recibo(x) }, "Ver recibo")));
 }
 const verMias = () => [cinta("Entregas", "Entrega tu escritorio entero para que lo revise tu docente"), datos.entregas.length ? h("div", { class: "rejilla" }, datos.entregas.map(mia)) : vacio("No tienes entregas", "Cuando tu docente te pida que entregues tu máquina, aparecerá aquí.")];
 
@@ -120,6 +123,6 @@ function verTodas() {
       q.limite ? h("span", { class: vencida(q) ? "tenue" : "" }, (vencida(q) ? "Terminó " : "") + corta(q.limite)) : h("span", { class: "tenue" }, "Sin plazo"), q.bytes ? h("span", { class: "junto" }, peso(q.bytes)) : "–", h("td", { class: "fin" }, h("a", { class: "boton suave", href: "#entregas/" + q.id }, "Ver"))]))];
 }
 ganchos.encima.push(() => !alMenos("docente") ? [] : (datos.entregas || []).filter((q) => q.vivas && q.se_borra < Date.now() / 1000 + PRONTO).slice(0, 3).map((q) => h("div", { class: "nota arriba con-texto fila", role: "status" }, h("p", { class: "sin-margen" }, `Las máquinas entregadas en «${q.titulo}» se empezarán a borrar el ${dia(q.se_borra)}.`), h("button", { class: "suave", onclick: () => conservar(q) }, "Guardarlas más tiempo"))));
-ganchos.opciones.push((e) => alMenos("docente") ? [] : datos.entregas.filter((q) => !q.pega && !q.en_curso && !q.entrega && q.escritorios.some((x) => x.id === e.id)).slice(0, 2).map((q) => [`Entregar en «${q.titulo}»`, () => entregar({ ...q, escritorios: q.escritorios.filter((x) => x.id === e.id) })]));
+ganchos.opciones.push((e) => alMenos("docente") ? [] : datos.entregas.filter((q) => !q.pega && !q.en_curso && !q.entrega && !e.limitado && q.escritorios.some((x) => x.id === e.id)).slice(0, 2).map((q) => [`Entregar en «${q.titulo}»`, () => entregar({ ...q, escritorios: q.escritorios.filter((x) => x.id === e.id) })]));
 ganchos.chapas.push((e) => e.entrega ? [h("span", { class: "chapa", title: "Copia de una máquina entregada. Lo entregado no cambia." }, "Entrega")] : []);
 ganchos.vistas.push({ id: "entregas", titulo: "Entregas", ver: () => alMenos("docente") ? verTodas() : verMias(), icono: "entregas", rol: "alumno", seccion: "", orden: 6 });

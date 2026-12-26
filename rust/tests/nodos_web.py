@@ -156,6 +156,17 @@ async def vuelta(navegador, url, sesiones, p_api, uno, dos, ancho):
     await expect(d.get_by_role("button", name="Puntos de recuperación")).to_have_count(1)
     await expect(d.get_by_text("Cuidar el disco")).to_have_count(0)
     await p.keyboard.press("Escape")
+    # «Editar»: lo que allí no se puede no se ofrece, y se dice.
+    tarjeta = p.locator(f"article[data-id='{alli}']")
+    await tarjeta.get_by_label("Más opciones").click()
+    await tarjeta.get_by_role("button", name="Editar").click()
+    e = p.get_by_role("dialog", name="Editar escritorio")
+    await expect(e.get_by_text("no se pueden conectar CD")).to_have_count(1)
+    await expect(e.get_by_label("Conectar un medio")).to_have_count(0)
+    await expect(e.get_by_label("Añadir un segundo disco, en GB")).to_have_count(0)
+    await expect(e.get_by_label("Arranca desde")).to_have_count(0)
+    await expect(e.get_by_label("Conexión de los discos")).to_have_count(1)
+    await p.keyboard.press("Escape")
 
     # El alumnado: su escritorio, sin nada de servidores.
     ca, a = await abrir_pagina(navegador, url, sesiones["alumno"], ancho)

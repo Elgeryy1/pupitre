@@ -17,9 +17,11 @@ import tempfile
 import time
 
 import aiohttp
-from copias_solo import BIEN, Lado, dentro
+from copias_solo import BIEN, Lado, dentro, disco
 from solo_base import portales, rust
 from vdi import copias
+
+FRASE = "la frase de las copias de la prueba"
 
 PLANTILLA = os.urandom(3 << 20)
 BASE = dict(plantilla="debian13xfce", ram=1024, cpu=1, red="aislada")
@@ -681,6 +683,24 @@ async def restaurando():
                 antes = await con_punta(i)
                 await p("POST", f"escritorios/{i}/restaurar", {}, estado=200)
                 await restaurado(i, antes)
+
+                # Lo que manda «Editar» en la web, a uno y a varios marcados.
+                ficha = p.fila(i)
+                _, x = await p("POST", f"equipos/{i}", {"nombre": ficha["nombre"], "ram": ficha["ram"], "cpu": ficha["cpu"], "red": ficha["red"],
+                                                        "video": ficha["video"], "disco_bus": ficha["disco_bus"], "tarjeta_red": ficha["tarjeta_red"],
+                                                        "detalle": "", "apagar_tras": 0, "apagar_inactivo": 0, "temporal": False}, estado=200)
+                _, x = await p("POST", "grupo", {"accion": "marcados", "orden": "editar", "ids": [i], "cpu": 2}, estado=200)
+                assert x["hechos"] == 1 and not x["fallos"], x
+
+                # Lo mismo en bloque, desde despliegues.
+                p.sql("INSERT INTO despliegues(id,nombre,dueno,categoria,creado) VALUES('d','Clase',?,'general',0)", p.fila(i)["dueno"])
+                p.sql("UPDATE escritorios SET despliegue='d' WHERE id=?", i)
+                antes = await con_punta(i)
+                _, x = await p("POST", "despliegues/d/restaurar", {}, estado=200)
+                assert x["hechos"] == 1 and not x["fallos"], x
+                await restaurado(i, antes)
+                p.sql("UPDATE escritorios SET despliegue='' WHERE id=?", i)
+                p.sql("DELETE FROM despliegues")
                 assert p.fila(i)["uuid"] == uuid and not uno.vivos()
 
                 # En marcha: se para, se cambia el disco y vuelve a iniciarse.
@@ -1153,6 +1173,46 @@ async def copias_de_seguridad():
                 c, x = await p("POST", f"copias/{primera.name}/recuperar", {"escritorio": i})
                 assert c == 409 and "otro servidor" in x["error"], (c, x)
                 assert p.fila(i)["nodo"] and p.sql("PRAGMA integrity_check") == [("ok",)]
+
+                # Con cabecera como la de un disco de verdad: al restaurar se le escribe la base de su sitio nuevo.
+                for v, dentro_de, con in ((suyos[0], b"lo del parado, ahora", base), (suyos[1], b"el punto", base),
+                                          (suyos[2], b"lo del que esta en marcha", "")):
+                    (uno.c / "discos" / v).write_bytes(disco(dentro_de, con))
+                clara, *_ = await copia()
+                await r("POST", "copias/ajustes", {**BIEN, "carpeta": "", "cifrado": FRASE})
+                cifrada, m, *_ = await copia()
+                assert m["cifrado"], m
+                await sin_de_paso()
+                originales = {v: contenido(v) for v in suyos}
+
+            for d, entorno in ((clara, {}), (cifrada, {"VDI_CLAVE_COPIAS": FRASE})):
+                nuevo = datos.parent / f"limpio-{len(entorno)}"
+                hecho = subprocess.run([sys.argv[1], "copias", "restaurar", str(d)], capture_output=True, text=True, timeout=300,
+                                       env={**os.environ, **entorno, "VDI_DATOS": str(nuevo), "VDI_PRUEBA_RESTAURAR": str(nuevo / "discos-de-prueba")})
+                assert hecho.returncode == 0, (hecho.stdout, hecho.stderr)
+                for v, con in zip(suyos, (base, base, "")):
+                    ruta = str(nuevo / "discos-de-prueba" / con).encode() if con else b""
+                    esperado = originales[v]
+                    if con:
+                        # La cabecera: dónde está escrita la base (400), lo que mide la ruta y la ruta. Lo demás, byte a byte.
+                        viejo = f"/almacen/{con}".encode()
+                        esperado = (esperado[:16] + len(ruta).to_bytes(4) + esperado[20:400] + ruta.ljust(len(viejo), b"\0")
+                                    + esperado[400 + max(len(ruta), len(viejo)):])
+                    hay = (nuevo / "discos-de-prueba" / v).read_bytes()
+                    assert hay == esperado, (v, len(hay), len(esperado), hay[:460], esperado[:460])
+                with closing(sqlite3.connect(nuevo / "portal.db")) as db:
+                    assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)] and not db.execute("PRAGMA foreign_key_check").fetchall()
+                    assert not db.execute("SELECT 1 FROM nodo_escritorios").fetchall() and not db.execute("SELECT 1 FROM nodo_trabajos").fetchall()
+                    for e, v in ((i, suyos[0]), (j, suyos[2])):
+                        assert db.execute("SELECT volumen FROM escritorios WHERE id=?", [e]).fetchall() == [(v,)]
+                    assert db.execute("SELECT volumen FROM puntos WHERE escritorio=?", [i]).fetchall() == [(punto,)]
+                async with rust(nuevo) as url:
+                    q = Portal(cliente, url, nuevo, sesiones)
+                    _, x = await q("GET", "estado", estado=200)
+                    estados = {e["id"]: e for e in x["escritorios"]}
+                    assert {i, j} <= set(estados) and not any(estados[e].get("limitado") for e in (i, j)), estados
+                    await q("POST", f"escritorios/{i}/encender", {}, estado=200)
+                    await queda(q, i, "listo")
     print("segundo_nodo_solo copias: bien")
 
 

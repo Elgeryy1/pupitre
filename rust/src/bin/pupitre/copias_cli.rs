@@ -178,15 +178,65 @@ fn comprobar_cli(copia: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// Para las pruebas: los discos en una carpeta, como los guarda el portal de prueba.
+struct AlmacenCarpeta {
+    carpeta: PathBuf,
+    prefijo: String,
+}
+impl AlmacenCopias for AlmacenCarpeta {
+    fn prefijo(&self) -> &str {
+        &self.prefijo
+    }
+    fn preparar(&self) -> Result<(), Error> {
+        Ok(fs::create_dir_all(&self.carpeta)?)
+    }
+    fn volumenes(&self) -> Result<BTreeSet<String>, Error> {
+        let mut l = BTreeSet::new();
+        for x in fs::read_dir(&self.carpeta)? {
+            l.insert(x?.file_name().to_string_lossy().into_owned());
+        }
+        Ok(l)
+    }
+    fn espacio_libre(&self) -> Result<i64, Error> {
+        Ok(i64::MAX)
+    }
+    fn ruta_disco(&self, nombre: &str) -> Result<String, Error> {
+        Ok(self.carpeta.join(nombre).to_string_lossy().into_owned())
+    }
+    fn borrar_disco(&self, nombre: &str, _: bool) -> Result<(), Error> {
+        Ok(quitar(&self.carpeta.join(nombre))?)
+    }
+    fn leer_disco(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
+        Ok(Box::new(File::open(self.carpeta.join(nombre))?))
+    }
+    fn subir(
+        &self,
+        nombre: &str,
+        datos: &mut dyn Read,
+        _: Option<&str>,
+        _: i64,
+        _: bool,
+    ) -> Result<(), Error> {
+        io::copy(datos, &mut File::create(self.carpeta.join(nombre))?)?;
+        Ok(())
+    }
+}
+
 fn restaurar_cli(copia: &Path) -> Result<(), Error> {
     let datos = env::var_os("VDI_DATOS")
         .filter(|p| !p.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(datos_por_defecto);
     let prefijo = env::var("VDI_PREFIJO").unwrap_or_else(|_| "vdi".into());
-    let motor = AlmacenLibvirt::nuevo(prefijo);
+    let motor: Box<dyn AlmacenCopias> = match env::var_os("VDI_PRUEBA_RESTAURAR") {
+        Some(c) if cfg!(debug_assertions) => Box::new(AlmacenCarpeta {
+            carpeta: c.into(),
+            prefijo,
+        }),
+        _ => Box::new(AlmacenLibvirt::nuevo(prefijo)),
+    };
     let frase = frase_de_consola(copia, &datos)?;
-    let m = restaurar(copia, &datos, &motor, frase.as_deref(), |linea| {
+    let m = restaurar(copia, &datos, motor.as_ref(), frase.as_deref(), |linea| {
         println!("{linea}")
     })?;
     println!("Hecho. Ya puedes arrancar el portal.");
