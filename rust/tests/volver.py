@@ -97,7 +97,7 @@ def llenar(datos):
         "INSERT INTO timos_sesiones(id,titulo,escenario,creada_por,creada) VALUES('t1','Correos raros','banco',1,1)",
         "INSERT INTO timos_alumnos VALUES('t1',4,1)",
         "INSERT INTO timos_respuestas(sesion,persona,correo,explicacion,cuando) VALUES('t1',4,'c1','lo vi por el enlace',2)",
-        "INSERT INTO guias(id,autor,titulo,creado,cambiado) VALUES('g1',1,'Guía',1,1)",
+        f"INSERT INTO guias(id,autor,titulo,creado,cambiado) VALUES('g1',1,'Guía',{ahora},{ahora})",
         "INSERT INTO guia_pasos VALUES('p1','g1',1,'Abre',1,1,1,3,x'010203')",
         "INSERT INTO cuaderno(id,persona,escritorio,nombre,cuando,orden,bytes,foto) VALUES('c1',4,'e','Uno',1,1,2,x'beef')",
         "INSERT INTO nube_archivos(id,persona,nombre,texto,creado,tocado) VALUES(7,4,'n','hola',1,1)",
