@@ -1,3 +1,5 @@
+import ast
+import subprocess
 import importlib.util
 import io
 import os
@@ -39,6 +41,55 @@ class Cuentas(unittest.TestCase):
         self.assertIn('intercambio', clase.motivo_guardia(4096, 2048, intercambio, 'docente 2 iniciar'))
         self.assertIsNone(clase.motivo_guardia(4096, 2048, [(1024, 1025)] * 8, 'iniciar'))
         self.assertIsNone(clase.motivo_guardia(4096, 2048, intercambio[:7], 'iniciar'))
+
+    def test_limite_disco(self):
+        limite = 20 * 2 ** 30
+        for valor, corta in ((None, False), (limite, False), (limite - 1, True)):
+            self.assertEqual(bool(clase.motivo_guardia(4096, 2048, [], 'montaje', valor)), corta)
+        with patch.object(clase.os, 'statvfs', side_effect=OSError):
+            self.assertIsNone(clase.disco_libre())
+
+    def test_rojo_limpieza_anterior(self):
+        origen = subprocess.check_output(['git', 'show', '71e01f3f:pruebas/real_clase_entera.py'], text=True)
+        arbol = ast.parse(origen)
+        main = next(x for x in arbol.body if isinstance(x, ast.FunctionDef) and x.name == 'main')
+        bloque = next(x.finalbody for x in main.body if isinstance(x, ast.Try) and x.finalbody)
+        prueba = ast.Module(body=bloque, type_ignores=[])
+        desmontar = unittest.mock.Mock()
+        entorno = {'muestreo': unittest.mock.Mock(), 'sucesos': None, 'informe': unittest.mock.Mock(side_effect=OSError('disco lleno')),
+                   'todo': {}, 'ruta': '', 'di': unittest.mock.Mock(), 'desmontar': desmontar, 'ARG': clase.ARG}
+        entorno['muestreo'].is_alive.return_value = False
+        with self.assertRaises(OSError):
+            exec(compile(prueba, '<anterior>', 'exec'), entorno)
+        desmontar.assert_not_called()
+
+    def test_cierre_falla_y_desmonta(self):
+        for falla in ('muestreo', 'sucesos'):
+            muestreo, sucesos = unittest.mock.Mock(), unittest.mock.Mock()
+            muestreo.is_alive.return_value = True
+            (muestreo if falla == 'muestreo' else sucesos).cerrar.side_effect = OSError('fallo')
+            with patch.object(clase, 'desmontar') as desmontar, self.assertRaises(OSError):
+                clase.finalizar({}, '', muestreo, sucesos)
+            desmontar.assert_called_once()
+
+    def test_desmontar_propios(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as carpeta:
+            env = os.path.join(carpeta, 'env')
+            with open(env, 'w') as f:
+                f.write('PUPITRE_VERSION=prueba\n')
+            os.mkdir(os.path.join(carpeta, 'datos'))
+            propios = {'contenedores': ['pupcarga-motor-1'], 'redes': ['pupcarga_red'], 'volúmenes': ['pupcarga_datos']}
+            with patch.object(clase, 'CARPETA', carpeta), patch.object(clase, 'ENV', env), \
+                    patch.object(clase, 'lo_mio', side_effect=[propios, {'contenedores': [], 'redes': [], 'volúmenes': []}]), \
+                    patch.object(clase, 'compose') as compose, patch.object(clase, 'orden', return_value=SimpleNamespace(stdout='')) as orden:
+                clase.desmontar()
+            self.assertEqual(compose.call_args.args[:3], ('down', '-v', '--remove-orphans'))
+            args = orden.call_args.args
+            self.assertIn('pupcarga-limpiar', args)
+            self.assertIn(f'{carpeta}:/d', args)
+            self.assertEqual(args[-3:], ('rm', '-rf', '/d/datos'))
+            self.assertNotIn('prune', args)
 
     def test_disco_denegado(self):
         self.assertTrue(any(x in 'No queda sitio en disco' for x in clase.NEGADO))

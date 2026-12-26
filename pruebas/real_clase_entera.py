@@ -348,9 +348,19 @@ def porcentaje_presion(antes, despues, segundos):
                  for a, b in zip(antes, despues))
 
 
-def motivo_guardia(disponible, minimo, ventana, fase):
+def disco_libre():
+    try:
+        v = os.statvfs(CARPETA)
+        return v.f_bavail * v.f_frsize
+    except OSError:
+        return None
+
+
+def motivo_guardia(disponible, minimo, ventana, fase, disco=None):
     if disponible < minimo:
         return f"poca memoria: quedan {disponible} MiB disponibles"
+    if disco is not None and disco < 20 * 2 ** 30:
+        return "queda poco espacio en disco"
     if fase not in ("montaje", "esperando") and sum(e > 1024 for e, _ in ventana) >= 8 and sum(s > 1024 for _, s in ventana) >= 8:
         return "intercambio entrando y saliendo de forma sostenida"
     return None
@@ -360,7 +370,7 @@ class Muestreo(threading.Thread):
     """Cada segundo: procesador, carga, memoria, intercambio y disco del servidor, y la presión que mide el núcleo."""
     CAMPOS = ("hora", "fase", "cpu", "iowait", "carga", "disponible", "swap", "swap_entra_kib", "swap_sale_kib",
               "lee_mib", "escribe_mib", "presion_cpu", "presion_memoria", "presion_disco", "ksm_ahorra", "motor_mib",
-              "motor_swap_mib", "disco_parado_algo", "disco_parado_todo")
+              "motor_swap_mib", "disco_parado_algo", "disco_parado_todo", "disco_libre_bytes")
 
     def __init__(self, ruta):
         super().__init__(daemon=True)
@@ -420,7 +430,7 @@ class Muestreo(threading.Thread):
                     round((d[6][0] - antes[6][0]) / 2048 / t, 1), round((d[6][1] - antes[6][1]) / 2048 / t, 1),
                     presion("cpu"), presion("memory"), presion("io"), ksm()["ahorra_mib"],
                     motor("current"), motor("swap.current"),
-                    *porcentaje_presion(antes[7], d[7], t))
+                    *porcentaje_presion(antes[7], d[7], t), disco_libre())
             antes = d
             self.filas.append(dict(zip(self.CAMPOS, fila)))
             self.w.writerow(fila)
@@ -429,7 +439,7 @@ class Muestreo(threading.Thread):
             # segundos y saliendo en otros 8.
             ventana = (ventana + [(entra, sale)])[-20:]
             minimo = umbral()
-            motivo = motivo_guardia(m["MemAvailable"], minimo, ventana, self.fase)
+            motivo = motivo_guardia(m["MemAvailable"], minimo, ventana, self.fase, fila[-1])
             if motivo and not CORTAR.is_set():
                 MOTIVO.append(f"{motivo} en «{self.fase}» (en intercambio, del motor: {self.filas[-1]['motor_swap_mib']} MiB)")
                 CORTAR.set()
@@ -940,6 +950,9 @@ def main():
     niveles = sorted(int(x) for x in ARG.niveles.split(","))
     modos = ARG.modos.split(",")
     comprobar_redes()
+    disco = disco_libre()
+    if disco is not None and disco < 20 * 2 ** 30:
+        raise SystemExit("Quedan menos de 20 GiB libres en disco.")
     libre = memoria()["MemAvailable"]
     tope = libre - ARG.para_el_equipo
     if tope < 2048:
