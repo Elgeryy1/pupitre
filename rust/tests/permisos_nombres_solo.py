@@ -43,7 +43,7 @@ async def probar():
             db.execute("INSERT INTO despliegues(id,nombre,categoria,creado,borrando) VALUES('d8','Se quita','general',1,1)")
             for quien, nombre in ((alumno, "Cuaderno-de-aqui"), (lejos, "Secreto-lejano")):
                 mete(db, "escritorios", id=nombre, nombre=nombre, dueno=quien, creador=quien, despliegue="d8", estado="error",
-                     plantilla="base", uuid=nombre, volumen="vdi-" + nombre, ram=64, cpu=1, red="aislada", so="linux", medios="{}",
+                     plantilla="base", uuid=nombre, volumen="vdi-" + nombre, ram=64, cpu=1, red="aislada", so="linux",
                      aviso="No se ha podido eliminar: al intentarlo, el programa que mueve los escritorios deja de contestar. "
                            "No se repetirá solo. Avisa a quien administra el servidor.")
             # Al arrancar se volvería a probar y el motor simulado lo borraría: se deja como estaba.
