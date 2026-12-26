@@ -43,6 +43,12 @@ El nodo apunta en `~/.pupitre-nodo/mios` los discos que ha puesto el principal, 
 
 Los discos los escribe libvirt: la cuenta del nodo solo necesita estar en el grupo `libvirt`, sin permisos sobre la carpeta del almacén.
 
+### Restaurar
+
+El portal deja el escritorio en «restaurando» y el hilo de su nodo lo cumple: lo para, comprueba que la plantilla está allí y pide `rehacer`, que hace un disco **nuevo** con el nombre siguiente. Solo cuando el nodo contesta que está hecho, la base pasa a usarlo y el de antes queda apuntado para borrarlo. Cortado a media orden (nodo, red o portal), se repite con el mismo nombre: si quedó un disco a medias, se rehace, porque nadie lo usa todavía. Si el nodo dice que no puede, el escritorio queda apagado como estaba, con el aviso. Lo que hubiera en el disco de antes se pierde: en un nodo aún no se guarda como punto.
+
+Un nodo con un programa anterior no anuncia la orden (`puede` en su estado) y se niega antes de tocar nada.
+
 ### Reparto y cuentas
 
 Al crear un escritorio se elige el servidor con más memoria libre de la asignada, entre los que contestan y no están en mantenimiento. Administración puede elegirlo. La memoria se cuenta por servidor, tanto al repartir como al encender. Las cuotas por persona, grupo y categoría siguen siendo de todo Pupitre.
@@ -53,7 +59,7 @@ Se rechaza con un mensaje, o el escritorio se crea en el principal:
 
 - Redes de prácticas. Todos los escritorios con red de prácticas van al principal, así que cada red vive entera en un servidor.
 - Arranque UEFI, TPM, segundo disco, unidades ISO, instalar desde cero y aceleración 3D.
-- Puntos de recuperación, restaurar, ampliar disco y liberar espacio.
+- Puntos de recuperación, ampliar disco y liberar espacio.
 - Crear una plantilla desde un escritorio, entregar la máquina y los exámenes con la red cortada.
 - Entradas por web, RDP y SSH, y los programas de escritorio (SPICE).
 - Un escritorio de un nodo no entra en un examen, y la reserva de memoria del servidor solo cuenta el principal.

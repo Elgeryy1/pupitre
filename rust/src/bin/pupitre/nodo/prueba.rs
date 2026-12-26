@@ -1,7 +1,7 @@
 //! Un nodo simulado en una carpeta. Solo al compilar para desarrollo. Con él, las pruebas usan el mismo protocolo que un nodo real.
 //! · `maquina.json`: memoria, disco y procesadores. · `estado.json`: discos y máquinas en marcha. · `discos/`: sus bytes.
 //! · `caido`: no contesta. · `lento`: segundos que tarda. · `corte`: nombre de la orden que se corta a medias.
-//! · `ordenes.log`: lo que se le ha pedido.
+//! · `viejo`: como un programa anterior. · `ordenes.log`: lo que se le ha pedido.
 use super::*;
 use crate::solo::motor::Medida;
 use std::{fs, fs::File};
@@ -10,6 +10,13 @@ pub(super) struct Prueba {
     carpeta: PathBuf,
     /// Mientras viva, ninguna otra orden toca el estado.
     cerrojo: File,
+}
+
+/// Con `viejo`, como un programa de antes de las órdenes añadidas: ni las anuncia ni las entiende.
+pub(super) fn puede() -> &'static [&'static str] {
+    let viejo = std::env::var_os("PUPITRE_NODO_PRUEBA")
+        .is_some_and(|c| PathBuf::from(c).join("viejo").exists());
+    if viejo { &[] } else { PUEDE }
 }
 
 pub(super) fn antes(args: &[&str]) -> Result<(), Error> {
@@ -21,6 +28,12 @@ pub(super) fn antes(args: &[&str]) -> Result<(), Error> {
         .append(true)
         .open(c.join("ordenes.log"))?;
     writeln!(log, "{}", args.join(" "))?;
+    if args
+        .first()
+        .is_some_and(|a| PUEDE.contains(a) && !puede().contains(a))
+    {
+        return Err("Orden no válida.".into());
+    }
     if let Ok(t) = fs::read_to_string(c.join("lento")) {
         std::thread::sleep(Duration::from_secs_f64(t.trim().parse().unwrap_or(1.)));
     }

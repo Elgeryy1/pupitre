@@ -23,6 +23,9 @@ use std::{
 mod prueba;
 
 pub(crate) const CARPETA: &str = "/var/lib/libvirt/images/vdi";
+/// Las órdenes que se han ido añadiendo. El principal no pide ninguna que el nodo no diga aquí: con un programa anterior se
+/// niega antes de tocar nada.
+const PUEDE: &[&str] = &["rehacer"];
 
 /// Lo que hay en la máquina del nodo.
 trait Aqui {
@@ -418,8 +421,12 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
             };
             #[cfg(not(debug_assertions))]
             let enchufe = libvirt();
+            #[cfg(debug_assertions)]
+            let puede = prueba::puede();
+            #[cfg(not(debug_assertions))]
+            let puede = PUEDE;
             salida(
-                json!({"arranque":arranque,"libvirt":enchufe,"identidad":id,"vivos":m.vivos()?,"discos":discos,"disco_total":total,"disco_libre":libre,
+                json!({"arranque":arranque,"libvirt":enchufe,"identidad":id,"puede":puede,"vivos":m.vivos()?,"discos":discos,"disco_total":total,"disco_libre":libre,
                 "ram_total":ram,"ram_libre":disponible,"cpus":std::thread::available_parallelism().map_or(1, usize::from)}),
             )
         }
@@ -455,6 +462,22 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
             } else if !mios.es(nuevo) {
                 return Err(format!("En el nodo hay un disco «{nuevo}» que {AJENO}.").into());
             }
+            salida(json!({"ok":true}))
+        }
+        // Un disco nuevo que todavía no usa nadie: si quedó de un intento a medias, se hace otra vez desde el principio.
+        ["rehacer", base, nuevo] => {
+            let discos = m.discos()?;
+            if let Some(d) = discos.get(*nuevo) {
+                if !mios.es(nuevo) {
+                    return Err(format!("En el nodo hay un disco «{nuevo}» que {AJENO}.").into());
+                }
+                if d.en_uso || discos.values().any(|x| x.base.as_deref() == Some(*nuevo)) {
+                    return Err("Ese disco ya está en uso en el nodo.".into());
+                }
+                m.borrar(nuevo)?;
+            }
+            mios.apuntar(nuevo)?;
+            m.crear(base, nuevo)?;
             salida(json!({"ok":true}))
         }
         ["borrar", nombre] => {

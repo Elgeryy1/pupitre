@@ -12,6 +12,7 @@ consigue: Dejar tu escritorio como estaba antes.
 5. Para la próxima: con el escritorio en [Parado], entra en [Puntos de recuperación], ponle un nombre que recuerdes y pulsa [Guardar punto] antes de probar algo difícil.
 
 Si falla
+- [Restaurar] dice que hay que actualizar Pupitre: avisa a tu docente. Tu escritorio está como estaba.
 - Me da miedo perder mis archivos: antes de [Restaurar], cópialos fuera o pregunta a tu docente. El aviso te dice si se guardan o se borran para siempre.
 - No me sale [Restaurar] o no me deja guardar un punto: tu docente lo ha quitado. Pídele que lo haga.
 - He eliminado un escritorio entero: mira en {papelera} y pulsa [Recuperar]. Si no está ahí, avisa a tu docente.

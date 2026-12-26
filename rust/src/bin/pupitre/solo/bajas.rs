@@ -101,6 +101,12 @@ pub(super) fn eliminar(
     }
     m.forzar(&uuid)?;
     m.borrar_disco(&volumen)?;
+    // En otro servidor, el disco que se estuviera haciendo al restaurar aún no consta: su nombre ya se sabe.
+    bd.execute(
+        "INSERT OR IGNORE INTO nodo_borrar SELECT n.nodo,?1||'-'||e.id||'-g'||(e.generacion+1)||'.qcow2'
+         FROM nodo_escritorios n JOIN escritorios e ON e.id=n.escritorio WHERE e.id=?2",
+        [m.prefijo(), id],
+    )?;
     soltar_reservas(bd, id, ahora)?;
     bd.execute(
         "UPDATE usos SET abierto=0,hasta=? WHERE escritorio=? AND abierto=1",

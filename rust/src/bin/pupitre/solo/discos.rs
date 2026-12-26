@@ -365,8 +365,10 @@ pub(super) fn gestionar(
 ) -> Result<Cambio, Error> {
     let id = c.camino[1];
     let bd = c.bd;
-    // También llegan aquí el asistente, los despliegues y las órdenes a un grupo: el disco está en otro servidor.
-    if nodos::de(bd, id)?.is_some() {
+    // El disco de este escritorio puede estar en otro servidor. También llegan aquí el asistente, los despliegues y las
+    // órdenes a un grupo: allí solo vale lo que su hilo sabe cumplir.
+    let nodo = nodos::de(bd, id)?;
+    if nodo.is_some() && !matches!(c.camino, ["escritorios", _, "restaurar"]) {
         return Ok(personas::conflicto(nodos::AUN_NO));
     }
     let vivo = !matches!(estado, "apagado" | "error");
@@ -519,6 +521,10 @@ pub(super) fn gestionar(
                 ));
             }
             let mensaje = format!("Restaura «{nombre}» de {usuario}");
+            if let Some(n) = nodo {
+                let encender = vivo && estado != "apagando";
+                return nodos::ordenes::restaurar(c, n, vivo, encender, mensaje);
+            }
             if c.motor.tarda() {
                 let encender = vivo && estado != "apagando";
                 let sale = (StatusCode::OK, mensaje);
@@ -559,7 +565,11 @@ pub(super) fn reintentar(bd: &mut Escritor, m: &mut Central, ahora: f64) -> Resu
         return Ok(()); // lo hacen las faenas
     }
     let ids =
-        bd.0.prepare("SELECT id FROM escritorios WHERE estado='restaurando'")?
+        // Los de otros servidores los restaura su hilo.
+        bd.0.prepare(&format!(
+            "SELECT id FROM escritorios WHERE estado='restaurando' AND {}",
+            nodos::AQUI
+        ))?
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<Vec<String>>>()?;
     for id in ids {

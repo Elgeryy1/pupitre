@@ -783,7 +783,9 @@ fn encender(c: &mut Contexto<'_>, id: &str) -> Res<()> {
 /// Lo pidió con otra cosa ya hecha: si no se puede, queda parado con el motivo.
 fn encender_o_avisar(c: &mut Contexto<'_>, id: &str) -> Res<()> {
     // Con libvirt su disco todavía se está haciendo: se inicia al terminar, y entonces se mira si se puede.
-    if nodos::de(c.bd, id)?.is_some() && estado(c.bd, id)? == "creando" {
+    if nodos::de(c.bd, id)?.is_some()
+        && matches!(estado(c.bd, id)?.as_str(), "creando" | "restaurando")
+    {
         c.bd.execute(
             "UPDATE nodo_escritorios SET encender=1 WHERE escritorio=?",
             [id],

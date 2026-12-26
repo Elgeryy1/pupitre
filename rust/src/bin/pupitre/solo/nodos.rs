@@ -25,6 +25,7 @@ use std::{
 
 mod enlace;
 mod hilo;
+pub(super) mod ordenes;
 mod reparto;
 
 pub(crate) use enlace::Enlace;
@@ -70,6 +71,8 @@ pub(crate) struct Vista {
     pub disco_total: i64,
     pub disco_libre: i64,
     pub cpus: i64,
+    /// Las órdenes añadidas que entiende su programa.
+    pub puede: BTreeSet<String>,
     /// Lo que presenta sin estar confirmado.
     pub identidad_vista: String,
     pub clave_vista: String,
@@ -513,6 +516,7 @@ fn vale_en_nodo(camino: &[&str]) -> bool {
                 | "reiniciar"
                 | "reset"
                 | "borrar"
+                | "restaurar"
                 // Solo leen, o van por el agente y la pantalla, que sí llegan.
                 | "miniatura"
                 | "captura"
@@ -605,6 +609,7 @@ fn en_un_nodo_solo_vale_lo_apuntado() {
     for bien in [
         "escritorios/a",
         "escritorios/a/apagar",
+        "escritorios/a/restaurar",
         "escritorios/a/miniatura",
         "equipos/a",
         "entradas/a",
@@ -612,7 +617,6 @@ fn en_un_nodo_solo_vale_lo_apuntado() {
         assert!(vale_en_nodo(&bien.split('/').collect::<Vec<_>>()), "{bien}");
     }
     for mal in [
-        "escritorios/a/restaurar",
         "escritorios/a/descartar",
         "escritorios/a/lo-que-venga",
         "discos/a",
