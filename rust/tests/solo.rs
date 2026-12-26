@@ -882,6 +882,11 @@ fn efecto_de_los_borrados() -> std::io::Result<()> {
 }
 
 #[test]
+fn aviso_al_quitar_un_recurso() -> std::io::Result<()> {
+    probar("tests/quitar_recurso_solo.py")
+}
+
+#[test]
 fn maquinas_minimas() -> std::io::Result<()> {
     probar("tests/minimas_solo.py")
 }
