@@ -51,6 +51,10 @@ El portal deja el escritorio en «restaurando» y el hilo de su nodo lo cumple: 
 
 Los discos de los puntos están en el nodo, junto al del escritorio. Guardar y volver quedan apuntados en la base (`nodo_trabajos`) con el escritorio en «copiando»: su hilo lo apaga a las buenas (y a la fuerza si no hace caso), y pide `copiar` en segundo plano, así que los demás escritorios del nodo siguen atendidos. El punto no existe, ni el disco cambia, hasta que el nodo contesta que la copia está entera. Borrar un punto, que caduque o eliminar el escritorio deja su disco apuntado para borrarlo allí (un disparador de la base, `nodo_puntos_suelta`). Los puntos automáticos también se guardan, de uno en uno por nodo.
 
+### Suspender y seguir
+
+La memoria se guarda en el almacén del nodo. El escritorio queda en «suspendiendo» y su hilo pide `suspender`; solo cuando el nodo contesta que el archivo está entero pasa a «suspendido», con el sello del disco. Repetida (se cortó la respuesta), el nodo ve la máquina ya parada y la memoria entera, y no guarda nada otra vez. Al iniciarlo se pide `reanudar` con la definición; si no se puede, sigue suspendido. Descartar, eliminar o haberlo recuperado deja el archivo apuntado para borrarlo allí (disparador `nodo_memoria_suelta`). El sitio se mira en el disco del nodo.
+
 Un nodo con un programa anterior no anuncia la orden (`puede` en su estado) y se niega antes de tocar nada.
 
 ### Reparto y cuentas

@@ -405,14 +405,14 @@ impl Motor for Varios {
         self.aqui.desenchufar(uuid, fuera)
     }
     fn suspender(&mut self, uuid: &str, archivo: &str) -> Res<()> {
-        match self.red.nodo(uuid) {
-            Some(_) => Err(AUN_NO.into()),
+        match self.contesta(uuid) {
+            Some(r) => r,
             None => self.aqui.suspender(uuid, archivo),
         }
     }
     fn reanudar(&mut self, uuid: &str, volumen: &str, archivo: &str, sello: &str) -> Res<()> {
-        match self.red.nodo(uuid) {
-            Some(_) => Err(AUN_NO.into()),
+        match self.contesta(uuid) {
+            Some(r) => r,
             None => self.aqui.reanudar(uuid, volumen, archivo, sello),
         }
     }
@@ -533,8 +533,8 @@ fn vale_en_nodo(camino: &[&str]) -> bool {
                 | "cambios"
                 | "copiloto"
                 | "diagnostico"
-                // Dice por sí misma por qué no.
                 | "suspender"
+                | "descartar"
         ),
         ["discos", _] | ["discos", _, "puntos", ..] | ["discos", _, "automaticos"] => true,
         ["discos" | "windows" | "hora-punta", ..] => false,
@@ -615,6 +615,8 @@ fn en_un_nodo_solo_vale_lo_apuntado() {
         "escritorios/a",
         "escritorios/a/apagar",
         "escritorios/a/restaurar",
+        "escritorios/a/suspender",
+        "escritorios/a/descartar",
         "discos/a",
         "discos/a/puntos",
         "discos/a/puntos/b/volver",
@@ -626,7 +628,6 @@ fn en_un_nodo_solo_vale_lo_apuntado() {
         assert!(vale_en_nodo(&bien.split('/').collect::<Vec<_>>()), "{bien}");
     }
     for mal in [
-        "escritorios/a/descartar",
         "escritorios/a/lo-que-venga",
         "discos/a/ampliar",
         "discos/a/publicar",

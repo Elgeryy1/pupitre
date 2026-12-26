@@ -107,6 +107,11 @@ pub(super) fn eliminar(
          FROM nodo_escritorios n JOIN escritorios e ON e.id=n.escritorio WHERE e.id=?2",
         [m.prefijo(), id],
     )?;
+    // La memoria guardada de uno de otro servidor: antes de que deje de constar de quién era.
+    bd.execute(
+        "DELETE FROM suspendidos WHERE escritorio=? AND escritorio IN (SELECT escritorio FROM nodo_escritorios)",
+        [id],
+    )?;
     bd.execute(
         "INSERT OR IGNORE INTO nodo_borrar SELECT n.nodo,?1||'-'||t.escritorio||'-p'||t.punto||'.qcow2'
          FROM nodo_trabajos t JOIN nodo_escritorios n ON n.escritorio=t.escritorio WHERE t.escritorio=?2 AND NOT t.volver",

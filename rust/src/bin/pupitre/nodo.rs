@@ -25,7 +25,7 @@ mod prueba;
 pub(crate) const CARPETA: &str = "/var/lib/libvirt/images/vdi";
 /// Las órdenes que se han ido añadiendo. El principal no pide ninguna que el nodo no diga aquí: con un programa anterior se
 /// niega antes de tocar nada.
-const PUEDE: &[&str] = &["rehacer", "copiar"];
+const PUEDE: &[&str] = &["rehacer", "copiar", "suspender", "reanudar"];
 
 /// Lo que hay en la máquina del nodo.
 trait Aqui {
@@ -52,6 +52,13 @@ trait Aqui {
     /// Otro disco igual, con la misma base debajo. El de origen tiene que estar parado.
     fn copiar(&mut self, origen: &str, nuevo: &str) -> Result<(), Error>;
     fn borrar(&mut self, nombre: &str) -> Result<(), Error>;
+    /// Guarda la memoria en el almacén y apaga la máquina.
+    fn suspender(&mut self, uuid: &str, archivo: &str) -> Result<(), Error>;
+    /// Lo que ocupa esa memoria. Nada: no está entera.
+    fn memoria_guardada(&self, archivo: &str) -> Result<Option<i64>, Error>;
+    /// Cambia con cada escritura en el disco.
+    fn sello(&self, volumen: &str) -> Result<String, Error>;
+    fn reanudar(&mut self, uuid: &str, archivo: &str, xml: &str) -> Result<(), Error>;
     fn encender(&mut self, uuid: &str, volumen: &str, xml: &str) -> Result<(), Error>;
     fn apagar(&mut self, uuid: &str) -> Result<(), Error>;
     fn forzar(&mut self, uuid: &str) -> Result<(), Error>;
@@ -112,6 +119,28 @@ impl Aqui for Maquina {
         } else {
             self.0.borrar_disco(nombre)
         }
+    }
+    fn suspender(&mut self, uuid: &str, archivo: &str) -> Result<(), Error> {
+        self.0.suspender(uuid, archivo)
+    }
+    fn memoria_guardada(&self, archivo: &str) -> Result<Option<i64>, Error> {
+        // Antes se refresca el almacén: si no, el archivo recién escrito no consta.
+        let bytes = self.0.memoria(archivo).ok();
+        Ok(match bytes {
+            Some(b) if self.0.memoria_entera(archivo)? => Some(b),
+            _ => None,
+        })
+    }
+    fn sello(&self, volumen: &str) -> Result<String, Error> {
+        Ok(self
+            .0
+            .contenido(volumen)?
+            .map(|c| c.sello)
+            .unwrap_or_default())
+    }
+    fn reanudar(&mut self, uuid: &str, archivo: &str, xml: &str) -> Result<(), Error> {
+        let m = self.0.maquinas();
+        m.recuperar(uuid, &m.ruta(archivo), &|| Ok(xml.to_owned()))
     }
     fn encender(&mut self, uuid: &str, _volumen: &str, xml: &str) -> Result<(), Error> {
         self.0.encender_prueba(uuid, xml)
@@ -367,8 +396,8 @@ fn recibir(
 pub(crate) const OCUPADA: &str = "El nodo aún está con otra copia.";
 
 /// Una copia cortada puede seguir aquí un rato: no se escriben dos a la vez. Vale mientras viva lo devuelto.
-fn turno() -> Result<std::fs::File, Error> {
-    let cerrojo = std::fs::File::create(datos()?.join("cerrojo-copia"))?;
+fn turno(de: &str) -> Result<std::fs::File, Error> {
+    let cerrojo = std::fs::File::create(datos()?.join(de))?;
     cerrojo.try_lock().map_err(|_| OCUPADA)?;
     Ok(cerrojo)
 }
@@ -475,7 +504,7 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
         }
         ["recibir", nombre, largo, capacidad, base] => {
             let base = (*base != "-").then_some(*base);
-            let _turno = turno()?;
+            let _turno = turno("cerrojo-copia")?;
             let mut entrada = ConPlazo::nuevo(io::stdin(), Duration::from_secs(120));
             recibir(
                 m.as_mut(),
@@ -504,7 +533,7 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
             salida(json!({"ok":true}))
         }
         ["copiar", origen, nuevo] => {
-            let _turno = turno()?;
+            let _turno = turno("cerrojo-copia")?;
             if !m.discos()?.contains_key(*origen) {
                 return Err("Falta el disco de origen en el nodo.".into());
             }
@@ -512,8 +541,37 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
             m.copiar(origen, nuevo)?;
             salida(json!({"ok":true}))
         }
+        ["suspender", uuid, archivo, volumen] => {
+            // Una orden cortada puede seguir aquí guardando: se espera a que acabe.
+            let _turno = turno(&format!("cerrojo-memoria-{uuid}"))?;
+            if m.vivos()?.contains(*uuid) {
+                mios.apuntar(archivo)?;
+                m.suspender(uuid, archivo)?;
+            }
+            // Ya parada: o la memoria está entera (se repite la orden) o no hay nada que dar por guardado.
+            let bytes = m
+                .memoria_guardada(archivo)?
+                .ok_or("No se ha guardado la memoria.")?;
+            salida(json!({"bytes":bytes,"sello":m.sello(volumen)?}))
+        }
+        ["reanudar", uuid, volumen, archivo, sello @ ..] if sello.len() <= 1 => {
+            let mut xml = String::new();
+            io::stdin().lock().take(1 << 20).read_to_string(&mut xml)?;
+            if !m.vivos()?.contains(*uuid) {
+                // Sobre un disco que ha cambiado, esa memoria lo estropearía.
+                if m.sello(volumen)? != sello.first().copied().unwrap_or_default() {
+                    return Err("El disco ha cambiado desde que se suspendió.".into());
+                }
+                m.reanudar(uuid, archivo, &xml)?;
+            }
+            salida(json!({"ok":true}))
+        }
         ["borrar", nombre] => {
             // Lo que no puso el principal se queda: para él ya no hay nada que borrar.
+            if nombre.ends_with(".save") {
+                // El almacén no las ve hasta que se refresca.
+                m.memoria_guardada(nombre)?;
+            }
             if mios.es(nombre) && m.discos()?.contains_key(*nombre) {
                 m.borrar(nombre)?;
             }

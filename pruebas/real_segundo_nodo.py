@@ -246,6 +246,26 @@ async def main():
                 assert not any(x["id"] == punto["id"] for x in await mios_puntos())
                 print("Puntos en el nodo: guardar, volver y borrar: bien.")
 
+                # Suspender y seguir: la misma máquina vuelve donde estaba, sin arrancar de nuevo.
+                await accion("encender")
+                await en("listo")
+                await asyncio.sleep(40)
+                await accion("suspender")
+                await en("suspendido", 900)
+                await donde(False)
+                antes = time.monotonic()
+                await accion("encender")
+                await en("listo", 900)
+                await donde(True)
+                await hasta(miniatura, "miniatura al seguir", 180)
+                await consola()
+                print(f"Sigue donde estaba en {time.monotonic() - antes:.0f} s.")
+                await accion("suspender")
+                await en("suspendido", 900)
+                await accion("descartar")
+                await en("apagado")
+                print("Suspender, seguir y descartar en el nodo: bien.")
+
             for caida in CAIDAS:
                 await accion("encender")
                 await en("listo")

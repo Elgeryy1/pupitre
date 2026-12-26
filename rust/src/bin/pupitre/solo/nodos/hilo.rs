@@ -430,6 +430,7 @@ fn cumplir(
         }
         ("restaurando", false) => restaurar(p, portal, red, enlace, f)?,
         ("copiando", false) => copiar_punto(p, portal, red, enlace, f)?,
+        ("suspendiendo", _) => guardar_memoria(p, red, enlace, f)?,
         _ => {}
     }
     Ok(())
@@ -503,12 +504,15 @@ fn encender(
         let prefijo = motor.prefijo().to_owned();
         bd.a_la_vez(|bd| crate::xml::ficha::definir(bd, &f.id, &prefijo, Some(&real)))
     };
+    // Suspendido: se sigue donde se estaba, con la misma definición.
+    let memoria = suspender::guardado(&p.estado()?.bd.0, &f.id)?;
+    let args: Vec<&str> = match &memoria {
+        Some((archivo, sello)) if sello.is_empty() => vec!["reanudar", &f.uuid, &f.volumen, archivo],
+        Some((archivo, sello)) => vec!["reanudar", &f.uuid, &f.volumen, archivo, sello],
+        None => vec!["encender", &f.uuid, &f.volumen],
+    };
     let dicho = match xml {
-        Ok(x) => orden(
-            enlace,
-            &["encender", &f.uuid, &f.volumen],
-            Some(x.into_bytes()),
-        ),
+        Ok(x) => orden(enlace, &args, Some(x.into_bytes())),
         Err(e) => Err(Falla::No(e.to_string()).into()),
     };
     match dicho {
@@ -519,17 +523,64 @@ fn encender(
         Err(e) if matches!(e.downcast_ref::<Falla>(), Some(Falla::No(_))) => {
             eprintln!("Un nodo no ha podido iniciar un escritorio: {e}");
             cambiar(p, f, |bd| {
-                parado(
-                    bd,
-                    &f.id,
-                    "error",
-                    "No se ha podido iniciar en su servidor.",
-                )
+                if memoria.is_some() {
+                    // Lo que quedó abierto sigue guardado.
+                    quieto(bd, &f.id, "No se ha podido recuperar lo que quedó abierto. Vuelve a intentarlo.")?;
+                    bd.execute("UPDATE escritorios SET estado='suspendido' WHERE id=?", [&f.id])?;
+                    Ok(())
+                } else {
+                    parado(
+                        bd,
+                        &f.id,
+                        "error",
+                        "No se ha podido iniciar en su servidor.",
+                    )
+                }
             })?;
             Ok(())
         }
         Err(e) => Err(e),
     }
+}
+
+/// El nodo guarda la memoria y apaga. Repetir la orden no la guarda dos veces: si ya está entera, lo dice.
+fn guardar_memoria(p: &PortalSolo, red: &Arc<Red>, enlace: &Enlace, f: &Ficha) -> Result<(), Error> {
+    let Some((archivo, _)) = suspender::guardado(&p.estado()?.bd.0, &f.id)? else {
+        return no_se_ha_podido(p, f, "No se ha podido suspender.");
+    };
+    let args = ["suspender", &f.uuid, &archivo, &f.volumen];
+    match enlace.pedir(&args, None, COPIA, &Arc::default()) {
+        Ok(r) => {
+            let dicho: Value = serde_json::from_slice(&r)?;
+            // Ya no está en marcha: que nadie la vea así antes de volver a mirar el nodo.
+            if let Some(v) = red.dentro().vistas.get_mut(&enlace.id) {
+                v.vivos.remove(&f.uuid);
+            }
+            let bytes = dicho["bytes"].as_i64().unwrap_or_default();
+            let sello = dicho["sello"].as_str().unwrap_or_default();
+            cambiar(p, f, |bd| {
+                suspender::confirmar(bd, &f.id, sello, bytes, segundos()?)
+            })?;
+        }
+        Err(Falla::No(m)) if !m.contains(crate::nodo::OCUPADA) => {
+            eprintln!("Un nodo no ha podido suspender un escritorio: {m}");
+            let vivo = red.vista(enlace.id).vivos.contains(&f.uuid);
+            cambiar(p, f, |bd| {
+                suspender::soltar(bd, &f.id)?;
+                if vivo {
+                    bd.execute(
+                        "UPDATE escritorios SET estado='listo',aviso='No se ha podido suspender y sigue en marcha.' WHERE id=?",
+                        [&f.id],
+                    )?;
+                    Ok(())
+                } else {
+                    parado(bd, &f.id, "apagado", "Se apagó sin terminar de guardar lo que había abierto.")
+                }
+            })?;
+        }
+        Err(e) => return Err(e.into()),
+    }
+    Ok(())
 }
 
 /// Deja la plantilla en el nodo (una vez, aunque la pidan muchos). Devuelve su disco y su versión cuando ya está entera;

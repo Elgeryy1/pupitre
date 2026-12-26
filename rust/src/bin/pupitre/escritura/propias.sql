@@ -210,6 +210,12 @@ CREATE TABLE IF NOT EXISTS suspendidos(
   escritorio TEXT PRIMARY KEY, archivo TEXT NOT NULL, sello TEXT NOT NULL DEFAULT '',
   bytes INTEGER NOT NULL, desde REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS suspender_inactivos(escritorio TEXT PRIMARY KEY);
+-- La memoria guardada de uno de otro servidor está allí, y allí se borra. Como los puntos (ver arriba).
+CREATE TRIGGER IF NOT EXISTS nodo_memoria_suelta AFTER DELETE ON suspendidos
+WHEN old.escritorio IN (SELECT escritorio FROM nodo_escritorios) BEGIN
+  INSERT OR IGNORE INTO nodo_borrar SELECT nodo,old.archivo FROM nodo_escritorios WHERE escritorio=old.escritorio;
+  DELETE FROM sobrantes WHERE volumen=old.archivo;
+END;
 -- Tablas que solo tiene el servidor en Rust: no entran en el esquema común con Python.
 CREATE TABLE IF NOT EXISTS almacen_paquetes(
   id INTEGER PRIMARY KEY CHECK(id=1), activo INTEGER NOT NULL, tope INTEGER NOT NULL, sitios TEXT NOT NULL);

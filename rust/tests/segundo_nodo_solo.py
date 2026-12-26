@@ -187,7 +187,7 @@ async def probar():
                 red = await p.crear("Con red", red_practicas="personal")
                 assert p.fila(red)["nodo"] == 0, "una red de prácticas vive en el principal"
                 await p.crear("Con red forzada", cod=409, red_practicas="personal", nodo=i1)
-                for ruta, datos_ in ((f"escritorios/{en1[0]}/descartar", {}), (f"discos/{en1[0]}/ampliar", {"gib": 40})):
+                for ruta, datos_ in ((f"discos/{en1[0]}/liberar", {}), (f"discos/{en1[0]}/ampliar", {"gib": 40})):
                     c, r = await p("POST", ruta, datos_)
                     assert c == 409 and "otro servidor" in r["error"], (ruta, c, r)
 
@@ -225,7 +225,7 @@ async def probar():
 
                 # Lo que solo vale en el principal se niega antes de hacer nada, con el escritorio apagado y en marcha.
                 NEGADAS = [
-                    ("POST", "escritorios/{}/descartar", {}),
+
                     ("POST", "discos/{}/ampliar", {"disco": 40}), ("POST", "discos/{}/publicar", {"nombre": "Copia"}),
                     ("POST", "discos/{}/liberar", {}),
                     ("GET", "windows/{}", None), ("POST", "windows/{}/cd", {}),
@@ -240,12 +240,10 @@ async def probar():
                     for metodo, ruta, cuerpo in NEGADAS:
                         c, r = await p(metodo, ruta.format(x), cuerpo)
                         assert c == 409 and "otro servidor" in r["error"], (ruta, c, r)
-                    c, r = await p("POST", f"escritorios/{x}/suspender", {})
-                    assert c == 409, (c, r)
                     assert antes == (p.fila(x), uno.vivos(), uno.discos(), p.sql("SELECT * FROM escritorios WHERE id=?", x))
                     assert ordenes == {o: len(uno.ordenes(o)) for o in ordenes}
                     # Quien no lo ve se entera de lo mismo que con cualquier otro.
-                    c, r = await p("POST", f"escritorios/{x}/descartar", {}, rol="alumno")
+                    c, r = await p("POST", f"discos/{x}/ampliar", {"gib": 40}, rol="alumno")
                     assert c in (403, 404) and "servidor" not in r["error"], (c, r)
                 # Ninguna petición le pone a uno de un nodo algo que allí no sabe tener: se deshace entera.
                 antes = p.sql("SELECT * FROM escritorios WHERE id=?", m1)
@@ -949,10 +947,124 @@ async def puntos():
     print("segundo_nodo_solo puntos: bien")
 
 
+async def suspender():
+    """Suspender y seguir en un nodo: la memoria se queda allí, no cuenta hasta que está entera y se borra cuando ya no vale."""
+    os.environ["VDI_RAM_MAX"] = "4096"
+    os.environ["VDI_PRUEBA_COMPARTIDA"] = "1"
+    async with portales(preparar) as (_, _, datos, sesiones):
+        uno = Nodo(datos.parent, "uno", 40000)
+        poner_plantilla(datos)
+        async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
+            def memorias():
+                return sorted(d for d in uno.discos() if d.endswith(".save"))
+
+            async def sin_memorias():
+                await hasta(lambda: not memorias() and not p.sql("SELECT 1 FROM suspendidos"), f"sin memorias: {memorias()}")
+                assert not p.sql("SELECT 1 FROM sobrantes WHERE volumen LIKE '%.save'")
+
+            async with rust(datos) as url:
+                p = Portal(cliente, url, datos, sesiones)
+                await alta(p, uno)
+                i = await p.crear("Para suspender", encender=True)
+                await queda(p, i, "listo")
+                uuid = p.fila(i)["uuid"]
+
+                await p("POST", f"escritorios/{i}/suspender", {}, estado=200)
+                await queda(p, i, "suspendido")
+                assert not uno.vivos() and len(memorias()) == 1, (uno.vivos(), memorias())
+                assert (uno.c / "mios" / memorias()[0]).exists()
+                c, r = await p("POST", f"escritorios/{i}/restaurar", {})
+                assert c == 409 and "suspendido" in r["error"], (c, r)
+                await p("POST", f"escritorios/{i}/encender", {}, estado=200)
+                await queda(p, i, "listo")
+                assert set(uno.vivos()) == {uuid} and uno.ordenes("reanudar")
+                await sin_memorias()
+
+                # Cortado antes de guardar: sigue suspendiéndose, y al volver se guarda una sola vez.
+                uno.poner("corte", "suspender")
+                await p("POST", f"escritorios/{i}/suspender", {}, estado=200)
+                await asyncio.sleep(2)
+                assert p.fila(i)["estado"] == "suspendiendo" and set(uno.vivos()) == {uuid}, p.fila(i)
+                await p("POST", f"escritorios/{i}/apagar", {}, estado=409)
+                uno.quitar("corte")
+                await queda(p, i, "suspendido")
+                assert len(memorias()) == 1
+
+                # Sin poder recuperarlo, sigue suspendido y con su memoria.
+                disco = uno.c / "discos" / p.fila(i)["volumen"]
+                bueno = disco.read_bytes()
+                disco.write_bytes(b"cambiado")
+                await p("POST", f"escritorios/{i}/encender", {}, estado=200)
+                await hasta(lambda: "No se ha podido recuperar" in p.fila(i)["aviso"], f"aviso: {p.fila(i)}")
+                assert p.fila(i)["estado"] == "suspendido" and len(memorias()) == 1 and not uno.vivos()
+                disco.write_bytes(bueno)
+
+                # Descartar borra la memoria del nodo.
+                await p("POST", f"escritorios/{i}/descartar", {}, estado=200)
+                await queda(p, i, "apagado")
+                await sin_memorias()
+
+                # La memoria se guardó pero la respuesta se perdió con el portal parado: al volver consta.
+                await p("POST", f"escritorios/{i}/encender", {}, estado=200)
+                await queda(p, i, "listo")
+                uno.poner("corte", "suspender")
+                await p("POST", f"escritorios/{i}/suspender", {}, estado=200)
+                await asyncio.sleep(1)
+            archivo = None
+            with closing(sqlite3.connect(datos / "portal.db")) as db:
+                archivo = db.execute("SELECT archivo FROM suspendidos").fetchone()[0]
+            e = uno.estado()
+            del e["vivos"][uuid]
+            e["discos"][archivo] = {"capacidad": 0, "base": None}
+            uno.poner("estado.json", json.dumps(e))
+            (uno.c / "discos" / archivo).write_text(f"memoria de {uuid}")
+            (uno.c / "mios" / archivo).touch()
+            uno.quitar("corte")
+            async with rust(datos) as url:
+                p = Portal(cliente, url, datos, sesiones)
+                await queda(p, i, "suspendido")
+                assert memorias() == [archivo]
+
+                # Sin conexión no se admite nada; con programa antiguo no se suspende.
+                uno.poner("caido")
+                await estado_de(p, "uno", "sin-conexion")
+                for orden in ("encender", "descartar"):
+                    c, r = await p("POST", f"escritorios/{i}/{orden}", {})
+                    assert c == 409 and "no contesta" in r["error"], (orden, c, r)
+                uno.quitar("caido")
+                await estado_de(p, "uno", "conectado")
+
+                # Eliminarlo suspendido no deja la memoria allí.
+                p.sql("DELETE FROM papelera")
+                await p("DELETE", f"escritorios/{i}", estado=200)
+                f = p.fila(i)
+                if f and f["estado"] == "papelera":
+                    await p("DELETE", f"papelera/{p.sql('SELECT id FROM papelera WHERE objeto=?', i)[0][0]}", estado=200)
+                await hasta(lambda: p.fila(i) is None, "se elimina")
+                await sin_memorias()
+
+                j = await p.crear("Antiguo", encender=True)
+                await queda(p, j, "listo")
+                uno.poner("viejo")
+                n = (await p.nodos())["uno"]["miradas"]
+
+                async def otra():
+                    return (await p.nodos())["uno"]["miradas"] > n + 1
+                await hasta(otra, "se vuelve a mirar")
+                fila = p.fila(j)
+                c, r = await p("POST", f"escritorios/{j}/suspender", {})
+                assert c == 409 and "actualizar" in r["error"] and p.fila(j) == fila, (c, r)
+                _, x = await p("GET", f"escritorios/{j}/suspender", estado=200)
+                assert "actualizar" in x["motivo"], x
+                assert p.sql("PRAGMA integrity_check") == [("ok",)] and not p.sql("PRAGMA foreign_key_check")
+    print("segundo_nodo_solo suspender: bien")
+
+
 if __name__ == "__main__":
     asyncio.run(probar())
     asyncio.run(restaurando())
     asyncio.run(puntos())
+    asyncio.run(suspender())
     asyncio.run(caida_a_medias())
     asyncio.run(con_almacenes())
     asyncio.run(por_ssh())

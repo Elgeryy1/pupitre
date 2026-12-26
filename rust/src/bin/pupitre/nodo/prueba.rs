@@ -171,6 +171,39 @@ impl Aqui for Prueba {
         let _ = fs::remove_file(self.archivo(nombre));
         Ok(())
     }
+    fn suspender(&mut self, uuid: &str, archivo: &str) -> Result<(), Error> {
+        fs::write(self.archivo(archivo), format!("memoria de {uuid}"))?;
+        self.cambiar(|v| {
+            v["discos"][archivo] = json!({"capacidad":0,"base":null});
+            if let Some(m) = v["vivos"].as_object_mut() {
+                m.remove(uuid);
+            }
+            Ok(())
+        })
+    }
+    fn memoria_guardada(&self, archivo: &str) -> Result<Option<i64>, Error> {
+        Ok(fs::metadata(self.archivo(archivo))
+            .ok()
+            .map(|m| m.len().try_into().unwrap_or(i64::MAX)))
+    }
+    fn sello(&self, volumen: &str) -> Result<String, Error> {
+        let mut f = File::open(self.archivo(volumen))?;
+        Ok(super::huella(&mut f)?)
+    }
+    fn reanudar(&mut self, uuid: &str, archivo: &str, xml: &str) -> Result<(), Error> {
+        let memoria = fs::read_to_string(self.archivo(archivo))?;
+        if memoria != format!("memoria de {uuid}") {
+            return Err("Esa memoria no es de este escritorio.".into());
+        }
+        // El disco que dice la definición, como haría libvirt.
+        let volumen = xml
+            .split("/vdi/")
+            .filter_map(|t| t.split('"').next())
+            .find(|d| d.ends_with(".qcow2") && !d.contains("-plantilla"))
+            .ok_or("La definición no tiene disco.")?
+            .to_owned();
+        self.encender(uuid, &volumen, xml)
+    }
     fn encender(&mut self, uuid: &str, volumen: &str, xml: &str) -> Result<(), Error> {
         if !xml.contains(uuid) || !xml.contains(volumen) {
             return Err("La definición no es de este escritorio.".into());

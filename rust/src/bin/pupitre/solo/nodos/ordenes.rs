@@ -5,7 +5,7 @@ use central::Nuevo;
 use personas::conflicto;
 
 /// No dice dónde está el escritorio más de lo que ya dicen los otros avisos.
-const ANTIGUO: &str = "Para esto, administración tiene que actualizar Pupitre donde está este escritorio. No se ha tocado nada.";
+pub(crate) const ANTIGUO: &str = "Para esto, administración tiene que actualizar Pupitre donde está este escritorio. No se ha tocado nada.";
 
 /// Lo último que se supo de su nodo, si contesta y entiende la orden. El error es el aviso para quien lo pidió.
 fn listo(c: &Contexto<'_>, nodo: i64, orden: &str) -> Result<Result<Vista, Cambio>, Error> {
