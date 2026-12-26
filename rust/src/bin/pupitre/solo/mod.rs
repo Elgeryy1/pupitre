@@ -229,6 +229,9 @@ pub(super) struct PortalSolo {
     taller: taller::Taller,
     entregar: Arc<tokio::sync::Notify>,
     discos: Mutex<()>,
+    /// Las pruebas acortan la espera entre dos intentos de lo que ha fallado.
+    #[cfg(test)]
+    descanso: std::sync::OnceLock<Duration>,
     almacenes: Arc<almacenes::Almacenes>,
     traslado: Mutex<Option<almacenes_portal::Traslado>>,
 }
@@ -940,7 +943,15 @@ impl PortalSolo {
         if instalacion.is_none() {
             puesta::olvidar_codigo(base)?;
         }
-        let copias = copias::Copias::abrir(datos, &mut bd)?;
+        let copias = copias::Copias::abrir(
+            datos,
+            &mut bd,
+            &std::env::var("PUPITRE_LIBVIRT").unwrap_or_default(),
+            almacenes
+                .nombres()
+                .iter()
+                .filter_map(|n| almacenes.carpeta(n)),
+        )?;
         windows::preparar(&mut bd, &mut motor, datos, ahora)?;
         cuidado::preparar(&mut bd, &mut motor, datos)?;
         cuidar_discos::preparar(&mut bd, datos)?;
@@ -985,6 +996,8 @@ impl PortalSolo {
             puente,
             entregar: Default::default(),
             discos: Default::default(),
+            #[cfg(test)]
+            descanso: Default::default(),
             estado: Mutex::new(Estado {
                 asistente: asistente::Asistente::nuevo(
                     aula.permitidos.clone(),

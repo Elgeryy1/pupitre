@@ -1,8 +1,6 @@
 //! Dónde está de verdad una carpeta: en este disco, en otro o en otro equipo. Y las órdenes para montar un NAS o un disco externo, que ejecuta quien administra.
 //! Solo lee /proc, /sys y lo que udev deja a la vista.
 use super::{Fallo, Res, formato, mal};
-/// Dónde guarda los escritorios el motor de verdad.
-use crate::motor::CARPETA as ESCRITORIOS;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
@@ -131,7 +129,8 @@ fn discos(m: &Montaje) -> BTreeSet<String> {
     fisicos(&m.numero, bloques)
 }
 /// donde: red (otro equipo), otro (otro disco), mismo (que los escritorios), memoria o desconocido.
-pub(super) fn sitio(ruta: &Path) -> Res<(&'static str, String)> {
+/// `escritorios` son las carpetas donde están sus discos. Si no se ven todas desde aquí, no se asegura que sea otro disco.
+pub(super) fn sitio(ruta: &Path, escritorios: &[PathBuf]) -> Res<(&'static str, String)> {
     let Some(m) = montaje(&resolver(ruta), actual()?) else {
         return Ok(("desconocido", String::new()));
     };
@@ -142,16 +141,32 @@ pub(super) fn sitio(ruta: &Path) -> Res<(&'static str, String)> {
     if MEMORIA.contains(&m.tipo.as_str()) {
         return Ok(("memoria", String::new()));
     }
-    let alli = montaje(&resolver(Path::new(ESCRITORIOS)), actual()?);
-    let (aqui, alli) = (discos(&m), alli.map(|m| discos(&m)).unwrap_or_default());
-    let donde = if aqui.is_empty() || alli.is_empty() {
-        "desconocido"
-    } else if aqui.is_disjoint(&alli) {
-        "otro"
-    } else {
-        "mismo"
-    };
-    Ok((donde, String::new()))
+    let aqui = discos(&m);
+    let mut todas = !aqui.is_empty() && !escritorios.is_empty();
+    for c in escritorios {
+        // Una carpeta que no está aquí caería en el montaje de la raíz y diría lo que no es.
+        let alli = if c.is_dir() {
+            montaje(&resolver(c), actual()?).map(|m| discos(&m))
+        } else {
+            None
+        };
+        let alli = alli.unwrap_or_default();
+        if !aqui.is_disjoint(&alli) {
+            return Ok(("mismo", String::new()));
+        }
+        todas &= !alli.is_empty();
+    }
+    Ok((if todas { "otro" } else { "desconocido" }, String::new()))
+}
+/// Las carpetas de los escritorios que se pueden mirar desde el portal. Con el motor en otro equipo, ninguna.
+pub(super) fn escritorios(uri: &str, otras: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    // `qemu:///system` es de aquí; `qemu+ssh://equipo/system`, no.
+    if uri.split_once("://").is_some_and(|x| !x.1.starts_with('/')) {
+        return vec![];
+    }
+    std::iter::once(PathBuf::from(crate::motor::CARPETA))
+        .chain(otras)
+        .collect()
 }
 /// (libre, total) en bytes, como `shutil.disk_usage`.
 pub(super) fn espacio(ruta: &Path) -> Res<(u64, u64)> {
@@ -166,7 +181,7 @@ pub(super) struct Mirada {
     pub(super) total: u64,
 }
 /// Prueba una carpeta que ya existe: dónde está, si se puede escribir y cuánto queda.
-pub(super) fn mirar(c: &Path) -> Res<Mirada> {
+pub(super) fn mirar(c: &Path, escritorios: &[PathBuf]) -> Res<Mirada> {
     let prueba = c.join(format!(".pupitre-{:08x}", rand::random::<u32>()));
     let texto = b"Prueba de escritura. Se puede borrar.\n";
     let escribe = formato::crear(&prueba)
@@ -177,7 +192,7 @@ pub(super) fn mirar(c: &Path) -> Res<Mirada> {
         Err(e) => e.kind() == io::ErrorKind::NotFound,
         Ok(()) => true,
     };
-    let ((donde, equipo), (libre, total)) = (sitio(c)?, espacio(c)?);
+    let ((donde, equipo), (libre, total)) = (sitio(c, escritorios)?, espacio(c)?);
     Ok(Mirada {
         donde,
         equipo,
@@ -393,6 +408,36 @@ mod pruebas {
             let m = montaje(Path::new(ruta), montajes(t)).map(|m| m.tipo);
             assert_eq!(m.as_deref(), Some(tipo), "{ruta}");
         }
+    }
+    #[test]
+    fn mismo_disco_que_los_escritorios() -> Result<(), Fallo> {
+        // Junto al código y no en /tmp, que suele estar en memoria.
+        let d = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR"))?;
+        let (copias, discos) = (d.path().join("copias"), d.path().join("discos"));
+        fs::create_dir(&copias)?;
+        fs::create_dir(&discos)?;
+        let falta = d.path().join("no-esta");
+        let donde = |l: &[PathBuf]| sitio(&copias, l).map(|x| x.0);
+        assert_eq!(donde(std::slice::from_ref(&discos))?, "mismo");
+        // Basta con que un almacén comparta disco.
+        assert_eq!(donde(&[falta.clone(), discos.clone()])?, "mismo");
+        // Lo que no se ve no se compara.
+        assert_eq!(donde(&[falta])?, "desconocido");
+        assert_eq!(donde(&[])?, "desconocido");
+        // Con el motor en otro equipo no se mira nada, aunque haya carpetas que se llamen igual.
+        for uri in [
+            "qemu+ssh://usuario@equipo/system",
+            "qemu+tcp://equipo/system",
+        ] {
+            assert!(escritorios(uri, [discos.clone()]).is_empty(), "{uri}");
+        }
+        for uri in ["", "qemu:///system", "qemu+unix:///system?socket=/x"] {
+            assert!(
+                escritorios(uri, [discos.clone()]).contains(&discos),
+                "{uri}"
+            );
+        }
+        Ok(())
     }
     #[test]
     fn ordenes_de_un_disco() -> Result<(), Fallo> {

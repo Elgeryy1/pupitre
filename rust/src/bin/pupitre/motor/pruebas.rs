@@ -141,6 +141,10 @@ impl Falso {
             ..Mundo::default()
         };
     }
+    /// Cambia lo que falla sin tocar lo que hay.
+    pub fn fallar(&self, fallos: Value) {
+        cerrar(&self.0).fallos = fallos;
+    }
     /// Apunta la llamada y hace su efecto, salvo que toque otra cosa.
     fn hacer(
         &self,

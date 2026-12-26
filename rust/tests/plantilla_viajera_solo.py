@@ -30,6 +30,8 @@ ORDEN.chmod(0o755)
 os.environ["VDI_PRUEBA_LIBRE"] = str(LIBRE)
 SIN_SITIO = APARTE / "sin-sitio"
 os.environ["VDI_PRUEBA_SIN_SITIO"] = str(SIN_SITIO)
+AL_LEER = APARTE / "sin-sitio-al-leer"
+os.environ["VDI_PRUEBA_SIN_SITIO_AL_LEER"] = str(AL_LEER)
 os.environ["VDI_PRUEBA_QEMU_IMG"] = str(ORDEN)
 
 
@@ -475,14 +477,14 @@ async def sacar_lleno(a):
     """El disco se llena al copiar las capas, al convertir y al escribir lo que acompaña al disco."""
     for como in ("copiar", "convertir", "indice"):
         if como == "copiar":
-            SIN_SITIO.touch()
+            AL_LEER.touch()
         else:
             FALLA.write_text(como)
         i = await a.sacar("bbbbbbbbbbbb")
         f = await a.esperar(i)
         assert f["estado"] == "error" and "No queda sitio" in f["aviso"], (como, f)
         assert [x.name for x in a.carpeta(i).iterdir()] == ["ficha.json"], como
-        SIN_SITIO.unlink(missing_ok=True)
+        AL_LEER.unlink(missing_ok=True)
         FALLA.unlink(missing_ok=True)
         LIBRE.write_text(str(10**12))
         await a.borrar(i)
