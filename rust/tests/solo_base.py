@@ -1,4 +1,5 @@
 """Dos bases aisladas que se comparan por HTTP. La de Rust se lee una vez parado."""
+import random
 from contextlib import asynccontextmanager, closing
 import asyncio
 import base64
@@ -34,6 +35,25 @@ SH_CON_PLAZO = "exec timeout -k 2 \"$1\" /bin/sh -c '" + SH_LEE + "'"
 PS_ARRANQUE = ("$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false;"
                r'$a=ConvertFrom-Json ([Console]::In.ReadToEnd());$g=$a[0];$a=@($a|select -Skip 1);. ([scriptblock]::Create($g+"`nif(-not `$?){exit 1}"))')
 PS_ARG = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", base64.b64encode(PS_ARRANQUE.encode("utf-16-le")).decode()]
+
+
+def tramo_de_puertos():
+    """Para las pruebas que hacen de tarjeta de red: su portal reparte puertos desde un trozo al azar y libre.
+    Todos empiezan si no en el 20000 y, a la vez, se quitan el puerto unos a otros."""
+    while True:
+        primero=random.randrange(21000,27900)
+        abiertos=[]
+        try:
+            for p in range(primero,primero+40):
+                abiertos.append(socket.socket(socket.AF_INET,socket.SOCK_DGRAM))
+                abiertos[-1].bind(("127.0.0.1",p))
+            break
+        except OSError:
+            pass
+        finally:
+            for s in abiertos:
+                s.close()
+    os.environ["VDI_PRUEBA_PUERTOS"]=str(primero)
 
 
 def por_la_entrada(guion, datos):
