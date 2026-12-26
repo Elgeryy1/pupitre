@@ -224,7 +224,16 @@ async def main():
                     return "error" in (await orden(f"{nodo_v.orden} vol-key {ruta}", falla=False)).lower()
                 await hasta(mira, f"se borra {ruta} en el nodo", 90)
 
-            # Restaurar, en marcha y parado: disco nuevo, el de antes borrado, y arranca de él.
+            async def apartado_o_borrado(ruta):
+                """El disco de antes: guardado como punto si en su categoría se guarda lo eliminado; borrado si no, o al quitar el punto."""
+                guardados = [x for x in (await pedir("GET", f"discos/{i}"))["puntos"] if x["nombre"] == "Antes de restaurar"]
+                if guardados:
+                    assert "error" not in (await orden(f"{nodo_v.orden} vol-key {ruta}")).lower()
+                    for x in guardados:
+                        await pedir("DELETE", f"discos/{i}/puntos/{x['id']}")
+                await ya_no_esta(ruta)
+
+            # Restaurar, en marcha y parado: disco nuevo, el de antes guardado o borrado, y arranca de él.
             if maquina:
                 await accion("encender")
                 await en("listo")
@@ -236,14 +245,14 @@ async def main():
                     return e["estado"] == "listo" and await disco() != antes_disco if maquina in await nodo_v.vivas() else False
                 await hasta(cambiado, "restaurado en marcha", 300)
                 await donde(True)
-                await ya_no_esta(antes_disco)
+                await apartado_o_borrado(antes_disco)
                 await consola()
                 antes_disco = await disco()
                 await accion("forzar")
                 await en("apagado")
                 await accion("restaurar")
                 await en("apagado")
-                await ya_no_esta(antes_disco)
+                await apartado_o_borrado(antes_disco)
                 await donde(False)
                 await accion("encender")
                 await en("listo")
