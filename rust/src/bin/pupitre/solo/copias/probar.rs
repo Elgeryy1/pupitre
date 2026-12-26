@@ -159,11 +159,13 @@ impl PortalSolo {
     ) -> Result<(), Error> {
         let marcha = Marcha { corte, sigue };
         if let Some(b) = &x.base {
+            k.prever(base, b.archivo.largo);
             k.recibir(base, &mut Lee::nuevo(de, &b.archivo, &marcha, clave)?, None)?;
             k.incorporar(base, b.capacidad, None)?;
         }
         let mut datos = Lee::nuevo(de, &x.disco.archivo, &marcha, clave)?;
         let suya = x.base.as_ref().map(|_| base);
+        k.prever(volumen, x.disco.archivo.largo);
         if let Some(b) = &x.base {
             let mut datos = motor::con_base(datos, &b.volumen, &k.ruta(base))?;
             k.recibir(volumen, &mut datos, suya)?;

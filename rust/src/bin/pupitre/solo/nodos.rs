@@ -455,6 +455,9 @@ impl Motor for Varios {
     fn recibir(&self, nombre: &str, datos: &mut dyn Read, base: Option<&str>) -> Res<()> {
         self.aqui.recibir(nombre, datos, base)
     }
+    fn prever(&self, nombre: &str, largo: u64) {
+        self.aqui.prever(nombre, largo);
+    }
     fn incorporar(&mut self, nombre: &str, capacidad: i64, base: Option<&str>) -> Res<()> {
         self.aqui.incorporar(nombre, capacidad, base)
     }

@@ -424,6 +424,9 @@ impl Motor for Kvm {
     fn recibir(&self, nombre: &str, datos: &mut dyn Read, base: Option<&str>) -> Res<()> {
         self.a.recibir(nombre, datos, base)
     }
+    fn prever(&self, nombre: &str, largo: u64) {
+        self.a.prever(nombre, largo)
+    }
     fn incorporar(&mut self, nombre: &str, capacidad: i64, base: Option<&str>) -> Res<()> {
         self.a.incorporar(nombre, capacidad, base)
     }

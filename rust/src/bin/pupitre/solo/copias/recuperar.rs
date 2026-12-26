@@ -165,10 +165,12 @@ impl Obra<'_> {
         nuevo: &str,
         capacidad: i64,
         base: Option<&str>,
+        largo: u64,
     ) -> Res<()> {
         let motor = self.apartar(nuevo)?;
         self.nuevos
             .push((nuevo.into(), capacidad, base.map(str::to_owned)));
+        motor.prever(nuevo, largo);
         let mut datos = motor.con_la_base_de_aqui(datos, base)?;
         Ok(motor.recibir(nuevo, &mut datos, base)?)
     }
@@ -191,6 +193,7 @@ impl Obra<'_> {
         // La huella se comprueba sobre lo que se lee de la copia, antes de cambiar nada.
         let datos = Lee::nuevo(copia, &d.archivo, marcha, clave)?;
         let mut datos = motor.con_la_base_de_aqui(datos, d.base.as_deref())?;
+        motor.prever(nuevo, d.archivo.largo);
         Ok(motor.recibir(nuevo, &mut datos, d.base.as_deref())?)
     }
     /// Un disco entero, sin base, que llega de fuera. Cuenta desde `terminar`.
@@ -199,9 +202,11 @@ impl Obra<'_> {
         nuevo: &str,
         capacidad: i64,
         datos: &mut dyn io::Read,
+        largo: u64,
     ) -> Res<()> {
         let motor = self.apartar(nuevo)?;
         self.nuevos.push((nuevo.into(), capacidad, None));
+        motor.prever(nuevo, largo);
         Ok(motor.recibir(nuevo, datos, None)?)
     }
     /// Todo a la vez: si falla el apunte, los discos no cuentan.
@@ -263,6 +268,7 @@ impl<'a> Obra<'a> {
         self.nuevos
             .push((nuevo.into(), x.capacidad, x.base.clone()));
         let mut datos = Sumado(motor.leer_disco(origen)?, Sha256::new());
+        motor.prever(nuevo, x.largo);
         motor.recibir(nuevo, &mut datos, x.base.as_deref())?;
         let huella = base16ct::lower::encode_string(&datos.1.finalize());
         Ok((huella, i64::try_from(x.ocupado)?))

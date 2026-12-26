@@ -17,6 +17,14 @@ use std::{
 
 static COPIAS: espacio::Apalabrado = espacio::Apalabrado::nuevo();
 const FALLO: &str = "No se ha podido completar la operación.";
+/// Lo que dicen `qemu-img` o libvirt cuando no queda sitio, dicho para quien no sabe qué es eso.
+fn sin_sitio(fallo: &str) -> &str {
+    if fallo.contains("No space left on device") {
+        espacio::NO_QUEDA
+    } else {
+        fallo
+    }
+}
 const CONGELADO: &str =
     "En pausa: el servidor se ha quedado sin disco. No lo pares. Seguirá solo cuando haya sitio.";
 const TARDA: &str = "Tarda más de lo normal. Puedes abrirlo para ver qué ocurre.";
@@ -661,6 +669,7 @@ impl PortalSolo {
             central::SIN_WINDOWS,
             "El almacén «",
         ];
+        let fallo = sin_sitio(fallo);
         let publico = publico.iter().any(|x| fallo.starts_with(x));
         let (nuevo, aviso) = match estado {
             "creando" => ("error", if publico { fallo } else { FALLO }),
@@ -1126,5 +1135,17 @@ mod pruebas {
             "La gráfica está reservada."
         );
         assert_eq!(porque("listo", "Tarda en arrancar."), "");
+    }
+}
+
+#[cfg(test)]
+mod pruebas_sin_sitio {
+    use super::*;
+
+    #[test]
+    fn crear_sin_sitio_dice_que_no_queda_sitio() {
+        let qemu = "error: internal error: Child process (qemu-img create) unexpected exit status 1: qemu-img: a.qcow2: Could not write qcow2 header: No space left on device";
+        assert_eq!(sin_sitio(qemu), espacio::NO_QUEDA);
+        assert_eq!(sin_sitio("otra cosa"), "otra cosa");
     }
 }

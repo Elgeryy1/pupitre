@@ -263,6 +263,8 @@ pub trait Motor {
     ) -> Result<(), Error> {
         Err("No se puede escribir el disco.".into())
     }
+    /// Lo que medirá el archivo que se va a `recibir`, para reservar antes su sitio.
+    fn prever(&self, _nombre: &str, _largo: u64) {}
     fn incorporar(
         &mut self,
         _nombre: &str,

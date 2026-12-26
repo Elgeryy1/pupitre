@@ -158,6 +158,30 @@ fn renombrar(prefijo: &str, cosa: &Cosa) -> String {
     }
 }
 
+/// ¿Es que no queda sitio? Lo dicen el sistema, libvirt, `qemu-img` y SQLite, cada uno a su manera.
+fn sin_sitio(motivo: &str) -> bool {
+    [
+        "No space left on device",
+        "database or disk is full",
+        "no storage space",
+    ]
+    .iter()
+    .any(|x| motivo.contains(x))
+}
+/// Lo que se contesta cuando no es culpa de lo que se ha pedido.
+fn averia_de_almacenes(motivo: &str) -> (StatusCode, &'static str) {
+    if sin_sitio(motivo) {
+        return (
+            StatusCode::INSUFFICIENT_STORAGE,
+            "No queda sitio en el disco del servidor. Libera sitio y vuelve a intentarlo.",
+        );
+    }
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Ahora no se puede preguntar por los discos. Espera un momento y vuelve a intentarlo. Si sigue así, avisa a quien administra el servidor.",
+    )
+}
+
 /// Va contando y resumiendo lo que pasa. Las pruebas lo frenan o lo llenan a mitad.
 struct Cuenta<'a> {
     datos: Box<dyn Read + 'a>,
@@ -223,7 +247,12 @@ impl PortalSolo {
         };
         match res.map_err(Fallo::from) {
             Err(Fallo::Problema(c, s)) => Ok(error(c, &s)),
-            r => Ok(r.inspect_err(|e| eprintln!("almacenes: {e}"))?),
+            Err(e) => {
+                eprintln!("almacenes: {e}");
+                let (codigo, texto) = averia_de_almacenes(&e.to_string());
+                Ok(error(codigo, texto))
+            }
+            Ok(r) => Ok(r),
         }
     }
     /// Con los discos que sirven de base a otro.
@@ -336,6 +365,12 @@ impl PortalSolo {
                 if let Err(e) = std::fs::create_dir(&c)
                     && e.kind() != std::io::ErrorKind::AlreadyExists
                 {
+                    if e.kind() == std::io::ErrorKind::StorageFull {
+                        return Ok(error(
+                            StatusCode::INSUFFICIENT_STORAGE,
+                            "No queda sitio en ese almacén. Libera sitio y vuelve a intentarlo.",
+                        ));
+                    }
                     return Ok(error(
                         StatusCode::CONFLICT,
                         "No se puede crear la carpeta de copias en ese almacén.",
@@ -453,15 +488,22 @@ impl PortalSolo {
                     eprintln!("mover {} {}: {e}", cosa.tipo, cosa.id);
                     let lleno = matches!(&e, Fallo::Interno(e) if e
                         .downcast_ref::<std::io::Error>()
-                        .is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull));
+                        .is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull))
+                        || sin_sitio(&e.to_string());
                     let justo = destino
                         .as_deref()
                         .and_then(|n| p.almacenes.espacio(n))
                         .is_some_and(|x| x.1 < hace_falta);
                     let porque = match e {
-                        _ if lleno || justo => format!("No queda sitio en «{a}»."),
+                        _ if lleno || justo => {
+                            format!(
+                                "No queda sitio en «{a}». Libera sitio allí y vuelve a intentarlo."
+                            )
+                        }
                         Fallo::Problema(_, s) => s,
-                        _ => "No se ha podido mover.".into(),
+                        _ => format!(
+                            "No se ha podido mover a «{a}». Vuelve a intentarlo y, si sigue igual, avisa a quien administra el servidor."
+                        ),
                     };
                     ("mal", format!("{porque} {SIGUE}"))
                 }
@@ -551,6 +593,7 @@ impl PortalSolo {
             // Se compara con lo que se manda, que ya nombra la base donde está ahora.
             let de = motor.leer_disco(&d.viejo)?;
             let mut original = cuenta(motor.con_la_base_de_aqui(de, d.base.as_deref())?);
+            motor.prever(&d.nuevo, u64::try_from(d.largo).unwrap_or_default());
             motor.recibir(&d.nuevo, &mut original, d.base.as_deref())?;
             let original: [u8; 32] = original.resumen.finalize().into();
             if resumen(cuenta(motor.releer(&d.nuevo)?))? != original {
@@ -605,5 +648,30 @@ impl PortalSolo {
             eprintln!("Quedan discos sin recoger: {e}");
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn un_fallo_al_mirar_los_discos_no_es_un_500() {
+        for m in [
+            "error: cannot allocate 9 bytes in file 'x': No space left on device [code=38]",
+            "database or disk is full",
+        ] {
+            let (c, texto) = averia_de_almacenes(m);
+            assert_eq!(c, StatusCode::INSUFFICIENT_STORAGE, "{m}");
+            assert!(texto.contains("Libera sitio"), "{texto}");
+        }
+        for m in [
+            "El programa que mueve los escritorios no contesta. Espera un momento.",
+            "error: End of file while reading data: Input/output error",
+        ] {
+            let (c, texto) = averia_de_almacenes(m);
+            assert_eq!(c, StatusCode::SERVICE_UNAVAILABLE, "{m}");
+            assert!(texto.contains("vuelve a intentarlo"), "{texto}");
+        }
     }
 }
