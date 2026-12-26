@@ -111,7 +111,6 @@ bash contenedores/actualizar.sh deshacer                   # otra vez como estab
   verse. Los discos de escritorios creados después **no se borran**: siguen en la carpeta de discos.
 - Lo que había justo antes de volver queda en `datos/portal/volver/deshacer`. Se guardan las tres últimas de cada
   clase. Contienen cuentas: son privadas. No entran en las copias de seguridad.
-- Con una versión sin `pupitre volver` delante (la primera vez) no hay nada guardado para volver con esta orden.
 
 El motor se actualiza aparte, con los escritorios parados: `docker compose build motor && docker compose up -d`.
 
