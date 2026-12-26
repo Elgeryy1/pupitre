@@ -306,4 +306,5 @@ async def main():
     assert not ERRORES, ERRORES
     print("Aula con filtros y flechas: bien")
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
