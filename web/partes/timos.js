@@ -1,6 +1,6 @@
 // «Laboratorio de timos»: visor seguro de correos ficticios (dominios .example/.invalid).
 // Todo se pinta como texto plano con h(); nunca se interpreta HTML ni se activan enlaces.
-import { alMenos, api, avisar, cinta, confirmar, cuadro, dialogo, formulario, ganchos, h, intentar, vacio } from "../nucleo.js";
+import { alMenos, api, avisar, cinta, confirmar, cuadro, dialogo, formulario, ganchos, h, intentar, senas, vacio, volver } from "../nucleo.js";
 
 let sesiones = [], escenarios = [], senales = [], actual = null, correoSel = null, resultados = null;
 
@@ -48,7 +48,9 @@ async function abrirSesion(id) {
 function pintarVista() {
   const cont = document.querySelector(".tm-raiz");
   if (!cont) return;
+  const foco = senas(document.activeElement);
   cont.replaceChildren(construirContenido());
+  volver(foco);                                   // se pinta todo de nuevo y el foco no se puede quedar en ningún sitio
 }
 
 function crearSesion() {
