@@ -70,10 +70,14 @@ impl From<Fallo> for Fin {
     }
 }
 impl From<Error> for Fin {
-    fn from(_: Error) -> Self {
+    fn from(e: Error) -> Self {
+        if almacenes_portal::sin_sitio(&e.to_string()) {
+            return no(SIN_SITIO);
+        }
         Self::Interno
     }
 }
+const SIN_SITIO: &str = "No queda sitio en el servidor para ese archivo. Borra algún medio, plantilla o escritorio y pulsa «Reintentar».";
 fn no(m: &str) -> Fin {
     Fin::Aviso(m.into())
 }
@@ -303,3 +307,15 @@ impl Tarea {
 #[cfg(test)]
 #[path = "bajada/pruebas.rs"]
 mod pruebas;
+
+#[cfg(test)]
+mod lleno {
+    use super::*;
+
+    #[test]
+    fn una_descarga_sin_sitio_lo_dice() {
+        let e = Error::from("error: cannot allocate: No space left on device");
+        assert!(matches!(Fin::from(e), Fin::Aviso(m) if m.starts_with("No queda sitio")));
+        assert!(matches!(Fin::from(Error::from("otra cosa")), Fin::Interno));
+    }
+}
