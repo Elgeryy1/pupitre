@@ -455,9 +455,9 @@ pub(super) fn sin_motor(motivo: &str) -> bool {
     .any(|x| motivo.contains(x))
 }
 /// Las pruebas llenan el disco con un archivo: el motor simulado falla como con el almacén lleno.
-fn lleno_de_prueba() -> Result<(), Error> {
+fn lleno_de_prueba(archivo: &str) -> Result<(), Error> {
     if cfg!(debug_assertions)
-        && std::env::var_os("VDI_PRUEBA_SIN_SITIO").is_some_and(|f| Path::new(&f).exists())
+        && std::env::var_os(archivo).is_some_and(|f| Path::new(&f).exists())
     {
         return Err("error: cannot allocate: No space left on device".into());
     }
@@ -657,7 +657,7 @@ impl Motor for Simulado {
         Ok(())
     }
     fn escribir(&mut self, nombre: &str, desde: i64, dato: &[u8]) -> Result<(), Error> {
-        lleno_de_prueba()?;
+        lleno_de_prueba("VDI_PRUEBA_SIN_SITIO")?;
         if !self.propio(nombre) || !self.esta(nombre) {
             return Err("Falta el archivo.".into());
         }
@@ -764,7 +764,7 @@ impl Motor for Simulado {
     }
     fn leer_disco(&self, nombre: &str) -> Result<Box<dyn Read + Send>, Error> {
         // A quien copia, el fallo le llega a mitad, como al escribir lo que va leyendo.
-        if let Err(e) = lleno_de_prueba() {
+        if let Err(e) = lleno_de_prueba("VDI_PRUEBA_SIN_SITIO_AL_LEER") {
             struct Falla(String);
             impl Read for Falla {
                 fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
@@ -787,7 +787,7 @@ impl Motor for Simulado {
         let tmp = ruta.with_file_name(format!(".{nombre}.a-medias"));
         let _ = std::fs::remove_file(&tmp);
         let mut guardar = || -> Result<(), Error> {
-            lleno_de_prueba()?;
+            lleno_de_prueba("VDI_PRUEBA_SIN_SITIO")?;
             let mut f = File::options()
                 .read(true)
                 .write(true)
