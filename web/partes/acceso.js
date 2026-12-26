@@ -47,9 +47,12 @@ const FALLOS = {
 const enlace = (texto, hacer) => h("button", { type: "button", class: "enlace", onclick: hacer }, texto);
 const volver = () => enlace("Volver a la entrada", () => { limpiarRuta(); reiniciar(); });
 
+// El enlace de un correo («#reservas», «#servidor») se conserva hasta entrar; lo que quede de una sesión anterior, no.
+let llegada = ["#reservas", "#servidor"].includes(location.hash) ? location.hash : null;
+ganchos.salir.push(() => { llegada = null; });
 ganchos.entrada.push(async () => {
   const [que, cual] = location.hash.slice(1).split("/"), d = await api("acceso/entrada"), f = document.querySelector(".puerta form"), v = sesion.apuntado();
-  if (que) limpiarRuta();
+  if (que && location.hash !== llegada) limpiarRuta();
   f?.before(...[d.mantenimiento && nota({ titulo: "En mantenimiento", texto: d.mantenimiento, tono: "ojo" }), v && h("p", { class: "nota guia", role: "status" }, `${CERRADA[v.por] || CERRADA[""]} Entra otra vez y volverás a donde estabas.`), que === "entrada" && FALLOS[cual] && h("p", { class: "nota mal", role: "alert" }, FALLOS[cual]), ...d.mensajes.map((a) => nota(a))].filter(Boolean));
   if (f && !d.formulario) f.hidden = true;
   return [
@@ -91,7 +94,7 @@ ganchos.salir.push(() => { dentro = null; sesion.olvidar(); sesion.parar(); });
 ganchos.puerta.push((r) => {
   if (!yo) { if (dentro) sesion.apuntar(dentro); dentro = null; sesion.parar(); return false; }
   if (yo.cambiar || r.pendiente) return false;
-  dentro = yo.id; sesion.vigilar(yo.id, reiniciar);
+  dentro = yo.id; llegada = null; sesion.vigilar(yo.id, reiniciar);
   const a = sesion.destino(yo.id);
   if (a?.startsWith("/consola")) { location.replace(a); return true; }
   if (a) history.replaceState(null, "", a);
