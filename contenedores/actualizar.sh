@@ -37,7 +37,13 @@ done
 
 if [ "$ORDEN" = volver ]; then
   hay anterior && hay nueva || { echo "No hay una versión de antes guardada. No se ha cambiado nada."; exit 1; }
-  volver_ mirar $DATOS || exit 1
+  # La base solo se puede leer con el portal parado. Con --si no hace falta mirar aparte: «volver» lo dice igual.
+  if [ -z "$SI" ]; then
+    docker compose stop portal
+    MAL=; volver_ mirar $DATOS || MAL=1
+    docker compose start portal
+    [ -z "$MAL" ] || exit 1
+  fi
   seguro "¿Volver a la versión de antes? La web se corta un momento."
   docker compose stop portal
   volver_ volver --si $DATOS || { docker compose start portal; exit 1; }
@@ -64,7 +70,20 @@ if [ "$ORDEN" = deshacer ]; then
   exit 0
 fi
 
-# Actualizar. Construir no cambia nada de lo que está en marcha.
+# Actualizar. Construir no cambia nada de lo que está en marcha, pero sí las etiquetas, y Docker puede olvidar la imagen
+# que se queda sin ninguna: antes se le pone otra a la de cada contenedor.
+if [ ! -f "$MARCA" ]; then
+  for i in $IMAGENES; do
+    parte=${i##*/}; parte=${parte%:*}
+    c=$(docker compose ps -aq "$parte")
+    [ -n "$c" ] || continue
+    docker tag "$(docker inspect -f '{{.Image}}' "$c")" "${i%:*}:puesta" 2>/dev/null || {
+      echo "La imagen en marcha de «$parte» ya no está (¿se ha construido a mano?). No se ha cambiado nada."
+      echo "Ponla con «docker compose up -d $PARTES» y vuelve a ejecutar esto."
+      exit 1
+    }
+  done
+fi
 docker compose build $PARTES
 if [ ! -f "$MARCA" ]; then
   : >"$MARCA.nuevo"
@@ -73,7 +92,7 @@ if [ ! -f "$MARCA" ]; then
     parte=${i##*/}; parte=${parte%:*}
     c=$(docker compose ps -aq "$parte")
     [ -n "$c" ] || continue
-    puesta=$(docker inspect -f '{{.Image}}' "$c")
+    puesta=$(docker image inspect -f '{{.Id}}' "${i%:*}:puesta")
     echo "$i $puesta" >>"$MARCA.nuevo"
     [ "$puesta" = "$(docker image inspect -f '{{.Id}}' "$i")" ] || CAMBIA=1
   done
@@ -84,7 +103,7 @@ if [ ! -f "$MARCA" ]; then
   echo "Ya está puesta. No se ha cambiado nada."
   exit 0
 fi
-while read -r i puesta; do docker tag "$puesta" "${i%:*}:anterior"; done <"$MARCA"
+while read -r i _; do docker tag "${i%:*}:puesta" "${i%:*}:anterior"; done <"$MARCA"
 for i in $IMAGENES; do docker tag "$i" "${i%:*}:nueva"; done
 # Con el portal parado la base está quieta. La web no responde desde aquí hasta el final.
 docker compose stop portal
