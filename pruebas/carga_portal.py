@@ -12,6 +12,8 @@ Cada cuenta llega desde su propia dirección (cabecera X-Forwarded-For, con VDI_
 por la misma. El motor simulado no gasta memoria, así que cada escritorio dice tener --ram MiB, muy poca, para que el freno
 de memoria del portal no rechace los inicios; con --ram 2048 se ve el freno. Quien genera la carga está en el mismo equipo y
 también gasta procesador: el de las dos partes sale en el resumen.
+El portal arranca con el límite de archivos abiertos que tiene como servicio de systemd y en Docker (1024, que puede subir
+hasta 524288: --limite para probar otro); quien genera la carga sube el suyo.
 Con el motor simulado no hay pantallas: la captura contesta 204 (sin contar como error) y el canal «pantalla», 409.
 """
 import argparse, asyncio, collections, contextlib, json, os, pathlib, random, resource, shutil, sqlite3, sys, tempfile, time
@@ -66,6 +68,7 @@ def sembrar(carpeta, ram):
 
 
 class Medidas:
+    """Las de un tramo: entrada, uso o inicio."""
     def __init__(self):
         self.rutas = collections.defaultdict(list)
         self.codigos = collections.defaultdict(collections.Counter)
@@ -90,7 +93,7 @@ class Medidas:
             print(f"    {n}× {texto}")
 
 
-async def proceso(pid, muestras):
+async def proceso(pid, muestras, ahora_en):
     """Memoria, procesador y archivos abiertos del portal, cada segundo."""
     tic, antes, t = os.sysconf("SC_CLK_TCK"), None, time.monotonic()
     while True:
@@ -99,7 +102,7 @@ async def proceso(pid, muestras):
             cpu, ahora = (int(campos[11]) + int(campos[12])) / tic, time.monotonic()
             memoria = next(int(x.split()[1]) for x in open(f"/proc/{pid}/status") if x.startswith("VmRSS:")) / 1024
             if antes is not None:
-                muestras.append((memoria, 100 * (cpu - antes) / (ahora - t), len(os.listdir(f"/proc/{pid}/fd"))))
+                muestras[ahora_en()].append((memoria, 100 * (cpu - antes) / (ahora - t), len(os.listdir(f"/proc/{pid}/fd"))))
             antes, t = cpu, ahora
         except (OSError, StopIteration):
             return
@@ -107,15 +110,20 @@ async def proceso(pid, muestras):
 
 
 class Sesion:
-    def __init__(self, red, url, cuenta, ip, m):
-        self.red, self.url, self.c, self.m = red, url, cuenta, m
+    def __init__(self, red, url, cuenta, ip, tramos):
+        self.red, self.url, self.c, self.tramos = red, url, cuenta, tramos
+        self.frenos, self.tardo = [], None               # textos de los 429 al entrar y segundos hasta estar dentro
         self.cabeceras = {"Origin": url, "X-Forwarded-For": ip}
         self.dentro, self.estado, self.fin_estado = False, None, False
+
+    @property
+    def m(self):
+        return self.tramos["medidas"][self.tramos["ahora"]]
 
     async def pedir(self, ruta, cuerpo=None, nombre=None, metodo=None):
         metodo = metodo or ("GET" if cuerpo is None else "POST")
         nombre = f"{metodo} {nombre or ruta}"
-        t = time.monotonic()
+        t, m = time.monotonic(), self.m                  # se apunta en el tramo en que salió
         try:
             async with self.red.request(metodo, f"{self.url}/api/{ruta}", headers=self.cabeceras, json=cuerpo) as r:
                 cuerpo_r = await r.read()
@@ -125,21 +133,24 @@ class Sesion:
                         texto = json.loads(cuerpo_r).get("error", "")[:90]
                 if "vdi_sesion" in r.cookies:
                     self.cabeceras["Cookie"] = "vdi_sesion=" + r.cookies["vdi_sesion"].value
-                self.m.apunta(nombre, time.monotonic() - t, r.status, texto)
+                m.apunta(nombre, time.monotonic() - t, r.status, texto)
                 return r.status, cuerpo_r
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            self.m.apunta(nombre, time.monotonic() - t, type(e).__name__)
+            m.apunta(nombre, time.monotonic() - t, type(e).__name__)
             return 0, b""
 
     async def entrar(self, cuando):
         await asyncio.sleep(cuando)
         await self.pedir("yo")
-        for _ in range(8):                       # como quien ve «espera un momento» y vuelve a pulsar
-            codigo, _r = await self.pedir("entrar", {"usuario": self.c["usuario"], "clave": CLAVE})
+        t = time.monotonic()
+        for _ in range(40):                      # como quien ve «espera un momento» y vuelve a pulsar
+            codigo, r = await self.pedir("entrar", {"usuario": self.c["usuario"], "clave": CLAVE})
             if codigo != 429:
                 break
+            self.frenos.append(json.loads(r).get("error", ""))
             await asyncio.sleep(random.uniform(1, 4))
         self.dentro = codigo == 200
+        self.tardo = time.monotonic() - t if self.dentro else None
         if self.dentro:
             for r in ("yo", "centro", "acceso/sesion", "estado"):
                 await self.pedir(r)
@@ -197,26 +208,33 @@ async def nivel(binario, semilla, cuentas, n, a, carpeta):
     entorno = {k: v for k, v in os.environ.items() if not k.startswith(("VDI_", "PUPITRE_"))}
     entorno.update(VDI_DATOS=str(datos), VDI_PUERTO="0", VDI_ESCUCHA="127.0.0.1", VDI_PROXY="127.0.0.1", PUPITRE_MODO="solo",
                    PUPITRE_PUERTO_PYTHON="0", VDI_RAM_MAX="100000000")
+    blando, tope = (int(x) for x in a.limite.split(":"))
+    tope = min(tope, resource.getrlimit(resource.RLIMIT_NOFILE)[1])
     with open(carpeta / f"portal-{n}.log", "wb") as errores:
-        portal = await asyncio.create_subprocess_exec(binario, env=entorno, stdout=asyncio.subprocess.PIPE, stderr=errores)
-    muestras, m, canales, leyendo, esperas = [], Medidas(), [], [], []
+        portal = await asyncio.create_subprocess_exec(binario, env=entorno, stdout=asyncio.subprocess.PIPE, stderr=errores,
+                                                      preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (min(blando, tope), tope)))
+    tramos = {"ahora": "entrada", "medidas": {x: Medidas() for x in ("entrada", "uso", "inicio")}}
+    muestras, canales, leyendo, esperas = {x: [] for x in tramos["medidas"]}, [], [], []
     try:
         linea = (await asyncio.wait_for(portal.stdout.readline(), 30)).decode().strip()
         if not linea.startswith("Pupitre en http://127.0.0.1:"):
             raise SystemExit(f"El portal no ha arrancado: {linea or (carpeta / f'portal-{n}.log').read_text()[-500:]}")
         url = linea.removeprefix("Pupitre en ")
-        vigia = asyncio.create_task(proceso(portal.pid, muestras))
+        puesto = next(x.split()[3:5] for x in open(f"/proc/{portal.pid}/limits") if x.startswith("Max open files"))
+        caben = max(8, min(int(puesto[0]) // 2, int(puesto[0]) - 64, 8192))         # como lo calcula conexiones.rs
+        print(f"\nPortal con archivos abiertos {blando}:{tope} al arrancar; él se lo deja en {puesto[0]}:{puesto[1]} y admite {caben} conexiones a la vez.")
+        vigia = asyncio.create_task(proceso(portal.pid, muestras, lambda: tramos["ahora"]))
         # Los de administración, algún docente y el resto alumnado, como en el centro entero.
         elegidas = [cuentas[0]] + random.Random(n).sample(cuentas[1:], n - 1)
         async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=0), cookie_jar=aiohttp.DummyCookieJar(), timeout=aiohttp.ClientTimeout(total=60)) as red:
-            sesiones = [Sesion(red, url, c, "10.9.0.1" if a.una_ip else f"10.{9 + c['id'] // 60000}.{c['id'] // 250}.{c['id'] % 250 + 1}", m) for c in elegidas]
+            sesiones = [Sesion(red, url, c, "10.9.0.1" if a.una_ip else f"10.{9 + c['id'] // 60000}.{c['id'] // 250}.{c['id'] % 250 + 1}", tramos) for c in elegidas]
             yo0, t0 = resource.getrusage(resource.RUSAGE_SELF), time.monotonic()
             await asyncio.gather(*(s.entrar(random.uniform(0, a.entrada)) for s in sesiones))
             dentro = [s for s in sesiones if s.dentro]
-            t1 = time.monotonic()
+            t1, tramos["ahora"] = time.monotonic(), "uso"
             usando = [asyncio.create_task(s.usar()) for s in dentro]
             await asyncio.sleep(a.uso)
-            t2 = time.monotonic()
+            t2, tramos["ahora"] = time.monotonic(), "inicio"
             con = [s for s in dentro if s.c["escritorio"]]
             await asyncio.gather(*(s.iniciar(random.uniform(0, a.minuto), canales, leyendo, esperas) for s in con))
             await asyncio.sleep(10)                  # con los canales abiertos y el estado preguntándose
@@ -235,14 +253,24 @@ async def nivel(binario, semilla, cuentas, n, a, carpeta):
             portal.terminate()
         await portal.wait()
     vigia.cancel()
+    print(f"=== {n} sesiones: entran {len(dentro)} de {n}; portal en pie al final: {'sí' if vivo else 'NO'} ===")
+    frenados = [x for x in sesiones if x.frenos]
+    tardan = sorted(x.tardo for x in sesiones if x.tardo is not None)
+    if tardan:
+        print(f"  Entrada: {len(frenados)} ven un 429 ({sum(len(x.frenos) for x in frenados)} en total); desde que pulsan hasta estar dentro, mediana {tardan[len(tardan) // 2]:.1f} s, peor {tardan[-1]:.1f} s; todos dentro a los {t1 - t0:.0f} s")
+    for texto, veces in collections.Counter(y for x in frenados for y in x.frenos).most_common():
+        print(f"    {veces}× «{texto}»")
+    for nombre, segundos in (("entrada", t1 - t0), ("uso", t2 - t1), ("inicio", t3 - t2)):
+        print(f"\n  --- Tramo de {'«todos pulsan Iniciar»' if nombre == 'inicio' else nombre}: {segundos:.0f} s ---")
+        if tramos["medidas"][nombre].rutas:
+            tramos["medidas"][nombre].tabla(segundos)
+        if muestras[nombre]:
+            mem, cpu, fd = zip(*muestras[nombre])
+            print(f"  Portal: memoria máx {max(mem):.0f} MiB; procesador medio {sum(cpu) / len(cpu):.0f} %, máx {max(cpu):.0f} % (100 = un núcleo, hay {os.cpu_count()}); archivos abiertos máx {max(fd)}")
+    print()
     duro = t3 - t0
-    print(f"\n=== {n} sesiones: entran {len(dentro)} en {t1 - t0:.0f} s, uso {t2 - t1:.0f} s, inicio {t3 - t2:.0f} s; portal en pie al final: {'sí' if vivo else 'NO'} ===")
-    m.tabla(duro)
     e = sorted(esperas)
     print(f"  Iniciar: {len(con)} pulsan, {len(e)} llegan a «listo»" + (f", mediana {e[len(e) // 2]:.1f} s, peor {e[-1]:.1f} s" if e else "") + f"; canales abiertos a la vez al final: {abiertos}")
-    if muestras:
-        mem, cpu, fd = zip(*muestras)
-        print(f"  Portal: memoria máx {max(mem):.0f} MiB (empieza {mem[0]:.0f}); procesador medio {sum(cpu) / len(cpu):.0f} %, máx {max(cpu):.0f} % (100 = un núcleo, hay {os.cpu_count()}); archivos abiertos máx {max(fd)} (empieza {fd[0]})")
     print(f"  Generador de carga: {100 * (yo1.ru_utime + yo1.ru_stime - yo0.ru_utime - yo0.ru_stime) / duro:.0f} % de un núcleo de media")
     registro = (carpeta / f"portal-{n}.log").read_text(errors="replace")
     if registro.strip():
@@ -258,10 +286,11 @@ async def main():
     p.add_argument("--minuto", type=float, default=60, help="segundos en los que todos pulsan Iniciar")
     p.add_argument("--ram", type=int, default=16, help="MiB de cada escritorio")
     p.add_argument("--una-ip", action="store_true", help="todo el centro sale por la misma dirección")
+    p.add_argument("--limite", default="1024:524288", help="archivos abiertos con los que arranca el portal, blando:duro")
     a = p.parse_args()
     blando, duro = resource.getrlimit(resource.RLIMIT_NOFILE)
-    resource.setrlimit(resource.RLIMIT_NOFILE, (duro, duro))      # el portal lo hereda
-    print(f"Archivos abiertos permitidos: {duro} (antes {blando}). Carga del equipo al empezar: {os.getloadavg()[0]:.1f} con {os.cpu_count()} núcleos.")
+    resource.setrlimit(resource.RLIMIT_NOFILE, (duro, duro))      # el de quien genera la carga; el portal lleva el suyo
+    print(f"Archivos abiertos de quien genera la carga: {duro} (antes {blando}). Carga del equipo al empezar: {os.getloadavg()[0]:.1f} con {os.cpu_count()} núcleos.")
     with tempfile.TemporaryDirectory() as t:
         carpeta = pathlib.Path(t)
         semilla, cuentas = sembrar(carpeta, a.ram)
