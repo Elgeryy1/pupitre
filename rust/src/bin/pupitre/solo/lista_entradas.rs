@@ -40,7 +40,9 @@ fn escucha(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
     let mut maquinas = vec![];
     for e in l.iter().filter(|e| e["estado"] == "listo") {
         let id = e["id"].as_str().ok_or("Falta el escritorio.")?;
-        maquinas.extend(maquina(c.bd, id)?.filter(|m| !m.windows()));
+        if nodos::de(c.bd, id)?.is_none() {
+            maquinas.extend(maquina(c.bd, id)?.filter(|m| !m.windows()));
+        }
     }
     Ok(Pide::Clase(maquinas, puerto).cambio())
 }
@@ -95,7 +97,10 @@ fn lista(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         } else {
             json!(ssh)
         };
-        datos.insert("ssh".into(), nombre);
+        // De los de otro servidor no hay orden que dar ni web que ver.
+        let fuera = nodos::de(c.bd, datos["id"].as_str().ok_or("Falta el escritorio.")?)?;
+        datos.insert("limitado".into(), json!(fuera.is_some()));
+        datos.insert("ssh".into(), fuera.map_or(nombre, |_| Value::Null));
     }
     let ssh = match permite(c.bd, c.persona, Modo::Ssh)? {
         true => json!(entradas::config().ssh),

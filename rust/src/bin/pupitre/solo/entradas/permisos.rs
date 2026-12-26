@@ -1,6 +1,7 @@
 //! Quién puede entrar, cómo y hasta cuándo. Se pregunta al abrir y se vuelve a preguntar mientras dure.
 use super::*;
 use aula::{Uso, usar};
+use crate::solo::nodos;
 use pupitre::permisos::grupos_de;
 use rusqlite::{OptionalExtension, Transaction};
 use sesion::consultas::filas;
@@ -118,6 +119,14 @@ fn examen(c: &Contexto<'_>, id: &str, que: &'static str, cuenta: bool) -> Res<()
     examen::antes_de_ver(c, id, que, cuenta)?.map_or(Ok(()), |por| no(409, por))
 }
 
+/// A un escritorio de otro servidor el portal no llega por dentro. Lo lee también el alumnado.
+pub(in crate::solo) const SIN_CAMINO: &str =
+    "Con este escritorio no se puede entrar así. Ábrelo aquí, en el navegador.";
+
+/// A un escritorio de otro servidor el portal no llega por dentro. Lo lee también el alumnado.
+pub(in crate::solo) const SIN_CAMINO: &str =
+    "Con este escritorio no se puede entrar así. Ábrelo aquí, en el navegador.";
+
 const PARADA: &str = "Tu docente ha parado la clase. Espera a que la reanude.";
 
 /// Todo lo que hace falta para entrar ahora mismo por SSH o ver la web de un escritorio que ya se sabe que alcanza.
@@ -129,6 +138,9 @@ pub(in crate::solo) fn exigir(c: &Contexto<'_>, m: &Maquina, que: Modo, cuenta: 
     }
     if m.windows() {
         return no(409, "Esto solo funciona con escritorios Linux.");
+    }
+    if nodos::de(c.bd, &m.id)?.is_some() {
+        return no(409, SIN_CAMINO);
     }
     if m.estado != "listo" {
         let n = &m.nombre;
@@ -217,6 +229,14 @@ pub(in crate::solo) fn companeros(bd: &Connection, p: &Persona) -> Result<Vec<Va
         [p.id],
     )?;
     let mios = grupos_de(bd, p.id)?;
+    let mut fuera = Vec::new();
+    for x in &l {
+        let id = x["id"].as_str().ok_or("Falta el escritorio.")?;
+        if nodos::de(bd, id)?.is_some() {
+            fuera.push(x["id"].clone());
+        }
+    }
+    l.retain(|x| !fuera.contains(&x["id"]));
     let mut de_clase = BTreeMap::new();
     for x in &l {
         let id = x["dueno"].as_i64().ok_or("Falta el dueño.")?;

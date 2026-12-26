@@ -17,6 +17,7 @@ import tempfile
 import time
 
 import aiohttp
+import asyncssh
 from copias_solo import BIEN, Lado, dentro, disco
 from solo_base import portales, rust
 from vdi import copias
@@ -27,8 +28,60 @@ PLANTILLA = os.urandom(3 << 20)
 BASE = dict(plantilla="debian13xfce", ram=1024, cpu=1, red="aislada")
 
 
+COMPA = {}        # otro alumno de la misma clase
+
+
 def preparar(a):
     a.hacer("INSERT OR IGNORE INTO compartido VALUES('plantilla','debian13xfce','todos','')")
+    i = a.crear_persona("compa", "Compa", "A", "alumno", cifrada="externa$$")[0]
+    COMPA.update(id=i, sesion=a.abrir_sesion(i))
+
+
+async def entradas(p, i, principal):
+    """Por SSH y por la web no se llega a otro servidor: no se ofrece, y se niega antes de tocar el escritorio."""
+    NO = "Con este escritorio no se puede entrar así. Ábrelo aquí, en el navegador."
+    p.sesiones["compa"] = COMPA["sesion"]
+    alumno = p.sql("SELECT id FROM personas WHERE usuario='alumno'")[0][0]
+    llave = asyncssh.generate_private_key("ssh-ed25519")
+    await p("POST", "claves-ssh", {"clave": llave.export_public_key().decode(), "nombre": "mía"}, estado=201)
+    quien = [{"con": "persona", "valor": str(x)} for x in (alumno, COMPA["id"])]
+    await p("POST", "ajustes/entradas", {"ssh": True, "web": True, "quien": {"ssh": quien, "web": quien}}, estado=200)
+
+    _, ficha = await p("GET", f"entradas/{i}", estado=200)
+    assert "ssh" not in ficha and ficha["web"] is False, ficha
+    assert "ssh" in (await p("GET", f"entradas/{principal}", estado=200))[1]
+    async with asyncssh.connect("127.0.0.1", int(os.environ["VDI_PUERTO_SSH"]), username=i, client_keys=[llave],
+                                known_hosts=None, config=None, agent_path=None) as ssh:
+        r = await asyncio.wait_for(ssh.run("eco hola"), 30)
+        assert r.exit_status == 1 and r.stderr.strip() == "Pupitre: " + NO, (r.exit_status, r.stderr)
+        try:
+            await ssh.open_connection("localhost", 80)
+            raise AssertionError("el túnel se ha abierto")
+        except asyncssh.ChannelOpenError as e:
+            assert e.reason == NO, e.reason
+    assert not p.sql("SELECT 1 FROM registro WHERE que LIKE 'Entra por SSH%'")
+    _, r = await p("GET", f"entradas/{i}/puertos", estado=409)
+    assert r["error"] == NO, r
+
+    _, todo = await p("GET", "estado", estado=200)
+    abre = {x["id"]: x.get("abre", {}) for x in todo["escritorios"]}
+    assert not {"ssh", "web"} & abre[i].keys(), abre[i]
+
+    _, l = await p("GET", "entradas/clase?tipo=grupo&valor=A", estado=200)
+    assert l["escritorios"] == [], l
+    p.sql("UPDATE escritorios SET dueno=? WHERE id=?", alumno, i)
+    _, l = await p("GET", "entradas/clase?tipo=grupo&valor=A", estado=200)
+    fila = next(x for x in l["escritorios"] if x["id"] == i)
+    assert fila["ssh"] is None and fila["limitado"] is True, fila
+    c, r = await p("POST", "entradas/compartir", {"escritorios": [i], "puerto": 8000})
+    assert c == 409 and not p.sql("SELECT 1 FROM web_compartida"), (c, r)
+    # Una que ya estuviera puesta: ni se lista ni se abre, y se puede quitar.
+    p.sql("INSERT INTO web_compartida(escritorio,puerto,quien,cuando) VALUES(?,8000,1,0)", i)
+    assert (await p("GET", "entradas/companeros", rol="compa", estado=200))[1] == []
+    _, r = await p("POST", f"entradas/{i}/web", {"puerto": 8000}, rol="compa", estado=409)
+    assert r["error"] == NO, r
+    await p("POST", "entradas/compartir", {"escritorios": [i], "puerto": None}, estado=200)
+    p.sql("UPDATE escritorios SET dueno=(SELECT id FROM personas WHERE usuario='admin') WHERE id=?", i)
 
 
 class Nodo:
@@ -151,6 +204,10 @@ async def probar():
                 s.bind(("127.0.0.1", 0))
             os.environ.update(VDI_PUERTO_SPICE=str(s1.getsockname()[1]), VDI_PUERTO_RDP=str(s2.getsockname()[1]))
         raiz = datos.parent
+        with socket.socket() as s1, socket.socket() as s2:
+            for s in (s1, s2):
+                s.bind(("127.0.0.1", 0))
+            os.environ.update(VDI_PUERTO_SSH=str(s1.getsockname()[1]), VDI_PUERTOS_WEB="{0}-{0}".format(s2.getsockname()[1]))
         uno, dos = Nodo(raiz, "uno", 40000), Nodo(raiz, "dos", 30000)
         volumen = poner_plantilla(datos)
         async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
@@ -205,6 +262,8 @@ async def probar():
                 formas = {x["id"]: x["visores"] for x in todo["escritorios"]}
                 assert "programa" in formas[solo], formas[solo]
                 assert formas[en1[0]] == ["navegador"] and formas[en2[0]] == ["navegador"], (formas[en1[0]], formas[en2[0]])
+
+                await entradas(p, en1[5], solo)
 
                 # Miniatura y consola llegan al escritorio de un nodo como a uno del principal.
                 m1 = en1[3]

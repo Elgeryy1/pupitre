@@ -120,11 +120,12 @@ fn ver_ficha(c: &mut Contexto<'_>) -> Res<Cambio> {
             ))
         },
     )?;
+    let fuera = nodos::de(c.bd, id)?.is_some();
     let mut res = json!({
         "nombre": e.nombre, "persona": e.persona, "propio": e.dueno == p.id && !suplente,
-        "estado": e.estado, "web": permite(c.bd, p, Modo::Web)?, "compartida": compartida
+        "estado": e.estado, "web": !fuera && permite(c.bd, p, Modo::Web)?, "compartida": compartida
     });
-    if mio && permite(c.bd, p, Modo::Ssh)? {
+    if mio && !fuera && permite(c.bd, p, Modo::Ssh)? {
         use lista_entradas::sencillo;
         let nombres =
             c.bd.prepare("SELECT nombre FROM escritorios WHERE dueno=? AND estado<>'papelera'")?
