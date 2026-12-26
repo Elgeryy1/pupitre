@@ -19,7 +19,7 @@ def preparar(a):
     a.hacer("INSERT INTO despliegue_para VALUES('d','grupo','general/A')")
     for i, dueno, d in (("e", 4, "d"), ("p", EXTRA["pendiente"][0], "")):
         a.hacer("INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado,despliegue) "
-                "VALUES(?,?,?,?,'base',?,?,1024,1,'aislada','listo',0,?)", i, i, dueno, dueno, "u-" + i, "vdi-" + i, d)
+                "VALUES(?,?,?,?,'debian13xfce',?,?,1024,1,'aislada','listo',0,?)", i, i, dueno, dueno, "u-" + i, "vdi-" + i, d)
 
 
 async def probar():
