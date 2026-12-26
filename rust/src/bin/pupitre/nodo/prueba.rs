@@ -216,7 +216,8 @@ impl Aqui for Prueba {
     }
     fn sello(&self, volumen: &str) -> Result<String, Error> {
         let mut f = File::open(self.archivo(volumen))?;
-        Ok(super::huella(&mut f)?)
+        // Con barra, como el de libvirt (fecha de cambio/fecha de estado).
+        Ok(format!("{}/1", super::huella(&mut f)?))
     }
     fn reanudar(&mut self, uuid: &str, archivo: &str, xml: &str) -> Result<(), Error> {
         let memoria = fs::read_to_string(self.archivo(archivo))?;
