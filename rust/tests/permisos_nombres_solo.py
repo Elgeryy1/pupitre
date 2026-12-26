@@ -1,5 +1,6 @@
 """Nombres de otro centro: ni se adivinan probando apodos ni los ve su gestión en un despliegue."""
 import asyncio
+import json
 import sqlite3
 import time
 from contextlib import closing
@@ -45,6 +46,19 @@ async def probar():
                 async with cliente.request(metodo, url + "/api/" + ruta, headers=h, json=datos) as r:
                     return r.status, await r.text()
 
+            # Un despliegue mixto que se quita y se ha dejado de intentar: falta un escritorio de cada centro.
+            # Con el portal ya en marcha, que al arrancar lo volvería a probar.
+            with closing(sqlite3.connect(datos / "portal.db", timeout=30)) as db, db:
+                db.execute("INSERT INTO despliegues(id,nombre,categoria,creado,borrando) VALUES('d8','Se quita','general',1,1)")
+                for quien, nombre in ((alumno, "Cuaderno-de-aqui"), (lejos, "Secreto-lejano")):
+                    mete(db, "escritorios", id=nombre, nombre=nombre, dueno=quien, creador=quien, despliegue="d8", estado="error",
+                         plantilla="base", uuid=nombre, volumen="vdi-" + nombre, ram=64, cpu=1, red="aislada", so="linux", medios="{}",
+                         aviso="No se ha podido eliminar: al intentarlo, el programa que mueve los escritorios deja de contestar. "
+                               "No se repetirá solo. Avisa a quien administra el servidor.")
+
+            def pendiente(t):
+                return next(d for d in json.loads(t)["despliegues"] if d["id"] == "d8").get("pendiente", "")
+
             fallos = []
             # El nombre y el usuario de alguien de otro centro: como apodo tienen que valer igual que cualquier otra palabra.
             for apodo in ("Berengaria", "zuriluna"):
@@ -57,10 +71,13 @@ async def probar():
 
             c, t = await pedir("admin", "GET", "estado")
             assert c == 200 and "Berengaria" in t and "Mixto" in t, (c, t[:200])
+            assert "Cuaderno-de-aqui de " in pendiente(t) and "Secreto-lejano de Berengaria" in pendiente(t), pendiente(t)
             c, t = await pedir("gestor", "GET", "estado")
             assert c == 200, (c, t)
             if "Berengaria" in t or "zuriluna" in t:
                 fallos.append("la gestión de un centro ve el nombre de alguien de otro")
+            if "Secreto-lejano" in t or "Cuaderno-de-aqui de " not in pendiente(t) or " y 1 más." not in pendiente(t):
+                fallos.append("lo que falta por borrar, para la gestión: " + pendiente(t))
             # Ni gobernándolo: crear los que faltan actuaría sobre esa persona.
             c, t = await pedir("gestor", "POST", "despliegues/d9/faltan", {})
             if c == 200 or "Berengaria" in t:
