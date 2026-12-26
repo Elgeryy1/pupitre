@@ -53,13 +53,13 @@ async function redesDe(e) {
   const todas = [{ id: 0, nombre: "Internet", detalle: "Sin acceso a la red del centro" }, ...x.redes.map((r) => ({ ...r, detalle: r.clase === "centro" ? (r.detalle || "Red del centro") + (r.puente ? ". Para quitarla, para antes el escritorio" : "") : r.clase === "personal" ? "Solo para los escritorios de esta persona" : "Red de prácticas" }))];
   if (!x.personal) todas.push({ id: "personal", nombre: "Red personal", detalle: "Solo para los escritorios de esta persona" });
   for (const t of x.tarjetas) if (!todas.some((r) => r.id === t.red)) todas.push({ id: t.red, nombre: t.nombre, detalle: t.clase === "centro" ? "Red del centro" : "Red de prácticas" });
-  let puestas = x.tarjetas.map((t) => t.red);
+  let puestas = x.tarjetas.map((t) => t.red), ip = null;
   const cuerpo = h("div", { class: "orden-redes" }), error = h("p", { class: "nota mal", role: "alert", hidden: true });
   const mover = (id, d) => { const i = puestas.indexOf(id); [puestas[i], puestas[i + d]] = [puestas[i + d], puestas[i]]; pinta(id); };
   function pinta(foco) {
     const en = puestas.map((id) => todas.find((r) => r.id === id)), fuera = todas.filter((r) => !puestas.includes(r.id));
     const una = (r, i) => { const t = x.tarjetas.find((y) => y.red === r.id), bloqueada = r.id === 0 && x.fijo; return h("div", { class: "una-red" }, h("label", { class: "casilla" }, h("input", { type: "checkbox", checked: i >= 0, disabled: bloqueada, "data-r": r.id, onchange: () => { puestas = i >= 0 ? puestas.filter((y) => y !== r.id) : [...puestas, r.id]; pinta(r.id); } }),
-      h("span", {}, h("strong", {}, r.nombre), h("small", { class: "tenue" }, t?.ip ? `${t.ip} · ${t.mac}` : t?.mac || r.detalle), t?.sin_permiso && h("small", { class: "tenue" }, "Ya no se comparte con su dueño: al iniciarlo se quitará"), t && r.id !== 0 && x.marcha && !t.unida && h("small", { class: "tenue" }, "Se conecta al volver a iniciarlo"), t?.cortada && h("small", { class: "tenue" }, h("strong", {}, "Cable cortado. "), h("a", { href: "#red-viva/" + r.id }, "Verlo en el mapa")))),
+      h("span", {}, h("strong", {}, r.nombre), h("small", { class: "tenue" }, t?.ip ? `${t.ip} · ${t.mac}` : t?.mac || r.detalle), r.id === 0 && ip && h("small", { class: "tenue" }, ip.length ? [h("code", {}, ip.join(", ")), " · Dirección interna: desde fuera no se llega con ella"] : "Ahora no se puede saber su dirección"), t?.sin_permiso && h("small", { class: "tenue" }, "Ya no se comparte con su dueño: al iniciarlo se quitará"), t && r.id !== 0 && x.marcha && !t.unida && h("small", { class: "tenue" }, "Se conecta al volver a iniciarlo"), t?.cortada && h("small", { class: "tenue" }, h("strong", {}, "Cable cortado. "), h("a", { href: "#red-viva/" + r.id }, "Verlo en el mapa")))),
     i >= 0 && puestas.length > 1 && h("div", { class: "fila" }, h("button", { class: "suave cuadro sube", "aria-label": `Subir ${r.nombre}`, disabled: i === 0, onclick: () => mover(r.id, -1) }, icono("baja")), h("button", { class: "suave cuadro", "aria-label": `Bajar ${r.nombre}`, disabled: i === puestas.length - 1, onclick: () => mover(r.id, 1) }, icono("baja")))); };
     cuerpo.replaceChildren(...en.map(una), ...fuera.map((r) => una(r, -1)));
     if (foco !== undefined) cuerpo.querySelector(`[data-r="${foco}"]`)?.focus();
@@ -69,6 +69,8 @@ async function redesDe(e) {
     h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cancelar"), h("button", { onclick: async (ev) => {
       ev.target.disabled = true; try { choca(await api(`recursos/escritorio/${e.id}/redes`, "POST", { redes: puestas })); d.close(); avisar("Redes guardadas."); refrescar(); if (redes) leer(); } catch (err) { error.textContent = err.message; error.hidden = false; ev.target.disabled = false; }
     } }, "Guardar")));
+  // Solo la dice el propio escritorio: se le pregunta aparte, para no hacer esperar al cuadro.
+  if (x.marcha && x.tarjetas.some((t) => t.red === 0)) api(`recursos/escritorio/${e.id}/ip`).then((r) => { if (d.open) { ip = r.ip; pinta(cuerpo.contains(document.activeElement) ? +document.activeElement.dataset.r : undefined); } }, () => {});
 }
 const marcables = () => datos.reservables.filter((r) => r.id !== "memoria");
 function usosDe(e) {

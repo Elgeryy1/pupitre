@@ -98,6 +98,7 @@ mod importar;
 mod informe;
 mod inscripciones;
 pub(crate) mod invitado;
+mod ip_internet;
 mod ldap_leer;
 mod leer_saml;
 mod limites;
@@ -407,6 +408,7 @@ fn ruta(metodo: &Method, camino: &[&str]) -> Option<Ruta> {
         .or_else(|| graficas::ruta(metodo, camino))
         .or_else(|| limites::ruta(metodo, camino))
         .or_else(|| redes::ruta(metodo, camino))
+        .or_else(|| ip_internet::ruta(metodo, camino))
         .or_else(|| red_viva::ruta(metodo, camino))
         .or_else(|| paso_a_paso::ruta(metodo, camino))
         .or_else(|| sucesos::ruta(metodo, camino))
@@ -1869,6 +1871,7 @@ impl PortalSolo {
         match resultado {
             Ok(Ok(r)) => {
                 let r = miniaturas::pedir(self, r).await;
+                let r = ip_internet::pedir(self, r).await;
                 let r = cuaderno::pedir(self, r).await;
                 let r = cambiado::pedir(self, r);
                 let r = hora_punta::pedir(self, r).await;

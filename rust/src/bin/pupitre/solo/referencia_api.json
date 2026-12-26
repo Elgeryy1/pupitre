@@ -422,5 +422,6 @@
   {"metodo": "POST", "ruta": "/api/timos/sesiones/{id}/correos/{correo}/pista", "rol": "alumno", "que": "Pide la pista de un correo ficticio y deja constancia", "permiso": "todo", "solo_rust": true},
   {"metodo": "POST", "ruta": "/api/timos/sesiones/{id}/correos/{correo}/responder", "rol": "alumno", "que": "Guarda el veredicto, las señales y la justificación de un correo ficticio", "permiso": "todo", "solo_rust": true, "campos": {"veredicto": "timo o legitimo", "senales": "", "explicacion": ""}},
   {"metodo": "GET", "ruta": "/api/timos/sesiones/{id}/resultados", "rol": "docente", "que": "Resumen de aciertos, falsos positivos/negativos y pistas de una sesión", "permiso": "todo", "solo_rust": true},
-  {"metodo": "POST", "ruta": "/api/timos/sesiones/{id}/solucion", "rol": "docente", "que": "Muestra u oculta la solución de una sesión (al ocultarla tras mostrarla queda cerrada)", "permiso": "todo", "solo_rust": true, "campos": {"mostrar": "verdadero o falso"}}
+  {"metodo": "POST", "ruta": "/api/timos/sesiones/{id}/solucion", "rol": "docente", "que": "Muestra u oculta la solución de una sesión (al ocultarla tras mostrarla queda cerrada)", "permiso": "todo", "solo_rust": true, "campos": {"mostrar": "verdadero o falso"}},
+  {"metodo": "GET", "ruta": "/api/recursos/escritorio/{id}/ip", "rol": "alumno", "que": "Dirección de un escritorio en marcha en la red con internet", "permiso": "todo", "solo_rust": true}
 ]
