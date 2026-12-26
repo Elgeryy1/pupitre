@@ -811,7 +811,15 @@ fn copiar_punto(
         );
         let apuntado = match portal.upgrade() {
             Some(p) => match hecho {
-                Ok(_) => copiado(&p, &red, enlace.id, &f, &pedido, &nuevo, generacion),
+                Ok(_) => copiado(
+                    &p,
+                    &red,
+                    enlace.id,
+                    &f,
+                    &pedido,
+                    (&origen, &nuevo),
+                    generacion,
+                ),
                 // Aún con la de antes: a la siguiente vuelta se pide otra vez.
                 Err(Falla::No(m)) if !m.contains(crate::nodo::OCUPADA) => {
                     eprintln!("Un nodo no ha podido copiar un disco: {m}");
@@ -857,9 +865,18 @@ fn copiado(
     nodo: i64,
     f: &Ficha,
     pedido: &Pedido,
-    nuevo: &str,
+    (origen, nuevo): (&str, &str),
     generacion: i64,
 ) -> Result<(), Error> {
+    // Mide lo mismo que el de origen, hasta que se vuelva a mirar el nodo: que no conste como si faltara.
+    {
+        let mut d = red.dentro();
+        if let Some(v) = d.vistas.get_mut(&nodo)
+            && let Some(m) = v.medidas.get(origen).copied()
+        {
+            v.medidas.insert(nuevo.to_owned(), m);
+        }
+    }
     if pedido.volver {
         red.apuntar(nodo, &f.uuid, nuevo);
     }
