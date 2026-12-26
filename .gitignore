@@ -6,7 +6,7 @@ __pycache__/
 *.iso
 *.db*
 datos/
-nodos/
+/nodos/
 codigo-instalacion
 fotos/
 
