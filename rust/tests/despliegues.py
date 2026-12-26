@@ -363,8 +363,32 @@ async def vuelta(cliente):
                 assert db.execute("SELECT despliegue,pieza FROM escritorios WHERE id=?",(i,)).fetchone()==(("d1",z) if sigue else (None,None)),i
 
 
+async def sin_docente(cliente):
+    def inicio(a):
+        gente(a)
+        a.hacer("INSERT INTO docencia VALUES(7,'A')")
+        despliegue(a,"huerfano")
+        despliegue(a,"ocupado")
+        a.hacer("UPDATE personas SET activa=0 WHERE id=3")
+        a.hacer("UPDATE despliegues SET dueno=7 WHERE id='ocupado'")
+    async with portales(inicio,Motor()) as (a,_,datos,sesiones):
+        sesiones["nuevo"] = a.abrir_sesion(7)
+        async with rust(datos) as base:
+            async def pedir(rol,ruta):
+                return await crudo(cliente,base,sesiones,rol,"POST",ruta,{})
+            s,x=await crudo(cliente,base,sesiones,"nuevo","GET","estado?pagina=despliegues")
+            assert s==200 and any(d["id"]=="huerfano" for d in x["despliegues"]),x
+            assert (await pedir("alumno","despliegues/huerfano/llevar"))[0]==404
+            assert (await pedir("nuevo","despliegues/ocupado/llevar"))[0]==404
+            resultados=await asyncio.gather(pedir("nuevo","despliegues/huerfano/llevar"),pedir("nuevo","despliegues/huerfano/llevar"))
+            assert sorted(s for s,_ in resultados)==[200,404],resultados
+        with closing(sqlite3.connect(datos/"portal.db")) as db:
+            assert db.execute("SELECT dueno FROM despliegues WHERE id='huerfano'").fetchone()==(7,)
+
+
 async def principal():
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
+        await sin_docente(cliente)
         await altas(cliente)
         await acciones(cliente)
         await limites(cliente)
