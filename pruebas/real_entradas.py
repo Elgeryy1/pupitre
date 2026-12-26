@@ -485,6 +485,19 @@ def dentro_rdp(i, orden, s=20):
                  f"runuser -u alumno -- env DISPLAY=$D HOME=/home/alumno XDG_RUNTIME_DIR=/run/user/1000 bash -c {json.dumps(orden)}", s)
 
 
+def guardado(p, i, texto, s=20):
+    """Ctrl+S hasta que ~/r.txt tenga «texto», y devuelve lo que tenga. Un pegado llega cuando la máquina ha pedido y recibido el contenido, que no tiene plazo fijo."""
+    r = ""
+
+    def esta():
+        nonlocal r
+        p.keyboard.press("Control+KeyS"); p.wait_for_timeout(500)
+        r = (dentro_rdp(i, "cat ~/r.txt") or "").replace("\r", "").strip()
+        return r == texto
+    espera(esta, s)
+    return r
+
+
 def entrar_rdp(p, i, clave):
     """xrdp no tiene autenticación de red: pregunta el usuario y la contraseña en su propia pantalla, y se teclea a través del protocolo."""
     p.goto(f"{URL}/rdp?id={i}")
@@ -580,11 +593,8 @@ def probar_rdp(a, ana, ben, i):
         p.wait_for_timeout(800)
         p.focus("#pantalla")
         p.keyboard.press("Control+KeyA"), p.keyboard.press("Control+KeyV")
-        p.wait_for_timeout(1500)
-        p.keyboard.press("Control+KeyS")
-        p.wait_for_timeout(1500)
-        r = dentro_rdp(i, "cat ~/r.txt")
-        ok("lo enviado desde el panel se pega con Ctrl+V", (r or "").replace("\r", "").strip() == "del equipo: ñ € 1\nsegunda", r)
+        r = guardado(p, i, "del equipo: ñ € 1\nsegunda")
+        ok("lo enviado desde el panel se pega con Ctrl+V", r == "del equipo: ñ € 1\nsegunda", r)
         p.set_viewport_size({"width": 1000, "height": 700})
         p.wait_for_timeout(5000)
         medida = dentro_rdp(i, "xrandr | grep '*'")
