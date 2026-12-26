@@ -1119,3 +1119,8 @@ fn ultima_copia_de_cada_escritorio() -> std::io::Result<()> {
 fn permisos_de_todas_las_rutas() -> std::io::Result<()> {
     probar("tests/permisos_rutas_solo.py")
 }
+
+#[test]
+fn alcance_sobre_lo_ajeno() -> std::io::Result<()> {
+    probar("tests/permisos_alcance_solo.py")
+}
