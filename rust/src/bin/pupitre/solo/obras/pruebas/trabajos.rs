@@ -414,3 +414,241 @@ async fn libvirt_caido_se_entiende_y_se_sale_solo() -> Result<(), Error> {
     }
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn el_borrado_que_se_rinde_se_puede_pedir_otra_vez() -> Result<(), Error> {
+    let b = banco(4).await?;
+    b.portal.vigilar_motor()?;
+    let _ = b.portal.descanso.set(Duration::from_millis(100));
+    let pon = |sql: &str| -> Result<(), Error> {
+        b.portal.estado()?.bd.0.execute(sql, [])?;
+        Ok(())
+    };
+    let guardar = |horas: u32| {
+        pon(&format!(
+            "INSERT OR REPLACE INTO ajustes VALUES('papelera','{{\"horas\":{horas}}}')"
+        ))
+    };
+    let cuantos = |tabla: &str, donde: &str| {
+        b.uno::<i64>(&format!("SELECT count(*) FROM {tabla} WHERE {donde}"))
+    };
+    let disco = |id: &str| b.carpeta.path().join("discos").join(format!("vdi-{id}"));
+    let aviso =
+        |id: &str| b.uno::<String>(&format!("SELECT aviso FROM escritorios WHERE id='{id}'"));
+    let borrar = async |id: &str| -> Result<(), Error> {
+        let ruta = format!("escritorios/{id}");
+        let (s, r) = b.pedir("alu", "DELETE", &ruta, json!({})).await?;
+        assert_eq!(s, 200, "{r}");
+        Ok(())
+    };
+    // En marcha, y apagarlo a la fuerza es justo lo que deja mudo a libvirt: a la tercera se deja.
+    let rendirse = async |id: &str| -> Result<(), Error> {
+        assert_eq!(b.orden("alu", id, "encender").await?, 200);
+        b.hasta(|| b.estado_de(id).is_ok_and(|e| e == "listo"))
+            .await?;
+        let mal = vec![json!({"mal":[38,"Cannot recv data: Connection reset by peer"]}); 500];
+        b.maquinas
+            .fallar(json!({"destruir con cuidado":mal.clone(),"destruir":mal}));
+        borrar(id).await?;
+        b.hasta(|| b.estado_de(id).is_ok_and(|e| e == "error"))
+            .await?;
+        let dicho = aviso(id)?;
+        assert!(dicho.starts_with("No se ha podido eliminar"), "{dicho}");
+        b.maquinas.fallar(json!({}));
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        // Sigue encendido de verdad, así que la vigilancia lo enseña como está; el porqué no se pierde.
+        let (estado, dicho) = (b.estado_de(id)?, aviso(id)?);
+        assert!(
+            estado == "listo" || estado == "error",
+            "no se repite solo: {estado}"
+        );
+        assert!(
+            dicho.starts_with("No se ha podido eliminar"),
+            "{estado} {dicho}"
+        );
+        assert!(disco(id).exists());
+        Ok(())
+    };
+    // El repaso de cada medio minuto, a mano.
+    let repasar = || -> Result<(), Error> {
+        let mut e = b.portal.estado()?;
+        let crate::solo::Estado { bd, motor, .. } = &mut *e;
+        crate::solo::bajas::retomar(bd, motor, crate::solo::segundos()?)
+    };
+    let fuera = async |id: &str| -> Result<(), Error> {
+        b.hasta(|| cuantos("escritorios", &format!("id='{id}'")).is_ok_and(|n| n == 0))
+            .await?;
+        assert_eq!(cuantos("papelera", &format!("objeto='{id}'"))?, 0);
+        b.hasta(|| !disco(id).exists()).await
+    };
+
+    // Sin papelera: desde «Error», eliminar lo borra de verdad y deja de contar.
+    guardar(0)?;
+    rendirse("f0").await?;
+    assert_eq!(cuantos("escritorios", "dueno=88")?, 4);
+    borrar("f0").await?;
+    fuera("f0").await?;
+    assert_eq!(cuantos("escritorios", "dueno=88")?, 3);
+
+    // Con papelera: desde «Error» va a ella, una sola vez, y de allí se va del todo.
+    rendirse("f1").await?;
+    guardar(168)?;
+    borrar("f1").await?;
+    b.hasta(|| b.estado_de("f1").is_ok_and(|e| e == "papelera"))
+        .await?;
+    assert_eq!(cuantos("papelera", "objeto='f1'")?, 1);
+    let ficha = b.uno::<i64>("SELECT id FROM papelera WHERE objeto='f1'")?;
+    let ruta = format!("papelera/{ficha}");
+    let (s, r) = b.pedir("alu", "DELETE", &ruta, json!({})).await?;
+    assert_eq!(s, 200, "{r}");
+    repasar()?;
+    fuera("f1").await?;
+
+    // Los repasos que eliminan solos (quien se ha dado de baja, un despliegue que se quita) no lo vuelven a coger.
+    guardar(0)?;
+    rendirse("f2").await?;
+    rendirse("f3").await?;
+    pon(
+        "INSERT INTO despliegues(id,nombre,categoria,creado,borrando) VALUES('d1','D','alumno',0,1)",
+    )?;
+    pon("UPDATE escritorios SET despliegue='d1' WHERE id='f3'")?;
+    for _ in 0..3 {
+        let mut e = b.portal.estado()?;
+        let crate::solo::Estado { bd, motor, .. } = &mut *e;
+        crate::solo::despliegues::seguir(bd, motor, crate::solo::segundos()?)?;
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(
+        cuantos("escritorios", "id='f3' AND estado<>'borrando'")?,
+        1,
+        "el despliegue"
+    );
+    pon("INSERT INTO bajas(tipo,clave) VALUES('persona','88')")?;
+    for _ in 0..4 {
+        repasar()?;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    assert_eq!(
+        cuantos("escritorios", "id='f2' AND estado<>'borrando'")?,
+        1,
+        "la baja"
+    );
+    // A mano sí: es lo que dice el aviso.
+    let (s, r) = b
+        .pedir("otra", "DELETE", "escritorios/f2", json!({}))
+        .await?;
+    assert_eq!(s, 200, "{r}");
+    fuera("f2").await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lo_de_una_baja_o_un_despliegue_se_vuelve_a_probar_una_vez_al_dia() -> Result<(), Error> {
+    let b = banco(2).await?;
+    b.portal.vigilar_motor()?;
+    let _ = b.portal.descanso.set(Duration::from_millis(100));
+    let pon = |sql: &str| -> Result<(), Error> {
+        b.portal.estado()?.bd.0.execute(sql, [])?;
+        Ok(())
+    };
+    let repasar = |cuando: std::time::Instant| -> Result<(), Error> {
+        {
+            let mut e = b.portal.estado()?;
+            let crate::solo::Estado { bd, motor, .. } = &mut *e;
+            let ahora = crate::solo::segundos()?;
+            crate::solo::bajas::retomar(bd, motor, ahora)?;
+            crate::solo::despliegues::seguir(bd, motor, ahora)?;
+        }
+        b.portal.repasar_rendidos(cuando)
+    };
+    let mudo = || {
+        let mal = vec![json!({"mal":[38,"Cannot recv data: Connection reset by peer"]}); 500];
+        b.maquinas
+            .fallar(json!({"destruir con cuidado":mal.clone(),"destruir":mal}));
+    };
+    for id in ["f0", "f1"] {
+        assert_eq!(b.orden("alu", id, "encender").await?, 200);
+        b.hasta(|| b.estado_de(id).is_ok_and(|e| e == "listo"))
+            .await?;
+    }
+    pon("INSERT OR REPLACE INTO ajustes VALUES('papelera','{\"horas\":0}')")?;
+    mudo();
+    for id in ["f0", "f1"] {
+        let ruta = format!("escritorios/{id}");
+        let (s, r) = b.pedir("alu", "DELETE", &ruta, json!({})).await?;
+        assert_eq!(s, 200, "{r}");
+        b.hasta(|| {
+            b.uno::<String>(&format!("SELECT aviso FROM escritorios WHERE id='{id}'"))
+                .is_ok_and(|a| a.contains("No se repetirá"))
+        })
+        .await?;
+    }
+    pon(
+        "INSERT INTO despliegues(id,nombre,categoria,creado,borrando) VALUES('d1','D','alumno',0,1)",
+    )?;
+    pon("UPDATE escritorios SET despliegue='d1' WHERE id='f1'")?;
+    pon("INSERT INTO bajas(tipo,clave) VALUES('persona','88')")?;
+
+    // Antes de tiempo no se toca nada, y administración ve qué falta y por qué.
+    let intentos = b.maquinas.diario("destruir con cuidado").len();
+    for _ in 0..3 {
+        repasar(std::time::Instant::now())?;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    assert_eq!(b.maquinas.diario("destruir con cuidado").len(), intentos);
+    let dicho = b.uno::<String>("SELECT aviso FROM bajas WHERE clave='88'")?;
+    assert!(
+        dicho.starts_with("Falta borrar «F0»") && dicho.contains("una vez al día"),
+        "{dicho}"
+    );
+    let (_, r) = b.pedir("otra", "GET", "estado", json!({})).await?;
+    let d = r["despliegues"][0]["pendiente"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(d.starts_with("Falta borrar "), "{r}");
+
+    // Al día siguiente lo intenta las mismas tres veces y, si sigue mudo, lo vuelve a dejar.
+    let manana = std::time::Instant::now() + Duration::from_secs(25 * 3600);
+    b.portal.repasar_rendidos(manana)?;
+    // Como el repaso de cada medio minuto: uno que la vigilancia tenga «arrancando» se coge en la vuelta siguiente.
+    b.hasta(|| {
+        let _ = repasar(std::time::Instant::now());
+        b.uno::<i64>("SELECT count(*) FROM escritorios WHERE aviso LIKE '%No se repetirá%'")
+            .is_ok_and(|n| n == 2)
+    })
+    .await?;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        b.maquinas.diario("destruir con cuidado").len(),
+        intentos * 2
+    );
+
+    // Al otro, con el motor bien, se borra solo.
+    b.maquinas.fallar(json!({}));
+    b.portal
+        .repasar_rendidos(manana + Duration::from_secs(25 * 3600))?;
+    b.hasta(|| {
+        let _ = repasar(std::time::Instant::now());
+        b.uno::<i64>("SELECT count(*) FROM escritorios WHERE id IN('f0','f1')")
+            .is_ok_and(|n| n == 0)
+    })
+    .await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lo_de_una_baja_se_vuelve_a_probar_al_arrancar() -> Result<(), Error> {
+    let sql = format!(
+        "INSERT INTO personas(id,usuario,nombre,grupo,rol,clave,cambiar,creado) SELECT 88,'ido','Ido','Z','alumno',clave,0,0 FROM personas LIMIT 1;
+        INSERT INTO escritorios(id,nombre,dueno,creador,plantilla,uuid,volumen,ram,cpu,red,estado,creado,so,aviso)
+        VALUES('z','Z',88,88,'base','00000000-0000-0000-0000-000000000099','vdi-z',64,1,'aislada','error',0,'linux','{}');
+        INSERT INTO bajas(tipo,clave) VALUES('persona','88');",
+        crate::solo::faenas::borrado_rendido()
+    );
+    let b = Banco::nuevo(&sql).await?;
+    assert_eq!(
+        b.uno::<i64>("SELECT count(*) FROM escritorios WHERE id='z'")?,
+        0
+    );
+    Ok(())
+}

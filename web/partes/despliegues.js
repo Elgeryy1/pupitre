@@ -1,4 +1,4 @@
-import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, enviado, formulario, ganchos, gb, guarda, h, intentar, junta, menuDe, nombreGrupo, pedir, plazo, redondo, sueltosDe, yo, equipo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, datos, descargar, dialogo, enviado, formulario, ganchos, gb, guarda, h, intentar, junta, menuDe, nombreGrupo, pedir, plazo, redondo, sueltosDe, yo, equipo, consultar } from "../nucleo.js";
 import { QUIETO, VIVO, chapa, hacer, opciones } from "../app.js";
 import { colorDe, icono, portada } from "../dibujos.js";
 import { csv, escribir, fijarAmbito, mirar } from "./aula.js";
@@ -103,13 +103,13 @@ export function nuevo() {
   }, "ancho");
 }
 
-const visibilidad = (d) => d.borrando ? h("span", { class: "chapa paso" }, "Eliminando") : d.visible ? h("span", { class: "chapa listo" }, "Visible") : h("span", { class: "chapa" }, "Oculto");
+const visibilidad = (d) => d.borrando ? h("span", { class: "chapa " + (d.pendiente ? "error" : "paso") }, d.pendiente ? "No se puede eliminar" : "Eliminando") : d.visible ? h("span", { class: "chapa listo" }, "Visible") : h("span", { class: "chapa" }, "Oculto");
 function tarjeta(d) {
   const es = de(d), f = faltan(d), vivos = es.filter((e) => VIVO.includes(e.estado)).length;
   return h("article", { class: "tarjeta franja c" + colorDe(d.id), "data-id": d.id }, h("div", { class: "visor bajo" }, portada(d.id, colorDe(d.id)), h("div", { class: "velo" }), h("a", { class: "toca", href: "#despliegues/" + d.id, "aria-label": "Abrir " + d.nombre }), h("span", { class: "pestana" }, icono("despliegues")),
     h("div", { class: "rotulo" }, h("h3", {}, d.nombre), h("span", {}, `${cuantos(d.gente.length, "persona", "personas")} · ${d.piezas.map((z) => z.nombre).join(", ")}`))),
   h("div", { class: "esquina" }, f > 0 && h("span", { class: "chapa paso" }, f === 1 ? "Falta 1" : `Faltan ${f}`), sinDocente(d), visibilidad(d)),
-  h("div", { class: "mando" }, h("span", { class: "tenue" }, `${vivos} de ${es.length} en marcha${d.dueno === yo.id ? "" : ` · de ${d.dueno_nombre || "nadie"}`}`), h("a", { class: "boton suave", href: "#despliegues/" + d.id }, "Gestionar")));
+  d.pendiente && h("p", { class: "nota mal" }, d.pendiente), h("div", { class: "mando" }, h("span", { class: "tenue" }, `${vivos} de ${es.length} en marcha${d.dueno === yo.id ? "" : ` · de ${d.dueno_nombre || "nadie"}`}`), h("a", { class: "boton suave", href: "#despliegues/" + d.id }, "Gestionar")));
 }
 
 function ocultar(d, persona) {
@@ -126,7 +126,7 @@ function anadir(d) {
   repartoEnDosPasos("Añadir personas", [para.nodo, extra], "Añadir", () => ({ accion: "anadir", id: d.id, datos: { para: para.leer(), ...leer(extra) } }), async (cuerpo) => { const r = await orden(d, "anadir", cuerpo); await bloque(async () => r, (n) => `Preparando ${cuantos(n)}.`); });
 }
 async function codocentes(d, propietario) {
-  const l = await intentar(() => api("docentes")), marcas = [];
+  const l = await consultar(() => api("docentes")), marcas = [];
   if (!l) return;
   if (!l.length) return avisar("No hay más docentes en tu categoría.", true);
   envio(propietario ? "Cambiar de responsable" : "Codocentes", [h("p", { class: "tenue" }, propietario ? d.dueno === yo.id ? "Dejarás de ser responsable de este despliegue." : "Elige a quien lleve ahora el grupo. Los escritorios no cambian." : "Pueden ver las pantallas y manejar estos escritorios, aunque no lleven el grupo. No pueden eliminar el despliegue ni elegir codocentes."),

@@ -8,7 +8,8 @@
 # MB_PORTAL, MB_NODO y MB_LIMPIA: memoria de las máquinas; la de limpia tiene que poder encender el escritorio. TOPE_PORTAL: la que el portal da a sus escritorios.
 # Con LIMPIA_EN=nombre, la prueba restaura además cada copia en otra máquina (MB_PORTAL), que se crea y se borra cada vez:
 # montar_segundo_nodo.sh restaurar portal limpia carpeta-de-la-copia escritorio    (con PUPITRE_CLAVE y, si la copia
-# va cifrada, VDI_CLAVE_COPIAS)
+# va cifrada, VDI_CLAVE_COPIAS). Con SIN_ENCENDER=segundos solo arranca el portal restaurado y espera ese rato, sin
+# encender nada: basta una máquina pequeña para ver que no toca el nodo.
 set -euo pipefail
 # El portal en una máquina recién creada. Con un segundo argumento, sin plantilla ni datos: para restaurar encima.
 portal_en() {
@@ -49,7 +50,7 @@ if [ "${1:-}" = restaurar ]; then
   if [ "$P" = - ]; then cp -r "$COPIA" "$T/"; else "$LAB" copia "$P" ":$COPIA" "$T/"; fi
   "$LAB" copia "$L" "$T/$(basename "$COPIA")" :/home/lab/
   "$LAB" ssh "$L" "PUPITRE_LIBVIRT=qemu:///system VDI_DATOS=\$HOME/datos ${VDI_CLAVE_COPIAS:+VDI_CLAVE_COPIAS=$(printf %q "$VDI_CLAVE_COPIAS")} ~/pupitre/pupitre copias restaurar ~/$(basename "$COPIA")"
-  "$LAB" ssh "$L" "CLAVE='$PUPITRE_CLAVE' E='$E' bash -s" <<'R'
+  "$LAB" ssh "$L" "CLAVE='$PUPITRE_CLAVE' E='$E' SIN_ENCENDER='${SIN_ENCENDER:-}' bash -s" <<'R'
 set -e
 systemctl --user start pupitre
 python3 - <<'P'
@@ -69,6 +70,12 @@ for _ in range(60):
         time.sleep(1)
 suyo = next(x for x in pedir("estado")["escritorios"] if x["id"] == e)
 assert not suyo.get("limitado"), ("sigue apuntado en el nodo", suyo)
+if os.environ["SIN_ENCENDER"]:
+    time.sleep(int(os.environ["SIN_ENCENDER"]))
+    nodos = pedir("nodos")["nodos"]
+    assert all(n["estado"] not in ("conectado", "mantenimiento") for n in nodos), ("usa un servidor sin confirmar", nodos)
+    print("Portal restaurado arrancado sin encender nada. Sus servidores, sin confirmar:", [(n["estado"], n["aviso"]) for n in nodos])
+    raise SystemExit
 pedir(f"escritorios/{e}/encender", {})
 for _ in range(100):
     suyo = next(x for x in pedir("estado")["escritorios"] if x["id"] == e)

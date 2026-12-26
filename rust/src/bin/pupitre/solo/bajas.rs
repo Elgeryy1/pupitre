@@ -1,5 +1,6 @@
 //! Recuperación de eliminaciones ya solicitadas en una copia de pruebas.
 use super::*;
+use std::{sync::PoisonError, time::Duration};
 
 impl PortalSolo {
     pub(crate) fn vigilar_bajas(self: &Arc<Self>) {
@@ -8,7 +9,6 @@ impl PortalSolo {
         tokio::spawn(async move {
             let mut esperando = false;
             loop {
-                use std::time::Duration;
                 if esperando
                     || tokio::time::timeout(Duration::from_secs(30), revisar.notified())
                         .await
@@ -17,6 +17,13 @@ impl PortalSolo {
                     tokio::time::sleep(Duration::from_secs(2)).await;
                 }
                 let Some(p) = portal.upgrade() else { break };
+                let diario = p.clone();
+                let hecho =
+                    tokio::task::spawn_blocking(move || diario.repasar_rendidos(Instant::now()))
+                        .await;
+                if !matches!(hecho, Ok(Ok(()))) {
+                    eprintln!("No se han podido volver a intentar los borrados pendientes.");
+                }
                 let resultado=tokio::task::spawn_blocking(move || -> Result<bool,Error>{
                     let mut estado=p.estado()?;
                     let Estado{bd,motor,..}=&mut *estado;
@@ -42,12 +49,47 @@ impl PortalSolo {
     }
 }
 
+/// Lo de una baja o de un despliegue que se quita y se dejó de intentar: se vuelve a probar al arrancar y una vez
+/// al día. Si no, los datos de quien se ha ido se quedarían para siempre.
+pub(super) fn soltar_rendidos(bd: &Connection) -> Result<(), Error> {
+    bd.execute(
+        "UPDATE escritorios SET aviso='' WHERE aviso=? AND (dueno IN(SELECT CAST(clave AS INTEGER) FROM bajas WHERE tipo='persona')
+            OR despliegue IN(SELECT id FROM despliegues WHERE borrando=1))",
+        [faenas::borrado_rendido()],
+    )?;
+    bd.execute(
+        "UPDATE bajas SET aviso='' WHERE aviso LIKE 'Falta borrar %'",
+        [],
+    )?;
+    Ok(())
+}
+
+impl PortalSolo {
+    pub(super) fn repasar_rendidos(&self, cuando: Instant) -> Result<(), Error> {
+        let mut ultimo = self.rendidos.lock().unwrap_or_else(PoisonError::into_inner);
+        if cuando.saturating_duration_since(*ultimo) < Duration::from_secs(24 * 60 * 60) {
+            return Ok(());
+        }
+        *ultimo = cuando;
+        let mut e = self.estado()?;
+        let Estado { bd, motor, .. } = &mut *e;
+        bd.a_la_vez(|bd| soltar_rendidos(bd))?;
+        let ahora = segundos()?;
+        retomar(bd, motor, ahora)?;
+        despliegues::seguir(bd, motor, ahora)
+    }
+}
+
 pub(super) fn retomar(bd: &mut Escritor, motor: &mut Central, ahora: f64) -> Result<(), Error> {
     bd.a_la_vez(|bd|{
         papelera::caducar(bd,ahora)?;
         bd.execute("UPDATE escritorios SET estado='borrando' WHERE estado IN ('listo','apagado','papelera','error','guardado','suspendiendo','suspendido')
-            AND dueno IN(SELECT CAST(clave AS INTEGER) FROM bajas WHERE tipo='persona')
-            AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=escritorios.id AND fase<>'hecho')",[])?;
+            AND dueno IN(SELECT CAST(clave AS INTEGER) FROM bajas WHERE tipo='persona') AND aviso<>?
+            AND NOT EXISTS(SELECT 1 FROM examen_puestos WHERE escritorio=escritorios.id AND fase<>'hecho')",[faenas::borrado_rendido()])?;
+        // Administración lo ve en Personas: qué falta por borrar y por qué.
+        bd.execute("UPDATE bajas SET aviso=(SELECT 'Falta borrar '||group_concat('«'||nombre||'»',', ')||'. Al intentarlo, el programa que mueve los escritorios deja de contestar. Se vuelve a probar al arrancar el portal y una vez al día.'
+                FROM escritorios WHERE dueno=CAST(bajas.clave AS INTEGER) AND aviso=?1)
+            WHERE tipo='persona' AND EXISTS(SELECT 1 FROM escritorios WHERE dueno=CAST(bajas.clave AS INTEGER) AND aviso=?1)",[faenas::borrado_rendido()])?;
         Ok(())
     })?;
     let pendientes = bd

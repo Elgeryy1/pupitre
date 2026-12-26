@@ -1,5 +1,5 @@
 // Empresa de guardia: los guiones y los turnos de quien da clase, y la bandeja del alumnado.
-import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, dialogo, ganchos, h, intentar, menuDe, pintar, vacio, yo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, campo, cinta, confirmar, cuadro, cuando, dialogo, ganchos, h, intentar, menuDe, pintar, vacio, yo, consultar } from "../nucleo.js";
 import { icono } from "../dibujos.js";
 import { envio } from "./despliegues.js";
 import { unCampo, unicos } from "./practicas.js";
@@ -77,7 +77,7 @@ function suceso(lista, x = {}) {
 }
 
 async function editar(id, desde) {
-  const x = await intentar(async () => { tipos ||= await api("practicas/tipos"); return id ? api("guardia/guiones/" + id) : { servicios: [{}], sucesos: [{}], ...desde }; });
+  const x = await consultar(async () => { tipos ||= await api("practicas/tipos"); return id ? api("guardia/guiones/" + id) : { servicios: [{}], sucesos: [{}], ...desde }; });
   if (!x) return;
   const listas = [[], []], nodos = [h("div", {}), h("div", {})];
   const poner = (n, f, y) => { const c = f(listas[n], y); listas[n].push(c); nodos[n].append(c.caja); return c; };
@@ -95,7 +95,7 @@ async function editar(id, desde) {
 }
 
 async function ejemplos() {
-  const l = await intentar(() => api("guardia/ejemplos")); if (!l) return;
+  const l = await consultar(() => api("guardia/ejemplos")); if (!l) return;
   const d = dialogo("Guiones de ejemplo", h("ul", { class: "bloques-gd" }, l.map((x) => h("li", {}, h("strong", {}, `${x.empresa}: ${x.titulo}`), h("p", { class: "tenue" }, x.descripcion),
     h("button", { class: "suave", onclick: () => { d.close(); editar(null, x); } }, "Verlo y guardarlo")))),
   h("p", { class: "tenue" }, "Para Linux, sin internet. Usan systemd y python3."), h("div", { class: "fila pie" }, h("button", { class: "suave", onclick: () => d.close() }, "Cerrar")));
@@ -115,7 +115,7 @@ function lanzar(g) {
 // ---- El turno, para quien da clase
 const orden = (que, d) => api(`guardia/turnos/${detalle.id}/${que}`, "POST", d);
 async function persona(q) {
-  const x = await intentar(() => api(`guardia/turnos/${detalle.id}/personas/${q.persona}`)); if (!x) return;
+  const x = await consultar(() => api(`guardia/turnos/${detalle.id}/personas/${q.persona}`)); if (!x) return;
   const nota = campo(["nota", "Nota, de 0 a 10", { type: "number", min: 0, max: 10, step: "any", required: false, value: x.nota == null ? "" : String(x.nota) }]), com = area("comentario", "Comentario para " + q.nombre, x.comentario, 3, 2000);
   envio(q.nombre, [x.aviso && h("p", { class: "nota" }, x.aviso), parte({ ...x, nota: null, comentario: "" }), nota, com, h("p", { class: "tenue" }, "La nota y el comentario se ven en cuanto el turno termina."),
     q.escritorio && h("a", { class: "boton suave", href: "/consola?id=" + q.escritorio, target: "_blank", rel: "noopener" }, "Abrir su escritorio")], "Guardar nota", async () => {

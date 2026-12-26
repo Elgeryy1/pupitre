@@ -1,5 +1,5 @@
 // Personas, grupos, categorías, cuotas, actividad y horas de uso.
-import { ROL, ROLES, alMenos, api, avisar, boton, campo, cinta, confirmar, credenciales, csv, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, h, iniciales, intentar, junta, llano, menuDe, pedir, pintar, refrescar, yo, oculto } from "../nucleo.js";
+import { ROL, ROLES, alMenos, api, avisar, boton, campo, cinta, confirmar, credenciales, csv, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, gb, h, iniciales, intentar, junta, llano, menuDe, pedir, pintar, refrescar, yo, oculto, consultar } from "../nucleo.js";
 import { icono } from "../dibujos.js";
 import { cambiado, confirmarBorrado, loQuePasa, loQueSeBorra, visto } from "./efecto.js";
 import { traerCentro } from "./mudanza-centro.js";
@@ -115,7 +115,8 @@ async function editar(p) {
   d = dialogo(`Editar a ${p.nombre}`, h("p", { class: "tenue" }, "Usuario: ", h("code", {}, p.usuario)), f);
 }
 async function nueva() {
-  const grupos = await api("grupos").catch(() => []); let d;
+  const grupos = await consultar(() => api("grupos").catch(() => [])); if (!grupos) return;
+    let d;
   const f = formulario([["nombre", "Nombre", { maxlength: 60 }], ["usuario", "Usuario", { maxlength: 32, autocapitalize: "none", autocomplete: "off", ayuda: "Letras sin tilde, números, punto o guion." }], ["grupo", "Grupo", { maxlength: 30, required: false, list: "lista-grupos", autocomplete: "off" }],
     ["rol", "Tipo de cuenta", { opciones: tipos() }], ...(varias() ? [["categoria", "Categoría", { opciones: datos.categorias.map((c) => [c.id, c.nombre]), value: yo.categoria }]] : [])],
   "Crear cuenta", async (v) => { const p = await api("personas", "POST", v); d.close(); renovar(); credenciales([p]); }, cerrarCon(() => d));
@@ -140,7 +141,8 @@ async function borrarElegidas() {
 function barraBloque() {
   const n = elegidas.size, gestor = alMenos("gestor");
   const grupo = async (titulo, texto, accion, bien) => {
-    const grupos = await api("grupos").catch(() => []); let d;
+    const grupos = await consultar(() => api("grupos").catch(() => [])); if (!grupos) return;
+    let d;
     const f = formulario([["grupo", "Grupo", { maxlength: 30, required: accion !== "grupo", list: "lista-grupos", autocomplete: "off" }]], "Aplicar", async (v) => { d.close(); await enBloque(accion, v.grupo, bien); }, cerrarCon(() => d));
     f.append(sugerencias(grupos)); d = dialogo(titulo, h("p", { class: "tenue" }, texto), f);
   };
@@ -327,7 +329,7 @@ function verGrupos() {
 const CLASES = [["minuscula", "Minúsculas"], ["mayuscula", "Mayúsculas"], ["numero", "Números"], ["simbolo", "Símbolos"]];
 async function normas(c, rol = "") {
   const ruta = `categorias/${c.id}/politica${rol && "/" + rol}`;
-  let x; try { x = await api(ruta); } catch (e) { return avisar(e.message, true); }
+  const x = await consultar(() => api(ruta)); if (!x) return;
   const n = (k, t, mas) => [k, t, { type: "number", min: 0, max: 10, value: x[k], ...mas }];
   pedir(`Contraseñas de ${c.nombre}`, "Se piden al elegir una contraseña nueva. Las que ya existen siguen valiendo.", [["para", "Para", { opciones: [["", "Todas las cuentas de la categoría"], ...ROLES.filter((r) => ROLES.indexOf(r) <= ROLES.indexOf(yo.rol)).map((r) => [r, `Solo ${ROL[r].toLowerCase()}`])], value: rol }],
     ...(rol ? [["propia", "Con normas distintas de las de la categoría", { type: "checkbox", checked: x.propia }]] : []),
@@ -444,7 +446,8 @@ function verUso() {
     r ? Uso.vista(r, filas, { por: uso.por, varias, nombreCategoria, dura, horas, factura: (x) => suave("Ver", () => verFactura(String(x.clave), Object.fromEntries(Uso.rango(r))), { "aria-label": "Ver la factura de mentira de " + x.nombre, "data-k": "fa" + x.clave }) }) : espera(ruta)];
 }
 async function conservacion() {
-  let r; try { r = (await api("registro")).conservar; } catch (e) { return avisar(e.message, true); }
+  const g = await consultar(() => api("registro")); if (!g) return;
+  const r = g.conservar;
   const n = (k, t) => [k, t, { type: "number", min: 7, max: 3650, value: r[k] }];
   pedir("Cuánto se guarda", "Pasados estos días, se borra solo y para siempre. Si acortas el plazo, lo más antiguo se borra al guardar. Guarda lo justo y di al centro cuánto es: son datos personales.", [n("acciones", "Acciones (días)"), n("entradas", "Entradas y salidas, con su dirección (días)"), n("uso", "Horas de uso (días)")], "Guardar", async (d) => { await api("conservacion", "POST", { acciones: +d.acciones, entradas: +d.entradas, uso: +d.uso }); renovar(); });
 }

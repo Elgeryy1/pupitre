@@ -3,9 +3,11 @@
     NAV=/ruta/de/chromium [FOTOS=carpeta] [AXE=/ruta/axe.min.js] python3 tests/accesibilidad_web.py target/debug/pupitre
 
 Con AXE se pasa además axe-core (MPL-2.0), una herramienta aparte que no va en el repositorio.
-Junta todos los fallos y al final sale mal si hay alguno."""
+Junta todos los fallos y al final sale mal si hay alguno.
+Con LENTO=2 cada respuesta del portal tarda 2 s en llegar al navegador: lo que la prueba espera tiene que ser lo que pasa, no un plazo."""
 import asyncio
 import os
+import time
 from pathlib import Path
 import sys
 
@@ -15,6 +17,7 @@ from playwright.async_api import async_playwright
 
 FOTOS = Path(os.environ.get("FOTOS") or "target/fotos-accesibilidad")
 AXE = os.environ.get("AXE")
+LENTO = float(os.environ.get("LENTO") or 0)
 FALLOS = {}                 # (clase, qué) -> primer sitio donde se vio
 
 
@@ -140,6 +143,15 @@ async def nueva(navegador, url, sesion, ancho, alto=800, tema="light", cambios=N
         await c.route("**/api/estado", estado)
     p = await c.new_page()
     p.on("pageerror", lambda x: mal("error de JavaScript", x, "consola del navegador"))
+    p.pendientes = {}                                # petición -> cuándo salió
+    p.on("request", lambda x: "/api/" in x.url and p.pendientes.__setitem__(x, time.monotonic()))
+    for fin in ("requestfinished", "requestfailed"):
+        p.on(fin, lambda x: p.pendientes.pop(x, None))
+    if LENTO:
+        async def tarde(ruta):
+            await asyncio.sleep(LENTO)
+            await ruta.fallback()
+        await c.route("**/api/**", tarde)
     return c, p
 
 
@@ -289,11 +301,23 @@ DIALOGOS = r"""() => [...document.querySelectorAll("main button, .lado .cuenta-y
 SIN_DIALOGO = ("Iniciar", "Parar", "Iniciar todos", "Reiniciar", "Abrir", "Imprimir", "Salir", "Descargar", "Ver como", "Hoy", "Anterior", "Siguiente", "Semana", "Día")
 
 
+async def quieto(p, tras=350):
+    """Hasta que el portal ha contestado a todo y la página ha tenido tiempo de pintarlo. Un diálogo que pide datos antes de abrirse
+    llega cuando llega: si se sigue sin él, aparece encima del siguiente y parece que Escape no lo cierra."""
+    for n in range(4):                                 # un diálogo pide sus datos y después el estado, antes de abrirse
+        await p.wait_for_timeout(tras if n == 0 else 100)
+        esperadas = set(p.pendientes)                 # solo las de ahora: lo que la página repite sola no se acaba nunca
+        for _ in range(int(LENTO * 10) + 80):         # una de una página ya dejada puede no avisar de que ha acabado
+            if not esperadas & p.pendientes.keys():
+                break
+            await p.wait_for_timeout(100)
+
+
 async def dialogos(navegador, url, sesiones):
     """Cada diálogo al que se llega desde una vista: tiene nombre, se sale con Escape y el foco vuelve a donde estaba."""
     # Administración va la última: entre sus botones hay alguno que cierra sesiones ajenas sin preguntar.
     for rol, anchos in (("alumno", (1280,)), ("docente", (1280,)), ("admin", (1280, 390, 320))):
-        for ancho in anchos:
+        for ancho in anchos[:1] if LENTO else anchos:       # con retraso, el ancho no cambia lo que se busca
             c, p = await nueva(navegador, url, sesiones[rol], ancho, 256 if ancho == 320 else 800, "dark" if ancho == 390 else "light")
             await p.goto(url + "/")
             l = await rutas(p)
@@ -302,15 +326,17 @@ async def dialogos(navegador, url, sesiones):
             for r in l:
                 await p.goto(url + "/" + ("" if r == "#" else r))
                 await p.wait_for_selector("nav a")
-                await p.wait_for_timeout(400)
+                await quieto(p, 400)
                 for i, texto, en_menu, apagado, visible in await p.evaluate(DIALOGOS):
                     if apagado or not visible or texto in vistos or texto.startswith(SIN_DIALOGO):
                         continue
                     vistos.add(texto)
-                    if await p.evaluate("location.hash") not in (r, "" if r == "#" else r) or await p.locator("dialog[open]").count():
+                    if await p.locator("dialog[open]").count():
+                        await p.goto("about:blank")          # cambiar solo de ancla no lo quitaría, y fallarían todos los de después
+                    if p.url == "about:blank" or await p.evaluate("location.hash") not in (r, "" if r == "#" else r):
                         await p.goto(url + "/" + ("" if r == "#" else r))
                         await p.wait_for_selector("nav a")
-                        await p.wait_for_timeout(400)
+                        await quieto(p, 400)
                     abre = await p.evaluate("""(i) => { const b = document.querySelectorAll("main button, .lado .cuenta-yo")[i]; if (!b) return false; const m = b.closest("details"); let f = b;
                       if (m) { m.open = true; f = m.querySelector("summary"); } if (!b.checkVisibility()) return false; f.focus(); window.abridor = f; b.scrollIntoView({ block: "center" }); return true; }""", i)
                     if not abre:
@@ -320,7 +346,7 @@ async def dialogos(navegador, url, sesiones):
                     else:
                         await p.evaluate("(i) => document.querySelectorAll('main button, .lado .cuenta-yo')[i].focus()", i)
                         await p.keyboard.press("Enter")
-                    await p.wait_for_timeout(350)
+                    await quieto(p)
                     if not await p.locator("dialog[open]").count():
                         continue
                     donde = f"{rol} {r} «{texto}» {ancho}px"
@@ -329,7 +355,7 @@ async def dialogos(navegador, url, sesiones):
                     if not await p.evaluate("!!document.activeElement.closest('dialog')"):
                         mal("diálogo sin el foco dentro", texto, donde)
                     await p.keyboard.press("Escape")
-                    await p.wait_for_timeout(200)
+                    await quieto(p, 200)
                     if await p.locator("dialog[open]").count():
                         mal("diálogo sin salida con Escape", texto, donde)
                         continue

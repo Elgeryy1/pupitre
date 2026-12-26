@@ -2,7 +2,7 @@ import { colorDe, icono, portada } from "../dibujos.js";
 import { arbol, conArbol, cuanto } from "./arbol.js";
 import { donde, otroEquipo } from "./copias-fuera.js";
 import { verAlmacenes } from "./almacenes.js";
-import { enviado, ROLES, alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, cuando, datos, dialogo, ganchos, gb, guarda, h, intentar, junta, menuDe, pedir, pintar, plazo, refrescar, vacio, yo, esMinima, rams } from "../nucleo.js";
+import { enviado, ROLES, alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, cuando, datos, dialogo, ganchos, gb, guarda, h, intentar, junta, menuDe, pedir, pintar, plazo, refrescar, vacio, yo, esMinima, rams, consultar } from "../nucleo.js";
 import { cambiado, loQuePasa, loQueSeBorra, visto } from "./efecto.js";
 import { borrados } from "./despliegues-borrados.js";
 import { estadoDiscos } from "./cuidar-discos.js";
@@ -66,7 +66,7 @@ function verPapelera() {
 const PLAZOS = [0, 24, 72, 168, 336, 720, 2160, 4380, 8760];
 const plazos = (v) => [...new Set([...PLAZOS, v ?? 168])].sort((a, b) => a - b).map((x) => [String(x), x ? plazo(x)[0].toUpperCase() + plazo(x).slice(1) : "Nada: se borra al momento"]);
 async function ajustar() {
-  let a; try { a = await api("almacenaje/ajustes"); } catch (e) { return avisar(e.message, true); }
+  const a = await consultar(() => api("almacenaje/ajustes")); if (!a) return;
   const admin = yo.rol === "admin", cats = admin ? datos.categorias.length > 1 ? datos.categorias : [] : datos.categorias;
   pedir("Ajustes de almacenamiento", null, [
     ...(admin ? [["horas", "Cuánto se guarda lo eliminado", { opciones: plazos(a.horas), value: String(a.horas), ayuda: "También se guarda ese tiempo lo que había antes de restaurar un escritorio." }]] : []),
@@ -231,7 +231,7 @@ function verEspacio() {
     h("div", { class: "medido" }, h("span", { class: "junto" }, todo(f) ? peso(todo(f)) : "–"), barra(todo(f), mayor, "Comparado con el que más ocupa")), ...(reparto === "escritorio" ? [h("td", { class: "fin" }, !f.papelera && h("button", { class: "suave", onclick: () => disco(f.id) }, "Gestionar"))] : [])])) : vacio("Todavía no hay nada", "Cuando haya escritorios verás aquí lo que ocupa cada uno."), admin && estadoDiscos()];
 }
 async function huerfanos() {
-  let l; try { l = await api("almacenaje/huerfanos"); } catch (e) { return avisar(e.message, true); }
+  const l = await consultar(() => api("almacenaje/huerfanos")); if (!l) return;
   if (!l.length) return avisar("No hay discos sueltos.");
   const marcas = l.map((v) => [h("input", { type: "checkbox" }), v]), elegidos = () => marcas.filter(([i]) => i.checked).map(([, v]) => v);
   const d = dialogo("Discos sueltos", h("p", {}, "Están en el almacén del portal, pero ningún escritorio, plantilla ni punto los usa. Suelen quedar de una versión anterior o de una prueba. Bórralos solo si sabes que no hacen falta."),
@@ -292,7 +292,7 @@ function verCopias() {
   const a = r.ajustes, t = r.trabajo, u = r.ultima, av = r.aviso, ocupado = !!t;
   const estado = (c) => c.mal ? h("span", { class: "chapa error" }, "No se puede leer") : c.comprobada?.mal ? h("span", { class: "chapa error" }, "Dañada") : c.saltados.length ? h("button", { class: "chapa paso pulsable", onclick: () => verSaltados(c) }, c.saltados.length === 1 ? "Falta 1 disco" : `Faltan ${c.saltados.length} discos`) : h("span", { class: "chapa listo" }, c.comprobada ? "Comprobada" : "Completa");
   return [cabeza, r.mal && h("p", { class: "nota mal" }, r.mal), u && !u.ok && h("p", { class: "nota mal" }, `La copia del ${cuando(u.cuando)} no se completó. ${u.texto}`), av && !t && (!u || u.ok || av.cuando !== u.cuando) && Date.now() / 1000 - av.cuando < 3600 && av.texto !== u?.texto && h("p", { class: "nota " + (av.ok ? "guia" : "mal") }, av.texto),
-    r.sitio && ["mismo", "red", "otro"].includes(r.sitio.donde) && h("p", { class: "nota " + (r.sitio.donde === "mismo" ? "mal" : "guia") }, donde(r.sitio)),
+    r.sitio && donde(r.sitio) && h("p", { class: "nota " + (["mismo", "memoria"].includes(r.sitio.donde) ? "mal" : "guia") }, donde(r.sitio)),
     t && h("div", { class: "caja trabajo", role: "status" }, h("div", { class: "entre" }, h("div", {}, h("strong", {}, t.que), h("div", { class: "tenue" }, t.texto)), h("button", { class: "suave", onclick: () => hacer(() => api("copias/parar", "POST")) }, "Detener")), t.total > 0 ? barra(Math.min(t.hecho, t.total), t.total, "Avance") : h("progress", { class: "uso", "aria-label": "En marcha" })),
     h("div", { class: "util con-texto" }, h("p", { class: "tenue" }, a.activa ? `Se hace sola ${a.cada === "dia" ? "cada día" : `cada ${DIAS[a.dia]}`} a las ${a.hora}. Se conservan ${varios(a.conservar, "copia", "copias")}.` : "Las copias automáticas están desactivadas.", !r.mal && ` Quedan ${peso(r.libre)} en la carpeta de copias.`),
       boton("disco", "Guardarlas en otro equipo", "suave", () => otroEquipo(r)), boton("ajustes", "Ajustes", "suave", () => ajustarCopias(r)), boton("copia", "Hacer una copia ahora", null, () => hacer(() => api("copias", "POST")), { disabled: ocupado || !!r.mal })),

@@ -329,12 +329,62 @@ fn despliegues(bd: &Connection, p: &Persona, res: &mut Value) -> Result<(), Erro
             lista(d, campo)?.push(x);
         }
     }
+    pendientes_de_borrar(bd, p, &mut l, &por)?;
     for d in &mut l {
         lista(d, "sin_docente")?.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
     }
     permisos_alumnado::en_despliegues(bd, &mut l)?;
     res["despliegues"] = l.into();
     res["enlaces"] = json!(despliegues::con_enlaces(bd)?);
+    Ok(())
+}
+
+/// Qué falta por borrar de los despliegues que se quitan y se han dejado de intentar. La gestión solo ve nombrada a
+/// la gente de su categoría; a los demás los cuenta sin decir quiénes son.
+fn pendientes_de_borrar(
+    bd: &Connection,
+    p: &Persona,
+    l: &mut [Value],
+    por: &HashMap<String, usize>,
+) -> Result<(), Error> {
+    const NOMBRES: usize = 5;
+    // Casi nunca hay ninguno quitándose, y el estado se pide sin parar.
+    if l.iter().all(|d| d["borrando"] != 1) {
+        return Ok(());
+    }
+    let sql = format!(
+        "SELECT e.despliegue,e.nombre||' de '||q.nombre quien,?1<>'gestor' OR q.categoria=?2 suyo
+        FROM escritorios e JOIN personas q ON q.id=e.dueno
+        WHERE e.aviso=?4 AND e.despliegue IN (SELECT d.id FROM despliegues d WHERE d.borrando AND {LLEGA})
+        ORDER BY q.nombre,e.nombre"
+    );
+    let mut faltan = HashMap::<String, (Vec<String>, usize)>::new();
+    for x in filas(
+        bd,
+        &sql,
+        params![p.rol.nombre(), p.categoria, p.id, faenas::borrado_rendido()],
+    )? {
+        let (nombres, mas) = faltan.entry(texto(&x, "despliegue")?.into()).or_default();
+        if x["suyo"] == 1 && nombres.len() < NOMBRES {
+            nombres.push(texto(&x, "quien")?.into());
+        } else {
+            *mas += 1;
+        }
+    }
+    for (id, (nombres, mas)) in faltan {
+        let Some(d) = por.get(&id).map(|n| &mut l[*n]) else {
+            continue;
+        };
+        let que = match (nombres.join(", "), mas) {
+            (n, 0) => n,
+            (n, 1) if n.is_empty() => "1 escritorio".into(),
+            (n, mas) if n.is_empty() => format!("{mas} escritorios"),
+            (n, mas) => format!("{n} y {mas} más"),
+        };
+        d["pendiente"] = json!(format!(
+            "Falta borrar {que}. Al intentarlo, el programa que mueve los escritorios deja de contestar. Se vuelve a probar al arrancar el portal y una vez al día."
+        ));
+    }
     Ok(())
 }
 

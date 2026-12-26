@@ -145,6 +145,11 @@ async def probar():
     os.environ["VDI_RAM_MAX"] = "4096"
     os.environ["VDI_PRUEBA_COMPARTIDA"] = "1"      # la prueba mira la base mientras el portal está en marcha
     async with portales(preparar) as (_, _, datos, sesiones):
+        # Con los dos puertos de los programas abiertos, solo en el portal que se prueba.
+        with socket.socket() as s1, socket.socket() as s2:
+            for s in (s1, s2):
+                s.bind(("127.0.0.1", 0))
+            os.environ.update(VDI_PUERTO_SPICE=str(s1.getsockname()[1]), VDI_PUERTO_RDP=str(s2.getsockname()[1]))
         raiz = datos.parent
         uno, dos = Nodo(raiz, "uno", 40000), Nodo(raiz, "dos", 30000)
         volumen = poner_plantilla(datos)
@@ -194,6 +199,12 @@ async def probar():
                 for ruta, datos_ in ((f"discos/{en1[0]}/liberar", {}), (f"discos/{en1[0]}/ampliar", {"gib": 40})):
                     c, r = await p("POST", ruta, datos_)
                     assert c == 409 and "otro servidor" in r["error"], (ruta, c, r)
+
+                # Tampoco se anuncian: en un nodo solo vale el navegador, en el principal siguen los programas.
+                _, todo = await p("GET", "estado", estado=200)
+                formas = {x["id"]: x["visores"] for x in todo["escritorios"]}
+                assert "programa" in formas[solo], formas[solo]
+                assert formas[en1[0]] == ["navegador"] and formas[en2[0]] == ["navegador"], (formas[en1[0]], formas[en2[0]])
 
                 # Miniatura y consola llegan al escritorio de un nodo como a uno del principal.
                 m1 = en1[3]
@@ -466,9 +477,15 @@ async def con_almacenes():
     nombres = ("VDI_ALMACENES", "VDI_PRUEBA_SIN_MONTAR", "VDI_PRUEBA_LLENO")
     os.environ.update(VDI_ALMACENES=f"Grande={grande}", VDI_PRUEBA_SIN_MONTAR="1", VDI_PRUEBA_LLENO=str(lleno))
     try:
-        async with portales(preparar) as (_, _, datos, sesiones):
+        def con_la_mia(a):
+            preparar(a)
+            a.hacer("INSERT INTO plantillas(id,nombre,volumen,estado,creado,dueno) VALUES('mia','Mia','vdi-mia','lista',0,1)")
+            a.hacer("INSERT INTO compartido VALUES('plantilla','mia','todos','')")
+
+        async with portales(con_la_mia) as (_, _, datos, sesiones):
             nodo = Nodo(datos.parent, "uno", 40000)
             poner_plantilla(datos)
+            (datos / "discos-de-prueba" / "vdi-mia").write_bytes(disco(b"mi plantilla", ""))
             async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as cliente:
                 async with rust(datos) as url:
                     p = Portal(cliente, url, datos, sesiones)
@@ -488,6 +505,14 @@ async def con_almacenes():
                     c, r = await p("POST", "almacenes/mover", {"tipo": "escritorio", "id": alli, "almacen": "Grande"})
                     assert c == 409 and "otro servidor" in r["error"], (c, r)
                     c, r = await p("GET", f"cuidado/discos/{alli}")
+                    assert c == 409 and "otro servidor" in r["error"], (c, r)
+                    # Una plantilla de la que sale uno de otro servidor no se mueve: cambiaría de nombre y su copia de
+                    # seguridad siguiente seguiría buscando el de antes.
+                    _, v = await p("GET", "almacenes", estado=200)
+                    assert not {x["id"]: x for x in v["cosas"]}["mia"]["motivo"], v
+                    de_mia = await p.crear("De la mía, allí", nodo=i1, plantilla="mia")
+                    await queda(p, de_mia, "apagado")
+                    c, r = await p("POST", "almacenes/mover", {"tipo": "plantilla", "id": "mia", "almacen": "Grande"})
                     assert c == 409 and "otro servidor" in r["error"], (c, r)
                     # Con el sitio del principal agotado, el del nodo se crea y se inicia igual.
                     lleno.touch()
@@ -1177,6 +1202,21 @@ async def copias_de_seguridad():
                     async def de_nuevo():
                         return (await p.nodos())["uno"]["miradas"] > n + 1
                     await hasta(de_nuevo, "se vuelve a mirar")
+                await sin_de_paso()
+
+                # La base de un disco la dice el nodo: si no es una plantilla que se le mandó, no entra en la copia, o al
+                # recuperarlo quedaría encima del disco de otro. El punto se copia después del disco que nombra.
+                bien = uno.estado()["discos"][punto]["base"]
+                for dicha in (p.fila(j)["volumen"], bien):
+                    e = uno.estado()
+                    e["discos"][punto]["base"] = dicha
+                    uno.poner("estado.json", json.dumps(e))
+                    (uno.c / "discos" / punto).write_bytes(contenido(punto) + b"+")
+                    d, _, van, faltan = await copia()
+                    if dicha == bien:
+                        assert punto in van, faltan
+                    else:
+                        assert punto not in van and "no se le ha mandado" in faltan[punto], (van.get(punto), faltan)
                 await sin_de_paso()
 
                 # Una copia suelta no se puede poner en un nodo, y se dice.

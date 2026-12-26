@@ -5,8 +5,8 @@ export const donde = (s) => ({
   red: `Las copias se guardan en otro equipo${s.equipo ? ` (${s.equipo})` : ""}.`,
   otro: "Las copias se guardan en otro disco de este mismo equipo. Si se estropea un disco, el otro se salva. Contra un robo o un incendio, guárdalas en otro equipo.",
   mismo: "Las copias están en el mismo disco que los escritorios: si se rompe ese disco, se pierden las dos cosas. Guárdalas en otro equipo.",
-  memoria: "Esa carpeta está en la memoria del servidor y se borra al apagarlo.",
-  desconocido: "No se ha podido saber en qué disco está esa carpeta. Asegúrate de que no es el de los escritorios.",
+  memoria: "La carpeta de las copias está en la memoria del servidor y se borra al apagarlo.",
+  desconocido: "No se ha podido saber en qué disco está la carpeta de las copias. Asegúrate de que no es el de los escritorios.",
 }[s.donde]);
 const FORMAS = [["smb", "Un NAS o un equipo con Windows", "Lo normal: una carpeta compartida con usuario y contraseña."], ["nfs", "Un NAS por NFS", "Solo si ya usas NFS en el centro."],
   ["disco", "Un disco externo", "Conectado por USB a este servidor."], ["ya", "Ya tengo la carpeta conectada", "Escribe dónde está y la probamos."]];

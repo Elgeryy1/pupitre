@@ -1,6 +1,6 @@
 // Entrar en un escritorio sin abrir su pantalla: SSH, archivos y la web que sirve. En «Mi cuenta», las claves; en cada escritorio, los datos ya listos para copiar.
 import { icono } from "../dibujos.js";
-import { alMenos, api, avisar, boton, cinta, compartir, confirmar, csv, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, h, intentar, pintar, refrescar, vacio, yo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, cinta, compartir, confirmar, csv, cuadro, cuando, datos, descargar, dialogo, formulario, ganchos, h, intentar, pintar, refrescar, vacio, yo, consultar } from "../nucleo.js";
 import { ambitos, elegirAmbito } from "./aula.js";
 
 const linux = (e) => !(e.so || "").startsWith("win"), hay = (q) => !!datos?.entradas?.[q];
@@ -50,7 +50,7 @@ ganchos.abrir.push((e) => [e.abre?.ssh && ["Entrar por SSH", () => porSsh(e), "s
 ganchos.chapas.push((e) => e.web_compartida ? [h("span", { class: "chapa con-enlace", title: `Su clase puede ver la web del puerto ${e.web_compartida}`, role: "img", "aria-label": "Web a la vista de su clase" }, icono("red"))] : []);
 
 async function porSsh(e) {
-  let x; try { x = await api("entradas/" + e.id); } catch (err) { return avisar(err.message, true); }
+  const x = await consultar(() => api("entradas/" + e.id)); if (!x) return;
   if (!x.ssh) return avisar("Aquí no se puede entrar por SSH.", true);
   const s = x.ssh, a = `${s.nombre}@${location.hostname}`;
   const d = dialogo("Entrar por SSH", !s.claves && h("div", { class: "nota guia" }, h("p", {}, "Antes de la primera vez, pon tu clave. Solo se hace una vez en cada equipo."), h("button", { onclick: () => { d.close(); nuevaClave(() => porSsh(e)); } }, "Poner mi clave")),

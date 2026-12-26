@@ -1,5 +1,5 @@
 import { icono } from "../dibujos.js";
-import { ROL, alMenos, api, avisar, boton, cinta, confirmar, cuadro, cuando, datos, dialogo, dialogoFijo, formulario, ganchos, h, intentar, junta, menuDe, nuevaClave, pintar, plazo, ponerPolitica, puerta, refrescar, reiniciar, repetida, salir, vacio, yo } from "../nucleo.js";
+import { ROL, alMenos, api, avisar, boton, cinta, confirmar, cuadro, cuando, datos, dialogo, dialogoFijo, formulario, ganchos, h, intentar, junta, menuDe, nuevaClave, pintar, plazo, ponerPolitica, puerta, refrescar, reiniciar, repetida, salir, vacio, yo, consultar } from "../nucleo.js";
 import * as sesion from "./sesion.js";
 
 // Piezas de esta parte
@@ -313,7 +313,7 @@ function probar(p) {
 }
 const ESTADO_M = { pedida: ["Sin usar", "paso"], hecha: ["Hecho", "listo"], anulada: ["Anulado", ""], caducada: ["Caducado", ""] };
 async function verMudanzas() {
-  const r = await api("acceso/mudanzas").catch((e) => avisar(e.message, true)); if (!r) return;
+  const r = await consultar(() => api("acceso/mudanzas")); if (!r) return;
   const d = dialogo("Paso de una cuenta a otra", r.esperan.length > 0 && h("p", { class: "nota" }, `${r.esperan.length === 1 ? "Falta por decir si tenía otra cuenta" : "Faltan por decir si tenían otra cuenta"}: ${r.esperan.slice(0, 20).map((p) => p.nombre).join(", ")}${r.esperan.length > 20 ? ` y ${r.esperan.length - 20} más` : ""}.`),
     r.mudanzas.length ? cuadro(["De", "A", "Cuándo", "Estado", ""], r.mudanzas.map((m) => [h("strong", {}, m.de), m.a || "–", h("span", { class: "tenue" }, cuando(m.hecha || m.creado)), h("span", { class: "chapa " + ESTADO_M[m.estado][1], title: m.cuantos ? `${m.cuantos.escritorios} escritorios y ${m.cuantos.plantillas} plantillas` : null }, ESTADO_M[m.estado][0]),
       m.estado === "pedida" && h("button", { class: "peligro", onclick: async () => { if (await intentar(() => api("acceso/mudanzas/" + m.id, "DELETE"), "Código anulado.")) { d.close(); verMudanzas(); } } }, "Anular")])) : h("p", { class: "tenue" }, "Nadie ha pasado nada todavía."),

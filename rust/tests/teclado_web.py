@@ -1,24 +1,31 @@
 """Los flujos principales de principio a fin solo con el teclado, y sin dos diálogos si el servidor tarda y se pulsa dos veces.
 No entra en «cargo test»: necesita Playwright y la carpeta web/novnc.
 
-    NAV=/ruta/de/chromium python3 tests/teclado_web.py target/debug/pupitre"""
+    NAV=/ruta/de/chromium python3 tests/teclado_web.py target/debug/pupitre
+
+Con LENTO=2 cada respuesta del portal tarda 2 s en llegar al navegador."""
 import asyncio
 from contextlib import closing
 import os
 import sqlite3
 import sys
+import time
 
-from accesibilidad_web import preparar as base
+from accesibilidad_web import LENTO, preparar as base, quieto
 from aula_filtros_web import FALSA
 from solo_base import portales, rust
 from vdi.almacen import cifrar
-from playwright.async_api import async_playwright
+from playwright.async_api import TimeoutError, async_playwright
 
 CLAVE = "Teclado-prueba-2468"
-SOLO = os.environ.get("SOLO", "entrar escritorio crear practica reserva cuenta doble").split()
+SOLO = os.environ.get("SOLO", "entrar escritorio crear practica reserva cuenta doble timos averias servidores desuso discos").split()
 FALLOS = []
-NOMBRE = """() => { const e = document.activeElement; if (!e || e === document.body) return "";
-  return (e.getAttribute("aria-label") || e.labels?.[0]?.textContent || (e.matches("input,select,textarea") ? e.name : e.textContent) || "").trim().replace(/\\s+/g, " "); }"""
+LLAMA = r"""const llama = (e) => (e.getAttribute("aria-label") || e.labels?.[0]?.textContent || (e.matches("input,select,textarea") ? e.name : e.textContent) || "").trim().replace(/\s+/g, " ");"""
+NOMBRE = """() => { """ + LLAMA + """ const e = document.activeElement; return !e || e === document.body ? "" : llama(e); }"""
+# Si ya hay a la vista, en el diálogo abierto o en la página, un control con ese nombre. Que se llegue a él con el tabulador es otra cosa.
+HAY = """([nombre]) => { """ + LLAMA + """ const donde = [...document.querySelectorAll("dialog[open]")].at(-1) || document;
+  return [...donde.querySelectorAll("a[href],button,input,select,textarea,summary,[tabindex]")].some((e) => { const n = llama(e);
+    return e.checkVisibility() && !e.disabled && (n === nombre || nombre.endsWith("…") && n.startsWith(nombre.slice(0, -1))); }); }"""
 
 
 def preparar(a):
@@ -35,7 +42,11 @@ def uno(datos, sql):
 
 
 async def a_tab(p, nombre, veces=120, atras=False):
-    """Tabula hasta el control que se llama así (o empieza así)."""
+    """Espera a que esté el control que se llama así (o empieza así) y tabula hasta él."""
+    try:
+        await p.wait_for_function(HAY, arg=[nombre])
+    except TimeoutError:
+        raise AssertionError(f"no aparece ningún control «{nombre}»") from None
     vistos = []
     for _ in range(veces):
         n = await p.evaluate(NOMBRE)
@@ -44,6 +55,13 @@ async def a_tab(p, nombre, veces=120, atras=False):
         vistos.append(n)
         await p.keyboard.press("Shift+Tab" if atras else "Tab")
     raise AssertionError(f"con el tabulador no se llega a «{nombre}»; paradas: {list(dict.fromkeys(vistos))}")
+
+
+async def reposa(p, ms):
+    """Un plazo para que se pinte y, con el servidor lento, además hasta que haya contestado."""
+    await p.wait_for_timeout(ms)
+    if LENTO:
+        await quieto(p)
 
 
 async def pulsa(p, nombre, tecla="Enter"):
@@ -66,7 +84,16 @@ async def abrir(nav, url, ruta="/", sesion=None):
         await c.add_cookies([{"name": "vdi_sesion", "value": sesion, "url": url}])
     await c.add_init_script(FALSA)
     p = await c.new_page()
-    p.set_default_timeout(8000)
+    p.set_default_timeout(8000 + int(LENTO * 4000))
+    p.pendientes = {}                                # petición -> cuándo salió, para «quieto»
+    p.on("request", lambda x: "/api/" in x.url and p.pendientes.__setitem__(x, time.monotonic()))
+    for fin in ("requestfinished", "requestfailed"):
+        p.on(fin, lambda x: p.pendientes.pop(x, None))
+    if LENTO:
+        async def tarde(r):
+            await asyncio.sleep(LENTO)
+            await r.fallback()
+        await c.route("**/api/**", tarde)
     p.on("pageerror", lambda x: FALLOS.append(f"error de JavaScript: {x}"))
     await p.goto(url + ruta)
     if sesion and ruta.startswith("/#") or sesion and ruta == "/":
@@ -94,7 +121,7 @@ async def escritorio(nav, url, datos, s):
     """Abrir un escritorio, escribir dentro, pedir ayuda y salir."""
     c, p = await abrir(nav, url, sesion=s["alumno"])
     await pulsa(p, "Abrir…")
-    await p.wait_for_timeout(500)
+    await reposa(p, 500)
     pag = c.pages[-1]
     await pag.wait_for_selector("#pantalla canvas")
     await pag.wait_for_function("document.getElementById('estado').textContent === 'Conectado'")
@@ -116,7 +143,7 @@ async def escritorio(nav, url, datos, s):
     assert uno(datos, "SELECT COUNT(*) FROM ayudas") == 1
     await a_tab(pag, "Volver", atras=True)
     await pag.keyboard.press("Enter")
-    await p.wait_for_timeout(800)
+    await reposa(p, 800)
     assert pag.is_closed() or await pag.evaluate("location.pathname") == "/", "Volver no sale del escritorio"
     await c.close()
 
@@ -153,16 +180,31 @@ async def practica(nav, url, datos, s):
     await pulsa(p, "Ver qué se creará")
     await pulsa(p, "Crear…")
     await cerrado(p)
-    await p.wait_for_timeout(1500)
+    await reposa(p, 1500)
     assert uno(datos, "SELECT COUNT(*) FROM despliegues WHERE nombre LIKE '%Red con teclas%'") == 1, "no se ha repartido"
     assert await p.evaluate("document.activeElement !== document.body"), "tras repartir, el foco queda en ningún sitio"
     await pulsa(p, "Corregir a toda la clase")
-    await p.wait_for_timeout(1500)
+    await reposa(p, 1500)
     if await p.locator("dialog[open]").count():
         await pulsa(p, "Iniciarlos y corregir")
         await cerrado(p)
-    await p.wait_for_timeout(2500)
-    print("P corrige", await p.evaluate("[...document.querySelectorAll('main button, main td, [role=alert], [role=status]')].map((e) => e.textContent.trim()).filter(Boolean).slice(0, 40)"))
+    await reposa(p, 2500)
+    # Poner la nota a mano y publicarla.
+    revisar = await p.locator("button[aria-label^='Revisar a ']").first.get_attribute("aria-label")
+    await pulsa(p, revisar)
+    await dialogo(p)
+    await a_tab(p, "Nota, de 0 a 10")
+    await p.keyboard.press("Control+a")
+    await p.keyboard.type("7.5")
+    await pulsa(p, "Aprobar esta nota")
+    await cerrado(p)
+    await con_foco(p, "práctica, aprobar la nota")
+    await pulsa(p, "Publicar las aprobadas (1)")
+    await dialogo(p)
+    await pulsa(p, "Publicar")
+    await cerrado(p)
+    await con_foco(p, "práctica, publicar la nota")
+    assert uno(datos, "SELECT COUNT(*) FROM practica_alumnos WHERE nota=7.5") >= 1
     await c.close()
 
 
@@ -185,7 +227,7 @@ async def reserva(nav, url, datos, s):
     await p.keyboard.press("Control+a")
     await p.keyboard.type("1")
     await pulsa(p, "Reservar")
-    await p.wait_for_timeout(1500)
+    await reposa(p, 1500)
     await cerrado(p)
     assert uno(datos, "SELECT COUNT(*) FROM reservas") == 1
     assert await p.evaluate(NOMBRE) == "Reservar", "al reservar el foco no vuelve"
@@ -203,7 +245,7 @@ async def cuenta(nav, url, datos, s):
     await a_tab(p, "Grupo")
     await p.keyboard.type("A")
     await pulsa(p, "Crear cuenta")
-    await p.wait_for_timeout(1500)
+    await reposa(p, 1500)
     assert uno(datos, "SELECT COUNT(*) FROM personas WHERE nombre='Lucía Teclas'") == 1
     await pulsa(p, "Ya las he guardado")
     await cerrado(p)
@@ -227,7 +269,7 @@ async def doble(nav, url, datos, s):
                 await p.keyboard.press("Enter")
             await pulsa(p, boton)
             await p.wait_for_timeout(150)
-        await p.wait_for_timeout(2500)
+        await reposa(p, 2500)
         n = await p.locator("dialog[open]").count()
         if n != 1:
             FALLOS.append(f"{boton}: al pulsar dos veces hay {n} diálogos")
@@ -238,6 +280,127 @@ async def doble(nav, url, datos, s):
         if nombre != ("Más opciones" if menu else boton):
             FALLOS.append(f"{boton}: al cerrar, el foco queda en «{nombre}»")
         await c.close()
+
+
+async def con_foco(p, que):
+    await reposa(p, 1200)
+    if await p.evaluate("document.activeElement === document.body"):
+        FALLOS.append(f"{que}: el foco queda en ningún sitio")
+
+
+async def timos(nav, url, datos, s):
+    """Crear una sesión, responder un correo como alumno y mostrar la solución."""
+    c, p = await abrir(nav, url, "/#timos", s["docente"])
+    await pulsa(p, "Nueva sesión")
+    await dialogo(p)
+    await a_tab(p, "Título")
+    await p.keyboard.type("Timos con teclas")
+    await pulsa(p, "Crear sesión")
+    await cerrado(p)
+    await con_foco(p, "timos, crear sesión")
+    assert uno(datos, "SELECT COUNT(*) FROM personas") > 0
+    a, q = await abrir(nav, url, "/#timos", s["alumno"])
+    await pulsa(q, "Abrir")
+    await con_foco(q, "timos, abrir sesión")
+    await pulsa(q, "Es un timo")
+    await con_foco(q, "timos, «Es un timo»")
+    await pulsa(q, "Guardar respuesta")
+    await q.wait_for_function("document.body.textContent.includes('Respuesta guardada')")
+    await con_foco(q, "timos, guardar respuesta")
+    await a.close()
+    await pulsa(p, "Mostrar solución")
+    await p.wait_for_function("document.body.textContent.includes('Ocultar solución')")
+    await con_foco(p, "timos, mostrar solución")
+    await pulsa(p, "Borrar sesión")
+    await dialogo(p)
+    await pulsa(p, "Borrar sesión")
+    await cerrado(p)
+    await con_foco(p, "timos, borrar sesión")
+    await c.close()
+
+
+async def averias(nav, url, datos, s):
+    c, p = await abrir(nav, url, "/#taller", s["alumno"])
+    await reposa(p, 2000)
+    if not await p.get_by_role("button", name="Crear la avería").count():      # sin agente dentro, el portal no puede mirar el escritorio
+        print("averías:", await p.evaluate("[...document.querySelectorAll('main [role=alert], main .nota')].map((e) => e.textContent.trim())"))
+        await pulsa(p, "Volver a mirar")
+        await con_foco(p, "averías, volver a mirar")
+        await c.close()
+        return
+    await pulsa(p, "Crear la avería")
+    await con_foco(p, "averías, crear")
+    print("averías tras crear:", await p.evaluate("[...document.querySelectorAll('main button, [role=alert], main .nota')].map((e) => e.textContent.trim()).filter(Boolean)"))
+    if await p.get_by_role("button", name="Comprobar").count():
+        await pulsa(p, "Comprobar")
+        await con_foco(p, "averías, comprobar")
+        await pulsa(p, "Quitar la avería")
+        await dialogo(p)
+        await pulsa(p, "Quitar la avería")
+        await cerrado(p)
+        await con_foco(p, "averías, quitar")
+    await c.close()
+
+
+async def servidores(nav, url, datos, s):
+    c, p = await abrir(nav, url, "/#servidor", s["admin"])
+    await pulsa(p, "Añadir servidor")
+    await dialogo(p)
+    await a_tab(p, "Nombre")
+    await p.keyboard.type("Aula dos")
+    await a_tab(p, "Dirección")
+    await p.keyboard.type("nadie@127.0.0.1:1")
+    await pulsa(p, "Añadir")
+    await reposa(p, 3000)
+    print("servidores:", await p.evaluate("[...document.querySelectorAll('dialog[open] [role=alert], .servidores li, [role=status]')].map((e) => e.textContent.trim()).filter(Boolean)"))
+    if await p.locator("dialog[open]").count():
+        await p.keyboard.press("Escape")
+        await cerrado(p)
+    await con_foco(p, "otros servidores, añadir")
+    if await p.get_by_role("button", name="Quitar Aula dos").count():
+        await pulsa(p, "Quitar Aula dos")
+        await dialogo(p)
+        await p.keyboard.press("Escape")
+        await cerrado(p)
+        await con_foco(p, "otros servidores, quitar y Escape")
+    await c.close()
+
+
+async def desuso(nav, url, datos, s):
+    c, p = await abrir(nav, url, "/#desuso", s["admin"])
+    await pulsa(p, "Activar")
+    await dialogo(p)
+    await pulsa(p, "Activar")
+    await cerrado(p)
+    await con_foco(p, "desuso, activar")
+    await pulsa(p, "Desactivar")
+    await con_foco(p, "desuso, desactivar")
+    await c.close()
+
+
+async def discos(nav, url, datos, s):
+    c, p = await abrir(nav, url, "/#almacenamiento", s["admin"])
+    await p.wait_for_function("document.body.textContent.includes('Estado de los discos')")
+    await pulsa(p, "Repaso nocturno")
+    await dialogo(p)
+    await pulsa(p, "Guardar")
+    await cerrado(p)
+    await con_foco(p, "discos, repaso nocturno")
+    await pulsa(p, "Buscar discos sueltos")
+    await reposa(p, 1000)
+    if await p.locator("dialog[open]").count():
+        await p.keyboard.press("Escape")
+        await cerrado(p)
+    await con_foco(p, "discos, sueltos")
+    b = p.locator("button[aria-label^='Comprobar: ']")
+    if await b.count():
+        nombre = await b.first.get_attribute("aria-label")
+        await pulsa(p, nombre)
+        await reposa(p, 2500)
+        await con_foco(p, "discos, comprobar")
+    else:
+        print("discos: ningún «Comprobar»")
+    await c.close()
 
 
 async def main():

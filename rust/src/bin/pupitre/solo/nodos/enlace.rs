@@ -1,6 +1,7 @@
 //! Cómo se habla con un nodo: un `ssh` por orden, con tope de tiempo. Nunca con la base ni el estado del portal cogidos.
 //! La dirección es `usuario@servidor` o `usuario@servidor:puerto`. Al compilar para desarrollo, `prueba:/carpeta` es un nodo simulado.
 use super::Error;
+use crate::nodo::ConPlazo;
 use std::{
     fs,
     io::{self, Read, Write},
@@ -36,6 +37,42 @@ impl std::fmt::Display for Falla {
     }
 }
 impl std::error::Error for Falla {}
+impl Falla {
+    /// Lo que se le dice a administración. SSH contesta en inglés y sin decir qué hacer: su texto va aparte.
+    pub fn en_claro(&self) -> String {
+        let t = self.to_string();
+        let lleva = |que: &[&str]| que.iter().any(|q| t.contains(q));
+        let claro = match self {
+            Self::Sin(_) if lleva(&["Connection refused"]) => {
+                "Rechaza la conexión. Comprueba que su SSH está en marcha y que el puerto es ese."
+            }
+            Self::Sin(_) if lleva(&["timed out", "not responding", "tarda demasiado"]) => {
+                "No contesta. Comprueba que está encendido y conectado a la red."
+            }
+            Self::Sin(_) if lleva(&["Permission denied", "Too many authentication failures"]) => {
+                "No admite la clave de Pupitre. Revisa que la hayas puesto en la cuenta de ese servidor."
+            }
+            Self::Sin(_) if lleva(&["Could not resolve hostname"]) => {
+                "No se encuentra ese nombre en la red. Revisa la dirección."
+            }
+            Self::Sin(_) if lleva(&["No route to host", "Network is unreachable"]) => {
+                "No se puede llegar hasta él. Revisa la red y la dirección."
+            }
+            Self::Sin(_) if lleva(&["Connection closed", "Connection reset", "Broken pipe"]) => {
+                "Ha cortado la conexión. Vuelve a probar dentro de un momento."
+            }
+            Self::Sin(_) if t == "Dirección no válida." => return t,
+            Self::Sin(_) => "No se puede hablar con él. Mira el detalle.",
+            Self::Identidad => "La identidad del servidor ha cambiado.",
+            // Lo que dice el propio nodo ya viene en claro; lo de su consola, no.
+            Self::No(_) if lleva(&["command not found", "No such file or directory"]) => {
+                "Contesta, pero no está preparado como nodo. Repasa «Cómo preparar un servidor»."
+            }
+            Self::No(_) => return t,
+        };
+        claro.into()
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct Enlace {
@@ -233,18 +270,14 @@ impl Enlace {
         })
     }
 
-    /// Lo que la orden vaya escribiendo. Si al acabar dice que no, o se corta, la lectura falla: nunca parece entero.
-    pub fn leer(&self, args: &[&str]) -> Result<Lectura, Falla> {
+    /// Lo que la orden vaya escribiendo, `tope` bytes como mucho. Si al acabar dice que no, se corta, se pasa, calla o manda
+    /// a cuentagotas, la lectura falla: nunca parece entero.
+    pub fn leer(&self, args: &[&str], tope: u64) -> Result<Lectura, Falla> {
         let mut c = self.orden(args)?;
         c.stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        let mut hijo = c.spawn().map_err(|e| Falla::Sin(e.to_string()))?;
-        let sale = hijo
-            .stdout
-            .take()
-            .ok_or_else(|| Falla::Sin("Sin salida.".into()))?;
-        Ok(Lectura { hijo, sale })
+        Lectura::nueva(c, tope, PLAZO_LECTURA)
     }
 
     /// Una conexión que dura: lo que se escriba llega a la orden del nodo y al revés. Al cerrarla, acaba.
@@ -264,15 +297,63 @@ impl Enlace {
     }
 }
 
+/// En este rato de espera tienen que llegar al menos `AL_MENOS` bytes, o se da por parada.
+const PLAZO_LECTURA: Duration = Duration::from_secs(120);
+const AL_MENOS: u64 = 1 << 20;
+
 pub(crate) struct Lectura {
     hijo: Child,
-    sale: std::process::ChildStdout,
+    sale: ConPlazo,
+    /// Lo que aún puede llegar.
+    queda: u64,
+    plazo: Duration,
+    /// Cuánto se ha esperado al otro lado, sin contar lo que tarde quien lee en guardarlo, y lo llegado en ese rato.
+    esperado: Duration,
+    llegado: u64,
+}
+impl Lectura {
+    fn nueva(mut c: Command, tope: u64, plazo: Duration) -> Result<Self, Falla> {
+        let mut hijo = c.spawn().map_err(|e| Falla::Sin(e.to_string()))?;
+        let sale = hijo
+            .stdout
+            .take()
+            .ok_or_else(|| Falla::Sin("Sin salida.".into()))?;
+        Ok(Self {
+            hijo,
+            sale: ConPlazo::nuevo(sale, plazo),
+            queda: tope,
+            plazo,
+            esperado: Duration::ZERO,
+            llegado: 0,
+        })
+    }
 }
 impl Read for Lectura {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        if b.is_empty() {
+            return Ok(0);
+        }
+        let desde = Instant::now();
         let n = self.sale.read(b)?;
-        if n == 0 && !b.is_empty() && !self.hijo.wait()?.success() {
-            return Err(io::Error::other("El servidor ha cortado la lectura."));
+        if n == 0 {
+            // Que haya cerrado la salida no quiere decir que acabe.
+            let fin = esperar(&mut self.hijo, self.plazo, &AtomicU64::new(0))
+                .map_err(|_| io::Error::other("El servidor no acaba la lectura."))?;
+            if !fin.success() {
+                return Err(io::Error::other("El servidor ha cortado la lectura."));
+            }
+            return Ok(0);
+        }
+        self.queda = self
+            .queda
+            .checked_sub(n as u64)
+            .ok_or_else(|| io::Error::other("El servidor manda más de lo que dijo."))?;
+        self.esperado += desde.elapsed();
+        self.llegado += n as u64;
+        if self.llegado >= AL_MENOS {
+            (self.esperado, self.llegado) = (Duration::ZERO, 0);
+        } else if self.esperado > self.plazo {
+            return Err(io::Error::other("El servidor manda a cuentagotas."));
         }
         Ok(n)
     }
@@ -328,4 +409,102 @@ fn las_direcciones_no_pueden_ser_opciones() {
     ] {
         assert_eq!(partes(mala), None, "{mala}");
     }
+}
+
+#[test]
+fn una_lectura_de_un_nodo_no_se_pasa_ni_espera_sin_fin() {
+    let leer = |guion: &str, tope: u64| {
+        let mut c = Command::new("sh");
+        c.args(["-c", guion])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped());
+        let mut todo = vec![];
+        let desde = Instant::now();
+        let hecho = Lectura::nueva(c, tope, Duration::from_millis(400))
+            .ok()
+            .and_then(|mut l| l.read_to_end(&mut todo).ok());
+        assert!(desde.elapsed() < Duration::from_secs(5), "{guion}");
+        hecho.map(|_| todo)
+    };
+    assert_eq!(leer("printf 123456", 6), Some(b"123456".to_vec()));
+    assert_eq!(leer("printf 123456; exit 1", 6), None);
+    assert_eq!(leer("printf 1234567", 6), None);
+    assert_eq!(leer("exec cat /dev/zero", 1 << 22), None);
+    assert_eq!(leer("exec sleep 30", 6), None);
+    assert_eq!(
+        leer(
+            "for i in $(seq 200); do printf x; sleep 0.05; done",
+            1 << 30
+        ),
+        None
+    );
+    assert_eq!(leer("printf x; exec sleep 30 >&-", 6), None);
+}
+
+#[test]
+fn lo_que_dice_ssh_se_cuenta_en_claro() {
+    let sin = |t: &str| Falla::Sin(t.into()).en_claro();
+    for (dicho, claro) in [
+        (
+            "ssh: connect to host nodo port 22: Connection refused",
+            "Rechaza",
+        ),
+        (
+            "ssh: connect to host nodo port 22: Connection timed out",
+            "No contesta",
+        ),
+        ("Timeout, server nodo not responding.", "No contesta"),
+        (
+            "pupitre@nodo: Permission denied (publickey).",
+            "No admite la clave",
+        ),
+        (
+            "ssh: Could not resolve hostname nodo: Name or service not known",
+            "No se encuentra",
+        ),
+        (
+            "ssh: connect to host nodo port 22: No route to host",
+            "No se puede llegar",
+        ),
+        ("Connection closed by nodo port 22", "Ha cortado"),
+        ("kex_exchange_identification: otra cosa", "Mira el detalle"),
+    ] {
+        let visto = sin(dicho);
+        assert!(visto.contains(claro), "{dicho}: {visto}");
+    }
+    assert_eq!(
+        Falla::Identidad.en_claro(),
+        "La identidad del servidor ha cambiado."
+    );
+    assert!(
+        Falla::No("bash: line 1: pupitre: command not found".into())
+            .en_claro()
+            .contains("no está preparado")
+    );
+    assert_eq!(
+        Falla::No("Orden no válida.".into()).en_claro(),
+        "Orden no válida."
+    );
+}
+
+/// Con el `ssh` de verdad, contra un puerto en el que no escucha nadie.
+#[test]
+fn el_ssh_de_verdad_rechazado_se_entiende() {
+    let puerto = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|l| l.local_addr())
+        .unwrap()
+        .port();
+    let carpeta = std::env::temp_dir().join(format!("pupitre-ssh-{:08x}", rand::random::<u32>()));
+    let enlace = Enlace {
+        direccion: format!("nadie@127.0.0.1:{puerto}"),
+        carpeta: carpeta.clone(),
+        id: 1,
+        clave: String::new(),
+    };
+    let falla = enlace
+        .pedir(&["estado"], None, Duration::from_secs(20), &Arc::default())
+        .unwrap_err();
+    let _ = fs::remove_dir_all(carpeta);
+    assert!(falla.to_string().contains("Connection refused"), "{falla}");
+    assert!(falla.en_claro().contains("Rechaza"), "{falla}");
 }

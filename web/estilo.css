@@ -82,6 +82,7 @@ body.completa .barra{display:none}#pantalla{flex:1;min-height:0;position:relativ
 .tabla{overflow-x:auto}.tabla:has(details[open]){overflow:visible}     /* a cualquier ancho: los nombres largos no la sacan de la página */
 /* Con «Iniciar» e «Iniciar y abrir» a la vez, la tabla se aprieta para no salirse */
 @media(max-width:1400px){table:has([data-k^=y]) :is(th,td){padding-inline:.45rem}table:has([data-k^=y]) td button[data-k] .ico{display:none}}
+@media(max-width:640px){.tabla.apilada :is(table,tbody,tr,td){display:block}.tabla.apilada thead{display:none}.tabla.apilada tr{border-bottom:1px solid var(--linea);padding:.4rem 0}.tabla.apilada tr:last-child{border-bottom:0}.tabla.apilada td{border:0;padding:.25rem .85rem}}
 @media(max-width:900px){.marco{display:block}.lado{position:static;height:auto;padding:.7rem .8rem;gap:.6rem}[data-k=pliega]{display:none}nav{display:flex;overflow-x:auto}nav a{white-space:nowrap}.pie-lado{margin:0;gap:.5rem}.yo{padding-top:.4rem}.tabla,.tabla:has(details[open]){overflow-x:auto}.tabla details.menu>div,.util details.menu>div{position:fixed;inset:auto .8rem .8rem;z-index:40;margin:0}.puerta{grid-template-columns:1fr}.puerta .arte{display:none}}
 @media(max-width:640px){.dos{grid-template-columns:1fr}td,th{padding:.55rem .6rem}.rejilla{grid-template-columns:minmax(0,1fr)}.busca{flex:1 1 60%;max-width:none}.adorno{display:none}}
 @media(max-width:360px){button,.boton{white-space:normal}}
@@ -99,3 +100,5 @@ body.completa .barra{display:none}#pantalla{flex:1;min-height:0;position:relativ
 @media(pointer:coarse){.yo .limpio:not(.cuenta-yo){min-width:44px;min-height:44px}}
 /* En las barras oscuras del escritorio el anillo del tema claro casi no se ve (2:1). */
 .barra :focus-visible,.teclas :focus-visible{outline-color:#8fe0d6}
+/* En un móvil, un aviso pendiente no puede tapar el pie de un diálogo: sale arriba y el diálogo le deja el hueco. */
+@media(max-width:600px){dialog>#avisos{top:.5rem;bottom:auto;max-height:30dvh}dialog>#avisos>:last-child{order:-1}dialog[open]:has(>#avisos>*){margin-top:calc(30dvh + 1rem);max-height:calc(70dvh - 1.5rem)}}

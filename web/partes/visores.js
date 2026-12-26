@@ -1,5 +1,5 @@
 import { icono } from "../dibujos.js";
-import { api, avisar, cinta, confirmar, cuando, datos, descargar, dialogo, dialogoFijo, formulario, ganchos, h, intentar, pintar, refrescar, yo } from "../nucleo.js";
+import { api, avisar, cinta, confirmar, cuando, datos, descargar, dialogo, dialogoFijo, formulario, ganchos, h, intentar, pintar, refrescar, yo, consultar } from "../nucleo.js";
 import { COMO, ayudaDe, recordar, ultimo } from "./visores-ayuda.js";
 
 const navegador = (e) => { recordar(yo.id, e.id, "navegador"); location.href = "/consola?id=" + encodeURIComponent(e.id); };
@@ -44,7 +44,7 @@ const cambia = (e) => yo.rol !== "alumno" || e.creador === yo.id;
 ganchos.opciones.push((e) => e.limitado ? [] : [cambia(e) && ["Formas de abrirlo", () => formas(e)], (cambia(e) || e.con_enlaces) && datos.visores?.enlaces && ["Enlace directo", () => enlace(e)]].filter(Boolean));
 
 async function formas(e) {
-  const g = datos.visores, x = await intentar(() => api("visores/" + e.id)); if (!x) return;
+  const g = datos.visores, x = await consultar(() => api("visores/" + e.id)); if (!x) return;
   const f = formulario([["navegador", "En el navegador, sin instalar nada", { type: "checkbox", checked: x.navegador }],
     ...(g.programa && g.puede_programa ? [["programa", "Con un programa de escritorio: varias pantallas y USB", { type: "checkbox", checked: x.programa }],
       ["pantallas", "Pantallas en el programa de escritorio", { opciones: [1, 2, 3, 4].map((n) => [String(n), String(n)]), value: String(x.pantallas) }]] : []),
@@ -57,7 +57,7 @@ async function formas(e) {
 }
 
 async function enlace(e) {
-  const x = await intentar(() => api("visores/" + e.id)); if (!x) return;
+  const x = await consultar(() => api("visores/" + e.id)); if (!x) return;
   const hay = x.enlace, crear = async (d) => {
     const r = await api(`visores/${e.id}/enlace`, "POST", { dias: d.dias ? +d.dias : null }), url = location.origin + r.ruta; dlg.close(); refrescar();
     const campo = h("input", { readonly: true, value: url, "aria-label": "Enlace directo", onfocus: (ev) => ev.target.select() }), listo = h("span", { class: "tenue", role: "status" });

@@ -1,4 +1,4 @@
-import { alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, datos, dialogo, formulario, ganchos, gb, h, intentar, menuDe, nombreGrupo, pedir, pintar, refrescar, vacio, yo } from "../nucleo.js";
+import { alMenos, api, avisar, boton, cinta, compartir, confirmar, cuadro, datos, dialogo, formulario, ganchos, gb, h, intentar, menuDe, nombreGrupo, pedir, pintar, refrescar, vacio, yo, consultar } from "../nucleo.js";
 import { colorDe } from "../dibujos.js";
 import { cabe, olvidar } from "./recursos-cabe.js";
 import { editar, enganchar, guardado, pendiente, vista as vistaDe } from "./recursos-mover.js";
@@ -146,7 +146,8 @@ function ver() {
 // Administración de recursos y reglas
 const conQuien = (l) => l.length ? l.length === 1 && l[0].con === "todos" ? "Todo el mundo" : l.map((x) => x.con === "rol" ? { alumno: "alumnado", docente: "docentes", gestor: "gestión", admin: "administración" }[x.valor] : x.con === "persona" ? datos.personas.find((p) => p.id === +x.valor)?.nombre || "una persona" : x.con === "categoria" ? datos.categorias.find((c) => c.id === x.valor)?.nombre || x.valor : x.con === "todos" ? "todo el mundo" : x.valor.split("/").pop()).join(", ") : "Solo administración";
 async function verRecursos() {
-  let l; try { l = (await api("recursos")).recursos; } catch (e) { return avisar(e.message, true); }
+  const r = await consultar(() => api("recursos")); if (!r) return;
+  const l = r.recursos;
   const otra = (f) => async () => { d.close(); await f(); };
   const campos = (x = {}) => [["nombre", "Nombre", { maxlength: 40, value: x.nombre || "" }], ["detalle", "Descripción", { maxlength: 140, required: false, value: x.detalle || "" }],
     ...(x.id === "memoria" ? [] : x.id === "tarjeta" ? [["obligatoria", "Hace falta reserva para iniciar", { type: "checkbox", checked: !!x.obligatoria }]] : [["unidades", "Unidades", { type: "number", min: 1, max: 1000, value: x.unidades || 1, ayuda: x.id === "grafica" ? "Cuántos escritorios dibujan en 3D a la vez." : "Cuántos escritorios lo pueden usar a la vez." }], ["obligatoria", "Hace falta reserva para iniciar", { type: "checkbox", checked: x.id ? !!x.obligatoria : true }]]), ["activo", "Activado", { type: "checkbox", checked: x.id ? !!x.activo : true }]];
@@ -161,7 +162,7 @@ async function verRecursos() {
 const minutos = (m) => m % 60 || !m ? `${m} min` : `${m / 60} h`;
 const limites = (x) => [x.duracion && `Hasta ${minutos(x.duracion)}`, x.antelacion && `${minutos(x.antelacion)} de antelación`, x.maximo && `${x.maximo} pendientes`].filter(Boolean).join(", ") || "Ninguno";
 async function verReglas() {
-  let l; try { l = await api("reglas"); } catch (e) { return avisar(e.message, true); }
+  const l = await consultar(() => api("reglas")); if (!l) return;
   const otra = (f) => async () => { d.close(); await f(); }, num = (v) => ({ ...v, ...Object.fromEntries(["prioridad", "antelacion", "duracion", "maximo"].map((k) => [k, Math.round(+v[k])])) });
   const campos = (x = { prioridad: 50, antelacion: 0, duracion: 120, maximo: 5 }) => [["nombre", "Nombre", { maxlength: 40, value: x.nombre || "" }], [["prioridad", "Prioridad", { type: "number", min: 0, max: 1000, value: x.prioridad, ayuda: "Una más alta puede ocupar el sitio de otra más baja." }], ["antelacion", "Antelación, en minutos", { type: "number", min: 0, max: 43200, value: x.antelacion }]],
     [["duracion", "Duración máxima, en minutos", { type: "number", min: 0, max: 10080, value: x.duracion, ayuda: "0 es sin límite." }], ["maximo", "Reservas pendientes a la vez", { type: "number", min: 0, max: 1000, value: x.maximo, ayuda: "0 es sin límite." }]]];
@@ -191,7 +192,7 @@ function editarHorario(x) {
 }
 export const saltar = (id, si = true) => intentar(() => api(`horarios/${id}/saltar`, "POST", { saltar: si }), si ? "Hoy no se hará." : "Hoy vuelve a contar.").then(() => horarios && leerHorarios());
 async function pasarHorario(x) {
-  const l = await intentar(() => api("docentes"));
+  const l = await consultar(() => api("docentes"));
   if (!l) return;
   if (!l.length) return avisar("No hay más docentes en tu categoría.", true);
   pedir(`Pasar «${x.nombre}»`, "Elige a quien lleve ahora ese grupo. El horario seguirá funcionando en su nombre.", [["persona", "Docente", { opciones: l.map((p) => [String(p.id), p.nombre]) }]], "Pasar", async (v) => { await api(`horarios/${x.id}/dueno`, "POST", { persona: +v.persona }); avisar("Horario pasado."); leerHorarios(); });
