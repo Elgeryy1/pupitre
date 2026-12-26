@@ -26,6 +26,8 @@ LIBRE.write_text(str(10**12))
 ORDEN.write_text(f'#!/bin/sh\nif [ -e "{LENTO}" ]; then n=$(cat "{LENTO}"); if [ -z "$n" ]; then exec sleep 60; fi; sleep $n; fi\nexec "{QEMU}" "$@"\n')
 ORDEN.chmod(0o755)
 os.environ["VDI_PRUEBA_LIBRE"] = str(LIBRE)
+SIN_SITIO = APARTE / "sin-sitio"
+os.environ["VDI_PRUEBA_SIN_SITIO"] = str(SIN_SITIO)
 os.environ["VDI_PRUEBA_QEMU_IMG"] = str(ORDEN)
 
 
@@ -437,6 +439,36 @@ async def apuros(a, b, dato):
         await asyncio.sleep(.05)
 
 
+async def disco_lleno(b, dato):
+    """El disco se llena de verdad (`/dev/full`) al recibir y al sacar las partes, y el motor, al guardar."""
+    nueva = lambda: b.pide("docente", "POST", "viajeras", {"archivo": "a", "tam": len(dato)}, estado=201)
+    i = (await nueva())[1]["id"]
+    os.symlink("/dev/full", b.carpeta(i) / "origen")
+    _, d = await b.pide("docente", "PUT", f"viajeras/{i}/datos?desde=0", cuerpo=dato[:1 << 19], estado=507)
+    assert "No queda sitio" in d["error"], d
+    (b.carpeta(i) / "origen").unlink()
+    f = await b.ficha(i)
+    assert f["estado"] == "subiendo" and f["recibido"] == 0, f
+    os.symlink("/dev/full", b.carpeta(i) / "disco.qcow2")
+    for desde in range(0, len(dato), 1 << 19):
+        await b.pide("docente", "PUT", f"viajeras/{i}/datos?desde={desde}", cuerpo=dato[desde:desde + (1 << 19)], estado=200)
+    f = await b.esperar(i)
+    assert f["estado"] == "error" and "No queda sitio" in f["aviso"], f
+    assert [x.name for x in b.carpeta(i).iterdir()] == ["ficha.json"]
+    await b.borrar(i)
+    antes, plantillas = b.volumenes(), len(await b.plantillas())
+    j = await b.subir(dato)
+    await b.esperar(j)
+    SIN_SITIO.touch()
+    await b.pide("docente", "POST", f"viajeras/{j}/guardar", {"nombre": "No cabe"}, estado=202)
+    f = await b.esperar(j)
+    assert f["estado"] == "listo" and "No queda sitio" in f["aviso"] and "papelera" in f["aviso"], f
+    assert b.volumenes() == antes and len(await b.plantillas()) == plantillas
+    SIN_SITIO.unlink()
+    await b.pide("docente", "POST", f"viajeras/{j}/guardar", {"nombre": "Ahora sí"}, estado=202)
+    assert await b.esperar(j) is None
+
+
 async def arranques(cliente):
     """Si el portal se para a mitad: lo que se preparaba se da por perdido y lo que se guardaba se puede repetir."""
     sesiones = {}
@@ -501,6 +533,7 @@ async def main():
             await traer(b, dato, windows, llano)
             await hostiles(b, dato)
             await apuros(a, b, dato)
+            await disco_lleno(b, dato)
         await arranques(cliente)
     print("plantillas viajeras: bien")
 

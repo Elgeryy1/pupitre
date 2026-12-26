@@ -162,7 +162,12 @@ fn preparar(
                 Ordering::SeqCst,
             );
         }
-    })?)?;
+    })?)
+    // `qemu-img` no dice por qué ha fallado: si el disco se ha llenado mientras, es eso.
+    .map_err(|e| match libre(carpeta) {
+        Ok(hay) if hay < RESERVA => GRANDE.into(),
+        _ => e,
+    })?;
     // Lo que sale tampoco puede apuntar a nada.
     let Que::Disco(Formato::Qcow2, Some(v)) = disco::reconocer(&abrir(&tmp)?)? else {
         return Err("La conversión no ha salido bien.".into());

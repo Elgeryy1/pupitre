@@ -559,6 +559,18 @@ async def sin_sitio(cliente, t):
                         assert texto in x["nota"], x
                 assert p.escritorio() == ("vdi-e", 1, "apagado"), x
         del os.environ[variable]
+    # Se llena al guardar el disco nuevo: se dice, y el de antes sigue puesto.
+    lleno = t / "sin-sitio"
+    lleno.touch()
+    os.environ["VDI_PRUEBA_SIN_SITIO"] = str(lleno)
+    async with portales(preparar) as (_, _, datos, sesiones):
+        llenar(datos)
+        async with rust(datos) as base:
+            p = Portal(cliente, base, sesiones, datos)
+            x = await p.hacer("e", "compactar")
+            assert "No queda sitio" in x["nota"] and "papelera" in x["nota"], x
+            assert p.escritorio() == ("vdi-e", 1, "apagado"), x
+    del os.environ["VDI_PRUEBA_SIN_SITIO"]
 
 
 async def repaso(cliente, pasos, t):

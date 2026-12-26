@@ -159,7 +159,7 @@ fn renombrar(prefijo: &str, cosa: &Cosa) -> String {
 }
 
 /// ¿Es que no queda sitio? Lo dicen el sistema, libvirt, `qemu-img` y SQLite, cada uno a su manera.
-fn sin_sitio(motivo: &str) -> bool {
+pub(super) fn sin_sitio(motivo: &str) -> bool {
     [
         "No space left on device",
         "database or disk is full",

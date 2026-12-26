@@ -730,6 +730,12 @@ impl Motor for Simulado {
         let tmp = ruta.with_file_name(format!(".{nombre}.a-medias"));
         let _ = std::fs::remove_file(&tmp);
         let mut guardar = || -> Result<(), Error> {
+            // Las pruebas llenan el disco a mitad de guardar, como lo dice libvirt.
+            if cfg!(debug_assertions)
+                && std::env::var_os("VDI_PRUEBA_SIN_SITIO").is_some_and(|f| Path::new(&f).exists())
+            {
+                return Err("error: cannot allocate: No space left on device".into());
+            }
             let mut f = File::options()
                 .read(true)
                 .write(true)
