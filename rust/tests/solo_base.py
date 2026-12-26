@@ -26,6 +26,8 @@ from vdi import servicio, web
 
 # Las tablas que solo tiene Rust: en las comparaciones con Python no cuentan.
 PROPIAS = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)\(", (Path(__file__).resolve().parents[1]/"src/bin/pupitre/escritura/propias.sql").read_text("utf-8"))) + ("paradas", "red_cortes", "prevision_disco", "avisos_solos", "laboratorio")   # las crea cada parte: solo/paradas.rs, red_viva.rs, prevision.rs y avisos_solos.rs
+# Y los índices y disparadores que crea ese archivo, que no tienen por qué llamarse como una de sus tablas.
+SUELTOS = tuple(re.findall(r"^CREATE (?:UNIQUE )?(?:INDEX|TRIGGER) IF NOT EXISTS (\w+)", (Path(__file__).resolve().parents[1]/"src/bin/pupitre/escritura/propias.sql").read_text("utf-8"), re.M))
 
 ROLES = ("admin","gestor","docente","alumno")
 
