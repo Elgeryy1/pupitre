@@ -15,7 +15,7 @@ from vdi.almacen import cifrar
 from playwright.async_api import async_playwright
 
 CLAVE = "Teclado-prueba-2468"
-SOLO = os.environ.get("SOLO", "entrar escritorio crear practica reserva cuenta doble").split()
+SOLO = os.environ.get("SOLO", "entrar escritorio crear practica reserva cuenta doble timos averias servidores desuso discos").split()
 FALLOS = []
 NOMBRE = """() => { const e = document.activeElement; if (!e || e === document.body) return "";
   return (e.getAttribute("aria-label") || e.labels?.[0]?.textContent || (e.matches("input,select,textarea") ? e.name : e.textContent) || "").trim().replace(/\\s+/g, " "); }"""
@@ -162,7 +162,22 @@ async def practica(nav, url, datos, s):
         await pulsa(p, "Iniciarlos y corregir")
         await cerrado(p)
     await p.wait_for_timeout(2500)
-    print("P corrige", await p.evaluate("[...document.querySelectorAll('main button, main td, [role=alert], [role=status]')].map((e) => e.textContent.trim()).filter(Boolean).slice(0, 40)"))
+    # Poner la nota a mano y publicarla.
+    revisar = await p.locator("button[aria-label^='Revisar a ']").first.get_attribute("aria-label")
+    await pulsa(p, revisar)
+    await dialogo(p)
+    await a_tab(p, "Nota, de 0 a 10")
+    await p.keyboard.press("Control+a")
+    await p.keyboard.type("7.5")
+    await pulsa(p, "Aprobar esta nota")
+    await cerrado(p)
+    await con_foco(p, "práctica, aprobar la nota")
+    await pulsa(p, "Publicar las aprobadas (1)")
+    await dialogo(p)
+    await pulsa(p, "Publicar")
+    await cerrado(p)
+    await con_foco(p, "práctica, publicar la nota")
+    assert uno(datos, "SELECT COUNT(*) FROM practica_alumnos WHERE nota=7.5") >= 1
     await c.close()
 
 
@@ -238,6 +253,127 @@ async def doble(nav, url, datos, s):
         if nombre != ("Más opciones" if menu else boton):
             FALLOS.append(f"{boton}: al cerrar, el foco queda en «{nombre}»")
         await c.close()
+
+
+async def con_foco(p, que):
+    await p.wait_for_timeout(1200)
+    if await p.evaluate("document.activeElement === document.body"):
+        FALLOS.append(f"{que}: el foco queda en ningún sitio")
+
+
+async def timos(nav, url, datos, s):
+    """Crear una sesión, responder un correo como alumno y mostrar la solución."""
+    c, p = await abrir(nav, url, "/#timos", s["docente"])
+    await pulsa(p, "Nueva sesión")
+    await dialogo(p)
+    await a_tab(p, "Título")
+    await p.keyboard.type("Timos con teclas")
+    await pulsa(p, "Crear sesión")
+    await cerrado(p)
+    await con_foco(p, "timos, crear sesión")
+    assert uno(datos, "SELECT COUNT(*) FROM personas") > 0
+    a, q = await abrir(nav, url, "/#timos", s["alumno"])
+    await pulsa(q, "Abrir")
+    await con_foco(q, "timos, abrir sesión")
+    await pulsa(q, "Es un timo")
+    await con_foco(q, "timos, «Es un timo»")
+    await pulsa(q, "Guardar respuesta")
+    await q.wait_for_function("document.body.textContent.includes('Respuesta guardada')")
+    await con_foco(q, "timos, guardar respuesta")
+    await a.close()
+    await pulsa(p, "Mostrar solución")
+    await p.wait_for_function("document.body.textContent.includes('Ocultar solución')")
+    await con_foco(p, "timos, mostrar solución")
+    await pulsa(p, "Borrar sesión")
+    await dialogo(p)
+    await pulsa(p, "Borrar sesión")
+    await cerrado(p)
+    await con_foco(p, "timos, borrar sesión")
+    await c.close()
+
+
+async def averias(nav, url, datos, s):
+    c, p = await abrir(nav, url, "/#taller", s["alumno"])
+    await p.wait_for_timeout(2000)
+    if not await p.get_by_role("button", name="Crear la avería").count():      # sin agente dentro, el portal no puede mirar el escritorio
+        print("averías:", await p.evaluate("[...document.querySelectorAll('main [role=alert], main .nota')].map((e) => e.textContent.trim())"))
+        await pulsa(p, "Volver a mirar")
+        await con_foco(p, "averías, volver a mirar")
+        await c.close()
+        return
+    await pulsa(p, "Crear la avería")
+    await con_foco(p, "averías, crear")
+    print("averías tras crear:", await p.evaluate("[...document.querySelectorAll('main button, [role=alert], main .nota')].map((e) => e.textContent.trim()).filter(Boolean)"))
+    if await p.get_by_role("button", name="Comprobar").count():
+        await pulsa(p, "Comprobar")
+        await con_foco(p, "averías, comprobar")
+        await pulsa(p, "Quitar la avería")
+        await dialogo(p)
+        await pulsa(p, "Quitar la avería")
+        await cerrado(p)
+        await con_foco(p, "averías, quitar")
+    await c.close()
+
+
+async def servidores(nav, url, datos, s):
+    c, p = await abrir(nav, url, "/#servidor", s["admin"])
+    await pulsa(p, "Añadir servidor")
+    await dialogo(p)
+    await a_tab(p, "Nombre")
+    await p.keyboard.type("Aula dos")
+    await a_tab(p, "Dirección")
+    await p.keyboard.type("nadie@127.0.0.1:1")
+    await pulsa(p, "Añadir")
+    await p.wait_for_timeout(3000)
+    print("servidores:", await p.evaluate("[...document.querySelectorAll('dialog[open] [role=alert], .servidores li, [role=status]')].map((e) => e.textContent.trim()).filter(Boolean)"))
+    if await p.locator("dialog[open]").count():
+        await p.keyboard.press("Escape")
+        await cerrado(p)
+    await con_foco(p, "otros servidores, añadir")
+    if await p.get_by_role("button", name="Quitar Aula dos").count():
+        await pulsa(p, "Quitar Aula dos")
+        await dialogo(p)
+        await p.keyboard.press("Escape")
+        await cerrado(p)
+        await con_foco(p, "otros servidores, quitar y Escape")
+    await c.close()
+
+
+async def desuso(nav, url, datos, s):
+    c, p = await abrir(nav, url, "/#desuso", s["admin"])
+    await pulsa(p, "Activar")
+    await dialogo(p)
+    await pulsa(p, "Activar")
+    await cerrado(p)
+    await con_foco(p, "desuso, activar")
+    await pulsa(p, "Desactivar")
+    await con_foco(p, "desuso, desactivar")
+    await c.close()
+
+
+async def discos(nav, url, datos, s):
+    c, p = await abrir(nav, url, "/#almacenamiento", s["admin"])
+    await p.wait_for_function("document.body.textContent.includes('Estado de los discos')")
+    await pulsa(p, "Repaso nocturno")
+    await dialogo(p)
+    await pulsa(p, "Guardar")
+    await cerrado(p)
+    await con_foco(p, "discos, repaso nocturno")
+    await pulsa(p, "Buscar discos sueltos")
+    await p.wait_for_timeout(1000)
+    if await p.locator("dialog[open]").count():
+        await p.keyboard.press("Escape")
+        await cerrado(p)
+    await con_foco(p, "discos, sueltos")
+    b = p.locator("button[aria-label^='Comprobar: ']")
+    if await b.count():
+        nombre = await b.first.get_attribute("aria-label")
+        await pulsa(p, nombre)
+        await p.wait_for_timeout(2500)
+        await con_foco(p, "discos, comprobar")
+    else:
+        print("discos: ningún «Comprobar»")
+    await c.close()
 
 
 async def main():

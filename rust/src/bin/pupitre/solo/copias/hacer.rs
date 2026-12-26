@@ -501,7 +501,7 @@ impl PortalSolo {
             let en_marcha = antes["en_uso"] == true;
             // De uno en marcha se hace allí una foto suelta, que se lee y se borra.
             let (de, _paso, congelado) = if en_marcha {
-                let ocupado = antes["ocupado"].as_i64().unwrap_or(0);
+                let ocupado = nodos::cifra(&antes["ocupado"]);
                 if vista.disco_libre.saturating_sub(ocupado.saturating_mul(2)) < 5 * GIB as i64 {
                     return Ok(Err(
                         "Está en marcha y no hay sitio en su servidor para su copia temporal."
@@ -531,9 +531,9 @@ impl PortalSolo {
                 }
             };
             let ficha_ = motor::Contenido {
-                capacidad: dicho["capacidad"].as_i64().unwrap_or_default(),
-                ocupado: dicho["ocupado"].as_u64().unwrap_or_default(),
-                largo: dicho["largo"].as_u64().unwrap_or_default(),
+                capacidad: nodos::cifra(&dicho["capacidad"]),
+                ocupado: nodos::cifra(&dicho["ocupado"]).unsigned_abs(),
+                largo: nodos::cifra(&dicho["largo"]).unsigned_abs(),
                 base: dicho["base"].as_str().map(str::to_owned),
                 sello: dicho["sello"].as_str().unwrap_or_default().to_owned(),
             };
@@ -542,7 +542,23 @@ impl PortalSolo {
             {
                 return Ok(Ok(d));
             }
-            let leido = match enlace.leer(&["leer", &de]) {
+            // El largo lo dice el nodo: antes de traer nada se mira que quepa.
+            if sitios::espacio(obra)?.0 < ficha_.largo.saturating_add(2 * GIB) {
+                return Ok(Err("No cabe en la carpeta de copias.".into()));
+            }
+            // La base la dice el nodo, y al recuperar se pondrá debajo: solo una plantilla que se le haya copiado.
+            if let Some(b) = &ficha_.base
+                && !self.estado()?.bd.0.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM nodo_plantillas WHERE nodo=? AND volumen=?)",
+                    rusqlite::params![nodo, b],
+                    |r| r.get::<_, bool>(0),
+                )?
+            {
+                return Ok(Err(
+                    "Su servidor dice que se apoya en un disco que no se le ha mandado.".into(),
+                ));
+            }
+            let leido = match enlace.leer(&["leer", &de], ficha_.largo) {
                 Ok(l) => self.bajar(Box::new(l), &actual, obra, &nombre, clave)?,
                 Err(_) => None,
             };
