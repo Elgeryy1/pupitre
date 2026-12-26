@@ -19,10 +19,11 @@ TECLADO = """(() => { const v = visualViewport, falso = new EventTarget(); let a
 
 a = admin()
 i = escritorio(a)
-alumno(i, "rm -f /tmp/movil.txt; setsid xfce4-terminal --maximize -x bash -c 'IFS= read -r x; printf %s \"$x\" >/tmp/movil.txt; sleep 600' >/dev/null 2>&1 &")
+# Nada de «$» en las órdenes: alumno() las pasa entre comillas dobles y el intérprete de fuera las sustituiría.
+alumno(i, "rm -f /tmp/movil.txt; setsid xfce4-terminal --maximize -x sh -c 'head -n1 >/tmp/movil.txt; sleep 600' >/dev/null 2>&1 &")
 time.sleep(4)
-resolucion = lambda: alumno(i, "xrandr | awk '/\\*/{print $1; exit}'")
-conectado = lambda p, s=30: p.wait_for_function("document.getElementById('estado').textContent === 'Conectado'", timeout=s * 1000)
+resolucion = lambda: alumno(i, r"xrandr | grep -m1 '\*' | grep -o '[0-9]*x[0-9]*' | head -n1")
+conectado = lambda p, s=30: p.wait_for_function("document.getElementById('estado')?.textContent === 'Conectado'", timeout=s * 1000)
 
 with sync_playwright() as pw:
     nav = pw.chromium.launch(executable_path=CHROME)
@@ -33,20 +34,21 @@ with sync_playwright() as pw:
     p.fill("input[name=usuario]", "docente")
     p.fill("input[name=clave]", (DATOS / "clave-prueba").read_text())
     p.tap(".puerta form button")
-    p.wait_for_selector("main h1")
+    p.wait_for_selector("nav a")
     p.screenshot(path=str(FOTOS / "lista.png"))
     p.goto(f"{URL}/consola?id={i}")
     conectado(p, 60)
     time.sleep(3)
     ok("conecta desde el móvil", True)
     p.screenshot(path=str(FOTOS / "consola.png"))
-    antes = resolucion()
 
     caja = p.locator("#pantalla canvas").bounding_box()
     p.touchscreen.tap(caja["x"] + caja["width"] / 2, caja["y"] + caja["height"] / 2)
     time.sleep(1)
     p.tap("#teclado")
     ok("el teclado coge el campo", p.evaluate("document.activeElement.id") == "tactil")
+    time.sleep(3)
+    antes = resolucion()      # con las teclas fuera: abrirlas ya ha hecho sitio
     p.keyboard.type(TEXTO, delay=60)
     p.keyboard.press("Enter")
     time.sleep(3)
