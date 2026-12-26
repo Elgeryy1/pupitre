@@ -293,7 +293,8 @@ pub(super) fn abrir(
     soltar_copias(&k, bd)?;
     Ok(Central::Real(Box::new(Real::nuevo(k)?)))
 }
-/// El portal se cayó copiando un disco en marcha: sin soltarlo, su máquina no deja hacer otra copia.
+/// El portal se cayó copiando un disco en marcha: sin soltarlo, su máquina no deja hacer otra copia. Suelta, su disco
+/// temporal se quita ya, sin esperar a la limpieza; si no se puede, sigue apuntado.
 pub(super) fn soltar_copias(k: &Kvm, bd: &Connection) -> Result<(), Error> {
     let marca = format!("{}-copia-", k.prefijo());
     let quedan = "SELECT 1 FROM sobrantes WHERE substr(volumen,1,length(?1))=?1";
@@ -302,8 +303,25 @@ pub(super) fn soltar_copias(k: &Kvm, bd: &Connection) -> Result<(), Error> {
             .prepare("SELECT uuid FROM escritorios")?
             .query_map([], |f| f.get(0))?
             .collect::<rusqlite::Result<Vec<String>>>()?;
+        // Sin soltarlas no se borra nada: hay que volver a intentarlo al siguiente arranque.
         if let Err(e) = k.soltar_copias(&uuids) {
             eprintln!("No se han podido soltar las copias en marcha: {e}");
+            return Ok(());
+        }
+        let sobran = format!(
+            "SELECT volumen FROM sobrantes WHERE substr(volumen,1,length(?1))=?1 AND volumen NOT IN({})",
+            motor::REFERENCIAS
+        );
+        let temporales = bd
+            .prepare(&sobran)?
+            .query_map([&marca], |f| f.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        let mut k = k.clone();
+        for v in temporales {
+            match k.borrar_disco(&v) {
+                Ok(()) => drop(bd.execute("DELETE FROM sobrantes WHERE volumen=?", [v])?),
+                Err(e) => eprintln!("copia temporal {v}: {e}"),
+            }
         }
     }
     Ok(())

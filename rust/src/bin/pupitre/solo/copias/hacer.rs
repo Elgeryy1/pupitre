@@ -125,6 +125,10 @@ impl PortalSolo {
         let aj = ajustes(&self.estado()?.bd.0)?;
         let c = self.copias.carpeta(&aj)?;
         let clave = self.copias.clave_puesta(&aj)?;
+        // Si la carpeta no estaba al arrancar tras un corte, lo que quedó a medias se quita ahora. Con el turno cogido.
+        if let Err(e) = limpiar(&c) {
+            eprintln!("copias a medias: {e}");
+        }
         let (nombre, obra) = loop {
             let n = Local::now().format("copia-%Y%m%d-%H%M%S").to_string();
             let obra = formato::a_medias(&c, &n);
