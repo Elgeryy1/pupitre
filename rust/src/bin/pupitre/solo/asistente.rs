@@ -647,7 +647,9 @@ impl PortalSolo {
             (&Method::GET | &Method::HEAD, ["asistente", "pupitre_mcp.py"]) => {
                 let estado = self.estado()?;
                 let ahora = segundos()?;
-                if let Err(r) = self.identificar_asistente(&estado.bd.0, &huella, ahora, false)? {
+                // Mirando como otra persona no se baja; con una clave de API, sí.
+                let sesion = sesion::llave(&estado.bd.0, &huella)?.is_none();
+                if let Err(r) = self.identificar_asistente(&estado.bd.0, &huella, ahora, sesion)? {
                     return Ok(r);
                 }
                 Ok(programa())

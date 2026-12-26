@@ -10,9 +10,9 @@ pub(super) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
         (&Method::GET | &Method::HEAD, ["entregas", id]) if sesion::consultas::codigo(id) => {
             Some(Ruta::nueva(Rol::Docente, crear::entregas::detalle::ver))
         }
-        (&Method::POST, ["entregas", id, "entregar"]) if sesion::consultas::codigo(id) => Some(
-            Ruta::nueva(Rol::Alumno, crear::entregas::entregar::entregar),
-        ),
+        (&Method::POST, ["entregas", id, "entregar"]) if sesion::consultas::codigo(id) => {
+            Some(Ruta::nueva(Rol::Alumno, crear::entregas::entregar::entregar).en_persona())
+        }
         (&Method::POST, ["entregas", "maquinas", id, "comprobar"])
             if sesion::consultas::codigo(id) =>
         {
