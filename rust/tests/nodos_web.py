@@ -20,8 +20,7 @@ os.environ["PUPITRE_WEB"] = str(Path(__file__).resolve().parents[2] / "web")
 FOTOS = Path(os.environ.get("FOTOS") or "target/fotos-nodos")
 ERRORES = []
 # Lo que allí no se hace y por eso no se ofrece.
-NO_SE_OFRECE = ("Restaurar", "Guardar como plantilla", "Puntos de recuperación", "Publicar en la plantilla", "Hora punta", "Suspender",
-                "Redes", "Recursos reservables", "Formas de abrirlo", "Enlace directo", "Ver mi web")
+NO_SE_OFRECE = ("Guardar como plantilla", "Publicar en la plantilla", "Hora punta", "Redes", "Recursos reservables", "Formas de abrirlo", "Enlace directo", "Ver mi web")
 
 
 async def abrir_pagina(navegador, url, sesion, ancho):
@@ -149,11 +148,12 @@ async def vuelta(navegador, url, sesiones, p_api, uno, dos, ancho):
     normal, remoto = await menu(p, aqui), await menu(p, alli)
     assert "Restaurar" in normal and "Puntos de recuperación" in normal, normal
     assert not [x for x in remoto if x.startswith(NO_SE_OFRECE)], remoto
+    assert {"Restaurar", "Puntos de recuperación", "Suspender"} <= set(remoto), remoto
     assert "Eliminar" in remoto and "Forzar parada" in remoto, remoto
     await p.locator(f"article[data-id='{alli}']").get_by_role("button", name="Información").click()
     await d.get_by_text("Plantilla").first.wait_for()
     await p.wait_for_timeout(500)
-    await expect(d.get_by_role("button", name="Puntos de recuperación")).to_have_count(0)
+    await expect(d.get_by_role("button", name="Puntos de recuperación")).to_have_count(1)
     await expect(d.get_by_text("Cuidar el disco")).to_have_count(0)
     await p.keyboard.press("Escape")
 
