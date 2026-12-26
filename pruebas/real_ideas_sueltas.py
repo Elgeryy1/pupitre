@@ -225,6 +225,9 @@ def ultima_copia():
     COPIAS.mkdir(exist_ok=True)
     antes = de_copias()
     ok("sin copias, ninguno consta", all(antes[i] == (None, None) for i in ESC), antes)
+    if SIMULADO:
+        salta("la última copia buena y su conservación tras un fallo (sin discos reales)")
+        return
     copia()
     fin_de_copia()
     buena = de_copias()
@@ -239,7 +242,7 @@ def ultima_copia():
         ok("la segunda falla y se dice", c >= 300 or (x.get("aviso") or (x.get("ultima") or {}).get("error")), (c, r if c >= 300 else (x.get("aviso"), x.get("ultima"))))
     finally:
         os.chmod(COPIAS, 0o700)
-    ok("después de la fallida consta la buena de antes", de_copias() == buena, (buena, de_copias()))
+    ok("después de la fallida consta la buena de antes", all(buena[i][0] for i in ESC) and de_copias() == buena, (buena, de_copias()))
 
 
 # ----- cuaderno -----
@@ -261,7 +264,8 @@ def cuaderno():
     m = api(f"cuaderno/{a}/memoria", como="p0")
     m = m if isinstance(m, bytes) else json.dumps(m).encode()
     ok("la memoria sale montada, con las dos imágenes y las notas", m.count(b"data:image/jpeg") == 2 and "con una ventana abierta".encode() in m, len(m))
-    ok("otra alumna no lo ve", pide("GET", f"cuaderno/{a}", como="p1")[0] in (403, 404))
+    ajeno = api(f"cuaderno/{a}", como="p1")
+    ok("otra alumna no ve el cuaderno", not ajeno["pruebas"] and ajeno["nombre"] is None and not ajeno["propio"] and pide("GET", f"cuaderno/{a}/{uno}/imagen", como="p1")[0] == 404 and pide("GET", f"cuaderno/{a}/memoria", como="p1")[0] == 404, ajeno)
     apagar(a)
 
 
@@ -285,12 +289,11 @@ def nube():
     archivo = r.get("archivo") or api("nube", como="p0")["archivos"][0]["id"]
     apagar(*n)
     api(f"nube/{archivo}", como="p0", metodo="DELETE")
-    try:
-        hasta(lambda: all(estado(i) in (None, "papelera") for i in n), 300, "no se borran")
-    except AssertionError:
-        pass
-    ok("al borrar el archivo se van las dos", all(estado(i) in (None, "papelera") for i in n), [estado(i) for i in n])
-    api("papelera/vaciar", {"ids": [x["id"] for x in api("papelera", como="p0").get("elementos", [])]}, "p0", falla=False)
+    ok("al quitar el archivo quedan las máquinas", all(estado(i) == "apagado" for i in n), [estado(i) for i in n])
+    for i in n:
+        api(f"escritorios/{i}", como="p0", metodo="DELETE")
+    hasta(lambda: all(estado(i) in (None, "papelera") for i in n), 300, "no se borran")
+    api("papelera/vaciar", {"ids": [x["id"] for x in api("papelera", como="p0")]}, "p0", falla=False)
     if SIMULADO:
         salta("que sus discos desaparezcan del almacén")
     else:
@@ -335,7 +338,6 @@ def arbol():
     encender(a)
     if not SIMULADO:
         dentro(a, "head -c 300M /dev/urandom > /var/tmp/relleno; sync", 120)
-    apagar(a)
     antes = {x[0] for x in filas("SELECT id FROM plantillas")}
     api("plantillas", {"nombre": "De la prueba", "detalle": "", "escritorio": a}, "admin")
     nueva = hasta(lambda: next((i for i, e in filas("SELECT id,estado FROM plantillas") if i not in antes and e == "lista"), None), 600, "la plantilla no queda lista", 3)
@@ -393,7 +395,10 @@ def abrir():
     encender(a)
     r = api(f"escritorios/{a}/diagnostico", {}, "p0")
     print("     diagnóstico en marcha:", [(p.get("id"), p.get("como")) for p in r["pasos"]], flush=True)
-    ok("en marcha no encuentra ningún fallo", not [p for p in r["pasos"] if p["como"] == "mal"], r["pasos"])
+    if SIMULADO:
+        salta("diagnóstico de pantalla real en marcha")
+    else:
+        ok("en marcha no encuentra ningún fallo", not [p for p in r["pasos"] if p["como"] == "mal"], r["pasos"])
     if not SIMULADO:
         dentro(a, "ip link set $(ls /sys/class/net | grep -v lo | head -1) down; systemctl stop qemu-guest-agent &", 5)
         time.sleep(15)
