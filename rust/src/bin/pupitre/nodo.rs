@@ -559,7 +559,8 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
             io::stdin().lock().take(1 << 20).read_to_string(&mut xml)?;
             if !m.vivos()?.contains(*uuid) {
                 // Sobre un disco que ha cambiado, esa memoria lo estropearía.
-                if m.sello(volumen)? != sello.first().copied().unwrap_or_default() {
+                let ahora = m.sello(volumen)?.replace('/', "_");
+                if ahora != sello.first().copied().unwrap_or_default() {
                     return Err("El disco ha cambiado desde que se suspendió.".into());
                 }
                 m.reanudar(uuid, archivo, &xml)?;
