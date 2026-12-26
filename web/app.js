@@ -14,7 +14,7 @@ let marcando = false;                      // con casillas, para dar la misma or
 const fotos = new Map();
 
 // Para las partes que pintan escritorios a su manera (el aula, los despliegues)
-export { ESTADOS, QUIETO, VIVO, abrir, chapa, clase, color, hacer, imagen, opciones };
+export { ESTADOS, QUIETO, VIVO, abrir, chapa, clase, color, datosDe, hacer, imagen, opciones, tarjeta };
 
 // Puerta de entrada
 async function iniciar() {
@@ -131,11 +131,13 @@ function mandos(e, corto) {
   if (e.estado === "arrancando") return [boton("parar", "Parar", "parar", () => hacer(e, "apagar"), { "data-k": "p" + e.id }), porAbrir?.id === e.id ? noAbrir(e) : h("button", { class: "espera", disabled: true }, "Arrancando…")];
   return [h("button", { class: "espera", disabled: true }, ESTADOS[e.estado][0] + "…")];
 }
-function informacion(e) {
+function datosDe(e) {
   const dato = (k, v) => h("div", { class: "dato" }, h("dt", {}, k), h("dd", {}, v)), pieza = (i, x) => h("span", { class: "ficha" }, icono(i), x);
-  const d = dialogo("Información", h("button", { class: "cerrar", "aria-label": "Cerrar", onclick: () => d.close() }, icono("cierra")), h("div", { class: "caja franja c" + color(e) }, h("div", { class: "entre" }, h("h3", {}, e.nombre), chapa(e)),
-    h("dl", {}, dato("De", e.dueno_nombre + (e.grupo ? ` · ${e.grupo}` : "")), dato("Plantilla", e.plantilla_nombre + (e.suelto ? " (suelto: ya no depende de ella)" : "")), dato("Creado", cuando(e.creado)), dato("Último acceso", cuando(e.visto))),
-    h("div", { class: "fila" }, pieza("cpu", `${e.cpu} CPU`), pieza("ram", gb(e.ram)), pieza("red", e.red === "internet" ? "Con internet, sin red local" : "Sin red")), junta("informacion", e)));
+  return [h("dl", {}, dato("De", e.dueno_nombre + (e.grupo ? ` · ${e.grupo}` : "")), dato("Plantilla", e.plantilla_nombre + (e.suelto ? " (suelto: ya no depende de ella)" : "")), dato("Creado", cuando(e.creado)), dato("Último acceso", cuando(e.visto))),
+    h("div", { class: "fila" }, pieza("cpu", `${e.cpu} CPU`), pieza("ram", gb(e.ram)), pieza("red", e.red === "internet" ? "Con internet, sin red local" : "Sin red"))];
+}
+function informacion(e) {
+  const d = dialogo("Información", h("button", { class: "cerrar", "aria-label": "Cerrar", onclick: () => d.close() }, icono("cierra")), h("div", { class: "caja franja c" + color(e) }, h("div", { class: "entre" }, h("h3", {}, e.nombre), chapa(e)), datosDe(e), junta("informacion", e)));
 }
 function tarjeta(e) {
   const m = mandos(e), t1 = ajena(e) ? e.dueno_nombre : e.nombre, t2 = ajena(e) ? e.nombre : e.plantilla_nombre;
@@ -273,7 +275,7 @@ function repintar(forzar) {
   const abiertos = [...app.querySelectorAll("details[open]")].map((d) => d.dataset.k), enfocado = document.activeElement, senal = senas(enfocado), activo = enfocado?.closest?.("[data-k]"), foco = activo?.dataset.k, cursor = activo?.selectionStart, r = datos.recursos;
   document.title = (alMenos("docente") && datos.ayudas?.length ? `(${datos.ayudas.length}) ` : "") + pestana(v.titulo);
   const lado = h("div", { class: "lado" }, h("button", { class: "salto", "data-k": "salto", onclick: () => document.getElementById("contenido").focus() }, "Ir al contenido"), h("div", { class: "entre" }, logo(), h("button", { class: "limpio", "aria-label": "Plegar el menú", title: "Plegar el menú", "data-k": "pliega", onclick: () => { const c = app.querySelector(".marco").classList.toggle("corto"); localStorage.setItem("corto", c ? "1" : ""); } }, icono("pliega"))),
-    h("nav", { "aria-label": "Secciones" }, SECCIONES.map((s) => { const l = vistas().filter((x) => x.seccion === s); return l.length > 0 && [s && h("div", { class: "seccion" }, s), l.map((x) => h("a", { href: "#" + x.id, title: x.titulo, "aria-current": x.id === ruta ? "page" : null }, icono(x.icono), h("span", {}, x.titulo)))]; })),
+    h("nav", { "aria-label": "Secciones" }, SECCIONES.map((s) => { const l = vistas().filter((x) => x.seccion === s && !x.oculta); return l.length > 0 && [s && h("div", { class: "seccion" }, s), l.map((x) => h("a", { href: "#" + x.id, title: x.titulo, "aria-current": x.id === ruta ? "page" : null }, icono(x.icono), h("span", {}, x.titulo)))]; })),
     h("div", { class: "pie-lado" }, r && h("div", { class: "medida" }, h("div", {}, h("span", {}, "Memoria"), h("span", {}, `${gb(r.ram_uso)} de ${gb(r.ram_max)}`)), h("progress", { max: r.ram_max, value: r.ram_uso, "aria-label": "Memoria en uso" })),
       h("div", { class: "yo" }, h("button", { class: "limpio cuenta-yo", title: "Mi cuenta", onclick: miCuenta }, h("span", { class: "avatar" }, iniciales(yo.nombre)), h("span", {}, h("strong", {}, yo.nombre), h("small", {}, yo.rol === "alumno" && yo.grupo || ROL[yo.rol]))),
         h("button", { class: "limpio", "aria-label": "Cambiar entre claro y oscuro", title: "Claro u oscuro", "data-k": "tema", onclick: () => ponerTema(document.documentElement.dataset.tema === "oscuro" ? "claro" : "oscuro") }, icono("luna")),
@@ -300,7 +302,7 @@ async function actualizar(forzar = false) {
   reloj = setTimeout(() => actualizar(), document.hidden ? 15000 : paso ? 1000 : prepara ? 2000 : 3000);
 }
 async function verFotos() {
-  if (datos && yo && !document.hidden && ["", "aula"].includes(rutaActual())) {
+  if (datos && yo && !document.hidden && ["", "aula", "escritorio"].includes(rutaActual())) {
     for (const [id, f] of fotos) if (!datos.escritorios.some((e) => e.id === id && !["restaurando", "borrando", "desechando"].includes(e.estado))) { URL.revokeObjectURL(f.url); fotos.delete(id); }
     // De un escritorio parado basta una captura; de uno en marcha, la más reciente.
     const faltan = datos.escritorios.filter((e) => app.querySelector(`[data-foto="${e.id}"]`) && (e.estado === "listo" || (QUIETO.includes(e.estado) && fotos.get(e.id)?.estado !== e.estado)));

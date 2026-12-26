@@ -200,7 +200,7 @@ async def paginas(navegador, url, sesiones):
             await p.goto(url + "/")
             l = await rutas(p)
             cdp = await c.new_cdp_session(p)
-            for r in l + ["#ayuda/primera-clase"] + (["#despliegues/d1"] if rol == "docente" else []):
+            for r in l + ["#ayuda/primera-clase"] + (["#despliegues/d1"] if rol == "docente" else []) + (["#escritorio/e"] if rol in ("alumno", "docente") else []):
                 donde = f"{rol} {r} {ancho}px {tema}"
                 await ir(p, r)
                 await mirar(p, cdp, donde, completo=ancho == 1280)
@@ -298,7 +298,7 @@ async def focos(navegador, url, sesiones):
 
 DIALOGOS = r"""() => [...document.querySelectorAll("main button, .lado .cuenta-yo")].map((b, i) => [i, (b.getAttribute("aria-label") || b.textContent).trim(), !!b.closest("details"), b.disabled, b.checkVisibility() || !!b.closest("details.menu")])"""
 # Actúan al momento, sin diálogo, o sacan de la página.
-SIN_DIALOGO = ("Iniciar", "Parar", "Iniciar todos", "Reiniciar", "Abrir", "Imprimir", "Salir", "Descargar", "Ver como", "Hoy", "Anterior", "Siguiente", "Semana", "Día")
+SIN_DIALOGO = ("Iniciar", "Parar", "Iniciar todos", "Reiniciar", "Abrir", "Imprimir", "Salir", "Descargar", "Ver como", "Hoy", "Anterior", "Siguiente", "Semana", "Día", "Ver su página", "Copiar enlace")
 
 
 async def quieto(p, tras=350):

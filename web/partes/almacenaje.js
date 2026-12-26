@@ -82,16 +82,19 @@ async function ajustar() {
 // Disco y puntos de recuperación de un escritorio
 const CADA = { "": "no", dia: "cada día", semana: "cada semana" };
 function disco(id) {
+  let cerrado = false;
+  const d = dialogo("Puntos de recuperación", h("button", { class: "cerrar", "aria-label": "Cerrar", onclick: () => d.close() }, icono("cierra")), panelDisco(id, () => !cerrado));
+  d.addEventListener("close", () => { cerrado = true; });
+}
+// Lo de dentro, para el diálogo y para la página del escritorio. Se refresca solo mientras «sigue» diga que se está viendo.
+export function panelDisco(id, sigue) {
   const caja = h("div", {}, h("p", { class: "cargando" }, "Cargando…")), error = h("p", { class: "nota mal", role: "alert", hidden: true });
-  const d = dialogo("Puntos de recuperación", h("button", { class: "cerrar", "aria-label": "Cerrar", onclick: () => d.close() }, icono("cierra")), error, caja);
   let reloj = 0, antes = "", nombre = "";
-  d.addEventListener("close", () => { clearTimeout(reloj); reloj = -1; });
   const orden = async (f) => { error.hidden = true; try { const r = await f(); await cargar(); refrescar(); return r; } catch (e) { error.textContent = e.message; error.hidden = false; } };
   async function cargar() {
-    if (reloj < 0) return;
     clearTimeout(reloj);
-    let x; try { x = await api("discos/" + id); } catch (e) { if (reloj >= 0) caja.replaceChildren(h("p", { class: "nota mal" }, e.message)); return; }
-    if (reloj < 0) return;
+    let x; try { x = await api("discos/" + id); } catch (e) { if (sigue()) caja.replaceChildren(h("p", { class: "nota mal" }, e.message)); return; }
+    if (!sigue()) return;
     const paso = !["listo", "apagado", "error"].includes(x.estado);
     reloj = setTimeout(cargar, paso ? 1000 : 5000);
     const huella = JSON.stringify(x);
@@ -136,6 +139,7 @@ function disco(id) {
     pedir("Ampliar el disco", `Ahora es de ${hoy} GB. Se puede ampliar, pero no reducir. El escritorio usará el espacio nuevo la próxima vez que se inicie.`, [["gib", "Tamaño nuevo", { opciones: l.map((g) => [String(g), g + " GB"]) }]], "Ampliar", async (v) => { await api(`discos/${id}/ampliar`, "POST", { gib: +v.gib }); avisar("Disco ampliado."); cargar(); });
   }
   cargar();
+  return [error, caja];
 }
 const publicar = (e) => confirmar("Publicar versión nueva", "El escritorio se para y su contenido pasa a ser la plantilla. Los escritorios nuevos la usarán ya; los que existen siguen igual hasta que se restauren. Antes, cierra sesión en webs y borra lo personal: todo se copia.", "Publicar",
   () => intentar(() => api(`discos/${e.id}/publicar`, "POST"), "Publicando. Tardará un momento."));

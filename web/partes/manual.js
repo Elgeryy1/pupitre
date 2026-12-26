@@ -67,7 +67,7 @@ function ver() {
 ganchos.vistas.push({ id: "ayuda", titulo: "Ayuda", icono: "ayuda", rol: "alumno", seccion: "", orden: 90, ver, al_entrar: () => { enfocar = true; } });
 ganchos.titulo.push(() => {
   const [id] = aqui(), v = vistaDe(id);
-  return id === "ayuda" ? [] : [h("a", { class: "boton suave interroga", href: "#ayuda/de/" + (v?.id || "inicio"), "aria-label": "Ayuda de esta pantalla", title: "Ayuda de esta pantalla", "data-k": "interroga" }, icono("ayuda"))];
+  return id === "ayuda" ? [] : [h("a", { class: "boton suave interroga", href: "#ayuda/de/" + (v?.ayuda || v?.id || "inicio"), "aria-label": "Ayuda de esta pantalla", title: "Ayuda de esta pantalla", "data-k": "interroga" }, icono("ayuda"))];
 });
 ganchos.encima.push(() => aqui()[0] && vistaDe(aqui()[0]) ? [] : datos.bienvenida ? bienvenida() : []);
 

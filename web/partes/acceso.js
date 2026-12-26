@@ -47,8 +47,9 @@ const FALLOS = {
 const enlace = (texto, hacer) => h("button", { type: "button", class: "enlace", onclick: hacer }, texto);
 const volver = () => enlace("Volver a la entrada", () => { limpiarRuta(); reiniciar(); });
 
-// El enlace de un correo («#reservas», «#servidor») se conserva hasta entrar; lo que quede de una sesión anterior, no.
-let llegada = ["#reservas", "#servidor"].includes(location.hash) ? location.hash : null;
+// El enlace de un correo («#reservas», «#servidor») o el de un escritorio se conserva hasta entrar; lo que quede de una sesión anterior, no.
+const DE_ESCRITORIO = /^#escritorio\/[\w-]{1,40}$/;
+let llegada = ["#reservas", "#servidor"].includes(location.hash) || DE_ESCRITORIO.test(location.hash) ? location.hash : null;
 ganchos.salir.push(() => { llegada = null; });
 ganchos.entrada.push(async () => {
   const [que, cual] = location.hash.slice(1).split("/"), d = await api("acceso/entrada"), f = document.querySelector(".puerta form"), v = sesion.apuntado();
@@ -58,7 +59,7 @@ ganchos.entrada.push(async () => {
   return [
     d.recuperar && d.local && enlace("He olvidado mi contraseña", () => ira("recuperar")),
     d.proveedores.length > 0 && d.formulario && h("div", { class: "separa" }, "o"),
-    d.proveedores.map((p) => h("a", { class: "boton suave", href: "/api/acceso/ir/" + encodeURIComponent(p.id), onclick: () => sessionStorage.setItem("proveedor", "1") }, icono("llave"), "Entrar con " + p.nombre)),
+    d.proveedores.map((p) => h("a", { class: "boton suave", href: "/api/acceso/ir/" + encodeURIComponent(p.id), onclick: () => { sessionStorage.setItem("proveedor", "1"); if (llegada) sessionStorage.setItem("llegada", llegada); } }, icono("llave"), "Entrar con " + p.nombre)),
     d.registro && enlace("Tengo una clave de registro", () => ira("registro")),
     !d.formulario && enlace("Entrar como administración", (ev) => { f.hidden = false; ev.target.remove(); f.querySelector("input").focus(); }),
     d.raiz && h("a", { class: "tenue centrado", href: "/raiz.crt" }, "Certificado de este portal para tu equipo"),
@@ -97,7 +98,9 @@ ganchos.puerta.push((r) => {
   dentro = yo.id; llegada = null; sesion.vigilar(yo.id, reiniciar);
   const a = sesion.destino(yo.id);
   if (a?.startsWith("/consola")) { location.replace(a); return true; }
-  if (a) history.replaceState(null, "", a);
+  // Quien entra por otra web vuelve sin el «#»: se guardó antes de salir.
+  const b = sessionStorage.getItem("llegada"); sessionStorage.removeItem("llegada");
+  if (a || DE_ESCRITORIO.test(b) && !location.hash) history.replaceState(null, "", a || b);
   return false;
 });
 const CERRADA = { inactiva: "Tu sesión se ha cerrado porque hacía rato que no tocabas nada.", fin: "Tu sesión ha llegado a su límite de tiempo.", "": "Tu sesión se ha cerrado." };

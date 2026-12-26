@@ -1,0 +1,4 @@
+.pagina-escritorio{display:grid;grid-template-columns:minmax(0,24rem) minmax(0,1fr);gap:1.1rem;align-items:start}
+.pagina-escritorio>div,.al-lado{display:grid;grid-template-columns:minmax(0,1fr);gap:1.1rem;min-width:0;overflow-wrap:anywhere}
+.pagina-escritorio h2{font-size:1.1rem;margin:0 0 .6rem}
+@media(max-width:900px){.pagina-escritorio{grid-template-columns:minmax(0,1fr)}}

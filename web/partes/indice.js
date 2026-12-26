@@ -43,3 +43,4 @@ import "./graficas.js";
 import "./nodos.js";
 import "./desuso.js";
 import "./taller.js";
+import "./pagina.js";
