@@ -84,8 +84,32 @@ fn escribir_nuevo(c: &Path, dato: &[u8]) -> std::io::Result<()> {
         .create_new(true)
         .mode(0o644)
         .open(c)?;
-    f.write_all(dato)?;
-    f.sync_all()
+    // En un disco lleno el archivo se crea pero no se escribe: a medias no se deja.
+    f.write_all(dato)
+        .and_then(|()| f.sync_all())
+        .inspect_err(|_| drop(std::fs::remove_file(c)))
+}
+/// La señal de esa carpeta; si no la tiene, se le pone.
+fn sellar(c: &Path) -> Result<String, String> {
+    let no = |_| "el portal no puede escribir en ella.".to_owned();
+    let sin_sitio = |e: std::io::Error| match e.kind() {
+        std::io::ErrorKind::StorageFull => "no queda sitio en ella. Libera sitio.".to_owned(),
+        _ => no(e),
+    };
+    let ruta = c.join(SENAL);
+    match std::fs::read_to_string(&ruta) {
+        // La de un servidor que se está rehaciendo.
+        Ok(s) if s.trim().len() == 32 && s.trim().bytes().all(|b| b.is_ascii_hexdigit()) => {
+            return Ok(s.trim().to_owned());
+        }
+        // Vacía: se cortó al escribirla, casi siempre porque no quedaba sitio.
+        Ok(s) if s.is_empty() => std::fs::remove_file(&ruta).map_err(no)?,
+        Ok(_) => return Err("su señal no es de Pupitre.".into()),
+        Err(_) => {}
+    }
+    let s = format!("{:032x}", rand::random::<u128>());
+    escribir_nuevo(&ruta, s.as_bytes()).map_err(sin_sitio)?;
+    Ok(s)
 }
 /// (total, libre) en bytes de la carpeta.
 pub(crate) fn medir(c: &Path) -> Option<(i64, i64)> {
@@ -216,18 +240,7 @@ impl Almacenes {
             }
         }
         let no = |_| "el portal no puede escribir en ella.".to_owned();
-        let senal = match std::fs::read_to_string(c.join(SENAL)) {
-            // La de un servidor que se está rehaciendo.
-            Ok(s) if s.trim().len() == 32 && s.trim().bytes().all(|b| b.is_ascii_hexdigit()) => {
-                s.trim().to_owned()
-            }
-            Ok(_) => return Err("su señal no es de Pupitre.".into()),
-            Err(_) => {
-                let s = format!("{:032x}", rand::random::<u128>());
-                escribir_nuevo(&c.join(SENAL), s.as_bytes()).map_err(no)?;
-                s
-            }
-        };
+        let senal = sellar(&c)?;
         let discos = c.join("discos");
         match std::fs::create_dir(&discos) {
             Ok(()) => {
@@ -480,6 +493,16 @@ mod pruebas {
             assert!(a.estado("Grande").unwrap_err().contains("no está montado"));
             assert_eq!(std::fs::read_dir(&otro).unwrap().count(), 0);
         }
+    }
+    #[test]
+    fn una_senal_a_medias_no_deja_el_almacen_inservible() {
+        let t = tempfile::tempdir().unwrap();
+        // Lo que dejaba admitirlo por primera vez con el disco lleno.
+        std::fs::write(t.path().join(SENAL), "").unwrap();
+        let s = sellar(t.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(t.path().join(SENAL)).unwrap(), s);
+        std::fs::write(t.path().join(SENAL), "otra cosa").unwrap();
+        assert!(sellar(t.path()).unwrap_err().contains("no es de Pupitre"));
     }
     fn json_admitido(n: &str, senal: &str, c: &Path) -> String {
         serde_json::json!({"admitidos":{n:[senal, c]},"usos":{},"discos":{}}).to_string()
