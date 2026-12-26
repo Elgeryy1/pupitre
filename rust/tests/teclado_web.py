@@ -155,6 +155,7 @@ async def practica(nav, url, datos, s):
     await cerrado(p)
     await p.wait_for_timeout(1500)
     assert uno(datos, "SELECT COUNT(*) FROM despliegues WHERE nombre LIKE '%Red con teclas%'") == 1, "no se ha repartido"
+    assert await p.evaluate("document.activeElement !== document.body"), "tras repartir, el foco queda en ningún sitio"
     await pulsa(p, "Corregir a toda la clase")
     await p.wait_for_timeout(1500)
     if await p.locator("dialog[open]").count():

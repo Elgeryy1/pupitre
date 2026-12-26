@@ -226,7 +226,8 @@ export function senas(e) {
 export function volver(s) {
   if (!s || document.activeElement && document.activeElement !== document.body && document.activeElement.checkVisibility()) return;
   const e = s.e.isConnected ? s.e : [...app.querySelectorAll(PULSABLES + ", [data-k]")].filter((x) => dice(x) === s.que)[s.n];
-  e?.focus({ preventScroll: true });
+  // Si el diálogo ha llevado a otra pantalla, quien lo abrió ya no existe: se empieza por el contenido.
+  (e || app.querySelector("#contenido"))?.focus({ preventScroll: true });
 }
 export function dialogo(titulo, ...contenido) {
   // Al cerrarse, el foco vuelve a quien lo abrió; lo elegido en un menú ya no se ve, así que vuelve al menú.
