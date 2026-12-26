@@ -97,3 +97,5 @@ body.completa .barra{display:none}#pantalla{flex:1;min-height:0;position:relativ
 .cuida-disco{margin-top:.8rem}.cuida-caja{margin-top:.6rem;display:grid;gap:.5rem}.cuida-caja p{margin:0}.marcha{display:grid;gap:.3rem}.marcha progress{width:100%;max-width:320px;height:8px;appearance:none;border:0;border-radius:8px;background:var(--activo);overflow:hidden}.marcha progress::-webkit-progress-bar{background:var(--activo)}.marcha progress::-webkit-progress-value{background:var(--acento)}.marcha progress::-moz-progress-bar{background:var(--acento)}
 /* Con el dedo: los dos botones de solo dibujo de la cabecera van pegados, así que miden 44 px. */
 @media(pointer:coarse){.yo .limpio:not(.cuenta-yo){min-width:44px;min-height:44px}}
+/* En las barras oscuras del escritorio el anillo del tema claro casi no se ve (2:1). */
+.barra :focus-visible,.teclas :focus-visible{outline-color:#8fe0d6}
