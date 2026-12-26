@@ -48,6 +48,11 @@ fn agotado(estado: &str) -> String {
     )
 }
 
+/// Un borrado que se ha dejado de intentar lleva este aviso: los repasos que eliminan solos no lo vuelven a coger.
+pub(super) fn borrado_rendido() -> String {
+    agotado("borrando")
+}
+
 /// Cuando lo que falla es libvirt, no el escritorio.
 const SIN_MOTOR: &str =
     "El programa que mueve los escritorios no contesta. Vuelve a intentarlo dentro de un momento.";

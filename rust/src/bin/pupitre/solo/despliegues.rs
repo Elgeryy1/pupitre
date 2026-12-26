@@ -1263,9 +1263,9 @@ fn vaciar(
     };
     let es = bd
         .prepare(&format!(
-            "SELECT id FROM escritorios WHERE despliegue=? AND {VIVOS}"
+            "SELECT id FROM escritorios WHERE despliegue=? AND {VIVOS} AND aviso<>?"
         ))?
-        .query_map([id], |r| r.get(0))?
+        .query_map([id, &faenas::borrado_rendido()], |r| r.get(0))?
         .collect::<rusqlite::Result<Vec<String>>>()?;
     for e in es {
         if let Err(Fallo::Interno(e)) = tirar(&mut c, &e) {
