@@ -334,6 +334,28 @@ def ksm():
     return {"activo": lee("run") == 1, "ahorra_mib": lee("pages_sharing") * os.sysconf("SC_PAGE_SIZE") // 2 ** 20}
 
 
+def presion_io():
+    try:
+        with open("/proc/pressure/io") as f:
+            valores = {l.split()[0]: int(l.rsplit("=", 1)[1]) for l in f}
+        return valores.get("some"), valores.get("full")
+    except (OSError, ValueError, IndexError):
+        return None, None
+
+
+def porcentaje_presion(antes, despues, segundos):
+    return tuple(round(min(100, max(0, (b - a) / 1e4 / segundos))) if a is not None and b is not None else None
+                 for a, b in zip(antes, despues))
+
+
+def motivo_guardia(disponible, minimo, ventana, fase):
+    if disponible < minimo:
+        return f"poca memoria: quedan {disponible} MiB disponibles"
+    if fase not in ("montaje", "esperando") and sum(e > 1024 for e, _ in ventana) >= 8 and sum(s > 1024 for _, s in ventana) >= 8:
+        return "intercambio entrando y saliendo de forma sostenida"
+    return None
+
+
 class Muestreo(threading.Thread):
     """Cada segundo: procesador, carga, memoria, intercambio y disco del servidor, y la presión que mide el núcleo."""
     CAMPOS = ("hora", "fase", "cpu", "iowait", "carga", "disponible", "swap", "swap_entra_kib", "swap_sale_kib",
@@ -360,12 +382,7 @@ class Muestreo(threading.Thread):
                 x = l.split()
                 if (x[0], x[1]) == self.disco:
                     sectores = (int(x[5]), int(x[9]))
-        try:  # microsegundos que alguna tarea, o todas, han estado paradas esperando al disco
-            with open("/proc/pressure/io") as f:
-                parado = [int(l.rsplit("=", 1)[1]) for l in f]
-        except OSError:
-            parado = [0, 0]
-        return time.monotonic(), sum(c), c[3] + c[4], c[4], int(v["pswpin"]), int(v["pswpout"]), sectores, parado
+        return time.monotonic(), sum(c), c[3] + c[4], c[4], int(v["pswpin"]), int(v["pswpout"]), sectores, presion_io()
 
     def run(self):
         def presion(que):
@@ -403,7 +420,7 @@ class Muestreo(threading.Thread):
                     round((d[6][0] - antes[6][0]) / 2048 / t, 1), round((d[6][1] - antes[6][1]) / 2048 / t, 1),
                     presion("cpu"), presion("memory"), presion("io"), ksm()["ahorra_mib"],
                     motor("current"), motor("swap.current"),
-                    *(round(min(100, (d[7][k] - antes[7][k]) / 1e4 / t)) for k in (0, 1)))
+                    *porcentaje_presion(antes[7], d[7], t))
             antes = d
             self.filas.append(dict(zip(self.CAMPOS, fila)))
             self.w.writerow(fila)
@@ -411,12 +428,8 @@ class Muestreo(threading.Thread):
             # La guardia: poca memoria, o intercambio de ida y vuelta: más de 1 MiB/s entrando en 8 de los últimos 20
             # segundos y saliendo en otros 8.
             ventana = (ventana + [(entra, sale)])[-20:]
-            motivo, minimo = None, umbral()
-            if m["MemAvailable"] < minimo:
-                motivo = f"quedan {m['MemAvailable']} MiB disponibles"
-            # Montando o esperando no hay escritorios nuestros: ese intercambio es de otros y no se para; «calma» espera.
-            elif self.fase not in ("montaje", "esperando") and sum(e > 1024 for e, _ in ventana) >= 8 and sum(s > 1024 for _, s in ventana) >= 8:
-                motivo = "intercambio entrando y saliendo de forma sostenida"
+            minimo = umbral()
+            motivo = motivo_guardia(m["MemAvailable"], minimo, ventana, self.fase)
             if motivo and not CORTAR.is_set():
                 MOTIVO.append(f"{motivo} en «{self.fase}» (en intercambio, del motor: {self.filas[-1]['motor_swap_mib']} MiB)")
                 CORTAR.set()
@@ -721,9 +734,10 @@ def resumir_muestras(filas, nombre):
         x = [f for f in l if f["fase"] == f"{nombre} {fase}"]
         if x:
             r[fase] = {"cpu_media": round(sum(f["cpu"] for f in x) / len(x)), "cpu_max": max(f["cpu"] for f in x),
-                       "disco_parado_media": round(sum(f["disco_parado_todo"] for f in x) / len(x)),
+                       "disco_parado_media": round(sum(f["disco_parado_todo"] for f in x if f["disco_parado_todo"] is not None) / sum(f["disco_parado_todo"] is not None for f in x)) if any(f["disco_parado_todo"] is not None for f in x) else "-",
                        **{k: max(f[k] for f in x) for k in ("iowait", "carga", "lee_mib", "escribe_mib", "presion_cpu", "presion_memoria",
-                                                            "presion_disco", "disco_parado_algo", "disco_parado_todo")}}
+                                                            "presion_disco")},
+                       **{k: max((f[k] for f in x if f[k] is not None), default="-") for k in ("disco_parado_algo", "disco_parado_todo")}}
     return r
 
 
@@ -897,6 +911,19 @@ def crear_alumnado(admin, n):
     return clase
 
 
+def finalizar(todo, ruta, muestreo, sucesos):
+    try:
+        if muestreo and muestreo.is_alive():
+            muestreo.cerrar()
+        if sucesos:
+            sucesos.cerrar()
+        print(informe(todo, ruta), flush=True)
+        di("datos en bruto en", ruta)
+    finally:
+        if not ARG.conservar:
+            desmontar()
+
+
 def main():
     os.makedirs(CARPETA, exist_ok=True)
     if RAIZ == CARPETA or CARPETA.startswith(RAIZ + os.sep):
@@ -978,14 +1005,7 @@ def main():
         todo["cortado"] = str(x)
         di("CORTADO:", x)
     finally:
-        if muestreo.is_alive():
-            muestreo.cerrar()
-        if sucesos:
-            sucesos.cerrar()
-        print(informe(todo, ruta), flush=True)
-        di("datos en bruto en", ruta)
-        if not ARG.conservar:
-            desmontar()
+        finalizar(todo, ruta, muestreo, sucesos)
 
 
 if __name__ == "__main__":
