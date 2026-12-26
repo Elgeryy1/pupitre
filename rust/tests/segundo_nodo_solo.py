@@ -144,11 +144,12 @@ async def alta(p, n):
 async def probar():
     os.environ["VDI_RAM_MAX"] = "4096"
     os.environ["VDI_PRUEBA_COMPARTIDA"] = "1"      # la prueba mira la base mientras el portal está en marcha
-    with socket.socket() as s1, socket.socket() as s2:     # con los dos puertos de los programas abiertos
-        for s in (s1, s2):
-            s.bind(("127.0.0.1", 0))
-        os.environ.update(VDI_PUERTO_SPICE=str(s1.getsockname()[1]), VDI_PUERTO_RDP=str(s2.getsockname()[1]))
     async with portales(preparar) as (_, _, datos, sesiones):
+        # Con los dos puertos de los programas abiertos, solo en el portal que se prueba.
+        with socket.socket() as s1, socket.socket() as s2:
+            for s in (s1, s2):
+                s.bind(("127.0.0.1", 0))
+            os.environ.update(VDI_PUERTO_SPICE=str(s1.getsockname()[1]), VDI_PUERTO_RDP=str(s2.getsockname()[1]))
         raiz = datos.parent
         uno, dos = Nodo(raiz, "uno", 40000), Nodo(raiz, "dos", 30000)
         volumen = poner_plantilla(datos)
